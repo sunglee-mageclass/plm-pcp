@@ -15,6 +15,7 @@ import {
   Moon,
   KeyRound,
   ArrowLeft,
+  Megaphone,
 } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
 import { TenantSwitcher } from "@/components/admin/TenantSwitcher";
@@ -318,6 +319,14 @@ export function AppSidebar() {
                     <Link to="/admin/usuarios">
                       <Users className="h-4 w-4" />
                       <span>Gerenciar Usuários</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/admin/avisos")} tooltip="Avisos">
+                    <Link to="/admin/avisos">
+                      <Megaphone className="h-4 w-4" />
+                      <span>Avisos</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

@@ -1,5 +1,5 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import { Shield, Building2, Users, UserCog, Settings, Palette, ScrollText } from "lucide-react";
+import { Shield, Building2, Users, UserCog, Settings, Palette, ScrollText, Megaphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
@@ -19,6 +19,7 @@ function AdminPage() {
     ? [
         { to: "/admin/lojas", icon: Building2, title: "Gerenciar Lojas", description: "Criar, editar e desativar lojas do sistema." },
         { to: "/admin/usuarios", icon: Users, title: "Gerenciar Usuários", description: "Visão global de usuários e papéis de todas as lojas." },
+        { to: "/admin/avisos", icon: Megaphone, title: "Avisos", description: "Avisar os usuários das lojas: manutenção (faixa vermelha com contagem) ou informativo." },
         { to: "/admin/configuracoes", icon: Settings, title: "Configurações da Loja", description: "Fuso horário, parâmetros de produção, grade, kanban e nomes de campos da loja em visualização." },
         { to: "/admin/identidade", icon: Palette, title: "Identidade do Sistema", description: "Nome, subtítulo, logo e favicon exibidos no sistema." },
         { to: "/admin/auditoria", icon: ScrollText, title: "Auditoria", description: "Log de todos os eventos: o que foi criado, editado ou excluído, por quem e quando." },
