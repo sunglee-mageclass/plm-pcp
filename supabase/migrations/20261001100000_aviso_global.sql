@@ -57,7 +57,7 @@ ALTER TABLE public.avisos_globais ENABLE ROW LEVEL SECURITY;
 
 -- Leitura 1/2 — super admin vê TUDO (lista do Admin: ativos e antigos, de todas as lojas).
 -- (select …) em vez de chamada direta: o Postgres avalia o subselect UMA vez por query (initplan), não uma vez por
--- linha — mesmo padrão das RPCs/policies do resto do sistema para função STABLE usada em USING/WITH CHECK.
+-- linha (função STABLE em USING/WITH CHECK). Obs.: as policies do resto do sistema chamam direto; aqui é melhoria local.
 DROP POLICY IF EXISTS avisos_globais_super_admin_ler ON public.avisos_globais;
 CREATE POLICY avisos_globais_super_admin_ler ON public.avisos_globais
   FOR SELECT TO authenticated
