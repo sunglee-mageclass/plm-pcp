@@ -78,25 +78,32 @@ async function aplicarArquivo(c: Client, rel: string): Promise<void> {
 /** Comandos do arquivo, sem comentários e sem corpos $…$ (o DO de conferência vira só "DO"). */
 const comandos = (sql: string) => semCorpos(semComentarios(sql)).split(";").map((s) => s.trim()).filter(Boolean);
 
+// As travas (item 1 do fix round 1) ficam DENTRO do arquivo, logo após o BEGIN — o caminho padrão do CLAUDE.md é
+// `psql -f` direto, sem o wrapper aplica_v2 que as injetaria por fora.
+const SET_LOCK = "SET LOCAL lock_timeout = '500ms'";
+const SET_TXN = "SET LOCAL transaction_timeout = '3s'";
+
 describe("Aviso Global — arquivos da migration (estático, sem banco)", () => {
-  it("migration: 1 BEGIN/1 COMMIT, aditiva, sem função/gatilho/publicação e todo comando na tabela nova", () => {
+  it("migration: 1 BEGIN/1 COMMIT, travas logo após o BEGIN, aditiva, sem função/gatilho/publicação e todo comando na tabela nova", () => {
     const m = ler(MIG);
     expect(() => semTransacao(m, MIG)).not.toThrow();
     const cmds = comandos(m);
     expect(cmds[0]).toBe("BEGIN");
+    expect(cmds[1]).toBe(SET_LOCK);
+    expect(cmds[2]).toBe(SET_TXN);
     expect(cmds.at(-1)).toBe("COMMIT");
     expect(cmds.some((s) => s.startsWith("CREATE TABLE IF NOT EXISTS public.avisos_globais"))).toBe(true);
     for (const s of cmds) {
-      if (s === "BEGIN" || s === "COMMIT" || s === "DO") continue;
+      if (s === "BEGIN" || s === "COMMIT" || s === "DO" || s === SET_LOCK || s === SET_TXN) continue;
       expect(s, s).toMatch(/public\.avisos_globais\b/);
       expect(s, s).not.toMatch(/\b(FUNCTION|TRIGGER|PUBLICATION|DROP\s+TABLE|DROP\s+COLUMN)\b/i);
     }
   });
 
-  it("inverso: 1 BEGIN/1 COMMIT e só o DROP da tabela nova (+ a conferência)", () => {
+  it("inverso: 1 BEGIN/1 COMMIT, travas logo após o BEGIN, e só o DROP da tabela nova (+ a conferência)", () => {
     const inv = ler(INV);
     expect(() => semTransacao(inv, INV)).not.toThrow();
-    expect(comandos(inv)).toEqual(["BEGIN", "DROP TABLE IF EXISTS public.avisos_globais", "DO", "COMMIT"]);
+    expect(comandos(inv)).toEqual(["BEGIN", SET_LOCK, SET_TXN, "DROP TABLE IF EXISTS public.avisos_globais", "DO", "COMMIT"]);
   });
 
   it("harness: tira 1 BEGIN;/1 COMMIT; e recusa controle de transação solto e meta-comando psql", () => {
@@ -284,6 +291,47 @@ describe.skipIf(!hasDb || !LOCAL)("Aviso Global — banco (cópia local, BEGIN�
       await rejeita(c, () => c.query("update public.avisos_globais set mensagem = 'mudou' where id = $1", [a.id]), "42501", "editar texto");
       await c.query("update public.avisos_globais set encerrado_em = now() where id = $1", [a.id]);
       await rejeita(c, () => c.query("update public.avisos_globais set encerrado_em = null where id = $1", [a.id]), "42501", "reabrir");
+    });
+  });
+
+  it("aviso com início futuro (agendado) é visível para o comum da loja", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const uid = await usuarioComum(c);
+      await comoSuper(c);
+      const futuro = await inserir(c, {
+        mensagem: "ITEST agendado",
+        inicio: "now() + interval '2 hours'",
+        expira: "now() + interval '3 hours'",
+      });
+      await como(c, uid);
+      expect(await idsVisiveis(c)).toEqual([futuro.id]); // policy só olha encerrado_em/expira_em/destino — inicio_em futuro NÃO esconde
+    });
+  });
+
+  it("comum: UPDATE de mensagem nega por GRANT de coluna (42501), SELECT de criado_por idem; DELETE nega p/ super admin e p/ anon", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const uid = await usuarioComum(c);
+      await comoSuper(c);
+      const alvo = await inserir(c, { mensagem: "ITEST grant coluna" });
+      await como(c, uid);
+      await rejeita(c, () => c.query("update public.avisos_globais set mensagem = 'mudou pelo comum' where id = $1", [alvo.id]), "42501", "comum: UPDATE de mensagem");
+      await rejeita(c, () => c.query("select criado_por from public.avisos_globais where id = $1", [alvo.id]), "42501", "comum: SELECT de criado_por");
+      await comoSuper(c);
+      await rejeita(c, () => c.query("delete from public.avisos_globais where id = $1", [alvo.id]), "42501", "super admin: DELETE");
+      await como(c, uid, "anon");
+      await rejeita(c, () => c.query("delete from public.avisos_globais where id = $1", [alvo.id]), "42501", "anon: DELETE");
+    });
+  });
+
+  it("lojas NULL: NOT NULL barra (23502) — a constraint de destino exige array, nunca NULL", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await comoSuper(c);
+      await rejeita(c, () => c.query(
+        `insert into public.avisos_globais (mensagem, nivel, todas_lojas, lojas, expira_em)
+         values ('ITEST lojas null', 'informativo', false, null, now() + interval '1 hour')`), "23502", "lojas NULL");
     });
   });
 
