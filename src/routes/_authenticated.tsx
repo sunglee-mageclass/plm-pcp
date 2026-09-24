@@ -9,6 +9,7 @@ import { StoreClock } from "@/components/shared/StoreClock";
 import { useAuth } from "@/hooks/useAuth";
 import { useApplySystemIdentity } from "@/hooks/useSystemIdentity";
 import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation";
+import { AvisosGlobais } from "@/components/avisos/AvisosGlobais";
 import { PAGES_CATALOG } from "@/lib/permissions-catalog";
 import { PAGE_URLS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -145,6 +146,8 @@ function AuthenticatedLayout() {
             <div id="sticky-header-actions" className="flex min-w-0 items-center gap-1.5 overflow-x-auto max-md:[&:not(:empty)]:rounded-lg max-md:[&:not(:empty)]:bg-card max-md:[&:not(:empty)]:px-1 max-md:[&:not(:empty)]:py-0.5 max-md:[&:not(:empty)]:text-foreground" />
             <StoreClock className="ml-auto shrink-0" />
           </header>
+          {/* Aviso Global (Admin Mestre → Avisos): faixa(s) logo abaixo do header + cartão de Manutenção no canto. */}
+          <AvisosGlobais />
           <main className="flex-1 p-4 sm:p-6 overflow-x-hidden overflow-y-auto">
             {/* O gate de módulo por rota é feito pelos LAYOUTS de cada nível (<ModuleGuard module=…>,
                 ex.: pcp.tsx/expedicao.tsx), que redirecionam pra loja sem o módulo. */}
