@@ -25,8 +25,12 @@ import { cn } from "@/lib/utils";
 export function AvisosGlobais() {
   const { user } = useAuth();
   const { avisos, tenantId } = useAvisosGlobais();
-  const agora = useAgora(avisos.length > 0);
+  // O relógio liga por quem vai APARECER na tela (visível = ativo + da loja), não por "existe algum aviso no cache"
+  // (avisos.length inclui, por ex., um aviso de outra loja que o super admin não está vendo). Date.now() aqui só
+  // decide o parâmetro `ligado` do hook — o tique em si (state `agora`) vem de useAgora, sem duplicar o timer.
   const { dispensado, dispensar } = useDispensaAvisos(user?.id);
+  const ligado = avisosVisiveis(avisos, tenantId, Date.now()).length > 0;
+  const agora = useAgora(ligado);
   const visiveis = avisosVisiveis(avisos, tenantId, agora);
   const faixas = visiveis.filter((a) => a.nivel === "manutencao" || !dispensado("fechado", a.id));
   const cartao = visiveis.find((a) => a.nivel === "manutencao" && !dispensado("entendi", a.id)) ?? null;
@@ -82,15 +86,17 @@ function FaixaAviso({ aviso, agora, onFechar }: { aviso: AvisoGlobal; agora: num
         </span>
       </div>
       {!manutencao && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           onClick={onFechar}
           aria-label="Fechar aviso"
           data-testid="aviso-fechar"
-          className="-my-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:opacity-70 max-md:h-11 max-md:w-11"
+          className="-my-1 h-8 w-8 shrink-0 hover:bg-transparent hover:opacity-70 max-md:h-11 max-md:w-11"
         >
           <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -125,7 +131,7 @@ function CartaoManutencao({ aviso, agora, onEntendi }: { aviso: AvisoGlobal; ago
           <p className="text-xs font-semibold tabular-nums text-[var(--tone-danger-fg)]" aria-hidden="true">
             {textoFaixaManutencao(aviso, agora)}
           </p>
-          <p className="whitespace-pre-line break-words text-sm">{aviso.mensagem}</p>
+          <p className="max-h-[40vh] overflow-y-auto whitespace-pre-line break-words text-sm">{aviso.mensagem}</p>
         </div>
       </div>
       <div className="mt-3 flex justify-end">

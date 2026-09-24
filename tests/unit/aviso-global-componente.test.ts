@@ -9,6 +9,9 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const src = readFileSync(ROOT + "src/components/avisos/AvisosGlobais.tsx", "utf8");
 const codigo = src.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n"); // sem comentários
 
+const srcHook = readFileSync(ROOT + "src/hooks/useAvisosGlobais.ts", "utf8");
+const codigoHook = srcHook.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n"); // sem comentários
+
 describe("AvisosGlobais — o cartão de Manutenção não é modal nem rouba foco", () => {
   it("não usa Dialog/AlertDialog/Sheet nem autoFocus", () => {
     expect(codigo).not.toMatch(/@\/components\/ui\/(dialog|alert-dialog|sheet)/);
@@ -28,5 +31,22 @@ describe("AvisosGlobais — o cartão de Manutenção não é modal nem rouba fo
     const classe = /data-testid="aviso-cartao"[\s\S]*?className="([^"]+)"/.exec(codigo)?.[1] ?? "";
     expect(classe.split(/\s+/)).toContain("bottom-20");
     expect(classe).not.toMatch(/\b(sm|md|lg|xl):bottom-/);
+  });
+});
+
+describe("useAvisosGlobais — falha passageira não pode apagar a faixa (I1)", () => {
+  it("o queryFn LANÇA no erro, nunca devolve [] (um return [] gravaria lista vazia no cache e apagaria a faixa)", () => {
+    // Isola o corpo do queryFn (entre "queryFn: async () => {" e o "}," que fecha a chamada do useQuery).
+    const corpo = /queryFn: async \(\) => \{([\s\S]*?)\n {4}\},\n {2}\}\);/.exec(codigoHook)?.[1] ?? "";
+    expect(corpo).not.toBe("");
+    expect(corpo).toMatch(/if \(error\) \{/);
+    expect(corpo).toMatch(/throw error;/);
+    expect(corpo).not.toMatch(/return \[\]/);
+  });
+  it("retry: false na query (pré-requisito do throw: sem retry automático mascarando a falha)", () => {
+    expect(codigoHook).toMatch(/retry:\s*false/);
+  });
+  it("o consumidor usa data ?? [] — sem a tabela ainda (data sempre undefined), a lista fica vazia em silêncio, sem loop", () => {
+    expect(codigoHook).toMatch(/avisos:\s*data\s*\?\?\s*\[\]/);
   });
 });

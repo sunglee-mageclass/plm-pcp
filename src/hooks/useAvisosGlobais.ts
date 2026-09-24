@@ -39,17 +39,22 @@ export function useAvisosGlobais(): { avisos: AvisoGlobal[]; tenantId: string } 
         .gt("expira_em", new Date().toISOString())
         .order("inicio_em", { ascending: true })
         .limit(20);
-      // Sem a tabela (front no ar antes da migration) ou sem rede: o aviso NUNCA derruba a tela — some em silêncio.
+      // Falha passageira (rede, 5xx, timeout) NÃO pode apagar a faixa que já está no ar: lança em vez de devolver []
+      // (que gravaria uma lista vazia no cache). Com `retry: false` e sem `onError` global no QueryClient
+      // (src/router.tsx), o TanStack v5 mantém o último `data` bom em vez de zerá-lo — a faixa continua visível, sem
+      // toast e sem loop de retry.
       if (error) {
         if (import.meta.env.DEV) console.warn("[aviso-global] leitura falhou", error);
-        return [] as AvisoGlobal[];
+        throw error;
       }
       return (linhas ?? []) as unknown as AvisoGlobal[];
     },
   });
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ultimaBusca = useRef(0);
+  // Começa em "agora", não em 0: o próprio useQuery já busca ao montar — sem isso, o SUBSCRIBED inicial (e um
+  // aoVoltar colado nele) veria "esperaParaBuscar(0, agora)" = 0 e disparariam uma 2ª busca colada na primeira.
+  const ultimaBusca = useRef(Date.now());
   useEffect(() => {
     if (!user) return;
     // Limite com trailing: no máximo 1 busca a cada 5 s. Evento que chega com uma busca JÁ agendada é coberto por ela
