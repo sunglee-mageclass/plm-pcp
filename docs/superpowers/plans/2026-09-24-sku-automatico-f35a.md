@@ -14,7 +14,7 @@
 
 **Repositório, worktree e ordem**
 - Worktree própria `/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/sku-f35a`, branch `f35a/sku-banco-cadastros`, criada do HEAD de `feature/plan-tecido-a1` no início da Task 0 (o sha fica em `.superpowers/f35a/BASE`). Caminhos relativos neste plano = raiz da worktree.
-- A F3.5a roda EM PARALELO com a F3.4 (não tocam os mesmos arquivos — §4.2). Ordem de produção (dono): **F1 → Aviso Global (`20261001100000`) → Data da Nota de Entrada (`20261002100000`) → F3.5a (`20261003100000`)**. A F3.5a só junta na branch principal DEPOIS da migration dela em produção (Task 12 antes da Task 13): o `:5173` do dono lê/grava produção e o front novo manda `sigla_sku`/`sku_config`/`tamanhos_sku`. O pré-voo de produção confere F1/Aviso/Nota pelos OBJETOS (R7), nunca por `schema_migrations` (o Aviso não se registra).
+- A F3.5a roda EM PARALELO com a F3.4 (não tocam os mesmos arquivos — §4.2). **Ordem de produção NOVA (dono, 24/set ~22h; confirmada 25/set): F1 → Data da Nota de Entrada (`20261002100000`) → F3.5a (`20261003100000`), com o Aviso Global (`20261001100000`) em STANDBY** (o dono decidiu deixá-lo por último — diário 25/set ~11h40). A F3.5a só junta na branch principal DEPOIS da migration dela em produção (Task 12 antes da Task 13): o `:5173` do dono lê/grava produção e o front novo manda `sigla_sku`/`sku_config`/`tamanhos_sku`. O pré-voo de produção confere F1 + Nota pelos OBJETOS (R7) — o Aviso NÃO é mais exigido; nenhum dos três é conferido por `schema_migrations` (nem a F3.5a se registra lá — ruling da F1, RM1).
 - Se a branch principal andar (F2, F3.1–F3.4) antes do merge: `git rebase --onto feature/plan-tecido-a1 "$(cat .superpowers/f35a/BASE)" f35a/sku-banco-cadastros` (Task 13 Step 2 — regra de rebase no §4.2).
 - Commit: `git add -- <SÓ os arquivos NOVOS da task>` + `git commit --only -m "…" -- <todos os arquivos da task>` + `git show --stat HEAD` (o `commit --only` sozinho falha com arquivo não rastreado). Nunca `git add .`/`-A`/`commit -a`; ⛔ **nunca `git stash`** (pilha compartilhada entre worktrees); sem push. Toda mensagem termina com a linha `Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>` (o executor põe o nome do SEU modelo).
 - `src/routeTree.gen.ts` é regerado pelo build: nunca entra em commit (`git checkout -- src/routeTree.gen.ts`).
@@ -44,14 +44,14 @@
 
 ## 0. Ressalvas do G-plano (R1–R10) + lição supautils — onde entraram
 
-G-plano de 24/set (commit `6d898b1`, diário `.superpowers/sdd/2026-09-22-unificacao-kanban-auto/guardiao.md` ~1641–1763): **APROVA COM RESSALVAS**. Prazos do guardião: R4 antes da T1; R1, R2 e R3 antes da T2 (com re-check dele no trecho corrigido); R5 antes da T2 Step 4; R6 antes da T6; R7 antes da T12; R8 na T12 Step 4; R9 antes da T13 Step 4; R10 antes da T13 Step 6. Rulings do controlador (~19h): R2 e R4 = recomendação implementada e marcada "(pendente do dono)"; R8/R9 = cada frente regrava a referência da volta da F1 pelos OBJETOS, com números MEDIDOS.
+G-plano de 24/set (commit `6d898b1`, diário `.superpowers/sdd/2026-09-22-unificacao-kanban-auto/guardiao.md` ~1641–1763): **APROVA COM RESSALVAS**. Prazos do guardião: R4 antes da T1; R1, R2 e R3 antes da T2 (com re-check dele no trecho corrigido); R5 antes da T2 Step 4; R6 antes da T6; R7 antes da T12; R8 na T12 Step 4; R9 antes da T13 Step 4; R10 antes da T13 Step 6. Rulings do controlador (~19h): R2 e R4 = recomendação implementada e marcada "(pendente do dono)" — **decididas pelo dono em 24/set** (D5=A, D6=recomendação; ver §2); R8/R9 = cada frente regrava a referência da volta da F1 pelos OBJETOS, com números MEDIDOS.
 
 | # | Ressalva | Onde entrou |
 |---|---|---|
 | R1 | `variante_key` do comprado não é estável (o Salvar do produto apaga e regrava as variantes) | `_sku_variante_key(cor, apelido)` (Task 3, parte A) usada nos 3 casos por `_skus_modelo_calc` (Task 5): a chave é a COR; variantes com a mesma cor viram 1 linha. §1 F9/F10, §3 T2, §4.1. Testes (Task 2): "R1 revenda" (salva o PRODUTO pelo `salvar_produto_acabado` REAL — ids novos — e confere as linhas `ok`/`manual`, regerar remove 0) e "R1 interno" (`salvar_modelo_bom` REAL trocando o tecido por outro com as mesmas cores) |
-| R2 | REF repetida é REGRA do dono (réplica), não legado | §2 **D5 (pendente do dono)**, com a variante B. Gatilho `fn_modelo_skus_unico` + coluna `modelo_skus.ref` (Task 4) no lugar da UNIQUE `(tenant_id, sku)`; mesma regra no `conflito_com` de `_skus_modelo_core` (Task 5). Testes: unicidade da Task 4, "D5 réplica", "conflito com OUTRO produto (REF diferente)". §1 F11 com a origem apurada; spec §4.1/§6 corrigida |
+| R2 | REF repetida é REGRA do dono (réplica), não legado | §2 **D5 — decidida pelo dono em 24/set: A (mesmo SKU)**; a variante B fica registrada. Gatilho `fn_modelo_skus_unico` + coluna `modelo_skus.ref` (Task 4) no lugar da UNIQUE `(tenant_id, sku)`; mesma regra no `conflito_com` de `_skus_modelo_core` (Task 5). Testes: unicidade da Task 4, "D5 réplica", "conflito com OUTRO produto (REF diferente)". §1 F11 com a origem apurada; spec §4.1/§6 corrigida |
 | R3 | Linha em conflito/falta não recebe SKU à mão | `salvar_sku_manual(_id, _sku, _rev_base, _modelo_id, _variante_key, _tamanho_key)`: `_id` NULL + a tripla cria a linha manual, validada contra `_skus_modelo_calc` (Task 5). §3 T8, §4.1, §10. Testes: "R3 …" e o caminho novo no teste de permissões |
-| R4 | Caracteres do SKU incoerentes | §2 **D6 (pendente do dono)**. SQL: `_sku_sem_acento`, `_sku_norm_sigla`, `_sku_norm_ref`, `_sku_norm_manual`, separador só `- . _ /` (Task 3). TS: `normalizarSigla`/`normalizarRefSku`/`normalizarSkuManual`/`ACENTOS_DE`/`SKU_SEP_CHARS` (Task 1). Fixtures `CASOS_SIGLA`/`CASOS_REF`/`CASOS_SKU_MANUAL`/`CASOS_CONFIG` nos 2 lados; teste estático da lista de acentos; textos das Tasks 7–9 e o E1 do QA |
+| R4 | Caracteres do SKU incoerentes | §2 **D6 — decidida pelo dono em 24/set (a recomendação)**. SQL: `_sku_sem_acento`, `_sku_norm_sigla`, `_sku_norm_ref`, `_sku_norm_manual`, separador só `- . _ /` (Task 3). TS: `normalizarSigla`/`normalizarRefSku`/`normalizarSkuManual`/`ACENTOS_DE`/`SKU_SEP_CHARS` (Task 1). Fixtures `CASOS_SIGLA`/`CASOS_REF`/`CASOS_SKU_MANUAL`/`CASOS_CONFIG` nos 2 lados; teste estático da lista de acentos; textos das Tasks 7–9 e o E1 do QA |
 | R5 | N3: o `:5188` congela | Global Constraints (N3) + `regras.md` §5 + `.superpowers/f35a/n3.sh` (Task 0 Step 4), chamado em T2 Step 4, T3 Step 3, T4 Step 2, T5 Step 2, dentro do `ensaio-local.sh` (T6) e do `copia-qa.sh ida\|volta` (T10, T13) e em T13 Step 2 |
 | R6 | O ensaio só roda a suíte nova | `ensaio-local.sh` (Task 6): as 9 suítes vizinhas ANTES e DEPOIS da ida REAL, com o `DATABASE_URL` da cópia; conjunto de falhas depois ⊆ antes E mesmo total de testes (senão volta e PARA) |
 | R7 | Pré-voo de produção por registro | `prevoo_prod` (Task 12): `to_regprocedure('public.kanban_mover(uuid,text)')`, `to_regclass('public.avisos_globais')`, coluna `ocs_tecido.data_nota_entrada`; sem `NOTA`/`schema_migrations` |
@@ -93,8 +93,8 @@ G-plano de 24/set (commit `6d898b1`, diário `.superpowers/sdd/2026-09-22-unific
 - **D2 — "Regerar SKUs" e linhas que saíram da grade.** Recomendado (implementado): **o Regerar APAGA os SKUs AUTOMÁTICOS de variante/tamanho que não estão mais na grade** (variante trocada/removida, tamanho zerado) ANTES de gerar — senão o SKU antigo barra o novo igual (ex.: trocar o tecido do Tecido 1 mantendo as cores); os editados à mão NUNCA saem (ficam como "órfã"); o "Gerar" sem Regerar não apaga nada. *Se "manter tudo":* tirar o bloco `IF _regerar THEN DELETE …` do `_gerar_skus_modelo_core` e o teste "regerar remove as AUTOMÁTICAS…" passa a esperar `removidos: 0` e a linha `orfa`.
 - **D3 — Onde fica o "Formato do SKU".** A spec diz "no card do Formato da REF, um bloco". Recomendado (implementado): **um card PRÓPRIO logo ABAIXO do "Formato da REF"**, com o seu botão "Salvar formato do SKU" — o card da REF grava pelo "Salvar" geral da página e misturar dois "Salvar" no mesmo card confunde; e assim `configuracoes.tsx` muda só 2 linhas (conflito mínimo com a F2). *Se "dentro do mesmo card":* o `FormatoRefCard` ganha a prop opcional `children` (renderizada ao fim do `CardContent`, com `border-t`) e a linha `<FormatoSkuCard />` vira filho do `<FormatoRefCard …>` (o `FormatoRefCard.tsx` entra no mapa §4 e o gate do `configuracoes.tsx` passa a `4|1`).
 - **D4 — Variante SEM apelido com "Cor apelido" no formato.** Recomendado (implementado): **a parte do apelido some, junto com o separador que a antecede** (ex.: `REF-AM/34`), igual ao exemplo da spec ("1 — Amarelo"); "Falta sigla" só quando o apelido EXISTE e não tem sigla. *Se "exigir apelido":* `resolverSku`/`_sku_resolver` devolvem `falta {cor_apelido, null, null}` ("Falta o apelido na variante") — pede refazer as fixtures 4, 13, 14 e os testes que usam a variante 1 (o planejador refaz o trecho).
-- **D5 — Réplica/versão do mesmo produto: MESMO SKU do original ou SKU próprio? (pendente do dono — R2 do G-plano)** Fato (F11): o Replicar do Plan. Tecido MANTÉM a REF por regra do dono, e as versões v1/v2 são feitas redigitando a REF. Recomendado (implementado): **mesmo SKU** — um SKU só pode repetir na loja entre cards DIFERENTES com a MESMA REF (não vazia) e a MESMA linha (cor base + apelido + tamanho): a réplica gera exatamente o SKU do original (o ERP/e-commerce vê o mesmo produto). Qualquer outro SKU igual (outra REF, outra linha, duas linhas do mesmo card, REF vazia) = conflito. Garantido pelo gatilho `fn_modelo_skus_unico` (lock consultivo por loja; 23505) no lugar da UNIQUE `(tenant_id, sku)` da spec (que não admite a exceção), com índice `(tenant_id, sku)` para a busca e `modelo_skus.ref` = REF normalizada na gravação. Efeito colateral: dois produtos DIFERENTES com a mesma REF por engano (ex.: `ACBO0142`) também dividem o SKU nas linhas de mesma cor/tamanho — o snapshot da Task 13 lista as REFs repetidas para o dono corrigir antes de gerar. *Variante B ("SKU próprio da versão"):* tirar o `AND NOT (NEW.ref <> '' AND …)` do gatilho e o `AND NOT (…)` do `conflito_com` em `_skus_modelo_core` (= unicidade estrita por loja; pode voltar a ser `UNIQUE (tenant_id, sku)`); o teste "D5 réplica" passa a esperar 2 `conflitos` e a linha "réplica" da unicidade da Task 4 passa a esperar 23505; a versão recebe SKU à mão (R3) ou outra REF.
-- **D6 — Caracteres do SKU (pendente do dono — R4 do G-plano).** Recomendado (implementado): **o SKU só tem A–Z, 0–9 e `- . _ /`, em MAIÚSCULAS, sem acento nem espaço**, normalizado no servidor: siglas (cor base, apelido, lado do tamanho) = sem acento, só letras e números (`Off White`→`OFFWHITE`, `açaí`→`ACAI`, `a-m`→`AM`); a REF dentro do SKU = sem acento, só A–Z/0–9/`- . _ /` (o resto sai); separador = só `- . _ /` (até 3; `#` ou espaço = erro PT); SKU à mão = tira espaço e acento, maiúsculas e RECUSA outro caractere ("SKU inválido: use só letras, números e - . _ /.") — `abc-1` e `ABC-1` não convivem. O acento sai por uma lista FIXA (`translate` no SQL = `ACENTOS_DE/PARA` no TS; teste estático), sem depender do locale do banco. *Se o dono quiser manter acento/espaço:* `_sku_norm_sigla` volta a `trim + upper`, `_sku_norm_ref`/`_sku_norm_manual` perdem o filtro, o separador volta a só "sem espaço", e as fixtures `CASOS_SIGLA`/`CASOS_REF`/`CASOS_SKU_MANUAL`/`CASOS_CONFIG` são refeitas (o planejador refaz o trecho).
+- **D5 — Réplica/versão do mesmo produto: MESMO SKU do original ou SKU próprio? (decidida pelo dono em 24/set: A — mesmo SKU; R2 do G-plano)** Fato (F11): o Replicar do Plan. Tecido MANTÉM a REF por regra do dono, e as versões v1/v2 são feitas redigitando a REF. Decidido (implementado): **mesmo SKU** — um SKU só pode repetir na loja entre cards DIFERENTES com a MESMA REF (não vazia) e a MESMA linha (cor base + apelido + tamanho): a réplica gera exatamente o SKU do original (o ERP/e-commerce vê o mesmo produto). Qualquer outro SKU igual (outra REF, outra linha, duas linhas do mesmo card, REF vazia) = conflito. Garantido pelo gatilho `fn_modelo_skus_unico` (lock consultivo por loja; 23505) no lugar da UNIQUE `(tenant_id, sku)` da spec (que não admite a exceção), com índice `(tenant_id, sku)` para a busca e `modelo_skus.ref` = REF normalizada na gravação. Efeito colateral: dois produtos DIFERENTES com a mesma REF por engano (ex.: `ACBO0142`) também dividem o SKU nas linhas de mesma cor/tamanho — o snapshot da Task 13 lista as REFs repetidas para o dono corrigir antes de gerar. *Variante B ("SKU próprio da versão"):* tirar o `AND NOT (NEW.ref <> '' AND …)` do gatilho e o `AND NOT (…)` do `conflito_com` em `_skus_modelo_core` (= unicidade estrita por loja; pode voltar a ser `UNIQUE (tenant_id, sku)`); o teste "D5 réplica" passa a esperar 2 `conflitos` e a linha "réplica" da unicidade da Task 4 passa a esperar 23505; a versão recebe SKU à mão (R3) ou outra REF.
+- **D6 — Caracteres do SKU (decidida pelo dono em 24/set — a recomendação; R4 do G-plano).** Recomendado (implementado): **o SKU só tem A–Z, 0–9 e `- . _ /`, em MAIÚSCULAS, sem acento nem espaço**, normalizado no servidor: siglas (cor base, apelido, lado do tamanho) = sem acento, só letras e números (`Off White`→`OFFWHITE`, `açaí`→`ACAI`, `a-m`→`AM`); a REF dentro do SKU = sem acento, só A–Z/0–9/`- . _ /` (o resto sai); separador = só `- . _ /` (até 3; `#` ou espaço = erro PT); SKU à mão = tira espaço e acento, maiúsculas e RECUSA outro caractere ("SKU inválido: use só letras, números e - . _ /.") — `abc-1` e `ABC-1` não convivem. O acento sai por uma lista FIXA (`translate` no SQL = `ACENTOS_DE/PARA` no TS; teste estático), sem depender do locale do banco. *Se o dono quiser manter acento/espaço:* `_sku_norm_sigla` volta a `trim + upper`, `_sku_norm_ref`/`_sku_norm_manual` perdem o filtro, o separador volta a só "sem espaço", e as fixtures `CASOS_SIGLA`/`CASOS_REF`/`CASOS_SKU_MANUAL`/`CASOS_CONFIG` são refeitas (o planejador refaz o trecho).
 - **Ciência (sem decisão) — F11:** com a D5 recomendada, os pares v1/v2 de mesma REF dividem o SKU (é o pedido); o par `ACBO0142` (produtos diferentes) também dividiria — conferir com o dono e corrigir a REF antes da 1ª geração (lista no snapshot da Task 13).
 
 ## 3. Decisões técnicas (o plano decide; revisão Opus confere)
@@ -4996,9 +4996,9 @@ Expected: `:5180` fora do ar (só a variante f35a); `dados do QA exportados: …
   7. inverso DESTRUTIVO com guarda de confirmação + export antes (round-trip testado);
   8. anti-drift TS × SQL verde (7 testes + o estático da lista de acentos) e as mensagens PT idênticas; R1 (salvar produto/BOM pelas RPCs reais) e R3 (linha manual nova) verdes; R6 sem falha nova;
   9. decisões D1–D6 do dono aplicadas como respondidas (D5/D6: variante B/alternativa refeita se o dono escolheu diferente);
-  10. ordem de produção: F1 → Aviso → Nota → F3.5a; front só junta DEPOIS (Task 12 antes da Task 13).
+  10. ordem de produção (NOVA, dono 24/set ~22h): F1 → Nota → F3.5a, Aviso Global em STANDBY; front só junta DEPOIS (Task 12 antes da Task 13).
   Veredito no diário. **BLOQUEIA ⇒ parar.** Ressalvas ⇒ resolver antes do Step 3.
-- [ ] **Step 3: OK explícito do dono** — em PT-BR simples: o que a migration faz (só acrescenta; nenhuma loja muda até alguém cadastrar siglas e o formato), o resultado do ensaio e do QA, o veredito do guardião, as respostas D1–D6, a ciência das REFs repetidas (F11 — o par `ACBO0142`), o aviso de que login/refresh podem esperar até ~3 s na aplicação (horário calmo) e o plano de volta (Task 12 Step 5). Resposta literal + data no diário. Sem "sim" ⇒ parar.
+- [ ] **Step 3: OK explícito do dono** — em PT-BR simples: o que a migration faz (só acrescenta; nenhuma loja muda até alguém cadastrar siglas e o formato), o resultado do ensaio e do QA, o veredito do guardião, as respostas D1–D6, a ciência das REFs repetidas (F11 — o par `ACBO0142`), o aviso de que login/refresh podem esperar até ~3 s na aplicação (horário calmo) e o plano de volta (Task 12 Step V3, vigente). Resposta literal + data no diário. Sem "sim" ⇒ parar.
 
 ---
 
@@ -5011,9 +5011,9 @@ Expected: `:5180` fora do ar (só a variante f35a); `dados do QA exportados: …
 > arquivos reais em `.superpowers/f35a/mig/` (não versionados — `.gitignore`), com sha256 (16 primeiros) do dia da
 > revisão:
 > - `aplica.sh` `688c1d43a7aa0bae`
-> - `ida-producao.sh` `293bf9fcfb2eb13a`
-> - `volta-producao.sh` `667d431d6565807d`
-> - `ref-volta-f1.sh` `546f96b987bd0751`
+> - `ida-producao.sh` `a4814c8828920356` (rodada 2, 25/set ~14h — RM1: tirou o `INSERT INTO schema_migrations`)
+> - `volta-producao.sh` `32098b2f22313816` (rodada 2, 25/set ~14h — RM2: +2 `\copy`/contagens de `produtos_acabados`/`produtos_importados.tamanho_tipo`)
+> - `ref-volta-f1.sh` `ceb86cb746591659` (rodada 2, 25/set ~14h — RM3: voltou a conferência "só a F3.5a mudou o schema desde a Nota")
 >
 > Mudanças em relação ao texto histórico abaixo:
 > - **Pré-voo exige F1 E a Data da Nota de Entrada** (detectada por `fn_oc_nota_entrada_recalc()` + `ocs_tecido.
@@ -5035,9 +5035,22 @@ Expected: `:5180` fora do ar (só a variante f35a); `dados do QA exportados: …
 >   ensaio, Task 6); `unset EXTRA_SQL` no topo dos 2 scripts de escrita; `"IDA OK"` só depois das pós-condições
 >   (`confere_ida_f35a`); a volta termina com uma linha clara `"VOLTA OK"` ou `"VOLTA NÃO CONCLUÍDA"`; uma nova
 >   tentativa de ida é permitida se a F3.5a seguir ausente (lição Q1 do G-migration da Nota — não bloquear retry
->   legítimo por causa de um `cont-antes-f35a.txt` de tentativa anterior que não chegou a aplicar); **não registra
->   em `schema_migrations`** só por ORNAMENTO (o `ida-producao.sh` ainda tenta o INSERT, mas o gate real de "F3.5a
->   em produção" é sempre por OBJETOS — ruling F1/Nota, nunca `schema_migrations`).
+>   legítimo por causa de um `cont-antes-f35a.txt` de tentativa anterior que não chegou a aplicar).
+> - **NÃO registra em `schema_migrations` (RM1, rodada 2 de 25/set)**: o `ida-producao.sh` da rodada 1 ainda tinha
+>   um `INSERT INTO supabase_migrations.schema_migrations` "de ornamento" — os 2 G-migration independentes (A e B)
+>   apontaram que isso contraria o ruling da F1 (diário :2156, "quadro parcial enganoso") e o item 6 do brief
+>   original. Removido: o gate de "F3.5a em produção" é SEMPRE por OBJETOS (`OBJ_F35A`/`F1_OK`/`NOTA_OK`), nunca
+>   por essa tabela — igual F1/F3.1/Nota. O `DELETE` da volta (inerte, 0 linhas) foi mantido.
+> - **`volta-producao.sh` exporta/conta TAMBÉM `produtos_acabados.tamanho_tipo`/`produtos_importados.tamanho_tipo`
+>   (RM2, rodada 2)**: essas 2 colunas são apagadas pelo inverso (down :79-80) e a guarda dele já as conta, mas a
+>   volta rodada 1 só cobria `modelos.tamanho_tipo` — corrigido com +2 `\copy` e a contagem somando os 2 campos.
+>   Hoje inerte (nenhuma tela grava ainda — chega na F3.5b).
+> - **`ref-volta-f1.sh` volta a conferir "só a F3.5a mudou o schema desde a Nota" (RM3, rodada 2 — é a R8 do
+>   G-plano)**: a rodada 1 tinha perdido esse diff (comparava só a base da Nota × as linhas do PAT da F3.5a, sem
+>   checar se algo MAIS mudou fora do PAT desde o retrato da Nota). Restaurado: compara
+>   `fidelidade_prod_pos_nota_detalhe.txt` (gravado pelo Step 7b da Nota) × o retrato atual, fora do PAT da F3.5a —
+>   linhas `OUTRAS` ⇒ PARE com a lista (sem essa checagem a referência nova sairia errada em silêncio se outra
+>   fase tivesse ido a produção no meio).
 > - A migration da F3.5a **CRIA uma tabela nova** (`modelo_skus`) e por isso, diferente da Nota, TEM DDL de
 >   policy — mas segue a regra do G-migration (item 6 do checklist): "policies POR ÚLTIMO" (confirmado no arquivo:
 >   as 4 policies de `modelo_skus` são a última DDL antes de `NOTIFY`/`COMMIT`); o hook `supautils.policy_grants`
@@ -5054,11 +5067,75 @@ Expected: `:5180` fora do ar (só a variante f35a); `dados do QA exportados: …
 `volta-producao.sh`, `ref-volta-f1.sh` (sha256 acima); saída em `/Users/sunglee/PLM + Criação/savepoints/
 pre-apply-f35a-sku/` (FORA do repo; dados de lojas — nunca commitar). **Os blocos de código dos Steps 1–5 abaixo
 são o texto HISTÓRICO** (ordem antiga F1 → Aviso → Nota, backup único do banco inteiro) — mantidos por rastreio;
-não rodar como estão.
+não rodar como estão. **Rodar em vez disso os "Steps VIGENTES" logo abaixo.**
 
-> **HISTÓRICO — Steps 1–5 abaixo (`producao.sh` + `ref-volta-f1.sh` originais).** Superados pelos scripts vigentes
-> `.superpowers/f35a/mig/{aplica.sh,ida-producao.sh,volta-producao.sh,ref-volta-f1.sh}` (sha256 no aviso acima).
-> Mantidos só para rastreio de como a Task foi originalmente desenhada.
+### Steps VIGENTES (25/set — RC3/B-3 do `g-sku-A.md`/`g-sku-B.md`) — o roteiro real do dia
+
+> Pré-requisito único, além do OK do dono (Task 11 Step 3): **a Data da Nota de Entrada JÁ em produção E o Step 7b
+> do `ref-volta-f1.sh` DELA já rodado** — grava `savepoints/pre-apply-f1-kanban-auto/fidelidade_ref_volta_f1_pos_
+> nota_detalhe.txt` + `cont_volta_f1_pos_nota.txt`. Sem os dois, o `ref-volta-f1.sh` do SKU (Step V2 abaixo) PARA
+> com mensagem clara — o `prevoo_f35a` (dentro do Step V1) já bloqueia a IDA sem a Nota, então isso não aplica
+> nada fora de ordem; só atrasa o Step V2. Roteiro completo para o dono: `RODAR-SKU.md` (gerado ao lado deste
+> plano, fora do repo — ver Step V0).
+
+- [ ] **Step V0: gerar o roteiro do dia para o dono** (controlador) — `/Users/sunglee/PLM + Criação/savepoints/
+  pre-apply-sku/RODAR-SKU.md` (Step 6 desta Task, abaixo).
+
+- [ ] **Step V1: IDA em produção (dono, bash)**
+
+```bash
+cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/sku-f35a"
+bash .superpowers/f35a/mig/ida-producao.sh 2>&1 | tee -a .superpowers/f35a/logs/prod-ida.log
+```
+
+Expected: a guarda de URL não imprime nada se OK (só `PARE` se a URL for errada/ausente); `contagens antes
+(funções|gatilhos): <N>` (medido, não fixo); 2× `OK (backup public/auth): … tabelas com dados`; `== pré-voo F3.5a
+(SKU automático) — só leitura`; `OK (PG >= 17 …): t`; `OK (F1 …): t`; `OK (Data da Nota de Entrada …): t`; `OK
+(objetos da F3.5a ainda NÃO existem): 0|0|0|0`; `OK (ATIV): nenhuma transação longa`; `AVISO (pré-voo): … DDL de
+policy … risco aceito pelo dono`; `== PRÉ-VOO OK`; a aplicação da migration (`== supabase/migrations/…sql`); `OK
+(IDA: objetos da F3.5a): 23|6|1|7`; `OK (IDA: ACL (#9)): 0|0|0`; `OK (IDA: nenhuma função pré-existente mudou)`;
+`OK (IDA: contagens <antes> → <antes+23> = +23 funções +6 gatilhos)`; `== IDA OK — agora rode o ref-volta-f1.sh`;
+`== PostgREST recarregado`. Qualquer `FALHOU`/`PARE`/`PAROU`: NÃO seguir — avisar o controlador.
+
+- [ ] **Step V2: referência nova da volta de emergência da F1 (dono, só leitura, logo depois do V1)**
+
+```bash
+/bin/bash --noprofile --norc "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/sku-f35a/.superpowers/f35a/mig/ref-volta-f1.sh" 2>&1 | tee -a "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/sku-f35a/.superpowers/f35a/logs/prod-ref-volta-f1.log"
+```
+
+Expected: `OK (referência nova p/ a volta da F1): …/fidelidade_ref_volta_f1_pos_f35a_detalhe.txt — base da Nota sem
+os objetos da F3.5a + <n> linha(s) atuais dela; CONT esperado da volta: <CV> (= <CONT da Nota, ex. 429|227> + delta
+medido da F3.5a: <antes> → <depois>)` (conta de referência: 429\|227 da Nota + 23\|6 = **452\|233** — vale o
+MEDIDO); `Gravado ao lado do runbook da F1: …/VOLTA-F1-POS-F35A.md`. Se aparecerem linhas `OUTRAS` (RM3): PARE —
+algo além da F3.5a mudou o schema desde o retrato da Nota; avisar o controlador ANTES de prosseguir. `PARE: faltam
+…` (referência da Nota ausente) ⇒ rodar o Step 7b da Nota primeiro. Registrar no diário do guardião a saída
+inteira dos Steps V1–V2 e na memória da campanha (`project_sku_automatico`: "F3.5a aplicada em produção em
+<data>").
+
+- [ ] **Step V3: Volta (SÓ com OK do dono; NÃO faz parte do fluxo normal)** — ordem: (1) tirar do ar o front que
+  grava as colunas (se a Task 13 já juntou, reverter o merge no branch/deploy); (2) OK explícito do dono para
+  APAGAR siglas/formato/SKUs; (3) o dono roda:
+
+```bash
+cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/sku-f35a"
+bash .superpowers/f35a/mig/volta-producao.sh 2>&1 | tee -a .superpowers/f35a/logs/prod-volta.log
+```
+
+Expected: contagem do que será apagado (`dado(s) digitado(s)/gerado(s) …: <N>`); prompt "Digite APAGAR OS SKUS
+para seguir" (dono digita literal); export de 7 CSVs (cores, cores_apelido, tenant_config, modelos, produtos_
+acabados, produtos_importados, modelo_skus — RM2); 2× `OK (backup public/auth)`; `contagens imediatamente antes da
+volta: <N>`; a aplicação do inverso; `OK (a F3.5a saiu): 0|0|0|0`; `OK (contagens = antes da volta − 23 funções −
+6 gatilhos)`; `OK (funções pré-existentes = antes da volta)`; `== VOLTA OK — a referência da volta da F1
+'pos_f35a' deixou de valer; ver LEIA-volta-f1-pos-f35a.txt`. Qualquer falha na cadeia final: `== VOLTA NÃO
+CONCLUÍDA` — avisar o controlador/dono (conferir até onde chegou: ATIV, inverso, conferência, DELETE, NOTIFY).
+Desfeita a F3.5a, a referência `pos_f35a` da volta da F1 deixa de valer — volta a valer a da Nota (o
+`LEIA-volta-f1-pos-f35a.txt` confirma). Última rede: os backups `producao-pre-volta-f35a-{public,auth}-*.dump`.
+
+---
+
+> **HISTÓRICO — Steps 1–5 abaixo (`producao.sh` + `ref-volta-f1.sh` originais).** Superados pelos Steps VIGENTES
+> acima (V0–V3) e pelos scripts `.superpowers/f35a/mig/{aplica.sh,ida-producao.sh,volta-producao.sh,ref-volta-f1.sh}`
+> (sha256 no aviso do topo). Mantidos só para rastreio de como a Task foi originalmente desenhada.
 
 - [ ] **Step 1: O script** (o controlador cria; o dono roda) — `.superpowers/f35a/mig/producao.sh`:
 
@@ -5301,7 +5378,7 @@ SKU_DONO_AVISADO=sim bash .superpowers/f35a/n3.sh antes t13s2 && \
 bash .superpowers/f35a/n3.sh depois t13s2
 ```
 
-Expected (dono avisado ANTES — R5): `BASE na principal: ok`; rebase limpo (conflito: regra do §4.2 — ficar com a principal e reaplicar a MESMA intenção; registrar em `.superpowers/f35a/rebase.md`); `GATES F3.5a: ok`; `Tests  31 passed (31)`. Se `configuracoes.tsx` mudou na principal (F2 entrou): re-revisão Opus do trecho com o diff.
+Expected (dono avisado ANTES — R5): `BASE na principal: ok`; rebase limpo (conflito: regra do §4.2 — ficar com a principal e reaplicar a MESMA intenção; registrar em `.superpowers/f35a/rebase.md`); `GATES F3.5a: ok`; `Tests  36 passed (36)` (RC1, 25/set: o número era `31`, desatualizado desde o lote de fixes; o valor vigente — 35 originais + 1 novo — está registrado em `fix-lote-report.md:38` e confirmado pela revisão independente `g-sku-A.md:51/:84`). Se `configuracoes.tsx` mudou na principal (F2 entrou): re-revisão Opus do trecho com o diff.
 
 - [ ] **Step 3: A F3.5a na CÓPIA e o merge (fast-forward) NA MESMA HORA — só com a Task 12 OK**
 

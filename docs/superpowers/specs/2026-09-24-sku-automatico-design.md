@@ -50,7 +50,7 @@ Exemplo (formato `REF · Cor · Tamanho`, sem separador):
 
 ### 4.1 Dados (migration própria, F3.5a)
 
-- `cores.sigla_sku text` e `cores_apelido.sigla_sku text`: opcionais, normalizados no salvar. *(G-plano 24/set, R4 → D6 do plano, pendente do dono; recomendação implementada:)* sem acento (lista fixa), só A–Z/0–9, maiúsculas, vazia = sem sigla — o SKU inteiro fica em A–Z, 0–9 e `- . _ /`.
+- `cores.sigla_sku text` e `cores_apelido.sigla_sku text`: opcionais, normalizados no salvar. *(G-plano 24/set, R4 → D6 do plano, decidida pelo dono em 24/set — a recomendação implementada:)* sem acento (lista fixa), só A–Z/0–9, maiúsculas, vazia = sem sigla — o SKU inteiro fica em A–Z, 0–9 e `- . _ /`.
 - **Siglas de tamanho:** `tenant_config.tamanhos_sku jsonb`, um mapa de **cada lado do par** para a sua sigla. Exemplo:
   `{"34":"34","PPP":"PPP","36":"36","PP":"PP"}`.
   - `tamanhos_grade` não muda: os pares continuam como estão.
