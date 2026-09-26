@@ -1,12 +1,13 @@
-# Tela de Integração + API por loja — desenho (spec) · v2
+# Tela de Integração + API por loja — desenho (spec) · v3
 
 **Data:** 26/set/2026 · **Branch:** `integracao/desenho` (a partir da linha principal `e6bdfdde`)
 **Pedido verbatim:** `.superpowers/estudos/2026-09-25-tela-integracao-pedido.md` (item 7 + 3 complementos).
 **Decisões do dono (painel):** P-60 B · P-61 A · P-62 A · P-63 A · P-64 A · P-65 A · P-66 A · P-67 A · P-68 B · P-69 A ·
 desenho aprovado por partes: P-70 A (dados/estados) · P-71 A (tela + mockup antes do código) · P-72 A (API) · P-73 A (trava).
 **v2:** incorpora o G-plano do guardião (`.superpowers/g-plano-integracao-guardiao.md`: B1, B2, R3–R11, N12–N20).
-Pendentes do dono: **P-74** (3 detalhes: reprovado depois de integrado, item de menu, guia do dev) e **P-75** (quem não vê
-custo pode integrar produto com "Preço de custo" marcado).
+**v3:** incorpora o delta v2 do guardião (itens 1–4 e notas 6–12; o item 5 — coluna "Cor apelido" — foi ao dono na P-74).
+Pendentes do dono: **P-74** (4 detalhes: reprovado depois de integrado, item de menu, guia do dev, "Cor apelido" sem
+apelido) e **P-75** (quem não vê custo pode integrar produto com "Preço de custo" marcado).
 **Entrega:** 2º deploy (P-68 B) — o 1º deploy leva o que já está pronto (fix "salvar rápido" + P-58/P-59).
 
 ## 1. Objetivo
@@ -41,7 +42,7 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 | 6 | NCM | ✓ | ✓ | `modelos.ncm` |
 | 7 | Preço de custo | ✓ | ✓ | o MESMO número do Sheet: real quando existe, senão previsto — lido com `_custo_unitario_modelos_core` DENTRO da RPC (DEFINER). "Estimado" NÃO conta como preenchido |
 | 8 | Cor base | — | ✓ | nome da cor base da variante |
-| 9 | Cor apelido | — | ✓ | nome do apelido; variante SEM apelido ⇒ o nome da cor base (mesma regra do SKU, D4) — nunca vazio |
+| 9 | Cor apelido | — | ✓ | nome do apelido; variante SEM apelido ⇒ conforme **P-74 item 4** (proposta: VAZIO e não bloqueia — a obrigatoriedade vale só para cores que têm apelido) |
 | 10 | Tamanho | — | ✓ | lado do tamanho conforme `modelos.tamanho_tipo` (Letra/Número) |
 | 11 | Título para a página | ✓ | ✓ | `modelos.titulo_pagina` |
 | 12 | Descrição | ✓ | ✓ | `modelos.descricao_produto` |
@@ -70,15 +71,17 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 
 ## 5. Dados (banco)
 
-Tabelas novas, todas com `tenant_id` e SEM policy de escrita (só RPC `SECURITY DEFINER`). **Leitura (R3):**
-`integracao_config`, `integracao_produtos`, `integracao_linhas`, `integracao_log` — só para quem tem
-`user_can_view('integracao')` na própria loja (admins furam); `integracao_chaves`, `integracao_acessos` — só super admin
-e admin da loja. A tela lê o custo por RPC que mascara quando `NOT _pode_ver_custos()` (inv. #12, R4).
+Tabelas novas, todas com `tenant_id`, RLS LIGADA e **NENHUMA policy** (nem SELECT, nem escrita) + `REVOKE ALL` de
+PUBLIC/anon/authenticated — o mesmo padrão de `kanban_snapshot`. TODA leitura e escrita é por RPC `SECURITY DEFINER`
+que confere a permissão (`user_can_view/edit('integracao')`; chaves/acessos só super admin e admin da loja) e MASCARA o
+custo (colunas de custo do espelho, do retrato e do log) quando `NOT _pode_ver_custos()` (inv. #12, delta item 1). A tela
+NÃO usa Realtime nessas tabelas (sem policy o canal não assina): recarrega após cada ação e em intervalo curto.
 
 1. `integracao_config` — 1 linha por loja: `campos text[]` (ordem fixa da seção 3), `atualizado_por/em`, `rev`.
 2. `integracao_produtos` — `modelo_id` (1:1 por TRIGGER `enforce_unique_fk` + ÍNDICE PLANO — nunca UNIQUE), `estado`,
    `campos` (os marcados no momento), `retrato jsonb`, `assinatura`, `marcado_por/em`, `integrado_em`,
-   `integrado_chave_id`, `desfeito_por/em/motivo`, `rev`.
+   `integrado_chave_id`, `desfeito_por/em/motivo`, `rev`. FK `modelo_id` → `modelos` ON DELETE CASCADE (a exclusão de
+   produto travado é recusada antes — seção 8; a prova fica no `integracao_log`, sem FK).
 3. `integracao_linhas` — a TABELA ESPELHO: 1 linha do produto + N sublinhas; colunas fixas da seção 3, `fotos text[]`
    (caminhos no storage), `tipo`, `ordem`, `modelo_id`, `loja_id`, `loja_nome`, `integrado_em`. Gerada no "integrável";
    apagada ao voltar (antes de levar) e no "desfazer" (o retrato antigo vai para o log); mantida depois de integrado.
@@ -87,21 +90,26 @@ e admin da loja. A tela lê o custo por RPC que mascara quando `NOT _pode_ver_cu
 5. `integracao_acessos` — todo acesso com chave VÁLIDA (1 linha por consulta: chave, quando, status, produtos entregues,
    nº linhas); tentativas com chave INVÁLIDA agregadas (1 linha por IP por minuto, com a contagem) — R11.
 6. `integracao_log` — o log da tela: ação (`campos`, `editar`, `integrar`, `voltar`, `desfazer`, `chave_criar`,
-   `chave_revogar`, `excluir_recusado`), quem, quando, `modelo_id` SEM FK (a prova não some se o modelo for apagado), detalhe
-   `jsonb` (antes/depois; no `desfazer`, o retrato antigo inteiro).
+   `chave_revogar`), quem, quando, `modelo_id` SEM FK (a prova não some se o modelo for apagado), detalhe `jsonb`
+   (antes/depois; no `desfazer`, o retrato antigo inteiro). Tentativa de exclusão recusada NÃO é logada (o RAISE desfaz o
+   INSERT) — a recusa aparece ao usuário e no log do Postgres.
 
 RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/authenticated — inv. #9; conferir
 `has_function_privilege` dos 3 = f e `service_role` = t onde a rota usa):
-- `integracao_previa(_modelo_ids)` — SÓ LEITURA: retrato + faltas + `assinatura` (custo mascarado p/ quem não vê).
+- `integracao_previa(_modelo_ids)` — SÓ LEITURA: retrato + faltas + `assinatura` (custo mascarado p/ quem não vê). A
+  `assinatura` é um **HMAC** do retrato completo com um segredo guardado numa tabela sem policy (um hash simples permitiria
+  descobrir por força bruta o custo mascarado — delta nota 6). Foto com caminho fora de `<tenant_id>/` = falta ("foto de
+  outra loja") já no resumo e no marcar (nota 7).
 - `integracao_marcar(_itens)` — `[{modelo_id, assinatura, rev}]`: recalcula com `FOR UPDATE`; assinatura diferente ⇒
   P0409 `integracao_mudou` (ASCII); senão estado + retrato + espelho + log, atômico.
 - `integracao_voltar(_modelo_ids)` — individual ou em massa; `FOR UPDATE`; só `integravel`; EDITAR.
 - `integracao_desfazer(_modelo_id, _motivo)` — SÓ `is_super_admin()`; motivo obrigatório; log com o retrato.
-- `integracao_salvar(_itens)` — as edições da tela (R5): ORQUESTRA os caminhos de gravação JÁ EXISTENTES por origem,
-  com os mesmos gates: interno = UPDATE de `modelos` com `rev` (passa pelo `fn_modelo_preco_venda_gate`, que exige
-  `criacao_planejamento:preco_venda`); revenda/importado = nome pelo save do produto espelho
-  (`_salvar_produto_acabado_core`/importado) e preço pelo mecanismo de PREÇO FIXO (`preco_*_fixo`, "última edição
-  manda"). Nenhum atalho que fure um gate existente.
+- `integracao_salvar(_itens)` — as edições da tela (R5, corrigido no delta item 2): grava os campos simples por UPDATE de
+  `modelos` com `rev` — o MESMO caminho do Sheet do Planejamento, para as 3 origens (o nome da API é `modelos.nome`; os
+  saves `_salvar_produto_*_core` regravam o produto inteiro e NÃO são usados aqui). Passa pelos gates existentes (ex.:
+  `fn_modelo_preco_venda_gate`, que exige `criacao_planejamento:preco_venda`). **Preço de venda de revenda/importado NÃO é
+  editável na tela** (tem regra própria de markup/preço fixo; o importado nem tem gravador de preço fixo) — "abrir card".
+  Nenhum atalho que fure um gate existente.
 - `integracao_salvar_config(_campos, _rev)`, `integracao_chave_criar(_nome)` (devolve a chave UMA vez),
   `integracao_chave_revogar(_id)` — super admin e admin da loja.
 - `_integracao_ler(_chave_hash, _incluir_integrados, _cursor, _limite)` e `_integracao_confirmar(_chave_id,
@@ -151,6 +159,9 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
      `integravel` com a MESMA assinatura; registra o acesso; devolve o conjunto confirmado.
   4. O Worker responde só com os produtos confirmados (+ os já integrados, se pedidos). Se a resposta se perder, o
      programa relê com `incluir_integrados=1`.
+  - "Confirmar" é a 2ª fase INTERNA da rota (não um retorno do programa do dev). `_integracao_confirmar` reconfere a chave
+    e a loja de cada produto. Chave inválida/revogada NÃO dá RAISE: `_integracao_ler` devolve um status e registra a
+    tentativa (agregada por IP), senão o registro seria desfeito junto com o erro (nota 9).
 - **Resposta:** `{ versao, loja:{id,nome}, colunas:[...], gerado_em, linhas:[{tipo, produto_id, loja_id, loja_nome,
   integrado_em, valores:[...na ordem de colunas]}], proximo_cursor }`.
 - **Segurança:** só a impressão digital da chave é comparada; revogada/errada/loja inativa ⇒ 401/403 com corpo JSON
@@ -171,6 +182,15 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   errcode 42501. `SECURITY DEFINER` (lê `integracao_produtos`); nome que dispara POR ÚLTIMO na ordem alfabética dos
   BEFORE (`trg_zz_integracao_trava`, depois de ref_auto/markup/mo_flag/preco_venda_gate/kanban_status_guard); NUNCA
   `ENABLE ALWAYS` (o `reset_loja` usa `session_replication_role=replica`).
+- **Espelho de revenda/importado (delta item 3):** BEFORE DELETE em `produtos_acabados`/`produtos_importados` e BEFORE
+  INSERT/UPDATE/DELETE nas variantes deles (`produto_acabado_variantes`/importado) recusam quando o card ligado está
+  travado — senão `_excluir_produto_*_core` (FK SET NULL) ou o save do produto (apaga/recria variantes) sumiriam com a foto
+  e as cores travadas.
+- **Preço fixo explícito (delta item 4):** `_salvar_precos_fixo_produto_acabado_core` RECUSA (42501, mensagem ASCII) quando
+  o card está travado com "Preço de venda" marcado — só o recálculo AUTOMÁTICO pula em silêncio; editar o preço à mão num
+  produto travado nunca é aceito sem aviso.
+- **SKU automático (nota 11):** `gerarSeFaltar`/Regerar não rodam em produto travado (a tela mostra uma vez "SKUs
+  travados pela integração"), para não gerar erro a cada Salvar.
 - **Recálculo automático de preço (B1):** `_pa_recomputar_precos_modelo` e `_imp_recomputar_precos_modelo` (chamadas ao
   receber a OC P.Acabado, salvar/vincular OC, salvar markup/preço fixo e pelo gatilho de MO) passam a NÃO gravar
   `preco_venda` quando o produto está travado com "Preço de venda" marcado — o preço fica congelado (o retrato já tem o
@@ -180,8 +200,8 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
 - **NÃO travam:** BOM, CAD, grade de produção, custos, PCP, CQ, Direcionamento, estoque. Mudar cores no BOM de um produto
   travado não cria SKU novo (o gatilho de `modelo_skus` recusa; o Regerar mostra o motivo; o save do BOM não cai — a
   geração de SKU é chamada separada e `variante_key` não tem FK).
-- **Exclusão (R8):** BEFORE DELETE em `modelos` recusa produto `integravel`/`integrado` (tentativa vai para o log); para
-  excluir, o super admin desfaz antes.
+- **Exclusão (R8 + delta item 3):** BEFORE DELETE em `modelos` recusa produto `integravel`/`integrado`; idem o produto
+  espelho de revenda/importado (acima). Para excluir, o super admin desfaz antes.
 - **Destravar:** só `integracao_voltar` e `integracao_desfazer`, que mudam o ESTADO (nunca gravam colunas travadas) —
   sem GUC. Teste: UPDATE direto via REST, até de super admin, é recusado em produto integrado.
 - **Storage:** apagar o ARQUIVO de uma foto enviada não é bloqueado na v1 (a API devolve link nulo e registra; a tela
@@ -206,7 +226,9 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   de revenda integrada passam e o `preco_venda` fica igual (B1)**; exclusão recusada; resumo×retrato idênticos; P0409 com
   assinatura velha; voltar só antes de levar (individual e massa); desfazer só super admin; UPDATE REST direto recusado;
   `_integracao_ler`/`_confirmar` (paginação por produto sem partir, `incluir_integrados`, chave revogada, loja inativa,
-  corrida voltar×entregar); RLS das 6 tabelas (sem permissão e outra loja); `reset_loja` com produto integrado; ACL (#9)
+  corrida voltar×entregar); as 6 tabelas SEM leitura direta via REST (só RPC) e custo mascarado nas RPCs; excluir produto
+  espelho travado recusado; editar variante de revenda/importado travada recusado; preço fixo explícito recusado em revenda
+  travada; `gerarSeFaltar` não roda em travado; HMAC da assinatura; `reset_loja` com produto integrado; ACL (#9)
   de todos os `_core` (`service_role` = t onde a rota usa, os 3 = f); mensagens ASCII por COMANDO (regex `\y`, lição P-58);
   medir `integracao_previa` numa página de 50.
 - **API (cópia):** rota local com chave de teste — resposta, paginação, links de foto, prefixo de outra loja descartado,
