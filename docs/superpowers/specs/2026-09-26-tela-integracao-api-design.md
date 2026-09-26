@@ -1,9 +1,12 @@
-# Tela de Integração + API por loja — desenho (spec)
+# Tela de Integração + API por loja — desenho (spec) · v2
 
 **Data:** 26/set/2026 · **Branch:** `integracao/desenho` (a partir da linha principal `e6bdfdde`)
 **Pedido verbatim:** `.superpowers/estudos/2026-09-25-tela-integracao-pedido.md` (item 7 + 3 complementos).
 **Decisões do dono (painel):** P-60 B · P-61 A · P-62 A · P-63 A · P-64 A · P-65 A · P-66 A · P-67 A · P-68 B · P-69 A ·
 desenho aprovado por partes: P-70 A (dados/estados) · P-71 A (tela + mockup antes do código) · P-72 A (API) · P-73 A (trava).
+**v2:** incorpora o G-plano do guardião (`.superpowers/g-plano-integracao-guardiao.md`: B1, B2, R3–R11, N12–N20).
+Pendentes do dono: **P-74** (3 detalhes: reprovado depois de integrado, item de menu, guia do dev) e **P-75** (quem não vê
+custo pode integrar produto com "Preço de custo" marcado).
 **Entrega:** 2º deploy (P-68 B) — o 1º deploy leva o que já está pronto (fix "salvar rápido" + P-58/P-59).
 
 ## 1. Objetivo
@@ -19,9 +22,10 @@ do alerta do dono) — não existe "corrigir depois pelo sistema"; só o super a
   para integrar (P-60 B). Os marcados seguem SEMPRE a ordem fixa do layout do pedido; não marcado sai.
 - **Linha do produto** — 1 por produto. **Sublinhas** — 1 por variante × tamanho (as linhas de SKU do produto).
 - **Estados** — `nao_integravel` → `integravel` → `integrado` (seção 4).
-- **Retrato** — o conteúdo exato (colunas + linhas + fotos) calculado pelo BANCO no momento em que alguém confirma o
-  alerta. É o que a API entrega; nunca o dado ao vivo.
+- **Retrato** — o conteúdo exato (colunas + linhas + caminhos das fotos) calculado pelo BANCO no momento em que alguém
+  confirma o alerta. É o que a API entrega; nunca o dado ao vivo.
 - **Tabela espelho** — o retrato gravado em linhas numa tabela só para a API.
+- **Loja** (nesta frente) = a EMPRESA/tenant (`tenants`), NÃO as "Lojas" do Direcionamento (`lojas_direcionamento`).
 
 ## 3. Campos, ordem e fontes (P-60 B, Parte 1)
 
@@ -29,15 +33,15 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 
 | # | Coluna | Linha do produto | Sublinha (variante × tamanho) | Fonte |
 |---|---|---|---|---|
-| 1 | Nome | nome do produto | nome do produto + " " + tamanho (sem a cor — o SKU diferencia) | `modelos.nome` |
+| 1 | Nome | nome do produto | nome do produto + " " + tamanho (sem a cor — o SKU diferencia) | `modelos.nome` (revenda/importado: o nome gravado no card, que o save do produto espelha) |
 | 2 | REF / SKU | REF | SKU | `modelos.ref` / `modelo_skus.sku` |
 | 3 | Preço anterior | ✓ | ✓ (mesmo do produto) | `modelos.preco_anterior` |
 | 4 | Preço de venda | ✓ (varejo) | ✓ | `modelos.preco_venda` |
 | 5 | Peso | ✓ | ✓ | `modelos.peso_kg` |
 | 6 | NCM | ✓ | ✓ | `modelos.ncm` |
-| 7 | Preço de custo | ✓ | ✓ | o MESMO número do Sheet: real quando existe, senão previsto (`custo_unitario_modelos`) |
+| 7 | Preço de custo | ✓ | ✓ | o MESMO número do Sheet: real quando existe, senão previsto — lido com `_custo_unitario_modelos_core` DENTRO da RPC (DEFINER). "Estimado" NÃO conta como preenchido |
 | 8 | Cor base | — | ✓ | nome da cor base da variante |
-| 9 | Cor apelido | — | ✓ | nome do apelido (vazio se não houver) |
+| 9 | Cor apelido | — | ✓ | nome do apelido; variante SEM apelido ⇒ o nome da cor base (mesma regra do SKU, D4) — nunca vazio |
 | 10 | Tamanho | — | ✓ | lado do tamanho conforme `modelos.tamanho_tipo` (Letra/Número) |
 | 11 | Título para a página | ✓ | ✓ | `modelos.titulo_pagina` |
 | 12 | Descrição | ✓ | ✓ | `modelos.descricao_produto` |
@@ -50,127 +54,166 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 
 - Obrigatório = todo campo marcado precisa estar preenchido no produto E em todas as sublinhas que o usam (ex.: SKU
   marcado ⇒ toda variante × tamanho com SKU). Sem sublinhas quando SKU/cor/tamanho estão marcados ⇒ não integrável.
-- Keywords/Metatag são texto da loja/descrição — não bloqueiam por conta própria além do "preenchido".
-- Mudar a seleção de campos vale para as PRÓXIMAS integrações; retratos já gravados não mudam (P-60 B, consequência).
+- Mudar a seleção de campos (com confirmação) vale para as PRÓXIMAS integrações; retratos já gravados não mudam.
 
 ## 4. Estados e transições (Partes 1 e 4; P-63 A, P-64 A)
 
 | Estado | Como entra | Trava? | Como sai |
 |---|---|---|---|
-| `nao_integravel` | padrão; ou toggle de volta; ou super admin desfez | não | marcar integrável (se completo) |
-| `integravel` | alguém com EDITAR confirma o alerta | SIM (campos marcados + SKUs + "Tamanho em") | toggle de volta (EDITAR), SÓ se a API ainda não levou |
-| `integrado` | a API entregou o produto numa resposta com sucesso | SIM | SÓ super admin "Desfazer integração" com motivo → `nao_integravel` |
+| `nao_integravel` | padrão; toggle de volta; super admin desfez | não | marcar integrável (se completo) |
+| `integravel` | alguém com EDITAR confirma o alerta | SIM (seção 8) | toggle de volta (EDITAR; individual ou em massa), SÓ se a API ainda não levou |
+| `integrado` | a API confirmou a entrega do produto (seção 7) | SIM | SÓ super admin "Desfazer integração" com motivo → `nao_integravel` |
 
 - **Vermelho** = não integrável e falta campo marcado (hover "i" lista quais); neutro = completo, ainda não marcado.
-- Reprovados não aparecem (P-61 A). Três origens: fabricado, revenda, importado; qualquer etapa.
+- Reprovados não aparecem (P-61 A), exceto integrados (P-74, padrão proposto: integrado segue visível). Três origens;
+  qualquer etapa.
 
 ## 5. Dados (banco)
 
-Tabelas novas (todas com `tenant_id`, RLS por loja, sem policy de escrita direta — só RPC `SECURITY DEFINER`):
+Tabelas novas, todas com `tenant_id` e SEM policy de escrita (só RPC `SECURITY DEFINER`). **Leitura (R3):**
+`integracao_config`, `integracao_produtos`, `integracao_linhas`, `integracao_log` — só para quem tem
+`user_can_view('integracao')` na própria loja (admins furam); `integracao_chaves`, `integracao_acessos` — só super admin
+e admin da loja. A tela lê o custo por RPC que mascara quando `NOT _pode_ver_custos()` (inv. #12, R4).
 
-1. `integracao_config` — 1 linha por loja: `campos text[]` (chaves da tabela da seção 3, na ordem fixa), `atualizado_por/em`, `rev`.
-2. `integracao_produtos` — 1 linha por produto que já saiu de `nao_integravel` alguma vez: `modelo_id` (1:1 por
-   TRIGGER `enforce_unique_fk`, nunca UNIQUE — regra do projeto), `estado`, `campos` (os marcados no momento),
-   `retrato jsonb`, `assinatura` (hash do retrato), `marcado_por/em`, `integrado_em`, `integrado_chave_id`,
-   `desfeito_por/em/motivo`, `rev`.
-3. `integracao_linhas` — a TABELA ESPELHO: 1 linha do produto + N sublinhas; colunas fixas da seção 3 (texto/numérico),
-   `fotos text[]` (caminhos no storage, não URLs), `tipo` (`produto`|`variante`), `ordem`, `modelo_id`, `loja_id`,
-   `loja_nome`, `integrado_em`. Gerada no "integrável" a partir do retrato; apagada se voltar antes de a API levar;
-   mantida depois de integrado; apagada no "desfazer" do super admin (o retrato antigo vai para o log).
-4. `integracao_chaves` — `id`, `tenant_id`, `nome`, `hash` (SHA-256 da chave; a chave nunca é guardada), `final` (últimos
-   4 caracteres), `criada_por/em`, `revogada_por/em`, `ultimo_uso_em`.
-5. `integracao_acessos` — todo acesso à API: `chave_id` (ou null se chave inválida), `tenant_id`, `quando`, `status`,
-   `produtos uuid[]` entregues, `n_linhas`, `motivo_erro`. Nunca guarda a chave.
-6. `integracao_log` — o log da tela (P-71): ação (`campos`, `editar`, `integrar`, `voltar`, `desfazer`, `chave_criar`,
-   `chave_revogar`), quem, quando, produto, detalhe `jsonb` (antes/depois; no `desfazer`, o retrato antigo inteiro).
+1. `integracao_config` — 1 linha por loja: `campos text[]` (ordem fixa da seção 3), `atualizado_por/em`, `rev`.
+2. `integracao_produtos` — `modelo_id` (1:1 por TRIGGER `enforce_unique_fk` + ÍNDICE PLANO — nunca UNIQUE), `estado`,
+   `campos` (os marcados no momento), `retrato jsonb`, `assinatura`, `marcado_por/em`, `integrado_em`,
+   `integrado_chave_id`, `desfeito_por/em/motivo`, `rev`.
+3. `integracao_linhas` — a TABELA ESPELHO: 1 linha do produto + N sublinhas; colunas fixas da seção 3, `fotos text[]`
+   (caminhos no storage), `tipo`, `ordem`, `modelo_id`, `loja_id`, `loja_nome`, `integrado_em`. Gerada no "integrável";
+   apagada ao voltar (antes de levar) e no "desfazer" (o retrato antigo vai para o log); mantida depois de integrado.
+4. `integracao_chaves` — `id`, `nome`, `hash` (SHA-256; a chave nunca é guardada), `final` (últimos 4), `criada_por/em`,
+   `revogada_por/em`, `ultimo_uso_em`.
+5. `integracao_acessos` — todo acesso com chave VÁLIDA (1 linha por consulta: chave, quando, status, produtos entregues,
+   nº linhas); tentativas com chave INVÁLIDA agregadas (1 linha por IP por minuto, com a contagem) — R11.
+6. `integracao_log` — o log da tela: ação (`campos`, `editar`, `integrar`, `voltar`, `desfazer`, `chave_criar`,
+   `chave_revogar`, `excluir_recusado`), quem, quando, `modelo_id` SEM FK (a prova não some se o modelo for apagado), detalhe
+   `jsonb` (antes/depois; no `desfazer`, o retrato antigo inteiro).
 
-RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/authenticated — invariante #9):
-- `integracao_previa(_modelo_ids uuid[])` — SÓ LEITURA: calcula o retrato de cada produto + faltas + `assinatura`.
-- `integracao_marcar(_itens jsonb)` — `[{modelo_id, assinatura, rev}]`: recalcula; se a assinatura não bate ⇒ P0409
-  `integracao_mudou: os dados mudaram desde o resumo` (ASCII); senão grava estado+retrato+espelho+log, atômico.
-- `integracao_voltar(_modelo_id, _rev)` — só `integravel` (não `integrado`), EDITAR.
+RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/authenticated — inv. #9; conferir
+`has_function_privilege` dos 3 = f e `service_role` = t onde a rota usa):
+- `integracao_previa(_modelo_ids)` — SÓ LEITURA: retrato + faltas + `assinatura` (custo mascarado p/ quem não vê).
+- `integracao_marcar(_itens)` — `[{modelo_id, assinatura, rev}]`: recalcula com `FOR UPDATE`; assinatura diferente ⇒
+  P0409 `integracao_mudou` (ASCII); senão estado + retrato + espelho + log, atômico.
+- `integracao_voltar(_modelo_ids)` — individual ou em massa; `FOR UPDATE`; só `integravel`; EDITAR.
 - `integracao_desfazer(_modelo_id, _motivo)` — SÓ `is_super_admin()`; motivo obrigatório; log com o retrato.
-- `integracao_salvar_config(_campos text[], _rev)`, `integracao_chave_criar(_nome)` (devolve a chave UMA vez),
+- `integracao_salvar(_itens)` — as edições da tela (R5): ORQUESTRA os caminhos de gravação JÁ EXISTENTES por origem,
+  com os mesmos gates: interno = UPDATE de `modelos` com `rev` (passa pelo `fn_modelo_preco_venda_gate`, que exige
+  `criacao_planejamento:preco_venda`); revenda/importado = nome pelo save do produto espelho
+  (`_salvar_produto_acabado_core`/importado) e preço pelo mecanismo de PREÇO FIXO (`preco_*_fixo`, "última edição
+  manda"). Nenhum atalho que fure um gate existente.
+- `integracao_salvar_config(_campos, _rev)`, `integracao_chave_criar(_nome)` (devolve a chave UMA vez),
   `integracao_chave_revogar(_id)` — super admin e admin da loja.
-- `_integracao_entregar(_chave_hash, _incluir_integrados, _cursor, _limite)` — usado SÓ pela rota da API (service role):
-  valida chave (não revogada, loja ativa), lê o espelho da loja da chave, marca `integrado` o que saiu pela 1ª vez,
-  registra o acesso, tudo numa transação.
+- `_integracao_ler(_chave_hash, _incluir_integrados, _cursor, _limite)` e `_integracao_confirmar(_chave_id,
+  _entrega jsonb)` — SÓ para a rota da API (service role) — ver seção 7.
 
 **Regra de mensagens (lição da P-58/P-59):** toda recusa desta frente com errcode que o PostgREST devolve como 5xx
-(P0409, P0002…) tem mensagem SÓ ASCII; a tela traduz pelo `code` para o texto amigável em português.
+(P0409, P0002…) tem mensagem SÓ ASCII; a tela traduz pelo `code` em `src/lib/erro-mensagem.ts` (arquivo compartilhado —
+vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`).
 
 ## 6. Tela (Parte 2; P-65 A; P-71 A)
 
-- **Acesso:** permissão NOVA `integracao` (ver/editar), configurável em Gerenciar Usuários e nos papéis (entra no
-  `permissions-catalog.ts` como `ModuleDef` próprio, no padrão do `importar`: página única, link direto no menu da loja).
-  Super admin: item também no grupo **Admin Mestre** da sidebar. Integrar/voltar/editar exigem EDITAR; o servidor
-  confere (`user_can_edit('integracao')` nas RPCs). Chaves: super admin e admin da loja.
-- **Abas:** Produtos · Campos da API · Chaves e acessos · Log.
-- **Produtos:** filtros coleção/etapa/origem/estado + busca nome/REF; páginas de 50; seleção em massa + toggle
-  Integrável por linha; estado (vermelho com "i"; "Integrado em dd/mm hh:mm"); colunas = campos marcados; seta abre as
-  sublinhas. Editáveis na tela (staging, só o Salvar grava; `rev`/P0409 + merge como o Sheet): Nome, Preço anterior,
-  Preço de venda, Peso, NCM, Título, Descrição, medidas. Não editáveis aqui: REF, SKU, cores, tamanhos, fotos ("abrir
-  card"), custo (calculado), Keywords (link Config da Loja).
-- **Integrar:** individual ou em massa; só produtos completos e sem alterações pendentes. Dialog com o texto do dono
-  **"Você tem certeza? Se estiver errado, você poderá ser demitido"** + o resumo vindo de `integracao_previa` (produtos,
-  nº de sublinhas, valores). Botão "Tenho certeza — integrar" → `integracao_marcar` com as assinaturas do resumo.
-- **Voltar:** toggle com confirmação (só `integravel`). **Desfazer:** só super admin, pede motivo.
+- **Acesso:** permissão NOVA `integracao` (ver/editar), em Gerenciar Usuários e nos papéis — `ModuleDef` próprio no
+  padrão do `importar` (página única, link direto no menu da loja) e EXCLUÍDO dos interruptores de contratação em
+  `admin/lojas.tsx` (como o `importar`, :59-61) — não é módulo contratável. Super admin: item também no **Admin Mestre**.
+  Integrar/voltar/editar exigem EDITAR (servidor confere). Chaves: super admin e admin da loja.
+- **Abas:** Produtos · Campos da API (mudar pede confirmação) · Chaves e acessos · Log.
+- **Produtos:** filtros coleção/etapa/origem/estado + busca nome/REF; páginas de 50; seleção em massa (integrar E voltar);
+  toggle Integrável por linha; estado (vermelho com "i"; "Integrado em dd/mm hh:mm"); colunas = campos marcados (custo
+  mascarado para quem não vê custos); seta abre as sublinhas. Editáveis (staging, só o Salvar grava; `rev`/P0409 + merge):
+  Nome, Preço anterior, Preço de venda, Peso, NCM, Título, Descrição, medidas. Não editáveis aqui: REF, SKU, cores,
+  tamanhos, fotos ("abrir card"), custo (calculado), Keywords (link Config da Loja).
+- **Integrar:** individual ou em massa; só completos e sem alterações pendentes; regra do custo conforme **P-75**. Dialog
+  com o texto do dono **"Você tem certeza? Se estiver errado, você poderá ser demitido"** + o resumo de
+  `integracao_previa`; "Tenho certeza — integrar" → `integracao_marcar` com as assinaturas do resumo.
+- **Voltar:** toggle (ou em massa) com confirmação, só `integravel`. **Desfazer:** só super admin, com motivo.
 - **Outras telas:** Sheet do Planejamento, Plan. Tecido, Produto Acabado, Importado — campos travados desabilitados com
-  selo "Integrável/Integrado em dd/mm — travado"; o banco é quem garante.
+  selo "Integrável/Integrado em dd/mm — travado". O Sheet do Dev (intocado, decisão 8) não muda: o banco garante, e o
+  erro chega traduzido pelo `erro-mensagem.ts` compartilhado.
 - **Mobile:** cartões por produto; ações em massa na barra de baixo.
-- **Mockup** (tema claro, checklist `reference_mockup_padroes`) ANTES do código (P-71 A).
+- **Mockup** (tema claro, `reference_mockup_padroes`) ANTES do código (P-71 A).
+- O card "Integração com ERP" da Config (oculto) e o doc local `docs/api-integracao-erp.md` ficam como estão (aposentar =
+  ocultar primeiro; nada é apagado).
 
 ## 7. API (Parte 3; P-66 A; P-67 A; P-69 A)
 
-- **Onde:** rota de servidor do PRÓPRIO site (TanStack Start no Cloudflare Workers), publicada no `npm run deploy`.
-  Usa o cliente servidor existente (`src/integrations/supabase/client.server.ts`, service role em
-  `process.env.SUPABASE_SERVICE_ROLE_KEY`). A forma exata de rota de servidor na versão instalada do
-  `@tanstack/react-start` (1.167.x) é confirmada no plano.
-- **Endereço:** `GET /api/integracao/v1/produtos` · chave em `Authorization: Bearer <chave>`.
-  Parâmetros: `incluir_integrados` (padrão falso), `limite` (≤ 200), `cursor`.
+- **Onde:** rota de servidor do PRÓPRIO site (TanStack Start no Cloudflare Workers), no molde já existente
+  `src/routes/sitemap[.]xml.ts` (`server.handlers.GET`); publicada no `npm run deploy`; usa
+  `src/integrations/supabase/client.server.ts` (service role).
+- **Endereço:** `GET /api/integracao/v1/produtos` · `Authorization: Bearer <chave>`. Parâmetros: `incluir_integrados`
+  (padrão falso), `limite` = nº de PRODUTOS por página (≤ 200; um produto nunca é partido entre páginas), `cursor`.
+- **Fluxo de uma consulta (R7 — "entregue com sucesso"):**
+  1. `_integracao_ler` (transação 1): valida a chave (não revogada, loja ativa), lê do espelho da loja da chave até
+     `limite` produtos `integravel` (e `integrado`, se pedido), devolve linhas + um "lote" `{modelo_id, assinatura}`.
+  2. O Worker valida o prefixo de cada caminho de foto (`<tenant_id>/…`, inv. #2 — caminho de outra loja é descartado e
+     registrado) e gera os links temporários (7 dias); arquivo inexistente ⇒ link nulo + registro.
+  3. `_integracao_confirmar` (transação 2): `FOR UPDATE` nos produtos do lote; marca `integrado` SÓ os que ainda estão
+     `integravel` com a MESMA assinatura; registra o acesso; devolve o conjunto confirmado.
+  4. O Worker responde só com os produtos confirmados (+ os já integrados, se pedidos). Se a resposta se perder, o
+     programa relê com `incluir_integrados=1`.
 - **Resposta:** `{ versao, loja:{id,nome}, colunas:[...], gerado_em, linhas:[{tipo, produto_id, loja_id, loja_nome,
-  integrado_em, valores:[...na ordem de colunas]}], proximo_cursor }`. Fotos = links temporários (7 dias), gerados a
-  cada consulta a partir dos caminhos do espelho.
-- **Integrado:** o produto que sai numa resposta com sucesso vira `integrado` (chave + hora) dentro da mesma transação
-  que monta a resposta. Se a resposta se perder, o programa relê com `incluir_integrados=1`.
-- **Segurança:** comparação da impressão digital da chave; revogada/errada/loja inativa ⇒ 401/403 com corpo JSON
-  mínimo; limite por minuto por chave (Cloudflare); todo acesso em `integracao_acessos`; a rota só chama
-  `_integracao_entregar` — nenhuma outra tabela é exposta; nunca logar a chave.
-- **Guia do dev** na aba Chaves e acessos (endereço, exemplo `curl`, significado das colunas).
+  integrado_em, valores:[...na ordem de colunas]}], proximo_cursor }`.
+- **Segurança:** só a impressão digital da chave é comparada; revogada/errada/loja inativa ⇒ 401/403 com corpo JSON
+  mínimo e ASCII (nunca texto interno, inclusive em 500); limite por minuto POR CHAVE e POR IP (binding de rate limit do
+  Workers no `wrangler.jsonc`); a rota só chama as 2 funções `_integracao_*` — nada mais do banco é exposto; nunca logar
+  a chave.
+- **Guia do dev** na aba Chaves e acessos (endereço, exemplo `curl`, colunas; "loja" = a empresa, não as lojas do
+  Direcionamento).
 
-## 8. Trava no banco (Parte 4; P-62 A)
+## 8. Trava no banco (Parte 4; P-62 A; P-73 A)
 
-- Gatilho BEFORE UPDATE em `modelos`: se o produto está `integravel`/`integrado`, recusa mudança nas colunas dos
-  campos que estavam MARCADOS no retrato (`integracao_produtos.campos`) e em `tamanho_tipo`. Mensagem ASCII
-  (`integracao_travado: ...`), errcode 42501; a tela mostra o texto em português.
-- Gatilho BEFORE INSERT/UPDATE/DELETE em `modelo_skus` do produto travado: recusa (se SKU estava marcado).
-- Fotos: se "Foto do Modelo" marcado, `fotos_modelo` (e `foto_url` da revenda/importado) travam.
-- NÃO travam: BOM, CAD, grade de produção, custos, PCP, CQ, Direcionamento, estoque (P-62 A). Mudar cores no BOM de um
-  produto travado não cria SKU novo (o gatilho de `modelo_skus` recusa; o Regerar mostra o motivo).
-- Destravar só pelas RPCs `integracao_voltar` (antes de levar) e `integracao_desfazer` (super admin). O gatilho respeita
-  uma GUC de transação setada SÓ por essas RPCs (padrão `app.kanban_chave` da F1).
+- **O que trava:** as colunas de `modelos` dos campos que estavam MARCADOS no retrato (`integracao_produtos.campos`),
+  mais — SEMPRE, sem condição (B2; m085 aprovada) — `modelos.tamanho_tipo` e as linhas de `modelo_skus` do produto; e as
+  fotos se "Foto do Modelo" marcado (`fotos_modelo`, `produtos_acabados/importados.foto_url`).
+- **Gatilhos:** BEFORE UPDATE em `modelos` (e nas tabelas das fotos de revenda/importado) e BEFORE INSERT/UPDATE/DELETE em
+  `modelo_skus`: se o produto está `integravel`/`integrado`, recusa MUDANÇA real (`OLD IS DISTINCT FROM NEW` por coluna —
+  o Sheet do Dev manda nome/ref/fotos em todo save e passa se não mudou; R9). Mensagem ASCII `integracao_travado: …`,
+  errcode 42501. `SECURITY DEFINER` (lê `integracao_produtos`); nome que dispara POR ÚLTIMO na ordem alfabética dos
+  BEFORE (`trg_zz_integracao_trava`, depois de ref_auto/markup/mo_flag/preco_venda_gate/kanban_status_guard); NUNCA
+  `ENABLE ALWAYS` (o `reset_loja` usa `session_replication_role=replica`).
+- **Recálculo automático de preço (B1):** `_pa_recomputar_precos_modelo` e `_imp_recomputar_precos_modelo` (chamadas ao
+  receber a OC P.Acabado, salvar/vincular OC, salvar markup/preço fixo e pelo gatilho de MO) passam a NÃO gravar
+  `preco_venda` quando o produto está travado com "Preço de venda" marcado — o preço fica congelado (o retrato já tem o
+  valor enviado). Redefinição das 2 funções com diff `pg_get_functiondef` (G-migration). Sem isso, receber a OC ou salvar
+  a MO de um produto integrado daria erro e desfaria a transação inteira, ferindo a P-62 A (mesma classe de
+  `20260911130000_preco_venda_gate_fix_derivado.sql`).
+- **NÃO travam:** BOM, CAD, grade de produção, custos, PCP, CQ, Direcionamento, estoque. Mudar cores no BOM de um produto
+  travado não cria SKU novo (o gatilho de `modelo_skus` recusa; o Regerar mostra o motivo; o save do BOM não cai — a
+  geração de SKU é chamada separada e `variante_key` não tem FK).
+- **Exclusão (R8):** BEFORE DELETE em `modelos` recusa produto `integravel`/`integrado` (tentativa vai para o log); para
+  excluir, o super admin desfaz antes.
+- **Destravar:** só `integracao_voltar` e `integracao_desfazer`, que mudam o ESTADO (nunca gravam colunas travadas) —
+  sem GUC. Teste: UPDATE direto via REST, até de super admin, é recusado em produto integrado.
+- **Storage:** apagar o ARQUIVO de uma foto enviada não é bloqueado na v1 (a API devolve link nulo e registra; a tela
+  avisa "foto do retrato não encontrada"). Política de storage para isso = pendência.
 
 ## 9. Erros e casos-limite
 
-- Duas pessoas integrando o mesmo produto: `rev` + assinatura; a 2ª recebe P0409 e vê o resumo novo.
+- Duas pessoas integrando o mesmo produto: `FOR UPDATE` + assinatura; a 2ª recebe P0409 e vê o resumo novo.
 - Produto editado entre o resumo e o "Tenho certeza": assinatura diferente ⇒ recusa com o resumo novo.
+- Voltar × entregar ao mesmo tempo: os dois usam `FOR UPDATE`; se o voltar vencer, o `_confirmar` não marca e o Worker
+  tira o produto da resposta.
 - Chave revogada no meio de uma paginação: próxima página recusada; o que já saiu fica integrado.
-- Loja inativa: API recusa; tela segue as regras de loja inativa.
-- Produto reprovado depois de integrado: continua `integrado` (o retrato já foi levado); a tela passa a escondê-lo só
-  se não integrado (a decidir no plano; padrão: mostrar integrados sempre).
-- Módulo/permissão: sem a permissão, a rota da tela nega e o menu esconde; a API independe de usuário (chave).
+- Loja inativa: API recusa; a tela segue as regras de loja inativa.
+- Reprovado depois de integrado: continua `integrado` e visível (P-74, padrão proposto).
 
 ## 10. Testes
 
-- Unit: montagem do retrato (ordem de colunas, obrigatórios, nome da sublinha, custo real>previsto), mapeamento de
-  erros por `code`, estados da tela (staging, vermelho, integrar desabilitado com pendência).
-- Integração (cópia, transação desfeita, janela N3): cada campo marcado travado; não marcado livre; BOM/CAD/produção
-  seguem; `modelo_skus` travado; resumo×retrato idênticos; P0409 com assinatura velha; voltar só antes de levar;
-  desfazer só super admin; `_integracao_entregar` marca integrado, pagina, respeita `incluir_integrados`, recusa chave
-  revogada/loja inativa; ACL (#9) de todos os `_core`; mensagens ASCII por comando (regex `\y`, lição P-58).
-- API (cópia): rota local com chave de teste — resposta, paginação, links de foto, log de acesso.
-- E2E (:5188, cópia): integrar com o alerta, tentar editar travado (Sheet e tela), voltar, desfazer (super admin).
-- Mobile 360/390.
+- **Unit:** retrato (ordem, obrigatórios, nome da sublinha, custo real>previsto e "estimado" = falta, apelido → cor base),
+  mapeamento de erros por `code`, estados da tela (staging, vermelho, integrar desabilitado com pendência, custo mascarado).
+- **Integração (cópia, transação desfeita, janela N3):** cada campo marcado travado e não marcado livre; SKUs e "Tamanho
+  em" sempre travados; save do Sheet do Dev SEM mudança passa; BOM/CAD/produção seguem; **receber OC P.Acabado e salvar MO
+  de revenda integrada passam e o `preco_venda` fica igual (B1)**; exclusão recusada; resumo×retrato idênticos; P0409 com
+  assinatura velha; voltar só antes de levar (individual e massa); desfazer só super admin; UPDATE REST direto recusado;
+  `_integracao_ler`/`_confirmar` (paginação por produto sem partir, `incluir_integrados`, chave revogada, loja inativa,
+  corrida voltar×entregar); RLS das 6 tabelas (sem permissão e outra loja); `reset_loja` com produto integrado; ACL (#9)
+  de todos os `_core` (`service_role` = t onde a rota usa, os 3 = f); mensagens ASCII por COMANDO (regex `\y`, lição P-58);
+  medir `integracao_previa` numa página de 50.
+- **API (cópia):** rota local com chave de teste — resposta, paginação, links de foto, prefixo de outra loja descartado,
+  limite por chave/IP, registro de acessos (inclusive chave inválida agregada).
+- **E2E (:5188, cópia):** integrar com o alerta, tentar editar travado (tela e Sheet), voltar, desfazer (super admin).
+- **Mobile** 360/390.
+- **Produção:** migration com inverso em `supabase/rollback/` e `pg_dump` completo antes (sem PITR).
 
 ## 11. Fora do escopo
 
@@ -178,9 +221,10 @@ RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/auth
 - Chave mestra multi-loja (P-66 A).
 - Os 11 `P0002` com acento de outras funções (pendência anotada).
 - O conserto do hook `useActiveTenantId` (frente Camada intermediária).
+- Política de storage que impeça apagar arquivo de foto enviada (pendência).
 
 ## 12. Ordem de construção (esboço para o plano)
 
-F0 mockup (aprovação do dono) → F1 banco (tabelas, RPCs, gatilhos de trava; G-migration; ensaio; RODAR do dono) →
-F2 tela (abas, staging, alerta, massa) → F3 API (rota de servidor, chave, fotos, log) → F4 selos de trava nas outras
-telas → QA na cópia → G-deploy → 2º deploy.
+F0 mockup (aprovação do dono) → F1 banco (tabelas, RLS, RPCs, gatilhos de trava, redefinição dos 2 recálculos de preço;
+G-migration; ensaio; RODAR do dono com pg_dump antes) → F2 tela (abas, staging, alerta, massa) → F3 API (rota de servidor,
+chave, fotos, limites, log) → F4 selos de trava nas outras telas → QA na cópia → G-deploy → 2º deploy.
