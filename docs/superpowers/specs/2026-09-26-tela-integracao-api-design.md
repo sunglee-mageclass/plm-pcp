@@ -17,8 +17,12 @@ se alguém desativar sem querer, solta um alerta. não está entendível como se
 possibilidades, como utilizar, etc. o guia da API deixe mais fácil de entender, com tudo que precisa, até um manual de como
 integrar, se possível ter edições pela mesma tela para facilitar o manejamento por exemplo "número limite de requisições"
 o super admin pode modificar, porém, com alerta de recomendado." (o pedido original já dizia "na tela vista, todos os
-campos seriam editáveis"). Pendente: **P-80** (custo, cor base, cor apelido e tamanho — só leitura com "i" [rec. A] ou
-editáveis). O que mudou: §3 (padrão marcado + alerta), §5 (config da API + `integracao_salvar` amplo), §6 (filtro
+campos seriam editáveis"). **P-80 A** (dono 26/set 20h4x): custo, cor base, cor apelido e tamanho ficam SÓ LEITURA com "i"
+(de onde vem) + "abrir card". **Esclarecimento do dono (mesma hora, verbatim):** "editar aqui, edita nos campos que
+pertencem ou só editam na tela do API? o certo é se editar no API, edita nos campos anteriores também, vice-versa (desde
+que não esteja integrado ainda)" ⇒ a tela de Integração NÃO tem cópia própria dos dados: edita os MESMOS campos do produto
+(`modelos`/espelhos/`modelo_skus`/`tenant_config.keywords`) — o que muda aqui aparece no card e vice-versa; o retrato
+(espelho) só nasce ao marcar "integrável" e, a partir daí, os campos travam dos DOIS lados (§8). O que mudou: §3 (padrão marcado + alerta), §5 (config da API + `integracao_salvar` amplo), §6 (filtro
 Situação, tudo editável, abas API/Manual), §7 (limites configuráveis, modo teste, manual).
 **Entrega:** 2º deploy (P-68 B) — o 1º deploy leva o que já está pronto (fix "salvar rápido" + P-58/P-59).
 
@@ -138,8 +142,10 @@ RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/auth
   - **Metatag** = Descrição (editar uma edita a outra — é o mesmo texto);
   - **Keywords** — é o texto da LOJA (`tenant_config.keywords`): a célula abre o editor da loja com o aviso "muda para
     TODOS os produtos"; grava pelo mesmo caminho da Config da Loja (com o merge por loja do fix de hidratação);
-  - **Preço de custo, Cor base, Cor apelido, Tamanho** — dependem da **P-80** (rec. A: só leitura com "i" dizendo de onde
-    vem + "abrir card": custo = soma da ficha; cor = cor do tecido/variante, compartilhada; tamanho = grade).
+  - **Preço de custo, Cor base, Cor apelido, Tamanho** — **P-80 A**: só leitura com "i" dizendo de onde vem + "abrir
+    card" (custo = soma da ficha; cor = cor do tecido/variante, compartilhada com outros produtos; tamanho = grade).
+  - **Mão dupla (dono):** não existe cópia da tela — é o mesmo campo do produto; editar no card aparece aqui e vice-versa,
+    enquanto o produto está "não integrável". A tela recarrega o valor do servidor (rev/P0409 + merge, como o Sheet).
 - `integracao_salvar_config(_campos, _rev)`, `integracao_chave_criar(_nome)` (devolve a chave UMA vez),
   `integracao_chave_revogar(_id)` — super admin e admin da loja.
 - `_integracao_ler(_chave_hash, _incluir_integrados, _cursor, _limite)` e `_integracao_confirmar(_chave_id,
@@ -162,7 +168,7 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   toggle Integrável por linha; estado (vermelho com "i"; "Integrado em dd/mm hh:mm"); colunas = campos marcados (custo
   mascarado para quem não vê custos); seta abre as sublinhas. **Editáveis (v4): TODOS os campos enquanto o produto está
   "não integrável"** (staging, só o Salvar grava; `rev`/P0409 + merge) — ver `integracao_salvar` (§5); custo, cor base, cor
-  apelido e tamanho conforme a P-80. Integrável/integrado = campos travados (cinza, cadeado).
+  apelido e tamanho só leitura com "i" + "abrir card" (P-80 A). Mesmo campo do produto nos dois lados (mão dupla). Integrável/integrado = campos travados (cinza, cadeado).
 - **Integrar:** individual ou em massa; só completos e sem alterações pendentes; com "Preço de custo" marcado, só quem
   pode VER custos (P-75 A — o servidor confere `_pode_ver_custos()` em `integracao_marcar`; na tela, o botão fica travado
   com o motivo). Dialog
