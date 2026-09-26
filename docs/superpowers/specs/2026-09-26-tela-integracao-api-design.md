@@ -34,7 +34,7 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 
 | # | Coluna | Linha do produto | Sublinha (variante × tamanho) | Fonte |
 |---|---|---|---|---|
-| 1 | Nome | nome do produto | nome do produto + " " + tamanho (sem a cor — o SKU diferencia) | `modelos.nome` (revenda/importado: o nome gravado no card, que o save do produto espelha) |
+| 1 | Nome | nome do produto | nome do produto + " " + tamanho (sem a cor — o SKU diferencia) | `modelos.nome` (as 3 origens — o mesmo campo que o Sheet grava) |
 | 2 | REF / SKU | REF | SKU | `modelos.ref` / `modelo_skus.sku` |
 | 3 | Preço anterior | ✓ | ✓ (mesmo do produto) | `modelos.preco_anterior` |
 | 4 | Preço de venda | ✓ (varejo) | ✓ | `modelos.preco_venda` |
