@@ -6,8 +6,10 @@
 desenho aprovado por partes: P-70 A (dados/estados) · P-71 A (tela + mockup antes do código) · P-72 A (API) · P-73 A (trava).
 **v2:** incorpora o G-plano do guardião (`.superpowers/g-plano-integracao-guardiao.md`: B1, B2, R3–R11, N12–N20).
 **v3:** incorpora o delta v2 do guardião (itens 1–4 e notas 6–12; o item 5 — coluna "Cor apelido" — foi ao dono na P-74).
-Pendentes do dono: **P-74** (4 detalhes: reprovado depois de integrado, item de menu, guia do dev, "Cor apelido" sem
-apelido) e **P-75** (quem não vê custo pode integrar produto com "Preço de custo" marcado).
+**P-74 A** (dono 26/set 16:33): reprovado depois de integrado segue visível como integrado; item próprio "Integração" no
+menu da loja + Admin Mestre p/ super admin; guia do dev na aba Chaves e acessos; cor sem apelido = VAZIO e não bloqueia.
+**P-75 A** (16:33): com "Preço de custo" marcado, só integra quem também pode VER custos (`_pode_ver_custos()`); para os
+outros o integrar fica travado com o motivo. Sem pendências do dono no desenho.
 **Entrega:** 2º deploy (P-68 B) — o 1º deploy leva o que já está pronto (fix "salvar rápido" + P-58/P-59).
 
 ## 1. Objetivo
@@ -42,7 +44,7 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 | 6 | NCM | ✓ | ✓ | `modelos.ncm` |
 | 7 | Preço de custo | ✓ | ✓ | o MESMO número do Sheet: real quando existe, senão previsto — lido com `_custo_unitario_modelos_core` DENTRO da RPC (DEFINER). "Estimado" NÃO conta como preenchido |
 | 8 | Cor base | — | ✓ | nome da cor base da variante |
-| 9 | Cor apelido | — | ✓ | nome do apelido; variante SEM apelido ⇒ conforme **P-74 item 4** (proposta: VAZIO e não bloqueia — a obrigatoriedade vale só para cores que têm apelido) |
+| 9 | Cor apelido | — | ✓ | nome do apelido; variante SEM apelido ⇒ VAZIO e não bloqueia (P-74 A item 4 — a obrigatoriedade vale só para cores que têm apelido) |
 | 10 | Tamanho | — | ✓ | lado do tamanho conforme `modelos.tamanho_tipo` (Letra/Número) |
 | 11 | Título para a página | ✓ | ✓ | `modelos.titulo_pagina` |
 | 12 | Descrição | ✓ | ✓ | `modelos.descricao_produto` |
@@ -66,7 +68,7 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 | `integrado` | a API confirmou a entrega do produto (seção 7) | SIM | SÓ super admin "Desfazer integração" com motivo → `nao_integravel` |
 
 - **Vermelho** = não integrável e falta campo marcado (hover "i" lista quais); neutro = completo, ainda não marcado.
-- Reprovados não aparecem (P-61 A), exceto integrados (P-74, padrão proposto: integrado segue visível). Três origens;
+- Reprovados não aparecem (P-61 A), exceto integrados (P-74 A: integrado segue visível). Três origens;
   qualquer etapa.
 
 ## 5. Dados (banco)
@@ -131,7 +133,9 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   mascarado para quem não vê custos); seta abre as sublinhas. Editáveis (staging, só o Salvar grava; `rev`/P0409 + merge):
   Nome, Preço anterior, Preço de venda, Peso, NCM, Título, Descrição, medidas. Não editáveis aqui: REF, SKU, cores,
   tamanhos, fotos ("abrir card"), custo (calculado), Keywords (link Config da Loja).
-- **Integrar:** individual ou em massa; só completos e sem alterações pendentes; regra do custo conforme **P-75**. Dialog
+- **Integrar:** individual ou em massa; só completos e sem alterações pendentes; com "Preço de custo" marcado, só quem
+  pode VER custos (P-75 A — o servidor confere `_pode_ver_custos()` em `integracao_marcar`; na tela, o botão fica travado
+  com o motivo). Dialog
   com o texto do dono **"Você tem certeza? Se estiver errado, você poderá ser demitido"** + o resumo de
   `integracao_previa`; "Tenho certeza — integrar" → `integracao_marcar` com as assinaturas do resumo.
 - **Voltar:** toggle (ou em massa) com confirmação, só `integravel`. **Desfazer:** só super admin, com motivo.
@@ -215,7 +219,7 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   tira o produto da resposta.
 - Chave revogada no meio de uma paginação: próxima página recusada; o que já saiu fica integrado.
 - Loja inativa: API recusa; a tela segue as regras de loja inativa.
-- Reprovado depois de integrado: continua `integrado` e visível (P-74, padrão proposto).
+- Reprovado depois de integrado: continua `integrado` e visível (P-74 A).
 
 ## 10. Testes
 
