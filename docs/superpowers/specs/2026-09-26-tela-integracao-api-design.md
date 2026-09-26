@@ -166,7 +166,7 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   que tenham permissão em Gerenciar Usuários · abas: campos API e chaves e acessos, somente super admin" ⇒ **Produtos** e
   **Log**: admin da loja + quem tem a permissão `integracao` (ver; editar/integrar exige EDITAR); super admin também.
   **Campos da API**, **API** (chaves, acessos, configurações) e **Manual da API** (junto das abas da API — é o guia de uso
-  da chave; ruling do controlador, a confirmar com o dono): **SÓ super admin** — as abas nem aparecem para os outros e o
+  da chave; **P-81 A**, dono 26/set): **SÓ super admin** — as abas nem aparecem para os outros e o
   servidor recusa as RPCs delas.
 - **Abas (v4):** Produtos · Campos da API (mudar pede confirmação; desmarcar campo do layout = alerta) · API (chaves,
   acessos e **Configurações da API**) · **Manual da API** · Log.
