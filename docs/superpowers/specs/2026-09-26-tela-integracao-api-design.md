@@ -92,7 +92,7 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 
 Tabelas novas, todas com `tenant_id`, RLS LIGADA e **NENHUMA policy** (nem SELECT, nem escrita) + `REVOKE ALL` de
 PUBLIC/anon/authenticated — o mesmo padrão de `kanban_snapshot`. TODA leitura e escrita é por RPC `SECURITY DEFINER`
-que confere a permissão (`user_can_view/edit('integracao')`; chaves/acessos só super admin e admin da loja) e MASCARA o
+que confere a permissão (`user_can_view/edit('integracao')`; campos, chaves, acessos e configurações da API SÓ super admin — v4, dono 20h4x) e MASCARA o
 custo (colunas de custo do espelho, do retrato e do log) quando `NOT _pode_ver_custos()` (inv. #12, delta item 1). A tela
 NÃO usa Realtime nessas tabelas (sem policy o canal não assina): recarrega após cada ação e em intervalo curto.
 
@@ -147,7 +147,8 @@ RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/auth
   - **Mão dupla (dono):** não existe cópia da tela — é o mesmo campo do produto; editar no card aparece aqui e vice-versa,
     enquanto o produto está "não integrável". A tela recarrega o valor do servidor (rev/P0409 + merge, como o Sheet).
 - `integracao_salvar_config(_campos, _rev)`, `integracao_chave_criar(_nome)` (devolve a chave UMA vez),
-  `integracao_chave_revogar(_id)` — super admin e admin da loja.
+  `integracao_chave_revogar(_id)` — **SÓ super admin** (v4, dono: "campos API e chaves e acessos, somente super admin");
+  idem as leituras de chaves/acessos/configurações e `integracao_salvar_config_api`.
 - `_integracao_ler(_chave_hash, _incluir_integrados, _cursor, _limite)` e `_integracao_confirmar(_chave_id,
   _entrega jsonb)` — SÓ para a rota da API (service role) — ver seção 7.
 
@@ -160,9 +161,15 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
 - **Acesso:** permissão NOVA `integracao` (ver/editar), em Gerenciar Usuários e nos papéis — `ModuleDef` próprio no
   padrão do `importar` (página única, link direto no menu da loja) e EXCLUÍDO dos interruptores de contratação em
   `admin/lojas.tsx` (como o `importar`, :59-61) — não é módulo contratável. Super admin: item também no **Admin Mestre**.
-  Integrar/voltar/editar exigem EDITAR (servidor confere). Chaves: super admin e admin da loja.
+  Integrar/voltar/editar exigem EDITAR (servidor confere).
+- **Quem vê cada aba (v4, dono 26/set 20h4x, verbatim):** "abas: Produtos e Log poderão ser acessados por Admin, e usuários
+  que tenham permissão em Gerenciar Usuários · abas: campos API e chaves e acessos, somente super admin" ⇒ **Produtos** e
+  **Log**: admin da loja + quem tem a permissão `integracao` (ver; editar/integrar exige EDITAR); super admin também.
+  **Campos da API**, **API** (chaves, acessos, configurações) e **Manual da API** (junto das abas da API — é o guia de uso
+  da chave; ruling do controlador, a confirmar com o dono): **SÓ super admin** — as abas nem aparecem para os outros e o
+  servidor recusa as RPCs delas.
 - **Abas (v4):** Produtos · Campos da API (mudar pede confirmação; desmarcar campo do layout = alerta) · API (chaves,
-  acessos e **Configurações da API** — super admin edita, os outros veem) · **Manual da API** · Log.
+  acessos e **Configurações da API**) · **Manual da API** · Log.
 - **Produtos:** filtro **Situação** (v4): **Não integrados** (PADRÃO, ativo ao abrir = não integrável + integrável) ·
   Integrados · Todos; + filtros coleção/etapa/origem/estado + busca nome/REF; páginas de 50; seleção em massa (integrar E voltar);
   toggle Integrável por linha; estado (vermelho com "i"; "Integrado em dd/mm hh:mm"); colunas = campos marcados (custo
