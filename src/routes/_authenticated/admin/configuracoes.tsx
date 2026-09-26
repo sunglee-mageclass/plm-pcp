@@ -62,7 +62,7 @@ import { FormatoRefCard } from "@/components/configuracoes/FormatoRefCard";
 import { keywordsDoServidor, keywordsParaPayload } from "@/lib/config-keywords";
 import { mergeDraft, igual } from "@/lib/colab/merge";
 import { ModoColunaBadge } from "@/components/admin/ModoColunaBadge";
-import { KanbanAutomaticoBloco, KanbanSalvarDialog } from "@/components/admin/KanbanAutomaticoDialog";
+import { KanbanAutomaticoBloco, KanbanSalvarDialog, motivoTravaKanbanAuto } from "@/components/admin/KanbanAutomaticoDialog";
 import { kanbanPreviaRecalculo } from "@/lib/kanban-auto-rpc";
 import { boardDaLoja, fluxoDoModelo, lerKanbanAutoConfig } from "@/lib/kanban-auto";
 import { modoColuna, motorKanbanDisponivel, MOTIVO_REPROVADO_MANUAL, type PreviaRecalculo } from "@/lib/kanban-auto-ui";
@@ -678,7 +678,7 @@ function ConfiguracoesLojaPage() {
           <KanbanAutomaticoBloco
             ligado={(data?.cfg as any)?.kanban_automatico === true}
             disponivel={motorKanbanDisponivel(data?.cfg) && (modules as any).criacao !== false}
-            travadoMotivo={dirty ? "Salve ou descarte as alterações desta página antes de ligar ou desligar o Kanban automático." : null}
+            travadoMotivo={motivoTravaKanbanAuto({ isSuperAdmin, dirty })}
             cols={boardDaLoja(kanbanCfgTela)}
             timezone={cfg.timezone}
             onMudou={() => {

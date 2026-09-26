@@ -321,6 +321,14 @@ function KanbanChaveDialog({ modo, cols, timezone, onClose, onMudou }: {
   );
 }
 
+/** Motivo para o switch do Kanban automático ficar travado (null = liberado). P-78 A: só super admin liga/desliga
+ *  (trava de TELA; a RPC ainda aceita tenant_admin — reforço de segurança depois). */
+export function motivoTravaKanbanAuto(o: { isSuperAdmin: boolean; dirty: boolean }): string | null {
+  if (!o.isSuperAdmin) return "Só o super admin liga ou desliga o Kanban automático (loja por loja, com conferência antes).";
+  if (o.dirty) return "Salve ou descarte as alterações desta página antes de ligar ou desligar o Kanban automático.";
+  return null;
+}
+
 /** Switch "Kanban automático" (topo do card "Status do Kanban" da Config). */
 export function KanbanAutomaticoBloco({ ligado, disponivel, travadoMotivo, cols, timezone, onMudou }: {
   ligado: boolean;
