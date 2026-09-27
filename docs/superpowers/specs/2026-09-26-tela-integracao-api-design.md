@@ -15,6 +15,10 @@ nome espelho, preço fixo do importado nos 3 lugares, fotos = `fotos_modelo`), R
 teste → P-82), R4 (orquestração do Salvar), R5 (Keywords só a coluna c/ conferência), R6 (contradições), R7 (limites:
 lock/índices/retenção/teto), N8 (Foto padrão → **P-83 A: desmarcada, opcional**), N9–N12. **P-82 A:** modo teste = dados de
 EXEMPLO fictícios no formato real.
+**v4.3 (27/set, G-plano do PLANO + dono):** P-87 — celular NÃO tem a tela; P-88 A — nome/REF de revenda/importado nos
+dois sentidos valem já a partir do passo no banco (a REF só acompanha enquanto o card deixa mudar a REF — antes da
+Explosão); preço do Importado grava no SALVAR da tela (não no blur — `_salvar_produto_importado_core` aceita o preço fixo
+no `_dados`); "atacado" não trava (só campos marcados); o diálogo do Reset avisa que apaga a integração da loja.
 **v4.2 (re-conferência v4.1 do guardião, APROVA COM RESSALVAS):** V1–V5 e n1–n6 incorporados (gravador da revenda não
 muda — checagem só na `integracao_salvar`; gatilho de foto com WHEN; importado grava `modelos.nome`; reserva de acesso;
 4º editor do preço do importado; links de exemplo públicos; escopo da limpeza; módulo reconferido).
@@ -237,7 +241,9 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
 - **Outras telas:** Sheet do Planejamento, Plan. Tecido, Produto Acabado, Importado — campos travados desabilitados com
   selo "Integrável/Integrado em dd/mm — travado". O Sheet do Dev (intocado, decisão 8) não muda: o banco garante, e o
   erro chega traduzido pelo `erro-mensagem.ts` compartilhado.
-- **Mobile:** cartões por produto; ações em massa na barra de baixo.
+- **Mobile — NÃO TEM esta tela (P-87, dono 27/set 00h3x: "celular não vai ter essa tela"):** em tela estreita o item
+  "Integração" some do menu e a rota mostra só um aviso "A Integração é usada no computador" (sem dados, sem ações). Os
+  selos/trava nas OUTRAS telas (§6 "Outras telas") continuam valendo no celular.
 - **Mockup** (tema claro, `reference_mockup_padroes`) ANTES do código (P-71 A).
 - O card "Integração com ERP" da Config (oculto) e o doc local `docs/api-integracao-erp.md` ficam como estão (aposentar =
   ocultar primeiro; nada é apagado).
