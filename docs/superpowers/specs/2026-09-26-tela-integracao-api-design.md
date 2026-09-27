@@ -123,7 +123,8 @@ NÃO usa Realtime nessas tabelas (sem policy o canal não assina): recarrega ap�
 5. `integracao_acessos` — todo acesso com chave VÁLIDA (1 linha por consulta: chave, quando, status, produtos entregues,
    nº linhas); tentativas com chave INVÁLIDA agregadas (1 linha por IP por minuto, com a contagem) — R11.
 6. `integracao_log` — o log da tela: ação (`campos`, `editar`, `integrar`, `voltar`, `desfazer`, `chave_criar`,
-   `chave_revogar`, `config_api` — v4), quem, quando, `modelo_id` SEM FK (a prova não some se o modelo for apagado), detalhe `jsonb`
+   `chave_revogar`, `config_api` — v4; `integrado` — v4.2: gravada por `_integracao_confirmar` quando a API leva o
+   produto, "quem" = a chave (nome + final), é a prova visível na tela da P-64 A; ação de PRODUTO no Log por papel), quem, quando, `modelo_id` SEM FK (a prova não some se o modelo for apagado), detalhe `jsonb`
    (antes/depois; no `desfazer`, o retrato antigo inteiro). Tentativa de exclusão recusada NÃO é logada (o RAISE desfaz o
    INSERT) — a recusa aparece ao usuário e no log do Postgres.
 
@@ -221,7 +222,7 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   Linhas integráveis/integradas mostram o RETRATO (o que vai/foi para a API), não o valor vivo — custo, cor, Keywords e
   tamanho não travam na origem e podem ter mudado depois (N10); um "i" avisa quando o vivo difere do retrato.
 - **Log por papel (v4.1, N11):** admin da loja e usuários com a permissão veem só as ações de PRODUTO (editar, integrar,
-  voltar, desfazer); as ações de campos, chaves e configurações da API (`campos`, `chave_*`, `config_api`) só o super admin
+  voltar, desfazer, integrado); as ações de campos, chaves e configurações da API (`campos`, `chave_*`, `config_api`) só o super admin
   vê.
 - Integrável/integrado = campos travados (cinza, cadeado).
 - **Integrar:** individual ou em massa; só completos e sem alterações pendentes; com "Preço de custo" marcado, só quem
