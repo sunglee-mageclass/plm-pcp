@@ -4,7 +4,7 @@
 
 **Goal:** Construir a tela "Integração" (abas Produtos · Campos da API · API · Manual da API · Log), o banco que a sustenta
 (retrato, estados, trava, mão dupla, chaves, acessos, log) e a API de leitura `GET /api/integracao/v1/produtos` do próprio
-site — tudo aprovado no spec v4.2 e no mockup v4 (P-84 A) — para o 2º deploy (P-68 B).
+site — tudo aprovado no spec v4.3 e no mockup v4 (P-84 A) — para o 2º deploy (P-68 B).
 
 **Architecture:**
 - **Banco (F1):** 6 migrations aditivas `20261007100000…150000` (tabelas → retrato/leitura → estados/log → trava →
@@ -16,12 +16,15 @@ site — tudo aprovado no spec v4.2 e no mockup v4 (P-84 A) — para o 2º deplo
   `_imp_recomputar_precos_modelo`, `_salvar_produto_importado_core`). Produção só pelo DONO (RODAR, com `pg_dump` antes).
 - **Tela (F2):** rota `/integracao` (permissão nova `integracao`, `ModuleDef` próprio, fora dos interruptores de
   contratação), abas por papel, staging por produto (só o Salvar grava, em 3 passos: fotos → `integracao_salvar` → SKUs),
-  merge 3-vias com `rev`/P0409, diálogos do mockup.
+  merge 3-vias com `rev`/P0409, diálogos do mockup. Só tela larga: no celular, aviso "A Integração é usada no computador"
+  (P-87).
 - **API (F3):** rota de servidor TanStack Start no Worker (molde `src/routes/sitemap[.]xml.ts`), handler PURO com
   dependências injetadas (testável), 2 fases (`_integracao_ler` → assina fotos → `_integracao_confirmar`), teto por IP no
-  binding `ratelimits` do Workers.
-- **F4:** selo "Integrável/Integrado em dd/mm — travado" + campos travados nas outras telas; preço do importado pelo
-  gravador de preço FIXO novo (n1/n2). **F5:** QA na cópia (:5188) + mobile + docs + G-deploy.
+  binding `ratelimits` do Workers. Antes do RODAR, a rota REAL roda contra a CÓPIA num vite próprio na `:5199` e o CPU é
+  medido com páginas grandes (Task 20b).
+- **F4:** selo "Integrável/Integrado em dd/mm — travado" + SÓ os campos marcados travados nas outras telas (atacado livre);
+  preço do importado = preço FIXO (tela Importado no Salvar; Sheet/card pelo gravador novo — n1/n2). **F5:** QA na cópia
+  (:5188, com os 5 casos do R7) + celular (aviso + selos) + docs + G-deploy.
 
 **Tech Stack:** PostgreSQL 17.6 (Supabase próprio `ruinwcuabilumcspeyjk`; cópia local Docker `supabase_db_banco-local`
 em `127.0.0.1:54422`), plpgsql/sql, pgcrypto (`extensions.hmac`/`digest`/`gen_random_bytes`), Vite + React 19 +
@@ -29,10 +32,12 @@ TypeScript + TanStack Router/Start 1.16x + TanStack Query v5 + supabase-js 2.108
 (wrangler 4.105, `ratelimits`), Vitest 4 (unit `node` + integração `BEGIN…ROLLBACK` SÓ na cópia), Playwright (QA no
 `:5188`, cópia), bash (scripts de produção no molde da frente SKU em prévia).
 
-**Spec:** `docs/superpowers/specs/2026-09-26-tela-integracao-api-design.md` (v4.2, HEAD `80142944` da branch
-`integracao/desenho`) — AUTORIDADE. Pareceres com notas para o plano: `.superpowers/g-plano-integracao-guardiao.md`
+**Spec:** `docs/superpowers/specs/2026-09-26-tela-integracao-api-design.md` (v4.3, `6d723db3` da branch
+`integracao/desenho`; a Task 0 traz o spec e este plano para a branch de implementação) — AUTORIDADE. Pareceres com notas
+para o plano (na worktree `.claude/worktrees/integracao`, a do desenho): `.superpowers/g-plano-integracao-guardiao.md`
 (v1/v2), `.superpowers/g-plano-integracao-guardiao-v4.md` (v4 + re-conferência v4.1: V1–V5, n1–n6),
-`.superpowers/g-mockup-integracao-guardiao*.md` (nota 14; REF/foto). Mockup aprovado (P-84 A):
+`.superpowers/g-mockup-integracao-guardiao*.md` (nota 14; REF/foto) e `.superpowers/g-plano-integracao-guardiao-plano.md`
+(G-plano DESTE plano @ b0c22294: R1–R9 + N1–N8 — incorporados nesta revisão, com P-87 e P-88 A do dono). Mockup aprovado (P-84 A):
 `/private/tmp/claude-501/-Users-sunglee-PLM---Cria--o/f73c31ec-0c58-49a9-b65c-05edfa4258fc/scratchpad/mockup-integracao.html`
 (textos da tela copiados deste arquivo). Moldes de processo: `docs/superpowers/plans/2026-09-22-kanban-automatico-f1-banco.md`
 e `docs/superpowers/plans/2026-09-25-sku-previa-regerar.md` (checkout principal).
@@ -40,9 +45,12 @@ e `docs/superpowers/plans/2026-09-25-sku-previa-regerar.md` (checkout principal)
 ## Global Constraints
 
 **Repositório**
-- Worktree `/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao`, branch NOVA `integracao/construcao`
-  (Task 0: nasce de `integracao/desenho` e recebe `feature/plan-tecido-a1` @ `d1ca9977` = código publicado em 26/set).
-  Todo comando roda DE DENTRO dela e imprime alvo + `HEAD`. Caminhos relativos = raiz da worktree.
+- Worktree NOVA `/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl`, branch NOVA `integracao/impl`
+  criada a partir da linha principal ATUAL `feature/plan-tecido-a1` @ `338d5433` (inclui o fix "salvar rápido" P-57, que a
+  `integracao/desenho` — nascida de `e6bdfdde` — não tem); spec + plano trazidos da `integracao/desenho` num commit de docs
+  (Task 0). `node_modules` = SYMLINK para o do checkout principal (padrão das outras worktrees; o `package.json` da principal
+  é o mais novo). Todo comando roda DE DENTRO dela e imprime alvo + `HEAD`. Caminhos relativos = raiz da worktree.
+  Âncoras de código deste plano conferidas em `338d5433` (o que mudou desde `e6bdfdde` fica em §1).
 - `.superpowers/` é gitignored: regras, gates, scripts, logs e evidências em `.superpowers/integracao/` (não versionados).
 - Commit: `git add -- <paths exatos>` + `git commit --only -m "<msg>" -- <paths>` + `git show --stat HEAD` (só os paths da
   task). A mensagem termina com `Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>`.
@@ -69,8 +77,10 @@ e `docs/superpowers/plans/2026-09-25-sku-previa-regerar.md` (checkout principal)
   - TODA rodada com DDL (inclusive toda suíte de integração desta frente — elas aplicam SQL) roda na JANELA N3: o
     controlador publica o aviso no painel (P-30 B, sem esperar OK) e roda
     `INTEG_DONO_AVISADO=sim bash .superpowers/integracao/n3.sh antes <passo>`; depois `bash .superpowers/integracao/n3.sh
-    depois <passo>`. Esta frente CRIA tabelas e gatilhos em `modelos`/`produtos_*` (o `:5188` congela por até ~3 s por
-    rodada). Nada de probe fora disso.
+    depois <passo>`. Esta frente CRIA tabelas e gatilhos em `modelos`/`produtos_*`: na suíte, a trava da DDL dura a
+    TRANSAÇÃO INTEIRA do teste (N1 do G-plano do plano) — o `:5188` pode travar em telas que leem `modelos` pelo tempo da
+    suíte (dezenas de segundos), não só ~3 s; na produção cada arquivo segura a trava < 1 s (500 ms/3 s). Gatilhos comuns
+    usam `CREATE OR REPLACE TRIGGER` (sem `DROP` antes; não vale p/ CONSTRAINT TRIGGER). Nada de probe fora disso.
 - ⛔ NUNCA `\i` de migration em transação de teste (incidente 15/set). ⛔ NUNCA DDL em transação de teste contra produção
   (incidente 23/set). O harness (`tests/integration/integracao-helpers.ts`) chama `exigeBancoLocal()` antes de qualquer SQL.
 - TODO vitest: `export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres` EXPLÍCITO (o fallback de
@@ -81,7 +91,8 @@ e `docs/superpowers/plans/2026-09-25-sku-previa-regerar.md` (checkout principal)
   5_salvar,6_api}.sql` e inversos `supabase/rollback/<mesmo nome>_down.sql`. Cada arquivo:
   `SET client_encoding = 'UTF8';` antes do `BEGIN;` → 1 `BEGIN;` e 1 `COMMIT;` em linha própria →
   `SET LOCAL lock_timeout = '500ms';` e `SET LOCAL transaction_timeout = '3s';` logo depois do `BEGIN;` → `DO $guarda$`
-  → corpo idempotente (`IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP TRIGGER IF EXISTS` antes de `CREATE TRIGGER`) →
+  → corpo idempotente (`IF NOT EXISTS`, `CREATE OR REPLACE`, `CREATE OR REPLACE TRIGGER` p/ gatilho comum — N1: sem o
+  `DROP` que pega trava exclusiva —; `DROP TRIGGER IF EXISTS` + `CREATE CONSTRAINT TRIGGER` só p/ os CONSTRAINT) →
   `DO $pos$` → `NOTIFY pgrst, 'reload schema';` → `COMMIT;`. NENHUMA DDL de policy (as tabelas novas não têm policy).
 - Função EXISTENTE redefinida (4): `pg_get_functiondef` antes/depois diff-validado (o depois = o antes + SÓ os trechos
   deste plano, conferido por teste); guarda de md5 do "antes" na ida; o inverso recoloca o texto do "antes" GERADO do banco
@@ -108,13 +119,18 @@ e `docs/superpowers/plans/2026-09-25-sku-previa-regerar.md` (checkout principal)
   datas `dd/MM HH:mm` pelo fuso da loja (`useStoreTimezone`). Tema claro por padrão.
 - Textos da tela: os do mockup aprovado, VERBATIM onde o plano os cita (ex.: "Você tem certeza? Se estiver errado, você
   poderá ser demitido").
-- Mobile 360/390: cartões por produto, ações em massa na barra de baixo, 0 rolagem horizontal da PÁGINA.
+- Celular (P-87, dono 27/set: "celular não vai ter essa tela"): em tela estreita (< 768 px, `useIsMobile`) o item
+  "Integração" some do menu e a rota mostra só "A Integração é usada no computador" (sem dados, sem ações). Os selos/travas
+  das OUTRAS telas valem no celular (360/390 sem rolagem horizontal da página).
 - Nada grava antes do Salvar (staging), exceto: diálogos com botão próprio de gravar (Keywords, Campos da API,
   Configurações da API, chaves) e as ações de estado (integrar/voltar/desfazer), todos com confirmação.
 
-**QA** — Playwright SÓ com `E2E_BASE_URL=http://localhost:5188` (cópia), DEPOIS da produção (dono) + merge +
-`copia.sh ida`, ANTES do deploy. Nunca `selectStore`; nunca matar/subir `:5173`/`:5188`. Dados de QA na CÓPIA pelo
-CONTROLADOR pela tela do `:5188`, listados antes no painel ("QA não semeia banco").
+**QA** — Playwright SÓ contra a CÓPIA: `E2E_BASE_URL=http://localhost:5199` no ensaio da rota real (Task 20b, ANTES do
+RODAR) e `E2E_BASE_URL=http://localhost:5188` na QA (Task 25, DEPOIS da produção (dono) + merge + `copia.sh ida`, ANTES do
+deploy); rodado do checkout principal com `--config` da worktree (o `.env` com `E2E_EMAIL`/`E2E_PASSWORD` é lido pelo
+`playwright.config.ts` do cwd — ninguém abre o arquivo). Nunca `selectStore`; nunca matar/subir `:5173`/`:5188`. Dados de QA na CÓPIA pelo
+CONTROLADOR pela tela do `:5188`, listados antes no painel ("QA não semeia banco"). ANTES do RODAR, a rota REAL da API roda
+contra a CÓPIA num vite PRÓPRIO na `:5199` servindo esta worktree (Task 20b — só o próprio PID é derrubado).
 
 **Processo** — SDD: implementador Sonnet por task (não despacha subagente), revisor Opus por task + `code-reviewer`;
 portões G-migration (2 Opus INDEPENDENTES + guardião `guardiao-unificacao`), G-scripts, G-commit, G-deploy; avisos e
@@ -183,13 +199,29 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
   `isSuperAdmin` (`app-sidebar.tsx:298-321`); `admin/lojas.tsx:56-58` exclui `importar` dos toggles.
 - Deep link do card: `/criacao/planejamento?modelo=<id>` (`criacao.planejamento.tsx:74`, `:166-168`).
 - `:5188` (app de teste) serve o CHECKOUT PRINCIPAL (`banco-local/app-teste/subir-app-5188.sh`, `REPO=…/plm-pcp`) com o
-  `wrangler.jsonc` próprio da pasta app-teste (sem o binding novo — o código tolera a ausência).
+  `wrangler.jsonc` próprio da pasta app-teste (sem o binding novo — o código tolera a ausência). A config
+  `banco-local/app-teste/vite.config.local-copia.mjs` fixa `REPO`/`PORTA 5188` e tem a guarda anti-produção (aborta se alguma
+  URL do Supabase não for local) — a Task 20b usa uma cópia dela com `REPO`=esta worktree e `PORTA 5199`.
+- **Base nova (27/set):** a implementação nasce de `feature/plan-tecido-a1` @ `338d5433`. De `e6bdfdde` (base da
+  `integracao/desenho`) até ela mudaram 8 arquivos de `src/` (fix "salvar rápido" P-57): `PlanejamentoDetail.tsx`,
+  `CqPosView.tsx`, `kanban-auto-config.ts`, `admin/configuracoes.tsx`, `expedicao.cq.$modeloId.tsx`,
+  `expedicao.direcionamento.$modeloId.tsx`, `pcp.oficina.$modeloId.tsx`, `pcp.servicos.$modeloId.tsx`. Deles, o plano só
+  edita `PlanejamentoDetail.tsx` (Task 21) — todas as âncoras dele (e dos demais arquivos tocados: `usePlanejamentoSave.ts`,
+  `admin/lojas.tsx`, `app-sidebar.tsx`, `criacao.planejamento.tsx`, `InfoGeraisSecao.tsx`, `PrecoTabela.tsx`,
+  `RevendaSetores.tsx`, telas PA/PI, Plan. Tecido, `erro-mensagem.ts`, `permissions-catalog.ts`, `nav.ts`) foram conferidas em
+  `338d5433` (`PlanejamentoDetail.tsx:748` segue `const refEditavel = …`; `lojas.tsx:58` segue `if (key === "importar")
+  continue;`; Admin Mestre em `app-sidebar.tsx:301`). `configuracoes.tsx`, CQ, PCP e Direcionamento não são tocados.
+- `salvar_produto_importado(_id, _dados, _variantes, _etapas, _rev_base)` confere o `rev` (`FOR UPDATE`, P0409) e chama o
+  `_salvar_produto_importado_core` na MESMA transação; `trg_colab_rev_prod_importado` (BEFORE UPDATE) sobe o `rev` a cada
+  UPDATE; `_limpar_produto_importado_core` zera os markups mas NÃO o preço fixo (cópia, só leitura).
+- Molde `sku-previa/.superpowers/sku-previa/mig/aplica.sh`: linha 49 = `}` (fim do `aplica_v2`), 50 = comentário da frente
+  SKU; 63 `DBURL_FILE…`, 67 `confere_url_producao() {`, 84 `le() `, 158 `backup_banco() `, 219 `}`, 220 `confere_base() `.
 
 ## 2. Decisões do plano (o spec não fixava; registradas com o porquê)
 
 | # | Decisão | Por quê | O dono precisa saber? |
 |---|---|---|---|
-| D1 | Branch `integracao/construcao` na worktree `integracao`, = `integracao/desenho` + merge de `feature/plan-tecido-a1` (`d1ca9977`) | Código publicado em 26/set; o desenho só tem docs | não |
+| D1 | Branch `integracao/impl` numa worktree NOVA `integracao-impl`, a partir de `feature/plan-tecido-a1` @ `338d5433` (linha principal atual) + commit com spec e plano trazidos da `integracao/desenho`; `node_modules` por symlink ao checkout principal | A `integracao/desenho` nasceu de `e6bdfdde`, 19 commits atrás (sem o fix P-57 que a F4 toca); o desenho só tem docs | não |
 | D2 | 6 migrations (tabelas · retrato/leitura · estados/log · trava · salvar/mão dupla · API) aplicadas JUNTAS em produção pelo dono, ANTES de juntar a tela | Cada uma revisável sozinha; a tela chama RPCs novas | não |
 | D3 | Espelho e registros usam a coluna `tenant_id` (= `loja_id` da API) | `_wipe_tenant_core`/reset dependem do nome `tenant_id` | não |
 | D4 | Valores do retrato = TEXTO: preços 2 casas com ponto ("179.90"), peso 3 casas ("0.310"), medidas sem zeros à direita ("68"), ≤ 0 ou vazio = `null`; `tipo` = `"produto"`/`"variante"` | Formato estável p/ o parser do dev; "0" nunca conta como preenchido | não |
@@ -201,12 +233,12 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | D10 | Assinatura = HMAC-SHA256 do `retrato::text` com segredo global (`integracao_segredo`, 1 linha, sem policy); marcar NÃO compara `modelos.rev` | A assinatura cobre os campos; o `rev` muda com BOM/CAD e daria falso conflito | não |
 | D11 | Variantes do espelho (nota 14): CONSTRAINT TRIGGER adiado ao COMMIT compara o CONJUNTO de cores (cor+apelido) com o gravado no marcar — apagar/recriar igual passa, qtd/peso livres; nenhum gravador existente muda | Recusa só mudança REAL sem mexer nos saves do PA/PI | não |
 | D12 | Preço fixo explícito recusado por gatilho em `produtos_*.preco_varejo_fixo` (só quando DEFINE um valor novo); limpar o fixo (markup editado) passa e o preço de venda segue congelado. `_salvar_precos_fixo_produto_acabado_core` NÃO é redefinida | V1 (gravador compartilhado intacto) + delta item 4 (recusa explícita) | não |
-| D13 | Mão dupla de nome/REF por GATILHOS: `modelos → produtos_*` e `produtos_* → modelos` (AFTER UPDATE OF nome, ref; só quando mudou; REF só valor não vazio). Cobre Sheet, Integração, Dev e telas PA/PI sem mudar os gravadores; V3 fechado assim | Um só mecanismo p/ todos os editores; sem loop (guarda "mudou") | **sim**: renomear no Sheet/Integração um comprado COM OC vinculada passa a renomear também na tela PA/PI (antes a tela PA desfazia o nome no próximo save) |
-| D14 | Gravador novo `salvar_precos_fixo_produto_importado` espelha o da revenda (auth + loja + módulo `produto_importado`; sem checagem de `:preco_venda` — V1/D1 do Reforço). Sheet, card do Plan. Produto e tela Importado passam a usá-lo; na tela Importado "Valor atacado/varejo" grava preço FIXO no blur (padrão do `ProdutoCard` da revenda); `_salvar_produto_importado_core` passa a limpar o fixo quando vem markup | B1a/n1/n2/N13: o preço digitado deixa de ser sobrescrito pelo recálculo | **sim**: na tela Importado o preço digitado vira preço exato (sem "298→297,84") |
+| D13 | Mão dupla de nome/REF por GATILHOS: `modelos → produtos_*` e `produtos_* → modelos` (AFTER UPDATE OF nome, ref; só quando mudou; REF só valor não vazio). A REF que vem do ESPELHO para o card só é copiada enquanto o card deixaria mudar a REF — mesma régua do `refEditavel`: ANTES do envio à Explosão (`NOT modelos.enviado_cad`); depois não propaga (os SKUs guardam a REF do card — R2 do G-plano do plano). **P-88 A:** sem interruptor — vale a partir da IDA ao banco (o RODAR avisa: efeito no app já no ar) | Um só mecanismo p/ todos os editores; sem loop (guarda "mudou") | **sim** (P-88 A respondida): renomear no Sheet/Integração um comprado COM OC renomeia também na tela PA/PI, já depois da IDA |
+| D14 | Preço do importado = preço FIXO exato ("última edição manda"), em 3 caminhos, todos no SALVAR de quem edita: (a) tela Importado → `_salvar_produto_importado_core` aceita `preco_atacado_fixo`/`preco_varejo_fixo` no `_dados` (fixo zera o markup do canal; markup sem fixo limpa o fixo; sem os dois, o fixo fica), na MESMA transação do `_rev_base` do wrapper (R1 do G-plano do plano — nada grava no blur); (b) Sheet (n1) e (c) `integracao_salvar` → gravador novo `salvar_precos_fixo_produto_importado` (espelha o da revenda: auth + loja + módulo `produto_importado`; sem checagem de `:preco_venda` — V1/D1) dentro do Salvar deles; o card do Plan. Produto (n2) grava na hora, como já faz com a revenda (N8: vai para o inventário da Camada intermediária) | B1a/n1/n2/N13 + regra do dono "nada grava antes do Salvar" | **sim**: na tela Importado o preço digitado vira preço exato (sem "298→297,84") e só grava no Salvar |
 | D15 | SKU na Integração = só SKU à mão (sem Regerar, sempre modo `manuais`); a prévia `skus_previa` roda ao digitar e mostra conflito/erro na célula; o Salvar (passo 3, DEPOIS de gravar a REF no passo 2) refaz a prévia da MESMA entrada e aplica com a assinatura dela — com erro/conflito, os SKUs daquele produto não gravam (o resto do Salvar fica) e a célula mostra o motivo | Mesmo caminho da seção Códigos; Regerar fica no card | não |
 | D16 | Keywords grava pelo "Salvar" do próprio diálogo (mockup 6c), por `integracao_salvar(_keywords)` com conferência do valor carregado | É um diálogo de gravação explícita; muda TODOS os produtos | não |
 | D17 | Chave = `wish_live_` + 32 caracteres base64url gerados no banco (`gen_random_bytes(24)`); só o SHA-256 (hex) é guardado; mostrada 1× | Spec §5 (devolve 1×); o Worker compara só o hash | não |
-| D18 | Chave errada: bloqueio por IP usa o MENOR `bloqueio_tentativas` entre as lojas (padrão 10), pois a loja é desconhecida; com chave válida, o da loja dela. Chave revogada conta como chave errada | Único limite possível sem loja; o mais protetor | **sim** |
+| D18 | O bloqueio por IP vale SÓ para chave errada/revogada: N tentativas erradas do mesmo IP em 10 min (N = o MENOR `bloqueio_tentativas` entre as lojas, padrão 10 — a loja é desconhecida) ⇒ 429 para chaves erradas desse IP; a chave VÁLIDA nunca é bloqueada por IP (192 bits tornam força bruta inviável; um IP compartilhado não derruba o ERP de outra loja — revisto no G-plano do plano) | Único limite possível sem loja; protege sem efeito colateral | **sim** |
 | D19 | Registros agregados (chave errada, IP bloqueado, 429, loja inativa) = 1 linha por (tipo+IP/chave, minuto) com contador (`agregado`+`minuto`, índice único parcial); não contam no limite | R11/R7 sem crescer 1 linha por tentativa | não |
 | D20 | Limpeza de 90 dias em `_integracao_limpar(tenant)` chamada pela rota DEPOIS de montar a resposta (`waitUntil` do Workers quando disponível), ≤ 500 linhas, só da loja da chave (ou das linhas sem loja quando a chave é inválida) | n4: fora do caminho crítico e com escopo | não |
 | D21 | Cursor = base64 de JSON (`{"depois":"<id>"}`; teste `{"exemplo":2}`), paginação por `integracao_produtos.id` | Estável enquanto produtos viram integrados | não |
@@ -214,24 +246,25 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | D23 | Teto do Workers = binding `ratelimits` `INTEGRACAO_TETO_IP` 600/60 s por IP (produção e staging); ausente = sem teto | R7 (≥ 600) sem config na tela | não |
 | D24 | Gates por campo numa função SQL (`_integracao_gates`) usada pela lista (célula só leitura + motivo) e pelo `integracao_salvar` (recusa): nome/descrição/fotos = Planejamento OU Dev antes da Explosão; peso/NCM/título/medidas = Planejamento; preço de venda/anterior = Planejamento + `:preco_venda`; REF = Dev + revelada + não enviada à Explosão (sem o "Editar" do Sheet); SKU = Planejamento; Keywords = admin da loja/super; sempre `integracao` editar + módulo `criacao` + módulo da origem | R2/V1/n5 sem espelho TS (sem deriva) | não |
 | D25 | `integracao_config` semeada nas lojas atuais (migration 1) e por `_seed_tenant_defaults` (redefinida: +1 INSERT); a leitura tolera linha ausente (= padrão) | N9/n6 literal + defesa | não |
-| D26 | `reset_loja` apaga toda a integração da loja (config volta ao padrão; chaves, log e acessos somem); o segredo HMAC é global e fica | É o reset da loja inteira | **sim** |
+| D26 | `reset_loja` apaga toda a integração da loja (config volta ao padrão; chaves, acessos e log somem); o segredo HMAC é global e fica. Opção A do guardião + AVISO no diálogo de Reset de Gerenciar Lojas ("Apaga também a Integração da loja…") | É o reset da loja inteira; preservar log/acessos redefiniria `_wipe_tenant_core` (mais risco) | **sim** (opção A) |
 | D27 | Desfazer só de produto INTEGRADO (integrável volta pelo toggle); motivo ≥ 3 caracteres | P-63 A / spec §4 | não |
 | D28 | "Voltar" não pede motivo (o diálogo aprovado não tem campo); o Log registra "Voltou para não integrável" | Mockup 3b aprovado | **sim** |
 | D29 | Spec do E2E NÃO versionado (como a frente SKU); a QA roda no `:5188` depois de produção + merge + `copia.sh ida` | `:5188` serve o checkout principal | não |
 | D30 | Rota `src/routes/api.integracao.v1.produtos.ts`; o handler vem de `src/lib/integracao/api/rota.server.ts` por import dinâmico | O bundle do navegador não leva o service role | não |
 | D31 | `integracao` = `ModuleDef` próprio no FIM do catálogo (item logo depois do Dashboard), fora dos toggles de Gerenciar Lojas; super admin tem também o item em "Admin Mestre" | P-65 A / P-74 A / nota 12 | não |
 | D32 | Acesso do log de acesso (`integracao_acessos`) e das chaves nunca expõe o hash; o detalhe de `chave_*` leva só nome + final | N11 | não |
-| D33 | No celular (< 768 px) a aba Produtos é LEITURA + estados: cartões por produto com integrar/voltar (em massa na barra de baixo) e desfazer; editar campo é no desktop ou no card do produto ("abrir card") | Mockup 9 aprovado mostra cartões sem campos; 18 colunas editáveis num cartão de 360 px não cabem | **sim** |
-| D34 | As outras telas espelham a trava do banco por COLUNA, com simplificações só para o lado seguro: preço de venda OU anterior travado ⇒ o bloco de preço inteiro do Sheet fica só leitura (na revenda, também markups/atacado); "Limpar slot" do Plan. Tecido travado; card do Plan. Produto só trava o preço (é o único campo marcado que ele edita) | O banco trava por campo; a tela nunca libera o que o banco recusaria | não |
+| D33 | **P-87 (dono 27/set):** o celular NÃO tem a tela Integração — em tela estreita (< 768 px) o item some do menu (loja e Admin Mestre) e a rota mostra só "A Integração é usada no computador"; os selos/travas das outras telas valem no celular | Decisão do dono | **sim** (respondida) |
+| D34 | As outras telas espelham a trava do banco SÓ nos campos MARCADOS (P-62 A): Sheet interno/importado trava Preço de venda e Preço anterior um a um; na revenda trava Preço varejo + Markup varejo (quando Preço de venda está marcado) e Preço anterior; ATACADO e markup atacado ficam LIVRES (R8 do G-plano do plano); "Limpar slot" do Plan. Tecido travado (limparia nome/REF/preço); card do Plan. Produto só trava o preço | O banco trava por campo; a tela nunca libera o que o banco recusaria nem trava além | não |
 | D35 | Importado: "Limpar card" também zera os preços fixos (os 2 canais) | Senão o preço fixo sobreviveria ao card limpo | não |
 | D36 | Aba Produtos com rascunho aberto: filtros, Situação e página ficam travados ("Salve ou descarte…"); trocar de ABA pede "Descartar alterações?" (1 guarda só na página — `useBlocker` único) | Nenhum rascunho fica escondido em outra página; 2 guardas brigariam pelo mesmo `useBlocker` | não |
-| D37 | Selos/travas das outras telas: UMA consulta por loja (`integracao_estado_modelos(NULL)` = só integráveis/integrados), cache compartilhado `["integracao-estado", loja]`, sem retry (antes da ida em produção cai em "sem trava") | Evita N consultas por card; nada de retrato/custo sai para quem não tem a permissão | não |
+| D37 | Selos/travas das outras telas: UMA consulta por loja (`integracao_estado_modelos(NULL)` = só integráveis/integrados, TETO de 5000 — os mais recentes; N5), cache compartilhado `["integracao-estado", loja]`, sem retry (antes da ida em produção cai em "sem trava") | Evita N consultas por card; nada de retrato/custo sai para quem não tem a permissão | não |
+| D38 | CPU do Worker (R4): antes do RODAR, a Task 20b mede o CPU do código da rota (sem I/O) com 200 e 500 produtos por página. Se o p95 de 500 passar de 7 ms (o plano Free do Workers dá 10 ms de CPU por requisição), vai ao dono (P-xx, painel) a proposta de baixar o teto da faixa "Máximo de produtos por página" (hoje 1–500) para o maior valor medido abaixo de 7 ms — `integracao_config_pagina_chk` (migration 1) + validação da migration 6 + `CONFIG_API` (Task 9) antes do RODAR, com G-migration de novo. O G-deploy confere que o plano da conta aceita `ratelimits` (senão o binding sai — D23) | Um 500 de CPU derruba a página inteira da API | **sim** (só se a medição passar do limite) |
 
 ## 3. Mapa de arquivos
 
 | Arquivo | Responsabilidade | Task |
 |---|---|---|
-| `.superpowers/integracao/**` (não versionado) | `regras.md`, `permitidos.txt`, `desvios.md`, `gates.sh`, `n3.sh`, `copia.sh`, `unit-fail-base.txt`, `molde/`, `mig/{dump_antes.sh,antes/,aplica.sh,extra.sh,monta-aplica.sh,ensaio-local.sh,ida-producao.sh,volta-producao.sh,ref-volta-f1.sh,prova-scripts.sh}`, `copia-estado.md`, logs | 0, 1, 8, 25 |
+| `.superpowers/integracao/**` (não versionado) | `regras.md`, `permitidos.txt`, `desvios.md`, `gates.sh`, `n3.sh`, `copia.sh`, `unit-fail-base.txt`, `molde/`, `mig/{dump_antes.sh,antes/,aplica.sh,extra.sh,monta-aplica.sh,ensaio-local.sh,ida-producao.sh,volta-producao.sh,ref-volta-f1.sh,prova-scripts.sh}`, `vite.config.copia-5199.mjs`, `rota-real.sh`, `copia-estado.md`, logs | 0, 1, 8, 20b, 25 |
 | `supabase/migrations/20261007100000_integracao_1_tabelas.sql` + `supabase/rollback/…_down.sql` | 7 tabelas, `_integracao_layout`, semente da config, `_seed_tenant_defaults` (+1 INSERT) | 1 |
 | `supabase/migrations/20261007110000_integracao_2_retrato.sql` + inverso | retrato, HMAC, máscara, gates, base da lista, `integracao_previa/listar/estado_modelos/config_ler` | 2 |
 | `supabase/migrations/20261007120000_integracao_3_estados.sql` + inverso | log, `integracao_marcar/voltar/desfazer/log_listar` | 3 |
@@ -243,21 +276,24 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | `src/lib/erro-mensagem.ts` | tradução das recusas (`integracao_*` por `code`/prefixo ASCII) | 9 |
 | `src/lib/permissions-catalog.ts`, `src/lib/nav.ts`, `src/components/app-sidebar.tsx`, `src/routes/_authenticated/admin/lojas.tsx` | permissão/menu (Admin Mestre), fora dos interruptores | 9 |
 | `src/routes/_authenticated/integracao.tsx`, `src/components/integracao/IntegracaoPage.tsx`, `src/components/integracao/guard.ts` | rota, abas por papel, guarda única de "não salvo" | 9, 11–17 |
-| `src/lib/integracao/produtos.ts`, `src/lib/integracao/rascunho.ts`, `src/lib/integracao/celula.ts` | leitura da lista (retrato × vivo, motivos), rascunho por produto (merge 3-vias, payload), decisão editar × ler | 10, 12 |
+| `src/lib/integracao/produtos.ts`, `src/lib/integracao/rascunho.ts`, `src/lib/integracao/celula.ts` | leitura da lista (retrato × vivo, motivos), rascunho por produto (merge 3-vias, payload), decisão editar × ler | 10, 12a |
 | `src/components/integracao/{salvar-integracao.ts,useIntegracao.ts}` | Salvar em 3 passos (puro); hooks de dados, Realtime, dependências reais | 11 |
-| `src/components/integracao/{ProdutosAba,ProdutosTabela,CelulaCampo,FotosDialog,KeywordsDialog}.tsx` | aba Produtos (filtros, tabela, staging, fotos, Keywords) | 12 |
+| `src/components/integracao/{CelulaCampo,ProdutosTabela}.tsx` | células (editar × ler, SKU, conflito) e tabela com sublinhas | 12a |
+| `src/components/integracao/{ProdutosAba,FotosDialog,KeywordsDialog}.tsx` | aba Produtos (filtros, paginação, staging, merge, Salvar, fotos, Keywords) | 12b |
 | `src/lib/integracao/resumo.ts`, `src/components/integracao/{EstadoLinha,IntegrarDialog,VoltarDialog,DesfazerDialog}.tsx` | estados (resumo do dado salvo, integrar/voltar/desfazer, massa) | 13 |
 | `src/components/integracao/CamposAba.tsx` | Campos da API (super admin) | 14 |
 | `src/lib/integracao/api-tela.ts`, `src/components/integracao/{ApiAba,NovaChaveDialog}.tsx` | Chaves, Acessos, Configurações da API | 15 |
 | `src/lib/integracao/api/resposta.ts`, `src/components/integracao/{manual-conteudo.ts,ManualAba.tsx,ExemploDialog.tsx}` | contrato + montagem da resposta; Manual + exemplo | 16 |
 | `src/lib/integracao/log.ts`, `src/components/integracao/LogAba.tsx` | Log por papel | 17 |
-| `src/components/integracao/ProdutosCartoes.tsx` | celular (D33) | 18 |
+| `src/routes/_authenticated/integracao.tsx`, `src/components/integracao/AvisoComputador.tsx`, `src/components/app-sidebar.tsx` | P-87: sem tela no celular (aviso + item escondido) | 18 |
 | `src/lib/integracao/api/{parametros,rota}.ts` | handler PURO da API | 19 |
 | `src/lib/integracao/api/rota.server.ts`, `src/routes/api.integracao.v1.produtos.ts`, `public/integracao/exemplo-produto.svg`, `wrangler.jsonc`, `src/routeTree.gen.ts` | rota real + teto por IP | 20 (routeTree também 9) |
+| `tests/unit/integracao-api-carga.test.ts` + `.superpowers/integracao/{vite.config.copia-5199.mjs,rota-real.sh}` + `tests/e2e/integracao-rota-real.spec.ts` (NÃO versionar) | CPU da rota (R4) e ensaio da rota REAL contra a cópia (R3) | 20b |
 | `src/lib/integracao/trava.ts`, `src/hooks/useIntegracaoEstado.ts`, `src/components/integracao/SeloIntegracao.tsx` | selo + colunas travadas (F4) | 21 |
-| `src/components/planejamento/PlanejamentoDetail.tsx`, `src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx` | Sheet do Planejamento espelha a trava | 21 |
+| `src/components/planejamento/PlanejamentoDetail.tsx`, `src/components/planejamento/planejamento-detail/{InfoGeraisSecao,PrecoTabela,RevendaSetores}.tsx` | Sheet do Planejamento espelha a trava (só campos marcados — D34) | 21 |
+| `tests/unit/{planejamento-codigos,planejamento-permissao-secao-fonte}.test.ts` (EXISTENTES — 1 linha cada) | testes de fonte que citam o texto antigo de `podeEditarSkus` e do `disabled={planBloqueado}` da revenda | 21 |
 | `src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts`, `src/routes/_authenticated/criacao.planejamento.tsx` | n1 / n2 + trava do preço no card | 22 |
-| `src/components/produto-acabado/ProdutoCard.tsx`, `src/components/produto-importado/{ProdutoImportadoCard.tsx,shared.ts,ProdutoImportadoSheet.tsx}` | telas PA/PI (selo, trava, preço fixo do importado — D14/D35) | 23 |
+| `src/components/produto-acabado/ProdutoCard.tsx`, `src/components/produto-importado/{ProdutoImportadoCard.tsx,shared.ts,ProdutoImportadoSheet.tsx}` | telas PA/PI (selo, trava, preço fixo do importado NO SALVAR — D14/D35) | 23 |
 | `src/components/plan-tecido/{ModelCard,CustoSection}.tsx` | selo e trava no Plan. Tecido | 24 |
 | `CLAUDE.md` | invariante #14 | 25 |
 | `tests/unit/integracao-*.test.ts`, `tests/unit/erro-mensagem-integracao.test.ts` | unit por task (anti-drift de campos, fonte das telas) | 9–24 |
@@ -271,12 +307,18 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | Tasks 1–6 | revisão Opus por task (banco) |
 | Task 7 | **G-migration**: 2 revisões Opus INDEPENDENTES (cada uma recebe spec + plano + 12 SQL + suítes; não vê a outra) + guardião. Checklist no Step 6 da Task 7 |
 | Task 8 | **G-scripts** (Opus + guardião: ensaio real, provas com `psql`/`pg_dump` falsos, RODAR). Depois o DONO roda produção |
-| Tasks 9–24 | revisão Opus por task + `code-reviewer` (Tasks 11, 12, 13, 19, 20, 21, 22, 23: revisão individual — dinheiro/colaboração/segurança) |
+| Tasks 9–20 | revisão Opus por task + `code-reviewer` (Tasks 11, 12a, 12b, 13, 19, 20: revisão individual — colaboração/segurança) |
+| Task 20b | rota REAL contra a CÓPIA + CPU (R3/R4) — defeito ⇒ reabre o G-migration ANTES do RODAR; resultado da CPU ⇒ D38 |
+| RODAR | o DONO roda produção (Task 8 Step 8) — só depois do G-scripts E da Task 20b verde |
+| Tasks 21–24 | revisão Opus por task + `code-reviewer` (21, 22, 23: revisão individual — dinheiro/trava); não esperam o RODAR |
 | Task 25 | **G-commit** (antes do merge), QA, **G-deploy** (guardião) → 2º deploy (dono) |
 
 BLOQUEIA ⇒ parar. APROVA COM RESSALVAS ⇒ resolver/registrar antes do passo seguinte.
-Ordem: G-plano → T0 → T1…T6 (série, mesma worktree) → T7 (G-migration) → T8 (G-scripts; dono: produção) → T9…T24 (a
-tela pode começar depois da T7, em série; NÃO é juntada antes do "IDA OK" da T8) → T25.
+Ordem: G-plano → T0 → T1…T6 (série, mesma worktree) → T7 (G-migration) → T8 (scripts + ensaio + G-scripts) → T9 … T20
+(tela e API, em série na worktree) → T20b (rota real contra a CÓPIA + CPU) → só então o RODAR vai ao dono (produção, no
+horário dele). T21 … T24 seguem na worktree sem esperar o RODAR; a T25 (juntar, QA, deploy) exige o "== IDA OK". Nada é
+JUNTADO na linha principal antes do "== IDA OK" (a tela chama RPCs novas e o `:5173` do dono grava em produção).
+Os números seguem os do plano b0c22294 (a T12 virou T12a/T12b; a antiga T18 de celular virou a T18 da P-87; a T20b é nova).
 
 ## 5. Regras normativas (valem para o SQL e para o TS — o anti-drift compara)
 
@@ -336,28 +378,38 @@ de chaves cor+apelido (D11). `modelos` DELETE sempre. Mensagem `integracao_trava
 
 # FASE 0 — Trilhos
 
-### Task 0: Branch de construção, regras, lista permitida, gates e N3 (sem commit)
+### Task 0: Worktree/branch de implementação, regras, lista permitida, gates e N3 (1 commit: spec + plano)
 
-**Files (não versionados):** `.superpowers/integracao/{regras.md,permitidos.txt,desvios.md,gates.sh,n3.sh,unit-fail-base.txt}`,
-`.superpowers/integracao/{logs,molde,mig/antes}/`.
+**Files:** versionados só o spec e o plano (trazidos da `integracao/desenho`); não versionados
+`.superpowers/integracao/{regras.md,permitidos.txt,desvios.md,gates.sh,n3.sh,unit-fail-base.txt}`,
+`.superpowers/integracao/{logs,molde,mig/antes}/` e o symlink `node_modules`.
 
 **Interfaces:**
-- Produces: branch `integracao/construcao`; `bash .superpowers/integracao/gates.sh` → `GATES INTEGRACAO: ok`;
+- Produces: worktree `.claude/worktrees/integracao-impl` + branch `integracao/impl` (base `338d5433`);
+  `bash .superpowers/integracao/gates.sh` → `GATES INTEGRACAO: ok`;
   `bash .superpowers/integracao/n3.sh antes|depois <passo>`; `ROTA_NOVA=1` (env) faz o `gates.sh` manter o
   `src/routeTree.gen.ts` regerado (Tasks 9 e 20).
 
-- [ ] **Step 1: Criar a branch de construção a partir do desenho + linha principal publicada**
+- [ ] **Step 1: Worktree e branch de IMPLEMENTAÇÃO a partir da linha principal atual; spec + plano; `node_modules` por symlink**
 
 ```bash
-cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao"
-git status --short                                   # vazio
-git branch --show-current                            # integracao/desenho
-git switch -c integracao/construcao
-git merge --no-ff --no-edit feature/plan-tecido-a1   # só docs divergem — sem conflito
-git merge-base --is-ancestor d1ca9977 HEAD && echo "base publicada ok"
-git log --oneline -3
+cd "/Users/sunglee/PLM + Criação/plm-pcp"                                  # checkout principal (NÃO mexe no working tree dele)
+git worktree add -b integracao/impl ".claude/worktrees/integracao-impl" 338d5433
+cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl"
+git branch --show-current                                                  # integracao/impl
+git checkout integracao/desenho -- docs/superpowers/specs/2026-09-26-tela-integracao-api-design.md \
+  docs/superpowers/plans/2026-09-26-tela-integracao-api.md
+git commit --only -m "docs(integracao): spec v4.3 e plano de implementação (trazidos da integracao/desenho)
+
+Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- docs/superpowers/specs/2026-09-26-tela-integracao-api-design.md \
+  docs/superpowers/plans/2026-09-26-tela-integracao-api.md
+ln -s "/Users/sunglee/PLM + Criação/plm-pcp/node_modules" node_modules      # .gitignore tem `node_modules` (sem barra) — casa o symlink
+git status --short                                                         # vazio
+git merge-base --is-ancestor 338d5433 HEAD && echo "base atual ok"
+git log --oneline -2
 ```
-Expected: `base publicada ok`; o topo é o merge. Conflito ⇒ PARE e chame o controlador (não resolva sozinho).
+Expected: `base atual ok`; o topo é o commit de docs sobre `338d5433`. `git worktree add` recusar (pasta ou branch já
+existe) ⇒ PARE e chame o controlador (não apague nada).
 
 - [ ] **Step 2: Pastas e molde (cópia só-leitura dos scripts da frente SKU em prévia, que já passaram pelo G-scripts)**
 
@@ -368,7 +420,7 @@ R="/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/sku-previa/.superpow
 cp -p "$R/gates.sh" "$R/n3.sh" "$R/copia.sh" "$S/molde/"
 cp -p "$R/mig/aplica.sh" "$R/mig/extra.sh" "$R/mig/monta-aplica.sh" "$R/mig/ensaio-local.sh" "$R/mig/ida-producao.sh" \
       "$R/mig/volta-producao.sh" "$R/mig/ref-volta-f1.sh" "$R/mig/prova-scripts.sh" "$S/molde/"
-( cd "$S/molde" && shasum -a 256 * > SHA256SUMS ) && wc -l "$S/molde/SHA256SUMS"   # 12 linhas
+( cd "$S/molde" && shasum -a 256 * > SHA256SUMS ) && wc -l "$S/molde/SHA256SUMS"   # 11 linhas (11 arquivos)
 ```
 
 - [ ] **Step 3: `regras.md`, `permitidos.txt`, `desvios.md`**
@@ -377,7 +429,7 @@ cp -p "$R/mig/aplica.sh" "$R/mig/extra.sh" "$R/mig/monta-aplica.sh" "$R/mig/ensa
 
 ```markdown
 # Regras da Integração + API — TODO executor lê antes de CADA task
-1. Só na worktree `.claude/worktrees/integracao` (branch `integracao/construcao`); todo comando DE DENTRO dela.
+1. Só na worktree `.claude/worktrees/integracao-impl` (branch `integracao/impl`); todo comando DE DENTRO dela.
 2. Commit: `git add -- <arquivos exatos>` + `git commit --only -m "…" -- <arquivos>` + `git show --stat HEAD`. PROIBIDO
    `git add .`/`-A`/`commit -a`, `git stash` (base: `git show <sha>:<arquivo> > .superpowers/integracao/logs/<x>`), push,
    `pkill`/`killall`. Mensagem termina com `Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>`.
@@ -394,7 +446,8 @@ cp -p "$R/mig/aplica.sh" "$R/mig/extra.sh" "$R/mig/monta-aplica.sh" "$R/mig/ensa
    nunca redigitado.
 9. Dev intocado (`src/components/desenvolvimento/**`, `src/components/producao/cad/CadTecidosSection.tsx`).
 10. Tela: textos do plano verbatim, `mensagemErro`, cor só por token, `size="iconSm"` + 44px no mobile, `InfoHover` p/ "i".
-11. Não subir/derrubar servidor; nunca matar `:5173`/`:5188`. Não despachar subagentes. Nunca imprimir senha/.env.
+11. Não subir/derrubar servidor — ÚNICA exceção: o vite próprio da Task 20b na `:5199` (sobe e mata SÓ o PID que ele mesmo
+    gravou); nunca matar `:5173`/`:5188`. Não despachar subagentes. Nunca abrir/imprimir senha, `.env`, `.dev.vars`.
 12. Erro de sintaxe/formato do código do plano: corrigir o MÍNIMO e registrar em `desvios.md`. Diferença de RESULTADO ou
     dúvida de regra: PARE e chame o controlador.
 ```
@@ -438,8 +491,10 @@ tests/unit/integracao-api-tela.test.ts
 tests/unit/integracao-resposta.test.ts
 tests/unit/integracao-log.test.ts
 tests/unit/integracao-api.test.ts
+tests/unit/integracao-api-carga.test.ts
 tests/unit/integracao-trava-tela.test.ts
 tests/e2e/integracao-qa.spec.ts
+tests/e2e/integracao-rota-real.spec.ts
 src/lib/integracao/campos.ts
 src/lib/integracao/abas.ts
 src/lib/integracao/produtos.ts
@@ -481,11 +536,15 @@ src/components/integracao/ManualAba.tsx
 src/components/integracao/manual-conteudo.ts
 src/components/integracao/ExemploDialog.tsx
 src/components/integracao/LogAba.tsx
-src/components/integracao/ProdutosCartoes.tsx
+src/components/integracao/AvisoComputador.tsx
 src/components/integracao/SeloIntegracao.tsx
 src/hooks/useIntegracaoEstado.ts
 src/components/planejamento/PlanejamentoDetail.tsx
 src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx
+src/components/planejamento/planejamento-detail/PrecoTabela.tsx
+src/components/planejamento/planejamento-detail/RevendaSetores.tsx
+tests/unit/planejamento-codigos.test.ts
+tests/unit/planejamento-permissao-secao-fonte.test.ts
 src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
 src/routes/_authenticated/criacao.planejamento.tsx
 src/components/produto-acabado/ProdutoCard.tsx
@@ -497,8 +556,8 @@ src/components/plan-tecido/CustoSection.tsx
 public/integracao/exemplo-produto.svg
 wrangler.jsonc
 ```
-(`tests/e2e/integracao-qa.spec.ts` NÃO se versiona — nunca `git add` —; está aqui só para o `gates.sh` não barrar o arquivo
-solto numa correção pós-QA.)
+(`tests/e2e/integracao-qa.spec.ts` e `tests/e2e/integracao-rota-real.spec.ts` NÃO se versionam — nunca `git add` —; estão aqui
+só para o `gates.sh` não barrar o arquivo solto numa correção pós-QA/pós-ensaio.)
 
 `.superpowers/integracao/desvios.md`: `# Desvios do plano (Integração + API)` + uma linha
 "formato: data · task · erro literal · causa · correção".
@@ -511,12 +570,12 @@ solto numa correção pós-QA.)
 # NÃO roda tests/integration (cada task de banco roda a sua suíte, entre n3 antes/depois). ROTA_NOVA=1 mantém o routeTree regerado.
 set -uo pipefail
 TOP="$(git rev-parse --show-toplevel)" || exit 1
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "GATE FALHOU: rode de dentro da worktree integracao (achei $TOP)"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "GATE FALHOU: rode de dentro da worktree integracao-impl (achei $TOP)"; exit 1;; esac
 cd "$TOP"
 S=.superpowers/integracao
 echo "== gates integracao · alvo: $TOP · HEAD $(git rev-parse --short HEAD) ($(git branch --show-current))"
 falha() { echo "GATE FALHOU: $1"; exit 1; }
-[ "$(git branch --show-current)" = integracao/construcao ] || falha "branch errada (esperado integracao/construcao)"
+[ "$(git branch --show-current)" = integracao/impl ] || falha "branch errada (esperado integracao/impl)"
 BASE="$(git merge-base feature/plan-tecido-a1 HEAD)"
 mkdir -p "$S/logs"
 if ps -Ao command | grep -E "[v]itest|[p]laywright" > /dev/null; then falha "vitest/playwright rodando (a cópia é compartilhada — um por vez)"; fi
@@ -550,13 +609,14 @@ echo "GATES INTEGRACAO: ok"
 ```bash
 #!/usr/bin/env bash
 # N3 — a cópia (:54422) é também o APP DE TESTE do dono (:5188). Toda rodada com DDL na cópia (suíte com INTEGRACAO_MIG_TXN=1,
-# ensaio, copia.sh ida|volta) passa por aqui. Esta frente CRIA tabelas e gatilhos em modelos/produtos_*: o :5188 pode congelar
-# por até ~3 s por rodada. P-30 B do dono: o controlador publica o AVISO no painel ANTES (sem esperar OK). SÓ LEITURA. Uso:
+# ensaio, copia.sh ida|volta) passa por aqui. Esta frente CRIA tabelas e gatilhos em modelos/produtos_*: numa suíte a trava da
+# DDL dura a transação INTEIRA do teste (N1) — o :5188 pode travar pelo tempo da suíte. P-30 B do dono: o controlador publica o
+# AVISO no painel ANTES (sem esperar OK). SÓ LEITURA. Uso:
 #   INTEG_DONO_AVISADO=sim bash .superpowers/integracao/n3.sh antes <passo>      ex.: t1, t4, ensaio, copia-ida
 #   bash .superpowers/integracao/n3.sh depois <passo>
 set -uo pipefail
 TOP="$(git rev-parse --show-toplevel)" || exit 1
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: rode de dentro da worktree integracao"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl"; exit 1;; esac
 cd "$TOP"
 LOCAL="postgresql://postgres:postgres@127.0.0.1:54422/postgres"
 QUANDO="${1:-}"; PASSO="${2:-}"
@@ -575,8 +635,9 @@ if [ "$QUANDO" = antes ]; then
   if [ "${INTEG_DONO_AVISADO:-}" != sim ]; then
     cat <<'MSG'
 PARE: publique o AVISO no painel ANTES (P-30 B) e rode de novo com INTEG_DONO_AVISADO=sim:
-  "Vou rodar <passo> da Integração na cópia local agora (~<N> min). A migration cria tabelas e gatilhos (o :5188 pode
-   congelar por alguns segundos); os testes criam dados numa transação desfeita no fim."
+  "Vou rodar <passo> da Integração na cópia local agora (~<N> min). A migration cria tabelas e gatilhos: enquanto a suíte
+   roda, telas do :5188 que leem produtos podem ficar paradas (a trava dura a transação do teste); os testes criam dados
+   numa transação desfeita no fim."
 MSG
     exit 1
   fi
@@ -644,7 +705,7 @@ Expected: `GATES INTEGRACAO: ok`. (Falha pré-existente de unit fica na linha de
 # frente Integração redefine. Os inversos recolocam ESTE texto (nunca redigitado). Recusa se o md5 não for o de antes.
 set -euo pipefail
 TOP="$(git rev-parse --show-toplevel)"; cd "$TOP"
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: rode de dentro da worktree integracao"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl"; exit 1;; esac
 LOCAL="postgresql://postgres:postgres@127.0.0.1:54422/postgres"
 A=.superpowers/integracao/mig/antes
 mkdir -p "$A"
@@ -928,6 +989,8 @@ describe("integracao — formato de TODOS os arquivos .sql já escritos (estáti
       expect(t.indexOf("NOTIFY pgrst, 'reload schema';"), rel).toBeGreaterThan(t.indexOf("DO $pos$"));
       expect(t.indexOf("NOTIFY pgrst, 'reload schema';"), rel).toBeLessThan(t.indexOf("\nCOMMIT;"));
       expect(t, rel).not.toMatch(/CREATE\s+POLICY|DROP\s+POLICY|ENABLE\s+ALWAYS|\\i\s/i);
+      // N1: na IDA, gatilho comum = CREATE OR REPLACE TRIGGER (o DROP antes pegaria trava exclusiva da tabela)
+      if (rel.startsWith("supabase/migrations/")) expect(t, rel).not.toMatch(/^CREATE TRIGGER /m);
     });
   }
 });
@@ -1142,8 +1205,7 @@ CREATE TABLE IF NOT EXISTS public.integracao_produtos (
 );
 CREATE INDEX IF NOT EXISTS idx_integracao_produtos_modelo ON public.integracao_produtos (modelo_id);
 CREATE INDEX IF NOT EXISTS idx_integracao_produtos_tenant ON public.integracao_produtos (tenant_id, estado, id);
-DROP TRIGGER IF EXISTS trg_integracao_produtos_unico ON public.integracao_produtos;
-CREATE TRIGGER trg_integracao_produtos_unico BEFORE INSERT OR UPDATE OF modelo_id ON public.integracao_produtos
+CREATE OR REPLACE TRIGGER trg_integracao_produtos_unico BEFORE INSERT OR UPDATE OF modelo_id ON public.integracao_produtos
   FOR EACH ROW EXECUTE FUNCTION public.enforce_unique_fk('modelo_id');
 
 CREATE TABLE IF NOT EXISTS public.integracao_linhas (
@@ -1436,7 +1498,7 @@ git show --stat HEAD | tail -n +7
   ref, preco_anterior, preco_venda, peso_kg, ncm, titulo_pagina, descricao_produto, comprimento_cm, largura_cm, altura_cm,
   fotos_modelo, tamanho_tipo}, vivo, faltas, completo, sublinhas, retrato, retrato_difere[], gates}]}`;
   `integracao_estado_modelos(_ids uuid[]) → jsonb {<modelo_id>: {estado, campos, marcado_em, integrado_em}}` (só
-  integrável/integrado; qualquer usuário da loja; `_ids` NULL = todos da loja); `integracao_config_ler() → jsonb {campos, layout, rotulos, rev, api|null}`.
+  integrável/integrado; qualquer usuário da loja; `_ids` NULL = todos da loja, TETO 5000 — N5); `integracao_config_ler() → jsonb {campos, layout, rotulos, rev, api|null}`.
 
 - [ ] **Step 1: Escrever o teste (falha: migration 2 ausente)**
 
@@ -2281,12 +2343,16 @@ BEGIN
   IF coalesce(cardinality(_ids), 0) > 2000 THEN
     RAISE EXCEPTION 'No máximo 2000 produtos por consulta.' USING ERRCODE = 'P0001';
   END IF;
+  -- N5 (G-plano do plano): teto de 5000 linhas (as marcadas mais recentemente) — a consulta dos selos é por loja inteira
   RETURN coalesce((
-    SELECT jsonb_object_agg(ip.modelo_id::text, jsonb_build_object('estado', ip.estado, 'campos', to_jsonb(ip.campos),
-                                                                    'marcado_em', ip.marcado_em, 'integrado_em', ip.integrado_em))
-      FROM public.integracao_produtos ip
-     WHERE (_ids IS NULL OR ip.modelo_id = ANY(_ids)) AND ip.tenant_id = v_tenant
-       AND ip.estado IN ('integravel', 'integrado')), '{}'::jsonb);
+    SELECT jsonb_object_agg(x.modelo_id::text, jsonb_build_object('estado', x.estado, 'campos', to_jsonb(x.campos),
+                                                                   'marcado_em', x.marcado_em, 'integrado_em', x.integrado_em))
+      FROM (SELECT ip.modelo_id, ip.estado, ip.campos, ip.marcado_em, ip.integrado_em
+              FROM public.integracao_produtos ip
+             WHERE (_ids IS NULL OR ip.modelo_id = ANY(_ids)) AND ip.tenant_id = v_tenant
+               AND ip.estado IN ('integravel', 'integrado')
+             ORDER BY ip.marcado_em DESC NULLS LAST, ip.modelo_id
+             LIMIT 5000) x), '{}'::jsonb);
 END
 $function$;
 
@@ -2648,7 +2714,7 @@ Expected: FAIL — `ENOENT … 20261007120000_integracao_3_estados.sql`.
 
 ```sql
 -- Integração + API — 3/6: ESTADOS e LOG (spec §4, §5, §9). Só funções.
--- integracao_marcar: recalcula o retrato com FOR UPDATE (modelos + integracao_produtos, ordem estável), compara a
+-- integracao_marcar: recalcula o retrato com trava de linha (modelos FOR NO KEY UPDATE + integracao_produtos FOR UPDATE, ordem estável), compara a
 -- assinatura HMAC do resumo (diferente = P0409 integracao_mudou, ASCII), exige completo e não reprovado (D9), P-75 A
 -- (Preço de custo marcado ⇒ só quem vê custos), grava estado + retrato + ESPELHO + log 'integrar', atômico. NÃO compara
 -- modelos.rev (D10). integracao_voltar: só de integrável (P-63 A), individual ou em massa, atômico, apaga o espelho.
@@ -2722,7 +2788,8 @@ BEGIN
     RAISE EXCEPTION 'Produto não encontrado nesta loja.' USING ERRCODE = 'P0001';
   END IF;
   -- trava em ordem estável (2 integrações em massa não se travam mutuamente) e serializa com a edição do card (§9)
-  PERFORM 1 FROM public.modelos m WHERE m.id = ANY(v_ids) ORDER BY m.id FOR UPDATE;
+  -- N3 (G-plano do plano): FOR NO KEY UPDATE basta (não bloqueia FKs que apontam para modelos)
+  PERFORM 1 FROM public.modelos m WHERE m.id = ANY(v_ids) ORDER BY m.id FOR NO KEY UPDATE;
   PERFORM 1 FROM public.integracao_produtos ip WHERE ip.modelo_id = ANY(v_ids) ORDER BY ip.modelo_id FOR UPDATE;
   v_custos := coalesce(public._custo_unitario_modelos_core(v_ids), '{}'::jsonb);
   SELECT t.nome INTO v_loja FROM public.tenants t WHERE t.id = v_tenant;
@@ -3226,13 +3293,16 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 4: trava", () => {
     await withTx(async (c) => {
       await prepara(c, 4);
       await aplica(c, INVERSOS[3]);
-      const r = await um<{ n: string; f: string; pa: string; imp: string }>(c,
+      const r = await um<{ n: string; f: string; fi: string; pa: string; imp: string }>(c,
         `SELECT (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'trg_zz_integracao%' OR tgname LIKE 'trg_sync_foto_modelo_%_upd') AS n,
                 (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'trg_sync_foto_modelo_acabado') AS f,
+                (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'trg_sync_foto_modelo_importado') AS fi,
                 md5(pg_get_functiondef('public._pa_recomputar_precos_modelo(uuid)'::regprocedure)) AS pa,
                 md5(pg_get_functiondef('public._imp_recomputar_precos_modelo(uuid)'::regprocedure)) AS imp`);
+      // N4 (G-plano do plano): o gatilho de foto do IMPORTADO também volta ao original
       expect(r).toEqual({ n: "0", pa: MD5_ANTES.pa, imp: MD5_ANTES.imp,
-        f: "CREATE TRIGGER trg_sync_foto_modelo_acabado AFTER INSERT OR UPDATE OF foto_url, modelo_id ON public.produtos_acabados FOR EACH ROW EXECUTE FUNCTION _sync_foto_modelo_do_produto()" });
+        f: "CREATE TRIGGER trg_sync_foto_modelo_acabado AFTER INSERT OR UPDATE OF foto_url, modelo_id ON public.produtos_acabados FOR EACH ROW EXECUTE FUNCTION _sync_foto_modelo_do_produto()",
+        fi: "CREATE TRIGGER trg_sync_foto_modelo_importado AFTER INSERT OR UPDATE OF foto_url, modelo_id ON public.produtos_importados FOR EACH ROW EXECUTE FUNCTION _sync_foto_modelo_do_produto()" });
     });
   });
 });
@@ -3490,20 +3560,15 @@ BEGIN
 END
 $function$;
 
-DROP TRIGGER IF EXISTS trg_zz_integracao_trava ON public.modelos;
-CREATE TRIGGER trg_zz_integracao_trava BEFORE UPDATE ON public.modelos
+CREATE OR REPLACE TRIGGER trg_zz_integracao_trava BEFORE UPDATE ON public.modelos
   FOR EACH ROW EXECUTE FUNCTION public.fn_integracao_trava_modelos();
-DROP TRIGGER IF EXISTS trg_zz_integracao_trava_del ON public.modelos;
-CREATE TRIGGER trg_zz_integracao_trava_del BEFORE DELETE ON public.modelos
+CREATE OR REPLACE TRIGGER trg_zz_integracao_trava_del BEFORE DELETE ON public.modelos
   FOR EACH ROW EXECUTE FUNCTION public.fn_integracao_trava_modelos_del();
-DROP TRIGGER IF EXISTS trg_zz_integracao_trava ON public.modelo_skus;
-CREATE TRIGGER trg_zz_integracao_trava BEFORE INSERT OR UPDATE OR DELETE ON public.modelo_skus
+CREATE OR REPLACE TRIGGER trg_zz_integracao_trava BEFORE INSERT OR UPDATE OR DELETE ON public.modelo_skus
   FOR EACH ROW EXECUTE FUNCTION public.fn_integracao_trava_skus();
-DROP TRIGGER IF EXISTS trg_zz_integracao_trava ON public.produtos_acabados;
-CREATE TRIGGER trg_zz_integracao_trava BEFORE UPDATE OR DELETE ON public.produtos_acabados
+CREATE OR REPLACE TRIGGER trg_zz_integracao_trava BEFORE UPDATE OR DELETE ON public.produtos_acabados
   FOR EACH ROW EXECUTE FUNCTION public.fn_integracao_trava_espelho();
-DROP TRIGGER IF EXISTS trg_zz_integracao_trava ON public.produtos_importados;
-CREATE TRIGGER trg_zz_integracao_trava BEFORE UPDATE OR DELETE ON public.produtos_importados
+CREATE OR REPLACE TRIGGER trg_zz_integracao_trava BEFORE UPDATE OR DELETE ON public.produtos_importados
   FOR EACH ROW EXECUTE FUNCTION public.fn_integracao_trava_espelho();
 DROP TRIGGER IF EXISTS trg_zz_integracao_trava_var ON public.produto_acabado_variantes;
 CREATE CONSTRAINT TRIGGER trg_zz_integracao_trava_var AFTER INSERT OR UPDATE OR DELETE ON public.produto_acabado_variantes
@@ -3516,18 +3581,14 @@ CREATE CONSTRAINT TRIGGER trg_zz_integracao_trava_var AFTER INSERT OR UPDATE OR 
 
 -- V2: a foto do PA/PI só vira capa do card quando MUDA (ou quando o card é vinculado) — o save que regrava a mesma
 -- foto_url não desfaz mais a remoção/reordenação feita no card ou na Integração.
-DROP TRIGGER IF EXISTS trg_sync_foto_modelo_acabado ON public.produtos_acabados;
-DROP TRIGGER IF EXISTS trg_sync_foto_modelo_acabado_upd ON public.produtos_acabados;
-CREATE TRIGGER trg_sync_foto_modelo_acabado AFTER INSERT ON public.produtos_acabados
+CREATE OR REPLACE TRIGGER trg_sync_foto_modelo_acabado AFTER INSERT ON public.produtos_acabados
   FOR EACH ROW EXECUTE FUNCTION public._sync_foto_modelo_do_produto();
-CREATE TRIGGER trg_sync_foto_modelo_acabado_upd AFTER UPDATE OF foto_url, modelo_id ON public.produtos_acabados
+CREATE OR REPLACE TRIGGER trg_sync_foto_modelo_acabado_upd AFTER UPDATE OF foto_url, modelo_id ON public.produtos_acabados
   FOR EACH ROW WHEN (OLD.foto_url IS DISTINCT FROM NEW.foto_url OR OLD.modelo_id IS DISTINCT FROM NEW.modelo_id)
   EXECUTE FUNCTION public._sync_foto_modelo_do_produto();
-DROP TRIGGER IF EXISTS trg_sync_foto_modelo_importado ON public.produtos_importados;
-DROP TRIGGER IF EXISTS trg_sync_foto_modelo_importado_upd ON public.produtos_importados;
-CREATE TRIGGER trg_sync_foto_modelo_importado AFTER INSERT ON public.produtos_importados
+CREATE OR REPLACE TRIGGER trg_sync_foto_modelo_importado AFTER INSERT ON public.produtos_importados
   FOR EACH ROW EXECUTE FUNCTION public._sync_foto_modelo_do_produto();
-CREATE TRIGGER trg_sync_foto_modelo_importado_upd AFTER UPDATE OF foto_url, modelo_id ON public.produtos_importados
+CREATE OR REPLACE TRIGGER trg_sync_foto_modelo_importado_upd AFTER UPDATE OF foto_url, modelo_id ON public.produtos_importados
   FOR EACH ROW WHEN (OLD.foto_url IS DISTINCT FROM NEW.foto_url OR OLD.modelo_id IS DISTINCT FROM NEW.modelo_id)
   EXECUTE FUNCTION public._sync_foto_modelo_do_produto();
 
@@ -3711,12 +3772,10 @@ DROP TRIGGER IF EXISTS trg_zz_integracao_trava ON public.produtos_importados;
 DROP TRIGGER IF EXISTS trg_zz_integracao_trava_var ON public.produto_acabado_variantes;
 DROP TRIGGER IF EXISTS trg_zz_integracao_trava_var ON public.produto_importado_variantes;
 DROP TRIGGER IF EXISTS trg_sync_foto_modelo_acabado_upd ON public.produtos_acabados;
-DROP TRIGGER IF EXISTS trg_sync_foto_modelo_acabado ON public.produtos_acabados;
-CREATE TRIGGER trg_sync_foto_modelo_acabado AFTER INSERT OR UPDATE OF foto_url, modelo_id ON public.produtos_acabados
+CREATE OR REPLACE TRIGGER trg_sync_foto_modelo_acabado AFTER INSERT OR UPDATE OF foto_url, modelo_id ON public.produtos_acabados
   FOR EACH ROW EXECUTE FUNCTION public._sync_foto_modelo_do_produto();
 DROP TRIGGER IF EXISTS trg_sync_foto_modelo_importado_upd ON public.produtos_importados;
-DROP TRIGGER IF EXISTS trg_sync_foto_modelo_importado ON public.produtos_importados;
-CREATE TRIGGER trg_sync_foto_modelo_importado AFTER INSERT OR UPDATE OF foto_url, modelo_id ON public.produtos_importados
+CREATE OR REPLACE TRIGGER trg_sync_foto_modelo_importado AFTER INSERT OR UPDATE OF foto_url, modelo_id ON public.produtos_importados
   FOR EACH ROW EXECUTE FUNCTION public._sync_foto_modelo_do_produto();
 DROP FUNCTION IF EXISTS public.fn_integracao_trava_variantes();
 DROP FUNCTION IF EXISTS public.fn_integracao_trava_espelho();
@@ -3790,7 +3849,9 @@ git show --stat HEAD | tail -n +7
   (AFTER UPDATE OF nome, ref em `produtos_acabados`/`produtos_importados`) — D13; `_salvar_precos_fixo_produto_importado_core(
   _produto_id uuid, _tocar_atacado boolean, _preco_atacado_fixo numeric, _tocar_varejo boolean, _preco_varejo_fixo numeric)`
   (REVOKE dos 3) + wrapper `salvar_precos_fixo_produto_importado(mesma assinatura) → void` (`authenticated`; módulo
-  `produto_importado`) — D14; `_salvar_produto_importado_core` = antes + `TRECHO_IMP_FIXO` (markup limpa o fixo);
+  `produto_importado`) — D14 (Sheet n1, card n2, `integracao_salvar`); `_salvar_produto_importado_core` = antes +
+  `TRECHO_IMP_FIXO` (bloco antes das variantes: `_dados.preco_*_fixo` grava o preço EXATO e zera o markup do canal; markup
+  sem fixo limpa o fixo; nenhum dos dois mantém — R1: a tela Importado grava o preço no SALVAR, com o `_rev_base`);
   `integracao_salvar(_itens jsonb, _keywords jsonb DEFAULT NULL) → jsonb {salvos, revs{<modelo_id>: rev}}` com
   `_itens = [{modelo_id, rev, campos: {nome?, ref?, preco_anterior?, preco_venda?, peso_kg?, ncm?, titulo_pagina?,
   descricao_produto?, comprimento_cm?, largura_cm?, altura_cm?, fotos_modelo?}}]` (≤ 50; só as chaves PRESENTES gravam)
@@ -3808,11 +3869,27 @@ import type { Client } from "pg";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { DEF, INVERSOS, LOCAL, MD5_ANTES, MIG_TXN, T, U, aplica, comoUsuarioCom, importado, keywordsLoja, modeloInterno, prepara, revenda } from "./integracao-helpers";
 
+// D14/R1 (G-plano do plano): bloco inserido ANTES de "-- Variantes" (vale p/ INSERT e UPDATE), na transação do _rev_base.
 export const TRECHO_IMP_FIXO =
-  "      -- [integracao v1] Última edição manda (como a revenda — fix 2efa2ba): markup não-null LIMPA o preço fixo do canal\n" +
-  "      -- (o gravador novo salvar_precos_fixo_produto_importado é quem define o fixo — D14).\n" +
-  "      preco_atacado_fixo = case when nullif(_dados->>'markup_atacado','') is not null then null else preco_atacado_fixo end,\n" +
-  "      preco_varejo_fixo = case when nullif(_dados->>'markup_varejo','') is not null then null else preco_varejo_fixo end,\n";
+  "  -- [integracao v1] D14/R1: o preço do Importado grava no SALVAR da tela, NESTA transação (a do _rev_base do wrapper).\n" +
+  "  -- Preço FIXO no _dados = preço exato do canal e ZERA o markup dele; sem fixo, markup não-nulo LIMPA o fixo (\"última\n" +
+  "  -- edição manda\", como a revenda — fix 2efa2ba); sem nenhum dos dois, o fixo fica (outros gravadores não mandam as chaves).\n" +
+  "  if coalesce(nullif(_dados->>'preco_atacado_fixo','')::numeric, 1) <= 0\n" +
+  "     or coalesce(nullif(_dados->>'preco_varejo_fixo','')::numeric, 1) <= 0 then\n" +
+  "    raise exception 'O preço precisa ser maior que zero.' using errcode = 'P0001';\n" +
+  "  end if;\n" +
+  "  update public.produtos_importados p\n" +
+  "     set preco_atacado_fixo = n.af, markup_atacado = n.am, preco_varejo_fixo = n.vf, markup_varejo = n.vm\n" +
+  "    from (select\n" +
+  "            case when nullif(_dados->>'preco_atacado_fixo','') is not null then (_dados->>'preco_atacado_fixo')::numeric\n" +
+  "                 when nullif(_dados->>'markup_atacado','') is not null then null else x.preco_atacado_fixo end as af,\n" +
+  "            case when nullif(_dados->>'preco_atacado_fixo','') is not null then null else x.markup_atacado end as am,\n" +
+  "            case when nullif(_dados->>'preco_varejo_fixo','') is not null then (_dados->>'preco_varejo_fixo')::numeric\n" +
+  "                 when nullif(_dados->>'markup_varejo','') is not null then null else x.preco_varejo_fixo end as vf,\n" +
+  "            case when nullif(_dados->>'preco_varejo_fixo','') is not null then null else x.markup_varejo end as vm\n" +
+  "            from public.produtos_importados x where x.id = v_id) n\n" +
+  "   where p.id = v_id\n" +
+  "     and (p.preco_atacado_fixo, p.markup_atacado, p.preco_varejo_fixo, p.markup_varejo) is distinct from (n.af, n.am, n.vf, n.vm);\n\n";
 
 async function rev(c: Client, id: string): Promise<number> {
   return (await um<{ r: number }>(c, `SELECT rev AS r FROM public.modelos WHERE id = $1`, [id])).r;
@@ -3898,7 +3975,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
     });
   });
 
-  it("revenda: preço de venda vira preço FIXO (última edição manda); nome e REF gravam nos DOIS lados (D13)", async () => {
+  it("revenda: preço de venda vira preço FIXO (última edição manda); nome e REF gravam nos DOIS lados (D13); REF do espelho só antes da Explosão (R2)", async () => {
     await withTx(async (c) => {
       await prepara(c, 5);
       await comoUsuario(c, U);
@@ -3913,10 +3990,14 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       // vice-versa: o save do Produto Acabado com OUTRO nome chega ao card
       await c.query(`UPDATE public.produtos_acabados SET nome = 'Bolsa da tela PA' WHERE id = $1`, [m.produtoId]);
       expect((await um<{ n: string }>(c, `SELECT nome AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("Bolsa da tela PA");
+      // R2: depois do envio à Explosão, a REF do espelho NÃO chega ao card (o nome continua chegando)
+      await c.query(`UPDATE public.modelos SET enviado_cad = true WHERE id = $1`, [m.id]);
+      await c.query(`UPDATE public.produtos_acabados SET ref = 'RVDDEPOIS', nome = 'Bolsa pós-Explosão' WHERE id = $1`, [m.produtoId]);
+      expect(await um(c, `SELECT ref, nome FROM public.modelos WHERE id = $1`, [m.id])).toEqual({ ref: "RVDNOVA1", nome: "Bolsa pós-Explosão" });
     });
   });
 
-  it("importado: gravador de preço FIXO novo (paridade com a revenda); save do importado grava o nome no card (V3) e limpa o fixo com markup", async () => {
+  it("importado: gravador de preço FIXO novo (paridade com a revenda); o SALVAR da tela grava o fixo com _rev_base (R1); nome no card (V3); markup sem fixo limpa", async () => {
     await withTx(async (c) => {
       await prepara(c, 5);
       await comoUsuario(c, U);
@@ -3933,6 +4014,20 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       await c.query(`SELECT public.salvar_produto_importado($1, $2::jsonb, $3::jsonb, '[]'::jsonb, NULL)`,
         [m.produtoId, JSON.stringify({ nome: "Macacão Renomeado", markup_varejo: 3 }), vars]);
       expect((await um<{ f: string | null }>(c, `SELECT preco_varejo_fixo::text AS f FROM public.produtos_importados WHERE id = $1`, [m.produtoId])).f).toBeNull();
+      // R1: o SALVAR da tela Importado grava o preço FIXO exato e zera o markup do canal, na transação do _rev_base
+      const rv = (await um<{ r: number }>(c, `SELECT rev AS r FROM public.produtos_importados WHERE id = $1`, [m.produtoId])).r;
+      await c.query(`SELECT public.salvar_produto_importado($1, $2::jsonb, $3::jsonb, '[]'::jsonb, $4)`,
+        [m.produtoId, JSON.stringify({ nome: "Macacão Renomeado", markup_varejo: 3, preco_varejo_fixo: 259.9 }), vars, rv]);
+      expect(await um(c, `SELECT preco_varejo_fixo::text AS f, markup_varejo AS mk FROM public.produtos_importados WHERE id = $1`, [m.produtoId]))
+        .toEqual({ f: "259.9", mk: null });
+      expect((await um<{ v: string }>(c, `SELECT preco_venda::text AS v FROM public.modelos WHERE id = $1`, [m.id])).v).toBe("259.9");
+      const velho = await erro(c, () => c.query(`SELECT public.salvar_produto_importado($1, $2::jsonb, $3::jsonb, '[]'::jsonb, $4)`,
+        [m.produtoId, JSON.stringify({ nome: "Outro", preco_varejo_fixo: 1 }), vars, rv]));
+      expect(velho.code).toBe("P0409"); // _rev_base velho: nada grava
+      expect((await um<{ f: string }>(c, `SELECT preco_varejo_fixo::text AS f FROM public.produtos_importados WHERE id = $1`, [m.produtoId])).f).toBe("259.9");
+      const zero = await erro(c, () => c.query(`SELECT public.salvar_produto_importado($1, $2::jsonb, $3::jsonb, '[]'::jsonb, NULL)`,
+        [m.produtoId, JSON.stringify({ nome: "Macacão Renomeado", preco_varejo_fixo: 0 }), vars]));
+      expect(zero).toEqual({ code: "P0001", message: "O preço precisa ser maior que zero." });
       // Sheet (UPDATE direto de modelos.nome) chega ao importado
       await c.query(`UPDATE public.modelos SET nome = 'Nome do Sheet' WHERE id = $1`, [m.id]);
       expect((await um<{ n: string }>(c, `SELECT nome AS n FROM public.produtos_importados WHERE id = $1`, [m.produtoId])).n).toBe("Nome do Sheet");
@@ -4001,10 +4096,12 @@ Expected: FAIL — `ENOENT … 20261007140000_integracao_5_salvar.sql`.
 -- Integração + API — 5/6: MÃO DUPLA e integracao_salvar (spec §5 "Regra da mão dupla por origem", R4, R5, V1, V3, n1, n5).
 -- D13: nome e REF de revenda/importado ficam IGUAIS nos 2 registros por gatilhos AFTER UPDATE OF nome, ref (modelos →
 -- produtos_* e produtos_* → modelos, só quando MUDOU; REF só valor não vazio): o Sheet, a Integração, o Dev e as telas
--- PA/PI passam a gravar os dois lados na mesma transação sem mudar nenhum gravador (fecha V3).
+-- PA/PI passam a gravar os dois lados na mesma transação sem mudar nenhum gravador (fecha V3). A REF do espelho só chega
+-- ao card ANTES do envio à Explosão (R2). P-88 A: vale já a partir desta migration (efeito no app no ar — o RODAR avisa).
 -- D14: gravador NOVO do preço fixo do importado (espelha o da revenda: auth + loja + módulo produto_importado; sem checagem de
--- :preco_venda — V1/D1); _salvar_produto_importado_core passa a limpar o fixo quando vem markup (última edição manda; diff
--- mínimo TRECHO_IMP_FIXO na suíte).
+-- :preco_venda — V1/D1) p/ o Sheet (n1), o card (n2) e a integracao_salvar; e o _salvar_produto_importado_core (o SALVAR da
+-- tela Importado, na transação do _rev_base do wrapper — R1) passa a aceitar o preço FIXO no _dados (fixo zera o markup do
+-- canal; markup sem fixo limpa o fixo; nenhum dos dois mantém; diff mínimo TRECHO_IMP_FIXO na suíte).
 -- integracao_salvar: as edições da tela, ATÔMICAS (passo 2 do Salvar — R4): só em produto não integrável, rev por produto
 -- (P0409 ASCII), gates do CARD reconferidos no servidor (_integracao_gates — R2/n5), cada campo no MESMO lugar que o card
 -- grava (preço do comprado pelo preço FIXO via os WRAPPERS; nome/REF do comprado pelos gatilhos), Keywords = UPDATE SÓ da
@@ -4067,24 +4164,25 @@ BEGIN
   IF NEW.modelo_id IS NULL THEN
     RETURN NULL;
   END IF;
+  -- R2 (G-plano do plano): a REF do espelho só chega ao card enquanto o card deixaria mudar a REF (a régua do refEditavel:
+  -- ANTES do envio à Explosão); depois disso não propaga (os SKUs guardam a REF do card). O nome vale sempre.
   UPDATE public.modelos m
-     SET nome = NEW.nome, ref = coalesce(v_ref, m.ref::text)
+     SET nome = NEW.nome,
+         ref = CASE WHEN v_ref IS NOT NULL AND NOT coalesce(m.enviado_cad, false) THEN v_ref ELSE m.ref END
    WHERE m.id = NEW.modelo_id
-     AND (m.nome IS DISTINCT FROM NEW.nome OR (v_ref IS NOT NULL AND m.ref::text IS DISTINCT FROM v_ref));
+     AND (m.nome IS DISTINCT FROM NEW.nome
+          OR (v_ref IS NOT NULL AND NOT coalesce(m.enviado_cad, false) AND m.ref::text IS DISTINCT FROM v_ref));
   RETURN NULL;
 END
 $function$;
 
-DROP TRIGGER IF EXISTS trg_modelo_espelho_nome_ref ON public.modelos;
-CREATE TRIGGER trg_modelo_espelho_nome_ref AFTER UPDATE OF nome, ref ON public.modelos
+CREATE OR REPLACE TRIGGER trg_modelo_espelho_nome_ref AFTER UPDATE OF nome, ref ON public.modelos
   FOR EACH ROW WHEN (NEW.origem IN ('revenda', 'importado') AND (OLD.nome IS DISTINCT FROM NEW.nome OR OLD.ref IS DISTINCT FROM NEW.ref))
   EXECUTE FUNCTION public.fn_modelo_espelho_nome_ref();
-DROP TRIGGER IF EXISTS trg_espelho_modelo_nome_ref ON public.produtos_acabados;
-CREATE TRIGGER trg_espelho_modelo_nome_ref AFTER UPDATE OF nome, ref ON public.produtos_acabados
+CREATE OR REPLACE TRIGGER trg_espelho_modelo_nome_ref AFTER UPDATE OF nome, ref ON public.produtos_acabados
   FOR EACH ROW WHEN (OLD.nome IS DISTINCT FROM NEW.nome OR OLD.ref IS DISTINCT FROM NEW.ref)
   EXECUTE FUNCTION public.fn_espelho_modelo_nome_ref();
-DROP TRIGGER IF EXISTS trg_espelho_modelo_nome_ref ON public.produtos_importados;
-CREATE TRIGGER trg_espelho_modelo_nome_ref AFTER UPDATE OF nome, ref ON public.produtos_importados
+CREATE OR REPLACE TRIGGER trg_espelho_modelo_nome_ref AFTER UPDATE OF nome, ref ON public.produtos_importados
   FOR EACH ROW WHEN (OLD.nome IS DISTINCT FROM NEW.nome OR OLD.ref IS DISTINCT FROM NEW.ref)
   EXECUTE FUNCTION public.fn_espelho_modelo_nome_ref();
 
@@ -4140,7 +4238,7 @@ begin
 end;
 $function$;
 
--- D14 — save do importado (antes = md5 47584858…; depois = antes + TRECHO_IMP_FIXO no UPDATE)
+-- D14/R1 — save do importado (antes = md5 47584858…; depois = antes + TRECHO_IMP_FIXO antes das variantes)
 CREATE OR REPLACE FUNCTION public._salvar_produto_importado_core(_id uuid, _dados jsonb, _variantes jsonb, _etapas jsonb)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -4239,15 +4337,31 @@ begin
       cotacao_final = coalesce((_dados->>'cotacao_final')::numeric, cotacao_final),
       markup_atacado = nullif(_dados->>'markup_atacado','')::numeric,
       markup_varejo = nullif(_dados->>'markup_varejo','')::numeric,
-      -- [integracao v1] Última edição manda (como a revenda — fix 2efa2ba): markup não-null LIMPA o preço fixo do canal
-      -- (o gravador novo salvar_precos_fixo_produto_importado é quem define o fixo — D14).
-      preco_atacado_fixo = case when nullif(_dados->>'markup_atacado','') is not null then null else preco_atacado_fixo end,
-      preco_varejo_fixo = case when nullif(_dados->>'markup_varejo','') is not null then null else preco_varejo_fixo end,
       updated_at = now()
     where id = _id and tenant_id = v_tenant
     returning id into v_id;
     if v_id is null then raise exception 'Produto não encontrado'; end if;
   end if;
+
+  -- [integracao v1] D14/R1: o preço do Importado grava no SALVAR da tela, NESTA transação (a do _rev_base do wrapper).
+  -- Preço FIXO no _dados = preço exato do canal e ZERA o markup dele; sem fixo, markup não-nulo LIMPA o fixo ("última
+  -- edição manda", como a revenda — fix 2efa2ba); sem nenhum dos dois, o fixo fica (outros gravadores não mandam as chaves).
+  if coalesce(nullif(_dados->>'preco_atacado_fixo','')::numeric, 1) <= 0
+     or coalesce(nullif(_dados->>'preco_varejo_fixo','')::numeric, 1) <= 0 then
+    raise exception 'O preço precisa ser maior que zero.' using errcode = 'P0001';
+  end if;
+  update public.produtos_importados p
+     set preco_atacado_fixo = n.af, markup_atacado = n.am, preco_varejo_fixo = n.vf, markup_varejo = n.vm
+    from (select
+            case when nullif(_dados->>'preco_atacado_fixo','') is not null then (_dados->>'preco_atacado_fixo')::numeric
+                 when nullif(_dados->>'markup_atacado','') is not null then null else x.preco_atacado_fixo end as af,
+            case when nullif(_dados->>'preco_atacado_fixo','') is not null then null else x.markup_atacado end as am,
+            case when nullif(_dados->>'preco_varejo_fixo','') is not null then (_dados->>'preco_varejo_fixo')::numeric
+                 when nullif(_dados->>'markup_varejo','') is not null then null else x.preco_varejo_fixo end as vf,
+            case when nullif(_dados->>'preco_varejo_fixo','') is not null then null else x.markup_varejo end as vm
+            from public.produtos_importados x where x.id = v_id) n
+   where p.id = v_id
+     and (p.preco_atacado_fixo, p.markup_atacado, p.preco_varejo_fixo, p.markup_varejo) is distinct from (n.af, n.am, n.vf, n.vm);
 
   -- Variantes: estado completo (apaga e reinsere pela ordem recebida).
   delete from public.produto_importado_variantes where produto_importado_id = v_id;
@@ -4699,7 +4813,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 6: as 2 fases da API
     });
   });
 
-  it("chave errada agrega por IP/minuto e BLOQUEIA o IP após N (D18/D19); vale até p/ chave válida do mesmo IP", async () => {
+  it("chave errada agrega por IP/minuto e BLOQUEIA chaves ERRADAS desse IP após N (D18/D19); a chave VÁLIDA do mesmo IP segue ok", async () => {
     await withTx(async (c) => {
       await prepara(c, 6);
       await comoUsuario(c, U);
@@ -4709,10 +4823,11 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 6: as 2 fases da API
       const agg = await um<{ n: string; t: number }>(c,
         `SELECT count(*) AS n, max(tentativas) AS t FROM public.integracao_acessos WHERE agregado = 'inv:198.51.100.7'`);
       expect(agg).toEqual({ n: "1", t: 3 });
-      const b = await ler(c, k.chave, { ip: "198.51.100.7" });
+      const b = await ler(c, "errada9", { ip: "198.51.100.7" });
       expect(b.status).toBe("ip_bloqueado");
       expect(b.retry_after).toBeGreaterThan(0);
-      expect((await ler(c, k.chave, { ip: "198.51.100.8" })).status).toBe("ok");
+      expect((await ler(c, k.chave, { ip: "198.51.100.7" })).status).toBe("ok"); // D18: chave válida não é bloqueada por IP
+      expect((await ler(c, "errada10", { ip: "198.51.100.8" })).status).toBe("chave_invalida");
     });
   });
 
@@ -5180,23 +5295,20 @@ BEGIN
   END IF;
   SELECT * INTO k FROM public.integracao_chaves WHERE hash = lower(coalesce(_chave_hash, '')) AND revogada_em IS NULL;
   v_achou := FOUND;
-  -- D18: limiar do bloqueio por IP = o da loja da chave; chave errada/revogada = o MENOR entre as lojas (padrão 10)
-  IF v_achou THEN
-    v_cfg := public._integracao_cfg(k.tenant_id);
-    v_limiar := v_cfg.bloqueio_tentativas;
-  ELSE
+  -- D18 (revisto no G-plano do plano): o bloqueio por IP vale SÓ para chave ERRADA/revogada — a chave válida nunca é bloqueada
+  -- por IP (192 bits: força bruta inviável; um IP compartilhado não derruba o ERP de outra loja). Limiar = o MENOR
+  -- bloqueio_tentativas entre as lojas (padrão 10), porque a loja de uma chave errada é desconhecida.
+  IF NOT v_achou THEN
     SELECT coalesce(min(c.bloqueio_tentativas), 10) INTO v_limiar FROM public.integracao_config c;
-  END IF;
-  SELECT coalesce(sum(a.tentativas), 0), min(a.minuto) INTO v_erradas, v_mais_velho FROM public.integracao_acessos a
-   WHERE a.agregado = 'inv:' || v_ip AND a.minuto > now() - interval '10 minutes';
-  IF v_erradas >= v_limiar THEN
-    INSERT INTO public.integracao_acessos AS a (tenant_id, chave_id, ip, modo, status, agregado, minuto, tentativas)
-    VALUES (CASE WHEN v_achou THEN k.tenant_id END, CASE WHEN v_achou THEN k.id END, v_ip, _modo, 'ip_bloqueado',
-            'blq:' || v_ip, v_min, 1)
-    ON CONFLICT (agregado, minuto) WHERE agregado IS NOT NULL DO UPDATE SET tentativas = a.tentativas + 1;
-    v_retry := greatest(1, ceil(extract(epoch FROM (v_mais_velho + interval '10 minutes' - now())))::integer);
-    RETURN jsonb_build_object('status', 'ip_bloqueado', 'retry_after', v_retry,
-                              'tenant_id', CASE WHEN v_achou THEN k.tenant_id END);
+    SELECT coalesce(sum(a.tentativas), 0), min(a.minuto) INTO v_erradas, v_mais_velho FROM public.integracao_acessos a
+     WHERE a.agregado = 'inv:' || v_ip AND a.minuto > now() - interval '10 minutes';
+    IF v_erradas >= v_limiar THEN
+      INSERT INTO public.integracao_acessos AS a (tenant_id, chave_id, ip, modo, status, agregado, minuto, tentativas)
+      VALUES (NULL, NULL, v_ip, _modo, 'ip_bloqueado', 'blq:' || v_ip, v_min, 1)
+      ON CONFLICT (agregado, minuto) WHERE agregado IS NOT NULL DO UPDATE SET tentativas = a.tentativas + 1;
+      v_retry := greatest(1, ceil(extract(epoch FROM (v_mais_velho + interval '10 minutes' - now())))::integer);
+      RETURN jsonb_build_object('status', 'ip_bloqueado', 'retry_after', v_retry);
+    END IF;
   END IF;
   IF NOT v_achou THEN
     -- nota 9: NUNCA RAISE aqui — o registro agregado tem de ficar (D19)
@@ -5205,6 +5317,7 @@ BEGIN
     ON CONFLICT (agregado, minuto) WHERE agregado IS NOT NULL DO UPDATE SET tentativas = a.tentativas + 1;
     RETURN jsonb_build_object('status', 'chave_invalida');
   END IF;
+  v_cfg := public._integracao_cfg(k.tenant_id);
   SELECT t.ativo, t.nome INTO v_ativo, v_loja FROM public.tenants t WHERE t.id = k.tenant_id;
   IF NOT coalesce(v_ativo, false) THEN
     INSERT INTO public.integracao_acessos AS a (tenant_id, chave_id, ip, modo, status, agregado, minuto, tentativas)
@@ -5669,7 +5782,7 @@ Step 4 — e NÃO vê o parecer da outra. Checklist (com evidência `arquivo:lin
    HMAC (nota 6), máscara de custo (previa/listar/log), medição de desempenho < 3 s;
 8. API em 2 fases: chave por hash, nunca RAISE p/ chave errada (nota 9), limite por chave e por IP (R7/R11/D18/D19),
    `modo=teste` só exemplos (P-82 A), paginação por produto (D21), corrida voltar×entregar, limpeza escopada (n4);
-9. decisões D1–D32 (§2) — o guardião diz quais precisam de OK explícito do dono antes da produção.
+9. decisões D1–D38 (§2, a lista COMPLETA — R6) — o guardião diz quais precisam de OK explícito do dono antes da produção.
 
 O guardião acrescenta o veredito ao diário `.superpowers/sdd/2026-09-22-unificacao-kanban-auto/guardiao.md` (checkout
 principal). **BLOQUEIA ⇒ parar.** APROVA COM RESSALVAS ⇒ corrigir (volta à task do arquivo, com teste) e repetir os Steps
@@ -5699,7 +5812,7 @@ md5-sql-ensaiado.txt}`, `.superpowers/integracao/copia.sh`, `/Users/sunglee/PLM 
 (pasta 700: `RODAR-integracao.md`, backups, retratos, contagens).
 
 **Interfaces:**
-- Consumes: molde `.superpowers/integracao/molde/aplica.sh` (Task 0; linhas 8–50 = bloco LITERAL da F1 `ATIV/espera/
+- Consumes: molde `.superpowers/integracao/molde/aplica.sh` (Task 0; linhas 8–49 = bloco LITERAL da F1 `ATIV/espera/
   ativ_vazio/com_travas/aplica_v2`; 63–84 = `DBURL_FILE/REGEX_URL_PROD/confere_url_producao/previa_proibidas/le`; 158–219 =
   `backup_banco/backup_copia/ref_mais_nova/chaves_f1/fora_f1_e_previa/retrato_producao/confere_cadeia_ref`), a cadeia da
   volta da F1 em `/Users/sunglee/PLM + Criação/savepoints/pre-apply-f1-kanban-auto/` (`bloco_apoio_v2.sh`,
@@ -5713,23 +5826,23 @@ md5-sql-ensaiado.txt}`, `.superpowers/integracao/copia.sh`, `/Users/sunglee/PLM 
 
 ```bash
 #!/usr/bin/env bash
-# Gera .superpowers/integracao/mig/aplica.sh = bloco LITERAL da F1 (molde 8–50) + genéricas do molde (63–84 e 158–219, com os
+# Gera .superpowers/integracao/mig/aplica.sh = bloco LITERAL da F1 (molde 8–49) + genéricas do molde (63–84 e 158–219, com os
 # nomes da frente) + extra.sh. Confere o molde (SHA256SUMS da Task 0) e as âncoras das linhas antes de copiar.
 set -euo pipefail
 TOP="$(git rev-parse --show-toplevel)"; cd "$TOP"
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: rode de dentro da worktree integracao"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl"; exit 1;; esac
 S=.superpowers/integracao; M=$S/mig; MOL=$S/molde/aplica.sh
 ( cd "$S/molde" && shasum -a 256 -c SHA256SUMS --quiet ) || { echo "PARE: o molde mudou desde a Task 0"; exit 1; }
-[ "$(sed -n '9p' "$MOL" | cut -c1-9)" = "espera() " ] && [ "$(sed -n '50p' "$MOL")" = "}" ] \
+[ "$(sed -n '9p' "$MOL" | cut -c1-9)" = "espera() " ] && [ "$(sed -n '49p' "$MOL")" = "}" ] \
   && [ "$(sed -n '67p' "$MOL" | cut -c1-24)" = "confere_url_producao() {" ] && [ "$(sed -n '84p' "$MOL" | cut -c1-5)" = "le() " ] \
   && [ "$(sed -n '158p' "$MOL" | cut -c1-15)" = "backup_banco() " ] && [ "$(sed -n '220p' "$MOL" | cut -c1-15)" = "confere_base() " ] \
-  || { echo "PARE: as âncoras de linha do molde não batem (8–50 / 63–84 / 158–219)"; exit 1; }
+  || { echo "PARE: as âncoras de linha do molde não batem (8–49 / 63–84 / 158–219)"; exit 1; }
 {
   echo '#!/usr/bin/env bash'
   echo '# GERADO por .superpowers/integracao/mig/monta-aplica.sh — NÃO editar (editar extra.sh e regerar). Uso: source (só define).'
   echo '[ -n "${BASH_VERSION:-}" ] || { echo "ERRO: use bash"; return 1 2>/dev/null || exit 1; }'
   echo 'LOCAL="postgresql://postgres:postgres@127.0.0.1:54422/postgres"'
-  sed -n '8,50p' "$MOL"
+  sed -n '8,49p' "$MOL"
   sed -n '63,84p' "$MOL" | sed -e 's/PREVIA_/INTEG_/g'
   sed -n '158,219p' "$MOL" | sed -e 's/PAT_PREVIA/PAT_INTEG/g' -e 's/fora_f1_e_previa/fora_f1_e_integ/g' \
     -e 's/previa-kf1/integ-kf1/g' -e 's/pre-sku-previa/pre-integracao/g'
@@ -5901,11 +6014,11 @@ guarda_scripts_volta() {  # LOGO DEPOIS DO BACKUP e ANTES do apply: cópia dos s
   lista="$(for f in "$d"/*; do printf '#   %s  %s\n' "$(shasum -a 256 "$f" | cut -c1-16)" "$(basename "$f")"; done)"
   {
     echo "# Cópia dos scripts da VOLTA da Integração (20261007100000..150000) — gravada pela ida em $(date '+%F %T'), antes do apply"
-    echo "# A volta SÓ roda de DENTRO da worktree .claude/worktrees/integracao (confere o git e os inversos commitados). HEAD na ida: $h"
+    echo "# A volta SÓ roda de DENTRO da worktree .claude/worktrees/integracao-impl (confere o git e os inversos commitados). HEAD na ida: $h"
     echo "# Se a worktree NÃO existir mais — SÓ com o OK do dono, num Terminal NOVO:"
-    echo "#   cd \"/Users/sunglee/PLM + Criação/plm-pcp\" && git worktree add --detach \".claude/worktrees/integracao\" $h"
-    echo "#   cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao\" && mkdir -p .superpowers/integracao/mig .superpowers/integracao/logs && cp \"$d\"/*.sh \"$d\"/*.txt .superpowers/integracao/mig/ && rm -f .superpowers/integracao/mig/LEIA-COMO-VOLTAR.txt"
-    echo "#   cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao\" && VOLTA_CONFIRMO=apagar-integracao /bin/bash --noprofile --norc .superpowers/integracao/mig/volta-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-volta.log"
+    echo "#   cd \"/Users/sunglee/PLM + Criação/plm-pcp\" && git worktree add --detach \".claude/worktrees/integracao-impl\" $h"
+    echo "#   cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl\" && mkdir -p .superpowers/integracao/mig .superpowers/integracao/logs && cp \"$d\"/*.sh \"$d\"/*.txt .superpowers/integracao/mig/ && rm -f .superpowers/integracao/mig/LEIA-COMO-VOLTAR.txt"
+    echo "#   cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl\" && VOLTA_CONFIRMO=apagar-integracao /bin/bash --noprofile --norc .superpowers/integracao/mig/volta-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-volta.log"
     echo "# sha256 (16) dos arquivos desta cópia:"
     printf '%s\n' "$lista"
   } > "$d/LEIA-COMO-VOLTAR.txt" && chmod 600 "$d/LEIA-COMO-VOLTAR.txt" && [ -s "$d/LEIA-COMO-VOLTAR.txt" ] \
@@ -5925,7 +6038,7 @@ Expected: `OK: .superpowers/integracao/mig/aplica.sh (… linhas)`.
 #   INTEG_DONO_AVISADO=sim bash .superpowers/integracao/mig/ensaio-local.sh 2>&1 | tee .superpowers/integracao/logs/ensaio.log
 set -uo pipefail
 TOP="$(git rev-parse --show-toplevel)" || exit 1
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: rode de dentro da worktree integracao"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl"; exit 1;; esac
 cd "$TOP"
 source .superpowers/integracao/mig/aplica.sh || { echo "PARE: não carreguei aplica.sh"; exit 1; }
 bash .superpowers/integracao/n3.sh antes ensaio || exit 1
@@ -5987,7 +6100,7 @@ round-trip), que pulam. Qualquer `PARE` ⇒ chamar o controlador com o log.
 #!/usr/bin/env bash
 # IDA em PRODUÇÃO da Integração + API (6 migrations 20261007100000..150000: +46 funções | +13 gatilhos | +7 tabelas). Quem roda é o
 # DONO, num Terminal NOVO, numa linha só:
-#   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ida-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ida.log
+#   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ida-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ida.log
 # Ordem: INTEG_* proibidas → guarda de URL (antes de qualquer psql) → pasta 700 → estado lido na hora → pré-voo SÓ LEITURA (SQL = congelado
 # = ensaiado; formato; PG 17; F1/SKU/pgcrypto; frente ausente; 4 funções no texto de antes; cadeia da volta da F1; sem transação longa)
 # → BACKUP public + auth → cópia dos scripts da volta → aplica_v2 (erro ⇒ relê o estado REAL) → conferências → reload → "IDA OK".
@@ -5996,7 +6109,7 @@ umask 077
 unset EXTRA_SQL
 export PGCLIENTENCODING=UTF8
 TOP="$(git rev-parse --show-toplevel)" || { echo "PARE: não achei a raiz do git — nada foi aplicado"; exit 1; }
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: rode de dentro da worktree integracao (achei $TOP) — nada foi aplicado"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl (achei $TOP) — nada foi aplicado"; exit 1;; esac
 cd "$TOP" || { echo "PARE: não entrei em $TOP — nada foi aplicado"; exit 1; }
 source .superpowers/integracao/mig/aplica.sh || { echo "PARE: não carreguei aplica.sh — nada foi aplicado"; exit 1; }
 previa_proibidas || exit 1
@@ -6043,12 +6156,12 @@ echo "== IDA OK $(date '+%T') — contagens $CONT_ANTES → $(cat "$DS/cont-depo
 # gravar: (1) desde o pré-voo SÓ esta frente mudou o schema; (2) a base bate com a produção fora da F1 e desta frente; (3) a F1 não
 # mexe nas chaves desta frente. Nova = base SEM as chaves desta frente + as ATUAIS delas; CONT = base + delta medido (+46|+13).
 # SÓ LEITURA no banco. O DONO roda, numa linha só:
-#   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ref-volta-f1.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ref-volta-f1.log
+#   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ref-volta-f1.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ref-volta-f1.log
 set -uo pipefail
 umask 077
 [ $# = 0 ] || { echo "uso: ref-volta-f1.sh (sem argumentos)"; exit 2; }
 TOP="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || { echo "PARE: não achei a raiz do git — nada foi gravado"; exit 1; }
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: script fora da worktree integracao — nada foi gravado"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: script fora da worktree integracao-impl — nada foi gravado"; exit 1;; esac
 cd "$TOP" || exit 1
 source .superpowers/integracao/mig/aplica.sh || { echo "PARE: não carreguei aplica.sh — nada foi gravado"; exit 1; }
 previa_proibidas || exit 1
@@ -6106,14 +6219,14 @@ echo "OK (referência nova p/ a volta da F1): $REF_NOVA — base $(basename "$R"
 #!/usr/bin/env bash
 # VOLTA de EMERGÊNCIA da Integração em PRODUÇÃO — desfaz o que entrou (6 → 1). APAGA as 7 tabelas (config, chaves, acessos, log,
 # espelho): produtos "integrados" deixam de existir como tal. SÓ com OK do dono e do controlador. Numa linha só:
-#   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao" && VOLTA_CONFIRMO=apagar-integracao /bin/bash --noprofile --norc .superpowers/integracao/mig/volta-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-volta.log
+#   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && VOLTA_CONFIRMO=apagar-integracao /bin/bash --noprofile --norc .superpowers/integracao/mig/volta-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-volta.log
 set -uo pipefail
 umask 077
 unset EXTRA_SQL
 export PGCLIENTENCODING=UTF8
 [ "${VOLTA_CONFIRMO:-}" = apagar-integracao ] || { echo "PARE: a volta APAGA os dados da Integração. Para confirmar, rode com VOLTA_CONFIRMO=apagar-integracao (nada foi feito)"; exit 1; }
 TOP="$(git rev-parse --show-toplevel)" || { echo "PARE: não achei a raiz do git — nada foi feito"; exit 1; }
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: rode de dentro da worktree integracao — nada foi feito"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl — nada foi feito"; exit 1;; esac
 cd "$TOP" || exit 1
 source .superpowers/integracao/mig/aplica.sh || { echo "PARE: não carreguei aplica.sh — nada foi feito"; exit 1; }
 previa_proibidas || exit 1
@@ -6149,7 +6262,7 @@ echo "== VOLTA OK $(date '+%T') — a referência da volta da F1 voltou a ser a 
 # Uso (de dentro da worktree, depois do aviso N3 no painel): INTEG_DONO_AVISADO=sim bash .superpowers/integracao/copia.sh ida|volta
 set -uo pipefail
 TOP="$(git rev-parse --show-toplevel)" || exit 1
-case "$TOP" in */.claude/worktrees/integracao) ;; *) echo "PARE: rode de dentro da worktree integracao"; exit 1;; esac
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl"; exit 1;; esac
 cd "$TOP"
 case "${1:-}" in ida|volta) ;; *) echo "uso: copia.sh ida|volta"; exit 2 ;; esac
 source .superpowers/integracao/mig/aplica.sh || exit 1
@@ -6258,21 +6371,26 @@ cat > "$D/RODAR-integracao.md" <<'RODAR'
 **Quando:** horário calmo (sem ninguém salvando). **Onde:** Terminal NOVO (sem variáveis de outras frentes). **Quem:** você (dono).
 O script faz ANTES o backup completo (public + auth) nesta pasta — o plano do Supabase não tem PITR.
 
+**Efeito já na IDA, no app que está no ar (P-88 A):** a partir da ida, o nome (e a REF, enquanto o card não foi enviado à
+Explosão) de produtos de revenda/importado passa a valer nos DOIS sentidos — renomear no Sheet do Planejamento muda também na
+tela Produto Acabado/Importado e vice-versa —, antes mesmo do deploy da tela Integração. Sem interruptor. O resto da
+Integração (tela, API, travas) só aparece depois do deploy.
+
 ## Passo 1 — conferir que é a worktree certa
-    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao" && git log --oneline -1 && ls .superpowers/integracao/mig/aplica.sh
+    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && git log --oneline -1 && ls .superpowers/integracao/mig/aplica.sh
 
 ## Passo 2 — IDA (uma linha só)
-    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ida-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ida.log
+    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ida-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ida.log
 Esperado no fim: `== IDA OK …`. Qualquer PARE/FALHOU/NÃO CONCLUÍDA: NÃO repita — cole o log no chat.
 
 ## Passo 3 — referência da volta de emergência da F1 (uma linha só; só leitura)
-    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ref-volta-f1.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ref-volta-f1.log
+    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && /bin/bash --noprofile --norc .superpowers/integracao/mig/ref-volta-f1.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-ref-volta-f1.log
 Esperado: `OK (referência nova p/ a volta da F1): …`.
 
 ## Passo 4 — avisar no chat "IDA OK + ref OK" (o controlador junta a tela, aplica na cópia e faz a QA no :5188)
 
 ## Emergência — desfazer (SÓ com o controlador; APAGA config, chaves, acessos, log e espelho da integração)
-    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao" && VOLTA_CONFIRMO=apagar-integracao /bin/bash --noprofile --norc .superpowers/integracao/mig/volta-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-volta.log
+    cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && VOLTA_CONFIRMO=apagar-integracao /bin/bash --noprofile --norc .superpowers/integracao/mig/volta-producao.sh 2>&1 | tee -a .superpowers/integracao/logs/prod-volta.log
 RODAR
 chmod 600 "$D/RODAR-integracao.md"
 ```
@@ -6283,7 +6401,8 @@ G-scripts: Opus + guardião recebem os scripts (`aplica.sh` gerado, `extra.sh`, 
 `lock_timeout`/`transaction_timeout` e nova tentativa só em 55P03/40P01/25P04, estado REAL relido em erro (inclusive "pela
 metade"), conferências por DELTA (+46|+13), ACL, md5 congelado = ensaiado = disco, volta LIFO com confirmação explícita, prova
 sem conexão real. **BLOQUEIA ⇒ parar.** Depois: publicar no painel a pergunta ao dono (P-xx) com o resumo do ensaio, as
-decisões D1–D32 marcadas pelo guardião e o RODAR; só com o "sim" do dono ele roda os Passos 2–3. O controlador registra os
+decisões D1–D38 marcadas pelo guardião (a lista COMPLETA — R6), o resultado da Task 20b (rota real + CPU; D38) e o RODAR — o
+RODAR só vai ao dono DEPOIS da Task 20b verde; só com o "sim" do dono ele roda os Passos 2–3. O controlador registra os
 logs do dono no diário do guardião (**G-produção**).
 
 ---
@@ -6300,7 +6419,7 @@ logs do dono no diário do guardião (**G-produção**).
 - Modify: `src/lib/erro-mensagem.ts` (após `if (code === "P0001" && msg) return msg;`; e a lista `MENSAGENS_42501_PROPRIAS`)
 - Modify: `src/lib/permissions-catalog.ts` (novo `ModuleDef` no FIM de `PAGES_CATALOG`)
 - Modify: `src/lib/nav.ts` (`MODULE_META.integracao`)
-- Modify: `src/routes/_authenticated/admin/lojas.tsx:58` (`MODULE_TOGGLES` exclui `integracao`)
+- Modify: `src/routes/_authenticated/admin/lojas.tsx:58` (`MODULE_TOGGLES` exclui `integracao`) e o diálogo de Reset (aviso D26)
 - Modify: `src/components/app-sidebar.tsx` (item "Integração" no grupo Admin Mestre; import `Plug`)
 - Create: `src/lib/integracao/abas.ts` (abas por papel — PURO, testável sem montar a tela)
 - Create: `src/routes/_authenticated/integracao.tsx`, `src/components/integracao/IntegracaoPage.tsx`
@@ -6317,7 +6436,7 @@ logs do dono no diário do guardião (**G-produção**).
 - Produces (`abas.ts`): `type Aba = "produtos" | "campos" | "api" | "manual" | "log"`, `abasVisiveis(superAdmin: boolean):
   Aba[]`, `ROTULO_ABA: Record<Aba, string>`.
 - Produces (`IntegracaoPage.tsx`): `export function IntegracaoPage()` e o mapa `CONTEUDO_ABA: Record<Aba, ComponentType>`
-  que as Tasks 12 (produtos), 14 (campos), 15 (api), 16 (manual) e 17 (log) preenchem (até lá cada aba mostra
+  que as Tasks 12b (produtos), 14 (campos), 15 (api), 16 (manual) e 17 (log) preenchem (até lá cada aba mostra
   `AbaPendente`).
 
 - [ ] **Step 1: Escrever os testes (falham: arquivos ausentes)**
@@ -6436,6 +6555,9 @@ describe("Integração — permissão, menu e abas por papel (P-65 A, P-74 A, P-
   });
   it("fora dos interruptores de contratação (como o importar — nota 12)", () => {
     expect(ler("src/routes/_authenticated/admin/lojas.tsx")).toMatch(/key === "importar" \|\| key === "integracao"/);
+  });
+  it("D26 (opção A): o diálogo de Reset avisa que apaga a Integração da loja", () => {
+    expect(ler("src/routes/_authenticated/admin/lojas.tsx")).toMatch(/Apaga também a Integração da loja/);
   });
   it("super admin tem o item também no Admin Mestre", () => {
     const s = ler("src/components/app-sidebar.tsx");
@@ -6630,6 +6752,18 @@ por
     if (key === "importar" || key === "integracao") continue; // infra/tela, não módulo contratável (nota 12 do G-plano)
 ```
 
+e, no diálogo de Reset do mesmo arquivo (D26, opção A — o `reset_loja` apaga a integração da loja), trocar
+```tsx
+              recria as categorias fixas (Corte/Oficina) e os 12 meses.
+              <strong> Não pode ser desfeito.</strong> Para confirmar, digite o nome da loja:
+```
+por
+```tsx
+              recria as categorias fixas (Corte/Oficina) e os 12 meses. Apaga também a Integração da loja (Campos da API
+              voltam ao padrão; chaves, acessos e log somem — o ERP perde o acesso).
+              <strong> Não pode ser desfeito.</strong> Para confirmar, digite o nome da loja:
+```
+
 `src/components/app-sidebar.tsx` — acrescentar `Plug,` ao `import { … } from "lucide-react"` e, dentro do grupo "Admin Mestre",
 logo depois do item "Gerenciar Usuários":
 ```tsx
@@ -6690,7 +6824,7 @@ import { ROTULO_ABA, abasVisiveis, type Aba } from "@/lib/integracao/abas";
 function AbaPendente() {
   return <EmptyState icon={Construction} title="Em construção" description="Esta aba chega nas próximas tasks do plano da Integração." />;
 }
-// Cada task da tela troca a sua entrada (Tasks 12, 14, 15, 16 e 17).
+// Cada task da tela troca a sua entrada (Tasks 12b, 14, 15, 16 e 17).
 const CONTEUDO_ABA: Record<Aba, ComponentType> = {
   produtos: AbaPendente,
   campos: AbaPendente,
@@ -6748,7 +6882,7 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integra
   tests/unit/integracao-campos.test.ts tests/unit/erro-mensagem-integracao.test.ts tests/unit/integracao-tela-fonte.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (campos 8 · erro 4 · fonte 5 + a suíte antiga de erro-mensagem intacta); `GATES INTEGRACAO: ok`.
+Expected: PASS (campos 8 · erro 4 · fonte 6 + a suíte antiga de erro-mensagem intacta); `GATES INTEGRACAO: ok`.
 
 ---
 
@@ -7367,7 +7501,7 @@ o `hourCycle: "h23"` é a correção — registrar em `desvios.md` qualquer ajus
   {salvos, revs, fotos: Record<modeloId, string[]>, skusOk: string[], skusFalhas: FalhaSku[]}`, `entradaSkus(r)`,
   `salvarIntegracao(rascunhos, deps)`.
 - Produces (`useIntegracao.ts`): `chaveLista(t)`, `chaveConfig(t)`, `chaveEstado(t)`, `chaveLog(t)`, `useIntegracaoLista(
-  situacao, filtros, pagina)`, `useIntegracaoAoVivo()`, `useIntegracaoConfig()`, `usePreviasSkus(rascunhos, ativo)`,
+  situacao, filtros, pagina)`, `useIntegracaoAoVivo(ids: string[])` (Realtime só dos produtos da página — N2), `useIntegracaoConfig()`, `usePreviasSkus(rascunhos, ativo)`,
   `depsSupabase`, `invalidarIntegracao(qc, tenantId, ids)`, `useSalvarIntegracao()`.
 - Produces (`guard.ts`): `GuardaIntegracaoContext`, `useAbaSuja(aba, sujo)`.
 
@@ -7600,18 +7734,23 @@ export function useIntegracaoLista(situacao: Situacao, filtros: Filtros, pagina:
   });
 }
 
-/** Edição alheia (card, Dev, outra aba) chega por Realtime em `modelos` → a lista relê e o merge 3-vias roda na aba. */
-export function useIntegracaoAoVivo(): void {
+/** Edição alheia (card, Dev, outra aba) nos produtos DA PÁGINA chega por Realtime em `modelos` → a lista relê e o merge
+ *  3-vias roda na aba. Filtra pelos ids da página (N2 do G-plano do plano: `integracao_listar` pode levar ~segundos — não
+ *  reler a cada save de qualquer produto da loja). Página = 50 ids (o filtro `in` do Realtime aceita até 100). */
+export function useIntegracaoAoVivo(ids: string[]): void {
   const tenantId = useActiveTenantId();
   const qc = useQueryClient();
+  const chaveIds = [...ids].sort().join(",");
   useEffect(() => {
-    if (!tenantId) return;
-    const topico = `integracao-lista:${tenantId}`;
+    if (!tenantId || chaveIds === "") return;
+    let h = 0;
+    for (let i = 0; i < chaveIds.length; i++) h = (h * 31 + chaveIds.charCodeAt(i)) | 0;
+    const topico = `integracao-lista:${tenantId}:${(h >>> 0).toString(36)}`;
     const velho = supabase.getChannels().find((c) => c.topic === `realtime:${topico}`);
     if (velho) void supabase.removeChannel(velho);
     let t: ReturnType<typeof setTimeout> | null = null;
     const ch = supabase.channel(topico);
-    ch.on("postgres_changes", { event: "UPDATE", schema: "public", table: "modelos", filter: `tenant_id=eq.${tenantId}` }, () => {
+    ch.on("postgres_changes", { event: "UPDATE", schema: "public", table: "modelos", filter: `id=in.(${chaveIds})` }, () => {
       if (t) clearTimeout(t);
       t = setTimeout(() => void qc.invalidateQueries({ queryKey: chaveLista(tenantId) }), 800);
     });
@@ -7620,7 +7759,7 @@ export function useIntegracaoAoVivo(): void {
       if (t) clearTimeout(t);
       void supabase.removeChannel(ch);
     };
-  }, [tenantId, qc]);
+  }, [tenantId, chaveIds, qc]);
 }
 
 export type ConfigIntegracao = {
@@ -7808,33 +7947,29 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/components/
   tests/unit/integracao-salvar.test.ts tests/unit/integracao-tela-fonte.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (salvar 4 · tela-fonte 7); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): ordem dos
+Expected: PASS (salvar 4 · tela-fonte 8); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): ordem dos
 passos, fotos órfãs, contrato do P0409.
 
 ---
 
-### Task 12: Aba Produtos — filtros, tabela, células editáveis (staging), fotos e Keywords
+### Task 12a: Aba Produtos (1/2) — decisão editar × ler, células e tabela com sublinhas
 
 **Files:**
 - Create: `src/lib/integracao/celula.ts` (decisão PURA editar × ler de cada célula)
-- Create: `src/components/integracao/ProdutosAba.tsx`, `src/components/integracao/ProdutosTabela.tsx`,
-  `src/components/integracao/CelulaCampo.tsx`, `src/components/integracao/FotosDialog.tsx`,
-  `src/components/integracao/KeywordsDialog.tsx`
-- Modify: `src/components/integracao/IntegracaoPage.tsx` (`CONTEUDO_ABA.produtos = ProdutosAba`)
-- Test: `tests/unit/integracao-celula.test.ts`; bloco novo em `tests/unit/integracao-tela-fonte.test.ts`
+- Create: `src/components/integracao/CelulaCampo.tsx`, `src/components/integracao/ProdutosTabela.tsx`
+- Test: `tests/unit/integracao-celula.test.ts`
 
 **Interfaces:**
-- Consumes: Tasks 9–11 (`CAMPO_BY_KEY`, `CampoDef`, `infoCusto`, `TEXTO_MAO_DUPLA`; `produtos.ts`; `rascunho.ts`;
-  `useIntegracaoLista`, `useIntegracaoAoVivo`, `usePreviasSkus`, `useSalvarIntegracao`, `chaveLista`; `useAbaSuja`);
-  `sku-previa.ts` (`digitarSku`, `skuExibido`, `situacaoPrevia`, `chaveLinhaSku`); `useSignedUrlBucket`
-  (`@/components/planejamento/modelo-shared`); RPC `integracao_salvar(_itens [], _keywords {valor, esperado})`.
+- Consumes: Tasks 9–11 (`CAMPO_BY_KEY`, `CampoDef`, `infoCusto`; `produtos.ts`; `rascunho.ts`); `sku-previa.ts` (`digitarSku`,
+  `skuExibido`, `situacaoPrevia`, `chaveLinhaSku`); `useAuth` (`canView` — N6).
 - Produces: `modoCelula(campo, p, salvando): {tipo:"editar"} | {tipo:"leitura", motivo, travado}`, `infoEdicao(campo, p)`,
-  `TEXTO_TRAVADO_INTEGRAVEL`, `TEXTO_TRAVADO_INTEGRADO`; `<ProdutosAba/>`; `<ProdutosTabela lista rascunhoDe previas
-  salvando onAtualizar onKeywords onFotos estadoCelula integravelCelula? selecao?/>` (`type SelecaoTabela = {todos, alguns,
-  onTodos, marcado, onMarcar}` — a Task 13 liga seleção e a coluna "Integrável"); `<CelulaCampo/>`; `<FotosDialog produto rascunho onAtualizar onFechar/>`;
-  `<KeywordsDialog atual onFechar/>`.
+  `TEXTO_TRAVADO_INTEGRAVEL`, `TEXTO_TRAVADO_INTEGRADO`; `<CelulaCampo campo produto indice rascunho previa salvando
+  onAtualizar onKeywords onFotos/>` ("abrir card" só para quem vê o Planejamento — N6); `<ProdutosTabela lista rascunhoDe
+  previas salvando onAtualizar onKeywords onFotos estadoCelula integravelCelula? selecao?/>` (`type SelecaoTabela = {todos,
+  alguns, onTodos, marcado, onMarcar}` — a Task 13 liga seleção e a coluna "Integrável"). Os componentes ficam prontos mas
+  ainda NÃO ligados na página (a Task 12b liga).
 
-- [ ] **Step 1: Escrever os testes (falham: arquivos ausentes)**
+- [ ] **Step 1: Escrever o teste (falha: arquivo ausente)**
 
 `tests/unit/integracao-celula.test.ts`:
 
@@ -7878,36 +8013,13 @@ describe("modoCelula — quem decide editar × ler", () => {
 });
 ```
 
-Acrescentar ao FIM de `tests/unit/integracao-tela-fonte.test.ts`:
-
-```ts
-describe("Integração — aba Produtos", () => {
-  it("é a aba ligada no mapa da página e abre em 'Não integrados'", () => {
-    expect(ler("src/components/integracao/IntegracaoPage.tsx")).toMatch(/produtos: ProdutosAba/);
-    const s = ler("src/components/integracao/ProdutosAba.tsx");
-    expect(s).toMatch(/useState<Situacao>\("nao_integrados"\)/);
-    expect(s).toMatch(/useAbaSuja\("produtos", sujo\)/);
-    expect(s).toMatch(/50 por página/);
-  });
-  it("upload de foto só no Salvar (o diálogo de fotos não sobe arquivo)", () => {
-    const f = ler("src/components/integracao/FotosDialog.tsx");
-    expect(f).not.toMatch(/uploadFile|storage\.from/);
-  });
-  it("Keywords grava SÓ a coluna da loja, com o valor carregado (R5)", () => {
-    const k = ler("src/components/integracao/KeywordsDialog.tsx");
-    expect(k).toMatch(/_keywords: \{ valor: texto, esperado: base \}/);
-    expect(k).not.toMatch(/from\("tenant_config"\)/);
-  });
-});
-```
-
 - [ ] **Step 2: Rodar e ver falhar**
 
 ```bash
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
-npx vitest run --no-file-parallelism tests/unit/integracao-celula.test.ts tests/unit/integracao-tela-fonte.test.ts
+npx vitest run --no-file-parallelism tests/unit/integracao-celula.test.ts
 ```
-Expected: FAIL — `Failed to resolve import "@/lib/integracao/celula"` e `ENOENT … ProdutosAba.tsx`.
+Expected: FAIL — `Failed to resolve import "@/lib/integracao/celula"`.
 
 - [ ] **Step 3: `src/lib/integracao/celula.ts`**
 
@@ -7965,6 +8077,7 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import { infoCusto, type CampoDef, type ColunaEditavel } from "@/lib/integracao/campos";
 import { infoEdicao, modoCelula } from "@/lib/integracao/celula";
@@ -7984,6 +8097,9 @@ type Props = {
 };
 
 function AbrirCard({ id }: { id: string }) {
+  // N6 (G-plano do plano): quem só tem a permissão "Integração" não abre o Planejamento — o link some
+  const { canView } = useAuth();
+  if (!canView("criacao_planejamento")) return null;
   return (
     <Link to="/criacao/planejamento" search={{ modelo: id }} className="shrink-0 text-xs text-primary underline-offset-2 hover:underline">
       abrir card
@@ -8264,7 +8380,74 @@ export function ProdutosTabela({
 }
 ```
 
-- [ ] **Step 6: `src/components/integracao/FotosDialog.tsx` e `src/components/integracao/KeywordsDialog.tsx`**
+- [ ] **Step 6: Rodar (PASS), gates e commit**
+
+```bash
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
+npx vitest run --no-file-parallelism tests/unit/integracao-celula.test.ts
+bash .superpowers/integracao/gates.sh
+git add -- src/lib/integracao/celula.ts src/components/integracao/CelulaCampo.tsx src/components/integracao/ProdutosTabela.tsx \
+  tests/unit/integracao-celula.test.ts
+git commit --only -m "feat(integracao): aba Produtos (1/2) — decisão editar × ler, células (SKU, conflito, retrato) e tabela com sublinhas
+
+Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integracao/celula.ts src/components/integracao/CelulaCampo.tsx \
+  src/components/integracao/ProdutosTabela.tsx tests/unit/integracao-celula.test.ts
+git show --stat HEAD | tail -n +7
+```
+Expected: PASS (celula 5); `GATES INTEGRACAO: ok` (tsc compila os 2 componentes ainda sem uso). Revisão individual (Opus +
+`code-reviewer`): regra editar × ler, SKU "a gravar", conflito "manter o meu · usar o novo".
+
+---
+
+### Task 12b: Aba Produtos (2/2) — filtros, paginação, staging/merge, Salvar, fotos e Keywords
+
+**Files:**
+- Create: `src/components/integracao/ProdutosAba.tsx`, `src/components/integracao/FotosDialog.tsx`,
+  `src/components/integracao/KeywordsDialog.tsx`
+- Modify: `src/components/integracao/IntegracaoPage.tsx` (`CONTEUDO_ABA.produtos = ProdutosAba`)
+- Test: bloco novo em `tests/unit/integracao-tela-fonte.test.ts`
+
+**Interfaces:**
+- Consumes: Task 12a (`ProdutosTabela`, `CelulaCampo`); Tasks 9–11 (`TEXTO_MAO_DUPLA`; `produtos.ts`; `rascunho.ts`;
+  `useIntegracaoLista`, `useIntegracaoAoVivo(ids)`, `usePreviasSkus`, `useSalvarIntegracao`, `invalidarIntegracao`;
+  `useAbaSuja`); `useSignedUrlBucket` (`@/components/planejamento/modelo-shared`); RPC `integracao_salvar(_itens [],
+  _keywords {valor, esperado})`.
+- Produces: `<ProdutosAba/>`; `<FotosDialog produto rascunho onAtualizar onFechar/>`; `<KeywordsDialog atual onFechar/>`.
+
+- [ ] **Step 1: Escrever o teste (falha: arquivos ausentes)**
+
+Acrescentar ao FIM de `tests/unit/integracao-tela-fonte.test.ts`:
+
+```ts
+describe("Integração — aba Produtos", () => {
+  it("é a aba ligada no mapa da página e abre em 'Não integrados'", () => {
+    expect(ler("src/components/integracao/IntegracaoPage.tsx")).toMatch(/produtos: ProdutosAba/);
+    const s = ler("src/components/integracao/ProdutosAba.tsx");
+    expect(s).toMatch(/useState<Situacao>\("nao_integrados"\)/);
+    expect(s).toMatch(/useAbaSuja\("produtos", sujo\)/);
+    expect(s).toMatch(/50 por página/);
+  });
+  it("upload de foto só no Salvar (o diálogo de fotos não sobe arquivo)", () => {
+    const f = ler("src/components/integracao/FotosDialog.tsx");
+    expect(f).not.toMatch(/uploadFile|storage\.from/);
+  });
+  it("Keywords grava SÓ a coluna da loja, com o valor carregado (R5)", () => {
+    const k = ler("src/components/integracao/KeywordsDialog.tsx");
+    expect(k).toMatch(/_keywords: \{ valor: texto, esperado: base \}/);
+    expect(k).not.toMatch(/from\("tenant_config"\)/);
+  });
+});
+```
+
+- [ ] **Step 2: Rodar e ver falhar**
+
+```bash
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
+npx vitest run --no-file-parallelism tests/unit/integracao-tela-fonte.test.ts
+```
+Expected: FAIL — `ENOENT … ProdutosAba.tsx`.
+
+- [ ] **Step 3: `src/components/integracao/FotosDialog.tsx` e `src/components/integracao/KeywordsDialog.tsx`**
 
 ```tsx
 // Integração — fotos do produto (a MESMA lista do card: modelos.fotos_modelo). Trocar/adicionar/remover mexe SÓ no rascunho;
@@ -8416,12 +8599,12 @@ export function KeywordsDialog({ atual, onFechar }: { atual: string | null; onFe
 }
 ```
 
-- [ ] **Step 7: `src/components/integracao/ProdutosAba.tsx` e ligar no mapa da página**
+- [ ] **Step 4: `src/components/integracao/ProdutosAba.tsx` e ligar no mapa da página**
 
 ```tsx
 // Integração — aba Produtos (spec §6, mockup 2). Situação (padrão "Não integrados") + coleção/etapa/origem/estado + busca;
 // páginas de 50; células editáveis enquanto "não integrável" (rascunho por produto — só o Salvar grava; rev/P0409 + merge
-// 3-vias com o que chega do servidor). Estados (integrar/voltar/desfazer): Task 13. Celular: Task 18.
+// 3-vias com o que chega do servidor). Estados (integrar/voltar/desfazer): Task 13. Celular: sem esta tela (P-87 — Task 18).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { ArrowLeft, Save } from "lucide-react";
@@ -8492,7 +8675,7 @@ export function ProdutosAba() {
   const [fotosDe, setFotosDe] = useState<ProdutoLista | null>(null);
   const [keywordsAberto, setKeywordsAberto] = useState(false);
   const q = useIntegracaoLista(situacao, filtros, pagina);
-  useIntegracaoAoVivo();
+  useIntegracaoAoVivo((q.data?.produtos ?? []).map((p) => p.modeloId));
   const salvar = useSalvarIntegracao();
   const lista = q.data;
   const sujos = useMemo(() => Object.values(rascunhos).filter(temAlteracao), [rascunhos]);
@@ -8645,24 +8828,22 @@ export function ProdutosAba() {
 Em `src/components/integracao/IntegracaoPage.tsx`: acrescentar `import { ProdutosAba } from "./ProdutosAba";` e trocar
 `  produtos: AbaPendente,` por `  produtos: ProdutosAba,`.
 
-- [ ] **Step 8: Rodar (PASS), gates, conferência visual e commit**
+- [ ] **Step 5: Rodar (PASS), gates, conferência visual e commit**
 
 ```bash
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
 npx vitest run --no-file-parallelism tests/unit/integracao-celula.test.ts tests/unit/integracao-tela-fonte.test.ts
 bash .superpowers/integracao/gates.sh
-git add -- src/lib/integracao/celula.ts src/components/integracao/ProdutosAba.tsx src/components/integracao/ProdutosTabela.tsx \
-  src/components/integracao/CelulaCampo.tsx src/components/integracao/FotosDialog.tsx src/components/integracao/KeywordsDialog.tsx \
-  src/components/integracao/IntegracaoPage.tsx tests/unit/integracao-celula.test.ts tests/unit/integracao-tela-fonte.test.ts
-git commit --only -m "feat(integracao): aba Produtos — filtros, tabela com sublinhas, células editáveis em staging, fotos e Keywords
+git add -- src/components/integracao/ProdutosAba.tsx src/components/integracao/FotosDialog.tsx \
+  src/components/integracao/KeywordsDialog.tsx src/components/integracao/IntegracaoPage.tsx tests/unit/integracao-tela-fonte.test.ts
+git commit --only -m "feat(integracao): aba Produtos (2/2) — filtros, paginação, staging com merge 3-vias, Salvar, fotos e Keywords
 
-Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integracao/celula.ts src/components/integracao/ProdutosAba.tsx \
-  src/components/integracao/ProdutosTabela.tsx src/components/integracao/CelulaCampo.tsx src/components/integracao/FotosDialog.tsx \
-  src/components/integracao/KeywordsDialog.tsx src/components/integracao/IntegracaoPage.tsx tests/unit/integracao-celula.test.ts \
+Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/components/integracao/ProdutosAba.tsx \
+  src/components/integracao/FotosDialog.tsx src/components/integracao/KeywordsDialog.tsx src/components/integracao/IntegracaoPage.tsx \
   tests/unit/integracao-tela-fonte.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (celula 5 · tela-fonte 10); `GATES INTEGRACAO: ok`. A conferência VISUAL contra o mockup 2 fica para a QA
+Expected: PASS (celula 5 · tela-fonte 11); `GATES INTEGRACAO: ok`. A conferência VISUAL contra o mockup 2 fica para a QA
 (Task 25 — a tela só funciona com as RPCs, que só existem na cópia depois do `copia.sh ida`). Revisão individual (Opus +
 `code-reviewer`): merge 3-vias, staging, textos.
 
@@ -8841,7 +9022,7 @@ Expected: PASS (4).
 - [ ] **Step 5: `src/components/integracao/EstadoLinha.tsx`**
 
 ```tsx
-// Integração — colunas Estado e Integrável de uma linha (tabela e cartões). Estado: selo (vermelho/âmbar/verde) + "i" com o
+// Integração — colunas Estado e Integrável de uma linha da tabela. Estado: selo (vermelho/âmbar/verde) + "i" com o
 // que falta + "⋯" SÓ do super admin no integrado (única ação: Desfazer integração). Integrável: toggle — ligar abre o
 // Integrar (resumo + "Tenho certeza"), desligar abre o Voltar; travado mostra o motivo no "i".
 import { MoreHorizontal } from "lucide-react";
@@ -9249,7 +9430,7 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integra
   src/components/integracao/ProdutosAba.tsx tests/unit/integracao-resumo.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (resumo 4 · tela-fonte 10); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): o dialog
+Expected: PASS (resumo 4 · tela-fonte 11); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): o dialog
 nunca integra com assinatura velha; o "⋯" só aparece ao super admin (e o servidor recusa os outros).
 
 ---
@@ -9483,7 +9664,7 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integra
   src/components/integracao/IntegracaoPage.tsx tests/unit/integracao-campos-config.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (campos-config 4 · campos 8 · tela-fonte 10); `GATES INTEGRACAO: ok`.
+Expected: PASS (campos-config 4 · campos 8 · tela-fonte 11); `GATES INTEGRACAO: ok`.
 
 ---
 
@@ -10014,7 +10195,7 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integra
   src/components/integracao/NovaChaveDialog.tsx src/components/integracao/IntegracaoPage.tsx tests/unit/integracao-api-tela.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (api-tela 3 · tela-fonte 10); `GATES INTEGRACAO: ok`.
+Expected: PASS (api-tela 3 · tela-fonte 11); `GATES INTEGRACAO: ok`.
 
 ---
 
@@ -10309,7 +10490,7 @@ export function montarManual(origem: string): SecaoManual[] {
         { p: "Um produto integrado pode ser editado depois?", r: 'Não — os campos que foram para a API ficam travados. Só o super admin pode "Desfazer integração" (com motivo), e aí o produto volta a ser editável.' },
         { p: "Perdi a resposta de uma consulta — e agora?", r: "Releia com incluir_integrados=1: os produtos já confirmados aparecem de novo, sem duplicar nada no banco." },
         { p: "Quantos produtos vêm por página?", r: 'Até o "Máximo de produtos por página" configurado (padrão 200). Um produto nunca é dividido entre duas páginas.' },
-        { p: "O que acontece se eu errar a chave várias vezes?", r: "Depois de N tentativas erradas em 10 minutos (configurável), o IP fica bloqueado temporariamente." },
+        { p: "O que acontece se eu errar a chave várias vezes?", r: "Depois de N tentativas erradas em 10 minutos (configurável), chaves erradas vindas desse IP ficam bloqueadas por um tempo — a chave certa continua funcionando." },
         { p: "Posso ter mais de uma chave?", r: "Sim — crie uma por integração/ambiente (ex.: uma para o ERP, outra para testes) e revogue a que não usa mais." },
       ] },
     ] },
@@ -10380,12 +10561,11 @@ export function ExemploDialog({ onFechar }: { onFechar: () => void }) {
 ```
 
 ```tsx
-// Integração — aba "Manual da API" (SÓ super admin — P-81 A; mockup 7f/9b). Desktop: índice ao lado + os 9 tópicos;
-// celular: sanfona (só o 1º aberto). Conteúdo em manual-conteudo.ts; comandos com o endereço do PRÓPRIO site.
+// Integração — aba "Manual da API" (SÓ super admin — P-81 A; mockup 7f/9b). Índice ao lado + os 9 tópicos (a tela só existe
+// em tela larga — P-87). Conteúdo em manual-conteudo.ts; comandos com o endereço do PRÓPRIO site.
 import { useMemo, useState } from "react";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { TEXTO_SO_SUPER } from "@/lib/integracao/campos";
 import { montarManual, type Bloco, type SecaoManual } from "./manual-conteudo";
@@ -10446,7 +10626,7 @@ export function ManualAba() {
     <div className="space-y-4">
       <p className="rounded-md bg-[var(--tone-info-bg)] p-3 text-sm text-[var(--tone-info-fg)]">{TEXTO_SO_SUPER}</p>
       <p className="text-sm text-muted-foreground">Linguagem simples, para o dono E para o dev.</p>
-      <div className="hidden gap-6 md:grid md:grid-cols-[14rem_1fr]">
+      <div className="grid grid-cols-[14rem_1fr] gap-6">
         <nav aria-label="Índice do manual" className="sticky top-4 self-start">
           <ol className="space-y-1 text-sm">
             {secoes.map((s, i) => <li key={s.id}><a href={`#manual-${s.id}`} className="text-primary hover:underline">{i + 1}. {s.titulo}</a></li>)}
@@ -10461,14 +10641,6 @@ export function ManualAba() {
           ))}
         </div>
       </div>
-      <Accordion type="multiple" defaultValue={["s1"]} className="md:hidden">
-        {secoes.map((s, i) => (
-          <AccordionItem key={s.id} value={s.id}>
-            <AccordionTrigger>{i + 1}. {s.titulo}</AccordionTrigger>
-            <AccordionContent><Blocos blocos={s.blocos} onExemplo={() => setExemplo(true)} /></AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
       {exemplo && <ExemploDialog onFechar={() => setExemplo(false)} />}
     </div>
   );
@@ -10493,7 +10665,7 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integra
   src/components/integracao/IntegracaoPage.tsx tests/unit/integracao-resposta.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (resposta 4 · tela-fonte 10); `GATES INTEGRACAO: ok`.
+Expected: PASS (resposta 4 · tela-fonte 11); `GATES INTEGRACAO: ok`.
 
 ---
 
@@ -10740,37 +10912,41 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integra
   src/components/integracao/IntegracaoPage.tsx tests/unit/integracao-log.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (log 2 · tela-fonte 10); `GATES INTEGRACAO: ok`.
+Expected: PASS (log 2 · tela-fonte 11); `GATES INTEGRACAO: ok`.
 
 ---
 
-### Task 18: Celular (360/390) — cartões por produto e ações em massa na barra de baixo
+### Task 18: P-87 — sem tela no celular (aviso na rota + item escondido no menu)
 
 **Files:**
-- Create: `src/components/integracao/ProdutosCartoes.tsx`
-- Modify: `src/components/integracao/ProdutosAba.tsx` (tabela só `md+`; cartões `<md`; massa no rodapé no celular)
+- Create: `src/components/integracao/AvisoComputador.tsx`
+- Modify: `src/routes/_authenticated/integracao.tsx` (tela estreita = só o aviso)
+- Modify: `src/components/app-sidebar.tsx` (item "Integração" da loja e do Admin Mestre com `max-md:hidden`)
 - Test: bloco novo em `tests/unit/integracao-tela-fonte.test.ts`
 
 **Interfaces:**
-- Consumes: Tasks 10, 12, 13 (`ProdutoLista`, `valorCelula`, `linhasVariante`, `rotuloEstado`, `textoFaltas`, `avisoRetrato`,
-  `EstadoCelula`, `IntegravelCelula`, `acoesEmMassa`).
-- Produces: `<ProdutosCartoes lista estadoCelula integravelCelula selecao? />` — cartões SÓ LEITURA (D33: no celular a aba
-  Produtos é leitura + estados; editar campo é no desktop ou no card do produto — "abrir card").
+- Consumes: `useIsMobile()` (`@/hooks/use-mobile` — `< 768 px`, valor inicial síncrono), `EmptyState`, Task 9 (rota, item do
+  Admin Mestre).
+- Produces: `TEXTO_SO_COMPUTADOR = "A Integração é usada no computador"`, `<AvisoComputador/>`. Em tela estreita a
+  `IntegracaoPage` NEM MONTA (nenhuma RPC `integracao_*` roda). Os selos/travas das OUTRAS telas (Tasks 21–24) seguem no
+  celular (P-87: "celular não vai ter essa tela" — dono, 27/set; D33).
 
 - [ ] **Step 1: Escrever o teste (falha)**
 
 Acrescentar ao FIM de `tests/unit/integracao-tela-fonte.test.ts`:
 
 ```ts
-describe("Integração — celular (mockup 9)", () => {
-  it("tabela só md+, cartões abaixo de md, massa na barra de baixo no celular", () => {
-    const s = ler("src/components/integracao/ProdutosAba.tsx");
-    expect(s).toMatch(/<div className="hidden md:block">\s*<ProdutosTabela/);
-    expect(s).toMatch(/<div className="md:hidden">\s*<ProdutosCartoes/);
-    expect(s).toMatch(/data-testid="massa-mobile"/);
-    const c = ler("src/components/integracao/ProdutosCartoes.tsx");
-    expect(c).not.toMatch(/<Input|<Textarea|MoneyInput|NumberInput/); // D33: cartão é só leitura
-    expect(c).toMatch(/abrir card/);
+describe("Integração — P-87: sem tela no celular", () => {
+  it("rota: tela estreita mostra só o aviso (a página nem monta)", () => {
+    const r = ler("src/routes/_authenticated/integracao.tsx");
+    expect(r).toMatch(/useIsMobile\(\)/);
+    expect(r).toMatch(/estreita \? <AvisoComputador \/> : <IntegracaoPage \/>/);
+    expect(ler("src/components/integracao/AvisoComputador.tsx")).toMatch(/A Integração é usada no computador/);
+  });
+  it("menu: o item Integração (loja e Admin Mestre) some em tela estreita", () => {
+    const s = ler("src/components/app-sidebar.tsx");
+    expect(s).toMatch(/item\.url === "\/integracao" \? "max-md:hidden"/);
+    expect(s).toMatch(/<SidebarMenuItem className="max-md:hidden">\s*<SidebarMenuButton asChild isActive=\{isActive\("\/integracao"\)\}/);
   });
 });
 ```
@@ -10781,164 +10957,102 @@ describe("Integração — celular (mockup 9)", () => {
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
 npx vitest run --no-file-parallelism tests/unit/integracao-tela-fonte.test.ts
 ```
-Expected: FAIL — `ENOENT … ProdutosCartoes.tsx` / regex da tabela.
+Expected: FAIL — `ENOENT … AvisoComputador.tsx` e as regex do menu.
 
-- [ ] **Step 3: `src/components/integracao/ProdutosCartoes.tsx`**
+- [ ] **Step 3: `src/components/integracao/AvisoComputador.tsx`**
 
 ```tsx
-// Integração — aba Produtos no CELULAR (mockup 9): um cartão por produto, SÓ LEITURA (D33) — estado, faltas, retrato,
-// sublinhas (tamanho · cor · apelido · SKU) e "abrir card". Estados e seleção iguais aos da tabela; a barra de massa fica
-// embaixo (ProdutosAba). Nenhum campo largo: 0 rolagem horizontal da página em 360/390.
-import { useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { InfoHover } from "@/components/shared/InfoHover";
-import { StatusBadge } from "@/components/shared/StatusBadge";
-import {
-  ROTULO_ORIGEM, avisoRetrato, linhasVariante, usaRetrato, valorCelula, type ListaIntegracao, type ProdutoLista,
-} from "@/lib/integracao/produtos";
-import type { SelecaoTabela } from "./ProdutosTabela";
+// Integração — P-87 (dono 27/set: "celular não vai ter essa tela"): em tela estreita a rota mostra SÓ este aviso (sem
+// dados, sem ações). Os selos/travas das OUTRAS telas (Sheet do Planejamento, PA/PI, Plan. Tecido) continuam no celular.
+import { Monitor } from "lucide-react";
+import { EmptyState } from "@/components/shared/EmptyState";
 
-function Cartao({ p, estadoCelula, integravelCelula, selecao }: {
-  p: ProdutoLista; estadoCelula: (p: ProdutoLista) => ReactNode; integravelCelula: (p: ProdutoLista) => ReactNode; selecao?: SelecaoTabela;
-}) {
-  const [aberto, setAberto] = useState(false);
-  const subs = linhasVariante(p);
-  const aviso = avisoRetrato(p, "preco_custo");
-  return (
-    <div className="space-y-2 rounded-lg border bg-card p-3">
-      <div className="flex items-start gap-2">
-        {selecao && (
-          <Checkbox className="mt-0.5 h-6 w-6" aria-label={`Selecionar ${p.raw.nome}`} checked={selecao.marcado(p.modeloId)}
-            onCheckedChange={(v) => selecao.onMarcar(p.modeloId, v === true)} />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="truncate font-semibold">{p.raw.nome}</span>
-            {p.origem !== "interno" && <StatusBadge tone="info">{ROTULO_ORIGEM[p.origem]}</StatusBadge>}
-            {usaRetrato(p) && <StatusBadge tone="neutral">retrato</StatusBadge>}
-          </div>
-          <div className="text-xs tabular-nums text-muted-foreground">{valorCelula(p, "ref_sku", null)}</div>
-        </div>
-        <Link to="/criacao/planejamento" search={{ modelo: p.modeloId }} className="shrink-0 text-xs text-primary underline-offset-2 hover:underline">
-          abrir card
-        </Link>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {estadoCelula(p)}
-        {integravelCelula(p)}
-      </div>
-      {aviso && (
-        <p className="flex items-center gap-1 text-xs text-[var(--tone-warning-fg)]">
-          <InfoHover ariaLabel="Mudou depois do retrato">{aviso}</InfoHover>{aviso}
-        </p>
-      )}
-      {subs.length > 0 && (
-        <div>
-          <Button type="button" variant="ghost" size="sm" className="h-auto px-0 text-xs" onClick={() => setAberto((a) => !a)}>
-            {aberto ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-            {subs.length} {subs.length === 1 ? "sublinha" : "sublinhas"}
-          </Button>
-          {aberto && (
-            <ul className="mt-1 space-y-1 text-xs">
-              {subs.map((_, i) => (
-                <li key={i} className="flex flex-wrap justify-between gap-x-2 border-t border-dashed pt-1">
-                  <span>
-                    {valorCelula(p, "tamanho", i)} · {valorCelula(p, "cor_base", i)} · {valorCelula(p, "cor_apelido", i) === "—" ? "— sem apelido" : valorCelula(p, "cor_apelido", i)}
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">{valorCelula(p, "ref_sku", i)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+export const TEXTO_SO_COMPUTADOR = "A Integração é usada no computador";
 
-export function ProdutosCartoes({ lista, estadoCelula, integravelCelula, selecao }: {
-  lista: ListaIntegracao; estadoCelula: (p: ProdutoLista) => ReactNode; integravelCelula: (p: ProdutoLista) => ReactNode; selecao?: SelecaoTabela;
-}) {
+export function AvisoComputador() {
   return (
-    <div className="space-y-3">
-      {lista.produtos.map((p) => (
-        <Cartao key={p.modeloId} p={p} estadoCelula={estadoCelula} integravelCelula={integravelCelula} selecao={selecao} />
-      ))}
+    <div className="p-4">
+      <EmptyState
+        icon={Monitor}
+        title={TEXTO_SO_COMPUTADOR}
+        description="Abra esta tela num computador (tela larga). Os selos de integração continuam aparecendo nas telas do produto."
+      />
     </div>
   );
 }
 ```
 
-- [ ] **Step 4: Ligar na `ProdutosAba.tsx`**
+- [ ] **Step 4: Rota e menu**
 
-Acrescentar `import { ProdutosCartoes } from "./ProdutosCartoes";`.
+`src/routes/_authenticated/integracao.tsx` — trocar o arquivo inteiro por:
 
-Trocar o bloco
 ```tsx
-          <ProdutosTabela lista={lista} rascunhoDe={rascunhoDe} previas={previas} salvando={salvar.isPending}
-            onAtualizar={atualizar} onKeywords={() => setKeywordsAberto(true)} onFotos={setFotosDe} estadoCelula={estadoCelula}
-            integravelCelula={integravelCelula} selecao={lista.pode.editar ? selecao : undefined} />
+import { createFileRoute } from "@tanstack/react-router";
+import { RequirePermission } from "@/components/RequirePermission";
+import { IntegracaoPage } from "@/components/integracao/IntegracaoPage";
+import { AvisoComputador } from "@/components/integracao/AvisoComputador";
+import { useIsMobile } from "@/hooks/use-mobile";
+
+function PaginaIntegracao() {
+  // P-87: < 768 px = só o aviso — a IntegracaoPage (e as RPCs dela) nem monta.
+  const estreita = useIsMobile();
+  return estreita ? <AvisoComputador /> : <IntegracaoPage />;
+}
+
+export const Route = createFileRoute("/_authenticated/integracao")({
+  component: () => (
+    <RequirePermission page="integracao">
+      <PaginaIntegracao />
+    </RequirePermission>
+  ),
+});
+```
+
+`src/components/app-sidebar.tsx` — no `renderItem` (item de topo sem sub-itens), trocar
+```tsx
+      return (
+        <SidebarMenuItem key={item.url}>
+          <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
+            <Link to={item.url} className="relative">
 ```
 por
 ```tsx
-          <div className="hidden md:block">
-            <ProdutosTabela lista={lista} rascunhoDe={rascunhoDe} previas={previas} salvando={salvar.isPending}
-              onAtualizar={atualizar} onKeywords={() => setKeywordsAberto(true)} onFotos={setFotosDe} estadoCelula={estadoCelula}
-              integravelCelula={integravelCelula} selecao={lista.pode.editar ? selecao : undefined} />
-          </div>
-          <div className="md:hidden">
-            <ProdutosCartoes lista={lista} estadoCelula={estadoCelula} integravelCelula={integravelCelula}
-              selecao={lista.pode.editar ? selecao : undefined} />
-          </div>
+      return (
+        // P-87: a Integração não tem tela no celular — o item some em tela estreita
+        <SidebarMenuItem key={item.url} className={item.url === "/integracao" ? "max-md:hidden" : undefined}>
+          <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
+            <Link to={item.url} className="relative">
 ```
-
-Trocar `      {barraMassa}` por `      <div className="hidden md:block">{barraMassa}</div>`.
-
-Trocar o conteúdo do `<PageActionBar>` por:
+e, no item do Admin Mestre criado na Task 9, trocar
 ```tsx
-      <PageActionBar>
-        <Button type="button" variant="outline" className="max-md:hidden" onClick={() => router.history.back()}>
-          <ArrowLeft className="h-4 w-4" />Voltar
-        </Button>
-        {lista?.pode.editar && (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 md:hidden" data-testid="massa-mobile">
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {selecionados.size} sel.{massa.motivoIntegrar && selecionados.size > 0 ? ` — Integrar: ${massa.motivoIntegrar}` : ""}
-              {massa.motivoVoltar && selecionados.size > 0 ? ` Voltar: ${massa.motivoVoltar}` : ""}
-            </span>
-            <Button type="button" size="sm" disabled={massa.integrar.length === 0} onClick={() => setIntegrarIds(massa.integrar)}>Integrar</Button>
-            <Button type="button" size="sm" variant="outline" disabled={massa.voltar.length === 0}
-              onClick={() => setVoltarProdutos(selecionadosLista.filter((p) => massa.voltar.includes(p.modeloId)).map((p) => ({ id: p.modeloId, nome: p.raw.nome })))}>
-              Voltar
-            </Button>
-          </div>
-        )}
-        <Button type="button" className="ml-auto max-md:hidden" disabled={!sujo || salvar.isPending} onClick={onSalvar}>
-          <Save className="h-4 w-4" />{salvar.isPending ? "Salvando…" : "Salvar"}
-        </Button>
-      </PageActionBar>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={isActive("/integracao")} tooltip="Integração">
+```
+por
+```tsx
+                <SidebarMenuItem className="max-md:hidden">
+                  <SidebarMenuButton asChild isActive={isActive("/integracao")} tooltip="Integração">
 ```
 
-- [ ] **Step 5: Gates e commit**
+- [ ] **Step 5: Rodar (PASS), gates e commit**
 
 ```bash
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
 npx vitest run --no-file-parallelism tests/unit/integracao-tela-fonte.test.ts
 bash .superpowers/integracao/gates.sh
-git add -- src/components/integracao/ProdutosCartoes.tsx src/components/integracao/ProdutosAba.tsx tests/unit/integracao-tela-fonte.test.ts
-git commit --only -m "feat(integracao): celular — cartões por produto (só leitura) e ações em massa na barra de baixo
+git add -- src/components/integracao/AvisoComputador.tsx src/routes/_authenticated/integracao.tsx src/components/app-sidebar.tsx \
+  tests/unit/integracao-tela-fonte.test.ts
+git commit --only -m "feat(integracao): P-87 — sem tela no celular (aviso na rota, item escondido no menu)
 
-Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/components/integracao/ProdutosCartoes.tsx \
-  src/components/integracao/ProdutosAba.tsx tests/unit/integracao-tela-fonte.test.ts
+Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/components/integracao/AvisoComputador.tsx \
+  src/routes/_authenticated/integracao.tsx src/components/app-sidebar.tsx tests/unit/integracao-tela-fonte.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (tela-fonte 11); `GATES INTEGRACAO: ok`. A medição 360/390 (0 rolagem horizontal) é da QA (Task 25) e do
-`mobile-ui-auditor`.
+Expected: PASS (tela-fonte 13); `GATES INTEGRACAO: ok`. A conferência em 360/390 (item some, aviso sem chamar
+`integracao_listar`, selos das outras telas) é da QA (Task 25).
 
 ---
+
 
 # FASE 3 — API
 
@@ -11417,7 +11531,7 @@ Expected: o build do plugin do Cloudflare gera a config de saída e o `wrangler 
 o binding `INTEGRACAO_TETO_IP` (Rate Limit) sem erro de schema. Se o wrangler recusar a chave `ratelimits` ⇒ PARE e chame o
 controlador (não inventar outro formato). Se o dry-run falhar por OUTRO motivo (ex.: pede login) ⇒ registrar em `desvios.md`
 e seguir — o teste da tela-fonte confere o formato e o G-deploy confere o binding no painel do Cloudflare depois do deploy.
-Testes: PASS (tela-fonte 14 · api 8).
+Testes: PASS (tela-fonte 16 · api 8).
 
 - [ ] **Step 6: Gates com o routeTree novo e commit**
 
@@ -11434,8 +11548,350 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integra
 git show --stat HEAD | tail -n +7
 ```
 Expected: `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer` + ficha `security-auditor` no prompt):
-service role só nas 3 funções; 5xx sem texto interno; chave nunca logada. O teste de ponta a ponta (curl com chave de teste
-contra a CÓPIA pelo `:5188`) é da Task 25.
+service role só nas 3 funções; 5xx sem texto interno; chave nunca logada. O teste de ponta a ponta da rota REAL contra a
+CÓPIA é da Task 20b (`:5199`, antes do RODAR); a Task 25 repete o essencial no `:5188` depois do merge.
+
+---
+
+### Task 20b: Rota REAL contra a CÓPIA (`:5199`) e CPU da rota — ANTES do RODAR *(Step 1 executor; Steps 2–5 controlador)*
+
+**Files:**
+- Create: `tests/unit/integracao-api-carga.test.ts` (versionado — medição sintética, R4/D38)
+- Create (NÃO versionar): `.superpowers/integracao/vite.config.copia-5199.mjs`, `.superpowers/integracao/rota-real.sh`,
+  `tests/e2e/integracao-rota-real.spec.ts` (em `permitidos.txt` só para o `gates.sh` não barrar)
+
+**Interfaces:**
+- Consumes: Task 19 (`tratarRequisicao`, `DepsRota`), Task 16 (`RespostaLer`), Task 20 (rota + `rota.server.ts`), Task 8
+  (`copia.sh ida|volta`, `n3.sh`), Tasks 13/15 (textos da tela: integrar, Nova chave, Revogar — os MESMOS da QA da Task 25);
+  `banco-local/app-teste/{vite.config.local-copia.mjs,wrangler.jsonc,.env.local-copia,.dev.vars}` (LIDOS pelo vite; ninguém abre
+  `.env.local-copia`/`.dev.vars`).
+- Produces: `[carga-api]` p50/p95 com 200 e 500 produtos (entrada da D38); ensaio verde da rota real (401 sem chave/errada,
+  400, teste 200 sem integrar, normal 200 → `integrado` no banco, relê só com `incluir_integrados=1`, revogada 401); anotação
+  em `copia-estado.md`. Defeito ⇒ o RODAR NÃO vai ao dono: defeito no SQL reabre o G-migration (Task 7); defeito no TS = commit
+  novo na worktree + revisão individual; depois repete esta task.
+
+- [ ] **Step 1: CPU da rota com páginas grandes (R4) — medição, não é TDD (passa de primeira)**
+
+`tests/unit/integracao-api-carga.test.ts`:
+
+```ts
+// Integração — R4/D38: CPU do código da rota (sem I/O de verdade) com páginas GRANDES. Sintético: a loja real não tem 500
+// integráveis. Mede, por requisição: JSON.parse do retorno do banco (o que o supabase-js faz no Worker) + JSON.parse dos links
+// assinados + tratarRequisicao (fotos, confirmar, montarResposta, JSON.stringify) + leitura do corpo. Imprime p50/p95; só
+// FALHA acima de 50 ms (sanidade). A régua de verdade é a da D38 (p95 de 500 > 7 ms ⇒ P-xx ao dono), lida pelo controlador.
+import { describe, it, expect } from "vitest";
+import { tratarRequisicao, type DepsRota } from "@/lib/integracao/api/rota";
+import type { RespostaLer } from "@/lib/integracao/api/resposta";
+
+const T = "11111111-1111-4111-8111-111111111111";
+const COLS = 18; // todas as colunas do catálogo marcadas; a última é a Foto
+const VARIANTES = 6; // + 1 linha de produto = 7 linhas por produto
+
+function pagina(n: number): { banco: string; assinadas: string } {
+  const chaves = Array.from({ length: COLS }, (_, i) => (i === COLS - 1 ? "foto" : `c${i}`));
+  const fotos: string[] = [];
+  const produtos = Array.from({ length: n }, (_, p) => {
+    const f = [0, 1, 2].map((k) => `${T}/fotos_modelo/${p}-${k}.jpg`);
+    fotos.push(...f);
+    return {
+      modelo_id: `m${p}`, estado: "integravel", assinatura: `s${p}`.padEnd(64, "0"), integrado_em: null,
+      linhas: [
+        { tipo: "produto", loja_nome: "Loja X",
+          valores: [...Array.from({ length: COLS - 1 }, (_, i) => `Produto ${p} — campo ${i} com um texto de tamanho médio`), f] },
+        ...Array.from({ length: VARIANTES }, (_, v) => ({ tipo: "variante", loja_nome: "Loja X",
+          valores: [...Array.from({ length: COLS - 1 }, (_, i) => `Variante ${p}.${v} — campo ${i}`), []] })),
+      ],
+    };
+  });
+  const banco = JSON.stringify({
+    status: "ok", modo: "normal", acesso_id: "ac", chave_id: "k", tenant_id: T, loja: { id: T, nome: "Loja X" },
+    colunas: chaves.map((c) => c.toUpperCase()), chaves_colunas: chaves, proximo_cursor: null, validade_foto_dias: 7, produtos,
+  });
+  const assinadas = JSON.stringify(fotos.map((c) => ({
+    path: c, error: null, signedUrl: `https://x.supabase.co/storage/v1/object/sign/modelos/${c}?token=${"t".repeat(180)}`,
+  })));
+  return { banco, assinadas };
+}
+
+function deps({ banco, assinadas }: { banco: string; assinadas: string }): DepsRota {
+  return {
+    hashChave: async () => "h",
+    ler: async () => JSON.parse(banco) as RespostaLer,
+    assinarFotos: async () => {
+      const a = JSON.parse(assinadas) as { path: string; signedUrl: string | null; error: string | null }[];
+      return new Map(a.map((d) => [d.path, d.error ? null : d.signedUrl]));
+    },
+    confirmar: async (_k, _a, e) => ({
+      status: "ok", confirmados: e.produtos.map((p) => ({ modelo_id: p.modelo_id, integrado_em: "2026-09-27T12:00:00.000Z" })),
+    }),
+    limpar: async () => undefined,
+    depois: () => undefined,
+    tetoIp: async () => true,
+    agora: () => new Date("2026-09-27T12:00:00.000Z"),
+    origem: "https://site",
+  };
+}
+
+async function medir(n: number) {
+  const d = deps(pagina(n));
+  const req = () => new Request("https://site/api/integracao/v1/produtos?limite=500", {
+    headers: { authorization: "Bearer wish_live_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345", "cf-connecting-ip": "203.0.113.5" },
+  });
+  for (let i = 0; i < 3; i++) await (await tratarRequisicao(req(), d)).text(); // aquecimento (JIT)
+  const ms: number[] = [];
+  let bytes = 0;
+  let linhas = 0;
+  for (let i = 0; i < 20; i++) {
+    const t0 = performance.now();
+    const r = await tratarRequisicao(req(), d);
+    const corpo = await r.text();
+    ms.push(performance.now() - t0);
+    expect(r.status).toBe(200);
+    bytes = corpo.length;
+    linhas = (JSON.parse(corpo) as { linhas: unknown[] }).linhas.length;
+  }
+  ms.sort((a, b) => a - b);
+  const p50 = ms[9];
+  const p95 = ms[18];
+  console.log(`[carga-api] ${n} produtos (${linhas} linhas, ${Math.round(bytes / 1024)} KB): p50 ${p50.toFixed(2)} ms · p95 ${p95.toFixed(2)} ms`);
+  return { p50, p95, linhas };
+}
+
+describe("Integração — CPU da rota com páginas grandes (R4/D38)", () => {
+  it("200 produtos", async () => {
+    const r = await medir(200);
+    expect(r.linhas).toBe(200 * (VARIANTES + 1));
+    expect(r.p95).toBeLessThan(50);
+  });
+  it("500 produtos (o teto atual da faixa 'Máximo de produtos por página')", async () => {
+    const r = await medir(500);
+    expect(r.linhas).toBe(500 * (VARIANTES + 1));
+    expect(r.p95).toBeLessThan(50);
+  });
+});
+```
+
+```bash
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
+npx vitest run --no-file-parallelism tests/unit/integracao-api-carga.test.ts 2>&1 | tee .superpowers/integracao/logs/carga-api.log | grep -E "carga-api|passed|failed"
+bash .superpowers/integracao/gates.sh
+git add -- tests/unit/integracao-api-carga.test.ts
+git commit --only -m "test(integracao): CPU da rota com 200/500 produtos por página (R4/D38)
+
+Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- tests/unit/integracao-api-carga.test.ts
+git show --stat HEAD | tail -n +7
+```
+Expected: PASS (carga 2) com as 2 linhas `[carga-api] …` no log. O executor COPIA as 2 linhas no relatório. **Regra D38
+(controlador):** p95 de 500 ≤ 7 ms ⇒ segue. p95 de 500 > 7 ms ⇒ P-xx ao dono no painel (baixar o teto da faixa "Máximo de
+produtos por página" para o maior valor medido abaixo de 7 ms — trocar o 500 do `integracao_config_pagina_chk` (migration 1),
+a faixa validada no `integracao_salvar_config_api` (migration 6) e o `CONFIG_API` da Task 9, + os testes) ANTES do RODAR. A máquina local costuma ser MAIS rápida que o Worker — por isso a régua é
+7 ms (70 % dos 10 ms do plano Free) e o G-deploy confere o "CPU time" real da rota no painel do Cloudflare (Task 25 Step 6).
+
+- [ ] **Step 2: Vite PRÓPRIO da worktree na `:5199` (config não versionada, derivada da do app-teste)**
+
+Gerar `.superpowers/integracao/vite.config.copia-5199.mjs` a partir do arquivo do app-teste, trocando SÓ 5 linhas (cada âncora
+tem de casar exatamente 1 vez — a guarda anti-produção, o `.env.local-copia`, o `.dev.vars` e o `wrangler.jsonc` do app-teste
+ficam os MESMOS; ninguém abre esses arquivos):
+
+```bash
+python3 - <<'PY'
+import pathlib
+src = pathlib.Path("/Users/sunglee/PLM + Criação/banco-local/app-teste/vite.config.local-copia.mjs").read_text()
+trocas = [
+    ('import base from "../../plm-pcp/vite.config.ts";', 'import base from "../../vite.config.ts";'),
+    ('const REPO = nativo("/Users/sunglee/PLM + Criação/plm-pcp");',
+     'const REPO = nativo("/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl");\n'
+     'const MODS = nativo(path.join(REPO, "node_modules")); // symlink -> node_modules do checkout principal (Task 0)'),
+    ('const PORTA = 5188;', 'const PORTA = 5199;'),
+    ('cacheDir: path.join(REPO, "node_modules/.vite-local-copia"),', 'cacheDir: path.join(MODS, ".vite-integracao-5199"),'),
+    ('server: { ...(base.server ?? {}), port: PORTA, strictPort: true },',
+     'server: { ...(base.server ?? {}), port: PORTA, strictPort: true, fs: { ...(base.server?.fs ?? {}), allow: [REPO, MODS] } },'),
+]
+for a, b in trocas:
+    assert src.count(a) == 1, f"âncora não bate (1x): {a}"
+    src = src.replace(a, b)
+cab = ("// [integracao Task 20b] derivado de banco-local/app-teste/vite.config.local-copia.mjs: serve a WORKTREE integracao-impl\n"
+       "// na :5199 contra a CÓPIA (R3). NÃO versionado. Sem o binding INTEGRACAO_TETO_IP (wrangler do app-teste) = sem teto (D23).\n")
+pathlib.Path(".superpowers/integracao/vite.config.copia-5199.mjs").write_text(cab + src)
+print("ok: vite.config.copia-5199.mjs")
+PY
+grep -c "guarda-copia-local" .superpowers/integracao/vite.config.copia-5199.mjs      # ≥ 2 (a guarda veio junto)
+```
+
+`.superpowers/integracao/rota-real.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Task 20b (R3) — vite PRÓPRIO da worktree integracao-impl na :5199 contra a CÓPIA (Supabase local). NUNCA sobe/derruba
+# :5173/:5188. O "descer" derruba SÓ o PID gravado em vite-5199.pid (e os filhos workerd DELE), conferindo o comando antes.
+# Uso (de dentro da worktree, com a frente JÁ na cópia — copia.sh ida): bash .superpowers/integracao/rota-real.sh subir|descer
+set -uo pipefail
+TOP="$(git rev-parse --show-toplevel)" || exit 1
+case "$TOP" in */.claude/worktrees/integracao-impl) ;; *) echo "PARE: rode de dentro da worktree integracao-impl"; exit 1;; esac
+cd "$TOP"
+S=.superpowers/integracao; CFG="$S/vite.config.copia-5199.mjs"; PIDF="$S/vite-5199.pid"; LOG="$S/logs/vite-5199.log"
+LOCAL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
+case "${1:-}" in
+subir)
+  if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then echo "já rodando (PID $(cat "$PIDF")) -> http://localhost:5199"; exit 0; fi
+  if lsof -nP -iTCP:5199 -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "PARE: a :5199 está ocupada por OUTRO processo (não derrubar):"; lsof -nP -iTCP:5199 -sTCP:LISTEN; exit 1
+  fi
+  curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:54321/auth/v1/health || { echo "PARE: Supabase local (:54321) fora do ar"; exit 1; }
+  t=$(PGOPTIONS='-c default_transaction_read_only=on' psql "$LOCAL" -X -At -c "SELECT to_regclass('public.integracao_produtos') IS NOT NULL")
+  [ "$t" = t ] || { echo "PARE: a frente não está na cópia — antes: INTEG_DONO_AVISADO=sim bash $S/copia.sh ida"; exit 1; }
+  nohup ./node_modules/.bin/vite dev --config "$CFG" --mode local-copia --port 5199 --strictPort > "$LOG" 2>&1 < /dev/null &
+  PID=$!; echo "$PID" > "$PIDF"
+  for _ in $(seq 1 90); do
+    if curl -fsS -o /dev/null --max-time 2 http://localhost:5199/; then
+      echo "OK: :5199 (PID $PID; log $LOG)"; grep -m1 "guarda-copia-local" "$LOG"; exit 0
+    fi
+    kill -0 "$PID" 2>/dev/null || { echo "PARE: o vite morreu ao subir:"; tail -30 "$LOG"; rm -f "$PIDF"; exit 1; }
+    sleep 1
+  done
+  echo "PARE: a :5199 não respondeu em 90 s (PID $PID) — rode 'descer' e chame o controlador"; exit 1 ;;
+descer)
+  [ -f "$PIDF" ] || { echo "sem $PIDF — nada a derrubar"; exit 0; }
+  PID="$(cat "$PIDF")"
+  kill -0 "$PID" 2>/dev/null || { echo "PID $PID já não existe"; rm -f "$PIDF"; exit 0; }
+  CMD="$(ps -p "$PID" -o command= || true)"
+  case "$CMD" in *vite.config.copia-5199.mjs*) ;; *) echo "RECUSADO: o PID $PID não é o vite da :5199: $CMD"; exit 1;; esac
+  FILHOS=$(pgrep -P "$PID" || true)                      # workerd do @cloudflare/vite-plugin
+  kill "$PID"
+  for _ in $(seq 1 15); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$PID" 2>/dev/null; then kill -9 "$PID"; fi
+  for F in $FILHOS; do kill -0 "$F" 2>/dev/null && kill "$F" 2>/dev/null; done
+  rm -f "$PIDF"
+  git status --short -- src/routeTree.gen.ts            # vazio (o plugin do router regera IGUAL ao commitado)
+  echo "== :5199 derrubado (PID $PID)" ;;
+*) echo "uso: rota-real.sh subir|descer"; exit 2 ;;
+esac
+```
+
+- [ ] **Step 3: Spec do ensaio — `tests/e2e/integracao-rota-real.spec.ts` (NÃO versionar)**
+
+```ts
+import { test, expect } from "@playwright/test";
+import { Client } from "pg";
+import { doLogin } from "./_helpers";
+// Task 20b (R3) — a rota REAL da API servida pela WORKTREE (:5199) contra a CÓPIA, ANTES do RODAR. NÃO versionar.
+// Banco: SÓ LEITURA (default_transaction_read_only), sempre a cópia :54422 (nunca tests/integration/db.ts). NUNCA selectStore.
+// A chave de teste só vive na memória deste teste (não vai a arquivo nem a log).
+const ID = process.env.E2E_INTEG_ID ?? "";
+const NOME = process.env.E2E_INTEG_NOME ?? "";
+const COPIA = "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
+test.skip(!process.env.E2E_BASE_URL?.includes("localhost:5199") || !ID || !NOME, "só na :5199 (worktree + cópia) e com o produto combinado");
+
+async function sql<T = Record<string, unknown>>(q: string, p: unknown[] = []): Promise<T[]> {
+  const c = new Client({ connectionString: COPIA, options: "-c default_transaction_read_only=on" });
+  await c.connect();
+  try { return (await c.query(q, p)).rows as T[]; } finally { await c.end(); }
+}
+const estado = async () =>
+  (await sql<{ estado: string }>(`SELECT estado FROM public.integracao_produtos WHERE modelo_id = $1`, [ID]))[0]?.estado ?? "nao_integravel";
+const tem = (j: { linhas: { produto_id: string }[] }) => j.linhas.some((l) => l.produto_id === ID);
+
+test("rota real: 401/400, teste sem integrar, normal → integrado, relê só com incluir_integrados, revogada 401", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const [cfg] = await sql<{ ok: boolean }>(`SELECT coalesce(min(bloqueio_tentativas), 10) >= 4 AS ok FROM public.integracao_config`);
+  expect(cfg.ok, "alguma loja da cópia bloqueia IP com < 4 tentativas — os 3 casos de chave errada virariam 429").toBe(true);
+  expect(await estado()).toBe("nao_integravel");
+  await doLogin(page);
+  // 1) produto integrável pela tela (texto do dono + resumo)
+  await page.goto("/integracao");
+  await page.getByLabel("Buscar").fill(NOME);
+  await page.getByRole("switch", { name: `Integrável: ${NOME}` }).click();
+  await page.getByRole("button", { name: "Tenho certeza — integrar" }).click();
+  await expect(page.getByText("1 produto integrável.")).toBeVisible({ timeout: 15000 });
+  expect(await estado()).toBe("integravel");
+  // 2) chave de teste (mostrada 1×)
+  await page.getByRole("tab", { name: "API" }).click();
+  await page.getByRole("button", { name: "Nova chave" }).click();
+  await page.getByLabel("Nome da chave").fill("Ensaio rota real");
+  await page.getByRole("button", { name: "Criar" }).click();
+  const chave = await page.getByLabel("Chave gerada").inputValue();
+  await page.getByRole("button", { name: "Concluído" }).click();
+  const url = "/api/integracao/v1/produtos";
+  const auth = { authorization: `Bearer ${chave}` };
+  // 3) erros: corpo ASCII mínimo, nunca a chave
+  const sem = await request.get(url);
+  expect(sem.status()).toBe(401);
+  expect(await sem.text()).toBe('{"erro":"chave_invalida"}');
+  expect((await request.get(url, { headers: { authorization: "Bearer wish_live_errada" } })).status()).toBe(401);
+  const lim = await request.get(`${url}?limite=0`, { headers: auth });
+  expect(lim.status()).toBe(400);
+  expect(await lim.text()).toBe('{"erro":"parametro_invalido"}');
+  // 4) modo teste: exemplos fictícios, nada integra
+  const t = await request.get(`${url}?modo=teste&limite=2`, { headers: auth });
+  expect(t.status()).toBe(200);
+  const jt = await t.json();
+  expect([jt.modo, jt.linhas[0].produto_id]).toEqual(["teste", "exemplo-0001"]);
+  expect(await estado()).toBe("integravel");
+  // 5) normal: o produto sai e vira integrado; o acesso fica no log
+  const t0 = Date.now();
+  const n = await request.get(`${url}?limite=500`, { headers: auth });
+  const parede = Date.now() - t0;
+  expect(n.status()).toBe(200);
+  expect(n.headers()["cache-control"]).toBe("no-store");
+  const jn = await n.json();
+  expect(tem(jn)).toBe(true);
+  console.log(`[rota-real] página normal: ${jn.linhas.length} linhas em ${parede} ms de parede (dev local — referência, não é o CPU do Worker)`);
+  expect(await estado()).toBe("integrado");
+  const [ac] = await sql<{ n: number }>(
+    `SELECT count(*)::int AS n FROM public.integracao_acessos WHERE status = 'ok' AND criado_em > now() - interval '15 minutes'`);
+  expect(ac.n).toBeGreaterThan(0);
+  const foto = (jn.linhas as { valores: unknown[] }[]).flatMap((l) => l.valores).flat()
+    .find((v): v is string => typeof v === "string" && /^https?:\/\/.+\/storage\/v1\/object\/sign\//.test(v));
+  if (foto) expect((await request.get(foto)).status(), "o link assinado da foto abre").toBe(200);
+  // 6) sem incluir_integrados o integrado NÃO volta; com =1 relê
+  expect(tem(await (await request.get(`${url}?limite=500`, { headers: auth })).json())).toBe(false);
+  expect(tem(await (await request.get(`${url}?limite=500&incluir_integrados=1`, { headers: auth })).json())).toBe(true);
+  // 7) revogada = 401
+  await page.getByRole("row", { name: /Ensaio rota real/ }).getByRole("button", { name: "Revogar" }).click();
+  await page.getByRole("button", { name: "Revogar chave" }).click();
+  await expect(page.getByText("Chave revogada.")).toBeVisible();
+  expect((await request.get(url, { headers: auth })).status()).toBe(401);
+});
+```
+
+- [ ] **Step 4: Ensaio (controlador) — cópia com a frente, `:5199`, produto combinado, spec**
+
+1. Painel: aviso N3 ("Vou aplicar a Integração na CÓPIA e subir um vite próprio na :5199 para ensaiar a API de verdade; :5173 e
+   :5188 não são tocados") + setup P-51 A ("vou completar na CÓPIA, só na Loja Teste, os campos do produto <nome> pela tela da
+   :5199"). Esperar o OK.
+2. Na worktree:
+   ```bash
+   INTEG_DONO_AVISADO=sim bash .superpowers/integracao/copia.sh ida
+   bash .superpowers/integracao/rota-real.sh subir
+   ```
+   Expected: `== COPIA ida OK …`; `OK: :5199 (PID …)` + a linha `[guarda-copia-local] OK: cliente e worker -> http://127.0.0.1:…`.
+   Sem essa linha ⇒ `rota-real.sh descer` e PARE.
+3. Ler na cópia (SÓ LEITURA) a loja ativa do usuário E2E (tem de ser a Loja Teste — NUNCA trocar) e escolher um produto
+   INTERNO dela "não integrável"; completar pela aba Produtos da `:5199` o que o resumo pedir (sem marcar); anotar em
+   `copia-estado.md`.
+4. Rodar o spec a partir do CHECKOUT PRINCIPAL (o `playwright.config.ts` lê o `.env` do cwd para `E2E_EMAIL`/`E2E_PASSWORD` —
+   ninguém abre esse arquivo; o `E2E_BASE_URL` do shell vence o do `.env`) com a config e o spec da worktree:
+   ```bash
+   cd "/Users/sunglee/PLM + Criação/plm-pcp"
+   E2E_BASE_URL=http://localhost:5199 E2E_INTEG_ID=<id> E2E_INTEG_NOME="<nome>" npx playwright test \
+     --config ".claude/worktrees/integracao-impl/playwright.config.ts" integracao-rota-real --workers=1 --retries=0 \
+     2>&1 | tee ".claude/worktrees/integracao-impl/.superpowers/integracao/logs/rota-real.log" | tail -20
+   ```
+   Expected: `1 passed` + a linha `[rota-real] …` (tempo de parede — referência). `test-results/`/`playwright-report/` que
+   caírem no checkout principal estão no `.gitignore` (conferir `git status --short` vazio lá).
+
+- [ ] **Step 5: Descer, cópia limpa e resultado (controlador)**
+
+```bash
+cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl"
+bash .superpowers/integracao/rota-real.sh descer
+INTEG_DONO_AVISADO=sim bash .superpowers/integracao/copia.sh volta
+git status --short                                        # vazio (os 3 arquivos novos são não versionados e ignorados/permitidos)
+```
+Expected: `== :5199 derrubado`; `== COPIA volta OK — <contagem de antes>`. Anotar em `copia-estado.md`: o que ficou gravado
+na cópia FORA das tabelas da frente (campos completados do produto — colunas de `modelos`/cadastros, que a volta não desfaz).
+Painel: "Ensaio da rota real OK (cópia limpa); CPU: 500 produtos p95 = X ms" + a D38. Só então o RODAR (Task 8 Step 8) vai ao
+dono. Defeito ⇒ ver **Produces** (G-migration de novo se for SQL).
 
 ---
 
@@ -11448,6 +11904,11 @@ contra a CÓPIA pelo `:5188`) é da Task 25.
 - Modify: `src/components/planejamento/PlanejamentoDetail.tsx` (selo, REF/SKU/preço/fotos travados, Excluir travado)
 - Modify: `src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx` (prop `travaIntegracao`: Nome, NCM, Título,
   Descrição, Peso e medidas)
+- Modify: `src/components/planejamento/planejamento-detail/PrecoTabela.tsx` (props `travaPrecoVenda?`, `travaPrecoAnterior?`)
+- Modify: `src/components/planejamento/planejamento-detail/RevendaSetores.tsx` (`PrecoRevendaBloco`: props `travaVarejo?`,
+  `travaPrecoAnterior?`; atacado LIVRE — R8/D34)
+- Modify (testes EXISTENTES, 1 linha cada — citam o texto que esta task muda): `tests/unit/planejamento-codigos.test.ts`
+  (`podeEditarSkus`), `tests/unit/planejamento-permissao-secao-fonte.test.ts` (`disabled={planBloqueado}` da revenda)
 - Test: `tests/unit/integracao-trava-tela.test.ts`
 
 **Interfaces:**
@@ -11459,6 +11920,10 @@ contra a CÓPIA pelo `:5188`) é da Task 25.
   `TEXTO_PRECO_TRAVADO`.
 - Produces (hook/componente): `useIntegracaoEstados()` (queryKey `["integracao-estado", tenantId]` — a MESMA que
   `invalidarIntegracao` invalida), `useIntegracaoEstado(modeloId)`, `<SeloIntegracao estado className?/>`.
+- Produces (props novas, opcionais, padrão `false`): `PrecoTabela` → `travaPrecoVenda`, `travaPrecoAnterior` (interno e
+  importado: cada preço trava SÓ se o campo dele estiver marcado); `PrecoRevendaBloco` → `travaVarejo` (Preço de venda marcado:
+  Preço varejo + Markup varejo) e `travaPrecoAnterior`. Preço atacado e Markup atacado ficam LIVRES (R8 do G-plano do plano;
+  D34) — e o markup atacado, com o varejo travado, reenvia o markup varejo GRAVADO (senão o RPC limparia o preço fixo travado).
 - O Sheet do Dev NÃO muda (decisão 8): lá a recusa chega pelo banco, traduzida em `erro-mensagem.ts` (Task 9).
 
 - [ ] **Step 1: Escrever o teste (falha: arquivo ausente)**
@@ -11501,11 +11966,23 @@ describe("F4 — Sheet do Planejamento espelha a trava", () => {
     expect(s).toMatch(/const refEditavel = isEdit && !devBloqueado && kanbanCard\.refVisivel && !travaIntegracao\.has\("ref"\);/);
     expect(s).toMatch(/podeEditarPlanejamento && !travaIntegracao\.has\("sku"\), \{/);
     expect(s).toMatch(/podeEditarSkus=\{podeEditarPlanejamento && !travaIntegracao\.has\("sku"\)\}/);
-    expect(s).toMatch(/podeEditarPreco=\{podeEditarPreco && !travaPreco\} markupFaixaOn/);
     expect(s).toMatch(/<fieldset disabled=\{travaIntegracao\.has\("fotos_modelo"\)\} className="contents">/);
     expect(s).toMatch(/<SeloIntegracao estado=\{estadoIntegracao\} \/>/);
     expect(s).toMatch(/variant="destructive" disabled=\{!!estadoIntegracao\}/);
     expect(s).toMatch(/travaIntegracao=\{travaIntegracao\}/);
+  });
+  it("D34/R8: preço trava SÓ o campo marcado — interno/importado por coluna; revenda: varejo + markup varejo; atacado livre", () => {
+    expect(s).not.toMatch(/\btravaPreco\b/); // nada de travar o bloco inteiro
+    expect(s).toMatch(/markupFaixaOn=\{markupFaixaOn\}\n\s+travaPrecoVenda=\{travaIntegracao\.has\("preco_venda"\)\} travaPrecoAnterior=\{travaIntegracao\.has\("preco_anterior"\)\}/);
+    expect(s).toMatch(/travaVarejo=\{travaIntegracao\.has\("preco_venda"\)\} travaPrecoAnterior=\{travaIntegracao\.has\("preco_anterior"\)\}/);
+    const t = ler("src/components/planejamento/planejamento-detail/PrecoTabela.tsx");
+    expect(t).toMatch(/\{podeEditarPreco && !travaPrecoAnterior \? \(/);
+    expect(t).toMatch(/\{podeEditarPreco && !travaPrecoVenda \? \(/);
+    const r = ler("src/components/planejamento/planejamento-detail/RevendaSetores.tsx");
+    expect(r.match(/disabled=\{planBloqueado \|\| travaVarejo\}/g)?.length).toBe(2); // Markup varejo + Preço varejo
+    expect(r.match(/disabled=\{planBloqueado\}\n/g)?.length).toBe(2); // Markup atacado + Preço atacado: LIVRES
+    expect(r).toMatch(/\{podeEditarPreco && !travaPrecoAnterior \? \(/);
+    expect(r).toMatch(/markup_varejo: travaVarejo \? \(produtoRevenda\?\.markup_varejo \?\? null\) : markupVarejoInput/);
   });
   it("Info Gerais trava Nome, NCM, Título, Descrição e medidas por coluna", () => {
     const i = ler("src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx");
@@ -11727,6 +12204,113 @@ por
                   />
 ```
 
+- [ ] **Step 5b: `PrecoTabela.tsx` e `RevendaSetores.tsx` — trava por campo (D34/R8)**
+
+`PrecoTabela.tsx` — no tipo das props, trocar
+`  podeVerCustos: boolean; podeEditarCustos: boolean; podeEditarPreco: boolean; markupFaixaOn: boolean;`
+por
+```tsx
+  podeVerCustos: boolean; podeEditarCustos: boolean; podeEditarPreco: boolean; markupFaixaOn: boolean;
+  /** Integração (F4, D34) — SÓ o preço cujo campo está marcado trava (o banco recusa; aqui só desabilita). */
+  travaPrecoVenda?: boolean; travaPrecoAnterior?: boolean;
+```
+na desestruturação, trocar
+```tsx
+  const { markupReal, precoSug, precoBase, precoDigitado, draftPrecoVenda, onPrecoVenda, podeEditarPreco,
+    precoAnterior, onPrecoAnterior,
+```
+por
+```tsx
+  const { markupReal, precoSug, precoBase, precoDigitado, draftPrecoVenda, onPrecoVenda, podeEditarPreco,
+    travaPrecoVenda = false, travaPrecoAnterior = false,
+    precoAnterior, onPrecoAnterior,
+```
+Preço anterior — trocar
+```tsx
+              {podeEditarPreco ? (
+                <span className="ml-auto inline-flex items-center justify-end gap-1">
+```
+por
+```tsx
+              {podeEditarPreco && !travaPrecoAnterior ? (
+                <span className="ml-auto inline-flex items-center justify-end gap-1">
+```
+Preço de venda — trocar
+```tsx
+              {podeEditarPreco ? (
+                <MoneyInput
+                  fixedDecimals
+                  aria-label="Preço de venda"
+```
+por
+```tsx
+              {podeEditarPreco && !travaPrecoVenda ? (
+                <MoneyInput
+                  fixedDecimals
+                  aria-label="Preço de venda"
+```
+e, na nota da linha, trocar `{!podeEditarPreco ? " · sem permissão para editar" : ""}</td>` por
+`{!podeEditarPreco ? " · sem permissão para editar" : travaPrecoVenda ? " · travado pela Integração" : ""}</td>`.
+
+`RevendaSetores.tsx` (`PrecoRevendaBloco`) — na assinatura, trocar
+`export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObra, obsMaoObra, podeEditarPreco, planBloqueado, precoAnterior, onPrecoAnterior }: {`
+por
+`export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObra, obsMaoObra, podeEditarPreco, planBloqueado, precoAnterior, onPrecoAnterior, travaVarejo = false, travaPrecoAnterior = false }: {`;
+no tipo, trocar
+```tsx
+  planBloqueado: boolean;
+}) {
+  const {
+    produtoRevenda, produtoRevendaLoading,
+```
+por
+```tsx
+  planBloqueado: boolean;
+  /** Integração (F4, D34/R8) — "Preço de venda" marcado trava o VAREJO (Preço varejo + Markup varejo); "Preço anterior"
+   *  marcado trava o anterior. Preço atacado e Markup atacado ficam LIVRES (não vão na API). O banco recusa; aqui só desabilita. */
+  travaVarejo?: boolean; travaPrecoAnterior?: boolean;
+}) {
+  const {
+    produtoRevenda, produtoRevendaLoading,
+```
+Markup atacado (LIVRE) — no `onBlur`, trocar
+`salvarMarkupsRevenda.mutate({ markup_atacado: markupAtacadoInput, markup_varejo: markupVarejoInput }); }}` na linha do
+`markupAtacadoInput !== markupAtacadoBaseRef.current` por
+`salvarMarkupsRevenda.mutate({ markup_atacado: markupAtacadoInput, markup_varejo: travaVarejo ? (produtoRevenda?.markup_varejo ?? null) : markupVarejoInput }); }}`
+(com o varejo travado, reenviar o markup varejo GRAVADO é neutro; o EFETIVO — derivado do preço fixo — faria o
+`salvar_markups_produto_acabado` limpar o `preco_varejo_fixo` travado. A linha do `onBlur` do Markup VAREJO não muda — ele fica
+desabilitado quando travado).
+Markup varejo — trocar
+```tsx
+                          // P-53 A (fix 1, I-1b): mesma trava do markup atacado acima.
+                          disabled={planBloqueado}
+```
+por
+```tsx
+                          // P-53 A (fix 1, I-1b): mesma trava do markup atacado acima + Integração (D34/R8).
+                          disabled={planBloqueado || travaVarejo}
+```
+Preço anterior — trocar
+```tsx
+                    {podeEditarPreco ? (
+                      <div className="grid gap-1 sm:col-span-2">
+```
+por
+```tsx
+                    {podeEditarPreco && !travaPrecoAnterior ? (
+                      <div className="grid gap-1 sm:col-span-2">
+```
+Preço varejo — trocar
+```tsx
+                        // P-53 A (fix 1, I-1c): mesma trava do preço atacado acima.
+                        disabled={planBloqueado}
+```
+por
+```tsx
+                        // P-53 A (fix 1, I-1c): mesma trava do preço atacado acima + Integração (D34/R8).
+                        disabled={planBloqueado || travaVarejo}
+```
+
 - [ ] **Step 6: `PlanejamentoDetail.tsx`**
 
 Depois de `import { ModeloResumoFoto } from "@/components/shared/ModeloResumoFoto";`, acrescentar:
@@ -11749,8 +12333,6 @@ por
   // trg_zz_integracao_trava); a tela só espelha — selo no cabeçalho, campos desabilitados, Excluir travado.
   const estadoIntegracao = useIntegracaoEstado(isEdit ? modeloId : null);
   const travaIntegracao = colunasTravadas(estadoIntegracao);
-  // Com qualquer um dos 2 preços travado, o bloco de preço inteiro fica só leitura (D34).
-  const travaPreco = travaIntegracao.has("preco_venda") || travaIntegracao.has("preco_anterior");
   // REF editável = a seção "Códigos" (F3.6) mostra o campo (etapa configurada) e os campos do Dev estão livres.
   const refEditavel = isEdit && !devBloqueado && kanbanCard.refVisivel && !travaIntegracao.has("ref");
 ```
@@ -11794,20 +12376,25 @@ por
 e `                podeEditarSkus={podeEditarPlanejamento}` por
 `                podeEditarSkus={podeEditarPlanejamento && !travaIntegracao.has("sku")}`.
 
-Trocar
+Preço — SÓ o campo marcado trava (D34/R8). Trocar
 `                podeVerCustos={veCustos} podeEditarCustos={podeEditarCustos} podeEditarPreco={podeEditarPreco} markupFaixaOn={markupFaixaOn}`
 por
-`                podeVerCustos={veCustos} podeEditarCustos={podeEditarCustos} podeEditarPreco={podeEditarPreco && !travaPreco} markupFaixaOn={markupFaixaOn}`.
-
-Trocar
+```tsx
+                podeVerCustos={veCustos} podeEditarCustos={podeEditarCustos} podeEditarPreco={podeEditarPreco} markupFaixaOn={markupFaixaOn}
+                travaPrecoVenda={travaIntegracao.has("preco_venda")} travaPrecoAnterior={travaIntegracao.has("preco_anterior")}
+```
+e (revenda)
 ```tsx
                 podeEditarPreco={podeEditarPreco}
                 planBloqueado={perm.planBloqueado}
+                precoAnterior={draft.preco_anterior}
 ```
 por
 ```tsx
-                podeEditarPreco={podeEditarPreco && !travaPreco}
-                planBloqueado={perm.planBloqueado || travaPreco}
+                podeEditarPreco={podeEditarPreco}
+                planBloqueado={perm.planBloqueado}
+                travaVarejo={travaIntegracao.has("preco_venda")} travaPrecoAnterior={travaIntegracao.has("preco_anterior")}
+                precoAnterior={draft.preco_anterior}
 ```
 
 Trocar
@@ -11847,25 +12434,41 @@ por
           )}
 ```
 
+- [ ] **Step 6b: 2 testes de fonte EXISTENTES que citam o texto antigo (conferidos em `338d5433`)**
+
+`tests/unit/planejamento-codigos.test.ts` — trocar
+`    expect(s).toContain("podeEditarSkus={podeEditarPlanejamento}");` por
+`    expect(s).toContain('podeEditarSkus={podeEditarPlanejamento && !travaIntegracao.has("sku")}'); // P-53 A + trava da Integração (F4)`.
+
+`tests/unit/planejamento-permissao-secao-fonte.test.ts` — trocar
+`    const usos = (REVENDA_SETORES.match(/disabled=\{planBloqueado\}/g) ?? []).length;` por
+`    const usos = (REVENDA_SETORES.match(/disabled=\{planBloqueado(?: \|\| travaVarejo)?\}/g) ?? []).length; // varejo: + trava da Integração (F4)`
+(os 4 inputs seguem travando com `planBloqueado`; o `expect(usos).toBeGreaterThanOrEqual(4)` não muda). Nenhum outro teste
+existente cita as âncoras desta task (varredura em `tests/unit` na base).
+
 - [ ] **Step 7: Rodar (PASS), gates (inclui "Dev intocado") e commit**
 
 ```bash
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
-npx vitest run --no-file-parallelism tests/unit/integracao-trava-tela.test.ts
+npx vitest run --no-file-parallelism tests/unit/integracao-trava-tela.test.ts tests/unit/planejamento-codigos.test.ts \
+  tests/unit/planejamento-permissao-secao-fonte.test.ts
 bash .superpowers/integracao/gates.sh
 git add -- src/lib/integracao/trava.ts src/hooks/useIntegracaoEstado.ts src/components/integracao/SeloIntegracao.tsx \
   src/components/planejamento/PlanejamentoDetail.tsx src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx \
-  tests/unit/integracao-trava-tela.test.ts
-git commit --only -m "feat(integracao): selo e trava no Sheet do Planejamento (REF, SKU, preço, fotos, Info Gerais, Excluir)
+  src/components/planejamento/planejamento-detail/PrecoTabela.tsx src/components/planejamento/planejamento-detail/RevendaSetores.tsx \
+  tests/unit/integracao-trava-tela.test.ts tests/unit/planejamento-codigos.test.ts tests/unit/planejamento-permissao-secao-fonte.test.ts
+git commit --only -m "feat(integracao): selo e trava no Sheet do Planejamento (REF, SKU, preço por campo, fotos, Info Gerais, Excluir)
 
 Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/lib/integracao/trava.ts src/hooks/useIntegracaoEstado.ts \
   src/components/integracao/SeloIntegracao.tsx src/components/planejamento/PlanejamentoDetail.tsx \
-  src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx tests/unit/integracao-trava-tela.test.ts
+  src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx \
+  src/components/planejamento/planejamento-detail/PrecoTabela.tsx src/components/planejamento/planejamento-detail/RevendaSetores.tsx \
+  tests/unit/integracao-trava-tela.test.ts tests/unit/planejamento-codigos.test.ts tests/unit/planejamento-permissao-secao-fonte.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (trava-tela 5); `GATES INTEGRACAO: ok` (o gate "Dev intocado" confirma que `src/components/desenvolvimento/`
+Expected: PASS (trava-tela 6 + as 2 suítes existentes inteiras); `GATES INTEGRACAO: ok` (o gate "Dev intocado" confirma que `src/components/desenvolvimento/`
 não mudou). Revisão individual (Opus + `code-reviewer`): nenhum payload do Salvar passa a mandar coluna nova; a trava é só
-`disabled`.
+`disabled` e SÓ nos campos marcados (atacado livre); o markup atacado com o varejo travado não mexe no canal varejo.
 
 ---
 
@@ -12050,31 +12653,47 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/components/
   src/routes/_authenticated/criacao.planejamento.tsx tests/unit/integracao-trava-tela.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (trava-tela 7); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): o Salvar de outro campo
+Expected: PASS (trava-tela 8); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): o Salvar de outro campo
 de um importado NÃO reenvia preço velho; o erro do gravador fixo (depois do UPDATE) mostra a mensagem certa e o retry do
 P0409 continua intacto.
 
+- [ ] **Step 6: N8 — registrar o card n2 no inventário da Camada intermediária (controlador; arquivo NÃO versionado do checkout
+  principal)**
+
+O card do Plan. Produto passa a gravar o preço do IMPORTADO na hora (como já fazia com a revenda) — é um ponto novo de gravação
+fora do Salvar. O controlador acrescenta à tabela de `/Users/sunglee/PLM + Criação/plm-pcp/.superpowers/camada-intermediaria/inventario.md`
+(logo abaixo da linha da revenda no mesmo card, se houver; senão no fim da tabela) a linha:
+
+```markdown
+| Plan. Produto (card do canvas) | Editar o preço de venda de um IMPORTADO (✓) | RPC `salvar_precos_fixo_produto_importado` (só varejo) | `src/routes/_authenticated/criacao.planejamento.tsx` (`salvarPrecoVarejoImportado`, Integração n2 — 27/set) | Gravação imediata de edição | Baixo (preço fixo; editar o markup na tela Importado destrava) | Prévia+Salvar junto do preço da revenda no mesmo card (Onda 1) | A |
+```
+
 ---
 
-### Task 23: Produto Acabado e Produto Importado — selo, campos travados e "Valor atacado/varejo" = preço FIXO no importado
+### Task 23: Produto Acabado e Produto Importado — selo, campos travados (só os marcados) e "Valor atacado/varejo" = preço FIXO no importado, gravado no SALVAR
 
 **Files:**
-- Modify: `src/components/produto-acabado/ProdutoCard.tsx` (selo; Nome, Foto, Preço varejo e Excluir travados)
-- Modify: `src/components/produto-importado/ProdutoImportadoCard.tsx` (selo; REF, Nome, Foto, preços e Excluir travados;
-  Valor atacado/varejo gravam preço FIXO no blur — D14)
-- Modify: `src/components/produto-importado/shared.ts` (draft ganha `preco_atacado_fixo`/`preco_varejo_fixo` — NÃO vão no
-  payload do `salvar_produto_importado`)
-- Modify: `src/components/produto-importado/ProdutoImportadoSheet.tsx` (lê os 2 fixos da linha; "Limpar card" limpa também
-  os fixos)
+- Modify: `src/components/produto-acabado/ProdutoCard.tsx` (selo; Nome, Foto, Preço varejo + Markup varejo e Excluir travados;
+  atacado LIVRE — R8/D34)
+- Modify: `src/components/produto-importado/ProdutoImportadoCard.tsx` (selo; REF, Nome, Foto, Valor varejo + Markup varejo e
+  Excluir travados; "Valor atacado/varejo" = rascunho do preço FIXO — grava no SALVAR da tela, D14/R1)
+- Modify: `src/components/produto-importado/shared.ts` (draft ganha `preco_atacado_fixo`/`preco_varejo_fixo`, que VÃO no
+  payload do `salvar_produto_importado` — `montarPayload`)
+- Modify: `src/components/produto-importado/ProdutoImportadoSheet.tsx` (lê os 2 fixos da linha; rótulos do conflito; "Limpar
+  card" limpa também os fixos — D35)
 - Test: bloco novo em `tests/unit/integracao-trava-tela.test.ts`
 
 **Interfaces:**
 - Consumes: Task 21 (`useIntegracaoEstado`, `colunasTravadas`, `textoExcluirTravado`, `SeloIntegracao`); Task 5
-  (`salvar_precos_fixo_produto_importado` — fixar um canal LIMPA o markup dele; `null` destrava; `_salvar_produto_importado_core`
-  só limpa o fixo quando vem markup não-nulo — `TRECHO_IMP_FIXO`).
-- Produces: `ProdutoImportadoDraft.preco_atacado_fixo/preco_varejo_fixo: number | null`; a tela Importado mostra/edita o
-  preço EXATO (fixo, senão o derivado do markup) e grava na hora pelo gravador fixo (padrão do `ProdutoCard` da revenda).
-  Espelho sem `modelo_id` (sem card no Planejamento) = sem selo (a integração é por modelo).
+  (`_salvar_produto_importado_core` aceita `preco_atacado_fixo`/`preco_varejo_fixo` no `_dados`: fixo = preço exato e ZERA o
+  markup do canal; sem fixo, markup não-nulo LIMPA o fixo; sem os dois, o fixo fica; fixo ≤ 0 = P0001 — tudo na MESMA
+  transação do `_rev_base` do wrapper `salvar_produto_importado`, então P0409 não grava nada; `salvar_precos_fixo_produto_importado`
+  só no "Limpar card" — D35, ação confirmada e imediata).
+- Produces: `ProdutoImportadoDraft.preco_atacado_fixo/preco_varejo_fixo: number | null` (entram no `chaveDirty` → dirty,
+  guarda de saída e merge 3-vias por campo como os demais); a tela Importado mostra/edita o preço EXATO (fixo, senão o derivado
+  do markup) e NADA grava antes do Salvar (sem RPC no blur — some o risco de rev/P0409 do Salvar seguinte). `data-colab-path`
+  `card:<id>:preco-atacado-fixo` / `card:<id>:preco-varejo-fixo` (E2E da Task 25). Trava (D34): "Preço de venda" marcado trava
+  Valor/Preço varejo + Markup varejo; atacado e markup atacado LIVRES. Espelho sem `modelo_id` = sem selo.
 
 - [ ] **Step 1: Escrever o teste (falha)**
 
@@ -12082,23 +12701,27 @@ Acrescentar ao FIM de `tests/unit/integracao-trava-tela.test.ts`:
 
 ```ts
 describe("F4 — Produto Acabado e Importado", () => {
-  it("PA: selo + Nome/Foto/Preço varejo/Excluir travados", () => {
+  it("PA: selo + Nome/Foto/Excluir travados; do preço, SÓ o varejo (preço + markup) — atacado livre (D34/R8)", () => {
     const s = ler("src/components/produto-acabado/ProdutoCard.tsx");
     expect(s).toMatch(/const estadoIntegracao = useIntegracaoEstado\(produto\.modelo_id\);/);
     expect(s).toMatch(/disabled=\{identidadeTravada \|\| travaIntegracao\.has\("nome"\)\}/);
     expect(s).toMatch(/disabled=\{enviandoFoto \|\| travaIntegracao\.has\("fotos_modelo"\)\}/);
-    expect(s).toMatch(/disabled=\{travaIntegracao\.has\("preco_venda"\)\}/);
+    expect(s.match(/disabled=\{travaIntegracao\.has\("preco_venda"\)\}/g)?.length).toBe(2); // Markup varejo + Preço varejo
+    expect(s).toMatch(/data-colab-path=\{`card:\$\{produto\.id\}:markup-var`\}\n\s+disabled=\{travaIntegracao\.has\("preco_venda"\)\}/);
     expect(s).toMatch(/<SeloIntegracao estado=\{estadoIntegracao\}/);
   });
-  it("PI: preço FIXO no blur (gravador do importado) e trava", () => {
+  it("PI: Valor atacado/varejo = rascunho do preço FIXO, gravado no SALVAR (D14/R1); trava só o varejo marcado (R8)", () => {
     const s = ler("src/components/produto-importado/ProdutoImportadoCard.tsx");
-    expect(s).toMatch(/rpc\("salvar_precos_fixo_produto_importado" as any/);
-    expect(s).toMatch(/onBlur=\{\(\) => gravarPrecoFixo\("varejo", precoVarejoTexto\)\}/);
-    expect(s).toMatch(/disabled=\{!draft\.id \|\| draft\.id\.startsWith\("novo-"\) \|\| salvarPrecoFixo\.isPending \|\| travaIntegracao\.has\("preco_venda"\)\}/);
+    expect(s).not.toMatch(/salvar_precos_fixo_produto_importado/); // nada grava no blur
+    expect(s).toMatch(/data-colab-path=\{cp\("preco-varejo-fixo"\)\}/);
+    expect(s).toMatch(/onChange\(n > 0 \? \{ preco_varejo_fixo: n, markup_varejo: null \} : \{ preco_varejo_fixo: null \}\)/);
+    expect(s).toMatch(/\{ markup_varejo: Number\(e\.target\.value\), preco_varejo_fixo: null \}/);
+    expect(s.match(/disabled=\{travaIntegracao\.has\("preco_venda"\)\}/g)?.length).toBe(2); // Markup varejo + Valor varejo
     expect(s).toMatch(/disabled=\{travaIntegracao\.has\("ref"\)\}/);
     const sh = ler("src/components/produto-importado/shared.ts");
     expect(sh).toMatch(/preco_varejo_fixo: number \| null;/);
-    expect(sh.slice(sh.indexOf("export function montarPayload"))).not.toMatch(/preco_varejo_fixo/); // não vai no payload
+    expect(sh.slice(sh.indexOf("export function montarPayload"))).toMatch(/preco_varejo_fixo: draft\.preco_varejo_fixo \?\? null,/);
+    expect(ler("src/components/produto-importado/ProdutoImportadoSheet.tsx")).toMatch(/preco_varejo_fixo: "Valor varejo"/);
   });
 });
 ```
@@ -12123,8 +12746,9 @@ import { colunasTravadas, textoExcluirTravado } from "@/lib/integracao/trava";
 Trocar `  const identidadeTravada = temOc;` por:
 ```tsx
   const identidadeTravada = temOc;
-  // Integração (F4): produto integrável/integrado — Nome, Foto e Preço varejo marcados ficam travados e o Excluir some
-  // (o banco recusa: trg_zz_integracao_trava em produtos_acabados; a tela só espelha). Sem card no Planejamento = sem trava.
+  // Integração (F4): produto integrável/integrado — Nome, Foto e o VAREJO (preço + markup) travam quando o campo está marcado,
+  // e o Excluir some (o banco recusa: trg_zz_integracao_trava em produtos_acabados; a tela só espelha). Atacado fica livre
+  // (D34/R8). Sem card no Planejamento = sem trava.
   const estadoIntegracao = useIntegracaoEstado(produto.modelo_id);
   const travaIntegracao = colunasTravadas(estadoIntegracao);
 ```
@@ -12143,7 +12767,14 @@ por
 Trocar `className="flex-1" disabled={identidadeTravada} value={produto.nome}` por
 `className="flex-1" disabled={identidadeTravada || travaIntegracao.has("nome")} value={produto.nome}`.
 
-Trocar `                            value={precoVarejoLive ?? ""}` por
+Markup varejo — trocar `                            data-colab-path={`card:${produto.id}:markup-var`}` por
+```tsx
+                            data-colab-path={`card:${produto.id}:markup-var`}
+                            disabled={travaIntegracao.has("preco_venda")}
+```
+(o `onBlur` do Markup ATACADO já reenvia o markup varejo GRAVADO — `produto.markup_varejo` —, neutro para o canal travado).
+
+Preço varejo — trocar `                            value={precoVarejoLive ?? ""}` por
 ```tsx
                             value={precoVarejoLive ?? ""}
                             disabled={travaIntegracao.has("preco_venda")}
@@ -12172,8 +12803,8 @@ por
 por
 ```ts
   markup_varejo: number | null;
-  /** D14 (Integração): preço FIXO exato por canal (null = deriva do markup). Grava SÓ por salvar_precos_fixo_produto_importado
-   *  (na hora, no blur do "Valor atacado/varejo") — NÃO vai no payload do salvar_produto_importado (montarPayload). */
+  /** D14/R1 (Integração): preço FIXO exato por canal (null = deriva do markup). VAI no payload do salvar_produto_importado
+   *  (montarPayload) e grava no SALVAR da tela, na transação do _rev_base — nada grava antes do Salvar. */
   preco_atacado_fixo: number | null;
   preco_varejo_fixo: number | null;
   variantes: VarianteImportadoDraft[];
@@ -12190,7 +12821,7 @@ por
     preco_varejo_fixo: null,
     variantes: [{ ordem: 1, cor_id: null, cor_apelido_id: null, peso: 1, qtd: 0, _touched: false }],
 ```
-e (em `chaveDirty`)
+(em `chaveDirty`)
 ```ts
     markup_varejo: d.markup_varejo,
     variantes: d.variantes,
@@ -12202,13 +12833,27 @@ por
     preco_varejo_fixo: d.preco_varejo_fixo,
     variantes: d.variantes,
 ```
+(em `montarPayload`)
+```ts
+    markup_varejo: draft.markup_varejo || null,
+  };
+```
+por
+```ts
+    markup_varejo: draft.markup_varejo || null,
+    // D14/R1 (Integração): preço FIXO exato por canal — o _salvar_produto_importado_core grava NESTA transação (a do _rev_base):
+    // fixo zera o markup do canal; sem fixo, markup não-nulo limpa o fixo; sem os dois, o fixo fica.
+    preco_atacado_fixo: draft.preco_atacado_fixo ?? null,
+    preco_varejo_fixo: draft.preco_varejo_fixo ?? null,
+  };
+```
 e trocar `export function precosDoDraft(draft: ProdutoImportadoDraft, resultado?: ResultadoLanded): { atacado: number; varejo: number } {`
 + as 2 linhas do corpo por:
 ```ts
 export function precosDoDraft(draft: ProdutoImportadoDraft, resultado?: ResultadoLanded): { atacado: number; varejo: number } {
   const unitarioBrl = (resultado ?? custoDoDraft(draft)).unitarioBrl;
   const c = cadeiaMarkup(unitarioBrl, draft.markup_atacado ?? 0, draft.markup_varejo ?? 0);
-  // D14: o preço FIXO manda ("última edição manda" — mesma regra do recálculo do servidor).
+  // D14: o preço FIXO manda ("última edição manda" — mesma regra do servidor).
   return { atacado: draft.preco_atacado_fixo ?? c.atacado, varejo: draft.preco_varejo_fixo ?? c.varejo };
 ```
 
@@ -12230,6 +12875,12 @@ em `draftDeRow`, trocar `    markup_varejo: r.markup_varejo,` por
     preco_atacado_fixo: r.preco_atacado_fixo != null ? Number(r.preco_atacado_fixo) : null,
     preco_varejo_fixo: r.preco_varejo_fixo != null ? Number(r.preco_varejo_fixo) : null,
 ```
+em `ROTULO_CAMPO_PI`, trocar
+`  cotacao_final: "Cotação final", markup_atacado: "Markup Atacado", markup_varejo: "Markup Varejo",` por
+```ts
+  cotacao_final: "Cotação final", markup_atacado: "Markup Atacado", markup_varejo: "Markup Varejo",
+  preco_atacado_fixo: "Valor atacado", preco_varejo_fixo: "Valor varejo",
+```
 e, no `limparMut.mutationFn`, trocar
 ```ts
         const { error } = await supabase.rpc("limpar_produto_importado" as any, { _produto_id: d.id });
@@ -12239,7 +12890,7 @@ por
 ```ts
         const { error } = await supabase.rpc("limpar_produto_importado" as any, { _produto_id: d.id });
         if (error) throw error;
-        // D14: "Limpar card" também tira o preço FIXO (os 2 canais) — senão o preço antigo sobreviveria ao card limpo.
+        // D35: "Limpar card" (ação confirmada, imediata) também tira o preço FIXO dos 2 canais — senão ele sobreviveria.
         const { error: fixoErr } = await supabase.rpc("salvar_precos_fixo_produto_importado" as any, {
           _produto_id: d.id, _tocar_atacado: true, _preco_atacado_fixo: null, _tocar_varejo: true, _preco_varejo_fixo: null,
         });
@@ -12248,9 +12899,7 @@ por
 
 - [ ] **Step 5: `src/components/produto-importado/ProdutoImportadoCard.tsx`**
 
-Trocar `import { useMemo, useRef, useState } from "react";` por `import { useEffect, useMemo, useRef, useState } from "react";`,
-`import { useMutation } from "@tanstack/react-query";` por `import { useMutation, useQueryClient } from "@tanstack/react-query";`
-e acrescentar:
+Acrescentar os imports:
 ```tsx
 import { SeloIntegracao } from "@/components/integracao/SeloIntegracao";
 import { useIntegracaoEstado } from "@/hooks/useIntegracaoEstado";
@@ -12266,47 +12915,17 @@ Trocar
 ```
 por
 ```tsx
-  const precos = useMemo(
-    () => cadeiaMarkup(baseImp, draft.markup_atacado ?? 0, draft.markup_varejo ?? 0),
-    [baseImp, draft.markup_atacado, draft.markup_varejo],
-  );
-  // Integração (F4): REF, Nome, Foto e preço marcados travam no produto integrável/integrado (o banco recusa — §8).
+  const precos = useMemo(() => {
+    const c = cadeiaMarkup(baseImp, draft.markup_atacado ?? 0, draft.markup_varejo ?? 0);
+    // D14/R1: o preço FIXO manda ("última edição manda" — mesma regra do servidor e do precosDoDraft).
+    return { ...c, atacado: draft.preco_atacado_fixo ?? c.atacado, varejo: draft.preco_varejo_fixo ?? c.varejo };
+  }, [baseImp, draft.markup_atacado, draft.markup_varejo, draft.preco_atacado_fixo, draft.preco_varejo_fixo]);
+  // Integração (F4): REF, Nome, Foto e o VAREJO (valor + markup) travam quando o campo está marcado; atacado LIVRE (D34/R8).
+  // O banco recusa (§8); a tela só espelha.
   const estadoIntegracao = useIntegracaoEstado(draft.modelo_id);
   const travaIntegracao = colunasTravadas(estadoIntegracao);
-  // D14 (n1/n2): "Valor atacado/varejo" = preço FIXO exato (salvar_precos_fixo_produto_importado — espelho do ProdutoCard da
-  // revenda, "última edição manda"): grava NA HORA no blur; fixar LIMPA o markup do canal; vazio = destrava (volta ao markup).
-  const qc = useQueryClient();
-  const precoAtacadoExib = draft.preco_atacado_fixo ?? (precos.atacado > 0 ? precos.atacado : null);
-  const precoVarejoExib = draft.preco_varejo_fixo ?? (precos.varejo > 0 ? precos.varejo : null);
-  const [precoAtacadoTexto, setPrecoAtacadoTexto] = useState<string>(precoAtacadoExib != null ? String(precoAtacadoExib) : "");
-  const [precoVarejoTexto, setPrecoVarejoTexto] = useState<string>(precoVarejoExib != null ? String(precoVarejoExib) : "");
-  useEffect(() => { setPrecoAtacadoTexto(precoAtacadoExib != null ? String(precoAtacadoExib) : ""); }, [precoAtacadoExib]);
-  useEffect(() => { setPrecoVarejoTexto(precoVarejoExib != null ? String(precoVarejoExib) : ""); }, [precoVarejoExib]);
-  const salvarPrecoFixo = useMutation({
-    mutationFn: async (p: { canal: "atacado" | "varejo"; valor: number | null }) => {
-      const { error } = await supabase.rpc("salvar_precos_fixo_produto_importado" as any, {
-        _produto_id: draft.id,
-        _tocar_atacado: p.canal === "atacado", _preco_atacado_fixo: p.canal === "atacado" ? p.valor : null,
-        _tocar_varejo: p.canal === "varejo", _preco_varejo_fixo: p.canal === "varejo" ? p.valor : null,
-      });
-      if (error) throw error;
-    },
-    onSuccess: (_d, p) => {
-      if (p.canal === "atacado") onChange(p.valor == null ? { preco_atacado_fixo: null } : { preco_atacado_fixo: p.valor, markup_atacado: null });
-      else onChange(p.valor == null ? { preco_varejo_fixo: null } : { preco_varejo_fixo: p.valor, markup_varejo: null });
-      for (const k of ["produtos-importados", "modelos-planejamento", "modelo", "plan-custo-unit"]) void qc.invalidateQueries({ queryKey: [k] });
-    },
-    onError: (e: any) => toast.error(mensagemErro(e, "Não foi possível salvar o preço.")),
-  });
-  const gravarPrecoFixo = (canal: "atacado" | "varejo", texto: string) => {
-    const n = Number(texto) || 0;
-    const valor = n > 0 ? n : null;
-    const atual = canal === "atacado" ? precoAtacadoExib : precoVarejoExib;
-    if (valor === atual) return;
-    salvarPrecoFixo.mutate({ canal, valor });
-  };
-  const precoBloqueado = !draft.id || draft.id.startsWith("novo-") || salvarPrecoFixo.isPending;
 ```
+(o `pillValores`, logo abaixo, passa a mostrar o preço fixo sem mudança própria — lê `precos.varejo`).
 
 Trocar `          <div className="truncate text-[13px] font-semibold leading-tight">{draft.nome || "Sem nome"}</div>` por
 ```tsx
@@ -12327,8 +12946,35 @@ Trocar `                        data-colab-path={cp("ref")}` por
 e `<Input className="flex-1" data-colab-path={cp("nome")} value={draft.nome} onChange={(e) => onChange({ nome: e.target.value })} />` por
 `<Input className="flex-1" data-colab-path={cp("nome")} disabled={travaIntegracao.has("nome")} value={draft.nome} onChange={(e) => onChange({ nome: e.target.value })} />`.
 
-Trocar o bloco dos 2 preços
+Markups — trocar
 ```tsx
+                          value={draft.markup_atacado ?? 0}
+                          onChange={(e) => onChange({ markup_atacado: Number(e.target.value) > 0 ? Number(e.target.value) : null })}
+```
+por
+```tsx
+                          value={draft.markup_atacado ?? 0}
+                          // D14/R1: markup digitado LIMPA o preço fixo do canal ("última edição manda") — grava no Salvar.
+                          onChange={(e) => onChange(Number(e.target.value) > 0 ? { markup_atacado: Number(e.target.value), preco_atacado_fixo: null } : { markup_atacado: null })}
+```
+e
+```tsx
+                          value={draft.markup_varejo ?? 0}
+                          onChange={(e) => onChange({ markup_varejo: Number(e.target.value) > 0 ? Number(e.target.value) : null })}
+```
+por
+```tsx
+                          value={draft.markup_varejo ?? 0}
+                          disabled={travaIntegracao.has("preco_venda")}
+                          onChange={(e) => onChange(Number(e.target.value) > 0 ? { markup_varejo: Number(e.target.value), preco_varejo_fixo: null } : { markup_varejo: null })}
+```
+
+Trocar o comentário + o bloco dos 2 preços
+```tsx
+                  {/* Preços EDITÁVEIS (caminho inverso): digitar o preço devolve o markup
+                      (markup = preço ÷ custo landed). Atacado e varejo independentes. O banco só
+                      persiste markup (preço é derivado); grava o markup no draft. base=0 → não grava. */}
+                  <div className="mt-2 grid grid-cols-2 gap-3">
                     <div className="flex items-center gap-3">
                       <Label className="w-[120px] shrink-0 text-sm">Valor atacado</Label>
                       <MoneyInput
@@ -12355,21 +13001,27 @@ Trocar o bloco dos 2 preços
                         }}
                       />
                     </div>
+                  </div>
 ```
 por
 ```tsx
+                  {/* Preços EDITÁVEIS = preço FIXO exato (D14/R1, espelho da revenda — fim do "298 → 297,84"): digitar vira
+                      rascunho do fixo do canal e LIMPA o markup dele; grava no SALVAR da tela (salvar_produto_importado, na
+                      transação do _rev_base). Vazio (e markup vazio) = nada muda no banco; para voltar ao markup, digite o
+                      markup. Funciona com base 0. */}
+                  <div className="mt-2 grid grid-cols-2 gap-3">
                     <div className="flex items-center gap-3">
                       <Label className="w-[120px] shrink-0 text-sm">Valor atacado</Label>
                       <MoneyInput
                         className="flex-1"
                         fixedDecimals
-                        value={precoAtacadoTexto}
+                        data-colab-path={cp("preco-atacado-fixo")}
+                        value={precos.atacado > 0 ? precos.atacado : ""}
                         placeholder="0,00"
-                        title={precoBloqueado ? "Salve o produto antes de definir o preço." : undefined}
-                        disabled={precoBloqueado}
-                        onChange={(e) => setPrecoAtacadoTexto(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                        onBlur={() => gravarPrecoFixo("atacado", precoAtacadoTexto)}
+                        onChange={(e) => {
+                          const n = Number(e.target.value) || 0;
+                          onChange(n > 0 ? { preco_atacado_fixo: n, markup_atacado: null } : { preco_atacado_fixo: null });
+                        }}
                       />
                     </div>
                     <div className="flex items-center gap-3">
@@ -12377,18 +13029,20 @@ por
                       <MoneyInput
                         className="flex-1"
                         fixedDecimals
-                        value={precoVarejoTexto}
+                        data-colab-path={cp("preco-varejo-fixo")}
+                        value={precos.varejo > 0 ? precos.varejo : ""}
                         placeholder="0,00"
-                        title={precoBloqueado ? "Salve o produto antes de definir o preço." : undefined}
-                        disabled={!draft.id || draft.id.startsWith("novo-") || salvarPrecoFixo.isPending || travaIntegracao.has("preco_venda")}
-                        onChange={(e) => setPrecoVarejoTexto(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                        onBlur={() => gravarPrecoFixo("varejo", precoVarejoTexto)}
+                        disabled={travaIntegracao.has("preco_venda")}
+                        onChange={(e) => {
+                          const n = Number(e.target.value) || 0;
+                          onChange(n > 0 ? { preco_varejo_fixo: n, markup_varejo: null } : { preco_varejo_fixo: null });
+                        }}
                       />
                     </div>
+                  </div>
 ```
-(e, no comentário logo acima — "Preços EDITÁVEIS (caminho inverso)…" —, trocar o texto por "Preços EDITÁVEIS = preço FIXO exato (D14):
-grava na hora pelo gravador do importado; fixar limpa o markup do canal; vazio volta a derivar do markup.").
+Tirar o import `import { markupDePreco } from "@/lib/preco-revenda";` (as 2 chamadas eram só nesse bloco — conferido na
+base `338d5433`; sem isso o lint/tsc acusa import sem uso).
 
 Trocar
 ```tsx
@@ -12411,16 +13065,17 @@ npx vitest run --no-file-parallelism tests/unit/integracao-trava-tela.test.ts
 bash .superpowers/integracao/gates.sh
 git add -- src/components/produto-acabado/ProdutoCard.tsx src/components/produto-importado/ProdutoImportadoCard.tsx \
   src/components/produto-importado/shared.ts src/components/produto-importado/ProdutoImportadoSheet.tsx tests/unit/integracao-trava-tela.test.ts
-git commit --only -m "feat(integracao): selo e trava no Produto Acabado/Importado; Valor atacado/varejo do importado = preço fixo exato (D14)
+git commit --only -m "feat(integracao): selo e trava (só campos marcados) no Produto Acabado/Importado; Valor do importado = preço fixo no Salvar (D14/R1)
 
 Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/components/produto-acabado/ProdutoCard.tsx \
   src/components/produto-importado/ProdutoImportadoCard.tsx src/components/produto-importado/shared.ts \
   src/components/produto-importado/ProdutoImportadoSheet.tsx tests/unit/integracao-trava-tela.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (trava-tela 9); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): o preço digitado no
-Importado não vira mais "298 → 297,84"; o Salvar do Sheet do Importado depois do blur NÃO apaga o fixo (manda markup null);
-editar o markup continua limpando o fixo (TRECHO_IMP_FIXO).
+Expected: PASS (trava-tela 10); `GATES INTEGRACAO: ok`. Revisão individual (Opus + `code-reviewer`): o preço digitado no
+Importado não vira mais "298 → 297,84"; NADA grava antes do Salvar (sem RPC no blur); o Salvar com `_rev_base` velho é P0409
+sem gravar o preço; editar o markup limpa o fixo; o merge 3-vias trata os 2 fixos como campos (rótulos "Valor atacado/varejo");
+atacado livre com o varejo travado.
 
 ---
 
@@ -12532,22 +13187,23 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- src/components/
   src/components/plan-tecido/CustoSection.tsx tests/unit/integracao-trava-tela.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (trava-tela 10); `GATES INTEGRACAO: ok`.
+Expected: PASS (trava-tela 11); `GATES INTEGRACAO: ok`.
 
 ---
 
 # FASE 5 — QA, docs e portões finais
 
-### Task 25: G-commit, juntar + cópia, QA na CÓPIA (`:5188`), mobile, CLAUDE.md, G-deploy *(controlador + guardião + dono)*
+### Task 25: G-commit, juntar + cópia, QA na CÓPIA (`:5188`) com os 5 casos do R7, P-87 no celular, CLAUDE.md, G-deploy *(controlador + guardião + dono)*
 
 **Files:**
 - Modify: `CLAUDE.md` (invariante #14 — Integração + API)
 - Create (NÃO versionar; está no `permitidos.txt` só para o `gates.sh` não barrar correção pós-QA): `tests/e2e/integracao-qa.spec.ts`
 
 **Interfaces:**
-- Consumes: Tasks 1–24 commitadas; `== IDA OK` + `ref-volta-f1` OK do dono (Task 8, RODAR); `copia.sh` (Task 8).
-- Produces: branch juntada na `feature/plan-tecido-a1`; cópia COM a frente; QA verde NA CÓPIA; mobile medido; CLAUDE.md e
-  memória em dia; G-deploy.
+- Consumes: Tasks 1–24 + 20b commitadas; ensaio da rota real verde (Task 20b); `== IDA OK` + `ref-volta-f1` OK do dono (Task 8,
+  RODAR); `copia.sh` (Task 8).
+- Produces: branch `integracao/impl` juntada na `feature/plan-tecido-a1`; cópia COM a frente; QA verde NA CÓPIA (inclui os 5
+  casos do R7 e o P-87); mobile medido (aviso + selos); CLAUDE.md e memória em dia; G-deploy.
 
 - [ ] **Step 1: CLAUDE.md — invariante #14**
 
@@ -12564,12 +13220,16 @@ Em `CLAUDE.md`, depois do fim do item 13 da seção "Invariantes a preservar", a
     desfazer SÓ super admin, com motivo). **Trava no BANCO** (`trg_zz_integracao_trava*`, últimos na ordem alfabética; CONSTRAINT
     TRIGGER adiado nas variantes do espelho): produto integrável/integrado não muda os campos marcados + SEMPRE `tamanho_tipo`,
     SKUs, o conjunto de cores do espelho e a exclusão — recusa `42501 integracao_travado: <campo>` (ASCII, traduzida em
-    `erro-mensagem.ts`). As telas só ESPELHAM (selo "Integrável/Integrado em dd/mm — travado" + disabled — Sheet do
-    Planejamento, card do Plan. Produto, Produto Acabado/Importado, Plan. Tecido; o Sheet do Dev NÃO muda, recebe a recusa).
+    `erro-mensagem.ts`). As telas só ESPELHAM, SÓ nos campos marcados (selo "Integrável/Integrado em dd/mm — travado" +
+    disabled — Sheet do Planejamento, card do Plan. Produto, Produto Acabado/Importado, Plan. Tecido; preço: o VAREJO trava,
+    o atacado fica livre; o Sheet do Dev NÃO muda, recebe a recusa). Celular: a tela Integração NÃO existe (P-87 — aviso
+    "A Integração é usada no computador"; item escondido no menu); os selos das outras telas valem.
     **Mão dupla:** a aba Produtos edita as MESMAS colunas do card (staging + `integracao_salvar` com `rev`/P0409 + merge 3-vias);
     nome/REF sincronizam `modelos ↔ produtos_*` por gatilho (renomear no Sheet um comprado com OC renomeia também na tela
-    PA/PI). **Preço do importado = preço FIXO** (`salvar_precos_fixo_produto_importado`, espelho do da revenda; editar o markup
-    limpa o fixo). 7 tabelas `integracao_*` com RLS SEM policy + `REVOKE ALL` (só RPC DEFINER lê). `reset_loja` apaga a integração
+    PA/PI; P-88 A — a REF do espelho só chega ao card ANTES do envio à Explosão). **Preço do importado = preço FIXO**: na tela
+    Importado grava no SALVAR (`_salvar_produto_importado_core` aceita `preco_*_fixo`, na transação do `_rev_base`); Sheet,
+    card do Plan. Produto e `integracao_salvar` usam `salvar_precos_fixo_produto_importado` (espelho do da revenda); editar o
+    markup limpa o fixo. 7 tabelas `integracao_*` com RLS SEM policy + `REVOKE ALL` (só RPC DEFINER lê). `reset_loja` apaga a integração
     da loja (o segredo HMAC é global). Volta de emergência: `.superpowers/integracao/mig/volta-producao.sh` (APAGA config, chaves,
     acessos, log e espelho).
 ```
@@ -12584,10 +13244,10 @@ Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- CLAUDE.md
 
 - [ ] **Step 2: G-commit (guardião) — antes de juntar**
 
-O guardião confere: `git log feature/plan-tecido-a1..integracao/construcao` só com commits desta frente; `gates.sh` verde; Dev
+O guardião confere: `git log feature/plan-tecido-a1..integracao/impl` só com commits desta frente; `gates.sh` verde; Dev
 intocado; os 12 SQL = `md5-sql-congelado.txt` (Task 7); `== IDA OK` + `ref-volta-f1` OK no log do dono
 (`.superpowers/integracao/logs/prod-ida.log`, `prod-ref-volta-f1.log`); `tests/e2e/integracao-qa.spec.ts` NÃO versionado;
-nenhuma outra frente sobreposta (`git diff --name-only feature/plan-tecido-a1...integracao/construcao` contra as branches
+nenhuma outra frente sobreposta (`git diff --name-only feature/plan-tecido-a1...integracao/impl` contra as branches
 vivas das outras frentes). BLOQUEIA ⇒ parar.
 
 - [ ] **Step 3: Juntar na principal + a frente na cópia — o MESMO passo (o dono dá o OK no painel)**
@@ -12601,11 +13261,11 @@ pela tela Integração no :5173. Pode juntar?" e ESPERA o "pode juntar". Depois 
 ```bash
 cd "/Users/sunglee/PLM + Criação/plm-pcp"                 # checkout principal (branch feature/plan-tecido-a1)
 git status --short                                         # vazio (se não estiver, PARE)
-git merge --ff-only integracao/construcao && git log --oneline -3
-cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao"
+git merge --ff-only integracao/impl && git log --oneline -3
+cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl"
 INTEG_DONO_AVISADO=sim bash .superpowers/integracao/copia.sh ida
 ```
-Expected: ff sem conflito; `== CÓPIA: ida OK (<antes> → <antes + 46|+13>)`. Não-ff (outra frente entrou antes) ⇒ na
+Expected: ff sem conflito; `== COPIA ida OK — <contagem>` (= a de antes + 46|+13). Não-ff (outra frente entrou antes) ⇒ na
 WORKTREE `git merge --no-ff --no-edit feature/plan-tecido-a1` (sem stash), `gates.sh`, G-commit de novo, e só então o ff.
 
 - [ ] **Step 4: Preparação da QA NA CÓPIA (controlador — nunca o executor; "QA não semeia banco")**
@@ -12617,6 +13277,11 @@ WORKTREE `git merge --no-ff --no-edit feature/plan-tecido-a1` (sem stash), `gate
 - Publicar no painel o setup (gravação NA CÓPIA — P-51 A): "Vou completar na CÓPIA (:5188), só na Loja Teste, os campos do
   produto <nome> (pela aba Integração) para a QA de integrar/voltar. Produção não é tocada."; completar pela tela do `:5188`
   e anotar em `.superpowers/integracao/copia-estado.md` o que gravou.
+- R7 (mesmo aviso P-51 A): escolher na Loja Teste, SÓ LEITURA, 1 IMPORTADO (com Produto Importado criado, 1 linha de M.O. NÃO
+  aprovada e os campos que o resumo pede completos — completar pela tela do `:5188` se faltar) e 1 REVENDA (Produto Acabado);
+  anotar nome e `modelo_id` de cada um e os preços/nome de ANTES em `copia-estado.md` (os casos gravam preço, M.O. e nome NA
+  CÓPIA). Conferir que o card do importado aparece no canvas do Plan. Produto com os filtros atuais do usuário E2E (senão,
+  ajustar o filtro pela tela e anotar).
 - A rota da API no `:5188` usa o Supabase LOCAL (`banco-local/app-teste/.dev.vars` — o controlador NÃO abre esse arquivo).
   Se o curl do Step 5 der `{"erro":"erro_interno"}` em toda chamada, é falta de variável do servidor no app de teste: PARE e
   avise o dono no painel (não editar `subir-app-5188.sh`).
@@ -12624,19 +13289,20 @@ WORKTREE `git merge --no-ff --no-edit feature/plan-tecido-a1` (sem stash), `gate
 - [ ] **Step 5: QA — `tests/e2e/integracao-qa.spec.ts` (NÃO versionar) com `E2E_BASE_URL=http://localhost:5188`**
 
 ```ts
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { Client } from "pg";
 import { doLogin } from "./_helpers";
 // Integração + API — QA na CÓPIA (:5188, P-51 A). O :5173 grava em PRODUÇÃO e NÃO roda este arquivo. NUNCA selectStore.
+// Banco: SÓ LEITURA (default_transaction_read_only), sempre a cópia :54422 — nunca tests/integration/db.ts.
 const ID = process.env.E2E_INTEG_ID ?? "";
 const NOME = process.env.E2E_INTEG_NOME ?? "";
 test.skip(!process.env.E2E_BASE_URL?.includes("localhost:5188") || !ID || !NOME, "só no :5188 (cópia) e com o produto combinado");
 
-async function abrirProdutos(page: Page) {
+async function abrirProdutos(page: Page, nome = NOME) {
   await page.goto("/integracao");
   await expect(page.getByRole("tab", { name: "Produtos" })).toHaveAttribute("data-state", "active");
-  await page.getByLabel("Buscar").fill(NOME);
-  // consulta por PAPEL ignora o que está escondido (cartões do celular no desktop e vice-versa)
-  await expect(page.getByRole("switch", { name: `Integrável: ${NOME}` })).toBeVisible({ timeout: 15000 });
+  await page.getByLabel("Buscar").fill(nome);
+  await expect(page.getByRole("switch", { name: `Integrável: ${nome}` })).toBeVisible({ timeout: 15000 });
 }
 
 test("abre em 'Não integrados'; editar em staging acende 'alterações não salvas'; Descartar não grava", async ({ page }) => {
@@ -12702,35 +13368,186 @@ test("API: chave nova (mostrada 1×) → modo teste 200 com exemplos; chave erra
   expect((await request.get(`${url}?modo=teste`, { headers: { authorization: `Bearer ${chave}` } })).status()).toBe(401);
 });
 
-test("mobile 360/390: aba Produtos em cartões, sem rolagem horizontal da página", async ({ page }) => {
+test("P-87 — celular (360/390): item some do menu e a rota mostra só o aviso, SEM consultar a lista", async ({ page }) => {
   await doLogin(page);
+  let chamouLista = false;
+  page.on("request", (r) => { if (r.url().includes("/rest/v1/rpc/integracao_listar")) chamouLista = true; });
   for (const w of [360, 390]) {
     await page.setViewportSize({ width: w, height: 800 });
+    await page.goto("/home");
+    await page.getByRole("button", { name: /toggle sidebar/i }).first().click();
+    await expect(page.locator('a[href="/integracao"]:visible'), `${w}px`).toHaveCount(0);
     await page.goto("/integracao");
-    await expect(page.getByRole("link", { name: "abrir card" }).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("A Integração é usada no computador")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("tab", { name: "Produtos" })).toHaveCount(0);
+  }
+  expect(chamouLista).toBe(false);
+});
+
+test("P-87 — selo e trava nas OUTRAS telas continuam no celular (Sheet do Planejamento, 360/390, sem rolagem da página)", async ({ page }) => {
+  await doLogin(page);
+  await abrirProdutos(page);
+  await page.getByRole("switch", { name: `Integrável: ${NOME}` }).click();
+  await page.getByRole("button", { name: "Tenho certeza — integrar" }).click();
+  await expect(page.getByText("1 produto integrável.")).toBeVisible({ timeout: 15000 });
+  for (const w of [360, 390]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.goto(`/criacao/planejamento?modelo=${ID}`);
+    await expect(page.getByText(/Integrável em \d\d\/\d\d — travado/)).toBeVisible({ timeout: 15000 });
     const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     expect(sw, `${w}px`).toBeLessThanOrEqual(cw);
   }
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await abrirProdutos(page);
+  await page.getByRole("switch", { name: `Integrável: ${NOME}` }).click();
+  await page.getByRole("button", { name: "Voltar para não integrável" }).click();
+  await expect(page.getByText("1 produto voltou para não integrável.")).toBeVisible({ timeout: 15000 });
+});
+
+// ── R7 (G-plano do plano): 5 casos de ponta a ponta nas OUTRAS telas, com o banco conferido SÓ LEITURA ──
+const IMP = process.env.E2E_INTEG_IMP_ID ?? ""; // modelo_id de um IMPORTADO da Loja Teste, com 1 linha de MO NÃO aprovada
+const IMP_NOME = process.env.E2E_INTEG_IMP_NOME ?? "";
+const PA = process.env.E2E_INTEG_PA_ID ?? ""; // modelo_id de uma REVENDA (Produto Acabado) da Loja Teste
+const PA_NOME = process.env.E2E_INTEG_PA_NOME ?? "";
+const COPIA = "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
+async function sql<T = Record<string, unknown>>(q: string, p: unknown[] = []): Promise<T[]> {
+  const c = new Client({ connectionString: COPIA, options: "-c default_transaction_read_only=on" });
+  await c.connect();
+  try { return (await c.query(q, p)).rows as T[]; } finally { await c.end(); }
+}
+const num = async (q: string, p: unknown[]) => { const v = (await sql<{ v: unknown }>(q, p))[0]?.v; return v == null ? null : Number(v); };
+async function espelho(tabela: "produtos_importados" | "produtos_acabados", modeloId: string) {
+  return (await sql<{ id: string; colecao_id: string; subcolecao: string | null }>(
+    `SELECT id, colecao_id, subcolecao FROM public.${tabela} WHERE modelo_id = $1`, [modeloId]))[0];
+}
+async function abrirCardEspelho(page: Page, rota: string, e: { colecao_id: string; subcolecao: string | null }, nome: string, alvo: Locator, secao?: RegExp) {
+  await page.goto(`${rota}?colecao=${e.colecao_id}${e.subcolecao ? `&sub=${e.subcolecao}` : ""}`);
+  await page.getByText(nome, { exact: true }).first().click();
+  if (secao && !(await alvo.isVisible())) await page.getByRole("button", { name: secao }).first().click();
+  await expect(alvo).toBeVisible({ timeout: 15000 });
+}
+const salvar = (page: Page) => page.getByRole("button", { name: "Salvar", exact: true }).first().click();
+
+test.describe("R7 — preço fixo do importado, mão dupla e trava nas outras telas", () => {
+  test.skip(!IMP || !IMP_NOME || !PA || !PA_NOME, "precisa do importado e da revenda combinados (Step 4)");
+
+  test("(a) Sheet do Planejamento, importado: preço gravado no Salvar; salvar a MO depois NÃO muda o preço", async ({ page }) => {
+    await doLogin(page);
+    await page.goto(`/criacao/planejamento?modelo=${IMP}`);
+    const preco = page.locator('[data-colab-path="preco_venda"]');
+    await expect(preco).toBeVisible({ timeout: 15000 });
+    await preco.fill("123,45");
+    await salvar(page);
+    await expect.poll(() => num(`SELECT preco_varejo_fixo AS v FROM public.produtos_importados WHERE modelo_id = $1`, [IMP]), { timeout: 15000 }).toBe(123.45);
+    const mo = page.locator('[data-colab-path^="mo:"]').first();
+    await expect(mo).toBeEnabled();
+    await mo.fill("7,77");
+    await salvar(page);
+    await expect.poll(async () => (await sql<{ v: boolean }>(
+      `SELECT coalesce(bool_or(valor = 7.77), false) AS v FROM public.modelo_servico_mo WHERE modelo_id = $1`, [IMP]))[0]?.v, { timeout: 15000 }).toBe(true);
+    expect(await num(`SELECT preco_venda AS v FROM public.modelos WHERE id = $1`, [IMP])).toBe(123.45);
+  });
+
+  test("(b) Produto Acabado: renomear no card chega ao modelo (mão dupla, P-88 A)", async ({ page }) => {
+    await doLogin(page);
+    const e = await espelho("produtos_acabados", PA);
+    const nome = page.locator(`[data-colab-path="card:${e.id}:nome"]`);
+    await abrirCardEspelho(page, "/criacao/produto-acabado", e, PA_NOME, nome, /^1 ·/);
+    const novo = `${PA_NOME} QA`;
+    await nome.fill(novo);
+    await salvar(page);
+    await expect.poll(async () => (await sql<{ nome: string }>(`SELECT nome FROM public.modelos WHERE id = $1`, [PA]))[0]?.nome, { timeout: 15000 }).toBe(novo);
+    await nome.fill(PA_NOME); // volta o nome (dado da cópia)
+    await salvar(page);
+    await expect.poll(async () => (await sql<{ nome: string }>(`SELECT nome FROM public.modelos WHERE id = $1`, [PA]))[0]?.nome, { timeout: 15000 }).toBe(PA_NOME);
+  });
+
+  test("(c) Produto Importado: Valor varejo grava o fixo no Salvar; Markup varejo depois LIMPA o fixo", async ({ page }) => {
+    await doLogin(page);
+    const e = await espelho("produtos_importados", IMP);
+    const valor = page.locator(`[data-colab-path="card:${e.id}:preco-varejo-fixo"]`);
+    await abrirCardEspelho(page, "/criacao/produto-importado", e, IMP_NOME, valor, /^7 · Valores/);
+    await valor.fill("199,90");
+    await salvar(page);
+    await expect.poll(() => num(`SELECT preco_varejo_fixo AS v FROM public.produtos_importados WHERE id = $1`, [e.id]), { timeout: 15000 }).toBe(199.9);
+    expect(await num(`SELECT markup_varejo AS v FROM public.produtos_importados WHERE id = $1`, [e.id])).toBeNull();
+    await page.locator(`[data-colab-path="card:${e.id}:markup-varejo"]`).fill("2,5");
+    await salvar(page);
+    await expect.poll(() => num(`SELECT preco_varejo_fixo AS v FROM public.produtos_importados WHERE id = $1`, [e.id]), { timeout: 15000 }).toBeNull();
+    expect(await num(`SELECT markup_varejo AS v FROM public.produtos_importados WHERE id = $1`, [e.id])).toBe(2.5);
+  });
+
+  test("(d) card do Plan. Produto, importado (n2): preço + ✓ grava o fixo", async ({ page }) => {
+    await doLogin(page);
+    await page.goto("/criacao/planejamento");
+    // o card precisa estar no canvas com os filtros do usuário E2E NA CÓPIA (Step 4 confere antes)
+    const campo = page.locator(`[data-colab-path="card-preco:${IMP}"]`);
+    await campo.scrollIntoViewIfNeeded();
+    await campo.fill("149,90");
+    await campo.locator("xpath=..").getByRole("button", { name: "Confirmar preço" }).click();
+    await expect.poll(() => num(`SELECT preco_varejo_fixo AS v FROM public.produtos_importados WHERE modelo_id = $1`, [IMP]), { timeout: 15000 }).toBe(149.9);
+  });
+
+  test("(e) importado INTEGRÁVEL: trocar a cor de uma variante é recusado (mensagem traduzida) e nada muda", async ({ page }) => {
+    page.on("dialog", (d) => void d.accept()); // sair com o rascunho recusado não pode travar a navegação
+    await doLogin(page);
+    await abrirProdutos(page, IMP_NOME);
+    await page.getByRole("switch", { name: `Integrável: ${IMP_NOME}` }).click();
+    await page.getByRole("button", { name: "Tenho certeza — integrar" }).click();
+    await expect(page.getByText("1 produto integrável.")).toBeVisible({ timeout: 15000 });
+    const e = await espelho("produtos_importados", IMP);
+    const cores = async () => JSON.stringify(await sql(
+      `SELECT ordem, cor_id, cor_apelido_id FROM public.produto_importado_variantes WHERE produto_importado_id = $1 ORDER BY ordem`, [e.id]));
+    const antes = await cores();
+    const trig = page.locator(`[data-colab-path="card:${e.id}:var-cor:1"]`);
+    await abrirCardEspelho(page, "/criacao/produto-importado", e, IMP_NOME, trig, /^3 · Variantes/);
+    const atual = ((await trig.textContent()) ?? "").trim();
+    await trig.click();
+    const opcoes = page.getByRole("option");
+    await (atual ? opcoes.filter({ hasNotText: atual }) : opcoes).first().click();
+    await salvar(page);
+    await expect(page.getByText(/"cores\/variantes" não pode mudar/)).toBeVisible({ timeout: 15000 });
+    expect(await cores()).toBe(antes);
+    // limpeza: volta a não integrável (descarta o rascunho da tela ao sair)
+    await abrirProdutos(page, IMP_NOME);
+    await page.getByRole("switch", { name: `Integrável: ${IMP_NOME}` }).click();
+    await page.getByRole("button", { name: "Voltar para não integrável" }).click();
+    await expect(page.getByText("1 produto voltou para não integrável.")).toBeVisible({ timeout: 15000 });
+  });
 });
 ```
 
 ```bash
-E2E_BASE_URL=http://localhost:5188 E2E_INTEG_ID=<id> E2E_INTEG_NOME="<nome>" npx playwright test tests/e2e/integracao-qa.spec.ts --workers=1
+# do CHECKOUT PRINCIPAL: o playwright.config.ts lê o `.env` do cwd (E2E_EMAIL/E2E_PASSWORD — ninguém abre o arquivo); o
+# E2E_BASE_URL do shell vence o do `.env`; config e spec vêm da worktree (o spec NÃO é versionado).
+cd "/Users/sunglee/PLM + Criação/plm-pcp"
+E2E_BASE_URL=http://localhost:5188 E2E_INTEG_ID=<id> E2E_INTEG_NOME="<nome>" \
+E2E_INTEG_IMP_ID=<modelo_id do importado> E2E_INTEG_IMP_NOME="<nome>" E2E_INTEG_PA_ID=<modelo_id da revenda> E2E_INTEG_PA_NOME="<nome>" \
+  npx playwright test --config ".claude/worktrees/integracao-impl/playwright.config.ts" integracao-qa --workers=1
+git status --short                                         # vazio (test-results/ e playwright-report/ estão no .gitignore)
 ```
-Expected: 4 passed. Depois, o controlador roda o `mobile-ui-auditor` (360/390/768) nas abas Produtos, Manual e Log do `:5188`
-(0 achado de rolagem horizontal da PÁGINA; a tabela rola dentro do container). Achado ⇒ correção NA WORKTREE (commit
+Expected: 10 passed (3 da tela + 2 do P-87 + 5 do R7). Depois, o controlador roda o `mobile-ui-auditor`: em 360/390, a rota
+`/integracao` (só o aviso) e os SELOS nas outras telas — Sheet do Planejamento, Produto Acabado/Importado e Plan. Tecido com
+um produto integrável (0 achado de rolagem horizontal da PÁGINA); em 768 (tablet = tela larga), as abas Produtos, Manual e
+Log (a tabela rola dentro do container). Achado ⇒ correção NA WORKTREE (commit
 novo + gates) → novo ff (Step 3, com o aviso de novo e SEM o `copia.sh`) → QA de novo. No fim: o produto da QA volta a "não
 integrável" (o teste já volta); anotar no `copia-estado.md` o que ficou gravado NA CÓPIA (chave revogada "QA integracao",
 linhas do Log); avisar no painel "QA da Integração verde na cópia — pode usar a tela Integração no :5173".
 
 - [ ] **Step 6: G-deploy (guardião) e memória (controlador)**
 
-- O guardião confere a QA verde NA CÓPIA, o log do dono (ida + referência), o aviso publicado ANTES do merge e a ordem (banco →
-  referência → merge + cópia → QA → docs). O deploy é o 2º deploy (P-68 B), `npm run deploy` pelo dono, depois do 1º.
+- O guardião confere a QA verde NA CÓPIA, o ensaio da rota real (Task 20b) e a medição de CPU (D38: p95 de 500 ≤ 7 ms ou a
+  faixa já baixada com OK do dono), o log do dono (ida + referência), o aviso publicado ANTES do merge e a ordem (banco →
+  referência → ensaio → merge + cópia → QA → docs). O deploy é o 2º deploy (P-68 B), `npm run deploy` pelo dono, depois do 1º.
+- Na saída do `npm run deploy` (o dono cola no chat): o binding `INTEGRACAO_TETO_IP` (Rate Limit) aparece aceito. Se a conta
+  recusar `ratelimits` ⇒ tirar o binding do `wrangler.jsonc` (commit + gates; D23: sem binding = sem teto) e o dono roda de
+  novo — nada mais muda.
 - Depois do deploy, o controlador confere (SÓ LEITURA, sem chave real): `curl -s -o /dev/null -w "%{http_code}"
-  https://sistrama.sung-lee.workers.dev/api/integracao/v1/produtos` ⇒ `401` e o corpo `{"erro":"chave_invalida"}`.
+  https://sistrama.sung-lee.workers.dev/api/integracao/v1/produtos` ⇒ `401` e o corpo `{"erro":"chave_invalida"}`. Depois das
+  primeiras chamadas REAIS do ERP, o dono lê no painel do Cloudflare (Workers → sistrama → Métricas) o "CPU time" da rota; perto
+  de 10 ms com a página cheia ⇒ P-xx para baixar o "Máximo de produtos por página" (D38).
 - Memória: `project_tela_integracao` (FEITO: produção + deploy; contagem = base + 46|+13; volta LIFO; D5/D6/D9/D13/D14/D18/
-  D26/D28/D33 comunicadas), `project_preco_fixo_revenda` (o importado ganhou o gravador de preço fixo — D14) e
+  D26/D28/D33/D34/D38 comunicadas), `project_preco_fixo_revenda` (o importado ganhou o gravador de preço fixo — D14) e
   `feedback_staging_nada_grava_antes_salvar` (a aba Produtos segue o padrão).
 
 ---
@@ -12745,61 +13562,153 @@ linhas do Log); avisar no painel "QA da Integração verde na cópia — pode us
 | Resposta da API se perde depois de marcar integrado | ERP não recebe e o produto fica travado | reler com `incluir_integrados=1` (Manual + FAQ); só marca o que a MESMA assinatura confirmou |
 | Rajada paralela fura o limite por chave | abuso | reserva do acesso sob `pg_advisory_xact_lock` (V4) + teto do Workers 600/60 (D23) |
 | Foto de outra loja ou apagada | vazamento cross-tenant / link quebrado | prefixo `<tenant>/` conferido na rota (inv. #2) → `null` + contagem no acesso; `integracao_salvar` recusa caminho de outra loja |
-| Dois editores do mesmo produto (Integração × Sheet) | lost update | `rev` + P0409 + merge 3-vias por campo (Task 10/12); Keywords com conferência do valor carregado (R5) |
+| Dois editores do mesmo produto (Integração × Sheet) | lost update | `rev` + P0409 + merge 3-vias por campo (Tasks 10/12b); Keywords com conferência do valor carregado (R5) |
 | Tela chamando RPC que não existe (merge antes da ida) | `:5173` quebra em produção | a tela só é juntada DEPOIS do "== IDA OK" (Task 25 Step 3); `useIntegracaoEstados` sem retry cai em "sem trava" |
 | Volta de emergência | perda de config/chaves/log | `volta-producao.sh` exige `VOLTA_CONFIRMO=apagar-integracao` + backup antes; LIFO entre frentes |
 | Dev intocado quebrado sem querer | decisão 8 da campanha | gate em TODO commit (`git diff … savepoint … desenvolvimento/` vazio) |
+| A rota REAL da API só rodar de verdade depois da produção (R3) | defeito de SQL/Worker descoberto com o banco do dono já mudado | Task 20b: rota real servida pela worktree (`:5199`) contra a CÓPIA ANTES do RODAR; defeito ⇒ G-migration de novo |
+| CPU do Worker estourar com página cheia (R4) | 500 da API em página grande | medição sintética 200/500 (Task 20b) + regra D38 (teto da faixa) + "CPU time" real no painel depois do deploy (Task 25) |
+| Preço do Importado gravando fora do Salvar (R1) | P0409 falso no Salvar seguinte; preço gravado sem o usuário salvar | o preço entra no `_dados` do `salvar_produto_importado` (Task 5) e a tela só muda o rascunho (Task 23) |
+| REF do espelho mudando o card depois da Explosão (R2) | SKUs com REF diferente do card | o gatilho só leva a REF ao card com `enviado_cad = false` (Task 5; D13) |
+| Trava além do marcado (R8) | atacado travado sem ir na API | trava por campo; atacado e markup atacado livres (Tasks 21/23; D34); o markup atacado reenvia o varejo GRAVADO quando o varejo está travado |
+| Bloqueio por IP barrar a chave certa (D18) | ERP do cliente parado por tentativas erradas de terceiros no mesmo IP | o bloqueio só vale quando a chave NÃO casa (Task 6) |
+| Criar gatilhos trava tabelas da loja (N1) | `:5188`/produção lentos durante o passo | `CREATE OR REPLACE TRIGGER` nos gatilhos comuns (sem DROP); aviso N3 antes de toda suíte/ida; horário do dono |
+| Latente PRÉ-EXISTENTE (fora desta frente): no Sheet do Planejamento, editar o markup ATACADO da revenda reenvia o markup varejo EFETIVO (derivado do preço fixo) e o `salvar_markups_produto_acabado` limpa o preço fixo do varejo | preço varejo fixo vira derivado (arredondado) sem o usuário mexer nele | nesta frente só o caso TRAVADO é protegido (Task 21); o caso geral vai ao dono como pendência (Camada intermediária / preço fixo) |
 
 ## 7. Rastreabilidade (requisito → task)
+
+Rótulos por RODADA de revisão (o mesmo número aparece em rodadas diferentes — por isso o prefixo):
+**v1** = G-plano do spec 2f7a9310 (`.superpowers/g-plano-integracao-guardiao.md`, 1ª parte) · **d2** = delta v2 do mesmo
+arquivo (itens 1–5 e notas 6–12) · **v4** = G-plano delta v4 (`g-plano-integracao-guardiao-v4.md`, 1ª parte) · **v4.1** =
+re-conferência (mesmo arquivo, V/n) · **GP** = G-plano do PLANO (`g-plano-integracao-guardiao-plano.md`, R1–R9 e N1–N8).
+
+**Decisões do dono (painel)**
 
 | Requisito | Onde |
 |---|---|
 | **P-60 B** campos = entram E obrigatórios; ordem fixa | `_integracao_layout` (T1), `_integracao_retrato_core` faltas (T2), catálogo + anti-drift (T9), Campos da API (T14) |
-| **P-61 A** 3 origens, qualquer etapa, sem reprovados (D9) | `_integracao_base` (T2), filtros (T12), `motivoFora` reprovado (T13) |
-| **P-62 A** trava no banco dos campos marcados + cores/tamanhos/SKUs | gatilhos `trg_zz_integracao_trava*` (T4), espelho nas telas (T21–T24) |
+| **P-61 A** 3 origens, qualquer etapa, sem reprovados (D9) | `_integracao_base` (T2), filtros (T12b), `motivoFora` reprovado (T13) |
+| **P-62 A** trava no banco dos campos marcados + cores/tamanhos/SKUs | gatilhos `trg_zz_integracao_trava*` (T4), espelho nas telas SÓ nos campos marcados (T21–T24; D34) |
 | **P-63 A** trava ao marcar; toggle volta; integrado só super admin desfaz | `integracao_marcar/voltar/desfazer` (T3), Integrar/Voltar/Desfazer (T13) |
-| **P-64 A** integrado = a API levou; log de todo acesso; relê integrados | `_integracao_confirmar` + `integracao_acessos` (T6), rota 2 fases (T19), Manual (T16) |
+| **P-64 A** integrado = a API levou; log de todo acesso; relê integrados | `_integracao_confirmar` + `integracao_acessos` (T6), rota 2 fases (T19), ensaio real (T20b), Manual (T16) |
 | **P-65 A** permissão nova, Admin Mestre, menu da loja | catálogo/menu/lojas/rota (T9) |
 | **P-66 A** endereço único, chave por loja, mostrada 1×, revogável (v4: só super admin) | chaves (T6), aba API (T15) |
 | **P-67 A** fotos por link temporário, lista no fim (D5) | `_integracao_valores` (T6), `assinarFotos` + prefixo (T19/T20) |
 | **P-68 B** 2º deploy | Task 25 Step 6 |
-| **P-69 A** rota do próprio site no Worker | T19/T20 (`src/routes/api.integracao.v1.produtos.ts`) |
-| **P-70 A / P-71 A / P-72 A / P-73 A** desenho aprovado por partes; mockup antes | F1 (T1–T8), F2 (T9–T18, textos do mockup v4), F3 (T19–T20), F4 (T4 + T21–T24) |
-| **P-74 A** reprovado integrado segue visível; menu + Admin Mestre; cor sem apelido não bloqueia | `_integracao_base` (T2), menu (T9), "sem apelido — não bloqueia" (T12/T18) |
+| **P-69 A** rota do próprio site no Worker | T19/T20 (`src/routes/api.integracao.v1.produtos.ts`), ensaio contra a cópia (T20b) |
+| **P-70 A / P-71 A / P-72 A / P-73 A** desenho aprovado por partes; mockup antes | F1 (T1–T8), F2 (T9–T17, textos do mockup v4; T18 = P-87), F3 (T19–T20b), F4 (T4 + T21–T24) |
+| **P-74 A** reprovado integrado segue visível; menu + Admin Mestre; cor sem apelido não bloqueia | `_integracao_base` (T2), menu (T9), "sem apelido — não bloqueia" (T12a) |
 | **P-75 A** custo marcado ⇒ só quem vê custos integra | `integracao_marcar` 42501 (T3), `motivoIntegrar`/`TEXTO_PRECISA_CUSTO` (T10), bloqueio do resumo (T13) |
-| **P-76 / P-77 / P-78** | decisões de outras frentes (não citadas no spec v4.2) — nada a rastrear aqui |
-| **P-79** tudo editável enquanto não integrável; filtro Situação; alerta do layout; manual; config com recomendado | T10–T12 (staging), T12 (Situação), T14 (alerta), T15 (config), T16 (manual) |
-| **P-80 A** custo/cor/tamanho só leitura com "i" + abrir card | `modoCelula`/`CelulaCampo` (T12) |
+| **P-76 / P-77 / P-78 / P-85** | não citadas no spec v4.3 (decisões de outras frentes) — nada a rastrear aqui |
+| **P-79** tudo editável enquanto não integrável; filtro Situação; alerta do layout; manual; config com recomendado | T10–T12b (staging), T12b (Situação), T14 (alerta), T15 (config), T16 (manual) |
+| **P-80 A** custo/cor/tamanho só leitura com "i" + abrir card | `modoCelula`/`CelulaCampo` (T12a); "abrir card" só com `canView("criacao_planejamento")` (T12b; GP N6) |
 | **P-81 A** Manual (e API/Campos) só super admin | `abasVisiveis` (T9), `_integracao_exige_super` (T2/T6) |
 | **P-82 A** modo teste = exemplos fictícios | `_integracao_exemplo` (T6), rota teste (T19), exemplo do Manual (T16) |
 | **P-83 A** Foto desmarcada/opcional | `_integracao_layout`/padrão (T1), `CAMPOS_PADRAO` (T9), alerta não dispara p/ Foto (T14) |
-| **P-84 A** mockup v4 aprovado | textos verbatim nas Tasks 9–18 e 21 |
-| **B1a** preço do importado nos 3 lugares | gravador novo (T5), Sheet n1 + card n2 (T22), tela Importado (T23), `integracao_salvar` (T5) |
-| **B1b** fotos = `fotos_modelo` | retrato/`integracao_salvar` (T2/T5), `FotosDialog` (T12) |
-| **B1c** nome/REF espelho ↔ modelos | gatilhos `fn_modelo_espelho_nome_ref`/`fn_espelho_modelo_nome_ref` (T5; D13) |
-| **R2** gates do card campo a campo | `_integracao_gates` (T2), reconferência no `integracao_salvar` (T5), `modoCelula` (T12) |
-| **R3** modo teste | P-82 A (acima) |
-| **R4** Salvar em 3 passos com falha parcial | `salvarIntegracao` (T11) |
-| **R5** Keywords só a coluna, com conferência | `integracao_salvar(_keywords)` (T5), `KeywordsDialog` (T12) |
-| **R6** contradições (Manual só super; LER campos; `max_por_pagina`; `modo` na resposta) | T2 (`config_ler`), T6, T16, T19 |
-| **R7** limites (lock, índices, 429 não conta, retenção 90 d, teto ≥ 600) | T1 (índices), T6 (`_integracao_ler`, `_integracao_limpar`), T19/T20 (teto, `waitUntil`) |
-| **V1** gravador da revenda intacto | D12 (T4/T5 — checagem só no `integracao_salvar`) |
-| **V2** foto com `WHEN` | `trg_sync_foto_modelo_*` (T4) |
-| **V3** nome do importado chega a `modelos` | gatilho de mão dupla (T5) |
-| **V4** reserva do acesso sob lock | `_integracao_ler` (T6) |
-| **V5** resíduos de texto | spec v4.2 (fora do código) |
-| **n1** Sheet não reenvia preço do importado | T22 (`ehOrigemComprada` + gravador fixo) |
-| **n2** card do Plan. Produto | T22 (`importadoMap` + gravador do importado) |
-| **n3** foto pública de exemplo | `public/integracao/exemplo-produto.svg` + `CAMINHO_FOTO_EXEMPLO` (T16/T20) |
-| **n4** limpeza com escopo, fora do caminho | `_integracao_limpar(_tenant)` (T6) + `depois()`/`waitUntil` (T19/T20) |
-| **n5** módulo reconferido no `integracao_salvar` | `_integracao_gates` (módulo `criacao` + módulo da origem) (T2/T5) |
-| **n6** seed do reset diff-validado | `_seed_tenant_defaults` + TRECHO_SEED + md5 (T1/T7/T8) |
-| **N8** Foto | P-83 A |
-| **N9** padrão nas lojas atuais e no reset | semente na migration 1 + `_seed_tenant_defaults` (T1; D25) |
-| **N10** linha travada mostra o RETRATO + "i" | `retrato_difere` (T2), `avisoRetrato` (T10/T12) |
-| **N11** Log por papel | `integracao_log_listar` (T3), `LogAba` (T17) |
-| **N12** "Ver resposta de exemplo" sem registrar acesso | `integracao_exemplo()` (T6), `ExemploDialog` (T16) |
-| **N13** preço do importado sobrescrito pelo recálculo | resolvido por B1a/D14 (T5, T22, T23) |
-| **Nota 14** variantes do espelho (conjunto de cores) | CONSTRAINT TRIGGER adiado `trg_zz_integracao_trava_var` (T4; D11) |
-| Delta item 4 (preço fixo explícito recusado) | `fn_integracao_trava_espelho` (T4; D12) |
-| Nota 12 (fora dos interruptores de contratação, como o importar) | `admin/lojas.tsx` (T9) |
+| **P-84 A** mockup v4 aprovado | textos verbatim nas Tasks 9–17 e 21 |
+| **P-86** ordem da Camada intermediária (depois desta frente) | o card n2 entra no inventário dela (T22 Step 6; GP N8) |
+| **P-87** celular não tem a tela | T18 (item escondido em tela estreita + rota com "A Integração é usada no computador"); QA 360/390 (T25) |
+| **P-88 A** nome/REF nos dois sentidos já a partir do passo no banco | gatilhos da mão dupla (T5; D13), aviso no RODAR (T8 Step 8), E2E (b) (T25) |
+
+**v1 — G-plano do spec (B1, B2, R3–R11, N12–N20)**
+
+| Requisito | Onde |
+|---|---|
+| **v1 B1** a trava do preço não pode derrubar o recálculo do comprado | `TRECHO_B1` congela o `preco_venda` do travado (T4); recusa explícita do fixo (D12) |
+| **v1 B2** SKUs/"Tamanho em"/cores travam SEMPRE | `trg_zz_integracao_trava*` (T4); `SEMPRE_TRAVADO` + SKUs travados no Sheet (T21) |
+| **v1 R3** tabelas sem leitura direta | 7 tabelas RLS SEM policy + `REVOKE ALL` (T1); ACL por comando (T7) |
+| **v1 R4** custo só para quem vê custos (inv. #12) | máscara no retrato/lista (T2), P-75 (T3), `infoCusto` (T9), resumo (T13) |
+| **v1 R5** caminho de gravação da tela | `integracao_salvar` com os gravadores por origem (T5), `salvarIntegracao` em 3 passos (T11) |
+| **v1 R6** fotos com service role respeitam a loja (inv. #2) | prefixo `<tenant>/` na rota (T19) e no `integracao_salvar` (T5) |
+| **v1 R7** "integrado" só com a entrega feita | 2 fases `_integracao_ler` → `_integracao_confirmar` (T6), ordem ler → fotos → confirmar (T19) |
+| **v1 R8** exclusão de produto travado | `trg_zz_integracao_trava*_del` (T4); Excluir travado nas telas (T21, T23) e "Limpar slot" travado (T24) |
+| **v1 R9** Sheet do Dev (decisão 8) | Dev intocado (gate do `gates.sh`, T0); recusa traduzida em `erro-mensagem.ts` (T9) |
+| **v1 R10** cor apelido × P-60 B | P-74 A (acima) |
+| **v1 R11** enxurrada sem chave | registro agregado por (tipo+IP, minuto) (T1/T6; D19); bloqueio por IP só com chave errada (T6; D18) |
+| **v1 N12** módulo fora dos interruptores de Gerenciar Lojas | `admin/lojas.tsx` (T9) |
+| **v1 N13** gatilho em `modelos` roda por último | nomes `trg_zz_*` (T4) |
+| **v1 N14** sem GUC de destravar | destravar = só mudar o ESTADO (T3/T4) |
+| **v1 N15** índices | T1 |
+| **v1 N16** confirmação ao mudar campos e ao voltar em massa | T14 (campos), T13 (massa) |
+| **v1 N17** card "Integração com ERP" | fora do escopo: o card oculto e o doc local ficam como estão (spec §6) |
+| **v1 N18** P-74 | P-74 A (acima) |
+| **v1 N19** rota da API | T19/T20 (molde `sitemap[.]xml.ts`, import dinâmico do servidor — D30) |
+| **v1 N20** testes da §10 | suítes 1–6 (T1–T6), unit (T9–T20b), E2E (T20b, T25) |
+
+**d2 — delta v2 (itens 1–5, notas 6–12)**
+
+| Requisito | Onde |
+|---|---|
+| **d2 item 1** custo legível direto na tabela | tabelas sem policy (T1) + leitura só por RPC com máscara (T2) |
+| **d2 item 2** caminho de gravação da revenda/importado | gravadores por origem no `integracao_salvar` (T5; depois B1a da v4) |
+| **d2 item 3** excluir o produto ESPELHO | `fn_integracao_trava_espelho` recusa o DELETE (T4) |
+| **d2 item 4** preço fixo explícito recusado | `fn_integracao_trava_espelho` (T4; D12) |
+| **d2 item 5** cor apelido (3ª leitura) | foi ao dono: P-74 A |
+| **d2 nota 6** assinatura = HMAC, não hash simples | `integracao_segredo` + HMAC do retrato (T1/T2; D10) |
+| **d2 nota 7** prefixo das fotos também no banco | `integracao_salvar` recusa caminho de outra loja (T5) + rota (T19) |
+| **d2 nota 8** FK de `integracao_produtos`; recusa de exclusão | FK `modelo_id … ON DELETE CASCADE` (T1); a recusa é erro 42501 traduzido (T4/T9) |
+| **d2 nota 9** `_integracao_confirmar` reconfere chave/loja; chave errada devolve status (sem RAISE) | T6 |
+| **d2 nota 10** aviso repetido do SKU no Sheet | geração pós-Salvar desligada com SKU travado (T21) |
+| **d2 nota 11** redação "a API confirmou a entrega" | spec (fora do código) |
+| **d2 nota 12** Realtime | Realtime só em `modelos` filtrado pelos ids da página + recarga após cada ação (T11; GP N2) |
+| **d2 nota 14** variantes do espelho (conjunto de cores) | CONSTRAINT TRIGGER adiado `trg_zz_integracao_trava_var` (T4; D11) |
+
+**v4 — G-plano delta v4 (B1a–c, R2–R7, N8–N13)**
+
+| Requisito | Onde |
+|---|---|
+| **v4 B1a** preço do importado nos 3 lugares | gravador novo + `_salvar_produto_importado_core` com o fixo no `_dados` (T5; D14), Sheet n1 + card n2 (T22), tela Importado no Salvar (T23), `integracao_salvar` (T5) |
+| **v4 B1b** fotos = `fotos_modelo` | retrato/`integracao_salvar` (T2/T5), `FotosDialog` (T12b) |
+| **v4 B1c** nome/REF espelho ↔ modelos | gatilhos `fn_modelo_espelho_nome_ref`/`fn_espelho_modelo_nome_ref` (T5; D13 — REF só antes da Explosão) |
+| **v4 R2** gates do card campo a campo | `_integracao_gates` (T2), reconferência no `integracao_salvar` (T5), `modoCelula` (T12a) |
+| **v4 R3** modo teste | P-82 A (acima) |
+| **v4 R4** Salvar em 3 passos com falha parcial | `salvarIntegracao` (T11) |
+| **v4 R5** Keywords só a coluna, com conferência | `integracao_salvar(_keywords)` (T5), `KeywordsDialog` (T12b) |
+| **v4 R6** contradições (Manual só super; LER campos; `max_por_pagina`; `modo` na resposta) | T2 (`config_ler`), T6, T16, T19 |
+| **v4 R7** limites (lock, índices, 429 não conta, retenção 90 d, teto ≥ 600) | T1 (índices), T6 (`_integracao_ler`, `_integracao_limpar`), T19/T20 (teto, `waitUntil`); CPU medido (T20b; D38 — GP R4) |
+| **v4 N8** Foto | P-83 A |
+| **v4 N9** padrão nas lojas atuais e no reset | semente na migration 1 + `_seed_tenant_defaults` (T1; D25) |
+| **v4 N10** linha travada mostra o RETRATO + "i" | `retrato_difere` (T2), `avisoRetrato` (T10/T12a) |
+| **v4 N11** Log por papel | `integracao_log_listar` (T3), `LogAba` (T17) |
+| **v4 N12** "Ver resposta de exemplo" sem registrar acesso | `integracao_exemplo()` (T6), `ExemploDialog` (T16) |
+| **v4 N13** preço do importado sobrescrito pelo recálculo | resolvido por B1a/D14 (T5, T22, T23) |
+
+**v4.1 — re-conferência (V1–V5, n1–n6)**
+
+| Requisito | Onde |
+|---|---|
+| **v4.1 V1** gravador da revenda intacto | D12 (T4/T5 — checagem só no `integracao_salvar`) |
+| **v4.1 V2** foto com `WHEN` | `trg_sync_foto_modelo_*` (T4; inverso 4 confere os 2 — GP N4) |
+| **v4.1 V3** nome do importado chega a `modelos` | gatilho de mão dupla (T5) |
+| **v4.1 V4** reserva do acesso sob lock | `_integracao_ler` (T6) |
+| **v4.1 V5** resíduos de texto | spec v4.2 (fora do código) |
+| **v4.1 n1** Sheet não reenvia preço do importado | T22 (`ehOrigemComprada` + gravador fixo) |
+| **v4.1 n2** card do Plan. Produto | T22 (`importadoMap` + gravador do importado) |
+| **v4.1 n3** foto pública de exemplo | `public/integracao/exemplo-produto.svg` + `CAMINHO_FOTO_EXEMPLO` (T16/T20) |
+| **v4.1 n4** limpeza com escopo, fora do caminho | `_integracao_limpar(_tenant)` (T6) + `depois()`/`waitUntil` (T19/T20) |
+| **v4.1 n5** módulo reconferido no `integracao_salvar` | `_integracao_gates` (módulo `criacao` + módulo da origem) (T2/T5) |
+| **v4.1 n6** seed do reset diff-validado | `_seed_tenant_defaults` + TRECHO_SEED + md5 (T1/T7/T8) |
+
+**GP — G-plano do PLANO (R1–R9, N1–N8) + recomendações ao dono**
+
+| Requisito | Onde |
+|---|---|
+| **GP R1** preço do Importado grava no SALVAR (não no blur) | bloco `TRECHO_IMP_FIXO` no `_salvar_produto_importado_core`, mesma transação do `_rev_base` + testes P0409/P0001 (T5); tela só com rascunho + `montarPayload` (T23); D14 |
+| **GP R2** REF do espelho só antes da Explosão | `fn_espelho_modelo_nome_ref` com `NOT enviado_cad` + teste (T5); D13; P-88 A no RODAR (T8) |
+| **GP R3** rota REAL contra a CÓPIA antes do RODAR | Task 20b (vite próprio na `:5199`, só o próprio PID; spec do ensaio) |
+| **GP R4** CPU do Worker | `integracao-api-carga.test.ts` (T20b); D38; `ratelimits` aceito + CPU real no G-deploy (T25) |
+| **GP R5** âncora do molde | linha 49 (`8–49`, `sed -n '49p'`) (T8); "11 linhas" (T0) |
+| **GP R6** lista COMPLETA das decisões ao dono | D1–D38 no G-migration (T7) e no G-scripts/RODAR (T8) |
+| **GP R7** QA de comportamento nas telas já no ar | 5 casos (a)–(e) com o banco conferido só leitura (T25 Step 5) |
+| **GP R8** só campos MARCADOS travam | `PrecoTabela`/`PrecoRevendaBloco` por coluna (T21), PA/PI (T23); D34 |
+| **GP R9** rastreabilidade por rodada | esta seção |
+| **GP N1** trava de tabela ao criar gatilhos | `CREATE OR REPLACE TRIGGER` nos comuns + teste estático (T1/T4/T5); texto do aviso N3 (T0) |
+| **GP N2** Realtime da lista | filtro `id=in.(<ids da página>)` (T11) |
+| **GP N3** tipo de trava no marcar | `FOR NO KEY UPDATE` (T3) |
+| **GP N4** inverso 4 confere a foto do importado | T4 |
+| **GP N5** teto dos selos | `integracao_estado_modelos(NULL)` com `LIMIT 5000` (mais recentes) (T2) |
+| **GP N6** "abrir card" com permissão | `canView("criacao_planejamento")` (T12b) |
+| **GP N7** T12 grande | dividida em T12a/T12b |
+| **GP N8** card n2 grava na hora | inventário da Camada intermediária (T22 Step 6) |
+| **GP D18** chave válida nunca bloqueada por IP | `_integracao_ler` (T6) + teste; FAQ do Manual (T16) |
+| **GP D26** reset apaga a integração, com aviso | opção A + texto no diálogo do Reset (T9) |
