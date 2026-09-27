@@ -13,7 +13,8 @@ outros o integrar fica travado com o motivo. Sem pendências do dono no desenho.
 **v4.1 (G-plano delta v4 do guardião, `.superpowers/g-plano-integracao-guardiao-v4.md`):** B1 (mão dupla por origem:
 nome espelho, preço fixo do importado nos 3 lugares, fotos = `fotos_modelo`), R2 (gates do card campo a campo), R3 (modo
 teste → P-82), R4 (orquestração do Salvar), R5 (Keywords só a coluna c/ conferência), R6 (contradições), R7 (limites:
-lock/índices/retenção/teto), N8 (Foto padrão → P-83), N9–N12.
+lock/índices/retenção/teto), N8 (Foto padrão → **P-83 A: desmarcada, opcional**), N9–N12. **P-82 A:** modo teste = dados de
+EXEMPLO fictícios no formato real.
 **v4 — ajustes do dono no mockup (P-79, chat 26/set 20h40, verbatim):** "os campos são todos editáveis desde que o toggle
 esteja não integrado. nessa mesma aba, tem que ter um filtro de integrados, não integrados, com o não integrados ativo por
 default. nos campos API, tem os itens que eu falei que são obrigatórios, estes por default já vem flagados inicialmente, e
@@ -261,12 +262,12 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   da P-64 A); os demais (0 produtos, 429, chave errada) são apagados após 90 dias por limpeza oportunista dentro de
   `_integracao_ler` (no máx. 500 linhas por chamada). As faixas máximas (500 por página; 30 dias de link) passam do que foi
   aprovado na m084/P-67 A (200; 7 dias): o RECOMENDADO continua 200/7 e o mockup mostra a faixa ao dono.
-- **Modo teste (v4; forma PENDENTE da P-82):** `modo=teste` — NÃO marca nada como integrado (`_integracao_confirmar` não
-  roda); a resposta traz `"modo":"teste"`; o acesso é registrado como teste (`integracao_acessos.modo`) e conta para o
-  limite; `_integracao_ler` ganha `_modo` e `_ip`. Recomendação (P-82 A): o modo teste devolve DADOS DE EXEMPLO
-  (fictícios, no formato real, com as colunas marcadas da loja) — assim nenhum dado real sai sem virar "integrado"
-  (a P-64 A continua valendo: "integrado = a API levou"). Com dados reais sem marcar (P-82 B), o dono tem de aceitar que
-  o "voltar" continua liberado para um produto que o dev já viu em teste (R3).
+- **Modo teste (v4; P-82 A, dono 26/set 21h0x):** `modo=teste` devolve DADOS DE EXEMPLO — produtos FICTÍCIOS, no formato
+  real (mesmas `colunas` marcadas da loja, linha do produto + sublinhas variante × tamanho, `proximo_cursor` numa 2ª
+  página de exemplo, fotos com links de exemplo) — e NUNCA dados reais: nenhum dado verdadeiro sai sem virar "integrado"
+  (P-64 A intacta). Não chama `_integracao_confirmar`; a resposta traz `"modo":"teste"`; o acesso é registrado como teste
+  (`integracao_acessos.modo`) e conta para o limite; `_integracao_ler` ganha `_modo` e `_ip`. Os exemplos são gerados por
+  função pura (sem ler produto nenhum) — testável.
 - **Manual da API** (aba própria, v4 — sem segredos; SÓ super admin, P-81 A): (1) o que é e como funciona (integrável →
   a API leva → integrado); (2) passo a passo de como integrar (criar chave → entregar ao dev → testar em modo teste →
   ligar de verdade → conferir no Log); (3) endereço e comandos com exemplos prontos para copiar (Terminal/curl,
