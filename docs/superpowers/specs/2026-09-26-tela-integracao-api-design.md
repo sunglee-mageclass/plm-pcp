@@ -163,6 +163,9 @@ RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/auth
       gravar só um dos lados faria a edição voltar no próximo save da outra tela). O Sheet do Planejamento passa a gravar
       os dois também (mesma função de apoio), e `_salvar_produto_importado_core` — que HOJE nunca grava em `modelos`
       (V3: o nome editado na tela Importado não chega ao card nem à API) — passa a gravar `modelos.nome` como o da revenda.
+    - **REF de revenda/importado (G-mockup v4.1c nota 2):** a REF nasce no produto espelho (`produtos_acabados.ref` /
+      importado) e é copiada para `modelos.ref` (inv. #13) — editar na Integração (ou no card) grava os DOIS, na mesma
+      transação, com o mesmo gate `refEditavel`; o plano confere unicidade/formato da REF do espelho.
     - **Preço de venda do importado:** gravador de preço fixo NOVO (espelha `_salvar_precos_fixo_produto_acabado_core`),
       usado por TODOS os editores do preço do importado — Sheet do Planejamento (hoje manda `preco_venda` no UPDATE pelo
       ramo `isRevenda`; trocar por `isComprado` — n1), card do Plan. Produto (`criacao.planejamento.tsx:719-731`, que hoje
