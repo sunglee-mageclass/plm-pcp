@@ -15,6 +15,9 @@ nome espelho, preço fixo do importado nos 3 lugares, fotos = `fotos_modelo`), R
 teste → P-82), R4 (orquestração do Salvar), R5 (Keywords só a coluna c/ conferência), R6 (contradições), R7 (limites:
 lock/índices/retenção/teto), N8 (Foto padrão → **P-83 A: desmarcada, opcional**), N9–N12. **P-82 A:** modo teste = dados de
 EXEMPLO fictícios no formato real.
+**v4.2 (re-conferência v4.1 do guardião, APROVA COM RESSALVAS):** V1–V5 e n1–n6 incorporados (gravador da revenda não
+muda — checagem só na `integracao_salvar`; gatilho de foto com WHEN; importado grava `modelos.nome`; reserva de acesso;
+4º editor do preço do importado; links de exemplo públicos; escopo da limpeza; módulo reconferido).
 **v4 — ajustes do dono no mockup (P-79, chat 26/set 20h40, verbatim):** "os campos são todos editáveis desde que o toggle
 esteja não integrado. nessa mesma aba, tem que ter um filtro de integrados, não integrados, com o não integrados ativo por
 default. nos campos API, tem os itens que eu falei que são obrigatórios, estes por default já vem flagados inicialmente, e
@@ -135,19 +138,19 @@ RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/auth
 - `integracao_voltar(_modelo_ids)` — individual ou em massa; `FOR UPDATE`; só `integravel`; EDITAR.
 - `integracao_desfazer(_modelo_id, _motivo)` — SÓ `is_super_admin()`; motivo obrigatório; log com o retrato.
 - `integracao_salvar(_itens)` — as edições da tela (R5, delta item 2; **ampliado na v4 — "todos editáveis enquanto não
-  integrado"**, P-79). Só em produto `nao_integravel` (integrável/integrado = travado, §8). Cada campo vai pelo MESMO
-  caminho que já o grava hoje, com os gates existentes (nenhum atalho):
+  integrado"**, P-79). Só em produto `nao_integravel` (integrável/integrado = travado, §8). Cada campo é gravado onde os
+  cards o leem, com os gates do card (nenhum atalho) — a "Regra da mão dupla por origem" abaixo PREVALECE sobre esta lista.
+  Como é `SECURITY DEFINER`, reconfere no servidor a permissão `integracao` (editar) e que o módulo da loja está ligado (n5):
   - campos de `modelos` (Nome, REF manual — inv. #11, Preço anterior, Peso, NCM, Título, Descrição, medidas; Preço de
     venda do FABRICADO) — UPDATE com `rev`, como o Sheet do Planejamento (`fn_modelo_preco_venda_gate` vale);
   - **Preço de venda de REVENDA** — pelo preço fixo já existente (`_salvar_precos_fixo_produto_acabado_core`, "última
-    edição manda"); **de IMPORTADO** — gravador de preço fixo NOVO espelhando o da revenda (o importado não tem; entra no
-    plano, com teste de paridade);
+    edição manda"); **de IMPORTADO** — gravador de preço fixo NOVO (ver a regra por origem abaixo);
   - **SKU** — pelo caminho da SKU prévia (`aplicar_skus_modelo` com a prévia/assinatura; P0409 `previa_desatualizada`);
-  - **Fotos** — upload por `tenantPrefix()` + `sanitizeStorageName()` e gravação em `modelos.fotos_modelo[]` /
-    `produtos_acabados.foto_url` / `produtos_importados.foto_url`, só no Salvar (staging);
+  - **Fotos** — upload por `tenantPrefix()` + `sanitizeStorageName()` e gravação em `modelos.fotos_modelo[]` (as 3
+    origens), só no Salvar (staging);
   - **Metatag** = Descrição (editar uma edita a outra — é o mesmo texto);
   - **Keywords** — é o texto da LOJA (`tenant_config.keywords`): a célula abre o editor da loja com o aviso "muda para
-    TODOS os produtos"; grava pelo mesmo caminho da Config da Loja (com o merge por loja do fix de hidratação);
+    TODOS os produtos"; grava SÓ a coluna com conferência do valor carregado (R5, abaixo — não o caminho da Config);
   - **Preço de custo, Cor base, Cor apelido, Tamanho** — **P-80 A**: só leitura com "i" dizendo de onde vem + "abrir
     card" (custo = soma da ficha; cor = cor do tecido/variante, compartilhada com outros produtos; tamanho = grade).
   - **Mão dupla (dono):** não existe cópia da tela — é o mesmo campo do produto; editar no card aparece aqui e vice-versa,
@@ -157,15 +160,23 @@ RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/auth
     - **Nome de revenda/importado:** `modelos.nome` E `produtos_acabados.nome`/`produtos_importados.nome` juntos (o save
       da tela Produto Acabado copia o nome do produto por cima de `modelos.nome` — `_salvar_produto_acabado_core` :175-185;
       gravar só um dos lados faria a edição voltar no próximo save da outra tela). O Sheet do Planejamento passa a gravar
-      os dois também (mesma função de apoio).
+      os dois também (mesma função de apoio), e `_salvar_produto_importado_core` — que HOJE nunca grava em `modelos`
+      (V3: o nome editado na tela Importado não chega ao card nem à API) — passa a gravar `modelos.nome` como o da revenda.
     - **Preço de venda do importado:** gravador de preço fixo NOVO (espelha `_salvar_precos_fixo_produto_acabado_core`),
-      usado pelos TRÊS lugares — Sheet do Planejamento, tela Produto Importado e Integração; o save do importado LIMPA o
+      usado por TODOS os editores do preço do importado — Sheet do Planejamento (hoje manda `preco_venda` no UPDATE pelo
+      ramo `isRevenda`; trocar por `isComprado` — n1), card do Plan. Produto (`criacao.planejamento.tsx:719-731`, que hoje
+      já falha no importado — n2), tela Produto Importado e Integração; o save do importado LIMPA o
       fixo quando o usuário edita o markup ("última edição manda", como a revenda — fix 2efa2ba); a recusa do §8 vale para
       ele. Corrige de quebra o problema que JÁ existe (o recálculo sobrescreve o preço do importado digitado no Sheet — N13).
       Não precisa de coluna nova nem de mexer no recálculo (`_imp_recomputar_precos_modelo` já lê o fixo).
-    - **Preço de venda da revenda:** o gravador de preço fixo existente, com a MESMA checagem de permissão do card
-      (`criacao_planejamento:preco_venda`) adicionada no servidor (hoje ele não confere — R2).
-    - **Fotos:** `modelos.fotos_modelo[]` nas 3 origens (é o que o card mostra/edita); a API lê daí (§3).
+    - **Preço de venda da revenda:** o gravador de preço fixo existente, SEM mudar o gravador compartilhado (V1: pôr a
+      checagem nele mudaria o Sheet e a tela Produto Acabado, que hoje não exigem essa permissão — as travas de servidor
+      ficam para o Reforço de segurança, decisão D1 do dono); a checagem `criacao_planejamento:preco_venda` fica DENTRO de
+      `integracao_salvar`.
+    - **Fotos:** `modelos.fotos_modelo[]` nas 3 origens (é o que o card mostra/edita); a API lê daí (§3). O gatilho
+      `trg_sync_foto_modelo_*` ganha `WHEN (OLD.foto_url IS DISTINCT FROM NEW.foto_url)` (V2: hoje o save do Produto
+      Acabado regrava `foto_url` sempre e o gatilho recoloca a foto do produto como capa — desfaria em silêncio uma
+      remoção/reordenação feita na Integração ou no Sheet, e num produto travado com Foto marcada recusaria o save inteiro).
   - **Gates do card valem campo a campo (v4.1, R2):** a célula só é editável se o card deixaria editar AQUELE campo para
     AQUELE usuário; senão fica só leitura com o motivo no "i". REF: `refEditavel` (revelada pela etapa + não travada pelo
     envio — decisão 10 da campanha); Preço de venda e Preço anterior: permissão `criacao_planejamento:preco_venda`; SKU:
@@ -211,7 +222,8 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   tamanho não travam na origem e podem ter mudado depois (N10); um "i" avisa quando o vivo difere do retrato.
 - **Log por papel (v4.1, N11):** admin da loja e usuários com a permissão veem só as ações de PRODUTO (editar, integrar,
   voltar, desfazer); as ações de campos, chaves e configurações da API (`campos`, `chave_*`, `config_api`) só o super admin
-  vê. Integrável/integrado = campos travados (cinza, cadeado).
+  vê.
+- Integrável/integrado = campos travados (cinza, cadeado).
 - **Integrar:** individual ou em massa; só completos e sem alterações pendentes; com "Preço de custo" marcado, só quem
   pode VER custos (P-75 A — o servidor confere `_pode_ver_custos()` em `integracao_marcar`; na tela, o botão fica travado
   com o motivo). Dialog
@@ -260,14 +272,16 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   resposta 429 NÃO conta no limite (é registrada agregada, como a chave errada); índices em `integracao_acessos`
   (`chave_id, criado_em DESC`) e (`ip, criado_em DESC`); retenção: acessos que ENTREGARAM produtos são permanentes (prova
   da P-64 A); os demais (0 produtos, 429, chave errada) são apagados após 90 dias por limpeza oportunista dentro de
-  `_integracao_ler` (no máx. 500 linhas por chamada). As faixas máximas (500 por página; 30 dias de link) passam do que foi
+  `_integracao_ler` (no máx. 500 linhas por chamada, SÓ da loja da chave — n4). Para a contagem valer em rajada paralela,
+  `_integracao_ler` grava uma RESERVA do acesso sob o lock (V4) — o `_integracao_confirmar` completa essa linha. As faixas máximas (500 por página; 30 dias de link) passam do que foi
   aprovado na m084/P-67 A (200; 7 dias): o RECOMENDADO continua 200/7 e o mockup mostra a faixa ao dono.
 - **Modo teste (v4; P-82 A, dono 26/set 21h0x):** `modo=teste` devolve DADOS DE EXEMPLO — produtos FICTÍCIOS, no formato
   real (mesmas `colunas` marcadas da loja, linha do produto + sublinhas variante × tamanho, `proximo_cursor` numa 2ª
   página de exemplo, fotos com links de exemplo) — e NUNCA dados reais: nenhum dado verdadeiro sai sem virar "integrado"
   (P-64 A intacta). Não chama `_integracao_confirmar`; a resposta traz `"modo":"teste"`; o acesso é registrado como teste
   (`integracao_acessos.modo`) e conta para o limite; `_integracao_ler` ganha `_modo` e `_ip`. Os exemplos são gerados por
-  função pura (sem ler produto nenhum) — testável.
+  função pura (sem ler produto nenhum) — testável; os links de foto do exemplo são endereços PÚBLICOS fixos de exemplo,
+  nunca links assinados do storage (n3).
 - **Manual da API** (aba própria, v4 — sem segredos; SÓ super admin, P-81 A): (1) o que é e como funciona (integrável →
   a API leva → integrado); (2) passo a passo de como integrar (criar chave → entregar ao dev → testar em modo teste →
   ligar de verdade → conferir no Log); (3) endereço e comandos com exemplos prontos para copiar (Terminal/curl,
@@ -347,7 +361,12 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   Metatag = Descrição) e recusa em produto integrável/integrado; `integracao_salvar_config_api` só super admin + faixas;
   config padrão da loja nova = layout marcado e Foto desmarcada; limite por chave em `_integracao_ler` (61ª consulta em
   60 s = `limite_excedido`), bloqueio por IP após N chaves erradas, `max_por_pagina` e `validade_foto_dias` respeitados;
-  `modo=teste` NÃO marca integrado e é registrado como teste.
+  `modo=teste` NÃO marca integrado, é registrado como teste e devolve SÓ exemplos (nenhum `modelo_id` real). **v4.2:**
+  mão dupla por origem (nome nos 2 lados nas 3 telas, inclusive o save do importado — V3; preço fixo do importado nos 4
+  editores + save limpando o fixo ao editar markup; fotos em `fotos_modelo`); gatilho de foto com `WHEN` (V2 — save do
+  Produto Acabado sem mudar a foto não reordena nem é recusado em travado); checagem de preço só na `integracao_salvar`
+  (V1 — Sheet e Produto Acabado seguem iguais); rajada paralela respeita o limite (V4); o padrão semeado pelo
+  `reset_loja` (n6 — passa pelo G-migration).
 - **API (cópia):** rota local com chave de teste — resposta, paginação, links de foto, prefixo de outra loja descartado,
   limite por chave/IP, registro de acessos (inclusive chave inválida agregada).
 - **E2E (:5188, cópia):** integrar com o alerta, tentar editar travado (tela e Sheet), voltar, desfazer (super admin);
