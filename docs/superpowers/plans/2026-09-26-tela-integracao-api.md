@@ -234,7 +234,7 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | D11 | Variantes do espelho (nota 14): CONSTRAINT TRIGGER adiado ao COMMIT compara o CONJUNTO de cores (cor+apelido) com o gravado no marcar — apagar/recriar igual passa, qtd/peso livres; nenhum gravador existente muda | Recusa só mudança REAL sem mexer nos saves do PA/PI | não |
 | D12 | Preço fixo explícito recusado por gatilho em `produtos_*.preco_varejo_fixo` (só quando DEFINE um valor novo); limpar o fixo (markup editado) passa e o preço de venda segue congelado. `_salvar_precos_fixo_produto_acabado_core` NÃO é redefinida | V1 (gravador compartilhado intacto) + delta item 4 (recusa explícita) | não |
 | D13 | Mão dupla de nome/REF por GATILHOS: `modelos → produtos_*` e `produtos_* → modelos` (AFTER UPDATE OF nome, ref; só quando mudou; REF só valor não vazio). A REF que vem do ESPELHO para o card só é copiada enquanto o card deixaria mudar a REF — mesma régua do `refEditavel`: ANTES do envio à Explosão (`NOT modelos.enviado_cad`); depois não propaga (os SKUs guardam a REF do card — R2 do G-plano do plano). **P-88 A:** sem interruptor — vale a partir da IDA ao banco (o RODAR avisa: efeito no app já no ar) | Um só mecanismo p/ todos os editores; sem loop (guarda "mudou") | **sim** (P-88 A respondida): renomear no Sheet/Integração um comprado COM OC renomeia também na tela PA/PI, já depois da IDA |
-| D14 | Preço do importado = preço FIXO exato ("última edição manda"), em 3 caminhos, todos no SALVAR de quem edita: (a) tela Importado → `_salvar_produto_importado_core` aceita `preco_atacado_fixo`/`preco_varejo_fixo` no `_dados` (fixo zera o markup do canal; markup sem fixo limpa o fixo; sem os dois, o fixo fica), na MESMA transação do `_rev_base` do wrapper (R1 do G-plano do plano — nada grava no blur); (b) Sheet (n1) e (c) `integracao_salvar` → gravador novo `salvar_precos_fixo_produto_importado` (espelha o da revenda: auth + loja + módulo `produto_importado`; sem checagem de `:preco_venda` — V1/D1) dentro do Salvar deles; o card do Plan. Produto (n2) grava na hora, como já faz com a revenda (N8: vai para o inventário da Camada intermediária) | B1a/n1/n2/N13 + regra do dono "nada grava antes do Salvar" | **sim**: na tela Importado o preço digitado vira preço exato (sem "298→297,84") e só grava no Salvar |
+| D14 | Preço do importado = preço FIXO exato ("última edição manda"), em 3 caminhos, todos no SALVAR de quem edita: (a) tela Importado → `_salvar_produto_importado_core` aceita `preco_atacado_fixo`/`preco_varejo_fixo` no `_dados` (fixo zera o markup do canal; markup sem fixo limpa o fixo; sem os dois, o fixo fica), na MESMA transação do `_rev_base` do wrapper (R1 do G-plano do plano — nada grava no blur); (b) Sheet (n1) e (c) `integracao_salvar` → gravador novo `salvar_precos_fixo_produto_importado` (espelha o da revenda: auth + loja + módulo `produto_importado`; sem checagem de `:preco_venda` — V1/D1) dentro do Salvar deles; o card do Plan. Produto (n2) grava na hora, como já faz com a revenda (N8: vai para o inventário da Camada intermediária) | B1a/n1/n2/N13 + regra do dono "nada grava antes do Salvar" | **sim**: na tela Importado o preço digitado vira preço exato (sem "298→297,84") e só grava no Salvar. **Diferença do Produto Acabado (n-a do r2):** no Importado, APAGAR o Valor com o markup também vazio NÃO apaga o preço — o fixo fica e volta a aparecer depois do Salvar (no PA, apagar limpa o fixo na hora); para voltar ao cálculo pelo markup, digite o markup. Se o dono quiser o comportamento do PA, o `_dados ? 'preco_varejo_fixo'` (chave presente com vazio) passa a limpar o fixo — mudança pequena na Task 5, antes do G-migration |
 | D15 | SKU na Integração = só SKU à mão (sem Regerar, sempre modo `manuais`); a prévia `skus_previa` roda ao digitar e mostra conflito/erro na célula; o Salvar (passo 3, DEPOIS de gravar a REF no passo 2) refaz a prévia da MESMA entrada e aplica com a assinatura dela — com erro/conflito, os SKUs daquele produto não gravam (o resto do Salvar fica) e a célula mostra o motivo | Mesmo caminho da seção Códigos; Regerar fica no card | não |
 | D16 | Keywords grava pelo "Salvar" do próprio diálogo (mockup 6c), por `integracao_salvar(_keywords)` com conferência do valor carregado | É um diálogo de gravação explícita; muda TODOS os produtos | não |
 | D17 | Chave = `wish_live_` + 32 caracteres base64url gerados no banco (`gen_random_bytes(24)`); só o SHA-256 (hex) é guardado; mostrada 1× | Spec §5 (devolve 1×); o Worker compara só o hash | não |
@@ -258,7 +258,7 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | D35 | Importado: "Limpar card" também zera os preços fixos (os 2 canais) | Senão o preço fixo sobreviveria ao card limpo | não |
 | D36 | Aba Produtos com rascunho aberto: filtros, Situação e página ficam travados ("Salve ou descarte…"); trocar de ABA pede "Descartar alterações?" (1 guarda só na página — `useBlocker` único) | Nenhum rascunho fica escondido em outra página; 2 guardas brigariam pelo mesmo `useBlocker` | não |
 | D37 | Selos/travas das outras telas: UMA consulta por loja (`integracao_estado_modelos(NULL)` = só integráveis/integrados, TETO de 5000 — os mais recentes; N5), cache compartilhado `["integracao-estado", loja]`, sem retry (antes da ida em produção cai em "sem trava") | Evita N consultas por card; nada de retrato/custo sai para quem não tem a permissão | não |
-| D38 | CPU do Worker (R4): antes do RODAR, a Task 20b mede o CPU do código da rota (sem I/O) com 200 e 500 produtos por página. Se o p95 de 500 passar de 7 ms (o plano Free do Workers dá 10 ms de CPU por requisição), vai ao dono (P-xx, painel) a proposta de baixar o teto da faixa "Máximo de produtos por página" (hoje 1–500) para o maior valor medido abaixo de 7 ms — `integracao_config_pagina_chk` (migration 1) + validação da migration 6 + `CONFIG_API` (Task 9) antes do RODAR, com G-migration de novo. O G-deploy confere que o plano da conta aceita `ratelimits` (senão o binding sai — D23) | Um 500 de CPU derruba a página inteira da API | **sim** (só se a medição passar do limite) |
+| D38 | CPU do Worker (R4 + R4-r2): o plano Free do Workers dá **10 ms de CPU por requisição**. A medição MÍNIMA do guardião (r2, só parse/troca de fotos/stringify, nesta máquina) já deu p95 = 4,5 ms (50 produtos), 13,8 ms (200 — o PADRÃO/recomendado de hoje) e 42,8 ms (500 — o máximo da faixa). Regra: a Task 20b mede o código REAL da rota com 50/100/200/500 produtos (`tests/carga/`, só imprime — fora do gate, R10); se o p95 do PADRÃO (200) OU do MÁXIMO (500) passar de 7 ms (70 % dos 10 ms — a máquina local costuma ser mais rápida que o Worker), vai ao dono a P-xx com as opções: **(A)** baixar o PADRÃO/recomendado e o MÁXIMO de "produtos por página" para o maior tamanho medido com p95 ≤ 7 ms (ex.: padrão 50, máximo 100) — `DEFAULT` e `integracao_config_pagina_chk` (migration 1), a semente (`_seed_tenant_defaults`/migration 1), a faixa validada na migration 6, `CONFIG_API` (Task 9) e os testes; **(B)** plano **Workers Paid** (US$ 5/mês; CPU por requisição de 30 s por padrão) mantendo 200/500; **(C)** os dois. Recomendação: levar a P-xx ANTES da Task 1, com a medição do guardião, para que (A) entre nas migrations antes do G-migration; a T20b só confirma. Quem DECIDE é a medição REAL no G-deploy (Task 25: "CPU time" no painel do Cloudflare e `wrangler tail --format json`, `outcome: "exceededCpu"`), com a página padrão; sem código, o super admin ainda pode baixar o "Máximo de produtos por página" de cada loja na aba API. O G-deploy também confere que a conta aceita `ratelimits` (senão o binding sai — D23) | Um estouro de CPU derruba a página inteira da API — e o padrão de hoje (200) já passa dos 10 ms na medição mínima | **sim** (a P-xx vai ao dono — a medição mínima já passa do limite) |
 
 ## 3. Mapa de arquivos
 
@@ -288,7 +288,7 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | `src/routes/_authenticated/integracao.tsx`, `src/components/integracao/AvisoComputador.tsx`, `src/components/app-sidebar.tsx` | P-87: sem tela no celular (aviso + item escondido) | 18 |
 | `src/lib/integracao/api/{parametros,rota}.ts` | handler PURO da API | 19 |
 | `src/lib/integracao/api/rota.server.ts`, `src/routes/api.integracao.v1.produtos.ts`, `public/integracao/exemplo-produto.svg`, `wrangler.jsonc`, `src/routeTree.gen.ts` | rota real + teto por IP | 20 (routeTree também 9) |
-| `tests/unit/integracao-api-carga.test.ts` + `.superpowers/integracao/{vite.config.copia-5199.mjs,rota-real.sh}` + `tests/e2e/integracao-rota-real.spec.ts` (NÃO versionar) | CPU da rota (R4) e ensaio da rota REAL contra a cópia (R3) | 20b |
+| `tests/carga/integracao-api-carga.test.ts` (fora do gate, só imprime) + `.superpowers/integracao/{vite.config.copia-5199.mjs,rota-real.sh}` + `tests/e2e/integracao-rota-real.spec.ts` (NÃO versionar) | CPU da rota por tamanho de página (R4/R4-r2/R10) e ensaio da rota REAL contra a cópia (R3) | 20b |
 | `src/lib/integracao/trava.ts`, `src/hooks/useIntegracaoEstado.ts`, `src/components/integracao/SeloIntegracao.tsx` | selo + colunas travadas (F4) | 21 |
 | `src/components/planejamento/PlanejamentoDetail.tsx`, `src/components/planejamento/planejamento-detail/{InfoGeraisSecao,PrecoTabela,RevendaSetores}.tsx` | Sheet do Planejamento espelha a trava (só campos marcados — D34) | 21 |
 | `tests/unit/{planejamento-codigos,planejamento-permissao-secao-fonte}.test.ts` (EXISTENTES — 1 linha cada) | testes de fonte que citam o texto antigo de `podeEditarSkus` e do `disabled={planBloqueado}` da revenda | 21 |
@@ -304,6 +304,7 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | Momento | Portão |
 |---|---|
 | Antes da Task 0 | **G-plano** (guardião) sobre este plano |
+| Antes da Task 1 | P-xx da D38 ao dono (CPU do Worker: A baixar padrão/máximo por página · B Workers Paid · C os dois) — recomendado, para que (A) entre nas migrations antes do G-migration |
 | Tasks 1–6 | revisão Opus por task (banco) |
 | Task 7 | **G-migration**: 2 revisões Opus INDEPENDENTES (cada uma recebe spec + plano + 12 SQL + suítes; não vê a outra) + guardião. Checklist no Step 6 da Task 7 |
 | Task 8 | **G-scripts** (Opus + guardião: ensaio real, provas com `psql`/`pg_dump` falsos, RODAR). Depois o DONO roda produção |
@@ -314,7 +315,7 @@ causa, correção); diferença de RESULTADO ou de regra de negócio ⇒ PARE e c
 | Task 25 | **G-commit** (antes do merge), QA, **G-deploy** (guardião) → 2º deploy (dono) |
 
 BLOQUEIA ⇒ parar. APROVA COM RESSALVAS ⇒ resolver/registrar antes do passo seguinte.
-Ordem: G-plano → T0 → T1…T6 (série, mesma worktree) → T7 (G-migration) → T8 (scripts + ensaio + G-scripts) → T9 … T20
+Ordem: G-plano → T0 → (P-xx da D38 ao dono) → T1…T6 (série, mesma worktree) → T7 (G-migration) → T8 (scripts + ensaio + G-scripts) → T9 … T20
 (tela e API, em série na worktree) → T20b (rota real contra a CÓPIA + CPU) → só então o RODAR vai ao dono (produção, no
 horário dele). T21 … T24 seguem na worktree sem esperar o RODAR; a T25 (juntar, QA, deploy) exige o "== IDA OK". Nada é
 JUNTADO na linha principal antes do "== IDA OK" (a tela chama RPCs novas e o `:5173` do dono grava em produção).
@@ -491,7 +492,7 @@ tests/unit/integracao-api-tela.test.ts
 tests/unit/integracao-resposta.test.ts
 tests/unit/integracao-log.test.ts
 tests/unit/integracao-api.test.ts
-tests/unit/integracao-api-carga.test.ts
+tests/carga/integracao-api-carga.test.ts
 tests/unit/integracao-trava-tela.test.ts
 tests/e2e/integracao-qa.spec.ts
 tests/e2e/integracao-rota-real.spec.ts
@@ -6373,8 +6374,10 @@ O script faz ANTES o backup completo (public + auth) nesta pasta — o plano do 
 
 **Efeito já na IDA, no app que está no ar (P-88 A):** a partir da ida, o nome (e a REF, enquanto o card não foi enviado à
 Explosão) de produtos de revenda/importado passa a valer nos DOIS sentidos — renomear no Sheet do Planejamento muda também na
-tela Produto Acabado/Importado e vice-versa —, antes mesmo do deploy da tela Integração. Sem interruptor. O resto da
-Integração (tela, API, travas) só aparece depois do deploy.
+tela Produto Acabado/Importado e vice-versa —, antes mesmo do deploy da tela Integração. Sem interruptor. Também já na ida
+(V2): salvar o Produto Acabado/Importado deixa de recolocar a foto dele como capa do card a cada save — a foto só vai para o
+card quando MUDA (ou quando o card é vinculado); reordenar/remover a foto no Sheet deixa de ser desfeito pelo save do PA/PI.
+O resto da Integração (tela, API, travas) só aparece depois do deploy.
 
 ## Passo 1 — conferir que é a worktree certa
     cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/integracao-impl" && git log --oneline -1 && ls .superpowers/integracao/mig/aplica.sh
@@ -11556,7 +11559,8 @@ CÓPIA é da Task 20b (`:5199`, antes do RODAR); a Task 25 repete o essencial no
 ### Task 20b: Rota REAL contra a CÓPIA (`:5199`) e CPU da rota — ANTES do RODAR *(Step 1 executor; Steps 2–5 controlador)*
 
 **Files:**
-- Create: `tests/unit/integracao-api-carga.test.ts` (versionado — medição sintética, R4/D38)
+- Create: `tests/carga/integracao-api-carga.test.ts` (versionado — medição sintética, R4/D38; FORA de `tests/unit`, então
+  NÃO roda no `gates.sh` de todo commit e não tem limiar de tempo — R10 do r2)
 - Create (NÃO versionar): `.superpowers/integracao/vite.config.copia-5199.mjs`, `.superpowers/integracao/rota-real.sh`,
   `tests/e2e/integracao-rota-real.spec.ts` (em `permitidos.txt` só para o `gates.sh` não barrar)
 
@@ -11565,20 +11569,22 @@ CÓPIA é da Task 20b (`:5199`, antes do RODAR); a Task 25 repete o essencial no
   (`copia.sh ida|volta`, `n3.sh`), Tasks 13/15 (textos da tela: integrar, Nova chave, Revogar — os MESMOS da QA da Task 25);
   `banco-local/app-teste/{vite.config.local-copia.mjs,wrangler.jsonc,.env.local-copia,.dev.vars}` (LIDOS pelo vite; ninguém abre
   `.env.local-copia`/`.dev.vars`).
-- Produces: `[carga-api]` p50/p95 com 200 e 500 produtos (entrada da D38); ensaio verde da rota real (401 sem chave/errada,
+- Produces: `[carga-api]` p50/p95 com 50/100/200/500 produtos (entrada da D38); ensaio verde da rota real (401 sem chave/errada,
   400, teste 200 sem integrar, normal 200 → `integrado` no banco, relê só com `incluir_integrados=1`, revogada 401); anotação
   em `copia-estado.md`. Defeito ⇒ o RODAR NÃO vai ao dono: defeito no SQL reabre o G-migration (Task 7); defeito no TS = commit
   novo na worktree + revisão individual; depois repete esta task.
 
-- [ ] **Step 1: CPU da rota com páginas grandes (R4) — medição, não é TDD (passa de primeira)**
+- [ ] **Step 1: CPU da rota por tamanho de página (R4/R4-r2) — medição, não é TDD; só IMPRIME (R10)**
 
-`tests/unit/integracao-api-carga.test.ts`:
+`tests/carga/integracao-api-carga.test.ts` (pasta nova, fora de `tests/unit` — o `vitest.config.ts` inclui `tests/**/*.test.ts`,
+então roda pelo caminho literal; o `gates.sh` só roda `tests/unit`):
 
 ```ts
-// Integração — R4/D38: CPU do código da rota (sem I/O de verdade) com páginas GRANDES. Sintético: a loja real não tem 500
+// Integração — R4/D38: CPU do código da rota (sem I/O de verdade) por tamanho de página. Sintético: a loja real não tem 500
 // integráveis. Mede, por requisição: JSON.parse do retorno do banco (o que o supabase-js faz no Worker) + JSON.parse dos links
-// assinados + tratarRequisicao (fotos, confirmar, montarResposta, JSON.stringify) + leitura do corpo. Imprime p50/p95; só
-// FALHA acima de 50 ms (sanidade). A régua de verdade é a da D38 (p95 de 500 > 7 ms ⇒ P-xx ao dono), lida pelo controlador.
+// assinados + tratarRequisicao (fotos, confirmar, montarResposta, JSON.stringify) + leitura do corpo. SÓ IMPRIME p50/p95 —
+// nenhum limiar de tempo aqui (R10 do r2: tempo varia com a máquina). A régua é a da D38, lida pelo controlador. Fora de
+// tests/unit de propósito: não roda no gate de todo commit.
 import { describe, it, expect } from "vitest";
 import { tratarRequisicao, type DepsRota } from "@/lib/integracao/api/rota";
 import type { RespostaLer } from "@/lib/integracao/api/resposta";
@@ -11657,35 +11663,33 @@ async function medir(n: number) {
   return { p50, p95, linhas };
 }
 
-describe("Integração — CPU da rota com páginas grandes (R4/D38)", () => {
-  it("200 produtos", async () => {
-    const r = await medir(200);
-    expect(r.linhas).toBe(200 * (VARIANTES + 1));
-    expect(r.p95).toBeLessThan(50);
-  });
-  it("500 produtos (o teto atual da faixa 'Máximo de produtos por página')", async () => {
-    const r = await medir(500);
-    expect(r.linhas).toBe(500 * (VARIANTES + 1));
-    expect(r.p95).toBeLessThan(50);
-  });
+describe("Integração — CPU da rota por tamanho de página (R4/D38; só imprime)", () => {
+  // 200 = PADRÃO/recomendado de hoje; 500 = MÁXIMO da faixa; 50/100 = candidatos da opção (A) da D38.
+  for (const n of [50, 100, 200, 500]) {
+    it(`${n} produtos`, async () => {
+      const r = await medir(n);
+      expect(r.linhas).toBe(n * (VARIANTES + 1)); // correção da montagem — tempo NÃO é conferido aqui (R10)
+    });
+  }
 });
 ```
 
 ```bash
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres
-npx vitest run --no-file-parallelism tests/unit/integracao-api-carga.test.ts 2>&1 | tee .superpowers/integracao/logs/carga-api.log | grep -E "carga-api|passed|failed"
+npx vitest run --no-file-parallelism tests/carga/integracao-api-carga.test.ts 2>&1 | tee .superpowers/integracao/logs/carga-api.log | grep -E "carga-api|passed|failed"
 bash .superpowers/integracao/gates.sh
-git add -- tests/unit/integracao-api-carga.test.ts
-git commit --only -m "test(integracao): CPU da rota com 200/500 produtos por página (R4/D38)
+git add -- tests/carga/integracao-api-carga.test.ts
+git commit --only -m "test(integracao): medição de CPU da rota com 50/100/200/500 produtos por página (R4/D38; fora do gate)
 
-Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- tests/unit/integracao-api-carga.test.ts
+Co-Authored-By: Claude <modelo real> <noreply@anthropic.com>" -- tests/carga/integracao-api-carga.test.ts
 git show --stat HEAD | tail -n +7
 ```
-Expected: PASS (carga 2) com as 2 linhas `[carga-api] …` no log. O executor COPIA as 2 linhas no relatório. **Regra D38
-(controlador):** p95 de 500 ≤ 7 ms ⇒ segue. p95 de 500 > 7 ms ⇒ P-xx ao dono no painel (baixar o teto da faixa "Máximo de
-produtos por página" para o maior valor medido abaixo de 7 ms — trocar o 500 do `integracao_config_pagina_chk` (migration 1),
-a faixa validada no `integracao_salvar_config_api` (migration 6) e o `CONFIG_API` da Task 9, + os testes) ANTES do RODAR. A máquina local costuma ser MAIS rápida que o Worker — por isso a régua é
-7 ms (70 % dos 10 ms do plano Free) e o G-deploy confere o "CPU time" real da rota no painel do Cloudflare (Task 25 Step 6).
+Expected: PASS (carga 4) com as 4 linhas `[carga-api] …` no log; o executor COPIA as 4 linhas no relatório. O p95 NÃO
+reprova nada aqui (R10). **Regra D38 (controlador):** p95 do PADRÃO (200) e do MÁXIMO (500) ≤ 7 ms ⇒ segue. Qualquer um
+> 7 ms ⇒ a P-xx da D38 vai ao dono (se ainda não foi antes da T1) com as opções (A) baixar padrão e máximo para o maior
+tamanho com p95 ≤ 7 ms nesta medição · (B) Workers Paid · (C) os dois; escolhida (A) depois do G-migration ⇒ as migrations 1/6
++ `CONFIG_API` + testes mudam e o G-migration roda de novo ANTES do RODAR. A máquina local costuma ser MAIS rápida que o
+Worker — por isso 7 ms (70 % dos 10 ms do plano Free); quem decide é a medição REAL no G-deploy (Task 25 Step 6).
 
 - [ ] **Step 2: Vite PRÓPRIO da worktree na `:5199` (config não versionada, derivada da do app-teste)**
 
@@ -13536,16 +13540,19 @@ linhas do Log); avisar no painel "QA da Integração verde na cópia — pode us
 
 - [ ] **Step 6: G-deploy (guardião) e memória (controlador)**
 
-- O guardião confere a QA verde NA CÓPIA, o ensaio da rota real (Task 20b) e a medição de CPU (D38: p95 de 500 ≤ 7 ms ou a
-  faixa já baixada com OK do dono), o log do dono (ida + referência), o aviso publicado ANTES do merge e a ordem (banco →
+- O guardião confere a QA verde NA CÓPIA, o ensaio da rota real (Task 20b) e a medição de CPU (D38: p95 do padrão e do
+  máximo ≤ 7 ms, ou a resposta do dono à P-xx — (A) já nas migrations/`CONFIG_API`, (B) conta no Workers Paid, ou (C)), o log do dono (ida + referência), o aviso publicado ANTES do merge e a ordem (banco →
   referência → ensaio → merge + cópia → QA → docs). O deploy é o 2º deploy (P-68 B), `npm run deploy` pelo dono, depois do 1º.
 - Na saída do `npm run deploy` (o dono cola no chat): o binding `INTEGRACAO_TETO_IP` (Rate Limit) aparece aceito. Se a conta
   recusar `ratelimits` ⇒ tirar o binding do `wrangler.jsonc` (commit + gates; D23: sem binding = sem teto) e o dono roda de
   novo — nada mais muda.
 - Depois do deploy, o controlador confere (SÓ LEITURA, sem chave real): `curl -s -o /dev/null -w "%{http_code}"
-  https://sistrama.sung-lee.workers.dev/api/integracao/v1/produtos` ⇒ `401` e o corpo `{"erro":"chave_invalida"}`. Depois das
-  primeiras chamadas REAIS do ERP, o dono lê no painel do Cloudflare (Workers → sistrama → Métricas) o "CPU time" da rota; perto
-  de 10 ms com a página cheia ⇒ P-xx para baixar o "Máximo de produtos por página" (D38).
+  https://sistrama.sung-lee.workers.dev/api/integracao/v1/produtos` ⇒ `401` e o corpo `{"erro":"chave_invalida"}`.
+- **Medição REAL (decide a D38):** o dono gera 1 chave de teste na loja com mais integráveis e chama a API com a página PADRÃO
+  (e com o máximo) enquanto roda `npx wrangler tail sistrama --format json` no Terminal dele; o controlador lê (sem a chave)
+  o `outcome` de cada chamada (`"ok"` × `"exceededCpu"`) e o "CPU time" da rota no painel do Cloudflare (Workers → sistrama →
+  Métricas). `exceededCpu` ou CPU perto de 10 ms no plano Free ⇒ aplicar a opção da P-xx que o dono escolher (baixar o máximo
+  na aba API é imediato, sem deploy; padrão/recomendado no código = commit + deploy) e medir de novo. Revogar a chave no fim.
 - Memória: `project_tela_integracao` (FEITO: produção + deploy; contagem = base + 46|+13; volta LIFO; D5/D6/D9/D13/D14/D18/
   D26/D28/D33/D34/D38 comunicadas), `project_preco_fixo_revenda` (o importado ganhou o gravador de preço fixo — D14) e
   `feedback_staging_nada_grava_antes_salvar` (a aba Produtos segue o padrão).
@@ -13556,7 +13563,7 @@ linhas do Log); avisar no painel "QA da Integração verde na cópia — pode us
 
 | Risco | Onde aparece | O que o plano faz |
 |---|---|---|
-| Gatilho de trava bloqueia um fluxo legítimo (BOM, CAD, OC, MO, reset) | salvar/receber/produzir um produto integrado dá erro | trava só nas colunas do §8 (`IS DISTINCT FROM`); suíte 4 cobre OC recebida, MO, gerar SKU, `reset_loja` e `excluir_loja` (Task 4) |
+| Gatilho de trava bloqueia um fluxo legítimo (BOM, CAD, OC, MO, reset) | salvar/receber/produzir um produto integrado dá erro | trava só nas colunas do §8 (`IS DISTINCT FROM`); suíte 4 cobre OC recebida, MO, gerar SKU e `reset_loja` (Task 4); o `excluir_loja` usa o mesmo apagamento da loja (`_full`) e não tem teste próprio nesta frente |
 | Recálculo do preço do comprado reescreve o preço integrado | preço muda depois de integrado | `TRECHO_B1` congela o `preco_venda` do travado (Task 4) + recusa explícita do fixo (D12) |
 | Retrato diverge do que a tela mostrou | integrar dado diferente do resumo | assinatura HMAC do retrato do RESUMO; `integracao_marcar` recalcula e compara (P0409 `integracao_mudou`) |
 | Resposta da API se perde depois de marcar integrado | ERP não recebe e o produto fica travado | reler com `incluir_integrados=1` (Manual + FAQ); só marca o que a MESMA assinatura confirmou |
@@ -13567,7 +13574,7 @@ linhas do Log); avisar no painel "QA da Integração verde na cópia — pode us
 | Volta de emergência | perda de config/chaves/log | `volta-producao.sh` exige `VOLTA_CONFIRMO=apagar-integracao` + backup antes; LIFO entre frentes |
 | Dev intocado quebrado sem querer | decisão 8 da campanha | gate em TODO commit (`git diff … savepoint … desenvolvimento/` vazio) |
 | A rota REAL da API só rodar de verdade depois da produção (R3) | defeito de SQL/Worker descoberto com o banco do dono já mudado | Task 20b: rota real servida pela worktree (`:5199`) contra a CÓPIA ANTES do RODAR; defeito ⇒ G-migration de novo |
-| CPU do Worker estourar com página cheia (R4) | 500 da API em página grande | medição sintética 200/500 (Task 20b) + regra D38 (teto da faixa) + "CPU time" real no painel depois do deploy (Task 25) |
+| CPU do Worker estourar (R4/R4-r2) — no plano Free, até a página PADRÃO (200) passa dos 10 ms na medição mínima | erro da API na página padrão ou grande | P-xx da D38 ao dono (A: baixar padrão/máximo · B: Workers Paid · C: os dois), de preferência antes da T1; medição 50/100/200/500 fora do gate (Task 20b); a medição REAL decide no G-deploy (Task 25); o super admin ainda pode baixar o máximo por loja na aba API |
 | Preço do Importado gravando fora do Salvar (R1) | P0409 falso no Salvar seguinte; preço gravado sem o usuário salvar | o preço entra no `_dados` do `salvar_produto_importado` (Task 5) e a tela só muda o rascunho (Task 23) |
 | REF do espelho mudando o card depois da Explosão (R2) | SKUs com REF diferente do card | o gatilho só leva a REF ao card com `enviado_cad = false` (Task 5; D13) |
 | Trava além do marcado (R8) | atacado travado sem ir na API | trava por campo; atacado e markup atacado livres (Tasks 21/23; D34); o markup atacado reenvia o varejo GRAVADO quando o varejo está travado |
@@ -13696,7 +13703,7 @@ re-conferência (mesmo arquivo, V/n) · **GP** = G-plano do PLANO (`g-plano-inte
 | **GP R1** preço do Importado grava no SALVAR (não no blur) | bloco `TRECHO_IMP_FIXO` no `_salvar_produto_importado_core`, mesma transação do `_rev_base` + testes P0409/P0001 (T5); tela só com rascunho + `montarPayload` (T23); D14 |
 | **GP R2** REF do espelho só antes da Explosão | `fn_espelho_modelo_nome_ref` com `NOT enviado_cad` + teste (T5); D13; P-88 A no RODAR (T8) |
 | **GP R3** rota REAL contra a CÓPIA antes do RODAR | Task 20b (vite próprio na `:5199`, só o próprio PID; spec do ensaio) |
-| **GP R4** CPU do Worker | `integracao-api-carga.test.ts` (T20b); D38; `ratelimits` aceito + CPU real no G-deploy (T25) |
+| **GP R4** CPU do Worker | medição 50/100/200/500 em `tests/carga/integracao-api-carga.test.ts` (T20b); D38; `ratelimits` aceito + CPU real no G-deploy (T25) |
 | **GP R5** âncora do molde | linha 49 (`8–49`, `sed -n '49p'`) (T8); "11 linhas" (T0) |
 | **GP R6** lista COMPLETA das decisões ao dono | D1–D38 no G-migration (T7) e no G-scripts/RODAR (T8) |
 | **GP R7** QA de comportamento nas telas já no ar | 5 casos (a)–(e) com o banco conferido só leitura (T25 Step 5) |
@@ -13712,3 +13719,14 @@ re-conferência (mesmo arquivo, V/n) · **GP** = G-plano do PLANO (`g-plano-inte
 | **GP N8** card n2 grava na hora | inventário da Camada intermediária (T22 Step 6) |
 | **GP D18** chave válida nunca bloqueada por IP | `_integracao_ler` (T6) + teste; FAQ do Manual (T16) |
 | **GP D26** reset apaga a integração, com aviso | opção A + texto no diálogo do Reset (T9) |
+
+**GP-r2 — re-conferência do G-plano do plano (`g-plano-integracao-guardiao-plano-r2.md`)**
+
+| Requisito | Onde |
+|---|---|
+| **r2 R4-r2** a régua de CPU precisa de saída e cobrir o PADRÃO | D38 reescrita (padrão E máximo; P-xx com A baixar página · B Workers Paid · C; recomendado ir ao dono antes da T1); medição 50/100/200/500 (T20b); medição real decide no G-deploy (T25) |
+| **r2 R10** sem limiar de tempo no gate | medição em `tests/carga/` (fora do `tests/unit` que o `gates.sh` roda) e só imprime (T20b) |
+| **r2 n-a** Importado: apagar o Valor com markup vazio mantém o fixo | registrado na D14 para o dono (com a alternativa `_dados ? 'preco_varejo_fixo'`) |
+| **r2 n-b** foto com `WHEN` também muda o app já na ida | 1 parágrafo no aviso do RODAR (T8 Step 8) |
+| **r2 n-c** `excluir_loja` sem teste | tirado da tabela de riscos (§6): mesmo apagamento do `reset_loja`, sem teste próprio |
+| **r2 n-d** bug pré-existente do markup atacado da revenda no Sheet | §6 (latente, fora desta frente); registro fora do plano é do controlador |
