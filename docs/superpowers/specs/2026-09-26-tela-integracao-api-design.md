@@ -10,6 +10,10 @@ desenho aprovado por partes: P-70 A (dados/estados) · P-71 A (tela + mockup ant
 menu da loja + Admin Mestre p/ super admin; guia do dev na aba Chaves e acessos; cor sem apelido = VAZIO e não bloqueia.
 **P-75 A** (16:33): com "Preço de custo" marcado, só integra quem também pode VER custos (`_pode_ver_custos()`); para os
 outros o integrar fica travado com o motivo. Sem pendências do dono no desenho.
+**v4.1 (G-plano delta v4 do guardião, `.superpowers/g-plano-integracao-guardiao-v4.md`):** B1 (mão dupla por origem:
+nome espelho, preço fixo do importado nos 3 lugares, fotos = `fotos_modelo`), R2 (gates do card campo a campo), R3 (modo
+teste → P-82), R4 (orquestração do Salvar), R5 (Keywords só a coluna c/ conferência), R6 (contradições), R7 (limites:
+lock/índices/retenção/teto), N8 (Foto padrão → P-83), N9–N12.
 **v4 — ajustes do dono no mockup (P-79, chat 26/set 20h40, verbatim):** "os campos são todos editáveis desde que o toggle
 esteja não integrado. nessa mesma aba, tem que ter um filtro de integrados, não integrados, com o não integrados ativo por
 default. nos campos API, tem os itens que eu falei que são obrigatórios, estes por default já vem flagados inicialmente, e
@@ -67,7 +71,7 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 | 15 | Comprimento | ✓ | ✓ | `modelos.comprimento_cm` |
 | 16 | Largura | ✓ | ✓ | `modelos.largura_cm` |
 | 17 | Altura | ✓ | ✓ | `modelos.altura_cm` |
-| 18+ | Foto 1..N (só se "Foto do Modelo" marcado) | ✓ | — | `modelos.fotos_modelo[]`; revenda/importado: `produtos_acabados.foto_url` / `produtos_importados.foto_url` |
+| 18+ | Foto 1..N (só se "Foto do Modelo" marcado) | ✓ | — | `modelos.fotos_modelo[]` nas 3 origens (v4.1, B1b: é o campo que o card edita; a foto da tela Produto Acabado/Importado — `foto_url` — já entra nele pelo gatilho `trg_sync_foto_modelo_*`) |
 
 - Obrigatório = todo campo marcado precisa estar preenchido no produto E em todas as sublinhas que o usam (ex.: SKU
   marcado ⇒ toda variante × tamanho com SKU). Sem sublinhas quando SKU/cor/tamanho estão marcados ⇒ não integrável.
@@ -92,14 +96,15 @@ Ordem fixa (layout do pedido). A coluna "só variante" é vazia na linha do prod
 
 Tabelas novas, todas com `tenant_id`, RLS LIGADA e **NENHUMA policy** (nem SELECT, nem escrita) + `REVOKE ALL` de
 PUBLIC/anon/authenticated — o mesmo padrão de `kanban_snapshot`. TODA leitura e escrita é por RPC `SECURITY DEFINER`
-que confere a permissão (`user_can_view/edit('integracao')`; campos, chaves, acessos e configurações da API SÓ super admin — v4, dono 20h4x) e MASCARA o
+que confere a permissão (`user_can_view/edit('integracao')`; ALTERAR campos e ver/alterar chaves, acessos e configurações da API = SÓ super admin — v4, dono 20h4x; LER a lista de campos marcados é de quem vê a tela, a aba Produtos precisa dela) e MASCARA o
 custo (colunas de custo do espelho, do retrato e do log) quando `NOT _pode_ver_custos()` (inv. #12, delta item 1). A tela
 NÃO usa Realtime nessas tabelas (sem policy o canal não assina): recarrega após cada ação e em intervalo curto.
 
 1. `integracao_config` — 1 linha por loja: `campos text[]` (ordem fixa da seção 3; padrão = layout #1–#17, §3),
    `atualizado_por/em`, `rev` + **configurações da API (v4)**: `limite_por_minuto int` (padrão/recomendado 60; faixa
    1–600), `max_por_pagina int` (200; 1–500), `validade_foto_dias int` (7; 1–30), `bloqueio_tentativas int` (10; 3–100 —
-   tentativas com chave errada por IP em 10 min). SÓ o super admin muda (`integracao_salvar_config_api(_valores, _rev)`);
+   tentativas com chave errada por IP em 10 min). A linha nasce com o padrão quando falta — vale para as 6 lojas atuais
+   (criada na 1ª leitura/migration) e para o `reset_loja` (semeia o padrão) — N9. SÓ o super admin muda (`integracao_salvar_config_api(_valores, _rev)`);
    fora da faixa = recusa; fora do RECOMENDADO = a tela alerta antes (o servidor aceita dentro da faixa). Log `config_api`
    com antes/depois.
 2. `integracao_produtos` — `modelo_id` (1:1 por TRIGGER `enforce_unique_fk` + ÍNDICE PLANO — nunca UNIQUE), `estado`,
@@ -146,6 +151,31 @@ RPCs (wrapper checa permissão; `_core` com EXECUTE revogado de PUBLIC/anon/auth
     card" (custo = soma da ficha; cor = cor do tecido/variante, compartilhada com outros produtos; tamanho = grade).
   - **Mão dupla (dono):** não existe cópia da tela — é o mesmo campo do produto; editar no card aparece aqui e vice-versa,
     enquanto o produto está "não integrável". A tela recarrega o valor do servidor (rev/P0409 + merge, como o Sheet).
+  - **Regra da mão dupla por origem (v4.1, B1 do G-plano v4):** cada campo é gravado EXATAMENTE onde os cards daquela
+    origem o leem, na MESMA transação:
+    - **Nome de revenda/importado:** `modelos.nome` E `produtos_acabados.nome`/`produtos_importados.nome` juntos (o save
+      da tela Produto Acabado copia o nome do produto por cima de `modelos.nome` — `_salvar_produto_acabado_core` :175-185;
+      gravar só um dos lados faria a edição voltar no próximo save da outra tela). O Sheet do Planejamento passa a gravar
+      os dois também (mesma função de apoio).
+    - **Preço de venda do importado:** gravador de preço fixo NOVO (espelha `_salvar_precos_fixo_produto_acabado_core`),
+      usado pelos TRÊS lugares — Sheet do Planejamento, tela Produto Importado e Integração; o save do importado LIMPA o
+      fixo quando o usuário edita o markup ("última edição manda", como a revenda — fix 2efa2ba); a recusa do §8 vale para
+      ele. Corrige de quebra o problema que JÁ existe (o recálculo sobrescreve o preço do importado digitado no Sheet — N13).
+      Não precisa de coluna nova nem de mexer no recálculo (`_imp_recomputar_precos_modelo` já lê o fixo).
+    - **Preço de venda da revenda:** o gravador de preço fixo existente, com a MESMA checagem de permissão do card
+      (`criacao_planejamento:preco_venda`) adicionada no servidor (hoje ele não confere — R2).
+    - **Fotos:** `modelos.fotos_modelo[]` nas 3 origens (é o que o card mostra/edita); a API lê daí (§3).
+  - **Gates do card valem campo a campo (v4.1, R2):** a célula só é editável se o card deixaria editar AQUELE campo para
+    AQUELE usuário; senão fica só leitura com o motivo no "i". REF: `refEditavel` (revelada pela etapa + não travada pelo
+    envio — decisão 10 da campanha); Preço de venda e Preço anterior: permissão `criacao_planejamento:preco_venda`; SKU:
+    `_sku_guarda`; Keywords: só admin da loja/super admin (RLS de `tenant_config`). O servidor confere de novo cada gate.
+  - **Orquestração do Salvar (v4.1, R4):** como o Sheet, em ordem fixa: (1) sobe as fotos novas ao storage; (2) RPC
+    `integracao_salvar` — ATÔMICA: colunas de `modelos` com `rev` por produto + nome/preço espelho + Keywords; (3) SKUs por
+    `aplicar_skus_modelo` (prévia/assinatura). Falha em (2) = nada gravado (as fotos já subidas ficam órfãs e são
+    apagadas pela tela); falha em (3) = (2) fica gravado e a tela avisa "SKUs não salvos — confira e salve de novo",
+    mantendo o rascunho dos SKUs. `rev` cobre `modelos`; Keywords e SKU têm conferência própria (abaixo).
+  - **Keywords (v4.1, R5):** UPDATE SÓ da coluna `tenant_config.keywords` com conferência do valor carregado (mudou no
+    meio = P0409 `keywords_mudou`, ASCII) — nunca o upsert da linha inteira da Config.
 - `integracao_salvar_config(_campos, _rev)`, `integracao_chave_criar(_nome)` (devolve a chave UMA vez),
   `integracao_chave_revogar(_id)` — **SÓ super admin** (v4, dono: "campos API e chaves e acessos, somente super admin");
   idem as leituras de chaves/acessos/configurações e `integracao_salvar_config_api`.
@@ -175,7 +205,12 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   toggle Integrável por linha; estado (vermelho com "i"; "Integrado em dd/mm hh:mm"); colunas = campos marcados (custo
   mascarado para quem não vê custos); seta abre as sublinhas. **Editáveis (v4): TODOS os campos enquanto o produto está
   "não integrável"** (staging, só o Salvar grava; `rev`/P0409 + merge) — ver `integracao_salvar` (§5); custo, cor base, cor
-  apelido e tamanho só leitura com "i" + "abrir card" (P-80 A). Mesmo campo do produto nos dois lados (mão dupla). Integrável/integrado = campos travados (cinza, cadeado).
+  apelido e tamanho só leitura com "i" + "abrir card" (P-80 A). Mesmo campo do produto nos dois lados (mão dupla).
+  Linhas integráveis/integradas mostram o RETRATO (o que vai/foi para a API), não o valor vivo — custo, cor, Keywords e
+  tamanho não travam na origem e podem ter mudado depois (N10); um "i" avisa quando o vivo difere do retrato.
+- **Log por papel (v4.1, N11):** admin da loja e usuários com a permissão veem só as ações de PRODUTO (editar, integrar,
+  voltar, desfazer); as ações de campos, chaves e configurações da API (`campos`, `chave_*`, `config_api`) só o super admin
+  vê. Integrável/integrado = campos travados (cinza, cadeado).
 - **Integrar:** individual ou em massa; só completos e sem alterações pendentes; com "Preço de custo" marcado, só quem
   pode VER custos (P-75 A — o servidor confere `_pode_ver_custos()` em `integracao_marcar`; na tela, o botão fica travado
   com o motivo). Dialog
@@ -196,12 +231,12 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   `src/routes/sitemap[.]xml.ts` (`server.handlers.GET`); publicada no `npm run deploy`; usa
   `src/integrations/supabase/client.server.ts` (service role).
 - **Endereço:** `GET /api/integracao/v1/produtos` · `Authorization: Bearer <chave>`. Parâmetros: `incluir_integrados`
-  (padrão falso), `limite` = nº de PRODUTOS por página (≤ 200; um produto nunca é partido entre páginas), `cursor`.
+  (padrão falso), `limite` = nº de PRODUTOS por página (≤ `integracao_config.max_por_pagina`, padrão 200; um produto nunca é partido entre páginas), `cursor`, `modo` (v4).
 - **Fluxo de uma consulta (R7 — "entregue com sucesso"):**
   1. `_integracao_ler` (transação 1): valida a chave (não revogada, loja ativa), lê do espelho da loja da chave até
      `limite` produtos `integravel` (e `integrado`, se pedido), devolve linhas + um "lote" `{modelo_id, assinatura}`.
   2. O Worker valida o prefixo de cada caminho de foto (`<tenant_id>/…`, inv. #2 — caminho de outra loja é descartado e
-     registrado) e gera os links temporários (7 dias); arquivo inexistente ⇒ link nulo + registro.
+     registrado) e gera os links temporários (`validade_foto_dias`, padrão 7); arquivo inexistente ⇒ link nulo + registro.
   3. `_integracao_confirmar` (transação 2): `FOR UPDATE` nos produtos do lote; marca `integrado` SÓ os que ainda estão
      `integravel` com a MESMA assinatura; registra o acesso; devolve o conjunto confirmado.
   4. O Worker responde só com os produtos confirmados (+ os já integrados, se pedidos). Se a resposta se perder, o
@@ -209,7 +244,7 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   - "Confirmar" é a 2ª fase INTERNA da rota (não um retorno do programa do dev). `_integracao_confirmar` reconfere a chave
     e a loja de cada produto. Chave inválida/revogada NÃO dá RAISE: `_integracao_ler` devolve um status e registra a
     tentativa (agregada por IP), senão o registro seria desfeito junto com o erro (nota 9).
-- **Resposta:** `{ versao, loja:{id,nome}, colunas:[...], gerado_em, linhas:[{tipo, produto_id, loja_id, loja_nome,
+- **Resposta:** `{ versao, modo, loja:{id,nome}, colunas:[...], gerado_em, linhas:[{tipo, produto_id, loja_id, loja_nome,
   integrado_em, valores:[...na ordem de colunas]}], proximo_cursor }`.
 - **Segurança:** só a impressão digital da chave é comparada; revogada/errada/loja inativa ⇒ 401/403 com corpo JSON
   mínimo e ASCII (nunca texto interno, inclusive em 500); limite por minuto POR CHAVE e POR IP (binding de rate limit do
@@ -219,11 +254,20 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   em `_integracao_ler` contando `integracao_acessos` da chave nos últimos 60 s (≥ `limite_por_minuto` ⇒ status
   `limite_excedido`, HTTP 429 + `Retry-After`); chave errada: ≥ `bloqueio_tentativas` do mesmo IP em 10 min ⇒ 429 para
   esse IP; validade dos links de foto = `validade_foto_dias`. O binding de rate limit do Workers fica como TETO fixo por IP
-  (proteção do Worker, não configurável na tela).
-- **Modo teste (v4):** `modo=teste` — mesma resposta, mas NÃO marca nada como integrado (`_integracao_confirmar` não roda);
-  a resposta traz `"modo":"teste"`; o acesso é registrado como teste e conta para o limite. Serve para o dev montar e
-  testar o programa sem "gastar" produtos (pedido original: "haverá testes, essencial para não quebrar nada").
-- **Manual da API** (aba própria, v4 — sem segredos, visível a quem vê a tela): (1) o que é e como funciona (integrável →
+  (proteção do Worker, não configurável na tela) — configurar no `wrangler.jsonc` com teto ≥ 600/min (hoje não há binding).
+  **(v4.1, R7):** a contagem por chave roda sob `pg_advisory_xact_lock` da chave (rajada paralela não fura o limite); a
+  resposta 429 NÃO conta no limite (é registrada agregada, como a chave errada); índices em `integracao_acessos`
+  (`chave_id, criado_em DESC`) e (`ip, criado_em DESC`); retenção: acessos que ENTREGARAM produtos são permanentes (prova
+  da P-64 A); os demais (0 produtos, 429, chave errada) são apagados após 90 dias por limpeza oportunista dentro de
+  `_integracao_ler` (no máx. 500 linhas por chamada). As faixas máximas (500 por página; 30 dias de link) passam do que foi
+  aprovado na m084/P-67 A (200; 7 dias): o RECOMENDADO continua 200/7 e o mockup mostra a faixa ao dono.
+- **Modo teste (v4; forma PENDENTE da P-82):** `modo=teste` — NÃO marca nada como integrado (`_integracao_confirmar` não
+  roda); a resposta traz `"modo":"teste"`; o acesso é registrado como teste (`integracao_acessos.modo`) e conta para o
+  limite; `_integracao_ler` ganha `_modo` e `_ip`. Recomendação (P-82 A): o modo teste devolve DADOS DE EXEMPLO
+  (fictícios, no formato real, com as colunas marcadas da loja) — assim nenhum dado real sai sem virar "integrado"
+  (a P-64 A continua valendo: "integrado = a API levou"). Com dados reais sem marcar (P-82 B), o dono tem de aceitar que
+  o "voltar" continua liberado para um produto que o dev já viu em teste (R3).
+- **Manual da API** (aba própria, v4 — sem segredos; SÓ super admin, P-81 A): (1) o que é e como funciona (integrável →
   a API leva → integrado); (2) passo a passo de como integrar (criar chave → entregar ao dev → testar em modo teste →
   ligar de verdade → conferir no Log); (3) endereço e comandos com exemplos prontos para copiar (Terminal/curl,
   JavaScript, Python); (4) parâmetros (`modo`, `incluir_integrados`, `limite`, `cursor`) com o efeito de cada um;
@@ -231,7 +275,8 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   fotos que expiram); (6) códigos de resposta e o que fazer (200, 401 chave errada/revogada, 403 loja inativa,
   429 limite, 500); (7) boas práticas (paginar até `proximo_cursor` nulo; guardar o `produto_id`; reler com
   `incluir_integrados` se a resposta se perder; não expor a chave); (8) perguntas frequentes; (9) checklist antes de ligar.
-  Inclui "Ver resposta de exemplo" (RPC só leitura, modo teste, da loja atual; fotos sem link). "loja" = a empresa, não
+  Inclui "Ver resposta de exemplo" (RPC só leitura, SÓ super admin, da loja atual; fotos sem link; NÃO registra acesso
+  e NÃO conta no limite — N12). "loja" = a empresa, não
   as lojas do Direcionamento.
 
 ## 8. Trava no banco (Parte 4; P-62 A; P-73 A)
@@ -306,7 +351,8 @@ vale também para o Sheet do Dev, sem tocar `src/components/desenvolvimento/**`)
   limite por chave/IP, registro de acessos (inclusive chave inválida agregada).
 - **E2E (:5188, cópia):** integrar com o alerta, tentar editar travado (tela e Sheet), voltar, desfazer (super admin);
   v4: filtro "Não integrados" ativo ao abrir; desmarcar campo do layout abre o alerta; mudar configuração para fora do
-  recomendado abre o alerta (super admin) e aparece só leitura para os outros; manual abre e "Ver resposta de exemplo".
+  recomendado abre o alerta (super admin); para admin da loja/usuário com permissão só aparecem as abas Produtos e Log
+  (e o Log sem as ações de campos/chaves/config); manual abre e "Ver resposta de exemplo" (super admin).
 - **Mobile** 360/390.
 - **Produção:** migration com inverso em `supabase/rollback/` e `pg_dump` completo antes (sem PITR).
 
