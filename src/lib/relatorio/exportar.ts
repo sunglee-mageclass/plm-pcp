@@ -47,6 +47,11 @@ export function rotulosColunas(config: ConfigRelatorio): Map<string, string> {
   return m;
 }
 
+/** Nº de eixos do resultado (do motor: chaves + nível). Robusto a árvore truncada, onde a profundidade visível pode ser menor. */
+function nEixosDe(r: ResultadoGerado): number {
+  return r.dados.linhas.length === 0 ? 0 : Math.max(...r.dados.linhas.map((l) => l.chaves.length + l.nivel));
+}
+
 function profundidade(nos: NoArvore[]): number {
   return nos.length === 0 ? 0 : 1 + Math.max(...nos.map((n) => profundidade(n.filhos)));
 }
@@ -63,28 +68,30 @@ function linhaTotal(r: ResultadoGerado, nNiveis: number): Record<string, unknown
   return linha;
 }
 
-/** Folhas em DFS, com o caminho COMPLETO nas colunas de eixo (uma linha = uma combinação). */
+/** Folhas em DFS, com o caminho COMPLETO nas colunas de eixo (uma linha = uma combinação).
+ *  FOLHA = nível 0 do motor, NÃO "sem filhos": um subtotal que ficou sem filhos porque o teto de 2.000 linhas cortou as folhas
+ *  (nível > 0) fica FORA do Detalhe — entrar com `eixo_N` vazio dobraria a soma da coluna. */
 function linhasFolhas(nos: NoArvore[], medidas: MedidaKey[], nNiveis: number): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   const visitar = (no: NoArvore, caminho: string[]) => {
     const cam = [...caminho, no.rotulo];
-    if (no.filhos.length === 0) {
+    if (no.nivel === 0) {
       const l: Record<string, unknown> = {};
       colunasEixo(nNiveis).forEach((c, i) => { l[c] = cam[i] ?? ""; });
       for (const k of medidas) l[k] = no.m[k] ?? "";
       out.push(l);
-    } else for (const f of no.filhos) visitar(f, cam);
+    } else for (const f of no.filhos) visitar(f, cam); // subtotal órfão (sem filhos) não gera linha
   };
   for (const n of nos) visitar(n, []);
   return out;
 }
 
-/** Subtotais (nós com filhos) em árvore indentada (rótulo na coluna do seu nível) + Total geral. Colunas: nNiveis − 1 eixos. */
+/** Subtotais (nós de nível > 0, mesmo sem filhos por truncamento) em árvore indentada (rótulo na coluna do seu nível) + Total geral. Colunas: nNiveis − 1 eixos. */
 function linhasResumo(nos: NoArvore[], r: ResultadoGerado, nNiveis: number): Record<string, unknown>[] {
   const nCol = nNiveis - 1;
   const out: Record<string, unknown>[] = [];
   const visitar = (no: NoArvore, d: number) => {
-    if (no.filhos.length === 0) return;
+    if (no.nivel === 0) return;
     const l: Record<string, unknown> = {};
     colunasEixo(nCol).forEach((c, i) => { l[c] = i === d ? no.rotulo : ""; });
     for (const k of r.config.medidas) l[k] = no.m[k] ?? "";
@@ -98,33 +105,45 @@ function linhasResumo(nos: NoArvore[], r: ResultadoGerado, nNiveis: number): Rec
 }
 
 export type AbaExport = { nome: string; colunas: string[]; linhas: Record<string, unknown>[] };
+const AVISO_TRUNCADO = "Mostrando as primeiras 2.000 linhas — refine o período ou os filtros para ver o restante.";
+
+/** Avisos do motor (+ o de truncamento) que precisam acompanhar o arquivo e a impressão: sem eles o número parece completo. */
+export function avisosRelatorio(r: ResultadoGerado): string[] {
+  return [...(r.dados.truncado ? [AVISO_TRUNCADO] : []), ...r.dados.avisos];
+}
+
 export type PlanoExport = { formato: "csv" | "xlsx"; abas: AbaExport[]; rotulos: Map<string, string>; keysValidas: Set<string> };
 
 /** Decide o formato e monta as abas (ver DECISÕES no topo). */
 export function planoExport(r: ResultadoGerado): PlanoExport {
   const nos = montarArvore(r.dados.linhas);
-  const nNiveis = profundidade(nos);
+  const nNiveis = Math.max(profundidade(nos), nEixosDe(r));
   const rotulos = rotulosColunas(r.config);
   const medidas = r.config.medidas;
-  const temSubtotais = nNiveis >= 2 && nos.some((n) => n.filhos.length > 0 && Object.keys(n.m).length > 0);
+  const temSubtotais = nNiveis >= 2 && nos.some((n) => n.nivel > 0 && Object.keys(n.m).length > 0);
+  const avisos = avisosRelatorio(r);
 
   const colsDetalhe = [...colunasEixo(nNiveis), ...medidas];
   const keysValidas = new Set<string>([...colsDetalhe]);
   const detalhe = linhasFolhas(nos, medidas, nNiveis);
 
   if (temSubtotais) {
-    return {
-      formato: "xlsx", rotulos, keysValidas,
-      abas: [
-        { nome: "Resumo", colunas: [...colunasEixo(nNiveis - 1), ...medidas], linhas: linhasResumo(nos, r, nNiveis) },
-        { nome: "Detalhe", colunas: colsDetalhe, linhas: detalhe },
-      ],
-    };
+    const abas: AbaExport[] = [
+      { nome: "Resumo", colunas: [...colunasEixo(nNiveis - 1), ...medidas], linhas: linhasResumo(nos, r, nNiveis) },
+      { nome: "Detalhe", colunas: colsDetalhe, linhas: detalhe },
+    ];
+    if (avisos.length > 0) {
+      rotulos.set("aviso", "Aviso"); keysValidas.add("aviso");
+      abas.push({ nome: "Avisos", colunas: ["aviso"], linhas: avisos.map((aviso) => ({ aviso })) });
+    }
+    return { formato: "xlsx", rotulos, keysValidas, abas };
   }
   const total = linhaTotal(r, nNiveis);
+  // CSV: avisos como linhas "Aviso: …" no fim, na 1ª coluna.
+  const linhasAviso = avisos.map((t) => ({ eixo_1: `Aviso: ${t}` }));
   return {
     formato: "csv", rotulos, keysValidas,
-    abas: [{ nome: "Relatório", colunas: colsDetalhe, linhas: total ? [...detalhe, total] : detalhe }],
+    abas: [{ nome: "Relatório", colunas: colsDetalhe, linhas: [...detalhe, ...(total ? [total] : []), ...linhasAviso] }],
   };
 }
 
@@ -149,7 +168,8 @@ export function matrizAba(aba: AbaExport, rotulos: Map<string, string>, keysVali
 /** CSV pt-BR p/ Excel: separador ";" (o Excel BR não abre "," em colunas), decimal ",", aspas quando preciso, BOM p/ acentos. */
 export function matrizParaCsv(m: (string | number)[][]): string {
   const cel = (v: string | number) => {
-    const s = typeof v === "number" ? String(v).replace(".", ",") : v;
+    // 6 casas: evita 33,333333333333336 e notação científica (1e-7 → 0).
+    const s = typeof v === "number" ? String(Number(v.toFixed(6))).replace(".", ",") : v;
     return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return "﻿" + m.map((l) => l.map(cel).join(";")).join("\r\n") + "\r\n";
@@ -217,7 +237,7 @@ export type TabelaImpressao = {
 /** Tabela achatada (árvore indentada por coluna de eixo) com medidas formatadas + linha "Total geral" quando existir. */
 export function tabelaImpressao(r: ResultadoGerado): TabelaImpressao {
   const nos = montarArvore(r.dados.linhas);
-  const nNiveis = profundidade(nos);
+  const nNiveis = Math.max(profundidade(nos), nEixosDe(r));
   const medidas = r.config.medidas;
   const rot = rotulosColunas(r.config);
   const colunas = [
@@ -226,7 +246,7 @@ export function tabelaImpressao(r: ResultadoGerado): TabelaImpressao {
   ];
   // Mesma ordem DFS do achatarArvore → o i-ésimo nó diz se a linha i é subtotal (tem filhos).
   const pai: boolean[] = [];
-  const dfs = (n: NoArvore) => { pai.push(n.filhos.length > 0); n.filhos.forEach(dfs); };
+  const dfs = (n: NoArvore) => { pai.push(n.nivel > 0); n.filhos.forEach(dfs); };
   nos.forEach(dfs);
 
   const fmt = (l: Record<string, unknown>): Record<string, string> => {

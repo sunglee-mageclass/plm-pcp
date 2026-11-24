@@ -3,7 +3,7 @@ import type { ResultadoGerado } from "@/lib/relatorio/resultado";
 import type { ConfigRelatorio } from "@/lib/relatorio/config";
 import {
   slugRelatorio, nomeArquivoRelatorio, planoExport, matrizAba, matrizParaCsv, rotulosColunas, rotuloMedidaExport,
-  resumoFiltros, tabelaImpressao, serieImpressao, TOTAL_GERAL,
+  resumoFiltros, tabelaImpressao, serieImpressao, avisosRelatorio, TOTAL_GERAL,
 } from "@/lib/relatorio/exportar";
 
 const cfg = (over: Partial<ConfigRelatorio> = {}): ConfigRelatorio => ({
@@ -127,5 +127,79 @@ describe("impressão", () => {
     }));
     expect(t).toBe("Agrupado por Categoria › Coleção · Data de lançamento de 05/01/2026 a 31/03/2026 · Coleção: A, B, C +1 · Só lançados · Inclui reprovados");
     expect(resumoFiltros(cfg())).toContain("Mês/ano do card: todo o período");
+  });
+});
+
+describe("escape de fórmula (folha e subtotal) + quoting", () => {
+  const PERIGOSOS = ["=a", "+a", "-a", "@a", "\ta", "\ra"];
+  for (const t of PERIGOSOS) {
+    it(`prefixa ' em ${JSON.stringify(t)} na FOLHA e no SUBTOTAL`, () => {
+      const linhas = [
+        { nivel: 2, chaves: [], rotulos: [], m: { n_produtos: 1 } },
+        { nivel: 1, chaves: [t], rotulos: [t], m: { n_produtos: 1 } },
+        { nivel: 0, chaves: [t, "x"], rotulos: [t, t], m: { n_produtos: 1 } },
+      ];
+      const p = planoExport(res(cfg({ medidas: ["n_produtos"] }), linhas));
+      const [resumo, det] = p.abas;
+      expect(matrizAba(resumo, p.rotulos, p.keysValidas)[1][0]).toBe(`'${t}`); // subtotal
+      const f = matrizAba(det, p.rotulos, p.keysValidas)[1];
+      expect(f[0]).toBe(`'${t}`); // folha, eixo_1
+      expect(f[1]).toBe(`'${t}`); // folha, eixo_2
+    });
+  }
+  it("escape + quoting: =a;b → \"'=a;b\"", () => {
+    const m = matrizAba({ nome: "x", colunas: ["eixo_1"], linhas: [{ eixo_1: "=a;b" }] }, new Map([["eixo_1", "E"]]), new Set(["eixo_1"]));
+    expect(m[1][0]).toBe("'=a;b");
+    expect(matrizParaCsv(m)).toBe('\uFEFFE\r\n"\'=a;b"\r\n');
+  });
+  it("arredonda a 6 casas no CSV (sem dízima/notação científica)", () => {
+    expect(matrizParaCsv([["n"], [100 / 3], [1e-7], [-2.5]])).toBe("\uFEFFn\r\n33,333333\r\n0\r\n-2,5\r\n");
+  });
+});
+
+describe("resultado TRUNCADO", () => {
+  // O teto cortou as folhas de "Saia": o subtotal ficou sem filhos (nível 1, órfão).
+  const LT = [
+    { nivel: 2, chaves: [], rotulos: [], m: { n_produtos: 9 } },
+    { nivel: 1, chaves: ["Vestido"], rotulos: ["Vestido"], m: { n_produtos: 4 } },
+    { nivel: 1, chaves: ["Saia"], rotulos: ["Saia"], m: { n_produtos: 5 } },
+    { nivel: 0, chaves: ["Vestido", "A"], rotulos: ["Vestido", "Verão"], m: { n_produtos: 4 } },
+  ];
+  const r = (): ResultadoGerado => {
+    const x = res(cfg({ medidas: ["n_produtos"] }), LT);
+    x.dados.truncado = true; x.dados.avisos = ["Medida X incompleta"];
+    return x;
+  };
+  it("pai órfão NÃO entra no Detalhe (soma não dobra); entra no Resumo; avisos viram aba Avisos", () => {
+    const p = planoExport(r());
+    expect(p.formato).toBe("xlsx");
+    const det = p.abas.find((a) => a.nome === "Detalhe")!;
+    expect(det.linhas).toEqual([{ eixo_1: "Vestido", eixo_2: "Verão", n_produtos: 4 }]);
+    const resumo = p.abas.find((a) => a.nome === "Resumo")!;
+    expect(resumo.linhas.map((l) => l.eixo_1)).toEqual(["Vestido", "Saia", TOTAL_GERAL]);
+    const av = p.abas.find((a) => a.nome === "Avisos")!;
+    expect(av.linhas.map((l) => l.aviso)).toEqual(avisosRelatorio(r()));
+    expect(av.linhas).toHaveLength(2);
+    expect(matrizAba(av, p.rotulos, p.keysValidas)[0]).toEqual(["Aviso"]);
+  });
+  it("CSV (sem subtotais): linhas 'Aviso: …' no fim, 1ª coluna", () => {
+    const x = res(cfg({ eixos: ["categoria"], medidas: ["n_produtos"] }), [
+      { nivel: 1, chaves: [], rotulos: [], m: { n_produtos: 1 } },
+      { nivel: 0, chaves: ["A"], rotulos: ["A"], m: { n_produtos: 1 } },
+    ]);
+    x.dados.truncado = true; x.dados.avisos = ["Y"];
+    const p = planoExport(x);
+    expect(p.formato).toBe("csv");
+    const m = matrizAba(p.abas[0], p.rotulos, p.keysValidas);
+    expect(m.slice(-2).map((l) => l[0])).toEqual([expect.stringMatching(/^Aviso: Mostrando as primeiras 2\.000 linhas/), "Aviso: Y"]);
+    expect(m.slice(-2)[1][1]).toBe("");
+  });
+  it("sem truncamento/avisos: nada de Avisos", () => {
+    expect(planoExport(res(cfg(), L2)).abas.map((a) => a.nome)).toEqual(["Resumo", "Detalhe"]);
+  });
+  it("impressão: pai órfão em negrito", () => {
+    const t = tabelaImpressao(r());
+    expect(t.linhas.map((l) => l.cel.eixo_1)).toEqual(["Vestido", "", "Saia", TOTAL_GERAL]);
+    expect(t.linhas.map((l) => l.negrito)).toEqual([true, false, true, true]);
   });
 });

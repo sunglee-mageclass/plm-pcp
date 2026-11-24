@@ -12,7 +12,7 @@ import { RelatorioPrint, type RelColuna, type RelKpi, type RelSecao } from "@/co
 import { PBar } from "@/components/shared/PrintBarChart";
 import { MEDIDA_BY_KEY } from "@/lib/relatorio/catalogo";
 import { formatarMedida } from "@/lib/relatorio/formatar";
-import { baixarRelatorio, resumoFiltros, serieImpressao, tabelaImpressao } from "@/lib/relatorio/exportar";
+import { avisosRelatorio, baixarRelatorio, resumoFiltros, serieImpressao, tabelaImpressao } from "@/lib/relatorio/exportar";
 import type { ResultadoGerado } from "@/lib/relatorio/resultado";
 
 /** Linhas por seção impressa: `.print-section` não quebra página por dentro, então a tabela longa é fatiada. */
@@ -54,7 +54,7 @@ export function ResultadoAcoes({ resultado, nome, isMobile }: { resultado: Resul
     for (let i = 0; i < Math.max(linhas.length, 1); i += LINHAS_POR_SECAO) {
       secoes.push({ titulo: i === 0 ? "Resultado" : "Resultado (continuação)", colunas, linhas: linhas.slice(i, i + LINHAS_POR_SECAO) });
     }
-    return { kpis, secoes, subtitulo: resumoFiltros(config) };
+    return { kpis, secoes, subtitulo: [resumoFiltros(config), ...avisosRelatorio(resultado).map((a) => `Aviso: ${a}`)].join(" · ") };
   }, [resultado, isMobile]);
 
   const baixar = () => {
