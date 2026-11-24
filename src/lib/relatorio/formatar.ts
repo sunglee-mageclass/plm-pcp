@@ -37,6 +37,16 @@ export function formatarMedida(key: string, v: number | null | undefined): strin
   }
 }
 
+/** Unidade curta p/ o cabeçalho das colunas exportadas (o valor sai CRU; a unidade vai no rótulo). `""` = sem unidade. */
+export function unidadeMedida(key: string): string {
+  switch (TIPO_POR_MEDIDA[key as MedidaKey]) {
+    case "brl": return "R$";
+    case "pct": return "%";
+    case "razao": return "×";
+    default: return "";
+  }
+}
+
 /** % do pai (fração 0..1) → "12,3%". `null` → "" (a célula não mostra nada). */
 export function formatarPctDoPai(f: number | null | undefined): string {
   if (f == null || !Number.isFinite(f)) return "";

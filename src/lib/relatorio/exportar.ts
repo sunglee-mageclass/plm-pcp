@@ -1,0 +1,254 @@
+// Impressão + download do Relatório personalizável (lib pura, testada em tests/unit/relatorio-exportar.test.ts).
+// Só `baixarRelatorio` toca o navegador (Blob/anchor + xlsx.writeFile) — o resto é função pura.
+//
+// DECISÕES (spec §8):
+//  - Valores de medida saem CRUS (número) no CSV/XLSX: planilha precisa de número, não de "R$ 1.234,50". A unidade vai no RÓTULO da
+//    coluna ("Custo previsto (total) (R$)"). % já vem em pontos (12,3 = 12,3%), como no motor. Célula sem valor (null) sai VAZIA.
+//  - Não usa `baixarExport`/`montarMatriz` do Exportar dados: eles convertem tudo em TEXTO (`String(v)`) e prefixam `'` em
+//    qualquer célula que comece com "-" — um desvio de custo negativo viraria texto "'-12.5". Aqui número é número e só RÓTULOS
+//    (texto livre do produto) passam pelo escape de fórmula.
+//  - SEM subtotais (ou 1 eixo): 1 aba/arquivo "Relatório" = só as FOLHAS (caminho completo em cada linha, uma coluna por eixo)
+//    + 1 linha "Total geral" no fim quando o motor mandou o total. CSV.
+//  - COM subtotais (2+ eixos): XLSX com 2 abas — "Resumo" (subtotais por nível + Total geral, em árvore indentada) e "Detalhe"
+//    (só folhas, sem total). Nunca mistura subtotal com detalhe na mesma coluna: somar uma coluna não dobra o número.
+import * as XLSX from "xlsx";
+import { DIM_BY_KEY, MEDIDA_BY_KEY, type DimKey, type MedidaKey } from "@/lib/relatorio/catalogo";
+import { montarArvore, type NoArvore } from "@/lib/relatorio/arvore";
+import { achatarArvore } from "@/lib/relatorio/achatar";
+import { formatarMedida, unidadeMedida } from "@/lib/relatorio/formatar";
+import { serieGrafico } from "@/lib/relatorio/grafico";
+import { EIXOS_TEMPO, type ConfigRelatorio } from "@/lib/relatorio/config";
+import type { ResultadoGerado } from "@/lib/relatorio/resultado";
+
+export const TOTAL_GERAL = "Total geral";
+
+const asMedida = (k: string) => k as MedidaKey;
+
+/** Nome de arquivo: minúsculo, sem acento, hífens. Vazio → "sem-nome". */
+export function slugRelatorio(nome?: string | null): string {
+  const s = (nome ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/g, "");
+  return s || "sem-nome";
+}
+export const nomeArquivoRelatorio = (nome?: string | null) => `relatorio-${slugRelatorio(nome)}`;
+
+/** Rótulo da coluna de medida com a unidade (sem duplicar quando o rótulo já a traz, ex.: "% reprovados"). */
+export function rotuloMedidaExport(key: string): string {
+  const base = MEDIDA_BY_KEY[asMedida(key)]?.rotulo ?? key;
+  const u = unidadeMedida(key);
+  return u && !base.includes(u) ? `${base} (${u})` : base;
+}
+
+/** eixo_k → rótulo do k-ésimo eixo da CONFIG usada na geração; medida → rótulo com unidade. */
+export function rotulosColunas(config: ConfigRelatorio): Map<string, string> {
+  const m = new Map<string, string>();
+  config.eixos.forEach((e, i) => m.set(`eixo_${i + 1}`, DIM_BY_KEY[e as DimKey]?.rotulo ?? e));
+  for (const k of config.medidas) m.set(k, rotuloMedidaExport(k));
+  return m;
+}
+
+function profundidade(nos: NoArvore[]): number {
+  return nos.length === 0 ? 0 : 1 + Math.max(...nos.map((n) => profundidade(n.filhos)));
+}
+
+const colunasEixo = (n: number) => Array.from({ length: n }, (_, i) => `eixo_${i + 1}`);
+
+/** Linha-total geral (motor: `chaves: []`), ou null quando o motor não a mandou (1 eixo sem subtotais). */
+function linhaTotal(r: ResultadoGerado, nNiveis: number): Record<string, unknown> | null {
+  const t = r.dados.linhas.find((l) => l.chaves.length === 0);
+  if (!t || nNiveis === 0) return null;
+  const linha: Record<string, unknown> = {};
+  colunasEixo(nNiveis).forEach((c, i) => { linha[c] = i === 0 ? TOTAL_GERAL : ""; });
+  for (const k of r.config.medidas) linha[k] = t.m[k] ?? "";
+  return linha;
+}
+
+/** Folhas em DFS, com o caminho COMPLETO nas colunas de eixo (uma linha = uma combinação). */
+function linhasFolhas(nos: NoArvore[], medidas: MedidaKey[], nNiveis: number): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  const visitar = (no: NoArvore, caminho: string[]) => {
+    const cam = [...caminho, no.rotulo];
+    if (no.filhos.length === 0) {
+      const l: Record<string, unknown> = {};
+      colunasEixo(nNiveis).forEach((c, i) => { l[c] = cam[i] ?? ""; });
+      for (const k of medidas) l[k] = no.m[k] ?? "";
+      out.push(l);
+    } else for (const f of no.filhos) visitar(f, cam);
+  };
+  for (const n of nos) visitar(n, []);
+  return out;
+}
+
+/** Subtotais (nós com filhos) em árvore indentada (rótulo na coluna do seu nível) + Total geral. Colunas: nNiveis − 1 eixos. */
+function linhasResumo(nos: NoArvore[], r: ResultadoGerado, nNiveis: number): Record<string, unknown>[] {
+  const nCol = nNiveis - 1;
+  const out: Record<string, unknown>[] = [];
+  const visitar = (no: NoArvore, d: number) => {
+    if (no.filhos.length === 0) return;
+    const l: Record<string, unknown> = {};
+    colunasEixo(nCol).forEach((c, i) => { l[c] = i === d ? no.rotulo : ""; });
+    for (const k of r.config.medidas) l[k] = no.m[k] ?? "";
+    out.push(l);
+    for (const f of no.filhos) visitar(f, d + 1);
+  };
+  for (const n of nos) visitar(n, 0);
+  const t = linhaTotal(r, nCol);
+  if (t) out.push(t);
+  return out;
+}
+
+export type AbaExport = { nome: string; colunas: string[]; linhas: Record<string, unknown>[] };
+export type PlanoExport = { formato: "csv" | "xlsx"; abas: AbaExport[]; rotulos: Map<string, string>; keysValidas: Set<string> };
+
+/** Decide o formato e monta as abas (ver DECISÕES no topo). */
+export function planoExport(r: ResultadoGerado): PlanoExport {
+  const nos = montarArvore(r.dados.linhas);
+  const nNiveis = profundidade(nos);
+  const rotulos = rotulosColunas(r.config);
+  const medidas = r.config.medidas;
+  const temSubtotais = nNiveis >= 2 && nos.some((n) => n.filhos.length > 0 && Object.keys(n.m).length > 0);
+
+  const colsDetalhe = [...colunasEixo(nNiveis), ...medidas];
+  const keysValidas = new Set<string>([...colsDetalhe]);
+  const detalhe = linhasFolhas(nos, medidas, nNiveis);
+
+  if (temSubtotais) {
+    return {
+      formato: "xlsx", rotulos, keysValidas,
+      abas: [
+        { nome: "Resumo", colunas: [...colunasEixo(nNiveis - 1), ...medidas], linhas: linhasResumo(nos, r, nNiveis) },
+        { nome: "Detalhe", colunas: colsDetalhe, linhas: detalhe },
+      ],
+    };
+  }
+  const total = linhaTotal(r, nNiveis);
+  return {
+    formato: "csv", rotulos, keysValidas,
+    abas: [{ nome: "Relatório", colunas: colsDetalhe, linhas: total ? [...detalhe, total] : detalhe }],
+  };
+}
+
+/** Rótulo (texto livre do produto) que começa com = + - @ tab CR vira texto no Excel/Sheets (CSV/formula injection). */
+function escaparTexto(v: string): string {
+  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+}
+
+/** Matriz da aba: 1ª linha = cabeçalho (rótulos); corpo com NÚMERO cru nas medidas e texto escapado nos eixos. Vazio → "". */
+export function matrizAba(aba: AbaExport, rotulos: Map<string, string>, keysValidas: Set<string>): (string | number)[][] {
+  const cols = aba.colunas.filter((k) => keysValidas.has(k));
+  const cab = cols.map((k) => rotulos.get(k) ?? k);
+  const corpo = aba.linhas.map((l) => cols.map((k) => {
+    const v = l[k];
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    if (v == null || v === "") return "";
+    return escaparTexto(String(v));
+  }));
+  return [cab, ...corpo];
+}
+
+/** CSV pt-BR p/ Excel: separador ";" (o Excel BR não abre "," em colunas), decimal ",", aspas quando preciso, BOM p/ acentos. */
+export function matrizParaCsv(m: (string | number)[][]): string {
+  const cel = (v: string | number) => {
+    const s = typeof v === "number" ? String(v).replace(".", ",") : v;
+    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return "﻿" + m.map((l) => l.map(cel).join(";")).join("\r\n") + "\r\n";
+}
+
+/** Baixa o arquivo (CSV com 1 aba; XLSX com Resumo/Detalhe). Só roda no navegador. */
+export function baixarRelatorio(r: ResultadoGerado, nome?: string | null): void {
+  const plano = planoExport(r);
+  const base = nomeArquivoRelatorio(nome);
+  if (plano.formato === "csv") {
+    const csv = matrizParaCsv(matrizAba(plano.abas[0], plano.rotulos, plano.keysValidas));
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${base}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+  const wb = XLSX.utils.book_new();
+  for (const aba of plano.abas) {
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(matrizAba(aba, plano.rotulos, plano.keysValidas)), aba.nome);
+  }
+  XLSX.writeFile(wb, `${base}.xlsx`);
+}
+
+// ───────────────────────── Impressão ─────────────────────────
+
+const dataBR = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split("-").reverse().join("/") : "");
+
+const BASES_PERIODO: Record<ConfigRelatorio["periodo"]["base"], string> = {
+  mes_ano_card: "Mês/ano do card", data_lancamento: "Data de lançamento", created_at: "Data de criação",
+};
+const ROTULO_FILTRO: [keyof ConfigRelatorio["filtros"], string][] = [
+  ["colecoes", "Coleção"], ["subcolecoes", "Subcoleção"], ["linhas", "Linha"], ["grupos", "Grupo"], ["categorias", "Categoria"],
+  ["estilistas", "Estilista"], ["etapas", "Etapa"], ["origens", "Origem"],
+];
+
+/** Resumo curto de eixos, período e filtros p/ o subtítulo da impressão. */
+export function resumoFiltros(config: ConfigRelatorio): string {
+  const partes: string[] = [];
+  partes.push(`Agrupado por ${config.eixos.map((e) => DIM_BY_KEY[e as DimKey]?.rotulo ?? e).join(" › ")}`);
+  const p = config.periodo;
+  const de = dataBR(p.de), ate = dataBR(p.ate);
+  const per = de && ate ? `de ${de} a ${ate}` : de ? `a partir de ${de}` : ate ? `até ${ate}` : "";
+  partes.push(`${BASES_PERIODO[p.base]}${per ? ` ${per}` : ": todo o período"}`);
+  for (const [k, rot] of ROTULO_FILTRO) {
+    const v = config.filtros[k] as string[] | undefined;
+    if (!v?.length) continue;
+    partes.push(`${rot}: ${v.length <= 3 ? v.join(", ") : `${v.slice(0, 3).join(", ")} +${v.length - 3}`}`);
+  }
+  const f = config.filtros;
+  if (f.lancado === "sim") partes.push("Só lançados");
+  if (f.lancado === "nao") partes.push("Só não lançados");
+  if (f.incluir_reprovados) partes.push("Inclui reprovados");
+  if (f.versoes === "ultima") partes.push("Só última versão");
+  return partes.join(" · ");
+}
+
+export type TabelaImpressao = {
+  colunas: { key: string; label: string; align?: "left" | "right" }[];
+  /** Células já FORMATADAS (moeda, %, ×). `negrito` = subtotal/total. */
+  linhas: { cel: Record<string, string>; negrito: boolean }[];
+};
+
+/** Tabela achatada (árvore indentada por coluna de eixo) com medidas formatadas + linha "Total geral" quando existir. */
+export function tabelaImpressao(r: ResultadoGerado): TabelaImpressao {
+  const nos = montarArvore(r.dados.linhas);
+  const nNiveis = profundidade(nos);
+  const medidas = r.config.medidas;
+  const rot = rotulosColunas(r.config);
+  const colunas = [
+    ...colunasEixo(nNiveis).map((k) => ({ key: k, label: rot.get(k) ?? k, align: "left" as const })),
+    ...medidas.map((k) => ({ key: k, label: rot.get(k) ?? k, align: "right" as const })),
+  ];
+  // Mesma ordem DFS do achatarArvore → o i-ésimo nó diz se a linha i é subtotal (tem filhos).
+  const pai: boolean[] = [];
+  const dfs = (n: NoArvore) => { pai.push(n.filhos.length > 0); n.filhos.forEach(dfs); };
+  nos.forEach(dfs);
+
+  const fmt = (l: Record<string, unknown>): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const c of colunasEixo(nNiveis)) out[c] = String(l[c] ?? "");
+    for (const k of medidas) out[k] = formatarMedida(k, typeof l[k] === "number" ? (l[k] as number) : null);
+    return out;
+  };
+  const linhas = achatarArvore(nos, medidas).map((l, i) => ({ cel: fmt(l), negrito: pai[i] === true }));
+  const total = linhaTotal(r, nNiveis);
+  if (total) linhas.push({ cel: fmt(total), negrito: true });
+  return { colunas, linhas };
+}
+
+/** Série do gráfico impresso (barras): 1º nível, mesma regra de Top N da tela; null quando "tabela" ou sem dados. */
+export function serieImpressao(r: ResultadoGerado): { medida: MedidaKey; horizontal: boolean; dados: { nome: string; valor: number }[] } | null {
+  const { config } = r;
+  if (config.grafico.tipo === "tabela") return null;
+  const medida = config.grafico.medida && config.medidas.includes(config.grafico.medida) ? config.grafico.medida : config.medidas[0];
+  if (!medida) return null;
+  const eixoTempo = (EIXOS_TEMPO as string[]).includes(config.eixos[0]);
+  const dados = serieGrafico(montarArvore(r.dados.linhas), medida, eixoTempo ? undefined : (config.grafico.top ?? 10), eixoTempo);
+  if (dados.length === 0 || dados.every((d) => d.valor === 0)) return null;
+  return { medida, horizontal: config.grafico.tipo === "barras_horizontais", dados };
+}

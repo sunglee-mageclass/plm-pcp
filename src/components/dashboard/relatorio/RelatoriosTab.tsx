@@ -25,6 +25,7 @@ import { GraficoSeletor } from "./GraficoSeletor";
 import { ResultadoKpis } from "./ResultadoKpis";
 import { ResultadoGrafico } from "./ResultadoGrafico";
 import { ResultadoArvore } from "./ResultadoArvore";
+import { ResultadoAcoes } from "./ResultadoAcoes";
 
 type Visao = "montar" | "salvos";
 const VISOES: { value: Visao; label: string }[] = [
@@ -163,6 +164,8 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
               {gerar.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               {gerar.isPending ? "Gerando…" : "Gerar relatório"}
             </Button>
+            {/* Imprimir/Baixar operam sobre o último resultado gerado (desabilitados enquanto não há). */}
+            <ResultadoAcoes resultado={resultado} isMobile={isMobile} />
             {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
           </div>
 
