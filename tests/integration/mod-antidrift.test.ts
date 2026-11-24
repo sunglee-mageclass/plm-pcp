@@ -49,8 +49,9 @@ const DONOS: { re: RegExp; dono: string; extras?: string[] }[] = [
   // módulo do dado (M7); fora esse caso, nada além do dono.
   { re: /^dashboard_financeiro$/, dono: "dashboard", extras: ["financeiro"] },
   { re: /^(dashboard_.+|ranking_servicos|ranking_oficinas)$/, dono: "dashboard" },
-  // Relatório personalizável (Dashboard › Relatório): motor e opções dos filtros, portão do módulo Dashboard.
-  { re: /^relatorio_(executar|opcoes)$/, dono: "dashboard" },
+  // Relatório personalizável (Dashboard › Relatório): motor, opções dos filtros e relatórios salvos (relatorios_listar,
+  // relatorio_salvar/abrir/excluir/compartilhar), portão do módulo Dashboard.
+  { re: /^relatorios?_(executar|opcoes|listar|salvar|abrir|excluir|compartilhar)$/, dono: "dashboard" },
   // Explosão (T1: Criação + E&S; o portão de módulo da RPC é o de E&S, a Criação segue pelo gate de página/estado do card).
   {
     re: /^(baixar_estoque_tecido_corte|salvar_explosao_.+|voltar_modelo_desenvolvimento|reverter_corte_tecido|enviar_modelo_para_cad)$/,
