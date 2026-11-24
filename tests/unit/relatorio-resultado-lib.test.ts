@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { montarArvore, type LinhaResultado } from "@/lib/relatorio/arvore";
 import { serieEmpilhada } from "@/lib/relatorio/grafico";
+import { MEDIDAS } from "@/lib/relatorio/catalogo";
 import { formatarMedida, formatarPctDoPai } from "@/lib/relatorio/formatar";
 
 const N = "n_produtos" as never;
@@ -37,7 +38,38 @@ describe("serieEmpilhada", () => {
   });
 });
 
+describe("serieEmpilhada — agregado Outros e rótulos duplicados", () => {
+  it("raiz agregada 'Outros' do top entra com o valor inteiro (a soma cortada não some)", () => {
+    const l = [leaf("A", "x", 10), leaf("B", "x", 5), leaf("C", "x", 2), leaf("D", "x", 1), sub("A", 10), sub("B", 5), sub("C", 2), sub("D", 1), tot(18)];
+    const s = serieEmpilhada(montarArvore(l), N, 2);
+    expect(s.linhas.map((x) => x.nome)).toEqual(["A", "B", "Outros"]);
+    expect(s.linhas[2]).toEqual({ nome: "Outros", Outros: 3 });
+    expect(s.chaves).toEqual(["x", "Outros"]);
+  });
+
+  it("dois filhos de rótulo igual na mesma raiz são somados, não sobrescritos", () => {
+    const dup = (a: string, c: string, v: number): LinhaResultado => ({ nivel: 0, chaves: [a, c], rotulos: [a, "Azul"], m: { n_produtos: v } });
+    const l = [dup("A", "c1", 3), dup("A", "c2", 4), sub("A", 7), tot(7)];
+    const s = serieEmpilhada(montarArvore(l), N);
+    expect(s.chaves).toEqual(["Azul"]);
+    expect(s.linhas).toEqual([{ nome: "A", Azul: 7 }]);
+  });
+
+  it("raízes de rótulo igual não se confundem", () => {
+    const r = (c: string, f: string, v: number): LinhaResultado => ({ nivel: 0, chaves: [c, f], rotulos: ["Preto", f], m: { n_produtos: v } });
+    const rs = (c: string, v: number): LinhaResultado => ({ nivel: 1, chaves: [c], rotulos: ["Preto"], m: { n_produtos: v } });
+    const l = [r("p1", "x", 5), r("p2", "y", 3), rs("p1", 5), rs("p2", 3), tot(8)];
+    const s = serieEmpilhada(montarArvore(l), N);
+    expect(s.linhas).toEqual([{ nome: "Preto", x: 5 }, { nome: "Preto", y: 3 }]);
+  });
+});
+
 describe("formatarMedida", () => {
+  it("toda medida de custo/preço formata como moeda (exceto a razão Preço ÷ custo)", () => {
+    for (const m of MEDIDAS.filter((x) => x.gate !== "nenhum" && x.key !== "preco_sobre_custo")) {
+      expect(formatarMedida(m.key, 10), m.key).toMatch(/R\$/);
+    }
+  });
   it("null → traço; unidades por chave", () => {
     expect(formatarMedida("n_produtos", null)).toBe("—");
     expect(formatarMedida("n_produtos", 1234)).toBe("1.234");

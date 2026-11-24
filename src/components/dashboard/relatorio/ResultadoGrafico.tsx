@@ -30,11 +30,18 @@ export function ResultadoGrafico({ resultado, nos, isMobile }: { resultado: Resu
   const eixoTempo = (EIXOS_TEMPO as string[]).includes(config.eixos[0]);
   const fmt = (v: unknown) => formatarMedida(medida, typeof v === "number" ? v : Number(v));
 
-  const serie = serieGrafico(nos, medida, top, eixoTempo);
-  // Sem dados (ou só zeros): estado vazio em vez de um gráfico de barras invisíveis.
-  const vazio = serie.length === 0 || serie.every((s) => s.valor === 0);
+  // Top N: padrão 10 (a config padrão não traz `top`; sem isto sairiam centenas de barras). Pizza/rosca: no máx. 7 + "Outros" = 8 fatias (a paleta categórica tem 8 cores e não recicla).
+  // Série temporal não usa top (a linha mantém todos os pontos, em ordem cronológica).
+  const ehPizza = tipo === "pizza" || tipo === "rosca";
+  const topEfetivo = eixoTempo ? undefined : ehPizza ? Math.min(top ?? 10, CHART_CATEGORICAL.length - 1) : (top ?? 10);
 
-  const empilhado = tipo === "barras_empilhadas" ? serieEmpilhada(nos, medida, top, eixoTempo) : null;
+  const serie = serieGrafico(nos, medida, topEfetivo, eixoTempo);
+  // Pizza/rosca só mostram fatias positivas (valor ≤ 0 não tem fatia).
+  const fatias = ehPizza ? serie.filter((s) => s.valor > 0) : serie;
+  // Sem dados (ou só zeros / nenhuma fatia positiva): estado vazio em vez de um gráfico em branco.
+  const vazio = serie.length === 0 || serie.every((s) => s.valor === 0) || (ehPizza && fatias.length === 0);
+
+  const empilhado = tipo === "barras_empilhadas" ? serieEmpilhada(nos, medida, topEfetivo, eixoTempo) : null;
   const usaEmpilhado = !!empilhado && empilhado.chaves.length > 0;
 
   const altura = isMobile ? 260 : 320;
@@ -46,8 +53,7 @@ export function ResultadoGrafico({ resultado, nos, isMobile }: { resultado: Resu
   let corpo: ReactNode;
   if (vazio) {
     corpo = <p className="py-10 text-center text-sm text-muted-foreground">Sem dados para o gráfico com os filtros escolhidos.</p>;
-  } else if (tipo === "pizza" || tipo === "rosca") {
-    const fatias = serie.filter((s) => s.valor > 0);
+  } else if (ehPizza) {
     corpo = (
       <div style={{ width: "100%", height: altura }}>
         <ResponsiveContainer width="100%" height="100%">

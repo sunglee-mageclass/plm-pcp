@@ -7,11 +7,15 @@ import { cn } from "@/lib/utils";
 import { DIM_BY_KEY, MEDIDA_BY_KEY, type MedidaKey } from "@/lib/relatorio/catalogo";
 import { formatarMedida, formatarPctDoPai } from "@/lib/relatorio/formatar";
 import type { NoArvore } from "@/lib/relatorio/arvore";
+import { MEDIDAS_ADITIVAS } from "@/lib/relatorio/grafico";
 import type { ResultadoGerado } from "@/lib/relatorio/resultado";
 
 type Ordem = { col: "rotulo" | MedidaKey; desc: boolean } | null;
 /** Acima disto a árvore abre recolhida (só 1º nível) — evita montar milhares de linhas de uma vez. */
 const LIMITE_ABERTA = 300;
+
+/** % do pai só em medida ADITIVA: "filho ÷ média do pai" (médias, razões, %) não é participação. */
+const pctPai = (k: string, no: NoArvore) => (MEDIDAS_ADITIVAS.has(k) ? formatarPctDoPai(no.pctDoPai[k]) : "");
 
 const idDo = (pai: string, n: NoArvore) => `${pai}/${n.chave}`;
 
@@ -114,7 +118,7 @@ export function ResultadoArvore({ resultado, nos, isMobile }: { resultado: Resul
                       <dt className="truncate text-[11px] text-muted-foreground">{rotuloMed(k)}</dt>
                       <dd className={cn("text-sm tabular-nums", pai && "font-semibold")}>
                         {formatarMedida(k, no.m[k])}
-                        {formatarPctDoPai(no.pctDoPai[k]) && <span className="ml-1 text-[11px] font-normal text-muted-foreground">({formatarPctDoPai(no.pctDoPai[k])})</span>}
+                        {pctPai(k, no) && <span className="ml-1 text-[11px] font-normal text-muted-foreground">({pctPai(k, no)})</span>}
                       </dd>
                     </div>
                   ))}
@@ -195,7 +199,7 @@ export function ResultadoArvore({ resultado, nos, isMobile }: { resultado: Resul
                     </td>
                   ))}
                   {medidas.map((k) => {
-                    const p = formatarPctDoPai(no.pctDoPai[k]);
+                    const p = pctPai(k, no);
                     return (
                       <td key={k} className={cn("whitespace-nowrap px-3 py-1.5 text-right tabular-nums", pai && "font-semibold")}>
                         {formatarMedida(k, no.m[k])}
