@@ -46,3 +46,51 @@ export function serieGrafico(
   const resto = itens.slice(top).reduce((s, i) => s + i.valor, 0);
   return [...mantidos, { nome: "Outros", valor: resto }];
 }
+
+/**
+ * Série EMPILHADA (2º eixo): usa as mesmas raízes de `serieGrafico` (mesmo top/ordem/"Outros") e, em cada uma, empilha os FILHOS
+ * (2º eixo). `chaves` = rótulos dos filhos (até `maxChaves` maiores por soma; o resto vira "Outros" só se a medida é ADITIVA,
+ * senão é descartado). Raiz "Outros" (resto do top) não tem filhos → fica sem empilhar (barra única em "Outros").
+ * Sem nenhum filho (só 1 eixo) devolve `chaves: []` — o chamador cai no gráfico simples.
+ */
+export function serieEmpilhada(
+  nos: NoArvore[],
+  medida: MedidaKey,
+  top?: number,
+  eixoTempo?: boolean,
+  maxChaves = 7,
+): { linhas: Record<string, number | string>[]; chaves: string[] } {
+  const base = serieGrafico(nos, medida, top, eixoTempo);
+  const porNome = new Map(nos.map((n) => [n.rotulo, n]));
+  const totais = new Map<string, number>();
+  for (const b of base) {
+    for (const f of porNome.get(b.nome)?.filhos ?? []) {
+      if (!(medida in f.m)) continue;
+      totais.set(f.rotulo, (totais.get(f.rotulo) ?? 0) + (f.m[medida] ?? 0));
+    }
+  }
+  if (totais.size === 0) return { linhas: [], chaves: [] };
+  const ordenadas = [...totais.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  const aditiva = MEDIDAS_ADITIVAS.has(medida);
+  const chaves = ordenadas.slice(0, maxChaves);
+  const resto = new Set(ordenadas.slice(maxChaves));
+  const temOutros = aditiva && resto.size > 0;
+  const linhas = base.map((b) => {
+    const linha: Record<string, number | string> = { nome: b.nome };
+    const filhos = porNome.get(b.nome)?.filhos ?? [];
+    if (filhos.length === 0) {
+      // Raiz sem filhos (ex.: "Outros" do top): a barra inteira vai para "Outros" (ou, sem ele, fica sem segmentos).
+      if (temOutros) linha["Outros"] = b.valor;
+      return linha;
+    }
+    let outros = 0;
+    for (const f of filhos) {
+      const v = f.m[medida] ?? 0;
+      if (resto.has(f.rotulo)) outros += v;
+      else if (medida in f.m) linha[f.rotulo] = v;
+    }
+    if (temOutros && outros !== 0) linha["Outros"] = outros;
+    return linha;
+  });
+  return { linhas, chaves: temOutros ? [...chaves, "Outros"] : chaves };
+}

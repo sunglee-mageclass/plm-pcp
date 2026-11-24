@@ -1,8 +1,9 @@
 // Aba "Relatórios" do Dashboard: construtor (Montar) + salvos. A config (`ConfigRelatorio`) é o ÚNICO estado do construtor e é
 // exatamente o que a RPC `relatorio_executar` recebe. Spec: docs/superpowers/specs/2026-11-24-relatorio-personalizavel-design.md §8.
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Loader2, Play } from "lucide-react";
+import { AlertTriangle, Loader2, Play } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -14,10 +15,16 @@ import { SegmentedTabs } from "@/components/dashboard/mobile";
 import { CONFIG_PADRAO, validarConfig, type ConfigRelatorio, type Filtros } from "@/lib/relatorio/config";
 import { normalizarConfig } from "@/lib/relatorio/gates";
 import type { DimKey, MedidaKey } from "@/lib/relatorio/catalogo";
+import { montarArvore } from "@/lib/relatorio/arvore";
+import type { ResultadoGerado, ResultadoRelatorio } from "@/lib/relatorio/resultado";
+import { TONE_BG, TONE_FG } from "@/lib/chart-colors";
 import { BarraPeriodoFiltros } from "./BarraPeriodoFiltros";
 import { EixosEditor } from "./EixosEditor";
 import { MedidasEditor } from "./MedidasEditor";
 import { GraficoSeletor } from "./GraficoSeletor";
+import { ResultadoKpis } from "./ResultadoKpis";
+import { ResultadoGrafico } from "./ResultadoGrafico";
+import { ResultadoArvore } from "./ResultadoArvore";
 
 type Visao = "montar" | "salvos";
 const VISOES: { value: Visao; label: string }[] = [
@@ -25,15 +32,7 @@ const VISOES: { value: Visao; label: string }[] = [
   { value: "salvos", label: "Salvos" },
 ];
 
-/** Retorno de `relatorio_executar` (ver `_relatorio_executar_core`). As Tasks 9–10 tipam/consomem a fundo. */
-export type ResultadoRelatorio = {
-  colunas: { key: string; rotulo: string; tipo: string; papel: "eixo" | "medida" }[];
-  linhas: { nivel: number; chaves: string[]; rotulos: string[]; m: Record<string, number | null> }[];
-  total_base: number;
-  truncado: boolean;
-  avisos: string[];
-  gerado_em: string;
-};
+export type { ResultadoRelatorio, ResultadoGerado };
 
 /** Remove chaves `undefined` (o jsonb da RPC e o `.strict()` da config não querem chave vazia). */
 function limpar<T extends object>(o: T): T {
@@ -58,7 +57,9 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
   // structuredClone: o CONFIG_PADRAO é compartilhado e NUNCA pode ser mutado.
   const [config, setConfig] = useState<ConfigRelatorio>(() => structuredClone(CONFIG_PADRAO));
   const [erro, setErro] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<ResultadoRelatorio | null>(null);
+  // Resultado + a CONFIG usada na geração: o resultado é sempre renderizado com ELA, nunca com a `config` ao vivo do construtor.
+  const [resultado, setResultado] = useState<ResultadoGerado | null>(null);
+  const nos = useMemo(() => (resultado ? montarArvore(resultado.dados.linhas) : []), [resultado]);
 
   const atualizar = (f: (c: ConfigRelatorio) => ConfigRelatorio) => setConfig((c) => normalizarConfig(f(c)));
   const setEixos = (eixos: DimKey[]) => atualizar((c) => ({ ...c, eixos }));
@@ -80,8 +81,9 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
       if (error) throw error;
       return data as unknown as ResultadoRelatorio;
     },
-    onSuccess: (data) => { setErro(null); setResultado(data); },
-    onError: (e) => { setResultado(null); setErro(textoErroGerar(e)); },
+    onSuccess: (dados, configGerada) => { setErro(null); setResultado({ dados, config: configGerada }); },
+    // Mantém o último resultado bom na tela; só avisa do erro.
+    onError: (e) => { const t = textoErroGerar(e); setErro(t); toast.error(t); },
   });
 
   const aoGerar = () => {
@@ -165,19 +167,26 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
           </div>
 
           {resultado && (
-            // TODO(Task 9/10): ResultadoArvore + ResultadoGrafico + KPIs + ações (Salvar/Imprimir/Baixar). Por ora só confirma a chamada.
-            <div className="space-y-2 rounded-md border p-4 text-sm" aria-live="polite">
-              <p className="font-medium">
-                Relatório gerado: {resultado.linhas.length} linha(s) · {resultado.total_base} produto(s) na base
-                {resultado.truncado ? " · resultado truncado no limite de linhas" : ""}.
-              </p>
-              {resultado.avisos.length > 0 && (
-                <ul className="list-disc pl-5 text-muted-foreground">
-                  {resultado.avisos.map((a) => <li key={a}>{a}</li>)}
-                </ul>
+            <section className="space-y-3" aria-live="polite" aria-label="Resultado do relatório">
+              {(resultado.dados.truncado || resultado.dados.avisos.length > 0) && (
+                <div role="status" className="space-y-1 rounded-md border p-3 text-sm"
+                  style={{ background: TONE_BG.warning, color: TONE_FG.warning, borderColor: "var(--warning)" }}>
+                  {resultado.dados.truncado && (
+                    <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      <span>Mostrando as primeiras 2.000 linhas — refine o período ou os filtros para ver o restante.</span></p>
+                  )}
+                  {resultado.dados.avisos.map((a) => (
+                    <p key={a} className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden /><span>{a}</span></p>
+                  ))}
+                </div>
               )}
-              <p className="text-muted-foreground">A visualização (árvore e gráfico) chega na próxima etapa.</p>
-            </div>
+              <p className="text-xs text-muted-foreground">
+                {resultado.dados.total_base.toLocaleString("pt-BR")} produto(s) na base · {resultado.dados.linhas.length.toLocaleString("pt-BR")} linha(s)
+              </p>
+              <ResultadoKpis resultado={resultado} />
+              <ResultadoGrafico resultado={resultado} nos={nos} isMobile={isMobile} />
+              <ResultadoArvore key={resultado.dados.gerado_em} resultado={resultado} nos={nos} isMobile={isMobile} />
+            </section>
           )}
         </>
       )}
