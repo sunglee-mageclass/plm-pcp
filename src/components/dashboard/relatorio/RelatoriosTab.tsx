@@ -1,6 +1,6 @@
 // Aba "Relatórios" do Dashboard: construtor (Montar) + salvos. A config (`ConfigRelatorio`) é o ÚNICO estado do construtor e é
 // exatamente o que a RPC `relatorio_executar` recebe. Spec: docs/superpowers/specs/2026-11-24-relatorio-personalizavel-design.md §8.
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AlertTriangle, Loader2, Play, Save } from "lucide-react";
 import { toast } from "sonner";
@@ -66,6 +66,10 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
   const [aberto, setAberto] = useState<RelatorioAberto | null>(null);
   const [carga, setCarga] = useState<{ id: number; filtros: Filtros } | null>(null);
   const [salvarAberto, setSalvarAberto] = useState(false);
+  // Maior "N apagados" visto nesta tela: o expurgo só devolve `apagados>0` na 1ª chamada (os refetch devolvem 0) — o aviso não pode sumir.
+  const [apagadosVisto, setApagadosVisto] = useState(0);
+  // Época das aberturas: um "Gerar" disparado antes de abrir OUTRO relatório não pode pousar o resultado sob o nome novo.
+  const epoca = useRef(0);
   // Resultado + a CONFIG usada na geração: o resultado é sempre renderizado com ELA, nunca com a `config` ao vivo do construtor.
   const [resultado, setResultado] = useState<ResultadoGerado | null>(null);
   const nos = useMemo(() => (resultado ? montarArvore(resultado.dados.linhas) : []), [resultado]);
@@ -88,22 +92,25 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
   const abrir = (cfg: ConfigRelatorio, meta: RelatorioAberto) => {
     const nova = normalizarConfig(structuredClone(cfg));
     setConfig(nova);
-    setCarga((c) => ({ id: (c?.id ?? 0) + 1, filtros: nova.filtros }));
+    epoca.current += 1; // também serve de id da carga (monotônico: a carga é consumida pela barra e volta a null)
+    setCarga({ id: epoca.current, filtros: nova.filtros });
     setAberto(meta);
+    gerar.reset();
     setResultado(null); // o resultado em tela era de OUTRA config
     setErro(null);
     setVisao("montar");
   };
 
   const gerar = useMutation({
+    onMutate: () => epoca.current,
     mutationFn: async (cfg: ConfigRelatorio) => {
       const { data, error } = await supabase.rpc("relatorio_executar" as never, { _config: cfg } as never);
       if (error) throw error;
       return data as unknown as ResultadoRelatorio;
     },
-    onSuccess: (dados, configGerada) => { setErro(null); setResultado({ dados, config: configGerada }); },
+    onSuccess: (dados, configGerada, ep) => { if (ep !== epoca.current) return; setErro(null); setResultado({ dados, config: configGerada }); },
     // Mantém o último resultado bom na tela; só avisa do erro.
-    onError: (e) => { const t = textoErroGerar(e); setErro(t); toast.error(t); },
+    onError: (e, _cfg, ep) => { if (ep !== epoca.current) return; const t = textoErroGerar(e); setErro(t); toast.error(t); },
   });
 
   const aoGerar = () => {
@@ -148,7 +155,11 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
       {visao === "salvos" ? (
         <ListaSalvos
           onAbrir={abrir}
-          onExcluido={(id) => setAberto((a) => (a?.id === id ? { ...a, id: undefined, dono: false } : a))}
+          apagadosVisto={apagadosVisto}
+          onApagados={(n) => setApagadosVisto((v) => Math.max(v, n))}
+          // Excluiu o relatório aberto: o construtor segue com a config, mas já não é "aquele relatório" (nem pronto de fábrica).
+          onExcluido={(id) => setAberto((a) => (a?.id === id ? null : a))}
+          onCompartilhado={(id, loja) => setAberto((a) => (a?.id === id ? { ...a, compartilhado: loja } : a))}
           onRenomeado={(r) => setAberto((a) => (a?.id === r.id ? { ...a, nome: r.nome, descricao: r.descricao, compartilhado: r.compartilhado } : a))}
         />
       ) : (
@@ -160,7 +171,8 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
               {aberto.id && !aberto.dono && " (da loja — “Salvar” cria uma cópia sua)"}
             </p>
           )}
-          <BarraPeriodoFiltros config={config} onPeriodo={setPeriodo} onFiltros={setFiltros} isMobile={isMobile} carregar={carga} />
+          <BarraPeriodoFiltros config={config} onPeriodo={setPeriodo} onFiltros={setFiltros} isMobile={isMobile} carregar={carga}
+            onCarregado={(id) => setCarga((c) => (c?.id === id ? null : c))} />
 
           {isMobile ? (
             <Accordion type="multiple" defaultValue={["eixos", "medidas"]} className="rounded-md border px-3">

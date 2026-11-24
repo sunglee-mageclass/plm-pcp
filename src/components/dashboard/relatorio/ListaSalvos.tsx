@@ -1,10 +1,11 @@
 // Visão "Salvos" do Relatório personalizável: Prontos de fábrica (só-leitura) · Da loja · Meus. Abrir carrega a config no construtor
 // (`onAbrir`); "Salvar cópia" cria um relatório MEU a partir de um pronto/da loja. Query própria `relatorios_listar` (renova o expurgo de 6 meses).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, FolderOpen, Globe, Loader2, Lock, Pencil, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLo
 type Dlg = { config: ConfigRelatorio; inicial: SalvoEmEdicao; modo: "salvar" | "renomear" };
 
 export function ListaSalvos({
-  onAbrir, onExcluido, onRenomeado,
+  onAbrir, onExcluido, onRenomeado, onCompartilhado, apagadosVisto, onApagados,
 }: {
   /** Carrega a config no construtor (e o pai troca para "Montar"). */
   onAbrir: (config: ConfigRelatorio, aberto: RelatorioAberto) => void;
@@ -31,7 +32,14 @@ export function ListaSalvos({
   onExcluido?: (id: string) => void;
   /** Avisa o pai que um salvo foi renomeado/atualizado (se era o aberto, o título acompanha). */
   onRenomeado?: (r: ResultadoSalvar) => void;
+  /** Avisa o pai que o compartilhamento mudou (o "Salvar" do construtor não pode desfazê-lo com um valor velho). */
+  onCompartilhado?: (id: string, loja: boolean) => void;
+  /** Maior "N apagados" visto na tela (o expurgo só informa na 1ª chamada) + como reportar um novo. */
+  apagadosVisto: number;
+  onApagados: (n: number) => void;
 }) {
+  const { isTenantAdmin, isSuperAdmin } = useAuth();
+  const podeExcluirDaLoja = isTenantAdmin || isSuperAdmin; // o servidor também exige: dono OU admin da loja (se compartilhado)
   const qc = useQueryClient();
   const tenantId = useActiveTenantId();
   const [busca, setBusca] = useState("");
@@ -43,6 +51,7 @@ export function ListaSalvos({
     queryKey: [QK_RELATORIOS, tenantId],
     staleTime: 0,
     refetchOnMount: "always",
+    refetchOnWindowFocus: false, // o expurgo roda a cada chamada; refetch sem o usuário pedir só gasta
     queryFn: async (): Promise<ListaRelatorios> => {
       const { data, error } = await supabase.rpc("relatorios_listar" as never);
       if (error) throw error;
@@ -50,6 +59,8 @@ export function ListaSalvos({
       return { apagados: d.apagados ?? 0, meus: d.meus ?? [], da_loja: d.da_loja ?? [] };
     },
   });
+  const apagadosAgora = q.data?.apagados ?? 0;
+  useEffect(() => { if (apagadosAgora > 0) onApagados(apagadosAgora); }, [apagadosAgora]); // eslint-disable-line react-hooks/exhaustive-deps
   const invalidar = () => qc.invalidateQueries({ queryKey: [QK_RELATORIOS] });
 
   const abrirSalvo = useMutation({
@@ -73,9 +84,9 @@ export function ListaSalvos({
     mutationFn: async ({ id, loja }: { id: string; loja: boolean }) => {
       const { error } = await supabase.rpc("relatorio_compartilhar" as never, { _id: id, _compartilhado: loja } as never);
       if (error) throw error;
-      return loja;
+      return { id, loja };
     },
-    onSuccess: (loja) => { toast.success(loja ? "Relatório compartilhado com a loja." : "Relatório agora é privado."); void invalidar(); },
+    onSuccess: ({ id, loja }) => { onCompartilhado?.(id, loja); toast.success(loja ? "Relatório compartilhado com a loja." : "Relatório agora é privado."); void invalidar(); },
     onError: (e) => { toast.error(textoErroSalvos(e, "Não foi possível alterar o compartilhamento.")); void invalidar(); },
   });
 
@@ -138,7 +149,7 @@ export function ListaSalvos({
 
   return (
     <div className="space-y-4">
-      <AvisoRetencao apagados={q.data?.apagados ?? 0} />
+      <AvisoRetencao apagados={Math.max(apagadosVisto, apagadosAgora)} />
 
       <div className="relative max-w-md">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -183,6 +194,12 @@ export function ListaSalvos({
               <>
                 {abrirBtn(r.id, () => abrirSalvo.mutate(r.id))}
                 {copiarBtn(() => copiar(r.nome, r.descricao, r.config, " (cópia)"))}
+                {podeExcluirDaLoja && (
+                  <Button type="button" size="icon" variant="ghost" className="text-destructive max-md:min-h-11" aria-label={`Excluir ${r.nome}`} disabled={pendente}
+                    onClick={() => pedir({ ...textoExcluirRelatorio(r.nome), onConfirmar: () => excluir.mutate(r.id) })}>
+                    <Trash2 />
+                  </Button>
+                )}
               </>
             )))}
           </ul>

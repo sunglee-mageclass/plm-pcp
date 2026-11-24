@@ -41,16 +41,18 @@ const isoDate = (d?: Date) => (d ? format(d, "yyyy-MM-dd") : undefined);
 const SEM_OPCOES: Opcoes = { colecoes: [], subcolecoes: [], linhas: [], grupos: [], categorias: [], estilistas: [], etapas: [], origens: [] };
 
 export function BarraPeriodoFiltros({
-  config, onPeriodo, onFiltros, isMobile, carregar,
+  config, onPeriodo, onFiltros, isMobile, carregar, onCarregado,
 }: {
   config: ConfigRelatorio;
   onPeriodo: (p: Partial<ConfigRelatorio["periodo"]>) => void;
   /** Mescla no `config.filtros`; valor `undefined` remove a chave. */
   onFiltros: (patch: Partial<Record<keyof Filtros, Filtros[keyof Filtros] | undefined>>) => void;
   isMobile: boolean;
-  /** Relatório salvo/pronto recém-aberto: os 8 filtros multi DELE passam a ser a seleção persistida (precedência sobre o que estava
-   *  persistido — senão o persistido sobrescreveria os filtros do salvo ao remontar a barra). `id` novo = nova carga. */
+  /** Relatório salvo/pronto recém-aberto (carga PENDENTE): o pai JÁ pôs os filtros dele na config; aqui só os espelhamos no
+   *  persistido (senão o persistido antigo os sobrescreveria) e avisamos `onCarregado(id)` para o pai CONSUMIR a carga. Carga
+   *  nula = nada a aplicar: remontar a barra não reaplica o salvo por cima de uma edição do usuário. */
   carregar?: { id: number; filtros: Filtros } | null;
+  onCarregado?: (id: number) => void;
 }) {
   const tenantId = useActiveTenantId();
   const opcoesQ = useQuery({
@@ -70,22 +72,25 @@ export function BarraPeriodoFiltros({
   const persistido = MULTI.map((f) => useFilterState("relatorio", f.key, []));
   /* eslint-enable react-hooks/rules-of-hooks */
 
-  // Ids que não existem mais nas opções (coleção apagada etc.) saem — mas só depois das opções carregarem.
-  const selecao = MULTI.map((f, i) => {
-    const sel = persistido[i][0];
-    return carregou ? sel.filter((id) => opcoes[f.key].some((o) => o.id === id)) : sel;
-  });
-  const assinatura = JSON.stringify(selecao);
-
-  // Carga de um relatório aberto: grava os filtros multi dele NO PERSISTIDO (vazio limpa), uma vez por `carregar.id`. Roda antes do
-  // efeito abaixo no mesmo commit; o setter atualiza o cache na hora, então o efeito seguinte já empurra os valores do salvo p/ a config.
+  // Carga de um relatório aberto: espelha os filtros multi dele no PERSISTIDO (vazio limpa) e CONSOME a carga (`onCarregado`). Enquanto
+  // a carga está pendente, a seleção que vai para a config vem DELA (não do persistido antigo, que ainda não foi sobrescrito).
   const cargaAplicada = useRef<number | null>(null);
+  const cargaPendente = !!carregar && cargaAplicada.current !== carregar.id;
   useEffect(() => {
     if (!carregar || cargaAplicada.current === carregar.id) return;
     cargaAplicada.current = carregar.id;
     MULTI.forEach((m, i) => persistido[i][1](carregar.filtros[m.key] ?? []));
+    onCarregado?.(carregar.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carregar?.id]);
+
+  // Ids que não existem mais nas opções (coleção apagada etc.) saem — mas só depois das opções carregarem.
+  const selecao = MULTI.map((f, i) => {
+    // Carga pendente: vale a seleção do relatório aberto (o persistido só alcança no próximo render).
+    const sel = cargaPendente ? (carregar!.filtros[f.key] ?? []) : persistido[i][0];
+    return carregou ? sel.filter((id) => opcoes[f.key].some((o) => o.id === id)) : sel;
+  });
+  const assinatura = JSON.stringify(selecao);
 
   // Ids selecionados que não existem mais nas opções (coleção renomeada/apagada, estilista removido): são ignorados na config —
   // o aviso abaixo conta quantos, para a pessoa não achar que o relatório rodou com o filtro completo.
@@ -157,7 +162,7 @@ export function BarraPeriodoFiltros({
       {ausentes > 0 && (
         <p role="status" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <span>Alguns filtros deste relatório não existem mais ({ausentes} item(ns)) e foram ignorados. Revise os filtros e salve de novo.</span>
+          <span>Alguns itens selecionados nos filtros não existem mais ({ausentes}) e foram ignorados.</span>
         </p>
       )}
       {opcoesQ.isError && (

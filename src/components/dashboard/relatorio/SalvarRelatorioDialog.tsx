@@ -68,6 +68,7 @@ export function SalvarRelatorioDialog({
 
   /** `comoNovo` ignora o id (cria uma cópia) — usado em "Salvar como novo". */
   const enviar = (comoNovo: boolean) => {
+    if (salvar.isPending) return; // duplo Enter / duplo clique não cria 2 relatórios
     if (!nome.trim()) { setErro("Informe o nome do relatório."); return; }
     if (nome.trim().length > MAX_NOME) { setErro(`O nome pode ter no máximo ${MAX_NOME} caracteres.`); return; }
     let cfg = config;
