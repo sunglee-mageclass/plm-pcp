@@ -25,16 +25,21 @@ const MEDIDAS_ADITIVAS = new Set<string>([
  * - `top`: mantém os N maiores. Se a medida é ADITIVA, o resto é somado numa
  *   linha "Outros". Se NÃO é aditiva (média/razão/%), o resto é DESCARTADO, sem
  *   "Outros" (somar daria um número sem sentido).
+ * - `eixoTempo`: série temporal (1º eixo é mês/ano/mês de lançamento/semana).
+ *   PRESERVA a ordem de entrada (já cronológica, vinda do motor/árvore) em vez de
+ *   ordenar por valor, e `top`/"Outros" NÃO se aplicam (mantém todos os pontos).
  */
 export function serieGrafico(
   nos: NoArvore[],
   medida: MedidaKey,
   top?: number,
+  eixoTempo?: boolean,
 ): { nome: string; valor: number }[] {
   const itens = nos
     .filter((n) => medida in n.m)
-    .map((n) => ({ nome: n.rotulo, valor: n.m[medida] ?? 0 }))
-    .sort((a, b) => b.valor - a.valor);
+    .map((n) => ({ nome: n.rotulo, valor: n.m[medida] ?? 0 }));
+  if (eixoTempo) return itens;
+  itens.sort((a, b) => b.valor - a.valor);
   if (top == null || top < 0 || itens.length <= top) return itens;
   const mantidos = itens.slice(0, top);
   if (!MEDIDAS_ADITIVAS.has(medida)) return mantidos;

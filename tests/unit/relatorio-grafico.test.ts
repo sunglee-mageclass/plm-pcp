@@ -33,6 +33,13 @@ describe("serieGrafico", () => {
     expect(s.some((x) => x.nome === "Outros")).toBe(false);
   });
 
+  it("série temporal: preserva a ordem de entrada e não agrega 'Outros'", () => {
+    const meses = montarArvore([L("2026-01", 5), L("2026-02", 20), L("2026-03", 1), L("2026-04", 10)]);
+    const s = serieGrafico(meses, ADIT, 2, true);
+    expect(s.map((x) => x.nome)).toEqual(["2026-01", "2026-02", "2026-03", "2026-04"]);
+    expect(s.some((x) => x.nome === "Outros")).toBe(false);
+  });
+
   it("top >= tamanho: sem Outros; lista vazia => []", () => {
     const s = serieGrafico(nos, ADIT, 10);
     expect(s).toHaveLength(5);

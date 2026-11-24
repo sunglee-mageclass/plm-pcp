@@ -1,17 +1,17 @@
 // Prontos de fábrica do Relatório personalizável (spec §6, grupos 1–6). Só-leitura: o usuário abre ou "Salva cópia" para
 // personalizar. Cada pronto é uma ConfigRelatorio com SÓ chaves do catálogo; o teste unit prova que todos validam
 // (validarConfig) — é a trava de que todo pronto é executável. Grupo 7 (Vendas) é futuro, depende da API.
-import type { ConfigRelatorio, Filtros, Grafico } from "@/lib/relatorio/config";
+import { EIXOS_TEMPO, type ConfigRelatorio, type Filtros, type Grafico } from "@/lib/relatorio/config";
 import type { DimKey, MedidaKey } from "@/lib/relatorio/catalogo";
 
 export type ProntoFabrica = { id: string; grupo: string; nome: string; descricao: string; config: ConfigRelatorio };
 
-export const GRUPO_MIX = "Mix";
+export const GRUPO_MIX = "Mix de produtos";
 export const GRUPO_MATERIAL = "Material";
 export const GRUPO_COR = "Cor";
 export const GRUPO_CUSTO = "Custo e preço";
 export const GRUPO_PROCESSO = "Processo e lead time";
-export const GRUPO_PRODUCAO = "Produção";
+export const GRUPO_PRODUCAO = "Produção (parcial)";
 
 type Def = {
   id: string;
@@ -29,6 +29,8 @@ type Def = {
 
 function pronto(d: Def): ProntoFabrica {
   const destaque = d.destaque ?? d.medidas[0];
+  // Eixo de tempo: sem ordenar_por/desc — cai na ordem natural da chave (cronológica); ordenar por valor embaralharia a série.
+  const temTempo = d.eixos.some((e) => EIXOS_TEMPO.includes(e));
   return {
     id: d.id,
     grupo: d.grupo,
@@ -41,7 +43,9 @@ function pronto(d: Def): ProntoFabrica {
       filtros: d.filtros ?? {},
       periodo: { base: "mes_ano_card" },
       grafico: { tipo: d.tipo, medida: destaque, ...(d.top ? { top: d.top } : {}) },
-      opcoes: { ordenar_por: destaque, desc: true, subtotais: d.eixos.length > 1 },
+      opcoes: temTempo
+        ? { subtotais: d.eixos.length > 1 }
+        : { ordenar_por: destaque, desc: true, subtotais: d.eixos.length > 1 },
     },
   };
 }
