@@ -2,7 +2,7 @@
 // exatamente o que a RPC `relatorio_executar` recebe. Spec: docs/superpowers/specs/2026-11-24-relatorio-personalizavel-design.md §8.
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, Loader2, Play } from "lucide-react";
+import { AlertTriangle, Loader2, Play, Save } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -26,6 +26,9 @@ import { ResultadoKpis } from "./ResultadoKpis";
 import { ResultadoGrafico } from "./ResultadoGrafico";
 import { ResultadoArvore } from "./ResultadoArvore";
 import { ResultadoAcoes } from "./ResultadoAcoes";
+import { ListaSalvos } from "./ListaSalvos";
+import { SalvarRelatorioDialog } from "./SalvarRelatorioDialog";
+import type { RelatorioAberto } from "@/lib/relatorio/salvos";
 
 type Visao = "montar" | "salvos";
 const VISOES: { value: Visao; label: string }[] = [
@@ -58,6 +61,11 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
   // structuredClone: o CONFIG_PADRAO é compartilhado e NUNCA pode ser mutado.
   const [config, setConfig] = useState<ConfigRelatorio>(() => structuredClone(CONFIG_PADRAO));
   const [erro, setErro] = useState<string | null>(null);
+  // Relatório salvo/pronto aberto no construtor (título da impressão + "Salvar" atualiza o MESMO se for meu) e a "carga" de filtros
+  // que a BarraPeriodoFiltros aplica no persistido (id novo a cada abertura).
+  const [aberto, setAberto] = useState<RelatorioAberto | null>(null);
+  const [carga, setCarga] = useState<{ id: number; filtros: Filtros } | null>(null);
+  const [salvarAberto, setSalvarAberto] = useState(false);
   // Resultado + a CONFIG usada na geração: o resultado é sempre renderizado com ELA, nunca com a `config` ao vivo do construtor.
   const [resultado, setResultado] = useState<ResultadoGerado | null>(null);
   const nos = useMemo(() => (resultado ? montarArvore(resultado.dados.linhas) : []), [resultado]);
@@ -75,6 +83,17 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
       grafico: p.grafico ? limpar({ ...c.grafico, ...p.grafico }) : c.grafico,
       opcoes: p.opcoes ? limpar({ ...c.opcoes, ...p.opcoes }) : c.opcoes,
     }));
+
+  /** Abrir (salvo OU pronto): a config vira o estado do construtor e a tela vai para "Montar". */
+  const abrir = (cfg: ConfigRelatorio, meta: RelatorioAberto) => {
+    const nova = normalizarConfig(structuredClone(cfg));
+    setConfig(nova);
+    setCarga((c) => ({ id: (c?.id ?? 0) + 1, filtros: nova.filtros }));
+    setAberto(meta);
+    setResultado(null); // o resultado em tela era de OUTRA config
+    setErro(null);
+    setVisao("montar");
+  };
 
   const gerar = useMutation({
     mutationFn: async (cfg: ConfigRelatorio) => {
@@ -127,11 +146,21 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
       </div>
 
       {visao === "salvos" ? (
-        // TODO(Task 11): blocos Prontos de fábrica / Da loja / Meus + busca + aviso de expurgo de 6 meses.
-        <p className="rounded-md border p-6 text-center text-sm text-muted-foreground">Relatórios salvos (em breve).</p>
+        <ListaSalvos
+          onAbrir={abrir}
+          onExcluido={(id) => setAberto((a) => (a?.id === id ? { ...a, id: undefined, dono: false } : a))}
+          onRenomeado={(r) => setAberto((a) => (a?.id === r.id ? { ...a, nome: r.nome, descricao: r.descricao, compartilhado: r.compartilhado } : a))}
+        />
       ) : (
         <>
-          <BarraPeriodoFiltros config={config} onPeriodo={setPeriodo} onFiltros={setFiltros} isMobile={isMobile} />
+          {aberto && (
+            <p className="text-sm text-muted-foreground">
+              Relatório: <strong className="text-foreground">{aberto.nome}</strong>
+              {!aberto.id && " (pronto de fábrica — “Salvar” cria uma cópia sua)"}
+              {aberto.id && !aberto.dono && " (da loja — “Salvar” cria uma cópia sua)"}
+            </p>
+          )}
+          <BarraPeriodoFiltros config={config} onPeriodo={setPeriodo} onFiltros={setFiltros} isMobile={isMobile} carregar={carga} />
 
           {isMobile ? (
             <Accordion type="multiple" defaultValue={["eixos", "medidas"]} className="rounded-md border px-3">
@@ -164,8 +193,11 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
               {gerar.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               {gerar.isPending ? "Gerando…" : "Gerar relatório"}
             </Button>
+            <Button type="button" variant="outline" onClick={() => setSalvarAberto(true)} className={cn(isMobile && "min-h-11 w-full")}>
+              <Save /> Salvar
+            </Button>
             {/* Imprimir/Baixar operam sobre o último resultado gerado (desabilitados enquanto não há). */}
-            <ResultadoAcoes resultado={resultado} isMobile={isMobile} />
+            <ResultadoAcoes resultado={resultado} nome={aberto?.nome} isMobile={isMobile} />
             {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
           </div>
 
@@ -193,6 +225,12 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
           )}
         </>
       )}
+      <SalvarRelatorioDialog
+        open={salvarAberto} onOpenChange={setSalvarAberto} config={config}
+        // Só o dono atualiza o próprio; pronto de fábrica / da loja → novo (nome sugerido = o do aberto).
+        inicial={aberto ? { id: aberto.dono ? aberto.id : undefined, nome: aberto.nome, descricao: aberto.descricao, compartilhado: aberto.dono ? aberto.compartilhado : false } : undefined}
+        onSalvo={(r) => setAberto({ id: r.id, nome: r.nome, descricao: r.descricao, compartilhado: r.compartilhado, dono: true })}
+      />
     </div>
   );
 }

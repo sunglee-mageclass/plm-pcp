@@ -1,6 +1,6 @@
 // [urg R13 T7] Textos da OC com VÁRIOS produtos — fixados VERBATIM (mockup R13, superfície 3) + regras puras de `oc-multi-itens`.
 import { describe, it, expect } from "vitest";
-import { textoTirarProdutoDaOc, textoMarcarProdutoRecebido, textoExcluirOc } from "@/lib/confirmacoes-textos";
+import { textoTirarProdutoDaOc, textoMarcarProdutoRecebido, textoExcluirOc, textoExcluirRelatorio } from "@/lib/confirmacoes-textos";
 import {
   contarRecebidos, motivoNaoExcluirOc, motivoNaoTirar, produtosTexto, textoProdutosDaOc, textoRecebidos,
   TEXTO_GRAVA_AO_SALVAR, TEXTO_ITEM_RECEBIDO_NAO_SAI, TEXTO_OC_COM_RECEBIDO_NAO_EXCLUI, TEXTO_UNICO_PRODUTO,
@@ -36,6 +36,12 @@ describe("[R13 T7] confirmacoes-textos — Seção 5 (OC com vários produtos)",
     const t = textoExcluirOc();
     expect(t.titulo).toBe("Excluir OC?");
     expect(t.descricao).toBe("Esta ação não pode ser desfeita. Os produtos voltam a ficar sem OC.");
+    expect([t.confirmar, t.cancelar, t.destrutivo]).toEqual(["Excluir", "Cancelar", true]);
+  });
+  it("Excluir relatório salvo (desfaz → vermelho)", () => {
+    const t = textoExcluirRelatorio("Mix por coleção");
+    expect(t.titulo).toBe("Excluir o relatório “Mix por coleção”?");
+    expect(t.descricao).toBe("Esta ação não pode ser desfeita.");
     expect([t.confirmar, t.cancelar, t.destrutivo]).toEqual(["Excluir", "Cancelar", true]);
   });
 });

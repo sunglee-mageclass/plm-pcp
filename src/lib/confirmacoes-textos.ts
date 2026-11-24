@@ -531,6 +531,17 @@ export function textoExcluirOc(): TextoConfirmacao {
   };
 }
 
+/** Excluir um relatório salvo (Dashboard > Relatórios). */
+export function textoExcluirRelatorio(nome: string): TextoConfirmacao {
+  return {
+    titulo: `Excluir o relatório ${aspas(nome)}?`,
+    descricao: "Esta ação não pode ser desfeita.",
+    confirmar: "Excluir",
+    cancelar: CANCELAR,
+    destrutivo: true,
+  };
+}
+
 // ── Botões Regerar REF (card) e Regerar SKUs (lote da loja), nov/2026 — TEXTOS APROVADOS pelo dono (R11; teste `regerar-textos` fixa verbatim). ──
 
 /** Regerar REF por card: a REF atual foi digitada à mão — só troca com a confirmação (o servidor também exige). */

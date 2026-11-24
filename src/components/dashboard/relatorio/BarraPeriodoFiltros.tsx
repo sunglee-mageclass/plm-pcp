@@ -1,9 +1,10 @@
 // Período + filtros do relatório (sempre visíveis no "Montar"). Filtros multi vêm de `relatorio_opcoes()` e a seleção persiste por
 // usuário (`useFilterState("relatorio", chave)`); a barra empurra o resultado para `config.filtros` (a config é o que a RPC recebe).
 // ⚠️ Data vazia: a CHAVE é omitida (a config recusa `""`).
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
+import { AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useFilterState } from "@/hooks/useFilterState";
@@ -40,13 +41,16 @@ const isoDate = (d?: Date) => (d ? format(d, "yyyy-MM-dd") : undefined);
 const SEM_OPCOES: Opcoes = { colecoes: [], subcolecoes: [], linhas: [], grupos: [], categorias: [], estilistas: [], etapas: [], origens: [] };
 
 export function BarraPeriodoFiltros({
-  config, onPeriodo, onFiltros, isMobile,
+  config, onPeriodo, onFiltros, isMobile, carregar,
 }: {
   config: ConfigRelatorio;
   onPeriodo: (p: Partial<ConfigRelatorio["periodo"]>) => void;
   /** Mescla no `config.filtros`; valor `undefined` remove a chave. */
   onFiltros: (patch: Partial<Record<keyof Filtros, Filtros[keyof Filtros] | undefined>>) => void;
   isMobile: boolean;
+  /** Relatório salvo/pronto recém-aberto: os 8 filtros multi DELE passam a ser a seleção persistida (precedência sobre o que estava
+   *  persistido — senão o persistido sobrescreveria os filtros do salvo ao remontar a barra). `id` novo = nova carga. */
+  carregar?: { id: number; filtros: Filtros } | null;
 }) {
   const tenantId = useActiveTenantId();
   const opcoesQ = useQuery({
@@ -72,6 +76,22 @@ export function BarraPeriodoFiltros({
     return carregou ? sel.filter((id) => opcoes[f.key].some((o) => o.id === id)) : sel;
   });
   const assinatura = JSON.stringify(selecao);
+
+  // Carga de um relatório aberto: grava os filtros multi dele NO PERSISTIDO (vazio limpa), uma vez por `carregar.id`. Roda antes do
+  // efeito abaixo no mesmo commit; o setter atualiza o cache na hora, então o efeito seguinte já empurra os valores do salvo p/ a config.
+  const cargaAplicada = useRef<number | null>(null);
+  useEffect(() => {
+    if (!carregar || cargaAplicada.current === carregar.id) return;
+    cargaAplicada.current = carregar.id;
+    MULTI.forEach((m, i) => persistido[i][1](carregar.filtros[m.key] ?? []));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carregar?.id]);
+
+  // Ids selecionados que não existem mais nas opções (coleção renomeada/apagada, estilista removido): são ignorados na config —
+  // o aviso abaixo conta quantos, para a pessoa não achar que o relatório rodou com o filtro completo.
+  const ausentes = carregou
+    ? MULTI.reduce((n, f, i) => n + persistido[i][0].filter((id) => !opcoes[f.key].some((o) => o.id === id)).length, 0)
+    : 0;
 
   // Persistido → config.filtros (uma via só; a edição na tela grava no persistido e cai aqui).
   useEffect(() => {
@@ -133,6 +153,12 @@ export function BarraPeriodoFiltros({
           <FilterButton screen="relatorio" filters={filtros} />
           <div className="pb-1.5">{reprovados}</div>
         </div>
+      )}
+      {ausentes > 0 && (
+        <p role="status" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>Alguns filtros deste relatório não existem mais ({ausentes} item(ns)) e foram ignorados. Revise os filtros e salve de novo.</span>
+        </p>
       )}
       {opcoesQ.isError && (
         <p className="text-xs text-destructive">Não foi possível carregar as opções dos filtros. Recarregue a página.</p>
