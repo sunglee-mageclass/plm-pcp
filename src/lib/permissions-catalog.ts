@@ -254,6 +254,9 @@ export const PAGES_CATALOG: ModuleDef[] = [
       // NÃO é uma chave de dado. Fica aqui como a 5ª aba (mesmo nível de Desenvolvimento/Produção &
       // Qualidade/Comercial & Coleção/Custo & Financeiro acima), fora de DASHBOARD_DADOS_ABAS.
       { key: "dashboard_leadtime", label: "Leadtime" },
+      // Relatório personalizável (eixos × medidas × filtros, relatorio_executar): a 6ª ABA. Custo/preço seguem as chaves de dado
+      // (mascarados no servidor); esta chave só abre a aba e as RPCs relatorio_* (user_can_view no wrapper).
+      { key: "dashboard_relatorios", label: "Relatórios" },
       // F5c (P-112 A, 28/set): as 6 chaves de DADOS abaixo continuam EXATAMENTE como estavam (o
       // banco gateia as RPCs por elas + `_pode_ver_custos`) — só o RÓTULO ganhou o prefixo "Dados:"
       // (rótulo é só exibição; a key/payload não mudam). No editor (PermissoesModal/PapelEditor)
@@ -394,6 +397,8 @@ export const DASHBOARD_DADOS_ABAS: Record<string, string[]> = {
 // também libera os números de leadtime mostrados dentro da aba Desenvolvimento (RPC compartilhada
 // `dashboard_leadtime`/`dashboard_leadtime_itens`), não só a aba Leadtime em si.
 export const DASHBOARD_LEADTIME_HINT = "também libera os números de leadtime da aba Desenvolvimento";
+/** Hint da linha-aba Relatórios: custo/preço continuam nas chaves próprias (o relatório mostra vazio sem elas). */
+export const DASHBOARD_RELATORIOS_HINT = "custo e preço só aparecem para quem tem as permissões deles";
 
 // Texto do InfoHover ao lado da sub-legenda "Dados por aba" no editor (usuário e papel). PT,
 // explica que sem a chave de dado a aba mostra o gráfico vazio/sem permissão mesmo com a aba em

@@ -48,10 +48,11 @@ import { buscarTodas } from "@/lib/buscar-todas";
 import { buscarOpcoesColecao } from "@/lib/opcoes-colecao";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { RelatoriosTab } from "@/components/dashboard/relatorio/RelatoriosTab";
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: () => (
     <ModuleGuard module="dashboard">
-      <RequirePermission anyOf={["dashboard_desenvolvimento","dashboard_producao_qualidade","dashboard_comercial_colecao","dashboard_custo_financeiro","dashboard_leadtime"]}>
+      <RequirePermission anyOf={["dashboard_desenvolvimento","dashboard_producao_qualidade","dashboard_comercial_colecao","dashboard_custo_financeiro","dashboard_leadtime","dashboard_relatorios"]}>
         <Dashboard />
       </RequirePermission>
     </ModuleGuard>
@@ -69,7 +70,13 @@ const DASH_TABS = [
   { value: "comercial_colecao", label: "Comercial & Coleção", Comp: ComercialColecaoTab },
   { value: "custo_financeiro", label: "Custo & Financeiro", Comp: CustoFinanceiroTab },
   { value: "leadtime", label: "Leadtime", Comp: LeadtimeTab },
+  { value: "relatorios", label: "Relatórios", Comp: RelatoriosAba },
 ] as const;
+
+// A lógica mora em src/components/dashboard/relatorio/; aqui só injeta o TabsList do desktop (DashTabsList é local desta rota).
+function RelatoriosAba() {
+  return <RelatoriosTab tabsList={<DashTabsList />} />;
+}
 
 // [modularidade M7] Abas visíveis = permissão `dashboard_<aba>` (a RPC de cada aba também checa no banco — migration
 // dashboard_permissao_por_aba) E o módulo da aba ligado na loja (`DASH_ABA_MODULOS`, `src/lib/dashboard-abas.ts`).

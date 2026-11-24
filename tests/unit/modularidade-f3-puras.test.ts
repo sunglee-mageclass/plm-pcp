@@ -11,7 +11,7 @@ import { avisoExclusaoColecao, rotuloCardDaColecao, LIMITE_LISTA_CARDS, type Car
 
 const TODAS = [
   { value: "desenvolvimento" }, { value: "producao_qualidade" }, { value: "comercial_colecao" },
-  { value: "custo_financeiro" }, { value: "leadtime" },
+  { value: "custo_financeiro" }, { value: "leadtime" }, { value: "relatorios" },
 ];
 const podeTudo = () => true;
 const mods = (ligados: string[]) => (k: string) => ligados.includes(k);
@@ -19,12 +19,12 @@ const valores = (ligados: string[], canView: (p: string) => boolean = podeTudo) 
   abasVisiveis(TODAS, canView, mods(ligados)).map((t) => t.value);
 
 describe("abasVisiveis (M7): matriz módulo × aba", () => {
-  it("tudo ligado: as 5 abas, na ordem", () => {
+  it("tudo ligado: as 6 abas, na ordem", () => {
     expect(valores(["criacao", "producao", "financeiro", "dashboard"])).toEqual(
-      ["desenvolvimento", "producao_qualidade", "comercial_colecao", "custo_financeiro", "leadtime"],
+      ["desenvolvimento", "producao_qualidade", "comercial_colecao", "custo_financeiro", "leadtime", "relatorios"],
     );
   });
-  it("sem Criação: some Desenvolvimento, Comercial e Leadtime; Custo & Financeiro fica com Financeiro", () => {
+  it("sem Criação: some Desenvolvimento, Comercial, Leadtime e Relatórios; Custo & Financeiro fica com Financeiro", () => {
     expect(valores(["producao", "financeiro", "dashboard"])).toEqual(["producao_qualidade", "custo_financeiro"]);
   });
   it("sem Financeiro: Custo & Financeiro continua com Criação (custo dos cards não depende do Financeiro)", () => {
@@ -35,7 +35,7 @@ describe("abasVisiveis (M7): matriz módulo × aba", () => {
   });
   it("sem Produção: some só Produção & Qualidade", () => {
     expect(valores(["criacao", "financeiro", "dashboard"])).toEqual(
-      ["desenvolvimento", "comercial_colecao", "custo_financeiro", "leadtime"],
+      ["desenvolvimento", "comercial_colecao", "custo_financeiro", "leadtime", "relatorios"],
     );
   });
   it("só Dashboard (sem Criação, Produção, Financeiro): nenhuma aba", () => {
@@ -45,7 +45,7 @@ describe("abasVisiveis (M7): matriz módulo × aba", () => {
     const so = (p: string) => p === "dashboard_leadtime" || p === "dashboard_custo_financeiro";
     expect(valores(["criacao", "producao", "financeiro"], so)).toEqual(["custo_financeiro", "leadtime"]);
   });
-  it("aba fora do mapa não exige módulo; as 5 abas do Dashboard estão no mapa", () => {
+  it("aba fora do mapa não exige módulo; as 6 abas do Dashboard estão no mapa", () => {
     expect(abaTemModulo("qualquer", mods([]))).toBe(true);
     expect(Object.keys(DASH_ABA_MODULOS).sort()).toEqual(TODAS.map((t) => t.value).sort());
   });

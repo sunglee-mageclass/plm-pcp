@@ -15,6 +15,7 @@ export const DASH_ABA_MODULOS: Record<string, { algum: ModuleKey[] }> = {
   comercial_colecao: { algum: ["criacao"] },
   custo_financeiro: { algum: ["criacao", "financeiro"] },
   leadtime: { algum: ["criacao"] },
+  relatorios: { algum: ["criacao"] },
 };
 
 /** A loja tem algum dos módulos da aba? (aba desconhecida = sem exigência de módulo.) */

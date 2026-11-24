@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
-import { PAGES_CATALOG, ALL_PAGE_KEYS, DASHBOARD_DADOS_ABAS, DASHBOARD_DADOS_INFO, DASHBOARD_LEADTIME_HINT, paginaComModuloDesligado, type ModuleDef, type PageDef } from "@/lib/permissions-catalog";
+import { PAGES_CATALOG, ALL_PAGE_KEYS, DASHBOARD_DADOS_ABAS, DASHBOARD_DADOS_INFO, DASHBOARD_LEADTIME_HINT, DASHBOARD_RELATORIOS_HINT, paginaComModuloDesligado, type ModuleDef, type PageDef } from "@/lib/permissions-catalog";
 import { useModulosDaLoja } from "@/hooks/useModulosDaLoja";
 import { useAuth } from "@/hooks/useAuth";
 import { precoTravadoNoEditor, ehChavePreco } from "@/lib/preco-permissao";
@@ -320,6 +320,9 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     {p.key === "dashboard_leadtime" && (
                       <span className="block text-xs text-muted-foreground">{DASHBOARD_LEADTIME_HINT}</span>
                     )}
+                    {p.key === "dashboard_relatorios" && (
+                      <span className="block text-xs text-muted-foreground">{DASHBOARD_RELATORIOS_HINT}</span>
+                    )}
                   </Label>
                   <div className="flex justify-center">
                     {p.soEdicao ? (
@@ -628,6 +631,9 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
                       {desligada(p.key) && <SeloModuloDesligado />}
                       {p.key === "dashboard_leadtime" && (
                         <span className="block text-xs text-muted-foreground">{DASHBOARD_LEADTIME_HINT}</span>
+                      )}
+                      {p.key === "dashboard_relatorios" && (
+                        <span className="block text-xs text-muted-foreground">{DASHBOARD_RELATORIOS_HINT}</span>
                       )}
                     </Label>
                     <div className="flex justify-center">
