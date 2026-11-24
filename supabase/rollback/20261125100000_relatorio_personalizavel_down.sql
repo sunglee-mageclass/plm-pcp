@@ -7,6 +7,8 @@
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
+DROP FUNCTION IF EXISTS public.relatorio_opcoes();
+DROP FUNCTION IF EXISTS public._relatorio_opcoes_core(uuid);
 DROP FUNCTION IF EXISTS public.relatorio_executar(jsonb);
 DROP FUNCTION IF EXISTS public._relatorio_executar_core(uuid, jsonb);
 DROP FUNCTION IF EXISTS public._relatorio_base_sql(text);

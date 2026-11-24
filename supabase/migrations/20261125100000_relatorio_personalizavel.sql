@@ -887,6 +887,105 @@ BEGIN
 END
 $pos$;
 
--- [Task 4: relatorio_opcoes entra AQUI, antes do COMMIT.]
+-- =====================================================================================================================
+-- [Task 4] relatorio_opcoes() -> jsonb: opcoes dos filtros da loja, formato FilterOption {id,nome} (front: src/components/shared/filters.tsx).
+--   {colecoes, subcolecoes, linhas, grupos, categorias, estilistas, etapas, origens}. O ID e sempre o valor que o filtro do
+--   motor ACEITA (relatorio_executar): colecoes/subcolecoes = o proprio nome (o motor compara pelo rotulo da colecao / texto da
+--   subcolecao); linhas/grupos/categorias/estilistas = uuid (o motor aceita id ou nome); etapas = key do kanban da loja;
+--   origens = interno|revenda|importado. Colecoes/subcolecoes REUSAM opcoes_colecao_modelos() (mesma regra de rotulo do motor, anti-drift).
+--   Wrapper: DEFINER STABLE; auth.uid() -> modulo dashboard -> user_can_view('dashboard_relatorios') -> core(loja do usuario).
+--   Core: DEFINER STABLE, search_path=public, EXECUTE so service_role. So CREATE de funcoes NOVAS (nenhuma existente e redefinida).
+-- =====================================================================================================================
+
+-- Guarda de dependencia (a funcao reusada e o helper do kanban) + sobrecarga (assinatura antiga nao pode ficar mascarada).
+DO $dep4$
+DECLARE v_sig text;
+BEGIN
+  FOREACH v_sig IN ARRAY ARRAY['public.opcoes_colecao_modelos()', 'public._kanban_status_rows(uuid)'] LOOP
+    IF to_regprocedure(v_sig) IS NULL THEN
+      RAISE EXCEPTION 'relatorio_dependencia: % ausente', v_sig USING ERRCODE = 'P0001';
+    END IF;
+  END LOOP;
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+     WHERE p.pronamespace = 'public'::regnamespace
+       AND ((p.proname = 'relatorio_opcoes'          AND pg_get_function_identity_arguments(p.oid) <> '')
+         OR (p.proname = '_relatorio_opcoes_core'    AND pg_get_function_identity_arguments(p.oid) <> '_tenant uuid'))
+  ) THEN
+    RAISE EXCEPTION 'relatorio_sobrecarga: ja existe outra assinatura de relatorio_opcoes' USING ERRCODE = 'P0001';
+  END IF;
+END
+$dep4$;
+
+CREATE OR REPLACE FUNCTION public._relatorio_opcoes_core(_tenant uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $fn$
+  -- NOTA: colecoes/subcolecoes vem de opcoes_colecao_modelos(), que le a loja ATIVA da sessao; o unico chamador e o wrapper,
+  -- que passa exatamente essa loja. As demais listas usam _tenant.
+  SELECT jsonb_build_object(
+    'colecoes', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id', e.v, 'nome', e.v) ORDER BY lower(e.v), e.v)
+        FROM jsonb_array_elements_text(public.opcoes_colecao_modelos() -> 'colecoes') e(v)), '[]'::jsonb),
+    'subcolecoes', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id', e.v, 'nome', e.v) ORDER BY lower(e.v), e.v)
+        FROM jsonb_array_elements_text(public.opcoes_colecao_modelos() -> 'subcolecoes') e(v)), '[]'::jsonb),
+    'linhas', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome) ORDER BY lower(x.nome), x.id)
+        FROM public.linhas x WHERE x.tenant_id = _tenant), '[]'::jsonb),
+    'grupos', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome) ORDER BY lower(x.nome), x.id)
+        FROM public.grupos_produto x WHERE x.tenant_id = _tenant), '[]'::jsonb),
+    'categorias', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome) ORDER BY lower(x.nome), x.id)
+        FROM public.categorias_produto x WHERE x.tenant_id = _tenant), '[]'::jsonb),
+    'estilistas', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome) ORDER BY lower(x.nome), x.id)
+        FROM public.colaboradores x WHERE x.tenant_id = _tenant AND x.tipo = 'estilista'), '[]'::jsonb),
+    'etapas', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id', s.key, 'nome', s.lbl) ORDER BY s.ord, s.key)
+        FROM public._kanban_status_rows(_tenant) s), '[]'::jsonb),
+    'origens', jsonb_build_array(
+      jsonb_build_object('id', 'interno',   'nome', 'Interno'),
+      jsonb_build_object('id', 'revenda',   'nome', 'Revenda'),
+      jsonb_build_object('id', 'importado', 'nome', 'Importado')));
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.relatorio_opcoes() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $fn$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'relatorio_nao_autenticado' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._exige_modulos('dashboard');
+  IF NOT public.user_can_view('dashboard_relatorios') THEN
+    RAISE EXCEPTION 'sem_permissao_pagina: dashboard_relatorios' USING ERRCODE = '42501';
+  END IF;
+  RETURN public._relatorio_opcoes_core(public.get_user_tenant_id());
+END
+$fn$;
+
+REVOKE EXECUTE ON FUNCTION public._relatorio_opcoes_core(uuid) FROM PUBLIC, anon, authenticated;
+GRANT  EXECUTE ON FUNCTION public._relatorio_opcoes_core(uuid) TO service_role;
+REVOKE EXECUTE ON FUNCTION public.relatorio_opcoes() FROM PUBLIC, anon;
+GRANT  EXECUTE ON FUNCTION public.relatorio_opcoes() TO authenticated, service_role;
+
+-- Pos-condicao de ACL das opcoes.
+DO $pos4$
+BEGIN
+  IF has_function_privilege('anon', 'public._relatorio_opcoes_core(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._relatorio_opcoes_core(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'relatorio_acl: _relatorio_opcoes_core ainda executavel por anon/authenticated' USING ERRCODE = 'P0001';
+  END IF;
+  IF has_function_privilege('anon', 'public.relatorio_opcoes()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'relatorio_acl: relatorio_opcoes executavel por anon' USING ERRCODE = 'P0001';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.relatorio_opcoes()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'relatorio_acl: relatorio_opcoes sem EXECUTE para authenticated' USING ERRCODE = 'P0001';
+  END IF;
+END
+$pos4$;
 
 COMMIT;
