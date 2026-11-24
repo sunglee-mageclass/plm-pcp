@@ -309,6 +309,123 @@ const DASHBOARD_LEADTIME: SecaoConteudoManual[] = [
   },
 ];
 
+const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
+  {
+    id: "para-que-serve",
+    titulo: "O que a aba Relatórios faz",
+    intro: [
+      p("A aba Relatórios é a mais livre do Dashboard: em vez de um painel pronto, VOCÊ monta o relatório. Você escolhe o que quer cruzar (até 5 eixos aninhados — por exemplo Coleção › Categoria › Cor) e o que quer medir (nº de produtos, peças, custo, preço, lead time…), e o sistema devolve uma tabela em árvore, um gráfico e os totais (KPIs). O resultado pode ser impresso e baixado."),
+      p("O fio é: MONTAR (período + filtros + eixos + medidas + tipo de gráfico) → GERAR → ler o resultado → SALVAR se for útil de novo. A aba tem duas visões no topo: Montar e Salvos."),
+      p("Os relatórios são só de LEITURA: gerar um relatório não altera nenhum produto, OC ou estoque."),
+    ],
+  },
+  {
+    id: "como-usar",
+    titulo: "Como montar um relatório",
+    intro: [p("Na visão Montar, preencha de cima para baixo. Nada é calculado até você clicar em Gerar relatório.")],
+    campos: [
+      { campo: "periodo_filtros", rotulo: "Período e filtros", ajuda: [
+        { tipo: "passos", itens: [
+          "Escolha o PERÍODO e a base de datas dele: o mês/ano do card, a data de lançamento ou a data de criação do produto.",
+          "Se quiser recortar, use os FILTROS: coleção, subcoleção, linha, grupo, categoria, estilista, etapa, origem, lançado (sim/não), incluir reprovados e versões. Os filtros de lista aceitam várias opções ao mesmo tempo e a sua seleção é lembrada na próxima vez que você voltar.",
+          "Sem filtro marcado, o relatório considera tudo o que cai no período.",
+        ] },
+      ] },
+      { campo: "eixos", rotulo: "Eixos (o cruzamento)", ajuda: [
+        p("Os eixos definem como os números se abrem: o 1º eixo é o nível de cima da árvore, o 2º abre dentro dele, e assim por diante, até 5 níveis. A lista de eixos vem agrupada por tipo: produto, material, cor, tempo e processo."),
+        { tipo: "passos", itens: [
+          "Adicione o 1º eixo (ex.: Coleção) e, se quiser abrir mais, o 2º, 3º… (ex.: Categoria, depois Cor).",
+          "A ORDEM importa: Coleção › Categoria não é o mesmo que Categoria › Coleção. Reordene ou remova um eixo se o resultado não for o que você esperava.",
+          "Eixos de material e cor (tecido, aviamento, cor) cruzam o produto com a composição dele; um mesmo produto pode aparecer em mais de uma linha (um por cor, por exemplo), mas o total de produtos não é inflado.",
+        ] },
+      ] },
+      { campo: "medidas", rotulo: "Medidas (o que contar)", ajuda: [
+        p("As medidas são os números de cada linha da árvore: nº de produtos, peças, custo, preço, lead time e outras. Marque uma ou várias."),
+        p("Medidas de CUSTO e de PREÇO só aparecem para quem tem a permissão de dados correspondente (Dados: Custos e as permissões de preço de venda). Sem ela, a medida aparece desabilitada, com o motivo (\"Sem permissão para ver custo\", por exemplo) e, se vier numa configuração salva por outra pessoa, o valor sai em branco com um aviso — a proteção vale no servidor, não só na tela."),
+      ] },
+      { campo: "grafico", rotulo: "Tipo de gráfico", ajuda: [
+        { tipo: "lista", itens: [
+          "Barras, Barras empilhadas, Barras horizontais: comparam valores entre categorias.",
+          "Pizza e Rosca: mostram a participação de cada parte no todo (use com poucas fatias).",
+          "Linha (evolução no tempo): só funciona quando o 1º eixo é de TEMPO (mês, semana…).",
+          "Só tabela: sem gráfico, apenas a árvore de números.",
+        ] },
+      ] },
+      { campo: "gerar", rotulo: "Gerar relatório", ajuda: [
+        { tipo: "passos", itens: [
+          "Confira período, filtros, eixos, medidas e gráfico.",
+          "Clique em Gerar relatório. Se o resultado passar de 2.000 linhas, aparece um aviso amarelo mostrando só as primeiras — refine o período ou os filtros para ver o restante.",
+          "Mudou algo no construtor? Gere de novo: o resultado na tela é sempre o da última geração.",
+        ] },
+      ] },
+    ],
+  },
+  {
+    id: "resultado",
+    titulo: "Lendo o resultado, imprimindo e baixando",
+    intro: [
+      p("O resultado traz três coisas: os KPIs do total (os números gerais do recorte), o gráfico e a tabela em árvore."),
+    ],
+    campos: [
+      { campo: "arvore", rotulo: "Tabela em árvore", ajuda: [
+        { tipo: "lista", itens: [
+          "Cada linha do 1º eixo pode ser expandida para mostrar o 2º nível, e assim até o último.",
+          "As linhas de cima trazem o SUBTOTAL do que há embaixo.",
+          "Cada linha mostra também a % do pai: quanto ela representa dentro da linha acima dela.",
+        ] },
+      ] },
+      { campo: "imprimir_baixar", rotulo: "Imprimir e Baixar", ajuda: [
+        { tipo: "lista", itens: [
+          "Imprimir gera uma folha A4 (KPIs, gráfico e tabela) para salvar em PDF ou imprimir. O botão só aparece no computador; no celular, use Baixar.",
+          "Baixar entrega os números em arquivo de planilha (CSV ou Excel), com valores numéricos prontos para somar e filtrar, mais uma linha de Total geral.",
+          "Os dois ficam desabilitados até você gerar um relatório e usam sempre o último resultado gerado (com o título do relatório aberto, se houver).",
+        ] },
+      ] },
+    ],
+  },
+  {
+    id: "salvos",
+    titulo: "Salvar, abrir e prontos de fábrica",
+    intro: [
+      p("Um relatório que você vai querer de novo não precisa ser remontado: clique em Salvar. Na visão Salvos ficam três blocos: Prontos de fábrica, Da loja e Meus."),
+    ],
+    campos: [
+      { campo: "salvar", rotulo: "Salvar um relatório", ajuda: [
+        { tipo: "passos", itens: [
+          "Monte o relatório e clique em Salvar. Dê um nome (e, se quiser, uma descrição).",
+          "Escolha a visibilidade: Privado (só você vê) ou Da loja (todos da loja podem abrir).",
+          "Salvar guarda a configuração (período, filtros, eixos, medidas e gráfico), não os números — ao abrir, você gera de novo e vê os dados de hoje.",
+          "Se você abriu um relatório seu, Salvar atualiza o mesmo (ou use Salvar como novo para criar uma cópia). Se abriu um pronto de fábrica ou um da loja de outra pessoa, Salvar cria uma cópia sua.",
+        ] },
+      ] },
+      { campo: "gerenciar", rotulo: "Abrir, renomear, compartilhar e excluir", ajuda: [
+        { tipo: "lista", itens: [
+          "Abrir devolve o construtor já preenchido com aquela configuração, pronto para ajustar e Gerar.",
+          "Nos relatórios SEUS (bloco Meus) você pode Renomear, alternar entre Privado e Da loja (Compartilhar com a loja / Tornar privado) e Excluir.",
+          "Os relatórios Da loja de outras pessoas você abre e copia, mas não altera; só o autor ou um administrador da loja pode excluí-los.",
+          "Excluir pede confirmação.",
+        ] },
+      ] },
+      { campo: "prontos", rotulo: "Prontos de fábrica", ajuda: [
+        p("Vêm com o sistema, para você não começar do zero. Ficam agrupados em: Mix de produtos, Material, Cor, Custo e preço, Processo e lead time e Produção. Cada um mostra o nome e uma descrição do que responde."),
+        { tipo: "lista", itens: [
+          "Abrir: carrega o pronto no construtor para você gerar e, se quiser, ajustar.",
+          "Salvar cópia: cria um relatório SEU a partir dele, que você pode editar à vontade.",
+          "Os prontos são só de leitura (não dá para alterá-los nem excluí-los) e os de custo e preço respeitam a mesma regra de permissão das medidas.",
+        ] },
+      ] },
+    ],
+  },
+  {
+    id: "expurgo",
+    titulo: "Quando um relatório salvo é apagado",
+    intro: [
+      p("Para a lista não virar um arquivo morto, relatórios salvos que ninguém abre há 6 meses são APAGADOS automaticamente. Abrir o relatório reinicia o prazo de 6 meses. A tela mostra um aviso fixo sobre isso e, se algum dos seus tiver sido apagado, informa quantos."),
+      p("Os prontos de fábrica nunca expiram. Se um relatório é importante, o jeito de mantê-lo vivo é simplesmente abri-lo de vez em quando."),
+    ],
+  },
+];
+
 /* --- As seis permissões de DADOS ("Dados: …"): não são telas próprias --- */
 // Rótulo "Dados: …" no editor de permissões. Cada uma libera os NÚMEROS de uma ou mais abas.
 
@@ -380,6 +497,7 @@ export const FINANCEIRO_DASHBOARD_CONTEUDO: ConteudoTelas = {
   dashboard_comercial_colecao: DASHBOARD_COMERCIAL_COLECAO,
   dashboard_custo_financeiro: DASHBOARD_CUSTO_FINANCEIRO,
   dashboard_leadtime: DASHBOARD_LEADTIME,
+  dashboard_relatorios: DASHBOARD_RELATORIOS,
   dashboard_colecao: DASHBOARD_COLECAO,
   dashboard_estoque: DASHBOARD_ESTOQUE,
   dashboard_producao: DASHBOARD_PRODUCAO,
