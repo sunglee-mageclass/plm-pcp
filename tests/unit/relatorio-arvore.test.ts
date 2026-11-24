@@ -79,4 +79,20 @@ describe("montarArvore", () => {
     expect(a.pctDoPai.p).toBeNull();
     expect(montarArvore([])).toEqual([]);
   });
+
+  it("pai com VALOR null: pctDoPai dos filhos é null", () => {
+    const linhas: LinhaResultado[] = [
+      { nivel: 0, chaves: ["A", "x"], rotulos: ["A", "x"], m: { n: 2 } },
+      { nivel: 1, chaves: ["A"], rotulos: ["A"], m: { n: null } },
+    ];
+    const [a] = montarArvore(linhas);
+    expect(a.filhos[0].pctDoPai.n).toBeNull();
+  });
+
+  it("não vaza a referência do objeto m da entrada", () => {
+    const m = { n: 1 };
+    const [a] = montarArvore([{ nivel: 0, chaves: ["A"], rotulos: ["A"], m }]);
+    a.m.n = 99;
+    expect(m.n).toBe(1);
+  });
 });

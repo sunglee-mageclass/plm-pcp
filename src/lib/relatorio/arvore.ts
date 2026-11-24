@@ -82,7 +82,7 @@ export function montarArvore(linhas: LinhaResultado[]): NoArvore[] {
   for (const l of linhas) {
     if (l.chaves.length === 0) continue; // total geral: só base do % das raízes
     const no = obter(l.chaves, l.rotulos);
-    no.m = l.m;
+    no.m = { ...l.m };
     no.nivel = l.nivel;
     // o rótulo do próprio nó vem da linha real quando existe
     no.rotulo = l.rotulos[l.chaves.length - 1] ?? no.rotulo;
