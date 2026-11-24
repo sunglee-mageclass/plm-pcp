@@ -40,11 +40,12 @@ export function motivoMedidaBloqueada(
   return null;
 }
 
-export const temEixoTempo = (eixos: readonly string[]) => eixos.some((e) => (EIXOS_TEMPO as string[]).includes(e));
+/** O gráfico de linha usa `eixos[0]` como X: só vale quando o 1º eixo é de tempo (mesma regra do `validarConfig`). */
+export const temEixoTempo = (eixos: readonly string[]) => eixos.length > 0 && (EIXOS_TEMPO as string[]).includes(eixos[0]);
 
 /**
  * Mantém a config coerente a cada edição (a validação final é `validarConfig`):
- *  - gráfico "linha" sem eixo de tempo volta para "barras";
+ *  - gráfico "linha" sem o 1º eixo de tempo volta para "barras";
  *  - medida do gráfico / ordenação que saiu das medidas é descartada;
  *  - 2+ eixos → `subtotais` sempre true (o gráfico lê o 1º nível dos subtotais).
  * Devolve nova config (não muta a entrada).

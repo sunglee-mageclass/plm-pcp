@@ -25,6 +25,10 @@ describe("relatorio/config — validarConfig", () => {
     const r = validarConfig({ ...CONFIG_PADRAO, medidas: [] });
     expect(r.ok).toBe(false);
   });
+  it("gráfico linha exige o 1º eixo de tempo (não basta um eixo de tempo qualquer)", () => {
+    expect(validarConfig({ ...CONFIG_PADRAO, eixos: ["categoria", "mes"], grafico: { tipo: "linha" } }).ok).toBe(false);
+    expect(validarConfig({ ...CONFIG_PADRAO, eixos: ["mes", "categoria"], grafico: { tipo: "linha" } }).ok).toBe(true);
+  });
   it("gráfico linha exige eixo de tempo", () => {
     const r = validarConfig({ ...CONFIG_PADRAO, eixos: ["categoria"], grafico: { tipo: "linha" } });
     expect(r.ok).toBe(false);

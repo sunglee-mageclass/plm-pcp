@@ -1,5 +1,6 @@
-// Gráfico do relatório: tipo + medida (das escolhidas) + Top N. "Linha" só com eixo de tempo; com 2+ eixos os subtotais são
+// Gráfico do relatório: tipo + medida (das escolhidas) + Top N. "Linha" só com o 1º eixo de tempo; com 2+ eixos os subtotais são
 // obrigatórios (o gráfico lê o 1º nível dos subtotais) — o checkbox fica marcado e travado, com o aviso.
+import { useEffect, useRef, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,14 @@ export function GraficoSeletor({
   const comTempo = temEixoTempo(eixos);
   const varios = eixos.length >= 2;
   const semGrafico = grafico.tipo === "tabela";
+  // Aviso (só UI): o tipo era "linha" e o normalizarConfig o trocou por barras porque o 1º eixo deixou de ser de tempo.
+  const tipoAnterior = useRef(grafico.tipo);
+  const [avisoLinha, setAvisoLinha] = useState(false);
+  useEffect(() => {
+    if (tipoAnterior.current === "linha" && grafico.tipo === "barras" && !comTempo) setAvisoLinha(true);
+    else if (grafico.tipo !== "barras" || comTempo) setAvisoLinha(false);
+    tipoAnterior.current = grafico.tipo;
+  }, [grafico.tipo, comTempo]);
   const medidaAtual: MedidaKey | undefined = grafico.medida && medidas.includes(grafico.medida) ? grafico.medida : medidas[0];
 
   return (
@@ -37,7 +46,7 @@ export function GraficoSeletor({
             <SelectContent>
               {TIPOS.map((t) => (
                 <SelectItem key={t.value} value={t.value} disabled={t.value === "linha" && !comTempo}>
-                  {t.label}{t.value === "linha" && !comTempo ? " — exige eixo de tempo" : ""}
+                  {t.label}{t.value === "linha" && !comTempo ? " — exige o 1º eixo de tempo" : ""}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -86,8 +95,11 @@ export function GraficoSeletor({
           )}
         </span>
       </label>
+      {avisoLinha && (
+        <p role="status" className="text-xs text-warning">Gráfico de linha exige o 1º eixo de tempo — alterado para barras.</p>
+      )}
       {!comTempo && (
-        <p className="text-xs text-muted-foreground">Para o gráfico de linha, inclua um eixo de tempo (Semana, Mês, Ano ou Mês de lançamento).</p>
+        <p className="text-xs text-muted-foreground">Para o gráfico de linha, coloque um eixo de tempo (Semana, Mês, Ano ou Mês de lançamento) em 1º lugar.</p>
       )}
     </div>
   );

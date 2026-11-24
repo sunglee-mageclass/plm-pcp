@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { MEDIDA_BY_KEY } from "@/lib/relatorio/catalogo";
 import { CONFIG_PADRAO, validarConfig, type ConfigRelatorio } from "@/lib/relatorio/config";
-import { motivoMedidaBloqueada, normalizarConfig } from "@/lib/relatorio/gates";
+import { motivoMedidaBloqueada, normalizarConfig, temEixoTempo } from "@/lib/relatorio/gates";
 
 const veTudo = () => true;
 const veNada = () => false;
@@ -47,6 +47,17 @@ describe("normalizarConfig", () => {
     c.grafico = { tipo: "linha" };
     expect(normalizarConfig(c).grafico.tipo).toBe("barras");
     c.eixos = ["mes"];
+    expect(normalizarConfig(c).grafico.tipo).toBe("linha");
+  });
+  it("linha só vale com o 1º eixo de tempo: [categoria, mes] volta p/ barras; [mes, categoria] mantém", () => {
+    expect(temEixoTempo(["categoria", "mes"])).toBe(false);
+    expect(temEixoTempo(["mes", "categoria"])).toBe(true);
+    expect(temEixoTempo([])).toBe(false);
+    const c = base();
+    c.eixos = ["categoria", "mes"];
+    c.grafico = { tipo: "linha" };
+    expect(normalizarConfig(c).grafico.tipo).toBe("barras");
+    c.eixos = ["mes", "categoria"];
     expect(normalizarConfig(c).grafico.tipo).toBe("linha");
   });
   it("2+ eixos forçam subtotais", () => {

@@ -33,3 +33,8 @@ STATUS: DONE (com concerns abaixo)
 - `lancado`/`versoes`/`incluir_reprovados` e período NÃO são persistidos (só o estado da sessão); só os 8 multi.
 - `relatorio_opcoes`/`relatorio_executar` chamadas com `as never` (types.ts não os tem; regenerar types.ts removeria o cast).
 - QA visual (desktop/mobile) pendente na prévia do dono.
+
+## Fix round 1
+- MEDIUM: "linha" agora exige o **1º eixo** de tempo (`EIXOS_TEMPO.includes(eixos[0])`) em `config.ts` (refine + mensagem), `gates.ts` (`temEixoTempo`) e `GraficoSeletor.tsx` (opção habilitada/dica). Testes: `relatorio-config.test.ts` (["categoria","mes"]+linha recusado; ["mes","categoria"] aceito) e `relatorio-gates.test.ts` (helper + normalizarConfig).
+- LOW: `GraficoSeletor` mostra aviso âmbar "Gráfico de linha exige o 1º eixo de tempo — alterado para barras." quando o tipo cai de linha para barras por perda do 1º eixo de tempo (estado local da UI, sem estado global). O aviso some ao mudar o tipo ou voltar a ter 1º eixo de tempo.
+- Gates: build OK; TS2304 = 0; vitest config+gates+fabrica 33/33.

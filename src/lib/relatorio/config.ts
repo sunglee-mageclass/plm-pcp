@@ -7,7 +7,7 @@ import { DIM_BY_KEY, MEDIDA_BY_KEY, type DimKey, type MedidaKey } from "@/lib/re
 
 export const MAX_EIXOS = 5;
 
-/** Eixos de tempo — o gráfico "linha" só faz sentido com pelo menos um deles. */
+/** Eixos de tempo — o gráfico "linha" usa o 1º eixo como X, então só faz sentido quando o 1º eixo é um destes. */
 export const EIXOS_TEMPO: DimKey[] = ["mes", "ano", "mes_lancamento", "semana"];
 
 export type Filtros = {
@@ -161,8 +161,8 @@ const schema = z
     message: "a ordenação precisa usar uma das medidas escolhidas",
     path: ["opcoes", "ordenar_por"],
   })
-  .refine((c) => c.grafico.tipo !== "linha" || c.eixos.some((e) => EIXOS_TEMPO.includes(e)), {
-    message: "gráfico de linha exige um eixo de tempo (mês, ano, mês de lançamento ou semana)",
+  .refine((c) => c.grafico.tipo !== "linha" || EIXOS_TEMPO.includes(c.eixos[0]), {
+    message: "gráfico de linha exige que o 1º eixo seja de tempo (mês, ano, mês de lançamento ou semana)",
     path: ["grafico", "tipo"],
   });
 
