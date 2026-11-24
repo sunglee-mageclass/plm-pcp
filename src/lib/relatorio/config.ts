@@ -1,5 +1,7 @@
 // Config do Relatório personalizável: o formato que o motor (banco) recebe e que os relatórios salvos guardam.
 // Só CHAVES do catálogo trafegam (whitelist); validarConfig recusa qualquer chave fora de DIM_BY_KEY/MEDIDA_BY_KEY.
+// Formato versionado por `v`: adicionar/renomear/remover chave do catálogo exige subir `v` e um passo de migração
+// antes do parse — senão `.strict()` recusa salvos antigos.
 import { z } from "zod";
 import { DIM_BY_KEY, MEDIDA_BY_KEY, type DimKey, type MedidaKey } from "@/lib/relatorio/catalogo";
 
@@ -71,7 +73,33 @@ const medidaKey = z
   .transform((k) => k as MedidaKey);
 
 const strList = z.array(z.string()).optional();
-const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data deve ser AAAA-MM-DD");
+
+/** Data ISO real (AAAA-MM-DD): rejeita "2026-13-45" e "2026-02-30" via round-trip. */
+function dataValida(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+const dataIso = z.string().refine(dataValida, { message: "data inválida (use AAAA-MM-DD, uma data real)" });
+
+/** Mensagens do zod em PT-BR (o `erro` é exibido ao usuário). Mensagens de refine próprias passam intactas. */
+const errorMapPtBr: z.ZodErrorMap = (issue) => {
+  switch (issue.code) {
+    case "invalid_type":
+      return { message: issue.received === "undefined" ? "campo obrigatório" : "tipo de valor inválido" };
+    case "unrecognized_keys":
+      return { message: `chave não reconhecida: ${issue.keys.join(", ")}` };
+    case "invalid_enum_value":
+    case "invalid_literal":
+      return { message: "valor inválido" };
+    case "too_small":
+      return { message: issue.type === "array" ? `mínimo de ${issue.minimum} item(ns)` : `valor mínimo: ${issue.minimum}` };
+    case "too_big":
+      return { message: issue.type === "array" ? `máximo de ${issue.maximum} item(ns)` : `valor máximo: ${issue.maximum}` };
+    default:
+      return { message: "valor inválido" };
+  }
+};
 
 const schema = z
   .object({
@@ -92,14 +120,20 @@ const schema = z
         incluir_reprovados: z.boolean().optional(),
         versoes: z.enum(["todas", "ultima"]).optional(),
       })
-      .strict(),
+      .strict()
+      .default({}),
     periodo: z
       .object({
         base: z.enum(["mes_ano_card", "data_lancamento", "created_at"]),
         de: dataIso.optional(),
         ate: dataIso.optional(),
       })
-      .strict(),
+      .strict()
+      .refine((p) => p.de == null || p.ate == null || p.de <= p.ate, {
+        message: "a data inicial não pode ser depois da final",
+        path: ["de"],
+      })
+      .default({ base: "mes_ano_card" }),
     grafico: z
       .object({
         tipo: z.enum(["barras", "barras_empilhadas", "barras_horizontais", "pizza", "rosca", "linha", "tabela"]),
@@ -113,18 +147,31 @@ const schema = z
         desc: z.boolean().optional(),
         subtotais: z.boolean().optional(),
       })
-      .strict(),
+      .strict()
+      .default({}),
   })
   .strict()
   .refine((c) => new Set(c.eixos).size === c.eixos.length, { message: "eixos duplicados", path: ["eixos"] })
+  .refine((c) => new Set(c.medidas).size === c.medidas.length, { message: "medidas duplicadas", path: ["medidas"] })
+  .refine((c) => c.grafico.medida == null || c.medidas.includes(c.grafico.medida), {
+    message: "a medida do gráfico precisa estar entre as medidas escolhidas",
+    path: ["grafico", "medida"],
+  })
+  .refine((c) => c.opcoes.ordenar_por == null || c.medidas.includes(c.opcoes.ordenar_por), {
+    message: "a ordenação precisa usar uma das medidas escolhidas",
+    path: ["opcoes", "ordenar_por"],
+  })
   .refine((c) => c.grafico.tipo !== "linha" || c.eixos.some((e) => EIXOS_TEMPO.includes(e)), {
     message: "gráfico de linha exige um eixo de tempo (mês, ano, mês de lançamento ou semana)",
     path: ["grafico", "tipo"],
   });
 
 export function validarConfig(raw: unknown): { ok: true; config: ConfigRelatorio } | { ok: false; erro: string } {
-  const r = schema.safeParse(raw);
-  if (r.success) return { ok: true, config: r.data as ConfigRelatorio };
+  const r = schema.safeParse(raw, { errorMap: errorMapPtBr });
+  if (r.success) {
+    const config: ConfigRelatorio = r.data; // tipado: o tsc acusa drift entre schema e tipo escrito à mão
+    return { ok: true, config };
+  }
   const i = r.error.issues[0];
   const onde = i.path.length ? `${i.path.join(".")}: ` : "";
   return { ok: false, erro: `${onde}${i.message}` };
