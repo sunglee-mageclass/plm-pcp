@@ -1,6 +1,7 @@
 // tests/unit/relatorio-compor.test.ts
 import { describe, it, expect } from "vitest";
-import { secoesDoDocumento } from "@/lib/relatorio/compor";
+import { secoesDoDocumento, abasDoDocumento, podeCsv } from "@/lib/relatorio/compor";
+import { planoExport } from "@/lib/relatorio/exportar";
 import { CONFIG_PADRAO } from "@/lib/relatorio/config";
 import type { ResultadoGerado } from "@/lib/relatorio/resultado";
 
@@ -51,5 +52,68 @@ describe("secoesDoDocumento", () => {
     const secoes = secoesDoDocumento(d2, resultados, () => "GRAF");
     expect(secoes[0].titulo).toBe("Bloco 1");
     expect(secoes[0].grafico).toBe("GRAF");
+  });
+});
+
+describe("abasDoDocumento", () => {
+  const doc = {
+    v: 1 as const, titulo: "Painel", periodo: { base: "mes_ano_card" as const }, filtros: {},
+    blocos: [
+      { id: "a", titulo: "Mix por categoria", herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+      { id: "b", titulo: "Cores por coleção", herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+    ],
+  };
+  const resultados = new Map([["a", resultadoFake("A")], ["b", resultadoFake("B")]]);
+
+  it("gera abas na ordem dos blocos, nomes ≤31 chars e únicos", () => {
+    const abas = abasDoDocumento(doc, resultados);
+    expect(abas.length).toBeGreaterThanOrEqual(2);
+    const nomes = abas.map((x) => x.nome);
+    expect(nomes.every((n) => n.length <= 31)).toBe(true);
+    expect(new Set(nomes).size).toBe(nomes.length);
+    expect(nomes[0].startsWith("B1")).toBe(true);
+  });
+  it("cada aba tem matriz com cabeçalho (1+ linhas)", () => {
+    const abas = abasDoDocumento(doc, resultados);
+    expect(abas[0].matriz.length).toBeGreaterThanOrEqual(1);
+  });
+  it("pula bloco sem resultado e remove caracteres proibidos do nome", () => {
+    const d = { ...doc, blocos: [
+      { id: "a", titulo: "Mix: a/b?[x]*\\", herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+      { id: "z", titulo: "Sem resultado", herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+    ] };
+    const abas = abasDoDocumento(d, new Map([["a", resultadoFake("A")]]));
+    expect(abas.length).toBeGreaterThanOrEqual(1);
+    expect(abas.every((x) => !/[:\\/?*[\]]/.test(x.nome))).toBe(true);
+    expect(abas.every((x) => !x.nome.startsWith("B2"))).toBe(true);
+  });
+  it("títulos longos idênticos continuam únicos e ≤31 chars", () => {
+    const longo = "T".repeat(60);
+    const d = { ...doc, blocos: [
+      { id: "a", titulo: longo, herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+      { id: "b", titulo: longo, herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+    ] };
+    const nomes = abasDoDocumento(d, resultados).map((x) => x.nome);
+    expect(nomes.every((n) => n.length <= 31)).toBe(true);
+    expect(new Set(nomes).size).toBe(nomes.length);
+  });
+});
+
+describe("podeCsv", () => {
+  it("documento de 2+ blocos NÃO permite CSV", () => {
+    const doc2 = { v: 1 as const, titulo: "d", periodo: { base: "mes_ano_card" as const }, filtros: {},
+      blocos: [
+        { id: "a", herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+        { id: "b", herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) },
+      ] };
+    const r = new Map([["a", resultadoFake("A")], ["b", resultadoFake("B")]]);
+    expect(podeCsv(doc2, r)).toBe(false);
+  });
+  it("1 bloco: segue o formato do planoExport; sem resultado → false", () => {
+    const doc1 = { v: 1 as const, titulo: "d", periodo: { base: "mes_ano_card" as const }, filtros: {},
+      blocos: [{ id: "a", herdaFiltros: true, config: structuredClone(CONFIG_PADRAO) }] };
+    const r = resultadoFake("A");
+    expect(podeCsv(doc1, new Map([["a", r]]))).toBe(planoExport(r).formato === "csv");
+    expect(podeCsv(doc1, new Map())).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 // src/lib/relatorio/compor.ts
 // Lib pura (SEM JSX): transforma o documento + resultados gerados em seções de impressão, na ORDEM dos blocos.
 import { createElement, type ReactNode } from "react";
-import { avisosRelatorio, resumoFiltros, tabelaImpressao } from "@/lib/relatorio/exportar";
+import { avisosRelatorio, matrizAba, planoExport, resumoFiltros, tabelaImpressao } from "@/lib/relatorio/exportar";
 import { formatarMedida } from "@/lib/relatorio/formatar";
 import { MEDIDA_BY_KEY } from "@/lib/relatorio/catalogo";
 import type { RelSecao, RelKpi } from "@/components/shared/RelatorioPrint";
@@ -60,4 +60,45 @@ export function secoesDoDocumento(
     }
   });
   return out;
+}
+
+export type AbaDocumento = { nome: string; matriz: (string | number)[][] };
+
+function nomeAbaSeguro(bruto: string, usados: Set<string>): string {
+  // XLSX: máx 31 chars, sem : \ / ? * [ ]
+  const base = bruto.replace(/[:\\/?*[\]]/g, " ").slice(0, 31).trim() || "Aba";
+  let nome = base;
+  let n = 2;
+  while (usados.has(nome)) {
+    const sufixo = ` ${n}`;
+    nome = base.slice(0, 31 - sufixo.length) + sufixo;
+    n++;
+  }
+  usados.add(nome);
+  return nome;
+}
+
+/** Abas do XLSX multi-aba, na ORDEM dos blocos. Rótulos/keys são os de CADA bloco (sem Map/Set global). */
+export function abasDoDocumento(doc: DocumentoRelatorio, resultados: ResultadosPorBloco): AbaDocumento[] {
+  const out: AbaDocumento[] = [];
+  const usados = new Set<string>();
+  doc.blocos.forEach((bloco, i) => {
+    const r = resultados.get(bloco.id);
+    if (!r) return;
+    const plano = planoExport(r);
+    const rotulo = bloco.titulo?.trim() || `Bloco ${i + 1}`;
+    for (const aba of plano.abas) {
+      const nome = nomeAbaSeguro(`B${i + 1} ${rotulo} ${aba.nome}`, usados);
+      out.push({ nome, matriz: matrizAba(aba, plano.rotulos, plano.keysValidas) });
+    }
+  });
+  return out;
+}
+
+/** CSV é mono-aba: só documento com 1 bloco e 1 aba de plano (sem subtotais). */
+export function podeCsv(doc: DocumentoRelatorio, resultados: ResultadosPorBloco): boolean {
+  if (doc.blocos.length !== 1) return false;
+  const r = resultados.get(doc.blocos[0].id);
+  if (!r) return false;
+  return planoExport(r).formato === "csv";
 }
