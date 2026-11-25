@@ -8,9 +8,9 @@
 // - Ao LER do pref: colunas passam pelas chaves válidas do tipo (chave que saiu do catálogo é ignorada).
 // - A prévia mostra as linhas do MENOR nível marcado (1 = pai, 2 = até cor, 3 = até tamanho); o limite da RPC conta ITENS do tipo.
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`).
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, Download, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,6 +29,7 @@ import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
+import { montarItens, salvarProdutos, textoResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -49,7 +50,10 @@ const DRIVERS: Partial<Record<TipoExport, DriverRecorte>> = {
 /** Aviso do bloco "Campos de variante" quando o driver não define o próprio (o do produto de sempre). */
 const AVISO_VARIANTE_PADRAO = "Campos de variante: só têm valor nas linhas de cor e de tamanho (ficam vazios no SKU).";
 
-export function ExportarDados() {
+/** `exportar` = como sempre (só leitura + Baixar). `visao-geral` = a MESMA tela sem Baixar, com edição inline (tipo produto) + Salvar. */
+export type ModoExportarDados = "exportar" | "visao-geral";
+
+export function ExportarDados({ modo = "exportar" }: { modo?: ModoExportarDados } = {}) {
   const [tipoPref, setTipoPref] = useUserPref("export", "tipo", "tipo", []);
   const tipo = tipoValido(tipoPref);
   const driver = DRIVERS[tipo];
@@ -71,7 +75,7 @@ export function ExportarDados() {
       </section>
       {driver ? (
         // key={tipo}: cada tipo monta o PRÓPRIO conjunto de hooks (prefs/queries do recorte) — trocar de tipo troca filtro+colunas+níveis+prévia.
-        <ExportarCorpo key={tipo} driver={driver} />
+        <ExportarCorpo key={tipo} driver={driver} modo={modo} />
       ) : (
         <p className="text-sm text-muted-foreground">A exportação de {TIPOS_EXPORT.find((t) => t.valor === tipo)?.rotulo.toLowerCase()} ainda não está disponível.</p>
       )}
@@ -104,7 +108,7 @@ function ControleMarcar({
   );
 }
 
-function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
+function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExportarDados }) {
   const tenantId = useActiveTenantId();
   const { tipo, catalogo, niveis: niveisDriver, prefScreen } = driver;
 
@@ -118,15 +122,24 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
 
   const recorte = driver.useRecorte();
 
-  // Edição inline (só Produto): linhas tocadas por `_modelo_id` → {campo: valor}. O Salvar é da Task 7; aqui só acumula.
+  // Edição inline (só Visão Geral, tipo Produto): linhas tocadas por `_modelo_id` → {campo: valor}; o Salvar (abaixo) grava o Map INTEIRO.
   // Trocar de recorte (coleção/subcoleção) descarta o que foi tocado: nunca editar o produto de um recorte e salvar noutro.
   const { canEdit } = useAuth();
+  const qc = useQueryClient();
   const [sujas, setSujas] = useState<Map<string, Record<string, unknown>>>(() => new Map());
+  // `rev` de cada produto na 1ª vez que foi tocado (a base da edição): a prévia relida/paginada NÃO troca a base de quem já está sujo
+  // (senão o Salvar sobrescreveria o que outra pessoa gravou no meio). `revsVistosRef` = o que a prévia atual traz (`_rev` do nível 1).
+  const revsVistosRef = useRef<Map<string, { rev: number | string | null | undefined }>>(new Map());
+  const revBaseRef = useRef<Map<string, { rev: number | string | null | undefined }>>(new Map());
   const recorteChave = JSON.stringify(recorte.chave);
   useEffect(() => {
     setSujas(new Map());
+    revBaseRef.current = new Map();
   }, [recorteChave]);
   const onEditarCelula = useCallback((modeloId: string, key: string, valor: unknown) => {
+    if (!revBaseRef.current.has(modeloId)) {
+      revBaseRef.current.set(modeloId, revsVistosRef.current.get(modeloId) ?? { rev: null });
+    }
     setSujas((prev) => {
       const prox = new Map(prev);
       prox.set(modeloId, { ...(prev.get(modeloId) ?? {}), [key]: valor });
@@ -228,6 +241,59 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
     if (recorte.suportaOffset && nPaginas > 0 && pagina >= nPaginas) setPagina(nPaginas - 1);
   }, [recorte.suportaOffset, nPaginas, pagina]);
   const nNiveis = niveisDriver.length;
+
+  // `_rev` por produto: as linhas da prévia que trazem `_modelo_id`/`_rev` (nível 1 sempre; qualquer nível que traga serve).
+  // Guardado em ref (lido no 1º toque de cada produto); atualizado a cada prévia nova.
+  useEffect(() => {
+    if (!previa) return;
+    const m = new Map<string, { rev: number | string | null | undefined }>();
+    for (const linhas of Object.values(previa.niveis)) {
+      for (const l of linhas ?? []) {
+        if (l._modelo_id != null && l._rev != null && !m.has(String(l._modelo_id))) m.set(String(l._modelo_id), { rev: l._rev as number | string });
+      }
+    }
+    revsVistosRef.current = m;
+  }, [previa]);
+
+  // ---- Salvar (só Visão Geral) ----
+  const salvar = useMutation({
+    mutationFn: async () => {
+      const enviados = new Map(sujas); // retrato do que foi mandado (a pessoa pode seguir editando durante o envio)
+      const r = await salvarProdutos(montarItens(enviados, revBaseRef.current));
+      return { r, enviados };
+    },
+    onSuccess: async ({ r, enviados }) => {
+      const texto = textoResultadoExport(r);
+      if (r.conflito === 0 && r.erro === 0) toast.success(`${texto}.`);
+      else toast.warning(`${texto}. Os que não salvaram continuam marcados.`);
+      // Salvo: a base passa a ser o rev novo; sai de `sujas` só se não foi editado de novo durante o envio. Conflito/erro FICAM.
+      const salvos = new Set<string>();
+      for (const [id, resp] of r.porLinha) {
+        if (resp.status !== "salvo") continue;
+        salvos.add(id);
+        revBaseRef.current.set(id, { rev: resp.rev_novo as number | string | null | undefined });
+      }
+      setSujas((prev) => {
+        const prox = new Map(prev);
+        for (const id of salvos) {
+          const mandado = enviados.get(id);
+          const atual = prev.get(id);
+          const igual =
+            !!mandado && !!atual &&
+            Object.keys(atual).length === Object.keys(mandado).length &&
+            Object.keys(atual).every((k) => Object.is(atual[k], mandado[k]));
+          if (igual) {
+            prox.delete(id);
+            revBaseRef.current.delete(id);
+          }
+        }
+        return prox;
+      });
+      // Relê a prévia (rev novo e valores do servidor).
+      await qc.invalidateQueries({ queryKey: ["exportar-previa"] });
+    },
+    onError: (e) => toast.error(mensagemErro(e, "Não foi possível salvar.")),
+  });
 
   return (
     <div className="grid gap-6">
@@ -392,7 +458,7 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
               setLargura={setLarguraPref}
               congeladas={congeladasPref}
               setCongeladas={setCongeladasPref}
-              editavel={tipo === "produto"}
+              editavel={modo === "visao-geral" && tipo === "produto"}
               onEditarCelula={onEditarCelula}
               sujas={sujas}
               podeEditarPrecoVarejo={podeEditarPrecoVarejo(canEdit)}
@@ -402,12 +468,25 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
         )}
       </section>
 
-      <div>
-        <Button type="button" onClick={() => baixar.mutate()} disabled={baixarDesabilitado}>
-          <Download className="mr-2 h-4 w-4" />
-          {baixar.isPending ? "Gerando…" : "Baixar"}
-        </Button>
-      </div>
+      {modo === "exportar" && (
+        <div>
+          <Button type="button" onClick={() => baixar.mutate()} disabled={baixarDesabilitado}>
+            <Download className="mr-2 h-4 w-4" />
+            {baixar.isPending ? "Gerando…" : "Baixar"}
+          </Button>
+        </div>
+      )}
+      {modo === "visao-geral" && tipo === "produto" && sujas.size > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" onClick={() => salvar.mutate()} disabled={!pronto || salvar.isPending}>
+            <Save className="mr-2 h-4 w-4" />
+            {salvar.isPending ? "Salvando…" : "Salvar"}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {sujas.size} {sujas.size === 1 ? "produto alterado" : "produtos alterados"}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

@@ -217,6 +217,16 @@ export const PAGES_CATALOG: ModuleDef[] = [
     ],
   },
   {
+    // Visão Geral (nov/2026): a MESMA tela do Exportar dados, sem Baixar e com edição inline (tipo Produto) + Salvar. Item de TOPO,
+    // link direto (NÃO entra em PAGE_URLS), entre Expedição e Financeiro. Bypass NORMAL de admin (NÃO está em MODULOS_SEM_BYPASS_ADMIN).
+    module: "visao_geral",
+    label: "Visão Geral",
+    basePath: "/visao-geral",
+    pages: [
+      { key: "visao_geral", label: "Visão Geral", description: "Visão geral dos produtos da loja em tabela editável (coleção, colunas, níveis).", modes: ["full"] },
+    ],
+  },
+  {
     // F5c (P-112 A, 28/set): Financeiro passou a gatear CADA ABA pela própria permissão (antes
     // só a página inteira era gateada). `financeiro_servicos` é NOVA (a aba Serviços existia mas
     // não tinha key própria — ficava sempre visível pra quem via a página). A tela abre com

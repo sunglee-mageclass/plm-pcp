@@ -13,6 +13,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthenticatedVisaoGeralRouteImport } from './routes/_authenticated/visao-geral'
 import { Route as AuthenticatedPcpRouteImport } from './routes/_authenticated/pcp'
 import { Route as AuthenticatedManualRouteImport } from './routes/_authenticated/manual'
 import { Route as AuthenticatedIntegracaoRouteImport } from './routes/_authenticated/integracao'
@@ -101,6 +102,11 @@ const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedVisaoGeralRoute = AuthenticatedVisaoGeralRouteImport.update({
+  id: '/visao-geral',
+  path: '/visao-geral',
+  getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedPcpRoute = AuthenticatedPcpRouteImport.update({
   id: '/pcp',
@@ -517,6 +523,7 @@ export interface FileRoutesByFullPath {
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/manual': typeof AuthenticatedManualRoute
   '/pcp': typeof AuthenticatedPcpRouteWithChildren
+  '/visao-geral': typeof AuthenticatedVisaoGeralRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/configuracoes': typeof AuthenticatedAdminConfiguracoesRoute
   '/admin/identidade': typeof AuthenticatedAdminIdentidadeRoute
@@ -585,6 +592,7 @@ export interface FileRoutesByTo {
   '/home': typeof AuthenticatedHomeRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/manual': typeof AuthenticatedManualRoute
+  '/visao-geral': typeof AuthenticatedVisaoGeralRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/admin/configuracoes': typeof AuthenticatedAdminConfiguracoesRoute
   '/admin/identidade': typeof AuthenticatedAdminIdentidadeRoute
@@ -655,6 +663,7 @@ export interface FileRoutesById {
   '/_authenticated/integracao': typeof AuthenticatedIntegracaoRoute
   '/_authenticated/manual': typeof AuthenticatedManualRoute
   '/_authenticated/pcp': typeof AuthenticatedPcpRouteWithChildren
+  '/_authenticated/visao-geral': typeof AuthenticatedVisaoGeralRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
   '/_authenticated/admin/configuracoes': typeof AuthenticatedAdminConfiguracoesRoute
   '/_authenticated/admin/identidade': typeof AuthenticatedAdminIdentidadeRoute
@@ -731,6 +740,7 @@ export interface FileRouteTypes {
     | '/integracao'
     | '/manual'
     | '/pcp'
+    | '/visao-geral'
     | '/admin/auditoria'
     | '/admin/configuracoes'
     | '/admin/identidade'
@@ -799,6 +809,7 @@ export interface FileRouteTypes {
     | '/home'
     | '/integracao'
     | '/manual'
+    | '/visao-geral'
     | '/admin/auditoria'
     | '/admin/configuracoes'
     | '/admin/identidade'
@@ -868,6 +879,7 @@ export interface FileRouteTypes {
     | '/_authenticated/integracao'
     | '/_authenticated/manual'
     | '/_authenticated/pcp'
+    | '/_authenticated/visao-geral'
     | '/_authenticated/admin/auditoria'
     | '/_authenticated/admin/configuracoes'
     | '/_authenticated/admin/identidade'
@@ -963,6 +975,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/visao-geral': {
+      id: '/_authenticated/visao-geral'
+      path: '/visao-geral'
+      fullPath: '/visao-geral'
+      preLoaderRoute: typeof AuthenticatedVisaoGeralRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/pcp': {
       id: '/_authenticated/pcp'
@@ -1732,6 +1751,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedIntegracaoRoute: typeof AuthenticatedIntegracaoRoute
   AuthenticatedManualRoute: typeof AuthenticatedManualRoute
   AuthenticatedPcpRoute: typeof AuthenticatedPcpRouteWithChildren
+  AuthenticatedVisaoGeralRoute: typeof AuthenticatedVisaoGeralRoute
   AuthenticatedOtbIndexRoute: typeof AuthenticatedOtbIndexRoute
 }
 
@@ -1749,6 +1769,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedIntegracaoRoute: AuthenticatedIntegracaoRoute,
   AuthenticatedManualRoute: AuthenticatedManualRoute,
   AuthenticatedPcpRoute: AuthenticatedPcpRouteWithChildren,
+  AuthenticatedVisaoGeralRoute: AuthenticatedVisaoGeralRoute,
   AuthenticatedOtbIndexRoute: AuthenticatedOtbIndexRoute,
 }
 
