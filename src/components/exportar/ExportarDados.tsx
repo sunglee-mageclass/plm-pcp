@@ -22,6 +22,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { ordenarColunas } from "./ordenar-colunas";
+import { niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
@@ -141,6 +142,10 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
     setNiveisPref(niveisDriver.map((n) => n.valor).filter((v) => set.has(v)));
   };
 
+  // Serviço é do produto (só preenche no nível 1 "SKU pai"): marcou serviço sem o nível 1 → colunas vazias na prévia → avisa + atalho.
+  const avisoServicoNivel1 = servicoPrecisaNivel1(colunasSel, niveisSel);
+  const mostrarSkuPai = () => setNiveisPref(niveisComSkuPai(niveisSel, niveisDriver.map((n) => n.valor)));
+
   const baixarDesabilitado = !pronto || baixar.isPending;
   const menorNivel = niveisSel[0];
   const previa = previaQ.data;
@@ -246,6 +251,12 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
               Mostrando {itensMostrados} {itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
               {niveisSel.length > 1 ? " (o arquivo traz também os outros níveis marcados)" : ""}
             </p>
+            {avisoServicoNivel1 && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
+                <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU pai”.</span>
+                <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU pai</Button>
+              </div>
+            )}
             <PreviaTabela
               colunas={colunasPrevia}
               linhas={linhasPrevia}
