@@ -219,3 +219,103 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - servicos achatados", () =>
     });
   });
 });
+
+describe.skipIf(!ehBancoLocal())("exportar_produtos - custo e MO", () => {
+  const CAMPOS = ["nome", "custo_previsto", "custo_real", "mao_obra_total"];
+  const sql =
+    "select public._exportar_produtos_core($1::uuid, null, null, $2::text[], $3::text[], null) as j";
+
+  it("com permissao: custo_previsto/custo_real batem com o motor de custo e mao_obra_total = soma dos servicos", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      expect((await um<{ ok: boolean }>(c, "select public._pode_ver_custos() as ok")).ok).toBe(true);
+      const s = Math.random().toString(36).slice(2, 8);
+      // modelo com 2 servicos (10 + 5.5): MO total esperada 15.5 (modelo criado em SAVEPOINT; filhas fora dele)
+      await c.query("SAVEPOINT exp_fluxo_t3");
+      const m = (
+        await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, 'interno') RETURNING id", [
+          TENANT_TESTE,
+          `ZZ T3 mo ${s}`,
+        ])
+      ).id;
+      await c.query("RELEASE SAVEPOINT exp_fluxo_t3");
+      for (const [i, v] of [10, 5.5].entries()) {
+        const cat = (
+          await um<{ id: string }>(
+            c,
+            "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id",
+            [TENANT_TESTE, `T3${i} ${s}`],
+          )
+        ).id;
+        await c.query(
+          "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, $4)",
+          [TENANT_TESTE, m, cat, v],
+        );
+      }
+
+      const linhas: any[] = (await um<{ j: any }>(c, sql, [TENANT_TESTE, CAMPOS, ["1"]])).j.niveis["1"];
+      const lm = linhas.find((l) => l.nome === `ZZ T3 mo ${s}`);
+      expect(lm).toBeDefined();
+      expect(lm.mao_obra_total).toBe(15.5);
+
+      // oraculo: o proprio motor de custo, para TODOS os produtos da loja (round 2 casas como o export)
+      // (nomes de modelo se repetem: casa por POSICAO, na mesma ordem do recorte = ORDER BY nome, id)
+      const ids = (await c.query("select id, nome from public.modelos where tenant_id = $1 order by nome, id", [TENANT_TESTE]))
+        .rows as { id: string; nome: string }[];
+      const motor = (await um<{ j: any }>(c, "select public._custo_unitario_modelos_core($1::uuid[]) as j", [ids.map((x) => x.id)])).j;
+      const r2 = (v: unknown) => (v === null || v === undefined || Number(v) <= 0 ? null : Math.round(Number(v) * 100) / 100);
+      expect(linhas.length).toBe(ids.length);
+      let comPrevisto = 0;
+      for (const [i, l] of linhas.entries()) {
+        expect(l.nome).toBe(ids[i].nome);
+        const id = ids[i].id;
+        const esperadoPrev = r2(motor[id]?.previsto);
+        const esperadoReal = r2(motor[id]?.real);
+        expect(l.custo_previsto).toBe(esperadoPrev);
+        expect(l.custo_real).toBe(esperadoReal);
+        if (l.custo_previsto !== null) comPrevisto++;
+      }
+      expect(comPrevisto).toBeGreaterThan(0); // ha custo previsto de verdade para o teste provar algo
+    });
+  });
+
+  it("sem permissao de custos (sem JWT): os 3 campos saem null em toda linha", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const s = Math.random().toString(36).slice(2, 8);
+      await c.query("SAVEPOINT exp_fluxo_t3b");
+      const m = (
+        await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, 'interno') RETURNING id", [
+          TENANT_TESTE,
+          `ZZ T3 mask ${s}`,
+        ])
+      ).id;
+      await c.query("RELEASE SAVEPOINT exp_fluxo_t3b");
+      const cat = (
+        await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [
+          TENANT_TESTE,
+          `T3M ${s}`,
+        ])
+      ).id;
+      await c.query("INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, 9)", [
+        TENANT_TESTE,
+        m,
+        cat,
+      ]);
+      // referencia: com permissao a MO do modelo existe (senao a mascara nao provaria nada)
+      const com: any[] = (await um<{ j: any }>(c, sql, [TENANT_TESTE, CAMPOS, ["1"]])).j.niveis["1"];
+      expect(com.find((l) => l.nome === `ZZ T3 mask ${s}`).mao_obra_total).toBe(9);
+
+      await semJwt(c, async () => {
+        expect((await um<{ ok: boolean }>(c, "select public._pode_ver_custos() as ok")).ok).toBe(false);
+        const sem: any[] = (await um<{ j: any }>(c, sql, [TENANT_TESTE, CAMPOS, ["1"]])).j.niveis["1"];
+        expect(sem.length).toBe(com.length);
+        for (const l of sem) {
+          expect(l.custo_previsto).toBeNull();
+          expect(l.custo_real).toBeNull();
+          expect(l.mao_obra_total).toBeNull();
+        }
+      });
+    });
+  });
+});

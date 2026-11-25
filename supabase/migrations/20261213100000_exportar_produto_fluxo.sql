@@ -206,8 +206,8 @@ BEGIN
     END IF;
   END IF;
 
-  -- custo: UMA chamada para todos os produtos do recorte (so com a coluna pedida); a mascara de permissao e aplicada no WHEN 'preco_custo'
-  IF 'preco_custo' = ANY (v_campos) AND cardinality(v_ids) > 0 THEN
+  -- custo: UMA chamada para todos os produtos do recorte (so com a coluna pedida); a mascara de permissao e aplicada nos WHEN de preco_custo/custo_previsto/custo_real
+  IF v_campos && ARRAY['preco_custo', 'custo_previsto', 'custo_real']::text[] AND cardinality(v_ids) > 0 THEN
     v_custos := coalesce(public._custo_unitario_modelos_core(v_ids), '{}'::jsonb);
   END IF;
 
@@ -312,9 +312,9 @@ BEGIN
         WHEN 'data_piloto' THEN NULL
         WHEN 'data_aprovacao' THEN NULL
         WHEN 'data_lancamento' THEN NULL
-        WHEN 'custo_previsto' THEN NULL
-        WHEN 'custo_real' THEN NULL
-        WHEN 'mao_obra_total' THEN NULL
+        WHEN 'custo_previsto' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_c ->> 'previsto')::numeric, 2)::numeric) ELSE NULL END
+        WHEN 'custo_real' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_c ->> 'real')::numeric, 2)::numeric) ELSE NULL END
+        WHEN 'mao_obra_total' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_sv ->> 'total')::numeric, 2)::numeric) ELSE NULL END
         ELSE NULL  -- cor_base / cor_apelido / tamanho: so nas linhas filhas
       END;
       v_pai := v_pai || jsonb_build_object(c, coalesce(v_val, 'null'::jsonb));
