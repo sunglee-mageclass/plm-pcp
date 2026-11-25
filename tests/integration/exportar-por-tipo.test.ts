@@ -14,6 +14,8 @@ const MIG = "supabase/migrations/20261212100000_exportar_por_tipo.sql";
 const DOWN = "supabase/rollback/20261212100000_exportar_por_tipo_down.sql";
 const PORTAO = "supabase/migrations/20261201130000_exportar_dados_permissao.sql";
 const MIG_BASE = "supabase/migrations/20261122100000_exportar_dados.sql";
+const MIG_FLUXO = "supabase/migrations/20261213100000_exportar_produto_fluxo.sql";
+const MD5_CORE_PRODUTO = "63dd60914e4c212d8bb6ad21fdee04bf"; // _core do produto no estado FINAL (frente de fluxo aplicada)
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
 const COMUM = "e0000000-0000-4000-8000-0000000000f1"; // usuario comum SEM exportar_dados
 const COM_PERM = "e0000000-0000-4000-8000-0000000000f2"; // usuario comum COM exportar_dados (ver)
@@ -40,6 +42,10 @@ async function viva(c: Client): Promise<void> {
     }
     if ((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public._exportar_exige()') IS NOT NULL AS ok`)).ok === false) {
       await aplicarArquivo(c, PORTAO);
+    }
+    // a frente de fluxo (20261213100000) vem DEPOIS da permissao (a guarda dela exige o _core de ANTES); idempotente pelo marcador
+    if ((await um<{ ok: boolean }>(c, `SELECT position('campos de FLUXO' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
+      await aplicarArquivo(c, MIG_FLUXO);
     }
     await aplicarArquivo(c, MIG);
   } finally {
@@ -468,9 +474,9 @@ describe.skipIf(!RODA)("exportar por tipo — banco (tecido / aviamento / insumo
             AND p.proname NOT IN ('exportar_tecidos','exportar_aviamentos','exportar_insumos','_exportar_tecidos_core','_exportar_aviamentos_core','_exportar_insumos_core')`,
       );
       expect(depois.rows).toEqual(antes.rows);
-      // o molde do produto segue intocado
+      // o molde do produto segue intocado POR ESTA migration (o antes/depois acima ja o cobre) e e o da frente de fluxo (63dd6091)
       const m = await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) AS m`);
-      expect(m.m).toBe("36501a76de5616cda4a3aa59a0d71a5a");
+      expect(m.m).toBe(MD5_CORE_PRODUTO);
       const seis = await um<{ n: number }>(c,
         `SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace
            AND proname IN ('exportar_tecidos','exportar_aviamentos','exportar_insumos','_exportar_tecidos_core','_exportar_aviamentos_core','_exportar_insumos_core')`);

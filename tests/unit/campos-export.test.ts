@@ -70,6 +70,8 @@ describe("campos-export", () => {
       expect(m).not.toBeNull();
       const catalogo = new Set(Array.from(m![1].matchAll(/'([a-z0-9_]+)'/g)).map((x) => x[1]));
       for (const k of NOVAS) expect(catalogo.has(k)).toBe(true);
+      // reforço: TODAS as chaves do front (as 43) existem no v_catalogo da migration
+      expect(CAMPOS_EXPORT.every((c) => catalogo.has(c.key))).toBe(true);
     });
   });
 });

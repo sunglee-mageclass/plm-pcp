@@ -1,5 +1,5 @@
 // Catálogo de campos da tela "Exportar dados" (CSV). Shape PRÓPRIO — não depende de `campos.ts` da Integração.
-// 27 campos = os 20 da Integração (sem 'foto': caminho de storage é inútil no CSV) + 7 extras.
+// 43 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 16 de fluxo (serviços, kanban, CQ, datas, custos).
 // A ORDEM do array é a ordem das colunas no arquivo: identidade, preços, cor/tamanho, taxonomia, resto.
 // `soVariante` = o valor só existe na linha da variante×tamanho (cor base, cor apelido, tamanho).
 
