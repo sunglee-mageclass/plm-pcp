@@ -15,12 +15,14 @@ import { LOCAL, ROOT, T, U, comoUsuarioCom } from "./integracao-helpers";
 const MIG_BASE = "supabase/migrations/20261122100000_exportar_dados.sql";
 const MIG = "supabase/migrations/20261201130000_exportar_dados_permissao.sql";
 const MIG_FLUXO = "supabase/migrations/20261213100000_exportar_produto_fluxo.sql";
+const MIG_SERV = "supabase/migrations/20261214100000_exportar_servico_linhas.sql";
+const DOWN_SERV = "supabase/rollback/20261214100000_exportar_servico_linhas_down.sql";
 const DOWN_FLUXO = "supabase/rollback/20261213100000_exportar_produto_fluxo_down.sql";
 const DOWN = "supabase/rollback/20261201130000_exportar_dados_permissao_down.sql";
 const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer)";
 const SIG_SUB = "public.exportar_subcolecoes(text)";
 const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer)";
-const MD5_CORE = "cfc482d7dcffb0ed23faa3b0d7baf108"; // _core FINAL (frente de fluxo aplicada DEPOIS da permissao; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
+const MD5_CORE = "c83f99a920231d38bb491520cd5dceb3"; // _core FINAL (fluxo + servico-linha aplicados DEPOIS da permissao; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
 const MD5_ANTES = { exp: "1fa3443f73c47729224efb78c4adb1ae", sub: "b3559f1ab77995640ee278eb4bd8cf1a" } as const;
 const MD5_DEPOIS = { exp: "c3bbc11117ac9366dc11923d1f79e390", sub: "d45677cb21a5ee47b01b3b82065e193a" } as const;
 
@@ -40,6 +42,10 @@ async function viva(c: Client): Promise<void> {
     // a frente de fluxo (20261213100000) vem DEPOIS da permissao (a guarda dela exige o _core de ANTES); idempotente pelo marcador
     if ((await um<{ ok: boolean }>(c, `SELECT position('campos de FLUXO' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
       await aplicarArquivo(c, MIG_FLUXO);
+    }
+    // a frente de servico-linha (20261214100000) vem DEPOIS do fluxo; idempotente pelo marcador do v_catalogo
+    if ((await um<{ ok: boolean }>(c, `SELECT position('1 linha por servico' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
+      await aplicarArquivo(c, MIG_SERV);
     }
   } finally {
     // as migrations fazem SET LOCAL lock_timeout/transaction_timeout (valeriam para a txn INTEIRA do teste)
@@ -398,6 +404,8 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados - permissao propria `exportar_
       expect((await um<{ ok: boolean }>(c, `SELECT has_function_privilege('anon', '${SIG_EXP}', 'EXECUTE') AS ok`)).ok).toBe(false);
       // volta: a ida reaplica limpa; e o inverso de novo e idempotente
       // a guarda da ida exige o _core de ANTES (36501a76): devolve-o pelo inverso da frente de fluxo (so nesta txn) e reaplica a ida
+      // LIFO: desfaz servico-linha (20261214100000) e depois fluxo (20261213100000)
+      await aplicarArquivo(c, DOWN_SERV);
       await aplicarArquivo(c, DOWN_FLUXO);
       await aplicarArquivo(c, MIG);
       expect(md5(await def(SIG_EXP))).toBe(MD5_DEPOIS.exp);

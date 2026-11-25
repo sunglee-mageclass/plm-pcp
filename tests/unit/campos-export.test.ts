@@ -9,10 +9,10 @@ import {
 } from "@/lib/integracao/campos-export";
 
 describe("campos-export", () => {
-  it("tem 43 campos: os 20 da Integração (sem foto) + os 7 extras + os 16 de fluxo", () => {
+  it("tem 47 campos: os 20 da Integração (sem foto) + os 7 extras + os 16 de fluxo + os 4 de serviço-linha", () => {
     const keys = CAMPOS_EXPORT.map((c) => c.key);
-    expect(keys).toHaveLength(43);
-    expect(new Set(keys).size).toBe(43);
+    expect(keys).toHaveLength(47);
+    expect(new Set(keys).size).toBe(47);
     for (const k of [
       "nome", "ref_sku", "preco_anterior", "preco_venda", "peso", "ncm", "preco_custo",
       "cor_base", "cor_apelido", "tamanho", "titulo", "descricao", "keywords", "metatag",
@@ -49,28 +49,42 @@ describe("campos-export", () => {
   });
 
   describe("campos de fluxo (Exportar Produto)", () => {
+    const SERVICO = ["servico_nome", "servico_fornecedor", "servico_valor", "servico_status"];
+
+    it("CAMPOS_EXPORT tem as 4 colunas de serviço (1 linha por serviço), soVariante=false, logo depois de servicos_total", () => {
+      const keys = CAMPOS_EXPORT.map((c) => c.key);
+      for (const k of SERVICO) {
+        expect(keys).toContain(k);
+        expect(CAMPO_EXPORT_BY_KEY.get(k)!.soVariante).toBe(false);
+      }
+      expect(keys.slice(keys.indexOf("servicos_total") + 1, keys.indexOf("servicos_total") + 5)).toEqual(SERVICO);
+    });
+
     const NOVAS = ["servicos", "servicos_fornecedores", "servicos_status", "servico_status_geral", "servicos_total",
       "status_kanban", "lancado", "status_cq", "direcionamento",
       "data_desenho_tecnico", "data_piloto", "data_aprovacao", "data_lancamento",
       "custo_previsto", "custo_real", "mao_obra_total"];
 
-    it("CAMPOS_EXPORT tem os 16 campos de fluxo no fim, na ordem, todos soVariante=false", () => {
+    it("CAMPOS_EXPORT tem os 16 campos de fluxo, na ordem, todos soVariante=false", () => {
       const keys = CAMPOS_EXPORT.map((c) => c.key);
       for (const k of NOVAS) expect(keys).toContain(k);
-      expect(keys.slice(-16)).toEqual(NOVAS);
+      // os 16 mantêm a ordem relativa (as 4 colunas de serviço-linha entram logo depois de servicos_total)
+      expect(keys.filter((k) => NOVAS.includes(k))).toEqual(NOVAS);
+      expect(keys.slice(-11)).toEqual(NOVAS.slice(-11));
       for (const k of NOVAS) expect(CAMPO_EXPORT_BY_KEY.get(k)!.soVariante).toBe(false);
     });
 
-    it("anti-drift front x SQL: as 16 chaves novas estão no v_catalogo da migration", () => {
+    it("anti-drift front x SQL: as 16 chaves de fluxo + as 4 de serviço-linha estão no v_catalogo da migration mais recente", () => {
       const sql = readFileSync(
-        resolve(__dirname, "../../supabase/migrations/20261213100000_exportar_produto_fluxo.sql"),
+        resolve(__dirname, "../../supabase/migrations/20261214100000_exportar_servico_linhas.sql"),
         "utf8",
       );
       const m = sql.match(/v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);
       expect(m).not.toBeNull();
       const catalogo = new Set(Array.from(m![1].matchAll(/'([a-z0-9_]+)'/g)).map((x) => x[1]));
       for (const k of NOVAS) expect(catalogo.has(k)).toBe(true);
-      // reforço: TODAS as chaves do front (as 43) existem no v_catalogo da migration
+      for (const k of SERVICO) expect(catalogo.has(k)).toBe(true);
+      // reforço: TODAS as chaves do front (as 47) existem no v_catalogo da migration
       expect(CAMPOS_EXPORT.every((c) => catalogo.has(c.key))).toBe(true);
     });
   });

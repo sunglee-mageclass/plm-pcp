@@ -14,8 +14,9 @@ const MIG = "supabase/migrations/20261212100000_exportar_por_tipo.sql";
 const DOWN = "supabase/rollback/20261212100000_exportar_por_tipo_down.sql";
 const PORTAO = "supabase/migrations/20261201130000_exportar_dados_permissao.sql";
 const MIG_BASE = "supabase/migrations/20261122100000_exportar_dados.sql";
+const MIG_SERV = "supabase/migrations/20261214100000_exportar_servico_linhas.sql";
 const MIG_FLUXO = "supabase/migrations/20261213100000_exportar_produto_fluxo.sql";
-const MD5_CORE_PRODUTO = "cfc482d7dcffb0ed23faa3b0d7baf108"; // _core do produto no estado FINAL (frente de fluxo aplicada)
+const MD5_CORE_PRODUTO = "c83f99a920231d38bb491520cd5dceb3"; // _core do produto no estado FINAL (fluxo + servico-linha aplicados)
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
 const COMUM = "e0000000-0000-4000-8000-0000000000f1"; // usuario comum SEM exportar_dados
 const COM_PERM = "e0000000-0000-4000-8000-0000000000f2"; // usuario comum COM exportar_dados (ver)
@@ -46,6 +47,10 @@ async function viva(c: Client): Promise<void> {
     // a frente de fluxo (20261213100000) vem DEPOIS da permissao (a guarda dela exige o _core de ANTES); idempotente pelo marcador
     if ((await um<{ ok: boolean }>(c, `SELECT position('campos de FLUXO' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
       await aplicarArquivo(c, MIG_FLUXO);
+    }
+    // a frente de servico-linha (20261214100000) vem DEPOIS do fluxo; idempotente pelo marcador do v_catalogo
+    if ((await um<{ ok: boolean }>(c, `SELECT position('1 linha por servico' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
+      await aplicarArquivo(c, MIG_SERV);
     }
     await aplicarArquivo(c, MIG);
   } finally {

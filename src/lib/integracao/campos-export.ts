@@ -1,5 +1,6 @@
 // Catálogo de campos da tela "Exportar dados" (CSV). Shape PRÓPRIO — não depende de `campos.ts` da Integração.
-// 43 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 16 de fluxo (serviços, kanban, CQ, datas, custos).
+// 47 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 16 de fluxo (serviços, kanban, CQ, datas, custos)
+// + 4 de serviço-linha (nome, fornecedor, valor, status: 1 linha por serviço quando marcados).
 // A ORDEM do array é a ordem das colunas no arquivo: identidade, preços, cor/tamanho, taxonomia, resto.
 // `soVariante` = o valor só existe na linha da variante×tamanho (cor base, cor apelido, tamanho).
 
@@ -44,6 +45,11 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "servicos_status", rotulo: "Status por serviço", soVariante: false },
   { key: "servico_status_geral", rotulo: "Status geral dos serviços", soVariante: false },
   { key: "servicos_total", rotulo: "Total serviços (R$)", soVariante: false },
+  // serviço — detalhe (1 linha por serviço quando marcado)
+  { key: "servico_nome", rotulo: "Serviço", soVariante: false },
+  { key: "servico_fornecedor", rotulo: "Serviço — fornecedor", soVariante: false },
+  { key: "servico_valor", rotulo: "Serviço — valor (R$)", soVariante: false },
+  { key: "servico_status", rotulo: "Serviço — status", soVariante: false },
   // fluxo — kanban
   { key: "status_kanban", rotulo: "Etapa (kanban)", soVariante: false },
   { key: "lancado", rotulo: "Lançado", soVariante: false },
