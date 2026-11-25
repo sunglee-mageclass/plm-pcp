@@ -1,7 +1,11 @@
 -- Inverso de 20261125130000_relatorio_documento (Relatorio composto, Task 5): devolve o _relatorio_salvar_core ao corpo EXATO da
 -- 20261125110000 (so a whitelist de 1 config; recusa `blocos`). Assinatura e ACL inalteradas (CREATE OR REPLACE preserva o ACL).
--- ATENCAO: se o BACKFILL (Task 6) ja converteu relatorios salvos em envelope, este down NAO os desfaz - o backup preservado e que
--- restaura; documentos com `blocos` ja gravados continuam na tabela (so deixam de poder ser RE-salvos por esta funcao).
+-- ATENCAO: o BACKFILL (Task 6) converteu os relatorios salvos antigos em envelope (documento de 1 bloco) e este down NAO o reverte:
+-- (a) a tabela public._bkp_relatorio_documento_backfill (config_antes por id) e a funcao public._relatorio_documento_backfill()
+--     FICAM (nao sao dropadas aqui) - e o backup que permite restaurar manualmente, ex.:
+--       UPDATE public.relatorios_salvos s SET config = b.config_antes FROM public._bkp_relatorio_documento_backfill b WHERE b.id = s.id;
+--     (so se o site antigo, que le config de 1 relatorio, for restaurado junto);
+-- (b) documentos com `blocos` ja gravados continuam na tabela (so deixam de poder ser RE-salvos por esta funcao antiga).
 -- LIFO: SITE antes; este arquivo antes de 20261125110000_relatorios_salvos_down.sql. Idempotente.
 SET client_encoding = 'UTF8';
 BEGIN;

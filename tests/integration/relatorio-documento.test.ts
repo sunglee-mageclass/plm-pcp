@@ -129,3 +129,93 @@ describe.skipIf(!hasDb || !LOCAL)("relatorio_salvar aceita envelope de documento
     });
   });
 });
+
+// Task 6 - BACKFILL único: salvo antigo (1 config, sem `blocos`) vira documento de 1 bloco; re-rodar é no-op.
+describe.skipIf(!hasDb || !LOCAL)("backfill documento (idempotente)", () => {
+  const cfgAntiga = {
+    v: 1,
+    eixos: ["categoria"],
+    medidas: ["n_produtos"],
+    filtros: {},
+    periodo: { base: "mes_ano_card" },
+    grafico: { tipo: "barras" },
+    opcoes: {},
+  };
+  const semear = async (c: Client, nome: string, cfg: unknown): Promise<string> =>
+    (
+      await um<{ id: string }>(
+        c,
+        `insert into public.relatorios_salvos (tenant_id, user_id, nome, config, compartilhado)
+         values ($1, $2, $3, $4::jsonb, false) returning id`,
+        [TENANT_TESTE, U_DOC, nome, JSON.stringify(cfg)],
+      )
+    ).id;
+  const config = async (c: Client, id: string): Promise<any> =>
+    (await um(c, "select config from public.relatorios_salvos where id = $1", [id])).config;
+
+  it("salvo antigo vira documento de 1 bloco; re-rodar é no-op; backup guarda o antigo", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const id = await semear(c, "Antigo", cfgAntiga);
+      const n1 = (await um<{ n: number }>(c, "select public._relatorio_documento_backfill() as n")).n;
+      expect(n1).toBeGreaterThanOrEqual(1);
+      const cfg = await config(c, id);
+      expect(cfg.v).toBe(1);
+      expect(cfg.titulo).toBe("Antigo");
+      expect(cfg.periodo).toEqual({ base: "mes_ano_card" });
+      expect(cfg.filtros).toEqual({});
+      expect(cfg.blocos).toHaveLength(1);
+      expect(cfg.blocos[0].herdaFiltros).toBe(true);
+      expect(typeof cfg.blocos[0].id).toBe("string");
+      expect(cfg.blocos[0].config).toEqual(cfgAntiga);
+      const bkp = await um(c, "select config_antes from public._bkp_relatorio_documento_backfill where id = $1", [id]);
+      expect(bkp.config_antes).toEqual(cfgAntiga);
+      // 2ª rodada: no-op (nada mais sem `blocos`)
+      const n2 = (await um<{ n: number }>(c, "select public._relatorio_documento_backfill() as n")).n;
+      expect(n2).toBe(0);
+      expect(await config(c, id)).toEqual(cfg);
+      // e o documento convertido é re-salvável pelo core novo (passa na validação do envelope)
+      await comoUsuario(c, U_DOC);
+      const reid = (
+        await um<{ id: string }>(c, "select public.relatorio_salvar($1::uuid,$2,$3,$4::jsonb,$5) as id", [id, "Antigo", null, JSON.stringify(cfg), false])
+      ).id;
+      expect(reid).toBe(id);
+    });
+  });
+
+  it("titulo = nome (<=120), fallback 'Relatorio' p/ nome em branco; periodo/filtros herdados", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const cfgFiltro = { ...cfgAntiga, periodo: { base: "mes_ano_card", de: "2026-01", ate: "2026-06" }, filtros: { colecoes: [] } };
+      const id = await semear(c, "N".repeat(80), cfgFiltro);
+      const idBranco = await semear(c, "   ", cfgAntiga);
+      await c.query("select public._relatorio_documento_backfill()");
+      const a = await config(c, id);
+      expect(a.titulo).toBe("N".repeat(80));
+      expect(a.periodo).toEqual(cfgFiltro.periodo);
+      expect(a.filtros).toEqual(cfgFiltro.filtros);
+      expect((await config(c, idBranco)).titulo).toBe("Relatorio");
+    });
+  });
+
+  it("linha que já é documento não é tocada nem vai pro backup; ACL fechada p/ authenticated", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const id = await semear(c, "Ja doc", docValido(2));
+      await c.query("select public._relatorio_documento_backfill()");
+      expect(await config(c, id)).toEqual(docValido(2));
+      const b = await um(c, "select count(*)::int n from public._bkp_relatorio_documento_backfill where id = $1", [id]);
+      expect(b.n).toBe(0);
+      await c.query("SAVEPOINT acl");
+      await c.query("SET LOCAL ROLE authenticated");
+      let code: string | undefined;
+      try {
+        await c.query("select public._relatorio_documento_backfill()");
+      } catch (e: any) {
+        code = e.code;
+      }
+      await c.query("ROLLBACK TO SAVEPOINT acl");
+      expect(code).toBe("42501");
+    });
+  });
+});

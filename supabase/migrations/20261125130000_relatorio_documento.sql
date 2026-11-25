@@ -3,7 +3,8 @@
 --
 -- O `_config jsonb` salvo passa a poder ser o envelope  {v:1, titulo, periodo, filtros, blocos:[{id, titulo?, herdaFiltros, config}]}
 -- (1..20 blocos, ids unicos; cada `config` passa na MESMA whitelist de hoje). O caminho antigo (config de 1 relatorio, SEM `blocos`)
--- continua valido (retrocompat ate o backfill rodar). SO CREATE OR REPLACE do _relatorio_salvar_core: assinatura FIXA (a 110000
+-- continua valido (retrocompat ate o backfill rodar). Alem do BACKFILL unico no fim (salvos antigos -> documento de 1 bloco), so
+-- CREATE OR REPLACE do _relatorio_salvar_core: assinatura FIXA (a 110000
 -- tem guarda de identity_arguments), ACL preservada pelo CREATE OR REPLACE (REVOKE dos 3 + GRANT service_role da 110000 intactos).
 -- Motor (_relatorio_executar_core/relatorio_executar) e as outras 6 RPCs NAO mudam. Erros ASCII (acento vira 500).
 -- Rollback: supabase/rollback/20261125130000_relatorio_documento_down.sql (devolve o corpo EXATO da 110000).
@@ -187,4 +188,49 @@ END
 $fn$;
 
 -- NAO mexe em grants: o CREATE OR REPLACE preserva o ACL da 110000 (REVOKE PUBLIC/anon/authenticated + GRANT service_role).
+
+-- =====================================================================================================================
+-- BACKFILL UNICO (Task 6): salvo antigo (1 ConfigRelatorio, SEM `blocos`) -> documento de 1 bloco, no MESMO commit do core novo.
+-- Idempotente: detecta pela AUSENCIA de `blocos`; re-rodar e no-op. NAO mexe em aberto_em/updated_at (nao renova o expurgo).
+-- Backup do config antigo em _bkp_relatorio_documento_backfill (RLS sem policy + REVOKE ALL); o rollback NAO reverte o backfill.
+-- =====================================================================================================================
+CREATE TABLE IF NOT EXISTS public._bkp_relatorio_documento_backfill (
+  id uuid PRIMARY KEY, config_antes jsonb NOT NULL, convertido_em timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public._bkp_relatorio_documento_backfill ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public._bkp_relatorio_documento_backfill FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._relatorio_documento_backfill() RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'public'
+AS $bf$
+DECLARE v_n int := 0;
+BEGIN
+  WITH antigos AS (
+    SELECT id, nome, config FROM public.relatorios_salvos
+     WHERE jsonb_typeof(config) = 'object' AND NOT (config ? 'blocos')
+     FOR UPDATE
+  ), bkp AS (
+    INSERT INTO public._bkp_relatorio_documento_backfill (id, config_antes)
+    SELECT id, config FROM antigos
+    ON CONFLICT (id) DO NOTHING
+  )
+  UPDATE public.relatorios_salvos s SET config = jsonb_build_object(
+    'v', 1,
+    'titulo', left(coalesce(nullif(btrim(a.nome), ''), 'Relatorio'), 120),
+    'periodo', coalesce(a.config -> 'periodo', jsonb_build_object('base', 'mes_ano_card')),
+    'filtros', coalesce(a.config -> 'filtros', '{}'::jsonb),
+    'blocos', jsonb_build_array(jsonb_build_object(
+      'id', gen_random_uuid()::text, 'herdaFiltros', true, 'config', a.config))
+  )
+  FROM antigos a WHERE s.id = a.id;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END
+$bf$;
+REVOKE ALL ON FUNCTION public._relatorio_documento_backfill() FROM PUBLIC, anon, authenticated;
+
+-- roda o backfill na aplicacao (idempotente)
+SELECT public._relatorio_documento_backfill();
+
 COMMIT;
