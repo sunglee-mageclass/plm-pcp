@@ -160,12 +160,10 @@ export function ResultadoArvore({ resultado, nos, isMobile }: { resultado: Resul
           <thead className="sticky top-0 z-10 bg-muted">
             <tr>
               {eixos.map((_, i) => (
-                <th key={i} scope="col" className={cn(thBase, "min-w-[10rem]")} aria-sort={i === 0 ? ariaSort("rotulo") : undefined}>
-                  {i === 0 ? (
-                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => clicar("rotulo")}>
-                      {rotuloEixo(i)} {seta("rotulo")}
-                    </button>
-                  ) : rotuloEixo(i)}
+                <th key={i} scope="col" className={cn(thBase, "min-w-[10rem]")} aria-sort={ariaSort("rotulo")}>
+                  <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => clicar("rotulo")}>
+                    {rotuloEixo(i)} {seta("rotulo")}
+                  </button>
                 </th>
               ))}
               {medidas.map((k) => (
