@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { withTx, comoUsuario, um, USER_TESTE, ehBancoLocal } from "./db";
 import { modeloInterno, revenda, comoUsuarioCom, T } from "./integracao-helpers";
+import { ocPaSalvar } from "./oc-itens-helpers";
 
 describe.skipIf(!ehBancoLocal())("exportar_produtos — meta por linha (nível 1)", () => {
   it("cada linha do nível 1 traz _modelo_id, _rev, _origem, _integracao_estado", async () => {
@@ -473,6 +474,159 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos", () => {
       expect(r.map((x) => x.modelo_id)).toEqual([a.id, b.id].sort());
       expect(Object.keys(por(r, a.id)).sort()).toEqual(["modelo_id", "status"]);
       expect(Object.keys(por(r, b.id)).sort()).toEqual(["modelo_id", "rev_novo", "status"]);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Task 8 (VERIFICACAO DE PONTA A PONTA): as travas do servidor recusam SO o item travado; os outros itens do mesmo payload
+// salvam (relato parcial). Cada asserção confere o status/motivo REAL devolvido pela RPC e o estado REAL gravado.
+// ---------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos — travas de ponta a ponta (relato parcial)", () => {
+  const SALVAR = "select public.exportar_salvar_produtos($1::jsonb) as j";
+  type Item = { modelo_id: string; status: string; rev_novo?: number; motivo?: string };
+  const rev = async (c: Client, id: string) => (await um<{ rev: number }>(c, "select rev from public.modelos where id = $1", [id])).rev;
+  const salva = async (c: Client, itens: unknown[]): Promise<Item[]> => (await um<{ j: Item[] }>(c, SALVAR, [JSON.stringify(itens)])).j;
+  const por = (r: Item[], id: string): Item => {
+    const x = r.find((i) => i.modelo_id === id);
+    if (!x) throw new Error(`sem item ${id} no relato`);
+    return x;
+  };
+  const ins = async (c: Client, sql: string, p: unknown[]) => (await um<{ id: string }>(c, sql, p)).id;
+
+  it("(a) INTEGRADO: nome e preco_venda travados -> erro integracao_travado so nesse item; integravel idem; os livres no MESMO payload salvam; nada muda no travado", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const integrado = await modeloInterno(c, { nome: "ZZ8 Integrado" });
+      const integravel = await modeloInterno(c, { nome: "ZZ8 Integravel" });
+      const livre1 = await modeloInterno(c, { nome: "ZZ8 Livre 1" });
+      const livre2 = await modeloInterno(c, { nome: "ZZ8 Livre 2" });
+      await c.query("insert into public.integracao_produtos (tenant_id, modelo_id, estado, campos) values ($1, $2, 'integrado', ARRAY['nome','preco_venda'])", [T, integrado.id]);
+      await c.query("insert into public.integracao_produtos (tenant_id, modelo_id, estado, campos) values ($1, $2, 'integravel', ARRAY['nome','preco_venda'])", [T, integravel.id]);
+      const antes = async (id: string) => um<{ nome: string; preco_venda: string; rev: number }>(c, "select nome, preco_venda, rev from public.modelos where id = $1", [id]);
+      const a1 = await antes(integrado.id);
+      const a2 = await antes(integravel.id);
+
+      const r = await salva(c, [
+        { modelo_id: integrado.id, rev: a1.rev, campos: { nome: "ZZ8 Renomeado", preco_venda: 999 } },
+        { modelo_id: livre1.id, rev: await rev(c, livre1.id), campos: { nome: "ZZ8 Livre 1 novo", preco_venda: 111 } },
+        { modelo_id: integravel.id, rev: a2.rev, campos: { preco_venda: 888 } },
+        { modelo_id: livre2.id, rev: await rev(c, livre2.id), campos: { ncm: "12121212" } },
+      ]);
+      expect(r).toHaveLength(4);
+      for (const t of [integrado.id, integravel.id]) {
+        expect(por(r, t).status).toBe("erro");
+        expect(por(r, t).motivo).toMatch(/integracao_travado/);
+        expect(por(r, t).rev_novo).toBeUndefined();
+      }
+      expect(por(r, livre1.id).status).toBe("salvo");
+      expect(por(r, livre2.id).status).toBe("salvo");
+      // o item travado nao mudou em nada (nem rev): o UPDATE do item foi desfeito
+      expect(await antes(integrado.id)).toEqual(a1);
+      expect(await antes(integravel.id)).toEqual(a2);
+      // o livre gravou de verdade
+      const l1 = await antes(livre1.id);
+      expect(l1.nome).toBe("ZZ8 Livre 1 novo");
+      expect(Number(l1.preco_venda)).toBe(111);
+      expect(l1.rev).toBe(por(r, livre1.id).rev_novo);
+    });
+  });
+
+  it("(b) COMPRADO com pedido: trocar Acessorios -> outro grupo = erro categoria_acessorio_com_pedido (so o item); comprado com pedido sem cruzar grupo e sem pedido salvam", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const g = (nome: string) => ins(c, "insert into public.grupos_produto (tenant_id, nome) values ($1, $2) returning id", [T, nome]);
+      const cat = (nome: string, grupo: string) =>
+        ins(c, "insert into public.categorias_produto (tenant_id, nome, grupo_id) values ($1, $2, $3) returning id", [T, nome, grupo]);
+      const gA = await g("ZZ8 Acessorios"), gV = await g("ZZ8 Vestidos");
+      const catA1 = await cat("ZZ8 Bolsa", gA);
+      const catV1 = await cat("ZZ8 Longo", gV), catV2 = await cat("ZZ8 Midi", gV);
+      // produto acabado + card espelho (revenda) com a MESMA taxonomia, direto nas tabelas (precedente: categoria-card-produto.test.ts)
+      const par = async (nome: string, grupo: string, categoria: string) => {
+        const pid = await ins(c, "insert into public.produtos_acabados (tenant_id, nome, grupo_id, categoria_id) values ($1, $2, $3, $4) returning id", [T, nome, grupo, categoria]);
+        const mid = await ins(c, "insert into public.modelos (tenant_id, nome, origem, categoria_principal_id) values ($1, $2, 'revenda', $3) returning id", [T, nome, categoria]);
+        await c.query("update public.produtos_acabados set modelo_id = $2 where id = $1", [pid, mid]);
+        return { pid, mid };
+      };
+      const acessorio = await par("ZZ8 Acessorio com OC", gA, catA1);
+      const vestido = await par("ZZ8 Vestido com OC", gV, catV1);
+      const semOc = await par("ZZ8 Acessorio sem OC", gA, catA1);
+      await ocPaSalvar(c, null, { nome_produto: "ZZ8 Acessorio com OC", produto_acabado_id: acessorio.pid }, {});
+      await ocPaSalvar(c, null, { nome_produto: "ZZ8 Vestido com OC", produto_acabado_id: vestido.pid }, {});
+      const cardAntes = await um<{ cat: string; rev: number }>(c, "select categoria_principal_id as cat, rev from public.modelos where id = $1", [acessorio.mid]);
+
+      const r = await salva(c, [
+        { modelo_id: acessorio.mid, rev: cardAntes.rev, campos: { categoria_principal_id: catV2 } }, // Acessorios -> Vestidos, COM pedido: recusa
+        { modelo_id: vestido.mid, rev: await rev(c, vestido.mid), campos: { categoria_principal_id: catV2 } }, // mesmo grupo, COM pedido: passa
+        { modelo_id: semOc.mid, rev: await rev(c, semOc.mid), campos: { categoria_principal_id: catV1 } }, // cruza grupo mas SEM pedido: passa
+      ]);
+      expect(por(r, acessorio.mid).status).toBe("erro");
+      expect(por(r, acessorio.mid).motivo).toMatch(/categoria_acessorio_com_pedido/);
+      expect(por(r, vestido.mid).status).toBe("salvo");
+      expect(por(r, semOc.mid).status).toBe("salvo");
+      // o card recusado ficou como estava; os permitidos gravaram
+      expect(await um(c, "select categoria_principal_id as cat, rev from public.modelos where id = $1", [acessorio.mid])).toEqual(cardAntes);
+      expect((await um<{ cat: string }>(c, "select categoria_principal_id as cat from public.modelos where id = $1", [vestido.mid])).cat).toBe(catV2);
+      expect((await um<{ cat: string }>(c, "select categoria_principal_id as cat from public.modelos where id = $1", [semOc.mid])).cat).toBe(catV1);
+      // o produto espelho do recusado nao foi arrastado para o grupo novo
+      expect((await um<{ grupo_id: string }>(c, "select grupo_id from public.produtos_acabados where id = $1", [acessorio.pid])).grupo_id).toBe(gA);
+    });
+  });
+
+  it("(c) SEM permissao de preco de venda: preco_venda -> erro (42501, so o item); o mesmo usuario salva ncm de outro item; COM a secao de preco o preco grava", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ8 Preco A" });
+      const b = await modeloInterno(c, { nome: "ZZ8 Preco B" });
+      const d = await modeloInterno(c, { nome: "ZZ8 Preco D" });
+      const pv = async (id: string) => Number((await um<{ preco_venda: string }>(c, "select preco_venda from public.modelos where id = $1", [id])).preco_venda);
+      const pa0 = await pv(a.id);
+      const ra = await rev(c, a.id);
+      // editar exportar_dados, mas SEM a secao criacao_planejamento:preco_venda
+      await comoUsuarioCom(c, "e0000000-0000-4000-8000-0000000000e1", [["exportar_dados", true, true]]);
+      const r = await salva(c, [
+        { modelo_id: a.id, rev: ra, campos: { preco_venda: 321 } },
+        { modelo_id: b.id, rev: await rev(c, b.id), campos: { ncm: "42424242" } },
+      ]);
+      expect(por(r, a.id).status).toBe("erro");
+      expect(por(r, a.id).motivo).toMatch(/permiss/i);
+      expect(por(r, b.id).status).toBe("salvo");
+      expect(await pv(a.id)).toBe(pa0);
+      expect(await rev(c, a.id)).toBe(ra);
+      // preco_atacado tem o MESMO tipo de portao (secao propria)
+      const ratac = await salva(c, [{ modelo_id: d.id, rev: await rev(c, d.id), campos: { preco_atacado: 55 } }]);
+      expect(ratac[0].status).toBe("erro");
+      expect(ratac[0].motivo).toMatch(/permiss/i);
+      // COM a secao de preco de venda (editar), o MESMO caminho grava
+      await comoUsuarioCom(c, "e0000000-0000-4000-8000-0000000000e2", [["exportar_dados", true, true], ["criacao_planejamento:preco_venda", true, true]]);
+      const ok = await salva(c, [{ modelo_id: a.id, rev: ra, campos: { preco_venda: 321 } }]);
+      expect(ok[0].status).toBe("salvo");
+      expect(await pv(a.id)).toBe(321);
+    });
+  });
+
+  it("(d) conflito de rev, erro de trava e salvo convivem no mesmo relato; so o salvo avanca o rev", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const conf = await modeloInterno(c, { nome: "ZZ8 Conflito" });
+      const trav = await modeloInterno(c, { nome: "ZZ8 Travado 2" });
+      const ok = await modeloInterno(c, { nome: "ZZ8 Salva" });
+      await c.query("insert into public.integracao_produtos (tenant_id, modelo_id, estado, campos) values ($1, $2, 'integrado', ARRAY['ncm'])", [T, trav.id]);
+      const rc = await rev(c, conf.id), rt = await rev(c, trav.id), ro = await rev(c, ok.id);
+      await c.query("update public.modelos set ncm = '10101010' where id = $1", [conf.id]); // outra pessoa salvou: rev velho
+      const rc2 = await rev(c, conf.id);
+      const r = await salva(c, [
+        { modelo_id: conf.id, rev: rc, campos: { ncm: "20202020" } },
+        { modelo_id: trav.id, rev: rt, campos: { ncm: "30303030" } },
+        { modelo_id: ok.id, rev: ro, campos: { ncm: "40404040" } },
+      ]);
+      expect(por(r, conf.id).status).toBe("conflito");
+      expect(por(r, trav.id).status).toBe("erro");
+      expect(por(r, trav.id).motivo).toMatch(/integracao_travado/);
+      expect(por(r, ok.id).status).toBe("salvo");
+      expect(await rev(c, conf.id)).toBe(rc2);
+      expect(await rev(c, trav.id)).toBe(rt);
+      expect(await rev(c, ok.id)).toBeGreaterThan(ro);
     });
   });
 });
