@@ -22,6 +22,7 @@ import { useUserPref } from "@/hooks/useUiPrefs";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
+import { ordenarColunas } from "./ordenar-colunas";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -83,6 +84,8 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
 
   const [colunasPref, setColunasPref] = useUserPref("export", prefScreen, "colunas", []);
   const [niveisPref, setNiveisPref] = useUserPref("export", prefScreen, "niveis", []);
+  // Ordem escolhida pelo usuário (prévia + arquivo). O setter entra com a tabela arrastável (Task 5).
+  const [ordemPref] = useUserPref("export", prefScreen, "ordem", []);
 
   const recorte = driver.useRecorte();
 
@@ -90,8 +93,12 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
   const camposVariante = useMemo(() => catalogo.filter((c) => c.soVariante), [catalogo]);
   const rotulos = useMemo(() => rotulosDoTipo(tipo), [tipo]);
 
-  // Colunas: só as chaves do catálogo do tipo (na ordem do catálogo, que é a ordem do arquivo).
-  const colunasSel = useMemo(() => catalogo.filter((c) => colunasPref.includes(c.key)).map((c) => c.key), [catalogo, colunasPref]);
+  // Colunas: só as chaves do catálogo do tipo, na ordem do usuário (pref `ordem`); sem posição = ordem do catálogo.
+  // Vira `_campos` → a RPC preserva a ordem → `baixarExport` usa `dados.colunas`: vale na prévia e no arquivo.
+  const colunasSel = useMemo(
+    () => ordenarColunas(colunasPref, ordemPref, catalogo.map((c) => c.key)),
+    [catalogo, colunasPref, ordemPref],
+  );
   // Níveis: só os do tipo, ordenados.
   const niveisSel = useMemo(() => niveisDriver.map((n) => n.valor).filter((v) => niveisPref.includes(v)), [niveisDriver, niveisPref]);
 
