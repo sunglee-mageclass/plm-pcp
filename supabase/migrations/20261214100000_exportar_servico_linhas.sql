@@ -8,7 +8,7 @@
 --   6. REVOKE/GRANT e pos-condicao (IDOR: _core nao executavel por anon/authenticated) copiados byte a byte da 20261122100000.
 -- MD5 de pg_get_functiondef(public._exportar_produtos_core(uuid,text,text,text[],text[],integer)):
 --   ANTES  = cfc482d7dcffb0ed23faa3b0d7baf108   (20261213100000)
---   DEPOIS = 0b940316375710deac854a279be4ee69 (Task 1; muda a cada task da frente, por isso a guarda usa marcador)
+--   DEPOIS = c83f99a920231d38bb491520cd5dceb3 (Task 2; muda a cada task da frente, por isso a guarda usa marcador)
 -- Idempotente. Trava: so catalogo (CREATE OR REPLACE). Nada em auth/storage/realtime.
 -- Volta: supabase/rollback/20261214100000_exportar_servico_linhas_down.sql (devolve o corpo exato da 20261213100000). Banco ANTES do site.
 -- Aplicar fora de transacao de teste: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
@@ -251,6 +251,30 @@ BEGIN
       ) x;
   END IF;
 
+  -- 1 LINHA POR SERVICO: pre-carga em lote -> {modelo_id: [{nome, fornecedor, valor, status}]} (so com alguma chave de servico pedida).
+  -- Mesmos joins/rotulos de v_servicos ('Geral (legado)' sem categoria; fornecedor '—' sem empresa); ordem por nome do servico e sm.id.
+  -- Modelo sem servico fica fora do mapa (jsonb_agg de zero linhas = null) -> 1 linha com servico_* null.
+  IF v_campos && ARRAY['servico_nome', 'servico_fornecedor', 'servico_valor', 'servico_status']::text[]
+     AND cardinality(v_ids) > 0 THEN
+    SELECT coalesce(jsonb_object_agg(x.modelo_id::text, x.arr) FILTER (WHERE x.arr IS NOT NULL), '{}'::jsonb) INTO v_servico_linhas
+      FROM (
+        SELECT m.id AS modelo_id, (
+          SELECT jsonb_agg(jsonb_build_object(
+                   'nome', coalesce(ct.nome, 'Geral (legado)'),
+                   'fornecedor', coalesce(e.nome_fantasia, '—'),
+                   'valor', sm.valor,
+                   'status', CASE WHEN sm.aprovado IS TRUE THEN 'aprovado' WHEN sm.aprovado IS FALSE THEN 'reprovado' ELSE 'pendente' END
+                 ) ORDER BY coalesce(ct.nome, 'Geral (legado)'), sm.id)
+            FROM public.modelo_servico_mo sm
+            LEFT JOIN public.categorias_terceirizado ct ON ct.id = sm.categoria_terceirizado_id
+            LEFT JOIN public.empresas e ON e.id = sm.empresa_id AND e.tenant_id = sm.tenant_id
+           WHERE sm.modelo_id = m.id
+        ) AS arr
+          FROM unnest(v_ids) AS u(id)
+          JOIN public.modelos m ON m.id = u.id AND m.tenant_id = _tenant
+      ) x;
+  END IF;
+
   -- CQ + DIRECIONAMENTO (Task 5): UMA pre-carga em lote -> {modelo_id: {cq, dir}} a partir do cad do modelo (+ controle_qualidade).
   -- cad/controle_qualidade nao tem UNIQUE por modelo/cad: com mais de um, vale o cad MAIS RECENTE e o CQ mais recente (determinístico).
   -- Sem CQ gravado = 'pendente' nos dois lados; cad sem acabamento nao tem etapa Pos.
@@ -283,6 +307,7 @@ BEGIN
     v_custo := CASE WHEN coalesce((v_c ->> 'confirmado')::boolean, false) THEN (v_c ->> 'real')::numeric
                     ELSE (v_c ->> 'previsto')::numeric END;
     v_sv := v_servicos -> (r.mo).id::text;
+    v_svl := v_servico_linhas -> (r.mo).id::text;
     v_fl := v_fluxo -> (r.mo).id::text;
     v_titulo_auto := NULL;
     v_preco_auto := NULL;
@@ -355,7 +380,22 @@ BEGIN
       v_pai := v_pai || jsonb_build_object(c, coalesce(v_val, 'null'::jsonb));
     END LOOP;
 
-    IF v_n1 THEN v_l1 := v_l1 || v_pai; END IF;
+    -- nivel 1: com chave de servico marcada e o produto COM servicos, o PAI vira 1 linha por servico (dados do pai repetidos;
+    -- valor mascarado por _pode_ver_custos()). Sem servico marcado, ou produto sem servico: 1 linha como sempre (servico_* null).
+    IF v_campos && ARRAY['servico_nome', 'servico_fornecedor', 'servico_valor', 'servico_status']::text[]
+       AND jsonb_typeof(v_svl) = 'array' AND jsonb_array_length(v_svl) > 0 THEN
+      FOR v_srow IN SELECT e.value FROM jsonb_array_elements(v_svl) AS e(value) LOOP
+        v_lin := v_pai
+          || jsonb_build_object('servico_nome', coalesce(to_jsonb(v_srow ->> 'nome'), 'null'::jsonb))
+          || jsonb_build_object('servico_fornecedor', coalesce(to_jsonb(v_srow ->> 'fornecedor'), 'null'::jsonb))
+          || jsonb_build_object('servico_status', coalesce(to_jsonb(v_srow ->> 'status'), 'null'::jsonb))
+          || jsonb_build_object('servico_valor', CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_srow ->> 'valor')::numeric, 2)::numeric) ELSE 'null'::jsonb END);
+        IF v_n1 THEN v_l1 := v_l1 || v_lin; END IF;
+      END LOOP;
+    ELSE
+      IF v_n1 THEN v_l1 := v_l1 || v_pai; END IF;
+    END IF;
+    -- niveis 2/3: o pai entra UMA vez, sem multiplicar (servico_* null, WHEN inertes do CASE)
     IF v_n2 THEN v_l2 := v_l2 || v_pai; END IF;
     IF v_n3 THEN v_l3 := v_l3 || v_pai; END IF;
 
