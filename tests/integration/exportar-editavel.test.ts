@@ -1,7 +1,9 @@
 // Exportar dados > Produto EDITAVEL - Task 1 (LEITURA): chaves reservadas por linha do NIVEL 1 + _offset. Roda SO na copia local
 // (DDL/migration nunca em producao).
 import { describe, it, expect } from "vitest";
+import type { Client } from "pg";
 import { withTx, comoUsuario, um, USER_TESTE, ehBancoLocal } from "./db";
+import { modeloInterno, revenda, comoUsuarioCom, T } from "./integracao-helpers";
 
 describe.skipIf(!ehBancoLocal())("exportar_produtos — meta por linha (nível 1)", () => {
   it("cada linha do nível 1 traz _modelo_id, _rev, _origem, _integracao_estado", async () => {
@@ -133,6 +135,344 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — meta por linha (nível 1
       expect(s.w_auth).toBe(true);
       expect(s.n_w).toBe(1);
       expect(s.n_c).toBe(1);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Task 2 (ESCRITA): exportar_salvar_produtos - relato parcial por item; as TRAVAS do servidor recusam sozinhas.
+// ---------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos", () => {
+  const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
+  const SALVAR = "select public.exportar_salvar_produtos($1::jsonb) as j";
+  type Item = { modelo_id: string; status: string; rev_novo?: number; motivo?: string };
+
+  async function rev(c: Client, id: string): Promise<number> {
+    return (await um<{ rev: number }>(c, "select rev from public.modelos where id = $1", [id])).rev;
+  }
+  async function salva(c: Client, itens: unknown[]): Promise<Item[]> {
+    return (await um<{ j: Item[] }>(c, SALVAR, [JSON.stringify(itens)])).j;
+  }
+  const por = (r: Item[], id: string): Item => {
+    const x = r.find((i) => i.modelo_id === id);
+    if (!x) throw new Error(`sem item ${id} no relato`);
+    return x;
+  };
+  async function tenta(c: Client, itens: unknown): Promise<string> {
+    await c.query("SAVEPOINT tenta_salvar");
+    try {
+      await c.query(SALVAR, [JSON.stringify(itens)]);
+      await c.query("RELEASE SAVEPOINT tenta_salvar");
+      return "ok";
+    } catch (e: any) {
+      await c.query("ROLLBACK TO SAVEPOINT tenta_salvar");
+      return `${e.code} ${e.message}`;
+    }
+  }
+
+  it("grava campo editavel e avanca o rev", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Salvar A" });
+      const r0 = await rev(c, a.id);
+      const r = await salva(c, [{ modelo_id: a.id, rev: r0, campos: { ncm: "61091000", nome: "  ZZ Salvar A2  ", preco_atacado: 99.5, peso_kg: 0.25 } }]);
+      expect(r).toHaveLength(1);
+      expect(r[0]).toMatchObject({ modelo_id: a.id, status: "salvo" });
+      const d = await um<{ ncm: string; nome: string; preco_atacado: string; peso_kg: string; rev: number }>(c,
+        "select ncm, nome, preco_atacado, peso_kg, rev from public.modelos where id = $1", [a.id]);
+      expect(d.ncm).toBe("61091000");
+      expect(d.nome).toBe("ZZ Salvar A2");
+      expect(Number(d.preco_atacado)).toBe(99.5);
+      expect(Number(d.peso_kg)).toBe(0.25);
+      expect(d.rev).toBeGreaterThan(r0);
+      expect(r[0].rev_novo).toBe(d.rev);
+    });
+  });
+
+  it("campo ausente do item NAO e tocado (so as chaves enviadas); null explicito limpa", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Parcial" });
+      const antes = await um<{ ncm: string; titulo_pagina: string }>(c, "select ncm, titulo_pagina from public.modelos where id = $1", [a.id]);
+      await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { ncm: null } }]);
+      const d = await um<{ ncm: string | null; titulo_pagina: string }>(c, "select ncm, titulo_pagina from public.modelos where id = $1", [a.id]);
+      expect(d.ncm).toBeNull();
+      expect(d.titulo_pagina).toBe(antes.titulo_pagina);
+    });
+  });
+
+  it("rev divergente -> conflito para ESSE item; o outro item e salvo (relato parcial) e o conflitante nao muda", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Conf A" });
+      const b = await modeloInterno(c, { nome: "ZZ Conf B" });
+      const ra = await rev(c, a.id);
+      const rb = await rev(c, b.id);
+      // "outra pessoa" salva A antes: o rev de A avanca e o que a grade tem fica velho
+      await c.query("update public.modelos set ncm = '11111111' where id = $1", [a.id]);
+      const ra2 = await rev(c, a.id);
+      expect(ra2).toBeGreaterThan(ra);
+      const r = await salva(c, [
+        { modelo_id: a.id, rev: ra, campos: { ncm: "99999999" } },
+        { modelo_id: b.id, rev: rb, campos: { ncm: "22222222" } },
+      ]);
+      expect(r).toHaveLength(2);
+      expect(por(r, a.id).status).toBe("conflito");
+      expect(por(r, a.id).rev_novo).toBeUndefined();
+      expect(por(r, b.id).status).toBe("salvo");
+      expect((await um<{ ncm: string }>(c, "select ncm from public.modelos where id = $1", [a.id])).ncm).toBe("11111111");
+      expect(await rev(c, a.id)).toBe(ra2);
+      expect((await um<{ ncm: string }>(c, "select ncm from public.modelos where id = $1", [b.id])).ncm).toBe("22222222");
+    });
+  });
+
+  it("rev ausente/null tambem e conflito (nunca grava sem base)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Sem Rev" });
+      const r = await salva(c, [{ modelo_id: a.id, campos: { ncm: "33333333" } }]);
+      expect(por(r, a.id).status).toBe("conflito");
+      expect((await um<{ ncm: string }>(c, "select ncm from public.modelos where id = $1", [a.id])).ncm).not.toBe("33333333");
+    });
+  });
+
+  it("modelo_id de OUTRA loja -> erro nao_encontrado_nesta_loja (nao vaza, nao grava, nao muda o rev)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Minha" });
+      const outro = await um<{ id: string; rev: number }>(c,
+        "insert into public.modelos (tenant_id, nome, ref, origem) values ($1, 'ZZ De Outra Loja', 'XL00000002', 'interno') returning id, rev", [AVE_RARA]);
+      const r = await salva(c, [
+        { modelo_id: outro.id, rev: outro.rev, campos: { ncm: "44444444" } },
+        { modelo_id: a.id, rev: await rev(c, a.id), campos: { ncm: "55555555" } },
+      ]);
+      expect(por(r, outro.id)).toMatchObject({ status: "erro", motivo: "nao_encontrado_nesta_loja" });
+      expect(por(r, a.id).status).toBe("salvo");
+      const d = await um<{ ncm: string | null; rev: number; nome: string }>(c, "select ncm, rev, nome from public.modelos where id = $1", [outro.id]);
+      expect(d.ncm).toBeNull();
+      expect(d.rev).toBe(outro.rev);
+      expect(d.nome).toBe("ZZ De Outra Loja");
+      // um id que nem existe da o mesmo relato (nao distingue "de outra loja" de "inexistente")
+      const r2 = await salva(c, [{ modelo_id: "00000000-0000-4000-8000-000000000001", rev: 1, campos: { ncm: "1" } }]);
+      expect(r2[0]).toMatchObject({ status: "erro", motivo: "nao_encontrado_nesta_loja" });
+    });
+  });
+
+  it("tenant NAO vem do cliente: chave tenant_id no item e rejeitada como campo desconhecido", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Tenant" });
+      expect(await tenta(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { tenant_id: AVE_RARA } }])).toMatch(/^P0001 exportar_campo_desconhecido/);
+    });
+  });
+
+  it("campo fora da lista fechada -> P0001 exportar_campo_desconhecido (a chamada inteira aborta, nada grava)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Lista A" });
+      const b = await modeloInterno(c, { nome: "ZZ Lista B" });
+      for (const campo of ["lancado", "ref", "status_desenvolvimento", "rev", "origem", "custo_peca_previsto", "fotos_modelo", "enviado_cad"]) {
+        expect(await tenta(c, [
+          { modelo_id: a.id, rev: await rev(c, a.id), campos: { ncm: "66666666" } },
+          { modelo_id: b.id, rev: await rev(c, b.id), campos: { [campo]: "x" } },
+        ]), campo).toMatch(/^P0001 exportar_campo_desconhecido/);
+      }
+      expect((await um<{ ncm: string | null }>(c, "select ncm from public.modelos where id = $1", [a.id])).ncm).not.toBe("66666666");
+    });
+  });
+
+  it("estrutura: >50 itens, nao-array, modelo_id ausente/invalido/repetido, rev nao-inteiro -> P0001", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Estrutura" });
+      const ra = await rev(c, a.id);
+      const muitos = Array.from({ length: 51 }, (_, i) => ({ modelo_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, rev: 1, campos: { ncm: "1" } }));
+      expect(await tenta(c, muitos)).toMatch(/^P0001 /);
+      expect(await tenta(c, [{ rev: ra, campos: { ncm: "1" } }])).toMatch(/^P0001 /);
+      expect(await tenta(c, [{ modelo_id: "nao-e-uuid", rev: ra, campos: { ncm: "1" } }])).toMatch(/^P0001 /);
+      expect(await tenta(c, [
+        { modelo_id: a.id, rev: ra, campos: { ncm: "1" } },
+        { modelo_id: a.id.toUpperCase(), rev: ra, campos: { ncm: "2" } },
+      ])).toMatch(/^P0001 /);
+      expect(await tenta(c, [{ modelo_id: a.id, rev: "x", campos: { ncm: "1" } }])).toMatch(/^P0001 /);
+      expect(await tenta(c, [{ modelo_id: a.id, rev: 1.5, campos: { ncm: "1" } }])).toMatch(/^P0001 /);
+      expect(await tenta(c, { a: 1 })).toMatch(/^P0001 /);
+      // lista vazia / null = relato vazio
+      expect((await um<{ j: unknown }>(c, "select public.exportar_salvar_produtos('[]'::jsonb) as j")).j).toEqual([]);
+      expect((await um<{ j: unknown }>(c, "select public.exportar_salvar_produtos(null) as j")).j).toEqual([]);
+    });
+  });
+
+  it("item sem campos ({}): pulado por inteiro (sem rev novo, sem linha no relato)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Vazio" });
+      const ra = await rev(c, a.id);
+      expect(await salva(c, [{ modelo_id: a.id, rev: ra, campos: {} }])).toEqual([]);
+      expect(await rev(c, a.id)).toBe(ra);
+    });
+  });
+
+  it("validacao de valor vira erro do ITEM (nada gravado, rev igual) e nao derruba os outros", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const ok = await modeloInterno(c, { nome: "ZZ Val OK" });
+      const casos: Array<[string, Record<string, unknown>]> = [
+        ["nome vazio", { nome: "   " }],
+        ["nome nao-texto", { nome: 5 }],
+        ["nome > 255", { nome: "x".repeat(256) }],
+        ["peso negativo", { peso_kg: -1 }],
+        ["peso texto", { peso_kg: "abc" }],
+        ["peso fora da faixa", { peso_kg: 1e12 }],
+        ["preco_atacado negativo", { preco_atacado: -0.01 }],
+        ["preco_venda fora da faixa", { preco_venda: 1e12 }],
+        ["comprimento fora da faixa", { comprimento_cm: 1e12 }],
+        ["uuid invalido", { categoria_principal_id: "xyz" }],
+        ["ncm nao-texto", { ncm: 123 }],
+      ];
+      const ids: string[] = [];
+      for (const [rotulo] of casos) ids.push((await modeloInterno(c, { nome: `ZZ Val ${rotulo}` })).id);
+      const antesRev: number[] = [];
+      for (const id of ids) antesRev.push(await rev(c, id));
+      const itens = casos.map(([, campos], i) => ({ modelo_id: ids[i], rev: antesRev[i], campos }));
+      const r = await salva(c, [...itens, { modelo_id: ok.id, rev: await rev(c, ok.id), campos: { ncm: "77777777" } }]);
+      casos.forEach(([rotulo], i) => {
+        expect(por(r, ids[i]).status, rotulo).toBe("erro");
+        expect(por(r, ids[i]).motivo, rotulo).toBeTruthy();
+      });
+      for (let i = 0; i < ids.length; i++) expect(await rev(c, ids[i]), casos[i][0]).toBe(antesRev[i]);
+      expect(por(r, ok.id).status).toBe("salvo");
+    });
+  });
+
+  it("taxonomia/colecao de OUTRA loja -> erro do item (sem referencia cruzada entre lojas)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Tax" });
+      const cat = await um<{ id: string }>(c, "select id from public.categorias_produto where tenant_id = $1 limit 1", [AVE_RARA]);
+      const col = await um<{ id: string }>(c, "select id from public.colecoes where tenant_id = $1 limit 1", [AVE_RARA]);
+      expect(cat?.id, "a copia local precisa ter categoria da Ave Rara").toBeTruthy();
+      expect(col?.id, "a copia local precisa ter colecao da Ave Rara").toBeTruthy();
+      for (const campos of [{ categoria_principal_id: cat.id }, { colecao_id: col.id }]) {
+        const antes = await rev(c, a.id);
+        const r = await salva(c, [{ modelo_id: a.id, rev: antes, campos }]);
+        expect(r[0].status).toBe("erro");
+        expect(await rev(c, a.id)).toBe(antes);
+      }
+      // da PROPRIA loja: passa
+      const meu = await um<{ id: string }>(c, "select id from public.colecoes where tenant_id = $1 limit 1", [T]);
+      if (meu) {
+        const r = await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { colecao_id: meu.id } }]);
+        expect(r[0].status).toBe("salvo");
+        expect((await um<{ colecao_id: string }>(c, "select colecao_id from public.modelos where id = $1", [a.id])).colecao_id).toBe(meu.id);
+      }
+    });
+  });
+
+  it("TRAVA: produto integrado com ncm travado -> erro integracao_travado so nesse item; campo nao travado do mesmo produto passa", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const travado = await modeloInterno(c, { nome: "ZZ Travado" });
+      const livre = await modeloInterno(c, { nome: "ZZ Livre" });
+      await c.query("insert into public.integracao_produtos (tenant_id, modelo_id, estado, campos) values ($1, $2, 'integrado', ARRAY['ncm'])", [T, travado.id]);
+      const rt = await rev(c, travado.id);
+      const r = await salva(c, [
+        { modelo_id: travado.id, rev: rt, campos: { ncm: "88888888" } },
+        { modelo_id: livre.id, rev: await rev(c, livre.id), campos: { ncm: "88888888" } },
+      ]);
+      expect(por(r, travado.id).status).toBe("erro");
+      expect(por(r, travado.id).motivo).toMatch(/integracao_travado/);
+      expect(por(r, livre.id).status).toBe("salvo");
+      // o erro desfez o UPDATE do item (rev e ncm iguais)
+      expect(await rev(c, travado.id)).toBe(rt);
+      expect((await um<{ ncm: string }>(c, "select ncm from public.modelos where id = $1", [travado.id])).ncm).not.toBe("88888888");
+      // campo que a Integracao NAO travou naquele produto segue editavel
+      const r2 = await salva(c, [{ modelo_id: travado.id, rev: rt, campos: { titulo_pagina: "Novo titulo" } }]);
+      expect(r2[0].status).toBe("salvo");
+    });
+  });
+
+  it("TRAVA do comprado: preco_venda de revenda e derivado (preco_comprado_derivado) - a GUC do sistema NAO e ligada pela RPC", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const rv = await revenda(c, { nome: "ZZ Revenda Preco" });
+      const interno = await modeloInterno(c, { nome: "ZZ Interno Preco" });
+      const antes = await um<{ preco_venda: string; rev: number }>(c, "select preco_venda, rev from public.modelos where id = $1", [rv.id]);
+      const r = await salva(c, [
+        { modelo_id: rv.id, rev: antes.rev, campos: { preco_venda: 1 } },
+        { modelo_id: interno.id, rev: await rev(c, interno.id), campos: { preco_venda: 123.45 } },
+      ]);
+      expect(por(r, rv.id).status).toBe("erro");
+      expect(por(r, rv.id).motivo).toMatch(/preco_comprado_derivado/);
+      expect(por(r, interno.id).status).toBe("salvo");
+      expect(Number((await um<{ preco_venda: string }>(c, "select preco_venda from public.modelos where id = $1", [interno.id])).preco_venda)).toBe(123.45);
+      const dep = await um<{ preco_venda: string; rev: number }>(c, "select preco_venda, rev from public.modelos where id = $1", [rv.id]);
+      expect(dep).toEqual(antes);
+      // outros campos do comprado seguem editaveis
+      expect((await salva(c, [{ modelo_id: rv.id, rev: antes.rev, campos: { ncm: "12345678" } }]))[0].status).toBe("salvo");
+      // a RPC nao deixou GUC de sistema ligada
+      const g = await um<{ a: string | null; b: string | null }>(c,
+        "select current_setting('app.preco_comprado_sistema', true) as a, current_setting('app.custo_sistema', true) as b");
+      expect(g.a ?? "").not.toBe("on");
+      expect(g.b ?? "").not.toBe("on");
+    });
+  });
+
+  it("PORTAO: sem permissao de editar nenhuma das paginas -> 42501; com exportar_dados (editar) passa; preco exige a secao de preco", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Portao" });
+      const ra = await rev(c, a.id);
+      const U1 = "e0000000-0000-4000-8000-0000000000f1";
+      const U2 = "e0000000-0000-4000-8000-0000000000f2";
+      const U3 = "e0000000-0000-4000-8000-0000000000f3";
+      // so VER (sem editar)
+      await comoUsuarioCom(c, U1, [["exportar_dados", true, false]]);
+      expect(await tenta(c, [{ modelo_id: a.id, rev: ra, campos: { ncm: "1" } }])).toMatch(/^42501 /);
+      // pagina que nao conta
+      await comoUsuarioCom(c, U2, [["armario", true, true]]);
+      expect(await tenta(c, [{ modelo_id: a.id, rev: ra, campos: { ncm: "1" } }])).toMatch(/^42501 /);
+      expect((await um<{ ncm: string | null }>(c, "select ncm from public.modelos where id = $1", [a.id])).ncm).not.toBe("1");
+      // exportar_dados com EDITAR: salva campo comum; o preco de venda mantem a trava de preco do servidor (secao propria)
+      await comoUsuarioCom(c, U3, [["exportar_dados", true, true]]);
+      const r = await salva(c, [{ modelo_id: a.id, rev: ra, campos: { ncm: "31313131" } }]);
+      expect(r[0].status).toBe("salvo");
+      const rp = await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { preco_venda: 7 } }]);
+      expect(rp[0].status).toBe("erro");
+      expect(rp[0].motivo).toMatch(/permiss/i);
+    });
+  });
+
+  it("ACL: authenticated e service_role executam; anon/PUBLIC nao; DEFINER com search_path fixo", async () => {
+    await withTx(async (c) => {
+      const s = await um<{ auth: boolean; anon: boolean; pub: boolean; svc: boolean; def: boolean; cfg: string[] | null }>(c, `
+        select has_function_privilege('authenticated', 'public.exportar_salvar_produtos(jsonb)', 'EXECUTE') as auth,
+               has_function_privilege('anon', 'public.exportar_salvar_produtos(jsonb)', 'EXECUTE') as anon,
+               has_function_privilege('public', 'public.exportar_salvar_produtos(jsonb)', 'EXECUTE') as pub,
+               has_function_privilege('service_role', 'public.exportar_salvar_produtos(jsonb)', 'EXECUTE') as svc,
+               p.prosecdef as def, p.proconfig as cfg
+          from pg_proc p where p.oid = 'public.exportar_salvar_produtos(jsonb)'::regprocedure`);
+      expect(s.auth).toBe(true);
+      expect(s.svc).toBe(true);
+      expect(s.anon).toBe(false);
+      expect(s.pub).toBe(false);
+      expect(s.def).toBe(true);
+      expect(s.cfg).toContain("search_path=public");
+    });
+  });
+
+  it("o relato e um array com 1 objeto por item, ordenado por modelo_id; salvo traz rev_novo, conflito/erro nao", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Relato A" });
+      const b = await modeloInterno(c, { nome: "ZZ Relato B" });
+      const r = await salva(c, [
+        { modelo_id: b.id, rev: await rev(c, b.id), campos: { ncm: "1" } },
+        { modelo_id: a.id, rev: 999999, campos: { ncm: "2" } },
+      ]);
+      expect(r.map((x) => x.modelo_id)).toEqual([a.id, b.id].sort());
+      expect(Object.keys(por(r, a.id)).sort()).toEqual(["modelo_id", "status"]);
+      expect(Object.keys(por(r, b.id)).sort()).toEqual(["modelo_id", "rev_novo", "status"]);
     });
   });
 });
