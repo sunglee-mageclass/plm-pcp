@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { CHAVES_SERVICO, servicoPrecisaNivel1, niveisComSkuPai } from "@/components/exportar/servico-nivel";
+import {
+  CHAVES_SERVICO, CHAVES_SERVICO_RESUMO, servicoPrecisaNivel1, niveisComSkuPai, misturaResumoEServico,
+} from "@/components/exportar/servico-nivel";
 
 describe("servicoPrecisaNivel1", () => {
   it("true quando há campo de serviço e o nível 1 não está marcado", () => {
@@ -30,5 +32,23 @@ describe("niveisComSkuPai", () => {
     expect(niveisComSkuPai(["1", "3"], ["1", "2", "3"])).toEqual(["1", "3"]);
     const uma = niveisComSkuPai(["2"], ["1", "2", "3"]);
     expect(niveisComSkuPai(uma, ["1", "2", "3"])).toEqual(uma);
+  });
+});
+
+describe("misturaResumoEServico", () => {
+  it("true quando tem ao menos uma coluna-resumo e uma por-serviço", () => {
+    expect(misturaResumoEServico(["nome", "servicos_total", "servico_nome"])).toBe(true);
+    expect(misturaResumoEServico(["servico_status_geral", "servico_valor"])).toBe(true);
+  });
+  it("false quando só há uma das famílias", () => {
+    expect(misturaResumoEServico(["servicos", "servicos_status"])).toBe(false);
+    expect(misturaResumoEServico(["servico_nome", "servico_fornecedor", "servico_valor", "servico_status"])).toBe(false);
+  });
+  it("false sem nenhuma coluna de serviço", () => {
+    expect(misturaResumoEServico(["nome", "ref_sku"])).toBe(false);
+    expect(misturaResumoEServico([])).toBe(false);
+  });
+  it("as duas famílias são disjuntas (9 chaves distintas)", () => {
+    expect(new Set([...CHAVES_SERVICO, ...CHAVES_SERVICO_RESUMO]).size).toBe(9);
   });
 });

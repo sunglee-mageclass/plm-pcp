@@ -22,7 +22,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { ordenarColunas } from "./ordenar-colunas";
-import { niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
+import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
@@ -144,6 +144,7 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
 
   // Serviço é do produto (só preenche no nível 1 "SKU"): marcou serviço sem o nível 1 → colunas vazias na prévia → avisa + atalho.
   const avisoServicoNivel1 = servicoPrecisaNivel1(colunasSel, niveisSel);
+  const avisoMisturaServico = misturaResumoEServico(colunasSel);
   const mostrarSkuPai = () => setNiveisPref(niveisComSkuPai(niveisSel, niveisDriver.map((n) => n.valor)));
 
   const baixarDesabilitado = !pronto || baixar.isPending;
@@ -256,6 +257,11 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
                 <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
                 <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
               </div>
+            )}
+            {avisoMisturaServico && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status">
+                Você marcou colunas-resumo de serviço (por produto) e colunas por serviço (1 linha cada): as colunas-resumo vão se repetir em cada linha de serviço.
+              </p>
             )}
             <PreviaTabela
               colunas={colunasPrevia}
