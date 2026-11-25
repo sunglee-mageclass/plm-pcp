@@ -1,7 +1,7 @@
 -- Inverso de 20261125110000_relatorios_salvos (Relatorio personalizavel, Task 6): DROP das 10 funcoes (5 wrappers + 5 _core).
 -- A TABELA public.relatorios_salvos FICA (os relatorios salvos dos usuarios nao se perdem; DROP so pelo ..._down_drop.sql).
 -- O backfill de permissao (dashboard_relatorios ver) NAO e revertido: linhas de permissao inofensivas sem a tela.
--- LIFO: SITE antes (o site novo chama relatorios_listar/relatorio_*); este arquivo ANTES de 20261125100000_relatorio_personalizavel_down.sql.
+-- LIFO: SITE antes (o site novo chama relatorios_listar/relatorio_*); este arquivo ANTES de 20261125105000_relatorio_personalizavel_down.sql.
 -- So catalogo (DROP FUNCTION IF EXISTS); nenhuma funcao antiga do projeto e tocada. Idempotente.
 SET client_encoding = 'UTF8';
 BEGIN;
