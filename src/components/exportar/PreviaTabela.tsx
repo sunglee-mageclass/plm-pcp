@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { EDITAVEL_BY_KEY, ehEditavel } from "@/lib/exportar/colunas-editaveis";
+import { CelulaTaxonomia, ehCampoTaxonomia, CHAVE_ESCRITA_TAXONOMIA } from "./TaxonomiaDropdowns";
 
 export const LARGURA_PADRAO = 160;
 export const LARGURA_MIN = 60;
@@ -106,12 +107,12 @@ export function motivoTravado(
 
 export type EstadoCelula =
   | { tipo: "leitura" }
-  | { tipo: "editavel"; entrada: "texto" | "money" }
+  | { tipo: "editavel"; entrada: "texto" | "money" | "dropdown" }
   | { tipo: "travada"; motivo: string };
 
 /**
  * Estado de uma célula: `leitura` (só-leitura por natureza, texto normal), `editavel` (input) ou `travada` (esmaecida + motivo).
- * Taxonomia (entrada "dropdown") fica `leitura` até a Task 5 trocar por Select — mas travada se a linha está travada.
+ * Taxonomia (entrada "dropdown", Task 5) é editável por Select (`CelulaTaxonomia`); travada se a linha está travada.
  */
 export function estadoCelula(
   key: string,
@@ -124,7 +125,6 @@ export function estadoCelula(
   if (!col?.editavel) return { tipo: "leitura" };
   const motivo = motivoTravado(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado);
   if (motivo) return { tipo: "travada", motivo };
-  if (col.entrada === "dropdown") return { tipo: "leitura" };
   return { tipo: "editavel", entrada: col.entrada };
 }
 
@@ -261,7 +261,19 @@ export function PreviaTabela({
                       )}
                     >
                       {estado.tipo === "editavel" && modeloId !== null ? (
-                        estado.entrada === "money" ? (
+                        estado.entrada === "dropdown" && ehCampoTaxonomia(k) ? (
+                          <CelulaTaxonomia
+                            campo={k}
+                            modeloId={modeloId}
+                            rotulo={rotulo}
+                            nomeAtual={texto(valor)}
+                            idEscolhido={(sujas?.get(modeloId)?.[CHAVE_ESCRITA_TAXONOMIA[k]] as string | undefined) ?? null}
+                            categoriaNome={l.categoria != null ? String(l.categoria) : null}
+                            categoriaIdEscolhida={(sujas?.get(modeloId)?.[CHAVE_ESCRITA_TAXONOMIA.categoria] as string | undefined) ?? null}
+                            textoColecao={texto(valor)}
+                            onEditar={(id, chave, v) => onEditarCelula?.(id, chave, v)}
+                          />
+                        ) : estado.entrada === "money" ? (
                           <MoneyInput
                             value={valor as number | string | null | undefined}
                             fixedDecimals

@@ -76,10 +76,10 @@ describe("motivoTravado / estadoCelula (puras)", () => {
     expect(motivoTravado("cor_base", "interno", "integrado", true, true)).toBeNull();
     expect(estadoCelula("cor_base", "interno", "integrado", true, true)).toEqual({ tipo: "leitura" });
   });
-  it("estadoCelula: texto/money editáveis; taxonomia (dropdown) é leitura até a T5, mas travada se a linha está travada", () => {
+  it("estadoCelula: texto/money/dropdown editáveis; taxonomia travada se a linha está travada", () => {
     expect(estadoCelula("ncm", "interno", "", false, false)).toEqual({ tipo: "editavel", entrada: "texto" });
     expect(estadoCelula("preco_venda", "interno", "", true, false)).toEqual({ tipo: "editavel", entrada: "money" });
-    expect(estadoCelula("categoria", "interno", "", true, true)).toEqual({ tipo: "leitura" });
+    expect(estadoCelula("categoria", "interno", "", true, true)).toEqual({ tipo: "editavel", entrada: "dropdown" });
     expect(estadoCelula("categoria", "interno", "integrado", true, true)).toEqual({
       tipo: "travada",
       motivo: "Produto na Integração (bloqueado)",
@@ -148,11 +148,11 @@ describe("PreviaTabela — edição inline", () => {
     expect(td.className).toContain("opacity-60");
   });
 
-  it("célula só-leitura por natureza (variante) e taxonomia (T5 pendente): texto normal, NÃO esmaecido, sem input", () => {
-    const el = montar({ editavel: true }, [{ ...base, cor_base: "Azul", categoria: "Vestido" }], ["cor_base", "categoria"]);
+  it("célula só-leitura por natureza (variante e derivada): texto normal, NÃO esmaecido, sem input", () => {
+    const el = montar({ editavel: true }, [{ ...base, cor_base: "Azul", grupo: "Vestuário" }], ["cor_base", "grupo"]);
     const tds = Array.from(el.querySelectorAll("td")) as HTMLElement[];
     expect(el.querySelector("input")).toBeNull();
-    expect(tds.map((t) => t.textContent)).toEqual(["Azul", "Vestido"]);
+    expect(tds.map((t) => t.textContent)).toEqual(["Azul", "Vestuário"]);
     for (const t of tds) expect(t.className).not.toContain("opacity-60");
   });
 
