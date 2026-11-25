@@ -19,12 +19,19 @@ const MIG_SERV = "supabase/migrations/20261214100000_exportar_servico_linhas.sql
 const DOWN_SERV = "supabase/rollback/20261214100000_exportar_servico_linhas_down.sql";
 const DOWN_FLUXO = "supabase/rollback/20261213100000_exportar_produto_fluxo_down.sql";
 const DOWN = "supabase/rollback/20261201130000_exportar_dados_permissao_down.sql";
-const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer)";
+const MIG_META = "supabase/migrations/20261215100000_exportar_linha_meta.sql"; // _offset + chaves reservadas (muda as assinaturas: _core 7 args, wrapper 6)
+const DOWN_META = "supabase/rollback/20261215100000_exportar_linha_meta_down.sql";
+const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer,integer)";
 const SIG_SUB = "public.exportar_subcolecoes(text)";
-const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer)";
-const MD5_CORE = "c83f99a920231d38bb491520cd5dceb3"; // _core FINAL (fluxo + servico-linha aplicados DEPOIS da permissao; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
+const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
+const MD5_CORE = "11bdb6b4b9e222a6a4bcbe43049e2366"; // _core FINAL (fluxo + servico-linha aplicados DEPOIS da permissao; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
+// assinaturas/md5 de ANTES da frente "editavel" (20261215100000): a cadeia LIFO do teste do inverso passa por elas
+const SIG_EXP5 = "public.exportar_produtos(text,text,text[],text[],integer)";
+const SIG_CORE6 = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer)";
+const MD5_CORE6 = "c83f99a920231d38bb491520cd5dceb3";
+const MD5_EXP5_DEPOIS = "c3bbc11117ac9366dc11923d1f79e390";
 const MD5_ANTES = { exp: "1fa3443f73c47729224efb78c4adb1ae", sub: "b3559f1ab77995640ee278eb4bd8cf1a" } as const;
-const MD5_DEPOIS = { exp: "c3bbc11117ac9366dc11923d1f79e390", sub: "d45677cb21a5ee47b01b3b82065e193a" } as const;
+const MD5_DEPOIS = { exp: "1d19d51f9c9ea2d2b45b916b4cb4b89b", sub: "d45677cb21a5ee47b01b3b82065e193a" } as const;
 
 // usuarios de teste (criados na txn)
 const COMUM = "e0000000-0000-4000-8000-0000000000a1"; // usuario comum SEM exportar_dados
@@ -37,15 +44,19 @@ const md5 = (s: string): string => createHash("md5").update(s).digest("hex");
 /** Funcoes vivas NESTA txn: base da exportacao + permissao (se a copia ainda nao tem, a ida roda dentro da txn). */
 async function viva(c: Client): Promise<void> {
   try {
-    if ((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('${SIG_EXP}') IS NOT NULL AS ok`)).ok === false) await aplicarArquivo(c, MIG_BASE);
+    if ((await um<{ ok: boolean }>(c, `SELECT (to_regprocedure('${SIG_EXP}') IS NOT NULL OR to_regprocedure('${SIG_EXP5}') IS NOT NULL) AS ok`)).ok === false) await aplicarArquivo(c, MIG_BASE);
     if ((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public._exportar_exige()') IS NOT NULL AS ok`)).ok === false) await aplicarArquivo(c, MIG);
     // a frente de fluxo (20261213100000) vem DEPOIS da permissao (a guarda dela exige o _core de ANTES); idempotente pelo marcador
-    if ((await um<{ ok: boolean }>(c, `SELECT position('campos de FLUXO' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
+    if ((await um<{ ok: boolean }>(c, `SELECT position('campos de FLUXO' IN pg_get_functiondef(coalesce(to_regprocedure('${SIG_CORE}'), to_regprocedure('${SIG_CORE6}')))) > 0 AS ok`)).ok === false) {
       await aplicarArquivo(c, MIG_FLUXO);
     }
     // a frente de servico-linha (20261214100000) vem DEPOIS do fluxo; idempotente pelo marcador do v_catalogo
-    if ((await um<{ ok: boolean }>(c, `SELECT position('1 linha por servico' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
+    if ((await um<{ ok: boolean }>(c, `SELECT position('1 linha por servico' IN pg_get_functiondef(coalesce(to_regprocedure('${SIG_CORE}'), to_regprocedure('${SIG_CORE6}')))) > 0 AS ok`)).ok === false) {
       await aplicarArquivo(c, MIG_SERV);
+    }
+    // a frente "editavel" (20261215100000) vem DEPOIS da servico-linha; muda as assinaturas (idempotente pela existencia do _core de 7 args)
+    if ((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('${SIG_CORE}') IS NOT NULL AS ok`)).ok === false) {
+      await aplicarArquivo(c, MIG_META);
     }
   } finally {
     // as migrations fazem SET LOCAL lock_timeout/transaction_timeout (valeriam para a txn INTEIRA do teste)
@@ -207,8 +218,9 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados - permissao propria `exportar_
         expect(s.split(de).length - 1, `linha do portao em ${de}`).toBe(1);
         return s.replace(de, para);
       };
-      expect(md5(volta(exp, "public._exportar_exige();  -- login + loja ativa + permissao `exportar_dados`",
-        "public._integracao_exige(false);  -- login + loja ativa + permissao de VER a Integracao"))).toBe(MD5_ANTES.exp);
+      // (o wrapper exportar_produtos agora tem 6 args/_offset: o texto de ANTES de 5 args e conferido no teste do inverso, abaixo)
+      expect(volta(exp, "public._exportar_exige();  -- login + loja ativa + permissao `exportar_dados`",
+        "public._integracao_exige(false);  -- login + loja ativa + permissao de VER a Integracao")).toMatch(/_integracao_exige\(false\)/);
       expect(md5(volta(sub, "public._exportar_exige();  -- mesmo portao da exportacao",
         "public._integracao_exige(false);  -- mesmo portao da exportacao"))).toBe(MD5_ANTES.sub);
       expect(exp + sub).not.toMatch(/_integracao_exige/);
@@ -388,6 +400,7 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados - permissao propria `exportar_
       await viva(c);
       const down = readFileSync(`${ROOT}${DOWN}`, "utf8");
       expect(down).toMatch(/_integracao_exige\(false\)/);
+      await aplicarArquivo(c, DOWN_META); // LIFO: a frente "editavel" sai primeiro (volta _core 6 args e wrapper 5 args)
       await aplicarArquivo(c, DOWN);
       await c.query("SET LOCAL lock_timeout = '3s'");
       const ex = async (sig: string) => (await um<{ ok: boolean }>(c, `SELECT to_regprocedure('${sig}') IS NOT NULL AS ok`)).ok;
@@ -396,24 +409,24 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados - permissao propria `exportar_
       }
       expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg_exportar_dados_perm_%'`)).n).toBe("0");
       const def = async (sig: string) => (await um<{ d: string }>(c, `SELECT pg_get_functiondef('${sig}'::regprocedure) AS d`)).d;
-      expect(md5(await def(SIG_EXP))).toBe(MD5_ANTES.exp);
+      expect(md5(await def(SIG_EXP5))).toBe(MD5_ANTES.exp);
       expect(md5(await def(SIG_SUB))).toBe(MD5_ANTES.sub);
-      expect(md5(await def(SIG_CORE))).toBe(MD5_CORE);
+      expect(md5(await def(SIG_CORE6))).toBe(MD5_CORE6);
       // ACL dos wrappers segue (authenticated sim, anon nao)
-      expect((await um<{ ok: boolean }>(c, `SELECT has_function_privilege('authenticated', '${SIG_EXP}', 'EXECUTE') AS ok`)).ok).toBe(true);
-      expect((await um<{ ok: boolean }>(c, `SELECT has_function_privilege('anon', '${SIG_EXP}', 'EXECUTE') AS ok`)).ok).toBe(false);
+      expect((await um<{ ok: boolean }>(c, `SELECT has_function_privilege('authenticated', '${SIG_EXP5}', 'EXECUTE') AS ok`)).ok).toBe(true);
+      expect((await um<{ ok: boolean }>(c, `SELECT has_function_privilege('anon', '${SIG_EXP5}', 'EXECUTE') AS ok`)).ok).toBe(false);
       // volta: a ida reaplica limpa; e o inverso de novo e idempotente
       // a guarda da ida exige o _core de ANTES (36501a76): devolve-o pelo inverso da frente de fluxo (so nesta txn) e reaplica a ida
       // LIFO: desfaz servico-linha (20261214100000) e depois fluxo (20261213100000)
       await aplicarArquivo(c, DOWN_SERV);
       await aplicarArquivo(c, DOWN_FLUXO);
       await aplicarArquivo(c, MIG);
-      expect(md5(await def(SIG_EXP))).toBe(MD5_DEPOIS.exp);
+      expect(md5(await def(SIG_EXP5))).toBe(MD5_EXP5_DEPOIS);
       await aplicarArquivo(c, MIG);
       expect(md5(await def(SIG_SUB))).toBe(MD5_DEPOIS.sub);
       await aplicarArquivo(c, DOWN);
       await aplicarArquivo(c, DOWN);
-      expect(md5(await def(SIG_EXP))).toBe(MD5_ANTES.exp);
+      expect(md5(await def(SIG_EXP5))).toBe(MD5_ANTES.exp);
     });
   });
 });

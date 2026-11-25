@@ -13,9 +13,9 @@ const MIG = "supabase/migrations/20261122100000_exportar_dados.sql";
 const MIG_PERM = "supabase/migrations/20261201130000_exportar_dados_permissao.sql"; // portao proprio `exportar_dados` (substitui o da Integracao)
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
 const COL = "QA-EXP";
-const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer)";
+const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer,integer)";
 const SIG_SUB = "public.exportar_subcolecoes(text)";
-const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer)";
+const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
 
 type Linha = Record<string, any>;
 type Ret = { colunas: string[]; total: number; niveis: Record<string, Linha[]> };
@@ -110,7 +110,7 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados — RPC exportar_produtos / ex
       expect(l.map((x) => x.origem)).toEqual(["interno", "revenda", "importado", "interno"]);
       expect(l.find((x) => x.nome === "ZZ Vestido Reprovado")!.ref_sku).toBe(s.refs.reprovado);
       for (const x of l) {
-        expect(Object.keys(x).sort()).toEqual(["nome", "origem", "preco_venda", "ref_sku", "subcolecao"]); // so os pedidos
+        expect(Object.keys(x).filter((k) => !k.startsWith("_")).sort()).toEqual(["nome", "origem", "preco_venda", "ref_sku", "subcolecao"]); // so os pedidos (as chaves reservadas "_" do nivel 1 sao a meta da grade editavel)
         expect(x.subcolecao).toBe("R1");
         expect(x.preco_venda).toBe(159.9); // numero JSON, nao texto
       }
