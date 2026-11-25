@@ -439,3 +439,102 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - CQ, direcionamento, datas"
     });
   });
 });
+
+describe.skipIf(!ehBancoLocal())("exportar_produtos - mascara coerente de custo", () => {
+  const CUSTO = ["preco_custo", "servicos_total", "custo_previsto", "custo_real", "mao_obra_total"];
+  // os 16 campos de fluxo (+ nome e preco_custo, que ja existia): tudo numa chamada so
+  const TODOS = [
+    "nome",
+    "preco_custo",
+    "servicos",
+    "servicos_fornecedores",
+    "servicos_status",
+    "servico_status_geral",
+    "servicos_total",
+    "status_kanban",
+    "lancado",
+    "status_cq",
+    "direcionamento",
+    "data_desenho_tecnico",
+    "data_piloto",
+    "data_aprovacao",
+    "data_lancamento",
+    "custo_previsto",
+    "custo_real",
+    "mao_obra_total",
+  ];
+  // o _core recebe a loja por parametro (recorte nao depende do JWT); so a MASCARA depende de _pode_ver_custos() (JWT do chamador)
+  const core = "select public._exportar_produtos_core($1::uuid, null, null, $2::text[], $3::text[], null) as j";
+  const exporta = async (c: Client): Promise<any[]> => (await um<{ j: any }>(c, core, [TENANT_TESTE, TODOS, ["1"]])).j.niveis["1"];
+  const podeVerCustos = async (c: Client) => (await um<{ ok: boolean }>(c, "select public._pode_ver_custos() as ok")).ok;
+  /** Usuario AUTENTICADO sem nenhum papel/permissao (nao e super admin; nenhuma das 5 permissoes de custo). */
+  const comoUsuarioSemPermissoes = (c: Client) =>
+    c.query("SELECT set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: "00000000-0000-4000-8000-000000000abc", role: "authenticated" }),
+    ]);
+
+  it("sem permissao de custos: os 5 campos de custo null em TODA linha, e os de nao-custo preenchidos - numa so chamada", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const s = Math.random().toString(36).slice(2, 8);
+      // modelo semeado: 1 servico (valor 12, pendente), etapa conhecida e data de lancamento (modelo em SAVEPOINT; filhas fora)
+      await c.query("SAVEPOINT exp_fluxo_t7");
+      const m = (
+        await um<{ id: string }>(
+          c,
+          "INSERT INTO public.modelos (tenant_id, nome, origem, status_desenvolvimento, lancado, data_lancamento) VALUES ($1, $2, 'interno', 'desenho_tecnico', true, '2026-12-09') RETURNING id",
+          [TENANT_TESTE, `ZZ T7 mascara ${s}`],
+        )
+      ).id;
+      await c.query("RELEASE SAVEPOINT exp_fluxo_t7");
+      const cat = (
+        await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [
+          TENANT_TESTE,
+          `T7 ${s}`,
+        ])
+      ).id;
+      await c.query("INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, 12)", [
+        TENANT_TESTE,
+        m,
+        cat,
+      ]);
+
+      // CONTRASTE: quem ve custos (super admin) - os custos APARECEM
+      expect(await podeVerCustos(c)).toBe(true);
+      const com = await exporta(c);
+      const comSeed = com.find((l) => l.nome === `ZZ T7 mascara ${s}`);
+      expect(comSeed.servicos_total).toBe(12);
+      expect(comSeed.mao_obra_total).toBe(12);
+      // ha custo de verdade nos produtos da loja (senao a mascara nao provaria nada)
+      expect(com.some((l) => typeof l.preco_custo === "number")).toBe(true);
+      expect(com.some((l) => typeof l.custo_previsto === "number")).toBe(true);
+
+      // 2 contextos SEM custos: (A) usuario autenticado sem permissoes; (B) sem JWT nenhum
+      const contextos: [string, () => Promise<void>][] = [
+        ["usuario autenticado sem permissoes", async () => void (await comoUsuarioSemPermissoes(c))],
+        ["sem JWT", async () => void (await c.query("SELECT set_config('request.jwt.claims', '', true)"))],
+      ];
+      for (const [nomeCtx, entra] of contextos) {
+        await entra();
+        expect(await podeVerCustos(c), nomeCtx).toBe(false);
+        const sem = await exporta(c);
+        expect(sem.length, nomeCtx).toBe(com.length); // o recorte e o mesmo (nao depende do JWT)
+        for (const l of sem) {
+          for (const k of CUSTO) expect(l[k], `${nomeCtx}: ${k}`).toBeNull();
+        }
+        // os NAO-custo continuam preenchidos no modelo semeado
+        const l = sem.find((x) => x.nome === `ZZ T7 mascara ${s}`);
+        expect(l.servicos, nomeCtx).toBe(`T7 ${s}`);
+        expect(l.servicos_fornecedores, nomeCtx).toBe(`T7 ${s}: —`);
+        expect(l.servicos_status, nomeCtx).toBe(`T7 ${s}: pendente`);
+        expect(l.servico_status_geral, nomeCtx).toBe("pendente");
+        expect(l.status_kanban, nomeCtx).toBe("Desenho Técnico");
+        expect(l.lancado, nomeCtx).toBe("Sim");
+        expect(l.data_lancamento, nomeCtx).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+        expect(l.data_lancamento, nomeCtx).toBe("09/12/2026");
+        // e nos demais produtos da loja tambem ha nao-custo preenchido (a mascara nao zera o resto)
+        expect(sem.some((x) => x.status_kanban !== null), nomeCtx).toBe(true);
+      }
+    });
+  });
+});
