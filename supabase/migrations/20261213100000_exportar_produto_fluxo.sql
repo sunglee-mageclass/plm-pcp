@@ -11,9 +11,9 @@
 --   5. REVOKE/GRANT e pos-condicao (IDOR: _core nao executavel por anon/authenticated) copiados byte a byte da 20261122100000.
 -- MD5 de pg_get_functiondef(public._exportar_produtos_core(uuid,text,text,text[],text[],integer)):
 --   ANTES  = 36501a76de5616cda4a3aa59a0d71a5a   (20261122100000; a 20261201130000 trava nesse mesmo valor)
---   DEPOIS = 619a921c388bd707fdd03365a32acd37
+--   DEPOIS = muda a cada task da frente (Task 1 = 619a921c388bd707fdd03365a32acd37); o valor FINAL e registrado ao fechar a Task 5.
 -- ATENCAO: a 20261201130000 (anterior a esta) recusa se o md5 do _core divergir - por isso esta migration e posterior a ela.
--- Idempotente (guarda aceita o texto de ANTES ou o de DEPOIS). Trava: so catalogo (CREATE OR REPLACE). Nada em auth/storage/realtime.
+-- Idempotente (guarda aceita o texto de ANTES ou o ja desta migration, pelo marcador). Trava: so catalogo (CREATE OR REPLACE). Nada em auth/storage/realtime.
 -- Volta: supabase/rollback/20261213100000_exportar_produto_fluxo_down.sql (devolve o corpo exato da 20261122100000). Banco ANTES do site.
 -- Aplicar fora de transacao de teste: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
@@ -38,9 +38,11 @@ BEGIN
      OR to_regprocedure('public._kanban_status_rows(uuid)') IS NULL THEN
     RAISE EXCEPTION 'exportar_dep: falta uma funcao da qual a exportacao depende' USING ERRCODE = 'P0001';
   END IF;
-  -- o _core vivo tem de ser o de ANTES (20261122100000) ou o de DEPOIS (esta migration): outro texto = alguem mexeu, nao sobrescrever
+  -- o _core vivo tem de ser o de ANTES (20261122100000, md5 fixo) ou ja o desta migration (marcador 'campos de FLUXO' no corpo; o md5
+  -- do DEPOIS muda a cada task da frente, por isso o marcador): outro texto = alguem mexeu, nao sobrescrever
   v_md5 := md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure));
-  IF v_md5 NOT IN ('36501a76de5616cda4a3aa59a0d71a5a', '619a921c388bd707fdd03365a32acd37') THEN
+  IF v_md5 <> '36501a76de5616cda4a3aa59a0d71a5a'
+     AND position('campos de FLUXO' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'exportar_fluxo: _exportar_produtos_core com texto inesperado (md5 %)', v_md5 USING ERRCODE = 'P0001';
   END IF;
 END
@@ -209,6 +211,41 @@ BEGIN
     v_custos := coalesce(public._custo_unitario_modelos_core(v_ids), '{}'::jsonb);
   END IF;
 
+  -- SERVICOS (Task 2; alias 'sm' porque 's' e a variavel record do loop): UMA pre-carga em lote -> {modelo_id: {nomes, fornecedores, status_por, estado, total}} (so com alguma chave
+  -- de servico pedida; 'mao_obra_total' tambem dispara para a Task 3 reaproveitar o total). Linha sem categoria = 'Geral (legado)'.
+  IF v_campos && ARRAY['servicos', 'servicos_fornecedores', 'servicos_status', 'servico_status_geral', 'servicos_total', 'mao_obra_total']::text[]
+     AND cardinality(v_ids) > 0 THEN
+    SELECT coalesce(jsonb_object_agg(x.modelo_id::text, x.obj), '{}'::jsonb) INTO v_servicos
+      FROM (
+        SELECT m.id AS modelo_id, jsonb_build_object(
+          'nomes', (SELECT string_agg(coalesce(ct.nome, 'Geral (legado)'), '; ' ORDER BY coalesce(ct.nome, 'Geral (legado)'))
+                      FROM public.modelo_servico_mo sm
+                      LEFT JOIN public.categorias_terceirizado ct ON ct.id = sm.categoria_terceirizado_id
+                     WHERE sm.modelo_id = m.id),
+          'fornecedores', (SELECT string_agg(coalesce(ct.nome, 'Geral (legado)') || ': ' || coalesce(e.nome_fantasia, '—'), '; '
+                                             ORDER BY coalesce(ct.nome, 'Geral (legado)'))
+                             FROM public.modelo_servico_mo sm
+                             LEFT JOIN public.categorias_terceirizado ct ON ct.id = sm.categoria_terceirizado_id
+                             LEFT JOIN public.empresas e ON e.id = sm.empresa_id AND e.tenant_id = sm.tenant_id
+                            WHERE sm.modelo_id = m.id),
+          'status_por', (SELECT string_agg(coalesce(ct.nome, 'Geral (legado)') || ': ' ||
+                                           CASE WHEN sm.aprovado IS TRUE THEN 'aprovado' WHEN sm.aprovado IS FALSE THEN 'reprovado' ELSE 'pendente' END,
+                                           '; ' ORDER BY coalesce(ct.nome, 'Geral (legado)'))
+                           FROM public.modelo_servico_mo sm
+                           LEFT JOIN public.categorias_terceirizado ct ON ct.id = sm.categoria_terceirizado_id
+                          WHERE sm.modelo_id = m.id),
+          'estado', CASE
+              WHEN NOT EXISTS (SELECT 1 FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id) THEN 'sem_servico'
+              WHEN EXISTS (SELECT 1 FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id AND sm.aprovado = false) THEN 'reprovada'
+              WHEN EXISTS (SELECT 1 FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id AND sm.aprovado IS NULL) THEN 'pendente'
+              ELSE 'aprovada' END,
+          'total', (SELECT sum(sm.valor) FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id)
+        ) AS obj
+          FROM unnest(v_ids) AS u(id)
+          JOIN public.modelos m ON m.id = u.id AND m.tenant_id = _tenant
+      ) x;
+  END IF;
+
   FOR r IN
     SELECT m AS mo, gp.nome::text AS g_nome, cp.nome::text AS c_nome, s1.nome::text AS s1_nome, s2.nome::text AS s2_nome
       FROM unnest(v_ids) WITH ORDINALITY AS u(id, n)
@@ -222,6 +259,7 @@ BEGIN
     v_c := v_custos -> (r.mo).id::text;
     v_custo := CASE WHEN coalesce((v_c ->> 'confirmado')::boolean, false) THEN (v_c ->> 'real')::numeric
                     ELSE (v_c ->> 'previsto')::numeric END;
+    v_sv := v_servicos -> (r.mo).id::text;
     v_titulo_auto := NULL;
     v_preco_auto := NULL;
     IF v_precisa_auto THEN
@@ -261,11 +299,11 @@ BEGIN
         WHEN 'subcategoria1' THEN to_jsonb(nullif(btrim(coalesce(r.s1_nome, '')), ''))
         WHEN 'subcategoria2' THEN to_jsonb(nullif(btrim(coalesce(r.s2_nome, '')), ''))
         -- campos de fluxo: INERTES nesta task (Tasks 2-5 trocam cada NULL pela fonte)
-        WHEN 'servicos' THEN NULL
-        WHEN 'servicos_fornecedores' THEN NULL
-        WHEN 'servicos_status' THEN NULL
-        WHEN 'servico_status_geral' THEN NULL
-        WHEN 'servicos_total' THEN NULL
+        WHEN 'servicos' THEN to_jsonb(nullif(v_sv ->> 'nomes', ''))
+        WHEN 'servicos_fornecedores' THEN to_jsonb(nullif(v_sv ->> 'fornecedores', ''))
+        WHEN 'servicos_status' THEN to_jsonb(nullif(v_sv ->> 'status_por', ''))
+        WHEN 'servico_status_geral' THEN to_jsonb(coalesce(v_sv ->> 'estado', 'sem_servico'))
+        WHEN 'servicos_total' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_sv ->> 'total')::numeric, 2)::numeric) ELSE NULL END
         WHEN 'status_kanban' THEN NULL
         WHEN 'lancado' THEN NULL
         WHEN 'status_cq' THEN NULL

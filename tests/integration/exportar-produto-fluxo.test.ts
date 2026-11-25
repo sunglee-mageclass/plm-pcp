@@ -2,6 +2,7 @@
 // Roda SO na copia local (DDL/migration nunca em producao). As chaves novas entram no catalogo ainda INERTES (null);
 // as Tasks 2-5 preenchem cada WHEN.
 import { describe, it, expect } from "vitest";
+import type { Client } from "pg";
 import { withTx, comoUsuario, semJwt, um, USER_TESTE, TENANT_TESTE, ehBancoLocal } from "./db";
 
 const CHAVES_NOVAS = [
@@ -102,6 +103,118 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - campos de fluxo", () => {
           expect(Object.prototype.hasOwnProperty.call(l, "preco_custo")).toBe(true);
           expect(l.preco_custo).toBeNull();
         }
+      });
+    });
+  });
+});
+
+describe.skipIf(!ehBancoLocal())("exportar_produtos - servicos achatados", () => {
+  const suf = () => Math.random().toString(36).slice(2, 8);
+
+  async function novoModelo(c: Client, nome: string): Promise<string> {
+    // o modelo nasce num SAVEPOINT; as linhas filhas (modelo_servico_mo) entram FORA dele (txn de teste, revertida no fim)
+    await c.query("SAVEPOINT exp_fluxo_modelo");
+    const r = await um<{ id: string }>(
+      c,
+      "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, 'interno') RETURNING id",
+      [TENANT_TESTE, nome],
+    );
+    await c.query("RELEASE SAVEPOINT exp_fluxo_modelo");
+    return r.id;
+  }
+  async function novaCategoria(c: Client, nome: string): Promise<string> {
+    return (
+      await um<{ id: string }>(
+        c,
+        "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id",
+        [TENANT_TESTE, nome],
+      )
+    ).id;
+  }
+  async function novoServico(c: Client, modelo: string, cat: string, valor: number): Promise<string> {
+    return (
+      await um<{ id: string }>(
+        c,
+        "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, $4) RETURNING id",
+        [TENANT_TESTE, modelo, cat, valor],
+      )
+    ).id;
+  }
+
+  it("achata nomes/status e deriva o estado; sem servico => null + sem_servico", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const s = suf();
+      const nomeA = `T2A ${s}`;
+      const nomeB = `T2B ${s}`;
+      const mDois = await novoModelo(c, `ZZ T2 dois servicos ${s}`);
+      await novoModelo(c, `ZZ T2 sem servico ${s}`);
+      const mOk = await novoModelo(c, `ZZ T2 tudo aprovado ${s}`);
+      // cria B antes de A de proposito: a ordem da saida tem de ser por NOME, nao por insercao
+      const catB = await novaCategoria(c, nomeB);
+      const catA = await novaCategoria(c, nomeA);
+      await novoServico(c, mDois, catB, 5.5); // fica pendente (aprovado null)
+      const sA = await novoServico(c, mDois, catA, 10);
+      await c.query("UPDATE public.modelo_servico_mo SET aprovado = true WHERE id = $1", [sA]); // A aprovado, B pendente
+      const sOk = await novoServico(c, mOk, catA, 7);
+      await c.query("UPDATE public.modelo_servico_mo SET aprovado = true WHERE id = $1", [sOk]);
+
+      const campos = ["nome", "servicos", "servicos_fornecedores", "servicos_status", "servico_status_geral", "servicos_total"];
+      const r = await um<{ j: any }>(
+        c,
+        "select exportar_produtos(null, null, $1::text[], $2::text[], null) as j",
+        [campos, ["1"]],
+      );
+      const linhas: any[] = r.j.niveis["1"];
+      const lDois = linhas.find((l) => l.nome === `ZZ T2 dois servicos ${s}`);
+      const lSem = linhas.find((l) => l.nome === `ZZ T2 sem servico ${s}`);
+      const lOk = linhas.find((l) => l.nome === `ZZ T2 tudo aprovado ${s}`);
+      expect(lDois).toBeDefined();
+      expect(lSem).toBeDefined();
+      expect(lOk).toBeDefined();
+
+      // 2 servicos (um aprovado, um pendente): ordem por nome, status por servico, estado pendente
+      expect(lDois.servicos).toBe(`${nomeA}; ${nomeB}`);
+      expect(lDois.servicos_fornecedores).toBe(`${nomeA}: —; ${nomeB}: —`); // sem empresa => travessao
+      expect(lDois.servicos_status).toBe(`${nomeA}: aprovado; ${nomeB}: pendente`);
+      expect(lDois.servico_status_geral).toBe("pendente");
+      // o USER_TESTE (super admin) ve custos: total = soma dos valores como numero JSON
+      expect((await um<{ ok: boolean }>(c, "select public._pode_ver_custos() as ok")).ok).toBe(true);
+      expect(lDois.servicos_total).toBe(15.5);
+
+      // sem servico: textos null e estado sem_servico (total null)
+      expect(lSem.servicos).toBeNull();
+      expect(lSem.servicos_fornecedores).toBeNull();
+      expect(lSem.servicos_status).toBeNull();
+      expect(lSem.servico_status_geral).toBe("sem_servico");
+      expect(lSem.servicos_total).toBeNull();
+
+      // todos aprovados => aprovada
+      expect(lOk.servico_status_geral).toBe("aprovada");
+      expect(lOk.servicos_total).toBe(7);
+    });
+  });
+
+  it("servicos_total e MASCARADO (null) quando _pode_ver_custos() e false (sem JWT)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const s = suf();
+      const m = await novoModelo(c, `ZZ T2 mascara ${s}`);
+      const cat = await novaCategoria(c, `T2M ${s}`);
+      await novoServico(c, m, cat, 12);
+      const campos = ["nome", "servicos", "servicos_total"];
+      const chamar = () =>
+        um<{ j: any }>(
+          c,
+          "select public._exportar_produtos_core($1::uuid, null, null, $2::text[], $3::text[], null) as j",
+          [TENANT_TESTE, campos, ["1"]],
+        );
+      const com = (await chamar()).j.niveis["1"].find((l: any) => l.nome === `ZZ T2 mascara ${s}`);
+      expect(com.servicos_total).toBe(12);
+      await semJwt(c, async () => {
+        const sem = (await chamar()).j.niveis["1"].find((l: any) => l.nome === `ZZ T2 mascara ${s}`);
+        expect(sem.servicos).toBe(`T2M ${s}`); // o nome do servico nao e custo: continua
+        expect(sem.servicos_total).toBeNull(); // o valor e custo: mascarado
       });
     });
   });
