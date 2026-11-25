@@ -1,7 +1,7 @@
 -- ROLLBACK da 20261214100000_exportar_servico_linhas: devolve o corpo EXATO da 20261213100000 (catalogo de 44 chaves, sem as 4
 -- chaves de servico). Assinatura identica; ACL preservada pelo REPLACE (reaplicada abaixo por seguranca).
 -- MD5 de pg_get_functiondef(public._exportar_produtos_core(uuid,text,text,text[],text[],integer)):
---   vivo ANTES do rollback (= DEPOIS da migration, Task 1) = 0b940316375710deac854a279be4ee69
+--   vivo ANTES do rollback (= DEPOIS da migration, estado final da frente) = c83f99a920231d38bb491520cd5dceb3
 --   vivo DEPOIS do rollback                                = cfc482d7dcffb0ed23faa3b0d7baf108
 -- Aplicar: psql -v ON_ERROR_STOP=1 -f <arquivo> (fora de transacao de teste). Site ANTES do banco (o site novo pede as chaves novas).
 SET client_encoding = 'UTF8';
