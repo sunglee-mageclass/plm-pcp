@@ -319,3 +319,123 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - custo e MO", () => {
     });
   });
 });
+
+/** Modelo da Loja Teste criado num SAVEPOINT (filhas entram FORA dele); `extra` = colunas adicionais de modelos. */
+async function criaModelo(c: Client, nome: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const cols = ["tenant_id", "nome", "origem", ...Object.keys(extra)];
+  const vals = [TENANT_TESTE, nome, "interno", ...Object.values(extra)];
+  await c.query("SAVEPOINT exp_fluxo_m45");
+  const r = await um<{ id: string }>(
+    c,
+    `INSERT INTO public.modelos (${cols.join(", ")}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING id`,
+    vals,
+  );
+  await c.query("RELEASE SAVEPOINT exp_fluxo_m45");
+  return r.id;
+}
+const sufixo = () => Math.random().toString(36).slice(2, 8);
+
+describe.skipIf(!ehBancoLocal())("exportar_produtos - etapa kanban + lancado", () => {
+  it("status_kanban traduz a chave pelo board da loja (senao initcap da chave); lancado vira Sim/Nao", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const s = sufixo();
+      // board da loja = fonte do rotulo esperado
+      const board = (await c.query("select key, lbl from public._kanban_status_rows($1::uuid)", [TENANT_TESTE])).rows as { key: string; lbl: string }[];
+      const lbl = (k: string) => board.find((b) => b.key === k)?.lbl;
+      expect(lbl("desenho_tecnico")).toBe("Desenho Técnico"); // chave do board com acento: prova que o rotulo vem do BOARD
+      expect(lbl("em_modelagem")).toBeDefined();
+      expect(board.find((b) => b.key === "zz_etapa_nova")).toBeUndefined();
+
+      await criaModelo(c, `ZZ T4 board ${s}`, { status_desenvolvimento: "desenho_tecnico", lancado: true });
+      await criaModelo(c, `ZZ T4 modelagem ${s}`, { status_desenvolvimento: "em_modelagem", lancado: false });
+      await criaModelo(c, `ZZ T4 fora ${s}`, { status_desenvolvimento: "zz_etapa_nova", lancado: false });
+      await criaModelo(c, `ZZ T4 sem ${s}`, { lancado: false });
+
+      const r = await um<{ j: any }>(c, "select exportar_produtos(null, null, $1::text[], $2::text[], null) as j", [
+        ["nome", "status_kanban", "lancado"],
+        ["1"],
+      ]);
+      expect(r.j.colunas).toEqual(["nome", "status_kanban", "lancado"]);
+      const linhas: any[] = r.j.niveis["1"];
+      const f = (n: string) => linhas.find((l) => l.nome === `ZZ T4 ${n} ${s}`);
+
+      expect(f("board").status_kanban).toBe("Desenho Técnico"); // rotulo do board (nao o initcap "Desenho Tecnico")
+      expect(f("board").lancado).toBe("Sim");
+      expect(f("modelagem").status_kanban).toBe(lbl("em_modelagem"));
+      expect(f("modelagem").lancado).toBe("Não");
+      expect(f("fora").status_kanban).toBe("Zz Etapa Nova"); // chave fora do board: initcap com _ virando espaco
+      expect(f("sem").status_kanban).toBeNull(); // sem etapa: vazio honesto
+      expect(f("sem").lancado).toBe("Não");
+    });
+  });
+});
+
+describe.skipIf(!ehBancoLocal())("exportar_produtos - CQ, direcionamento, datas", () => {
+  it("status_cq/direcionamento/datas vem do cad+CQ+modelo; sem cad/data => null sem quebrar", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const s = sufixo();
+      const mCom = await criaModelo(c, `ZZ T5 completo ${s}`, {
+        data_desenho_tecnico: "2026-03-05",
+        data_piloto1: "2026-04-06",
+        data_aprovacao: "2026-05-07",
+        data_lancamento: "2026-12-09",
+      });
+      const mSemAcab = await criaModelo(c, `ZZ T5 sem acabamento ${s}`);
+      const mSemCq = await criaModelo(c, `ZZ T5 cad sem cq ${s}`);
+      await criaModelo(c, `ZZ T5 nada ${s}`);
+
+      const cadCom = (
+        await um<{ id: string }>(
+          c,
+          "INSERT INTO public.cad (tenant_id, modelo_id, direcionamento_status) VALUES ($1, $2, 'separado') RETURNING id",
+          [TENANT_TESTE, mCom],
+        )
+      ).id;
+      await c.query("INSERT INTO public.controle_qualidade (tenant_id, cad_id, status, status_pos) VALUES ($1, $2, 'confirmado', 'pendente')", [
+        TENANT_TESTE,
+        cadCom,
+      ]);
+      const cadSa = (
+        await um<{ id: string }>(
+          c,
+          "INSERT INTO public.cad (tenant_id, modelo_id, sem_acabamento) VALUES ($1, $2, true) RETURNING id",
+          [TENANT_TESTE, mSemAcab],
+        )
+      ).id;
+      await c.query("INSERT INTO public.controle_qualidade (tenant_id, cad_id, status) VALUES ($1, $2, 'pendente')", [TENANT_TESTE, cadSa]);
+      await c.query("INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2)", [TENANT_TESTE, mSemCq]);
+
+      const campos = ["nome", "status_cq", "direcionamento", "data_desenho_tecnico", "data_piloto", "data_aprovacao", "data_lancamento"];
+      const r = await um<{ j: any }>(c, "select exportar_produtos(null, null, $1::text[], $2::text[], null) as j", [campos, ["1"]]);
+      expect(r.j.colunas).toEqual(campos);
+      const linhas: any[] = r.j.niveis["1"];
+      const f = (n: string) => linhas.find((l) => l.nome === `ZZ T5 ${n} ${s}`);
+
+      // completo: CQ pre confirmado / pos pendente; direcionamento gravado; 4 datas em dd/mm/aaaa
+      expect(f("completo")).toMatchObject({
+        status_cq: "Pré: confirmado; Pós: pendente",
+        direcionamento: "separado",
+        data_desenho_tecnico: "05/03/2026",
+        data_piloto: "06/04/2026",
+        data_aprovacao: "07/05/2026",
+        data_lancamento: "09/12/2026",
+      });
+      // sem acabamento: nao ha Pos
+      expect(f("sem acabamento").status_cq).toBe("Pré: pendente; sem acabamento");
+      expect(f("sem acabamento").direcionamento).toBe("pendente"); // default do cad
+      // cad sem linha de CQ: pendente nos dois
+      expect(f("cad sem cq").status_cq).toBe("Pré: pendente; Pós: pendente");
+      // sem cad e sem datas: tudo null (nao quebra)
+      expect(f("nada")).toMatchObject({
+        status_cq: null,
+        direcionamento: null,
+        data_desenho_tecnico: null,
+        data_piloto: null,
+        data_aprovacao: null,
+        data_lancamento: null,
+      });
+    });
+  });
+});

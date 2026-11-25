@@ -2,8 +2,9 @@
 -- (assinatura IDENTICA; wrapper exportar_produtos e exportar_subcolecoes INTOCADOS). Spec/plano: .superpowers/sdd/2026-11-25-exportar-produto-fluxo/.
 --   1. v_catalogo += 16 chaves de fluxo (depois das 28 atuais): servicos, servicos_fornecedores, servicos_status,
 --      servico_status_geral, servicos_total, status_kanban, lancado, status_cq, direcionamento, data_desenho_tecnico, data_piloto,
---      data_aprovacao, data_lancamento, custo_previsto, custo_real, mao_obra_total. Nesta task os WHENs sao INERTES (null);
---      as Tasks 2-5 preenchem cada um. Ja no catalogo para o anti-drift (front x banco).
+--      data_aprovacao, data_lancamento, custo_previsto, custo_real, mao_obra_total. Todos com WHEN real (Tasks 2-5):
+--      servicos* (pre-carga em lote v_servicos), custo_previsto/custo_real/mao_obra_total (mascarados), status_kanban (board da loja),
+--      lancado, status_cq/direcionamento (pre-carga v_fluxo via cad+controle_qualidade) e as 4 datas (dd/mm/aaaa).
 --   2. preco_custo passa a ser MASCARADO por public._pode_ver_custos() (avaliado 1x no inicio do _core; o _core e DEFINER,
 --      a decisao vem do JWT do chamador): sem permissao de custos a coluna sai null em toda linha. (Antes: "sem mascara".)
 --   3. DECLARE ganha v_pode_custo + os buffers das proximas tasks (v_servicos, v_mo, v_sv, v_fl, v_fluxo) para nao reeditar.
@@ -11,7 +12,7 @@
 --   5. REVOKE/GRANT e pos-condicao (IDOR: _core nao executavel por anon/authenticated) copiados byte a byte da 20261122100000.
 -- MD5 de pg_get_functiondef(public._exportar_produtos_core(uuid,text,text,text[],text[],integer)):
 --   ANTES  = 36501a76de5616cda4a3aa59a0d71a5a   (20261122100000; a 20261201130000 trava nesse mesmo valor)
---   DEPOIS = muda a cada task da frente (Task 1 = 619a921c388bd707fdd03365a32acd37); o valor FINAL e registrado ao fechar a Task 5.
+--   DEPOIS = 63dd60914e4c212d8bb6ad21fdee04bf (FINAL, fechamento da Task 5; a guarda abaixo usa o marcador 'campos de FLUXO', nao este md5)
 -- ATENCAO: a 20261201130000 (anterior a esta) recusa se o md5 do _core divergir - por isso esta migration e posterior a ela.
 -- Idempotente (guarda aceita o texto de ANTES ou o ja desta migration, pelo marcador). Trava: so catalogo (CREATE OR REPLACE). Nada em auth/storage/realtime.
 -- Volta: supabase/rollback/20261213100000_exportar_produto_fluxo_down.sql (devolve o corpo exato da 20261122100000). Banco ANTES do site.
@@ -60,7 +61,7 @@ DECLARE
     'peso', 'ncm', 'titulo', 'descricao', 'keywords', 'metatag', 'comprimento', 'largura', 'altura', 'foto', 'colecao',
     'categoria_tecido', 'linha', 'subcolecao', 'origem', 'grupo', 'categoria', 'subcategoria1', 'subcategoria2',
     'cor_base', 'cor_apelido', 'tamanho',
-    -- campos de FLUXO (Tasks 2-5 preenchem; nesta task os WHENs sao inertes = null)
+    -- campos de FLUXO (16 chaves; cada uma com WHEN proprio no CASE do pai) - NAO remover este marcador: a guarda da migration o usa
     'servicos', 'servicos_fornecedores', 'servicos_status', 'servico_status_geral', 'servicos_total', 'status_kanban', 'lancado', 'status_cq',
     'direcionamento', 'data_desenho_tecnico', 'data_piloto', 'data_aprovacao', 'data_lancamento', 'custo_previsto', 'custo_real', 'mao_obra_total'];
   v_ruim text;
@@ -246,6 +247,24 @@ BEGIN
       ) x;
   END IF;
 
+  -- CQ + DIRECIONAMENTO (Task 5): UMA pre-carga em lote -> {modelo_id: {cq, dir}} a partir do cad do modelo (+ controle_qualidade).
+  -- cad/controle_qualidade nao tem UNIQUE por modelo/cad: com mais de um, vale o cad MAIS RECENTE e o CQ mais recente (determinístico).
+  -- Sem CQ gravado = 'pendente' nos dois lados; cad sem acabamento nao tem etapa Pos.
+  IF v_campos && ARRAY['status_cq', 'direcionamento']::text[] AND cardinality(v_ids) > 0 THEN
+    SELECT coalesce(jsonb_object_agg(cd.modelo_id::text, jsonb_build_object(
+             'cq', CASE WHEN cd.sem_acabamento THEN 'Pré: ' || coalesce(cd.status, 'pendente') || '; sem acabamento'
+                        ELSE 'Pré: ' || coalesce(cd.status, 'pendente') || '; Pós: ' || coalesce(cd.status_pos, 'pendente') END,
+             'dir', nullif(cd.direcionamento_status, ''))), '{}'::jsonb)
+      INTO v_fluxo
+      FROM (
+        SELECT DISTINCT ON (cad.modelo_id) cad.modelo_id, cad.sem_acabamento, cad.direcionamento_status, cq.status, cq.status_pos
+          FROM unnest(v_ids) AS u(id)
+          JOIN public.cad cad ON cad.modelo_id = u.id AND cad.tenant_id = _tenant
+          LEFT JOIN public.controle_qualidade cq ON cq.cad_id = cad.id
+         ORDER BY cad.modelo_id, cad.created_at DESC NULLS LAST, cad.id DESC, cq.created_at DESC NULLS LAST, cq.id DESC
+      ) cd;
+  END IF;
+
   FOR r IN
     SELECT m AS mo, gp.nome::text AS g_nome, cp.nome::text AS c_nome, s1.nome::text AS s1_nome, s2.nome::text AS s2_nome
       FROM unnest(v_ids) WITH ORDINALITY AS u(id, n)
@@ -260,6 +279,7 @@ BEGIN
     v_custo := CASE WHEN coalesce((v_c ->> 'confirmado')::boolean, false) THEN (v_c ->> 'real')::numeric
                     ELSE (v_c ->> 'previsto')::numeric END;
     v_sv := v_servicos -> (r.mo).id::text;
+    v_fl := v_fluxo -> (r.mo).id::text;
     v_titulo_auto := NULL;
     v_preco_auto := NULL;
     IF v_precisa_auto THEN
@@ -298,20 +318,26 @@ BEGIN
         WHEN 'categoria' THEN to_jsonb(nullif(btrim(coalesce(r.c_nome, '')), ''))
         WHEN 'subcategoria1' THEN to_jsonb(nullif(btrim(coalesce(r.s1_nome, '')), ''))
         WHEN 'subcategoria2' THEN to_jsonb(nullif(btrim(coalesce(r.s2_nome, '')), ''))
-        -- campos de fluxo: INERTES nesta task (Tasks 2-5 trocam cada NULL pela fonte)
+        -- campos de fluxo: servicos/MO vem da pre-carga v_servicos; custo previsto/real de v_custos; CQ/direcionamento de v_fluxo
         WHEN 'servicos' THEN to_jsonb(nullif(v_sv ->> 'nomes', ''))
         WHEN 'servicos_fornecedores' THEN to_jsonb(nullif(v_sv ->> 'fornecedores', ''))
         WHEN 'servicos_status' THEN to_jsonb(nullif(v_sv ->> 'status_por', ''))
         WHEN 'servico_status_geral' THEN to_jsonb(coalesce(v_sv ->> 'estado', 'sem_servico'))
         WHEN 'servicos_total' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_sv ->> 'total')::numeric, 2)::numeric) ELSE NULL END
-        WHEN 'status_kanban' THEN NULL
-        WHEN 'lancado' THEN NULL
-        WHEN 'status_cq' THEN NULL
-        WHEN 'direcionamento' THEN NULL
-        WHEN 'data_desenho_tecnico' THEN NULL
-        WHEN 'data_piloto' THEN NULL
-        WHEN 'data_aprovacao' THEN NULL
-        WHEN 'data_lancamento' THEN NULL
+        -- etapa do kanban: rotulo do board da loja (chave fora do board = initcap da chave); sem etapa = vazio
+        WHEN 'status_kanban' THEN to_jsonb(
+          CASE WHEN nullif(btrim(coalesce((r.mo).status_desenvolvimento, '')), '') IS NULL THEN NULL
+               ELSE coalesce(
+                 (SELECT k.lbl FROM public._kanban_status_rows(_tenant) k WHERE k.key = btrim((r.mo).status_desenvolvimento) LIMIT 1),
+                 initcap(replace(btrim((r.mo).status_desenvolvimento), '_', ' '))) END)
+        WHEN 'lancado' THEN to_jsonb(CASE WHEN (r.mo).lancado IS TRUE THEN 'Sim' ELSE 'Não' END)
+        WHEN 'status_cq' THEN to_jsonb(v_fl ->> 'cq')
+        WHEN 'direcionamento' THEN to_jsonb(v_fl ->> 'dir')
+        -- datas do fluxo em dd/mm/aaaa (to_char de date null = null: vazio honesto)
+        WHEN 'data_desenho_tecnico' THEN to_jsonb(to_char((r.mo).data_desenho_tecnico, 'DD/MM/YYYY'))
+        WHEN 'data_piloto' THEN to_jsonb(to_char((r.mo).data_piloto1, 'DD/MM/YYYY'))
+        WHEN 'data_aprovacao' THEN to_jsonb(to_char((r.mo).data_aprovacao, 'DD/MM/YYYY'))
+        WHEN 'data_lancamento' THEN to_jsonb(to_char((r.mo).data_lancamento, 'DD/MM/YYYY'))
         WHEN 'custo_previsto' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_c ->> 'previsto')::numeric, 2)::numeric) ELSE NULL END
         WHEN 'custo_real' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_c ->> 'real')::numeric, 2)::numeric) ELSE NULL END
         WHEN 'mao_obra_total' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_sv ->> 'total')::numeric, 2)::numeric) ELSE NULL END
