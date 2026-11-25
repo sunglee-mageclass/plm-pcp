@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // [Relatório composto T9] RelatoriosTab vira editor de DOCUMENTO.
 //  (A) funções PURAS de `documento-editor` (plano de geração, executar em sequência + época, salvar, filtros globais × por bloco, desatualizados);
-//  (B) RENDER real (react-dom/client + happy-dom, supabase mockado): "Adicionar ao relatório" anexa · Salvar envia `_config` com `blocos`
+//  (B) RENDER real (react-dom/client + happy-dom, supabase mockado): "Adicionar ao documento" anexa · Salvar envia `_config` com `blocos`
 //      · "Gerar relatório todo" chama `relatorio_executar` 1× por bloco · filtro GLOBAL desatualiza os herdeiros, filtro "só este bloco" só ele.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act, useSyncExternalStore } from "react";
@@ -286,14 +286,16 @@ async function montar() {
 }
 
 describe("[T9 B] RelatoriosTab como documento", () => {
-  it("começa com 1 bloco e o botão 'Adicionar ao relatório' anexa o 2º (que passa a ser o em edição)", async () => {
+  it("começa com 1 bloco e o botão 'Adicionar ao documento' anexa o 2º (que passa a ser o em edição)", async () => {
     await montar();
     expect(porAria("Editar Bloco 1")).toBeTruthy();
     expect(porAria("Editar Bloco 2")).toBeUndefined();
     expect(botao("Gerar relatório todo")).toBeUndefined(); // 1 bloco: "Gerar relatório" já é o todo
-    const add = botao("Adicionar ao relatório");
+    const add = botao("Adicionar ao documento");
     expect(add).toBeTruthy();
+    expect(document.body.textContent).toContain("Este relatório tem 1 bloco.");
     await clicar(add);
+    expect(document.body.textContent).not.toContain("Este relatório tem 1 bloco.");
     expect(porAria("Editar Bloco 2")).toBeTruthy();
     expect(document.body.textContent).toContain("Editando: Bloco 2");
     expect(botao("Gerar relatório todo")).toBeTruthy();
@@ -301,7 +303,7 @@ describe("[T9 B] RelatoriosTab como documento", () => {
 
   it("Salvar envia `_config` com o envelope do documento (`blocos`)", async () => {
     await montar();
-    await clicar(botao("Adicionar ao relatório"));
+    await clicar(botao("Adicionar ao documento"));
     await clicar(botaoExato("Salvar"));
     const nome = document.querySelector("#rel-nome") as HTMLInputElement;
     expect(nome).toBeTruthy();
@@ -323,8 +325,8 @@ describe("[T9 B] RelatoriosTab como documento", () => {
 
   it("'Gerar relatório todo' chama relatorio_executar 1× por bloco, com a config de UM bloco (nunca o documento)", async () => {
     await montar();
-    await clicar(botao("Adicionar ao relatório"));
-    await clicar(botao("Adicionar ao relatório"));
+    await clicar(botao("Adicionar ao documento"));
+    await clicar(botao("Adicionar ao documento"));
     rpcMock.mockClear();
     await clicar(botao("Gerar relatório todo"));
     const c = chamadas("relatorio_executar");
@@ -339,7 +341,7 @@ describe("[T9 B] RelatoriosTab como documento", () => {
 
   it("'Gerar este bloco' gera só o bloco em edição (1 chamada)", async () => {
     await montar();
-    await clicar(botao("Adicionar ao relatório"));
+    await clicar(botao("Adicionar ao documento"));
     rpcMock.mockClear();
     await clicar(botao("Gerar este bloco"));
     expect(chamadas("relatorio_executar")).toHaveLength(1);
@@ -347,7 +349,7 @@ describe("[T9 B] RelatoriosTab como documento", () => {
 
   it("filtro GLOBAL marca os blocos como desatualizados; 'Filtrar só este bloco' marca só o dele", async () => {
     await montar();
-    await clicar(botao("Adicionar ao relatório")); // 2 blocos, o 2º em edição
+    await clicar(botao("Adicionar ao documento")); // 2 blocos, o 2º em edição
     await clicar(botao("Gerar relatório todo"));
     const badges = () => document.querySelectorAll("ul li .border-warning").length;
     expect(badges()).toBe(0);

@@ -1,7 +1,7 @@
 // Tabela em ÁRVORE do resultado: 1 coluna por eixo (o rótulo do nó aparece na coluna do SEU nível) + 1 por medida, com % do pai.
 // Lê SEMPRE `resultado.config` (a config usada na geração). Desktop = tabela; mobile = lista indentada por nível.
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DIM_BY_KEY, MEDIDA_BY_KEY, type MedidaKey } from "@/lib/relatorio/catalogo";
@@ -68,8 +68,11 @@ export function ResultadoArvore({ resultado, nos, isMobile }: { resultado: Resul
   const temFilhos = ids.length > 0;
   const clicar = (col: "rotulo" | MedidaKey) =>
     setOrdem((o) => (!o || o.col !== col ? { col, desc: col !== "rotulo" } : o.desc === (col !== "rotulo") ? { col, desc: col === "rotulo" } : null));
+  // Toda coluna ordenável mostra uma seta: NEUTRA esmaecida ("clicável") e, na ativa, a seta sólida do sentido.
   const seta = (col: "rotulo" | MedidaKey) =>
-    ordem?.col === col ? (ordem.desc ? <ArrowDown className="size-3" aria-hidden /> : <ArrowUp className="size-3" aria-hidden />) : null;
+    ordem?.col === col
+      ? (ordem.desc ? <ArrowDown className="size-3 text-foreground opacity-100" aria-hidden /> : <ArrowUp className="size-3 text-foreground opacity-100" aria-hidden />)
+      : <ArrowUpDown className="size-3 text-muted-foreground opacity-40" aria-hidden />;
   const ariaSort = (col: "rotulo" | MedidaKey) => (ordem?.col === col ? (ordem.desc ? "descending" : "ascending") : "none") as "ascending" | "descending" | "none";
 
   const rotuloEixo = (i: number) => DIM_BY_KEY[eixos[i]]?.rotulo ?? eixos[i];

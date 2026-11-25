@@ -4,7 +4,7 @@
 // `@/lib/relatorio/documento-editor`. Spec: docs/superpowers/specs/2026-11-24-relatorio-personalizavel-design.md §8.
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, ListPlus, Loader2, Play, PlayCircle, Save } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, ListPlus, Loader2, Play, PlayCircle, Save } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -278,81 +278,98 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
             </p>
           )}
 
-          <div className="grid gap-1.5 md:max-w-md">
-            <Label htmlFor="rel-doc-titulo" className="text-xs">Título do relatório (aparece na impressão)</Label>
-            <Input id="rel-doc-titulo" value={documento.titulo} maxLength={120} placeholder="Relatório" className="max-md:h-11"
-              onChange={(e) => setDocumento((d) => ({ ...d, titulo: e.target.value }))} />
-          </div>
+          {/* 2 painéis (lg+): "Montar um bloco" | botão central | "Documento". Abaixo de lg empilha: Montar → Adicionar → Documento. */}
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-start">
+            <Card aria-label="Montar um bloco">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Montar um bloco</CardTitle>
+                <p className="text-sm font-medium">
+                  Editando: <span className="text-primary">{rotuloDoBloco(documento, idAtual)}</span>
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <BarraPeriodoFiltros config={alvoDeFiltros(documento, idAtual)} onPeriodo={setPeriodo} onFiltros={setFiltros} isMobile={isMobile} carregar={carga}
+                  onCarregado={(id) => setCarga((c) => (c?.id === id ? null : c))} escopo={escopo} onEscopo={setEscopo} />
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Blocos do relatório <span className="font-normal text-muted-foreground">({documento.blocos.length}/{MAX_BLOCOS})</span></CardTitle>
-            </CardHeader>
-            <CardContent>
-              <BlocosDoDocumento
-                documento={documento} resultados={resultadosPorBloco} desatualizados={desatualizados}
-                onReordenar={(blocos) => setDocumento((d) => ({ ...d, blocos }))}
-                onEditar={(id) => focar(documento, id)}
-                onDuplicar={duplicar}
-                onRemover={remover}
-                onRenomear={(id, titulo) => setDocumento((d) => renomearBloco(d, id, titulo))}
-              />
-            </CardContent>
-          </Card>
+                {isMobile ? (
+                  <Accordion type="multiple" defaultValue={["eixos", "medidas"]} className="rounded-md border px-3">
+                    {secoes.map((s) => (
+                      <AccordionItem key={s.id} value={s.id}>
+                        <AccordionTrigger className="min-h-11 text-sm font-semibold">{s.titulo}</AccordionTrigger>
+                        <AccordionContent>{s.conteudo}</AccordionContent>
+                      </AccordionItem>
+                    ))}
+                  </Accordion>
+                ) : (
+                  <div className="space-y-3">
+                    {secoes.map((s) => (
+                      <section key={s.id} className="space-y-2 rounded-md border p-3">
+                        <h4 className="text-sm font-semibold">{s.titulo}</h4>
+                        {s.conteudo}
+                      </section>
+                    ))}
+                  </div>
+                )}
 
-          <p className="text-sm font-medium">
-            Editando: <span className="text-primary">{rotuloDoBloco(documento, idAtual)}</span>
-          </p>
-          <BarraPeriodoFiltros config={alvoDeFiltros(documento, idAtual)} onPeriodo={setPeriodo} onFiltros={setFiltros} isMobile={isMobile} carregar={carga}
-            onCarregado={(id) => setCarga((c) => (c?.id === id ? null : c))} escopo={escopo} onEscopo={setEscopo} />
+                <div className={cn("flex flex-wrap items-center gap-3", isMobile && "flex-col items-stretch")}>
+                  {/* Com 1 bloco só, "Gerar relatório" já é o relatório todo; com vários, o botão gera o bloco em edição e há o "todo" no painel do documento. */}
+                  <Button type="button" variant="secondary" onClick={aoGerar} disabled={gerando} className={btn}>
+                    {gerando ? <Loader2 className="animate-spin" /> : <Play />}
+                    {rotuloGerar ?? (variosBlocos ? "Gerar este bloco" : "Gerar relatório")}
+                  </Button>
+                </div>
+                {resultadosPorBloco.size === 0 && (
+                  <p className="text-xs text-muted-foreground">Cada bloco vira um gráfico e uma tabela no relatório.</p>
+                )}
+              </CardContent>
+            </Card>
 
-          {isMobile ? (
-            <Accordion type="multiple" defaultValue={["eixos", "medidas"]} className="rounded-md border px-3">
-              {secoes.map((s) => (
-                <AccordionItem key={s.id} value={s.id}>
-                  <AccordionTrigger className="min-h-11 text-sm font-semibold">{s.titulo}</AccordionTrigger>
-                  <AccordionContent>{s.conteudo}</AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-4">
-                {[secoes[0], secoes[2]].map((s) => (
-                  <Card key={s.id}>
-                    <CardHeader className="pb-3"><CardTitle className="text-base">{s.titulo}</CardTitle></CardHeader>
-                    <CardContent>{s.conteudo}</CardContent>
-                  </Card>
-                ))}
-              </div>
-              <Card>
-                <CardHeader className="pb-3"><CardTitle className="text-base">{secoes[1].titulo}</CardTitle></CardHeader>
-                <CardContent>{secoes[1].conteudo}</CardContent>
-              </Card>
-            </div>
-          )}
-
-          <div className={cn("flex flex-wrap items-center gap-3", isMobile && "flex-col items-stretch")}>
-            {/* Com 1 bloco só, "Gerar relatório" já é o relatório todo; com vários, o botão gera o bloco em edição e há o "todo". */}
-            <Button type="button" onClick={aoGerar} disabled={gerando} className={btn}>
-              {gerando ? <Loader2 className="animate-spin" /> : <Play />}
-              {rotuloGerar ?? (variosBlocos ? "Gerar este bloco" : "Gerar relatório")}
-            </Button>
-            {variosBlocos && (
-              <Button type="button" variant="secondary" onClick={aoGerarTudo} disabled={gerando} className={btn}>
-                <PlayCircle /> Gerar relatório todo
+            {/* Botão central: leva o que está montado para o documento (vertical no desktop; largura total entre os painéis no mobile). */}
+            <div className="flex lg:min-h-full lg:w-40 lg:items-center lg:self-stretch">
+              <Button type="button" onClick={adicionar} disabled={documento.blocos.length >= MAX_BLOCOS}
+                className={cn("w-full max-lg:min-h-11 lg:h-auto lg:flex-col lg:whitespace-normal lg:px-3 lg:py-3 lg:text-center")}>
+                <ListPlus /> Adicionar ao documento
+                <ArrowRight className="max-lg:hidden" aria-hidden /><ArrowDown className="lg:hidden" aria-hidden />
               </Button>
-            )}
-            <Button type="button" variant="outline" onClick={adicionar} disabled={documento.blocos.length >= MAX_BLOCOS} className={btn}>
-              <ListPlus /> Adicionar ao relatório
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setSalvarAberto(true)} className={btn}>
-              <Save /> Salvar
-            </Button>
-            {/* Imprimir/Baixar operam sobre os blocos JÁ gerados, na ordem do documento (desabilitados enquanto não há). */}
-            <DocumentoAcoes documento={documento} resultados={resultadosPorBloco} isMobile={isMobile} />
-            {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
+            </div>
+
+            <Card aria-label="Documento">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Documento <span className="font-normal text-muted-foreground">({documento.blocos.length}/{MAX_BLOCOS})</span></CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="rel-doc-titulo" className="text-xs">Título do relatório (aparece na impressão)</Label>
+                  <Input id="rel-doc-titulo" value={documento.titulo} maxLength={120} placeholder="Relatório" className="max-md:h-11"
+                    onChange={(e) => setDocumento((d) => ({ ...d, titulo: e.target.value }))} />
+                </div>
+                {!variosBlocos && (
+                  <p className="text-xs text-muted-foreground">Este relatório tem 1 bloco. Monte outro cruzamento e clique em Adicionar ao documento.</p>
+                )}
+                <BlocosDoDocumento
+                  documento={documento} resultados={resultadosPorBloco} desatualizados={desatualizados}
+                  onReordenar={(blocos) => setDocumento((d) => ({ ...d, blocos }))}
+                  onEditar={(id) => focar(documento, id)}
+                  onDuplicar={duplicar}
+                  onRemover={remover}
+                  onRenomear={(id, titulo) => setDocumento((d) => renomearBloco(d, id, titulo))}
+                />
+                <div className={cn("flex flex-wrap items-center gap-3", isMobile && "flex-col items-stretch")}>
+                  {variosBlocos && (
+                    <Button type="button" variant="outline" onClick={aoGerarTudo} disabled={gerando} className={btn}>
+                      <PlayCircle /> Gerar relatório todo
+                    </Button>
+                  )}
+                  <Button type="button" variant="outline" onClick={() => setSalvarAberto(true)} className={btn}>
+                    <Save /> Salvar
+                  </Button>
+                  {/* Imprimir/Baixar operam sobre os blocos JÁ gerados, na ordem do documento (desabilitados enquanto não há). */}
+                  <DocumentoAcoes documento={documento} resultados={resultadosPorBloco} isMobile={isMobile} />
+                </div>
+              </CardContent>
+            </Card>
           </div>
+          {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
 
           {documento.blocos.some((b) => resultadosPorBloco.has(b.id)) && (
             <section className="space-y-6" aria-live="polite" aria-label="Resultado do relatório">
