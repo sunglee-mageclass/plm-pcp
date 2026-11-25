@@ -28,6 +28,61 @@ describe("montarItens", () => {
   });
 });
 
+// Lista fechada da RPC `exportar_salvar_produtos` (v_chaves_ok em 20261215110000_exportar_salvar_produtos.sql).
+const CHAVES_ACEITAS_RPC = new Set([
+  "nome", "preco_venda", "preco_atacado", "preco_anterior", "peso_kg", "ncm", "titulo_pagina", "descricao_produto",
+  "comprimento_cm", "largura_cm", "altura_cm", "subcolecao", "categoria_principal_id", "subcategoria1_id",
+  "subcategoria2_id", "colecao", "colecao_id", "linha_id",
+]);
+
+describe("montarItens — chave de leitura → chave de escrita", () => {
+  it("peso/comprimento/largura/altura/titulo/descricao viram a coluna de escrita, com o valor intacto", () => {
+    const sujas = new Map<string, Record<string, unknown>>([
+      ["a", { peso: "0,35", comprimento: "40", largura: "30", altura: "5", titulo: "Vestido | Loja", descricao: "Texto longo" }],
+    ]);
+    const [item] = montarItens(sujas, new Map([["a", { rev: 1 }]]));
+    expect(item.campos).toEqual({
+      peso_kg: "0,35",
+      comprimento_cm: "40",
+      largura_cm: "30",
+      altura_cm: "5",
+      titulo_pagina: "Vestido | Loja",
+      descricao_produto: "Texto longo",
+    });
+    expect(item.campos).not.toHaveProperty("peso");
+    expect(item.campos).not.toHaveProperty("titulo");
+    expect(item.campos).not.toHaveProperty("descricao");
+  });
+  it("chaves já de escrita (taxonomia *_id, nome, preços, ncm, subcolecao) passam por identidade", () => {
+    const campos = {
+      categoria_principal_id: "cat-1",
+      subcategoria1_id: "s1",
+      subcategoria2_id: "s2",
+      colecao_id: "col",
+      linha_id: "lin",
+      nome: "Vestido",
+      preco_venda: "10,00",
+      preco_atacado: "8,00",
+      preco_anterior: "12,00",
+      ncm: "6104",
+      subcolecao: "Verão",
+    };
+    const [item] = montarItens(new Map([["a", { ...campos }]]), new Map());
+    expect(item.campos).toEqual(campos);
+  });
+  it("toda chave emitida (leitura editável + escrita) pertence à lista fechada da RPC", () => {
+    const leitura = ["nome", "preco_venda", "preco_atacado", "preco_anterior", "peso", "comprimento", "largura", "altura", "ncm",
+      "titulo", "descricao", "subcolecao"];
+    const taxonomia = ["categoria_principal_id", "subcategoria1_id", "subcategoria2_id", "colecao_id", "linha_id"];
+    const campos: Record<string, unknown> = {};
+    for (const k of [...leitura, ...taxonomia]) campos[k] = "x";
+    const [item] = montarItens(new Map([["a", campos]]), new Map());
+    const emitidas = Object.keys(item.campos);
+    expect(emitidas).toHaveLength(leitura.length + taxonomia.length);
+    for (const k of emitidas) expect(CHAVES_ACEITAS_RPC.has(k), `chave ${k} fora da lista da RPC`).toBe(true);
+  });
+});
+
 describe("textoResultadoExport", () => {
   it("2 salvos + 1 conflito", () => {
     expect(textoResultadoExport({ salvos: 2, conflito: 1, erro: 0 })).toBe("2 salvos, 1 com conflito");

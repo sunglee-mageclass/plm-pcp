@@ -8,6 +8,23 @@ export type EscopoExport = "produto" | "variante" | "servico" | "derivado";
 export type EntradaExport = "texto" | "money" | "dropdown";
 export type EditavelExport = { key: string; escopo: EscopoExport; editavel: boolean; entrada: EntradaExport };
 
+/**
+ * Chave de LEITURA (coluna da prévia / `CAMPOS_EXPORT`) → chave de ESCRITA (coluna de `modelos` aceita pela lista fechada de
+ * `exportar_salvar_produtos`), SÓ para os campos cujo nome muda. Chave fora do mapa = identidade (nome, preco_*, ncm, subcolecao e os
+ * `*_id` da taxonomia, que o dropdown já grava com a chave de escrita). Único ponto de tradução: `montarItens` (salvar-produtos.ts).
+ */
+export const CHAVE_ESCRITA_EXPORT: Readonly<Record<string, string>> = {
+  peso: "peso_kg",
+  comprimento: "comprimento_cm",
+  largura: "largura_cm",
+  altura: "altura_cm",
+  titulo: "titulo_pagina",
+  descricao: "descricao_produto",
+};
+
+export const chaveEscritaExport = (chave: string): string =>
+  Object.prototype.hasOwnProperty.call(CHAVE_ESCRITA_EXPORT, chave) ? CHAVE_ESCRITA_EXPORT[chave] : chave;
+
 const ed = (key: string, entrada: EntradaExport): EditavelExport => ({ key, escopo: "produto", editavel: true, entrada });
 const ro = (key: string, escopo: Exclude<EscopoExport, "produto">): EditavelExport => ({
   key,

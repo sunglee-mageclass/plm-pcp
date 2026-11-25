@@ -6,6 +6,7 @@
 // A RPC tem teto de 50 itens por chamada: `salvarProdutos` FATIA em blocos de 50 (nunca descarta edição nem estoura a RPC).
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { chaveEscritaExport } from "./colunas-editaveis";
 
 /** Teto de itens por chamada da RPC (espelho do servidor). */
 export const MAX_ITENS_POR_CHAMADA = 50;
@@ -33,7 +34,10 @@ export function montarItens(
   const itens: ItemSalvar[] = [];
   for (const [modeloId, campos] of sujas) {
     if (Object.keys(campos).length === 0) continue;
-    itens.push({ modelo_id: modeloId, rev: linhasPorId.get(modeloId)?.rev ?? null, campos });
+    // `sujas` é indexado pela chave de LEITURA que a célula usa; a RPC só aceita chave de ESCRITA (lista fechada).
+    const escrita: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(campos)) escrita[chaveEscritaExport(k)] = v;
+    itens.push({ modelo_id: modeloId, rev: linhasPorId.get(modeloId)?.rev ?? null, campos: escrita });
   }
   return itens;
 }
