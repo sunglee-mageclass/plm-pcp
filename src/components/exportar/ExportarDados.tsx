@@ -22,6 +22,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { ordenarColunas } from "./ordenar-colunas";
+import { agruparPorGrupo } from "./agrupar-campos";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { driverProduto } from "./drivers/produto";
@@ -89,7 +90,8 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
   const recorte = driver.useRecorte();
 
   const camposComuns = useMemo(() => catalogo.filter((c) => !c.soVariante), [catalogo]);
-  const camposVariante = useMemo(() => catalogo.filter((c) => c.soVariante), [catalogo]);
+  const gruposComuns = useMemo(() => agruparPorGrupo(camposComuns), [camposComuns]);
+  const camposVariante =useMemo(() => catalogo.filter((c) => c.soVariante), [catalogo]);
   const rotulos = useMemo(() => rotulosDoTipo(tipo), [tipo]);
 
   // Colunas: só as chaves do catálogo do tipo, na ordem do usuário (pref `ordem`); sem posição = ordem do catálogo.
@@ -169,18 +171,26 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
       {/* 2. Colunas */}
       <section className="grid gap-3">
         <h2 className="text-sm font-medium">2. Colunas</h2>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {camposComuns.map((c) => (
-            <div key={c.key} className="flex items-center gap-2">
-              <Checkbox
-                id={`exportar-col-${c.key}`}
-                checked={colunasSel.includes(c.key)}
-                onCheckedChange={(v) => alternarColuna(c.key, v === true)}
-              />
-              <label htmlFor={`exportar-col-${c.key}`} className="text-sm">{c.rotulo}</label>
+        {gruposComuns.map((g) => (
+          <div key={g.grupo} className="grid gap-2">
+            {/* Só o produto tem seções nomeadas; os outros tipos caem num grupo único "Colunas" (sem subtítulo = grid como antes). */}
+            {gruposComuns.length > 1 && (
+              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.grupo}</h3>
+            )}
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {g.campos.map((c) => (
+                <div key={c.key} className="flex items-center gap-2">
+                  <Checkbox
+                    id={`exportar-col-${c.key}`}
+                    checked={colunasSel.includes(c.key)}
+                    onCheckedChange={(v) => alternarColuna(c.key, v === true)}
+                  />
+                  <label htmlFor={`exportar-col-${c.key}`} className="text-sm">{c.rotulo}</label>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
         {camposVariante.length > 0 && (
         <div className="grid gap-2 rounded-md border p-3">
           <p className="text-xs text-muted-foreground">

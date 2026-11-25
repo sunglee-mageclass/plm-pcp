@@ -3,67 +3,69 @@
 // + 4 de serviço-linha (nome, fornecedor, valor, status: 1 linha por serviço quando marcados).
 // A ORDEM do array é a ordem das colunas no arquivo: identidade, preços, cor/tamanho, taxonomia, resto.
 // `soVariante` = o valor só existe na linha da variante×tamanho (cor base, cor apelido, tamanho).
+// `grupo` (opcional) = seção nomeada na tela "2. Colunas"; é só apresentação (não muda ordem nem chaves). Sem `grupo`
+// (tecido/aviamento/insumo e os campos de variante) o campo cai no grupo único "Colunas".
 
-export type CampoExport = { key: string; rotulo: string; soVariante: boolean };
+export type CampoExport = { key: string; rotulo: string; soVariante: boolean; grupo?: string };
 
 export const CAMPOS_EXPORT: readonly CampoExport[] = [
   // identidade
-  { key: "nome", rotulo: "Nome", soVariante: false },
-  { key: "ref_sku", rotulo: "REF / SKU", soVariante: false },
-  { key: "origem", rotulo: "Origem", soVariante: false },
+  { key: "nome", rotulo: "Nome", soVariante: false, grupo: "Identidade" },
+  { key: "ref_sku", rotulo: "REF / SKU", soVariante: false, grupo: "Identidade" },
+  { key: "origem", rotulo: "Origem", soVariante: false, grupo: "Identidade" },
   // preços
-  { key: "preco_venda", rotulo: "Preço de venda", soVariante: false },
-  { key: "preco_atacado", rotulo: "Preço de atacado", soVariante: false },
-  { key: "preco_anterior", rotulo: "Preço anterior", soVariante: false },
-  { key: "preco_custo", rotulo: "Preço de custo", soVariante: false },
-  // cor / tamanho
+  { key: "preco_venda", rotulo: "Preço de venda", soVariante: false, grupo: "Preço" },
+  { key: "preco_atacado", rotulo: "Preço de atacado", soVariante: false, grupo: "Preço" },
+  { key: "preco_anterior", rotulo: "Preço anterior", soVariante: false, grupo: "Preço" },
+  { key: "preco_custo", rotulo: "Preço de custo", soVariante: false, grupo: "Preço" },
+  // cor / tamanho (bloco de variante da tela: sem grupo)
   { key: "cor_base", rotulo: "Cor base", soVariante: true },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },
   { key: "tamanho", rotulo: "Tamanho", soVariante: true },
   // taxonomia
-  { key: "grupo", rotulo: "Grupo", soVariante: false },
-  { key: "categoria", rotulo: "Categoria", soVariante: false },
-  { key: "subcategoria1", rotulo: "Subcategoria 1", soVariante: false },
-  { key: "subcategoria2", rotulo: "Subcategoria 2", soVariante: false },
-  { key: "categoria_tecido", rotulo: "Categoria do Tecido Principal", soVariante: false },
-  { key: "colecao", rotulo: "Coleção", soVariante: false },
-  { key: "subcolecao", rotulo: "Subcoleção", soVariante: false },
-  { key: "linha", rotulo: "Linha", soVariante: false },
+  { key: "grupo", rotulo: "Grupo", soVariante: false, grupo: "Taxonomia" },
+  { key: "categoria", rotulo: "Categoria", soVariante: false, grupo: "Taxonomia" },
+  { key: "subcategoria1", rotulo: "Subcategoria 1", soVariante: false, grupo: "Taxonomia" },
+  { key: "subcategoria2", rotulo: "Subcategoria 2", soVariante: false, grupo: "Taxonomia" },
+  { key: "categoria_tecido", rotulo: "Categoria do Tecido Principal", soVariante: false, grupo: "Taxonomia" },
+  { key: "colecao", rotulo: "Coleção", soVariante: false, grupo: "Taxonomia" },
+  { key: "subcolecao", rotulo: "Subcoleção", soVariante: false, grupo: "Taxonomia" },
+  { key: "linha", rotulo: "Linha", soVariante: false, grupo: "Taxonomia" },
   // o resto
-  { key: "ncm", rotulo: "NCM", soVariante: false },
-  { key: "peso", rotulo: "Peso", soVariante: false },
-  { key: "comprimento", rotulo: "Comprimento", soVariante: false },
-  { key: "largura", rotulo: "Largura", soVariante: false },
-  { key: "altura", rotulo: "Altura", soVariante: false },
-  { key: "titulo", rotulo: "Título para a página", soVariante: false },
-  { key: "descricao", rotulo: "Descrição", soVariante: false },
-  { key: "keywords", rotulo: "Keywords", soVariante: false },
-  { key: "metatag", rotulo: "Metatag Description", soVariante: false },
-  // fluxo — serviços
-  { key: "servicos", rotulo: "Serviços", soVariante: false },
-  { key: "servicos_fornecedores", rotulo: "Serviços e fornecedores", soVariante: false },
-  { key: "servicos_status", rotulo: "Status por serviço", soVariante: false },
-  { key: "servico_status_geral", rotulo: "Status geral dos serviços", soVariante: false },
-  { key: "servicos_total", rotulo: "Total serviços (R$)", soVariante: false },
+  { key: "ncm", rotulo: "NCM", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "peso", rotulo: "Peso", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "comprimento", rotulo: "Comprimento", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "largura", rotulo: "Largura", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "altura", rotulo: "Altura", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "titulo", rotulo: "Título para a página", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "descricao", rotulo: "Descrição", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "keywords", rotulo: "Keywords", soVariante: false, grupo: "Dimensões e SEO" },
+  { key: "metatag", rotulo: "Metatag Description", soVariante: false, grupo: "Dimensões e SEO" },
+  // fluxo — serviços (resumo: 1 linha por produto)
+  { key: "servicos", rotulo: "Serviços", soVariante: false, grupo: "Serviços (resumo)" },
+  { key: "servicos_fornecedores", rotulo: "Serviços e fornecedores", soVariante: false, grupo: "Serviços (resumo)" },
+  { key: "servicos_status", rotulo: "Status por serviço", soVariante: false, grupo: "Serviços (resumo)" },
+  { key: "servico_status_geral", rotulo: "Status geral dos serviços", soVariante: false, grupo: "Serviços (resumo)" },
+  { key: "servicos_total", rotulo: "Total serviços (R$)", soVariante: false, grupo: "Serviços (resumo)" },
   // serviço — detalhe (1 linha por serviço quando marcado)
-  { key: "servico_nome", rotulo: "Serviço", soVariante: false },
-  { key: "servico_fornecedor", rotulo: "Serviço — fornecedor", soVariante: false },
-  { key: "servico_valor", rotulo: "Serviço — valor (R$)", soVariante: false },
-  { key: "servico_status", rotulo: "Serviço — status", soVariante: false },
+  { key: "servico_nome", rotulo: "Serviço", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
+  { key: "servico_fornecedor", rotulo: "Serviço — fornecedor", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
+  { key: "servico_valor", rotulo: "Serviço — valor (R$)", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
+  { key: "servico_status", rotulo: "Serviço — status", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
   // fluxo — kanban
-  { key: "status_kanban", rotulo: "Etapa (kanban)", soVariante: false },
-  { key: "lancado", rotulo: "Lançado", soVariante: false },
-  { key: "status_cq", rotulo: "Status CQ", soVariante: false },
-  { key: "direcionamento", rotulo: "Direcionamento", soVariante: false },
+  { key: "status_kanban", rotulo: "Etapa (kanban)", soVariante: false, grupo: "Fluxo" },
+  { key: "lancado", rotulo: "Lançado", soVariante: false, grupo: "Fluxo" },
+  { key: "status_cq", rotulo: "Status CQ", soVariante: false, grupo: "Fluxo" },
+  { key: "direcionamento", rotulo: "Direcionamento", soVariante: false, grupo: "Fluxo" },
   // fluxo — datas
-  { key: "data_desenho_tecnico", rotulo: "Data do desenho técnico", soVariante: false },
-  { key: "data_piloto", rotulo: "Data do piloto", soVariante: false },
-  { key: "data_aprovacao", rotulo: "Data de aprovação", soVariante: false },
-  { key: "data_lancamento", rotulo: "Data de lançamento", soVariante: false },
+  { key: "data_desenho_tecnico", rotulo: "Data do desenho técnico", soVariante: false, grupo: "Fluxo" },
+  { key: "data_piloto", rotulo: "Data do piloto", soVariante: false, grupo: "Fluxo" },
+  { key: "data_aprovacao", rotulo: "Data de aprovação", soVariante: false, grupo: "Fluxo" },
+  { key: "data_lancamento", rotulo: "Data de lançamento", soVariante: false, grupo: "Fluxo" },
   // fluxo — custo (mascarados no servidor)
-  { key: "custo_previsto", rotulo: "Custo previsto (peça)", soVariante: false },
-  { key: "custo_real", rotulo: "Custo real (peça)", soVariante: false },
-  { key: "mao_obra_total", rotulo: "Mão de obra total", soVariante: false },
+  { key: "custo_previsto", rotulo: "Custo previsto (peça)", soVariante: false, grupo: "Custo" },
+  { key: "custo_real", rotulo: "Custo real (peça)", soVariante: false, grupo: "Custo" },
+  { key: "mao_obra_total", rotulo: "Mão de obra total", soVariante: false, grupo: "Custo" },
 ];
 
 export const CAMPO_EXPORT_BY_KEY: Map<string, CampoExport> = new Map(CAMPOS_EXPORT.map((c) => [c.key, c]));
