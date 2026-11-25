@@ -12,7 +12,7 @@
 --   5. REVOKE/GRANT e pos-condicao (IDOR: _core nao executavel por anon/authenticated) copiados byte a byte da 20261122100000.
 -- MD5 de pg_get_functiondef(public._exportar_produtos_core(uuid,text,text,text[],text[],integer)):
 --   ANTES  = 36501a76de5616cda4a3aa59a0d71a5a   (20261122100000; a 20261201130000 trava nesse mesmo valor)
---   DEPOIS = 63dd60914e4c212d8bb6ad21fdee04bf (FINAL, fechamento da Task 5; a guarda abaixo usa o marcador 'campos de FLUXO', nao este md5)
+--   DEPOIS = cfc482d7dcffb0ed23faa3b0d7baf108 (FINAL, fechamento da Task 5; a guarda abaixo usa o marcador 'campos de FLUXO', nao este md5)
 -- ATENCAO: a 20261201130000 (anterior a esta) recusa se o md5 do _core divergir - por isso esta migration e posterior a ela.
 -- Idempotente (guarda aceita o texto de ANTES ou o ja desta migration, pelo marcador). Trava: so catalogo (CREATE OR REPLACE). Nada em auth/storage/realtime.
 -- Volta: supabase/rollback/20261213100000_exportar_produto_fluxo_down.sql (devolve o corpo exato da 20261122100000). Banco ANTES do site.
@@ -240,7 +240,9 @@ BEGIN
               WHEN EXISTS (SELECT 1 FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id AND sm.aprovado = false) THEN 'reprovada'
               WHEN EXISTS (SELECT 1 FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id AND sm.aprovado IS NULL) THEN 'pendente'
               ELSE 'aprovada' END,
-          'total', (SELECT sum(sm.valor) FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id)
+          'total', (SELECT sum(sm.valor) FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id),
+          -- mao de obra = so os servicos APROVADOS (aprovado = true); servicos_total (acima) = todos
+          'total_aprovado', (SELECT sum(sm.valor) FROM public.modelo_servico_mo sm WHERE sm.modelo_id = m.id AND sm.aprovado = true)
         ) AS obj
           FROM unnest(v_ids) AS u(id)
           JOIN public.modelos m ON m.id = u.id AND m.tenant_id = _tenant
@@ -340,7 +342,7 @@ BEGIN
         WHEN 'data_lancamento' THEN to_jsonb(to_char((r.mo).data_lancamento, 'DD/MM/YYYY'))
         WHEN 'custo_previsto' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_c ->> 'previsto')::numeric, 2)::numeric) ELSE NULL END
         WHEN 'custo_real' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_c ->> 'real')::numeric, 2)::numeric) ELSE NULL END
-        WHEN 'mao_obra_total' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_sv ->> 'total')::numeric, 2)::numeric) ELSE NULL END
+        WHEN 'mao_obra_total' THEN CASE WHEN v_pode_custo THEN to_jsonb(public._integracao_num((v_sv ->> 'total_aprovado')::numeric, 2)::numeric) ELSE NULL END
         ELSE NULL  -- cor_base / cor_apelido / tamanho: so nas linhas filhas
       END;
       v_pai := v_pai || jsonb_build_object(c, coalesce(v_val, 'null'::jsonb));

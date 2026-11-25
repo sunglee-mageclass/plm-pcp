@@ -20,7 +20,7 @@ const DOWN = "supabase/rollback/20261201130000_exportar_dados_permissao_down.sql
 const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer)";
 const SIG_SUB = "public.exportar_subcolecoes(text)";
 const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer)";
-const MD5_CORE = "63dd60914e4c212d8bb6ad21fdee04bf"; // _core FINAL (frente de fluxo aplicada DEPOIS da permissao; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
+const MD5_CORE = "cfc482d7dcffb0ed23faa3b0d7baf108"; // _core FINAL (frente de fluxo aplicada DEPOIS da permissao; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
 const MD5_ANTES = { exp: "1fa3443f73c47729224efb78c4adb1ae", sub: "b3559f1ab77995640ee278eb4bd8cf1a" } as const;
 const MD5_DEPOIS = { exp: "c3bbc11117ac9366dc11923d1f79e390", sub: "d45677cb21a5ee47b01b3b82065e193a" } as const;
 

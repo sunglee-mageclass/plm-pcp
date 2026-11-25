@@ -221,16 +221,17 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - servicos achatados", () =>
 });
 
 describe.skipIf(!ehBancoLocal())("exportar_produtos - custo e MO", () => {
-  const CAMPOS = ["nome", "custo_previsto", "custo_real", "mao_obra_total"];
+  const CAMPOS = ["nome", "custo_previsto", "custo_real", "mao_obra_total", "servicos_total"];
   const sql =
     "select public._exportar_produtos_core($1::uuid, null, null, $2::text[], $3::text[], null) as j";
 
-  it("com permissao: custo_previsto/custo_real batem com o motor de custo e mao_obra_total = soma dos servicos", async () => {
+  it("com permissao: custo_previsto/custo_real batem com o motor de custo; mao_obra_total = soma dos servicos APROVADOS (servicos_total = todos)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       expect((await um<{ ok: boolean }>(c, "select public._pode_ver_custos() as ok")).ok).toBe(true);
       const s = Math.random().toString(36).slice(2, 8);
-      // modelo com 2 servicos (10 + 5.5): MO total esperada 15.5 (modelo criado em SAVEPOINT; filhas fora dele)
+      // modelo com 2 servicos: 10 (APROVADO) + 5.5 (pendente) => servicos_total 15.5 (todos), mao_obra_total 10 (so aprovados)
+      // (modelo criado em SAVEPOINT; filhas fora dele)
       await c.query("SAVEPOINT exp_fluxo_t3");
       const m = (
         await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, 'interno') RETURNING id", [
@@ -247,16 +248,45 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - custo e MO", () => {
             [TENANT_TESTE, `T3${i} ${s}`],
           )
         ).id;
-        await c.query(
-          "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, $4)",
-          [TENANT_TESTE, m, cat, v],
-        );
+        const sid = (
+          await um<{ id: string }>(
+            c,
+            "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, $4) RETURNING id",
+            [TENANT_TESTE, m, cat, v],
+          )
+        ).id;
+        if (i === 0) await c.query("UPDATE public.modelo_servico_mo SET aprovado = true WHERE id = $1", [sid]); // so o de 10 aprovado
       }
+      // 2o modelo: so 1 servico PENDENTE (valor 4) => nenhum aprovado: mao_obra_total null, servicos_total 4
+      await c.query("SAVEPOINT exp_fluxo_t3c");
+      const mPend = (
+        await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, 'interno') RETURNING id", [
+          TENANT_TESTE,
+          `ZZ T3 pendente ${s}`,
+        ])
+      ).id;
+      await c.query("RELEASE SAVEPOINT exp_fluxo_t3c");
+      const catPend = (
+        await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [
+          TENANT_TESTE,
+          `T3P ${s}`,
+        ])
+      ).id;
+      await c.query("INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, 4)", [
+        TENANT_TESTE,
+        mPend,
+        catPend,
+      ]);
 
       const linhas: any[] = (await um<{ j: any }>(c, sql, [TENANT_TESTE, CAMPOS, ["1"]])).j.niveis["1"];
       const lm = linhas.find((l) => l.nome === `ZZ T3 mo ${s}`);
       expect(lm).toBeDefined();
-      expect(lm.mao_obra_total).toBe(15.5);
+      expect(lm.servicos_total).toBe(15.5); // todos os servicos
+      expect(lm.mao_obra_total).toBe(10); // so o APROVADO
+      expect(lm.mao_obra_total).not.toBe(lm.servicos_total);
+      const lp = linhas.find((l) => l.nome === `ZZ T3 pendente ${s}`);
+      expect(lp.servicos_total).toBe(4);
+      expect(lp.mao_obra_total).toBeNull(); // nenhum aprovado => vazio honesto
 
       // oraculo: o proprio motor de custo, para TODOS os produtos da loja (round 2 casas como o export)
       // (nomes de modelo se repetem: casa por POSICAO, na mesma ordem do recorte = ORDER BY nome, id)
@@ -297,11 +327,14 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - custo e MO", () => {
           `T3M ${s}`,
         ])
       ).id;
-      await c.query("INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, 9)", [
-        TENANT_TESTE,
-        m,
-        cat,
-      ]);
+      const sid = (
+        await um<{ id: string }>(
+          c,
+          "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, 9) RETURNING id",
+          [TENANT_TESTE, m, cat],
+        )
+      ).id;
+      await c.query("UPDATE public.modelo_servico_mo SET aprovado = true WHERE id = $1", [sid]); // MO so conta servico APROVADO
       // referencia: com permissao a MO do modelo existe (senao a mascara nao provaria nada)
       const com: any[] = (await um<{ j: any }>(c, sql, [TENANT_TESTE, CAMPOS, ["1"]])).j.niveis["1"];
       expect(com.find((l) => l.nome === `ZZ T3 mask ${s}`).mao_obra_total).toBe(9);
@@ -477,7 +510,7 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - mascara coerente de custo"
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const s = Math.random().toString(36).slice(2, 8);
-      // modelo semeado: 1 servico (valor 12, pendente), etapa conhecida e data de lancamento (modelo em SAVEPOINT; filhas fora)
+      // modelo semeado: 2 servicos (A 12 pendente, B 8 aprovado), etapa conhecida e data de lancamento (modelo em SAVEPOINT; filhas fora)
       await c.query("SAVEPOINT exp_fluxo_t7");
       const m = (
         await um<{ id: string }>(
@@ -487,24 +520,33 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - mascara coerente de custo"
         )
       ).id;
       await c.query("RELEASE SAVEPOINT exp_fluxo_t7");
-      const cat = (
-        await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [
-          TENANT_TESTE,
-          `T7 ${s}`,
-        ])
-      ).id;
-      await c.query("INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, 12)", [
-        TENANT_TESTE,
-        m,
-        cat,
-      ]);
+      // 2 servicos: A = 12 (pendente) e B = 8 (APROVADO) => servicos_total 20 (todos) e mao_obra_total 8 (so aprovados)
+      for (const [letra, valor] of [
+        ["A", 12],
+        ["B", 8],
+      ] as const) {
+        const cat = (
+          await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [
+            TENANT_TESTE,
+            `T7${letra} ${s}`,
+          ])
+        ).id;
+        const sid = (
+          await um<{ id: string }>(
+            c,
+            "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($1, $2, $3, $4) RETURNING id",
+            [TENANT_TESTE, m, cat, valor],
+          )
+        ).id;
+        if (letra === "B") await c.query("UPDATE public.modelo_servico_mo SET aprovado = true WHERE id = $1", [sid]);
+      }
 
       // CONTRASTE: quem ve custos (super admin) - os custos APARECEM
       expect(await podeVerCustos(c)).toBe(true);
       const com = await exporta(c);
       const comSeed = com.find((l) => l.nome === `ZZ T7 mascara ${s}`);
-      expect(comSeed.servicos_total).toBe(12);
-      expect(comSeed.mao_obra_total).toBe(12);
+      expect(comSeed.servicos_total).toBe(20);
+      expect(comSeed.mao_obra_total).toBe(8);
       // ha custo de verdade nos produtos da loja (senao a mascara nao provaria nada)
       expect(com.some((l) => typeof l.preco_custo === "number")).toBe(true);
       expect(com.some((l) => typeof l.custo_previsto === "number")).toBe(true);
@@ -524,9 +566,9 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - mascara coerente de custo"
         }
         // os NAO-custo continuam preenchidos no modelo semeado
         const l = sem.find((x) => x.nome === `ZZ T7 mascara ${s}`);
-        expect(l.servicos, nomeCtx).toBe(`T7 ${s}`);
-        expect(l.servicos_fornecedores, nomeCtx).toBe(`T7 ${s}: —`);
-        expect(l.servicos_status, nomeCtx).toBe(`T7 ${s}: pendente`);
+        expect(l.servicos, nomeCtx).toBe(`T7A ${s}; T7B ${s}`);
+        expect(l.servicos_fornecedores, nomeCtx).toBe(`T7A ${s}: —; T7B ${s}: —`);
+        expect(l.servicos_status, nomeCtx).toBe(`T7A ${s}: pendente; T7B ${s}: aprovado`);
         expect(l.servico_status_geral, nomeCtx).toBe("pendente");
         expect(l.status_kanban, nomeCtx).toBe("Desenho Técnico");
         expect(l.lancado, nomeCtx).toBe("Sim");
