@@ -94,7 +94,7 @@ describe("ExportarDados (corpo)", () => {
     });
   };
 
-  it("prefs salvas: prévia usa o menor nível marcado, ignora coluna inválida e pede 20 produtos", async () => {
+  it("prefs salvas: prévia usa o menor nível marcado, ignora coluna inválida e pede 50 produtos", async () => {
     semear("Verão", ["nome", "coluna_que_nao_existe", "tamanho"], ["3", "1"]);
     respostas({
       colunas: ["nome", "tamanho"],
@@ -103,8 +103,8 @@ describe("ExportarDados (corpo)", () => {
     });
     const c = await montar();
     const chamada = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
-    expect(chamada?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome", "tamanho"], _niveis: ["1", "3"], _limite: 20 });
-    expect(c.textContent).toContain("Mostrando 20 produtos de 57");
+    expect(chamada?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome", "tamanho"], _niveis: ["1", "3"], _limite: 50, _offset: 0 });
+    expect(c.textContent).toContain("Mostrando 50 produtos de 57");
     expect(c.textContent).toContain("SKU"); // o menor nível (1)
     expect(c.textContent).toContain("Vestido A");
     expect(c.querySelectorAll("tbody tr").length).toBe(1); // linhas do nível 1, não as do 3
@@ -146,9 +146,9 @@ describe("ExportarDados (corpo)", () => {
     respostas({ colunas: ["nome"], total: 321, niveis: { "1": [{ nome: "Vestido A" }] } });
     const c = await montar();
     const previa = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
-    expect(previa?.[1]).toEqual({ _colecao: null, _subcolecao: null, _campos: ["nome"], _niveis: ["1"], _limite: 20 });
+    expect(previa?.[1]).toEqual({ _colecao: null, _subcolecao: null, _campos: ["nome"], _niveis: ["1"], _limite: 50, _offset: 0 });
     expect(rpc.mock.calls.some((a) => a[0] === "exportar_subcolecoes")).toBe(false); // subcoleção é POR coleção
-    expect(c.textContent).toContain("Mostrando 20 produtos de 321");
+    expect(c.textContent).toContain("Mostrando 50 produtos de 321");
     const sub = c.querySelector("#exportar-subcolecao") as HTMLButtonElement;
     expect(sub.disabled).toBe(true);
     expect(botaoBaixar(c)?.disabled).toBe(false);
@@ -156,7 +156,7 @@ describe("ExportarDados (corpo)", () => {
     await act(async () => { botaoBaixar(c)!.click(); });
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const baixa = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
-    expect(baixa?.[1]).toEqual({ _colecao: null, _subcolecao: null, _campos: ["nome"], _niveis: ["1"], _limite: null }); // sem limite
+    expect(baixa?.[1]).toEqual({ _colecao: null, _subcolecao: null, _campos: ["nome"], _niveis: ["1"], _limite: null, _offset: 0 }); // sem limite
     expect(baixarExport).toHaveBeenCalledTimes(1);
   });
 
@@ -203,7 +203,7 @@ describe("ExportarDados (corpo)", () => {
     expect(botaoBaixar(c)?.disabled).toBe(true);
   });
 
-  it("tecido: 'Todas as categorias' (sentinela) -> _categoria null, prévia 20 itens, Baixar sem limite e nome-base do tipo", async () => {
+  it("tecido: 'Todas as categorias' (sentinela) -> _categoria null, prévia 50 itens, Baixar sem limite e nome-base do tipo", async () => {
     escolherTipo("tecido");
     prefTipo("tecido", "categoria", ["__todos__"]);
     prefTipo("tecido", "colunas", ["nome", "coluna_que_nao_existe"]);
@@ -211,7 +211,7 @@ describe("ExportarDados (corpo)", () => {
     respostaTipo("exportar_tecidos", { colunas: ["nome"], total: 7, niveis: { "1": [{ nome: "Viscose" }], "2": [] } });
     const c = await montar();
     expect(chamadasExport()[0][0]).toBe("exportar_tecidos");
-    expect(chamadasExport()[0][1]).toEqual({ _categoria: null, _campos: ["nome"], _niveis: ["1", "2"], _limite: 20 });
+    expect(chamadasExport()[0][1]).toEqual({ _categoria: null, _campos: ["nome"], _niveis: ["1", "2"], _limite: 50 });
     expect(c.textContent).toContain("Mostrando 7 tecidos de 7");
     expect(c.textContent).toContain("Viscose");
     rpc.mockClear();
@@ -257,7 +257,7 @@ describe("ExportarDados (corpo)", () => {
     expect(c.querySelector("#exportar-aviamento-categoria")).toBeTruthy();
     expect(c.querySelector("#exportar-aviamento-material")).toBeTruthy();
     expect(chamadasExport()[0][0]).toBe("exportar_aviamentos");
-    expect(chamadasExport()[0][1]).toEqual({ _categoria: null, _material: "m1", _campos: ["nome"], _niveis: ["1"], _limite: 20 });
+    expect(chamadasExport()[0][1]).toEqual({ _categoria: null, _material: "m1", _campos: ["nome"], _niveis: ["1"], _limite: 50 });
     expect(c.textContent).toContain("Mostrando 2 aviamentos de 2");
     rpc.mockClear();
     await act(async () => { botaoBaixar(c)!.click(); });
@@ -287,7 +287,7 @@ describe("ExportarDados (corpo)", () => {
     expect(c.querySelector("#exportar-insumo-tipo")).toBeTruthy();
     expect(c.textContent).toContain("2. Até variante (cor × tamanho)");
     expect(chamadasExport()[0][0]).toBe("exportar_insumos");
-    expect(chamadasExport()[0][1]).toEqual({ _tipo_insumo: "t9", _campos: ["nome", "cor"], _niveis: ["1", "2"], _limite: 20 });
+    expect(chamadasExport()[0][1]).toEqual({ _tipo_insumo: "t9", _campos: ["nome", "cor"], _niveis: ["1", "2"], _limite: 50 });
     expect(c.textContent).toContain("Mostrando 3 insumos de 3");
   });
 

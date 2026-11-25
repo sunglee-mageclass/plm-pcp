@@ -41,6 +41,7 @@ async function chamarExportar(
   campos: string[],
   niveis: string[],
   limite: number | null,
+  offset = 0,
 ): Promise<RespostaExport> {
   const { data, error } = await supabase.rpc("exportar_produtos" as any, {
     _colecao: colecao,
@@ -48,6 +49,7 @@ async function chamarExportar(
     _campos: campos,
     _niveis: niveis,
     _limite: limite,
+    _offset: offset,
   });
   if (error) throw error;
   const d = (data ?? {}) as Partial<RespostaExport>;
@@ -157,7 +159,8 @@ function useRecorteProduto(): RecorteAtivo {
     chave: [todasColecoes ? "__todas_colecoes__" : colecao, subcolecao],
     avisoSemRecorte: "Escolha uma coleção (ou “Todas as coleções”) para ver a prévia.",
     avisoDependenciaErro: subsQ.isError ? "Carregue as subcoleções para ver a prévia." : null,
-    chamarRpc: (campos, niveis, limite) => chamarExportar(colecaoRpc, subcolecao, campos, niveis, limite),
+    chamarRpc: (campos, niveis, limite, offset) => chamarExportar(colecaoRpc, subcolecao, campos, niveis, limite, offset),
+    suportaOffset: true,
     nomeBaseArquivo: () => nomeBaseArquivo("produto", { colecao: colecaoRpc, subcolecao }),
   };
 }

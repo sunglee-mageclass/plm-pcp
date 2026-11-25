@@ -10,7 +10,7 @@
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +28,7 @@ import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
+import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -35,7 +36,7 @@ import { driverInsumo } from "./drivers/insumo";
 import { TIPOS_EXPORT, tipoValido, type DriverRecorte, type TipoExport } from "./drivers/tipos";
 
 /** Quantos ITENS a prévia traz (o limite da RPC conta itens do tipo, não linhas). */
-const LIMITE_PREVIA = 20;
+const LIMITE_PREVIA = 50;
 
 /** Um driver por tipo do seletor (o `Partial` fica: tipo sem driver mostra o aviso "ainda não está disponível"). */
 const DRIVERS: Partial<Record<TipoExport, DriverRecorte>> = {
@@ -149,13 +150,23 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
 
   const pronto = recorte.escolhido && colunasSel.length > 0 && niveisSel.length > 0;
 
+  // Página da prévia (0-based; só o driver com `suportaOffset` navega). Volta à 1ª ao mudar recorte/colunas/níveis.
+  // Paginar NÃO mexe em `sujas` (o descarte das edições é só no efeito de `recorteChave`). Reordenar colunas não reseta (compara o CONJUNTO).
+  const [pagina, setPagina] = useState(0);
+  const conjuntoColunas = [...colunasSel].sort().join(",");
+  const conjuntoNiveis = [...niveisSel].sort().join(",");
+  useEffect(() => {
+    setPagina(0);
+  }, [recorteChave, conjuntoColunas, conjuntoNiveis]);
+  const paginaAtiva = recorte.suportaOffset ? pagina : 0;
+
   // ---- Prévia ----
   const previaQ = useQuery({
-    queryKey: ["exportar-previa", tenantId, ...recorte.chave, colunasSel.join(","), niveisSel.join(",")],
+    queryKey: ["exportar-previa", tenantId, ...recorte.chave, colunasSel.join(","), niveisSel.join(","), paginaAtiva],
     enabled: !!tenantId && pronto && recorte.pronta,
     retry: 1,
     placeholderData: (anterior) => anterior,
-    queryFn: () => recorte.chamarRpc(colunasSel, niveisSel, LIMITE_PREVIA),
+    queryFn: () => recorte.chamarRpc(colunasSel, niveisSel, LIMITE_PREVIA, offsetDaPagina(paginaAtiva, LIMITE_PREVIA)),
   });
 
   // ---- Baixar ----
@@ -208,7 +219,14 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
   // sem esperar o refetch (senão `placeholderData` mostraria a ordem antiga por um instante e a coluna "voltaria").
   const colunasPrevia = previa ? colunasSel.filter((k) => previa.colunas.includes(k)) : [];
   const nomeMenorNivel = niveisDriver.find((n) => n.valor === menorNivel)?.rotulo ?? "";
-  const itensMostrados = previa ? Math.min(LIMITE_PREVIA, previa.total) : 0;
+  const nPaginas = previa ? totalPaginas(previa.total, LIMITE_PREVIA) : 0;
+  // Fatia da página atual: itens a partir do offset, no máximo LIMITE_PREVIA.
+  const itensMostrados = previa ? Math.max(0, Math.min(LIMITE_PREVIA, previa.total - offsetDaPagina(paginaAtiva, LIMITE_PREVIA))) : 0;
+  const mostrarNavegacao = !!recorte.suportaOffset && !!previa && previa.total > LIMITE_PREVIA;
+  // Se o total encolheu (outra pessoa apagou produtos) e a página saiu do alcance, volta à última.
+  useEffect(() => {
+    if (recorte.suportaOffset && nPaginas > 0 && pagina >= nPaginas) setPagina(nPaginas - 1);
+  }, [recorte.suportaOffset, nPaginas, pagina]);
   const nNiveis = niveisDriver.length;
 
   return (
@@ -343,6 +361,17 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
               Mostrando {itensMostrados} {itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
               {niveisSel.length > 1 ? " (o arquivo traz também os outros níveis marcados)" : ""}
             </p>
+            {mostrarNavegacao && (
+              <div className="flex items-center gap-2 text-sm" role="navigation" aria-label="Páginas da prévia">
+                <Button type="button" size="sm" variant="outline" aria-label="Página anterior" disabled={paginaAtiva <= 0} onClick={() => setPagina((p) => Math.max(0, p - 1))}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span data-testid="previa-pagina">Página {paginaAtiva + 1} de {nPaginas}</span>
+                <Button type="button" size="sm" variant="outline" aria-label="Próxima página" disabled={paginaAtiva >= nPaginas - 1} onClick={() => setPagina((p) => Math.min(nPaginas - 1, p + 1))}>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
             {avisoServicoNivel1 && (
               <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
                 <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>

@@ -88,8 +88,10 @@ export type RecorteAtivo = {
   avisoSemRecorte: string;
   /** Se uma lista dependente do recorte falhou: texto no lugar da prévia (senão null). */
   avisoDependenciaErro: string | null;
-  /** Chama a RPC do tipo. `limite` conta ITENS do tipo (produtos/tecidos…), `null` = sem limite (Baixar). */
-  chamarRpc: (campos: string[], niveis: string[], limite: number | null) => Promise<RespostaExport>;
+  /** Chama a RPC do tipo. `limite` conta ITENS do tipo (produtos/tecidos…), `null` = sem limite (Baixar). `offset` (itens a pular, default 0) só vale em driver com `suportaOffset`; os demais o ignoram. */
+  chamarRpc: (campos: string[], niveis: string[], limite: number | null, offset?: number) => Promise<RespostaExport>;
+  /** A RPC do tipo aceita `_offset`? (hoje só o produto). Sem isso a prévia NÃO mostra a navegação de páginas. Default false. */
+  suportaOffset?: boolean;
   /** Nome-base do arquivo a baixar (sem extensão). */
   nomeBaseArquivo: () => string;
 };
