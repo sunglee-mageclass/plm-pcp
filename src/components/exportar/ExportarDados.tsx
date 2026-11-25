@@ -42,7 +42,7 @@ const DRIVERS: Partial<Record<TipoExport, DriverRecorte>> = {
 };
 
 /** Aviso do bloco "Campos de variante" quando o driver não define o próprio (o do produto de sempre). */
-const AVISO_VARIANTE_PADRAO = "Campos de variante: só têm valor nas linhas de cor e de tamanho (ficam vazios no SKU pai).";
+const AVISO_VARIANTE_PADRAO = "Campos de variante: só têm valor nas linhas de cor e de tamanho (ficam vazios no SKU).";
 
 export function ExportarDados() {
   const [tipoPref, setTipoPref] = useUserPref("export", "tipo", "tipo", []);
@@ -142,7 +142,7 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
     setNiveisPref(niveisDriver.map((n) => n.valor).filter((v) => set.has(v)));
   };
 
-  // Serviço é do produto (só preenche no nível 1 "SKU pai"): marcou serviço sem o nível 1 → colunas vazias na prévia → avisa + atalho.
+  // Serviço é do produto (só preenche no nível 1 "SKU"): marcou serviço sem o nível 1 → colunas vazias na prévia → avisa + atalho.
   const avisoServicoNivel1 = servicoPrecisaNivel1(colunasSel, niveisSel);
   const mostrarSkuPai = () => setNiveisPref(niveisComSkuPai(niveisSel, niveisDriver.map((n) => n.valor)));
 
@@ -253,8 +253,8 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
             </p>
             {avisoServicoNivel1 && (
               <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
-                <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU pai”.</span>
-                <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU pai</Button>
+                <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
+                <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
               </div>
             )}
             <PreviaTabela

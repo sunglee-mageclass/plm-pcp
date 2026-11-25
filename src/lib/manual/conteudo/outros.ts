@@ -210,8 +210,8 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
       { campo: "montar", rotulo: "Montar e baixar o arquivo", ajuda: [
         { tipo: "passos", itens: [
           "Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
-          "Em “2. Colunas”, marque os campos que viram colunas do arquivo. Campos de variante (cor, tamanho) só têm valor nas linhas de cor/tamanho — ficam vazios na linha do SKU pai.",
-          "Em “3. Níveis”, escolha o detalhe: “SKU pai” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou “Até tamanho” (pai + 1 linha por cor × tamanho).",
+          "Em “2. Colunas”, marque os campos que viram colunas do arquivo. Campos de variante (cor, tamanho) só têm valor nas linhas de cor/tamanho — ficam vazios na linha do SKU.",
+          "Em “3. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou “Até tamanho” (pai + 1 linha por cor × tamanho).",
           "Confira a prévia (as primeiras linhas do menor nível marcado).",
           "Clique em “Baixar”. Um nível só gera um CSV; dois ou três níveis geram um Excel com uma aba por nível. O arquivo baixado é completo, sem limite.",
         ] },
@@ -232,7 +232,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     titulo: "2. Colunas",
     intro: [p("Quais campos viram colunas do arquivo, na ordem do catálogo.")],
     campos: [
-      { campo: "colunas", rotulo: "Colunas do produto", ajuda: [p("Marque os campos que quer na planilha. Campos de variante (cor, tamanho) só têm valor nas linhas de cor e de tamanho — ficam vazios na linha do SKU pai.")] },
+      { campo: "colunas", rotulo: "Colunas do produto", ajuda: [p("Marque os campos que quer na planilha. Campos de variante (cor, tamanho) só têm valor nas linhas de cor e de tamanho — ficam vazios na linha do SKU.")] },
     ],
   },
   {
@@ -240,8 +240,8 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     titulo: "3. Níveis",
     intro: [p("O nível de detalhe das linhas: até onde o produto é “aberto” no arquivo.")],
     campos: [
-      { campo: "niveis", rotulo: "SKU pai · Até cor · Até tamanho", ajuda: [
-        p("SKU pai = 1 linha por produto. Até cor = o pai e 1 linha por cor. Até tamanho = o pai e 1 linha por cor × tamanho."),
+      { campo: "niveis", rotulo: "SKU · Até cor · Até tamanho", ajuda: [
+        p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor. Até tamanho = o pai e 1 linha por cor × tamanho."),
         p("Um nível só gera um arquivo CSV; dois ou três níveis geram um Excel com uma aba por nível."),
       ] },
     ],

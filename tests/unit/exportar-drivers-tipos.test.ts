@@ -31,13 +31,13 @@ describe("drivers tecido/aviamento/insumo", () => {
     expect(driverInsumo.niveis[1].rotulo).toBe("2. Até variante (cor × tamanho)");
     expect(driverInsumo.nomeAba).toEqual({ "1": "Cabeçalho", "2": "Até variante" });
   });
-  it("itens e aviso de variante (parametrizado: 'cabeçalho', nunca 'SKU pai')", () => {
+  it("itens e aviso de variante (parametrizado: 'cabeçalho', nunca 'SKU')", () => {
     expect(driverTecido.item).toEqual({ um: "tecido", varios: "tecidos" });
     expect(driverAviamento.item).toEqual({ um: "aviamento", varios: "aviamentos" });
     expect(driverInsumo.item).toEqual({ um: "insumo", varios: "insumos" });
     for (const d of [driverTecido, driverAviamento, driverInsumo]) {
       expect(d.avisoVariante).toMatch(/vazios no cabeçalho/);
-      expect(d.avisoVariante).not.toMatch(/SKU pai/);
+      expect(d.avisoVariante).not.toMatch(/SKU/);
     }
     expect(driverProduto.avisoVariante).toBeUndefined(); // o produto segue com o texto de sempre
   });

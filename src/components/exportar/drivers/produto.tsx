@@ -23,13 +23,13 @@ const TODAS = "__todas__";
 const TODAS_COLECOES = "__todas_colecoes__";
 
 export const NIVEIS_PRODUTO: NivelExport[] = [
-  { valor: "1", rotulo: "SKU pai", ajuda: "1 linha por produto" },
+  { valor: "1", rotulo: "SKU", ajuda: "1 linha por produto" },
   { valor: "2", rotulo: "Até cor", ajuda: "o pai e 1 linha por cor" },
   { valor: "3", rotulo: "Até tamanho", ajuda: "o pai e 1 linha por cor × tamanho" },
 ];
 
 /** Nome da aba do Excel por nível (produto). Passado ao `baixarExport`, que não tem mais nomes fixos. */
-export const NOME_ABA_PRODUTO: Record<string, string> = { "1": "SKU pai", "2": "Até cor", "3": "Até tamanho" };
+export const NOME_ABA_PRODUTO: Record<string, string> = { "1": "SKU", "2": "Até cor", "3": "Até tamanho" };
 
 function lerSubcolecoes(data: unknown): string[] {
   return Array.isArray(data) ? data.filter((x): x is string => typeof x === "string" && x !== "") : [];

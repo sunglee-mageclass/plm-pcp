@@ -47,7 +47,7 @@ describe("driver produto (contrato)", () => {
     expect(driverProduto.catalogo).toBe(CAMPOS_EXPORT);
     expect(driverProduto.niveis).toBe(NIVEIS_PRODUTO);
     expect(NIVEIS_PRODUTO.map((n) => n.valor)).toEqual(["1", "2", "3"]);
-    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU pai", "2": "Até cor", "3": "Até tamanho" });
+    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU", "2": "Até cor", "3": "Até tamanho" });
     expect(driverProduto.nomeAba).toBe(NOME_ABA_PRODUTO);
     expect(driverProduto.prefScreen).toBe("integracao");
   });

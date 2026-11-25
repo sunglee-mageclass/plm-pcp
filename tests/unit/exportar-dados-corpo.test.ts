@@ -105,7 +105,7 @@ describe("ExportarDados (corpo)", () => {
     const chamada = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
     expect(chamada?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome", "tamanho"], _niveis: ["1", "3"], _limite: 20 });
     expect(c.textContent).toContain("Mostrando 20 produtos de 57");
-    expect(c.textContent).toContain("SKU pai"); // o menor nível (1)
+    expect(c.textContent).toContain("SKU"); // o menor nível (1)
     expect(c.textContent).toContain("Vestido A");
     expect(c.querySelectorAll("tbody tr").length).toBe(1); // linhas do nível 1, não as do 3
     expect(botaoBaixar(c)?.disabled).toBe(false);
@@ -198,7 +198,7 @@ describe("ExportarDados (corpo)", () => {
     expect(c.textContent).toContain("1. Cabeçalho");
     expect(c.textContent).toContain("2. Até variante");
     expect(c.textContent).toContain("vazios no cabeçalho");
-    expect(c.textContent).not.toContain("SKU pai");
+    expect(c.textContent).not.toContain("SKU");
     expect(chamadasExport()).toHaveLength(0);
     expect(botaoBaixar(c)?.disabled).toBe(true);
   });

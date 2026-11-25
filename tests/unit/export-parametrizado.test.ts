@@ -33,7 +33,7 @@ describe("export.ts parametrizado por rotulos", () => {
 describe("baixarExport parametrizado (produto: mesmas abas/arquivo de antes)", () => {
   const OPTS = {
     rotulos: rotulosDoTipo("produto"),
-    nomeAba: { "1": "SKU pai", "2": "Até cor", "3": "Até tamanho" } as Record<string, string>,
+    nomeAba: { "1": "SKU", "2": "Até cor", "3": "Até tamanho" } as Record<string, string>,
     keysValidas: keysValidasDoTipo("produto"),
   };
   const dados = {
@@ -50,15 +50,15 @@ describe("baixarExport parametrizado (produto: mesmas abas/arquivo de antes)", (
   it("1 nivel = .csv com 1 aba; descarta coluna fora do catalogo do tipo", () => {
     baixarExport(dados, ["1"], "exp", OPTS);
     expect(escrito?.nome).toBe("exp.csv");
-    expect(escrito?.wb.SheetNames).toEqual(["SKU pai"]);
-    const aoa = XLSX.utils.sheet_to_json(escrito!.wb.Sheets["SKU pai"], { header: 1 });
+    expect(escrito?.wb.SheetNames).toEqual(["SKU"]);
+    const aoa = XLSX.utils.sheet_to_json(escrito!.wb.Sheets["SKU"], { header: 1 });
     expect(aoa[0]).toEqual(["Nome", "REF / SKU"]);
   });
 
   it("2 niveis = .xlsx com 1 aba por nivel, na ordem 1->2, com os nomes recebidos", () => {
     baixarExport(dados, ["2", "1"], "exp", OPTS);
     expect(escrito?.nome).toBe("exp.xlsx");
-    expect(escrito?.wb.SheetNames).toEqual(["SKU pai", "Até cor"]);
+    expect(escrito?.wb.SheetNames).toEqual(["SKU", "Até cor"]);
   });
 
   it("usa o nomeAba do tipo recebido (nao o do produto)", () => {
