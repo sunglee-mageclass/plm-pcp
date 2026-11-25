@@ -131,3 +131,68 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — 1 linha por serviço", (
     });
   });
 });
+
+describe.skipIf(!ehBancoLocal())("exportar_produtos — sem-custos no serviço (ponta a ponta)", () => {
+  const CORE = "select public._exportar_produtos_core($1::uuid, null, null, $2::text[], $3::text[], null) as j";
+  const CAMPOS = ["nome", "servico_nome", "servico_fornecedor", "servico_valor", "servico_status", "servicos_total", "mao_obra_total"];
+
+  it("sem _pode_ver_custos(): TODA linha de serviço sai com servico_valor null; nome/status/fornecedor preenchidos (com permissão o mesmo serviço traz valor > 0)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const s = Math.random().toString(36).slice(2, 8);
+      const nome = `ZZ SC modelo ${s}`;
+      const nomeCat = `SC-serv ${s}`;
+      // modelo em SAVEPOINT; categoria e servico (valor 42,5 APROVADO) fora dele
+      await c.query("SAVEPOINT exp_sc_modelo");
+      const m = (
+        await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, 'interno') RETURNING id", [
+          TENANT_TESTE,
+          nome,
+        ])
+      ).id;
+      await c.query("RELEASE SAVEPOINT exp_sc_modelo");
+      const cat = (
+        await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [
+          TENANT_TESTE,
+          nomeCat,
+        ])
+      ).id;
+      await c.query(
+        "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor, aprovado) VALUES ($1, $2, $3, 42.5, true)",
+        [TENANT_TESTE, m, cat],
+      );
+
+      // referencia COM permissao: o valor existe (senao a mascara nao estaria provando nada)
+      expect((await um<{ ok: boolean }>(c, "select public._pode_ver_custos() as ok")).ok).toBe(true);
+      const com = (await um<{ j: any }>(c, CORE, [TENANT_TESTE, CAMPOS, ["1"]])).j.niveis["1"].filter((l: any) => l.nome === nome);
+      expect(com).toHaveLength(1);
+      expect(com[0].servico_valor).toBe(42.5);
+      expect(com[0].servico_nome).toBe(nomeCat);
+
+      await semJwt(c, async () => {
+        // contexto sem custos garantido: sem JWT => _pode_ver_custos() = false (verificado, nao suposto)
+        expect((await um<{ ok: boolean }>(c, "select public._pode_ver_custos() as ok")).ok).toBe(false);
+        const todas: any[] = (await um<{ j: any }>(c, CORE, [TENANT_TESTE, CAMPOS, ["1"]])).j.niveis["1"];
+        const doModelo = todas.filter((l) => l.nome === nome);
+        expect(doModelo).toHaveLength(1);
+        expect(doModelo[0].servico_nome).toBe(nomeCat);
+        expect(doModelo[0].servico_status).toBe("aprovado");
+        expect(doModelo[0].servico_fornecedor).toBe("—");
+        // a mascara vale para TODA linha do resultado (qualquer modelo/servico da loja), nao so a semeada
+        const comServico = todas.filter((l) => l.servico_nome !== null);
+        expect(comServico.length).toBeGreaterThan(0);
+        for (const l of todas) {
+          expect(Object.prototype.hasOwnProperty.call(l, "servico_valor")).toBe(true);
+          expect(l.servico_valor).toBeNull();
+          expect(l.servicos_total).toBeNull();
+          expect(l.mao_obra_total).toBeNull();
+        }
+        for (const l of comServico) {
+          expect(typeof l.servico_nome).toBe("string");
+          expect(typeof l.servico_status).toBe("string");
+          expect(typeof l.servico_fornecedor).toBe("string");
+        }
+      });
+    });
+  });
+});
