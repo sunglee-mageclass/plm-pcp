@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { textoExcluirRelatorio } from "@/lib/confirmacoes-textos";
 import { migrarParaDocumento, type DocumentoRelatorio } from "@/lib/relatorio/documento";
-import { PRONTOS_FABRICA } from "@/lib/relatorio/fabrica";
+import { ITENS_FABRICA } from "@/lib/relatorio/fabrica";
 import { QK_RELATORIOS, textoErroSalvos, type ListaRelatorios, type RelatorioAberto, type RelatorioSalvo } from "@/lib/relatorio/salvos";
 import { AvisoRetencao } from "./AvisoRetencao";
 import { SalvarRelatorioDialog, type ResultadoSalvar, type SalvoEmEdicao } from "./SalvarRelatorioDialog";
@@ -104,8 +104,8 @@ export function ListaSalvos({
   const casa = (nome: string, desc?: string | null) => !termo || semAcento(nome).includes(termo) || semAcento(desc ?? "").includes(termo);
 
   const fabrica = useMemo(() => {
-    const grupos = new Map<string, typeof PRONTOS_FABRICA>();
-    for (const p of PRONTOS_FABRICA) {
+    const grupos = new Map<string, typeof ITENS_FABRICA>();
+    for (const p of ITENS_FABRICA) {
       if (!casa(p.nome, p.descricao)) continue;
       grupos.set(p.grupo, [...(grupos.get(p.grupo) ?? []), p]);
     }
@@ -220,11 +220,11 @@ export function ListaSalvos({
               {itens.map((p) => linha(p.id, p.nome, p.descricao, null, (
                 <>
                   {abrirBtn(p.id, () => {
-                    const v = migrarParaDocumento(structuredClone(p.config));
+                    const v = migrarParaDocumento(structuredClone(p.documento));
                     if (v.ok) onAbrir(v.doc, { nome: p.nome, descricao: p.descricao, dono: false });
                     else toast.error(`Este relatório usa opções que não existem mais (${v.erro}).`);
                   })}
-                  {copiarBtn(() => copiar(p.nome, p.descricao, p.config))}
+                  {copiarBtn(() => copiar(p.nome, p.descricao, p.documento))}
                 </>
               )))}
             </ul>

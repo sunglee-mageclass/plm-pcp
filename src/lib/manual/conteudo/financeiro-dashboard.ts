@@ -316,6 +316,7 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
     intro: [
       p("A aba Relatórios é a mais livre do Dashboard: em vez de um painel pronto, VOCÊ monta o relatório. Você escolhe o que quer cruzar (até 5 eixos aninhados — por exemplo Coleção › Categoria › Cor) e o que quer medir (nº de produtos, peças, custo, preço, lead time…), e o sistema devolve uma tabela em árvore, um gráfico e os totais (KPIs). O resultado pode ser impresso e baixado."),
       p("O fio é: MONTAR (período + filtros + eixos + medidas + tipo de gráfico) → GERAR → ler o resultado → SALVAR se for útil de novo. A aba tem duas visões no topo: Montar e Salvos."),
+      p("Um relatório pode ter VÁRIOS BLOCOS: cada bloco é um cruzamento (eixos + medidas + gráfico) e o conjunto forma um documento único, que você gera, imprime e baixa de uma vez — por exemplo mix, custo e prazo da mesma coleção juntos."),
       p("Os relatórios são só de LEITURA: gerar um relatório não altera nenhum produto, OC ou estoque."),
     ],
   },
@@ -357,6 +358,31 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
           "Clique em Gerar relatório. Se o resultado passar de 2.000 linhas, aparece um aviso amarelo mostrando só as primeiras — refine o período ou os filtros para ver o restante.",
           "Mudou algo no construtor? Gere de novo: o resultado na tela é sempre o da última geração.",
         ] },
+      ] },
+    ],
+  },
+  {
+    id: "composto",
+    titulo: "Relatório com vários blocos",
+    intro: [p("Para juntar mais de um cruzamento num só relatório, monte um bloco de cada vez e adicione ao relatório.")],
+    campos: [
+      { campo: "fluxo_composto", rotulo: "Montar, adicionar e repetir", ajuda: [
+        { tipo: "passos", itens: [
+          "Monte um bloco (eixos, medidas e gráfico) e clique em Adicionar ao relatório.",
+          "Repita para cada cruzamento que quiser: o relatório aceita até 20 blocos.",
+          "Reordene os blocos arrastando ou com as setas ↑ e ↓; a ordem da lista é a ordem do relatório impresso e das abas do arquivo baixado.",
+          "Clique em Gerar relatório todo para calcular todos os blocos de uma vez (Gerar este bloco calcula só o que está em edição).",
+          "Imprimir e Baixar passam a valer para o DOCUMENTO INTEIRO (todos os blocos, na ordem), não só para um bloco.",
+        ] },
+      ] },
+      { campo: "filtros_composto", rotulo: "Filtros do relatório e do bloco", ajuda: [
+        { tipo: "lista", itens: [
+          "O período e os filtros do relatório valem para TODOS os blocos.",
+          "Se um bloco precisar de um recorte só dele, escolha \"Filtrar só este bloco\" (acima dos filtros) e ajuste o período e os filtros dele — os outros blocos não mudam. Para voltar, escolha \"Filtros do relatório (todos os blocos)\".",
+        ] },
+      ] },
+      { campo: "salvar_composto", rotulo: "Salvar o relatório composto", ajuda: [
+        p("Ao salvar, o documento guarda TODOS os blocos, a ordem e os filtros de cada um. Ao abrir um relatório salvo, os blocos voltam como estavam. Relatórios salvos antes desta novidade abrem normalmente, como um relatório de 1 bloco."),
       ] },
     ],
   },
@@ -407,9 +433,9 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
         ] },
       ] },
       { campo: "prontos", rotulo: "Prontos de fábrica", ajuda: [
-        p("Vêm com o sistema, para você não começar do zero. Ficam agrupados em: Mix de produtos, Material, Cor, Custo e preço, Processo e lead time e Produção. Cada um mostra o nome e uma descrição do que responde."),
+        p("Vêm com o sistema, para você não começar do zero. Ficam agrupados em: Relatórios compostos (vários blocos), Mix de produtos, Material, Cor, Custo e preço, Processo e lead time e Produção. Cada um mostra o nome e uma descrição do que responde. Os relatórios compostos de fábrica são Panorama da coleção, Saúde de custo e Produção & prazo; os demais abrem como relatórios de 1 bloco."),
         { tipo: "lista", itens: [
-          "Abrir: carrega o pronto no construtor para você gerar e, se quiser, ajustar.",
+          "Abrir: carrega o pronto no construtor (com todos os blocos, se for composto) para você gerar e, se quiser, ajustar.",
           "Salvar cópia: cria um relatório SEU a partir dele, que você pode editar à vontade.",
           "Os prontos são só de leitura (não dá para alterá-los nem excluí-los) e os de custo e preço respeitam a mesma regra de permissão das medidas.",
         ] },

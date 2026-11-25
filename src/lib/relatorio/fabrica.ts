@@ -3,6 +3,7 @@
 // (validarConfig) — é a trava de que todo pronto é executável. Grupo 7 (Vendas) é futuro, depende da API.
 import { EIXOS_TEMPO, type ConfigRelatorio, type Filtros, type Grafico } from "@/lib/relatorio/config";
 import type { DimKey, MedidaKey } from "@/lib/relatorio/catalogo";
+import type { BlocoRelatorio, DocumentoRelatorio } from "@/lib/relatorio/documento";
 
 export type ProntoFabrica = { id: string; grupo: string; nome: string; descricao: string; config: ConfigRelatorio };
 
@@ -12,6 +13,7 @@ export const GRUPO_COR = "Cor";
 export const GRUPO_CUSTO = "Custo e preço";
 export const GRUPO_PROCESSO = "Processo e lead time";
 export const GRUPO_PRODUCAO = "Produção (parcial)";
+export const GRUPO_DOCUMENTOS = "Relatórios compostos (vários blocos)";
 
 type Def = {
   id: string;
@@ -241,3 +243,63 @@ const DEFS: Def[] = [
 ];
 
 export const PRONTOS_FABRICA: ProntoFabrica[] = DEFS.map(pronto);
+
+// ── Documentos de fábrica (relatório composto: N blocos) ────────────────────────────────────────────────────────────
+// Os 53 prontos viram documentos de 1 bloco (periodo/filtros do documento = os do pronto; bloco herda). Os 3 compostos
+// REUSAM as configs dos prontos (sem cruzamento novo). Bloco com filtro próprio (ex.: incluir_reprovados) NÃO herda,
+// senão o filtro do documento o apagaria.
+export type ItemFabrica = { id: string; grupo: string; nome: string; descricao: string; documento: DocumentoRelatorio };
+
+const porId = new Map(PRONTOS_FABRICA.map((p) => [p.id, p]));
+
+function configDe(id: string): ConfigRelatorio {
+  const p = porId.get(id);
+  if (!p) throw new Error(`pronto de fábrica inexistente: ${id}`);
+  return structuredClone(p.config);
+}
+
+function docDe(p: ProntoFabrica): DocumentoRelatorio {
+  return {
+    v: 1,
+    titulo: p.nome,
+    periodo: structuredClone(p.config.periodo),
+    filtros: structuredClone(p.config.filtros),
+    blocos: [{ id: `${p.id}-b0`, herdaFiltros: true, config: structuredClone(p.config) }],
+  };
+}
+
+function composto(slug: string, titulo: string, prontos: string[]): DocumentoRelatorio {
+  const blocos: BlocoRelatorio[] = prontos.map((id, i) => {
+    const config = configDe(id);
+    const proprio = Object.keys(config.filtros).length > 0;
+    return { id: `${slug}-b${i}`, titulo: porId.get(id)!.nome, herdaFiltros: !proprio, config };
+  });
+  return { v: 1, titulo, periodo: structuredClone(blocos[0].config.periodo), filtros: {}, blocos };
+}
+
+const COMPOSTOS: ItemFabrica[] = [
+  { id: "doc_panorama_colecao", grupo: GRUPO_DOCUMENTOS, nome: "Panorama da coleção",
+    descricao: "Mix de produtos, cores por coleção, custo previsto × real por linha e dias por etapa, num só relatório.",
+    documento: composto("panorama", "Panorama da coleção",
+      ["mix_grupo_categoria_sub", "cor_mais_usadas_colecao", "custo_previsto_real_linha", "dias_etapa_categoria"]) },
+  { id: "doc_saude_custo", grupo: GRUPO_DOCUMENTOS, nome: "Saúde de custo",
+    descricao: "Custo previsto × real e desvio por categoria, composição do custo e preço ÷ custo por linha.",
+    documento: composto("saude-custo", "Saúde de custo",
+      ["custo_previsto_real_categoria", "custo_desvio_categoria", "custo_composicao_categoria", "preco_sobre_custo_linha"]) },
+  { id: "doc_producao_prazo", grupo: GRUPO_DOCUMENTOS, nome: "Produção & prazo",
+    descricao: "Peças planejadas × reais, dias por etapa e reprovação por categoria.",
+    documento: composto("producao-prazo", "Produção & prazo",
+      ["producao_plan_real_categoria", "dias_etapa_categoria", "reprovacao_por_categoria"]) },
+];
+
+/** Lista da UI: compostos primeiro, depois os 53 prontos (cada um já como documento de 1 bloco), mantendo o `grupo`. */
+export const ITENS_FABRICA: ItemFabrica[] = [
+  ...COMPOSTOS,
+  ...PRONTOS_FABRICA.map((p) => ({ id: p.id, grupo: p.grupo, nome: p.nome, descricao: p.descricao, documento: docDe(p) })),
+];
+
+/** Todos os documentos de fábrica: 53 de 1 bloco + 3 compostos. */
+export const DOCUMENTOS_FABRICA: DocumentoRelatorio[] = [
+  ...PRONTOS_FABRICA.map(docDe),
+  ...COMPOSTOS.map((c) => c.documento),
+];
