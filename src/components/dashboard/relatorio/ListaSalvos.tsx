@@ -1,4 +1,4 @@
-// Visão "Salvos" do Relatório personalizável: Prontos de fábrica (só-leitura) · Da loja · Meus. Abrir carrega a config no construtor
+// Visão "Salvos" do Relatório personalizável: Prontos de fábrica (só-leitura) · Da loja · Meus. Abrir carrega o DOCUMENTO no construtor
 // (`onAbrir`); "Salvar cópia" cria um relatório MEU a partir de um pronto/da loja. Query própria `relatorios_listar` (renova o expurgo de 6 meses).
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { textoExcluirRelatorio } from "@/lib/confirmacoes-textos";
-import { validarConfig, type ConfigRelatorio } from "@/lib/relatorio/config";
+import { migrarParaDocumento, type DocumentoRelatorio } from "@/lib/relatorio/documento";
 import { PRONTOS_FABRICA } from "@/lib/relatorio/fabrica";
 import { QK_RELATORIOS, textoErroSalvos, type ListaRelatorios, type RelatorioAberto, type RelatorioSalvo } from "@/lib/relatorio/salvos";
 import { AvisoRetencao } from "./AvisoRetencao";
@@ -21,13 +21,13 @@ import { SalvarRelatorioDialog, type ResultadoSalvar, type SalvoEmEdicao } from 
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-type Dlg = { config: ConfigRelatorio; inicial: SalvoEmEdicao; modo: "salvar" | "renomear" };
+type Dlg = { documento: unknown; inicial: SalvoEmEdicao; modo: "salvar" | "renomear" };
 
 export function ListaSalvos({
   onAbrir, onExcluido, onRenomeado, onCompartilhado, apagadosVisto, onApagados,
 }: {
-  /** Carrega a config no construtor (e o pai troca para "Montar"). */
-  onAbrir: (config: ConfigRelatorio, aberto: RelatorioAberto) => void;
+  /** Carrega o documento (já migrado/validado: salvo antigo de 1 config vira documento de 1 bloco) no construtor; o pai troca para "Montar". */
+  onAbrir: (documento: DocumentoRelatorio, aberto: RelatorioAberto) => void;
   /** Avisa o pai que um relatório foi excluído (se era o aberto, "Salvar" volta a criar um novo). */
   onExcluido?: (id: string) => void;
   /** Avisa o pai que um salvo foi renomeado/atualizado (se era o aberto, o título acompanha). */
@@ -72,10 +72,10 @@ export function ListaSalvos({
     onMutate: (id) => setAbrindo(id),
     onSettled: () => setAbrindo(null),
     onSuccess: (r) => {
-      const v = validarConfig(r.config);
+      const v = migrarParaDocumento(r.config);
       if (!v.ok) { toast.error(`Este relatório usa opções que não existem mais (${v.erro}).`); return; }
       void invalidar(); // aberto_em renovou: a ordem da lista muda
-      onAbrir(v.config, { id: r.id, nome: r.nome, descricao: r.descricao, compartilhado: r.compartilhado, dono: r.dono });
+      onAbrir(v.doc, { id: r.id, nome: r.nome, descricao: r.descricao, compartilhado: r.compartilhado, dono: r.dono });
     },
     onError: (e) => { toast.error(textoErroSalvos(e, "Não foi possível abrir o relatório.")); void invalidar(); },
   });
@@ -115,8 +115,13 @@ export function ListaSalvos({
   const daLoja = (q.data?.da_loja ?? []).filter((r) => casa(r.nome, r.descricao));
   const meus = (q.data?.meus ?? []).filter((r) => casa(r.nome, r.descricao));
 
-  const copiar = (nome: string, descricao: string | null, config: ConfigRelatorio, sufixo = "") =>
-    setDlg({ config: structuredClone(config), modo: "salvar", inicial: { nome: `${nome}${sufixo}`.slice(0, 80), descricao } });
+  /** "Salvar cópia" de um salvo da loja / pronto de fábrica: vira documento (config antiga → 1 bloco) com o nome da cópia no título. */
+  const copiar = (nome: string, descricao: string | null, bruto: unknown, sufixo = "") => {
+    const v = migrarParaDocumento(structuredClone(bruto));
+    if (!v.ok) { toast.error(`Este relatório usa opções que não existem mais (${v.erro}).`); return; }
+    const nomeCopia = `${nome}${sufixo}`.slice(0, 80);
+    setDlg({ documento: { ...v.doc, titulo: nomeCopia }, modo: "salvar", inicial: { nome: nomeCopia, descricao } });
+  };
 
   const botao = "max-md:min-h-11";
   const pendente = compartilhar.isPending || excluir.isPending;
@@ -172,7 +177,7 @@ export function ListaSalvos({
               <>
                 {abrirBtn(r.id, () => abrirSalvo.mutate(r.id))}
                 <Button type="button" size="sm" variant="ghost" className={botao}
-                  onClick={() => setDlg({ config: r.config, modo: "renomear", inicial: { id: r.id, nome: r.nome, descricao: r.descricao, compartilhado: r.compartilhado } })}>
+                  onClick={() => setDlg({ documento: r.config, modo: "renomear", inicial: { id: r.id, nome: r.nome, descricao: r.descricao, compartilhado: r.compartilhado } })}>
                   <Pencil /> Renomear
                 </Button>
                 <Button type="button" size="sm" variant="ghost" className={botao} disabled={pendente}
@@ -214,7 +219,11 @@ export function ListaSalvos({
             <ul className="space-y-2">
               {itens.map((p) => linha(p.id, p.nome, p.descricao, null, (
                 <>
-                  {abrirBtn(p.id, () => onAbrir(structuredClone(p.config), { nome: p.nome, descricao: p.descricao, dono: false }))}
+                  {abrirBtn(p.id, () => {
+                    const v = migrarParaDocumento(structuredClone(p.config));
+                    if (v.ok) onAbrir(v.doc, { nome: p.nome, descricao: p.descricao, dono: false });
+                    else toast.error(`Este relatório usa opções que não existem mais (${v.erro}).`);
+                  })}
                   {copiarBtn(() => copiar(p.nome, p.descricao, p.config))}
                 </>
               )))}
@@ -225,7 +234,7 @@ export function ListaSalvos({
 
       {dialog}
       {dlg && (
-        <SalvarRelatorioDialog open onOpenChange={(o) => { if (!o) setDlg(null); }} config={dlg.config} inicial={dlg.inicial} modo={dlg.modo}
+        <SalvarRelatorioDialog open onOpenChange={(o) => { if (!o) setDlg(null); }} documento={dlg.documento} inicial={dlg.inicial} modo={dlg.modo}
           onSalvo={dlg.modo === "renomear" ? onRenomeado : undefined} />
       )}
     </div>

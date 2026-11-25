@@ -1,7 +1,9 @@
 // Período + filtros do relatório (sempre visíveis no "Montar"). Filtros multi vêm de `relatorio_opcoes()` e a seleção persiste por
-// usuário (`useFilterState("relatorio", chave)`); a barra empurra o resultado para `config.filtros` (a config é o que a RPC recebe).
+// usuário (`useFilterState("relatorio", chave)`); a barra empurra o resultado para o ALVO (`config.filtros`): os filtros do RELATÓRIO
+// (todos os blocos que herdam) ou os do próprio bloco em edição, conforme o seletor de escopo.
 // ⚠️ Data vazia: a CHAVE é omitida (a config recusa `""`).
 import { useEffect, useRef } from "react";
+import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { AlertTriangle } from "lucide-react";
@@ -40,10 +42,16 @@ const BASES: { id: ConfigRelatorio["periodo"]["base"]; nome: string }[] = [
 const isoDate = (d?: Date) => (d ? format(d, "yyyy-MM-dd") : undefined);
 const SEM_OPCOES: Opcoes = { colecoes: [], subcolecoes: [], linhas: [], grupos: [], categorias: [], estilistas: [], etapas: [], origens: [] };
 
+export type EscopoFiltros = "documento" | "bloco";
+
 export function BarraPeriodoFiltros({
-  config, onPeriodo, onFiltros, isMobile, carregar, onCarregado,
+  config, onPeriodo, onFiltros, isMobile, carregar, onCarregado, escopo, onEscopo,
 }: {
-  config: ConfigRelatorio;
+  /** Período + filtros do ALVO (os do relatório se o bloco herda; os do bloco se não). */
+  config: Pick<ConfigRelatorio, "periodo" | "filtros">;
+  /** Quem a barra está editando: o relatório inteiro ou só o bloco em edição. Sem `escopo` o seletor não aparece. */
+  escopo?: EscopoFiltros;
+  onEscopo?: (e: EscopoFiltros) => void;
   onPeriodo: (p: Partial<ConfigRelatorio["periodo"]>) => void;
   /** Mescla no `config.filtros`; valor `undefined` remove a chave. */
   onFiltros: (patch: Partial<Record<keyof Filtros, Filtros[keyof Filtros] | undefined>>) => void;
@@ -143,8 +151,24 @@ export function BarraPeriodoFiltros({
     </label>
   );
 
+  const ESCOPOS: { v: EscopoFiltros; label: string }[] = [
+    { v: "documento", label: "Filtros do relatório (todos os blocos)" },
+    { v: "bloco", label: "Filtrar só este bloco" },
+  ];
+
   return (
     <div className="space-y-2">
+      {escopo && onEscopo && (
+        <div role="group" aria-label="Escopo dos filtros" className={cn("inline-flex rounded-lg border bg-muted/40 p-0.5", isMobile && "flex w-full flex-col")}>
+          {ESCOPOS.map((e) => (
+            <button key={e.v} type="button" aria-pressed={escopo === e.v} onClick={() => { if (escopo !== e.v) onEscopo(e.v); }}
+              className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-colors max-md:min-h-11",
+                escopo === e.v ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+              {e.label}
+            </button>
+          ))}
+        </div>
+      )}
       {isMobile ? (
         <div className="space-y-2">
           {base}
