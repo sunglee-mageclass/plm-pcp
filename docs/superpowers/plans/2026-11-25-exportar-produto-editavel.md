@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Tornar a prévia do "Exportar dados › Produto" editável — o usuário corrige campos de produto (nome, preços, medidas, NCM, título, descrição, subcoleção, taxonomia) direto na grade e grava com um "Salvar" que manda só o tocado, com rev/P0409 por produto, respeitando as travas do servidor.
+**Goal:** Criar uma aba NOVA "Visão Geral" (cópia funcional do "Exportar dados", porém SEM Baixar e COM editar+Salvar) onde o usuário corrige campos de produto (nome, preços, medidas, NCM, título, descrição, subcoleção, taxonomia) direto na grade e grava com um "Salvar" que manda só o tocado, com rev/P0409 por produto, respeitando as travas do servidor. "Exportar dados" fica INTOCADO (só-leitura + Baixar). Ver ⚠️ MUDANÇA DE RUMO na spec §1.
 
 **Architecture:** 2 migrations + front. (1) a RPC de leitura `_exportar_produtos_core` passa a devolver, por linha do nível 1, chaves reservadas `_modelo_id`/`_rev`/`_origem`/`_integracao_estado` (que a grade usa para saber qual produto gravar e qual célula travar) + aceita `_offset` (paginação 50). (2) RPC NOVA `exportar_salvar_produtos(_itens jsonb)` DEFINER no idioma de `integracao_salvar` (loop por produto, FOR UPDATE, rev→P0409, UPDATE de lista fechada), com gate de página próprio e SEM ligar GUC (as travas de preço/Integração/categoria disparam sozinhas e recusam só o campo travado). Front: grade editável na `PreviaTabela` (molde da Lista tipo Excel de Tecidos), dropdowns de taxonomia, paginação, Salvar com relato parcial.
 
@@ -378,18 +378,49 @@ git commit --only -m "feat(exportar): edição inline na prévia (célula editá
 
 ---
 
-### Task 7: Front — Salvar + relato parcial + P0409 por linha
+### Task 7: Front — MODO (`exportar` vs `visao-geral`) + Salvar + relato parcial + P0409 por linha
+
+> ⚠️ MUDANÇA DE RUMO (ver spec §1): "Exportar dados" NÃO vira editável. A edição mora na aba NOVA "Visão Geral" (Task 7b).
+> `ExportarDados` ganha um prop `modo`. Modo `exportar` = como hoje (Baixar + `editavel={false}`). Modo `visao-geral` =
+> SEM Baixar, `editavel` ligado (só tipo produto) + botão Salvar. **Esta task REVERTE** o `editavel={tipo === "produto"}`
+> fixo que a Task 4 pôs em `ExportarDados.tsx`: passa a `editavel={modo === "visao-geral" && tipo === "produto"}`.
 
 **Files:**
 - Create: `src/lib/exportar/salvar-produtos.ts`
-- Modify: `src/components/exportar/ExportarDados.tsx` (botão Salvar)
+- Modify: `src/components/exportar/ExportarDados.tsx` (prop `modo`; Baixar só no modo exportar; Salvar só no modo visao-geral; `editavel` depende do modo)
 - Test: `tests/unit/exportar-salvar-produtos.test.ts`
+- Test: `tests/unit/exportar-modo.test.tsx` (render: modo exportar mostra Baixar e NÃO edita; modo visao-geral esconde Baixar, mostra Salvar e edita o tipo produto)
 
 **Interfaces:**
 - Consumes: `exportar_salvar_produtos` (Task 2); `sujas` (Task 4); molde `src/lib/tecido-grade/salvar.ts` (`textoResultadoSalvar`, classificação conflito/erro).
-- Produces: `montarItens(sujas, linhasPorId): {modelo_id, rev, campos}[]`; `salvarProdutos(itens): Promise<{salvos, conflito, erro, porLinha}>` (chama a RPC, lê o `status` por item); `textoResultadoExport(r)` ("N salvos, N com conflito, N com erro"). Botão "Salvar" em `ExportarDados.tsx` (visível só com `sujas.size>0` e `editavel`); após salvar, re-lê a prévia (rev novo) e limpa as sujas salvas; conflito/erro ficam marcados na linha.
+- Produces: `ExportarDados({ modo = "exportar" }: { modo?: "exportar" | "visao-geral" })`; `montarItens(sujas, linhasPorId): {modelo_id, rev, campos}[]`; `salvarProdutos(itens): Promise<{salvos, conflito, erro, porLinha}>` (chama a RPC, lê o `status` por item); `textoResultadoExport(r)` ("N salvos, N com conflito, N com erro"). Botão "Salvar" (só `modo === "visao-geral"`, visível só com `sujas.size>0`); após salvar, re-lê a prévia (rev novo) e limpa as sujas salvas; conflito/erro ficam marcados na linha. O botão "Baixar" só aparece com `modo === "exportar"`.
 
-- [ ] **Step 1..5:** Teste: `montarItens` monta `{modelo_id, rev, campos}` só dos tocados; `textoResultadoExport` com 2 salvos + 1 conflito = "2 salvos, 1 com conflito"; mock da RPC devolvendo `[{status:salvo},{status:conflito}]`. Asserções reais. Implementar + botão Salvar. Gates: tsc + build. Commit.
+- [ ] **Step 1: prop `modo`.** Em `ExportarDados.tsx`: assinatura `export function ExportarDados({ modo = "exportar" }: { modo?: "exportar" | "visao-geral" } = {})`. `editavel={modo === "visao-geral" && tipo === "produto"}` (REVERTE o fixo da T4). Baixar envolto em `{modo === "exportar" && (…)}`. `ExportarDadosPage` segue chamando `<ExportarDados />` (default exportar).
+- [ ] **Step 2: Salvar (lib pura + botão).** `montarItens`/`salvarProdutos`/`textoResultadoExport` em `src/lib/exportar/salvar-produtos.ts`; botão "Salvar" só no modo visao-geral, visível com `sujas.size>0`, chama `exportar_salvar_produtos`, mostra o relato, re-lê a prévia e limpa as sujas salvas.
+- [ ] **Step 3: Testes** (asserções reais, zero expect(true)): `montarItens` só dos tocados; `textoResultadoExport` 2 salvos+1 conflito; mock da RPC `[{status:salvo},{status:conflito}]`; render modo exportar (Baixar presente, sem input) vs visao-geral (Salvar presente, Baixar ausente, input no tipo produto).
+- [ ] **Step 4: Gates** `npm test -- tests/unit/exportar-salvar-produtos.test.ts tests/unit/exportar-modo.test.tsx tests/unit/exportar-previa-editar.test.ts` + `npx tsc --noEmit` + `npm run build`.
+- [ ] **Step 5: Commit.**
+
+---
+
+### Task 7b: Aba NOVA "Visão Geral" (permissão + nav + rota + página)
+
+> A aba nova reusa `ExportarDados` no `modo="visao-geral"`. É mudança de nav/rota/permissão — pequena e mecânica.
+
+**Files:**
+- Modify: `src/lib/permissions-catalog.ts` (novo `ModuleDef` `visao_geral` entre `expedicao` e `financeiro`)
+- Modify: `src/lib/nav.ts` (`MODULE_META.visao_geral` = título "Visão Geral" + ícone; NÃO adicionar em `PAGE_URLS` → link direto)
+- Create: `src/routes/_authenticated/visao-geral.tsx` (espelha `exportar-dados.tsx`, `RequirePermission page="visao_geral"`)
+- Create: `src/components/exportar/VisaoGeralPage.tsx` (irmã da `ExportarDadosPage`: breadcrumb/título "Visão Geral" + `<ExportarDados modo="visao-geral" />`)
+
+**Interfaces:**
+- Consumes: `ExportarDados` com `modo="visao-geral"` (Task 7); padrão de `ModuleDef`/`PageDef` do `permissions-catalog.ts`; `RequirePermission`.
+- Produces: módulo `visao_geral` no catálogo (página única `{ key: "visao_geral", label: "Visão Geral", modes: ["full"] }`, `basePath: "/visao-geral"`), POSICIONADO no array `PAGES_CATALOG` entre o bloco `expedicao` e o `financeiro`; a key entra sozinha em `ALL_PAGE_KEYS`. **NÃO** adicionar a `MODULOS_SEM_BYPASS_ADMIN` (bypass normal de admin). Rota `/visao-geral` (routeTree regenera no dev/build pelo plugin tanstackStart). Página `VisaoGeralPage`.
+
+- [ ] **Step 1: Catálogo.** Inserir o `ModuleDef` `visao_geral` no `PAGES_CATALOG` ENTRE o objeto `expedicao` e o `financeiro` (preserva a ordem da sidebar → item nasce entre os dois no grupo Operação). `MODULE_META.visao_geral` em `nav.ts` (ícone p.ex. `LayoutGrid`/`Table`). Sem entrada em `PAGE_URLS`/`PAGE_ICONS` (link direto).
+- [ ] **Step 2: Rota + página.** `src/routes/_authenticated/visao-geral.tsx` (copiar `exportar-dados.tsx`, trocar `exportar_dados`→`visao_geral` e `ExportarDadosPage`→`VisaoGeralPage`). `VisaoGeralPage` copiando `ExportarDadosPage` com breadcrumb `[{label:"Sistema"},{label:"Visão Geral"}]`, título "Visão Geral", `<ExportarDados modo="visao-geral" />`.
+- [ ] **Step 3: Gates.** `npx tsc --noEmit` (0; confirma que o routeTree regenerou e a rota tipou) + `npm run build`. Subir o dev e conferir o item na sidebar entre Expedição e Financeiro (QA manual na prévia 5190).
+- [ ] **Step 4: Commit.**
 
 ---
 
@@ -399,15 +430,16 @@ git commit --only -m "feat(exportar): edição inline na prévia (célula editá
 - Test: `tests/integration/exportar-editavel.test.ts` (cenários de trava)
 
 - [ ] **Step 1:** Integração (cópia local): (a) produto INTEGRADO → `exportar_salvar_produtos` retorna `status:erro` com motivo `integracao_travado` para aquele item, outros salvam; (b) trocar categoria de comprado com pedido → `status:erro` `categoria_acessorio_com_pedido`; (c) usuário SEM permissão de preço → gravar `preco_venda` retorna `erro` (gate). Semear os casos; asserções reais.
-- [ ] **Step 2:** Gates: `npm test -- tests/integration/exportar-editavel.test.ts tests/unit/exportar-colunas-editaveis.test.ts tests/unit/exportar-previa-editar.test.ts tests/unit/exportar-salvar-produtos.test.ts` + `npx tsc --noEmit` + `npm run build`.
-- [ ] **Step 3:** Commit.
+- [ ] **Step 2 (modo/regressão):** confirmar por teste que o modo `exportar` NÃO edita e mantém Baixar (regressão de "Exportar dados" intocado) e que o modo `visao-geral` edita + Salvar, sem Baixar (já coberto por `exportar-modo.test.tsx` da Task 7 — rodar aqui junto). A aba "Visão Geral" exige a permissão `visao_geral` (separada de `exportar_dados`).
+- [ ] **Step 3:** Gates: `npm test -- tests/integration/exportar-editavel.test.ts tests/unit/exportar-colunas-editaveis.test.ts tests/unit/exportar-previa-editar.test.ts tests/unit/exportar-salvar-produtos.test.ts tests/unit/exportar-modo.test.tsx` + `npx tsc --noEmit` + `npm run build`.
+- [ ] **Step 4:** Commit.
 
 ---
 
 ## Deploy (deploy único em lote)
 
 1. Whole-branch review (Opus). Resolver achados.
-2. Prévia 5190: editar nome/preço/ncm/categoria em produtos, salvar, ver relato "N salvos/N conflito"; célula travada esmaecida (produto integrado); sem permissão de preço → preço só-leitura; paginação de 50; produto de outra loja não aparece.
+2. Prévia 5190: **(a) "Exportar dados" INTOCADO** — prévia só-leitura + Baixar, como hoje (regressão). **(b) nova aba "Visão Geral"** (entre Expedição e Financeiro) — editar nome/preço/ncm/categoria em produtos (tipo Produto), salvar, ver relato "N salvos/N conflito"; célula travada esmaecida (produto integrado); sem permissão de preço → preço só-leitura; paginação de 50; produto de outra loja não aparece; SEM botão Baixar.
 3. Roteiro no PAINEL. Banco ANTES do site: aplicar `20261215100000` (leitura+offset; muda assinatura do wrapper — site velho + banco novo: o front antigo chama `exportar_produtos` com 5 args, que deixa de existir → **banco e site vão JUNTOS no deploy**; ⚠️ conferir que a assinatura de 6 args continua funcionando OU que a mudança é compatível) → `20261215110000` (RPC de escrita). Depois build + wrangler. No deploy ÚNICO com as outras frentes. Posteriores à `20261214100000`/`20261201130000`.
 4. Pós-checagem: editar e salvar um produto real; conferir rev avançou e trava respeitada.
 5. Anotar: renomear a migration untracked `20261213100000_carga_subcategorias_tecido_averara.sql` (timestamp duplicado).

@@ -5,9 +5,23 @@
 **Base:** as 3 levas anteriores do Exportar (fluxo, serviços+prévia, UX) prontas na branch. Esta redefine o `_core` de novo e cria 1 RPC de escrita.
 
 ## 1. Problema e objetivo
-A tela "Exportar dados" é SÓ LEITURA (prévia + baixar CSV/XLSX). O dono quer EDITAR valores do produto direto na grade e
+A tela "Exportar dados" é SÓ LEITURA (prévia + baixar CSV/XLSX). O dono quer EDITAR valores do produto direto numa grade e
 GRAVAR no banco, respeitando VER/EDITAR por permissão. Edição em massa estilo planilha. Sucesso = o gestor corrige nome/preço/
-medidas/NCM/taxonomia de vários produtos na prévia e salva, com segurança (travas respeitadas) e sem sobrescrever edição alheia.
+medidas/NCM/taxonomia de vários produtos e salva, com segurança (travas respeitadas) e sem sobrescrever edição alheia.
+
+### ⚠️ MUDANÇA DE RUMO (25/nov, aprovada): aba NOVA "Visão Geral", Exportar dados INTOCADO
+O dono decidiu **NÃO** tornar "Exportar dados" editável. A tela "Exportar dados" fica EXATAMENTE como está (só-leitura +
+Baixar). A edição/gravação nasce numa **aba NOVA "Visão Geral"** — a MESMA tela (mesmo seletor tipo/colunas/níveis/coleção +
+prévia), porém **sem botão Baixar** e **com edição inline (tipo Produto) + botão Salvar**. É a cópia funcional do Exportar
+dados trocando "Baixar" por "editar+Salvar". Implementação: `ExportarDados` ganha um prop `modo: "exportar" | "visao-geral"`
+(modo exportar = Baixar + só-leitura; modo visao-geral = editável no tipo Produto + Salvar, sem Baixar). Banco (T1/T2) e o
+catálogo/edição inline (T3/T4) servem os dois sem mudança — T3/T4 já deixaram a `PreviaTabela` com props de edição OPCIONAIS.
+- **Sidebar:** novo item "Visão Geral" ENTRE "Expedição & Logística" e "Financeiro" (grupo Operação). Novo `ModuleDef`
+  `visao_geral` em `permissions-catalog.ts` (página própria, permissão separada de ver/editar, bypass normal de admin), entrada
+  em `nav.ts` (`MODULE_META`, sem `PAGE_URLS` = link direto), rota nova `src/routes/_authenticated/visao-geral.tsx`, página
+  `VisaoGeralPage` (irmã da `ExportarDadosPage`) chamando `<ExportarDados modo="visao-geral" />`.
+- **FUTURA (não esta frente):** editor do side menu em Config da Loja (seções/ordem/separadores/distribuição) — registrado na
+  memória, NÃO implementar aqui.
 
 ## 2. Decisões do dono (travadas)
 | # | Decisão |
