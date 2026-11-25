@@ -16,13 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { ordenarColunas } from "./ordenar-colunas";
+import { PreviaTabela } from "./PreviaTabela";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -42,11 +42,6 @@ const DRIVERS: Partial<Record<TipoExport, DriverRecorte>> = {
 
 /** Aviso do bloco "Campos de variante" quando o driver não define o próprio (o do produto de sempre). */
 const AVISO_VARIANTE_PADRAO = "Campos de variante: só têm valor nas linhas de cor e de tamanho (ficam vazios no SKU pai).";
-
-function texto(v: unknown): string {
-  if (v === null || v === undefined) return "";
-  return String(v);
-}
 
 export function ExportarDados() {
   const [tipoPref, setTipoPref] = useUserPref("export", "tipo", "tipo", []);
@@ -84,8 +79,11 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
 
   const [colunasPref, setColunasPref] = useUserPref("export", prefScreen, "colunas", []);
   const [niveisPref, setNiveisPref] = useUserPref("export", prefScreen, "niveis", []);
-  // Ordem escolhida pelo usuário (prévia + arquivo). O setter entra com a tabela arrastável (Task 5).
-  const [ordemPref] = useUserPref("export", prefScreen, "ordem", []);
+  // Ordem escolhida pelo usuário (prévia + arquivo): o arrastar do cabeçalho da prévia grava aqui (`setOrdemPref`) e `ordenarColunas` lê daqui.
+  const [ordemPref, setOrdemPref] = useUserPref("export", prefScreen, "ordem", []);
+  // Largura por coluna ("<chave>:<px>") e colunas congeladas (chaves) da prévia — por usuário.
+  const [larguraPref, setLarguraPref] = useUserPref("export", prefScreen, "largura", []);
+  const [congeladasPref, setCongeladasPref] = useUserPref("export", prefScreen, "congeladas", []);
 
   const recorte = driver.useRecorte();
 
@@ -147,6 +145,9 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
   const menorNivel = niveisSel[0];
   const previa = previaQ.data;
   const linhasPrevia = previa && menorNivel ? (previa.niveis[menorNivel] ?? []) : [];
+  // Ordem da prévia = `colunasSel` (já com a `ordem` do usuário), restrita ao que a RPC trouxe: reordenar reflete na hora,
+  // sem esperar o refetch (senão `placeholderData` mostraria a ordem antiga por um instante e a coluna "voltaria").
+  const colunasPrevia = previa ? colunasSel.filter((k) => previa.colunas.includes(k)) : [];
   const nomeMenorNivel = niveisDriver.find((n) => n.valor === menorNivel)?.rotulo ?? "";
   const itensMostrados = previa ? Math.min(LIMITE_PREVIA, previa.total) : 0;
   const nNiveis = niveisDriver.length;
@@ -245,26 +246,16 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
               Mostrando {itensMostrados} {itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
               {niveisSel.length > 1 ? " (o arquivo traz também os outros níveis marcados)" : ""}
             </p>
-            <div className="max-h-96 overflow-auto rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {previa.colunas.map((k) => (
-                      <TableHead key={k} className="whitespace-nowrap">{rotulos.get(k) ?? k}</TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {linhasPrevia.map((l, i) => (
-                    <TableRow key={i}>
-                      {previa.colunas.map((k) => (
-                        <TableCell key={k} className="max-w-64 truncate" title={texto(l[k])}>{texto(l[k])}</TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <PreviaTabela
+              colunas={colunasPrevia}
+              linhas={linhasPrevia}
+              rotulos={rotulos}
+              setOrdem={setOrdemPref}
+              largura={larguraPref}
+              setLargura={setLarguraPref}
+              congeladas={congeladasPref}
+              setCongeladas={setCongeladasPref}
+            />
           </>
         )}
       </section>
