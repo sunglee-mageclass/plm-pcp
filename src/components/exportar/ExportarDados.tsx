@@ -23,6 +23,7 @@ import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
+import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { driverProduto } from "./drivers/produto";
@@ -75,6 +76,31 @@ export function ExportarDados() {
   );
 }
 
+/** Botão que alterna "marcar/desmarcar" um conjunto de colunas: todas marcadas → oferece desmarcar; senão, marcar. */
+function ControleMarcar({
+  keys, selecionadas, onMarcar, rotuloMarcar, rotuloDesmarcar, variant,
+}: {
+  keys: string[];
+  selecionadas: string[];
+  onMarcar: (keys: string[], marcar: boolean) => void;
+  rotuloMarcar: string;
+  rotuloDesmarcar: string;
+  variant: "outline" | "ghost";
+}) {
+  const tudo = todasMarcadas(selecionadas, keys);
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={variant}
+      className={variant === "ghost" ? "h-6 px-2 text-xs" : undefined}
+      onClick={() => onMarcar(keys, !tudo)}
+    >
+      {tudo ? rotuloDesmarcar : rotuloMarcar}
+    </Button>
+  );
+}
+
 function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
   const tenantId = useActiveTenantId();
   const { tipo, catalogo, niveis: niveisDriver, prefScreen } = driver;
@@ -91,7 +117,7 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
 
   const camposComuns = useMemo(() => catalogo.filter((c) => !c.soVariante), [catalogo]);
   const gruposComuns = useMemo(() => agruparPorGrupo(camposComuns), [camposComuns]);
-  const camposVariante =useMemo(() => catalogo.filter((c) => c.soVariante), [catalogo]);
+  const camposVariante = useMemo(() => catalogo.filter((c) => c.soVariante), [catalogo]);
   const rotulos = useMemo(() => rotulosDoTipo(tipo), [tipo]);
 
   // Colunas: só as chaves do catálogo do tipo, na ordem do usuário (pref `ordem`); sem posição = ordem do catálogo.
@@ -137,7 +163,14 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
     else set.delete(key);
     setColunasPref(catalogo.filter((c) => set.has(c.key)).map((c) => c.key));
   };
-  const alternarNivel = (valor: string, marcar: boolean) => {
+  // Marcar/desmarcar um conjunto de colunas (tudo, um grupo ou o bloco de variante). Grava pelo MESMO setter que `alternarColuna`
+  // (`setColunasPref`), na ordem do catálogo; as demais marcações ficam como estão.
+  const marcarKeys = (keys: string[], marcar: boolean) => {
+    const set = new Set(aplicarMarcacao(colunasSel, keys, marcar));
+    setColunasPref(catalogo.filter((c) => set.has(c.key)).map((c) => c.key));
+  };
+  const todasKeys = catalogo.map((c) => c.key);
+  const alternarNivel =(valor: string, marcar: boolean) => {
     const set = new Set(niveisSel);
     if (marcar) set.add(valor);
     else set.delete(valor);
@@ -170,12 +203,32 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
 
       {/* 2. Colunas */}
       <section className="grid gap-3">
-        <h2 className="text-sm font-medium">2. Colunas</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">2. Colunas</h2>
+          <ControleMarcar
+            keys={todasKeys}
+            selecionadas={colunasSel}
+            onMarcar={marcarKeys}
+            rotuloMarcar="Marcar tudo"
+            rotuloDesmarcar="Desmarcar tudo"
+            variant="outline"
+          />
+        </div>
         {gruposComuns.map((g) => (
           <div key={g.grupo} className="grid gap-2">
             {/* Só o produto tem seções nomeadas; os outros tipos caem num grupo único "Colunas" (sem subtítulo = grid como antes). */}
             {gruposComuns.length > 1 && (
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.grupo}</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.grupo}</h3>
+                <ControleMarcar
+                  keys={g.campos.map((c) => c.key)}
+                  selecionadas={colunasSel}
+                  onMarcar={marcarKeys}
+                  rotuloMarcar="Marcar grupo"
+                  rotuloDesmarcar="Desmarcar grupo"
+                  variant="ghost"
+                />
+              </div>
             )}
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {g.campos.map((c) => (
@@ -193,9 +246,19 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
         ))}
         {camposVariante.length > 0 && (
         <div className="grid gap-2 rounded-md border p-3">
-          <p className="text-xs text-muted-foreground">
-            {driver.avisoVariante ?? AVISO_VARIANTE_PADRAO}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              {driver.avisoVariante ?? AVISO_VARIANTE_PADRAO}
+            </p>
+            <ControleMarcar
+              keys={camposVariante.map((c) => c.key)}
+              selecionadas={colunasSel}
+              onMarcar={marcarKeys}
+              rotuloMarcar="Marcar grupo"
+              rotuloDesmarcar="Desmarcar grupo"
+              variant="ghost"
+            />
+          </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {camposVariante.map((c) => (
               <div key={c.key} className="flex items-center gap-2">
