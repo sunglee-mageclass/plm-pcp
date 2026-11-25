@@ -24,6 +24,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/shared/MoneyInput";
+import { EDITAVEL_BY_KEY, ehEditavel } from "@/lib/exportar/colunas-editaveis";
 
 export const LARGURA_PADRAO = 160;
 export const LARGURA_MIN = 60;
@@ -82,6 +85,50 @@ function texto(v: unknown): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Edição inline (Exportar dados › Produto editável). Só vale nas linhas do nível 1, que trazem as chaves reservadas
+// `_modelo_id`/`_origem`/`_integracao_estado` (não são colunas visíveis; lidas direto do objeto da linha).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Por que uma coluna que SERIA editável está travada nesta linha/usuário; `null` = não está travada. Ordem: Integração, comprado, permissão. */
+export function motivoTravado(
+  key: string,
+  origem: string,
+  integracaoEstado: string,
+  podeEditarPrecoVarejo: boolean,
+  podeEditarPrecoAtacado: boolean,
+): string | null {
+  if (!(EDITAVEL_BY_KEY.get(key)?.editavel ?? false)) return null;
+  if (ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado)) return null;
+  if (integracaoEstado === "integravel" || integracaoEstado === "integrado") return "Produto na Integração (bloqueado)";
+  if (key === "preco_venda" && (origem === "revenda" || origem === "importado")) return "Preço de compra (derivado)";
+  return "Sem permissão para editar preço";
+}
+
+export type EstadoCelula =
+  | { tipo: "leitura" }
+  | { tipo: "editavel"; entrada: "texto" | "money" }
+  | { tipo: "travada"; motivo: string };
+
+/**
+ * Estado de uma célula: `leitura` (só-leitura por natureza, texto normal), `editavel` (input) ou `travada` (esmaecida + motivo).
+ * Taxonomia (entrada "dropdown") fica `leitura` até a Task 5 trocar por Select — mas travada se a linha está travada.
+ */
+export function estadoCelula(
+  key: string,
+  origem: string,
+  integracaoEstado: string,
+  podeEditarPrecoVarejo: boolean,
+  podeEditarPrecoAtacado: boolean,
+): EstadoCelula {
+  const col = EDITAVEL_BY_KEY.get(key);
+  if (!col?.editavel) return { tipo: "leitura" };
+  const motivo = motivoTravado(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado);
+  if (motivo) return { tipo: "travada", motivo };
+  if (col.entrada === "dropdown") return { tipo: "leitura" };
+  return { tipo: "editavel", entrada: col.entrada };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -94,11 +141,32 @@ interface Props {
   setLargura: (v: string[]) => void;
   congeladas: string[];
   setCongeladas: (v: string[]) => void;
+  /** Edição inline (só o tipo Produto). Omitido/false = tabela só-leitura, como antes (tecido/aviamento/insumo). */
+  editavel?: boolean;
+  onEditarCelula?: (modeloId: string, key: string, valor: unknown) => void;
+  /** Linhas tocadas: `_modelo_id` → {campo: valor editado}. O valor editado substitui o da linha na exibição. */
+  sujas?: Map<string, Record<string, unknown>>;
+  podeEditarPrecoVarejo?: boolean;
+  podeEditarPrecoAtacado?: boolean;
 }
 
 const SOMBRA_ULTIMA = "shadow-[6px_0_8px_-6px_color-mix(in_oklab,var(--foreground)_15%,transparent)]";
 
-export function PreviaTabela({ colunas, linhas, rotulos, setOrdem, largura, setLargura, congeladas, setCongeladas }: Props) {
+export function PreviaTabela({
+  colunas,
+  linhas,
+  rotulos,
+  setOrdem,
+  largura,
+  setLargura,
+  congeladas,
+  setCongeladas,
+  editavel = false,
+  onEditarCelula,
+  sujas,
+  podeEditarPrecoVarejo = false,
+  podeEditarPrecoAtacado = false,
+}: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -171,18 +239,48 @@ export function PreviaTabela({ colunas, linhas, rotulos, setOrdem, largura, setL
                 {colunas.map((k) => {
                   const congelada = offsets.has(k);
                   const w = larguraDe(k);
+                  // Edição inline: só com `editavel` e linha de produto (tem `_modelo_id`); senão o render é o de sempre.
+                  const modeloId = editavel && l._modelo_id != null ? String(l._modelo_id) : null;
+                  const estado: EstadoCelula =
+                    modeloId === null
+                      ? { tipo: "leitura" }
+                      : estadoCelula(k, String(l._origem ?? ""), String(l._integracao_estado ?? ""), podeEditarPrecoVarejo, podeEditarPrecoAtacado);
+                  const valor = modeloId !== null ? (sujas?.get(modeloId)?.[k] ?? l[k]) : l[k];
+                  const rotulo = rotulos.get(k) ?? k;
                   return (
                     <td
                       key={k}
-                      title={texto(l[k])}
+                      title={estado.tipo === "travada" ? estado.motivo : texto(valor)}
                       style={{ width: w, minWidth: w, maxWidth: w, ...(congelada ? { left: offsets.get(k) } : null) }}
                       className={cn(
                         "truncate whitespace-nowrap border-b border-r px-2.5 py-2",
                         congelada && "sticky z-[4] bg-card",
                         congelada && k === ultimaCongelada && SOMBRA_ULTIMA,
+                        estado.tipo === "travada" && "text-muted-foreground opacity-60",
+                        estado.tipo === "editavel" && "px-1 py-1",
                       )}
                     >
-                      {texto(l[k])}
+                      {estado.tipo === "editavel" && modeloId !== null ? (
+                        estado.entrada === "money" ? (
+                          <MoneyInput
+                            value={valor as number | string | null | undefined}
+                            fixedDecimals
+                            aria-label={`${rotulo} (editar)`}
+                            className="h-7 px-1.5 text-sm"
+                            onChange={(e) => onEditarCelula?.(modeloId, k, e.target.value)}
+                          />
+                        ) : (
+                          <Input
+                            type="text"
+                            value={texto(valor)}
+                            aria-label={`${rotulo} (editar)`}
+                            className="h-7 px-1.5 text-sm"
+                            onChange={(e) => onEditarCelula?.(modeloId, k, e.target.value)}
+                          />
+                        )
+                      ) : (
+                        texto(valor)
+                      )}
                     </td>
                   );
                 })}

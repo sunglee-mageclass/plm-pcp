@@ -8,7 +8,7 @@
 // - Ao LER do pref: colunas passam pelas chaves válidas do tipo (chave que saiu do catálogo é ignorada).
 // - A prévia mostra as linhas do MENOR nível marcado (1 = pai, 2 = até cor, 3 = até tamanho); o limite da RPC conta ITENS do tipo.
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`).
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +18,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useUserPref } from "@/hooks/useUiPrefs";
+import { useAuth } from "@/hooks/useAuth";
+import { podeEditarPrecoAtacado, podeEditarPrecoVarejo } from "@/lib/preco-permissao";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
@@ -114,6 +116,22 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
   const [congeladasPref, setCongeladasPref] = useUserPref("export", prefScreen, "congeladas", []);
 
   const recorte = driver.useRecorte();
+
+  // Edição inline (só Produto): linhas tocadas por `_modelo_id` → {campo: valor}. O Salvar é da Task 7; aqui só acumula.
+  // Trocar de recorte (coleção/subcoleção) descarta o que foi tocado: nunca editar o produto de um recorte e salvar noutro.
+  const { canEdit } = useAuth();
+  const [sujas, setSujas] = useState<Map<string, Record<string, unknown>>>(() => new Map());
+  const recorteChave = JSON.stringify(recorte.chave);
+  useEffect(() => {
+    setSujas(new Map());
+  }, [recorteChave]);
+  const onEditarCelula = useCallback((modeloId: string, key: string, valor: unknown) => {
+    setSujas((prev) => {
+      const prox = new Map(prev);
+      prox.set(modeloId, { ...(prev.get(modeloId) ?? {}), [key]: valor });
+      return prox;
+    });
+  }, []);
 
   const camposComuns = useMemo(() => catalogo.filter((c) => !c.soVariante), [catalogo]);
   const gruposComuns = useMemo(() => agruparPorGrupo(camposComuns), [camposComuns]);
@@ -345,6 +363,11 @@ function ExportarCorpo({ driver }: { driver: DriverRecorte }) {
               setLargura={setLarguraPref}
               congeladas={congeladasPref}
               setCongeladas={setCongeladasPref}
+              editavel={tipo === "produto"}
+              onEditarCelula={onEditarCelula}
+              sujas={sujas}
+              podeEditarPrecoVarejo={podeEditarPrecoVarejo(canEdit)}
+              podeEditarPrecoAtacado={podeEditarPrecoAtacado(canEdit)}
             />
           </>
         )}
