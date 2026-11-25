@@ -38,6 +38,26 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "descricao", rotulo: "Descrição", soVariante: false },
   { key: "keywords", rotulo: "Keywords", soVariante: false },
   { key: "metatag", rotulo: "Metatag Description", soVariante: false },
+  // fluxo — serviços
+  { key: "servicos", rotulo: "Serviços", soVariante: false },
+  { key: "servicos_fornecedores", rotulo: "Serviços e fornecedores", soVariante: false },
+  { key: "servicos_status", rotulo: "Status por serviço", soVariante: false },
+  { key: "servico_status_geral", rotulo: "Status geral dos serviços", soVariante: false },
+  { key: "servicos_total", rotulo: "Total serviços (R$)", soVariante: false },
+  // fluxo — kanban
+  { key: "status_kanban", rotulo: "Etapa (kanban)", soVariante: false },
+  { key: "lancado", rotulo: "Lançado", soVariante: false },
+  { key: "status_cq", rotulo: "Status CQ", soVariante: false },
+  { key: "direcionamento", rotulo: "Direcionamento", soVariante: false },
+  // fluxo — datas
+  { key: "data_desenho_tecnico", rotulo: "Data do desenho técnico", soVariante: false },
+  { key: "data_piloto", rotulo: "Data do piloto", soVariante: false },
+  { key: "data_aprovacao", rotulo: "Data de aprovação", soVariante: false },
+  { key: "data_lancamento", rotulo: "Data de lançamento", soVariante: false },
+  // fluxo — custo (mascarados no servidor)
+  { key: "custo_previsto", rotulo: "Custo previsto (peça)", soVariante: false },
+  { key: "custo_real", rotulo: "Custo real (peça)", soVariante: false },
+  { key: "mao_obra_total", rotulo: "Mão de obra total", soVariante: false },
 ];
 
 export const CAMPO_EXPORT_BY_KEY: Map<string, CampoExport> = new Map(CAMPOS_EXPORT.map((c) => [c.key, c]));
