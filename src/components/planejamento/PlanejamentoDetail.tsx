@@ -95,6 +95,7 @@ import { useVersaoAnterior } from "@/hooks/useVersaoAnterior";
 import { useRevendaPlanejamento } from "@/components/planejamento/planejamento-detail/useRevendaPlanejamento";
 import { useGradeComprado } from "@/components/planejamento/planejamento-detail/useGradeComprado";
 import { FotoPorCorSecao } from "@/components/planejamento/planejamento-detail/FotoPorCorSecao";
+import { ShootingPorCorSecao } from "@/components/planejamento/planejamento-detail/ShootingPorCorSecao";
 import { PrecoRevendaBloco, ProdutoAcabadoSecao, GradeRevendaSecao, ProdutoImportadoSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
 import { usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
 import { payloadRevendaParaSalvar, filtrarRevendaPorPermissao, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
@@ -881,7 +882,7 @@ function PlanejamentoDetailConteudo({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("cad")
-        .select("id, controle_qualidade(status, status_pos), producao_terceirizados(ativo, categorias_terceirizado(etapa))")
+        .select("id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa))")
         .eq("modelo_id", modeloId!).maybeSingle();
       if (error) throw error;
       return data;
@@ -2265,6 +2266,16 @@ function PlanejamentoDetailConteudo({
             <FotoPorCorSecao
               modeloId={modeloId}
               capaModelo={[draft.fotos_modelo?.[0], draft.desenho_tecnico_url, draft.croqui_url].map((s) => (s && s.trim() ? s : null)).find(Boolean) ?? null}
+              somenteLeitura={perm.compartilhadoBloqueado}
+            />
+            {/* Shooting por cor: foto feita + data por cor (`controle_qualidade.shooting_variantes`), grava NA HORA pela RPC
+                `shooting_definir` (só a cor alterada; fora do Salvar). Card novo = "Salve o card primeiro". */}
+            <ShootingPorCorSecao
+              modeloId={modeloId}
+              shootingVariantes={(() => {
+                const cq = (cqInfo as any)?.controle_qualidade;
+                return (Array.isArray(cq) ? cq[0] : cq)?.shooting_variantes ?? null;
+              })()}
               somenteLeitura={perm.compartilhadoBloqueado}
             />
             {/* Ficha de Medida + Observações Gerais (vieram do Dev — F3.1): card existente, quem vê o Dev e (comprado)

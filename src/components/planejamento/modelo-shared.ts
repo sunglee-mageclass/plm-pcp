@@ -145,9 +145,6 @@ export type Draft = {
   altura_cm: number | null;
   ncm: string | null;
   preco_anterior: number | null;
-  // Fase 2 do Exportar (nov/2026): data do shooting do produto (`modelos.data_shooting`, DATE, ISO "yyyy-MM-dd" ou NULL).
-  // Informativa — NÃO é travada pela Integração. Campo do Planejamento (seção 1, junto das medidas).
-  data_shooting: string | null;
 };
 export const emptyDraft = (): Draft => ({
   nome: "", ref: "", estilista_id: null, linha_id: null, colecao: "", colecao_id: null, subcolecao: "", semana: "", mes_id: null, ano_id: null,
@@ -166,7 +163,7 @@ export const emptyDraft = (): Draft => ({
   proporcoes: {},
   custos_adicionais: [],
   tamanho_tipo: "letra",
-  titulo_pagina: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null, ncm: null, preco_anterior: null, data_shooting: null,
+  titulo_pagina: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null, ncm: null, preco_anterior: null,
 });
 
 // Colab (spec 2026-08-03, Task 2 — adoção Plan. Produto). Extraída como função PURA (era
@@ -228,7 +225,6 @@ export function draftFromModeloRow(data: any): Draft {
     altura_cm: data.altura_cm ?? null,
     ncm: data.ncm ?? null,
     preco_anterior: data.preco_anterior ?? null,
-    data_shooting: data.data_shooting ?? null,
   };
 }
 

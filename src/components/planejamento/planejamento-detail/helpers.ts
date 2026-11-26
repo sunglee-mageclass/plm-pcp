@@ -34,7 +34,6 @@ const ROTULO_CONFLITO_PLAN: Record<string, string> = {
   // F3.6 (Parte B) — seção 1 e Preço e Custos.
   titulo_pagina: "Título para a página", peso_kg: "Peso (kg)", comprimento_cm: "Comprimento (cm)", largura_cm: "Largura (cm)",
   altura_cm: "Altura (cm)", ncm: "NCM do Produto", preco_anterior: "Preço anterior",
-  data_shooting: "Data de shooting",
 };
 export function rotuloConflitoPlan(path: string): string {
   // F3.2 — conflito de SEÇÃO do BOM: mesmo path e rótulo do Desenvolvimento (ModeloDetailPanel.tsx:160-163).
@@ -121,7 +120,7 @@ export type CampoDevDraft = (typeof CAMPOS_DEV_DRAFT)[number];
 export const CAMPOS_SO_PLANEJAMENTO_DRAFT = [
   "status_planejamento", "origem", "titulo_pagina", "peso_kg", "comprimento_cm", "largura_cm", "altura_cm",
   "tamanho_tipo", "versao", "preco_venda", "preco_atacado", "preco_anterior", "data_lancamento", "ncm",
-  "custo_simulado", "descricao_produto", "markup_editado", "modelo_base_id", "data_shooting",
+  "custo_simulado", "descricao_produto", "markup_editado", "modelo_base_id",
 ] as const satisfies readonly (keyof Draft)[];
 export type CampoSoPlanejamentoDraft = (typeof CAMPOS_SO_PLANEJAMENTO_DRAFT)[number];
 
@@ -227,7 +226,7 @@ export function aplicarRegrasPrecoNoPayload(
 }
 /** Os 6 campos novos que vão em TODO payload (o Preço anterior tem regra de permissão própria — no save). Título aparado. */
 export function camposNovosParaPayload(
-  d: Pick<Draft, "titulo_pagina" | "ncm" | "peso_kg" | "comprimento_cm" | "largura_cm" | "altura_cm" | "data_shooting">,
+  d: Pick<Draft, "titulo_pagina" | "ncm" | "peso_kg" | "comprimento_cm" | "largura_cm" | "altura_cm">,
 ) {
   return {
     titulo_pagina: textoOuNull((d.titulo_pagina ?? "").trim()),
@@ -236,27 +235,7 @@ export function camposNovosParaPayload(
     comprimento_cm: numeroOuNull(d.comprimento_cm, 2),
     largura_cm: numeroOuNull(d.largura_cm, 2),
     altura_cm: numeroOuNull(d.altura_cm, 2),
-    // Fase 2 do Exportar: DATE ISO nullável — "" / só-espaço → NULL (data "" daria 22007 no PostgREST).
-    data_shooting: textoOuNull(d.data_shooting),
   };
-}
-
-/**
- * Fase 2 do Exportar — `data_shooting` só vai ao payload quando a pessoa MUDOU (edição: difere da base lida do servidor;
- * card novo: foi preenchida). Motivo: a lista fechada de colunas do `_header` da RPC `salvar_card_planejamento` e o INSERT
- * de `modelos` não são reescritos por esta frente; reenviar `data_shooting: null` em TODO Salvar recusaria o save
- * inteiro (`header_campo_invalido`) enquanto o banco não a aceitar. Mutável (apaga a chave do `payload`); PURA no resto.
- * Edição sem base conhecida ⇒ omite (nunca grava às cegas).
- */
-export function omitirDataShootingSeInalterada(
-  payload: Record<string, unknown>,
-  d: Pick<Draft, "data_shooting">,
-  baseDraft: Pick<Draft, "data_shooting"> | null | undefined,
-  isEdit: boolean,
-): void {
-  const novo = textoOuNull(d.data_shooting);
-  const mudou = isEdit ? !!baseDraft && textoOuNull(baseDraft.data_shooting) !== novo : novo !== null;
-  if (!mudou) delete payload.data_shooting;
 }
 
 /**
@@ -307,11 +286,11 @@ export function aplicarRegrasCamposDev(
  * NCM e Peso/medidas VÃO (mesmo tipo de produto), já normalizados como no Salvar.
  */
 export function camposParaDuplicar(draft: Draft): Record<string, unknown> {
-  const { versao: _v, modelo_base_id: _b, ref: _r, titulo_pagina: _t, preco_anterior: _pa, data_shooting: _ds, ...rest } = draft;
+  const { versao: _v, modelo_base_id: _b, ref: _r, titulo_pagina: _t, preco_anterior: _pa, ...rest } = draft;
   const out: Record<string, unknown> = { ...rest };
   for (const k of CAMPOS_DEV_DRAFT) if (k !== "observacoes_gerais") delete out[k];
   out.descricao_produto = textoOuNull(draft.descricao_produto);
-  const { titulo_pagina: _tn, data_shooting: _dn, ...novos } = camposNovosParaPayload(draft);
+  const { titulo_pagina: _tn, ...novos } = camposNovosParaPayload(draft);
   Object.assign(out, novos);
   return out;
 }
