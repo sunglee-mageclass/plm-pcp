@@ -99,16 +99,14 @@ describe("montadores puros do núcleo", () => {
 });
 
 describe("_header só leva colunas da lista fechada da RPC (anti-drift com a migration)", () => {
-  const sql = readFileSync("supabase/migrations/20261108100000_salvar_card_planejamento.sql", "utf8");
+  // Lista fechada c_header_ok: a definição VIVA mais recente é a 20261216140000 (acrescentou data_shooting — Fase 2 do Exportar).
+  const sql = readFileSync("supabase/migrations/20261216140000_salvar_card_data_shooting.sql", "utf8");
   const lista = sql.slice(sql.indexOf("c_header_ok constant text[] := ARRAY["), sql.indexOf("];", sql.indexOf("c_header_ok constant text[] := ARRAY[")));
   const permitidas = new Set([...lista.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]));
   it("toda chave do Draft (que vira o payload do cabeçalho) está na lista da migration", () => {
     expect(permitidas.size).toBeGreaterThan(40);
-    // EXCEÇÃO DOCUMENTADA (Fase 2 do Exportar): `data_shooting` está no Draft mas AINDA não na lista da RPC (exige migration nova
-    // em `c_header_ok`). O front só a manda quando a pessoa MUDA a data (`omitirDataShootingSeInalterada`, helpers.ts) — assim o
-    // Salvar normal não recebe `header_campo_invalido`. Quando a migration entrar, REMOVA esta exceção.
-    const PENDENTES_NA_RPC = new Set(["data_shooting"]);
-    const fora = Object.keys(emptyDraft()).filter((k) => !permitidas.has(k) && !PENDENTES_NA_RPC.has(k));
+    expect(permitidas.has("data_shooting")).toBe(true); // Fase 2: data_shooting entrou em c_header_ok (20261216140000)
+    const fora = Object.keys(emptyDraft()).filter((k) => !permitidas.has(k));
     expect(fora).toEqual([]);
   });
 });
