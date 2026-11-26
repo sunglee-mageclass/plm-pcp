@@ -249,3 +249,231 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — escrita (Task 1)", ()
     });
   });
 });
+
+// ───────────────────────── Task 2 — LEITURA (retrato da Integracao + Export) ─────────────────────────
+// Pre-requisito: as migrations 20261217100000 (T1) e 20261217110000 (T2) aplicadas na copia.
+const MIG2 = "supabase/migrations/20261217110000_keywords_produto_leitura.sql";
+const DOWN2 = "supabase/rollback/20261217110000_keywords_produto_leitura_down.sql";
+const SIG2 = {
+  retrato: "public._integracao_retrato_core(uuid,text[],jsonb)",
+  core: "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)",
+} as const;
+// md5 (8 primeiros) do texto vivo ANTES (R8 20261103190000 / shooting por cor 20261216170000) e DEPOIS da T2
+const ANTES2 = { retrato: "2635e183", core: "b91b4316" };
+const DEPOIS2 = { retrato: "3c04a239", core: "cb541805" };
+
+describe.skipIf(!ehBancoLocal())("keywords por produto — leitura (Task 2)", () => {
+  type RetratoLinha = { tipo: string; valores: Record<string, string | null> };
+  type Retrato = { completo: boolean; faltas: { campo: string }[]; retrato: { linhas: RetratoLinha[] } };
+
+  async function md5s2(c: Client): Promise<{ retrato: string; core: string }> {
+    const o: Record<string, string> = {};
+    for (const [k, sig] of Object.entries(SIG2)) {
+      o[k] = (await um<{ m: string }>(c, `select left(md5(pg_get_functiondef('${sig}'::regprocedure)), 8) as m`)).m;
+    }
+    return o as any;
+  }
+  async function loja(c: Client, texto: string | null): Promise<void> {
+    await c.query("update public.tenant_config set keywords = $1 where tenant_id = $2", [texto, T]);
+  }
+  async function proprio(c: Client, id: string, v: string | null): Promise<void> {
+    await c.query("update public.modelos set keywords = $1 where id = $2", [v, id]);
+  }
+  async function retrato(c: Client, id: string): Promise<Retrato> {
+    return (await um<{ r: Retrato }>(c,
+      `select public._integracao_retrato_core($1, $2::text[], (public._custo_unitario_modelos_core(ARRAY[$1::uuid]) -> $1::text)) as r`,
+      [id, ["nome", "keywords", "tamanho"]])).r;
+  }
+  /** keywords do PRODUTO e de TODAS as sublinhas do retrato. */
+  async function kwRetrato(c: Client, id: string): Promise<{ produto: string | null; sublinhas: (string | null)[]; r: Retrato }> {
+    const r = await retrato(c, id);
+    const [p, ...subs] = r.retrato.linhas;
+    expect(p.tipo).toBe("produto");
+    return { produto: p.valores.keywords, sublinhas: subs.map((s) => s.valores.keywords), r };
+  }
+  type Exp = { colunas: string[]; niveis: Record<string, Record<string, any>[]> };
+  async function exporta(c: Client, campos: string[], niveis: string[]): Promise<Exp> {
+    return (await um<{ j: Exp }>(c,
+      "select public.exportar_produtos(null, null, $1::text[], $2::text[], 100, 0) as j", [campos, niveis])).j;
+  }
+  const linhaDe = (e: Exp, id: string) => {
+    const l = e.niveis["1"].find((x) => x._modelo_id === id);
+    expect(l, "produto nao veio no export (limite 100?)").toBeTruthy();
+    return l!;
+  };
+
+  it("(h) retrato: card SEM proprio devolve o padrao da loja (produto E sublinhas); mudar o padrao troca AO VIVO", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await loja(c, "moda feminina, roupas");
+      const m = await modeloInterno(c, { nome: "ZZ KW retrato herda" });
+      const a = await kwRetrato(c, m.id);
+      expect(a.produto).toBe("moda feminina, roupas");
+      expect(a.sublinhas.length).toBeGreaterThan(0);
+      for (const s of a.sublinhas) expect(s).toBe("moda feminina, roupas");
+      expect(a.r.faltas.map((f) => f.campo)).not.toContain("keywords");
+      // o padrao da loja muda: o card sem proprio passa a mostrar o NOVO (nada foi copiado para o card)
+      await loja(c, "verao, linho");
+      const b = await kwRetrato(c, m.id);
+      expect(b.produto).toBe("verao, linho");
+      for (const s of b.sublinhas) expect(s).toBe("verao, linho");
+      expect(await um<{ k: string | null }>(c, "select keywords as k from public.modelos where id = $1", [m.id])).toEqual({ k: null });
+    });
+  });
+
+  it("(i) retrato: card COM proprio devolve o proprio no produto e nas sublinhas; o padrao da loja nao interfere", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await loja(c, "padrao da loja");
+      const m = await modeloInterno(c, { nome: "ZZ KW retrato proprio" });
+      await proprio(c, m.id, "  vestido, midi  ");
+      const a = await kwRetrato(c, m.id);
+      expect(a.produto).toBe("vestido, midi"); // aparado
+      for (const s of a.sublinhas) expect(s).toBe("vestido, midi");
+      await loja(c, "outro padrao");
+      expect((await kwRetrato(c, m.id)).produto).toBe("vestido, midi");
+      await loja(c, null);
+      expect((await kwRetrato(c, m.id)).produto).toBe("vestido, midi"); // loja sem padrao nao apaga o proprio
+    });
+  });
+
+  it("(j) retrato: proprio '' ou so espacos HERDA (nunca testar IS NULL direto); proprio e loja vazios = null e vira falta", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await loja(c, "da loja");
+      const m = await modeloInterno(c, { nome: "ZZ KW retrato vazio" });
+      await proprio(c, m.id, "");
+      expect((await kwRetrato(c, m.id)).produto).toBe("da loja");
+      await proprio(c, m.id, "     "); // btrim so tira ESPACO ASCII (limite conhecido m3: tab/NBSP nas pontas nao herdam)
+      expect((await kwRetrato(c, m.id)).produto).toBe("da loja");
+      // loja vazia/so espacos + proprio vazio = null (a falta da Integracao)
+      await loja(c, "   ");
+      const z = await kwRetrato(c, m.id);
+      expect(z.produto).toBeNull();
+      for (const s of z.sublinhas) expect(s).toBeNull();
+      expect(z.r.faltas.map((f) => f.campo)).toContain("keywords");
+      await loja(c, null);
+      await proprio(c, m.id, null);
+      const n = await kwRetrato(c, m.id);
+      expect(n.produto).toBeNull();
+      expect(n.r.completo).toBe(false);
+      // proprio preenchido + loja vazia = o proprio (nao e falta)
+      await proprio(c, m.id, "so do card");
+      const o = await kwRetrato(c, m.id);
+      expect(o.produto).toBe("so do card");
+      expect(o.r.faltas.map((f) => f.campo)).not.toContain("keywords");
+    });
+  });
+
+  it("(k) Export: keywords e o efetivo POR PRODUTO (proprio senao padrao da loja, AO VIVO); linhas de cor herdam o do produto pai", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await loja(c, "padrao A");
+      const herda = await modeloInterno(c, { nome: "ZZ KW exp herda" });
+      const com = await modeloInterno(c, { nome: "ZZ KW exp proprio" });
+      const vazio = await modeloInterno(c, { nome: "ZZ KW exp vazio" });
+      await proprio(c, com.id, "proprio X");
+      await proprio(c, vazio.id, "");
+      let e = await exporta(c, ["nome", "keywords", "cor_base"], ["1", "2"]);
+      expect(linhaDe(e, herda.id).keywords).toBe("padrao A");
+      expect(linhaDe(e, com.id).keywords).toBe("proprio X");
+      expect(linhaDe(e, vazio.id).keywords).toBe("padrao A"); // '' herda
+      // nivel 2 (linhas de cor): o valor de keywords e o efetivo do produto pai
+      const cores = e.niveis["2"].filter((l) => l._modelo_id === com.id);
+      expect(cores.length).toBeGreaterThan(0);
+      for (const l of cores) expect(l.keywords).toBe("proprio X");
+      const coresH = e.niveis["2"].filter((l) => l._modelo_id === herda.id);
+      for (const l of coresH) expect(l.keywords).toBe("padrao A");
+      // o padrao da loja muda: quem herda acompanha, quem tem proprio nao
+      await loja(c, "padrao B");
+      e = await exporta(c, ["nome", "keywords"], ["1"]);
+      expect(linhaDe(e, herda.id).keywords).toBe("padrao B");
+      expect(linhaDe(e, vazio.id).keywords).toBe("padrao B");
+      expect(linhaDe(e, com.id).keywords).toBe("proprio X");
+      // loja vazia: herdeiro = null; proprio segue
+      await loja(c, null);
+      e = await exporta(c, ["nome", "keywords"], ["1"]);
+      expect(linhaDe(e, herda.id).keywords).toBeNull();
+      expect(linhaDe(e, vazio.id).keywords).toBeNull();
+      expect(linhaDe(e, com.id).keywords).toBe("proprio X");
+    });
+  });
+
+  it("(l) Export: _keywords_proprio sai SEMPRE no nivel 1 (null = herda; valor = o proprio aparado), mesmo sem keywords em campos, e fora de colunas", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await loja(c, "padrao");
+      const herda = await modeloInterno(c, { nome: "ZZ KW prop herda" });
+      const com = await modeloInterno(c, { nome: "ZZ KW prop valor" });
+      const vazio = await modeloInterno(c, { nome: "ZZ KW prop vazio" });
+      await proprio(c, com.id, "  a, b ");
+      await proprio(c, vazio.id, "   ");
+      // sem `keywords` em campos: a reservada sai igual
+      const e = await exporta(c, ["nome"], ["1"]);
+      expect(linhaDe(e, herda.id)).toHaveProperty("_keywords_proprio", null);
+      expect(linhaDe(e, com.id)._keywords_proprio).toBe("a, b");
+      expect(linhaDe(e, vazio.id)._keywords_proprio).toBeNull(); // so espacos = herda
+      for (const l of e.niveis["1"]) expect(l).toHaveProperty("_keywords_proprio");
+      expect(e.colunas).toEqual(["nome"]);
+      expect(e.colunas).not.toContain("_keywords_proprio");
+      // com keywords em campos: coluna so "keywords"; a reservada continua fora
+      const e2 = await exporta(c, ["nome", "keywords"], ["1"]);
+      expect(e2.colunas).toEqual(["nome", "keywords"]);
+      expect(linhaDe(e2, com.id)._keywords_proprio).toBe("a, b");
+      expect(linhaDe(e2, com.id).keywords).toBe("a, b");
+      expect(linhaDe(e2, herda.id)._keywords_proprio).toBeNull();
+      expect(linhaDe(e2, herda.id).keywords).toBe("padrao");
+      // nivel 3 nao leva as reservadas
+      const e3 = await exporta(c, ["nome", "cor_base", "tamanho", "ref_sku"], ["1", "2", "3"]);
+      for (const l of e3.niveis["3"]) expect(l).not.toHaveProperty("_keywords_proprio");
+    });
+  });
+
+  it("(m) round-trip: _down devolve os 2 textos de antes (coluna e dado FICAM); reaplicar a ida volta aos md5 novos; idempotente; ACL intacta", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      expect(await md5s2(c)).toEqual(DEPOIS2); // estado da copia = ida aplicada
+      const acl = async () => (await c.query(
+        `select proname, proacl::text from pg_proc where pronamespace = 'public'::regnamespace
+          and proname in ('_integracao_retrato_core','_exportar_produtos_core') order by 1`)).rows;
+      const aclAntes = await acl();
+      const m = await modeloInterno(c, { nome: "ZZ KW rt2" });
+      await proprio(c, m.id, "fica");
+      await loja(c, "loja rt");
+
+      await aplicarArquivo(c, MIG2); // ida por cima: no-op de texto
+      expect(await md5s2(c)).toEqual(DEPOIS2);
+
+      await aplicarArquivo(c, DOWN2);
+      expect(await md5s2(c)).toEqual(ANTES2);
+      expect(await acl()).toEqual(aclAntes);
+      expect((await um<{ k: string }>(c, "select keywords as k from public.modelos where id = $1", [m.id])).k).toBe("fica");
+      // com o texto de antes: o retrato volta a devolver SO o padrao da loja
+      expect((await kwRetrato(c, m.id)).produto).toBe("loja rt");
+      await aplicarArquivo(c, DOWN2); // _down de novo = no-op
+      expect(await md5s2(c)).toEqual(ANTES2);
+
+      await aplicarArquivo(c, MIG2);
+      expect(await md5s2(c)).toEqual(DEPOIS2);
+      expect(await acl()).toEqual(aclAntes);
+      expect((await kwRetrato(c, m.id)).produto).toBe("fica");
+    });
+  });
+
+  it("(n) guardas: funcao com texto desconhecido = P0001 e nada muda; sem a coluna modelos.keywords a ida recusa", async () => {
+    await withTx(async (c) => {
+      await c.query("savepoint n1");
+      await c.query(
+        `create or replace function public._integracao_retrato_core(_modelo_id uuid, _campos text[], _custo jsonb) returns jsonb language sql as $f$ select null::jsonb $f$`);
+      await expect(aplicarArquivo(c, MIG2)).rejects.toThrow(/keywords_produto_leitura: _integracao_retrato_core divergente/);
+      await expect(aplicarArquivo(c, DOWN2)).rejects.toThrow(/keywords_produto_leitura_down: _integracao_retrato_core divergente/);
+      await c.query("rollback to savepoint n1");
+      expect(await md5s2(c)).toEqual(DEPOIS2);
+
+      await c.query("savepoint n2");
+      await c.query("alter table public.modelos drop column keywords");
+      await expect(aplicarArquivo(c, MIG2)).rejects.toThrow(/modelos\.keywords ausente/);
+      await c.query("rollback to savepoint n2");
+    });
+  });
+});

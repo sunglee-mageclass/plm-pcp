@@ -1,0 +1,37 @@
+/**
+ * Keywords por produto, Task 2 (20261217110000): a LEITURA redefine `_integracao_retrato_core` (por cima da R8a 20261103190000) e
+ * `_exportar_produtos_core` (por cima de 20261216170000). Esta frente fica POR CIMA de tudo na cadeia LIFO: quem volta a R8a (ou
+ * qualquer release anterior que confira o texto do retrato) dentro da txn do teste tira esta leitura ANTES
+ * (`voltaKeywordsLeituraSePreciso`, chamado no topo de `voltaUrgb`/`voltaUrgbSePreciso`/`dropUrgbSePreciso`), e as suites antigas
+ * que pinam o md5 do retrato aceitam o "depois" daqui como SUCESSOR da R8a (`md5UrgbSucessor`).
+ */
+import type { Client } from "pg";
+import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+
+export const KW2_DOWN = "supabase/rollback/20261217110000_keywords_produto_leitura_down.sql";
+export const KW2_RETRATO_DEPOIS = "3c04a2396323e078ff681acc55a25776"; // _integracao_retrato_core com keywords efetivas por produto
+export const KW2_CORE_DEPOIS = "cb54180591ac8be4ae6657d42aa79193"; // _exportar_produtos_core com keywords efetivas + _keywords_proprio
+const R8A_RETRATO_DEPOIS = "2635e1833654111858a301f7ef06ccf1"; // _integracao_retrato_core da R8a (o "antes" desta leitura)
+
+const SIG_RETRATO = "public._integracao_retrato_core(uuid,text[],jsonb)";
+const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
+
+async function md5De(c: Client, sig: string): Promise<string | null> {
+  return (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0].m as string | null;
+}
+
+/** Sucessor do retrato da R8a: o "depois" desta leitura (acrescentado so quando a cadeia chegou na R8a). */
+export function md5KeywordsLeituraSucessor(sig: string, cadeia: string[]): string[] {
+  const k = sig.replace(/^public\./, "");
+  return k === "_integracao_retrato_core(uuid,text[],jsonb)" && cadeia.includes(R8A_RETRATO_DEPOIS) ? [KW2_RETRATO_DEPOIS] : [];
+}
+
+/** LIFO: tira a leitura de keywords (so o que esta presente; idempotente; dentro da txn do teste, so na copia local). */
+export async function voltaKeywordsLeituraSePreciso(c: Client): Promise<void> {
+  const viva = (await md5De(c, SIG_RETRATO)) === KW2_RETRATO_DEPOIS || (await md5De(c, SIG_CORE)) === KW2_CORE_DEPOIS;
+  if (!viva) return;
+  exigeBancoLocal();
+  const lt = (await c.query("SELECT current_setting('lock_timeout') AS v")).rows[0].v as string;
+  await aplicarArquivo(c, KW2_DOWN);
+  await c.query("SELECT set_config('lock_timeout', $1, true)", [lt]);
+}
