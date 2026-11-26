@@ -139,11 +139,8 @@ describe("ExportarDados › modo", () => {
     const ths = Array.from(c.querySelectorAll("th")).map((t) => t.textContent ?? "");
     expect(ths.some((t) => t.includes("M (plan)"))).toBe(true);
     expect(ths.some((t) => t.includes("M (real)"))).toBe(true);
-    // SKU + Cor marcados: a prévia mostra o SKU (grade vazia) → aviso com atalho para mostrar só o nível Cor
-    expect(botao(c, /mostrar só o nível cor/i)).toBeTruthy();
-    await act(async () => { botao(c, /mostrar só o nível cor/i)!.click(); });
-    for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(JSON.parse(localStorage.getItem("wish360:uipref:export:anon:integracao:niveis")!)).toEqual(["2"]);
+    // Grade aparece em SKU (total por tamanho) E em Cor (por variante): não há mais aviso/botão "mostrar só o nível Cor".
+    expect(botao(c, /mostrar só o nível cor/i)).toBeUndefined();
   });
 
   it("Visão Geral: nome e preço de venda viram campo editável (input / MoneyInput) e editar acende o Salvar", async () => {

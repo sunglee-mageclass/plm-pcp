@@ -8,32 +8,13 @@ import {
   chaveGradeSuja,
   colunasDaPrevia,
   ehColunaGradeDinamica,
-  gradeForaDoMenorNivel,
-  gradePrecisaNivelCor,
-  niveisComCor,
   rotuloColunaGrade,
   tamanhoDaColunaGrade,
 } from "@/lib/exportar/grade-nivel";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe("grade — aviso de nível Cor (puro)", () => {
-  it("avisa só quando há mestre de grade marcado e o nível 2 não está", () => {
-    expect(gradePrecisaNivelCor(["grade_qtd_planejada"], ["1"])).toBe(true);
-    expect(gradePrecisaNivelCor(["grade_qtd_real"], ["1", "3"])).toBe(true);
-    expect(gradePrecisaNivelCor(["grade_qtd_planejada"], ["2"])).toBe(false);
-    expect(gradePrecisaNivelCor(["grade_qtd_planejada"], ["1", "2"])).toBe(false);
-    expect(gradePrecisaNivelCor(["cor_base", "ncm"], ["1"])).toBe(false);
-    expect(gradePrecisaNivelCor([], ["1"])).toBe(false);
-  });
-
-  it("niveisComCor inclui o 2 na ordem do driver e é idempotente", () => {
-    expect(niveisComCor(["1"], ["1", "2", "3"])).toEqual(["1", "2"]);
-    expect(niveisComCor(["1", "3"], ["1", "2", "3"])).toEqual(["1", "2", "3"]);
-    expect(niveisComCor(["1", "2"], ["1", "2", "3"])).toEqual(["1", "2"]);
-    expect(niveisComCor([], ["1", "2", "3"])).toEqual(["2"]);
-  });
-
+describe("grade — helpers de chave/coluna (puro)", () => {
   it("chave de sujas carrega a variante; tamanho e rótulo saem do sufixo", () => {
     expect(chaveGradeSuja(2, "40|M")).toBe("gplan__2__40|M");
     expect(tamanhoDaColunaGrade("gplan__40|M")).toBe("40|M");
@@ -203,11 +184,3 @@ describe("colunasDaPrevia (grade dinâmica NÃO é descartada)", () => {
   });
 });
 
-describe("gradeForaDoMenorNivel (grade vazia na prévia do SKU)", () => {
-  it("mestre + níveis 1 e 2 = true (a prévia mostra o SKU); só o 2 = false; sem o 2 = false (outro aviso); sem mestre = false", () => {
-    expect(gradeForaDoMenorNivel(["grade_qtd_planejada"], ["1", "2"])).toBe(true);
-    expect(gradeForaDoMenorNivel(["grade_qtd_real"], ["2"])).toBe(false);
-    expect(gradeForaDoMenorNivel(["grade_qtd_real"], ["1"])).toBe(false);
-    expect(gradeForaDoMenorNivel(["nome"], ["1", "2"])).toBe(false);
-  });
-});

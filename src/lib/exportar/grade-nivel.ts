@@ -1,27 +1,9 @@
 /**
- * Colunas de Grade (quantidade por tamanho) só se preenchem no nível 2 (Cor): a grade é por variante×tamanho.
- * Lógica pura (sem React) para a aba Exportar dados avisar quando o usuário marcou grade sem o nível Cor.
+ * Colunas de Grade (quantidade por tamanho): no nível SKU vêm os TOTAIS por tamanho (soma das cores, só-leitura);
+ * no nível Cor vêm por variante (planejada editável só revenda). Ambos os níveis mostram grade — não há mais aviso de
+ * "grade vazia" por nível (os avisos gradePrecisaNivelCor/gradeForaDoMenorNivel foram removidos quando o SKU passou a somar).
+ * Aqui ficam só os helpers de chave/coluna de grade, puros (sem React).
  */
-export const CHAVES_GRADE_MESTRE = ["grade_qtd_planejada", "grade_qtd_real"] as const;
-
-/** true = há mestre de grade marcado e o nível "2" (Cor) NÃO está marcado → as colunas de grade ficariam vazias. */
-export function gradePrecisaNivelCor(colunasSel: string[], niveisSel: string[]): boolean {
-  return colunasSel.some((k) => (CHAVES_GRADE_MESTRE as readonly string[]).includes(k)) && !niveisSel.includes("2");
-}
-
-/**
- * true = há mestre de grade marcado, o nível "2" (Cor) está marcado MAS a prévia mostra outro nível (o menor marcado, ex. "1" SKU):
- * a grade mora nas linhas de COR, então nas linhas do SKU as colunas de grade ficam vazias (e não editáveis). `niveisSel` vem na ordem do driver.
- */
-export function gradeForaDoMenorNivel(colunasSel: string[], niveisSel: string[]): boolean {
-  const temMestre = colunasSel.some((k) => (CHAVES_GRADE_MESTRE as readonly string[]).includes(k));
-  return temMestre && niveisSel.includes("2") && niveisSel[0] !== "2";
-}
-
-/** Níveis marcados + o "2", na ordem dos níveis do driver (idempotente se o "2" já estava marcado). */
-export function niveisComCor(niveisSel: string[], todos: string[]): string[] {
-  return todos.filter((v) => niveisSel.includes(v) || v === "2");
-}
 
 const PREFIXO_PLAN = "gplan__";
 const PREFIXO_REAL = "greal__";

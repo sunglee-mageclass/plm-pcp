@@ -32,7 +32,7 @@ import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
-import { colunasDaPrevia, gradeForaDoMenorNivel, gradePrecisaNivelCor, niveisComCor } from "@/lib/exportar/grade-nivel";
+import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
@@ -260,11 +260,7 @@ function ExportarCorpo({
   const mostrarSkuPai = () => setNiveisPref(niveisComSkuPai(niveisSel, niveisDriver.map((n) => n.valor)));
 
   // Grade é por cor×tamanho (só preenche no nível 2 "Cor"): marcou grade sem o nível Cor → avisa + atalho.
-  const avisoGradeNivelCor = gradePrecisaNivelCor(colunasSel, niveisSel);
-  const mostrarCor = () => setNiveisPref(niveisComCor(niveisSel, niveisDriver.map((n) => n.valor)));
   // Grade + nível Cor marcado, mas a prévia mostra o SKU (menor nível): a grade só preenche nas linhas de cor → atalho "só o nível Cor".
-  const avisoGradeNoSku = gradeForaDoMenorNivel(colunasSel, niveisSel);
-  const soNivelCor = () => setNiveisPref(["2"]);
 
   const baixarDesabilitado = !pronto || baixar.isPending;
   const menorNivel = niveisSel[0];
@@ -449,18 +445,6 @@ function ExportarCorpo({
               <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
                 <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
                 <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
-              </div>
-            )}
-            {avisoGradeNivelCor && (
-              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
-                <span className="text-muted-foreground">As colunas de Grade só aparecem no nível Cor.</span>
-                <Button type="button" size="sm" variant="outline" onClick={mostrarCor}>Mostrar Cor</Button>
-              </div>
-            )}
-            {avisoGradeNoSku && (
-              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
-                <span className="text-muted-foreground">{modo === "exportar" ? "A prévia" : "A tabela"} mostra as linhas do nível “{nomeMenorNivel}”, onde a grade fica vazia. A grade aparece nas linhas de cor.</span>
-                <Button type="button" size="sm" variant="outline" onClick={soNivelCor}>Mostrar só o nível Cor</Button>
               </div>
             )}
             {avisoMisturaServico && (
