@@ -190,31 +190,26 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — grade como colunas (nív
     });
   });
 
-  it("(d) mestre SEM nível cor (só 1, ou 1 e 3): nenhuma coluna de grade, mestre não vira coluna", async () => {
+  it("(d) mestre SÓ no nível 3: nenhuma coluna de grade, mestre não vira coluna (SKU e cor recebem; o nível 3 não)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const p = await prod(c, "interno", { "40|M": 12 });
-      for (const niveis of [["1"], ["1", "3"], ["3"]]) {
-        const j = await exporta(c, p.col, ["nome", "tamanho", "grade_qtd_planejada", "grade_qtd_real"], niveis);
-        expect(j.colunas).toEqual(["nome", "tamanho"]);
-        for (const nv of niveis) {
-          for (const l of j.niveis[nv]) {
-            expect(Object.keys(l).some((k) => k.startsWith("gplan__") || k.startsWith("greal__") || k.startsWith("grade_qtd"))).toBe(false);
-          }
-        }
+      const j = await exporta(c, p.col, ["nome", "tamanho", "grade_qtd_planejada", "grade_qtd_real"], ["3"]);
+      expect(j.colunas).toEqual(["nome", "tamanho"]);
+      for (const l of j.niveis["3"]) {
+        expect(Object.keys(l).some((k) => k.startsWith("gplan__") || k.startsWith("greal__") || k.startsWith("grade_qtd"))).toBe(false);
       }
     });
   });
 
-  it("níveis 1 e 3 junto do 2: só a linha de COR recebe a grade", async () => {
+  it("níveis 1 e 3 junto do 2: o nível 3 NÃO recebe grade; SKU (soma) e COR (por variante) recebem", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const p = await prod(c, "interno", { "40|M": 12 });
       const j = await exporta(c, p.col, ["nome", "tamanho", "grade_qtd_planejada"], ["1", "2", "3"]);
       expect(j.colunas).toEqual(["nome", "tamanho", ...TAMS.map((t) => `gplan__${t}`)]);
-      for (const nv of ["1", "3"]) {
-        for (const l of j.niveis[nv]) expect(Object.keys(l).some((k) => k.startsWith("gplan__"))).toBe(false);
-      }
+      for (const l of j.niveis["3"]) expect(Object.keys(l).some((k) => k.startsWith("gplan__"))).toBe(false);
+      expect(Number(j.niveis["1"][0]["gplan__40|M"])).toBe(12);
       expect(Number(cor1(j)["gplan__40|M"])).toBe(12);
     });
   });
@@ -253,6 +248,179 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — grade como colunas (nív
                 has_function_privilege('authenticated','public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)','EXECUTE') as u`);
       expect(r.a).toBe(false);
       expect(r.u).toBe(false);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Grade TOTAL no SKU (nível 1): gplan__/greal__ = SOMA, entre as cores do produto, da quantidade de cada tamanho. Só leitura (sem _variante_ordem).
+// ---------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!ehBancoLocal())("exportar_produtos — grade total no SKU (soma das cores)", () => {
+  /** 2ª variante (cor) no Tecido 1 do produto interno, com grade planejada própria (mesmo padrão do teste c3). */
+  async function segundaCor(c: Client, p: { id: string; col: string }, grade: Record<string, number>) {
+    const artigo = (await um<{ id: string }>(c, `SELECT artigo_id AS id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+    const mt = (await um<{ id: string }>(c, `SELECT id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+    const cor2 = (await um<{ id: string }>(c,
+      `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, 'ZQ') RETURNING id`, [T, `Verde ${p.col}`])).id;
+    const vt2 = (await um<{ id: string }>(c,
+      `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id, nome_variante) VALUES ($1, $2, $3, 'Var2') RETURNING id`, [T, artigo, cor2])).id;
+    await c.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, 2)`, [mt, vt2]);
+    const total = Object.values(grade).reduce((a, b) => a + b, 0);
+    await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 2, $2::jsonb, $3)`,
+      [p.id, JSON.stringify(grade), total]);
+  }
+  /** 1 CAD com N linhas de cad_grades (uma por variante) — evita 2 CADs empatando em created_at dentro da txn. */
+  async function cadRealVarias(c: Client, modeloId: string, porVariante: Record<number, Record<string, number> | null>) {
+    const cad = await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, modeloId]);
+    for (const [vn, reais] of Object.entries(porVariante)) {
+      await c.query(
+        `INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais) VALUES ($1, $2, '{}'::jsonb, $3::jsonb)`,
+        [cad.id, Number(vn), reais === null ? null : JSON.stringify(reais)]);
+    }
+  }
+  const sku = (j: any): any[] => j.niveis["1"];
+
+  it("(s1) SKU + planejada: 1 linha por produto; gplan__<tam> = SOMA das cores (10 + 30 = 40); colunas trazem gplan__ por tamanho", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10 });
+      await segundaCor(c, p, { "40|M": 30 });
+      const j = await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["1"]);
+      expect(sku(j)).toHaveLength(1); // 1 linha por produto, nao por cor
+      const l = sku(j)[0];
+      expect(l.nome).toBe(p.nome);
+      expect(Number(l["gplan__40|M"])).toBe(40);
+      expect(j.colunas).toEqual(["nome", ...TAMS.map((t) => `gplan__${t}`)]);
+      expect(j.colunas).not.toContain("grade_qtd_planejada");
+      expect(l).not.toHaveProperty("grade_qtd_planejada");
+      // planejada pedida sozinha: nenhuma greal__
+      expect(Object.keys(l).some((k) => k.startsWith("greal__"))).toBe(false);
+    });
+  });
+
+  it("(s2) tamanho que só 1 cor tem = o valor dela; tamanho que NENHUMA cor tem = null (não 0)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10, "42|G": 4 });
+      await segundaCor(c, p, { "40|M": 30, "44|GG": 7 });
+      const l = sku(await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["1"]))[0];
+      expect(Number(l["gplan__40|M"])).toBe(40); // as 2 cores
+      expect(Number(l["gplan__42|G"])).toBe(4); // so a cor 1
+      expect(Number(l["gplan__44|GG"])).toBe(7); // so a cor 2
+      for (const t of ["34|PPP", "36|PP", "38|P"]) {
+        expect(l).toHaveProperty(`gplan__${t}`);
+        expect(l[`gplan__${t}`]).toBeNull(); // nenhuma cor: vazio honesto, nunca 0
+      }
+    });
+  });
+
+  it("(s3) SKU + real: greal__<tam> = SOMA de cad_grades.grades_reais das variantes do CAD mais recente; sem CAD = tudo null", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10 });
+      await segundaCor(c, p, { "40|M": 30 });
+      // sem CAD: tudo null
+      let l = sku(await exporta(c, p.col, ["nome", "grade_qtd_real"], ["1"]))[0];
+      for (const t of TAMS) expect(l[`greal__${t}`]).toBeNull();
+      await cadRealVarias(c, p.id, { 1: { "40|M": 9, "42|G": 4 }, 2: { "40|M": 1 } });
+      const j = await exporta(c, p.col, ["nome", "grade_qtd_real"], ["1"]);
+      l = sku(j)[0];
+      expect(Number(l["greal__40|M"])).toBe(10); // 9 + 1
+      expect(Number(l["greal__42|G"])).toBe(4); // so a variante 1
+      expect(l["greal__38|P"]).toBeNull();
+      expect(j.colunas).toEqual(["nome", ...TAMS.map((t) => `greal__${t}`)]);
+      expect(Object.keys(l).some((k) => k.startsWith("gplan__"))).toBe(false);
+    });
+  });
+
+  it("(s4) os 2 mestres no SKU: colunas na ordem tamanho x [plan, real], cada uma com a própria soma", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10 });
+      await segundaCor(c, p, { "40|M": 30 });
+      await cadRealVarias(c, p.id, { 1: { "40|M": 9 } }); // variante 2 sem cad_grades
+      const j = await exporta(c, p.col, ["nome", "grade_qtd_real", "grade_qtd_planejada"], ["1"]);
+      expect(j.colunas).toEqual(["nome", ...TAMS.flatMap((t) => [`gplan__${t}`, `greal__${t}`])]);
+      const l = sku(j)[0];
+      expect(Number(l["gplan__40|M"])).toBe(40);
+      expect(Number(l["greal__40|M"])).toBe(9);
+    });
+  });
+
+  it("(s5) a linha do SKU NÃO tem _variante_ordem (só leitura por construção) mas segue com _modelo_id/_rev/_origem", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10 });
+      await segundaCor(c, p, { "40|M": 30 });
+      const j = await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["1", "2"]);
+      const l = sku(j)[0];
+      expect(l).not.toHaveProperty("_variante_ordem");
+      expect(l._modelo_id).toBe(p.id);
+      expect(l._origem).toBe("interno");
+      expect(Number(l["gplan__40|M"])).toBe(40);
+      expect(j.colunas.filter((k: string) => k.startsWith("_"))).toEqual([]);
+    });
+  });
+
+  it("(s6) regressão: nível COR segue POR VARIANTE (a soma não vaza para o nível 2); SKU e COR no mesmo pedido", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10 });
+      await segundaCor(c, p, { "40|M": 30, "42|G": 21 });
+      await cadRealVarias(c, p.id, { 1: { "40|M": 7 }, 2: { "40|M": 2 } });
+      const j = await exporta(c, p.col, ["nome", "cor_base", "grade_qtd_planejada", "grade_qtd_real"], ["1", "2"]);
+      expect(Number(sku(j)[0]["gplan__40|M"])).toBe(40);
+      expect(Number(sku(j)[0]["gplan__42|G"])).toBe(21);
+      expect(Number(sku(j)[0]["greal__40|M"])).toBe(9);
+      const cs = cores(j);
+      expect(cs).toHaveLength(2);
+      const v1 = cs.find((l: any) => l._variante_ordem === 1);
+      const v2 = cs.find((l: any) => l._variante_ordem === 2);
+      expect(Number(v1["gplan__40|M"])).toBe(10);
+      expect(v1["gplan__42|G"]).toBeNull();
+      expect(Number(v1["greal__40|M"])).toBe(7);
+      expect(Number(v2["gplan__40|M"])).toBe(30);
+      expect(Number(v2["gplan__42|G"])).toBe(21);
+      expect(Number(v2["greal__40|M"])).toBe(2);
+      // o pai do nivel 2 continua sem grade
+      expect(Object.keys(j.niveis["2"][0]).some((k) => k.startsWith("gplan__") || k.startsWith("greal__"))).toBe(false);
+    });
+  });
+
+  it("(s7) produto sem grade nenhuma: todas as colunas do SKU null (não 0); revenda soma pela ordem da variante", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const vazio = await prod(c, "interno", null);
+      await c.query(`DELETE FROM public.modelo_grades WHERE modelo_id = $1`, [vazio.id]);
+      const l = sku(await exporta(c, vazio.col, ["nome", "grade_qtd_planejada"], ["1"]))[0];
+      for (const t of TAMS) expect(l[`gplan__${t}`]).toBeNull();
+      const rv = await prod(c, "revenda", { "38|P": 3, "40|M": 6 });
+      const lr = sku(await exporta(c, rv.col, ["nome", "grade_qtd_planejada"], ["1"]))[0];
+      expect(Number(lr["gplan__38|P"])).toBe(3);
+      expect(Number(lr["gplan__40|M"])).toBe(6);
+      expect(lr["gplan__42|G"]).toBeNull();
+    });
+  });
+
+  it("(s8) SKU com 1 linha por serviço: a grade total se repete igual em todas as linhas do produto", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10 });
+      await segundaCor(c, p, { "40|M": 30 });
+      for (const nome of [`ZZ Corte ${p.col}`, `ZZ Costura ${p.col}`]) {
+        const cat = (await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, nome])).id;
+        await c.query(
+          "INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor, aprovado) VALUES ($1, $2, $3, 5, true)",
+          [T, p.id, cat]);
+      }
+      const j = await exporta(c, p.col, ["nome", "servico_nome", "grade_qtd_planejada"], ["1"]);
+      expect(sku(j)).toHaveLength(2); // 1 linha por servico
+      for (const l of sku(j)) {
+        expect(Number(l["gplan__40|M"])).toBe(40);
+        expect(l["gplan__42|G"]).toBeNull();
+        expect(l).not.toHaveProperty("_variante_ordem");
+      }
+      expect(j.colunas).toEqual(["nome", "servico_nome", ...TAMS.map((t) => `gplan__${t}`)]);
     });
   });
 });
