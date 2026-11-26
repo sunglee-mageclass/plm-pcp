@@ -1,13 +1,15 @@
-// Exportar dados - Tecido/Shooting, Task 1 (BANCO): coluna modelos.data_shooting + data_shooting na lista fechada de
-// exportar_salvar_produtos (ramo de DATA proprio; vazio limpa; data invalida = erro do ITEM, relato parcial).
-// Roda SO na copia local (txn revertida; a migration e aplicada fora do teste com psql -f).
+// Shooting por cor, Task 4 (BANCO): a data ESCALAR da Fase 1/2 (modelos.data_shooting) foi DESFEITA pela migration 20261216180000
+// (aplicada fora do teste com psql -f): a coluna foi dropada e 'data_shooting' saiu da lista fechada de exportar_salvar_produtos e do
+// c_header_ok de salvar_card_planejamento. A data do shooting agora e POR COR (controle_qualidade.shooting_variantes, ver shooting-por-cor.test.ts).
+// Roda SO na copia local (txn revertida).
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { withTx, comoUsuario, um, USER_TESTE, ehBancoLocal } from "./db";
 import { modeloInterno, revenda, importado, T } from "./integracao-helpers";
 
-describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos — data_shooting (escrita)", () => {
+describe.skipIf(!ehBancoLocal())("data_shooting escalar DESFEITA (Task 4): coluna dropada e recusada nas 2 RPCs de salvar", () => {
   const SALVAR = "select public.exportar_salvar_produtos($1::jsonb) as j";
+  const SALVAR_CARD = `select public.salvar_card_planejamento($1::uuid, $2::jsonb, $3::int, null, null, null, null, null, null, null) as r`;
   type Item = { modelo_id: string; status: string; rev_novo?: number; motivo?: string };
 
   async function rev(c: Client, id: string): Promise<number> {
@@ -16,13 +18,11 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos — data_shooting (es
   async function salva(c: Client, itens: unknown[]): Promise<Item[]> {
     return (await um<{ j: Item[] }>(c, SALVAR, [JSON.stringify(itens)])).j;
   }
-  async function dataShooting(c: Client, id: string): Promise<string | null> {
-    return (await um<{ d: string | null }>(c, "select data_shooting::text as d from public.modelos where id = $1", [id])).d;
-  }
-  async function tenta(c: Client, itens: unknown): Promise<string> {
+  /** Roda `sql` num SAVEPOINT; devolve "ok" ou "<sqlstate> <mensagem>" (a txn do teste segue viva). */
+  async function tenta(c: Client, sql: string, params: unknown[]): Promise<string> {
     await c.query("SAVEPOINT tenta_shooting");
     try {
-      await c.query(SALVAR, [JSON.stringify(itens)]);
+      await c.query(sql, params);
       await c.query("RELEASE SAVEPOINT tenta_shooting");
       return "ok";
     } catch (e: any) {
@@ -31,133 +31,76 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos — data_shooting (es
     }
   }
 
-  it("a coluna modelos.data_shooting existe (tipo date), sem default e SEM grant por coluna proprio (a edicao vai pela RPC)", async () => {
+  it("a coluna modelos.data_shooting NAO existe mais", async () => {
     await withTx(async (c) => {
-      const col = await um<{ t: string; def: string | null; nul: string }>(c,
-        `select data_type as t, column_default as def, is_nullable as nul from information_schema.columns
-          where table_schema='public' and table_name='modelos' and column_name='data_shooting'`);
-      expect(col.t).toBe("date");
-      expect(col.def).toBeNull();
-      expect(col.nul).toBe("YES");
-      // nenhum GRANT por coluna foi dado (attacl nulo): vale so o grant de tabela de sempre, mordido pelo gatilho de pagina de modelos
-      const g = await um<{ acl: string | null }>(c,
-        "select attacl::text as acl from pg_attribute where attrelid = 'public.modelos'::regclass and attname = 'data_shooting'");
-      expect(g.acl).toBeNull();
+      const r = await c.query(
+        `select 1 from information_schema.columns where table_schema='public' and table_name='modelos' and column_name='data_shooting'`);
+      expect(r.rowCount).toBe(0);
     });
   });
 
-  it("grava data_shooting valida, avanca o rev e devolve rev_novo", async () => {
+  it("nenhuma funcao de public cita mais data_shooting (as 2 RPCs de salvar foram trocadas antes do DROP)", async () => {
+    await withTx(async (c) => {
+      const r = await c.query(
+        `select p.oid::regprocedure::text as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.prokind = 'f' and p.prosrc ilike '%data_shooting%'`);
+      expect(r.rows).toEqual([]);
+    });
+  });
+
+  it("exportar_salvar_produtos: data_shooting em campos = chamada inteira recusada (exportar_campo_desconhecido), NADA grava", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      const a = await modeloInterno(c, { nome: "ZZ Shoot A" });
+      const a = await modeloInterno(c, { nome: "ZZ Shoot recusa" });
       const r0 = await rev(c, a.id);
-      expect(await dataShooting(c, a.id)).toBeNull();
-      const r = await salva(c, [{ modelo_id: a.id, rev: r0, campos: { data_shooting: "2026-12-25" } }]);
-      expect(r).toHaveLength(1);
-      expect(r[0]).toMatchObject({ modelo_id: a.id, status: "salvo" });
-      expect(await dataShooting(c, a.id)).toBe("2026-12-25");
-      expect(r[0].rev_novo).toBe(await rev(c, a.id));
-      expect(r[0].rev_novo).toBeGreaterThan(r0);
+      expect(await tenta(c, SALVAR, [JSON.stringify([{ modelo_id: a.id, rev: r0, campos: { data_shooting: "2026-12-05" } }])]))
+        .toMatch(/^P0001 exportar_campo_desconhecido/);
+      // junto de campo valido: a chamada INTEIRA e recusada (o ncm tambem nao grava)
+      expect(await tenta(c, SALVAR, [JSON.stringify([{ modelo_id: a.id, rev: r0, campos: { ncm: "61091000", data_shooting: "2026-12-05" } }])]))
+        .toMatch(/^P0001 exportar_campo_desconhecido/);
+      const d = await um<{ ncm: string | null }>(c, "select ncm from public.modelos where id = $1", [a.id]);
+      expect(d.ncm).not.toBe("61091000");
+      expect(await rev(c, a.id)).toBe(r0);
     });
   });
 
-  it("data_shooting junto de outro campo grava os dois", async () => {
-    await withTx(async (c) => {
-      await comoUsuario(c, USER_TESTE);
-      const a = await modeloInterno(c, { nome: "ZZ Shoot B" });
-      const r = await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { ncm: "61091000", data_shooting: "2027-01-02" } }]);
-      expect(r[0].status).toBe("salvo");
-      const d = await um<{ ncm: string }>(c, "select ncm from public.modelos where id = $1", [a.id]);
-      expect(d.ncm).toBe("61091000");
-      expect(await dataShooting(c, a.id)).toBe("2027-01-02");
-    });
-  });
-
-  it("vazio (\"\", so espaco, null) limpa a data", async () => {
-    await withTx(async (c) => {
-      await comoUsuario(c, USER_TESTE);
-      for (const vazio of ["", "   ", null]) {
-        const a = await modeloInterno(c, { nome: `ZZ Shoot limpa ${String(vazio)}` });
-        const s1 = await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { data_shooting: "2026-12-25" } }]);
-        expect(s1[0].status).toBe("salvo");
-        expect(await dataShooting(c, a.id)).toBe("2026-12-25");
-        const s2 = await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { data_shooting: vazio } }]);
-        expect(s2[0].status).toBe("salvo");
-        expect(await dataShooting(c, a.id)).toBeNull();
-      }
-    });
-  });
-
-  it("data invalida (32/13/2026) = erro do item (data_invalida), NAO grava; o outro item do payload salva (relato parcial)", async () => {
-    await withTx(async (c) => {
-      await comoUsuario(c, USER_TESTE);
-      const ruim = await modeloInterno(c, { nome: "ZZ Shoot ruim" });
-      const bom = await modeloInterno(c, { nome: "ZZ Shoot bom" });
-      // o "ruim" ja tem uma data: a recusa tem de PRESERVAR o valor anterior
-      const pre = await salva(c, [{ modelo_id: ruim.id, rev: await rev(c, ruim.id), campos: { data_shooting: "2026-11-01" } }]);
-      expect(pre[0].status).toBe("salvo");
-      const rRuim = await rev(c, ruim.id);
-      const r = await salva(c, [
-        { modelo_id: ruim.id, rev: rRuim, campos: { data_shooting: "32/13/2026", ncm: "99999999" } },
-        { modelo_id: bom.id, rev: await rev(c, bom.id), campos: { data_shooting: "2026-12-25" } },
-      ]);
-      const iRuim = r.find((x) => x.modelo_id === ruim.id)!;
-      const iBom = r.find((x) => x.modelo_id === bom.id)!;
-      expect(iRuim.status).toBe("erro");
-      expect(iRuim.motivo).toBe("data_invalida");
-      expect(iRuim).not.toHaveProperty("rev_novo");
-      expect(iBom.status).toBe("salvo");
-      // o item ruim nao gravou NADA (nem a data, nem o ncm do mesmo item; rev intacto)
-      expect(await dataShooting(c, ruim.id)).toBe("2026-11-01");
-      const d = await um<{ ncm: string | null }>(c, "select ncm from public.modelos where id = $1", [ruim.id]);
-      expect(d.ncm).not.toBe("99999999");
-      expect(await rev(c, ruim.id)).toBe(rRuim);
-      // o bom gravou
-      expect(await dataShooting(c, bom.id)).toBe("2026-12-25");
-    });
-  });
-
-  it("outras formas invalidas: dia inexistente, texto, numero e objeto viram data_invalida (nunca erro cru/5xx)", async () => {
-    await withTx(async (c) => {
-      await comoUsuario(c, USER_TESTE);
-      for (const ruim of ["2026-02-30", "amanha", "2026-13-01", 20261225, { a: 1 }, true]) {
-        const a = await modeloInterno(c, { nome: `ZZ Shoot inv ${JSON.stringify(ruim)}` });
-        const r0 = await rev(c, a.id);
-        const r = await salva(c, [{ modelo_id: a.id, rev: r0, campos: { data_shooting: ruim } }]);
-        expect(r[0].status, JSON.stringify(ruim)).toBe("erro");
-        expect(r[0].motivo, JSON.stringify(ruim)).toBe("data_invalida");
-        expect(await dataShooting(c, a.id)).toBeNull();
-        expect(await rev(c, a.id)).toBe(r0);
-      }
-    });
-  });
-
-  it("regressao: salvar SEM data_shooting nao mexe no valor atual", async () => {
+  it("regressao: exportar_salvar_produtos segue gravando os campos validos (rev avanca, relato salvo)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const a = await modeloInterno(c, { nome: "ZZ Shoot regressao" });
-      const s1 = await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { data_shooting: "2026-12-25" } }]);
-      expect(s1[0].status).toBe("salvo");
-      const s2 = await salva(c, [{ modelo_id: a.id, rev: await rev(c, a.id), campos: { ncm: "42022100", nome: "ZZ Shoot regressao 2" } }]);
-      expect(s2[0].status).toBe("salvo");
-      expect(await dataShooting(c, a.id)).toBe("2026-12-25");
+      const r0 = await rev(c, a.id);
+      const r = await salva(c, [{ modelo_id: a.id, rev: r0, campos: { ncm: "42022100", nome: "ZZ Shoot regressao 2" } }]);
+      expect(r[0]).toMatchObject({ modelo_id: a.id, status: "salvo" });
+      expect(r[0].rev_novo).toBeGreaterThan(r0);
       const d = await um<{ ncm: string; nome: string }>(c, "select ncm, nome from public.modelos where id = $1", [a.id]);
       expect(d.ncm).toBe("42022100");
       expect(d.nome).toBe("ZZ Shoot regressao 2");
     });
   });
 
-  it("rev velho com data_shooting = conflito (nao grava); campo desconhecido continua recusando a chamada inteira", async () => {
+  it("rev velho continua = conflito (nao grava) e campo desconhecido qualquer continua recusando a chamada inteira", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const a = await modeloInterno(c, { nome: "ZZ Shoot conflito" });
       const r0 = await rev(c, a.id);
-      const r = await salva(c, [{ modelo_id: a.id, rev: r0 - 1, campos: { data_shooting: "2026-12-25" } }]);
+      const r = await salva(c, [{ modelo_id: a.id, rev: r0 - 1, campos: { ncm: "42022100" } }]);
       expect(r[0].status).toBe("conflito");
-      expect(await dataShooting(c, a.id)).toBeNull();
-      expect(await tenta(c, [{ modelo_id: a.id, rev: r0, campos: { data_shooting: "2026-12-25", data_shootingx: "x" } }]))
+      expect(await tenta(c, SALVAR, [JSON.stringify([{ modelo_id: a.id, rev: r0, campos: { ncm: "42022100", xyz_nao_existe: "x" } }])]))
         .toMatch(/^P0001 exportar_campo_desconhecido/);
-      expect(await dataShooting(c, a.id)).toBeNull();
+    });
+  });
+
+  it("salvar_card_planejamento: data_shooting no _header = header_campo_invalido (lista fechada), nada grava", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await modeloInterno(c, { nome: "ZZ Shoot card" });
+      const r0 = await rev(c, a.id);
+      expect(await tenta(c, SALVAR_CARD, [a.id, JSON.stringify({ data_shooting: "2026-12-05" }), r0]))
+        .toMatch(/^P0001 header_campo_invalido: data_shooting/);
+      // header sem a chave segue valido (a RPC viva continua salvando o cabecalho)
+      expect(await tenta(c, SALVAR_CARD, [a.id, JSON.stringify({ nome: "ZZ Shoot card 2" }), r0])).toBe("ok");
+      const d = await um<{ nome: string }>(c, "select nome from public.modelos where id = $1", [a.id]);
+      expect(d.nome).toBe("ZZ Shoot card 2");
     });
   });
 });

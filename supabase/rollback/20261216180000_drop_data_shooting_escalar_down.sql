@@ -1,0 +1,432 @@
+-- ROLLBACK da 20261216180000_drop_data_shooting_escalar: RECRIA modelos.data_shooting (date, vazia: os valores da data escalar nao voltam)
+-- e devolve as 2 RPCs ao corpo da Fase 1/2 (exportar_salvar_produtos = 3d4fad0d, salvar_card_planejamento = c1efac6b).
+-- LIFO: este _down (recria modelos.data_shooting) roda ANTES do _down da Task 3 (20261216170000_down), que exige a coluna.
+-- Guarda-por-md5: so devolve se as 2 RPCs estiverem no estado "desfeito" (72a6945a / 5e076ef3) ou ja no da Fase 1/2 (idempotente).
+-- Aplicar: psql -v ON_ERROR_STOP=1 -f <arquivo> (fora de transacao de teste). SITE antes do banco.
+SET client_encoding = 'UTF8';
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+
+DO $guard$
+BEGIN
+  IF md5(pg_get_functiondef('public.exportar_salvar_produtos(jsonb)'::regprocedure)) NOT IN ('72a6945a510e13e11d9b64fe5a42c66a', '3d4fad0d3cdbd73464b0ad205b7cf621') THEN
+    RAISE EXCEPTION 'shooting4_down: exportar_salvar_produtos com corpo inesperado';
+  END IF;
+  IF md5(pg_get_functiondef('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'::regprocedure)) NOT IN ('5e076ef39182f7740c622c159f01b31c', 'c1efac6bdb17273a8bd27d38f216469f') THEN
+    RAISE EXCEPTION 'shooting4_down: salvar_card_planejamento com corpo inesperado';
+  END IF;
+END
+$guard$;
+
+ALTER TABLE public.modelos ADD COLUMN IF NOT EXISTS data_shooting date;
+COMMENT ON COLUMN public.modelos.data_shooting IS 'Data do shooting (fotos) do produto. Gravada so por exportar_salvar_produtos (DEFINER); sem grant de UPDATE ao cliente.';
+
+CREATE OR REPLACE FUNCTION public.exportar_salvar_produtos(_itens jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid := public.get_user_tenant_id();
+  v_itens jsonb := coalesce(_itens, '[]'::jsonb);
+  -- lista fechada: colunas de modelos que a grade pode gravar (qualquer outra = campo desconhecido)
+  v_chaves_ok text[] := ARRAY['nome', 'preco_venda', 'preco_atacado', 'preco_anterior', 'peso_kg', 'ncm', 'titulo_pagina',
+                              'descricao_produto', 'comprimento_cm', 'largura_cm', 'altura_cm', 'subcolecao',
+                              'categoria_principal_id', 'subcategoria1_id', 'subcategoria2_id', 'colecao', 'colecao_id', 'linha_id',
+                              'data_shooting'];
+  v_txt text[] := ARRAY['nome', 'ncm', 'titulo_pagina', 'descricao_produto', 'subcolecao', 'colecao'];
+  v_num text[] := ARRAY['preco_venda', 'preco_atacado', 'preco_anterior', 'peso_kg', 'comprimento_cm', 'largura_cm', 'altura_cm'];
+  v_ids text[] := ARRAY['categoria_principal_id', 'subcategoria1_id', 'subcategoria2_id', 'colecao_id', 'linha_id'];
+  m public.modelos%ROWTYPE;
+  r record;
+  v_c jsonb;
+  v_k text;
+  v_v text;
+  v_ok boolean;
+  v_out jsonb := '[]'::jsonb;
+  v_rev integer;
+BEGIN
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'exportar_sem_loja' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM public._seg_exige_pagina('exportar_dados', 'criacao_planejamento', 'criacao_desenvolvimento');
+
+  IF jsonb_typeof(v_itens) <> 'array' OR jsonb_array_length(v_itens) > 50 THEN
+    RAISE EXCEPTION 'Envie no maximo 50 produtos por vez.' USING ERRCODE = 'P0001';
+  END IF;
+  -- modelo_id de cada item: string com cara de uuid (o MESMO formato que o cast ::uuid aceita), ANTES de qualquer cast
+  IF jsonb_array_length(v_itens) > 0
+     AND (SELECT count(*) FILTER (WHERE jsonb_typeof(e.x -> 'modelo_id') IS DISTINCT FROM 'string'
+                                       OR NOT (e.x ->> 'modelo_id' ~* '^(\{[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\}|[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})$'))
+            FROM jsonb_array_elements(v_itens) AS e(x)) > 0 THEN
+    RAISE EXCEPTION 'Envie o modelo_id de cada produto.' USING ERRCODE = 'P0001';
+  END IF;
+  -- produto repetido (comparado por ::uuid): o DISTINCT ON abaixo tornaria o recorte nao-deterministico
+  IF jsonb_array_length(v_itens) > 0 AND (SELECT count(*) FROM jsonb_array_elements(v_itens) AS e(x)) <>
+     (SELECT count(DISTINCT (e.x ->> 'modelo_id')::uuid) FROM jsonb_array_elements(v_itens) AS e(x)) THEN
+    RAISE EXCEPTION 'Produto repetido na lista - envie cada produto uma vez so.' USING ERRCODE = 'P0001';
+  END IF;
+  -- rev, quando presente e nao-null: numero inteiro dentro do range de int32 (sem 22P02/22003 cru)
+  IF (SELECT count(*) FILTER (WHERE jsonb_typeof(e.x -> 'rev') NOT IN ('null')
+                                  AND (jsonb_typeof(e.x -> 'rev') <> 'number'
+                                       OR (e.x -> 'rev')::text::numeric NOT BETWEEN -2147483648 AND 2147483647
+                                       OR trunc((e.x -> 'rev')::text::numeric) <> (e.x -> 'rev')::text::numeric))
+        FROM jsonb_array_elements(v_itens) AS e(x)
+       WHERE e.x ? 'rev') > 0 THEN
+    RAISE EXCEPTION 'A revisao (rev) precisa ser um numero inteiro.' USING ERRCODE = 'P0001';
+  END IF;
+  -- LISTA FECHADA para TODOS os itens, antes de qualquer escrita: campos tem de ser objeto e so com chaves da lista
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_itens) AS e(x)
+              WHERE e.x ? 'campos'
+                AND (jsonb_typeof(e.x -> 'campos') <> 'object'
+                     OR EXISTS (SELECT 1 FROM jsonb_object_keys(e.x -> 'campos') AS k(k) WHERE k.k <> ALL(v_chaves_ok)))) THEN
+    RAISE EXCEPTION 'exportar_campo_desconhecido' USING ERRCODE = 'P0001';
+  END IF;
+
+  FOR r IN
+    SELECT DISTINCT ON ((e.x ->> 'modelo_id')::uuid) (e.x ->> 'modelo_id')::uuid AS modelo_id,
+           (e.x ->> 'rev')::numeric::integer AS rev_base, coalesce(e.x -> 'campos', '{}'::jsonb) AS campos
+      FROM jsonb_array_elements(v_itens) AS e(x)
+     ORDER BY (e.x ->> 'modelo_id')::uuid
+  LOOP
+    v_c := r.campos;
+    IF NOT EXISTS (SELECT 1 FROM jsonb_object_keys(v_c)) THEN
+      CONTINUE;  -- item sem campo nenhum: pulado por inteiro (sem lock, sem rev, sem linha no relato)
+    END IF;
+
+    SELECT * INTO m FROM public.modelos x WHERE x.id = r.modelo_id AND x.tenant_id = v_tenant FOR UPDATE;
+    IF NOT FOUND THEN
+      v_out := v_out || jsonb_build_object('modelo_id', r.modelo_id, 'status', 'erro', 'motivo', 'nao_encontrado_nesta_loja');
+      CONTINUE;
+    END IF;
+    IF m.rev IS DISTINCT FROM r.rev_base THEN
+      v_out := v_out || jsonb_build_object('modelo_id', r.modelo_id, 'status', 'conflito');
+      CONTINUE;
+    END IF;
+
+    BEGIN  -- sub-savepoint por item: uma trava/validacao recusa SO este item (relato parcial)
+      -- ---- validacoes de valor (como integracao_salvar), tudo P0001 em PT-ASCII ANTES do UPDATE ----
+      IF EXISTS (SELECT 1 FROM jsonb_each(v_c) AS e(key, value)
+                  WHERE e.key = ANY(v_txt) AND jsonb_typeof(e.value) NOT IN ('string', 'null')) THEN
+        RAISE EXCEPTION 'Valor de texto invalido.' USING ERRCODE = 'P0001';
+      END IF;
+      IF v_c ? 'nome' AND nullif(btrim(coalesce(v_c ->> 'nome', '')), '') IS NULL THEN
+        RAISE EXCEPTION 'O nome nao pode ficar vazio.' USING ERRCODE = 'P0001';
+      END IF;
+      IF (v_c ? 'nome' AND length(btrim(v_c ->> 'nome')) > 255) OR (v_c ? 'colecao' AND length(btrim(coalesce(v_c ->> 'colecao', ''))) > 255) THEN
+        RAISE EXCEPTION 'Texto muito longo (maximo 255 caracteres).' USING ERRCODE = 'P0001';
+      END IF;
+      IF EXISTS (SELECT 1 FROM jsonb_each(v_c) AS e(key, value) WHERE e.key = ANY(v_num)
+                  AND NOT CASE WHEN jsonb_typeof(e.value) = 'null' THEN true
+                               WHEN jsonb_typeof(e.value) = 'number' THEN (e.value #>> '{}')::numeric >= 0
+                               ELSE false END) THEN
+        RAISE EXCEPTION 'Valor numerico invalido (use numero maior ou igual a zero).' USING ERRCODE = 'P0001';
+      END IF;
+      -- numero fora da escala da coluna (numeric(10,3) peso; (10,2) medidas; (12,2) preco anterior/atacado) = P0001, nunca 22003 cru;
+      -- preco_venda nao tem escala fixa: mesma faixa de negocio do molde (10^10)
+      IF EXISTS (SELECT 1 FROM jsonb_each(v_c) AS e(key, value)
+                  WHERE jsonb_typeof(e.value) = 'number'
+                    AND ((e.key = 'peso_kg' AND abs(round((e.value #>> '{}')::numeric, 3)) >= 10.0 ^ (10 - 3))
+                      OR (e.key IN ('comprimento_cm', 'largura_cm', 'altura_cm')
+                          AND abs(round((e.value #>> '{}')::numeric, 2)) >= 10.0 ^ (10 - 2))
+                      OR (e.key IN ('preco_anterior', 'preco_atacado', 'preco_venda')
+                          AND abs(round((e.value #>> '{}')::numeric, 2)) >= 10.0 ^ (12 - 2)))) THEN
+        RAISE EXCEPTION 'Valor numerico fora da faixa permitida para este campo.' USING ERRCODE = 'P0001';
+      END IF;
+      -- data_shooting: DATA (ramo proprio, fora de v_txt/v_num/v_ids). null/''/so espaco limpa; senao string que parseia como date.
+      -- Data invalida (ex.: 32/13/2026) = P0001 data_invalida: SO este item vira erro (relato parcial), nada grava.
+      IF v_c ? 'data_shooting' THEN
+        IF jsonb_typeof(v_c -> 'data_shooting') NOT IN ('string', 'null') THEN
+          RAISE EXCEPTION 'data_invalida' USING ERRCODE = 'P0001';
+        END IF;
+        IF nullif(btrim(coalesce(v_c ->> 'data_shooting', '')), '') IS NOT NULL THEN
+          BEGIN
+            PERFORM btrim(v_c ->> 'data_shooting')::date;
+          EXCEPTION WHEN SQLSTATE '22007' OR SQLSTATE '22008' OR SQLSTATE '22P02' THEN
+            RAISE EXCEPTION 'data_invalida' USING ERRCODE = 'P0001';
+          END;
+        END IF;
+      END IF;
+      -- ids de taxonomia/colecao/linha: null/'' limpa; senao uuid valido E DESTA loja (a FK nao garante o tenant)
+      FOR v_k IN SELECT k.k FROM jsonb_object_keys(v_c) AS k(k) WHERE k.k = ANY(v_ids) ORDER BY 1 LOOP
+        IF jsonb_typeof(v_c -> v_k) = 'null' OR (v_c ->> v_k) = '' THEN
+          CONTINUE;
+        END IF;
+        IF jsonb_typeof(v_c -> v_k) <> 'string'
+           OR NOT ((v_c ->> v_k) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') THEN
+          RAISE EXCEPTION 'Identificador invalido em %.', v_k USING ERRCODE = 'P0001';
+        END IF;
+        v_v := v_c ->> v_k;
+        v_ok := CASE v_k
+          WHEN 'categoria_principal_id' THEN EXISTS (SELECT 1 FROM public.categorias_produto t WHERE t.id = v_v::uuid AND t.tenant_id = v_tenant)
+          WHEN 'subcategoria1_id' THEN EXISTS (SELECT 1 FROM public.subcategorias1_produto t WHERE t.id = v_v::uuid AND t.tenant_id = v_tenant)
+          WHEN 'subcategoria2_id' THEN EXISTS (SELECT 1 FROM public.subcategorias2_produto t WHERE t.id = v_v::uuid AND t.tenant_id = v_tenant)
+          WHEN 'colecao_id' THEN EXISTS (SELECT 1 FROM public.colecoes t WHERE t.id = v_v::uuid AND t.tenant_id = v_tenant)
+          WHEN 'linha_id' THEN EXISTS (SELECT 1 FROM public.linhas t WHERE t.id = v_v::uuid AND t.tenant_id = v_tenant)
+          ELSE false END;
+        IF NOT v_ok THEN
+          RAISE EXCEPTION 'Valor nao encontrado nesta loja em %.', v_k USING ERRCODE = 'P0001';
+        END IF;
+      END LOOP;
+
+      -- ---- UPDATE: so as chaves enviadas (CASE WHEN v_c ? 'col'); as TRAVAS do servidor (gatilhos) recusam sozinhas ----
+      UPDATE public.modelos SET
+        nome = CASE WHEN v_c ? 'nome' THEN btrim(v_c ->> 'nome') ELSE nome END,
+        preco_venda = CASE WHEN v_c ? 'preco_venda' THEN (v_c ->> 'preco_venda')::numeric ELSE preco_venda END,
+        preco_atacado = CASE WHEN v_c ? 'preco_atacado' THEN (v_c ->> 'preco_atacado')::numeric ELSE preco_atacado END,
+        preco_anterior = CASE WHEN v_c ? 'preco_anterior' THEN (v_c ->> 'preco_anterior')::numeric ELSE preco_anterior END,
+        peso_kg = CASE WHEN v_c ? 'peso_kg' THEN (v_c ->> 'peso_kg')::numeric ELSE peso_kg END,
+        ncm = CASE WHEN v_c ? 'ncm' THEN nullif(btrim(coalesce(v_c ->> 'ncm', '')), '') ELSE ncm END,
+        titulo_pagina = CASE WHEN v_c ? 'titulo_pagina' THEN nullif(btrim(coalesce(v_c ->> 'titulo_pagina', '')), '') ELSE titulo_pagina END,
+        descricao_produto = CASE WHEN v_c ? 'descricao_produto' THEN nullif(btrim(coalesce(v_c ->> 'descricao_produto', '')), '') ELSE descricao_produto END,
+        comprimento_cm = CASE WHEN v_c ? 'comprimento_cm' THEN (v_c ->> 'comprimento_cm')::numeric ELSE comprimento_cm END,
+        largura_cm = CASE WHEN v_c ? 'largura_cm' THEN (v_c ->> 'largura_cm')::numeric ELSE largura_cm END,
+        altura_cm = CASE WHEN v_c ? 'altura_cm' THEN (v_c ->> 'altura_cm')::numeric ELSE altura_cm END,
+        subcolecao = CASE WHEN v_c ? 'subcolecao' THEN nullif(btrim(coalesce(v_c ->> 'subcolecao', '')), '') ELSE subcolecao END,
+        categoria_principal_id = CASE WHEN v_c ? 'categoria_principal_id' THEN nullif(v_c ->> 'categoria_principal_id', '')::uuid ELSE categoria_principal_id END,
+        subcategoria1_id = CASE WHEN v_c ? 'subcategoria1_id' THEN nullif(v_c ->> 'subcategoria1_id', '')::uuid ELSE subcategoria1_id END,
+        subcategoria2_id = CASE WHEN v_c ? 'subcategoria2_id' THEN nullif(v_c ->> 'subcategoria2_id', '')::uuid ELSE subcategoria2_id END,
+        colecao = CASE WHEN v_c ? 'colecao' THEN nullif(btrim(coalesce(v_c ->> 'colecao', '')), '') ELSE colecao END,
+        colecao_id = CASE WHEN v_c ? 'colecao_id' THEN nullif(v_c ->> 'colecao_id', '')::uuid ELSE colecao_id END,
+        linha_id = CASE WHEN v_c ? 'linha_id' THEN nullif(v_c ->> 'linha_id', '')::uuid ELSE linha_id END,
+        data_shooting = CASE WHEN v_c ? 'data_shooting' THEN nullif(btrim(coalesce(v_c ->> 'data_shooting', '')), '')::date ELSE data_shooting END
+      WHERE id = r.modelo_id AND tenant_id = v_tenant;
+      SELECT x.rev INTO v_rev FROM public.modelos x WHERE x.id = r.modelo_id;
+      v_out := v_out || jsonb_build_object('modelo_id', r.modelo_id, 'status', 'salvo', 'rev_novo', v_rev);
+    EXCEPTION
+      -- SO as travas/validacoes esperadas (42501 permissao/trava; P0001 validacao/trava de negocio). Nada de WHEN OTHERS:
+      -- erro de infra (55P03, 40P01, 23xxx, 53xxx...) propaga e aborta a chamada em vez de virar "erro do item".
+      WHEN SQLSTATE '42501' OR SQLSTATE 'P0001' THEN
+        v_out := v_out || jsonb_build_object('modelo_id', r.modelo_id, 'status', 'erro', 'motivo', left(SQLERRM, 200));
+    END;
+  END LOOP;
+  RETURN v_out;
+END
+$function$;
+
+REVOKE EXECUTE ON FUNCTION public.exportar_salvar_produtos(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.exportar_salvar_produtos(jsonb) TO authenticated, service_role;
+
+COMMENT ON FUNCTION public.exportar_salvar_produtos(jsonb) IS
+  'Exportar dados editavel: grava em massa campos de produto ([{modelo_id, rev, campos}], max 50), lista fechada de colunas (inclui data_shooting, data validada), rev por item, relato parcial {modelo_id,status,rev_novo|motivo}; as travas do servidor recusam sozinhas.';
+
+CREATE OR REPLACE FUNCTION public.salvar_card_planejamento(_modelo_id uuid, _header jsonb, _rev_base integer, _bom jsonb, _etiquetas jsonb, _cad jsonb, _mo jsonb, _grade_revenda jsonb, _revisao jsonb, _flags jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  -- Colunas de modelos que o Salvar do Sheet grava (Draft de modelo-shared.ts + tecidos_planejados). Lista FECHADA.
+  c_header_ok constant text[] := ARRAY[
+    'nome','ref','estilista_id','linha_id','colecao','colecao_id','subcolecao','semana','mes_id','ano_id',
+    'categoria_principal_id','subcategoria1_id','subcategoria2_id','origem','preco_venda','preco_atacado',
+    'markup_editado','data_lancamento','tecidos_planejados','status_planejamento','croqui_url','desenho_tecnico_url',
+    'fotos_modelo','fotos_referencia','observacoes_gerais','observacoes_mao_obra','versao','modelo_base_id','custo_simulado',
+    'modelista_id','piloteiro1_id','piloteiro2_id','piloteiro3_id','data_piloto1','data_piloto2','data_piloto3',
+    'data_desenho_tecnico','data_aprovacao','observacoes_tecnicas','motivo_cancelamento','ficha_medida_url',
+    'descricao_produto','proporcoes','custos_adicionais','tamanho_tipo','titulo_pagina','peso_kg','comprimento_cm',
+    'largura_cm','altura_cm','ncm','preco_anterior','data_shooting'
+  ];
+  v_tenant uuid;
+  v_rev integer;
+  v_ruins text;
+  v_sets text;
+  v_bom_inicial boolean;
+  v_proporcoes jsonb;
+  v_marcadas jsonb := '{}'::jsonb;
+BEGIN
+  -- 1. login, modulo e portoes de pagina (todos ANTES de qualquer escrita; sem oraculo: id inexistente e sem permissao
+  --    dao o mesmo 42501 de pagina porque o portao vem antes da busca).
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+  IF NOT public.tenant_module_enabled('criacao') THEN
+    RAISE EXCEPTION 'Módulo criacao não habilitado para esta loja' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._seg_exige_pagina('criacao_planejamento', 'criacao_desenvolvimento');
+
+  -- Posse do card (sem oraculo): o id de outra loja / inexistente e recusado AQUI, antes de qualquer leitura condicional do BOM
+  -- (a RPC e DEFINER: sem este check o v_bom_inicial leria o BOM de qualquer loja e a pagina exigida variaria com ele).
+  -- Sem trava aqui; o FOR UPDATE (uma vez so) vem no passo 2, depois das advisory.
+  SELECT m.tenant_id INTO v_tenant
+    FROM public.modelos m
+   WHERE m.id = _modelo_id AND (m.tenant_id = public.get_user_tenant_id() OR public.is_super_admin());
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- JSON null (e nao so SQL NULL) tambem significa "bloco ausente".
+  _header := NULLIF(_header, 'null'::jsonb);
+  _bom := NULLIF(_bom, 'null'::jsonb);
+  _etiquetas := NULLIF(_etiquetas, 'null'::jsonb);
+  _cad := NULLIF(_cad, 'null'::jsonb);
+  _mo := NULLIF(_mo, 'null'::jsonb);
+  _grade_revenda := NULLIF(_grade_revenda, 'null'::jsonb);
+  _revisao := NULLIF(_revisao, 'null'::jsonb);
+  _flags := NULLIF(_flags, 'null'::jsonb);
+
+  IF _header IS NOT NULL AND jsonb_typeof(_header) <> 'object' THEN
+    RAISE EXCEPTION 'header_invalido: esperado um objeto' USING ERRCODE = 'P0001';
+  END IF;
+  IF _flags IS NOT NULL AND jsonb_typeof(_flags) <> 'object' THEN
+    RAISE EXCEPTION 'flags_invalido: esperado um objeto' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- [F5] "BOM inicial" (card novo/sem ficha) = modelo SEM tecidos E SEM aviamentos. MESMO criterio de antes (o `_bom`
+  -- ja usava este), agora computado tambem quando so `_etiquetas` vem, para os DOIS blocos usarem a mesma regra.
+  -- ⚠️ NAO conta insumos de proposito: um card interno recem-criado nasce com os "insumos padrao" da loja (R2) mas sem
+  -- tecido — contar insumos classificaria esse card normal como "nao-inicial" e exigiria Desenvolvimento para quem tem
+  -- so Planejamento montar o 1o BOM/insumo (regressao). Sem tecido/aviamento = ainda em planejamento = inicial.
+  IF _bom IS NOT NULL OR _etiquetas IS NOT NULL THEN
+    v_bom_inicial := NOT (EXISTS (SELECT 1 FROM public.modelo_tecidos WHERE modelo_id = _modelo_id)
+                          OR EXISTS (SELECT 1 FROM public.modelo_aviamentos WHERE modelo_id = _modelo_id));
+  END IF;
+
+  -- Portoes por bloco = os dos wrappers que a tela chamava antes.
+  IF _bom IS NOT NULL THEN
+    IF jsonb_typeof(_bom) <> 'object'
+       OR jsonb_typeof(_bom->'tecidos') IS DISTINCT FROM 'array'
+       OR jsonb_typeof(_bom->'aviamentos') IS DISTINCT FROM 'array'
+       OR jsonb_typeof(_bom->'grades') IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'bom_invalido: esperado tecidos, aviamentos e grades (listas)' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_bom_inicial THEN
+      PERFORM public._seg_exige_pagina('criacao_desenvolvimento', 'criacao_planejamento');
+    ELSE
+      PERFORM public._seg_exige_pagina('criacao_desenvolvimento');
+    END IF;
+  END IF;
+  IF _etiquetas IS NOT NULL THEN
+    IF jsonb_typeof(_etiquetas) <> 'array' THEN
+      RAISE EXCEPTION 'etiquetas_invalidas: esperado uma lista' USING ERRCODE = 'P0001';
+    END IF;
+    -- [F5] insumos do card novo/vazio (Duplicar) aceitam Planejamento; card ja com ficha segue exigindo Desenvolvimento.
+    IF v_bom_inicial THEN
+      PERFORM public._seg_exige_pagina('criacao_desenvolvimento', 'criacao_planejamento');
+    ELSE
+      PERFORM public._seg_exige_pagina('criacao_desenvolvimento');
+    END IF;
+  END IF;
+  IF _cad IS NOT NULL THEN
+    IF jsonb_typeof(_cad) <> 'object'
+       OR jsonb_typeof(_cad->'tecidos') IS DISTINCT FROM 'array'
+       OR jsonb_typeof(_cad->'grades') IS DISTINCT FROM 'array'
+       OR jsonb_typeof(_cad->'aviamentos') IS DISTINCT FROM 'array'
+       OR jsonb_typeof(_cad->'etiquetas') IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'cad_invalido: esperado tecidos, grades, aviamentos e etiquetas (listas)' USING ERRCODE = 'P0001';
+    END IF;
+    PERFORM public._seg_exige_pagina('criacao_desenvolvimento');
+  END IF;
+  IF _mo IS NOT NULL THEN
+    IF jsonb_typeof(_mo) <> 'array' THEN
+      RAISE EXCEPTION 'mo_invalida: esperado uma lista' USING ERRCODE = 'P0001';
+    END IF;
+    IF NOT (public.user_can_edit('criacao_planejamento') AND public._pode_ver_custos()) THEN
+      RAISE EXCEPTION 'mao_obra_sem_permissao: editar criacao_planejamento e ver custos' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF _grade_revenda IS NOT NULL THEN
+    IF jsonb_typeof(_grade_revenda) <> 'array' THEN
+      RAISE EXCEPTION 'grade_invalida: esperado uma lista' USING ERRCODE = 'P0001';
+    END IF;
+    IF NOT public.tenant_module_enabled('produto_acabado') THEN
+      RAISE EXCEPTION 'Módulo Produto Acabado (Revenda) não habilitado para esta loja' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF _revisao IS NOT NULL AND jsonb_typeof(_revisao) <> 'object' THEN
+    RAISE EXCEPTION 'revisao_invalida: esperado um objeto' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- Cabecalho: so colunas da lista fechada.
+  IF _header IS NOT NULL THEN
+    SELECT string_agg(k, ',' ORDER BY k) INTO v_ruins
+      FROM jsonb_object_keys(_header) AS k
+     WHERE k <> ALL (c_header_ok);
+    IF v_ruins IS NOT NULL THEN
+      RAISE EXCEPTION 'header_campo_invalido: %', v_ruins USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+
+  -- 2. travas na ORDEM UNICA (card -> CAD -> linha de modelos) e trava otimista. A posse do card ja foi conferida no passo 1
+  --    (antes de qualquer leitura de BOM), entao nao se toma trava de id alheio.
+  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+  PERFORM pg_advisory_xact_lock(hashtext(c.id::text)) FROM public.cad c WHERE c.modelo_id = _modelo_id ORDER BY c.id;
+
+  SELECT m.rev INTO v_rev FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;
+  IF _rev_base IS NOT NULL AND v_rev IS DISTINCT FROM _rev_base THEN
+    RAISE EXCEPTION 'conflito_versao: card' USING ERRCODE = 'P0409';
+  END IF;
+
+  -- 3. cabecalho (so as chaves presentes; o merge/omissao por permissao e decidido pela tela, como antes).
+  IF _header IS NOT NULL AND _header <> '{}'::jsonb THEN
+    SELECT string_agg(format('%1$I = r.%1$I', k), ', ') INTO v_sets FROM jsonb_object_keys(_header) AS k;
+    EXECUTE format(
+      'UPDATE public.modelos m SET %s FROM jsonb_populate_record(NULL::public.modelos, $1) r WHERE m.id = $2', v_sets)
+      USING _header, _modelo_id;
+  END IF;
+
+  -- 4. BOM (rev ja conferido acima: _rev_base => NULL no _core)
+  IF _bom IS NOT NULL THEN
+    PERFORM public._salvar_modelo_bom_core(_modelo_id, _bom->'tecidos', _bom->'aviamentos', _bom->'grades', NULL);
+  END IF;
+
+  -- 5. insumos/etiquetas (diff do estado completo)
+  IF _etiquetas IS NOT NULL THEN
+    PERFORM public._salvar_etiquetas_modelo_core(_modelo_id, _etiquetas);
+  END IF;
+
+  -- 6. CAD (proporcoes ausentes = mantem as do card, nunca zera)
+  IF _cad IS NOT NULL THEN
+    IF jsonb_typeof(_cad->'proporcoes') = 'object' THEN
+      v_proporcoes := _cad->'proporcoes';
+    ELSE
+      SELECT COALESCE(m.proporcoes, '{}'::jsonb) INTO v_proporcoes FROM public.modelos m WHERE m.id = _modelo_id;
+    END IF;
+    PERFORM public._salvar_cad_completo_core(
+      _modelo_id, _cad->'tecidos', _cad->'grades', _cad->'aviamentos', _cad->'etiquetas', v_proporcoes,
+      _cad->>'observacoes_molde', NULLIF(_cad->>'data_previsao_corte', '')::date);
+  END IF;
+
+  -- 7. mao de obra por servico (estado completo)
+  IF _mo IS NOT NULL THEN
+    PERFORM public._salvar_modelo_servico_mo_core(_modelo_id, _mo);
+  END IF;
+
+  -- 8. grade da revenda
+  IF _grade_revenda IS NOT NULL THEN
+    PERFORM public._salvar_grade_revenda_core(_modelo_id, _grade_revenda, NULL);
+  END IF;
+
+  -- 9. #Erro nas etapas seguintes (so o que o BOM gravado mudou)
+  IF _revisao IS NOT NULL THEN
+    v_marcadas := public.marcar_revisao_por_mudanca(
+      _modelo_id,
+      COALESCE((_revisao->>'grade')::boolean, false),
+      COALESCE((_revisao->>'consumo')::boolean, false),
+      COALESCE((_revisao->>'aviamentos')::boolean, false));
+  END IF;
+
+  -- 10. rev atual (o processador adiado do custo pode somar 1 no COMMIT: a tela releia se precisar do rev final)
+  SELECT m.rev INTO v_rev FROM public.modelos m WHERE m.id = _modelo_id;
+  RETURN jsonb_build_object('modelo_id', _modelo_id, 'rev', v_rev, 'revisao_marcada', COALESCE(v_marcadas, '{}'::jsonb));
+END
+$function$;
+
+DO $pos$
+BEGIN
+  IF has_function_privilege('anon', 'public.exportar_salvar_produtos(jsonb)', 'EXECUTE')
+     OR has_function_privilege('public', 'public.exportar_salvar_produtos(jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.exportar_salvar_produtos(jsonb)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'shooting4_down_pos: ACL errada em exportar_salvar_produtos' USING ERRCODE = 'P0001';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'modelos' AND column_name = 'data_shooting') THEN
+    RAISE EXCEPTION 'shooting4_down_pos: coluna nao recriada' USING ERRCODE = 'P0001';
+  END IF;
+END
+$pos$;
+
+COMMIT;
+
+NOTIFY pgrst, 'reload schema';
