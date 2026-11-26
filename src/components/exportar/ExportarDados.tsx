@@ -133,6 +133,9 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
   // (senão o Salvar sobrescreveria o que outra pessoa gravou no meio). `revsVistosRef` = o que a prévia atual traz (`_rev` do nível 1).
   const revsVistosRef = useRef<Map<string, { rev: number | string | null | undefined }>>(new Map());
   const revBaseRef = useRef<Map<string, { rev: number | string | null | undefined }>>(new Map());
+  // Linhas de COR (nível 2) por produto, ACUMULADAS entre páginas/prévias: o Salvar da grade manda a grade COMPLETA do produto tocado
+  // (a RPC é estado completo), então precisa das linhas mesmo se a pessoa mudou de página depois de editar.
+  const coresVistasRef = useRef<Map<string, Record<string, unknown>[]>>(new Map());
   const recorteChave = JSON.stringify(recorte.chave);
   useEffect(() => {
     setSujas(new Map());
@@ -259,6 +262,14 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
       }
     }
     revsVistosRef.current = m;
+    // Linhas de cor da prévia nova substituem as do mesmo produto (valor mais fresco); produtos de outras páginas ficam.
+    const porProduto = new Map<string, Record<string, unknown>[]>();
+    for (const l of previa.niveis["2"] ?? []) {
+      if (l._modelo_id == null || l._variante_ordem == null) continue;
+      const id = String(l._modelo_id);
+      porProduto.set(id, [...(porProduto.get(id) ?? []), l]);
+    }
+    for (const [id, ls] of porProduto) coresVistasRef.current.set(id, ls);
   }, [previa]);
 
   // ---- Salvar (só Visão Geral) ----
@@ -275,7 +286,8 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
       for (const [id, resp] of rp.porLinha) {
         if (resp.status === "salvo") revGrade.set(id, { rev: resp.rev_novo as number | string | null | undefined });
       }
-      const itensGrade = montarItensGrade(grade, revGrade);
+      const linhasCor = [...coresVistasRef.current.values()].flat();
+      const itensGrade = montarItensGrade(grade, revGrade, linhasCor);
       const rg = itensGrade.length > 0 ? await salvarGrades(itensGrade) : vazio;
       return { rp, rg, enviados, r: somarResultados(rp, rg) };
     },

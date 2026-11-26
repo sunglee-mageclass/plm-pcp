@@ -1,8 +1,12 @@
 // Exportar dados / Visão Geral — tamanhos como COLUNAS de quantidade (Task 1, LEITURA): os 2 mestres `grade_qtd_planejada`/`grade_qtd_real`
 // expandem em `gplan__<tam>`/`greal__<tam>` na linha de COR (nível 2). Roda SÓ na cópia local (txn revertida).
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// `montarItensGrade` mora num módulo que importa o client do Supabase (browser); aqui só interessa a montagem pura.
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: () => Promise.reject(new Error("sem rede nos testes")) } }));
 import type { Client } from "pg";
 import { withTx, comoUsuario, um, USER_TESTE, ehBancoLocal } from "./db";
+import { montarItensGrade } from "@/lib/exportar/salvar-grades";
 import { modeloInterno, revenda, importado, comoUsuarioCom, T } from "./integracao-helpers";
 
 // tamanhos_grade da Loja Teste (na ORDEM da loja)
@@ -289,7 +293,7 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
   }
   const g1 = (grades: Record<string, unknown>, variante_numero = 1) => [{ variante_numero, grades }];
 
-  it("(a) revenda: grava a planejada, avanca o rev e modelo_grades reflete {40|M:5}", async () => {
+  it("(a) revenda: o RPC e ESTADO COMPLETO - grava so o que veio (apaga o resto); por isso o front manda a grade completa (ver WB1 abaixo)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       // o card nasce num SAVEPOINT...RELEASE: o rev da filha sobe 1x por TRANSACAO e so se o card NAO foi escrito pelo topo desta txn (CLAUDE.md T5 (iii))
@@ -310,6 +314,48 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
       const j = await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["2"]);
       expect(Number(cor1(j)["gplan__40|M"])).toBe(5);
       expect(cor1(j)["gplan__38|P"]).toBeNull();
+    });
+  });
+
+  it("WB1: editar 1 celula pela cadeia real (leitura -> montarItensGrade -> RPC) preserva TODAS as outras variantes/tamanhos", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await c.query("SAVEPOINT seed_wb1");
+      const p = await prod(c, "revenda", { "38|P": 3, "40|M": 6, "42|G": 9 });
+      // 2a variante (cor) do produto de revenda, com grade propria
+      const cor2 = (await um<{ id: string }>(c,
+        `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, 'ZW') RETURNING id`, [T, `Rosa ${p.col}`])).id;
+      await c.query(
+        `INSERT INTO public.produto_acabado_variantes (tenant_id, produto_acabado_id, ordem, cor_id, peso, qtd) VALUES ($1, $2, 2, $3, 1, 5)`,
+        [T, p.produtoId, cor2]);
+      await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 2, '{"40|M":30,"44|GG":4}'::jsonb, 34)`, [p.id]);
+      await c.query("RELEASE SAVEPOINT seed_wb1");
+
+      // leitura real: a Visao Geral (nivel cor) traz 1 linha por variante, com gplan__<tam> e _variante_ordem
+      const j = await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["2"]);
+      const linhasCor = cores(j);
+      expect(linhasCor.map((l: any) => Number(l._variante_ordem)).sort()).toEqual([1, 2]);
+
+      // a pessoa so editou v1 / 40|M (6 -> 15)
+      const r0 = await rev(c, p.id);
+      const itens = montarItensGrade(new Map([[p.id, { "gplan__1__40|M": "15" }]]), new Map([[p.id, { rev: r0 }]]), linhasCor);
+      expect(itens).toHaveLength(1);
+      expect(itens[0].grades.map((g) => g.variante_numero)).toEqual([1, 2]); // as 2 variantes vao no payload
+
+      const r = await salva(c, itens);
+      expect(r[0]).toMatchObject({ modelo_id: p.id, status: "salvo" });
+      // so a celula editada mudou; o resto (outros tamanhos da v1 e a v2 inteira) INTACTO
+      expect(await gradeDe(c, p.id, 1)).toEqual({ "38|P": 3, "40|M": 15, "42|G": 9 });
+      expect(await gradeDe(c, p.id, 2)).toEqual({ "40|M": 30, "44|GG": 4 });
+      const tot = await um<{ grade_total: string }>(c, `select grade_total from public.modelo_grades where modelo_id = $1 and variante_numero = 1`, [p.id]);
+      expect(Number(tot.grade_total)).toBe(27);
+
+      // zerar so UMA celula (R2): o tamanho some, os outros ficam
+      const j2 = await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["2"]);
+      const it2 = montarItensGrade(new Map([[p.id, { "gplan__2__44|GG": "" }]]), new Map([[p.id, { rev: await rev(c, p.id) }]]), cores(j2));
+      expect((await salva(c, it2))[0].status).toBe("salvo");
+      expect(await gradeDe(c, p.id, 1)).toEqual({ "38|P": 3, "40|M": 15, "42|G": 9 });
+      expect(await gradeDe(c, p.id, 2)).toEqual({ "40|M": 30 });
     });
   });
 

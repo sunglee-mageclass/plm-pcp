@@ -51,37 +51,66 @@ function quantidade(v: unknown): number {
   return Math.max(0, Math.trunc(n));
 }
 
+/** Parse da chave de `sujas` `gplan__<variante_ordem>__<tam>` → `{ordem, tam}`; malformada → null (nunca manda lixo). */
+function lerChaveGrade(k: string): { ordem: number; tam: string } | null {
+  if (!ehChaveGradeSuja(k)) return null;
+  const resto = k.slice(PREFIXO_GRADE_PLAN.length);
+  const i = resto.indexOf("__");
+  if (i <= 0) return null;
+  const ordem = resto.slice(0, i);
+  const tam = resto.slice(i + 2);
+  if (!/^\d+$/.test(ordem) || tam === "") return null;
+  return { ordem: Number(ordem), tam };
+}
+
 /**
- * 1 item por produto com célula de grade tocada. Parse da chave: tira `gplan__`, divide no PRIMEIRO `__`
- * → `<variante_ordem>` (só dígitos) + `<tam>` (o resto; tem `|`, nunca `__`). Chave malformada é PULADA (nunca manda lixo).
- * Célula apagada (vazio) vira 0 = zera aquele tamanho. Ignora chaves não-grade (defensivo).
+ * Payload de `exportar_salvar_grades`. ⚠️ A RPC trata o payload como ESTADO COMPLETO da grade do modelo (apaga e reinsere só o que veio),
+ * então o front NUNCA manda só as células tocadas: para cada produto com ≥1 célula `gplan__*` tocada manda a grade COMPLETA — TODAS as
+ * variantes (1 entrada por linha de COR da prévia, `linhasCor` = `previa.niveis["2"]`, cada uma com `_modelo_id`/`_variante_ordem`/`gplan__<tam>`)
+ * e TODOS os tamanhos (o valor planejado atual de cada coluna `gplan__<tam>`), sobrescrevendo só as células editadas em `sujas`.
+ *
+ * Quantidade: inteiro ≥ 0; vazio/null/inválido → 0 (a RPC remove o tamanho com 0 = zera SÓ ele). `greal__*` nunca entra.
+ * Parse da chave editada: tira `gplan__`, divide no PRIMEIRO `__` → `<variante_ordem>` (só dígitos) + `<tam>` (tem `|`, nunca `__`);
+ * chave malformada é PULADA. Fail-safe: produto tocado cujas linhas de cor não estão em `linhasCor` (ou cuja variante editada não está)
+ * NÃO vai no payload (mandar parcial apagaria o resto) — a edição fica em `sujas` sem ser gravada.
  */
 export function montarItensGrade(
   sujas: Map<string, Record<string, unknown>>,
   revPorId: Map<string, { rev: unknown }>,
+  linhasCor: Record<string, unknown>[],
 ): ItemGrade[] {
+  // Grade atual por produto → variante → tamanho (de TODAS as linhas de cor; linha sem `_variante_ordem` = pai, ignorada).
+  const atual = new Map<string, Map<number, Record<string, number>>>();
+  for (const l of linhasCor) {
+    if (l._modelo_id == null || l._variante_ordem == null) continue;
+    const ordem = Number(l._variante_ordem);
+    if (!Number.isInteger(ordem)) continue;
+    const id = String(l._modelo_id);
+    const variantes = atual.get(id) ?? new Map<number, Record<string, number>>();
+    const g = variantes.get(ordem) ?? {};
+    for (const [k, v] of Object.entries(l)) {
+      if (!ehChaveGradeSuja(k)) continue;
+      const tam = k.slice(PREFIXO_GRADE_PLAN.length);
+      if (tam === "") continue;
+      g[tam] = quantidade(v);
+    }
+    variantes.set(ordem, g);
+    atual.set(id, variantes);
+  }
+
   const itens: ItemGrade[] = [];
   for (const [modeloId, campos] of sujas) {
-    const porVariante = new Map<number, Record<string, number>>();
+    const editadas: { ordem: number; tam: string; v: unknown }[] = [];
     for (const [k, v] of Object.entries(campos)) {
-      if (!ehChaveGradeSuja(k)) continue;
-      const resto = k.slice(PREFIXO_GRADE_PLAN.length);
-      const i = resto.indexOf("__");
-      if (i <= 0) continue;
-      const ordem = resto.slice(0, i);
-      const tam = resto.slice(i + 2);
-      if (!/^\d+$/.test(ordem) || tam === "") continue;
-      const vn = Number(ordem);
-      const g = porVariante.get(vn) ?? {};
-      g[tam] = quantidade(v);
-      porVariante.set(vn, g);
+      const c = lerChaveGrade(k);
+      if (c) editadas.push({ ...c, v });
     }
-    if (porVariante.size === 0) continue;
-    itens.push({
-      modelo_id: modeloId,
-      rev: revPorId.get(modeloId)?.rev ?? null,
-      grades: [...porVariante].map(([variante_numero, grades]) => ({ variante_numero, grades })),
-    });
+    if (editadas.length === 0) continue; // sem grade tocada: não entra
+    const variantes = atual.get(modeloId);
+    if (!variantes || editadas.some((e) => !variantes.has(e.ordem))) continue; // sem a grade completa: não manda parcial
+    const grades = [...variantes].map(([variante_numero, g]) => ({ variante_numero, grades: { ...g } }));
+    for (const e of editadas) grades.find((x) => x.variante_numero === e.ordem)!.grades[e.tam] = quantidade(e.v);
+    itens.push({ modelo_id: modeloId, rev: revPorId.get(modeloId)?.rev ?? null, grades });
   }
   return itens;
 }
