@@ -527,3 +527,116 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — shooting por cor (leitur
     });
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Task 9 (VERIFICACAO ponta a ponta): shooting_definir -> _core do Export -> fotografado_variantes, e o MOTOR DE CQ REAL
+// (_salvar_cq_core, que grava fotografado_variantes) NAO regride: o ramo B do gatilho projeta p/ shooting_variantes sem apagar
+// nada que o shooting_definir gravou (datas preservadas). Ruling R1 (ponto de maior risco da frente).
+// ---------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!ehBancoLocal())("shooting por cor — ponta a ponta + motor de CQ nao regride (Task 9)", () => {
+  let seq = 0;
+  async function prod(c: Client): Promise<{ id: string; col: string }> {
+    const col = `ZZ-SHE2E-${Date.now().toString(36)}${seq++}`;
+    const f = await modeloInterno(c, { nome: `ZZ Shooting e2e ${col}` });
+    await c.query(`UPDATE public.modelos SET colecao = $2 WHERE id = $1`, [f.id, col]);
+    return { id: f.id, col };
+  }
+  async function segundaCor(c: Client, p: { id: string; col: string }): Promise<void> {
+    const artigo = (await um<{ id: string }>(c, `SELECT artigo_id AS id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+    const mt = (await um<{ id: string }>(c, `SELECT id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+    const cor2 = (await um<{ id: string }>(c,
+      `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, 'ZQ') RETURNING id`, [T, `Verde ${p.col}`])).id;
+    const vt2 = (await um<{ id: string }>(c,
+      `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id, nome_variante) VALUES ($1, $2, $3, 'Var2') RETURNING id`, [T, artigo, cor2])).id;
+    await c.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, 2)`, [mt, vt2]);
+    await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 2, '{"40|M": 4}'::jsonb, 4)`, [p.id]);
+  }
+  async function cadCq(c: Client, modeloId: string): Promise<{ cad: string; cq: string }> {
+    const cad = (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, modeloId])).id;
+    const cq = (await um<{ id: string }>(c,
+      `INSERT INTO public.controle_qualidade (tenant_id, cad_id) VALUES ($1, $2) RETURNING id`, [T, cad])).id;
+    return { cad, cq };
+  }
+  const estado = (c: Client, cq: string): Promise<{ fv: any; sv: any }> =>
+    um(c, "select fotografado_variantes as fv, shooting_variantes as sv from controle_qualidade where id = $1", [cq]);
+  const definir = async (c: Client, modelo: string, pv: unknown): Promise<any> =>
+    (await um<{ j: any }>(c, "select public.shooting_definir($1, $2::jsonb) as j", [modelo, JSON.stringify(pv)])).j;
+  const salvarCq = async (c: Client, cad: string, fotografado: unknown): Promise<any> =>
+    (await um<{ j: any }>(c,
+      "select public._salvar_cq_core($1, $2::jsonb, '[]'::jsonb, '[]'::jsonb, false, null) as j",
+      [cad, JSON.stringify({ fotografado_variantes: fotografado })])).j;
+  async function exporta(c: Client, col: string): Promise<any[]> {
+    const j = (await um<{ j: any }>(c,
+      "select exportar_produtos($1, null, $2::text[], $3::text[], 50, 0) as j",
+      [col, ["nome", "cor_base", "shooting_status", "shooting_data"], ["2"]])).j;
+    return j.niveis["2"].slice(1);
+  }
+
+  it("fluxo completo: shooting_definir({1:{foto,data}}) -> Export mostra Sim + 2026-12-05 na cor 1 (Nao/null na cor 2) -> fotografado_variantes[1]=true", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      await segundaCor(c, p);
+      const { cq } = await cadCq(c, p.id);
+      const r = await definir(c, p.id, { "1": { foto: true, data: "2026-12-05" } });
+      expect(r.status).toBe("ok");
+      const e = await estado(c, cq);
+      expect(e.sv).toEqual({ "1": { foto: true, data: "2026-12-05" } });
+      expect(e.fv).toEqual({ "1": true });
+      const cs = await exporta(c, p.col);
+      const v1 = cs.find((l: any) => l._variante_ordem === 1);
+      const v2 = cs.find((l: any) => l._variante_ordem === 2);
+      expect(v1.shooting_status).toBe("Sim");
+      expect(v1.shooting_data).toBe("2026-12-05");
+      expect(v2.shooting_status).toBe("Não");
+      expect(v2.shooting_data).toBeNull();
+      // nivel 1 (produto): sem data escalar nem shooting
+      const j1 = (await um<{ j: any }>(c,
+        "select exportar_produtos($1, null, $2::text[], $3::text[], 50, 0) as j", [p.col, ["nome", "tecido"], ["1"]])).j;
+      expect(JSON.stringify(j1)).not.toContain("data_shooting");
+      expect(JSON.stringify(j1)).not.toContain("shooting_data");
+    });
+  });
+
+  it("MOTOR DE CQ REAL (_salvar_cq_core): grava fotografado_variantes; o ramo B projeta p/ shooting_variantes e PRESERVA a data gravada por shooting_definir", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      const { cad, cq } = await cadCq(c, p.id);
+      await definir(c, p.id, { "1": { foto: true, data: "2026-12-05" } });
+      // Lancamentos/CQ marca tambem a cor 2 (payload do motor: o mapa inteiro de fotografado_variantes)
+      const r = await salvarCq(c, cad, { "1": true, "2": true });
+      expect(r.cq_id).toBe(cq);
+      let e = await estado(c, cq);
+      expect(e.fv).toEqual({ "1": true, "2": true }); // o motor gravou o que mandou
+      expect(e.sv).toEqual({ "1": { foto: true, data: "2026-12-05" }, "2": { foto: true } }); // data da cor 1 intacta
+      // desmarca tudo: cor 1 (com data) fica {foto:false,data}; cor 2 (sem data) some
+      await salvarCq(c, cad, {});
+      e = await estado(c, cq);
+      expect(e.fv).toEqual({});
+      expect(e.sv).toEqual({ "1": { foto: false, data: "2026-12-05" } });
+      // re-marca: a data volta junto com a foto
+      await salvarCq(c, cad, { "1": true });
+      e = await estado(c, cq);
+      expect(e.sv).toEqual({ "1": { foto: true, data: "2026-12-05" } });
+      expect(e.fv).toEqual({ "1": true });
+    });
+  });
+
+  it("motor de CQ com o mesmo fotografado ja projetado NAO altera shooting_variantes; o Export le o resultado", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      await segundaCor(c, p);
+      const { cad, cq } = await cadCq(c, p.id);
+      await definir(c, p.id, { "2": { foto: true, data: "2026-12-07" } });
+      await salvarCq(c, cad, { "2": true });
+      const e = await estado(c, cq);
+      expect(e.sv).toEqual({ "2": { foto: true, data: "2026-12-07" } });
+      const cs = await exporta(c, p.col);
+      const v2 = cs.find((l: any) => l._variante_ordem === 2);
+      expect(v2.shooting_status).toBe("Sim");
+      expect(v2.shooting_data).toBe("2026-12-07");
+    });
+  });
+});
