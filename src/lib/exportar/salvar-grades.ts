@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- `exportar_salvar_grades` fora do types.ts (regen pendente): `as any` no rpc */
 // Visão Geral (Exportar dados editável) — Salvar da GRADE planejada (canal próprio, separado do escalar).
 //   ehChaveGradeSuja → a chave de `sujas` é de grade? (`gplan__<variante_ordem>__<tam>`; `greal__*` NUNCA é escrita)
-//   separarSujas → divide `sujas` em escalar × grade, sem mutar (cada canal só recebe as suas chaves)
+//   separarSujas → divide `sujas` em escalar × grade × shooting, sem mutar (cada canal só recebe as suas chaves)
 //   montarItensGrade → payload de `exportar_salvar_grades` ([{modelo_id, rev, grades:[{variante_numero, grades:{tam:qtd}}]}])
 //   salvarGrades → RPC (fatia em blocos de 50, como `salvarProdutos`)
 //   somarResultados → relato único dos 2 canais (por produto, pior status vence)
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { ehChaveShootingSuja } from "./salvar-shooting";
 import {
   MAX_ITENS_POR_CHAMADA,
   normalizarNumerico,
@@ -27,21 +28,28 @@ export type ItemGrade = {
   grades: { variante_numero: number; grades: Record<string, number> }[];
 };
 
-/** Divide `sujas` em duas visões (sem mutar): só chaves escalares × só chaves de grade. Registro que fica vazio some da visão. */
+/**
+ * Divide `sujas` em três visões (sem mutar): escalar × grade (`gplan__*`) × status do shooting (`shooting__*`). Registro que fica vazio some da visão.
+ * ⚠️ `shooting__*` NUNCA pode ir ao escalar: `exportar_salvar_produtos` rejeita chave fora da lista fechada. (`data_shooting` é escalar normal.)
+ */
 export function separarSujas(sujas: Map<string, Record<string, unknown>>): {
   escalar: Map<string, Record<string, unknown>>;
   grade: Map<string, Record<string, unknown>>;
+  shooting: Map<string, Record<string, unknown>>;
 } {
   const escalar = new Map<string, Record<string, unknown>>();
   const grade = new Map<string, Record<string, unknown>>();
+  const shooting = new Map<string, Record<string, unknown>>();
   for (const [id, campos] of sujas) {
     const e: Record<string, unknown> = {};
     const g: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(campos)) (ehChaveGradeSuja(k) ? g : e)[k] = v;
+    const s: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(campos)) (ehChaveGradeSuja(k) ? g : ehChaveShootingSuja(k) ? s : e)[k] = v;
     if (Object.keys(e).length > 0) escalar.set(id, e);
     if (Object.keys(g).length > 0) grade.set(id, g);
+    if (Object.keys(s).length > 0) shooting.set(id, s);
   }
-  return { escalar, grade };
+  return { escalar, grade, shooting };
 }
 
 /** Valor da célula de grade → quantidade inteira ≥ 0. Vazio/null/inválido → 0 (a RPC zera/remove aquele tamanho). */

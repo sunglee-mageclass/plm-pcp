@@ -36,6 +36,7 @@ import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
+import { montarUpdatesShooting, salvarShooting, lerChaveShooting, ehChaveShootingSuja } from "@/lib/exportar/salvar-shooting";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -317,8 +318,9 @@ function ExportarCorpo({
   const salvar = useMutation({
     mutationFn: async () => {
       const enviados = new Map(sujas); // retrato do que foi mandado (a pessoa pode seguir editando durante o envio)
-      // Dois canais SEPARADOS: o escalar nunca recebe chave de grade (a RPC de produtos a rejeitaria) e a grade nunca recebe escalar.
-      const { escalar, grade } = separarSujas(enviados);
+      // Três canais SEPARADOS: o escalar nunca recebe chave de grade nem `shooting__*` (a RPC de produtos as rejeitaria) e cada outro só recebe as suas.
+      // `data_shooting` é escalar normal (vai no canal escalar); só o STATUS do shooting tem canal próprio (UPDATE direto em controle_qualidade).
+      const { escalar, grade, shooting } = separarSujas(enviados);
       const vazio: ResultadoExport = { salvos: 0, conflito: 0, erro: 0, porLinha: new Map() };
       const itensEscalar = montarItens(escalar, revBaseRef.current);
       const rp = itensEscalar.length > 0 ? await salvarProdutos(itensEscalar) : vazio;
@@ -330,9 +332,12 @@ function ExportarCorpo({
       const linhasCor = [...coresVistasRef.current.values()].flat();
       const itensGrade = montarItensGrade(grade, revGrade, linhasCor);
       const rg = itensGrade.length > 0 ? await salvarGrades(itensGrade) : vazio;
-      return { rp, rg, enviados, r: somarResultados(rp, rg) };
+      // Shooting: cada CQ tocado leva o estado COMPLETO das suas variantes (linhas de cor da prévia + toggles). Sem rev (como a tela de Lançamentos).
+      const updatesShooting = montarUpdatesShooting(shooting, linhasCor);
+      const rs = updatesShooting.length > 0 ? await salvarShooting(updatesShooting) : { ...vazio, cqSalvos: new Set<string>() };
+      return { rp, rg, rs, enviados, r: somarResultados(somarResultados(rp, rg), rs) };
     },
-    onSuccess: async ({ rp, rg, r, enviados }) => {
+    onSuccess: async ({ rp, rg, rs, r, enviados }) => {
       const texto = textoResultadoExport(r);
       if (r.conflito === 0 && r.erro === 0) toast.success(`${texto}.`);
       else toast.warning(`${texto}. Os que não salvaram continuam marcados.`);
@@ -351,7 +356,7 @@ function ExportarCorpo({
       }
       setSujas((prev) => {
         const prox = new Map(prev);
-        const ids = new Set<string>([...rp.porLinha.keys(), ...rg.porLinha.keys()]);
+        const ids = new Set<string>([...rp.porLinha.keys(), ...rg.porLinha.keys(), ...rs.porLinha.keys()]);
         for (const id of ids) {
           const mandado = enviados.get(id);
           const atual = prev.get(id);
@@ -360,7 +365,12 @@ function ExportarCorpo({
           const salvoGrade = rg.porLinha.get(id)?.status === "salvo";
           const resto = { ...atual };
           for (const k of Object.keys(mandado)) {
-            const doCanalSalvo = ehChaveGradeSuja(k) ? salvoGrade : salvoEscalar;
+            // Shooting: salvo por CQ (a chave carrega o cq_id). O `rev` não entra (UPDATE direto não mexe em `modelos.rev`).
+            const doCanalSalvo = ehChaveGradeSuja(k)
+              ? salvoGrade
+              : ehChaveShootingSuja(k)
+                ? rs.cqSalvos.has(lerChaveShooting(k)?.cqId ?? "")
+                : salvoEscalar;
             if (doCanalSalvo && k in resto && Object.is(resto[k], mandado[k])) delete resto[k];
           }
           if (Object.keys(resto).length === 0) {
