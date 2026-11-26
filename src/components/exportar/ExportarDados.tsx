@@ -140,6 +140,7 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
   useEffect(() => {
     setSujas(new Map());
     revBaseRef.current = new Map();
+    coresVistasRef.current = new Map(); // NB1: zerar junto (senão linhas de cor de outro recorte vazam no ref)
   }, [recorteChave]);
   const onEditarCelula = useCallback((modeloId: string, key: string, valor: unknown) => {
     if (!revBaseRef.current.has(modeloId)) {
