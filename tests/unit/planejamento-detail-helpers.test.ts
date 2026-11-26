@@ -15,7 +15,6 @@ import {
   precoAnteriorOuNull,
   precoAnteriorExibido,
   camposNovosParaPayload,
-  omitirDataShootingSeInalterada,
   aplicarPrecoAnterior,
   CAMPOS_SO_PLANEJAMENTO_DRAFT,
   aplicarRegrasCamposPlanejamento,
@@ -320,7 +319,6 @@ describe("F3.6 (Parte B) — campos novos: rótulos, NCM, números e Preço ante
   it("rótulos PT do banner de conflito", () => {
     expect(rotuloConflitoPlan("titulo_pagina")).toBe("Título para a página");
     expect(rotuloConflitoPlan("peso_kg")).toBe("Peso (kg)");
-    expect(rotuloConflitoPlan("data_shooting")).toBe("Data de shooting");
     expect(rotuloConflitoPlan("comprimento_cm")).toBe("Comprimento (cm)");
     expect(rotuloConflitoPlan("largura_cm")).toBe("Largura (cm)");
     expect(rotuloConflitoPlan("altura_cm")).toBe("Altura (cm)");
@@ -369,51 +367,28 @@ describe("F3.6 (Parte B) — campos novos: rótulos, NCM, números e Preço ante
   });
   it("camposNovosParaPayload: título aparado (vazio = NULL = automático), NCM filtrado, números normalizados", () => {
     expect(camposNovosParaPayload({
-      titulo_pagina: "  Meu título  ", ncm: "6204.43.00x", peso_kg: 0.3456, comprimento_cm: 60, largura_cm: null, altura_cm: 0, data_shooting: "2026-12-01",
-    })).toEqual({ titulo_pagina: "Meu título", ncm: "6204.43.00", peso_kg: 0.346, comprimento_cm: 60, largura_cm: null, altura_cm: 0, data_shooting: "2026-12-01" });
+      titulo_pagina: "  Meu título  ", ncm: "6204.43.00x", peso_kg: 0.3456, comprimento_cm: 60, largura_cm: null, altura_cm: 0,
+    })).toEqual({ titulo_pagina: "Meu título", ncm: "6204.43.00", peso_kg: 0.346, comprimento_cm: 60, largura_cm: null, altura_cm: 0 });
     expect(camposNovosParaPayload({
-      titulo_pagina: "   ", ncm: "", peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null, data_shooting: "",
-    } as never)).toEqual({ titulo_pagina: null, ncm: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null, data_shooting: null });
-  });
-  it("omitirDataShootingSeInalterada: edição só leva data_shooting quando difere da base; card novo só quando preenchida", () => {
-    const base = { data_shooting: "2026-12-01" };
-    const p1: Record<string, unknown> = { nome: "x", data_shooting: "2026-12-01" };
-    omitirDataShootingSeInalterada(p1, { data_shooting: "2026-12-01" }, base, true);
-    expect(p1).not.toHaveProperty("data_shooting");
-    const p2: Record<string, unknown> = { data_shooting: "2026-12-05" };
-    omitirDataShootingSeInalterada(p2, { data_shooting: "2026-12-05" }, base, true);
-    expect(p2.data_shooting).toBe("2026-12-05");
-    const p3: Record<string, unknown> = { data_shooting: null };
-    omitirDataShootingSeInalterada(p3, { data_shooting: null }, base, true); // limpou a data
-    expect(p3).toHaveProperty("data_shooting", null);
-    const p4: Record<string, unknown> = { data_shooting: "2026-12-05" };
-    omitirDataShootingSeInalterada(p4, { data_shooting: "2026-12-05" }, undefined, true); // sem base = nunca grava às cegas
-    expect(p4).not.toHaveProperty("data_shooting");
-    const p5: Record<string, unknown> = { data_shooting: null };
-    omitirDataShootingSeInalterada(p5, { data_shooting: null }, null, false); // card novo sem data
-    expect(p5).not.toHaveProperty("data_shooting");
-    const p6: Record<string, unknown> = { data_shooting: "2026-12-05" };
-    omitirDataShootingSeInalterada(p6, { data_shooting: "2026-12-05" }, null, false);
-    expect(p6.data_shooting).toBe("2026-12-05");
+      titulo_pagina: "   ", ncm: "", peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null,
+    } as never)).toEqual({ titulo_pagina: null, ncm: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null });
   });
   it("camposParaDuplicar: Título e Preço anterior voltam ao AUTOMÁTICO (fora do objeto); NCM/peso/medidas/descrição/'Tamanho em' vão", () => {
     const d = {
-      ...emptyDraft(), nome: "Vestido", titulo_pagina: "Título à mão", preco_anterior: 199.9, ncm: "6204.43.00", data_shooting: "2026-12-01",
+      ...emptyDraft(), nome: "Vestido", titulo_pagina: "Título à mão", preco_anterior: 199.9, ncm: "6204.43.00",
       peso_kg: 0.35, comprimento_cm: 60, largura_cm: 40, altura_cm: 2.5, descricao_produto: "Desc", tamanho_tipo: "numero" as const,
     };
     const out = camposParaDuplicar(d);
     expect(out).not.toHaveProperty("titulo_pagina");
     expect(out).not.toHaveProperty("preco_anterior");
-    expect(out).not.toHaveProperty("data_shooting"); // shooting é do produto/versão: a nova versão nasce sem data
     expect(out).toMatchObject({ ncm: "6204.43.00", peso_kg: 0.35, comprimento_cm: 60, largura_cm: 40, altura_cm: 2.5, descricao_produto: "Desc", tamanho_tipo: "numero" });
   });
   it("normalizarDraftSalvo: os 7 com as MESMAS regras do payload (base do merge sem eco do próprio Salvar)", () => {
     const n = normalizarDraftSalvo({
       ...emptyDraft(), titulo_pagina: "  ", ncm: "62.04x", peso_kg: 0.3456, preco_anterior: 0,
     });
-    expect(n).toMatchObject({ titulo_pagina: null, ncm: "62.04", peso_kg: 0.346, preco_anterior: null, data_shooting: null });
-    expect(normalizarDraftSalvo({ ...emptyDraft(), data_shooting: "2026-12-01" }).data_shooting).toBe("2026-12-01");
-    expect(normalizarDraftSalvo({ ...emptyDraft(), data_shooting: "" }).data_shooting).toBeNull();
+    expect(n).toMatchObject({ titulo_pagina: null, ncm: "62.04", peso_kg: 0.346, preco_anterior: null });
+    expect(n).not.toHaveProperty("data_shooting"); // escalar saiu (shooting por cor)
   });
 });
 
@@ -471,8 +446,6 @@ describe("CAMPOS_SO_PLANEJAMENTO_DRAFT", () => {
       "descricao_produto",
       // Fix 2 (item 1, re-revisão) — o Dev antigo não gravava markup_editado/modelo_base_id.
       "markup_editado", "modelo_base_id",
-      // Fase 2 do Exportar — data do shooting (informativa; NÃO travada pela Integração).
-      "data_shooting",
     ]) expect(CAMPOS_SO_PLANEJAMENTO_DRAFT).toContain(k);
   });
   it("NUNCA inclui os campos compartilhados (o Dev também gravava)", () => {
