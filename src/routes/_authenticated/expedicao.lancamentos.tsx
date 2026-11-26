@@ -121,7 +121,7 @@ function LancamentosPage() {
       // aqui como HISTÓRICO. Mesmo escape de CQ/Direcionamento (`origem.eq.revenda/importado`).
       const { data: modelos, error } = await supabase
         .from("modelos")
-        .select("id, ref, nome, conjunto_id, colecao, colecoes(nome), subcolecao, semana, data_lancamento, mes_id, ano_id, linha_id, versao, preco_venda, markup_editado, revisao_pendente, fotos_modelo, categoria_principal_id, subcategoria1_id, origem, linha:linha_id(nome, markup), categorias_produto:categoria_principal_id(nome, grupo_id, grupo:grupo_id(nome)), subcategorias1_produto:subcategoria1_id(nome), cad(id, controle_qualidade(id, status, status_pos, fotografado_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa)))")
+        .select("id, ref, nome, conjunto_id, colecao, colecoes(nome), subcolecao, semana, data_lancamento, mes_id, ano_id, linha_id, versao, preco_venda, markup_editado, revisao_pendente, fotos_modelo, categoria_principal_id, subcategoria1_id, origem, linha:linha_id(nome, markup), categorias_produto:categoria_principal_id(nome, grupo_id, grupo:grupo_id(nome)), subcategorias1_produto:subcategoria1_id(nome), cad(id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa)))")
         .or("enviado_cad.eq.true,origem.eq.revenda,origem.eq.importado")
         .eq("lancado", true);
       if (error) throw error;
@@ -177,9 +177,10 @@ function LancamentosPage() {
           .sort((a, b) => a.num - b.num);
         const gradeTotal = gradeRows.reduce((s, g) => s + g.total, 0);
         const cqRow = m.cad?.[0]?.controle_qualidade?.[0];
-        const fv = cqRow?.fotografado_variantes ?? {};
+        // Shooting por cor: fonte = controle_qualidade.shooting_variantes {"<ordem>":{foto,data}}.
+        const sv = ((cqRow as any)?.shooting_variantes ?? {}) as Record<string, { foto?: boolean; data?: string } | undefined>;
         const fotoByNum: Record<string, boolean> = {};
-        variantes.forEach((v) => { fotoByNum[String(v.num)] = fv?.[String(v.num)] === true; });
+        variantes.forEach((v) => { fotoByNum[String(v.num)] = sv?.[String(v.num)]?.foto === true; });
         return {
           modelo_id: m.id,
           cad_id: cadId,
@@ -607,9 +608,18 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
   const saveFoto = useMutation({
     mutationFn: async (next: Record<string, boolean>) => {
       if (!card.cqId) throw new Error("Sem Controle de Qualidade para este modelo.");
-      const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => v).map(([k]) => [k, true]));
-      const { error } = await supabase.from("controle_qualidade").update({ fotografado_variantes: clean } as never).eq("id", card.cqId);
+      // Só a foto por cor ({ordem:{foto}}); a DATA não é enviada e fica intacta (merge por cor no servidor).
+      const porVariante = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, { foto: v === true }]));
+      const { data, error } = await supabase.rpc("shooting_definir" as never, { _modelo_id: card.modelo_id, _por_variante: porVariante } as never);
       if (error) throw error;
+      const status = (data as { status?: string } | null)?.status;
+      if (status !== "ok") {
+        throw new Error(status === "sem_cq"
+          ? "Sem Controle de Qualidade para este modelo."
+          : status === "nao_encontrado_nesta_loja"
+            ? "Modelo não encontrado nesta loja."
+            : "Não foi possível salvar o shooting.");
+      }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["lancamentos-cards"] }),
     onError: (e: any) => toast.error(mensagemErro(e, "Erro ao salvar shooting")),
