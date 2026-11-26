@@ -612,11 +612,12 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
       const porVariante = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, { foto: v === true }]));
       const { data, error } = await supabase.rpc("shooting_definir" as never, { _modelo_id: card.modelo_id, _por_variante: porVariante } as never);
       if (error) throw error;
-      const status = (data as { status?: string } | null)?.status;
-      if (status !== "ok") {
-        throw new Error(status === "sem_cq"
+      const res = data as { status?: string; motivo?: string } | null;
+      if (res?.status !== "ok") {
+        const motivo = res?.motivo;
+        throw new Error(motivo === "sem_cq"
           ? "Sem Controle de Qualidade para este modelo."
-          : status === "nao_encontrado_nesta_loja"
+          : motivo === "nao_encontrado_nesta_loja"
             ? "Modelo não encontrado nesta loja."
             : "Não foi possível salvar o shooting.");
       }
