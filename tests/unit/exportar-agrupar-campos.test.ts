@@ -35,11 +35,11 @@ describe("catálogo do produto agrupado", () => {
   it("grupos na ordem pedida, cada campo comum em UM grupo só", () => {
     expect(grupos.map((g) => g.grupo)).toEqual([
       "Identidade", "Preço", "Taxonomia", "Dimensões e SEO",
-      "Serviços (resumo)", "Serviços (1 linha por serviço)", "Fluxo", "Custo",
+      "Serviços (resumo)", "Serviços (1 linha por serviço)", "Fluxo", "Custo", "Grade",
     ]);
     const keys = grupos.flatMap((g) => g.campos.map((k) => k.key));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(44);
+    expect(keys).toHaveLength(46);
   });
   it("campos-chave nos grupos certos (servicos_total no resumo)", () => {
     const de = (k: string) => grupos.find((g) => g.campos.some((x) => x.key === k))?.grupo;

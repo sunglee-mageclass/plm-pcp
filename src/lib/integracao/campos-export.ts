@@ -66,6 +66,9 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "custo_previsto", rotulo: "Custo previsto (peça)", soVariante: false, grupo: "Custo" },
   { key: "custo_real", rotulo: "Custo real (peça)", soVariante: false, grupo: "Custo" },
   { key: "mao_obra_total", rotulo: "Mão de obra total", soVariante: false, grupo: "Custo" },
+  // grade por tamanho — campos-MESTRE: não viram coluna; o servidor expande em `gplan__<tam>`/`greal__<tam>` (só produto)
+  { key: "grade_qtd_planejada", rotulo: "Quantidade planejada (por tamanho)", soVariante: false, grupo: "Grade" },
+  { key: "grade_qtd_real", rotulo: "Quantidade real (por tamanho)", soVariante: false, grupo: "Grade" },
 ];
 
 export const CAMPO_EXPORT_BY_KEY: Map<string, CampoExport> = new Map(CAMPOS_EXPORT.map((c) => [c.key, c]));

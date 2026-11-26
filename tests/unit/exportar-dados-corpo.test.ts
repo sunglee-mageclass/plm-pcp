@@ -72,10 +72,10 @@ describe("ExportarDados (corpo)", () => {
     expect(rpc.mock.calls.some((a) => a[0] === "exportar_produtos")).toBe(false);
   });
 
-  it("mostra as 47 colunas (27 + 16 de fluxo + 4 de serviço-linha) e os 3 níveis, todos desmarcados", async () => {
+  it("mostra as 49 colunas (27 + 16 de fluxo + 4 de serviço-linha + 2 mestres de grade) e os 3 níveis, todos desmarcados", async () => {
     const c = await montar();
     const caixas = Array.from(c.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
-    expect(caixas.length).toBe(47 + 3);
+    expect(caixas.length).toBe(49 + 3);
     expect(caixas.every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
   });
 

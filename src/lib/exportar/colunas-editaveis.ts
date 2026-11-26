@@ -101,6 +101,19 @@ for (const c of CAMPOS_EXPORT) {
 const ORIGENS_COMPRADAS = new Set(["revenda", "importado"]);
 const ESTADOS_TRAVADOS = new Set(["integravel", "integrado"]);
 
+// Colunas DINÂMICAS de grade (a prévia as recebe do servidor quando os mestres estão marcados): `gplan__<tam>` = quantidade
+// planejada, `greal__<tam>` = quantidade real (o <tam> é a chave crua da grade, ex. "40|M"). Não estão em `EDITAVEL_BY_KEY`.
+export const ehColunaGradePlan = (key: string): boolean => key.startsWith("gplan__");
+export const ehColunaGradeReal = (key: string): boolean => key.startsWith("greal__");
+
+/** Por que a planejada de grade está travada neste produto (null = não está, ou a coluna não é `gplan__*`). */
+export function motivoGradeTravada(key: string, origem: string, integracaoEstado: string): string | null {
+  if (!ehColunaGradePlan(key)) return null;
+  if (ESTADOS_TRAVADOS.has(integracaoEstado)) return "Produto na Integração (bloqueado)";
+  if (origem !== "revenda") return "Edição de grade só para revenda";
+  return null;
+}
+
 /**
  * A célula desta coluna é editável para este produto/usuário?
  * - coluna só-leitura (variante/serviço/derivado) → não;
@@ -115,6 +128,9 @@ export function ehEditavel(
   podeEditarPrecoVarejo: boolean,
   podeEditarPrecoAtacado: boolean,
 ): boolean {
+  // Grade ANTES do map/fallback (as chaves dinâmicas não estão no map): real nunca; planejada só revenda e não travada.
+  if (ehColunaGradeReal(key)) return false;
+  if (ehColunaGradePlan(key)) return origem === "revenda" && !ESTADOS_TRAVADOS.has(integracaoEstado);
   if (!(EDITAVEL_BY_KEY.get(key)?.editavel ?? false)) return false;
   if (ESTADOS_TRAVADOS.has(integracaoEstado)) return false;
   if (key === "preco_venda" && ORIGENS_COMPRADAS.has(origem)) return false;
