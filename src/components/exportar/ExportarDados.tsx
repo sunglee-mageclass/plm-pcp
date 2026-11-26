@@ -193,8 +193,13 @@ function ExportarCorpo({
     () => ordenarColunas(colunasPref, ordemPref, catalogo.map((c) => c.key)),
     [catalogo, colunasPref, ordemPref],
   );
-  // Níveis: só os do tipo, ordenados.
-  const niveisSel = useMemo(() => niveisDriver.map((n) => n.valor).filter((v) => niveisPref.includes(v)), [niveisDriver, niveisPref]);
+  // Níveis: só os do tipo, ordenados. Na Visão Geral é ESCOLHA ÚNICA: no máx. 1 (o menor marcado; default SKU "1"
+  // se nada salvo) — a tabela mostra um nível por vez, então pref com 2 níveis (legado) cai para o primeiro.
+  const niveisSel = useMemo(() => {
+    const marcados = niveisDriver.map((n) => n.valor).filter((v) => niveisPref.includes(v));
+    if (modo !== "visao-geral") return marcados;
+    return marcados.length > 0 ? [marcados[0]] : (niveisDriver[0] ? [niveisDriver[0].valor] : []);
+  }, [niveisDriver, niveisPref, modo]);
 
   const pronto = recorte.escolhido && colunasSel.length > 0 && niveisSel.length > 0;
 
@@ -247,7 +252,13 @@ function ExportarCorpo({
     setColunasPref(catalogo.filter((c) => set.has(c.key)).map((c) => c.key));
   };
   const todasKeys = catalogo.map((c) => c.key);
-  const alternarNivel =(valor: string, marcar: boolean) => {
+  const alternarNivel = (valor: string, marcar: boolean) => {
+    // Visão Geral: ESCOLHA ÚNICA (a tabela mostra um nível por vez; marcar vários não mostra "as duas versões").
+    // Exportar dados: MULTI (um nível = CSV; vários = Excel com uma aba por nível).
+    if (modo === "visao-geral") {
+      if (marcar) setNiveisPref([valor]);
+      return; // não permite desmarcar o único no modo escolha-única
+    }
     const set = new Set(niveisSel);
     if (marcar) set.add(valor);
     else set.delete(valor);
@@ -467,6 +478,7 @@ function ExportarCorpo({
               podeEditarPrecoVarejo={podeEditarPrecoVarejo(canEdit)}
               podeEditarPrecoAtacado={podeEditarPrecoAtacado(canEdit)}
               alturaMaxClasse={modo === "visao-geral" ? "max-h-[70vh]" : "max-h-96"}
+              moedaVirgula={modo === "visao-geral"}
             />
           </>
         )}
@@ -569,26 +581,39 @@ function ExportarCorpo({
         )}
       </section>
 
-      {/* 3. Níveis */}
+      {/* 3. Níveis — Exportar: multi (CSV/Excel por nível). Visão Geral: ESCOLHA ÚNICA (a tabela mostra um nível por vez). */}
       <section className="grid gap-3">
-        <h2 className="text-sm font-medium">3. Níveis</h2>
-        <div className="grid gap-2">
+        <h2 className="text-sm font-medium">{modo === "visao-geral" ? "Nível" : "3. Níveis"}</h2>
+        <div className="grid gap-2" role={modo === "visao-geral" ? "radiogroup" : undefined}>
           {niveisDriver.map((n) => (
             <div key={n.valor} className="flex items-center gap-2">
-              <Checkbox
-                id={`exportar-nivel-${n.valor}`}
-                checked={niveisSel.includes(n.valor)}
-                onCheckedChange={(v) => alternarNivel(n.valor, v === true)}
-              />
+              {modo === "visao-geral" ? (
+                <input
+                  type="radio"
+                  name="exportar-nivel"
+                  id={`exportar-nivel-${n.valor}`}
+                  className="h-4 w-4 accent-primary"
+                  checked={niveisSel.includes(n.valor)}
+                  onChange={() => alternarNivel(n.valor, true)}
+                />
+              ) : (
+                <Checkbox
+                  id={`exportar-nivel-${n.valor}`}
+                  checked={niveisSel.includes(n.valor)}
+                  onCheckedChange={(v) => alternarNivel(n.valor, v === true)}
+                />
+              )}
               <label htmlFor={`exportar-nivel-${n.valor}`} className="text-sm">
                 {n.rotulo}{n.ajuda && <> <span className="text-xs text-muted-foreground">— {n.ajuda}</span></>}
               </label>
             </div>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível.
-        </p>
+        {modo === "exportar" && (
+          <p className="text-xs text-muted-foreground">
+            Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível.
+          </p>
+        )}
       </section>
           </DialogBody>
           <DialogFooter>

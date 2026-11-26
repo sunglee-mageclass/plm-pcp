@@ -185,4 +185,45 @@ describe("ExportarDados › modo", () => {
     expect(document.body.querySelector("#exportar-nivel-1")).toBeNull();
     expect(c.querySelector("table")).toBeTruthy();
   });
+
+  it("Visão Geral: níveis é ESCOLHA ÚNICA (radio) — marcar um substitui o outro", async () => {
+    localStorage.setItem("wish360:uipref:export:anon:integracao:niveis", JSON.stringify(["1", "2"])); // legado com 2
+    const c = await montar("visao-geral");
+    await act(async () => { botao(c, /configurar/i)!.click(); });
+    const r1 = document.body.querySelector("#exportar-nivel-1") as HTMLInputElement;
+    const r2 = document.body.querySelector("#exportar-nivel-2") as HTMLInputElement;
+    expect(r1.type).toBe("radio"); // escolha única na Visão Geral
+    // pref legado com 2 níveis cai para 1 (o menor): só o SKU marcado
+    expect(r1.checked).toBe(true);
+    expect(r2.checked).toBe(false);
+    await act(async () => { r2.click(); });
+    for (let i = 0; i < 3; i++) await act(async () => { await new Promise((rz) => setTimeout(rz, 0)); });
+    // marcar Cor substitui: a pref fica só com "2"
+    expect(JSON.parse(localStorage.getItem("wish360:uipref:export:anon:integracao:niveis")!)).toEqual(["2"]);
+  });
+
+  it("Visão Geral: preço só-leitura aparece com VÍRGULA (sistema usa vírgula)", async () => {
+    const k = (chave: string) => `wish360:uipref:export:anon:integracao:${chave}`;
+    localStorage.setItem(k("colunas"), JSON.stringify(["nome", "preco_venda"]));
+    localStorage.setItem(k("niveis"), JSON.stringify(["1"]));
+    rpc.mockImplementation(async (nome: string) => {
+      if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
+      if (nome === "exportar_subcolecoes") return { data: [], error: null };
+      if (nome === "exportar_produtos") {
+        return {
+          data: {
+            colunas: ["nome", "preco_venda"],
+            total: 1,
+            // revenda → preço de venda é comprado/derivado = só-leitura; deve exibir com vírgula na Visão Geral
+            niveis: { "1": [{ nome: "Camisa", preco_venda: 1234.5, _modelo_id: "m9", _rev: 2, _origem: "revenda", _integracao_estado: "nao_integravel" }] },
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    const c = await montar("visao-geral");
+    expect(c.textContent).toContain("1.234,50"); // vírgula pt-BR, não "1234.5"
+    expect(c.textContent).not.toContain("1234.5");
+  });
 });

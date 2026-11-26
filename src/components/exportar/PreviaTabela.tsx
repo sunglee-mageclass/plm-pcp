@@ -26,6 +26,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/shared/MoneyInput";
+import { valueToMasked } from "@/lib/money-mask";
 import {
   EDITAVEL_BY_KEY,
   ehColunaGradePlan,
@@ -91,6 +92,22 @@ export function offsetsCongeladas(
 function texto(v: unknown): string {
   if (v === null || v === undefined) return "";
   return String(v);
+}
+
+/** Coluna monetária do catálogo (entrada "money"): preço de venda/atacado/anterior. */
+function ehColunaMoeda(key: string): boolean {
+  return EDITAVEL_BY_KEY.get(key)?.entrada === "money";
+}
+
+/**
+ * Texto da célula só-leitura. Na Visão Geral (`moedaVirgula`), coluna monetária vira "1.234,56" pt-BR
+ * (o sistema usa vírgula). No Exportar dados é `texto` cru (ponto; o arquivo vai para o Excel).
+ */
+function exibirCelula(key: string, valor: unknown, moedaVirgula: boolean): string {
+  if (moedaVirgula && ehColunaMoeda(key) && valor !== null && valor !== undefined && valor !== "") {
+    return valueToMasked(valor as number | string, 2, true);
+  }
+  return texto(valor);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -171,6 +188,8 @@ interface Props {
   podeEditarPrecoAtacado?: boolean;
   /** Classe de altura máxima do container (rolagem interna). Default `max-h-96` (confere rápido). Visão Geral usa `max-h-[70vh]` p/ caber a página de 50. */
   alturaMaxClasse?: string;
+  /** Exibe colunas monetárias (entrada "money" no catálogo) com VÍRGULA pt-BR (Visão Geral, que grava no sistema). Exportar dados = false (ponto, p/ Excel). */
+  moedaVirgula?: boolean;
 }
 
 /** Rótulo do cabeçalho: coluna dinâmica de grade (`gplan__40|M`) vira "M (plan)"/"M (real)"; as demais vêm do mapa. */
@@ -195,6 +214,7 @@ export function PreviaTabela({
   podeEditarPrecoVarejo = false,
   podeEditarPrecoAtacado = false,
   alturaMaxClasse = "max-h-96",
+  moedaVirgula = false,
 }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -283,7 +303,7 @@ export function PreviaTabela({
                   return (
                     <td
                       key={k}
-                      title={estado.tipo === "travada" ? estado.motivo : texto(valor)}
+                      title={estado.tipo === "travada" ? estado.motivo : exibirCelula(k, valor, moedaVirgula)}
                       style={{ width: w, minWidth: w, maxWidth: w, ...(congelada ? { left: offsets.get(k) } : null) }}
                       className={cn(
                         "truncate whitespace-nowrap border-b border-r px-2.5 py-2",
@@ -333,7 +353,7 @@ export function PreviaTabela({
                           />
                         )
                       ) : (
-                        texto(valor)
+                        exibirCelula(k, valor, moedaVirgula)
                       )}
                     </td>
                   );
