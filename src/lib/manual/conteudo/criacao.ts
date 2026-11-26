@@ -183,8 +183,8 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
   },
   {
     id: "anexos",
-    titulo: "Anexos",
-    intro: [p("Os arquivos do produto: croqui, desenho técnico, foto do modelo e ficha de medida. Alguns podem ser requisitos de fase, conforme a loja configurar.")],
+    titulo: "Anexos e Shooting",
+    intro: [p("Os arquivos do produto: croqui, desenho técnico, foto do modelo e ficha de medida. Alguns podem ser requisitos de fase, conforme a loja configurar. Aqui também ficam a foto por cor (vitrine do Armário) e o shooting por cor: marcar a foto feita e a data de shooting de cada cor.")],
   },
   {
     id: "lancamento",

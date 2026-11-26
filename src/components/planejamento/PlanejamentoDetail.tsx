@@ -2233,7 +2233,7 @@ function PlanejamentoDetailConteudo({
               gravava — payload :1878-1945); a trava pós-Explosão (devBloqueado, abaixo) sozinha era contornável
               por quem só edita o DEV com o card já pós-Explosão (fix 2, item 7: comentário original dizia
               "Planejamento" por engano) — agora exige perm.compartilhadoBloqueado também. */}
-          <Secao id="anexos" titulo="Anexos" numero={numeros.anexos} selo={seloDe("anexos")} defaultOpen={false}>
+          <Secao id="anexos" titulo="Anexos e Shooting" numero={numeros.anexos} selo={seloDe("anexos")} defaultOpen={false}>
             <fieldset disabled={perm.compartilhadoBloqueado} className="contents">
             <div className="grid sm:grid-cols-2 gap-4">
               <SingleFileField
