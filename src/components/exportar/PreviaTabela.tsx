@@ -267,8 +267,9 @@ export function PreviaTabela({
                   const w = larguraDe(k);
                   // Edição inline: só com `editavel` e linha de produto (tem `_modelo_id`); senão o render é o de sempre.
                   const modeloId = editavel && l._modelo_id != null ? String(l._modelo_id) : null;
+                  // Grade planejada só é editável na linha de COR (tem `_variante_ordem`); linha sem variante (ex. nível 1) = texto (B1).
                   const estado: EstadoCelula =
-                    modeloId === null
+                    modeloId === null || (ehColunaGradePlan(k) && l._variante_ordem == null)
                       ? { tipo: "leitura" }
                       : estadoCelula(k, String(l._origem ?? ""), String(l._integracao_estado ?? ""), podeEditarPrecoVarejo, podeEditarPrecoAtacado);
                   // Grade: a coluna é `gplan__<tam>`, mas em `sujas` a chave carrega a variante (`gplan__<variante_ordem>__<tam>`).

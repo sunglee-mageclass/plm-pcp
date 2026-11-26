@@ -146,6 +146,16 @@ describe("PreviaTabela — colunas de grade", () => {
     expect(td!.textContent).toBe("5");
   });
 
+  it("B1: linha sem _variante_ordem (nível 1) em revenda NÃO vira input e não grava com variante undefined", () => {
+    const onEditarCelula = vi.fn();
+    const { _variante_ordem: _omit, ...linhaNivel1 } = linhaCor("revenda");
+    const h = montar({ editavel: true, onEditarCelula }, [linhaNivel1], colunas);
+    expect(h.querySelectorAll("input").length).toBe(0);
+    expect(h.querySelector('input[aria-label="M (plan) (editar)"]')).toBeNull();
+    expect(h.querySelectorAll("tbody td")[1].textContent).toBe("5");
+    expect(onEditarCelula).not.toHaveBeenCalled();
+  });
+
   it("real: nunca tem input, mesmo em revenda", () => {
     const h = montar({ editavel: true, onEditarCelula: vi.fn() }, [linhaCor("revenda")], colunas);
     expect(h.querySelector('input[aria-label="M (real) (editar)"]')).toBeNull();
