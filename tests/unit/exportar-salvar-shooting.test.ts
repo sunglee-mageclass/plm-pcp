@@ -1,15 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const eq = vi.fn();
+const inFn = vi.fn();
 const update = vi.fn((_v: unknown) => ({ eq: (...a: unknown[]) => eq(...a) }));
-const from = vi.fn((_t: string) => ({ update: (v: unknown) => update(v) }));
+const select = vi.fn((_c: string) => ({ in: (...a: unknown[]) => inFn(...a) }));
+const from = vi.fn((_t: string) => ({ update: (v: unknown) => update(v), select: (c: string) => select(c) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: (t: string) => from(t) } }));
 
 import {
   PREFIXO_SHOOTING,
   ehChaveShootingSuja,
   lerChaveShooting,
-  montarUpdatesShooting,
+  agruparTogglesShooting,
+  aplicarTogglesShooting,
   salvarShooting,
 } from "@/lib/exportar/salvar-shooting";
 import { separarSujas, somarResultados } from "@/lib/exportar/salvar-grades";
@@ -18,16 +21,10 @@ import { PREFIXO_SHOOTING_SUJA, chaveShootingSuja } from "@/components/exportar/
 
 beforeEach(() => {
   eq.mockReset();
+  inFn.mockReset();
+  select.mockClear();
   update.mockClear();
   from.mockClear();
-});
-
-// linha de COR da prévia (nível 2) com identidade reservada + status de shooting da variante
-const cor = (modelo: string, cq: string | null, ordem: number, status: "Sim" | "Não") => ({
-  _modelo_id: modelo,
-  _cq_id: cq,
-  _variante_ordem: ordem,
-  shooting_status: status,
 });
 
 describe("chave do status de shooting", () => {
@@ -45,48 +42,54 @@ describe("chave do status de shooting", () => {
   });
 });
 
-describe("montarUpdatesShooting (estado COMPLETO por CQ)", () => {
-  const linhas = [cor("m1", "cqA", 1, "Sim"), cor("m1", "cqA", 2, "Não")];
+const tg = (cq: string, modelo: string, pares: [string, boolean][]) => ({ cq_id: cq, modelo_id: modelo, toggles: new Map(pares) });
 
-  it("liga v2 e PRESERVA v1 (já Sim)", () => {
-    const ups = montarUpdatesShooting(new Map([["m1", { shooting__cqA__2: true }]]), linhas);
-    expect(ups).toEqual([{ cq_id: "cqA", modelo_id: "m1", fotografado_variantes: { "1": true, "2": true } }]);
-  });
-  it("toggle false REMOVE a ordem; as 'Não' nunca entram no jsonb", () => {
-    const ups = montarUpdatesShooting(new Map([["m1", { shooting__cqA__1: false }]]), linhas);
-    expect(ups).toEqual([{ cq_id: "cqA", modelo_id: "m1", fotografado_variantes: {} }]);
-  });
-  it("variante não tocada de OUTRO estado é preservada (3 variantes, toca só a 3)", () => {
-    const ls = [cor("m1", "cqA", 1, "Sim"), cor("m1", "cqA", 2, "Não"), cor("m1", "cqA", 3, "Não")];
-    const ups = montarUpdatesShooting(new Map([["m1", { shooting__cqA__3: true }]]), ls);
-    expect(ups[0].fotografado_variantes).toEqual({ "1": true, "3": true });
-  });
-  it("um item por CQ tocado; CQ de outro produto/não tocado fica fora", () => {
-    const ls = [...linhas, cor("m2", "cqB", 1, "Não"), cor("m3", "cqC", 1, "Sim")];
-    const ups = montarUpdatesShooting(
-      new Map([
-        ["m1", { shooting__cqA__2: true }],
-        ["m2", { shooting__cqB__1: true }],
+describe("agruparTogglesShooting (só agrupa; NÃO monta estado)", () => {
+  it("1 item por CQ tocado, toggles por ordem normalizada; chave não-shooting e valor não booleano ignorados", () => {
+    const r = agruparTogglesShooting(
+      new Map<string, Record<string, unknown>>([
+        ["m1", { shooting__cqA__2: true, shooting__cqA__01: false, data_shooting: "2026-12-25" }],
+        ["m2", { shooting__cqB__1: "Sim" }],
+        ["m3", { shooting__cqC__3: true }],
       ]),
-      ls,
     );
-    expect(ups.map((u) => u.cq_id).sort()).toEqual(["cqA", "cqB"]);
-    expect(ups.find((u) => u.cq_id === "cqB")).toEqual({ cq_id: "cqB", modelo_id: "m2", fotografado_variantes: { "1": true } });
+    expect(r.map((x) => x.cq_id)).toEqual(["cqA", "cqC"]);
+    expect(r[0]).toEqual({ cq_id: "cqA", modelo_id: "m1", toggles: new Map([["2", true], ["1", false]]) });
   });
-  it("fail-safe: CQ sem linhas de cor, ou variante tocada fora das linhas → não gera update (não manda parcial)", () => {
-    expect(montarUpdatesShooting(new Map([["m9", { shooting__cqZ__1: true }]]), linhas)).toEqual([]);
-    expect(montarUpdatesShooting(new Map([["m1", { shooting__cqA__9: true }]]), linhas)).toEqual([]);
-  });
-  it("ignora valor não booleano e chave não-shooting", () => {
-    expect(montarUpdatesShooting(new Map([["m1", { shooting__cqA__2: "Sim", data_shooting: "2026-12-25" }]]), linhas)).toEqual([]);
+  it("sem toggles de shooting → lista vazia", () => {
+    expect(agruparTogglesShooting(new Map([["m1", { nome: "X" }]]))).toEqual([]);
   });
 });
 
-describe("salvarShooting", () => {
-  it("UPDATE direto em controle_qualidade: .update({fotografado_variantes}).eq('id', cq)", async () => {
+describe("aplicarTogglesShooting (por cima do estado do SERVIDOR)", () => {
+  it("CASO DO BUG: variante 2 marcada no servidor mas fora da prévia (grade zerada) é PRESERVADA ao ligar a v1", () => {
+    expect(aplicarTogglesShooting({ "2": true }, new Map([["1", true]]))).toEqual({ "1": true, "2": true });
+  });
+  it("toggle false remove a ordem; só as true no resultado", () => {
+    expect(aplicarTogglesShooting({ "1": true, "2": true }, new Map([["1", false]]))).toEqual({ "2": true });
+    expect(aplicarTogglesShooting({ "1": true }, new Map([["1", false]]))).toEqual({});
+    expect(aplicarTogglesShooting({}, new Map([["3", false]]))).toEqual({});
+  });
+  it("variante não tocada de outro estado é preservada; resultado ordenado numericamente", () => {
+    const r = aplicarTogglesShooting({ "10": true, "1": true }, new Map([["3", true]]));
+    expect(Object.keys(r)).toEqual(["1", "3", "10"]);
+    expect(Object.values(r).every((v) => v === true)).toBe(true);
+  });
+  it("não muta o estado do servidor recebido", () => {
+    const base = { "2": true } as Record<string, true>;
+    aplicarTogglesShooting(base, new Map([["1", true], ["2", false]]));
+    expect(base).toEqual({ "2": true });
+  });
+});
+
+describe("salvarShooting (lê o servidor antes de sobrescrever)", () => {
+  it("SELECT em lote por id + toggles por cima do servidor + UPDATE com o jsonb COMPLETO (inclui a variante fora da prévia)", async () => {
+    inFn.mockResolvedValue({ data: [{ id: "cqA", fotografado_variantes: { "2": true } }], error: null });
     eq.mockResolvedValue({ error: null });
-    const r = await salvarShooting([{ cq_id: "cqA", modelo_id: "m1", fotografado_variantes: { "1": true, "2": true } }]);
+    const r = await salvarShooting([tg("cqA", "m1", [["1", true]])]);
     expect(from).toHaveBeenCalledWith("controle_qualidade");
+    expect(select).toHaveBeenCalledWith("id, fotografado_variantes");
+    expect(inFn).toHaveBeenCalledWith("id", ["cqA"]);
     expect(update).toHaveBeenCalledWith({ fotografado_variantes: { "1": true, "2": true } });
     expect(eq).toHaveBeenCalledWith("id", "cqA");
     expect(r.salvos).toBe(1);
@@ -94,25 +97,66 @@ describe("salvarShooting", () => {
     expect([...r.cqSalvos]).toEqual(["cqA"]);
     expect(r.porLinha.get("m1")?.status).toBe("salvo");
   });
+  it("UMA leitura para vários CQs; servidor com jsonb null/inválido vira {}; false remove", async () => {
+    inFn.mockResolvedValue({
+      data: [
+        { id: "cqA", fotografado_variantes: null },
+        { id: "cqB", fotografado_variantes: { "1": true, "2": true } },
+      ],
+      error: null,
+    });
+    eq.mockResolvedValue({ error: null });
+    await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", false]])]);
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(inFn).toHaveBeenCalledWith("id", ["cqA", "cqB"]);
+    expect(update.mock.calls.map((c) => c[0])).toEqual([{ fotografado_variantes: { "1": true } }, { fotografado_variantes: { "2": true } }]);
+  });
   it("lista vazia não chama o banco", async () => {
     const r = await salvarShooting([]);
     expect(from).not.toHaveBeenCalled();
     expect(r.salvos).toBe(0);
   });
-  it("erro de um CQ não derruba o outro; só o salvo entra em cqSalvos", async () => {
+  it("FAIL-SAFE: leitura do servidor falha → NÃO grava nenhum CQ e conta erro", async () => {
+    inFn.mockResolvedValue({ data: null, error: { message: "boom" } });
+    const r = await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", true]])]);
+    expect(update).not.toHaveBeenCalled();
+    expect(r.salvos).toBe(0);
+    expect(r.erro).toBe(2);
+    expect(r.cqSalvos.size).toBe(0);
+    expect(r.porLinha.get("m1")?.status).toBe("erro");
+  });
+  it("FAIL-SAFE: CQ que não veio na leitura não grava (outro CQ segue); exceção de rede na leitura também", async () => {
+    inFn.mockResolvedValueOnce({ data: [{ id: "cqB", fotografado_variantes: {} }], error: null });
+    eq.mockResolvedValue({ error: null });
+    const r = await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", true]])]);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith({ fotografado_variantes: { "1": true } });
+    expect(r.erro).toBe(1);
+    expect(r.salvos).toBe(1);
+    expect([...r.cqSalvos]).toEqual(["cqB"]);
+
+    update.mockClear();
+    inFn.mockRejectedValueOnce(new Error("rede"));
+    const r2 = await salvarShooting([tg("cqA", "m1", [["1", true]])]);
+    expect(update).not.toHaveBeenCalled();
+    expect(r2.erro).toBe(1);
+  });
+  it("erro de UPDATE de um CQ não derruba o outro; só o salvo entra em cqSalvos", async () => {
+    inFn.mockResolvedValue({
+      data: [{ id: "cqA", fotografado_variantes: {} }, { id: "cqB", fotografado_variantes: { "1": true } }],
+      error: null,
+    });
     eq.mockResolvedValueOnce({ error: { message: "boom" } }).mockResolvedValueOnce({ error: null });
-    const r = await salvarShooting([
-      { cq_id: "cqA", modelo_id: "m1", fotografado_variantes: { "1": true } },
-      { cq_id: "cqB", modelo_id: "m2", fotografado_variantes: {} },
-    ]);
+    const r = await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", false]])]);
     expect(r.erro).toBe(1);
     expect(r.salvos).toBe(1);
     expect([...r.cqSalvos]).toEqual(["cqB"]);
     expect(r.porLinha.get("m1")?.status).toBe("erro");
   });
-  it("exceção lançada (rede) vira erro daquele produto", async () => {
+  it("exceção lançada (rede) no UPDATE vira erro daquele produto", async () => {
+    inFn.mockResolvedValue({ data: [{ id: "cqA", fotografado_variantes: {} }], error: null });
     eq.mockRejectedValueOnce(new Error("rede"));
-    const r = await salvarShooting([{ cq_id: "cqA", modelo_id: "m1", fotografado_variantes: {} }]);
+    const r = await salvarShooting([tg("cqA", "m1", [["1", true]])]);
     expect(r.erro).toBe(1);
     expect(r.cqSalvos.size).toBe(0);
   });

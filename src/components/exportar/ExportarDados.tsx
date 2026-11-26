@@ -36,7 +36,7 @@ import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
-import { montarUpdatesShooting, salvarShooting, lerChaveShooting, ehChaveShootingSuja } from "@/lib/exportar/salvar-shooting";
+import { agruparTogglesShooting, salvarShooting, lerChaveShooting, ehChaveShootingSuja } from "@/lib/exportar/salvar-shooting";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -332,9 +332,10 @@ function ExportarCorpo({
       const linhasCor = [...coresVistasRef.current.values()].flat();
       const itensGrade = montarItensGrade(grade, revGrade, linhasCor);
       const rg = itensGrade.length > 0 ? await salvarGrades(itensGrade) : vazio;
-      // Shooting: cada CQ tocado leva o estado COMPLETO das suas variantes (linhas de cor da prévia + toggles). Sem rev (como a tela de Lançamentos).
-      const updatesShooting = montarUpdatesShooting(shooting, linhasCor);
-      const rs = updatesShooting.length > 0 ? await salvarShooting(updatesShooting) : { ...vazio, cqSalvos: new Set<string>() };
+      // Shooting: o estado base de cada CQ tocado é LIDO do servidor (não da prévia: variante de grade zerada não aparece no nível 2 mas pode
+      // estar marcada) e os toggles entram por cima. Falha na leitura = não grava aquele CQ. Sem rev (como a tela de Lançamentos).
+      const togglesShooting = agruparTogglesShooting(shooting);
+      const rs = togglesShooting.length > 0 ? await salvarShooting(togglesShooting) : { ...vazio, cqSalvos: new Set<string>() };
       return { rp, rg, rs, enviados, r: somarResultados(somarResultados(rp, rg), rs) };
     },
     onSuccess: async ({ rp, rg, rs, r, enviados }) => {
