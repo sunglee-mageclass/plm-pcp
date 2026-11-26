@@ -1,18 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const eq = vi.fn();
-const inFn = vi.fn();
-const update = vi.fn((_v: unknown) => ({ eq: (...a: unknown[]) => eq(...a) }));
-const select = vi.fn((_c: string) => ({ in: (...a: unknown[]) => inFn(...a) }));
-const from = vi.fn((_t: string) => ({ update: (v: unknown) => update(v), select: (c: string) => select(c) }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: (t: string) => from(t) } }));
+const rpc = vi.fn();
+const from = vi.fn();
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a), from: (...a: unknown[]) => from(...a) } }));
 
 import {
   PREFIXO_SHOOTING,
   ehChaveShootingSuja,
   lerChaveShooting,
-  agruparTogglesShooting,
-  aplicarTogglesShooting,
+  ehValorShooting,
+  agruparShootingPorModelo,
+  mensagemMotivoShooting,
   salvarShooting,
 } from "@/lib/exportar/salvar-shooting";
 import { separarSujas, somarResultados } from "@/lib/exportar/salvar-grades";
@@ -20,21 +18,18 @@ import { montarItens } from "@/lib/exportar/salvar-produtos";
 import { PREFIXO_SHOOTING_SUJA, chaveShootingSuja } from "@/components/exportar/PreviaTabela";
 
 beforeEach(() => {
-  eq.mockReset();
-  inFn.mockReset();
-  select.mockClear();
-  update.mockClear();
-  from.mockClear();
+  rpc.mockReset();
+  from.mockReset();
 });
 
-describe("chave do status de shooting", () => {
+describe("chave do shooting por cor", () => {
   it("anti-drift: o prefixo da lib é o mesmo que a tabela usa para montar a chave", () => {
     expect(PREFIXO_SHOOTING).toBe(PREFIXO_SHOOTING_SUJA);
     expect(ehChaveShootingSuja(chaveShootingSuja("cqA", 2))).toBe(true);
     expect(lerChaveShooting(chaveShootingSuja("cq-uuid-1", 12))).toEqual({ cqId: "cq-uuid-1", ordem: "12" });
   });
   it("escalares e grade não são shooting; malformada → null", () => {
-    expect(ehChaveShootingSuja("data_shooting")).toBe(false);
+    expect(ehChaveShootingSuja("nome")).toBe(false);
     expect(ehChaveShootingSuja("gplan__1__40|M")).toBe(false);
     expect(lerChaveShooting("shooting__semordem")).toBeNull();
     expect(lerChaveShooting("shooting__cqA__x")).toBeNull();
@@ -42,137 +37,115 @@ describe("chave do status de shooting", () => {
   });
 });
 
-const tg = (cq: string, modelo: string, pares: [string, boolean][]) => ({ cq_id: cq, modelo_id: modelo, toggles: new Map(pares) });
+describe("ehValorShooting (valor sujo = {foto?, data?})", () => {
+  it("aceita foto, data, as duas e data null; recusa boolean puro, vazio e tipos errados", () => {
+    expect(ehValorShooting({ foto: true })).toBe(true);
+    expect(ehValorShooting({ data: "2026-12-25" })).toBe(true);
+    expect(ehValorShooting({ foto: false, data: null })).toBe(true);
+    expect(ehValorShooting(true)).toBe(false);
+    expect(ehValorShooting({})).toBe(false);
+    expect(ehValorShooting({ foto: "Sim" })).toBe(false);
+    expect(ehValorShooting({ data: 5 })).toBe(false);
+    expect(ehValorShooting(null)).toBe(false);
+    expect(ehValorShooting([])).toBe(false);
+  });
+});
 
-describe("agruparTogglesShooting (só agrupa; NÃO monta estado)", () => {
-  it("1 item por CQ tocado, toggles por ordem normalizada; chave não-shooting e valor não booleano ignorados", () => {
-    const r = agruparTogglesShooting(
+describe("agruparShootingPorModelo (por MODELO; só o tocado)", () => {
+  it("1 item por modelo; por cor entram só foto/data tocados; ordem normalizada; data '' vira null", () => {
+    const r = agruparShootingPorModelo(
       new Map<string, Record<string, unknown>>([
-        ["m1", { shooting__cqA__2: true, shooting__cqA__01: false, data_shooting: "2026-12-25" }],
-        ["m2", { shooting__cqB__1: "Sim" }],
-        ["m3", { shooting__cqC__3: true }],
+        ["m1", { shooting__cqA__2: { foto: true }, shooting__cqA__01: { data: "2026-12-25" }, nome: "X" }],
+        ["m2", { shooting__cqB__1: { foto: false, data: "" } }],
       ]),
     );
-    expect(r.map((x) => x.cq_id)).toEqual(["cqA", "cqC"]);
-    expect(r[0]).toEqual({ cq_id: "cqA", modelo_id: "m1", toggles: new Map([["2", true], ["1", false]]) });
+    expect(r).toEqual([
+      { modelo_id: "m1", por_variante: { "2": { foto: true }, "1": { data: "2026-12-25" } } },
+      { modelo_id: "m2", por_variante: { "1": { foto: false, data: null } } },
+    ]);
   });
-  it("sem toggles de shooting → lista vazia", () => {
-    expect(agruparTogglesShooting(new Map([["m1", { nome: "X" }]]))).toEqual([]);
+  it("chave malformada, boolean puro (formato antigo) e valor inválido são ignorados; modelo sem nada válido some", () => {
+    const r = agruparShootingPorModelo(
+      new Map<string, Record<string, unknown>>([
+        ["m1", { shooting__cqA__x: { foto: true }, shooting__cqA__2: true, shooting__cqA__3: { foto: "Sim" } }],
+        ["m2", { nome: "X" }],
+        ["m3", { shooting__cqC__3: { foto: true } }],
+      ]),
+    );
+    expect(r).toEqual([{ modelo_id: "m3", por_variante: { "3": { foto: true } } }]);
   });
-});
-
-describe("aplicarTogglesShooting (por cima do estado do SERVIDOR)", () => {
-  it("CASO DO BUG: variante 2 marcada no servidor mas fora da prévia (grade zerada) é PRESERVADA ao ligar a v1", () => {
-    expect(aplicarTogglesShooting({ "2": true }, new Map([["1", true]]))).toEqual({ "1": true, "2": true });
-  });
-  it("toggle false remove a ordem; só as true no resultado", () => {
-    expect(aplicarTogglesShooting({ "1": true, "2": true }, new Map([["1", false]]))).toEqual({ "2": true });
-    expect(aplicarTogglesShooting({ "1": true }, new Map([["1", false]]))).toEqual({});
-    expect(aplicarTogglesShooting({}, new Map([["3", false]]))).toEqual({});
-  });
-  it("variante não tocada de outro estado é preservada; resultado ordenado numericamente", () => {
-    const r = aplicarTogglesShooting({ "10": true, "1": true }, new Map([["3", true]]));
-    expect(Object.keys(r)).toEqual(["1", "3", "10"]);
-    expect(Object.values(r).every((v) => v === true)).toBe(true);
-  });
-  it("não muta o estado do servidor recebido", () => {
-    const base = { "2": true } as Record<string, true>;
-    aplicarTogglesShooting(base, new Map([["1", true], ["2", false]]));
-    expect(base).toEqual({ "2": true });
+  it("sem chaves de shooting → lista vazia", () => {
+    expect(agruparShootingPorModelo(new Map([["m1", { nome: "X" }]]))).toEqual([]);
   });
 });
 
-describe("salvarShooting (lê o servidor antes de sobrescrever)", () => {
-  it("SELECT em lote por id + toggles por cima do servidor + UPDATE com o jsonb COMPLETO (inclui a variante fora da prévia)", async () => {
-    inFn.mockResolvedValue({ data: [{ id: "cqA", fotografado_variantes: { "2": true } }], error: null });
-    eq.mockResolvedValue({ error: null });
-    const r = await salvarShooting([tg("cqA", "m1", [["1", true]])]);
-    expect(from).toHaveBeenCalledWith("controle_qualidade");
-    expect(select).toHaveBeenCalledWith("id, fotografado_variantes");
-    expect(inFn).toHaveBeenCalledWith("id", ["cqA"]);
-    expect(update).toHaveBeenCalledWith({ fotografado_variantes: { "1": true, "2": true } });
-    expect(eq).toHaveBeenCalledWith("id", "cqA");
-    expect(r.salvos).toBe(1);
+describe("salvarShooting (shooting_definir por modelo; merge no servidor)", () => {
+  const item = (modelo_id: string, por_variante: Record<string, { foto?: boolean; data?: string | null }>) => ({ modelo_id, por_variante });
+
+  it("1 chamada por modelo com _modelo_id e _por_variante; NÃO lê estado nem toca controle_qualidade", async () => {
+    rpc.mockResolvedValue({ data: { status: "ok" }, error: null });
+    const r = await salvarShooting([item("m1", { "1": { foto: true, data: "2026-12-25" } }), item("m2", { "2": { foto: false } })]);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenNthCalledWith(1, "shooting_definir", { _modelo_id: "m1", _por_variante: { "1": { foto: true, data: "2026-12-25" } } });
+    expect(rpc).toHaveBeenNthCalledWith(2, "shooting_definir", { _modelo_id: "m2", _por_variante: { "2": { foto: false } } });
+    expect(from).not.toHaveBeenCalled();
+    expect(r.salvos).toBe(2);
     expect(r.erro).toBe(0);
-    expect([...r.cqSalvos]).toEqual(["cqA"]);
+    expect([...r.modelosSalvos]).toEqual(["m1", "m2"]);
     expect(r.porLinha.get("m1")?.status).toBe("salvo");
-  });
-  it("UMA leitura para vários CQs; servidor com jsonb null/inválido vira {}; false remove", async () => {
-    inFn.mockResolvedValue({
-      data: [
-        { id: "cqA", fotografado_variantes: null },
-        { id: "cqB", fotografado_variantes: { "1": true, "2": true } },
-      ],
-      error: null,
-    });
-    eq.mockResolvedValue({ error: null });
-    await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", false]])]);
-    expect(select).toHaveBeenCalledTimes(1);
-    expect(inFn).toHaveBeenCalledWith("id", ["cqA", "cqB"]);
-    expect(update.mock.calls.map((c) => c[0])).toEqual([{ fotografado_variantes: { "1": true } }, { fotografado_variantes: { "2": true } }]);
   });
   it("lista vazia não chama o banco", async () => {
     const r = await salvarShooting([]);
-    expect(from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
     expect(r.salvos).toBe(0);
   });
-  it("FAIL-SAFE: leitura do servidor falha → NÃO grava nenhum CQ e conta erro", async () => {
-    inFn.mockResolvedValue({ data: null, error: { message: "boom" } });
-    const r = await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", true]])]);
-    expect(update).not.toHaveBeenCalled();
-    expect(r.salvos).toBe(0);
+  it("status 'erro' com motivo: só aquele modelo conta erro (motivo traduzido); o outro segue e entra em modelosSalvos", async () => {
+    rpc
+      .mockResolvedValueOnce({ data: { status: "erro", motivo: "sem_cq" }, error: null })
+      .mockResolvedValueOnce({ data: { status: "ok" }, error: null });
+    const r = await salvarShooting([item("m1", { "1": { foto: true } }), item("m2", { "1": { foto: true } })]);
+    expect(r.erro).toBe(1);
+    expect(r.salvos).toBe(1);
+    expect([...r.modelosSalvos]).toEqual(["m2"]);
+    expect(r.porLinha.get("m1")).toMatchObject({ status: "erro", motivo: "Sem Controle de Qualidade para este modelo." });
+  });
+  it("erro de RPC (error) e exceção de rede também viram erro SÓ daquele modelo", async () => {
+    rpc
+      .mockResolvedValueOnce({ data: null, error: { message: "boom" } })
+      .mockRejectedValueOnce(new Error("rede"))
+      .mockResolvedValueOnce({ data: { status: "ok" }, error: null });
+    const r = await salvarShooting([item("m1", { "1": { foto: true } }), item("m2", { "1": { foto: true } }), item("m3", { "1": { foto: true } })]);
     expect(r.erro).toBe(2);
-    expect(r.cqSalvos.size).toBe(0);
-    expect(r.porLinha.get("m1")?.status).toBe("erro");
-  });
-  it("FAIL-SAFE: CQ que não veio na leitura não grava (outro CQ segue); exceção de rede na leitura também", async () => {
-    inFn.mockResolvedValueOnce({ data: [{ id: "cqB", fotografado_variantes: {} }], error: null });
-    eq.mockResolvedValue({ error: null });
-    const r = await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", true]])]);
-    expect(update).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith({ fotografado_variantes: { "1": true } });
-    expect(r.erro).toBe(1);
     expect(r.salvos).toBe(1);
-    expect([...r.cqSalvos]).toEqual(["cqB"]);
-
-    update.mockClear();
-    inFn.mockRejectedValueOnce(new Error("rede"));
-    const r2 = await salvarShooting([tg("cqA", "m1", [["1", true]])]);
-    expect(update).not.toHaveBeenCalled();
-    expect(r2.erro).toBe(1);
-  });
-  it("erro de UPDATE de um CQ não derruba o outro; só o salvo entra em cqSalvos", async () => {
-    inFn.mockResolvedValue({
-      data: [{ id: "cqA", fotografado_variantes: {} }, { id: "cqB", fotografado_variantes: { "1": true } }],
-      error: null,
-    });
-    eq.mockResolvedValueOnce({ error: { message: "boom" } }).mockResolvedValueOnce({ error: null });
-    const r = await salvarShooting([tg("cqA", "m1", [["1", true]]), tg("cqB", "m2", [["1", false]])]);
-    expect(r.erro).toBe(1);
-    expect(r.salvos).toBe(1);
-    expect([...r.cqSalvos]).toEqual(["cqB"]);
+    expect([...r.modelosSalvos]).toEqual(["m3"]);
     expect(r.porLinha.get("m1")?.status).toBe("erro");
+    expect(r.porLinha.get("m2")?.status).toBe("erro");
   });
-  it("exceção lançada (rede) no UPDATE vira erro daquele produto", async () => {
-    inFn.mockResolvedValue({ data: [{ id: "cqA", fotografado_variantes: {} }], error: null });
-    eq.mockRejectedValueOnce(new Error("rede"));
-    const r = await salvarShooting([tg("cqA", "m1", [["1", true]])]);
+  it("retorno sem status ok (null) = erro genérico", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const r = await salvarShooting([item("m1", { "1": { foto: true } })]);
     expect(r.erro).toBe(1);
-    expect(r.cqSalvos.size).toBe(0);
+    expect(r.porLinha.get("m1")).toMatchObject({ status: "erro", motivo: "Não foi possível salvar o shooting." });
+  });
+  it("tradução dos motivos ASCII da RPC", () => {
+    expect(mensagemMotivoShooting("sem_cq")).toMatch(/Controle de Qualidade/);
+    expect(mensagemMotivoShooting("nao_encontrado_nesta_loja")).toMatch(/não encontrado/);
+    expect(mensagemMotivoShooting("data_invalida")).toMatch(/inválida/);
+    expect(mensagemMotivoShooting("outro")).toBe("Não foi possível salvar o shooting.");
   });
 });
 
 describe("3 canais separados", () => {
   const sujas = new Map<string, Record<string, unknown>>([
-    ["m1", { nome: "X", data_shooting: "2026-12-25", "gplan__1__40|M": "5", shooting__cqA__2: true }],
-    ["m2", { shooting__cqB__1: false }],
+    ["m1", { nome: "X", "gplan__1__40|M": "5", shooting__cqA__2: { foto: true, data: "2026-12-25" } }],
+    ["m2", { shooting__cqB__1: { foto: false } }],
   ]);
-  it("shooting__* → shooting; gplan__* → grade; resto (inclui data_shooting) → escalar; sem mutar", () => {
+  it("shooting__* (status E data, mesma chave) → shooting; gplan__* → grade; resto → escalar; sem mutar", () => {
     const { escalar, grade, shooting } = separarSujas(sujas);
-    expect(escalar.get("m1")).toEqual({ nome: "X", data_shooting: "2026-12-25" });
+    expect(escalar.get("m1")).toEqual({ nome: "X" });
     expect(grade.get("m1")).toEqual({ "gplan__1__40|M": "5" });
-    expect(shooting.get("m1")).toEqual({ shooting__cqA__2: true });
-    expect(shooting.get("m2")).toEqual({ shooting__cqB__1: false });
+    expect(shooting.get("m1")).toEqual({ shooting__cqA__2: { foto: true, data: "2026-12-25" } });
+    expect(shooting.get("m2")).toEqual({ shooting__cqB__1: { foto: false } });
     expect([...escalar.keys()]).toEqual(["m1"]); // m2 só tem shooting: não aparece no escalar
     expect([...grade.keys()]).toEqual(["m1"]);
     expect(sujas.get("m1")).toHaveProperty("shooting__cqA__2");
@@ -182,11 +155,6 @@ describe("3 canais separados", () => {
     for (const it of montarItens(escalar, new Map([["m1", { rev: 3 }]]))) {
       expect(Object.keys(it.campos).some((k) => k.startsWith("shooting__"))).toBe(false);
     }
-  });
-  it("data_shooting escalar entra no canal escalar (identidade; '' = limpar vai como está)", () => {
-    const itens = montarItens(new Map([["m1", { data_shooting: "2026-12-25" }]]), new Map([["m1", { rev: 3 }]]));
-    expect(itens).toEqual([{ modelo_id: "m1", rev: 3, campos: { data_shooting: "2026-12-25" } }]);
-    expect(montarItens(new Map([["m1", { data_shooting: "" }]]), new Map([["m1", { rev: 3 }]]))[0].campos).toEqual({ data_shooting: "" });
   });
   it("relato somado: produto em 2 canais conta 1 (pior status vence)", () => {
     const a = { salvos: 1, conflito: 0, erro: 0, porLinha: new Map([["m1", { status: "salvo" }]]) };

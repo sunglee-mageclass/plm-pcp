@@ -1,18 +1,29 @@
-// Visão Geral (Exportar dados editável) — Salvar do STATUS do shooting (Sim/Não por cor), canal próprio.
-//   A DATA do shooting (`data_shooting`) é escalar do produto e vai pelo canal escalar (`exportar_salvar_produtos`); só o STATUS passa aqui.
-//   ehChaveShootingSuja → a chave de `sujas` é de shooting? (`shooting__<cq_id>__<variante_ordem>`, valor boolean)
-//   agruparTogglesShooting → toggles por CQ tocado (puro; NÃO monta estado)
-//   aplicarTogglesShooting → toggles POR CIMA do estado real do servidor (puro)
-//   salvarShooting → lê o `fotografado_variantes` ATUAL do servidor (SELECT em lote), aplica os toggles e faz UPDATE direto em
-//   `controle_qualidade` (mesmo caminho da tela de Lançamentos; sem rev). A prévia nunca é a fonte do estado.
+// Visão Geral (Exportar dados editável) — Salvar do SHOOTING POR COR (foto Sim/Não + data), canal próprio.
+//   A fonte é `controle_qualidade.shooting_variantes {ordem:{foto,data}}`; a escrita é a RPC `shooting_definir(_modelo_id, _por_variante)`
+//   (merge por cor no SERVIDOR: cor/campo não tocado é preservado — por isso NÃO se lê estado antes nem se grava `fotografado_variantes`).
+//   ⚠️ Não existe mais data de shooting ESCALAR do produto (coluna dropada): a data é por cor e passa por este canal.
+//   DECISÃO DE CHAVE (opção A): UMA chave por cor `shooting__<cq_id>__<variante_ordem>` cujo VALOR é um objeto `{foto?, data?}` — o toggle
+//   de status seta `.foto`, o DateField seta `.data`. Casa 1:1 com `shooting_definir({ordem:{foto,data}})` e mantém 1 prefixo só
+//   (`separarSujas` manda TODA `shooting__*` para este canal, nunca ao escalar).
+//   ehChaveShootingSuja → a chave de `sujas` é de shooting?
+//   lerChaveShooting → parse da chave (`{cqId, ordem}`)
+//   ehValorShooting (re-exportado de ./shooting-valor, puro) → o valor sujo é um `{foto?, data?}` válido?
+//   agruparShootingPorModelo → `_por_variante` por MODELO tocado (puro)
+//   salvarShooting → 1 chamada de `shooting_definir` por modelo; erro de um modelo não derruba os outros
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import type { RespostaItem, ResultadoExport } from "./salvar-produtos";
+import { ehValorShooting } from "./shooting-valor";
+
+export { ehValorShooting, type ValorShootingSujo } from "./shooting-valor";
 
 /** Mesmo valor de `PREFIXO_SHOOTING_SUJA` (PreviaTabela) — a chave é montada lá; o teste anti-drift trava a igualdade. */
 export const PREFIXO_SHOOTING = "shooting__";
 
-/** A chave de `sujas` é de status de shooting (`shooting__<cq_id>__<variante_ordem>`)? */
+/** Uma cor no `_por_variante` enviado à RPC (só os campos tocados; `data: null` limpa). */
+export type CorShooting = { foto?: boolean; data?: string | null };
+
+/** A chave de `sujas` é de shooting (`shooting__<cq_id>__<variante_ordem>`)? */
 export function ehChaveShootingSuja(k: string): boolean {
   return k.startsWith(PREFIXO_SHOOTING);
 }
@@ -29,116 +40,82 @@ export function lerChaveShooting(k: string): { cqId: string; ordem: string } | n
   return { cqId, ordem };
 }
 
-/** Toggles de UM CQ tocado: `ordem → fotografada` (true liga, false desliga). O estado base NÃO mora aqui — vem do servidor em `salvarShooting`. */
-export type TogglesShooting = {
-  cq_id: string;
-  /** Só para o relato por produto (o CQ pertence a 1 produto); o UPDATE usa só `cq_id`. */
+/** Shooting de UM modelo tocado: `ordem → {foto?, data?}` (só o que foi tocado). O estado base NÃO mora aqui — o merge é do servidor. */
+export type ShootingModelo = {
   modelo_id: string;
-  toggles: Map<string, boolean>;
+  por_variante: Record<string, CorShooting>;
 };
 
 /**
- * Agrupa os toggles de `sujas` por CQ (1 item por CQ tocado). PURO: não monta estado nenhum — o `fotografado_variantes` final é
- * calculado em `salvarShooting` sobre o estado REAL do servidor (a prévia não é fonte: variante de grade zerada não aparece no nível 2
- * mas pode estar marcada no CQ). Valor não-booleano e chave malformada são ignorados.
+ * Agrupa as chaves `shooting__*` de `sujas` por MODELO (a RPC é por modelo). PURO. Por cor entram só os campos tocados; a data vazia
+ * vira `null` (limpa). Chave malformada e valor inválido (inclusive boolean puro) são ignorados. Modelo sem nada válido não aparece.
  */
-export function agruparTogglesShooting(sujas: Map<string, Record<string, unknown>>): TogglesShooting[] {
-  const tocados = new Map<string, TogglesShooting>();
+export function agruparShootingPorModelo(sujas: Map<string, Record<string, unknown>>): ShootingModelo[] {
+  const out: ShootingModelo[] = [];
   for (const [modeloId, campos] of sujas) {
+    const por_variante: Record<string, CorShooting> = {};
     for (const [k, v] of Object.entries(campos)) {
       const c = lerChaveShooting(k);
-      if (!c || typeof v !== "boolean") continue;
-      const t = tocados.get(c.cqId) ?? { cq_id: c.cqId, modelo_id: modeloId, toggles: new Map<string, boolean>() };
-      t.toggles.set(String(Number(c.ordem)), v);
-      tocados.set(c.cqId, t);
+      if (!c || !ehValorShooting(v)) continue;
+      const ordem = String(Number(c.ordem));
+      const cor: CorShooting = { ...(por_variante[ordem] ?? {}) };
+      if (typeof v.foto === "boolean") cor.foto = v.foto;
+      if (v.data !== undefined) cor.data = v.data === "" ? null : v.data;
+      por_variante[ordem] = cor;
     }
-  }
-  return [...tocados.values()];
-}
-
-/** Normaliza o jsonb lido do servidor → `{ordem: true}` só das fotografadas (a tela de Lançamentos também só guarda as `true`). */
-function normalizarEstadoServidor(v: unknown): Record<string, true> {
-  const out: Record<string, true> = {};
-  if (v && typeof v === "object" && !Array.isArray(v)) {
-    for (const [o, val] of Object.entries(v as Record<string, unknown>)) if (val === true) out[o] = true;
+    if (Object.keys(por_variante).length > 0) out.push({ modelo_id: modeloId, por_variante });
   }
   return out;
 }
 
-/**
- * Aplica os toggles POR CIMA do estado ATUAL do servidor (true liga a ordem, false remove). PURO.
- * Variante não tocada — inclusive a que não aparece na prévia (grade zerada) — é preservada. Resultado ordenado, só `true`.
- */
-export function aplicarTogglesShooting(
-  atualServidor: Record<string, true>,
-  toggles: Map<string, boolean>,
-): Record<string, true> {
-  const estado = new Map<string, boolean>();
-  for (const o of Object.keys(atualServidor)) estado.set(String(Number(o)), true);
-  for (const [o, v] of toggles) estado.set(String(Number(o)), v);
-  const out: Record<string, true> = {};
-  for (const o of [...estado.keys()].sort((a, b) => Number(a) - Number(b))) if (estado.get(o)) out[o] = true;
-  return out;
+/** Texto PT do motivo ASCII devolvido por `shooting_definir` (motivo desconhecido = texto genérico). */
+export function mensagemMotivoShooting(motivo: unknown): string {
+  switch (motivo) {
+    case "sem_cq":
+      return "Sem Controle de Qualidade para este modelo.";
+    case "nao_encontrado_nesta_loja":
+      return "Modelo não encontrado nesta loja.";
+    case "data_invalida":
+      return "Data de shooting inválida.";
+    default:
+      return "Não foi possível salvar o shooting.";
+  }
 }
 
-/** Resultado do canal: o relato por produto (`porLinha`, para `somarResultados`) + quais CQs gravaram (para limpar só as chaves salvas). */
-export type ResultadoShooting = ResultadoExport & { cqSalvos: Set<string> };
+/** Resultado do canal: o relato por produto (`porLinha`, para `somarResultados`) + quais modelos gravaram (para limpar só as chaves salvas). */
+export type ResultadoShooting = ResultadoExport & { modelosSalvos: Set<string> };
 
 const PESO: Record<string, number> = { salvo: 0, conflito: 1, erro: 2 };
 
 /**
- * Salva o status de shooting por CQ. ⚠️ O UPDATE substitui o jsonb inteiro, então o estado base vem do SERVIDOR (1 SELECT em lote por
- * `id`), nunca da prévia: os toggles são aplicados por cima de `fotografado_variantes` real (`aplicarTogglesShooting`).
- * Fail-safe: se a leitura falhar (ou o CQ não vier), esse CQ NÃO é gravado e conta como erro — melhor não salvar do que apagar marca.
- * UPDATE direto sem rev (mesmo modelo da tela de Lançamentos). Lista vazia não chama o banco. Erro de um CQ não derruba os outros.
+ * Salva o shooting por modelo: 1 chamada de `shooting_definir(_modelo_id, _por_variante)` por modelo tocado. O servidor faz o merge por cor
+ * (preserva cor e campo não enviados), trava o CQ e valida a data — o cliente NÃO lê estado antes. Retorno `{status:'ok'}` = salvo;
+ * `{status:'erro', motivo}` ou exceção = erro SÓ daquele modelo (os outros seguem). Lista vazia não chama o banco.
  */
-export async function salvarShooting(tocados: TogglesShooting[]): Promise<ResultadoShooting> {
+export async function salvarShooting(tocados: ShootingModelo[]): Promise<ResultadoShooting> {
   const porLinha = new Map<string, RespostaItem>();
-  const cqSalvos = new Set<string>();
+  const modelosSalvos = new Set<string>();
   const registrar = (modeloId: string, r: RespostaItem) => {
     const ant = porLinha.get(modeloId);
     if (!ant || (PESO[String(r.status)] ?? 2) > (PESO[String(ant.status)] ?? 2)) porLinha.set(modeloId, r);
   };
 
-  if (tocados.length > 0) {
-    // (a) estado REAL do servidor, 1 query em lote
-    const atual = new Map<string, Record<string, true>>();
-    let erroLeitura: unknown = null;
+  for (const it of tocados) {
+    let r: RespostaItem;
     try {
-      const { data, error } = await supabase
-        .from("controle_qualidade")
-        .select("id, fotografado_variantes")
-        .in("id", tocados.map((t) => t.cq_id));
+      const { data, error } = await supabase.rpc("shooting_definir" as any, { _modelo_id: it.modelo_id, _por_variante: it.por_variante } as any);
       if (error) throw error;
-      for (const row of (data ?? []) as { id: string; fotografado_variantes: unknown }[]) {
-        atual.set(String(row.id), normalizarEstadoServidor(row.fotografado_variantes));
+      const res = data as { status?: string; motivo?: string } | null;
+      if (res?.status === "ok") {
+        modelosSalvos.add(it.modelo_id);
+        r = { status: "salvo" };
+      } else {
+        r = { status: "erro", motivo: mensagemMotivoShooting(res?.motivo) };
       }
     } catch (e) {
-      erroLeitura = e;
+      r = { status: "erro", motivo: mensagemErro(e, "Não foi possível salvar.") };
     }
-
-    for (const it of tocados) {
-      let r: RespostaItem;
-      try {
-        const base = atual.get(it.cq_id);
-        if (!base) {
-          // sem o estado real não grava (apagaria marca que a tela não enxerga)
-          throw erroLeitura ?? new Error("Não foi possível ler o estado atual do shooting.");
-        }
-        // (b) toggles por cima do estado do servidor; (c) UPDATE com o jsonb completo
-        const fotografado_variantes = aplicarTogglesShooting(base, it.toggles);
-        const { error } = await supabase
-          .from("controle_qualidade")
-          .update({ fotografado_variantes } as never)
-          .eq("id", it.cq_id);
-        if (error) throw error;
-        cqSalvos.add(it.cq_id);
-        r = { status: "salvo" };
-      } catch (e) {
-        r = { status: "erro", motivo: mensagemErro(e, "Não foi possível salvar.") };
-      }
-      registrar(it.modelo_id, r);
-    }
+    registrar(it.modelo_id, r);
   }
 
   let salvos = 0;
@@ -147,5 +124,5 @@ export async function salvarShooting(tocados: TogglesShooting[]): Promise<Result
     if (r.status === "salvo") salvos++;
     else erro++;
   }
-  return { salvos, conflito: 0, erro, porLinha, cqSalvos };
+  return { salvos, conflito: 0, erro, porLinha, modelosSalvos };
 }

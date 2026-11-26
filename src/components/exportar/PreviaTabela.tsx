@@ -35,6 +35,7 @@ import {
   ehEditavel,
   motivoGradeTravada,
 } from "@/lib/exportar/colunas-editaveis";
+import { ehValorShooting, type ValorShootingSujo } from "@/lib/exportar/shooting-valor";
 import { chaveGradeSuja, rotuloColunaGrade, tamanhoDaColunaGrade } from "@/lib/exportar/grade-nivel";
 import { ladoTamanho } from "@/lib/tamanho";
 import { CelulaTaxonomia, ehCampoTaxonomia, CHAVE_ESCRITA_TAXONOMIA } from "./TaxonomiaDropdowns";
@@ -107,8 +108,9 @@ export function isoParaBr(v: string): string {
 }
 
 /**
- * Chave de `sujas` do status de shooting (Sim/Não por cor): carrega o CQ onde gravar e a variante (Ruling R1).
- * A Task 5 parseia esta chave e faz o update em `controle_qualidade`; o valor guardado é booleano.
+ * Chave de `sujas` do shooting POR COR (foto Sim/Não + data): carrega o CQ e a variante. Uma chave por cor; o VALOR é um objeto
+ * `{foto?: boolean, data?: string|null}` (o toggle de status seta `.foto`, o DateField seta `.data`) — `salvar-shooting.ts` agrupa por
+ * modelo e manda `shooting_definir({ordem:{foto,data}})`. Toda chave `shooting__*` vai ao canal de shooting, nunca ao escalar.
  */
 export const PREFIXO_SHOOTING_SUJA = "shooting__";
 export function chaveShootingSuja(cqId: unknown, varianteOrdem: unknown): string {
@@ -120,7 +122,7 @@ export function chaveShootingSuja(cqId: unknown, varianteOrdem: unknown): string
  * (o sistema usa vírgula). No Exportar dados é `texto` cru (ponto; o arquivo vai para o Excel).
  */
 function exibirCelula(key: string, valor: unknown, moedaVirgula: boolean): string {
-  // Data (entrada "data", ex. data_shooting): o servidor manda ISO yyyy-MM-dd; só-leitura/Export mostram dd/mm/aaaa.
+  // Data (entrada "data", ex. shooting_data): o servidor manda ISO yyyy-MM-dd; só-leitura/Export mostram dd/mm/aaaa.
   if (EDITAVEL_BY_KEY.get(key)?.entrada === "data" && typeof valor === "string") return isoParaBr(valor);
   if (moedaVirgula && ehColunaMoeda(key) && valor !== null && valor !== undefined && valor !== "") {
     return valueToMasked(valor as number | string, 2, true);
@@ -316,16 +318,21 @@ export function PreviaTabela({
                   // Grade: a coluna é `gplan__<tam>`, mas em `sujas` a chave carrega a variante (`gplan__<variante_ordem>__<tam>`).
                   const tamGrade = estadoBase.tipo === "editavel" && estadoBase.entrada === "grade" ? tamanhoDaColunaGrade(k) : null;
                   const chaveGrade = tamGrade !== null ? chaveGradeSuja(l._variante_ordem, tamGrade) : null;
-                  // Shooting (status Sim/Não por cor): só editável na linha de COR que tem CQ (`_cq_id`) e variante; sem CQ não há onde gravar (RF5).
-                  const ehShooting = k === "shooting_status";
+                  // Shooting POR COR (status Sim/Não e data): só editável na linha de COR que tem CQ (`_cq_id`) e variante; sem CQ não há onde gravar (RF5).
+                  const ehShooting = k === "shooting_status" || k === "shooting_data";
                   const chaveShooting =
                     ehShooting && l._cq_id != null && l._variante_ordem != null ? chaveShootingSuja(l._cq_id, l._variante_ordem) : null;
                   const estado: EstadoCelula =
                     ehShooting && estadoBase.tipo === "editavel" && chaveShooting === null ? { tipo: "leitura" } : estadoBase;
                   let valor: unknown = modeloId !== null ? (sujas?.get(modeloId)?.[chaveGrade ?? k] ?? l[k]) : l[k];
-                  if (chaveShooting !== null && modeloId !== null) {
-                    const suja = sujas?.get(modeloId)?.[chaveShooting];
-                    if (typeof suja === "boolean") valor = suja ? "Sim" : "Não";
+                  // Valor sujo da cor (`{foto?, data?}`): cada coluna só enxerga o seu campo; o outro campo da MESMA chave é preservado ao editar.
+                  const sujaShooting: ValorShootingSujo | null =
+                    chaveShooting !== null && modeloId !== null && ehValorShooting(sujas?.get(modeloId)?.[chaveShooting])
+                      ? (sujas!.get(modeloId)![chaveShooting] as ValorShootingSujo)
+                      : null;
+                  if (sujaShooting !== null) {
+                    if (k === "shooting_status" && typeof sujaShooting.foto === "boolean") valor = sujaShooting.foto ? "Sim" : "Não";
+                    if (k === "shooting_data" && sujaShooting.data !== undefined) valor = sujaShooting.data ?? "";
                   }
                   const rotulo = rotuloDaColuna(rotulos, k);
                   return (
@@ -363,12 +370,12 @@ export function PreviaTabela({
                             className="h-7 px-1.5 text-sm"
                             onChange={(e) => onEditarCelula?.(modeloId, chaveGrade, e.target.value.replace(/\D/g, ""))}
                           />
-                        ) : estado.entrada === "data" ? (
+                        ) : estado.entrada === "data" && chaveShooting !== null ? (
                           <DateField
                             value={typeof valor === "string" ? valor.slice(0, 10) : ""}
                             aria-label={`${rotulo} (editar)`}
                             inputClassName="h-7 px-1.5 text-sm"
-                            onChange={(e) => onEditarCelula?.(modeloId, k, e.target.value)}
+                            onChange={(e) => onEditarCelula?.(modeloId, chaveShooting, { ...sujaShooting, data: e.target.value === "" ? null : e.target.value })}
                           />
                         ) : estado.entrada === "simnao" && chaveShooting !== null ? (
                           <button
@@ -380,7 +387,7 @@ export function PreviaTabela({
                               "h-7 w-full rounded-md border px-1.5 text-left text-sm",
                               valor === "Sim" ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground",
                             )}
-                            onClick={() => onEditarCelula?.(modeloId, chaveShooting, valor !== "Sim")}
+                            onClick={() => onEditarCelula?.(modeloId, chaveShooting, { ...sujaShooting, foto: valor !== "Sim" })}
                           >
                             {valor === "Sim" ? "Sim" : "Não"}
                           </button>

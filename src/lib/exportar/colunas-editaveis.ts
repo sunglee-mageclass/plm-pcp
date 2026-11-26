@@ -53,9 +53,10 @@ const ENTRADAS: readonly EditavelExport[] = [
   ed("subcategoria2", "dropdown"),
   ed("colecao", "dropdown"),
   ed("linha", "dropdown"),
-  // Shooting — data escalar do produto (editável) e status Sim/Não POR COR (variante, editável; só na linha de cor com `_cq_id`)
-  ed("data_shooting", "data"),
+  // Shooting POR COR (variante, editável; só na linha de cor com `_cq_id`): status Sim/Não (foto) e data. Gravam pelo canal de shooting
+  // (`shooting_definir`), nunca pelo escalar.
   { key: "shooting_status", escopo: "variante", editavel: true, entrada: "simnao" },
+  { key: "shooting_data", escopo: "variante", editavel: true, entrada: "data" },
 
   // Variante (uma linha por cor/tamanho) — só leitura nesta tela
   ro("cor_base", "variante"),

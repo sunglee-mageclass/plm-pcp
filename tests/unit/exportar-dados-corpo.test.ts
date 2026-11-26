@@ -90,7 +90,7 @@ describe("ExportarDados (corpo)", () => {
     expect(d.querySelectorAll('button[role="checkbox"]').length).toBeGreaterThan(0);
   });
 
-  it("mostra as 52 colunas (27 + 16 de fluxo + 4 de serviço-linha + 2 mestres de grade + tecido/shooting_status/data_shooting) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
+  it("mostra as 52 colunas (27 + 16 de fluxo + 4 de serviço-linha + 2 mestres de grade + tecido/shooting_status/shooting_data) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
     const d = await abrirConfig(await montar());
     const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
     expect(caixas.length).toBe(52 + 2);

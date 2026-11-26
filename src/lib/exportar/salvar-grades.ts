@@ -30,7 +30,7 @@ export type ItemGrade = {
 
 /**
  * Divide `sujas` em três visões (sem mutar): escalar × grade (`gplan__*`) × status do shooting (`shooting__*`). Registro que fica vazio some da visão.
- * ⚠️ `shooting__*` NUNCA pode ir ao escalar: `exportar_salvar_produtos` rejeita chave fora da lista fechada. (`data_shooting` é escalar normal.)
+ * ⚠️ `shooting__*` NUNCA pode ir ao escalar: `exportar_salvar_produtos` rejeita chave fora da lista fechada. (A data de shooting também é por cor: `shooting__*` com valor `{foto?,data?}`; não há data escalar.)
  */
 export function separarSujas(sujas: Map<string, Record<string, unknown>>): {
   escalar: Map<string, Record<string, unknown>>;

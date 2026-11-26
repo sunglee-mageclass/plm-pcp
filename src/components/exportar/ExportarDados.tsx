@@ -36,7 +36,7 @@ import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
-import { agruparTogglesShooting, salvarShooting, lerChaveShooting, ehChaveShootingSuja } from "@/lib/exportar/salvar-shooting";
+import { agruparShootingPorModelo, salvarShooting, ehChaveShootingSuja } from "@/lib/exportar/salvar-shooting";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -319,7 +319,8 @@ function ExportarCorpo({
     mutationFn: async () => {
       const enviados = new Map(sujas); // retrato do que foi mandado (a pessoa pode seguir editando durante o envio)
       // Três canais SEPARADOS: o escalar nunca recebe chave de grade nem `shooting__*` (a RPC de produtos as rejeitaria) e cada outro só recebe as suas.
-      // `data_shooting` é escalar normal (vai no canal escalar); só o STATUS do shooting tem canal próprio (UPDATE direto em controle_qualidade).
+      // Shooting POR COR (status Sim/Não E data, chave `shooting__<cq>__<ordem>` com valor `{foto?,data?}`) vai TODO pelo canal de shooting
+      // (`shooting_definir`); não existe mais data de shooting escalar do produto.
       const { escalar, grade, shooting } = separarSujas(enviados);
       const vazio: ResultadoExport = { salvos: 0, conflito: 0, erro: 0, porLinha: new Map() };
       const itensEscalar = montarItens(escalar, revBaseRef.current);
@@ -332,10 +333,10 @@ function ExportarCorpo({
       const linhasCor = [...coresVistasRef.current.values()].flat();
       const itensGrade = montarItensGrade(grade, revGrade, linhasCor);
       const rg = itensGrade.length > 0 ? await salvarGrades(itensGrade) : vazio;
-      // Shooting: o estado base de cada CQ tocado é LIDO do servidor (não da prévia: variante de grade zerada não aparece no nível 2 mas pode
-      // estar marcada) e os toggles entram por cima. Falha na leitura = não grava aquele CQ. Sem rev (como a tela de Lançamentos).
-      const togglesShooting = agruparTogglesShooting(shooting);
-      const rs = togglesShooting.length > 0 ? await salvarShooting(togglesShooting) : { ...vazio, cqSalvos: new Set<string>() };
+      // Shooting: 1 chamada de `shooting_definir` por MODELO tocado, mandando só as cores/campos tocados; o merge por cor (preserva o que não
+      // foi tocado, inclusive cor fora da prévia) é do SERVIDOR — o cliente não lê estado antes. Sem rev (não mexe em `modelos.rev`).
+      const shootingPorModelo = agruparShootingPorModelo(shooting);
+      const rs = shootingPorModelo.length > 0 ? await salvarShooting(shootingPorModelo) : { ...vazio, modelosSalvos: new Set<string>() };
       return { rp, rg, rs, enviados, r: somarResultados(somarResultados(rp, rg), rs) };
     },
     onSuccess: async ({ rp, rg, rs, r, enviados }) => {
@@ -366,11 +367,11 @@ function ExportarCorpo({
           const salvoGrade = rg.porLinha.get(id)?.status === "salvo";
           const resto = { ...atual };
           for (const k of Object.keys(mandado)) {
-            // Shooting: salvo por CQ (a chave carrega o cq_id). O `rev` não entra (UPDATE direto não mexe em `modelos.rev`).
+            // Shooting: salvo por MODELO (a RPC é por modelo; erro/conflito mantém as chaves). O `rev` não entra.
             const doCanalSalvo = ehChaveGradeSuja(k)
               ? salvoGrade
               : ehChaveShootingSuja(k)
-                ? rs.cqSalvos.has(lerChaveShooting(k)?.cqId ?? "")
+                ? rs.modelosSalvos.has(id)
                 : salvoEscalar;
             if (doCanalSalvo && k in resto && Object.is(resto[k], mandado[k])) delete resto[k];
           }

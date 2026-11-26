@@ -68,10 +68,11 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "custo_real", rotulo: "Custo real (peça)", soVariante: false, grupo: "Custo" },
   { key: "mao_obra_total", rotulo: "Mão de obra total", soVariante: false, grupo: "Custo" },
   // grade por tamanho — campos-MESTRE: não viram coluna; o servidor expande em `gplan__<tam>`/`greal__<tam>` (só produto)
-  // Shooting (Fase 1): `shooting_status` só PREENCHE na linha de cor (o _core cuida disso; níveis 1/3 = null), mas no SELETOR
-  // fica no grupo "Shooting" junto da data (soVariante=false = aparece no grupo, não no bloco de variante). `data_shooting` é escalar.
+  // Shooting POR COR (foto + data): `shooting_status` e `shooting_data` só PREENCHEM na linha de cor (o _core cuida disso; níveis 1/3 = null;
+  // fonte = `controle_qualidade.shooting_variantes`), mas no SELETOR ficam no grupo "Shooting" (soVariante=false = aparece no grupo, não no
+  // bloco de variante). Não existe mais data de shooting escalar do produto.
   { key: "shooting_status", rotulo: "Shooting", soVariante: false, grupo: "Shooting" },
-  { key: "data_shooting", rotulo: "Data de shooting", soVariante: false, grupo: "Shooting" },
+  { key: "shooting_data", rotulo: "Data de shooting", soVariante: false, grupo: "Shooting" },
 
   { key: "grade_qtd_planejada", rotulo: "Quantidade planejada (por tamanho)", soVariante: false, grupo: "Grade" },
   { key: "grade_qtd_real", rotulo: "Quantidade real (por tamanho)", soVariante: false, grupo: "Grade" },

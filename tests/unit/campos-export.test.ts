@@ -9,7 +9,7 @@ import {
 } from "@/lib/integracao/campos-export";
 
 describe("campos-export", () => {
-  it("tem 52 campos: os 20 da Integração (sem foto) + os 7 extras + os 16 de fluxo + os 4 de serviço-linha + os 2 mestres de grade + tecido/shooting_status/data_shooting", () => {
+  it("tem 52 campos: os 20 da Integração (sem foto) + os 7 extras + os 16 de fluxo + os 4 de serviço-linha + os 2 mestres de grade + tecido/shooting_status/shooting_data", () => {
     const keys = CAMPOS_EXPORT.map((c) => c.key);
     expect(keys).toHaveLength(52);
     expect(new Set(keys).size).toBe(52);
@@ -70,13 +70,13 @@ describe("campos-export", () => {
       for (const k of NOVAS) expect(keys).toContain(k);
       // os 16 mantêm a ordem relativa (as 4 colunas de serviço-linha entram logo depois de servicos_total)
       expect(keys.filter((k) => NOVAS.includes(k))).toEqual(NOVAS);
-      expect(keys.slice(-15, -4)).toEqual(NOVAS.slice(-11)); // depois vêm shooting_status/data_shooting e os 2 mestres de grade
+      expect(keys.slice(-15, -4)).toEqual(NOVAS.slice(-11)); // depois vêm shooting_status/shooting_data e os 2 mestres de grade
       for (const k of NOVAS) expect(CAMPO_EXPORT_BY_KEY.get(k)!.soVariante).toBe(false);
     });
 
     it("anti-drift front x SQL: as 16 chaves de fluxo + as 4 de serviço-linha estão no v_catalogo da migration mais recente", () => {
       const sql = readFileSync(
-        resolve(__dirname, "../../supabase/migrations/20261216130000_exportar_tecido_shooting.sql"),
+        resolve(__dirname, "../../supabase/migrations/20261216170000_export_shooting_por_cor.sql"),
         "utf8",
       );
       const m = sql.match(/v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);

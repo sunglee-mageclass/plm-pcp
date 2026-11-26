@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Exportar dados › Tecido + Shooting (Task 4): render de data_shooting (DateField), shooting_status (toggle por cor com CQ) e tecido (texto).
+// Exportar dados › Tecido + Shooting (Task 4): render de shooting_data (DateField POR COR), shooting_status (toggle por cor com CQ) e tecido (texto).
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -24,11 +24,11 @@ function montar(extra: Record<string, unknown>, linhas: Record<string, unknown>[
   act(() => {
     root!.render(
       createElement(PreviaTabela, {
-        colunas: ["tecido", "data_shooting", "shooting_status"],
+        colunas: ["tecido", "shooting_data", "shooting_status"],
         linhas,
         rotulos: new Map([
           ["tecido", "Tecido"],
-          ["data_shooting", "Data do shooting"],
+          ["shooting_data", "Data do shooting"],
           ["shooting_status", "Shooting"],
         ]),
         setOrdem: () => {},
@@ -47,7 +47,7 @@ afterEach(desmontar);
 
 const linhaCor = (extra: Record<string, unknown> = {}) => ({
   tecido: "Viscose Lisa",
-  data_shooting: "2026-12-05",
+  shooting_data: "2026-12-05",
   shooting_status: "Não",
   _modelo_id: "m1",
   _origem: "interno",
@@ -72,18 +72,18 @@ describe("PreviaTabela — Tecido / Shooting", () => {
     expect(toggle!.textContent).toBe("Não");
     expect(toggle!.getAttribute("aria-checked")).toBe("false");
     act(() => toggle!.click());
-    expect(onEditarCelula).toHaveBeenCalledWith("m1", "shooting__cq9__2", true);
+    expect(onEditarCelula).toHaveBeenCalledWith("m1", "shooting__cq9__2", { foto: true });
   });
 
-  it("valor sujo (booleano) substitui o da linha; o toggle inverte de volta para false", () => {
+  it("valor sujo ({foto}) substitui o da linha; o toggle inverte de volta para false e PRESERVA a data já tocada na mesma cor", () => {
     const onEditarCelula = vi.fn();
-    const sujas = new Map([["m1", { shooting__cq9__2: true }]]);
+    const sujas = new Map([["m1", { shooting__cq9__2: { foto: true, data: "2027-02-01" } }]]);
     const h = montar({ editavel: true, onEditarCelula, sujas }, [linhaCor()]);
     const toggle = h.querySelector<HTMLButtonElement>('button[role="switch"]')!;
     expect(toggle.textContent).toBe("Sim");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     act(() => toggle.click());
-    expect(onEditarCelula).toHaveBeenCalledWith("m1", "shooting__cq9__2", false);
+    expect(onEditarCelula).toHaveBeenCalledWith("m1", "shooting__cq9__2", { foto: false, data: "2027-02-01" });
   });
 
   it("RF5: cor SEM _cq_id → status é texto só-leitura, sem toggle", () => {
@@ -101,7 +101,7 @@ describe("PreviaTabela — Tecido / Shooting", () => {
     expect(h.querySelectorAll("tbody td")[2].textContent).toBe("Não");
   });
 
-  it("Visão Geral: data_shooting vira DateField (dd/mm/aaaa); digitar data completa chama onEditarCelula com ISO", () => {
+  it("Visão Geral, cor com _cq_id: shooting_data vira DateField (dd/mm/aaaa); digitar data completa grava {data} na MESMA chave shooting__<cq>__<ordem>", () => {
     const onEditarCelula = vi.fn();
     const h = montar({ editavel: true, onEditarCelula }, [linhaCor()]);
     const input = h.querySelector<HTMLInputElement>('input[aria-label="Data do shooting (editar)"]');
@@ -112,7 +112,33 @@ describe("PreviaTabela — Tecido / Shooting", () => {
       setter.call(input!, "10/01/2027");
       input!.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(onEditarCelula).toHaveBeenCalledWith("m1", "data_shooting", "2027-01-10");
+    expect(onEditarCelula).toHaveBeenCalledWith("m1", "shooting__cq9__2", { data: "2027-01-10" });
+  });
+
+  it("data suja ({data}) substitui o valor da linha e a edição da data PRESERVA o foto já tocado", () => {
+    const onEditarCelula = vi.fn();
+    const sujas = new Map([["m1", { shooting__cq9__2: { foto: true, data: "2027-03-04" } }]]);
+    const h = montar({ editavel: true, onEditarCelula, sujas }, [linhaCor()]);
+    const input = h.querySelector<HTMLInputElement>('input[aria-label="Data do shooting (editar)"]')!;
+    expect(input.value).toBe("04/03/2027");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(input, "10/01/2027");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(onEditarCelula).toHaveBeenCalledWith("m1", "shooting__cq9__2", { foto: true, data: "2027-01-10" });
+  });
+
+  it("RF5: cor SEM _cq_id (ou linha de produto) → shooting_data é texto dd/mm/aaaa só-leitura, sem DateField", () => {
+    const onEditarCelula = vi.fn();
+    const h = montar({ editavel: true, onEditarCelula }, [linhaCor({ _cq_id: null })]);
+    expect(h.querySelector('input[aria-label="Data do shooting (editar)"]')).toBeNull();
+    expect(h.querySelectorAll("tbody td")[1].textContent).toBe("05/12/2026");
+    desmontar();
+    const { _cq_id: _a, _variante_ordem: _b, ...semCq } = linhaCor();
+    const h2 = montar({ editavel: true, onEditarCelula }, [semCq]);
+    expect(h2.querySelectorAll("input").length).toBe(0);
+    expect(h2.querySelectorAll("tbody td")[1].textContent).toBe("05/12/2026");
   });
 
   it("Export (editavel=false): data e status viram texto, sem input nem toggle", () => {
