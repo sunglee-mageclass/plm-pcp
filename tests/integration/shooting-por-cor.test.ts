@@ -4,7 +4,7 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { readFileSync } from "node:fs";
-import { withTx, um, semJwt, USER_TESTE, ehBancoLocal } from "./db";
+import { withTx, um, semJwt, comoUsuario, USER_TESTE, ehBancoLocal } from "./db";
 import { ROOT, T } from "./integracao-helpers";
 
 const MIG = "supabase/migrations/20261216150000_shooting_variantes.sql";
@@ -207,6 +207,199 @@ describe.skipIf(!ehBancoLocal())("shooting por cor — coluna + backfill + sincr
         await c.query(backfill); // reaplicar
         expect([await estado(c, a), await estado(c, b), await estado(c, v)]).toEqual(snap);
       });
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Task 2 (BANCO): RPC shooting_definir(_modelo_id, _por_variante) - escrita de foto+data por cor, gate Planejamento OU Lancamentos.
+// ---------------------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!ehBancoLocal())("shooting_definir — foto+data por cor (RPC DEFINER)", () => {
+  const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979"; // outra loja
+  const U_PLAN = "5e9a0054-0000-4000-8000-0000000000e1";   // so criacao_planejamento
+  const U_NADA = "5e9a0054-0000-4000-8000-0000000000e2";   // nenhuma das duas paginas
+  const U_LANC = "5e9a0054-0000-4000-8000-0000000000e3";   // so producao_lancamentos
+  const DEF = "select public.shooting_definir($1, $2::jsonb) as j";
+
+  async function modeloComCq(c: Client, sv?: unknown, tenant: string = T): Promise<{ modelo: string; cq: string }> {
+    return semJwt(c, async () => {
+      const s = Math.random().toString(36).slice(2, 8);
+      const modelo = (await um<{ id: string }>(c,
+        `insert into public.modelos (tenant_id, nome, ref, origem) values ($1, $2, $3, 'interno') returning id`,
+        [tenant, `ZZ Shoot ${s}`, `SHT${s}`])).id;
+      const cad = (await um<{ id: string }>(c, "insert into cad (tenant_id, modelo_id) values ($1, $2) returning id", [tenant, modelo])).id;
+      const cq = (await um<{ id: string }>(c,
+        `insert into controle_qualidade (cad_id, tenant_id, shooting_variantes) values ($1, $2, $3::jsonb) returning id`,
+        [cad, tenant, JSON.stringify(sv ?? {})])).id;
+      return { modelo, cq };
+    });
+  }
+  async function estado(c: Client, cq: string): Promise<{ fv: any; sv: any }> {
+    return um(c, "select fotografado_variantes as fv, shooting_variantes as sv from controle_qualidade where id = $1", [cq]);
+  }
+  const def = async (c: Client, modelo: string, pv: unknown): Promise<any> =>
+    (await um<{ j: any }>(c, DEF, [modelo, JSON.stringify(pv)])).j;
+  async function tenta(c: Client, modelo: string, pv: unknown): Promise<string> {
+    await c.query("SAVEPOINT tenta_def");
+    try {
+      await c.query(DEF, [modelo, JSON.stringify(pv)]);
+      await c.query("RELEASE SAVEPOINT tenta_def");
+      return "ok";
+    } catch (e: any) {
+      await c.query("ROLLBACK TO SAVEPOINT tenta_def");
+      await c.query("RELEASE SAVEPOINT tenta_def");
+      return `${e.code} ${e.message}`;
+    }
+  }
+  async function semeiaUsuario(c: Client, id: string, paginas: string[]): Promise<void> {
+    await semJwt(c, async () => {
+      await c.query(`INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [id, `${id}@teste`]);
+      await c.query(
+        `INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, 'Shooting RPC', 'user')
+         ON CONFLICT (id) DO UPDATE SET tenant_id = excluded.tenant_id, role = 'user'`, [id, T, `${id}@teste`]);
+      await c.query(`DELETE FROM public.user_permissions WHERE user_id = $1`, [id]);
+      for (const p of paginas) {
+        await c.query(
+          `INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`,
+          [id, T, p]);
+      }
+    });
+  }
+
+  it("grava foto+data da cor 2 e PRESERVA a cor 1 (merge); fotografado_variantes sincronizada pelo gatilho", async () => {
+    await withTx(async (c) => {
+      const { modelo, cq } = await modeloComCq(c, { "1": { foto: true } });
+      await comoUsuario(c, USER_TESTE);
+      const r = await def(c, modelo, { "2": { foto: true, data: "2026-12-05" } });
+      expect(r.status).toBe("ok");
+      const e = await estado(c, cq);
+      expect(e.sv).toEqual({ "1": { foto: true }, "2": { foto: true, data: "2026-12-05" } });
+      expect(e.fv).toEqual({ "1": true, "2": true });
+      expect(r.shooting_variantes).toEqual(e.sv);
+    });
+  });
+
+  it("merge por campo: so a data de uma cor mantem a foto; so foto mantem a data; data null/'' limpa so a data", async () => {
+    await withTx(async (c) => {
+      const { modelo, cq } = await modeloComCq(c, { "1": { foto: true }, "2": { foto: true, data: "2026-12-05" } });
+      await comoUsuario(c, USER_TESTE);
+      expect((await def(c, modelo, { "1": { data: "2026-12-01" } })).status).toBe("ok");
+      expect((await estado(c, cq)).sv).toEqual({ "1": { foto: true, data: "2026-12-01" }, "2": { foto: true, data: "2026-12-05" } });
+      // so foto: data da cor 2 preservada (foto false + data FICA)
+      expect((await def(c, modelo, { "2": { foto: false } })).status).toBe("ok");
+      let e = await estado(c, cq);
+      expect(e.sv).toEqual({ "1": { foto: true, data: "2026-12-01" }, "2": { foto: false, data: "2026-12-05" } });
+      expect(e.fv).toEqual({ "1": true });
+      // limpar a data da cor 2 (foto ja false) => ordem removida
+      expect((await def(c, modelo, { "2": { data: null } })).status).toBe("ok");
+      e = await estado(c, cq);
+      expect(e.sv).toEqual({ "1": { foto: true, data: "2026-12-01" } });
+      // '' tambem limpa; foto fica
+      expect((await def(c, modelo, { "1": { data: "" } })).status).toBe("ok");
+      expect((await estado(c, cq)).sv).toEqual({ "1": { foto: true } });
+    });
+  });
+
+  it("desmarcar foto: sem data a ordem some; com data fica {foto:false,data}", async () => {
+    await withTx(async (c) => {
+      const { modelo, cq } = await modeloComCq(c, { "1": { foto: true }, "2": { foto: true, data: "2026-12-05" } });
+      await comoUsuario(c, USER_TESTE);
+      const r = await def(c, modelo, { "1": { foto: false }, "2": { foto: false } });
+      expect(r.status).toBe("ok");
+      const e = await estado(c, cq);
+      expect(e.sv).toEqual({ "2": { foto: false, data: "2026-12-05" } });
+      expect(e.fv).toEqual({});
+    });
+  });
+
+  it("sem CQ (modelo sem cad, e cad sem CQ) = erro sem_cq e NAO cria CQ", async () => {
+    await withTx(async (c) => {
+      const { modelo, cad } = await semJwt(c, async () => {
+        const s = Math.random().toString(36).slice(2, 8);
+        const m = (await um<{ id: string }>(c,
+          `insert into public.modelos (tenant_id, nome, ref, origem) values ($1, $2, $3, 'interno') returning id`, [T, `ZZ Sem ${s}`, `SEM${s}`])).id;
+        const d = (await um<{ id: string }>(c, "insert into cad (tenant_id, modelo_id) values ($1, $2) returning id", [T, m])).id;
+        return { modelo: m, cad: d };
+      });
+      await comoUsuario(c, USER_TESTE);
+      expect(await def(c, modelo, { "1": { foto: true } })).toEqual({ status: "erro", motivo: "sem_cq" });
+      const outro = await semJwt(c, async () => (await um<{ id: string }>(c,
+        `insert into public.modelos (tenant_id, nome, ref, origem) values ($1, 'ZZ Sem cad', $2, 'interno') returning id`,
+        [T, `SCD${Math.random().toString(36).slice(2, 7)}`])).id);
+      expect(await def(c, outro, { "1": { foto: true } })).toEqual({ status: "erro", motivo: "sem_cq" });
+      const n = await um<{ n: string }>(c, "select count(*)::text as n from controle_qualidade where cad_id = $1", [cad]);
+      expect(n.n).toBe("0");
+    });
+  });
+
+  it("multi-tenant: modelo de OUTRA loja (e id inexistente) = nao_encontrado_nesta_loja; nada grava na outra loja", async () => {
+    await withTx(async (c) => {
+      const o = await modeloComCq(c, { "1": { foto: true } }, AVE_RARA);
+      await comoUsuario(c, USER_TESTE); // usuario da Loja Teste
+      expect(await def(c, o.modelo, { "2": { foto: true } })).toEqual({ status: "erro", motivo: "nao_encontrado_nesta_loja" });
+      expect((await estado(c, o.cq)).sv).toEqual({ "1": { foto: true } });
+      expect(await def(c, "00000000-0000-4000-8000-000000000001", { "2": { foto: true } }))
+        .toEqual({ status: "erro", motivo: "nao_encontrado_nesta_loja" });
+    });
+  });
+
+  it("data invalida (32/13, 2026-02-31, formato BR) = erro data_invalida e NADA grava (nem as outras cores do mesmo envio)", async () => {
+    await withTx(async (c) => {
+      const { modelo, cq } = await modeloComCq(c, { "1": { foto: true } });
+      await comoUsuario(c, USER_TESTE);
+      for (const ruim of ["32/13", "2026-02-31", "05/12/2026", "2026-13-01", "abc"]) {
+        const r = await def(c, modelo, { "2": { foto: true, data: "2026-12-05" }, "3": { data: ruim } });
+        expect(r).toEqual({ status: "erro", motivo: "data_invalida" });
+        expect((await estado(c, cq)).sv).toEqual({ "1": { foto: true } });
+      }
+    });
+  });
+
+  it("estrutura invalida (nao objeto, ordem nao numerica/0, foto nao boolean, data numero) = por_variante_invalido; payload vazio = ok sem mudar", async () => {
+    await withTx(async (c) => {
+      const { modelo, cq } = await modeloComCq(c, { "1": { foto: true } });
+      await comoUsuario(c, USER_TESTE);
+      for (const ruim of [[], "x", { a: { foto: true } }, { "0": { foto: true } }, { "1": "x" }, { "1": { foto: "sim" } }, { "1": { data: 20261205 } }]) {
+        expect(await def(c, modelo, ruim)).toEqual({ status: "erro", motivo: "por_variante_invalido" });
+      }
+      expect((await estado(c, cq)).sv).toEqual({ "1": { foto: true } });
+      const vazio = await def(c, modelo, {});
+      expect(vazio.status).toBe("ok");
+      expect((await estado(c, cq)).sv).toEqual({ "1": { foto: true } });
+    });
+  });
+
+  it("GATE: so criacao_planejamento passa; so producao_lancamentos passa; nenhuma das duas = 42501 sem_permissao_pagina e nada grava", async () => {
+    await withTx(async (c) => {
+      const { modelo, cq } = await modeloComCq(c, { "1": { foto: true } });
+      await semeiaUsuario(c, U_PLAN, ["criacao_planejamento"]);
+      await semeiaUsuario(c, U_LANC, ["producao_lancamentos"]);
+      await semeiaUsuario(c, U_NADA, ["criacao_desenvolvimento"]);
+
+      await comoUsuario(c, U_PLAN);
+      expect((await def(c, modelo, { "2": { foto: true, data: "2026-12-05" } })).status).toBe("ok");
+      expect((await estado(c, cq)).sv).toEqual({ "1": { foto: true }, "2": { foto: true, data: "2026-12-05" } });
+
+      await comoUsuario(c, U_LANC);
+      expect((await def(c, modelo, { "3": { foto: true } })).status).toBe("ok");
+      expect((await estado(c, cq)).sv["3"]).toEqual({ foto: true });
+
+      await comoUsuario(c, U_NADA);
+      const antes = await estado(c, cq);
+      expect(await tenta(c, modelo, { "4": { foto: true } })).toBe("42501 sem_permissao_pagina: criacao_planejamento|producao_lancamentos");
+      expect(await estado(c, cq)).toEqual(antes);
+    });
+  });
+
+  it("a funcao: SECURITY DEFINER, sem EXECUTE p/ anon/PUBLIC, authenticated e service_role executam", async () => {
+    await withTx(async (c) => {
+      const x = await um<{ a: boolean; p: boolean; au: boolean; sr: boolean; d: boolean }>(c,
+        `select has_function_privilege('anon','public.shooting_definir(uuid,jsonb)','EXECUTE') as a,
+                has_function_privilege('public','public.shooting_definir(uuid,jsonb)','EXECUTE') as p,
+                has_function_privilege('authenticated','public.shooting_definir(uuid,jsonb)','EXECUTE') as au,
+                has_function_privilege('service_role','public.shooting_definir(uuid,jsonb)','EXECUTE') as sr,
+                (select prosecdef from pg_proc where oid = 'public.shooting_definir(uuid,jsonb)'::regprocedure) as d`);
+      expect(x).toEqual({ a: false, p: false, au: true, sr: true, d: true });
     });
   });
 });
