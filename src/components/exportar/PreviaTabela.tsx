@@ -26,6 +26,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/shared/MoneyInput";
+import { DateField } from "@/components/shared/DateField";
 import { valueToMasked } from "@/lib/money-mask";
 import {
   EDITAVEL_BY_KEY,
@@ -99,11 +100,28 @@ function ehColunaMoeda(key: string): boolean {
   return EDITAVEL_BY_KEY.get(key)?.entrada === "money";
 }
 
+/** ISO `yyyy-MM-dd` (ou timestamp ISO) → "dd/mm/aaaa"; valor que não é ISO volta como veio. */
+export function isoParaBr(v: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : v;
+}
+
+/**
+ * Chave de `sujas` do status de shooting (Sim/Não por cor): carrega o CQ onde gravar e a variante (Ruling R1).
+ * A Task 5 parseia esta chave e faz o update em `controle_qualidade`; o valor guardado é booleano.
+ */
+export const PREFIXO_SHOOTING_SUJA = "shooting__";
+export function chaveShootingSuja(cqId: unknown, varianteOrdem: unknown): string {
+  return `${PREFIXO_SHOOTING_SUJA}${String(cqId)}__${String(varianteOrdem)}`;
+}
+
 /**
  * Texto da célula só-leitura. Na Visão Geral (`moedaVirgula`), coluna monetária vira "1.234,56" pt-BR
  * (o sistema usa vírgula). No Exportar dados é `texto` cru (ponto; o arquivo vai para o Excel).
  */
 function exibirCelula(key: string, valor: unknown, moedaVirgula: boolean): string {
+  // Data (entrada "data", ex. data_shooting): o servidor manda ISO yyyy-MM-dd; só-leitura/Export mostram dd/mm/aaaa.
+  if (EDITAVEL_BY_KEY.get(key)?.entrada === "data" && typeof valor === "string") return isoParaBr(valor);
   if (moedaVirgula && ehColunaMoeda(key) && valor !== null && valor !== undefined && valor !== "") {
     return valueToMasked(valor as number | string, 2, true);
   }
@@ -291,14 +309,24 @@ export function PreviaTabela({
                   // Edição inline: só com `editavel` e linha de produto (tem `_modelo_id`); senão o render é o de sempre.
                   const modeloId = editavel && l._modelo_id != null ? String(l._modelo_id) : null;
                   // Grade planejada só é editável na linha de COR (tem `_variante_ordem`); linha sem variante (ex. nível 1) = texto (B1).
-                  const estado: EstadoCelula =
+                  const estadoBase: EstadoCelula =
                     modeloId === null || (ehColunaGradePlan(k) && l._variante_ordem == null)
                       ? { tipo: "leitura" }
                       : estadoCelula(k, String(l._origem ?? ""), String(l._integracao_estado ?? ""), podeEditarPrecoVarejo, podeEditarPrecoAtacado);
                   // Grade: a coluna é `gplan__<tam>`, mas em `sujas` a chave carrega a variante (`gplan__<variante_ordem>__<tam>`).
-                  const tamGrade = estado.tipo === "editavel" && estado.entrada === "grade" ? tamanhoDaColunaGrade(k) : null;
+                  const tamGrade = estadoBase.tipo === "editavel" && estadoBase.entrada === "grade" ? tamanhoDaColunaGrade(k) : null;
                   const chaveGrade = tamGrade !== null ? chaveGradeSuja(l._variante_ordem, tamGrade) : null;
-                  const valor = modeloId !== null ? (sujas?.get(modeloId)?.[chaveGrade ?? k] ?? l[k]) : l[k];
+                  // Shooting (status Sim/Não por cor): só editável na linha de COR que tem CQ (`_cq_id`) e variante; sem CQ não há onde gravar (RF5).
+                  const ehShooting = k === "shooting_status";
+                  const chaveShooting =
+                    ehShooting && l._cq_id != null && l._variante_ordem != null ? chaveShootingSuja(l._cq_id, l._variante_ordem) : null;
+                  const estado: EstadoCelula =
+                    ehShooting && estadoBase.tipo === "editavel" && chaveShooting === null ? { tipo: "leitura" } : estadoBase;
+                  let valor: unknown = modeloId !== null ? (sujas?.get(modeloId)?.[chaveGrade ?? k] ?? l[k]) : l[k];
+                  if (chaveShooting !== null && modeloId !== null) {
+                    const suja = sujas?.get(modeloId)?.[chaveShooting];
+                    if (typeof suja === "boolean") valor = suja ? "Sim" : "Não";
+                  }
                   const rotulo = rotuloDaColuna(rotulos, k);
                   return (
                     <td
@@ -335,6 +363,27 @@ export function PreviaTabela({
                             className="h-7 px-1.5 text-sm"
                             onChange={(e) => onEditarCelula?.(modeloId, chaveGrade, e.target.value.replace(/\D/g, ""))}
                           />
+                        ) : estado.entrada === "data" ? (
+                          <DateField
+                            value={typeof valor === "string" ? valor.slice(0, 10) : ""}
+                            aria-label={`${rotulo} (editar)`}
+                            inputClassName="h-7 px-1.5 text-sm"
+                            onChange={(e) => onEditarCelula?.(modeloId, k, e.target.value)}
+                          />
+                        ) : estado.entrada === "simnao" && chaveShooting !== null ? (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={valor === "Sim"}
+                            aria-label={`${rotulo} (alternar)`}
+                            className={cn(
+                              "h-7 w-full rounded-md border px-1.5 text-left text-sm",
+                              valor === "Sim" ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground",
+                            )}
+                            onClick={() => onEditarCelula?.(modeloId, chaveShooting, valor !== "Sim")}
+                          >
+                            {valor === "Sim" ? "Sim" : "Não"}
+                          </button>
                         ) : estado.entrada === "money" ? (
                           <MoneyInput
                             value={valor as number | string | null | undefined}
