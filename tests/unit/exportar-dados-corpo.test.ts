@@ -48,6 +48,14 @@ async function montar() {
 const botaoBaixar = (c: HTMLElement) =>
   Array.from(c.querySelectorAll("button")).find((b) => /baixar/i.test(b.textContent ?? "")) as HTMLButtonElement | undefined;
 
+// Os seletores (tipo, recorte, colunas, níveis) moram no Dialog "Configurar" (portal no body): abre e devolve o body (prévia + Dialog).
+async function abrirConfig(c: HTMLElement): Promise<HTMLElement> {
+  const b = Array.from(c.querySelectorAll("button")).find((x) => /configurar/i.test(x.textContent ?? "")) as HTMLButtonElement;
+  await act(async () => { b.click(); });
+  for (let i = 0; i < 2; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  return document.body;
+}
+
 afterEach(() => {
   for (const m of montados.splice(0)) { act(() => m.unmount()); m.el.remove(); }
 });
@@ -72,10 +80,21 @@ describe("ExportarDados (corpo)", () => {
     expect(rpc.mock.calls.some((a) => a[0] === "exportar_produtos")).toBe(false);
   });
 
-  it("mostra as 49 colunas (27 + 16 de fluxo + 4 de serviço-linha + 2 mestres de grade) e os 3 níveis, todos desmarcados", async () => {
+  it("os seletores só existem DENTRO do Dialog 'Configurar' (fechado = só a prévia e a barra)", async () => {
     const c = await montar();
-    const caixas = Array.from(c.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
-    expect(caixas.length).toBe(49 + 3);
+    expect(document.body.querySelectorAll('button[role="checkbox"]').length).toBe(0);
+    expect(document.body.querySelector("#exportar-colecao")).toBeNull();
+    expect(Array.from(c.querySelectorAll("button")).some((x) => /configurar/i.test(x.textContent ?? ""))).toBe(true);
+    const d = await abrirConfig(c);
+    expect(d.querySelector("#exportar-colecao")).toBeTruthy();
+    expect(d.querySelectorAll('button[role="checkbox"]').length).toBeGreaterThan(0);
+  });
+
+  it("mostra as 49 colunas (27 + 16 de fluxo + 4 de serviço-linha + 2 mestres de grade) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
+    const d = await abrirConfig(await montar());
+    const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
+    expect(caixas.length).toBe(49 + 2);
+    expect(d.textContent).not.toContain("Até tamanho");
     expect(caixas.every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
   });
 
@@ -95,20 +114,38 @@ describe("ExportarDados (corpo)", () => {
   };
 
   it("prefs salvas: prévia usa o menor nível marcado, ignora coluna inválida e pede 50 produtos", async () => {
-    semear("Verão", ["nome", "coluna_que_nao_existe", "tamanho"], ["3", "1"]);
+    semear("Verão", ["nome", "coluna_que_nao_existe", "cor_base"], ["2", "1"]);
     respostas({
-      colunas: ["nome", "tamanho"],
+      colunas: ["nome", "cor_base"],
       total: 57,
-      niveis: { "1": [{ nome: "Vestido A", tamanho: null }], "3": [{ nome: "Vestido A", tamanho: "M" }] },
+      niveis: { "1": [{ nome: "Vestido A", cor_base: null }], "2": [{ nome: "Vestido A", cor_base: "Preto" }] },
     });
     const c = await montar();
     const chamada = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
-    expect(chamada?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome", "tamanho"], _niveis: ["1", "3"], _limite: 50, _offset: 0 });
+    expect(chamada?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome", "cor_base"], _niveis: ["1", "2"], _limite: 50, _offset: 0 });
     expect(c.textContent).toContain("Mostrando 50 produtos de 57");
     expect(c.textContent).toContain("SKU"); // o menor nível (1)
     expect(c.textContent).toContain("Vestido A");
-    expect(c.querySelectorAll("tbody tr").length).toBe(1); // linhas do nível 1, não as do 3
+    expect(c.querySelectorAll("tbody tr").length).toBe(1); // linhas do nível 1, não as do 2
     expect(botaoBaixar(c)?.disabled).toBe(false);
+  });
+
+  it("nível '3' (Até tamanho) salvo na pref de antes é ignorado: some sozinho; só os níveis do driver valem", async () => {
+    semear("Verão", ["nome"], ["3", "1"]);
+    respostas({ colunas: ["nome"], total: 1, niveis: { "1": [{ nome: "Vestido A" }] } });
+    const c = await montar();
+    const chamada = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
+    expect(chamada?.[1]).toMatchObject({ _niveis: ["1"] });
+    expect(c.textContent).toContain("Vestido A");
+  });
+
+  it("nível '3' órfão SOZINHO na pref: nenhum nível válido -> pede para marcar um nível e não consulta", async () => {
+    semear("Verão", ["nome"], ["3"]);
+    respostas({ colunas: ["nome"], total: 1, niveis: { "1": [{ nome: "x" }] } });
+    const c = await montar();
+    expect(rpc.mock.calls.some((a) => a[0] === "exportar_produtos")).toBe(false);
+    expect(c.textContent).toContain("Marque ao menos um nível");
+    expect(botaoBaixar(c)?.disabled).toBe(true);
   });
 
   it("recorte sem produtos: mostra 'Nenhum produto neste recorte.'", async () => {
@@ -149,7 +186,7 @@ describe("ExportarDados (corpo)", () => {
     expect(previa?.[1]).toEqual({ _colecao: null, _subcolecao: null, _campos: ["nome"], _niveis: ["1"], _limite: 50, _offset: 0 });
     expect(rpc.mock.calls.some((a) => a[0] === "exportar_subcolecoes")).toBe(false); // subcoleção é POR coleção
     expect(c.textContent).toContain("Mostrando 50 produtos de 321");
-    const sub = c.querySelector("#exportar-subcolecao") as HTMLButtonElement;
+    const sub = (await abrirConfig(c)).querySelector("#exportar-subcolecao") as HTMLButtonElement;
     expect(sub.disabled).toBe(true);
     expect(botaoBaixar(c)?.disabled).toBe(false);
     rpc.mockClear();
@@ -169,11 +206,11 @@ describe("ExportarDados (corpo)", () => {
   });
   // ---- Seletor de TIPO (Task 4): produto é o padrão e o corpo do produto é o de sempre ----
   it("seletor de tipo: sem pref = Produto (corpo do produto montado, mesmas prefs)", async () => {
-    const c = await montar();
-    const tipo = c.querySelector("#exportar-tipo") as HTMLButtonElement;
+    const d = await abrirConfig(await montar());
+    const tipo = d.querySelector("#exportar-tipo") as HTMLButtonElement;
     expect(tipo).toBeTruthy();
     expect(tipo.textContent).toContain("Produto");
-    expect(c.querySelector("#exportar-colecao")).toBeTruthy();
+    expect(d.querySelector("#exportar-colecao")).toBeTruthy();
   });
 
   // ---- Drivers tecido / aviamento / insumo (Task 5): filtro do tipo, RPC do tipo, prefs por tipo ----
@@ -192,13 +229,14 @@ describe("ExportarDados (corpo)", () => {
     prefTipo("tecido", "niveis", ["1"]);
     respostaTipo("exportar_tecidos", { colunas: ["nome"], total: 5, niveis: { "1": [{ nome: "x" }] } });
     const c = await montar();
-    expect(c.querySelector("#exportar-colecao")).toBeNull();
-    expect(c.querySelector("#exportar-tecido-categoria")).toBeTruthy();
-    expect(c.textContent).toContain("Escolha uma categoria");
-    expect(c.textContent).toContain("1. Cabeçalho");
-    expect(c.textContent).toContain("2. Até variante");
-    expect(c.textContent).toContain("vazios no cabeçalho");
-    expect(c.textContent).not.toContain("SKU");
+    expect(c.textContent).toContain("Escolha uma categoria"); // aviso da prévia (fora do Dialog)
+    const d = await abrirConfig(c);
+    expect(d.querySelector("#exportar-colecao")).toBeNull();
+    expect(d.querySelector("#exportar-tecido-categoria")).toBeTruthy();
+    expect(d.textContent).toContain("1. Cabeçalho");
+    expect(d.textContent).toContain("2. Até variante");
+    expect(d.textContent).toContain("vazios no cabeçalho");
+    expect(d.textContent).not.toContain("SKU");
     expect(chamadasExport()).toHaveLength(0);
     expect(botaoBaixar(c)?.disabled).toBe(true);
   });
@@ -254,8 +292,9 @@ describe("ExportarDados (corpo)", () => {
     prefTipo("aviamento", "niveis", ["1"]);
     respostaTipo("exportar_aviamentos", { colunas: ["nome"], total: 2, niveis: { "1": [{ nome: "Botão" }] } });
     const c = await montar();
-    expect(c.querySelector("#exportar-aviamento-categoria")).toBeTruthy();
-    expect(c.querySelector("#exportar-aviamento-material")).toBeTruthy();
+    const d = await abrirConfig(c);
+    expect(d.querySelector("#exportar-aviamento-categoria")).toBeTruthy();
+    expect(d.querySelector("#exportar-aviamento-material")).toBeTruthy();
     expect(chamadasExport()[0][0]).toBe("exportar_aviamentos");
     expect(chamadasExport()[0][1]).toEqual({ _categoria: null, _material: "m1", _campos: ["nome"], _niveis: ["1"], _limite: 50 });
     expect(c.textContent).toContain("Mostrando 2 aviamentos de 2");
@@ -284,8 +323,9 @@ describe("ExportarDados (corpo)", () => {
     prefTipo("insumo", "niveis", ["1", "2"]);
     respostaTipo("exportar_insumos", { colunas: ["nome", "cor"], total: 3, niveis: { "1": [{ nome: "Etiq A" }], "2": [] } });
     const c = await montar();
-    expect(c.querySelector("#exportar-insumo-tipo")).toBeTruthy();
-    expect(c.textContent).toContain("2. Até variante (cor × tamanho)");
+    const d = await abrirConfig(c);
+    expect(d.querySelector("#exportar-insumo-tipo")).toBeTruthy();
+    expect(d.textContent).toContain("2. Até variante (cor × tamanho)");
     expect(chamadasExport()[0][0]).toBe("exportar_insumos");
     expect(chamadasExport()[0][1]).toEqual({ _tipo_insumo: "t9", _campos: ["nome", "cor"], _niveis: ["1", "2"], _limite: 50 });
     expect(c.textContent).toContain("Mostrando 3 insumos de 3");
@@ -294,15 +334,16 @@ describe("ExportarDados (corpo)", () => {
   it("prefs por tipo não se misturam: colunas do tecido não aparecem marcadas no produto e vice-versa", async () => {
     prefTipo("tecido", "colunas", ["nome"]);
     prefTipo("tecido", "niveis", ["1"]);
-    const c = await montar(); // tipo = produto (padrão)
-    const caixas = Array.from(c.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
+    const d = await abrirConfig(await montar()); // tipo = produto (padrão)
+    const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
+    expect(caixas.length).toBeGreaterThan(0);
     expect(caixas.every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
   });
 
   it("tipo desconhecido salvo cai em Produto (nenhum tipo fica sem driver)", async () => {
     escolherTipo("xyz");
     const c = await montar();
-    expect(c.querySelector("#exportar-colecao")).toBeTruthy();
+    expect((await abrirConfig(c)).querySelector("#exportar-colecao")).toBeTruthy();
     expect(c.textContent).not.toContain("ainda não está disponível");
   });
 });

@@ -1,19 +1,23 @@
 // Exportar dados — escolhe o TIPO (produto/tecido/aviamento/insumo), o recorte do tipo, as colunas e os níveis, mostra uma PRÉVIA
-// (20 itens) e baixa o arquivo (CSV com 1 nível; Excel com 2-3 níveis, 1 aba por nível).
+// (20 itens) e baixa o arquivo (CSV com 1 nível; Excel com 2+ níveis, 1 aba por nível).
 //
+// - Layout (ajuste pós-prévia 26/nov): a PRÉVIA fica no topo; tipo + recorte + colunas + níveis moram num Dialog "Configurar" (botão ao lado
+//   da prévia). Os seletores já gravam em prefs/estado que disparam o refetch — fechar o Dialog não precisa "aplicar" nada. Os AVISOS
+//   (serviço sem nível SKU, grade sem nível Cor, mistura resumo×serviço) ficam FORA do Dialog, junto da tabela. Baixar/Salvar também.
 // - Esta tela só tem o que é COMUM a todo tipo: seletor de TIPO, colunas (catálogo do tipo), níveis, prévia do menor nível e Baixar.
 //   O RECORTE (filtros) e a RPC de cada tipo moram no driver (`./drivers/<tipo>.tsx`, contrato em `./drivers/tipos.ts`).
 // - Tipo/colunas/níveis persistem POR USUÁRIO (`useUserPref("export", …)`). Todo valor é string[]: tipo = array de 1 elemento
-//   (vazio = "produto"), níveis = ["1","2","3"] (NUNCA number[]). O produto mantém as prefs de sempre (`export`/`integracao`).
+//   (vazio = "produto"), níveis = ["1","2"] (NUNCA number[]). O produto mantém as prefs de sempre (`export`/`integracao`).
 // - Ao LER do pref: colunas passam pelas chaves válidas do tipo (chave que saiu do catálogo é ignorada).
-// - A prévia mostra as linhas do MENOR nível marcado (1 = pai, 2 = até cor, 3 = até tamanho); o limite da RPC conta ITENS do tipo.
+// - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA); o limite da RPC conta ITENS do tipo.
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, Save } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Save, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
@@ -28,7 +32,7 @@ import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
-import { gradePrecisaNivelCor, niveisComCor } from "@/lib/exportar/grade-nivel";
+import { colunasDaPrevia, gradeForaDoMenorNivel, gradePrecisaNivelCor, niveisComCor } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
@@ -59,27 +63,41 @@ export function ExportarDados({ modo = "exportar" }: { modo?: ModoExportarDados 
   const [tipoPref, setTipoPref] = useUserPref("export", "tipo", "tipo", []);
   const tipo = tipoValido(tipoPref);
   const driver = DRIVERS[tipo];
+  // Aberto/fechado do Dialog "Configurar" mora AQUI: trocar de tipo remonta o corpo (key={tipo}) e não deve fechar o Dialog.
+  const [configAberto, setConfigAberto] = useState(false);
+
+  const seletorTipo = (
+    <div className="grid max-w-xs gap-1">
+      <Label htmlFor="exportar-tipo">Tipo</Label>
+      <Select value={tipo} onValueChange={(v) => setTipoPref([v])}>
+        <SelectTrigger id="exportar-tipo" className="min-w-0 [&>span]:truncate">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {TIPOS_EXPORT.map((t) => <SelectItem key={t.valor} value={t.valor}>{t.rotulo}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  );
 
   return (
-    <div className="grid gap-6">
-      <section className="grid gap-3">
-        <div className="grid max-w-xs gap-1">
-          <Label htmlFor="exportar-tipo">Tipo</Label>
-          <Select value={tipo} onValueChange={(v) => setTipoPref([v])}>
-            <SelectTrigger id="exportar-tipo" className="min-w-0 [&>span]:truncate">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TIPOS_EXPORT.map((t) => <SelectItem key={t.valor} value={t.valor}>{t.rotulo}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-      </section>
+    <div className="grid gap-4">
       {driver ? (
         // key={tipo}: cada tipo monta o PRÓPRIO conjunto de hooks (prefs/queries do recorte) — trocar de tipo troca filtro+colunas+níveis+prévia.
-        <ExportarCorpo key={tipo} driver={driver} modo={modo} />
+        <ExportarCorpo
+          key={tipo}
+          driver={driver}
+          modo={modo}
+          seletorTipo={seletorTipo}
+          tipoRotulo={TIPOS_EXPORT.find((t) => t.valor === tipo)?.rotulo ?? ""}
+          configAberto={configAberto}
+          setConfigAberto={setConfigAberto}
+        />
       ) : (
-        <p className="text-sm text-muted-foreground">A exportação de {TIPOS_EXPORT.find((t) => t.valor === tipo)?.rotulo.toLowerCase()} ainda não está disponível.</p>
+        <>
+          {seletorTipo}
+          <p className="text-sm text-muted-foreground">A exportação de {TIPOS_EXPORT.find((t) => t.valor === tipo)?.rotulo.toLowerCase()} ainda não está disponível.</p>
+        </>
       )}
     </div>
   );
@@ -110,7 +128,16 @@ function ControleMarcar({
   );
 }
 
-function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExportarDados }) {
+function ExportarCorpo({
+  driver, modo, seletorTipo, tipoRotulo, configAberto, setConfigAberto,
+}: {
+  driver: DriverRecorte;
+  modo: ModoExportarDados;
+  seletorTipo: React.ReactNode;
+  tipoRotulo: string;
+  configAberto: boolean;
+  setConfigAberto: (v: boolean) => void;
+}) {
   const tenantId = useActiveTenantId();
   const { tipo, catalogo, niveis: niveisDriver, prefScreen } = driver;
 
@@ -233,6 +260,9 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
   // Grade é por cor×tamanho (só preenche no nível 2 "Cor"): marcou grade sem o nível Cor → avisa + atalho.
   const avisoGradeNivelCor = gradePrecisaNivelCor(colunasSel, niveisSel);
   const mostrarCor = () => setNiveisPref(niveisComCor(niveisSel, niveisDriver.map((n) => n.valor)));
+  // Grade + nível Cor marcado, mas a prévia mostra o SKU (menor nível): a grade só preenche nas linhas de cor → atalho "só o nível Cor".
+  const avisoGradeNoSku = gradeForaDoMenorNivel(colunasSel, niveisSel);
+  const soNivelCor = () => setNiveisPref(["2"]);
 
   const baixarDesabilitado = !pronto || baixar.isPending;
   const menorNivel = niveisSel[0];
@@ -240,7 +270,8 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
   const linhasPrevia = previa && menorNivel ? (previa.niveis[menorNivel] ?? []) : [];
   // Ordem da prévia = `colunasSel` (já com a `ordem` do usuário), restrita ao que a RPC trouxe: reordenar reflete na hora,
   // sem esperar o refetch (senão `placeholderData` mostraria a ordem antiga por um instante e a coluna "voltaria").
-  const colunasPrevia = previa ? colunasSel.filter((k) => previa.colunas.includes(k)) : [];
+  // + as colunas DINÂMICAS de grade (`gplan__/greal__<tam>`) que o servidor devolveu: elas não estão em `colunasSel` (lá só há os mestres).
+  const colunasPrevia = previa ? colunasDaPrevia(colunasSel, previa.colunas) : [];
   const nomeMenorNivel = niveisDriver.find((n) => n.valor === menorNivel)?.rotulo ?? "";
   const nPaginas = previa ? totalPaginas(previa.total, LIMITE_PREVIA) : 0;
   // Fatia da página atual: itens a partir do offset, no máximo LIMITE_PREVIA.
@@ -338,8 +369,135 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
     onError: (e) => toast.error(mensagemErro(e, "Não foi possível salvar.")),
   });
 
+  const resumoConfig = `${tipoRotulo} · ${colunasSel.length} ${colunasSel.length === 1 ? "coluna" : "colunas"} · ${niveisSel.length} ${niveisSel.length === 1 ? "nível" : "níveis"}`;
+
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-4">
+      {/* Barra: Configurar (abre o Dialog com tipo/recorte/colunas/níveis) + resumo + Baixar (exportar) / Salvar (visão geral). Fora do Dialog. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="outline" onClick={() => setConfigAberto(true)}>
+          <SlidersHorizontal className="mr-2 h-4 w-4" />
+          Configurar
+        </Button>
+        <span className="text-xs text-muted-foreground">{resumoConfig}</span>
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          {modo === "visao-geral" && tipo === "produto" && sujas.size > 0 && (
+            <>
+              <span className="text-xs text-muted-foreground">
+                {sujas.size} {sujas.size === 1 ? "produto alterado" : "produtos alterados"}
+              </span>
+              <Button type="button" onClick={() => salvar.mutate()} disabled={!pronto || salvar.isPending}>
+                <Save className="mr-2 h-4 w-4" />
+                {salvar.isPending ? "Salvando…" : "Salvar"}
+              </Button>
+            </>
+          )}
+          {modo === "exportar" && (
+            <Button type="button" onClick={() => baixar.mutate()} disabled={baixarDesabilitado}>
+              <Download className="mr-2 h-4 w-4" />
+              {baixar.isPending ? "Gerando…" : "Baixar"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Prévia */}
+      <section className="grid gap-3">
+        <h2 className="text-sm font-medium">Prévia</h2>
+        {!recorte.escolhido ? (
+          <p className="text-sm text-muted-foreground">{recorte.avisoSemRecorte} Use o botão “Configurar”.</p>
+        ) : colunasSel.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Marque ao menos uma coluna (em “Configurar”).</p>
+        ) : niveisSel.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Marque ao menos um nível (em “Configurar”).</p>
+        ) : recorte.avisoDependenciaErro ? (
+          <p className="text-sm text-muted-foreground">{recorte.avisoDependenciaErro}</p>
+        ) : previaQ.isError ? (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-destructive">{mensagemErro(previaQ.error, "Não foi possível carregar a prévia.")}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => void previaQ.refetch()} disabled={previaQ.isFetching}>
+              {previaQ.isFetching ? "Tentando…" : "Tentar de novo"}
+            </Button>
+          </div>
+        ) : !previa ? (
+          <p className="text-sm text-muted-foreground">Carregando a prévia…</p>
+        ) : previa.total === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhum {driver.item.um} neste recorte.</p>
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground">
+              Mostrando {itensMostrados} {itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
+              {niveisSel.length > 1 ? " (o arquivo traz também os outros níveis marcados)" : ""}
+              {modo === "visao-geral" && tipo === "produto" ? " · Os campos com caixa são editáveis; “Salvar” grava as alterações." : ""}
+            </p>
+            {mostrarNavegacao && (
+              <div className="flex items-center gap-2 text-sm" role="navigation" aria-label="Páginas da prévia">
+                <Button type="button" size="sm" variant="outline" aria-label="Página anterior" disabled={paginaAtiva <= 0} onClick={() => setPagina((p) => Math.max(0, p - 1))}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span data-testid="previa-pagina">Página {paginaAtiva + 1} de {nPaginas}</span>
+                <Button type="button" size="sm" variant="outline" aria-label="Próxima página" disabled={paginaAtiva >= nPaginas - 1} onClick={() => setPagina((p) => Math.min(nPaginas - 1, p + 1))}>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+            {avisoServicoNivel1 && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
+                <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
+                <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
+              </div>
+            )}
+            {avisoGradeNivelCor && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
+                <span className="text-muted-foreground">As colunas de Grade só aparecem no nível Cor.</span>
+                <Button type="button" size="sm" variant="outline" onClick={mostrarCor}>Mostrar Cor</Button>
+              </div>
+            )}
+            {avisoGradeNoSku && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
+                <span className="text-muted-foreground">A prévia mostra as linhas do nível “{nomeMenorNivel}”, onde a grade fica vazia. A grade aparece nas linhas de cor.</span>
+                <Button type="button" size="sm" variant="outline" onClick={soNivelCor}>Mostrar só o nível Cor</Button>
+              </div>
+            )}
+            {avisoMisturaServico && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status">
+                Você marcou colunas-resumo de serviço (por produto) e colunas por serviço (1 linha cada): as colunas-resumo vão se repetir em cada linha de serviço.
+              </p>
+            )}
+            <PreviaTabela
+              colunas={colunasPrevia}
+              linhas={linhasPrevia}
+              rotulos={rotulos}
+              setOrdem={setOrdemPref}
+              largura={larguraPref}
+              setLargura={setLarguraPref}
+              congeladas={congeladasPref}
+              setCongeladas={setCongeladasPref}
+              editavel={modo === "visao-geral" && tipo === "produto"}
+              onEditarCelula={onEditarCelula}
+              sujas={sujas}
+              podeEditarPrecoVarejo={podeEditarPrecoVarejo(canEdit)}
+              podeEditarPrecoAtacado={podeEditarPrecoAtacado(canEdit)}
+            />
+          </>
+        )}
+      </section>
+
+      {/* Dialog "Configurar": TODOS os seletores (tipo, recorte, colunas, níveis). Estado/prefs já disparam o refetch da prévia ao mudar. */}
+      <Dialog open={configAberto} onOpenChange={setConfigAberto}>
+        <DialogContent fixedFooter className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>Configurar</DialogTitle>
+            <DialogDescription>
+              Tipo, recorte, colunas e níveis. A prévia atualiza sozinha; feche para ver a tabela inteira.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="grid content-start gap-6 pr-1">
+      {/* 0. Tipo */}
+      <section className="grid gap-3">
+        {seletorTipo}
+      </section>
+
       {/* 1. Filtros */}
       <section className="grid gap-3">
         <h2 className="text-sm font-medium">1. Recorte</h2>
@@ -441,101 +599,12 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
           Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível.
         </p>
       </section>
-
-      {/* Prévia */}
-      <section className="grid gap-3">
-        <h2 className="text-sm font-medium">Prévia</h2>
-        {!recorte.escolhido ? (
-          <p className="text-sm text-muted-foreground">{recorte.avisoSemRecorte}</p>
-        ) : colunasSel.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Marque ao menos uma coluna.</p>
-        ) : niveisSel.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Marque ao menos um nível.</p>
-        ) : recorte.avisoDependenciaErro ? (
-          <p className="text-sm text-muted-foreground">{recorte.avisoDependenciaErro}</p>
-        ) : previaQ.isError ? (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-destructive">{mensagemErro(previaQ.error, "Não foi possível carregar a prévia.")}</span>
-            <Button type="button" size="sm" variant="outline" onClick={() => void previaQ.refetch()} disabled={previaQ.isFetching}>
-              {previaQ.isFetching ? "Tentando…" : "Tentar de novo"}
-            </Button>
-          </div>
-        ) : !previa ? (
-          <p className="text-sm text-muted-foreground">Carregando a prévia…</p>
-        ) : previa.total === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhum {driver.item.um} neste recorte.</p>
-        ) : (
-          <>
-            <p className="text-xs text-muted-foreground">
-              Mostrando {itensMostrados} {itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
-              {niveisSel.length > 1 ? " (o arquivo traz também os outros níveis marcados)" : ""}
-            </p>
-            {mostrarNavegacao && (
-              <div className="flex items-center gap-2 text-sm" role="navigation" aria-label="Páginas da prévia">
-                <Button type="button" size="sm" variant="outline" aria-label="Página anterior" disabled={paginaAtiva <= 0} onClick={() => setPagina((p) => Math.max(0, p - 1))}>
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span data-testid="previa-pagina">Página {paginaAtiva + 1} de {nPaginas}</span>
-                <Button type="button" size="sm" variant="outline" aria-label="Próxima página" disabled={paginaAtiva >= nPaginas - 1} onClick={() => setPagina((p) => Math.min(nPaginas - 1, p + 1))}>
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-            {avisoServicoNivel1 && (
-              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
-                <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
-                <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
-              </div>
-            )}
-            {avisoGradeNivelCor && (
-              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
-                <span className="text-muted-foreground">As colunas de Grade só aparecem no nível Cor.</span>
-                <Button type="button" size="sm" variant="outline" onClick={mostrarCor}>Mostrar Cor</Button>
-              </div>
-            )}
-            {avisoMisturaServico && (
-              <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status">
-                Você marcou colunas-resumo de serviço (por produto) e colunas por serviço (1 linha cada): as colunas-resumo vão se repetir em cada linha de serviço.
-              </p>
-            )}
-            <PreviaTabela
-              colunas={colunasPrevia}
-              linhas={linhasPrevia}
-              rotulos={rotulos}
-              setOrdem={setOrdemPref}
-              largura={larguraPref}
-              setLargura={setLarguraPref}
-              congeladas={congeladasPref}
-              setCongeladas={setCongeladasPref}
-              editavel={modo === "visao-geral" && tipo === "produto"}
-              onEditarCelula={onEditarCelula}
-              sujas={sujas}
-              podeEditarPrecoVarejo={podeEditarPrecoVarejo(canEdit)}
-              podeEditarPrecoAtacado={podeEditarPrecoAtacado(canEdit)}
-            />
-          </>
-        )}
-      </section>
-
-      {modo === "exportar" && (
-        <div>
-          <Button type="button" onClick={() => baixar.mutate()} disabled={baixarDesabilitado}>
-            <Download className="mr-2 h-4 w-4" />
-            {baixar.isPending ? "Gerando…" : "Baixar"}
-          </Button>
-        </div>
-      )}
-      {modo === "visao-geral" && tipo === "produto" && sujas.size > 0 && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" onClick={() => salvar.mutate()} disabled={!pronto || salvar.isPending}>
-            <Save className="mr-2 h-4 w-4" />
-            {salvar.isPending ? "Salvando…" : "Salvar"}
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            {sujas.size} {sujas.size === 1 ? "produto alterado" : "produtos alterados"}
-          </span>
-        </div>
-      )}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" className="ml-auto" onClick={() => setConfigAberto(false)}>Concluído</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

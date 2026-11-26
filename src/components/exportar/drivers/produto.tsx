@@ -22,14 +22,15 @@ const TODAS = "__todas__";
 /** Valor do item "Todas as coleções" no Select da coleção (escolha explícita; distinto do estado vazio = nada escolhido). */
 const TODAS_COLECOES = "__todas_colecoes__";
 
+// O nível 3 "Até tamanho" SAIU da tela (o tamanho agora é COLUNA da grade, nível Cor): o servidor ainda aceita "3", a UI não o oferece
+// (um "3" salvo na pref de antes é filtrado por `niveisSel`, que só deixa passar os níveis do driver).
 export const NIVEIS_PRODUTO: NivelExport[] = [
   { valor: "1", rotulo: "SKU", ajuda: "1 linha por produto" },
-  { valor: "2", rotulo: "Até cor", ajuda: "o pai e 1 linha por cor" },
-  { valor: "3", rotulo: "Até tamanho", ajuda: "o pai e 1 linha por cor × tamanho" },
+  { valor: "2", rotulo: "Até cor", ajuda: "o pai e 1 linha por cor (a grade por tamanho vira colunas)" },
 ];
 
 /** Nome da aba do Excel por nível (produto). Passado ao `baixarExport`, que não tem mais nomes fixos. */
-export const NOME_ABA_PRODUTO: Record<string, string> = { "1": "SKU", "2": "Até cor", "3": "Até tamanho" };
+export const NOME_ABA_PRODUTO: Record<string, string> = { "1": "SKU", "2": "Até cor" };
 
 function lerSubcolecoes(data: unknown): string[] {
   return Array.isArray(data) ? data.filter((x): x is string => typeof x === "string" && x !== "") : [];

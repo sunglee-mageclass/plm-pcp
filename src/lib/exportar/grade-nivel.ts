@@ -9,6 +9,15 @@ export function gradePrecisaNivelCor(colunasSel: string[], niveisSel: string[]):
   return colunasSel.some((k) => (CHAVES_GRADE_MESTRE as readonly string[]).includes(k)) && !niveisSel.includes("2");
 }
 
+/**
+ * true = há mestre de grade marcado, o nível "2" (Cor) está marcado MAS a prévia mostra outro nível (o menor marcado, ex. "1" SKU):
+ * a grade mora nas linhas de COR, então nas linhas do SKU as colunas de grade ficam vazias (e não editáveis). `niveisSel` vem na ordem do driver.
+ */
+export function gradeForaDoMenorNivel(colunasSel: string[], niveisSel: string[]): boolean {
+  const temMestre = colunasSel.some((k) => (CHAVES_GRADE_MESTRE as readonly string[]).includes(k));
+  return temMestre && niveisSel.includes("2") && niveisSel[0] !== "2";
+}
+
 /** Níveis marcados + o "2", na ordem dos níveis do driver (idempotente se o "2" já estava marcado). */
 export function niveisComCor(niveisSel: string[], todos: string[]): string[] {
   return todos.filter((v) => niveisSel.includes(v) || v === "2");
@@ -35,4 +44,22 @@ export function rotuloColunaGrade(key: string, ladoDe: (tam: string) => string |
   if (tam === null) return null;
   const sufixo = key.startsWith(PREFIXO_PLAN) ? "plan" : "real";
   return `${ladoDe(tam) ?? tam} (${sufixo})`;
+}
+
+/** true = coluna DINÂMICA de grade devolvida pelo servidor (`gplan__<tam>` / `greal__<tam>`). */
+export function ehColunaGradeDinamica(key: string): boolean {
+  return key.startsWith(PREFIXO_PLAN) || key.startsWith(PREFIXO_REAL);
+}
+
+/**
+ * Colunas que a PRÉVIA mostra: as marcadas que o servidor devolveu (na ordem escolhida) + TODAS as colunas dinâmicas de grade que
+ * o servidor devolveu (na ordem dele: tamanho × [plan, real]). As dinâmicas NÃO estão em `colunasSel` (lá só há os 2 mestres),
+ * então filtrar só por `colunasSel` as descartava (bug do dono, 26/nov). O servidor só as devolve com o mestre marcado e o nível Cor.
+ */
+export function colunasDaPrevia(colunasSel: string[], colunasServidor: string[]): string[] {
+  const doServidor = new Set(colunasServidor);
+  const escalares = colunasSel.filter((k) => doServidor.has(k));
+  const jaTem = new Set(escalares);
+  const grade = colunasServidor.filter((k) => ehColunaGradeDinamica(k) && !jaTem.has(k));
+  return [...escalares, ...new Set(grade)];
 }

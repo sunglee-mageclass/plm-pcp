@@ -6,6 +6,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { PreviaTabela, estadoCelula, motivoTravado } from "@/components/exportar/PreviaTabela";
 import {
   chaveGradeSuja,
+  colunasDaPrevia,
+  ehColunaGradeDinamica,
+  gradeForaDoMenorNivel,
   gradePrecisaNivelCor,
   niveisComCor,
   rotuloColunaGrade,
@@ -175,5 +178,36 @@ describe("PreviaTabela — colunas de grade", () => {
     const h = montar({ editavel: false }, [linhaCor("revenda")], colunas);
     expect(h.querySelectorAll("input").length).toBe(0);
     expect(h.querySelectorAll("tbody td")[1].textContent).toBe("5");
+  });
+});
+
+describe("colunasDaPrevia (grade dinâmica NÃO é descartada)", () => {
+  const srv = ["nome", "preco_venda", "gplan__40|PP", "greal__40|PP", "gplan__40|M", "greal__40|M"];
+  it("mantém as marcadas que o servidor trouxe (na ordem escolhida) e acrescenta TODAS as de grade, na ordem do servidor", () => {
+    // `colunasSel` tem só os MESTRES (não as dinâmicas) — antes o filtro por colunasSel jogava as de grade fora.
+    expect(colunasDaPrevia(["preco_venda", "nome", "grade_qtd_planejada", "grade_qtd_real"], srv)).toEqual([
+      "preco_venda", "nome", "gplan__40|PP", "greal__40|PP", "gplan__40|M", "greal__40|M",
+    ]);
+  });
+  it("não duplica e ignora marcada que o servidor não devolveu (mestre de grade, coluna sem dado)", () => {
+    expect(colunasDaPrevia(["nome", "grade_qtd_planejada", "ncm"], ["nome", "gplan__40|M", "gplan__40|M"])).toEqual(["nome", "gplan__40|M"]);
+  });
+  it("sem coluna de grade no servidor (nível SKU, mestre desmarcado) = só as escalares", () => {
+    expect(colunasDaPrevia(["nome", "grade_qtd_planejada"], ["nome"])).toEqual(["nome"]);
+  });
+  it("detector de coluna dinâmica", () => {
+    expect(ehColunaGradeDinamica("gplan__40|M")).toBe(true);
+    expect(ehColunaGradeDinamica("greal__40|M")).toBe(true);
+    expect(ehColunaGradeDinamica("grade_qtd_real")).toBe(false);
+    expect(ehColunaGradeDinamica("nome")).toBe(false);
+  });
+});
+
+describe("gradeForaDoMenorNivel (grade vazia na prévia do SKU)", () => {
+  it("mestre + níveis 1 e 2 = true (a prévia mostra o SKU); só o 2 = false; sem o 2 = false (outro aviso); sem mestre = false", () => {
+    expect(gradeForaDoMenorNivel(["grade_qtd_planejada"], ["1", "2"])).toBe(true);
+    expect(gradeForaDoMenorNivel(["grade_qtd_real"], ["2"])).toBe(false);
+    expect(gradeForaDoMenorNivel(["grade_qtd_real"], ["1"])).toBe(false);
+    expect(gradeForaDoMenorNivel(["nome"], ["1", "2"])).toBe(false);
   });
 });

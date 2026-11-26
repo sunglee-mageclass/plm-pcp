@@ -209,11 +209,11 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     campos: [
       { campo: "montar", rotulo: "Montar e baixar o arquivo", ajuda: [
         { tipo: "passos", itens: [
-          "Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
+          "Clique em “Configurar” (a prévia fica no topo da tela; tipo, recorte, colunas e níveis moram nessa janela). Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
           "Em “2. Colunas”, marque os campos que viram colunas do arquivo. Campos de variante (cor, tamanho) só têm valor nas linhas de cor/tamanho — ficam vazios na linha do SKU.",
-          "Em “3. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou “Até tamanho” (pai + 1 linha por cor × tamanho).",
+          "Em “3. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), ou “Até cor” (pai + 1 linha por cor). O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) nas linhas de cor.",
           "Confira a prévia (as primeiras linhas do menor nível marcado).",
-          "Clique em “Baixar”. Um nível só gera um CSV; dois ou três níveis geram um Excel com uma aba por nível. O arquivo baixado é completo, sem limite.",
+          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível. O arquivo baixado é completo, sem limite.",
         ] },
       ] },
     ],
@@ -240,9 +240,9 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     titulo: "3. Níveis",
     intro: [p("O nível de detalhe das linhas: até onde o produto é “aberto” no arquivo.")],
     campos: [
-      { campo: "niveis", rotulo: "SKU · Até cor · Até tamanho", ajuda: [
-        p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor. Até tamanho = o pai e 1 linha por cor × tamanho."),
-        p("Um nível só gera um arquivo CSV; dois ou três níveis geram um Excel com uma aba por nível."),
+      { campo: "niveis", rotulo: "SKU · Até cor", ajuda: [
+        p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas nessas linhas)."),
+        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível."),
       ] },
     ],
   },

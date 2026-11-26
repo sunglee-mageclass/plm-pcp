@@ -108,4 +108,75 @@ describe("ExportarDados › modo", () => {
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(botao(c, /^\s*salvar/i)).toBeUndefined();
   });
+
+  it("grade vira COLUNA na prévia: o servidor devolve gplan__/greal__ e a tabela as mostra (mestre marcado, nível Cor)", async () => {
+    const k = (chave: string) => `wish360:uipref:export:anon:integracao:${chave}`;
+    localStorage.setItem(k("colunas"), JSON.stringify(["nome", "grade_qtd_planejada", "grade_qtd_real"]));
+    localStorage.setItem(k("niveis"), JSON.stringify(["1", "2"]));
+    rpc.mockImplementation(async (nome: string) => {
+      if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
+      if (nome === "exportar_subcolecoes") return { data: [], error: null };
+      if (nome === "exportar_produtos") {
+        return {
+          data: {
+            colunas: ["nome", "gplan__40|M", "greal__40|M"],
+            total: 1,
+            niveis: { "1": [{ nome: "Vestido A", _modelo_id: "m1", _rev: 3, _origem: "interno", _integracao_estado: "nao_integravel" }] },
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    const c = await montar("visao-geral");
+    const ths = Array.from(c.querySelectorAll("th")).map((t) => t.textContent ?? "");
+    expect(ths.some((t) => t.includes("M (plan)"))).toBe(true);
+    expect(ths.some((t) => t.includes("M (real)"))).toBe(true);
+    // SKU + Cor marcados: a prévia mostra o SKU (grade vazia) → aviso com atalho para mostrar só o nível Cor
+    expect(botao(c, /mostrar só o nível cor/i)).toBeTruthy();
+    await act(async () => { botao(c, /mostrar só o nível cor/i)!.click(); });
+    for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(JSON.parse(localStorage.getItem("wish360:uipref:export:anon:integracao:niveis")!)).toEqual(["2"]);
+  });
+
+  it("Visão Geral: nome e preço de venda viram campo editável (input / MoneyInput) e editar acende o Salvar", async () => {
+    const k = (chave: string) => `wish360:uipref:export:anon:integracao:${chave}`;
+    localStorage.setItem(k("colunas"), JSON.stringify(["nome", "preco_venda"]));
+    localStorage.setItem(k("niveis"), JSON.stringify(["1"]));
+    rpc.mockImplementation(async (nome: string) => {
+      if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
+      if (nome === "exportar_subcolecoes") return { data: [], error: null };
+      if (nome === "exportar_produtos") {
+        return {
+          data: {
+            colunas: ["nome", "preco_venda"],
+            total: 1,
+            niveis: { "1": [{ nome: "Vestido A", preco_venda: 100, _modelo_id: "m1", _rev: 3, _origem: "interno", _integracao_estado: "nao_integravel" }] },
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    const c = await montar("visao-geral");
+    const nome = c.querySelector('input[aria-label="Nome (editar)"]') as HTMLInputElement | null;
+    expect(nome).toBeTruthy();
+    expect(c.querySelector('input[aria-label="Preço de venda (editar)"]')).toBeTruthy();
+    digitar(nome!, "Vestido B");
+    expect(botao(c, /^\s*salvar/i)).toBeTruthy();
+  });
+
+  it("Configurar: a prévia fica no topo e os seletores só aparecem no Dialog (abre e fecha em 'Concluído')", async () => {
+    const c = await montar("visao-geral");
+    expect(c.querySelector("table")).toBeTruthy();
+    expect(document.body.querySelector("#exportar-tipo")).toBeNull();
+    await act(async () => { botao(c, /configurar/i)!.click(); });
+    expect(document.body.querySelector("#exportar-tipo")).toBeTruthy();
+    expect(document.body.querySelector("#exportar-nivel-1")).toBeTruthy();
+    expect(document.body.querySelector("#exportar-nivel-3")).toBeNull(); // "Até tamanho" saiu
+    await act(async () => { botao(document.body, /concluído/i)!.click(); });
+    for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.body.querySelector("#exportar-tipo")).toBeNull();
+    expect(c.querySelector("table")).toBeTruthy();
+  });
 });

@@ -42,12 +42,12 @@ describe("tipo salvo", () => {
 });
 
 describe("driver produto (contrato)", () => {
-  it("3 níveis, abas do Excel e catálogo de sempre; prefs na tela histórica 'integracao'", () => {
+  it("2 níveis (SKU, Até cor), abas do Excel e catálogo de sempre; prefs na tela histórica 'integracao'", () => {
     expect(driverProduto.tipo).toBe("produto");
     expect(driverProduto.catalogo).toBe(CAMPOS_EXPORT);
     expect(driverProduto.niveis).toBe(NIVEIS_PRODUTO);
-    expect(NIVEIS_PRODUTO.map((n) => n.valor)).toEqual(["1", "2", "3"]);
-    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU", "2": "Até cor", "3": "Até tamanho" });
+    expect(NIVEIS_PRODUTO.map((n) => n.valor)).toEqual(["1", "2"]);
+    expect(NOME_ABA_PRODUTO).toEqual({ "1": "SKU", "2": "Até cor" });
     expect(driverProduto.nomeAba).toBe(NOME_ABA_PRODUTO);
     expect(driverProduto.prefScreen).toBe("integracao");
   });
