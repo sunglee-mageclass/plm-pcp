@@ -104,7 +104,7 @@ async function tecido1Novo(c: Client, modeloId: string): Promise<string> {
   await c.query("UPDATE public.modelo_tecidos SET artigo_id = $2 WHERE modelo_id = $1 AND tipo = 'tecido' AND numero = 1", [modeloId, a]);
   return a;
 }
-type Extras = { colecao: string | null; categoria_tecido: string | null; linha: string | null };
+type Extras = { colecao: string | null; categoria_tecido: string | null; linha: string | null; tecido?: string | null };
 async function extras(c: Client, id: string): Promise<Extras> {
   return (await um<{ r: Extras }>(c, "SELECT public._integracao_extras($1) AS r", [id])).r;
 }
@@ -328,7 +328,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao 9 — 3 campos não obrigatórios 
     await withTx(async (c) => {
       await prepara9(c);
       const m = await internoCompleto(c);
-      expect(await extras(c, m.id)).toEqual({ colecao: m.col, categoria_tecido: m.cat, linha: m.lin });
+      expect(await extras(c, m.id)).toMatchObject({ colecao: m.col, categoria_tecido: m.cat, linha: m.lin }); // toMatchObject: _integracao_extras ganhou a chave `tecido` (20261216130000, Exportar)
       // principal vazia → a 1ª por NOME das categorias do artigo
       const a = (await um<{ a: string }>(c, "SELECT artigo_id AS a FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1 AND tipo = 'tecido'", [m.id])).a;
       await c.query("UPDATE public.artigos SET categoria_tecido_id = NULL WHERE id = $1", [a]);
