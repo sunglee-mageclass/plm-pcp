@@ -98,6 +98,12 @@ describe("Draft F3.6 (Parte B) — Título, Peso/medidas, NCM e Preço anterior"
     // data_shooting escalar saiu (shooting por cor): o Draft nao tem mais a chave
     expect(d).not.toHaveProperty("data_shooting");
   });
+  it("keywords (SEO): nasce null; a linha do banco lê `keywords` (?? null)", () => {
+    expect(emptyDraft().keywords).toBeNull();
+    expect(draftFromModeloRow({}).keywords).toBeNull();
+    expect(draftFromModeloRow({ keywords: "vestido, verão" }).keywords).toBe("vestido, verão");
+    expect(draftFromModeloRow({ keywords: null }).keywords).toBeNull();
+  });
   it("linha vazia ≡ emptyDraft nos 7 (senão o card abriria 'não salvo' à toa)", () => {
     const a = draftFromModeloRow({});
     const b = emptyDraft();

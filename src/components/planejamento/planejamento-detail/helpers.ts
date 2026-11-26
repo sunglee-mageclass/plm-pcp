@@ -32,7 +32,7 @@ const ROTULO_CONFLITO_PLAN: Record<string, string> = {
   // F3.6 — seção "4. Códigos".
   tamanho_tipo: "Tamanho em",
   // F3.6 (Parte B) — seção 1 e Preço e Custos.
-  titulo_pagina: "Título para a página", peso_kg: "Peso (kg)", comprimento_cm: "Comprimento (cm)", largura_cm: "Largura (cm)",
+  titulo_pagina: "Título para a página", keywords: "Keywords (SEO)", peso_kg: "Peso (kg)", comprimento_cm: "Comprimento (cm)", largura_cm: "Largura (cm)",
   altura_cm: "Altura (cm)", ncm: "NCM do Produto", preco_anterior: "Preço anterior",
 };
 export function rotuloConflitoPlan(path: string): string {
@@ -135,7 +135,7 @@ export const CAMPOS_COMPARTILHADOS_DRAFT = [
   "nome", "estilista_id", "linha_id", "colecao", "colecao_id", "subcolecao", "semana",
   "mes_id", "ano_id", "categoria_principal_id", "subcategoria1_id", "subcategoria2_id",
   "croqui_url", "desenho_tecnico_url", "fotos_modelo", "fotos_referencia", "observacoes_mao_obra",
-  "tecidos_planejados",
+  "tecidos_planejados", "keywords",
 ] as const satisfies readonly (keyof Draft)[];
 export type CampoCompartilhadoDraft = (typeof CAMPOS_COMPARTILHADOS_DRAFT)[number];
 
@@ -226,10 +226,12 @@ export function aplicarRegrasPrecoNoPayload(
 }
 /** Os 6 campos novos que vão em TODO payload (o Preço anterior tem regra de permissão própria — no save). Título aparado. */
 export function camposNovosParaPayload(
-  d: Pick<Draft, "titulo_pagina" | "ncm" | "peso_kg" | "comprimento_cm" | "largura_cm" | "altura_cm">,
+  d: Pick<Draft, "titulo_pagina" | "keywords" | "ncm" | "peso_kg" | "comprimento_cm" | "largura_cm" | "altura_cm">,
 ) {
   return {
     titulo_pagina: textoOuNull((d.titulo_pagina ?? "").trim()),
+    // Keywords: vazio/só-espaço → NULL (o servidor NÃO normaliza ''; NULL = herda o padrão da loja).
+    keywords: textoOuNull((d.keywords ?? "").trim()),
     ncm: textoOuNull(filtrarNcm(d.ncm)),
     peso_kg: numeroOuNull(d.peso_kg, 3),
     comprimento_cm: numeroOuNull(d.comprimento_cm, 2),

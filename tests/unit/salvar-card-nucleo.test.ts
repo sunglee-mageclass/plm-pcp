@@ -99,13 +99,14 @@ describe("montadores puros do núcleo", () => {
 });
 
 describe("_header só leva colunas da lista fechada da RPC (anti-drift com a migration)", () => {
-  // Lista fechada c_header_ok: a definição VIVA mais recente é a 20261216180000 (tirou data_shooting — shooting por cor, Task 4).
-  const sql = readFileSync("supabase/migrations/20261216180000_drop_data_shooting_escalar.sql", "utf8");
+  // Lista fechada c_header_ok: a definição VIVA mais recente é a 20261217100000 (keywords por produto, Task 1; a 20261216180000 tirou data_shooting).
+  const sql = readFileSync("supabase/migrations/20261217100000_keywords_produto_escrita.sql", "utf8");
   const lista = sql.slice(sql.indexOf("c_header_ok constant text[] := ARRAY["), sql.indexOf("];", sql.indexOf("c_header_ok constant text[] := ARRAY[")));
   const permitidas = new Set([...lista.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]));
   it("toda chave do Draft (que vira o payload do cabeçalho) está na lista da migration", () => {
     expect(permitidas.size).toBeGreaterThan(40);
     expect(permitidas.has("data_shooting")).toBe(false); // data escalar removida de c_header_ok (20261216180000): recusada
+    expect(permitidas.has("keywords")).toBe(true); // keywords por produto entrou na lista (20261217100000)
     const fora = Object.keys(emptyDraft()).filter((k) => !permitidas.has(k));
     expect(fora).toEqual([]);
   });

@@ -139,6 +139,8 @@ export type Draft = {
   // Preço anterior = o preço de venda gravado da versão anterior na v2+, o próprio preço digitado na v1) ou vazio
   // (Peso/medidas/NCM). Não são do Dev (fora de CAMPOS_DEV_DRAFT). Fora do types.ts até regenerar — o Draft é tipo próprio.
   titulo_pagina: string | null;
+  // Keywords (SEO) do produto — NULL (ou vazio) = herda AO VIVO o padrão da loja (`tenant_config.keywords`); texto = próprio do produto.
+  keywords: string | null;
   peso_kg: number | null;
   comprimento_cm: number | null;
   largura_cm: number | null;
@@ -163,7 +165,7 @@ export const emptyDraft = (): Draft => ({
   proporcoes: {},
   custos_adicionais: [],
   tamanho_tipo: "letra",
-  titulo_pagina: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null, ncm: null, preco_anterior: null,
+  titulo_pagina: null, keywords: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null, ncm: null, preco_anterior: null,
 });
 
 // Colab (spec 2026-08-03, Task 2 — adoção Plan. Produto). Extraída como função PURA (era
@@ -219,6 +221,7 @@ export function draftFromModeloRow(data: any): Draft {
     custos_adicionais: (data.custos_adicionais ?? []) as { descricao: string; valor: number }[],
     tamanho_tipo: tamanhoTipoNormalizado(data.tamanho_tipo),
     titulo_pagina: data.titulo_pagina ?? null,
+    keywords: data.keywords ?? null,
     peso_kg: data.peso_kg ?? null,
     comprimento_cm: data.comprimento_cm ?? null,
     largura_cm: data.largura_cm ?? null,

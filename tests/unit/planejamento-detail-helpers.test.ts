@@ -318,6 +318,7 @@ describe("rotuloConflitoPlan — F3.6 (seção Códigos)", () => {
 describe("F3.6 (Parte B) — campos novos: rótulos, NCM, números e Preço anterior", () => {
   it("rótulos PT do banner de conflito", () => {
     expect(rotuloConflitoPlan("titulo_pagina")).toBe("Título para a página");
+    expect(rotuloConflitoPlan("keywords")).toBe("Keywords (SEO)");
     expect(rotuloConflitoPlan("peso_kg")).toBe("Peso (kg)");
     expect(rotuloConflitoPlan("comprimento_cm")).toBe("Comprimento (cm)");
     expect(rotuloConflitoPlan("largura_cm")).toBe("Largura (cm)");
@@ -368,10 +369,37 @@ describe("F3.6 (Parte B) — campos novos: rótulos, NCM, números e Preço ante
   it("camposNovosParaPayload: título aparado (vazio = NULL = automático), NCM filtrado, números normalizados", () => {
     expect(camposNovosParaPayload({
       titulo_pagina: "  Meu título  ", ncm: "6204.43.00x", peso_kg: 0.3456, comprimento_cm: 60, largura_cm: null, altura_cm: 0,
-    })).toEqual({ titulo_pagina: "Meu título", ncm: "6204.43.00", peso_kg: 0.346, comprimento_cm: 60, largura_cm: null, altura_cm: 0 });
+    })).toEqual({ titulo_pagina: "Meu título", keywords: null, ncm: "6204.43.00", peso_kg: 0.346, comprimento_cm: 60, largura_cm: null, altura_cm: 0 });
     expect(camposNovosParaPayload({
       titulo_pagina: "   ", ncm: "", peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null,
-    } as never)).toEqual({ titulo_pagina: null, ncm: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null });
+    } as never)).toEqual({ titulo_pagina: null, keywords: null, ncm: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null });
+  });
+  it("keywords (SEO): payload aparado; vazio/só-espaços/ausente → NULL (o servidor NÃO normaliza '')", () => {
+    const base = { titulo_pagina: null, ncm: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null };
+    expect(camposNovosParaPayload({ ...base, keywords: "  vestido, verão  " }).keywords).toBe("vestido, verão");
+    expect(camposNovosParaPayload({ ...base, keywords: "   " }).keywords).toBeNull();
+    expect(camposNovosParaPayload({ ...base, keywords: "" }).keywords).toBeNull();
+    expect(camposNovosParaPayload({ ...base, keywords: null }).keywords).toBeNull();
+    expect(camposNovosParaPayload(base as never).keywords).toBeNull();
+  });
+  it("keywords (SEO): Duplicar COPIA (aparada; ao contrário de Título/Preço anterior); vazio duplica NULL (herda a loja)", () => {
+    expect(camposParaDuplicar({ ...emptyDraft(), keywords: "  a, b " })).toMatchObject({ keywords: "a, b" });
+    expect(camposParaDuplicar({ ...emptyDraft(), keywords: "  " })).toMatchObject({ keywords: null });
+    expect(camposParaDuplicar(emptyDraft())).toHaveProperty("keywords", null);
+  });
+  it("keywords (SEO): eco do Salvar normalizado (normalizarDraftSalvo)", () => {
+    expect(normalizarDraftSalvo({ ...emptyDraft(), keywords: "  x " }).keywords).toBe("x");
+    expect(normalizarDraftSalvo({ ...emptyDraft(), keywords: "  " }).keywords).toBeNull();
+  });
+  it("keywords (SEO) é COMPARTILHADO: está em CAMPOS_COMPARTILHADOS_DRAFT e em NENHUMA outra lista", () => {
+    expect(CAMPOS_COMPARTILHADOS_DRAFT).toContain("keywords");
+    expect(CAMPOS_SO_PLANEJAMENTO_DRAFT).not.toContain("keywords");
+    expect(CAMPOS_DEV_DRAFT).not.toContain("keywords");
+  });
+  it("keywords (SEO): quem só tem Desenvolvimento (sem Planejamento) MANTÉM keywords no payload", () => {
+    const out = aplicarRegrasCamposPlanejamento({ nome: "M", keywords: "a, b", ncm: "1" }, { podeEditarPlanejamento: false });
+    expect(out.keywords).toBe("a, b");
+    expect(out).not.toHaveProperty("ncm");
   });
   it("camposParaDuplicar: Título e Preço anterior voltam ao AUTOMÁTICO (fora do objeto); NCM/peso/medidas/descrição/'Tamanho em' vão", () => {
     const d = {
