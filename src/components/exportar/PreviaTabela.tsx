@@ -26,7 +26,15 @@ import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/shared/MoneyInput";
-import { EDITAVEL_BY_KEY, ehEditavel } from "@/lib/exportar/colunas-editaveis";
+import {
+  EDITAVEL_BY_KEY,
+  ehColunaGradePlan,
+  ehColunaGradeReal,
+  ehEditavel,
+  motivoGradeTravada,
+} from "@/lib/exportar/colunas-editaveis";
+import { chaveGradeSuja, rotuloColunaGrade, tamanhoDaColunaGrade } from "@/lib/exportar/grade-nivel";
+import { ladoTamanho } from "@/lib/tamanho";
 import { CelulaTaxonomia, ehCampoTaxonomia, CHAVE_ESCRITA_TAXONOMIA } from "./TaxonomiaDropdowns";
 
 export const LARGURA_PADRAO = 160;
@@ -98,6 +106,13 @@ export function motivoTravado(
   podeEditarPrecoVarejo: boolean,
   podeEditarPrecoAtacado: boolean,
 ): string | null {
+  // Grade (colunas dinâmicas, fora do EDITAVEL_BY_KEY): real nunca é escrita; planejada só revenda e não travada.
+  if (ehColunaGradeReal(key)) return null;
+  if (ehColunaGradePlan(key)) {
+    return ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado)
+      ? null
+      : motivoGradeTravada(key, origem, integracaoEstado);
+  }
   if (!(EDITAVEL_BY_KEY.get(key)?.editavel ?? false)) return null;
   if (ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado)) return null;
   if (integracaoEstado === "integravel" || integracaoEstado === "integrado") return "Produto na Integração (bloqueado)";
@@ -107,7 +122,7 @@ export function motivoTravado(
 
 export type EstadoCelula =
   | { tipo: "leitura" }
-  | { tipo: "editavel"; entrada: "texto" | "money" | "dropdown" }
+  | { tipo: "editavel"; entrada: "texto" | "money" | "dropdown" | "grade" }
   | { tipo: "travada"; motivo: string };
 
 /**
@@ -121,6 +136,12 @@ export function estadoCelula(
   podeEditarPrecoVarejo: boolean,
   podeEditarPrecoAtacado: boolean,
 ): EstadoCelula {
+  if (ehColunaGradeReal(key)) return { tipo: "leitura" };
+  if (ehColunaGradePlan(key)) {
+    return ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado)
+      ? { tipo: "editavel", entrada: "grade" }
+      : { tipo: "travada", motivo: motivoGradeTravada(key, origem, integracaoEstado) ?? "Edição de grade indisponível" };
+  }
   const col = EDITAVEL_BY_KEY.get(key);
   if (!col?.editavel) return { tipo: "leitura" };
   const motivo = motivoTravado(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado);
@@ -148,6 +169,11 @@ interface Props {
   sujas?: Map<string, Record<string, unknown>>;
   podeEditarPrecoVarejo?: boolean;
   podeEditarPrecoAtacado?: boolean;
+}
+
+/** Rótulo do cabeçalho: coluna dinâmica de grade (`gplan__40|M`) vira "M (plan)"/"M (real)"; as demais vêm do mapa. */
+function rotuloDaColuna(rotulos: Map<string, string>, k: string): string {
+  return rotuloColunaGrade(k, (tam) => ladoTamanho(tam, "letra")) ?? rotulos.get(k) ?? k;
 }
 
 const SOMBRA_ULTIMA = "shadow-[6px_0_8px_-6px_color-mix(in_oklab,var(--foreground)_15%,transparent)]";
@@ -217,7 +243,7 @@ export function PreviaTabela({
                   <CabecalhoColuna
                     key={k}
                     id={k}
-                    rotulo={rotulos.get(k) ?? k}
+                    rotulo={rotuloDaColuna(rotulos, k)}
                     largura={larguraDe(k)}
                     congelada={congeladasOrdenadas.includes(k)}
                     left={offsets.get(k)}
@@ -245,8 +271,11 @@ export function PreviaTabela({
                     modeloId === null
                       ? { tipo: "leitura" }
                       : estadoCelula(k, String(l._origem ?? ""), String(l._integracao_estado ?? ""), podeEditarPrecoVarejo, podeEditarPrecoAtacado);
-                  const valor = modeloId !== null ? (sujas?.get(modeloId)?.[k] ?? l[k]) : l[k];
-                  const rotulo = rotulos.get(k) ?? k;
+                  // Grade: a coluna é `gplan__<tam>`, mas em `sujas` a chave carrega a variante (`gplan__<variante_ordem>__<tam>`).
+                  const tamGrade = estado.tipo === "editavel" && estado.entrada === "grade" ? tamanhoDaColunaGrade(k) : null;
+                  const chaveGrade = tamGrade !== null ? chaveGradeSuja(l._variante_ordem, tamGrade) : null;
+                  const valor = modeloId !== null ? (sujas?.get(modeloId)?.[chaveGrade ?? k] ?? l[k]) : l[k];
+                  const rotulo = rotuloDaColuna(rotulos, k);
                   return (
                     <td
                       key={k}
@@ -272,6 +301,15 @@ export function PreviaTabela({
                             categoriaIdEscolhida={(sujas?.get(modeloId)?.[CHAVE_ESCRITA_TAXONOMIA.categoria] as string | undefined) ?? null}
                             textoColecao={texto(valor)}
                             onEditar={(id, chave, v) => onEditarCelula?.(id, chave, v)}
+                          />
+                        ) : estado.entrada === "grade" && chaveGrade !== null ? (
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            value={texto(valor)}
+                            aria-label={`${rotulo} (editar)`}
+                            className="h-7 px-1.5 text-sm"
+                            onChange={(e) => onEditarCelula?.(modeloId, chaveGrade, e.target.value.replace(/\D/g, ""))}
                           />
                         ) : estado.entrada === "money" ? (
                           <MoneyInput

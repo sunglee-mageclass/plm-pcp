@@ -28,6 +28,7 @@ import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
+import { gradePrecisaNivelCor, niveisComCor } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { driverProduto } from "./drivers/produto";
@@ -223,6 +224,10 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
   const avisoServicoNivel1 = servicoPrecisaNivel1(colunasSel, niveisSel);
   const avisoMisturaServico = misturaResumoEServico(colunasSel);
   const mostrarSkuPai = () => setNiveisPref(niveisComSkuPai(niveisSel, niveisDriver.map((n) => n.valor)));
+
+  // Grade é por cor×tamanho (só preenche no nível 2 "Cor"): marcou grade sem o nível Cor → avisa + atalho.
+  const avisoGradeNivelCor = gradePrecisaNivelCor(colunasSel, niveisSel);
+  const mostrarCor = () => setNiveisPref(niveisComCor(niveisSel, niveisDriver.map((n) => n.valor)));
 
   const baixarDesabilitado = !pronto || baixar.isPending;
   const menorNivel = niveisSel[0];
@@ -442,6 +447,12 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
               <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
                 <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
                 <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
+              </div>
+            )}
+            {avisoGradeNivelCor && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
+                <span className="text-muted-foreground">As colunas de Grade só aparecem no nível Cor.</span>
+                <Button type="button" size="sm" variant="outline" onClick={mostrarCor}>Mostrar Cor</Button>
               </div>
             )}
             {avisoMisturaServico && (
