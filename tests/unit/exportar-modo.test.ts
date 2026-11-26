@@ -91,6 +91,13 @@ describe("ExportarDados › modo", () => {
     expect(botao(c, /^\s*salvar/i)).toBeUndefined();
   });
 
+  it("modo exportar: o seletor de Tipo (4 tipos) aparece no Dialog (regressão — a restrição de tipo é só da Visão Geral)", async () => {
+    const c = await montar(); // exportar
+    expect(document.body.querySelector("#exportar-tipo")).toBeNull();
+    await act(async () => { botao(c, /configurar/i)!.click(); });
+    expect(document.body.querySelector("#exportar-tipo")).toBeTruthy();
+  });
+
   it("modo visao-geral: sem Baixar; campo editável no produto; Salvar só aparece depois de editar e grava com o rev da linha", async () => {
     const c = await montar("visao-geral");
     expect(botao(c, /baixar/i)).toBeUndefined();
@@ -169,14 +176,16 @@ describe("ExportarDados › modo", () => {
   it("Configurar: a prévia fica no topo e os seletores só aparecem no Dialog (abre e fecha em 'Concluído')", async () => {
     const c = await montar("visao-geral");
     expect(c.querySelector("table")).toBeTruthy();
+    // Visão Geral é SÓ tipo Produto: o seletor de Tipo NÃO existe (nem fora nem dentro do Dialog).
     expect(document.body.querySelector("#exportar-tipo")).toBeNull();
+    expect(document.body.querySelector("#exportar-nivel-1")).toBeNull();
     await act(async () => { botao(c, /configurar/i)!.click(); });
-    expect(document.body.querySelector("#exportar-tipo")).toBeTruthy();
-    expect(document.body.querySelector("#exportar-nivel-1")).toBeTruthy();
+    expect(document.body.querySelector("#exportar-tipo")).toBeNull(); // sem seletor de tipo na Visão Geral
+    expect(document.body.querySelector("#exportar-nivel-1")).toBeTruthy(); // níveis/colunas/recorte moram no Dialog
     expect(document.body.querySelector("#exportar-nivel-3")).toBeNull(); // "Até tamanho" saiu
     await act(async () => { botao(document.body, /concluído/i)!.click(); });
     for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(document.body.querySelector("#exportar-tipo")).toBeNull();
+    expect(document.body.querySelector("#exportar-nivel-1")).toBeNull();
     expect(c.querySelector("table")).toBeTruthy();
   });
 });

@@ -61,12 +61,14 @@ export type ModoExportarDados = "exportar" | "visao-geral";
 
 export function ExportarDados({ modo = "exportar" }: { modo?: ModoExportarDados } = {}) {
   const [tipoPref, setTipoPref] = useUserPref("export", "tipo", "tipo", []);
-  const tipo = tipoValido(tipoPref);
+  // Visão Geral é SÓ tipo Produto (edição/grade só existem p/ produto); tecido/aviamento/insumo não aparecem lá.
+  const tipo: TipoExport = modo === "visao-geral" ? "produto" : tipoValido(tipoPref);
   const driver = DRIVERS[tipo];
   // Aberto/fechado do Dialog "Configurar" mora AQUI: trocar de tipo remonta o corpo (key={tipo}) e não deve fechar o Dialog.
   const [configAberto, setConfigAberto] = useState(false);
 
-  const seletorTipo = (
+  // Seletor de Tipo só no modo exportar (na Visão Geral o tipo é fixo em Produto).
+  const seletorTipo = modo === "exportar" ? (
     <div className="grid max-w-xs gap-1">
       <Label htmlFor="exportar-tipo">Tipo</Label>
       <Select value={tipo} onValueChange={(v) => setTipoPref([v])}>
@@ -78,7 +80,7 @@ export function ExportarDados({ modo = "exportar" }: { modo?: ModoExportarDados 
         </SelectContent>
       </Select>
     </div>
-  );
+  ) : null;
 
   return (
     <div className="grid gap-4">
@@ -369,7 +371,9 @@ function ExportarCorpo({
     onError: (e) => toast.error(mensagemErro(e, "Não foi possível salvar.")),
   });
 
-  const resumoConfig = `${tipoRotulo} · ${colunasSel.length} ${colunasSel.length === 1 ? "coluna" : "colunas"} · ${niveisSel.length} ${niveisSel.length === 1 ? "nível" : "níveis"}`;
+  // No modo exportar o resumo começa pelo tipo; na Visão Geral o tipo é fixo (Produto), então omite.
+  const resumoColsNiveis = `${colunasSel.length} ${colunasSel.length === 1 ? "coluna" : "colunas"} · ${niveisSel.length} ${niveisSel.length === 1 ? "nível" : "níveis"}`;
+  const resumoConfig = modo === "exportar" ? `${tipoRotulo} · ${resumoColsNiveis}` : resumoColsNiveis;
 
   return (
     <div className="grid gap-4">
@@ -490,14 +494,16 @@ function ExportarCorpo({
           <DialogHeader>
             <DialogTitle>Configurar</DialogTitle>
             <DialogDescription>
-              Tipo, recorte, colunas e níveis. A prévia atualiza sozinha; feche para ver a tabela inteira.
+              {modo === "exportar" ? "Tipo, recorte, colunas e níveis." : "Recorte, colunas e níveis."} A tabela atualiza sozinha; feche para vê-la inteira.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="grid content-start gap-6 pr-1">
-      {/* 0. Tipo */}
-      <section className="grid gap-3">
-        {seletorTipo}
-      </section>
+      {/* 0. Tipo (só no modo exportar; a Visão Geral é sempre Produto) */}
+      {seletorTipo && (
+        <section className="grid gap-3">
+          {seletorTipo}
+        </section>
+      )}
 
       {/* 1. Filtros */}
       <section className="grid gap-3">
