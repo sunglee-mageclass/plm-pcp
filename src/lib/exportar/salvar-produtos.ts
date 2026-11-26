@@ -11,6 +11,43 @@ import { chaveEscritaExport } from "./colunas-editaveis";
 /** Teto de itens por chamada da RPC (espelho do servidor). */
 export const MAX_ITENS_POR_CHAMADA = 50;
 
+/**
+ * Chaves de ESCRITA que a RPC valida como JSON number (`v_num` em 20261215110000_exportar_salvar_produtos.sql).
+ * Lista EXPLÍCITA (não derivada de `entrada:"money"`): as 4 dimensões são `entrada:"texto"` no catálogo.
+ * `ncm`/`nome`/`titulo_pagina`/`descricao_produto`/`subcolecao`/`colecao`/`*_id` NÃO entram (texto/id).
+ */
+export const CHAVES_ESCRITA_NUMERICAS: ReadonlySet<string> = new Set([
+  "preco_venda",
+  "preco_atacado",
+  "preco_anterior",
+  "peso_kg",
+  "comprimento_cm",
+  "largura_cm",
+  "altura_cm",
+]);
+
+const NUMERO_SIMPLES = /^-?\d+(?:[.,]\d+)?$/;
+
+/**
+ * Normaliza o valor de um campo numérico para o que a RPC espera (JSON number | null).
+ *  - null/undefined/""/só-espaços → null (limpa o campo);
+ *  - number → ele mesmo (inclusive NaN/Infinity: a RPC/JSON recusa, nada é mascarado);
+ *  - string no formato `-?\d+([.,]\d+)?` (UM só separador decimal, sem milhar) → vírgula vira ponto → Number.
+ *    O MoneyInput já emite "1234.5" (ponto, sem milhar); o Input de dimensão pode trazer "0,35".
+ *  - qualquer outra string ("abc", "1.234,56", "1,2,3") é devolvida COMO ESTÁ: a RPC recusa o item
+ *    (`P0001 Valor numerico invalido`) e a tela mostra o erro — nunca vira null/zero calado.
+ *    Ambiguidade aceita: "1.234" é lido como 1,234 (decimal), pois o MoneyInput nunca emite milhar.
+ */
+export function normalizarNumerico(v: unknown): unknown {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return v;
+  if (typeof v !== "string") return v;
+  const t = v.trim();
+  if (t === "") return null;
+  if (!NUMERO_SIMPLES.test(t)) return v;
+  return Number(t.replace(",", "."));
+}
+
 export type ItemSalvar = { modelo_id: string; rev: unknown; campos: Record<string, unknown> };
 
 export type StatusItem = "salvo" | "conflito" | "erro";
@@ -36,7 +73,11 @@ export function montarItens(
     if (Object.keys(campos).length === 0) continue;
     // `sujas` é indexado pela chave de LEITURA que a célula usa; a RPC só aceita chave de ESCRITA (lista fechada).
     const escrita: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(campos)) escrita[chaveEscritaExport(k)] = v;
+    // Decisão pela chave de ESCRITA (já traduzida): os 7 numéricos vão como number|null; o resto passa como está.
+    for (const [k, v] of Object.entries(campos)) {
+      const ke = chaveEscritaExport(k);
+      escrita[ke] = CHAVES_ESCRITA_NUMERICAS.has(ke) ? normalizarNumerico(v) : v;
+    }
     itens.push({ modelo_id: modeloId, rev: linhasPorId.get(modeloId)?.rev ?? null, campos: escrita });
   }
   return itens;
