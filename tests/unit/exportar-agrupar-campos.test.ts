@@ -39,7 +39,7 @@ describe("catálogo do produto agrupado", () => {
     ]);
     const keys = grupos.flatMap((g) => g.campos.map((k) => k.key));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(48);
+    expect(keys).toHaveLength(49); // +shooting_status (agora comum, grupo "Shooting")
   });
   it("campos-chave nos grupos certos (servicos_total no resumo)", () => {
     const de = (k: string) => grupos.find((g) => g.campos.some((x) => x.key === k))?.grupo;
@@ -49,8 +49,9 @@ describe("catálogo do produto agrupado", () => {
     expect(de("data_lancamento")).toBe("Fluxo");
     expect(de("ncm")).toBe("Dimensões e SEO");
   });
-  it("campos de variante não têm grupo (ficam no bloco de variante), exceto shooting_status (grupo Shooting, por cor)", () => {
-    expect(CAMPOS_EXPORT.filter((x) => x.soVariante && x.key !== "shooting_status").every((x) => x.grupo === undefined)).toBe(true);
+  it("campos de variante não têm grupo (ficam no bloco de variante)", () => {
+    expect(CAMPOS_EXPORT.filter((x) => x.soVariante).every((x) => x.grupo === undefined)).toBe(true);
+    // shooting_status: soVariante=false (vai p/ o grupo "Shooting" no seletor, junto da data; o _core preenche só no nível cor)
     expect(CAMPOS_EXPORT.find((x) => x.key === "shooting_status")?.grupo).toBe("Shooting");
   });
 });

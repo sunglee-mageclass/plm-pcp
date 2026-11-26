@@ -6,7 +6,7 @@ import { EDITAVEL_BY_KEY, ehEditavel, type EntradaExport, type EditavelExport } 
 describe("Exportar: tecido + shooting (catálogo)", () => {
   it("os 3 estão no CAMPOS_EXPORT com o grupo certo", () => {
     expect(CAMPO_EXPORT_BY_KEY.get("tecido")).toMatchObject({ rotulo: "Tecido", grupo: "Taxonomia", soVariante: false });
-    expect(CAMPO_EXPORT_BY_KEY.get("shooting_status")).toMatchObject({ rotulo: "Shooting", grupo: "Shooting", soVariante: true });
+    expect(CAMPO_EXPORT_BY_KEY.get("shooting_status")).toMatchObject({ rotulo: "Shooting", grupo: "Shooting", soVariante: false });
     expect(CAMPO_EXPORT_BY_KEY.get("data_shooting")).toMatchObject({ rotulo: "Data de shooting", grupo: "Shooting", soVariante: false });
     for (const k of ["tecido", "shooting_status", "data_shooting"]) {
       expect(CAMPOS_EXPORT.filter((c) => c.key === k)).toHaveLength(1);

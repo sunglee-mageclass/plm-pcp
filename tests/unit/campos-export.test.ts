@@ -27,9 +27,9 @@ describe("campos-export", () => {
     expect(KEYS_VALIDAS.has("foto")).toBe(false);
     expect(CAMPO_EXPORT_BY_KEY.has("foto")).toBe(false);
   });
-  it("soVariante só em cor_base, cor_apelido, tamanho e shooting_status", () => {
+  it("soVariante só em cor_base, cor_apelido, tamanho (shooting_status é comum, grupo Shooting; _core preenche só no nível cor)", () => {
     const so = CAMPOS_EXPORT.filter((c) => c.soVariante).map((c) => c.key).sort();
-    expect(so).toEqual(["cor_apelido", "cor_base", "shooting_status", "tamanho"]);
+    expect(so).toEqual(["cor_apelido", "cor_base", "tamanho"]);
   });
   it("todo campo tem rótulo não vazio", () => {
     for (const c of CAMPOS_EXPORT) expect(c.rotulo.trim().length).toBeGreaterThan(0);
