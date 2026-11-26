@@ -401,9 +401,9 @@ function ExportarCorpo({
         </div>
       </div>
 
-      {/* Prévia */}
+      {/* Tabela: no modo exportar chama-se "Prévia"; na Visão Geral é a tabela de trabalho (sem título). */}
       <section className="grid gap-3">
-        <h2 className="text-sm font-medium">Prévia</h2>
+        {modo === "exportar" && <h2 className="text-sm font-medium">Prévia</h2>}
         {!recorte.escolhido ? (
           <p className="text-sm text-muted-foreground">{recorte.avisoSemRecorte} Use o botão “Configurar”.</p>
         ) : colunasSel.length === 0 ? (
@@ -414,13 +414,13 @@ function ExportarCorpo({
           <p className="text-sm text-muted-foreground">{recorte.avisoDependenciaErro}</p>
         ) : previaQ.isError ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-destructive">{mensagemErro(previaQ.error, "Não foi possível carregar a prévia.")}</span>
+            <span className="text-destructive">{mensagemErro(previaQ.error, modo === "exportar" ? "Não foi possível carregar a prévia." : "Não foi possível carregar os dados.")}</span>
             <Button type="button" size="sm" variant="outline" onClick={() => void previaQ.refetch()} disabled={previaQ.isFetching}>
               {previaQ.isFetching ? "Tentando…" : "Tentar de novo"}
             </Button>
           </div>
         ) : !previa ? (
-          <p className="text-sm text-muted-foreground">Carregando a prévia…</p>
+          <p className="text-sm text-muted-foreground">{modo === "exportar" ? "Carregando a prévia…" : "Carregando os dados…"}</p>
         ) : previa.total === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhum {driver.item.um} neste recorte.</p>
         ) : (
@@ -455,7 +455,7 @@ function ExportarCorpo({
             )}
             {avisoGradeNoSku && (
               <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
-                <span className="text-muted-foreground">A prévia mostra as linhas do nível “{nomeMenorNivel}”, onde a grade fica vazia. A grade aparece nas linhas de cor.</span>
+                <span className="text-muted-foreground">{modo === "exportar" ? "A prévia" : "A tabela"} mostra as linhas do nível “{nomeMenorNivel}”, onde a grade fica vazia. A grade aparece nas linhas de cor.</span>
                 <Button type="button" size="sm" variant="outline" onClick={soNivelCor}>Mostrar só o nível Cor</Button>
               </div>
             )}
@@ -478,6 +478,7 @@ function ExportarCorpo({
               sujas={sujas}
               podeEditarPrecoVarejo={podeEditarPrecoVarejo(canEdit)}
               podeEditarPrecoAtacado={podeEditarPrecoAtacado(canEdit)}
+              alturaMaxClasse={modo === "visao-geral" ? "max-h-[70vh]" : "max-h-96"}
             />
           </>
         )}

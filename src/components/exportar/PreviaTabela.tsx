@@ -169,6 +169,8 @@ interface Props {
   sujas?: Map<string, Record<string, unknown>>;
   podeEditarPrecoVarejo?: boolean;
   podeEditarPrecoAtacado?: boolean;
+  /** Classe de altura máxima do container (rolagem interna). Default `max-h-96` (confere rápido). Visão Geral usa `max-h-[70vh]` p/ caber a página de 50. */
+  alturaMaxClasse?: string;
 }
 
 /** Rótulo do cabeçalho: coluna dinâmica de grade (`gplan__40|M`) vira "M (plan)"/"M (real)"; as demais vêm do mapa. */
@@ -192,6 +194,7 @@ export function PreviaTabela({
   sujas,
   podeEditarPrecoVarejo = false,
   podeEditarPrecoAtacado = false,
+  alturaMaxClasse = "max-h-96",
 }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -230,7 +233,7 @@ export function PreviaTabela({
   };
 
   return (
-    <div className="max-h-96 overflow-auto rounded-md border">
+    <div className={cn("overflow-auto rounded-md border", alturaMaxClasse)}>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={aoSoltar}>
         <table
           className="border-separate border-spacing-0 text-sm"
