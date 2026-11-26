@@ -1,0 +1,8 @@
+# Task 3 — relatório
+
+- `campos-export.ts`: +`tecido` (Taxonomia, depois de `categoria_tecido`), +`shooting_status` (grupo Shooting, soVariante), +`data_shooting` (grupo Shooting). Bloco Shooting fica entre "Custo" e "Grade" (os 2 mestres de grade continuam por último).
+- `colunas-editaveis.ts`: `EntradaExport` += `"data" | "simnao"`; `ro("tecido","derivado")`; `ed("data_shooting","data")`; `shooting_status` criado por OBJETO LITERAL `{key, escopo:"variante", editavel:true, entrada:"simnao"}` (o helper `ed` fixa escopo produto e `ro` fixa editavel:false). `ehEditavel` não precisou de mudança: pelo map, `data_shooting`/`shooting_status` caem em true (sem regra de integração/permissão) e `tecido` em false; grade continua tratada antes do map.
+- `PreviaTabela.tsx` (fora da lista, necessário p/ tsc): `EstadoCelula.editavel.entrada` alargado com `"data" | "simnao"`. O render dessas entradas é da Task 4.
+- Testes: novo `exportar-tecido-shooting-colunas.test.ts`; ajustados `campos-export.test.ts` (49→52, soVariante inclui shooting_status, anti-drift aponta p/ `20261216130000_exportar_tecido_shooting.sql`, slice dos NOVAS), `exportar-agrupar-campos.test.ts` (grupo Shooting; 46→48; exceção de `shooting_status` na regra "soVariante sem grupo"), `exportar-dados-corpo.test.ts` (49→52 colunas).
+- Gates: 8 arquivos do brief + exportar* + armario = 29 arquivos / 335 testes verdes; `tsc --noEmit` 0 erros; `npm run build` ok.
+- Observação: `shooting_status` tem `soVariante:true` e grupo "Shooting"; na UI soVariante vai ao bloco "Campos de variante" (o grupo é ignorado ali), então o grupo "Shooting" visível só mostra `data_shooting`.

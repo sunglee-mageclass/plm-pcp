@@ -9,10 +9,10 @@ import {
 } from "@/lib/integracao/campos-export";
 
 describe("campos-export", () => {
-  it("tem 49 campos: os 20 da Integração (sem foto) + os 7 extras + os 16 de fluxo + os 4 de serviço-linha + os 2 mestres de grade", () => {
+  it("tem 52 campos: os 20 da Integração (sem foto) + os 7 extras + os 16 de fluxo + os 4 de serviço-linha + os 2 mestres de grade + tecido/shooting_status/data_shooting", () => {
     const keys = CAMPOS_EXPORT.map((c) => c.key);
-    expect(keys).toHaveLength(49);
-    expect(new Set(keys).size).toBe(49);
+    expect(keys).toHaveLength(52);
+    expect(new Set(keys).size).toBe(52);
     for (const k of [
       "nome", "ref_sku", "preco_anterior", "preco_venda", "peso", "ncm", "preco_custo",
       "cor_base", "cor_apelido", "tamanho", "titulo", "descricao", "keywords", "metatag",
@@ -27,9 +27,9 @@ describe("campos-export", () => {
     expect(KEYS_VALIDAS.has("foto")).toBe(false);
     expect(CAMPO_EXPORT_BY_KEY.has("foto")).toBe(false);
   });
-  it("soVariante só em cor_base, cor_apelido e tamanho", () => {
+  it("soVariante só em cor_base, cor_apelido, tamanho e shooting_status", () => {
     const so = CAMPOS_EXPORT.filter((c) => c.soVariante).map((c) => c.key).sort();
-    expect(so).toEqual(["cor_apelido", "cor_base", "tamanho"]);
+    expect(so).toEqual(["cor_apelido", "cor_base", "shooting_status", "tamanho"]);
   });
   it("todo campo tem rótulo não vazio", () => {
     for (const c of CAMPOS_EXPORT) expect(c.rotulo.trim().length).toBeGreaterThan(0);
@@ -70,13 +70,13 @@ describe("campos-export", () => {
       for (const k of NOVAS) expect(keys).toContain(k);
       // os 16 mantêm a ordem relativa (as 4 colunas de serviço-linha entram logo depois de servicos_total)
       expect(keys.filter((k) => NOVAS.includes(k))).toEqual(NOVAS);
-      expect(keys.slice(-13, -2)).toEqual(NOVAS.slice(-11)); // os 2 últimos são os mestres de grade
+      expect(keys.slice(-15, -4)).toEqual(NOVAS.slice(-11)); // depois vêm shooting_status/data_shooting e os 2 mestres de grade
       for (const k of NOVAS) expect(CAMPO_EXPORT_BY_KEY.get(k)!.soVariante).toBe(false);
     });
 
     it("anti-drift front x SQL: as 16 chaves de fluxo + as 4 de serviço-linha estão no v_catalogo da migration mais recente", () => {
       const sql = readFileSync(
-        resolve(__dirname, "../../supabase/migrations/20261216100000_exportar_grade_colunas.sql"),
+        resolve(__dirname, "../../supabase/migrations/20261216130000_exportar_tecido_shooting.sql"),
         "utf8",
       );
       const m = sql.match(/v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);
@@ -84,7 +84,7 @@ describe("campos-export", () => {
       const catalogo = new Set(Array.from(m![1].matchAll(/'([a-z0-9_]+)'/g)).map((x) => x[1]));
       for (const k of NOVAS) expect(catalogo.has(k)).toBe(true);
       for (const k of SERVICO) expect(catalogo.has(k)).toBe(true);
-      // reforço: TODAS as chaves do front (as 49) existem no v_catalogo da migration
+      // reforço: TODAS as chaves do front (as 52) existem no v_catalogo da migration
       expect(CAMPOS_EXPORT.every((c) => catalogo.has(c.key))).toBe(true);
     });
   });

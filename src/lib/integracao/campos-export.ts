@@ -28,6 +28,7 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "subcategoria1", rotulo: "Subcategoria 1", soVariante: false, grupo: "Taxonomia" },
   { key: "subcategoria2", rotulo: "Subcategoria 2", soVariante: false, grupo: "Taxonomia" },
   { key: "categoria_tecido", rotulo: "Categoria do Tecido Principal", soVariante: false, grupo: "Taxonomia" },
+  { key: "tecido", rotulo: "Tecido", soVariante: false, grupo: "Taxonomia" },
   { key: "colecao", rotulo: "Coleção", soVariante: false, grupo: "Taxonomia" },
   { key: "subcolecao", rotulo: "Subcoleção", soVariante: false, grupo: "Taxonomia" },
   { key: "linha", rotulo: "Linha", soVariante: false, grupo: "Taxonomia" },
@@ -67,6 +68,10 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "custo_real", rotulo: "Custo real (peça)", soVariante: false, grupo: "Custo" },
   { key: "mao_obra_total", rotulo: "Mão de obra total", soVariante: false, grupo: "Custo" },
   // grade por tamanho — campos-MESTRE: não viram coluna; o servidor expande em `gplan__<tam>`/`greal__<tam>` (só produto)
+  // Shooting (Fase 1): `shooting_status` é por cor (soVariante, nível cor); `data_shooting` é escalar do produto.
+  { key: "shooting_status", rotulo: "Shooting", soVariante: true, grupo: "Shooting" },
+  { key: "data_shooting", rotulo: "Data de shooting", soVariante: false, grupo: "Shooting" },
+
   { key: "grade_qtd_planejada", rotulo: "Quantidade planejada (por tamanho)", soVariante: false, grupo: "Grade" },
   { key: "grade_qtd_real", rotulo: "Quantidade real (por tamanho)", soVariante: false, grupo: "Grade" },
 ];

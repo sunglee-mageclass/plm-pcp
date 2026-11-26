@@ -5,7 +5,7 @@
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
 
 export type EscopoExport = "produto" | "variante" | "servico" | "derivado";
-export type EntradaExport = "texto" | "money" | "dropdown";
+export type EntradaExport = "texto" | "money" | "dropdown" | "data" | "simnao";
 export type EditavelExport = { key: string; escopo: EscopoExport; editavel: boolean; entrada: EntradaExport };
 
 /**
@@ -53,6 +53,9 @@ const ENTRADAS: readonly EditavelExport[] = [
   ed("subcategoria2", "dropdown"),
   ed("colecao", "dropdown"),
   ed("linha", "dropdown"),
+  // Shooting — data escalar do produto (editável) e status Sim/Não POR COR (variante, editável; só na linha de cor com `_cq_id`)
+  ed("data_shooting", "data"),
+  { key: "shooting_status", escopo: "variante", editavel: true, entrada: "simnao" },
 
   // Variante (uma linha por cor/tamanho) — só leitura nesta tela
   ro("cor_base", "variante"),
@@ -76,6 +79,7 @@ const ENTRADAS: readonly EditavelExport[] = [
   ro("preco_custo", "derivado"),
   ro("grupo", "derivado"),
   ro("categoria_tecido", "derivado"),
+  ro("tecido", "derivado"),
   ro("keywords", "derivado"),
   ro("metatag", "derivado"),
   ro("status_kanban", "derivado"),

@@ -139,7 +139,7 @@ export function motivoTravado(
 
 export type EstadoCelula =
   | { tipo: "leitura" }
-  | { tipo: "editavel"; entrada: "texto" | "money" | "dropdown" | "grade" }
+  | { tipo: "editavel"; entrada: "texto" | "money" | "dropdown" | "data" | "simnao" | "grade" }
   | { tipo: "travada"; motivo: string };
 
 /**
