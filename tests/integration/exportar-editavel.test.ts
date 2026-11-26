@@ -42,20 +42,28 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — meta por linha (nível 1
     });
   });
 
-  it("niveis 2 e 3 NAO levam as chaves reservadas", async () => {
+  it("nivel 3 e o PAI do nivel 2 NAO levam as chaves reservadas; a linha de COR do nivel 2 leva (+ _variante_ordem)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const r = await um<{ j: any }>(c,
         "select exportar_produtos(null, null, $1::text[], $2::text[], 50, 0) as j", [["nome", "cor_base", "tamanho", "ref_sku"], ["1", "2", "3"]]);
-      for (const nv of ["2", "3"]) {
-        for (const l of r.j.niveis[nv]) {
-          expect(l).not.toHaveProperty("_modelo_id");
-          expect(l).not.toHaveProperty("_rev");
-          expect(l).not.toHaveProperty("_origem");
-          expect(l).not.toHaveProperty("_integracao_estado");
+      const chaves = ["_modelo_id", "_rev", "_origem", "_integracao_estado", "_variante_ordem"];
+      for (const l of r.j.niveis["3"]) for (const k of chaves) expect(l).not.toHaveProperty(k);
+      // nivel 2: o pai (sem cor_base) nao e editavel; a linha de cor (com cor_base ou variante) traz a identidade
+      let nPai = 0, nCor = 0;
+      for (const l of r.j.niveis["2"]) {
+        if (Object.prototype.hasOwnProperty.call(l, "_variante_ordem")) {
+          nCor++;
+          for (const k of chaves) expect(l).toHaveProperty(k);
+        } else {
+          nPai++;
+          for (const k of chaves) expect(l).not.toHaveProperty(k);
         }
       }
+      expect(nPai).toBeGreaterThan(0);
+      expect(nCor).toBeGreaterThan(0);
       for (const l of r.j.niveis["1"]) expect(l).toHaveProperty("_modelo_id");
+      expect(r.j.colunas.filter((k: string) => k.startsWith("_"))).toEqual([]);
     });
   });
 

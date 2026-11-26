@@ -24,7 +24,7 @@ const DOWN_META = "supabase/rollback/20261215100000_exportar_linha_meta_down.sql
 const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer,integer)";
 const SIG_SUB = "public.exportar_subcolecoes(text)";
 const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
-const MD5_CORE = "871bcb7841a6b73e8fca27897a22f390"; // _core FINAL (fluxo + servico-linha + grade-colunas 20261216100000 aplicados DEPOIS da permissao; antes da grade: 11bdb6b4b9e222a6a4bcbe43049e2366; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
+const MD5_CORE = "6c6a402ff4e924388d1cc5c81ad8237f"; // _core FINAL (fluxo + servico-linha + grade-colunas 20261216100000 aplicados DEPOIS da permissao; antes da grade: 11bdb6b4b9e222a6a4bcbe43049e2366; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
 // assinaturas/md5 de ANTES da frente "editavel" (20261215100000): a cadeia LIFO do teste do inverso passa por elas
 const SIG_EXP5 = "public.exportar_produtos(text,text,text[],text[],integer)";
 const SIG_CORE6 = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer)";

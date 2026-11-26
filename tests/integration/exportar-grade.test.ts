@@ -151,6 +151,41 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — grade como colunas (nív
     });
   });
 
+  it("(c4) linha de COR carrega a identidade reservada (_modelo_id/_rev/_origem/_integracao_estado/_variante_ordem); o pai do nível 2 não; _* fora de colunas", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "interno", { "40|M": 10 });
+      const artigo = (await um<{ id: string }>(c, `SELECT artigo_id AS id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+      const mt = (await um<{ id: string }>(c, `SELECT id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+      const cor2 = (await um<{ id: string }>(c,
+        `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, 'ZQ') RETURNING id`, [T, `Verde ${p.col}`])).id;
+      const vt2 = (await um<{ id: string }>(c,
+        `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id, nome_variante) VALUES ($1, $2, $3, 'Var2') RETURNING id`, [T, artigo, cor2])).id;
+      await c.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, 2)`, [mt, vt2]);
+      await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 2, '{"42|G":21}'::jsonb, 21)`, [p.id]);
+      const rev = Number((await um<{ rev: number }>(c, `SELECT rev FROM public.modelos WHERE id = $1`, [p.id])).rev);
+      const j = await exporta(c, p.col, ["nome", "cor_base", "grade_qtd_planejada"], ["1", "2"]);
+      const n1 = j.niveis["1"][0];
+      const pai = j.niveis["2"][0];
+      expect(pai._modelo_id).toBeUndefined(); // o pai do nivel 2 NAO e editavel
+      expect(pai._variante_ordem).toBeUndefined();
+      expect(cores(j).length).toBe(2);
+      expect(cores(j).map((l: any) => l._variante_ordem).sort()).toEqual([1, 2]);
+      for (const l of cores(j)) {
+        expect(l._modelo_id).toBe(p.id);
+        expect(Number(l._rev)).toBe(rev);
+        expect(l._origem).toBe("interno");
+        expect(l._integracao_estado ?? null).toEqual(n1._integracao_estado ?? null);
+        expect(l._modelo_id).toBe(n1._modelo_id);
+      }
+      // a ordem da variante casa com a grade da propria cor
+      expect(Number(cores(j).find((l: any) => l._variante_ordem === 1)["gplan__40|M"])).toBe(10);
+      expect(Number(cores(j).find((l: any) => l._variante_ordem === 2)["gplan__42|G"])).toBe(21);
+      // chaves reservadas NAO sao coluna
+      expect(j.colunas.filter((k: string) => k.startsWith("_"))).toEqual([]);
+    });
+  });
+
   it("(d) mestre SEM nível cor (só 1, ou 1 e 3): nenhuma coluna de grade, mestre não vira coluna", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);

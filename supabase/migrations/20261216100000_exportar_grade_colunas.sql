@@ -9,7 +9,7 @@
 --   3. variante_numero (modelo_grades/cad_grades) = variante_ordem (ordem da variante do Tecido 1 / produto) que _skus_calc_ref_tipo ja devolve.
 -- MD5 de pg_get_functiondef(public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)):
 --   ANTES  = 11bdb6b4b9e222a6a4bcbe43049e2366 (20261215100000)
---   DEPOIS = 871bcb7841a6b73e8fca27897a22f390
+--   DEPOIS = 6c6a402ff4e924388d1cc5c81ad8237f
 -- Idempotente (reaplicar sobre o texto novo e aceito). Trava: so catalogo (1 CREATE OR REPLACE). Nada em auth/storage/realtime. Nenhum dado muda.
 -- Volta: supabase/rollback/20261216100000_exportar_grade_colunas_down.sql (devolve o corpo EXATO da 20261215100000). Banco ANTES do site.
 -- Aplicar fora de transacao de teste: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
@@ -535,6 +535,8 @@ BEGIN
               END IF;
             END LOOP;
           END IF;
+          -- identidade da linha de cor (editavel): chaves RESERVADAS (_*), fora de v_campos/colunas; so a linha de cor, nao o pai do nivel 2
+          v_fil2 := v_fil2 || v_meta || jsonb_build_object('_variante_ordem', s.variante_ordem);
           v_l2 := v_l2 || v_fil2;
         END IF;
         v_var_atual := s.variante_key;
@@ -570,7 +572,7 @@ DO $pos$
 DECLARE
   v_md5 text := md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure));
 BEGIN
-  IF v_md5 <> '871bcb7841a6b73e8fca27897a22f390' THEN
+  IF v_md5 <> '6c6a402ff4e924388d1cc5c81ad8237f' THEN
     RAISE EXCEPTION 'exportar_grade_pos: md5 do _core inesperado (%)', v_md5 USING ERRCODE = 'P0001';
   END IF;
   IF has_function_privilege('anon', 'public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', 'EXECUTE')

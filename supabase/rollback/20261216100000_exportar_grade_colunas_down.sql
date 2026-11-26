@@ -1,6 +1,6 @@
 -- Volta de 20261216100000_exportar_grade_colunas: devolve o corpo EXATO de _exportar_produtos_core da 20261215100000 (md5 11bdb6b4b9e222a6a4bcbe43049e2366).
 -- So CREATE OR REPLACE (assinatura igual; wrapper intocado). Sem DROP, sem trava alem do catalogo. Nenhum dado muda.
--- Guarda: recusa se o texto vivo nao for o desta frente (md5 871bcb7841a6b73e8fca27897a22f390) nem o de antes (idempotente).
+-- Guarda: recusa se o texto vivo nao for o desta frente (md5 6c6a402ff4e924388d1cc5c81ad8237f) nem o de antes (idempotente).
 -- Site ANTES do banco na volta (o site novo manda os mestres de grade; com o _core antigo eles dao exportar_campo_invalido).
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -14,7 +14,7 @@ BEGIN
     RAISE EXCEPTION 'exportar_grade_down: _exportar_produtos_core (7 args) nao existe' USING ERRCODE = 'P0001';
   END IF;
   v_md5 := md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure));
-  IF v_md5 NOT IN ('871bcb7841a6b73e8fca27897a22f390', '11bdb6b4b9e222a6a4bcbe43049e2366') THEN
+  IF v_md5 NOT IN ('6c6a402ff4e924388d1cc5c81ad8237f', '11bdb6b4b9e222a6a4bcbe43049e2366') THEN
     RAISE EXCEPTION 'exportar_grade_down: _exportar_produtos_core com texto inesperado (md5 %)', v_md5 USING ERRCODE = 'P0001';
   END IF;
 END
