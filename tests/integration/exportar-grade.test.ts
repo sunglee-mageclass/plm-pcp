@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { withTx, comoUsuario, um, USER_TESTE, ehBancoLocal } from "./db";
-import { modeloInterno, revenda, T } from "./integracao-helpers";
+import { modeloInterno, revenda, importado, comoUsuarioCom, T } from "./integracao-helpers";
 
 // tamanhos_grade da Loja Teste (na ORDEM da loja)
 const TAMS = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
@@ -214,6 +214,245 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — grade como colunas (nív
                 has_function_privilege('authenticated','public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)','EXECUTE') as u`);
       expect(r.a).toBe(false);
       expect(r.u).toBe(false);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Task 2 (ESCRITA): exportar_salvar_grades — grava a PLANEJADA (modelo_grades) de produtos de REVENDA, relato parcial por item.
+// ---------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
+  const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
+  const SALVAR = "select public.exportar_salvar_grades($1::jsonb) as j";
+  type Item = { modelo_id: string; status: string; rev_novo?: number; motivo?: string };
+
+  async function rev(c: Client, id: string): Promise<number> {
+    return (await um<{ rev: number }>(c, "select rev from public.modelos where id = $1", [id])).rev;
+  }
+  async function salva(c: Client, itens: unknown[]): Promise<Item[]> {
+    return (await um<{ j: Item[] }>(c, SALVAR, [JSON.stringify(itens)])).j;
+  }
+  const por = (r: Item[], id: string): Item => {
+    const x = r.find((i) => i.modelo_id === id);
+    if (!x) throw new Error(`sem item ${id} no relato`);
+    return x;
+  };
+  async function gradeDe(c: Client, id: string, vn = 1): Promise<Record<string, number> | null> {
+    const r = await c.query(`select grades from public.modelo_grades where modelo_id = $1 and variante_numero = $2`, [id, vn]);
+    return r.rows[0] ? (r.rows[0].grades as Record<string, number>) : null;
+  }
+  async function tenta(c: Client, itens: unknown): Promise<string> {
+    await c.query("SAVEPOINT tenta_grades");
+    try {
+      await c.query(SALVAR, [JSON.stringify(itens)]);
+      await c.query("RELEASE SAVEPOINT tenta_grades");
+      return "ok";
+    } catch (e: any) {
+      await c.query("ROLLBACK TO SAVEPOINT tenta_grades");
+      return `${e.code} ${e.message}`;
+    }
+  }
+  const g1 = (grades: Record<string, unknown>, variante_numero = 1) => [{ variante_numero, grades }];
+
+  it("(a) revenda: grava a planejada, avanca o rev e modelo_grades reflete {40|M:5}", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      // o card nasce num SAVEPOINT...RELEASE: o rev da filha sobe 1x por TRANSACAO e so se o card NAO foi escrito pelo topo desta txn (CLAUDE.md T5 (iii))
+      await c.query("SAVEPOINT seed_a");
+      const p = await prod(c, "revenda", { "38|P": 3, "42|G": 9 });
+      await c.query("RELEASE SAVEPOINT seed_a");
+      const r0 = await rev(c, p.id);
+      const r = await salva(c, [{ modelo_id: p.id, rev: r0, grades: g1({ "40|M": 5 }) }]);
+      expect(r).toHaveLength(1);
+      expect(r[0]).toMatchObject({ modelo_id: p.id, status: "salvo" });
+      const d = await rev(c, p.id);
+      expect(d).toBeGreaterThan(r0);
+      expect(r[0].rev_novo).toBe(d);
+      expect(await gradeDe(c, p.id)).toEqual({ "40|M": 5 });
+      const tot = await um<{ grade_total: string }>(c, `select grade_total from public.modelo_grades where modelo_id = $1 and variante_numero = 1`, [p.id]);
+      expect(Number(tot.grade_total)).toBe(5);
+      // a Visao Geral relê o mesmo valor
+      const j = await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["2"]);
+      expect(Number(cor1(j)["gplan__40|M"])).toBe(5);
+      expect(cor1(j)["gplan__38|P"]).toBeNull();
+    });
+  });
+
+  it("(b) interno e importado no MESMO payload -> erro grade_so_revenda; o item de revenda salva (relato parcial) e o interno nao muda", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const rv = await prod(c, "revenda", { "40|M": 1 });
+      const it = await prod(c, "interno", { "40|M": 7 });
+      const im = await importado(c, { nome: "ZZ Importado Grade" });
+      const rIt = await rev(c, it.id);
+      const rIm = await rev(c, im.id);
+      const r = await salva(c, [
+        { modelo_id: it.id, rev: rIt, grades: g1({ "40|M": 99 }) },
+        { modelo_id: rv.id, rev: await rev(c, rv.id), grades: g1({ "40|M": 5 }) },
+        { modelo_id: im.id, rev: rIm, grades: g1({ "40|M": 99 }) },
+      ]);
+      expect(r).toHaveLength(3);
+      expect(por(r, it.id)).toMatchObject({ status: "erro", motivo: "grade_so_revenda" });
+      expect(por(r, im.id)).toMatchObject({ status: "erro", motivo: "grade_so_revenda" });
+      expect(por(r, rv.id).status).toBe("salvo");
+      expect(await gradeDe(c, rv.id)).toEqual({ "40|M": 5 });
+      // interno intocado: grade e rev como estavam
+      expect(await gradeDe(c, it.id)).toEqual({ "40|M": 7 });
+      expect(await rev(c, it.id)).toBe(rIt);
+      expect(await rev(c, im.id)).toBe(rIm);
+    });
+  });
+
+  it("(c) rev divergente -> conflito para ESSE item (nada muda); o outro item salva", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await prod(c, "revenda", { "40|M": 2 });
+      const b = await prod(c, "revenda", { "40|M": 3 });
+      const ra = await rev(c, a.id);
+      const rb = await rev(c, b.id);
+      await c.query("update public.modelos set ncm = '11111111' where id = $1", [a.id]); // "outra pessoa" salvou A
+      const ra2 = await rev(c, a.id);
+      expect(ra2).toBeGreaterThan(ra);
+      const r = await salva(c, [
+        { modelo_id: a.id, rev: ra, grades: g1({ "40|M": 50 }) },
+        { modelo_id: b.id, rev: rb, grades: g1({ "40|M": 60 }) },
+      ]);
+      expect(por(r, a.id).status).toBe("conflito");
+      expect(por(r, a.id).rev_novo).toBeUndefined();
+      expect(por(r, b.id).status).toBe("salvo");
+      expect(await gradeDe(c, a.id)).toEqual({ "40|M": 2 });
+      expect(await rev(c, a.id)).toBe(ra2);
+      expect(await gradeDe(c, b.id)).toEqual({ "40|M": 60 });
+      // rev ausente tambem e conflito (nunca grava sem base)
+      const r2 = await salva(c, [{ modelo_id: b.id, grades: g1({ "40|M": 77 }) }]);
+      expect(r2[0].status).toBe("conflito");
+      expect(await gradeDe(c, b.id)).toEqual({ "40|M": 60 });
+    });
+  });
+
+  it("(d) modelo de OUTRA loja ou inexistente -> erro nao_encontrado_nesta_loja (nao vaza, nao grava)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const a = await prod(c, "revenda", { "40|M": 4 });
+      const outro = await um<{ id: string; rev: number }>(c,
+        "insert into public.modelos (tenant_id, nome, ref, origem) values ($1, 'ZZ Revenda Outra Loja', 'XL00000003', 'revenda') returning id, rev", [AVE_RARA]);
+      const r = await salva(c, [
+        { modelo_id: outro.id, rev: outro.rev, grades: g1({ "40|M": 8 }) },
+        { modelo_id: a.id, rev: await rev(c, a.id), grades: g1({ "40|M": 9 }) },
+      ]);
+      expect(por(r, outro.id)).toMatchObject({ status: "erro", motivo: "nao_encontrado_nesta_loja" });
+      expect(por(r, a.id).status).toBe("salvo");
+      expect(await gradeDe(c, outro.id)).toBeNull();
+      expect(await rev(c, outro.id)).toBe(outro.rev);
+      const r2 = await salva(c, [{ modelo_id: "00000000-0000-4000-8000-000000000001", rev: 1, grades: g1({ "40|M": 1 }) }]);
+      expect(r2[0]).toMatchObject({ status: "erro", motivo: "nao_encontrado_nesta_loja" });
+    });
+  });
+
+  it("(e) 0 / vazio / null / tamanho nao enviado ZERA aquele tamanho; variante so com zeros nao deixa linha", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "revenda", { "40|M": 5, "42|G": 8, "44|GG": 2, "38|P": 4 });
+      const r = await salva(c, [{ modelo_id: p.id, rev: await rev(c, p.id), grades: g1({ "40|M": 6, "42|G": 0, "44|GG": "", "38|P": null }) }]);
+      expect(r[0].status).toBe("salvo");
+      const g = await gradeDe(c, p.id);
+      expect(g).toEqual({ "40|M": 6 });
+      expect(g).not.toHaveProperty("42|G");
+      expect(g).not.toHaveProperty("44|GG");
+      expect(g).not.toHaveProperty("38|P");
+      const tot = await um<{ grade_total: string }>(c, `select grade_total from public.modelo_grades where modelo_id = $1 and variante_numero = 1`, [p.id]);
+      expect(Number(tot.grade_total)).toBe(6);
+      // tamanho nao enviado (estado completo por save) tambem some
+      await salva(c, [{ modelo_id: p.id, rev: await rev(c, p.id), grades: g1({ "36|PP": 1 }) }]);
+      expect(await gradeDe(c, p.id)).toEqual({ "36|PP": 1 });
+      // tudo zero: a linha da variante some (o _core so grava variante com algum valor > 0)
+      const r3 = await salva(c, [{ modelo_id: p.id, rev: await rev(c, p.id), grades: g1({ "36|PP": 0 }) }]);
+      expect(r3[0].status).toBe("salvo");
+      expect(await gradeDe(c, p.id)).toBeNull();
+    });
+  });
+
+  it("(f) enviado ao corte: o _core NAO tem trava para a planejada hoje - o comportamento real e documentado aqui", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "revenda", { "40|M": 5 });
+      await c.query(`INSERT INTO public.cad (tenant_id, modelo_id, enviado_corte) VALUES ($1, $2, true)`, [T, p.id]);
+      const r = await salva(c, [{ modelo_id: p.id, rev: await rev(c, p.id), grades: g1({ "40|M": 11 }) }]);
+      // Hoje salva (nenhum gatilho de modelo_grades olha o corte). Se o servidor ganhar uma trava, este teste vira 'erro' - atualize junto do front.
+      expect(r[0].status).toBe("salvo");
+      expect(await gradeDe(c, p.id)).toEqual({ "40|M": 11 });
+    });
+  });
+
+  it("variante_numero que nao e cor do produto -> erro variante_inexistente (nada grava)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "revenda", { "40|M": 5 });
+      const r = await salva(c, [{ modelo_id: p.id, rev: await rev(c, p.id), grades: g1({ "40|M": 9 }, 7) }]);
+      expect(r[0]).toMatchObject({ status: "erro", motivo: "variante_inexistente" });
+      expect(await gradeDe(c, p.id)).toEqual({ "40|M": 5 });
+    });
+  });
+
+  it("estrutura invalida recusa a chamada inteira (P0001) e nada grava", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "revenda", { "40|M": 5 });
+      const rp = await rev(c, p.id);
+      const ok = { modelo_id: p.id, rev: rp };
+      const casos: unknown[] = [
+        [{ ...ok }],
+        [{ ...ok, grades: [] }],
+        [{ ...ok, grades: "x" }],
+        [{ ...ok, grades: g1({ "40|M": -1 }) }],
+        [{ ...ok, grades: g1({ "40|M": 1.5 }) }],
+        [{ ...ok, grades: g1({ "40|M": "abc" }) }],
+        [{ ...ok, grades: [{ variante_numero: 1, grades: { "40|M": 1 } }, { variante_numero: 1, grades: { "42|G": 1 } }] }],
+        [{ ...ok, grades: [{ variante_numero: 0, grades: {} }] }],
+        [{ ...ok, grades: [{ variante_numero: 1, grades: [] }] }],
+        [{ modelo_id: "nao-e-uuid", rev: 1, grades: g1({ "40|M": 1 }) }],
+        { a: 1 },
+        Array.from({ length: 51 }, (_, i) => ({ modelo_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, rev: 1, grades: g1({ "40|M": 1 }) })),
+      ];
+      for (const itens of casos) {
+        expect(await tenta(c, itens), JSON.stringify(itens).slice(0, 80)).toMatch(/^P0001 /);
+      }
+      expect(await gradeDe(c, p.id)).toEqual({ "40|M": 5 });
+      expect(await rev(c, p.id)).toBe(rp);
+    });
+  });
+
+  it("lista vazia / null = [] sem erro", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      expect((await um<{ j: unknown }>(c, "select public.exportar_salvar_grades('[]'::jsonb) as j")).j).toEqual([]);
+      expect((await um<{ j: unknown }>(c, "select public.exportar_salvar_grades(null) as j")).j).toEqual([]);
+    });
+  });
+
+  it("portao: so ver a pagina -> 42501 e nada grava; com EDITAR exportar_dados passa", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c, "revenda", { "40|M": 5 });
+      const rp = await rev(c, p.id);
+      await comoUsuarioCom(c, "e0000000-0000-4000-8000-0000000000f1", [["exportar_dados", true, false]]);
+      expect(await tenta(c, [{ modelo_id: p.id, rev: rp, grades: g1({ "40|M": 9 }) }])).toMatch(/^42501 /);
+      await comoUsuarioCom(c, "e0000000-0000-4000-8000-0000000000f2", [["exportar_dados", true, true]]);
+      const r = await salva(c, [{ modelo_id: p.id, rev: rp, grades: g1({ "40|M": 9 }) }]);
+      expect(r[0].status).toBe("salvo");
+      expect(await gradeDe(c, p.id)).toEqual({ "40|M": 9 });
+    });
+  });
+
+  it("ACL: anon sem EXECUTE, authenticated com; uma unica assinatura", async () => {
+    await withTx(async (c) => {
+      const s = await um<{ a: boolean; u: boolean; n: number }>(c,
+        `select has_function_privilege('anon','public.exportar_salvar_grades(jsonb)','EXECUTE') as a,
+                has_function_privilege('authenticated','public.exportar_salvar_grades(jsonb)','EXECUTE') as u,
+                (select count(*)::int from pg_proc where proname = 'exportar_salvar_grades') as n`);
+      expect(s.a).toBe(false);
+      expect(s.u).toBe(true);
+      expect(s.n).toBe(1);
     });
   });
 });
