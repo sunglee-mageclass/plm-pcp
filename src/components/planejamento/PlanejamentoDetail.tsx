@@ -71,6 +71,7 @@ import { ProdutoRelacionadoSetor } from "@/components/planejamento/ProdutoRelaci
 import { useOrcamento, orcLabel } from "@/components/otb/orcamento";
 import { ehOrigemComprada } from "@/lib/origem";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useKeywordsLoja } from "@/hooks/useKeywordsLoja";
 import { useInsumosNovosRascunho } from "@/components/planejamento/planejamento-detail/useInsumosPadrao";
 import { estadoSecaoInsumosNovo, LIMITE_INSUMOS_INICIAIS, textoOrfaosInsumosPadrao } from "@/lib/insumos-iniciais";
 import { ModeloEtiquetasSection as InsumosNovoEditor } from "@/components/desenvolvimento/modelo-detail/ModeloEtiquetasSection";
@@ -658,6 +659,7 @@ function PlanejamentoDetailConteudo({
   );
 
   const tenantIdAtivo = useActiveTenantId();
+  const keywordsLoja = useKeywordsLoja(tenantIdAtivo); // Keywords (SEO): padrão da loja (o campo só destrava com ele carregado)
   // F3.6 (ruling 1) — a MARCA da loja (`tenants.nome`, não o WISH360) p/ o Título automático da seção 1; mesma query cacheada
   // dos relatórios (useTenantBranding).
   const { nome: nomeLoja } = useTenantBranding();
@@ -1906,6 +1908,8 @@ function PlanejamentoDetailConteudo({
             compartilhadoBloqueado={perm.compartilhadoBloqueado}
             versaoAnterior={versaoAnterior} versaoAnteriorCarregando={versaoAnteriorCarregando}
             versaoAnteriorErro={versaoAnteriorErro} onTentarVersaoAnterior={tentarVersaoAnterior}
+            keywordsLoja={keywordsLoja.valor} keywordsLojaPronto={keywordsLoja.pronto} keywordsLojaErro={keywordsLoja.erro}
+            onRecarregarKeywordsLoja={keywordsLoja.recarregar}
           />
 
           {/* SETOR 2 — Coleção */}

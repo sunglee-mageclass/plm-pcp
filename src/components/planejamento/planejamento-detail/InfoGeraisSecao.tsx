@@ -24,6 +24,7 @@ import { filtrarNcm, numeroDoInput } from "@/components/planejamento/planejament
 import { tituloAoDigitar, tituloAoSair, tituloExibido } from "@/lib/titulo-pagina";
 import { hoverTituloHerdado, seloTitulo, tituloAutomatico as tituloAutomaticoDe, type VersaoAnteriorInfo } from "@/lib/versao-anterior";
 import { FalhaVersaoAnterior } from "@/components/shared/FalhaVersaoAnterior";
+import { KeywordsCampo } from "@/components/planejamento/planejamento-detail/KeywordsCampo";
 
 /** "i" ao lado de "Origem" com o motivo de cada opção travada — opções com o MESMO motivo (ex.: edição pendente)
  *  saem numa linha só ("Revenda, Importado: …"). Sem opção travada ⇒ não renderiza nada. */
@@ -62,6 +63,7 @@ export function InfoGeraisSecao({
   draft, setDraftTracked, grupoSel, setGrupoSel, grupos, categorias, estilistas, sub1Opts, sub2Opts, fl, numero, selo, origemOpcoes,
   nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
+  keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, onRecarregarKeywordsLoja,
 }: {
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
@@ -96,6 +98,11 @@ export function InfoGeraisSecao({
    *  "Tentar de novo" ao lado do rótulo (nunca um "carregando" eterno). Com dado em cache, isto é false. */
   versaoAnteriorErro?: boolean;
   onTentarVersaoAnterior?: () => void;
+  /** Keywords (SEO) — padrão da loja (`useKeywordsLoja`); o campo só destrava quando `keywordsLojaPronto` (Review Focus 2). */
+  keywordsLoja?: string | null;
+  keywordsLojaPronto?: boolean;
+  keywordsLojaErro?: boolean;
+  onRecarregarKeywordsLoja?: () => void;
 }) {
   const trava = travaIntegracao ?? new Set<string>();
   // P-155 B + R4: o automático da v2+ é o título EFETIVO da versão anterior (herdado, recursivo); na v1/órfã, o
@@ -299,6 +306,14 @@ export function InfoGeraisSecao({
               </div>
               </fieldset>
             </div>
+
+            {/* Keywords (SEO) por produto: NULL = herda AO VIVO o padrão da loja; ver `KeywordsCampo`. Compartilhado (Planejamento OU Dev). */}
+            <KeywordsCampo
+              draft={draft} setDraftTracked={setDraftTracked}
+              keywordsLoja={keywordsLoja} keywordsLojaPronto={keywordsLojaPronto} keywordsLojaErro={keywordsLojaErro}
+              onRecarregarKeywordsLoja={onRecarregarKeywordsLoja}
+              compartilhadoBloqueado={compartilhadoBloqueado} travado={trava.has("keywords")}
+            />
 
             {/* Campo NOVO "Descrição do produto" (dono, 22/set): texto longo, largura total, ÚLTIMO campo da
                 seção 1 — no Sheet e no Dialog de card novo. Coluna `modelos.descricao_produto` (migration
