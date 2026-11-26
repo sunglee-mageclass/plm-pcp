@@ -286,6 +286,7 @@ export function aplicarRegrasCamposDev(
  * recalcula) e os campos do Dev. A Descrição do produto VAI (é do Planejamento).
  * F3.6 (ruling 5, decisão do dono 25/set): Título e Preço anterior voltam ao AUTOMÁTICO (ficam FORA, como ref/versão/base);
  * NCM e Peso/medidas VÃO (mesmo tipo de produto), já normalizados como no Salvar.
+ * Keywords (SEO) também é COPIADA (aparada; vazio → NULL = herda o padrão da loja).
  */
 export function camposParaDuplicar(draft: Draft): Record<string, unknown> {
   const { versao: _v, modelo_base_id: _b, ref: _r, titulo_pagina: _t, preco_anterior: _pa, ...rest } = draft;

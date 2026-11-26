@@ -104,6 +104,11 @@ describe("Draft F3.6 (Parte B) — Título, Peso/medidas, NCM e Preço anterior"
     expect(draftFromModeloRow({ keywords: "vestido, verão" }).keywords).toBe("vestido, verão");
     expect(draftFromModeloRow({ keywords: null }).keywords).toBeNull();
   });
+  it("keywords vazia/só-espaços VINDA DO BANCO = herdada → null no Draft (o '' do rascunho em edição é outra coisa: ver keywordsExibido)", () => {
+    expect(draftFromModeloRow({ keywords: "" }).keywords).toBeNull();
+    expect(draftFromModeloRow({ keywords: "   " }).keywords).toBeNull();
+    expect(draftFromModeloRow({ keywords: "kw" }).keywords).toBe("kw");
+  });
   it("linha vazia ≡ emptyDraft nos 7 (senão o card abriria 'não salvo' à toa)", () => {
     const a = draftFromModeloRow({});
     const b = emptyDraft();

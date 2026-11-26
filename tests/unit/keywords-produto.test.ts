@@ -11,7 +11,7 @@ describe("keywordsExibido", () => {
   it("sem próprio e sem padrão = vazio", () => {
     expect(keywordsExibido(null, null)).toBe("");
   });
-  it("próprio vazio ('') é próprio (não herda) — a normalização para NULL é do onBlur/payload", () => {
+  it("próprio vazio ('') NO RASCUNHO em edição é próprio (não herda) — a normalização para NULL é do onBlur/payload; '' vindo do BANCO já vira null em draftFromModeloRow", () => {
     expect(keywordsExibido("", "loja")).toBe("");
   });
 });

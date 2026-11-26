@@ -221,7 +221,9 @@ export function draftFromModeloRow(data: any): Draft {
     custos_adicionais: (data.custos_adicionais ?? []) as { descricao: string; valor: number }[],
     tamanho_tipo: tamanhoTipoNormalizado(data.tamanho_tipo),
     titulo_pagina: data.titulo_pagina ?? null,
-    keywords: data.keywords ?? null,
+    // '' / só-espaços do banco = HERDADO (o servidor lê `nullif(btrim(keywords),'')`) → NULL no Draft (senão o Sheet mostraria vazio
+    // enquanto a API/Export entregam o padrão da loja). Texto próprio fica como está.
+    keywords: (data.keywords ?? "").trim() === "" ? null : data.keywords,
     peso_kg: data.peso_kg ?? null,
     comprimento_cm: data.comprimento_cm ?? null,
     largura_cm: data.largura_cm ?? null,
