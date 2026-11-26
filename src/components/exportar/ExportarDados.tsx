@@ -30,7 +30,8 @@ import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./
 import { PreviaTabela } from "./PreviaTabela";
 import { gradePrecisaNivelCor, niveisComCor } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
-import { montarItens, salvarProdutos, textoResultadoExport } from "@/lib/exportar/salvar-produtos";
+import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
+import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
@@ -264,32 +265,56 @@ function ExportarCorpo({ driver, modo }: { driver: DriverRecorte; modo: ModoExpo
   const salvar = useMutation({
     mutationFn: async () => {
       const enviados = new Map(sujas); // retrato do que foi mandado (a pessoa pode seguir editando durante o envio)
-      const r = await salvarProdutos(montarItens(enviados, revBaseRef.current));
-      return { r, enviados };
+      // Dois canais SEPARADOS: o escalar nunca recebe chave de grade (a RPC de produtos a rejeitaria) e a grade nunca recebe escalar.
+      const { escalar, grade } = separarSujas(enviados);
+      const vazio: ResultadoExport = { salvos: 0, conflito: 0, erro: 0, porLinha: new Map() };
+      const itensEscalar = montarItens(escalar, revBaseRef.current);
+      const rp = itensEscalar.length > 0 ? await salvarProdutos(itensEscalar) : vazio;
+      // Mesmo produto nos 2 canais: o escalar salvo já subiu o `rev` — a grade segue com o rev novo (senão conflitaria consigo mesma).
+      const revGrade = new Map(revBaseRef.current);
+      for (const [id, resp] of rp.porLinha) {
+        if (resp.status === "salvo") revGrade.set(id, { rev: resp.rev_novo as number | string | null | undefined });
+      }
+      const itensGrade = montarItensGrade(grade, revGrade);
+      const rg = itensGrade.length > 0 ? await salvarGrades(itensGrade) : vazio;
+      return { rp, rg, enviados, r: somarResultados(rp, rg) };
     },
-    onSuccess: async ({ r, enviados }) => {
+    onSuccess: async ({ rp, rg, r, enviados }) => {
       const texto = textoResultadoExport(r);
       if (r.conflito === 0 && r.erro === 0) toast.success(`${texto}.`);
       else toast.warning(`${texto}. Os que não salvaram continuam marcados.`);
-      // Salvo: a base passa a ser o rev novo; sai de `sujas` só se não foi editado de novo durante o envio. Conflito/erro FICAM.
-      const salvos = new Set<string>();
-      for (const [id, resp] of r.porLinha) {
-        if (resp.status !== "salvo") continue;
-        salvos.add(id);
-        revBaseRef.current.set(id, { rev: resp.rev_novo as number | string | null | undefined });
+      // Salvo (por CANAL): a base passa a ser o rev novo; sai de `sujas` só a chave salva e não reeditada durante o envio.
+      // Conflito/erro FICAM. Produto com 1 canal salvo e o outro pendente mantém só as chaves do canal pendente.
+      const revNovo = new Map<string, { rev: number | string | null | undefined }>();
+      for (const res of [rp, rg]) {
+        for (const [id, resp] of res.porLinha) {
+          if (resp.status === "salvo") revNovo.set(id, { rev: resp.rev_novo as number | string | null | undefined });
+        }
+      }
+      for (const [id, base] of revNovo) {
+        // Algum canal do produto em conflito → a base fica (seguir com o rev novo sobrescreveria a mudança alheia).
+        if (rp.porLinha.get(id)?.status === "conflito" || rg.porLinha.get(id)?.status === "conflito") continue;
+        revBaseRef.current.set(id, base);
       }
       setSujas((prev) => {
         const prox = new Map(prev);
-        for (const id of salvos) {
+        const ids = new Set<string>([...rp.porLinha.keys(), ...rg.porLinha.keys()]);
+        for (const id of ids) {
           const mandado = enviados.get(id);
           const atual = prev.get(id);
-          const igual =
-            !!mandado && !!atual &&
-            Object.keys(atual).length === Object.keys(mandado).length &&
-            Object.keys(atual).every((k) => Object.is(atual[k], mandado[k]));
-          if (igual) {
+          if (!mandado || !atual) continue;
+          const salvoEscalar = rp.porLinha.get(id)?.status === "salvo";
+          const salvoGrade = rg.porLinha.get(id)?.status === "salvo";
+          const resto = { ...atual };
+          for (const k of Object.keys(mandado)) {
+            const doCanalSalvo = ehChaveGradeSuja(k) ? salvoGrade : salvoEscalar;
+            if (doCanalSalvo && k in resto && Object.is(resto[k], mandado[k])) delete resto[k];
+          }
+          if (Object.keys(resto).length === 0) {
             prox.delete(id);
             revBaseRef.current.delete(id);
+          } else {
+            prox.set(id, resto);
           }
         }
         return prox;
