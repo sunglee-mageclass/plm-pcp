@@ -599,7 +599,7 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
   });
   const img = modeloFoto ?? null;
 
-  // Câmera em 3 níveis: nenhuma foto → sem ícone; parcial → cinza; todas → verde.
+  // Câmera em 3 níveis: nenhum shooting → sem ícone; parcial → cinza; todas → verde.
   const total = card.variantes.length;
   const count = card.variantes.filter((v) => foto[String(v.num)]).length;
   const camColor = count === 0 ? null : count === total ? "text-[var(--tone-success-fg)]" : "text-muted-foreground";
@@ -612,7 +612,7 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["lancamentos-cards"] }),
-    onError: (e: any) => toast.error(mensagemErro(e, "Erro ao salvar foto")),
+    onError: (e: any) => toast.error(mensagemErro(e, "Erro ao salvar shooting")),
   });
 
   const toggle = (num: number) => {
@@ -699,7 +699,7 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
 
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle className="text-base">Fotos por variante — {card.ref ?? "—"}</DialogTitle>
+          <DialogTitle className="text-base">Shooting por variante — {card.ref ?? "—"}</DialogTitle>
         </DialogHeader>
         <VerificarRevisao modeloId={card.modelo_id} etapa="lancamentos" revisao={card.revisao_pendente} />
         <div className="space-y-1">
@@ -716,7 +716,7 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
                   className={"h-8 w-8 max-md:h-11 max-md:w-11 shrink-0 " + (on ? "bg-[var(--tone-success-fg)] hover:bg-[var(--tone-success-fg)]/90" : "")}
                   disabled={readOnly || saveFoto.isPending || !card.cqId}
                   onClick={() => toggle(v.num)}
-                  title={on ? "Fotografada" : "Sem foto"}
+                  title={on ? "Shooting feito" : "Sem shooting"}
                 >
                   <Camera className="h-3.5 w-3.5" />
                 </Button>

@@ -54,6 +54,16 @@ describe("InfoGeraisSecao (fonte)", () => {
     expect(s).toContain("<FalhaVersaoAnterior onTentar={onTentarVersaoAnterior} />");
     expect(s).toContain('aria-label="Título: voltar ao automático"');
   });
+  it("Data de shooting (Fase 2 do Exportar): DateField depois das medidas, ISO/null, data-colab-path, fora da trava da Integração", () => {
+    expect(s).toContain('import { DateField } from "@/components/shared/DateField";');
+    expect(s).toContain('<Label htmlFor="data-shooting">Data de shooting</Label>');
+    expect(s).toContain('value={draft.data_shooting ?? ""}');
+    expect(s).toContain("data_shooting: e.target.value || null");
+    expect(s).toContain('data-colab-path="data_shooting"');
+    expect(s.indexOf('id="data-shooting"')).toBeGreaterThan(s.indexOf("MEDIDAS.map("));
+    // informativa: NÃO trava pela Integração (sem trava.has data_shooting)
+    expect(s).not.toContain('trava.has("data_shooting")');
+  });
   it("L6 Peso/medidas DEPOIS da Descrição: MoneyInput com casas 3/2, placeholder e data-colab-path por campo (NULL = vazio)", () => {
     const iDesc = s.indexOf("<Label>Descrição do produto</Label>");
     expect(s.indexOf("MEDIDAS.map(")).toBeGreaterThan(iDesc);

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { MoneyInput } from "@/components/shared/MoneyInput";
+import { DateField } from "@/components/shared/DateField";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -337,6 +338,20 @@ export function InfoGeraisSecao({
                   />
                 </div>
               ))}
+            </div>
+            {/* Fase 2 do Exportar (nov/2026): Data de shooting — `modelos.data_shooting` (DATE, ISO; vazio = NULL).
+                Informativa: NÃO é travada pela Integração (fora de `trava`). Só do Planejamento, como as medidas. */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid gap-1">
+                <Label htmlFor="data-shooting">Data de shooting</Label>
+                <DateField
+                  id="data-shooting"
+                  value={draft.data_shooting ?? ""}
+                  onChange={(e) => setDraftTracked((d) => ({ ...d, data_shooting: e.target.value || null }))}
+                  aria-label="Data de shooting"
+                  data-colab-path="data_shooting"
+                />
+              </div>
             </div>
             </fieldset>
           </Secao>
