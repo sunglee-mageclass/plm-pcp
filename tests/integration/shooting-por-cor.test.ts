@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { readFileSync } from "node:fs";
 import { withTx, um, semJwt, comoUsuario, USER_TESTE, ehBancoLocal } from "./db";
-import { ROOT, T } from "./integracao-helpers";
+import { ROOT, T, modeloInterno } from "./integracao-helpers";
 
 const MIG = "supabase/migrations/20261216150000_shooting_variantes.sql";
 
@@ -400,6 +400,130 @@ describe.skipIf(!ehBancoLocal())("shooting_definir — foto+data por cor (RPC DE
                 has_function_privilege('service_role','public.shooting_definir(uuid,jsonb)','EXECUTE') as sr,
                 (select prosecdef from pg_proc where oid = 'public.shooting_definir(uuid,jsonb)'::regprocedure) as d`);
       expect(x).toEqual({ a: false, p: false, au: true, sr: true, d: true });
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Task 3 (LEITURA do Export): shooting_status / shooting_data sao NIVEL COR, lidos de controle_qualidade.shooting_variantes;
+// a data escalar data_shooting (Fase 1) foi DESFEITA. Migration 20261216170000 (aplicada fora do teste com psql -f).
+// ---------------------------------------------------------------------------------------------------------------------
+describe.skipIf(!ehBancoLocal())("exportar_produtos — shooting por cor (leitura de shooting_variantes)", () => {
+  let seq = 0;
+  async function prod(c: Client): Promise<{ id: string; col: string }> {
+    const col = `ZZ-SHCOR-${Date.now().toString(36)}${seq++}`;
+    const f = await modeloInterno(c, { nome: `ZZ Shooting cor ${col}` });
+    await c.query(`UPDATE public.modelos SET colecao = $2 WHERE id = $1`, [f.id, col]);
+    return { id: f.id, col };
+  }
+  /** 2a variante (cor) no Tecido 1 -> a linha de cor de ordem 2 (mesmo padrao do exportar-grade). */
+  async function segundaCor(c: Client, p: { id: string; col: string }): Promise<void> {
+    const artigo = (await um<{ id: string }>(c, `SELECT artigo_id AS id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+    const mt = (await um<{ id: string }>(c, `SELECT id FROM public.modelo_tecidos WHERE modelo_id = $1 AND numero = 1`, [p.id])).id;
+    const cor2 = (await um<{ id: string }>(c,
+      `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, 'ZQ') RETURNING id`, [T, `Verde ${p.col}`])).id;
+    const vt2 = (await um<{ id: string }>(c,
+      `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id, nome_variante) VALUES ($1, $2, $3, 'Var2') RETURNING id`, [T, artigo, cor2])).id;
+    await c.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, 2)`, [mt, vt2]);
+    await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 2, '{"40|M": 4}'::jsonb, 4)`, [p.id]);
+  }
+  async function cadCq(c: Client, modeloId: string, sv: unknown): Promise<string> {
+    const cad = await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, modeloId]);
+    return (await um<{ id: string }>(c,
+      `INSERT INTO public.controle_qualidade (tenant_id, cad_id, shooting_variantes) VALUES ($1, $2, $3::jsonb) RETURNING id`,
+      [T, cad.id, JSON.stringify(sv)])).id;
+  }
+  async function exporta(c: Client, col: string, campos: string[], niveis: string[]): Promise<any> {
+    return (await um<{ j: any }>(c, "select exportar_produtos($1, null, $2::text[], $3::text[], 50, 0) as j", [col, campos, niveis])).j;
+  }
+  const cores = (j: any): any[] => j.niveis["2"].slice(1); // 1o item do nivel 2 = linha do PAI; depois, 1 por COR
+
+  it("nivel COR: shooting_status (foto) e shooting_data vem de shooting_variantes[ordem]; _cq_id/_variante_ordem presentes", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      await segundaCor(c, p);
+      const cq = await cadCq(c, p.id, { "1": { foto: true, data: "2026-12-05" }, "2": { foto: false } });
+      const j = await exporta(c, p.col, ["nome", "cor_base", "shooting_status", "shooting_data"], ["2"]);
+      expect(j.colunas).toEqual(["nome", "cor_base", "shooting_status", "shooting_data"]);
+      expect(j.colunas).not.toContain("_cq_id");
+      const cs = cores(j);
+      expect(cs).toHaveLength(2);
+      const v1 = cs.find((l: any) => l._variante_ordem === 1);
+      const v2 = cs.find((l: any) => l._variante_ordem === 2);
+      expect(v1.shooting_status).toBe("Sim");
+      expect(v1.shooting_data).toBe("2026-12-05");
+      expect(v1._cq_id).toBe(cq);
+      expect(v2.shooting_status).toBe("Não");
+      expect(v2.shooting_data).toBeNull();
+      expect(v2).toHaveProperty("shooting_data");
+      expect(v2._cq_id).toBe(cq);
+    });
+  });
+
+  it("data sem foto: foto=false com data = Não + data; so shooting_data pedido tambem dispara a pre-carga", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      await cadCq(c, p.id, { "1": { foto: false, data: "2026-12-09" } });
+      const j = await exporta(c, p.col, ["nome", "shooting_data"], ["2"]);
+      expect(cores(j)[0].shooting_data).toBe("2026-12-09");
+      expect(cores(j)[0]._cq_id).not.toBeNull();
+      const j2 = await exporta(c, p.col, ["nome", "shooting_status", "shooting_data"], ["2"]);
+      expect(cores(j2)[0].shooting_status).toBe("Não");
+      expect(cores(j2)[0].shooting_data).toBe("2026-12-09");
+    });
+  });
+
+  it("nivel 1 (produto) NAO traz data escalar nem shooting por cor; data_shooting nao e mais campo do catalogo", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      await cadCq(c, p.id, { "1": { foto: true, data: "2026-12-05" } });
+      const j = await exporta(c, p.col, ["nome", "shooting_status", "shooting_data"], ["1"]);
+      expect(j.niveis["1"]).toHaveLength(1);
+      expect(j.niveis["1"][0]).not.toHaveProperty("data_shooting");
+      expect(j.niveis["1"][0].shooting_data ?? null).toBeNull();
+      expect(j.niveis["1"][0].shooting_status ?? null).toBeNull();
+      expect(j.niveis["1"][0]).not.toHaveProperty("_cq_id");
+      await c.query("SAVEPOINT inv_ds");
+      await expect(exporta(c, p.col, ["nome", "data_shooting"], ["1"])).rejects.toThrow(/exportar_campo_invalido/);
+      await c.query("ROLLBACK TO SAVEPOINT inv_ds");
+    });
+  });
+
+  it("sem CQ (modelo sem cad): shooting_status = Não, shooting_data null, _cq_id null nas cores", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      const j = await exporta(c, p.col, ["nome", "shooting_status", "shooting_data"], ["2"]);
+      expect(cores(j)).toHaveLength(1);
+      expect(cores(j)[0].shooting_status).toBe("Não");
+      expect(cores(j)[0].shooting_data).toBeNull();
+      expect(cores(j)[0]).toHaveProperty("_cq_id");
+      expect(cores(j)[0]._cq_id).toBeNull();
+    });
+  });
+
+  it("data invalida gravada a mao no jsonb vira null (so ISO yyyy-mm-dd sai); catalogo = tecido, shooting_status, shooting_data", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const p = await prod(c);
+      await cadCq(c, p.id, { "1": { foto: true, data: "05/12/2026" } });
+      const j = await exporta(c, p.col, ["tecido", "shooting_status", "shooting_data"], ["2"]);
+      expect(j.colunas).toEqual(["tecido", "shooting_status", "shooting_data"]);
+      expect(cores(j)[0].shooting_status).toBe("Sim");
+      expect(cores(j)[0].shooting_data).toBeNull();
+    });
+  });
+
+  it("a funcao viva nao le mais modelos.data_shooting nem fotografado_variantes (Task 4 pode dropar a coluna)", async () => {
+    await withTx(async (c) => {
+      const d = await um<{ d: string }>(c,
+        `select pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure) as d`);
+      expect(d.d).not.toContain("data_shooting");
+      expect(d.d).not.toContain("fotografado_variantes");
+      expect(d.d).toContain("shooting_variantes");
     });
   });
 });

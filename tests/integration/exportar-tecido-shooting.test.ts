@@ -164,7 +164,7 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos — data_shooting (es
 
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Task 2 (LEITURA): `tecido` (nome do Tecido 1), `data_shooting` (escalar ISO) e `shooting_status` (por variante, nivel COR) + `_cq_id`.
+// Task 2 (LEITURA, Fase 1; a data escalar foi DESFEITA pela Task 3 do shooting por cor): `tecido` (nome do Tecido 1) e `shooting_status` (por variante, nivel COR) + `_cq_id`.
 // ---------------------------------------------------------------------------------------------------------------------
 describe.skipIf(!ehBancoLocal())("exportar_produtos — tecido + shooting (leitura)", () => {
   let seq = 0;
@@ -232,18 +232,13 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — tecido + shooting (leitu
     });
   });
 
-  it("data_shooting escalar = ISO aaaa-mm-dd (null se vazio)", async () => {
+  it("data_shooting escalar foi DESFEITO (shooting por cor, Task 3): o campo nao existe mais na leitura (recusado); a data e shooting_data por cor", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const a = await prod(c, "interno");
-      const b = await prod(c, "interno");
-      await c.query(`UPDATE public.modelos SET data_shooting = '2026-12-01' WHERE id = $1`, [a.id]);
-      const ja = await exporta(c, a.col, ["nome", "data_shooting"], ["1", "2"]);
-      expect(ja.niveis["1"][0].data_shooting).toBe("2026-12-01");
-      expect(cores(ja)[0].data_shooting).toBe("2026-12-01"); // repetido na linha filha, como os outros escalares
-      const jb = await exporta(c, b.col, ["nome", "data_shooting"], ["1"]);
-      expect(jb.niveis["1"][0]).toHaveProperty("data_shooting");
-      expect(jb.niveis["1"][0].data_shooting).toBeNull();
+      await c.query("SAVEPOINT inv_ds");
+      await expect(exporta(c, a.col, ["nome", "data_shooting"], ["1"])).rejects.toThrow(/exportar_campo_invalido/);
+      await c.query("ROLLBACK TO SAVEPOINT inv_ds");
     });
   });
 
@@ -300,12 +295,12 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — tecido + shooting (leitu
   });
 
 
-  it("os 3 campos novos entram no catalogo; campo fora do catalogo continua recusado", async () => {
+  it("os 3 campos do catalogo (tecido, shooting_status, shooting_data); campo fora do catalogo continua recusado", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       const p = await prod(c, "interno");
-      const j = await exporta(c, p.col, ["tecido", "data_shooting", "shooting_status"], ["2"]);
-      expect(j.colunas).toEqual(["tecido", "data_shooting", "shooting_status"]);
+      const j = await exporta(c, p.col, ["tecido", "shooting_status", "shooting_data"], ["2"]);
+      expect(j.colunas).toEqual(["tecido", "shooting_status", "shooting_data"]);
       await c.query("SAVEPOINT inv");
       await expect(exporta(c, p.col, ["shooting_x"], ["1"])).rejects.toThrow(/exportar_campo_invalido/);
       await c.query("ROLLBACK TO SAVEPOINT inv");
