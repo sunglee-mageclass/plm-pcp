@@ -677,3 +677,37 @@ describe("aviso das sublinhas (sku #10)", () => {
     view.unmount();
   });
 });
+
+// Frente keywords por produto (task 5, R4 do dono): a célula Keywords mostra o valor EFETIVO do produto (vem do `vivo`/retrato
+// que o servidor monta) e continua NÃO editável por produto — sem <input>; o link "editar" abre o diálogo do PADRÃO DA LOJA.
+describe("Keywords por produto — célula da Integração (R4): mostra o efetivo, nunca edita por produto", () => {
+  const viv = (kw: string) => ({ campos: ["keywords"], linhas: [{ tipo: "produto", ordem: 0, valores: { keywords: kw } }] });
+  it("não integrável: mostra o efetivo do vivo; sem input/textarea; 'editar' dispara o diálogo da loja (onKeywords)", () => {
+    const produto = produtoComSublinha({ vivo: viv("verao, linho") });
+    const onKeywords = vi.fn();
+    const view = montar(createElement(CelulaCampo, {
+      campo: c("keywords"), produto, indice: null, rascunho: novoRascunho(produto), previa: undefined, salvando: false,
+      onAtualizar: () => {}, onKeywords, onFotos: () => {},
+    }));
+    expect(view.container.textContent).toContain("verao, linho");
+    expect(view.container.querySelector("input, textarea")).toBeNull();
+    const editar = [...view.container.querySelectorAll("button")].find((b) => b.textContent === "editar");
+    expect(editar).toBeTruthy();
+    act(() => { editar!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    expect(onKeywords).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+  it("integrável: mostra o do retrato gravado (não o vivo), ainda sem input", () => {
+    const produto = produtoComSublinha({
+      estado: "integravel", vivo: viv("novo da loja"),
+      retrato: { campos: ["keywords"], linhas: [{ tipo: "produto", ordem: 0, valores: { keywords: "do retrato" } }] },
+    });
+    const view = montar(createElement(CelulaCampo, {
+      campo: c("keywords"), produto, indice: null, rascunho: novoRascunho(produto), previa: undefined, salvando: false,
+      onAtualizar: () => {}, onKeywords: () => {}, onFotos: () => {},
+    }));
+    expect(view.container.textContent).toContain("do retrato");
+    expect(view.container.querySelector("input, textarea")).toBeNull();
+    view.unmount();
+  });
+});

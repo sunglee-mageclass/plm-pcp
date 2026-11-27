@@ -46,6 +46,8 @@ const ENTRADAS: readonly EditavelExport[] = [
   ed("ncm", "texto"),
   ed("titulo", "texto"),
   ed("descricao", "texto"),
+  // Keywords por produto (frente keywords-por-produto): edita o PRÓPRIO do produto (nível 1); vazio = volta a herdar o padrão da loja.
+  ed("keywords", "texto"),
   ed("subcolecao", "texto"),
   // Taxonomia — editável por dropdown (grupo é derivado da categoria; categoria_tecido é derivado)
   ed("categoria", "dropdown"),
@@ -81,7 +83,6 @@ const ENTRADAS: readonly EditavelExport[] = [
   ro("grupo", "derivado"),
   ro("categoria_tecido", "derivado"),
   ro("tecido", "derivado"),
-  ro("keywords", "derivado"),
   ro("metatag", "derivado"),
   ro("status_kanban", "derivado"),
   ro("lancado", "derivado"),

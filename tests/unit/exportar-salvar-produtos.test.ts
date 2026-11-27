@@ -32,7 +32,7 @@ describe("montarItens", () => {
 const CHAVES_ACEITAS_RPC = new Set([
   "nome", "preco_venda", "preco_atacado", "preco_anterior", "peso_kg", "ncm", "titulo_pagina", "descricao_produto",
   "comprimento_cm", "largura_cm", "altura_cm", "subcolecao", "categoria_principal_id", "subcategoria1_id",
-  "subcategoria2_id", "colecao", "colecao_id", "linha_id",
+  "subcategoria2_id", "colecao", "colecao_id", "linha_id", "keywords",
 ]);
 
 describe("montarItens — chave de leitura → chave de escrita", () => {
@@ -72,7 +72,7 @@ describe("montarItens — chave de leitura → chave de escrita", () => {
   });
   it("toda chave emitida (leitura editável + escrita) pertence à lista fechada da RPC", () => {
     const leitura = ["nome", "preco_venda", "preco_atacado", "preco_anterior", "peso", "comprimento", "largura", "altura", "ncm",
-      "titulo", "descricao", "subcolecao"];
+      "titulo", "descricao", "subcolecao", "keywords"];
     const taxonomia = ["categoria_principal_id", "subcategoria1_id", "subcategoria2_id", "colecao_id", "linha_id"];
     const campos: Record<string, unknown> = {};
     for (const k of [...leitura, ...taxonomia]) campos[k] = "x";
@@ -80,6 +80,21 @@ describe("montarItens — chave de leitura → chave de escrita", () => {
     const emitidas = Object.keys(item.campos);
     expect(emitidas).toHaveLength(leitura.length + taxonomia.length);
     for (const k of emitidas) expect(CHAVES_ACEITAS_RPC.has(k), `chave ${k} fora da lista da RPC`).toBe(true);
+  });
+});
+
+describe("montarItens — keywords por produto (vazio/só espaços → null = volta a herdar o padrão da loja)", () => {
+  const um = (campos: Record<string, unknown>) => montarItens(new Map([["a", campos]]), new Map([["a", { rev: 1 }]]))[0].campos;
+  it("texto vai como está, pela chave `keywords` (sem tradução)", () => {
+    expect(um({ keywords: "verao, linho" })).toEqual({ keywords: "verao, linho" });
+  });
+  it("'' e só espaços → null; null segue null", () => {
+    expect(um({ keywords: "" }).keywords).toBeNull();
+    expect(um({ keywords: "   " }).keywords).toBeNull();
+    expect(um({ keywords: null }).keywords).toBeNull();
+  });
+  it("não é tratado como numérico e não vaza para outras chaves", () => {
+    expect(Object.keys(um({ keywords: "a", ncm: "6104" })).sort()).toEqual(["keywords", "ncm"]);
   });
 });
 

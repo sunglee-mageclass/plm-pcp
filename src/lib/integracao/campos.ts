@@ -9,6 +9,10 @@ export type CampoKey =
 export type ColunaEditavel =
   | "nome" | "ref" | "preco_anterior" | "preco_venda" | "peso_kg" | "ncm" | "titulo_pagina" | "descricao_produto"
   | "comprimento_cm" | "largura_cm" | "altura_cm" | "fotos_modelo";
+/** Colunas do card que a TRAVA da Integração cobre = as editáveis na aba Produtos + `keywords`. Keywords é travável (o campo
+ *  marcado trava o do produto — Sheet/banco) mas NÃO é editável por produto na aba Integração (R4: ali só se edita o padrão
+ *  da loja, pelo KeywordsDialog) — por isso não entra em `ColunaEditavel` (rascunho/payload de `integracao_salvar`). */
+export type ColunaTravavel = ColunaEditavel | "keywords";
 export type GateKey = "compartilhado" | "planejamento" | "preco" | "ref" | "sku" | "keywords";
 export type TipoCampo = "texto" | "texto_longo" | "dinheiro" | "peso" | "medida" | "fotos" | "keywords" | "somente_leitura";
 export type CampoDef = {
@@ -19,7 +23,7 @@ export type CampoDef = {
    *  NÃO bloqueia (_integracao_opcionais(): Coleção, Categoria do Tecido Principal, Linha). Foto é obrigatória SE
    *  marcada; por isso o selo dela é "opcional" (= nasce desmarcada, `padrao:false`), não "não obrigatório". */
   obrigatorio: boolean;
-  coluna: ColunaEditavel | null; gate: GateKey | null; info?: string;
+  coluna: ColunaTravavel | null; gate: GateKey | null; info?: string;
 };
 
 const INFO_COR = "Só leitura — vem da cor do tecido/variante, usada por outros produtos.";
@@ -36,7 +40,7 @@ export const CAMPOS: readonly CampoDef[] = [
   { key: "tamanho", rotulo: "Tamanho", rotuloCurto: "Tamanho", layout: true, padrao: true, obrigatorio: true, soVariante: true, tipo: "somente_leitura", coluna: null, gate: null, info: "Só leitura — vem da grade." },
   { key: "titulo", rotulo: "Título para a página", rotuloCurto: "Título", layout: true, padrao: true, obrigatorio: true, soVariante: false, tipo: "texto", coluna: "titulo_pagina", gate: "planejamento" },
   { key: "descricao", rotulo: "Descrição", rotuloCurto: "Descrição", layout: true, padrao: true, obrigatorio: true, soVariante: false, tipo: "texto_longo", coluna: "descricao_produto", gate: "planejamento" },
-  { key: "keywords", rotulo: "Keywords", rotuloCurto: "Keywords", layout: true, padrao: true, obrigatorio: true, soVariante: false, tipo: "keywords", coluna: null, gate: "keywords" },
+  { key: "keywords", rotulo: "Keywords", rotuloCurto: "Keywords", layout: true, padrao: true, obrigatorio: true, soVariante: false, tipo: "keywords", coluna: "keywords", gate: "keywords" },
   { key: "metatag", rotulo: "Metatag Description", rotuloCurto: "Metatag Description", layout: true, padrao: true, obrigatorio: true, soVariante: false, tipo: "texto_longo", coluna: "descricao_produto", gate: "planejamento", info: "= Descrição (é o mesmo texto)." },
   { key: "comprimento", rotulo: "Comprimento", rotuloCurto: "Compr.", layout: true, padrao: true, obrigatorio: true, soVariante: false, tipo: "medida", coluna: "comprimento_cm", gate: "planejamento" },
   { key: "largura", rotulo: "Largura", rotuloCurto: "Larg.", layout: true, padrao: true, obrigatorio: true, soVariante: false, tipo: "medida", coluna: "largura_cm", gate: "planejamento" },
@@ -68,11 +72,11 @@ export function rotuloDoCampoTravado(campo: string): string {
 // mesma `descricao_produto`), o PRIMEIRO achado no catálogo (`CAMPOS`, ordem fixa do layout) vira o rótulo
 // canônico — `Map` nunca sobrescreve silenciosamente porque o `for` abaixo só define a chave quando ainda não
 // existe (`!has`).
-const CAMPO_POR_COLUNA = new Map<ColunaEditavel, string>();
+const CAMPO_POR_COLUNA = new Map<ColunaTravavel, string>();
 for (const c of CAMPOS) {
   if (c.coluna !== null && !CAMPO_POR_COLUNA.has(c.coluna)) CAMPO_POR_COLUNA.set(c.coluna, c.rotuloCurto);
 }
-export function rotuloDaColuna(coluna: ColunaEditavel): string {
+export function rotuloDaColuna(coluna: ColunaTravavel): string {
   return CAMPO_POR_COLUNA.get(coluna) ?? coluna;
 }
 // Release I3: de onde vem a "Categoria do Tecido Principal" conforme a origem do produto.

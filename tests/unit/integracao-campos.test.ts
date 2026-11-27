@@ -2,8 +2,9 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   CAMPOS, CAMPOS_OPCIONAIS, infoCategoriaTecido, CAMPOS_PADRAO, CAMPO_BY_KEY, CONFIG_API, LAYOUT_KEYS, TEXTO_ALERTA_INTEGRAR, TEXTO_ALERTA_PAGINA_PLANO_GRATUITO,
-  alertaPaginaPlanoGratuito, infoCusto, ordenarCampos, rotuloDoCampoTravado, validarConfigApi,
+  alertaPaginaPlanoGratuito, infoCusto, ordenarCampos, rotuloDaColuna, rotuloDoCampoTravado, validarConfigApi,
 } from "@/lib/integracao/campos";
+import { COLUNAS as COLUNAS_RASCUNHO } from "@/lib/integracao/rascunho";
 import { modoCelula } from "@/lib/integracao/celula";
 import { lerLista } from "@/lib/integracao/produtos";
 
@@ -43,6 +44,9 @@ describe("integracao/campos — catálogo × SQL (anti-drift)", () => {
     const elseGate = bloco.match(/ELSE '([a-z]+)' END;/)![1];
     for (const c of CAMPOS) {
       if (!c.coluna || !c.gate) continue;
+      // Keywords (frente keywords por produto): coluna TRAVÁVEL mas não editável na aba Produtos — nunca é chave de `_itens` do
+      // `integracao_salvar` (o gate `keywords` é do padrão da loja, lido de `p.gates.keywords`), então não está no CASE.
+      if (c.coluna === "keywords") continue;
       const esperado = whens[c.coluna] ?? elseGate;
       expect(esperado, `${c.key} (coluna ${c.coluna})`).toBe(c.gate);
     }
@@ -61,6 +65,10 @@ describe("integracao/campos — regras", () => {
     }
     expect(CAMPO_BY_KEY.get("foto")!.padrao).toBe(false);
     expect(CAMPO_BY_KEY.get("metatag")!.coluna).toBe("descricao_produto"); // Metatag = Descrição
+    // Keywords por produto (task 5): travável (coluna `keywords`), mas NÃO é coluna editável da aba Produtos (R4) — fora do rascunho.
+    expect(CAMPO_BY_KEY.get("keywords")!.coluna).toBe("keywords");
+    expect(rotuloDaColuna("keywords")).toBe("Keywords");
+    expect(COLUNAS_RASCUNHO as readonly string[]).not.toContain("keywords");
   });
   it("infoCategoriaTecido: texto por origem (interno = Tecido 1; revenda/importado = card do produto)", () => {
     expect(infoCategoriaTecido("interno")).toMatch(/Tecido 1/);

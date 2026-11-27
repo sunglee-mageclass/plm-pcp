@@ -96,6 +96,12 @@ function texto(v: unknown): string {
   return String(v);
 }
 
+/** Keywords: o texto digitado equivale ao que já está salvo? (herdado/vazio + só espaços = continua herdando) → a célula não está "suja". */
+export function keywordsVoltouAoOriginal(digitado: string, proprio: unknown): boolean {
+  const original = texto(proprio);
+  return digitado === original || (original.trim() === "" && digitado.trim() === "");
+}
+
 /** Coluna monetária do catálogo (entrada "money"): preço de venda/atacado/anterior. */
 function ehColunaMoeda(key: string): boolean {
   return EDITAVEL_BY_KEY.get(key)?.entrada === "money";
@@ -312,7 +318,7 @@ export function PreviaTabela({
                   const modeloId = editavel && l._modelo_id != null ? String(l._modelo_id) : null;
                   // Grade planejada só é editável na linha de COR (tem `_variante_ordem`); linha sem variante (ex. nível 1) = texto (B1).
                   const estadoBase: EstadoCelula =
-                    modeloId === null || (ehColunaGradePlan(k) && l._variante_ordem == null)
+                    modeloId === null || (ehColunaGradePlan(k) && l._variante_ordem == null) || (k === "keywords" && l._variante_ordem != null)
                       ? { tipo: "leitura" }
                       : estadoCelula(k, String(l._origem ?? ""), String(l._integracao_estado ?? ""), podeEditarPrecoVarejo, podeEditarPrecoAtacado);
                   // Grade: a coluna é `gplan__<tam>`, mas em `sujas` a chave carrega a variante (`gplan__<variante_ordem>__<tam>`).
@@ -334,6 +340,7 @@ export function PreviaTabela({
                     if (k === "shooting_status" && typeof sujaShooting.foto === "boolean") valor = sujaShooting.foto ? "Sim" : "Não";
                     if (k === "shooting_data" && sujaShooting.data !== undefined) valor = sujaShooting.data ?? "";
                   }
+                  const sujaKeywords = k === "keywords" && modeloId !== null ? sujas?.get(modeloId)?.keywords : undefined;
                   const rotulo = rotuloDaColuna(rotulos, k);
                   return (
                     <td
@@ -391,6 +398,18 @@ export function PreviaTabela({
                           >
                             {valor === "Sim" ? "Sim" : "Não"}
                           </button>
+                        ) : k === "keywords" ? (
+                          // Keywords por produto: edita o PRÓPRIO do produto (`_keywords_proprio`); herdado (null) = vazio + o efetivo (padrão da loja)
+                          // como placeholder. Só nível 1 (linhas de cor/SKU caem em leitura acima e mostram o efetivo). Voltar ao valor original = `undefined`
+                          // (a tela tira a chave de `sujas`, o produto deixa de estar "alterado").
+                          <Input
+                            type="text"
+                            value={typeof sujaKeywords === "string" ? sujaKeywords : texto(l._keywords_proprio)}
+                            placeholder={l._keywords_proprio == null ? texto(l.keywords) : ""}
+                            aria-label={`${rotulo} (editar)`}
+                            className="h-7 px-1.5 text-sm"
+                            onChange={(e) => onEditarCelula?.(modeloId, k, keywordsVoltouAoOriginal(e.target.value, l._keywords_proprio) ? undefined : e.target.value)}
+                          />
                         ) : estado.entrada === "money" ? (
                           <MoneyInput
                             value={valor as number | string | null | undefined}

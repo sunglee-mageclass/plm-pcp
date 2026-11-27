@@ -32,6 +32,7 @@ import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
+import { aplicarEdicaoSuja } from "@/lib/exportar/sujas";
 import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
@@ -177,8 +178,9 @@ function ExportarCorpo({
       revBaseRef.current.set(modeloId, revsVistosRef.current.get(modeloId) ?? { rev: null });
     }
     setSujas((prev) => {
-      const prox = new Map(prev);
-      prox.set(modeloId, { ...(prev.get(modeloId) ?? {}), [key]: valor });
+      // `undefined` = a pessoa voltou a célula ao valor original (ex. Keywords): tira só a chave; sem mais nada tocado o produto deixa de estar sujo.
+      const { sujas: prox, produtoLimpo } = aplicarEdicaoSuja(prev, modeloId, key, valor);
+      if (produtoLimpo) revBaseRef.current.delete(modeloId);
       return prox;
     });
   }, []);

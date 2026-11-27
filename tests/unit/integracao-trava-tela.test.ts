@@ -65,6 +65,14 @@ describe("trava vista pelas outras telas (F4)", () => {
     expect(t.has("peso_kg")).toBe(false);
     expect(colunasTravadas(null).size).toBe(0);
   });
+  // Frente keywords por produto (task 5): Keywords marcado trava `modelos.keywords` do produto (o gatilho do banco recusa
+  // `42501 integracao_travado: keywords`); não marcado = livre.
+  it("keywords: marcado no retrato → coluna `keywords` travada; não marcado → fora do conjunto", () => {
+    expect(colunasTravadas(est.m1).has("keywords")).toBe(true);
+    expect(colunasTravadas(est.m3).has("keywords")).toBe(false); // m3 só marcou "peso"
+    expect(colunasTravadas(est.m2 ?? null).has("keywords")).toBe(false); // não integrável: nem entra em `est`
+    expect(colunasTravadas(null).has("keywords")).toBe(false);
+  });
   it("selo e Excluir (mockup 10)", () => {
     expect(textoSelo(est.m1, "America/Sao_Paulo")).toBe("Integrável em 26/09 — travado");
     expect(textoSelo(est.m3, "America/Sao_Paulo")).toBe("Integrado em 26/09 — travado");
@@ -143,6 +151,15 @@ describe("omitirColunasTravadas — payload do Salvar do Planejamento (usePlanej
     const payload: Record<string, unknown> = { nome: "Blusa" };
     const out = omitirColunasTravadas(payload, new Set(["ncm", "preco_venda"]));
     expect(out).toEqual({ nome: "Blusa" });
+  });
+  it("keywords travado: SAI do payload do Salvar (o banco recusaria); sem trava, segue no payload", () => {
+    const est = lerEstados({
+      a: { estado: "integravel", campos: ["keywords"], marcado_em: null, integrado_em: null },
+      b: { estado: "integrado", campos: ["peso"], marcado_em: null, integrado_em: null },
+    });
+    expect(omitirColunasTravadas({ nome: "Blusa", keywords: "a, b" }, colunasTravadas(est.a))).toEqual({ nome: "Blusa" });
+    expect(omitirColunasTravadas({ nome: "Blusa", keywords: "a, b" }, colunasTravadas(est.b))).toEqual({ nome: "Blusa", keywords: "a, b" });
+    expect(omitirColunasTravadas({ keywords: null }, new Set(["keywords"]))).toEqual({}); // null (herdar) também é omitido
   });
   it("muta e retorna o MESMO objeto (in place) quando há trava — o chamador não precisa reatribuir", () => {
     const payload: Record<string, unknown> = { nome: "Blusa", ncm: "123" };

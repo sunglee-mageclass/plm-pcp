@@ -33,6 +33,8 @@ export function lerEstados(raw: unknown): Record<string, EstadoModeloIntegracao>
 }
 /** Travam SEMPRE (marcados ou não — spec §8, B2/m085): "Tamanho em", SKUs, variantes do espelho e a exclusão. */
 export const SEMPRE_TRAVADO = ["tamanho_tipo", "sku", "variantes", "excluir"] as const;
+/** Colunas de `modelos` travadas (nomes = chaves do Draft/payload) + as SEMPRE travadas. Inclui `keywords` (`ColunaTravavel`) quando o
+ *  campo Keywords está marcado: o Sheet trava o campo e o Salvar o omite (o banco recusa `integracao_travado: keywords`). */
 export function colunasTravadas(e: EstadoModeloIntegracao | null | undefined): ReadonlySet<string> {
   if (!e) return new Set();
   const s = new Set<string>(SEMPRE_TRAVADO);

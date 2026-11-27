@@ -48,6 +48,13 @@ export function normalizarNumerico(v: unknown): unknown {
   return Number(t.replace(",", "."));
 }
 
+/** Keywords por produto: vazio/só espaços → null (volta a HERDAR o padrão da loja; o servidor também faz `nullif(btrim(v),'')`). */
+export function keywordsParaEnviar(v: unknown): unknown {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "string") return v.trim() === "" ? null : v;
+  return v;
+}
+
 export type ItemSalvar = { modelo_id: string; rev: unknown; campos: Record<string, unknown> };
 
 export type StatusItem = "salvo" | "conflito" | "erro";
@@ -76,7 +83,7 @@ export function montarItens(
     // Decisão pela chave de ESCRITA (já traduzida): os 7 numéricos vão como number|null; o resto passa como está.
     for (const [k, v] of Object.entries(campos)) {
       const ke = chaveEscritaExport(k);
-      escrita[ke] = CHAVES_ESCRITA_NUMERICAS.has(ke) ? normalizarNumerico(v) : v;
+      escrita[ke] = CHAVES_ESCRITA_NUMERICAS.has(ke) ? normalizarNumerico(v) : ke === "keywords" ? keywordsParaEnviar(v) : v;
     }
     itens.push({ modelo_id: modeloId, rev: linhasPorId.get(modeloId)?.rev ?? null, campos: escrita });
   }

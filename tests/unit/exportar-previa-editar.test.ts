@@ -3,7 +3,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { PreviaTabela, estadoCelula, motivoTravado } from "@/components/exportar/PreviaTabela";
+import { aplicarEdicaoSuja } from "@/lib/exportar/sujas";
+import { PreviaTabela, estadoCelula, keywordsVoltouAoOriginal, motivoTravado } from "@/components/exportar/PreviaTabela";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -175,5 +176,95 @@ describe("PreviaTabela — edição inline", () => {
     const el = montar({ editavel: true }, [{ ncm: "6204" }], ["ncm"]);
     expect(el.querySelector("input")).toBeNull();
     expect(el.querySelector("td")!.textContent).toBe("6204");
+  });
+});
+
+// Keywords por produto (task 5): a Visão Geral edita o PRÓPRIO do produto (`_keywords_proprio`) no nível 1; o efetivo (`keywords`)
+// é o placeholder quando herdado; linhas de cor/SKU e o modo Exportar só mostram o efetivo.
+describe("PreviaTabela — Keywords por produto", () => {
+  it("catálogo: keywords é editável (texto) e vira 'travada' na Integração, como as demais", () => {
+    expect(estadoCelula("keywords", "interno", "nao_integravel", true, true)).toEqual({ tipo: "editavel", entrada: "texto" });
+    expect(estadoCelula("keywords", "interno", "integrado", true, true)).toMatchObject({ tipo: "travada" });
+    expect(motivoTravado("keywords", "interno", "integravel", true, true)).toBe("Produto na Integração (bloqueado)");
+  });
+
+  it("herdado (_keywords_proprio null): input VAZIO e o efetivo (padrão da loja) como placeholder", () => {
+    const el = montar({ editavel: true }, [{ ...base, keywords: "verao, linho", _keywords_proprio: null }], ["keywords"]);
+    const input = el.querySelector("td input") as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(input.placeholder).toBe("verao, linho");
+  });
+
+  it("próprio: input com o texto do produto e sem placeholder", () => {
+    const el = montar({ editavel: true }, [{ ...base, keywords: "so deste", _keywords_proprio: "so deste" }], ["keywords"]);
+    const input = el.querySelector("td input") as HTMLInputElement;
+    expect(input.value).toBe("so deste");
+    expect(input.placeholder).toBe("");
+  });
+
+  it("editar chama onEditarCelula(modeloId, 'keywords', texto); o valor sujo vence o da linha", () => {
+    const onEditarCelula = vi.fn();
+    const el = montar({ editavel: true, onEditarCelula }, [{ ...base, keywords: "padrao", _keywords_proprio: null }], ["keywords"]);
+    digitar(el.querySelector("td input") as HTMLInputElement, "novas, kw");
+    expect(onEditarCelula).toHaveBeenCalledWith("m1", "keywords", "novas, kw");
+  });
+
+  it("valor sujo (inclusive '' = esvaziar o próprio) aparece no input", () => {
+    const sujas = new Map([["m1", { keywords: "" }]]);
+    const el = montar({ editavel: true, sujas }, [{ ...base, keywords: "x", _keywords_proprio: "x" }], ["keywords"]);
+    expect((el.querySelector("td input") as HTMLInputElement).value).toBe("");
+  });
+
+  it("voltar ao original não deixa sujo: digitar só espaços num herdado, ou repor o texto salvo, emite undefined", () => {
+    const onEditarCelula = vi.fn();
+    const el = montar({ editavel: true, onEditarCelula }, [{ ...base, keywords: "padrao", _keywords_proprio: null }], ["keywords"]);
+    digitar(el.querySelector("td input") as HTMLInputElement, "   ");
+    expect(onEditarCelula).toHaveBeenLastCalledWith("m1", "keywords", undefined);
+    expect(keywordsVoltouAoOriginal("a, b", "a, b")).toBe(true);
+    expect(keywordsVoltouAoOriginal("a, b ", "a, b")).toBe(false);
+    expect(keywordsVoltouAoOriginal("", null)).toBe(true);
+    expect(keywordsVoltouAoOriginal("x", null)).toBe(false);
+    expect(keywordsVoltouAoOriginal("", "a")).toBe(false); // esvaziar um próprio = alteração (volta a herdar)
+  });
+
+  it("nível 2 (linha de cor, tem _variante_ordem): só leitura mesmo com _keywords_proprio — mostra o efetivo", () => {
+    const el = montar(
+      { editavel: true },
+      [{ ...base, _variante_ordem: 1, keywords: "efetivo", _keywords_proprio: "proprio" }],
+      ["keywords"],
+    );
+    expect(el.querySelector("input")).toBeNull();
+    expect(el.querySelector("td")!.textContent).toBe("efetivo");
+  });
+
+  it("modo Exportar (editavel=false): texto do efetivo, sem input", () => {
+    const el = montar({ editavel: false }, [{ ...base, keywords: "efetivo", _keywords_proprio: null }], ["keywords"]);
+    expect(el.querySelector("input")).toBeNull();
+    expect(el.querySelector("td")!.textContent).toBe("efetivo");
+  });
+
+  it("produto integrado: esmaecida, sem input, mostra o efetivo", () => {
+    const el = montar({ editavel: true }, [{ ...base, _integracao_estado: "integrado", keywords: "efetivo", _keywords_proprio: null }], ["keywords"]);
+    expect(el.querySelector("input")).toBeNull();
+    expect(el.querySelector("td")!.textContent).toBe("efetivo");
+    expect(el.querySelector("td")!.getAttribute("title")).toBe("Produto na Integração (bloqueado)");
+  });
+});
+
+describe("aplicarEdicaoSuja — voltar ao original (undefined) não deixa o produto sujo", () => {
+  it("grava a chave; undefined tira só ela; produto sem mais nada sai do Map", () => {
+    const a = aplicarEdicaoSuja(new Map(), "m1", "keywords", "x");
+    expect(a.sujas.get("m1")).toEqual({ keywords: "x" });
+    expect(a.produtoLimpo).toBe(false);
+    const b = aplicarEdicaoSuja(new Map([["m1", { keywords: "x", ncm: "1" }]]), "m1", "keywords", undefined);
+    expect(b.sujas.get("m1")).toEqual({ ncm: "1" });
+    expect(b.produtoLimpo).toBe(false);
+    const c = aplicarEdicaoSuja(a.sujas, "m1", "keywords", undefined);
+    expect(c.sujas.has("m1")).toBe(false);
+    expect(c.produtoLimpo).toBe(true);
+    expect(a.sujas.has("m1")).toBe(true); // não muta o Map anterior
+  });
+  it("'' (esvaziar um próprio) NÃO é undefined: fica sujo", () => {
+    expect(aplicarEdicaoSuja(new Map(), "m1", "keywords", "").sujas.get("m1")).toEqual({ keywords: "" });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
-import { EDITAVEL_BY_KEY, ehEditavel } from "@/lib/exportar/colunas-editaveis";
+import { CHAVE_ESCRITA_EXPORT, EDITAVEL_BY_KEY, chaveEscritaExport, ehEditavel } from "@/lib/exportar/colunas-editaveis";
 
 const editavel = (k: string) => EDITAVEL_BY_KEY.get(k)!.editavel;
 
@@ -43,11 +43,21 @@ describe("colunas editáveis do Exportar", () => {
     for (const k of [
       "preco_custo", "custo_previsto", "custo_real", "mao_obra_total", "status_kanban", "lancado", "status_cq",
       "direcionamento", "data_desenho_tecnico", "data_piloto", "data_aprovacao", "data_lancamento",
-      "categoria_tecido", "grupo", "keywords", "ref_sku", "origem", "metatag",
+      "categoria_tecido", "grupo", "ref_sku", "origem", "metatag",
     ]) {
       expect(EDITAVEL_BY_KEY.get(k)!.escopo, k).toBe("derivado");
       expect(editavel(k), k).toBe(false);
     }
+  });
+
+  it("keywords (por produto): editável (texto, escopo produto) e escrita pela MESMA chave `keywords`", () => {
+    expect(EDITAVEL_BY_KEY.get("keywords")).toMatchObject({ escopo: "produto", editavel: true, entrada: "texto" });
+    expect(ehEditavel("keywords", "interno", "nao_integravel", false, false)).toBe(true); // sem permissão de preço também
+    expect(ehEditavel("keywords", "revenda", "nao_integravel", true, true)).toBe(true);
+    expect(ehEditavel("keywords", "interno", "integravel", true, true)).toBe(false);
+    expect(ehEditavel("keywords", "interno", "integrado", true, true)).toBe(false);
+    expect(chaveEscritaExport("keywords")).toBe("keywords");
+    expect(CHAVE_ESCRITA_EXPORT).not.toHaveProperty("keywords");
   });
 
   it("chave desconhecida não é editável", () => {
