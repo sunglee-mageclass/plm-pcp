@@ -275,9 +275,9 @@ const IMPORTAR: SecaoConteudoManual[] = [
           "Preencha só as abas dos tipos que você vai importar e salve a planilha.",
           "Se for importar imagens em massa, clique em “Selecionar imagens” e escolha os arquivos (nomeados pelo produto/cor).",
           "Clique em “Importar planilha” e envie o arquivo. O sistema lê todas as abas presentes e separa o que é de cada tipo; abas vazias são ignoradas e tipos de módulo desligado ficam de fora com aviso.",
-          "Confira a Área de análise, em abas por tipo: resolva as pendências (fornecedor, cor, categoria ou apelido que não existem) escolhendo o valor certo nos campos em vermelho ou mandando cadastrar antes; marque “Ignorar” nas linhas que não quer gravar.",
+          "Confira a Área de análise, em abas por tipo: resolva as pendências (fornecedor, cor, categoria ou apelido que não existem) escolhendo o valor certo nos campos em vermelho ou mandando cadastrar antes. Na coluna Identificação o sistema diz se cada item é Novo, Já existe, Parecido ou em Conflito, e você decide: complementar o que já existe, criar como novo ou “Não importar”.",
           "Havendo imagens, confira o match visual (as fotos são casadas pelo nome do arquivo e dá para trocar a correspondência à mão).",
-          "Clique em “Confirmar importação” para gravar TODOS os tipos de uma vez, na ordem das dependências (tecido, depois aviamento, depois insumo). Só aqui o sistema grava, e mostra um relatório do que entrou.",
+          "Clique em “Confirmar importação” para gravar TODOS os tipos de uma vez, na ordem das dependências (tecido, depois aviamento, depois insumo). Só aqui o sistema grava, e mostra um relatório do que entrou. Se algum item ficou de fora, baixe a planilha “itens não importados” para revisar e importar de novo.",
         ] },
       ] },
     ],
@@ -303,14 +303,23 @@ const IMPORTAR: SecaoConteudoManual[] = [
     titulo: "3. Conferir a análise",
     intro: [p("A área de análise mostra, em abas por tipo, o que será importado e o que precisa de ajuste antes de gravar.")],
     campos: [
-      { campo: "lookups", rotulo: "Pendências e lookups", ajuda: [p("Linhas que apontam para algo que não existe (fornecedor, cor, categoria, apelido) ficam pendentes: você escolhe o valor certo ou manda cadastrar antes. Itens podem ser ignorados do lote.")] },
+      { campo: "lookups", rotulo: "Pendências e lookups", ajuda: [p("Linhas que apontam para algo que não existe (fornecedor, cor, categoria, apelido) ficam pendentes: você escolhe o valor certo ou manda cadastrar antes. Qualquer item pode ficar de fora do lote marcando “Não importar”.")] },
+      { campo: "identificacao", rotulo: "Identificação (item já existente)", ajuda: [
+        p("O sistema procura, no cadastro da loja, o item que cada linha da planilha representa: pelo nome, pelo código, pelo SKU, pela REF, pela REF do fornecedor ou pelo código da variante (a cor). O selo mostra o resultado: Novo (não achou nada), Já existe (achou o item), Parecido (achou um nome semelhante — confira se é o mesmo) ou Conflito (cada identificador aponta para um item diferente). Passe o mouse no “i” para ver por qual critério casou."),
+        p("Você decide, linha a linha: complementar o item que já existe (só preenche o que a planilha traz; célula vazia NUNCA apaga o que já está no cadastro, e o nome do item existente nunca é trocado), criar como novo (quando é de fato outro item com nome igual) ou “Não importar”. Aviamento e insumo têm nome único no cadastro: para criar outro com nome igual, renomeie na planilha. Itens em Conflito, duplicados na planilha ou achados só pelo código da variante ficam pendentes até você escolher, e o Confirmar só libera sem pendências. Em Parecido o padrão é criar como novo, mas o aviso fica visível para você trocar por “Usar este” se for o mesmo item."),
+        p("Se a mesma linha aparece duas vezes na planilha (mesmo SKU, REF ou nome), o sistema avisa “Duplicado na planilha”. Reimportar uma planilha já importada não duplica nada: os itens aparecem como Já existe e são apenas complementados."),
+      ] },
+      { campo: "keywords", rotulo: "Keywords", ajuda: [p("A planilha de produto tem a coluna Keywords (palavras-chave do produto para a loja virtual). Quando preenchida, grava no produto; vazia, mantém o que já existe (e, se nunca foi preenchida, o produto herda o padrão da loja).")] },
       { campo: "fotos", rotulo: "Imagens", quando: "quando há fotos", ajuda: [p("As imagens enviadas junto são casadas pelo nome do arquivo; você pode corrigir a correspondência à mão no match visual.")] },
     ],
   },
   {
     id: "confirmar",
     titulo: "4. Confirmar",
-    intro: [p("A gravação. “Confirmar importação” grava TODOS os tipos de uma vez, na ordem das dependências (tecido, depois aviamento, depois insumo), e mostra um relatório do que entrou (criados, complementados, pulados, com erro). Até aqui, nada foi gravado. O botão fica desabilitado enquanto houver pendências ou nada a importar.")],
+    intro: [p("A gravação. “Confirmar importação” grava TODOS os tipos de uma vez, na ordem das dependências (tecido, depois aviamento, depois insumo), e mostra um relatório do que entrou (criados, complementados, pulados, com erro). Até aqui, nada foi gravado. O botão fica desabilitado enquanto houver pendências.")],
+    campos: [
+      { campo: "fora", rotulo: "Baixar itens não importados", quando: "quando algum item ficou de fora", ajuda: [p("Depois de confirmar, o botão “Baixar itens não importados” gera uma planilha só com o que não entrou — o que você marcou “Não importar”, o que deu erro e as variantes (cores) recusadas — com uma coluna “Motivo” explicando cada caso. Ela tem o mesmo formato do modelo e já reflete as correções que você fez na análise: ajuste o que for preciso e importe de novo. A coluna “Motivo” é ignorada na importação.")] },
+    ],
   },
 ];
 

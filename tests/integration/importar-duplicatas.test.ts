@@ -608,3 +608,144 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Tecido criar novo (Task 
     });
   });
 });
+
+// ============================================================================================================================
+// Task 7 (PONTA A PONTA, Review Focus 2/3): REIMPORTAR a mesma planilha ja importada - o front manda `_alvo_id` do item que a
+// identificacao achou; nada duplica, nada que a planilha deixou vazio e apagado, e a trava da Integracao vale na importacao.
+// Cada caso abaixo repete o que a tela faz (1a passada cria; 2a passada, com a MESMA planilha, complementa pelo alvo).
+// Casos ja cobertos nas Tasks 1-2 (nao repetidos): alvo explicito grava no item certo entre 2 de mesmo nome (produto (a), tecido (e)),
+// alvo de outra loja/tipo (b)/(c)/(h3)/(e), criar novo (d)/(h4)/(a-tecido), complementar nunca troca o nome (k)/(h5).
+// ============================================================================================================================
+describe.skipIf(!ehBancoLocal())("importar duplicatas - reimportar a mesma planilha (Task 7, ponta a ponta)", () => {
+  const nProd = async (c: Client, tipo: string, nome: string) =>
+    Number((await um<{ n: string }>(c, `SELECT count(*)::text n FROM public.${tabela(tipo)} WHERE tenant_id = $1 AND nome = $2`, [T, nome])).n);
+  const nCards = async (c: Client, nome: string) =>
+    Number((await um<{ n: string }>(c, "SELECT count(*)::text n FROM public.modelos WHERE tenant_id = $1 AND nome = $2", [T, nome])).n);
+  const nVarProd = async (c: Client, tipo: string, pid: string) =>
+    Number(
+      (
+        await um<{ n: string }>(
+          c,
+          `SELECT count(*)::text n FROM public.${tipo === "revenda" ? "produto_acabado_variantes" : "produto_importado_variantes"} WHERE ${tipo === "revenda" ? "produto_acabado_id" : "produto_importado_id"} = $1`,
+          [pid],
+        )
+      ).n,
+    );
+  const tamCard = async (c: Client, m: string) => (await um<{ t: string | null }>(c, "SELECT tamanho_tipo t FROM public.modelos WHERE id = $1", [m])).t;
+  const tornaIntegravel = (c: Client, modelo_id: string, campos: string[]) =>
+    semJwt(c, () =>
+      c.query("INSERT INTO public.integracao_produtos (tenant_id, modelo_id, estado, campos) VALUES ($1, $2, 'integravel', $3::text[])", [T, modelo_id, campos]),
+    );
+
+  for (const tipo of ["revenda", "importado"] as const) {
+    it(`produto ${tipo}: a 2a passada da MESMA planilha (pelo alvo) = 'inalterado', nada duplica; celulas vazias/ausentes preservam NCM, 'Tamanho em' e Keywords`, async () => {
+      await withTx(async (c) => {
+        const fx = await prepara(c);
+        const cab = cabP(fx, { nome: "IMP-DUP reimport", ncm: "6204.43.00", tamanho_tipo: "numero", keywords: "vestido, verao", subcolecao: "VERAO" });
+        const v = vars(fx);
+        const a = r0(await produto(c, cab, tipo, null, false, v));
+        expect(a.acao).toBe("criado");
+        const snap = async () => ({
+          card: await card(c, a.modelo_id),
+          nv: await nVarProd(c, tipo, a.produto_id!),
+          np: await nProd(c, tipo, "IMP-DUP reimport"),
+          nc: await nCards(c, "IMP-DUP reimport"),
+        });
+        const s0 = await snap();
+        expect(s0).toMatchObject({ nv: 1, np: 1, nc: 1 });
+        expect(s0.card.keywords).toBe("vestido, verao");
+        // 2a passada, planilha IDENTICA, mandando o alvo que a tela identificou
+        const b = r0(await produto(c, cab, tipo, a.produto_id!, false, v));
+        expect(b).toMatchObject({ produto_id: a.produto_id, modelo_id: a.modelo_id, acao: "inalterado" });
+        expect(b.variantes_novas ?? 0).toBe(0);
+        expect(await snap()).toEqual(s0); // inclusive o rev do card: nenhuma escrita a toa
+        // 3a passada: a planilha foi reeditada e as celulas opcionais ficaram VAZIAS (ncm, Tamanho em, Keywords) - nada some
+        const vazio = cabP(fx, { nome: "IMP-DUP reimport", ncm: "", tamanho_tipo: "", keywords: "", subcolecao: "VERAO" });
+        const d = r0(await produto(c, vazio, tipo, a.produto_id!, false, v));
+        expect(d.produto_id).toBe(a.produto_id);
+        const s2 = await snap();
+        expect(s2.card.ncm).toBe("6204.43.00");
+        expect(s2.card.keywords).toBe("vestido, verao");
+        expect(await tamCard(c, a.modelo_id)).toBe("numero");
+        expect(s2).toMatchObject({ nv: 1, np: 1, nc: 1 });
+        // sem alvo (so por nome, como a tela antiga) tambem nao duplica
+        const e = r0(await produto(c, cab, tipo, null, false, v));
+        expect(e.produto_id).toBe(a.produto_id);
+        expect(await nProd(c, tipo, "IMP-DUP reimport")).toBe(1);
+        // Keywords nova na planilha reeditada = grava
+        r0(await produto(c, cabP(fx, { nome: "IMP-DUP reimport", keywords: "saia" }), tipo, a.produto_id!, false, v));
+        expect((await card(c, a.modelo_id)).keywords).toBe("saia");
+      });
+    });
+  }
+
+  it("modelo: reimportar a MESMA planilha (pelo alvo = 'complementado' sem escrever; so pelo nome = 'inalterado'), 1 card so; vazios preservam Keywords/Subcolecao; keywords nova grava", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const cab = { nome: "IMP-DUP modelo reimport", categoria_principal_id: fx.cat, keywords: "kw-a", subcolecao: "INVERNO" };
+      const a = r0(await modelo(c, cab));
+      expect(a.acao).toBe("criado");
+      const s0 = await card(c, a.modelo_id);
+      expect(s0).toMatchObject({ keywords: "kw-a", subcolecao: "INVERNO" });
+      const b = r0(await modelo(c, cab, [], a.modelo_id));
+      expect(b).toMatchObject({ modelo_id: a.modelo_id, acao: "complementado" }); // com alvo o Modelo sempre complementa...
+      expect(await card(c, a.modelo_id)).toEqual(s0); // ...mas sem mudanca real nao grava (rev igual)
+      const d = r0(await modelo(c, { nome: "IMP-DUP modelo reimport", categoria_principal_id: fx.cat, subcolecao: "", keywords: "  " }, [], a.modelo_id));
+      expect(d.modelo_id).toBe(a.modelo_id);
+      expect(await card(c, a.modelo_id)).toMatchObject({ keywords: "kw-a", subcolecao: "INVERNO" }); // o Modelo nao tem NCM/Tamanho em na planilha
+      const e = r0(await modelo(c, cab)); // so por nome (planilha antiga)
+      expect(e).toMatchObject({ modelo_id: a.modelo_id, acao: "inalterado" });
+      expect(await nCards(c, "IMP-DUP modelo reimport")).toBe(1);
+      r0(await modelo(c, { nome: "IMP-DUP modelo reimport", keywords: "kw-b" }, [], a.modelo_id));
+      expect((await card(c, a.modelo_id)).keywords).toBe("kw-b");
+    });
+  });
+
+  it("tecido: reimportar a MESMA planilha (pelo alvo e so pelo nome+fornecedor) = 'inalterado', 1 artigo, variantes iguais; 'criar novo' nao desvia a reimportacao seguinte", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const emp = await semJwt(c, () => id(c, "INSERT INTO public.empresas (tenant_id, nome_fantasia, tipo) VALUES ($1, 'IMP-DUP forn reimport', 'material') RETURNING id", [T]));
+      const cab = { nome: "IMP-DUP tecido reimport", empresa_id: emp, composicao: "100% algodao" };
+      const cor2 = await semJwt(c, () => id(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, 'IMP-DUP cor reimport 2') RETURNING id", [T]));
+      const v = [{ cor_id: fx.cor }, { cor_id: cor2 }];
+      const a = rt(await tecido(c, cab, v));
+      expect(a.acao).toBe("criado");
+      expect(await nVars(c, a.artigo_id)).toBe(2);
+      const b = rt(await tecido(c, cab, v, a.artigo_id));
+      expect(b).toMatchObject({ artigo_id: a.artigo_id, acao: "inalterado", variantes_novas: 0 });
+      const e = rt(await tecido(c, cab, v)); // so por nome+fornecedor
+      expect(e).toMatchObject({ artigo_id: a.artigo_id, acao: "inalterado" });
+      const n = rt(await tecido(c, cab, v, null, true));
+      expect(n.artigo_id).not.toBe(a.artigo_id);
+      const b2 = rt(await tecido(c, cab, v, n.artigo_id));
+      expect(b2).toMatchObject({ artigo_id: n.artigo_id, acao: "inalterado" });
+      expect(await nArtigos(c, "IMP-DUP tecido reimport")).toBe(2);
+      expect(await nVars(c, a.artigo_id)).toBe(2);
+      expect(await nVars(c, n.artigo_id)).toBe(2);
+    });
+  });
+
+  it("trava da Integracao vale na importacao: produto/modelo integravel com Keywords/NCM marcados recusa o complemento que MUDA o campo (42501 integracao_travado); igual ou vazio passa", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      for (const tipo of ["revenda", "importado"] as const) {
+        const cab = cabP(fx, { nome: `IMP-DUP travado ${tipo}`, ncm: "6204.43.00", keywords: "kw-travada" });
+        const a = r0(await produto(c, cab, tipo));
+        await tornaIntegravel(c, a.modelo_id, ["keywords", "ncm"]);
+        expect(txt(await produto(c, cab, tipo, a.produto_id!))).toBe("PASSOU"); // mesma planilha
+        const k = await produto(c, { ...cab, keywords: "outra" }, tipo, a.produto_id!);
+        expect(txt(k)).toMatch(/^42501 integracao_travado: keywords/);
+        expect((await card(c, a.modelo_id)).keywords).toBe("kw-travada");
+        const n = await produto(c, { ...cab, ncm: "6104.43.00" }, tipo, a.produto_id!);
+        expect(txt(n)).toMatch(/^42501 integracao_travado: ncm/);
+        expect((await card(c, a.modelo_id)).ncm).toBe("6204.43.00");
+        expect(txt(await produto(c, { ...cab, keywords: "", ncm: "" }, tipo, a.produto_id!))).toBe("PASSOU"); // vazio nao e mudanca
+      }
+      const m = r0(await modelo(c, { nome: "IMP-DUP modelo travado", categoria_principal_id: fx.cat, keywords: "kw-m" }));
+      await tornaIntegravel(c, m.modelo_id, ["keywords"]);
+      expect(txt(await modelo(c, { nome: "IMP-DUP modelo travado", keywords: "kw-m" }, [], m.modelo_id))).toBe("PASSOU");
+      expect(txt(await modelo(c, { nome: "IMP-DUP modelo travado", keywords: "mudou" }, [], m.modelo_id))).toMatch(/^42501 integracao_travado: keywords/);
+      expect((await card(c, m.modelo_id)).keywords).toBe("kw-m");
+    });
+  });
+});

@@ -305,6 +305,29 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   (`20261103170000`; INVOKER, REVOKE dos 3), anti-drift pela fixture `tests/fixtures/insumo-tamanho-casos.ts` (`CASOS_INSUMO_TAMANHO`,
   31 casos — mexeu na regra, mexe nos dois lados e na fixture). Peças = células da grade DAQUELE tamanho (chave exata; célula 0 conta como
   fora da grade); tamanho fora da grade = 0 + aviso âmbar. Não reimplementar: todo consumidor de insumo chama os helpers (ver inv. 15).
+- **Importar Dados — duplicatas + Keywords (nov-dez/2026; `/cadastro/importar`; plano `docs/superpowers/plans/2026-11-27-importar-duplicatas.md`,
+  migrations `20261218100000` Produto/Modelo + `20261218110000` Tecido, inversos em `supabase/rollback/`):** a análise passa a IDENTIFICAR o item que
+  já existe — `src/lib/import/identificar.ts` (puro): nome por `normNomeImport` ≡ SQL `_import_nome_norm` (`nome-norm.ts`, anti-drift
+  `tests/integration/import-nome-norm-antidrift.test.ts`), código, REF (também `ref_auto` do card), SKU, REF do fornecedor e código da variante (este
+  SÓ identifica o ITEM quando é único no cadastro; sozinho = decisão padrão PENDENTE); parecido = fuzzy (aviso, nunca decide sozinho; dígitos
+  diferentes nunca são parecidos); `duplicadosNaPlanilha` (mesmo SKU/REF/nome em 2 linhas = os dois ficam pendentes). A DECISÃO é por entidade
+  (`src/lib/import/decisao.ts`: `criar | complementar{alvoId} | criar_novo | pular | pendente`; padrão: Novo = criar, Já existe = complementar, Conflito/duplicado/só
+  código de variante = pendente); **"Não importar" existe em todo item** e o Confirmar só trava por PENDÊNCIA (tudo "Não importar" confirma e gera a
+  planilha de fora). **RPCs** `importar_produto_linha`/`importar_modelo_linha` ganharam `_alvo_id`/`_criar_novo` e `importar_tecido_linha` `_criar_novo`
+  (todos DEFAULT — chamada antiga segue valendo; **banco ANTES do site**); alvo de outra loja/tipo/inexistente ou alvo+criar_novo = `P0001
+  import_alvo_invalido: <produto|modelo|tecido>`. **Aviamento/insumo NÃO criam novo com nome igual** (nome único no banco; a tela pede renomear).
+  **Complementar NUNCA troca o nome** do item existente (Produto e Modelo; nome da planilha só vale ao CRIAR) e o **Modelo existente passa a
+  COMPLEMENTAR** (antes só dava 'inalterado'; com alvo devolve `complementado` sem escrever se nada mudou — o `rev` não sobe; preço no complementar
+  passa pelo gatilho `fn_modelo_preco_venda_gate`, 42501 sem permissão). **Vazio NÃO apaga:** `ncm`/`tamanho_tipo` ("Tamanho em")/`keywords`
+  ausentes, `""` ou só espaços MANTÊM o do cadastro (`cabecalhoParaRpc` também tira `keywords` igual ao padrão da loja); `keywords` entra na planilha
+  de Produto/Modelo (coluna do template) e a trava da Integração vale (`42501 integracao_travado: keywords|ncm` no complemento que MUDA o campo).
+  **Planilha dos itens de fora** (`src/lib/import/fora.ts`, `montarPlanilhaFora`): pulado/erro/variante recusada/módulo desligado entram com a coluna
+  "Motivo" (ignorada no reimport) no formato do template, já com as edições da análise; criado/complementado/inalterado não entram. Testes:
+  `tests/integration/importar-duplicatas.test.ts` (inclui o ponta a ponta "reimportar a mesma planilha"), `tests/unit/import-*`. ⚠️ Passo 0 do deploy:
+  md5 vivos de `importar_produto_linha`/`importar_modelo_linha`/`importar_tecido_linha` = os "ANTES" das migrations (a guarda recusa) e
+  `datlocprovider` do banco (o anti-drift do nome foi provado contra o ICU; em libc NBSP/sigma podem diferir — só exibição). **Volta LIFO:**
+  SITE → `20261218110000_down` (tecido; ANTES do `20261210110000_down`, sem guarda criaria overload ambíguo) → `20261218100000_down`, ambos ANTES dos
+  `_down` das keywords `20261217*`; nenhum dado gravado volta sozinho.
 - **criacao**: **plan-tecido** (Plan. Tecido — planejamento de TECIDO por coleção, acima de Plan. Produto;
   ver [[project_plan_tecido]] e docs/mapeamento §2C. NÃO mesclado — branch `feature/plan-tecido-a1`;
   ganhou o dialog **"Distribuir por loja"** por produto, set/2026 — ver seção "Sheet unificado do
