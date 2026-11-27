@@ -1,17 +1,19 @@
 // Tabela de análise INTERATIVA da importação (desktop). Uma linha por variante (cor), agrupada
 // por tecido. Campos de cadastro = dropdown (CelulaLookup, casou=preenchido / não casou=vermelho
 // +fuzzy+cadastrar); texto livre editável onde não há cadastro. Estados por ícone (novo/
-// complementar/só-foto/pendência/erro), foto por cor (ampliar/trocar), toggle "mesmo tecido?",
-// ignorar linha. As colunas Tecido/Cor ficam fixas; o resto rola na horizontal.
+// complementar/só-foto/pendência/não importar/erro), foto por cor (ampliar/trocar) e a coluna "Identificação"
+// (selo + tooltip + botões de decisão, inclusive "Não importar" — `IdentificacaoCelula`). As colunas Tecido/Cor ficam
+// fixas; o resto rola na horizontal.
 //
 // Consome a EntidadeAgregada já analisada (analisarBanco) + as opções de lookup (dropdowns) +
 // as fotos casadas por alvo. Emite mutações locais no estado das entidades para o pai gravar.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, RefreshCw, Image as ImageIcon, AlertTriangle, XCircle, Plus, Search } from "lucide-react";
+import { Check, RefreshCw, Image as ImageIcon, AlertTriangle, XCircle, Plus, Search, MinusCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { CelulaLookup } from "@/components/importar/CelulaLookup";
+import { IdentificacaoCelula } from "@/components/importar/IdentificacaoCelula";
 import { rotuloTamanho } from "@/lib/import/entities/insumo.descriptor";
 import { parseNumeroBR } from "@/lib/import/parse";
 import type { OpcoesLookup } from "@/lib/import/lookup";
@@ -26,8 +28,6 @@ type Props = {
   entidades: EntidadeAgregada[];
   opcoes: OpcoesLookup;
   arquivos: File[]; // imagens soltas selecionadas (para casar a foto por cor inline)
-  ignoradas: Set<string>;
-  onToggleIgnorar: (chave: string) => void;
   onPatch: PatchEntidade;
   onCadastrar: (tipo: "fornecedor" | "cor" | "categoria" | "apelido", nome: string, chave: string) => void;
   /** foto trocada manualmente: chave do ALVO (chaveFotoVariante) → File (override do auto-match). */
@@ -35,15 +35,16 @@ type Props = {
   onTrocarFoto: (chaveAlvo: string, file: File | null) => void;
 };
 
-const ESTADO_ICON: Record<EstadoEntidade | "erro", { cls: string; icon: React.ReactNode; label: string }> = {
+const ESTADO_ICON: Record<EstadoEntidade | "erro" | "pular", { cls: string; icon: React.ReactNode; label: string }> = {
   novo: { cls: "bg-emerald-50 text-emerald-600", icon: <Check className="h-3.5 w-3.5" />, label: "novo" },
   complementar: { cls: "bg-emerald-50 text-emerald-600", icon: <RefreshCw className="h-3.5 w-3.5" />, label: "complementar" },
   so_foto: { cls: "bg-sky-50 text-sky-600", icon: <ImageIcon className="h-3.5 w-3.5" />, label: "só foto" },
-  conflito_fornecedor: { cls: "bg-amber-50 text-amber-600", icon: <AlertTriangle className="h-3.5 w-3.5" />, label: "conflito" },
+  conflito_fornecedor: { cls: "bg-amber-50 text-amber-600", icon: <AlertTriangle className="h-3.5 w-3.5" />, label: "pendência — escolha uma decisão" },
+  pular: { cls: "bg-muted text-muted-foreground", icon: <MinusCircle className="h-3.5 w-3.5" />, label: "não importar" },
   erro: { cls: "bg-destructive/10 text-destructive", icon: <XCircle className="h-3.5 w-3.5" />, label: "erro" },
 };
 
-export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, ignoradas, onToggleIgnorar, onPatch, onCadastrar, fotosManuais, onTrocarFoto }: Props) {
+export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, onPatch, onCadastrar, fotosManuais, onTrocarFoto }: Props) {
   const cores = opcoes["cores"] ?? [];       // coluna fixa de cor base
   const apelidos = opcoes["apelidos"] ?? []; // coluna fixa de apelido (filtra pela cor base)
   const modoVariante = (descriptor.fotoModo ?? "entidade") === "variante";
@@ -77,13 +78,13 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, ignorad
             <th className="!sticky left-0 !z-[4] w-9"></th>
             <th className="!sticky left-9 !z-[4] w-[150px]">{nomeEntidadeLabel}</th>
             <th className="!sticky left-[186px] !z-[4] w-[240px] shadow-[6px_0_8px_-6px_rgba(0,0,0,0.15)]">Foto · Cor · Apelido</th>
+            <th className="min-w-[252px]">Identificação</th>
             {gridCols.map((c) => <th key={c.campoId + c.rotulo} className={c.tipo === "num" ? "text-right" : undefined}>{c.rotulo}</th>)}
-            <th className="text-center">Ignorar</th>
           </tr>
         </thead>
         <tbody>
           {entidades.map((ent) => {
-            const ign = ignoradas.has(ent.chave);
+            const ign = ent.decisao?.tipo === "pular"; // "Não importar": nome riscado (não esmaece a linha: as células fixas são opacas)
             const erro = temErroBloqueante(ent);
             const nome = String(ent.cabecalho[descriptor.nomeCampo ?? "nome"] ?? ent.chave);
             const patchCab = (k: string, val: unknown) => onPatch(ent.chave, { cabecalho: { ...ent.cabecalho, [k]: val } });
@@ -95,7 +96,7 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, ignorad
               );
               onPatch(ent.chave, { variantes: nv });
             };
-            const st = erro ? ESTADO_ICON.erro : ESTADO_ICON[(ent.estado ?? "novo") as EstadoEntidade];
+            const st = erro ? ESTADO_ICON.erro : ign ? ESTADO_ICON.pular : ESTADO_ICON[(ent.estado ?? "novo") as EstadoEntidade];
             // ao menos 1 linha mesmo SEM variante (aviamento sem cor) — senão a entidade some da tabela.
             const nLinhas = Math.max(1, ent.variantes.length);
             return Array.from({ length: nLinhas }).map((_, i) => {
@@ -104,7 +105,7 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, ignorad
               const temVar = v != null;
               const corId = (v?.cor_id as string | null) ?? null;
               return (
-                <tr key={`${ent.chave}-${i}`} className={cn("[&>td]:border-t [&>td]:border-border [&>td]:bg-card [&>td]:px-2.5 [&>td]:py-1.5 [&>td]:align-middle [&>td]:whitespace-nowrap", first && "[&>td]:border-t-2", ign && "opacity-50")}>
+                <tr key={`${ent.chave}-${i}`} className={cn("[&>td]:border-t [&>td]:border-border [&>td]:bg-card [&>td]:px-2.5 [&>td]:py-1.5 [&>td]:align-middle [&>td]:whitespace-nowrap", first && "[&>td]:border-t-2")}>
                   {/* status (1ª linha) */}
                   <td className="!sticky left-0 z-[2] !bg-card">
                     {first && <span className={cn("inline-flex h-6 w-6 items-center justify-center rounded-md", st.cls)} title={st.label}>{st.icon}</span>}
@@ -113,17 +114,7 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, ignorad
                   <td className="!sticky left-9 z-[2] !bg-card">
                     {first ? (
                       <div>
-                        <div className="font-semibold whitespace-normal">{nome}</div>
-                        {ent.estado === "complementar" && <div className="text-[11px] text-muted-foreground">já existe · complementa</div>}
-                        {ent.estado === "conflito_fornecedor" && (
-                          <div className="mt-1 flex flex-col gap-1 text-[11px]">
-                            <span className="text-muted-foreground whitespace-normal">Já existe ({ent.fornecedorExistenteNome ?? "outro forn."}). Mesmo item?</span>
-                            <div className="inline-flex w-max overflow-hidden rounded-md border">
-                              <button className={cn("px-2 py-0.5 text-[11px]", ent.mesmoTecidoConfirmado === true ? "bg-primary text-primary-foreground" : "text-muted-foreground")} onClick={() => onPatch(ent.chave, { mesmoTecidoConfirmado: true })}>Sim</button>
-                              <button className={cn("px-2 py-0.5 text-[11px]", ent.mesmoTecidoConfirmado === false ? "bg-destructive text-white" : "text-muted-foreground")} onClick={() => onPatch(ent.chave, { mesmoTecidoConfirmado: false })}>Não</button>
-                            </div>
-                          </div>
-                        )}
+                        <div className={cn("font-semibold whitespace-normal", ign && "text-muted-foreground line-through")}>{nome}</div>
                       </div>
                     ) : <span className="text-[11px] text-muted-foreground">↳ mesmo item</span>}
                   </td>
@@ -154,6 +145,8 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, ignorad
                       </div>
                     </div>
                   </td>
+                  {/* identificação + decisão (1ª linha da entidade) */}
+                  <td className="align-top">{first && <IdentificacaoCelula ent={ent} descriptor={descriptor} onPatch={onPatch} />}</td>
                   {/* colunas do descritor */}
                   {gridCols.map((c) => (
                     <td key={c.campoId + c.rotulo} className={c.tipo === "num" ? "text-right" : undefined}>
@@ -166,7 +159,6 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, ignorad
                       })}
                     </td>
                   ))}
-                  <td className="text-center">{first && <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={ign} onChange={() => onToggleIgnorar(ent.chave)} />}</td>
                 </tr>
               );
             });

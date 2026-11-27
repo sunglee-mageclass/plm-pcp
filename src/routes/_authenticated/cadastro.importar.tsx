@@ -7,7 +7,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Download, Upload, FileSpreadsheet, Loader2, AlertTriangle, CheckCircle2, XCircle, ArrowLeft, Images, Image as ImageIcon, MinusCircle } from "lucide-react";
+import { Download, Upload, FileSpreadsheet, Loader2, CheckCircle2, XCircle, ArrowLeft, Images } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -18,6 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageActionBar } from "@/components/shared/PageActionBar";
 import { AbaAnalise, contarPendencias } from "@/components/importar/AbaAnalise";
+import { RelatorioImportacao } from "@/components/importar/RelatorioImportacao";
+import { rotuloDoAlvo } from "@/lib/import/identificacao-ui";
 import { alvosDeFoto, casarFotos } from "@/lib/import/foto-match";
 import { DESCRIPTORS } from "@/lib/import/registry";
 import { descritoresDaLoja, entidadeOferecida, moduloQueFalta } from "@/lib/import/oferta";
@@ -27,7 +29,7 @@ import { carregarLookups, carregarOpcoes, type OpcoesLookup } from "@/lib/import
 import { agregar, type AgregadoResult } from "@/lib/import/aggregate";
 import { baixarTemplate } from "@/lib/import/template";
 import { importar, type FotosConfirmadas } from "@/lib/import/engine";
-import type { EntidadeAgregada, ImportReport } from "@/lib/import/types";
+import type { EntidadeAgregada, ImportReport, ImportReportItem } from "@/lib/import/types";
 
 export const Route = createFileRoute("/_authenticated/cadastro/importar")({
   component: () => (
@@ -40,13 +42,12 @@ export const Route = createFileRoute("/_authenticated/cadastro/importar")({
 type Fase = "vazio" | "analisando" | "analisado" | "importando" | "concluido";
 
 // Estado de UM tipo (aba) após analisar a planilha. As fotos são globais (arquivos soltos);
-// aqui guardamos só o que é por-tipo: o agregado, as opções de dropdown, o que foi ignorado
-// e as trocas manuais de foto daquele tipo.
+// aqui guardamos só o que é por-tipo: o agregado (cada entidade com sua `decisao`, inclusive "Não importar"),
+// as opções de dropdown e as trocas manuais de foto daquele tipo.
 type EstadoTipo = {
   entidade: string;
   agregado: AgregadoResult;
   opcoes: OpcoesLookup;
-  ignoradas: Set<string>;
   fotosManuais: Map<string, File>;
 };
 
@@ -138,7 +139,7 @@ function ImportarDadosPage() {
         const ag = agregar(desc, parsed.linhas, maps);
         // upsert incremental: confronta com o banco e marca o estado de cada entidade.
         if (desc.analisarBanco) await desc.analisarBanco(supabase, ag.entidades);
-        novos[desc.entidade] = { entidade: desc.entidade, agregado: ag, opcoes: opts, ignoradas: new Set(), fotosManuais: new Map() };
+        novos[desc.entidade] = { entidade: desc.entidade, agregado: ag, opcoes: opts, fotosManuais: new Map() };
       }
 
       const tipos = Object.keys(novos);
@@ -188,7 +189,7 @@ function ImportarDadosPage() {
     });
   }, []);
 
-  // Patch de UMA entidade (dropdown corrigido, cor trocada, "mesmo tecido", etc.). Recomputa os
+  // Patch de UMA entidade (dropdown corrigido, cor trocada, decisão escolhida, etc.). Recomputa os
   // `problemas` da linha (revalidar) — senão um erro do resolve inicial persistiria e a linha
   // corrigida seria pulada em silêncio (achado da revisão).
   const onPatch = useCallback((entidade: string, chave: string, patch: Partial<EntidadeAgregada>) => {
@@ -212,14 +213,6 @@ function ImportarDadosPage() {
     });
   }, [descDaLoja]);
 
-  const onToggleIgnorar = useCallback((entidade: string, chave: string) => {
-    setPorTipo((prev) => {
-      const est = prev[entidade]; if (!est) return prev;
-      const n = new Set(est.ignoradas); n.has(chave) ? n.delete(chave) : n.add(chave);
-      return { ...prev, [entidade]: { ...est, ignoradas: n } };
-    });
-  }, []);
-
   // v1: cadastrar-novo abre a tela de cadastro correspondente numa nova aba (o dono cadastra e
   // reimporta ou troca no dropdown). Refino futuro: dialog inline.
   const onCadastrar = useCallback((tipo: "fornecedor" | "cor" | "categoria" | "apelido", nome: string) => {
@@ -228,18 +221,34 @@ function ImportarDadosPage() {
     window.open(url, "_blank");
   }, []);
 
-  // Pendências e "a importar" somam TODAS as abas (a confirmação grava tudo).
+  // Pendências e "a importar" somam TODAS as abas (a confirmação grava tudo). "Não importar" (`decisao: pular`) tira a
+  // entidade das pendências e do "a importar", mas ela continua indo ao motor, que a lista no relatório como não importada.
   const pendenciasPorTipo = useMemo(() => {
     const out: Record<string, number> = {};
-    for (const t of tiposAtivos) out[t] = contarPendencias(porTipo[t].agregado.entidades, porTipo[t].ignoradas);
+    for (const t of tiposAtivos) out[t] = contarPendencias(porTipo[t].agregado.entidades as EntidadeAgregada[]);
     return out;
   }, [tiposAtivos, porTipo]);
   const pendenciasTotal = useMemo(() => Object.values(pendenciasPorTipo).reduce((a, b) => a + b, 0), [pendenciasPorTipo]);
   const aImportarTotal = useMemo(
-    () => tiposAtivos.reduce((acc, t) => acc + porTipo[t].agregado.entidades.filter((e) => !porTipo[t].ignoradas.has(e.chave)).length, 0),
+    () => tiposAtivos.reduce((acc, t) => acc + porTipo[t].agregado.entidades.filter((e) => (e as EntidadeAgregada).decisao?.tipo !== "pular").length, 0),
     [tiposAtivos, porTipo],
   );
-  const ignoradasTotal = useMemo(() => tiposAtivos.reduce((acc, t) => acc + porTipo[t].ignoradas.size, 0), [tiposAtivos, porTipo]);
+  const naoImportarTotal = useMemo(
+    () => tiposAtivos.reduce((acc, t) => acc + porTipo[t].agregado.entidades.filter((e) => (e as EntidadeAgregada).decisao?.tipo === "pular").length, 0),
+    [tiposAtivos, porTipo],
+  );
+
+  // Item do cadastro usado ao complementar ("Rótulo (detalhe)"), p/ o relatório: sai dos itens citados da identificação.
+  const rotuloAlvoRelatorio = useCallback((entidade: string) => (it: ImportReportItem, alvoId: string) => {
+    const ent = porTipo[entidade]?.agregado.entidades.find((e) => e.chave === it.chave) as EntidadeAgregada | undefined;
+    return rotuloDoAlvo(ent, alvoId);
+  }, [porTipo]);
+  const nomeVarianteRelatorio = useCallback((entidade: string) => (it: ImportReportItem, i: number) => {
+    const ent = porTipo[entidade]?.agregado.entidades.find((e) => e.chave === it.chave);
+    const v = ent?.variantes[i] as Record<string, unknown> | undefined;
+    const nome = [v?._corNome, v?._apelidoNome].map((x) => String(x ?? "").trim()).filter(Boolean).join(" · ");
+    return nome || undefined;
+  }, [porTipo]);
 
   // Confirmar = grava TODOS os tipos, na ordem de DESCRIPTORS (dependências primeiro).
   const onConfirmar = async () => {
@@ -250,7 +259,8 @@ function ImportarDadosPage() {
       for (const entidade of tiposAtivos) {
         const desc = descDaLoja(entidade)!;
         const est = porTipo[entidade];
-        const aGravar = est.agregado.entidades.filter((e) => !est.ignoradas.has(e.chave)) as EntidadeAgregada[];
+        // TODAS vão ao motor: o que a pessoa marcou "Não importar" (ou deixou pendente) sai dele como "pulado", com o motivo.
+        const aGravar = est.agregado.entidades as EntidadeAgregada[];
         setProgresso({ entidade: desc.label, feito: 0, total: aGravar.length });
         const rep = await importar(
           supabase,
@@ -267,11 +277,12 @@ function ImportarDadosPage() {
       if (porTipo["tecido"]) qc.invalidateQueries({ queryKey: ["artigos"] });
       const tot = reps.reduce((a, r) => ({
         criados: a.criados + r.criados, complementados: a.complementados + r.complementados,
-        soFoto: a.soFoto + r.soFoto, erros: a.erros + r.erros,
-      }), { criados: 0, complementados: 0, soFoto: 0, erros: 0 });
+        soFoto: a.soFoto + r.soFoto, pulados: a.pulados + r.pulados, erros: a.erros + r.erros,
+      }), { criados: 0, complementados: 0, soFoto: 0, pulados: 0, erros: 0 });
       const resumoTxt = `${tot.criados} criado(s), ${tot.complementados} complementado(s), ${tot.soFoto} c/ foto`;
-      if (tot.erros === 0) toast.success(resumoTxt + ".");
-      else toast.warning(`${resumoTxt}, ${tot.erros} com erro.`);
+      const deFora = [tot.pulados > 0 && `${tot.pulados} não importado(s)`, tot.erros > 0 && `${tot.erros} recusado(s)`].filter(Boolean).join(", ");
+      if (!deFora) toast.success(resumoTxt + ".");
+      else toast.warning(`${resumoTxt}, ${deFora}.`);
     } catch (err) {
       toast.error(mensagemErro(err, "Erro na importação."));
       setFase("analisado");
@@ -349,8 +360,6 @@ function ImportarDadosPage() {
                     entidades={est.agregado.entidades as EntidadeAgregada[]}
                     opcoes={est.opcoes}
                     fotos={fotos}
-                    ignoradas={est.ignoradas}
-                    onToggleIgnorar={(chave) => onToggleIgnorar(t, chave)}
                     onPatch={(chave, patch) => onPatch(t, chave, patch)}
                     onCadastrar={onCadastrar}
                     fotosManuais={est.fotosManuais}
@@ -381,25 +390,14 @@ function ImportarDadosPage() {
                     {relatorio.complementados > 0 && <Badge variant="outline" className="text-emerald-600 border-emerald-300">{relatorio.complementados} complementado(s)</Badge>}
                     {relatorio.soFoto > 0 && <Badge variant="outline" className="text-sky-600 border-sky-300">{relatorio.soFoto} foto(s) adicionada(s)</Badge>}
                     {relatorio.inalterados > 0 && <Badge variant="outline">{relatorio.inalterados} sem mudança</Badge>}
-                    {relatorio.pulados > 0 && <Badge variant="outline">{relatorio.pulados} pulado(s)</Badge>}
-                    {relatorio.erros > 0 && <Badge variant="destructive"><XCircle className="h-3.5 w-3.5 mr-1" />{relatorio.erros} com erro</Badge>}
+                    {relatorio.pulados > 0 && <Badge variant="outline" className="text-amber-600 border-amber-300">{relatorio.pulados} não importado(s)</Badge>}
+                    {relatorio.erros > 0 && <Badge variant="destructive"><XCircle className="h-3.5 w-3.5 mr-1" />{relatorio.erros} recusado(s)</Badge>}
                   </div>
-                  <div className="rounded-md border max-h-72 overflow-auto text-sm divide-y">
-                    {relatorio.itens.map((it) => (
-                      <div key={it.chave} className="flex items-center gap-2 p-2">
-                        {(it.status === "criado" || it.status === "complementado") && <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />}
-                        {it.status === "so_foto" && <ImageIcon className="h-4 w-4 text-sky-600 shrink-0" />}
-                        {it.status === "inalterado" && <MinusCircle className="h-4 w-4 text-muted-foreground shrink-0" />}
-                        {it.status === "pulado" && <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />}
-                        {it.status === "erro" && <XCircle className="h-4 w-4 text-destructive shrink-0" />}
-                        <span className="font-medium">{it.nome}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {it.status === "complementado" ? "complementado" : it.status === "so_foto" ? "foto adicionada" : it.status === "inalterado" ? "sem mudança" : ""}
-                        </span>
-                        {it.motivo && <span className="text-muted-foreground truncate">— {it.motivo}</span>}
-                      </div>
-                    ))}
-                  </div>
+                  <RelatorioImportacao
+                    itens={relatorio.itens}
+                    rotuloAlvo={rotuloAlvoRelatorio(relatorio.entidade)}
+                    nomeVariante={nomeVarianteRelatorio(relatorio.entidade)}
+                  />
                 </div>
               );
             })}
@@ -412,7 +410,7 @@ function ImportarDadosPage() {
         {fase === "analisado" && tiposAtivos.length > 0 && (
           <span className="text-sm text-muted-foreground">
             {aImportarTotal} a importar
-            {ignoradasTotal > 0 && ` · ${ignoradasTotal} ignorado(s)`}
+            {naoImportarTotal > 0 && ` · ${naoImportarTotal} não importar`}
             {pendenciasTotal > 0 && ` · ${pendenciasTotal} pendência(s)`}
           </span>
         )}
@@ -421,7 +419,7 @@ function ImportarDadosPage() {
             className="ml-auto"
             onClick={onConfirmar}
             disabled={readOnly || aImportarTotal === 0 || pendenciasTotal > 0}
-            title={pendenciasTotal > 0 ? "Resolva as pendências (campos em vermelho) em todas as abas para confirmar" : undefined}
+            title={pendenciasTotal > 0 ? "Resolva as pendências em todas as abas (escolha uma decisão nos conflitos e duplicados, corrija os campos em vermelho ou marque Não importar) para confirmar" : undefined}
           >
             <CheckCircle2 className="h-4 w-4 mr-2" /> Confirmar importação
           </Button>

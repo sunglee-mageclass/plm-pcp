@@ -67,7 +67,13 @@ const MENSAGENS_42501_PROPRIAS = new Set([
   "Confirme o Controle de Qualidade antes de lançar.",
   "Aprove a mão de obra antes de lançar.",
   "Informe a Data de Lançamento.",
+  // Gate do preço de venda (`fn_modelo_preco_venda_gate`): aparece no relatório da Importação ao complementar um Modelo com preço.
+  "Sem permissão para editar o preço de venda",
 ]);
+// O mesmo gate para o ATACADO manda o texto sem acento (ASCII) — mostra com acento. Lista FECHADA, como a acima.
+const TEXTOS_42501_PROPRIOS_ASCII: Record<string, string> = {
+  "Sem permissao para editar o preco de atacado": "Sem permissão para editar o preço de atacado.",
+};
 
 // Integração › Gerar JSON (20261102100000): recusas P0001 em ASCII com prefixo `gerar_json_*:` (do banco) e `gerar_json_falhou`
 // (da server function, qualquer code) → texto PT. Roda ANTES do ramo genérico "P0001 = mensagem já em PT" (senão o ASCII
@@ -396,7 +402,17 @@ export const TEXTOS_NAO_ENCONTRADO: Record<string, string> = {
 };
 export const TEXTO_OC_NUMERO_DUPLICADO = "Já existe uma OC com esse número nesta loja. Escolha outro número ou deixe em branco para gerar automaticamente.";
 export const TEXTO_NAO_ENCONTRADO_GENERICO = "Este registro não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.";
+// - P0001 `import_alvo_invalido: produto|modelo|tecido` (Importar Dados › complementar/criar novo, 20261210*/20261211*): o item
+//   escolhido para complementar não existe na loja, é de outro tipo, ou a RPC recebeu alvo + "criar novo" juntos. Os textos antigos
+//   `Tecido|Aviamento|Insumo alvo não encontrado na loja.` (P0001 em PT, já exibidos como estão) ganham o MESMO texto.
+export const PREFIXO_IMPORT_ALVO_INVALIDO = "import_alvo_invalido:";
+export const TEXTO_IMPORT_ALVO_INVALIDO =
+  "O item escolhido para complementar não é válido (outra loja ou tipo diferente). Recarregue e tente de novo.";
+const RE_IMPORT_ALVO_NAO_ENCONTRADO = /^(Tecido|Aviamento|Insumo) alvo não encontrado na loja\.?$/;
 export function mensagemBackend(code: string, msg: string): string | null {
+  if (code === "P0001" && (msg.startsWith(PREFIXO_IMPORT_ALVO_INVALIDO) || RE_IMPORT_ALVO_NAO_ENCONTRADO.test(msg.trim()))) {
+    return TEXTO_IMPORT_ALVO_INVALIDO;
+  }
   if (code === "P0002" && msg.startsWith(PREFIXO_NAO_ENCONTRADO)) {
     const ent = msg.slice(PREFIXO_NAO_ENCONTRADO.length).trim().split(/\s/)[0] ?? "";
     return Object.prototype.hasOwnProperty.call(TEXTOS_NAO_ENCONTRADO, ent)
@@ -799,6 +815,7 @@ export function mensagemErro(e: unknown, fallback?: string): string {
 
   // 42501 do Kanban automático com texto próprio → mostra o motivo real.
   if (code === "42501" && MENSAGENS_42501_PROPRIAS.has(msg)) return msg;
+  if (code === "42501" && Object.prototype.hasOwnProperty.call(TEXTOS_42501_PROPRIOS_ASCII, msg)) return TEXTOS_42501_PROPRIOS_ASCII[msg];
 
   // Código SQLSTATE/PostgREST conhecido.
   if (code && POR_CODIGO[code]) return POR_CODIGO[code];

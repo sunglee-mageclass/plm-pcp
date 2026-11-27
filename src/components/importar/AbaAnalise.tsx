@@ -1,13 +1,15 @@
 // Conteúdo de UMA aba de tipo na tela de Importar Dados (multi-tipo).
-// Isola o bloco de análise de um único tipo (Tecido/Aviamento/Insumo): resumo por estado
-// do upsert + tabela de análise editável + aviso de fotos órfãs. Toda a interação (patch,
-// ignorar, trocar foto, cadastrar) sobe pra página, que guarda o estado POR TIPO.
+// Isola o bloco de análise de um único tipo (Tecido/Aviamento/Insumo/Produto/Modelo): contadores da identificação
+// (novos · já existem · conflitos · parecidos · duplicados · não importar) + pendências + tabela de análise editável +
+// aviso de fotos órfãs. Toda a interação (patch/decisão, trocar foto, cadastrar) sobe pra página, que guarda o estado POR TIPO.
 
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { TabelaAnalise } from "@/components/importar/TabelaAnalise";
 import { alvosDeFoto, casarFotos } from "@/lib/import/foto-match";
 import { temPendenciaDeDecisao } from "@/lib/import/decisao";
+import { contarAnalise, textosContagem, type ContagemAnalise } from "@/lib/import/identificacao-ui";
 import type { OpcoesLookup } from "@/lib/import/lookup";
 import type { EntidadeAgregada, EntityImportDescriptor } from "@/lib/import/types";
 
@@ -16,22 +18,22 @@ type Props = {
   entidades: EntidadeAgregada[];
   opcoes: OpcoesLookup;
   fotos: File[];
-  ignoradas: Set<string>;
-  onToggleIgnorar: (chave: string) => void;
   onPatch: (chave: string, patch: Partial<EntidadeAgregada>) => void;
   onCadastrar: (tipo: "fornecedor" | "cor" | "categoria" | "apelido", nome: string, chave: string) => void;
   fotosManuais: Map<string, File>;
   onTrocarFoto: (chaveAlvo: string, file: File | null) => void;
 };
 
-/** Conta as pendências abertas (campo obrigatório não resolvido ou conflito sem decisão). */
-export function contarPendencias(entidades: EntidadeAgregada[], ignoradas: Set<string>): number {
+/**
+ * Conta as pendências abertas (campo obrigatório não resolvido ou decisão em aberto). "Não importar" (`decisao: pular`)
+ * RESOLVE tudo da entidade: ela não vai ao servidor, então nem o conflito nem os campos em vermelho a bloqueiam.
+ */
+export function contarPendencias(entidades: EntidadeAgregada[]): number {
   return entidades.filter((e) => {
-    if (ignoradas.has(e.chave)) return false;
+    if (e.decisao?.tipo === "pular") return false;
     const semForn = e.raw.fornecedor?.trim() && !e.cabecalho.empresa_id;
-    // [compat — a UI nova (Task 5) troca isto] pendência de decisão (conflito, duplicado na planilha, só código da variante…)
-    // ainda sem resposta nos botões Sim/Não antigos; sem `decisao` (entidade sem identificação) vale o estado antigo.
-    const conflito = temPendenciaDeDecisao(e) || (!e.decisao && e.estado === "conflito_fornecedor" && e.mesmoTecidoConfirmado == null);
+    // decisão ainda `pendente` (conflito, duplicado na planilha, só código da variante…): a pessoa precisa escolher um botão.
+    const conflito = temPendenciaDeDecisao(e);
     // Cor pendente = cor DIGITADA que não casou (erro nos problemas), NÃO "variante sem cor":
     // insumo/aviamento sem cor têm `cor_id: null` LEGÍTIMO (variante só por tamanho). Cada
     // descriptor marca cor não resolvida como problema `erro`/cor_base (tecido: cor obrigatória).
@@ -40,13 +42,20 @@ export function contarPendencias(entidades: EntidadeAgregada[], ignoradas: Set<s
   }).length;
 }
 
+const TOM_CONTADOR: Record<keyof ContagemAnalise, StatusTone> = {
+  novos: "success",
+  jaExistem: "info",
+  conflitos: "danger",
+  parecidos: "warning",
+  duplicados: "danger",
+  naoImportar: "neutral",
+};
+
 export function AbaAnalise({
   descriptor,
   entidades,
   opcoes,
   fotos,
-  ignoradas,
-  onToggleIgnorar,
   onPatch,
   onCadastrar,
   fotosManuais,
@@ -60,26 +69,18 @@ export function AbaAnalise({
     return orfas.map((o) => o.arquivo);
   }, [descriptor, entidades, fotos]);
 
-  const pendencias = useMemo(() => contarPendencias(entidades, ignoradas), [entidades, ignoradas]);
+  const pendencias = useMemo(() => contarPendencias(entidades), [entidades]);
+  const contagem = useMemo(() => contarAnalise(entidades), [entidades]);
 
   return (
     <div className="space-y-4">
-      {/* resumo por estado do upsert */}
-      <div className="flex flex-wrap gap-2">
+      {/* contadores da identificação (um balde por item) + pendências abertas */}
+      <div className="flex flex-wrap gap-2" data-contadores>
         <Badge variant="secondary">{entidades.length} item(ns)</Badge>
-        {(() => {
-          const cont = { novo: 0, complementar: 0, so_foto: 0, conflito_fornecedor: 0 } as Record<string, number>;
-          entidades.forEach((e) => { if (!ignoradas.has(e.chave)) cont[e.estado ?? "novo"] = (cont[e.estado ?? "novo"] ?? 0) + 1; });
-          return (
-            <>
-              {cont.novo > 0 && <Badge variant="outline">{cont.novo} novo(s)</Badge>}
-              {cont.complementar > 0 && <Badge variant="outline" className="text-emerald-600 border-emerald-300">{cont.complementar} complementar</Badge>}
-              {cont.so_foto > 0 && <Badge variant="outline" className="text-sky-600 border-sky-300">{cont.so_foto} só foto</Badge>}
-              {cont.conflito_fornecedor > 0 && <Badge variant="outline" className="text-amber-600 border-amber-300">{cont.conflito_fornecedor} conflito</Badge>}
-              {pendencias > 0 && <Badge variant="destructive">{pendencias} pendência(s)</Badge>}
-            </>
-          );
-        })()}
+        {textosContagem(contagem).map((c) => (
+          <StatusBadge key={c.chave} tone={TOM_CONTADOR[c.chave]} data-contador={c.chave}>{c.texto}</StatusBadge>
+        ))}
+        {pendencias > 0 && <Badge variant="destructive">{pendencias} pendência(s)</Badge>}
       </div>
 
       <p className="text-xs text-muted-foreground flex items-center gap-1.5">
@@ -91,8 +92,6 @@ export function AbaAnalise({
         entidades={entidades}
         opcoes={opcoes}
         arquivos={fotos}
-        ignoradas={ignoradas}
-        onToggleIgnorar={onToggleIgnorar}
         onPatch={onPatch}
         onCadastrar={onCadastrar}
         fotosManuais={fotosManuais}
