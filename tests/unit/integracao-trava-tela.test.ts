@@ -2219,3 +2219,45 @@ describe("Final-review m6 — ProdutoImportadoCard memoiza travaIntegracao (não
     container2.remove();
   });
 });
+
+// Frente keywords por produto (task 6): `keywords` travada pela Integração segue a MESMA receita das outras colunas travadas
+// (R-1/R-3): o valor do SERVIDOR (cru) vai para a base do merge, a coluna sai do payload e não gera falso conflito.
+describe("keywords travada — resolverColunasTravadas + omitirColunasTravadas", () => {
+  it("keywords PRÓPRIA gravada com espaços (não-canônica), não editada: base do merge = valor cru do servidor, sem aviso", async () => {
+    const { normalizarDraftSalvo } = await import("@/components/planejamento/planejamento-detail/helpers");
+    const { mergeDraft } = await import("@/lib/colab/merge");
+    const cru: Draft = { ...emptyDraft(), nome: "Blusa", keywords: "  moda, linho  " };
+    const r = resolverColunasTravadas({
+      enviado: cru, servidor: cru, travaNoMomentoDoSave: new Set(["keywords"]),
+      payloadKeys: new Set(["nome", "keywords"]), touched: new Set(), rotuloDe: (c) => c,
+    });
+    expect(r.paraBaseDoMerge).toEqual({ keywords: "  moda, linho  " });
+    expect(r.avisos).toEqual([]);
+    // Sem o override a base seria a forma canônica (aparada) e divergiria do fresh cru → falso "atualizado por outra pessoa".
+    const savedDraft = normalizarDraftSalvo(cru, true);
+    const comFix = mergeDraft({ base: { ...savedDraft, ...r.paraBaseDoMerge }, draft: cru, fresh: cru, touched: new Set() });
+    expect(comFix.atualizados).not.toContain("keywords");
+    expect(comFix.conflitos).toEqual([]);
+    const semFix = mergeDraft({ base: savedDraft, draft: cru, fresh: cru, touched: new Set() });
+    expect(semFix.atualizados).toContain("keywords"); // o cenário é real: sem o override haveria falso conflito
+  });
+  it("keywords HERDADA (null no servidor) e editada nesta sessão: avisa (a edição foi perdida) e a base segue null", () => {
+    const servidor: Draft = { ...emptyDraft(), keywords: null };
+    const enviado: Draft = { ...emptyDraft(), keywords: "minhas keywords" };
+    const r = resolverColunasTravadas({
+      enviado, servidor, travaNoMomentoDoSave: new Set(["keywords"]),
+      payloadKeys: new Set(["keywords"]), touched: new Set(["keywords"]), rotuloDe: (c) => (c === "keywords" ? "Keywords (SEO)" : c),
+    });
+    expect(r.paraBaseDoMerge).toEqual({ keywords: null });
+    expect(r.avisos).toEqual([{ coluna: "keywords", rotulo: "Keywords (SEO)" }]);
+  });
+  it("keywords herdada, não editada e fora do payload (omitida): nada entra na base, sem aviso", () => {
+    const servidor: Draft = { ...emptyDraft(), keywords: null };
+    const r = resolverColunasTravadas({
+      enviado: servidor, servidor, travaNoMomentoDoSave: new Set(["keywords"]),
+      payloadKeys: new Set(["nome"]), touched: new Set(), rotuloDe: (c) => c,
+    });
+    expect(r.paraBaseDoMerge).toEqual({});
+    expect(r.avisos).toEqual([]);
+  });
+});

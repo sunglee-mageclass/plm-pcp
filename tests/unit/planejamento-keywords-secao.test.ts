@@ -47,7 +47,7 @@ async function sair() {
 }
 
 type Props = Partial<{
-  inicial: string | null; loja: string | null; pronto: boolean; erro: boolean; compartilhadoBloqueado: boolean; travado: boolean;
+  inicial: string | null; loja: string | null; pronto: boolean; erro: boolean; tentando: boolean; compartilhadoBloqueado: boolean; travado: boolean;
   onRecarregar: () => void;
 }>;
 const ultimo = { draft: null as any };
@@ -61,7 +61,7 @@ async function montar(p: Props = {}) {
     return createElement(KeywordsCampo, {
       draft, setDraftTracked: setDraft,
       keywordsLoja: p.loja === undefined ? "moda feminina, vestido" : p.loja,
-      keywordsLojaPronto: p.pronto ?? true, keywordsLojaErro: p.erro ?? false,
+      keywordsLojaPronto: p.pronto ?? true, keywordsLojaErro: p.erro ?? false, keywordsLojaTentando: p.tentando ?? false,
       onRecarregarKeywordsLoja: p.onRecarregar, compartilhadoBloqueado: p.compartilhadoBloqueado ?? false, travado: p.travado ?? false,
     } as any);
   }
@@ -143,6 +143,9 @@ describe("KeywordsCampo (render)", () => {
     expect(fieldsetDisabled()).toBe(true);
     expect(texto()).toContain("Carregando o padrão da loja…");
     expect(document.querySelector('[role="alert"]')).toBeNull();
+    // Cosmético (task 6): enquanto carrega o campo mostra "…" (como o Título), sem mexer no valor do Draft.
+    expect((document.querySelector("#keywords-seo") as HTMLTextAreaElement).value).toBe("…");
+    expect(ultimo.draft.keywords).toBeNull();
   });
 
   it("erro na 1ª carga: aviso + 'Tentar de novo' chama recarregar; campo segue travado", async () => {
@@ -154,6 +157,16 @@ describe("KeywordsCampo (render)", () => {
     const b = Array.from(document.querySelectorAll("button")).find((x) => x.textContent?.includes("Tentar de novo"))!;
     await act(async () => { b.click(); });
     expect(onRecarregar).toHaveBeenCalledTimes(1);
+  });
+
+  it("erro + releitura em andamento: botão vira 'Tentando…' e fica desabilitado (task 6)", async () => {
+    const onRecarregar = vi.fn();
+    await montar({ pronto: false, erro: true, tentando: true, loja: null, onRecarregar });
+    const b = Array.from(document.querySelectorAll("button")).find((x) => x.textContent?.includes("Tentando…")) as HTMLButtonElement;
+    expect(b).toBeTruthy();
+    expect(b.disabled).toBe(true);
+    expect(texto()).toContain("Não foi possível carregar as keywords da loja.");
+    expect(texto()).not.toContain("Tentar de novo");
   });
 
   it("loja SEM padrão + produto sem próprias: campo vazio, SEM selo 'padrão da loja' (não mente) e dica explícita", async () => {
@@ -183,6 +196,7 @@ describe("InfoGeraisSecao / PlanejamentoDetail (fonte)", () => {
     expect(pd).toContain("keywordsLoja={keywordsLoja.valor}");
     expect(pd).toContain("keywordsLojaPronto={keywordsLoja.pronto}");
     expect(pd).toContain("keywordsLojaErro={keywordsLoja.erro}");
+    expect(pd).toContain("keywordsLojaTentando={keywordsLoja.tentando}");
     expect(pd).toContain("onRecarregarKeywordsLoja={keywordsLoja.recarregar}");
   });
 });

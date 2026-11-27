@@ -1587,8 +1587,21 @@ versão anterior, de forma RECURSIVA, selo "herdado da vN" — P-155 B; digitar 
 `NULL`) · L6 **Peso (kg)/
 Comprimento/Largura/Altura (cm)** (`modelos.peso_kg`/`comprimento_cm`/`largura_cm`/`altura_cm`,
 nullable, `MoneyInput` com casas fixas). **Preço anterior** (`modelos.preco_anterior`) entra na
-seção Preço. **Keywords da loja** (`tenant_config.keywords` text) fica em Config da Loja (só
-texto livre hoje, para uma tela FUTURA de super admin ler). Os 4 campos de medida + NCM + `tamanho_tipo`
+seção Preço. **Keywords (SEO) por produto (nov-dez/2026, frente "keywords por produto";
+migrations `20261217100000` escrita + `20261217110000` leitura; plano `docs/superpowers/plans/2026-11-26-keywords-por-produto.md`):**
+o PADRÃO da loja segue em `tenant_config.keywords` (Config da Loja e diálogo "Keywords da loja" da Integração); cada produto pode ter as
+PRÓPRIAS em `modelos.keywords` — **NULL/'' = herda AO VIVO** (nada é copiado para o card; mudar o padrão muda só quem herda). O efetivo
+`coalesce(nullif(btrim(m.keywords),''), nullif(btrim(tc.keywords),''))` é calculado NO SERVIDOR (retrato da Integração, produto E sublinhas,
++ `_exportar_produtos_core`, que também devolve a chave reservada `_keywords_proprio` = o próprio aparado/null; testar herdado SEMPRE com
+`nullif(btrim(...),'')`, nunca `IS NULL` — `salvar_card_planejamento` grava '' sem normalizar). Campo compartilhado no Sheet (`KeywordsCampo`
++ `useKeywordsLoja`; seção 1, depois do Título; Planejamento OU Dev edita; **travado até o padrão da loja carregar**, senão digitar "igual ao
+padrão" gravaria o padrão como próprio); ↺ volta a herdar. A trava da Integração cobre `keywords` (`ColunaTravavel`: travável por campo
+marcado, mas NÃO editável por produto na aba Integração; `42501 integracao_travado: keywords`; o Salvar omite a coluna e usa o valor do
+servidor na base do merge). A Visão Geral (Exportar dados) edita o próprio (`exportar_salvar_produtos`, `''` volta a herdar). Duplicar copia
+as keywords; Replicar (Plan. Tecido) nasce herdando. Banco ANTES do site. **Volta LIFO:** `20261217110000_down` → `20261217100000_down`
+(a COLUNA e o dado FICAM) → `_down_drop` (opcional, só com `app.confirmo_apagar_keywords_produto='sim'`); esses `_down` rodam ANTES dos da R8
+(`20261103191000/190000`) e do `20261216170000_down` (shooting por cor). Testes: `tests/integration/keywords-produto.test.ts` (inclui o ponta a
+ponta), `tests/unit/{keywords-produto,planejamento-keywords-secao,integracao-trava-tela}`. Os 4 campos de medida + NCM + `tamanho_tipo`
 são replicados pelo "Replicar card(s)" do Plan. Tecido; **Título e Preço anterior NÃO** (release 6, P-150 A/P-155 B): a
 nova versão nasce com os dois `NULL` (automáticos).
 **Preço anterior e Título por versão (release 6, P-146..P-159, migrations `20261018100000` + `20261018110000`):** o

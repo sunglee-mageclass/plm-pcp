@@ -477,3 +477,140 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — leitura (Task 2)", ()
     });
   });
 });
+
+// ── Task 6 — ponta a ponta: o fluxo inteiro (escrita + leitura + trava) numa txn revertida ────────────────────────────────
+describe.skipIf(!ehBancoLocal())("keywords por produto — ponta a ponta (Task 6)", () => {
+  const SALVAR_CARD = "select public.salvar_card_planejamento($1::uuid, $2::jsonb, $3::int, null, null, null, null, null, null, null) as r";
+  type RetratoLinha = { tipo: string; valores: Record<string, string | null> };
+  type Retrato = { completo: boolean; faltas: { campo: string }[]; retrato: { linhas: RetratoLinha[] } };
+  type Exp = { colunas: string[]; niveis: Record<string, Record<string, any>[]> };
+
+  async function loja(c: Client, texto: string | null): Promise<void> {
+    await c.query("update public.tenant_config set keywords = $1 where tenant_id = $2", [texto, T]);
+  }
+  async function kwDb(c: Client, id: string): Promise<string | null> {
+    return (await um<{ k: string | null }>(c, "select keywords as k from public.modelos where id = $1", [id])).k;
+  }
+  async function revDe(c: Client, id: string): Promise<number> {
+    return (await um<{ rev: number }>(c, "select rev from public.modelos where id = $1", [id])).rev;
+  }
+  /** keywords do PRODUTO e de TODAS as sublinhas, no retrato da Integração. */
+  async function kwRetrato(c: Client, id: string): Promise<{ produto: string | null; sublinhas: (string | null)[] }> {
+    const r = (await um<{ r: Retrato }>(c,
+      `select public._integracao_retrato_core($1, $2::text[], (public._custo_unitario_modelos_core(ARRAY[$1::uuid]) -> $1::text)) as r`,
+      [id, ["nome", "keywords", "tamanho"]])).r;
+    const [p, ...subs] = r.retrato.linhas;
+    expect(p.tipo).toBe("produto");
+    return { produto: p.valores.keywords, sublinhas: subs.map((s) => s.valores.keywords) };
+  }
+  /** keywords do produto (nivel 1) e das linhas de COR (nivel 2), no Export. */
+  async function kwExport(c: Client, id: string): Promise<{ produto: string | null; cores: (string | null)[]; proprio: string | null }> {
+    const e = (await um<{ j: Exp }>(c,
+      "select public.exportar_produtos(null, null, $1::text[], $2::text[], 100, 0) as j", [["nome", "keywords", "cor_base"], ["1", "2"]])).j;
+    const l = e.niveis["1"].find((x) => x._modelo_id === id);
+    expect(l, "produto nao veio no export (limite 100?)").toBeTruthy();
+    return { produto: l!.keywords, cores: e.niveis["2"].filter((x) => x._modelo_id === id).map((x) => x.keywords), proprio: l!._keywords_proprio };
+  }
+  async function tenta(c: Client, sql: string, params: unknown[] = []): Promise<string> {
+    await c.query("SAVEPOINT tenta_kw6");
+    try {
+      await c.query(sql, params);
+      await c.query("RELEASE SAVEPOINT tenta_kw6");
+      return "ok";
+    } catch (e: any) {
+      await c.query("ROLLBACK TO SAVEPOINT tenta_kw6");
+      return `${e.code} ${e.message}`;
+    }
+  }
+
+  it("fluxo inteiro: herda -> Salvar do card sem keywords continua herdando -> proprio no card -> '' pela Visao Geral volta a herdar -> trocar o padrao muda so o herdado", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await loja(c, "padrao A");
+      const m = await modeloInterno(c, { nome: "ZZ KW e2e fluxo" });
+      const outro = await modeloInterno(c, { nome: "ZZ KW e2e outro" }); // controle: tem proprio e nao pode mudar com o padrao
+      await c.query("update public.modelos set keywords = 'proprio do outro' where id = $1", [outro.id]);
+
+      // 1) card sem proprio: retrato (produto + sublinhas) e Export (produto + cores) entregam o da loja
+      expect(await kwDb(c, m.id)).toBeNull();
+      let r = await kwRetrato(c, m.id);
+      expect(r.produto).toBe("padrao A");
+      expect(r.sublinhas.length).toBeGreaterThan(0);
+      for (const s of r.sublinhas) expect(s).toBe("padrao A");
+      let x = await kwExport(c, m.id);
+      expect(x.produto).toBe("padrao A");
+      expect(x.cores.length).toBeGreaterThan(0);
+      for (const k of x.cores) expect(k).toBe("padrao A");
+      expect(x.proprio).toBeNull();
+
+      // 2) Salvar do card SEM a chave keywords (como o Sheet com o campo herdado manda null? aqui: outro campo) continua herdando
+      await c.query(SALVAR_CARD, [m.id, JSON.stringify({ ncm: "61091000" }), null]);
+      expect(await kwDb(c, m.id)).toBeNull();
+      expect((await kwRetrato(c, m.id)).produto).toBe("padrao A");
+      expect((await kwExport(c, m.id)).produto).toBe("padrao A");
+      // ... e mandar keywords:null (o que o Sheet manda com o campo herdado) tambem
+      await c.query(SALVAR_CARD, [m.id, JSON.stringify({ keywords: null }), null]);
+      expect(await kwDb(c, m.id)).toBeNull();
+
+      // 3) Salvar do card COM keywords proprias: retrato e Export entregam 'kw card' no produto E nas sublinhas/cores
+      await c.query(SALVAR_CARD, [m.id, JSON.stringify({ keywords: "kw card" }), null]);
+      expect(await kwDb(c, m.id)).toBe("kw card");
+      r = await kwRetrato(c, m.id);
+      expect(r.produto).toBe("kw card");
+      for (const s of r.sublinhas) expect(s).toBe("kw card");
+      x = await kwExport(c, m.id);
+      expect(x.produto).toBe("kw card");
+      for (const k of x.cores) expect(k).toBe("kw card");
+      expect(x.proprio).toBe("kw card");
+
+      // 4) o padrao da loja muda: quem tem proprio NAO acompanha
+      await loja(c, "padrao B");
+      expect((await kwRetrato(c, m.id)).produto).toBe("kw card");
+      expect((await kwExport(c, m.id)).produto).toBe("kw card");
+
+      // 5) Visao Geral: '' limpa o proprio e o produto volta a herdar (agora o padrao B)
+      const it = await um<{ j: { modelo_id: string; status: string }[] }>(c, "select public.exportar_salvar_produtos($1::jsonb) as j",
+        [JSON.stringify([{ modelo_id: m.id, rev: await revDe(c, m.id), campos: { keywords: "" } }])]);
+      expect(it.j[0].status).toBe("salvo");
+      expect(await kwDb(c, m.id)).toBeNull();
+      r = await kwRetrato(c, m.id);
+      expect(r.produto).toBe("padrao B");
+      for (const s of r.sublinhas) expect(s).toBe("padrao B");
+      x = await kwExport(c, m.id);
+      expect(x.produto).toBe("padrao B");
+      for (const k of x.cores) expect(k).toBe("padrao B");
+      expect(x.proprio).toBeNull();
+
+      // 6) trocar o padrao muda SO o herdado: o controle com proprio segue igual
+      await loja(c, "padrao C");
+      expect((await kwRetrato(c, m.id)).produto).toBe("padrao C");
+      expect((await kwExport(c, m.id)).produto).toBe("padrao C");
+      expect((await kwRetrato(c, outro.id)).produto).toBe("proprio do outro");
+      expect((await kwExport(c, outro.id)).produto).toBe("proprio do outro");
+      expect(await kwDb(c, outro.id)).toBe("proprio do outro"); // nada foi copiado para o card
+    });
+  });
+
+  it("trava: integravel com Keywords marcado -> salvar_card_planejamento com keywords = 42501 integracao_travado: keywords (nada grava); sem a marca passa", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await loja(c, "padrao");
+      const m = await modeloInterno(c, { nome: "ZZ KW e2e trava" });
+      await c.query("update public.modelos set keywords = 'a' where id = $1", [m.id]);
+      await c.query("delete from public.integracao_produtos where modelo_id = $1", [m.id]);
+      await c.query(
+        "insert into public.integracao_produtos (tenant_id, modelo_id, estado, campos) values ($1, $2, 'integravel', $3::text[])",
+        [T, m.id, ["nome", "keywords"]]);
+      expect(await tenta(c, SALVAR_CARD, [m.id, JSON.stringify({ keywords: "novo" }), null])).toMatch(/^42501 integracao_travado: keywords/);
+      expect(await tenta(c, SALVAR_CARD, [m.id, JSON.stringify({ keywords: null }), null])).toMatch(/^42501 integracao_travado: keywords/);
+      expect(await kwDb(c, m.id)).toBe("a");
+      // trocar a loja nao destrava nem muda o proprio travado
+      await loja(c, "outro padrao");
+      expect((await kwRetrato(c, m.id)).produto).toBe("a");
+      // sem 'keywords' em campos a trava some: o mesmo Salvar passa
+      await c.query("update public.integracao_produtos set campos = $2::text[] where modelo_id = $1", [m.id, ["nome"]]);
+      expect(await tenta(c, SALVAR_CARD, [m.id, JSON.stringify({ keywords: "novo" }), null])).toBe("ok");
+      expect(await kwDb(c, m.id)).toBe("novo");
+    });
+  });
+});

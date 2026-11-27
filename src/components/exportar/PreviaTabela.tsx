@@ -138,7 +138,8 @@ function exibirCelula(key: string, valor: unknown, moedaVirgula: boolean): strin
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Edição inline (Exportar dados › Produto editável). Só vale nas linhas do nível 1, que trazem as chaves reservadas
-// `_modelo_id`/`_origem`/`_integracao_estado` (não são colunas visíveis; lidas direto do objeto da linha).
+// `_modelo_id`/`_origem`/`_integracao_estado` (não são colunas visíveis; lidas direto do objeto da linha). `_keywords_proprio` também vem
+// nas linhas de COR do nível 2 (via `v_meta`, para mostrarem o efetivo), mas SÓ o nível 1 edita as keywords do produto.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Por que uma coluna que SERIA editável está travada nesta linha/usuário; `null` = não está travada. Ordem: Integração, comprado, permissão. */

@@ -7,6 +7,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { RotateCcw } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { FalhaVersaoAnterior } from "@/components/shared/FalhaVersaoAnterior";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { InfoHover } from "@/components/shared/InfoHover";
@@ -14,7 +15,7 @@ import { keywordsAoDigitar, keywordsAoSair, keywordsExibido } from "@/lib/keywor
 import type { Draft } from "@/components/planejamento/modelo-shared";
 
 export function KeywordsCampo({
-  draft, setDraftTracked, keywordsLoja, keywordsLojaPronto, keywordsLojaErro, onRecarregarKeywordsLoja,
+  draft, setDraftTracked, keywordsLoja, keywordsLojaPronto, keywordsLojaErro, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
   compartilhadoBloqueado, travado,
 }: {
   draft: Draft;
@@ -23,6 +24,8 @@ export function KeywordsCampo({
   keywordsLoja: string | null;
   keywordsLojaPronto: boolean;
   keywordsLojaErro: boolean;
+  /** Releitura do padrão em andamento (botão "Tentando…"). */
+  keywordsLojaTentando?: boolean;
   onRecarregarKeywordsLoja?: () => void;
   /** Campo compartilhado Planejamento/Desenvolvimento (P-53 A): trava quem não edita nenhum dos dois. */
   compartilhadoBloqueado: boolean;
@@ -51,15 +54,15 @@ export function KeywordsCampo({
           <span className="text-xs text-muted-foreground">A loja não tem keywords padrão</span>
         )}
         {carregando && <span className="text-xs text-muted-foreground">Carregando o padrão da loja…</span>}
-        {keywordsLojaErro && (
-          <span role="alert" className="inline-flex flex-wrap items-center gap-1 text-xs text-destructive">
-            Não foi possível carregar as keywords da loja.
-            {onRecarregarKeywordsLoja && (
-              <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onRecarregarKeywordsLoja}>
-                Tentar de novo
-              </Button>
-            )}
-          </span>
+        {keywordsLojaErro && onRecarregarKeywordsLoja && (
+          <FalhaVersaoAnterior
+            texto="Não foi possível carregar as keywords da loja."
+            tentando={keywordsLojaTentando}
+            onTentar={onRecarregarKeywordsLoja}
+          />
+        )}
+        {keywordsLojaErro && !onRecarregarKeywordsLoja && (
+          <span role="alert" className="text-xs text-destructive">Não foi possível carregar as keywords da loja.</span>
         )}
       </div>
       <fieldset disabled={compartilhadoBloqueado || travado || !keywordsLojaPronto} className="contents">
@@ -70,7 +73,7 @@ export function KeywordsCampo({
             className="min-w-0 flex-1"
             placeholder="Ex.: moda feminina, vestido, linho"
             aria-label="Keywords (SEO)"
-            value={keywordsExibido(draft.keywords, keywordsLoja)}
+            value={carregando ? "…" : keywordsExibido(draft.keywords, keywordsLoja)}
             onChange={(e) => { const v = e.target.value; setDraftTracked((d) => ({ ...d, keywords: keywordsAoDigitar(v, keywordsLoja) })); }}
             onBlur={() => setDraftTracked((d) => ({ ...d, keywords: keywordsAoSair(d.keywords, keywordsLoja) }))}
             data-colab-path="keywords"

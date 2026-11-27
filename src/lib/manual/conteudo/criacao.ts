@@ -75,6 +75,10 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("É o título que o produto terá na página do e-commerce. Deixando em branco, o sistema preenche sozinho: na versão 1, o Nome do Modelo em Iniciais Maiúsculas + “ | ” + o nome da loja; da versão 2 em diante, herda o título da versão anterior enquanto ninguém editar."),
         p("Se você digitar um título diferente, ele fica fixo (manual). Para voltar ao automático, apague o campo ou clique no botão “↺” ao lado."),
       ] },
+      { campo: "keywords", rotulo: "Keywords (SEO)", quando: "padrão da loja se vazio", ajuda: [
+        p("As palavras-chave do produto para busca (SEO). Por padrão, o produto usa as Keywords da Config da Loja: o campo mostra esse padrão, com o selo “padrão da loja”. Se você mudar o padrão na Config, todos os produtos que não têm keywords próprias passam a usar o novo."),
+        p("Para ter keywords só deste produto, digite no campo. Para voltar ao padrão da loja, apague o campo ou clique no botão “↺” ao lado. Se o produto já está Integrável ou Integrado com Keywords marcado, o campo fica travado."),
+      ] },
       { campo: "descricao_produto", rotulo: "Descrição do produto", quando: "opcional", ajuda: [p("Um texto livre com a descrição do produto. É um campo do Planejamento — não aparece na Ficha Técnica.")] },
       { campo: "medidas", rotulo: "Peso (kg) · Comprimento · Largura · Altura (cm)", quando: "opcional", ajuda: [p("As medidas físicas do produto, úteis para frete e logística no e-commerce. Em branco, a medida fica vazia (não conta como zero). O peso aceita 3 casas decimais; as medidas, 2.")] },
     ],

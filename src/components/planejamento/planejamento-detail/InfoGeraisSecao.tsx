@@ -63,7 +63,7 @@ export function InfoGeraisSecao({
   draft, setDraftTracked, grupoSel, setGrupoSel, grupos, categorias, estilistas, sub1Opts, sub2Opts, fl, numero, selo, origemOpcoes,
   nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
-  keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, onRecarregarKeywordsLoja,
+  keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
 }: {
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
@@ -102,6 +102,7 @@ export function InfoGeraisSecao({
   keywordsLoja?: string | null;
   keywordsLojaPronto?: boolean;
   keywordsLojaErro?: boolean;
+  keywordsLojaTentando?: boolean;
   onRecarregarKeywordsLoja?: () => void;
 }) {
   const trava = travaIntegracao ?? new Set<string>();
@@ -311,6 +312,7 @@ export function InfoGeraisSecao({
             <KeywordsCampo
               draft={draft} setDraftTracked={setDraftTracked}
               keywordsLoja={keywordsLoja} keywordsLojaPronto={keywordsLojaPronto} keywordsLojaErro={keywordsLojaErro}
+              keywordsLojaTentando={keywordsLojaTentando}
               onRecarregarKeywordsLoja={onRecarregarKeywordsLoja}
               compartilhadoBloqueado={compartilhadoBloqueado} travado={trava.has("keywords")}
             />

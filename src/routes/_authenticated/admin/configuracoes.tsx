@@ -1691,11 +1691,12 @@ function ConfiguracoesLojaPage() {
       </Card>
 
       {/* F3.6 (dono 25/set, R39) — Keywords da loja: texto livre, no Salvar do rodapé (mesma guarda de alterações não
-          salvas). Visível p/ quem já abre a Config (admin da loja e super admin). Uso: tela FUTURA do super admin, por loja. */}
+          salvas). Visível p/ quem já abre a Config (admin da loja e super admin). É o PADRÃO dos produtos: cada produto
+          herda ao vivo (`modelos.keywords` NULL) ou tem as próprias keywords (Sheet do Planejamento / Visão Geral). */}
       <Card data-colab-path="cfg:keywords" className={anelConflito("cfg:keywords")}>
         <CardHeader>
           <CardTitle>Keywords</CardTitle>
-          <CardDescription>Palavras-chave da loja, em texto livre. Salvas com o botão "Salvar alterações".</CardDescription>
+          <CardDescription>Palavras-chave padrão dos produtos da loja, em texto livre. Quem não tem keywords próprias segue este padrão. Salvas com o botão "Salvar alterações".</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-1">

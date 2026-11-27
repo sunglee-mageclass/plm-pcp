@@ -1908,7 +1908,7 @@ function PlanejamentoDetailConteudo({
             compartilhadoBloqueado={perm.compartilhadoBloqueado}
             versaoAnterior={versaoAnterior} versaoAnteriorCarregando={versaoAnteriorCarregando}
             versaoAnteriorErro={versaoAnteriorErro} onTentarVersaoAnterior={tentarVersaoAnterior}
-            keywordsLoja={keywordsLoja.valor} keywordsLojaPronto={keywordsLoja.pronto} keywordsLojaErro={keywordsLoja.erro}
+            keywordsLoja={keywordsLoja.valor} keywordsLojaPronto={keywordsLoja.pronto} keywordsLojaErro={keywordsLoja.erro} keywordsLojaTentando={keywordsLoja.tentando}
             onRecarregarKeywordsLoja={keywordsLoja.recarregar}
           />
 
