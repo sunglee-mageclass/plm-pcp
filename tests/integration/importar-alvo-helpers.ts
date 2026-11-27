@@ -10,7 +10,7 @@ const SENTINELA = "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)"
 /** md5 do texto DEPOIS desta migration (para quem pina o texto vivo e precisa aceitar o sucessor). */
 export const IMPORTAR_ALVO_MD5 = {
   produto: "f5191b6d75758dd93bd6b2aa5e27ccb0",
-  modelo: "361b78b30d89bf00af781aa56de5d6f3",
+  modelo: "c49bef6bcbdd2135fb8490be4ca68f34",
 } as const;
 
 export async function importarAlvoViva(c: Client): Promise<boolean> {

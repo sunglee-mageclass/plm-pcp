@@ -1,6 +1,6 @@
 -- INVERSO de 20261218100000_importar_produto_modelo_alvo: DROP das 2 assinaturas novas + CREATE das antigas (textos de antes,
 -- byte a byte: importar_produto_linha 2827cc443e0dbc2555b9d1b6e0e0ca63 e importar_modelo_linha 4c53027d97a3b2a60108098fe8e1849a), mesma ACL (REVOKE PUBLIC/anon; GRANT
--- authenticated/service_role). Guarda: as assinaturas novas tem de estar com o texto DEPOIS (f5191b6d75758dd93bd6b2aa5e27ccb0 / 361b78b30d89bf00af781aa56de5d6f3); com as antigas
+-- authenticated/service_role). Guarda: as assinaturas novas tem de estar com o texto DEPOIS (f5191b6d75758dd93bd6b2aa5e27ccb0 / c49bef6bcbdd2135fb8490be4ca68f34); com as antigas
 -- ja vivas e o texto de ANTES e no-op. Perde: a escolha de alvo/"criar novo", o complemento do Modelo e Keywords/NCM/Tamanho em
 -- do importador (volta ao comportamento antigo: NCM vazio apaga, Tamanho em sobrescreve no complementar). Dados gravados ficam.
 -- Ordem LIFO: SITE (que manda os parametros novos) antes deste _down. Aplicar: psql -v ON_ERROR_STOP=1 -f.
@@ -33,7 +33,7 @@ BEGIN
   -- Modelo: idem.
   IF v_old_m IS NOT NULL THEN
     v_md5 := md5(pg_get_functiondef(v_old_m));
-    IF v_md5 <> '361b78b30d89bf00af781aa56de5d6f3' THEN
+    IF v_md5 <> 'c49bef6bcbdd2135fb8490be4ca68f34' THEN
       RAISE EXCEPTION 'importar_alvo_down: importar_modelo_linha com texto inesperado (md5 %) - outra frente mexeu; conferir antes de aplicar', v_md5 USING ERRCODE = 'P0001';
     END IF;
   ELSIF v_new_m IS NOT NULL THEN
@@ -528,7 +528,7 @@ BEGIN
     RAISE EXCEPTION 'importar_alvo_down: pos-condicao - assinatura esperada nao existe' USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)') IS NOT NULL OR to_regprocedure('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)') IS NOT NULL THEN
-    RAISE EXCEPTION 'importar_alvo_down: pos-condicao - assinatura antiga ainda existe' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'importar_alvo_down: pos-condicao - assinatura nova ainda existe' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT p.oid, p.proname FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text)'), to_regprocedure('public.importar_modelo_linha(jsonb,jsonb)')) LOOP
     IF has_function_privilege('anon', r.oid, 'EXECUTE') OR has_function_privilege('public', r.oid, 'EXECUTE') THEN

@@ -8,8 +8,8 @@
 --       - "Tamanho em": no complementar so muda se vier valido (antes COALESCE(...,'letra') sobrescrevia); no criar, default 'letra'.
 --   * importar_modelo_linha(_cabecalho, _grades, _alvo_id uuid DEFAULT NULL, _criar_novo boolean DEFAULT false)
 --       - _alvo_id: modelo origem='interno' da loja (senao `import_alvo_invalido: modelo`) -> COMPLEMENTA: UPDATE so das chaves
---         presentes e nao vazias (nome, categoria, sub1/2, colecao, subcolecao, linha, semana, mes, ano, preco_venda,
---         preco_atacado, keywords); grade NAO e reescrita; _insumos_padrao_aplicar NAO roda; acao='complementado'.
+--         presentes e nao vazias (categoria, sub1/2, colecao, subcolecao, linha, semana, mes, ano, preco_venda,
+--         preco_atacado, keywords); o NOME nunca muda (Ruling R3: nome da planilha so vale ao CRIAR); grade NAO e reescrita; _insumos_padrao_aplicar NAO roda; acao='complementado'.
 --       - _criar_novo: INSERT mesmo com nome igual. Sem nenhum dos dois = como antes (nome igual = 'inalterado').
 --       - keywords tambem no INSERT.
 --   Preco no complementar: o UPDATE passa por fn_modelo_preco_venda_gate normalmente (SEM GUC nova): quem nao edita
@@ -23,7 +23,7 @@
 --   public.importar_produto_linha(jsonb,jsonb,text)            ANTES 2827cc443e0dbc2555b9d1b6e0e0ca63  (20261207100000)
 --   public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean) DEPOIS f5191b6d75758dd93bd6b2aa5e27ccb0
 --   public.importar_modelo_linha(jsonb,jsonb)                   ANTES 4c53027d97a3b2a60108098fe8e1849a  (20261103175000)
---   public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)      DEPOIS 361b78b30d89bf00af781aa56de5d6f3
+--   public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)      DEPOIS c49bef6bcbdd2135fb8490be4ca68f34
 --   Outro texto de ANTES -> P0001 e nada muda. Reaplicar (assinaturas novas ja vivas com o DEPOIS) = no-op.
 -- ===================================================================================================
 -- Trava: DROP + CREATE de 2 funcoes (AccessExclusive so nelas, ms); nenhuma tabela, nada de auth/storage. lock_timeout 1500ms;
@@ -69,7 +69,7 @@ BEGIN
     END IF;
   ELSIF v_new_m IS NOT NULL THEN
     v_md5 := md5(pg_get_functiondef(v_new_m));
-    IF v_md5 <> '361b78b30d89bf00af781aa56de5d6f3' THEN
+    IF v_md5 <> 'c49bef6bcbdd2135fb8490be4ca68f34' THEN
       RAISE EXCEPTION 'importar_alvo: importar_modelo_linha (assinatura nova) com texto inesperado (md5 %)', v_md5 USING ERRCODE = 'P0001';
     END IF;
   ELSE
@@ -539,12 +539,12 @@ BEGIN
     IF v_existe_id IS NULL THEN
       RAISE EXCEPTION 'import_alvo_invalido: modelo' USING errcode = 'P0001';
     END IF;
-    -- So as chaves PRESENTES e NAO VAZIAS mudam (celula vazia nao apaga). A grade NAO e reescrita e os insumos padrao da loja
+    -- So as chaves PRESENTES e NAO VAZIAS mudam (celula vazia nao apaga). O NOME NAO muda nunca no complementar (Ruling R3:
+    -- o nome da planilha so vale ao CRIAR; o item existente mantem o seu). A grade NAO e reescrita e os insumos padrao da loja
     -- NAO sao reaplicados (o card ja existe). Sem GUC nova: o UPDATE passa pelos gatilhos normais de modelos (preco de venda/
     -- atacado exigem a permissao de preco do chamador - 42501 sobe como esta; trava da Integracao idem). So grava se algo
     -- de fato muda (evita subir o rev/updated_at a toa ao reimportar a mesma planilha).
     UPDATE modelos SET
-      nome                   = v_nome,
       categoria_principal_id = COALESCE(v_categoria, categoria_principal_id),
       subcategoria1_id       = COALESCE(v_sub1, subcategoria1_id),
       subcategoria2_id       = COALESCE(v_sub2, subcategoria2_id),
@@ -558,10 +558,10 @@ BEGIN
       preco_atacado          = COALESCE(NULLIF(_cabecalho->>'preco_atacado','')::numeric, preco_atacado),
       keywords               = COALESCE(v_kw, keywords)
     WHERE id = v_existe_id AND tenant_id = v_tenant
-      AND (nome, categoria_principal_id, subcategoria1_id, subcategoria2_id, colecao_id, subcolecao, semana, mes_id, ano_id,
+      AND (categoria_principal_id, subcategoria1_id, subcategoria2_id, colecao_id, subcolecao, semana, mes_id, ano_id,
            linha_id, preco_venda, preco_atacado, keywords)
           IS DISTINCT FROM
-          (v_nome, COALESCE(v_categoria, categoria_principal_id), COALESCE(v_sub1, subcategoria1_id),
+          (COALESCE(v_categoria, categoria_principal_id), COALESCE(v_sub1, subcategoria1_id),
            COALESCE(v_sub2, subcategoria2_id), COALESCE(v_colecao, colecao_id),
            COALESCE(NULLIF(btrim(_cabecalho->>'subcolecao'), ''), subcolecao),
            COALESCE(NULLIF(btrim(_cabecalho->>'semana'), ''), semana),
@@ -652,7 +652,7 @@ BEGIN
     END IF;
   END LOOP;
   IF md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) <> 'f5191b6d75758dd93bd6b2aa5e27ccb0'
-     OR md5(pg_get_functiondef(to_regprocedure('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)'))) <> '361b78b30d89bf00af781aa56de5d6f3' THEN
+     OR md5(pg_get_functiondef(to_regprocedure('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)'))) <> 'c49bef6bcbdd2135fb8490be4ca68f34' THEN
     RAISE EXCEPTION 'importar_alvo: pos-condicao - md5 do texto gravado diverge do esperado' USING ERRCODE = 'P0001';
   END IF;
 END

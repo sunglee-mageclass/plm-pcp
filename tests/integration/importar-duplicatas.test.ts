@@ -20,7 +20,7 @@ const MD5 = {
   pAntes: "2827cc443e0dbc2555b9d1b6e0e0ca63",
   mAntes: "4c53027d97a3b2a60108098fe8e1849a",
   pDepois: "f5191b6d75758dd93bd6b2aa5e27ccb0",
-  mDepois: "361b78b30d89bf00af781aa56de5d6f3",
+  mDepois: "c49bef6bcbdd2135fb8490be4ca68f34",
 };
 
 const U_PRECO = "b1e00000-0000-4000-8000-0000000000b1"; // Importar + preco de venda/atacado
@@ -130,6 +130,22 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
           const sub = async (pid: string) => (await um<{ s: string | null }>(c, `SELECT subcolecao s FROM public.${tabela(tipo)} WHERE id = $1`, [pid])).s;
           expect(await sub(p2.produto_id!)).toBe("VERAO");
           expect(await sub(p1.produto_id!)).toBeNull();
+        });
+      });
+
+      it("(k) complementar via _alvo_id com nome DIFERENTE mantem o nome do produto E do card (nome da planilha so vale ao criar)", async () => {
+        await withTx(async (c) => {
+          const fx = await prepara(c);
+          const p = r0(await produto(c, cabP(fx, { nome: "IMP-DUP nome original" }), tipo));
+          const nomes = async () => ({
+            prod: (await um<{ n: string }>(c, `SELECT nome n FROM public.${tabela(tipo)} WHERE id = $1`, [p.produto_id])).n,
+            card: (await card(c, p.modelo_id)).nome,
+          });
+          expect(await nomes()).toEqual({ prod: "IMP-DUP nome original", card: "IMP-DUP nome original" });
+          const r = r0(await produto(c, cabP(fx, { nome: "NOME DA PLANILHA", subcolecao: "VERAO" }), tipo, p.produto_id!));
+          expect(r.produto_id).toBe(p.produto_id);
+          expect(await nomes()).toEqual({ prod: "IMP-DUP nome original", card: "IMP-DUP nome original" });
+          expect((await um<{ s: string }>(c, `SELECT subcolecao s FROM public.${tabela(tipo)} WHERE id = $1`, [p.produto_id])).s).toBe("VERAO");
         });
       });
 
@@ -274,6 +290,29 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
         const r1 = (await card(c, base.modelo_id)).rev;
         r0(await modelo(c, { nome: "IMP-DUP modelo", categoria_principal_id: fx.cat2, keywords: "kw1" }, [], base.modelo_id));
         expect((await card(c, base.modelo_id)).rev).toBe(r1);
+      });
+    });
+
+    it("(h5) complementar via _alvo_id com nome DIFERENTE mantem o nome original e atualiza os outros campos enviados", async () => {
+      await withTx(async (c) => {
+        const fx = await prepara(c);
+        const base = r0(await modelo(c, { nome: "IMP-DUP modelo nome original", categoria_principal_id: fx.cat, subcolecao: "INVERNO" }));
+        const r = r0(await modelo(c, { nome: "NOME DA PLANILHA", subcolecao: "VERAO", preco_venda: 120, keywords: "kw-nome" }, [], base.modelo_id));
+        expect(r).toMatchObject({ modelo_id: base.modelo_id, acao: "complementado" });
+        const dep = await card(c, base.modelo_id);
+        expect(dep.nome).toBe("IMP-DUP modelo nome original");
+        expect(dep.subcolecao).toBe("VERAO");
+        expect(Number(dep.preco_venda)).toBe(120);
+        expect(dep.keywords).toBe("kw-nome");
+        // so o nome diferente (nada mais a mudar): nao grava, nao sobe o rev
+        const rev0 = dep.rev;
+        r0(await modelo(c, { nome: "OUTRO NOME" }, [], base.modelo_id));
+        const dep2 = await card(c, base.modelo_id);
+        expect(dep2.nome).toBe("IMP-DUP modelo nome original");
+        expect(dep2.rev).toBe(rev0);
+        // criar com _criar_novo segue usando o nome da planilha
+        const novo = r0(await modelo(c, { nome: "NOME NOVO NA CRIACAO", categoria_principal_id: fx.cat }, [], null, true));
+        expect((await card(c, novo.modelo_id)).nome).toBe("NOME NOVO NA CRIACAO");
       });
     });
 
