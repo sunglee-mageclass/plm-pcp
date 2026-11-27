@@ -443,3 +443,168 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
     });
   });
 });
+
+// ============================================================================================================================
+// Task 2 (BANCO): importar_tecido_linha aceita _criar_novo (artigo novo mesmo com nome+fornecedor iguais).
+// Migration 20261218110000_importar_tecido_criar_novo (+ _down). Aviamento e insumo NAO mudam (nome unico no banco).
+// ============================================================================================================================
+const MIG_T = "supabase/migrations/20261218110000_importar_tecido_criar_novo.sql";
+const DOWN_T = "supabase/rollback/20261218110000_importar_tecido_criar_novo_down.sql";
+const SIG_T_ANTIGA = "public.importar_tecido_linha(jsonb,jsonb,uuid[],uuid)";
+const SIG_T_NOVA = "public.importar_tecido_linha(jsonb,jsonb,uuid[],uuid,boolean)";
+const MD5_T = { antes: "399a5bc3449ec1ac6d87ae20f3794d1c", depois: "10e103418822ba9e20aabf70ff7f2c1f" };
+const TEC = "SELECT public.importar_tecido_linha($1::jsonb, $2::jsonb, $3::uuid[], $4::uuid, $5::boolean) AS r";
+const TEC_ANTIGO = "SELECT public.importar_tecido_linha(_cabecalho => $1::jsonb, _variantes => $2::jsonb, _categoria_ids => $3::uuid[], _artigo_alvo_id => $4::uuid) AS r";
+
+type RTec = { artigo_id: string; acao: string; variantes_novas: number; fotos_completadas: number };
+const rt = (r: Res) => {
+  if (!r.ok) throw new Error(txt(r));
+  return r.rows[0].r as RTec;
+};
+const tecido = (c: Client, cab: Record<string, unknown>, v: unknown[], alvo: string | null = null, novo = false) =>
+  como(c, TEC, [JSON.stringify(cab), JSON.stringify(v), null, alvo, novo]);
+const nArtigos = async (c: Client, nome: string) =>
+  Number((await um<{ n: string }>(c, "SELECT count(*)::text n FROM public.artigos WHERE tenant_id = $1 AND nome = $2", [T, nome])).n);
+const nVars = async (c: Client, artigo: string) =>
+  Number((await um<{ n: string }>(c, "SELECT count(*)::text n FROM public.variantes_tecido WHERE artigo_id = $1", [artigo])).n);
+
+describe.skipIf(!ehBancoLocal())("importar duplicatas - Tecido criar novo (Task 2)", () => {
+  async function fornecedor(c: Client, tenant: string, nome: string) {
+    return semJwt(c, () => id(c, "INSERT INTO public.empresas (tenant_id, nome_fantasia, tipo) VALUES ($1, $2, 'material') RETURNING id", [tenant, nome]));
+  }
+
+  it("(a) _criar_novo com nome+fornecedor iguais cria um 2o artigo (acao 'criado'); o 1o fica intacto", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const emp = await fornecedor(c, T, "IMP-DUP forn");
+      const cab = { nome: "IMP-DUP tecido", empresa_id: emp, composicao: "100% algodao" };
+      const t1 = rt(await tecido(c, cab, [{ cor_id: fx.cor }]));
+      expect(t1.acao).toBe("criado");
+      const t2 = rt(await tecido(c, { ...cab, composicao: "100% linho" }, [{ cor_id: fx.cor }], null, true));
+      expect(t2.acao).toBe("criado");
+      expect(t2.artigo_id).not.toBe(t1.artigo_id);
+      expect(await nArtigos(c, "IMP-DUP tecido")).toBe(2);
+    });
+  });
+
+  it("(b) _criar_novo: cada artigo tem as proprias variantes e o proprio cabecalho", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const emp = await fornecedor(c, T, "IMP-DUP forn b");
+      const cab = { nome: "IMP-DUP tecido b", empresa_id: emp, composicao: "100% algodao" };
+      const t1 = rt(await tecido(c, cab, [{ cor_id: fx.cor }]));
+      const t2 = rt(await tecido(c, { ...cab, composicao: "100% linho" }, [{ cor_id: fx.cor }], null, true));
+      expect(await nVars(c, t1.artigo_id)).toBe(1);
+      expect(await nVars(c, t2.artigo_id)).toBe(1);
+      const comp = async (a: string) => (await um<{ c: string }>(c, "SELECT composicao c FROM public.artigos WHERE id = $1", [a])).c;
+      expect(await comp(t1.artigo_id)).toBe("100% algodao");
+      expect(await comp(t2.artigo_id)).toBe("100% linho");
+    });
+  });
+
+  it("(c) sem _criar_novo casa/complementa como hoje (mesmo nome normalizado+fornecedor = mesmo artigo; variante nova entra; repetir = inalterado)", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const emp = await fornecedor(c, T, "IMP-DUP forn c");
+      const cab = { nome: "IMP-DUP tecido c", empresa_id: emp };
+      const t1 = rt(await tecido(c, cab, [{ cor_id: fx.cor }]));
+      const cor2 = await semJwt(c, () => id(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, 'IMP-DUP cor2') RETURNING id", [T]));
+      const t2 = rt(await tecido(c, { ...cab, nome: "imp-dup  TECIDO c" }, [{ cor_id: fx.cor }, { cor_id: cor2 }]));
+      expect(t2.artigo_id).toBe(t1.artigo_id);
+      expect(t2.acao).toBe("complementado");
+      expect(t2.variantes_novas).toBe(1);
+      const t3 = rt(await tecido(c, cab, [{ cor_id: fx.cor }, { cor_id: cor2 }]));
+      expect(t3.artigo_id).toBe(t1.artigo_id);
+      expect(t3.acao).toBe("inalterado");
+      expect(await nArtigos(c, "IMP-DUP tecido c")).toBe(1);
+      const t4 = rt(await tecido(c, cab, [{ cor_id: fx.cor }], null, false)); // criar_novo = false explicito tambem casa
+      expect(t4.artigo_id).toBe(t1.artigo_id);
+    });
+  });
+
+  it("(d) _artigo_alvo_id + _criar_novo = P0001 import_alvo_invalido: tecido, e nada grava", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const t1 = rt(await tecido(c, { nome: "IMP-DUP tecido d" }, [{ cor_id: fx.cor }]));
+      const r = await tecido(c, { nome: "IMP-DUP tecido d novo" }, [{ cor_id: fx.cor }], t1.artigo_id, true);
+      expect(r.ok).toBe(false);
+      expect(txt(r)).toMatch(/^P0001 import_alvo_invalido: tecido/);
+      expect(await nArtigos(c, "IMP-DUP tecido d novo")).toBe(0);
+      expect(await nVars(c, t1.artigo_id)).toBe(1);
+    });
+  });
+
+  it("(e) alvo explicito complementa o ESCOLHIDO (o 2o duplicado), nao o 1o; alvo de OUTRA loja ou inexistente = recusado (mesmo texto, nada grava)", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const emp = await fornecedor(c, T, "IMP-DUP forn e");
+      const cab = { nome: "IMP-DUP tecido e", empresa_id: emp };
+      const t1 = rt(await tecido(c, cab, [{ cor_id: fx.cor }]));
+      const t2 = rt(await tecido(c, cab, [{ cor_id: fx.cor }], null, true));
+      const cor2 = await semJwt(c, () => id(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, 'IMP-DUP cor e2') RETURNING id", [T]));
+      const t3 = rt(await tecido(c, cab, [{ cor_id: fx.cor }, { cor_id: cor2 }], t2.artigo_id));
+      expect(t3.artigo_id).toBe(t2.artigo_id);
+      expect(t3.acao).toBe("complementado");
+      expect(await nVars(c, t2.artigo_id)).toBe(2);
+      expect(await nVars(c, t1.artigo_id)).toBe(1);
+      // outra loja: o artigo existe, mas nao e da loja do chamador
+      const alheio = await semJwt(c, () => id(c, "INSERT INTO public.artigos (tenant_id, nome) VALUES ($1, 'IMP-DUP alheio') RETURNING id", [fx.outra]));
+      const ra = await tecido(c, { nome: "IMP-DUP alheio" }, [{ cor_id: fx.cor }], alheio);
+      const ri = await tecido(c, { nome: "IMP-DUP alheio" }, [{ cor_id: fx.cor }], "00000000-0000-4000-8000-00000000dead");
+      expect(ra.ok).toBe(false);
+      expect(ri.ok).toBe(false);
+      expect(txt(ra)).toBe(txt(ri)); // sem oraculo: inexistente e de outra loja respondem igual
+      expect(txt(ra)).toMatch(/^P0001 Tecido alvo não encontrado na loja\./);
+      expect(await nVars(c, alheio)).toBe(0);
+    });
+  });
+
+  it("(f) formato antigo (3/4 args por nome, como a importacao por planilha e a grade 'Lista tipo Excel' chamam) continua funcionando", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      const t1 = rt(await como(c, TEC_ANTIGO, [JSON.stringify({ nome: "IMP-DUP tecido f" }), JSON.stringify([{ cor_id: fx.cor }]), null, null]));
+      expect(t1.acao).toBe("criado");
+      const t2 = rt(await como(c, "SELECT public.importar_tecido_linha(_cabecalho => $1::jsonb, _variantes => $2::jsonb, _categoria_ids => $3::uuid[]) AS r",
+        [JSON.stringify({ nome: "IMP-DUP tecido f" }), JSON.stringify([{ cor_id: fx.cor }]), null]));
+      expect(t2.artigo_id).toBe(t1.artigo_id);
+      expect(t2.acao).toBe("inalterado");
+      expect(await nArtigos(c, "IMP-DUP tecido f")).toBe(1);
+    });
+  });
+
+  it("(g) ACL (sem anon/PUBLIC; authenticated e service_role com) e md5 do texto vivo = o DEPOIS; assinatura antiga nao existe", async () => {
+    await withTx(async (c) => {
+      expect(await acl(c, SIG_T_NOVA)).toEqual({ a: false, p: false, au: true, s: true });
+      expect(await md5Fn(c, SIG_T_NOVA)).toBe(MD5_T.depois);
+      expect(await md5Fn(c, SIG_T_ANTIGA)).toBeNull();
+    });
+  });
+
+  it("(h) round-trip: _down devolve a assinatura/texto antigos (ACL igual); reaplicar a ida volta ao DEPOIS; ambos idempotentes", async () => {
+    await withTx(async (c) => {
+      await aplicarArquivo(c, DOWN_T);
+      expect(await md5Fn(c, SIG_T_ANTIGA)).toBe(MD5_T.antes);
+      expect(await md5Fn(c, SIG_T_NOVA)).toBeNull();
+      expect(await acl(c, SIG_T_ANTIGA)).toEqual({ a: false, p: false, au: true, s: true });
+      await aplicarArquivo(c, DOWN_T); // antiga ja viva = no-op
+      expect(await md5Fn(c, SIG_T_ANTIGA)).toBe(MD5_T.antes);
+      await aplicarArquivo(c, MIG_T);
+      expect(await md5Fn(c, SIG_T_NOVA)).toBe(MD5_T.depois);
+      expect(await md5Fn(c, SIG_T_ANTIGA)).toBeNull();
+      expect(await acl(c, SIG_T_NOVA)).toEqual({ a: false, p: false, au: true, s: true });
+      await aplicarArquivo(c, MIG_T); // nova ja viva = no-op
+      expect(await md5Fn(c, SIG_T_NOVA)).toBe(MD5_T.depois);
+    });
+  });
+
+  it("(i) guarda: texto inesperado de ANTES recusa e nada muda", async () => {
+    await withTx(async (c) => {
+      await aplicarArquivo(c, DOWN_T);
+      await c.query(`CREATE OR REPLACE FUNCTION public.importar_tecido_linha(_cabecalho jsonb, _variantes jsonb, _categoria_ids uuid[], _artigo_alvo_id uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$`);
+      await c.query("SAVEPOINT g");
+      await expect(aplicarArquivo(c, MIG_T)).rejects.toThrow(/texto inesperado/);
+      await c.query("ROLLBACK TO SAVEPOINT g");
+      expect(await md5Fn(c, SIG_T_NOVA)).toBeNull();
+    });
+  });
+});
