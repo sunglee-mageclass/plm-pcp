@@ -46,6 +46,9 @@ export type GridColuna = {
   escopo: "cabecalho" | "variante";
   tipo: "lookup" | "multi-lookup" | "texto" | "num" | "unidade" | "tamanho";
   campoId: string;
+  /** `key` do `ColumnSpec` desta coluna no TEMPLATE quando difere de `digitadoKey ?? campoId` (ex.: `unidade_medida` → `unidade`,
+   *  variante `preco` → `preco_variante`). Usado pela planilha dos itens de fora (`fora.ts`) p/ devolver a edição inline à coluna certa. */
+  colKey?: string;
   digitadoKey?: string;
   lookupId?: string;
   obrigatorio?: boolean;

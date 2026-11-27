@@ -27,7 +27,8 @@ import { useTenantModules } from "@/hooks/useTenantModules";
 import { lerWorkbook, parseAba } from "@/lib/import/parse";
 import { carregarLookups, carregarOpcoes, type OpcoesLookup } from "@/lib/import/lookup";
 import { agregar, type AgregadoResult } from "@/lib/import/aggregate";
-import { baixarTemplate } from "@/lib/import/template";
+import { baixarTemplate, baixarAbasXlsx } from "@/lib/import/template";
+import { montarPlanilhaFora, nomeArquivoFora, type EntradaTipoIgnorado } from "@/lib/import/fora";
 import { importar, type FotosConfirmadas } from "@/lib/import/engine";
 import type { EntidadeAgregada, ImportReport, ImportReportItem } from "@/lib/import/types";
 
@@ -70,6 +71,9 @@ function ImportarDadosPage() {
   const [abaAtiva, setAbaAtiva] = useState<string>("");
   const [fotos, setFotos] = useState<File[]>([]);
   const [relatorios, setRelatorios] = useState<ImportReport[] | null>(null);
+  // abas com dados de um tipo que a loja NÃO tem (módulo desligado): ficam de fora, mas as linhas entram na planilha dos itens
+  // não importados ("Módulo desligado na loja").
+  const [tiposIgnorados, setTiposIgnorados] = useState<EntradaTipoIgnorado[]>([]);
   const [progresso, setProgresso] = useState<{ entidade: string; feito: number; total: number } | null>(null);
 
   const xlsxRef = useRef<HTMLInputElement>(null);
@@ -87,6 +91,7 @@ function ImportarDadosPage() {
     setAbaAtiva("");
     setFotos([]);
     setRelatorios(null);
+    setTiposIgnorados([]);
     setProgresso(null);
     if (xlsxRef.current) xlsxRef.current.value = "";
     if (imgRef.current) imgRef.current.value = "";
@@ -119,12 +124,16 @@ function ImportarDadosPage() {
       const novos: Record<string, EstadoTipo> = {};
       const semLinhas: string[] = []; // abas presentes mas vazias (só exemplos/em branco)
       const foraDaLoja: string[] = []; // abas com dados de um tipo que a loja não tem (módulo desligado) — não entram
+      const ignorados: EntradaTipoIgnorado[] = []; // as mesmas, com as linhas cruas (p/ a planilha dos itens de fora)
       for (const base of DESCRIPTORS) {
         const oferecida = entidadeOferecida(base.entidade, modules);
         const desc = oferecida ? descDaLoja(base.entidade)! : base;
         const parsed = parseAba(wb, desc.sheetName, desc.colunas, "nome");
         if (!oferecida) {
-          if (parsed.encontrada && parsed.linhas.length > 0) foraDaLoja.push(`${desc.label} (precisa do módulo ${moduloQueFalta(desc.entidade)})`);
+          if (parsed.encontrada && parsed.linhas.length > 0) {
+            foraDaLoja.push(`${desc.label} (precisa do módulo ${moduloQueFalta(desc.entidade)})`);
+            ignorados.push({ descritor: desc, linhas: parsed.linhas });
+          }
           continue;
         }
         if (!parsed.encontrada || parsed.linhas.length === 0) {
@@ -150,6 +159,7 @@ function ImportarDadosPage() {
         return;
       }
       setPorTipo(novos);
+      setTiposIgnorados(ignorados);
       setAbaAtiva(descritores.find((d) => novos[d.entidade])?.entidade ?? tipos[0]);
       setRelatorios(null);
       setFase("analisado");
@@ -249,6 +259,32 @@ function ImportarDadosPage() {
     const nome = [v?._corNome, v?._apelidoNome].map((x) => String(x ?? "").trim()).filter(Boolean).join(" · ");
     return nome || undefined;
   }, [porTipo]);
+
+  // Planilha dos itens que ficaram de fora (não importados, recusados, cores recusadas, módulo desligado): montada a partir da
+  // análise (com as edições inline) + o resultado do motor. `total` = nº de itens de fora (0 = sem botão).
+  const planilhaFora = useMemo(() => {
+    if (fase !== "concluido" || !relatorios) return null;
+    return montarPlanilhaFora({
+      porTipo: tiposAtivos.flatMap((t) => {
+        const desc = descDaLoja(t);
+        const rep = relatorios.find((r) => r.entidade === t);
+        const est = porTipo[t];
+        if (!desc || !rep || !est) return [];
+        return [{ tipo: t, descritor: desc, entidades: est.agregado.entidades as EntidadeAgregada[], opcoes: est.opcoes, resultado: rep.itens }];
+      }),
+      tiposIgnorados,
+    });
+  }, [fase, relatorios, tiposAtivos, porTipo, tiposIgnorados, descDaLoja]);
+
+  const onBaixarFora = () => {
+    if (!planilhaFora || planilhaFora.total === 0) return;
+    try {
+      baixarAbasXlsx(planilhaFora.abas, nomeArquivoFora());
+      toast.success("Planilha baixada. Corrija e importe de novo.");
+    } catch (e) {
+      toast.error(mensagemErro(e, "Erro ao gerar a planilha."));
+    }
+  };
 
   // Confirmar = grava TODOS os tipos, na ordem de DESCRIPTORS (dependências primeiro).
   const onConfirmar = async () => {
@@ -379,7 +415,14 @@ function ImportarDadosPage() {
 
         {fase === "concluido" && relatorios && (
           <div className="space-y-6">
-            <h3 className="font-semibold">Resultado</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-semibold">Resultado</h3>
+              {planilhaFora && planilhaFora.total > 0 && (
+                <Button variant="outline" onClick={onBaixarFora}>
+                  <Download className="h-4 w-4 mr-2" /> Baixar itens não importados ({planilhaFora.total})
+                </Button>
+              )}
+            </div>
             {relatorios.map((relatorio) => {
               const desc = descDaLoja(relatorio.entidade);
               return (
@@ -418,8 +461,14 @@ function ImportarDadosPage() {
           <Button
             className="ml-auto"
             onClick={onConfirmar}
-            disabled={readOnly || aImportarTotal === 0 || pendenciasTotal > 0}
-            title={pendenciasTotal > 0 ? "Resolva as pendências em todas as abas (escolha uma decisão nos conflitos e duplicados, corrija os campos em vermelho ou marque Não importar) para confirmar" : undefined}
+            disabled={readOnly || pendenciasTotal > 0}
+            title={
+              pendenciasTotal > 0
+                ? "Resolva as pendências em todas as abas (escolha uma decisão nos conflitos e duplicados, corrija os campos em vermelho ou marque Não importar) para confirmar"
+                : aImportarTotal === 0
+                  ? "Nada será gravado: tudo está como Não importar. Confirme para ver o resultado e baixar a planilha desses itens."
+                  : undefined
+            }
           >
             <CheckCircle2 className="h-4 w-4 mr-2" /> Confirmar importação
           </Button>

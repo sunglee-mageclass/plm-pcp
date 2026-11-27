@@ -92,8 +92,8 @@ export const insumoDescriptor: EntityImportDescriptor = {
     { rotulo: "Formato", escopo: "cabecalho", tipo: "texto", campoId: "formato_tamanho", narrow: true },
     { rotulo: "Observações", escopo: "cabecalho", tipo: "texto", campoId: "observacoes", wide: true },
     // variante (por cor×tamanho): tamanho (dropdown da grade, corrige match errado) e preço
-    { rotulo: "Tamanho", escopo: "variante", tipo: "tamanho", campoId: "tamanho", lookupId: "tamanhos", narrow: true },
-    { rotulo: "Preço", escopo: "variante", tipo: "num", campoId: "preco", moeda: true },
+    { rotulo: "Tamanho", escopo: "variante", tipo: "tamanho", campoId: "tamanho", colKey: "tamanhos", lookupId: "tamanhos", narrow: true },
+    { rotulo: "Preço", escopo: "variante", tipo: "num", campoId: "preco", colKey: "preco_variante", moeda: true },
   ],
 
   chaveNatural: (row) => normalizeCat(row.nome),

@@ -100,7 +100,7 @@ export const aviamentoDescriptor: EntityImportDescriptor = {
     { rotulo: "Observações", escopo: "cabecalho", tipo: "texto", campoId: "observacoes", wide: true },
     { rotulo: "Nome variante", escopo: "variante", tipo: "texto", campoId: "nome_variante" },
     { rotulo: "Cód. var.", escopo: "variante", tipo: "texto", campoId: "codigo_variante", narrow: true },
-    { rotulo: "Preço var.", escopo: "variante", tipo: "num", campoId: "preco", moeda: true },
+    { rotulo: "Preço var.", escopo: "variante", tipo: "num", campoId: "preco", colKey: "preco_variante", moeda: true },
   ],
 
   chaveNatural: (row) => normalizeCat(row.nome),

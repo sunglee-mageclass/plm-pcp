@@ -14,7 +14,8 @@ import type { ColumnSpec, EntityImportDescriptor } from "./types";
 const N_LINHAS_VAZIAS = 50;
 
 // Header exibível: opções fixas anexadas ("Tipo (Revenda | Importado)") + "*" de obrigatório.
-function headerCell(c: ColumnSpec): string {
+// Exportado: a planilha dos itens que ficaram de fora (`fora.ts`) escreve EXATAMENTE o mesmo cabeçalho do modelo.
+export function headerCell(c: ColumnSpec): string {
   const h = headerComOpcoes(c);
   return c.required ? `${h} *` : h;
 }
@@ -95,4 +96,23 @@ export function gerarTemplateWorkbook(descs: EntityImportDescriptor[]): XLSX.Wor
 export function baixarTemplate(descs: EntityImportDescriptor[], nomeArquivo = "modelo-importacao.xlsx") {
   const wb = gerarTemplateWorkbook(descs);
   XLSX.writeFile(wb, nomeArquivo);
+}
+
+/** Aba pronta p/ virar planilha (cabeçalho + linhas de células) — usada pela planilha dos itens de fora. */
+export type AbaPlanilha = { nome: string; cabecalhos: string[]; linhas: (string | number | null)[][] };
+
+/** Gera o workbook de abas já montadas (sem "Instruções"; mesma largura de coluna do modelo). */
+export function gerarWorkbookDeAbas(abas: AbaPlanilha[]): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+  for (const a of abas) {
+    const ws = XLSX.utils.aoa_to_sheet([a.cabecalhos, ...a.linhas]);
+    ws["!cols"] = a.cabecalhos.map((h) => ({ wch: Math.max(14, h.length + 4) }));
+    XLSX.utils.book_append_sheet(wb, ws, a.nome);
+  }
+  return wb;
+}
+
+/** Dispara o download de uma planilha de abas montadas (itens que ficaram de fora). Gerado no navegador. */
+export function baixarAbasXlsx(abas: AbaPlanilha[], nomeArquivo: string) {
+  XLSX.writeFile(gerarWorkbookDeAbas(abas), nomeArquivo);
 }

@@ -271,7 +271,10 @@ describe("contadores e pendências", () => {
   });
   it("Confirmar fica bloqueado enquanto houver pendência (regra da página, fonte)", () => {
     const fonte = readFileSync(join(process.cwd(), "src/routes/_authenticated/cadastro.importar.tsx"), "utf8");
-    expect(fonte).toMatch(/disabled=\{readOnly \|\| aImportarTotal === 0 \|\| pendenciasTotal > 0\}/);
+    // R7 (Task 6): só a PENDÊNCIA bloqueia; com tudo "Não importar" (aImportarTotal 0) o Confirmar segue habilitado — o motor
+    // processa (tudo "pulado", sem RPC) e a pessoa chega à planilha dos itens de fora.
+    expect(fonte).toMatch(/disabled=\{readOnly \|\| pendenciasTotal > 0\}/);
+    expect(fonte).not.toMatch(/disabled=\{[^}]*aImportarTotal === 0/);
     expect(fonte).toContain("contarPendencias(porTipo[t].agregado.entidades as EntidadeAgregada[])");
     // a tela antiga (Sim/Não, Ignorar) saiu
     expect(fonte).not.toMatch(/onToggleIgnorar|ignoradasTotal|est\.ignoradas|ignoradas: new Set/);

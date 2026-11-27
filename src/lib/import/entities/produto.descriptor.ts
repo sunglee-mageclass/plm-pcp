@@ -154,7 +154,7 @@ export const produtoDescriptor: EntityImportDescriptor = {
     { rotulo: "Linha", escopo: "cabecalho", tipo: "lookup", campoId: "linha_id", digitadoKey: "linha", lookupId: "linhas" },
     { rotulo: "NCM", escopo: "cabecalho", tipo: "texto", campoId: "ncm", narrow: true },
     { rotulo: "Keywords", escopo: "cabecalho", tipo: "texto", campoId: "keywords", wide: true },
-    { rotulo: "Tamanho em", escopo: "cabecalho", tipo: "texto", campoId: "tamanho_tipo", narrow: true },
+    { rotulo: "Tamanho em", escopo: "cabecalho", tipo: "texto", campoId: "tamanho_tipo", colKey: "tamanho_em", narrow: true },
     { rotulo: "Cat. Tecido", escopo: "cabecalho", tipo: "lookup", campoId: "categoria_tecido_id", digitadoKey: "categoria_tecido", lookupId: "categorias_tecido" },
     { rotulo: "Material Avi.", escopo: "cabecalho", tipo: "lookup", campoId: "material_aviamento_id", digitadoKey: "material_aviamento", lookupId: "materiais_aviamento" },
     { rotulo: "Coleção", escopo: "cabecalho", tipo: "lookup", campoId: "colecao_id", digitadoKey: "colecao", lookupId: "colecoes" },
