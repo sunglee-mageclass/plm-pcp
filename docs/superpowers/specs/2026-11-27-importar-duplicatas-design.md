@@ -13,6 +13,8 @@ Hoje a importação reconhece "já existe" **só pelo nome normalizado** (tecido
 4. Colunas novas na planilha: **Código** (Aviamento), **REF** e **SKU** (Produto e Modelo); Ref. fornecedor e Código da variante passam a CASAR (além de gravar).
 5. Nome **parecido** (sem casamento exato) ⇒ **só aviso** com "Usar este" / "Seguir como novo".
 6. Keywords entram na planilha (Produto e Modelo); corrigir junto os 2 defeitos (célula vazia não apaga NCM; "Tamanho em" só muda se vier).
+7. (27/nov) Em todo casamento (já existe / conflito / parecido) a pessoa decide também **se importa ou não** o item: opção **"Não importar"** em todas as decisões (e em qualquer linha).
+8. (27/nov) Depois da importação, **baixar uma planilha com os itens que ficaram de fora** (por qualquer motivo), no MESMO formato do template, com os valores já ATUALIZADOS pelas edições feitas na análise e uma coluna **"Motivo"** — para revisar, corrigir e reimportar.
 
 ## 3. Identificadores por tipo (fatos do banco)
 | Tipo | Nome | Código | REF / SKU | Variante |
@@ -57,10 +59,18 @@ Hoje a importação reconhece "já existe" **só pelo nome normalizado** (tecido
 
 ### 4.5 Tela de análise
 - Coluna "Identificação" com selo por estado (Novo / Já existe / Conflito / Parecido) e tooltip "casou por …" com o item encontrado (nome, REF, fornecedor).
-- Botões de decisão por linha (Complementar · Não é o mesmo / Usar A · Usar B · Novo / Usar este · Seguir como novo).
+- Botões de decisão por linha (Complementar · Não é o mesmo / Usar A · Usar B · Novo / Usar este · Seguir como novo) **+ "Não importar"** em todas (e disponível em qualquer linha, inclusive "Novo"). "Não importar" resolve a pendência (um conflito pode ser resolvido pulando o item).
 - Contadores no topo: "N novos · N já existem · N conflitos · N parecidos · N duplicados na planilha".
 - **Confirmar** bloqueado enquanto houver conflito/duplicado-na-planilha sem decisão (mesma regra de pendência de hoje).
 - Relatório final informa por linha: criado / complementado (com qual item) / recusado (motivo).
+
+### 4.6 Planilha dos itens que ficaram de fora
+- No relatório final, botão **"Baixar itens não importados"** (só aparece se houver algum). Gera um XLSX com as MESMAS abas e cabeçalhos do template (reimportável), contendo só as entidades que não foram gravadas, com TODAS as linhas originais delas (uma por cor).
+- Valores = os da análise, já com as edições inline feitas pela pessoa (não o arquivo original cru).
+- Coluna extra **"Motivo"** (a importação ignora cabeçalho desconhecido, então a planilha volta sem mexer): "Você marcou Não importar" · "Recusado pelo sistema: <mensagem traduzida>" (inclui trava da Integração, nome duplicado em aviamento/insumo, alvo inválido) · "Pendência não resolvida: <qual>" (se a importação permitir seguir com pendências em algum caso futuro).
+- Item que foi gravado parcialmente (cabeçalho ok, alguma cor recusada) entra com as cores que ficaram de fora e o motivo de cada uma.
+- Abas de tipos ignorados por módulo desligado também entram, com motivo "Módulo desligado na loja".
+- Gerado no navegador (mesma biblioteca do template); nada é gravado no servidor.
 
 ## 5. Fora de escopo
 - Ida e volta com o Exportar (Fase B) e Shooting/Tecido 1 na importação (Fase C).
@@ -71,4 +81,5 @@ Hoje a importação reconhece "já existe" **só pelo nome normalizado** (tecido
 - Unit: normalização TS ⇄ SQL (fixture), motor por tipo (novo/existe/conflito/parecido, variantes, duplicado na planilha), descritores (colunas novas, vazio não enviado, template).
 - Integração (cópia local, txn revertida): RPCs com alvo/criar_novo (IDOR de outra loja recusado; tipo errado recusado), Modelo complementar sem apagar, Keywords (igual ao padrão = herda; vazia não mexe), NCM/"Tamanho em" preservados, trava da Integração.
 - Prévia: importar planilha com duplicatas por nome/SKU/código/REF/ref fornecedor e com nomes parecidos; conferir alertas, decisões e relatório.
+- Planilha de fora: unit (monta as abas/linhas/motivos a partir do resultado; edições da análise refletidas; reimportar a planilha gerada pelo `parseAba` volta as mesmas entidades e ignora "Motivo").
 - Deploy: banco ANTES do site; entra no mesmo lote das Keywords por produto (depende de `modelos.keywords`).

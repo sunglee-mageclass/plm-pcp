@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`).
 
-**Goal:** a importação identifica o item já existente por TODO identificador (nome, código do aviamento, REF, SKU, Ref. fornecedor, código da variante, cor base/apelido), alerta e deixa a pessoa decidir (complementar · criar novo · escolher entre candidatos), avisa de nomes parecidos, acusa duplicados dentro da planilha, e passa a importar Keywords sem apagar NCM/"Tamanho em".
+**Goal:** a importação identifica o item já existente por TODO identificador (nome, código do aviamento, REF, SKU, Ref. fornecedor, código da variante, cor base/apelido), alerta e deixa a pessoa decidir (complementar · criar novo · escolher entre candidatos · **não importar**), avisa de nomes parecidos, acusa duplicados dentro da planilha, passa a importar Keywords sem apagar NCM/"Tamanho em", e ao fim **baixa uma planilha reimportável com os itens que ficaram de fora** (com motivo).
 
 **Architecture:** motor PURO no front (`src/lib/import/identificar.ts`) cruza cada item da planilha com um índice do cadastro (montado no `analisarBanco` dos descritores) e devolve estado + candidatos; a decisão da pessoa vira `_alvo_id`/`_criar_novo` nas RPCs de importação, que validam loja/tipo no servidor.
 
@@ -25,6 +25,7 @@
 3. `_alvo_id` de outra loja ou de outro tipo (ex. id de tecido mandado como produto) → recusado no servidor.
 4. Aviamento/insumo com nome igual a um existente e decisão "não é o mesmo" → a tela não oferece criar com o mesmo nome (o banco recusaria por UNIQUE); pede renomear.
 5. Mesmo SKU em dois itens diferentes da planilha → os dois ficam pendentes ("duplicado na planilha").
+6. Planilha "de fora" reimportada sem mexer → volta exatamente os itens de fora, com as edições feitas na análise, e a coluna "Motivo" é ignorada.
 
 ---
 
@@ -88,13 +89,28 @@
 
 **Interfaces:**
 - Coluna "Identificação": selo (Novo / Já existe / Conflito / Parecido / Duplicado na planilha) + tooltip "casou por SKU e Nome com *X (REF …, fornecedor …)*"; "N linhas juntadas" quando agregou.
-- Decisões por linha: existe → [Complementar este] [Não é o mesmo → criar novo]; conflito → [Usar A] [Usar B] … [Criar novo]; parecido → [Usar este] [Seguir como novo]; aviamento/insumo sem "criar novo" com nome igual (texto: "Renomeie na planilha para criar outro").
+- Decisões por linha: existe → [Complementar este] [Não é o mesmo → criar novo]; conflito → [Usar A] [Usar B] … [Criar novo]; parecido → [Usar este] [Seguir como novo]; aviamento/insumo sem "criar novo" com nome igual (texto: "Renomeie na planilha para criar outro"). **Em TODAS (inclusive Novo): [Não importar]** — decisão `pular`, resolve a pendência, a entidade não vai ao `engine.importar` e o relatório a lista como "não importado (você escolheu)". O tipo `decisao` (Task 4) ganha `{ tipo: "pular" }`.
 - Contadores em `AbaAnalise`: "N novos · N já existem · N conflitos · N parecidos · N duplicados na planilha".
 - Confirmar bloqueado com conflito/duplicado sem decisão (entram em pendências).
 - Relatório: criado / complementado (com qual item) / recusado (motivo traduzido, inclusive `integracao_travado`).
 - [ ] Steps: teste de render (cada estado, decidir muda a decisão, conflito bloqueia, contadores) → implementar → verde + tsc + build → commit.
 
-### Task 6: Verificação ponta a ponta + manual + CLAUDE.md
+### Task 6: Front — baixar a planilha dos itens que ficaram de fora
+
+**Files:**
+- Create: `src/lib/import/fora.ts` (puro); Modify: `src/routes/_authenticated/cadastro.importar.tsx` (botão no relatório final), `src/lib/import/template.ts` (reusar o gerador de abas/cabeçalhos — extrair helper se preciso)
+- Test: `tests/unit/import-fora.test.ts`
+
+**Interfaces:**
+- `montarPlanilhaFora(entrada: { porTipo: { tipo: string; descritor: <descriptor>; entidades: <entidade da análise com linhas originais + edições> []; resultado: Map<chave, { status: "criado"|"complementado"|"inalterado"|"pulado"|"erro"; motivo?: string; variantesRecusadas?: { indiceLinha: number; motivo: string }[] }> }[]; tiposIgnorados: { aba: string; linhas: Record<string, unknown>[] }[] }): { abas: { nome: string; cabecalhos: string[]; linhas: (string|number|null)[][] }[]; total: number }`.
+  - Entra toda entidade não gravada: `pulado` ("Você marcou Não importar"), `erro` ("Recusado pelo sistema: <mensagemErro traduzida>"), e as cores recusadas de um item gravado parcialmente (só essas linhas, com o motivo de cada uma). Abas de tipo ignorado por módulo desligado entram com "Módulo desligado na loja".
+  - Cabeçalhos = os do template daquele tipo (mesmos `ColumnSpec.header`) + "Motivo" no fim. Valores = os da análise (com as edições inline), serializados no formato que o `parseAba` lê (lookup → texto do nome, não o id; grade "P:1, M:2"; datas dd/mm/aaaa; números pt-BR conforme o template).
+  - `total` = nº de entidades de fora; 0 ⇒ o botão não aparece.
+- Botão "Baixar itens não importados (N)" no relatório final; nome do arquivo `importacao-nao-importados-<aaaa-mm-dd-hhmm>.xlsx`; gerado no navegador com a mesma lib do template (nada no servidor).
+- [ ] Step 1: testes unit: pulado/erro/parcial/módulo desligado entram com o motivo certo; criado/complementado não entram; edição inline aparece no valor; **ida e volta**: gerar → passar pelo `parseAba` do tipo → as mesmas entidades voltam e "Motivo" é ignorado (`headersDesconhecidos`).
+- [ ] Steps 2-5: falhar → implementar → verde + tsc + build → commit.
+
+### Task 7: Verificação ponta a ponta + manual + CLAUDE.md
 
 **Files:**
 - Modify: `src/lib/manual/conteudo/` (seção do Importar Dados — grep "Importar"), `CLAUDE.md` (parágrafo curto: identificação por nome/código/SKU/REF/ref fornecedor/código variante; decisões; RPCs com `_alvo_id`/`_criar_novo`; Keywords/NCM/Tamanho em vazio não apaga; volta LIFO `20261218110000_down` → `20261218100000_down`, ANTES dos `_down` das keywords `20261217*`)
