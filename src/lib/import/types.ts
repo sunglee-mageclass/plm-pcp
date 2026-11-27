@@ -6,6 +6,12 @@
 // sem tocar o motor. Ver docs/plano em `.claude/plans/` e a memória `project_importacao_massa`.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type {
+  EstadoVariante,
+  ResultadoIdentificacao,
+  TipoIdentificador,
+  VarianteIdent,
+} from "./identificar";
 
 // ---------------------------------------------------------------------------
 // Coluna de uma aba do template. `key` é o campo interno; `header` é o rótulo
@@ -68,6 +74,9 @@ export type LookupSpec = {
   // GRADE de tamanhos (tenant_config.tamanhos_grade, não é tabela). O "id" resolvido é a própria
   // chave da grade ("34|PPP"); o Map casa TOLERANTE: número ("34") E letra ("PPP") → chave.
   gradeTamanhos?: boolean;
+  // Coluna de `tenant_config` (não é tabela de cadastro): o lookup vira Map com 1 entrada
+  // (`valor` → texto da coluna; vazio = Map vazio). Ex.: keywords padrão da loja (Importar Dados).
+  tenantConfigCol?: string;
 };
 
 // Um lookup carregado: nomeNorm → id (ou id[] quando semUnique).
@@ -80,7 +89,43 @@ export type LookupMaps = Record<string, LookupMap>;
 //  - "so_foto": tecido+cor já existem SEM foto → só completa a foto.
 //  - "conflito_fornecedor": nome existe com fornecedor DIFERENTE → precisa do usuário
 //    ("é o mesmo tecido?"). `artigoExistenteId`/`fornecedorExistenteNome` descrevem o que há.
+//  ⚠️ COMPATIBILIDADE (Importar duplicatas, Task 4): `estado`/`mesmoTecidoConfirmado` agora são DERIVADOS de
+//  `decisao`/`identificacao` só para a tela antiga (Task 5 troca a UI e pode remover). A fonte da verdade é `decisao`.
 export type EstadoEntidade = "novo" | "complementar" | "so_foto" | "conflito_fornecedor";
+
+// Decisão da pessoa (ou o padrão da análise) sobre o que fazer com UMA entidade da planilha:
+//  - criar:        cria (sem alvo; o servidor ainda casa por nome como sempre)
+//  - complementar: grava no item JÁ cadastrado `alvoId` (acrescenta o que falta; vazio não apaga)
+//  - criar_novo:   força um item NOVO mesmo com nome igual (só tecido/produto/modelo — o banco não permite
+//                  nome igual em aviamento/insumo)
+//  - pular:        "Não importar" — não vai ao servidor
+//  - pendente:     precisa de decisão (conflito, duplicado na planilha, casou só pelo código da variante…);
+//                  NÃO vai ao servidor até a pessoa resolver
+export type DecisaoEntidade =
+  | { tipo: "criar" }
+  | { tipo: "complementar"; alvoId: string }
+  | { tipo: "criar_novo" }
+  | { tipo: "pular" }
+  | { tipo: "pendente"; motivo: string };
+
+// Item do cadastro citado pela identificação (candidato que casou ou nome parecido), com o que a tela e o
+// `aplicarDecisao` precisam saber dele sem reler o banco.
+export type ItemCitado = {
+  id: string;
+  rotulo: string;
+  detalhe?: string;
+  nome: string;
+  fornecedorId?: string | null;
+  fornecedorNome?: string | null;
+  /** por quais identificadores casou (vazio = só nome parecido). */
+  porQuais: TipoIdentificador[];
+  /** variantes do item (cor/apelido/código) — p/ `classificarVariantes`. Ausente = a entidade não classifica por cor. */
+  variantes?: VarianteIdent[];
+  /** assinaturas (`assinaturaVariante`) das variantes do item no banco + se já têm foto (só tecido). */
+  varsBanco?: { sig: string; temFoto?: boolean }[];
+  /** (aviamento) o item já tem foto? `false` + sem cor nova ⇒ estado "só foto". */
+  temFotoItem?: boolean;
+};
 
 // ---------------------------------------------------------------------------
 // Problema detectado numa linha ANTES de gravar. `nivel`:
@@ -125,7 +170,23 @@ export type EntidadeAgregada = ResolvedRow & {
   varianteTemFoto?: boolean[]; // por variante: já tem foto no banco (não sobrescrever)
   // conflito_fornecedor: nome do fornecedor do tecido existente + a decisão do usuário.
   fornecedorExistenteNome?: string | null;
-  mesmoTecidoConfirmado?: boolean; // usuário disse "sim, é o mesmo" (usa artigoAlvoId)
+  mesmoTecidoConfirmado?: boolean; // [compat tela antiga] usuário disse "sim, é o mesmo" (usa artigoAlvoId)
+
+  // --- Importar duplicatas (Task 4): preenchidos por analisarBanco via `aplicarIdentificacao` ---
+  /** Linhas ORIGINAIS da planilha que viraram esta entidade (1ª = a do cabeçalho). Sem valor = só `raw`. */
+  linhas?: RawRow[];
+  /** Quantas linhas da planilha foram juntadas nesta entidade ("N linhas juntadas"). */
+  linhasJuntadas?: number;
+  /** Resultado do motor de identificação contra o cadastro da loja. */
+  identificacao?: ResultadoIdentificacao;
+  /** Itens do cadastro citados pela identificação (candidatos + parecidos), com rótulo/detalhe p/ a tela. */
+  itensCitados?: ItemCitado[];
+  /** Mesmo REF/SKU/código de OUTRO item da própria planilha. */
+  duplicadoNaPlanilha?: boolean;
+  /** Decisão vigente (padrão da análise ou a da pessoa). Ausente = tratar como `criar`. */
+  decisao?: DecisaoEntidade;
+  /** Por variante: estado contra o item ALVO da decisão (nova/existe/conflito). Só com decisão `complementar`. */
+  variantesEstado?: EstadoVariante[];
 };
 
 // Modo de casamento de foto:
@@ -149,6 +210,11 @@ export type EntityImportDescriptor = {
   // aviamento="codigo_nome". Usado pela tabela de análise, relatório e rótulo de foto. Default "nome".
   nomeCampo?: string;
   temVariante?: boolean; // a entidade tem variantes de cor? (aviamento: cor opcional; produto revenda: sim)
+  // A RPC aceita `_criar_novo` (item novo mesmo com nome igual): tecido/produto/modelo. Aviamento/insumo NÃO
+  // (nome único no banco) — `criar_novo` com nome igual vira pendência "renomeie na planilha".
+  criarNovo?: boolean;
+  // Regra de nome ÚNICO no banco (aviamento = nome+fornecedor; insumo = nome). Só p/ quem não tem `criarNovo`.
+  unicidadeNome?: "nome" | "nome_fornecedor";
   temFoto: boolean;
   fotoModo?: FotoModo; // default "entidade"; tecido usa "variante"
   bucket?: string; // bucket de storage p/ a foto (ex.: "tecido-variantes")
@@ -178,8 +244,21 @@ export type EntityImportDescriptor = {
   // grava UMA entidade agregada (cabeçalho + variantes) atômico via RPC transacional.
   // Recebe a foto já subida (path) quando houver. Lança em erro (o motor isola por linha).
   // Retorna a AÇÃO realizada (do upsert) p/ o relatório; void = trata como "criado" (retrocompat).
-  rpc: (sb: SupabaseClient, ent: EntidadeAgregada) => Promise<AcaoImport | void>;
+  rpc: (sb: SupabaseClient, ent: EntidadeAgregada) => Promise<ResultadoRpc | void>;
 };
+
+// O que a RPC de uma entidade devolve ao motor: só a AÇÃO (retrocompat) ou a ação + detalhes.
+export type ResultadoRpc =
+  | AcaoImport
+  | {
+      acao: AcaoImport;
+      /** id do item gravado/complementado no servidor (quando a RPC devolve). */
+      alvoId?: string;
+      /** variantes que o servidor recusou (índice da variante na entidade + motivo). */
+      variantesRecusadas?: VarianteRecusada[];
+    };
+
+export type VarianteRecusada = { indiceLinha: number; motivo: string };
 
 // Ação efetiva de uma linha do upsert (espelha o `acao` da RPC importar_tecido_linha).
 export type AcaoImport = "criado" | "complementado" | "so_foto" | "inalterado";
@@ -187,12 +266,20 @@ export type AcaoImport = "criado" | "complementado" | "so_foto" | "inalterado";
 // ---------------------------------------------------------------------------
 // Relatório final da importação (mostrado após confirmar).
 // ---------------------------------------------------------------------------
+// Resultado POR ENTIDADE (contrato da Task 5/6 — planilha dos itens que ficaram de fora):
+//  - status criado/complementado/inalterado/so_foto = GRAVADO (inalterado = o servidor conferiu e nada mudou: conta
+//    como ok, NÃO é "de fora"); pulado (Não importar / pendência / erro bloqueante / duplicata) e erro = NÃO gravado.
 export type ImportReportItem = {
   chave: string;
+  /** tipo da entidade (`desc.entidade`: "tecido", "aviamento"…). */
+  tipo: string;
   nome: string;
-  // sucesso: criado/complementado/so_foto/inalterado. pulado (ignorado/duplicata) e erro à parte.
   status: AcaoImport | "pulado" | "erro";
   motivo?: string;
+  /** id do item usado/gravado no servidor (complementar = o alvo escolhido). */
+  alvoId?: string;
+  /** variantes (índice na entidade) que o servidor recusou, com o motivo. */
+  variantesRecusadas?: VarianteRecusada[];
 };
 
 export type ImportReport = {

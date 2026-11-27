@@ -224,9 +224,10 @@ describe("produtoDescriptor.resolve — 5 campos informativos (Linha, NCM, Taman
     expect(r.cabecalho.tamanho_tipo).toBeNull(); // acessório = grade UN, omite
   });
 
-  it("Tamanho em default = 'letra' quando vazio (não-acessório)", () => {
+  it("Tamanho em VAZIO = null (não é mandado: o servidor mantém o do item e usa 'letra' ao criar) — sem aviso", () => {
     const r = produtoDescriptor.resolve(row(2, { tipo: "revenda", nome: "X", grupo: "Roupas", categoria: "Camisa" }), maps);
-    expect(r.cabecalho.tamanho_tipo).toBe("letra");
+    expect(r.cabecalho.tamanho_tipo).toBeNull();
+    expect(r.problemas.some((p) => p.campo === "tamanho_em")).toBe(false);
     expect(r.cabecalho.linha_id).toBeNull();
     expect(r.cabecalho.ncm).toBeNull();
     expect(r.cabecalho.categoria_tecido_id).toBeNull();

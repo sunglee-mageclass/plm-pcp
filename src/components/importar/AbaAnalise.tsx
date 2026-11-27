@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { TabelaAnalise } from "@/components/importar/TabelaAnalise";
 import { alvosDeFoto, casarFotos } from "@/lib/import/foto-match";
+import { temPendenciaDeDecisao } from "@/lib/import/decisao";
 import type { OpcoesLookup } from "@/lib/import/lookup";
 import type { EntidadeAgregada, EntityImportDescriptor } from "@/lib/import/types";
 
@@ -28,7 +29,9 @@ export function contarPendencias(entidades: EntidadeAgregada[], ignoradas: Set<s
   return entidades.filter((e) => {
     if (ignoradas.has(e.chave)) return false;
     const semForn = e.raw.fornecedor?.trim() && !e.cabecalho.empresa_id;
-    const conflito = e.estado === "conflito_fornecedor" && e.mesmoTecidoConfirmado == null;
+    // [compat — a UI nova (Task 5) troca isto] pendência de decisão (conflito, duplicado na planilha, só código da variante…)
+    // ainda sem resposta nos botões Sim/Não antigos; sem `decisao` (entidade sem identificação) vale o estado antigo.
+    const conflito = temPendenciaDeDecisao(e) || (!e.decisao && e.estado === "conflito_fornecedor" && e.mesmoTecidoConfirmado == null);
     // Cor pendente = cor DIGITADA que não casou (erro nos problemas), NÃO "variante sem cor":
     // insumo/aviamento sem cor têm `cor_id: null` LEGÍTIMO (variante só por tamanho). Cada
     // descriptor marca cor não resolvida como problema `erro`/cor_base (tecido: cor obrigatória).

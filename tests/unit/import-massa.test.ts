@@ -11,6 +11,7 @@ import type { EntidadeAgregada } from "@/lib/import/types";
 import { parseAba, lerWorkbook } from "@/lib/import/parse";
 import { gerarTemplateWorkbook } from "@/lib/import/template";
 import type { LookupMaps, RawRow } from "@/lib/import/types";
+import { fakeSbTabelas } from "./import-fake-sb";
 
 // ---------------------------------------------------------------------------
 // foto-match
@@ -309,9 +310,8 @@ describe("aggregate: agrupa variantes da mesma entidade e detecta duplicatas", (
 // analisarBanco — estado do UPSERT incremental (novo/complementar/so_foto/conflito)
 // ---------------------------------------------------------------------------
 describe("tecidoDescriptor.analisarBanco (upsert)", () => {
-  // fake do supabase: .from("artigos").select(...) resolve os artigos existentes fornecidos.
-  const fakeSb = (artigos: unknown[]) =>
-    ({ from: () => ({ select: async () => ({ data: artigos, error: null }) }) }) as never;
+  // fake do supabase: .from("artigos").select(...).order().range() resolve os artigos existentes fornecidos.
+  const fakeSb = (artigos: unknown[]) => fakeSbTabelas({ artigos });
 
   const EMP = "emp-suzy";
   // maps com fornecedor "Tecidos Suzy" = emp-suzy
@@ -327,6 +327,7 @@ describe("tecidoDescriptor.analisarBanco (upsert)", () => {
     const [e] = await analisar([row(2, { nome: "Malha Nova", cor_base: "Azul", fornecedor: "Tecidos Suzy" })], []);
     expect(e.estado).toBe("novo");
     expect(e.artigoAlvoId).toBeNull();
+    expect(e.decisao).toEqual({ tipo: "criar" });
   });
 
   it("mesmo nome+fornecedor, cor nova = complementar", async () => {
@@ -336,6 +337,8 @@ describe("tecidoDescriptor.analisarBanco (upsert)", () => {
     expect(e.estado).toBe("complementar");
     expect(e.artigoAlvoId).toBe("art-1");
     expect(e.varianteExiste).toEqual([false]); // Azul é nova
+    expect(e.decisao).toEqual({ tipo: "complementar", alvoId: "art-1" });
+    expect(e.variantesEstado).toEqual(["nova"]);
   });
 
   it("cor já existe SEM foto = so_foto", async () => {
@@ -347,13 +350,23 @@ describe("tecidoDescriptor.analisarBanco (upsert)", () => {
     expect(e.varianteTemFoto).toEqual([false]);
   });
 
-  it("nome existe com fornecedor DIFERENTE = conflito_fornecedor", async () => {
+  it("nome existe com fornecedor DIFERENTE = parecido (o antigo conflito_fornecedor): segue como novo, aviso visível", async () => {
     const artigos = [{ id: "art-9", nome: "Malha Fiore", empresa_id: "emp-outro", empresas: { nome_fantasia: "Royal" },
       variantes_tecido: [] }];
     const [e] = await analisar([row(2, { nome: "Malha Fiore", cor_base: "Azul", fornecedor: "Tecidos Suzy" })], artigos);
-    expect(e.estado).toBe("conflito_fornecedor");
-    expect(e.artigoAlvoId).toBe("art-9");
-    expect(e.fornecedorExistenteNome).toBe("Royal");
+    expect(e.identificacao?.estado).toBe("parecido");
+    expect(e.identificacao?.parecidos).toEqual(["art-9"]);
+    expect(e.itensCitados?.[0]).toMatchObject({ id: "art-9", fornecedorNome: "Royal", porQuais: [] });
+    expect(e.decisao).toEqual({ tipo: "criar" }); // R5/R6: parecido => seguir como novo
+    expect(e.estado).toBe("novo");
+  });
+
+  it("P2: célula de fornecedor VAZIA identifica como 'sem fornecedor' (null), não casa com qualquer fornecedor", async () => {
+    const artigos = [{ id: "art-9", nome: "Malha Fiore", empresa_id: "emp-outro", empresas: { nome_fantasia: "Royal" },
+      variantes_tecido: [] }];
+    const [e] = await analisar([row(2, { nome: "Malha Fiore", cor_base: "Azul" })], artigos);
+    expect(e.identificacao?.estado).toBe("parecido"); // nome igual, mas de OUTRO fornecedor (null ≠ emp-outro)
+    expect(e.decisao).toEqual({ tipo: "criar" });
   });
 });
 

@@ -1,19 +1,26 @@
 // Motor de gravação: SÓ roda na confirmação. Por entidade gravável:
+//  0) decide o que fazer (`decisaoParaEnvio`): "Não importar" e pendência NÃO vão ao servidor (saem "pulado")
 //  1) sobe a foto (se houver, casada+confirmada no match visual) via uploadToBucket
-//  2) chama a RPC transacional do descritor (cabeçalho + variantes atômico)
+//  2) chama a RPC transacional do descritor (cabeçalho + variantes atômico), que leva o alvo/`_criar_novo` da decisão
 //  3) isola o erro POR ENTIDADE — uma falha não derruba as outras
-// Acumula o ImportReport (criados / pulados / erro).
+// Devolve o resultado POR ENTIDADE (`ImportReportItem`: chave, tipo, status, motivo, alvoId, variantesRecusadas) + os
+// contadores. Contrato usado pela tela (relatório) e pela planilha dos itens que ficaram de fora (Task 6):
+//   gravado = criado | complementado | so_foto | inalterado   (inalterado = o servidor conferiu e nada mudou: é OK)
+//   de fora = pulado (Não importar, pendência, erro bloqueante, duplicata) | erro (a RPC recusou)
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { uploadToBucket } from "@/lib/storage-tenant";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import type {
+  AcaoImport,
   EntidadeAgregada,
   EntityImportDescriptor,
   ImportReport,
   ImportReportItem,
+  VarianteRecusada,
 } from "./types";
 import { ehDuplicata, gravaveis, temErroBloqueante, nomeEntidade } from "./aggregate";
+import { decisaoParaEnvio } from "./decisao";
 import { alvosDeFoto, type AlvoFoto } from "./foto-match";
 
 // Foto confirmada pelo usuário no match visual: chave do ALVO (entidade ou variante) → File.
@@ -22,9 +29,8 @@ export type FotosConfirmadas = Map<string, File>;
 export type ProgressoCb = (feito: number, total: number, nomeAtual: string) => void;
 
 /**
- * Executa a importação. Grava só as entidades sem erro e não-duplicata; as demais
- * entram no relatório como "pulado" (duplicata) — erros bloqueantes NÃO são enviados
- * (já foram sinalizados na análise) e também contam como pulados com o motivo.
+ * Executa a importação. Grava só as entidades sem erro, não-duplicata e com decisão resolvida; as demais entram no
+ * relatório como "pulado" com o MOTIVO (erro bloqueante, duplicata, "Você marcou Não importar", pendência não resolvida).
  */
 export async function importar(
   sb: SupabaseClient,
@@ -41,20 +47,26 @@ export async function importar(
   let pulados = 0;
   let erros = 0;
 
-  const paraGravar = gravaveis(entidades);
-  const total = paraGravar.length;
+  const base = (e: EntidadeAgregada) => ({ chave: e.chave, tipo: desc.entidade, nome: nomeEntidade(desc, e) });
+  const pular = (e: EntidadeAgregada, motivo: string) => {
+    itens.push({ ...base(e), status: "pulado", motivo });
+    pulados++;
+  };
 
-  // registra os pulados (duplicata / erro bloqueante) sem tentar gravar
+  // registra os pulados (erro bloqueante / duplicata) sem tentar gravar
   for (const e of entidades) {
-    if (temErroBloqueante(e)) {
-      const motivo = e.problemas.find((p) => p.nivel === "erro")?.mensagem ?? "Dados inválidos";
-      itens.push({ chave: e.chave, nome: nomeEntidade(desc, e), status: "pulado", motivo });
-      pulados++;
-    } else if (ehDuplicata(e)) {
-      itens.push({ chave: e.chave, nome: nomeEntidade(desc, e), status: "pulado", motivo: "Duplicata" });
-      pulados++;
-    }
+    if (temErroBloqueante(e)) pular(e, e.problemas.find((p) => p.nivel === "erro")?.mensagem ?? "Dados inválidos");
+    else if (ehDuplicata(e)) pular(e, "Duplicata");
   }
+
+  // decisão de cada entidade gravável: "Não importar" e pendência não vão ao servidor.
+  const paraGravar: EntidadeAgregada[] = [];
+  for (const e of gravaveis(entidades)) {
+    const env = decisaoParaEnvio(e, desc);
+    if (env.enviar) paraGravar.push(e);
+    else pular(e, env.motivo);
+  }
+  const total = paraGravar.length;
 
   // alvos por entidade (modo variante = 1 por cor; modo entidade = 1 por registro).
   const alvosPorEnt = new Map<string, AlvoFoto[]>();
@@ -91,22 +103,30 @@ export async function importar(
           if (file) fotoPath = await subir(file);
         }
       }
-      // 2) RPC transacional — devolve a AÇÃO (criado/complementado/so_foto/inalterado); void=criado.
-      const acao = (await desc.rpc(sb, { ...e, fotoPath, fotoPathVariante })) ?? "criado";
-      itens.push({ chave: e.chave, nome: nomeEntidade(desc, e), status: acao });
+      // 2) RPC transacional — devolve a AÇÃO (criado/complementado/so_foto/inalterado) ou {acao, alvoId, variantesRecusadas};
+      //    void = trata como "criado" (retrocompat).
+      const res = (await desc.rpc(sb, { ...e, fotoPath, fotoPathVariante })) ?? "criado";
+      const acao: AcaoImport = typeof res === "string" ? res : res.acao;
+      const alvoDecidido = e.decisao?.tipo === "complementar" ? e.decisao.alvoId : undefined;
+      const alvoId = (typeof res === "string" ? undefined : res.alvoId) ?? alvoDecidido;
+      const recusadas: VarianteRecusada[] | undefined = typeof res === "string" ? undefined : res.variantesRecusadas;
+      itens.push({
+        ...base(e),
+        status: acao,
+        ...(alvoId ? { alvoId } : {}),
+        ...(recusadas && recusadas.length > 0 ? { variantesRecusadas: recusadas } : {}),
+      });
       if (acao === "complementado") complementados++;
       else if (acao === "so_foto") soFoto++;
       else if (acao === "inalterado") inalterados++;
       else criados++;
     } catch (err) {
-      // duplicata do banco (23505) vira "pulado"; o resto é "erro".
+      // duplicata do banco (23505) vira "pulado"; o resto é "erro". Em ambos o motivo é a mensagem TRADUZIDA.
       const msg = mensagemErro(err, "Erro ao importar.");
       const dup = /duplicat|já exist|23505/i.test(String((err as { code?: string })?.code ?? "") + msg);
-      if (dup) {
-        itens.push({ chave: e.chave, nome: nomeEntidade(desc, e), status: "pulado", motivo: "Duplicata" });
-        pulados++;
-      } else {
-        itens.push({ chave: e.chave, nome: nomeEntidade(desc, e), status: "erro", motivo: msg });
+      if (dup) pular(e, msg);
+      else {
+        itens.push({ ...base(e), status: "erro", motivo: msg });
         erros++;
       }
     }

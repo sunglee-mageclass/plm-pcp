@@ -10,7 +10,7 @@
 //  • grade = coluna "Grade" texto "tam:peso" (ex.: "P:1, M:2, G:1"), casada TOLERANTE contra a
 //    grade da loja (número OU letra → chave "34|PPP"); acessório dispensa (usa só qtd total).
 //  • foto POR ITEM (modo entidade), bucket "modelos".
-//  • upsert por NOME só (produto não tem unique de nome → sem conflito_fornecedor).
+//  • identificação de duplicatas (Task 4): nome, REF, Ref. fornecedor e SKU contra a tabela DO TIPO (revenda/importado).
 //  • moeda (importado) = texto validado contra a lista fixa MOEDAS (não é lookup de banco).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -18,14 +18,18 @@ import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { MOEDAS } from "@/lib/moeda";
 import { parseNumeroBR, parseGrade } from "../parse";
+import { assinaturaVariante } from "../aggregate";
+import { argsDaDecisao, cabecalhoParaRpc, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { aplicarIdentificacao, valoresDaColuna, type ItemCadastroImport } from "../identificacao";
+import { lerSkusPorModelo, lerTabela } from "../leitura-cadastro";
 import type {
-  AcaoImport,
   EntidadeAgregada,
   EntityImportDescriptor,
   LookupMaps,
   Problema,
   RawRow,
   ResolvedRow,
+  ResultadoRpc,
 } from "../types";
 
 const parseNum = parseNumeroBR;
@@ -46,13 +50,14 @@ function lookForn(maps: LookupMaps, nome: string | undefined): { id: string | nu
   return { id: arr[0], ambiguo: arr.length > 1 };
 }
 
-/** "Tamanho em" digitado → 'letra' | 'numero' (default 'letra'); valor inválido → null (vira aviso). */
-function resolverTamanhoTipo(txt: string | undefined): "letra" | "numero" | null {
+/** "Tamanho em" digitado → 'letra' | 'numero'. Vazio → `vazio` (NÃO é erro nem aviso: não é mandado ao servidor, que mantém
+ *  o do item existente e usa 'letra' ao CRIAR); valor inválido → `invalido` (vira aviso). */
+function resolverTamanhoTipo(txt: string | undefined): "letra" | "numero" | "vazio" | "invalido" {
   const t = normalizeCat(txt);
-  if (!t) return "letra"; // vazio = padrão
+  if (!t) return "vazio";
   if (t === "letra" || t === "letras") return "letra";
   if (t === "numero" || t === "numeros" || t === "num" || t === "n") return "numero";
-  return null; // inválido
+  return "invalido";
 }
 
 /** Moeda digitada → code canônico (BRL/USD/RMB/PYG…). Aceita o code OU o nome ("dólar"→USD). */
@@ -72,6 +77,7 @@ export const produtoDescriptor: EntityImportDescriptor = {
   nomeCampo: "nome",
   temVariante: true,
   temFoto: true,
+  criarNovo: true, // importar_produto_linha(_criar_novo): produto pode repetir nome (sem UNIQUE)
   fotoModo: "entidade",
   bucket: "modelos",
   fotoPrefix: "importacao",
@@ -79,6 +85,8 @@ export const produtoDescriptor: EntityImportDescriptor = {
   colunas: [
     { key: "tipo", header: "Tipo", required: true, opcoes: ["Revenda", "Importado"], hint: "revenda ou importado", exemplo: "revenda" },
     { key: "nome", header: "Nome", required: true, exemplo: "Camisa Social" },
+    { key: "ref", header: "REF", hint: "só para achar o item já cadastrado; não altera a REF", exemplo: "PRVE00000012" },
+    { key: "sku", header: "SKU", hint: "só para achar o item já cadastrado; não altera o SKU" },
     { key: "grupo", header: "Grupo", required: true, hint: "grupo do produto (deve existir)", exemplo: "Roupas" },
     { key: "categoria", header: "Categoria", required: true, hint: "categoria do produto (deve existir)", exemplo: "Camisa" },
     { key: "subcategoria1", header: "Subcategoria 1", hint: "opcional (escondida p/ Acessórios)", exemplo: "Manga Longa" },
@@ -86,7 +94,8 @@ export const produtoDescriptor: EntityImportDescriptor = {
     // campos informativos (todos OPCIONAIS — vazio não trava, não encontrado = aviso e fica null)
     { key: "linha", header: "Linha", hint: "opcional (deve existir no cadastro)", exemplo: "Básica" },
     { key: "ncm", header: "NCM", hint: "opcional — código fiscal (texto livre)", exemplo: "6109.10.00" },
-    { key: "tamanho_em", header: "Tamanho em", opcoes: ["Letra", "Número"], hint: "opcional — Letra ou Número (default Letra); ignorado p/ Acessórios", exemplo: "Letra" },
+    { key: "keywords", header: "Keywords", hint: "opcional — palavras-chave do produto; vazia não apaga; igual ao padrão da loja = herda", exemplo: "camisa, social, algodão" },
+    { key: "tamanho_em", header: "Tamanho em", opcoes: ["Letra", "Número"], hint: "opcional — Letra ou Número (vazio mantém o do item; item novo = Letra); ignorado p/ Acessórios", exemplo: "Letra" },
     { key: "categoria_tecido", header: "Categoria do Tecido", hint: "opcional (não-acessório; deve existir)", exemplo: "Malha" },
     { key: "material_aviamento", header: "Material do Aviamento", hint: "opcional (acessório; deve existir)", exemplo: "Metal" },
     { key: "colecao", header: "Coleção", hint: "opcional (deve existir)" },
@@ -133,6 +142,7 @@ export const produtoDescriptor: EntityImportDescriptor = {
     { id: "fornecedores", table: "empresas", nameCol: "nome_fantasia", semUnique: true },
     { id: "representantes", table: "representantes", semUnique: true },
     { id: "tamanhos", table: "__grade__", gradeTamanhos: true },
+    { id: "keywords_padrao", table: "tenant_config", tenantConfigCol: "keywords" }, // Keywords padrão da loja (igual = herda)
   ],
 
   gridColunas: [
@@ -143,6 +153,7 @@ export const produtoDescriptor: EntityImportDescriptor = {
     { rotulo: "Subcat. 2", escopo: "cabecalho", tipo: "lookup", campoId: "subcategoria2_id", digitadoKey: "subcategoria2", lookupId: "sub2" },
     { rotulo: "Linha", escopo: "cabecalho", tipo: "lookup", campoId: "linha_id", digitadoKey: "linha", lookupId: "linhas" },
     { rotulo: "NCM", escopo: "cabecalho", tipo: "texto", campoId: "ncm", narrow: true },
+    { rotulo: "Keywords", escopo: "cabecalho", tipo: "texto", campoId: "keywords", wide: true },
     { rotulo: "Tamanho em", escopo: "cabecalho", tipo: "texto", campoId: "tamanho_tipo", narrow: true },
     { rotulo: "Cat. Tecido", escopo: "cabecalho", tipo: "lookup", campoId: "categoria_tecido_id", digitadoKey: "categoria_tecido", lookupId: "categorias_tecido" },
     { rotulo: "Material Avi.", escopo: "cabecalho", tipo: "lookup", campoId: "material_aviamento_id", digitadoKey: "material_aviamento", lookupId: "materiais_aviamento" },
@@ -206,8 +217,9 @@ export const produtoDescriptor: EntityImportDescriptor = {
     // Tamanho em: Letra/Número → letra/numero; default letra; acessório = grade UN (omite)
     let tamanho_tipo: "letra" | "numero" | null = null;
     if (!ehAcessorio) {
-      tamanho_tipo = resolverTamanhoTipo(row.tamanho_em);
-      if (tamanho_tipo === null) problemas.push({ nivel: "aviso", campo: "tamanho_em", mensagem: `Tamanho em "${row.tamanho_em}" inválido — use "Letra" ou "Número".` });
+      const tt = resolverTamanhoTipo(row.tamanho_em);
+      if (tt === "invalido") problemas.push({ nivel: "aviso", campo: "tamanho_em", mensagem: `Tamanho em "${row.tamanho_em}" inválido — use "Letra" ou "Número".` });
+      tamanho_tipo = tt === "letra" || tt === "numero" ? tt : null; // vazio/inválido = não muda o item (null não é enviado)
     }
 
     const forn = lookForn(maps, row.fornecedor);
@@ -244,6 +256,10 @@ export const produtoDescriptor: EntityImportDescriptor = {
       // campos informativos (todos opcionais)
       linha_id,
       ncm,
+      // Keywords (Importar duplicatas): vazia não apaga; igual ao padrão da loja herda (não é mandada). O padrão da loja
+      // viaja no cabeçalho como balde "_" (não vai ao banco) p/ a comparação valer também depois de edição na grade.
+      keywords: (row.keywords ?? "").trim() || null,
+      _keywords_padrao: ((maps["keywords_padrao"] as Map<string, string> | undefined)?.get("valor") ?? "").trim() || null,
       // regra do grupo (espelha a tela): acessório usa Material do Aviamento, demais usam Categoria do Tecido
       categoria_tecido_id: ehAcessorio ? null : categoria_tecido_id,
       material_aviamento_id: ehAcessorio ? material_aviamento_id : null,
@@ -301,48 +317,56 @@ export const produtoDescriptor: EntityImportDescriptor = {
     return out;
   },
 
-  // UPSERT por NOME só (produto não tem unique nome). Confronta com a tabela DO TIPO da entidade.
+  // Identificação de duplicatas (Importar duplicatas, Task 4): nome, REF, Ref. fornecedor e SKU do card contra a tabela DO
+  // TIPO da entidade (revenda → produtos_acabados, importado → produtos_importados). SKUs vêm de `modelo_skus` do card
+  // (`modelo_id`) lidos em lote. Leituras em blocos de 1.000; falha LANÇA.
   async analisarBanco(sb: SupabaseClient, entidades: EntidadeAgregada[]): Promise<void> {
-    // carrega os dois conjuntos (revenda/importado) uma vez; casa cada entidade pelo seu tipo.
-    const [{ data: pas }, { data: pis }] = await Promise.all([
-      sb.from("produtos_acabados").select("id, nome, foto_url, produto_acabado_variantes(cor_id, cor_apelido_id)"),
-      sb.from("produtos_importados").select("id, nome, foto_url, produto_importado_variantes(cor_id, cor_apelido_id)"),
+    type PRow = {
+      id: string; nome: string; ref: string | null; ref_fornecedor: string | null; modelo_id: string | null;
+      empresa_id: string | null; empresas?: { nome_fantasia?: string | null } | null;
+    } & Record<string, unknown>;
+    const COLS = "id, nome, ref, ref_fornecedor, modelo_id, empresa_id, empresas(nome_fantasia)";
+    const [pas, pis] = await Promise.all([
+      lerTabela<PRow>(sb, "produtos_acabados", `${COLS}, produto_acabado_variantes(cor_id, cor_apelido_id)`),
+      lerTabela<PRow>(sb, "produtos_importados", `${COLS}, produto_importado_variantes(cor_id, cor_apelido_id)`),
     ]);
-    type PRow = { id: string; nome: string; foto_url: string | null; variantes: { cor_id: string | null; cor_apelido_id: string | null }[] };
-    const idx = (rows: unknown[], varKey: string): Map<string, PRow> => {
-      const m = new Map<string, PRow>();
-      for (const raw of (rows ?? []) as Record<string, unknown>[]) {
-        const r: PRow = { id: raw.id as string, nome: raw.nome as string, foto_url: (raw.foto_url as string | null) ?? null, variantes: (raw[varKey] as PRow["variantes"]) ?? [] };
-        m.set(normalizeCat(r.nome), r); // 1º por nome (nome pode repetir; pega o 1º)
-      }
-      return m;
-    };
-    const porNomeRev = idx(pas ?? [], "produto_acabado_variantes");
-    const porNomeImp = idx(pis ?? [], "produto_importado_variantes");
-
-    for (const ent of entidades) {
-      const tipo = String(ent.cabecalho.tipo ?? "revenda");
-      // o índice do banco é por nome puro (sem o prefixo de tipo da chave interna); casa pelo nome.
-      const nomeNorm = normalizeCat(String(ent.cabecalho.nome ?? ""));
-      const achou = (tipo === "importado" ? porNomeImp : porNomeRev).get(nomeNorm);
-      const sig = (c: unknown, ap: unknown) => `${c ?? ""}::${ap ?? ""}`;
-      if (achou) {
-        ent.artigoAlvoId = achou.id;
-        const setExist = new Set((achou.variantes ?? []).map((v) => sig(v.cor_id, v.cor_apelido_id)));
-        ent.estado = "complementar";
-        ent.varianteExiste = ent.variantes.map((v) => setExist.has(sig(v.cor_id, v.cor_apelido_id)));
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      } else {
-        ent.estado = "novo";
-        ent.artigoAlvoId = null;
-        ent.varianteExiste = ent.variantes.map(() => false);
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      }
-    }
+    const skus = await lerSkusPorModelo(sb, [...pas, ...pis].map((p) => p.modelo_id).filter((x): x is string => !!x));
+    const montar = (rows: PRow[], varKey: string): ItemCadastroImport[] =>
+      rows.map((p) => {
+        const forn = p.empresas?.nome_fantasia ?? null;
+        const vars = ((p[varKey] as { cor_id: string | null; cor_apelido_id: string | null }[] | undefined) ?? []);
+        return {
+          id: p.id,
+          rotulo: p.nome,
+          detalhe: [p.ref ? `REF ${p.ref}` : null, forn ? `Fornecedor ${forn}` : null].filter(Boolean).join(" · ") || undefined,
+          nome: p.nome,
+          fornecedorNome: forn,
+          ref: p.ref ?? undefined,
+          refFornecedor: p.ref_fornecedor ?? undefined,
+          skus: p.modelo_id ? skus.get(p.modelo_id) : undefined,
+          variantes: vars.map((v) => ({ corId: v.cor_id, corApelidoId: v.cor_apelido_id })),
+          varsBanco: vars.map((v) => ({ sig: assinaturaVariante(v) })),
+        };
+      });
+    aplicarIdentificacao(entidades, {
+      itensPorGrupo: { revenda: montar(pas, "produto_acabado_variantes"), importado: montar(pis, "produto_importado_variantes") },
+      // tipo inválido (erro bloqueante) → grupo sem itens
+      grupoDe: (e) => (TIPOS.has(String(e.cabecalho.tipo ?? "")) ? String(e.cabecalho.tipo) : "invalido"),
+      // fornecedor NÃO entra na identidade do produto: o nome casa sozinho (fornecedorId ausente).
+      identsDe: (e) => ({
+        nome: String(e.cabecalho.nome ?? ""),
+        ref: valoresDaColuna(e, "ref")[0],
+        refFornecedor: (e.cabecalho.ref_fornecedor as string | null) || undefined,
+        skus: valoresDaColuna(e, "sku"),
+      }),
+      comVariantes: true,
+    });
   },
 
-  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<AcaoImport | void> {
-    const cabecalho = { ...ent.cabecalho };
+  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<ResultadoRpc | void> {
+    const env = decisaoParaEnvio(ent, produtoDescriptor);
+    if (!env.enviar) throw new Error(env.motivo);
+    const cabecalho = cabecalhoParaRpc(ent.cabecalho);
     if (ent.fotoPath) cabecalho.foto_url = ent.fotoPath;
     const tipo = String(cabecalho.tipo ?? "");
     // [R12] defesa em profundidade: nunca importa com tipo inválido (antes caía em "revenda" por padrão)
@@ -357,10 +381,11 @@ export const produtoDescriptor: EntityImportDescriptor = {
       _cabecalho: cabecalho as never,
       _variantes: variantes as never,
       _tipo: tipo as never,
+      // produto: a chave do alvo só vai quando há alvo (complementar); `_criar_novo` só quando forçado
+      ...argsDaDecisao(env.decisao, "_alvo_id", { aceitaCriarNovo: true }),
     });
     if (error) throw error;
-    const acao = (data as { acao?: string } | null)?.acao;
-    if (acao === "criado" || acao === "complementado" || acao === "inalterado") return acao;
+    return resultadoDaRpc(data, ["criado", "complementado", "inalterado"], "produto_id");
   },
 };
 

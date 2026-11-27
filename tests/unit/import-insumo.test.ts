@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { fakeSbTabelas } from "./import-fake-sb";
 import { agregar } from "@/lib/import/aggregate";
 import { alvosDeFoto } from "@/lib/import/foto-match";
 import { insumoDescriptor } from "@/lib/import/entities/insumo.descriptor";
@@ -109,7 +110,7 @@ describe("regressão (revisão): dedupe intra-arquivo por cor×TAMANHO", () => {
 });
 
 describe("insumoDescriptor.analisarBanco (upsert por nome)", () => {
-  const fakeSb = (etqs: unknown[]) => ({ from: () => ({ select: async () => ({ data: etqs, error: null }) }) }) as never;
+  const fakeSb = (etqs: unknown[]) => fakeSbTabelas({ etiquetas: etqs });
   async function analisar(linhas: RawRow[], etqs: unknown[]) {
     const ag = agregar(insumoDescriptor, linhas, maps);
     await insumoDescriptor.analisarBanco!(fakeSb(etqs), ag.entidades);

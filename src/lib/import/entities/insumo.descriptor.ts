@@ -9,14 +9,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { parseNumeroBR } from "../parse";
+import { assinaturaVariante } from "../aggregate";
+import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { aplicarIdentificacao, type ItemCadastroImport } from "../identificacao";
+import { lerTabela } from "../leitura-cadastro";
 import type {
-  AcaoImport,
   EntidadeAgregada,
   EntityImportDescriptor,
   LookupMaps,
   Problema,
   RawRow,
   ResolvedRow,
+  ResultadoRpc,
 } from "../types";
 
 const UNIDADES = new Set(["unidade", "metro", "rolo", "milheiro"]);
@@ -56,6 +60,7 @@ export const insumoDescriptor: EntityImportDescriptor = {
   nomeCampo: "nome",
   temVariante: true,
   temFoto: false, // a UI de insumo não usa foto
+  unicidadeNome: "nome", // UNIQUE (loja, nome) no banco: sem "criar novo" com nome igual
 
   colunas: [
     { key: "nome", header: "Nome", required: true, hint: "nome do insumo", exemplo: "Etiqueta bordada" },
@@ -157,37 +162,28 @@ export const insumoDescriptor: EntityImportDescriptor = {
     return out;
   },
 
-  // UPSERT por NOME (insumo não tem dimensão fornecedor no unique).
+  // Identificação de duplicatas (Importar duplicatas, Task 4): por NOME (único na loja; fuzzy p/ "parecido"). Insumo não tem
+  // fornecedor na identidade, código, REF nem código de variante — e NÃO tem "criar novo" (`unicidadeNome`).
+  // A variante é cor × tamanho: marcada por assinatura (cor + tamanho), sem `classificarVariantes` por cor.
   async analisarBanco(sb: SupabaseClient, entidades: EntidadeAgregada[]): Promise<void> {
-    const { data, error } = await sb
-      .from("etiquetas")
-      .select("id, nome, variantes_etiqueta(cor_id, tamanho)");
-    if (error) return;
     type EtqRow = { id: string; nome: string; variantes_etiqueta?: { cor_id: string | null; tamanho: string | null }[] };
-    const etqs = (data ?? []) as unknown as EtqRow[];
-    const porNome = new Map<string, EtqRow>();
-    for (const e of etqs) porNome.set(normalizeCat(e.nome), e); // nome único por loja
-
-    for (const ent of entidades) {
-      const achou = porNome.get(ent.chave);
-      if (achou) {
-        ent.artigoAlvoId = achou.id;
-        const sig = (c: unknown, t: unknown) => `${c ?? ""}::${t ?? ""}`;
-        const setExist = new Set((achou.variantes_etiqueta ?? []).map((v) => sig(v.cor_id, v.tamanho)));
-        // sempre "complementar" na UI; a RPC devolve "inalterado" no relatório se nada de novo entrar.
-        ent.estado = "complementar";
-        ent.varianteExiste = ent.variantes.map((v) => setExist.has(sig(v.cor_id, v.tamanho)));
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      } else {
-        ent.estado = "novo";
-        ent.artigoAlvoId = null;
-        ent.varianteExiste = ent.variantes.map(() => false);
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      }
-    }
+    const etqs = await lerTabela<EtqRow>(sb, "etiquetas", "id, nome, variantes_etiqueta(cor_id, tamanho)");
+    const itens: ItemCadastroImport[] = etqs.map((e) => ({
+      id: e.id,
+      rotulo: e.nome,
+      nome: e.nome,
+      varsBanco: (e.variantes_etiqueta ?? []).map((v) => ({ sig: assinaturaVariante({ cor_id: v.cor_id, tamanho: v.tamanho }) })),
+    }));
+    aplicarIdentificacao(entidades, {
+      itensPorGrupo: { "": itens },
+      identsDe: (e) => ({ nome: String(e.cabecalho.nome ?? "") }),
+      comVariantes: false,
+    });
   },
 
-  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<AcaoImport | void> {
+  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<ResultadoRpc | void> {
+    const env = decisaoParaEnvio(ent, insumoDescriptor);
+    if (!env.enviar) throw new Error(env.motivo);
     const cabecalho = { ...ent.cabecalho };
     // remove o rótulo auxiliar de tamanho (não é coluna do banco).
     const variantes = ent.variantes.map((v) => {
@@ -195,14 +191,13 @@ export const insumoDescriptor: EntityImportDescriptor = {
       void __tamanhoLabel;
       return limpa;
     });
-    const alvo = ent.estado === "complementar" || ent.estado === "so_foto" ? ent.artigoAlvoId ?? null : null;
+    // insumo NÃO tem _criar_novo (nome único na loja): só alvo (complementar) ou nada (criar).
     const { data, error } = await sb.rpc("importar_insumo_linha" as never, {
       _cabecalho: cabecalho as never,
       _variantes: variantes as never,
-      _etiqueta_alvo_id: alvo as never,
+      ...argsDaDecisao(env.decisao, "_etiqueta_alvo_id", { aceitaCriarNovo: false, sempreAlvo: true }),
     });
     if (error) throw error;
-    const acao = (data as { acao?: string } | null)?.acao;
-    if (acao === "criado" || acao === "complementado" || acao === "inalterado") return acao;
+    return resultadoDaRpc(data, ["criado", "complementado", "inalterado"], "etiqueta_id");
   },
 };

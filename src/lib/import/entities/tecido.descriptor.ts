@@ -7,14 +7,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { parseNumeroBR } from "../parse";
+import { assinaturaVariante } from "../aggregate";
+import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { aplicarIdentificacao, type ItemCadastroImport } from "../identificacao";
+import { lerTabela } from "../leitura-cadastro";
 import type {
-  AcaoImport,
   EntidadeAgregada,
   EntityImportDescriptor,
   LookupMaps,
   Problema,
   RawRow,
   ResolvedRow,
+  ResultadoRpc,
 } from "../types";
 
 const UNIDADES = new Set(["metro", "kg"]);
@@ -46,6 +50,7 @@ export const tecidoDescriptor: EntityImportDescriptor = {
   sheetName: "Tecido",
   label: "Tecidos",
   temFoto: true,
+  criarNovo: true, // importar_tecido_linha(_criar_novo): tecido pode repetir nome+fornecedor (sem UNIQUE)
   // Foto POR VARIANTE (cada COR tem sua foto), não por tecido. Casa por Nome_CorApelido
   // (fallback: Nome_CorBase quando a variante não tem apelido).
   fotoModo: "variante",
@@ -236,52 +241,48 @@ export const tecidoDescriptor: EntityImportDescriptor = {
     return out;
   },
 
-  // UPSERT INCREMENTAL: confronta cada tecido com o banco e marca o estado (novo/complementar/
-  // so_foto/conflito_fornecedor). artigos.nome não tem unique → a decisão é por nome+fornecedor.
+  // Identificação de duplicatas (Importar duplicatas, Task 4): lê os artigos da loja (RLS tenant-scoped, em blocos de
+  // 1.000) com variantes (cor/apelido/código/foto) e identifica cada tecido da planilha por nome+fornecedor e código da
+  // variante (`identificar`, fuzzy ligado), com decisão padrão. Falha de leitura LANÇA (sem cadastro, sem identificação).
   async analisarBanco(sb: SupabaseClient, entidades: EntidadeAgregada[]): Promise<void> {
-    // traz todos os artigos da loja (RLS tenant-scoped) + suas variantes (cor/apelido/foto).
-    const { data, error } = await sb
-      .from("artigos")
-      .select("id, nome, empresa_id, empresas(nome_fantasia), variantes_tecido(cor_id, cor_apelido_id, foto_url)");
-    if (error) return; // sem consulta → tudo tratado como novo (a RPC ainda faz upsert no servidor)
     type ArtRow = {
       id: string; nome: string; empresa_id: string | null;
       empresas?: { nome_fantasia?: string | null } | null;
-      variantes_tecido?: { cor_id: string | null; cor_apelido_id: string | null; foto_url: string | null }[];
+      variantes_tecido?: { cor_id: string | null; cor_apelido_id: string | null; codigo_variante: string | null; foto_url: string | null }[];
     };
-    const artigos = (data ?? []) as unknown as ArtRow[];
-    // índice por nome normalizado → lista de artigos homônimos (podem ter fornecedores diferentes).
-    const porNome = new Map<string, ArtRow[]>();
-    for (const a of artigos) {
-      const k = normalizeCat(a.nome);
-      (porNome.get(k) ?? porNome.set(k, []).get(k)!).push(a);
-    }
-
-    for (const ent of entidades) {
-      const empresaId = (ent.cabecalho.empresa_id as string | null) ?? null;
-      const homonimos = porNome.get(ent.chave) ?? [];
-      // 1) mesmo nome + MESMO fornecedor → complementar
-      const mesmo = homonimos.find((a) => (a.empresa_id ?? null) === empresaId);
-      if (mesmo) {
-        marcarEstado(ent, mesmo);
-      } else if (homonimos.length > 0) {
-        // 2) nome existe, fornecedor diferente → conflito (usuário decide)
-        ent.estado = "conflito_fornecedor";
-        ent.artigoAlvoId = homonimos[0].id; // candidato p/ "é o mesmo?"
-        ent.fornecedorExistenteNome = homonimos[0].empresas?.nome_fantasia ?? null;
-        ent.varianteExiste = ent.variantes.map(() => false);
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      } else {
-        // 3) não existe → novo
-        ent.estado = "novo";
-        ent.artigoAlvoId = null;
-        ent.varianteExiste = ent.variantes.map(() => false);
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      }
-    }
+    const artigos = await lerTabela<ArtRow>(
+      sb, "artigos",
+      "id, nome, empresa_id, empresas(nome_fantasia), variantes_tecido(cor_id, cor_apelido_id, codigo_variante, foto_url)",
+    );
+    const itens: ItemCadastroImport[] = artigos.map((a) => {
+      const forn = a.empresas?.nome_fantasia ?? null;
+      return {
+        id: a.id,
+        rotulo: a.nome,
+        detalhe: forn ? `Fornecedor ${forn}` : "sem fornecedor",
+        nome: a.nome,
+        fornecedorId: a.empresa_id ?? null,
+        fornecedorNome: forn,
+        variantes: (a.variantes_tecido ?? []).map((v) => ({
+          codigoVariante: v.codigo_variante ?? undefined, corId: v.cor_id, corApelidoId: v.cor_apelido_id,
+        })),
+        varsBanco: (a.variantes_tecido ?? []).map((v) => ({
+          sig: assinaturaVariante({ cor_id: v.cor_id, cor_apelido_id: v.cor_apelido_id }),
+          temFoto: !!(v.foto_url && v.foto_url !== ""),
+        })),
+      };
+    });
+    aplicarIdentificacao(entidades, {
+      itensPorGrupo: { "": itens },
+      // P2: fornecedor NUNCA omitido — célula vazia = null ("sem fornecedor"); `undefined` casaria com qualquer um.
+      identsDe: (e) => ({ nome: String(e.cabecalho.nome ?? ""), fornecedorId: (e.cabecalho.empresa_id as string | null) ?? null }),
+      comVariantes: true,
+    });
   },
 
-  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<AcaoImport | void> {
+  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<ResultadoRpc | void> {
+    const env = decisaoParaEnvio(ent, tecidoDescriptor);
+    if (!env.enviar) throw new Error(env.motivo);
     const cabecalho = { ...ent.cabecalho };
     // foto POR VARIANTE: cada cor grava sua própria foto_url (ent.fotoPathVariante[i]).
     // Remove os campos auxiliares (_corNome/_apelidoNome) — não são colunas do banco.
@@ -291,49 +292,18 @@ export const tecidoDescriptor: EntityImportDescriptor = {
       const foto = ent.fotoPathVariante?.[i] ?? null;
       return foto ? { ...limpa, foto_url: foto } : limpa;
     });
-    // alvo do upsert: complementar/so_foto usam o artigo existente; conflito só se o usuário
-    // confirmou "é o mesmo tecido"; novo = null (a RPC cria). A RPC ainda revalida por nome+forn.
-    const alvo =
-      ent.estado === "complementar" || ent.estado === "so_foto"
-        ? ent.artigoAlvoId ?? null
-        : ent.estado === "conflito_fornecedor" && ent.mesmoTecidoConfirmado
-          ? ent.artigoAlvoId ?? null
-          : null;
+    // decisão → alvo (complementar) ou _criar_novo; NCM vazio NÃO é mandado (célula vazia não apaga o NCM do item).
+    if (cabecalho.ncm == null || cabecalho.ncm === "") delete cabecalho.ncm;
     const { data, error } = await sb.rpc("importar_tecido_linha" as never, {
       _cabecalho: cabecalho as never,
       _variantes: variantes as never,
       _categoria_ids: (ent.categoriaIds ?? []) as never,
-      _artigo_alvo_id: alvo as never,
+      ...argsDaDecisao(env.decisao, "_artigo_alvo_id", { aceitaCriarNovo: true, sempreAlvo: true }),
     });
     if (error) throw error;
     // a RPC retorna {artigo_id, acao, ...} — devolve a ação p/ o relatório.
-    const acao = (data as { acao?: string } | null)?.acao;
-    if (acao === "criado" || acao === "complementado" || acao === "so_foto" || acao === "inalterado") return acao;
+    return resultadoDaRpc(data, ACOES, "artigo_id");
   },
 };
 
-/** Marca estado (complementar / so_foto) confrontando as variantes do payload com as do artigo. */
-function marcarEstado(
-  ent: EntidadeAgregada,
-  art: { id: string; variantes_tecido?: { cor_id: string | null; cor_apelido_id: string | null; foto_url: string | null }[] },
-): void {
-  ent.artigoAlvoId = art.id;
-  const existentes = art.variantes_tecido ?? [];
-  const sig = (cor: unknown, ap: unknown) => `${cor ?? ""}::${ap ?? ""}`;
-  const mapExist = new Map(existentes.map((v) => [sig(v.cor_id, v.cor_apelido_id), v]));
-  ent.varianteExiste = [];
-  ent.varianteTemFoto = [];
-  let temNova = false;
-  let completaFoto = false;
-  for (const v of ent.variantes) {
-    const achou = mapExist.get(sig(v.cor_id, v.cor_apelido_id));
-    ent.varianteExiste.push(!!achou);
-    const temFoto = !!(achou?.foto_url && achou.foto_url !== "");
-    ent.varianteTemFoto.push(temFoto);
-    if (!achou) temNova = true;
-    else if (!temFoto) completaFoto = true; // existe sem foto → candidata a "só foto"
-  }
-  ent.estado = temNova ? "complementar" : completaFoto ? "so_foto" : "complementar";
-  // (se nada novo e nenhuma foto a completar, ainda marca "complementar" — a RPC devolve
-  //  "inalterado" e o engine reporta como pulado; o estado aqui é só p/ agrupar a UI.)
-}
+const ACOES = ["criado", "complementado", "so_foto", "inalterado"] as const;

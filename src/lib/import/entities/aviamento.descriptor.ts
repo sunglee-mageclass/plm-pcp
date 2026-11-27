@@ -10,14 +10,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { parseNumeroBR } from "../parse";
+import { assinaturaVariante } from "../aggregate";
+import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { aplicarIdentificacao, valoresDaColuna, type ItemCadastroImport } from "../identificacao";
+import { normIdent } from "../identificar";
+import { lerTabela } from "../leitura-cadastro";
 import type {
-  AcaoImport,
   EntidadeAgregada,
   EntityImportDescriptor,
   LookupMaps,
   Problema,
   RawRow,
   ResolvedRow,
+  ResultadoRpc,
 } from "../types";
 
 /** parse de número tolerante a vírgula/milhar PT-BR e a ponto-decimal do SheetJS. */
@@ -41,12 +46,14 @@ export const aviamentoDescriptor: EntityImportDescriptor = {
   label: "Aviamentos",
   nomeCampo: "codigo_nome", // o nome exibível do aviamento mora em codigo_nome (não "nome")
   temFoto: true,
+  unicidadeNome: "nome_fornecedor", // UNIQUE (loja, nome, fornecedor) no banco: sem "criar novo" com nome igual
   fotoModo: "entidade", // foto POR ITEM (aviamentos.foto_url), casa pelo nome + sufixo _Modelo/_Referencia/_Desenho
   bucket: "aviamentos",
   fotoPrefix: "importacao",
 
   colunas: [
     { key: "nome", header: "Nome", required: true, hint: "nome do aviamento (o código é gerado automático)", exemplo: "Zíper Metal 20cm" },
+    { key: "codigo", header: "Código", hint: "só para achar um aviamento já cadastrado — item novo ganha código automático", exemplo: "ZIP-0001" },
     { key: "categoria", header: "Categoria", hint: "categoria de aviamento (dá a sigla do código)", exemplo: "Zíper" },
     { key: "subcategoria", header: "Subcategoria", hint: "subcategoria de aviamento" },
     { key: "material", header: "Material", hint: "material de aviamento" },
@@ -164,68 +171,74 @@ export const aviamentoDescriptor: EntityImportDescriptor = {
     return out;
   },
 
-  // UPSERT: confronta com o banco por nome (codigo_nome) + fornecedor. Foto é do ITEM (aviamentos.foto_url).
+  // Identificação de duplicatas (Importar duplicatas, Task 4): nome+fornecedor, CÓDIGO do aviamento (coluna nova) e
+  // código da variante, contra os aviamentos da loja (blocos de 1.000). Aviamento NÃO tem "criar novo" (nome+fornecedor
+  // únicos no banco) — `unicidadeNome`. Foto é do ITEM (aviamentos.foto_url).
   async analisarBanco(sb: SupabaseClient, entidades: EntidadeAgregada[]): Promise<void> {
-    const { data, error } = await sb
-      .from("aviamentos")
-      .select("id, codigo_nome, empresa_id, foto_url, empresas(nome_fantasia), variantes_aviamento(cor_id, cor_apelido_id)");
-    if (error) return;
     type AvRow = {
-      id: string; codigo_nome: string; empresa_id: string | null; foto_url: string | null;
+      id: string; codigo_nome: string; codigo: string | null; empresa_id: string | null; foto_url: string | null;
       empresas?: { nome_fantasia?: string | null } | null;
-      variantes_aviamento?: { cor_id: string | null; cor_apelido_id: string | null }[];
+      variantes_aviamento?: { cor_id: string | null; cor_apelido_id: string | null; codigo_variante: string | null }[];
     };
-    const avs = (data ?? []) as unknown as AvRow[];
-    const porNome = new Map<string, AvRow[]>();
-    for (const a of avs) { const k = normalizeCat(a.codigo_nome); (porNome.get(k) ?? porNome.set(k, []).get(k)!).push(a); }
-
-    for (const ent of entidades) {
-      const empresaId = (ent.cabecalho.empresa_id as string | null) ?? null;
-      const homonimos = porNome.get(ent.chave) ?? [];
-      const mesmo = homonimos.find((a) => (a.empresa_id ?? null) === empresaId);
-      if (mesmo) {
-        ent.artigoAlvoId = mesmo.id;
-        const existentes = mesmo.variantes_aviamento ?? [];
-        const sig = (c: unknown, ap: unknown) => `${c ?? ""}::${ap ?? ""}`;
-        const setExist = new Set(existentes.map((v) => sig(v.cor_id, v.cor_apelido_id)));
-        const temNova = ent.variantes.some((v) => !setExist.has(sig(v.cor_id, v.cor_apelido_id)));
-        const semFotoNoBanco = !mesmo.foto_url;
-        ent.estado = temNova ? "complementar" : semFotoNoBanco && ent.fotoNome ? "so_foto" : "complementar";
-        ent.varianteExiste = ent.variantes.map((v) => setExist.has(sig(v.cor_id, v.cor_apelido_id)));
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      } else if (homonimos.length > 0) {
-        ent.estado = "conflito_fornecedor";
-        ent.artigoAlvoId = homonimos[0].id;
-        ent.fornecedorExistenteNome = homonimos[0].empresas?.nome_fantasia ?? null;
-        ent.varianteExiste = ent.variantes.map(() => false);
-        ent.varianteTemFoto = ent.variantes.map(() => false);
-      } else {
-        ent.estado = "novo";
-        ent.artigoAlvoId = null;
-        ent.varianteExiste = ent.variantes.map(() => false);
-        ent.varianteTemFoto = ent.variantes.map(() => false);
+    const avs = await lerTabela<AvRow>(
+      sb, "aviamentos",
+      "id, codigo_nome, codigo, empresa_id, foto_url, empresas(nome_fantasia), variantes_aviamento(cor_id, cor_apelido_id, codigo_variante)",
+    );
+    const itens: ItemCadastroImport[] = avs.map((a) => {
+      const forn = a.empresas?.nome_fantasia ?? null;
+      return {
+        id: a.id,
+        rotulo: a.codigo_nome,
+        detalhe: [a.codigo ? `Código ${a.codigo}` : null, forn ? `Fornecedor ${forn}` : "sem fornecedor"].filter(Boolean).join(" · "),
+        nome: a.codigo_nome,
+        fornecedorId: a.empresa_id ?? null,
+        fornecedorNome: forn,
+        codigo: a.codigo ?? undefined,
+        temFotoItem: !!a.foto_url,
+        variantes: (a.variantes_aviamento ?? []).map((v) => ({
+          codigoVariante: v.codigo_variante ?? undefined, corId: v.cor_id, corApelidoId: v.cor_apelido_id,
+        })),
+        varsBanco: (a.variantes_aviamento ?? []).map((v) => ({
+          sig: assinaturaVariante({ cor_id: v.cor_id, cor_apelido_id: v.cor_apelido_id }),
+        })),
+      };
+    });
+    aplicarIdentificacao(entidades, {
+      itensPorGrupo: { "": itens },
+      // P2: fornecedor NUNCA omitido — célula vazia = null; `undefined` casaria com qualquer fornecedor.
+      identsDe: (e) => ({
+        nome: String(e.cabecalho.codigo_nome ?? ""),
+        fornecedorId: (e.cabecalho.empresa_id as string | null) ?? null,
+        codigo: valoresDaColuna(e, "codigo")[0],
+      }),
+      comVariantes: true,
+    });
+    // código informado que não existe no cadastro: só aviso (o item novo ganha código automático).
+    const codigos = new Set(avs.map((a) => normIdent(a.codigo)).filter(Boolean));
+    for (const e of entidades) {
+      for (const c of valoresDaColuna(e, "codigo")) {
+        if (!codigos.has(normIdent(c))) {
+          e.problemas = [...e.problemas, { nivel: "aviso", campo: "codigo", mensagem: `Código "${c}" não encontrado — o item será criado com código automático.` }];
+        }
       }
     }
   },
 
-  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<AcaoImport | void> {
+  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<ResultadoRpc | void> {
+    const env = decisaoParaEnvio(ent, aviamentoDescriptor);
+    if (!env.enviar) throw new Error(env.motivo);
     const cabecalho = { ...ent.cabecalho };
     // foto POR ITEM (modo entidade): ent.fotoPath vai em aviamentos.foto_url.
     if (ent.fotoPath) cabecalho.foto_url = ent.fotoPath;
+    if (cabecalho.ncm == null || cabecalho.ncm === "") delete cabecalho.ncm; // célula vazia não apaga o NCM
     const variantes = ent.variantes.map((v) => ({ ...v })); // variante de aviamento não tem foto
-    const alvo =
-      ent.estado === "complementar" || ent.estado === "so_foto"
-        ? ent.artigoAlvoId ?? null
-        : ent.estado === "conflito_fornecedor" && ent.mesmoTecidoConfirmado
-          ? ent.artigoAlvoId ?? null
-          : null;
+    // aviamento NÃO tem _criar_novo (nome+fornecedor únicos): o que sobra é alvo (complementar) ou nada (criar).
     const { data, error } = await sb.rpc("importar_aviamento_linha" as never, {
       _cabecalho: cabecalho as never,
       _variantes: variantes as never,
-      _aviamento_alvo_id: alvo as never,
+      ...argsDaDecisao(env.decisao, "_aviamento_alvo_id", { aceitaCriarNovo: false, sempreAlvo: true }),
     });
     if (error) throw error;
-    const acao = (data as { acao?: string } | null)?.acao;
-    if (acao === "criado" || acao === "complementado" || acao === "so_foto" || acao === "inalterado") return acao;
+    return resultadoDaRpc(data, ["criado", "complementado", "so_foto", "inalterado"], "aviamento_id");
   },
 };

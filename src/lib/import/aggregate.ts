@@ -16,7 +16,7 @@ import type {
 /** Assinatura de variante p/ detectar duplicata intra-arquivo. Inclui cor + apelido + TAMANHO:
  *  tecido/aviamento não têm tamanho (fica "::" no fim, retrocompat), mas o insumo é cor×tamanho —
  *  sem o tamanho, variantes que diferem só no tamanho eram descartadas como duplicata (perda de dado). */
-function assinaturaVariante(v: Record<string, unknown>): string {
+export function assinaturaVariante(v: Record<string, unknown>): string {
   return `${v.cor_id ?? ""}::${v.cor_apelido_id ?? ""}::${v.tamanho ?? ""}`;
 }
 
@@ -45,7 +45,7 @@ export function agregar(
 
     let ent = byChave.get(chave);
     if (!ent) {
-      ent = { ...resolved, variantes: [...resolved.variantes], problemas: [...resolved.problemas] };
+      ent = { ...resolved, variantes: [...resolved.variantes], problemas: [...resolved.problemas], linhas: [row], linhasJuntadas: 1 };
       byChave.set(chave, ent);
     } else {
       // cabeçalho divergente: o modelo é "1 tecido = N cores", então só o cabeçalho da 1ª
@@ -57,6 +57,9 @@ export function agregar(
           mensagem: `Linha ${row.__linha}: dados do cabeçalho diferentes da 1ª linha deste item — usando os da 1ª.`,
         });
       }
+      // "N linhas juntadas": toda linha do mesmo item entra na contagem (inclusive a que só repete uma cor).
+      ent.linhas = [...(ent.linhas ?? []), row];
+      ent.linhasJuntadas = ent.linhas.length;
       // mesma entidade → agrega variantes desta linha, checando duplicata intra-arquivo
       const existentes = new Set(ent.variantes.map(assinaturaVariante));
       for (const v of resolved.variantes) {

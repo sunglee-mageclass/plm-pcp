@@ -15,6 +15,15 @@ async function carregarUm(
   sb: SupabaseClient,
   spec: LookupSpec,
 ): Promise<Map<string, string> | Map<string, string[]>> {
+  // Coluna de tenant_config (ex.: keywords padrão da loja): Map com 1 entrada `valor` (vazio → Map vazio).
+  if (spec.tenantConfigCol) {
+    const { data } = await sb.from("tenant_config").select(spec.tenantConfigCol).maybeSingle();
+    const v = String((data as Record<string, unknown> | null)?.[spec.tenantConfigCol] ?? "").trim();
+    const m = new Map<string, string>();
+    if (v) m.set("valor", v);
+    return m;
+  }
+
   // GRADE de tamanhos (não é tabela): lê tenant_config.tamanhos_grade e casa TOLERANTE — o
   // número ("34") E a letra ("PPP") apontam p/ a chave completa ("34|PPP"). O "id" é a própria chave.
   if (spec.gradeTamanhos) {
@@ -86,6 +95,7 @@ export type OpcoesLookup = Record<string, OpcaoLookup[]>;
 export async function carregarOpcoes(sb: SupabaseClient, specs: LookupSpec[]): Promise<OpcoesLookup> {
   const entradas = await Promise.all(
     specs.map(async (s) => {
+      if (s.tenantConfigCol) return [s.id, []] as const; // valor de config, não lista de dropdown
       if (s.gradeTamanhos) {
         const { data } = await sb.from("tenant_config").select("tamanhos_grade").maybeSingle();
         const arr = ((data as { tamanhos_grade?: string[] } | null)?.tamanhos_grade ?? []) as string[];

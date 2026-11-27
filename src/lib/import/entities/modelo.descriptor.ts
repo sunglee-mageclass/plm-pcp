@@ -5,19 +5,23 @@
 // 1 linha por modelo (flat, sem linhas-filhas) e a importação não "joga no Desenvolvimento".
 //
 // origem='interno' (INSERT direto em `modelos`), ordem_criacao_enviada=false (entra no Dev depois,
-// e aí ganha REF pelo fluxo ref_auto da invariante 11). Só cria NOVOS (nome existe → PULA).
+// e aí ganha REF pelo fluxo ref_auto da invariante 11). Importar duplicatas (Task 4): identifica o modelo já cadastrado por
+// nome, REF (`ref` e `ref_auto`) e SKU; escolhido um existente, a RPC COMPLEMENTA (nunca troca o nome).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { parseNumeroBR, parseGrade } from "../parse";
+import { argsDaDecisao, cabecalhoParaRpc, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { aplicarIdentificacao, valoresDaColuna, type ItemCadastroImport } from "../identificacao";
+import { lerSkusPorModelo, lerTabela } from "../leitura-cadastro";
 import type {
-  AcaoImport,
   EntidadeAgregada,
   EntityImportDescriptor,
   LookupMaps,
   Problema,
   RawRow,
   ResolvedRow,
+  ResultadoRpc,
 } from "../types";
 
 const parseNum = parseNumeroBR;
@@ -35,9 +39,12 @@ export const modeloDescriptor: EntityImportDescriptor = {
   nomeCampo: "nome",
   temVariante: false,
   temFoto: false,
+  criarNovo: true, // importar_modelo_linha(_criar_novo): modelo pode repetir nome (sem UNIQUE)
 
   colunas: [
     { key: "nome", header: "Nome do modelo", required: true, exemplo: "Camisa Alfaiataria" },
+    { key: "ref", header: "REF", hint: "só para achar o modelo já cadastrado; não altera a REF", exemplo: "CAMI00000012" },
+    { key: "sku", header: "SKU", hint: "só para achar o modelo já cadastrado; não altera o SKU" },
     { key: "categoria", header: "Categoria", required: true, hint: "categoria do produto (deve existir)", exemplo: "Camisa" },
     { key: "subcategoria1", header: "Subcategoria 1", hint: "opcional" },
     { key: "subcategoria2", header: "Subcategoria 2", hint: "opcional" },
@@ -50,6 +57,7 @@ export const modeloDescriptor: EntityImportDescriptor = {
     { key: "grade", header: "Grade", hint: 'proporção "P:16, M:16, G:8" (vazio = sem grade)' },
     { key: "preco_venda", header: "Preço varejo", hint: "R$" },
     { key: "preco_atacado", header: "Preço atacado", hint: "R$" },
+    { key: "keywords", header: "Keywords", hint: "opcional — palavras-chave do modelo; vazia não apaga; igual ao padrão da loja = herda", exemplo: "camisa, alfaiataria" },
   ],
 
   lookups: [
@@ -61,6 +69,7 @@ export const modeloDescriptor: EntityImportDescriptor = {
     { id: "meses", table: "meses" },
     { id: "anos", table: "anos", nameCol: "ano" },
     { id: "tamanhos", table: "__grade__", gradeTamanhos: true },
+    { id: "keywords_padrao", table: "tenant_config", tenantConfigCol: "keywords" }, // Keywords padrão da loja (igual = herda)
   ],
 
   gridColunas: [
@@ -69,6 +78,7 @@ export const modeloDescriptor: EntityImportDescriptor = {
     { rotulo: "Coleção", escopo: "cabecalho", tipo: "lookup", campoId: "colecao_id", digitadoKey: "colecao", lookupId: "colecoes" },
     { rotulo: "Linha", escopo: "cabecalho", tipo: "lookup", campoId: "linha_id", digitadoKey: "linha", lookupId: "linhas" },
     { rotulo: "Preço varejo", escopo: "cabecalho", tipo: "num", campoId: "preco_venda", moeda: true },
+    { rotulo: "Keywords", escopo: "cabecalho", tipo: "texto", campoId: "keywords", wide: true },
     { rotulo: "Grade", escopo: "cabecalho", tipo: "texto", campoId: "_gradeResumo", readonly: true, narrow: true },
   ],
 
@@ -108,6 +118,9 @@ export const modeloDescriptor: EntityImportDescriptor = {
       ano_id: look(maps, "anos", row.ano),
       preco_venda: parseNum(row.preco_venda),
       preco_atacado: parseNum(row.preco_atacado),
+      // Keywords: vazia não apaga; igual ao padrão da loja herda (balde "_" não vai ao banco; ver `cabecalhoParaRpc`).
+      keywords: (row.keywords ?? "").trim() || null,
+      _keywords_padrao: ((maps["keywords_padrao"] as Map<string, string> | undefined)?.get("valor") ?? "").trim() || null,
       // baldes de cliente (prefixo "_") não vão ao banco; guardam a grade + o resumo exibível.
       _grades: grades,
       _gradeResumo: total > 0 ? `${total} un` : "—",
@@ -123,33 +136,46 @@ export const modeloDescriptor: EntityImportDescriptor = {
     return out;
   },
 
-  // UPSERT por nome: existe = a RPC PULA ('inalterado'); senão cria o card.
+  // Identificação de duplicatas (Importar duplicatas, Task 4): nome, REF (`ref` e a sombra `ref_auto`) e SKU (`modelo_skus`)
+  // contra os modelos INTERNOS da loja (blocos de 1.000; SKUs em lote). Falha de leitura LANÇA.
   async analisarBanco(sb: SupabaseClient, entidades: EntidadeAgregada[]): Promise<void> {
-    const { data } = await sb.from("modelos").select("id, nome").eq("origem", "interno");
-    const porNome = new Map<string, string>();
-    for (const m of (data ?? []) as { id: string; nome: string }[]) porNome.set(normalizeCat(m.nome), m.id);
-    for (const ent of entidades) {
-      const achou = porNome.get(ent.chave);
-      if (achou) { ent.estado = "complementar"; ent.artigoAlvoId = achou; }
-      else { ent.estado = "novo"; ent.artigoAlvoId = null; }
-      ent.varianteExiste = [];
-      ent.varianteTemFoto = [];
-    }
+    type MRow = { id: string; nome: string; ref: string | null; ref_auto: string | null };
+    const rows = await lerTabela<MRow>(sb, "modelos", "id, nome, ref, ref_auto", (q) => q.eq("origem", "interno"));
+    const skus = await lerSkusPorModelo(sb, rows.map((m) => m.id));
+    const itens: ItemCadastroImport[] = rows.map((m) => ({
+      id: m.id,
+      rotulo: m.nome,
+      detalhe: m.ref ? `REF ${m.ref}` : undefined,
+      nome: m.nome,
+      ref: m.ref ?? undefined,
+      refsAlternativas: m.ref_auto ? [m.ref_auto] : undefined,
+      skus: skus.get(m.id),
+    }));
+    aplicarIdentificacao(entidades, {
+      itensPorGrupo: { "": itens },
+      identsDe: (e) => ({
+        nome: String(e.cabecalho.nome ?? ""),
+        ref: valoresDaColuna(e, "ref")[0],
+        skus: valoresDaColuna(e, "sku"),
+      }),
+      comVariantes: false,
+    });
   },
 
-  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<AcaoImport | void> {
+  async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<ResultadoRpc | void> {
+    const env = decisaoParaEnvio(ent, modeloDescriptor);
+    if (!env.enviar) throw new Error(env.motivo);
     const cab = ent.cabecalho;
-    // separa o cabeçalho "puro" (sem baldes/flags "_") da grade.
-    const cabecalho: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(cab)) if (!k.startsWith("_")) cabecalho[k] = v;
+    // cabeçalho "puro" (sem baldes/flags "_"; keywords vazia/igual ao padrão fica de fora) + a grade.
+    const cabecalho = cabecalhoParaRpc(cab);
     const grades = Array.isArray(cab._grades) ? cab._grades : [];
 
     const { data, error } = await sb.rpc("importar_modelo_linha" as never, {
       _cabecalho: cabecalho as never,
       _grades: grades as never,
+      ...argsDaDecisao(env.decisao, "_alvo_id", { aceitaCriarNovo: true }),
     });
     if (error) throw error;
-    const acao = (data as { acao?: string } | null)?.acao;
-    if (acao === "criado" || acao === "complementado" || acao === "inalterado") return acao;
+    return resultadoDaRpc(data, ["criado", "complementado", "inalterado"], "modelo_id");
   },
 };

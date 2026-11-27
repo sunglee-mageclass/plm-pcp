@@ -3,6 +3,7 @@ import { agregar, gravaveis, temErroBloqueante } from "@/lib/import/aggregate";
 import { alvosDeFoto } from "@/lib/import/foto-match";
 import { aviamentoDescriptor } from "@/lib/import/entities/aviamento.descriptor";
 import type { LookupMaps, RawRow, EntidadeAgregada } from "@/lib/import/types";
+import { fakeSbTabelas } from "./import-fake-sb";
 
 const EMP = "emp-silva";
 const maps: LookupMaps = {
@@ -87,7 +88,7 @@ describe("gridColunas — tabela de análise genérica (regressão da revisão)"
 });
 
 describe("aviamentoDescriptor.analisarBanco (upsert)", () => {
-  const fakeSb = (avs: unknown[]) => ({ from: () => ({ select: async () => ({ data: avs, error: null }) }) }) as never;
+  const fakeSb = (avs: unknown[]) => fakeSbTabelas({ aviamentos: avs });
   async function analisar(linhas: RawRow[], avs: unknown[]) {
     const ag = agregar(aviamentoDescriptor, linhas, maps);
     await aviamentoDescriptor.analisarBanco!(fakeSb(avs), ag.entidades);
@@ -108,12 +109,13 @@ describe("aviamentoDescriptor.analisarBanco (upsert)", () => {
     expect(e.artigoAlvoId).toBe("av-1");
   });
 
-  it("nome existe com fornecedor DIFERENTE = conflito_fornecedor", async () => {
+  it("nome existe com fornecedor DIFERENTE = parecido (o antigo conflito_fornecedor): segue como novo", async () => {
     const avs = [{ id: "av-9", codigo_nome: "Zíper Metal", empresa_id: "outro", foto_url: null,
       empresas: { nome_fantasia: "Outro Forn" }, variantes_aviamento: [] }];
     const [e] = await analisar([row(2, { nome: "Zíper Metal", fornecedor: "Aviamentos Silva" })], avs);
-    expect(e.estado).toBe("conflito_fornecedor");
-    expect(e.fornecedorExistenteNome).toBe("Outro Forn");
+    expect(e.identificacao?.estado).toBe("parecido");
+    expect(e.itensCitados?.[0].fornecedorNome).toBe("Outro Forn");
+    expect(e.decisao).toEqual({ tipo: "criar" });
   });
 
   it("mesmo aviamento sem foto no banco + veio foto = so_foto", async () => {
