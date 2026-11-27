@@ -15,6 +15,7 @@ import { appendFileSync } from "node:fs";
 import { hasDb, withTx, um, semJwt, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicaUrgA, urgAViva, URG_A_MIGS } from "./urg-a-helpers";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -417,6 +418,8 @@ describe.skipIf(!RODA)("urg R2 T10 - insumos padrao na criacao do card interno (
   it("migration: ida idempotente (so catalogo); _down devolve os 2 textos de antes e neutraliza; _down_drop so com neutras; nao mexe nos criadores INTOCADOS", async () => {
     await withTx(async (c) => {
       const fx = await prepara(c);
+      // LIFO: Importar dados (20261218, assinatura nova de importar_modelo_linha) fica por cima da 175000 - sai antes dela
+      await voltaImportarAlvoSePreciso(c);
       const b = bloco()!;
       // estado sem a 175000 (LIFO dentro da txn), medindo os criadores intocados antes e depois da ida
       await aplica(c, b.down);

@@ -20,6 +20,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -134,6 +135,7 @@ export async function aplicaMod(c: Client, ate = 5): Promise<void> {
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (a T4 fica: o `_down` dela é no-op). */
 export async function voltaMod(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaImportarAlvoSePreciso(c); // LIFO: Importar dados (20261218, por cima de tudo) sai antes de todas
   if (BK) await BK.voltaBkSePreciso(c); // LIFO: o Backend (por cima desta frente) sai antes
   for (const b of [...MOD_MIGS].reverse()) {
     if (!b.downs.length || !(await modViva(c, b.n))) continue;
@@ -144,6 +146,7 @@ export async function voltaMod(c: Client): Promise<void> {
 
 /** LIFO: quem volta (ou reaplica) a S6 ou qualquer release anterior dentro da txn tira esta frente antes (voltaS6SePreciso). */
 export async function voltaModSePreciso(c: Client): Promise<void> {
+  await voltaImportarAlvoSePreciso(c); // LIFO: Importar dados (20261218, por cima de tudo) sai antes de todas
   if (BK) await BK.voltaBkSePreciso(c); // LIFO: o Backend sai antes, mesmo que nenhum bloco desta frente esteja vivo
   let viva = false;
   for (const b of MOD_MIGS) if (b.downs.length && (await modViva(c, b.n))) viva = true;
