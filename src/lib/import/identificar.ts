@@ -62,6 +62,8 @@ export type IndiceCadastro = {
   /** Itens na ordem recebida (a ordem do cadastro desempata candidatos). */
   itens: ItemCadastro[];
   porId: Map<string, ItemCadastro>;
+  /** Posição de cada item no cadastro (desempate estável), calculada UMA vez em `montarIndice`. */
+  ordem: Map<string, number>;
   porNome: Map<string, string[]>;
   porCodigo: Map<string, string[]>;
   porRef: Map<string, string[]>;
@@ -117,7 +119,9 @@ function pushMapa(m: Map<string, string[]>, chave: string, id: string): void {
   if (!chave) return;
   const l = m.get(chave);
   if (!l) m.set(chave, [id]);
-  else if (!l.includes(id)) l.push(id);
+  // O(1): os `id` entram item a item (todas as chaves de um item antes do próximo), então um repetido do MESMO item
+  // é sempre o último da lista.
+  else if (l[l.length - 1] !== id) l.push(id);
 }
 
 // ───────────────────────────── índice ─────────────────────────────
@@ -126,6 +130,7 @@ export function montarIndice(itens: ItemCadastro[]): IndiceCadastro {
   const ix: IndiceCadastro = {
     itens,
     porId: new Map(),
+    ordem: new Map(itens.map((it, i) => [it.id, i] as [string, number])),
     porNome: new Map(),
     porCodigo: new Map(),
     porRef: new Map(),
@@ -242,7 +247,7 @@ export function identificar(
     if (donos && donos.length === 1) add(donos, "codigo_variante");
   }
 
-  const ordemCadastro = new Map(indice.itens.map((it, i) => [it.id, i]));
+  const ordemCadastro = indice.ordem;
   const candidatos: CandidatoIdentificacao[] = [...hits.entries()]
     .map(([id, set]) => ({ id, porQuais: ORDEM.filter((t) => set.has(t)) }))
     .sort(
