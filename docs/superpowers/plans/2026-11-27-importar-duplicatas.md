@@ -107,6 +107,7 @@
   - Cabeçalhos = os do template daquele tipo (mesmos `ColumnSpec.header`) + "Motivo" no fim. Valores = os da análise (com as edições inline), serializados no formato que o `parseAba` lê (lookup → texto do nome, não o id; grade "P:1, M:2"; datas dd/mm/aaaa; números pt-BR conforme o template).
   - `total` = nº de entidades de fora; 0 ⇒ o botão não aparece.
 - Botão "Baixar itens não importados (N)" no relatório final; nome do arquivo `importacao-nao-importados-<aaaa-mm-dd-hhmm>.xlsx`; gerado no navegador com a mesma lib do template (nada no servidor).
+- **P1 (parkable da T5, resolver aqui):** hoje o Confirmar fica desabilitado quando `aImportarTotal === 0` (todas "Não importar"), e sem Confirmar não há relatório nem download. Ajuste em `cadastro.importar.tsx`: o Confirmar fica HABILITADO quando não há pendência, mesmo com `aImportarTotal === 0` (o engine processa: todas saem "pulado" e a fase vira `concluido`, com o botão de download) — OU, se preferir não chamar o engine à toa, um caminho que vá direto para a fase `concluido` montando o relatório "todas puladas". O importante: a pessoa sempre alcança a planilha dos itens de fora. (Pendência não resolvida continua bloqueando.)
 - [ ] Step 1: testes unit: pulado/erro/parcial/módulo desligado entram com o motivo certo; criado/complementado não entram; edição inline aparece no valor; **ida e volta**: gerar → passar pelo `parseAba` do tipo → as mesmas entidades voltam e "Motivo" é ignorado (`headersDesconhecidos`).
 - [ ] Steps 2-5: falhar → implementar → verde + tsc + build → commit.
 
