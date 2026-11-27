@@ -227,6 +227,20 @@ describe("PreviaTabela — Keywords por produto", () => {
     expect(keywordsVoltouAoOriginal("", "a")).toBe(false); // esvaziar um próprio = alteração (volta a herdar)
   });
 
+  it("herdado: digitar exatamente o padrão da loja (aparado) = sem edição (undefined); digitar diferente = suja", () => {
+    const onEditarCelula = vi.fn();
+    const el = montar({ editavel: true, onEditarCelula }, [{ ...base, keywords: "verao, linho", _keywords_proprio: null }], ["keywords"]);
+    const input = el.querySelector("td input") as HTMLInputElement;
+    digitar(input, " verao, linho ");
+    expect(onEditarCelula).toHaveBeenLastCalledWith("m1", "keywords", undefined);
+    digitar(input, "verao, linho, novo");
+    expect(onEditarCelula).toHaveBeenLastCalledWith("m1", "keywords", "verao, linho, novo");
+    expect(keywordsVoltouAoOriginal("padrao", null, "padrao")).toBe(true);
+    expect(keywordsVoltouAoOriginal("outro", null, "padrao")).toBe(false);
+    // produto COM próprio: igual ao padrão da loja é uma edição real (passa a ter próprio igual ao padrão)
+    expect(keywordsVoltouAoOriginal("padrao", "meu", "padrao")).toBe(false);
+  });
+
   it("nível 2 (linha de cor, tem _variante_ordem): só leitura mesmo com _keywords_proprio — mostra o efetivo", () => {
     const el = montar(
       { editavel: true },

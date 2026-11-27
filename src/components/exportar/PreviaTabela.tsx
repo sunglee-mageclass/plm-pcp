@@ -97,9 +97,11 @@ function texto(v: unknown): string {
 }
 
 /** Keywords: o texto digitado equivale ao que já está salvo? (herdado/vazio + só espaços = continua herdando) → a célula não está "suja". */
-export function keywordsVoltouAoOriginal(digitado: string, proprio: unknown): boolean {
+export function keywordsVoltouAoOriginal(digitado: string, proprio: unknown, efetivo?: unknown): boolean {
   const original = texto(proprio);
-  return digitado === original || (original.trim() === "" && digitado.trim() === "");
+  if (digitado === original || (original.trim() === "" && digitado.trim() === "")) return true;
+  // Produto que HERDA: digitar exatamente o padrão da loja (o placeholder) não grava o padrão como próprio — espelha `keywordsAoDigitar` do Sheet.
+  return original.trim() === "" && efetivo !== undefined && digitado.trim() === texto(efetivo).trim();
 }
 
 /** Coluna monetária do catálogo (entrada "money"): preço de venda/atacado/anterior. */
@@ -409,7 +411,7 @@ export function PreviaTabela({
                             placeholder={l._keywords_proprio == null ? texto(l.keywords) : ""}
                             aria-label={`${rotulo} (editar)`}
                             className="h-7 px-1.5 text-sm"
-                            onChange={(e) => onEditarCelula?.(modeloId, k, keywordsVoltouAoOriginal(e.target.value, l._keywords_proprio) ? undefined : e.target.value)}
+                            onChange={(e) => onEditarCelula?.(modeloId, k, keywordsVoltouAoOriginal(e.target.value, l._keywords_proprio, l.keywords) ? undefined : e.target.value)}
                           />
                         ) : estado.entrada === "money" ? (
                           <MoneyInput

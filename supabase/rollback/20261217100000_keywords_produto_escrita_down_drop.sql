@@ -11,6 +11,15 @@ BEGIN
   IF coalesce(current_setting('app.confirmo_apagar_keywords_produto', true), '') <> 'sim' THEN
     RAISE EXCEPTION 'keywords_produto_down_drop: confirme com SET app.confirmo_apagar_keywords_produto = ''sim'' (apaga modelos.keywords e o que foi digitado)' USING ERRCODE = 'P0001';
   END IF;
+  -- LIFO: a LEITURA (20261217110000) le modelos.keywords; com ela viva o DROP quebraria o retrato da Integracao e o Export.
+  v_md5 := md5(pg_get_functiondef('public._integracao_retrato_core(uuid,text[],jsonb)'::regprocedure));
+  IF v_md5 <> '2635e1833654111858a301f7ef06ccf1' THEN
+    RAISE EXCEPTION 'kw_down_drop: desfaca antes a leitura (20261217110000_down) - _integracao_retrato_core ainda le keywords (md5 %)', v_md5 USING ERRCODE = 'P0001';
+  END IF;
+  v_md5 := md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure));
+  IF v_md5 <> 'b91b4316e3242459b0eff955c248ed93' THEN
+    RAISE EXCEPTION 'kw_down_drop: desfaca antes a leitura (20261217110000_down) - _exportar_produtos_core ainda le keywords (md5 %)', v_md5 USING ERRCODE = 'P0001';
+  END IF;
   v_md5 := md5(pg_get_functiondef('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'::regprocedure));
   IF v_md5 <> '5e076ef39182f7740c622c159f01b31c' THEN
     RAISE EXCEPTION 'keywords_produto_down_drop: salvar_card_planejamento ainda nao voltou ao texto de antes (aplique o _down primeiro; md5 %)', v_md5 USING ERRCODE = 'P0001';

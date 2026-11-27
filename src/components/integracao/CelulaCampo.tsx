@@ -508,16 +508,17 @@ export function CelulaCampo({ campo, produto: p, indice, rascunho: r, previa, sa
     return <Leitura texto={texto} info={motivoTrava ?? (campo.info ?? null)} aviso={aviso} travado={travado} />;
   }
   if (campo.key === "keywords") {
-    // Minor 4 (task review) — Keywords é da LOJA (tenant_config.keywords), não do produto: o gate do servidor
-    // (`_integracao_gates`, chave `keywords`) usa `v_int` (permissão de ver a Integração), NUNCA o `estado` da
-    // linha — então "editar" fica disponível em QUALQUER linha, mesmo travada.
+    // A célula mostra o valor EFETIVO do produto (as keywords próprias dele ou, se não tem, o padrão da loja). O link "editar" muda o
+    // PADRÃO DA LOJA (tenant_config.keywords; decisão R4) e NÃO afeta produto com keywords próprias. O gate do servidor
+    // (`_integracao_gates`, chave `keywords`) usa `v_int` (permissão de ver a Integração), NUNCA o `estado` da linha — então "editar"
+    // fica disponível em QUALQUER linha, mesmo travada.
     const g = p.gates.keywords;
     const pode = g.ok && !salvando;
     return (
       <div className="flex min-w-0 items-center gap-1">
         <span className="max-w-[14rem] truncate">{valorCelula(p, "keywords", null)}</span>
         {pode ? (
-          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onKeywords}>editar</Button>
+          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" title="Muda o padrão da loja; produtos com keywords próprias não mudam." onClick={onKeywords}>editar</Button>
         ) : (
           <InfoHover ariaLabel="Por que não edita">{salvando ? TEXTO_SALVANDO : (g.motivo ?? "Sem permissão.")}</InfoHover>
         )}

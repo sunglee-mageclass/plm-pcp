@@ -237,10 +237,21 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — escrita (Task 1)", ()
 
       // _down_drop sem a GUC
       await expect(aplicarArquivo(c, DOWN_DROP)).rejects.toThrow(/confirme com SET app\.confirmo_apagar_keywords_produto/);
-      // com a GUC mas com a ida ainda aplicada (funcoes de DEPOIS) => recusa
+      // com a GUC mas com a LEITURA da M2 ainda aplicada => recusa (LIFO) e a coluna continua
       await c.query("select set_config('app.confirmo_apagar_keywords_produto', 'sim', true)");
+      const colunaExiste = async () => (await c.query(
+        `select 1 from information_schema.columns where table_schema='public' and table_name='modelos' and column_name='keywords'`)).rowCount;
+      await c.query("savepoint g2");
+      await expect(aplicarArquivo(c, DOWN_DROP)).rejects.toThrow(/kw_down_drop: desfaca antes a leitura \(20261217110000_down\)/);
+      await c.query("rollback to savepoint g2");
+      expect(await colunaExiste()).toBe(1);
+      // leitura desfeita, mas a escrita (M1) ainda com o texto de DEPOIS => recusa
+      await aplicarArquivo(c, "supabase/rollback/20261217110000_keywords_produto_leitura_down.sql");
+      await c.query("savepoint g3");
       await expect(aplicarArquivo(c, DOWN_DROP)).rejects.toThrow(/ainda nao voltou ao texto de antes/);
-      // com a GUC e o _down aplicado => dropa a coluna (dentro da txn do teste, revertida)
+      await c.query("rollback to savepoint g3");
+      expect(await colunaExiste()).toBe(1);
+      // com a GUC e os 2 _down aplicados => dropa a coluna (dentro da txn do teste, revertida)
       await aplicarArquivo(c, DOWN);
       await aplicarArquivo(c, DOWN_DROP);
       const r = await c.query(
