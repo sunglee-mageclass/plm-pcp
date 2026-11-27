@@ -14,6 +14,7 @@
 //    com o MESMO fornecedor: `Identificadores.fornecedorId` `undefined` = a entidade não tem fornecedor (produto,
 //    modelo, insumo → nome casa sozinho); `null` = "sem fornecedor" (é um valor, só casa com cadastro sem fornecedor);
 //    uuid = só casa com o mesmo uuid. Nome igual + outro fornecedor NÃO é exato: vira candidato de `parecido`.
+//  - código da variante: só identifica o item quando aparece em UM ÚNICO item do cadastro (Ruling R5).
 //  - código/REF/Ref. fornecedor/SKU/código da variante: aparados e sem distinção de maiúsculas/minúsculas
 //    (`normIdent`; NÃO tira acento nem junta espaços internos — é código, não nome).
 //  - identificador vazio / só espaços NUNCA casa (nem entre si).
@@ -234,7 +235,11 @@ export function identificar(
   }
   for (const v of item.variantes ?? []) {
     const k = normIdent(v.codigoVariante);
-    if (k) add(indice.porCodigoVariante.get(k), "codigo_variante");
+    if (!k) continue;
+    // Ruling R5: o código da variante só identifica o ITEM quando é único no cadastro; reusado em 2+ itens é
+    // ambíguo (reuso legítimo entre artigos) e NÃO conta — nem gera conflito.
+    const donos = indice.porCodigoVariante.get(k);
+    if (donos && donos.length === 1) add(donos, "codigo_variante");
   }
 
   const ordemCadastro = new Map(indice.itens.map((it, i) => [it.id, i]));
@@ -284,9 +289,10 @@ export function identificar(
 // ───────────────────────────── duplicata dentro da planilha ─────────────────────────────
 
 /**
- * Índices (posição no array) dos itens que compartilham SKU / REF / código / código de variante com OUTRO item da
+ * Índices (posição no array) dos itens que compartilham SKU / REF / código com OUTRO item da
  * planilha. Cada posição é um item distinto (o mesmo produto com várias cores já chega agregado em UM item).
- * Namespaces separados: um SKU "x" não colide com uma REF "x". Ref. fornecedor NÃO entra (pode repetir de verdade).
+ * Namespaces separados: um SKU "x" não colide com uma REF "x". Ref. fornecedor e código da variante NÃO entram
+ * (podem repetir de verdade entre artigos diferentes — Ruling R5).
  * O mesmo identificador repetido DENTRO do mesmo item não conta.
  */
 export function duplicadosNaPlanilha(itens: Identificadores[]): Set<number> {
@@ -304,10 +310,6 @@ export function duplicadosNaPlanilha(itens: Identificadores[]): Set<number> {
     for (const s of it.skus ?? []) {
       const k = normIdent(s);
       if (k) marca(`sku:${k}`, i);
-    }
-    for (const v of it.variantes ?? []) {
-      const k = normIdent(v.codigoVariante);
-      if (k) marca(`codigo_variante:${k}`, i);
     }
   });
   const out = new Set<number>();

@@ -294,6 +294,35 @@ describe("variantes", () => {
   });
 });
 
+describe("código da variante no nível do item (R5)", () => {
+  it("único no cadastro casa o item", () => {
+    const ix = montarIndice([
+      { id: "A", rotulo: "A", nome: "A", variantes: [{ codigoVariante: "U1" }, { codigoVariante: "U1" }] },
+      { id: "B", rotulo: "B", nome: "B", variantes: [{ codigoVariante: "U2" }] },
+    ]);
+    const r = identificar({ variantes: [{ codigoVariante: "u1" }] }, ix, { fuzzy: false });
+    expect(r.estado).toBe("existe");
+    expect(r.candidatos).toEqual([{ id: "A", porQuais: ["codigo_variante"] }]);
+  });
+
+  it("repetido em 2 itens do cadastro NÃO casa nem gera conflito", () => {
+    const ix = montarIndice([
+      { id: "A", rotulo: "A", nome: "A", variantes: [{ codigoVariante: "01" }] },
+      { id: "B", rotulo: "B", nome: "B", variantes: [{ codigoVariante: "01" }] },
+    ]);
+    expect(identificar({ variantes: [{ codigoVariante: "01" }] }, ix, { fuzzy: false }).estado).toBe("novo");
+  });
+
+  it("repetido no cadastro mas o nome identifica: existe só pelo nome", () => {
+    const ix = montarIndice([
+      { id: "A", rotulo: "A", nome: "A", variantes: [{ codigoVariante: "01" }] },
+      { id: "B", rotulo: "B", nome: "B", variantes: [{ codigoVariante: "01" }] },
+    ]);
+    const r = identificar({ nome: "A", variantes: [{ codigoVariante: "01" }] }, ix, { fuzzy: false });
+    expect(r.candidatos).toEqual([{ id: "A", porQuais: ["nome"] }]);
+  });
+});
+
 describe("duplicadosNaPlanilha", () => {
   it("SKU repetido em 2 itens", () => {
     const s = duplicadosNaPlanilha([{ skus: ["A-1"] }, { skus: ["B-1"] }, { skus: ["a-1 "] }]);
@@ -308,16 +337,16 @@ describe("duplicadosNaPlanilha", () => {
     expect([...duplicadosNaPlanilha([{ codigo: "ZIP-1" }, { nome: "x" }, { codigo: "zip-1" }])].sort()).toEqual([0, 2]);
   });
 
-  it("código de variante repetido entre itens diferentes", () => {
+  it("código de variante repetido entre itens da planilha NÃO é duplicado (R5)", () => {
     const s = duplicadosNaPlanilha([
       { variantes: [{ codigoVariante: "V1" }] },
       { variantes: [{ codigoVariante: "V2" }, { codigoVariante: "v1" }] },
     ]);
-    expect([...s].sort()).toEqual([0, 1]);
+    expect(s.size).toBe(0);
   });
 
   it("mesmo identificador repetido DENTRO do mesmo item não conta", () => {
-    expect(duplicadosNaPlanilha([{ skus: ["A", "a"], variantes: [{ codigoVariante: "V" }, { codigoVariante: "v" }] }]).size).toBe(0);
+    expect(duplicadosNaPlanilha([{ skus: ["A", "a"] }]).size).toBe(0);
   });
 
   it("vazios não duplicam; tipos diferentes não colidem (SKU 'x' × REF 'x')", () => {
