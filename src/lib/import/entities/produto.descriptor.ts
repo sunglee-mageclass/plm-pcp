@@ -105,6 +105,17 @@ export const produtoDescriptor: EntityImportDescriptor = {
     { key: "composicao", header: "Composição" },
     { key: "grade", header: "Grade", hint: 'proporção "tam:peso" (ex.: P:1, M:2, G:1); vazio p/ acessório' },
     { key: "qtd_total", header: "Qtd total", hint: "quantidade total do produto" },
+    // preço/dimensões/SEO do produto (todos OPCIONAIS — vazio NÃO apaga; o servidor mantém o que já está gravado)
+    { key: "preco_varejo", header: "Preço de venda", hint: "opcional — preço de venda do produto; na revenda/importado vira preço FIXO (varejo)", exemplo: "199,90" },
+    { key: "preco_atacado", header: "Preço de atacado", hint: "opcional — na revenda/importado vira preço FIXO (atacado)" },
+    { key: "preco_anterior", header: "Preço anterior", hint: "opcional — preço anterior (\"de\") do produto" },
+    // ⚠️ "Peso (kg)" (abaixo, IMPORTADO) já é o peso unitário do frete; este é o peso do PRODUTO (card) → header e chave distintos.
+    { key: "modelo_peso_kg", header: "Peso do produto (kg)", hint: "opcional — peso do produto em kg (não é o peso da cor na grade)" },
+    { key: "comprimento_cm", header: "Comprimento (cm)", hint: "opcional" },
+    { key: "largura_cm", header: "Largura (cm)", hint: "opcional" },
+    { key: "altura_cm", header: "Altura (cm)", hint: "opcional" },
+    { key: "titulo_pagina", header: "Título para a página", hint: "opcional — título do produto na página/e-commerce" },
+    { key: "descricao_produto", header: "Descrição", hint: "opcional — descrição do produto" },
     // variante (1 linha por cor)
     { key: "cor_base", header: "Cor base", hint: "cor base (deve existir)", exemplo: "Azul" },
     { key: "cor_apelido", header: "Cor apelido", hint: "opcional (pertence à cor base)" },
@@ -266,6 +277,25 @@ export const produtoDescriptor: EntityImportDescriptor = {
       // "Tamanho em": acessório = grade UN (sem tamanho), então omite (null); demais = letra/numero (default letra)
       tamanho_tipo,
     };
+    // preço/dimensões/título/descrição: só entram no cabeçalho quando PREENCHIDOS (vazio = ausente = o servidor mantém; nunca apaga).
+    // Números ficam `number` (JSON serializa com PONTO decimal — o banco não converte vírgula); texto não-numérico vira aviso e é ignorado.
+    const camposNumericos: [string, string, string][] = [
+      ["preco_varejo", "Preço de venda", "preco_varejo"], ["preco_atacado", "Preço de atacado", "preco_atacado"],
+      ["preco_anterior", "Preço anterior", "preco_anterior"], ["modelo_peso_kg", "Peso do produto (kg)", "modelo_peso_kg"],
+      ["comprimento_cm", "Comprimento (cm)", "comprimento_cm"], ["largura_cm", "Largura (cm)", "largura_cm"], ["altura_cm", "Altura (cm)", "altura_cm"],
+    ];
+    for (const [key, rotulo, campo] of camposNumericos) {
+      const txt = (row[key] ?? "").trim();
+      if (!txt) continue;
+      const n = parseNum(txt);
+      if (n === null) { problemas.push({ nivel: "aviso", campo, mensagem: `${rotulo} "${txt}" não é um número — ignorado.` }); continue; }
+      if (n < 0) { problemas.push({ nivel: "aviso", campo, mensagem: `${rotulo} "${txt}" é negativo — ignorado.` }); continue; }
+      cabecalho[key] = n;
+    }
+    for (const key of ["titulo_pagina", "descricao_produto"]) {
+      const txt = (row[key] ?? "").trim();
+      if (txt) cabecalho[key] = txt;
+    }
     if (tipo === "revenda") {
       cabecalho.valor_unitario = parseNum(row.valor_unitario);
       cabecalho.desconto_pct = parseNum(row.desconto_pct);

@@ -455,3 +455,92 @@ describe("fluxo foto por variante chega à rpc", () => {
     expect(capturado?.[1]).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Fase B (Task 2): planilha do EXPORTAR no fluxo de leitura (detector + adaptador → pipeline do descritor de PRODUTO)
+// ---------------------------------------------------------------------------
+import { lerPlanilha, linhasDoDescritor, AVISO_PLANILHA_EXPORT } from "@/lib/import/leitura-planilha";
+import { DESCRIPTORS } from "@/lib/import/registry";
+
+describe("leitura por formato — planilha do Exportar", () => {
+  const mapsExp: LookupMaps = {
+    grupos: new Map([["roupas", "grp-roupas"]]), categorias: new Map([["camisa", "cat-camisa"]]),
+    cores: new Map([["azul", "cor-azul"], ["branco", "cor-branco"]]), apelidos: new Map(), fornecedores: new Map(), representantes: new Map(),
+    sub1: new Map(), sub2: new Map(), colecoes: new Map(), linhas: new Map(), categorias_tecido: new Map(), materiais_aviamento: new Map(),
+    tamanhos: new Map(),
+  };
+  const CAB = ["Nome", "REF / SKU", "Origem", "Preço de venda", "Preço de atacado", "Peso", "Comprimento", "Título para a página", "Descrição", "Preço de custo", "Cor base", "Grupo", "Categoria"];
+  const PAI = ["Camisa Social", "PRVE00000012", "revenda", "199.9", "120", "0.3", "30", "Camisa | Loja", "Camisa de algodão", "60", "", "Roupas", "Camisa"];
+  const COR1 = ["Camisa Social", "PRVE00000012-AZ", "revenda", "199.9", "120", "0.3", "30", "Camisa | Loja", "Camisa de algodão", "60", "Azul", "Roupas", "Camisa"];
+  const COR2 = ["Camisa Social", "PRVE00000012-BR", "revenda", "199.9", "120", "0.3", "30", "Camisa | Loja", "Camisa de algodão", "60", "Branco", "Roupas", "Camisa"];
+  const INTERNO = ["Vestido", "VEST0001", "interno", "300", "", "", "", "", "", "", "", "Roupas", "Camisa"];
+  const wbExport = () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([CAB, PAI, COR1, COR2, INTERNO]), "Até cor");
+    return lerWorkbook(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
+  };
+  const produtoDesc = DESCRIPTORS.find((d) => d.entidade === "produto")!;
+
+  it("Export: detecta o formato, injeta as linhas no pipeline do PRODUTO e os outros tipos ficam vazios", () => {
+    const wb = wbExport();
+    const leitura = lerPlanilha(wb);
+    expect(leitura.formato).toBe("export");
+    expect(AVISO_PLANILHA_EXPORT).toMatch(/Exportar/);
+    for (const d of DESCRIPTORS) {
+      const r = linhasDoDescritor(leitura, wb, d);
+      if (d.entidade === "produto") { expect(r.encontrada).toBe(true); expect(r.linhas).toHaveLength(2); }
+      else { expect(r.encontrada).toBe(false); expect(r.linhas).toEqual([]); }
+    }
+    expect(leitura.adaptacao?.ignoradosInternos).toBe(1);
+  });
+
+  it("Export → agregar(produto): 1 entidade (2 cores) com preço/peso/dimensões/título/descrição no cabeçalho; custo fica só-leitura", () => {
+    const wb = wbExport();
+    const { linhas } = linhasDoDescritor(lerPlanilha(wb), wb, produtoDesc);
+    const ag = agregar(produtoDesc, linhas, mapsExp);
+    expect(ag.entidades).toHaveLength(1);
+    const e = ag.entidades[0] as EntidadeAgregada;
+    expect(e.variantes.map((v) => v.cor_id)).toEqual(["cor-azul", "cor-branco"]);
+    expect(e.cabecalho).toMatchObject({
+      tipo: "revenda", nome: "Camisa Social", preco_varejo: 199.9, preco_atacado: 120, modelo_peso_kg: 0.3, comprimento_cm: 30,
+      titulo_pagina: "Camisa | Loja", descricao_produto: "Camisa de algodão",
+    });
+    expect(e.cabecalho).not.toHaveProperty("preco_anterior"); // coluna ausente no arquivo = não enviada
+    expect(e.cabecalho).not.toHaveProperty("preco_custo");
+    expect(linhas[0]._exportSoLeitura).toMatchObject({ "Preço de custo": "60" });
+  });
+
+  it("template: fluxo de sempre (parseAba por aba), formato 'template', sem adaptação", () => {
+    const wb = gerarTemplateWorkbook([produtoDescriptor]);
+    const ws = wb.Sheets["Produto"];
+    const linha = produtoDescriptor.colunas.map((c) =>
+      c.key === "tipo" ? "Revenda" : c.key === "nome" ? "Camisa" : c.key === "preco_varejo" ? "99,90" : c.key === "grupo" ? "Roupas" : c.key === "categoria" ? "Camisa" : "");
+    XLSX.utils.sheet_add_aoa(ws, [linha], { origin: -1 });
+    const wb2 = lerWorkbook(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
+    const leitura = lerPlanilha(wb2);
+    expect(leitura.formato).toBe("template");
+    expect(leitura.adaptacao).toBeNull();
+    const r = linhasDoDescritor(leitura, wb2, produtoDescriptor);
+    expect(r.linhas).toHaveLength(1);
+    expect(r.linhas[0].preco_varejo).toBe("99,90");
+    expect(r.linhas[0]).not.toHaveProperty("_exportSoLeitura");
+    // o modelo baixável traz as colunas novas (header com exemplo/hint)
+    const hdr = XLSX.utils.sheet_to_json<string[]>(wb.Sheets["Produto"], { header: 1 })[0] as string[];
+    expect(hdr).toEqual(expect.arrayContaining(["Preço de venda", "Preço de atacado", "Preço anterior", "Peso do produto (kg)", "Comprimento (cm)", "Largura (cm)", "Altura (cm)", "Título para a página", "Descrição"]));
+  });
+
+  it("CSV de 1 nível do Export (';', CRLF, BOM UTF-8) é lido por XLSX.read e reconhecido como Export (basta aceitar .csv no input)", () => {
+    const txt = "﻿" + [
+      "Nome;REF / SKU;Origem;Preço de venda;Título para a página;Grupo;Categoria",
+      "Camisa Social;PRVE00000012;revenda;199,9;Camisa | Loja;Roupas;Camisa",
+      "Bolsa;PRIM00000044;importado;50;Bolsa | Loja;Roupas;Camisa",
+    ].join("\r\n");
+    const wb = lerWorkbook(new TextEncoder().encode(txt).buffer as ArrayBuffer);
+    const leitura = lerPlanilha(wb);
+    expect(leitura.formato).toBe("export");
+    const { linhas } = linhasDoDescritor(leitura, wb, produtoDesc);
+    expect(linhas.map((l) => `${l.tipo}|${l.nome}|${l.ref}|${l.preco_varejo}`)).toEqual([
+      "revenda|Camisa Social|PRVE00000012|199,9", "importado|Bolsa|PRIM00000044|50",
+    ]);
+  });
+});

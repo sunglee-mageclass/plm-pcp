@@ -93,19 +93,18 @@ describe("adaptarExportProduto — aba 'Até cor'", () => {
     expect(b.material_aviamento).toBe("Metal");
     expect(b.categoria_tecido).toBe("");
   });
-  it("não grava: preços, dimensões, título, custo, fluxo, shooting → só em _exportSoLeitura (por rótulo do arquivo)", () => {
-    const ro = soLeituraDaLinha(linhas[0]);
-    expect(ro).toMatchObject({
-      "Preço de venda": "199.9", "Preço de atacado": "120", "Preço anterior": "249.9", "Preço de custo": "60", "Peso": "0.3",
-      "Comprimento": "30", "Título para a página": "Camisa Social | Loja", "Etapa (kanban)": "Aprovado", "Status CQ": "Confirmado",
-      "Shooting": "Sim",
+  it("grava: preços, dimensões, título e descrição viram colunas do descritor; custo/fluxo/shooting seguem só-leitura (por rótulo)", () => {
+    expect(linhas[0]).toMatchObject({
+      preco_varejo: "199.9", preco_atacado: "120", preco_anterior: "249.9", modelo_peso_kg: "0.3", comprimento_cm: "30",
+      titulo_pagina: "Camisa Social | Loja",
     });
+    const ro = soLeituraDaLinha(linhas[0]);
+    expect(ro).toMatchObject({ "Preço de custo": "60", "Etapa (kanban)": "Aprovado", "Status CQ": "Confirmado", "Shooting": "Sim" });
+    // o que grava não duplica em só-leitura
+    for (const r of ["Preço de venda", "Preço de atacado", "Preço anterior", "Peso", "Comprimento", "Título para a página", "Nome", "Grupo"]) expect(ro).not.toHaveProperty(r);
     // o "Peso" do Export (peso do produto) NÃO pode cair no `peso` do descritor (peso da cor na grade)
     expect(linhas[0]).not.toHaveProperty("peso");
     expect(linhas[0]).not.toHaveProperty("preco_venda");
-    // o que é gravável não duplica em só-leitura
-    expect(ro).not.toHaveProperty("Nome");
-    expect(ro).not.toHaveProperty("Grupo");
   });
   it("Grade (texto) fica vazia/ausente; __linha = linha da planilha da cor", () => {
     for (const l of linhas) expect(l.grade ?? "").toBe("");
@@ -144,9 +143,10 @@ describe("adaptarExportProduto — aba 'SKU' (nível 1: 1 linha por produto)", (
     ]);
     expect(adaptarExportProdutoDetalhado(f).aba).toBe("SKU");
   });
-  it("Grade vazia e derivados em só-leitura", () => {
+  it("Grade vazia; preço mapeado; custo em só-leitura", () => {
     expect(linhas[0].grade ?? "").toBe("");
-    expect(soLeituraDaLinha(linhas[0])["Preço de venda"]).toBe("199.9");
+    expect(linhas[0].preco_varejo).toBe("199.9");
+    expect(soLeituraDaLinha(linhas[0])["Preço de custo"]).toBe("60");
   });
   it("se vier cor×tamanho na aba (cor repetida por tamanho), deduplica por cor base + apelido", () => {
     const campos = ["nome", "ref_sku", "origem", "cor_base", "cor_apelido", "tamanho", "grupo", "categoria"];
@@ -246,7 +246,9 @@ describe("MAPA_EXPORT — anti-drift", () => {
       "Nome": "nome", "REF / SKU": "ref", "Origem": "tipo", "Grupo": "grupo", "Categoria": "categoria", "Subcategoria 1": "subcategoria1",
       "Subcategoria 2": "subcategoria2", "Coleção": "colecao", "Subcoleção": "subcolecao", "Linha": "linha", "NCM": "ncm", "Keywords": "keywords",
       "Categoria do Tecido Principal": "categoria_tecido", "Cor base": "cor_base", "Cor apelido": "cor_apelido",
-      "Peso": null, "Preço de venda": null, "Etapa (kanban)": null, "Serviços": null, "Custo previsto (peça)": null,
+      "Peso": "modelo_peso_kg", "Preço de venda": "preco_varejo", "Preço de atacado": "preco_atacado", "Preço anterior": "preco_anterior",
+      "Comprimento": "comprimento_cm", "Largura": "largura_cm", "Altura": "altura_cm", "Título para a página": "titulo_pagina", "Descrição": "descricao_produto",
+      "Preço de custo": null, "Etapa (kanban)": null, "Serviços": null, "Custo previsto (peça)": null,
     });
   });
   it("COLUNAS_EXPORT_SO_LEITURA = exatamente os rótulos mapeados a null", () => {

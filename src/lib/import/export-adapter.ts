@@ -18,7 +18,7 @@
 //   também NÃO viram "Grade"; vão para `_exportSoLeitura`.
 //   • "Origem" = revenda | importado | interno. Interno é DESCARTADO (o Export de modelo interno não entra nesta fase).
 //
-// NÃO-GRAVA: tudo o que o descritor não tem coluna (preços, dimensões, título/descrição, custo, fluxo, SKU, serviços, shooting, tecido, grade)
+// NÃO-GRAVA: tudo o que o descritor não tem coluna (preço de custo, metatag, custo, fluxo, SKU, serviços, shooting, tecido, grade)
 // vai em `RawRow._exportSoLeitura` (rótulo do arquivo → texto) p/ a comparação antes→depois marcar "não alterável".
 
 import { normalizeCat } from "@/lib/fornecedor-categoria";
@@ -34,18 +34,19 @@ import type { RawRow } from "./types";
  *  • "Origem"→`tipo`: interno é descartado antes (nunca chega ao descritor).
  *  • "Categoria do Tecido Principal"→`categoria_tecido`; em produto de grupo ACESSÓRIO o valor é o Material do aviamento
  *    (invariante 14, `_integracao_extras`) e vai para `material_aviamento`.
- *  • Preços, Peso/dimensões, Título, Descrição e Metatag NÃO têm coluna no descritor (preço de revenda/importado deriva do
- *    markup/valor unitário; o "Peso" do descritor é o peso da COR na grade, outra coisa) → só-leitura.
+ *  • Preço de venda/atacado/anterior, Peso, Comprimento/Largura/Altura, Título e Descrição GRAVAM (Fase B, Task 0/2b: colunas do
+ *    descritor, vão no `_cabecalho`). O "Peso" do Export é o do PRODUTO (`modelo_peso_kg`), outra coisa que o "Peso" da COR na
+ *    grade (`peso`). Preço de custo, Metatag, custo, fluxo, serviços, shooting, tecido e grade seguem só-leitura.
  */
 export const MAPA_EXPORT: Readonly<Record<string, string | null>> = {
   // identidade
   "Nome": "nome",
   "REF / SKU": "ref",
   "Origem": "tipo",
-  // preço — sem coluna no descritor
-  "Preço de venda": null,
-  "Preço de atacado": null,
-  "Preço anterior": null,
+  // preço — gravam (Fase B, Task 0/2b): no comprado venda/atacado viram preço FIXO; "Preço anterior" vai ao card
+  "Preço de venda": "preco_varejo",
+  "Preço de atacado": "preco_atacado",
+  "Preço anterior": "preco_anterior",
   "Preço de custo": null,
   // cor
   "Cor base": "cor_base",
@@ -63,12 +64,12 @@ export const MAPA_EXPORT: Readonly<Record<string, string | null>> = {
   "Linha": "linha",
   // resto
   "NCM": "ncm",
-  "Peso": null,
-  "Comprimento": null,
-  "Largura": null,
-  "Altura": null,
-  "Título para a página": null,
-  "Descrição": null,
+  "Peso": "modelo_peso_kg", // peso do PRODUTO/card (kg) — NÃO é o "Peso" da COR na grade do descritor (chave `peso`)
+  "Comprimento": "comprimento_cm",
+  "Largura": "largura_cm",
+  "Altura": "altura_cm",
+  "Título para a página": "titulo_pagina",
+  "Descrição": "descricao_produto",
   "Keywords": "keywords",
   "Metatag Description": null,
   // serviços

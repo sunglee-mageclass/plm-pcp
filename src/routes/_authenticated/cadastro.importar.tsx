@@ -24,7 +24,8 @@ import { alvosDeFoto, casarFotos } from "@/lib/import/foto-match";
 import { DESCRIPTORS } from "@/lib/import/registry";
 import { descritoresDaLoja, entidadeOferecida, moduloQueFalta } from "@/lib/import/oferta";
 import { useTenantModules } from "@/hooks/useTenantModules";
-import { lerWorkbook, parseAba } from "@/lib/import/parse";
+import { lerWorkbook } from "@/lib/import/parse";
+import { AVISO_PLANILHA_EXPORT, lerPlanilha, linhasDoDescritor } from "@/lib/import/leitura-planilha";
 import { carregarLookups, carregarOpcoes, type OpcoesLookup } from "@/lib/import/lookup";
 import { agregar, type AgregadoResult } from "@/lib/import/aggregate";
 import { baixarTemplate, baixarAbasXlsx } from "@/lib/import/template";
@@ -75,6 +76,8 @@ function ImportarDadosPage() {
   // não importados ("Módulo desligado na loja").
   const [tiposIgnorados, setTiposIgnorados] = useState<EntradaTipoIgnorado[]>([]);
   const [progresso, setProgresso] = useState<{ entidade: string; feito: number; total: number } | null>(null);
+  // planilha baixada do Exportar (Fase B): aviso discreto + avisos do adaptador (internos ignorados, colunas desconhecidas…)
+  const [avisosExport, setAvisosExport] = useState<string[] | null>(null);
 
   const xlsxRef = useRef<HTMLInputElement>(null);
   const imgRef = useRef<HTMLInputElement>(null);
@@ -92,6 +95,7 @@ function ImportarDadosPage() {
     setFotos([]);
     setRelatorios(null);
     setTiposIgnorados([]);
+    setAvisosExport(null);
     setProgresso(null);
     if (xlsxRef.current) xlsxRef.current.value = "";
     if (imgRef.current) imgRef.current.value = "";
@@ -120,6 +124,8 @@ function ImportarDadosPage() {
     try {
       const buf = await file.arrayBuffer();
       const wb = lerWorkbook(buf);
+      // Fase B: planilha do Exportar (abas SKU/Até cor) × template (Produto/Modelo/…). Export = só produtos, via adaptador.
+      const leitura = lerPlanilha(wb);
 
       const novos: Record<string, EstadoTipo> = {};
       const semLinhas: string[] = []; // abas presentes mas vazias (só exemplos/em branco)
@@ -128,7 +134,7 @@ function ImportarDadosPage() {
       for (const base of DESCRIPTORS) {
         const oferecida = entidadeOferecida(base.entidade, modules);
         const desc = oferecida ? descDaLoja(base.entidade)! : base;
-        const parsed = parseAba(wb, desc.sheetName, desc.colunas, "nome");
+        const parsed = linhasDoDescritor(leitura, wb, desc);
         if (!oferecida) {
           if (parsed.encontrada && parsed.linhas.length > 0) {
             foraDaLoja.push(`${desc.label} (precisa do módulo ${moduloQueFalta(desc.entidade)})`);
@@ -153,12 +159,15 @@ function ImportarDadosPage() {
 
       const tipos = Object.keys(novos);
       if (tipos.length === 0) {
-        toast.error("Nenhuma aba com dados encontrada. Baixe o modelo, preencha e importe.");
+        toast.error(leitura.formato === "export"
+          ? `Nenhum produto a atualizar na planilha do Exportar.${leitura.adaptacao?.avisos.length ? ` ${leitura.adaptacao.avisos.join(" ")}` : ""}`
+          : "Nenhuma aba com dados encontrada. Baixe o modelo, preencha e importe.");
         if (foraDaLoja.length > 0) toast.info(`Aba ignorada — módulo não ligado nesta loja: ${foraDaLoja.join("; ")}.`);
         setFase("vazio");
         return;
       }
       setPorTipo(novos);
+      setAvisosExport(leitura.formato === "export" ? (leitura.adaptacao?.avisos ?? []) : null);
       setTiposIgnorados(ignorados);
       setAbaAtiva(descritores.find((d) => novos[d.entidade])?.entidade ?? tipos[0]);
       setRelatorios(null);
@@ -341,7 +350,7 @@ function ImportarDadosPage() {
         <Button variant="outline" onClick={onBaixarModelo}>
           <Download className="h-4 w-4 mr-2" /> Baixar Modelo
         </Button>
-        <input ref={xlsxRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={onXlsx} />
+        <input ref={xlsxRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={onXlsx} />
         <Button onClick={() => xlsxRef.current?.click()} disabled={readOnly || fase === "analisando" || fase === "importando"}>
           <Upload className="h-4 w-4 mr-2" /> Importar planilha
         </Button>
@@ -371,6 +380,13 @@ function ImportarDadosPage() {
         )}
 
         {(fase === "analisado" || fase === "importando") && tiposAtivos.length > 0 && (
+          <>
+          {avisosExport && (
+            <div className="mb-3 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground" data-testid="aviso-planilha-export">
+              <p className="font-medium text-foreground">{AVISO_PLANILHA_EXPORT}</p>
+              {avisosExport.map((a, i) => <p key={i}>{a}</p>)}
+            </div>
+          )}
           <Tabs value={abaAtiva} onValueChange={setAbaAtiva}>
             <TabsList>
               {tiposAtivos.map((t) => {
@@ -411,6 +427,7 @@ function ImportarDadosPage() {
               </div>
             )}
           </Tabs>
+          </>
         )}
 
         {fase === "concluido" && relatorios && (
