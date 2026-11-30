@@ -328,6 +328,11 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   `datlocprovider` do banco (o anti-drift do nome foi provado contra o ICU; em libc NBSP/sigma podem diferir — só exibição). **Volta LIFO:**
   SITE → `20261218110000_down` (tecido; ANTES do `20261210110000_down`, sem guarda criaria overload ambíguo) → `20261218100000_down`, ambos ANTES dos
   `_down` das keywords `20261217*`; nenhum dado gravado volta sozinho.
+  **Fase B (dez/2026; migration `20261219100000_importar_campos_produto_modelo`, md5 produto f9519d83/modelo 11f11d74, `_down` antes do `20261218100000_down`):** a tela
+  aceita a planilha do Exportar (`detectarFormato` + `export-adapter.ts`; só produtos, interno descartado), casa por REF e a importação de produto/modelo passou a
+  gravar preço (comprado = preço FIXO, nunca `modelos.preco_venda` direto)/preço anterior/peso/dimensões/título/descrição; vazio NÃO apaga. Comparação antes→depois
+  (`comparar.ts`, "Ver comparação" na análise; custo/fluxo/grade = "Não alterável"): `cabecalhoParaEnvio` só envia o que difere do EFETIVO — título/preço anterior/keywords
+  herdados que o Export traz resolvidos NÃO viram literal (reimportar sem editar não muda nada nem sobe o `rev`). Testes: `tests/integration/importar-fase-b-e2e.test.ts`.
 - **criacao**: **plan-tecido** (Plan. Tecido — planejamento de TECIDO por coleção, acima de Plan. Produto;
   ver [[project_plan_tecido]] e docs/mapeamento §2C. NÃO mesclado — branch `feature/plan-tecido-a1`;
   ganhou o dialog **"Distribuir por loja"** por produto, set/2026 — ver seção "Sheet unificado do

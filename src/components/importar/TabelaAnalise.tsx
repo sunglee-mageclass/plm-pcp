@@ -108,7 +108,8 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, onPatch
             // comparação antes→depois: só item que casa (decisão com alvo) e cujo tipo compara; senão null (sem controle de expandir).
             const diff = diffDaEntidade(ent, descriptor);
             const aberta = diff != null && abertas.has(ent.chave);
-            const idComparacao = `comparacao-${ent.chave}`;
+            // chave = normalizeCat (minúsculo COM espaços/acento): id HTML válido não tem espaço → sanitiza p/ o aria-controls casar.
+            const idComparacao = `comparacao-${ent.chave.replace(/[^a-z0-9_-]+/gi, "-")}`;
             return Array.from({ length: nLinhas }).map((_, i) => {
               const first = i === 0;
               const v = (ent.variantes[i] ?? null) as Record<string, unknown> | null;

@@ -123,13 +123,19 @@ describe("TabelaAnalise — expandir a comparação do item que casa", () => {
     const b = botao(el)!;
     expect(b).not.toBeNull();
     expect(b.getAttribute("aria-expanded")).toBe("false");
-    expect(b.getAttribute("aria-controls")).toBe(`comparacao-${e.chave}`);
+    // fechado: nada a controlar (o elemento nem existe) → sem aria-controls.
+    expect(b.getAttribute("aria-controls")).toBeNull();
+    // id HTML válido: a chave é normalizeCat (minúsculo COM espaços) e o id sai sem espaço.
+    const idEsperado = `comparacao-${e.chave.replace(/[^a-z0-9_-]+/gi, "-")}`;
+    expect(idEsperado).not.toMatch(/\s/);
     expect(el.querySelector("[data-comparacao]")).toBeNull();
 
     clicar(b);
     expect(botao(el)!.getAttribute("aria-expanded")).toBe("true");
     const comp = el.querySelector("[data-comparacao]")!;
-    expect(comp.id).toBe(`comparacao-${e.chave}`);
+    expect(comp.id).toBe(idEsperado);
+    expect(botao(el)!.getAttribute("aria-controls")).toBe(idEsperado);
+    expect(el.querySelector(`#${CSS.escape(idEsperado)}`)).toBe(comp);
     const preco = comp.querySelector('[data-campo="preco_varejo"]')!;
     expect(preco.querySelector("[data-de]")!.textContent).toBe("150,00");
     expect(preco.querySelector("[data-para]")!.textContent).toBe("199,90");

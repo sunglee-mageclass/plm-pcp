@@ -53,7 +53,7 @@ export function IdentificacaoCelula({ ent, descriptor, onPatch, comparacao }: Pr
           type="button"
           className="inline-flex items-center gap-1 self-start rounded-md text-[11px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-expanded={comparacao.aberto}
-          aria-controls={comparacao.controla}
+          aria-controls={comparacao.aberto ? comparacao.controla : undefined}
           data-expandir-comparacao
           onClick={comparacao.onToggle}
         >
