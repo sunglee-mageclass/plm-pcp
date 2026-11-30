@@ -1,7 +1,9 @@
 # Importar — Fase B: reimportar a planilha do Exportar + comparação antes→depois — Design
 
 **Data:** 27/nov/2026 · **Tela:** Cadastro › Importar Dados · **Branch:** worktree `exportar-editavel` (feature/plan-tecido-a1, pós 45º deploy)
-**Tipo:** arquitetural, risco MÉDIO (novo parser de formato + diff na tela; usa as RPCs e o motor já no ar). Fase B da série. A Fase C (Shooting/Tecido 1 na importação) vem depois.
+**Tipo:** arquitetural, risco MÉDIO (novo parser de formato + diff na tela + **1 migration** que amplia as RPCs de importação a gravar preço/dimensões/título/descrição/preço anterior). Fase B da série. A Fase C (Shooting/Tecido 1 na importação) vem depois.
+
+> ⚠️ **Mudança de escopo (30/nov, decisão do dono):** descobriu-se que a importação de PRODUTO hoje NÃO grava preço/dimensões/título/descrição (o descritor/RPC não têm esses campos) — pela planilha do Export eles cairiam todos em "não alterável", esvaziando a ida-e-volta. Decisão: **ampliar a importação** para esses campos. Vira front + 1 migration.
 
 ## 1. Problema
 Hoje Importar e Exportar têm formatos disjuntos (abas "Produto/Modelo" × "SKU/Até cor"; headers do `ColumnSpec` × rótulos de `CAMPOS_EXPORT`; "Origem"×"Tipo"; grade texto × colunas). Não dá para baixar a planilha do Export, editar no Excel e reimportar. E, mesmo no template normal, quando um item "já existe" a tela oferece complementar mas NÃO mostra campo a campo o que vai mudar. O dono quer: enviar a planilha inteira; todo item identificado como duplicata/atualização é avisado com a **comparação antes→depois na tela**, antes de gravar.
@@ -41,8 +43,13 @@ Hoje Importar e Exportar têm formatos disjuntos (abas "Produto/Modelo" × "SKU/
 - A grade do Export (colunas `gplan__<tam>`/`greal__<tam>`, ou linhas de tamanho no nível SKU) **não é gravada** nesta fase (fica em "não alterável"); a Visão Geral continua sendo o lugar de editar grade. (Reconstruir "Grade" texto e gravar é possível, mas o dono deixou a grade de fora do escopo da reimportação por produto — Fase C/futuro reavalia.)
 - Modelo interno e cadastros (tecido/aviamento/insumo) não entram na reimportação do Export (o Export é de produto). Se a pessoa reimporta um Export numa loja, só a aba de produto é aproveitada.
 
-### 4.5 Servidor
-- Nenhuma migration nova: usa `importar_produto_linha` (`_alvo_id` = o produto casado por REF; complementar). A decisão padrão para item que casa continua `complementar` (mostra o diff; a pessoa confirma / "não é o mesmo" / "não importar"). Linha sem produto correspondente = `novo` (como hoje) — mas a pessoa vê que é novo e decide; o dono NÃO pediu para proibir criar na reimportação (ela envia tudo).
+### 4.5 Servidor — ampliar as RPCs de importação (1 migration)
+As RPCs passam a aceitar e gravar os campos de catálogo de `modelos` (hoje faltam). Destino e trava (mapa confirmado):
+- **Dimensões** (`peso_kg`/`comprimento_cm`/`largura_cm`/`altura_cm`), **título** (`titulo_pagina`), **descrição** (`descricao_produto`), **preço anterior** (`preco_anterior`), **NCM** (`ncm`, produto já grava): UPDATE direto em `modelos`. Travas: CHECK ≥0 (dimensões) e a **trava da Integração** (produto integrável/integrado com o campo marcado → `42501 integracao_travado: <campo>`, recusa a linha). `preco_anterior` exige a seção `criacao_planejamento:preco_venda` (gate S5) — sem ela, `42501`, linha recusada com aviso. Vazio NÃO apaga (regra "chave ausente/vazia = mantém", como keywords/NCM).
+- **Preço de venda/atacado INTERNO** (modelo): `importar_modelo_linha` já grava `preco_venda`/`preco_atacado` (INSERT sem gate; UPDATE/complementar passa pelo `fn_modelo_preco_venda_gate` — sem a permissão, `42501`, linha recusada).
+- **Preço de venda/atacado do COMPRADO** (revenda/importado): NÃO gravar `modelos.preco_venda` direto (é derivado → `42501 preco_comprado_derivado`). A importação grava **preço FIXO no produto** (`produtos_acabados/importados.preco_varejo_fixo`/`preco_atacado_fixo`) e deixa o recompute (`_pa_recomputar_precos_modelo`/`_imp_...`, que liga a GUC `app.preco_comprado_sistema`) gravar o card — MESMO caminho de `salvar_precos_fixo_produto_*`. Vazio = não mexe (não zera o fixo). Exige a permissão de preço (gate das RPCs de preço fixo) — sem ela, recusa a linha. (Markup fica fora: a planilha do Export traz o preço final, não o markup.)
+- Decisão padrão para item que casa continua `complementar` (com o diff antes→depois; a pessoa confirma / "não é o mesmo" / "não importar"). Linha sem produto correspondente = `novo` (a pessoa vê e decide; o dono envia tudo).
+- Molde do comportamento de trava por item = `exportar_salvar_produtos` (grava os 18 campos de `modelos` por UPDATE direto, DEFINER, relato parcial capturando 42501/P0001). A ampliação das RPCs de importação segue o mesmo idioma (guarda-por-md5, `_down`, ACL/portão `_seg_exige_pagina('importar')` preservados).
 
 ## 5. Fora de escopo
 - Gravar grade/shooting pela reimportação (grade = Visão Geral; shooting = Fase C).
@@ -53,4 +60,4 @@ Hoje Importar e Exportar têm formatos disjuntos (abas "Produto/Modelo" × "SKU/
 - Unit: `detectarFormato` (template × export × ambíguo); `export-adapter` (rótulos→chaves, Origem→Tipo, REF desmembrada, SKU→1 linha por cor + Grade texto, derivados→só-leitura); `compararComAlvo` (só campos que mudam; nome nunca muda; complementar; não-alterável); render do expandir.
 - Integração (cópia): reimportar uma planilha gerada pelo próprio Export (produto revenda/importado) → casa por REF, diff certo, complementa sem apagar; item sem REF casa por nome/novo.
 - Prévia 5191: exportar produtos → editar no Excel → reimportar na tela Importar → ver a comparação por item → confirmar.
-- Deploy: SÓ FRONT (sem migration). Vai no próximo lote de site (ou sozinho) — banco já tem tudo (45º).
+- Deploy: **front + 1 migration** (banco ANTES do site; as RPCs ampliadas têm os campos novos em chaves opcionais do jsonb — site antigo não manda, segue funcionando). Vai no próximo lote.
