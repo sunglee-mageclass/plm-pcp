@@ -237,6 +237,7 @@ export function camposShootingParaEnviar(diff: readonly DiffShooting[]): Record<
 export function shootingImportDaEntidade(ent: EntidadeAgregada): ShootingPorCor {
   const out: ShootingPorCor = {};
   for (const l of ent.linhas && ent.linhas.length > 0 ? ent.linhas : [ent.raw]) {
+    if (!l) continue;
     for (const [k, v] of Object.entries(shootingImportDaLinha(l))) if (!(k in out)) out[k] = v;
   }
   return out;

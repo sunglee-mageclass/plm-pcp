@@ -16,6 +16,7 @@ const EMBEDS: Record<string, { fk: string; um?: boolean }> = {
   empresas: { fk: "empresa_id", um: true },
   produto_acabado_variantes: { fk: "produto_acabado_id" },
   produto_importado_variantes: { fk: "produto_importado_id" },
+  controle_qualidade: { fk: "cad_id" }, // Fase C: `lerShootingPorModelo` embute o CQ no `cad`
 };
 
 function dividirTopo(cols: string): string[] {

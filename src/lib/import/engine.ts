@@ -2,8 +2,10 @@
 //  0) decide o que fazer (`decisaoParaEnvio`): "Não importar" e pendência NÃO vão ao servidor (saem "pulado")
 //  1) sobe a foto (se houver, casada+confirmada no match visual) via uploadToBucket
 //  2) chama a RPC transacional do descritor (cabeçalho + variantes atômico), que leva o alvo/`_criar_novo` da decisão
+//  2b) (Fase C) shooting por cor = 2º canal, passo À PARTE: DEPOIS de o produto gravar, `shooting_definir` só do que mudou (ver
+//      `shooting-envio.ts`); sem CQ / falha = aviso no item (`avisoShooting`) — o produto segue gravado e as outras entidades também
 //  3) isola o erro POR ENTIDADE — uma falha não derruba as outras
-// Devolve o resultado POR ENTIDADE (`ImportReportItem`: chave, tipo, status, motivo, alvoId, variantesRecusadas) + os
+// Devolve o resultado POR ENTIDADE (`ImportReportItem`: chave, tipo, status, motivo, alvoId, variantesRecusadas, shootingCores, avisoShooting) + os
 // contadores. Contrato usado pela tela (relatório) e pela planilha dos itens que ficaram de fora (Task 6):
 //   gravado = criado | complementado | so_foto | inalterado   (inalterado = o servidor conferiu e nada mudou: é OK)
 //   de fora = pulado (Não importar, pendência, erro bloqueante, duplicata) | erro (a RPC recusou)
@@ -22,6 +24,7 @@ import type {
 import { ehDuplicata, gravaveis, temErroBloqueante, nomeEntidade } from "./aggregate";
 import { decisaoParaEnvio } from "./decisao";
 import { alvosDeFoto, type AlvoFoto } from "./foto-match";
+import { enviarShootingDaEntidade } from "./shooting-envio";
 
 // Foto confirmada pelo usuário no match visual: chave do ALVO (entidade ou variante) → File.
 export type FotosConfirmadas = Map<string, File>;
@@ -110,11 +113,18 @@ export async function importar(
       const alvoDecidido = e.decisao?.tipo === "complementar" ? e.decisao.alvoId : undefined;
       const alvoId = (typeof res === "string" ? undefined : res.alvoId) ?? alvoDecidido;
       const recusadas: VarianteRecusada[] | undefined = typeof res === "string" ? undefined : res.variantesRecusadas;
+      // 2b) shooting por cor (Fase C): passo à parte, nunca lança (falha vira aviso) e nunca muda o status do produto.
+      const env = decisaoParaEnvio(e, desc);
+      const dec = env.enviar ? env.decisao : undefined;
+      const alvoCadastro = dec?.tipo === "complementar" ? e.itensCitados?.find((i) => i.id === dec.alvoId) : undefined;
+      const sh = await enviarShootingDaEntidade(sb, e, alvoCadastro);
       itens.push({
         ...base(e),
         status: acao,
         ...(alvoId ? { alvoId } : {}),
         ...(recusadas && recusadas.length > 0 ? { variantesRecusadas: recusadas } : {}),
+        ...(sh?.cores !== undefined ? { shootingCores: sh.cores } : {}),
+        ...(sh?.aviso ? { avisoShooting: sh.aviso } : {}),
       });
       if (acao === "complementado") complementados++;
       else if (acao === "so_foto") soFoto++;

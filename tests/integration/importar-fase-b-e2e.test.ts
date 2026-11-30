@@ -268,4 +268,96 @@ describe.skipIf(!ehBancoLocal())("importar Fase B - ponta a ponta (Exportar -> r
       });
     });
   });
+
+  // ───────────── Fase C, Task 3: shooting por COR gravado pelo canal `shooting_definir` (2º canal do motor) ─────────────
+  /** Concede ao usuario do teste o portao de `shooting_definir` (editar `criacao_planejamento` OU `producao_lancamentos`). */
+  async function concedePlanejamento(c: Client): Promise<void> {
+    await semJwt(c, async () => {
+      await c.query(
+        `INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'criacao_planejamento', true, true)
+         ON CONFLICT DO NOTHING`,
+        [U, T],
+      );
+    });
+  }
+  /** O Export so emite a linha de COR (onde mora o shooting) quando a variante tem grade: semeia 1 tamanho com quantidade. */
+  const comGrade = async (c: Client, modelo: string, ordem: number) =>
+    semJwt(c, () => c.query("INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, $2, '{\"P\": 5}'::jsonb, 5)", [modelo, ordem]));
+  /** `importar_produto_linha` numera a 1a variante com ordem 0 (max+1 sobre -1), mas o cadastro normal (tela do produto) e o `shooting_definir`
+   *  (1..1000) usam ordem 1-based: leva o produto semeado ao estado normal antes de exercitar o canal de shooting. */
+  const ordemDaCor = async (c: Client, produto: string) => {
+    await semJwt(c, () => c.query("UPDATE public.produto_acabado_variantes SET ordem = ordem + 1 WHERE produto_acabado_id = $1 AND ordem = 0", [produto]));
+    return ordemDaCorBanco(c, produto);
+  };
+  const ordemDaCorBanco = async (c: Client, produto: string) =>
+    Number((await um<{ o: string }>(c, "SELECT ordem::text o FROM public.produto_acabado_variantes WHERE produto_acabado_id = $1 ORDER BY ordem LIMIT 1", [produto])).o);
+  const shootingDoModelo = (c: Client, modelo: string) =>
+    um<{ sv: Record<string, { foto?: boolean; data?: string | null }> | null; n: string }>(
+      c,
+      `SELECT (SELECT q.shooting_variantes FROM public.controle_qualidade q JOIN public.cad d ON d.id = q.cad_id WHERE d.modelo_id = $1 LIMIT 1) AS sv,
+              (SELECT count(*)::text FROM public.cad WHERE modelo_id = $1) AS n`,
+      [modelo],
+    );
+  const defineCalls = (ch: ChamadaPg[]) => ch.filter((x) => x.fn === "shooting_definir");
+
+  it("(d) Fase C: produto COM CQ - reimportar o Export com Shooting/Data grava `shooting_variantes` por cor (pela ordem do cadastro); depois, sem editar, NAO chama de novo", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      await concedePlanejamento(c);
+      const ordem = await ordemDaCor(c, fx.produto);
+      await comGrade(c, fx.modelo, ordem);
+      // o card ja tem CAD + CQ (seed como o fluxo real: CQ pendente, sem shooting)
+      await semJwt(c, async () => {
+        const cad = await id(c, "INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id", [T, fx.modelo]);
+        await c.query("INSERT INTO public.controle_qualidade (cad_id, tenant_id) VALUES ($1, $2)", [cad, T]);
+      });
+      expect((await shootingDoModelo(c, fx.modelo)).sv).toEqual({});
+
+      const base = await exportarMatriz(c);
+      const editada = editar(base, { shooting_status: "Sim", shooting_data: "05/12/2026" });
+      const chamadas: ChamadaPg[] = [];
+      const { sb, ent } = await analisar(c, editada, chamadas);
+      const rep = await importar(sb, produtoDescriptor, [ent], new Map());
+      expect(rep.erros).toBe(0);
+      expect(rep.itens[0].avisoShooting).toBeUndefined();
+      expect(rep.itens[0].shootingCores).toBe(1);
+      // o shooting vai pelo canal proprio (e NAO pelo cabecalho do produto)
+      expect(defineCalls(chamadas)).toHaveLength(1);
+      expect(defineCalls(chamadas)[0].args).toEqual({ _modelo_id: fx.modelo, _por_variante: { [ordem]: { foto: true, data: "2026-12-05" } } });
+      expect(JSON.stringify(rpcsDeProduto(chamadas)[0].args._cabecalho)).not.toMatch(/shooting/i);
+      // banco: gravado por cor, pela ordem do cadastro
+      expect((await shootingDoModelo(c, fx.modelo)).sv).toEqual({ [ordem]: { foto: true, data: "2026-12-05" } });
+
+      // ida-e-volta: exporta de novo (agora com o shooting gravado) e reimporta sem editar = shooting_definir NAO e chamado; banco igual
+      const m2 = await exportarMatriz(c);
+      const ch2: ChamadaPg[] = [];
+      const a2 = await analisar(c, m2, ch2);
+      const rep2 = await importar(a2.sb, produtoDescriptor, [a2.ent], new Map());
+      expect(rep2.erros).toBe(0);
+      expect(defineCalls(ch2)).toHaveLength(0);
+      expect(rep2.itens[0].avisoShooting).toBeUndefined();
+      expect((await shootingDoModelo(c, fx.modelo)).sv).toEqual({ [ordem]: { foto: true, data: "2026-12-05" } });
+    });
+  });
+
+  it("(e) Fase C: produto SEM CQ - o item e GRAVADO (produto complementado) + aviso do shooting; nada de shooting_definir; nenhum CAD/CQ criado", async () => {
+    await withTx(async (c) => {
+      const fx = await prepara(c);
+      await concedePlanejamento(c);
+      await comGrade(c, fx.modelo, await ordemDaCor(c, fx.produto));
+      const base = await exportarMatriz(c);
+      const editada = editar(base, { shooting_status: "Sim", shooting_data: "05/12/2026", descricao: "Descricao com shooting sem CQ" });
+      const chamadas: ChamadaPg[] = [];
+      const { sb, ent } = await analisar(c, editada, chamadas);
+      const rep = await importar(sb, produtoDescriptor, [ent], new Map());
+      expect(rep.erros).toBe(0);
+      expect(rep.itens[0].status).toBe("complementado"); // o produto gravou
+      expect(rep.itens[0].avisoShooting).toBe("shooting ignorado: sem Controle de Qualidade");
+      expect(rep.itens[0].shootingCores).toBeUndefined();
+      expect(defineCalls(chamadas)).toHaveLength(0);
+      expect(await card(c, fx.modelo)).toMatchObject({ descricao_produto: "Descricao com shooting sem CQ" });
+      const s = await shootingDoModelo(c, fx.modelo);
+      expect(s).toEqual({ sv: null, n: "0" }); // sem CAD/CQ: nada criado pelo canal de shooting
+    });
+  });
 });

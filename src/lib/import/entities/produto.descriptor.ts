@@ -501,6 +501,7 @@ async function completarShootingProduto(sb: SupabaseClient, entidades: EntidadeA
     .flatMap((e) => e.itensCitados ?? []);
   if (citados.length === 0) return;
   const modeloDe = (id: string): string | null => porId.get(id)?.modelo_id ?? null;
+  for (const c of citados) c.modeloId = modeloDe(c.id); // o engine usa o card como `_modelo_id` do `shooting_definir`
   let sh: Map<string, ShootingPorOrdem>;
   try {
     sh = await lerShootingPorModelo(sb, citados.map((c) => modeloDe(c.id)).filter((x): x is string => !!x));

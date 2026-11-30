@@ -137,6 +137,9 @@ export type ItemCitado = {
   /** (Fase C, só produto) shooting ATUAL do CQ do card. `null` = o card não tem CQ (ou o produto não tem card); `undefined` = não lido
    *  (planilha sem shooting) ou a leitura falhou — a comparação trata como "indisponível" e nunca envia. */
   shootingAtual?: ShootingPorOrdem | null;
+  /** (Fase C, só produto) id do CARD (`modelos.id`) espelho do produto — o `_modelo_id` do `shooting_definir`. `null` = produto sem card.
+   *  Preenchido junto do `shootingAtual` (só quando a planilha traz shooting). */
+  modeloId?: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -342,6 +345,11 @@ export type ImportReportItem = {
   alvoId?: string;
   /** variantes (índice na entidade) que o servidor recusou, com o motivo. */
   variantesRecusadas?: VarianteRecusada[];
+  /** (Fase C) shooting por cor: nº de CORES gravadas por `shooting_definir` neste item (ausente = nada foi enviado). Passo À PARTE da gravação do
+   *  produto: o `status` do item NÃO muda por causa do shooting. */
+  shootingCores?: number;
+  /** (Fase C) aviso do shooting que NÃO foi (todo) gravado — ex.: "shooting ignorado: sem Controle de Qualidade". O produto segue gravado. */
+  avisoShooting?: string;
 };
 
 export type ImportReport = {
