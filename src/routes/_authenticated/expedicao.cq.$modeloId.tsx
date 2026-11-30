@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { brl } from "@/lib/format";
 import { varianteLabel } from "@/lib/variante";
+import { montarLabelByNumero } from "@/components/producao/cad/montar-label-by-numero";
 import { resolverFonteConfeccao } from "@/lib/confeccao-fonte";
 import { celulasRecebidaAcimaCortada, completarGradeFonte, type GradeDetalhe } from "@/lib/grade-cortada";
 import { comRotuloColecao } from "@/lib/colecao-rotulo";
@@ -351,8 +352,19 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
         .sort((a, b) => a.num - b.num);
       if (pv.length) return pv;
     }
+    // Fallback pela grade do modelo (`modelo_grades.variante_numero` = POSIÇÃO 1..N no Tecido 1): o rótulo vem do
+    // MESMO helper da Ficha (`montarLabelByNumero`, chaveia por posição, não por `ordem`) — só "Variante N" se o
+    // Tecido 1 não tem variante nenhuma. Só o TEXTO muda; `num` (chave da grade) segue o `variante_numero`.
+    const labelPorPosicao = montarLabelByNumero(
+      (((mainFabric as any)?.cad_tecido_variantes ?? []) as any[]).map((v) => ({
+        ordem: v.ordem,
+        variante_nome: v.variantes_tecido?.nome_variante,
+        variante_cor: v.variantes_tecido?.cor?.nome,
+        variante_apelido: v.variantes_tecido?.apelido?.nome,
+      })),
+    );
     return (modeloGrades as any[])
-      .map((g) => ({ num: Number(g.variante_numero), label: `Variante ${g.variante_numero}` }))
+      .map((g) => ({ num: Number(g.variante_numero), label: labelPorPosicao[Number(g.variante_numero)] ?? `Variante ${g.variante_numero}` }))
       .sort((a, b) => a.num - b.num);
   }, [mainFabric, modeloGrades, modelo, paVariantes, impVariantes]);
 

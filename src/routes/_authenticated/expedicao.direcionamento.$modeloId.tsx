@@ -7,6 +7,7 @@ import { RomaneioDirecionamento } from "@/components/producao/RomaneioDirecionam
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { varianteLabel } from "@/lib/variante";
+import { montarLabelByNumero } from "@/components/producao/cad/montar-label-by-numero";
 import { diffPorTamanho, motivoNaoConfere } from "@/lib/direcionamento-diff";
 import { comRotuloColecao } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
@@ -239,15 +240,17 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     },
   });
 
-  // variante_numero (= ordem) -> "N - nome - cor - apelido" (fallback "Variante N").
+  // variante_numero (posição 1..N no Tecido 1) -> "N - nome - cor - apelido" (fallback "Variante N" no ponto de uso).
   const labelByNumero = useMemo<Record<number, string>>(() => {
-    const m: Record<number, string> = {};
-    (((mainFabric as any)?.cad_tecido_variantes ?? []) as any[]).forEach((v) => {
-      if (v.ordem == null) return;
-      const vt = v.variantes_tecido;
-      const lbl = varianteLabel({ nome: vt?.nome_variante, cor: vt?.cor?.nome, apelido: vt?.apelido?.nome });
-      m[Number(v.ordem)] = lbl !== "—" ? `${v.ordem} - ${lbl}` : `Variante ${v.ordem}`;
-    });
+    // Tecido 1: mesmo helper da Ficha — `variante_numero` da grade = POSIÇÃO (1..N) da variante, não `ordem`.
+    const m: Record<number, string> = montarLabelByNumero(
+      (((mainFabric as any)?.cad_tecido_variantes ?? []) as any[]).map((v) => ({
+        ordem: v.ordem,
+        variante_nome: v.variantes_tecido?.nome_variante,
+        variante_cor: v.variantes_tecido?.cor?.nome,
+        variante_apelido: v.variantes_tecido?.apelido?.nome,
+      })),
+    );
     // Comprado (Revenda/Importado): sem Tecido Principal — fallback pras variantes do
     // produto vinculado. Cada origem lê a sua fonte (produto_acabado/produto_importado).
     if (Object.keys(m).length === 0) {
