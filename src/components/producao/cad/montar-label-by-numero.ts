@@ -9,7 +9,9 @@ export type VarianteTecido1Label = {
 };
 
 /**
- * Rótulo das variantes da GRADE da Ficha (Técnica / de Corte / CQ Pós): `variante_numero` → "N - cor - apelido".
+ * Rótulo das variantes da GRADE: `variante_numero` → "N - cor - apelido".
+ * Usado pela Ficha Técnica/de Corte (via useFichaData) e pelo fallback-por-grade do CQ Pós e do Direcionamento.
+ * ⚠️ O ramo "Tecido 1" do CQ Pós NÃO usa este helper (chaveia por `ordem`, que também liga vidByNum/grade_detalhe).
  *
  * ⚠️ A grade (`modelo_grades.variante_numero`) é chaveada pela POSIÇÃO (1..N) da variante no Tecido 1 — igual ao
  * Desenvolvimento (`tecido1VariantesInfo`, numero = i + 1) —, NÃO por `cad_tecido_variantes.ordem` (que pode estar
