@@ -146,7 +146,10 @@ export type Problema = {
 // Linha crua vinda do parser: chave da coluna → valor de célula (string trim).
 // `__linha` = número da linha na planilha (2 = 1ª de dados), p/ mensagens.
 // ---------------------------------------------------------------------------
-export type RawRow = Record<string, string> & { __linha: number };
+// `_exportSoLeitura` (opcional, só em linha vinda do EXPORTAR — Fase B): colunas do arquivo que o Importar NÃO grava (derivados/fluxo/
+// custo/SKU/serviços/shooting/grade), por RÓTULO do arquivo → texto. A comparação antes→depois as mostra como "não alterável".
+// Linha do template não tem a chave. Ler pelo helper `soLeituraDaLinha` (`export-adapter.ts`), não direto.
+export type RawRow = Record<string, string> & { __linha: number; _exportSoLeitura?: Record<string, string> };
 
 // Resultado de resolver + validar uma linha crua.
 export type ResolvedRow = {
