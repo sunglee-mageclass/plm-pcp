@@ -14,7 +14,7 @@
 - SÓ front; nenhuma migration; reusa `shooting_definir` (gate Planejamento OU Lançamentos; merge por cor; `sem_cq` não cria CQ).
 - Shooting é 2º canal, FORA do `_cabecalho` da `importar_produto_linha` (não é campo de modelos/produto). Grava por entidade que tenha shooting na planilha E CQ.
 - Só o formato EXPORT (traz "Shooting"/"Data de shooting" por cor + a ordem). Formato template não tem essas colunas por cor → fora.
-- `ordem` vem do `_variante_ordem` da linha de cor do Export (sem recomputar cor→ordem).
+- ⚠️ **Corrigido (bloqueante achado na T1):** o arquivo do Export NÃO traz a `ordem` (é chave interna). O shooting da planilha é chaveado por **cor (base+apelido)**; a **Task 2 resolve cor→variante→ordem pelo CADASTRO** (`produto_acabado/importado_variantes`), e só então chama `shooting_definir` por ordem.
 - Só envia as cores cujo foto/data DIFEREM do `shooting_variantes` atual (evita bump à toa). Item sem CQ → não envia, avisa "shooting ignorado: sem Controle de Qualidade".
 - PT-BR. Commit `git commit --only <arqs> -m "..."` (o `-m` antes da lista; nunca `git add .`), terminando com `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
 - Gates por task: `npx tsc --noEmit` + `npm run build` + testes da task; suíte só pode sobrar as 2 falhas pré-existentes de `integracao-tela-fonte`.
