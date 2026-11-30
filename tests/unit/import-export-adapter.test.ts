@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import * as XLSX from "xlsx";
 import { agregar } from "@/lib/import/aggregate";
 import {
-  ROTULO_SKU_DA_COR, COLUNAS_EXPORT_SO_LEITURA, MAPA_EXPORT, adaptarExportProduto, adaptarExportProdutoDetalhado,
+  ROTULO_SKU_DA_COR, COLUNAS_EXPORT_SO_LEITURA, MAPA_EXPORT, CHAVES_SHOOTING_IMPORT, shootingImportDaLinha, montarShootingPorCor, adaptarExportProduto, adaptarExportProdutoDetalhado,
   ehColunaGradeExport, soLeituraDaLinha,
 } from "@/lib/import/export-adapter";
 import type { AbasMatriz } from "@/lib/import/formato";
@@ -93,13 +93,14 @@ describe("adaptarExportProduto — aba 'Até cor'", () => {
     expect(b.material_aviamento).toBe("Metal");
     expect(b.categoria_tecido).toBe("");
   });
-  it("grava: preços, dimensões, título e descrição viram colunas do descritor; custo/fluxo/shooting seguem só-leitura (por rótulo)", () => {
+  it("grava: preços, dimensões, título e descrição viram colunas do descritor; custo/fluxo seguem só-leitura (por rótulo); shooting NÃO (Fase C)", () => {
     expect(linhas[0]).toMatchObject({
       preco_varejo: "199.9", preco_atacado: "120", preco_anterior: "249.9", modelo_peso_kg: "0.3", comprimento_cm: "30",
       titulo_pagina: "Camisa Social | Loja",
     });
     const ro = soLeituraDaLinha(linhas[0]);
-    expect(ro).toMatchObject({ "Preço de custo": "60", "Etapa (kanban)": "Aprovado", "Status CQ": "Confirmado", "Shooting": "Sim" });
+    expect(ro).toMatchObject({ "Preço de custo": "60", "Etapa (kanban)": "Aprovado", "Status CQ": "Confirmado" });
+    expect(ro).not.toHaveProperty("Shooting"); // Fase C: consumido por cor (`_shootingImport`), não só-leitura
     // o que grava não duplica em só-leitura
     for (const r of ["Preço de venda", "Preço de atacado", "Preço anterior", "Peso", "Comprimento", "Título para a página", "Nome", "Grupo"]) expect(ro).not.toHaveProperty(r);
     // o "Peso" do Export (peso do produto) NÃO pode cair no `peso` do descritor (peso da cor na grade)
@@ -232,6 +233,95 @@ describe("adaptarExportProduto — bordas", () => {
   });
 });
 
+describe("adaptarExportProduto — shooting por cor (Fase C)", () => {
+  const CAMPOS_SH = ["nome", "ref_sku", "origem", "cor_base", "cor_apelido", "grupo", "categoria", "shooting_status", "shooting_data", "_variante_ordem"];
+  const PAI: L = { nome: "Camisa Social", ref_sku: "PRVE00000012", origem: "revenda", grupo: "Roupas", categoria: "Camisa" };
+  const sh = (cores: Array<{ cor: string; sku: string; extra?: L }>, campos = CAMPOS_SH) =>
+    adaptarExportProduto({ "Até cor": montarMatriz(produtoNivel2(PAI, cores), campos, ROT) });
+
+  it("2 cores: ordem 1 Sim + 05/12/2026 → {foto:true,data:ISO}; ordem 2 Não sem data → {foto:false,data:null}", () => {
+    const linhas = sh([
+      { cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "05/12/2026" } },
+      { cor: "Branco", sku: "S-BR", extra: { _variante_ordem: 2, shooting_status: "Não", shooting_data: null } },
+    ]);
+    expect(linhas).toHaveLength(2);
+    const esperado = { 1: { foto: true, data: "2026-12-05" }, 2: { foto: false, data: null } };
+    expect(shootingImportDaLinha(linhas[0])).toEqual(esperado);
+    expect(shootingImportDaLinha(linhas[1])).toEqual(esperado); // o MESMO mapa em todas as linhas do produto
+    expect(linhas[0]._shootingImport).toBe(linhas[1]._shootingImport);
+  });
+  it("data ISO (como o Export emite) vale; dd/mm sem zero à esquerda também; lixo → null", () => {
+    const linhas = sh([
+      { cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
+      { cor: "Branco", sku: "S-BR", extra: { _variante_ordem: 2, shooting_status: "Sim", shooting_data: "5/1/2027" } },
+      { cor: "Preto", sku: "S-PR", extra: { _variante_ordem: 3, shooting_status: "sim", shooting_data: "amanhã" } },
+    ]);
+    expect(shootingImportDaLinha(linhas[0])).toEqual({
+      1: { foto: true, data: "2026-12-05" }, 2: { foto: true, data: "2027-01-05" }, 3: { foto: true, data: null },
+    });
+  });
+  it("cor SEM `_variante_ordem` numérica fica fora do mapa (não dá para casar com a RPC)", () => {
+    const linhas = sh([
+      { cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
+      { cor: "Branco", sku: "S-BR", extra: { _variante_ordem: null, shooting_status: "Sim", shooting_data: "2026-12-06" } },
+      { cor: "Preto", sku: "S-PR", extra: { _variante_ordem: "x", shooting_status: "Sim" } },
+    ]);
+    expect(linhas).toHaveLength(3);
+    expect(Object.keys(shootingImportDaLinha(linhas[0]))).toEqual(["1"]);
+  });
+  it("nenhuma cor com ordem → sem `_shootingImport` (nada a enviar)", () => {
+    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { shooting_status: "Sim" } }]);
+    expect(linhas[0]).not.toHaveProperty("_shootingImport");
+    expect(shootingImportDaLinha(linhas[0])).toEqual({});
+  });
+  it("planilha SEM as colunas de shooting → sem mapa, mesmo com `_variante_ordem`", () => {
+    const campos = ["nome", "ref_sku", "origem", "cor_base", "_variante_ordem"];
+    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1 } }], campos);
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).not.toHaveProperty("_shootingImport");
+    expect(shootingImportDaLinha(linhas[0])).toEqual({});
+  });
+  it("só 'Data de shooting' (sem 'Shooting'): a cor entra com foto false e a data", () => {
+    const campos = ["nome", "ref_sku", "origem", "cor_base", "shooting_data", "_variante_ordem"];
+    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 4, shooting_data: "2026-12-05" } }], campos);
+    expect(shootingImportDaLinha(linhas[0])).toEqual({ 4: { foto: false, data: "2026-12-05" } });
+  });
+  it("'Shooting'/'Data de shooting'/`_variante_ordem` não vão para `campos`, nem só-leitura, nem 'colunas desconhecidas'", () => {
+    const m = montarMatriz(produtoNivel2(PAI, [{ cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } }]), CAMPOS_SH, ROT);
+    expect(m[0]).toContain("_variante_ordem");
+    const r = adaptarExportProdutoDetalhado({ "Até cor": m });
+    expect(r.colunasDesconhecidas).toEqual([]);
+    const l = r.linhas[0];
+    expect(soLeituraDaLinha(l)).not.toHaveProperty("Shooting");
+    expect(soLeituraDaLinha(l)).not.toHaveProperty("Data de shooting");
+    expect(soLeituraDaLinha(l)).not.toHaveProperty("_variante_ordem");
+    for (const k of ["shooting_status", "shooting_data", "_variante_ordem"]) expect(l).not.toHaveProperty(k);
+  });
+  it("cor × tamanho (mesma cor repetida): 1 linha por cor, ordem única no mapa; produtos diferentes têm mapas independentes", () => {
+    const outro: L = { nome: "Bolsa Mini", ref_sku: "PRIM00000044", origem: "importado", grupo: "Acessórios", categoria: "Bolsa" };
+    const linhasX = [
+      ...produtoNivel2(PAI, [
+        { cor: "Azul", sku: "S-AZ-P", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
+        { cor: "Azul", sku: "S-AZ-M", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
+      ]),
+      ...produtoNivel2(outro, [{ cor: "Preto", sku: "B-PR", extra: { _variante_ordem: 1, shooting_status: "Não" } }]),
+    ];
+    const linhas = adaptarExportProduto({ "Até cor": montarMatriz(linhasX, CAMPOS_SH, ROT) });
+    expect(linhas.map((l) => l.nome)).toEqual(["Camisa Social", "Bolsa Mini"]);
+    expect(shootingImportDaLinha(linhas[0])).toEqual({ 1: { foto: true, data: "2026-12-05" } });
+    expect(shootingImportDaLinha(linhas[1])).toEqual({ 1: { foto: false, data: null } });
+  });
+  it("montarShootingPorCor: Sim/S/true → true; Não/vazio → false; ordem repetida vale a 1ª", () => {
+    expect(montarShootingPorCor([
+      { ordem: "1", shooting: "Sim" }, { ordem: "2", shooting: "S" }, { ordem: "3", shooting: "Não" }, { ordem: "4" },
+      { ordem: "1", shooting: "Não" }, { ordem: "", shooting: "Sim" }, { shooting: "Sim" },
+    ])).toEqual({
+      1: { foto: true, data: null }, 2: { foto: true, data: null }, 3: { foto: false, data: null }, 4: { foto: false, data: null },
+    });
+    expect(montarShootingPorCor([])).toEqual({});
+  });
+});
+
 describe("MAPA_EXPORT — anti-drift", () => {
   it("cobre TODO rótulo de CAMPOS_EXPORT (coluna nova no Export exige decisão aqui) e nada além", () => {
     const rotulos = CAMPOS_EXPORT.map((c) => c.rotulo).sort();
@@ -239,7 +329,7 @@ describe("MAPA_EXPORT — anti-drift", () => {
   });
   it("toda chave não-nula existe em produtoDescriptor.colunas", () => {
     const keys = new Set(produtoDescriptor.colunas.map((c) => c.key));
-    for (const [rotulo, k] of Object.entries(MAPA_EXPORT)) if (k !== null) expect(keys.has(k), `${rotulo} → ${k}`).toBe(true);
+    for (const [rotulo, k] of Object.entries(MAPA_EXPORT)) if (k !== null && !CHAVES_SHOOTING_IMPORT.includes(k)) expect(keys.has(k), `${rotulo} → ${k}`).toBe(true);
   });
   it("mapeamentos principais", () => {
     expect(MAPA_EXPORT).toMatchObject({
@@ -253,7 +343,8 @@ describe("MAPA_EXPORT — anti-drift", () => {
   });
   it("COLUNAS_EXPORT_SO_LEITURA = exatamente os rótulos mapeados a null", () => {
     expect([...COLUNAS_EXPORT_SO_LEITURA].sort()).toEqual(Object.entries(MAPA_EXPORT).filter(([, v]) => v === null).map(([k]) => k).sort());
-    expect(COLUNAS_EXPORT_SO_LEITURA).toContain("Shooting");
+    expect(COLUNAS_EXPORT_SO_LEITURA).not.toContain("Shooting");
+    expect(COLUNAS_EXPORT_SO_LEITURA).not.toContain("Data de shooting");
     expect(COLUNAS_EXPORT_SO_LEITURA).not.toContain("Nome");
   });
 });

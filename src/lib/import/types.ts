@@ -185,7 +185,12 @@ export type Problema = {
 // `_exportSoLeitura` (opcional, só em linha vinda do EXPORTAR — Fase B): colunas do arquivo que o Importar NÃO grava (derivados/fluxo/
 // custo/SKU/serviços/shooting/grade), por RÓTULO do arquivo → texto. A comparação antes→depois as mostra como "não alterável".
 // Linha do template não tem a chave. Ler pelo helper `soLeituraDaLinha` (`export-adapter.ts`), não direto.
-export type RawRow = Record<string, string> & { __linha: number; _exportSoLeitura?: Record<string, string> };
+//
+// `_shootingImport` (opcional, só em linha vinda do EXPORTAR — Fase C): shooting POR COR da planilha, chave = `_variante_ordem` da cor
+// (a RPC `shooting_definir` indexa por ordem). Todas as linhas do MESMO produto carregam o MESMO mapa; só tem as cores COM ordem
+// numérica; ausente = a planilha não traz shooting (nada a enviar). Ler por `shootingImportDaLinha` (`export-adapter.ts`).
+export type ShootingPorCor = Record<number, { foto: boolean; data: string | null }>;
+export type RawRow = Record<string, string> & { __linha: number; _exportSoLeitura?: Record<string, string>; _shootingImport?: ShootingPorCor };
 
 // Resultado de resolver + validar uma linha crua.
 export type ResolvedRow = {
