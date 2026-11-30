@@ -6,13 +6,14 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { createElement, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { agregar } from "@/lib/import/aggregate";
+import { agregar, assinaturaVariante } from "@/lib/import/aggregate";
 import { atualDoProduto, type CardAtualRow, type ProdutoAtualRow } from "@/lib/import/atual-produto";
 import { produtoDescriptor } from "@/lib/import/entities/produto.descriptor";
 import { tecidoDescriptor } from "@/lib/import/entities/tecido.descriptor";
 import { ComparacaoItem, diffDaEntidade, resumoDoDiff } from "@/components/importar/ComparacaoItem";
 import { TabelaAnalise } from "@/components/importar/TabelaAnalise";
-import type { DiffCampo, EntidadeAgregada, ItemCitado, LookupMaps, RawRow } from "@/lib/import/types";
+import { RelatorioImportacao } from "@/components/importar/RelatorioImportacao";
+import type { DiffCampo, EntidadeAgregada, ImportReportItem, ItemCitado, LookupMaps, RawRow, ShootingPorCor } from "@/lib/import/types";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -190,5 +191,85 @@ describe("TabelaAnalise — expandir a comparação do item que casa", () => {
     const e = ent({ decisao: { tipo: "complementar", alvoId: "pa1" }, itensCitados: [alvo()] });
     const el = montar(createElement(TabelaAnalise, props([e], tecidoDescriptor)));
     expect(botao(el)).toBeNull();
+  });
+});
+
+
+// ── Fase C, Task 4: shooting por cor na comparação e no relato ────────────────────────────────────────────────────────
+const SH: ShootingPorCor = { "azul::": { rotulo: "Azul", foto: true, data: "2026-12-05" } };
+const entComShooting = (shootingAtual: ItemCitado["shootingAtual"]): EntidadeAgregada => {
+  const e = ent({ decisao: { tipo: "complementar", alvoId: "pa1" } });
+  e.linhas = e.linhas?.map((l) => ({ ...l, _shootingImport: SH }));
+  const a = alvo();
+  a.ordemPorSig = { [assinaturaVariante(e.variantes[0] as Record<string, unknown>)]: 3 };
+  a.shootingAtual = shootingAtual;
+  e.itensCitados = [a];
+  return e;
+};
+
+describe("Fase C — shooting por cor na comparação", () => {
+  it("com CQ: 'Shooting (Azul): Não → Sim' e 'Data de shooting (Azul): — → 05/12/2026' no bloco ALTERÁVEL", () => {
+    const e = entComShooting({ 3: { foto: false, data: null } });
+    const diff = diffDaEntidade(e, produtoDescriptor)!;
+    expect(resumoDoDiff(diff)).toMatch(/alteraç/);
+    const el = montar(createElement(ComparacaoItem, { diff }));
+    const foto = el.querySelector('[data-alteraveis] [data-campo="shooting_foto:azul::"]')!;
+    expect(foto.querySelector("span")!.textContent).toBe("Shooting (Azul):");
+    expect(foto.querySelector("[data-de]")!.textContent).toBe("Não");
+    expect(foto.querySelector("[data-para]")!.textContent).toBe("Sim");
+    const data = el.querySelector('[data-alteraveis] [data-campo="shooting_data:azul::"]')!;
+    expect(data.querySelector("[data-de]")!.textContent).toBe("—");
+    expect(data.querySelector("[data-para]")!.textContent).toBe("05/12/2026");
+    expect(el.querySelector("[data-nao-alteraveis]")).toBeNull();
+  });
+
+  it("sem CQ: o shooting vai p/ 'Não alterável pelo Importar' com o motivo, nunca entre os alteráveis", () => {
+    const e = entComShooting(null);
+    const diff = diffDaEntidade(e, produtoDescriptor)!;
+    expect(diff.filter((d) => d.campo.startsWith("shooting_")).every((d) => !d.alteravel)).toBe(true);
+    const el = montar(createElement(ComparacaoItem, { diff }));
+    expect(el.querySelector('[data-alteraveis] [data-campo^="shooting_"]')).toBeNull();
+    const fixo = el.querySelector('[data-nao-alteraveis] [data-campo-fixo="shooting_foto:azul::"]')!;
+    expect(fixo.textContent).toContain("Shooting (Azul)");
+    expect(fixo.querySelector("[data-motivo]")!.textContent).toContain("sem Controle de Qualidade");
+    expect(el.querySelector('[data-nao-alteraveis] [data-campo-fixo="shooting_data:azul::"] [data-motivo]')).not.toBeNull();
+  });
+
+  it("shooting igual ao atual não entra no diff", () => {
+    const e = entComShooting({ 3: { foto: true, data: "2026-12-05" } });
+    expect(diffDaEntidade(e, produtoDescriptor)!.some((d) => d.campo.startsWith("shooting_"))).toBe(false);
+  });
+});
+
+describe("Fase C — aviso do shooting no relato final", () => {
+  const item = (over: Partial<ImportReportItem>): ImportReportItem => ({ chave: "k", tipo: "produto", nome: "Vestido Suelen", status: "complementado", alvoId: "pa1", ...over });
+
+  it("avisoShooting aparece (âmbar, não é erro) e o item segue 'gravado/complementado'", () => {
+    const el = montar(createElement(RelatorioImportacao, { itens: [item({ avisoShooting: "shooting ignorado: sem Controle de Qualidade" })] }));
+    const linha = el.querySelector("[data-relatorio]")!;
+    expect(linha.getAttribute("data-relatorio")).toBe("gravado");
+    expect(linha.textContent).toContain("complementado");
+    expect(linha.querySelector("[data-aviso-shooting]")!.textContent).toBe("shooting ignorado: sem Controle de Qualidade");
+    expect(linha.querySelector("[data-aviso-shooting]")!.className).not.toContain("destructive");
+  });
+
+  it("shootingCores > 0 sem aviso: 'shooting: N cores' discreto; sem nada, nenhuma linha extra", () => {
+    const el = montar(createElement(RelatorioImportacao, { itens: [item({ shootingCores: 2 }), item({ chave: "k2" })] }));
+    const [a, b] = [...el.querySelectorAll("[data-relatorio]")];
+    expect(a.querySelector("[data-shooting-cores]")!.textContent).toBe("shooting: 2 cores");
+    expect(a.querySelector("[data-aviso-shooting]")).toBeNull();
+    expect(b.querySelector("[data-shooting-cores]")).toBeNull();
+    expect(b.querySelector("[data-aviso-shooting]")).toBeNull();
+  });
+});
+
+describe("Fase C — a planilha dos itens de fora NÃO recebe o shooting ignorado", () => {
+  it("item gravado com avisoShooting não entra (o produto gravou; o aviso fica só no relato)", async () => {
+    const { montarPlanilhaFora } = await import("@/lib/import/fora");
+    const e = ent({ decisao: { tipo: "complementar", alvoId: "pa1" } });
+    const it: ImportReportItem = { chave: e.chave, tipo: "produto", nome: "Vestido Suelen", status: "complementado", alvoId: "pa1", avisoShooting: "shooting ignorado: sem Controle de Qualidade" };
+    const r = montarPlanilhaFora({ porTipo: [{ descritor: produtoDescriptor, entidades: [e], resultado: [it], opcoes: {} } as any], tiposIgnorados: [] });
+    expect(r.total).toBe(0);
+    expect(r.abas).toEqual([]);
   });
 });

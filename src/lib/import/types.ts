@@ -173,7 +173,11 @@ export type CampoComparavel = {
 
 /** 1 linha da comparação antes→depois. `de`/`para` já formatados p/ exibir (null = vazio/desconhecido). `alteravel:false` = veio na
  *  planilha mas o Importar não grava (derivado/fluxo/custo…) — só informativo. */
-export type DiffCampo = { campo: string; rotulo: string; de: string | null; para: string | null; alteravel: boolean };
+export type DiffCampo = {
+  campo: string; rotulo: string; de: string | null; para: string | null; alteravel: boolean;
+  /** (Fase C) quando `alteravel:false`: por que — ex.: "sem Controle de Qualidade" (shooting por cor). A tela mostra ao lado do valor. */
+  motivo?: string;
+};
 
 // ---------------------------------------------------------------------------
 // Problema detectado numa linha ANTES de gravar. `nivel`:

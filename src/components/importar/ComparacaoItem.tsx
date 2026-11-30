@@ -1,7 +1,7 @@
 // Importar — Fase B, Task 4: comparação ANTES → DEPOIS de um item que casa, mostrada ao expandir a linha da análise.
 // `ComparacaoItem` só RENDERIZA um `DiffCampo[]` (vindo de `compararComAlvo`); `alvoDaComparacao`/`diffDaEntidade` decidem SE a linha
 // tem comparação (decisão `complementar` + descritor que compara + alvo com `atual`). Item novo/parecido/pular/pendente = sem diff.
-import { compararComAlvo, semAlteracao } from "@/lib/import/comparar";
+import { compararComAlvo, compararShootingDaEntidade, semAlteracao } from "@/lib/import/comparar";
 import type { DiffCampo, EntidadeAgregada, EntityImportDescriptor, ItemCitado } from "@/lib/import/types";
 
 /** Texto exibido p/ valor vazio (nunca "null"). */
@@ -21,7 +21,8 @@ export function alvoDaComparacao(ent: EntidadeAgregada): ItemCitado | undefined 
 export function diffDaEntidade(ent: EntidadeAgregada, desc: Pick<EntityImportDescriptor, "comparar">): DiffCampo[] | null {
   if (!desc.comparar) return null;
   const alvo = alvoDaComparacao(ent);
-  return alvo ? compararComAlvo(ent, alvo, desc) : null;
+  // Fase C: o shooting por cor (2º canal, `shooting_definir`) entra no MESMO diff — alterável onde há CQ, "não alterável (motivo)" onde não há.
+  return alvo ? [...compararComAlvo(ent, alvo, desc), ...compararShootingDaEntidade(ent, alvo)] : null;
 }
 
 /** Resumo curto do diff p/ o botão de expandir ("2 alterações" / "sem mudança"). */
@@ -58,6 +59,7 @@ export function ComparacaoItem({ diff, id }: { diff: readonly DiffCampo[]; id?: 
             {fixos.map((d) => (
               <li key={d.campo} className="break-words" data-campo-fixo={d.campo}>
                 <span>{d.rotulo}:</span> <span>{vazioOu(d.para)}</span>
+                {d.motivo && <span data-motivo> ({d.motivo})</span>}
               </li>
             ))}
           </ul>

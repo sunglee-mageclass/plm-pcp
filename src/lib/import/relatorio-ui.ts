@@ -12,6 +12,10 @@ export type LinhaRelatorio = {
   motivo?: string;
   /** variantes que o servidor recusou ("Cor: motivo"). */
   variantesRecusadas: string[];
+  /** (Fase C) aviso do shooting por cor que não foi gravado (o item segue gravado — não muda a natureza). */
+  avisoShooting?: string;
+  /** (Fase C) nº de cores de shooting gravadas (só quando > 0 e sem aviso). */
+  shootingCores?: number;
 };
 
 /**
@@ -26,18 +30,24 @@ export function linhaDoRelatorio(
   const variantesRecusadas = (it.variantesRecusadas ?? []).map(
     (v) => `${ajuda.nomeVariante?.(v.indiceLinha) ?? `Variante ${v.indiceLinha + 1}`}: ${v.motivo}`,
   );
-  switch (it.status) {
-    case "criado":
-      return { natureza: "gravado", situacao: "criado", variantesRecusadas };
-    case "complementado":
-      return { natureza: "gravado", situacao: alvo ? `complementado — ${alvo}` : "complementado", variantesRecusadas };
-    case "so_foto":
-      return { natureza: "foto", situacao: alvo ? `foto adicionada — ${alvo}` : "foto adicionada", variantesRecusadas };
-    case "inalterado":
-      return { natureza: "sem_mudanca", situacao: alvo ? `sem mudança — ${alvo}` : "sem mudança", variantesRecusadas };
-    case "pulado":
-      return { natureza: "nao_importado", situacao: "não importado", motivo: it.motivo, variantesRecusadas };
-    default:
-      return { natureza: "recusado", situacao: "recusado", motivo: it.motivo, variantesRecusadas };
-  }
+  const linha = ((): LinhaRelatorio => {
+    switch (it.status) {
+      case "criado":
+        return { natureza: "gravado", situacao: "criado", variantesRecusadas };
+      case "complementado":
+        return { natureza: "gravado", situacao: alvo ? `complementado — ${alvo}` : "complementado", variantesRecusadas };
+      case "so_foto":
+        return { natureza: "foto", situacao: alvo ? `foto adicionada — ${alvo}` : "foto adicionada", variantesRecusadas };
+      case "inalterado":
+        return { natureza: "sem_mudanca", situacao: alvo ? `sem mudança — ${alvo}` : "sem mudança", variantesRecusadas };
+      case "pulado":
+        return { natureza: "nao_importado", situacao: "não importado", motivo: it.motivo, variantesRecusadas };
+      default:
+        return { natureza: "recusado", situacao: "recusado", motivo: it.motivo, variantesRecusadas };
+    }
+  })();
+  // Fase C: o shooting é um passo À PARTE — nunca muda a natureza/situação do item, só acrescenta o aviso ou a contagem.
+  if (it.avisoShooting) linha.avisoShooting = it.avisoShooting;
+  else if ((it.shootingCores ?? 0) > 0) linha.shootingCores = it.shootingCores;
+  return linha;
 }

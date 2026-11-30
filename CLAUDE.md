@@ -333,6 +333,9 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   gravar preço (comprado = preço FIXO, nunca `modelos.preco_venda` direto)/preço anterior/peso/dimensões/título/descrição; vazio NÃO apaga. Comparação antes→depois
   (`comparar.ts`, "Ver comparação" na análise; custo/fluxo/grade = "Não alterável"): `cabecalhoParaEnvio` só envia o que difere do EFETIVO — título/preço anterior/keywords
   herdados que o Export traz resolvidos NÃO viram literal (reimportar sem editar não muda nada nem sobe o `rev`). Testes: `tests/integration/importar-fase-b-e2e.test.ts`.
+  **Fase C (nov/2026, SÓ front — reusa `shooting_definir`):** reimportar o Export também grava o **shooting por COR** (colunas Shooting/Data de shooting; a cor casa com a variante e a `ordem` sai do
+  CADASTRO, não da planilha) nos itens que já têm Controle de Qualidade; só as cores que diferem do atual, num passo À PARTE da gravação do produto (`shooting-envio.ts`). Item **sem CQ**: produto grava e o relato
+  mostra "shooting ignorado: sem Controle de Qualidade" (âmbar; NÃO muda o status do item nem entra na planilha "itens não importados"). Comparação mostra "Shooting (cor)"/"Data de shooting (cor)" (atual → novo; sem CQ = "não alterável (motivo)").
 - **criacao**: **plan-tecido** (Plan. Tecido — planejamento de TECIDO por coleção, acima de Plan. Produto;
   ver [[project_plan_tecido]] e docs/mapeamento §2C. NÃO mesclado — branch `feature/plan-tecido-a1`;
   ganhou o dialog **"Distribuir por loja"** por produto, set/2026 — ver seção "Sheet unificado do
