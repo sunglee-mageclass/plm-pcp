@@ -29,6 +29,10 @@ export function fakeSbTabelas(
           filtros.push((r) => r[col] === v);
           return q;
         },
+        in: (col: string, vs: unknown[]) => {
+          filtros.push((r) => vs.includes(r[col]));
+          return q;
+        },
         order: () => q,
         range: (a: number, b: number) => {
           de = a;

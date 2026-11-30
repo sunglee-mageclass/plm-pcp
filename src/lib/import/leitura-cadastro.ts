@@ -3,6 +3,7 @@
 // Falha de leitura LANÇA — identificar contra um cadastro incompleto deixaria passar duplicata calada.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buscarTodas } from "@/lib/buscar-todas";
+import { mapaVersaoAnterior, type LinhaVersaoAnteriorRpc, type VersaoAnteriorInfo } from "@/lib/versao-anterior";
 
 /** Lê TODAS as linhas de `tabela` (colunas `colunas`), paginando por `id`. */
 export async function lerTabela<T>(
@@ -36,4 +37,44 @@ export async function lerSkusPorModelo(
     else out.set(r.modelo_id, [r.sku]);
   }
   return out;
+}
+
+/** Lê as linhas de `tabela` cujo `id` está em `ids`, em blocos (`.in` — URL curta). Falha LANÇA. Sem ids = sem consulta. */
+export async function lerPorIds<T>(
+  sb: SupabaseClient,
+  tabela: string,
+  colunas: string,
+  ids: Iterable<string>,
+  tamanhoBloco = 100,
+): Promise<T[]> {
+  const lista = [...new Set(ids)].filter(Boolean);
+  const out: T[] = [];
+  for (let i = 0; i < lista.length; i += tamanhoBloco) {
+    const { data, error } = await sb.from(tabela).select(colunas).in("id", lista.slice(i, i + tamanhoBloco));
+    if (error) throw error;
+    out.push(...((data ?? []) as T[]));
+  }
+  return out;
+}
+
+/**
+ * Versão ANTERIOR de cada card (RPC `modelos_versao_anterior`, ≤500 ids por chamada) — o automático de título/preço anterior.
+ * `semRpc` = banco velho (PGRST202): ninguém tem anterior (a regra de antes). Outro erro LANÇA (quem chama degrada p/ "indisponível").
+ */
+export async function lerVersaoAnterior(
+  sb: SupabaseClient,
+  ids: Iterable<string>,
+): Promise<{ mapa: Map<string, VersaoAnteriorInfo>; semRpc: boolean }> {
+  const lista = [...new Set(ids)].filter(Boolean);
+  const linhas: LinhaVersaoAnteriorRpc[] = [];
+  for (let i = 0; i < lista.length; i += 500) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await sb.rpc("modelos_versao_anterior" as any, { _modelo_ids: lista.slice(i, i + 500) });
+    if (error) {
+      if ((error as { code?: string }).code === "PGRST202") return { mapa: new Map(), semRpc: true };
+      throw error;
+    }
+    if (Array.isArray(data)) linhas.push(...(data as LinhaVersaoAnteriorRpc[]));
+  }
+  return { mapa: mapaVersaoAnterior(linhas), semRpc: false };
 }

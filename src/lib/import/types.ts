@@ -128,7 +128,43 @@ export type ItemCitado = {
   varsBanco?: { sig: string; temFoto?: boolean }[];
   /** (aviamento) o item já tem foto? `false` + sem cor nova ⇒ estado "só foto". */
   temFotoItem?: boolean;
+  /** (Fase B) valores ATUAIS dos campos comparáveis do item no cadastro — o `de` da comparação antes→depois. Para os campos com valor
+   *  automático/herdado (título, preço anterior, keywords) é o valor EFETIVO. Ausente = a entidade não compara (ou ainda não foi lido). */
+  atual?: AtualDoItem;
 };
+
+// ---------------------------------------------------------------------------
+// Comparação antes→depois (Fase B, `comparar.ts`). Tipos aqui p/ não criar ciclo entre `types.ts` e `comparar.ts`.
+// ---------------------------------------------------------------------------
+/** Valor atual de UM campo do item no cadastro. `valor` é o comparável (id p/ campos de lookup; número; texto);
+ *  `texto` é o rótulo legível quando `valor` é um id; `indisponivel` = não foi possível calcular o valor EFETIVO (campo com valor
+ *  automático/herdado cujo cálculo falhou) — a comparação NÃO decide por ele (lista como não-alterável e NUNCA envia). */
+export type ValorAtual = { valor: string | number | null; texto?: string | null; indisponivel?: boolean };
+export type AtualDoItem = Record<string, ValorAtual>;
+
+/** Campo comparável de uma entidade (declarado no descritor). `campo` = chave do CABEÇALHO resolvido (a que vai à RPC) E do `atual`. */
+export type CampoComparavel = {
+  campo: string;
+  rotulo: string;
+  tipo: "texto" | "numero" | "id";
+  /** (numero) casas decimais da comparação: diferença < meia unidade da última casa é "igual" (preço 2, peso 3). Ausente = exato. */
+  casas?: number;
+  /** (numero) 0 na planilha = vazio (o servidor ignora 0 nos preços de venda/atacado). */
+  zeroVazio?: boolean;
+  /** (id) chave da coluna CRUA da planilha com o texto digitado (p/ mostrar "para" legível, ex.: "grupo"). */
+  textoKey?: string;
+  /** valor da planilha, quando não é `cabecalho[campo]` direto (ex.: keywords igual ao padrão da loja = sem valor próprio). */
+  para?: (cab: Record<string, unknown>) => unknown;
+  /** Só vai à RPC (item que casa) quando REALMENTE difere do atual/efetivo — o envio deixa de mandar "tudo preenchido". */
+  soSeDifere?: boolean;
+  /** Campo com valor AUTOMÁTICO/HERDADO (título, preço anterior, keywords): sem o atual/efetivo conhecido NUNCA vai ao item que casa
+   *  (mandar o valor resolvido viraria literal e quebraria a herança — Ruling R3). */
+  heranca?: boolean;
+};
+
+/** 1 linha da comparação antes→depois. `de`/`para` já formatados p/ exibir (null = vazio/desconhecido). `alteravel:false` = veio na
+ *  planilha mas o Importar não grava (derivado/fluxo/custo…) — só informativo. */
+export type DiffCampo = { campo: string; rotulo: string; de: string | null; para: string | null; alteravel: boolean };
 
 // ---------------------------------------------------------------------------
 // Problema detectado numa linha ANTES de gravar. `nivel`:
@@ -246,6 +282,10 @@ export type EntityImportDescriptor = {
   // estado do upsert: novo / complementar / so_foto / conflito_fornecedor + artigoAlvoId +
   // varianteExiste[]/varianteTemFoto[]. Opcional (entidades sem upsert não implementam).
   analisarBanco?: (sb: SupabaseClient, entidades: EntidadeAgregada[]) => Promise<void>;
+
+  // (Fase B) campos que a comparação antes→depois confronta com o item do cadastro (`ItemCitado.atual`, preenchido pelo
+  // `analisarBanco`). Ausente = a entidade não compara. Ver `comparar.ts`.
+  comparar?: CampoComparavel[];
 
   // grava UMA entidade agregada (cabeçalho + variantes) atômico via RPC transacional.
   // Recebe a foto já subida (path) quando houver. Lança em erro (o motor isola por linha).

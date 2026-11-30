@@ -19,10 +19,14 @@ import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { MOEDAS } from "@/lib/moeda";
 import { parseNumeroBR, parseGrade } from "../parse";
 import { assinaturaVariante } from "../aggregate";
-import { argsDaDecisao, cabecalhoParaRpc, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
 import { aplicarIdentificacao, valoresDaColuna, type ItemCadastroImport } from "../identificacao";
-import { lerSkusPorModelo, lerTabela } from "../leitura-cadastro";
+import { lerPorIds, lerSkusPorModelo, lerTabela, lerVersaoAnterior } from "../leitura-cadastro";
+import { cabecalhoParaEnvio } from "../comparar";
+import { atualDoProduto, COLUNAS_CARD_ATUAL, type AutomaticoDoCard, type CardAtualRow, type ProdutoAtualRow } from "../atual-produto";
 import type {
+  AtualDoItem,
+  CampoComparavel,
   EntidadeAgregada,
   EntityImportDescriptor,
   LookupMaps,
@@ -70,6 +74,51 @@ function resolverMoeda(txt: string | undefined): string | null {
   return porNome ? porNome.code : up; // code livre permitido (o banco aceita texto)
 }
 
+/** Padrão da loja que o resolve leva no cabeçalho (`_keywords_padrao`): keywords vazia ou igual a ele = sem valor próprio (herda). */
+const keywordsPropria = (cab: Record<string, unknown>): string | null => {
+  const kw = String(cab.keywords ?? "").trim();
+  return kw && kw !== String(cab._keywords_padrao ?? "").trim() ? kw : null;
+};
+
+/**
+ * Campos que a comparação antes→depois confronta (Fase B). `soSeDifere`: os campos de catálogo do card só vão à RPC quando REALMENTE
+ * mudam (item que casa); `heranca` (título, preço anterior, keywords): o `de` é o EFETIVO e, sem ele, o campo nunca vai (Ruling R3).
+ * Nome NUNCA muda (fora da lista); grupo/categoria seguem indo sempre (a RPC os exige) — aqui só entram p/ MOSTRAR a diferença.
+ */
+export const COMPARAR_PRODUTO: CampoComparavel[] = [
+  { campo: "grupo_id", rotulo: "Grupo", tipo: "id", textoKey: "grupo" },
+  { campo: "categoria_id", rotulo: "Categoria", tipo: "id", textoKey: "categoria" },
+  { campo: "subcategoria1_id", rotulo: "Subcategoria 1", tipo: "id", textoKey: "subcategoria1" },
+  { campo: "subcategoria2_id", rotulo: "Subcategoria 2", tipo: "id", textoKey: "subcategoria2" },
+  { campo: "linha_id", rotulo: "Linha", tipo: "id", textoKey: "linha" },
+  { campo: "categoria_tecido_id", rotulo: "Categoria do Tecido", tipo: "id", textoKey: "categoria_tecido" },
+  { campo: "material_aviamento_id", rotulo: "Material do Aviamento", tipo: "id", textoKey: "material_aviamento" },
+  { campo: "colecao_id", rotulo: "Coleção", tipo: "id", textoKey: "colecao" },
+  { campo: "subcolecao", rotulo: "Subcoleção", tipo: "texto" },
+  { campo: "empresa_id", rotulo: "Fornecedor", tipo: "id", textoKey: "fornecedor" },
+  { campo: "ref_fornecedor", rotulo: "Ref. fornecedor", tipo: "texto" },
+  { campo: "composicao", rotulo: "Composição", tipo: "texto" },
+  { campo: "tamanho_tipo", rotulo: "Tamanho em", tipo: "texto" },
+  { campo: "ncm", rotulo: "NCM", tipo: "texto", soSeDifere: true },
+  { campo: "keywords", rotulo: "Keywords", tipo: "texto", para: keywordsPropria, soSeDifere: true, heranca: true },
+  { campo: "preco_varejo", rotulo: "Preço de venda", tipo: "numero", casas: 2, zeroVazio: true, soSeDifere: true },
+  { campo: "preco_atacado", rotulo: "Preço de atacado", tipo: "numero", casas: 2, zeroVazio: true, soSeDifere: true },
+  { campo: "preco_anterior", rotulo: "Preço anterior", tipo: "numero", casas: 2, soSeDifere: true, heranca: true },
+  { campo: "modelo_peso_kg", rotulo: "Peso do produto (kg)", tipo: "numero", casas: 3, soSeDifere: true },
+  { campo: "comprimento_cm", rotulo: "Comprimento (cm)", tipo: "numero", soSeDifere: true },
+  { campo: "largura_cm", rotulo: "Largura (cm)", tipo: "numero", soSeDifere: true },
+  { campo: "altura_cm", rotulo: "Altura (cm)", tipo: "numero", soSeDifere: true },
+  { campo: "titulo_pagina", rotulo: "Título para a página", tipo: "texto", soSeDifere: true, heranca: true },
+  { campo: "descricao_produto", rotulo: "Descrição", tipo: "texto", soSeDifere: true },
+];
+
+/** Tabelas de cadastro cujo rótulo (`nome`) aparece no `de` da comparação, por campo do cabeçalho. */
+const TABELAS_ROTULO: Record<string, string> = {
+  grupo_id: "grupos_produto", categoria_id: "categorias_produto", subcategoria1_id: "subcategorias1_produto",
+  subcategoria2_id: "subcategorias2_produto", colecao_id: "colecoes", linha_id: "linhas",
+  categoria_tecido_id: "categorias_tecido", material_aviamento_id: "materiais_aviamento",
+};
+
 export const produtoDescriptor: EntityImportDescriptor = {
   entidade: "produto",
   sheetName: "Produto",
@@ -78,6 +127,7 @@ export const produtoDescriptor: EntityImportDescriptor = {
   temVariante: true,
   temFoto: true,
   criarNovo: true, // importar_produto_linha(_criar_novo): produto pode repetir nome (sem UNIQUE)
+  comparar: COMPARAR_PRODUTO,
   fotoModo: "entidade",
   bucket: "modelos",
   fotoPrefix: "importacao",
@@ -351,11 +401,11 @@ export const produtoDescriptor: EntityImportDescriptor = {
   // TIPO da entidade (revenda → produtos_acabados, importado → produtos_importados). SKUs vêm de `modelo_skus` do card
   // (`modelo_id`) lidos em lote. Leituras em blocos de 1.000; falha LANÇA.
   async analisarBanco(sb: SupabaseClient, entidades: EntidadeAgregada[]): Promise<void> {
-    type PRow = {
-      id: string; nome: string; ref: string | null; ref_fornecedor: string | null; modelo_id: string | null;
-      empresa_id: string | null; empresas?: { nome_fantasia?: string | null } | null;
-    } & Record<string, unknown>;
-    const COLS = "id, nome, ref, ref_fornecedor, modelo_id, empresa_id, empresas(nome_fantasia)";
+    type PRow = { ref: string | null } & ProdutoAtualRow & Record<string, unknown>;
+    const COLS =
+      "id, tenant_id, nome, ref, ref_fornecedor, modelo_id, empresa_id, empresas(nome_fantasia), " +
+      "grupo_id, categoria_id, subcategoria1_id, subcategoria2_id, colecao_id, subcolecao, composicao, " +
+      "linha_id, categoria_tecido_id, material_aviamento_id, tamanho_tipo";
     const [pas, pis] = await Promise.all([
       lerTabela<PRow>(sb, "produtos_acabados", `${COLS}, produto_acabado_variantes(cor_id, cor_apelido_id)`),
       lerTabela<PRow>(sb, "produtos_importados", `${COLS}, produto_importado_variantes(cor_id, cor_apelido_id)`),
@@ -391,12 +441,20 @@ export const produtoDescriptor: EntityImportDescriptor = {
       }),
       comVariantes: true,
     });
+    // Fase B: valores ATUAIS/EFETIVOS dos itens citados (o `de` da comparação antes→depois). Padrão de Keywords da loja: o que o
+    // resolve levou no cabeçalho (`_keywords_padrao`; é o mesmo p/ toda a planilha — mesma loja).
+    const kwPadrao = entidades.map((e) => e.cabecalho._keywords_padrao as string | null | undefined).find((k) => !!k) ?? null;
+    await completarAtualProduto(sb, entidades, new Map([...pas, ...pis].map((p) => [p.id, p as ProdutoAtualRow])), kwPadrao);
   },
 
   async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<ResultadoRpc | void> {
     const env = decisaoParaEnvio(ent, produtoDescriptor);
     if (!env.enviar) throw new Error(env.motivo);
-    const cabecalho = cabecalhoParaRpc(ent.cabecalho);
+    // Item que CASA: só vai à RPC o que REALMENTE difere do atual/efetivo (Ruling R3 — título/preço anterior/keywords herdados nunca
+    // viram literal). Item novo: tudo o que veio preenchido, como sempre.
+    const dec = env.decisao;
+    const alvo = dec.tipo === "complementar" ? ent.itensCitados?.find((i) => i.id === dec.alvoId) : undefined;
+    const cabecalho = cabecalhoParaEnvio(ent, alvo, produtoDescriptor);
     if (ent.fotoPath) cabecalho.foto_url = ent.fotoPath;
     const tipo = String(cabecalho.tipo ?? "");
     // [R12] defesa em profundidade: nunca importa com tipo inválido (antes caía em "revenda" por padrão)
@@ -418,6 +476,64 @@ export const produtoDescriptor: EntityImportDescriptor = {
     return resultadoDaRpc(data, ["criado", "complementado", "inalterado"], "produto_id");
   },
 };
+
+/**
+ * Preenche `ItemCitado.atual` dos itens citados pela identificação (candidatos + parecidos): valores atuais do produto + do card
+ * espelho + o EFETIVO de título/preço anterior/keywords (ver `atual-produto.ts`). Leitura em lote (1 consulta por tabela, só se há
+ * citados). Falha nas leituras do cadastro LANÇA (como a identificação); falha no AUTOMÁTICO (RPC de versão anterior / nome da loja)
+ * NÃO derruba a análise: título e preço anterior ficam `indisponivel` (listados como não-alteráveis e nunca enviados).
+ */
+async function completarAtualProduto(
+  sb: SupabaseClient,
+  entidades: EntidadeAgregada[],
+  porId: Map<string, ProdutoAtualRow>,
+  kwPadrao: string | null,
+): Promise<void> {
+  const citados = entidades.flatMap((e) => e.itensCitados ?? []);
+  const prods = [...new Set(citados.map((c) => c.id))].map((id) => porId.get(id)).filter((p): p is ProdutoAtualRow => !!p);
+  if (prods.length === 0) return;
+
+  const modeloIds = prods.map((p) => p.modelo_id).filter((x): x is string => !!x);
+  const [cardsArr, tabelas] = await Promise.all([
+    lerPorIds<CardAtualRow>(sb, "modelos", COLUNAS_CARD_ATUAL, modeloIds),
+    Promise.all(
+      Object.entries(TABELAS_ROTULO).map(async ([campo, tabela]) => {
+        const rows = await lerTabela<{ id: string; nome: string | null }>(sb, tabela, "id, nome");
+        return [campo, new Map(rows.map((r) => [r.id, r.nome]))] as const;
+      }),
+    ),
+  ]);
+  const cards = new Map(cardsArr.map((c) => [c.id, c]));
+  const rotulos = new Map(tabelas);
+  const rotulo = (campo: string, id: string) => rotulos.get(campo)?.get(id) ?? null;
+
+  // AUTOMÁTICO (título/preço anterior): versão anterior de TODOS os cards citados numa chamada + nome da loja. Degrada, não derruba.
+  let versao: Awaited<ReturnType<typeof lerVersaoAnterior>> | null = null;
+  try { versao = await lerVersaoAnterior(sb, cards.keys()); } catch { versao = null; }
+  let lojas: Map<string, string | null> | null = null;
+  try {
+    const tids = new Set<string>();
+    for (const p of prods) if (p.tenant_id) tids.add(p.tenant_id);
+    lojas = new Map((await lerPorIds<{ id: string; nome: string | null }>(sb, "tenants", "id, nome", tids)).map((t) => [t.id, t.nome]));
+  } catch { lojas = null; }
+
+  const atualDoId = new Map<string, AtualDoItem>();
+  for (const p of prods) {
+    const card = p.modelo_id ? cards.get(p.modelo_id) : undefined;
+    const loja = p.tenant_id && lojas?.has(p.tenant_id) ? lojas.get(p.tenant_id) : undefined;
+    let auto: AutomaticoDoCard | undefined;
+    if (!p.modelo_id) auto = { info: null, loja }; // sem card: nasce v1 (automático = o calculado do nome)
+    else if (card && versao) {
+      if (versao.semRpc) auto = { info: null, loja };
+      else if (versao.mapa.has(card.id)) auto = { info: versao.mapa.get(card.id) ?? null, loja };
+    }
+    atualDoId.set(p.id, atualDoProduto(p, card, auto, kwPadrao, rotulo));
+  }
+  for (const c of citados) {
+    const a = atualDoId.get(c.id);
+    if (a) c.atual = a;
+  }
+}
 
 /** Data BR "dd/mm/aaaa" (ou ISO) → ISO "aaaa-mm-dd" p/ o banco; vazio/ inválido → null. */
 function isoData(txt: string | undefined): string | null {
