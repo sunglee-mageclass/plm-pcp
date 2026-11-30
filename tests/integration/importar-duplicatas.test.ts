@@ -16,11 +16,15 @@ const SIG_P_ANTIGA = "public.importar_produto_linha(jsonb,jsonb,text)";
 const SIG_P_NOVA = "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)";
 const SIG_M_ANTIGA = "public.importar_modelo_linha(jsonb,jsonb)";
 const SIG_M_NOVA = "public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)";
+const DOWN_CAMPOS = "supabase/rollback/20261219100000_importar_campos_produto_modelo_down.sql"; // Fase B, por cima (LIFO: sai antes)
 const MD5 = {
   pAntes: "2827cc443e0dbc2555b9d1b6e0e0ca63",
   mAntes: "4c53027d97a3b2a60108098fe8e1849a",
   pDepois: "f5191b6d75758dd93bd6b2aa5e27ccb0",
   mDepois: "c49bef6bcbdd2135fb8490be4ca68f34",
+  // sucessor (Fase B, 20261219100000): o md5 VIVO e este; o DEPOIS da 20261218100000 so reaparece com a Fase B revertida
+  pCampos: "f9519d83ec575b857dd41e63cd5a81f2",
+  mCampos: "11f11d747f9062fa5b6c44e5d4a6b34c",
 };
 
 const U_PRECO = "b1e00000-0000-4000-8000-0000000000b1"; // Importar + preco de venda/atacado
@@ -401,8 +405,8 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
 
   it("md5 do texto vivo = o DEPOIS declarado; assinaturas antigas nao existem", async () => {
     await withTx(async (c) => {
-      expect(await md5Fn(c, SIG_P_NOVA)).toBe(MD5.pDepois);
-      expect(await md5Fn(c, SIG_M_NOVA)).toBe(MD5.mDepois);
+      expect([MD5.pDepois, MD5.pCampos]).toContain(await md5Fn(c, SIG_P_NOVA));
+      expect([MD5.mDepois, MD5.mCampos]).toContain(await md5Fn(c, SIG_M_NOVA));
       expect(await md5Fn(c, SIG_P_ANTIGA)).toBeNull();
       expect(await md5Fn(c, SIG_M_ANTIGA)).toBeNull();
     });
@@ -410,6 +414,7 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
 
   it("(j) round-trip: _down devolve as assinaturas/textos antigos (ACL igual); reaplicar a ida volta ao DEPOIS; ida e idempotente", async () => {
     await withTx(async (c) => {
+      if ((await md5Fn(c, SIG_P_NOVA)) === MD5.pCampos) await aplicarArquivo(c, DOWN_CAMPOS); // LIFO: Fase B sai antes
       await aplicarArquivo(c, DOWN);
       expect(await md5Fn(c, SIG_P_ANTIGA)).toBe(MD5.pAntes);
       expect(await md5Fn(c, SIG_M_ANTIGA)).toBe(MD5.mAntes);
@@ -433,6 +438,7 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
 
   it("guarda: texto inesperado de ANTES recusa e nada muda", async () => {
     await withTx(async (c) => {
+      if ((await md5Fn(c, SIG_P_NOVA)) === MD5.pCampos) await aplicarArquivo(c, DOWN_CAMPOS);
       await aplicarArquivo(c, DOWN);
       await c.query(`CREATE OR REPLACE FUNCTION public.importar_modelo_linha(_cabecalho jsonb, _grades jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$`);
       await c.query("SAVEPOINT g");
