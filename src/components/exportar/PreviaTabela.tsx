@@ -36,8 +36,7 @@ import {
   motivoGradeTravada,
 } from "@/lib/exportar/colunas-editaveis";
 import { ehValorShooting, type ValorShootingSujo } from "@/lib/exportar/shooting-valor";
-import { chaveGradeSuja, rotuloColunaGrade, tamanhoDaColunaGrade } from "@/lib/exportar/grade-nivel";
-import { ladoTamanho } from "@/lib/tamanho";
+import { chaveGradeSuja, ladoGradeExport, rotuloColunaGrade, tamanhoDaColunaGrade } from "@/lib/exportar/grade-nivel";
 import { CelulaTaxonomia, ehCampoTaxonomia, CHAVE_ESCRITA_TAXONOMIA } from "./TaxonomiaDropdowns";
 
 export const LARGURA_PADRAO = 160;
@@ -223,7 +222,7 @@ interface Props {
 
 /** Rótulo do cabeçalho: coluna dinâmica de grade (`gplan__40|M`) vira "M (plan)"/"M (real)"; as demais vêm do mapa. */
 function rotuloDaColuna(rotulos: Map<string, string>, k: string): string {
-  return rotuloColunaGrade(k, (tam) => ladoTamanho(tam, "letra")) ?? rotulos.get(k) ?? k;
+  return rotuloColunaGrade(k, ladoGradeExport) ?? rotulos.get(k) ?? k;
 }
 
 const SOMBRA_ULTIMA = "shadow-[6px_0_8px_-6px_color-mix(in_oklab,var(--foreground)_15%,transparent)]";

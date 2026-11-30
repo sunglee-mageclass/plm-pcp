@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as XLSX from "xlsx";
 import { montarMatriz, baixarExport } from "@/lib/integracao/export";
@@ -47,12 +48,28 @@ describe("baixarExport parametrizado (produto: mesmas abas/arquivo de antes)", (
     writeFile.mockImplementation((wb: XLSX.WorkBook, nome: string) => { escrito = { wb, nome }; });
   });
 
-  it("1 nivel = .csv com 1 aba; descarta coluna fora do catalogo do tipo", () => {
-    baixarExport(dados, ["1"], "exp", OPTS);
-    expect(escrito?.nome).toBe("exp.csv");
-    expect(escrito?.wb.SheetNames).toEqual(["SKU"]);
-    const aoa = XLSX.utils.sheet_to_json(escrito!.wb.Sheets["SKU"], { header: 1 });
-    expect(aoa[0]).toEqual(["Nome", "REF / SKU"]);
+  it("1 nivel = .csv por Blob separado por ';' (nao passa pelo XLSX.writeFile, que usa virgula); descarta coluna fora do catalogo", async () => {
+    const blobs: Blob[] = [];
+    const criarAntigo = URL.createObjectURL;
+    const revogarAntigo = URL.revokeObjectURL;
+    const cliqueAntigo = HTMLAnchorElement.prototype.click;
+    let baixado = "";
+    URL.createObjectURL = vi.fn((b: Blob) => { blobs.push(b); return "blob:x"; });
+    URL.revokeObjectURL = vi.fn();
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { baixado = this.download; };
+    try {
+      baixarExport(dados, ["1"], "exp", OPTS);
+    } finally {
+      HTMLAnchorElement.prototype.click = cliqueAntigo;
+      URL.createObjectURL = criarAntigo;
+      URL.revokeObjectURL = revogarAntigo;
+    }
+    expect(escrito).toBeNull();
+    expect(baixado).toBe("exp.csv");
+    expect(blobs).toHaveLength(1);
+    expect(blobs[0].type).toContain("text/csv");
+    const txt = await blobs[0].text();
+    expect(txt.replace(/^﻿/, "").split("\r\n")[0]).toBe("Nome;REF / SKU");
   });
 
   it("2 niveis = .xlsx com 1 aba por nivel, na ordem 1->2, com os nomes recebidos", () => {

@@ -33,7 +33,7 @@ import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { aplicarEdicaoSuja } from "@/lib/exportar/sujas";
-import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
+import { colunasDaPrevia, ladoGradeExport } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
@@ -233,6 +233,9 @@ function ExportarCorpo({
         rotulos,
         nomeAba: driver.nomeAba,
         keysValidas: keysValidasDoTipo(tipo),
+        // Arquivo == prévia: mesmas colunas (inclui as dinâmicas de grade), mesma ordem e mesmo lado do tamanho no cabeçalho.
+        colunasSel,
+        ladoDe: ladoGradeExport,
       });
       return dados.total;
     },

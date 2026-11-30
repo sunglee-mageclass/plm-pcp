@@ -5,6 +5,8 @@
  * Aqui ficam só os helpers de chave/coluna de grade, puros (sem React).
  */
 
+import { ladoTamanho } from "@/lib/tamanho";
+
 const PREFIXO_PLAN = "gplan__";
 const PREFIXO_REAL = "greal__";
 
@@ -27,6 +29,9 @@ export function rotuloColunaGrade(key: string, ladoDe: (tam: string) => string |
   const sufixo = key.startsWith(PREFIXO_PLAN) ? "plan" : "real";
   return `${ladoDe(tam) ?? tam} (${sufixo})`;
 }
+
+/** Lado do tamanho usado no cabeçalho das colunas de grade — UM SÓ para a prévia (`PreviaTabela`) e o arquivo baixado (`baixarExport`). */
+export const ladoGradeExport = (tam: string): string | null => ladoTamanho(tam, "letra");
 
 /** true = coluna DINÂMICA de grade devolvida pelo servidor (`gplan__<tam>` / `greal__<tam>`). */
 export function ehColunaGradeDinamica(key: string): boolean {
