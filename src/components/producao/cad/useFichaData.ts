@@ -4,6 +4,7 @@ import { comRotuloColecao } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
 import { varianteLabel, corApelidoLabel } from "@/lib/variante";
 import { roundTo } from "@/lib/num";
+import { montarLabelByNumero } from "./montar-label-by-numero";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useTamanhoVinculadoInsumos } from "@/hooks/useTamanhoVinculadoInsumos";
 import { montarParesPorArtigo, rotuloCategoriasTecido } from "@/lib/tecido-categoria-label";
@@ -243,15 +244,11 @@ export function useFichaData(modeloId: string): FichaData {
     return result;
   }, [grades, tamanhosConfig]);
 
-  const labelByNumero = useMemo(() => {
-    const t1 = tecidos.find((t) => t.tipo === "tecido" && t.numero === 1);
-    const m: Record<number, string> = {};
-    (t1?.variantes ?? []).forEach((v) => {
-      const lbl = varianteLabel({ nome: v.variante_nome, cor: v.variante_cor, apelido: v.variante_apelido });
-      if (v.ordem) m[v.ordem] = lbl !== "—" ? `${v.ordem} - ${lbl}` : `${v.ordem}`;
-    });
-    return m;
-  }, [tecidos]);
+  // Chaveado pela POSIÇÃO (1..N) da variante no Tecido 1 = `modelo_grades.variante_numero` (não por `ordem`).
+  const labelByNumero = useMemo(
+    () => montarLabelByNumero(tecidos.find((t) => t.tipo === "tecido" && t.numero === 1)?.variantes),
+    [tecidos],
+  );
 
   // Rótulo das variantes do Tecido 1 por variante_tecido_id (não por ordem) — usado pra
   // resolver "casada com {Tecido 1 · cor}" a partir de complementa_variante_ids (ver
