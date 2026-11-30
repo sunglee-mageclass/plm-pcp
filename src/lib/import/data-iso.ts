@@ -9,3 +9,9 @@ export function isoData(txt: string | undefined): string | null {
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
   return null;
 }
+
+/** ISO "aaaa-mm-dd" → "dd/mm/aaaa" p/ exibir; vazio / fora do formato → null. PURO (sem fuso: é só texto de data). */
+export function dataBrDeIso(iso: string | null | undefined): string | null {
+  const m = String(iso ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
+}

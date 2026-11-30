@@ -131,6 +131,12 @@ export type ItemCitado = {
   /** (Fase B) valores ATUAIS dos campos comparáveis do item no cadastro — o `de` da comparação antes→depois. Para os campos com valor
    *  automático/herdado (título, preço anterior, keywords) é o valor EFETIVO. Ausente = a entidade não compara (ou ainda não foi lido). */
   atual?: AtualDoItem;
+  /** (Fase C, só produto) `ordem` de cada variante do item no cadastro, por assinatura (`assinaturaVariante` de cor+apelido) — resolve
+   *  cor → variante → `ordem` p/ o shooting. */
+  ordemPorSig?: Record<string, number>;
+  /** (Fase C, só produto) shooting ATUAL do CQ do card. `null` = o card não tem CQ (ou o produto não tem card); `undefined` = não lido
+   *  (planilha sem shooting) ou a leitura falhou — a comparação trata como "indisponível" e nunca envia. */
+  shootingAtual?: ShootingPorOrdem | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -186,10 +192,15 @@ export type Problema = {
 // custo/SKU/serviços/shooting/grade), por RÓTULO do arquivo → texto. A comparação antes→depois as mostra como "não alterável".
 // Linha do template não tem a chave. Ler pelo helper `soLeituraDaLinha` (`export-adapter.ts`), não direto.
 //
-// `_shootingImport` (opcional, só em linha vinda do EXPORTAR — Fase C): shooting POR COR da planilha, chave = `_variante_ordem` da cor
-// (a RPC `shooting_definir` indexa por ordem). Todas as linhas do MESMO produto carregam o MESMO mapa; só tem as cores COM ordem
-// numérica; ausente = a planilha não traz shooting (nada a enviar). Ler por `shootingImportDaLinha` (`export-adapter.ts`).
-export type ShootingPorCor = Record<number, { foto: boolean; data: string | null }>;
+// `_shootingImport` (opcional, só em linha vinda do EXPORTAR — Fase C): shooting POR COR da planilha, chaveado pela COR (cor base +
+// cor apelido, `chaveCorShooting`) — o arquivo baixado NÃO traz a `ordem` da variante; quem resolve cor → variante → `ordem` é a Task 2,
+// pelo CADASTRO (`produto_*_variantes`). Todas as linhas do MESMO produto carregam o MESMO mapa. Flags de PRESENÇA (R3): `foto` só existe
+// se a coluna "Shooting" veio na planilha; `data` só se "Data de shooting" veio (chave ausente = NÃO mexer naquele campo). Sem nenhuma das
+// 2 colunas = a chave `_shootingImport` não existe. Ler por `shootingImportDaLinha` (`export-adapter.ts`).
+export type ShootingCor = { rotulo: string; foto?: boolean; data?: string | null };
+export type ShootingPorCor = Record<string, ShootingCor>;
+/** Shooting ATUAL de um card (de `controle_qualidade.shooting_variantes`), por `ordem` da variante: ausente = foto false, sem data. */
+export type ShootingPorOrdem = Record<number, { foto: boolean; data: string | null }>;
 export type RawRow = Record<string, string> & { __linha: number; _exportSoLeitura?: Record<string, string>; _shootingImport?: ShootingPorCor };
 
 // Resultado de resolver + validar uma linha crua.

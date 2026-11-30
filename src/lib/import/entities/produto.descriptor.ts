@@ -22,8 +22,8 @@ import { assinaturaVariante } from "../aggregate";
 import { isoData } from "../data-iso";
 import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
 import { aplicarIdentificacao, valoresDaColuna, type ItemCadastroImport } from "../identificacao";
-import { lerPorIds, lerSkusPorModelo, lerTabela, lerVersaoAnterior } from "../leitura-cadastro";
-import { cabecalhoParaEnvio } from "../comparar";
+import { lerPorIds, lerShootingPorModelo, lerSkusPorModelo, lerTabela, lerVersaoAnterior } from "../leitura-cadastro";
+import { cabecalhoParaEnvio, shootingImportDaEntidade } from "../comparar";
 import { atualDoProduto, COLUNAS_CARD_ATUAL, type AutomaticoDoCard, type CardAtualRow, type ProdutoAtualRow } from "../atual-produto";
 import type {
   AtualDoItem,
@@ -35,6 +35,7 @@ import type {
   RawRow,
   ResolvedRow,
   ResultadoRpc,
+  ShootingPorOrdem,
 } from "../types";
 
 const parseNum = parseNumeroBR;
@@ -408,14 +409,20 @@ export const produtoDescriptor: EntityImportDescriptor = {
       "grupo_id, categoria_id, subcategoria1_id, subcategoria2_id, colecao_id, subcolecao, composicao, " +
       "linha_id, categoria_tecido_id, material_aviamento_id, tamanho_tipo";
     const [pas, pis] = await Promise.all([
-      lerTabela<PRow>(sb, "produtos_acabados", `${COLS}, produto_acabado_variantes(cor_id, cor_apelido_id)`),
-      lerTabela<PRow>(sb, "produtos_importados", `${COLS}, produto_importado_variantes(cor_id, cor_apelido_id)`),
+      lerTabela<PRow>(sb, "produtos_acabados", `${COLS}, produto_acabado_variantes(cor_id, cor_apelido_id, ordem)`),
+      lerTabela<PRow>(sb, "produtos_importados", `${COLS}, produto_importado_variantes(cor_id, cor_apelido_id, ordem)`),
     ]);
     const skus = await lerSkusPorModelo(sb, [...pas, ...pis].map((p) => p.modelo_id).filter((x): x is string => !!x));
     const montar = (rows: PRow[], varKey: string): ItemCadastroImport[] =>
       rows.map((p) => {
         const forn = p.empresas?.nome_fantasia ?? null;
-        const vars = ((p[varKey] as { cor_id: string | null; cor_apelido_id: string | null }[] | undefined) ?? []);
+        const vars = ((p[varKey] as { cor_id: string | null; cor_apelido_id: string | null; ordem?: number | null }[] | undefined) ?? []);
+        // Fase C: cor (cor+apelido) → `ordem` da variante do produto no cadastro (a 1ª, se a mesma cor repetir). Shooting é por `ordem`.
+        const ordemPorSig: Record<string, number> = {};
+        for (const v of vars) {
+          const sig = assinaturaVariante(v);
+          if (typeof v.ordem === "number" && !(sig in ordemPorSig)) ordemPorSig[sig] = v.ordem;
+        }
         return {
           id: p.id,
           rotulo: p.nome,
@@ -427,6 +434,7 @@ export const produtoDescriptor: EntityImportDescriptor = {
           skus: p.modelo_id ? skus.get(p.modelo_id) : undefined,
           variantes: vars.map((v) => ({ corId: v.cor_id, corApelidoId: v.cor_apelido_id })),
           varsBanco: vars.map((v) => ({ sig: assinaturaVariante(v) })),
+          ordemPorSig,
         };
       });
     aplicarIdentificacao(entidades, {
@@ -445,7 +453,10 @@ export const produtoDescriptor: EntityImportDescriptor = {
     // Fase B: valores ATUAIS/EFETIVOS dos itens citados (o `de` da comparação antes→depois). Padrão de Keywords da loja: o que o
     // resolve levou no cabeçalho (`_keywords_padrao`; é o mesmo p/ toda a planilha — mesma loja).
     const kwPadrao = entidades.map((e) => e.cabecalho._keywords_padrao as string | null | undefined).find((k) => !!k) ?? null;
-    await completarAtualProduto(sb, entidades, new Map([...pas, ...pis].map((p) => [p.id, p as ProdutoAtualRow])), kwPadrao);
+    const porId = new Map([...pas, ...pis].map((p) => [p.id, p as ProdutoAtualRow]));
+    await completarAtualProduto(sb, entidades, porId, kwPadrao);
+    // Fase C: shooting ATUAL do CQ dos itens citados (só quando a planilha traz shooting).
+    await completarShootingProduto(sb, entidades, porId);
   },
 
   async rpc(sb: SupabaseClient, ent: EntidadeAgregada): Promise<ResultadoRpc | void> {
@@ -477,6 +488,30 @@ export const produtoDescriptor: EntityImportDescriptor = {
     return resultadoDaRpc(data, ["criado", "complementado", "inalterado"], "produto_id");
   },
 };
+
+/**
+ * Fase C: preenche `ItemCitado.shootingAtual` (o `shooting_variantes` do CQ do card) dos itens citados das entidades cuja planilha traz
+ * shooting. UMA leitura em lote (`lerShootingPorModelo`: `cad` + `controle_qualidade` embutido, blocos de 100 cards — sem N+1) e nenhuma se
+ * ninguém traz shooting / não há item citado. Produto sem card ou card sem CQ = `null` ("sem Controle de Qualidade"). Falha na leitura NÃO
+ * derruba a análise: `shootingAtual` fica `undefined` e a comparação lista o shooting como não-alterável (nunca envia às cegas).
+ */
+async function completarShootingProduto(sb: SupabaseClient, entidades: EntidadeAgregada[], porId: Map<string, ProdutoAtualRow>): Promise<void> {
+  const citados = entidades
+    .filter((e) => Object.keys(shootingImportDaEntidade(e)).length > 0)
+    .flatMap((e) => e.itensCitados ?? []);
+  if (citados.length === 0) return;
+  const modeloDe = (id: string): string | null => porId.get(id)?.modelo_id ?? null;
+  let sh: Map<string, ShootingPorOrdem>;
+  try {
+    sh = await lerShootingPorModelo(sb, citados.map((c) => modeloDe(c.id)).filter((x): x is string => !!x));
+  } catch {
+    return; // shootingAtual = undefined → "indisponível" (não alterável)
+  }
+  for (const c of citados) {
+    const m = modeloDe(c.id);
+    c.shootingAtual = m ? (sh.get(m) ?? null) : null;
+  }
+}
 
 /**
  * Preenche `ItemCitado.atual` dos itens citados pela identificação (candidatos + parecidos): valores atuais do produto + do card

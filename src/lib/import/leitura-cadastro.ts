@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buscarTodas } from "@/lib/buscar-todas";
 import { mapaVersaoAnterior, type LinhaVersaoAnteriorRpc, type VersaoAnteriorInfo } from "@/lib/versao-anterior";
+import type { ShootingPorOrdem } from "./types";
 
 /** Lê TODAS as linhas de `tabela` (colunas `colunas`), paginando por `id`. */
 export async function lerTabela<T>(
@@ -53,6 +54,44 @@ export async function lerPorIds<T>(
     const { data, error } = await sb.from(tabela).select(colunas).in("id", lista.slice(i, i + tamanhoBloco));
     if (error) throw error;
     out.push(...((data ?? []) as T[]));
+  }
+  return out;
+}
+
+type CadComCq = { id: string; modelo_id: string; created_at: string | null; controle_qualidade?: { id: string; created_at: string | null; shooting_variantes: unknown }[] | null };
+
+/** `shooting_variantes` cru (jsonb `{"<ordem>": {foto, data}}`) → `{ordem: {foto, data}}`; entrada lixo vira `{}`; ordem não numérica sai. */
+export function normalizarShootingVariantes(raw: unknown): ShootingPorOrdem {
+  const out: ShootingPorOrdem = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d+$/.test(k) || !v || typeof v !== "object") continue;
+    const o = v as { foto?: unknown; data?: unknown };
+    const data = typeof o.data === "string" && /^\d{4}-\d{2}-\d{2}/.test(o.data) ? o.data.slice(0, 10) : null;
+    out[Number(k)] = { foto: o.foto === true, data };
+  }
+  return out;
+}
+
+const maisRecente = (a: string | null | undefined, b: string | null | undefined): number => (b ?? "").localeCompare(a ?? ""); // desc; nulo por último
+
+/**
+ * `controle_qualidade.shooting_variantes` ATUAL de cada card, em LOTE (1 consulta de `cad` com o CQ embutido por bloco de 100 cards — nada de
+ * N+1). Mesmo critério do Export e do `shooting_definir`: o CQ mais recente do CAD mais recente (cad.created_at desc, id desc, depois
+ * cq.created_at desc, id desc) que TEM CQ. Card sem CAD/CQ = fora do mapa (quem chama trata como `null` = sem CQ). Falha LANÇA.
+ */
+export async function lerShootingPorModelo(sb: SupabaseClient, modeloIds: Iterable<string>): Promise<Map<string, ShootingPorOrdem>> {
+  const lista = [...new Set(modeloIds)].filter(Boolean);
+  const out = new Map<string, ShootingPorOrdem>();
+  for (let i = 0; i < lista.length; i += 100) {
+    const { data, error } = await sb
+      .from("cad")
+      .select("id, modelo_id, created_at, controle_qualidade(id, created_at, shooting_variantes)")
+      .in("modelo_id", lista.slice(i, i + 100));
+    if (error) throw error;
+    const pares = ((data ?? []) as unknown as CadComCq[]).flatMap((c) => (c.controle_qualidade ?? []).map((q) => ({ c, q })));
+    pares.sort((x, y) => maisRecente(x.c.created_at, y.c.created_at) || y.c.id.localeCompare(x.c.id) || maisRecente(x.q.created_at, y.q.created_at) || y.q.id.localeCompare(x.q.id));
+    for (const { c, q } of pares) if (!out.has(c.modelo_id)) out.set(c.modelo_id, normalizarShootingVariantes(q.shooting_variantes));
   }
   return out;
 }

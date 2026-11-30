@@ -12,8 +12,12 @@
 //   "planilha == efetivo" cai fora do diff, e (b) o envio usa o diff: `cabecalhoParaEnvio` manda à RPC SÓ os campos `soSeDifere` que
 //   realmente mudam; campo `heranca` sem o efetivo conhecido não vai nunca.
 import { cabecalhoParaRpc } from "./decisao";
-import { ROTULO_SKU_DA_COR, soLeituraDaLinha } from "./export-adapter";
-import type { CampoComparavel, DiffCampo, EntidadeAgregada, EntityImportDescriptor, ItemCitado, ValorAtual } from "./types";
+import { assinaturaVariante } from "./aggregate";
+import { dataBrDeIso } from "./data-iso";
+import { ROTULO_SKU_DA_COR, chaveCorShooting, shootingImportDaLinha, soLeituraDaLinha } from "./export-adapter";
+import type {
+  CampoComparavel, DiffCampo, EntidadeAgregada, EntityImportDescriptor, ItemCitado, ShootingPorCor, ShootingPorOrdem, ValorAtual,
+} from "./types";
 
 const aparado = (v: unknown): string => (v == null ? "" : String(v).trim());
 
@@ -140,4 +144,123 @@ export function cabecalhoParaEnvio(
   const enviar = new Set(camposParaEnviar(compararComAlvo(ent, alvo, desc)));
   for (const c of desc.comparar) if ((c.soSeDifere || c.heranca) && !enviar.has(c.campo)) delete out[c.campo];
   return out;
+}
+
+// ───────────────────────── Fase C: shooting POR COR (2º canal, `shooting_definir`) ─────────────────────────
+// O arquivo baixado do Export NÃO traz a `ordem` da variante: a planilha vem chaveada pela COR (`_shootingImport`, cor base + apelido) e
+// a `ordem` sai do CADASTRO (`ItemCitado.ordemPorSig`, de `produto_*_variantes`). Aqui só se PREPARA o diff e o payload — quem envia é o engine.
+
+/** 1 linha do diff do shooting (compatível com `DiffCampo`: `campo` = "shooting_foto:<chaveCor>" / "shooting_data:<chaveCor>"). */
+export type DiffShooting = DiffCampo & {
+  tipo: "foto" | "data";
+  /** chave da cor na planilha (`chaveCorShooting`). */
+  chaveCor: string;
+  /** rótulo legível da cor (ex.: "Azul (Azul Bebê)"). */
+  cor: string;
+  /** `ordem` da variante no cadastro; `null` = a cor não casa nenhuma variante (ou não há como resolver). */
+  ordem: number | null;
+  /** valor NOVO, cru, p/ o envio: foto (boolean) ou data ISO (string; null = limpar). */
+  novo: boolean | string | null;
+  /** quando `alteravel:false`: por que (p/ a tela). */
+  motivo?: string;
+};
+
+export const MOTIVO_SHOOTING_SEM_CQ = "sem Controle de Qualidade";
+export const MOTIVO_SHOOTING_COR_NAO_ENCONTRADA = "cor não encontrada no produto";
+export const MOTIVO_SHOOTING_INDISPONIVEL = "não foi possível ler o shooting atual";
+
+const simNao = (b: boolean): string => (b ? "Sim" : "Não");
+
+/**
+ * Diff do shooting por cor (PURO). Para cada cor da planilha:
+ *  • `foto` só é comparada se a coluna "Shooting" EXISTIA (chave `foto` presente — R3); `data` só se "Data de shooting" existia;
+ *  • ordem = `mapaCorParaOrdem[chaveCor]`; atual = `atualPorOrdem[ordem]` (ausente = foto Não, sem data — é como o banco guarda);
+ *  • só entra o que MUDA (`alteravel:true`); igual ao atual = fora.
+ * Não-alteráveis (só informativo, nunca enviados): `atualPorOrdem === null` (card sem CQ), `undefined` (leitura falhou) ou cor sem ordem
+ * (não casa nenhuma variante) — nesses casos só listamos o que a planilha PREENCHEU (Sim / uma data): "Não" e data vazia não dizem nada.
+ */
+export function compararShooting(
+  importPorCor: Readonly<ShootingPorCor>,
+  mapaCorParaOrdem: Readonly<Record<string, number>>,
+  atualPorOrdem: ShootingPorOrdem | null | undefined,
+): DiffShooting[] {
+  const out: DiffShooting[] = [];
+  for (const [chaveCor, item] of Object.entries(importPorCor)) {
+    const ordem = mapaCorParaOrdem[chaveCor] ?? null;
+    const cor = item.rotulo || chaveCor;
+    const base = { chaveCor, cor, ordem };
+    const motivoFixo =
+      atualPorOrdem === null ? MOTIVO_SHOOTING_SEM_CQ
+      : atualPorOrdem === undefined ? MOTIVO_SHOOTING_INDISPONIVEL
+      : ordem === null ? MOTIVO_SHOOTING_COR_NAO_ENCONTRADA
+      : null;
+    const atual = motivoFixo === null && atualPorOrdem && ordem !== null ? (atualPorOrdem[ordem] ?? { foto: false, data: null }) : null;
+
+    if (item.foto !== undefined) {
+      const rotulo = `Shooting (${cor})`;
+      if (atual) {
+        if (atual.foto !== item.foto) {
+          out.push({ ...base, tipo: "foto", campo: `shooting_foto:${chaveCor}`, rotulo, de: simNao(atual.foto), para: simNao(item.foto), novo: item.foto, alteravel: true });
+        }
+      } else if (item.foto) {
+        out.push({ ...base, tipo: "foto", campo: `shooting_foto:${chaveCor}`, rotulo, de: null, para: simNao(true), novo: true, alteravel: false, motivo: motivoFixo ?? undefined });
+      }
+    }
+    if (item.data !== undefined) {
+      const rotulo = `Data de shooting (${cor})`;
+      const nova = item.data ?? null;
+      if (atual) {
+        if ((atual.data ?? null) !== nova) {
+          out.push({ ...base, tipo: "data", campo: `shooting_data:${chaveCor}`, rotulo, de: dataBrDeIso(atual.data), para: dataBrDeIso(nova), novo: nova, alteravel: true });
+        }
+      } else if (nova) {
+        out.push({ ...base, tipo: "data", campo: `shooting_data:${chaveCor}`, rotulo, de: null, para: dataBrDeIso(nova), novo: nova, alteravel: false, motivo: motivoFixo ?? undefined });
+      }
+    }
+  }
+  return out;
+}
+
+/** O que vai a `shooting_definir` (`_por_variante`): por `ordem`, só as cores que MUDAM e só os campos que a planilha trouxe (R3). */
+export function camposShootingParaEnviar(diff: readonly DiffShooting[]): Record<number, { foto?: boolean; data?: string | null }> {
+  const out: Record<number, { foto?: boolean; data?: string | null }> = {};
+  for (const d of diff) {
+    if (!d.alteravel || d.ordem === null) continue;
+    const alvo = (out[d.ordem] ??= {});
+    if (d.tipo === "foto") alvo.foto = d.novo as boolean;
+    else alvo.data = d.novo as string | null;
+  }
+  return out;
+}
+
+/** Shooting da planilha de uma entidade: junta o `_shootingImport` de TODAS as suas linhas (a 1ª que cita a cor vale). `{}` se não traz. */
+export function shootingImportDaEntidade(ent: EntidadeAgregada): ShootingPorCor {
+  const out: ShootingPorCor = {};
+  for (const l of ent.linhas && ent.linhas.length > 0 ? ent.linhas : [ent.raw]) {
+    for (const [k, v] of Object.entries(shootingImportDaLinha(l))) if (!(k in out)) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Cor da planilha → `ordem` da variante do ITEM do cadastro (`alvo`): casa cor base + apelido da planilha com as variantes RESOLVIDAS da
+ * entidade (`cor_id`/`cor_apelido_id`) e destas com as variantes do item (`ordemPorSig`). `ordem < 1` não vale (a RPC aceita 1..1000).
+ */
+export function mapaCorParaOrdemDaEntidade(ent: EntidadeAgregada, alvo: Pick<ItemCitado, "ordemPorSig">): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const v of ent.variantes) {
+    const ordem = alvo.ordemPorSig?.[assinaturaVariante(v)];
+    if (typeof ordem !== "number" || !Number.isInteger(ordem) || ordem < 1) continue;
+    const chave = chaveCorShooting(v._corNome as string | undefined, v._apelidoNome as string | undefined);
+    if (!(chave in out)) out[chave] = ordem;
+  }
+  return out;
+}
+
+/** Diff do shooting da entidade contra o item que casa. Sem shooting na planilha ou sem alvo (item novo não tem CQ) = `[]`. */
+export function compararShootingDaEntidade(ent: EntidadeAgregada, alvo: ItemCitado | undefined): DiffShooting[] {
+  if (!alvo) return [];
+  const planilha = shootingImportDaEntidade(ent);
+  if (Object.keys(planilha).length === 0) return [];
+  return compararShooting(planilha, mapaCorParaOrdemDaEntidade(ent, alvo), alvo.shootingAtual);
 }

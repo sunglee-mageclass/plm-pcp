@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import * as XLSX from "xlsx";
 import { agregar } from "@/lib/import/aggregate";
 import {
-  ROTULO_SKU_DA_COR, COLUNAS_EXPORT_SO_LEITURA, MAPA_EXPORT, CHAVES_SHOOTING_IMPORT, shootingImportDaLinha, montarShootingPorCor, adaptarExportProduto, adaptarExportProdutoDetalhado,
+  ROTULO_SKU_DA_COR, COLUNAS_EXPORT_SO_LEITURA, MAPA_EXPORT, CHAVES_SHOOTING_IMPORT, shootingImportDaLinha, montarShootingPorCor, chaveCorShooting, adaptarExportProduto, adaptarExportProdutoDetalhado,
   ehColunaGradeExport, soLeituraDaLinha,
 } from "@/lib/import/export-adapter";
 import type { AbasMatriz } from "@/lib/import/formato";
@@ -233,92 +233,103 @@ describe("adaptarExportProduto — bordas", () => {
   });
 });
 
-describe("adaptarExportProduto — shooting por cor (Fase C)", () => {
-  const CAMPOS_SH = ["nome", "ref_sku", "origem", "cor_base", "cor_apelido", "grupo", "categoria", "shooting_status", "shooting_data", "_variante_ordem"];
+describe("adaptarExportProduto — shooting por COR (Fase C; o arquivo NÃO traz a ordem, a chave é cor base + apelido)", () => {
+  const CAMPOS_SH = ["nome", "ref_sku", "origem", "cor_base", "cor_apelido", "grupo", "categoria", "shooting_status", "shooting_data"];
   const PAI: L = { nome: "Camisa Social", ref_sku: "PRVE00000012", origem: "revenda", grupo: "Roupas", categoria: "Camisa" };
-  const sh = (cores: Array<{ cor: string; sku: string; extra?: L }>, campos = CAMPOS_SH) =>
+  const sh = (cores: Array<{ cor: string; apelido?: string; sku: string; extra?: L }>, campos = CAMPOS_SH) =>
     adaptarExportProduto({ "Até cor": montarMatriz(produtoNivel2(PAI, cores), campos, ROT) });
 
-  it("2 cores: ordem 1 Sim + 05/12/2026 → {foto:true,data:ISO}; ordem 2 Não sem data → {foto:false,data:null}", () => {
+  it("2 cores: Azul/Azul Bebê Sim + 05/12/2026 → {foto:true,data:ISO}; Branco Não sem data → {foto:false,data:null}, chaveado pela COR", () => {
     const linhas = sh([
-      { cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "05/12/2026" } },
-      { cor: "Branco", sku: "S-BR", extra: { _variante_ordem: 2, shooting_status: "Não", shooting_data: null } },
+      { cor: "Azul", apelido: "Azul Bebê", sku: "S-AZ", extra: { shooting_status: "Sim", shooting_data: "05/12/2026" } },
+      { cor: "Branco", sku: "S-BR", extra: { shooting_status: "Não", shooting_data: null } },
     ]);
     expect(linhas).toHaveLength(2);
-    const esperado = { 1: { foto: true, data: "2026-12-05" }, 2: { foto: false, data: null } };
+    const esperado = {
+      "azul::azul bebe": { rotulo: "Azul (Azul Bebê)", foto: true, data: "2026-12-05" },
+      "branco::": { rotulo: "Branco", foto: false, data: null },
+    };
     expect(shootingImportDaLinha(linhas[0])).toEqual(esperado);
     expect(shootingImportDaLinha(linhas[1])).toEqual(esperado); // o MESMO mapa em todas as linhas do produto
     expect(linhas[0]._shootingImport).toBe(linhas[1]._shootingImport);
+    expect(chaveCorShooting("Azul", "Azul Bebê")).toBe("azul::azul bebe");
+    expect(Object.keys(shootingImportDaLinha(linhas[0]))).toEqual(["azul::azul bebe", "branco::"]);
   });
-  it("data ISO (como o Export emite) vale; dd/mm sem zero à esquerda também; lixo → null", () => {
+  it("a chave ignora acento/caixa/espaço nas pontas (a mesma normalização da deduplicação de cor)", () => {
+    expect(chaveCorShooting("  AZUL ", " azul bebê")).toBe(chaveCorShooting("Azul", "Azul Bebe"));
+    expect(chaveCorShooting("Azul", undefined)).toBe("azul::");
+    expect(chaveCorShooting("Azul", "")).toBe(chaveCorShooting("Azul", null));
+  });
+  it("data ISO (como o Export emite) vale; dd/mm sem zero à esquerda também; lixo → null (R4)", () => {
     const linhas = sh([
-      { cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
-      { cor: "Branco", sku: "S-BR", extra: { _variante_ordem: 2, shooting_status: "Sim", shooting_data: "5/1/2027" } },
-      { cor: "Preto", sku: "S-PR", extra: { _variante_ordem: 3, shooting_status: "sim", shooting_data: "amanhã" } },
+      { cor: "Azul", sku: "S-AZ", extra: { shooting_status: "Sim", shooting_data: "2026-12-05" } },
+      { cor: "Branco", sku: "S-BR", extra: { shooting_status: "Sim", shooting_data: "5/1/2027" } },
+      { cor: "Preto", sku: "S-PR", extra: { shooting_status: "sim", shooting_data: "amanhã" } },
     ]);
-    expect(shootingImportDaLinha(linhas[0])).toEqual({
-      1: { foto: true, data: "2026-12-05" }, 2: { foto: true, data: "2027-01-05" }, 3: { foto: true, data: null },
-    });
+    const m = shootingImportDaLinha(linhas[0]);
+    expect(m["azul::"]).toMatchObject({ foto: true, data: "2026-12-05" });
+    expect(m["branco::"]).toMatchObject({ foto: true, data: "2027-01-05" });
+    expect(m["preto::"]).toMatchObject({ foto: true, data: null });
   });
-  it("cor SEM `_variante_ordem` numérica fica fora do mapa (não dá para casar com a RPC)", () => {
-    const linhas = sh([
-      { cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
-      { cor: "Branco", sku: "S-BR", extra: { _variante_ordem: null, shooting_status: "Sim", shooting_data: "2026-12-06" } },
-      { cor: "Preto", sku: "S-PR", extra: { _variante_ordem: "x", shooting_status: "Sim" } },
-    ]);
-    expect(linhas).toHaveLength(3);
-    expect(Object.keys(shootingImportDaLinha(linhas[0]))).toEqual(["1"]);
+  it("R3: só a coluna 'Data de shooting' (sem 'Shooting') → a cor traz SÓ `data` (a chave `foto` NÃO existe: não mexe na foto do banco)", () => {
+    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { shooting_data: "2026-12-05" } }], ["nome", "ref_sku", "origem", "cor_base", "shooting_data"]);
+    const item = shootingImportDaLinha(linhas[0])["azul::"];
+    expect(item).toEqual({ rotulo: "Azul", data: "2026-12-05" });
+    expect(item).not.toHaveProperty("foto");
   });
-  it("nenhuma cor com ordem → sem `_shootingImport` (nada a enviar)", () => {
-    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { shooting_status: "Sim" } }]);
-    expect(linhas[0]).not.toHaveProperty("_shootingImport");
-    expect(shootingImportDaLinha(linhas[0])).toEqual({});
+  it("R3: só a coluna 'Shooting' (sem 'Data de shooting') → a cor traz SÓ `foto` (a chave `data` NÃO existe: não limpa a data do banco)", () => {
+    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { shooting_status: "Sim" } }], ["nome", "ref_sku", "origem", "cor_base", "shooting_status"]);
+    const item = shootingImportDaLinha(linhas[0])["azul::"];
+    expect(item).toEqual({ rotulo: "Azul", foto: true });
+    expect(item).not.toHaveProperty("data");
   });
-  it("planilha SEM as colunas de shooting → sem mapa, mesmo com `_variante_ordem`", () => {
-    const campos = ["nome", "ref_sku", "origem", "cor_base", "_variante_ordem"];
-    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1 } }], campos);
+  it("planilha SEM as colunas de shooting → sem `_shootingImport`", () => {
+    const linhas = sh([{ cor: "Azul", sku: "S-AZ" }], ["nome", "ref_sku", "origem", "cor_base"]);
     expect(linhas).toHaveLength(1);
     expect(linhas[0]).not.toHaveProperty("_shootingImport");
     expect(shootingImportDaLinha(linhas[0])).toEqual({});
   });
-  it("só 'Data de shooting' (sem 'Shooting'): a cor entra com foto false e a data", () => {
-    const campos = ["nome", "ref_sku", "origem", "cor_base", "shooting_data", "_variante_ordem"];
-    const linhas = sh([{ cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 4, shooting_data: "2026-12-05" } }], campos);
-    expect(shootingImportDaLinha(linhas[0])).toEqual({ 4: { foto: false, data: "2026-12-05" } });
+  it("produto SEM cor (nível SKU) → sem `_shootingImport` (não há cor a casar)", () => {
+    const linhas = adaptarExportProduto({ SKU: montarMatriz([{ ...PAI, shooting_status: "Sim" }], ["nome", "ref_sku", "origem", "grupo", "categoria", "shooting_status"], ROT) });
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).not.toHaveProperty("_shootingImport");
   });
-  it("'Shooting'/'Data de shooting'/`_variante_ordem` não vão para `campos`, nem só-leitura, nem 'colunas desconhecidas'", () => {
-    const m = montarMatriz(produtoNivel2(PAI, [{ cor: "Azul", sku: "S-AZ", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } }]), CAMPOS_SH, ROT);
-    expect(m[0]).toContain("_variante_ordem");
+  it("'Shooting'/'Data de shooting' não vão para `campos`, nem só-leitura, nem 'colunas desconhecidas'", () => {
+    const m = montarMatriz(produtoNivel2(PAI, [{ cor: "Azul", sku: "S-AZ", extra: { shooting_status: "Sim", shooting_data: "2026-12-05" } }]), CAMPOS_SH, ROT);
     const r = adaptarExportProdutoDetalhado({ "Até cor": m });
     expect(r.colunasDesconhecidas).toEqual([]);
     const l = r.linhas[0];
     expect(soLeituraDaLinha(l)).not.toHaveProperty("Shooting");
     expect(soLeituraDaLinha(l)).not.toHaveProperty("Data de shooting");
-    expect(soLeituraDaLinha(l)).not.toHaveProperty("_variante_ordem");
-    for (const k of ["shooting_status", "shooting_data", "_variante_ordem"]) expect(l).not.toHaveProperty(k);
+    for (const k of ["shooting_status", "shooting_data"]) expect(l).not.toHaveProperty(k);
   });
-  it("cor × tamanho (mesma cor repetida): 1 linha por cor, ordem única no mapa; produtos diferentes têm mapas independentes", () => {
+  it("cor × tamanho (mesma cor repetida): 1 linha por cor, 1 entrada no mapa; produtos diferentes têm mapas independentes", () => {
     const outro: L = { nome: "Bolsa Mini", ref_sku: "PRIM00000044", origem: "importado", grupo: "Acessórios", categoria: "Bolsa" };
     const linhasX = [
       ...produtoNivel2(PAI, [
-        { cor: "Azul", sku: "S-AZ-P", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
-        { cor: "Azul", sku: "S-AZ-M", extra: { _variante_ordem: 1, shooting_status: "Sim", shooting_data: "2026-12-05" } },
+        { cor: "Azul", sku: "S-AZ-P", extra: { shooting_status: "Sim", shooting_data: "2026-12-05" } },
+        { cor: "Azul", sku: "S-AZ-M", extra: { shooting_status: "Sim", shooting_data: "2026-12-05" } },
       ]),
-      ...produtoNivel2(outro, [{ cor: "Preto", sku: "B-PR", extra: { _variante_ordem: 1, shooting_status: "Não" } }]),
+      ...produtoNivel2(outro, [{ cor: "Preto", sku: "B-PR", extra: { shooting_status: "Não" } }]),
     ];
     const linhas = adaptarExportProduto({ "Até cor": montarMatriz(linhasX, CAMPOS_SH, ROT) });
     expect(linhas.map((l) => l.nome)).toEqual(["Camisa Social", "Bolsa Mini"]);
-    expect(shootingImportDaLinha(linhas[0])).toEqual({ 1: { foto: true, data: "2026-12-05" } });
-    expect(shootingImportDaLinha(linhas[1])).toEqual({ 1: { foto: false, data: null } });
+    expect(shootingImportDaLinha(linhas[0])).toEqual({ "azul::": { rotulo: "Azul", foto: true, data: "2026-12-05" } });
+    expect(shootingImportDaLinha(linhas[1])).toEqual({ "preto::": { rotulo: "Preto", foto: false, data: null } });
   });
-  it("montarShootingPorCor: Sim/S/true → true; Não/vazio → false; ordem repetida vale a 1ª", () => {
+  it("montarShootingPorCor: Sim/S/true → true; Não/vazio → false; cor repetida vale a 1ª; sem cor base fica fora; flags de presença (R3)", () => {
+    const tudo = { foto: true, data: true };
     expect(montarShootingPorCor([
-      { ordem: "1", shooting: "Sim" }, { ordem: "2", shooting: "S" }, { ordem: "3", shooting: "Não" }, { ordem: "4" },
-      { ordem: "1", shooting: "Não" }, { ordem: "", shooting: "Sim" }, { shooting: "Sim" },
-    ])).toEqual({
-      1: { foto: true, data: null }, 2: { foto: true, data: null }, 3: { foto: false, data: null }, 4: { foto: false, data: null },
+      { corBase: "A", shooting: "Sim" }, { corBase: "B", shooting: "S" }, { corBase: "C", shooting: "Não" }, { corBase: "D" },
+      { corBase: "a", shooting: "Não" }, { corBase: "", shooting: "Sim" }, { shooting: "Sim" },
+    ], tudo)).toEqual({
+      "a::": { rotulo: "A", foto: true, data: null }, "b::": { rotulo: "B", foto: true, data: null },
+      "c::": { rotulo: "C", foto: false, data: null }, "d::": { rotulo: "D", foto: false, data: null },
     });
-    expect(montarShootingPorCor([])).toEqual({});
+    expect(montarShootingPorCor([], tudo)).toEqual({});
+    // sem a coluna "Shooting": a foto NÃO entra, mesmo com texto na célula
+    expect(montarShootingPorCor([{ corBase: "A", shooting: "Sim", data: "2026-12-05" }], { foto: false, data: true })).toEqual({ "a::": { rotulo: "A", data: "2026-12-05" } });
+    expect(montarShootingPorCor([{ corBase: "A", shooting: "Sim", data: "2026-12-05" }], { foto: true, data: false })).toEqual({ "a::": { rotulo: "A", foto: true } });
   });
 });
 

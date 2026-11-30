@@ -20,16 +20,17 @@
 //
 // NÃO-GRAVA: tudo o que o descritor não tem coluna (preço de custo, metatag, custo, fluxo, SKU, serviços, shooting, tecido, grade)
 // vai em `RawRow._exportSoLeitura` (rótulo do arquivo → texto) p/ a comparação antes→depois marcar "não alterável".
-// EXCEÇÃO (Fase C): "Shooting" e "Data de shooting" NÃO são só-leitura — o adaptador as lê POR COR, junto da coluna reservada
-// `_variante_ordem` (a ordem da variante), e anexa `RawRow._shootingImport` ({ordem: {foto, data}}) a todas as linhas do produto (canal
-// próprio `shooting_definir`, fora do `_cabecalho`). Cor sem `_variante_ordem` numérica não entra (a RPC é por ordem).
+// EXCEÇÃO (Fase C): "Shooting" e "Data de shooting" NÃO são só-leitura — o adaptador as lê POR COR e anexa `RawRow._shootingImport`
+// ({chaveCor: {foto?, data?}}) a todas as linhas do produto (canal próprio `shooting_definir`, fora do `_cabecalho`). O arquivo baixado NÃO
+// traz a `ordem` da variante: a chave é a COR (cor base + apelido, `chaveCorShooting`) e a Task 2 resolve cor → variante → `ordem` PELO
+// CADASTRO. Flags de presença (R3): `foto` só entra se a coluna "Shooting" veio; `data` só se "Data de shooting" veio.
 
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
 import { abaDoExport, normRotulo, type FonteAbas } from "./formato";
 import { isoData } from "./data-iso";
-import type { RawRow, ShootingPorCor } from "./types";
+import type { RawRow, ShootingCor, ShootingPorCor } from "./types";
 
 /**
  * Rótulo do Export → `ColumnSpec.key` do descritor de PRODUTO (`null` = só-leitura: o Importar não grava). Cobre TODO rótulo de
@@ -111,9 +112,6 @@ export const MAPA_EXPORT: Readonly<Record<string, string | null>> = {
 /** Chaves "virtuais" do `MAPA_EXPORT` consumidas só pelo adaptador (shooting por cor): NÃO existem em `produtoDescriptor.colunas`. */
 export const CHAVES_SHOOTING_IMPORT: readonly string[] = ["shooting_status", "shooting_data"];
 
-/** Cabeçalho da coluna RESERVADA do Export com a ordem da variante (a cor) — casa a cor com a chave de `shooting_definir`. */
-export const ROTULO_VARIANTE_ORDEM = "_variante_ordem";
-
 /** Rótulos do Export que o Importar NÃO grava (mapa `null`), na ordem do catálogo. As colunas dinâmicas de grade entram por `ehColunaGradeExport`. */
 export const COLUNAS_EXPORT_SO_LEITURA: readonly string[] = Object.entries(MAPA_EXPORT).filter(([, v]) => v === null).map(([k]) => k);
 
@@ -141,25 +139,36 @@ export function shootingImportDaLinha(row: RawRow): ShootingPorCor {
 
 const SIM_RE = /^(sim|s|true|1|yes|y|x)$/;
 
-/** Célula de ordem da variante → inteiro ≥ 0; vazio / não numérico → null. */
-function ordemDaCelula(v: string | undefined): number | null {
-  const t = String(v ?? "").trim();
-  return /^\d+$/.test(t) ? Number(t) : null;
+/** Chave da COR no `_shootingImport`: cor base + cor apelido, sem acento/caixa (a MESMA normalização da deduplicação de cor do adaptador). */
+export function chaveCorShooting(corBase: string | undefined | null, corApelido: string | undefined | null): string {
+  return `${normalizeCat(corBase)}::${normalizeCat(corApelido)}`;
+}
+
+/** Rótulo legível da cor p/ a comparação: "Azul" ou "Azul (Azul Bebê)". */
+export function rotuloCorShooting(corBase: string | undefined | null, corApelido: string | undefined | null): string {
+  const b = (corBase ?? "").trim();
+  const a = (corApelido ?? "").trim();
+  return a ? `${b} (${a})` : b;
 }
 
 /**
- * Shooting por cor a partir das linhas de COR do Export: `ordem` (célula `_variante_ordem`), `shooting` (célula "Shooting": Sim → foto
- * true; Não/vazio → false) e `data` (célula "Data de shooting": dd/mm/aaaa ou ISO → ISO; vazio/inválido → null). Cor SEM ordem numérica
- * fica de fora (não dá para casar com a RPC, que é por ordem); ordem repetida: vale a 1ª. PURO.
+ * Shooting por cor a partir das linhas de COR do Export. `tem` diz quais colunas EXISTEM na planilha (R3): `foto` (coluna "Shooting":
+ * Sim → true; Não/vazio → false) só entra no item se `tem.foto`; `data` (coluna "Data de shooting": dd/mm/aaaa ou ISO → ISO; vazio/inválido
+ * → null = limpar, R4) só se `tem.data`. Cor repetida (cor × tamanho): vale a 1ª; linha sem cor base fica de fora. PURO.
  */
 export function montarShootingPorCor(
-  linhasDeCor: ReadonlyArray<{ ordem?: string; shooting?: string; data?: string }>,
+  linhasDeCor: ReadonlyArray<{ corBase?: string; corApelido?: string; shooting?: string; data?: string }>,
+  tem: { foto: boolean; data: boolean },
 ): ShootingPorCor {
   const out: ShootingPorCor = {};
   for (const l of linhasDeCor) {
-    const ordem = ordemDaCelula(l.ordem);
-    if (ordem === null || ordem in out) continue;
-    out[ordem] = { foto: SIM_RE.test(normalizeCat(l.shooting ?? "")), data: isoData(l.data) };
+    if (!normalizeCat(l.corBase)) continue;
+    const chave = chaveCorShooting(l.corBase, l.corApelido);
+    if (chave in out) continue;
+    const item: ShootingCor = { rotulo: rotuloCorShooting(l.corBase, l.corApelido) };
+    if (tem.foto) item.foto = SIM_RE.test(normalizeCat(l.shooting ?? ""));
+    if (tem.data) item.data = isoData(l.data);
+    out[chave] = item;
   }
   return out;
 }
@@ -183,8 +192,7 @@ type LinhaLida = {
   soLeitura: Record<string, string>; // rótulo do arquivo → texto (só colunas que não gravam)
   refSku: string; // célula "REF / SKU" crua
   interno: boolean;
-  // Fase C — células do shooting por cor (cruas; `montarShootingPorCor` interpreta) + a ordem da variante (`_variante_ordem`).
-  ordem?: string;
+  // Fase C — células do shooting por cor (cruas; `montarShootingPorCor` interpreta).
   shooting?: string;
   dataShooting?: string;
 };
@@ -212,19 +220,13 @@ export function adaptarExportProdutoDetalhado(fonte: FonteAbas): ResultadoAdapta
   if (!aba) return vazio;
 
   // ---- cabeçalho: coluna → { descritor | só-leitura | desconhecida } ----
-  type Col = { idx: number; header: string; rotulo: string | null; key: string | null; grade: boolean; ordem?: boolean };
+  type Col = { idx: number; header: string; rotulo: string | null; key: string | null; grade: boolean };
   const cols: Col[] = [];
   const desconhecidas: string[] = [];
   const jaVisto = new Set<string>();
-  let colOrdemVista = false;
   (aba.matriz[0] ?? []).forEach((h, idx) => {
     const header = celula(h);
     if (!header) return;
-    // coluna RESERVADA com a ordem da variante (Fase C): consumida aqui, nem só-leitura nem "desconhecida"; repetida: vale a 1ª.
-    if (normRotulo(header) === ROTULO_VARIANTE_ORDEM) {
-      if (!colOrdemVista) { colOrdemVista = true; cols.push({ idx, header, rotulo: null, key: null, grade: false, ordem: true }); }
-      return;
-    }
     if (ehColunaGradeExport(header)) { cols.push({ idx, header, rotulo: null, key: null, grade: true }); return; }
     const rotulo = ROTULO_CANONICO.get(normRotulo(header)) ?? null;
     if (!rotulo) { desconhecidas.push(header); return; }
@@ -233,7 +235,9 @@ export function adaptarExportProdutoDetalhado(fonte: FonteAbas): ResultadoAdapta
     cols.push({ idx, header, rotulo, key: MAPA_EXPORT[rotulo] ?? null, grade: false });
   });
   const temCol = (rotulo: string) => jaVisto.has(rotulo);
-  const temShooting = temCol("Shooting") || temCol("Data de shooting");
+  // R3: cada campo do shooting só vale se a SUA coluna existe na planilha (só "Data de shooting" nunca mexe na foto).
+  const temShootingCols = { foto: temCol("Shooting"), data: temCol("Data de shooting") };
+  const temShooting = temShootingCols.foto || temShootingCols.data;
 
   // ---- linhas ----
   const lidas: LinhaLida[] = [];
@@ -243,12 +247,10 @@ export function adaptarExportProdutoDetalhado(fonte: FonteAbas): ResultadoAdapta
     const soLeitura: Record<string, string> = {};
     let refSku = "";
     let vazia = true;
-    let ordem: string | undefined;
     let shooting: string | undefined;
     let dataShooting: string | undefined;
     for (const c of cols) {
       const v = celula(cells[c.idx]);
-      if (c.ordem) { ordem = v; continue; } // a ordem sozinha não torna a linha "não vazia"
       if (v) vazia = false;
       if (c.rotulo === "REF / SKU") { refSku = v; continue; }
       if (c.key === "shooting_status") { shooting = v; continue; } // canal de shooting: fora de `campos` e do só-leitura
@@ -260,7 +262,7 @@ export function adaptarExportProdutoDetalhado(fonte: FonteAbas): ResultadoAdapta
     if (EXEMPLO_RE.test(campos.nome ?? "")) continue;
     const origem = normalizeCat(campos.tipo);
     if (campos.tipo !== undefined) campos.tipo = origem === "revenda" || origem === "importado" || origem === "interno" ? origem : campos.tipo;
-    lidas.push({ n: i + 1, campos, soLeitura, refSku, interno: origem === "interno", ordem, shooting, dataShooting });
+    lidas.push({ n: i + 1, campos, soLeitura, refSku, interno: origem === "interno", shooting, dataShooting });
   }
 
   // ---- agrupa em produtos: linha-PAI (sem cor) abre um produto; linha de COR gruda no último pai de mesmo (origem, nome) ----
@@ -321,9 +323,10 @@ export function adaptarExportProdutoDetalhado(fonte: FonteAbas): ResultadoAdapta
       base.categoria_tecido = "";
     }
 
-    // Shooting por cor (Fase C): só se a planilha traz "Shooting" ou "Data de shooting"; só as cores COM `_variante_ordem`. Mapa VAZIO = não anexa.
+    // Shooting por cor (Fase C): só se a planilha traz "Shooting" e/ou "Data de shooting" (R3: cada campo só entra se a sua coluna veio).
+    // Chave = a COR (a `ordem` é resolvida pelo cadastro na Task 2). Produto sem cor = mapa VAZIO = não anexa.
     const shootingMap: ShootingPorCor | null = temShooting
-      ? montarShootingPorCor(p.cores.map((c) => ({ ordem: c.ordem, shooting: c.shooting, data: c.dataShooting })))
+      ? montarShootingPorCor(p.cores.map((c) => ({ corBase: c.campos.cor_base, corApelido: c.campos.cor_apelido, shooting: c.shooting, data: c.dataShooting })), temShootingCols)
       : null;
     const anexaShooting = shootingMap !== null && Object.keys(shootingMap).length > 0;
 

@@ -3,11 +3,13 @@
 // resolvidos NÃO podem virar texto literal no card quando a pessoa reimporta sem editar.
 import { describe, it, expect, vi } from "vitest";
 import { agregar } from "@/lib/import/aggregate";
-import { camposParaEnviar, compararComAlvo, cabecalhoParaEnvio, formatarNumero, semAlteracao } from "@/lib/import/comparar";
+import {
+  camposParaEnviar, compararComAlvo, cabecalhoParaEnvio, formatarNumero, semAlteracao, compararShooting, compararShootingDaEntidade, camposShootingParaEnviar,
+} from "@/lib/import/comparar";
 import { atualDoProduto, type AutomaticoDoCard, type CardAtualRow, type ProdutoAtualRow } from "@/lib/import/atual-produto";
 import { produtoDescriptor } from "@/lib/import/entities/produto.descriptor";
 import { modeloDescriptor } from "@/lib/import/entities/modelo.descriptor";
-import type { EntidadeAgregada, ItemCitado, LookupMaps, RawRow } from "@/lib/import/types";
+import type { EntidadeAgregada, ItemCitado, LookupMaps, RawRow, ShootingCor, ShootingPorCor, ShootingPorOrdem } from "@/lib/import/types";
 import { fakeSbTabelas, type ChamadaRpc } from "./import-fake-sb";
 
 vi.mock("@/lib/storage-tenant", () => ({ uploadToBucket: vi.fn(async () => "x/y.jpg") }));
@@ -382,5 +384,212 @@ describe("modeloDescriptor — Keywords efetivas e preços só quando diferem", 
   it("keywords próprias do card: igual não vai", async () => {
     const r = await rodar({ keywords: "camisa, social" }, [{ ...MOD[0], keywords: "camisa, social" }]);
     expect(r.cab).not.toHaveProperty("keywords");
+  });
+});
+
+// ───────────────────────── Fase C: shooting por COR (cor → variante → ordem pelo CADASTRO) ─────────────────────────
+describe("compararShooting — por cor, só o que muda (PURO)", () => {
+  const azul: ShootingCor = { rotulo: "Azul", foto: true, data: "2026-12-05" };
+  const mapa = { "azul::": 1, "branco::": 2 };
+  const atual: ShootingPorOrdem = { 1: { foto: false, data: null }, 2: { foto: true, data: "2026-11-01" } };
+
+  it("cor→ordem: lista foto e data que mudam, com de/para legíveis", () => {
+    const d = compararShooting({ "azul::": azul }, mapa, atual);
+    expect(d.map((x) => [x.rotulo, x.de, x.para, x.alteravel, x.ordem])).toEqual([
+      ["Shooting (Azul)", "Não", "Sim", true, 1],
+      ["Data de shooting (Azul)", null, "05/12/2026", true, 1],
+    ]);
+  });
+  it("igual ao atual → fora do diff (reimportar sem editar não manda nada)", () => {
+    const d = compararShooting({ "branco::": { rotulo: "Branco", foto: true, data: "2026-11-01" } }, mapa, atual);
+    expect(d).toEqual([]);
+    expect(camposShootingParaEnviar(d)).toEqual({});
+  });
+  it("ordem ausente do atual = foto Não, sem data (é como o banco guarda)", () => {
+    const d = compararShooting({ "azul::": { rotulo: "Azul", foto: false, data: null } }, mapa, {});
+    expect(d).toEqual([]);
+  });
+  it("só muda a data: só a data entra; só muda a foto: só a foto", () => {
+    const so = compararShooting({ "branco::": { rotulo: "Branco", foto: true, data: "2026-12-24" } }, mapa, atual);
+    expect(so.map((x) => x.tipo)).toEqual(["data"]);
+    expect(so[0]).toMatchObject({ de: "01/11/2026", para: "24/12/2026" });
+    const f = compararShooting({ "branco::": { rotulo: "Branco", foto: false, data: "2026-11-01" } }, mapa, atual);
+    expect(f.map((x) => [x.tipo, x.de, x.para])).toEqual([["foto", "Sim", "Não"]]);
+  });
+  it("data apagada na planilha (null) limpa a data do banco (R4)", () => {
+    const d = compararShooting({ "branco::": { rotulo: "Branco", foto: true, data: null } }, mapa, atual);
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ tipo: "data", de: "01/11/2026", para: null, novo: null, alteravel: true });
+    expect(camposShootingParaEnviar(d)).toEqual({ 2: { data: null } });
+  });
+  it("R3: sem a coluna 'Shooting' (cor SEM `foto`) a foto NÃO é comparada nem enviada, mesmo diferindo do banco", () => {
+    const d = compararShooting({ "branco::": { rotulo: "Branco", data: "2026-12-24" } }, mapa, atual); // banco: foto true
+    expect(d.map((x) => x.tipo)).toEqual(["data"]);
+    expect(camposShootingParaEnviar(d)).toEqual({ 2: { data: "2026-12-24" } });
+    expect(camposShootingParaEnviar(d)[2]).not.toHaveProperty("foto");
+  });
+  it("R3: sem a coluna 'Data de shooting' (cor SEM `data`) a data NÃO é comparada nem limpa", () => {
+    const d = compararShooting({ "branco::": { rotulo: "Branco", foto: false } }, mapa, atual); // banco: data 01/11
+    expect(d.map((x) => x.tipo)).toEqual(["foto"]);
+    expect(camposShootingParaEnviar(d)).toEqual({ 2: { foto: false } });
+  });
+  it("sem CQ (atual === null): só o que a planilha PREENCHEU, como NÃO alterável (motivo), e nada é enviado", () => {
+    const d = compararShooting({ "azul::": azul, "branco::": { rotulo: "Branco", foto: false, data: null } }, mapa, null);
+    expect(d.map((x) => [x.rotulo, x.alteravel, x.motivo])).toEqual([
+      ["Shooting (Azul)", false, "sem Controle de Qualidade"],
+      ["Data de shooting (Azul)", false, "sem Controle de Qualidade"],
+    ]);
+    expect(camposShootingParaEnviar(d)).toEqual({});
+  });
+  it("cor da planilha sem ordem no cadastro → não alterável ('cor não encontrada'); nunca enviada", () => {
+    const d = compararShooting({ "rosa::": { rotulo: "Rosa", foto: true, data: null } }, mapa, atual);
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ rotulo: "Shooting (Rosa)", alteravel: false, ordem: null, motivo: "cor não encontrada no produto" });
+    expect(camposShootingParaEnviar(d)).toEqual({});
+  });
+  it("shooting atual não lido (undefined, leitura falhou) → não alterável 'indisponível'; nunca envia às cegas", () => {
+    const d = compararShooting({ "azul::": azul }, mapa, undefined);
+    expect(d.every((x) => !x.alteravel && x.motivo === "não foi possível ler o shooting atual")).toBe(true);
+    expect(camposShootingParaEnviar(d)).toEqual({});
+  });
+  it("camposShootingParaEnviar: só as cores que MUDAM, por ordem, só os campos que mudam", () => {
+    const d = compararShooting(
+      { "azul::": azul, "branco::": { rotulo: "Branco", foto: true, data: "2026-11-01" } }, // branco igual ao banco
+      mapa, atual,
+    );
+    expect(camposShootingParaEnviar(d)).toEqual({ 1: { foto: true, data: "2026-12-05" } });
+  });
+});
+
+describe("produtoDescriptor.analisarBanco — cor→ordem pelo cadastro + shooting atual em LOTE (Fase C)", () => {
+  const mapsCores: LookupMaps = { ...maps, cores: new Map([["azul", "cor-azul"], ["branco", "cor-branco"], ["rosa", "cor-rosa"]]) };
+  const PA = [{
+    id: "pa1", tenant_id: "t1", nome: "Vestido Suelen", ref: "PRVE00000012", ref_fornecedor: null, modelo_id: "m1",
+    empresa_id: "emp-silva", empresas: { nome_fantasia: "Silva" }, grupo_id: "grp-roupas", categoria_id: "cat-camisa",
+    subcategoria1_id: null, subcategoria2_id: null, colecao_id: null, subcolecao: null, composicao: null, linha_id: null,
+    categoria_tecido_id: null, material_aviamento_id: null, tamanho_tipo: "letra",
+    // a ordem do cadastro NÃO precisa ser sequencial/igual à ordem da planilha
+    produto_acabado_variantes: [{ cor_id: "cor-azul", cor_apelido_id: null, ordem: 3 }, { cor_id: "cor-branco", cor_apelido_id: null, ordem: 5 }],
+  }];
+  const base = (cad: unknown[]) => ({
+    produtos_acabados: PA, produtos_importados: [], modelo_skus: [], cad,
+    modelos: [{ id: "m1", tenant_id: "t1", nome: "Vestido Suelen", titulo_pagina: null, preco_anterior: null, keywords: null, preco_venda: 150, ncm: null }],
+    tenants: [{ id: "t1", nome: "Ave Rara" }],
+    grupos_produto: [{ id: "grp-roupas", nome: "Roupas" }], categorias_produto: [{ id: "cat-camisa", nome: "Camisa" }],
+  });
+  const CQ_SV = { 3: { foto: true, data: "2026-11-20" } }; // só a cor da ordem 3 (azul) tem shooting no banco
+  const cadComCq = [{ id: "cad1", modelo_id: "m1", created_at: "2026-10-01T00:00:00Z", controle_qualidade: [{ id: "cq1", created_at: "2026-10-02T00:00:00Z", shooting_variantes: CQ_SV }] }];
+  const resp = (fn: string) => (fn === "modelos_versao_anterior" ? { data: [] } : {});
+
+  const linhaCor = (cor: string, sh: ShootingPorCor): RawRow => ({ ...row({ ref: "PRVE00000012", cor_base: cor }), _shootingImport: sh }) as RawRow;
+  const SH = {
+    "azul::": { rotulo: "Azul", foto: true, data: "2026-11-20" }, // igual ao banco
+    "branco::": { rotulo: "Branco", foto: true, data: "2026-12-05" }, // muda (banco: sem nada na ordem 5)
+  };
+  async function analisar(tab: Record<string, unknown[]>, sh: ShootingPorCor = SH, extra: Parameters<typeof fakeSbTabelas>[1] = {}) {
+    const ag = agregar(produtoDescriptor, [linhaCor("Azul", sh), linhaCor("Branco", sh)], mapsCores);
+    await produtoDescriptor.analisarBanco!(fakeSbTabelas(tab, { respostaRpc: resp, ...extra }), ag.entidades);
+    return ag.entidades[0];
+  }
+
+  it("cada item citado leva o mapa (cor+apelido)→ordem do CADASTRO e o shooting atual por ordem", async () => {
+    const e = await analisar(base(cadComCq));
+    const c = e.itensCitados![0];
+    expect(e.decisao).toEqual({ tipo: "complementar", alvoId: "pa1" });
+    expect(c.ordemPorSig).toEqual({ "cor-azul::::": 3, "cor-branco::::": 5 });
+    expect(c.shootingAtual).toEqual({ 3: { foto: true, data: "2026-11-20" } });
+  });
+  it("diff da entidade: resolve cor→ordem pelo cadastro (azul=3, branco=5); só o que muda; payload por ORDEM", async () => {
+    const e = await analisar(base(cadComCq));
+    const d = compararShootingDaEntidade(e, e.itensCitados![0]);
+    expect(d.map((x) => [x.rotulo, x.ordem, x.de, x.para])).toEqual([
+      ["Shooting (Branco)", 5, "Não", "Sim"],
+      ["Data de shooting (Branco)", 5, null, "05/12/2026"],
+    ]);
+    expect(camposShootingParaEnviar(d)).toEqual({ 5: { foto: true, data: "2026-12-05" } });
+  });
+  it("sem CQ no card → shootingAtual null → o shooting da planilha vira 'não alterável (sem CQ)'", async () => {
+    const e = await analisar(base([{ id: "cad1", modelo_id: "m1", created_at: "2026-10-01T00:00:00Z", controle_qualidade: [] }]));
+    expect(e.itensCitados![0].shootingAtual).toBeNull();
+    const d = compararShootingDaEntidade(e, e.itensCitados![0]);
+    expect(d.length).toBeGreaterThan(0);
+    expect(d.every((x) => !x.alteravel && x.motivo === "sem Controle de Qualidade")).toBe(true);
+    expect(camposShootingParaEnviar(d)).toEqual({});
+  });
+  it("produto SEM card (modelo_id null) → sem CQ", async () => {
+    const e = await analisar({ ...base(cadComCq), produtos_acabados: [{ ...PA[0], modelo_id: null }] });
+    expect(e.itensCitados![0].shootingAtual).toBeNull();
+  });
+  it("lê o CQ MAIS RECENTE do CAD mais recente (mesmo critério do Export e do shooting_definir)", async () => {
+    const cads = [
+      { id: "cad-velho", modelo_id: "m1", created_at: "2026-01-01T00:00:00Z", controle_qualidade: [{ id: "cqA", created_at: "2026-01-02T00:00:00Z", shooting_variantes: { 5: { foto: true } } }] },
+      { id: "cad-novo", modelo_id: "m1", created_at: "2026-10-01T00:00:00Z", controle_qualidade: [
+        { id: "cqB", created_at: "2026-10-02T00:00:00Z", shooting_variantes: { 3: { foto: true } } },
+        { id: "cqC", created_at: "2026-10-09T00:00:00Z", shooting_variantes: { 3: { foto: false, data: "2026-12-01" } } },
+      ] },
+    ];
+    const e = await analisar(base(cads));
+    expect(e.itensCitados![0].shootingAtual).toEqual({ 3: { foto: false, data: "2026-12-01" } });
+  });
+  it("SEM N+1: 1 leitura de `cad` (embed do CQ) p/ todos os cards citados; nenhuma se a planilha não traz shooting", async () => {
+    const consultas: Record<string, number> = {};
+    await analisar(base(cadComCq), SH, { consultas });
+    expect(consultas.cad).toBe(1);
+    expect(consultas.controle_qualidade).toBeUndefined();
+    const sem: Record<string, number> = {};
+    const ag = agregar(produtoDescriptor, [row({ ref: "PRVE00000012", cor_base: "Azul" })], mapsCores);
+    await produtoDescriptor.analisarBanco!(fakeSbTabelas(base(cadComCq), { respostaRpc: resp, consultas: sem }), ag.entidades);
+    expect(sem.cad).toBeUndefined();
+    expect(ag.entidades[0].itensCitados![0].shootingAtual).toBeUndefined();
+  });
+  it("falha ao ler o CQ NÃO derruba a análise: shootingAtual fica undefined e o shooting vira 'indisponível' (nunca enviado)", async () => {
+    const tab = base(cadComCq);
+    const sb = fakeSbTabelas(tab, { respostaRpc: resp }) as unknown as { from: (t: string) => unknown };
+    const from = sb.from.bind(sb);
+    sb.from = (t: string) => {
+      if (t !== "cad") return from(t);
+      const q = { select: () => q, in: () => q, then: (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "boom" } }).then(res) };
+      return q;
+    };
+    const ag = agregar(produtoDescriptor, [linhaCor("Azul", SH), linhaCor("Branco", SH)], mapsCores);
+    await produtoDescriptor.analisarBanco!(sb as never, ag.entidades);
+    const c = ag.entidades[0].itensCitados![0];
+    expect(c.shootingAtual).toBeUndefined();
+    const d = compararShootingDaEntidade(ag.entidades[0], c);
+    expect(d.length).toBeGreaterThan(0);
+    expect(d.every((x) => !x.alteravel)).toBe(true);
+  });
+  it("cor da planilha que o produto do cadastro NÃO tem → 'cor não encontrada' (as outras cores seguem)", async () => {
+    const sh: ShootingPorCor = { ...SH, "rosa::": { rotulo: "Rosa", foto: true, data: null } };
+    const ag = agregar(produtoDescriptor, [linhaCor("Azul", sh), linhaCor("Branco", sh), linhaCor("Rosa", sh)], mapsCores);
+    await produtoDescriptor.analisarBanco!(fakeSbTabelas(base(cadComCq), { respostaRpc: resp }), ag.entidades);
+    const d = compararShootingDaEntidade(ag.entidades[0], ag.entidades[0].itensCitados![0]);
+    expect(d.find((x) => x.chaveCor === "rosa::")).toMatchObject({ alteravel: false, ordem: null, motivo: "cor não encontrada no produto" });
+    expect(camposShootingParaEnviar(d)).toEqual({ 5: { foto: true, data: "2026-12-05" } });
+  });
+  it("cor + APELIDO: a chave casa o par (cor base, apelido) com a variante do cadastro", async () => {
+    const mapsAp: LookupMaps = { ...mapsCores, apelidos: new Map([["cor-azul::azul bebe", "ap-bebe"]]) };
+    const pa = [{ ...PA[0], produto_acabado_variantes: [{ cor_id: "cor-azul", cor_apelido_id: null, ordem: 3 }, { cor_id: "cor-azul", cor_apelido_id: "ap-bebe", ordem: 4 }] }];
+    const sh: ShootingPorCor = { "azul::azul bebe": { rotulo: "Azul (Azul Bebe)", foto: true } };
+    const ag = agregar(produtoDescriptor, [
+      { ...row({ ref: "PRVE00000012", cor_base: "Azul" }), _shootingImport: sh } as RawRow,
+      { ...row({ ref: "PRVE00000012", cor_base: "Azul", cor_apelido: "Azul Bebe" }), _shootingImport: sh } as RawRow,
+    ], mapsAp);
+    await produtoDescriptor.analisarBanco!(fakeSbTabelas({ ...base(cadComCq), produtos_acabados: pa }, { respostaRpc: resp }), ag.entidades);
+    const d = compararShootingDaEntidade(ag.entidades[0], ag.entidades[0].itensCitados![0]);
+    expect(camposShootingParaEnviar(d)).toEqual({ 4: { foto: true } }); // ordem 4 = (azul, bebê); a ordem 3 (azul puro) não é tocada
+  });
+  it("item NOVO (sem alvo) → [] (sem CQ; o engine decide o aviso); planilha sem shooting → []", async () => {
+    const e = await analisar(base(cadComCq));
+    expect(compararShootingDaEntidade(e, undefined)).toEqual([]);
+    const semSh = agregar(produtoDescriptor, [row({ ref: "PRVE00000012" })], mapsCores).entidades[0];
+    expect(compararShootingDaEntidade(semSh, e.itensCitados![0])).toEqual([]);
+  });
+  it("o shooting NÃO vai ao `_cabecalho` da RPC do produto", async () => {
+    const e = await analisar(base(cadComCq));
+    const chamadas: ChamadaRpc[] = [];
+    await produtoDescriptor.rpc(fakeSbTabelas({}, { chamadas }), e);
+    const cab = JSON.stringify(chamadas[0].args._cabecalho);
+    expect(cab).not.toMatch(/shooting|foto":/i);
   });
 });

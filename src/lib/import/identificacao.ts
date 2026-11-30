@@ -21,6 +21,8 @@ export type ItemCadastroImport = ItemCadastro & {
   temFotoItem?: boolean;
   /** (Fase B) valores atuais/efetivos dos campos comparáveis — ver `ItemCitado.atual`. */
   atual?: AtualDoItem;
+  /** (Fase C, só produto) `ordem` de cada variante do item por assinatura de cor+apelido — ver `ItemCitado.ordemPorSig`. */
+  ordemPorSig?: Record<string, number>;
 };
 
 export type OpcoesIdentificacao = {
@@ -62,6 +64,7 @@ function citar(item: ItemCadastroImport, porQuais: ItemCitado["porQuais"]): Item
     varsBanco: item.varsBanco,
     temFotoItem: item.temFotoItem,
     atual: item.atual,
+    ordemPorSig: item.ordemPorSig,
   };
 }
 
