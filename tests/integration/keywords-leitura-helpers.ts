@@ -15,6 +15,10 @@ export const KW2_CORE_DEPOIS = "cb54180591ac8be4ae6657d42aa79193"; // _exportar_
 // `_relatorio_dim_sql` (eixo modelista da filha). Sai ANTES do KW2_DOWN (que so aceita o core "depois" das keywords).
 export const EQUIPE_LEITURA_DOWN = "supabase/rollback/20261219120000_relatorio_export_colaboradores_down.sql";
 export const EQUIPE_LEITURA_CORE_DEPOIS = "63a08c7b0091cf4fba5feee7901abdee"; // _exportar_produtos_core com data_piloto da filha
+// Coluna Versao (20261219130000): redefine `_exportar_produtos_core` (WHEN 'versao') POR CIMA da Equipe T4.
+// Sai ANTES da Equipe na cadeia LIFO (que so aceita o core "depois" das keywords, apos tirar a Versao).
+export const VERSAO_DOWN = "supabase/rollback/20261219130000_export_coluna_versao_down.sql";
+export const VERSAO_CORE_DEPOIS = "9184788f33a17e15c6e97d69476f56a2"; // _exportar_produtos_core com a coluna versao
 const R8A_RETRATO_DEPOIS = "2635e1833654111858a301f7ef06ccf1"; // _integracao_retrato_core da R8a (o "antes" desta leitura)
 
 const SIG_RETRATO = "public._integracao_retrato_core(uuid,text[],jsonb)";
@@ -33,10 +37,20 @@ export function md5KeywordsLeituraSucessor(sig: string, cadeia: string[]): strin
 /** LIFO: tira a leitura de keywords (so o que esta presente; idempotente; dentro da txn do teste, so na copia local). */
 /** LIFO: tira a Equipe dinamica T4 (leitura da filha no Export/Relatorio) se estiver viva; idempotente, so na copia local. */
 export async function voltaEquipeLeituraSePreciso(c: Client): Promise<void> {
+  await voltaVersaoLeituraSePreciso(c); // a coluna Versao (por cima da Equipe) sai antes
   if ((await md5De(c, SIG_CORE)) !== EQUIPE_LEITURA_CORE_DEPOIS) return;
   exigeBancoLocal();
   const lt = (await c.query("SELECT current_setting('lock_timeout') AS v")).rows[0].v as string;
   await aplicarArquivo(c, EQUIPE_LEITURA_DOWN);
+  await c.query("SELECT set_config('lock_timeout', $1, true)", [lt]);
+}
+
+/** LIFO: tira a coluna Versao do Export (leitura) se estiver viva; idempotente, so na copia local. */
+export async function voltaVersaoLeituraSePreciso(c: Client): Promise<void> {
+  if ((await md5De(c, SIG_CORE)) !== VERSAO_CORE_DEPOIS) return;
+  exigeBancoLocal();
+  const lt = (await c.query("SELECT current_setting('lock_timeout') AS v")).rows[0].v as string;
+  await aplicarArquivo(c, VERSAO_DOWN);
   await c.query("SELECT set_config('lock_timeout', $1, true)", [lt]);
 }
 

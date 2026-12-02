@@ -13,6 +13,7 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "nome", rotulo: "Nome", soVariante: false, grupo: "Identidade" },
   { key: "ref_sku", rotulo: "REF / SKU", soVariante: false, grupo: "Identidade" },
   { key: "origem", rotulo: "Origem", soVariante: false, grupo: "Identidade" },
+  { key: "versao", rotulo: "Versão", soVariante: false, grupo: "Identidade" },
   // preços
   { key: "preco_venda", rotulo: "Preço de venda", soVariante: false, grupo: "Preço" },
   { key: "preco_atacado", rotulo: "Preço de atacado", soVariante: false, grupo: "Preço" },
