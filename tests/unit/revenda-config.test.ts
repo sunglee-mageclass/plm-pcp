@@ -9,43 +9,30 @@ import {
   lerRevendaConfig,
   type RevendaConfig,
 } from "@/lib/revenda-config";
+import { CHAVES_VISIBILIDADE_EQUIPE, equipeVisivel } from "@/lib/equipe/colaboradores";
+
+const LEGADAS_EQUIPE = ["modelista_id", "piloteiro1_id", "piloteiro2_id", "piloteiro3_id", "data_piloto1", "data_piloto2", "data_piloto3"];
 
 describe("REVENDA_CAMPOS_DEFAULT_OFF", () => {
-  it("tem exatamente os 9 campos + 3 seções (12 no total)", () => {
-    expect(REVENDA_CAMPOS_DEFAULT_OFF).toHaveLength(12);
+  it('tem exatamente "equipe" + 2 datas de marco + 3 seções (6 no total)', () => {
+    expect(REVENDA_CAMPOS_DEFAULT_OFF).toHaveLength(6);
     expect(REVENDA_CAMPOS_DEFAULT_OFF).toEqual(
-      expect.arrayContaining([
-        "modelista_id",
-        "piloteiro1_id",
-        "piloteiro2_id",
-        "piloteiro3_id",
-        "data_piloto1",
-        "data_piloto2",
-        "data_piloto3",
-        "data_desenho_tecnico",
-        "data_aprovacao",
-        "prova",
-        "s2",
-        "s-cad",
-      ]),
+      expect.arrayContaining(["equipe", "data_desenho_tecnico", "data_aprovacao", "prova", "s2", "s-cad"]),
     );
+  });
+
+  it("as 7 chaves antigas de pessoa/piloto (modelista, piloteiro1-3, data_piloto1-3) saíram", () => {
+    for (const k of LEGADAS_EQUIPE) expect(REVENDA_CAMPOS_DEFAULT_OFF).not.toContain(k);
   });
 });
 
 describe("REVENDA_CAMPO_KEYS / REVENDA_SECAO_KEYS", () => {
-  it("REVENDA_CAMPO_KEYS tem as 9 chaves de Info Básicas", () => {
-    expect(REVENDA_CAMPO_KEYS).toHaveLength(9);
-    expect(REVENDA_CAMPO_KEYS).toEqual([
-      "modelista_id",
-      "piloteiro1_id",
-      "piloteiro2_id",
-      "piloteiro3_id",
-      "data_piloto1",
-      "data_piloto2",
-      "data_piloto3",
-      "data_desenho_tecnico",
-      "data_aprovacao",
-    ]);
+  it('REVENDA_CAMPO_KEYS tem 3 chaves: o toggle "equipe" + as 2 datas de marco', () => {
+    expect(REVENDA_CAMPO_KEYS).toEqual(["equipe", "data_desenho_tecnico", "data_aprovacao"]);
+  });
+
+  it("REVENDA_CAMPO_KEYS não tem mais nenhuma das 7 chaves antigas de pessoa/piloto", () => {
+    for (const k of LEGADAS_EQUIPE) expect(REVENDA_CAMPO_KEYS).not.toContain(k);
   });
 
   it("REVENDA_SECAO_KEYS tem as 9 seções do Sheet, na ordem do accordion", () => {
@@ -54,7 +41,7 @@ describe("REVENDA_CAMPO_KEYS / REVENDA_SECAO_KEYS", () => {
 });
 
 describe("revendaCampoVisivel", () => {
-  it("os 9 campos default-OFF ficam invisíveis sem override (cfg undefined)", () => {
+  it("os campos configuráveis (equipe + 2 marcos) default-OFF ficam invisíveis sem override (cfg undefined)", () => {
     for (const key of REVENDA_CAMPO_KEYS) {
       expect(revendaCampoVisivel(undefined, key)).toBe(false);
     }
@@ -81,11 +68,52 @@ describe("revendaCampoVisivel", () => {
   });
 
   it("override explícito é respeitado nos dois sentidos", () => {
-    const cfgLiga: RevendaConfig = { colunas: [], requisitos: {}, campos: { modelista_id: true } };
-    expect(revendaCampoVisivel(cfgLiga, "modelista_id")).toBe(true);
+    const cfgLiga: RevendaConfig = { colunas: [], requisitos: {}, campos: { equipe: true } };
+    expect(revendaCampoVisivel(cfgLiga, "equipe")).toBe(true);
 
     const cfgDesliga: RevendaConfig = { colunas: [], requisitos: {}, campos: { s3: false } };
     expect(revendaCampoVisivel(cfgDesliga, "s3")).toBe(false);
+  });
+});
+
+describe('revendaCampoVisivel — chave única "equipe"', () => {
+  it("config vazia: equipe fica OFF (default de fábrica, como as 7 antigas)", () => {
+    expect(revendaCampoVisivel({ colunas: [], requisitos: {}, campos: {} }, "equipe")).toBe(false);
+    expect(revendaCampoVisivel(null, "equipe")).toBe(false);
+  });
+
+  it("override {equipe:true} liga; {equipe:false} explícito mantém desligado", () => {
+    expect(revendaCampoVisivel({ colunas: [], requisitos: {}, campos: { equipe: true } }, "equipe")).toBe(true);
+    expect(revendaCampoVisivel({ colunas: [], requisitos: {}, campos: { equipe: false } }, "equipe")).toBe(false);
+  });
+
+  it('as 2 datas de marco seguem a visibilidade PRÓPRIA (não dependem do toggle "equipe")', () => {
+    const cfg: RevendaConfig = { colunas: [], requisitos: {}, campos: { equipe: true } };
+    expect(revendaCampoVisivel(cfg, "data_desenho_tecnico")).toBe(false);
+    expect(revendaCampoVisivel(cfg, "data_aprovacao")).toBe(false);
+    const cfg2: RevendaConfig = { colunas: [], requisitos: {}, campos: { data_aprovacao: true } };
+    expect(revendaCampoVisivel(cfg2, "data_aprovacao")).toBe(true);
+    expect(revendaCampoVisivel(cfg2, "equipe")).toBe(false);
+  });
+
+  it("chave antiga (só o Dev oculto ainda a consulta) segue o toggle único: nunca fica ON por 'chave desconhecida'", () => {
+    for (const k of LEGADAS_EQUIPE) {
+      expect(revendaCampoVisivel(undefined, k)).toBe(false);
+      expect(revendaCampoVisivel({ colunas: [], requisitos: {}, campos: { equipe: true } }, k)).toBe(true);
+    }
+  });
+});
+
+describe("equipeVisivel (gate do bloco de equipe) × config de revenda", () => {
+  it('a lista de visibilidade do bloco é UMA chave: "equipe"', () => {
+    expect([...CHAVES_VISIBILIDADE_EQUIPE]).toEqual(["equipe"]);
+  });
+
+  it("revenda sem override: bloco escondido; com {equipe:true}: aparece; marco ligado sozinho NÃO mostra a lista", () => {
+    const vis = (campos: Record<string, boolean>) => equipeVisivel((k) => revendaCampoVisivel({ colunas: [], requisitos: {}, campos }, k));
+    expect(vis({})).toBe(false);
+    expect(vis({ equipe: true })).toBe(true);
+    expect(vis({ data_aprovacao: true, data_desenho_tecnico: true })).toBe(false);
   });
 });
 
@@ -138,11 +166,11 @@ describe("lerRevendaConfig", () => {
       campos: {},
     });
     expect(
-      lerRevendaConfig({ revenda_campos: { modelista_id: true, s2: false } }),
+      lerRevendaConfig({ revenda_campos: { equipe: true, s2: false } }),
     ).toEqual({
       colunas: [],
       requisitos: {},
-      campos: { modelista_id: true, s2: false },
+      campos: { equipe: true, s2: false },
     });
   });
 
@@ -173,12 +201,12 @@ describe("lerRevendaConfig", () => {
     const tc = {
       revenda_kanban_colunas: ["em_modelagem", "aprovado"],
       revenda_kanban_requisitos: { aprovado: ["lancado"] },
-      revenda_campos: { modelista_id: true, prova: false },
+      revenda_campos: { equipe: true, prova: false },
     };
     expect(lerRevendaConfig(tc)).toEqual({
       colunas: ["em_modelagem", "aprovado"],
       requisitos: { aprovado: ["lancado"] },
-      campos: { modelista_id: true, prova: false },
+      campos: { equipe: true, prova: false },
     });
   });
 });

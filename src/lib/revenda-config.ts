@@ -24,19 +24,14 @@ export type RevendaConfig = {
 };
 
 /**
- * As 12 chaves que nascem DESLIGADAS por padrão para Revenda (9 campos de "Info Básicas" +
- * 3 seções do Sheet que não fazem sentido pra peça comprada pronta — Prova/Ajustes na Prova,
- * seção 2 e a seção 4 "CAD"). Qualquer chave FORA desta lista nasce LIGADA por padrão.
+ * As 6 chaves que nascem DESLIGADAS por padrão para Revenda: "equipe" (o bloco dinâmico de Cronograma & Pilotos — toggle ÚNICO que
+ * substituiu as 7 chaves por campo modelista_id/piloteiro1-3_id/data_piloto1-3), as 2 datas de marco de "Info Básicas"
+ * (data_desenho_tecnico/data_aprovacao, que seguem campos fixos com visibilidade PRÓPRIA) + 3 seções do Sheet que não fazem sentido pra
+ * peça comprada pronta (Prova/Ajustes na Prova, seção 2 e a seção 4 "CAD"). Qualquer chave FORA desta lista nasce LIGADA por padrão.
  * "nome"/"s1" nunca entram aqui — são sempre visíveis, incondicionalmente.
  */
 export const REVENDA_CAMPOS_DEFAULT_OFF: string[] = [
-  "modelista_id",
-  "piloteiro1_id",
-  "piloteiro2_id",
-  "piloteiro3_id",
-  "data_piloto1",
-  "data_piloto2",
-  "data_piloto3",
+  "equipe",
   "data_desenho_tecnico",
   "data_aprovacao",
   "prova",
@@ -44,17 +39,20 @@ export const REVENDA_CAMPOS_DEFAULT_OFF: string[] = [
   "s-cad",
 ];
 
-/** As 9 chaves de campo de "Info Básicas" configuráveis (para a UI de config da loja). */
+/** As 3 chaves de campo/bloco de "Info Básicas"/Desenvolvimento configuráveis (para a UI de config da loja). */
 export const REVENDA_CAMPO_KEYS: string[] = [
-  "modelista_id",
-  "piloteiro1_id",
-  "piloteiro2_id",
-  "piloteiro3_id",
-  "data_piloto1",
-  "data_piloto2",
-  "data_piloto3",
+  "equipe",
   "data_desenho_tecnico",
   "data_aprovacao",
+];
+
+/**
+ * As 7 chaves por-campo ANTIGAS de pessoa/data de piloto (hoje fundidas na chave "equipe"). Não são mais configuráveis nem têm default
+ * próprio; só o Sheet do Dev antigo (oculto, `ModeloDetailPanel`) ainda as consulta — `revendaCampoVisivel` as trata como a chave única
+ * "equipe" para esse painel não passar a mostrá-las por cair no "chave desconhecida = visível".
+ */
+const REVENDA_CHAVES_EQUIPE_LEGADAS: readonly string[] = [
+  "modelista_id", "piloteiro1_id", "piloteiro2_id", "piloteiro3_id", "data_piloto1", "data_piloto2", "data_piloto3",
 ];
 
 /** As chaves de seção do Sheet de Desenvolvimento (mesmas de `CondicaoSecao`, para a UI de config). */
@@ -63,13 +61,14 @@ export const REVENDA_SECAO_KEYS: string[] = ["s1", "prova", "s2", "s-cad", "s3",
 /**
  * Campo/seção `key` aparece para um modelo de revenda? "nome" e "s1" são SEMPRE visíveis
  * (incondicional). Para as demais chaves: override explícito em `cfg.campos[key]` vence;
- * ausência de override usa o default (OFF para os 9+3 de `REVENDA_CAMPOS_DEFAULT_OFF`, ON
+ * ausência de override usa o default (OFF para as 6 de `REVENDA_CAMPOS_DEFAULT_OFF`, ON
  * para qualquer outra chave).
  */
 export function revendaCampoVisivel(cfg: RevendaConfig | null | undefined, key: string): boolean {
   if (key === "nome" || key === "s1") return true; // sempre
+  if (REVENDA_CHAVES_EQUIPE_LEGADAS.includes(key)) key = "equipe"; // chave antiga de pessoa/piloto = o toggle único do bloco
   const v = cfg?.campos?.[key];
-  if (v === undefined) return !REVENDA_CAMPOS_DEFAULT_OFF.includes(key); // default: OFF p/ os 9+3, ON p/ o resto
+  if (v === undefined) return !REVENDA_CAMPOS_DEFAULT_OFF.includes(key); // default: OFF p/ as 6 de REVENDA_CAMPOS_DEFAULT_OFF, ON p/ o resto
   return v !== false;
 }
 

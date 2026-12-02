@@ -171,8 +171,8 @@ const DEFAULTS = {
   // KEYS de coluna permitidas ([] = todas). Requisitos por coluna (keys de CONDICOES).
   revenda_kanban_colunas: [] as string[],
   revenda_kanban_requisitos: {} as Record<string, string[]>,
-  // Campo/seção key → visível p/ revenda. De fábrica semeia os 12 OFF (9 campos de Info
-  // Básicas + seções prova/s2/s-cad), p/ revenda já pular esses campos numa loja nova.
+  // Campo/seção key → visível p/ revenda. De fábrica semeia as 6 OFF (equipe + 2 datas de marco
+  // + seções prova/s2/s-cad), p/ revenda já pular esses campos numa loja nova.
   revenda_campos: Object.fromEntries(REVENDA_CAMPOS_DEFAULT_OFF.map((k) => [k, false])) as Record<string, boolean>,
   // Formato da REF (montagem + siglas + dígitos/início do número) — ver src/lib/ref-montar.ts.
   // null = loja não configurou; usa o comportamento HISTÓRICO do banco (fallback derivado).
@@ -2144,15 +2144,9 @@ const REVENDA_SECAO_LABELS: Record<string, string> = {
   s6: "Anexos",
 };
 
-// Rótulos amigáveis dos campos de "1. Informações Básicas" (REVENDA_CAMPO_KEYS).
+// Rótulos amigáveis dos campos configuráveis (REVENDA_CAMPO_KEYS): o bloco de equipe é 1 toggle só.
 const REVENDA_CAMPO_LABELS: Record<string, string> = {
-  modelista_id: "Modelista",
-  piloteiro1_id: "Piloteiro 1",
-  piloteiro2_id: "Piloteiro 2",
-  piloteiro3_id: "Piloteiro 3",
-  data_piloto1: "Data Piloto 1",
-  data_piloto2: "Data Piloto 2",
-  data_piloto3: "Data Piloto 3",
+  equipe: "Cronograma & Pilotos (equipe)",
   data_desenho_tecnico: "Data Desenho Técnico",
   data_aprovacao: "Data de Aprovação",
 };
@@ -2203,7 +2197,7 @@ function FluxoRevendaCard({
     onRequisitosChange(map);
   };
 
-  // Campo/seção visível? Default: OFF p/ os 12 de REVENDA_CAMPOS_DEFAULT_OFF, ON p/ o resto.
+  // Campo/seção visível? Default: OFF p/ as 6 de REVENDA_CAMPOS_DEFAULT_OFF, ON p/ o resto.
   // (Espelha revendaCampoVisivel; aqui é a UI de edição, então mostra o valor efetivo.)
   const campoOn = (key: string) => {
     const v = campos[key];

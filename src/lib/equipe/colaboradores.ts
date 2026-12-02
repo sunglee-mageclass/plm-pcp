@@ -164,13 +164,11 @@ export const equipeTemPessoa = (linhas: readonly LinhaColaborador[] | null | und
   (linhas ?? []).some((l) => l.tipo === tipo && !!l.colaborador_id);
 
 /**
- * Visibilidade do BLOCO de equipe num card COMPRADO (config "Fluxo de Revenda"): hoje o bloco aparece se alguma das 7 chaves por-campo
- * de pessoa/data de piloto está visível (default: todas OFF; interno vê tudo). A Task 7 troca estas 7 por UMA chave `"equipe"`
- * (toggle do bloco inteiro) — é só mudar esta lista; nenhum consumidor repete a lista.
+ * Visibilidade do BLOCO de equipe (a lista dinâmica) num card COMPRADO (config "Fluxo de Revenda"): UMA chave `"equipe"` (default OFF;
+ * interno vê tudo). As 2 datas de marco (Desenho Técnico/Aprovação) NÃO entram aqui — seguem a visibilidade PRÓPRIA delas. Nenhum
+ * consumidor repete a lista.
  */
-export const CHAVES_VISIBILIDADE_EQUIPE = [
-  "modelista_id", "piloteiro1_id", "piloteiro2_id", "piloteiro3_id", "data_piloto1", "data_piloto2", "data_piloto3",
-] as const;
+export const CHAVES_VISIBILIDADE_EQUIPE = ["equipe"] as const;
 export const equipeVisivel = (campoVisivel: (key: string) => boolean): boolean => CHAVES_VISIBILIDADE_EQUIPE.some((k) => campoVisivel(k));
 
 /**
