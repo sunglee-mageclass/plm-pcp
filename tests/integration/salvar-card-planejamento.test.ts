@@ -662,7 +662,7 @@ describe.skipIf(!RODA)("salvar_card_planejamento — portão de página e de mó
 
   it("7b. a RPC é para usuário logado: anon sem EXECUTE; o helper de insumos não é chamável pelo cliente", async () => {
     await withTx(async (c) => {
-      const sig = "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)";
+      const sig = "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)";
       const priv = async (papel: string, s: string) =>
         (await um<{ v: boolean }>(c, `select has_function_privilege($1, $2, 'EXECUTE') v`, [papel, s])).v;
       expect(await priv("anon", sig)).toBe(false);
@@ -990,7 +990,7 @@ describe.skipIf(!RODA)("salvar_card_planejamento — 2 conexões reais (sem dead
     const b = await abre();
     try {
       // a ordem está mesmo escrita assim na RPC viva (guarda contra o teste testar um texto que não existe mais)
-      const def = (await um<{ d: string }>(a, "SELECT pg_get_functiondef('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'::regprocedure) AS d")).d;
+      const def = (await um<{ d: string }>(a, "SELECT pg_get_functiondef('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'::regprocedure) AS d")).d;
       const iCard = def.indexOf("hashtext('cad:modelo_id:' || _modelo_id::text)");
       const iCad = def.indexOf("hashtext(c.id::text)");
       const iLinha = def.indexOf("FOR UPDATE", iCad);

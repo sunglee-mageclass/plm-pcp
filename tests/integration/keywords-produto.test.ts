@@ -12,26 +12,38 @@ const MIG = "supabase/migrations/20261217100000_keywords_produto_escrita.sql";
 const DOWN = "supabase/rollback/20261217100000_keywords_produto_escrita_down.sql";
 const DOWN_DROP = "supabase/rollback/20261217100000_keywords_produto_escrita_down_drop.sql";
 
+// Cronograma & Pilotos (Task 2, 20261203110000) fica POR CIMA desta migration: a RPC viva tem 11 args (+ `_colaboradores`).
+// SIG_CARD10 = a de 10 args, que so existe depois de desfazer a Task 2 (LIFO) — usada nos testes de ida/volta desta migration.
+const SIG_CARD10 = "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)";
+const DOWN_EQUIPE_RPC = "supabase/rollback/20261203110000_colaboradores_rpc_down.sql";
 const SIG = {
-  card: "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)",
+  card: "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)",
   exportar: "public.exportar_salvar_produtos(jsonb)",
   trava: "public.fn_integracao_trava_modelos()",
 } as const;
 // md5 (8 primeiros) do texto vivo ANTES (20261216180000 / 20261007130000+) e DEPOIS desta migration
 const ANTES = { card: "5e076ef3", exportar: "72a6945a", trava: "6e98c10d" };
-const DEPOIS = { card: "bcbfdaf9", exportar: "3b898271", trava: "fe1a71ca" };
+// DEPOIS = estado vivo da copia (keywords + Task 2 da equipe: card de 11 args d3df4b2f); DEPOIS_KW = so a keywords (card de 10 args bcbfdaf9).
+const DEPOIS = { card: "d3df4b2f", exportar: "3b898271", trava: "fe1a71ca" };
+const DEPOIS_KW = { ...DEPOIS, card: "bcbfdaf9" };
 
 describe.skipIf(!ehBancoLocal())("keywords por produto — escrita (Task 1)", () => {
   const SALVAR = "select public.exportar_salvar_produtos($1::jsonb) as j";
   const SALVAR_CARD = "select public.salvar_card_planejamento($1::uuid, $2::jsonb, $3::int, null, null, null, null, null, null, null) as r";
   type Item = { modelo_id: string; status: string; rev_novo?: number; motivo?: string };
 
-  async function md5s(c: Client): Promise<{ card: string; exportar: string; trava: string }> {
+  async function md5s(c: Client, card10 = false): Promise<{ card: string; exportar: string; trava: string }> {
     const o: Record<string, string> = {};
-    for (const [k, sig] of Object.entries(SIG)) {
+    for (const [k, sig0] of Object.entries(SIG)) {
+      const sig = k === "card" && card10 ? SIG_CARD10 : sig0;
       o[k] = (await um<{ m: string }>(c, `select left(md5(pg_get_functiondef('${sig}'::regprocedure)), 8) as m`)).m;
     }
     return o as any;
+  }
+  /** Desfaz a Task 2 da equipe (RPC de 11 args -> 10 args) DENTRO da txn do teste (a keywords e a camada de baixo). */
+  async function desfazEquipeRpc(c: Client): Promise<void> {
+    const r = await um<{ tem: boolean }>(c, `select to_regprocedure('${SIG.card}') is not null as tem`);
+    if (r.tem) await aplicarArquivo(c, DOWN_EQUIPE_RPC);
   }
   async function kw(c: Client, id: string): Promise<string | null> {
     return (await um<{ k: string | null }>(c, "select keywords as k from public.modelos where id = $1", [id])).k;
@@ -198,27 +210,29 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — escrita (Task 1)", ()
   it("(f) round-trip: _down devolve os 3 textos de antes (coluna FICA, dado fica); reaplicar a ida volta aos md5 novos; idempotente", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      expect(await md5s(c)).toEqual(DEPOIS); // estado da copia = ida aplicada
+      expect(await md5s(c)).toEqual(DEPOIS); // estado da copia = ida aplicada (+ Task 2 da equipe por cima)
+      await desfazEquipeRpc(c); // LIFO: a Task 2 sai antes; dai em diante o card volta a ser o de 10 args
+      expect(await md5s(c, true)).toEqual(DEPOIS_KW);
       const a = await modeloInterno(c, { nome: "ZZ KW rt" });
       await c.query("update public.modelos set keywords = 'fica' where id = $1", [a.id]);
 
       // ida de novo por cima (guarda aceita o marcador): no-op de texto
       await aplicarArquivo(c, MIG);
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c, true)).toEqual(DEPOIS_KW);
 
       // _down: texto de antes; a coluna e o dado FICAM
       await aplicarArquivo(c, DOWN);
-      expect(await md5s(c)).toEqual(ANTES);
+      expect(await md5s(c, true)).toEqual(ANTES);
       expect(await kw(c, a.id)).toBe("fica");
       // _down de novo (ja de antes) = no-op
       await aplicarArquivo(c, DOWN);
-      expect(await md5s(c)).toEqual(ANTES);
+      expect(await md5s(c, true)).toEqual(ANTES);
       // sem a ida a lista fechada do card recusa keywords
       expect(await tenta(c, SALVAR_CARD, [a.id, JSON.stringify({ keywords: "k" }), null])).toMatch(/^P0001 header_campo_invalido: keywords/);
 
       // ida de novo
       await aplicarArquivo(c, MIG);
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c, true)).toEqual(DEPOIS_KW);
       await c.query(SALVAR_CARD, [a.id, JSON.stringify({ keywords: "k2" }), null]);
       expect(await kw(c, a.id)).toBe("k2");
     });
@@ -226,6 +240,7 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — escrita (Task 1)", ()
 
   it("(g) guardas: funcao com texto desconhecido = P0001 e nada muda; _down_drop exige a GUC E o _down aplicado", async () => {
     await withTx(async (c) => {
+      await desfazEquipeRpc(c); // LIFO: a Task 2 sai antes (a guarda da ida/volta desta migration olha o card de 10 args)
       // texto desconhecido (sem marcador, md5 diferente) em exportar_salvar_produtos => ida e _down recusam
       await c.query("savepoint g1");
       await c.query(
@@ -233,7 +248,7 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — escrita (Task 1)", ()
       await expect(aplicarArquivo(c, MIG)).rejects.toThrow(/keywords_produto: exportar_salvar_produtos divergente/);
       await expect(aplicarArquivo(c, DOWN)).rejects.toThrow(/keywords_produto_down: exportar_salvar_produtos divergente/);
       await c.query("rollback to savepoint g1");
-      expect(await md5s(c)).toEqual(DEPOIS);
+      expect(await md5s(c, true)).toEqual(DEPOIS_KW);
 
       // _down_drop sem a GUC
       await expect(aplicarArquivo(c, DOWN_DROP)).rejects.toThrow(/confirme com SET app\.confirmo_apagar_keywords_produto/);
