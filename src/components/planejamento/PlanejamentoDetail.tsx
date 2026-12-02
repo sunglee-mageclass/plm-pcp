@@ -38,7 +38,8 @@ import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
 import { useCoedicaoAoVivo } from "@/hooks/useCoedicaoAoVivo";
 import { aplicarCoedicao } from "@/lib/colab/coedicao";
-import { mergeDraft, type Conflito } from "@/lib/colab/merge";
+import { type Conflito } from "@/lib/colab/merge";
+import { baseComLinhaResolvida, baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
 import { useAuth } from "@/hooks/useAuth";
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { ObsMaoObraField } from "@/components/shared/ObsMaoObraField";
@@ -129,8 +130,11 @@ import { somaCustosAdicionais } from "@/lib/custo";
 import { artigosTecidoPrincipais } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { gravarTecidosIniciais, gravarBomCompletoDuplicado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { buscarModeloParaCopia } from "@/components/desenvolvimento/importar/useModeloParaCopia";
-import { equipeVazia, reconciliarIdsEquipe } from "@/lib/equipe/colaboradores";
-import { DevEquipeSection } from "@/components/planejamento/planejamento-detail/ficha/secoes/DevEquipeSection";
+import { equipeVazia, TIPOS_COLABORADOR_FIXOS } from "@/lib/equipe/colaboradores";
+import {
+  alinharIdsEquipe, idsTocadosEquipe, mergeDraftComEquipe, resolverConflitoEquipe, resumoLinhaEquipe, rotuloConflitoEquipe,
+} from "@/lib/equipe/merge-equipe";
+import { DevEquipeSection, useColaboradoresTodos } from "@/components/planejamento/planejamento-detail/ficha/secoes/DevEquipeSection";
 import { CodigosSecao } from "@/components/planejamento/planejamento-detail/codigos/CodigosSecao";
 import { useSkusAGravar, useSkusModelo } from "@/components/planejamento/planejamento-detail/codigos/useSkusModelo";
 import { useRegerarRef } from "@/components/planejamento/planejamento-detail/codigos/useRegerarRef";
@@ -203,6 +207,10 @@ function PlanejamentoDetailConteudo({
   const isEdit = !!modeloId;
   const qc = useQueryClient();
   const fl = useFieldLabels();
+  // Equipe por linha (Task 6): rótulos/resumos do banner de conflito (mesma query do bloco da Equipe — cache compartilhado).
+  const { data: colabsEquipe = [] } = useColaboradoresTodos();
+  const rotuloDoTipoEquipe = (tipo: string) => ((TIPOS_COLABORADOR_FIXOS as readonly string[]).includes(tipo) ? fl(tipo as "estilista" | "modelista" | "piloteiro") : tipo);
+  const nomeColabEquipe = (id: string | null) => colabsEquipe.find((c) => c.id === id)?.nome ?? "(colaborador removido)";
   const { canView, canEdit } = useAuth();
   // Reforço de segurança S3c (P-244 = B): VALOR de M.O. só quem EDITA o Planejamento E vê custos (a mesma regra do servidor).
   const podeEditarMO = podeEditarValorMO(canEdit, canView);
@@ -319,6 +327,9 @@ function PlanejamentoDetailConteudo({
   // touchedRef: campos ESCALARES do draft que EU editei (diff via setDraftTracked).
   // baseRef/revRef: último "fresh" visto do servidor e o rev otimista da linha.
   const touchedRef = useRef<Set<string>>(new Set());
+  // Equipe (Task 6): ids das LINHAS da equipe que EU mexi (editei/adicionei/removi) — `touchedIds`/`removidasIds` do merge por linha
+  // (`mergeLinhas`). `touchedRef` guarda só a chave coarse "colaboradores" (selo/guarda de não-salvo).
+  const touchedEquipeRef = useRef<Set<string>>(new Set());
   const baseRef = useRef<{ draft: Draft } | null>(null);
   const revRef = useRef<number | null>(null);
   const retryRef = useRef(false);
@@ -348,6 +359,7 @@ function PlanejamentoDetailConteudo({
       const next = typeof upd === "function" ? (upd as (p: Draft) => Draft)(prev) : upd;
       for (const k of Object.keys(next) as (keyof Draft)[])
         if (next[k] !== prev[k]) touchedRef.current.add(String(k));
+      if (next.colaboradores !== prev.colaboradores) for (const id of idsTocadosEquipe(prev.colaboradores, next.colaboradores)) touchedEquipeRef.current.add(id);
       return next;
     });
   const [confirmDel, setConfirmDel] = useState(false);
@@ -986,9 +998,10 @@ function PlanejamentoDetailConteudo({
   useEffect(() => {
     if (!modeloData) return;
     const freshDraft = draftFromModeloRow(modeloData);
-    // Equipe: o servidor recria as linhas a cada Salvar (ids novos) — o que tem o MESMO conteúdo da base herda o id dela, senão o refetch do
-    // PRÓPRIO Salvar apareceria como "alguém mudou a Equipe". Só quando já há base (a 1ª carga semeia com os ids do servidor).
-    if (baseRef.current) freshDraft.colaboradores = reconciliarIdsEquipe(freshDraft.colaboradores, baseRef.current.draft.colaboradores);
+    // Equipe: o servidor recria as linhas a cada Salvar (ids novos) — o `fresh` volta a casar com a base (`alinharIdsEquipe` =
+    // `reconciliarIdsEquipe` + inserção/remoção no meio), senão o refetch do PRÓPRIO Salvar apareceria como "alguém mudou a Equipe" e o
+    // merge por linha (`mergeLinhas`, por id) veria "tudo removido + tudo novo". Só quando já há base (a 1ª carga semeia com os ids do servidor).
+    if (baseRef.current) freshDraft.colaboradores = alinharIdsEquipe(freshDraft.colaboradores, baseRef.current.draft.colaboradores);
     const freshRev = (modeloData as any).rev ?? null;
 
     if (!baseRef.current) {
@@ -1003,6 +1016,7 @@ function PlanejamentoDetailConteudo({
       setEnviada(!!(modeloData as any).ordem_criacao_enviada);
       setLancado(!!(modeloData as any).lancado);
       touchedRef.current = new Set();
+      touchedEquipeRef.current = new Set();
       conflitosRef.current = [];
       setConflitos([]);
       return;
@@ -1018,9 +1032,11 @@ function PlanejamentoDetailConteudo({
     setEnviada(!!(modeloData as any).ordem_criacao_enviada);
     setLancado(!!(modeloData as any).lancado);
 
-    const md = mergeDraft({ base: baseRef.current.draft, draft, fresh: freshDraft, touched: touchedRef.current });
+    const baseAntiga = baseRef.current.draft;
+    const md = mergeDraftComEquipe({ base: baseAntiga, draft, fresh: freshDraft, touched: touchedRef.current, touchedIdsEquipe: touchedEquipeRef.current });
     const draftMudou = md.atualizados.length > 0 || md.conflitos.length > 0;
-    baseRef.current = { draft: freshDraft };
+    // Linha da equipe em conflito NÃO avança a base: o próximo merge recalcula o conflito com o valor mais novo (conflitos-pendentes.ts).
+    baseRef.current = { draft: { ...freshDraft, colaboradores: baseSemAvancarEmConflito(baseAntiga.colaboradores ?? [], freshDraft.colaboradores, md.conflitos) } };
     revRef.current = freshRev;
 
     // ⚠️ Um save do OUTRO USUÁRIO pode disparar mais de 1 evento UPDATE em sequência; passadas
@@ -1127,7 +1143,7 @@ function PlanejamentoDetailConteudo({
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
     draft, setDraft, draftLiveRef,
-    touchedRef, baseRef, revRef, retryRef, savingRef, conflitosRef, setConflitos, setUltimoMerge,
+    touchedRef, touchedEquipeRef, baseRef, revRef, retryRef, savingRef, conflitosRef, setConflitos, setUltimoMerge,
     setEnviada, setLancado,
     moLinhasRef, moBaseRef, setMoLinhasBase,
     gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda,
@@ -1166,7 +1182,20 @@ function PlanejamentoDetailConteudo({
   // campo do `touched` (senão o próximo merge o trataria como editado por mim de novo);
   // "manter meu" só descarta o aviso — o valor local prevalece e SEGUE touched.
   const resolverConflito = (c: Conflito, useDele: boolean) => {
-    if (useDele) {
+    // Conflito de LINHA da equipe (`linha:<id>`): "usar o novo" troca/remove/restaura só ESSA linha; "manter meu" não mexe no rascunho.
+    // Nos dois casos a base da linha passa a ser o que o servidor tem (senão o próximo merge recriaria o mesmo conflito).
+    if (c.path.startsWith("linha:")) {
+      const id = c.path.slice("linha:".length);
+      const r = resolverConflitoEquipe({ linhas: draftLiveRef.current.colaboradores ?? [], conflito: c, usarNovo: useDele });
+      if (useDele) {
+        setDraft((d) => ({ ...d, colaboradores: resolverConflitoEquipe({ linhas: d.colaboradores ?? [], conflito: c, usarNovo: true }).linhas }));
+        draftLiveRef.current = { ...draftLiveRef.current, colaboradores: r.linhas };
+        if (r.destocar) touchedEquipeRef.current.delete(id);
+      }
+      if (baseRef.current) {
+        baseRef.current = { draft: { ...baseRef.current.draft, colaboradores: baseComLinhaResolvida(baseRef.current.draft.colaboradores ?? [], id, c.dele as any) } };
+      }
+    } else if (useDele) {
       setDraft((d) => ({ ...d, [c.path]: c.dele }));
       touchedRef.current.delete(c.path);
     }
@@ -1822,7 +1851,10 @@ function PlanejamentoDetailConteudo({
             ultimoMerge={ultimoMerge}
             conflitos={ficha.colab.conflitoBom ? [...conflitos, { path: "secao:bom", meu: "minhas edições não salvas", dele: "recarregar do servidor" }] : conflitos}
             onResolver={resolverPorPath}
-            rotulo={rotuloConflitoPlan}
+            rotulo={(p) => (p.startsWith("linha:")
+              ? rotuloConflitoEquipe(conflitos.find((c) => c.path === p) ?? { path: p, meu: null, dele: null }, draft.colaboradores ?? [], rotuloDoTipoEquipe)
+              : rotuloConflitoPlan(p))}
+            resumir={(p, v) => (p.startsWith("linha:") ? resumoLinhaEquipe(v as any, nomeColabEquipe, rotuloDoTipoEquipe) : undefined)}
           />
         </DialogHeader>
         </fieldset>
@@ -1990,6 +2022,7 @@ function PlanejamentoDetailConteudo({
                   bloqueado={devBloqueado}
                   camposCopiados={ficha.camposCopiados}
                   onCampoEditado={ficha.onCampoEditado}
+                  linhasEmConflito={new Set(conflitos.filter((c) => c.path.startsWith("linha:")).map((c) => c.path.slice("linha:".length)))}
                 />
               </fieldset>
             </Secao>

@@ -2,6 +2,7 @@
 // tests/unit/planejamento-save-ficha.test.ts. Os dois fixes vêm da receita do Desenvolvimento
 // (commit 2419d0f): re-basear no ENVIADO (não no ao vivo) e mandar no retry o draft MESCLADO.
 import { igual, mergeDraft, type Conflito } from "@/lib/colab/merge";
+import { mergeDraftComEquipe } from "@/lib/equipe/merge-equipe";
 import { type BomCapturado } from "./ficha/ficha-calc";
 
 export type OpcoesColunasFicha = {
@@ -77,10 +78,16 @@ export function tocadosAposSalvar<T extends Record<string, any>>(o: { touched: R
  * de uma ação do próprio usuário que só subiu o `rev` (Mover para…, Ordem, Lançar, aprovar MO) retenta normalmente.
  * (O Duplicar NÃO tem lista aqui: usa o `camposParaDuplicar` da F3.1 com a lista única `CAMPOS_DEV_DRAFT`.)
  */
-export function prepararRetryP0409<T extends Record<string, any>>(o: { base: T; live: T; fresh: T; touched: ReadonlySet<string>; bomConflito: boolean }): {
+export function prepararRetryP0409<T extends Record<string, any>>(o: {
+  base: T; live: T; fresh: T; touched: ReadonlySet<string>; bomConflito: boolean;
+  /** Equipe (Task 6): ids das linhas que EU mexi. Com ele (e `colaboradores` no rascunho) a equipe é mesclada POR LINHA, não como um campo só. */
+  touchedIdsEquipe?: ReadonlySet<string>;
+}): {
   proximoDraft: T; conflitos: Conflito[]; atualizados: number; podeRetentar: boolean;
 } {
-  const md = mergeDraft({ base: o.base, draft: o.live, fresh: o.fresh, touched: o.touched });
+  const md = o.touchedIdsEquipe && Array.isArray(o.base.colaboradores) && Array.isArray(o.live.colaboradores) && Array.isArray(o.fresh.colaboradores)
+    ? mergeDraftComEquipe({ base: o.base as T & { colaboradores: any[] }, draft: o.live as T & { colaboradores: any[] }, fresh: o.fresh as T & { colaboradores: any[] }, touched: o.touched, touchedIdsEquipe: o.touchedIdsEquipe })
+    : mergeDraft({ base: o.base, draft: o.live, fresh: o.fresh, touched: o.touched });
   const mudou = md.atualizados.length > 0 || md.conflitos.length > 0;
   return {
     proximoDraft: mudou ? md.valor : o.live,

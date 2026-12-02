@@ -42,7 +42,7 @@ type ColabTipado = { id: string; nome: string; tipo: string | null };
 
 // MESMA queryKey e MESMO shape do `ResponsavelSelect` (`["colaboradores-todos"]`, `{id, nome, tipo}`): cache compartilhado sem colisão de
 // forma. Carrega TODOS e filtra por tipo no cliente (a lista de uma loja é pequena; evita 1 query por linha/tipo).
-function useColaboradoresTodos() {
+export function useColaboradoresTodos() {
   return useQuery({
     queryKey: ["colaboradores-todos"],
     queryFn: async () => {
@@ -74,7 +74,7 @@ function CampoData({ label, value, onChange, path }: { label: string; value: str
   );
 }
 
-export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloqueado, camposCopiados, onCampoEditado }: {
+export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloqueado, camposCopiados, onCampoEditado, linhasEmConflito }: {
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
   /** Interno: sempre true. Comprado: config "Fluxo de Revenda" (revendaCampoVisivel). */
@@ -85,6 +85,8 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
   /** F3.3 — destaque do "Importar dados" (realce amarelo que some ao editar — ModeloInfoSection.tsx:361-363). */
   camposCopiados?: Set<string>;
   onCampoEditado?: (chave: string) => void;
+  /** Merge colaborativo por linha (Task 6): ids das linhas da equipe em conflito (borda âmbar; a escolha "manter meu · usar o novo" fica no banner do topo). */
+  linhasEmConflito?: ReadonlySet<string>;
 }) {
   const fl = useFieldLabels();
   const { data: todosColabs = [] } = useColaboradoresTodos();
@@ -168,7 +170,12 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
                 const rotulo = rotulos[l.id] ?? "Nova linha";
                 const comData = temData(l.tipo);
                 return (
-                  <div key={l.id} className="space-y-2 rounded-md border border-dashed p-2" data-colab-path={`colaboradores:${l.id}`}>
+                  <div
+                    key={l.id}
+                    className={`space-y-2 rounded-md border border-dashed p-2 ${linhasEmConflito?.has(l.id) ? "border-amber-400 bg-amber-50/60 dark:bg-amber-950/20" : ""}`}
+                    data-colab-path={`colaboradores:${l.id}`}
+                    data-conflito={linhasEmConflito?.has(l.id) ? "true" : undefined}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-muted-foreground">{rotulo}</span>
                       <Button type="button" variant="ghost" size="iconSm" aria-label={`Remover ${rotulo}`} onClick={() => remover(l.id)}>

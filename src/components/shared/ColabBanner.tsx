@@ -29,13 +29,15 @@ function resumoValor(v: unknown): string {
   return s.length > 48 ? s.slice(0, 48) + "…" : s;
 }
 
-export function ColabBanner({ presentes, ultimoMerge, conflitos, onResolver, rotulo }: {
+export function ColabBanner({ presentes, ultimoMerge, conflitos, onResolver, rotulo, resumir }: {
   presentes: PresencaColab[];
   ultimoMerge: { atualizados: number; conflitos: Conflito[] } | null;
   // Colab round 4 — resolução genérica (props opcionais/retrocompatíveis):
   conflitos?: Conflito[];
   onResolver?: (path: string, escolha: "meu" | "dele") => void;
   rotulo?: (path: string) => string;
+  /** Resumo legível de um lado do conflito (ex.: uma linha da equipe). Devolver `undefined` cai no resumo genérico. */
+  resumir?: (path: string, valor: unknown) => string | undefined;
 }) {
   const pendentes = conflitos ?? [];
   if (presentes.length === 0 && !ultimoMerge && pendentes.length === 0) return null;
@@ -74,7 +76,7 @@ export function ColabBanner({ presentes, ultimoMerge, conflitos, onResolver, rot
               <li key={c.path} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-amber-900 dark:text-amber-200">{(rotulo ? rotulo(c.path) : c.path)}:</span>
                 <span className="text-amber-700 dark:text-amber-400">
-                  meu <b>{resumoValor(c.meu)}</b> · novo <b>{resumoValor(c.dele)}</b>
+                  meu <b>{resumir?.(c.path, c.meu) ?? resumoValor(c.meu)}</b> · novo <b>{resumir?.(c.path, c.dele) ?? resumoValor(c.dele)}</b>
                 </span>
                 <span className="ml-auto flex items-center gap-2">
                   <button type="button" className="underline underline-offset-2 text-amber-800 dark:text-amber-300" onClick={() => onResolver(c.path, "meu")}>manter meu</button>

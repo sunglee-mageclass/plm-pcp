@@ -15,7 +15,8 @@ import { moLinhasEqual, moLinhaParaPayload } from "@/lib/mao-obra";
 import { PECA_TESTE_INERTE, type CapturaPT, type PecaTesteSave, type ResultadoSalvarPT } from "@/components/planejamento/planejamento-detail/usePecaTeste";
 import { type MaoObraEditorLinha } from "@/components/planejamento/MaoObraEditor";
 import { numOr0, draftFromModeloRow, type CatOpt, type Draft } from "@/components/planejamento/modelo-shared";
-import { reconciliarIdsEquipe } from "@/lib/equipe/colaboradores";
+import { alinharIdsEquipe, idsEquipeAposSalvar } from "@/lib/equipe/merge-equipe";
+import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
 import { ehOrigemComprada } from "@/lib/origem";
 import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
@@ -167,6 +168,8 @@ export type UsePlanejamentoSaveArgs = {
   setDraft: Dispatch<SetStateAction<Draft>>;
   draftLiveRef: RefObject<Draft>;
   touchedRef: RefObject<Set<string>>;
+  /** Equipe (Task 6): ids das LINHAS da equipe que EU mexi (editei/adicionei/removi) — o `touchedIds` do merge por linha. */
+  touchedEquipeRef?: RefObject<Set<string>>;
   baseRef: RefObject<{ draft: Draft } | null>;
   revRef: RefObject<number | null>;
   retryRef: RefObject<boolean>;
@@ -234,13 +237,16 @@ type EtapaPT = { captura: CapturaPT; resultado: ResultadoSalvarPT } | null;
 export function usePlanejamentoSave({
   modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, refEditavel, travaIntegracao, categorias,
   draft, setDraft, draftLiveRef,
-  touchedRef, baseRef, revRef, retryRef, savingRef, conflitosRef, setConflitos, setUltimoMerge,
+  touchedRef, touchedEquipeRef: touchedEquipeRefProp, baseRef, revRef, retryRef, savingRef, conflitosRef, setConflitos, setUltimoMerge,
   setEnviada, setLancado,
   moLinhasRef, moBaseRef, setMoLinhasBase,
   gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda, gradeCompradoPeloBom,
   qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, pecaTeste, somentePecaTeste, revendaSaveRef,
 }: UsePlanejamentoSaveArgs) {
   // Permissão de preço (Task 5): atacado do IMPORTADO (grava como preço FIXO pela RPC) = chave de atacado E editar o Planejamento (espelho do `podeEditarPreco`).
+  // Equipe por linha (Task 6): sem a ref (chamador antigo/teste) cai num conjunto próprio — o merge por linha simplesmente não vê toques.
+  const touchedEquipeFallbackRef = useRef<Set<string>>(new Set());
+  const touchedEquipeRef = touchedEquipeRefProp ?? touchedEquipeFallbackRef;
   const podeEditarAtacadoImportado = !!podeEditarPrecoAtacado && podeEditarPlanejamento;
   // R9 — espelhos SÍNCRONOS (o mutationFn/onSuccess não fecham sobre um render velho; mesma razão do `fichaRef`).
   const pecaTesteRef = useRef<PecaTesteSave>(pecaTeste ?? PECA_TESTE_INERTE);
@@ -1139,6 +1145,10 @@ export function usePlanejamentoSave({
       // controlador, revisão T7).
       resetDraftBaseline(enviadoEfetivo);
       touchedRef.current = tocadosAposSalvar({ touched: touchedRef.current, live: draftLiveRef.current, enviado: enviadoEfetivo });
+      // Equipe por linha: o que foi ENVIADO deixa de ser tocado; segue tocada só a linha mexida DEPOIS do envio (em voo).
+      touchedEquipeRef.current = idsEquipeAposSalvar({
+        touchedIds: touchedEquipeRef.current, live: draftLiveRef.current.colaboradores, enviado: enviadoEfetivo.colaboradores,
+      });
       // Colab: o que acabei de salvar já É o "base" atual — evita que o eco do Realtime (meu
       // próprio UPDATE) apareça como "alguém atualizou N campos" no banner. O rev real
       // (bumpado no servidor) chega no próximo refetch — o merge effect processa em silêncio
@@ -1396,11 +1406,12 @@ export function usePlanejamentoSave({
             return;
           }
           const freshDraft = draftFromModeloRow(fresh);
-          // Equipe: o servidor recria as linhas a cada Salvar (ids novos) — o que tem o MESMO conteúdo da base herda o id dela (não é mudança alheia).
-          freshDraft.colaboradores = reconciliarIdsEquipe(freshDraft.colaboradores, baseRef.current?.draft.colaboradores);
+          // Equipe: o servidor recria as linhas a cada Salvar (ids novos) — o `fresh` volta a casar com a base por conteúdo/posição
+          // (`alinharIdsEquipe` = `reconciliarIdsEquipe` + inserção/remoção no meio) ANTES do merge por linha (`mergeLinhas`).
+          freshDraft.colaboradores = alinharIdsEquipe(freshDraft.colaboradores, baseRef.current?.draft.colaboradores);
           const liveDraft = draftLiveRef.current;
           const base = baseRef.current ?? { draft: freshDraft };
-          const r = prepararRetryP0409({ base: base.draft, live: liveDraft, fresh: freshDraft, touched: touchedRef.current, bomConflito });
+          const r = prepararRetryP0409({ base: base.draft, live: liveDraft, fresh: freshDraft, touched: touchedRef.current, touchedIdsEquipe: touchedEquipeRef.current, bomConflito });
           setDraft(r.proximoDraft);
           // F3.2 — FIX: espelho SÍNCRONO antes do retry (o save.mutate abaixo roda ANTES do re-render e o
           // mutationFn lê draftLiveRef). Sem isto o retry reenviava o draft velho da closure.
@@ -1413,7 +1424,8 @@ export function usePlanejamentoSave({
           if (bomConflito) fichaRef.current.setConflitoBom(true);
           // Avança base/rev AQUI — o merge effect (dispara em seguida pelo mesmo refetch) vai
           // ver base===fresh e virar no-op: nada é reaplicado em dobro.
-          baseRef.current = { draft: freshDraft };
+          // Linha da equipe em conflito NÃO avança a base (o próximo merge recalcula o conflito com o valor mais novo).
+          baseRef.current = { draft: { ...freshDraft, colaboradores: baseSemAvancarEmConflito(base.draft.colaboradores ?? [], freshDraft.colaboradores ?? [], r.conflitos) } };
           revRef.current = (fresh as any).rev ?? null;
           setEnviada(!!(fresh as any).ordem_criacao_enviada);
           setLancado(!!(fresh as any).lancado);
