@@ -79,6 +79,7 @@ const ENTRADAS: readonly EditavelExport[] = [
   // Derivados (calculados/fluxo) — só leitura
   ro("ref_sku", "derivado"),
   ro("origem", "derivado"),
+  ro("versao", "derivado"),
   ro("preco_custo", "derivado"),
   ro("grupo", "derivado"),
   ro("categoria_tecido", "derivado"),
