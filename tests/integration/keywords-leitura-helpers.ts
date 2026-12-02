@@ -11,6 +11,10 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 export const KW2_DOWN = "supabase/rollback/20261217110000_keywords_produto_leitura_down.sql";
 export const KW2_RETRATO_DEPOIS = "3c04a2396323e078ff681acc55a25776"; // _integracao_retrato_core com keywords efetivas por produto
 export const KW2_CORE_DEPOIS = "cb54180591ac8be4ae6657d42aa79193"; // _exportar_produtos_core com keywords efetivas + _keywords_proprio
+// Equipe dinamica T4 (20261203130000): redefine `_exportar_produtos_core` (data_piloto da filha) POR CIMA da leitura de keywords e o
+// `_relatorio_dim_sql` (eixo modelista da filha). Sai ANTES do KW2_DOWN (que so aceita o core "depois" das keywords).
+export const EQUIPE_LEITURA_DOWN = "supabase/rollback/20261203130000_relatorio_export_colaboradores_down.sql";
+export const EQUIPE_LEITURA_CORE_DEPOIS = "63a08c7b0091cf4fba5feee7901abdee"; // _exportar_produtos_core com data_piloto da filha
 const R8A_RETRATO_DEPOIS = "2635e1833654111858a301f7ef06ccf1"; // _integracao_retrato_core da R8a (o "antes" desta leitura)
 
 const SIG_RETRATO = "public._integracao_retrato_core(uuid,text[],jsonb)";
@@ -27,7 +31,18 @@ export function md5KeywordsLeituraSucessor(sig: string, cadeia: string[]): strin
 }
 
 /** LIFO: tira a leitura de keywords (so o que esta presente; idempotente; dentro da txn do teste, so na copia local). */
+/** LIFO: tira a Equipe dinamica T4 (leitura da filha no Export/Relatorio) se estiver viva; idempotente, so na copia local. */
+export async function voltaEquipeLeituraSePreciso(c: Client): Promise<void> {
+  if ((await md5De(c, SIG_CORE)) !== EQUIPE_LEITURA_CORE_DEPOIS) return;
+  exigeBancoLocal();
+  const lt = (await c.query("SELECT current_setting('lock_timeout') AS v")).rows[0].v as string;
+  await aplicarArquivo(c, EQUIPE_LEITURA_DOWN);
+  await c.query("SELECT set_config('lock_timeout', $1, true)", [lt]);
+}
+
+/** LIFO: tira a leitura de keywords (so o que esta presente; idempotente; dentro da txn do teste, so na copia local). */
 export async function voltaKeywordsLeituraSePreciso(c: Client): Promise<void> {
+  await voltaEquipeLeituraSePreciso(c); // a Equipe dinamica T4 (por cima das keywords) sai antes
   const viva = (await md5De(c, SIG_RETRATO)) === KW2_RETRATO_DEPOIS || (await md5De(c, SIG_CORE)) === KW2_CORE_DEPOIS;
   if (!viva) return;
   exigeBancoLocal();

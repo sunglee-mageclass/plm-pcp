@@ -49,9 +49,10 @@ export function useFichaData(modeloId: string): FichaData {
     queryFn: async () => {
       const { data } = await supabase
         .from("modelos")
-        .select("id, ref, nome, colecao, colecoes(nome), versao, fotos_modelo, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelista:modelista_id(nome), piloteiro:piloteiro1_id(nome)")
+        .select("id, ref, nome, colecao, colecoes(nome), versao, fotos_modelo, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelo_colaboradores(id, tipo, ordem, created_at, colaborador_id, colaboradores:colaborador_id(nome))")
         .eq("id", modeloId)
         .maybeSingle();
+      // [equipe dinamica] Modelista/Piloteiro = 1º de cada tipo da filha `modelo_colaboradores` (resolvido no FichaHeader por `primeiroNomeDoTipo`)
       return data ? comRotuloColecao(data) : data; // [modularidade R11] `colecao` = rótulo (Ficha Técnica impressa)
     },
   });

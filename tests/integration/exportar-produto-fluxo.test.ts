@@ -411,10 +411,14 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - CQ, direcionamento, datas"
       const s = sufixo();
       const mCom = await criaModelo(c, `ZZ T5 completo ${s}`, {
         data_desenho_tecnico: "2026-03-05",
-        data_piloto1: "2026-04-06",
         data_aprovacao: "2026-05-07",
         data_lancamento: "2026-12-09",
       });
+      // [equipe dinamica] data_piloto vem da 1a linha tipo='piloteiro' COM data da filha (nao mais de modelos.data_piloto1)
+      await c.query(
+        "INSERT INTO public.modelo_colaboradores (tenant_id, modelo_id, tipo, data, ordem) VALUES ($1, $2, 'piloteiro', '2026-04-06', 1)",
+        [TENANT_TESTE, mCom],
+      );
       const mSemAcab = await criaModelo(c, `ZZ T5 sem acabamento ${s}`);
       const mSemCq = await criaModelo(c, `ZZ T5 cad sem cq ${s}`);
       await criaModelo(c, `ZZ T5 nada ${s}`);

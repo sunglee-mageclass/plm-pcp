@@ -7,6 +7,7 @@ import type { Client } from "pg";
 import { withTx, comoUsuario, um, USER_TESTE, ehBancoLocal } from "./db";
 import { modeloInterno, T } from "./integracao-helpers";
 import { aplicarArquivo } from "./mig-txn";
+import { voltaEquipeLeituraSePreciso } from "./keywords-leitura-helpers";
 
 const MIG = "supabase/migrations/20261217100000_keywords_produto_escrita.sql";
 const DOWN = "supabase/rollback/20261217100000_keywords_produto_escrita_down.sql";
@@ -241,6 +242,7 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — escrita (Task 1)", ()
   it("(g) guardas: funcao com texto desconhecido = P0001 e nada muda; _down_drop exige a GUC E o _down aplicado", async () => {
     await withTx(async (c) => {
       await desfazEquipeRpc(c); // LIFO: a Task 2 sai antes (a guarda da ida/volta desta migration olha o card de 10 args)
+      await voltaEquipeLeituraSePreciso(c); // LIFO: a Equipe dinamica T4 (leitura da filha, por cima do core das keywords) sai antes
       // texto desconhecido (sem marcador, md5 diferente) em exportar_salvar_produtos => ida e _down recusam
       await c.query("savepoint g1");
       await c.query(
@@ -457,6 +459,7 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — leitura (Task 2)", ()
 
   it("(m) round-trip: _down devolve os 2 textos de antes (coluna e dado FICAM); reaplicar a ida volta aos md5 novos; idempotente; ACL intacta", async () => {
     await withTx(async (c) => {
+      await voltaEquipeLeituraSePreciso(c); // LIFO: a Equipe dinamica T4 (por cima do core das keywords) sai antes
       await comoUsuario(c, USER_TESTE);
       expect(await md5s2(c)).toEqual(DEPOIS2); // estado da copia = ida aplicada
       const acl = async () => (await c.query(
@@ -488,6 +491,7 @@ describe.skipIf(!ehBancoLocal())("keywords por produto — leitura (Task 2)", ()
 
   it("(n) guardas: funcao com texto desconhecido = P0001 e nada muda; sem a coluna modelos.keywords a ida recusa", async () => {
     await withTx(async (c) => {
+      await voltaEquipeLeituraSePreciso(c); // LIFO: a Equipe dinamica T4 (por cima do core das keywords) sai antes
       await c.query("savepoint n1");
       await c.query(
         `create or replace function public._integracao_retrato_core(_modelo_id uuid, _campos text[], _custo jsonb) returns jsonb language sql as $f$ select null::jsonb $f$`);

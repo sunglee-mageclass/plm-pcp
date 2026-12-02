@@ -10,6 +10,7 @@
  */
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useTenantBranding } from "@/hooks/useTenantBranding";
+import { primeiroNomeDoTipo } from "@/components/producao/cad/ficha-equipe";
 
 export function FichaHeader({ title, modelo, logo }: { title: string; modelo: any; logo?: string | null }) {
   const fl = useFieldLabels();
@@ -35,8 +36,8 @@ export function FichaHeader({ title, modelo, logo }: { title: string; modelo: an
   ];
   const linha3: [string, unknown, boolean][] = [
     ["Estilista", m?.estilista?.nome ?? "—", true],
-    ["Modelista", m?.modelista?.nome ?? "—", true],
-    ["Piloteiro", m?.piloteiro?.nome ?? "—", true],
+    ["Modelista", primeiroNomeDoTipo(m?.modelo_colaboradores, "modelista") ?? "—", true],
+    ["Piloteiro", primeiroNomeDoTipo(m?.modelo_colaboradores, "piloteiro") ?? "—", true],
   ];
   const linha = (campos: [string, unknown, boolean][]) => {
     const vis = campos.filter(([, v, sempre]) => sempre || (v != null && String(v).trim() !== ""));
