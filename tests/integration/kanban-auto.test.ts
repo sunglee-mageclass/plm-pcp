@@ -1050,7 +1050,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3B: fila + _kanban_aplicar (
 async function filaIds(c: Client): Promise<string[]> {
   return (await c.query(`SELECT modelo_id FROM public.kanban_recalculo_fila`)).rows.map((r) => r.modelo_id);
 }
-/** Um evento em CADA tabela-fonte das condições (13 + categorias). Cada item: [rótulo, sql, params]. */
+/** Um evento em CADA tabela-fonte das condições (14 + categorias). Cada item: [rótulo, sql, params]. */
 async function eventosFonte(c: Client, M: string): Promise<[string, string, unknown[]][]> {
   const vt = await um<{ vid: string; aid: string }>(c, `SELECT id AS vid, artigo_id AS aid FROM public.variantes_tecido WHERE tenant_id = $1 LIMIT 1`, [T]);
   const av = await um<{ id: string }>(c, `SELECT id FROM public.aviamentos WHERE tenant_id = $1 LIMIT 1`, [T]);
@@ -1066,6 +1066,10 @@ async function eventosFonte(c: Client, M: string): Promise<[string, string, unkn
     ["modelo_grades UPDATE", `UPDATE public.modelo_grades SET grade_total = 3 WHERE modelo_id = $1`, [M]],
     ["modelo_aviamentos INSERT", `INSERT INTO public.modelo_aviamentos (modelo_id, aviamento_id, numero) VALUES ($1, $2, 1)`, [M, av.id]],
     ["modelo_aviamentos DELETE", `DELETE FROM public.modelo_aviamentos WHERE modelo_id = $1`, [M]],
+    // Equipe dinamica (T3 fix 1, 20261203121000): modelista/piloteiro agora vem da filha — INSERT/UPDATE/DELETE enfileiram como as outras filhas
+    ["modelo_colaboradores INSERT", `INSERT INTO public.modelo_colaboradores (tenant_id, modelo_id, colaborador_id, tipo, ordem) VALUES ($2, $1, NULL, 'piloteiro', 0)`, [M, T]],
+    ["modelo_colaboradores UPDATE", `UPDATE public.modelo_colaboradores SET tipo = 'modelista' WHERE modelo_id = $1`, [M]],
+    ["modelo_colaboradores DELETE", `DELETE FROM public.modelo_colaboradores WHERE modelo_id = $1`, [M]],
     ["modelo_servico_mo INSERT", `INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, categoria_terceirizado_id, valor) VALUES ($3, $1, $2, 5)`, [M, cat.id, T]],
     ["cad INSERT", `INSERT INTO public.cad (modelo_id, tenant_id) VALUES ($1, $2)`, [M, T]],
     ["cad_tecidos INSERT", `INSERT INTO public.cad_tecidos (cad_id, artigo_id, numero, tipo) SELECT id, $2, 1, 'tecido' FROM public.cad WHERE modelo_id = $1`, [M, vt.aid]],
