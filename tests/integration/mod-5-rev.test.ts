@@ -488,6 +488,24 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
 
   it("migration: guarda/pós (md5, ACL interna, deps, gatilhos), ida 2× / _down 2× / ida; só catálogo nas travas (2ª sessão lendo pg_locks)", async () => {
     await withTx(async (c) => {
+      // Anti-drift da lista viva: TODA tabela com trg_colab_bump -> fn_colab_bump_modelo é a de MOD5_GATILHOS (inclui as filhas que
+      // frentes POSTERIORES à T5 acrescentaram, ex.: modelo_colaboradores). Confere ANTES de simular o banco da época da T5.
+      const vivas = async (f: string): Promise<string[]> =>
+        (
+          await c.query(
+            `SELECT c.relname AS t FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+              WHERE NOT g.tgisinternal AND g.tgfoid = to_regprocedure($1) ORDER BY 1`,
+            [f],
+          )
+        ).rows.map((x: { t: string }) => x.t);
+      for (const [f, ts] of Object.entries(MOD5_GATILHOS)) expect(await vivas(f)).toEqual(ts);
+      // A guarda HISTÓRICA da T5 (arquivo já no ar, não se reedita) confere a lista de gatilhos DA ÉPOCA dela. Numa cópia que já tem
+      // filha posterior, o caso reaplica a T5 sobre o estado de então: tira (só nesta txn, revertida) os gatilhos das filhas
+      // posteriores à T5, ANTES de medir as travas (o DROP não entra na diferença de pg_locks).
+      const POSTERIORES = ["modelo_colaboradores"];
+      for (const t of POSTERIORES)
+        if (await c.query("SELECT to_regclass($1) AS r", [`public.${t}`]).then((r) => r.rows[0].r))
+          await c.query(`DROP TRIGGER IF EXISTS trg_colab_bump ON public.${t}`);
       const pid = (await um<{ p: number }>(c, "SELECT pg_backend_pid() AS p")).p;
       // travas desta txn vistas de FORA (2ª sessão)
       const b = new Client({ connectionString: dbUrl()!, ssl: false });
@@ -558,7 +576,7 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
             [f],
           )
         ).rows.map((x: { t: string }) => x.t);
-        expect(r).toEqual(ts);
+        expect(r).toEqual(ts.filter((t) => !POSTERIORES.includes(t))); // estado da época da T5 (os gatilhos posteriores saíram acima)
       }
       await aplica(c, MOD_MIG); // idempotente
       await aplica(c, MOD_DOWN);
