@@ -501,11 +501,14 @@ export function VariantesDialog({ armarioId, onFechar, onAdicionar, chavesNaGrad
     .filter((d) => d.options.length >= 2 || filtros[d.campo].length > 0)
     .map((d) => ({ label: d.label, value: filtros[d.campo], onChange: setCampo(d.campo), options: d.options }));
 
+  // Grid: 4 linhas quando a barra de sugestões aparece, 3 quando não (barra sai do fluxo com render
+  // condicional — não `hidden` —, senão `display:none` num grid por POSIÇÃO deixaria a lista fora do `1fr`).
+  const mostraSugestoes = sugDisp.length > 0;
   return (
     <Dialog open modal={false} onOpenChange={(o) => { if (!o) onFechar(); }}>
       <DialogContent
         // Painel flutuante à direita: a grade atrás continua visível e recebe o drop (não-modal, sem overlay).
-        className="left-auto right-4 top-4 h-[calc(100dvh-2rem)] max-h-none w-[min(420px,calc(100vw-2rem))] max-w-none translate-x-0 translate-y-0 grid-rows-[auto_auto_auto_minmax(0,1fr)] gap-3 overflow-hidden data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
+        className={`left-auto right-4 top-4 h-[calc(100dvh-2rem)] max-h-none w-[min(420px,calc(100vw-2rem))] max-w-none translate-x-0 translate-y-0 ${mostraSugestoes ? "grid-rows-[auto_auto_auto_minmax(0,1fr)]" : "grid-rows-[auto_auto_minmax(0,1fr)]"} gap-3 overflow-hidden data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100`}
         onInteractOutside={(e) => e.preventDefault()}
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
@@ -530,28 +533,31 @@ export function VariantesDialog({ armarioId, onFechar, onAdicionar, chavesNaGrad
             <FilterButton filters={filtrosConfig} activeCount={nFiltros} onClear={() => setFiltros(FILTROS_VAZIOS)} />
           )}
         </div>
-        {/* Sugestões rápidas: parecidos com o último produto adicionado/arrastado. Oculta sem referência. Combinam por E com a busca/filtros. */}
-        <div hidden={sugDisp.length === 0} className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-0.5 shrink-0 text-xs text-muted-foreground">
-            Parecidos com <span className="font-medium text-foreground">{referencia?.nome}</span>:
-          </span>
-          {sugDisp.map((k) => {
-            const ativo = sugestoes.includes(k);
-            return (
-              <Button
-                key={k}
-                type="button"
-                size="sm"
-                variant={ativo ? "default" : "outline"}
-                aria-pressed={ativo}
-                className="h-7 px-2 text-xs"
-                onClick={() => alternarSugestao(k)}
-              >
-                {SUGESTAO_ROTULO[k]}
-              </Button>
-            );
-          })}
-        </div>
+        {/* Sugestões rápidas: parecidos com o último produto adicionado/arrastado. Render CONDICIONAL (não `hidden`):
+            fora do fluxo o grid cai para 3 linhas e a lista segue no `1fr`. Combinam por E com a busca/filtros. */}
+        {mostraSugestoes && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 shrink-0 text-xs text-muted-foreground">
+              Parecidos com <span className="font-medium text-foreground">{referencia?.nome}</span>:
+            </span>
+            {sugDisp.map((k) => {
+              const ativo = sugestoes.includes(k);
+              return (
+                <Button
+                  key={k}
+                  type="button"
+                  size="sm"
+                  variant={ativo ? "default" : "outline"}
+                  aria-pressed={ativo}
+                  className="h-7 px-2 text-xs"
+                  onClick={() => alternarSugestao(k)}
+                >
+                  {SUGESTAO_ROTULO[k]}
+                </Button>
+              );
+            })}
+          </div>
+        )}
         <div className="min-h-0 overflow-y-auto overscroll-contain">
           {isLoading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</div>
