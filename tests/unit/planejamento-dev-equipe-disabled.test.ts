@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 // F3.1 T5 fix round 1 (revisão Opus, Important): o Radix Select abre no `pointerdown` e só respeita a
 // prop `disabled` do próprio componente — o `<fieldset disabled>` do orquestrador NÃO trava um FieldSelect
 // (não é um <select> nativo). Sem repassar `disabled={bloqueado}` a CADA FieldSelect de
-// DevEquipeSection.tsx (Modelista, Piloteiro 1/2/3), o card enviado à Explosão continua editável com o
+// DevEquipeSection.tsx (Tipo e Colaborador de cada linha da equipe dinâmica), o card enviado à Explosão continua editável com o
 // mouse e a troca GRAVA no Salvar.
 //
 // Sem @testing-library neste repo (grep -c "testing-library" package.json = 0) — esta é a alternativa
@@ -34,7 +34,7 @@ describe("DevEquipeSection — todo FieldSelect trava com disabled (fix round 1)
   const usos = blocosFieldSelect(src);
 
   it("achou pelo menos 1 uso de FieldSelect no arquivo (a lista de usos abaixo não pode ficar vazia por engano)", () => {
-    expect(usos.length).toBeGreaterThanOrEqual(4); // Modelista, Piloteiro 1, 2, 3
+    expect(usos.length).toBeGreaterThanOrEqual(2); // Tipo + Colaborador (a linha da equipe é um map: 1 uso no fonte por Select)
   });
 
   it("TODO uso de FieldSelect recebe disabled=", () => {
@@ -44,7 +44,8 @@ describe("DevEquipeSection — todo FieldSelect trava com disabled (fix round 1)
 
   it("o componente declara a prop `bloqueado` e a repassa (não é um disabled hard-coded solto)", () => {
     expect(src).toMatch(/bloqueado:\s*boolean/);
-    const usaBloqueado = usos.filter((u) => /disabled=\{bloqueado\}/.test(u));
+    // `disabled={bloqueado}` OU `disabled={bloqueado || …}` (o Colaborador também trava sem tipo escolhido) — sempre PARTINDO de `bloqueado`.
+    const usaBloqueado = usos.filter((u) => /disabled=\{bloqueado[\s}|]/.test(u));
     expect(usaBloqueado.length).toBe(usos.length);
   });
 });

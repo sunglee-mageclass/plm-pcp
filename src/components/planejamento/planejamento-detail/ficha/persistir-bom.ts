@@ -11,6 +11,7 @@ import {
 } from "./ficha-calc";
 import type { CadCapturado } from "./ficha-cad";
 import { chavesFichaBom } from "./useFichaDados";
+import { payloadColaboradores, type LinhaColaborador } from "@/lib/equipe/colaboradores";
 
 /** `_bom` da RPC: o que o `salvar_modelo_bom` recebia. Só quando `bom.gravar` (senão o bloco vai NULL = não mexe no BOM). */
 export function montarBomPayload(bom: BomCapturado): { tecidos: unknown[]; aviamentos: unknown[]; grades: unknown[] } {
@@ -68,6 +69,12 @@ export type EntradaNucleo = {
   gradeRevenda: unknown[] | null;
   /** Linhas de M.O. (já em `moLinhaParaPayload`) quando a M.O. grava neste Salvar; senão null. */
   mo: unknown[] | null;
+  /**
+   * Equipe do card (Cronograma & Pilotos dinâmico): a lista do rascunho quando este Salvar a grava (card existente + `podeEditarDev`);
+   * `null`/ausente = NÃO manda (o servidor mantém). Estado COMPLETO — `[]` esvazia a equipe (por isso só passa a lista quando o
+   * rascunho foi semeado do servidor).
+   */
+  colaboradores?: LinhaColaborador[] | null;
 };
 
 /** Argumentos de `supabase.rpc("salvar_card_planejamento", …)`. Cada bloco só vai se for gravar; senão NULL (= o servidor não mexe). */
@@ -83,6 +90,8 @@ export function montarArgsSalvarCard(i: EntradaNucleo) {
     _grade_revenda: i.gradeRevenda,
     _revisao: montarRevisaoPayload(i.bom),
     _flags: {},
+    // 11º arg da RPC (Task 2). Ausente = o servidor mantém a equipe; array = estado completo (ordem = índice).
+    _colaboradores: i.colaboradores ? payloadColaboradores(i.colaboradores) : null,
   };
 }
 
@@ -147,6 +156,18 @@ export async function gravarTecidosIniciais(modeloIdRecemCriado: string, artigoI
     _grades: [] as any,
     _rev_base: null,
   });
+  if (error) throw error;
+}
+
+/**
+ * Equipe do card NOVO (Cronograma & Pilotos dinâmico): logo depois do INSERT de `modelos`, grava a lista (estado completo) pelo helper
+ * `salvar_colaboradores_iniciais`. Lista vazia/sem tipo = nada a gravar (não chama a RPC). Erro é relançado (o hook junta as falhas
+ * pós-criação e avisa — o card já está criado).
+ */
+export async function gravarColaboradoresIniciais(modeloIdRecemCriado: string, linhas: LinhaColaborador[]): Promise<void> {
+  const payload = payloadColaboradores(linhas);
+  if (payload.length === 0) return;
+  const { error } = await supabase.rpc("salvar_colaboradores_iniciais" as any, { _modelo_id: modeloIdRecemCriado, _linhas: payload as any } as any);
   if (error) throw error;
 }
 

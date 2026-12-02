@@ -37,6 +37,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi
 import { toast } from "sonner";
 import { emptyDraft, draftFromModeloRow } from "@/components/planejamento/modelo-shared";
 import { usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
+import { CAMPOS_EQUIPE_FORA_DO_HEADER, aplicarRegrasCamposDev } from "@/components/planejamento/planejamento-detail/helpers";
 import {
   montarArgsSalvarCard, montarBomPayload, montarCadRpcPayload, montarEtiquetasPayload, montarRevisaoPayload,
 } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
@@ -87,7 +88,7 @@ describe("montadores puros do núcleo", () => {
   it("bloco que não grava vai NULL (o servidor não mexe); _rev_base e _flags sempre presentes", () => {
     const a = montarArgsSalvarCard({ modeloId: "m1", header: { nome: "x" }, revBase: 7, bom: bomStub({ gravar: false }), gradeRevenda: null, mo: null });
     expect(a).toEqual({
-      _modelo_id: "m1", _header: { nome: "x" }, _rev_base: 7, _bom: null, _etiquetas: null, _cad: null, _mo: null, _grade_revenda: null, _revisao: null, _flags: {},
+      _modelo_id: "m1", _header: { nome: "x" }, _rev_base: 7, _bom: null, _etiquetas: null, _cad: null, _mo: null, _grade_revenda: null, _revisao: null, _flags: {}, _colaboradores: null,
     });
     const b = montarArgsSalvarCard({ modeloId: "m1", header: {}, revBase: 7, bom: bomStub(), gradeRevenda: [{ variante_numero: 1 }], mo: [{ id: "l1" }] });
     expect(b._bom).not.toBeNull();
@@ -95,20 +96,43 @@ describe("montadores puros do núcleo", () => {
     expect(b._mo).toEqual([{ id: "l1" }]);
     expect(b._grade_revenda).toEqual([{ variante_numero: 1 }]);
     expect(b._revisao).toEqual({ grade: true, consumo: false, aviamentos: false });
+    expect(b._colaboradores).toBeNull(); // sem `colaboradores` na entrada = o servidor mantém a equipe
+  });
+
+  it("_colaboradores = estado completo na ordem da tela (ordem = índice; sem a linha sem tipo; data só de piloteiro); [] esvazia", () => {
+    const linhas = [
+      { id: "t1", tipo: "piloteiro", colaborador_id: "c1", data: "2026-12-20", ordem: 4 },
+      { id: "t2", tipo: "", colaborador_id: null, data: null, ordem: 5 },
+      { id: "t3", tipo: "modelista", colaborador_id: "c2", data: "2026-12-01", ordem: 6 },
+    ];
+    const a = montarArgsSalvarCard({ modeloId: "m1", header: {}, revBase: 1, bom: bomStub({ gravar: false }), gradeRevenda: null, mo: null, colaboradores: linhas });
+    expect(a._colaboradores).toEqual([
+      { tipo: "piloteiro", colaborador_id: "c1", data: "2026-12-20", ordem: 0 },
+      { tipo: "modelista", colaborador_id: "c2", data: null, ordem: 1 },
+    ]);
+    expect(montarArgsSalvarCard({ modeloId: "m1", header: {}, revBase: 1, bom: bomStub({ gravar: false }), gradeRevenda: null, mo: null, colaboradores: [] })._colaboradores).toEqual([]);
   });
 });
 
 describe("_header só leva colunas da lista fechada da RPC (anti-drift com a migration)", () => {
-  // Lista fechada c_header_ok: a definição VIVA mais recente é a 20261217100000 (keywords por produto, Task 1; a 20261216180000 tirou data_shooting).
-  const sql = readFileSync("supabase/migrations/20261217100000_keywords_produto_escrita.sql", "utf8");
+  // Lista fechada c_header_ok: a definição VIVA mais recente é a da 20261203110000 (equipe dinâmica, Task 2: sai a equipe legada —
+  // modelista_id, piloteiro1-3_id, data_piloto1-3 — que passa a ir em `_colaboradores`).
+  const sql = readFileSync("supabase/migrations/20261203110000_colaboradores_rpc.sql", "utf8");
   const lista = sql.slice(sql.indexOf("c_header_ok constant text[] := ARRAY["), sql.indexOf("];", sql.indexOf("c_header_ok constant text[] := ARRAY[")));
   const permitidas = new Set([...lista.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]));
-  it("toda chave do Draft (que vira o payload do cabeçalho) está na lista da migration", () => {
+  it("toda chave do Draft que vira o payload do cabeçalho está na lista da migration", () => {
     expect(permitidas.size).toBeGreaterThan(40);
     expect(permitidas.has("data_shooting")).toBe(false); // data escalar removida de c_header_ok (20261216180000): recusada
     expect(permitidas.has("keywords")).toBe(true); // keywords por produto entrou na lista (20261217100000)
-    const fora = Object.keys(emptyDraft()).filter((k) => !permitidas.has(k));
+    // As chaves de equipe NÃO são colunas do cabeçalho: ficam no Draft (Dev oculto) mas `aplicarRegrasCamposDev` as tira do payload.
+    for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(permitidas.has(k), `${k} fora de c_header_ok`).toBe(false);
+    const fora = Object.keys(emptyDraft()).filter((k) => !permitidas.has(k) && !(CAMPOS_EQUIPE_FORA_DO_HEADER as readonly string[]).includes(k));
     expect(fora).toEqual([]);
+    // O payload real do Salvar (com permissão do Dev) nunca leva as chaves de equipe, e o que sobra cabe na lista.
+    const d = { ...emptyDraft(), modelista_id: "m", piloteiro1_id: "p", data_piloto1: "2026-12-20", colaboradores: [{ id: "x", tipo: "piloteiro", colaborador_id: "p", data: null, ordem: 0 }] };
+    const header = aplicarRegrasCamposDev({ ...d }, d, { podeEditarDev: true, refEditavel: true });
+    for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(header).not.toHaveProperty(k);
+    expect(Object.keys(header).filter((k) => !permitidas.has(k))).toEqual([]);
   });
 });
 
@@ -117,9 +141,12 @@ type Api = ReturnType<typeof usePlanejamentoSave>;
 let api: Api;
 let qc: QueryClient;
 const refs = { rev: { current: 3 as number | null }, retry: { current: false } };
+// Equipe do rascunho do hook (Cronograma & Pilotos dinâmico): estado do teste, lido por `Sonda`.
+let equipeDoTeste: any[] = [];
+let podeEditarDevDoTeste = true;
 
 function Sonda({ origem }: { origem: string }) {
-  const draft = { ...emptyDraft(), nome: "Vestido", origem: origem as any };
+  const draft = { ...emptyDraft(), nome: "Vestido", origem: origem as any, colaboradores: equipeDoTeste, modelista_id: "legado-m", data_piloto1: "2026-01-01" };
   const ficha: any = {
     podeGravarColunasDev: true, podeVerCustos: true,
     conflitoBomRef: { current: false }, verificandoBomRef: { current: false }, colecoesTouchadasRef: { current: false },
@@ -130,7 +157,7 @@ function Sonda({ origem }: { origem: string }) {
   };
   const { save } = usePlanejamentoSave({
     modeloId: "m1", isEdit: true, isRevenda: origem === "revenda", paOn: true, piOn: true, podeEditarPreco: false, podeVerCustos: true, podeEditarMO: true,
-    podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
+    podeEditarDev: podeEditarDevDoTeste, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
     draft, setDraft: vi.fn(), draftLiveRef: { current: draft }, touchedRef: { current: new Set() }, baseRef: { current: { draft } },
     revRef: refs.rev, retryRef: refs.retry, savingRef: { current: false }, conflitosRef: { current: [] }, setConflitos: vi.fn(),
     setUltimoMerge: vi.fn(), setEnviada: vi.fn(), setLancado: vi.fn(),
@@ -153,6 +180,7 @@ const assentar = () => act(async () => { await new Promise((r) => setTimeout(r, 
 
 beforeEach(() => {
   h.respostasNucleo.length = 0;
+  equipeDoTeste = []; podeEditarDevDoTeste = true;
   for (const f of [toast.error, toast.success, toast.warning, toast.info]) vi.mocked(f).mockClear();
 });
 
@@ -172,6 +200,39 @@ describe("o hook chama o núcleo UMA vez", () => {
     const nomes = h.log.map((c) => c.nome);
     for (const antigo of ["salvar_modelo_bom", "salvar_cad_completo", "salvar_modelo_servico_mo", "marcar_revisao_por_mudanca", "salvar_grade_revenda"]) expect(nomes).not.toContain(antigo);
     expect(r.etapasMarcadas).toEqual(["cad"]);
+  });
+
+  it("equipe dinâmica: manda `_colaboradores` (estado completo, ordem = índice) e o `_header` NUNCA leva as chaves de equipe (legadas nem a lista)", async () => {
+    equipeDoTeste = [
+      { id: "tmp1", tipo: "piloteiro", colaborador_id: "p1", data: "2026-12-20", ordem: 0 },
+      { id: "tmp2", tipo: "", colaborador_id: null, data: null, ordem: 1 }, // linha sem tipo: descartada
+      { id: "tmp3", tipo: "modelista", colaborador_id: "m1", data: null, ordem: 2 },
+    ];
+    await montar();
+    await act(async () => { await (api as any).mutateAsync(undefined); });
+    await assentar();
+    const a = nucleos()[0].args;
+    expect(a._colaboradores).toEqual([
+      { tipo: "piloteiro", colaborador_id: "p1", data: "2026-12-20", ordem: 0 },
+      { tipo: "modelista", colaborador_id: "m1", data: null, ordem: 1 },
+    ]);
+    for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(a._header).not.toHaveProperty(k);
+    expect(a._header.nome).toBe("Vestido");
+  });
+
+  it("equipe: sem permissão do Dev NÃO manda `_colaboradores` (o servidor mantém); lista vazia COM permissão manda [] (esvazia)", async () => {
+    podeEditarDevDoTeste = false;
+    equipeDoTeste = [{ id: "t", tipo: "modelista", colaborador_id: "m1", data: null, ordem: 0 }];
+    await montar();
+    await act(async () => { await (api as any).mutateAsync(undefined); });
+    await assentar();
+    expect(nucleos()[0].args._colaboradores).toBeNull();
+    h.log.length = 0;
+    podeEditarDevDoTeste = true; equipeDoTeste = [];
+    await montar();
+    await act(async () => { await (api as any).mutateAsync(undefined); });
+    await assentar();
+    expect(nucleos()[0].args._colaboradores).toEqual([]);
   });
 
   it("rev do card ausente (null) NÃO vira _rev_base null (sem trava no servidor): vira o P0409 sintético, nenhuma RPC sai", async () => {

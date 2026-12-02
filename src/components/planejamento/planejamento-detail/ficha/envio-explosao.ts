@@ -11,6 +11,7 @@ import type { SecaoSheetKey } from "./selos-secoes";
 import { TEXTO_REPROVADO_EXPLOSAO } from "@/lib/erro-mensagem";
 import { ehReprovadoNoGate } from "@/lib/reprovado";
 import { requisitosOk } from "@/lib/kanban-condicoes";
+import { equipeVisivel, pilotosSemData } from "@/lib/equipe/colaboradores";
 
 /**
  * `reprovado` (leves L3, R14 msg reprovado): com a chave LIGADA, card em Reprovado não tem posição para os gates (P-190 A,
@@ -57,7 +58,7 @@ export type PendenciaEnvio = { label: string; secao?: SecaoSheetKey };
  * a seção do Sheet onde se resolve (o link abre a seção). `rotuloRef` = `useFieldLabels()("ref")`, como o Dev.
  */
 export function pendenciasEnvioExplosao(i: {
-  draft: Pick<Draft, "ref" | "nome" | "estilista_id" | "categoria_principal_id" | "data_desenho_tecnico" | "data_piloto1" | "data_piloto2" | "data_piloto3" | "piloteiro2_id" | "piloteiro3_id">;
+  draft: Pick<Draft, "ref" | "nome" | "estilista_id" | "categoria_principal_id" | "data_desenho_tecnico" | "colaboradores">;
   blocks: TecidoBlock[];
   grades: GradeRow[];
   rotuloRef: string;
@@ -106,11 +107,14 @@ export function pendenciasEnvioExplosao(i: {
     else if (i.grades.reduce((s, g) => s + (g.grade_total || 0), 0) <= 0) out.push({ label: "grade preenchida", secao: i.secaoGrade ?? "grade" });
   }
   if (cv("data_desenho_tecnico") && vazio(d.data_desenho_tecnico)) out.push({ label: "Data Desenho Técnico", secao: "desenvolvimento" });
-  if (cv("data_piloto1") && vazio(d.data_piloto1)) out.push({ label: "Data Piloto 1", secao: "desenvolvimento" });
-  const piloto2Aberto = !!(d.piloteiro2_id || !vazio(d.data_piloto2));
-  const piloto3Aberto = !!(d.piloteiro3_id || !vazio(d.data_piloto3));
-  if (cv("data_piloto2") && piloto2Aberto && vazio(d.data_piloto2)) out.push({ label: "Data Piloto 2", secao: "desenvolvimento" });
-  if (cv("data_piloto3") && piloto3Aberto && vazio(d.data_piloto3)) out.push({ label: "Data Piloto 3", secao: "desenvolvimento" });
+  // Equipe dinâmica (Cronograma & Pilotos): a data só existe em linha de piloteiro. Mesma régua de antes (a Data do Piloto 1 era
+  // exigida sempre; a do 2/3 só se o piloto estivesse aberto): ≥1 piloteiro na lista e TODA linha de piloteiro com data. Só quando o
+  // bloco está visível (comprado esconde por padrão). Rótulo = o "Piloteiro N" denso da tela.
+  if (equipeVisivel(cv)) {
+    const semData = pilotosSemData(d.colaboradores);
+    if (!(d.colaboradores ?? []).some((l) => l.tipo === "piloteiro")) out.push({ label: "ao menos 1 piloteiro com data", secao: "desenvolvimento" });
+    for (const nome of semData) out.push({ label: `Data ${nome}`, secao: "desenvolvimento" });
+  }
   // F6 Fluxo 2 — SOMA as condições que a loja configurou como requisito do Enviar à Explosão
   // (opt-in: sem config, nada muda). Texto PURO, sem link de seção: `CondicaoSecao` (das condições)
   // ≠ `SecaoSheetKey` (das pendências), então não dá para apontar a seção do Sheet aqui — o label da

@@ -62,7 +62,8 @@ describe("gateEnvioExplosao", () => {
 describe("pendenciasEnvioExplosao", () => {
   const completo = (): Draft => ({
     ...emptyDraft(), ref: "VEMD0142", nome: "Vestido", estilista_id: "e", categoria_principal_id: "c",
-    data_desenho_tecnico: "2026-09-01", data_piloto1: "2026-09-02",
+    data_desenho_tecnico: "2026-09-01",
+    colaboradores: [{ id: "l1", tipo: "piloteiro", colaborador_id: "p1", data: "2026-09-02", ordem: 0 }],
   });
   const blocosOk = () => makeEmptyBlocks().map((b) => (b.tipo === "tecido" && b.numero === 1 ? { ...b, artigo_id: "a", variantes: ["v1", ...Array(9).fill(null)] } : b));
   const gradesOk = [{ variante_numero: 1, grades: { P: 1 }, grade_total: 1 }];
@@ -70,16 +71,41 @@ describe("pendenciasEnvioExplosao", () => {
     expect(pendenciasEnvioExplosao({ draft: completo(), blocks: blocosOk(), grades: gradesOk, rotuloRef: "REF" })).toEqual([]);
   });
   it("cada pendência aponta a seção onde se resolve", () => {
-    const d = { ...completo(), ref: "", nome: "", data_piloto1: "", piloteiro2_id: "p2" };
+    const d: Draft = {
+      ...completo(), ref: "", nome: "",
+      colaboradores: [
+        { id: "l1", tipo: "piloteiro", colaborador_id: "p1", data: null, ordem: 0 },
+        { id: "l2", tipo: "modelista", colaborador_id: "m1", data: null, ordem: 1 }, // modelista não tem data: nunca pendência
+        { id: "l3", tipo: "piloteiro", colaborador_id: "p2", data: null, ordem: 2 },
+      ],
+    };
     const out = pendenciasEnvioExplosao({ draft: d, blocks: makeEmptyBlocks(), grades: [], rotuloRef: "REF" });
     expect(out).toEqual([
       { label: "REF", secao: "codigos" },
       { label: "Nome", secao: "info" },
       { label: "ao menos 1 tecido com variante", secao: "tecidos" },
       { label: "grade preenchida", secao: "grade" },
-      { label: "Data Piloto 1", secao: "desenvolvimento" },
-      { label: "Data Piloto 2", secao: "desenvolvimento" },
+      { label: "Data Piloteiro 1", secao: "desenvolvimento" },
+      { label: "Data Piloteiro 2", secao: "desenvolvimento" }, // numeração DENSA por tipo (o modelista no meio não conta)
     ]);
+  });
+  it("equipe dinâmica: sem nenhum piloteiro ⇒ 'ao menos 1 piloteiro com data' (a Data do Piloto 1 sempre foi exigida); só modelista não basta", () => {
+    const d: Draft = { ...completo(), colaboradores: [{ id: "m", tipo: "modelista", colaborador_id: "m1", data: null, ordem: 0 }] };
+    expect(pendenciasEnvioExplosao({ draft: d, blocks: blocosOk(), grades: gradesOk, rotuloRef: "REF" }))
+      .toEqual([{ label: "ao menos 1 piloteiro com data", secao: "desenvolvimento" }]);
+    expect(pendenciasEnvioExplosao({ draft: { ...completo(), colaboradores: [] }, blocks: blocosOk(), grades: gradesOk, rotuloRef: "REF" }).map((p) => p.label))
+      .toEqual(["ao menos 1 piloteiro com data"]);
+  });
+  it("2 piloteiros: a falta é só da linha SEM data; piloteiro sem pessoa também precisa da data", () => {
+    const d: Draft = {
+      ...completo(),
+      colaboradores: [
+        { id: "a", tipo: "piloteiro", colaborador_id: "p1", data: "2026-09-02", ordem: 0 },
+        { id: "b", tipo: "piloteiro", colaborador_id: null, data: null, ordem: 1 },
+      ],
+    };
+    expect(pendenciasEnvioExplosao({ draft: d, blocks: blocosOk(), grades: gradesOk, rotuloRef: "REF" }))
+      .toEqual([{ label: "Data Piloteiro 2", secao: "desenvolvimento" }]);
   });
   it("tecido selecionado sem variante ⇒ '1 variante em cada tecido/forro/entretela selecionado'", () => {
     const b = blocosOk().map((x) => (x.tipo === "forro" && x.numero === 1 ? { ...x, artigo_id: "f" } : x));
@@ -110,7 +136,7 @@ describe("pendenciasEnvioExplosao — F3.4 comprado (Dev ModeloDetailPanel.tsx:1
   });
   it("sem `campoVisivel`: o fluxo interno de sempre (F3.3)", () => {
     expect(pendenciasEnvioExplosao({ draft: minimos(), blocks: makeEmptyBlocks(), grades: [], rotuloRef: "REF" }).map((p) => p.label))
-      .toEqual(["ao menos 1 tecido com variante", "grade preenchida", "Data Desenho Técnico", "Data Piloto 1"]);
+      .toEqual(["ao menos 1 tecido com variante", "grade preenchida", "Data Desenho Técnico", "ao menos 1 piloteiro com data"]);
   });
 
   // Fix round T7 (Important, RULING) — módulo da família (Produto Acabado/Produto Importado) desligado: a grade nunca

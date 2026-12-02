@@ -167,11 +167,26 @@ describe("seloGradeComprado", () => {
 });
 
 describe("desenvolvimentoCompleto", () => {
+  const lm = (id: string, tipo: string, colaborador_id: string | null, data: string | null = null) => ({ id, tipo, colaborador_id, data, ordem: 0 });
+  const cheia = [lm("1", "modelista", "m"), lm("2", "piloteiro", "p", "2026-09-01")];
   it("exige só o que está visível (interno = tudo, o mesmo de antes)", () => {
-    const d = { modelista_id: null, piloteiro1_id: null, data_piloto1: "", data_desenho_tecnico: "" };
+    const d = { colaboradores: [], data_desenho_tecnico: "" };
     expect(desenvolvimentoCompleto(d, () => true)).toBe(false);
     expect(desenvolvimentoCompleto(d, () => false)).toBe(true);
-    expect(desenvolvimentoCompleto({ modelista_id: "m", piloteiro1_id: "p", data_piloto1: "2026-09-01", data_desenho_tecnico: "2026-09-01" }, () => true)).toBe(true);
+    expect(desenvolvimentoCompleto({ colaboradores: cheia, data_desenho_tecnico: "2026-09-01" }, () => true)).toBe(true);
+  });
+  it("equipe: ≥1 modelista COM pessoa, ≥1 piloteiro COM pessoa e TODA linha de piloteiro com data", () => {
+    const ok = (colaboradores: any[]) => desenvolvimentoCompleto({ colaboradores, data_desenho_tecnico: "2026-09-01" }, () => true);
+    expect(ok(cheia)).toBe(true);
+    expect(ok([lm("1", "modelista", null), lm("2", "piloteiro", "p", "2026-09-01")])).toBe(false); // modelista sem pessoa
+    expect(ok([lm("1", "modelista", "m")])).toBe(false); // sem piloteiro
+    expect(ok([...cheia, lm("3", "piloteiro", "q", null)])).toBe(false); // 2º piloteiro sem data
+    expect(ok([...cheia, lm("3", "modelista", null)])).toBe(true); // 2º modelista (rascunho) não derruba: basta 1 com pessoa
+  });
+  it("a Data do Desenho Técnico só conta se visível; a equipe só se o bloco está visível", () => {
+    expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "" }, (k) => k === "data_desenho_tecnico")).toBe(false);
+    expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "" }, (k) => k === "modelista_id")).toBe(false);
+    expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "2026-09-01" }, (k) => k === "data_desenho_tecnico")).toBe(true);
   });
 });
 

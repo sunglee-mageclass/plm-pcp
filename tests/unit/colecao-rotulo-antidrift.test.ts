@@ -193,10 +193,12 @@ describe("colecao pelo rótulo: nenhuma leitura crua de modelos.colecao nas tela
     for (const p of EDITORES) {
       const src = todos.find((f) => f.p === p)?.src ?? "";
       expect(src, p).not.toBe("");
-      expect(
-        leituraCrua(src).some((a) => a.regra === "select-estrela"),
-        `${p} já não precisa estar na lista`,
-      ).toBe(true);
+      // Leitor de rascunho = lê a linha INTEIRA: `select("*")` puro OU `select("*, <embed da filha>")` (o Sheet do Planejamento pede
+      // `*, modelo_colaboradores(...)` — a equipe vem junto do card, na mesma requisição que o `rev`).
+      const leLinhaInteira =
+        leituraCrua(src).some((a) => a.regra === "select-estrela") ||
+        /\.select\(\s*(["'`])\s*\*\s*,\s*modelo_colaboradores\(/.test(src);
+      expect(leLinhaInteira, `${p} já não precisa estar na lista`).toBe(true);
     }
   });
 });

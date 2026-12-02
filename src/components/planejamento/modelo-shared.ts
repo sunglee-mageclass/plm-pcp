@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { type StatusTone } from "@/components/shared/StatusBadge";
 import { type CustoSimInput } from "@/lib/preco";
+import { colaboradoresDoServidor, type LinhaColaborador } from "@/lib/equipe/colaboradores";
 
 export const BUCKET = "modelos";
 
@@ -107,6 +108,9 @@ export type Draft = {
   // Aqui: VER com canView("criacao_desenvolvimento"), EDITAR com canEdit (decisão F3 #8) e travados após
   // Enviar à Explosão (decisão F3 #1). Datas/textos vazios = "" (o Salvar manda NULL — aplicarRegrasCamposDev).
   // A etapa (`status_desenvolvimento`) NÃO entra no Draft: muda só pelo "Mover para…" do selo.
+  // LEGADO (Cronograma & Pilotos dinâmico, dez/2026): as 7 chaves de pessoa/data de piloto (modelista_id, piloteiro1-3_id,
+  // data_piloto1-3) seguem no Draft SÓ para o Sheet antigo do Dev (oculto atrás de SHEET_DEV_SOMENTE_LEITURA=false) continuar
+  // compilando. O editor VIVO (Planejamento) NÃO as usa: edita `colaboradores` (abaixo) e o Salvar NÃO as envia (o servidor recusa).
   modelista_id: string | null;
   piloteiro1_id: string | null;
   piloteiro2_id: string | null;
@@ -114,6 +118,9 @@ export type Draft = {
   data_piloto1: string;
   data_piloto2: string;
   data_piloto3: string;
+  // Equipe do card (tabela filha `modelo_colaboradores`): N linhas tipo → colaborador → data, na ordem da tela. Estado COMPLETO no
+  // Salvar (`_colaboradores` de `salvar_card_planejamento`). Hidrata do embed `modelo_colaboradores` do `select` do card.
+  colaboradores: LinhaColaborador[];
   data_desenho_tecnico: string;
   data_aprovacao: string;
   observacoes_tecnicas: string;
@@ -159,7 +166,7 @@ export const emptyDraft = (): Draft => ({
   versao: 1, modelo_base_id: null,
   custo_simulado: {},
   modelista_id: null, piloteiro1_id: null, piloteiro2_id: null, piloteiro3_id: null,
-  data_piloto1: "", data_piloto2: "", data_piloto3: "", data_desenho_tecnico: "", data_aprovacao: "",
+  data_piloto1: "", data_piloto2: "", data_piloto3: "", colaboradores: [], data_desenho_tecnico: "", data_aprovacao: "",
   observacoes_tecnicas: "", motivo_cancelamento: "", ficha_medida_url: "",
   descricao_produto: "",
   proporcoes: {},
@@ -211,6 +218,7 @@ export function draftFromModeloRow(data: any): Draft {
     data_piloto1: data.data_piloto1 ?? "",
     data_piloto2: data.data_piloto2 ?? "",
     data_piloto3: data.data_piloto3 ?? "",
+    colaboradores: colaboradoresDoServidor(data.modelo_colaboradores),
     data_desenho_tecnico: data.data_desenho_tecnico ?? "",
     data_aprovacao: data.data_aprovacao ?? "",
     observacoes_tecnicas: data.observacoes_tecnicas ?? "",

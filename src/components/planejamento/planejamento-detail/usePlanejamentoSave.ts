@@ -15,6 +15,7 @@ import { moLinhasEqual, moLinhaParaPayload } from "@/lib/mao-obra";
 import { PECA_TESTE_INERTE, type CapturaPT, type PecaTesteSave, type ResultadoSalvarPT } from "@/components/planejamento/planejamento-detail/usePecaTeste";
 import { type MaoObraEditorLinha } from "@/components/planejamento/MaoObraEditor";
 import { numOr0, draftFromModeloRow, type CatOpt, type Draft } from "@/components/planejamento/modelo-shared";
+import { reconciliarIdsEquipe } from "@/lib/equipe/colaboradores";
 import { ehOrigemComprada } from "@/lib/origem";
 import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
@@ -26,7 +27,7 @@ import { STAGE_LABEL } from "@/components/desenvolvimento/DownstreamImpactAlert"
 import { gravarInsumosIniciaisDoCard, validarInsumosRascunho } from "@/lib/insumos-iniciais";
 import { erroPosCriacao, executarPassosPosCriacao, falhasDoErro, garantirCardCriado, textoFalhasPosCriacao, type FalhaPosCriacao } from "@/lib/criacao-card-passos";
 import type { ModeloEtiquetaRow } from "@/components/desenvolvimento/modelo-detail/types";
-import { gravarTecidosIniciais, invalidarAposGravarCad, salvarCardPlanejamento } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
+import { gravarColaboradoresIniciais, gravarTecidosIniciais, invalidarAposGravarCad, salvarCardPlanejamento } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { chavesBomServidor } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
 import { type BomCapturado } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import type { FichaSave } from "@/components/planejamento/planejamento-detail/ficha/useFichaTecnica";
@@ -626,6 +627,9 @@ export function usePlanejamentoSave({
         try {
           retornoNucleo = await salvarCardPlanejamento({
             modeloId, header: payload, revBase: revCongelado, bom, gradeRevenda: gradeRevendaParaRpc, mo: moParaRpc,
+            // Equipe (Cronograma & Pilotos dinâmico): estado completo da lista, só com permissão do Dev (sem ela o servidor mantém). Salvar
+            // sem mudança não escreve nada no banco (o `_core` compara) — não sobe o `rev` nem recria as linhas.
+            colaboradores: podeEditarDev ? d.colaboradores : null,
           });
         } catch (eNucleo) {
           // Falha do núcleo = NADA foi gravado (transação atômica). O `onError` mostra uma mensagem só; P0409 segue pro merge/retry.
@@ -673,6 +677,10 @@ export function usePlanejamentoSave({
                     rpc: (nome, args) => supabase.rpc(nome as any, args as any),
                   }),
               },
+              // Equipe (modelista/piloteiro…): só com permissão do Dev (sem ela o card nasce sem equipe, como os demais campos do Dev).
+              ...(podeEditarDev && d.colaboradores.length > 0
+                ? [{ etapa: "equipe" as const, run: () => gravarColaboradoresIniciais(idCriado, d.colaboradores) }]
+                : []),
             ])),
           );
         }
@@ -1388,6 +1396,8 @@ export function usePlanejamentoSave({
             return;
           }
           const freshDraft = draftFromModeloRow(fresh);
+          // Equipe: o servidor recria as linhas a cada Salvar (ids novos) — o que tem o MESMO conteúdo da base herda o id dela (não é mudança alheia).
+          freshDraft.colaboradores = reconciliarIdsEquipe(freshDraft.colaboradores, baseRef.current?.draft.colaboradores);
           const liveDraft = draftLiveRef.current;
           const base = baseRef.current ?? { draft: freshDraft };
           const r = prepararRetryP0409({ base: base.draft, live: liveDraft, fresh: freshDraft, touched: touchedRef.current, bomConflito });

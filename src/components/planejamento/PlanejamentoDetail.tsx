@@ -129,6 +129,7 @@ import { somaCustosAdicionais } from "@/lib/custo";
 import { artigosTecidoPrincipais } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { gravarTecidosIniciais, gravarBomCompletoDuplicado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { buscarModeloParaCopia } from "@/components/desenvolvimento/importar/useModeloParaCopia";
+import { equipeVazia, reconciliarIdsEquipe } from "@/lib/equipe/colaboradores";
 import { DevEquipeSection } from "@/components/planejamento/planejamento-detail/ficha/secoes/DevEquipeSection";
 import { CodigosSecao } from "@/components/planejamento/planejamento-detail/codigos/CodigosSecao";
 import { useSkusAGravar, useSkusModelo } from "@/components/planejamento/planejamento-detail/codigos/useSkusModelo";
@@ -253,7 +254,13 @@ function PlanejamentoDetailConteudo({
     enabled: !!modeloId,
     queryFn: async () => {
       if (!modeloId) return null;
-      const { data, error } = await supabase.from("modelos").select("*").eq("id", modeloId).maybeSingle();
+      // Equipe do card (Cronograma & Pilotos dinâmico): o embed `modelo_colaboradores` vem NA MESMA requisição do card — `rev` e linhas do
+      // MESMO instante (a filha sobe o `rev` por gatilho; ler em 2 requisições deixaria `rev` velho com equipe nova). A tabela ainda não está
+      // no types.ts gerado (regenera depois) — por isso o `as any`.
+      const { data, error } = await (supabase.from("modelos") as any)
+        .select("*, modelo_colaboradores(id, tipo, colaborador_id, data, ordem, created_at)")
+        .eq("id", modeloId)
+        .maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -979,6 +986,9 @@ function PlanejamentoDetailConteudo({
   useEffect(() => {
     if (!modeloData) return;
     const freshDraft = draftFromModeloRow(modeloData);
+    // Equipe: o servidor recria as linhas a cada Salvar (ids novos) — o que tem o MESMO conteúdo da base herda o id dela, senão o refetch do
+    // PRÓPRIO Salvar apareceria como "alguém mudou a Equipe". Só quando já há base (a 1ª carga semeia com os ids do servidor).
+    if (baseRef.current) freshDraft.colaboradores = reconciliarIdsEquipe(freshDraft.colaboradores, baseRef.current.draft.colaboradores);
     const freshRev = (modeloData as any).rev ?? null;
 
     if (!baseRef.current) {
@@ -1580,10 +1590,9 @@ function PlanejamentoDetailConteudo({
       ano: anos.find((x) => x.id === draft.ano_id)?.nome ?? null,
     }),
     desenvolvimentoCompleto: desenvolvimentoCompleto(draft, campoVisivelDev),
-    // Brief 25/set — nenhum de modelista, piloteiros 1–3, datas de piloto 1–3, desenho técnico, aprovação,
-    // obs. técnicas preenchido (sem nova query — os campos já vêm do `draft`).
-    desenvolvimentoVazia: !draft.modelista_id && !draft.piloteiro1_id && !draft.piloteiro2_id && !draft.piloteiro3_id
-      && !draft.data_piloto1 && !draft.data_piloto2 && !draft.data_piloto3 && !draft.data_desenho_tecnico
+    // Brief 25/set — nenhuma linha de equipe (a lista `colaboradores`: tipo/pessoa/data), desenho técnico, aprovação,
+    // obs. técnicas preenchido (sem nova query — os campos já vêm do `draft`). Linha com tipo já conta como preenchida.
+    desenvolvimentoVazia: equipeVazia(draft.colaboradores) && !draft.data_desenho_tecnico
       && !draft.data_aprovacao && !draft.observacoes_tecnicas.trim(),
     preco: isRevenda ? { efetivo: piRevenda.efetivo, markup: piRevenda.markupReal } : { efetivo: precoEfetivo, markup: markupReal },
     // F3.6 (R15 — item 13 do G-plano): MO pendente/reprovada no selo de Preço, p/ interno E comprado; o estado já está

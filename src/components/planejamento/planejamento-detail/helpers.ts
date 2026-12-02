@@ -4,6 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type CustoSimInput } from "@/lib/preco";
 import { numOr0, type Draft } from "@/components/planejamento/modelo-shared";
+import { normalizarColaboradores } from "@/lib/equipe/colaboradores";
 
 // Colab round 4 (padrão do piloto/Desenvolvimento) — rótulos PT dos paths do Draft p/ o
 // banner de resolução genérica de conflito. O merge compara TODAS as chaves do Draft; path
@@ -24,6 +25,8 @@ const ROTULO_CONFLITO_PLAN: Record<string, string> = {
   ref: "REF", modelista_id: "Modelista",
   piloteiro1_id: "Piloteiro 1", piloteiro2_id: "Piloteiro 2", piloteiro3_id: "Piloteiro 3",
   data_piloto1: "Data Piloto 1", data_piloto2: "Data Piloto 2", data_piloto3: "Data Piloto 3",
+  // Cronograma & Pilotos dinâmico: a equipe inteira (lista tipo → colaborador → data) é UM path do Draft.
+  colaboradores: "Equipe",
   data_desenho_tecnico: "Data Desenho Técnico", data_aprovacao: "Data Aprovação",
   observacoes_tecnicas: "Observações Técnicas", motivo_cancelamento: "Motivo do cancelamento",
   ficha_medida_url: "Ficha de Medidas", descricao_produto: "Descrição do produto",
@@ -82,6 +85,10 @@ export function invalidarAposAprovarMO(qc: ReturnType<typeof useQueryClient>, mo
 export const CAMPOS_DEV_DRAFT = [
   "modelista_id", "piloteiro1_id", "piloteiro2_id", "piloteiro3_id",
   "data_piloto1", "data_piloto2", "data_piloto3", "data_desenho_tecnico", "data_aprovacao",
+  // Cronograma & Pilotos dinâmico: a equipe (tabela filha `modelo_colaboradores`) é do Desenvolvimento como os campos de pessoa que ela
+  // substitui. NÃO vai no `header` (não é coluna de `modelos`): vai em `_colaboradores` de `salvar_card_planejamento` (ver
+  // `aplicarRegrasCamposDev` e `montarArgsSalvarCard`).
+  "colaboradores",
   "observacoes_tecnicas", "motivo_cancelamento", "ficha_medida_url", "observacoes_gerais",
   // F3.2 — colunas do Dev (objeto/array, não escalar) que o Sheet passa a gravar (Grade e Preço e
   // Custos). Lista ÚNICA da campanha: sem permissão do Dev saem do payload (aplicarRegrasCamposDev) e
@@ -97,6 +104,11 @@ export const CAMPOS_DEV_DRAFT = [
   "ref",
 ] as const satisfies readonly (keyof Draft)[];
 export type CampoDevDraft = (typeof CAMPOS_DEV_DRAFT)[number];
+
+/** Chaves do Draft sobre equipe que NUNCA entram no cabeçalho do Salvar: as 7 colunas legadas (a RPC as recusa) + a lista nova. */
+export const CAMPOS_EQUIPE_FORA_DO_HEADER = [
+  "modelista_id", "piloteiro1_id", "piloteiro2_id", "piloteiro3_id", "data_piloto1", "data_piloto2", "data_piloto3", "colaboradores",
+] as const satisfies readonly (keyof Draft)[];
 
 // ── P-53 A (set/2026) — campos SÓ do Planejamento no payload do Salvar ─────────────────────────────
 // Espelho de CAMPOS_DEV_DRAFT: chaves do payload do Salvar que NÃO estavam no payload do Dev antigo
@@ -258,13 +270,6 @@ export function aplicarRegrasCamposDev(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...payload };
   if (o.podeEditarDev) {
-    out.modelista_id = draft.modelista_id || null;
-    out.piloteiro1_id = draft.piloteiro1_id || null;
-    out.piloteiro2_id = draft.piloteiro2_id || null;
-    out.piloteiro3_id = draft.piloteiro3_id || null;
-    out.data_piloto1 = draft.data_piloto1 || null;
-    out.data_piloto2 = draft.data_piloto2 || null;
-    out.data_piloto3 = draft.data_piloto3 || null;
     out.data_desenho_tecnico = draft.data_desenho_tecnico || null;
     out.data_aprovacao = draft.data_aprovacao || null;
     out.observacoes_tecnicas = draft.observacoes_tecnicas || null;
@@ -274,6 +279,10 @@ export function aplicarRegrasCamposDev(
   } else {
     for (const k of CAMPOS_DEV_DRAFT) delete out[k];
   }
+  // Equipe (Cronograma & Pilotos dinâmico): as 7 chaves LEGADAS de pessoa/data de piloto ficam no Draft (o Dev oculto compila com elas) mas
+  // NUNCA vão no cabeçalho — o servidor recusa (`header_campo_invalido`) — e a lista `colaboradores` não é coluna de `modelos`: vai no
+  // `_colaboradores` da RPC (card existente) ou em `salvar_colaboradores_iniciais` (card novo). Saem SEMPRE (com ou sem permissão).
+  for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) delete out[k];
   const ref = (draft.ref ?? "").trim();
   if (o.podeEditarDev && o.refEditavel) out.ref = ref || null;
   else delete out.ref;
@@ -336,6 +345,9 @@ export function normalizarDraftSalvo(d: Draft, podeEditarPreco = true): Draft {
     descricao_produto: textoOuNull(d.descricao_produto) ?? "",
     // F3.6 — os 7 campos novos com as MESMAS regras do payload (senão o eco do próprio Salvar vira "alguém salvou agora").
     ...camposNovosParaPayload(d),
+    // Equipe: o que o servidor guarda é a lista NORMALIZADA (sem a linha sem tipo, data só em piloteiro, ordem = índice) — a base do merge
+    // tem de ser ela, senão o refetch após o PRÓPRIO Salvar acusaria "alguém salvou agora — Equipe" (linha de rascunho sem tipo, data oculta).
+    colaboradores: normalizarColaboradores(d.colaboradores),
     preco_anterior: podeEditarPreco ? precoAnteriorOuNull(d.preco_anterior) : d.preco_anterior,
   };
 }

@@ -42,6 +42,24 @@ describe("Draft F3.1", () => {
   });
 });
 
+describe("Draft — equipe dinâmica (`colaboradores`, filha modelo_colaboradores)", () => {
+  it("nasce []; as 7 chaves legadas seguem no Draft (o Dev oculto compila com elas)", () => {
+    const d = emptyDraft();
+    expect(d.colaboradores).toEqual([]);
+    for (const k of ["modelista_id", "piloteiro1_id", "piloteiro2_id", "piloteiro3_id", "data_piloto1", "data_piloto2", "data_piloto3"]) expect(d).toHaveProperty(k);
+  });
+  it("hidrata do embed `modelo_colaboradores`, ordenado por `ordem` (e reindexado); sem embed = []", () => {
+    const d = draftFromModeloRow({
+      modelo_colaboradores: [
+        { id: "b", tipo: "piloteiro", colaborador_id: "p", data: "2026-12-20", ordem: 3 },
+        { id: "a", tipo: "modelista", colaborador_id: null, data: null, ordem: 0 },
+      ],
+    });
+    expect(d.colaboradores.map((l) => [l.id, l.tipo, l.ordem])).toEqual([["a", "modelista", 0], ["b", "piloteiro", 1]]);
+    expect(draftFromModeloRow({}).colaboradores).toEqual([]);
+  });
+});
+
 describe("Draft F3.6 — 'Tamanho em' (modelos.tamanho_tipo, coluna da F3.5a)", () => {
   it("P-25 (dono 25/set 14:57) — nasce marcado em Letra (SEM padrão da LOJA, nada na Config); draftFromModeloRow normaliza qualquer coisa que não seja 'numero' para 'letra'", () => {
     expect(emptyDraft().tamanho_tipo).toBe("letra");

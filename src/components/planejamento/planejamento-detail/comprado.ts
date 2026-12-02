@@ -7,6 +7,7 @@ import { REVENDA_COND_NA } from "@/lib/kanban-condicoes";
 import { normalizarOrigem, type Origem } from "@/lib/origem";
 import type { GradeRow } from "@/components/desenvolvimento/modelo-detail/types";
 import type { Draft } from "@/components/planejamento/modelo-shared";
+import { equipeCompleta, equipeVisivel } from "@/lib/equipe/colaboradores";
 import { seloDeSecao, seloPorChaves, type SeloSecao } from "./ficha/selos-bom";
 import type { GradeRowDb } from "./ficha/ficha-calc";
 
@@ -187,14 +188,16 @@ export function seloGradeComprado(i: {
   return seloDeSecao(i.totalGeral === 0, req, i.totalGeral === 0 ? undefined : informativo());
 }
 
-const CAMPOS_COMPLETUDE_DEV = ["modelista_id", "piloteiro1_id", "data_piloto1", "data_desenho_tecnico"] as const;
-/** Selo informativo da seção "Desenvolvimento": completa quando os campos VISÍVEIS estão preenchidos (interno = os 4 de
- *  sempre; comprado = só os que a loja deixou visíveis — default nenhum). */
+/** Selo informativo da seção "Desenvolvimento": completa quando a equipe (≥1 modelista e ≥1 piloteiro com pessoa, toda linha de piloteiro com
+ *  data) e a Data do Desenho Técnico estão preenchidas — cada bloco SÓ conta se estiver VISÍVEL (interno = tudo; comprado = só o que a loja
+ *  deixou visível — default nenhum). A equipe é a lista `colaboradores` (filha `modelo_colaboradores`), não mais as colunas fixas. */
 export function desenvolvimentoCompleto(
-  d: Pick<Draft, "modelista_id" | "piloteiro1_id" | "data_piloto1" | "data_desenho_tecnico">,
+  d: Pick<Draft, "colaboradores" | "data_desenho_tecnico">,
   campoVisivel: (key: string) => boolean,
 ): boolean {
-  return CAMPOS_COMPLETUDE_DEV.every((k) => !campoVisivel(k) || !!d[k]);
+  const equipeOk = !equipeVisivel(campoVisivel) || equipeCompleta(d.colaboradores);
+  const desenhoOk = !campoVisivel("data_desenho_tecnico") || !!d.data_desenho_tecnico;
+  return equipeOk && desenhoOk;
 }
 
 // ── Grade cor × tamanho (decisão F3 #4) ────────────────────────────────────────────────────────────────────────────

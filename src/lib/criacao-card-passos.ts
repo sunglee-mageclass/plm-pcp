@@ -2,21 +2,23 @@
 // iniciais, insumos iniciais, grade, mão de obra. Cada passo é independente: todos são TENTADOS, as falhas são juntadas e quem chama
 // avisa tudo de uma vez no fim (o card fica criado; nada digitado some calado por causa de um passo anterior). Puro/testável.
 
-export type EtapaPosCriacao = "tecidos" | "insumos" | "grade" | "mo";
+export type EtapaPosCriacao = "tecidos" | "insumos" | "grade" | "mo" | "equipe";
 export type FalhaPosCriacao = { etapa: EtapaPosCriacao; erro: unknown };
 
-const ETAPAS: readonly EtapaPosCriacao[] = ["tecidos", "insumos", "grade", "mo"];
+const ETAPAS: readonly EtapaPosCriacao[] = ["tecidos", "insumos", "grade", "mo", "equipe"];
 const NOME_ETAPA: Record<EtapaPosCriacao, string> = {
   tecidos: "tecidos (Ficha/BOM)",
   insumos: "insumos",
   grade: "grade",
   mo: "mão de obra",
+  equipe: "equipe (modelista/piloteiro)",
 };
 const ROTULO_ETAPA: Record<EtapaPosCriacao, string> = {
   tecidos: "Tecidos",
   insumos: "Insumos",
   grade: "Grade",
   mo: "Mão de obra",
+  equipe: "Equipe",
 };
 
 /**
@@ -88,6 +90,8 @@ export function textoFalhasPosCriacao(
         ? "O card foi criado, mas os tecidos NÃO foram para a Ficha (BOM). Eles aparecem na seção Tecidos — salve o card de novo para gravá-los."
         : "O card foi criado, mas os tecidos NÃO foram para a Ficha (BOM). Peça a quem edita o Desenvolvimento para salvar a nova versão.";
     }
+    if (f.etapa === "equipe")
+      return `O card foi criado, mas a equipe NÃO foi salva — ${o.motivo(f.erro).replace(/[.\s]+$/, "")}. Adicione-a na seção Desenvolvimento do card.`;
     return `O card foi criado, mas os insumos NÃO foram salvos — ${o.motivo(f.erro).replace(/[.\s]+$/, "")}. Adicione-os na seção Insumos do card.`;
   }
   const nomes = juntar(falhas.map((f) => NOME_ETAPA[f.etapa]));

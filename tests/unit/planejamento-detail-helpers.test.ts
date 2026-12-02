@@ -6,6 +6,7 @@ import {
   CAMPOS_DEV_DRAFT,
   textoOuNull,
   aplicarRegrasCamposDev,
+  CAMPOS_EQUIPE_FORA_DO_HEADER,
   camposParaDuplicar,
   draftParaSalvar,
   normalizarDraftSalvo,
@@ -97,6 +98,30 @@ describe("CAMPOS_DEV_DRAFT", () => {
     expect(CAMPOS_DEV_DRAFT).not.toContain("status_desenvolvimento" as never);
     expect(CAMPOS_DEV_DRAFT).toContain("observacoes_gerais");
   });
+  it("a equipe dinâmica (`colaboradores`) é do Dev: classificada em CAMPOS_DEV_DRAFT, rótulo de conflito 'Equipe', default []", () => {
+    expect(CAMPOS_DEV_DRAFT).toContain("colaboradores");
+    expect(rotuloConflitoPlan("colaboradores")).toBe("Equipe");
+    expect(emptyDraft().colaboradores).toEqual([]);
+  });
+  it("sem permissão do Dev a lista também não vai no payload (nem as legadas)", () => {
+    const d = { ...emptyDraft(), colaboradores: [{ id: "l", tipo: "modelista", colaborador_id: "c", data: null, ordem: 0 }] };
+    const p = aplicarRegrasCamposDev({ ...d }, d, { podeEditarDev: false, refEditavel: false });
+    for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(p).not.toHaveProperty(k);
+  });
+  it("normalizarDraftSalvo guarda a equipe COMO O SERVIDOR (sem linha sem tipo; data só de piloteiro; ordem = índice) — base do merge pós-Salvar", () => {
+    const d = {
+      ...emptyDraft(),
+      colaboradores: [
+        { id: "a", tipo: "", colaborador_id: null, data: null, ordem: 0 },
+        { id: "b", tipo: "modelista", colaborador_id: "m", data: "2026-12-01", ordem: 1 },
+        { id: "c", tipo: "piloteiro", colaborador_id: "p", data: "2026-12-20", ordem: 2 },
+      ],
+    };
+    expect(normalizarDraftSalvo(d).colaboradores).toEqual([
+      { id: "b", tipo: "modelista", colaborador_id: "m", data: null, ordem: 0 },
+      { id: "c", tipo: "piloteiro", colaborador_id: "p", data: "2026-12-20", ordem: 1 },
+    ]);
+  });
 });
 
 describe("textoOuNull", () => {
@@ -115,17 +140,13 @@ describe("aplicarRegrasCamposDev", () => {
     observacoes_tecnicas: "", motivo_cancelamento: "Motivo", observacoes_gerais: "", ficha_medida_url: "",
   });
   it("com permissão: vazios viram NULL (data vazia daria 22007) e os preenchidos passam", () => {
-    const d = base();
+    const d = { ...base(), data_aprovacao: "2026-09-30" };
     const p = aplicarRegrasCamposDev({ ...d }, d, { podeEditarDev: true, refEditavel: false });
-    expect(p.modelista_id).toBe("m1");
-    expect(p.piloteiro1_id).toBeNull();
-    expect(p.piloteiro2_id).toBeNull();
-    expect(p.piloteiro3_id).toBeNull();
-    expect(p.data_piloto1).toBe("2026-09-12");
-    expect(p.data_piloto2).toBeNull();
-    expect(p.data_piloto3).toBeNull();
+    // Equipe dinâmica: as 7 chaves legadas de pessoa/data de piloto NUNCA vão no cabeçalho (o servidor recusa) — com ou sem permissão — e a
+    // lista `colaboradores` também não (não é coluna de `modelos`: vai no `_colaboradores` da RPC).
+    for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(p).not.toHaveProperty(k);
     expect(p.data_desenho_tecnico).toBeNull();
-    expect(p.data_aprovacao).toBeNull();
+    expect(p.data_aprovacao).toBe("2026-09-30");
     expect(p.observacoes_tecnicas).toBeNull();
     expect(p.observacoes_gerais).toBeNull();
     expect(p.ficha_medida_url).toBeNull();
@@ -177,7 +198,7 @@ describe("camposParaDuplicar (decisão F3 #9)", () => {
     expect(p.descricao_produto).toBe("desc");
     for (const k of [
       "ref", "versao", "modelo_base_id", "modelista_id", "piloteiro1_id", "piloteiro2_id", "piloteiro3_id",
-      "data_piloto1", "data_piloto2", "data_piloto3", "data_desenho_tecnico", "data_aprovacao",
+      "data_piloto1", "data_piloto2", "data_piloto3", "colaboradores", "data_desenho_tecnico", "data_aprovacao",
       "observacoes_tecnicas", "motivo_cancelamento", "ficha_medida_url",
     ]) expect(p).not.toHaveProperty(k);
   });

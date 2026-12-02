@@ -1,16 +1,16 @@
 // Seção "Desenvolvimento" do Sheet unificado do Planejamento (F3.1). CÓPIA ADAPTADA do
 // cluster "Desenvolvimento" + "Cronograma & pilotos" + "Observações Técnicas" do `ModeloInfoSection` do Dev
-// (src/components/desenvolvimento/modelo-detail/ModeloInfoSection.tsx:214-365), que fica INTOCADO (decisão 8).
-// Diferenças deliberadas:
-//  • estilo de campo do Planejamento (FieldSelect/Label; "— Nenhum —" p/ limpar Modelista/Piloteiros);
-//  • Piloto 2/3 visíveis DERIVADOS do draft (o Dev guarda num estado calculado 1× na montagem e não vê um
-//    piloto 2 que chega depois por merge do colab — ModeloInfoSection.tsx:94-101);
-//  • o cluster "Cronograma & pilotos" some quando a config de revenda esconde todos os campos dele (no Dev
-//    vira caixa vazia — fast-follow conhecido) e o "Adicionar Piloto N" só aparece se os campos dele aparecem;
-//  • `data-colab-path` em todo input de texto/data (anel de presença + merge por campo);
-//  • grid de 2 colunas e ordem Piloto 1 → bloco Piloto 2 → bloco Piloto 3 → Data Desenho Técnico → Data
-//    Aprovação (mockup `gen_anotado.py` §s3 e paridade com ModeloInfoSection.tsx:318-339 — as datas de
-//    desenho/aprovação vêm DEPOIS dos pilotos, não junto do Piloto 1).
+// (src/components/desenvolvimento/modelo-detail/ModeloInfoSection.tsx), que fica INTOCADO (decisão 8).
+//
+// Cronograma & Pilotos DINÂMICO (dez/2026, spec 2026-12-02-cronograma-pilotos-dinamico-design.md): o bloco deixou de ser
+// Modelista + Piloteiro 1/2/3 fixos. Agora:
+//  • EM CIMA, fixas: Data Desenho Técnico e Data Aprovação (marcos; NÃO são de pessoa e não entram na lista);
+//  • ABAIXO, a LISTA da equipe (`draft.colaboradores`, tabela filha `modelo_colaboradores`): N linhas, cada uma = TIPO → COLABORADOR
+//    (filtrado pelo tipo) → DATA (só se o tipo é piloteiro — `temData`). Quantidade ilimitada, de qualquer tipo (2+ modelistas ok);
+//  • o rótulo "Piloteiro 1", "Piloteiro 2"… é DERIVADO da ordem atual (`numeroPorTipo`, denso): remover do meio renumera — é exibição,
+//    não slot;
+//  • `data-colab-path` por linha (`colaboradores:{id}:{tipo|colaborador_id|data}`) — base do merge colaborativo por linha (Task 6).
+// As 7 chaves legadas do Draft (modelista_id, piloteiro1-3_id, data_piloto1-3) seguem no Draft só p/ o Dev oculto compilar: esta seção NÃO as usa.
 // F3.6 — a REF saiu daqui (vai para a seção "4. Códigos").
 // O estado mora no orquestrador (`draft`/`setDraftTracked`); a trava (enviado à Explosão / sem permissão) é o
 // <fieldset disabled> em volta, no orquestrador — MAS o Radix Select (usado pelo FieldSelect) abre no
@@ -19,7 +19,7 @@
 // explícito — o fieldset sozinho não trava a seleção com o mouse (fix round 1, revisão Opus). A F3.2 reusa
 // essa mesma trava no BOM: qualquer campo baseado em Radix Select/Popover dentro de um fieldset precisa do
 // `disabled` explícito, não só do fieldset.
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, type Dispatch, type SetStateAction } from "react";
 import { Plus, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -31,18 +31,36 @@ import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { type Draft, type Opt } from "@/components/planejamento/modelo-shared";
 import { FieldSelect } from "@/components/planejamento/planejamento-detail/campos";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
+import {
+  TIPOS_COLABORADOR_FIXOS, equipeVisivel, novoIdLinhaColaborador, numeroPorTipo, reindexarColaboradores, temData, trocarTipoLinha,
+  type LinhaColaborador,
+} from "@/lib/equipe/colaboradores";
 
 const SEM_COPIADOS: Set<string> = new Set();
 
-// MESMA queryKey e MESMO shape (Opt[]) do Dev (`useColabs`, ModeloDetailPanel.tsx:3290-3299): cache compartilhado
-// sem colisão de forma.
-function useColaboradoresTipo(tipo: "modelista" | "piloteiro") {
+type ColabTipado = { id: string; nome: string; tipo: string | null };
+
+// MESMA queryKey e MESMO shape do `ResponsavelSelect` (`["colaboradores-todos"]`, `{id, nome, tipo}`): cache compartilhado sem colisão de
+// forma. Carrega TODOS e filtra por tipo no cliente (a lista de uma loja é pequena; evita 1 query por linha/tipo).
+function useColaboradoresTodos() {
   return useQuery({
-    queryKey: ["colab", tipo],
+    queryKey: ["colaboradores-todos"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("colaboradores").select("id, nome").eq("tipo", tipo).order("nome");
+      const { data, error } = await supabase.from("colaboradores").select("id, nome, tipo").order("nome");
       if (error) throw error;
-      return (data ?? []) as Opt[];
+      return (data ?? []) as ColabTipado[];
+    },
+  });
+}
+
+// MESMA queryKey/shape do `ResponsavelSelect` (`string[]` com os nomes dos tipos customizados da loja).
+function useTiposColaboradorCustom() {
+  return useQuery({
+    queryKey: ["tipos-colaborador-nomes"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tipos_colaborador" as any).select("nome").order("nome");
+      if (error) throw error;
+      return ((data ?? []) as any[]).map((t) => t.nome as string);
     },
   });
 }
@@ -55,11 +73,6 @@ function CampoData({ label, value, onChange, path }: { label: string; value: str
     </div>
   );
 }
-
-const CAMPOS_CRONOGRAMA = [
-  "piloteiro1_id", "data_piloto1", "piloteiro2_id", "data_piloto2", "piloteiro3_id", "data_piloto3",
-  "data_desenho_tecnico", "data_aprovacao",
-] as const;
 
 export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloqueado, camposCopiados, onCampoEditado }: {
   draft: Draft;
@@ -74,125 +87,120 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
   onCampoEditado?: (chave: string) => void;
 }) {
   const fl = useFieldLabels();
-  const { data: modelistas = [] } = useColaboradoresTipo("modelista");
-  const { data: piloteiros = [] } = useColaboradoresTipo("piloteiro");
-  const [abertos, setAbertos] = useState<Set<2 | 3>>(new Set());
+  const { data: todosColabs = [] } = useColaboradoresTodos();
+  const { data: tiposCustom = [] } = useTiposColaboradorCustom();
   const set = (patch: Partial<Draft>) => setDraftTracked((d) => ({ ...d, ...patch }));
 
-  const tem2 = !!(draft.piloteiro2_id || draft.data_piloto2);
-  const tem3 = !!(draft.piloteiro3_id || draft.data_piloto3);
-  const mostra3 = abertos.has(3) || tem3;
-  const mostra2 = abertos.has(2) || tem2 || mostra3;
-  const ver2 = campoVisivel("piloteiro2_id") || campoVisivel("data_piloto2");
-  const ver3 = campoVisivel("piloteiro3_id") || campoVisivel("data_piloto3");
-  const remover = (n: 2 | 3) => {
-    // Remover o Piloto 2 limpa também o 3 (paridade com o Dev, ModeloInfoSection.tsx:107-120).
-    set(n === 2
-      ? { piloteiro2_id: null, data_piloto2: "", piloteiro3_id: null, data_piloto3: "" }
-      : { piloteiro3_id: null, data_piloto3: "" });
-    setAbertos((prev) => {
-      const s = new Set(prev);
-      s.delete(n);
-      if (n === 2) s.delete(3);
-      return s;
-    });
+  const linhas = draft.colaboradores ?? [];
+  const mudarLinhas = (fn: (ls: LinhaColaborador[]) => LinhaColaborador[]) =>
+    setDraftTracked((d) => ({ ...d, colaboradores: reindexarColaboradores(fn(d.colaboradores ?? [])) }));
+  const mudarLinha = (id: string, patch: Partial<LinhaColaborador>) =>
+    mudarLinhas((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+
+  // Rótulo do tipo na tela: os 3 fixos seguem o rótulo customizado da loja ("Campos editáveis"); os custom, o próprio nome.
+  const rotuloDoTipo = (tipo: string) => ((TIPOS_COLABORADOR_FIXOS as readonly string[]).includes(tipo) ? fl(tipo as "estilista" | "modelista" | "piloteiro") : tipo);
+  const rotulos = useMemo(() => numeroPorTipo(linhas, rotuloDoTipo), [linhas, fl]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Opções do Select de tipo: 3 fixos + custom da loja + qualquer tipo que a linha já traga (tipo antigo apagado do cadastro não some).
+  const opcoesTipo: Opt[] = useMemo(() => {
+    const vistos = new Set<string>();
+    const out: Opt[] = [];
+    const add = (tipo: string) => {
+      const t = (tipo ?? "").trim();
+      if (!t || vistos.has(t)) return;
+      vistos.add(t);
+      out.push({ id: t, nome: rotuloDoTipo(t) });
+    };
+    TIPOS_COLABORADOR_FIXOS.forEach(add);
+    tiposCustom.forEach(add);
+    linhas.forEach((l) => add(l.tipo));
+    return out;
+  }, [tiposCustom, linhas, fl]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Colaboradores do TIPO da linha (+ a pessoa já escolhida, mesmo se o cadastro dela mudou de tipo/foi removido — senão o Select ficaria em branco). */
+  const opcoesColaborador = (l: LinhaColaborador): Opt[] => {
+    const doTipo = todosColabs.filter((c) => c.tipo === l.tipo).map((c) => ({ id: c.id, nome: c.nome }));
+    if (l.colaborador_id && !doTipo.some((o) => o.id === l.colaborador_id)) {
+      const atual = todosColabs.find((c) => c.id === l.colaborador_id);
+      doTipo.unshift({ id: l.colaborador_id, nome: atual ? atual.nome : "(colaborador removido)" });
+    }
+    return doTipo;
   };
 
-  const verModelista = campoVisivel("modelista_id");
-  const verCronograma = CAMPOS_CRONOGRAMA.some((k) => campoVisivel(k));
+  const adicionar = () =>
+    mudarLinhas((ls) => [...ls, { id: novoIdLinhaColaborador(), tipo: "", colaborador_id: null, data: null, ordem: ls.length }]);
+  const remover = (id: string) => mudarLinhas((ls) => ls.filter((l) => l.id !== id));
+  // A pessoa é do tipo ANTERIOR (a lista de colaboradores é filtrada pelo tipo) → limpa; a data só existe em piloteiro.
+  const mudarTipo = (l: LinhaColaborador, tipo: string) => mudarLinha(l.id, trocarTipoLinha(l, tipo));
+
+  const verMarcos = campoVisivel("data_desenho_tecnico") || campoVisivel("data_aprovacao");
+  const verEquipe = equipeVisivel(campoVisivel);
+  const verCronograma = verMarcos || verEquipe;
 
   return (
     <div className="space-y-3">
       {/* F3.6 (spec 2026-09-25 §5.1) — a REF saiu desta seção: mora na "4. Códigos" (CodigosSecao), com a mesma regra
           de exibição (etapa configurada) e a mesma trava do input de hoje. */}
-      {verModelista && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FieldSelect
-            label={fl("modelista")}
-            value={draft.modelista_id}
-            onChange={(v) => set({ modelista_id: v })}
-            onLimpar={() => set({ modelista_id: null })}
-            options={modelistas}
-            disabled={bloqueado}
-          />
-        </div>
-      )}
-
       {verCronograma && (
         <div className="rounded-md border border-dashed p-3 space-y-3">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Cronograma &amp; pilotos</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {campoVisivel("piloteiro1_id") && (
-              <FieldSelect label={`${fl("piloteiro")} 1`} value={draft.piloteiro1_id} onChange={(v) => set({ piloteiro1_id: v })} onLimpar={() => set({ piloteiro1_id: null })} options={piloteiros} disabled={bloqueado} />
-            )}
-            {campoVisivel("data_piloto1") && (
-              <CampoData label="Data Piloto 1" value={draft.data_piloto1} onChange={(v) => set({ data_piloto1: v })} path="data_piloto1" />
-            )}
-          </div>
 
-          {ver2 && mostra2 && (
-            <div className="space-y-2 border-t border-dashed pt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground">Piloto 2</span>
-                <Button type="button" variant="ghost" size="iconSm" aria-label="Remover piloto 2" onClick={() => remover(2)}>
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {campoVisivel("piloteiro2_id") && (
-                  <FieldSelect label={`${fl("piloteiro")} 2`} value={draft.piloteiro2_id} onChange={(v) => set({ piloteiro2_id: v })} onLimpar={() => set({ piloteiro2_id: null })} options={piloteiros} disabled={bloqueado} />
-                )}
-                {campoVisivel("data_piloto2") && (
-                  <CampoData label="Data Piloto 2" value={draft.data_piloto2} onChange={(v) => set({ data_piloto2: v })} path="data_piloto2" />
-                )}
-              </div>
-            </div>
-          )}
-
-          {ver3 && mostra3 && (
-            <div className="space-y-2 border-t border-dashed pt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground">Piloto 3</span>
-                <Button type="button" variant="ghost" size="iconSm" aria-label="Remover piloto 3" onClick={() => remover(3)}>
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {campoVisivel("piloteiro3_id") && (
-                  <FieldSelect label={`${fl("piloteiro")} 3`} value={draft.piloteiro3_id} onChange={(v) => set({ piloteiro3_id: v })} onLimpar={() => set({ piloteiro3_id: null })} options={piloteiros} disabled={bloqueado} />
-                )}
-                {campoVisivel("data_piloto3") && (
-                  <CampoData label="Data Piloto 3" value={draft.data_piloto3} onChange={(v) => set({ data_piloto3: v })} path="data_piloto3" />
-                )}
-              </div>
-            </div>
-          )}
-
-          {((ver2 && !mostra2) || (ver3 && mostra2 && !mostra3)) && (
-            <div className="flex gap-2">
-              {ver2 && !mostra2 && (
-                <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setAbertos((p) => new Set(p).add(2))}>
-                  <Plus className="h-4 w-4 mr-1" /> Adicionar Piloto 2
-                </Button>
-              )}
-              {ver3 && mostra2 && !mostra3 && (
-                <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setAbertos((p) => new Set(p).add(3))}>
-                  <Plus className="h-4 w-4 mr-1" /> Adicionar Piloto 3
-                </Button>
-              )}
-            </div>
-          )}
-
-          {/* Data Desenho Técnico / Data Aprovação vêm DEPOIS dos pilotos (mockup + paridade com o Dev,
-              ModeloInfoSection.tsx:318-339) — não junto do Piloto 1. */}
-          {(campoVisivel("data_desenho_tecnico") || campoVisivel("data_aprovacao")) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-dashed pt-2">
+          {/* Datas de MARCO (fixas, em cima): não são de pessoa e não entram na lista. */}
+          {verMarcos && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {campoVisivel("data_desenho_tecnico") && (
                 <CampoData label="Data Desenho Técnico" value={draft.data_desenho_tecnico} onChange={(v) => set({ data_desenho_tecnico: v })} path="data_desenho_tecnico" />
               )}
               {campoVisivel("data_aprovacao") && (
                 <CampoData label="Data Aprovação" value={draft.data_aprovacao} onChange={(v) => set({ data_aprovacao: v })} path="data_aprovacao" />
               )}
+            </div>
+          )}
+
+          {/* Equipe: lista dinâmica (tipo → colaborador → data só de piloteiro). */}
+          {verEquipe && (
+            <div className={`space-y-2 ${verMarcos ? "border-t border-dashed pt-2" : ""}`}>
+              <div className="text-xs font-medium text-muted-foreground">Equipe</div>
+              {linhas.length === 0 && (
+                <p className="text-xs text-muted-foreground">Ninguém na equipe ainda. Use “Adicionar” para incluir modelista, piloteiro ou outro tipo.</p>
+              )}
+              {linhas.map((l) => {
+                const rotulo = rotulos[l.id] ?? "Nova linha";
+                const comData = temData(l.tipo);
+                return (
+                  <div key={l.id} className="space-y-2 rounded-md border border-dashed p-2" data-colab-path={`colaboradores:${l.id}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">{rotulo}</span>
+                      <Button type="button" variant="ghost" size="iconSm" aria-label={`Remover ${rotulo}`} onClick={() => remover(l.id)}>
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <div className={`grid grid-cols-1 gap-3 ${comData ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                      <div data-colab-path={`colaboradores:${l.id}:tipo`}>
+                        <FieldSelect label="Tipo" value={l.tipo || null} onChange={(v) => mudarTipo(l, v)} options={opcoesTipo} disabled={bloqueado} />
+                      </div>
+                      <div data-colab-path={`colaboradores:${l.id}:colaborador_id`}>
+                        <FieldSelect
+                          label="Colaborador"
+                          value={l.colaborador_id}
+                          onChange={(v) => mudarLinha(l.id, { colaborador_id: v })}
+                          onLimpar={() => mudarLinha(l.id, { colaborador_id: null })}
+                          options={opcoesColaborador(l)}
+                          disabled={bloqueado || !l.tipo}
+                        />
+                      </div>
+                      {comData && (
+                        <CampoData label="Data" value={l.data ?? ""} onChange={(v) => mudarLinha(l.id, { data: v || null })} path={`colaboradores:${l.id}:data`} />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="flex gap-2">
+                <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={adicionar}>
+                  <Plus className="h-4 w-4 mr-1" /> Adicionar à equipe
+                </Button>
+              </div>
             </div>
           )}
         </div>
