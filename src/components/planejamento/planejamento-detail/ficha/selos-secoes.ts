@@ -46,7 +46,7 @@ export function numerarSecoes(
 export const CONDICOES_SECAO_SHEET: Partial<Record<SecaoSheetKey, readonly string[]>> = {
   info: ["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido"],
   colecao: ["linha_definida", "colecao_preenchida"],
-  desenvolvimento: ["modelista_definido", "piloteiro_definido", "data_desenho_tecnico", "data_piloto1", "data_piloto2", "data_piloto3", "data_aprovacao"],
+  desenvolvimento: ["modelista_definido", "piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"],
   cad: ["cad_preenchido"],
   // F3.6 (spec 2026-09-25 §5.3) — a MO mora dentro de "Preço e Custos": as condições dela viram requisito DESTA seção.
   preco: ["preco_venda_preenchido", "servico_aprovado", "servico_mo_decidido", "servico_mo_preenchido"],
