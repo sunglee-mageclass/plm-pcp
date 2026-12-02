@@ -71,10 +71,13 @@ BEGIN
       ('public.fn_colab_bump_modelo()', 'modelo_aviamentos,modelo_etiquetas,modelo_grades,modelo_observacoes,modelo_prova_comentarios,modelo_tecido_oc_links,modelo_tecidos'),
       ('public.fn_colab_bump_modelo_via_tecido()', 'modelo_tecido_variantes')
     ) AS x(f, ts) LOOP
+    -- modelo_colaboradores (20261203100000, equipe dinamica) e filha posterior que usa a MESMA funcao: nao entra na comparacao
+    -- (esta guarda vale para a lista da T5; a tabela nova ja nasce com o idioma 1x por transacao porque o corpo da funcao e o da T5).
     SELECT string_agg(c.relname, ',' ORDER BY c.relname) INTO v
       FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
      WHERE NOT g.tgisinternal AND g.tgfoid = to_regprocedure(r.f) AND g.tgname = 'trg_colab_bump' AND g.tgenabled = 'O'
-       AND (g.tgtype & 1) = 1 AND (g.tgtype & 2) = 0 AND (g.tgtype & 28) = 28 AND c.relnamespace = 'public'::regnamespace;
+       AND (g.tgtype & 1) = 1 AND (g.tgtype & 2) = 0 AND (g.tgtype & 28) = 28 AND c.relnamespace = 'public'::regnamespace
+       AND c.relname <> 'modelo_colaboradores';
     IF v IS DISTINCT FROM r.ts THEN
       RAISE EXCEPTION 'mod5_rev_uma_vez: gatilhos de % = % (esperado %)', r.f, coalesce(v, 'nenhum'), r.ts USING ERRCODE = 'P0001';
     END IF;

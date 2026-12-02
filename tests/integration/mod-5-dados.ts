@@ -17,8 +17,8 @@ export const MOD5_ACL: Record<string, string> = {
 export const MOD5_DEPS: Record<string, string> = {
   "public.fn_colab_touch_rev()": "292f1a1077df1e08fdca7f21eb0d856c",
 };
-/** Tabelas cujo gatilho trg_colab_bump chama cada função (a guarda da ida confere). */
+/** Tabelas cujo gatilho trg_colab_bump chama cada função (a guarda da ida confere). `modelo_colaboradores` entrou na frente "Cronograma & Pilotos" (20261203100000) — editado à mão; o gerador gerar-mod5.mjs (fora do git) precisa da mesma linha se for rodado de novo. */
 export const MOD5_GATILHOS: Record<string, string[]> = {
-  "public.fn_colab_bump_modelo()": ["modelo_aviamentos","modelo_etiquetas","modelo_grades","modelo_observacoes","modelo_prova_comentarios","modelo_tecido_oc_links","modelo_tecidos"],
+  "public.fn_colab_bump_modelo()": ["modelo_aviamentos","modelo_colaboradores","modelo_etiquetas","modelo_grades","modelo_observacoes","modelo_prova_comentarios","modelo_tecido_oc_links","modelo_tecidos"],
   "public.fn_colab_bump_modelo_via_tecido()": ["modelo_tecido_variantes"],
 };
