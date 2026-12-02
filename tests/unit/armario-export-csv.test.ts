@@ -12,9 +12,9 @@ const LINHAS = [
 ];
 
 describe("catálogo do Armário", () => {
-  it("tem as 6 chaves, na ordem, com os rótulos exatos", () => {
+  it("tem as 7 chaves, na ordem (Nome 1ª, SKU 2ª), com os rótulos exatos", () => {
     expect(CAMPOS_ARMARIO.map((c) => [c.key, c.rotulo])).toEqual([
-      ["sku_pai", "SKU"], ["nome_armario", "Nome do Armário"], ["grupo", "Grupo"],
+      ["nome", "Nome"], ["sku_pai", "SKU"], ["nome_armario", "Nome do Armário"], ["grupo", "Grupo"],
       ["categoria", "Categoria"], ["subcategoria1", "Subcategoria 1"], ["subcategoria2", "Subcategoria 2"],
     ]);
     expect([...keysValidasArmario()]).toEqual([...CHAVES_ARMARIO]);
@@ -26,8 +26,11 @@ describe("catálogo do Armário", () => {
 });
 
 describe("colunasEscolhidas / prefDeColunas", () => {
-  it("pref vazio = só o SKU pré-marcado (padrão, decisão do dono)", () => {
-    expect(colunasEscolhidas([])).toEqual(["sku_pai"]);
+  it("pref vazio = Nome + SKU pré-marcados (padrão, decisão do dono)", () => {
+    expect(colunasEscolhidas([])).toEqual(["nome", "sku_pai"]);
+  });
+  it("pref explícito legado só-SKU NÃO passa a incluir Nome", () => {
+    expect(colunasEscolhidas(["sku_pai"])).toEqual(["sku_pai"]);
   });
   it("sai na ordem do catálogo, ignora chave desconhecida", () => {
     expect(colunasEscolhidas(["categoria", "xyz", "sku_pai"])).toEqual(["sku_pai", "categoria"]);
@@ -63,18 +66,19 @@ describe("montarDadosArmario + montarMatriz (o que baixarExport grava no CSV)", 
   it("null (sku_pai/subcategoria) vira string vazia", () => {
     const d = montarDadosArmario(ret, CHAVES_ARMARIO);
     const m = montarMatriz(d.niveis["1"], d.colunas, rotulosArmario());
-    expect(m[2]).toEqual(["", "Verão 26", "Feminino", "Saia", "", "Plissada"]);
-    expect(m[1][5]).toBe("");
+    expect(m[2]).toEqual(["", "", "Verão 26", "Feminino", "Saia", "", "Plissada"]);
+    expect(m[1][6]).toBe("");
   });
 
   it("célula que começa com '=' ganha apóstrofo (CSV injection, vindo do escaparCelula)", () => {
     const d = montarDadosArmario({ nome_armario: "=HYPERLINK(\"x\")", linhas: [{ sku_pai: "+cmd", grupo: "@g", categoria: "-c", subcategoria1: "ok", subcategoria2: null }] }, CHAVES_ARMARIO);
     const m = montarMatriz(d.niveis["1"], d.colunas, rotulosArmario());
-    expect(m[1][0]).toBe("'+cmd");
-    expect(m[1][1]).toBe("'=HYPERLINK(\"x\")");
-    expect(m[1][2]).toBe("'@g");
-    expect(m[1][3]).toBe("'-c");
-    expect(m[1][4]).toBe("ok");
+    expect(m[1][0]).toBe(""); // coluna Nome (linha sem 'nome' no fixture)
+    expect(m[1][1]).toBe("'+cmd");
+    expect(m[1][2]).toBe("'=HYPERLINK(\"x\")");
+    expect(m[1][3]).toBe("'@g");
+    expect(m[1][4]).toBe("'-c");
+    expect(m[1][5]).toBe("ok");
   });
 
   it("armário sem itens = nível 1 vazio; só cabeçalho", () => {
@@ -86,6 +90,19 @@ describe("montarDadosArmario + montarMatriz (o que baixarExport grava no CSV)", 
   it("não muta as linhas do retorno da RPC", () => {
     montarDadosArmario(ret, CHAVES_ARMARIO);
     expect("nome_armario" in LINHAS[0]).toBe(false);
+  });
+
+  it("inclui a coluna nome (produto + cor) na ordem do catálogo", () => {
+    const r = lerRetornoExportarArmario({
+      nome_armario: "A",
+      linhas: [{ nome: "Vestido Kayla Indigo", sku_pai: "VEKAIN38IND" }],
+    });
+    const d = montarDadosArmario(r, ["nome", "sku_pai"]);
+    expect(d.colunas).toEqual(["nome", "sku_pai"]);
+    expect(d.niveis["1"][0].nome).toBe("Vestido Kayla Indigo");
+    const m = montarMatriz(d.niveis["1"], d.colunas, rotulosArmario());
+    expect(m[0]).toEqual(["Nome", "SKU"]);
+    expect(m[1]).toEqual(["Vestido Kayla Indigo", "VEKAIN38IND"]);
   });
 });
 

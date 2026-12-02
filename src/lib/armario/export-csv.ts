@@ -1,6 +1,7 @@
 // F7 Armário — "Baixar CSV" (leitura). Lib PURA (a RPC e o download ficam no `ExportarArmarioDialog`).
 //
-// A RPC `exportar_armario(_armario_id)` devolve `{ nome_armario, linhas: [{sku_pai, grupo, categoria, subcategoria1, subcategoria2}] }`
+// A RPC `exportar_armario(_armario_id)` devolve `{ nome_armario, linhas: [{nome, sku_pai, grupo, categoria, subcategoria1, subcategoria2}] }`
+// (`nome` = nome do produto + cor, regra `cor_no_nome` da loja; pode vir null)
 // (1 objeto por item/cor, na ordem da vitrine). O `nome_armario` vem UMA vez no topo: aqui é replicado em CADA linha.
 // A geração do arquivo reusa `montarMatriz`/`baixarExport` (`@/lib/integracao/export`, 1 nível = `.csv`, com escape de fórmula).
 // ⚠️ `baixarExport` FILTRA as colunas por `keysValidas`: o Armário passa o PRÓPRIO conjunto (`sku_pai`/`nome_armario` não existem
@@ -9,8 +10,9 @@ import { baixarExport, type DadosExport } from "@/lib/integracao/export";
 
 export type CampoArmario = { key: string; rotulo: string };
 
-/** Catálogo das 6 colunas do CSV; a ORDEM daqui é a ordem do arquivo. */
+/** Catálogo das 7 colunas do CSV; a ORDEM daqui é a ordem do arquivo. Nome (produto + cor) é a 1ª; SKU a 2ª. */
 export const CAMPOS_ARMARIO: readonly CampoArmario[] = [
+  { key: "nome", rotulo: "Nome" },
   { key: "sku_pai", rotulo: "SKU" },
   { key: "nome_armario", rotulo: "Nome do Armário" },
   { key: "grupo", rotulo: "Grupo" },
@@ -38,8 +40,8 @@ export const NOME_ABA_ARMARIO: Record<string, string> = { "1": "Armário" };
  *  então "nenhuma" precisa de um valor próprio. Não é chave do catálogo, logo `colunasEscolhidas` a ignora (0 colunas). */
 export const PREF_NENHUMA_COLUNA = "_nenhuma";
 
-/** Colunas pré-marcadas por padrão (quem nunca escolheu): só o SKU (decisão do dono, 24/nov). */
-export const COLUNAS_PADRAO: readonly string[] = ["sku_pai"];
+/** Colunas pré-marcadas por padrão (quem nunca escolheu): Nome + SKU (decisão do dono, 02/dez; antes só SKU). */
+export const COLUNAS_PADRAO: readonly string[] = ["nome", "sku_pai"];
 
 /** Colunas efetivas a partir do pref: `[]` = padrão (só o SKU); senão só as chaves do catálogo, NA ORDEM do catálogo
  *  (chave que saiu do catálogo é ignorada; a marca de "nenhuma" resulta em lista vazia). */

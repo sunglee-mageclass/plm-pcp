@@ -1,7 +1,7 @@
-// F7 Armário — dialog "Baixar CSV": escolhe as COLUNAS DO CSV (as 6 do catálogo; por padrão só o SKU vem marcado) e baixa 1 linha por
+// F7 Armário — dialog "Baixar CSV": escolhe as COLUNAS DO CSV (as 7 do catálogo; por padrão Nome + SKU vêm marcados) e baixa 1 linha por
 // item (cor) do armário, na ordem da vitrine. Export é LEITURA: o botão que abre este dialog aparece mesmo com a tela travada.
 // ⚠️ "Colunas do CSV" ≠ o Select "Colunas" do header da montagem (aquele é o nº de colunas do LAYOUT da vitrine).
-// A seleção persiste por usuário (`useUserPref("export","armario-csv","colunas",[])`; `[]` = nunca escolheu = só o SKU, COLUNAS_PADRAO).
+// A seleção persiste por usuário (`useUserPref("export","armario-csv","colunas",[])`; `[]` = nunca escolheu = Nome + SKU, COLUNAS_PADRAO).
 import { useMemo } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
