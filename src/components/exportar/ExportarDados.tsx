@@ -11,6 +11,9 @@
 // - Ao LER do pref: colunas passam pelas chaves válidas do tipo (chave que saiu do catálogo é ignorada).
 // - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA); o limite da RPC conta ITENS do tipo.
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`).
+// - Produto Relacionado (conjunto): o driver `produto` tem o toggle "Separados / Agrupados" (pref `export/<prefScreen>/agrupar`: ["1"] = agrupado,
+//   [] = separado, default separado). Agrupado = o SERVIDOR colapsa o nível SKU em 1 linha por conjunto e pagina por conjunto (prévia e Baixar
+//   veem o mesmo recorte); a linha de conjunto não tem `_modelo_id`, então não é editável na Visão Geral. Níveis de cor/tamanho não agrupam.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download, Save, SlidersHorizontal } from "lucide-react";
@@ -152,8 +155,11 @@ function ExportarCorpo({
   // Largura por coluna ("<chave>:<px>") e colunas congeladas (chaves) da prévia — por usuário.
   const [larguraPref, setLarguraPref] = useUserPref("export", prefScreen, "largura", []);
   const [congeladasPref, setCongeladasPref] = useUserPref("export", prefScreen, "congeladas", []);
+  // Separados (default) / Agrupados por conjunto: array de 1 elemento ("1" = agrupado; vazio = separado). Só o driver com `suportaAgrupar` o usa.
+  const [agruparPref, setAgruparPref] = useUserPref("export", prefScreen, "agrupar", []);
 
   const recorte = driver.useRecorte();
+  const agrupar = !!recorte.suportaAgrupar && agruparPref[0] === "1";
 
   // Edição inline (só Visão Geral, tipo Produto): linhas tocadas por `_modelo_id` → {campo: valor}; o Salvar (abaixo) grava o Map INTEIRO.
   // Trocar de recorte (coleção/subcoleção) descarta o que foi tocado: nunca editar o produto de um recorte e salvar noutro.
@@ -213,22 +219,22 @@ function ExportarCorpo({
   const conjuntoNiveis = [...niveisSel].sort().join(",");
   useEffect(() => {
     setPagina(0);
-  }, [recorteChave, conjuntoColunas, conjuntoNiveis]);
+  }, [recorteChave, conjuntoColunas, conjuntoNiveis, agrupar]);
   const paginaAtiva = recorte.suportaOffset ? pagina : 0;
 
   // ---- Prévia ----
   const previaQ = useQuery({
-    queryKey: ["exportar-previa", tenantId, ...recorte.chave, colunasSel.join(","), niveisSel.join(","), paginaAtiva],
+    queryKey: ["exportar-previa", tenantId, ...recorte.chave, colunasSel.join(","), niveisSel.join(","), paginaAtiva, agrupar],
     enabled: !!tenantId && pronto && recorte.pronta,
     retry: 1,
     placeholderData: (anterior) => anterior,
-    queryFn: () => recorte.chamarRpc(colunasSel, niveisSel, LIMITE_PREVIA, offsetDaPagina(paginaAtiva, LIMITE_PREVIA)),
+    queryFn: () => recorte.chamarRpc(colunasSel, niveisSel, LIMITE_PREVIA, offsetDaPagina(paginaAtiva, LIMITE_PREVIA), agrupar),
   });
 
   // ---- Baixar ----
   const baixar = useMutation({
     mutationFn: async () => {
-      const dados = await recorte.chamarRpc(colunasSel, niveisSel, null);
+      const dados = await recorte.chamarRpc(colunasSel, niveisSel, null, 0, agrupar);
       baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
         rotulos,
         nomeAba: driver.nomeAba,
@@ -405,6 +411,16 @@ function ExportarCorpo({
           Configurar
         </Button>
         <span className="text-xs text-muted-foreground">{resumoConfig}</span>
+        {recorte.suportaAgrupar && (
+          <div className="flex items-center gap-1" role="group" aria-label="Conjuntos" title="Agrupados: 1 linha por conjunto no nível SKU (as linhas de cor e tamanho não agrupam).">
+            <Button type="button" size="sm" variant={agrupar ? "outline" : "default"} aria-pressed={!agrupar} onClick={() => setAgruparPref([])}>
+              Separados
+            </Button>
+            <Button type="button" size="sm" variant={agrupar ? "default" : "outline"} aria-pressed={agrupar} onClick={() => setAgruparPref(["1"])}>
+              Agrupados
+            </Button>
+          </div>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {modo === "visao-geral" && tipo === "produto" && sujas.size > 0 && (
             <>
@@ -451,7 +467,7 @@ function ExportarCorpo({
         ) : (
           <>
             <p className="text-xs text-muted-foreground">
-              Mostrando {itensMostrados} {itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
+              Mostrando {itensMostrados} {agrupar ? (itensMostrados === 1 ? "conjunto ou produto" : "conjuntos e produtos") : itensMostrados === 1 ? driver.item.um : driver.item.varios} de {previa.total} · linhas do nível “{nomeMenorNivel}”
               {niveisSel.length > 1 ? " (o arquivo traz também os outros níveis marcados)" : ""}
               {modo === "visao-geral" && tipo === "produto" ? " · Os campos com caixa são editáveis; “Salvar” grava as alterações." : ""}
             </p>
@@ -471,6 +487,12 @@ function ExportarCorpo({
                 <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
                 <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
               </div>
+            )}
+            {agrupar && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status" data-testid="aviso-agrupado">
+                Agrupados: no nível “SKU”, os produtos de um mesmo conjunto saem numa linha só (“Conjunto: A + B”, REF do primeiro, preço do conjunto; o resto fica vazio)
+                {modo === "visao-geral" ? " e essa linha não é editável" : ""}. {niveisSel.includes("1") ? "" : "O nível “SKU” não está marcado, então nada é agrupado. "}As linhas de cor não agrupam.
+              </p>
             )}
             {avisoMisturaServico && (
               <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status">

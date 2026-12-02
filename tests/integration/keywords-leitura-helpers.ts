@@ -15,6 +15,10 @@ export const KW2_CORE_DEPOIS = "cb54180591ac8be4ae6657d42aa79193"; // _exportar_
 // `_relatorio_dim_sql` (eixo modelista da filha). Sai ANTES do KW2_DOWN (que so aceita o core "depois" das keywords).
 export const EQUIPE_LEITURA_DOWN = "supabase/rollback/20261219120000_relatorio_export_colaboradores_down.sql";
 export const EQUIPE_LEITURA_CORE_DEPOIS = "63a08c7b0091cf4fba5feee7901abdee"; // _exportar_produtos_core com data_piloto da filha
+// Agrupar por conjunto + coluna "Preco do conjunto" (20261219160000, frente preco compartilhado do conjunto T4): redefine `_exportar_produtos_core` (agora 8 args)
+// e `exportar_produtos` (agora 7 args) POR CIMA da coluna Versao. Sai ANTES da Versao na cadeia LIFO (o _down devolve 7/6 args com o texto 9184788f).
+export const CONJUNTO_EXPORT_DOWN = "supabase/rollback/20261219160000_exportar_agrupar_conjunto_down.sql";
+export const CONJUNTO_EXPORT_CORE_DEPOIS = "8fc2d7afbef22cd61937c945b1546c75"; // _exportar_produtos_core (8 args) com agrupar + preco_conjunto
 // Coluna Versao (20261219130000): redefine `_exportar_produtos_core` (WHEN 'versao') POR CIMA da Equipe T4.
 // Sai ANTES da Equipe na cadeia LIFO (que so aceita o core "depois" das keywords, apos tirar a Versao).
 export const VERSAO_DOWN = "supabase/rollback/20261219130000_export_coluna_versao_down.sql";
@@ -23,6 +27,7 @@ const R8A_RETRATO_DEPOIS = "2635e1833654111858a301f7ef06ccf1"; // _integracao_re
 
 const SIG_RETRATO = "public._integracao_retrato_core(uuid,text[],jsonb)";
 const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
+const SIG_CORE8 = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)";
 
 async function md5De(c: Client, sig: string): Promise<string | null> {
   return (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0].m as string | null;
@@ -45,8 +50,18 @@ export async function voltaEquipeLeituraSePreciso(c: Client): Promise<void> {
   await c.query("SELECT set_config('lock_timeout', $1, true)", [lt]);
 }
 
+/** LIFO: tira o agrupar-por-conjunto do Export (core 8 args / wrapper 7 args -> 7/6 args) se estiver vivo; idempotente, so na copia local. */
+export async function voltaConjuntoExportSePreciso(c: Client): Promise<void> {
+  if ((await md5De(c, SIG_CORE8)) !== CONJUNTO_EXPORT_CORE_DEPOIS) return;
+  exigeBancoLocal();
+  const lt = (await c.query("SELECT current_setting('lock_timeout') AS v")).rows[0].v as string;
+  await aplicarArquivo(c, CONJUNTO_EXPORT_DOWN);
+  await c.query("SELECT set_config('lock_timeout', $1, true)", [lt]);
+}
+
 /** LIFO: tira a coluna Versao do Export (leitura) se estiver viva; idempotente, so na copia local. */
 export async function voltaVersaoLeituraSePreciso(c: Client): Promise<void> {
+  await voltaConjuntoExportSePreciso(c); // o agrupar-por-conjunto (por cima da Versao) sai antes
   if ((await md5De(c, SIG_CORE)) !== VERSAO_CORE_DEPOIS) return;
   exigeBancoLocal();
   const lt = (await c.query("SELECT current_setting('lock_timeout') AS v")).rows[0].v as string;

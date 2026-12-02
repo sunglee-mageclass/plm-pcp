@@ -129,13 +129,13 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — meta por linha (nível 1
     });
   });
 
-  it("segurança: _core 7 args nao executavel por anon/authenticated; wrapper nao por anon; sem sobrecarga velha", async () => {
+  it("segurança: _core 8 args (7 + _agrupar_conjunto) nao executavel por anon/authenticated; wrapper nao por anon; sem sobrecarga velha", async () => {
     await withTx(async (c) => {
       const s = await um<{ a: boolean; b: boolean; w_anon: boolean; w_auth: boolean; n_w: number; n_c: number }>(c, `
-        select has_function_privilege('anon', 'public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', 'EXECUTE') as a,
-               has_function_privilege('authenticated', 'public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', 'EXECUTE') as b,
-               has_function_privilege('anon', 'public.exportar_produtos(text,text,text[],text[],integer,integer)', 'EXECUTE') as w_anon,
-               has_function_privilege('authenticated', 'public.exportar_produtos(text,text,text[],text[],integer,integer)', 'EXECUTE') as w_auth,
+        select has_function_privilege('anon', 'public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)', 'EXECUTE') as a,
+               has_function_privilege('authenticated', 'public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)', 'EXECUTE') as b,
+               has_function_privilege('anon', 'public.exportar_produtos(text,text,text[],text[],integer,integer,boolean)', 'EXECUTE') as w_anon,
+               has_function_privilege('authenticated', 'public.exportar_produtos(text,text,text[],text[],integer,integer,boolean)', 'EXECUTE') as w_auth,
                (select count(*)::int from pg_proc where proname = 'exportar_produtos') as n_w,
                (select count(*)::int from pg_proc where proname = '_exportar_produtos_core') as n_c`);
       expect(s.a).toBe(false);

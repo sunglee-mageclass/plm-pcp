@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { hasDb, withTx, comoUsuario, semUsuario, um } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { LOCAL, ROOT, T, U, comoUsuarioCom } from "./integracao-helpers";
+import { voltaConjuntoExportSePreciso } from "./keywords-leitura-helpers";
 
 const MIG_BASE = "supabase/migrations/20261122100000_exportar_dados.sql";
 const MIG = "supabase/migrations/20261201130000_exportar_dados_permissao.sql";
@@ -21,17 +22,17 @@ const DOWN_FLUXO = "supabase/rollback/20261213100000_exportar_produto_fluxo_down
 const DOWN = "supabase/rollback/20261201130000_exportar_dados_permissao_down.sql";
 const MIG_META = "supabase/migrations/20261215100000_exportar_linha_meta.sql"; // _offset + chaves reservadas (muda as assinaturas: _core 7 args, wrapper 6)
 const DOWN_META = "supabase/rollback/20261215100000_exportar_linha_meta_down.sql";
-const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer,integer)";
+const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer,integer,boolean)"; // 7 args desde o agrupar-por-conjunto (20261219160000)
 const SIG_SUB = "public.exportar_subcolecoes(text)";
-const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
-const MD5_CORE = "9184788f33a17e15c6e97d69476f56a2"; // _core FINAL (coluna Versao 20261219130000: WHEN 'versao'; antes: 63a08c7b0091cf4fba5feee7901abdee [Equipe dinamica T4 20261219120000: data_piloto da filha modelo_colaboradores; antes: cb54180591ac8be4ae6657d42aa79193 [keywords por produto 20261217110000: efetivas + _keywords_proprio; antes: b91b4316... [shooting por cor 20261216170000]; antes: 590fdd4ccba666996578105747ec7892 [tecido+shooting 20261216130000]; antes: 69f6ccd0227ccf1529d86db3b9b43307; fluxo + servico-linha + grade-colunas 20261216100000 + grade-total-sku 20261216120000 aplicados DEPOIS da permissao; antes da grade-total-sku: 6c6a402ff4e924388d1cc5c81ad8237f; antes da grade: 11bdb6b4b9e222a6a4bcbe43049e2366; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)
+const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)"; // 8 args desde o agrupar-por-conjunto
+const MD5_CORE = "8fc2d7afbef22cd61937c945b1546c75"; // _core FINAL (agrupar por conjunto + preco_conjunto 20261219160000, 8 args; antes: 9184788f33a17e15c6e97d69476f56a2 [coluna Versao 20261219130000: WHEN 'versao'; antes: 63a08c7b0091cf4fba5feee7901abdee [Equipe dinamica T4 20261219120000: data_piloto da filha modelo_colaboradores; antes: cb54180591ac8be4ae6657d42aa79193 [keywords por produto 20261217110000: efetivas + _keywords_proprio; antes: b91b4316... [shooting por cor 20261216170000]; antes: 590fdd4ccba666996578105747ec7892 [tecido+shooting 20261216130000]; antes: 69f6ccd0227ccf1529d86db3b9b43307; fluxo + servico-linha + grade-colunas 20261216100000 + grade-total-sku 20261216120000 aplicados DEPOIS da permissao; antes da grade-total-sku: 6c6a402ff4e924388d1cc5c81ad8237f; antes da grade: 11bdb6b4b9e222a6a4bcbe43049e2366; a guarda da permissao exige 36501a76de5616cda4a3aa59a0d71a5a)]
 // assinaturas/md5 de ANTES da frente "editavel" (20261215100000): a cadeia LIFO do teste do inverso passa por elas
 const SIG_EXP5 = "public.exportar_produtos(text,text,text[],text[],integer)";
 const SIG_CORE6 = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer)";
 const MD5_CORE6 = "c83f99a920231d38bb491520cd5dceb3";
 const MD5_EXP5_DEPOIS = "c3bbc11117ac9366dc11923d1f79e390";
 const MD5_ANTES = { exp: "1fa3443f73c47729224efb78c4adb1ae", sub: "b3559f1ab77995640ee278eb4bd8cf1a" } as const;
-const MD5_DEPOIS = { exp: "1d19d51f9c9ea2d2b45b916b4cb4b89b", sub: "d45677cb21a5ee47b01b3b82065e193a" } as const;
+const MD5_DEPOIS = { exp: "09314059863594e7b9019aee5909baa6" /* wrapper 7 args do agrupar-por-conjunto; antes (6 args): 1d19d51f9c9ea2d2b45b916b4cb4b89b */, sub: "d45677cb21a5ee47b01b3b82065e193a" } as const;
 
 // usuarios de teste (criados na txn)
 const COMUM = "e0000000-0000-4000-8000-0000000000a1"; // usuario comum SEM exportar_dados
@@ -400,6 +401,7 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados - permissao propria `exportar_
       await viva(c);
       const down = readFileSync(`${ROOT}${DOWN}`, "utf8");
       expect(down).toMatch(/_integracao_exige\(false\)/);
+      await voltaConjuntoExportSePreciso(c); // LIFO: o agrupar-por-conjunto (20261219160000, por cima da Versao) sai antes de tudo (volta _core 7 args e wrapper 6)
       await aplicarArquivo(c, DOWN_META); // LIFO: a frente "editavel" sai primeiro (volta _core 6 args e wrapper 5 args)
       await aplicarArquivo(c, DOWN);
       await c.query("SET LOCAL lock_timeout = '3s'");

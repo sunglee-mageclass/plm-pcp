@@ -244,8 +244,8 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — grade como colunas (nív
     });
     await withTx(async (c) => {
       const r = await um<{ a: boolean; u: boolean }>(c,
-        `select has_function_privilege('anon','public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)','EXECUTE') as a,
-                has_function_privilege('authenticated','public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)','EXECUTE') as u`);
+        `select has_function_privilege('anon','public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)','EXECUTE') as a,
+                has_function_privilege('authenticated','public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)','EXECUTE') as u`);
       expect(r.a).toBe(false);
       expect(r.u).toBe(false);
     });

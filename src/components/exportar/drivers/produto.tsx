@@ -43,6 +43,7 @@ async function chamarExportar(
   niveis: string[],
   limite: number | null,
   offset = 0,
+  agrupar = false,
 ): Promise<RespostaExport> {
   const { data, error } = await supabase.rpc("exportar_produtos" as any, {
     _colecao: colecao,
@@ -51,6 +52,9 @@ async function chamarExportar(
     _niveis: niveis,
     _limite: limite,
     _offset: offset,
+    // Produto Relacionado: true = 1 linha por conjunto no nível SKU (o servidor agrupa e pagina por conjunto). Só vai quando LIGADO:
+    // o default (separados) chama a RPC exatamente como antes (o banco antigo não conhece o argumento).
+    ...(agrupar ? { _agrupar: true } : {}),
   });
   if (error) throw error;
   const d = (data ?? {}) as Partial<RespostaExport>;
@@ -160,8 +164,9 @@ function useRecorteProduto(): RecorteAtivo {
     chave: [todasColecoes ? "__todas_colecoes__" : colecao, subcolecao],
     avisoSemRecorte: "Escolha uma coleção (ou “Todas as coleções”) para ver a prévia.",
     avisoDependenciaErro: subsQ.isError ? "Carregue as subcoleções para ver a prévia." : null,
-    chamarRpc: (campos, niveis, limite, offset) => chamarExportar(colecaoRpc, subcolecao, campos, niveis, limite, offset),
+    chamarRpc: (campos, niveis, limite, offset, agrupar) => chamarExportar(colecaoRpc, subcolecao, campos, niveis, limite, offset, agrupar),
     suportaOffset: true,
+    suportaAgrupar: true,
     nomeBaseArquivo: () => nomeBaseArquivo("produto", { colecao: colecaoRpc, subcolecao }),
   };
 }

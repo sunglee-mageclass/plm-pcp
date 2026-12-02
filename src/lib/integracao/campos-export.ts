@@ -19,6 +19,9 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "preco_atacado", rotulo: "Preço de atacado", soVariante: false, grupo: "Preço" },
   { key: "preco_anterior", rotulo: "Preço anterior", soVariante: false, grupo: "Preço" },
   { key: "preco_custo", rotulo: "Preço de custo", soVariante: false, grupo: "Preço" },
+  // Produto Relacionado: preço EFETIVO do conjunto (soma viva ou valor fixo), repetido em cada membro; vazio nos avulsos. Opcional (default desmarcada), só leitura.
+  // O Export NÃO mascara preço de venda (gap D1 A aceito: o preço já é legível pela API); esta coluna segue a mesma regra.
+  { key: "preco_conjunto", rotulo: "Preço do conjunto", soVariante: false, grupo: "Preço" },
   // cor / tamanho (bloco de variante da tela: sem grupo)
   { key: "cor_base", rotulo: "Cor base", soVariante: true },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },

@@ -520,7 +520,7 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos — shooting por cor (leitur
   it("a funcao viva nao le mais modelos.data_shooting nem fotografado_variantes (Task 4 pode dropar a coluna)", async () => {
     await withTx(async (c) => {
       const d = await um<{ d: string }>(c,
-        `select pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure) as d`);
+        `select pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)'::regprocedure) as d`);
       expect(d.d).not.toContain("data_shooting");
       expect(d.d).not.toContain("fotografado_variantes");
       expect(d.d).toContain("shooting_variantes");

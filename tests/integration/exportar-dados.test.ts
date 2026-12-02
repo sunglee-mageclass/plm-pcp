@@ -13,9 +13,9 @@ const MIG = "supabase/migrations/20261122100000_exportar_dados.sql";
 const MIG_PERM = "supabase/migrations/20261201130000_exportar_dados_permissao.sql"; // portao proprio `exportar_dados` (substitui o da Integracao)
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
 const COL = "QA-EXP";
-const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer,integer)";
+const SIG_EXP = "public.exportar_produtos(text,text,text[],text[],integer,integer,boolean)"; // 7 args desde a Task 4 do conjunto (20261219160000)
 const SIG_SUB = "public.exportar_subcolecoes(text)";
-const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)";
+const SIG_CORE = "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)"; // 8 args desde a Task 4 do conjunto
 
 type Linha = Record<string, any>;
 type Ret = { colunas: string[]; total: number; niveis: Record<string, Linha[]> };

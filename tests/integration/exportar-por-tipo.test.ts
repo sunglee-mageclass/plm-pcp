@@ -16,7 +16,7 @@ const PORTAO = "supabase/migrations/20261201130000_exportar_dados_permissao.sql"
 const MIG_BASE = "supabase/migrations/20261122100000_exportar_dados.sql";
 const MIG_SERV = "supabase/migrations/20261214100000_exportar_servico_linhas.sql";
 const MIG_FLUXO = "supabase/migrations/20261213100000_exportar_produto_fluxo.sql";
-const MD5_CORE_PRODUTO = "9184788f33a17e15c6e97d69476f56a2"; // _core do produto no estado FINAL (coluna Versao 20261219130000: WHEN 'versao' + 'versao' no v_catalogo; antes: 63a08c7b0091cf4fba5feee7901abdee [Equipe dinamica T4 20261219120000: data_piloto da filha modelo_colaboradores; antes: cb54180591ac8be4ae6657d42aa79193 [keywords por produto 20261217110000: efetivas + _keywords_proprio; antes: b91b4316... [shooting por cor 20261216170000]; antes: 590fdd4ccba666996578105747ec7892 [tecido+shooting 20261216130000]; antes: 69f6ccd0227ccf1529d86db3b9b43307; fluxo + servico-linha + grade-colunas 20261216100000 + grade-total-sku 20261216120000 aplicados; antes da grade-total-sku: 6c6a402ff4e924388d1cc5c81ad8237f; antes da grade: 11bdb6b4b9e222a6a4bcbe43049e2366)
+const MD5_CORE_PRODUTO = "8fc2d7afbef22cd61937c945b1546c75"; // _core do produto (8 args) no estado FINAL (agrupar por conjunto + preco_conjunto 20261219160000; antes: 9184788f33a17e15c6e97d69476f56a2 [coluna Versao 20261219130000: WHEN 'versao' + 'versao' no v_catalogo; antes: 63a08c7b0091cf4fba5feee7901abdee [Equipe dinamica T4 20261219120000: data_piloto da filha modelo_colaboradores; antes: cb54180591ac8be4ae6657d42aa79193 [keywords por produto 20261217110000: efetivas + _keywords_proprio; antes: b91b4316... [shooting por cor 20261216170000]; antes: 590fdd4ccba666996578105747ec7892 [tecido+shooting 20261216130000]; antes: 69f6ccd0227ccf1529d86db3b9b43307; fluxo + servico-linha + grade-colunas 20261216100000 + grade-total-sku 20261216120000 aplicados; antes da grade-total-sku: 6c6a402ff4e924388d1cc5c81ad8237f; antes da grade: 11bdb6b4b9e222a6a4bcbe43049e2366)]
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
 const COMUM = "e0000000-0000-4000-8000-0000000000f1"; // usuario comum SEM exportar_dados
 const COM_PERM = "e0000000-0000-4000-8000-0000000000f2"; // usuario comum COM exportar_dados (ver)
@@ -38,18 +38,18 @@ type Ret = { colunas: string[]; total: number; niveis: Record<string, Linha[]> }
 /** Funcoes vivas NESTA txn: portao + as 6 novas (se a copia ainda nao tem, a ida roda dentro da txn; idempotente). */
 async function viva(c: Client): Promise<void> {
   try {
-    if ((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public.exportar_produtos(text,text,text[],text[],integer,integer)') IS NOT NULL AS ok`)).ok === false) {
+    if ((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public.exportar_produtos(text,text,text[],text[],integer,integer,boolean)') IS NOT NULL AS ok`)).ok === false) {
       await aplicarArquivo(c, MIG_BASE);
     }
     if ((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public._exportar_exige()') IS NOT NULL AS ok`)).ok === false) {
       await aplicarArquivo(c, PORTAO);
     }
     // a frente de fluxo (20261213100000) vem DEPOIS da permissao (a guarda dela exige o _core de ANTES); idempotente pelo marcador
-    if ((await um<{ ok: boolean }>(c, `SELECT position('campos de FLUXO' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
+    if ((await um<{ ok: boolean }>(c, `SELECT position('campos de FLUXO' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)'::regprocedure)) > 0 AS ok`)).ok === false) {
       await aplicarArquivo(c, MIG_FLUXO);
     }
     // a frente de servico-linha (20261214100000) vem DEPOIS do fluxo; idempotente pelo marcador do v_catalogo
-    if ((await um<{ ok: boolean }>(c, `SELECT position('1 linha por servico' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure)) > 0 AS ok`)).ok === false) {
+    if ((await um<{ ok: boolean }>(c, `SELECT position('1 linha por servico' IN pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)'::regprocedure)) > 0 AS ok`)).ok === false) {
       await aplicarArquivo(c, MIG_SERV);
     }
     await aplicarArquivo(c, MIG);
@@ -480,7 +480,7 @@ describe.skipIf(!RODA)("exportar por tipo — banco (tecido / aviamento / insumo
       );
       expect(depois.rows).toEqual(antes.rows);
       // o molde do produto segue intocado POR ESTA migration (o antes/depois acima ja o cobre) e e o da frente de fluxo (63dd6091)
-      const m = await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure)) AS m`);
+      const m = await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)'::regprocedure)) AS m`);
       expect(m.m).toBe(MD5_CORE_PRODUTO);
       const seis = await um<{ n: number }>(c,
         `SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace
@@ -498,9 +498,9 @@ describe.skipIf(!RODA)("exportar por tipo — banco (tecido / aviamento / insumo
            AND proname IN ('exportar_tecidos','exportar_aviamentos','exportar_insumos','_exportar_tecidos_core','_exportar_aviamentos_core','_exportar_insumos_core')`);
       expect(r.n).toBe(0);
       // o export de produto e o portao seguem vivos
-      expect((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public.exportar_produtos(text,text,text[],text[],integer,integer)') IS NOT NULL AS ok`)).ok).toBe(true);
+      expect((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public.exportar_produtos(text,text,text[],text[],integer,integer,boolean)') IS NOT NULL AS ok`)).ok).toBe(true);
       expect((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public._exportar_exige()') IS NOT NULL AS ok`)).ok).toBe(true);
-      expect((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)') IS NOT NULL AS ok`)).ok).toBe(true);
+      expect((await um<{ ok: boolean }>(c, `SELECT to_regprocedure('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer,boolean)') IS NOT NULL AS ok`)).ok).toBe(true);
     });
   });
 });

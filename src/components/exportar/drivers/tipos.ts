@@ -88,10 +88,13 @@ export type RecorteAtivo = {
   avisoSemRecorte: string;
   /** Se uma lista dependente do recorte falhou: texto no lugar da prévia (senão null). */
   avisoDependenciaErro: string | null;
-  /** Chama a RPC do tipo. `limite` conta ITENS do tipo (produtos/tecidos…), `null` = sem limite (Baixar). `offset` (itens a pular, default 0) só vale em driver com `suportaOffset`; os demais o ignoram. */
-  chamarRpc: (campos: string[], niveis: string[], limite: number | null, offset?: number) => Promise<RespostaExport>;
+  /** Chama a RPC do tipo. `limite` conta ITENS do tipo (produtos/tecidos…), `null` = sem limite (Baixar). `offset` (itens a pular, default 0) só vale em driver com `suportaOffset`; os demais o ignoram.
+   *  `agrupar` (só driver com `suportaAgrupar`): true = nível SKU com 1 linha por conjunto (o servidor agrupa e pagina por conjunto); os demais o ignoram. */
+  chamarRpc: (campos: string[], niveis: string[], limite: number | null, offset?: number, agrupar?: boolean) => Promise<RespostaExport>;
   /** A RPC do tipo aceita `_offset`? (hoje só o produto). Sem isso a prévia NÃO mostra a navegação de páginas. Default false. */
   suportaOffset?: boolean;
+  /** A RPC do tipo aceita agrupar por conjunto (Produto Relacionado)? (hoje só o produto). Sem isso a tela NÃO mostra o toggle Separados/Agrupados. Default false. */
+  suportaAgrupar?: boolean;
   /** Nome-base do arquivo a baixar (sem extensão). */
   nomeBaseArquivo: () => string;
 };

@@ -39,7 +39,7 @@ describe("catálogo do produto agrupado", () => {
     ]);
     const keys = grupos.flatMap((g) => g.campos.map((k) => k.key));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(50); // +shooting_status (grupo "Shooting") +versao (grupo "Identidade", não-variante)
+    expect(keys).toHaveLength(51); // +shooting_status (grupo "Shooting") +versao (grupo "Identidade", não-variante) +preco_conjunto (grupo "Preço")
   });
   it("campos-chave nos grupos certos (servicos_total no resumo)", () => {
     const de = (k: string) => grupos.find((g) => g.campos.some((x) => x.key === k))?.grupo;

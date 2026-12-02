@@ -81,6 +81,7 @@ const ENTRADAS: readonly EditavelExport[] = [
   ro("origem", "derivado"),
   ro("versao", "derivado"),
   ro("preco_custo", "derivado"),
+  ro("preco_conjunto", "derivado"),
   ro("grupo", "derivado"),
   ro("categoria_tecido", "derivado"),
   ro("tecido", "derivado"),
