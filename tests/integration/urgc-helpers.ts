@@ -27,6 +27,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { reformaPtViva } from "./peca-teste-tipo-helpers";
+import { EQUIPE_KANBAN_CORE, EQUIPE_KANBAN_MD5, voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -191,6 +192,7 @@ export async function aplicaUrgc(c: Client, ate?: UrgcId): Promise<void> {
 export async function voltaUrgc(c: Client): Promise<void> {
   exigeBancoLocal();
   if (SUCESSORA) await SUCESSORA.voltaSePreciso(c); // LIFO: a R11 (por cima) sai antes
+  await voltaEquipeKanbanSePreciso(c); // LIFO: a Equipe dinâmica T3 (por cima da R9c) sai antes
   for (const { id, b } of [...URGC_MIGS].reverse()) {
     if (await urgcViva(c, id)) await aplicarArquivo(c, b.down);
   }
@@ -200,6 +202,7 @@ export async function voltaUrgc(c: Client): Promise<void> {
 /** LIFO: quem volta (ou reaplica) o plan-b ou qualquer release anterior dentro da txn tira esta frente antes. */
 export async function voltaUrgcSePreciso(c: Client): Promise<void> {
   if (SUCESSORA) await SUCESSORA.voltaSePreciso(c); // LIFO: a R11 (por cima desta frente) sai antes, mesmo com esta frente fora
+  await voltaEquipeKanbanSePreciso(c); // LIFO: a Equipe dinâmica T3 (por cima da R9c) sai antes
   let viva = false;
   for (const { id } of URGC_MIGS) if (await urgcViva(c, id)) viva = true;
   if (!viva) return;
@@ -287,5 +290,7 @@ export function md5UrgcSucessor(sig: string, pinado?: string): string[] {
     const ultimo = out.length ? out[out.length - 1] : undefined;
     for (const m of SUCESSORA.md5Sucessor(k, ultimo)) if (!out.includes(m)) out.push(m);
   }
+  // Equipe dinâmica T3 (20261203120000): redefine o `_avaliar_condicoes_kanban_core` por cima da R9c (o antes dela = o depois da R9c)
+  if (k === EQUIPE_KANBAN_CORE && out.includes(EQUIPE_KANBAN_MD5.antes) && !out.includes(EQUIPE_KANBAN_MD5.depois)) out.push(EQUIPE_KANBAN_MD5.depois);
   return out;
 }

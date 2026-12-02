@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicaUrgc, urgcViva, md5UrgcSucessor, URGC_BLOCOS } from "./urgc-helpers";
 import { aplicaReforma } from "./peca-teste-tipo-helpers";
+import { EQUIPE_KANBAN_MD5 } from "./equipe-kanban-helpers";
 import { dropUrgdSePreciso } from "./urgd-helpers";
 import { aplicarArquivo, semTransacao } from "./mig-txn";
 import { MOD_MD5 } from "./mod-3-dados";
@@ -270,8 +271,8 @@ describe("urg R9c — contrato do gerador e catálogo", () => {
     expect(BLOCO!.URGC_NOVAS ?? {}).toEqual({});
     // o predicado ÚNICO da 193000 é dependência FIXADA (não reimplementado)
     expect(BLOCO!.URGC_DEPS?.[HELPER]).toBe(BLOCO_B!.URGC_NOVAS![HELPER]);
-    // cadeia de sucessores: pino antigo (394578c1) aceita o depois da r9c
-    expect(md5UrgcSucessor(CORE, ANTES)).toEqual([ANTES, BLOCO!.URGC_MD5[CORE].depois]);
+    // cadeia de sucessores: pino antigo (394578c1) aceita o depois da r9c e, no FIM, o da Equipe dinâmica T3 (20261203120000, por cima)
+    expect(md5UrgcSucessor(CORE, ANTES)).toEqual([ANTES, BLOCO!.URGC_MD5[CORE].depois, EQUIPE_KANBAN_MD5.depois]);
   });
 
   it("catálogo TS: 'Peça teste aprovada', Planejamento, sem seção/requer, fora do REVENDA_COND_NA, logo depois de servico_mo_preenchido", () => {

@@ -14,12 +14,14 @@ import { statusParaGate, type Derivacao } from "../../src/lib/kanban-auto";
 const LOCAL = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
 const HOJE = "2026-09-01";
-const CAMPOS_COND = [
-  "data_desenho_tecnico",
-  "data_piloto1",
-  "data_piloto2",
-  "data_aprovacao",
-] as const;
+// condição do kanban -> coluna de `modelos` que a satisfaz (a equipe saiu do kanban por data: data_piloto1/2 deram lugar a 2 condições
+// de coluna simples — Data de Lançamento e Coleção — só para dar etapas distintas ao board sintético)
+const CAMPOS_COND: Record<string, string> = {
+  data_desenho_tecnico: "data_desenho_tecnico",
+  data_lancamento_preenchida: "data_lancamento",
+  colecao_preenchida: "colecao",
+  data_aprovacao: "data_aprovacao",
+};
 
 // [leves L3 fix round 1] a 20261027140000 (reprovado no PLANEJAMENTO, P-213 A) redefine as 3 por cima desta — aceita o texto
 // da R14 OU o da L3 (a L3 só ACRESCENTA a regra do Planejamento; o resto é o da R14).
@@ -136,7 +138,7 @@ async function cardFixado(
   extra: Record<string, unknown> = {},
 ): Promise<string> {
   const campos: Record<string, unknown> = { ...extra };
-  for (const k of CAMPOS_COND) if (cond[k]) campos[k] = HOJE;
+  for (const [k, col] of Object.entries(CAMPOS_COND)) if (cond[k]) campos[col] = HOJE;
   const M = await comoSistema(c, () => novoModelo(c, campos));
   await comoSistema(c, () =>
     c.query(`UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1`, [M, status]),
@@ -255,7 +257,7 @@ describe.skipIf(!LOCAL)(
         await c.query("SET LOCAL lock_timeout = '3s'");
         await comoUsuario(c);
         await configurarBoard(c);
-        const tudoAteC = { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true };
+        const tudoAteC = { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true };
         const R = await cardFixado(c, tudoAteC, "reprovado");
         const S = await cardFixado(c, tudoAteC, "stand_by");
         await chave(c, true);
@@ -294,19 +296,19 @@ describe.skipIf(!LOCAL)(
           c,
           {
             data_desenho_tecnico: true,
-            data_piloto1: true,
-            data_piloto2: true,
+            data_lancamento_preenchida: true,
+            colecao_preenchida: true,
             data_aprovacao: true,
           },
           "entrada",
         );
         const B = await cardFixado(
           c,
-          { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true },
+          { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true },
           "entrada",
         );
         await setar(c, A, { status_desenvolvimento: "reprovado" });
-        await setar(c, B, { status_desenvolvimento: "reprovado", data_piloto2: null });
+        await setar(c, B, { status_desenvolvimento: "reprovado", colecao: null });
         expect((await lerModelo(c, A)).ref ?? "").toBe("");
         expect((await lerModelo(c, B)).ref ?? "").toBe("");
         await imediato(c);
@@ -353,7 +355,7 @@ describe.skipIf(!LOCAL)(
         await c.query("SET LOCAL lock_timeout = '3s'");
         await comoUsuario(c);
         await configurarBoard(c);
-        const tudoAteC = { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true };
+        const tudoAteC = { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true };
         const R = await cardFixado(c, tudoAteC, "reprovado");
         const S = await cardFixado(c, tudoAteC, "stand_by");
         const p = await um<{
@@ -402,11 +404,11 @@ async function derivacao(c: Client, M: string): Promise<Derivacao> {
 }
 const TUDO = {
   data_desenho_tecnico: true,
-  data_piloto1: true,
-  data_piloto2: true,
+  data_lancamento_preenchida: true,
+  colecao_preenchida: true,
   data_aprovacao: true,
 };
-const ATE_C = { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true };
+const ATE_C = { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true };
 
 describe.skipIf(!LOCAL)("R14 kanban #7 — bordas (fix round 1, B4)", () => {
   it("board SEM 'reprovado' (status órfão): sem posição até o motor tirar o card; a prévia já lista a REF; aplicado, sai do reprovado e revela", async () => {
@@ -499,7 +501,7 @@ describe.skipIf(!LOCAL)("R14 kanban #7 — bordas (fix round 1, B4)", () => {
       await chave(c, true);
       const M = await cardFixado(c, ATE_C, "entrada");
       expect(await gate(c, M, "pausa")).toBe("etapa_c");
-      await setar(c, M, { status_desenvolvimento: "pausa", data_piloto2: null });
+      await setar(c, M, { status_desenvolvimento: "pausa", colecao: null });
       let m = await lerModelo(c, M);
       expect(m.status).toBe("pausa");
       expect(m.ref).toBe(m.ref_auto); // decisão 10 intacta para manuais ≠ reprovado (limitação conhecida)

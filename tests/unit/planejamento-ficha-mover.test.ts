@@ -6,7 +6,7 @@ import { opcoesMoverAuto, planoMoverEtapa, proximaEtapa } from "@/components/pla
 // F2 (notaMoverPara). O servidor (kanban_mover) é quem decide; isto é só a dica no menu.
 const cfg = (over: Partial<KanbanAutoConfig> = {}): KanbanAutoConfig => ({
   kanban_automatico: true, status_kanban: null,
-  kanban_requisitos: { em_pilotagem: ["data_piloto1"], aprovado: ["data_aprovacao"] },
+  kanban_requisitos: { em_pilotagem: ["data_lancamento_preenchida"], aprovado: ["data_aprovacao"] },
   kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [], revenda_kanban_requisitos: {}, ...over,
 });
 const m = (status: string, origem = "interno"): ModeloKanban => ({ origem, status_desenvolvimento: status, ordem_criacao_enviada: true, lancado: false });
@@ -48,11 +48,11 @@ describe("planoMoverEtapa (M5b, fix round 1 — decisão PURA extraída do useMo
     const c = cfg({ kanban_automatico: false });
     const p = planoMoverEtapa({ modeloId: "m1", para: "em_pilotagem", origem: "interno", cfg: c, cond: {} });
     expect(p.tipo).toBe("bloqueado");
-    if (p.tipo === "bloqueado") expect(p.faltando.map((f) => f.label)).toEqual(["Data de Piloto I preenchida"]);
+    if (p.tipo === "bloqueado") expect(p.faltando.map((f) => f.label)).toEqual(["Data de Lançamento preenchida"]);
   });
   it("chave desligada + liberado: UPDATE manda SÓ { status_desenvolvimento } (nunca motivo_cancelamento)", () => {
     const c = cfg({ kanban_automatico: false });
-    const p = planoMoverEtapa({ modeloId: "m1", para: "em_pilotagem", origem: "interno", cfg: c, cond: { data_piloto1: true } });
+    const p = planoMoverEtapa({ modeloId: "m1", para: "em_pilotagem", origem: "interno", cfg: c, cond: { data_lancamento_preenchida: true } });
     expect(p).toEqual({ tipo: "update", modeloId: "m1", payload: { status_desenvolvimento: "em_pilotagem" } });
     if (p.tipo === "update") expect(Object.keys(p.payload)).toEqual(["status_desenvolvimento"]);
   });
@@ -60,12 +60,12 @@ describe("planoMoverEtapa (M5b, fix round 1 — decisão PURA extraída do useMo
 
 describe("proximaEtapa (\"Próxima: X — falta: Y\")", () => {
   it("1ª coluna automática que falha + os dados que faltam", () => {
-    expect(proximaEtapa(derivarModelo(m("em_modelagem"), cfg(), {}), cfg())).toEqual({ coluna: "Em Pilotagem", falta: "Data de Piloto I preenchida" });
-    expect(proximaEtapa(derivarModelo(m("em_pilotagem"), cfg(), { data_piloto1: true }), cfg())).toEqual({ coluna: "Aprovado", falta: "Data de Aprovação preenchida" });
+    expect(proximaEtapa(derivarModelo(m("em_modelagem"), cfg(), {}), cfg())).toEqual({ coluna: "Em Pilotagem", falta: "Data de Lançamento preenchida" });
+    expect(proximaEtapa(derivarModelo(m("em_pilotagem"), cfg(), { data_lancamento_preenchida: true }), cfg())).toEqual({ coluna: "Aprovado", falta: "Data de Aprovação preenchida" });
   });
   it("nada quando fixado, sem derivação ou tudo cumprido", () => {
     expect(proximaEtapa(derivarModelo(m("stand_by"), cfg(), {}), cfg())).toBeNull();
     expect(proximaEtapa(null, cfg())).toBeNull();
-    expect(proximaEtapa(derivarModelo(m("aprovado"), cfg(), { data_piloto1: true, data_aprovacao: true }), cfg())).toBeNull();
+    expect(proximaEtapa(derivarModelo(m("aprovado"), cfg(), { data_lancamento_preenchida: true, data_aprovacao: true }), cfg())).toBeNull();
   });
 });

@@ -180,12 +180,12 @@ export const CASOS: CasoKanban[] = [
 export const FLUXO_GATE = ["entrada", "etapa_a", "etapa_b", "stand_by", "etapa_c", "reprovado", "aprovado"];
 export const BOARD_GATE = ["Entrada", "Etapa A", "Etapa B", "Stand By", "Etapa C", "Reprovado", "Aprovado"];
 export const REQS_GATE: Record<string, string[]> = {
-  etapa_a: ["data_desenho_tecnico"], etapa_b: ["data_piloto1"], etapa_c: ["data_piloto2"], aprovado: ["data_aprovacao"],
+  etapa_a: ["data_desenho_tecnico"], etapa_b: ["data_lancamento_preenchida"], etapa_c: ["colecao_preenchida"], aprovado: ["data_aprovacao"],
 };
 // `plan` (leves L3 fix round 1, A1 / P-213 A) = status_planejamento do card; 'reprovado' ⇒ SEM posição em qualquer chave.
 export type CasoGate = { nome: string; ligado: boolean; status: string; cond: Record<string, boolean>; esperado: string | null; plan?: string };
-const TUDO_GATE = { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true, data_aprovacao: true };
-const ATE_C_GATE = { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true };
+const TUDO_GATE = { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true, data_aprovacao: true };
+const ATE_C_GATE = { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true };
 export const GATE_CASOS: CasoGate[] = [
   // Leves L3 fix round 2 (ruling do controlador): reprovado = SEM posição em QUALQUER chave (era "status gravado" na R14).
   { nome: "G1. chave DESLIGADA + reprovado no Dev → SEM posição (L3 fix 2: qualquer chave)", ligado: false, status: "reprovado", cond: TUDO_GATE, esperado: null },

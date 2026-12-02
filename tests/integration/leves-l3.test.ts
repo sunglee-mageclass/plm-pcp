@@ -163,13 +163,15 @@ async function novoModelo(c: Client, campos: Record<string, unknown> = {}): Prom
   );
   return r.id;
 }
-const CAMPOS_COND = [
-  "data_desenho_tecnico",
-  "data_piloto1",
-  "data_piloto2",
-  "data_aprovacao",
-] as const;
-const ATE_C = { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true };
+// condição do kanban -> coluna de `modelos` que a satisfaz (a equipe saiu do kanban por data: data_piloto1/2 deram lugar a 2 condições
+// de coluna simples — Data de Lançamento e Coleção — só para dar etapas distintas ao board sintético)
+const CAMPOS_COND: Record<string, string> = {
+  data_desenho_tecnico: "data_desenho_tecnico",
+  data_lancamento_preenchida: "data_lancamento",
+  colecao_preenchida: "colecao",
+  data_aprovacao: "data_aprovacao",
+};
+const ATE_C = { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true };
 /** Card com as condições dadas, REF escondida (ref = '' com ref_auto), já no status pedido SEM passar pelo motor. */
 async function cardFixado(
   c: Client,
@@ -178,7 +180,7 @@ async function cardFixado(
   nome = "L3 teste",
 ): Promise<string> {
   const campos: Record<string, unknown> = { nome };
-  for (const k of CAMPOS_COND) if (cond[k]) campos[k] = HOJE;
+  for (const [k, col] of Object.entries(CAMPOS_COND)) if (cond[k]) campos[col] = HOJE;
   const M = await comoSistema(c, () => novoModelo(c, campos));
   await comoSistema(c, () =>
     c.query(`UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1`, [M, status]),

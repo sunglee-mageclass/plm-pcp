@@ -660,7 +660,7 @@ const HOJE = "2026-09-01";
 // stand_by(manual) · etapa_c{p2} · reprovado(manual) · aprovado{dap}. Keys: normalizeKanbanStatuses.
 const BOARD = ["Entrada", "Etapa A", "Etapa B", "Stand By", "Etapa C", "Reprovado", "Aprovado"];
 const REQS: Record<string, string[]> = {
-  etapa_a: ["data_desenho_tecnico"], etapa_b: ["data_piloto1"], etapa_c: ["data_piloto2"], aprovado: ["data_aprovacao"],
+  etapa_a: ["data_desenho_tecnico"], etapa_b: ["data_lancamento_preenchida"], etapa_c: ["colecao_preenchida"], aprovado: ["data_aprovacao"],
 };
 
 /** Desliga a chave e reescreve a config da Loja Teste NA TXN (ligar é sempre explícito: `chave`). */
@@ -821,7 +821,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3B: fila + _kanban_aplicar (
     await withTx(async (c) => {
       await prepara(c, 3);
       await configurarBoard(c);
-      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE }));
+      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE }));
       expect(await aplicar(c, [M])).toBe(0);
       expect(await aplicar(c, null, "config")).toBe(0);
       await c.query(`SELECT public._kanban_enfileirar(ARRAY[$1]::uuid[])`, [M]);
@@ -851,10 +851,10 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3B: fila + _kanban_aplicar (
       await prepara(c, 3);
       await configurarBoard(c);
       await chave(c, true);
-      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto2: HOJE }));
+      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, colecao: HOJE }));
       expect(await aplicar(c, [M])).toBe(1);
       expect((await lerModelo(c, M)).status).toBe("etapa_a"); // c satisfeita, b não → preso antes de b
-      await comoSistema(c, () => setar(c, M, { data_piloto1: HOJE }));
+      await comoSistema(c, () => setar(c, M, { data_lancamento: HOJE }));
       await aplicar(c, [M]);
       expect((await lerModelo(c, M)).status).toBe("etapa_c"); // stand_by (manual) é pulada
       expect(await aplicar(c, [M])).toBe(0); // nada muda → não grava
@@ -864,15 +864,15 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3B: fila + _kanban_aplicar (
     });
   });
 
-  it("exceção configurada NÃO pula coluna no motor (G-inicial #3): etapa_c ignora data_piloto1, mas etapa_b ainda exige", async () => {
+  it("exceção configurada NÃO pula coluna no motor (G-inicial #3): etapa_c ignora data_lancamento_preenchida, mas etapa_b ainda exige", async () => {
     await withTx(async (c) => {
       await prepara(c, 3);
-      await configurarBoard(c, { exc: { etapa_c: ["data_piloto1"] } });
+      await configurarBoard(c, { exc: { etapa_c: ["data_lancamento_preenchida"] } });
       await chave(c, true);
-      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto2: HOJE }));
+      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, colecao: HOJE }));
       await aplicar(c, [M]);
       expect((await lerModelo(c, M)).status).toBe("etapa_a"); // etapa_c estaria "satisfeita", mas etapa_b falha antes
-      await comoSistema(c, () => setar(c, M, { data_piloto1: HOJE }));
+      await comoSistema(c, () => setar(c, M, { data_lancamento: HOJE }));
       await aplicar(c, [M]);
       expect((await lerModelo(c, M)).status).toBe("etapa_c");
     });
@@ -883,14 +883,14 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3B: fila + _kanban_aplicar (
       await prepara(c, 3);
       await configurarBoard(c);
       await chave(c, true);
-      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE, data_piloto2: HOJE }));
+      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE, colecao: HOJE }));
       await aplicar(c, [M]); // → etapa_c
       await envelhecerHistorico(c, M); // fora da janela de 10 s: recuo "real"
-      await comoSistema(c, () => setar(c, M, { data_piloto1: null }));
+      await comoSistema(c, () => setar(c, M, { data_lancamento: null }));
       await aplicar(c, [M]);
       let m = await lerModelo(c, M);
       expect([m.status, m.erro]).toEqual(["etapa_a", false]); // volta p/ a coluna devida, SEM #Erro
-      await comoSistema(c, () => setar(c, M, { data_piloto1: HOJE }));
+      await comoSistema(c, () => setar(c, M, { data_lancamento: HOJE }));
       await aplicar(c, [M]); // → etapa_c
       await comoSistema(c, () => setar(c, M, { data_desenho_tecnico: null }));
       await aplicar(c, [M]); // recuo dentro da janela: idem
@@ -902,7 +902,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3B: fila + _kanban_aplicar (
       await aplicar(c, [M]); // avanço 'auto'
       m = await lerModelo(c, M);
       expect([m.status, m.erro]).toEqual(["etapa_c", true]);
-      await comoSistema(c, () => setar(c, M, { data_piloto1: null }));
+      await comoSistema(c, () => setar(c, M, { data_lancamento: null }));
       await aplicar(c, [M], "config"); // recuo por 'config': também não mexe
       m = await lerModelo(c, M);
       expect([m.status, m.erro]).toEqual(["etapa_a", true]);
@@ -921,7 +921,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3B: fila + _kanban_aplicar (
       let m = await lerModelo(c, M);
       expect([m.status, m.ref ?? ""]).toEqual(["stand_by", ""]); // derivada = etapa_a < etapa_c
       expect(m.ref_auto ?? "").not.toBe("");
-      await comoSistema(c, () => setar(c, M, { data_piloto1: HOJE, data_piloto2: HOJE }));
+      await comoSistema(c, () => setar(c, M, { data_lancamento: HOJE, colecao: HOJE }));
       expect(await aplicar(c, [M])).toBe(0); // status não muda…
       m = await lerModelo(c, M);
       expect(m.status).toBe("stand_by");
@@ -1152,22 +1152,22 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3E: enfileiradores (Task 12)
       await setar(c, M, { data_desenho_tecnico: HOJE });
       await imediato(c);
       expect((await lerModelo(c, M)).status).toBe("etapa_a");
-      await setar(c, M, { data_piloto2: HOJE });
+      await setar(c, M, { colecao: HOJE });
       await imediato(c);
       expect((await lerModelo(c, M)).status).toBe("etapa_a"); // c sem b: não pula
-      await setar(c, M, { data_piloto1: HOJE, data_aprovacao: HOJE });
+      await setar(c, M, { data_lancamento: HOJE, data_aprovacao: HOJE });
       await imediato(c);
       expect((await lerModelo(c, M)).status).toBe("aprovado"); // reprovado (c/ requisito satisfeito) NUNCA é destino
       expect(await historico(c, M)).toEqual(["entrada:manual", "aprovado:auto"]); // janela: 1 linha auto, pulos sem linha
-      await setar(c, M, { data_piloto1: null });
+      await setar(c, M, { data_lancamento: null });
       await imediato(c);
       expect((await lerModelo(c, M)).status).toBe("etapa_a"); // regride p/ a última satisfeita antes de b
       expect((await lerModelo(c, M)).erro).toBe(false); // decisão 14: recuo automático não acende #Erro
-      await setar(c, M, { data_piloto1: HOJE });
+      await setar(c, M, { data_lancamento: HOJE });
       await imediato(c);
       await setar(c, M, { status_desenvolvimento: "stand_by" }); // fixa (coluna manual)
       await imediato(c);
-      await setar(c, M, { data_aprovacao: null, data_piloto2: null });
+      await setar(c, M, { data_aprovacao: null, colecao: null });
       await imediato(c);
       expect((await lerModelo(c, M)).status).toBe("stand_by"); // fixado não anda
     });
@@ -1300,7 +1300,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3F: gatilho da Config grava 
       await configurarBoard(c);
       await chave(c, true);
       expect((await lotes(c)).length).toBe(1);
-      await c.query(`UPDATE public.tenant_config SET kanban_requisitos_excecoes = '{"etapa_c": ["data_piloto1"]}' WHERE tenant_id = $1`, [T]);
+      await c.query(`UPDATE public.tenant_config SET kanban_requisitos_excecoes = '{"etapa_c": ["data_lancamento_preenchida"]}' WHERE tenant_id = $1`, [T]);
       await c.query(`UPDATE public.tenant_config SET revenda_kanban_colunas = '["entrada", "aprovado"]' WHERE tenant_id = $1`, [T]);
       expect((await lotes(c)).map((l) => l.motivo)).toEqual(["config", "config", "ligar"]);
       const cat = await um<{ id: string }>(c, `SELECT id FROM public.categorias_terceirizado WHERE tenant_id = $1 LIMIT 1`, [T]);
@@ -1366,7 +1366,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3G: guard do status (Task 13
     await prepara(c, 3);
     await configurarBoard(c);
     await chave(c, true);
-    const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE, data_piloto2: HOJE }));
+    const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE, colecao: HOJE }));
     await aplicar(c, [M]);
     expect((await lerModelo(c, M)).status).toBe("etapa_c");
     return M;
@@ -1522,7 +1522,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3H: legado e gates por posi�
       await c.query("SAVEPOINT sp");
       await expect(c.query(`SELECT public.enviar_modelo_para_cad($1)`, [M])).rejects.toMatchObject({ code: "P0001" });
       await c.query("ROLLBACK TO SAVEPOINT sp");
-      await setar(c, M, { data_piloto1: HOJE, data_piloto2: HOJE });
+      await setar(c, M, { data_lancamento: HOJE, colecao: HOJE });
       await imediato(c);
       m = await lerModelo(c, M);
       expect(m.status).toBe("reprovado"); // continua fixado
@@ -1548,7 +1548,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3H: legado e gates por posi�
       await comoUsuario(c);
       await configurarBoard(c, { ref: "etapa_c", explosao: "etapa_c" });
       await chave(c, true);
-      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE, data_piloto2: HOJE }));
+      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE, colecao: HOJE }));
       await aplicar(c, [M]); // etapa_c
       await setar(c, M, { status_desenvolvimento: "stand_by" }); // manual ATRÁS de etapa_c → fixa
       await imediato(c);
@@ -1577,15 +1577,15 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 3H: legado e gates por posi�
       await configurarBoard(c, { ref: "etapa_c" });
       await chave(c, true);
       // condições até etapa_c gravadas SEM passar pelo motor (GUC do sistema) e REF ainda escondida
-      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE, data_piloto2: HOJE }));
+      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE, colecao: HOJE }));
       await comoSistema(c, () => c.query(`UPDATE public.modelos SET ref = '' WHERE id = $1`, [M]));
       let m = await lerModelo(c, M);
       expect([m.status, m.ref ?? ""]).toEqual(["entrada", ""]);
       expect(m.ref_auto ?? "").not.toBe("");
       expect((await um<{ g: string | null }>(c, `SELECT public._kanban_status_gate($1, $2, 'reprovado') AS g`, [T, M])).g).toBeNull();
       expect((await um<{ g: string }>(c, `SELECT public._kanban_status_gate($1, $2, 'stand_by') AS g`, [T, M])).g).toBe("etapa_c");
-      // UM único UPDATE: fixa em 'reprovado' (manual, adiante de etapa_c) E limpa data_piloto2 (exigido em etapa_c)
-      await setar(c, M, { status_desenvolvimento: "reprovado", data_piloto2: null });
+      // UM único UPDATE: fixa em 'reprovado' (manual, adiante de etapa_c) E limpa colecao_preenchida (exigido em etapa_c)
+      await setar(c, M, { status_desenvolvimento: "reprovado", colecao: null });
       m = await lerModelo(c, M);
       expect(m.status).toBe("reprovado");
       expect(m.ref ?? "").toBe(""); // P-190 A: reprovado não revela (antes: revelava pela posição PRÉ-UPDATE)
@@ -1682,7 +1682,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 4A: kanban_mover (Task 15)",
       await comoUsuario(c);
       await configurarBoard(c);
       await chave(c, true);
-      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE, data_piloto2: HOJE }));
+      const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE, colecao: HOJE }));
       await aplicar(c, [M]); // etapa_c
       await comoSistema(c, () => c.query(`UPDATE public.modelos SET revisao_pendente = '{"kanban": true}' WHERE id = $1`, [M]));
 
@@ -1786,7 +1786,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 4A: kanban_previa_recalculo 
       await prepara(c, 4);
       await comoUsuario(c);
       await configurarBoard(c, { ref: "etapa_c" });
-      const cheio = { data_desenho_tecnico: HOJE, data_piloto1: HOJE, data_piloto2: HOJE };
+      const cheio = { data_desenho_tecnico: HOJE, data_lancamento: HOJE, colecao: HOJE };
       const F = await comoSistema(c, () => novoModelo(c, { nome: "KA F", status_desenvolvimento: "stand_by", ...cheio })); // fixado; derivada = etapa_c
       const A = await comoSistema(c, () => novoModelo(c, { nome: "KA A", ...cheio })); // anda até etapa_c
       const B = await comoSistema(c, () => novoModelo(c, { nome: "KA B", data_desenho_tecnico: HOJE })); // anda só até etapa_a
@@ -1885,7 +1885,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 4B: restauração (Task 16)"
     await comoUsuario(c);
     await configurarBoard(c);
     const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE }));
-    const N = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE }));
+    const N = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE }));
     await chave(c, true); // lote 'ligar': M entrada→etapa_a, N entrada→etapa_b
     const lote = (await um<{ l: string }>(c,
       `SELECT lote_id AS l FROM public.kanban_snapshot WHERE tenant_id = $1 AND motivo = 'ligar' LIMIT 1`, [T])).l;
@@ -2013,7 +2013,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 4B: restauração (Task 16)"
     await withTx(async (c) => {
       const { M, N, lote: antigo } = await cenarioLigado(c);
       // com a chave ligada, mudar a config grava um 2º lote ('config'), mais novo
-      await c.query(`UPDATE public.tenant_config SET kanban_requisitos_excecoes = '{"etapa_c": ["data_piloto1"]}' WHERE tenant_id = $1`, [T]);
+      await c.query(`UPDATE public.tenant_config SET kanban_requisitos_excecoes = '{"etapa_c": ["data_lancamento_preenchida"]}' WHERE tenant_id = $1`, [T]);
       const novo = (await um<{ l: string }>(c,
         `SELECT lote_id AS l FROM public.kanban_snapshot WHERE tenant_id = $1 AND motivo = 'config' LIMIT 1`, [T])).l;
       expect(novo).toBeTruthy();
@@ -2050,7 +2050,7 @@ describe.skipIf(!PRONTO)("kanban-auto — migration 4B: restauração (Task 16)"
       await comoUsuario(c);
       await configurarBoard(c);
       const M = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE }));
-      const N = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_piloto1: HOJE }));
+      const N = await comoSistema(c, () => novoModelo(c, { data_desenho_tecnico: HOJE, data_lancamento: HOJE }));
       expect((await definir(c, true)).mudou).toBe(true); // lote 'ligar': M → etapa_a, N → etapa_b
       expect([(await lerModelo(c, M)).status, (await lerModelo(c, N)).status]).toEqual(["etapa_a", "etapa_b"]);
       // ajuste de config com a chave ligada (o save da Config): etapa_b passa a exigir só o desenho → lote 'config'

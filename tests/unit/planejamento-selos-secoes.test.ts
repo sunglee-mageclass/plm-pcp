@@ -36,9 +36,9 @@ describe("seloPorChaves (selos-bom) — regra do reqBadge do Dev para qualquer l
   it("sem requisito configurado ⇒ null; todos ok ⇒ 'ok'; falta 1 ⇒ 'falta x' com a condição", () => {
     expect(seloPorChaves(["modelista_definido"], new Set(), {})).toBeNull();
     expect(seloPorChaves(["modelista_definido"], new Set(["modelista_definido"]), { modelista_definido: true })).toEqual({ tone: "ok", texto: "ok" });
-    const s = seloPorChaves(["modelista_definido", "data_piloto1"], new Set(["modelista_definido", "data_piloto1"]), { modelista_definido: true });
-    expect(s?.texto).toBe("falta data de piloto i preenchida");
-    expect(s?.condicaoUnica?.key).toBe("data_piloto1");
+    const s = seloPorChaves(["modelista_definido", "data_lancamento_preenchida"], new Set(["modelista_definido", "data_lancamento_preenchida"]), { modelista_definido: true });
+    expect(s?.texto).toBe("falta data de lançamento preenchida");
+    expect(s?.condicaoUnica?.key).toBe("data_lancamento_preenchida");
   });
   it("seloSecaoBom (F3.2) segue igual — requisito satisfeito numa seção NÃO vazia", () => {
     expect(seloSecaoBom("grade", new Set(["grade_preenchida"]), { grade_preenchida: true }, { nTecidos: 0, todosBlocosComArtigoTemVariante: true, nAviamentos: 0, nInsumos: 0, gradeTotalGeral: 5 })).toEqual({ tone: "ok", texto: "ok" });
@@ -76,19 +76,19 @@ describe("selosSecoesSheet", () => {
     expect(s.desenvolvimento).toEqual({ tone: "muted", texto: "faltam dados" });
   });
   it("requisito da loja numa seção vazia NÃO satisfeito → mantém o aviso âmbar 'falta …'", () => {
-    const s = selosSecoesSheet({ ...base, requeridas: new Set(["data_piloto1"]), satisfeitas: { data_piloto1: false } });
+    const s = selosSecoesSheet({ ...base, requeridas: new Set(["data_aprovacao"]), satisfeitas: { data_aprovacao: false } });
     expect(s.desenvolvimento?.tone).toBe("warn");
-    expect(s.desenvolvimento?.texto).toBe("falta data de piloto i preenchida");
+    expect(s.desenvolvimento?.texto).toBe("falta data de aprovação preenchida");
   });
   it("requisito da loja SATISFEITO numa seção vazia → sem selo (não é mais 'ok' vácuo — pedido do dono)", () => {
-    const s = selosSecoesSheet({ ...base, requeridas: new Set(["data_piloto1"]), satisfeitas: { data_piloto1: true } });
+    const s = selosSecoesSheet({ ...base, requeridas: new Set(["data_aprovacao"]), satisfeitas: { data_aprovacao: true } });
     // MUDOU: era { tone: "ok", texto: "ok" } — o requisito vacuamente satisfeito numa seção sem NADA preenchido
     // não deve mais acender "ok".
     expect(s.desenvolvimento).toBeUndefined();
   });
   it("condições ainda não carregadas ⇒ seção vazia sem selo (nunca 'falta' no escuro)", () => {
     // MUDOU: era { tone: "muted", texto: "faltam dados" }.
-    expect(selosSecoesSheet({ ...base, requeridas: new Set(["data_piloto1"]), satisfeitas: null }).desenvolvimento).toBeUndefined();
+    expect(selosSecoesSheet({ ...base, requeridas: new Set(["data_aprovacao"]), satisfeitas: null }).desenvolvimento).toBeUndefined();
   });
   it("invariante #12: sem ver custos, nada em R$ no selo de Preço", () => {
     expect(selosSecoesSheet({ ...base, podeVerCustos: false }).preco).toBeUndefined();

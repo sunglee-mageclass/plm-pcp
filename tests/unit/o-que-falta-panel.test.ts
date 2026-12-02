@@ -63,7 +63,7 @@ beforeEach(() => {
   rpc.mockClear();
   tenantConfigError = condError = modeloError = null;
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // Board de 3 colunas; a 2ª (prova) exige data_piloto1 E data_desenho_tecnico.
+  // Board de 3 colunas; a 2ª (prova) exige data_lancamento_preenchida E data_desenho_tecnico.
   tenantConfigRow = {
     tenant_id: "t1",
     kanban_automatico: true,
@@ -72,7 +72,7 @@ beforeEach(() => {
       { key: "prova", label: "Prova de Roupa" },
       { key: "aprovado", label: "Aprovado" },
     ],
-    kanban_requisitos: { prova: ["data_piloto1", "data_desenho_tecnico"], aprovado: ["data_aprovacao"] },
+    kanban_requisitos: { prova: ["data_lancamento_preenchida", "data_desenho_tecnico"], aprovado: ["data_aprovacao"] },
     kanban_requisitos_excecoes: {},
   };
   modeloRow = { origem: null, status_desenvolvimento: "desenho", ordem_criacao_enviada: true, lancado: false };
@@ -92,9 +92,9 @@ async function abrir() {
 // ── tradução pura keys→PT ──
 describe("pendenciasEmPt — tradução pelo catálogo", () => {
   it("usa o label PT do catálogo (CONDICAO_BY_KEY) e carrega descrição/aviso", () => {
-    const out = pendenciasEmPt(["data_piloto1"]);
-    expect(out[0].label).toBe(CONDICAO_BY_KEY.get("data_piloto1")!.label);
-    expect(out[0].descricao).toBe(CONDICAO_BY_KEY.get("data_piloto1")!.descricao);
+    const out = pendenciasEmPt(["data_lancamento_preenchida"]);
+    expect(out[0].label).toBe(CONDICAO_BY_KEY.get("data_lancamento_preenchida")!.label);
+    expect(out[0].descricao).toBe(CONDICAO_BY_KEY.get("data_lancamento_preenchida")!.descricao);
   });
 });
 
@@ -104,7 +104,7 @@ describe("OQueFaltaPanel — estados", () => {
     modeloRow = { origem: null, status_desenvolvimento: null, ordem_criacao_enviada: false, lancado: false };
     await abrir();
     expect(corpo()).toContain("ainda não entrou no fluxo automático");
-    expect(corpo()).not.toContain("Data de Piloto I preenchida");
+    expect(corpo()).not.toContain("Data de Lançamento preenchida");
     expect(corpo()).not.toContain("atende aos requisitos");
   });
 
@@ -116,10 +116,10 @@ describe("OQueFaltaPanel — estados", () => {
   });
 
   it("2 condições faltando: lista os 2 labels PT (+ etapa atual e próxima)", async () => {
-    // cond vazio ⇒ data_piloto1 e data_desenho_tecnico faltam para entrar em "Prova de Roupa".
+    // cond vazio ⇒ data_lancamento_preenchida e data_desenho_tecnico faltam para entrar em "Prova de Roupa".
     await abrir();
     const c = corpo();
-    expect(c).toContain(CONDICAO_BY_KEY.get("data_piloto1")!.label); // "Data de Piloto I preenchida"
+    expect(c).toContain(CONDICAO_BY_KEY.get("data_lancamento_preenchida")!.label); // "Data de Lançamento preenchida"
     expect(c).toContain(CONDICAO_BY_KEY.get("data_desenho_tecnico")!.label); // "Data do Desenho Técnico preenchida"
     expect(c).toContain("Prova de Roupa"); // próxima coluna
     expect(c).not.toContain("atende aos requisitos");
@@ -129,7 +129,7 @@ describe("OQueFaltaPanel — estados", () => {
 
   it("sem pendência: mensagem 'atende aos requisitos ✓'", async () => {
     // todas as condições do fluxo satisfeitas ⇒ nada falta.
-    condMap = { m1: { data_piloto1: true, data_desenho_tecnico: true, data_aprovacao: true } };
+    condMap = { m1: { data_lancamento_preenchida: true, data_desenho_tecnico: true, data_aprovacao: true } };
     await abrir();
     expect(corpo()).toContain("atende aos requisitos da próxima fase ✓");
     expect(document.body.querySelectorAll("ul li")).toHaveLength(0);
@@ -152,11 +152,11 @@ describe("OQueFaltaPanel — estados", () => {
     montar(createElement(OQueFaltaPanel, { modeloId: "m1" }));
     await esperar(() => corpo().includes("Tentar de novo"));
     expect(corpo()).not.toContain("atende aos requisitos");
-    expect(corpo()).not.toContain("Data de Piloto I");
+    expect(corpo()).not.toContain("Data de Lançamento");
     // o botão refaz a chamada e, em sucesso, mostra a lista
     condError = null;
     const btn = Array.from(document.body.querySelectorAll("button")).find((b) => b.textContent?.includes("Tentar de novo"))!;
     await act(async () => { btn.click(); });
-    await esperar(() => corpo().includes(CONDICAO_BY_KEY.get("data_piloto1")!.label));
+    await esperar(() => corpo().includes(CONDICAO_BY_KEY.get("data_lancamento_preenchida")!.label));
   });
 });

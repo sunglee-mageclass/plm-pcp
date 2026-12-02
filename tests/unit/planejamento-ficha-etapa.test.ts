@@ -76,19 +76,19 @@ describe("condProntasFicha (I1, fix round 1 — 'Mover para…' só abre com as 
 });
 
 describe("podeEntrarHoje (≡ board, chave desligada)", () => {
-  const reqs = { em_pilotagem: ["data_piloto1"], prova_roupa_1: ["data_desenho_tecnico"] };
+  const reqs = { em_pilotagem: ["data_lancamento_preenchida"], prova_roupa_1: ["data_desenho_tecnico"] };
   it("interno: CASCATA — entrar numa etapa exige as anteriores", () => {
     const c = cfg({ kanban_requisitos: reqs });
     expect(podeEntrarHoje({ origem: "interno", para: "corte_piloto_1", cfg: c, cond: {} }).ok).toBe(true);
     const r = podeEntrarHoje({ origem: "interno", para: "prova_roupa_1", cfg: c, cond: {} });
     expect(r.ok).toBe(false);
-    expect(r.faltando.map((f) => f.label)).toEqual(["Data de Piloto I preenchida", "Data do Desenho Técnico preenchida"]);
+    expect(r.faltando.map((f) => f.label)).toEqual(["Data de Lançamento preenchida", "Data do Desenho Técnico preenchida"]);
     // Stand By (depois na ordem) herda os requisitos anteriores — é assim no board hoje
     expect(podeEntrarHoje({ origem: "interno", para: "stand_by", cfg: c, cond: {} }).ok).toBe(false);
-    expect(podeEntrarHoje({ origem: "interno", para: "prova_roupa_1", cfg: c, cond: { data_piloto1: true, data_desenho_tecnico: true } }).ok).toBe(true);
+    expect(podeEntrarHoje({ origem: "interno", para: "prova_roupa_1", cfg: c, cond: { data_lancamento_preenchida: true, data_desenho_tecnico: true } }).ok).toBe(true);
   });
   it("interno: exceção da etapa libera o herdado", () => {
-    const c = cfg({ kanban_requisitos: reqs, kanban_requisitos_excecoes: { stand_by: ["data_piloto1", "data_desenho_tecnico"] } });
+    const c = cfg({ kanban_requisitos: reqs, kanban_requisitos_excecoes: { stand_by: ["data_lancamento_preenchida", "data_desenho_tecnico"] } });
     expect(podeEntrarHoje({ origem: "interno", para: "stand_by", cfg: c, cond: {} }).ok).toBe(true);
   });
   it("chave fora do catálogo nunca trava (paridade com requisitosOk)", () => {
@@ -108,12 +108,12 @@ describe("podeEntrarHoje (≡ board, chave desligada)", () => {
 
 describe("opcoesMoverHoje + mensagemBloqueioHoje", () => {
   it("lista o board menos a coluna atual; anota o que falta e marca bloqueada", () => {
-    const ops = opcoesMoverHoje({ origem: "interno", statusEfetivo: "em_modelagem", cfg: cfg({ kanban_requisitos: { em_pilotagem: ["data_piloto1"] } }), cond: {} });
+    const ops = opcoesMoverHoje({ origem: "interno", statusEfetivo: "em_modelagem", cfg: cfg({ kanban_requisitos: { em_pilotagem: ["data_lancamento_preenchida"] } }), cond: {} });
     expect(ops.map((o) => o.key)).not.toContain("em_modelagem");
     expect(ops).toHaveLength(13);
     // M6 (fix round 2): SEM ícone de modo com a chave DESLIGADA — `modo` é sempre `null` aqui
     // (o conceito de automática/manual só existe com o Kanban Automático ligado, igual ao board).
-    expect(ops.find((o) => o.key === "em_pilotagem")).toEqual({ key: "em_pilotagem", label: "Em Pilotagem", nota: "falta Data de Piloto I preenchida", bloqueada: true, modo: null });
+    expect(ops.find((o) => o.key === "em_pilotagem")).toEqual({ key: "em_pilotagem", label: "Em Pilotagem", nota: "falta Data de Lançamento preenchida", bloqueada: true, modo: null });
     expect(ops.find((o) => o.key === "corte_piloto_1")).toEqual({ key: "corte_piloto_1", label: "Corte de Piloto I", nota: "", bloqueada: false, modo: null });
   });
   it("texto do bloqueio = o do board", () => {

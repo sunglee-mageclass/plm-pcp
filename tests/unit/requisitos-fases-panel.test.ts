@@ -58,7 +58,7 @@ beforeEach(() => {
   tenantConfigError = null;
   tenantConfigPendente = false;
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // Board de 3 colunas; "prova" exige data_piloto1 + data_desenho_tecnico; "aprovado" exige
+  // Board de 3 colunas; "prova" exige data_lancamento_preenchida + data_desenho_tecnico; "aprovado" exige
   // data_aprovacao (cascata ⇒ aprovado herda os 3). "desenho" (1ª) sem requisito = entra livremente.
   tenantConfigRow = {
     tenant_id: "t1",
@@ -68,7 +68,7 @@ beforeEach(() => {
       { key: "prova", label: "Prova de Roupa" },
       { key: "aprovado", label: "Aprovado" },
     ],
-    kanban_requisitos: { prova: ["data_piloto1", "data_desenho_tecnico"], aprovado: ["data_aprovacao"] },
+    kanban_requisitos: { prova: ["data_lancamento_preenchida", "data_desenho_tecnico"], aprovado: ["data_aprovacao"] },
     kanban_requisitos_excecoes: {},
   };
 });
@@ -92,11 +92,11 @@ describe("fasesComRequisitos — por coluna, requisitos PT na cascata", () => {
     expect(fases[0].manual).toBe(true);
     expect(fases[0].requisitos).toHaveLength(0);
     // "prova" exige os 2 próprios.
-    expect(fases[1].requisitos.map((r) => r.key).sort()).toEqual(["data_desenho_tecnico", "data_piloto1"]);
-    expect(fases[1].requisitos.map((r) => r.label)).toContain(CONDICAO_BY_KEY.get("data_piloto1")!.label);
+    expect(fases[1].requisitos.map((r) => r.key).sort()).toEqual(["data_desenho_tecnico", "data_lancamento_preenchida"]);
+    expect(fases[1].requisitos.map((r) => r.label)).toContain(CONDICAO_BY_KEY.get("data_lancamento_preenchida")!.label);
     // "aprovado" HERDA os 2 de "prova" + o próprio (cascata).
     expect(fases[2].requisitos.map((r) => r.key).sort()).toEqual([
-      "data_aprovacao", "data_desenho_tecnico", "data_piloto1",
+      "data_aprovacao", "data_desenho_tecnico", "data_lancamento_preenchida",
     ]);
   });
 
@@ -124,7 +124,7 @@ describe("RequisitosFasesPanel — estados", () => {
     expect(c).toContain("Para entrar em");
     expect(c).toContain("Prova de Roupa");
     expect(c).toContain("Aprovado");
-    expect(c).toContain(CONDICAO_BY_KEY.get("data_piloto1")!.label);
+    expect(c).toContain(CONDICAO_BY_KEY.get("data_lancamento_preenchida")!.label);
     expect(c).toContain(CONDICAO_BY_KEY.get("data_aprovacao")!.label);
     // coluna sem requisito = "entra livremente"
     expect(c).toContain("Entra livremente");

@@ -106,12 +106,12 @@ describe("kanban-auto — destinoDrop (tabela única de arraste, fixtures compar
 describe("kanban-auto — mensagemDrop (labels do catálogo, plural PT-BR)", () => {
   const fluxo = [{ key: "em_modelagem", label: "Em Modelagem" }, { key: "aprovado", label: "Aprovado" }];
   it("1 dado → singular com o label do catálogo", () => {
-    expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["data_piloto1"] }, "aprovado", fluxo))
-      .toBe("Falta 1 dado para completar: Data de Piloto I preenchida");
+    expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["data_lancamento_preenchida"] }, "aprovado", fluxo))
+      .toBe("Falta 1 dado para completar: Data de Lançamento preenchida");
   });
   it("N dados → plural, labels na ordem", () => {
-    expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["data_piloto1", "modelista_definido"] }, "aprovado", fluxo))
-      .toBe("Faltam 2 dados para completar: Data de Piloto I preenchida, Modelista definido");
+    expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["data_lancamento_preenchida", "modelista_definido"] }, "aprovado", fluxo))
+      .toBe("Faltam 2 dados para completar: Data de Lançamento preenchida, Modelista definido");
   });
   it("key desconhecida cai na própria key", () => {
     expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["xyz"] }, "aprovado", fluxo)).toBe("Falta 1 dado para completar: xyz");
@@ -169,7 +169,7 @@ describe("kanban-status — statusGate null = sem posição (P-190 A)", () => {
     expect(podeEnviarExplosao(board, "etapa_c", "reprovado", { statusGate: "aprovado" }).ok).toBe(true);
   });
   it("cadeia statusParaGate → gate: reprovado nunca libera, com a chave ligada OU desligada (L3 fix round 2)", () => {
-    const der = statusDerivado({ fluxo: FLUXO_GATE, reqs: REQS_GATE, exc: {}, cond: { data_desenho_tecnico: true, data_piloto1: true, data_piloto2: true, data_aprovacao: true }, status: "reprovado", derivavel: true });
+    const der = statusDerivado({ fluxo: FLUXO_GATE, reqs: REQS_GATE, exc: {}, cond: { data_desenho_tecnico: true, data_lancamento_preenchida: true, colecao_preenchida: true, data_aprovacao: true }, status: "reprovado", derivavel: true });
     expect(der.fixado).toBe(true);
     expect(der.alvo).toBe("aprovado");
     const fluxoLabels = ["Entrada", "Etapa A", "Etapa B", "Stand By", "Etapa C", "Reprovado", "Aprovado"];

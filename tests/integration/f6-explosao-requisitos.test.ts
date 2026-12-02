@@ -149,10 +149,10 @@ describe.skipIf(!hasDb || !ehBancoLocal())("F6 explosao_requisitos — gate no _
       await comoUsuario(c);
       const id = await modeloAptoExplosao(c);
       if (!id) return;
-      await setReqs(c, ["linha_definida", "data_piloto1"]); // ambas false; ordenadas: data_piloto1,linha_definida
+      await setReqs(c, ["linha_definida", "data_lancamento_preenchida"]); // ambas false; ordenadas: data_lancamento_preenchida,linha_definida
       const erro = await callCoreExpectRaise(c, id);
       expect(erro?.code).toBe("P0001");
-      expect(String(erro?.message)).toBe("explosao_requisito_faltando: data_piloto1,linha_definida");
+      expect(String(erro?.message)).toBe("explosao_requisito_faltando: data_lancamento_preenchida,linha_definida");
     });
   });
 

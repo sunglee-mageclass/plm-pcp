@@ -13,7 +13,7 @@ const RAW = {
   kanban_requisitos: {
     em_modelagem: ["modelista_definido"],
     em_pilotagem: ["piloteiro_definido"],
-    prova_roupa_1: ["data_piloto1"],
+    prova_roupa_1: ["data_lancamento_preenchida"],
     aprovado: ["data_aprovacao"],
     reprovado: ["grade_preenchida"], // ignorado: Reprovado é sempre manual
   },
@@ -72,7 +72,7 @@ describe("kanban-auto-ui — modo da coluna", () => {
 
 describe("kanban-auto-ui — labels", () => {
   it("condições pelo catálogo (key desconhecida volta crua)", () => {
-    expect(labelsCondicoes(["data_piloto1", "xyz"])).toEqual(["Data de Piloto I preenchida", "xyz"]);
+    expect(labelsCondicoes(["data_lancamento_preenchida", "xyz"])).toEqual(["Data de Lançamento preenchida", "xyz"]);
   });
   it("coluna: board → DEFAULT_STATUSES → a própria key; vazio → —", () => {
     expect(labelDaColuna("prova_roupa_1", BOARD)).toBe("Prova de Roupa I");
@@ -95,8 +95,8 @@ describe("kanban-auto-ui — dica do arraste, 'Mover para…' e toast", () => {
   const nada = destinoDrop(entrada(INTERNO), "em_pilotagem");
 
   it("pré-condição: a tabela única da F1 decide cada caso", () => {
-    expect([bloq.acao, bloq.faltando]).toEqual(["bloquear_faltando", ["data_piloto1"]]);
-    expect([bloq2.acao, bloq2.faltando]).toEqual(["bloquear_faltando", ["data_piloto1", "data_aprovacao"]]);
+    expect([bloq.acao, bloq.faltando]).toEqual(["bloquear_faltando", ["data_lancamento_preenchida"]]);
+    expect([bloq2.acao, bloq2.faltando]).toEqual(["bloquear_faltando", ["data_lancamento_preenchida", "data_aprovacao"]]);
     expect([ja.acao, fixa.acao, solta.acao, solta.status, fora.acao, foraRev.acao, nada.acao])
       .toEqual(["bloquear_ja_cumprida", "fixar", "soltar", "em_pilotagem", "fora_do_fluxo", "fora_do_fluxo", "nada"]);
   });
@@ -105,7 +105,7 @@ describe("kanban-auto-ui — dica do arraste, 'Mover para…' e toast", () => {
     expect([fixa, solta, nada].some(dropBloqueado)).toBe(false);
   });
   it("faixa da coluna durante o arraste", () => {
-    expect(textoFaixaDrop(bloq, "prova_roupa_1", BOARD)).toBe("Não pode entrar aqui. Falta 1 dado para completar: Data de Piloto I preenchida");
+    expect(textoFaixaDrop(bloq, "prova_roupa_1", BOARD)).toBe("Não pode entrar aqui. Falta 1 dado para completar: Data de Lançamento preenchida");
     expect(textoFaixaDrop(ja, "em_modelagem", BOARD)).toBe('O card já cumpre "Em Modelagem". Para segurá-lo numa etapa, use uma coluna manual.');
     expect(textoFaixaDrop(fixa, "stand_by", BOARD)).toBe("Solte aqui para fixar o card nesta coluna");
     expect(textoFaixaDrop(solta, "em_pilotagem", BOARD)).toBe('Solte aqui para soltar o card — ele vai para "Em Pilotagem"');
@@ -129,10 +129,10 @@ describe("kanban-auto-ui — dica do arraste, 'Mover para…' e toast", () => {
       .toEqual({ tipo: "info", texto: 'Fixado em "Stand By". O card não anda sozinho até alguém tirá-lo daqui.' });
     expect(toastDoMover({ acao: "soltar", status: "em_pilotagem", faltando: [] }, "em_modelagem", BOARD, "stand_by", true))
       .toEqual({ tipo: "success", texto: 'Card solto. Voltou para "Em Pilotagem" — a etapa que os campos preenchidos indicam.' });
-    expect(toastDoMover({ acao: "bloquear_faltando", status: "stand_by", faltando: ["data_piloto1"] }, "prova_roupa_1", BOARD, "stand_by", true))
-      .toEqual({ tipo: "error", texto: 'Não pode entrar aqui. Falta 1 dado para completar: Data de Piloto I preenchida. O card continua fixado em "Stand By".' });
-    expect(toastDoMover({ acao: "bloquear_faltando", status: "em_pilotagem", faltando: ["data_piloto1"] }, "prova_roupa_1", BOARD, "em_pilotagem", false))
-      .toEqual({ tipo: "error", texto: "Não pode entrar aqui. Falta 1 dado para completar: Data de Piloto I preenchida" });
+    expect(toastDoMover({ acao: "bloquear_faltando", status: "stand_by", faltando: ["data_lancamento_preenchida"] }, "prova_roupa_1", BOARD, "stand_by", true))
+      .toEqual({ tipo: "error", texto: 'Não pode entrar aqui. Falta 1 dado para completar: Data de Lançamento preenchida. O card continua fixado em "Stand By".' });
+    expect(toastDoMover({ acao: "bloquear_faltando", status: "em_pilotagem", faltando: ["data_lancamento_preenchida"] }, "prova_roupa_1", BOARD, "em_pilotagem", false))
+      .toEqual({ tipo: "error", texto: "Não pode entrar aqui. Falta 1 dado para completar: Data de Lançamento preenchida" });
     expect(toastDoMover({ acao: "bloquear_ja_cumprida", status: "em_pilotagem", faltando: [] }, "em_modelagem", BOARD, "em_pilotagem", false))
       .toEqual({ tipo: "info", texto: 'O card já cumpre "Em Modelagem". Para segurá-lo numa etapa, use uma coluna manual.' });
     expect(toastDoMover({ acao: "fora_do_fluxo", status: "em_pilotagem", faltando: [] }, "zzz", BOARD, "em_pilotagem", false))
@@ -145,17 +145,17 @@ describe("kanban-auto-ui — dica do arraste, 'Mover para…' e toast", () => {
 
 describe("kanban-auto-ui — próxima falta do card automático", () => {
   it("1ª condição que falta (+N quando há mais); null se fixado, não derivável ou tudo cumprido", () => {
-    expect(proximaFalta(derivarModelo(INTERNO, CFG, COND))).toBe("falta Data de Piloto I preenchida");
+    expect(proximaFalta(derivarModelo(INTERNO, CFG, COND))).toBe("falta Data de Lançamento preenchida");
     expect(proximaFalta(derivarModelo(INTERNO, CFG, { modelista_definido: true }))).toBe("falta Piloteiro definido (≥ 1)");
     expect(proximaFalta(derivarModelo({ ...INTERNO, status_desenvolvimento: "em_modelagem" }, CFG, {}))).toBe("falta Modelista definido");
     expect(proximaFalta(derivarModelo(FIXADO, CFG, COND))).toBeNull();
     expect(proximaFalta(derivarModelo({ ...INTERNO, ordem_criacao_enviada: false }, CFG, COND))).toBeNull();
-    const tudo = { modelista_definido: true, piloteiro_definido: true, data_piloto1: true, data_aprovacao: true };
+    const tudo = { modelista_definido: true, piloteiro_definido: true, data_lancamento_preenchida: true, data_aprovacao: true };
     expect(proximaFalta(derivarModelo(INTERNO, CFG, tudo))).toBeNull();
   });
   it("mais de uma condição faltando na 1ª coluna que falha → '+N'", () => {
-    const cfg2 = lerKanbanAutoConfig({ ...RAW, kanban_requisitos: { ...RAW.kanban_requisitos, prova_roupa_1: ["data_piloto1", "grade_preenchida"] } });
-    expect(proximaFalta(derivarModelo(INTERNO, cfg2, COND))).toBe("falta Data de Piloto I preenchida +1");
+    const cfg2 = lerKanbanAutoConfig({ ...RAW, kanban_requisitos: { ...RAW.kanban_requisitos, prova_roupa_1: ["data_lancamento_preenchida", "grade_preenchida"] } });
+    expect(proximaFalta(derivarModelo(INTERNO, cfg2, COND))).toBe("falta Data de Lançamento preenchida +1");
   });
 });
 
