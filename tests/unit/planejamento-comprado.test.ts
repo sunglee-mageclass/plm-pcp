@@ -185,8 +185,10 @@ describe("desenvolvimentoCompleto", () => {
   });
   it("a Data do Desenho Técnico só conta se visível; a equipe só se o bloco está visível", () => {
     expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "" }, (k) => k === "data_desenho_tecnico")).toBe(false);
-    expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "" }, (k) => k === "modelista_id")).toBe(false);
+    expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "" }, (k) => k === "equipe")).toBe(false); // bloco de equipe visível + vazio ⇒ NÃO completo (a chave que governa é "equipe", não a legada "modelista_id")
     expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "2026-09-01" }, (k) => k === "data_desenho_tecnico")).toBe(true);
+    // chave LEGADA por-campo não governa mais o bloco: equipe invisível (só "modelista_id" visível) e desenho oculto ⇒ nada exigido ⇒ completo
+    expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "" }, (k) => k === "modelista_id")).toBe(true);
   });
 });
 
