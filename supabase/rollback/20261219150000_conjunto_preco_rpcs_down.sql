@@ -13,10 +13,10 @@ DECLARE v_a text; v_r text;
 BEGIN
   SELECT md5(pg_get_functiondef('public.conjunto_adicionar(uuid,uuid)'::regprocedure)) INTO v_a;
   SELECT md5(pg_get_functiondef('public.conjunto_remover(uuid)'::regprocedure)) INTO v_r;
-  IF v_a NOT IN ('6d64744f031fe3f1bb91b108dde59b92', '2c68a4404b0076668b073f1b116aedad') THEN
+  IF v_a NOT IN ('6d64744f031fe3f1bb91b108dde59b92', '7a02eafbfae8bb613d9f5ebc6666dcd0') THEN
     RAISE EXCEPTION 'cpr_down_md5: conjunto_adicionar vivo (%) nao e o texto da Task 2 nem o de antes', v_a USING ERRCODE = 'P0001';
   END IF;
-  IF v_r NOT IN ('6cc0cb5557d7947228a54a1875ecbdda', '6397a9b436a636cbaadd222ef23af050') THEN
+  IF v_r NOT IN ('6cc0cb5557d7947228a54a1875ecbdda', 'e4ebc6f03de438761bf092dfa27f0c95') THEN
     RAISE EXCEPTION 'cpr_down_md5: conjunto_remover vivo (%) nao e o texto da Task 2 nem o de antes', v_r USING ERRCODE = 'P0001';
   END IF;
 END

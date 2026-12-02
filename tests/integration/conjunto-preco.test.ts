@@ -275,8 +275,8 @@ const PRECO_VENDA = "criacao_planejamento:preco_venda";
 const PLANEJ = "criacao_planejamento";
 const MD5_ADD_ANTES = "6d64744f031fe3f1bb91b108dde59b92";
 const MD5_REM_ANTES = "6cc0cb5557d7947228a54a1875ecbdda";
-const MD5_ADD_DEPOIS = "2c68a4404b0076668b073f1b116aedad";
-const MD5_REM_DEPOIS = "6397a9b436a636cbaadd222ef23af050";
+const MD5_ADD_DEPOIS = "7a02eafbfae8bb613d9f5ebc6666dcd0";
+const MD5_REM_DEPOIS = "e4ebc6f03de438761bf092dfa27f0c95";
 const U_SEM = "c0a1e5c0-0000-4000-8000-0000000000c2"; // usuario comum SEM a permissao de preco de venda
 const U_COM = "c0a1e5c0-0000-4000-8000-0000000000c3"; // usuario comum COM editar preco de venda + planejamento
 
@@ -615,6 +615,39 @@ describe.skipIf(!RODA)("Preco do conjunto T2 - dissolucao via conjunto_remover /
       await precoDe(c, orfao, 5);
       expect(txt(await como(c, USER_TESTE, `SELECT public.conjunto_adicionar($1, $2)`, [a, b]))).toBe("PASSOU");
       expect(await linhaPreco(c, orfao)).toBeUndefined();
+    });
+  });
+
+  it("ESCOPO DE LOJA: mesmo conjunto_id em 2 lojas (colisao forcada) - dissolver numa NAO toca membros nem a linha de preco da outra (remover e adicionar)", async () => {
+    await withTx(async (c) => {
+      const { outroTenant } = await prepara2(c);
+      // remover: loja T {A1,A2} e outra loja {B1,B2} com o MESMO conjunto_id; a linha de preco e da outra loja (PK = conjunto_id)
+      const cj = novoConjunto();
+      const a1 = await modeloP(c, "CP T2 esc A1", cj, 10);
+      const a2 = await modeloP(c, "CP T2 esc A2", cj, 10);
+      const b1 = await modeloP(c, "CP T2 esc B1", cj, 10, outroTenant);
+      const b2 = await modeloP(c, "CP T2 esc B2", cj, 10, outroTenant);
+      await c.query(`INSERT INTO public.conjunto_precos (conjunto_id, tenant_id, preco, editado) VALUES ($1, $2, 88, true)`, [cj, outroTenant]);
+      expect(txt(await como(c, USER_TESTE, `SELECT public.conjunto_remover($1)`, [a2]))).toBe("PASSOU");
+      expect(await cjDe(c, a2)).toBeNull();
+      expect(await cjDe(c, a1)).toBeNull(); // dissolveu SO na loja T (o count nao soma a outra loja)
+      expect(await cjDe(c, b1)).toBe(cj); // outra loja intacta
+      expect(await cjDe(c, b2)).toBe(cj);
+      expect(await linhaPreco(c, cj)).toEqual({ preco: 88, editado: true }); // linha da outra loja intacta
+
+      // adicionar: mover X de {X,Y} (loja T) para outro alvo; o antigo colide com um conjunto da outra loja
+      const velho = novoConjunto();
+      const x = await modeloP(c, "CP T2 esc X", velho, 10);
+      const y = await modeloP(c, "CP T2 esc Y", velho, 10);
+      const o1 = await modeloP(c, "CP T2 esc O1", velho, 10, outroTenant);
+      const o2 = await modeloP(c, "CP T2 esc O2", velho, 10, outroTenant);
+      await c.query(`INSERT INTO public.conjunto_precos (conjunto_id, tenant_id, preco, editado) VALUES ($1, $2, 66, true)`, [velho, outroTenant]);
+      const d = await modeloP(c, "CP T2 esc D", null, 10);
+      expect(txt(await como(c, USER_TESTE, `SELECT public.conjunto_adicionar($1, $2)`, [d, x]))).toBe("PASSOU");
+      expect(await cjDe(c, y)).toBeNull(); // {Y} dissolveu na loja T
+      expect(await cjDe(c, o1)).toBe(velho);
+      expect(await cjDe(c, o2)).toBe(velho);
+      expect(await linhaPreco(c, velho)).toEqual({ preco: 66, editado: true });
     });
   });
 });

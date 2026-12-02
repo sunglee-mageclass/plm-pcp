@@ -34,10 +34,10 @@ BEGIN
   END IF;
   SELECT md5(pg_get_functiondef('public.conjunto_adicionar(uuid,uuid)'::regprocedure)) INTO v_a;
   SELECT md5(pg_get_functiondef('public.conjunto_remover(uuid)'::regprocedure)) INTO v_r;
-  IF v_a NOT IN ('6d64744f031fe3f1bb91b108dde59b92', '2c68a4404b0076668b073f1b116aedad') THEN
+  IF v_a NOT IN ('6d64744f031fe3f1bb91b108dde59b92', '7a02eafbfae8bb613d9f5ebc6666dcd0') THEN
     RAISE EXCEPTION 'cpr_md5: conjunto_adicionar vivo (%) nao e o texto de antes nem o de depois', v_a USING ERRCODE = 'P0001';
   END IF;
-  IF v_r NOT IN ('6cc0cb5557d7947228a54a1875ecbdda', '6397a9b436a636cbaadd222ef23af050') THEN
+  IF v_r NOT IN ('6cc0cb5557d7947228a54a1875ecbdda', 'e4ebc6f03de438761bf092dfa27f0c95') THEN
     RAISE EXCEPTION 'cpr_md5: conjunto_remover vivo (%) nao e o texto de antes nem o de depois', v_r USING ERRCODE = 'P0001';
   END IF;
 END
@@ -78,13 +78,14 @@ BEGIN
   END IF;
   UPDATE public.modelos SET conjunto_id = v_target WHERE id = _add_id;
   IF v_old IS NOT NULL AND v_old <> v_target THEN
+    -- [preco do conjunto] escopo da loja (tenant_id = v_tenant) no UPDATE, no count e no DELETE (defesa em profundidade multi-tenant).
     UPDATE public.modelos SET conjunto_id = NULL
-    WHERE conjunto_id = v_old
-      AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old) = 1;
+    WHERE conjunto_id = v_old AND tenant_id = v_tenant
+      AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old AND tenant_id = v_tenant) = 1;
     -- [preco do conjunto] o conjunto ANTIGO que dissolveu (< 2 membros) perde a linha de preco; o ALVO (v_target) nunca e apagado.
     DELETE FROM public.conjunto_precos
-    WHERE conjunto_id = v_old
-      AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old) < 2;
+    WHERE conjunto_id = v_old AND tenant_id = v_tenant
+      AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old AND tenant_id = v_tenant) < 2;
   END IF;
   RETURN v_target;
 END; $function$;
@@ -109,13 +110,14 @@ BEGIN
   IF v_mt <> v_tenant THEN RAISE EXCEPTION 'Produto de outra loja.'; END IF;
   IF v_old IS NULL THEN RETURN; END IF;
   UPDATE public.modelos SET conjunto_id = NULL WHERE id = _modelo_id;
+  -- [preco do conjunto] escopo da loja (tenant_id = v_tenant) no UPDATE, no count e no DELETE (defesa em profundidade multi-tenant).
   UPDATE public.modelos SET conjunto_id = NULL
-  WHERE conjunto_id = v_old
-    AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old) = 1;
+  WHERE conjunto_id = v_old AND tenant_id = v_tenant
+    AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old AND tenant_id = v_tenant) = 1;
   -- [preco do conjunto] se o conjunto dissolveu (< 2 membros), a linha de preco some junto.
   DELETE FROM public.conjunto_precos
-  WHERE conjunto_id = v_old
-    AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old) < 2;
+  WHERE conjunto_id = v_old AND tenant_id = v_tenant
+    AND (SELECT count(*) FROM public.modelos WHERE conjunto_id = v_old AND tenant_id = v_tenant) < 2;
 END; $function$;
 
 -- ======================================================================================================================================
@@ -214,8 +216,8 @@ GRANT EXECUTE ON FUNCTION public.conjunto_definir_preco(uuid, numeric) TO authen
 -- Pos-condicao: md5 das 2 redefinidas = depois; ACL: authenticated executa, anon NAO, nas 4.
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef('public.conjunto_adicionar(uuid,uuid)'::regprocedure)) <> '2c68a4404b0076668b073f1b116aedad'
-     OR md5(pg_get_functiondef('public.conjunto_remover(uuid)'::regprocedure)) <> '6397a9b436a636cbaadd222ef23af050' THEN
+  IF md5(pg_get_functiondef('public.conjunto_adicionar(uuid,uuid)'::regprocedure)) <> '7a02eafbfae8bb613d9f5ebc6666dcd0'
+     OR md5(pg_get_functiondef('public.conjunto_remover(uuid)'::regprocedure)) <> 'e4ebc6f03de438761bf092dfa27f0c95' THEN
     RAISE EXCEPTION 'cpr_pos: md5 de conjunto_adicionar/conjunto_remover fora do esperado' USING ERRCODE = 'P0001';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.conjunto_adicionar(uuid,uuid)', 'EXECUTE')
