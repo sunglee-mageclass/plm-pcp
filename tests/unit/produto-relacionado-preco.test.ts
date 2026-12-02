@@ -9,12 +9,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const rpc = vi.fn();
 let permissoes = { ver: true, editar: true };
 let membrosFake: Array<{ id: string; ref: string | null; nome: string; fotos_modelo: string[] | null }> = [];
+const chamadas: unknown[][] = [];
 let candidatosFake: Array<{ id: string; ref: string | null; nome: string; fotos_modelo: string[] | null; conjunto_id: string | null }> = [];
 
 // builder encadeável e "thenable": resolve pelo que foi selecionado
 function builder(table: string, cols: string) {
   const b: any = {};
-  for (const m of ["eq", "neq", "or", "limit", "ilike", "in", "order"]) b[m] = () => b;
+  for (const m of ["eq", "neq", "or", "limit", "ilike", "in", "order"]) b[m] = (...a: unknown[]) => { chamadas.push([table, m, ...a]); return b; };
   const resultado = () => {
     if (table === "modelos" && cols === "conjunto_id") return { data: { conjunto_id: "c1" }, error: null };
     if (table === "modelos" && cols === "nome") return { data: { nome: "Conjunto Guipir Saia" }, error: null };
@@ -82,6 +83,7 @@ beforeEach(() => {
     { id: "m3", ref: "R3", nome: "Conjunto Guipir Calça", fotos_modelo: null },
   ];
   candidatosFake = [];
+  chamadas.length = 0;
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => {
@@ -184,5 +186,23 @@ describe("ProdutoRelacionadoSetor — Preço do conjunto", () => {
     expect(itens.some((t) => t.includes("Vestido Saia Guipir"))).toBe(true);
     expect(itens.some((t) => t.includes("Calça Jeans"))).toBe(false);
     expect(itens.some((t) => /R2\s*Conjunto Guipir Blusa$/.test(t))).toBe(false); // R2 já é membro
+  });
+
+  it("sugestões: pede até 500 candidatos ordenados por nome e mostra só os 8 melhores", async () => {
+    respostaPreco({ preco_efetivo: 300, soma: 300, editado: false, membros_sem_preco: [] });
+    candidatosFake = Array.from({ length: 30 }, (_, i) => ({
+      id: `c${i}`, ref: `C${i}`, nome: `Conjunto Modelo${i}`, fotos_modelo: null, conjunto_id: null,
+    }));
+    candidatosFake.push({ id: "raro", ref: "RR", nome: "Conjunto Guipir Blusa Longa", fotos_modelo: null, conjunto_id: null });
+    montar();
+    await esperar(() => !!campo());
+    const abrir = Array.from(document.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("Adicionar produto"))!;
+    await act(async () => { abrir.click(); });
+    await esperar(() => texto().includes("Sugeridos"));
+    expect(chamadas).toContainEqual(["modelos", "limit", 500]);
+    expect(chamadas).toContainEqual(["modelos", "order", "nome"]);
+    const itens = Array.from(document.querySelectorAll("[role=dialog] li button")).map((b) => b.textContent ?? "");
+    expect(itens).toHaveLength(8);
+    expect(itens[0]).toContain("Guipir"); // o par que divide a palavra rara vem primeiro
   });
 });

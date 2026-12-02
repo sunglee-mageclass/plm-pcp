@@ -25,6 +25,7 @@ type Resultado = Membro & { conjunto_id: string | null };
 type PrecoConjunto = { preco_efetivo: number; soma: number; editado: boolean; membros_sem_preco: string[] };
 
 const MAX_SUGESTOES = 8;
+const TETO_CANDIDATOS = 500; // coerente com o teto do Exportar dados; ver a query "conjunto-sugestoes"
 
 // `zoom` (opt-in): clicar amplia (padrão do sistema). NÃO ligar dentro do picker (competiria com o
 // clique de selecionar) — só na lista de membros do conjunto.
@@ -107,8 +108,11 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
     },
   });
 
-  // Sugeridos (busca vazia): candidatos que dividem alguma palavra do nome do modelo atual (filtro no banco, ≤ 60) e
-  // ranking no cliente (`sugerirParecidos`). Falha aqui é só cosmética — a busca livre segue valendo.
+  // Sugeridos (busca vazia): candidatos que dividem alguma palavra do nome do modelo atual (filtro no banco, teto
+  // TETO_CANDIDATOS) e ranking no cliente (`sugerirParecidos`, que mostra só os MAX_SUGESTOES melhores). O teto é alto de
+  // propósito: com palavra comum no nome ("Conjunto", "Vestido") um limite pequeno e sem ordem deixaria o melhor par (o que
+  // divide a palavra rara) de fora ANTES do ranking. Lojas de ~280 cards cabem inteiras; acima do teto a sugestão degrada
+  // (pode perder o melhor par) — a busca livre segue valendo. Falha aqui é só cosmética.
   const palavrasNome = palavrasSignificativas(nomeAtual);
   const { data: candidatos = [], isFetching: carregandoSugestoes } = useQuery({
     queryKey: ["conjunto-sugestoes", modeloId, nomeAtual],
@@ -117,7 +121,7 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
       const filtro = palavrasNome.map((w) => `nome.ilike.%${w}%`).join(",");
       const { data, error } = await supabase
         .from("modelos").select("id, ref, nome, fotos_modelo, conjunto_id")
-        .neq("id", modeloId).or(filtro).limit(60);
+        .neq("id", modeloId).or(filtro).order("nome").limit(TETO_CANDIDATOS);
       if (error) throw error;
       return (data ?? []) as unknown as Resultado[];
     },
