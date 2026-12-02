@@ -34,6 +34,8 @@ import { ExportarArmarioDialog } from "@/components/armario/ExportarArmarioDialo
 import { GRID_COLS_OPTIONS, useCompactCards } from "@/hooks/useGridCols";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { corNoNomeEfetiva } from "@/lib/sku-montar";
 import { armarioTravado, type ArmarioStatus } from "@/lib/armario/status";
 import { mensagemArmario } from "@/lib/armario/mensagem";
 import { chaveVariante, rotuloVariante, type ArmarioOrigem } from "@/lib/armario/variante-chave";
@@ -221,6 +223,8 @@ export function MontagemEditor({
   const [dialogAberto, setDialogAberto] = useState(false);
   const [exportAberto, setExportAberto] = useState(false);
   const [ativo, setAtivo] = useState<Active | null>(null);
+  // Referência das "sugestões rápidas" do dialog: o último produto adicionado/arrastado nesta sessão.
+  const [referencia, setReferencia] = useState<VarianteItem | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const compacto = useCompactCards(gridRef, colunas);
 
@@ -233,6 +237,18 @@ export function MontagemEditor({
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  // A loja usa cor apelido? Decide se o botão "Mesmo apelido" aparece nas sugestões rápidas do dialog.
+  const tenantId = useActiveTenantId();
+  const { data: usaApelido = false } = useQuery({
+    queryKey: ["armario-usa-apelido", tenantId],
+    enabled: !!tenantId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tenant_config").select("sku_config").eq("tenant_id", tenantId).maybeSingle();
+      if (error) throw error;
+      return corNoNomeEfetiva((data as { sku_config?: unknown } | null)?.sku_config) === "cor_apelido";
+    },
+  });
+
   const chavesNaGrade = useMemo(() => new Set(itens.map((i) => i.chave)), [itens]);
   const idsSortable = useMemo(() => itens.map((i) => idItemGrade(i.chave)), [itens]);
   const colunasEfetivas = isMobile ? Math.min(colunas, 2) : colunas; // mobile: no máx. 2 (a ordem é a do índice, não da coluna)
@@ -249,6 +265,7 @@ export function MontagemEditor({
     const prox = inserirItem(itensRef.current as GradeItem[], item as GradeItem);
     if (prox === itensRef.current) toast.info(MOTIVO_AVISO.duplicado!);
     else setItens(prox);
+    setReferencia(item); // vira a referência das sugestões rápidas (mesmo se já estava na grade)
   }, [travado, avisarTrava]);
 
   const remover = useCallback((chave: string) => {
@@ -268,6 +285,8 @@ export function MontagemEditor({
     const r = resolverDragEnd<GradeItem>({ lista: itensRef.current as GradeItem[], origem, overId: ev.over ? String(ev.over.id) : null, travado });
     if (r.mudou) setItens(r.lista);
     else if (r.motivo && MOTIVO_AVISO[r.motivo]) toast.info(MOTIVO_AVISO[r.motivo]!);
+    // Arraste do DIALOG para a grade (não o reordenar interno) vira a referência das sugestões rápidas.
+    if (origem.tipo === "variante") setReferencia(origem.item);
   }, [travado, avisarTrava]);
 
   const salvar = useMutation({
@@ -388,6 +407,8 @@ export function MontagemEditor({
             onFechar={() => setDialogAberto(false)}
             onAdicionar={inserir}
             chavesNaGrade={chavesNaGrade}
+            referencia={referencia}
+            usaApelido={usaApelido}
           />
         )}
 

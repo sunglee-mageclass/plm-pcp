@@ -20,7 +20,7 @@
 //     Todos LOCAIS sobre a lista carregada: as opções derivam dos próprios mini-cards (só o que existe nesta subcoleção),
 //     combinam em E entre si e com a lupa. Acessórios entra pela mesma árvore (grupo_id/eh_acessorio vêm da RPC).
 //  Também exportados: `VarianteItem`, `achatarVariantes` (puro), `useVariantesDisponiveis`, `VarianteDraggableCard`.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useDraggable } from "@dnd-kit/core";
 import { GripVertical, Loader2, Plus, Search } from "lucide-react";
@@ -290,6 +290,61 @@ export function podarFiltros(entradas: EntradaDialog[], f: FiltrosVariantes): Fi
   return comCat.categoria.length === f.categoria.length && sub1.length === f.sub1.length ? f : { ...comCat, sub1 };
 }
 
+// ───────── Sugestões rápidas (toggle a partir do último produto adicionado/arrastado) ─────────
+
+/** Botões de "parecido com a referência": mesma cor base / apelido / categoria / grupo. */
+export type SugestaoKey = "cor_base" | "cor_apelido" | "categoria" | "grupo";
+export const SUGESTOES_VAZIAS: SugestaoKey[] = [];
+
+/** Rótulos dos botões (ordem = a de exibição). */
+export const SUGESTAO_ROTULO: Record<SugestaoKey, string> = {
+  cor_base: "Mesma cor",
+  cor_apelido: "Mesmo apelido",
+  categoria: "Mesma categoria",
+  grupo: "Mesmo grupo",
+};
+const SUGESTAO_ORDEM: SugestaoKey[] = ["cor_base", "cor_apelido", "categoria", "grupo"];
+
+/**
+ * Quais botões mostrar dado o produto de referência e se a loja usa cor apelido.
+ * Sem referência = nenhum (barra oculta). Cada botão só aparece se a ref tem o atributo
+ * (e, para apelido, se a loja usa apelido). Puro.
+ */
+export function sugestoesDisponiveis(ref: VarianteItem | null, usaApelido: boolean): SugestaoKey[] {
+  if (!ref) return [];
+  return SUGESTAO_ORDEM.filter((k) => {
+    switch (k) {
+      case "cor_base": return !!ref.cor_id;
+      case "cor_apelido": return usaApelido && !!ref.cor_apelido_id;
+      case "categoria": return !!ref.categoria_principal_id;
+      case "grupo": return !!ref.grupo_id;
+    }
+  });
+}
+
+/**
+ * Filtra as entradas pelos toggles ATIVOS (E entre eles), comparando com a referência.
+ * Sem referência ou sem toggles = lista inalterada. Os toggles de cor exigem a cor na
+ * entrada (variante): "em desenvolvimento"/sem cor sai (mesma semântica do filtro Cor). Puro.
+ */
+export function filtrarPorSugestoes(
+  entradas: EntradaDialog[], ref: VarianteItem | null, ativos: SugestaoKey[],
+): EntradaDialog[] {
+  if (!ref || ativos.length === 0) return entradas;
+  return entradas.filter((e) => {
+    const x = facetasDaEntrada(e);
+    const corId = e.tipo === "variante" ? e.item.cor_id : null;
+    const apelidoId = e.tipo === "variante" ? e.item.cor_apelido_id : null;
+    for (const k of ativos) {
+      if (k === "cor_base" && corId !== ref.cor_id) return false;
+      if (k === "cor_apelido" && apelidoId !== ref.cor_apelido_id) return false;
+      if (k === "categoria" && x.categoria_principal_id !== ref.categoria_principal_id) return false;
+      if (k === "grupo" && x.grupo_id !== ref.grupo_id) return false;
+    }
+    return true;
+  });
+}
+
 export function useVariantesDisponiveis(armarioId: string | null) {
   return useQuery({
     // A RPC agora devolve TODAS as variantes da loja (qualquer coleção); o dialog filtra por Coleção/Subcoleção/Período no front.
@@ -402,20 +457,32 @@ export interface VariantesDialogProps {
   onAdicionar?: (item: VarianteItem) => void;
   /** Chaves (`chaveVariante`) já presentes na grade: o card vira "Na grade" e não arrasta. */
   chavesNaGrade?: ReadonlySet<string>;
+  /** Último produto adicionado/arrastado nesta sessão: referência das "sugestões rápidas". Sem ele a barra fica oculta. */
+  referencia?: VarianteItem | null;
+  /** Loja usa cor apelido (`corNoNomeEfetiva === "cor_apelido"`): decide se o botão "Mesmo apelido" aparece. */
+  usaApelido?: boolean;
 }
 
-export function VariantesDialog({ armarioId, onFechar, onAdicionar, chavesNaGrade }: VariantesDialogProps) {
+export function VariantesDialog({ armarioId, onFechar, onAdicionar, chavesNaGrade, referencia = null, usaApelido = false }: VariantesDialogProps) {
   const [busca, setBusca] = useState("");
   const [filtros, setFiltros] = useState<FiltrosVariantes>(FILTROS_VAZIOS);
+  const [sugestoes, setSugestoes] = useState<SugestaoKey[]>([]);
+  // Trocar de referência zera os toggles (não faz sentido manter "mesma categoria" de outro produto).
+  useEffect(() => { setSugestoes([]); }, [referencia?.chave]);
   const { data, isLoading, isError, error } = useVariantesDisponiveis(armarioId);
   const entradas = useMemo(() => achatarVariantes(data ?? []), [data]);
-  const visiveis = useMemo(() => filtrarPorFacetas(filtrarEntradas(entradas, busca), filtros), [entradas, busca, filtros]);
+  const sugDisp = useMemo(() => sugestoesDisponiveis(referencia, usaApelido), [referencia, usaApelido]);
+  const visiveis = useMemo(
+    () => filtrarPorSugestoes(filtrarPorFacetas(filtrarEntradas(entradas, busca), filtros), referencia, sugestoes),
+    [entradas, busca, filtros, referencia, sugestoes],
+  );
   const opcoes = useMemo(() => opcoesDosFiltros(entradas, filtros), [entradas, filtros]);
   const nVariantes = entradas.filter((e) => e.tipo === "variante").length;
   const nVisiveis = visiveis.filter((e) => e.tipo === "variante").length;
   const nFiltros = contarFiltrosAtivos(filtros);
   // Mudar Grupo/Categoria poda os ids de Categoria/Subcategoria que deixaram de existir nas opções.
   const setCampo = (campo: keyof FiltrosVariantes) => (v: string[]) => setFiltros((prev) => podarFiltros(entradas, { ...prev, [campo]: v }));
+  const alternarSugestao = (k: SugestaoKey) => setSugestoes((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
   // Dropdown com <2 opções (e sem seleção) não filtra nada: some para não poluir.
   const defs: { label: string; campo: keyof FiltrosVariantes; options: FilterOption[] }[] = [
     { label: "Coleção", campo: "colecao", options: opcoes.colecoes },
@@ -438,7 +505,7 @@ export function VariantesDialog({ armarioId, onFechar, onAdicionar, chavesNaGrad
     <Dialog open modal={false} onOpenChange={(o) => { if (!o) onFechar(); }}>
       <DialogContent
         // Painel flutuante à direita: a grade atrás continua visível e recebe o drop (não-modal, sem overlay).
-        className="left-auto right-4 top-4 h-[calc(100dvh-2rem)] max-h-none w-[min(420px,calc(100vw-2rem))] max-w-none translate-x-0 translate-y-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-3 overflow-hidden data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
+        className="left-auto right-4 top-4 h-[calc(100dvh-2rem)] max-h-none w-[min(420px,calc(100vw-2rem))] max-w-none translate-x-0 translate-y-0 grid-rows-[auto_auto_auto_minmax(0,1fr)] gap-3 overflow-hidden data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
         onInteractOutside={(e) => e.preventDefault()}
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
@@ -462,6 +529,28 @@ export function VariantesDialog({ armarioId, onFechar, onAdicionar, chavesNaGrad
           {filtrosConfig.length > 0 && (
             <FilterButton filters={filtrosConfig} activeCount={nFiltros} onClear={() => setFiltros(FILTROS_VAZIOS)} />
           )}
+        </div>
+        {/* Sugestões rápidas: parecidos com o último produto adicionado/arrastado. Oculta sem referência. Combinam por E com a busca/filtros. */}
+        <div hidden={sugDisp.length === 0} className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-0.5 shrink-0 text-xs text-muted-foreground">
+            Parecidos com <span className="font-medium text-foreground">{referencia?.nome}</span>:
+          </span>
+          {sugDisp.map((k) => {
+            const ativo = sugestoes.includes(k);
+            return (
+              <Button
+                key={k}
+                type="button"
+                size="sm"
+                variant={ativo ? "default" : "outline"}
+                aria-pressed={ativo}
+                className="h-7 px-2 text-xs"
+                onClick={() => alternarSugestao(k)}
+              >
+                {SUGESTAO_ROTULO[k]}
+              </Button>
+            );
+          })}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
           {isLoading ? (
