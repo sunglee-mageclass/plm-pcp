@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/shared/NumberInput";
-import { Field, FieldSelectOpt } from "./shared";
+import { Field, FieldSelectOpt, FieldComboboxOpt } from "./shared";
 import type { AviamentoRow } from "./types";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
 
@@ -66,8 +66,9 @@ export function ModeloAviamentosSection({
             {/* 2 LINHAS (dono ago/2026 — nome de aviamento pode ser extenso e não caber):
                 linha 1 = Aviamento (2/3) · Cor/Variante (1/3); linha 2 = Consumo · % Loss · Custo. */}
             <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-2">
-              <FieldSelectOpt
+              <FieldComboboxOpt
                 label="Aviamento"
+                placeholder="Buscar aviamento…"
                 value={r.aviamento_id}
                 // Ao trocar de aviamento a variante escolhida deixa de fazer sentido (é de outro
                 // aviamento) — limpa junto. A guarda do _core rejeitaria membership inválido.

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/shared/NumberInput";
-import { Field, FieldSelectOpt } from "./shared";
+import { Field, FieldSelectOpt, FieldComboboxOpt } from "./shared";
 import { coresDaEtiqueta, type EtiquetaInfo, type ModeloEtiquetaRow, type Opt } from "./types";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
 import { mostraAvisoForaDaGrade, textoAjudaInsumoVinculado } from "./insumo-ajuda";
@@ -68,8 +68,9 @@ export function ModeloEtiquetasSection({
               </Button>
             </div>
             <div className="grid sm:grid-cols-2 gap-2">
-              <FieldSelectOpt
+              <FieldComboboxOpt
                 label="Etiqueta"
+                placeholder="Buscar insumo…"
                 value={r.etiqueta_id}
                 onChange={(v) => { onChangeRow(i, { etiqueta_id: v, cor_id: null }); onCampoEditado?.("etiquetas"); }}
                 options={etiquetas}
