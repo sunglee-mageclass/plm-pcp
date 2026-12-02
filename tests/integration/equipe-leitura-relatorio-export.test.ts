@@ -1,5 +1,5 @@
 // Equipe dinamica (Task 4) - Relatorio (eixo 'modelista') e Export (data_piloto) leem o 1o por tipo da filha modelo_colaboradores.
-// Migration 20261203130000_relatorio_export_colaboradores.sql. SO na copia local (Docker 54422), txn revertida (withTx).
+// Migration 20261219120000_relatorio_export_colaboradores.sql. SO na copia local (Docker 54422), txn revertida (withTx).
 // "1o do tipo" = ORDER BY ordem, created_at, id com colaborador_id NOT NULL (data_piloto: 1a COM data, sem exigir pessoa).
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";

@@ -14,9 +14,10 @@
 -- Guarda: aceita o md5 de ANTES ou o marcador desta migration (idempotente); divergente = P0001 e nada grava. Banco ANTES do site.
 -- md5 de ANTES : _relatorio_dim_sql 738a550514fe9cfc50b26a340bceb164 | _exportar_produtos_core cb54180591ac8be4ae6657d42aa79193
 -- md5 de DEPOIS: _relatorio_dim_sql 6f090bc8f3b44279667605e6a95b6a79 | _exportar_produtos_core 63a08c7b0091cf4fba5feee7901abdee
--- Volta (LIFO): supabase/rollback/20261203130000_relatorio_export_colaboradores_down.sql (neutro: so devolve os 2 textos).
--- ORDEM: aplicar DEPOIS de 20261217110000 (a def de ANTES do _exportar_produtos_core e a dela); migrations 2026121x que redefinam o core
--- a partir de data_piloto1 reverteriam esta troca - re-derivar do vivo.
+-- Volta (LIFO): supabase/rollback/20261219120000_relatorio_export_colaboradores_down.sql (neutro: so devolve os 2 textos).
+-- ORDEM: o numero (20261219120000) vem DEPOIS de 20261217110000 (keywords, que produz o texto de ANTES do _exportar_produtos_core) e das
+-- 20261218xxxxxx; assim um rebuild cronologico passa pela guarda. Depende tambem de 20261203100000 (tabela modelo_colaboradores, ja antes).
+-- Migration 2026121x posterior que redefina o core a partir de data_piloto1 reverteria esta troca - re-derivar do vivo.
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
 
