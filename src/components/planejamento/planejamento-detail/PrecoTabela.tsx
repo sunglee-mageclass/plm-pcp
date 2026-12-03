@@ -99,6 +99,11 @@ export function PrecoTabela(props: {
   /** Fechamento (dez/2026, Task 4) — PREÇO de venda FECHADO: o input vira só leitura (o banco recusa `preco_fechado`; o Salvar omite a coluna). Soma-se à trava
    *  da Integração (`travaPrecoVenda`, abaixo) e troca o motivo mostrado na Obs ("fechado", não "travado pela Integração"). */
   precoVendaFechado?: boolean;
+  /** Preço de ATACADO (dez/2026, Task 7) — o interno/importado digita o preço DIRETO (como o varejo), sem markup; grava em `modelos.preco_atacado`.
+   *  Chave de ver/editar PRÓPRIA e independente do varejo (`podeVerPrecoAtacado`/`podeEditarPrecoAtacado`, derivadas no pai). `atacadoFechado` = preço
+   *  de atacado FECHADO: input só leitura (o banco recusa `preco_fechado`; o Salvar omite a coluna). Não há trava da Integração para o atacado. */
+  draftPrecoAtacado: number | null | undefined; onPrecoAtacado: (v: string) => void;
+  podeVerPrecoAtacado: boolean; podeEditarPrecoAtacado: boolean; atacadoFechado: boolean;
   /** Fix round 1 (I-2, review Task 22) — card IMPORTADO com o módulo Produto Importado DESLIGADO nesta loja:
    *  o preço vira SÓ LEITURA (motivo PRÓPRIO, distinto da trava da Integração acima) — sem `piOn`, o gravador
    *  de preço fixo do importado (`usePlanejamentoSave.ts`, n1) não roda, então uma edição aqui nunca chegaria
@@ -117,6 +122,7 @@ export function PrecoTabela(props: {
 }) {
   const { markupReal, precoSug, precoBase, precoDigitado, draftPrecoVenda, onPrecoVenda, podeEditarPreco,
     travaPrecoVenda: travaPrecoVendaIntegracao = false, travaPrecoAnterior = false, precoImportadoOff = false, precoVendaFechado = false,
+    draftPrecoAtacado, onPrecoAtacado, podeVerPrecoAtacado, podeEditarPrecoAtacado, atacadoFechado,
     precoAnterior, onPrecoAnterior, versaoAnterior = null, versaoAnteriorCarregando = false, versaoAnteriorErro = false, onTentarVersaoAnterior,
     seloCusto, custoBase, consumo, consumoRealBOM, precoTecidoM, tecidoEstimado, aviamento, maoObraDev,
     onConsumo, onAviamento, materiaisBase, custoPrevisto, custosBom, custosAdicionaisSoma = 0,
@@ -303,6 +309,30 @@ export function PrecoTabela(props: {
               )}
             </td>
             <td className="py-2 pl-2 text-xs text-muted-foreground">{!podeVerPreco ? "sem permissão para ver o preço de venda" : <>markup calculado: preço ÷ custo{precoSug > 0 ? ` · vazio usa o sugerido (${brl(precoSug)})` : ""}{!podeEditarPreco ? " · sem permissão para editar" : precoImportadoOff ? " · módulo Produto Importado desligado" : precoVendaFechado ? " · preço fechado — reabra para alterar" : travaPrecoVenda ? " · travado pela Integração" : ""}</>}</td>
+          </tr>
+          {/* Preço de atacado (Task 7): digitado DIRETO (sem markup de entrada); a coluna Markup só informa preço ÷ custo. Mesmas travas do varejo,
+              exceto a da Integração (não existe p/ atacado): fechado, sem permissão e módulo Importado desligado deixam só leitura. */}
+          <tr className="border-t">
+            <td className="py-2 pr-3"><b>Preço de atacado</b></td>
+            <td className="py-2 px-2 text-right tabular-nums">{podeVerPrecoAtacado ? mkFmt(custoBase > 0 && draftPrecoAtacado && draftPrecoAtacado > 0 ? draftPrecoAtacado / custoBase : 0) : "—"}</td>
+            <td className="py-2 px-2 text-right">
+              {!podeVerPrecoAtacado ? (
+                <span className="tabular-nums">—</span>
+              ) : podeEditarPrecoAtacado && !atacadoFechado && !precoImportadoOff ? (
+                <MoneyInput
+                  fixedDecimals
+                  aria-label="Preço de atacado"
+                  className="ml-auto h-8 w-32 text-right tabular-nums"
+                  value={draftPrecoAtacado && draftPrecoAtacado > 0 ? draftPrecoAtacado : ""}
+                  placeholder="0,00"
+                  data-colab-path="preco_atacado"
+                  onChange={(e) => onPrecoAtacado(e.target.value)}
+                />
+              ) : (
+                <span className="tabular-nums">{draftPrecoAtacado && draftPrecoAtacado > 0 ? brl(draftPrecoAtacado) : "—"}</span>
+              )}
+            </td>
+            <td className="py-2 pl-2 text-xs text-muted-foreground">{!podeVerPrecoAtacado ? "sem permissão para ver o preço de atacado" : <>preço digitado direto (sem markup){!podeEditarPrecoAtacado ? " · sem permissão para editar" : precoImportadoOff ? " · módulo Produto Importado desligado" : atacadoFechado ? " · preço fechado — reabra para alterar" : ""}</>}</td>
           </tr>
           <tr className="border-t">
             <td className="py-2 pr-3">Consumo de tecido</td>

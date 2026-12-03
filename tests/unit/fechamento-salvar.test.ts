@@ -125,6 +125,16 @@ describe("Salvar do Sheet com fechamento (comportamento real)", () => {
     expect(r.avisos).toEqual(["O preço de venda e O preço de atacado foram fechados enquanto você editava — essa alteração não foi salva."]);
   });
 
+  it("preço ATACADO fechado (Task 7): preco_atacado SAI do _header, o varejo aberto segue e o rascunho do atacado volta ao servidor", async () => {
+    const r = await salvar({ linhaDoCard: { preco_atacado_fechado_em: EM, preco_atacado_fechado_por_nome: "Caio" } });
+    expect(r.args).not.toBeNull();
+    expect("preco_atacado" in r.args._header).toBe(false);
+    expect(r.args._header).toMatchObject({ preco_venda: 120, nome: "Vestido" });
+    expect(r.draftFinal.preco_atacado).toBe(70);
+    expect(r.draftFinal.preco_venda).toBe(120);
+    expect(r.avisos).toEqual(["O preço de atacado foi fechado enquanto você editava — essa alteração não foi salva."]);
+  });
+
   it("preço fechado e NÃO editado nesta sessão: sai do payload em silêncio (sem aviso)", async () => {
     const r = await salvar({
       linhaDoCard: { custo_fechado_em: EM, custo_fechado_por_nome: "Ana", preco_varejo_fechado_em: EM, preco_varejo_fechado_por_nome: "Bia" },

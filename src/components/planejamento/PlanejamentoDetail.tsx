@@ -2231,6 +2231,11 @@ function PlanejamentoDetailConteudo({
                 podeVerCustos={veCustos} podeVerPreco={veVarejo} podeEditarCustos={podeEditarCustos && !custoFechado} podeEditarPreco={podeEditarPreco} markupFaixaOn={markupFaixaOn}
                 travaPrecoVenda={travaIntegracao.has("preco_venda")} travaPrecoAnterior={travaIntegracao.has("preco_anterior")}
                 precoVendaFechado={varejoFechado}
+                // Task 7 — Preço de ATACADO do interno/importado: digitado direto (sem markup), chave própria e independente do varejo. Também exige
+                // `podeEditarPlanejamento` (como o varejo, `podeEditarPreco`): sem ele `aplicarRegrasCamposPlanejamento` apaga `preco_atacado` do payload em silêncio.
+                draftPrecoAtacado={draft.preco_atacado}
+                onPrecoAtacado={(v) => setDraftTracked((d) => ({ ...d, preco_atacado: numOr0(v) > 0 ? Number(v) : null }))}
+                podeVerPrecoAtacado={veAtacado} podeEditarPrecoAtacado={editaAtacado && podeEditarPlanejamento} atacadoFechado={atacadoFechado}
                 // Fix round 1 (I-2, review Task 22) — sem `piOn`, o gravador de preço fixo do importado
                 // (usePlanejamentoSave.ts, n1) nunca roda: editar aqui seria descartado em silêncio. `!isComprado`
                 // já garante que `draft.origem` só pode ser "importado" (não "revenda", que usa o outro ramo/
