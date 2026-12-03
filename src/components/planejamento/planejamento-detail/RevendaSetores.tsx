@@ -112,47 +112,8 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                 />
                 {produtoRevenda ? (
                   <>
-                    {!veAtacado ? <CampoRO label="Markup atacado" value="—" /> : (
-                    <div className="grid gap-1">
-                      <Label>Markup atacado</Label>
-                      <div className="relative">
-                        {/* value = markup EFETIVO (gravado OU derivado do preço — re-semeado no topo). Só RASCUNHO: o Salvar do Sheet grava
-                            (`payloadRevendaParaSalvar`; editar markup limpa o preço fixo do canal no servidor → preço deriva). */}
-                        <NumberInput
-                          blankZero
-                          placeholder="2,50"
-                          className="pr-6"
-                          value={markupAtacadoInput ?? 0}
-                          // Task 3 (Salvar por card): só rascunho — o Salvar do Sheet grava (payloadRevendaParaSalvar). Trava SÓ do Planejamento.
-                          // Permissão de preço (19/nov): EDITAR atacado = chave PRÓPRIA (`podeEditarAtacado`), não mais o OU do comprado.
-                          disabled={planBloqueado || !podeEditarAtacado}
-                          onChange={(e) => setMarkupAtacadoInput(Number(e.target.value) > 0 ? Number(e.target.value) : null)}
-                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
-                        />
-                        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">×</span>
-                      </div>
-                    </div>
-                    )}
-                    {!veVarejo ? <CampoRO label="Markup varejo" value="—" /> : (
-                    <div className="grid gap-1">
-                      <Label>Markup varejo</Label>
-                      <div className="relative">
-                        <NumberInput
-                          blankZero
-                          placeholder="2,50"
-                          className="pr-6"
-                          value={markupVarejoInput ?? 0}
-                          // P-53 A (fix 1, I-1b): mesma trava do markup atacado acima + Integração (D34/R8).
-                          disabled={planBloqueado || !podeEditarPrecoComprado || travaVarejo}
-                          onChange={(e) => setMarkupVarejoInput(Number(e.target.value) > 0 ? Number(e.target.value) : null)}
-                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
-                        />
-                        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">×</span>
-                      </div>
-                    </div>
-                    )}
-                    {/* F3.6 (ruling 11, R17; M2 — revisão Opus fix1): Preço anterior em linha própria, na posição do
-                        brief (Step 4.3) — logo ANTES do par atacado/varejo, DEPOIS dos Markups; acompanha o VAREJO. */}
+                    {/* F3.6 (ruling 11, R17; M2 — revisão Opus fix1): Preço anterior em linha própria, ACIMA dos markups (pedido do dono, Task 10b),
+                        logo depois do painel de referência e ANTES do par markup/preço de cada canal (não separa mais cada markup do seu preço); acompanha o VAREJO. */}
                     {!veVarejo ? (
                       // Permissão de preço (19/nov): o Preço anterior é do VAREJO — sem VER varejo mostra "—" (sem input, sem selo/dica que revelam o valor).
                       <div className="sm:col-span-2 sm:max-w-xs"><CampoRO label="Preço anterior" value="—" /></div>
@@ -204,6 +165,45 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                           )}
                         </div>
                       </div>
+                    )}
+                    {!veAtacado ? <CampoRO label="Markup atacado" value="—" /> : (
+                    <div className="grid gap-1">
+                      <Label>Markup atacado</Label>
+                      <div className="relative">
+                        {/* value = markup EFETIVO (gravado OU derivado do preço — re-semeado no topo). Só RASCUNHO: o Salvar do Sheet grava
+                            (`payloadRevendaParaSalvar`; editar markup limpa o preço fixo do canal no servidor → preço deriva). */}
+                        <NumberInput
+                          blankZero
+                          placeholder="2,50"
+                          className="pr-6"
+                          value={markupAtacadoInput ?? 0}
+                          // Task 3 (Salvar por card): só rascunho — o Salvar do Sheet grava (payloadRevendaParaSalvar). Trava SÓ do Planejamento.
+                          // Permissão de preço (19/nov): EDITAR atacado = chave PRÓPRIA (`podeEditarAtacado`), não mais o OU do comprado.
+                          disabled={planBloqueado || !podeEditarAtacado}
+                          onChange={(e) => setMarkupAtacadoInput(Number(e.target.value) > 0 ? Number(e.target.value) : null)}
+                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
+                        />
+                        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">×</span>
+                      </div>
+                    </div>
+                    )}
+                    {!veVarejo ? <CampoRO label="Markup varejo" value="—" /> : (
+                    <div className="grid gap-1">
+                      <Label>Markup varejo</Label>
+                      <div className="relative">
+                        <NumberInput
+                          blankZero
+                          placeholder="2,50"
+                          className="pr-6"
+                          value={markupVarejoInput ?? 0}
+                          // P-53 A (fix 1, I-1b): mesma trava do markup atacado acima + Integração (D34/R8).
+                          disabled={planBloqueado || !podeEditarPrecoComprado || travaVarejo}
+                          onChange={(e) => setMarkupVarejoInput(Number(e.target.value) > 0 ? Number(e.target.value) : null)}
+                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
+                        />
+                        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">×</span>
+                      </div>
+                    </div>
                     )}
                     {/* Preços EDITÁVEIS = preço FIXO (set/2026, sem derivar do markup): o que se EXIBE
                         em repouso é o preço REAL do modelo (`draft.preco_atacado`/`preco_venda`, já

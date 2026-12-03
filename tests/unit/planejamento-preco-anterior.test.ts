@@ -66,14 +66,15 @@ describe("Preço anterior (fonte)", () => {
     const iProxTr = s.indexOf("</tr>", iVenda);
     expect(s.slice(iVenda, iProxTr)).toContain('aria-label="Preço de venda"');
   });
-  it("Revenda: o campo vem DEPOIS dos Markups (Step 4.3 do brief), ANTES do par atacado/varejo, acompanha o VAREJO efetivo; selo junto do rótulo e ↺ ANTES do input", () => {
+  it("Revenda: o campo vem ACIMA dos Markups (pedido do dono, Task 10b; antes: Step 4.3 do brief), ANTES do par atacado/varejo, acompanha o VAREJO efetivo; selo junto do rótulo e ↺ ANTES do input", () => {
     const s = fonte(RS);
     const iAnt = s.indexOf('data-colab-path="preco_anterior"');
     expect(iAnt).toBeGreaterThan(0);
-    // M2 (fix1) — posição do brief: DEPOIS de "Markup varejo" (o 2º dos markups), ANTES de "Preço atacado".
-    const iMarkupVarejo = s.indexOf("<Label>Markup varejo</Label>");
-    expect(iMarkupVarejo).toBeGreaterThan(0);
-    expect(iAnt).toBeGreaterThan(iMarkupVarejo);
+    // Task 10b — pedido do dono: ACIMA dos 2 markups (não separa mais cada markup do seu preço), DEPOIS do painel de referência, ANTES de "Preço atacado".
+    const iMarkupAtacado = s.indexOf("<Label>Markup atacado</Label>");
+    expect(iMarkupAtacado).toBeGreaterThan(0);
+    expect(iAnt).toBeLessThan(iMarkupAtacado);
+    expect(iAnt).toBeGreaterThan(s.indexOf("<ReferenciaPrecoPainel"));
     expect(s.indexOf("<Label>Preço atacado</Label>")).toBeGreaterThan(iAnt);
     // P-146/P-158 + M4: v2+ = o varejo da versão anterior; v1 = o varejo GRAVADO (draft.preco_venda — o que o retrato manda).
     expect(s).toContain("const autoAnterior = precoAnteriorAutomatico(versaoAnterior, draft.preco_venda);");

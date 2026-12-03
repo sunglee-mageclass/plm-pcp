@@ -92,6 +92,21 @@ describe("PrecoRevendaBloco — painel de referência (Task 10)", () => {
     m.unmount();
   });
 
+  it("ordem (Task 10b): painel -> Preço anterior -> Markup atacado|varejo -> Preço atacado|varejo", async () => {
+    const m = await bloco();
+    const pos = (txt: string) => { const t = m.container.textContent ?? ""; const i = t.indexOf(txt); expect(i, txt).toBeGreaterThanOrEqual(0); return i; };
+    const ordem = ["Referência de cálculo", "Preço anterior", "Markup atacado", "Markup varejo", "Preço atacado", "Preço varejo"].map(pos);
+    expect(ordem).toEqual([...ordem].sort((a, b) => a - b));
+    m.unmount();
+    // as 2 outras variantes do Preço anterior também ficam acima dos markups
+    for (const over of [{ veVarejo: false }, { podeEditarPreco: false }]) {
+      const v = await bloco({}, over);
+      const t = v.container.textContent ?? "";
+      expect(t.indexOf("Preço anterior"), JSON.stringify(over)).toBeLessThan(t.indexOf("Markup atacado"));
+      v.unmount();
+    }
+  });
+
   it("o painel é tokenizado (sem hex/px solto) e CampoRO continua exportado", () => {
     const fonte = readFileSync("src/components/planejamento/planejamento-detail/RevendaSetores.tsx", "utf8");
     const trecho = fonte.slice(fonte.indexOf("export function ReferenciaPrecoPainel"), fonte.indexOf("export function PrecoRevendaBloco"));
