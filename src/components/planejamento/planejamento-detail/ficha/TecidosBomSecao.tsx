@@ -26,6 +26,8 @@ import { TIPOS, TIPO_LABEL, type TecidoBlock, type GradeRow, type OcAlloc } from
 import type { EstoqueArtigo } from "@/components/planejamento/planejamento-detail/campos";
 import { EtiquetaLavagemArtigoView } from "@/components/shared/EtiquetaLavagemArtigo";
 import { InfoHover } from "@/components/shared/InfoHover";
+import { ConsumoSugestao } from "@/components/shared/ConsumoSugestao";
+import { sugestaoConsumo } from "@/lib/consumo-sugestao";
 import { brl, fmtNum } from "@/lib/format";
 import { labelVarianteRow } from "@/lib/variante";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
@@ -58,6 +60,7 @@ export function TecidosBomSecao({
   estoque = SEM_ESTOQUE,
   categoriasPorArtigo,
   disabled = false,
+  planTecidoConsumo,
 }: {
   modeloId: string;
   blocks: TecidoBlock[];
@@ -80,6 +83,11 @@ export function TecidosBomSecao({
    * `disabled` explícito nos Selects de tecido/variante e no botão "+ adicionar tecido" (substituto).
    */
   disabled?: boolean;
+  /**
+   * Consumo zerado (03/dez): `tipo|numero` → consumo planejado no Plan. Tecido (o nível de cima). Com o Consumo do bloco em 0 o
+   * campo ganha o "i" + "Reutilizar" (`sugestaoConsumo`). Sem a prop / bloco sem planejado = sem sugestão.
+   */
+  planTecidoConsumo?: Record<string, number>;
 }) {
   const artigoNomeById = new Map(artigos.map((a) => [a.id, a.nome] as const));
   // Peças por posição de variante (grade_total por variante_numero), p/ a
@@ -223,6 +231,7 @@ export function TecidosBomSecao({
                     camposCopiados={camposCopiados}
                     onCampoEditado={onCampoEditado}
                     disabled={disabled}
+                    consumoPlanejado={planTecidoConsumo?.[`${tipo}|${b.numero}`]}
                   />
                 );
               })}
@@ -268,6 +277,7 @@ function TecidoBlockEditor({
   onCampoEditado,
   estoque,
   disabled = false,
+  consumoPlanejado,
 }: {
   modeloId: string;
   estoque: Record<string, EstoqueArtigo>;
@@ -287,7 +297,11 @@ function TecidoBlockEditor({
   camposCopiados?: Set<string>;
   onCampoEditado?: (k: string) => void;
   disabled?: boolean;
+  /** Consumo zerado: o consumo planejado no Plan. Tecido para este bloco (tipo+número), se houver. */
+  consumoPlanejado?: number;
 }) {
+  // Consumo zerado: só sugere com o campo em 0 e editável (botão dentro de `<fieldset disabled>` não responde ao hover).
+  const sugestaoPlan = disabled ? null : sugestaoConsumo({ atual: block.consumo, planejado: consumoPlanejado });
   const keyArtigo = `tecido:${block.tipo}:${block.numero}:artigo`;
   const keyConsumo = `tecido:${block.tipo}:${block.numero}:consumo`;
   const keyVariantes = `tecido:${block.tipo}:${block.numero}:variantes`;
@@ -403,7 +417,16 @@ function TecidoBlockEditor({
           )}
         </div>
         <Field label="Consumo">
-          <NumberInput type="number" step="0.001" placeholder="0,000" className={classeCopiado(camposCopiados, keyConsumo)} value={block.consumo || ""} onChange={(e) => { onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <NumberInput type="number" step="0.001" placeholder="0,000" className={`min-w-0 flex-1 ${classeCopiado(camposCopiados, keyConsumo)}`} value={block.consumo || ""} onChange={(e) => { onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
+            {sugestaoPlan !== null && (
+              <ConsumoSugestao
+                valor={sugestaoPlan}
+                onde="no Planejamento de Tecido"
+                onReutilizar={() => { onChangeBlock({ consumo: sugestaoPlan }); onCampoEditado?.(keyConsumo); }}
+              />
+            )}
+          </div>
         </Field>
         <Field label="% Loss">
           <NumberInput type="number" step="0.01" placeholder="0,00" value={block.loss_percent || ""} onChange={(e) => onChangeBlock({ loss_percent: Number(e.target.value) || 0 })} />

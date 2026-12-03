@@ -64,11 +64,11 @@ function varianteDoBom(v: VarianteRowDb): CadVarianteRow {
 function linhaDoBom(mt: TecidoRowDb, variantes: VarianteRowDb[], ctx: CtxCad): CadTecidoRow {
   const art = mt.artigo_id ? ctx.artigoMap[mt.artigo_id] : undefined;
   const preco = precoTec(ctx.frozen, mt.tipo, mt.numero, Number(art?.preco_por_metro ?? 0));
-  const consumo = Number(mt.consumo ?? 0);
-  const loss = Number(mt.loss_percent ?? 0);
+  // Consumo zerado (03/dez): a linha do CAD que NASCE do BOM (sem CAD no servidor) começa 0/0/0 — o consumo do BOM vira só
+  // SUGESTÃO ("Reutilizar", `sugestaoConsumo`), nunca cópia automática. O CAD que JÁ existe no servidor segue como está gravado.
   return {
     numero: mt.numero, tipo: mt.tipo as TipoTec, artigo_id: mt.artigo_id,
-    consumo_cad: consumo, loss_percent_cad: loss, custo_cad: calcCusto(consumo, loss, preco),
+    consumo_cad: 0, loss_percent_cad: 0, custo_cad: 0,
     tamanho_folha: 0, preco, largura: Number(art?.largura_estimada ?? 0),
     artigo_nome: art?.nome ?? null, etiqueta_lavagem_urls: [],
     variantes: variantes.filter((v) => v.modelo_tecido_id === mt.id).map(varianteDoBom),
@@ -194,11 +194,10 @@ export function sincronizarCadComBlocos(prev: CadTecidoRow[], blocks: TecidoBloc
     changed = true;
     const art = ctx.artigoMap[b.artigo_id];
     const preco = precoTec(ctx.frozen, b.tipo, b.numero, Number(art?.preco_por_metro ?? 0));
-    const consumo = b.consumo || 0;
-    const loss = b.loss_percent || 0;
+    // Consumo zerado (03/dez): linha nova do CAD nasce 0/0/0 (o consumo do bloco é só sugestão).
     next.push({
       numero: b.numero, tipo: b.tipo, artigo_id: b.artigo_id,
-      consumo_cad: consumo, loss_percent_cad: loss, custo_cad: calcCusto(consumo, loss, preco),
+      consumo_cad: 0, loss_percent_cad: 0, custo_cad: 0,
       tamanho_folha: 0, preco, largura: Number(art?.largura_estimada ?? 0),
       artigo_nome: art?.nome ?? null, etiqueta_lavagem_urls: [],
       variantes: variantesDoBloco(b).map((v) => ({
@@ -214,9 +213,12 @@ export function sincronizarCadComBlocos(prev: CadTecidoRow[], blocks: TecidoBloc
 }
 
 /**
- * Propagação BOM → CAD (Dev :2441-2456): consumo/%loss do bloco vão para a linha do mesmo tipo+número, com o custo
- * recalculado. F3.3 (T4): trocar o artigo do bloco leva artigo/preço/largura/nome à linha (no Dev a linha ficava com o
- * artigo antigo e as variantes do novo). Só roda por AÇÃO do usuário (handlers/Importar) — nunca muda o CAD sozinho.
+ * Propagação BOM → CAD (Dev :2441-2456). F3.3 (T4): trocar o artigo do bloco leva artigo/preço/largura/nome à linha (no
+ * Dev a linha ficava com o artigo antigo e as variantes do novo). Só roda por AÇÃO do usuário (handlers/Importar) — nunca
+ * muda o CAD sozinho. CONSUMO ZERADO (03/dez, decisão do dono): consumo/%loss do bloco NÃO vão mais ao CAD — escrever no
+ * BOM não sobe para o CAD; o CAD só recebe consumo quando a pessoa digita OU clica "Reutilizar" (`sugestaoConsumo`). Por
+ * isso `patch.consumo`/`patch.loss_percent` são IGNORADOS aqui (ficam no tipo só porque o Importar e o `useFichaBom` os
+ * montam). Custo recalculado com o consumo que a linha JÁ tem.
  */
 export function propagarBlocoParaCad(prev: CadTecidoRow[], tipo: string, numero: number, patch: PatchBlocoCad, ctx: CtxCad): CadTecidoRow[] {
   let changed = false;
@@ -231,8 +233,6 @@ export function propagarBlocoParaCad(prev: CadTecidoRow[], tipo: string, numero:
         largura: Number(art?.largura_estimada ?? 0),
       };
     }
-    if (patch.consumo !== undefined && patch.consumo !== linha.consumo_cad) linha = { ...linha, consumo_cad: patch.consumo };
-    if (patch.loss_percent !== undefined && patch.loss_percent !== linha.loss_percent_cad) linha = { ...linha, loss_percent_cad: patch.loss_percent };
     if (linha === t) return t;
     changed = true;
     return { ...linha, custo_cad: calcCusto(linha.consumo_cad, linha.loss_percent_cad, linha.preco) };

@@ -152,7 +152,11 @@ export function useFichaCad({
     setLinhas((prev) => atualizarLinhaCad(prev, i, patch));
     if (patch.consumo_cad !== undefined || patch.loss_percent_cad !== undefined) {
       const t = linhasRef.current[i];
-      if (t) aplicarConsumoNoBom(t.tipo, t.numero, { consumo: patch.consumo_cad, loss_percent: patch.loss_percent_cad });
+      // Consumo zerado (03/dez): CAD 0 = "não preenchido" e NÃO escreve no BOM (espelho do back-sync condicional do servidor,
+      // `consumo_cad > 0`) — apagar o campo do CAD não pode zerar o consumo do BOM na tela. Só o PREENCHIDO desce.
+      if (t && Number(patch.consumo_cad ?? t.consumo_cad ?? 0) > 0) {
+        aplicarConsumoNoBom(t.tipo, t.numero, { consumo: patch.consumo_cad, loss_percent: patch.loss_percent_cad });
+      }
     }
   };
   const updateVar = (i: number, j: number, patch: Partial<CadVarianteRow>) => {

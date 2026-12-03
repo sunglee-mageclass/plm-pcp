@@ -49,13 +49,13 @@ const cadServidor: CadRowDb = {
 const hidratadoComCad = () => hidratarCad({ cad: cadServidor, bomTecidos: [bomT1, bomF1], bomVariantes: bomVars, artigoMap, frozen: {} });
 
 describe("hidratarCad — carga (Dev :1040-1174)", () => {
-  it("sem CAD: semeia do BOM, folhas/metragem zeradas, Tecido antes do Forro", () => {
+  it("sem CAD: semeia do BOM (artigo/variantes/preço), consumo/%loss/custo ZERADOS (consumo zerado 03/dez), Tecido antes do Forro", () => {
     const out = hidratarCad({ cad: null, bomTecidos: [bomF1, bomT1], bomVariantes: bomVars, artigoMap, frozen: {} });
     expect(out.map((t) => `${t.tipo}${t.numero}`)).toEqual(["tecido1", "forro1"]);
     const t1 = out[0];
     expect(t1.id).toBeUndefined();
-    expect(t1).toMatchObject({ artigo_id: A, consumo_cad: 1.85, loss_percent_cad: 3, tamanho_folha: 0, preco: 30, largura: 1.4, artigo_nome: "Linho" });
-    expect(t1.custo_cad).toBe(calcCusto(1.85, 3, 30));
+    expect(t1).toMatchObject({ artigo_id: A, consumo_cad: 0, loss_percent_cad: 0, custo_cad: 0, tamanho_folha: 0, preco: 30, largura: 1.4, artigo_nome: "Linho" });
+    expect(out[1]).toMatchObject({ consumo_cad: 0, loss_percent_cad: 0, custo_cad: 0 }); // o forro também: o BOM tem 0,9/2% e NÃO é copiado
     expect(t1.variantes.map((v) => [v.variante_tecido_id, v.ordem, v.quantidade_folhas, v.metragem_planejada])).toEqual([[V1, 1, 0, 0], [V2, 2, 0, 0]]);
     expect(out[1].variantes[0].complementa_variante_ids).toEqual([V1, V2]);
   });
@@ -63,6 +63,9 @@ describe("hidratarCad — carga (Dev :1040-1174)", () => {
     const out = hidratadoComCad();
     expect(out.map((t) => `${t.tipo}${t.numero}:${t.id ?? "-"}`)).toEqual(["tecido1:ct1", "forro1:-"]);
     const t1 = out[0];
+    // CAD JÁ GRAVADO no servidor segue mostrando o que está gravado (nunca força 0); só o bloco que nasce do BOM nasce 0.
+    expect(t1).toMatchObject({ consumo_cad: 1.85, loss_percent_cad: 3, custo_cad: 57.17 });
+    expect(out[1]).toMatchObject({ consumo_cad: 0, loss_percent_cad: 0, custo_cad: 0 });
     expect(t1.tamanho_folha).toBe(1.2);
     expect(t1.artigo_nome).toBe("Linho [metro]");
     expect(t1.variantes.map((v) => [v.variante_tecido_id, v.quantidade_folhas, v.variante_nome, v.variante_cor])).toEqual([
@@ -104,16 +107,23 @@ describe("sincronizarCadComBlocos — BOM → CAD (Dev :1314-1386 + T4)", () => 
     const out = sincronizarCadComBlocos(hidratadoComCad(), b, {}, ctx);
     expect(out.map((t) => `${t.tipo}${t.numero}:${t.id ?? "-"}`)).toEqual(["tecido1:ct1", "tecido2:-"]);
     expect(out[0].variantes).toEqual([]);
-    expect(out[1]).toMatchObject({ artigo_id: A, consumo_cad: 1.1, preco: 30, largura: 1.4, artigo_nome: "Linho" });
+    // consumo zerado (03/dez): a linha nova nasce 0/0/0 mesmo com o bloco em 1,1 — o consumo do bloco é só sugestão.
+    expect(out[1]).toMatchObject({ artigo_id: A, consumo_cad: 0, loss_percent_cad: 0, custo_cad: 0, preco: 30, largura: 1.4, artigo_nome: "Linho" });
   });
 });
 
-describe("propagarBlocoParaCad — Dev :2441-2456 (+ artigo, T4)", () => {
-  it("consumo/%loss do bloco vão para a linha do mesmo tipo+número, com o custo recalculado", () => {
-    const out = propagarBlocoParaCad(hidratadoComCad(), "tecido", 1, { consumo: 2 }, ctx);
-    expect(out[0].consumo_cad).toBe(2);
-    expect(out[0].custo_cad).toBe(calcCusto(2, 3, 30));
-    expect(out[1].consumo_cad).toBe(0.9);
+describe("propagarBlocoParaCad — Dev :2441-2456 (+ artigo, T4; consumo zerado 03/dez)", () => {
+  it("consumo/%loss do bloco NÃO sobem mais para o CAD (só sugestão 'Reutilizar') — mesma referência, linha intacta", () => {
+    const linhas = hidratadoComCad();
+    const out = propagarBlocoParaCad(linhas, "tecido", 1, { consumo: 2, loss_percent: 9 }, ctx);
+    expect(out).toBe(linhas);
+    expect(out[0]).toMatchObject({ consumo_cad: 1.85, loss_percent_cad: 3 });
+    expect(out[1].consumo_cad).toBe(0);
+  });
+  it("consumo+artigo no mesmo patch: só o artigo vai; o custo usa o consumo que a linha já tinha", () => {
+    const out = propagarBlocoParaCad(hidratadoComCad(), "tecido", 1, { consumo: 5, artigo_id: F }, ctx);
+    expect(out[0]).toMatchObject({ artigo_id: F, consumo_cad: 1.85, preco: 18 });
+    expect(out[0].custo_cad).toBe(calcCusto(1.85, 3, 18));
   });
   it("trocar o artigo do bloco leva artigo, preço, largura e nome à linha", () => {
     const out = propagarBlocoParaCad(hidratadoComCad(), "tecido", 1, { artigo_id: F }, ctx);
@@ -138,7 +148,12 @@ describe("edição direta na seção CAD (Dev :1176-1220)", () => {
 });
 
 describe("calcularFolhasAuto — Dev :1222-1269 (grade × proporção × consumo × largura; casamento)", () => {
-  const linhas = hidratarCad({ cad: null, bomTecidos: [bomT1, bomF1], bomVariantes: bomVars, artigoMap, frozen: {} });
+  // Consumo zerado (03/dez): o CAD nasce 0 — aqui a pessoa JÁ preencheu o consumo/%loss (digitou ou "Reutilizou").
+  const semeado = hidratarCad({ cad: null, bomTecidos: [bomT1, bomF1], bomVariantes: bomVars, artigoMap, frozen: {} });
+  const linhas = [
+    { ...semeado[0], consumo_cad: 1.85, loss_percent_cad: 3 },
+    { ...semeado[1], consumo_cad: 0.9, loss_percent_cad: 2 },
+  ];
   const grades = [{ variante_numero: 1, grades: {}, grade_total: 24 }, { variante_numero: 2, grades: {}, grade_total: 12 }];
   const prop = { P: 1, M: 2, G: 2, GG: 1 };
   it("Tecido 1: folhas = peças ÷ Σproporção; metragem = peças × consumo × (1+loss); folha = base ÷ folhas ÷ largura", () => {
@@ -153,6 +168,11 @@ describe("calcularFolhasAuto — Dev :1222-1269 (grade × proporção × consumo
     expect(f1.variantes[0].quantidade_folhas).toBe(6);
     expect(f1.variantes[0].metragem_planejada).toBeCloseTo(33.05, 2);
     expect(f1.tamanho_folha).toBeCloseTo(3.6, 2);
+  });
+  it("CAD ainda zerado (não preenchido) ⇒ metragem 0, sem inventar consumo", () => {
+    const [t1] = calcularFolhasAuto(semeado, grades, prop);
+    expect(t1.variantes.map((v) => v.metragem_planejada)).toEqual([0, 0]);
+    expect(t1.tamanho_folha).toBe(0);
   });
   it("idempotente ⇒ mesma referência na 2ª passada", () => {
     const uma = calcularFolhasAuto(linhas, grades, prop);

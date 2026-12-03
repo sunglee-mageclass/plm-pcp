@@ -24,6 +24,7 @@ import type { SecaoSheetKey } from "../selos-secoes";
 import { SECOES_FICHA_INTERNO, type SecoesFicha } from "@/components/planejamento/planejamento-detail/comprado";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import { gradeMapa, gradeTotal } from "@/lib/insumo-tamanho";
+import { sugestaoConsumo } from "@/lib/consumo-sugestao";
 
 // Avisos da trava ÚNICA (R2), IGUAIS aos da F3.1 (`AvisoCamposDev`): sem a trava interina "tem CAD", o "Editar" destrava
 // BOM e CAD como os demais campos do Dev (F3.3) — "enviado" usa a MESMA frase.
@@ -72,6 +73,14 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
   const vv = visiveis ?? SECOES_FICHA_INTERNO;
   // urg R1: grade do modelo p/ o aviso do insumo vinculado a um tamanho que ela não tem (comprado: grade externa => total 0 => sem aviso).
   const gradeInfo = { mapa: gradeMapa(estado.grades), total: gradeTotal(estado.grades) };
+  // Consumo zerado: o CAD sugere o consumo do BOM (seção "Tecidos", o nível de cima) do bloco de mesmo tipo+número — só com o
+  // Consumo CAD em 0 (`sugestaoConsumo`). A % loss do bloco vai junto no "Reutilizar" (o servidor grava consumo e perda do CAD no BOM).
+  const sugestaoCad = (t: { tipo: string; numero: number; consumo_cad: number }) => {
+    const b = estado.blocks.find((x) => x.tipo === t.tipo && x.numero === t.numero);
+    const consumo = sugestaoConsumo({ atual: t.consumo_cad, planejado: b?.consumo });
+    if (consumo === null) return null;
+    return { consumo, loss_percent: Number(b?.loss_percent ?? 0), onde: numeros?.tecidos ? `na seção ${numeros.tecidos}` : "na seção Tecidos / Forros / Entretelas" };
+  };
   const carregando = !ficha.carregado;
   // Lote B (revisão do commit 6fac668, I1) — uma recarga do CAD que FALHA depois de já ter carregado uma vez
   // (foco, invalidação pós-Salvar, Realtime) não regride `ficha.carregado` (`bom.hidratado`/`cad.hidratado` são
@@ -110,6 +119,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
             onCampoEditado={ficha.onCampoEditado}
             estoque={estoque}
             disabled={!ficha.podeEditar}
+            planTecidoConsumo={dados.planTecidoConsumo}
           />,
         )}
       </SecaoBom>
@@ -204,6 +214,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
                 onToggleAutoFolhas={ficha.cad.handlers.setAutoFolhas}
                 readOnly={!ficha.cadGravavel}
                 hideSeparar
+                sugestaoPorLinha={sugestaoCad}
               />
             </>
           ),

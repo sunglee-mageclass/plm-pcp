@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { Badge } from "@/components/ui/badge";
 import { Field } from "./shared";
+import { ConsumoSugestao } from "@/components/shared/ConsumoSugestao";
 import { EtiquetaLavagemArtigoView } from "@/components/shared/EtiquetaLavagemArtigo";
 import { fmtNum } from "@/lib/format";
 import { varianteLabel } from "@/lib/variante";
@@ -22,9 +23,16 @@ type Props = {
   separarReadOnly?: boolean;
   /** Esconde a coluna "Metr. a Separar/Enviar" — é etapa da Explosão, não do cálculo do CAD. */
   hideSeparar?: boolean;
+  /**
+   * Consumo zerado (03/dez): o planejado do nível de cima (o BOM, seção "Tecidos") para a linha. Quem passa a prop decide
+   * quando sugerir (`sugestaoConsumo` devolve null com o campo preenchido) — devolvendo um valor, o campo Consumo CAD ganha o
+   * "i" ("Foi planejado o uso de X …") + "Reutilizar", que preenche o consumo (e a % loss, se também estiver zerada e o BOM
+   * tiver uma). Sem a prop = comportamento de sempre (Desenvolvimento antigo).
+   */
+  sugestaoPorLinha?: (t: TecidoRow) => { consumo: number; loss_percent?: number; onde: string } | null;
 };
 
-export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, onToggleAutoFolhas, readOnly, separarReadOnly, hideSeparar }: Props) {
+export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, onToggleAutoFolhas, readOnly, separarReadOnly, hideSeparar, sugestaoPorLinha }: Props) {
   const ro = !!autoFolhas || !!readOnly;
   return (
     <Card className="p-5 max-md:p-3 space-y-4">
@@ -53,6 +61,7 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
       )}
       {tecidos.map((t, i) => {
         const compl = !(t.tipo === "tecido" && t.numero === 1);
+        const sug = !readOnly && sugestaoPorLinha ? sugestaoPorLinha(t) : null;
         return (
         <Card key={`${t.tipo}-${t.numero}-${i}`} className="p-4 max-md:p-3 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -73,8 +82,20 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
               {readOnly ? (
                 <Input value={fmtNum(t.consumo_cad)} readOnly className="bg-muted" />
               ) : (
-                <NumberInput type="number" step="0.01" placeholder="0,00" value={t.consumo_cad || ""}
-                  onChange={(e) => updateTec(i, { consumo_cad: Math.max(0, Number(e.target.value)) })} />
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <NumberInput type="number" step="0.01" placeholder="0,00" className="min-w-0 flex-1" value={t.consumo_cad || ""}
+                    onChange={(e) => updateTec(i, { consumo_cad: Math.max(0, Number(e.target.value)) })} />
+                  {sug && (
+                    <ConsumoSugestao
+                      valor={sug.consumo}
+                      onde={sug.onde}
+                      onReutilizar={() => updateTec(i, {
+                        consumo_cad: sug.consumo,
+                        ...(!(t.loss_percent_cad > 0) && (sug.loss_percent ?? 0) > 0 ? { loss_percent_cad: sug.loss_percent } : {}),
+                      })}
+                    />
+                  )}
+                </div>
               )}
             </Field>
             <Field label="% Loss CAD">

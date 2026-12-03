@@ -29,6 +29,7 @@ const SEM_AVIAMENTOS: AviamentoFicha[] = [];
 const SEM_ETIQUETAS: EtiquetaInfo[] = [];
 const SEM_PRECOS: Record<string, number> = {};
 const SEM_CONDICOES: Record<string, boolean> = {};
+const SEM_PLAN_CONSUMO: Record<string, number> = {};
 const TAMANHOS_PADRAO = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
 
 /** F3.3 — `cad` + `cad_tecidos` (com o artigo) + `cad_tecido_variantes` (com os rótulos): os MESMOS campos do Dev
@@ -38,6 +39,25 @@ const SELECT_CAD_FICHA =
   "artigos:artigo_id(nome,preco_por_metro,unidade_medida,etiqueta_lavagem_urls,largura_estimada)," +
   "cad_tecido_variantes(id,variante_tecido_id,ordem,multiplicador,quantidade_folhas,metragem_planejada,metragem_enviada,complementa_variante_ids," +
   "variantes_tecido:variante_tecido_id(nome_variante,codigo_variante,cor:cor_id(nome),apelido:cor_apelido_id(nome))))";
+
+/**
+ * Consumo zerado — achata os materiais dos slots do modelo em `tipo|numero` → consumo planejado (> 0). Normalmente 1 slot
+ * por modelo; se vierem mais, vale o MAIOR (determinístico). Puro (testado em consumo-sugestao.test.ts).
+ */
+export function consumoPlanejadoPorBloco(
+  slots: { plan_tecido_materiais?: { tipo: string; numero: number; consumo: number | string | null }[] | null }[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of slots) {
+    for (const m of s.plan_tecido_materiais ?? []) {
+      const c = Number(m.consumo ?? 0);
+      if (!Number.isFinite(c) || c <= 0) continue;
+      const k = `${m.tipo}|${m.numero}`;
+      if (c > (out[k] ?? 0)) out[k] = c;
+    }
+  }
+  return out;
+}
 
 /** As 5 keys EXATAS do BOM do servidor (T5 m1) — fonte única p/ `bomMudouNoServidor`/`chavesFichaBom`. */
 export function chavesBomServidor(modeloId: string | null): QueryKey[] {
@@ -265,6 +285,22 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
       return (data ?? null) as CadRowDb | null;
     },
   });
+  // Consumo zerado (03/dez, Etapa 2b) — o consumo PLANEJADO no Plan. Tecido por `tipo|numero`, só p/ a sugestão "Reutilizar"
+  // do campo Consumo do BOM (nível de cima; `sugestaoConsumo`). Leitura SÓ de apoio: fora do `bomFetching`/`chavesFichaBom`
+  // (não é do BOM — não pode atrasar a carga nem entrar na conferência de conflito). O RLS por loja já cobre; sem portão de
+  // módulo (loja sem Plan. Tecido/OTB = nenhuma linha = sem sugestão). Erro/ausência = sem sugestão, nunca quebra o Sheet.
+  const qPlanConsumo = useQuery({
+    queryKey: ["plan-ficha-plan-tecido-consumo", modeloId],
+    enabled: on,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("plan_tecido_slots")
+        .select("id, plan_tecido_materiais(tipo, numero, consumo)")
+        .eq("modelo_id", modeloId);
+      if (error) throw error;
+      return consumoPlanejadoPorBloco((data ?? []) as { plan_tecido_materiais?: { tipo: string; numero: number; consumo: number | string | null }[] | null }[]);
+    },
+  });
   // I2 (F3.2) + F3.3 — a carga só mexe no estado com as 6 queries ESTÁVEIS: as 5 do BOM e a do CAD.
   const bomFetching = qTecidos.isFetching || qOcLinks.isFetching || qAviamentosModelo.isFetching
     || qEtiquetasModelo.isFetching || qGrades.isFetching || qCad.isFetching;
@@ -329,6 +365,8 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
     gradesData: qGrades.data,
     bomFetching,
     condicoes: qCondicoes.data ?? SEM_CONDICOES,
+    /** Consumo zerado — `tipo|numero` → consumo planejado no Plan. Tecido (só > 0). Vazio = sem sugestão. */
+    planTecidoConsumo: qPlanConsumo.data ?? SEM_PLAN_CONSUMO,
     cadExiste: !!qCad.data?.id,
     cadFetched: qCad.isSuccess,
     /** T9 m3 — a trava "carregando" não pode ficar muda pra sempre se a query de CAD der erro. */
