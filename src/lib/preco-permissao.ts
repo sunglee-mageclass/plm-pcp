@@ -27,7 +27,30 @@ export function podeEditarPrecoAtacado(canEdit: (k: string) => boolean): boolean
 
 /** As 2 chaves de preço (varejo, atacado). */
 export const CHAVES_PRECO: readonly string[] = [CHAVE_EDITAR_PRECO_VAREJO, CHAVE_EDITAR_PRECO_ATACADO];
-export const ehChavePreco = (chave: string): boolean => CHAVES_PRECO.includes(chave);
+
+/** Fechamento de custo/preço (dez/2026, Task 4): quem pode FECHAR/REABRIR o custo e o preço do card. Mesmo regime das chaves de preço — admin NÃO fura
+ *  (`ehPaginaSemBypassAdmin` em useAuth; no banco `_pode_editar_preco`) e a delegação é "não dá o que não tem" (`_exige_delegacao_preco` cobre as 2). */
+export const CHAVE_FECHAR_CUSTO = "criacao_planejamento:fechar_custo" as const;
+export const CHAVE_FECHAR_PRECO = "criacao_planejamento:fechar_preco" as const;
+export const CHAVES_FECHAMENTO: readonly string[] = [CHAVE_FECHAR_CUSTO, CHAVE_FECHAR_PRECO];
+export const ehChaveFechamento = (chave: string): boolean => CHAVES_FECHAMENTO.includes(chave);
+
+/** Chave que o ADMIN não fura e cuja concessão é condicional a ter EDITAR dela: as 2 de preço E as 2 de fechamento (o editor trata as 4 igual). */
+export const ehChavePreco = (chave: string): boolean => CHAVES_PRECO.includes(chave) || CHAVES_FECHAMENTO.includes(chave);
+
+export function podeFecharCusto(canEdit: (k: string) => boolean): boolean {
+  return canEdit(CHAVE_FECHAR_CUSTO);
+}
+export function podeFecharPreco(canEdit: (k: string) => boolean): boolean {
+  return canEdit(CHAVE_FECHAR_PRECO);
+}
+
+/** Aviso âmbar da célula travada no editor: preço (texto de sempre) × fechamento (a chave não é "um preço"). */
+export function textoDelegacaoTravada(chave: string): string {
+  return ehChaveFechamento(chave)
+    ? "Só quem tem EDITAR desta permissão (ou o super admin) pode concedê-la, Leitor ou Editor."
+    : "Só quem tem EDITAR deste preço (ou o super admin) pode concedê-lo, Leitor ou Editor.";
+}
 
 /**
  * Editor de permissões (PermissoesModal/PapelEditor) — DELEGAÇÃO CONDICIONAL ("não dá o que não tem"): TER EDITAR da chave de preço é o que habilita

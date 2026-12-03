@@ -140,7 +140,7 @@ export type FichaSave = {
  * (`motivoTravaDev`, com o "Editar" já considerado). A trava interina "cad" da F3.2 saiu na F3.3 (o Salvar grava o CAD —
  * plano F3.3 §3).
  */
-export type MotivoSomenteLeitura = "permissao" | "enviado" | "carregando" | null;
+export type MotivoSomenteLeitura = "permissao" | "enviado" | "custo_fechado" | "carregando" | null;
 
 export function useFichaTecnica(a: {
   modeloId: string | null;
@@ -154,6 +154,9 @@ export function useFichaTecnica(a: {
   maoObraVivo: number;
   /** F3.1 — `motivoTravaDev` do orquestrador ("sem_permissao" | "enviado" | null; o "Editar" já zera o "enviado"). */
   travaDev: MotivoTravaDev;
+  /** Fechamento de custo (dez/2026, Task 4) — `modelos.custo_fechado_em` não nulo: BOM + CAD + grade ficam só-leitura (nada da composição vai no Salvar).
+   *  Tem precedência sobre os outros motivos: o "Editar" da Explosão NÃO destrava (só reabrir o custo). Omitido = aberto (comportamento de sempre). */
+  custoFechado?: boolean;
   /** F3.3 — `modelos.ordem_criacao_enviada` do SERVIDOR (D2: antes dela o Planejamento não cria o CAD). */
   ordemEnviada: boolean;
   /** P-120 A (plano `2026-09-29-tamanho-em`, fix I-1) — `draft.tamanho_tipo`: repassado ao `useFichaBom` p/ a
@@ -321,7 +324,8 @@ export function useFichaTecnica(a: {
   // DUAS estruturas, então o próximo Salvar do Dev não desfaz nada (prova: plano F3.3 §3). O "Editar" da F3.1 destrava
   // BOM e CAD junto com os demais campos do Dev.
   const motivoSomenteLeitura: MotivoSomenteLeitura =
-    a.travaDev === "sem_permissao" || !podeEditarFicha ? "permissao"
+    a.custoFechado ? "custo_fechado"
+    : a.travaDev === "sem_permissao" || !podeEditarFicha ? "permissao"
       : a.travaDev === "enviado" ? "enviado"
         : !dados.cadFetched ? "carregando"
           : null;

@@ -14,7 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, ArrowLeft, Save, Pencil, Send, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { podeVerPrecoVarejo, podeVerPrecoAtacado, podeEditarPrecoVarejo, podeEditarPrecoAtacado } from "@/lib/preco-permissao";
+import { podeVerPrecoVarejo, podeVerPrecoAtacado, podeEditarPrecoVarejo, podeEditarPrecoAtacado, podeFecharCusto, podeFecharPreco } from "@/lib/preco-permissao";
 import { VersoesExistentesAviso, useVersoesFamilia } from "@/components/planejamento/VersoesExistentesAviso";
 import { buscarVersoesFamilia } from "@/lib/versoes-familia-query";
 import { agruparPorFamilia, precisaConfirmar } from "@/lib/versoes-familia";
@@ -30,7 +30,7 @@ import { consumirFlag } from "@/lib/cq-status-tela";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
-import { textoCancelarLancamento, textoRegerarRefConflitos } from "@/lib/confirmacoes-textos";
+import { textoCancelarLancamento, textoRegerarRefConflitos, textoReabrirCusto } from "@/lib/confirmacoes-textos";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
@@ -90,6 +90,10 @@ import {
   type EstoqueArtigo,
 } from "@/components/planejamento/planejamento-detail/campos";
 import { PrecoTabela } from "@/components/planejamento/planejamento-detail/PrecoTabela";
+import { FechamentoBarra, FechamentoResumoSelo } from "@/components/planejamento/planejamento-detail/FechamentoBarra";
+import { useFechamento } from "@/components/planejamento/planejamento-detail/useFechamento";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
+import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
 import { rotuloConflitoPlan, invalidarAposAprovarMO, camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
@@ -273,6 +277,13 @@ function PlanejamentoDetailConteudo({
       return data;
     },
   });
+  // Fechamento de custo/preço (dez/2026, Task 4): os 3 pares `*_fechado_*` vêm no `select("*")` do card (`modeloData`). "Fechado" = `*_fechado_em`
+  // não nulo. CUSTO fechado trava a composição (ficha/BOM/CAD/grade/M.O.: ver `useFichaTecnica`, `editorMaoObra`, `PrecoTabela`); PREÇO fechado trava o
+  // input daquele preço e o Salvar OMITE a coluna (`usePlanejamentoSave`, junto da trava da Integração). O servidor recusa o resto (gatilhos da Task 3).
+  const fechamento = useMemo(() => fechamentoDaLinha(modeloData as Record<string, unknown> | null | undefined), [modeloData]);
+  const custoFechado = estaFechado(fechamento.custo);
+  const varejoFechado = estaFechado(fechamento.preco_varejo);
+  const atacadoFechado = estaFechado(fechamento.preco_atacado);
   // ── F3.1 — trava dos campos vindos do Desenvolvimento ──────────────────────────────────────────────
   // Pós-Explosão (decisão F3 #1): SÓ nas seções vindas do Dev (Info Gerais/Coleção/Preço/MO/Lançamento seguem
   // livres). "Editar" destrava; Salvar re-trava (paridade com o Dev, ModeloDetailPanel.tsx:1600, :2273,
@@ -552,6 +563,8 @@ function PlanejamentoDetailConteudo({
     setDraftTracked,
     maoObraVivo: maoObraDevLive,
     travaDev: motivoTravaDev,
+    // Custo FECHADO trava a composição inteira (Tecidos/Aviamentos/Insumos/Grade/CAD) — decisão do dono (03/dez): nem o CAD mexe no consumo.
+    custoFechado,
     // F3.3 — D2: o CAD só nasce depois da Ordem de Criação. Lê o SERVIDOR (o `enviada` local é declarado mais abaixo).
     ordemEnviada: !!(modeloData as any)?.ordem_criacao_enviada,
     // Fix I-1 (review T3+T7) — a Grade Total sem proporção reparte só entre os tamanhos visíveis do "Tamanho em".
@@ -748,7 +761,8 @@ function PlanejamentoDetailConteudo({
               precoAtacadoFixo: revenda.precoAtacadoDraft ? Number(revenda.precoAtacadoDraft) || null : null,
               precoVarejoFixo: revenda.precoVarejoDraft ? Number(revenda.precoVarejoDraft) || null : null,
             },
-            { editaVarejo: podeEditarPrecoComprado, editaAtacado },
+            // Preço FECHADO = canal só-leitura: o rascunho dele volta à base (nunca é enviado; o servidor também recusaria).
+            { editaVarejo: podeEditarPrecoComprado && !varejoFechado, editaAtacado: editaAtacado && !atacadoFechado },
           ),
           enviadoAtacado: revenda.enviadoAtacadoRef.current,
           enviadoVarejo: revenda.enviadoVarejoRef.current,
@@ -1336,6 +1350,21 @@ function PlanejamentoDetailConteudo({
   const salvarComConfirmacaoPT = () => salvarComConfirmacaoEstorno(pt.pecaTesteSave, pedirEstorno, handleSave);
   // [Regerar REF] com SKUs em conflito na prévia, o clique do Salvar pergunta ANTES de enviar qualquer coisa (o conflito não é regerado — fica como está).
   const { pedir: pedirRegerarRef, dialog: dialogRegerarRef } = useConfirmacao();
+  // Fechamento de custo/preço (Task 4): 4 ações numa mutation só; REABRIR O CUSTO pergunta antes (reabre também os preços fechados). Reabrir um preço
+  // e fechar não perguntam. O diálogo renderiza FORA de qualquer <fieldset disabled> (junto dos outros, no fim do conteúdo).
+  const fechamentoMut = useFechamento(modeloId);
+  const tzLoja = useStoreTimezone();
+  const { pedir: pedirReabrirCusto, dialog: dialogReabrirCusto } = useConfirmacao(fechamentoMut.isPending);
+  const aoAcaoFechamento = (a: AcaoFechamento) => {
+    if (a.tipo === "reabrir_custo") {
+      pedirReabrirCusto({ ...textoReabrirCusto({ precosFechados: qtdPrecosFechados(fechamento) }), onConfirmar: () => fechamentoMut.mutate(a) });
+      return;
+    }
+    fechamentoMut.mutate(a);
+  };
+  // Quem pode fechar/reabrir: a permissão nova E editar o Planejamento (o servidor confere as duas: `_seg_exige_pagina` + `_pode_editar_preco`).
+  const permiteFecharCusto = isEdit && podeEditarPlanejamento && podeFecharCusto(canEdit);
+  const permiteFecharPreco = isEdit && podeEditarPlanejamento && podeFecharPreco(canEdit);
   const salvarComConfirmacaoRegerar = () => {
     const nConflitos = regerarRef.pendente && skus.previa ? skus.previa.nConflitos : 0;
     if (nConflitos > 0) pedirRegerarRef({ ...textoRegerarRefConflitos(nConflitos), onConfirmar: () => salvarComConfirmacaoPT() });
@@ -1523,7 +1552,10 @@ function PlanejamentoDetailConteudo({
   // mesmo mecanismo do card enviado à Explosão); senão, mensagem genérica de falta de permissão.
   const motivoGradeSomenteLeitura: string | null = origemTrocadaPendente
     ? "Salve a troca de Origem antes de editar a grade."
-    : perm.compartilhadoBloqueado
+    // Custo fechado trava a grade junto com a ficha (a grade do comprado também é dado da composição — decisão do dono, 03/dez).
+    : custoFechado
+      ? "Custo fechado — reabra o custo (em Preço e Custos) para alterar a grade."
+      : perm.compartilhadoBloqueado
       ? (podeEditarDev
         ? "Card enviado à Explosão: para alterar a grade, use o botão Editar."
         : "Sem permissão para editar esta grade.")
@@ -1710,6 +1742,8 @@ function PlanejamentoDetailConteudo({
   // envio sem a grade (mesma trava de antes, só troca o texto).
   const motivoEnvioBloqueado: string | null = !mostraEnviarExplosao ? null
     : !requerEs.ok ? requerEs.motivo
+    // Custo fechado: o CAD não grava (o servidor recusa `custo_fechado` em `enviar_modelo_para_cad`) — a ficha fica só-leitura e o envio espera a reabertura.
+    : custoFechado ? "Custo fechado — reabra o custo (em Preço e Custos) para enviar à Explosão."
     : gradeComprado.gradeModeloError ? "Não foi possível carregar a grade — recarregue a página."
       : !ficha.carregado || !gradeCompradoPronta ? "Carregando a ficha…"
         // F6 Fluxo 2 — com requisitos configurados, não destrava o botão antes de as condições do card
@@ -1731,7 +1765,10 @@ function PlanejamentoDetailConteudo({
   // (payload :1878-1945). A trava pós-Explosão (`devBloqueado`) sozinha era contornável por quem só
   // edita o DEV com o card já pós-Explosão (fix 2, item 7: o comentário original dizia "Planejamento"
   // por engano) — agora exige `perm.compartilhadoBloqueado` (livre se qualquer um dos 2 Sheets deixava editar).
+  // Custo fechado trava a M.O. (valores, adicionar/remover e aprovar/reprovar — a M.O. forma o custo): `ReadOnlyScope` + fieldset.
   const editorMaoObra = (
+    <ReadOnlyScope value={perm.sheetSomenteLeitura || custoFechado}>
+    <fieldset disabled={custoFechado} className="contents">
     <fieldset disabled={perm.compartilhadoBloqueado} className="contents">
       <MaoObraEditor
         linhas={moLinhas}
@@ -1749,6 +1786,8 @@ function PlanejamentoDetailConteudo({
         custoLiberadoAuto={custoLiberadoAuto}
       />
     </fieldset>
+    </fieldset>
+    </ReadOnlyScope>
   );
   // F3.6 (mockup v3; R34): "Observação de mão de obra" pelo `label` que o ObsMaoObraField JÁ aceita (o Dev segue com o dele).
   const obsMaoObra = veCustos ? (
@@ -2072,17 +2111,21 @@ function PlanejamentoDetailConteudo({
               do mockup aprovado). SEMPRE visíveis (recolhidas) p/ quem vê o Desenvolvimento; editáveis p/ quem o
               edita (decisão F3 #8); só produto interno (comprado = F3.4). Substituem o "Tecido Planejado". */}
           {fichaVisivel && modeloId && (
-            <BomSecoes
-              ficha={ficha}
-              numeros={numeros}
-              visiveis={secFicha}
-              modeloId={modeloId}
-              estoque={estoqueMap}
-              ordemEnviada={enviada}
-              proporcoes={draft.proporcoes ?? {}}
-              // P-120 A (plano tamanho-em, Tarefa 7) — a Grade do card INTERNO mostra só o lado escolhido.
-              tamanhoTipo={draft.tamanho_tipo}
-            />
+            // Custo FECHADO: a composição (Tecidos/Aviamentos/Insumos/Grade/CAD) fica só-leitura — a ficha já trava (`custoFechado` em `useFichaTecnica`);
+            // o `ReadOnlyScope` cobre também o que abre por cima (seletores/diálogos). O servidor recusa `custo_fechado` de qualquer jeito.
+            <ReadOnlyScope value={perm.sheetSomenteLeitura || custoFechado}>
+              <BomSecoes
+                ficha={ficha}
+                numeros={numeros}
+                visiveis={secFicha}
+                modeloId={modeloId}
+                estoque={estoqueMap}
+                ordemEnviada={enviada}
+                proporcoes={draft.proporcoes ?? {}}
+                // P-120 A (plano tamanho-em, Tarefa 7) — a Grade do card INTERNO mostra só o lado escolhido.
+                tamanhoTipo={draft.tamanho_tipo}
+              />
+            </ReadOnlyScope>
           )}
 
           {/* F3.2 / G-mockup R3 — só no Dialog "Novo Modelo", ANTES da Mão de obra (gen_novo.py): o mesmo seletor do
@@ -2143,7 +2186,15 @@ function PlanejamentoDetailConteudo({
 
           {/* SETOR 3 — Preço (só na edição; na criação o custo vem do BOM depois) */}
           {vis.preco && (
-          <Secao id="preco" titulo="Preço e Custos" numero={numeros.preco} selo={seloDe("preco")} defaultOpen={false}>
+          <Secao id="preco" titulo="Preço e Custos" numero={numeros.preco}
+            selo={<>{seloDe("preco")}<FechamentoResumoSelo estado={fechamento} tz={tzLoja} /></>} defaultOpen={false}>
+            {/* Fechamento (Task 4): 3 selos (Custo · Preço varejo · Preço atacado — verde quando fechado) + Fechar/Reabrir. Vale p/ TODA origem (interno e comprado). */}
+            <FechamentoBarra
+              estado={fechamento} tz={tzLoja}
+              podeFecharCusto={permiteFecharCusto} podeFecharPreco={permiteFecharPreco}
+              sujo={dirty} ocupado={fechamentoMut.isPending || save.isPending}
+              onAcao={aoAcaoFechamento}
+            />
             {!isRevenda ? (
               // MANUFATURADO — §K: custo/markup/preço vêm de OUTRA etapa (BOM/CAD +
               // Serviços; linha do Cadastro; cálculo de preco.ts) → tira de resumo + atalho
@@ -2176,8 +2227,10 @@ function PlanejamentoDetailConteudo({
                 moMin={moMin} moIdeal={moIdeal} moMax={moMax} moStatusFaixa={moStatusFaixa}
                 // Fix round 4 (item 2) — `veCustos` (união das 2 permissões, decisão F3 #2) no lugar de
                 // `podeVerCustos` sozinho: a Parte 3 (M.O. por faixa) da tabela é gated por esta prop.
-                podeVerCustos={veCustos} podeVerPreco={veVarejo} podeEditarCustos={podeEditarCustos} podeEditarPreco={podeEditarPreco} markupFaixaOn={markupFaixaOn}
+                // Custo FECHADO: as 2 estimativas editáveis (consumo/aviamento → `custo_simulado`) também travam (somem do poder de editar custos).
+                podeVerCustos={veCustos} podeVerPreco={veVarejo} podeEditarCustos={podeEditarCustos && !custoFechado} podeEditarPreco={podeEditarPreco} markupFaixaOn={markupFaixaOn}
                 travaPrecoVenda={travaIntegracao.has("preco_venda")} travaPrecoAnterior={travaIntegracao.has("preco_anterior")}
+                precoVendaFechado={varejoFechado}
                 // Fix round 1 (I-2, review Task 22) — sem `piOn`, o gravador de preço fixo do importado
                 // (usePlanejamentoSave.ts, n1) nunca roda: editar aqui seria descartado em silêncio. `!isComprado`
                 // já garante que `draft.origem` só pode ser "importado" (não "revenda", que usa o outro ramo/
@@ -2216,6 +2269,7 @@ function PlanejamentoDetailConteudo({
                 podeEditarAtacado={editaAtacado}
                 veVarejo={veVarejo} veAtacado={veAtacado}
                 planBloqueado={perm.planBloqueado}
+                varejoFechado={varejoFechado} atacadoFechado={atacadoFechado}
                 travaVarejo={travaIntegracao.has("preco_venda")} travaPrecoAnterior={travaIntegracao.has("preco_anterior")}
                 precoAnterior={draft.preco_anterior}
                 onPrecoAnterior={(v) => setDraftTracked((d) => ({ ...d, preco_anterior: v }))}
@@ -2593,6 +2647,7 @@ function PlanejamentoDetailConteudo({
         {dialogConfirmacao}
         {dialogEstorno}
         {dialogRegerarRef}
+        {dialogReabrirCusto}
 
         <AlertDialog open={confirmDel} onOpenChange={setConfirmDel}>
           <AlertDialogContent>

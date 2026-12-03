@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PAGES_CATALOG, ALL_PAGE_KEYS, DASHBOARD_DADOS_ABAS, DASHBOARD_DADOS_INFO, DASHBOARD_LEADTIME_HINT, DASHBOARD_RELATORIOS_HINT, paginaComModuloDesligado, type ModuleDef, type PageDef } from "@/lib/permissions-catalog";
 import { useModulosDaLoja } from "@/hooks/useModulosDaLoja";
 import { useAuth } from "@/hooks/useAuth";
-import { precoTravadoNoEditor, ehChavePreco } from "@/lib/preco-permissao";
+import { precoTravadoNoEditor, ehChavePreco, textoDelegacaoTravada } from "@/lib/preco-permissao";
 import { marcarTodosNoModulo, montarPermsPayload, voltarAoPapelEstado } from "@/lib/permissoes-estado";
 import { savePermissions } from "@/lib/tenant-admin.functions";
 import { savePermissionsAsSuperAdmin } from "@/lib/admin.functions";
@@ -354,7 +354,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     <Label htmlFor={`${s.key}-ver`} className="text-xs font-normal cursor-pointer text-muted-foreground pl-6">
                       ↳ {s.label}
                       {s.hint && <span className="block text-xs font-normal text-muted-foreground/80">{s.hint}</span>}
-                      {precoTrava(s.key) && <span className="block text-xs font-normal text-amber-600 dark:text-amber-400">Só quem tem EDITAR deste preço (ou o super admin) pode concedê-lo, Leitor ou Editor.</span>}
+                      {precoTrava(s.key) && <span className="block text-xs font-normal text-amber-600 dark:text-amber-400">{textoDelegacaoTravada(s.key)}</span>}
                     </Label>
                     <div className="flex justify-center">
                       <Checkbox
@@ -652,7 +652,7 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
                       <Label htmlFor={`papel-${s.key}-ver`} className="text-xs font-normal cursor-pointer text-muted-foreground pl-6">
                         ↳ {s.label}
                         {s.hint && <span className="block text-xs font-normal text-muted-foreground/80">{s.hint}</span>}
-                      {precoTrava(s.key) && <span className="block text-xs font-normal text-amber-600 dark:text-amber-400">Só quem tem EDITAR deste preço (ou o super admin) pode concedê-lo, Leitor ou Editor.</span>}
+                      {precoTrava(s.key) && <span className="block text-xs font-normal text-amber-600 dark:text-amber-400">{textoDelegacaoTravada(s.key)}</span>}
                       </Label>
                       <div className="flex justify-center">
                         <Checkbox id={`papel-${s.key}-ver`} disabled={travada(p.key) || precoTrava(s.key)} checked={state[s.key]?.pode_ver ?? false} onCheckedChange={(v) => toggle(s.key, "pode_ver", !!v)} />

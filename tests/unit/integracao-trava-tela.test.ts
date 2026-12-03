@@ -1270,7 +1270,8 @@ describe("Fix round 1 — I-1: preço travado a meio da edição não quebra o s
     expect(s).toMatch(/if \(d\.origem === "importado" && podeEditarPreco\) payloadKeysAntes\.add\("preco_venda"\);/);
     expect(s).toMatch(/if \(d\.origem === "importado" && podeEditarAtacadoImportado\) payloadKeysAntes\.add\("preco_atacado"\);/);
     // n1 usa o MESMO travaIntegracao pra pular a RPC no canal travado.
-    expect(s).toMatch(/const travaVarejo = !!travaIntegracao\?\.has\("preco_venda"\);/);
+    // Fechamento (Task 4): o varejo FECHADO soma-se à trava da Integração no mesmo `travaVarejo`.
+    expect(s).toMatch(/const travaVarejo = !!travaIntegracao\?\.has\("preco_venda"\)(?: \|\| travaFechamento\.has\("preco_venda"\))?;/);
     expect(s).toMatch(/const tocarVarejo = podeEditarPreco && !travaVarejo && varejo !== precoOuNull\(precoBaseCongelado\.venda\);/);
   });
 });
@@ -1361,7 +1362,8 @@ describe("Fix round 1 — M-2: o preço-base congela junto com `d`/revCongelado 
     const s = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
     expect(s).toMatch(/const revCongelado = revRef\.current;[\s\S]{0,1400}const precoBaseCongelado = \{ venda: baseRef\.current\?\.draft\.preco_venda, atacado: baseRef\.current\?\.draft\.preco_atacado \};/);
     expect(s).toMatch(/tocarVarejo = podeEditarPreco && !travaVarejo && varejo !== precoOuNull\(precoBaseCongelado\.venda\)/);
-    expect(s).toMatch(/tocarAtacado = podeEditarAtacadoImportado && atacado !== precoOuNull\(precoBaseCongelado\.atacado\)/);
+    // Fechamento (Task 4): o atacado FECHADO nunca é tocado (`!travaFechamento.has("preco_atacado")`).
+    expect(s).toMatch(/tocarAtacado = podeEditarAtacadoImportado && (?:!travaFechamento\.has\("preco_atacado"\) && )?atacado !== precoOuNull\(precoBaseCongelado\.atacado\)/);
   });
 });
 

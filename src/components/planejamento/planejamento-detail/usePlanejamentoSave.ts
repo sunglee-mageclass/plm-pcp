@@ -23,6 +23,7 @@ import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperada
 import { lerGradeServidorComprado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { limparCustoSim, aplicarRegrasCamposDev, aplicarRegrasCamposPlanejamento, textoOuNull, draftParaSalvar, normalizarDraftSalvo, CAMPOS_DEV_DRAFT, camposNovosParaPayload, aplicarPrecoAnterior, aplicarRegrasPrecoNoPayload } from "@/components/planejamento/planejamento-detail/helpers";
 import { rotuloDaColuna } from "@/lib/integracao/campos";
+import { colunasTravadasPorFechamento, estaFechado, fechamentoDaLinha, toastDescartadasPorFechamento } from "@/lib/fechamento";
 import { invalidarEstadoSeTravado } from "@/lib/integracao/trava";
 import { STAGE_LABEL } from "@/components/desenvolvimento/DownstreamImpactAlert";
 import { gravarInsumosIniciaisDoCard, validarInsumosRascunho } from "@/lib/insumos-iniciais";
@@ -103,6 +104,8 @@ export type ResolucaoTrava = {
   /** Só as colunas travadas EDITADAS nesta sessão (`touched`) cujo valor enviado divergia do servidor — a
    *  edição de fato foi perdida (nunca chegou ao banco); usada pro toast e pra reverter o draft vivo (R-3). */
   avisos: ColunaDescartada[];
+  /** Fechamento (Task 4): as colunas de PREÇO travadas SÓ por fechamento e editadas nesta sessão — aviso próprio ("foi fechado enquanto você editava"). */
+  avisosFechamento?: ColunaDescartada[];
 };
 export function resolverColunasTravadas<T extends Record<string, unknown>>(o: {
   enviado: T; servidor: T | null | undefined; travaNoMomentoDoSave: ReadonlySet<string> | undefined;
@@ -411,6 +414,14 @@ export function usePlanejamentoSave({
       // é lido AQUI, antes de qualquer `await` neste ciclo (1ª tentativa OU retry, que reentra no mutationFn do
       // zero e recongela um novo).
       const precoBaseCongelado = { venda: baseRef.current?.draft.preco_venda, atacado: baseRef.current?.draft.preco_atacado };
+      // Fechamento de custo/preço (dez/2026, Task 4) — lido do cache do card no MESMO ponto síncrono (nunca de uma closure de render velho, e vale também no
+      // retry do P0409, que reentra aqui do zero). PREÇO fechado = coluna travada IGUAL à da Integração: OMITIDA do payload (senão `salvar_card_planejamento`
+      // recebe `preco_fechado` do gate e o Salvar INTEIRO falha) e passada pelo MESMO `resolverColunasTravadas` (2ª passada, abaixo: restaura o rascunho ao valor
+      // do servidor + base do merge), e o n1 do importado e o preço da revenda também a respeitam. CUSTO fechado = nada da composição vai (BOM/CAD/M.O./custos
+      // adicionais; ver abaixo).
+      const estadoFechamento = fechamentoDaLinha(isEdit && modeloId ? qc.getQueryData<any>(["modelo", modeloId]) : null);
+      const travaFechamento: ReadonlySet<string> = colunasTravadasPorFechamento(estadoFechamento);
+      const custoFechadoNaCaptura = estaFechado(estadoFechamento.custo);
       // C7 (Camada, revenda no Salvar) — o rascunho de markup/preço da REVENDA e a base dele são congelados AQUI, no MESMO ponto
       // síncrono (antes de qualquer `await`), pela mesma razão do `precoBaseCongelado`: o bloco "revenda" mais abaixo roda DEPOIS dos
       // awaits do header/BOM e não pode comparar contra uma base que o refetch/Realtime avançou nesse meio-tempo (fix M-2).
@@ -604,6 +615,21 @@ export function usePlanejamentoSave({
           payloadKeys: payloadKeysAntes, touched: touchedRef.current, rotuloDe: rotuloDaColuna as (c: string) => string,
         });
         omitirColunasTravadas(payload, travaIntegracao);
+        // Fechamento de PREÇO (Task 4) — 2ª passada, mesmas regras: o que ficou travado SÓ por fechamento (a Integração já foi tratada acima) restaura o
+        // rascunho/base do merge e avisa com texto próprio; TODA coluna de preço fechada sai do payload (idempotente com a omissão acima).
+        const soFechamento = new Set([...travaFechamento].filter((c) => !travaIntegracao?.has(c)));
+        if (soFechamento.size > 0) {
+          const rf = resolverColunasTravadas({
+            enviado: d, servidor: baseRef.current?.draft, travaNoMomentoDoSave: soFechamento,
+            payloadKeys: payloadKeysAntes, touched: touchedRef.current, rotuloDe: rotuloDaColuna as (c: string) => string,
+          });
+          resolucaoTrava = {
+            paraBaseDoMerge: { ...resolucaoTrava.paraBaseDoMerge, ...rf.paraBaseDoMerge },
+            avisos: resolucaoTrava.avisos,
+            avisosFechamento: rf.avisos,
+          };
+        }
+        omitirColunasTravadas(payload, travaFechamento);
         // SALVAR ÚNICO (Task 3): o NÚCLEO do Salvar do card existente — cabeçalho `modelos`, BOM, insumos, CAD, M.O. por serviço, grade
         // da revenda e #Erro nas etapas seguintes — vai numa ÚNICA chamada, `salvar_card_planejamento`, uma transação atômica (tudo ou
         // nada: o que falhar desfaz o resto, não há mais card "meio salvo"). Cada bloco só vai se for gravar (dirty/aplicável); senão
@@ -625,7 +651,8 @@ export function usePlanejamentoSave({
         // Fix pós-rebase (item 6 — paridade com o Dev): QUALQUER uma das 2 permissões de custos — `podeVerCustos` (page-level,
         // `criacao_planejamento:custos`) OU `fichaRef.current.podeVerCustos` (a união com `criacao_desenvolvimento:custos`). S3c (P-244 = B):
         // e só quem pode mudar o VALOR (o servidor recusa com 42501 mao_obra_sem_permissao; o editor já fica só leitura).
-        const moParaRpc = podeEditarMO && (podeVerCustos || fichaRef.current.podeVerCustos) && !moLinhasEqual(moLinhasEnviadas, moBaseRef.current)
+        // Custo FECHADO: a M.O. compõe o custo — nunca vai no Salvar (o servidor recusa `custo_fechado`; a tela já a deixa só-leitura).
+        const moParaRpc = !custoFechadoNaCaptura && podeEditarMO && (podeVerCustos || fichaRef.current.podeVerCustos) && !moLinhasEqual(moLinhasEnviadas, moBaseRef.current)
           ? moLinhasEnviadas.map((l) => moLinhaParaPayload(l, moBaseRef.current))
           : null;
         const gradeRevendaParaRpc = isRevenda && gradeRevendaDirty ? buildLinhasGradeRevenda() : null;
@@ -873,9 +900,10 @@ export function usePlanejamentoSave({
         const precoOuNull = (v: unknown) => (numOr0(v) > 0 ? numOr0(v) : null);
         const varejo = precoOuNull(d.preco_venda);
         const atacado = precoOuNull(d.preco_atacado);
-        const travaVarejo = !!travaIntegracao?.has("preco_venda");
+        const travaVarejo = !!travaIntegracao?.has("preco_venda") || travaFechamento.has("preco_venda"); // Integração OU preço varejo fechado
         const tocarVarejo = podeEditarPreco && !travaVarejo && varejo !== precoOuNull(precoBaseCongelado.venda);
-        const tocarAtacado = podeEditarAtacadoImportado && atacado !== precoOuNull(precoBaseCongelado.atacado);
+        // Atacado: não há trava da Integração; só o fechamento do preço atacado trava.
+        const tocarAtacado = podeEditarAtacadoImportado && !travaFechamento.has("preco_atacado") && atacado !== precoOuNull(precoBaseCongelado.atacado);
         if (tocarVarejo || tocarAtacado) {
           try {
             const { data: piFixo, error: piFixoErr } = await supabase
@@ -932,7 +960,7 @@ export function usePlanejamentoSave({
       // valor novo (`travaVarejo`, o MESMO `travaIntegracao` do n1). SEM `podeEditarPreco` aqui de propósito: a permissão do comprado é o
       // OU `podeEditarPrecoComprado` (PA OU seção de preço, S3d) — já aplicada na montagem do ref (null sem ela). Erro lança: o resto do card já comitou, o onError mostra o toast.
       if (savedId && d.origem === "revenda" && revendaCongelada) {
-        const travaVarejoRev = !!travaIntegracao?.has("preco_venda");
+        const travaVarejoRev = !!travaIntegracao?.has("preco_venda") || travaFechamento.has("preco_venda"); // Integração OU preço varejo fechado (o atacado fechado já sai do rascunho — PlanejamentoDetail)
         const pay = payloadRevendaParaSalvar(
           revendaCongelada.base, revendaCongelada.rascunho, travaVarejoRev,
           revendaCongelada.enviadoAtacado, revendaCongelada.enviadoVarejo,
@@ -1097,6 +1125,9 @@ export function usePlanejamentoSave({
         setDraft((dPrev) => ({ ...dPrev, ...paraBaseDoMerge }));
       }
       if (avisos.length > 0) toast.warning(toastDescartadasPelaIntegracao(avisos));
+      // Preço travado SÓ por fechamento e editado nesta sessão: aviso próprio ("foi fechado enquanto você editava").
+      const avisosFechamento = result?.resolucaoTrava?.avisosFechamento ?? [];
+      if (avisosFechamento.length > 0) toast.warning(toastDescartadasPorFechamento(avisosFechamento.map((a) => a.coluna)));
       // Fix round 1 (M-1, review Task 22) — `precosServidorPosRpc` (só não-null quando a RPC de preço fixo do
       // IMPORTADO rodou nesta captura, n1 no mutationFn): os valores REAIS que ficaram em `modelos.preco_venda`/
       // `preco_atacado` depois do recompute do servidor, lidos de volta na MESMA linha logo após a RPC. Entra

@@ -669,6 +669,42 @@ export function mensagemRegerar(code: string, msg: string): string | null {
   return null;
 }
 
+// Fechamento de custo/preço (dez/2026; migrations 20261221*): prefixos ASCII das RPCs `fechar_*`/`reabrir_*` (P0001/42501) e dos gatilhos de trava
+// (42501) → texto PT. `custo_fechado`/`preco_fechado` chegam também de dentro do Salvar do Sheet (`salvar_card_planejamento`) — a tela já trava o
+// que o servidor recusaria, então só aparecem em aba velha ou corrida (fechou no meio da edição).
+export const MENSAGENS_FECHAMENTO = {
+  custo_fechado: "O custo deste produto está fechado — reabra o custo (em Preço e Custos) para alterar a ficha, a grade ou a mão de obra.",
+  fechamento_so_por_rpc: "O fechamento de custo e de preço só muda pelos botões Fechar e Reabrir da seção Preço e Custos.",
+  preco_fechado: "Este preço está fechado — reabra o preço (em Preço e Custos) para alterá-lo.",
+  custo_nao_fechado: "Feche o custo antes de fechar o preço.",
+  custo_pendente: "O custo ainda está sendo recalculado. Salve o card e tente de novo em instantes.",
+  canal_invalido: "Canal de preço inválido (use varejo ou atacado).",
+  fechar_sem_permissao_custo: "Você não tem permissão para fechar ou reabrir o custo.",
+  fechar_sem_permissao_preco: "Você não tem permissão para fechar ou reabrir o preço.",
+  fechar_sem_permissao: "Você não tem permissão para fechar ou reabrir o custo ou o preço.",
+} as const;
+export function mensagemFechamento(code: string, msg: string): string | null {
+  const t = msg.trim();
+  if (code === "42501") {
+    if (/^custo_fechado\b/.test(t)) return MENSAGENS_FECHAMENTO.custo_fechado;
+    if (/^fechamento_so_por_rpc\b/.test(t)) return MENSAGENS_FECHAMENTO.fechamento_so_por_rpc;
+    if (/^preco_fechado\b/.test(t)) return MENSAGENS_FECHAMENTO.preco_fechado;
+    if (/^fechar_sem_permissao\b/.test(t)) {
+      const alvo = /^fechar_sem_permissao:\s*(custo|preco)\b/.exec(t)?.[1];
+      return alvo === "custo" ? MENSAGENS_FECHAMENTO.fechar_sem_permissao_custo
+        : alvo === "preco" ? MENSAGENS_FECHAMENTO.fechar_sem_permissao_preco
+          : MENSAGENS_FECHAMENTO.fechar_sem_permissao;
+    }
+    return null;
+  }
+  if (code === "P0001") {
+    if (/^custo_nao_fechado\b/.test(t)) return MENSAGENS_FECHAMENTO.custo_nao_fechado;
+    if (/^custo_pendente\b/.test(t)) return MENSAGENS_FECHAMENTO.custo_pendente;
+    if (/^canal_invalido\b/.test(t)) return MENSAGENS_FECHAMENTO.canal_invalido;
+  }
+  return null;
+}
+
 function getCode(e: any): string {
   return String(e?.code ?? e?.error?.code ?? e?.cause?.code ?? "");
 }
@@ -757,6 +793,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Botões Regerar REF / Regerar SKUs: prefixos ASCII (P0001/42501/P0409 `previa_desatualizada: ref`) → texto PT (antes do P0409 genérico e do ramo "P0001 = já em PT").
   const regerar = mensagemRegerar(code, msg);
   if (regerar) return regerar;
+
+  // Fechamento de custo/preço: prefixos ASCII (P0001/42501) das RPCs de fechar/reabrir e dos gatilhos de trava → texto PT (antes do ramo "P0001 = já em PT").
+  const fechamento = mensagemFechamento(code, msg);
+  if (fechamento) return fechamento;
 
   // Exportar dados por tipo: `exportar_filtro_invalido` (P0001, ASCII) → texto PT.
   const exportar = mensagemExportar(code, msg);

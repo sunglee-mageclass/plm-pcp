@@ -31,7 +31,7 @@ import type { ReactNode } from "react";
 import { mostraVerNoProdutoAcabado, type ContextoDetalhe } from "./contexto";
 
 /** Seção "Preço" do card REVENDA (ramo `isRevenda` do orquestrador). */
-export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObra, obsMaoObra, podeEditarPreco, podeEditarPrecoComprado, podeEditarAtacado, veVarejo = true, veAtacado = true, planBloqueado, precoAnterior, onPrecoAnterior, travaVarejo = false, travaPrecoAnterior = false, versaoAnterior = null, versaoAnteriorCarregando = false, versaoAnteriorErro = false, onTentarVersaoAnterior }: {
+export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObra, obsMaoObra, podeEditarPreco, podeEditarPrecoComprado, podeEditarAtacado: podeEditarAtacadoPerm, veVarejo = true, veAtacado = true, planBloqueado, precoAnterior, onPrecoAnterior, travaVarejo: travaVarejoIntegracao = false, travaPrecoAnterior = false, varejoFechado = false, atacadoFechado = false, versaoAnterior = null, versaoAnteriorCarregando = false, versaoAnteriorErro = false, onTentarVersaoAnterior }: {
   rv: RevendaPlanejamento; custoReal: boolean; piRevenda: PrecoInfo; draft: Draft;
   /** F3.6 (Parte A, opção A do dono) — a MO do comprado entra NO bloco de preço (não é mais seção própria). */
   blocoMaoObra?: ReactNode; obsMaoObra?: ReactNode;
@@ -55,12 +55,18 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
   /** Integração (F4, D34/R8) — "Preço de venda" marcado trava o VAREJO (Preço varejo + Markup varejo); "Preço anterior"
    *  marcado trava o anterior. Preço atacado e Markup atacado ficam LIVRES (não vão na API). O banco recusa; aqui só desabilita. */
   travaVarejo?: boolean; travaPrecoAnterior?: boolean;
+  /** Fechamento de preço (dez/2026, Task 4) — preço varejo / atacado FECHADO: os controles do canal viram só leitura (o banco recusa `preco_fechado`; o Salvar
+   *  da revenda nem envia o canal). Varejo soma-se à trava da Integração (`travaVarejo`); atacado soma-se à permissão (`podeEditarAtacado`). */
+  varejoFechado?: boolean; atacadoFechado?: boolean;
   /** P-146/P-158 + M4 — mesma regra de PrecoTabela.tsx: v2+ = o VAREJO gravado da versão anterior (vazio = "aguardando
    *  preço da vN"); v1/órfã = o próprio varejo GRAVADO (`draft.preco_venda`, o que o retrato manda). */
   versaoAnterior?: VersaoAnteriorInfo; versaoAnteriorCarregando?: boolean;
   /** I1 (revisão front): falhou SEM dado em cache → mostra a falha + "Tentar de novo" (nunca "…" eterno). */
   versaoAnteriorErro?: boolean; onTentarVersaoAnterior?: () => void;
 }) {
+  // Canal FECHADO = só leitura (efeito idêntico a uma trava): o varejo some da edição como na trava da Integração; o atacado, como sem a permissão.
+  const travaVarejo = travaVarejoIntegracao || varejoFechado;
+  const podeEditarAtacado = podeEditarAtacadoPerm && !atacadoFechado;
   const autoAnterior = precoAnteriorAutomatico(versaoAnterior, draft.preco_venda);
   const seloAnterior = seloPrecoAnterior(precoAnterior, autoAnterior);
   const carregandoAnterior = versaoAnteriorCarregando && precoAnterior === null;

@@ -32,6 +32,14 @@ import { cadPreenchidoParaBloco } from "../ficha-cad";
 function AvisoSomenteLeitura({ motivo }: { motivo: FichaTecnica["motivoSomenteLeitura"] }) {
   if (motivo === "permissao") return <AvisoCamposDev motivo="sem_permissao" />;
   if (motivo === "enviado") return <AvisoCamposDev motivo="enviado" />;
+  // Custo fechado (Task 4): a composição inteira trava; só reabrir o custo (em "Preço e Custos") destrava.
+  if (motivo === "custo_fechado") {
+    return (
+      <p data-testid="aviso-custo-fechado" className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+        Custo fechado: a ficha fica travada. Para alterar, reabra o custo na seção “Preço e Custos”.
+      </p>
+    );
+  }
   return null;
 }
 

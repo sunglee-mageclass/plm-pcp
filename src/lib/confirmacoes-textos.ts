@@ -610,3 +610,29 @@ export function textoDespublicarArmario(a: { nome?: string | null }): TextoConfi
     destrutivo: false,
   };
 }
+
+// ── Fechamento de custo/preço (dez/2026, Task 4) — Reabrir o CUSTO ─────────────────────────────────────────────────────
+// Neutro (destrutivo:false): reabrir REFAZ a edição possível; nada é apagado. Mas reabrir o custo TAMBÉM reabre os preços fechados
+// (nunca preço fechado sobre custo aberto) — a frase avisa isso. `precosFechados` = quantos dos 2 preços (varejo/atacado) estão fechados agora;
+// sem o dado (undefined) vale a frase que cita os preços sem contar. Reabrir só um PREÇO não pede confirmação (não solta mais nada).
+
+/** Reabrir o custo: destrava a ficha e reabre os preços fechados. */
+export function textoReabrirCusto(a: { precosFechados?: number | null } = {}): TextoConfirmacao {
+  const n = a.precosFechados;
+  const preco =
+    n === 0
+      ? "Nenhum preço está fechado agora."
+      : n === 1
+        ? "O preço que está fechado também será reaberto e precisará ser fechado de novo."
+        : n === 2
+          ? "Os dois preços fechados (varejo e atacado) também serão reabertos e precisarão ser fechados de novo."
+          : "Os preços fechados (varejo e atacado) também serão reabertos e precisarão ser fechados de novo.";
+  return {
+    titulo: "Reabrir o custo?",
+    descricao:
+      "A ficha (tecidos, aviamentos, insumos, grade e mão de obra) volta a poder ser alterada e o custo deixa de contar como conferido. " + preco,
+    confirmar: "Reabrir custo",
+    cancelar: CANCELAR,
+    destrutivo: false,
+  };
+}

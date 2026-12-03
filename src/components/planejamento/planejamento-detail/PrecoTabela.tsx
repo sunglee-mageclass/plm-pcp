@@ -96,6 +96,9 @@ export function PrecoTabela(props: {
   podeVerPreco: boolean;
   /** Integração (F4, D34) — SÓ o preço cujo campo está marcado trava (o banco recusa; aqui só desabilita). */
   travaPrecoVenda?: boolean; travaPrecoAnterior?: boolean;
+  /** Fechamento (dez/2026, Task 4) — PREÇO de venda FECHADO: o input vira só leitura (o banco recusa `preco_fechado`; o Salvar omite a coluna). Soma-se à trava
+   *  da Integração (`travaPrecoVenda`, abaixo) e troca o motivo mostrado na Obs ("fechado", não "travado pela Integração"). */
+  precoVendaFechado?: boolean;
   /** Fix round 1 (I-2, review Task 22) — card IMPORTADO com o módulo Produto Importado DESLIGADO nesta loja:
    *  o preço vira SÓ LEITURA (motivo PRÓPRIO, distinto da trava da Integração acima) — sem `piOn`, o gravador
    *  de preço fixo do importado (`usePlanejamentoSave.ts`, n1) não roda, então uma edição aqui nunca chegaria
@@ -113,13 +116,15 @@ export function PrecoTabela(props: {
   blocoMaoObra?: ReactNode; obsMaoObra?: ReactNode;
 }) {
   const { markupReal, precoSug, precoBase, precoDigitado, draftPrecoVenda, onPrecoVenda, podeEditarPreco,
-    travaPrecoVenda = false, travaPrecoAnterior = false, precoImportadoOff = false,
+    travaPrecoVenda: travaPrecoVendaIntegracao = false, travaPrecoAnterior = false, precoImportadoOff = false, precoVendaFechado = false,
     precoAnterior, onPrecoAnterior, versaoAnterior = null, versaoAnteriorCarregando = false, versaoAnteriorErro = false, onTentarVersaoAnterior,
     seloCusto, custoBase, consumo, consumoRealBOM, precoTecidoM, tecidoEstimado, aviamento, maoObraDev,
     onConsumo, onAviamento, materiaisBase, custoPrevisto, custosBom, custosAdicionaisSoma = 0,
     linhaFaixas, moMin, moIdeal, moMax, moStatusFaixa, podeVerCustos, podeVerPreco, podeEditarCustos, markupFaixaOn,
     blocoMaoObra, obsMaoObra, planBloqueado } = props;
 
+  // O input do Preço de venda trava pela Integração (campo marcado) OU pelo fechamento do preço varejo.
+  const travaPrecoVenda = travaPrecoVendaIntegracao || precoVendaFechado;
   // Fix mobile (F3.3) — fade de rolagem do wrapper `overflow-x-auto` (achado 2). Mesma receita do
   // `SegmentedTabs` (§Q10): por lado, condicional ao scroll real (nunca incondicional — senão
   // "borra" a coluna Valores, que fica sticky do lado direito). Só a coluna Descrição rola por
@@ -297,7 +302,7 @@ export function PrecoTabela(props: {
                 <span className="tabular-nums">{draftPrecoVenda && draftPrecoVenda > 0 ? brl(draftPrecoVenda) : precoSug > 0 ? brl(precoSug) : "—"}</span>
               )}
             </td>
-            <td className="py-2 pl-2 text-xs text-muted-foreground">{!podeVerPreco ? "sem permissão para ver o preço de venda" : <>markup calculado: preço ÷ custo{precoSug > 0 ? ` · vazio usa o sugerido (${brl(precoSug)})` : ""}{!podeEditarPreco ? " · sem permissão para editar" : precoImportadoOff ? " · módulo Produto Importado desligado" : travaPrecoVenda ? " · travado pela Integração" : ""}</>}</td>
+            <td className="py-2 pl-2 text-xs text-muted-foreground">{!podeVerPreco ? "sem permissão para ver o preço de venda" : <>markup calculado: preço ÷ custo{precoSug > 0 ? ` · vazio usa o sugerido (${brl(precoSug)})` : ""}{!podeEditarPreco ? " · sem permissão para editar" : precoImportadoOff ? " · módulo Produto Importado desligado" : precoVendaFechado ? " · preço fechado — reabra para alterar" : travaPrecoVenda ? " · travado pela Integração" : ""}</>}</td>
           </tr>
           <tr className="border-t">
             <td className="py-2 pr-3">Consumo de tecido</td>
