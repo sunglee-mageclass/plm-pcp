@@ -49,6 +49,7 @@ import {
 import { useGridCols, GRID_COLS_OPTIONS, GRID_COLS_CARROSSEL_CLASS, GRID_CARROSSEL_ITEM_CLASS, useCompactCards } from "@/hooks/useGridCols";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
+import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
 import { ProdutosGradeAba } from "@/components/planejamento/grade/ProdutosGradeAba";
@@ -129,6 +130,10 @@ type Modelo = {
   // Selo da etapa do kanban (F2): a coluna do Dev só vale depois da Ordem de Criação.
   status_desenvolvimento: string | null;
   ordem_criacao_enviada: boolean | null;
+  // Fechamento de custo/preço (dez/2026): data de fechamento (NULL = aberto). Só alimenta os 3 filtros Fechado/Aberto.
+  custo_fechado_em?: string | null;
+  preco_varejo_fechado_em?: string | null;
+  preco_atacado_fechado_em?: string | null;
 };
 
 const fmtDataBR = (s: string | null) => s ? s.split("-").reverse().join("/") : null;
@@ -171,6 +176,10 @@ function PlanejamentoPage() {
   const [fColecao, setFColecao] = useFilterState("planejamento", "Coleção", []);
   const [fLancamento, setFLancamento] = useFilterState("planejamento", "Lançamento", []); // multi: [] = todos
   const [fEtapaKanban, setFEtapaKanban] = useFilterState("planejamento", "Etapa do kanban", []); // multi: [] = todas
+  // Fechamento de custo/preço (Task 5): 3 filtros separados Fechado/Aberto; [] = todos.
+  const [fCustoFechado, setFCustoFechado] = useFilterState("planejamento", "Custo fechado", []);
+  const [fPrecoVarejoFechado, setFPrecoVarejoFechado] = useFilterState("planejamento", "Preço varejo fechado", []);
+  const [fPrecoAtacadoFechado, setFPrecoAtacadoFechado] = useFilterState("planejamento", "Preço atacado fechado", []);
   const [openId, setOpenId] = useState<string | null>(null);
   // PR-GRADE-2 — seção que o Sheet abre ao nascer (botão "Editar a grade no Sheet" da Lista tipo Excel; Sheet lateral, NÃO troca de página).
   // Só vale para a abertura feita por esse botão: limpa ao fechar (as aberturas normais — cards, deep-link — nunca a trazem).
@@ -442,7 +451,7 @@ function PlanejamentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, modelo_tecidos(artigo_id, numero, tipo)")
+        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
         .order("created_at", { ascending: false });
       if (error) throw error;
       // [modularidade R11] `colecao` = rótulo (nome do OTB, senão o texto): filtro, opções e card veem o que só tem `colecao_id`.
@@ -673,6 +682,10 @@ function PlanejamentoPage() {
     if (fLancamento.length && !fLancamento.includes(lancStatusDe(m) ?? "")) return false;
     // Etapa do kanban: MESMA fonte do selo (`etapaDoModelo`) — filtro e badge nunca divergem.
     if (fEtapaKanban.length && !fEtapaKanban.includes(etapaFiltroId(etapaDoModelo(m, kanbanCfg)))) return false;
+    // Fechamento: a mesma regra do selo do Sheet (`*_fechado_em` preenchida = fechado).
+    if (!passaFiltroFechamento(fCustoFechado, m, "custo")) return false;
+    if (!passaFiltroFechamento(fPrecoVarejoFechado, m, "preco_varejo")) return false;
+    if (!passaFiltroFechamento(fPrecoAtacadoFechado, m, "preco_atacado")) return false;
     return true;
   });
 
@@ -1176,6 +1189,9 @@ function PlanejamentoPage() {
               { label: "Status", value: fStatus, onChange: guarda.proteger(setFStatus), options: STATUS_OPTS.map((s) => ({ id: s.value, nome: s.label })) },
               { label: "Lançamento", value: fLancamento, onChange: guarda.proteger(setFLancamento), options: [{ id: "pronto", nome: "Prontos para lançar" }, { id: "lancado", nome: "Lançados" }] },
               { label: "Etapa do kanban", value: fEtapaKanban, onChange: guarda.proteger(setFEtapaKanban), options: etapaKanbanOpts },
+              { label: "Custo", value: fCustoFechado, onChange: guarda.proteger(setFCustoFechado), options: OPCOES_FILTRO_FECHAMENTO },
+              { label: "Preço varejo", value: fPrecoVarejoFechado, onChange: guarda.proteger(setFPrecoVarejoFechado), options: OPCOES_FILTRO_FECHAMENTO },
+              { label: "Preço atacado", value: fPrecoAtacadoFechado, onChange: guarda.proteger(setFPrecoAtacadoFechado), options: OPCOES_FILTRO_FECHAMENTO },
               { label: fl("estilista"), value: fEstilista, onChange: guarda.proteger(setFEstilista), options: estilistas },
               { label: "Lançamento nº", value: fSemana, onChange: guarda.proteger(setFSemana), options: ["1","2","3","4","5"].map((s) => ({ id: s, nome: s })) },
               {

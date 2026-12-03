@@ -45,6 +45,9 @@ describe("criacao.planejamento — guarda do rascunho da Lista (PR-2)", () => {
     "setFStatus",
     "setFLancamento",
     "setFEtapaKanban",
+    "setFCustoFechado",
+    "setFPrecoVarejoFechado",
+    "setFPrecoAtacadoFechado",
     "setFEstilista",
     "setFSemana",
     "setFMes",
@@ -58,12 +61,12 @@ describe("criacao.planejamento — guarda do rascunho da Lista (PR-2)", () => {
     "setFRep",
   ];
 
-  it("os 14 filtros do FilterButton passam pela guarda (rascunho sujo pede confirmação antes de filtrar)", () => {
+  it("os 17 filtros do FilterButton passam pela guarda (rascunho sujo pede confirmação antes de filtrar)", () => {
     for (const f of FILTROS) {
       expect(fonte, f).toContain(`onChange: guarda.proteger(${f}),`);
       expect(fonte, `${f} sem guarda`).not.toContain(`onChange: ${f},`);
     }
-    // o FilterButton do planejamento tem exatamente esses 14 (um filtro novo sem guarda reprova aqui)
+    // o FilterButton do planejamento tem exatamente esses 17 (um filtro novo sem guarda reprova aqui)
     const bloco = fonte.slice(fonte.indexOf('<FilterButton\n            screen="planejamento"'));
     const ate = bloco.slice(0, bloco.indexOf("/>"));
     expect((ate.match(/onChange:/g) ?? []).length).toBe(FILTROS.length);

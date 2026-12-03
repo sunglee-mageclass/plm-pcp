@@ -186,3 +186,21 @@ export function textoSucessoAcao(a: AcaoFechamento): string {
     case "reabrir_preco": return `Preço ${canal(a.canal)} reaberto`;
   }
 }
+
+// ---- Filtro "fechado/aberto" na lista do Planejamento (Task 5) ----
+/** Opções dos 3 filtros da lista (Custo / Preço varejo / Preço atacado): [] = todos. */
+export type StatusFechamentoFiltro = "fechado" | "aberto";
+export const OPCOES_FILTRO_FECHAMENTO: { id: StatusFechamentoFiltro; nome: string }[] = [
+  { id: "fechado", nome: "Fechado" },
+  { id: "aberto", nome: "Aberto" },
+];
+
+/** Fechado/aberto de UM fechamento do card (mesma regra do selo: `*_fechado_em` preenchida = fechado; linha parcial/ausente = aberto). */
+export function statusFechamentoDe(row: Record<string, unknown> | null | undefined, chave: ChaveFechamento): StatusFechamentoFiltro {
+  return texto(row?.[COLUNAS_FECHAMENTO[chave].em]) ? "fechado" : "aberto";
+}
+
+/** Predicado do filtro: seleção vazia = passa tudo; senão o status do card tem de estar entre os escolhidos. */
+export function passaFiltroFechamento(selecionados: readonly string[], row: Record<string, unknown> | null | undefined, chave: ChaveFechamento): boolean {
+  return selecionados.length === 0 || selecionados.includes(statusFechamentoDe(row, chave));
+}
