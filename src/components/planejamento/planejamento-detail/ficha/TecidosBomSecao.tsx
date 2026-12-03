@@ -61,6 +61,7 @@ export function TecidosBomSecao({
   categoriasPorArtigo,
   disabled = false,
   planTecidoConsumo,
+  cadPreenchidoPorLinha,
 }: {
   modeloId: string;
   blocks: TecidoBlock[];
@@ -88,6 +89,11 @@ export function TecidosBomSecao({
    * campo ganha o "i" + "Reutilizar" (`sugestaoConsumo`). Sem a prop / bloco sem planejado = sem sugestão.
    */
   planTecidoConsumo?: Record<string, number>;
+  /**
+   * "CAD manda" (03/dez): `true` = o CAD deste tipo+número já tem consumo > 0 — o Consumo do BOM fica SOMENTE LEITURA (o
+   * Salvar regravaria o BOM com o valor do CAD). Sem a prop / `false` (CAD zerado ou ausente) = editável como sempre.
+   */
+  cadPreenchidoPorLinha?: (tipo: TecidoBlock["tipo"], numero: number) => boolean;
 }) {
   const artigoNomeById = new Map(artigos.map((a) => [a.id, a.nome] as const));
   // Peças por posição de variante (grade_total por variante_numero), p/ a
@@ -232,6 +238,7 @@ export function TecidosBomSecao({
                     onCampoEditado={onCampoEditado}
                     disabled={disabled}
                     consumoPlanejado={planTecidoConsumo?.[`${tipo}|${b.numero}`]}
+                    consumoTravadoPeloCad={!!cadPreenchidoPorLinha?.(tipo, b.numero)}
                   />
                 );
               })}
@@ -278,6 +285,7 @@ function TecidoBlockEditor({
   estoque,
   disabled = false,
   consumoPlanejado,
+  consumoTravadoPeloCad = false,
 }: {
   modeloId: string;
   estoque: Record<string, EstoqueArtigo>;
@@ -299,9 +307,11 @@ function TecidoBlockEditor({
   disabled?: boolean;
   /** Consumo zerado: o consumo planejado no Plan. Tecido para este bloco (tipo+número), se houver. */
   consumoPlanejado?: number;
+  /** "CAD manda": o Consumo é só leitura (o CAD do mesmo tipo+número tem consumo > 0). */
+  consumoTravadoPeloCad?: boolean;
 }) {
   // Consumo zerado: só sugere com o campo em 0 e editável (botão dentro de `<fieldset disabled>` não responde ao hover).
-  const sugestaoPlan = disabled ? null : sugestaoConsumo({ atual: block.consumo, planejado: consumoPlanejado });
+  const sugestaoPlan = disabled || consumoTravadoPeloCad ? null : sugestaoConsumo({ atual: block.consumo, planejado: consumoPlanejado });
   const keyArtigo = `tecido:${block.tipo}:${block.numero}:artigo`;
   const keyConsumo = `tecido:${block.tipo}:${block.numero}:consumo`;
   const keyVariantes = `tecido:${block.tipo}:${block.numero}:variantes`;
@@ -418,7 +428,10 @@ function TecidoBlockEditor({
         </div>
         <Field label="Consumo">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <NumberInput type="number" step="0.001" placeholder="0,000" className={`min-w-0 flex-1 ${classeCopiado(camposCopiados, keyConsumo)}`} value={block.consumo || ""} onChange={(e) => { onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
+            <NumberInput type="number" step="0.001" placeholder="0,000" readOnly={consumoTravadoPeloCad} className={`min-w-0 flex-1 ${classeCopiado(camposCopiados, keyConsumo)}${consumoTravadoPeloCad ? " bg-muted" : ""}`} value={block.consumo || ""} onChange={(e) => { if (consumoTravadoPeloCad) return; onChangeBlock({ consumo: Number(e.target.value) || 0 }); onCampoEditado?.(keyConsumo); }} />
+            {consumoTravadoPeloCad && (
+              <InfoHover ariaLabel="Consumo definido no CAD">O consumo é definido no CAD — altere lá (seção CAD).</InfoHover>
+            )}
             {sugestaoPlan !== null && (
               <ConsumoSugestao
                 valor={sugestaoPlan}

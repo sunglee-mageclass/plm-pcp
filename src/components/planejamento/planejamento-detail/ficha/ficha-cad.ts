@@ -240,6 +240,23 @@ export function propagarBlocoParaCad(prev: CadTecidoRow[], tipo: string, numero:
   return changed ? next : prev;
 }
 
+/**
+ * Consumo zerado — o consumo/%loss editado no CAD DESCE ao BOM? Só o PREENCHIDO desce (espelho do back-sync condicional do
+ * servidor, `consumo_cad > 0`): o consumo que vale depois da edição = o do patch, senão o da linha. CAD 0 = não preenchido.
+ */
+export function consumoCadDesceAoBom(patch: Partial<Pick<CadTecidoRow, "consumo_cad" | "loss_percent_cad">>, linhaAtual: Pick<CadTecidoRow, "consumo_cad">): boolean {
+  if (patch.consumo_cad === undefined && patch.loss_percent_cad === undefined) return false;
+  return Number(patch.consumo_cad ?? linhaAtual.consumo_cad ?? 0) > 0;
+}
+
+/**
+ * Consumo zerado, "CAD manda" (dono, 03/dez) — o consumo do BOM fica TRAVADO quando o CAD do mesmo tipo+número já tem
+ * `consumo_cad > 0` (senão o Salvar regrava o BOM com o valor do CAD e a edição some). CAD 0/ausente = BOM editável.
+ */
+export function cadPreenchidoParaBloco(cad: Pick<CadTecidoRow, "tipo" | "numero" | "consumo_cad">[], tipo: string, numero: number): boolean {
+  return cad.some((t) => t.tipo === tipo && t.numero === numero && Number(t.consumo_cad ?? 0) > 0);
+}
+
 /** Edição da linha na seção CAD (Dev :1180-1186): recalcula o custo. */
 export function atualizarLinhaCad(prev: CadTecidoRow[], i: number, patch: Partial<CadTecidoRow>): CadTecidoRow[] {
   const next = [...prev];

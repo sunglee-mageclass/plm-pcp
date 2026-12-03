@@ -25,6 +25,7 @@ import { SECOES_FICHA_INTERNO, type SecoesFicha } from "@/components/planejament
 import type { TamanhoTipo } from "@/lib/tamanho";
 import { gradeMapa, gradeTotal } from "@/lib/insumo-tamanho";
 import { sugestaoConsumo } from "@/lib/consumo-sugestao";
+import { cadPreenchidoParaBloco } from "../ficha-cad";
 
 // Avisos da trava ÚNICA (R2), IGUAIS aos da F3.1 (`AvisoCamposDev`): sem a trava interina "tem CAD", o "Editar" destrava
 // BOM e CAD como os demais campos do Dev (F3.3) — "enviado" usa a MESMA frase.
@@ -79,7 +80,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
     const b = estado.blocks.find((x) => x.tipo === t.tipo && x.numero === t.numero);
     const consumo = sugestaoConsumo({ atual: t.consumo_cad, planejado: b?.consumo });
     if (consumo === null) return null;
-    return { consumo, loss_percent: Number(b?.loss_percent ?? 0), onde: numeros?.tecidos ? `na seção ${numeros.tecidos}` : "na seção Tecidos / Forros / Entretelas" };
+    return { consumo, loss_percent: Number(b?.loss_percent ?? 0), onde: `${Number(b?.loss_percent ?? 0) > 0 ? "(e a perda) " : ""}${numeros?.tecidos ? `na seção ${numeros.tecidos}` : "na seção Tecidos / Forros / Entretelas"}` };
   };
   const carregando = !ficha.carregado;
   // Lote B (revisão do commit 6fac668, I1) — uma recarga do CAD que FALHA depois de já ter carregado uma vez
@@ -120,6 +121,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
             estoque={estoque}
             disabled={!ficha.podeEditar}
             planTecidoConsumo={dados.planTecidoConsumo}
+            cadPreenchidoPorLinha={(tipo, numero) => cadPreenchidoParaBloco(ficha.cad.linhas, tipo, numero)}
           />,
         )}
       </SecaoBom>

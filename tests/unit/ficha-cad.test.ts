@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { calcCusto } from "@/components/producao/cad/types";
 import { makeEmptyBlocks, type TecidoBlock } from "@/components/desenvolvimento/modelo-detail/types";
 import {
-  assinaturaCad, assinaturaCadServidor, atualizarLinhaCad, atualizarVarianteCad, cadDivergeDaReferencia, calcularFolhasAuto,
+  assinaturaCad, assinaturaCadServidor, atualizarLinhaCad, cadPreenchidoParaBloco, consumoCadDesceAoBom, atualizarVarianteCad, cadDivergeDaReferencia, calcularFolhasAuto,
   deveAplicarCargaCad, deveGravarCad, faltasCad, hidratarCad, idsVariantesDosBlocos, linhasParaGravar, montarCadPayload,
   propagarBlocoParaCad, sincronizarCadComBlocos, snapshotCad, type CadRowDb, type CadTecidoRow,
 } from "@/components/planejamento/planejamento-detail/ficha/ficha-cad";
@@ -348,5 +348,23 @@ describe("deveHidratarCarga — F3.3: a carga espera o CAD (Task 4)", () => {
     expect(deveHidratarCarga({ ...prontas, cadPronto: false })).toBe(false);
     expect(deveHidratarCarga({ ...prontas, cadPronto: true })).toBe(true);
     expect(deveHidratarCarga(prontas)).toBe(true);
+  });
+});
+
+describe("consumo zerado — predicados puros (CAD manda)", () => {
+  const linha = { consumo_cad: 0 };
+  it("consumoCadDesceAoBom: só o PREENCHIDO desce ao BOM (CAD 0 = não preenchido)", () => {
+    expect(consumoCadDesceAoBom({ consumo_cad: 2.05 }, linha)).toBe(true);
+    expect(consumoCadDesceAoBom({ consumo_cad: 0 }, { consumo_cad: 2 })).toBe(false); // apagou o campo
+    expect(consumoCadDesceAoBom({ loss_percent_cad: 3 }, { consumo_cad: 2 })).toBe(true); // só a perda, CAD já preenchido
+    expect(consumoCadDesceAoBom({ loss_percent_cad: 3 }, linha)).toBe(false); // perda sozinha com CAD vazio
+    expect(consumoCadDesceAoBom({}, { consumo_cad: 2 })).toBe(false); // nada de consumo/perda no patch
+  });
+  it("cadPreenchidoParaBloco: só a linha do MESMO tipo+número com consumo_cad > 0 trava o BOM", () => {
+    const cad = [{ tipo: "tecido", numero: 1, consumo_cad: 1.9 }, { tipo: "forro", numero: 1, consumo_cad: 0 }];
+    expect(cadPreenchidoParaBloco(cad, "tecido", 1)).toBe(true);
+    expect(cadPreenchidoParaBloco(cad, "forro", 1)).toBe(false); // CAD zerado = BOM editável
+    expect(cadPreenchidoParaBloco(cad, "tecido", 2)).toBe(false); // sem linha
+    expect(cadPreenchidoParaBloco([], "tecido", 1)).toBe(false); // sem CAD
   });
 });
