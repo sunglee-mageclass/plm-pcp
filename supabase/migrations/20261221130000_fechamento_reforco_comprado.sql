@@ -468,11 +468,28 @@ begin
   -- resultado (fixo+markup) que o Salvar vai gravar naquele canal difere do atual (mesma regra J2 do UPDATE de preco; cobre mudar
   -- fixo, mudar markup, zerar->NULL e limpar o fixo ao gravar markup). Recompute de sistema (receber OC) chama _imp_recomputar DIRETO
   -- (liga a GUC) e nao passa por aqui. v_modelo = produtos_importados.modelo_id.
+  --
+  -- [fechamento Task 8 FIX-ROUND 3] 2 reforcos NOVOS, SO para produto EXISTENTE com card (_id + modelo_id), ANTES de qualquer
+  -- mutacao:
+  --  (R1) estende o gate de PRECO fechado para cobrir mudanca de CUSTO de compra (valor_unitario_m1, cotacao_ref, cotacao_final,
+  --       peso_kg, transporte_m2, desconto_pct e as etapas) — o custo recalcula o preco fechado por baixo via _imp_recomputar_precos_modelo
+  --       (L681). Se QUALQUER custo muda vs o atual, mexe no preco derivado dos DOIS canais -> _preco_comprado_fechado_barra(v_mdl,true,true).
+  --       "Muda" = a chave de custo veio em _dados E o valor que o UPDATE principal vai gravar (mesmo coalesce de L561-566) e DISTINCT
+  --       FROM o atual; OU as etapas (_etapas) diferem do conjunto atual (ordem/base/percentual/cotacao). Mantem o gate markup/fixo (J2).
+  --  (R2) barra a edicao quando o CUSTO do modelo espelho esta fechado (a grade/insumo e o custo de compra entram na composicao do
+  --       custo) — _custo_fechado_barra(v_mdl,true), MESMA regra do interno e da revenda (espelha L300 do _salvar_grade_revenda_core).
+  --       permite_sistema=true: o aplicador de custo (GUC app.custo_sistema='on') passa; so a escrita de USUARIO barra.
   if _id is not null then
     declare
       v_mdl uuid;
       v_af numeric; v_am numeric; v_vf numeric; v_vm numeric;
       v_af0 numeric; v_am0 numeric; v_vf0 numeric; v_vm0 numeric;
+      -- [FIX-ROUND 3] CUSTO de compra: valor que o UPDATE principal vai gravar (coalesce da chave vs atual) e o atual, p/ detectar mudanca.
+      v_vu_novo numeric; v_cr_novo numeric; v_cf_novo numeric; v_pk_novo numeric; v_tm_novo numeric; v_dp_novo numeric;
+      v_vu_at numeric; v_cr_at numeric; v_cf_at numeric; v_pk_at numeric; v_tm_at numeric; v_dp_at numeric;
+      v_muda_custo boolean := false;
+      v_etapas_atuais jsonb;
+      v_etapas_novas jsonb;
     begin
       select x.modelo_id,
         case when _dados ? 'preco_atacado_fixo' then nullif(_dados->>'preco_atacado_fixo','')::numeric
@@ -489,14 +506,58 @@ begin
              when _dados ? 'preco_varejo_fixo' then coalesce(nullif(_dados->>'markup_varejo','')::numeric, x.markup_varejo)
              when nullif(_dados->>'markup_varejo','') is not null then nullif(_dados->>'markup_varejo','')::numeric
              else x.markup_varejo end,
-        x.preco_atacado_fixo, x.markup_atacado, x.preco_varejo_fixo, x.markup_varejo
-      into v_mdl, v_af, v_am, v_vf, v_vm, v_af0, v_am0, v_vf0, v_vm0
+        x.preco_atacado_fixo, x.markup_atacado, x.preco_varejo_fixo, x.markup_varejo,
+        -- [FIX-ROUND 3] CUSTO: o MESMO coalesce((_dados->>'x')::numeric, x) do UPDATE principal (L561-566), e o valor atual.
+        coalesce((_dados->>'valor_unitario_m1')::numeric, x.valor_unitario_m1),
+        coalesce((_dados->>'cotacao_ref')::numeric,       x.cotacao_ref),
+        coalesce((_dados->>'cotacao_final')::numeric,     x.cotacao_final),
+        coalesce((_dados->>'peso_kg')::numeric,           x.peso_kg),
+        coalesce((_dados->>'transporte_m2')::numeric,     x.transporte_m2),
+        coalesce((_dados->>'desconto_pct')::numeric,      x.desconto_pct),
+        x.valor_unitario_m1, x.cotacao_ref, x.cotacao_final, x.peso_kg, x.transporte_m2, x.desconto_pct
+      into v_mdl, v_af, v_am, v_vf, v_vm, v_af0, v_am0, v_vf0, v_vm0,
+           v_vu_novo, v_cr_novo, v_cf_novo, v_pk_novo, v_tm_novo, v_dp_novo,
+           v_vu_at, v_cr_at, v_cf_at, v_pk_at, v_tm_at, v_dp_at
       from public.produtos_importados x where x.id = _id and x.tenant_id = v_tenant;
       if v_mdl is not null then
+        -- [FIX-ROUND 3 / R2] CUSTO fechado trava a edicao do comprado ANTES de mutar (espelha L300 do _salvar_grade_revenda_core).
+        perform public._custo_fechado_barra(v_mdl, true);
+
+        -- [FIX-ROUND 3 / R1] mudou ALGUM custo de compra? (chave veio E valor gravado difere do atual). As chaves que o UPDATE
+        -- principal grava por coalesce so trocam o valor quando vieram NAO-nulas; comparar "gravado vs atual" cobre exatamente isso.
+        v_muda_custo := (v_vu_novo is distinct from v_vu_at)
+                     or (v_cr_novo is distinct from v_cr_at)
+                     or (v_cf_novo is distinct from v_cf_at)
+                     or (v_pk_novo is distinct from v_pk_at)
+                     or (v_tm_novo is distinct from v_tm_at)
+                     or (v_dp_novo is distinct from v_dp_at);
+        -- etapas de importacao tambem sao CUSTO (percentuais/cotacoes). "Mudou" = veio _etapas (array) e o conjunto normalizado
+        -- (ordem/base/percentual/cotacao) difere do atual em produto_importado_etapas. Detectar "mudou" basta (nao e cirurgico).
+        if not v_muda_custo and jsonb_typeof(_etapas) = 'array' then
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce(e.ordem,0),
+                   'base', coalesce(nullif(e.base,''),'mercadoria'),
+                   'percentual', coalesce(e.percentual,0),
+                   'cotacao', coalesce(e.cotacao,0)) order by coalesce(e.ordem,0), e.base), '[]'::jsonb)
+            into v_etapas_atuais
+            from public.produto_importado_etapas e where e.produto_importado_id = _id;
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce((e->>'ordem')::int,0),
+                   'base', coalesce(nullif(e->>'base',''),'mercadoria'),
+                   'percentual', coalesce((e->>'percentual')::numeric,0),
+                   'cotacao', coalesce((e->>'cotacao')::numeric,0)) order by coalesce((e->>'ordem')::int,0), coalesce(nullif(e->>'base',''),'mercadoria')), '[]'::jsonb)
+            into v_etapas_novas
+            from jsonb_array_elements(_etapas) e;
+          if v_etapas_novas is distinct from v_etapas_atuais then
+            v_muda_custo := true;
+          end if;
+        end if;
+
+        -- gate de PRECO fechado: mudar o custo mexe no preco derivado dos DOIS canais; mais a regra J2 markup/fixo de sempre.
         perform public._preco_comprado_fechado_barra(
           v_mdl,
-          (v_vf, v_vm) is distinct from (v_vf0, v_vm0),
-          (v_af, v_am) is distinct from (v_af0, v_am0));
+          v_muda_custo or ((v_vf, v_vm) is distinct from (v_vf0, v_vm0)),
+          v_muda_custo or ((v_af, v_am) is distinct from (v_af0, v_am0)));
       end if;
     end;
   end if;
