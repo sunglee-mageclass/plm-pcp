@@ -22,7 +22,7 @@ function renderizar(over: Record<string, unknown>) {
     linhaFaixas: null, moMin: { moMax: 0, atingivel: false }, moIdeal: { moMax: 0, atingivel: false }, moMax: { moMax: 0, atingivel: false },
     moStatusFaixa: "indef", podeVerCustos: true, podeEditarCustos: true, podeEditarPreco: true, markupFaixaOn: false, podeVerPreco: true,
     planBloqueado: false,
-    draftPrecoAtacado: 70, onPrecoAtacado: vi.fn(), podeVerPrecoAtacado: true, podeEditarPrecoAtacado: true, atacadoFechado: false,
+    draftPrecoAtacado: 70, onPrecoAtacado: vi.fn(), podeVerPrecoAtacado: true, podeEditarPrecoAtacado: true, atacadoFechado: false, origemInterna: true,
     ...over,
   };
   const container = document.createElement("div");
@@ -61,10 +61,21 @@ describe("PrecoTabela — linha Preço de atacado (interno)", () => {
     expect(sv.container.textContent).not.toMatch(/R\$\s*70,00/);
     sv.unmount();
   });
-  it("módulo Importado desligado: só leitura, como o varejo", () => {
-    const v = renderizar({ precoImportadoOff: true });
-    expect(input(v.container)).toBeNull();
+  it("origem interna → a linha e o input de atacado aparecem", () => {
+    const v = renderizar({ origemInterna: true });
+    expect(input(v.container)).not.toBeNull();
+    expect(v.container.textContent).toContain("Preço de atacado");
     v.unmount();
+  });
+  it("origem importado/revenda (origemInterna=false) → a linha de atacado NÃO aparece, nem com permissão total; o varejo segue", () => {
+    const v = renderizar({ origemInterna: false, precoImportadoOff: false });
+    expect(input(v.container)).toBeNull();
+    expect(v.container.textContent).not.toContain("Preço de atacado");
+    expect(v.container.querySelector('input[aria-label="Preço de venda"]')).not.toBeNull();
+    v.unmount();
+    const off = renderizar({ origemInterna: false, precoImportadoOff: true });
+    expect(off.container.textContent).not.toContain("Preço de atacado");
+    off.unmount();
   });
   it("o varejo continua intacto (input de Preço de venda segue)", () => {
     const v = renderizar({});
@@ -78,5 +89,7 @@ describe("PlanejamentoDetail — fiação do atacado no PrecoTabela", () => {
     expect(detalhe).toMatch(/draftPrecoAtacado=\{draft\.preco_atacado\}/);
     expect(detalhe).toMatch(/onPrecoAtacado=\{\(v\) => setDraftTracked\(\(d\) => \(\{ \.\.\.d, preco_atacado: numOr0\(v\) > 0 \? Number\(v\) : null \}\)\)\}/);
     expect(detalhe).toMatch(/podeVerPrecoAtacado=\{veAtacado\} podeEditarPrecoAtacado=\{editaAtacado && podeEditarPlanejamento\} atacadoFechado=\{atacadoFechado\}/);
+    // só o INTERNO ganha a linha: `!isComprado` (revenda e importado = comprado) — nunca `!isRevenda` (cobriria o importado)
+    expect(detalhe).toMatch(/origemInterna=\{!isComprado\}/);
   });
 });
