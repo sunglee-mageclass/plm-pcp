@@ -216,6 +216,82 @@ describe.skipIf(!RODA)("fechamento Task 8 — RPCs de preço/grade do comprado r
     });
   });
 
+  // ---- HIGH round 2: mandar markup LIMPA o preço fixo daquele canal; limpar um fixo setado num canal fechado tem de barrar ----
+  it("salvar_markups_produto_acabado com canal VAREJO fechado + preço fixo setado: mandar o MESMO markup (que limparia o fixo) = recusa", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await produtoComprado(c, "acabado");
+      // varejo com markup 2.5 E preço fixo 80 setado (estado possível: fixo "ganha" na exibição, markup fica guardado)
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.produtos_acabados SET markup_varejo=2.5, preco_varejo_fixo=80 WHERE id=$1`, [produto]);
+      });
+      await fechaPreco(c, modelo, "varejo");
+      // mandar o MESMO markup 2.5 (markup não muda, mas o UPDATE do markup LIMPARIA preco_varejo_fixo) = recusa (HIGH round 2)
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_markups_produto_acabado($1::uuid, NULL, 2.5)`, [produto]));
+      expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+      // o preço fixo do varejo CONTINUA 80 (nada foi gravado)
+      const row = await um<{ preco_varejo_fixo: string }>(c, `SELECT preco_varejo_fixo FROM public.produtos_acabados WHERE id=$1`, [produto]);
+      expect(Number(row.preco_varejo_fixo)).toBe(80);
+    });
+  });
+
+  it("salvar_markups_produto_acabado: canal fechado SEM mudança nenhuma (mesmo markup, mesmo fixo null) passa; outro canal livre", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await produtoComprado(c, "acabado");
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.produtos_acabados SET markup_varejo=2.5, preco_varejo_fixo=NULL WHERE id=$1`, [produto]);
+      });
+      await fechaPreco(c, modelo, "varejo");
+      // mesmo markup 2.5 no varejo fechado (fixo já é null, nada muda) + mexer o atacado = passa
+      sucesso(await chama(c, U_TUDO, `SELECT public.salvar_markups_produto_acabado($1::uuid, 3.0, 2.5)`, [produto]));
+    });
+  });
+
+  // ---- TASK 9: Salvar amplo do importado (_salvar_produto_importado_core) respeita o preço fechado ----
+  it("salvar_produto_importado (Salvar amplo) mudando o preço FIXO do canal VAREJO fechado = recusa preco_fechado; atacado passa", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await produtoComprado(c, "importado");
+      await fechaPreco(c, modelo, "varejo");
+      // sobrecarga de 4 args (sem _rev_base): foca no barra do canal fechado, sem a trava otimista.
+      // _dados com preco_varejo_fixo novo = muda o canal varejo fechado → recusa
+      const dadosVarejo = JSON.stringify({ preco_varejo_fixo: "77.7" });
+      const e = erro(
+        await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, $2::jsonb, '[]'::jsonb, '[]'::jsonb)`, [produto, dadosVarejo]),
+      );
+      expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+      // mexer só o ATACADO (varejo fechado) passa
+      const dadosAtacado = JSON.stringify({ preco_atacado_fixo: "66.6" });
+      sucesso(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, $2::jsonb, '[]'::jsonb, '[]'::jsonb)`, [produto, dadosAtacado]));
+    });
+  });
+
+  it("salvar_produto_importado (Salvar amplo) mudando o MARKUP do canal ATACADO fechado = recusa preco_fechado", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await produtoComprado(c, "importado");
+      await fechaPreco(c, modelo, "atacado");
+      const dados = JSON.stringify({ markup_atacado: "3.0" });
+      const e = erro(
+        await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, $2::jsonb, '[]'::jsonb, '[]'::jsonb)`, [produto, dados]),
+      );
+      expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+    });
+  });
+
+  it("salvar_produto_importado (Salvar amplo) que NÃO toca preço/markup (só nome) com os 2 canais fechados = passa", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await produtoComprado(c, "importado");
+      await fechaPreco(c, modelo, "varejo");
+      await fechaPreco(c, modelo, "atacado");
+      // _dados sem nenhuma chave de preço/markup → não toca os canais → passa mesmo com tudo fechado
+      const dados = JSON.stringify({ nome: "Importado renomeado com preço fechado" });
+      sucesso(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, $2::jsonb, '[]'::jsonb, '[]'::jsonb)`, [produto, dados]));
+    });
+  });
+
   // ---- RPC de preço fixo (importado) ----
   it("salvar_precos_fixo_produto_importado mudando VAREJO com varejo fechado = preco_fechado; só atacado passa", async () => {
     await withTx(async (c) => {
