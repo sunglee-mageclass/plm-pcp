@@ -17,6 +17,8 @@
 --                                                       (era eco do Plan) - SALVO CAD ja enviado ao corte (nunca mexe).
 --   R3  BOM = 0 e CAD = 0 e Plan > 0                 -> NADA (ainda nao progrediu; o Plan mantem). So conta e relata.
 --   R4  BOM = 0 e CAD > 0                            -> CAD zera consumo+perda+custo (eco puro) - SALVO enviado ao corte.
+--   "BOM = 0" significa LINHA de modelo_tecidos EXISTENTE com consumo 0/NULL (mt.id NOT NULL). Material do Plan SEM linha de BOM
+--   (BOM ausente) NAO e BOM=0: vira o bucket SEM_BOM (Plan > 0 ou CAD > 0), que e so RELATADO - nunca zera nem altera nada.
 --   Os ids-alvo sao CAPTURADOS numa tabela temporaria ANTES de qualquer UPDATE (a condicao do R2 deixa de valer depois de zerar o CAD).
 --
 -- SEGURANCA/REVERSAO: BEGIN...COMMIT; idempotente (2a rodada = 0 mudancas, 0 linhas novas no backup); o estado de ANTES das linhas
@@ -24,11 +26,17 @@
 -- Gatilhos: UPDATE em plan_tecido_materiais nao cascateia (so set_tenant_id BEFORE INSERT); UPDATE em cad_tecidos dispara so
 -- trg_kanban_fila_* (statement, inocuo). Nenhum recalculo de custo e disparado por esta migration.
 --
--- GUARDA DE CONTAGEM (parametrizavel, NAO fixa no codigo): a migration SEMPRE relata as contagens (RAISE NOTICE) antes de gravar.
--- Para conferir contra o que o dono viu em producao, passe a GUC `app.consumo_limpeza_esperado` = 'R1,R2,R3,R4' (so digitos e
--- virgulas), por exemplo:  PGOPTIONS='-c app.consumo_limpeza_esperado=6,1,6,0' psql "$(cat /tmp/dburl.txt)" -v ON_ERROR_STOP=1 -f <este arquivo>
--- Se informada e diferente do que a migration encontra, ela ABORTA (P0001) e nada muda. Sem a GUC, apenas relata e segue.
--- Passo 0 (so leitura, mesmas contagens): supabase/consultas/consumo_limpeza_passo0.sql
+-- GUARDA DE CONTAGEM OBRIGATORIA (parametrizavel, NAO fixa no codigo): a migration SEMPRE relata as contagens (RAISE NOTICE) e
+-- NAO grava em silencio - exige UMA destas duas GUCs (sem nenhuma, ABORTA P0001 informando a contagem encontrada):
+--   (a) `app.consumo_limpeza_esperado` = 'R1,R2,R3,R4' (so digitos e virgulas; a contagem que o dono viu no Passo 0 de producao).
+--       Divergente do que a migration encontra = ABORTA (P0001) e nada muda. USO (session-level, vale para o -f seguinte):
+--       psql "$(cat /tmp/dburl.txt)" -v ON_ERROR_STOP=1 -c "SET app.consumo_limpeza_esperado='6,1,6,0'" -f <este arquivo>
+--       (ou PGOPTIONS='-c app.consumo_limpeza_esperado=6,1,6,0' - se o pooler aceitar; no pooler do Supabase prefira o SET acima)
+--   (b) `app.consumo_limpeza_sem_guarda` = 'sim' - opt-out EXPLICITO (decisao do dono: aplicar sem conferir a contagem).
+-- ATENCAO: o SET precisa estar na MESMA sessao do -f (um `psql -c ... -f ...` unico, como acima).
+-- Tambem ABORTA (nada muda) se houver mais de 1 linha de modelo_tecidos/cad_tecidos por (modelo,tipo,numero) ou mais de 1 cad por
+-- modelo+loja (a juncao multiplicaria linhas).
+-- Passo 0 (so leitura, mesmas contagens + detalhe com bom_existe + deteccao de duplicatas): supabase/consultas/consumo_limpeza_passo0.sql
 --
 -- HORARIO CALMO: a aba do Plan. Tecido aberta nao recebe Realtime desta limpeza (plan_tecido_materiais nao tem bump de rev).
 -- Texto das mensagens: SO ASCII (RAISE que vira 5xx pelo PostgREST).
@@ -55,12 +63,30 @@ REVOKE ALL ON SEQUENCE public._bkp_consumo_limpeza_20261220_id_seq FROM PUBLIC, 
 DO $limpeza$
 DECLARE
   v_esperado  text := nullif(btrim(coalesce(current_setting('app.consumo_limpeza_esperado', true), '')), '');
-  v_r1 int; v_r2 int; v_r3 int; v_r4 int;
+  v_sem_guarda text := nullif(btrim(coalesce(current_setting('app.consumo_limpeza_sem_guarda', true), '')), '');
+  v_r1 int; v_r2 int; v_r3 int; v_r4 int; v_sem_bom int;
   v_plan_mud int; v_cad_mud int; v_cad_corte int; v_bkp int;
   v_res int;
 BEGIN
+  -- (1b) A juncao so e segura com 1 linha por chave: duplicata aborta (nada muda).
+  IF EXISTS (SELECT 1 FROM public.modelo_tecidos t
+              WHERE t.modelo_id IN (SELECT modelo_id FROM public.plan_tecido_slots WHERE modelo_id IS NOT NULL)
+              GROUP BY t.modelo_id, t.tipo, t.numero HAVING count(*) > 1) THEN
+    RAISE EXCEPTION 'consumo_limpeza_duplicata: ha modelo_tecidos duplicado por modelo+tipo+numero - nada foi alterado' USING ERRCODE = 'P0001';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.cad_tecidos t JOIN public.cad cc ON cc.id = t.cad_id
+              WHERE cc.modelo_id IN (SELECT modelo_id FROM public.plan_tecido_slots WHERE modelo_id IS NOT NULL)
+              GROUP BY t.cad_id, t.tipo, t.numero HAVING count(*) > 1) THEN
+    RAISE EXCEPTION 'consumo_limpeza_duplicata: ha cad_tecidos duplicado por cad+tipo+numero - nada foi alterado' USING ERRCODE = 'P0001';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.cad cc
+              WHERE cc.modelo_id IN (SELECT modelo_id FROM public.plan_tecido_slots WHERE modelo_id IS NOT NULL)
+              GROUP BY cc.modelo_id, cc.tenant_id HAVING count(*) > 1) THEN
+    RAISE EXCEPTION 'consumo_limpeza_duplicata: ha mais de 1 cad por modelo - nada foi alterado' USING ERRCODE = 'P0001';
+  END IF;
+
   -- (2) Captura dos alvos ANTES de gravar qualquer coisa.
-  DROP TABLE IF EXISTS _cl_alvos;
+  DROP TABLE IF EXISTS pg_temp._cl_alvos;
   CREATE TEMP TABLE _cl_alvos ON COMMIT DROP AS
   SELECT x.*,
          -- o Plan so muda nas R1/R2 e so se ainda difere do BOM
@@ -69,10 +95,11 @@ BEGIN
          (x.regra IN ('R2', 'R4') AND x.ct_id IS NOT NULL AND NOT x.enviado_corte)           AS muda_cad
     FROM (
       SELECT CASE
+               WHEN mt.id IS NULL AND (pm.consumo > 0 OR COALESCE(ct.consumo_cad, 0) > 0)                    THEN 'SEM_BOM'
                WHEN mt.consumo > 0 AND ct.consumo_cad = mt.consumo AND pm.consumo IS DISTINCT FROM mt.consumo THEN 'R1'
                WHEN mt.consumo > 0 AND ct.consumo_cad > 0 AND ct.consumo_cad <> mt.consumo                    THEN 'R2'
-               WHEN COALESCE(mt.consumo, 0) = 0 AND COALESCE(ct.consumo_cad, 0) = 0 AND pm.consumo > 0        THEN 'R3'
-               WHEN COALESCE(mt.consumo, 0) = 0 AND ct.consumo_cad > 0                                        THEN 'R4'
+               WHEN mt.id IS NOT NULL AND COALESCE(mt.consumo, 0) = 0 AND COALESCE(ct.consumo_cad, 0) = 0 AND pm.consumo > 0 THEN 'R3'
+               WHEN mt.id IS NOT NULL AND COALESCE(mt.consumo, 0) = 0 AND ct.consumo_cad > 0                    THEN 'R4'
              END                                  AS regra,
              s.tenant_id                          AS tenant_id,
              s.modelo_id                          AS modelo_id,
@@ -96,16 +123,20 @@ BEGIN
    WHERE x.regra IS NOT NULL;
 
   SELECT count(*) FILTER (WHERE regra = 'R1'), count(*) FILTER (WHERE regra = 'R2'),
-         count(*) FILTER (WHERE regra = 'R3'), count(*) FILTER (WHERE regra = 'R4'),
+         count(*) FILTER (WHERE regra = 'R3'), count(*) FILTER (WHERE regra = 'R4'), count(*) FILTER (WHERE regra = 'SEM_BOM'),
          count(*) FILTER (WHERE muda_plan), count(DISTINCT ct_id) FILTER (WHERE muda_cad),
          count(DISTINCT ct_id) FILTER (WHERE regra IN ('R2', 'R4') AND ct_id IS NOT NULL AND enviado_corte)
-    INTO v_r1, v_r2, v_r3, v_r4, v_plan_mud, v_cad_mud, v_cad_corte
+    INTO v_r1, v_r2, v_r3, v_r4, v_sem_bom, v_plan_mud, v_cad_mud, v_cad_corte
     FROM _cl_alvos;
 
-  RAISE NOTICE 'consumo_limpeza: encontrados R1=% R2=% R3=% R4=% | vao mudar: plan=% cad_zerados=% | cad enviado ao corte (nao zera)=%',
-    v_r1, v_r2, v_r3, v_r4, v_plan_mud, v_cad_mud, v_cad_corte;
+  RAISE NOTICE 'consumo_limpeza: encontrados R1=% R2=% R3=% R4=% SEM_BOM=% (so relatado, nunca alterado) | vao mudar: plan=% cad_zerados=% | cad enviado ao corte (nao zera)=%',
+    v_r1, v_r2, v_r3, v_r4, v_sem_bom, v_plan_mud, v_cad_mud, v_cad_corte;
 
-  -- Guarda de contagem parametrizavel (so se a GUC foi informada).
+  -- Guarda de contagem OBRIGATORIA: GUC esperado OU opt-out explicito; sem nenhuma, nao grava em silencio.
+  IF v_esperado IS NULL AND v_sem_guarda IS DISTINCT FROM 'sim' THEN
+    RAISE EXCEPTION 'consumo_limpeza_guarda_obrigatoria: encontrados %,%,%,% (R1,R2,R3,R4). Informe SET app.consumo_limpeza_esperado=''R1,R2,R3,R4'' (a contagem conferida) ou SET app.consumo_limpeza_sem_guarda=''sim'' - nada foi alterado',
+      v_r1, v_r2, v_r3, v_r4 USING ERRCODE = 'P0001';
+  END IF;
   IF v_esperado IS NOT NULL THEN
     IF v_esperado !~ '^[0-9]+,[0-9]+,[0-9]+,[0-9]+$' THEN
       RAISE EXCEPTION 'consumo_limpeza_esperado_invalido: use R1,R2,R3,R4 (so digitos e virgulas), recebido %', v_esperado
@@ -139,6 +170,7 @@ BEGIN
     FROM _cl_alvos a
    WHERE a.muda_plan
      AND pm.id = a.pm_id
+     AND pm.consumo = a.plan_antes
      AND pm.consumo IS DISTINCT FROM a.bom;
   GET DIAGNOSTICS v_res = ROW_COUNT;
   RAISE NOTICE 'consumo_limpeza: plan_tecido_materiais atualizados (R1+R2a) = %', v_res;
@@ -146,7 +178,7 @@ BEGIN
   -- R2(b) e R4: zera o CAD (consumo+perda+custo), nunca o ja enviado ao corte (rechecado aqui por causa de corrida).
   UPDATE public.cad_tecidos ct
      SET consumo_cad = 0, custo_cad = 0, loss_percent_cad = 0
-   WHERE ct.id IN (SELECT a.ct_id FROM _cl_alvos a WHERE a.muda_cad)
+   WHERE ct.id IN (SELECT a.ct_id FROM _cl_alvos a WHERE a.muda_cad AND a.cad_antes = ct.consumo_cad)
      AND NOT EXISTS (SELECT 1 FROM public.cad cc WHERE cc.id = ct.cad_id AND cc.enviado_corte);
   GET DIAGNOSTICS v_res = ROW_COUNT;
   RAISE NOTICE 'consumo_limpeza: cad_tecidos zerados (R2b+R4) = % (backup: % linhas de cad)', v_res, v_bkp;
