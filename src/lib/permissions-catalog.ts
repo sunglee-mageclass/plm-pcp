@@ -170,6 +170,9 @@ export const PAGES_CATALOG: ModuleDef[] = [
           { key: "criacao_planejamento:custos", label: "Custos" },
           { key: "criacao_planejamento:preco_venda", label: "Preço de venda (varejo)" },
           { key: "criacao_planejamento:preco_atacado", label: "Preço de atacado" },
+          // Fechamento de custo/preço (Task 1, dez/2026): quem pode FECHAR/reabrir o custo e o preço do card (conferido no servidor pelas RPCs de fechamento).
+          { key: "criacao_planejamento:fechar_custo", label: "Fechar custo" },
+          { key: "criacao_planejamento:fechar_preco", label: "Fechar preço" },
           // R9: seção "Peça Teste" do Sheet do Planejamento (conferida no servidor, `salvar_peca_teste`; backfill 195000).
           { key: "criacao_planejamento:peca_teste", label: "Peça Teste", hint: "Leitor vê a seção no card; Editor lança tentativas, datas e aprovação. Sem Leitor, a seção some do card." },
         ] },

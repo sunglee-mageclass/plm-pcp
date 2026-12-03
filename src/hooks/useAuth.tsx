@@ -21,7 +21,8 @@ interface AuthContextValue {
 // Páginas que NUNCA usam o bypass de admin (só super admin direto; os demais precisam da permissão explícita).
 const ehPaginaSemBypassAdmin = (pagina: string) =>
   pagina === "integracao" || pagina.startsWith("integracao:") || pagina === "exportar_dados"
-  || pagina === "criacao_planejamento:preco_venda" || pagina === "criacao_planejamento:preco_atacado";
+  || pagina === "criacao_planejamento:preco_venda" || pagina === "criacao_planejamento:preco_atacado"
+  || pagina === "criacao_planejamento:fechar_custo" || pagina === "criacao_planejamento:fechar_preco";
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
