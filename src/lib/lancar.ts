@@ -47,3 +47,58 @@ export function textoLancarExige(cqExigido: boolean): string {
 export function prontoParaLancar(e: { cqExigido: boolean; cqLiberado: boolean; moAprovada: boolean }): boolean {
   return e.moAprovada && (!e.cqExigido || e.cqLiberado);
 }
+
+/**
+ * "Lançar selecionados" em massa (Planejamento, spec 2026-12-03 parte D) — PURO. Lançar NÃO é update de campo: o front chama
+ * `lancar_modelo` card a card, e só os ELEGÍVEIS entram (o servidor re-valida e pode recusar mesmo assim — o loop captura por card).
+ * Elegível = `statusDe(m) === "pronto"` (M.O. aprovada e, só com Produção, CQ liberado; ainda não lançado) E tem Data de Lançamento.
+ */
+export type MotivoPuladoLancar = "ja_lancado" | "sem_requisito" | "sem_data";
+
+export function particionarLancaveis<T>(
+  selecionados: ReadonlyArray<T>,
+  statusDe: (m: T) => "lancado" | "pronto" | null,
+  dataDe: (m: T) => string | null | undefined,
+): {
+  elegiveis: Array<{ item: T; data: string }>;
+  pulados: Array<{ item: T; motivo: MotivoPuladoLancar }>;
+} {
+  const elegiveis: Array<{ item: T; data: string }> = [];
+  const pulados: Array<{ item: T; motivo: MotivoPuladoLancar }> = [];
+  for (const item of selecionados) {
+    const st = statusDe(item);
+    if (st === "lancado") { pulados.push({ item, motivo: "ja_lancado" }); continue; }
+    if (st !== "pronto") { pulados.push({ item, motivo: "sem_requisito" }); continue; }
+    const data = (dataDe(item) ?? "").trim();
+    if (!data) { pulados.push({ item, motivo: "sem_data" }); continue; }
+    elegiveis.push({ item, data });
+  }
+  return { elegiveis, pulados };
+}
+
+/** Aviso PT dos selecionados que ficaram de fora do "Lançar selecionados" (molde `textoAvisoReprovadosPulados`). `null` = ninguém pulado. */
+export function textoAvisoLancarPulados(
+  pulados: ReadonlyArray<{ motivo: MotivoPuladoLancar }>,
+  cqExigido: boolean,
+): string | null {
+  const n = pulados.length;
+  if (n === 0) return null;
+  const conta = (m: MotivoPuladoLancar) => pulados.filter((p) => p.motivo === m).length;
+  const partes: string[] = [];
+  const req = conta("sem_requisito");
+  const data = conta("sem_data");
+  const ja = conta("ja_lancado");
+  if (req) partes.push(`${req} sem ${cqExigido ? "CQ liberado / mão de obra aprovada" : "mão de obra aprovada"}`);
+  if (data) partes.push(`${data} sem data de lançamento`);
+  if (ja) partes.push(`${ja} já ${ja === 1 ? "lançado" : "lançados"}`);
+  return `${n} ${n === 1 ? "produto não é elegível" : "produtos não são elegíveis"} para lançar (${partes.join("; ")}).`;
+}
+
+/**
+ * Edição em massa (BulkEditDialog): a Data de Lançamento NÃO é dropdown com "Não alterar" — o `DateField` vazio emite "". Por isso só
+ * entra no patch com o FLAG ligado (`aplicar`); desligado, NUNCA toca `data_lancamento` (senão zeraria a data dos cards não mexidos).
+ * Ligado: data preenchida define, vazia LIMPA (null).
+ */
+export function aplicarDataLancamentoNoPatch(patch: Record<string, unknown>, aplicar: boolean, data: string): void {
+  if (aplicar) patch.data_lancamento = data || null;
+}

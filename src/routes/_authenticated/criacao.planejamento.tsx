@@ -35,7 +35,7 @@ import { precoDoCard } from "@/lib/preco";
 import { ImagePreview } from "@/components/shared/ImagePreview";
 import { markupDePreco } from "@/lib/preco-revenda";
 import { cqLiberado, pecasReaisLiberadas } from "@/lib/cq-status";
-import { prontoParaLancar, textoLancarExige, TEXTO_LANCAR_DATA } from "@/lib/lancar";
+import { prontoParaLancar, textoLancarExige, TEXTO_LANCAR_DATA, particionarLancaveis, textoAvisoLancarPulados } from "@/lib/lancar";
 import { comRotuloColecaoLista } from "@/lib/colecao-rotulo";
 import { artigoTecido1DoEmbed, chavesGrupoCatTecido, chavesGrupoTecido, type ModeloTecidoEmbed } from "@/lib/tecido-principal";
 import { ehOrigemComprada, normalizarOrigem, rotuloOrigemLane } from "@/lib/origem";
@@ -307,6 +307,30 @@ function PlanejamentoPage() {
   });
   // [camada C2 · P-263 A] CANCELAR o lançamento (foguete verde do card) desfaz: pede "Tem certeza?" antes. Lançar segue direto.
   const { pedir: pedirConfirmacao, dialog: dialogConfirmacao } = useConfirmacao();
+  // "Lançar selecionados" (spec 2026-12-03 parte D): NÃO é update de campo — chama `lancar_modelo` card a card (só os elegíveis, ver
+  // `particionarLancaveis`). O servidor re-valida e pode recusar um card: o erro é capturado POR CARD e o lote segue (sem toast por card).
+  const lancarEmMassa = useMutation({
+    mutationFn: async (itens: Array<{ id: string; data: string }>) => {
+      let lancados = 0;
+      const erros: unknown[] = [];
+      for (const it of itens) {
+        const { error } = await supabase.rpc("lancar_modelo" as any, { _modelo_id: it.id, _data_lancamento: it.data, _send: true });
+        if (error) erros.push(error); else lancados++;
+      }
+      return { lancados, erros };
+    },
+    onSuccess: ({ lancados, erros }) => {
+      if (lancados > 0) toast.success(lancados === 1 ? "1 produto lançado." : `${lancados} produtos lançados.`);
+      if (erros.length > 0) {
+        toast.error(`${erros.length} ${erros.length === 1 ? "produto não foi lançado" : "produtos não foram lançados"}: ${mensagemErro(erros[0], "o servidor recusou o lançamento")}`);
+      }
+      clearSel();
+      qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
+      qc.invalidateQueries({ queryKey: ["lancamentos-cards"] });
+      qc.invalidateQueries({ queryKey: ["sidebar-badges"] });
+    },
+    onError: (e: any) => toast.error(mensagemErro(e, "Erro ao lançar os selecionados")),
+  });
   // Preço de venda editável DIRETO no card (novo desenho tabulado, set/2026). Update pontual em
   // `modelos.preco_venda` (molde do `bulkMoverMix`/`lancarCard`: RLS tenant-scope; o gate de
   // permissão é o trigger `fn_modelo_preco_venda_gate`, que exige criacao_planejamento:preco_venda).
@@ -600,6 +624,25 @@ function PlanejamentoPage() {
     if (m.lancado) return "lancado";
     const cqOk = !!(cqProntoMap as Record<string, boolean>)[m.id];
     return prontoParaLancar({ cqExigido, cqLiberado: cqOk, moAprovada: !!(m as any).custo_terceirizados_aprovado }) ? "pronto" : null;
+  };
+
+  // Botão "Lançar selecionados": particiona, avisa dos pulados e confirma ANTES de lançar (lançar muda o status do produto em N cards).
+  const lancarSelecionados = () => {
+    const { elegiveis, pulados } = particionarLancaveis(
+      modelos.filter((m) => selected.has(m.id)),
+      lancStatusDe,
+      (m) => (m as any).data_lancamento as string | null,
+    );
+    const aviso = textoAvisoLancarPulados(pulados, cqExigido);
+    if (elegiveis.length === 0) { toast.warning(aviso ?? "Nenhum produto selecionado."); return; }
+    if (aviso) toast.warning(aviso);
+    const n = elegiveis.length;
+    pedirConfirmacao({
+      titulo: `Lançar ${n} ${n === 1 ? "produto" : "produtos"}?`,
+      descricao: `${n === 1 ? "O produto passa" : "Os produtos passam"} a constar como lançado${n === 1 ? "" : "s"}, cada um com a sua data de lançamento. O servidor confere cada um e pode recusar algum.`,
+      confirmar: "Lançar", cancelar: "Cancelar", destrutivo: false,
+      onConfirmar: () => lancarEmMassa.mutate(elegiveis.map((e) => ({ id: e.item.id, data: e.data }))),
+    });
   };
 
   const colecoes = useMemo(() => {
@@ -1081,6 +1124,9 @@ function PlanejamentoPage() {
                 <Button size="sm" variant="outline" className="gap-1" onClick={() => setMixMassaOpen(true)}><Boxes className="h-4 w-4" /> Mover p/ família</Button>
               )}
               <Button size="sm" onClick={() => setOpenBulk(true)}>Definir em massa</Button>
+              <Button size="sm" variant="outline" className="gap-1" disabled={lancarEmMassa.isPending} onClick={lancarSelecionados}>
+                <Rocket className="h-4 w-4" /> Lançar selecionados
+              </Button>
               <Button size="sm" variant="destructive" disabled={bulkDel.isPending} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
                 <Trash2 className="h-4 w-4 sm:mr-1" /><span className="max-sm:sr-only">Excluir</span>
               </Button>
@@ -1096,6 +1142,9 @@ function PlanejamentoPage() {
         <MobileActionBar breakpoint="md">
           <Button variant="ghost" className="min-h-11" onClick={clearSel}>Limpar ({selected.size})</Button>
           <Button className="min-h-11 flex-1" onClick={() => setOpenBulk(true)}>Definir em massa</Button>
+          <Button variant="outline" className="min-h-11" disabled={lancarEmMassa.isPending} onClick={lancarSelecionados} aria-label="Lançar selecionados">
+            <Rocket className="h-4 w-4" />
+          </Button>
           <Button variant="destructive" className="min-h-11" disabled={bulkDel.isPending} onClick={() => setConfirmBulkDel(true)} aria-label="Excluir selecionados">
             <Trash2 className="h-4 w-4" />
           </Button>

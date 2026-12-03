@@ -13,6 +13,9 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DateField } from "@/components/shared/DateField";
+import { aplicarDataLancamentoNoPatch } from "@/lib/lancar";
 
 type Opt = { id: string; nome: string };
 const NONE = "__keep__"; // "não alterar"
@@ -43,6 +46,10 @@ export function BulkEditDialog({
   const [ano, setAno] = useState(NONE);
   const [status, setStatus] = useState(NONE);
   const [versao, setVersao] = useState(NONE);
+  // Data de lançamento: NÃO é dropdown ("Não alterar" não existe num DateField, que vazio emite ""). Só vale com o FLAG ligado —
+  // sem ele o patch nunca toca `data_lancamento` (zeraria os cards não mexidos). Ligado + vazio = LIMPAR a data.
+  const [aplicarData, setAplicarData] = useState(false);
+  const [dataLanc, setDataLanc] = useState("");
 
   const catOpts = grupo === NONE ? categorias : categorias.filter((c) => c.grupo_id === grupo);
   const s1Opts = categoria === NONE ? [] : sub1.filter((s) => s.categoria_id === categoria);
@@ -105,6 +112,7 @@ export function BulkEditDialog({
       // versao é numérica (os demais campos são uuid/text) → Number(). 2+ = repetição (o sistema
       // deriva "repetição" de versao>1). O `field` grava a string; convertemos aqui.
       if (versao !== NONE) patch.versao = Number(versao);
+      aplicarDataLancamentoNoPatch(patch, aplicarData, dataLanc);
       if (Object.keys(patch).length === 0) throw new Error("Nada para alterar. Preencha ao menos um campo.");
       // P-137 A — pré-checagem SÓ-LEITURA (mesma regra do gatilho fn_modelo_espelho_categoria): um card comprado cujo
       // produto TEM pedido não pode trocar de Categoria se o grupo mudar entre Acessórios e outro grupo. O UPDATE abaixo
@@ -153,6 +161,7 @@ export function BulkEditDialog({
     estilista !== NONE ? "Estilista" : "", linha !== NONE ? "Linha" : "", origem !== NONE ? "Origem" : "",
     semana !== NONE ? "Lançamento" : "", mes !== NONE ? "Mês" : "", ano !== NONE ? "Ano" : "", status !== NONE ? "Status" : "",
     versao !== NONE ? "Versão" : "",
+    aplicarData ? "Data de lançamento" : "",
   ].filter(Boolean);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -198,6 +207,20 @@ export function BulkEditDialog({
             {field("Ano", ano, setAno, anos)}
             {field("Status", status, setStatus, statusOpts)}
             {field("Versão", versao, setVersao, ["1","2","3","4","5","6"].map((s) => ({ id: s, nome: s })))}
+            <div className="grid gap-1">
+              <Label className={`flex cursor-pointer items-center gap-2 text-xs ${aplicarData ? "font-semibold text-primary" : ""}`}>
+                <Checkbox checked={aplicarData} onCheckedChange={(v) => setAplicarData(v === true)} aria-label="Aplicar data de lançamento" />
+                Aplicar data de lançamento{aplicarData ? " ✦" : ""}
+              </Label>
+              <DateField
+                value={dataLanc}
+                onChange={(e) => setDataLanc(e.target.value)}
+                disabled={!aplicarData}
+                aria-label="Data de lançamento"
+                title={aplicarData ? "Deixe vazio para limpar a data dos cards selecionados" : "Marque \"Aplicar data de lançamento\" para editar"}
+              />
+              {aplicarData && !dataLanc && <p className="text-[11px] text-amber-600">Vazio: vai LIMPAR a data de lançamento dos cards selecionados.</p>}
+            </div>
           </div>
         </DialogBody>
         <DialogFooter className="border-t bg-background -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 px-4 sm:px-6 py-3">
