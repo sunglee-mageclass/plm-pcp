@@ -161,21 +161,52 @@ describe.skipIf(!RODA)("fechamento Task 8 — RPCs de preço/grade do comprado r
     });
   });
 
-  // ---- RPC de markup (acabado) ----
-  it("salvar_markups_produto_acabado com canal VAREJO fechado = recusa; mexer só atacado passa", async () => {
+  // ---- RPC de markup (acabado) — "tocado" = mudança REAL vs o valor atual (inclusive zerar/limpar) ----
+  it("salvar_markups_produto_acabado DEFININDO markup num canal VAREJO fechado = recusa; mexer só atacado passa", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const { produto, modelo } = await produtoComprado(c, "acabado");
       await fechaPreco(c, modelo, "varejo");
-      // mudar markup do varejo (varejo markup NOT NULL) = recusa
+      // mudar markup do varejo (de NULL para 2.5) = recusa
       const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_markups_produto_acabado($1::uuid, NULL, 2.5)`, [produto]));
       expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
-      // mexer só o markup do atacado (varejo markup NULL) passa
+      // mexer só o markup do atacado (varejo = NULL, igual ao atual) passa
       sucesso(await chama(c, U_TUDO, `SELECT public.salvar_markups_produto_acabado($1::uuid, 2.2, NULL)`, [produto]));
     });
   });
 
-  it("salvar_markups_produto_acabado com canal ATACADO fechado = recusa", async () => {
+  it("salvar_markups_produto_acabado ZERANDO (NULL) o markup de um canal VAREJO fechado = recusa (HIGH da revisão: NULL também é mudança)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await produtoComprado(c, "acabado");
+      // primeiro define um markup no varejo (canal ABERTO), depois fecha
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.produtos_acabados SET markup_varejo=2.5 WHERE id=$1`, [produto]);
+      });
+      await fechaPreco(c, modelo, "varejo");
+      // tentar ZERAR o markup do varejo fechado (2.5 -> NULL) = recusa (antes do fix, passava calado)
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_markups_produto_acabado($1::uuid, NULL, NULL)`, [produto]));
+      expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+      // o markup do varejo CONTINUA 2.5 (nada foi gravado)
+      const row = await um<{ markup_varejo: string }>(c, `SELECT markup_varejo FROM public.produtos_acabados WHERE id=$1`, [produto]);
+      expect(Number(row.markup_varejo)).toBe(2.5);
+    });
+  });
+
+  it("salvar_markups_produto_acabado REENVIANDO o MESMO markup do canal fechado (sem mudança real) = passa; o outro canal segue livre", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await produtoComprado(c, "acabado");
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.produtos_acabados SET markup_varejo=2.5 WHERE id=$1`, [produto]);
+      });
+      await fechaPreco(c, modelo, "varejo");
+      // reenviar o MESMO 2.5 no varejo fechado (igual ao atual) + mexer o atacado = passa (IS DISTINCT FROM: não mudou o canal fechado)
+      sucesso(await chama(c, U_TUDO, `SELECT public.salvar_markups_produto_acabado($1::uuid, 3.0, 2.5)`, [produto]));
+    });
+  });
+
+  it("salvar_markups_produto_acabado DEFININDO markup num canal ATACADO fechado = recusa", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const { produto, modelo } = await produtoComprado(c, "acabado");

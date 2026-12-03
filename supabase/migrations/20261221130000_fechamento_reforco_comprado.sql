@@ -184,7 +184,10 @@ begin
 end;
 $function$;
 
--- (B) Markups (acabado): canal tocado = markup daquele canal NOT NULL (definir markup = mudar o preco do canal).
+-- (B) Markups (acabado): o UPDATE grava markup_x INCONDICIONAL (NULL tambem grava). Entao "canal tocado" NAO pode ser
+-- "markup NOT NULL" (bypass: passar NULL ZERA o markup de um canal FECHADO sem ser barrado). Tocado = MUDANCA REAL vs o
+-- valor atual (IS DISTINCT FROM) — barra qualquer mudanca no canal fechado, inclusive ZERAR (->NULL); reenviar o MESMO valor
+-- do canal fechado (o que o front faz no canal intocado) NAO barra.
 CREATE OR REPLACE FUNCTION public._salvar_markups_produto_acabado_core(_produto_id uuid, _markup_atacado numeric, _markup_varejo numeric)
  RETURNS void
  LANGUAGE plpgsql
@@ -194,6 +197,8 @@ AS $function$
 declare
   v_tenant uuid;
   v_modelo uuid;
+  v_markup_atacado_atual numeric;
+  v_markup_varejo_atual numeric;
 begin
   if auth.uid() is null then
     raise exception 'Não autenticado';
@@ -208,10 +213,16 @@ begin
     raise exception 'O markup precisa ser maior que zero.' using errcode = 'P0001';
   end if;
 
-  -- [fechamento Task 8] preco do canal FECHADO trava a escrita de usuario (ANTES de recomputar). Canal tocado = markup NOT NULL.
-  select modelo_id into v_modelo from public.produtos_acabados where id = _produto_id and tenant_id = v_tenant;
+  -- [fechamento Task 8] preco do canal FECHADO trava a escrita de usuario (ANTES de recomputar). Canal tocado = MUDANCA REAL
+  -- (IS DISTINCT FROM o atual) — cobre ZERAR (->NULL). Le o markup ATUAL para comparar; reenviar o mesmo valor nao conta.
+  select modelo_id, markup_atacado, markup_varejo
+    into v_modelo, v_markup_atacado_atual, v_markup_varejo_atual
+    from public.produtos_acabados where id = _produto_id and tenant_id = v_tenant;
   if v_modelo is not null then
-    perform public._preco_comprado_fechado_barra(v_modelo, _markup_varejo is not null, _markup_atacado is not null);
+    perform public._preco_comprado_fechado_barra(
+      v_modelo,
+      _markup_varejo  is distinct from v_markup_varejo_atual,
+      _markup_atacado is distinct from v_markup_atacado_atual);
   end if;
 
   -- Definir markup num canal DESTRAVA aquele canal (limpa o preço fixo) — o markup volta a mandar.
