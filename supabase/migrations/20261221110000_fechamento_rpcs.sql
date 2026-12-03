@@ -14,6 +14,8 @@
 --     (so a permissao explicita). Sem ela = 42501 'fechar_sem_permissao: custo|preco' (ASCII; a tela traduz em erro-mensagem.ts na Task 4).
 --   * "Fechado" = *_fechado_em IS NOT NULL. As RPCs gravam SEMPRE o par junto (em = now(), por_nome = users.nome de auth.uid()) - o CHECK de par
 --     da Task 1 exige. Reabrir grava o par todo NULL.
+--   * fechar_custo RECUSA com o card na fila de recalculo de custo (custo_recalculo_fila): P0001 'custo_pendente' - fecha o numero do servidor, nao um
+--     velho. Checado DEPOIS do FOR UPDATE e so no ramo que vai fechar (card ja fechado segue no-op); fechar_preco/reabrir nao olham a fila.
 --   * fechar_custo e fechar_preco sao IDEMPOTENTES: ja fechado = no-op (nao troca quando/quem, nao faz UPDATE, logo o rev do card nao sobe).
 --     reabrir_* ja aberto = no-op idem.
 --   * reabrir_custo reabre TAMBEM os 2 precos (varejo e atacado), no MESMO UPDATE (atomico): nunca preco fechado sobre custo aberto.
@@ -41,6 +43,7 @@ BEGIN
     RAISE EXCEPTION 'fechamento_rpcs_dep: colunas *_fechado_* ausentes em modelos (aplicar a 20261221100000 antes)' USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public._pode_editar_preco(text)') IS NULL OR to_regprocedure('public._seg_exige_pagina(text[])') IS NULL
+     OR to_regclass('public.custo_recalculo_fila') IS NULL
      OR to_regprocedure('public.tenant_module_enabled(text)') IS NULL OR to_regprocedure('public.get_user_tenant_id()') IS NULL THEN
     RAISE EXCEPTION 'fechamento_rpcs_dep: _pode_editar_preco/_seg_exige_pagina/tenant_module_enabled/get_user_tenant_id ausentes' USING ERRCODE = 'P0001';
   END IF;
@@ -64,6 +67,10 @@ BEGIN
     RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
   END IF;
   IF m.custo_fechado_em IS NULL THEN
+    -- fechar o numero do SERVIDOR: card com recalculo de custo pendente na fila = custo desatualizado (so apos o FOR UPDATE: sem corrida)
+    IF EXISTS (SELECT 1 FROM public.custo_recalculo_fila WHERE modelo_id = _modelo_id) THEN
+      RAISE EXCEPTION 'custo_pendente' USING ERRCODE = 'P0001';
+    END IF;
     SELECT nome INTO v_nome FROM public.users WHERE id = auth.uid();
     UPDATE public.modelos SET custo_fechado_em = now(), custo_fechado_por_nome = coalesce(nullif(btrim(v_nome), ''), 'Sem nome') WHERE id = m.id;
   END IF;

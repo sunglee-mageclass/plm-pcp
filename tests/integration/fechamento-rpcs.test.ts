@@ -70,9 +70,13 @@ async function aplica(c: Client): Promise<string> {
 }
 
 async function cardNovo(c: Client, tenant: string = T): Promise<string> {
-  return semJwt(c, async () =>
-    (await um<{ id: string }>(c, `INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, 'FR card', 'interno') RETURNING id`, [tenant])).id,
-  );
+  // O INSERT enfileira o card em custo_recalculo_fila; o processador adiado so roda no COMMIT (que a txn do teste nunca faz). Esvazia a fila
+  // do card aqui = o estado "recalculo ja processado" - fechar_custo recusa card com linha na fila (custo_pendente).
+  return semJwt(c, async () => {
+    const id = (await um<{ id: string }>(c, `INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, 'FR card', 'interno') RETURNING id`, [tenant])).id;
+    await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [id]);
+    return id;
+  });
 }
 
 /** Estado de fechamento do card (lido como postgres). */
@@ -392,7 +396,46 @@ describe.skipIf(!RODA)("fechamento — RPCs fechar/reabrir custo e preço (cópi
     });
   });
 
-  it("segurança: os 3 _core sem EXECUTE para anon/authenticated/PUBLIC; wrappers DEFINER, anon sem EXECUTE, authenticated com; o _core chamado direto = 42501", async () => {
+  it("fechar_custo com o card na fila de recálculo de custo = P0001 custo_pendente (ASCII), nada grava; fila vazia fecha normal; card já fechado segue no-op", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const id = await cardNovo(c);
+      // a fila nasce vazia para o card novo (o gatilho adiado só roda no COMMIT, que aqui nunca acontece)
+      await semJwt(c, async () => {
+        await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [id]);
+      });
+      // caminho feliz: fila vazia -> fecha
+      sucesso(await fc(U.tudo, c, id, false));
+      // com o card na fila -> recusa
+      await semJwt(c, async () => {
+        await c.query(`INSERT INTO public.custo_recalculo_fila (modelo_id, tenant_id) VALUES ($1, $2) ON CONFLICT (modelo_id) DO NOTHING`, [id, T]);
+      });
+      const e = erro(await fc(U.tudo, c, id));
+      expect([e.code, e.msg]).toEqual(["P0001", "custo_pendente"]);
+      expect(e.msg).toMatch(/^[\x20-\x7e]*$/);
+      expect((await estado(c, id)).ce).toBeNull();
+      expect((await estado(c, id)).cn).toBeNull();
+      // a fila de OUTRO card não atrapalha
+      const outro = await cardNovo(c);
+      await semJwt(c, async () => {
+        await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [outro]);
+      });
+      sucesso(await fc(U.tudo, c, outro));
+      expect((await estado(c, outro)).ce).not.toBeNull();
+      // card JÁ fechado com linha na fila: no-op, sem recusa e sem mexer
+      await semeiaFechado(c, outro, { custo: true });
+      await semJwt(c, async () => {
+        await c.query(`INSERT INTO public.custo_recalculo_fila (modelo_id, tenant_id) VALUES ($1, $2) ON CONFLICT (modelo_id) DO NOTHING`, [outro, T]);
+      });
+      sucesso(await fc(U.tudo, c, outro));
+      expect((await estado(c, outro)).cn).toBe("Antigo C");
+      // fechar_preco e reabrir não olham a fila
+      sucesso(await fp(U.tudo, c, outro, "varejo"));
+      sucesso(await rc(U.tudo, c, outro));
+    });
+  });
+
+  it("segurança: os 4 _core sem EXECUTE para anon/authenticated/PUBLIC; wrappers DEFINER, anon sem EXECUTE, authenticated com; o _core chamado direto = 42501", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const id = await cardNovo(c);
