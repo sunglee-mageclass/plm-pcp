@@ -3,9 +3,10 @@
 -- Inverso: supabase/rollback/20261220120000_backsync_condicional_e_preserva_bom_down.sql
 --
 -- O que muda (so catalogo, 3 CREATE OR REPLACE; sem DDL de tabela, sem dado migrado):
---  1) _salvar_cad_completo_core: o UPDATE back-sync modelo_tecidos SET consumo=consumo_cad, loss_percent=loss_percent_cad roda
---     SO para linhas com ct.consumo_cad > 0 (consumo_cad 0 = nao preenchido = NAO escreve no BOM; o BOM fica como esta).
---     Logo apos, o reflexo DESCE ao Plan: UPDATE plan_tecido_materiais do slot do modelo, casando tipo|numero, SO consumo_cad > 0.
+--  1) _salvar_cad_completo_core: o UPDATE back-sync modelo_tecidos roda SO para linhas com ct.consumo_cad > 0 (consumo_cad 0 =
+--     nao preenchido = NAO escreve no BOM; o BOM fica como esta). O consumo reflete o do CAD; o %loss so reflete quando
+--     loss_percent_cad > 0 (senao PRESERVA o loss do BOM - preencher so o consumo no CAD nao zera o loss que o BOM ja tinha).
+--     Logo apos, o reflexo DESCE ao Plan: UPDATE plan_tecido_materiais do slot do modelo (so consumo), casando tipo|numero, SO consumo_cad > 0.
 --     As demais partes da funcao sao INTOCADAS (recriada do texto vivo).
 --  2) _plan_tecido_gravar_bom_core: antes do delete, captura consumo/loss por tipo|numero; no reinsert, payload SEM consumo (chave
 --     ausente ou valor nulo) PRESERVA o valor anterior em vez de gravar 0. Payload com consumo explicito (inclusive 0) manda o que vem.
@@ -18,7 +19,7 @@ BEGIN;
 DO $guard$
 BEGIN
   IF md5(pg_get_functiondef('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'::regprocedure))
-     NOT IN ('151880aa3872ea549cbadc4f870c42ff', 'c34e4aeba2b8e8ee7752fa9f17405010') THEN
+     NOT IN ('151880aa3872ea549cbadc4f870c42ff', 'c149b64d7396a8cf26445ce324c771fe') THEN
     RAISE EXCEPTION 'backsync_cond_guard: _salvar_cad_completo_core em estado inesperado (md5 vivo != ANTES)';
   END IF;
   IF md5(pg_get_functiondef('public._plan_tecido_gravar_bom_core(uuid,jsonb)'::regprocedure))
@@ -232,8 +233,11 @@ BEGIN
 
   -- [Consumo CAD zerado - Task 3] Back-sync CAD->BOM CONDICIONAL: so reflete no BOM o que foi PREENCHIDO no CAD
   -- (consumo_cad > 0). consumo_cad 0 = nao preenchido = NAO escreve no BOM (salvar CAD vazio NAO zera o BOM/Plan).
+  -- O %loss so reflete quando o loss do CAD > 0; senao PRESERVA o do BOM (decisao do dono 03/dez: preencher so o
+  -- consumo no CAD, com loss_cad 0, NAO pode zerar o loss que o BOM ja tinha).
   UPDATE public.modelo_tecidos mt
-     SET consumo = ct.consumo_cad, loss_percent = ct.loss_percent_cad
+     SET consumo = ct.consumo_cad,
+         loss_percent = CASE WHEN ct.loss_percent_cad > 0 THEN ct.loss_percent_cad ELSE mt.loss_percent END
     FROM public.cad_tecidos ct
    WHERE ct.cad_id = v_cad_id AND mt.modelo_id = _modelo_id AND mt.tipo = ct.tipo AND mt.numero = ct.numero
      AND ct.consumo_cad > 0;
@@ -741,7 +745,7 @@ $function$;
 
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'::regprocedure)) <> 'c34e4aeba2b8e8ee7752fa9f17405010' THEN
+  IF md5(pg_get_functiondef('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'::regprocedure)) <> 'c149b64d7396a8cf26445ce324c771fe' THEN
     RAISE EXCEPTION 'backsync_cond_pos: _salvar_cad_completo_core texto diferente do esperado (DEPOIS)';
   END IF;
   IF md5(pg_get_functiondef('public._plan_tecido_gravar_bom_core(uuid,jsonb)'::regprocedure)) <> '697a00b7f2bfc6083a08c315124a7f2b' THEN

@@ -129,7 +129,21 @@ describe.skipIf(!RODA)("Consumo CAD zerado — Task 3: back-sync CAD->BOM->Plan 
       await salvarCadComoEsta(c, fx);
       const bom = await bomConsumo(c, fx.modelo);
       expect(bom.consumo).toBe(2.05);
-      expect(bom.loss).toBe(7); // loss tambem reflete (back-sync escreve consumo+loss)
+      expect(bom.loss).toBe(7); // loss do CAD > 0 REFLETE (reflete quando preenchido)
+      expect(await planConsumo(c, fx.slot)).toBe(2.05);
+    });
+  });
+
+  // (b2) REGRESSAO %loss: consumo preenchido no CAD, mas loss_cad 0 -> o loss do BOM e PRESERVADO (nao zera)
+  it("(b2) BOM consumo 2,0 + loss 5; CAD consumo_cad 2,05 + loss_cad 0 -> BOM consumo 2,05 E loss MANTEM 5", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c);
+      await aplicarArquivo(c, MIG);
+      const fx = await semeia(c, "b2", { bomConsumo: 2.0, cadConsumo: 2.05, cadLoss: 0, planConsumo: 2.0 });
+      await salvarCadComoEsta(c, fx);
+      const bom = await bomConsumo(c, fx.modelo);
+      expect(bom.consumo).toBe(2.05); // consumo reflete (consumo_cad > 0)
+      expect(bom.loss).toBe(5); // loss_cad 0 NAO zera o loss 5 do BOM (decisao do dono: loss so reflete quando loss_cad > 0)
       expect(await planConsumo(c, fx.slot)).toBe(2.05);
     });
   });

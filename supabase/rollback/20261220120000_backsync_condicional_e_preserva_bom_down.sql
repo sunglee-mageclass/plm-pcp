@@ -6,7 +6,7 @@ BEGIN;
 DO $guard$
 BEGIN
   IF md5(pg_get_functiondef('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'::regprocedure))
-     NOT IN ('c34e4aeba2b8e8ee7752fa9f17405010', '151880aa3872ea549cbadc4f870c42ff') THEN
+     NOT IN ('c149b64d7396a8cf26445ce324c771fe', '151880aa3872ea549cbadc4f870c42ff') THEN
     RAISE EXCEPTION 'backsync_cond_down: _salvar_cad_completo_core em estado inesperado';
   END IF;
   IF md5(pg_get_functiondef('public._plan_tecido_gravar_bom_core(uuid,jsonb)'::regprocedure))
