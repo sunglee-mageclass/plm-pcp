@@ -30,6 +30,25 @@ import type { TamanhoTipo } from "@/lib/tamanho";
 import type { ReactNode } from "react";
 import { mostraVerNoProdutoAcabado, type ContextoDetalhe } from "./contexto";
 
+/** Task 10 — painel de REFERÊNCIA (só leitura) do bloco de preço do comprado: lista rótulo → valor, em caixa suave distinta dos campos
+ *  editáveis (sem `Label` + caixa de input). Usa só tokens (`bg-muted/30`, `border`, `text-muted-foreground`) e a escala de fonte Q5. */
+export const TITULO_REFERENCIA_PRECO = "Referência de cálculo";
+export function ReferenciaPrecoPainel({ itens }: { itens: { rotulo: string; valor: string }[] }) {
+  return (
+    <section aria-label={TITULO_REFERENCIA_PRECO} className="rounded-md border bg-muted/30 p-3 sm:col-span-2">
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{TITULO_REFERENCIA_PRECO}</p>
+      <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {itens.map((i) => (
+          <div key={i.rotulo} className="flex items-baseline justify-between gap-3 text-sm">
+            <dt className="min-w-0 text-muted-foreground">{i.rotulo}</dt>
+            <dd className="shrink-0 font-medium tabular-nums">{i.valor}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 /** Seção "Preço" do card REVENDA (ramo `isRevenda` do orquestrador). */
 export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObra, obsMaoObra, podeEditarPreco, podeEditarPrecoComprado, podeEditarAtacado: podeEditarAtacadoPerm, veVarejo = true, veAtacado = true, planBloqueado, precoAnterior, onPrecoAnterior, travaVarejo: travaVarejoIntegracao = false, travaPrecoAnterior = false, varejoFechado = false, atacadoFechado = false, versaoAnterior = null, versaoAnteriorCarregando = false, versaoAnteriorErro = false, onTentarVersaoAnterior }: {
   rv: RevendaPlanejamento; custoReal: boolean; piRevenda: PrecoInfo; draft: Draft;
@@ -81,10 +100,16 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
               <div className="grid sm:grid-cols-2 gap-3">
                 {/* Cadeia íntegra da revenda (base = custo previsto + M.O.; ver `piRevenda`):
                     Custo → Preço (custo × markup da linha) → Preço sugerido (derivado). */}
-                <CampoRO label={custoReal ? "Custo (real)" : "Custo (previsto)"} value={piRevenda.custo > 0 ? brl(piRevenda.custo) : "—"} />
-                <CampoRO label="Markup (linha)" value={piRevenda.markupAplicado > 0 ? piRevenda.markupAplicado.toLocaleString("pt-BR") : "—"} />
-                <CampoRO label="Preço" value={piRevenda.preco > 0 ? brl(piRevenda.preco) : "—"} />
-                <CampoRO label="Preço sugerido" value={piRevenda.sugerido > 0 ? brl(piRevenda.sugerido) : "—"} />
+                {/* Task 10 — os 4 valores abaixo são REFERÊNCIA derivada (não o preço que vale — esse é o dos campos editáveis): painel de
+                    leitura (rótulo → valor), não `CampoRO`, que parecia um input editável travado. */}
+                <ReferenciaPrecoPainel
+                  itens={[
+                    { rotulo: custoReal ? "Custo (real)" : "Custo (previsto)", valor: piRevenda.custo > 0 ? brl(piRevenda.custo) : "—" },
+                    { rotulo: "Markup (linha)", valor: piRevenda.markupAplicado > 0 ? piRevenda.markupAplicado.toLocaleString("pt-BR") : "—" },
+                    { rotulo: "Preço", valor: piRevenda.preco > 0 ? brl(piRevenda.preco) : "—" },
+                    { rotulo: "Preço sugerido", valor: piRevenda.sugerido > 0 ? brl(piRevenda.sugerido) : "—" },
+                  ]}
+                />
                 {produtoRevenda ? (
                   <>
                     {!veAtacado ? <CampoRO label="Markup atacado" value="—" /> : (
