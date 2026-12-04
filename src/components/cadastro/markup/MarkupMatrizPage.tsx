@@ -572,8 +572,13 @@ function MatrizTabela({
   // à esquerda. O header é sticky no TOPO (`top-0`). Para o `left` grudar sem sobrepor a coluna
   // seguinte, as congeladas têm LARGURA FIXA e o `left` é a soma estática das larguras anteriores
   // (sem medir no DOM — o cálculo medido sobrepunha). `col-<key>` → largura; `leftDe(key)` → offset.
-  const thFrz = "sticky top-0 z-30 bg-muted/60";
+  // DUAS classes distintas (o bug era usar a mesma p/ tudo):
+  // - thFrz/tdFrz: coluna CONGELADA horizontalmente (dims-duplas..Markup) — sticky + left (via frzStyle) + z alto + bg OPACO.
+  //   bg opaco (bg-background, não /60) p/ o conteúdo que rola por baixo NÃO transparecer.
+  // - thTopo: só o header grudado no TOPO (rola horizontal normal) — sticky top-0, z BAIXO (abaixo das congeladas).
+  const thFrz = "sticky top-0 z-30 bg-background";
   const tdFrz = "sticky z-20 bg-background";
+  const thTopo = "sticky top-0 z-10 bg-muted/60 backdrop-blur-sm";
   // micro = o conjunto de dims inclui a subcategoria de tecido (o pai passa DIMS_MICRO no micro).
   const micro = dims.includes("sub_tecido");
 
@@ -650,12 +655,12 @@ function MatrizTabela({
             <th style={frzStyle("alvo")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}</th>
             <th style={frzStyle("realizado")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}</th>
             <th style={frzStyle("markup")} className={cn(thFrz, "border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}</th>
-            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
-            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
-            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
-            <th className={cn(thFrz, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_max", "Custo-alvo máx")}</th>
+            <th className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
+            <th className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
+            <th className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
+            <th className={cn(thTopo, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_max", "Custo-alvo máx")}</th>
             {faixas.map((v) => (
-              <th key={v} className={cn(thFrz, "border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
+              <th key={v} className={cn(thTopo, "border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
                 <div className="flex flex-col items-center gap-0.5">
                   {/* Editando: o botão do valor abre o Dialog de editar a faixa. Em leitura: ordena pela contagem daquela faixa. */}
                   <button
