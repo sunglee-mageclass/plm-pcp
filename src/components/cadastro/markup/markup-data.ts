@@ -170,3 +170,15 @@ export function fotoDoModelo(m: ModeloCombo): string | null {
   const primeira = Array.isArray(m.fotos_modelo) && m.fotos_modelo.length ? m.fotos_modelo[0] : null;
   return primeira || m.croqui_url || m.desenho_tecnico_url || null;
 }
+
+/**
+ * Markup MÉDIO da combinação = média do (preço ÷ custo) dos modelos que têm custo>0 E preço>0.
+ * null se nenhum modelo qualifica (sem custo — inclui usuário sem permissão de ver custos — ou sem preço).
+ */
+export function markupMedio(modelos: ModeloCombo[]): number | null {
+  const mks = (modelos ?? [])
+    .filter((m) => (m.custo ?? 0) > 0 && (m.preco ?? 0) > 0)
+    .map((m) => (m.preco as number) / (m.custo as number));
+  if (!mks.length) return null;
+  return mks.reduce((a, b) => a + b, 0) / mks.length;
+}

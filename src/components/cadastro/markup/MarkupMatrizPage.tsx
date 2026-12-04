@@ -34,7 +34,7 @@ import {
   mapearCopia, combinacoesASobrescrever, chaveCombinacao, type CamposArquitetura,
 } from "@/lib/markup/copiar-escopo";
 import {
-  FAIXAS_PADRAO, escopoPronto, useMatriz, useOpcoesEscopo, useSubcolecoes, buscarMatriz,
+  FAIXAS_PADRAO, escopoPronto, useMatriz, useOpcoesEscopo, useSubcolecoes, buscarMatriz, markupMedio,
   type ComboMatriz, type EscopoSel, type NivelEscopo,
 } from "@/components/cadastro/markup/markup-data";
 import { FaixaPicker } from "@/components/cadastro/markup/FaixaPicker";
@@ -704,6 +704,7 @@ function MatrizTabela({
       alvo: (c) => cfgDe(c).modelos_alvo,
       realizado: (c) => precosPos(c),
       markup: (c) => cfgDe(c).markup,
+      mk_medio: (c) => markupMedio(c.modelos),
       preco_min: (c) => cfgDe(c).preco_min,
       preco_max: (c) => cfgDe(c).preco_max,
       ca_min: (c) => { const g = cfgDe(c); return g.markup && g.markup > 0 && g.preco_min != null ? g.preco_min / g.markup : null; },
@@ -748,6 +749,7 @@ function MatrizTabela({
             <th style={frzStyle("alvo")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}<ResizeHandle colKey="alvo" /></th>
             <th style={frzStyle("realizado")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}<ResizeHandle colKey="realizado" /></th>
             <th style={frzStyle("markup")} className={cn(thFrz, "border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}<ResizeHandle colKey="markup" /></th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")} title="Markup médio = média do preço ÷ custo dos modelos">{thBtn("mk_medio", "Markup médio")}</th>
             <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
             <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
             <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
@@ -790,6 +792,7 @@ function MatrizTabela({
             const pMax = cfg.preco_max;
             const caMin = pMin != null && mk > 0 ? custoAlvo(pMin, mk) : null;
             const caMax = pMax != null && mk > 0 ? custoAlvo(pMax, mk) : null;
+            const mkMedio = markupMedio(c.modelos); // média do preço÷custo dos modelos (null se nenhum tem custo+preço)
             const meta = cfg.modelos_alvo ?? 0;
             const realizado = c.precos.filter((p) => p > 0).length;
             const diff = realizado - meta;
@@ -866,6 +869,9 @@ function MatrizTabela({
                     )}
                   </td>
 
+                  {/* markup médio (derivado dos modelos; "—" sem custo/permissão) */}
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle tabular-nums text-muted-foreground">{mkMedio != null ? mult(mkMedio) : "—"}</td>
+
                   {/* preço mín / máx */}
                   <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
@@ -905,7 +911,7 @@ function MatrizTabela({
 
                 {aberta && (
                   <tr>
-                    <td colSpan={dims.length + (mostrarOcasiao ? 1 : 0) + 7 + faixas.length + (editando ? 1 : 0)} className="border-b border-border p-0">
+                    <td colSpan={dims.length + (mostrarOcasiao ? 1 : 0) + 8 + faixas.length + (editando ? 1 : 0)} className="border-b border-border p-0">
                       <MarkupProdutos
                         modelos={c.modelos}
                         markup={cfg.markup}

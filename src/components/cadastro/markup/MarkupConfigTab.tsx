@@ -105,7 +105,7 @@ export function MarkupConfigTab({ somenteLeitura }: { somenteLeitura: boolean })
 
       <div className="mb-4 rounded-md border border-primary/30 bg-primary/5 px-4 py-3 text-center text-sm text-primary">
         <b>Markups-base por linha.</b> A loja preseta o markup desejado por linha. <b>−10%</b>/<b>+10%</b> = margem de
-        erro; <b>Média</b> = centro. No avançado é o ponto de partida que a combinação refina.
+        erro aceita. No avançado é o ponto de partida que a combinação refina.
       </div>
 
       {isLoading ? (
@@ -118,7 +118,6 @@ export function MarkupConfigTab({ somenteLeitura }: { somenteLeitura: boolean })
               <TableHead className="text-center">−10% (mín)</TableHead>
               <TableHead className="text-center">Markup desejado</TableHead>
               <TableHead className="text-center">+10% (máx)</TableHead>
-              <TableHead className="text-center">Média</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -151,7 +150,6 @@ export function MarkupConfigTab({ somenteLeitura }: { somenteLeitura: boolean })
                     )}
                   </TableCell>
                   <TableCell className="text-center text-emerald-600 tabular-nums dark:text-emerald-400">{mult(r10(mkAtual, 1.1))}</TableCell>
-                  <TableCell className="text-center tabular-nums">{mult(mkAtual)}</TableCell>
                 </TableRow>
               );
             })}
