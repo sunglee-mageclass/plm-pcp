@@ -22,6 +22,8 @@ import type { CustoAdicional } from "@/components/desenvolvimento/modelo-detail/
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
 import { precoAnteriorExibido, precoAnteriorOuNull } from "@/components/planejamento/planejamento-detail/helpers";
 import { InfoHover } from "@/components/shared/InfoHover";
+import type { SugestaoMarkup } from "@/lib/markup/sugestao";
+import { cn } from "@/lib/utils";
 import {
   DICA_PRECO_ANTERIOR_EDITADO, dicaPrecoAnterior, hoverPrecoAnteriorTravado, precoAnteriorAutomatico, seloPrecoAnterior,
   type VersaoAnteriorInfo,
@@ -122,6 +124,16 @@ export function PrecoTabela(props: {
   // orquestrador, com o estado/aprovações de sempre) entra aqui por slot, logo abaixo da linha "Mão de obra"; a Obs. de MO
   // logo abaixo do "Custo total". null/ausente = sem permissão (`moBlocoVisivel`): a linha mostra só o total, como antes.
   blocoMaoObra?: ReactNode; obsMaoObra?: ReactNode;
+  /** T8 (Markup avançado) — quando a loja está no modo `markup_modo='avancado'`: a sugestão ,90 SOME e o
+   *  Preço de venda ganha as FAIXAS sugeridas CLICÁVEIS da matriz (markup ±10%; ★ recomendada; fora-da-margem
+   *  com %). Clicar ADOTA o preço (chama o mesmo `onPrecoVenda`) — NUNCA automático. `false`/ausente = modo
+   *  SIMPLES: nada disto renderiza e o placeholder/obs da ,90 segue como hoje, byte a byte. */
+  sugestaoMarkupAtivo?: boolean;
+  /** Sugestão calculada (lib pura `sugestaoInteligente`); null = sem custo/markup (mostra "sem custo"). */
+  sugestaoMarkup?: SugestaoMarkup | null;
+  sugestaoMarkupCarregando?: boolean;
+  /** Faixa-alvo da combinação (só p/ destacar "no alvo"); null quando não há arquitetura salva. */
+  sugestaoAlvoMin?: number | null; sugestaoAlvoMax?: number | null;
 }) {
   const { markupReal, precoSug, precoBase, precoDigitado, draftPrecoVenda, onPrecoVenda, podeEditarPreco,
     travaPrecoVenda: travaPrecoVendaIntegracao = false, travaPrecoAnterior = false, precoImportadoOff = false, precoVendaFechado = false,
@@ -130,7 +142,9 @@ export function PrecoTabela(props: {
     seloCusto, custoBase, consumo, consumoRealBOM, precoTecidoM, tecidoEstimado, aviamento, maoObraDev,
     onConsumo, onAviamento, materiaisBase, custoPrevisto, custosBom, custosAdicionaisSoma = 0,
     linhaFaixas, moMin, moIdeal, moMax, moStatusFaixa, podeVerCustos, podeVerPreco, podeEditarCustos, markupFaixaOn,
-    blocoMaoObra, obsMaoObra, planBloqueado } = props;
+    blocoMaoObra, obsMaoObra, planBloqueado,
+    sugestaoMarkupAtivo = false, sugestaoMarkup = null, sugestaoMarkupCarregando = false,
+    sugestaoAlvoMin = null, sugestaoAlvoMax = null } = props;
 
   // O input do Preço de venda trava pela Integração (campo marcado) OU pelo fechamento do preço varejo.
   const travaPrecoVenda = travaPrecoVendaIntegracao || precoVendaFechado;
@@ -303,16 +317,36 @@ export function PrecoTabela(props: {
                   aria-label="Preço de venda"
                   className="ml-auto h-8 w-32 text-right tabular-nums"
                   value={draftPrecoVenda && draftPrecoVenda > 0 ? draftPrecoVenda : ""}
-                  placeholder={precoSug > 0 ? brl(precoSug) : undefined}
+                  // T8 — no modo avançado a ,90 some; a sugestão vira as faixas clicáveis abaixo.
+                  placeholder={sugestaoMarkupAtivo ? undefined : precoSug > 0 ? brl(precoSug) : undefined}
                   data-colab-path="preco_venda"
                   onChange={(e) => onPrecoVenda(e.target.value)}
                 />
               ) : (
-                <span className="tabular-nums">{draftPrecoVenda && draftPrecoVenda > 0 ? brl(draftPrecoVenda) : precoSug > 0 ? brl(precoSug) : "—"}</span>
+                <span className="tabular-nums">{draftPrecoVenda && draftPrecoVenda > 0 ? brl(draftPrecoVenda) : !sugestaoMarkupAtivo && precoSug > 0 ? brl(precoSug) : "—"}</span>
               )}
             </td>
-            <td className="py-2 pl-2 text-xs text-muted-foreground">{!podeVerPreco ? "sem permissão para ver o preço de venda" : <>markup calculado: preço ÷ custo{precoSug > 0 ? ` · vazio usa o sugerido (${brl(precoSug)})` : ""}{!podeEditarPreco ? " · sem permissão para editar" : precoImportadoOff ? " · módulo Produto Importado desligado" : precoVendaFechado ? " · preço fechado — reabra para alterar" : travaPrecoVenda ? " · travado pela Integração" : ""}</>}</td>
+            <td className="py-2 pl-2 text-xs text-muted-foreground">{!podeVerPreco ? "sem permissão para ver o preço de venda" : <>markup calculado: preço ÷ custo{!sugestaoMarkupAtivo && precoSug > 0 ? ` · vazio usa o sugerido (${brl(precoSug)})` : ""}{!podeEditarPreco ? " · sem permissão para editar" : precoImportadoOff ? " · módulo Produto Importado desligado" : precoVendaFechado ? " · preço fechado — reabra para alterar" : travaPrecoVenda ? " · travado pela Integração" : ""}</>}</td>
           </tr>
+          {/* T8 — faixas sugeridas da matriz (SÓ no modo avançado). Clicar ADOTA o preço (onPrecoVenda, o
+              mesmo que grava `preco_venda` no Salvar). Nunca automático. Esconde quando o campo está
+              travado/fechado/só-leitura (não há como adotar) ou sem permissão de editar. */}
+          {sugestaoMarkupAtivo && podeVerPreco && podeEditarPreco && !travaPrecoVenda && !precoImportadoOff && (
+            <tr className="border-t bg-muted/30">
+              <td className="py-2 pr-3 align-top text-xs text-muted-foreground">Sugestão (markup)</td>
+              <td className="py-2 px-2" />
+              <td colSpan={2} className="py-2 px-2">
+                <SugestaoFaixasMatriz
+                  s={sugestaoMarkup}
+                  carregando={sugestaoMarkupCarregando}
+                  alvoMin={sugestaoAlvoMin}
+                  alvoMax={sugestaoAlvoMax}
+                  precoAtual={draftPrecoVenda ?? null}
+                  onAdotar={(v) => onPrecoVenda(String(v))}
+                />
+              </td>
+            </tr>
+          )}
           {/* Preço de atacado (Task 7): digitado DIRETO (sem markup de entrada); a coluna Markup só informa preço ÷ custo. Mesmas travas do varejo,
               exceto a da Integração (não existe p/ atacado): fechado e sem permissão deixam só leitura. SÓ origem interna (importado tem o atacado próprio). */}
           {origemInterna && (
@@ -576,6 +610,85 @@ export function PrecoTabela(props: {
       )}
       {fade.right && (
         <div className="pointer-events-none absolute inset-y-0 right-8 z-[2] w-8 bg-gradient-to-l from-background to-transparent" />
+      )}
+    </div>
+  );
+}
+
+// T8 — bloco de faixas sugeridas da matriz, no Sheet do Planejamento (modo Markup avançado). Mesma lógica
+// pura (`sugestaoInteligente`, T4) e o MESMO visual do bloco expandido da tela de Markup (MarkupProdutos):
+// preço base (custo × markup ideal) + faixas CLICÁVEIS (★ recomendada; fora-da-margem com %). Clicar ADOTA o
+// preço no campo Preço de venda (`onAdotar` → `onPrecoVenda`) — nunca automático. `s == null` = sem custo.
+const brl0 = (v: number) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+const mult = (v: number | null | undefined) =>
+  v == null || !Number.isFinite(Number(v)) ? "—" : `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}×`;
+
+function SugestaoFaixasMatriz({
+  s, carregando, alvoMin, alvoMax, precoAtual, onAdotar,
+}: {
+  s: SugestaoMarkup | null;
+  carregando: boolean;
+  alvoMin: number | null;
+  alvoMax: number | null;
+  precoAtual: number | null;
+  onAdotar: (v: number) => void;
+}) {
+  if (carregando) return <span className="text-xs italic text-muted-foreground">carregando sugestão…</span>;
+  if (s == null) return <span className="text-xs italic text-muted-foreground">sem custo para sugerir — informe o custo</span>;
+  const mk = s.markup;
+
+  return (
+    <div className="space-y-1 text-xs">
+      <div className="text-muted-foreground">
+        base <b className="text-foreground tabular-nums">{brl(s.base)}</b> · markup ideal {mult(mk)} (margem {mult(s.markupMin)}–{mult(s.markupMax)})
+        {alvoMin != null && alvoMax != null && ` · faixa-alvo ${brl0(alvoMin)}–${brl0(alvoMax)}`}
+        <span className="ml-1">— clique para adotar</span>
+      </div>
+      {s.foraMargem ? (
+        s.recomendadaFora == null ? (
+          <span className="italic text-muted-foreground">nenhuma faixa compatível — crie uma faixa intermediária</span>
+        ) : (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onAdotar(s.recomendadaFora!)}
+              title={`mais próxima mesmo fora da margem · markup ${mult(s.recomendadaFora! / (s.base / mk))}`}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border border-amber-500 px-2.5 py-0.5 font-bold tabular-nums text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40",
+                precoAtual === s.recomendadaFora && "ring-2 ring-amber-500/40",
+              )}
+            >
+              {brl0(s.recomendadaFora)}
+              <span className="text-[10px] opacity-80">{s.desvioPct < 0 ? `${s.desvioPct}%` : `+${s.desvioPct}%`}</span>
+            </button>
+            <span className="text-amber-700 dark:text-amber-300">fora da margem ±10% — crie uma faixa intermediária ou ajuste</span>
+          </span>
+        )
+      ) : (
+        <span className="inline-flex flex-wrap gap-1.5">
+          {s.candidatas.map((v) => {
+            const dest = v === s.recomendada;
+            const noAlvo = alvoMin == null || (v >= alvoMin && v <= (alvoMax ?? alvoMin));
+            const custo = s.base / mk;
+            return (
+              <button
+                key={v}
+                type="button"
+                onClick={() => onAdotar(v)}
+                title={`markup neste preço: ${mult(custo > 0 ? v / custo : null)}${dest ? " · recomendada" : ""}${alvoMin != null ? (noAlvo ? " · dentro do alvo" : " · fora da faixa-alvo") : ""}`}
+                className={cn(
+                  "rounded-full border border-border px-2.5 py-0.5 font-bold tabular-nums text-primary hover:bg-primary/10",
+                  dest && "border-primary ring-2 ring-primary/20",
+                  !noAlvo && alvoMin != null && "border-amber-500 text-amber-700 dark:text-amber-300",
+                  precoAtual === v && "ring-2 ring-primary/40",
+                )}
+              >
+                {brl0(v)}
+                {dest && <span className="ml-0.5 text-[10px]">★</span>}
+              </button>
+            );
+          })}
+        </span>
       )}
     </div>
   );

@@ -90,6 +90,9 @@ import {
   type EstoqueArtigo,
 } from "@/components/planejamento/planejamento-detail/campos";
 import { PrecoTabela } from "@/components/planejamento/planejamento-detail/PrecoTabela";
+import { useSugestaoMarkup } from "@/components/planejamento/planejamento-detail/useSugestaoMarkup";
+import { useMarkupModo } from "@/components/cadastro/markup/markup-data";
+import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { FechamentoBarra, FechamentoResumoSelo } from "@/components/planejamento/planejamento-detail/FechamentoBarra";
 import { useFechamento } from "@/components/planejamento/planejamento-detail/useFechamento";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
@@ -635,6 +638,30 @@ function PlanejamentoDetailConteudo({
   const custoBase = baseCustoPlanejamento({ confirmado: custoReal, realServidor: realServidorBase, previsto: previstoBase, estimativa: estimativaBase });
   const { custo, markupLinha: markup, preco, sugerido: precoSug, efetivo: precoEfetivo, markupReal } =
     precoInfo(custoBase.valor, linhas.find((l) => l.id === draft.linha_id)?.markup, draft.preco_venda, draft.markup_editado);
+
+  // ── Markup AVANÇADO (T8) — sugestão inteligente da MATRIZ no lugar da ,90. SÓ no modo avançado da loja
+  // (`tenant_config.markup_modo`): no simples, `sugestao.ativo === false` e NADA abaixo muda (a seção de Preço
+  // segue com `precoSug`/placeholder ,90 de hoje, byte a byte). A combinação do card é casada pela coleção do
+  // modelo (linha/grupo/categoria/sub1 — cat.tecido é derivada do Tecido 1 e fica de fora, ver o hook); sem
+  // combinação salva cai no markup da LINHA (mas a ,90 some mesmo assim no avançado). Custo mascarado (sem
+  // permissão) ⇒ `custoBase.valor` 0 ⇒ `sugestaoInteligente` devolve null ⇒ sem faixas (tratado gracioso).
+  const { modo: markupModo } = useMarkupModo();
+  const sugestaoMk = useSugestaoMarkup({
+    modo: markupModo,
+    colecaoId: draft.colecao_id ?? null,
+    dims: {
+      linhaId: draft.linha_id ?? null,
+      grupoId: categorias.find((c) => c.id === draft.categoria_principal_id)?.grupo_id ?? null,
+      categoriaId: draft.categoria_principal_id ?? null,
+      subcategoria1Id: draft.subcategoria1_id ?? null,
+    },
+  });
+  // markup efetivo da sugestão = o da combinação, senão o markup da LINHA (fallback) — a mesma base da ,90.
+  const markupSugestao = sugestaoMk.markupCombinacao ?? markup;
+  const sugestaoAvancada =
+    sugestaoMk.ativo && !isComprado && custoBase.valor > 0
+      ? sugestaoInteligente(custoBase.valor, markupSugestao, sugestaoMk.faixas)
+      : null;
   // M.O. embutida no custo-base: a real (Serviços ÷ grade) quando confirmado; senão a planejada ao vivo.
   const moEmbutida = moEmbutidaDoCusto({ selo: custoBase.selo, importado: ehImportadoBase, maoObraSetor, maoObraDevLive });
   const materiaisSetor = custo > 0 ? Math.max(0, custo - moEmbutida) : 0;
@@ -2270,6 +2297,12 @@ function PlanejamentoDetailConteudo({
                 onPrecoAnterior={(v) => setDraftTracked((d) => ({ ...d, preco_anterior: v }))}
                 versaoAnterior={versaoAnterior} versaoAnteriorCarregando={versaoAnteriorCarregando}
             versaoAnteriorErro={versaoAnteriorErro} onTentarVersaoAnterior={tentarVersaoAnterior}
+                // T8 — modo Markup avançado: troca a ,90 pela sugestão inteligente da matriz (faixas clicáveis).
+                // No modo simples `sugestaoMarkupAtivo=false` e a tabela ignora tudo isto (comportamento de hoje).
+                sugestaoMarkupAtivo={sugestaoMk.ativo && !isComprado}
+                sugestaoMarkup={sugestaoAvancada}
+                sugestaoMarkupCarregando={sugestaoMk.carregando}
+                sugestaoAlvoMin={sugestaoMk.precoMin} sugestaoAlvoMax={sugestaoMk.precoMax}
               />
             ) : (
               // REVENDA — fora do escopo aprovado do §K: segue como CampoRO + os 2 markups
