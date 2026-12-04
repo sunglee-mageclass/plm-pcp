@@ -627,9 +627,11 @@ function MatrizTabela({
   // - thFrz/tdFrz: coluna CONGELADA horizontalmente (dims-duplas..Markup) — sticky + left (via frzStyle) + z alto + bg OPACO.
   //   bg opaco (bg-background, não /60) p/ o conteúdo que rola por baixo NÃO transparecer.
   // - thTopo: só o header grudado no TOPO (rola horizontal normal) — sticky top-0, z BAIXO (abaixo das congeladas).
+  // z-index: cabeçalho congelado (top+left) > corpo congelado (só left) > cabeçalho que rola (só top) > corpo que rola.
+  // TODOS os cabeçalhos têm bg OPACO (não /60) — senão as linhas de dados transparecem sob o header ao rolar VERTICAL.
   const thFrz = "sticky top-0 z-30 bg-background";
   const tdFrz = "sticky z-20 bg-background";
-  const thTopo = "sticky top-0 z-10 bg-muted/60 backdrop-blur-sm";
+  const thTopo = "sticky top-0 z-10 bg-muted";
   // micro = o conjunto de dims inclui a subcategoria de tecido (o pai passa DIMS_MICRO no micro).
   const micro = dims.includes("sub_tecido");
 
