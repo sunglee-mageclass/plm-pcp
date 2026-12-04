@@ -28,6 +28,7 @@ import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { useSort } from "@/components/shared/sort";
 import { useReadOnly } from "@/components/RequirePermission";
+import { useUserPref } from "@/hooks/useUiPrefs";
 import { contagemPorFaixa, custoAlvo, dentroDoAlvo, faixasOrdenadas } from "@/lib/markup/sugestao";
 import {
   mapearCopia, combinacoesASobrescrever, chaveCombinacao, type CamposArquitetura,
@@ -57,6 +58,41 @@ const DIM_PARES: { cima: string; baixo: string; label: string }[] = [
   { cima: "categoria", baixo: "sub1", label: "Categoria / Sub 1" },
   { cima: "cat_tecido", baixo: "sub_tecido", label: "Cat. tecido / Sub. tecido" },
 ];
+
+// -------------------------------------------------------------------------
+// Larguras das colunas CONGELADAS (redimensionáveis por arrastar) — Parte A.
+// A fonte da verdade é o `w` de cada coluna; o `left` acumulado (leftAcc) deriva daí,
+// então recalcular o `w` de uma congelada reposiciona automaticamente as SEGUINTES.
+// -------------------------------------------------------------------------
+const COL_MIN = 80;
+const COL_MAX = 400;
+/** Larguras-padrão (px) por chave de coluna congelada — fallback quando não há pref salva. */
+const COLS_FRZ_DEFAULT: Record<string, number> = {
+  par0: 150, par1: 150, par2: 150, ocasiao: 180, alvo: 96, realizado: 128, markup: 84,
+};
+// Larguras PADRÃO FIXAS das colunas que ROLAM (não redimensionáveis) — Parte B.
+const COL_W_NUM = 110; // Preço mín/máx, Custo-alvo mín/máx
+const COL_W_FAIXA = 64; // cada faixa
+
+/** `["par0:150",...]` → `{par0:150,...}` (ignora chave/valor inválido; clampa em [MIN,MAX]). */
+function parseColWidths(raw: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const item of raw) {
+    const i = item.indexOf(":");
+    if (i <= 0) continue;
+    const key = item.slice(0, i);
+    const n = Number(item.slice(i + 1));
+    if (!(n > 0) || !(key in COLS_FRZ_DEFAULT)) continue;
+    out[key] = Math.min(COL_MAX, Math.max(COL_MIN, Math.round(n)));
+  }
+  return out;
+}
+/** `{par0:150,...}` → `["par0:150",...]` (ordem estável das chaves conhecidas). */
+function serializeColWidths(w: Record<string, number>): string[] {
+  return Object.keys(COLS_FRZ_DEFAULT)
+    .filter((k) => w[k] != null)
+    .map((k) => `${k}:${w[k]}`);
+}
 
 /** Estado de arquitetura editável por combinação (chave = `chaveCombinacao`). */
 type CfgCombo = CamposArquitetura;
@@ -121,6 +157,17 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
 
   const [micro, setMicro] = useState(false);
   const [mostrarOcasiao, setMostrarOcasiao] = useState(false);
+
+  // --- larguras das colunas congeladas (persistidas por usuário no banco) ---
+  const [colWidthsRaw, setColWidthsRaw] = useUserPref("ui", "markup", "col-widths", []);
+  const colWidths = useMemo(() => parseColWidths(colWidthsRaw), [colWidthsRaw]);
+  const setColWidth = useCallback(
+    (key: string, w: number) => {
+      const next = { ...parseColWidths(colWidthsRaw), [key]: Math.min(COL_MAX, Math.max(COL_MIN, Math.round(w))) };
+      setColWidthsRaw(serializeColWidths(next));
+    },
+    [colWidthsRaw, setColWidthsRaw],
+  );
 
   const DIMS = micro ? DIMS_MICRO : DIMS_MACRO;
 
@@ -442,6 +489,8 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
               onAddFaixa={addFaixa}
               onEditarFaixa={editarFaixa}
               onRemoverFaixa={removerFaixa}
+              colWidths={colWidths}
+              onResizeCol={setColWidth}
             />
           )}
 
@@ -553,7 +602,7 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
 // ---------------------------------------------------------------------------
 function MatrizTabela({
   dims, combinacoes, faixas, mostrarOcasiao, editando, cfgDe, setCfg, abertos, toggleAberto,
-  onAddFaixa, onEditarFaixa, onRemoverFaixa,
+  onAddFaixa, onEditarFaixa, onRemoverFaixa, colWidths, onResizeCol,
 }: {
   dims: readonly string[];
   combinacoes: ComboMatriz[];
@@ -567,6 +616,8 @@ function MatrizTabela({
   onAddFaixa: () => void;
   onEditarFaixa: (v: number) => void;
   onRemoverFaixa: (v: number) => void;
+  colWidths: Record<string, number>;
+  onResizeCol: (key: string, w: number) => void;
 }) {
   // Colunas CONGELADAS (3 dims-duplas + Ocasião? + Modelos-alvo + Realizado/meta + Markup): sticky
   // à esquerda. O header é sticky no TOPO (`top-0`). Para o `left` grudar sem sobrepor a coluna
@@ -582,11 +633,14 @@ function MatrizTabela({
   // micro = o conjunto de dims inclui a subcategoria de tecido (o pai passa DIMS_MICRO no micro).
   const micro = dims.includes("sub_tecido");
 
-  // larguras fixas (px) de cada coluna congelada, NA ORDEM. Soma = faixa congelada total.
+  // larguras (px) de cada coluna congelada, NA ORDEM. O `w` vem da pref do usuário (colWidths)
+  // e cai no padrão quando não há valor salvo — é a FONTE, e o `left` acumulado (leftAcc) deriva
+  // dela: mudar o `w` de uma congelada reposiciona automaticamente as SEGUINTES (sem sobrepor).
+  const wDe = (key: string) => colWidths[key] ?? COLS_FRZ_DEFAULT[key];
   const colsFrz: { key: string; w: number }[] = [
-    { key: "par0", w: 150 }, { key: "par1", w: 150 }, { key: "par2", w: 150 },
-    ...(mostrarOcasiao ? [{ key: "ocasiao", w: 180 }] : []),
-    { key: "alvo", w: 96 }, { key: "realizado", w: 128 }, { key: "markup", w: 84 },
+    { key: "par0", w: wDe("par0") }, { key: "par1", w: wDe("par1") }, { key: "par2", w: wDe("par2") },
+    ...(mostrarOcasiao ? [{ key: "ocasiao", w: wDe("ocasiao") }] : []),
+    { key: "alvo", w: wDe("alvo") }, { key: "realizado", w: wDe("realizado") }, { key: "markup", w: wDe("markup") },
   ];
   const leftAcc: Record<string, number> = {};
   { let a = 0; for (const c of colsFrz) { leftAcc[c.key] = a; a += c.w; } }
@@ -594,6 +648,37 @@ function MatrizTabela({
     const col = colsFrz.find((c) => c.key === key);
     return { left: leftAcc[key], width: col?.w, minWidth: col?.w, maxWidth: col?.w };
   };
+
+  // Alça de redimensionamento na borda DIREITA do th congelado (Parte A). Pointer events:
+  // pointerdown captura, pointermove calcula o delta sobre a largura inicial, pointerup grava a pref.
+  const ResizeHandle = ({ colKey }: { colKey: string }) => (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      title="Arrastar para ajustar a largura"
+      className="absolute right-0 top-0 z-40 h-full w-1.5 cursor-col-resize select-none touch-none hover:bg-primary/40"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const startW = wDe(colKey);
+        const target = e.currentTarget;
+        target.setPointerCapture(e.pointerId);
+        const onMove = (ev: PointerEvent) => {
+          const w = Math.min(COL_MAX, Math.max(COL_MIN, startW + (ev.clientX - startX)));
+          onResizeCol(colKey, w);
+        };
+        const onUp = () => {
+          target.releasePointerCapture(e.pointerId);
+          target.removeEventListener("pointermove", onMove);
+          target.removeEventListener("pointerup", onUp);
+        };
+        target.addEventListener("pointermove", onMove);
+        target.addEventListener("pointerup", onUp);
+      }}
+    />
+  );
 
   // ---- Ordenação clicável (ERRO 4; reusa `useSort` de @/components/shared/sort) ----
   // Livre: reordena a tabela INTEIRA pela coluna clicada. Estado inicial (sortKey null) = ordem
@@ -646,21 +731,22 @@ function MatrizTabela({
               <th
                 key={par.cima}
                 style={frzStyle(`par${i}`)}
-                className={cn(thFrz, "whitespace-normal border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}
+                className={cn(thFrz, "relative whitespace-normal border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}
               >
                 {thBtn(`par${i}`, par.label)}
+                <ResizeHandle colKey={`par${i}`} />
               </th>
             ))}
-            {mostrarOcasiao && <th style={frzStyle("ocasiao")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião</th>}
-            <th style={frzStyle("alvo")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}</th>
-            <th style={frzStyle("realizado")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}</th>
-            <th style={frzStyle("markup")} className={cn(thFrz, "border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}</th>
-            <th className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
-            <th className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
-            <th className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
-            <th className={cn(thTopo, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_max", "Custo-alvo máx")}</th>
+            {mostrarOcasiao && <th style={frzStyle("ocasiao")} className={cn(thFrz, "relative border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião<ResizeHandle colKey="ocasiao" /></th>}
+            <th style={frzStyle("alvo")} className={cn(thFrz, "relative border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}<ResizeHandle colKey="alvo" /></th>
+            <th style={frzStyle("realizado")} className={cn(thFrz, "relative border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}<ResizeHandle colKey="realizado" /></th>
+            <th style={frzStyle("markup")} className={cn(thFrz, "relative border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}<ResizeHandle colKey="markup" /></th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_max", "Custo-alvo máx")}</th>
             {faixas.map((v) => (
-              <th key={v} className={cn(thTopo, "border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
+              <th key={v} style={{ width: COL_W_FAIXA, minWidth: COL_W_FAIXA }} className={cn(thTopo, "border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
                 <div className="flex flex-col items-center gap-0.5">
                   {/* Editando: o botão do valor abre o Dialog de editar a faixa. Em leitura: ordena pela contagem daquela faixa. */}
                   <button
@@ -774,14 +860,14 @@ function MatrizTabela({
                   </td>
 
                   {/* preço mín / máx */}
-                  <td className="h-11 border-b border-border px-3 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <FaixaPicker valor={pMin} faixas={faixas} rotulo="mín" limite={{ max: pMax }} onPick={(v) => setCfg(c, { preco_min: v, ...(v != null && pMax != null && pMax < v ? { preco_max: v } : {}) })} />
                     ) : (
                       <span className="font-bold">{brl0(pMin)}</span>
                     )}
                   </td>
-                  <td className="h-11 border-b border-border px-3 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <FaixaPicker valor={pMax} faixas={faixas} rotulo="máx" limite={{ min: pMin }} onPick={(v) => setCfg(c, { preco_max: v, ...(v != null && pMin != null && pMin > v ? { preco_min: v } : {}) })} />
                     ) : (
@@ -790,15 +876,15 @@ function MatrizTabela({
                   </td>
 
                   {/* custo-alvo */}
-                  <td className="h-11 border-b border-border px-3 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMin)}</td>
-                  <td className="h-11 border-b border-r border-border px-3 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMax)}</td>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMin)}</td>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-r border-border px-3 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMax)}</td>
 
                   {/* faixas = contagem; verde se dentro do alvo */}
                   {faixas.map((v, i) => {
                     const n = cont[i];
                     const noAlvo = dentroDoAlvo(v, pMin, pMax);
                     return (
-                      <td key={v} className={cn("h-11 border-b border-l border-border px-2 text-center align-middle tabular-nums", noAlvo && "bg-emerald-50 dark:bg-emerald-950/40")}>
+                      <td key={v} style={{ width: COL_W_FAIXA, minWidth: COL_W_FAIXA }} className={cn("h-11 border-b border-l border-border px-2 text-center align-middle tabular-nums", noAlvo && "bg-emerald-50 dark:bg-emerald-950/40")}>
                         {n > 0 ? (
                           <span className={cn("font-bold", noAlvo ? "text-emerald-600 dark:text-emerald-400" : "rounded px-1.5 text-destructive ring-1 ring-destructive/60")}>{n}</span>
                         ) : (
