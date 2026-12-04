@@ -433,11 +433,11 @@ describe.skipIf(!RODA)("fechamento Task 11.8-BANCO — I-1 import complementar +
       // na ordem: _down da 140000 primeiro, depois o da 120000
       await aplicarArquivo(c, DOWN140);
       await aplicarArquivo(c, DOWN120);
-      expect(await md5De(c, "public._custo_enfileirar(uuid[],boolean)")).toBe("337bd24d7dc8617af78afed09ae2757f");
+      expect(await md5De(c, "public._custo_enfileirar(uuid[],boolean)")).toBe("af8976a493758423d267325156f14633");
       expect(await md5De(c, "public.fn_modelo_preco_venda_gate()")).toBe("6fc5d4955a3f3d378072e82bfcf9051d");
       // rodada repetida = no-op (aceita o md5 de antes)
       await aplicarArquivo(c, DOWN120);
-      expect(await md5De(c, "public._custo_enfileirar(uuid[],boolean)")).toBe("337bd24d7dc8617af78afed09ae2757f");
+      expect(await md5De(c, "public._custo_enfileirar(uuid[],boolean)")).toBe("af8976a493758423d267325156f14633");
     });
   });
 

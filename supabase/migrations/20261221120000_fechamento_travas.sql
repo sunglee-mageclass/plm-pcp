@@ -27,18 +27,20 @@
 
 BEGIN;
 
--- Passo 0: guarda md5 do VIVO (as 8 funcoes redefinidas) — a migration RECUSA se o vivo divergir do esperado (base = consumo 20261220*).
+-- Passo 0: guarda md5 do VIVO (as 8 funcoes redefinidas) — a migration RECUSA se o vivo divergir do esperado (base = PRODUCAO apos o consumo-CAD
+-- 20261220* e as frentes de nov; REGERADA em 04/dez sobre o corpo vivo de producao: _custo_enfileirar af8976a4, _salvar_modelo_bom_core b0bdbbb9,
+-- _salvar_cad_completo_core c149b64d, _enviar_modelo_para_cad_core 504267af — a trava entra SO como a linha da barra / o predicado).
 DO $guard$
 DECLARE
   v record;
   esperado jsonb := jsonb_build_object(
     'public.fn_modelo_preco_venda_gate()',                                                                                  '6fc5d4955a3f3d378072e82bfcf9051d',
-    'public._custo_enfileirar(uuid[],boolean)',                                                                             '337bd24d7dc8617af78afed09ae2757f',
-    'public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)',                                                       'e1851aa77e3f61dcb7d2e06868ae1b87',
+    'public._custo_enfileirar(uuid[],boolean)',                                                                             'af8976a493758423d267325156f14633',
+    'public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)',                                                       'b0bdbbb90c30c0a058b4eb886fc47269',
     'public._salvar_modelo_servico_mo_core(uuid,jsonb)',                                                                    '6b82c092f764e91dc8c03c11e0ead28b',
     'public._salvar_etiquetas_modelo_core(uuid,jsonb)',                                                                     'fb3f97a13b02b6e9f887aedc723c0c2a',
-    'public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)',                                       '151880aa3872ea549cbadc4f870c42ff',
-    'public._enviar_modelo_para_cad_core(uuid,text,text)',                                                                  '0b14d30b2c8f385ce4955de2fa369f2b',
+    'public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)',                                       'c149b64d7396a8cf26445ce324c771fe',
+    'public._enviar_modelo_para_cad_core(uuid,text,text)',                                                                  '504267af311faa968294963834d49ac9',
     'public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)',                  'd3df4b2fb98307a8d55f7e4544dcfb20'
   );
   k text;
@@ -196,6 +198,8 @@ DECLARE
   v_aud_avi_antes jsonb;
   v_aud_gr_antes jsonb;
   v_aud_diff jsonb;
+  v_consumo_antes jsonb; v_loss_antes jsonb;  -- [Task 3] consumo/loss do BOM por numero|tipo ANTES do delete (preserva se o payload nao traz)
+  v_consumo numeric; v_loss numeric;
 BEGIN
   -- trava otimista (spec 2026-08-03)
   if _rev_base is not null then
@@ -303,6 +307,12 @@ BEGIN
   SELECT jsonb_object_agg(variante_numero::text, grades)
     INTO v_aud_gr_antes FROM public.modelo_grades WHERE modelo_id = _modelo_id;
 
+  -- [Consumo CAD zerado - Task 3] consumo/loss ANTERIORES por numero|tipo: payload SEM consumo (chave ausente/nula) PRESERVA
+  -- o que o BOM ja tinha (nunca grava 0 por falta de dado). Capturado ANTES do delete, como o v_aud_tec_antes.
+  SELECT coalesce(jsonb_object_agg(numero::text||'|'||tipo, consumo), '{}'::jsonb),
+         coalesce(jsonb_object_agg(numero::text||'|'||tipo, loss_percent), '{}'::jsonb)
+    INTO v_consumo_antes, v_loss_antes FROM public.modelo_tecidos WHERE modelo_id = _modelo_id;
+
   -- [BLINDAGEM 1] snapshot do ESTADO ANTERIOR do BOM (antes de qualquer delete)
   PERFORM public._modelo_bom_snapshot(_modelo_id, 'dev_bom');
 
@@ -323,6 +333,18 @@ BEGIN
     FOR t IN SELECT value FROM jsonb_array_elements(COALESCE(_tecidos, '[]'::jsonb)) LOOP
       IF (t->>'artigo_id') IS NULL THEN CONTINUE; END IF;
 
+      -- consumo/loss: valor do payload MANDA (inclusive 0 explicito); chave ausente/nula PRESERVA o anterior (ou 0 se nao havia)
+      IF t ? 'consumo' AND (t->>'consumo') IS NOT NULL THEN
+        v_consumo := COALESCE((t->>'consumo')::numeric, 0);
+      ELSE
+        v_consumo := COALESCE((v_consumo_antes ->> ((t->>'numero')||'|'||(t->>'tipo')))::numeric, 0);
+      END IF;
+      IF t ? 'loss_percent' AND (t->>'loss_percent') IS NOT NULL THEN
+        v_loss := COALESCE((t->>'loss_percent')::numeric, 0);
+      ELSE
+        v_loss := COALESCE((v_loss_antes ->> ((t->>'numero')||'|'||(t->>'tipo')))::numeric, 0);
+      END IF;
+
       INSERT INTO public.modelo_tecidos
         (modelo_id, artigo_id, numero, tipo, consumo, loss_percent, custo_previsto)
       VALUES
@@ -330,8 +352,8 @@ BEGIN
          (t->>'artigo_id')::uuid,
          (t->>'numero')::int,
          t->>'tipo',
-         COALESCE((t->>'consumo')::numeric, 0),
-         COALESCE((t->>'loss_percent')::numeric, 0),
+         v_consumo,
+         v_loss,
          COALESCE((t->>'custo_previsto')::numeric, 0))
       RETURNING id INTO v_new_tid;
 
@@ -936,10 +958,25 @@ BEGIN
          data_previsao_corte = COALESCE(_data_previsao_corte, data_previsao_corte)
    WHERE id = v_cad_id;
 
+  -- [Consumo CAD zerado - Task 3] Back-sync CAD->BOM CONDICIONAL: so reflete no BOM o que foi PREENCHIDO no CAD
+  -- (consumo_cad > 0). consumo_cad 0 = nao preenchido = NAO escreve no BOM (salvar CAD vazio NAO zera o BOM/Plan).
+  -- O %loss so reflete quando o loss do CAD > 0; senao PRESERVA o do BOM (decisao do dono 03/dez: preencher so o
+  -- consumo no CAD, com loss_cad 0, NAO pode zerar o loss que o BOM ja tinha).
   UPDATE public.modelo_tecidos mt
-     SET consumo = ct.consumo_cad, loss_percent = ct.loss_percent_cad
+     SET consumo = ct.consumo_cad,
+         loss_percent = CASE WHEN ct.loss_percent_cad > 0 THEN ct.loss_percent_cad ELSE mt.loss_percent END
     FROM public.cad_tecidos ct
-   WHERE ct.cad_id = v_cad_id AND mt.modelo_id = _modelo_id AND mt.tipo = ct.tipo AND mt.numero = ct.numero;
+   WHERE ct.cad_id = v_cad_id AND mt.modelo_id = _modelo_id AND mt.tipo = ct.tipo AND mt.numero = ct.numero
+     AND ct.consumo_cad > 0;
+
+  -- [Consumo CAD zerado - Task 3, Etapa 2c] Reflexo DESCE ao Plan. Tecido: o slot daquele modelo acompanha o consumo
+  -- preenchido no CAD (SO consumo_cad > 0; consumo 0 nao cascateia para o Plan). Loja sem slot = 0 linhas (no-op).
+  UPDATE public.plan_tecido_materiais pm
+     SET consumo = ct.consumo_cad
+    FROM public.cad_tecidos ct
+    JOIN public.plan_tecido_slots s ON s.modelo_id = _modelo_id AND s.tenant_id = v_tenant
+   WHERE ct.cad_id = v_cad_id AND pm.slot_id = s.id AND pm.tipo = ct.tipo AND pm.numero = ct.numero
+     AND ct.consumo_cad > 0;
 
   -- F5-3 Task 2: DIFF RESUMIDO do CAD (campos editaveis). Protegido: nunca derruba o Salvar.
   BEGIN
@@ -1098,11 +1135,12 @@ BEGIN
     SELECT id, artigo_id, numero, tipo, consumo, loss_percent, custo_previsto
     FROM public.modelo_tecidos WHERE modelo_id = _modelo_id ORDER BY numero
   LOOP
+    -- consumo/perda/custo do CAD nascem ZERADOS: nao se copia o BOM (quem preenche e a pessoa, na Explosao)
     INSERT INTO public.cad_tecidos
       (cad_id, artigo_id, numero, tipo, consumo_cad, loss_percent_cad, custo_cad, tamanho_folha)
     VALUES
       (v_cad_id, rt.artigo_id, rt.numero, rt.tipo,
-       COALESCE(rt.consumo, 0), COALESCE(rt.loss_percent, 0), COALESCE(rt.custo_previsto, 0), 0)
+       0, 0, 0, 0)
     RETURNING id INTO v_new_tid;
 
     INSERT INTO public.cad_tecido_variantes
@@ -1466,6 +1504,16 @@ CREATE OR REPLACE FUNCTION public._custo_enfileirar(_ids uuid[], _respeitar_cong
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [custo-servidor C1] poe na fila os modelos INTERNOS de _ids (JOIN em modelos: id que nao existe mais - exclusao em cascata -
+-- nunca viola a FK). Com a GUC app.custo_sistema='on' (o proprio aplicador escrevendo) nao faz nada. _respeitar_congelado
+-- (gatilhos de PRECO, R-CD1/P-169 A): pula o card ja enviado ao corte. Linha que SOBROU de transacao anterior (recalculo que
+-- falhou, R1) e REARMADA (criado_at = clock_timestamp(), tentativas = 0 -> o gatilho adiado dispara de novo): M2 - o criterio e
+-- "a linha nao foi escrita por ESTA transacao" (xmin), nao o horario de inicio (now() de uma transacao que comecou antes da
+-- falha seria menor que o criado_at dela); L2 - linha com tentativas > 0 (falhou antes) tambem e rearmada: uma edicao de
+-- verdade zera o contador. Linha ja escrita por esta transacao e sem falha: nada (sem disparo repetido).
+-- F3: linha escrita dentro de SAVEPOINT/bloco EXCEPTION carrega o xid da SUBtransacao (xmin <> xid da transacao), entao os
+-- enfileiramentos seguintes da MESMA transacao a rearmam - UMA vez cada (o rearme e feito pela transacao principal, dai em
+-- diante o xmin ja e o dela): limitado, sem laco; custa so um disparo a mais do processador, que sai logo.
 BEGIN
   IF _ids IS NULL OR cardinality(_ids) = 0 THEN
     RETURN;
@@ -1503,11 +1551,13 @@ BEGIN
      OR has_function_privilege('anon', 'public._custo_fechado_barra(uuid,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION 'fechamento Task 3: _custo_fechado_barra nao deveria ter EXECUTE para anon/authenticated' USING ERRCODE = 'P0001';
   END IF;
-  -- md5 reencadeado: os 4 citados no brief TEM de ter mudado.
+  -- md5 reencadeado: as 6 funcoes cujo corpo a trava toca (as 4 divergentes de producao + gate + salvar_card) TEM de ter mudado.
   IF md5(pg_get_functiondef('public.fn_modelo_preco_venda_gate()'::regprocedure)) = '6fc5d4955a3f3d378072e82bfcf9051d'
-     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) = '337bd24d7dc8617af78afed09ae2757f'
+     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) = 'af8976a493758423d267325156f14633'
      OR md5(pg_get_functiondef('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)'::regprocedure)) = 'd3df4b2fb98307a8d55f7e4544dcfb20'
-     OR md5(pg_get_functiondef('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)'::regprocedure)) = 'e1851aa77e3f61dcb7d2e06868ae1b87' THEN
+     OR md5(pg_get_functiondef('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)'::regprocedure)) = 'b0bdbbb90c30c0a058b4eb886fc47269'
+     OR md5(pg_get_functiondef('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'::regprocedure)) = 'c149b64d7396a8cf26445ce324c771fe'
+     OR md5(pg_get_functiondef('public._enviar_modelo_para_cad_core(uuid,text,text)'::regprocedure)) = '504267af311faa968294963834d49ac9' THEN
     RAISE EXCEPTION 'fechamento Task 3: alguma funcao redefinida ficou com o md5 de antes (CREATE OR REPLACE nao aplicou)' USING ERRCODE = 'P0001';
   END IF;
 END $pos$;

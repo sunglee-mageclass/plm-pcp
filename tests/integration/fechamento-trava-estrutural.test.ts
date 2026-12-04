@@ -44,12 +44,12 @@ const C2 = "public.fn_custo_fechado_composicao_tecido()";
 // md5 do vivo ANTES da 140000 (= pos Task 3 / 11.1) e DEPOIS dela (pg_get_functiondef).
 const ANTES: Record<string, string> = {
   [SEG]: "8e102958ebfb5969585b94e044c04d8b",
-  [ENF]: "fea7a6e0fec2690c2c48e9fe06f1bab9",
+  [ENF]: "efb3c684022b4c59a5585d25f58c9f2d",
   [FP]: "be2e6be41a6e1cdf064d4b99d5e1531a",
 };
 const DEPOIS: Record<string, string> = {
   [SEG]: "b57226b3dea6a5d223b9a21e6dac0842",
-  [ENF]: "6fc98e0bcbc3d6d5792d36bf60afd0c6",
+  [ENF]: "0b8b1fca429532f80c9177aecd679bf3",
   [FP]: "273ac83855fb291247738e4db20e1bfe",
 };
 const NOVAS: Record<string, string> = {

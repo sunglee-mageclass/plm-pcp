@@ -1,7 +1,7 @@
 -- Volta da Task 11.2 (fechamento — trava estrutural, CATALOGO). LIFO: roda DEPOIS do _down da 141000 (11.3: gatilhos) e ANTES do
 -- _down da Task 11.1/3 (120000) e do _down da 130000 (o _down da 120000 devolve fn_seg_fechamento_direto/_custo_enfileirar a um estado
 -- anterior a esta migration e pressupoe que ela ja foi desfeita).
--- Devolve as 3 funcoes redefinidas aos corpos de ANTES da 140000 (md5 8e102958 fn_seg_fechamento_direto, fea7a6e0 _custo_enfileirar,
+-- Devolve as 3 funcoes redefinidas aos corpos de ANTES da 140000 (md5 8e102958 fn_seg_fechamento_direto, efb3c684 _custo_enfileirar,
 -- be2e6be4 _plan_tecido_fazer_pedido_core) e NEUTRALIZA as 2 funcoes de gatilho novas (corpo = RETURN coalesce(NEW, OLD)). NAO dropa:
 -- as funcoes ainda podem estar penduradas em gatilhos (141000) e DROP FUNCTION recusaria — o DROP e o do _down_drop da 11.3, que
 -- dropa os gatilhos primeiro. So catalogo, sem trava (CREATE OR REPLACE). Idempotente.
@@ -14,12 +14,12 @@ DO $guard$
 DECLARE
   depois jsonb := jsonb_build_object(
     'public.fn_seg_fechamento_direto()', 'b57226b3dea6a5d223b9a21e6dac0842',
-    'public._custo_enfileirar(uuid[],boolean)', '6fc98e0bcbc3d6d5792d36bf60afd0c6',
+    'public._custo_enfileirar(uuid[],boolean)', '0b8b1fca429532f80c9177aecd679bf3',
     'public._plan_tecido_fazer_pedido_core(uuid,uuid,jsonb,uuid[])', '273ac83855fb291247738e4db20e1bfe'
   );
   antes jsonb := jsonb_build_object(
     'public.fn_seg_fechamento_direto()', '8e102958ebfb5969585b94e044c04d8b',
-    'public._custo_enfileirar(uuid[],boolean)', 'fea7a6e0fec2690c2c48e9fe06f1bab9',
+    'public._custo_enfileirar(uuid[],boolean)', 'efb3c684022b4c59a5585d25f58c9f2d',
     'public._plan_tecido_fazer_pedido_core(uuid,uuid,jsonb,uuid[])', 'be2e6be41a6e1cdf064d4b99d5e1531a'
   );
   k text;
@@ -95,6 +95,16 @@ CREATE OR REPLACE FUNCTION public._custo_enfileirar(_ids uuid[], _respeitar_cong
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [custo-servidor C1] poe na fila os modelos INTERNOS de _ids (JOIN em modelos: id que nao existe mais - exclusao em cascata -
+-- nunca viola a FK). Com a GUC app.custo_sistema='on' (o proprio aplicador escrevendo) nao faz nada. _respeitar_congelado
+-- (gatilhos de PRECO, R-CD1/P-169 A): pula o card ja enviado ao corte. Linha que SOBROU de transacao anterior (recalculo que
+-- falhou, R1) e REARMADA (criado_at = clock_timestamp(), tentativas = 0 -> o gatilho adiado dispara de novo): M2 - o criterio e
+-- "a linha nao foi escrita por ESTA transacao" (xmin), nao o horario de inicio (now() de uma transacao que comecou antes da
+-- falha seria menor que o criado_at dela); L2 - linha com tentativas > 0 (falhou antes) tambem e rearmada: uma edicao de
+-- verdade zera o contador. Linha ja escrita por esta transacao e sem falha: nada (sem disparo repetido).
+-- F3: linha escrita dentro de SAVEPOINT/bloco EXCEPTION carrega o xid da SUBtransacao (xmin <> xid da transacao), entao os
+-- enfileiramentos seguintes da MESMA transacao a rearmam - UMA vez cada (o rearme e feito pela transacao principal, dai em
+-- diante o xmin ja e o dela): limitado, sem laco; custa so um disparo a mais do processador, que sai logo.
 BEGIN
   IF _ids IS NULL OR cardinality(_ids) = 0 THEN
     RETURN;
@@ -288,7 +298,7 @@ end $function$;
 DO $pos$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_seg_fechamento_direto()'::regprocedure)) <> '8e102958ebfb5969585b94e044c04d8b'
-     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) <> 'fea7a6e0fec2690c2c48e9fe06f1bab9'
+     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) <> 'efb3c684022b4c59a5585d25f58c9f2d'
      OR md5(pg_get_functiondef('public._plan_tecido_fazer_pedido_core(uuid,uuid,jsonb,uuid[])'::regprocedure)) <> 'be2e6be41a6e1cdf064d4b99d5e1531a' THEN
     RAISE EXCEPTION '_down 11.2: alguma funcao nao voltou ao md5 de antes' USING ERRCODE = 'P0001';
   END IF;

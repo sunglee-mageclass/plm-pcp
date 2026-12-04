@@ -414,7 +414,7 @@ describe.skipIf(!RODA)("fechamento — trava da composição + gate de preço fe
       await aplica(c);
       const antes: Record<string, string> = {
         "public.fn_modelo_preco_venda_gate()": "6fc5d4955a3f3d378072e82bfcf9051d",
-        "public._custo_enfileirar(uuid[],boolean)": "337bd24d7dc8617af78afed09ae2757f",
+        "public._custo_enfileirar(uuid[],boolean)": "af8976a493758423d267325156f14633",
         "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": "d3df4b2fb98307a8d55f7e4544dcfb20",
       };
       for (const [fn, md5Antes] of Object.entries(antes)) {
@@ -439,7 +439,7 @@ describe.skipIf(!RODA)("fechamento — trava da composição + gate de preço fe
       expect(await um<{ p: boolean }>(c, `SELECT (pg_get_functiondef('public.fn_seg_fechamento_direto()'::regprocedure) ~ 'custo_fechado_em|preco_varejo_fechado_em|preco_atacado_fechado_em') p`)).toMatchObject({ p: false });
       // os 2 corpos reencadeados voltaram ao md5 vivo de antes
       expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public.fn_modelo_preco_venda_gate()'::regprocedure)) m`)).m).toBe("6fc5d4955a3f3d378072e82bfcf9051d");
-      expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) m`)).m).toBe("337bd24d7dc8617af78afed09ae2757f");
+      expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) m`)).m).toBe("af8976a493758423d267325156f14633");
       // idempotente (re-neutralizar nao quebra)
       await aplicarArquivo(c, DOWN3);
       expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(1);

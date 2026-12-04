@@ -1,5 +1,7 @@
 -- Fechamento de custo/preco — Task 11.2 (SENSIVEL): trava ESTRUTURAL da composicao — CATALOGO (so funcoes; NENHUM gatilho aqui:
 -- os CREATE TRIGGER sao da Task 11.3, arquivo 20261221141000, separado, por causa da trava de tabela).
+-- REGERADA em 04/dez sobre o corpo vivo de PRODUCAO de _custo_enfileirar (af8976a4 = base consumo-CAD/insumo-por-tamanho) + a trava da 120000 (efb3c684):
+-- so o predicado m.custo_fechado_em IS NULL muda (condicional -> incondicional); nada do corpo de producao e apagado.
 -- Base: Tasks 1-8 + 11.1 (I1). Plano: docs/superpowers/plans/2026-12-04-fechamento-trava-estrutural.md (secoes 1, 2, 7, 8).
 --
 -- PROBLEMA (revisao da branch, C2/C3): a trava de custo fechado era "por RPC" (barra dentro de cada _core), entao (C2) a escrita
@@ -29,7 +31,7 @@ DO $guard$
 DECLARE
   esperado jsonb := jsonb_build_object(
     'public.fn_seg_fechamento_direto()', '8e102958ebfb5969585b94e044c04d8b',
-    'public._custo_enfileirar(uuid[],boolean)', 'fea7a6e0fec2690c2c48e9fe06f1bab9',
+    'public._custo_enfileirar(uuid[],boolean)', 'efb3c684022b4c59a5585d25f58c9f2d',
     'public._plan_tecido_fazer_pedido_core(uuid,uuid,jsonb,uuid[])', 'be2e6be41a6e1cdf064d4b99d5e1531a'
   );
   k text;
@@ -180,6 +182,16 @@ CREATE OR REPLACE FUNCTION public._custo_enfileirar(_ids uuid[], _respeitar_cong
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [custo-servidor C1] poe na fila os modelos INTERNOS de _ids (JOIN em modelos: id que nao existe mais - exclusao em cascata -
+-- nunca viola a FK). Com a GUC app.custo_sistema='on' (o proprio aplicador escrevendo) nao faz nada. _respeitar_congelado
+-- (gatilhos de PRECO, R-CD1/P-169 A): pula o card ja enviado ao corte. Linha que SOBROU de transacao anterior (recalculo que
+-- falhou, R1) e REARMADA (criado_at = clock_timestamp(), tentativas = 0 -> o gatilho adiado dispara de novo): M2 - o criterio e
+-- "a linha nao foi escrita por ESTA transacao" (xmin), nao o horario de inicio (now() de uma transacao que comecou antes da
+-- falha seria menor que o criado_at dela); L2 - linha com tentativas > 0 (falhou antes) tambem e rearmada: uma edicao de
+-- verdade zera o contador. Linha ja escrita por esta transacao e sem falha: nada (sem disparo repetido).
+-- F3: linha escrita dentro de SAVEPOINT/bloco EXCEPTION carrega o xid da SUBtransacao (xmin <> xid da transacao), entao os
+-- enfileiramentos seguintes da MESMA transacao a rearmam - UMA vez cada (o rearme e feito pela transacao principal, dai em
+-- diante o xmin ja e o dela): limitado, sem laco; custa so um disparo a mais do processador, que sai logo.
 BEGIN
   IF _ids IS NULL OR cardinality(_ids) = 0 THEN
     RETURN;
@@ -393,7 +405,7 @@ BEGIN
     END IF;
   END LOOP;
   IF md5(pg_get_functiondef('public.fn_seg_fechamento_direto()'::regprocedure)) = '8e102958ebfb5969585b94e044c04d8b'
-     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) = 'fea7a6e0fec2690c2c48e9fe06f1bab9'
+     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) = 'efb3c684022b4c59a5585d25f58c9f2d'
      OR md5(pg_get_functiondef('public._plan_tecido_fazer_pedido_core(uuid,uuid,jsonb,uuid[])'::regprocedure)) = 'be2e6be41a6e1cdf064d4b99d5e1531a' THEN
     RAISE EXCEPTION 'fechamento 11.2: alguma funcao redefinida ficou com o md5 de antes (CREATE OR REPLACE nao aplicou)' USING ERRCODE = 'P0001';
   END IF;

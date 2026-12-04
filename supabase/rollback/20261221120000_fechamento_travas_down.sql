@@ -3,8 +3,8 @@
 -- NUNCA dropa colunas (Task 1). [I1] NAO dropa o gatilho nem o helper aqui: DROP TRIGGER toma AccessExclusive em ~23 tabelas de
 -- auth/storage/realtime e travaria o login. O DROP vai para o _down_drop separado (20261221120000_fechamento_travas_down_drop.sql),
 -- opcional, em horario calmo, e DEPOIS do _down da 140000 (LIFO). So catalogo, sem trava (CREATE OR REPLACE + CREATE TRIGGER nao e
--- refeito). Devolve os md5 de antes: 6fc5d495 (gate), 337bd24d (enfileirar), d3df4b2f (salvar_card),
--- e1851aa7 (bom), 6b82c092 (servico_mo), fb3f97a1 (etiquetas), 151880aa (cad_completo), 0b14d30b (enviar).
+-- refeito). Devolve os md5 de antes: 6fc5d495 (gate), af8976a4 (enfileirar), d3df4b2f (salvar_card),
+-- b0bdbbb9 (bom), 6b82c092 (servico_mo), fb3f97a1 (etiquetas), c149b64d (cad_completo), 504267af (enviar) = os corpos VIVOS de producao (consumo-CAD), SEM a trava.
 
 BEGIN;
 
@@ -22,14 +22,14 @@ DECLARE
 BEGIN
   FOR k, dep, ant IN
     SELECT * FROM (VALUES
-      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)',        '649b9b59d0c4f0bc89a88fee7d24d225', 'e1851aa7'),
+      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)',        'b4a535dccfcdbe5d8875e42981a54806', 'b0bdbbb9'),
       ('public._salvar_modelo_servico_mo_core(uuid,jsonb)',                      'c000848842259c7a41686090d996ac0f', '6b82c092'),
       ('public._salvar_etiquetas_modelo_core(uuid,jsonb)',                       '9d4b01b372c560a4215c0fbb7eeea45a', 'fb3f97a1'),
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '3e951fce3bc22bd0e3b5fdb437f39a27', '151880aa'),
-      ('public._enviar_modelo_para_cad_core(uuid,text,text)',                    '2e7de0563ba5bc06882a35aba71f8ef9', '0b14d30b'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '85840bcf164eb3d5d0089e62e5db9cd3', 'c149b64d'),
+      ('public._enviar_modelo_para_cad_core(uuid,text,text)',                    '6fd93864cf71bc4e6c1bda32415b6b90', '504267af'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'ca8207f3b83af07fe520bd3530ed8b15', 'd3df4b2f'),
       ('public.fn_modelo_preco_venda_gate()',                                    '069074fea7b4f69dfe7d31192dfe1e01', '6fc5d495'),
-      ('public._custo_enfileirar(uuid[],boolean)',                               'fea7a6e0fec2690c2c48e9fe06f1bab9', '337bd24d'),
+      ('public._custo_enfileirar(uuid[],boolean)',                               'efb3c684022b4c59a5585d25f58c9f2d', 'af8976a4'),
       ('public.fn_seg_fechamento_direto()',                                      '8e102958ebfb5969585b94e044c04d8b', NULL)
     ) v(k, dep, ant)
   LOOP
@@ -56,7 +56,7 @@ BEGIN
 END;
 $function$;
 
--- Devolve as 8 funcoes aos corpos de ANTES da Task 3 (dumps vivos base consumo 20261220*).
+-- Devolve as 8 funcoes aos corpos de ANTES da Task 3 (dumps vivos de PRODUCAO, base consumo 20261220* — regerado 04/dez).
 CREATE OR REPLACE FUNCTION public._salvar_modelo_bom_core(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer DEFAULT NULL::integer)
  RETURNS void
  LANGUAGE plpgsql
@@ -82,6 +82,8 @@ DECLARE
   v_aud_avi_antes jsonb;
   v_aud_gr_antes jsonb;
   v_aud_diff jsonb;
+  v_consumo_antes jsonb; v_loss_antes jsonb;  -- [Task 3] consumo/loss do BOM por numero|tipo ANTES do delete (preserva se o payload nao traz)
+  v_consumo numeric; v_loss numeric;
 BEGIN
   -- trava otimista (spec 2026-08-03)
   if _rev_base is not null then
@@ -185,6 +187,12 @@ BEGIN
   SELECT jsonb_object_agg(variante_numero::text, grades)
     INTO v_aud_gr_antes FROM public.modelo_grades WHERE modelo_id = _modelo_id;
 
+  -- [Consumo CAD zerado - Task 3] consumo/loss ANTERIORES por numero|tipo: payload SEM consumo (chave ausente/nula) PRESERVA
+  -- o que o BOM ja tinha (nunca grava 0 por falta de dado). Capturado ANTES do delete, como o v_aud_tec_antes.
+  SELECT coalesce(jsonb_object_agg(numero::text||'|'||tipo, consumo), '{}'::jsonb),
+         coalesce(jsonb_object_agg(numero::text||'|'||tipo, loss_percent), '{}'::jsonb)
+    INTO v_consumo_antes, v_loss_antes FROM public.modelo_tecidos WHERE modelo_id = _modelo_id;
+
   -- [BLINDAGEM 1] snapshot do ESTADO ANTERIOR do BOM (antes de qualquer delete)
   PERFORM public._modelo_bom_snapshot(_modelo_id, 'dev_bom');
 
@@ -205,6 +213,18 @@ BEGIN
     FOR t IN SELECT value FROM jsonb_array_elements(COALESCE(_tecidos, '[]'::jsonb)) LOOP
       IF (t->>'artigo_id') IS NULL THEN CONTINUE; END IF;
 
+      -- consumo/loss: valor do payload MANDA (inclusive 0 explicito); chave ausente/nula PRESERVA o anterior (ou 0 se nao havia)
+      IF t ? 'consumo' AND (t->>'consumo') IS NOT NULL THEN
+        v_consumo := COALESCE((t->>'consumo')::numeric, 0);
+      ELSE
+        v_consumo := COALESCE((v_consumo_antes ->> ((t->>'numero')||'|'||(t->>'tipo')))::numeric, 0);
+      END IF;
+      IF t ? 'loss_percent' AND (t->>'loss_percent') IS NOT NULL THEN
+        v_loss := COALESCE((t->>'loss_percent')::numeric, 0);
+      ELSE
+        v_loss := COALESCE((v_loss_antes ->> ((t->>'numero')||'|'||(t->>'tipo')))::numeric, 0);
+      END IF;
+
       INSERT INTO public.modelo_tecidos
         (modelo_id, artigo_id, numero, tipo, consumo, loss_percent, custo_previsto)
       VALUES
@@ -212,8 +232,8 @@ BEGIN
          (t->>'artigo_id')::uuid,
          (t->>'numero')::int,
          t->>'tipo',
-         COALESCE((t->>'consumo')::numeric, 0),
-         COALESCE((t->>'loss_percent')::numeric, 0),
+         v_consumo,
+         v_loss,
          COALESCE((t->>'custo_previsto')::numeric, 0))
       RETURNING id INTO v_new_tid;
 
@@ -807,10 +827,25 @@ BEGIN
          data_previsao_corte = COALESCE(_data_previsao_corte, data_previsao_corte)
    WHERE id = v_cad_id;
 
+  -- [Consumo CAD zerado - Task 3] Back-sync CAD->BOM CONDICIONAL: so reflete no BOM o que foi PREENCHIDO no CAD
+  -- (consumo_cad > 0). consumo_cad 0 = nao preenchido = NAO escreve no BOM (salvar CAD vazio NAO zera o BOM/Plan).
+  -- O %loss so reflete quando o loss do CAD > 0; senao PRESERVA o do BOM (decisao do dono 03/dez: preencher so o
+  -- consumo no CAD, com loss_cad 0, NAO pode zerar o loss que o BOM ja tinha).
   UPDATE public.modelo_tecidos mt
-     SET consumo = ct.consumo_cad, loss_percent = ct.loss_percent_cad
+     SET consumo = ct.consumo_cad,
+         loss_percent = CASE WHEN ct.loss_percent_cad > 0 THEN ct.loss_percent_cad ELSE mt.loss_percent END
     FROM public.cad_tecidos ct
-   WHERE ct.cad_id = v_cad_id AND mt.modelo_id = _modelo_id AND mt.tipo = ct.tipo AND mt.numero = ct.numero;
+   WHERE ct.cad_id = v_cad_id AND mt.modelo_id = _modelo_id AND mt.tipo = ct.tipo AND mt.numero = ct.numero
+     AND ct.consumo_cad > 0;
+
+  -- [Consumo CAD zerado - Task 3, Etapa 2c] Reflexo DESCE ao Plan. Tecido: o slot daquele modelo acompanha o consumo
+  -- preenchido no CAD (SO consumo_cad > 0; consumo 0 nao cascateia para o Plan). Loja sem slot = 0 linhas (no-op).
+  UPDATE public.plan_tecido_materiais pm
+     SET consumo = ct.consumo_cad
+    FROM public.cad_tecidos ct
+    JOIN public.plan_tecido_slots s ON s.modelo_id = _modelo_id AND s.tenant_id = v_tenant
+   WHERE ct.cad_id = v_cad_id AND pm.slot_id = s.id AND pm.tipo = ct.tipo AND pm.numero = ct.numero
+     AND ct.consumo_cad > 0;
 
   -- F5-3 Task 2: DIFF RESUMIDO do CAD (campos editaveis). Protegido: nunca derruba o Salvar.
   BEGIN
@@ -966,11 +1001,12 @@ BEGIN
     SELECT id, artigo_id, numero, tipo, consumo, loss_percent, custo_previsto
     FROM public.modelo_tecidos WHERE modelo_id = _modelo_id ORDER BY numero
   LOOP
+    -- consumo/perda/custo do CAD nascem ZERADOS: nao se copia o BOM (quem preenche e a pessoa, na Explosao)
     INSERT INTO public.cad_tecidos
       (cad_id, artigo_id, numero, tipo, consumo_cad, loss_percent_cad, custo_cad, tamanho_folha)
     VALUES
       (v_cad_id, rt.artigo_id, rt.numero, rt.tipo,
-       COALESCE(rt.consumo, 0), COALESCE(rt.loss_percent, 0), COALESCE(rt.custo_previsto, 0), 0)
+       0, 0, 0, 0)
     RETURNING id INTO v_new_tid;
 
     INSERT INTO public.cad_tecido_variantes
@@ -1308,6 +1344,16 @@ CREATE OR REPLACE FUNCTION public._custo_enfileirar(_ids uuid[], _respeitar_cong
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [custo-servidor C1] poe na fila os modelos INTERNOS de _ids (JOIN em modelos: id que nao existe mais - exclusao em cascata -
+-- nunca viola a FK). Com a GUC app.custo_sistema='on' (o proprio aplicador escrevendo) nao faz nada. _respeitar_congelado
+-- (gatilhos de PRECO, R-CD1/P-169 A): pula o card ja enviado ao corte. Linha que SOBROU de transacao anterior (recalculo que
+-- falhou, R1) e REARMADA (criado_at = clock_timestamp(), tentativas = 0 -> o gatilho adiado dispara de novo): M2 - o criterio e
+-- "a linha nao foi escrita por ESTA transacao" (xmin), nao o horario de inicio (now() de uma transacao que comecou antes da
+-- falha seria menor que o criado_at dela); L2 - linha com tentativas > 0 (falhou antes) tambem e rearmada: uma edicao de
+-- verdade zera o contador. Linha ja escrita por esta transacao e sem falha: nada (sem disparo repetido).
+-- F3: linha escrita dentro de SAVEPOINT/bloco EXCEPTION carrega o xid da SUBtransacao (xmin <> xid da transacao), entao os
+-- enfileiramentos seguintes da MESMA transacao a rearmam - UMA vez cada (o rearme e feito pela transacao principal, dai em
+-- diante o xmin ja e o dela): limitado, sem laco; custa so um disparo a mais do processador, que sai logo.
 BEGIN
   IF _ids IS NULL OR cardinality(_ids) = 0 THEN
     RETURN;
@@ -1344,7 +1390,7 @@ BEGIN
     RAISE EXCEPTION 'volta Task 3: fn_seg_fechamento_direto nao foi neutralizada' USING ERRCODE = 'P0001';
   END IF;
   IF md5(pg_get_functiondef('public.fn_modelo_preco_venda_gate()'::regprocedure)) <> '6fc5d4955a3f3d378072e82bfcf9051d'
-     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) <> '337bd24d7dc8617af78afed09ae2757f' THEN
+     OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) <> 'af8976a493758423d267325156f14633' THEN
     RAISE EXCEPTION 'volta Task 3: md5 nao voltou ao de antes' USING ERRCODE = 'P0001';
   END IF;
 END $pos$;
