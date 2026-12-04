@@ -38,6 +38,9 @@ BEGIN
   IF to_regprocedure('public._custo_unitario_modelos_core(uuid[])') IS NULL THEN
     RAISE EXCEPTION 'mm_dep: _custo_unitario_modelos_core ausente' USING ERRCODE = 'P0001';
   END IF;
+  IF to_regprocedure('public._pode_ver_custos()') IS NULL THEN
+    RAISE EXCEPTION 'mm_dep: _pode_ver_custos ausente (gate de custo)' USING ERRCODE = 'P0001';
+  END IF;
   IF to_regclass('public.markup_arquitetura') IS NULL OR to_regclass('public.markup_faixas') IS NULL THEN
     RAISE EXCEPTION 'mm_dep: exige a T2 (markup_arquitetura/markup_faixas)' USING ERRCODE = 'P0001';
   END IF;
@@ -71,7 +74,8 @@ DECLARE
 BEGIN
   -- nome da subcolecao (so no nivel colsub); _subcolecao_id -> colecao_subcolecoes.nome
   IF _nivel = 'colsub' THEN
-    SELECT sc.nome INTO v_sub_nome
+    -- btrim: o nome-alvo casa com nullif(btrim(m.subcolecao)) (MINOR da revisao: nome gravado c/ espaco nao casava)
+    SELECT nullif(btrim(coalesce(sc.nome, '')), '') INTO v_sub_nome
       FROM public.colecao_subcolecoes sc
      WHERE sc.id = _subcolecao_id AND sc.tenant_id = _tenant;
   END IF;
@@ -132,8 +136,11 @@ BEGIN
   )
   SELECT array_agg(modelo_id) INTO v_ids FROM escopo;
 
-  -- 2) custo por modelo (previsto, ou real se confirmado); o core filtra por tenant/ids internamente e mascara se nao pode ver custos
-  v_custos := CASE WHEN v_ids IS NULL OR cardinality(v_ids) = 0
+  -- 2) custo por modelo (previsto, ou real se confirmado). SEGURANCA (P-230, achado HIGH da revisao):
+  -- o _core NAO mascara; so o wrapper custo_unitario_modelos aplica _pode_ver_custos(). Replicamos o
+  -- MESMO gate aqui, senao markup_matriz vazaria custo p/ quem nao pode ver (invariante #12). Quem nao
+  -- vê custos recebe '{}' e as combinacoes vêm com custos: [] (a sugestao do front fica sem custo, ok).
+  v_custos := CASE WHEN v_ids IS NULL OR cardinality(v_ids) = 0 OR NOT public._pode_ver_custos()
                    THEN '{}'::jsonb
                    ELSE public._custo_unitario_modelos_core(v_ids) END;
 

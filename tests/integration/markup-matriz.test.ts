@@ -207,6 +207,43 @@ describe.skipIf(!RODA)("Markup Avancado T3 - markup_matriz", () => {
     });
   });
 
+  it("SEGURANCA (P-230, achado HIGH): usuario SEM permissao de custos recebe custos: [] (mascara igual ao wrapper)", async () => {
+    const U_COMUM = "ab120000-0000-4000-8000-0000000000c2";
+    await withTx(async (c) => {
+      await aplica(c);
+      await seed(c, T);
+      // super admin (comoUsuario) VE custos — caminho positivo (prova que a matriz traz custo quando pode)
+      await comoUsuario(c);
+      const comAdmin = (await matriz(c, { colecao_id: COL, micro: false })).ok;
+      expect(comAdmin.combinacoes[0].custos.length).toBeGreaterThan(0);
+
+      // usuario COMUM da loja, SEM nenhuma permissao de custos -> _pode_ver_custos()=false -> custos: []
+      await c.query(`INSERT INTO auth.users (id, email) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [U_COMUM, `${U_COMUM}@teste`]);
+      await c.query(
+        `INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1,$2,$3,'Markup sem custo','user')
+         ON CONFLICT (id) DO UPDATE SET tenant_id = excluded.tenant_id, role = 'user'`,
+        [U_COMUM, T, `${U_COMUM}@teste`],
+      );
+      // da SO a permissao de VER a pagina (p/ passar o modulo criacao), NUNCA as de custo
+      await c.query(
+        `INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar)
+         VALUES ($1,$2,'criacao_planejamento',true,false)
+         ON CONFLICT (user_id, pagina) DO UPDATE SET pode_ver=true`,
+        [U_COMUM, T],
+      );
+      await c.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: U_COMUM, role: "authenticated" })]);
+
+      const semCusto = (await matriz(c, { colecao_id: COL, micro: false })).ok;
+      expect(Array.isArray(semCusto.combinacoes)).toBe(true);
+      // a matriz ainda vem (qtd/precos/dims), mas custos vazio em TODA combinacao
+      for (const comb of semCusto.combinacoes) {
+        expect(comb.custos).toEqual([]);
+      }
+      // precos (preco_venda, nao e custo) continuam vindo — nao sao mascarados
+      expect(semCusto.combinacoes.some((x: any) => x.precos.length > 0)).toBe(true);
+    });
+  });
+
   it("anti-drift ACL: _core sem EXECUTE p/ anon/authenticated/PUBLIC; wrapper so authenticated/service_role; rollback limpa", async () => {
     await withTx(async (c) => {
       await aplica(c);
