@@ -1,4 +1,4 @@
-import { Fragment as ReactFragment, useCallback, useMemo, useState } from "react";
+import { Fragment as ReactFragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Pencil, Save, X, Copy, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -114,12 +114,18 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
   const [faixasEdit, setFaixasEdit] = useState<number[] | null>(null); // régua em edição
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
 
-  // régua de faixas efetiva (edição > salvas > padrão)
-  const faixas = useMemo(() => {
-    if (editando && faixasEdit) return faixasOrdenadas(faixasEdit);
+  // régua de faixas SALVA (do escopo; cai no padrão quando o escopo ainda não tem faixas).
+  // É a baseline do dirty: entrar em edição copia ESTA para `faixasEdit`, então ainda não é "mudança".
+  const faixasSalvas = useMemo(() => {
     const salvas = matriz?.faixas ?? [];
     return faixasOrdenadas(salvas.length ? salvas : FAIXAS_PADRAO);
-  }, [editando, faixasEdit, matriz]);
+  }, [matriz]);
+
+  // régua de faixas efetiva (edição > salvas/padrão)
+  const faixas = useMemo(() => {
+    if (editando && faixasEdit) return faixasOrdenadas(faixasEdit);
+    return faixasSalvas;
+  }, [editando, faixasEdit, faixasSalvas]);
 
   // campos efetivos de uma combinação (override em edição, senão o salvo)
   const cfgDe = useCallback(
@@ -132,8 +138,13 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
 
   const bloqueado = !modoAvancado || roCtx;
 
-  // dirty = há overrides OU a régua mudou
-  const dirty = editando && (Object.keys(cfgMap).length > 0 || faixasEdit != null);
+  // dirty = há overrides de combinação OU a régua FOI de fato alterada (≠ salva). Entrar em
+  // edição copia a régua salva para `faixasEdit` (não-nulo), então `faixasEdit != null` sozinho
+  // NÃO é mudança — compara-se com a salva (espelha o padrão do MarkupConfigTab, que compara
+  // cada rascunho vs o valor salvo).
+  const faixasMudou =
+    faixasEdit != null && JSON.stringify(faixasOrdenadas(faixasEdit)) !== JSON.stringify(faixasSalvas);
+  const dirty = editando && (Object.keys(cfgMap).length > 0 || faixasMudou);
 
   const setCfg = (c: ComboMatriz, patch: Partial<CfgCombo>) => {
     const k = chaveCombinacao(c);
@@ -510,32 +521,68 @@ function MatrizTabela({
   onEditarFaixa: (v: number) => void;
   onRemoverFaixa: (v: number) => void;
 }) {
-  // nº de colunas fixas: todas as dims + (ocasião) + modelos-alvo + realizado/meta + markup
-  const thFrz = "sticky z-20 bg-muted/60";
-  const tdFrz = "sticky z-10 bg-background";
+  // Colunas CONGELADAS (dims → Markup): sticky à esquerda. O header é sticky no TOPO.
+  // `position: sticky` só gruda com um offset: `top-0` no header; `left` acumulado por coluna
+  // nas congeladas (larguras variam, então medimos após o render — como o `congelarColunas` do
+  // mockup v12). As congeladas levam `data-frz`; o header, `data-frz-head` (para medir as larguras).
+  const thFrz = "sticky top-0 z-30 bg-muted/60";
+  const tdFrz = "sticky z-20 bg-background";
+  const tableRef = useRef<HTMLTableElement>(null);
+
+  // nº de colunas congeladas (mesma ordem no header e em cada linha): dims + (ocasião) + 3 fixas.
+  const nFrz = dims.length + (mostrarOcasiao ? 1 : 0) + 3;
+
+  useEffect(() => {
+    const tbl = tableRef.current;
+    if (!tbl) return;
+    const aplicar = () => {
+      const headCells = tbl.querySelectorAll<HTMLElement>("thead [data-frz-head]");
+      const lefts: number[] = [];
+      let acc = 0;
+      headCells.forEach((th) => {
+        lefts.push(acc);
+        acc += th.getBoundingClientRect().width;
+      });
+      // aplica o left acumulado em TODA célula congelada (header + corpo), por índice de coluna.
+      tbl.querySelectorAll<HTMLElement>("tr").forEach((tr) => {
+        const frz = tr.querySelectorAll<HTMLElement>("[data-frz]");
+        frz.forEach((cell, i) => {
+          if (lefts[i] != null) cell.style.left = `${lefts[i]}px`;
+        });
+      });
+    };
+    aplicar();
+    const ro = new ResizeObserver(aplicar);
+    ro.observe(tbl);
+    window.addEventListener("resize", aplicar);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", aplicar);
+    };
+  }, [dims, faixas, mostrarOcasiao, editando, combinacoes, nFrz]);
 
   let linhaAnterior: string | null = null;
 
   return (
     <div className="overflow-x-auto rounded-md border border-border">
-      <table className="w-full border-separate border-spacing-0 text-xs">
+      <table ref={tableRef} className="w-full border-separate border-spacing-0 text-xs">
         <thead>
           <tr>
             {dims.map((d) => (
-              <th key={d} className={cn(thFrz, "whitespace-nowrap border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>
+              <th key={d} data-frz data-frz-head className={cn(thFrz, "whitespace-nowrap border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>
                 {DIM_LABEL[d]}
               </th>
             ))}
-            {mostrarOcasiao && <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião</th>}
-            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Modelos-alvo</th>
-            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Realizado / meta</th>
-            <th className={cn(thFrz, "border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>Markup</th>
-            <th className="border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Preço mín</th>
-            <th className="border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Preço máx</th>
-            <th className="border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Custo-alvo mín</th>
-            <th className="border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Custo-alvo máx</th>
+            {mostrarOcasiao && <th data-frz data-frz-head className={cn(thFrz, "border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião</th>}
+            <th data-frz data-frz-head className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Modelos-alvo</th>
+            <th data-frz data-frz-head className={cn(thFrz, "border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Realizado / meta</th>
+            <th data-frz data-frz-head className={cn(thFrz, "border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>Markup</th>
+            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Preço mín</th>
+            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Preço máx</th>
+            <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Custo-alvo mín</th>
+            <th className={cn(thFrz, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Custo-alvo máx</th>
             {faixas.map((v) => (
-              <th key={v} className="border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary">
+              <th key={v} className={cn(thFrz, "border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
                 <div className="flex flex-col items-center gap-0.5">
                   <button className="font-extrabold hover:underline disabled:cursor-default disabled:no-underline" disabled={!editando} onClick={() => editando && onEditarFaixa(v)}>
                     {brl0(v)}
@@ -549,7 +596,7 @@ function MatrizTabela({
               </th>
             ))}
             {editando && (
-              <th className="border-b border-l-2 border-border bg-muted/60 px-2 py-2.5">
+              <th className={cn(thFrz, "border-b border-l-2 border-border px-2 py-2.5")}>
                 <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={onAddFaixa}>
                   <Plus className="mr-1 h-3 w-3" /> faixa
                 </Button>
@@ -583,6 +630,7 @@ function MatrizTabela({
                   {dims.map((d, i) => (
                     <td
                       key={d}
+                      data-frz
                       className={cn(
                         tdFrz, "h-11 whitespace-nowrap border-b border-border px-3 align-middle",
                         i === 0 ? "font-semibold text-foreground" : "font-medium text-muted-foreground",
@@ -594,7 +642,7 @@ function MatrizTabela({
                   ))}
 
                   {mostrarOcasiao && (
-                    <td className={cn(tdFrz, "h-11 border-b border-border px-3 align-middle", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
+                    <td data-frz className={cn(tdFrz, "h-11 border-b border-border px-3 align-middle", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
                       {editando ? (
                         <Input className="h-8 w-28 text-xs" value={cfg.ocasiao ?? ""} placeholder="—" onChange={(e) => setCfg(c, { ocasiao: e.target.value || null })} />
                       ) : (
@@ -604,7 +652,7 @@ function MatrizTabela({
                   )}
 
                   {/* modelos-alvo */}
-                  <td className={cn(tdFrz, "h-11 border-b border-border px-3 text-right align-middle tabular-nums", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
+                  <td data-frz className={cn(tdFrz, "h-11 border-b border-border px-3 text-right align-middle tabular-nums", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <Input type="number" min="0" step="1" className="ml-auto h-8 w-16 text-right text-xs tabular-nums" value={cfg.modelos_alvo ?? ""} onChange={(e) => setCfg(c, { modelos_alvo: e.target.value === "" ? null : Math.max(0, parseInt(e.target.value, 10) || 0) })} />
                     ) : (
@@ -613,7 +661,7 @@ function MatrizTabela({
                   </td>
 
                   {/* realizado / meta */}
-                  <td className={cn(tdFrz, "h-11 border-b border-border px-3 text-center align-middle tabular-nums", aberta && "bg-primary/5")}>
+                  <td data-frz className={cn(tdFrz, "h-11 border-b border-border px-3 text-center align-middle tabular-nums", aberta && "bg-primary/5")}>
                     <span className="font-extrabold">{realizado}</span>
                     <span className="text-muted-foreground"> / {meta}</span>{" "}
                     {meta > 0 && (
@@ -622,7 +670,7 @@ function MatrizTabela({
                   </td>
 
                   {/* markup (última congelada) */}
-                  <td className={cn(tdFrz, "h-11 border-b border-r-2 border-border px-3 text-right align-middle tabular-nums shadow-[2px_0_0_var(--border)]", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
+                  <td data-frz className={cn(tdFrz, "h-11 border-b border-r-2 border-border px-3 text-right align-middle tabular-nums shadow-[2px_0_0_var(--border)]", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <Input type="number" step="0.1" min="0" className="ml-auto h-8 w-16 text-right text-xs tabular-nums" value={cfg.markup ?? ""} onChange={(e) => setCfg(c, { markup: e.target.value === "" ? null : Number(e.target.value) })} />
                     ) : (
