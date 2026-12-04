@@ -1,15 +1,25 @@
 -- Volta da Task 3 (fechamento — travas). LIFO: roda ANTES do _down da Task 2 (20261221110000) nao e necessario — esta
--- so devolve as 8 funcoes aos corpos de ANTES da Task 3 e remove o gatilho/helper novos. NUNCA dropa colunas (Task 1).
--- Idempotente: DROP TRIGGER/FUNCTION IF EXISTS; CREATE OR REPLACE dos corpos de antes. So catalogo (CREATE TRIGGER nao e refeito
--- aqui — o gatilho some). Devolve os md5 de antes: 6fc5d495 (gate), 337bd24d (enfileirar), d3df4b2f (salvar_card),
+-- so devolve as 8 funcoes aos corpos de ANTES da Task 3 e NEUTRALIZA o gatilho novo (fn_seg_fechamento_direto -> RETURN NEW).
+-- NUNCA dropa colunas (Task 1). [I1] NAO dropa o gatilho nem o helper aqui: DROP TRIGGER toma AccessExclusive em ~23 tabelas de
+-- auth/storage/realtime e travaria o login. O DROP vai para o _down_drop separado (20261221120000_fechamento_travas_down_drop.sql),
+-- opcional, em horario calmo, e DEPOIS do _down da 140000 (LIFO). So catalogo, sem trava (CREATE OR REPLACE + CREATE TRIGGER nao e
+-- refeito). Devolve os md5 de antes: 6fc5d495 (gate), 337bd24d (enfileirar), d3df4b2f (salvar_card),
 -- e1851aa7 (bom), 6b82c092 (servico_mo), fb3f97a1 (etiquetas), 151880aa (cad_completo), 0b14d30b (enviar).
 
 BEGIN;
 
--- Remove o gatilho e as funcoes NOVAS.
-DROP TRIGGER IF EXISTS trg_aab_seg_fechamento ON public.modelos;
-DROP FUNCTION IF EXISTS public.fn_seg_fechamento_direto();
-DROP FUNCTION IF EXISTS public._custo_fechado_barra(uuid, boolean);
+-- [I1] NEUTRALIZA o gatilho novo (fica inerte, sem trava): a funcao passa a RETURN NEW incondicional. O gatilho
+-- trg_aab_seg_fechamento e o helper _custo_fechado_barra PERMANECEM (DROP = _down_drop separado). NUNCA dropa aqui.
+-- ⚠️ Rode o _down da 140000 ANTES deste (LIFO): la a fn_seg_fechamento_direto ganhou o ramo custos_adicionais/origem.
+CREATE OR REPLACE FUNCTION public.fn_seg_fechamento_direto()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  RETURN NEW;  -- neutralizado pela volta da Task 3 (I1): o gatilho fica inerte sem precisar de DROP (que travaria auth/storage).
+END;
+$function$;
 
 -- Devolve as 8 funcoes aos corpos de ANTES da Task 3 (dumps vivos base consumo 20261220*).
 CREATE OR REPLACE FUNCTION public._salvar_modelo_bom_core(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer DEFAULT NULL::integer)
@@ -1284,14 +1294,19 @@ BEGIN
 END;
 $function$;
 
--- Pos-condicao: gatilho/helper ausentes; os 4 "md5 reencadeado" voltaram ao de antes.
+-- Pos-condicao [I1]: gatilho NEUTRALIZADO (continua existindo, mas a funcao e RETURN NEW), helper MANTIDO; os 2 md5
+-- reencadeados voltaram ao de antes. O DROP do gatilho/helper e do _down_drop separado.
 DO $pos$
 BEGIN
-  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento') <> 0 THEN
-    RAISE EXCEPTION 'volta Task 3: gatilho trg_aab_seg_fechamento ainda existe' USING ERRCODE = 'P0001';
+  IF (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento') <> 1 THEN
+    RAISE EXCEPTION 'volta Task 3: gatilho trg_aab_seg_fechamento deveria permanecer (neutralizado), nao sumir' USING ERRCODE = 'P0001';
   END IF;
-  IF to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NOT NULL THEN
-    RAISE EXCEPTION 'volta Task 3: helper _custo_fechado_barra ainda existe' USING ERRCODE = 'P0001';
+  IF to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NULL THEN
+    RAISE EXCEPTION 'volta Task 3: helper _custo_fechado_barra deveria permanecer (o DROP e do _down_drop)' USING ERRCODE = 'P0001';
+  END IF;
+  -- fn_seg_fechamento_direto tem de estar NEUTRA (corpo = RETURN NEW): confere que nao cita mais colunas de fechamento.
+  IF pg_get_functiondef('public.fn_seg_fechamento_direto()'::regprocedure) ~ 'custo_fechado_em|preco_varejo_fechado_em|preco_atacado_fechado_em' THEN
+    RAISE EXCEPTION 'volta Task 3: fn_seg_fechamento_direto nao foi neutralizada' USING ERRCODE = 'P0001';
   END IF;
   IF md5(pg_get_functiondef('public.fn_modelo_preco_venda_gate()'::regprocedure)) <> '6fc5d4955a3f3d378072e82bfcf9051d'
      OR md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) <> '337bd24d7dc8617af78afed09ae2757f' THEN

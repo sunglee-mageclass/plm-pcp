@@ -22,7 +22,8 @@
 -- ShareRowExclusive em modelos por um instante — horario calmo no deploy. RAISE 5xx so ASCII (regra do projeto). Reencadeia o md5
 -- de fn_modelo_preco_venda_gate / _custo_enfileirar / salvar_card_planejamento / _salvar_modelo_bom_core /
 -- _salvar_modelo_servico_mo_core / _salvar_etiquetas_modelo_core / _salvar_cad_completo_core / _enviar_modelo_para_cad_core.
--- Idempotente: CREATE OR REPLACE; DROP TRIGGER IF EXISTS + CREATE. Volta: supabase/rollback/20261221120000_fechamento_travas_down.sql.
+-- Idempotente: CREATE OR REPLACE; CREATE TRIGGER so quando falta (guard em pg_trigger, SEM DROP TRIGGER na ida — I1).
+-- Volta: supabase/rollback/20261221120000_fechamento_travas_down.sql (NEUTRALIZA, sem trava) + _down_drop separado (DROP TRIGGER).
 
 BEGIN;
 
@@ -124,10 +125,39 @@ $function$;
 REVOKE EXECUTE ON FUNCTION public.fn_seg_fechamento_direto() FROM PUBLIC, anon, authenticated;
 
 -- trg_aab_seg_fechamento: logo depois de trg_aaa_seg_pagina (ordem alfabetica), antes dos gatilhos de negocio.
-DROP TRIGGER IF EXISTS trg_aab_seg_fechamento ON public.modelos;
-CREATE TRIGGER trg_aab_seg_fechamento
-  BEFORE INSERT OR UPDATE ON public.modelos
-  FOR EACH ROW EXECUTE FUNCTION public.fn_seg_fechamento_direto();
+-- [I1] NAO usar DROP TRIGGER IF EXISTS: mesmo p/ gatilho inexistente ele toma AccessExclusive em ~23 tabelas de
+-- auth/storage/realtime (supautils policy_grants) ate o COMMIT, travando o LOGIN. Guard em pg_trigger (idempotente) +
+-- CREATE TRIGGER so quando falta, com lock_timeout e 3 tentativas (CREATE TRIGGER pega so ShareRowExclusive em modelos).
+DO $trg_fech$
+DECLARE
+  v_ja boolean;
+  v_lt text;
+  v_tent int := 0;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND tgname = 'trg_aab_seg_fechamento' AND NOT tgisinternal)
+    INTO v_ja;
+  IF v_ja THEN
+    RETURN;  -- ja existe (reaplicacao): nada a fazer, sem trava.
+  END IF;
+  v_lt := current_setting('lock_timeout', true);
+  LOOP
+    v_tent := v_tent + 1;
+    BEGIN
+      PERFORM set_config('lock_timeout', '1500ms', true);
+      CREATE TRIGGER trg_aab_seg_fechamento
+        BEFORE INSERT OR UPDATE ON public.modelos
+        FOR EACH ROW EXECUTE FUNCTION public.fn_seg_fechamento_direto();
+      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
+      EXIT;  -- criado
+    EXCEPTION WHEN lock_not_available THEN
+      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
+      IF v_tent >= 3 THEN
+        RAISE;  -- desiste: rode a migration de novo em horario calmo
+      END IF;
+      PERFORM pg_sleep(1);
+    END;
+  END LOOP;
+END $trg_fech$;
 
 -- (A) Composicao: as 5 RPCs de ficha ganham a trava (helper dentro do _core).
 CREATE OR REPLACE FUNCTION public._salvar_modelo_bom_core(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer DEFAULT NULL::integer)

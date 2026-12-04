@@ -14,6 +14,7 @@ const MIG1 = "supabase/migrations/20261221100000_fechamento_colunas_permissoes.s
 const MIG2 = "supabase/migrations/20261221110000_fechamento_rpcs.sql";
 const MIG3 = "supabase/migrations/20261221120000_fechamento_travas.sql";
 const DOWN3 = "supabase/rollback/20261221120000_fechamento_travas_down.sql";
+const DOWN3_DROP = "supabase/rollback/20261221120000_fechamento_travas_down_drop.sql";
 
 // usuário comum da Loja Teste, com a página Planejamento e as 2 chaves fechar
 const U_TUDO = "0c0c0c0c-0000-4000-8000-0000000f0001";
@@ -421,18 +422,32 @@ describe.skipIf(!RODA)("fechamento — trava da composição + gate de preço fe
     });
   });
 
-  it("_down: remove o gatilho e o helper e devolve os corpos de antes; idempotente", async () => {
+  it("_down [I1]: NEUTRALIZA o gatilho (permanece, vira RETURN NEW), MANTEM o helper, devolve os corpos de antes; idempotente", async () => {
     await withTx(async (c) => {
       await aplica(c);
       await aplicarArquivo(c, DOWN3);
-      expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(0);
-      expect(await um<{ p: boolean }>(c, `SELECT to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NULL p`)).toMatchObject({ p: true });
-      // os 4 corpos voltaram ao md5 vivo de antes
+      // [I1] o gatilho PERMANECE (DROP TRIGGER travaria auth/storage; o DROP e do _down_drop separado).
+      expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(1);
+      // helper MANTIDO.
+      expect(await um<{ p: boolean }>(c, `SELECT to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NOT NULL p`)).toMatchObject({ p: true });
+      // fn_seg_fechamento_direto NEUTRA: nao cita mais colunas de fechamento (RETURN NEW).
+      expect(await um<{ p: boolean }>(c, `SELECT (pg_get_functiondef('public.fn_seg_fechamento_direto()'::regprocedure) ~ 'custo_fechado_em|preco_varejo_fechado_em|preco_atacado_fechado_em') p`)).toMatchObject({ p: false });
+      // os 2 corpos reencadeados voltaram ao md5 vivo de antes
       expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public.fn_modelo_preco_venda_gate()'::regprocedure)) m`)).m).toBe("6fc5d4955a3f3d378072e82bfcf9051d");
       expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public._custo_enfileirar(uuid[],boolean)'::regprocedure)) m`)).m).toBe("337bd24d7dc8617af78afed09ae2757f");
-      // idempotente
+      // idempotente (re-neutralizar nao quebra)
       await aplicarArquivo(c, DOWN3);
+      expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(1);
+    });
+  });
+
+  it("_down_drop [I1]: DEPOIS do _down (gatilho neutralizado, RPCs de ficha ja sem a barra), dropa gatilho + helper", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await aplicarArquivo(c, DOWN3);       // neutraliza + devolve as RPCs de ficha (deixam de citar o helper)
+      await aplicarArquivo(c, DOWN3_DROP);  // agora o DROP e seguro
       expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(0);
+      expect(await um<{ p: boolean }>(c, `SELECT to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NULL p`)).toMatchObject({ p: true });
     });
   });
 });
