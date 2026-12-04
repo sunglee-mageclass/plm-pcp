@@ -389,16 +389,21 @@ describe.skipIf(!RODA)("fechamento — trava da composição + gate de preço fe
     });
   });
 
-  it("congelamento é SÓ no ramo respeitar_congelado=true: editar a ficha (respeitar=false) enfileira o card de custo fechado", async () => {
+  it("[11.2] custo FECHADO nunca entra na fila: nem com respeitar_congelado=false (fecha o minor 'reverter corte ignora congelamento'); card aberto enfileira", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      // a 11.2 (140000) torna `m.custo_fechado_em IS NULL` INCONDICIONAL em _custo_enfileirar (antes so no ramo respeitar=true).
+      await aplicarArquivo(c, "supabase/migrations/20261221140000_fechamento_trava_composicao.sql");
       const fechado = await cardNovo(c);
+      const aberto = await cardNovo(c);
       await fechaCustoDireto(c, fechado);
       await semJwt(c, async () => {
-        await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id=$1`, [fechado]);
-        await c.query(`SELECT public._custo_enfileirar($1::uuid[], false)`, [[fechado]]);
-        const n = (await um<{ n: number }>(c, `SELECT count(*)::int n FROM public.custo_recalculo_fila WHERE modelo_id=$1`, [fechado])).n;
-        expect(n).toBe(1);
+        await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = ANY($1::uuid[])`, [[fechado, aberto]]);
+        await c.query(`SELECT public._custo_enfileirar($1::uuid[], false)`, [[fechado, aberto]]);
+        const ids = (await c.query(`SELECT modelo_id FROM public.custo_recalculo_fila WHERE modelo_id = ANY($1::uuid[])`, [[fechado, aberto]])).rows.map(
+          (x: { modelo_id: string }) => x.modelo_id,
+        );
+        expect(ids).toEqual([aberto]);
       });
     });
   });
