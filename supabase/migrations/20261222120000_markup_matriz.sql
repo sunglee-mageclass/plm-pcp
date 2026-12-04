@@ -121,7 +121,9 @@ BEGIN
                 ORDER BY mt.created_at, mt.id, act.subcategoria_tecido_id NULLS LAST
                 LIMIT 1)
            ELSE NULL::uuid END AS subcategoria_tecido_id,
-           coalesce(m.preco_venda, 0) AS preco_venda
+           coalesce(m.preco_venda, 0) AS preco_venda,
+           m.id AS mid, m.nome AS modelo_nome,
+           m.fotos_modelo AS fotos_modelo, m.croqui_url AS croqui_url, m.desenho_tecnico_url AS desenho_tecnico_url
       FROM public.modelos m
       LEFT JOIN public.categorias_produto cp ON cp.id = m.categoria_principal_id AND cp.tenant_id = _tenant
      WHERE m.tenant_id = _tenant
@@ -174,7 +176,9 @@ BEGIN
                 ORDER BY mt.created_at, mt.id, act.subcategoria_tecido_id NULLS LAST
                 LIMIT 1)
            ELSE NULL::uuid END AS subcategoria_tecido_id,
-           coalesce(m.preco_venda, 0) AS preco_venda
+           coalesce(m.preco_venda, 0) AS preco_venda,
+           m.id AS mid, m.nome AS modelo_nome,
+           m.fotos_modelo AS fotos_modelo, m.croqui_url AS croqui_url, m.desenho_tecnico_url AS desenho_tecnico_url
       FROM public.modelos m
       LEFT JOIN public.categorias_produto cp ON cp.id = m.categoria_principal_id AND cp.tenant_id = _tenant
      WHERE m.tenant_id = _tenant
@@ -199,7 +203,21 @@ BEGIN
                                          (v_custos -> e.modelo_id::text ->> 'previsto')::numeric)
                            ELSE (v_custos -> e.modelo_id::text ->> 'previsto')::numeric END)
              ORDER BY e.modelo_id
-           ) FILTER (WHERE (v_custos -> e.modelo_id::text) IS NOT NULL), '[]'::jsonb) AS custos
+           ) FILTER (WHERE (v_custos -> e.modelo_id::text) IS NOT NULL), '[]'::jsonb) AS custos,
+           -- modelos POR COMBINACAO (p/ o bloco expandido: produtos certos por cat.tecido, sem duplicar a logica
+           -- de tecido no front; custo mascarado igual ao resto). Ordena por nome. 1 objeto por modelo.
+           coalesce(jsonb_agg(jsonb_build_object(
+             'id', e.mid,
+             'nome', e.modelo_nome,
+             'preco', e.preco_venda,
+             'custo', CASE WHEN coalesce((v_custos -> e.modelo_id::text ->> 'confirmado')::boolean, false)
+                           THEN coalesce((v_custos -> e.modelo_id::text ->> 'real')::numeric,
+                                         (v_custos -> e.modelo_id::text ->> 'previsto')::numeric)
+                           ELSE (v_custos -> e.modelo_id::text ->> 'previsto')::numeric END,
+             'fotos_modelo', to_jsonb(coalesce(e.fotos_modelo, ARRAY[]::text[])),
+             'croqui_url', e.croqui_url,
+             'desenho_tecnico_url', e.desenho_tecnico_url
+           ) ORDER BY e.modelo_nome NULLS LAST, e.mid), '[]'::jsonb) AS modelos
       FROM escopo e
      GROUP BY e.linha_id, e.grupo_id, e.categoria_id, e.subcategoria1_id, e.categoria_tecido_id, e.subcategoria_tecido_id
   ),
@@ -231,6 +249,7 @@ BEGIN
            'qtd', g.qtd,
            'precos', g.precos,
            'custos', g.custos,
+           'modelos', g.modelos,
            'markup', ar.markup,
            'preco_min', ar.preco_min,
            'preco_max', ar.preco_max,
