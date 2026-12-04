@@ -187,6 +187,9 @@ const DEFAULTS = {
   aprovar_custo_auto_por_versao: "nenhum" as ModoAprovarCustoAuto,
   // F1 C: bloqueia (no SERVIDOR) trocar/remover o vínculo de OC de modelo LANÇADO no Plan. Tecido. Default LIGADO; a loja decide desligar.
   plan_tecido_oc_bloqueia_lancado: true as boolean,
+  // Markup Avançado (T1): modo do markup por loja. 'simples' (padrão) = o markup vem da Linha (como hoje); 'avancado' = a arquitetura de
+  // preço por combinação (tela Markup avançado) passa a valer. A regra/gravação são do servidor (`salvar_config_loja` valida os 2 valores).
+  markup_modo: "simples" as string,
   // F6 Fluxo 2: cond_keys (kanban-condicoes) que o "Enviar à Explosão" passa a exigir, todas em E. [] = opt-in (só os mínimos de hoje).
   explosao_requisitos: [] as string[],
 };
@@ -267,6 +270,8 @@ function normalizarConfig(row: Record<string, unknown> | null | undefined): Conf
     aprovar_custo_auto_por_versao: modoAprovarCustoAutoDoServidor((r as any).aprovar_custo_auto_por_versao),
     // Ausente/nulo na linha = ligado (o default seguro do banco); só `false` explícito desliga.
     plan_tecido_oc_bloqueia_lancado: (r as any).plan_tecido_oc_bloqueia_lancado !== false,
+    // Markup Avançado (T1): modo do markup por loja; ausente/valor desconhecido = 'simples' (o CHECK do banco só deixa passar os 2).
+    markup_modo: (r as any).markup_modo === "avancado" ? "avancado" : "simples",
     // F6 Fluxo 2: lista de cond_keys exigidas no Enviar à Explosão. Não-array no banco = [] (nunca derruba a tela).
     explosao_requisitos: Array.isArray((r as any).explosao_requisitos) ? ((r as any).explosao_requisitos as string[]) : [],
   };
@@ -338,6 +343,7 @@ const BLOCO_DA_COLUNA: Record<string, string> = {
   insumos_padrao: "cfg:insumos_padrao",
   aprovar_custo_auto_por_versao: "cfg:aprovar_custo_auto_por_versao",
   plan_tecido_oc_bloqueia_lancado: "cfg:plan_tecido_oc_bloqueia_lancado",
+  markup_modo: "cfg:markup_modo",
   explosao_requisitos: "cfg:explosao_requisitos",
   // Kanban PL configurável (Onda 3, Task 6): as 4 colunas `etapas_pl_*` vivem num ÚNICO card da Config
   // (Etapas PL), então o anel de presença/conflito é UM bloco `cfg:etapas_pl`.
@@ -1627,6 +1633,32 @@ function ConfiguracoesLojaPage() {
               {MODOS_APROVAR_CUSTO_AUTO.map((m) => (
                 <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+        </CardContent>
+      </Card>
+
+      <Card
+        data-colab-path="cfg:markup_modo"
+        className={anelConflito("cfg:markup_modo")}
+      >
+        <CardHeader>
+          <CardTitle>Markup — modo da loja</CardTitle>
+          <CardDescription>
+            Simples = o markup vem da Linha (como hoje). Avançado = a arquitetura de preço por combinação (tela Markup avançado) passa a valer.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Select
+            value={cfg.markup_modo}
+            onValueChange={(v) =>
+              setCfg((c) => ({ ...c, markup_modo: v === "avancado" ? "avancado" : "simples" }))
+            }
+          >
+            <SelectTrigger id="markup-modo" className="w-full md:w-96"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="simples">Simples (markup pela Linha)</SelectItem>
+              <SelectItem value="avancado">Avançado (preço por combinação)</SelectItem>
             </SelectContent>
           </Select>
         </CardContent>

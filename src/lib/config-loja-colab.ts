@@ -53,6 +53,8 @@ export const COLUNAS_PAGINA = [
   "etapas_pl_requisitos",
   "etapas_pl_automatico",
   "etapas_pl_aba_peca_teste_status",
+  // Markup Avançado (T1): modo do markup por loja (texto `simples` | `avancado`). Coluna NORMAL → diff padrão.
+  "markup_modo",
 ] as const;
 export type ColunaPagina = (typeof COLUNAS_PAGINA)[number];
 
@@ -80,6 +82,7 @@ export type ConfigLojaColab = {
   insumos_padrao: InsumoPadrao[];
   aprovar_custo_auto_por_versao: string;
   plan_tecido_oc_bloqueia_lancado: boolean;
+  markup_modo: string;
   explosao_requisitos: string[];
   // Kanban PL configurável — Onda 1 (nov/2026): OPCIONAIS no shape porque a tela NÃO as gerencia ainda
   // (decisão travada: nada muda na tela até a Onda 3). `montarMudancas`/`rebasearBaseRaw` leem via a
@@ -240,6 +243,7 @@ const ROTULOS: Record<string, string> = {
   insumos_padrao: "Insumos padrão",
   aprovar_custo_auto_por_versao: "Aprovação automática de custo",
   plan_tecido_oc_bloqueia_lancado: "Bloqueio de OC em modelo lançado",
+  markup_modo: "Modo de markup",
   explosao_requisitos: "Requisitos do Envio à Explosão",
   etapas_pl_kanban: "Etapas do PL (colunas)",
   etapas_pl_requisitos: "Requisitos das Etapas PL",

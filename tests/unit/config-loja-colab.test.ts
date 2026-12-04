@@ -38,16 +38,17 @@ function cfgBase(): ConfigLojaColab {
   };
 }
 
-describe("COLUNAS_PAGINA — 24 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
-  it("tem exatamente 24 chaves (19 + explosao_requisitos + 4 etapas_pl_*), sem tab_labels/campos_editaveis", () => {
-    expect(COLUNAS_PAGINA).toHaveLength(24);
+describe("COLUNAS_PAGINA — 25 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
+  it("tem exatamente 25 chaves (19 + explosao_requisitos + 4 etapas_pl_* + markup_modo), sem tab_labels/campos_editaveis", () => {
+    expect(COLUNAS_PAGINA).toHaveLength(25);
     expect(COLUNAS_PAGINA).toContain("plan_tecido_oc_bloqueia_lancado");
     expect(COLUNAS_PAGINA).toContain("insumos_padrao");
     expect(COLUNAS_PAGINA).toContain("aprovar_custo_auto_por_versao");
+    expect(COLUNAS_PAGINA).toContain("markup_modo");
     expect(COLUNAS_PAGINA).not.toContain("tab_labels");
     expect(COLUNAS_PAGINA).not.toContain("campos_editaveis");
   });
-  it("inclui as 5 colunas de kanban (RP3) dentro das 24", () => {
+  it("inclui as 5 colunas de kanban (RP3) dentro das 25", () => {
     for (const c of KANBAN_COLS) expect(COLUNAS_PAGINA).toContain(c);
   });
 });
