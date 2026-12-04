@@ -186,16 +186,17 @@ export function AppSidebar() {
   // MODULOS_SEM_BYPASS_ADMIN já decide quem os vê (canView da key). Por isso os filtramos de
   // `mainItems` (como cadastro/importar) e os renderizamos no grupo Sistema com guarda individual.
   const cadastroItem = visibleMainItems.find((x) => x.url === "/cadastro");
+  const markupItem = visibleMainItems.find((x) => x.url === "/cadastro/markup");
   const importarItem = visibleMainItems.find((x) => x.url === "/cadastro/importar");
   const exportarItem = visibleMainItems.find((x) => x.url === "/exportar-dados");
   const integracaoItem = visibleMainItems.find((x) => x.url === "/integracao");
-  const URLS_FORA_DO_FLUXO = new Set(["/cadastro", "/cadastro/importar", "/exportar-dados", "/integracao"]);
+  const URLS_FORA_DO_FLUXO = new Set(["/cadastro", "/cadastro/markup", "/cadastro/importar", "/exportar-dados", "/integracao"]);
   const mainItems = visibleMainItems.filter((x) => !URLS_FORA_DO_FLUXO.has(x.url));
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(path + "/");
   // URL de topo MAIS ESPECÍFICA que casa o pathname atual (precedência): assim "/cadastro/importar"
   // (item próprio) fica ativo sem também acender "/cadastro". Sem isso os dois destacariam juntos.
-  const activeTopUrl = [...visibleMainItems.map((x) => x.url), "/cadastro/importar", "/cadastro"]
+  const activeTopUrl = [...visibleMainItems.map((x) => x.url), "/cadastro/markup", "/cadastro/importar", "/cadastro"]
     .filter((u) => isActive(u))
     .sort((a, b) => b.length - a.length)[0] ?? null;
 
@@ -313,6 +314,11 @@ export function AppSidebar() {
                   {renderItem(cadastroItem)}
                 </>
               )}
+
+              {/* Markup avançado: item de TOPO próprio, ENTRE Cadastro e Manual (pedido do dono).
+                  Link direto (sem sub-itens; cadastro_markup não está em PAGE_URLS). Visibilidade
+                  pela permissão `cadastro_markup` (filtro de visibleMainItems). */}
+              {markupItem && renderItem(markupItem)}
 
               {/* Manual de uso: UNIVERSAL — aparece para TODOS os logados, sem permissão própria e
                   SEM `max-md:hidden` (é ajuda, vale no celular também). Link direto, logo ABAIXO de

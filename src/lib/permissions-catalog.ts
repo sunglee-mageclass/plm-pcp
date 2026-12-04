@@ -118,6 +118,16 @@ export const PAGES_CATALOG: ModuleDef[] = [
       { key: "cadastro_etiquetas", label: "Insumos", description: "Insumos (etiquetas, embalagens, etc.).", modes: ["full"] },
       { key: "cadastro_destinos", label: "Destinos", description: "Destinos de saída (modo só-estoque).", modes: ["stock"] },
       { key: "cadastro_lojas", label: "Lojas", description: "Lojas do Direcionamento (E-commerce, Loja Física, …).", modes: ["full"] },
+    ],
+  },
+  {
+    // Item de TOPO próprio, ENTRE Cadastro e Manual (pedido do dono) — não é sub-item do Cadastro.
+    // Mesmo padrão do `importar`: ModuleDef de página única, renderizado como LINK DIRETO pelo sidebar
+    // (markupItem, entre cadastroItem e o Manual). A page key `cadastro_markup` dá a permissão/rótulo.
+    module: "markup",
+    label: "Markup avançado",
+    basePath: "/cadastro/markup",
+    pages: [
       { key: "cadastro_markup", label: "Markup avançado", description: "Arquitetura de preço por combinação (faixas, markup, custo-alvo). Modo avançado da loja.", modes: ["full"] },
     ],
   },

@@ -4,7 +4,7 @@
 import {
   BarChart3, ClipboardList, Package, Palette, Factory, DollarSign, Target,
   Tags, Users, Building2, Layers, Scissors, Boxes, ShoppingCart, AlertTriangle, Tag, MapPin,
-  Hammer, CheckCircle2, Split, Rocket, FileText, Truck, Store, ListChecks, Upload, Plug, Download, LayoutGrid, BookOpen, Table2, type LucideIcon,
+  Hammer, CheckCircle2, Split, Rocket, FileText, Truck, Store, ListChecks, Upload, Plug, Download, LayoutGrid, BookOpen, Table2, Calculator, type LucideIcon,
 } from "lucide-react";
 // PAGE_ICONS de produto_acabado (revenda) usa Package (planejador) e ShoppingCart (OC) —
 // mesmo ícone de OC das demais entradas de compra (paridade visual com OC Tecido/Aviamento).
@@ -19,6 +19,7 @@ export const MODULE_META: Record<string, { title: string; icon: LucideIcon }> = 
   visao_geral: { title: "Visão Geral", icon: Table2 },
   financeiro: { title: "Financeiro", icon: DollarSign },
   otb: { title: "OTB", icon: Target },
+  markup: { title: "Markup avançado", icon: Calculator },
   importar: { title: "Importar Dados", icon: Upload },
   integracao: { title: "Integração", icon: Plug },
   exportar_dados: { title: "Exportar dados", icon: Download },
@@ -36,7 +37,6 @@ export const PAGE_URLS: Record<string, string> = {
   cadastro_etiquetas: "/cadastro/etiquetas",
   cadastro_destinos: "/cadastro/destinos",
   cadastro_lojas: "/cadastro/lojas",
-  cadastro_markup: "/cadastro/markup",
   entrada_oc_tecido: "/entrada-saida/oc-tecido",
   entrada_alertas_tecido: "/entrada-saida/alertas-tecido",
   entrada_oc_p_acabado: "/entrada-saida/oc-p-acabado",
@@ -72,7 +72,6 @@ export const PAGE_ICONS: Record<string, LucideIcon> = {
   cadastro_etiquetas: Tag,
   cadastro_destinos: MapPin,
   cadastro_lojas: Store,
-  cadastro_markup: Target,
   producao_explosao: Scissors,
   entrada_oc_tecido: ShoppingCart,
   entrada_alertas_tecido: AlertTriangle,
