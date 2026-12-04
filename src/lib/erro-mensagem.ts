@@ -676,6 +676,8 @@ export const MENSAGENS_FECHAMENTO = {
   custo_fechado: "O custo deste produto está fechado — reabra o custo (em Preço e Custos) para alterar a ficha, a grade ou a mão de obra.",
   fechamento_so_por_rpc: "O fechamento de custo e de preço só muda pelos botões Fechar e Reabrir da seção Preço e Custos.",
   preco_fechado: "Este preço está fechado — reabra o preço (em Preço e Custos) para alterá-lo.",
+  preco_sem_delegacao: "Você não tem permissão para conceder preço/fechamento de custo ou preço — peça a quem já tem.",
+  papel_so_por_rpc: "O papel do usuário só muda pela tela de Gerenciar Usuários.",
   custo_nao_fechado: "Feche o custo antes de fechar o preço.",
   custo_pendente: "O custo ainda está sendo recalculado. Salve o card e tente de novo em instantes.",
   canal_invalido: "Canal de preço inválido (use varejo ou atacado).",
@@ -689,6 +691,8 @@ export function mensagemFechamento(code: string, msg: string): string | null {
     if (/^custo_fechado\b/.test(t)) return MENSAGENS_FECHAMENTO.custo_fechado;
     if (/^fechamento_so_por_rpc\b/.test(t)) return MENSAGENS_FECHAMENTO.fechamento_so_por_rpc;
     if (/^preco_fechado\b/.test(t)) return MENSAGENS_FECHAMENTO.preco_fechado;
+    if (/^preco_sem_delegacao\b/.test(t)) return MENSAGENS_FECHAMENTO.preco_sem_delegacao;
+    if (/^papel_so_por_rpc\b/.test(t)) return MENSAGENS_FECHAMENTO.papel_so_por_rpc;
     if (/^fechar_sem_permissao\b/.test(t)) {
       const alvo = /^fechar_sem_permissao:\s*(custo|preco)\b/.exec(t)?.[1];
       return alvo === "custo" ? MENSAGENS_FECHAMENTO.fechar_sem_permissao_custo

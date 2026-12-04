@@ -34,6 +34,7 @@ import {
 } from "@/lib/plan-tecido/engine";
 import type { PtArvore, PtMaterial, PtVariante, PtSlot, PtSub } from "@/lib/plan-tecido/types";
 import { ModelCard } from "@/components/plan-tecido/ModelCard";
+import { motivoPuloAutoAplicar, ehCustoFechadoPulado } from "@/lib/plan-tecido/auto-aplicar";
 import { RecolherMenu } from "@/components/plan-tecido/RecolherMenu";
 import { montarFiltrosPlanTecido } from "@/lib/plan-tecido/filtro-painel";
 import { ResumoPanel } from "@/components/plan-tecido/ResumoPanel";
@@ -501,7 +502,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
           // cad(cad_tecidos(consumo_cad)) — consumo confirmado no CAD (item 3c): fonte MAIS adiantada
           // do consumo. `cad` é to-many (1:1 por trigger, sem UNIQUE — CLAUDE.md invariante #7), lido
           // como m.cad?.[0]. Casa com o material por (tipo, numero), o mesmo par do sync CAD→BOM.
-          "id, created_at, ref, nome, versao, origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, subcolecao, linha_id, markup_editado, preco_venda, categoria_principal_id, proporcoes, tamanho_tipo, lancado, enviado_cad, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(id, tipo, numero, artigo_id, consumo, loss_percent, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro, categoria_tecido_id), modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, cor_apelido_id, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro), nome_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))), modelo_aviamentos(custo_previsto), modelo_grades(variante_numero, grades, grade_total), custo_tecido_total, custo_forro_total, custo_entretela_total, custo_aviamento_total, cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad)), modelo_skus(count)",
+          "id, created_at, ref, nome, versao, origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, subcolecao, linha_id, markup_editado, preco_venda, categoria_principal_id, proporcoes, tamanho_tipo, lancado, enviado_cad, custo_fechado_em, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(id, tipo, numero, artigo_id, consumo, loss_percent, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro, categoria_tecido_id), modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, cor_apelido_id, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro), nome_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))), modelo_aviamentos(custo_previsto), modelo_grades(variante_numero, grades, grade_total), custo_tecido_total, custo_forro_total, custo_entretela_total, custo_aviamento_total, cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad)), modelo_skus(count)",
         )
         .eq("colecao_id", colecaoId)
         // Revenda/importado são COMPRADOS (peça pronta) — não consomem tecido, então não pertencem ao
@@ -794,6 +795,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // modelos já enviados ao CAD (Explosão) = TRAVADOS p/ edição no Dev → "Aplicar ao modelo" não deve
   // alterar o BOM (o CAD já explodiu o BOM antigo); o card avisa e desabilita (pedido do dono).
   const enviadoCadSet = useMemo(() => new Set(((modelosDb ?? []) as any[]).filter((m) => m.enviado_cad).map((m) => m.id as string)), [modelosDb]);
+  // Custo FECHADO (Task 11.6): a trava estrutural do banco recusa (42501 `custo_fechado`) qualquer escrita de composição do card —
+  // inclusive o auto-aplicar e "Aplicar ao modelo"/vínculo de OC. O card fechado é PULADO no front (sem chamar a RPC).
+  const custoFechadoSet = useMemo(() => new Set(((modelosDb ?? []) as any[]).filter((m) => m.custo_fechado_em).map((m) => m.id as string)), [modelosDb]);
   // P-198 A + P-213 A (R15b): cards reprovados (no Dev OU no Planejamento) — ficam na vaga com o selo "Reprovado" (`reprovadoStatusSet`), mas SAEM da
   // necessidade e da Demanda/Sobra das OCs (`reprovadoSet`: Resumo, Drawer, lanes; o servidor faz o mesmo na prévia/
   // Situação) — SALVO o já enviado ao corte (fix1 M2: consumo físico real, segue contando). Status muda fora do plano
@@ -1127,8 +1131,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       for (const ln of sub.linhas)
         for (const slot of ln.slots) {
           if (!slot.id || !slot.modelo_id || !touchedIds.has(slot.id)) continue;
-          if (lancadoSet.has(slot.modelo_id)) continue;                    // lançado: BOM imutável
-          if (enviadoCadSet.has(slot.modelo_id)) continue;                 // pós-explosão: card NÃO toca o BOM
+          // lançado (BOM imutável) / pós-explosão (card NÃO toca o BOM) / custo fechado (trava do banco: 42501 custo_fechado)
+          if (motivoPuloAutoAplicar(slot.modelo_id, { lancadoSet, enviadoCadSet, custoFechadoSet })) continue;
           if (ehOrigemComprada(origemMap[slot.modelo_id])) continue;        // comprado (revenda/importado): sem BOM de tecido
           if (!slot.materiais.some((m) => m.artigo_id)) continue;          // sem tecido escolhido: nada a gravar
           const baseDoSlot = slotDaBase(baseAntesDoSaveRef.current, slot);
@@ -1151,6 +1155,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     for (const a of alvos) {
       const err = await aplicarSlotNoModelo(a.slotId, a.materiais);
       if (err) {
+        // `custo_fechado` do servidor (fechou no meio da edição / aba velha) = card PULADO, não erro; recarrega p/ o Set pegar o fechamento.
+        if (ehCustoFechadoPulado(err)) { void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }); continue; }
         if (err.hint === "plan_tecido_sobrescrita") pendentes.push({ slotId: a.slotId, nome: a.nome, materiais: a.materiais });
         else toast.error(mensagemErro(err, `Não foi possível espelhar "${a.nome}" no modelo.`));
       }
@@ -1203,6 +1209,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     setSobrescritaPendentes(null);
     for (const p of pend) {
       const err = await aplicarSlotNoModelo(p.slotId, p.materiais, true);
+      if (err && ehCustoFechadoPulado(err)) { void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }); continue; }
       if (err) toast.error(mensagemErro(err, `Não foi possível aplicar "${p.nome}".`));
     }
     invalidarBomVivo([]);
@@ -2310,6 +2317,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
               vinculos={slot.modelo_id ? (vinculosMap[slot.modelo_id] ?? []) : []}
               lancado={slot.modelo_id ? lancadoSet.has(slot.modelo_id) : false}
               travado={slot.modelo_id ? enviadoCadSet.has(slot.modelo_id) : false}
+              custoFechado={slot.modelo_id ? custoFechadoSet.has(slot.modelo_id) : false}
               reprovado={slot.modelo_id ? reprovadoStatusSet.has(slot.modelo_id) : false}
               reprovadoContando={slot.modelo_id ? reprovadoStatusSet.has(slot.modelo_id) && !reprovadoSet.has(slot.modelo_id) : false}
               maoObraEstado={slot.modelo_id ? maoObraEstadoDe(slot.modelo_id) : undefined}

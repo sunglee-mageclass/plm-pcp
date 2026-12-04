@@ -91,6 +91,7 @@ export type KanbanDoCard = {
 // Referências ESTÁVEIS: vaga sem card / uso sem Sheet roda o hook com estes vazios (nunca um `{}` novo a cada render).
 const KANBAN_SEM_TELA: KanbanDoCard = { cfg: lerKanbanAutoConfig(null), condMap: {}, modelos: {}, prontas: false, carregando: false };
 const COND_VAZIA: Record<string, boolean> = {};
+const TITULO_CUSTO_FECHADO = "Custo fechado — reabra em Preço e Custos";
 const MODELO_KANBAN_VAZIO: ModeloKanban = modeloKanbanDoEmbed(null);
 
 export function ModelCard({
@@ -107,6 +108,7 @@ export function ModelCard({
   vinculos,
   lancado,
   travado,
+  custoFechado,
   reprovado,
   reprovadoContando,
   maoObraEstado,
@@ -147,6 +149,8 @@ export function ModelCard({
   lancado?: boolean;
   /** Modelo já enviado ao CAD (travado p/ edição no Dev): "Aplicar ao modelo" fica desabilitado. */
   travado?: boolean;
+  /** Custo do modelo FECHADO (`custo_fechado_em`): a trava do banco recusa escrita de composição — "Aplicar ao modelo" e o vínculo de OC ficam desabilitados. */
+  custoFechado?: boolean;
   /** P-198 A: card em `reprovado` — fica na vaga com o selo "Reprovado", mas NÃO entra na necessidade da coleção
    *  nem na Demanda/Sobra das OCs (os metros do card aparecem riscados). Saindo de Reprovado volta a contar. */
   reprovado?: boolean;
@@ -363,7 +367,7 @@ export function ModelCard({
     : "Reprovado — o card fica na vaga, mas não entra na necessidade da coleção nem na Demanda das OCs. Volta a contar ao sair de Reprovado.";
   // F1 C: vínculo de OC editável no card (X por OC + "OC +"). Libera SEMPRE — inclusive pós-corte (`travado`), só com aviso —;
   // fecha para modelo LANÇADO (o servidor do aplicar também barra) e para página só-leitura.
-  const podeEditarVinculo = !!colecaoId && !!slot.modelo_id && !lancado && !paginaSoLeitura && (vinculos?.length ?? 0) > 0;
+  const podeEditarVinculo = !!colecaoId && !!slot.modelo_id && !lancado && !custoFechado && !paginaSoLeitura && (vinculos?.length ?? 0) > 0;
   const slotArtigosOc = (slot.materiais ?? []).map((m) => m.artigo_id).filter((a): a is string => !!a);
   // Candidatas a ADICIONAR/TROCAR: OCs da coleção ainda NÃO vinculadas; com tecido escolhido, só as do MESMO tecido (como o SlotOcHint).
   const opcoesAdicionarOc = (ocsAplicadas ?? []).filter(
@@ -426,7 +430,7 @@ export function ModelCard({
   const tamanhoTravado = travaIntegracao.has("tamanho_tipo");
 
   // Estado do botão "Aplicar ao modelo" (empurra o BOM completo). Bloqueia só se lançado.
-  const gradeDisabled = !slot.id || !slot.modelo_id || !!lancado || !!travado || aplicandoGrade;
+  const gradeDisabled = !slot.id || !slot.modelo_id || !!lancado || !!travado || !!custoFechado || aplicandoGrade;
   // Mensagem do botão "Aplicar ao modelo" (tooltip ao passar o mouse). Os avisos de lançado/travado
   // ficam AQUI (antes eram um <p> abaixo do botão que ocupava espaço vertical e desalinhava as
   // variantes do resumo — pedido do dono set/2026): o botão desabilitado explica no hover.
@@ -438,7 +442,9 @@ export function ModelCard({
         ? "Modelo lançado — aplicar não altera o BOM."
         : travado
           ? "Modelo enviado ao CAD (travado). Destrave no Desenvolvimento para alterar; aplicar aqui não terá efeito."
-          : undefined;
+          : custoFechado
+            ? TITULO_CUSTO_FECHADO
+            : undefined;
 
   async function aplicarAoModelo(confirmarSobrescrita = false) {
     if (!slot.id) { setConfirmGrade(false); return; }
@@ -824,9 +830,9 @@ export function ModelCard({
                               <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
                                 <Link2 className="h-3 w-3" /> Vínculos do Desenvolvimento — congelam o custo
                               </div>
-                              {!podeEditarVinculo && (lancado || paginaSoLeitura) && (
+                              {!podeEditarVinculo && (lancado || custoFechado || paginaSoLeitura) && (
                                 <p className="mb-1 text-[10px] text-muted-foreground">
-                                  {lancado ? "Modelo lançado — o vínculo não pode ser alterado aqui." : "Só leitura."}
+                                  {lancado ? "Modelo lançado — o vínculo não pode ser alterado aqui." : custoFechado ? TITULO_CUSTO_FECHADO : "Só leitura."}
                                 </p>
                               )}
                               <div className="max-h-48 space-y-1 overflow-y-auto">
