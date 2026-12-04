@@ -58,6 +58,7 @@ import { Route as AuthenticatedCriacaoDesenvolvimentoRouteImport } from './route
 import { Route as AuthenticatedCriacaoArmarioRouteImport } from './routes/_authenticated/criacao.armario'
 import { Route as AuthenticatedCadastroTecidosRouteImport } from './routes/_authenticated/cadastro.tecidos'
 import { Route as AuthenticatedCadastroServicoRouteImport } from './routes/_authenticated/cadastro.servico'
+import { Route as AuthenticatedCadastroMarkupRouteImport } from './routes/_authenticated/cadastro.markup'
 import { Route as AuthenticatedCadastroLojasRouteImport } from './routes/_authenticated/cadastro.lojas'
 import { Route as AuthenticatedCadastroImportarRouteImport } from './routes/_authenticated/cadastro.importar'
 import { Route as AuthenticatedCadastroEtiquetasRouteImport } from './routes/_authenticated/cadastro.etiquetas'
@@ -357,6 +358,12 @@ const AuthenticatedCadastroServicoRoute =
     path: '/servico',
     getParentRoute: () => AuthenticatedCadastroRoute,
   } as any)
+const AuthenticatedCadastroMarkupRoute =
+  AuthenticatedCadastroMarkupRouteImport.update({
+    id: '/markup',
+    path: '/markup',
+    getParentRoute: () => AuthenticatedCadastroRoute,
+  } as any)
 const AuthenticatedCadastroLojasRoute =
   AuthenticatedCadastroLojasRouteImport.update({
     id: '/lojas',
@@ -537,6 +544,7 @@ export interface FileRoutesByFullPath {
   '/cadastro/etiquetas': typeof AuthenticatedCadastroEtiquetasRoute
   '/cadastro/importar': typeof AuthenticatedCadastroImportarRoute
   '/cadastro/lojas': typeof AuthenticatedCadastroLojasRoute
+  '/cadastro/markup': typeof AuthenticatedCadastroMarkupRoute
   '/cadastro/servico': typeof AuthenticatedCadastroServicoRoute
   '/cadastro/tecidos': typeof AuthenticatedCadastroTecidosRouteWithChildren
   '/criacao/armario': typeof AuthenticatedCriacaoArmarioRoute
@@ -606,6 +614,7 @@ export interface FileRoutesByTo {
   '/cadastro/etiquetas': typeof AuthenticatedCadastroEtiquetasRoute
   '/cadastro/importar': typeof AuthenticatedCadastroImportarRoute
   '/cadastro/lojas': typeof AuthenticatedCadastroLojasRoute
+  '/cadastro/markup': typeof AuthenticatedCadastroMarkupRoute
   '/cadastro/servico': typeof AuthenticatedCadastroServicoRoute
   '/criacao/armario': typeof AuthenticatedCriacaoArmarioRoute
   '/criacao/desenvolvimento': typeof AuthenticatedCriacaoDesenvolvimentoRoute
@@ -677,6 +686,7 @@ export interface FileRoutesById {
   '/_authenticated/cadastro/etiquetas': typeof AuthenticatedCadastroEtiquetasRoute
   '/_authenticated/cadastro/importar': typeof AuthenticatedCadastroImportarRoute
   '/_authenticated/cadastro/lojas': typeof AuthenticatedCadastroLojasRoute
+  '/_authenticated/cadastro/markup': typeof AuthenticatedCadastroMarkupRoute
   '/_authenticated/cadastro/servico': typeof AuthenticatedCadastroServicoRoute
   '/_authenticated/cadastro/tecidos': typeof AuthenticatedCadastroTecidosRouteWithChildren
   '/_authenticated/criacao/armario': typeof AuthenticatedCriacaoArmarioRoute
@@ -754,6 +764,7 @@ export interface FileRouteTypes {
     | '/cadastro/etiquetas'
     | '/cadastro/importar'
     | '/cadastro/lojas'
+    | '/cadastro/markup'
     | '/cadastro/servico'
     | '/cadastro/tecidos'
     | '/criacao/armario'
@@ -823,6 +834,7 @@ export interface FileRouteTypes {
     | '/cadastro/etiquetas'
     | '/cadastro/importar'
     | '/cadastro/lojas'
+    | '/cadastro/markup'
     | '/cadastro/servico'
     | '/criacao/armario'
     | '/criacao/desenvolvimento'
@@ -893,6 +905,7 @@ export interface FileRouteTypes {
     | '/_authenticated/cadastro/etiquetas'
     | '/_authenticated/cadastro/importar'
     | '/_authenticated/cadastro/lojas'
+    | '/_authenticated/cadastro/markup'
     | '/_authenticated/cadastro/servico'
     | '/_authenticated/cadastro/tecidos'
     | '/_authenticated/criacao/armario'
@@ -1291,6 +1304,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCadastroServicoRouteImport
       parentRoute: typeof AuthenticatedCadastroRoute
     }
+    '/_authenticated/cadastro/markup': {
+      id: '/_authenticated/cadastro/markup'
+      path: '/markup'
+      fullPath: '/cadastro/markup'
+      preLoaderRoute: typeof AuthenticatedCadastroMarkupRouteImport
+      parentRoute: typeof AuthenticatedCadastroRoute
+    }
     '/_authenticated/cadastro/lojas': {
       id: '/_authenticated/cadastro/lojas'
       path: '/lojas'
@@ -1521,6 +1541,7 @@ interface AuthenticatedCadastroRouteChildren {
   AuthenticatedCadastroEtiquetasRoute: typeof AuthenticatedCadastroEtiquetasRoute
   AuthenticatedCadastroImportarRoute: typeof AuthenticatedCadastroImportarRoute
   AuthenticatedCadastroLojasRoute: typeof AuthenticatedCadastroLojasRoute
+  AuthenticatedCadastroMarkupRoute: typeof AuthenticatedCadastroMarkupRoute
   AuthenticatedCadastroServicoRoute: typeof AuthenticatedCadastroServicoRoute
   AuthenticatedCadastroTecidosRoute: typeof AuthenticatedCadastroTecidosRouteWithChildren
   AuthenticatedCadastroIndexRoute: typeof AuthenticatedCadastroIndexRoute
@@ -1535,6 +1556,7 @@ const AuthenticatedCadastroRouteChildren: AuthenticatedCadastroRouteChildren = {
   AuthenticatedCadastroEtiquetasRoute: AuthenticatedCadastroEtiquetasRoute,
   AuthenticatedCadastroImportarRoute: AuthenticatedCadastroImportarRoute,
   AuthenticatedCadastroLojasRoute: AuthenticatedCadastroLojasRoute,
+  AuthenticatedCadastroMarkupRoute: AuthenticatedCadastroMarkupRoute,
   AuthenticatedCadastroServicoRoute: AuthenticatedCadastroServicoRoute,
   AuthenticatedCadastroTecidosRoute:
     AuthenticatedCadastroTecidosRouteWithChildren,
