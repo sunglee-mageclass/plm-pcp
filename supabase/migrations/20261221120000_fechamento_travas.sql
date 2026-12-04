@@ -130,14 +130,25 @@ REVOKE EXECUTE ON FUNCTION public.fn_seg_fechamento_direto() FROM PUBLIC, anon, 
 -- CREATE TRIGGER so quando falta, com lock_timeout e 3 tentativas (CREATE TRIGGER pega so ShareRowExclusive em modelos).
 DO $trg_fech$
 DECLARE
-  v_ja boolean;
+  v_ok boolean;      -- gatilho ja existe IDENTICO (ativo, funcao certa, BEFORE INSERT OR UPDATE ROW)
+  v_existe boolean;  -- existe algum gatilho com esse nome (ident. ou nao)
   v_lt text;
   v_tent int := 0;
 BEGIN
-  SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND tgname = 'trg_aab_seg_fechamento' AND NOT tgisinternal)
-    INTO v_ja;
-  IF v_ja THEN
-    RETURN;  -- ja existe (reaplicacao): nada a fazer, sem trava.
+  -- Guard DEFINITION-AWARE (nao so por nome): pula so se o gatilho ja esta ATIVO (tgenabled='O'), aponta para
+  -- fn_seg_fechamento_direto e e BEFORE INSERT OR UPDATE FOR EACH ROW (tgtype=23, medido na copia). Se existir mas
+  -- divergente/desabilitado, RAISE ruidoso em vez de pular calado (recriar exigiria DROP TRIGGER, que trava auth/storage
+  -- ate o COMMIT — o operador conserta em horario calmo com o _down_drop + reaplicar a ida).
+  SELECT
+    EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento' AND NOT tgisinternal),
+    EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento' AND NOT tgisinternal
+              AND tgenabled='O' AND tgfoid='public.fn_seg_fechamento_direto()'::regprocedure AND tgtype=23)
+    INTO v_existe, v_ok;
+  IF v_ok THEN
+    RETURN;  -- ja existe IDENTICO (reaplicacao): nada a fazer, sem trava.
+  END IF;
+  IF v_existe THEN
+    RAISE EXCEPTION 'fechamento Task 3 (I1): trg_aab_seg_fechamento existe divergente (desabilitado ou outra funcao/evento) — rode o _down_drop e reaplique a ida em horario calmo' USING ERRCODE = 'P0001';
   END IF;
   v_lt := current_setting('lock_timeout', true);
   LOOP
@@ -1484,8 +1495,10 @@ BEGIN
   IF to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NULL THEN
     RAISE EXCEPTION 'fechamento Task 3: helper _custo_fechado_barra ausente' USING ERRCODE = 'P0001';
   END IF;
-  SELECT count(*) INTO n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento';
-  IF n <> 1 THEN RAISE EXCEPTION 'fechamento Task 3: gatilho trg_aab_seg_fechamento ausente' USING ERRCODE = 'P0001'; END IF;
+  -- [I1] pos-condicao DEFINITION-AWARE: o gatilho existe ATIVO, apontando p/ fn_seg_fechamento_direto, BEFORE INSERT OR UPDATE ROW (tgtype=23).
+  SELECT count(*) INTO n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'
+    AND NOT tgisinternal AND tgenabled='O' AND tgfoid='public.fn_seg_fechamento_direto()'::regprocedure AND tgtype=23;
+  IF n <> 1 THEN RAISE EXCEPTION 'fechamento Task 3: gatilho trg_aab_seg_fechamento ausente/divergente (esperado ativo, fn_seg_fechamento_direto, tgtype=23)' USING ERRCODE = 'P0001'; END IF;
   IF has_function_privilege('authenticated', 'public._custo_fechado_barra(uuid,boolean)', 'EXECUTE')
      OR has_function_privilege('anon', 'public._custo_fechado_barra(uuid,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION 'fechamento Task 3: _custo_fechado_barra nao deveria ter EXECUTE para anon/authenticated' USING ERRCODE = 'P0001';

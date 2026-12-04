@@ -416,8 +416,8 @@ describe.skipIf(!RODA)("fechamento — trava da composição + gate de preço fe
         const d = (await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) m`, [fn])).m;
         expect(d, fn).not.toBe(md5Antes);
       }
-      // gatilho novo + helper
-      expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(1);
+      // gatilho novo + helper — [I1] definition-aware: ativo (tgenabled='O'), fn_seg_fechamento_direto, BEFORE INSERT OR UPDATE ROW (tgtype=23).
+      expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento' AND NOT tgisinternal AND tgenabled='O' AND tgfoid='public.fn_seg_fechamento_direto()'::regprocedure AND tgtype=23`)).n).toBe(1);
       expect(await um<{ p: boolean }>(c, `SELECT to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NOT NULL p`)).toMatchObject({ p: true });
     });
   });
