@@ -733,16 +733,16 @@ function MatrizTabela({
               <th
                 key={par.cima}
                 style={frzStyle(`par${i}`)}
-                className={cn(thFrz, "relative whitespace-normal border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}
+                className={cn(thFrz, "whitespace-normal border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}
               >
                 {thBtn(`par${i}`, par.label)}
                 <ResizeHandle colKey={`par${i}`} />
               </th>
             ))}
-            {mostrarOcasiao && <th style={frzStyle("ocasiao")} className={cn(thFrz, "relative border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião<ResizeHandle colKey="ocasiao" /></th>}
-            <th style={frzStyle("alvo")} className={cn(thFrz, "relative border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}<ResizeHandle colKey="alvo" /></th>
-            <th style={frzStyle("realizado")} className={cn(thFrz, "relative border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}<ResizeHandle colKey="realizado" /></th>
-            <th style={frzStyle("markup")} className={cn(thFrz, "relative border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}<ResizeHandle colKey="markup" /></th>
+            {mostrarOcasiao && <th style={frzStyle("ocasiao")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião<ResizeHandle colKey="ocasiao" /></th>}
+            <th style={frzStyle("alvo")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}<ResizeHandle colKey="alvo" /></th>
+            <th style={frzStyle("realizado")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}<ResizeHandle colKey="realizado" /></th>
+            <th style={frzStyle("markup")} className={cn(thFrz, "border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}<ResizeHandle colKey="markup" /></th>
             <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
             <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
             <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
