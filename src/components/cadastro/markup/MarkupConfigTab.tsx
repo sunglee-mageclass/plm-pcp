@@ -33,19 +33,6 @@ export function MarkupConfigTab({ somenteLeitura }: { somenteLeitura: boolean })
     },
   });
 
-  // contagem de produtos por linha (só exibição)
-  const { data: porLinha = {} } = useQuery({
-    queryKey: ["markup-config-contagem"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("modelos").select("linha_id").not("linha_id", "is", null);
-      if (error) throw error;
-      const m: Record<string, number> = {};
-      for (const r of (data ?? []) as { linha_id: string | null }[]) {
-        if (r.linha_id) m[r.linha_id] = (m[r.linha_id] ?? 0) + 1;
-      }
-      return m;
-    },
-  });
 
   const [editando, setEditando] = useState(false);
   const [rascunho, setRascunho] = useState<Record<string, string>>({});
@@ -132,7 +119,6 @@ export function MarkupConfigTab({ somenteLeitura }: { somenteLeitura: boolean })
               <TableHead className="text-center">Markup desejado</TableHead>
               <TableHead className="text-center">+10% (máx)</TableHead>
               <TableHead className="text-center">Média</TableHead>
-              <TableHead className="text-center">Nº de produtos</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -166,7 +152,6 @@ export function MarkupConfigTab({ somenteLeitura }: { somenteLeitura: boolean })
                   </TableCell>
                   <TableCell className="text-center text-emerald-600 tabular-nums dark:text-emerald-400">{mult(r10(mkAtual, 1.1))}</TableCell>
                   <TableCell className="text-center tabular-nums">{mult(mkAtual)}</TableCell>
-                  <TableCell className="text-center tabular-nums">{porLinha[l.id] ?? 0}</TableCell>
                 </TableRow>
               );
             })}
