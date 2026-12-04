@@ -665,19 +665,24 @@ function MatrizTabela({
         e.stopPropagation();
         const startX = e.clientX;
         const startW = wDe(colKey);
-        const target = e.currentTarget;
-        target.setPointerCapture(e.pointerId);
+        // Listeners no WINDOW (não no <div>): o ResizeHandle é recriado a cada re-render (o
+        // onResizeCol muda a largura → re-render → o <div> remonta), o que derrubaria
+        // setPointerCapture/listeners presos ao elemento e "soltava" o arraste sozinho.
+        // No window o arraste sobrevive aos re-renders até o pointerup.
         const onMove = (ev: PointerEvent) => {
           const w = Math.min(COL_MAX, Math.max(COL_MIN, startW + (ev.clientX - startX)));
           onResizeCol(colKey, w);
         };
         const onUp = () => {
-          target.releasePointerCapture(e.pointerId);
-          target.removeEventListener("pointermove", onMove);
-          target.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          document.body.style.userSelect = "";
+          document.body.style.cursor = "";
         };
-        target.addEventListener("pointermove", onMove);
-        target.addEventListener("pointerup", onUp);
+        document.body.style.userSelect = "none"; // não seleciona texto durante o arraste
+        document.body.style.cursor = "col-resize";
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
       }}
     />
   );
