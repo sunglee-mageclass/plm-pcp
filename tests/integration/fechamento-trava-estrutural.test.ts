@@ -1,24 +1,11 @@
-// Fechamento de custo/preco — Task 11.2 (SENSIVEL): trava ESTRUTURAL da composicao, CATALOGO (migration 20261221140000: so FUNCOES; os
-// gatilhos sao da Task 11.3, arquivo 141000). Decisao do dono: modelo A (criterio = auth.uid(), que atravessa RPC DEFINER).
-//
-// Escopo desta task (11.2) — o que este arquivo prova SEM gatilho vivo:
-//  (a) as 2 funcoes de gatilho novas existem, sao DEFINER, search_path=public, sem EXECUTE para PUBLIC/anon/authenticated; a migration
-//      NAO cria gatilho (so catalogo);
-//  (b) fn_seg_fechamento_direto (gatilho JA vivo em modelos desde a Task 3) ganhou o ramo custos_adicionais/origem (C2b);
-//  (c) _custo_enfileirar nao enfileira card de custo fechado (incondicional) — inclusive o "reverter corte";
-//  (d) _plan_tecido_fazer_pedido_core pula card de custo fechado em silencio (nao aborta o pedido);
-//  (e) ciclo ida -> _down -> ida (md5 antes -> depois -> antes -> depois) + guarda de entrada do _down;
-//  (f) mapa de escritores das 7 tabelas CONGELADO (varredura de pg_proc.prosrc);
-//  (g) COMPORTAMENTO das 2 funcoes de gatilho novas, provado com gatilhos PROVISORIOS criados DENTRO da txn do teste (nome
-//      trg_aab_t112_tmp, revertidos no ROLLBACK; so na copia local). Isto NAO e a 11.3: o CREATE TRIGGER definitivo (e o teste dos
-//      gatilhos reais, da trava de lock e da ordem alfabetica) fica na Task 11.3.
-//
-// ==== PENDENTE PARA A 11.3 (precisam do gatilho REAL `trg_aab_custo_fechado` vivo; reaproveitar este arquivo) ====
-//  - C2: INSERT/UPDATE/DELETE direto em modelo_etiquetas por authenticated com os gatilhos reais (aqui so com gatilho provisorio).
-//  - C3: aplicar_plan_tecido_grade, plan_tecido_aplicar_ao_modelo(slot,'[]',true), plan_tecido_reescrever_vinculo_oc,
-//        aplicar_produto_ao_modelo, aprovar_servico_mo -> custo_fechado pelas RPCs reais com os gatilhos reais.
-//  - Ensaio de lock do CREATE TRIGGER (pg_locks), idempotencia do 141000 e ordem alfabetica dos gatilhos.
-// ===============================================================================================================
+// Fechamento de custo/preco — Tasks 11.2 + 11.3 (SENSIVEL): trava ESTRUTURAL da composicao. Decisao do dono: modelo A (criterio =
+// auth.uid(), que atravessa RPC DEFINER).
+//  - 11.2 (migration 20261221140000): so FUNCOES (as 2 funcoes de gatilho + 3 funcoes redefinidas). Blocos (a)-(f).
+//  - 11.3 (migration 20261221141000): os 7 GATILHOS trg_aab_custo_fechado, cada um em DO proprio (sem BEGIN/COMMIT externo, para nao
+//    segurar o lock das 7 tabelas ao mesmo tempo). O arquivo NAO tem BEGIN/COMMIT; o harness (mig-txn exige 1 par) recebe o conteudo
+//    embrulhado em BEGIN/COMMIT so no teste (aplicaGatilhos). Blocos (g)-(l): C2/C3/sistema com os gatilhos REAIS, forma do arquivo,
+//    idempotencia/divergencia/pre-condicao, ensaio de lock (pg_locks: so ShareRowExclusive na propria tabela, nada em auth/storage/realtime),
+//    ordem alfabetica dos gatilhos e o _down_drop.
 // Roda so na copia local (DDL na txn). NUNCA \i dentro de BEGIN...ROLLBACK: aplicarArquivo tira o BEGIN/COMMIT do arquivo.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
@@ -26,13 +13,27 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
-import { aplicarArquivo } from "./mig-txn";
+import { aplicarArquivo, aplicarSql } from "./mig-txn";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261221140000_fechamento_trava_composicao.sql";
 const DOWN = "supabase/rollback/20261221140000_fechamento_trava_composicao_down.sql";
+const TRG = "supabase/migrations/20261221141000_fechamento_trava_composicao_gatilhos.sql";
+const TRG_DROP = "supabase/rollback/20261221141000_fechamento_trava_composicao_gatilhos_down_drop.sql";
+const TG_NOME = "trg_aab_custo_fechado";
+const TG_TIPO = 31; // BEFORE (2) + ROW (1) + INSERT (4) + DELETE (8) + UPDATE (16); medido na copia
+// tabela -> funcao do gatilho (+ argumento neutro)
+const GATILHOS: { t: string; f: string; arg?: string }[] = [
+  { t: "modelo_tecidos", f: "fn_custo_fechado_composicao" },
+  { t: "modelo_tecido_oc_links", f: "fn_custo_fechado_composicao" },
+  { t: "modelo_aviamentos", f: "fn_custo_fechado_composicao" },
+  { t: "modelo_etiquetas", f: "fn_custo_fechado_composicao" },
+  { t: "modelo_servico_mo", f: "fn_custo_fechado_composicao" },
+  { t: "modelo_grades", f: "fn_custo_fechado_composicao", arg: "grades_programada" },
+  { t: "modelo_tecido_variantes", f: "fn_custo_fechado_composicao_tecido" },
+];
 
 const SEG = "public.fn_seg_fechamento_direto()";
 const ENF = "public._custo_enfileirar(uuid[],boolean)";
@@ -112,6 +113,8 @@ async function semeiaUsuario(c: Client): Promise<void> {
       "producao_servico_aprovacao",
       "criacao_planejamento:custos",
       "criacao_planejamento:fechar_custo",
+      "criacao_plan_tecido",
+      "criacao_produto_acabado",
     ])
       await c.query(
         `INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1,$2,$3,true,true)
@@ -143,13 +146,13 @@ async function criaExecDefiner(c: Client): Promise<void> {
   await c.query(`GRANT EXECUTE ON FUNCTION public._t112_exec(text) TO authenticated`);
 }
 
-/** Gatilhos PROVISORIOS (so na txn do teste) com as 2 funcoes novas, nas 7 tabelas — mesmo desenho que a 11.3 vai criar de verdade. */
-async function gatilhosProvisorios(c: Client): Promise<void> {
-  const ev = "BEFORE INSERT OR UPDATE OR DELETE";
-  for (const t of ["modelo_tecidos", "modelo_tecido_oc_links", "modelo_aviamentos", "modelo_etiquetas", "modelo_servico_mo"])
-    await c.query(`CREATE TRIGGER trg_aab_t112_tmp ${ev} ON public.${t} FOR EACH ROW EXECUTE FUNCTION public.fn_custo_fechado_composicao()`);
-  await c.query(`CREATE TRIGGER trg_aab_t112_tmp ${ev} ON public.modelo_grades FOR EACH ROW EXECUTE FUNCTION public.fn_custo_fechado_composicao('grades_programada')`);
-  await c.query(`CREATE TRIGGER trg_aab_t112_tmp ${ev} ON public.modelo_tecido_variantes FOR EACH ROW EXECUTE FUNCTION public.fn_custo_fechado_composicao_tecido()`);
+/** Aplica a 141000 REAL DENTRO da txn do teste (idempotente: se a copia ja tem os gatilhos, nao faz nada). O arquivo nao tem BEGIN/COMMIT
+ *  (cada tabela e um DO proprio), entao o embrulhamos so para o harness, que exige exatamente 1 par. */
+async function aplicaGatilhos(c: Client, rel: string = TRG): Promise<void> {
+  await aplicarSql(c, `BEGIN;\n${readFileSync(ROOT + rel, "utf8")}\nCOMMIT;`, rel);
+}
+async function gatilhos(c: Client): Promise<void> {
+  await aplicaGatilhos(c);
 }
 
 async function cardNovo(c: Client, nome = "T112 card"): Promise<string> {
@@ -361,8 +364,8 @@ type Fix = { col: string; art: string; v1: string; emp: string; m1: string; m2: 
 async function ligarModulos(c: Client) {
   await semJwt(c, async () => {
     await c.query(
-      `insert into tenant_config (tenant_id, modules) values ($1, '{"criacao":true,"otb":true}'::jsonb)
-       on conflict (tenant_id) do update set modules = tenant_config.modules || '{"criacao":true,"otb":true}'::jsonb`,
+      `insert into tenant_config (tenant_id, modules) values ($1, '{"criacao":true,"otb":true,"produto_acabado":true}'::jsonb)
+       on conflict (tenant_id) do update set modules = tenant_config.modules || '{"criacao":true,"otb":true,"produto_acabado":true}'::jsonb`,
       [T],
     );
   });
@@ -426,14 +429,14 @@ describe.skipIf(!RODA)("fechamento 11.2 — (d) _plan_tecido_fazer_pedido_core: 
     });
   });
 
-  it("com o gatilho (provisorio) vivo o pedido AINDA nao aborta (e vincular direto no card fechado e que daria custo_fechado)", async () => {
+  it("com o gatilho REAL vivo o pedido AINDA nao aborta (e vincular direto no card fechado e que daria custo_fechado)", async () => {
     await withTx(async (c) => {
       await aplica(c);
       await comoUsuario(c);
       await ligarModulos(c);
       const f = await fixturePedido(c);
       if (!f) return;
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       await fechaCusto(c, f.m1);
       const oc = await fazerPedido(c, f); // nao lanca: M1 e pulado no cursor
       expect(await nLinks(c, f.m1)).toBe(0);
@@ -532,7 +535,7 @@ describe.skipIf(!RODA)("fechamento 11.2 — (f) mapa de escritores das 7 tabelas
   });
 });
 
-describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de gatilho (gatilhos PROVISORIOS na txn; os reais sao da 11.3)", () => {
+describe.skipIf(!RODA)("fechamento 11.3 — (g) gatilhos REAIS (141000) aplicados na txn do teste: C2/C3/sistema", () => {
   it("(C2) modelo_etiquetas por authenticated direto: I/U/D em card FECHADO = custo_fechado; card aberto passa", async () => {
     await withTx(async (c) => {
       await aplica(c);
@@ -541,7 +544,7 @@ describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de g
       const sf = await semeia(c, fechado);
       const sa = await semeia(c, aberto);
       await fechaCusto(c, fechado);
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       expect(erro(await chama(c, U, `INSERT INTO public.modelo_etiquetas (modelo_id, numero, consumo) VALUES ($1,2,1)`, [fechado])).msg).toBe("custo_fechado");
       expect(erro(await chama(c, U, `UPDATE public.modelo_etiquetas SET consumo=9 WHERE id=$1`, [sf.etiqueta])).msg).toBe("custo_fechado");
       expect(erro(await chama(c, U, `DELETE FROM public.modelo_etiquetas WHERE id=$1`, [sf.etiqueta])).msg).toBe("custo_fechado");
@@ -560,7 +563,7 @@ describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de g
       const sf = await semeia(c, fechado);
       const sa = await semeia(c, aberto);
       await fechaCusto(c, fechado);
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       const casos = (s: Sem, m: string): string[] => [
         `INSERT INTO public.modelo_tecidos (modelo_id, numero, tipo) VALUES ('${m}',2,'tecido')`,
         `UPDATE public.modelo_tecidos SET consumo=7 WHERE id='${s.tecido}'`,
@@ -606,7 +609,7 @@ describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de g
       const fechado = await cardNovo(c);
       const aberto = await cardNovo(c);
       await fechaCusto(c, fechado);
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       const ins = (m: string) =>
         `INSERT INTO public.modelo_tecido_oc_links (tenant_id, modelo_id, tipo, numero, ordem, variante_tecido_id, oc_tecido_item_id) VALUES ('${T}','${m}','tecido',1,1,'${av.v1}','${item}')`;
       const [qf, pf] = via(ins(fechado));
@@ -624,7 +627,7 @@ describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de g
       const fechado = await cardNovo(c);
       const sf = await semeia(c, fechado);
       await fechaCusto(c, fechado);
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       const [q1, p1] = via(`UPDATE public.modelo_grades SET grades_programada='{"M":3}'::jsonb WHERE id='${sf.grade}'`);
       sucesso(await chama(c, U, q1, p1));
       const [q2, p2] = via(`UPDATE public.modelo_grades SET grades_programada='{"M":3}'::jsonb, grade_total=11 WHERE id='${sf.grade}'`);
@@ -641,7 +644,7 @@ describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de g
       const sa = await semeia(c, aberto);
       const sf = await semeia(c, fechado);
       await fechaCusto(c, fechado);
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       const [q1, p1] = via(`UPDATE public.modelo_aviamentos SET modelo_id='${fechado}' WHERE id='${sa.aviamento}'`);
       expect(erro(await chama(c, U, q1, p1)).msg).toBe("custo_fechado");
       const [q2, p2] = via(`UPDATE public.modelo_aviamentos SET modelo_id='${aberto}' WHERE id='${sf.aviamento}'`);
@@ -656,7 +659,7 @@ describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de g
       const fechado = await cardNovo(c);
       const sf = await semeia(c, fechado);
       await fechaCusto(c, fechado);
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       // sem JWT (migration/psql/cron): passa
       await semJwt(c, async () => {
         await c.query(`UPDATE public.modelo_aviamentos SET consumo=5 WHERE id=$1`, [sf.aviamento]);
@@ -683,16 +686,318 @@ describe.skipIf(!RODA)("fechamento 11.2 — (g) comportamento das 2 funcoes de g
       const fechado = await cardNovo(c);
       const sf = await semeia(c, fechado);
       await fechaCusto(c, fechado);
-      await gatilhosProvisorios(c);
+      await gatilhos(c);
       // recompute de sistema COM JWT do usuario (como o gatilho adiado do COMMIT): GUC ligada por dentro, nao barra
       await comoUsuario(c, U);
+      const antes = Number((await um<{ v: string }>(c, `SELECT custo_previsto v FROM public.modelo_tecidos WHERE id=$1`, [sf.tecido])).v);
+      expect(antes).toBe(999);
       await c.query(`SELECT public._custo_recalcular_modelos($1, ARRAY[$2]::uuid[])`, [T, fechado]);
+      // o recompute de SISTEMA atravessou o gatilho REAL (card fechado + JWT de usuario) e MUDOU o custo_previsto da linha
+      const depois = Number((await um<{ v: string }>(c, `SELECT custo_previsto v FROM public.modelo_tecidos WHERE id=$1`, [sf.tecido])).v);
+      expect(depois).not.toBe(999);
       expect((await um<{ guc: string | null }>(c, `SELECT current_setting('app.custo_sistema', true) guc`)).guc ?? "").not.toBe("on"); // restaurou
       // wipe: replica => gatilho nao dispara, mesmo com JWT e card fechado
       await c.query(`SET LOCAL session_replication_role = replica`);
       await c.query(`DELETE FROM public.modelo_servico_mo WHERE id=$1`, [sf.mo]);
       await c.query(`RESET session_replication_role`);
       expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM public.modelo_servico_mo WHERE id=$1`, [sf.mo])).n).toBe(0);
+    });
+  });
+});
+
+// ===================================================================================================================
+// Task 11.3 — os 7 gatilhos REAIS (migration 20261221141000), sem nenhum gatilho provisorio.
+// ===================================================================================================================
+
+/** Slot do Plan. Tecido apontando para o card (colecao > plan > sub > linha > slot), semeado como postgres. */
+async function slotDoCard(c: Client, modelo: string): Promise<string> {
+  return semJwt(c, async () => {
+    const col = (await um<{ id: string }>(c, `insert into colecoes (tenant_id, nome) values ($1, $2) returning id`, [T, `T113 col ${modelo}`])).id;
+    const plan = (await um<{ id: string }>(c, `insert into plan_tecido (tenant_id, colecao_id) values ($1, $2) returning id`, [T, col])).id;
+    const sub = (await um<{ id: string }>(c, `insert into plan_tecido_subcolecoes (tenant_id, plan_id, ordem) values ($1, $2, 1) returning id`, [T, plan])).id;
+    const lin = (await um<{ id: string }>(c, `insert into plan_tecido_linhas (tenant_id, sub_id, ordem) values ($1, $2, 1) returning id`, [T, sub])).id;
+    return (await um<{ id: string }>(c, `insert into plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome, modelo_id) values ($1, $2, 0, 'T113 slot', $3) returning id`, [T, lin, modelo])).id;
+  });
+}
+
+describe.skipIf(!RODA)("fechamento 11.3 — (h) C3 pelas RPCs DEFINER REAIS de usuario, com os gatilhos reais", () => {
+  it("aplicar_plan_tecido_grade / plan_tecido_aplicar_ao_modelo(slot,'[]',true) / aplicar_produto_ao_modelo / aprovar_servico_mo em card FECHADO = custo_fechado; ABERTO passa", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await comoUsuario(c);
+      await ligarModulos(c);
+      const fechado = await cardNovo(c, "T113 fechado");
+      const aberto = await cardNovo(c, "T113 aberto");
+      const sf = await semeia(c, fechado);
+      const sa = await semeia(c, aberto);
+      const slotF = await slotDoCard(c, fechado);
+      const slotA = await slotDoCard(c, aberto);
+      const [paF, paA] = await semJwt(c, async () => {
+        const mk = async (m: string, n: string) =>
+          (await um<{ id: string }>(c, `INSERT INTO public.produtos_acabados (tenant_id, modelo_id, nome) VALUES ($1,$2,$3) RETURNING id`, [T, m, n])).id;
+        return [await mk(fechado, "PA T113 f"), await mk(aberto, "PA T113 a")];
+      });
+      await fechaCusto(c, fechado);
+      await gatilhos(c);
+
+      const rpcs = (slot: string, pa: string, modelo: string, s: Sem): [string, unknown[]][] => [
+        [`SELECT public.aplicar_plan_tecido_grade($1::uuid, '[]'::jsonb)`, [slot]],
+        [`SELECT public.plan_tecido_aplicar_ao_modelo($1::uuid, '[]'::jsonb, true)`, [slot]],
+        [`SELECT public.aplicar_produto_ao_modelo($1::uuid)`, [pa]],
+        [`SELECT public.aprovar_servico_mo($1::uuid, $2::uuid, true, null)`, [modelo, s.mo]],
+      ];
+      for (const [q, p] of rpcs(slotF, paF, fechado, sf)) {
+        const e = erro(await chama(c, U, q, p));
+        expect([e.code, e.msg], q).toEqual(CF);
+      }
+      for (const [q, p] of rpcs(slotA, paA, aberto, sa)) {
+        const r = await chama(c, U, q, p);
+        if (!r.ok) throw new Error(`card aberto deveria passar (${q}): ${r.code} ${r.msg}`);
+      }
+    });
+  });
+
+  it("plan_tecido_reescrever_vinculo_oc (apaga os vinculos de OC) em card FECHADO = custo_fechado; ABERTO passa", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await comoUsuario(c);
+      await ligarModulos(c);
+      const av = await um<{ art: string; v1: string } | undefined>(
+        c, `select a.id art, (array_agg(v.id order by v.id))[1] v1 from artigos a join variantes_tecido v on v.artigo_id=a.id where a.tenant_id=$1 group by a.id limit 1`, [T],
+      );
+      if (!av) return;
+      const item = await semJwt(c, async () => {
+        const oc = (await um<{ id: string }>(c, `insert into ocs_tecido (tenant_id, numero_pedido, status) values ($1,'T113-OC','encomendado') returning id`, [T])).id;
+        return (await um<{ id: string }>(c, `insert into ocs_tecido_itens (oc_tecido_id, artigo_id, artigo_numero, variante_tecido_id, quantidade_pedida) values ($1,$2,1,$3,10) returning id`, [oc, av.art, av.v1])).id;
+      });
+      const fechado = await cardNovo(c, "T113 vinc f");
+      const aberto = await cardNovo(c, "T113 vinc a");
+      await semJwt(c, async () => {
+        for (const m of [fechado, aberto])
+          await c.query(
+            `INSERT INTO public.modelo_tecido_oc_links (tenant_id, modelo_id, tipo, numero, ordem, variante_tecido_id, oc_tecido_item_id) VALUES ($1,$2,'tecido',1,1,$3,$4)`,
+            [T, m, av.v1, item],
+          );
+      });
+      await fechaCusto(c, fechado);
+      await gatilhos(c);
+      const e = erro(await chama(c, U, `SELECT public.plan_tecido_reescrever_vinculo_oc($1::uuid, ARRAY[]::uuid[])`, [fechado]));
+      expect([e.code, e.msg]).toEqual(CF);
+      sucesso(await chama(c, U, `SELECT public.plan_tecido_reescrever_vinculo_oc($1::uuid, ARRAY[]::uuid[])`, [aberto]));
+    });
+  });
+
+  it("fechar_custo / reabrir_custo (RPCs de usuario) seguem passando com os gatilhos reais; o cabecalho (nome) de card fechado passa", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await gatilhos(c);
+      const id = await cardNovo(c, "T113 fechar");
+      await semeia(c, id);
+      sucesso(await chama(c, U, `SELECT public.fechar_custo($1::uuid)`, [id]));
+      await fechaCusto(c, id);
+      sucesso(await chama(c, U, `UPDATE public.modelos SET nome='T113 so nome' WHERE id=$1`, [id]));
+      sucesso(await chama(c, U, `SELECT public.reabrir_custo($1::uuid)`, [id]));
+    });
+  });
+});
+
+describe.skipIf(!RODA)("fechamento 11.3 — (i) forma dos arquivos 141000 e do _down_drop", () => {
+  const sql = readFileSync(ROOT + TRG, "utf8");
+  const down = readFileSync(ROOT + TRG_DROP, "utf8");
+  const nu = (x: string) => x.replace(/--[^\n]*/g, "");
+
+  it("141000: sem BEGIN/COMMIT externo, 7 CREATE TRIGGER (cada um em DO proprio), nenhum DROP TRIGGER/FUNCTION, RAISE ASCII, lock_timeout+3 tentativas", () => {
+    const limpo = nu(sql);
+    expect(sql).not.toMatch(/^[ \t]*(BEGIN|COMMIT)[ \t]*;[ \t]*$/im);
+    expect(limpo).not.toMatch(/\bDROP\s+(TRIGGER|FUNCTION)\b/i);
+    expect(limpo).not.toMatch(/\bDISABLE\s+TRIGGER\b/i);
+    expect((limpo.match(/\bCREATE\s+TRIGGER\b/gi) ?? []).length).toBe(7);
+    expect((limpo.match(/^DO \$/gm) ?? []).length).toBe(8); // 1 pre-condicao + 7 gatilhos
+    const doBlocks = limpo.split(/^DO \$/m).slice(1);
+    for (const b of doBlocks.slice(1)) {
+      expect((b.match(/\bCREATE\s+TRIGGER\b/gi) ?? []).length, b.slice(0, 40)).toBe(1); // 1 CREATE por DO
+      expect(b).toMatch(/set_config\('lock_timeout', '1500ms', true\)/);
+      expect(b).toMatch(/v_tent >= 3/);
+      expect(b).toMatch(/pg_sleep\(1\)/);
+      expect(b).toMatch(/tgenabled = 'O'/);
+      expect(b).toMatch(/tgtype = 31/);
+      expect(b).toMatch(/BEFORE INSERT OR UPDATE OR DELETE/);
+      expect(b).toMatch(/FOR EACH ROW/);
+    }
+    for (const l of sql.split("\n").filter((x) => /RAISE/.test(x))) expect(l, l).toMatch(/^[\x20-\x7e]*$/);
+    // cada tabela/funcao/argumento do plano
+    for (const g of GATILHOS) {
+      const re = new RegExp(`ON public\\.${g.t}\\s+FOR EACH ROW EXECUTE FUNCTION public\\.${g.f}\\(${g.arg ? `'${g.arg}'` : ""}\\)`);
+      expect(limpo, g.t).toMatch(re);
+    }
+  });
+
+  it("_down_drop: so DROP TRIGGER (7, cada um em DO proprio, lock_timeout+3 tentativas, guard em pg_trigger), sem BEGIN/COMMIT, nao dropa funcao", () => {
+    const limpo = nu(down);
+    expect(down).not.toMatch(/^[ \t]*(BEGIN|COMMIT)[ \t]*;[ \t]*$/im);
+    expect((limpo.match(/\bDROP\s+TRIGGER\b/gi) ?? []).length).toBe(7);
+    expect(limpo).not.toMatch(/\bDROP\s+FUNCTION\b/i);
+    expect((limpo.match(/^DO \$/gm) ?? []).length).toBe(7);
+    for (const g of GATILHOS) expect(limpo).toMatch(new RegExp(`DROP TRIGGER trg_aab_custo_fechado ON public\\.${g.t};`));
+    for (const b of limpo.split(/^DO \$/m).slice(1)) {
+      expect(b).toMatch(/IF NOT EXISTS \(SELECT 1 FROM pg_trigger/);
+      expect(b).toMatch(/set_config\('lock_timeout', '1500ms', true\)/);
+      expect(b).toMatch(/v_tent >= 3/);
+    }
+    for (const l of down.split("\n").filter((x) => /RAISE/.test(x))) expect(l, l).toMatch(/^[\x20-\x7e]*$/);
+  });
+});
+
+async function triggersCusto(c: Client): Promise<{ t: string; tgtype: number; en: string; fn: string; nargs: number; args: string }[]> {
+  return (
+    await c.query(
+      `SELECT cl.relname t, tg.tgtype::int tgtype, tg.tgenabled en, p.proname fn, tg.tgnargs::int nargs, replace(encode(tg.tgargs, 'escape'), '\\000', '') args
+         FROM pg_trigger tg JOIN pg_class cl ON cl.oid = tg.tgrelid JOIN pg_proc p ON p.oid = tg.tgfoid
+        WHERE tg.tgname = $1 AND NOT tg.tgisinternal ORDER BY cl.relname`,
+      [TG_NOME],
+    )
+  ).rows;
+}
+
+describe.skipIf(!RODA)("fechamento 11.3 — (j) 141000: cria os 7, idempotente, guard definition-aware, pre-condicao da 140000", () => {
+  it("cria exatamente os 7 gatilhos (tgtype 31, ativos, funcao e argumento certos) e reaplicar nao muda nada", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await aplicaGatilhos(c);
+      const esperado = GATILHOS.map((g) => ({ t: g.t, tgtype: TG_TIPO, en: "O", fn: g.f, nargs: g.arg ? 1 : 0, args: g.arg ?? "" })).sort((a, b) => a.t.localeCompare(b.t));
+      expect(await triggersCusto(c)).toEqual(esperado);
+      const oids = async () => (await c.query(`SELECT oid::int o FROM pg_trigger WHERE tgname=$1 AND NOT tgisinternal ORDER BY oid`, [TG_NOME])).rows.map((r) => r.o);
+      const antes = await oids();
+      await aplicaGatilhos(c); // 2a vez: nada a fazer (mesmos OIDs = nao recriou)
+      expect(await oids()).toEqual(antes);
+      expect(await triggersCusto(c)).toEqual(esperado);
+    });
+  });
+
+  it("gatilho existente DIVERGENTE (desabilitado) = RAISE ruidoso P0001 (nao pula calado, nao recria)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await aplicaGatilhos(c);
+      await c.query(`ALTER TABLE public.modelo_etiquetas DISABLE TRIGGER ${TG_NOME}`);
+      await expect(aplicaGatilhos(c)).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/modelo_etiquetas existe divergente/) });
+      const t = (await triggersCusto(c)).find((x) => x.t === "modelo_etiquetas")!;
+      expect(t.en).toBe("D"); // continua como estava: a migration nao mexeu
+    });
+  });
+
+  it("gatilho existente com FUNCAO errada = RAISE ruidoso (modelo_grades sem o argumento neutro)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await aplicaGatilhos(c);
+      // troca o gatilho de modelo_grades por um SEM o argumento neutro (so DDL local de teste, revertido)
+      await c.query(`DROP TRIGGER ${TG_NOME} ON public.modelo_grades`);
+      await c.query(`CREATE TRIGGER ${TG_NOME} BEFORE INSERT OR UPDATE OR DELETE ON public.modelo_grades FOR EACH ROW EXECUTE FUNCTION public.fn_custo_fechado_composicao()`);
+      await expect(aplicaGatilhos(c)).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/modelo_grades existe divergente/) });
+    });
+  });
+
+  it("pre-condicao: 140000 ausente (funcao inexistente) ou DESFEITA (funcao neutra) = recusa clara, nenhum gatilho criado", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      // neutra (o _down da 140000 rodou): nao cita mais o helper
+      await aplicarArquivo(c, DOWN);
+      await expect(aplicaGatilhos(c)).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/neutralizada/) });
+      // inexistente (renomeada)
+      await aplicarArquivo(c, MIG);
+      await c.query(`ALTER FUNCTION public.fn_custo_fechado_composicao_tecido() RENAME TO fn_custo_fechado_composicao_tecido_x`);
+      await expect(aplicaGatilhos(c)).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/nao existe/) });
+    });
+  });
+});
+
+describe.skipIf(!RODA)("fechamento 11.3 — (k) ensaio de lock e ordem alfabetica dos gatilhos", () => {
+  const locksRelacao = async (c: Client): Promise<string[]> =>
+    (
+      await c.query(
+        `SELECT n.nspname || '.' || cl.relname || '|' || l.mode k
+           FROM pg_locks l JOIN pg_class cl ON cl.oid = l.relation JOIN pg_namespace n ON n.oid = cl.relnamespace
+          WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND cl.relkind IN ('r','p') AND l.granted ORDER BY 1`,
+      )
+    ).rows.map((r) => r.k);
+
+  it("1 CREATE TRIGGER (e a 141000 inteira) pega SO ShareRowExclusive na PROPRIA tabela; nada em auth/storage/realtime (diferenca de pg_locks)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const existentes = new Set((await triggersCusto(c)).map((x) => x.t));
+      const antes = new Set(await locksRelacao(c));
+      await aplicaGatilhos(c);
+      const novas = (await locksRelacao(c)).filter((k) => !antes.has(k));
+      // nenhuma trava nova em auth/storage/realtime (de qualquer modo)
+      expect(novas.filter((k) => /^(auth|storage|realtime)\./.test(k)), "auth/storage/realtime").toEqual([]);
+      // nenhuma trava nova fora das 7 tabelas, e so ShareRowExclusive
+      const tabs = new Set(GATILHOS.map((g) => `public.${g.t}`));
+      for (const k of novas) {
+        const [rel, modo] = k.split("|");
+        if (!tabs.has(rel)) continue; // (AccessShare de leitura de catalogo/outras e inofensivo; fora do alvo)
+        expect(modo, k).toBe("ShareRowExclusiveLock");
+      }
+      const strongFora = novas.filter((k) => !tabs.has(k.split("|")[0]) && /(ShareRowExclusive|Exclusive|Share)Lock$/.test(k.split("|")[1]) && !k.endsWith("|AccessShareLock"));
+      expect(strongFora, "trava forte fora das 7 tabelas").toEqual([]);
+      // o que foi criado agora (copia limpa) tem exatamente 1 ShareRowExclusive por tabela nova
+      for (const g of GATILHOS.filter((x) => !existentes.has(x.t))) expect(novas, g.t).toContain(`public.${g.t}|ShareRowExclusiveLock`);
+    });
+  });
+
+  it("ordem de disparo (nome, collation C): trg_aab_custo_fechado vem depois de set_tenant_id_trg/trg_aaa_seg_pagina e antes de trg_colab_bump/trg_enforce_*", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await aplicaGatilhos(c);
+      const antes = (t: string) => c.query(
+        `SELECT tgname FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal AND (tgtype & 1) = 1 AND (tgtype & 2) = 2 ORDER BY tgname COLLATE "C"`,
+        [`public.${t}`],
+      ).then((r) => r.rows.map((x: { tgname: string }) => x.tgname));
+      for (const g of GATILHOS) {
+        const nomes = await antes(g.t);
+        const i = nomes.indexOf(TG_NOME);
+        expect(i, `${g.t}: ${nomes}`).toBeGreaterThanOrEqual(0);
+        // antes dele so gatilhos de preparacao (tenant/trava de pagina/updated_at/tenant do link): nenhum de negocio
+        for (const n of nomes.slice(0, i)) expect(n, `${g.t}: ${nomes}`).toMatch(/^(set_tenant_id_trg|trg_aaa_.*|mtocl_.*)$/);
+        for (const n of nomes.slice(i + 1)) expect(n > TG_NOME, `${g.t}: ${n}`).toBe(true);
+      }
+      const etq = await antes("modelo_etiquetas");
+      expect(etq.indexOf("trg_aaa_seg_pagina")).toBeGreaterThanOrEqual(0);
+      expect(etq.indexOf("trg_aaa_seg_pagina")).toBeLessThan(etq.indexOf(TG_NOME));
+      expect(etq.indexOf("set_tenant_id_trg")).toBeLessThan(etq.indexOf(TG_NOME));
+      const mo = await antes("modelo_servico_mo");
+      expect(mo.indexOf("set_tenant_id_trg")).toBeLessThan(mo.indexOf(TG_NOME));
+      const enf = mo.filter((n) => n.startsWith("trg_enforce_"));
+      expect(enf.length).toBeGreaterThan(0);
+      for (const n of enf) expect(mo.indexOf(n), n).toBeGreaterThan(mo.indexOf(TG_NOME));
+    });
+  });
+});
+
+describe.skipIf(!RODA)("fechamento 11.3 — (l) _down_drop: derruba os 7 gatilhos, idempotente, nao dropa as funcoes; a 141000 reaplica", () => {
+  it("ida -> _down_drop -> (0 gatilhos, funcoes intactas) -> _down_drop de novo (no-op) -> ida de novo (7)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await aplicaGatilhos(c);
+      expect((await triggersCusto(c)).length).toBe(7);
+      await aplicaGatilhos(c, TRG_DROP);
+      expect(await triggersCusto(c)).toEqual([]);
+      for (const f of [C1, C2]) expect(await md5De(c, f), f).toBe(NOVAS[f]); // funcoes ficam (o neutralizar e do _down da 140000)
+      await aplicaGatilhos(c, TRG_DROP); // idempotente (guard em pg_trigger: sem gatilho nao toma trava)
+      expect(await triggersCusto(c)).toEqual([]);
+      await aplicaGatilhos(c);
+      expect((await triggersCusto(c)).length).toBe(7);
+    });
+  });
+
+  it("com os gatilhos removidos a escrita direta de usuario em card fechado volta a passar (prova que o gatilho e quem barra)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const fechado = await cardNovo(c);
+      const sf = await semeia(c, fechado);
+      await fechaCusto(c, fechado);
+      await aplicaGatilhos(c);
+      expect(erro(await chama(c, U, `UPDATE public.modelo_etiquetas SET consumo=9 WHERE id=$1`, [sf.etiqueta])).msg).toBe("custo_fechado");
+      await aplicaGatilhos(c, TRG_DROP);
+      sucesso(await chama(c, U, `UPDATE public.modelo_etiquetas SET consumo=9 WHERE id=$1`, [sf.etiqueta]));
     });
   });
 });
