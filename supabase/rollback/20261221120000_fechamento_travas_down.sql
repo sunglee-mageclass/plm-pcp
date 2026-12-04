@@ -8,6 +8,41 @@
 
 BEGIN;
 
+-- [Task 11.8 / Minor 1] GUARDA DE ENTRADA por md5 (LIFO): as 9 funcoes que este _down mexe tem de estar no md5 de DEPOIS da 120000 PURA
+-- (nenhuma migration posterior por cima) ou ja no de ANTES (rodada repetida = no-op idempotente). A 140000 redefine fn_seg_fechamento_direto
+-- e _custo_enfileirar: se o _down da 140000 nao rodou, este _down devolveria corpos velhos POR CIMA dos novos (e a trava de composicao
+-- ficaria inconsistente) -> RECUSA. As 7 demais nao sao tocadas por nenhuma migration posterior a 120000 (md5 fixo).
+-- antes = md5 completo (gate, enfileirar, salvar_card) ou os 8 primeiros caracteres (as demais); neutra = fn_seg ja RETURN NEW.
+DO $guard$
+DECLARE
+  k text;
+  got text;
+  dep text;
+  ant text;
+BEGIN
+  FOR k, dep, ant IN
+    SELECT * FROM (VALUES
+      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)',        '649b9b59d0c4f0bc89a88fee7d24d225', 'e1851aa7'),
+      ('public._salvar_modelo_servico_mo_core(uuid,jsonb)',                      'c000848842259c7a41686090d996ac0f', '6b82c092'),
+      ('public._salvar_etiquetas_modelo_core(uuid,jsonb)',                       '9d4b01b372c560a4215c0fbb7eeea45a', 'fb3f97a1'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '3e951fce3bc22bd0e3b5fdb437f39a27', '151880aa'),
+      ('public._enviar_modelo_para_cad_core(uuid,text,text)',                    '2e7de0563ba5bc06882a35aba71f8ef9', '0b14d30b'),
+      ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'ca8207f3b83af07fe520bd3530ed8b15', 'd3df4b2f'),
+      ('public.fn_modelo_preco_venda_gate()',                                    '069074fea7b4f69dfe7d31192dfe1e01', '6fc5d495'),
+      ('public._custo_enfileirar(uuid[],boolean)',                               'fea7a6e0fec2690c2c48e9fe06f1bab9', '337bd24d'),
+      ('public.fn_seg_fechamento_direto()',                                      '8e102958ebfb5969585b94e044c04d8b', NULL)
+    ) v(k, dep, ant)
+  LOOP
+    got := md5(pg_get_functiondef(k::regprocedure));
+    IF got = dep THEN CONTINUE; END IF;                                   -- DEPOIS da 120000 pura
+    IF ant IS NOT NULL AND left(got, 8) = ant THEN CONTINUE; END IF;      -- ja no corpo de ANTES (rodada repetida)
+    IF ant IS NULL AND pg_get_functiondef(k::regprocedure) !~ 'custo_fechado_em|preco_varejo_fechado_em|preco_atacado_fechado_em' THEN
+      CONTINUE;                                                           -- fn_seg ja NEUTRA (rodada repetida)
+    END IF;
+    RAISE EXCEPTION '_down 120000: md5 do vivo divergente para % (vivo %) - rode o _down da 140000 antes (LIFO)', k, got USING ERRCODE = 'P0001';
+  END LOOP;
+END $guard$;
+
 -- [I1] NEUTRALIZA o gatilho novo (fica inerte, sem trava): a funcao passa a RETURN NEW incondicional. O gatilho
 -- trg_aab_seg_fechamento e o helper _custo_fechado_barra PERMANECEM (DROP = _down_drop separado). NUNCA dropa aqui.
 -- ⚠️ Rode o _down da 140000 ANTES deste (LIFO): la a fn_seg_fechamento_direto ganhou o ramo custos_adicionais/origem.

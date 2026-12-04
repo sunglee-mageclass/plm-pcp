@@ -654,17 +654,22 @@ describe.skipIf(!RODA)("fechamento 11.5 — (g) ida/_down/ida, idempotencia, gua
     });
   });
 
-  it("_down_drop: derruba os 3 gatilhos, idempotente, nao dropa as funcoes; a 161000 reaplica", async () => {
+  it("_down_drop: derruba os 3 gatilhos E (11.8 / Minor 5) as 2 funcoes de gatilho, idempotente; 160000+161000 reaplicam", async () => {
     await withTx(async (c) => {
       await aplica(c);
       expect((await trg(c)).length).toBe(3);
       await aplicaArq(c, TRG_DROP);
       expect(await trg(c)).toEqual([]);
-      for (const f of [FPP, FPA]) expect(await md5De(c, f), f).toBe(NOVAS[f]);
-      await aplicaArq(c, TRG_DROP); // idempotente: sem gatilho nao toma trava
+      // 11.8 / Minor 5: depois dos gatilhos, as 2 funcoes de gatilho tambem saem (nada mais as cita)
+      for (const f of [FPP, FPA]) expect(await md5Safe(c, f), f).toBeNull();
+      await aplicaArq(c, TRG_DROP); // idempotente: sem gatilho nem funcao nao toma trava
       expect(await trg(c)).toEqual([]);
+      // reaplicar: a 161000 so cria gatilho (as funcoes sao da 160000) -> volta a 160000 (o _down tolera a ausencia) e reaplica as 2
+      await aplicarArquivo(c, DOWN);
+      await aplicarArquivo(c, MIG);
       await aplicaArq(c, TRG);
       expect((await trg(c)).length).toBe(3);
+      for (const f of [FPP, FPA]) expect(await md5De(c, f), f).toBe(NOVAS[f]);
     });
   });
 });

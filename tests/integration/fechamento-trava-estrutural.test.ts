@@ -680,7 +680,7 @@ describe.skipIf(!RODA)("fechamento 11.3 — (g) gatilhos REAIS (141000) aplicado
     });
   });
 
-  it("wipe com session_replication_role=replica nao dispara o gatilho; _custo_recalcular_modelos com JWT passa e recalcula o card fechado", async () => {
+  it("wipe com session_replication_role=replica nao dispara o gatilho; _custo_recalcular_modelos (11.8 / Minor 2) NAO recalcula card de custo FECHADO nem pela fila", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const fechado = await cardNovo(c);
@@ -692,9 +692,10 @@ describe.skipIf(!RODA)("fechamento 11.3 — (g) gatilhos REAIS (141000) aplicado
       const antes = Number((await um<{ v: string }>(c, `SELECT custo_previsto v FROM public.modelo_tecidos WHERE id=$1`, [sf.tecido])).v);
       expect(antes).toBe(999);
       await c.query(`SELECT public._custo_recalcular_modelos($1, ARRAY[$2]::uuid[])`, [T, fechado]);
-      // o recompute de SISTEMA atravessou o gatilho REAL (card fechado + JWT de usuario) e MUDOU o custo_previsto da linha
+      // [11.8 / Minor 2] o recompute (inclusive o da fila, TOCTOU: o card fechou depois de enfileirado) agora FILTRA custo_fechado_em IS NULL:
+      // card FECHADO nao e recalculado — o custo_previsto da linha continua 999 e nenhuma GUC foi ligada.
       const depois = Number((await um<{ v: string }>(c, `SELECT custo_previsto v FROM public.modelo_tecidos WHERE id=$1`, [sf.tecido])).v);
-      expect(depois).not.toBe(999);
+      expect(depois).toBe(999);
       expect((await um<{ guc: string | null }>(c, `SELECT current_setting('app.custo_sistema', true) guc`)).guc ?? "").not.toBe("on"); // restaurou
       // wipe: replica => gatilho nao dispara, mesmo com JWT e card fechado
       await c.query(`SET LOCAL session_replication_role = replica`);
@@ -832,14 +833,16 @@ describe.skipIf(!RODA)("fechamento 11.3 — (i) forma dos arquivos 141000 e do _
     }
   });
 
-  it("_down_drop: so DROP TRIGGER (7, cada um em DO proprio, lock_timeout+3 tentativas, guard em pg_trigger), sem BEGIN/COMMIT, nao dropa funcao", () => {
+  it("_down_drop: 7 DROP TRIGGER (cada um em DO proprio, lock_timeout+3 tentativas, guard em pg_trigger) + [11.8 / Minor 5] 1 DO final que dropa as 2 funcoes de gatilho; sem BEGIN/COMMIT", () => {
     const limpo = nu(down);
     expect(down).not.toMatch(/^[ \t]*(BEGIN|COMMIT)[ \t]*;[ \t]*$/im);
     expect((limpo.match(/\bDROP\s+TRIGGER\b/gi) ?? []).length).toBe(7);
-    expect(limpo).not.toMatch(/\bDROP\s+FUNCTION\b/i);
-    expect((limpo.match(/^DO \$/gm) ?? []).length).toBe(7);
+    // so o DO final dropa funcao (EXECUTE format, DROP FUNCTION IF EXISTS), e so as 2 funcoes de gatilho da composicao
+    expect((limpo.match(/\bDROP\s+FUNCTION\b/gi) ?? []).length).toBe(1);
+    expect(limpo).toMatch(/DO \$drop_funcoes\$[\s\S]*fn_custo_fechado_composicao_tecido[\s\S]*DROP FUNCTION IF EXISTS/);
+    expect((limpo.match(/^DO \$/gm) ?? []).length).toBe(8);
     for (const g of GATILHOS) expect(limpo).toMatch(new RegExp(`DROP TRIGGER trg_aab_custo_fechado ON public\\.${g.t};`));
-    for (const b of limpo.split(/^DO \$/m).slice(1)) {
+    for (const b of limpo.split(/^DO \$/m).slice(1, 8)) {
       expect(b).toMatch(/IF NOT EXISTS \(SELECT 1 FROM pg_trigger/);
       expect(b).toMatch(/set_config\('lock_timeout', '1500ms', true\)/);
       expect(b).toMatch(/v_tent >= 3/);
