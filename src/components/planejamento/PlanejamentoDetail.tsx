@@ -1765,7 +1765,12 @@ function PlanejamentoDetailConteudo({
   // (payload :1878-1945). A trava pós-Explosão (`devBloqueado`) sozinha era contornável por quem só
   // edita o DEV com o card já pós-Explosão (fix 2, item 7: o comentário original dizia "Planejamento"
   // por engano) — agora exige `perm.compartilhadoBloqueado` (livre se qualquer um dos 2 Sheets deixava editar).
-  // Custo fechado trava a M.O. (valores, adicionar/remover e aprovar/reprovar — a M.O. forma o custo): `ReadOnlyScope` + fieldset.
+  // Custo fechado trava a M.O. (valores, adicionar/remover o TIPO de serviço, fornecedor e aprovar/reprovar — a M.O. forma o custo).
+  // ⚠️ O `fieldset disabled` NÃO desabilita os Radix <Select> (tipo a adicionar, fornecedor) — eles renderizam em portal e ignoram
+  // o fieldset. Por isso a trava real é a prop `readOnly` do MaoObraEditor: com ela, `editaValor=false`, o bloco "Adicionar serviço"
+  // some, o fornecedor vira texto e o valor vira leitura (bug da prévia: dava p/ trocar o tipo com custo fechado). O servidor já
+  // recusava (`_custo_fechado_barra` no `_salvar_modelo_servico_mo_core` + gatilho trg_aab_custo_fechado); aqui a UI acompanha.
+  const moReadOnly = perm.sheetSomenteLeitura || custoFechado || perm.compartilhadoBloqueado;
   const editorMaoObra = (
     <ReadOnlyScope value={perm.sheetSomenteLeitura || custoFechado}>
     <fieldset disabled={custoFechado} className="contents">
@@ -1782,6 +1787,7 @@ function PlanejamentoDetailConteudo({
         linhasPersistidas={moLinhasPersistidas}
         linhasBase={moLinhasBase}
         podeEditarValor={podeEditarMO}
+        readOnly={moReadOnly}
         fornecedores={empresasServicoMO}
         custoLiberadoAuto={custoLiberadoAuto}
       />
