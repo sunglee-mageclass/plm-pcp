@@ -20,6 +20,8 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { PageActionBar } from "@/components/shared/PageActionBar";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
@@ -631,8 +633,8 @@ function MatrizTabela({
   let linhaAnterior: string | null = null;
 
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
-      <table className="w-full border-separate border-spacing-0 text-xs" style={{ tableLayout: "fixed" }}>
+    <div className="max-h-[70vh] overflow-auto rounded-md border border-border">
+      <table className="w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>
             {DIM_PARES.map((par, i) => (
@@ -848,23 +850,44 @@ function SelId({ value, opts, placeholder, onChange, disabled, full }: {
   disabled?: boolean;
   full?: boolean;
 }) {
-  // sentinela p/ "nenhum" (Select do shadcn não aceita SelectItem com value="")
-  const NENHUM = "__nenhum__";
+  // Combobox com LUPA (busca por nome) — a lista de coleção/subcoleção pode crescer.
+  // Reusa o padrão do FaixaPicker (Popover + Command/CommandInput).
+  const [open, setOpen] = useState(false);
+  const sel = opts.find((o) => o.id === value);
   return (
-    <Select
-      value={value ?? NENHUM}
-      disabled={disabled}
-      onValueChange={(v) => onChange(v === NENHUM ? null : v)}
-    >
-      <SelectTrigger className={cn("h-9 text-sm", full ? "w-full" : "min-w-[130px]")}>
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={NENHUM}>{placeholder}</SelectItem>
-        {opts.map((o) => (
-          <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          className={cn(
+            "inline-flex h-9 items-center justify-between gap-1 rounded-md border border-border bg-background px-2 text-sm",
+            full ? "w-full" : "min-w-[130px]",
+            "hover:border-primary disabled:cursor-not-allowed disabled:opacity-50",
+          )}
+        >
+          <span className={cn("truncate", !sel && "text-muted-foreground")}>{sel ? sel.nome : placeholder}</span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[240px] p-0">
+        <Command>
+          <CommandInput placeholder="buscar…" />
+          <CommandList>
+            <CommandEmpty>Nenhum resultado.</CommandEmpty>
+            <CommandGroup>
+              <CommandItem value={placeholder} className="italic text-muted-foreground" onSelect={() => { onChange(null); setOpen(false); }}>
+                {placeholder}
+              </CommandItem>
+              {opts.map((o) => (
+                <CommandItem key={o.id} value={o.nome} onSelect={() => { onChange(o.id); setOpen(false); }}>
+                  <span className={cn(o.id === value && "font-semibold text-primary")}>{o.nome}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
