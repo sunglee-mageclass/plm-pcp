@@ -651,12 +651,17 @@ function MatrizTabela({
             <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
             <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
             <th className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
-            <th className={cn(thFrz, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Custo-alvo máx</th>
+            <th className={cn(thFrz, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_max", "Custo-alvo máx")}</th>
             {faixas.map((v) => (
               <th key={v} className={cn(thFrz, "border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
                 <div className="flex flex-col items-center gap-0.5">
-                  <button className="font-extrabold hover:underline disabled:cursor-default disabled:no-underline" disabled={!editando} onClick={() => editando && onEditarFaixa(v)}>
-                    {brl0(v)}
+                  {/* Editando: o botão do valor abre o Dialog de editar a faixa. Em leitura: ordena pela contagem daquela faixa. */}
+                  <button
+                    className="font-extrabold hover:underline"
+                    title={editando ? "editar faixa" : "ordenar pela contagem desta faixa"}
+                    onClick={() => (editando ? onEditarFaixa(v) : toggle(`fx:${v}`))}
+                  >
+                    {brl0(v)}{!editando && sortKey === `fx:${v}` && (sortDir === "asc" ? " ▲" : " ▼")}
                   </button>
                   {editando && (
                     <button className="text-muted-foreground hover:text-destructive" title="remover" onClick={() => onRemoverFaixa(v)}>
