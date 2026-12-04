@@ -30,8 +30,8 @@ const DROP161 = "supabase/rollback/20261221161000_fechamento_delegacao_papel_gat
 
 const IPL = "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)";
 const CRM = "public._custo_recalcular_modelos(uuid,uuid[])";
-const ANTES = { [IPL]: "f9519d83ec575b857dd41e63cd5a81f2", [CRM]: "04021643037168124be50db3ad536617" };
-const DEPOIS = { [IPL]: "93b5aab53b2761f38d888a66517218f0", [CRM]: "b3b91194a714173e5e1b25632efc6591" };
+const ANTES = { [IPL]: "f9519d83ec575b857dd41e63cd5a81f2", [CRM]: "89c502499b65b52964a03b0ad5856138" };
+const DEPOIS = { [IPL]: "93b5aab53b2761f38d888a66517218f0", [CRM]: "293f20e759d29da89843d2cbf93ebf95" };
 
 async function md5De(c: Client, fn: string): Promise<string> {
   return (await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) m`, [fn])).m;

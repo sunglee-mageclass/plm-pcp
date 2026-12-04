@@ -25,8 +25,8 @@ BEGIN
   IF g_ipl <> 'f9519d83ec575b857dd41e63cd5a81f2' THEN
     RAISE EXCEPTION 'fechamento 11.8: md5 do vivo divergente para importar_produto_linha (vivo %, esperado f9519d83ec575b857dd41e63cd5a81f2)', g_ipl USING ERRCODE = 'P0001';
   END IF;
-  IF g_crm <> '04021643037168124be50db3ad536617' THEN
-    RAISE EXCEPTION 'fechamento 11.8: md5 do vivo divergente para _custo_recalcular_modelos (vivo %, esperado 04021643037168124be50db3ad536617)', g_crm USING ERRCODE = 'P0001';
+  IF g_crm <> '89c502499b65b52964a03b0ad5856138' THEN
+    RAISE EXCEPTION 'fechamento 11.8: md5 do vivo divergente para _custo_recalcular_modelos (vivo %, esperado 89c502499b65b52964a03b0ad5856138)', g_crm USING ERRCODE = 'P0001';
   END IF;
   -- dependencias: barra de custo e recomputes COM a guarda de resultado (150000).
   IF to_regprocedure('public._custo_fechado_barra(uuid,boolean)') IS NULL
@@ -529,6 +529,11 @@ CREATE OR REPLACE FUNCTION public._custo_recalcular_modelos(_tenant uuid, _ids u
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [custo-servidor C1] grava o custo previsto derivado dos modelos INTERNOS da loja em _ids (linhas do BOM + as 5 colunas de
+-- modelos), so onde muda (IS DISTINCT FROM: modelo sem mudanca nao sobe o rev). Devolve quantos modelos mudaram.
+-- R1: trava os modelos em ORDER BY id antes de escrever (dois recalculos do mesmo card nunca se cruzam em ordem diferente).
+-- RC4a: liga app.custo_sistema='on' (os gatilhos da fila e o trg_modelo_custo_derivado deixam passar) e RESTAURA o valor
+-- anterior no fim; se algo falhar, o rollback do sub-bloco de quem chamou desfaz a GUC junto.
 DECLARE
   v_ant text := coalesce(current_setting('app.custo_sistema', true), '');
   v_ids uuid[];
@@ -587,7 +592,7 @@ DECLARE
   d_ipl text := pg_get_functiondef('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'::regprocedure);
   d_crm text := pg_get_functiondef('public._custo_recalcular_modelos(uuid,uuid[])'::regprocedure);
 BEGIN
-  IF md5(d_ipl) = 'f9519d83ec575b857dd41e63cd5a81f2' OR md5(d_crm) = '04021643037168124be50db3ad536617' THEN
+  IF md5(d_ipl) = 'f9519d83ec575b857dd41e63cd5a81f2' OR md5(d_crm) = '89c502499b65b52964a03b0ad5856138' THEN
     RAISE EXCEPTION 'fechamento 11.8: alguma funcao nao mudou de md5' USING ERRCODE = 'P0001';
   END IF;
   IF d_ipl !~ '_custo_fechado_barra\(v_existe_modelo, true\)'

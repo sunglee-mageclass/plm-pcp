@@ -1,5 +1,5 @@
 -- Volta da Task 11.8-BANCO (fechamento — fix-wave da revisao). Devolve importar_produto_linha e _custo_recalcular_modelos aos corpos
--- de ANTES (md5 f9519d83 e 04021643). So catalogo, sem trava. Roda ANTES do _down da 150000 (LIFO: a 170000 e a ultima).
+-- de ANTES (md5 f9519d83 e 89c50249 = corpo de PRODUCAO com os comentarios custo-servidor C1/RC4a). So catalogo, sem trava. Roda ANTES do _down da 150000 (LIFO: a 170000 e a ultima).
 -- Guarda de entrada: cada funcao tem de estar no md5 de DEPOIS da 170000 (ou ja no de ANTES = rodada repetida, no-op); outro md5 =
 -- alguem mexeu depois -> RECUSA (P0001), nada muda.
 
@@ -14,7 +14,7 @@ BEGIN
   IF g_ipl NOT IN ('93b5aab53b2761f38d888a66517218f0', 'f9519d83ec575b857dd41e63cd5a81f2') THEN
     RAISE EXCEPTION '_down 11.8: md5 do vivo divergente para importar_produto_linha (vivo %) - desfaca a migration posterior antes (LIFO)', g_ipl USING ERRCODE = 'P0001';
   END IF;
-  IF g_crm NOT IN ('b3b91194a714173e5e1b25632efc6591', '04021643037168124be50db3ad536617') THEN
+  IF g_crm NOT IN ('293f20e759d29da89843d2cbf93ebf95', '89c502499b65b52964a03b0ad5856138') THEN
     RAISE EXCEPTION '_down 11.8: md5 do vivo divergente para _custo_recalcular_modelos (vivo %) - desfaca a migration posterior antes (LIFO)', g_crm USING ERRCODE = 'P0001';
   END IF;
 END $guard$;
@@ -460,6 +460,11 @@ CREATE OR REPLACE FUNCTION public._custo_recalcular_modelos(_tenant uuid, _ids u
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [custo-servidor C1] grava o custo previsto derivado dos modelos INTERNOS da loja em _ids (linhas do BOM + as 5 colunas de
+-- modelos), so onde muda (IS DISTINCT FROM: modelo sem mudanca nao sobe o rev). Devolve quantos modelos mudaram.
+-- R1: trava os modelos em ORDER BY id antes de escrever (dois recalculos do mesmo card nunca se cruzam em ordem diferente).
+-- RC4a: liga app.custo_sistema='on' (os gatilhos da fila e o trg_modelo_custo_derivado deixam passar) e RESTAURA o valor
+-- anterior no fim; se algo falhar, o rollback do sub-bloco de quem chamou desfaz a GUC junto.
 DECLARE
   v_ant text := coalesce(current_setting('app.custo_sistema', true), '');
   v_ids uuid[];
@@ -513,7 +518,7 @@ $function$;
 DO $pos$
 BEGIN
   IF md5(pg_get_functiondef('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'::regprocedure)) <> 'f9519d83ec575b857dd41e63cd5a81f2'
-     OR md5(pg_get_functiondef('public._custo_recalcular_modelos(uuid,uuid[])'::regprocedure)) <> '04021643037168124be50db3ad536617' THEN
+     OR md5(pg_get_functiondef('public._custo_recalcular_modelos(uuid,uuid[])'::regprocedure)) <> '89c502499b65b52964a03b0ad5856138' THEN
     RAISE EXCEPTION 'volta 11.8: alguma funcao nao voltou ao md5 de antes' USING ERRCODE = 'P0001';
   END IF;
 END $pos$;
