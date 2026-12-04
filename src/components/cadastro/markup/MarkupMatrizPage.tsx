@@ -204,17 +204,20 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
   };
 
   // --- faixas: add / editar / remover (em edição) ---
-  const addFaixa = () => {
-    const raw = window.prompt("Novo ponto de preço (R$):");
-    if (raw == null) return;
-    const n = Number(raw.replace(",", "."));
-    if (n > 0) setFaixasEdit((f) => faixasOrdenadas([...(f ?? faixas), n]));
-  };
-  const editarFaixa = (v: number) => {
-    const raw = window.prompt("Editar ponto de preço:", String(v));
-    if (raw == null) return;
-    const n = Number(raw.replace(",", "."));
-    if (n > 0) setFaixasEdit((f) => faixasOrdenadas([...(f ?? faixas).filter((x) => x !== v), n]));
+  // Dialog de faixa (substitui window.prompt): {editando: valor original | null (= adicionar)}
+  const [faixaDlg, setFaixaDlg] = useState<{ original: number | null } | null>(null);
+  const [faixaValor, setFaixaValor] = useState<string>("");
+  const addFaixa = () => { setFaixaDlg({ original: null }); setFaixaValor(""); };
+  const editarFaixa = (v: number) => { setFaixaDlg({ original: v }); setFaixaValor(String(v)); };
+  const confirmarFaixa = () => {
+    const n = Number(String(faixaValor).replace(",", "."));
+    if (!(n > 0)) return;
+    setFaixasEdit((f) => {
+      const base = (f ?? faixas).filter((x) => faixaDlg?.original == null || x !== faixaDlg.original);
+      if (base.includes(n)) return faixasOrdenadas(base); // não duplica
+      return faixasOrdenadas([...base, n]);
+    });
+    setFaixaDlg(null);
   };
   const removerFaixa = (v: number) => setFaixasEdit((f) => (f ?? faixas).filter((x) => x !== v));
 
@@ -340,15 +343,14 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
           {/* filtros + ações */}
           <div className="mb-3 flex flex-wrap items-end gap-3">
             <Campo label="Nível de escopo (onde salva)">
-              <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                value={nivel}
-                onChange={(e) => mudarNivel(e.target.value as NivelEscopo)}
-              >
-                <option value="colecao">Por Coleção</option>
-                <option value="colsub">Por Coleção × Subcoleção</option>
-                <option value="mesano">Por Mês × Ano</option>
-              </select>
+              <Select value={nivel} onValueChange={(v) => mudarNivel(v as NivelEscopo)}>
+                <SelectTrigger className="h-9 min-w-[220px] text-sm"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="colecao">Por Coleção</SelectItem>
+                  <SelectItem value="colsub">Por Coleção × Subcoleção</SelectItem>
+                  <SelectItem value="mesano">Por Mês × Ano</SelectItem>
+                </SelectContent>
+              </Select>
             </Campo>
 
             <Campo label="Coleção" dim={nivel === "mesano"}>
@@ -479,11 +481,14 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
           ) : (
             <div className="space-y-3">
               <Campo label="Nível de origem">
-                <select className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={cpNivel} onChange={(e) => { setCpNivel(e.target.value as NivelEscopo); setCpSub(null); }}>
-                  <option value="colecao">Por Coleção</option>
-                  <option value="colsub">Por Coleção × Subcoleção</option>
-                  <option value="mesano">Por Mês × Ano</option>
-                </select>
+                <Select value={cpNivel} onValueChange={(v) => { setCpNivel(v as NivelEscopo); setCpSub(null); }}>
+                  <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="colecao">Por Coleção</SelectItem>
+                    <SelectItem value="colsub">Por Coleção × Subcoleção</SelectItem>
+                    <SelectItem value="mesano">Por Mês × Ano</SelectItem>
+                  </SelectContent>
+                </Select>
               </Campo>
               {cpNivel !== "mesano" && (
                 <Campo label="Coleção">
@@ -514,6 +519,29 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Dialog de ponto de preço (faixa) — substitui window.prompt; dinheiro via MoneyInput. */}
+      <Dialog open={faixaDlg != null} onOpenChange={(o) => { if (!o) setFaixaDlg(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{faixaDlg?.original == null ? "Adicionar ponto de preço" : "Editar ponto de preço"}</DialogTitle>
+          </DialogHeader>
+          <div className="py-2">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Valor (R$)</label>
+            <MoneyInput
+              value={faixaValor}
+              onChange={(e) => setFaixaValor(e.target.value)}
+              fixedDecimals
+              autoFocus
+              onKeyDown={(e) => { if (e.key === "Enter") confirmarFaixa(); }}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFaixaDlg(null)}>Cancelar</Button>
+            <Button onClick={confirmarFaixa} disabled={!(Number(String(faixaValor).replace(",", ".")) > 0)}>Confirmar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -815,17 +843,23 @@ function SelId({ value, opts, placeholder, onChange, disabled, full }: {
   disabled?: boolean;
   full?: boolean;
 }) {
+  // sentinela p/ "nenhum" (Select do shadcn não aceita SelectItem com value="")
+  const NENHUM = "__nenhum__";
   return (
-    <select
-      className={cn("h-9 rounded-md border border-border bg-background px-2 text-sm", full ? "w-full" : "min-w-[130px]")}
-      value={value ?? ""}
+    <Select
+      value={value ?? NENHUM}
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value || null)}
+      onValueChange={(v) => onChange(v === NENHUM ? null : v)}
     >
-      <option value="">{placeholder}</option>
-      {opts.map((o) => (
-        <option key={o.id} value={o.id}>{o.nome}</option>
-      ))}
-    </select>
+      <SelectTrigger className={cn("h-9 text-sm", full ? "w-full" : "min-w-[130px]")}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NENHUM}>{placeholder}</SelectItem>
+        {opts.map((o) => (
+          <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
