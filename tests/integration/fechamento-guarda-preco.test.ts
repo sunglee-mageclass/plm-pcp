@@ -254,7 +254,8 @@ describe.skipIf(!RODA)("fechamento Task 11.4 — guarda de resultado do preco do
       await aplica(c);
       const { produto, modelo } = await acabado(c);
       expect(await precos(c, modelo)).toEqual({ venda: 200, atacado: 150 });
-      await fecha(c, modelo, TUDO);
+      // [11.9] so PRECO fechado: com o CUSTO fechado tambem, mudar valor_unitario cai antes na barra de custo (custo_fechado).
+      await fecha(c, modelo, { varejo: true, atacado: true });
       const dados = JSON.stringify({ valor_unitario: "200", markup_varejo: "2", markup_atacado: "1.5", qtd_total: "0" });
       preco_fechado(await chama(c, `SELECT public.salvar_produto_acabado($1::uuid, $2::jsonb, '[]'::jsonb)`, [produto, dados], { keep: true }));
       expect(await precos(c, modelo)).toEqual({ venda: 200, atacado: 150 });
@@ -574,7 +575,7 @@ describe.skipIf(!RODA)("fechamento Task 11.4 — guarda de resultado do preco do
       for (const f of [PA_CORE, IMP_CORE]) expect((await um<{ r: string | null }>(c, `SELECT to_regprocedure($1)::text r`, [f])).r).toBeNull();
       // RED: o furo C1 — preco fechado e o save de usuario MOVE o preco
       const { produto, modelo } = await acabado(c);
-      await fecha(c, modelo, TUDO);
+      await fecha(c, modelo, { varejo: true, atacado: true }); // [11.9] so PRECO fechado (com custo fechado a 170500 barra por custo)
       const dados = JSON.stringify({ valor_unitario: "200", markup_varejo: "2", markup_atacado: "1.5", qtd_total: "0" });
       sucesso(await chama(c, `SELECT public.salvar_produto_acabado($1::uuid, $2::jsonb, '[]'::jsonb)`, [produto, dados], { keep: true }));
       expect(await precos(c, modelo)).toEqual({ venda: 400, atacado: 300 });
