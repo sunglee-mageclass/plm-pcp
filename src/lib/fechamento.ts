@@ -70,16 +70,17 @@ export function aplicarRetornoNaLinha<T extends Record<string, unknown>>(row: T,
   return out as T;
 }
 
-/** dd/mm no fuso informado (o da loja; padrão São Paulo). ISO inválido → null. */
+/** dd/mm/aa no fuso informado (o da loja; padrão São Paulo). ISO inválido → null. O ano (2 dígitos) evita
+ *  ambiguidade de fechamento antigo (ex.: um "fechado em 03/12" de outro ano). */
 export function ddmm(iso: string | null | undefined, timeZone = "America/Sao_Paulo"): string | null {
   const t = texto(iso);
   if (!t) return null;
   const d = new Date(t);
   if (Number.isNaN(d.getTime())) return null;
-  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone }).format(d);
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone }).format(d);
 }
 
-/** Hover do selo: "fechado por Fulano em 03/12" (sem nome = "fechado em 03/12"; aberto = "aberto"). */
+/** Hover do selo: "fechado por Fulano em 03/12/26" (sem nome = "fechado em 03/12/26"; aberto = "aberto"). */
 export function textoHoverFechamento(par: ParFechamento | null | undefined, timeZone?: string): string {
   if (!estaFechado(par)) return "aberto";
   const quando = ddmm(par?.em, timeZone);

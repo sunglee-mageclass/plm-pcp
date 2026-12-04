@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Fechamento de custo/preço — UI do Sheet do Planejamento (dez/2026, Task 4).
-//  - `@/lib/fechamento` (puro): "fechado" = `*_fechado_em`; hover "fechado por X em dd/mm"; retorno da RPC mesclado na linha; botões (permissão, ordem
+//  - `@/lib/fechamento` (puro): "fechado" = `*_fechado_em`; hover "fechado por X em dd/mm/aa"; retorno da RPC mesclado na linha; botões (permissão, ordem
 //    custo→preço, rascunho limpo); colunas travadas por preço fechado.
 //  - Traduções PT dos erros do servidor (`mensagemFechamento`), texto aprovado de "Reabrir o custo", editor de permissões (admin não fura as 2 chaves novas).
 //  - Render de `FechamentoBarra` (selos + botões) e a trava do Salvar (`omitirColunasTravadas`/`resolverColunasTravadas` com a união Integração + fechamento).
@@ -57,14 +57,14 @@ describe("fechamento — predicado do selo e leitura da linha", () => {
     expect(tomSeloFechamento({ em: null, por_nome: null })).toBe("neutral");
     expect(textoSeloFechamento({ em: null, por_nome: null })).toBe("Aberto");
   });
-  it("hover: 'fechado por Fulano em dd/mm' (fuso da loja); sem nome; sem data; aberto", () => {
-    expect(textoHoverFechamento({ em: EM, por_nome: "Ana" })).toBe("fechado por Ana em 03/12");
-    expect(textoHoverFechamento({ em: EM, por_nome: null })).toBe("fechado em 03/12");
+  it("hover: 'fechado por Fulano em dd/mm/aa' (fuso da loja); sem nome; sem data; aberto", () => {
+    expect(textoHoverFechamento({ em: EM, por_nome: "Ana" })).toBe("fechado por Ana em 03/12/26");
+    expect(textoHoverFechamento({ em: EM, por_nome: null })).toBe("fechado em 03/12/26");
     expect(textoHoverFechamento({ em: "lixo", por_nome: "Ana" })).toBe("fechado por Ana");
     expect(textoHoverFechamento({ em: null, por_nome: null })).toBe("aberto");
-    // virada de dia pelo fuso: 02:00Z de 04/12 é 23:00 de 03/12 em São Paulo e 02:00 de 04/12 em UTC
-    expect(ddmm("2026-12-04T02:00:00.000Z", "America/Sao_Paulo")).toBe("03/12");
-    expect(ddmm("2026-12-04T02:00:00.000Z", "UTC")).toBe("04/12");
+    // virada de dia pelo fuso: 02:00Z de 04/12 é 23:00 de 03/12 em São Paulo e 02:00 de 04/12 em UTC (ano 2 dígitos)
+    expect(ddmm("2026-12-04T02:00:00.000Z", "America/Sao_Paulo")).toBe("03/12/26");
+    expect(ddmm("2026-12-04T02:00:00.000Z", "UTC")).toBe("04/12/26");
     expect(ddmm(null)).toBeNull();
   });
   it("fechamentoDaLinha lê os 3 pares da linha do card; linha ausente = tudo aberto", () => {
@@ -277,7 +277,7 @@ describe("FechamentoBarra — selos e botões (render)", () => {
     const v = await montar(createElement(FechamentoBarra, { ...props, estado: soCusto, tz: "America/Sao_Paulo", onAcao }));
     const selo = q(v.container, "selo-custo")!;
     expect(selo.textContent).toContain("Fechado");
-    expect(selo.getAttribute("title")).toBe("fechado por Ana em 03/12");
+    expect(selo.getAttribute("title")).toBe("fechado por Ana em 03/12/26");
     expect(q(v.container, "btn-custo")?.textContent).toBe("Reabrir custo");
     const btnV = q(v.container, "btn-preco_varejo") as HTMLButtonElement;
     const btnA = q(v.container, "btn-preco_atacado") as HTMLButtonElement;
@@ -300,7 +300,7 @@ describe("FechamentoBarra — selos e botões (render)", () => {
       expect(q(v.container, `fechamento-${k}`)?.getAttribute("data-fechado")).toBe("sim");
       expect(q(v.container, `btn-${k}`)?.textContent).toMatch(/^Reabrir/);
     }
-    expect(q(v.container, "selo-preco_atacado")?.getAttribute("title")).toBe("fechado por Caio em 03/12");
+    expect(q(v.container, "selo-preco_atacado")?.getAttribute("title")).toBe("fechado por Caio em 03/12/26");
     await act(async () => { (q(v.container, "btn-preco_atacado") as HTMLButtonElement).click(); });
     expect(onAcao).toHaveBeenCalledWith({ tipo: "reabrir_preco", canal: "atacado" });
     v.unmount();
@@ -337,7 +337,7 @@ describe("FechamentoBarra — selos e botões (render)", () => {
     expect(q(v.container, "bolinha-custo")?.getAttribute("data-fechado")).toBe("sim");
     expect(q(v.container, "bolinha-preco_varejo")?.getAttribute("data-fechado")).toBe("nao");
     expect(q(v.container, "bolinha-preco_atacado")?.getAttribute("data-fechado")).toBe("sim");
-    expect(q(v.container, "bolinha-custo")?.getAttribute("aria-label")).toBe("Custo: fechado por Ana em 03/12");
+    expect(q(v.container, "bolinha-custo")?.getAttribute("aria-label")).toBe("Custo: fechado por Ana em 03/12/26");
     v.unmount();
   });
 });

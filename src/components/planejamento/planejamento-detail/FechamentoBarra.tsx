@@ -19,7 +19,7 @@ const ACAO_DE: Record<ChaveFechamento, { fechar: AcaoFechamento; reabrir: AcaoFe
 
 export function FechamentoBarra({ estado, tz, podeFecharCusto, podeFecharPreco, sujo, ocupado, onAcao }: {
   estado: EstadoFechamento;
-  /** Fuso da loja (a data do hover é dd/mm NESTE fuso). */
+  /** Fuso da loja (a data do hover é dd/mm/aa NESTE fuso). */
   tz?: string;
   /** `canEdit("…:fechar_custo")` E editar o Planejamento (o servidor exige as duas). */
   podeFecharCusto: boolean;

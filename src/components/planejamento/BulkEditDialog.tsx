@@ -161,7 +161,7 @@ export function BulkEditDialog({
     estilista !== NONE ? "Estilista" : "", linha !== NONE ? "Linha" : "", origem !== NONE ? "Origem" : "",
     semana !== NONE ? "Lançamento" : "", mes !== NONE ? "Mês" : "", ano !== NONE ? "Ano" : "", status !== NONE ? "Status" : "",
     versao !== NONE ? "Versão" : "",
-    aplicarData ? "Data de lançamento" : "",
+    aplicarData ? (dataLanc ? "Data de lançamento" : "Data de lançamento (limpar)") : "",
   ].filter(Boolean);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
