@@ -156,6 +156,45 @@ describe.skipIf(!RODA)("fechamento Task 8 FIX-ROUND 3 — trava DURA do Salvar a
     });
   });
 
+  // ---- CASO 1c-1e: FIX-ROUND 4 (achados da revisão de segurança) ----
+  it("CASO 1c: _etapas NULL (nao-array) APAGA as etapas (custo) — com ATACADO fechado agora recusa preco_fechado (achado #1 HIGH)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await importadoComCard(c); // tem 1 etapa de mercadoria
+      await fechaPreco(c, modelo, "atacado");
+      // _etapas = null: o DELETE+reinsert usa coalesce(_etapas,'[]') e APAGARIA a etapa atual (custo). Round 4: o gate normaliza
+      // de coalesce(_etapas,'[]') SEMPRE (nao so quando array) → detecta o apagamento como mudanca de custo → recusa.
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, '[]'::jsonb, NULL::jsonb)`, [produto]));
+      expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+    });
+  });
+
+  it("CASO 1d: Salvar amplo com VARIANTE nova e PRECO (varejo) fechado (custo ABERTO) = preco_fechado (achado #2 — variante entra no custo)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await importadoComCard(c);
+      await fechaPreco(c, modelo, "varejo"); // só preço; custo aberto (senão seria custo_fechado)
+      // variante nova (peso/qtd entram no custo → preço derivado muda). Reenvia a MESMA etapa p/ nao disparar por etapas.
+      const variantes = JSON.stringify([{ ordem: 0, peso: 0, qtd: 10 }]);
+      const etapas = JSON.stringify([{ ordem: 0, rotulo: "Merc", base: "mercadoria", percentual: 100, cotacao: 1 }]);
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
+      expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+    });
+  });
+
+  it("CASO 1e: Salvar amplo mudando MOEDA DE COMPRA com PRECO (varejo) fechado (custo ABERTO) = preco_fechado (achado #2 — moeda entra no custo)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const { produto, modelo } = await importadoComCard(c);
+      await fechaPreco(c, modelo, "varejo");
+      // moeda_compra do seed é 'RMB' (default). Mudar p/ USD = mudanca de custo (base da conversao) → recusa.
+      const dados = JSON.stringify({ moeda_compra: "USD" });
+      const etapas = JSON.stringify([{ ordem: 0, rotulo: "Merc", base: "mercadoria", percentual: 100, cotacao: 1 }]);
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, $2::jsonb, '[]'::jsonb, $3::jsonb)`, [produto, dados, etapas]));
+      expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+    });
+  });
+
   // ---- CASO 2: markup/fixo (round 2) não regrediu ----
   it("CASO 2: Salvar amplo mudando o MARKUP do canal VAREJO fechado ainda recusa preco_fechado (round 2 intacto)", async () => {
     await withTx(async (c) => {

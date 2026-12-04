@@ -476,6 +476,10 @@ begin
   --       (L681). Se QUALQUER custo muda vs o atual, mexe no preco derivado dos DOIS canais -> _preco_comprado_fechado_barra(v_mdl,true,true).
   --       "Muda" = a chave de custo veio em _dados E o valor que o UPDATE principal vai gravar (mesmo coalesce de L561-566) e DISTINCT
   --       FROM o atual; OU as etapas (_etapas) diferem do conjunto atual (ordem/base/percentual/cotacao). Mantem o gate markup/fixo (J2).
+  --       [FIX-ROUND 4] fecha 2 buracos de gate-vs-acao achados pela revisao de seguranca: (a) #1 HIGH parser-differential — o DELETE
+  --       usa coalesce(_etapas,'[]'), entao _etapas NULL/nao-array APAGA as etapas (custo) e o gate tem de comparar normalizando de
+  --       coalesce(_etapas,'[]') SEMPRE (nao so quando array); idem _variantes (peso/qtd entram no custo); (b) #2 MEDIUM — soma ao
+  --       v_muda_custo as demais entradas de custo que o UPDATE principal grava: moeda_compra, moeda_intermediaria, qtd_total, grade_proporcao.
   --  (R2) barra a edicao quando o CUSTO do modelo espelho esta fechado (a grade/insumo e o custo de compra entram na composicao do
   --       custo) — _custo_fechado_barra(v_mdl,true), MESMA regra do interno e da revenda (espelha L300 do _salvar_grade_revenda_core).
   --       permite_sistema=true: o aplicador de custo (GUC app.custo_sistema='on') passa; so a escrita de USUARIO barra.
@@ -490,6 +494,11 @@ begin
       v_muda_custo boolean := false;
       v_etapas_atuais jsonb;
       v_etapas_novas jsonb;
+      -- [FIX-ROUND 4] outras entradas de custo que o UPDATE principal grava e que entram no preco derivado (achado #2 da revisao):
+      -- moeda_compra/intermediaria, qtd_total, grade_proporcao — "gravado vs atual" (mesmo coalesce/CASE do UPDATE principal).
+      v_mc_novo text; v_mc_at text; v_mi_novo text; v_mi_at text;
+      v_qt_novo int; v_qt_at int; v_gp_novo jsonb; v_gp_at jsonb;
+      v_var_atuais jsonb; v_var_novas jsonb;
     begin
       select x.modelo_id,
         case when _dados ? 'preco_atacado_fixo' then nullif(_dados->>'preco_atacado_fixo','')::numeric
@@ -514,10 +523,17 @@ begin
         coalesce((_dados->>'peso_kg')::numeric,           x.peso_kg),
         coalesce((_dados->>'transporte_m2')::numeric,     x.transporte_m2),
         coalesce((_dados->>'desconto_pct')::numeric,      x.desconto_pct),
-        x.valor_unitario_m1, x.cotacao_ref, x.cotacao_final, x.peso_kg, x.transporte_m2, x.desconto_pct
+        x.valor_unitario_m1, x.cotacao_ref, x.cotacao_final, x.peso_kg, x.transporte_m2, x.desconto_pct,
+        -- [FIX-ROUND 4] moeda/qtd/grade: o MESMO coalesce/CASE do UPDATE principal (moeda_compra com coalesce+nullif; moeda_intermediaria
+        -- grava incondicional = nullif; qtd_total coalesce; grade_proporcao coalesce), e o valor atual.
+        coalesce(nullif(_dados->>'moeda_compra',''), x.moeda_compra),  nullif(_dados->>'moeda_intermediaria',''),
+        coalesce((_dados->>'qtd_total')::int, x.qtd_total),            coalesce(_dados->'grade_proporcao', x.grade_proporcao),
+        x.moeda_compra, x.moeda_intermediaria, x.qtd_total, x.grade_proporcao
       into v_mdl, v_af, v_am, v_vf, v_vm, v_af0, v_am0, v_vf0, v_vm0,
            v_vu_novo, v_cr_novo, v_cf_novo, v_pk_novo, v_tm_novo, v_dp_novo,
-           v_vu_at, v_cr_at, v_cf_at, v_pk_at, v_tm_at, v_dp_at
+           v_vu_at, v_cr_at, v_cf_at, v_pk_at, v_tm_at, v_dp_at,
+           v_mc_novo, v_mi_novo, v_qt_novo, v_gp_novo,
+           v_mc_at, v_mi_at, v_qt_at, v_gp_at
       from public.produtos_importados x where x.id = _id and x.tenant_id = v_tenant;
       if v_mdl is not null then
         -- [FIX-ROUND 3 / R2] CUSTO fechado trava a edicao do comprado ANTES de mutar (espelha L300 do _salvar_grade_revenda_core).
@@ -530,10 +546,17 @@ begin
                      or (v_cf_novo is distinct from v_cf_at)
                      or (v_pk_novo is distinct from v_pk_at)
                      or (v_tm_novo is distinct from v_tm_at)
-                     or (v_dp_novo is distinct from v_dp_at);
-        -- etapas de importacao tambem sao CUSTO (percentuais/cotacoes). "Mudou" = veio _etapas (array) e o conjunto normalizado
-        -- (ordem/base/percentual/cotacao) difere do atual em produto_importado_etapas. Detectar "mudou" basta (nao e cirurgico).
-        if not v_muda_custo and jsonb_typeof(_etapas) = 'array' then
+                     or (v_dp_novo is distinct from v_dp_at)
+                     -- [FIX-ROUND 4 / achado #2] moeda/qtd/grade: "gravado vs atual" (espelho do UPDATE principal).
+                     or (v_mc_novo is distinct from v_mc_at)
+                     or (v_mi_novo is distinct from v_mi_at)
+                     or (v_qt_novo is distinct from v_qt_at)
+                     or (v_gp_novo is distinct from v_gp_at);
+        -- etapas de importacao tambem sao CUSTO (percentuais/cotacoes). O DELETE+reinsert abaixo usa coalesce(_etapas,'[]') —
+        -- entao _etapas NULL/nao-array APAGA as etapas (achado #1 HIGH, parser-differential). Normalizo SEMPRE de coalesce(_etapas,'[]')
+        -- (igual ao DELETE) e comparo com o atual: se difere, mudou o custo. jsonb_typeof(nao-array) -> nao itera -> conjunto vazio,
+        -- e apagar etapas existentes conta como mudanca.
+        if not v_muda_custo then
           select coalesce(jsonb_agg(jsonb_build_object(
                    'ordem', coalesce(e.ordem,0),
                    'base', coalesce(nullif(e.base,''),'mercadoria'),
@@ -547,8 +570,28 @@ begin
                    'percentual', coalesce((e->>'percentual')::numeric,0),
                    'cotacao', coalesce((e->>'cotacao')::numeric,0)) order by coalesce((e->>'ordem')::int,0), coalesce(nullif(e->>'base',''),'mercadoria')), '[]'::jsonb)
             into v_etapas_novas
-            from jsonb_array_elements(_etapas) e;
+            from jsonb_array_elements(case when jsonb_typeof(_etapas) = 'array' then _etapas else '[]'::jsonb end) e;
           if v_etapas_novas is distinct from v_etapas_atuais then
+            v_muda_custo := true;
+          end if;
+        end if;
+        -- [FIX-ROUND 4 / achado #2] VARIANTES (peso/qtd entram no custo). Mesmo tratamento das etapas: normalizo de coalesce(_variantes,'[]')
+        -- (igual ao DELETE+reinsert de produto_importado_variantes) por ordem->(peso,qtd) e comparo com o atual; _variantes NULL/nao-array
+        -- que apague variantes existentes conta como mudanca.
+        if not v_muda_custo then
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce(piv.ordem,0),
+                   'peso', coalesce(piv.peso,0),
+                   'qtd', coalesce(piv.qtd,0)) order by coalesce(piv.ordem,0)), '[]'::jsonb)
+            into v_var_atuais
+            from public.produto_importado_variantes piv where piv.produto_importado_id = _id;
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce((e->>'ordem')::int,0),
+                   'peso', coalesce((e->>'peso')::numeric,0),
+                   'qtd', coalesce((e->>'qtd')::int,0)) order by coalesce((e->>'ordem')::int,0)), '[]'::jsonb)
+            into v_var_novas
+            from jsonb_array_elements(case when jsonb_typeof(_variantes) = 'array' then _variantes else '[]'::jsonb end) e;
+          if v_var_novas is distinct from v_var_atuais then
             v_muda_custo := true;
           end if;
         end if;
