@@ -398,7 +398,6 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
             </div>
           ) : (
             <MatrizTabela
-              escopo={escopo}
               dims={DIMS as readonly string[]}
               combinacoes={combinacoes}
               faixas={faixas}
@@ -495,10 +494,9 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
 // Tabela da matriz (estilo planilha, colunas congeladas até Markup, linhas com respiro ~44px)
 // ---------------------------------------------------------------------------
 function MatrizTabela({
-  escopo, dims, combinacoes, faixas, mostrarOcasiao, editando, cfgDe, setCfg, abertos, toggleAberto,
+  dims, combinacoes, faixas, mostrarOcasiao, editando, cfgDe, setCfg, abertos, toggleAberto,
   onAddFaixa, onEditarFaixa, onRemoverFaixa,
 }: {
-  escopo: EscopoSel;
   dims: readonly string[];
   combinacoes: ComboMatriz[];
   faixas: number[];
@@ -673,14 +671,11 @@ function MatrizTabela({
                   <tr>
                     <td colSpan={dims.length + (mostrarOcasiao ? 1 : 0) + 7 + faixas.length + (editando ? 1 : 0)} className="border-b border-border p-0">
                       <MarkupProdutos
-                        escopo={escopo}
-                        dimsCombo={{ linha_id: c.linha_id, categoria_id: c.categoria_id, subcategoria1_id: c.subcategoria1_id }}
-                        custos={c.custos}
+                        modelos={c.modelos}
                         markup={cfg.markup}
                         faixas={faixas}
                         precoMin={pMin}
                         precoMax={pMax}
-                        aberta={aberta}
                       />
                     </td>
                   </tr>

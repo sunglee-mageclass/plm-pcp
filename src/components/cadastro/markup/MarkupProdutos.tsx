@@ -2,9 +2,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { useSignedUrlBucket } from "@/components/planejamento/modelo-shared";
 import { cn } from "@/lib/utils";
-import {
-  useModelosDaCombinacao, fotoDoModelo, type EscopoSel, type ModeloCombo,
-} from "@/components/cadastro/markup/markup-data";
+import { fotoDoModelo, type ModeloCombo } from "@/components/cadastro/markup/markup-data";
 
 const brl = (v: number | null | undefined) =>
   v == null || !Number.isFinite(Number(v)) ? "—" : `R$ ${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -14,52 +12,38 @@ const mult = (v: number | null | undefined) =>
 
 /**
  * Bloco de produtos de UMA combinação (expandido ao clicar na linha da matriz).
- * Por produto: custo, preço base (custo × markup), preço atual e as faixas sugeridas CLICÁVEIS
- * (markup ±10%; ★ recomendada; fora-da-margem com % de desvio). Fiel ao mockup — clica/edita,
- * nunca automático. Ao passar o MOUSE sobre o nome do produto aparece a FOTO do modelo (ou o
- * desenho, como fallback) via HoverCard (lazy — só carrega ao abrir).
- *
- * Os custos individuais vêm do `markup_matriz` (array `custos`, paralelo aos modelos ordenados por
- * id); se o usuário não pode ver custos, `custos` vem vazio e a sugestão fica sem custo ("sem
- * custo"). Nome/foto vêm de uma query própria da combinação (`useModelosDaCombinacao`).
+ * Consome `combinacao.modelos` (que já vem na matriz, T3 estendida) — NÃO faz query própria:
+ * os modelos vêm CERTOS por combinação (a lógica de cat.tecido é a do servidor) e o custo já vem
+ * POR MODELO. Por produto: custo, preço base (custo × markup), preço atual e as faixas sugeridas
+ * CLICÁVEIS (markup ±10%; ★ recomendada; fora-da-margem com % de desvio). Fiel ao mockup — clica/
+ * edita, nunca automático. Ao passar o MOUSE sobre o nome do produto aparece a FOTO do modelo
+ * (ou o desenho, fallback) via HoverCard (lazy). custo==null (sem permissão) = "sem custo"/sem sugestão.
  */
 export function MarkupProdutos({
-  escopo,
-  dimsCombo,
-  custos,
+  modelos,
   markup,
   faixas,
   precoMin,
   precoMax,
-  aberta,
 }: {
-  escopo: EscopoSel;
-  dimsCombo: { linha_id: string | null; categoria_id: string | null; subcategoria1_id: string | null };
-  custos: readonly number[];
+  modelos: readonly ModeloCombo[];
   markup: number | null;
   faixas: readonly number[];
   precoMin: number | null;
   precoMax: number | null;
-  aberta: boolean;
 }) {
-  const { data: modelos = [], isLoading } = useModelosDaCombinacao(escopo, dimsCombo, aberta);
   const mk = markup ?? 0;
-
-  // custos[] vem ordenado por modelo_id no banco; casamos por índice sobre os modelos ordenados por id.
-  const modelosPorId = [...modelos].sort((a, b) => a.id.localeCompare(b.id));
-  const custoDe = (idx: number): number => (custos[idx] != null && custos[idx] > 0 ? custos[idx] : 0);
+  const comCusto = modelos.filter((m) => (m.custo ?? 0) > 0).length;
 
   return (
     <div className="bg-muted/40 px-5 py-3 text-xs">
       <div className="mb-2 font-semibold uppercase tracking-wide text-muted-foreground">
-        {modelos.length} produto(s)
+        {modelos.length} produto(s){comCusto < modelos.length && ` · ${comCusto} com custo`}
         {mk > 0 && ` · markup ideal ${mult(mk)} (margem ${mult(mk * 0.9)}–${mult(mk * 1.1)})`}
         {precoMin != null && precoMax != null && ` · faixa-alvo ${brl0(precoMin)}–${brl0(precoMax)}`}
       </div>
 
-      {isLoading ? (
-        <div className="py-2 text-muted-foreground">Carregando produtos…</div>
-      ) : modelos.length === 0 ? (
+      {modelos.length === 0 ? (
         <div className="italic text-muted-foreground">Nenhum produto nesta combinação.</div>
       ) : (
         <table className="w-full border-collapse">
@@ -73,8 +57,8 @@ export function MarkupProdutos({
             </tr>
           </thead>
           <tbody>
-            {modelosPorId.map((m, idx) => {
-              const custo = custoDe(idx);
+            {modelos.map((m) => {
+              const custo = (m.custo ?? 0) > 0 ? (m.custo as number) : 0;
               const s = sugestaoInteligente(custo, mk, faixas);
               return (
                 <tr key={m.id} className="border-t border-border/60">
@@ -87,7 +71,7 @@ export function MarkupProdutos({
                   <td className="px-2 py-1.5 text-right tabular-nums">
                     {s ? <b>{brl(s.base)}</b> : <span className="text-muted-foreground">—</span>}
                   </td>
-                  <td className="px-2 py-1.5 text-right font-bold tabular-nums">{m.preco_venda ? brl(m.preco_venda) : "—"}</td>
+                  <td className="px-2 py-1.5 text-right font-bold tabular-nums">{m.preco ? brl(m.preco) : "—"}</td>
                   <td className="px-2 py-1.5">
                     <SugestoesFaixa s={s} custo={custo} precoMin={precoMin} precoMax={precoMax} />
                   </td>

@@ -19,7 +19,19 @@ export type EscopoSel = {
   anoId: string | null;
 };
 
-/** Uma combinação como volta do `markup_matriz` (6 dims + nomes + custos/preços + arquitetura salva). */
+/** Um modelo da combinação, como volta do `markup_matriz` (array `modelos`). */
+export type ModeloCombo = {
+  id: string;
+  nome: string | null;
+  /** custo do modelo (null = sem custo OU usuário sem permissão de ver custos) */
+  custo: number | null;
+  preco: number | null;
+  fotos_modelo: string[] | null;
+  croqui_url: string | null;
+  desenho_tecnico_url: string | null;
+};
+
+/** Uma combinação como volta do `markup_matriz` (6 dims + nomes + custos/preços + arquitetura salva + modelos). */
 export type ComboMatriz = {
   linha_id: string | null;
   linha_nome: string | null;
@@ -41,6 +53,8 @@ export type ComboMatriz = {
   preco_max: number | null;
   modelos_alvo: number | null;
   ocasiao: string | null;
+  /** modelos da combinação (id/nome/custo/preço + 3 caminhos de foto), ordenados por nome (T3 estendida). */
+  modelos: ModeloCombo[];
 };
 
 export type MatrizResposta = {
@@ -132,10 +146,13 @@ export async function buscarMatriz(e: EscopoSel, micro: boolean): Promise<Matriz
   });
   if (error) throw error;
   const r = (data ?? {}) as Partial<MatrizResposta>;
+  const combinacoes = Array.isArray(r.combinacoes)
+    ? (r.combinacoes as ComboMatriz[]).map((c) => ({ ...c, modelos: Array.isArray(c.modelos) ? c.modelos : [] }))
+    : [];
   return {
     nivel: (r.nivel as NivelEscopo) ?? e.nivel,
     faixas: Array.isArray(r.faixas) ? r.faixas.map(Number).filter((n) => n > 0) : [],
-    combinacoes: Array.isArray(r.combinacoes) ? (r.combinacoes as ComboMatriz[]) : [],
+    combinacoes,
   };
 }
 
@@ -148,61 +165,8 @@ export function useMatriz(e: EscopoSel, micro: boolean) {
   });
 }
 
-/** Um modelo da combinação, com os caminhos de foto (p/ o hover no bloco expandido). */
-export type ModeloCombo = {
-  id: string;
-  nome: string | null;
-  preco_venda: number | null;
-  fotos_modelo: string[] | null;
-  croqui_url: string | null;
-  desenho_tecnico_url: string | null;
-};
-
 /** O caminho de foto preferido (ordem do dono): fotos_modelo[0] ‖ croqui_url → desenho_tecnico_url. */
 export function fotoDoModelo(m: ModeloCombo): string | null {
   const primeira = Array.isArray(m.fotos_modelo) && m.fotos_modelo.length ? m.fotos_modelo[0] : null;
   return primeira || m.croqui_url || m.desenho_tecnico_url || null;
-}
-
-/**
- * Modelos de UMA combinação (dims diretas de `modelos`: linha/categoria/subcategoria1) dentro do
- * escopo atual, para o bloco expandido (nome + custo/preço + fotos no hover).
- *
- * ⚠️ Filtra pelas dimensões que vivem direto em `modelos` (linha_id, categoria_principal_id,
- * subcategoria1_id) + o escopo. A Cat./Subcat. de tecido do `markup_matriz` é DERIVADA do Tecido 1
- * (via modelo_tecidos→artigos) e NÃO é reproduzida aqui — quando duas combinações só diferem por
- * categoria de tecido, o bloco expandido pode listar modelos das duas. É honesto para o hover de
- * foto/custo; se precisar de precisão por cat.tecido, a RPC T3 passa a devolver modelos por
- * combinação (ver relatório).
- */
-export function useModelosDaCombinacao(
-  escopo: EscopoSel,
-  dims: { linha_id: string | null; categoria_id: string | null; subcategoria1_id: string | null },
-  ativo: boolean,
-) {
-  return useQuery({
-    queryKey: [
-      "markup-combo-modelos", escopo.nivel, escopo.colecaoId, escopo.subcolecaoId, escopo.mesId, escopo.anoId,
-      dims.linha_id, dims.categoria_id, dims.subcategoria1_id,
-    ],
-    enabled: ativo && escopoPronto(escopo),
-    queryFn: async () => {
-      let q = supabase
-        .from("modelos")
-        .select("id, nome, preco_venda, fotos_modelo, croqui_url, desenho_tecnico_url")
-        .not("status_desenvolvimento", "ilike", "reprovado")
-        .not("status_planejamento", "ilike", "reprovado");
-      // escopo
-      if (escopo.nivel === "colecao") q = q.eq("colecao_id", escopo.colecaoId!);
-      else if (escopo.nivel === "colsub") q = q.eq("colecao_id", escopo.colecaoId!);
-      else q = q.eq("mes_id", escopo.mesId!).eq("ano_id", escopo.anoId!);
-      // dims diretas (null = IS NULL)
-      q = dims.linha_id ? q.eq("linha_id", dims.linha_id) : q.is("linha_id", null);
-      q = dims.categoria_id ? q.eq("categoria_principal_id", dims.categoria_id) : q.is("categoria_principal_id", null);
-      q = dims.subcategoria1_id ? q.eq("subcategoria1_id", dims.subcategoria1_id) : q.is("subcategoria1_id", null);
-      const { data, error } = await q.order("nome");
-      if (error) throw error;
-      return (data ?? []) as ModeloCombo[];
-    },
-  });
 }
