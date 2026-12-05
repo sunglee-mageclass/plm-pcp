@@ -432,30 +432,28 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
               // que o ModoPlanoView mede p/ empurrar o topo do resumo e alinhar a 1ª variante (encaixe do topo).
               <div key={`${varKey(v)}-${vi}`} data-pt-primeira-var={variantesGrupo && vi === 0 ? "" : undefined} className={`flex h-[var(--h-var,auto)] items-center gap-2 border-t border-dashed py-1 text-xs first:border-t-0 ${div ? "rounded bg-red-50" : ""} ${fantasma ? "opacity-55" : ""}`}>
                 <VarianteSwatch nome={v.cor_nome ?? v.label ?? undefined} />
-                {/* Coluna da cor em 3 LINHAS FIXAS: cor base · apelido · selo principal (+ ícone de alerta).
+                {/* Coluna da cor em 3 LINHAS FIXAS: cor base · apelido · selo principal (o ícone de alerta é coluna própria ao lado).
                     As 3 linhas existem sempre (apelido/selo vazios ocupam a altura) → toda variante tem a
                     mesma altura, com ou sem apelido/selo (justify-center centraliza no --h-var do Modo Plano). */}
                 <span className="flex min-w-0 flex-1 flex-col justify-center" title={nomeVariante(v)}>
                   <span className="block truncate">{cor}</span>
                   <span className="block min-h-[14px] truncate text-[10px] leading-tight text-muted-foreground">{apelido || " "}</span>
-                  <span className="flex min-h-[14px] items-center gap-1">
+                  <span className="flex min-h-[14px] items-center">
                     {seloPrincipal ? <span className={seloPrincipal.className}>{seloPrincipal.texto}</span> : <span className="text-[9px]">{" "}</span>}
-                    {extras.length > 0 && (
-                      <InfoHover ariaLabel="Mais avisos desta cor" className="text-red-600 [&_svg]:h-3 [&_svg]:w-3">
-                        <>
-                          <span className="flex items-center gap-0.5 text-red-600"><AlertTriangle className="h-3 w-3" />+{extras.length}</span>
-                          <ul className="mt-1 list-disc pl-4">{extras.map((t, i) => <li key={i}>{t}</li>)}</ul>
-                        </>
-                      </InfoHover>
-                    )}
                   </span>
                 </span>
-                {/* Botão X (ocultar cor) ENTRE a coluna da cor e o bloco pç/metragem, centralizado na
-                    vertical (dono dez/2026). readOnly/fantasma = espaçador de mesma largura (alinhamento). */}
-                {!readOnly && !fantasma ? (
-                  <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" onClick={() => ocultarVariante(v)} title="Ocultar cor neste produto" aria-label="Ocultar cor neste produto"><X className="h-3 w-3" /></Button>
+                {/* COLUNA PRÓPRIA do ícone de alerta vermelho (dono dez/2026), centralizada na altura da
+                    linha (items-center do container). Só com selos extras/avisos; senão espaçador de mesma
+                    largura (w-4) p/ não desalinhar. Divergente e soma-de-tamanhos entram aqui (hover +N). */}
+                {extras.length > 0 ? (
+                  <InfoHover ariaLabel="Mais avisos desta cor" className="w-4 shrink-0 justify-center text-red-600 [&_svg]:h-3 [&_svg]:w-3">
+                    <>
+                      <span className="flex items-center gap-0.5 text-red-600"><AlertTriangle className="h-3 w-3" />+{extras.length}</span>
+                      <ul className="mt-1 list-disc pl-4">{extras.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                    </>
+                  </InfoHover>
                 ) : (
-                  <span className="w-5 shrink-0" aria-hidden />
+                  <span className="w-4 shrink-0" aria-hidden />
                 )}
                 {/* BLOCO VERTICAL pç/metragem (empilhado, aproveitando a altura das 3 linhas):
                     cima = [campo pç] pç · baixo = [metros] m. Rótulos "pç"/"m" VISÍVEIS (não viram tooltip).
@@ -482,6 +480,13 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                     <span className="w-4">m</span>
                   </span>
                 </span>
+                {/* Botão X (ocultar cor) no FIM da linha, à DIREITA (como era originalmente), centralizado
+                    na vertical. readOnly/fantasma = espaçador de mesma largura (alinhamento). */}
+                {!readOnly && !fantasma ? (
+                  <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" onClick={() => ocultarVariante(v)} title="Ocultar cor neste produto" aria-label="Ocultar cor neste produto"><X className="h-3 w-3" /></Button>
+                ) : (
+                  <span className="w-5 shrink-0" aria-hidden />
+                )}
               </div>
             );
           };
