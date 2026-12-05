@@ -450,27 +450,38 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                     )}
                   </span>
                 </span>
-                {/* Campos INTERATIVOS à direita, centralizados na vertical (NÃO descem p/ a 3ª linha). */}
-                {temAtendeInterativo && (
-                  <AtendeAPopover materialKey={materialKey} cor={v} bloco={material.variantes} t1={dist!.t1!} at={atendimento!}
-                    consumo={material.consumo} rotulo={rotulo} nomeCor={nomeCorCurto} readOnly={readOnly}
-                    onChange={(a) => setAtende(v, a)} />
-                )}
-                {distribuida || servidas.length > 0 ? (
-                  <span className="flex h-7 w-12 shrink-0 items-center justify-end gap-0.5 tabular-nums"
-                    title={distribuida ? "Só leitura — muda pelo Distribuir por loja" : "Soma das cores do Tecido 1 que ele atende"}>
-                    <Lock className="h-3 w-3 text-muted-foreground" />{v.grade_total ?? 0}
-                  </span>
-                ) : (
-                  <NumberInput disabled={readOnly} integer blankZero placeholder="0" className="h-7 w-12 shrink-0 text-right" value={fantasma ? 0 : (v.grade_total ?? 0)} data-colab-path={fantasma ? undefined : `pt-grade:${material.id ?? `${material.tipo}#${material.numero}`}:${varKey(v)}`} onChange={(e) => fantasma ? promoverFantasma(v, Number(e.target.value) || 0) : setGrade(v, Number(e.target.value) || 0)} />
-                )}
-                <span className="shrink-0 text-[9px] text-muted-foreground">pç</span>
-                <span className="w-12 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground">{fmtMetros((material.consumo || 0) * (fantasma ? 0 : (v.grade_total || 0)))} m</span>
+                {/* Botão X (ocultar cor) ENTRE a coluna da cor e o bloco pç/metragem, centralizado na
+                    vertical (dono dez/2026). readOnly/fantasma = espaçador de mesma largura (alinhamento). */}
                 {!readOnly && !fantasma ? (
                   <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" onClick={() => ocultarVariante(v)} title="Ocultar cor neste produto" aria-label="Ocultar cor neste produto"><X className="h-3 w-3" /></Button>
                 ) : (
                   <span className="w-5 shrink-0" aria-hidden />
                 )}
+                {/* BLOCO VERTICAL pç/metragem (empilhado, aproveitando a altura das 3 linhas):
+                    cima = [campo pç] pç · baixo = [metros] m. Rótulos "pç"/"m" VISÍVEIS (não viram tooltip).
+                    O AtendeAPopover interativo fica junto do campo pç (linha de cima). */}
+                <span className="flex shrink-0 flex-col items-end justify-center gap-0.5">
+                  <span className="flex items-center justify-end gap-1">
+                    {temAtendeInterativo && (
+                      <AtendeAPopover materialKey={materialKey} cor={v} bloco={material.variantes} t1={dist!.t1!} at={atendimento!}
+                        consumo={material.consumo} rotulo={rotulo} nomeCor={nomeCorCurto} readOnly={readOnly}
+                        onChange={(a) => setAtende(v, a)} />
+                    )}
+                    {distribuida || servidas.length > 0 ? (
+                      <span className="flex h-7 w-12 items-center justify-end gap-0.5 tabular-nums"
+                        title={distribuida ? "Só leitura — muda pelo Distribuir por loja" : "Soma das cores do Tecido 1 que ele atende"}>
+                        <Lock className="h-3 w-3 text-muted-foreground" />{v.grade_total ?? 0}
+                      </span>
+                    ) : (
+                      <NumberInput disabled={readOnly} integer blankZero placeholder="0" className="h-7 w-12 text-right" value={fantasma ? 0 : (v.grade_total ?? 0)} data-colab-path={fantasma ? undefined : `pt-grade:${material.id ?? `${material.tipo}#${material.numero}`}:${varKey(v)}`} onChange={(e) => fantasma ? promoverFantasma(v, Number(e.target.value) || 0) : setGrade(v, Number(e.target.value) || 0)} />
+                    )}
+                    <span className="w-4 text-[9px] text-muted-foreground">pç</span>
+                  </span>
+                  <span className="flex items-center justify-end gap-1 text-[10px] tabular-nums text-muted-foreground">
+                    <span className="w-12 text-right">{fmtMetros((material.consumo || 0) * (fantasma ? 0 : (v.grade_total || 0)))}</span>
+                    <span className="w-4">m</span>
+                  </span>
+                </span>
               </div>
             );
           };
