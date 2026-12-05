@@ -370,7 +370,7 @@ function FaixaModoPlano({
         // Alturas de linha COMPARTILHADAS resumo↔card (var CSS herdadas): a linha da variante
         // (`--h-var`) e o cabeçalho de fornecedor (`--h-fornec`) têm o MESMO valor nos dois lados,
         // então a variante N do resumo casa a variante N do card (alinhamento linha-a-linha).
-        <div className="flex items-stretch" style={{ "--h-var": "40px", "--h-fornec": "20px" } as CSSProperties}>
+        <div className="flex items-stretch" style={{ "--h-var": "58px", "--h-fornec": "20px" } as CSSProperties}>
           {/* COLUNA ESQUERDA — resumo (fixa, ~300px). ESCONDIDA no MOBILE (`hidden md:flex`): a coluna
               fixa comeria quase toda a largura e os cards ficariam sem espaço (dono set/2026). No
               mobile só a trilha de cards aparece, com scroll-snap (um card por vez). */}

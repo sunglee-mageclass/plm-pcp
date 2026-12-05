@@ -13,11 +13,11 @@ import {
 import { X, Plus, AlertTriangle, Lock } from "lucide-react";
 import { corApelidoLabel } from "@/lib/variante";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
+import { InfoHover } from "@/components/shared/InfoHover";
 import { useArtigosTecido } from "@/lib/plan-tecido/useArtigosTecido";
 import { useCoresCombos } from "@/lib/plan-tecido/useCoresCombos";
 import { varKey, fmtMetros, dedupVariantes, somaTamanhosDivergente, rotuloGrupoTecido } from "@/lib/plan-tecido/calc";
 import type { PtMaterial, PtVariante } from "@/lib/plan-tecido/types";
-import { StatusBadge } from "@/components/shared/StatusBadge";
 import { AtendeAPopover } from "./AtendeAPopover";
 import { atendimentoDoBloco } from "@/lib/plan-tecido/atendimento";
 import { ocultarNoMaterial, acharOculta, desocultarNoMaterial } from "@/lib/plan-tecido/oculta";
@@ -393,9 +393,33 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             if (espacador) return <div key={`${varKey(v)}-${vi}`} className="h-[var(--h-var,auto)] border-t border-dashed first:border-t-0" aria-hidden />;
             const div = !fantasma && divergente(v);
             const planejada = !fantasma && !v.variante_tecido_id;
-            // prod #9 (L7): pç ≠ soma dos tamanhos (mapa não vazio) — só avisa; o texto completo vai abaixo da lista.
+            // prod #9 (L7): pç ≠ soma dos tamanhos (mapa não vazio) — só avisa; o texto completo vai no ícone de alerta.
             const somaTam = fantasma ? null : somaTamanhosDivergente(v);
             const { cor, apelido } = corEApelido(v);
+            // Distribuição por produto: cor do T1 distribuída OU cor de bloco amarrada = pç SÓ LEITURA (derivado).
+            // Levantado do antigo IIFE p/ alimentar tanto a 3ª linha de selos quanto os inputs à direita.
+            const distribuida = !fantasma && distLigado && ehT1 && temDistribuicao(v.distribuicao);
+            const servidas = !fantasma && atendimento ? (atendimento.porCor.get(varKey(v)) ?? []) : [];
+            const temAtendeInterativo = !fantasma && !!atendimento && !!dist?.t1;
+            // 3 LINHAS NA COLUNA DA COR (dono dez/2026): cor base · apelido · SELO PRINCIPAL [+ ícone de alerta "+N"].
+            // Os MESMOS condicionais de antes (fantasma/divergente/planejada/multiFornecedor/distribuída/atende a);
+            // só muda ONDE aparecem. Selos informativos listados por PRIORIDADE; o 1º aplicável vira o principal.
+            // "divergente" e o aviso de soma de tamanhos NUNCA entram como texto na 3ª linha — sempre no ícone.
+            type Selo = { texto: string; className: string };
+            const selos: Selo[] = [];
+            if (distribuida) selos.push({ texto: "distribuído", className: "rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" });
+            if (fantasma) selos.push({ texto: "do grupo", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground" });
+            if (planejada) selos.push({ texto: "planejada", className: "rounded bg-amber-100 px-1 text-[9px] font-medium text-amber-700" });
+            if (!fantasma && multiFornecedor) selos.push({ texto: nomeTecidoDaVariante(v), className: "max-w-[120px] truncate rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" });
+            if (!fantasma && atendimento && servidas.length > 0) selos.push({ texto: `atende a ${servidas.length}`, className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground" });
+            // Avisos (alerta vermelho): divergente, soma de tamanhos, não atende nenhuma cor.
+            const avisos: string[] = [];
+            if (div) avisos.push("Cor nao existe nas variantes do tecido (divergente)");
+            if (somaTam !== null) avisos.push(`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`);
+            if (!fantasma && atendimento && servidas.length === 0) avisos.push("Nao atende nenhuma cor do Tecido 1");
+            const seloPrincipal = selos[0] ?? null;
+            // "+N" = selos informativos restantes + todos os avisos (os extras só aparecem no hover do ícone).
+            const extras = [...selos.slice(1).map((s) => s.texto), ...avisos];
             return (
               // key com índice de exibição: uma cor pode aparecer DUPLICADA no material (anomalia de
               // dado — variante repetida no plano/BOM); `varKey(v)` sozinho colidia e disparava o
@@ -403,64 +427,43 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
               // render sem mascarar o dado (as duas linhas continuam visíveis).
               // h-[var(--h-var,auto)]: no Modo Plano a var CSS `--h-var` (herdada da faixa) fixa a altura
               // da linha IGUAL à do resumo → alinhamento linha-a-linha. Fora do Modo Plano a var não
-              // existe → cai em `auto` (altura natural pelo py-1), comportamento idêntico ao de antes.
+              // existe → cai em `auto` (altura natural pelas 3 linhas), comportamento idêntico ao de antes.
               // data-pt-primeira-var na 1ª linha (só Modo Plano, sinalizado por `variantesGrupo`): âncora
               // que o ModoPlanoView mede p/ empurrar o topo do resumo e alinhar a 1ª variante (encaixe do topo).
               <div key={`${varKey(v)}-${vi}`} data-pt-primeira-var={variantesGrupo && vi === 0 ? "" : undefined} className={`flex h-[var(--h-var,auto)] items-center gap-2 border-t border-dashed py-1 text-xs first:border-t-0 ${div ? "rounded bg-red-50" : ""} ${fantasma ? "opacity-55" : ""}`}>
                 <VarianteSwatch nome={v.cor_nome ?? v.label ?? undefined} />
-                {/* 1ª linha cor base, 2ª linha cor apelido (dono ago/2026 — igual aos painéis) */}
-                <span className="min-w-0 flex-1" title={nomeVariante(v)}>
+                {/* Coluna da cor em 3 LINHAS FIXAS: cor base · apelido · selo principal (+ ícone de alerta).
+                    As 3 linhas existem sempre (apelido/selo vazios ocupam a altura) → toda variante tem a
+                    mesma altura, com ou sem apelido/selo (justify-center centraliza no --h-var do Modo Plano). */}
+                <span className="flex min-w-0 flex-1 flex-col justify-center" title={nomeVariante(v)}>
                   <span className="block truncate">{cor}</span>
-                  {apelido && <span className="block truncate text-[10px] leading-tight text-muted-foreground">{apelido}</span>}
+                  <span className="block min-h-[14px] truncate text-[10px] leading-tight text-muted-foreground">{apelido || " "}</span>
+                  <span className="flex min-h-[14px] items-center gap-1">
+                    {seloPrincipal ? <span className={seloPrincipal.className}>{seloPrincipal.texto}</span> : <span className="text-[9px]">{" "}</span>}
+                    {extras.length > 0 && (
+                      <InfoHover ariaLabel="Mais avisos desta cor" className="text-red-600 [&_svg]:h-3 [&_svg]:w-3">
+                        <>
+                          <span className="flex items-center gap-0.5 text-red-600"><AlertTriangle className="h-3 w-3" />+{extras.length}</span>
+                          <ul className="mt-1 list-disc pl-4">{extras.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                        </>
+                      </InfoHover>
+                    )}
+                  </span>
                 </span>
-                {!fantasma && multiFornecedor && (
-                  <span className="max-w-[88px] shrink-0 truncate rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" title={`Cor do tecido ${nomeTecidoDaVariante(v)}`}>
-                    {nomeTecidoDaVariante(v)}
-                  </span>
+                {/* Campos INTERATIVOS à direita, centralizados na vertical (NÃO descem p/ a 3ª linha). */}
+                {temAtendeInterativo && (
+                  <AtendeAPopover materialKey={materialKey} cor={v} bloco={material.variantes} t1={dist!.t1!} at={atendimento!}
+                    consumo={material.consumo} rotulo={rotulo} nomeCor={nomeCorCurto} readOnly={readOnly}
+                    onChange={(a) => setAtende(v, a)} />
                 )}
-                {fantasma ? (
-                  <span className="shrink-0 rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground" title="Cor de outro card do mesmo tecido — digite peças para adicioná-la aqui">do grupo</span>
-                ) : div ? (
-                  <span className="flex shrink-0 items-center gap-0.5 text-[9px] font-medium text-red-600" title="Cor não existe nas variantes do tecido"><AlertTriangle className="h-3 w-3" />divergente</span>
-                ) : planejada ? (
-                  <span className="shrink-0 rounded bg-amber-100 px-1 text-[9px] font-medium text-amber-700" title="Cor planejada — vira variante quando o tecido tiver essa cor">planejada</span>
-                ) : null}
-                {somaTam !== null && (
-                  <span role="img" className="shrink-0 text-amber-600" title={`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`} aria-label={`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`}>
-                    <AlertTriangle className="h-3 w-3" />
+                {distribuida || servidas.length > 0 ? (
+                  <span className="flex h-7 w-12 shrink-0 items-center justify-end gap-0.5 tabular-nums"
+                    title={distribuida ? "Só leitura — muda pelo Distribuir por loja" : "Soma das cores do Tecido 1 que ele atende"}>
+                    <Lock className="h-3 w-3 text-muted-foreground" />{v.grade_total ?? 0}
                   </span>
+                ) : (
+                  <NumberInput disabled={readOnly} integer blankZero placeholder="0" className="h-7 w-12 shrink-0 text-right" value={fantasma ? 0 : (v.grade_total ?? 0)} data-colab-path={fantasma ? undefined : `pt-grade:${material.id ?? `${material.tipo}#${material.numero}`}:${varKey(v)}`} onChange={(e) => fantasma ? promoverFantasma(v, Number(e.target.value) || 0) : setGrade(v, Number(e.target.value) || 0)} />
                 )}
-                {(() => {
-                  // Distribuição por produto: cor do T1 distribuída OU cor de bloco amarrada = pç SÓ LEITURA (derivado).
-                  // Tudo na MESMA linha e sem aumentar a altura (Modo Plano alinha pela altura da linha — estudo R9).
-                  const distribuida = !fantasma && distLigado && ehT1 && temDistribuicao(v.distribuicao);
-                  const servidas = !fantasma && atendimento ? (atendimento.porCor.get(varKey(v)) ?? []) : [];
-                  return (
-                    <>
-                      {distribuida && (
-                        <StatusBadge tone="info" className="shrink-0 px-1 py-0 normal-case tracking-normal" title="Quantidade vinda do Distribuir por loja">distribuído</StatusBadge>
-                      )}
-                      {!fantasma && atendimento && dist?.t1 && (
-                        <AtendeAPopover materialKey={materialKey} cor={v} bloco={material.variantes} t1={dist.t1} at={atendimento}
-                          consumo={material.consumo} rotulo={rotulo} nomeCor={nomeCorCurto} readOnly={readOnly}
-                          onChange={(a) => setAtende(v, a)} />
-                      )}
-                      {!fantasma && atendimento && servidas.length === 0 && (
-                        <span role="img" className="shrink-0 text-amber-600" title="Não atende nenhuma cor do Tecido 1" aria-label="Não atende nenhuma cor do Tecido 1">
-                          <AlertTriangle className="h-3 w-3" />
-                        </span>
-                      )}
-                      {distribuida || servidas.length > 0 ? (
-                        <span className="flex h-7 w-12 shrink-0 items-center justify-end gap-0.5 tabular-nums"
-                          title={distribuida ? "Só leitura — muda pelo Distribuir por loja" : "Soma das cores do Tecido 1 que ele atende"}>
-                          <Lock className="h-3 w-3 text-muted-foreground" />{v.grade_total ?? 0}
-                        </span>
-                      ) : (
-                        <NumberInput disabled={readOnly} integer blankZero placeholder="0" className="h-7 w-12 shrink-0 text-right" value={fantasma ? 0 : (v.grade_total ?? 0)} data-colab-path={fantasma ? undefined : `pt-grade:${material.id ?? `${material.tipo}#${material.numero}`}:${varKey(v)}`} onChange={(e) => fantasma ? promoverFantasma(v, Number(e.target.value) || 0) : setGrade(v, Number(e.target.value) || 0)} />
-                      )}
-                    </>
-                  );
-                })()}
                 <span className="shrink-0 text-[9px] text-muted-foreground">pç</span>
                 <span className="w-12 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground">{fmtMetros((material.consumo || 0) * (fantasma ? 0 : (v.grade_total || 0)))} m</span>
                 {!readOnly && !fantasma ? (
