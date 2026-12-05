@@ -1,6 +1,6 @@
-import { Fragment as ReactFragment, useCallback, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Pencil, Save, X, Copy, Plus, Trash2, ArrowUp, ArrowDown, ChevronsUpDown } from "lucide-react";
+import { Fragment as ReactFragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Save, X, Copy, Plus, Trash2, ArrowUp, ArrowDown, ChevronsUpDown, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
@@ -31,7 +31,8 @@ import { useReadOnly } from "@/components/RequirePermission";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { contagemPorFaixa, custoAlvo, dentroDoAlvo, faixasOrdenadas } from "@/lib/markup/sugestao";
 import {
-  mapearCopia, combinacoesASobrescrever, chaveCombinacao, type CamposArquitetura,
+  mapearCopia, combinacoesASobrescrever, chaveCombinacao,
+  mapearMarkupPorLinha, combinacoesComMarkup, type CamposArquitetura,
 } from "@/lib/markup/copiar-escopo";
 import {
   FAIXAS_PADRAO, escopoPronto, useMatriz, useOpcoesEscopo, useSubcolecoes, buscarMatriz, markupMedio,
@@ -72,6 +73,7 @@ const COLS_FRZ_DEFAULT: Record<string, number> = {
 };
 // Larguras PADRÃO FIXAS das colunas que ROLAM (não redimensionáveis) — Parte B.
 const COL_W_NUM = 110; // Preço mín/máx, Custo-alvo mín/máx
+const COL_W_MKMEDIO = 124; // Markup médio (header "Markup médio" + ⇕ não cabe em 110 → invadia a Markup)
 const COL_W_FAIXA = 64; // cada faixa
 
 /** `["par0:150",...]` → `{par0:150,...}` (ignora chave/valor inválido; clampa em [MIN,MAX]). */
@@ -144,7 +146,18 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
   const roCtx = useReadOnly();
   const { colecoes, meses, anos } = useOpcoesEscopo();
 
-  const [tab, setTab] = useState<Tab>("matriz");
+  // No modo SIMPLES só existe a aba Configurações (markups-base); a matriz (Arquitetura de preço)
+  // é escondida. Default no simples = Configurações; no avançado = Arquitetura de preço.
+  const [tab, setTab] = useState<Tab>(modoAvancado ? "matriz" : "config");
+  const [tabTocado, setTabTocado] = useState(false);
+  const escolherTab = useCallback((t: Tab) => { setTabTocado(true); setTab(t); }, []);
+  // `modoAvancado` chega async (useMarkupModo cai em "simples" no 1º render). Enquanto a pessoa não
+  // escolheu uma aba: simples → Configurações; avançado → Arquitetura de preço (default de hoje).
+  // Mesmo depois de escolhida, no simples a aba Arquitetura não existe → cai em Configurações.
+  useEffect(() => {
+    if (!modoAvancado && tab === "matriz") { setTab("config"); return; }
+    if (!tabTocado) setTab(modoAvancado ? "matriz" : "config");
+  }, [modoAvancado, tab, tabTocado]);
 
   // --- escopo ---
   const [nivel, setNivel] = useState<NivelEscopo>("colecao");
@@ -344,6 +357,48 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
   };
 
   // =========================================================================
+  // "Copiar markup das Configurações" — aplica o markup-BASE de cada Linha (linhas.markup, a
+  // mesma fonte da aba Config) na matriz, casando SÓ por Linha. Rascunho: preenche o estado em
+  // edição (NÃO grava — revê e Salva), com AlertDialog de aviso quando há markups a sobrescrever.
+  // =========================================================================
+  const { data: linhasBase = [] } = useQuery({
+    queryKey: ["markup-config-linhas"], // mesma key do MarkupConfigTab (reaproveita o cache)
+    queryFn: async () => {
+      const { data, error } = await supabase.from("linhas").select("id, nome, markup").order("nome");
+      if (error) throw error;
+      return (data ?? []) as { id: string; nome: string; markup: number | null }[];
+    },
+  });
+
+  const [cpMkAviso, setCpMkAviso] = useState(0); // >0 = AlertDialog de sobrescrita aberto
+
+  const aplicarMarkupPorLinha = () => {
+    // destino = combinações com os campos EFETIVOS (override em edição ou salvo)
+    const destino = combinacoes.map((c) => ({ ...c, ...cfgDe(c) }));
+    const aplicar = mapearMarkupPorLinha(linhasBase, destino);
+    setCfgMap((m) => {
+      const next = { ...m };
+      for (const c of combinacoes) {
+        const k = chaveCombinacao(c);
+        const campos = aplicar.get(k);
+        if (campos) next[k] = { ...campos };
+      }
+      return next;
+    });
+    toast.success("Markup das Configurações aplicado (rascunho — revise e Salve).");
+  };
+
+  const copiarMarkupDasConfig = () => {
+    const destino = combinacoes.map((c) => ({ ...c, ...cfgDe(c) }));
+    const sobrescreve = combinacoesComMarkup(destino);
+    if (sobrescreve > 0) {
+      setCpMkAviso(sobrescreve);
+      return; // AlertDialog decide
+    }
+    aplicarMarkupPorLinha();
+  };
+
+  // =========================================================================
   // render
   // =========================================================================
   const nSalvar = combinacoes.length;
@@ -369,16 +424,16 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
         </div>
       )}
 
-      {/* tabs */}
+      {/* tabs — no modo SIMPLES a aba "Arquitetura de preço" (matriz) não aparece */}
       <div className="mb-4 flex gap-1 border-b border-border">
-        {(["matriz", "config"] as const).map((t) => (
+        {(modoAvancado ? (["matriz", "config"] as const) : (["config"] as const)).map((t) => (
           <button
             key={t}
             className={cn(
               "-mb-px border-b-2 px-3.5 py-2 text-sm font-semibold",
               tab === t ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
-            onClick={() => setTab(t)}
+            onClick={() => escolherTab(t)}
           >
             {t === "matriz" ? "Arquitetura de preço" : "Configurações (markups-base)"}
           </button>
@@ -434,6 +489,11 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
               {editando && (
                 <Button variant="outline" size="sm" onClick={() => setCopiarAberto(true)}>
                   <Copy className="mr-1.5 h-3.5 w-3.5" /> Copiar configurações de…
+                </Button>
+              )}
+              {editando && (
+                <Button variant="outline" size="sm" onClick={copiarMarkupDasConfig}>
+                  <Layers className="mr-1.5 h-3.5 w-3.5" /> Copiar markup das Configurações
                 </Button>
               )}
               {!editando ? (
@@ -567,6 +627,25 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
             ) : (
               <AlertDialogAction onClick={(e) => { e.preventDefault(); void copiarDe(); }}>Copiar</AlertDialogAction>
             )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* AlertDialog "Copiar markup das Configurações" — só quando há markups a sobrescrever */}
+      <AlertDialog open={cpMkAviso > 0} onOpenChange={(o) => { if (!o) setCpMkAviso(0); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Copiar markup das Configurações</AlertDialogTitle>
+            <AlertDialogDescription>
+              Aplica o markup-base de cada Linha (aba Configurações) em TODAS as combinações, casando por Linha.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            <b>{cpMkAviso}</b> combinação(ões) já têm markup e serão <b>sobrescritas</b> (fica como rascunho — você ainda revisa e Salva). Continuar?
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setCpMkAviso(0); aplicarMarkupPorLinha(); }}>Sobrescrever</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -730,8 +809,22 @@ function MatrizTabela({
 
   let linhaAnterior: string | null = null;
 
+  // Largura VISÍVEL do container de scroll — o bloco expandido (MarkupProdutos) fica sticky-left
+  // com ESTA largura (não a largura total da matriz), p/ acompanhar o scroll grudado à esquerda.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [larguraVisivel, setLarguraVisivel] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const medir = () => setLarguraVisivel(el.clientWidth);
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-md border border-border">
+    <div ref={scrollRef} className="max-h-[70vh] overflow-auto rounded-md border border-border">
       <table className="w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>
@@ -739,23 +832,23 @@ function MatrizTabela({
               <th
                 key={par.cima}
                 style={frzStyle(`par${i}`)}
-                className={cn(thFrz, "whitespace-normal border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}
+                className={cn(thFrz, "whitespace-normal border-b border-border px-1.5 py-2.5 text-left text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}
               >
                 {thBtn(`par${i}`, par.label)}
                 <ResizeHandle colKey={`par${i}`} />
               </th>
             ))}
-            {mostrarOcasiao && <th style={frzStyle("ocasiao")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião<ResizeHandle colKey="ocasiao" /></th>}
-            <th style={frzStyle("alvo")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}<ResizeHandle colKey="alvo" /></th>
-            <th style={frzStyle("realizado")} className={cn(thFrz, "border-b border-border px-3 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}<ResizeHandle colKey="realizado" /></th>
-            <th style={frzStyle("markup")} className={cn(thFrz, "border-b border-r-2 border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}<ResizeHandle colKey="markup" /></th>
-            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")} title="Markup médio = média do preço ÷ custo dos modelos">{thBtn("mk_medio", "Markup médio")}</th>
-            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
-            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
-            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
-            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-r border-border px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_max", "Custo-alvo máx")}</th>
+            {mostrarOcasiao && <th style={frzStyle("ocasiao")} className={cn(thFrz, "border-b border-border px-1.5 py-2.5 text-left text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>Ocasião<ResizeHandle colKey="ocasiao" /></th>}
+            <th style={frzStyle("alvo")} className={cn(thFrz, "border-b border-border px-1.5 py-2.5 text-right text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("alvo", "Modelos-alvo")}<ResizeHandle colKey="alvo" /></th>
+            <th style={frzStyle("realizado")} className={cn(thFrz, "border-b border-border px-1.5 py-2.5 text-center text-[10px] font-bold uppercase leading-tight tracking-wide text-muted-foreground")}>{thBtn("realizado", "Realizado / meta")}<ResizeHandle colKey="realizado" /></th>
+            <th style={frzStyle("markup")} className={cn(thFrz, "border-b border-r-2 border-border px-1.5 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground shadow-[2px_0_0_var(--border)]")}>{thBtn("markup", "Markup")}<ResizeHandle colKey="markup" /></th>
+            <th style={{ width: COL_W_MKMEDIO, minWidth: COL_W_MKMEDIO }} className={cn(thTopo, "whitespace-nowrap border-b border-l border-border px-2 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")} title="Markup médio = média do preço ÷ custo dos modelos">{thBtn("mk_medio", "Markup médio")}</th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-1.5 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_min", "Preço mín")}</th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-1.5 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("preco_max", "Preço máx")}</th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-border px-1.5 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_min", "Custo-alvo mín")}</th>
+            <th style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className={cn(thTopo, "border-b border-r border-border px-1.5 py-2.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted-foreground")}>{thBtn("ca_max", "Custo-alvo máx")}</th>
             {faixas.map((v) => (
-              <th key={v} style={{ width: COL_W_FAIXA, minWidth: COL_W_FAIXA }} className={cn(thTopo, "border-b border-l border-border px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
+              <th key={v} style={{ width: COL_W_FAIXA, minWidth: COL_W_FAIXA }} className={cn(thTopo, "border-b border-l border-border px-1.5 py-2.5 text-center text-[10px] font-bold uppercase tracking-wide text-primary")}>
                 <div className="flex flex-col items-center gap-0.5">
                   {/* Editando: o botão do valor abre o Dialog de editar a faixa. Em leitura: ordena pela contagem daquela faixa. */}
                   <button
@@ -774,7 +867,7 @@ function MatrizTabela({
               </th>
             ))}
             {editando && (
-              <th className={cn(thFrz, "border-b border-l-2 border-border px-2 py-2.5")}>
+              <th className={cn(thFrz, "border-b border-l-2 border-border px-1.5 py-2.5")}>
                 <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={onAddFaixa}>
                   <Plus className="mr-1 h-3 w-3" /> faixa
                 </Button>
@@ -816,7 +909,7 @@ function MatrizTabela({
                         key={par.cima}
                         data-frz
                         style={frzStyle(`par${i}`)}
-                        className={cn(tdFrz, "border-b border-border px-3 py-1.5 align-middle", aberta && "bg-primary/5")}
+                        className={cn(tdFrz, "border-b border-border px-2 py-1.5 align-middle", aberta && "bg-primary/5")}
                       >
                         <div className="truncate font-semibold text-foreground" title={cima}>{cima}</div>
                         {baixo != null && (
@@ -827,7 +920,7 @@ function MatrizTabela({
                   })}
 
                   {mostrarOcasiao && (
-                    <td data-frz style={frzStyle("ocasiao")} className={cn(tdFrz, "border-b border-border px-2 py-1.5 align-top", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
+                    <td data-frz style={frzStyle("ocasiao")} className={cn(tdFrz, "border-b border-border px-1.5 py-1.5 align-top", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
                       {editando ? (
                         <Textarea
                           className="min-h-[3rem] w-full resize-y whitespace-pre-wrap break-words text-xs"
@@ -843,7 +936,7 @@ function MatrizTabela({
                   )}
 
                   {/* modelos-alvo */}
-                  <td data-frz style={frzStyle("alvo")} className={cn(tdFrz, "border-b border-border px-3 text-right align-middle tabular-nums", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
+                  <td data-frz style={frzStyle("alvo")} className={cn(tdFrz, "border-b border-border px-2 text-right align-middle tabular-nums", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <Input type="number" min="0" step="1" className="ml-auto h-8 w-16 text-right text-xs tabular-nums" value={cfg.modelos_alvo ?? ""} onChange={(e) => setCfg(c, { modelos_alvo: e.target.value === "" ? null : Math.max(0, parseInt(e.target.value, 10) || 0) })} />
                     ) : (
@@ -852,7 +945,7 @@ function MatrizTabela({
                   </td>
 
                   {/* realizado / meta */}
-                  <td data-frz style={frzStyle("realizado")} className={cn(tdFrz, "border-b border-border px-3 text-center align-middle tabular-nums", aberta && "bg-primary/5")}>
+                  <td data-frz style={frzStyle("realizado")} className={cn(tdFrz, "border-b border-border px-2 text-center align-middle tabular-nums", aberta && "bg-primary/5")}>
                     <span className="font-extrabold">{realizado}</span>
                     <span className="text-muted-foreground"> / {meta}</span>{" "}
                     {meta > 0 && (
@@ -861,7 +954,7 @@ function MatrizTabela({
                   </td>
 
                   {/* markup (última congelada) */}
-                  <td data-frz style={frzStyle("markup")} className={cn(tdFrz, "border-b border-r-2 border-border px-3 text-right align-middle tabular-nums shadow-[2px_0_0_var(--border)]", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
+                  <td data-frz style={frzStyle("markup")} className={cn(tdFrz, "border-b border-r-2 border-border px-2 text-right align-middle tabular-nums shadow-[2px_0_0_var(--border)]", aberta && "bg-primary/5")} onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <Input type="number" step="0.1" min="0" className="ml-auto h-8 w-16 text-right text-xs tabular-nums" value={cfg.markup ?? ""} onChange={(e) => setCfg(c, { markup: e.target.value === "" ? null : Number(e.target.value) })} />
                     ) : (
@@ -870,17 +963,17 @@ function MatrizTabela({
                   </td>
 
                   {/* markup médio (derivado dos modelos; "—" sem custo/permissão) */}
-                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle tabular-nums text-muted-foreground">{mkMedio != null ? mult(mkMedio) : "—"}</td>
+                  <td style={{ width: COL_W_MKMEDIO, minWidth: COL_W_MKMEDIO }} className="h-11 border-b border-l border-border px-2 text-right align-middle tabular-nums text-muted-foreground">{mkMedio != null ? mult(mkMedio) : "—"}</td>
 
                   {/* preço mín / máx */}
-                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-2 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <FaixaPicker valor={pMin} faixas={faixas} rotulo="mín" limite={{ max: pMax }} onPick={(v) => setCfg(c, { preco_min: v, ...(v != null && pMax != null && pMax < v ? { preco_max: v } : {}) })} />
                     ) : (
                       <span className="font-bold">{brl0(pMin)}</span>
                     )}
                   </td>
-                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-2 text-right align-middle tabular-nums" onClick={(e) => editando && e.stopPropagation()}>
                     {editando ? (
                       <FaixaPicker valor={pMax} faixas={faixas} rotulo="máx" limite={{ min: pMin }} onPick={(v) => setCfg(c, { preco_max: v, ...(v != null && pMin != null && pMin > v ? { preco_min: v } : {}) })} />
                     ) : (
@@ -889,15 +982,15 @@ function MatrizTabela({
                   </td>
 
                   {/* custo-alvo */}
-                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-3 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMin)}</td>
-                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-r border-border px-3 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMax)}</td>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-border px-2 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMin)}</td>
+                  <td style={{ width: COL_W_NUM, minWidth: COL_W_NUM }} className="h-11 border-b border-r border-border px-2 text-right align-middle font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl0(caMax)}</td>
 
                   {/* faixas = contagem; verde se dentro do alvo */}
                   {faixas.map((v, i) => {
                     const n = cont[i];
                     const noAlvo = dentroDoAlvo(v, pMin, pMax);
                     return (
-                      <td key={v} style={{ width: COL_W_FAIXA, minWidth: COL_W_FAIXA }} className={cn("h-11 border-b border-l border-border px-2 text-center align-middle tabular-nums", noAlvo && "bg-emerald-50 dark:bg-emerald-950/40")}>
+                      <td key={v} style={{ width: COL_W_FAIXA, minWidth: COL_W_FAIXA }} className={cn("h-11 border-b border-l border-border px-1.5 text-center align-middle tabular-nums", noAlvo && "bg-emerald-50 dark:bg-emerald-950/40")}>
                         {n > 0 ? (
                           <span className={cn("font-bold", noAlvo ? "text-emerald-600 dark:text-emerald-400" : "rounded px-1.5 text-destructive ring-1 ring-destructive/60")}>{n}</span>
                         ) : (
@@ -918,6 +1011,7 @@ function MatrizTabela({
                         faixas={faixas}
                         precoMin={pMin}
                         precoMax={pMax}
+                        larguraVisivel={larguraVisivel}
                       />
                     </td>
                   </tr>

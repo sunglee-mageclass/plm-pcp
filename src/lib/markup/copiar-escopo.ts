@@ -119,3 +119,56 @@ export function combinacoesASobrescrever(
   }
   return n;
 }
+
+// ---------------------------------------------------------------------------
+// "Copiar markup das Configurações" (ajuste 5, 04/dez)
+// ---------------------------------------------------------------------------
+
+/** O markup-base de cada Linha (a mesma fonte da aba Config: `linhas.markup`). */
+export type MarkupBaseLinha = { id: string; markup: number | null };
+
+/**
+ * Mapeia o markup-BASE de cada Linha (de `linhas.markup`) nas combinações do destino, casando
+ * SÓ por Linha: toda combinação cuja `linha_id = X` recebe o markup-base da Linha X.
+ *
+ * - Alcance: TODAS as combinações do destino (sobrescreve o markup atual delas).
+ * - Só o campo `markup` muda; preço mín/máx, modelos-alvo e ocasião são PRESERVADOS (por isso
+ *   a função recebe os campos atuais de cada combinação e os reemite inalterados, trocando só o
+ *   markup). A tela funde o resultado no estado em edição (rascunho — revê e Salva).
+ * - Linha sem markup-base (não cadastrado / `null`) → `markup` vira `null` na combinação (zera o
+ *   markup atual dela, coerente com "casa por Linha" — a Linha não tem markup-base a aplicar).
+ * - Combinação sem `linha_id` não casa com nenhuma Linha → `markup` vira `null`.
+ *
+ * Função PURA: recebe os markups-base das linhas e as combinações do destino (dimensões + campos
+ * atuais) e devolve `chave → campos a aplicar` (markup novo + os demais campos preservados).
+ */
+export function mapearMarkupPorLinha(
+  linhas: readonly MarkupBaseLinha[],
+  destino: readonly (DimsCombinacao & Partial<CamposArquitetura>)[],
+): Map<string, CamposArquitetura> {
+  const num = (v: unknown): number | null => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const markupPorLinha = new Map<string, number | null>();
+  for (const l of linhas) markupPorLinha.set(String(l.id), num(l.markup));
+
+  const aplicar = new Map<string, CamposArquitetura>();
+  for (const d of destino) {
+    const chave = chaveCombinacao(d);
+    const atual = camposDe(d);
+    const base = d.linha_id != null ? (markupPorLinha.get(String(d.linha_id)) ?? null) : null;
+    aplicar.set(chave, { ...atual, markup: base });
+  }
+  return aplicar;
+}
+
+/** Quantas combinações do destino já têm markup definido (seriam sobrescritas). */
+export function combinacoesComMarkup(
+  destino: readonly (DimsCombinacao & Partial<CamposArquitetura>)[],
+): number {
+  let n = 0;
+  for (const d of destino) if (camposDe(d).markup != null) n += 1;
+  return n;
+}

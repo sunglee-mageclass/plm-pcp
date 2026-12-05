@@ -4,6 +4,8 @@ import {
   temConteudo,
   mapearCopia,
   combinacoesASobrescrever,
+  mapearMarkupPorLinha,
+  combinacoesComMarkup,
   type ComboArquitetura,
 } from "@/lib/markup/copiar-escopo";
 
@@ -113,5 +115,67 @@ describe("combinacoesASobrescrever", () => {
     const destino: ComboArquitetura[] = [dims()];
     const { aplicar } = mapearCopia(origem, destino);
     expect(combinacoesASobrescrever(destino, aplicar)).toBe(0);
+  });
+});
+
+describe("mapearMarkupPorLinha (Copiar markup das Configurações)", () => {
+  it("aplica o markup-base da Linha em TODAS as combinações dessa linha, preservando os demais campos", () => {
+    const linhas = [{ id: "L1", markup: 3.2 }, { id: "L2", markup: 5 }];
+    const destino: ComboArquitetura[] = [
+      dims({ linha_id: "L1", markup: 9, preco_min: 58, preco_max: 98, modelos_alvo: 4, ocasiao: "Festa" }),
+      dims({ linha_id: "L2", categoria_id: "C2", markup: null, preco_min: 68 }),
+    ];
+    const r = mapearMarkupPorLinha(linhas, destino);
+    const a = r.get(chaveCombinacao(destino[0]))!;
+    expect(a.markup).toBe(3.2); // markup-base da L1 sobrescreve o 9
+    expect(a.preco_min).toBe(58); // demais campos preservados
+    expect(a.preco_max).toBe(98);
+    expect(a.modelos_alvo).toBe(4);
+    expect(a.ocasiao).toBe("Festa");
+    const b = r.get(chaveCombinacao(destino[1]))!;
+    expect(b.markup).toBe(5);
+    expect(b.preco_min).toBe(68);
+  });
+
+  it("linha sem markup-base (null/ausente) ou combinação sem linha_id → markup vira null", () => {
+    const linhas = [{ id: "L1", markup: null }];
+    const destino: ComboArquitetura[] = [
+      dims({ linha_id: "L1", markup: 7 }), // linha sem base
+      dims({ linha_id: null, markup: 8 }), // combinação sem linha
+      dims({ linha_id: "LX", markup: 9 }), // linha não cadastrada
+    ];
+    const r = mapearMarkupPorLinha(linhas, destino);
+    expect(r.get(chaveCombinacao(destino[0]))!.markup).toBeNull();
+    expect(r.get(chaveCombinacao(destino[1]))!.markup).toBeNull();
+    expect(r.get(chaveCombinacao(destino[2]))!.markup).toBeNull();
+  });
+
+  it("markup-base <= 0 ou string é normalizado (positivo válido; senão null)", () => {
+    const linhas = [
+      { id: "L1", markup: "4.5" as unknown as number },
+      { id: "L2", markup: 0 },
+      { id: "L3", markup: -2 },
+    ];
+    const destino: ComboArquitetura[] = [
+      dims({ linha_id: "L1" }),
+      dims({ linha_id: "L2", categoria_id: "C2" }),
+      dims({ linha_id: "L3", categoria_id: "C3" }),
+    ];
+    const r = mapearMarkupPorLinha(linhas, destino);
+    expect(r.get(chaveCombinacao(destino[0]))!.markup).toBe(4.5);
+    expect(r.get(chaveCombinacao(destino[1]))!.markup).toBeNull();
+    expect(r.get(chaveCombinacao(destino[2]))!.markup).toBeNull();
+  });
+});
+
+describe("combinacoesComMarkup", () => {
+  it("conta só as combinações com markup definido", () => {
+    const destino: ComboArquitetura[] = [
+      dims({ markup: 3 }),
+      dims({ categoria_id: "C2", markup: null }),
+      dims({ categoria_id: "C3" }),
+      dims({ categoria_id: "C4", markup: 5 }),
+    ];
+    expect(combinacoesComMarkup(destino)).toBe(2);
   });
 });

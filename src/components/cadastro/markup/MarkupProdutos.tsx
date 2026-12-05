@@ -1,3 +1,4 @@
+import type React from "react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { useSignedUrlBucket } from "@/components/planejamento/modelo-shared";
@@ -25,18 +26,32 @@ export function MarkupProdutos({
   faixas,
   precoMin,
   precoMax,
+  larguraVisivel,
 }: {
   modelos: readonly ModeloCombo[];
   markup: number | null;
   faixas: readonly number[];
   precoMin: number | null;
   precoMax: number | null;
+  /**
+   * Largura (px) da ÁREA VISÍVEL do container de scroll da matriz. O bloco expandido fica
+   * `sticky left-0` com ESTA largura (não a largura total da matriz) — assim ele acompanha o
+   * scroll horizontal grudado à esquerda, sem esticar nem ser coberto pelas colunas congeladas
+   * do header-pai. `undefined`/0 = ainda não medido → cai em 100% (comportamento antigo).
+   */
+  larguraVisivel?: number;
 }) {
   const mk = markup ?? 0;
   const comCusto = modelos.filter((m) => (m.custo ?? 0) > 0).length;
 
+  // O conteúdo fica grudado à esquerda (sticky left-0) numa largura = viewport do scroll da matriz.
+  // bg OPACO: a área por trás (colunas da matriz) não pode transparecer sob o bloco.
+  const wrapStyle: React.CSSProperties = larguraVisivel && larguraVisivel > 0
+    ? { position: "sticky", left: 0, width: larguraVisivel, maxWidth: larguraVisivel }
+    : { position: "sticky", left: 0, width: "100%" };
+
   return (
-    <div className="bg-muted/40 px-5 py-3 text-xs">
+    <div style={wrapStyle} className="bg-muted/40 px-5 py-3 text-xs">
       <div className="mb-2 font-semibold uppercase tracking-wide text-muted-foreground">
         {modelos.length} produto(s){comCusto < modelos.length && ` · ${comCusto} com custo`}
         {mk > 0 && ` · markup ideal ${mult(mk)} (margem ${mult(mk * 0.9)}–${mult(mk * 1.1)})`}
@@ -46,40 +61,44 @@ export function MarkupProdutos({
       {modelos.length === 0 ? (
         <div className="italic text-muted-foreground">Nenhum produto nesta combinação.</div>
       ) : (
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="text-[10px] uppercase tracking-wide text-muted-foreground">
-              <th className="px-2 py-1 text-left font-bold">Produto</th>
-              <th className="px-2 py-1 text-right font-bold">Custo</th>
-              <th className="px-2 py-1 text-right font-bold">Preço base</th>
-              <th className="px-2 py-1 text-right font-bold">Preço atual</th>
-              <th className="px-2 py-1 text-left font-bold">Faixas sugeridas</th>
-            </tr>
-          </thead>
-          <tbody>
-            {modelos.map((m) => {
-              const custo = (m.custo ?? 0) > 0 ? (m.custo as number) : 0;
-              const s = sugestaoInteligente(custo, mk, faixas);
-              return (
-                <tr key={m.id} className="border-t border-border/60">
-                  <td className="px-2 py-1.5">
-                    <ProdutoNomeHover modelo={m} />
-                  </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">
-                    {custo > 0 ? brl(custo) : <span className="italic text-muted-foreground">sem custo</span>}
-                  </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">
-                    {s ? <b>{brl(s.base)}</b> : <span className="text-muted-foreground">—</span>}
-                  </td>
-                  <td className="px-2 py-1.5 text-right font-bold tabular-nums">{m.preco ? brl(m.preco) : "—"}</td>
-                  <td className="px-2 py-1.5">
-                    <SugestoesFaixa s={s} custo={custo} precoMin={precoMin} precoMax={precoMax} />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        // scroll PRÓPRIO quando a tabela interna passar da área visível — não empurra a matriz-pai.
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] border-collapse">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                {/* Produto congelado à esquerda dentro do bloco (bg opaco p/ não transparecer) */}
+                <th className="sticky left-0 z-10 bg-muted/40 px-1.5 py-1 text-left font-bold">Produto</th>
+                <th className="px-1.5 py-1 text-right font-bold">Custo</th>
+                <th className="px-1.5 py-1 text-right font-bold">Preço base</th>
+                <th className="px-1.5 py-1 text-right font-bold">Preço atual</th>
+                <th className="px-1.5 py-1 text-left font-bold">Faixas sugeridas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {modelos.map((m) => {
+                const custo = (m.custo ?? 0) > 0 ? (m.custo as number) : 0;
+                const s = sugestaoInteligente(custo, mk, faixas);
+                return (
+                  <tr key={m.id} className="border-t border-border/60">
+                    <td className="sticky left-0 z-10 bg-muted/40 px-1.5 py-1.5">
+                      <ProdutoNomeHover modelo={m} />
+                    </td>
+                    <td className="px-1.5 py-1.5 text-right tabular-nums">
+                      {custo > 0 ? brl(custo) : <span className="italic text-muted-foreground">sem custo</span>}
+                    </td>
+                    <td className="px-1.5 py-1.5 text-right tabular-nums">
+                      {s ? <b>{brl(s.base)}</b> : <span className="text-muted-foreground">—</span>}
+                    </td>
+                    <td className="px-1.5 py-1.5 text-right font-bold tabular-nums">{m.preco ? brl(m.preco) : "—"}</td>
+                    <td className="px-1.5 py-1.5">
+                      <SugestoesFaixa s={s} custo={custo} precoMin={precoMin} precoMax={precoMax} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
