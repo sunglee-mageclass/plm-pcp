@@ -361,7 +361,11 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
   // mesma fonte da aba Config) na matriz, casando SÓ por Linha. Rascunho: preenche o estado em
   // edição (NÃO grava — revê e Salva), com AlertDialog de aviso quando há markups a sobrescrever.
   // =========================================================================
-  const { data: linhasBase = [] } = useQuery({
+  const {
+    data: linhasBase = [],
+    isLoading: linhasLoading,
+    isError: linhasErro,
+  } = useQuery({
     queryKey: ["markup-config-linhas"], // mesma key do MarkupConfigTab (reaproveita o cache)
     queryFn: async () => {
       const { data, error } = await supabase.from("linhas").select("id, nome, markup").order("nome");
@@ -369,13 +373,28 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
       return (data ?? []) as { id: string; nome: string; markup: number | null }[];
     },
   });
+  // GATE (P-57): não aplicar markup-base enquanto a lista de linhas não carregou / falhou / está
+  // vazia — senão o "Copiar markup das Configurações" escreveria sobre dado não-carregado.
+  const markupConfigPronto = !linhasLoading && !linhasErro && linhasBase.length > 0;
 
   const [cpMkAviso, setCpMkAviso] = useState(0); // >0 = AlertDialog de sobrescrita aberto
 
   const aplicarMarkupPorLinha = () => {
+    if (!markupConfigPronto) {
+      toast.error(
+        linhasErro
+          ? "Não foi possível carregar os markups-base das linhas. Tente de novo."
+          : "Markups-base das linhas ainda não carregaram.",
+      );
+      return;
+    }
     // destino = combinações com os campos EFETIVOS (override em edição ou salvo)
     const destino = combinacoes.map((c) => ({ ...c, ...cfgDe(c) }));
     const aplicar = mapearMarkupPorLinha(linhasBase, destino);
+    if (aplicar.size === 0) {
+      toast.info("Nenhuma combinação tem Linha com markup-base definido.");
+      return;
+    }
     setCfgMap((m) => {
       const next = { ...m };
       for (const c of combinacoes) {
@@ -385,12 +404,25 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
       }
       return next;
     });
-    toast.success("Markup das Configurações aplicado (rascunho — revise e Salve).");
+    toast.success(`Markup das Configurações aplicado (rascunho — revise e Salve). ${aplicar.size} combinação(ões).`);
   };
 
   const copiarMarkupDasConfig = () => {
+    if (!markupConfigPronto) {
+      toast.error(
+        linhasErro
+          ? "Não foi possível carregar os markups-base das linhas. Tente de novo."
+          : "Markups-base das linhas ainda não carregaram.",
+      );
+      return;
+    }
     const destino = combinacoes.map((c) => ({ ...c, ...cfgDe(c) }));
-    const sobrescreve = combinacoesComMarkup(destino);
+    const aplicar = mapearMarkupPorLinha(linhasBase, destino);
+    if (aplicar.size === 0) {
+      toast.info("Nenhuma combinação tem Linha com markup-base definido.");
+      return;
+    }
+    const sobrescreve = combinacoesComMarkup(destino, aplicar);
     if (sobrescreve > 0) {
       setCpMkAviso(sobrescreve);
       return; // AlertDialog decide
@@ -492,7 +524,13 @@ export function MarkupMatrizPage({ modoAvancado }: { modoAvancado: boolean }) {
                 </Button>
               )}
               {editando && (
-                <Button variant="outline" size="sm" onClick={copiarMarkupDasConfig}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!markupConfigPronto}
+                  title={!markupConfigPronto ? "Markups-base das linhas ainda não carregaram" : undefined}
+                  onClick={copiarMarkupDasConfig}
+                >
                   <Layers className="mr-1.5 h-3.5 w-3.5" /> Copiar markup das Configurações
                 </Button>
               )}

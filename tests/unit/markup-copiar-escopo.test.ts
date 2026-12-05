@@ -137,20 +137,27 @@ describe("mapearMarkupPorLinha (Copiar markup das Configurações)", () => {
     expect(b.preco_min).toBe(68);
   });
 
-  it("linha sem markup-base (null/ausente) ou combinação sem linha_id → markup vira null", () => {
+  it("linha sem markup-base (null/ausente) ou combinação sem linha_id → PULA (não apaga markup existente)", () => {
     const linhas = [{ id: "L1", markup: null }];
     const destino: ComboArquitetura[] = [
-      dims({ linha_id: "L1", markup: 7 }), // linha sem base
-      dims({ linha_id: null, markup: 8 }), // combinação sem linha
-      dims({ linha_id: "LX", markup: 9 }), // linha não cadastrada
+      dims({ linha_id: "L1", markup: 7 }), // linha sem base → pula (markup 7 fica)
+      dims({ linha_id: null, markup: 8 }), // combinação sem linha → pula
+      dims({ linha_id: "LX", markup: 9 }), // linha não cadastrada → pula
     ];
     const r = mapearMarkupPorLinha(linhas, destino);
-    expect(r.get(chaveCombinacao(destino[0]))!.markup).toBeNull();
-    expect(r.get(chaveCombinacao(destino[1]))!.markup).toBeNull();
-    expect(r.get(chaveCombinacao(destino[2]))!.markup).toBeNull();
+    expect(r.size).toBe(0); // nada a aplicar: nenhum markup existente é tocado
   });
 
-  it("markup-base <= 0 ou string é normalizado (positivo válido; senão null)", () => {
+  it("lista de linhas VAZIA → NENHUMA mudança (fail-safe P-57: nunca apaga markup já definido)", () => {
+    const destino: ComboArquitetura[] = [
+      dims({ linha_id: "L1", markup: 7 }),
+      dims({ linha_id: "L2", categoria_id: "C2", markup: 3 }),
+    ];
+    const r = mapearMarkupPorLinha([], destino);
+    expect(r.size).toBe(0);
+  });
+
+  it("markup-base <= 0 ou string é normalizado (positivo válido aplica; 0/negativo → pula)", () => {
     const linhas = [
       { id: "L1", markup: "4.5" as unknown as number },
       { id: "L2", markup: 0 },
@@ -158,24 +165,26 @@ describe("mapearMarkupPorLinha (Copiar markup das Configurações)", () => {
     ];
     const destino: ComboArquitetura[] = [
       dims({ linha_id: "L1" }),
-      dims({ linha_id: "L2", categoria_id: "C2" }),
-      dims({ linha_id: "L3", categoria_id: "C3" }),
+      dims({ linha_id: "L2", categoria_id: "C2", markup: 9 }),
+      dims({ linha_id: "L3", categoria_id: "C3", markup: 9 }),
     ];
     const r = mapearMarkupPorLinha(linhas, destino);
     expect(r.get(chaveCombinacao(destino[0]))!.markup).toBe(4.5);
-    expect(r.get(chaveCombinacao(destino[1]))!.markup).toBeNull();
-    expect(r.get(chaveCombinacao(destino[2]))!.markup).toBeNull();
+    // L2 (base 0) e L3 (base -2) são puladas → seu markup 9 não é tocado
+    expect(r.has(chaveCombinacao(destino[1]))).toBe(false);
+    expect(r.has(chaveCombinacao(destino[2]))).toBe(false);
   });
 });
 
 describe("combinacoesComMarkup", () => {
-  it("conta só as combinações com markup definido", () => {
+  it("conta só as combinações que RECEBERÃO cópia e já têm markup definido", () => {
+    const linhas = [{ id: "L1", markup: 3.2 }];
     const destino: ComboArquitetura[] = [
-      dims({ markup: 3 }),
-      dims({ categoria_id: "C2", markup: null }),
-      dims({ categoria_id: "C3" }),
-      dims({ categoria_id: "C4", markup: 5 }),
+      dims({ linha_id: "L1", markup: 3 }), // recebe e já tem markup → conta
+      dims({ linha_id: "L1", categoria_id: "C2" }), // recebe mas estava vazia → não conta
+      dims({ linha_id: "L2", categoria_id: "C3", markup: 9 }), // não recebe (L2 sem base) → não conta
     ];
-    expect(combinacoesComMarkup(destino)).toBe(2);
+    const aplicar = mapearMarkupPorLinha(linhas, destino);
+    expect(combinacoesComMarkup(destino, aplicar)).toBe(1);
   });
 });

@@ -131,13 +131,14 @@ export type MarkupBaseLinha = { id: string; markup: number | null };
  * Mapeia o markup-BASE de cada Linha (de `linhas.markup`) nas combinações do destino, casando
  * SÓ por Linha: toda combinação cuja `linha_id = X` recebe o markup-base da Linha X.
  *
- * - Alcance: TODAS as combinações do destino (sobrescreve o markup atual delas).
- * - Só o campo `markup` muda; preço mín/máx, modelos-alvo e ocasião são PRESERVADOS (por isso
- *   a função recebe os campos atuais de cada combinação e os reemite inalterados, trocando só o
- *   markup). A tela funde o resultado no estado em edição (rascunho — revê e Salva).
- * - Linha sem markup-base (não cadastrado / `null`) → `markup` vira `null` na combinação (zera o
- *   markup atual dela, coerente com "casa por Linha" — a Linha não tem markup-base a aplicar).
- * - Combinação sem `linha_id` não casa com nenhuma Linha → `markup` vira `null`.
+ * - Alcance: todas as combinações cuja Linha TEM um markup-base de verdade (> 0). As demais são
+ *   PULADAS (não entram no mapa) — assim uma lista de linhas vazia/incompleta NUNCA apaga markup
+ *   que já existe na combinação (fail-safe: só aplica onde há base real; espelha o P-57).
+ * - Só o campo `markup` muda; preço mín/máx, modelos-alvo e ocasião são PRESERVADOS (a função
+ *   reemite os campos atuais da combinação trocando só o markup). A tela funde o resultado no
+ *   estado em edição (rascunho — revê e Salva).
+ * - Combinação sem `linha_id`, Linha não cadastrada, ou Linha com markup-base ausente/`null`/≤0 →
+ *   PULADA (nada a aplicar; o markup atual da combinação fica como está).
  *
  * Função PURA: recebe os markups-base das linhas e as combinações do destino (dimensões + campos
  * atuais) e devolve `chave → campos a aplicar` (markup novo + os demais campos preservados).
@@ -151,24 +152,35 @@ export function mapearMarkupPorLinha(
     const n = Number(v);
     return Number.isFinite(n) && n > 0 ? n : null;
   };
-  const markupPorLinha = new Map<string, number | null>();
-  for (const l of linhas) markupPorLinha.set(String(l.id), num(l.markup));
+  const markupPorLinha = new Map<string, number>();
+  for (const l of linhas) {
+    const n = num(l.markup);
+    if (n != null) markupPorLinha.set(String(l.id), n);
+  }
 
   const aplicar = new Map<string, CamposArquitetura>();
   for (const d of destino) {
+    const base = d.linha_id != null ? markupPorLinha.get(String(d.linha_id)) : undefined;
+    if (base == null) continue; // sem markup-base real → PULA (nunca apaga markup existente)
     const chave = chaveCombinacao(d);
-    const atual = camposDe(d);
-    const base = d.linha_id != null ? (markupPorLinha.get(String(d.linha_id)) ?? null) : null;
-    aplicar.set(chave, { ...atual, markup: base });
+    aplicar.set(chave, { ...camposDe(d), markup: base });
   }
   return aplicar;
 }
 
-/** Quantas combinações do destino já têm markup definido (seriam sobrescritas). */
+/**
+ * Quantas combinações que RECEBERÃO o markup-base (estão em `aplicar`) já têm markup definido —
+ * ou seja, seriam sobrescritas. Alimenta o AlertDialog de aviso. Combinação pulada (sem base) não
+ * conta, mesmo que tenha markup (não será tocada).
+ */
 export function combinacoesComMarkup(
   destino: readonly (DimsCombinacao & Partial<CamposArquitetura>)[],
+  aplicar: ReadonlyMap<string, CamposArquitetura>,
 ): number {
   let n = 0;
-  for (const d of destino) if (camposDe(d).markup != null) n += 1;
+  for (const d of destino) {
+    const chave = chaveCombinacao(d);
+    if (aplicar.has(chave) && camposDe(d).markup != null) n += 1;
+  }
   return n;
 }
