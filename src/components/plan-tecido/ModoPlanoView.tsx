@@ -374,7 +374,7 @@ function FaixaModoPlano({
           {/* COLUNA ESQUERDA — resumo (fixa, ~300px). ESCONDIDA no MOBILE (`hidden md:flex`): a coluna
               fixa comeria quase toda a largura e os cards ficariam sem espaço (dono set/2026). No
               mobile só a trilha de cards aparece, com scroll-snap (um card por vez). */}
-          <div className="hidden w-[300px] shrink-0 flex-col border-r-2 border-primary bg-muted/10 md:flex">
+          <div className="hidden w-[315px] shrink-0 flex-col border-r-2 border-primary bg-muted/10 md:flex">
             <div className="border-b">
               <FotoCarrossel paths={pf.fotosDe(nome)} onChange={(p) => pf.salvar.mutate({ nomeTecido: nome, paths: p })} nomeTecido={nome} />
             </div>

@@ -13,7 +13,7 @@ import {
 import { X, Plus, AlertTriangle, Lock } from "lucide-react";
 import { corApelidoLabel } from "@/lib/variante";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
-import { InfoHover } from "@/components/shared/InfoHover";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useArtigosTecido } from "@/lib/plan-tecido/useArtigosTecido";
 import { useCoresCombos } from "@/lib/plan-tecido/useCoresCombos";
 import { varKey, fmtMetros, dedupVariantes, somaTamanhosDivergente, rotuloGrupoTecido } from "@/lib/plan-tecido/calc";
@@ -411,7 +411,8 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             if (fantasma) selos.push({ texto: "do grupo", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground" });
             if (planejada) selos.push({ texto: "planejada", className: "rounded bg-amber-100 px-1 text-[9px] font-medium text-amber-700" });
             if (!fantasma && multiFornecedor) selos.push({ texto: nomeTecidoDaVariante(v), className: "max-w-[120px] truncate rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" });
-            if (!fantasma && atendimento && servidas.length > 0) selos.push({ texto: `atende a ${servidas.length}`, className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground" });
+            // Selo "atende a N" removido (dono dez/2026): o dropdown/popover "atende a" (AtendeAPopover,
+            // à direita, junto do campo pç) já cumpre esse papel. O AVISO "não atende nenhuma cor" (abaixo) fica.
             // Avisos (alerta vermelho): divergente, soma de tamanhos, não atende nenhuma cor.
             const avisos: string[] = [];
             if (div) avisos.push("Cor nao existe nas variantes do tecido (divergente)");
@@ -442,16 +443,28 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                     {seloPrincipal ? <span className={seloPrincipal.className}>{seloPrincipal.texto}</span> : <span className="text-[9px]">{" "}</span>}
                   </span>
                 </span>
-                {/* COLUNA PRÓPRIA do ícone de alerta vermelho (dono dez/2026), centralizada na altura da
-                    linha (items-center do container). Só com selos extras/avisos; senão espaçador de mesma
-                    largura (w-4) p/ não desalinhar. Divergente e soma-de-tamanhos entram aqui (hover +N). */}
+                {/* COLUNA PRÓPRIA do ícone de alerta vermelho (dono dez/2026), alinhada na ALTURA DO CAMPO pç
+                    (1ª linha do bloco pç/metragem) — mesma estrutura de 2 sub-linhas (flex-col justify-center
+                    gap-0.5) do bloco pç/metragem: ícone na 1ª linha h-7 (= altura do campo pç), 2ª linha vazia
+                    (= metragem). Só com selos extras/avisos; senão espaçador de mesma largura (w-4) p/ não
+                    desalinhar. Divergente e soma-de-tamanhos entram aqui (hover +N). */}
                 {extras.length > 0 ? (
-                  <InfoHover ariaLabel="Mais avisos desta cor" className="w-4 shrink-0 justify-center text-red-600 [&_svg]:h-3 [&_svg]:w-3">
-                    <>
-                      <span className="flex items-center gap-0.5 text-red-600"><AlertTriangle className="h-3 w-3" />+{extras.length}</span>
-                      <ul className="mt-1 list-disc pl-4">{extras.map((t, i) => <li key={i}>{t}</li>)}</ul>
-                    </>
-                  </InfoHover>
+                  <span className="flex shrink-0 flex-col justify-center gap-0.5">
+                    <TooltipProvider delayDuration={0}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button type="button" aria-label="Mais avisos desta cor" onClick={(e) => e.stopPropagation()}
+                            className="flex h-7 items-center gap-0.5 text-[9px] font-medium text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            <AlertTriangle className="h-3 w-3" />{extras.length > 1 ? `+${extras.length}` : ""}
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-[280px] space-y-1 text-xs leading-snug">
+                          <ul className="list-disc pl-4">{extras.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                    <span className="h-[14px]" aria-hidden />
+                  </span>
                 ) : (
                   <span className="w-4 shrink-0" aria-hidden />
                 )}
