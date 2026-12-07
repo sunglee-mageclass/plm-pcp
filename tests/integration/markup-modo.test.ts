@@ -26,11 +26,16 @@ function semTravas(sql: string): string {
 async function aplica(c: Client): Promise<void> {
   await aplicarSql(c, semTravas(ler(MIG)), MIG);
 }
+// md5 de salvar_config_loja que a guarda desta migration aceita (ANTES e DEPOIS). Com uma migration POSTERIOR viva por cima (ex.: Reforma
+// do Direcionamento T1, 20261224100000: b8a42330…) a guarda recusaria o re-aplicar — o estado vivo é um SUPERCONJUNTO deste contrato, então
+// só se confere (os casos abaixo valem igual), sem aplicar.
+const MD5_ACEITOS_PELA_MIGRATION = ["08382539bfa5f7429ee1fd61f6032d0a", "ecf40291418729dec648b0e739ec85a9"];
 async function prepara(c: Client): Promise<void> {
   exigeBancoLocal();
   await c.query("SET LOCAL lock_timeout = '3s'");
   await c.query("SET LOCAL statement_timeout = '60s'");
-  await aplica(c);
+  const vivo = (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)'))) AS m")).m;
+  if (vivo && MD5_ACEITOS_PELA_MIGRATION.includes(vivo)) await aplica(c);
 }
 
 type Erro = { code?: string; message: string; detail?: string };

@@ -344,6 +344,9 @@ const BLOCO_DA_COLUNA: Record<string, string> = {
   aprovar_custo_auto_por_versao: "cfg:aprovar_custo_auto_por_versao",
   plan_tecido_oc_bloqueia_lancado: "cfg:plan_tecido_oc_bloqueia_lancado",
   markup_modo: "cfg:markup_modo",
+  // Reforma do Direcionamento (T1): as 2 colunas (regras + leitura) vivem no MESMO card/drawer (T5) → UM bloco `cfg:direcionamento`.
+  direcionamento_regras: "cfg:direcionamento",
+  direcionamento_leitura: "cfg:direcionamento",
   explosao_requisitos: "cfg:explosao_requisitos",
   // Kanban PL configurável (Onda 3, Task 6): as 4 colunas `etapas_pl_*` vivem num ÚNICO card da Config
   // (Etapas PL), então o anel de presença/conflito é UM bloco `cfg:etapas_pl`.

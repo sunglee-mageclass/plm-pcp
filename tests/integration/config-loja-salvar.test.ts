@@ -45,6 +45,8 @@ const SALVAR_CONFIG_ACEITOS = [
   "6d35eb844c03afebccdc110e970f46d0", // 20261112110000 (F1 C fix 1: plan_tecido_oc_bloqueia_lancado)
   "36e6821ce97b3f2542cd3633c065a7a1", // 20261124100000 (F6 Fluxo 2: explosao_requisitos)
   "08382539bfa5f7429ee1fd61f6032d0a", // 20261126100000 (Kanban PL Onda 1 B: 4 configs etapas_pl_*)
+  "ecf40291418729dec648b0e739ec85a9", // 20261222100000 (Markup Avancado T1: markup_modo)
+  "b8a42330d722be4bee5601be04b6507b", // 20261224100000 (Reforma do Direcionamento T1: direcionamento_regras/_leitura)
 ];
 
 const ler = (rel: string) => readFileSync(ROOT + rel, "utf8");

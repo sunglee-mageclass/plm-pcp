@@ -25,6 +25,8 @@ import { normalizarInsumosPadrao, type InsumoPadrao } from "./insumos-padrao";
  * (urg R2 T11), é a lista "Insumos padrão" da loja (`src/lib/insumos-padrao.ts`). A 18ª,
  * `aprovar_custo_auto_por_versao` (R12, P-385), é o modo da aprovação automática de custo por versão
  * (texto `nenhum` | `interno` | `todos`). A 19ª, `plan_tecido_oc_bloqueia_lancado` (F1 C), é o toggle booleano "bloquear troca/remoção de OC em modelo lançado" (default true).
+ * Contagem ATUAL = 27 (a lista branca da RPC tem 29): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo` e, na Reforma do Direcionamento (T1),
+ * `direcionamento_regras` + `direcionamento_leitura`.
  */
 export const COLUNAS_PAGINA = [
   "timezone",
@@ -55,6 +57,11 @@ export const COLUNAS_PAGINA = [
   "etapas_pl_aba_peca_teste_status",
   // Markup Avançado (T1): modo do markup por loja (texto `simples` | `avancado`). Coluna NORMAL → diff padrão.
   "markup_modo",
+  // Reforma do Direcionamento (T1): regras de distribuição (lista ORDENADA, jsonb) e parâmetros da leitura da proporção
+  // ({margem, limiar, opcao4x}). 2 colunas NORMAIS (não-kanban) → diff padrão, como `revenda_kanban_requisitos`. O servidor
+  // (`salvar_config_loja`) valida o catálogo; a lib pura `src/lib/direcionamento/` (T2) espelha o mesmo catálogo.
+  "direcionamento_regras",
+  "direcionamento_leitura",
 ] as const;
 export type ColunaPagina = (typeof COLUNAS_PAGINA)[number];
 
@@ -91,6 +98,12 @@ export type ConfigLojaColab = {
   etapas_pl_requisitos?: Record<string, string[]>;
   etapas_pl_automatico?: boolean;
   etapas_pl_aba_peca_teste_status?: string | null;
+  // Reforma do Direcionamento (T1): OPCIONAIS no shape (mesma razão das etapas_pl_*: a tela da Config da Loja só passa a gerenciá-las
+  // quando o drawer de regras entrar — T5; até lá `cfg[k]` e `baseUi[k]` são `undefined`, `igual` → não tocada, nada vai no payload).
+  // `direcionamento_regras` = lista ORDENADA (cada item `{tipo, lojas, params}` ou `{tipo:'blocos', quantidade, limites, condicoes}` —
+  // o shape fino é da T2, `src/lib/direcionamento/tipos.ts`); `direcionamento_leitura` = `{margem, limiar, opcao4x}` (chave ausente = default).
+  direcionamento_regras?: unknown[];
+  direcionamento_leitura?: { margem?: number; limiar?: number; opcao4x?: boolean };
   [k: string]: unknown;
 };
 
@@ -244,6 +257,8 @@ const ROTULOS: Record<string, string> = {
   aprovar_custo_auto_por_versao: "Aprovação automática de custo",
   plan_tecido_oc_bloqueia_lancado: "Bloqueio de OC em modelo lançado",
   markup_modo: "Modo de markup",
+  direcionamento_regras: "Regras do Direcionamento",
+  direcionamento_leitura: "Leitura da proporção (Direcionamento)",
   explosao_requisitos: "Requisitos do Envio à Explosão",
   etapas_pl_kanban: "Etapas do PL (colunas)",
   etapas_pl_requisitos: "Requisitos das Etapas PL",
