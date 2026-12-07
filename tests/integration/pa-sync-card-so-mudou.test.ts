@@ -190,7 +190,7 @@ describe.skipIf(!(hasDb && LOCAL))("PA sync só-mudou — banco (cópia local)",
           has_function_privilege('public', to_regprocedure($1), 'EXECUTE') AS p,
           has_function_privilege('anon', to_regprocedure($1), 'EXECUTE') AS a,
           has_function_privilege('authenticated', to_regprocedure($1), 'EXECUTE') AS u`, [`public.${SIG}`]);
-      expect([MD5_DEPOIS, ...md5OuSucessorI3(SIG, MD5_L8), "6ee839664aa50b7a4cf3abb987275d80"]).toContain(r.m); // [11.9] 170500 (barra de custo fechado) por cima // Release I3a por cima da L8 (sucessor)
+      expect([MD5_DEPOIS, ...md5OuSucessorI3(SIG, MD5_L8), "6ee839664aa50b7a4cf3abb987275d80", "d35dcba619109dcb80cb535a3868ef16"]).toContain(r.m); // [11.9] 170500 (barra de custo fechado) por cima // Release I3a por cima da L8 (sucessor) // dist-pa-pi 20261223100000 por cima (distribuicao)
       expect({ ...r, m: undefined }).toEqual({ m: undefined, p: false, a: false, u: false });
     });
   });

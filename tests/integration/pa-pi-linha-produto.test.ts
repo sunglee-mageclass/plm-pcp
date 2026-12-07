@@ -23,9 +23,10 @@ const T = TENANT_TESTE;
 const LOCAL = hasDb && ehBancoLocal();
 
 // ANTES = md5 vivo apos a paridade PA/PI (Tasks 1-3); DEPOIS = este complemento.
-const FUNCS: Record<string, { sig: string; antes: string; depois: string }> = {
-  salvarPA: { sig: "public._salvar_produto_acabado_core(uuid,jsonb,jsonb)", antes: "8380b15f5ae3ad9d581d3205cb23a4ec", depois: "53a0745fd4f548547485679c19c2363a" },
-  salvarPI: { sig: "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)", antes: "d857ebb676241e411666d699142ccabd", depois: "ba8ba0f0476c351bfa9d430ec12dc8af" },
+const FUNCS: Record<string, { sig: string; antes: string; depois: string; suc?: string[] }> = {
+  // suc = sucessores por cima (nunca trocar o pino; dist-pa-pi 20261223100000 redefine os 2 _core de salvar p/ gravar a distribuicao)
+  salvarPA: { sig: "public._salvar_produto_acabado_core(uuid,jsonb,jsonb)", antes: "8380b15f5ae3ad9d581d3205cb23a4ec", depois: "53a0745fd4f548547485679c19c2363a", suc: ["d35dcba619109dcb80cb535a3868ef16"] },
+  salvarPI: { sig: "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)", antes: "d857ebb676241e411666d699142ccabd", depois: "ba8ba0f0476c351bfa9d430ec12dc8af", suc: ["2255c114bd6f3b4b251d8f702cf492c5"] },
   cardPA: { sig: "public._criar_card_produto_acabado_core(uuid)", antes: "dcbfa5bd2d3cee921d46a9335b3f468c", depois: "2bb5b74a8e2b4130d426310d62069d82" },
   cardPI: { sig: "public._criar_card_produto_importado_core(uuid)", antes: "33b39eab715ac168af5e678e0a051e60", depois: "e12562cee2e7530c4d7256213e7d4926" },
   espelho: { sig: "public.fn_modelo_espelho_categoria()", antes: "2e0c70f661e42610e87da2b934dec962", depois: "640a14561ed5cbe6d02855580915e96c" },
@@ -143,7 +144,7 @@ describe.skipIf(!LOCAL)("PA/PI linha no produto — banco (copia local)", () => 
     await withTx(async (c) => {
       for (const [k, f] of Object.entries(FUNCS)) {
         const r = await um<any>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [f.sig]);
-        expect(r.m, k).toBe(f.depois);
+        expect([f.depois, ...(f.suc ?? [])], k).toContain(r.m);
         if (k !== "espelho") {
           const a = await um<any>(c, `SELECT has_function_privilege('public', to_regprocedure($1), 'EXECUTE') AS p,
               has_function_privilege('anon', to_regprocedure($1), 'EXECUTE') AS a,

@@ -122,7 +122,7 @@ describe.skipIf(!LOCAL)("PA linha+status — banco (copia local)", () => {
           has_function_privilege('authenticated', to_regprocedure($1), 'EXECUTE') AS u`, [SIG]);
       expect(r.m).not.toBe(MD5_ANTES);
       // o texto desta migration OU o sucessor do complemento "Linha no produto" (20261118130000)
-      expect([md5(corpo(MIG) + "\n"), "53a0745fd4f548547485679c19c2363a", "6ee839664aa50b7a4cf3abb987275d80"]).toContain(r.m); // [11.9] 170500 por cima (barra de custo fechado)
+      expect([md5(corpo(MIG) + "\n"), "53a0745fd4f548547485679c19c2363a", "6ee839664aa50b7a4cf3abb987275d80", "d35dcba619109dcb80cb535a3868ef16"]).toContain(r.m); // [11.9] 170500 por cima (barra de custo fechado); dist-pa-pi 20261223100000 por cima (distribuicao)
       expect({ ...r, m: undefined }).toEqual({ m: undefined, p: false, a: false, u: false });
       const col = await um<any>(c, `SELECT data_type FROM information_schema.columns
                                       WHERE table_schema='public' AND table_name='produtos_acabados' AND column_name='status'`);

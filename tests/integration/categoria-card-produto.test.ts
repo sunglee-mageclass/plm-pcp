@@ -261,7 +261,7 @@ describe.skipIf(!(hasDb && LOCAL))("P-137 categoria card → produto — banco (
           md5(pg_get_functiondef('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)'::regprocedure)) AS core`);
       // Release I3a (20261030100000) redefine o core POR CIMA da L8 (só Categoria do tecido / Material do aviamento; o trecho da
       // P-136 fica) — sucessor aceito.
-      expect([MD5_CORE_P136, ...md5OuSucessorI3("_salvar_produto_acabado_core(uuid,jsonb,jsonb)", MD5_CORE_L8), "6ee839664aa50b7a4cf3abb987275d80"]).toContain(r.core); // [11.9] 170500 por cima
+      expect([MD5_CORE_P136, ...md5OuSucessorI3("_salvar_produto_acabado_core(uuid,jsonb,jsonb)", MD5_CORE_L8), "6ee839664aa50b7a4cf3abb987275d80", "d35dcba619109dcb80cb535a3868ef16"]).toContain(r.core); // [11.9] 170500 por cima // dist-pa-pi 20261223100000 por cima (distribuicao)
       // R13 (20261105100000) redefine fn_modelo_espelho_categoria POR CIMA (o "produto tem pedido" passa a olhar os ITENS da OC;
       // o resto da funcao fica) — sucessor aceito pela cadeia (md5 pos-R13 conferido contra o vivo; o pino segue sendo guard).
       expect(md5OuSucessorI3("fn_modelo_espelho_categoria()", MD5_FN)).toContain(r.fn);
