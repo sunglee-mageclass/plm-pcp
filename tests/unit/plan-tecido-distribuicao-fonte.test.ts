@@ -271,13 +271,26 @@ describe("Plan. Tecido — dialog Distribuir por loja (Task 6 fix1)", () => {
     expect(dlg).toContain("...Object.values(dists).flatMap((d) => Object.keys(d)),");
     expect(dlg).toContain("...Object.values(inicial.dists).flatMap((d) => Object.keys(d)),");
   });
-  it("T6 fix1 · m5: dirty usa comparação CANÔNICA (igual/canon de atendimento.ts) — nada de JSON.stringify cru", () => {
+  it("T6 fix1 · m5 (T2 desacoplamento): dirty usa comparação CANÔNICA LOCAL (`igualCanon`) — não JSON.stringify cru e sem depender de um módulo do Plan. Tecido", () => {
+    // o `canon`/`igual` de atendimento.ts segue existindo (usado pelo Sheet); o dialog agora carrega a SUA cópia local
     expect(atendimento).toContain("export function canon(");
     expect(atendimento).toContain("export const igual = ");
-    expect(dlg).toContain('import { ehTecido1, igual } from "@/lib/plan-tecido/atendimento";');
-    expect(dlg).toContain("const dirty = !igual({ prop, dists }, inicial);");
-    expect(dlg).toContain("const propMudou = !igual(prop, inicial.prop);");
+    expect(dlg).toContain("function canon(v: unknown): unknown {");
+    expect(dlg).toContain("const igualCanon = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));");
+    expect(dlg).toContain("const dirty = !igualCanon({ prop, dists }, inicial);");
+    expect(dlg).toContain("const propMudou = !igualCanon(prop, inicial.prop);");
     expect(dlg).not.toMatch(/JSON\.stringify\(\{ ?prop, ?dists ?\}\)/);
+    // T2: o dialog NÃO importa mais nada do Plan. Tecido (nem tipos Pt, nem atendimento/types/calc) — checado nas
+    // linhas de `import` (comentários podem citar "PtSlot/PtVariante" ao explicar o desacoplamento).
+    const linhasImport = dlg.split("\n").filter((l) => /^\s*import\b/.test(l));
+    for (const l of linhasImport) {
+      expect(l, l).not.toMatch(/@\/lib\/plan-tecido\//);
+      expect(l, l).not.toMatch(/\bPtSlot\b|\bPtVariante\b|\bPtMaterial\b/);
+    }
+    // e nenhuma ANOTAÇÃO de tipo Pt no código (`: PtSlot`, `<PtVariante>`, `PtSlot[]`…)
+    expect(dlg).not.toMatch(/:\s*Pt(Slot|Variante|Material)\b/);
+    expect(dlg).not.toMatch(/<Pt(Slot|Variante|Material)>/);
+    expect(dlg).not.toContain("slot.materiais");
   });
   it("T6 fix1 · m6 (implementação corrigida no fix2 · N1 — ver 3º describe): no desktop o balão do ponto abre no " +
     "HOVER do mouse; clique/toque continua abrindo; ↺ separado", () => {
@@ -301,8 +314,11 @@ describe("Plan. Tecido — dialog Distribuir por loja (Task 6 fix1)", () => {
   it("T6 fix1 · m9: preventDefault no Espaço do nome abreviado; foco visível nos 2 gatilhos; zerar mostra cor+apelido", () => {
     expect(tab).toContain('onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}');
     expect(conta(tab, "focus-visible:ring")).toBeGreaterThanOrEqual(2);
-    expect(dlg).toContain("const rotuloCor = (v: PtVariante): string => {");
-    expect(dlg).toContain("nomes.push(rotuloCor(v));");
+    // T2: `rotuloCor`/`partesCor` migraram para o ADAPTADOR (ModelCard). O dialog recebe o rótulo pronto (fonte.rotulos)
+    // e o aviso de zerar usa `fonte.rotulos[c.key]`; o cor+apelido vem da variante no card.
+    expect(card).toContain("const rotuloCor = (v: PtVariante): string => {");
+    expect(card).toContain("function partesCor(v: PtVariante):");
+    expect(dlg).toContain("nomes.push(fonte.rotulos[c.key] ?? c.cor);");
   });
 });
 
@@ -416,5 +432,86 @@ describe("Plan. Tecido — dialog Distribuir por loja (números centralizados, p
     expect(tab).toContain("<td className={TD}>{tot.base}</td>");
     expect(tab).toContain("<td className={TD}>{totalGeral.base}</td>");
     expect(tab).toContain("<td className={TD}>{totalGeral.total}</td>");
+  });
+});
+
+describe("T2 — dialog desacoplado da fonte (Plan. Tecido = adaptador fino)", () => {
+  const dlg = ler("src/components/plan-tecido/DistribuirPorLojaDialog.tsx");
+  const card = ler("src/components/plan-tecido/ModelCard.tsx");
+
+  it("a prop do dialog é uma FONTE abstrata (não `slot: PtSlot`), com cores/proporções/tamanhos/linha/cabeçalho", () => {
+    expect(dlg).toContain("export type FonteDistribuicao = {");
+    // os campos da fonte citados na tarefa
+    for (const campo of ["cores: CorDist[];", "distInicial: Record<string, Distribuicao>;", "rotulos: Record<string, string>;",
+      "proporcoes: Record<string, number> | null | undefined;", 'tamanhoTipo: "letra" | "numero" | null | undefined;',
+      "tamanhosGrade: string[];", "linhaId: string | null;", "chave: string;", "tecido1Nome: string | null;"]) {
+      expect(dlg, campo).toContain(campo);
+    }
+    // a assinatura do componente recebe `fonte` e NÃO `slot`
+    expect(dlg).toContain("export function DistribuirPorLojaDialog({ fonte,");
+    expect(dlg).not.toMatch(/\bslot: PtSlot\b/);
+    expect(dlg).not.toContain("slot.materiais");
+  });
+
+  it("o onSalvar devolve a distribuição por cor + proporção (não um PtSlot) — acoplamento mínimo", () => {
+    expect(dlg).toContain("export type ResultadoDistribuicao = {");
+    expect(dlg).toContain("distPorCor: Record<string, Distribuicao>;");
+    expect(dlg).toContain("onSalvar: (resultado: ResultadoDistribuicao) => void;");
+    expect(dlg).toContain("onSalvar({ distPorCor: dists, proporcoes: prop, propMudou });");
+  });
+
+  it("o ModelCard é o ADAPTADOR: monta a fonte do slot e reconstrói o PtSlot no onSalvar", () => {
+    expect(card).toContain("function fonteDoSlot(slot: PtSlot, tamanhosGrade: string[]): FonteDistribuicao {");
+    expect(card).toContain("function aplicarDistribuicaoNoSlot(slot: PtSlot, { distPorCor, proporcoes, propMudou }: ResultadoDistribuicao): PtSlot {");
+    // montagem da fonte: t1.variantes → CorDist, só não-oculto na TABELA
+    expect(card).toContain("const t1 = slot.materiais.find(ehTecido1);");
+    expect(card).toContain("todas.filter((v) => !v.oculta).map((v) => {");
+    expect(card).toContain("key: varKey(v), cor, apelido, swatch: v.cor_nome ?? v.label ?? null, pcCard: Number(v.grade_total) || 0");
+    // reconstrução byte-a-byte do montar() antigo (temDistribuicao / totaisDaDistribuicao / zera R10)
+    expect(card).toContain("const tot = totaisDaDistribuicao(d);");
+    expect(card).toContain("return { ...v, distribuicao: d, grades: tot.grades, grade_total: tot.total };");
+    expect(card).toContain("if (temDistribuicao(v.distribuicao)) return { ...v, distribuicao: {}, grades: {}, grade_total: 0 };");
+    // a montagem/aplicação entram no mount do dialog
+    expect(card).toContain("fonte={fonteDoSlot(slot, tamanhos ?? [])}");
+    expect(card).toContain("onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado)); setDistOpen(false); }}");
+  });
+
+  it("a lib e as tabelas (agnósticas) continuam INTOCADAS — a fonte só reusa seus tipos/funções", () => {
+    const lib = ler("src/lib/distribuicao-produto.ts");
+    const tab = ler("src/components/plan-tecido/DistribuicaoTabelas.tsx");
+    // nada de Pt nos dois arquivos agnósticos
+    expect(lib).not.toMatch(/\bPtSlot\b|\bPtVariante\b/);
+    expect(tab).not.toMatch(/\bPtSlot\b|\bPtVariante\b/);
+  });
+});
+
+describe("T2 acessório — grade ['UN'] mostra só a coluna UN (natural, sem código especial)", () => {
+  // A5: a lib já parametriza os tamanhos; grade de 1 tamanho "UN" cai no caminho normal — basta a fonte passar ["UN"].
+  it("tamanhosDoTipo(['UN'], tipo) devolve exatamente ['UN'] nos dois lados (Letra e Número)", async () => {
+    const { tamanhosDoTipo } = await import("@/lib/distribuicao-produto");
+    expect(tamanhosDoTipo(["UN"], "letra")).toEqual(["UN"]);
+    // "UN" não tem lado numérico ⇒ cai no fallback "mostra todos" (nunca esconde a grade) = ainda ["UN"]
+    expect(tamanhosDoTipo(["UN"], "numero")).toEqual(["UN"]);
+  });
+
+  it("com proporção 1 na coluna UN, a célula calculada = a Base (base por loja×cor = quantidade, sem espalhar)", async () => {
+    const { celulaCalculada, definirBase, totaisDaDistribuicao } = await import("@/lib/distribuicao-produto");
+    const prop = { UN: 1 };
+    const tamanhos = ["UN"];
+    expect(celulaCalculada(prop, "UN", 7)).toBe(7);
+    // base 7 na loja → a única célula (UN) vale 7 → total por cor = 7 (= o pç)
+    const d = definirBase({}, "loja-1", 7, prop, tamanhos, tamanhos);
+    const tot = totaisDaDistribuicao(d);
+    expect(tot.total).toBe(7);
+    expect(tot.grades).toEqual({ UN: 7 });
+  });
+
+  it("o dialog NÃO tem ramo especial para 'UN' — a única coisa é a fonte passar a grade tal e qual (tamanhosGrade)", () => {
+    const dlg = ler("src/components/plan-tecido/DistribuirPorLojaDialog.tsx");
+    // nenhum tratamento ad-hoc por tamanho "UN" no CÓDIGO (comparações/ifs); a grade vem pronta da fonte. (O comentário
+    // do campo `tamanhosGrade` cita ["UN"] só para explicar o acessório — não é código.)
+    expect(dlg).not.toMatch(/===\s*["']UN["']|["']UN["']\s*===|includes\(["']UN["']\)|\[\s*["']UN["']\s*\]\s*[;,)]/);
+    expect(dlg).toContain("const tamanhosGrade = fonte.tamanhosGrade;");
+    expect(dlg).toContain("tamanhosDoTipo(tamanhosGrade, tipo)");
   });
 });

@@ -1,7 +1,13 @@
 // Distribuição por produto — dialog "Distribuir por loja" (spec §5.3, R8–R13, R18–R19, R32–R33). Rascunho LOCAL: o
-// "Salvar" daqui aplica no card (onSalvar → funil `patch` do PlanTecidoSheet: normalização, dirty, touched, colab) e grava
-// de vez no Salvar do plano. Presença: o Dialog é portal — o ColabPresenceOverlay do <main> não alcança o conteúdo, então
+// "Salvar" daqui aplica na FONTE (onSalvar → o dono do dialog reconstrói o seu estado e grava de vez no Salvar dele).
+// Presença: o Dialog é portal — o ColabPresenceOverlay do <main> não alcança o conteúdo, então
 // este monta o SEU (scope = corpo rolável); o foco chega ao canal pelo onFocusCapture do <main> (evento React atravessa portal).
+//
+// DESACOPLADO (T2, frente Distribuir por loja PA/PI): o dialog NÃO conhece mais o Plan. Tecido (PtSlot/PtVariante). Ele
+// recebe uma FONTE abstrata `FonteDistribuicao` (cores já no formato CorDist, proporções, "Tamanho em", grade, linha p/
+// base-auto, cabeçalho) e devolve `onSalvar({distPorCor, proporcoes, propMudou})`. O Plan. Tecido (ModelCard.tsx) é um
+// ADAPTADOR FINO: monta a fonte do slot e reconstrói o PtSlot no onSalvar — comportamento byte-a-byte. O MESMO dialog
+// serve ao PA/PI (T3/T4). ⚠️ NÃO reintroduzir import de tipos Pt aqui.
 //
 // Ruling do controlador (revisão T5/M1): o fieldset (disabled=readOnly) do SheetContent do Plan. Tecido (modo só-leitura
 // da PÁGINA) desabilita qualquer <button> nativo dentro dele — inclusive o gatilho "Distribuir por loja" do ModelCard. A
@@ -27,12 +33,9 @@ import { PrintArea } from "@/components/shared/PrintArea";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
 import { printWithImages } from "@/lib/print";
-import { varKey } from "@/lib/plan-tecido/calc";
-import { ehTecido1, igual } from "@/lib/plan-tecido/atendimento";
-import type { PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 import {
-  TEXTO_AJUDA_DIST, aplicarConfigPorCor, semearBasePorPc, type BaseConfigLinha, chaveSlot, definirBase, definirCelula, definirProporcao,
-  normalizarDistribuicao, pathDistAberto, pathEhDoProduto, proporcaoDoTamanho, tamanhosDoTipo, temDistribuicao,
+  TEXTO_AJUDA_DIST, aplicarConfigPorCor, semearBasePorPc, type BaseConfigLinha, definirBase, definirCelula, definirProporcao,
+  normalizarDistribuicao, pathDistAberto, pathEhDoProduto, proporcaoDoTamanho, tamanhosDoTipo,
   tipoDoProduto, totaisDaDistribuicao, voltarAoCalculado, type Distribuicao,
 } from "@/lib/distribuicao-produto";
 import { ModeloThumb } from "./ModeloThumb";
@@ -40,47 +43,89 @@ import { DistribuicaoTabelas, type CorDist, type LojaDist } from "./Distribuicao
 
 type LojaDb = { id: string; nome: string; ativo: boolean; is_default: boolean; ordem: number | null };
 
-/** "Marrom" + "Canela" a partir da variante (a cor planejada guarda "Cor - Apelido" no label). */
-export function partesCor(v: PtVariante): { cor: string; apelido: string | null } {
-  const cor = v.cor_nome || v.label || "—";
-  const apelido = v.label && v.cor_nome && v.label.startsWith(`${v.cor_nome} - `) ? v.label.slice(v.cor_nome.length + 3) : null;
-  return { cor, apelido: apelido || null };
+/** Comparação CANÔNICA (chaves ordenadas) — igual ao `igual`/`canon` de atendimento.ts, mas LOCAL e agnóstica (o dialog
+ *  não pode depender de um módulo do Plan. Tecido). O jsonb do Postgres reordena chaves; comparar com JSON.stringify cru
+ *  acusaria "sujo" sem edição real. T6 fix1 · m5. */
+function canon(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(o).sort()) out[k] = canon(o[k]);
+    return out;
+  }
+  return v;
 }
+const igualCanon = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
-/** T6 fix1 · m9: rótulo completo (cor + apelido) da variante — a confirmação de zerar não pode mostrar só a
- *  cor base quando há apelido (2 cores "Marrom" de apelidos diferentes ficariam indistinguíveis no aviso). */
-const rotuloCor = (v: PtVariante): string => {
-  const { cor, apelido } = partesCor(v);
-  return apelido ? `${cor} · ${apelido}` : cor;
+/** FONTE abstrata do dialog — o dono (Plan. Tecido, PA, PI) monta tudo já no formato que o dialog usa INTERNAMENTE.
+ *  Sem nada de Pt: `cores` já é `CorDist[]` (a ordem é a da tela), `distInicial` é o snapshot gravado por cor (chave =
+ *  `CorDist.key`) e `rotulos` é o rótulo COMPLETO (cor · apelido) de cada cor para a confirmação de zerar. */
+export type FonteDistribuicao = {
+  /** Chave do produto nos paths de presença (R19) — ex.: `chaveSlot(slot)` no Plan. Tecido. */
+  chave: string;
+  /** Cabeçalho/impressão. */
+  nome: string | null;
+  ref: string | null;
+  thumbPath: string | null;
+  /** Nome do Tecido 1 (ou do material-fonte) exibido no cabeçalho ("Tecido 1: …"). */
+  tecido1Nome: string | null;
+  /** Cores (= variantes do Tecido 1 já filtradas e mapeadas) na ordem da tela. */
+  cores: CorDist[];
+  /** Distribuição salva por cor (chave = `CorDist.key`); NÃO normalizada — o dialog normaliza na abertura. */
+  distInicial: Record<string, Distribuicao>;
+  /** Rótulo completo por cor (chave = `CorDist.key`) para o aviso de "zerar o pç destas cores". */
+  rotulos: Record<string, string>;
+  /** Proporção da grade (card). */
+  proporcoes: Record<string, number> | null | undefined;
+  /** "Tamanho em" do produto (Letra/Número). */
+  tamanhoTipo: "letra" | "numero" | null | undefined;
+  /** Grade cor×tamanho do produto (para o acessório é `["UN"]` — o dialog mostra só a coluna UN, sem espalhar). */
+  tamanhosGrade: string[];
+  /** Linha do produto p/ a base-auto (`loja_base_linha_ler`); null = sem base-auto. */
+  linhaId: string | null;
 };
 
-export function DistribuirPorLojaDialog({ slot, tamanhosGrade, readOnly, motivoSoLeitura, presentes, onFoco, onSalvar, onClose }: {
-  slot: PtSlot;
-  tamanhosGrade: string[];
+/** O que o Salvar devolve ao dono: a distribuição final por cor + a proporção (se mudou). O dono reconstrói o SEU estado
+ *  (o Plan. Tecido reconstrói o PtSlot; PA/PI gravam na variante). Acoplamento mínimo — o dialog não conhece o destino. */
+export type ResultadoDistribuicao = {
+  distPorCor: Record<string, Distribuicao>;
+  proporcoes: Record<string, number>;
+  propMudou: boolean;
+};
+
+export function DistribuirPorLojaDialog({ fonte, readOnly, motivoSoLeitura, presentes, onFoco, onSalvar, onClose }: {
+  fonte: FonteDistribuicao;
   readOnly: boolean;
   motivoSoLeitura: string;
   presentes: PresencaColab[];
   onFoco?: (path: string | null) => void;
-  onSalvar: (novo: PtSlot) => void;
+  onSalvar: (resultado: ResultadoDistribuicao) => void;
   onClose: () => void;
 }) {
   const tenantId = useActiveTenantId();
-  const slotKey = chaveSlot(slot);
-  const tipo = tipoDoProduto(slot.tamanho_tipo);
+  const slotKey = fonte.chave;
+  const tamanhosGrade = fonte.tamanhosGrade;
+  const tipo = tipoDoProduto(fonte.tamanhoTipo);
   const tamanhos = useMemo(() => tamanhosDoTipo(tamanhosGrade, tipo), [tamanhosGrade, tipo]);
-  const t1 = slot.materiais.find(ehTecido1);
-  // Snapshot na ABERTURA (o card monta o dialog só aberto — {distOpen && …}): é o rascunho local.
-  const [inicial] = useState(() => ({
-    prop: Object.fromEntries(tamanhos.map((t) => [t, proporcaoDoTamanho(slot.proporcoes, t)])) as Record<string, number>,
-    dists: Object.fromEntries(
-      (t1?.variantes ?? []).map((v) => [varKey(v), normalizarDistribuicao(v.distribuicao, slot.proporcoes, tamanhos, tamanhosGrade)]),
-    ) as Record<string, Distribuicao>,
-  }));
+  const cores = fonte.cores;
+  // Snapshot na ABERTURA (o dono monta o dialog só aberto — {distOpen && …}): é o rascunho local. As chaves de `dists`
+  // são a UNIÃO das cores visíveis e de `distInicial` (que pode trazer uma variante oculta com distribuição salva): a
+  // oculta não aparece na tabela, mas é normalizada pela proporção e devolvida intacta no Salvar (byte a byte).
+  const [inicial] = useState(() => {
+    const chaves = new Set<string>([...cores.map((c) => c.key), ...Object.keys(fonte.distInicial)]);
+    return {
+      prop: Object.fromEntries(tamanhos.map((t) => [t, proporcaoDoTamanho(fonte.proporcoes, t)])) as Record<string, number>,
+      dists: Object.fromEntries(
+        [...chaves].map((k) => [k, normalizarDistribuicao(fonte.distInicial[k], fonte.proporcoes, tamanhos, tamanhosGrade)]),
+      ) as Record<string, Distribuicao>,
+    };
+  });
   const [prop, setProp] = useState(inicial.prop);
   const [dists, setDists] = useState(inicial.dists);
-  // T6 fix1 · m5: comparação CANÔNICA (chaves ordenadas) — reusa `igual`/`canon` de atendimento.ts, não
+  // T6 fix1 · m5: comparação CANÔNICA (chaves ordenadas) — reusa `igualCanon` (de distribuicao-produto.ts), não
   // JSON.stringify cru (o jsonb do Postgres reordena chaves; comparar bruto acusaria "sujo" sem edição real).
-  const dirty = !igual({ prop, dists }, inicial);
+  const dirty = !igualCanon({ prop, dists }, inicial);
   const [confirmarDescarte, setConfirmarDescarte] = useState(false);
   const [zeradas, setZeradas] = useState<string[] | null>(null);
   const corpoRef = useRef<HTMLDivElement>(null);
@@ -106,12 +151,12 @@ export function DistribuirPorLojaDialog({ slot, tamanhosGrade, readOnly, motivoS
 
   // F2 B' — Base por loja × LINHA × QUANTIDADE (Cadastro › Lojas): `{ "<quantidade>": { "<loja_id>": base } }` (a RPC traz
   // TODAS as quantidades da linha numa ida; cada COR casa pela sua qtd = `pcCard`). Linha sem config → `{}` (base 0 em
-  // todas, sem erro). queryKey leva a `slot.linha_id` (key única por linha). Só com linha E fora do só-leitura.
+  // todas, sem erro). queryKey leva a `fonte.linhaId` (key única por linha). Só com linha E fora do só-leitura.
   const { data: baseConfig } = useQuery({
-    queryKey: ["loja-base-linha", slot.linha_id],
-    enabled: !!tenantId && !!slot.linha_id && !readOnly,
+    queryKey: ["loja-base-linha", fonte.linhaId],
+    enabled: !!tenantId && !!fonte.linhaId && !readOnly,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("loja_base_linha_ler" as any, { _linha_id: slot.linha_id });
+      const { data, error } = await supabase.rpc("loja_base_linha_ler" as any, { _linha_id: fonte.linhaId });
       if (error) throw error;
       return ((data ?? {}) as unknown) as BaseConfigLinha;
     },
@@ -134,13 +179,6 @@ export function DistribuirPorLojaDialog({ slot, tamanhosGrade, readOnly, motivoS
     for (const id of comDado) if (!conhecidas.has(id)) out.push({ id, nome: "Loja excluída", inativa: true });
     return out;
   }, [lojasDb, dists, inicial.dists]);
-  const cores = useMemo<CorDist[]>(
-    () => (t1?.variantes ?? []).filter((v) => !v.oculta).map((v) => {
-      const { cor, apelido } = partesCor(v);
-      return { key: varKey(v), cor, apelido, swatch: v.cor_nome ?? v.label ?? null, pcCard: Number(v.grade_total) || 0 };
-    }),
-    [t1],
-  );
 
   // Presença de página (R19): com o dialog aberto e nenhum campo focado, os outros veem "neste produto".
   useEffect(() => {
@@ -183,40 +221,29 @@ export function DistribuirPorLojaDialog({ slot, tamanhosGrade, readOnly, motivoS
     setDists((atual) => aplicarConfigPorCor(atual, baseConfig, cores, idsLojasAtivas, prop, tamanhos, tamanhosGrade));
   };
 
-  // PR5/R10: aplica sobre o slot ATUAL (prop viva) — só as cores do T1 do rascunho e a proporção (se mudou).
-  const montar = () => {
+  // PR5/R10: calcula as cores que ficariam com pç 0 (tinham antes e perderam toda a distribuição) para o aviso de zerar.
+  // O dono reconstrói o destino no onSalvar; aqui só a confirmação (que é da UI do dialog). `pcCard` = o pç de antes.
+  // Itera só as cores VISÍVEIS (`cores`): uma variante oculta (fora da tabela) não gera aviso — ela não é editável
+  // aqui e seu dado é devolvido intacto no Salvar; avisar sobre uma cor que a pessoa não vê não faria sentido.
+  const coresZeradas = (): string[] => {
     const nomes: string[] = [];
-    const materiais = slot.materiais.map((m) => {
-      if (!ehTecido1(m)) return m;
-      return {
-        ...m,
-        variantes: m.variantes.map((v) => {
-          const k = varKey(v);
-          if (!(k in dists)) return v;
-          const d = dists[k];
-          const antes = Number(v.grade_total) || 0;
-          if (temDistribuicao(d)) {
-            const tot = totaisDaDistribuicao(d);
-            if (antes > 0 && tot.total === 0) nomes.push(rotuloCor(v));
-            return { ...v, distribuicao: d, grades: tot.grades, grade_total: tot.total };
-          }
-          if (temDistribuicao(v.distribuicao)) { // tinha e perdeu todas as linhas → 0 (R10)
-            if (antes > 0) nomes.push(rotuloCor(v));
-            return { ...v, distribuicao: {}, grades: {}, grade_total: 0 };
-          }
-          return v;
-        }),
-      };
-    });
-    const propMudou = !igual(prop, inicial.prop);
-    const novo: PtSlot = { ...slot, ...(propMudou ? { proporcoes: { ...(slot.proporcoes ?? {}), ...prop } } : {}), materiais };
-    return { novo, nomes };
+    for (const c of cores) {
+      const d = dists[c.key];
+      if (d && Object.keys(d).length > 0) {
+        if (c.pcCard > 0 && totaisDaDistribuicao(d).total === 0) nomes.push(fonte.rotulos[c.key] ?? c.cor);
+      } else if (inicial.dists[c.key] && Object.keys(inicial.dists[c.key]).length > 0) {
+        // tinha distribuição salva e perdeu todas as linhas → 0 (R10)
+        if (c.pcCard > 0) nomes.push(fonte.rotulos[c.key] ?? c.cor);
+      }
+    }
+    return nomes;
   };
   const salvar = (forcar = false) => {
     if (!dirty) return onClose();
-    const { novo, nomes } = montar();
+    const nomes = coresZeradas();
     if (nomes.length > 0 && !forcar) return setZeradas(nomes);
-    onSalvar(novo);
+    const propMudou = !igualCanon(prop, inicial.prop);
+    onSalvar({ distPorCor: dists, proporcoes: prop, propMudou });
   };
 
   const n = cores.length;
@@ -225,11 +252,11 @@ export function DistribuirPorLojaDialog({ slot, tamanhosGrade, readOnly, motivoS
   // e a impressão é "sem botões" por definição (P-36). A versão de TELA continua com o "i".
   const cabecalho = (impressao: boolean) => (
     <div className="flex items-start gap-3">
-      <ModeloThumb path={slot.thumb_path ?? slot.referencia_paths?.[0] ?? null} className="h-16 w-12 shrink-0" zoom alt={slot.nome ?? "Produto"} />
+      <ModeloThumb path={fonte.thumbPath} className="h-16 w-12 shrink-0" zoom alt={fonte.nome ?? "Produto"} />
       <div className="min-w-0 space-y-0.5">
-        <p className="truncate font-semibold">{slot.nome ?? "Produto sem nome"}{slot.ref ? ` · ${slot.ref}` : ""}</p>
+        <p className="truncate font-semibold">{fonte.nome ?? "Produto sem nome"}{fonte.ref ? ` · ${fonte.ref}` : ""}</p>
         <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-          Tecido 1: {t1?.artigo_nome ?? "—"} · {n} {n === 1 ? "cor" : "cores"} · tamanhos em {tipo === "numero" ? "Número" : "Letra"}
+          Tecido 1: {fonte.tecido1Nome ?? "—"} · {n} {n === 1 ? "cor" : "cores"} · tamanhos em {tipo === "numero" ? "Número" : "Letra"}
           {!impressao && (
             <InfoHover ariaLabel="De onde vêm as lojas e os tamanhos">
               O “Tamanho em” vem do Tamanho em deste card (o mesmo valor do Planejamento de Produto, seção Códigos) — trocar no card muda os tamanhos daqui. Lojas ativas de Cadastro › Lojas; os tamanhos da grade da loja no lado escolhido.
@@ -242,7 +269,7 @@ export function DistribuirPorLojaDialog({ slot, tamanhosGrade, readOnly, motivoS
   const tabelas = (modo: "edicao" | "impressao") => (
     <DistribuicaoTabelas modo={modo} slotKey={slotKey} tamanhos={tamanhos} tipo={tipo} prop={prop} cores={cores} dists={dists}
       lojas={lojas} readOnly={readOnly} onProp={setPropT} onBase={setBase} onCel={setCel} onVoltar={voltar}
-      onRecalcularConfig={modo === "edicao" && !readOnly && !!slot.linha_id ? recalcularPelaConfig : undefined} />
+      onRecalcularConfig={modo === "edicao" && !readOnly && !!fonte.linhaId ? recalcularPelaConfig : undefined} />
   );
 
   return (

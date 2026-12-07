@@ -11,6 +11,10 @@ import type { SituacaoOcRow } from "@/lib/plan-tecido/useSituacaoOcs";
 import type { DragHandle } from "./dnd";
 import { necessidadePorTecido, fmtMetros } from "@/lib/plan-tecido/calc";
 import { ehTecido1, materiaisParaAplicar } from "@/lib/plan-tecido/atendimento";
+import { varKey } from "@/lib/plan-tecido/calc";
+import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
+import type { CorDist } from "./DistribuicaoTabelas";
+import type { FonteDistribuicao, ResultadoDistribuicao } from "./DistribuirPorLojaDialog";
 import { vagaComMateriaisDeCardQueSaiu, limparMateriaisDaVaga } from "@/lib/plan-tecido/engine";
 import type { PresencaColab } from "@/hooks/useColabRegistro";
 import { fmtInt } from "@/lib/format";
@@ -71,6 +75,83 @@ function renumMateriais(materiais: PtMaterial[]): PtMaterial[] {
     const n = (porTipo[m.tipo] = (porTipo[m.tipo] ?? 0) + 1);
     return m.numero === n ? m : { ...m, numero: n };
   });
+}
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Distribuir por loja — ADAPTADOR (T2): o DistribuirPorLojaDialog é agnóstico à fonte. Aqui o Plan. Tecido monta a
+// FONTE a partir do slot (t1.variantes→CorDist, slot.proporcoes/linha_id/…) e, no Salvar, reconstrói o PtSlot EXATAMENTE
+// como antes. Tudo que o dialog calcula (base, manuais, totais, base-auto, só-leitura, colab) continua lá dentro.
+
+/** "Marrom" + "Canela" a partir da variante (a cor planejada guarda "Cor - Apelido" no label). */
+function partesCor(v: PtVariante): { cor: string; apelido: string | null } {
+  const cor = v.cor_nome || v.label || "—";
+  const apelido = v.label && v.cor_nome && v.label.startsWith(`${v.cor_nome} - `) ? v.label.slice(v.cor_nome.length + 3) : null;
+  return { cor, apelido: apelido || null };
+}
+
+/** T6 fix1 · m9: rótulo completo (cor + apelido) da variante — a confirmação de zerar não pode mostrar só a
+ *  cor base quando há apelido (2 cores "Marrom" de apelidos diferentes ficariam indistinguíveis no aviso). */
+const rotuloCor = (v: PtVariante): string => {
+  const { cor, apelido } = partesCor(v);
+  return apelido ? `${cor} · ${apelido}` : cor;
+};
+
+/** Monta a FONTE abstrata do dialog a partir do slot do Plan. Tecido (Tecido 1 = fonte das cores). As variantes ocultas
+ *  (POR SLOT) ficam de fora, igual a antes. `chave` = `slot.id ?? slot.modelo_id ?? "x"` (os paths de presença). */
+function fonteDoSlot(slot: PtSlot, tamanhosGrade: string[]): FonteDistribuicao {
+  const t1 = slot.materiais.find(ehTecido1);
+  // `cores` (a TABELA) é só o não-oculto (igual a antes); `distInicial`/`rotulos` cobrem TODAS as variantes do Tecido 1
+  // — assim uma variante OCULTA com distribuição salva é normalizada pela proporção junto das visíveis e preservada no
+  // Salvar, byte a byte como o `montar()` antigo (que iterava `t1.variantes` inteiro).
+  const todas = t1?.variantes ?? [];
+  const cores: CorDist[] = todas.filter((v) => !v.oculta).map((v) => {
+    const { cor, apelido } = partesCor(v);
+    return { key: varKey(v), cor, apelido, swatch: v.cor_nome ?? v.label ?? null, pcCard: Number(v.grade_total) || 0 };
+  });
+  const distInicial: Record<string, Distribuicao> = {};
+  const rotulos: Record<string, string> = {};
+  for (const v of todas) {
+    const k = varKey(v);
+    if (v.distribuicao) distInicial[k] = v.distribuicao;
+    rotulos[k] = rotuloCor(v);
+  }
+  return {
+    chave: slot.id ?? slot.modelo_id ?? "x",
+    nome: slot.nome ?? null,
+    ref: slot.ref ?? null,
+    thumbPath: slot.thumb_path ?? slot.referencia_paths?.[0] ?? null,
+    tecido1Nome: t1?.artigo_nome ?? null,
+    cores,
+    distInicial,
+    rotulos,
+    proporcoes: slot.proporcoes,
+    tamanhoTipo: slot.tamanho_tipo,
+    tamanhosGrade,
+    linhaId: slot.linha_id ?? null,
+  };
+}
+
+/** Reconstrói o PtSlot a partir do resultado do dialog (PR5/R10: só o Tecido 1 do rascunho e a proporção, se mudou).
+ *  É o INVERSO do `fonteDoSlot` — mantém o comportamento byte-a-byte do Salvar antigo (que ficava dentro do dialog). */
+function aplicarDistribuicaoNoSlot(slot: PtSlot, { distPorCor, proporcoes, propMudou }: ResultadoDistribuicao): PtSlot {
+  const materiais = slot.materiais.map((m) => {
+    if (!ehTecido1(m)) return m;
+    return {
+      ...m,
+      variantes: m.variantes.map((v) => {
+        const k = varKey(v);
+        if (!(k in distPorCor)) return v;
+        const d = distPorCor[k];
+        if (temDistribuicao(d)) {
+          const tot = totaisDaDistribuicao(d);
+          return { ...v, distribuicao: d, grades: tot.grades, grade_total: tot.total };
+        }
+        if (temDistribuicao(v.distribuicao)) return { ...v, distribuicao: {}, grades: {}, grade_total: 0 }; // tinha e perdeu todas as linhas → 0 (R10)
+        return v;
+      }),
+    };
+  });
+  return { ...slot, ...(propMudou ? { proporcoes: { ...(slot.proporcoes ?? {}), ...proporcoes } } : {}), materiais };
 }
 
 /** F4a T6 — o que o Sheet entrega ao card p/ montar o selo do kanban + "Mover para…" na vaga COM card (config e condições
@@ -1122,13 +1203,12 @@ export function ModelCard({
 
       {distOpen && (
         <DistribuirPorLojaDialog
-          slot={slot}
-          tamanhosGrade={tamanhos ?? []}
+          fonte={fonteDoSlot(slot, tamanhos ?? [])}
           readOnly={distSoLeitura}
           motivoSoLeitura={travado ? "Enviado à Explosão — só leitura (ver e imprimir)." : "Só leitura (ver e imprimir)."}
           presentes={presentesColab ?? []}
           onFoco={onFocoDistribuicao}
-          onSalvar={(novo) => { onChange(novo); setDistOpen(false); }}
+          onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado)); setDistOpen(false); }}
           onClose={() => setDistOpen(false)}
         />
       )}
