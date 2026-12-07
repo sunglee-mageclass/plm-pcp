@@ -455,13 +455,42 @@ describe("Release A2 (P-224 B+): loja obrigatória", () => {
     }
   });
   it("chaves reservadas/fora do formato/repetidas em chaves_colunas => 500 (nunca sobrescreve a identificação)", async () => {
-    for (const chaves of [["produto_id", "foto"], ["nome", "variantes"], ["__proto__", "foto"], ["constructor", "foto"],
+    // tecav: `aviamentos` é reservado (campo próprio do produto, array aninhado) — como chave_coluna cai no mesmo 500.
+    for (const chaves of [["produto_id", "foto"], ["nome", "variantes"], ["nome", "aviamentos"], ["__proto__", "foto"], ["constructor", "foto"],
       ["Nome", "foto"], ["nome", "nome"], ["nome-x", "foto"], [1 as any, "foto"]]) {
       const { d } = deps({ ler: vi.fn(async () => ({ ...OK, chaves_colunas: chaves }) as RespostaLer) });
       const r = await tratarRequisicao(req(), d);
       expect(r.status, JSON.stringify(chaves)).toBe(500);
       expect(d.confirmar).not.toHaveBeenCalled();
     }
+  });
+  // tecav: fluxo completo — a linha do PRODUTO traz `aviamentos` (jsonb do banco) e `subcategoria_tecido` (posicional).
+  it("tecav: produto com subcategoria_tecido (posicional) + aviamentos (array) sai correto; variante herda a sub e NÃO tem aviamentos", async () => {
+    const bom = [{ categoria: "Linha", subcategoria: "Costura" }, { categoria: "Botão", subcategoria: null }];
+    const comTecav: RespostaLer = { ...OK, chaves_colunas: ["nome", "subcategoria_tecido"], colunas: ["Nome", "Subcat"], produtos: [
+      { modelo_id: "m1", estado: "integravel", assinatura: "s1", integrado_em: null, linhas: [
+        { tipo: "produto", loja_nome: "Loja X", valores: ["Saia", "Malha Fina"], aviamentos: bom },
+        { tipo: "variante", loja_nome: "Loja X", valores: ["Saia P", "Malha Fina"] }] },
+    ] };
+    const { d } = deps({ ler: vi.fn(async () => comTecav) });
+    const r = await tratarRequisicao(req(), d);
+    expect(r.status).toBe(200);
+    const j = await corpo(r);
+    const p = j.produtos[0];
+    expect(p.subcategoria_tecido).toBe("Malha Fina");
+    expect(p.aviamentos).toEqual(bom);
+    expect(Object.keys(p)).toEqual(["produto_id", "loja_id", "loja_nome", "integrado_em", "nome", "subcategoria_tecido", "aviamentos", "variantes"]);
+    expect(p.variantes[0].subcategoria_tecido).toBe("Malha Fina"); // posicional herdada
+    expect("aviamentos" in p.variantes[0]).toBe(false); // sublinha nunca tem aviamentos
+  });
+  it("tecav: aviamentos NÃO marcado (linha do produto sem a coluna) => objeto-produto sem a chave aviamentos", async () => {
+    const semAvi: RespostaLer = { ...OK, chaves_colunas: ["nome"], colunas: ["Nome"], produtos: [
+      { modelo_id: "m1", estado: "integravel", assinatura: "s1", integrado_em: null, linhas: [
+        { tipo: "produto", loja_nome: "Loja X", valores: ["Saia"] }] }, // aviamentos ausente
+    ] };
+    const { d } = deps({ ler: vi.fn(async () => semAvi) });
+    const j = await corpo(await tratarRequisicao(req(), d));
+    expect("aviamentos" in j.produtos[0]).toBe(false);
   });
 });
 

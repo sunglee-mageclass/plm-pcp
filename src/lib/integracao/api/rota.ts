@@ -108,6 +108,8 @@ function agendarLimpeza(deps: DepsRota, tenantId: string | null): void {
 // produto tem EXATAMENTE 1 linha "produto" e o resto "variante" (senão o aninhamento perderia/inventaria dados), e as
 // chaves (`chaves_colunas`) são textos simples [a-z0-9_] fora dos nomes reservados da identificação (produto_id, loja_id,
 // loja_nome, integrado_em, variantes) e do protótipo — fora disso, 500 fail-closed.
+// tecav: `aviamentos` também é reservado (campo PRÓPRIO do produto, array aninhado — CHAVES_RESERVADAS) — uma
+// `chaves_colunas` que o traga cai no mesmo 500 fail-closed abaixo (a validação itera CHAVES_RESERVADAS).
 function validarFormato(r: RespostaLer): void {
   if (r.chaves_colunas !== undefined) {
     if (!Array.isArray(r.chaves_colunas)) throw new Error("formato invalido: chaves");

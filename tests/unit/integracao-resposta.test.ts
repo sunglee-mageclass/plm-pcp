@@ -116,6 +116,78 @@ describe("montarResposta — formato público em OBJETOS chave-valor + variantes
   });
 });
 
+describe("tecav — subcategoria_tecido (posicional) + aviamentos (array aninhado no produto)", () => {
+  // subcategoria_tecido é chave POSICIONAL simples (como categoria_tecido/linha): produto pela posição, sublinha HERDA.
+  it("subcategoria_tecido: string|null posicional no produto E herdada na sublinha (união da página)", () => {
+    const comSub: RespostaLer = {
+      ...R, chaves_colunas: ["nome", "subcategoria_tecido"], colunas: ["Nome", "Subcategoria do Tecido Principal"],
+      produtos: [
+        { modelo_id: "m1", estado: "integravel", assinatura: "a", integrado_em: null, linhas: [
+          { tipo: "produto", valores: ["Saia", "Malha Fina"] },
+          { tipo: "variante", valores: ["Saia P", "Malha Fina"] }] },
+        { modelo_id: "m2", estado: "integravel", assinatura: "b", integrado_em: null, linhas: [
+          { tipo: "produto", valores: ["Blusa", null] }] },
+      ],
+    };
+    const out = montarResposta(comSub, { geradoEm: "g", foto: () => null });
+    expect(out.produtos[0].subcategoria_tecido).toBe("Malha Fina");
+    expect(out.produtos[0].variantes[0].subcategoria_tecido).toBe("Malha Fina"); // herda do produto (posicional)
+    expect(out.produtos[1].subcategoria_tecido).toBeNull();
+    // ordem: identificação → campos (incl. subcategoria_tecido) → variantes; aviamentos NÃO aparece (não marcado)
+    expect(Object.keys(out.produtos[0])).toEqual(["produto_id", "loja_id", "loja_nome", "integrado_em", "nome", "subcategoria_tecido", "variantes"]);
+  });
+  // aviamentos MARCADO: array aninhado SÓ no produto, na ordem do banco (1 item por linha do BOM, pode ter duplicados —
+  // NÃO deduplica). A variante NUNCA tem a chave.
+  it("aviamentos marcado => produto ganha aviamentos:[{categoria,subcategoria},…] (ordem do banco, duplicados ok); variante sem a chave", () => {
+    const bom = [
+      { categoria: "Linha", subcategoria: "Costura" },
+      { categoria: "Botão", subcategoria: "Metal" },
+      { categoria: "Botão", subcategoria: "Metal" }, // duplicado de propósito (1 por linha do BOM)
+    ];
+    const comAvi: RespostaLer = {
+      ...R, chaves_colunas: ["nome"], colunas: ["Nome"],
+      produtos: [
+        { modelo_id: "m1", estado: "integravel", assinatura: "a", integrado_em: null, linhas: [
+          { tipo: "produto", valores: ["Saia"], aviamentos: bom },
+          { tipo: "variante", valores: ["Saia P"] }] },
+      ],
+    };
+    const p = montarResposta(comAvi, { geradoEm: "g", foto: () => null }).produtos[0];
+    expect(p.aviamentos).toEqual(bom); // mesma ordem, inclusive o duplicado
+    // ordem das chaves: identificação → campos → aviamentos → variantes
+    expect(Object.keys(p)).toEqual(["produto_id", "loja_id", "loja_nome", "integrado_em", "nome", "aviamentos", "variantes"]);
+    expect("aviamentos" in p.variantes[0]).toBe(false); // sublinha NUNCA tem aviamentos
+  });
+  it("aviamentos marcado mas produto sem aviamento (ou comprado) => array VAZIO (chave presente, [])", () => {
+    const comAviVazio: RespostaLer = {
+      ...R, chaves_colunas: ["nome"], colunas: ["Nome"],
+      produtos: [
+        { modelo_id: "m1", estado: "integravel", assinatura: "a", integrado_em: null, linhas: [
+          { tipo: "produto", valores: ["Blusa"], aviamentos: [] }] },
+      ],
+    };
+    const p = montarResposta(comAviVazio, { geradoEm: "g", foto: () => null }).produtos[0];
+    expect(p.aviamentos).toEqual([]); // marcado => chave presente, mesmo vazia (distingue de "não marcado")
+    expect(Object.keys(p)).toContain("aviamentos");
+  });
+  it("aviamentos NÃO marcado (coluna null/ausente) => o objeto-produto NÃO tem a chave aviamentos", () => {
+    const semAvi: RespostaLer = {
+      ...R, chaves_colunas: ["nome"], colunas: ["Nome"],
+      produtos: [
+        { modelo_id: "m1", estado: "integravel", assinatura: "a", integrado_em: null, linhas: [
+          { tipo: "produto", valores: ["Saia"], aviamentos: null }] },
+        { modelo_id: "m2", estado: "integravel", assinatura: "b", integrado_em: null, linhas: [
+          { tipo: "produto", valores: ["Blusa"] }] }, // aviamentos ausente (undefined)
+      ],
+    };
+    const out = montarResposta(semAvi, { geradoEm: "g", foto: () => null });
+    for (const p of out.produtos) {
+      expect("aviamentos" in p).toBe(false); // null e ausente => chave omitida
+      expect(Object.keys(p)).toEqual(["produto_id", "loja_id", "loja_nome", "integrado_em", "nome", "variantes"]);
+    }
+  });
+});
+
 describe("Manual da API (P-81 A) — 9 tópicos e exemplos no formato real", () => {
   it("9 tópicos na ordem do mockup; comandos com o endereço do site e a chave fictícia", () => {
     const m = montarManual("https://sistrama.sung-lee.workers.dev");
