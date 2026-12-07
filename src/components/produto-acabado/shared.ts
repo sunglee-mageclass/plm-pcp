@@ -9,6 +9,7 @@ import { precoAtacado, precoVarejo } from "@/lib/preco-revenda";
 import { colunasTravadas } from "@/lib/integracao/trava";
 import { brl } from "@/lib/format";
 import type { TamanhoTipo } from "@/lib/tamanho";
+import type { Distribuicao } from "@/lib/distribuicao-produto";
 import { type EntradaPedido, type ProdutoPedido } from "@/lib/pedido-oc-lote";
 
 export type Opt = { id: string; nome: string };
@@ -22,6 +23,12 @@ export type VarianteDraft = {
   cor_apelido_id: string | null;
   peso: number;
   qtd: number;
+  // "Distribuir por loja" (T3/T4): distribuição por loja×tamanho desta cor, forma
+  // `{loja_id:{base,grades,manuais,ocultas?}}` (MESMO shape do Plan. Tecido,
+  // `plan_tecido_variantes.distribuicao`). Gravada na coluna `produto_acabado_variantes.distribuicao`
+  // via `salvar_produto_acabado` (`_variantes`): chave AUSENTE = o servidor MANTÉM; `{}` = sem
+  // distribuição. Opcional/retrocompatível — fixtures/rascunhos antigos sem a chave não mudam nada.
+  distribuicao?: Distribuicao | null;
 };
 
 export type CelulaGradeOc = { pedida: number; recebida: number; defeito: number };

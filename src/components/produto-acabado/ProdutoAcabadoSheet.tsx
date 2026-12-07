@@ -101,7 +101,7 @@ function useOptCat(table: string, fk: string) {
 
 function rowToDraft(row: any): ProdutoDraft {
   const variantes: VarianteDraft[] = ((row.variantes ?? []) as any[])
-    .map((v) => ({ ordem: v.ordem, cor_id: v.cor_id, cor_apelido_id: v.cor_apelido_id, peso: Number(v.peso) || 0, qtd: Number(v.qtd) || 0 }))
+    .map((v) => ({ ordem: v.ordem, cor_id: v.cor_id, cor_apelido_id: v.cor_apelido_id, peso: Number(v.peso) || 0, qtd: Number(v.qtd) || 0, distribuicao: (v.distribuicao ?? null) as any }))
     .sort((a, b) => a.ordem - b.ordem);
   // "Tamanho em" (Tarefa 5): fonte de verdade = `modelos.tamanho_tipo` QUANDO o produto tem card
   // (P-119 A) — SEM card, cai no valor do PRÓPRIO produto (`row.tamanho_tipo`, guardado até o card
@@ -179,7 +179,7 @@ const SELECT_PRODUTO = `
   colecao_id, subcolecao, semana, empresa_id, representante_id, ref_fornecedor, composicao,
   grade_proporcao, qtd_total, valor_unitario, desconto_pct, insumos_total,
   markup_atacado, markup_varejo, preco_atacado_fixo, preco_varejo_fixo, modelo_id, mix_id, foto_url, tamanho_tipo, status, linha_id,
-  variantes:produto_acabado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd),
+  variantes:produto_acabado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao),
   modelo:modelo_id(preco_venda, preco_atacado, linha_id, fotos_modelo, desenho_tecnico_url, croqui_url, tamanho_tipo, modelo_skus(count),
     status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado),
   ${EMBED_OC_ITEM_PA}

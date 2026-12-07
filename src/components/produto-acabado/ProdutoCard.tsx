@@ -2,10 +2,11 @@ import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { ChevronRight, MoreHorizontal, ExternalLink, RefreshCw, Plus, Trash2, Eraser, ImagePlus, Loader2, Paperclip, X } from "lucide-react";
+import { ChevronRight, MoreHorizontal, ExternalLink, RefreshCw, Plus, Trash2, Eraser, ImagePlus, Loader2, Paperclip, X, Store } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/shared/NumberInput";
@@ -52,6 +53,11 @@ import {
 } from "./shared";
 import { TamanhoEmToggle } from "@/components/shared/TamanhoEmToggle";
 import { tipoEfetivo, tamanhosVisiveis } from "@/lib/tamanho-exibicao";
+import { useTenantModules } from "@/hooks/useTenantModules";
+import { DistribuirPorLojaDialog, type FonteDistribuicao, type ResultadoDistribuicao } from "@/components/plan-tecido/DistribuirPorLojaDialog";
+import { type CorDist } from "@/components/plan-tecido/DistribuicaoTabelas";
+import { temDistribuicao, totaisDaDistribuicao } from "@/lib/distribuicao-produto";
+import { useDistribuicaoComprado } from "@/components/shared/useDistribuicaoComprado";
 
 /** F4a T2 — o que o Sheet entrega ao card p/ montar o selo da etapa + "Mover para…" (config e condições em LOTE,
  *  carregadas 1× por coleção; o card não busca nada). */
@@ -252,6 +258,91 @@ export function ProdutoCard({
   // explícita no Planejamento).
   const tamanhoTrocadoNestaEdicao = produto.tamanho_tipo !== produto.tamanho_tipo_base;
   const avisarSkuTamanho = produto.modeloSkusCount > 0 && tamanhoTrocadoNestaEdicao;
+
+  // ── "Distribuir por loja" (T3) ──────────────────────────────────────────
+  // Mesmo dialog agnóstico do Plan. Tecido (`DistribuirPorLojaDialog`), gated pelo módulo `distribuicao`.
+  // A grade cor×tamanho do comprado mora no modelo espelho (`modelo_grades`) — lida pelo hook focado
+  // `useDistribuicaoComprado` (NÃO reusamos `useGradeComprado`, acoplado ao Sheet do Planejamento). Só
+  // consulta com o módulo ligado E o card aberto (evita busca à toa). Dialog só-leitura quando o CAD já
+  // foi enviado à Explosão.
+  const { isModuleEnabled } = useTenantModules();
+  const distribuicaoLigada = isModuleEnabled("distribuicao");
+  const [distOpen, setDistOpen] = useState(false);
+  const dist = useDistribuicaoComprado({
+    modeloId: produto.modelo_id,
+    tamanhoTipo: produto.tamanho_tipo,
+    acessorio,
+    enabled: distribuicaoLigada && open,
+  });
+  const temCores = produto.variantes.length > 0;
+  // Motivo de desabilitar o gatilho (ordem de prioridade): sem card → sem grade; grade não carregou/erro;
+  // sem cores; grade vazia (precisa preencher no Planejamento). Vazio = habilitado.
+  const distMotivoDesabilitado = !produto.modelo_id
+    ? "Crie o card no Planejamento e preencha a grade para distribuir"
+    : dist.erro
+      ? "Não foi possível carregar a grade — recarregue a página"
+      : !temCores
+        ? "Adicione as cores antes de distribuir"
+        : !dist.pronto
+          ? "Carregando a grade…"
+          : dist.gradeVazia
+            ? "Preencha a grade cor × tamanho no Planejamento primeiro"
+            : null;
+  const distHabilitado = distMotivoDesabilitado == null;
+  // Monta a FONTE abstrata do dialog a partir das variantes do produto + a grade do comprado (modelo
+  // espelho). `pcCard` = total da grade daquela cor (`useDistribuicaoComprado`); `distInicial`/`rotulos`
+  // de TODAS as variantes (inclui distribuição já salva na coluna nova). `linhaId` = a linha reflexiva do
+  // card (`modeloLinhaId`/`linhaId`) p/ a base-auto; null = sem base-auto (não quebra).
+  const montarFonteDist = (): FonteDistribuicao => {
+    const cores: CorDist[] = produto.variantes.map((v) => ({
+      key: String(v.ordem),
+      cor: corNome(v.cor_id) ?? "—",
+      apelido: apelidoNome(v.cor_apelido_id),
+      swatch: corNome(v.cor_id) ?? null,
+      pcCard: dist.pcCardPorOrdem[v.ordem] ?? (Number(v.qtd) || 0),
+    }));
+    const distInicial: Record<string, import("@/lib/distribuicao-produto").Distribuicao> = {};
+    const rotulos: Record<string, string> = {};
+    for (const v of produto.variantes) {
+      const k = String(v.ordem);
+      if (v.distribuicao) distInicial[k] = v.distribuicao;
+      const c = corNome(v.cor_id) ?? "—";
+      const a = apelidoNome(v.cor_apelido_id);
+      rotulos[k] = a ? `${c} · ${a}` : c;
+    }
+    return {
+      chave: produto.id,
+      nome: produto.nome ?? null,
+      ref: produto.ref ?? null,
+      thumbPath: produto.foto_url ?? produto.modeloThumbFontes.find((f) => !!f) ?? null,
+      tecido1Nome: null,
+      cores,
+      distInicial,
+      rotulos,
+      proporcoes: produto.grade_proporcao,
+      tamanhoTipo: produto.tamanho_tipo,
+      tamanhosGrade: dist.tamanhosGrade,
+      linhaId: produto.modeloLinhaId ?? produto.linhaId ?? null,
+    };
+  };
+  // `onSalvar` do dialog: grava a distribuição por ORDEM nas variantes do rascunho (chave = `String(ordem)`,
+  // o INVERSO de `montarFonteDist`). Entra no `chaveDirty` (acende "não salvo") e viaja no `_variantes` do
+  // Salvar em lote do Sheet (`salvar_produto_acabado`; chave `distribuicao` ausente na variante = MANTÉM).
+  const aplicarDistribuicao = ({ distPorCor }: ResultadoDistribuicao) => {
+    const variantes = produto.variantes.map((v) => {
+      const k = String(v.ordem);
+      if (!(k in distPorCor)) return v;
+      const d = distPorCor[k];
+      if (temDistribuicao(d)) {
+        const tot = totaisDaDistribuicao(d);
+        return { ...v, distribuicao: d, qtd: tot.total };
+      }
+      if (temDistribuicao(v.distribuicao)) return { ...v, distribuicao: {}, qtd: 0 };
+      return v;
+    });
+    onChange({ ...produto, variantes });
+    setDistOpen(false);
+  };
 
   const corNome = (id: string | null) => cores.find((c) => c.id === id)?.nome ?? null;
   const apelidoNome = (id: string | null) => coresApelido.find((c) => c.id === id)?.nome ?? null;
@@ -879,6 +970,27 @@ export function ProdutoCard({
                     { label: "V. unit. real", valor: fmtMoney(unitReal), hi: true },
                     { label: "Σ peso", valor: somaPeso },
                   ]} />
+
+                  {/* "Distribuir por loja" (T3) — gated pelo módulo `distribuicao`. `<span role="button">`
+                      (não <button> nativo) pelo MESMO padrão do ModelCard do Plan. Tecido: escapa de um
+                      fieldset ancestral (disabled=readOnly) sem herdar o disabled, e deixa o `title`
+                      aparecer no hover mesmo quando o próprio gatilho está "desabilitado" (handler barra o
+                      clique/tecla). Visual via `buttonVariants` (mesma altura dos botões vizinhos). */}
+                  {distribuicaoLigada && (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-disabled={!distHabilitado}
+                      onClick={() => { if (distHabilitado) setDistOpen(true); }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (distHabilitado) setDistOpen(true); }
+                      }}
+                      title={distMotivoDesabilitado ?? undefined}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1 text-[11px]", !distHabilitado && "cursor-not-allowed text-muted-foreground hover:!bg-transparent hover:!text-muted-foreground")}
+                    >
+                      <Store className="h-4 w-4" />Distribuir por loja
+                    </div>
+                  )}
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -1097,6 +1209,18 @@ export function ProdutoCard({
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Distribuir por loja (T3) — montado só aberto ({distOpen && …}) p/ nascer limpo. Só-leitura quando
+          o CAD foi enviado à Explosão. Sem colab de presença neste card (presentes=[]). */}
+      {distOpen && (
+        <DistribuirPorLojaDialog
+          fonte={montarFonteDist()}
+          readOnly={dist.enviadoExplosao}
+          motivoSoLeitura={dist.enviadoExplosao ? "Enviado à Explosão — só leitura (ver e imprimir)." : "Só leitura (ver e imprimir)."}
+          presentes={[]}
+          onSalvar={aplicarDistribuicao}
+          onClose={() => setDistOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Eraser, ExternalLink, ImagePlus, Loader2, MoreHorizontal, Paperclip, Plus, Trash2, X } from "lucide-react";
+import { ChevronRight, Eraser, ExternalLink, ImagePlus, Loader2, MoreHorizontal, Paperclip, Plus, Store, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadToBucket } from "@/lib/storage-tenant";
@@ -9,7 +9,8 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { proximaOrdemVariante } from "@/components/produto-acabado/shared";
 import { CategoriaTecidoField } from "@/components/produto-acabado/CategoriaTecidoField";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,6 +54,11 @@ import {
 } from "./shared";
 import { TamanhoEmToggle } from "@/components/shared/TamanhoEmToggle";
 import { tipoEfetivo, tamanhosVisiveis } from "@/lib/tamanho-exibicao";
+import { useTenantModules } from "@/hooks/useTenantModules";
+import { DistribuirPorLojaDialog, type FonteDistribuicao, type ResultadoDistribuicao } from "@/components/plan-tecido/DistribuirPorLojaDialog";
+import { type CorDist } from "@/components/plan-tecido/DistribuicaoTabelas";
+import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
+import { useDistribuicaoComprado } from "@/components/shared/useDistribuicaoComprado";
 
 const OUTRA_MOEDA = "__outra__";
 const DIRETA = "__direta__";
@@ -316,6 +322,82 @@ export function ProdutoImportadoCard({
   // explícita no Planejamento).
   const tamanhoTrocadoNestaEdicao = draft.tamanho_tipo !== draft.tamanho_tipo_base;
   const avisarSkuTamanho = draft.modeloSkusCount > 0 && tamanhoTrocadoNestaEdicao;
+
+  // ── "Distribuir por loja" (T4) ──────────────────────────────────────────
+  // Idem ProdutoCard (PA): dialog agnóstico gated pelo módulo `distribuicao`, grade do comprado lida do
+  // modelo espelho (`useDistribuicaoComprado`, NÃO o `useGradeComprado` acoplado ao Sheet). Só-leitura
+  // quando o CAD foi enviado à Explosão.
+  const { isModuleEnabled } = useTenantModules();
+  const distribuicaoLigada = isModuleEnabled("distribuicao");
+  const [distOpen, setDistOpen] = useState(false);
+  const dist = useDistribuicaoComprado({
+    modeloId: draft.modelo_id ?? null,
+    tamanhoTipo: draft.tamanho_tipo,
+    acessorio,
+    enabled: distribuicaoLigada && open,
+  });
+  const temCores = draft.variantes.length > 0;
+  const distMotivoDesabilitado = !draft.modelo_id
+    ? "Crie o card no Planejamento e preencha a grade para distribuir"
+    : dist.erro
+      ? "Não foi possível carregar a grade — recarregue a página"
+      : !temCores
+        ? "Adicione as cores antes de distribuir"
+        : !dist.pronto
+          ? "Carregando a grade…"
+          : dist.gradeVazia
+            ? "Preencha a grade cor × tamanho no Planejamento primeiro"
+            : null;
+  const distHabilitado = distMotivoDesabilitado == null;
+  const montarFonteDist = (): FonteDistribuicao => {
+    const cores2: CorDist[] = draft.variantes.map((v) => ({
+      key: String(v.ordem),
+      cor: corNome(v.cor_id) ?? "—",
+      apelido: apelidoNome(v.cor_apelido_id),
+      swatch: corNome(v.cor_id) ?? null,
+      pcCard: dist.pcCardPorOrdem[v.ordem] ?? (Number(v.qtd) || 0),
+    }));
+    const distInicial: Record<string, Distribuicao> = {};
+    const rotulos: Record<string, string> = {};
+    for (const v of draft.variantes) {
+      const k = String(v.ordem);
+      if (v.distribuicao) distInicial[k] = v.distribuicao;
+      const c = corNome(v.cor_id) ?? "—";
+      const a = apelidoNome(v.cor_apelido_id);
+      rotulos[k] = a ? `${c} · ${a}` : c;
+    }
+    return {
+      chave: draft.id ?? "x",
+      nome: draft.nome ?? null,
+      ref: draft.ref ?? null,
+      thumbPath: draft.foto_url ?? null,
+      tecido1Nome: null,
+      cores: cores2,
+      distInicial,
+      rotulos,
+      proporcoes: draft.grade_proporcao,
+      tamanhoTipo: draft.tamanho_tipo,
+      tamanhosGrade: dist.tamanhosGrade,
+      // Linha reflexiva (`produtos_importados.linha_id`, espelhada com `modelos.linha_id`) p/ a base-auto;
+      // null = sem base-auto (não quebra).
+      linhaId: draft.linhaId ?? null,
+    };
+  };
+  const aplicarDistribuicao = ({ distPorCor }: ResultadoDistribuicao) => {
+    const variantes = draft.variantes.map((v) => {
+      const k = String(v.ordem);
+      if (!(k in distPorCor)) return v;
+      const d = distPorCor[k];
+      if (temDistribuicao(d)) {
+        const tot = totaisDaDistribuicao(d);
+        return { ...v, distribuicao: d, qtd: tot.total, _touched: true };
+      }
+      if (temDistribuicao(v.distribuicao)) return { ...v, distribuicao: {}, qtd: 0, _touched: true };
+      return v;
+    });
+    onChange({ variantes, qtd_total: qtdTotalDeVariantes(variantes) });
+    setDistOpen(false);
+  };
 
   // ── 3 · Variantes — BIDIRECIONAL (qtd_total ↔ Σ variantes; peso → rateio automático nas
   //     não-touched; editar a qtd de 1 variante marca _touched e recalcula qtd_total). ──
@@ -712,6 +794,25 @@ export function ProdutoImportadoCard({
                       })}
                     </div>
                   )}
+
+                  {/* "Distribuir por loja" (T4) — gated pelo módulo `distribuicao`. MESMO padrão do PA/ModelCard:
+                      `<span role="button">` escapa de um fieldset ancestral sem herdar o disabled; o handler
+                      barra o clique quando o gatilho está "desabilitado" (grade vazia/sem cores/sem card). */}
+                  {distribuicaoLigada && (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-disabled={!distHabilitado}
+                      onClick={() => { if (distHabilitado) setDistOpen(true); }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (distHabilitado) setDistOpen(true); }
+                      }}
+                      title={distMotivoDesabilitado ?? undefined}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2 gap-1 text-[11px]", !distHabilitado && "cursor-not-allowed text-muted-foreground hover:!bg-transparent hover:!text-muted-foreground")}
+                    >
+                      <Store className="h-4 w-4" />Distribuir por loja
+                    </div>
+                  )}
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -1058,6 +1159,18 @@ export function ProdutoImportadoCard({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Distribuir por loja (T4) — montado só aberto p/ nascer limpo; só-leitura após a Explosão; sem colab. */}
+      {distOpen && (
+        <DistribuirPorLojaDialog
+          fonte={montarFonteDist()}
+          readOnly={dist.enviadoExplosao}
+          motivoSoLeitura={dist.enviadoExplosao ? "Enviado à Explosão — só leitura (ver e imprimir)." : "Só leitura (ver e imprimir)."}
+          presentes={[]}
+          onSalvar={aplicarDistribuicao}
+          onClose={() => setDistOpen(false)}
+        />
+      )}
     </div>
   );
 }

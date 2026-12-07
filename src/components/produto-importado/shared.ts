@@ -9,6 +9,7 @@
 import { ratearPorPeso, custoLanded, cadeiaMarkup, type EntradaLanded, type EtapaPagamento, type ResultadoLanded } from "@/lib/moeda";
 import type { Conflito } from "@/lib/colab/merge";
 import type { TamanhoTipo } from "@/lib/tamanho";
+import type { Distribuicao } from "@/lib/distribuicao-produto";
 import { erroCotacaoEtapas } from "@/lib/importado-etapas";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { colunasTravadas } from "@/lib/integracao/trava";
@@ -24,6 +25,10 @@ export type VarianteImportadoDraft = {
    *  por peso NESTA variante (mesma ideia de `ehDistribuicaoProporcional`/preservar edição
    *  manual do Produto Acabado, mas por-variante aqui em vez de "tudo ou nada"). */
   _touched?: boolean;
+  // "Distribuir por loja" (T4): distribuição por loja×tamanho desta cor (MESMO shape do Plan. Tecido/PA,
+  // `{loja_id:{base,grades,manuais,ocultas?}}`). Gravada em `produto_importado_variantes.distribuicao`
+  // via `salvar_produto_importado` (`_variantes`): chave AUSENTE = o servidor MANTÉM. Opcional/retrocompatível.
+  distribuicao?: Distribuicao | null;
 };
 
 export type EtapaImportadoDraft = {
@@ -373,7 +378,10 @@ export function montarPayload(draft: ProdutoImportadoDraft): {
 } {
   // Linha/Status (Task 4): só viajam quando a pessoa mexeu (difere da base lida do servidor) — ver `produtoDataParaSalvar`.
   const dados = produtoDataParaSalvar(draft, tocadosLinhaStatus(draft));
-  const variantes = draft.variantes.map(({ ordem, cor_id, cor_apelido_id, peso, qtd }) => ({ ordem, cor_id, cor_apelido_id, peso, qtd }));
+  // `distribuicao` (T4): só vai quando a variante TEM a chave (undefined = omite ⇒ servidor MANTÉM; o
+  // dialog grava `{}` quando o usuário zera tudo). Shape igual ao PA.
+  const variantes = draft.variantes.map(({ ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao }) =>
+    ({ ordem, cor_id, cor_apelido_id, peso, qtd, ...(distribuicao !== undefined ? { distribuicao } : {}) }));
   const etapas = draft.etapas.map(({ ordem, rotulo, base, percentual, data_vencimento, cotacao }) => ({ ordem, rotulo, base, percentual, data_vencimento, cotacao }));
   return { dados, variantes, etapas };
 }

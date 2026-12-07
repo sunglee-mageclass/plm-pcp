@@ -1468,8 +1468,9 @@ describe("BUG-1 — guarda de regressão no SOURCE (ProdutoImportadoSheet.tsx nu
     expect(src).not.toContain("produto_importado_etapas(*)");
   });
 
-  it("SELECT_PRODUTO_IMPORTADO traz exatamente os campos de conteúdo (ordem, cor_id, cor_apelido_id, peso, qtd / ordem, rotulo, base, percentual, data_vencimento, cotacao)", () => {
-    expect(src).toContain("variantes:produto_importado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd)");
+  it("SELECT_PRODUTO_IMPORTADO traz exatamente os campos de conteúdo (ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao / ordem, rotulo, base, percentual, data_vencimento, cotacao)", () => {
+    // `distribuicao` (T4): a coluna nova de `produto_importado_variantes` entra no embed p/ o card montar a FonteDistribuicao.
+    expect(src).toContain("variantes:produto_importado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao)");
     expect(src).toContain("etapas:produto_importado_etapas(ordem, rotulo, base, percentual, data_vencimento, cotacao)");
   });
 

@@ -76,7 +76,7 @@ const CAMPOS_KANBAN_ESPELHO: ReadonlySet<string> = new Set([
 // (SKUs já gerados, aviso âmbar do card) — espelha `SELECT_PRODUTO` do Produto Acabado.
 const SELECT_PRODUTO_IMPORTADO =
   "*, modelo_id, " +
-  "variantes:produto_importado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd), " +
+  "variantes:produto_importado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao), " +
   "etapas:produto_importado_etapas(ordem, rotulo, base, percentual, data_vencimento, cotacao), " +
   // F4a T4: + os 5 campos do kanban do card (selo da etapa + "Mover para…"; espelho só-leitura, fora do `chaveDirty`).
   "modelo:modelo_id(preco_venda, tamanho_tipo, linha_id, modelo_skus(count), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado)" +
