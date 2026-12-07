@@ -66,6 +66,8 @@ export const FILTROS_VAZIOS: Filtros = {
 export type Gate = { ok: boolean; motivo: string | null };
 export type Gates = Record<GateKey, Gate>;
 export type Falta = { campo: string; texto: string };
+/** tecav — 1 item por linha de `modelo_aviamentos` (categoria + subcategoria; NÃO deduplicado). */
+export type AviamentoRetrato = { categoria: string | null; subcategoria: string | null };
 export type LinhaRetrato = {
   tipo: "produto" | "variante";
   ordem: number;
@@ -73,6 +75,10 @@ export type LinhaRetrato = {
   tamanhoKey: string | null;
   valores: Partial<Record<string, string | null>>;
   fotos: string[];
+  /** tecav — ARRAY estruturado (jsonb) que o servidor emite SÓ na linha do produto, DENTRO de `valores.aviamentos`
+   *  (ver `_integracao_retrato_core`: `v_prod || jsonb_build_object('aviamentos', …)`). Carregado à parte, igual a
+   *  `fotos`, para `valores` não guardar o array cru (que o `String(x)` viraria "[object Object],[object Object]"). */
+  aviamentos: AviamentoRetrato[];
 };
 export type Retrato = { campos: CampoKey[]; linhas: LinhaRetrato[] };
 export type Sublinha = {
@@ -180,6 +186,12 @@ const num = (v: unknown): number | null => {
   return null;
 };
 const strs = (v: unknown): string[] => arr(v).filter((x): x is string => typeof x === "string");
+/** tecav — leitura TOLERANTE do array jsonb `aviamentos` (1 item por linha do BOM; só na linha do produto). Item não
+ *  objeto é descartado; `categoria`/`subcategoria` string ou null. Vazio/ausente = []. */
+const aviamentosDe = (v: unknown): AviamentoRetrato[] =>
+  arr(v)
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+    .map((x) => ({ categoria: txt(x.categoria), subcategoria: txt(x.subcategoria) }));
 const ESTADOS: readonly EstadoIntegracao[] = ["nao_integravel", "integravel", "integrado"];
 const estadoDe = (v: unknown): EstadoIntegracao =>
   ESTADOS.includes(v as EstadoIntegracao) ? (v as EstadoIntegracao) : "nao_integravel";
@@ -206,21 +218,24 @@ function retratoDe(v: unknown): Retrato | null {
     campos: ordenarCampos(strs(o.campos)),
     linhas: arr(o.linhas)
       .map(obj)
-      .map(
-        (l): LinhaRetrato => ({
+      .map((l): LinhaRetrato => {
+        const vals = obj(l.valores);
+        return {
           tipo: l.tipo === "variante" ? "variante" : "produto",
           ordem: num(l.ordem) ?? 0,
           varianteKey: txt(l.variante_key),
           tamanhoKey: txt(l.tamanho_key),
+          // tecav — o array `aviamentos` vem DENTRO de `l.valores` (só na linha do produto); tira ele daqui para
+          // `valores` ficar só com escalares (senão `String(array de objetos)` = "[object Object],[object Object]").
           valores: Object.fromEntries(
-            Object.entries(obj(l.valores)).map(([k, x]) => [
-              k,
-              x === null || x === undefined ? null : String(x),
-            ]),
+            Object.entries(vals)
+              .filter(([k]) => k !== "aviamentos")
+              .map(([k, x]) => [k, x === null || x === undefined ? null : String(x)]),
           ),
           fotos: strs(l.fotos),
-        }),
-      ),
+          aviamentos: aviamentosDe(vals.aviamentos),
+        };
+      }),
   };
 }
 function rawDe(v: unknown): RawProduto {
@@ -370,6 +385,15 @@ export function formatarValor(campo: CampoKey, v: string | null | undefined): st
   return v;
 }
 export const textoFotos = (n: number): string => (n <= 0 ? "—" : n === 1 ? "1 foto" : `${n} fotos`);
+/** tecav — lista LEGÍVEL dos aviamentos do produto: cada item = categoria + "/" + subcategoria (só o lado presente),
+ *  itens por ", " na ordem do BOM (NÃO deduplica). Vazio/nulo = "—". Só na linha do produto (sublinha = "—"). */
+export const textoAviamentos = (arr: AviamentoRetrato[] | null | undefined): string => {
+  if (!arr || arr.length === 0) return "—";
+  const itens = arr
+    .map((a) => [a.categoria, a.subcategoria].filter((x) => x !== null && x !== "").join("/"))
+    .filter((s) => s !== "");
+  return itens.length === 0 ? "—" : itens.join(", ");
+};
 export const usaRetrato = (p: ProdutoLista): boolean =>
   p.estado !== "nao_integravel" && p.retrato !== null;
 export const fonteExibida = (p: ProdutoLista): Retrato | null =>
@@ -379,6 +403,9 @@ export const linhasVariante = (p: ProdutoLista): LinhaRetrato[] =>
 function textoDaLinha(l: LinhaRetrato | undefined, campo: CampoKey, produto: boolean): string {
   if (!l) return "—";
   if (campo === "foto") return produto ? textoFotos(l.fotos.length) : "—";
+  // tecav — aviamentos é um ARRAY (só no produto); formata como texto legível aqui, ANTES de `formatarValor` (que
+  // espera string). Na sublinha (variante) = "—" (aviamentos é só do produto). Comprado/sem aviamentos = "—".
+  if (campo === "aviamentos") return produto ? textoAviamentos(l.aviamentos) : "—";
   return formatarValor(campo, l.valores[campo] ?? null);
 }
 /** Texto da célula. `indice` null = linha do produto; n = n-ésima sublinha (variante × tamanho) da fonte exibida.
@@ -583,6 +610,8 @@ const MOEDA_OU_MEDIDA: ReadonlySet<CampoKey> = new Set([
 function valorOrdenavelDaLinha(l: LinhaRetrato | undefined, campo: CampoKey): string | number | null {
   if (!l) return null;
   if (campo === "foto") return l.fotos.length > 0 ? l.fotos.length : null;
+  // tecav — aviamentos ordena pela CONTAGEM de itens (espelha o `foto` → `l.fotos.length`); vazio = null (vai pro fim).
+  if (campo === "aviamentos") return l.aviamentos.length > 0 ? l.aviamentos.length : null;
   const v = l.valores[campo] ?? null;
   if (v === null || v.trim() === "") return null;
   if (MOEDA_OU_MEDIDA.has(campo)) {

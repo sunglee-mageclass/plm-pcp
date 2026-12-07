@@ -14,8 +14,10 @@ import {
   motivoIntegrar,
   motivoVoltar,
   rotuloEstado,
+  textoAviamentos,
   textoFaltas,
   valorCelula,
+  acessorOrdenacao,
   type ProdutoLista,
 } from "@/lib/integracao/produtos";
 
@@ -283,6 +285,99 @@ describe("formatação e retrato (N10)", () => {
     expect(formatarValor("peso", "não é número")).toBe("—");
     expect(formatarValor("comprimento", "")).toBe("—");
     expect(formatarValor("preco_custo", "NaN")).toBe("—");
+  });
+});
+
+describe("tecav — aviamentos (array {categoria, subcategoria} na linha do produto)", () => {
+  // O servidor emite o array DENTRO de `valores.aviamentos` da linha do produto (ver _integracao_retrato_core:
+  // `v_prod || jsonb_build_object('aviamentos', …)`). O bug era `String(array de objetos)` =
+  // "[object Object],[object Object]" — `retratoDe` tira o array de `valores` e `textoDaLinha`/`valorCelula` o
+  // formatam como texto legível.
+  const comAviamentos = (avi: unknown) =>
+    lista([
+      cru({
+        vivo: {
+          v: 5,
+          campos: ["nome", "aviamentos"],
+          linhas: [{ tipo: "produto", ordem: 0, valores: { nome: "Blusa Brisa", aviamentos: avi }, fotos: [] }],
+        },
+      }),
+    ]).produtos[0];
+
+  it("célula do produto = lista legível 'Categoria/Subcategoria, …' (ordem do BOM, não deduplica)", () => {
+    const p = comAviamentos([
+      { categoria: "Botão", subcategoria: "Metal" },
+      { categoria: "Zíper", subcategoria: "Invisível" },
+    ]);
+    expect(valorCelula(p, "aviamentos", null)).toBe("Botão/Metal, Zíper/Invisível");
+    // NUNCA "[object Object],[object Object]" (o bug) nem o array cru poluindo `valores`
+    expect(valorCelula(p, "aviamentos", null)).not.toContain("[object Object]");
+    expect(p.vivo?.linhas[0].valores.aviamentos).toBeUndefined();
+    expect(p.vivo?.linhas[0].aviamentos).toEqual([
+      { categoria: "Botão", subcategoria: "Metal" },
+      { categoria: "Zíper", subcategoria: "Invisível" },
+    ]);
+  });
+  it("só categoria OU só subcategoria usa o lado presente; repetição NÃO deduplica", () => {
+    const p = comAviamentos([
+      { categoria: "Botão", subcategoria: null },
+      { categoria: null, subcategoria: "Invisível" },
+      { categoria: "Botão", subcategoria: null },
+    ]);
+    expect(valorCelula(p, "aviamentos", null)).toBe("Botão, Invisível, Botão");
+  });
+  it("vazio / nulo / lixo = '—' (não bloqueia; comprado = [])", () => {
+    expect(valorCelula(comAviamentos([]), "aviamentos", null)).toBe("—");
+    expect(valorCelula(comAviamentos(null), "aviamentos", null)).toBe("—");
+    expect(valorCelula(comAviamentos("lixo"), "aviamentos", null)).toBe("—");
+    // item sem nenhum lado preenchido também cai em "—"
+    expect(valorCelula(comAviamentos([{ categoria: null, subcategoria: null }]), "aviamentos", null)).toBe("—");
+    // helper puro
+    expect(textoAviamentos([])).toBe("—");
+    expect(textoAviamentos(null)).toBe("—");
+    expect(textoAviamentos([{ categoria: "Botão", subcategoria: "Metal" }])).toBe("Botão/Metal");
+  });
+  it("sublinha (variante) = '—' (aviamentos é só do produto)", () => {
+    const p = lista([
+      cru({
+        vivo: {
+          v: 5,
+          campos: ["nome", "aviamentos"],
+          linhas: [
+            {
+              tipo: "produto",
+              ordem: 0,
+              valores: { nome: "Blusa Brisa", aviamentos: [{ categoria: "Botão", subcategoria: "Metal" }] },
+              fotos: [],
+            },
+            {
+              tipo: "variante",
+              ordem: 1,
+              variante_key: "v1",
+              tamanho_key: "38|P",
+              valores: { nome: "Blusa Brisa P" },
+              fotos: [],
+            },
+          ],
+        },
+      }),
+    ]).produtos[0];
+    expect(valorCelula(p, "aviamentos", 0)).toBe("—");
+  });
+  it("formatarValor NUNCA recebe o array (textoDaLinha intercepta aviamentos antes)", () => {
+    // Prova indireta: se o array chegasse em formatarValor, o texto viria "[object Object]…"; como intercepta,
+    // vem a lista legível. formatarValor só lida com string (contrato preservado).
+    const p = comAviamentos([{ categoria: "Botão", subcategoria: "Metal" }]);
+    expect(valorCelula(p, "aviamentos", null)).toBe("Botão/Metal");
+    // e formatarValor continua escalar: um array passado como string nunca é o caminho usado
+    expect(formatarValor("aviamentos", null)).toBe("—");
+  });
+  it("ordenação do produto por aviamentos = contagem de itens (vazio vai para o fim)", () => {
+    const acessor = acessorOrdenacao({ key: "aviamentos", soVariante: false });
+    const dois = comAviamentos([{ categoria: "A", subcategoria: null }, { categoria: "B", subcategoria: null }]);
+    const zero = comAviamentos([]);
+    expect(acessor(dois)).toBe(2);
+    expect(acessor(zero)).toBeNull();
   });
 });
 
