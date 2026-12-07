@@ -43,7 +43,10 @@ const LOCAL = ehBancoLocal();
 const TAXONOMIA = /(categoria|subcategoria|grupo)/i;
 // Release I3 (20261030110000): "categoria_tecido" (Categoria do Tecido Principal) é campo NÃO obrigatório e INFORMATIVO da
 // Integração — não é a categoria do PRODUTO e não trava nada (P-219 A; a trava é por nome de campo e ele não tem coluna).
-const INFORMATIVOS_I3 = new Set(["colecao", "categoria_tecido", "linha"]);
+// Frente tecav (53º, 20261220100000): "subcategoria_tecido" (Subcategoria do Tecido Principal) entrou pelo MESMO molde —
+// informativo do TECIDO, não taxonomia do PRODUTO, sem coluna editável; a trava do card NÃO precisa travar a categoria por
+// causa dele. ("aviamentos" também é tecav mas NÃO casa o regex TAXONOMIA, então não precisa estar aqui.)
+const INFORMATIVOS_I3 = new Set(["colecao", "categoria_tecido", "linha", "subcategoria_tecido"]);
 const ler = (rel: string) => readFileSync(ROOT + rel, "utf8");
 
 // ─────────────────────────────── estático (sem banco) ───────────────────────────────
