@@ -158,6 +158,19 @@ describe.skipIf(!LOCAL)("dist PA/PI — banco (copia local)", () => {
     });
   });
 
+  it("(PA) defesa: distribuicao=null no payload NAO grava 'null'::jsonb — CHECK barra (falha-fechado)", async () => {
+    // Regressao do achado da revisao final: o front do PA fazia `distribuicao: (v.distribuicao ?? null)`, que num embed
+    // stale mandaria {"distribuicao": null}. Como `{...} ? 'distribuicao'` = true e `-> 'distribuicao'` = jsonb 'null'
+    // (nao SQL NULL), o coalesce NAO cai no '{}' e gravaria 'null'::jsonb, violando o CHECK e quebrando o Salvar inteiro.
+    // O front foi corrigido para `?? {}`; aqui provamos a DEFESA do banco: se null chegar, o CHECK recusa (23514), nunca grava lixo.
+    await withTx(async (c) => {
+      const k = await prepara(c);
+      const r = await falha(c, "SELECT public._salvar_produto_acabado_core($1::uuid, $2::jsonb, $3::jsonb)",
+        [null, JSON.stringify(dadosDe(k, 6)), JSON.stringify([variante(1, 6, null as any)])]);
+      expect(r).toContain("23514"); // check_violation: jsonb_typeof(distribuicao) = 'object'
+    });
+  });
+
   it("(PI) grava distribuicao por variante e rele; default '{}' quando a chave nao vem", async () => {
     await withTx(async (c) => {
       const k = await prepara(c);

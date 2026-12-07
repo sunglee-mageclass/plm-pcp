@@ -101,7 +101,10 @@ function useOptCat(table: string, fk: string) {
 
 function rowToDraft(row: any): ProdutoDraft {
   const variantes: VarianteDraft[] = ((row.variantes ?? []) as any[])
-    .map((v) => ({ ordem: v.ordem, cor_id: v.cor_id, cor_apelido_id: v.cor_apelido_id, peso: Number(v.peso) || 0, qtd: Number(v.qtd) || 0, distribuicao: (v.distribuicao ?? null) as any }))
+    // distribuicao: default `{}` (NÃO null) — o _core decide manter/gravar por "chave presente"; `{"distribuicao":null}`
+    // gravaria 'null'::jsonb e violaria o CHECK jsonb_typeof='object' (23514), quebrando o Salvar inteiro do PA. Espelha o
+    // default do banco (NOT NULL DEFAULT '{}') e o PI. Só viraria null se a variante viesse sem a coluna (embed stale).
+    .map((v) => ({ ordem: v.ordem, cor_id: v.cor_id, cor_apelido_id: v.cor_apelido_id, peso: Number(v.peso) || 0, qtd: Number(v.qtd) || 0, distribuicao: (v.distribuicao ?? {}) as any }))
     .sort((a, b) => a.ordem - b.ordem);
   // "Tamanho em" (Tarefa 5): fonte de verdade = `modelos.tamanho_tipo` QUANDO o produto tem card
   // (P-119 A) — SEM card, cai no valor do PRÓPRIO produto (`row.tamanho_tipo`, guardado até o card
