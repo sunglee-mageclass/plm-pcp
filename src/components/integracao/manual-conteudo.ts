@@ -6,7 +6,7 @@
 // FAQ e checklist atualizados; os comandos usam o código da loja ATIVA quando a tela o passa (senão um marcador).
 import { CAMPOS } from "@/lib/integracao/campos";
 import { tituloSublinha } from "@/lib/integracao/titulo-sublinha";
-import { CAMINHO_FOTO_EXEMPLO, montarResposta, type RespostaApi, type RespostaLer } from "@/lib/integracao/api/resposta";
+import { CAMINHO_FOTO_EXEMPLO, montarResposta, type AviamentoApi, type RespostaApi, type RespostaLer } from "@/lib/integracao/api/resposta";
 import type { Bloco as BlocoGenerico } from "@/components/shared/manual/tipos";
 
 // O motor de conteúdo-como-dados (Bloco genérico/SecaoManual) foi extraído para @/components/shared/manual (A1). Aqui o `Bloco`
@@ -65,6 +65,15 @@ export const TEXTO_TITULO_SUBLINHA =
 export const TEXTO_COLUNAS_INFORMATIVAS =
   "Os campos colecao (Coleção), categoria_tecido (Categoria do Tecido Principal) e linha (Linha) são INFORMATIVOS e não obrigatórios: podem vir vazios (null) quando o produto não tem esse dado. Os produtos integrados antes dessa mudança não têm o retrato reescrito: numa página só com produtos integrados antes da mudança, esses campos podem nem aparecer. Em revenda/importado, a Categoria do Tecido Principal vem do campo \"Categoria do tecido\" (ou \"Material do aviamento\", em Acessórios) do card do produto.";
 
+/** tecav: Subcategoria do Tecido Principal (campo 22) — texto informativo, igual aos 3 da I3. */
+export const TEXTO_SUBCATEGORIA_TECIDO =
+  "O campo subcategoria_tecido (Subcategoria do Tecido Principal) é INFORMATIVO e não obrigatório: é a subcategoria da categoria principal do Tecido 1 do produto; herda do produto nas variantes (uma por sublinha). Pode vir vazio (null) quando não há esse dado — e os comprados (revenda/importado) vêm SEMPRE vazios (não têm subcategoria de tecido no cadastro).";
+/** tecav: Aviamentos (campo 23) — ARRAY aninhado no produto, opcional e DESMARCADO por padrão. AVISO IMPORTANTE p/ o ERP:
+ *  pode ter itens repetidos (1 por linha do BOM, NÃO deduplicado); só no produto, nunca na variante; quando não marcado, a
+ *  chave nem aparece. Sem aspas retas de propósito (o teste do Manual busca a constante dentro do JSON.stringify da seção). */
+export const TEXTO_AVIAMENTOS =
+  "O campo aviamentos é OPCIONAL e vem DESMARCADO por padrão — a loja precisa marcá-lo em Campos da API para que apareça. Quando NÃO está marcado, a chave aviamentos nem aparece no objeto do produto (diferente de aparecer vazia). Quando está marcado, cada produto ganha aviamentos: uma LISTA de {categoria, subcategoria}, um item por aviamento da ficha (linha do BOM). ATENÇÃO: a lista PODE ter itens repetidos (o mesmo {categoria, subcategoria} mais de uma vez) — é uma linha por aviamento, não um conjunto; nunca conte com itens únicos. A lista fica SÓ no produto (as variantes não têm aviamentos). Os comprados (revenda/importado) vêm com a lista vazia ([]).";
+
 /** Release A2 (P-224 B+): `loja` obrigatório em toda chamada (normal e teste). */
 export const TEXTO_LOJA_OBRIGATORIA =
   "Toda chamada (normal E teste) precisa do parâmetro loja com o código da loja dona da chave (o super admin vê e copia em Integração › API › Chaves › Código da loja). Sem ele, ou fora do formato: 400. Com o código de OUTRA loja: 403 loja_nao_autorizada — nada é entregue nem confirmado, e a chamada fica registrada em Acessos recentes.";
@@ -75,23 +84,35 @@ export const TEXTO_FORMATO_OBJETOS =
 /** Release A2: marcador do código da loja nos comandos quando a tela não tem a loja ativa. */
 export const LOJA_FICTICIA = "<codigo-da-loja>";
 
-const CHAVES = CAMPOS.map((c) => c.key);
-const linhaDe = (tipo: "produto" | "variante", v: Record<string, unknown>) => ({ tipo, valores: CHAVES.map((k) => (k in v ? v[k] : null)) });
+// tecav: `aviamentos` NÃO é chave posicional (array aninhado no produto — está em CHAVES_RESERVADAS e `montarResposta`
+// o pula no loop posicional). As chaves POSICIONAIS do exemplo são as do catálogo menos `aviamentos`.
+const CHAVES = CAMPOS.map((c) => c.key).filter((k) => k !== "aviamentos");
+// tecav: o array de aviamentos entra só na LINHA DO PRODUTO (`aviamentos?: unknown` de ProdutoLer), nunca na variante
+// nem como célula posicional — `montarResposta` o aninha no objeto-produto como [{categoria, subcategoria}, …].
+const linhaDe = (
+  tipo: "produto" | "variante", v: Record<string, unknown>, aviamentos?: AviamentoApi[],
+) => ({ tipo, valores: CHAVES.map((k) => (k in v ? v[k] : null)), ...(aviamentos ? { aviamentos } : {}) });
 
 /** Resposta de exemplo no formato REAL (objetos chave-valor com as 21 chaves — 17 do layout + Foto + Coleção, Categoria do Tecido
  *  Principal e Linha — e a variante dentro do produto, Release A2). Normal = Saia Marola (a única "Integrado em" do mockup);
  *  teste = produtos FICTÍCIOS "Produto Exemplo N" (P-82 A), foto = endereço público de exemplo (n3). */
 export function respostaExemplo(modo: "normal" | "teste", origem: string): RespostaApi {
   const loja = { id: "a91f0c2d-0000-4000-8000-000000000001", nome: "WISH360 Demo" };
+  // tecav: subcategoria_tecido = chave POSICIONAL (string) — entra no `base` como as outras informativas (Coleção/Categoria/Linha);
+  // o modo teste usa "Malha Fina" (igual ao _integracao_exemplo do banco). O array `aviamentos` NÃO entra aqui (vai na linha do produto).
   const base = modo === "normal"
     ? { nome: "Saia Marola", ref_sku: "SAMA0019", preco_anterior: "199.90", preco_venda: "179.90", peso: "0.310", ncm: "6204.52.00",
         preco_custo: "71.30", titulo: "Saia Marola Godê", descricao: "Saia godê em crepe, comprimento midi.", keywords: "moda feminina, roupas",
         metatag: "Saia godê em crepe, comprimento midi.", comprimento: "90", largura: "36", altura: "2",
-        colecao: "Verão 2027", categoria_tecido: "Crepe", linha: "Feminina" }
+        colecao: "Verão 2027", categoria_tecido: "Crepe", linha: "Feminina", subcategoria_tecido: "Crepe de Seda" }
     : { nome: "Produto Exemplo 1", ref_sku: "EXPL0001", preco_anterior: "109.90", preco_venda: "99.90", peso: "0.300", ncm: "6109.10.00",
         preco_custo: "42.00", titulo: "Produto Exemplo 1 - exemplo", descricao: "Descrição de exemplo do produto 1.", keywords: "exemplo, teste",
         metatag: "Descrição de exemplo do produto 1.", comprimento: "60", largura: "40", altura: "2",
-        colecao: "Coleção Exemplo", categoria_tecido: "Malha", linha: "Casual" };
+        colecao: "Coleção Exemplo", categoria_tecido: "Malha", linha: "Casual", subcategoria_tecido: "Malha Fina" };
+  // tecav: array de aviamentos SÓ no produto (1 item por linha do BOM, pode repetir). Teste = os 2 itens do _integracao_exemplo do banco.
+  const aviamentos: AviamentoApi[] = modo === "normal"
+    ? [{ categoria: "Zíper", subcategoria: "Invisível" }, { categoria: "Botão", subcategoria: "Metal" }]
+    : [{ categoria: "Botão", subcategoria: "Metal" }, { categoria: "Zíper", subcategoria: "Invisível" }];
   // P-126: o nome da sublinha leva a COR (Nome do produto + cor + tamanho) — normal usa a Cor base "Preto";
   // teste usa a Cor base "Cor Exemplo" (mesmo texto do exemplo do modo teste, `_integracao_exemplo`).
   // R8: o título da sublinha = título do produto com a cor (espelho TS `tituloSublinha`, o mesmo da fixture anti-drift) — nunca à mão.
@@ -105,7 +126,7 @@ export function respostaExemplo(modo: "normal" | "teste", origem: string): Respo
     produtos: [{
       modelo_id: modo === "normal" ? "c3a1e2b4-0000-4000-8000-000000000001" : "exemplo-0001", estado: modo === "normal" ? "integrado" : "teste",
       assinatura: null, integrado_em: modo === "normal" ? "2026-09-26T17:35:00.000Z" : null,
-      linhas: [linhaDe("produto", { ...base, foto: modo === "normal" ? ["saia-marola.jpg"] : ["exemplo"] }), linhaDe("variante", variante)],
+      linhas: [linhaDe("produto", { ...base, foto: modo === "normal" ? ["saia-marola.jpg"] : ["exemplo"] }, aviamentos), linhaDe("variante", variante)],
     }],
   };
   return montarResposta(r, {
@@ -166,6 +187,7 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
         ["pagina", "{limite, maximo} — limite = quantos produtos por página ESTA resposta usou; maximo = o máximo que a loja permite HOJE (pode mudar). Para páginas maiores, peça limite até pagina.maximo"],
         ["produtos[]", "UM objeto por produto: produto_id, loja_id, loja_nome, integrado_em + os campos em chave-valor (tabela de chaves abaixo) + variantes"],
         ["produtos[].variantes[]", "as variantes do produto (uma por cor × tamanho), no MESMO formato: produto_id, loja_id, loja_nome, integrado_em + os campos em chave-valor; [] quando o produto não tem variantes"],
+        ["produtos[].aviamentos[]", "só quando o campo Aviamentos está marcado em Campos da API: lista de {categoria, subcategoria}, um item por aviamento da ficha (PODE repetir) — só no produto, nunca na variante; vazia ([]) em comprados. Campo não marcado = a chave nem aparece"],
         ["produto_id", "id FIXO do produto (nunca muda; o mesmo no produto e em todas as variantes dele) — é a chave de ligação com o seu sistema"],
         ["loja_id / loja_nome", "a EMPRESA (não as lojas do Direcionamento) — todo produto e toda variante trazem os dois; loja_nome é o retrato de quando o produto foi marcado (pode divergir do nome atual, se a loja for renomeada depois)"],
         ["integrado_em", "data/hora em que a API confirmou a entrega (vazio em modo teste — nada é integrado nesse modo)"],
@@ -180,6 +202,8 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
       { tipo: "p", texto: TEXTO_NOME_SUBLINHA },
       { tipo: "p", texto: TEXTO_TITULO_SUBLINHA },
       { tipo: "p", texto: TEXTO_COLUNAS_INFORMATIVAS },
+      { tipo: "p", texto: TEXTO_SUBCATEGORIA_TECIDO },
+      { tipo: "p", texto: TEXTO_AVIAMENTOS },
       { tipo: "exemplo" },
       { tipo: "codigo", titulo: "JSON de exemplo — modo NORMAL (dados reais da loja; só produtos JÁ INTEGRÁVEIS são levados)", codigo: JSON.stringify(respostaExemplo("normal", origem), null, 2) },
       { tipo: "codigo", titulo: "JSON de exemplo — modo TESTE (resumido: 1 produto de exemplo; a chamada de verdade sempre traz 2 por página)", codigo: JSON.stringify(respostaExemplo("teste", origem), null, 2) },

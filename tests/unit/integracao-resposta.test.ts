@@ -232,8 +232,14 @@ describe("Manual da API (P-81 A) — 9 tópicos e exemplos no formato real", () 
     const t = respostaExemplo("teste", "https://site");
     expect(t.modo).toBe("teste");
     const p = t.produtos[0];
-    expect(Object.keys(p)).toHaveLength(4 + 21 + 1); // identificação + 21 chaves + variantes
+    // identificação(4) + 22 chaves posicionais (21 do layout + subcategoria_tecido; aviamentos NÃO é posicional) + aviamentos(1, array aninhado) + variantes(1)
+    expect(Object.keys(p)).toHaveLength(4 + 22 + 1 + 1);
     expect([p.colecao, p.categoria_tecido, p.linha]).toEqual(["Coleção Exemplo", "Malha", "Casual"]);
+    // tecav: subcategoria_tecido posicional (herda na sublinha) + aviamentos array aninhado SÓ no produto (igual ao _integracao_exemplo do banco)
+    expect(p.subcategoria_tecido).toBe("Malha Fina");
+    expect(p.variantes[0].subcategoria_tecido).toBe("Malha Fina");
+    expect(p.aviamentos).toEqual([{ categoria: "Botão", subcategoria: "Metal" }, { categoria: "Zíper", subcategoria: "Invisível" }]);
+    expect("aviamentos" in p.variantes[0]).toBe(false); // sublinha nunca tem aviamentos
     expect(p.produto_id).toBe("exemplo-0001");
     expect(p.foto).toEqual([`https://site${CAMINHO_FOTO_EXEMPLO}`]);
     expect(p.variantes[0].foto).toEqual([]);
