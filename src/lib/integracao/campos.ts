@@ -5,7 +5,10 @@
 export type CampoKey =
   | "nome" | "ref_sku" | "preco_anterior" | "preco_venda" | "peso" | "ncm" | "preco_custo" | "cor_base" | "cor_apelido"
   | "tamanho" | "titulo" | "descricao" | "keywords" | "metatag" | "comprimento" | "largura" | "altura" | "foto"
-  | "colecao" | "categoria_tecido" | "linha";
+  | "colecao" | "categoria_tecido" | "linha"
+  // Frente tecido/aviamento (tecav): 22 subcategoria do Tecido Principal (string, igual aos informativos da I3); 23
+  // aviamentos (array categoria/subcategoria POR linha do BOM — materialização à parte, no produto, coluna jsonb do retrato).
+  | "subcategoria_tecido" | "aviamentos";
 export type ColunaEditavel =
   | "nome" | "ref" | "preco_anterior" | "preco_venda" | "peso_kg" | "ncm" | "titulo_pagina" | "descricao_produto"
   | "comprimento_cm" | "largura_cm" | "altura_cm" | "fotos_modelo";
@@ -49,6 +52,15 @@ export const CAMPOS: readonly CampoDef[] = [
   { key: "colecao", rotulo: "Coleção", rotuloCurto: "Coleção", layout: false, padrao: true, obrigatorio: false, soVariante: false, tipo: "somente_leitura", coluna: null, gate: null, info: "Só leitura — vem da coleção do produto." },
   { key: "categoria_tecido", rotulo: "Categoria do Tecido Principal", rotuloCurto: "Cat. do tecido", layout: false, padrao: true, obrigatorio: false, soVariante: false, tipo: "somente_leitura", coluna: null, gate: null, info: "Só leitura — categoria do Tecido 1 do produto." },
   { key: "linha", rotulo: "Linha", rotuloCurto: "Linha", layout: false, padrao: true, obrigatorio: false, soVariante: false, tipo: "somente_leitura", coluna: null, gate: null, info: "Só leitura — vem da linha do produto." },
+  // tecav — Subcategoria do Tecido Principal (layout nº 22). Molde exato dos informativos da I3 (categoria_tecido): está no
+  // layout do SQL (_integracao_layout), vem MARCADA no padrão (_integracao_padrao() inclui layout[22]) e é opcional
+  // (_integracao_opcionais()). Sem coluna/gate (só leitura, espelho — P-80 A). Herda do produto nas sublinhas.
+  { key: "subcategoria_tecido", rotulo: "Subcategoria do Tecido Principal", rotuloCurto: "Subcat. do tecido", layout: true, padrao: true, obrigatorio: false, soVariante: false, tipo: "somente_leitura", coluna: null, gate: null, info: "Só leitura — subcategoria principal do Tecido 1 do produto." },
+  // tecav — Aviamentos (layout nº 23). No layout do SQL mas DESMARCADA no padrão (_integracao_padrao() NÃO inclui layout[23]);
+  // opcional. A materialização é um ARRAY jsonb {categoria, subcategoria} POR linha de modelo_aviamentos, só no PRODUTO (não nas
+  // sublinhas) — o T4 trata a forma de array na resposta da API; aqui, no catálogo, é um campo informativo só leitura, sem
+  // coluna/gate (não é célula text editável). Comprados → [].
+  { key: "aviamentos", rotulo: "Aviamentos (categoria/subcategoria)", rotuloCurto: "Aviamentos", layout: true, padrao: false, obrigatorio: false, soVariante: false, tipo: "somente_leitura", coluna: null, gate: null, info: "Só leitura — categoria e subcategoria de cada aviamento do produto." },
 ];
 export const CAMPO_BY_KEY: Map<CampoKey, CampoDef> = new Map(CAMPOS.map((c) => [c.key, c]));
 export const LAYOUT_KEYS: CampoKey[] = CAMPOS.map((c) => c.key);
@@ -84,6 +96,20 @@ export function infoCategoriaTecido(origem: string): string {
   if (origem === "revenda") return "Só leitura — revenda: vem do campo \"Categoria do tecido\" (ou \"Material do aviamento\", se for Acessórios) do card do Produto Acabado.";
   if (origem === "importado") return "Só leitura — importado: vem do campo \"Categoria do tecido\" (ou \"Material do aviamento\", se for Acessórios) do card do Produto Importado.";
   return "Só leitura — categoria principal do Tecido 1 do produto.";
+}
+// tecav: de onde vem a "Subcategoria do Tecido Principal" por origem. Interno = subcategoria da categoria principal do Tecido 1;
+// comprados (revenda/importado) NÃO têm sub de tecido no espelho → vazio (null; opcional, não é falta).
+export function infoSubcategoriaTecido(origem: string): string {
+  if (origem === "revenda" || origem === "importado")
+    return "Só leitura — comprado não tem subcategoria do tecido no cadastro do produto (fica vazio).";
+  return "Só leitura — subcategoria principal do Tecido 1 do produto.";
+}
+// tecav: de onde vem o array de "Aviamentos" por origem. Interno = categoria/subcategoria de cada aviamento do BOM
+// (modelo_aviamentos, 1 item por linha); comprados NÃO têm aviamentos no espelho → array vazio.
+export function infoAviamentos(origem: string): string {
+  if (origem === "revenda" || origem === "importado")
+    return "Só leitura — comprado não lista aviamentos (fica vazio).";
+  return "Só leitura — categoria e subcategoria de cada aviamento do produto (um por linha da ficha).";
 }
 export function infoCusto(origem: string): string {
   if (origem === "revenda") return "Só leitura — revenda: valor da OC (bruto − desconto) + insumos.";
