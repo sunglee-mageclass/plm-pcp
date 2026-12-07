@@ -1,0 +1,356 @@
+// Reforma do Direcionamento — T3: o MOTOR vira a fonte do `plano` no detalhe (`DirecionamentoDetail`).
+//
+// Duas camadas, no estilo do projeto:
+//  (1) COMPORTAMENTO do helper puro `src/lib/direcionamento/detalhe.ts` (monta a entrada do motor a partir do que a tela já
+//      carrega; decide quando pode AUTO-preencher) — é aqui que mora a regra testável.
+//  (2) Fiação da tela por asserção de FONTE (a rota é grande e depende de router/supabase/realtime; o resto da suíte já
+//      testa essa tela assim — ver direcionamento-plano-fonte.test.ts).
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { preencherComPlano } from "@/lib/direcionamento-plano";
+import {
+  deveAutoPreencher,
+  ehGradeAcessorio,
+  montarEntradaMotor,
+  planoPeloMotor,
+  tipoProdutoDaOrigem,
+  type DadosDetalhe,
+} from "@/lib/direcionamento/detalhe";
+import { distribuir } from "@/lib/direcionamento";
+import {
+  ID,
+  REGRAS_ACESSORIO,
+  REGRAS_AVE_RARA,
+  TAM6,
+} from "../fixtures/direcionamento-motor-casos";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const tela = readFileSync(
+  ROOT + "src/routes/_authenticated/expedicao.direcionamento.$modeloId.tsx",
+  "utf8",
+);
+const card = readFileSync(ROOT + "src/components/direcionamento/PlanoDoModeloCard.tsx", "utf8");
+const conta = (s: string) => tela.split(s).length - 1;
+
+const LOJAS = [
+  { id: ID.ECOM, nome: "E-commerce", ativo: true, is_default: true, ordem: 1 },
+  { id: ID.MOEMA, nome: "Moema", ativo: true, is_default: false, ordem: 2 },
+  { id: ID.DIAMOND, nome: "Diamond", ativo: true, is_default: false, ordem: 3 },
+  { id: ID.MORUMBI, nome: "Morumbi", ativo: true, is_default: false, ordem: 4 },
+  { id: ID.ATACADO, nome: "Atacado", ativo: false, is_default: false, ordem: 5 },
+];
+const REAL = [9, 10, 21, 22, 9, 10];
+const gradeReal = (v: number[]) => Object.fromEntries(TAM6.map((t, i) => [t, v[i]]));
+
+function dados(over: Partial<DadosDetalhe> = {}): DadosDetalhe {
+  return {
+    cadGrades: [{ variante_numero: 1, grades_reais: gradeReal(REAL) }],
+    lojas: LOJAS,
+    tamanhos: TAM6,
+    tamanhoTipo: "letra",
+    rotuloVariante: { 1: "1 - Vestido - Preto" },
+    regras: REGRAS_AVE_RARA,
+    leitura: null,
+    modelo: {
+      origem: "interno",
+      categoria: "Vestido",
+      linha: "Casual",
+      colecao: "Verão",
+      preco: 199.9,
+    },
+    ...over,
+  };
+}
+
+const somaPorTam = (plano: NonNullable<ReturnType<typeof planoPeloMotor>["plano"]>, vn: number) => {
+  const out: Record<string, number> = {};
+  for (const c of plano.celulas)
+    if (c.variante_numero === vn)
+      for (const [t, q] of Object.entries(c.grades)) out[t] = (out[t] ?? 0) + q;
+  return out;
+};
+
+describe("montarEntradaMotor — o que a tela já tem vira a entrada do motor", () => {
+  it("grade real por variante, variantes com o rótulo da tela, lojas no shape do plano", () => {
+    const e = montarEntradaMotor(dados());
+    expect(e.gradeReal).toEqual({ 1: gradeReal(REAL) });
+    expect(e.variantes).toEqual([
+      {
+        variante_numero: 1,
+        variante_tecido_id: null,
+        cor_nome: "1 - Vestido - Preto",
+        apelido_nome: null,
+      },
+    ]);
+    expect(e.lojas[0]).toEqual({
+      loja_id: ID.ECOM,
+      nome: "E-commerce",
+      ativo: true,
+      is_default: true,
+      ordem: 1,
+    });
+    expect(e.lojas).toHaveLength(5); // inativas vão junto: o motor as ignora em silêncio
+    expect(e.tamanhos).toEqual(TAM6);
+    expect(e.tamanho_tipo).toBe("letra");
+    expect(e.regras).toBe(REGRAS_AVE_RARA); // jsonb CRU: o motor re-filtra
+  });
+
+  it("produto para as condições: nº de cores, categoria, linha, coleção, tipo e preço (o que não houver fica undefined)", () => {
+    const e = montarEntradaMotor(
+      dados({
+        cadGrades: [
+          { variante_numero: 1, grades_reais: gradeReal(REAL) },
+          { variante_numero: 2, grades_reais: gradeReal(REAL) },
+        ],
+      }),
+    );
+    expect(e.produto).toEqual({
+      num_cores: 2,
+      categoria: "Vestido",
+      linha: "Casual",
+      colecao: "Verão",
+      tipo_produto: "interno",
+      preco: 199.9,
+    });
+    const vazio = montarEntradaMotor(
+      dados({
+        modelo: { origem: null, categoria: null, linha: "  ", colecao: undefined, preco: null },
+      }),
+    );
+    expect(vazio.produto).toEqual({
+      num_cores: 1,
+      categoria: undefined,
+      linha: undefined,
+      colecao: undefined,
+      tipo_produto: "interno", // origem ausente = interno (mesma regra do resto do sistema)
+      preco: undefined,
+    });
+  });
+
+  it("leitura: jsonb cru é normalizado (null/ausente → padrão da marca)", () => {
+    expect(montarEntradaMotor(dados({ leitura: null })).leitura).toEqual({
+      margem: 3,
+      limiar: 0.08,
+      opcao4x: true,
+    });
+    expect(
+      montarEntradaMotor(dados({ leitura: { margem: 5, limiar: 0.1, opcao4x: false } })).leitura,
+    ).toEqual({ margem: 5, limiar: 0.1, opcao4x: false });
+  });
+
+  it("tipo do produto vem da origem: interno | revenda | importado", () => {
+    expect(tipoProdutoDaOrigem(null)).toBe("interno");
+    expect(tipoProdutoDaOrigem("interno")).toBe("interno");
+    expect(tipoProdutoDaOrigem("revenda")).toBe("revenda");
+    expect(tipoProdutoDaOrigem("importado")).toBe("importado");
+    expect(tipoProdutoDaOrigem("qualquer")).toBe("interno");
+  });
+});
+
+describe("acessório (grade UN): a tela passa ehAcessorio certo", () => {
+  it("detecção: só quando a grade inteira é um único tamanho UN", () => {
+    expect(ehGradeAcessorio(["UN"])).toBe(true);
+    expect(ehGradeAcessorio([" un "])).toBe(true);
+    expect(ehGradeAcessorio(["UN|UN"])).toBe(true);
+    expect(ehGradeAcessorio(["P", "M"])).toBe(false);
+    expect(ehGradeAcessorio(["UN", "P"])).toBe(false);
+    expect(ehGradeAcessorio([])).toBe(false);
+  });
+
+  it("montarEntradaMotor liga ehAcessorio com tamanhos ['UN'] e desliga com a grade de roupa", () => {
+    expect(
+      montarEntradaMotor(
+        dados({ tamanhos: ["UN"], cadGrades: [{ variante_numero: 1, grades_reais: { UN: 12 } }] }),
+      ).ehAcessorio,
+    ).toBe(true);
+    expect(montarEntradaMotor(dados()).ehAcessorio).toBe(false);
+  });
+
+  it("no acessório as regras de TAMANHO não mudam o resultado (só a quantidade total vale) e Σ = real", () => {
+    const base = dados({
+      tamanhos: ["UN"],
+      cadGrades: [{ variante_numero: 1, grades_reais: { UN: 30 } }],
+      regras: REGRAS_ACESSORIO,
+    });
+    const r = planoPeloMotor(base);
+    expect(r.plano).not.toBeNull();
+    expect(somaPorTam(r.plano!, 1)).toEqual({ UN: 30 });
+    // tirando as regras de tamanho o resultado é o mesmo
+    const soQtd = REGRAS_ACESSORIO.filter(
+      (x) => !["umportam", "maxtam", "substtam", "central", "arredonda"].includes(x.tipo),
+    );
+    const r2 = planoPeloMotor({ ...base, regras: soQtd });
+    expect(r.plano!.celulas).toEqual(r2.plano!.celulas);
+  });
+});
+
+describe("planoPeloMotor — a nova fonte do plano", () => {
+  it("interno: Σ por tamanho = grade real e cada loja ATIVA tem célula; a inativa não recebe nada", () => {
+    const { plano, motivo } = planoPeloMotor(dados());
+    expect(motivo).toBeNull();
+    expect(plano).not.toBeNull();
+    expect(somaPorTam(plano!, 1)).toEqual(gradeReal(REAL));
+    expect(plano!.celulas.some((c) => c.loja_id === ID.ATACADO)).toBe(false);
+    expect(plano!.lojas.map((l) => l.loja_id)).toContain(ID.ATACADO);
+  });
+
+  it("PA/PI (revenda/importado) ENTRAM: ganham plano, não 'produto comprado fica fora'", () => {
+    for (const origem of ["revenda", "importado"]) {
+      const r = planoPeloMotor(
+        dados({ modelo: { origem, categoria: null, linha: null, colecao: null, preco: null } }),
+      );
+      expect(r.motivo).toBeNull();
+      expect(r.plano).not.toBeNull();
+      expect(somaPorTam(r.plano!, 1)).toEqual(gradeReal(REAL));
+    }
+  });
+
+  it("o tipo do produto chega às condições (regra 'só para revenda' acerta o comprado e não o interno)", () => {
+    const regras = [
+      { tipo: "minimo", lojas: [ID.ECOM], params: { min: 8 } },
+      { tipo: "proporcao", lojas: [ID.MOEMA], params: { qtd: 1 } },
+      {
+        tipo: "condicao",
+        lojas: [ID.MOEMA],
+        params: { condicoes: [{ campo: "tipo_produto", op: "=", valor: "revenda" }] },
+      },
+    ];
+    const moema = (origem: string) => {
+      const p = planoPeloMotor(
+        dados({
+          regras,
+          modelo: { origem, categoria: null, linha: null, colecao: null, preco: null },
+        }),
+      ).plano!;
+      return p.celulas
+        .filter((c) => c.loja_id === ID.MOEMA)
+        .reduce((s, c) => s + Object.values(c.grades).reduce((a, q) => a + q, 0), 0);
+    };
+    expect(moema("revenda")).toBeGreaterThan(0);
+    expect(moema("interno")).toBe(0);
+  });
+
+  it("sem regras ATIVAS não há plano (nada de despejar tudo na loja default): motivo 'sem_regras'", () => {
+    expect(planoPeloMotor(dados({ regras: [] }))).toEqual({ plano: null, motivo: "sem_regras" });
+    expect(planoPeloMotor(dados({ regras: null }))).toEqual({ plano: null, motivo: "sem_regras" });
+    expect(
+      planoPeloMotor(
+        dados({
+          regras: [{ tipo: "minimo", lojas: [ID.ECOM], params: { min: 8 }, pausada: true }],
+        }),
+      ).motivo,
+    ).toBe("sem_regras");
+    expect(planoPeloMotor(dados({ regras: [{ tipo: "tipo-que-nao-existe" }] })).motivo).toBe(
+      "sem_regras",
+    );
+  });
+
+  it("sem grade real ou sem loja ativa: sem plano, com o motivo certo", () => {
+    expect(planoPeloMotor(dados({ cadGrades: [] }))).toEqual({
+      plano: null,
+      motivo: "sem_grade_real",
+    });
+    expect(planoPeloMotor(dados({ lojas: LOJAS.map((l) => ({ ...l, ativo: false })) }))).toEqual({
+      plano: null,
+      motivo: "sem_lojas",
+    });
+  });
+
+  it("é o MESMO resultado de chamar o motor direto (a tela não reimplementa regra)", () => {
+    const d = dados();
+    expect(planoPeloMotor(d).plano).toEqual(distribuir(montarEntradaMotor(d)));
+  });
+
+  it("alimenta o preencherComPlano que já existe: tudo bate com a Grade Real, nenhuma pendência", () => {
+    const { plano } = planoPeloMotor(dados());
+    const r = preencherComPlano({
+      variantes: [{ variante_numero: 1, real: gradeReal(REAL) }],
+      tamanhos: TAM6,
+      lojas: LOJAS.map((l) => ({ id: l.id })),
+      podeEditar: (id) => LOJAS.find((l) => l.id === id)!.ativo,
+      plano,
+      base: {},
+    });
+    expect(r.pendentes).toEqual([]);
+    for (const t of TAM6) {
+      const s = LOJAS.reduce((a, l) => a + (r.linhas[1]?.[l.id]?.[t] ?? 0), 0);
+      expect(s).toBe(gradeReal(REAL)[t]);
+    }
+  });
+});
+
+describe("deveAutoPreencher — a guarda de quando o motor pode rodar SOZINHO (na abertura)", () => {
+  const ok = {
+    temPlano: true,
+    linhasSalvas: 0,
+    statusServidor: "pendente" as string | null,
+    readOnly: false,
+  };
+  it("não confirmado + sem direcionamento_lojas salvo + com plano → auto-preenche", () => {
+    expect(deveAutoPreencher(ok)).toBe(true);
+    expect(deveAutoPreencher({ ...ok, statusServidor: null })).toBe(true);
+  });
+  it("CONFIRMADO ('separado') NUNCA auto-roda — mostra o salvo", () => {
+    expect(deveAutoPreencher({ ...ok, statusServidor: "separado" })).toBe(false);
+  });
+  it("com linhas salvas (rascunho) NUNCA auto-roda — mostra o salvo", () => {
+    expect(deveAutoPreencher({ ...ok, linhasSalvas: 1 })).toBe(false);
+    expect(deveAutoPreencher({ ...ok, linhasSalvas: 7 })).toBe(false);
+  });
+  it("sem plano ou só-leitura não auto-preenche", () => {
+    expect(deveAutoPreencher({ ...ok, temPlano: false })).toBe(false);
+    expect(deveAutoPreencher({ ...ok, readOnly: true })).toBe(false);
+  });
+});
+
+describe("fiação da tela (asserção de fonte)", () => {
+  it("lê as regras da loja por query própria que LANÇA o erro e gateia a hidratação", () => {
+    expect(tela).toContain('queryKey: ["dir-regras", tenantId]');
+    expect(tela).toContain("direcionamento_regras, direcionamento_leitura");
+    expect(tela).toMatch(/dir-regras[\s\S]{0,700}if \(error\) throw error;/);
+    expect(tela).toContain("regrasOk");
+    expect(tela).toContain("regrasErrored");
+    expect(tela).toContain("refetchRegras()");
+  });
+
+  it("o plano vem do MOTOR (planoPeloMotor), não mais do payload da RPC", () => {
+    expect(tela).toContain('from "@/lib/direcionamento/detalhe"');
+    expect(tela).toContain("planoPeloMotor(");
+    expect(tela).not.toContain("const plano = planoResp?.plano");
+    expect(tela).not.toContain("planoResp.motivo_sem_plano");
+    expect(tela).not.toContain("planoFetched");
+    expect(tela).not.toContain("planoFetching");
+  });
+
+  it("auto-preenche pela guarda pura (confirmado/rascunho salvo nunca auto-rodam)", () => {
+    expect(tela).toContain("const preencher = deveAutoPreencher({");
+    expect(tela).toContain("statusServidor: (cad as any)?.direcionamento_status ?? null");
+    expect(tela).toContain("linhasSalvas: (existing as any[]).length");
+    // a guarda antiga inline saiu (uma só fonte da regra)
+    expect(tela).not.toContain('(cad as any)?.direcionamento_status !== "separado" && !readOnly');
+  });
+
+  it("travado (confirmado, fora de 'Editar') não mostra plano nem anotações de plano", () => {
+    expect(tela).toContain("const plano = travadoPelaConfirmacao ? null : planoMotor;");
+  });
+
+  it("botão do card = 'Recalcular pelas regras' e o diálogo de sobrescrita acompanha", () => {
+    expect(card).toContain("Recalcular pelas regras");
+    expect(card).not.toContain("Preencher com o plano");
+    expect(tela).toContain("Recalcular pelas regras?");
+    expect(tela).not.toContain("Preencher com o plano?");
+  });
+
+  it("servidor intocado (#10): Salvar e Confirmar seguem mandando o MESMO payload de estado completo", () => {
+    expect(conta("_rows: buildRows(), _rev_base: { dir: revRef.current }")).toBe(2);
+    expect(tela).toContain('"salvar_direcionamento"');
+    expect(tela).toContain('"confirmar_direcionamento"');
+  });
+
+  it("o modelo traz o que as condições precisam (categoria, linha, preço)", () => {
+    expect(tela).toContain("preco_venda");
+    expect(tela).toContain("linha:linha_id(nome)");
+    expect(tela).toContain("categorias_produto:categoria_principal_id(nome)");
+  });
+});

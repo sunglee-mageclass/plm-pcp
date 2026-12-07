@@ -1,5 +1,5 @@
-// Distribuição por produto → Direcionamento: card "Plano de distribuição do modelo" (spec §5.3, R34). Só leitura — o plano
-// SALVO do Plan. Tecido (loja × variante × tamanho). "Preencher com o plano" só mexe no RASCUNHO da tela (R22).
+// Direcionamento: card "Plano de distribuição do modelo" (spec §5.3, R34). Só leitura — o plano CALCULADO pelas regras da loja
+// (motor, Reforma do Direcionamento T3; loja × variante × tamanho). "Recalcular pelas regras" só mexe no RASCUNHO da tela (R22).
 import { Fragment } from "react";
 import { Wand2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -26,11 +26,11 @@ export function PlanoDoModeloCard({ plano, motivo, tamanhos, rotuloTam, rotuloVa
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-display text-base font-semibold">Plano de distribuição do modelo</h2>
         <StatusBadge tone="neutral">só leitura</StatusBadge>
-        <span className="text-xs text-muted-foreground">do Plan. Tecido › Distribuir por loja</span>
+        <span className="text-xs text-muted-foreground">calculado pelas regras de distribuição da loja</span>
         {plano && (
           <Button variant="outline" size="sm" className="ml-auto max-sm:h-11" onClick={onPreencher} disabled={!podePreencher}
-            title="Reaplica a regra: preenche onde bate com a Grade Real">
-            <Wand2 className="mr-1 h-4 w-4" />Preencher com o plano
+            title="Refaz o cálculo pelas regras da loja: preenche onde bate com a Grade Real">
+            <Wand2 className="mr-1 h-4 w-4" />Recalcular pelas regras
           </Button>
         )}
       </div>
@@ -88,7 +88,7 @@ export function PlanoDoModeloCard({ plano, motivo, tamanhos, rotuloTam, rotuloVa
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            O plano é o que foi distribuído no Plan. Tecido (com as correções feitas à mão). “Preencher com o plano” reaplica a regra abaixo, para recomeçar.
+            O plano é a sugestão calculada pelas regras de distribuição da loja sobre a Grade Real. “Recalcular pelas regras” refaz o cálculo no rascunho (as correções feitas à mão se perdem), para recomeçar.
           </p>
         </>
       )}

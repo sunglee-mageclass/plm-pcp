@@ -14,7 +14,15 @@ export type PlanoModelo = {
   celulas: PlanoCelula[];
   sem_correspondencia: { cor_nome: string | null; apelido_nome: string | null; total: number }[];
 };
-export type MotivoSemPlano = "modulo_desligado" | "comprado" | "sem_plano_tecido" | "sem_distribuicao";
+export type MotivoSemPlano =
+  | "modulo_desligado"
+  | "comprado"
+  | "sem_plano_tecido"
+  | "sem_distribuicao"
+  // Reforma do Direcionamento (T3): motivos do plano calculado pelo MOTOR de regras.
+  | "sem_regras"
+  | "sem_grade_real"
+  | "sem_lojas";
 export type PlanoModeloResp = { subcolecao: string | null; direcionados: number; plano: PlanoModelo | null; motivo_sem_plano: MotivoSemPlano | null };
 
 export const TEXTO_MOTIVO_SEM_PLANO: Record<MotivoSemPlano, string> = {
@@ -22,6 +30,9 @@ export const TEXTO_MOTIVO_SEM_PLANO: Record<MotivoSemPlano, string> = {
   comprado: "produto comprado (revenda/importado) fica fora desta entrega",
   sem_plano_tecido: "o modelo não está no Plan. Tecido desta coleção",
   sem_distribuicao: "o modelo não foi distribuído no Plan. Tecido",
+  sem_regras: "a loja ainda não tem regras de distribuição ativas (configure as regras do Direcionamento)",
+  sem_grade_real: "este modelo ainda não tem Grade Real",
+  sem_lojas: "não há loja ativa para receber a distribuição",
 };
 
 /** Quantidade do plano numa célula; null = a loja não tem essa cor no plano ("—"). */
