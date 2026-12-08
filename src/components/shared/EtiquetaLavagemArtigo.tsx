@@ -4,6 +4,7 @@ import { Upload, Trash2, ImageIcon, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
+import { ehPdfPath, subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ImagePreview, AnexoThumbZoom, LIGHTBOX_CONTENT_CLASS } from "@/components/shared/ImagePreview";
@@ -46,7 +47,6 @@ function PdfThumbPreview({ url, dim, iconSm }: { url?: string; dim: string; icon
 
 // O campo aceita PDF além de imagem (accept="image/*,application/pdf") — detecta pelo
 // path pra desviar do <img> (nunca carrega PDF) pro tratamento correto em cada renderizador.
-const isPdfPath = (path: string) => /\.pdf(\?|$)/i.test(path);
 
 /** Nome legível do arquivo a partir do path do storage (remove prefixo uuid-). */
 function nomeArquivo(path: string): string {
@@ -98,13 +98,14 @@ async function uploadEtiqueta(file: File) {
   const path = `${tenant}/etiqueta_lavagem/${crypto.randomUUID()}-${sanitizeStorageName(file.name)}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
   if (error) throw error;
+  await subirComIrmaSePdf(BUCKET, path, file);
   return path;
 }
 
 function Thumb({ path, signed, onRemove }: { path: string; signed?: string; onRemove?: () => void }) {
   // PDF: <img> nunca carrega esse tipo — delega miniatura+zoom+remover pro AnexoThumbZoom
   // (já trata PDF via iframe e já embute o botão de remover, então retorna cedo p/ não duplicar).
-  if (isPdfPath(path)) {
+  if (ehPdfPath(path)) {
     return <AnexoThumbZoom url={signed} isPdf onRemove={onRemove} />;
   }
   return (
@@ -168,7 +169,7 @@ export function EtiquetaLavagemArtigoView({
       <p className="text-xs text-muted-foreground">{label}</p>
       <div className="flex gap-2 flex-wrap">
         {urls.map((p) =>
-          isPdfPath(p) ? (
+          ehPdfPath(p) ? (
             // PDF abre em PREVIEW/MODAL (não nova aba) — respeita o `dim` da fileira (sm/md).
             <PdfThumbPreview key={p} url={signed[p]} dim={dim} iconSm={size === "sm"} />
           ) : (
@@ -207,7 +208,7 @@ export function EtiquetaLavagemArtigoPrint({ artigoId }: { artigoId: string | nu
   return (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {urls.map((p) => {
-        if (isPdfPath(p)) {
+        if (ehPdfPath(p)) {
           // Nem <iframe> nem <img> renderizam PDF no papel (impressão) — mostra um bloco
           // honesto com o nome do arquivo em vez de um espaço vazio/quebrado.
           return (

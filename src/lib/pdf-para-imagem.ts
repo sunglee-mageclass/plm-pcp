@@ -1,4 +1,5 @@
 import { comprimirImagem } from "@/lib/comprimir-imagem";
+import { supabase } from "@/integrations/supabase/client";
 
 // Convenção de nome da "imagem-irmã" de um PDF (Frente A — PDF→imagem nos imprimíveis).
 // Fonte única para upload, impressão e backfill: a irmã de `<pdfPath>` é `<pdfPath sem query>.jpg`.
@@ -14,6 +15,8 @@ const LADO_ALVO_PX = 1100;
 /** Limites de segurança da escala (PDF minúsculo não explode; PDF enorme não estoura o canvas). */
 const ESCALA_MIN = 0.5;
 const ESCALA_MAX = 4;
+/** Teto de tempo da conversão: estourou → `null` (o upload do PDF não espera mais). */
+const TIMEOUT_CONVERSAO_MS = 15_000;
 
 /**
  * Converte a 1ª página de um PDF em JPG, NO NAVEGADOR (pdf.js via dynamic import → chunk separado).
@@ -21,6 +24,24 @@ const ESCALA_MAX = 4;
  * PDF nunca pode ser bloqueado por falha de conversão (quem chama decide o que fazer com `null`).
  */
 export async function converterPdfEmJpg(pdf: Blob | File): Promise<File | null> {
+  // Mesmo guard de ambiente (sem DOM/canvas não há o que renderizar) — barato, antes do timer.
+  if (typeof document === "undefined" || typeof createImageBitmap !== "function") return null;
+
+  // TIMEOUT: PDF corrompido / worker que não carrega NUNCA pode pendurar o upload do PDF original.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limite = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), TIMEOUT_CONVERSAO_MS);
+  });
+  try {
+    return await Promise.race([converterPdfEmJpgSemLimite(pdf), limite]);
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function converterPdfEmJpgSemLimite(pdf: Blob | File): Promise<File | null> {
   // Mesmo guard de comprimir-imagem.ts: sem DOM/canvas nativo não há o que renderizar.
   if (typeof document === "undefined" || typeof createImageBitmap !== "function") return null;
 
@@ -30,7 +51,18 @@ export async function converterPdfEmJpg(pdf: Blob | File): Promise<File | null> 
     pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
     const dados = new Uint8Array(await pdf.arrayBuffer());
-    const tarefa = pdfjs.getDocument({ data: dados });
+    // Endurecimento (PDF de entrada não é confiável): sem eval, sem fontes via @font-face,
+    // sem fetch no worker e com teto de pixels por imagem embutida. `isEvalSupported` não existe
+    // mais nos tipos do pdfjs 6 (a opção foi removida junto com o uso de eval) — passado por
+    // defesa em profundidade; opção desconhecida é ignorada em runtime.
+    const opcoes = {
+      data: dados,
+      isEvalSupported: false,
+      disableFontFace: true,
+      useWorkerFetch: false,
+      maxImageSize: 16_000_000,
+    };
+    const tarefa = pdfjs.getDocument(opcoes);
     try {
       const doc = await tarefa.promise;
       const pagina = await doc.getPage(1);
@@ -64,5 +96,28 @@ export async function converterPdfEmJpg(pdf: Blob | File): Promise<File | null> 
     }
   } catch {
     return null;
+  }
+}
+
+type StorageLike = Pick<typeof supabase, "storage">;
+
+/**
+ * Chamar LOGO APÓS o upload do PDF original ter dado certo: se `path` é PDF, converte a 1ª página em
+ * JPG e sobe a imagem-irmã (`caminhoImagemIrma(path)`, upsert). TOLERANTE: qualquer falha da irmã é
+ * engolida — o original já está salvo e a impressão cai no fallback sem a imagem. Não-PDF: no-op.
+ */
+export async function subirComIrmaSePdf(
+  bucket: string,
+  path: string,
+  file: Blob | File,
+  sb: StorageLike = supabase,
+): Promise<void> {
+  if (!ehPdfPath(path)) return;
+  try {
+    const jpg = await converterPdfEmJpg(file);
+    if (!jpg) return;
+    await sb.storage.from(bucket).upload(caminhoImagemIrma(path), jpg, { upsert: true });
+  } catch {
+    /* irmã é best-effort */
   }
 }

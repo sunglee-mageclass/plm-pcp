@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 
 let cached: string | null = null;
 
@@ -43,5 +44,6 @@ export async function uploadToBucket(bucket: string, prefix: string, file: File)
   const path = `${tenant}/${prefix}/${crypto.randomUUID()}-${sanitizeStorageName(file.name)}`;
   const { error } = await supabase.storage.from(bucket).upload(path, file, { upsert: false });
   if (error) throw error;
+  await subirComIrmaSePdf(bucket, path, file);
   return path;
 }
