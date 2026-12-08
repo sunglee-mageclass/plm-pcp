@@ -68,6 +68,7 @@ import { Route as AuthenticatedCadastroAviamentosRouteImport } from './routes/_a
 import { Route as AuthenticatedCadastroAtributosRouteImport } from './routes/_authenticated/cadastro.atributos'
 import { Route as AuthenticatedAdminUsuariosLojaRouteImport } from './routes/_authenticated/admin/usuarios-loja'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin/usuarios'
+import { Route as AuthenticatedAdminManutencaoPdfRouteImport } from './routes/_authenticated/admin/manutencao-pdf'
 import { Route as AuthenticatedAdminLojasRouteImport } from './routes/_authenticated/admin/lojas'
 import { Route as AuthenticatedAdminIdentidadeRouteImport } from './routes/_authenticated/admin/identidade'
 import { Route as AuthenticatedAdminConfiguracoesRouteImport } from './routes/_authenticated/admin/configuracoes'
@@ -418,6 +419,12 @@ const AuthenticatedAdminUsuariosRoute =
     path: '/usuarios',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const AuthenticatedAdminManutencaoPdfRoute =
+  AuthenticatedAdminManutencaoPdfRouteImport.update({
+    id: '/manutencao-pdf',
+    path: '/manutencao-pdf',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedAdminLojasRoute = AuthenticatedAdminLojasRouteImport.update({
   id: '/lojas',
   path: '/lojas',
@@ -535,6 +542,7 @@ export interface FileRoutesByFullPath {
   '/admin/configuracoes': typeof AuthenticatedAdminConfiguracoesRoute
   '/admin/identidade': typeof AuthenticatedAdminIdentidadeRoute
   '/admin/lojas': typeof AuthenticatedAdminLojasRoute
+  '/admin/manutencao-pdf': typeof AuthenticatedAdminManutencaoPdfRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/usuarios-loja': typeof AuthenticatedAdminUsuariosLojaRoute
   '/cadastro/atributos': typeof AuthenticatedCadastroAtributosRoute
@@ -605,6 +613,7 @@ export interface FileRoutesByTo {
   '/admin/configuracoes': typeof AuthenticatedAdminConfiguracoesRoute
   '/admin/identidade': typeof AuthenticatedAdminIdentidadeRoute
   '/admin/lojas': typeof AuthenticatedAdminLojasRoute
+  '/admin/manutencao-pdf': typeof AuthenticatedAdminManutencaoPdfRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/admin/usuarios-loja': typeof AuthenticatedAdminUsuariosLojaRoute
   '/cadastro/atributos': typeof AuthenticatedCadastroAtributosRoute
@@ -677,6 +686,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/configuracoes': typeof AuthenticatedAdminConfiguracoesRoute
   '/_authenticated/admin/identidade': typeof AuthenticatedAdminIdentidadeRoute
   '/_authenticated/admin/lojas': typeof AuthenticatedAdminLojasRoute
+  '/_authenticated/admin/manutencao-pdf': typeof AuthenticatedAdminManutencaoPdfRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/_authenticated/admin/usuarios-loja': typeof AuthenticatedAdminUsuariosLojaRoute
   '/_authenticated/cadastro/atributos': typeof AuthenticatedCadastroAtributosRoute
@@ -755,6 +765,7 @@ export interface FileRouteTypes {
     | '/admin/configuracoes'
     | '/admin/identidade'
     | '/admin/lojas'
+    | '/admin/manutencao-pdf'
     | '/admin/usuarios'
     | '/admin/usuarios-loja'
     | '/cadastro/atributos'
@@ -825,6 +836,7 @@ export interface FileRouteTypes {
     | '/admin/configuracoes'
     | '/admin/identidade'
     | '/admin/lojas'
+    | '/admin/manutencao-pdf'
     | '/admin/usuarios'
     | '/admin/usuarios-loja'
     | '/cadastro/atributos'
@@ -896,6 +908,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/configuracoes'
     | '/_authenticated/admin/identidade'
     | '/_authenticated/admin/lojas'
+    | '/_authenticated/admin/manutencao-pdf'
     | '/_authenticated/admin/usuarios'
     | '/_authenticated/admin/usuarios-loja'
     | '/_authenticated/cadastro/atributos'
@@ -1374,6 +1387,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminUsuariosRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/_authenticated/admin/manutencao-pdf': {
+      id: '/_authenticated/admin/manutencao-pdf'
+      path: '/manutencao-pdf'
+      fullPath: '/admin/manutencao-pdf'
+      preLoaderRoute: typeof AuthenticatedAdminManutencaoPdfRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/admin/lojas': {
       id: '/_authenticated/admin/lojas'
       path: '/lojas'
@@ -1494,6 +1514,7 @@ interface AuthenticatedAdminRouteRouteChildren {
   AuthenticatedAdminConfiguracoesRoute: typeof AuthenticatedAdminConfiguracoesRoute
   AuthenticatedAdminIdentidadeRoute: typeof AuthenticatedAdminIdentidadeRoute
   AuthenticatedAdminLojasRoute: typeof AuthenticatedAdminLojasRoute
+  AuthenticatedAdminManutencaoPdfRoute: typeof AuthenticatedAdminManutencaoPdfRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
   AuthenticatedAdminUsuariosLojaRoute: typeof AuthenticatedAdminUsuariosLojaRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
@@ -1505,6 +1526,7 @@ const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren
     AuthenticatedAdminConfiguracoesRoute: AuthenticatedAdminConfiguracoesRoute,
     AuthenticatedAdminIdentidadeRoute: AuthenticatedAdminIdentidadeRoute,
     AuthenticatedAdminLojasRoute: AuthenticatedAdminLojasRoute,
+    AuthenticatedAdminManutencaoPdfRoute: AuthenticatedAdminManutencaoPdfRoute,
     AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
     AuthenticatedAdminUsuariosLojaRoute: AuthenticatedAdminUsuariosLojaRoute,
     AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
