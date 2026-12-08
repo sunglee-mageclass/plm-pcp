@@ -6,6 +6,7 @@ import { Wand2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { ROTULO_PROPORCAO_VAZIA } from "@/lib/direcionamento/proporcao-rotulo";
 import { TEXTO_MOTIVO_SEM_PLANO, celulaPlano, totalPlanoVariante, type MotivoSemPlano, type PlanoModelo } from "@/lib/direcionamento-plano";
 
 const CEL = "border px-2 py-1 text-center";
@@ -25,6 +26,10 @@ export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, r
   onPreencher: () => void;
 }) {
   const vnums = (plano?.variantes ?? []).filter((v) => v.variante_numero != null).map((v) => v.variante_numero as number);
+  // proporção é atributo da COR (não da célula loja×cor): uma linha só; omite cor sem proporção (vazia/"—")
+  const coresComProporcao = vnums
+    .map((vn) => ({ vn, prop: proporcaoPorVariante?.[vn] }))
+    .filter((c): c is { vn: number; prop: string } => !!c.prop && c.prop !== ROTULO_PROPORCAO_VAZIA);
   const totalTam = (t: string) => vnums.reduce((s, vn) => s + (totalPlanoVariante(plano, vn).porTamanho[t] ?? 0), 0);
   return (
     <Card className="space-y-3 p-4">
@@ -45,6 +50,12 @@ export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, r
         <p className="text-sm text-muted-foreground">Sem plano — {TEXTO_MOTIVO_SEM_PLANO[motivo ?? "sem_distribuicao"]}.</p>
       ) : (
         <>
+          {coresComProporcao.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              <span className="font-medium">Proporção por cor:</span>{" "}
+              {coresComProporcao.map(({ vn, prop }) => `${rotuloVariante(vn)} ${prop}`).join(" · ")}
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] border-collapse text-sm tabular-nums" aria-label="Plano de distribuição do modelo">
               <thead className="!bg-muted">
@@ -69,10 +80,7 @@ export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, r
                         const qs = tamanhos.map((t) => celulaPlano(plano, l.loja_id, vn, t) ?? 0);
                         return (
                           <tr key={vn}>
-                            <td className={`${COL1} !bg-card pl-4`}>
-                              {rotuloVariante(vn)}
-                              <span className="ml-2 text-xs font-normal text-muted-foreground">prop. {proporcaoPorVariante?.[vn] ?? "—"}</span>
-                            </td>
+                            <td className={`${COL1} !bg-card pl-4`}>{rotuloVariante(vn)}</td>
                             {qs.map((q, i) => <td key={tamanhos[i]} className={`${CEL} text-muted-foreground`}>{tem ? q : "—"}</td>)}
                             <td className={CEL}>{tem ? qs.reduce((s, q) => s + q, 0) : "—"}</td>
                           </tr>
