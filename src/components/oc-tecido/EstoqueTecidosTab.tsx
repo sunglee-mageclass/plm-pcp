@@ -18,6 +18,7 @@ import { RelatorioPrint } from "@/components/shared/RelatorioPrint";
 import { useReadOnly } from "@/components/RequirePermission";
 import { cn } from "@/lib/utils";
 import { fmtNum } from "@/lib/format";
+import { rotuloCq } from "@/lib/cq-tecido-estado";
 import { labelVarianteRow } from "@/lib/variante";
 import { useSort, SortTh } from "@/components/shared/sort";
 import { HistoricoButton } from "@/components/estoque/HistoricoButton";
@@ -39,7 +40,17 @@ const COL_TIPS = {
   fisico: (<><b>Físico Real:</b> estoque físico agora.<br /><b>Conta:</b> Recebido − Baixa (baixa = consumo no corte/OS + ajustes). Nunca fica negativo (mín. 0).</>),
   reservado: (<><b>Reservado:</b> demanda que já reservou este tecido — modelos ainda não cortados (consumo × grade × (1+perda)) + Ordens de Saída abertas.</>),
   previsto: (<><b>Previsto:</b> saldo projetado.<br /><b>Conta:</b> Físico Real + Previsto receber − Reservado. Pode ficar negativo (reserva &gt; disponível).</>),
+  // CQ do tecido em 3 níveis (regra: src/lib/cq-tecido-estado.ts ⇄ `_estoque_tecido_core`): OK + Pendente + Com Alerta = Recebido.
+  cqOk: (<><b>CQ OK:</b> parte do Recebido já liberada pelo controle de qualidade (item marcado como OK e sem alerta em aberto).</>),
+  cqPendente: (<><b>CQ Pendente:</b> parte do Recebido que ainda não foi marcada como OK no controle de qualidade (inclui alerta já resolvido que não foi re-marcado como OK).</>),
+  cqAlerta: (<><b>Com Alerta:</b> parte do Recebido com alerta de qualidade em aberto (alertado ou troca pendente). Veja em Alertas de Tecido.<br /><b>Conta:</b> CQ OK + CQ Pendente + Com Alerta = Recebido.</>),
 };
+
+// Tom do número de cada nível de CQ (mesmos tokens do StatusBadge: success / neutral / danger). Zero fica neutro.
+const cqCls = (tone: "success" | "neutral" | "danger", v: number) =>
+  v > 0 && tone === "success" ? "text-[var(--tone-success-fg)]"
+  : v > 0 && tone === "danger" ? "text-[var(--tone-danger-fg)]"
+  : "";
 
 /** Estado + consulta + filtros da aba Estoque de tecidos. Chamado pela PÁGINA do OC p/
  *  montar os controles no header (contextuais) e alimentar a tabela. `enabled` = aba ativa. */
@@ -71,11 +82,14 @@ export function useEstoqueTecidos(enabled: boolean) {
 
       const rows = (variantes as any[]).map((v: any) => {
         const a: any = v.artigos ?? artById.get(v.artigo_id);
-        const e: any = estByVar.get(v.id) ?? { prev_receb_m: 0, recebido_m: 0, baixa: 0, reservado: 0, fisico: 0, previsto: 0 };
+        const e: any = estByVar.get(v.id) ?? { prev_receb_m: 0, recebido_m: 0, baixa: 0, reservado: 0, fisico: 0, previsto: 0, recebido_cq_ok_m: 0, recebido_cq_pendente_m: 0, recebido_cq_alerta_m: 0 };
         const isKg = a?.unidade_medida === "kg";
         const rend = num(a?.rendimento) || 1;
         const prevRecebM = num(e.prev_receb_m);
         const recebidoM = num(e.recebido_m);
+        const cqOkM = num(e.recebido_cq_ok_m);
+        const cqPendenteM = num(e.recebido_cq_pendente_m);
+        const cqAlertaM = num(e.recebido_cq_alerta_m);
         return {
           varId: v.id,
           nomeVariante: labelVarianteRow(v),
@@ -90,6 +104,11 @@ export function useEstoqueTecidos(enabled: boolean) {
           prevRecebM,
           recebidoKg: isKg && rend ? recebidoM / rend : recebidoM,
           recebidoM,
+          // CQ em 3 níveis (metros; kg = metros/rendimento, igual ao Recebido). OK + Pendente + Alerta = Recebido.
+          cqOkM, cqPendenteM, cqAlertaM,
+          cqOkKg: isKg && rend ? cqOkM / rend : cqOkM,
+          cqPendenteKg: isKg && rend ? cqPendenteM / rend : cqPendenteM,
+          cqAlertaKg: isKg && rend ? cqAlertaM / rend : cqAlertaM,
           baixa: num(e.baixa),
           reservado: num(e.reservado),
           fisico: num(e.fisico),
@@ -221,6 +240,9 @@ export function EstoqueTecidosTable({ state }: { state: ReturnType<typeof useEst
             <SelectItem value="nomeVariante">Variante</SelectItem>
             <SelectItem value="prevRecebM">Prev. Receb.</SelectItem>
             <SelectItem value="recebidoM">Recebido</SelectItem>
+            <SelectItem value="cqOkM">{rotuloCq("ok").label}</SelectItem>
+            <SelectItem value="cqPendenteM">{rotuloCq("pendente").label}</SelectItem>
+            <SelectItem value="cqAlertaM">{rotuloCq("alerta").label}</SelectItem>
             <SelectItem value="fisico">Físico Real</SelectItem>
             <SelectItem value="reservado">Reservado</SelectItem>
             <SelectItem value="previsto">Previsto</SelectItem>
@@ -261,16 +283,19 @@ export function EstoqueTecidosTable({ state }: { state: ReturnType<typeof useEst
             </div>
             <CollapsibleContent className="mt-3">
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-sm" style={{ tableLayout: "fixed" }}>
+                <table className="w-full text-sm" style={{ tableLayout: "fixed", minWidth: 1000 }}>
                   <colgroup>
-                    <col style={{ width: "4%" }} />
-                    <col style={{ width: "25%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "6%" }} />
+                    <col style={{ width: "3%" }} />
+                    <col style={{ width: "19%" }} />
+                    <col style={{ width: "9%" }} />
+                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "8%" }} />
+                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "9%" }} />
+                    <col style={{ width: "8%" }} />
+                    <col style={{ width: "9%" }} />
+                    <col style={{ width: "5%" }} />
                   </colgroup>
                   <thead className="text-left text-muted-foreground">
                     <tr className="border-b">
@@ -278,6 +303,9 @@ export function EstoqueTecidosTable({ state }: { state: ReturnType<typeof useEst
                       <SortTh label="Variante" sortKey="nomeVariante" sortState={sortState} className="py-2 pr-3" />
                       <SortTh label="Prev. Receb." sortKey="prevRecebM" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.prevReceb} />
                       <SortTh label="Recebido" sortKey="recebidoM" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.recebido} />
+                      <SortTh label={rotuloCq("ok").label} sortKey="cqOkM" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.cqOk} />
+                      <SortTh label={rotuloCq("pendente").label} sortKey="cqPendenteM" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.cqPendente} />
+                      <SortTh label={rotuloCq("alerta").label} sortKey="cqAlertaM" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.cqAlerta} />
                       <SortTh label="Físico Real" sortKey="fisico" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.fisico} />
                       <SortTh label="Reservado" sortKey="reservado" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.reservado} />
                       <SortTh label="Previsto" sortKey="previsto" sortState={sortState} className="py-2 pr-3" align="right" tip={COL_TIPS.previsto} />
@@ -580,6 +608,39 @@ function useEstoqueVarianteDetalhe(varId: string, open: boolean, reservadoTotal:
   return { ocRows, reservaSemOc, isLoading };
 }
 
+type NivelCq = "ok" | "pendente" | "alerta";
+const cqValor = (row: any, nivel: NivelCq) => ({
+  m: nivel === "ok" ? row.cqOkM : nivel === "pendente" ? row.cqPendenteM : row.cqAlertaM,
+  kg: nivel === "ok" ? row.cqOkKg : nivel === "pendente" ? row.cqPendenteKg : row.cqAlertaKg,
+}) as { m: number; kg: number };
+
+/** Célula (desktop) de um nível de CQ do Recebido: metros, ou kg + metros embaixo quando o tecido é em kg (igual ao Recebido). */
+function CqCell({ row, nivel }: { row: any; nivel: NivelCq }) {
+  const { m, kg } = cqValor(row, nivel);
+  const cls = cqCls(rotuloCq(nivel).tone, m);
+  return (
+    <td className={cn("py-2 pr-3 text-right whitespace-nowrap", cls)} data-cq={nivel}>
+      {row.isKg ? (
+        <div className="leading-tight">
+          <div>{fmt(kg)} kg</div>
+          <div className="text-xs text-muted-foreground">{fmt(m)} m</div>
+        </div>
+      ) : (`${fmt(m)} m`)}
+    </td>
+  );
+}
+
+/** Linha do card mobile de um nível de CQ do Recebido. */
+function CqLinhaMobile({ row, nivel }: { row: any; nivel: NivelCq }) {
+  const { m, kg } = cqValor(row, nivel);
+  return (
+    <div className="flex justify-between" data-cq={nivel}>
+      <span className="text-muted-foreground">{rotuloCq(nivel).label}</span>
+      <span className={cqCls(rotuloCq(nivel).tone, m)}>{row.isKg ? `${fmt(kg)} kg` : `${fmt(m)} m`}</span>
+    </div>
+  );
+}
+
 /** Sheet "Histórico" desta variante de tecido. Montado só aberto → nasce limpo. */
 function HistoricoLinha({ row, onClose }: { row: any; onClose: () => void }) {
   return (
@@ -640,6 +701,9 @@ function VarianteRow({ row, enderecos, selectable, selected, onToggleSelect }: {
             </div>
           ) : (`${fmt(row.recebidoM)} m`)}
         </td>
+        <CqCell row={row} nivel="ok" />
+        <CqCell row={row} nivel="pendente" />
+        <CqCell row={row} nivel="alerta" />
         <td className="py-2 pr-3 text-right font-medium">{fmt(row.fisico)} m</td>
         <td className="py-2 pr-3 text-right">{fmt(row.reservado)} m</td>
         <td className="py-2 pr-3 text-right">{fmt(row.previsto)} m</td>
@@ -649,7 +713,7 @@ function VarianteRow({ row, enderecos, selectable, selected, onToggleSelect }: {
       {open && (
         <tr className="bg-muted/30">
           <td></td>
-          <td colSpan={7} className="py-2 pr-3 space-y-2">
+          <td colSpan={10} className="py-2 pr-3 space-y-2">
             <div className="text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-semibold text-muted-foreground">Endereços:</span>
               {enderecos.length > 0
@@ -748,6 +812,9 @@ function VarianteCard({ row, enderecos, selectable, selected, onToggleSelect }: 
         <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
           <div className="flex justify-between"><span className="text-muted-foreground">Prev. Receb.</span><span>{row.isKg ? `${fmt(row.prevRecebKg)} kg` : `${fmt(row.prevRecebM)} m`}</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Recebido</span><span>{row.isKg ? `${fmt(row.recebidoKg)} kg` : `${fmt(row.recebidoM)} m`}</span></div>
+          <CqLinhaMobile row={row} nivel="ok" />
+          <CqLinhaMobile row={row} nivel="pendente" />
+          <CqLinhaMobile row={row} nivel="alerta" />
           <div className="flex justify-between"><span className="text-muted-foreground">Reservado</span><span>{fmt(row.reservado)} m</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Previsto</span><span>{fmt(row.previsto)} m</span></div>
         </div>

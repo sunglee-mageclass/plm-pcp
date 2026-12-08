@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, comoUsuario, um, semJwt, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicaUrgA, dropUrgAExtratoSePreciso, md5UrgASucessor, URG_A_MIGS } from "./urg-a-helpers";
 import { aplicaUrgd, URGD_MIGS } from "./urgd-helpers";
@@ -506,7 +506,13 @@ describe.skipIf(!RODA)("urg R3 T14 — extrato de estoque por item (177000)", ()
       [...readFileSync(ROOT + mig, "utf8").matchAll(/^--   (public\._estoque_\w+_core\(uuid\))  \(espelhado; exigido\) ([0-9a-f]{32})$/gm)]
         .map((x) => [x[1], x[2]]));
     const r11c = URGD_MIGS.find((x) => x.id === "r11c")?.b;
-    const ultima = r11c ? r11c.mig : bloco()!.mig;  // 199200 e a ultima com (espelhado; exigido); sem a R11, cai na 177000
+    // CQ do tecido (Task 2, 20261224200000): o core ganhou so COLUNAS de bucket (o extrato espelha recebido/baixa/fisico por nome; a
+    // varredura urg_r3_extrato_varredura.sql deu 0) e a migration REPINA os 3 cores no proprio cabecalho. O pino e lido da migration
+    // MAIS NOVA (por nome) que traz as 3 linhas (espelhado; exigido); sem nenhuma mais nova, vale a 199200 (R11c) e, sem a R11, a 177000.
+    const maisNova = readdirSync(ROOT + "supabase/migrations").filter((f) => f.endsWith(".sql")).sort().reverse()
+      .map((f) => "supabase/migrations/" + f)
+      .find((m) => Object.keys(espelho(m)).length === 3);
+    const ultima = maisNova ?? (r11c ? r11c.mig : bloco()!.mig);
     const pin = espelho(ultima);
     expect(Object.keys(pin).sort(), `${ultima} tem de pinar os 3 cores espelhados`).toEqual(
       ["public._estoque_aviamento_core(uuid)", "public._estoque_etiqueta_core(uuid)", "public._estoque_tecido_core(uuid)"]);
