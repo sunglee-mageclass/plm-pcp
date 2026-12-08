@@ -117,11 +117,14 @@ function DirListPage() {
         .eq("id", p.cad_id);
       if (error) throw error;
     },
-    onSuccess: async () => {
+    onSuccess: async (_d, p) => {
       toast.success("Confirmação desmarcada — voltou a editável");
+      // O detalhe (Sheet) está desmontado: `invalidate` numa query INATIVA só marca stale e o detalhe reaberto montaria do cache
+      // com 'separado' (flash "travado" até o refetch). REMOVE o cache DESTE modelo — reabrir busca o dado fresco.
+      qc.removeQueries({ queryKey: ["dir-cad", p.modelo_id] });
       await qc.invalidateQueries({ queryKey: ["dir-list"] });
       await qc.invalidateQueries({ queryKey: ["sidebar-badges"] });
-      await qc.invalidateQueries({ queryKey: ["dir-cad"] }); // detalhe aberto depois não hidrata do cache velho ('separado')
+      await qc.invalidateQueries({ queryKey: ["dir-plano-modelo"] }); // "X modelos direcionados" do cabeçalho do detalhe (igual ao desmarcar de lá)
     },
     onError: (e: any) => toast.error(mensagemErro(e, "Erro ao desmarcar")),
   });

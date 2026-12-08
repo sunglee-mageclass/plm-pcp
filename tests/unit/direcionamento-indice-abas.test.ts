@@ -320,6 +320,37 @@ describe("índice do Direcionamento — abas Buscar | Lista", () => {
     expect(db.updates.map((u) => u.eq)).toEqual([[["id", "cad-m1"]]]);
   });
 
+  it("I1: após desconfirmar, o cache do detalhe do modelo é REMOVIDO e dir-plano-modelo é invalidado (sem flash 'travado' ao reabrir)", async () => {
+    await montar();
+    await trocarAba("Lista");
+    // o detalhe já foi aberto antes: cache com o status velho
+    qc.setQueryData(["dir-cad", "m1"], { id: "cad-m1", direcionamento_status: "separado" });
+    qc.setQueryData(["dir-cad", "m2"], { id: "cad-m2", direcionamento_status: "pendente" });
+    const rem = vi.spyOn(qc, "removeQueries");
+    const inv = vi.spyOn(qc, "invalidateQueries");
+    await clicar(botoesDesconfirmar()[0]);
+    const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
+    await clicar(confirmar);
+    await tick(10);
+    expect(rem.mock.calls.map((c) => JSON.stringify((c[0] as any).queryKey))).toContain(JSON.stringify(["dir-cad", "m1"]));
+    expect(qc.getQueryData(["dir-cad", "m1"])).toBeUndefined();
+    expect(qc.getQueryData(["dir-cad", "m2"])).toBeDefined(); // só o modelo desconfirmado
+    const chaves = inv.mock.calls.map((c) => JSON.stringify((c[0] as any).queryKey));
+    expect(chaves).toContain(JSON.stringify(["dir-plano-modelo"]));
+  });
+
+  it("M1: Enter com foco no botão Desconfirmar da lupa NÃO dispara o onSelect do item (não abre o detalhe de outro modelo)", async () => {
+    await montar();
+    await digitarNaLupa("a"); // m1 (confirmado) + outros; o item selecionado do cmdk é o 1º
+    const botao = botoesDesconfirmar()[0] as HTMLElement;
+    await act(async () => {
+      botao.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await tick(5);
+    expect(aberto.ids).toEqual([]);
+    expect(document.querySelector('[data-testid="detalhe"]')).toBeNull();
+  });
+
   it("erro do UPDATE: toast de erro, nada some da tela", async () => {
     db.updateErro = { message: "boom" };
     await montar();
@@ -404,7 +435,12 @@ describe("índice do Direcionamento — fonte (query/filtro de hoje preservados)
     expect(src).toContain("textoDesmarcarDirecionamento");
     expect(src).toContain('direcionamento_status: "pendente", direcionamento_confirmado_at: null');
     expect(src).toContain('queryKey: ["sidebar-badges"]');
+    expect(src).toContain('removeQueries({ queryKey: ["dir-cad", p.modelo_id] })');
     expect(src).toContain("useReadOnly");
+  });
+  it("M1: o botão Desconfirmar para a propagação do teclado (cmdk dispara onSelect no Enter do root)", () => {
+    const st = readFileSync("src/components/direcionamento/DirecionamentoStatus.tsx", "utf8");
+    expect(st).toContain("onKeyDown={(e) => e.stopPropagation()}");
   });
   it("o Sheet do detalhe segue aberto por setSheetId", () => {
     expect(src).toContain("<DirecionamentoDetail modeloId={sheetId}");

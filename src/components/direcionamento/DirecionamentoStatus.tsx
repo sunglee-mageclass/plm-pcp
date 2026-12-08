@@ -33,6 +33,8 @@ export function DesconfirmarBotao({
       disabled={pendente}
       className="text-muted-foreground hover:text-destructive"
       onClick={(e) => { e.stopPropagation(); onDesconfirmar(produto); }}
+      // cmdk trata Enter no ROOT (dispara o onSelect do item SELECIONADO, que pode ser outro): o teclado não pode subir daqui.
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <Undo2 className="h-3.5 w-3.5" /> Desconfirmar
     </Button>
