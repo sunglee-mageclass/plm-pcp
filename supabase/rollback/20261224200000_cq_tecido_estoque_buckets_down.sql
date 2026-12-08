@@ -29,7 +29,7 @@ BEGIN
   FROM pg_proc p
   WHERE p.pronamespace = 'public'::regnamespace
     AND p.oid NOT IN (to_regprocedure('public._estoque_tecido_core(uuid)'), to_regprocedure('public.estoque_tecido()'))
-    AND position('recebido_cq_' in p.prosrc) > 0;  -- busca LITERAL (o _ do LIKE/ILIKE e curinga)
+    AND position('recebido_cq_' in lower(p.prosrc)) > 0;  -- busca LITERAL (o _ do LIKE/ILIKE e curinga) e sem diferenciar maiusculas
   IF n <> 0 THEN
     RAISE EXCEPTION 'cq_tecido_estoque_buckets_down: ainda ha funcao(oes) lendo recebido_cq_* (%): desfaca-as antes (LIFO)', nomes USING ERRCODE = 'P0001';
   END IF;
