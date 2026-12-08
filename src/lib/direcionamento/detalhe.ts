@@ -11,7 +11,8 @@ import type {
   PlanoModelo,
   PlanoVariante,
 } from "@/lib/direcionamento-plano";
-import { distribuir, type EntradaDistribuir, type ProdutoContexto } from "./motor";
+import { distribuirComDetalhes, type EntradaDistribuir, type ProdutoContexto } from "./motor";
+import type { ResultadoLeitura } from "./leitura-proporcao";
 import { normalizarLeitura, normalizarRegras } from "./tipos";
 
 /** Loja como a tela a carrega (`lojas_direcionamento`). */
@@ -195,7 +196,12 @@ export function temRegrasAtivas(regras: unknown): boolean {
   return normalizarRegras(regras).some((r) => !r.pausada);
 }
 
-export type PlanoDoMotor = { plano: PlanoModelo | null; motivo: MotivoSemPlano | null };
+export type PlanoDoMotor = {
+  plano: PlanoModelo | null;
+  motivo: MotivoSemPlano | null;
+  /** Só com plano: a proporção LIDA por variante (`variante_numero` → leitura), a que o motor usou. Vazia no acessório. */
+  leituras?: Record<number, ResultadoLeitura>;
+};
 
 /** O plano da tela, pelo MOTOR (vale para interno E comprado). Sem regras ativas / grade real / loja ativa ⇒ sem plano + o motivo. */
 export function planoPeloMotor(d: DadosDetalhe): PlanoDoMotor {
@@ -204,7 +210,8 @@ export function planoPeloMotor(d: DadosDetalhe): PlanoDoMotor {
   if (!temRegrasAtivas(d.regras)) return { plano: null, motivo: "sem_regras" };
   if (d.cadGrades.length === 0) return { plano: null, motivo: "sem_grade_real" };
   if (!d.lojas.some((l) => l.ativo)) return { plano: null, motivo: "sem_lojas" };
-  return { plano: distribuir(montarEntradaMotor(d)), motivo: null };
+  const r = distribuirComDetalhes(montarEntradaMotor(d));
+  return { plano: r.plano, motivo: null, leituras: r.leituras };
 }
 
 type FluxoQuery = { fetched: boolean; fetching: boolean; ok: boolean };

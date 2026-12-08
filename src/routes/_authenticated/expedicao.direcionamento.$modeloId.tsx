@@ -41,6 +41,7 @@ import {
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
 import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, TEXTO_MOTIVO_SEM_PLANO, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
+import { rotuloProporcao } from "@/lib/direcionamento/proporcao-rotulo";
 import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
@@ -1021,10 +1022,17 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
         const diffs = diffPorTamanho(v.real, Object.values(v.linhas), tamanhos);
         const realTotal = diffs.reduce((s, d) => s + d.real, 0);
         const dirTotal = diffs.reduce((s, d) => s + d.direcionado, 0);
+        // Proporção LIDA pelo motor (só quando o plano vem das regras; sem regras/sem leitura não há o que mostrar).
+        const rotuloProp = fontePlano === "regras"
+          ? rotuloProporcao(tamanhos.map((t) => Number(v.real?.[t] ?? 0)), planoDoMotor.leituras?.[v.variante_numero]?.proporcao)
+          : null;
         return (
           <Card key={v.variante_numero} className="p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold">{labelByNumero[v.variante_numero] ?? `Variante ${v.variante_numero}`}</h3>
+              <div className="min-w-0">
+                <h3 className="font-semibold">{labelByNumero[v.variante_numero] ?? `Variante ${v.variante_numero}`}</h3>
+                {rotuloProp && <p className="text-xs text-muted-foreground" data-testid="dir-proporcao-lida">{rotuloProp}</p>}
+              </div>
               <div className="text-xs text-muted-foreground">
                 Grade Real Total: <strong>{realTotal}</strong>
                 {plano && <span> · plano {totalPlanoVariante(plano, v.variante_numero, lojasEditaveisDe(v.variante_numero)).total}</span>}

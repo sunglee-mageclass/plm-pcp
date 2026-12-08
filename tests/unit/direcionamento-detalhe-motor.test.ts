@@ -23,7 +23,7 @@ import {
   tipoProdutoDaOrigem,
   type DadosDetalhe,
 } from "@/lib/direcionamento/detalhe";
-import { distribuir } from "@/lib/direcionamento";
+import { distribuir, distribuirComDetalhes } from "@/lib/direcionamento";
 import {
   ID,
   REGRAS_ACESSORIO,
@@ -297,6 +297,19 @@ describe("planoPeloMotor — a nova fonte do plano", () => {
   it("é o MESMO resultado de chamar o motor direto (a tela não reimplementa regra)", () => {
     const d = dados();
     expect(planoPeloMotor(d).plano).toEqual(distribuir(montarEntradaMotor(d)));
+  });
+
+  it("expõe a proporção LIDA por variante (as `leituras` do motor), sem mudar o plano", () => {
+    const d = dados();
+    const r = planoPeloMotor(d);
+    const direto = distribuirComDetalhes(montarEntradaMotor(d));
+    expect(r.leituras).toEqual(direto.leituras);
+    expect(r.plano).toEqual(direto.plano);
+    expect(r.leituras?.[1]?.proporcao.length).toBe(TAM6.length);
+  });
+
+  it("sem plano não há leituras", () => {
+    expect(planoPeloMotor(dados({ regras: [] })).leituras).toBeUndefined();
   });
 
   it("alimenta o preencherComPlano que já existe: tudo bate com a Grade Real, nenhuma pendência", () => {
