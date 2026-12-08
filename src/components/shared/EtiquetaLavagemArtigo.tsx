@@ -4,7 +4,7 @@ import { Upload, Trash2, ImageIcon, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
-import { ehPdfPath, subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
+import { caminhoImagemIrma, ehPdfPath, subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ImagePreview, AnexoThumbZoom, LIGHTBOX_CONTENT_CLASS } from "@/components/shared/ImagePreview";
@@ -45,18 +45,15 @@ function PdfThumbPreview({ url, dim, iconSm }: { url?: string; dim: string; icon
   );
 }
 
-/** Nome legível do arquivo a partir do path do storage (remove prefixo uuid-). */
-function nomeArquivo(path: string): string {
-  const base = path.split("/").pop() ?? path;
-  return base.replace(/^[0-9a-f-]{36}-/i, "");
-}
-
 const urlCache = new Map<string, { url: string; exp: number }>();
 
-function useSignedUrls(paths: string[]) {
+/** Assina `paths`; `pronto` = todas as tentativas de assinatura terminaram (com ou sem URL). */
+function useSignedUrlsEstado(paths: string[]) {
   const [urls, setUrls] = useState<Record<string, string>>({});
+  const [pronto, setPronto] = useState(false);
   useEffect(() => {
     let alive = true;
+    setPronto(false);
     const now = Date.now();
     const missing: string[] = [];
     const next: Record<string, string> = {};
@@ -66,7 +63,10 @@ function useSignedUrls(paths: string[]) {
       else missing.push(p);
     });
     setUrls(next);
-    if (missing.length === 0) return;
+    if (missing.length === 0) {
+      setPronto(true);
+      return;
+    }
     (async () => {
       const results = await Promise.all(
         missing.map((p) => supabase.storage.from(BUCKET).createSignedUrl(p, 3600)),
@@ -81,12 +81,17 @@ function useSignedUrls(paths: string[]) {
         }
       });
       setUrls(merged);
+      setPronto(true);
     })();
     return () => {
       alive = false;
     };
   }, [paths.join("|")]);
-  return urls;
+  return { urls, pronto };
+}
+
+function useSignedUrls(paths: string[]) {
+  return useSignedUrlsEstado(paths).urls;
 }
 
 async function uploadEtiqueta(file: File) {
@@ -200,43 +205,44 @@ export function EtiquetaLavagemArtigoPrint({ artigoId }: { artigoId: string | nu
     },
     staleTime: 60_000,
   });
-  const signed = useSignedUrls(urls);
+  // PDF não renderiza no papel: imprime a IMAGEM-IRMÃ (`<pdf>.jpg`, gerada no upload) — assina ela, não o PDF.
+  const fontes = urls.map((p) => (ehPdfPath(p) ? caminhoImagemIrma(p) : p));
+  const { urls: signed, pronto } = useSignedUrlsEstado(fontes);
   if (!artigoId || urls.length === 0) return null;
   return (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-      {urls.map((p) => {
-        if (ehPdfPath(p)) {
-          // Nem <iframe> nem <img> renderizam PDF no papel (impressão) — mostra um bloco
-          // honesto com o nome do arquivo em vez de um espaço vazio/quebrado.
+      {urls.map((p, i) => {
+        const url = signed[fontes[i]];
+        if (url) {
           return (
-            <div
+            <img
               key={p}
-              style={{
-                maxHeight: 96,
-                minWidth: 90,
-                maxWidth: 150,
-                padding: "8px 10px",
-                border: "1px solid #ccc",
-                borderRadius: 4,
-                fontSize: 10,
-                lineHeight: 1.3,
-                wordBreak: "break-word",
-              }}
-            >
-              📄 Etiqueta (PDF)
-              <br />
-              {nomeArquivo(p)}
-            </div>
+              src={url}
+              alt="Etiqueta de lavagem"
+              style={{ maxHeight: 96, maxWidth: 150, height: "auto", width: "auto", objectFit: "contain", border: "1px solid #ccc", borderRadius: 4 }}
+            />
           );
         }
-        return signed[p] ? (
-          <img
+        // Sem irmã assinável: PDF mostra placeholder honesto (nunca o <img> do PDF); imagem segue vazia como antes.
+        if (!pronto || !ehPdfPath(p)) return null;
+        return (
+          <div
             key={p}
-            src={signed[p]}
-            alt="Etiqueta de lavagem"
-            style={{ maxHeight: 96, maxWidth: 150, height: "auto", width: "auto", objectFit: "contain", border: "1px solid #ccc", borderRadius: 4 }}
-          />
-        ) : null;
+            style={{
+              maxHeight: 96,
+              minWidth: 90,
+              maxWidth: 150,
+              padding: "8px 10px",
+              border: "1px solid #ccc",
+              borderRadius: 4,
+              fontSize: 10,
+              lineHeight: 1.3,
+              wordBreak: "break-word",
+            }}
+          >
+            Etiqueta em PDF — ver no sistema
+          </div>
+        );
       })}
     </div>
   );
