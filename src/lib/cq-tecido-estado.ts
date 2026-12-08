@@ -52,3 +52,32 @@ export function rotuloCq(e: EstadoCq): { label: string; tone: "success" | "neutr
       return { label: "Com Alerta", tone: "danger" };
   }
 }
+
+/** Selo (rotulo + tom) de CQ de uma OC; null = sem selo (nenhum item entra). */
+export type CqBadge = { label: string; tone: "success" | "neutral" | "danger" };
+
+/** Item cru do embed `ocs_tecido_itens` da lista de OCs (so o que a regra precisa). */
+type ItemEmbedOc = { cq_ok?: boolean | null; cq_alerta_status?: string | null; cancelado?: boolean | null };
+
+/**
+ * Selo de CQ por OC para a coluna "CQ" da lista (aba Recebida). `recebido` por item = a OC esta `status='recebido'`
+ * (mesmo criterio do `_estoque_tecido_core`: item de OC recebida, nao cancelado). OC encomendada -> null (sem selo).
+ */
+export function cqBadgeByOc(
+  ocs: ReadonlyArray<{ id: string; status?: string | null; ocs_tecido_itens?: ReadonlyArray<ItemEmbedOc> | null }>,
+): Record<string, CqBadge | null> {
+  const m: Record<string, CqBadge | null> = {};
+  for (const oc of ocs) {
+    const recebido = oc.status === "recebido";
+    const e = estadoCqOc(
+      (oc.ocs_tecido_itens ?? []).map((it) => ({
+        cq_ok: !!it.cq_ok,
+        cq_alerta_status: it.cq_alerta_status ?? null,
+        recebido,
+        cancelado: !!it.cancelado,
+      })),
+    );
+    m[oc.id] = e ? rotuloCq(e) : null;
+  }
+  return m;
+}

@@ -20,7 +20,7 @@ import { EstoqueTecidosTable, type useEstoqueTecidos } from "./EstoqueTecidosTab
 export function OcTecidoList({
   tab, setTab,
   ocs, empresaMap, onRowClick, onDelete, montarDocModelo,
-  qtdRecebidaByOc, tecidosByOc, alertaBadgeByOc, estoque,
+  qtdRecebidaByOc, tecidosByOc, alertaBadgeByOc, cqBadgeByOc, estoque,
   tabCounts, rolosSlot,
 }: {
   tab: OcTecidoTab;
@@ -33,6 +33,8 @@ export function OcTecidoList({
   qtdRecebidaByOc?: Record<string, string>;
   tecidosByOc?: Record<string, string>;
   alertaBadgeByOc?: Record<string, { label: string; tone: StatusTone } | null>;
+  // Coluna "CQ" (aba Recebida): estado geral de qualidade por OC (CQ OK / CQ Pendente / Com Alerta). null = sem selo.
+  cqBadgeByOc?: Record<string, { label: string; tone: StatusTone } | null>;
   // Estado da aba Estoque (consulta + filtros) vive na PÁGINA — os controles ficam no header.
   estoque: ReturnType<typeof useEstoqueTecidos>;
   tabCounts?: { encomendado: number; recebido: number; rolos: number };
@@ -67,6 +69,12 @@ export function OcTecidoList({
     },
   });
 
+  // Ordem da coluna CQ: OK < Pendente < Com Alerta (por tom); sem selo vai pro fim (null).
+  const cqAcc = (o: OC) => {
+    const t = cqBadgeByOc?.[o.id]?.tone;
+    return t === "success" ? 1 : t === "neutral" ? 2 : t === "danger" ? 3 : null;
+  };
+
   // Recebidos: nº pedido, fornecedor, data entrega, qtd recebida, valor real.
   const rec = useSort(ocs, {
     accessors: {
@@ -76,6 +84,7 @@ export function OcTecidoList({
       data_entrega: (o: OC) => o.data_entrega,
       qtd_recebida: qtdRecAcc,
       valor_real_total: (o: OC) => o.valor_real_total ?? 0,
+      cq: cqAcc,
     },
   });
 
@@ -206,6 +215,7 @@ export function OcTecidoList({
                   <SelectItem value="data_entrega">Data Entrega</SelectItem>
                   <SelectItem value="qtd_recebida">Qtd Recebida</SelectItem>
                   <SelectItem value="valor_real_total">Valor Real</SelectItem>
+                  <SelectItem value="cq">CQ</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -215,6 +225,7 @@ export function OcTecidoList({
           )}
           {rec.sorted.map((o) => {
             const ab = alertaBadgeByOc?.[o.id];
+            const cq = cqBadgeByOc?.[o.id];
             return (
               <Card
                 key={o.id}
@@ -225,6 +236,7 @@ export function OcTecidoList({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium">{o.numero_pedido ?? "—"}</span><BolinhaFaltaNota show={faltaNotaEntrada("tecido", o)} />
                     {ab && <StatusBadge tone={ab.tone}>{ab.label}</StatusBadge>}
+                    {cq && <span data-cq-card><StatusBadge tone={cq.tone}>{cq.label}</StatusBadge></span>}
                     <OcPrazoBadge dataPrevista={o.data_prevista_entrega} dataEntrega={o.data_entrega} status="recebido" />
                   </div>
                   <div className="text-sm text-muted-foreground truncate mt-0.5">
@@ -254,14 +266,16 @@ export function OcTecidoList({
                 <SortHead label="Data Entrega" sortKey="data_entrega" sortState={rec} />
                 <SortHead label="Qtd Recebida" sortKey="qtd_recebida" sortState={rec} align="right" className="text-right" />
                 <SortHead label="Valor Real" sortKey="valor_real_total" sortState={rec} align="right" className="text-right" />
+                <SortHead label="CQ" sortKey="cq" sortState={rec} />
               </TableRow>
             </TableHeader>
             <TableBody>
               {ocs.length === 0 && (
-                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Nenhuma OC recebida.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Nenhuma OC recebida.</TableCell></TableRow>
               )}
               {rec.sorted.map((o) => {
                 const ab = alertaBadgeByOc?.[o.id];
+                const cq = cqBadgeByOc?.[o.id];
                 return (
                 <TableRow key={o.id} className="cursor-pointer" onClick={() => onRowClick(o.id)}>
                   <TableCell className="font-medium">
@@ -279,6 +293,9 @@ export function OcTecidoList({
                   <TableCell>{fmtDate(o.data_entrega)}</TableCell>
                   <TableCell className="text-right tabular-nums whitespace-nowrap">{qtdRecebidaByOc?.[o.id] ?? "—"}</TableCell>
                   <TableCell className="text-right tabular-nums whitespace-nowrap">{fmtMoney(o.valor_real_total)}</TableCell>
+                  <TableCell data-cq-oc className="whitespace-nowrap">
+                    {cq ? <StatusBadge tone={cq.tone}>{cq.label}</StatusBadge> : <span className="text-muted-foreground">—</span>}
+                  </TableCell>
                 </TableRow>
                 );
               })}

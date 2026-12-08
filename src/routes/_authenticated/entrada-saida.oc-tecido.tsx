@@ -37,6 +37,7 @@ import { ehCorridaRemontaSemTocar, juntarConflitos, baseSemAvancarEmConflito, ba
 import { mesclarRolosPlanejados, baseRolosSemAvancar, baseRolosComItemResolvido, planoDeRolos, type RolosPorItem } from "@/components/oc-tecido/merge-rolos";
 import { mesclarParaRetryP0409 } from "@/components/oc-tecido/retry-p0409";
 import { OcTecidoList } from "@/components/oc-tecido/OcTecidoList";
+import { cqBadgeByOc } from "@/lib/cq-tecido-estado";
 import { useEstoqueTecidos } from "@/components/oc-tecido/EstoqueTecidosTab";
 import { RolosList, RoloDialog, RemoverMetragemDialog, AjustesList } from "@/components/oc-tecido/Rolos";
 import { OcCqSection, alertaBadge, aplicarPatchCq, aplicarPatchCqRolo, baseCqRolos, chavesCqDoPayload, semEfemeros, cqRolosDirty, cqRolosDoPayload, type CqPatch, type CqRoloBase, type CqRoloPatch, type CqStatus, type OcCqLinha } from "@/components/oc-tecido/CqTecido";
@@ -102,7 +103,7 @@ function OcTecidoPage() {
     enabled: tab !== "estoque" && tab !== "rolos", // essas abas não listam OCs
     queryFn: async () => {
       // Recebidos trazem o status de alerta dos itens (p/ badge na lista + filtro).
-      const sel = tab === "recebido" ? "*, ocs_tecido_itens!oc_tecido_id(cq_alerta_status)" : "*";
+      const sel = tab === "recebido" ? "*, ocs_tecido_itens!oc_tecido_id(cq_alerta_status, cq_ok, cancelado)" : "*";
       let q = supabase.from("ocs_tecido").select(sel).eq("status", tab as OCStatus).eq("is_rolo" as never, false as never).order("created_at", { ascending: false });
       if (filterEmpresa.length) q = q.in("empresa_id", filterEmpresa);
       if (respF.idsFiltro) q = q.in("responsavel_id", respF.idsFiltro.length ? respF.idsFiltro : [SENTINEL_UUID]);
@@ -123,6 +124,9 @@ function OcTecidoPage() {
     }
     return m;
   }, [ocs]);
+
+  // Coluna "CQ" por OC (aba Recebida): estado geral de qualidade (OK/Pendente/Com Alerta) — regra em @/lib/cq-tecido-estado.
+  const cqBadgeByOcMap = useMemo(() => cqBadgeByOc(ocs as any[]), [ocs]);
 
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-options", "tecido-forro-entretela"],
@@ -365,6 +369,7 @@ function OcTecidoPage() {
         qtdRecebidaByOc={qtdRecebidaByOc}
         tecidosByOc={tecidosByOc}
         alertaBadgeByOc={alertaBadgeByOc}
+        cqBadgeByOc={cqBadgeByOcMap}
         estoque={estoque}
         rolosSlot={
           <div className="space-y-6">
