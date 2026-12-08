@@ -1,7 +1,7 @@
-import { SkeletonTableRow } from "@/components/shared/Skeletons";
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Compass, Search } from "lucide-react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { DirecionamentoDetail } from "@/routes/_authenticated/expedicao.direcionamento.$modeloId";
@@ -9,17 +9,19 @@ import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/Unsave
 import { rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
 import { cqLiberado } from "@/lib/cq-status";
-import { VersaoBadge } from "@/components/shared/VersaoBadge";
-import { RevisaoErroBadge } from "@/components/producao/RevisaoErro";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/shared/StatusBadge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
 import { FilterButton } from "@/components/shared/filters";
-import { EmptyState } from "@/components/shared/EmptyState";
-import { useSort, SortTh } from "@/components/shared/sort";
-import { ModeloFotoHoverRow, ModeloResumoLinhaMobile } from "@/components/shared/ModeloFotoHover";
+import { useSort } from "@/components/shared/sort";
+import { useReadOnly } from "@/components/RequirePermission";
+import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
+import { textoDesmarcarDirecionamento } from "@/lib/confirmacoes-textos";
+import { mensagemErro } from "@/lib/erro-mensagem";
+import { DirecionamentoLista } from "@/components/direcionamento/DirecionamentoLista";
+import { DirecionamentoLupa } from "@/components/direcionamento/DirecionamentoLupa";
+import { aplicarFiltrosDir, filtrarProdutos, type DirProduto } from "@/lib/direcionamento-indice";
 
 export const Route = createFileRoute("/_authenticated/expedicao/direcionamento/")({
   component: DirListPage,
@@ -34,6 +36,10 @@ function DirListPage() {
   const closeSheet = () => { setDirDirty(false); setSheetId(null); };
   const { requestClose, confirm } = useUnsavedGuard({ dirty: dirDirty, onClose: closeSheet });
   const [q, setQ] = useState("");
+  // Reforma do Direcionamento: duas visões da MESMA lista — Buscar (lupa, porta de entrada) | Lista (visão de conjunto).
+  const [aba, setAba] = useState<"buscar" | "lista">("buscar");
+  const readOnly = useReadOnly();
+  const qc = useQueryClient();
   const [fColecao, setFColecao] = useFilterState("direcionamento", "Coleção", []);
   const [fMes, setFMes] = useFilterState("direcionamento", "Mês", []);
   const [fAno, setFAno] = useFilterState("direcionamento", "Ano", []);
@@ -52,7 +58,7 @@ function DirListPage() {
       // a linha). `cqLiberado` no filtro abaixo segue igual pros dois casos.
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, ref, versao, nome, colecao, colecoes(nome), mes_id, ano_id, linha_id, revisao_pendente, origem, fotos_modelo, desenho_tecnico_url, croqui_url, linha:linha_id(nome), categorias_produto:categoria_principal_id(nome), cad(direcionamento_status, producao_terceirizados(ativo, categorias_terceirizado(etapa)), controle_qualidade(status, status_pos))")
+        .select("id, ref, versao, nome, colecao, colecoes(nome), mes_id, ano_id, linha_id, revisao_pendente, origem, fotos_modelo, desenho_tecnico_url, croqui_url, linha:linha_id(nome), categorias_produto:categoria_principal_id(nome), cad(id, direcionamento_status, producao_terceirizados(ativo, categorias_terceirizado(etapa)), controle_qualidade(status, status_pos))")
         .or("enviado_cad.eq.true,origem.eq.revenda,origem.eq.importado")
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -67,6 +73,7 @@ function DirListPage() {
           linha_nome: m.linha?.nome ?? null,
           categoria_nome: m.categorias_produto?.nome ?? null,
           origem: m.origem ?? null,
+          cad_id: m.cad?.[0]?.id ?? null,
           dir_status: m.cad?.[0]?.direcionamento_status ?? "pendente",
         }));
     },
@@ -89,18 +96,38 @@ function DirListPage() {
     () => Array.from(new Set(rows.map((r: any) => r.colecao).filter(Boolean))) as string[],
     [rows],
   );
-  const filtered = (rows as any[]).filter((r) => {
-    if (q && !`${r.ref ?? ""} ${r.nome ?? ""}`.toLowerCase().includes(q.toLowerCase())) return false;
-    if (fColecao.length && !fColecao.includes(r.colecao ?? "")) return false;
-    if (fMes.length && !fMes.includes(r.mes_id ?? "")) return false;
-    if (fAno.length && !fAno.includes(r.ano_id ?? "")) return false;
-    if (fLinha.length && !fLinha.includes(r.linha_id ?? "")) return false;
-    if (fStatus.length && !fStatus.includes(r.dir_status ?? "")) return false;
-    if (fOrigem.length && !fOrigem.includes(r.origem ?? "interno")) return false;
-    return true;
-  });
+  // Filtros do FilterButton valem nas DUAS abas; a busca de texto `q` (ref|nome) é do cabeçalho da Lista
+  // (na aba Buscar a lupa é a própria busca).
+  const filtradosPorFiltro = useMemo(
+    () => aplicarFiltrosDir(rows as DirProduto[], { colecao: fColecao, mes: fMes, ano: fAno, linha: fLinha, status: fStatus, origem: fOrigem }),
+    [rows, fColecao, fMes, fAno, fLinha, fStatus, fOrigem],
+  );
+  const filtered = useMemo(() => filtrarProdutos(filtradosPorFiltro, q), [filtradosPorFiltro, q]);
   const { sorted, sortKey, sortDir, toggle } = useSort(filtered, { key: "ref" });
   const s = { sortKey, sortDir, toggle };
+
+  // Desconfirmar daqui do índice = o MESMO UPDATE direto em `cad` da tela de detalhe (`desmarcarMut`) e o MESMO
+  // diálogo (`textoDesmarcarDirecionamento`, [camada C2 · P-263 A]). As quantidades por loja já digitadas ficam salvas.
+  const desmarcarMut = useMutation({
+    mutationFn: async (p: DirProduto) => {
+      if (!p.cad_id) return;
+      const { error } = await supabase
+        .from("cad")
+        .update({ direcionamento_status: "pendente", direcionamento_confirmado_at: null } as any)
+        .eq("id", p.cad_id);
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      toast.success("Confirmação desmarcada — voltou a editável");
+      await qc.invalidateQueries({ queryKey: ["dir-list"] });
+      await qc.invalidateQueries({ queryKey: ["sidebar-badges"] });
+      await qc.invalidateQueries({ queryKey: ["dir-cad"] }); // detalhe aberto depois não hidrata do cache velho ('separado')
+    },
+    onError: (e: any) => toast.error(mensagemErro(e, "Erro ao desmarcar")),
+  });
+  const { pedir: pedirConfirmacao, dialog: dialogConfirmacao } = useConfirmacao(desmarcarMut.isPending);
+  const pedirDesmarcar = (p: DirProduto) =>
+    pedirConfirmacao({ ...textoDesmarcarDirecionamento({ nome: p.nome }), onConfirmar: () => desmarcarMut.mutate(p) });
 
   return (
     <div className="container mx-auto p-3 sm:p-6 space-y-6">
@@ -113,14 +140,16 @@ function DirListPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-9" placeholder={`${fl("ref")} ou nome…`} value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
+          {aba === "lista" && (
+            <div className="relative flex-1 max-w-sm">
+              <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input className="pl-9" placeholder={`${fl("ref")} ou nome…`} value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+          )}
           <FilterButton
             screen="direcionamento"
             filters={[
-              { label: "Status", value: fStatus, onChange: setFStatus, options: [{ id: "pendente", nome: "Pendente" }, { id: "separado", nome: "Separado" }] },
+              { label: "Status", value: fStatus, onChange: setFStatus, options: [{ id: "pendente", nome: "Pendente" }, { id: "separado", nome: "Confirmado" }] },
               { label: "Coleção", value: fColecao, onChange: setFColecao, options: colecoes.map((c) => ({ id: c, nome: c })) },
               { label: "Mês", value: fMes, onChange: setFMes, options: meses as any[] },
               { label: "Ano", value: fAno, onChange: setFAno, options: anos as any[] },
@@ -135,61 +164,37 @@ function DirListPage() {
         </div>
       </header>
 
-      <Card className="overflow-x-auto">
-        <table className="w-full text-sm card-table card-table-foto">
-          <thead className="bg-muted/50 text-left">
-            <tr>
-              <SortTh label={fl("ref")} sortKey="ref" sortState={s} className="px-4 py-2" />
-              <SortTh label="Nome" sortKey="nome" sortState={s} className="px-4 py-2" />
-              <SortTh label="Categoria" sortKey="categoria_nome" sortState={s} className="px-4 py-2" />
-              <SortTh label="Coleção" sortKey="colecao" sortState={s} className="px-4 py-2" />
-              <SortTh label="Status" sortKey="dir_status" sortState={s} className="px-4 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading && <SkeletonTableRow cols={5} />}
-            {!isLoading && sorted.length === 0 && (
-              <tr><td colSpan={5} className="p-0"><EmptyState icon={Compass} title="Nenhum modelo disponível" description="Modelos prontos para direcionamento aparecerão aqui." className="border-0 rounded-none" /></td></tr>
-            )}
-            {sorted.map((r: any) => (
-              <ModeloFotoHoverRow
-                key={r.modelo_id}
-                fontes={[r.fotos_modelo?.[0], r.desenho_tecnico_url, r.croqui_url]}
-                nome={r.nome}
-              >
-              <tr
-                className="border-t hover:bg-muted/30 cursor-pointer"
-                onClick={() => setSheetId(r.modelo_id)}
-              >
-                <ModeloResumoLinhaMobile
-                  fontes={[r.fotos_modelo?.[0], r.desenho_tecnico_url, r.croqui_url]}
-                  refModelo={r.ref}
-                  versao={r.versao}
-                  nome={r.nome}
-                  categoria={r.categoria_nome}
-                  extra={<StatusBadge tone={r.dir_status === "separado" ? "success" : "warning"}>{r.dir_status === "separado" ? "Separado" : "Pendente"}</StatusBadge>}
-                />
-                <td className="px-4 py-2">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="font-mono text-primary">{r.ref ?? "—"}</span>
-                    <VersaoBadge versao={r.versao} className="text-[10px]" />
-                    <RevisaoErroBadge revisao={r.revisao_pendente} etapa="direcionamento" />
-                  </span>
-                </td>
-                <td className="px-4 py-2" data-label="Nome">{r.nome ?? "—"}</td>
-                <td className="px-4 py-2 text-muted-foreground" data-label="Categoria">{r.categoria_nome ?? "—"}</td>
-                <td className="px-4 py-2 text-muted-foreground" data-label="Coleção">{r.colecao ?? "—"}</td>
-                <td className="px-4 py-2" data-label="Status">
-                  <StatusBadge tone={r.dir_status === "separado" ? "success" : "warning"}>
-                    {r.dir_status === "separado" ? "Separado" : "Pendente"}
-                  </StatusBadge>
-                </td>
-              </tr>
-              </ModeloFotoHoverRow>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+      <Tabs value={aba} onValueChange={(v) => setAba(v as "buscar" | "lista")}>
+        <TabsList>
+          <TabsTrigger value="buscar">Buscar produto</TabsTrigger>
+          <TabsTrigger value="lista">Lista{!isLoading ? ` (${filtered.length})` : ""}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="buscar" className="mt-4">
+          <DirecionamentoLupa
+            produtos={filtradosPorFiltro}
+            isLoading={isLoading}
+            refLabel={fl("ref")}
+            readOnly={readOnly}
+            desconfirmando={desmarcarMut.isPending}
+            onAbrir={setSheetId}
+            onDesconfirmar={pedirDesmarcar}
+          />
+        </TabsContent>
+        <TabsContent value="lista" className="mt-4">
+          <DirecionamentoLista
+            rows={sorted as DirProduto[]}
+            isLoading={isLoading}
+            sortState={s}
+            refLabel={fl("ref")}
+            readOnly={readOnly}
+            desconfirmando={desmarcarMut.isPending}
+            onAbrir={setSheetId}
+            onDesconfirmar={pedirDesmarcar}
+          />
+        </TabsContent>
+      </Tabs>
+
+      {dialogConfirmacao}
 
       <Sheet open={!!sheetId} onOpenChange={(o) => { if (!o) requestClose(); }}>
         <SheetContent size="editor" className="flex flex-col p-0 max-md:[&>button]:hidden">
