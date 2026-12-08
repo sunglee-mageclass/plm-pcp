@@ -24,6 +24,11 @@
 //   P7 `minenviar`/`maxtotal`/`maxmais` contam por cor, sobre o que o GRUPO alocou (a sobra final não é limitada: Σ = recebido).
 //   P8 condição: lista avaliada esquerda→direita (`conect` E/OU, sem precedência); várias `condicao` no mesmo grupo = todas precisam valer;
 //      é avaliada ANTES de alocar (`sobra` = o que sobra naquele ponto; `total`/`peca_tamanho` = o recebido da cor).
+//   P10 `percent_lojas` (Task 7, decisão do dono 08/dez): reparte, TAMANHO A TAMANHO, o que ainda sobra entre N lojas por pesos %
+//      (modo `simples` = um % por loja; `detalhado` = matriz loja×tamanho). Arredondamento = MAIOR RESTO (`splitMaiorResto`); empate de fração →
+//      a loja que vem PRIMEIRO em `lojas` da regra (a ordem é a prioridade). Pesos RELATIVOS (÷ Σ dos pesos ATIVOS que valem no tamanho): loja
+//      inativa/órfã sai e as outras repartem. Tamanho em que nenhuma loja tem peso > 0 NÃO é repartido (fica para as próximas regras / a sobra
+//      final) — nunca vira divisão igual. Σ = real vale (só move peças do `restante`).
 //   P9 acessório (grade "UN"): `umportam`, `substtam`, `maxtam`, `central` e `arredonda` não se aplicam; condição `peca_tamanho` é descartada;
 //      a leitura da proporção não roda (a grade é 1 só: proporção = [1]). Vale só a lógica de quantidade total.
 
@@ -33,6 +38,7 @@ import type {
   PlanoModelo,
   PlanoVariante,
 } from "@/lib/direcionamento-plano";
+import { splitMaiorResto } from "@/lib/produto-acabado";
 import { lerProporcaoVetor, type ResultadoLeitura } from "./leitura-proporcao";
 import {
   CAMPOS_TEXTO,
@@ -43,6 +49,7 @@ import {
   normalizarRegras,
   type Condicao,
   type ParamsLeitura,
+  type ParamsPercentLojas,
   type Regra,
   type RegraAjuste,
   type RegraLimite,
@@ -265,6 +272,8 @@ type CtxVariante = {
   acessorio: boolean;
   produto: ProdutoContexto;
   numCores: number;
+  /** nomes dos tamanhos, na ordem de `real` (o `percent_lojas` detalhado casa o peso pelo NOME do tamanho). */
+  tamanhos: string[];
   /** id (minúsculo) → true, só lojas ATIVAS. */
   ativas: Set<string>;
 };
@@ -353,6 +362,59 @@ function ajustesDoGrupo(g: Grupo, acessorio: boolean): Ajustes {
   return aj;
 }
 
+const chaveTamanho = (t: string): string => t.trim().toLowerCase();
+
+/**
+ * `percent_lojas`: reparte `disp[i]` de cada tamanho entre as lojas de `alvo` (ATIVAS, na ordem de prioridade) pelos pesos da regra, com o
+ * MAIOR RESTO de `splitMaiorResto` (Σ = disp[i]). Desempate de fração: `splitMaiorResto` ordena empates pela CHAVE em ordem crescente, então as
+ * chaves são o índice de prioridade com zeros à esquerda ("0000", "0001"…): a loja de maior prioridade tem a menor chave e leva o extra.
+ * Pesos viram INTEIROS (percent × 100, 2 casas) antes da chamada: com pesos e total inteiros a fração `total×p/Σ − piso` é função exata do
+ * racional (divisão arredondada 1x; subtração exata), então empates matemáticos continuam empates em ponto flutuante.
+ */
+function repartirPorPercentual(
+  params: ParamsPercentLojas,
+  alvo: string[],
+  disp: readonly number[],
+  ctx: CtxVariante,
+): Map<string, Vec> {
+  const n = disp.length;
+  const out = new Map<string, Vec>(alvo.map((id) => [id, zeros(n)]));
+  // peso de cada loja do alvo por tamanho (0 quando a loja não está em `pesos` ou não tem % naquele tamanho)
+  const pesoDe = new Map<string, (i: number) => number>();
+  for (const p of params.pesos) {
+    if (params.modo === "simples") {
+      const w = "percent" in p ? p.percent : 0;
+      pesoDe.set(p.loja, () => w);
+    } else if ("porTamanho" in p) {
+      const norm = new Map<string, number>();
+      for (const [t, v] of Object.entries(p.porTamanho)) norm.set(chaveTamanho(t), v);
+      pesoDe.set(p.loja, (i) => {
+        const nome = ctx.tamanhos[i] ?? "";
+        // acessório: o único "tamanho" é o UN, mesmo que a grade o chame de outro nome
+        return norm.get(chaveTamanho(nome)) ?? (ctx.acessorio ? (norm.get("un") ?? 0) : 0);
+      });
+    }
+  }
+  const chaves = alvo.map((_, k) => String(k).padStart(4, "0"));
+  for (let i = 0; i < n; i++) {
+    const total = Math.floor(disp[i]);
+    if (total <= 0) continue;
+    const pesos: Record<string, number> = {};
+    let algum = false;
+    alvo.forEach((id, k) => {
+      const w = Math.max(0, Math.round((pesoDe.get(id)?.(i) ?? 0) * 100));
+      pesos[chaves[k]] = w;
+      if (w > 0) algum = true;
+    });
+    if (!algum) continue; // ninguém tem peso neste tamanho: não reparte (splitMaiorResto dividiria por igual)
+    const cotas = splitMaiorResto(total, pesos);
+    alvo.forEach((id, k) => {
+      out.get(id)![i] = cotas[chaves[k]] ?? 0;
+    });
+  }
+  return out;
+}
+
 function calcularQuantidade(
   q: RegraQuantidade,
   alvo: string[],
@@ -432,6 +494,10 @@ function calcularQuantidade(
       const total = Math.floor((soma(ctx.real) * p) / 100 + 0.5 + 1e-9);
       if (total <= 0) break;
       for (const id of alvo) tira(id, escolherPecas(total, ctx.real, disp, modo));
+      break;
+    }
+    case "percent_lojas": {
+      for (const [id, v] of repartirPorPercentual(q.params, alvo, disp, ctx)) tira(id, v);
       break;
     }
     case "espelhar": {
@@ -650,6 +716,7 @@ export function distribuirComDetalhes(entrada: EntradaDistribuir): ResultadoDist
       acessorio,
       produto: entrada.produto ?? {},
       numCores,
+      tamanhos,
       ativas,
     };
     let est: Estado = {

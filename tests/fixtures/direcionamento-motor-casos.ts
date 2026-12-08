@@ -351,9 +351,9 @@ export const REGRAS_ACESSORIO = [
   { tipo: "arredonda", lojas: [ID.MOEMA], params: { multiplo: 4, modo: "baixo" } },
 ];
 
-// ─── (d) um exemplar válido de CADA UM dos 16 tipos (contrato SQL ⇄ TS) ─────────────────────────────────────────────────
+// ─── (d) um exemplar válido de CADA UM dos 17 tipos (contrato SQL ⇄ TS) ─────────────────────────────────────────────────
 
-export const REGRAS_16: Array<Record<string, unknown>> = [
+export const REGRAS_CATALOGO: Array<Record<string, unknown>> = [
   { tipo: "minimo", lojas: [ID.ECOM], params: { min: 8 } },
   { tipo: "proporcao", lojas: [ID.MOEMA], params: { qtd: 2 } },
   { tipo: "umportam", lojas: [ID.DIAMOND, ID.MORUMBI], params: { qtd: 1, soSeTodas: true } },
@@ -361,6 +361,17 @@ export const REGRAS_16: Array<Record<string, unknown>> = [
   { tipo: "percent", lojas: [ID.MOEMA], params: { percent: 25 } },
   { tipo: "espelhar", lojas: [ID.DIAMOND], params: { ref: ID.MOEMA } },
   { tipo: "grademin", lojas: [ID.MORUMBI], params: { qtd: 1 } },
+  {
+    tipo: "percent_lojas",
+    lojas: [ID.ECOM, ID.MOEMA],
+    params: {
+      modo: "simples",
+      pesos: [
+        { loja: ID.ECOM, percent: 60 },
+        { loja: ID.MOEMA, percent: 40 },
+      ],
+    },
+  },
   { tipo: "maxtotal", lojas: [ID.MOEMA], params: { teto: 24 } },
   { tipo: "maxtam", lojas: [ID.MOEMA], params: { teto: 4 } },
   { tipo: "maxmais", lojas: [ID.ATACADO], params: { ref: ID.MOEMA, margem: 2 } },
@@ -402,5 +413,190 @@ export const REGRAS_16: Array<Record<string, unknown>> = [
       { campo: "total", op: ">", valor: 30 },
       { campo: "linha", op: "=", valor: "Casual", conect: "OU" },
     ],
+  },
+];
+
+// ─── (e) repartir por % entre várias lojas (`percent_lojas`, Task 7 — decisão do dono 08/dez) ──────────────────────────────
+
+const simplesPesos = (...p: Array<[string, number]>) => ({
+  modo: "simples",
+  pesos: p.map(([loja, percent]) => ({ loja, percent })),
+});
+const detalhadoPesos = (...p: Array<[string, Record<string, number>]>) => ({
+  modo: "detalhado",
+  pesos: p.map(([loja, porTamanho]) => ({ loja, porTamanho })),
+});
+
+export type CasoPercentLojas = {
+  nome: string;
+  regras: unknown[];
+  /** grade real (ordem TAM6). */
+  grade: number[];
+  /** loja → quantidade por tamanho (ordem TAM6). Lojas omitidas = zeros. */
+  esperado: Partial<Record<ChaveLoja, number[]>>;
+};
+
+export const CASOS_PERCENT_LOJAS: CasoPercentLojas[] = [
+  {
+    nome: "DONO: 50/50 repartido TAMANHO A TAMANHO — 15 M → 8 e 7 (extra p/ a 1ª loja), 10 P → 5 e 5",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.ECOM, ID.MOEMA],
+        params: simplesPesos([ID.ECOM, 50], [ID.MOEMA, 50]),
+      },
+    ],
+    grade: [10, 10, 10, 15, 20, 13],
+    esperado: { ECOM: [5, 5, 5, 8, 10, 7], MOEMA: [5, 5, 5, 7, 10, 6] },
+  },
+  {
+    nome: "40/30/30: empate 0,5/0,5 (15 → 6, 4,5, 4,5) vai para a loja de maior prioridade entre as empatadas; maior resto vence o desempate",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.ECOM, ID.MOEMA, ID.DIAMOND],
+        params: simplesPesos([ID.ECOM, 40], [ID.MOEMA, 30], [ID.DIAMOND, 30]),
+      },
+    ],
+    grade: [10, 15, 7, 1, 0, 3],
+    esperado: {
+      ECOM: [4, 6, 3, 1, 0, 1],
+      MOEMA: [3, 5, 2, 0, 0, 1],
+      DIAMOND: [3, 4, 2, 0, 0, 1],
+    },
+  },
+  {
+    nome: "detalhado (matriz loja×tamanho): Moema 60% do M e 40% do P; Diamond o inverso; tamanho FORA da matriz (PP, G) não é repartido → sobra p/ a loja default",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: detalhadoPesos([ID.MOEMA, { P: 40, M: 60 }], [ID.DIAMOND, { P: 60, M: 40 }]),
+      },
+    ],
+    grade: [5, 0, 10, 15, 8, 0],
+    esperado: { ECOM: [5, 0, 0, 0, 8, 0], MOEMA: [0, 0, 4, 9, 0, 0], DIAMOND: [0, 0, 6, 6, 0, 0] },
+  },
+  {
+    nome: "detalhado: chave de tamanho com espaço/caixa diferente do tamanho da grade ('m ' ≡ 'M')",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.ECOM, ID.MOEMA],
+        params: detalhadoPesos([ID.ECOM, { "m ": 70 }], [ID.MOEMA, { " M": 30 }]),
+      },
+    ],
+    grade: [0, 0, 0, 10, 0, 0],
+    esperado: { ECOM: [0, 0, 0, 7, 0, 0], MOEMA: [0, 0, 0, 3, 0, 0] },
+  },
+  {
+    nome: "pesos que NÃO somam 100 são RELATIVOS: 50/30 de 8 = 62,5/37,5 → 5 e 3",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: simplesPesos([ID.MOEMA, 50], [ID.DIAMOND, 30]),
+      },
+    ],
+    grade: [0, 0, 8, 0, 0, 0],
+    esperado: { MOEMA: [0, 0, 5, 0, 0, 0], DIAMOND: [0, 0, 3, 0, 0, 0] },
+  },
+  {
+    nome: "percentual com decimal (33,3 / 33,3 / 33,4) de 10 → 3, 3, 4 (maior resto: a de 33,4 vence)",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.ECOM, ID.MOEMA, ID.DIAMOND],
+        params: simplesPesos([ID.ECOM, 33.3], [ID.MOEMA, 33.3], [ID.DIAMOND, 33.4]),
+      },
+    ],
+    grade: [0, 0, 10, 0, 0, 0],
+    esperado: { ECOM: [0, 0, 3, 0, 0, 0], MOEMA: [0, 0, 3, 0, 0, 0], DIAMOND: [0, 0, 4, 0, 0, 0] },
+  },
+  {
+    nome: "peso 0% para uma loja: ela não recebe nada; o resto reparte (100/0)",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: simplesPesos([ID.MOEMA, 0], [ID.DIAMOND, 100]),
+      },
+    ],
+    grade: [3, 3, 3, 3, 3, 3],
+    esperado: { DIAMOND: [3, 3, 3, 3, 3, 3] },
+  },
+  {
+    nome: "todos os pesos 0: nada é repartido (NÃO divide por igual) — a grade inteira vai para a loja default",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: simplesPesos([ID.MOEMA, 0], [ID.DIAMOND, 0]),
+      },
+    ],
+    grade: [3, 3, 3, 3, 3, 3],
+    esperado: { ECOM: [3, 3, 3, 3, 3, 3] },
+  },
+  {
+    nome: "Σ=real com regra ANTERIOR: Ecom guarda 8, o que sobra é repartido 50/50 Moema/Diamond (extra p/ Moema)",
+    regras: [
+      { tipo: "minimo", lojas: [ID.ECOM], params: { min: 8 } },
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: simplesPesos([ID.MOEMA, 50], [ID.DIAMOND, 50]),
+      },
+    ],
+    grade: [9, 10, 21, 22, 9, 10],
+    esperado: {
+      ECOM: [1, 1, 2, 2, 1, 1],
+      MOEMA: [4, 5, 10, 10, 4, 5],
+      DIAMOND: [4, 4, 9, 10, 4, 4],
+    },
+  },
+];
+
+/** Acessório (grade UN): o % se aplica ao único "tamanho" UN (quantidade total). */
+export const CASOS_PERCENT_LOJAS_UN: Array<{
+  nome: string;
+  regras: unknown[];
+  total: number;
+  esperado: Partial<Record<ChaveLoja, number>>;
+}> = [
+  {
+    nome: "UN simples 50/50 de 15 → 8 e 7",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.ECOM, ID.MOEMA],
+        params: simplesPesos([ID.ECOM, 50], [ID.MOEMA, 50]),
+      },
+    ],
+    total: 15,
+    esperado: { ECOM: 8, MOEMA: 7 },
+  },
+  {
+    nome: "UN detalhado (chave UN) 70/30 de 10 → 7 e 3",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.ECOM, ID.MOEMA],
+        params: detalhadoPesos([ID.ECOM, { UN: 70 }], [ID.MOEMA, { UN: 30 }]),
+      },
+    ],
+    total: 10,
+    esperado: { ECOM: 7, MOEMA: 3 },
+  },
+  {
+    nome: "UN com 40/30/30 de 10 → 4, 3, 3",
+    regras: [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.ECOM, ID.MOEMA, ID.DIAMOND],
+        params: simplesPesos([ID.ECOM, 40], [ID.MOEMA, 30], [ID.DIAMOND, 30]),
+      },
+    ],
+    total: 10,
+    esperado: { ECOM: 4, MOEMA: 3, DIAMOND: 3 },
   },
 ];

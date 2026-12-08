@@ -23,9 +23,11 @@ import {
   ID,
   LEITURA,
   LOJAS_AVE_RARA,
-  REGRAS_16,
+  REGRAS_CATALOGO,
   REGRAS_ACESSORIO,
   REGRAS_AVE_RARA,
+  CASOS_PERCENT_LOJAS,
+  CASOS_PERCENT_LOJAS_UN,
   TAM6,
   TAM6_NUM,
   type ChaveLoja,
@@ -165,8 +167,8 @@ describe("invariante Σ = real em qualquer combinação de regras", () => {
   }
   const conjuntos: Record<string, unknown[]> = {
     "Ave Rara": REGRAS_AVE_RARA,
-    "todos os 16 tipos": REGRAS_16,
-    "só limites e ajustes (sem quantidade)": REGRAS_16.filter(
+    "todos os 17 tipos": REGRAS_CATALOGO,
+    "só limites e ajustes (sem quantidade)": REGRAS_CATALOGO.filter(
       (r) =>
         !(TIPOS_QUANTIDADE as readonly string[]).includes(String(r.tipo)) && r.tipo !== "blocos",
     ),
@@ -1269,9 +1271,407 @@ describe("acessório (grade UN): só vale a lógica de quantidade total", () => 
   });
 
   it("Σ = real no acessório com qualquer regra", () => {
-    const p = distribuir(entrada(REGRAS_16));
+    const p = distribuir(entrada(REGRAS_CATALOGO));
     const soma = p.celulas.reduce((a, c) => a + c.grades.UN, 0);
     expect(soma).toBe(30);
+  });
+});
+
+// ─── repartir por % entre várias lojas (`percent_lojas`) — Task 7, decisão do dono 08/dez ──────────────────────────────────
+describe("percent_lojas — repartir por % entre várias lojas, tamanho a tamanho (maior resto)", () => {
+  for (const c of CASOS_PERCENT_LOJAS) {
+    it(c.nome, () => {
+      const p = rodar(c.regras, { 1: c.grade });
+      const lojas = porLoja(p, 1);
+      for (const k of CHAVES) expect(lojas[k], k).toEqual(c.esperado[k] ?? [0, 0, 0, 0, 0, 0]);
+      exigirSomaIgualReal(p, { 1: c.grade });
+    });
+  }
+
+  it("DESEMPATE por prioridade é determinístico: trocar a ordem das lojas troca quem leva o extra (15 a 50/50)", () => {
+    const pesos = {
+      modo: "simples",
+      pesos: [
+        { loja: ID.ECOM, percent: 50 },
+        { loja: ID.MOEMA, percent: 50 },
+      ],
+    };
+    const g = { 1: [15, 15, 15, 15, 15, 15] };
+    const a = porLoja(
+      rodar([{ tipo: "percent_lojas", lojas: [ID.ECOM, ID.MOEMA], params: pesos }], g),
+      1,
+    );
+    expect(a.ECOM).toEqual([8, 8, 8, 8, 8, 8]);
+    expect(a.MOEMA).toEqual([7, 7, 7, 7, 7, 7]);
+    const b = porLoja(
+      rodar([{ tipo: "percent_lojas", lojas: [ID.MOEMA, ID.ECOM], params: pesos }], g),
+      1,
+    );
+    expect(b.MOEMA).toEqual([8, 8, 8, 8, 8, 8]); // a ordem de `lojas` da regra É a prioridade, não a ordem dos pesos
+    expect(b.ECOM).toEqual([7, 7, 7, 7, 7, 7]);
+    // mesma entrada, mesma saída (sem aleatoriedade)
+    const c = porLoja(
+      rodar([{ tipo: "percent_lojas", lojas: [ID.MOEMA, ID.ECOM], params: pesos }], g),
+      1,
+    );
+    expect(c).toEqual(b);
+  });
+
+  it("sem `lojas` na regra, a prioridade é a ORDEM DOS PESOS (a normalização completa `lojas` a partir deles)", () => {
+    const r = normalizarRegra({
+      tipo: "percent_lojas",
+      params: {
+        modo: "simples",
+        pesos: [
+          { loja: ID.MOEMA, percent: 50 },
+          { loja: ID.ECOM, percent: 50 },
+        ],
+      },
+    });
+    expect(r).toMatchObject({ tipo: "percent_lojas", lojas: [ID.MOEMA, ID.ECOM] });
+    const p = rodar([r], { 1: [15, 0, 0, 0, 0, 0] });
+    expect(porLoja(p, 1).MOEMA[0]).toBe(8);
+    expect(porLoja(p, 1).ECOM[0]).toBe(7);
+  });
+
+  it("`lojas` da regra primeiro; lojas só citadas nos pesos entram DEPOIS (prioridade menor)", () => {
+    const r = normalizarRegra({
+      tipo: "percent_lojas",
+      lojas: [ID.MOEMA],
+      params: {
+        modo: "simples",
+        pesos: [
+          { loja: ID.ECOM, percent: 50 },
+          { loja: ID.MOEMA, percent: 50 },
+        ],
+      },
+    });
+    expect(r).toMatchObject({ lojas: [ID.MOEMA, ID.ECOM] });
+  });
+
+  it("empate de fração com 3 lojas e 1 peça extra: vai para a PRIMEIRA da ordem (1/3 cada de 10 → 4, 3, 3)", () => {
+    const regra = (ordem: string[]) => ({
+      tipo: "percent_lojas",
+      lojas: ordem,
+      params: { modo: "simples", pesos: ordem.map((loja) => ({ loja, percent: 33.3333 })) },
+    });
+    const a = porLoja(
+      rodar([regra([ID.ECOM, ID.MOEMA, ID.DIAMOND])], { 1: [10, 0, 0, 0, 0, 0] }),
+      1,
+    );
+    expect([a.ECOM[0], a.MOEMA[0], a.DIAMOND[0]]).toEqual([4, 3, 3]);
+    const b = porLoja(
+      rodar([regra([ID.DIAMOND, ID.MOEMA, ID.ECOM])], { 1: [10, 0, 0, 0, 0, 0] }),
+      1,
+    );
+    expect([b.DIAMOND[0], b.MOEMA[0], b.ECOM[0]]).toEqual([4, 3, 3]);
+  });
+
+  it("2 extras entre 3 lojas empatadas: as 2 primeiras da ordem (11 → 4, 4, 3)", () => {
+    const ordem = [ID.ECOM, ID.MOEMA, ID.DIAMOND];
+    const regra = {
+      tipo: "percent_lojas",
+      lojas: ordem,
+      params: { modo: "simples", pesos: ordem.map((loja) => ({ loja, percent: 1 })) },
+    };
+    const p = porLoja(rodar([regra], { 1: [11, 0, 0, 0, 0, 0] }), 1);
+    expect([p.ECOM[0], p.MOEMA[0], p.DIAMOND[0]]).toEqual([4, 4, 3]);
+  });
+
+  it("loja inativa ou órfã (uuid que não está nas lojas) é ignorada: as outras repartem entre si", () => {
+    const ORFA = "e0000000-0000-4000-8000-0000000000ff";
+    const regra = {
+      tipo: "percent_lojas",
+      lojas: [ORFA, ID.MOEMA, ID.DIAMOND],
+      params: {
+        modo: "simples",
+        pesos: [
+          { loja: ORFA, percent: 50 },
+          { loja: ID.MOEMA, percent: 25 },
+          { loja: ID.DIAMOND, percent: 25 },
+        ],
+      },
+    };
+    const p = rodar([regra], { 1: [10, 10, 10, 10, 10, 10] });
+    expect(porLoja(p, 1).MOEMA).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(porLoja(p, 1).DIAMOND).toEqual([5, 5, 5, 5, 5, 5]);
+    exigirSomaIgualReal(p, { 1: [10, 10, 10, 10, 10, 10] });
+    const lojasInativas = LOJAS_AVE_RARA.map((l) =>
+      l.loja_id === ID.DIAMOND ? { ...l, ativo: false } : l,
+    );
+    const q = rodar([regra], { 1: [10, 0, 0, 0, 0, 0] }, { lojas: lojasInativas });
+    expect(porLoja(q, 1).MOEMA[0]).toBe(10);
+    expect(porLoja(q, 1).DIAMOND[0]).toBe(0);
+  });
+
+  it("opera sobre o que SOBROU das regras anteriores (não sobre a grade inteira) e respeita um limite posterior", () => {
+    const regras = [
+      { tipo: "minimo", lojas: [ID.ECOM], params: { min: 8 } },
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: {
+          modo: "simples",
+          pesos: [
+            { loja: ID.MOEMA, percent: 50 },
+            { loja: ID.DIAMOND, percent: 50 },
+          ],
+        },
+      },
+      { tipo: "maxtotal", lojas: [ID.MOEMA], params: { teto: 10 } },
+    ];
+    const g = { 1: [9, 10, 21, 22, 9, 10] };
+    const p = rodar(regras, g);
+    expect(total(porLoja(p, 1).MOEMA)).toBe(10);
+    exigirSomaIgualReal(p, g); // o que o teto cortou volta para a loja da sobra (Σ = real)
+  });
+
+  it("composto `blocos` com quantidade percent_lojas também reparte", () => {
+    const regra = {
+      tipo: "blocos",
+      lojas: [],
+      quantidade: {
+        tipo: "percent_lojas",
+        modo: "simples",
+        pesos: [
+          { loja: ID.MOEMA, percent: 50 },
+          { loja: ID.DIAMOND, percent: 50 },
+        ],
+      },
+      limites: [],
+      condicoes: [],
+    };
+    const r = normalizarRegra(regra);
+    expect(r).toMatchObject({ tipo: "blocos", lojas: [ID.MOEMA, ID.DIAMOND] });
+    const p = rodar([regra], { 1: [15, 15, 15, 15, 15, 15] });
+    expect(porLoja(p, 1).MOEMA).toEqual([8, 8, 8, 8, 8, 8]);
+    expect(porLoja(p, 1).DIAMOND).toEqual([7, 7, 7, 7, 7, 7]);
+  });
+
+  it("condição da regra anterior vale: `condicao` antes (campo total) liga/desliga o repartir", () => {
+    const regras = [
+      {
+        tipo: "percent_lojas",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: {
+          modo: "simples",
+          pesos: [
+            { loja: ID.MOEMA, percent: 50 },
+            { loja: ID.DIAMOND, percent: 50 },
+          ],
+        },
+      },
+      {
+        tipo: "condicao",
+        lojas: [ID.MOEMA, ID.DIAMOND],
+        params: { condicoes: [{ campo: "total", op: ">=", valor: 100 }] },
+      },
+    ];
+    const pouco = rodar(regras, { 1: [5, 5, 5, 5, 5, 5] });
+    expect(total(porLoja(pouco, 1).MOEMA)).toBe(0); // total 30 < 100: não reparte → tudo na loja da sobra
+    expect(total(porLoja(pouco, 1).ECOM)).toBe(30);
+    const muito = rodar(regras, { 1: [20, 20, 20, 20, 20, 20] });
+    expect(total(porLoja(muito, 1).MOEMA)).toBe(60);
+  });
+
+  it("Σ=real em 500 grades aleatórias x 4 configurações (simples, detalhado, pesos que não somam 100, zeros)", () => {
+    let s = 99;
+    const rnd = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 2 ** 32;
+    };
+    const ordem = [ID.ECOM, ID.MOEMA, ID.DIAMOND, ID.MORUMBI];
+    const confs: unknown[][] = [
+      [
+        {
+          tipo: "percent_lojas",
+          lojas: ordem,
+          params: {
+            modo: "simples",
+            pesos: ordem.map((loja, i) => ({ loja, percent: [40, 30, 20, 10][i] })),
+          },
+        },
+      ],
+      [
+        {
+          tipo: "percent_lojas",
+          lojas: ordem,
+          params: {
+            modo: "detalhado",
+            pesos: ordem.map((loja, i) => ({
+              loja,
+              porTamanho: Object.fromEntries(
+                TAM6.map((t, j) => [t, (i + j) % 3 === 0 ? 0 : 7 + i]),
+              ),
+            })),
+          },
+        },
+      ],
+      [
+        {
+          tipo: "percent_lojas",
+          lojas: ordem,
+          params: {
+            modo: "simples",
+            pesos: ordem.map((loja, i) => ({ loja, percent: 3.7 * (i + 1) })),
+          },
+        },
+      ],
+      [
+        {
+          tipo: "percent_lojas",
+          lojas: ordem,
+          params: { modo: "simples", pesos: ordem.map((loja) => ({ loja, percent: 0 })) },
+        },
+      ],
+    ];
+    for (const regras of confs)
+      for (let n = 0; n < 125; n++) {
+        const grade = { 1: TAM6.map(() => (rnd() < 0.2 ? 0 : Math.floor(rnd() * 60))) };
+        exigirSomaIgualReal(rodar(regras, grade), grade);
+      }
+  });
+
+  it("MAIOR RESTO: cada loja recebe o piso ou o piso+1 da sua cota (nunca se afasta mais de 1 peça)", () => {
+    let s = 5;
+    const rnd = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 2 ** 32;
+    };
+    const ordem = [ID.ECOM, ID.MOEMA, ID.DIAMOND];
+    for (let n = 0; n < 200; n++) {
+      const pesos = ordem.map((loja) => ({ loja, percent: 1 + Math.floor(rnd() * 98) }));
+      const soma = pesos.reduce((a, b) => a + b.percent, 0);
+      const q = Math.floor(rnd() * 80);
+      const p = porLoja(
+        rodar([{ tipo: "percent_lojas", lojas: ordem, params: { modo: "simples", pesos } }], {
+          1: [q, 0, 0, 0, 0, 0],
+        }),
+        1,
+      );
+      const got = [p.ECOM[0], p.MOEMA[0], p.DIAMOND[0]];
+      pesos.forEach((w, i) => {
+        const cota = (q * w.percent) / soma;
+        expect(got[i], `q=${q} pesos=${JSON.stringify(pesos)}`).toBeGreaterThanOrEqual(
+          Math.floor(cota),
+        );
+        expect(got[i]).toBeLessThanOrEqual(Math.ceil(cota));
+      });
+      expect(got.reduce((a, b) => a + b, 0)).toBe(q);
+    }
+  });
+
+  describe("acessório (grade UN): o % se aplica à quantidade total", () => {
+    const entradaUN = (regras: unknown[], totalUN: number): EntradaDistribuir => ({
+      gradeReal: { 1: { UN: totalUN } },
+      variantes: [
+        { variante_numero: 1, variante_tecido_id: null, cor_nome: "Cor", apelido_nome: null },
+      ],
+      lojas: LOJAS_AVE_RARA,
+      tamanhos: ["UN"],
+      tamanho_tipo: "letra",
+      ehAcessorio: true,
+      regras,
+      leitura: LEITURA,
+    });
+    const un = (p: PlanoModelo, id: string) => p.celulas.find((c) => c.loja_id === id)!.grades.UN;
+    for (const c of CASOS_PERCENT_LOJAS_UN) {
+      it(c.nome, () => {
+        const p = distribuir(entradaUN(c.regras, c.total));
+        for (const k of CHAVES) expect(un(p, ID[k]), k).toBe(c.esperado[k] ?? 0);
+        expect(p.celulas.reduce((a, x) => a + x.grades.UN, 0)).toBe(c.total);
+      });
+    }
+  });
+
+  describe("normalização defensiva", () => {
+    const base = { tipo: "percent_lojas", lojas: [ID.ECOM, ID.MOEMA] };
+    const ok = [
+      { loja: ID.ECOM, percent: 50 },
+      { loja: ID.MOEMA, percent: 50 },
+    ];
+    it("modo desconhecido, pesos vazios/ausentes ou item malformado derrubam a regra (fail-closed)", () => {
+      expect(normalizarRegra({ ...base, params: { modo: "xyz", pesos: ok } })).toBeNull();
+      expect(normalizarRegra({ ...base, params: { pesos: ok } })).toBeNull();
+      expect(normalizarRegra({ ...base, params: { modo: "simples", pesos: [] } })).toBeNull();
+      expect(normalizarRegra({ ...base, params: { modo: "simples" } })).toBeNull();
+      expect(
+        normalizarRegra({
+          ...base,
+          params: { modo: "simples", pesos: [{ loja: ID.ECOM, percent: -1 }] },
+        }),
+      ).toBeNull();
+      expect(
+        normalizarRegra({
+          ...base,
+          params: { modo: "simples", pesos: [{ loja: ID.ECOM, percent: "50" }] },
+        }),
+      ).toBeNull();
+      expect(
+        normalizarRegra({ ...base, params: { modo: "simples", pesos: [{ percent: 50 }] } }),
+      ).toBeNull();
+      expect(normalizarRegra({ ...base, params: { modo: "simples", pesos: [42] } })).toBeNull();
+      expect(
+        normalizarRegra({ ...base, params: { modo: "detalhado", pesos: [{ loja: ID.ECOM }] } }),
+      ).toBeNull();
+      expect(
+        normalizarRegra({
+          ...base,
+          params: { modo: "detalhado", pesos: [{ loja: ID.ECOM, porTamanho: { M: -5 } }] },
+        }),
+      ).toBeNull();
+    });
+    it("percent acima de 100 é limitado a 100; loja repetida vale a 1ª; uuid em maiúsculas vira minúsculo", () => {
+      const r = normalizarRegra({
+        ...base,
+        params: {
+          modo: "simples",
+          pesos: [
+            { loja: ID.ECOM.toUpperCase(), percent: 150 },
+            { loja: ID.ECOM, percent: 10 },
+          ],
+        },
+      });
+      expect(r).toMatchObject({
+        tipo: "percent_lojas",
+        params: { modo: "simples", pesos: [{ loja: ID.ECOM, percent: 100 }] },
+      });
+    });
+    it("regra inválida no meio da lista não afeta a distribuição das demais (Σ = real)", () => {
+      const g = { 1: [10, 10, 10, 10, 10, 10] };
+      const p = rodar(
+        [
+          { ...base, params: { modo: "xyz", pesos: ok } },
+          { tipo: "minimo", lojas: [ID.ECOM], params: { min: 4 } },
+        ],
+        g,
+      );
+      exigirSomaIgualReal(p, g);
+    });
+    it("pausada (ou ativo:false) é ignorada", () => {
+      const p = rodar([{ ...base, pausada: true, params: { modo: "simples", pesos: ok } }], {
+        1: [15, 15, 15, 15, 15, 15],
+      });
+      expect(porLoja(p, 1).MOEMA).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(porLoja(p, 1).ECOM).toEqual([15, 15, 15, 15, 15, 15]);
+    });
+    it("não muta as regras de entrada", () => {
+      const regras = [
+        {
+          ...base,
+          params: {
+            modo: "detalhado",
+            pesos: [
+              { loja: ID.ECOM, porTamanho: { " M": 50 } },
+              { loja: ID.MOEMA, porTamanho: { M: 50 } },
+            ],
+          },
+        },
+      ];
+      const antes = JSON.stringify(regras);
+      rodar(regras, { 1: [0, 0, 0, 15, 0, 0] });
+      expect(JSON.stringify(regras)).toBe(antes);
+    });
   });
 });
 
@@ -1409,16 +1809,24 @@ describe("distribuir — entrada e bordas", () => {
 
 // ─── contrato com a T1 (validação SQL) ─────────────────────────────────────────────────────────────────────────────────
 describe("contrato com a validação SQL da T1", () => {
-  const sql = readFileSync(
-    resolve(__dirname, "../../supabase/migrations/20261224100000_direcionamento_regras.sql"),
-    "utf8",
+  // O catálogo VIVO de tipos mora em `_dir_regras_motivo`, redefinida pela migration MAIS NOVA que a toca (T7: 17 tipos); campos/operadores
+  // moram em `_dir_conds_motivo` (só na T1). `arrayDe` procura na mais nova primeiro e cai para a T1 — nunca um array fixo no teste.
+  const MIGRATIONS = [
+    "20261224120000_direcionamento_regras_percent_lojas.sql",
+    "20261224100000_direcionamento_regras.sql",
+  ];
+  const sqls = MIGRATIONS.map((f) =>
+    readFileSync(resolve(__dirname, "../../supabase/migrations", f), "utf8"),
   );
+  const sql = sqls[1];
   const arrayDe = (nome: string): string[] => {
-    const m = sql.match(
-      new RegExp(`${nome}\\s+constant\\s+text\\[\\]\\s*:=\\s*ARRAY\\[([^\\]]+)\\]`),
-    );
-    expect(m, `array ${nome} não achado na migration`).toBeTruthy();
-    return [...m![1].matchAll(/'([^']*)'/g)].map((x) => x[1]);
+    for (const s of sqls) {
+      const m = s.match(
+        new RegExp(`${nome}\\s+constant\\s+text\\[\\]\\s*:=\\s*ARRAY\\[([^\\]]+)\\]`),
+      );
+      if (m) return [...m[1].matchAll(/'([^']*)'/g)].map((y) => y[1]);
+    }
+    throw new Error(`array ${nome} não achado nas migrations`);
   };
 
   it("tipos / campos / operadores casam EXATAMENTE com o catálogo do SQL", () => {
@@ -1436,7 +1844,7 @@ describe("contrato com a validação SQL da T1", () => {
         "blocos",
       ].sort(),
     );
-    expect(TIPOS_REGRA).toHaveLength(16);
+    expect(TIPOS_REGRA).toHaveLength(17);
     expect([...CONECTORES]).toEqual(["E", "OU"]);
     expect(sql).toContain("ARRAY['E', 'OU']");
   });
@@ -1479,8 +1887,8 @@ describe("contrato com a validação SQL da T1", () => {
       : 9999;
 
   it("(I1) as chaves de params de cada tipo caem nas faixas do SQL — um exemplar de CADA tipo", () => {
-    expect(new Set(REGRAS_16.map((r) => r.tipo))).toEqual(new Set(TIPOS_REGRA));
-    for (const r of REGRAS_16) {
+    expect(new Set(REGRAS_CATALOGO.map((r) => r.tipo))).toEqual(new Set(TIPOS_REGRA));
+    for (const r of REGRAS_CATALOGO) {
       if (r.tipo === "blocos") {
         expect(motivoNumeros(r.quantidade, 9999), "blocos.quantidade").toBeNull();
         expect(motivoNumeros(r.limites, 99999), "blocos.limites").toBeNull();
@@ -1491,7 +1899,7 @@ describe("contrato com a validação SQL da T1", () => {
     }
   });
 
-  it("(I1) a ÚNICA chave percentual do catálogo é `percent` do tipo percent", () => {
+  it("(I1) as ÚNICAS chaves percentuais do catálogo são `percent` (tipo percent) e `percent` dos pesos (tipo percent_lojas)", () => {
     const achadas: string[] = [];
     const varre = (no: unknown, tipo: string) => {
       if (Array.isArray(no)) no.forEach((x) => varre(x, tipo));
@@ -1502,16 +1910,17 @@ describe("contrato com a validação SQL da T1", () => {
           varre(v, tipo);
         }
     };
-    for (const r of REGRAS_16) varre(r.params ?? r, String(r.tipo));
-    expect(achadas).toEqual(["percent.percent"]);
+    for (const r of REGRAS_CATALOGO) varre(r.params ?? r, String(r.tipo));
+    // `percent` (1 loja) e, no `percent_lojas` simples, um `percent` POR LOJA do exemplar (2 lojas) — todas 0..100 pelo nome da chave
+    expect(achadas).toEqual(["percent.percent", "percent_lojas.percent", "percent_lojas.percent"]);
   });
 
-  it("os 16 exemplares são aceitos pela normalização e rodam sem lançar", () => {
-    const norm = normalizarRegras(REGRAS_16);
-    expect(norm).toHaveLength(16);
-    expect(norm.map((r) => r.tipo)).toEqual(REGRAS_16.map((r) => r.tipo));
+  it("os 17 exemplares são aceitos pela normalização e rodam sem lançar", () => {
+    const norm = normalizarRegras(REGRAS_CATALOGO);
+    expect(norm).toHaveLength(17);
+    expect(norm.map((r) => r.tipo)).toEqual(REGRAS_CATALOGO.map((r) => r.tipo));
     const p = rodar(
-      REGRAS_16,
+      REGRAS_CATALOGO,
       { 1: [9, 10, 21, 22, 9, 10] },
       { produto: { categoria: "Vestidos", linha: "Casual", preco: 199, num_cores: 3 } },
     );

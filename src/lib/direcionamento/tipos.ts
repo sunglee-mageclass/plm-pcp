@@ -20,9 +20,17 @@
 //   proporcao  { qtd }            nº de grades inteiras (tudo-ou-nada)      0..9999
 //   umportam   { qtd, soSeTodas } peças por tamanho p/ cada loja do grupo   0..9999 (soSeTodas = boolean, default true)
 //   cresce     { teto }           teto de peças por cor (ausente = sem teto) 0..9999
-//   percent    { percent }        % do recebido                             0..100   (única chave percentual do catálogo)
+//   percent    { percent }        % do recebido (p/ UMA loja)               0..100
 //   espelhar   { ref }            uuid da loja espelhada (string)            —  (SQL não valida uuid em params; o motor ignora órfão)
 //   grademin   { qtd }            nº mínimo de grades p/ mandar             0..9999
+//   percent_lojas  REPARTE o que sobrou, TAMANHO A TAMANHO, entre VÁRIAS lojas por pesos % (Task 7, decisão do dono 08/dez).
+//              { modo: 'simples',    pesos: [{ loja, percent }] }          percent 0..100 (um % por loja, vale p/ todo tamanho)
+//              { modo: 'detalhado',  pesos: [{ loja, porTamanho: {tam: percent} }] }   percent 0..100 por tamanho (matriz loja×tam)
+//              `loja` = uuid de lojas_direcionamento. Os pesos são RELATIVOS (÷ Σ dos que valem naquele tamanho; a UI pede Σ=100).
+//              Arredondamento = MAIOR RESTO (splitMaiorResto); empate de fração → a loja que vem PRIMEIRO em `lojas` da regra
+//              (a normalização completa `lojas` com as lojas de `pesos`, na ordem: lojas da regra, depois as de pesos).
+//              Faixa SQL: `percent` 0..100 (chave percentual); `porTamanho` é validado 0..100 pelo helper SQL próprio
+//              (_dir_percent_lojas_motivo) — as chaves de tamanho (P, M, 38…) não caem na regex de nome, então o cap genérico (9999) não serve.
 //   maxtotal   { teto }           teto de peças por cor                     0..99999
 //   maxtam     { teto }           teto de peças por tamanho                 0..99999
 //   maxmais    { ref, margem }    nunca passar da loja `ref` + margem       0..99999 (ref = uuid string)
@@ -36,7 +44,7 @@
 //   Condicao   { campo, op, valor, valor2?, tamanho?, margem?, conect? }
 //              valor/valor2/tamanho/margem numéricos ≥ 0; valor de campo textual = string.
 //
-// Nenhum valor legítimo precisa passar de 100 numa chave percentual (só `percent` é percentual).
+// Nenhum valor legítimo precisa passar de 100 numa chave percentual (`percent`, em `percent` e dentro de `pesos` de `percent_lojas`).
 //
 // ─── Regras do desenho (pontos assumidos — validam na prévia 5190) ──────────────────────────────────────────────────────
 // • Quantidade (minimo, proporcao, umportam, cresce, percent, espelhar, grademin) ALOCAM peças para as `lojas` da regra.
@@ -54,6 +62,7 @@ export const TIPOS_QUANTIDADE = [
   "percent",
   "espelhar",
   "grademin",
+  "percent_lojas",
 ] as const;
 export const TIPOS_LIMITE = ["maxtotal", "maxtam", "maxmais", "minenviar"] as const;
 export const TIPOS_AJUSTE = ["substtam", "arredonda", "central"] as const;
@@ -110,6 +119,15 @@ export type Condicao = {
   conect?: Conector;
 };
 
+/** `percent_lojas` modo simples: um % por loja (vale para TODO tamanho). */
+export type PesoSimples = { loja: string; percent: number };
+/** `percent_lojas` modo detalhado: matriz loja×tamanho. Tamanho ausente = 0% para essa loja. */
+export type PesoDetalhado = { loja: string; porTamanho: Record<string, number> };
+export type ParamsPercentLojas =
+  | { modo: "simples"; pesos: PesoSimples[] }
+  | { modo: "detalhado"; pesos: PesoDetalhado[] };
+export const MODOS_PERCENT_LOJAS = ["simples", "detalhado"] as const;
+
 export interface ParamsPorTipo {
   minimo: { min?: number };
   proporcao: { qtd?: number };
@@ -117,6 +135,7 @@ export interface ParamsPorTipo {
   cresce: { teto?: number };
   percent: { percent?: number };
   espelhar: { ref?: string };
+  percent_lojas: ParamsPercentLojas;
   grademin: { qtd?: number };
   maxtotal: { teto?: number };
   maxtam: { teto?: number };
@@ -220,6 +239,52 @@ function listaCondicoes(raw: unknown): Condicao[] | null {
   return out;
 }
 
+/** Fail-closed: modo desconhecido, lista vazia ou qualquer item malformado derruba a REGRA (valor negativo ou não numérico). Loja repetida: vale a 1ª. */
+function parsePercentLojas(p: Obj): ParamsPercentLojas | null {
+  if (!dentro(MODOS_PERCENT_LOJAS, p.modo) || !Array.isArray(p.pesos) || p.pesos.length === 0)
+    return null;
+  const vistas = new Set<string>();
+  const pct = (v: unknown): number | undefined => {
+    const n = num(v);
+    return n === undefined ? undefined : Math.min(100, n);
+  };
+  if (p.modo === "simples") {
+    const pesos: PesoSimples[] = [];
+    for (const it of p.pesos) {
+      if (!ehObj(it)) return null;
+      const loja = idLoja(it.loja);
+      const percent = pct(it.percent);
+      if (!loja || percent === undefined) return null;
+      if (vistas.has(loja)) continue;
+      vistas.add(loja);
+      pesos.push({ loja, percent });
+    }
+    return { modo: "simples", pesos };
+  }
+  const pesos: PesoDetalhado[] = [];
+  for (const it of p.pesos) {
+    if (!ehObj(it) || !ehObj(it.porTamanho)) return null;
+    const loja = idLoja(it.loja);
+    if (!loja) return null;
+    const porTamanho: Record<string, number> = {};
+    for (const [tam, v] of Object.entries(it.porTamanho)) {
+      const chave = tam.trim();
+      const percent = pct(v);
+      if (chave === "" || percent === undefined) return null;
+      porTamanho[chave] = percent;
+    }
+    if (vistas.has(loja)) continue;
+    vistas.add(loja);
+    pesos.push({ loja, porTamanho });
+  }
+  return { modo: "detalhado", pesos };
+}
+
+/** Lojas citadas em `pesos` (na ordem em que aparecem). */
+export function lojasDosPesos(p: ParamsPercentLojas): string[] {
+  return p.pesos.map((x) => x.loja);
+}
+
 function parseParams(tipo: TipoSimples, p: Obj): ParamsPorTipo[TipoSimples] | null {
   switch (tipo) {
     case "minimo":
@@ -242,6 +307,8 @@ function parseParams(tipo: TipoSimples, p: Obj): ParamsPorTipo[TipoSimples] | nu
     }
     case "espelhar":
       return { ref: idLoja(p.ref) };
+    case "percent_lojas":
+      return parsePercentLojas(p);
     case "maxmais":
       return { ref: idLoja(p.ref), margem: num(p.margem) };
     case "minenviar":
@@ -278,6 +345,11 @@ function parseParams(tipo: TipoSimples, p: Obj): ParamsPorTipo[TipoSimples] | nu
   }
 }
 
+/** `percent_lojas`: `lojas` da regra = as lojas declaradas (a ORDEM delas é a prioridade) + as de `pesos` que faltarem, na ordem dos pesos. */
+function uneLojas(lojas: string[], extras: string[]): void {
+  for (const l of extras) if (!lojas.includes(l)) lojas.push(l);
+}
+
 function simples(
   tipo: TipoSimples,
   fonte: Obj,
@@ -287,6 +359,7 @@ function simples(
   const bruto = ehObj(fonte.params) ? fonte.params : {};
   const params = parseParams(tipo, bruto);
   if (params === null) return null;
+  if (tipo === "percent_lojas") uneLojas(lojas, lojasDosPesos(params as ParamsPercentLojas));
   const r = { tipo, lojas, params } as RegraSimples;
   if (pausada) r.pausada = true;
   return r;
@@ -316,6 +389,7 @@ export function normalizarRegra(raw: unknown): Regra | null {
         undefined,
       ) as RegraQuantidade | null;
       if (!quantidade) return null;
+      if (quantidade.tipo === "percent_lojas") uneLojas(lojas, lojasDosPesos(quantidade.params));
       const limites: RegraLimite[] = [];
       if (raw.limites !== undefined) {
         if (!Array.isArray(raw.limites)) return null;

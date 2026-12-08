@@ -8,7 +8,7 @@
  * `psql -v ON_ERROR_STOP=1 -f` (nunca `\i` dentro de txn de teste — o COMMIT do arquivo vazaria). Este arquivo só LÊ o estado vivo;
  * o 1º caso confirma que a migration está aplicada (com mensagem clara se não estiver).
  *
- * O CATÁLOGO validado aqui é o MESMO da lib TS da T2 (`src/lib/direcionamento/tipos.ts`, fonte canônica): 16 tipos, 9 campos de
+ * O CATÁLOGO validado aqui é o MESMO da lib TS da T2 (`src/lib/direcionamento/tipos.ts`, fonte canônica): 17 tipos (T7: +percent_lojas), 9 campos de
  * condição, 6 operadores, conectores E/OU. Mexeu no catálogo = mexe nos dois lados (e na migration).
  */
 import { describe, it, expect } from "vitest";
@@ -19,9 +19,9 @@ const T = TENANT_TESTE;
 const CHAMA = "SELECT public.salvar_config_loja($1::uuid, $2::jsonb, $3::jsonb, $4::boolean) AS r";
 const SO_ASCII = /^[\x20-\x7E]*$/;
 
-// Catálogo EXATO (spec §3.2 + brief T1): 7 quantidade + 4 limites + 1 condição + 3 ajustes de tamanho + 1 composto.
+// Catálogo EXATO (spec §3.2 + brief T1 + T7): 8 quantidade (inclui percent_lojas) + 4 limites + 1 condição + 3 ajustes de tamanho + 1 composto.
 const TIPOS = [
-  "minimo", "proporcao", "umportam", "cresce", "percent", "espelhar", "grademin",
+  "minimo", "proporcao", "umportam", "cresce", "percent", "espelhar", "grademin", "percent_lojas",
   "maxtotal", "maxtam", "maxmais", "minenviar",
   "condicao",
   "substtam", "arredonda", "central",
@@ -63,7 +63,7 @@ async function lojas(c: Client): Promise<{ a: string; b: string; outra: string; 
 }
 const base = (l: Record<string, any>) => ({ direcionamento_regras: l.direcionamento_regras ?? null, direcionamento_leitura: l.direcionamento_leitura ?? null });
 
-/** Uma regra de CADA um dos 16 tipos (params plausíveis; só números em faixa). */
+/** Uma regra de CADA um dos 17 tipos (params plausíveis; só números em faixa). */
 function umDeCada(a: string, b: string) {
   return [
     { tipo: "minimo", lojas: [a], params: { min: 8, resto: true } },
@@ -73,6 +73,7 @@ function umDeCada(a: string, b: string) {
     { tipo: "percent", lojas: [a], params: { pct: 30 } },
     { tipo: "espelhar", lojas: [b], params: { origem: a, mais: 2 } },
     { tipo: "grademin", lojas: [b], params: { grades: 1 } },
+    { tipo: "percent_lojas", lojas: [a, b], params: { modo: "simples", pesos: [{ loja: a, percent: 60 }, { loja: b, percent: 40 }] } },
     { tipo: "maxtotal", lojas: [a], params: { max: 99999 } },
     { tipo: "maxtam", lojas: [a], params: { max: 6 } },
     { tipo: "maxmais", lojas: [a], params: { outra: b, mais: 2 } },
@@ -102,7 +103,7 @@ describe.skipIf(!hasDb || !ehBancoLocal())("direcionamento_regras/_leitura — c
             ORDER BY a.attname`,
         )
       ).rows;
-      expect(cols.length, "aplique a migration na cópia: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261224100000_direcionamento_regras.sql").toBe(2);
+      expect(cols.length, "aplique a migration na cópia: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261224100000_direcionamento_regras.sql (e a 20261224120000_direcionamento_regras_percent_lojas.sql)").toBe(2);
       expect(cols[0]).toMatchObject({ nome: "direcionamento_leitura", tipo: "jsonb", nn: true, def: "'{}'::jsonb" });
       expect(cols[1]).toMatchObject({ nome: "direcionamento_regras", tipo: "jsonb", nn: true, def: "'[]'::jsonb" });
       // CHECK de forma (defesa em profundidade contra gravação crua pela API): regras = lista, leitura = objeto
@@ -116,10 +117,10 @@ describe.skipIf(!hasDb || !ehBancoLocal())("direcionamento_regras/_leitura — c
           `SELECT p.proname,
                   has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth
              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-            WHERE n.nspname = 'public' AND p.proname IN ('_dir_regras_motivo', '_dir_leitura_motivo', '_dir_conds_motivo', '_dir_numeros_motivo')`,
+            WHERE n.nspname = 'public' AND p.proname IN ('_dir_regras_motivo', '_dir_leitura_motivo', '_dir_conds_motivo', '_dir_numeros_motivo', '_dir_percent_lojas_motivo')`,
         )
       ).rows;
-      expect(fns.map((f) => f.proname).sort()).toEqual(["_dir_conds_motivo", "_dir_leitura_motivo", "_dir_numeros_motivo", "_dir_regras_motivo"]);
+      expect(fns.map((f) => f.proname).sort()).toEqual(["_dir_conds_motivo", "_dir_leitura_motivo", "_dir_numeros_motivo", "_dir_percent_lojas_motivo", "_dir_regras_motivo"]);
       for (const f of fns) expect(f, f.proname).toMatchObject({ anon: false, auth: false });
     });
   });
@@ -134,7 +135,7 @@ describe.skipIf(!hasDb || !ehBancoLocal())("direcionamento_regras/_leitura — c
     });
   });
 
-  it("grava uma regra de CADA um dos 16 tipos + leitura e RELÊ igual; retorno só das colunas gravadas; as outras colunas intactas", async () => {
+  it("grava uma regra de CADA um dos 17 tipos + leitura e RELÊ igual; retorno só das colunas gravadas; as outras colunas intactas", async () => {
     await withTx(async (c) => {
       const { a, b } = await lojas(c);
       await comoUsuario(c);
@@ -157,6 +158,85 @@ describe.skipIf(!hasDb || !ehBancoLocal())("direcionamento_regras/_leitura — c
       const r2 = await salvar(c, { direcionamento_regras: inv }, { direcionamento_regras: regras });
       expect(r2.erro).toBeNull();
       expect((await linha(c)).direcionamento_regras.map((r: any) => r.tipo)).toEqual([...TIPOS].reverse());
+    });
+  });
+
+  it("T7 percent_lojas: aceita simples / detalhado / dentro de blocos (bordas 0 e 100; soma ≠ 100 é válida) e RELÊ igual", async () => {
+    await withTx(async (c) => {
+      const { a, b } = await lojas(c);
+      await comoUsuario(c);
+      const antes = await linha(c);
+      const regras = [
+        { tipo: "percent_lojas", lojas: [a, b], params: { modo: "simples", pesos: [{ loja: a, percent: 50 }, { loja: b, percent: 50 }] } },
+        { tipo: "percent_lojas", lojas: [a, b], params: { modo: "simples", pesos: [{ loja: a, percent: 100 }, { loja: b, percent: 0 }] } },
+        { tipo: "percent_lojas", lojas: [], params: { modo: "simples", pesos: [{ loja: a, percent: 33.3 }] } }, // soma ≠ 100: relativo
+        {
+          tipo: "percent_lojas",
+          lojas: [a, b],
+          params: { modo: "detalhado", pesos: [{ loja: a, porTamanho: { P: 40, M: 60, "38": 0 } }, { loja: b, porTamanho: { P: 60, M: 40, UN: 100 } }] },
+        },
+        { tipo: "percent_lojas", lojas: [a], params: { modo: "detalhado", pesos: [{ loja: a, porTamanho: {} }] } },
+        { tipo: "blocos", lojas: [a, b], quantidade: { tipo: "percent_lojas", modo: "simples", pesos: [{ loja: a, percent: 70 }, { loja: b, percent: 30 }] }, limites: [], condicoes: [] },
+      ];
+      const r = await salvar(c, { direcionamento_regras: regras }, base(antes));
+      expect(r.erro).toBeNull();
+      expect((await linha(c)).direcionamento_regras).toEqual(regras);
+    });
+  });
+
+  it("T7 percent_lojas: recusa modo inválido/ausente, pesos vazios/ausentes, loja inválida/alheia/repetida e percentuais fora de 0..100 (P0001, nada gravado)", async () => {
+    await withTx(async (c) => {
+      const { a, b, outra } = await lojas(c);
+      await comoUsuario(c);
+      const antes = await linha(c);
+      const ok = [{ loja: a, percent: 50 }, { loja: b, percent: 50 }];
+      const r = (params: unknown) => ({ tipo: "percent_lojas", lojas: [a, b], params });
+      const casos: Array<[string, unknown, RegExp]> = [
+        ["sem params", undefined, /modo/],
+        ["params que não é objeto", [1, 2], /params|objeto/],
+        ["sem modo", { pesos: ok }, /modo/],
+        ["modo desconhecido", { modo: "xyz", pesos: ok }, /modo/],
+        ["modo com caixa errada", { modo: "Simples", pesos: ok }, /modo/],
+        ["modo não-texto", { modo: 1, pesos: ok }, /modo/],
+        ["sem pesos", { modo: "simples" }, /pesos/],
+        ["pesos vazio", { modo: "simples", pesos: [] }, /pesos/],
+        ["pesos não-lista", { modo: "simples", pesos: { a: 1 } }, /pesos/],
+        ["peso que não é objeto", { modo: "simples", pesos: [42] }, /peso 1/],
+        ["loja ausente", { modo: "simples", pesos: [{ percent: 50 }] }, /loja/],
+        ["loja não-uuid", { modo: "simples", pesos: [{ loja: "abc", percent: 50 }] }, /loja/],
+        ["loja inexistente", { modo: "simples", pesos: [{ loja: "e0000000-0000-4000-8000-0000000000ff", percent: 50 }] }, /não existe/],
+        ["loja de OUTRA loja", { modo: "simples", pesos: [{ loja: outra, percent: 50 }] }, /não existe/],
+        ["loja repetida", { modo: "simples", pesos: [{ loja: a, percent: 50 }, { loja: a.toUpperCase(), percent: 50 }] }, /duas vezes/],
+        ["percent acima de 100", { modo: "simples", pesos: [{ loja: a, percent: 101 }] }, /fora da faixa|100/],
+        ["percent negativo", { modo: "simples", pesos: [{ loja: a, percent: -1 }] }, /fora da faixa|100/],
+        ["percent em texto", { modo: "simples", pesos: [{ loja: a, percent: "50" }] }, /percent/],
+        ["percent ausente", { modo: "simples", pesos: [{ loja: a }] }, /percent/],
+        ["percent null", { modo: "simples", pesos: [{ loja: a, percent: null }] }, /percent/],
+        ["detalhado sem porTamanho", { modo: "detalhado", pesos: [{ loja: a }] }, /porTamanho/],
+        ["detalhado com porTamanho lista", { modo: "detalhado", pesos: [{ loja: a, porTamanho: [50] }] }, /porTamanho/],
+        ["detalhado: tamanho acima de 100 (chave de tamanho NÃO cai na regex de nome)", { modo: "detalhado", pesos: [{ loja: a, porTamanho: { M: 150 } }] }, /fora da faixa/],
+        ["detalhado: tamanho negativo", { modo: "detalhado", pesos: [{ loja: a, porTamanho: { M: -5 } }] }, /fora da faixa/],
+        ["detalhado: tamanho em texto", { modo: "detalhado", pesos: [{ loja: a, porTamanho: { M: "60" } }] }, /número/],
+        ["detalhado: nome de tamanho vazio", { modo: "detalhado", pesos: [{ loja: a, porTamanho: { "": 10 } }] }, /tamanho/],
+        ["detalhado: nome de tamanho enorme", { modo: "detalhado", pesos: [{ loja: a, porTamanho: { ["X".repeat(21)]: 10 } }] }, /tamanho/],
+        ["detalhado em modo simples (percent ausente)", { modo: "simples", pesos: [{ loja: a, porTamanho: { M: 10 } }] }, /percent/],
+      ];
+      for (const [nome, params, re] of casos) {
+        const regra = params === undefined ? { tipo: "percent_lojas", lojas: [a, b] } : r(params);
+        const { erro } = await salvar(c, { direcionamento_regras: [regra] }, base(antes));
+        expect(erro?.code, nome).toBe("P0001");
+        expect(erro?.message, nome).toContain("Regras de direcionamento inválidas");
+        expect(erro?.message, nome).toMatch(re);
+      }
+      // dentro do composto: a quantidade percent_lojas também é validada
+      const blocoRuim = { tipo: "blocos", lojas: [a], quantidade: { tipo: "percent_lojas", modo: "simples", pesos: [{ loja: a, percent: 150 }] }, limites: [], condicoes: [] };
+      const e = await salvar(c, { direcionamento_regras: [blocoRuim] }, base(antes));
+      expect(e.erro?.code).toBe("P0001");
+      expect(e.erro?.message).toContain("regra 1");
+      // 101 lojas / pesos demais
+      const muitos = Array.from({ length: 101 }, () => ({ loja: a, percent: 1 }));
+      expect((await salvar(c, { direcionamento_regras: [r({ modo: "simples", pesos: muitos })] }, base(antes))).erro?.code).toBe("P0001");
+      expect((await linha(c)).direcionamento_regras).toEqual(antes.direcionamento_regras);
     });
   });
 
