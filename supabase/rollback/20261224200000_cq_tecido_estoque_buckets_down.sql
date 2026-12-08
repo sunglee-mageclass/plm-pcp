@@ -1,7 +1,7 @@
 -- Volta da frente "CQ do tecido em 3 niveis" Task 2: devolve o core e o wrapper ao texto de ANTES (8 colunas; md5 9140c253a8b62fa143de052d84a1c329 / 15ae9401fc1c6901ed4070be1bab3f9f).
 -- DROP + CREATE (o RETURNS TABLE encolhe; CREATE OR REPLACE nao deixa). Os mesmos 2 corpos de ANTES estao em
 -- .superpowers/sdd/2026-12-08-cq-tecido-estado/mig/antes/. LIFO: RECUSA enquanto OUTRA funcao citar recebido_cq_* (Export/Dashboard da
--- mesma frente consomem as colunas - desfaca-os antes, senao quebram em runtime). Idempotente (md5 ANTES = nada a fazer).
+-- mesma frente consomem as colunas - desfaca-os antes, senao quebram em runtime). Idempotente: ja no md5 de ANTES, o guarda so avisa e o script recria o MESMO texto (DROP+CREATE sem efeito; aceito).
 -- Pos-condicao: as 8 colunas iguais antes/depois em todas as lojas e a ACL igual. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 -- Dados: nada gravado (so funcoes). Site novo + banco de ANTES = as 3 colunas ficam undefined no front (mostra 0/—).
 SET client_encoding = 'UTF8';
@@ -19,7 +19,7 @@ BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._estoque_tecido_core(uuid)')));
   w := md5(pg_get_functiondef(to_regprocedure('public.estoque_tecido()')));
   IF v = '9140c253a8b62fa143de052d84a1c329' AND w = '15ae9401fc1c6901ed4070be1bab3f9f' THEN
-    RAISE NOTICE 'cq_tecido_estoque_buckets_down: ja esta no texto de antes (nada a fazer)';
+    RAISE NOTICE 'cq_tecido_estoque_buckets_down: ja esta no texto de antes - o script segue e recria o MESMO texto (idempotente; RETURN so sai deste DO)';
     RETURN;
   END IF;
   IF v IS DISTINCT FROM 'f0090afb2a8fb5dfedb7761f962e4d24' OR w IS DISTINCT FROM 'c0f12961b77aaa0190b7caded1ecbb9c' THEN
@@ -29,7 +29,7 @@ BEGIN
   FROM pg_proc p
   WHERE p.pronamespace = 'public'::regnamespace
     AND p.oid NOT IN (to_regprocedure('public._estoque_tecido_core(uuid)'), to_regprocedure('public.estoque_tecido()'))
-    AND p.prosrc ILIKE '%recebido_cq_%';
+    AND position('recebido_cq_' in p.prosrc) > 0;  -- busca LITERAL (o _ do LIKE/ILIKE e curinga)
   IF n <> 0 THEN
     RAISE EXCEPTION 'cq_tecido_estoque_buckets_down: ainda ha funcao(oes) lendo recebido_cq_* (%): desfaca-as antes (LIFO)', nomes USING ERRCODE = 'P0001';
   END IF;
