@@ -23,6 +23,7 @@ import {
   margemAplica,
   operadoresDoCampo,
   trocarCampoCondicao,
+  trocarOperador,
 } from "@/lib/direcionamento/regras-editor";
 import { CONECTORES } from "@/lib/direcionamento/tipos";
 import { NumField, SimNao, type CtxRegras } from "./RegrasCampos";
@@ -75,18 +76,27 @@ function CondicaoLinha({
       </Select>
 
       {c.campo === "peca_tamanho" && (
+        <span className="text-xs text-muted-foreground" data-testid="cond-tamanho-rotulo">
+          Nº do tamanho na grade do produto (1º = menor tamanho que o produto tem)
+        </span>
+      )}
+      {c.campo === "peca_tamanho" && (
         <Select
           value={String(c.tamanho ?? 0)}
           onValueChange={(v) => onChange({ ...c, tamanho: Number(v) })}
           disabled={dis}
         >
-          <SelectTrigger className="w-40" aria-label="Tamanho" data-testid="cond-tamanho">
+          <SelectTrigger
+            className="w-24"
+            aria-label="Nº do tamanho na grade do produto"
+            data-testid="cond-tamanho"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(ctx.tamanhos.length > 0 ? ctx.tamanhos : ["1º"]).map((t, k) => (
+            {Array.from({ length: Math.max(ctx.tamanhos.length, 1) }, (_, k) => (
               <SelectItem key={k} value={String(k)}>
-                {k + 1}º · {t}
+                {k + 1}º
               </SelectItem>
             ))}
           </SelectContent>
@@ -154,7 +164,7 @@ function CondicaoLinha({
         <>
           <Select
             value={c.op}
-            onValueChange={(v) => onChange({ ...c, op: v as Operador })}
+            onValueChange={(v) => onChange(trocarOperador(c, v as Operador))}
             disabled={dis}
           >
             <SelectTrigger className="w-36" aria-label="Operador" data-testid="cond-operador">

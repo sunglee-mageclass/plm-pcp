@@ -16,7 +16,7 @@ import {
 import {
   GRUPOS_CATALOGO, TIPO_META, CAMPO_META, regraNova, blocoNovo, condicaoNova, trocarCampoCondicao, operadoresDoCampo,
   fraseRegra, fraseCondicoes, errosRegra, errosPercentLojas, colunasTamanho, canonicalizarPesosDetalhados,
-  serializarRegra, serializarItens, contarReferenciasOrfas, montarPayloadRegras, carregarItens,
+  serializarRegra, serializarItens, contarReferenciasOrfas, montarPayloadRegras, carregarItens, trocarOperador, fraseCondicao,
 } from "@/lib/direcionamento/regras-editor";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -262,6 +262,52 @@ describe("regras-editor — validação, órfãs e payload CAS", () => {
     });
     expect(soLeitura.mudancas).toEqual({ direcionamento_leitura: { margem: 4, limiar: 0.1, opcao4x: false } });
     expect(soLeitura.base).toEqual({ direcionamento_leitura: null }); // loja sem linha/coluna = base null
+  });
+});
+
+describe("regras-editor — achados da revisão T5 (I1, I2, M2)", () => {
+  it("I1: modificadora (limite/condição/ajuste) que só apontava para loja removida BLOQUEIA o Salvar (nunca vira lojas:[] calado)", () => {
+    const soOrfa = regraNova("maxtotal", [ORFA]);
+    const e = errosRegra(soOrfa, ctx);
+    expect(e.length).toBe(1);
+    expect(e[0]).toMatch(/loja removida/i);
+    // parcial: ainda sobra loja viva -> sem erro, e o serializador limpa só a órfã
+    const parcial = regraNova("maxtotal", [L1, ORFA]);
+    expect(errosRegra(parcial, ctx)).toEqual([]);
+    expect((serializarRegra(parcial, existe, []) as any).lojas).toEqual([L1]);
+    // sem lojas desde o início (global/anterior) continua válida
+    expect(errosRegra(regraNova("maxtotal", []), ctx)).toEqual([]);
+    // condicao e ajuste também
+    expect(errosRegra(regraNova("condicao", [ORFA]), ctx).length).toBe(1);
+    expect(errosRegra(regraNova("arredonda", [ORFA]), ctx).length).toBe(1);
+    // percent_lojas deriva as lojas dos pesos: lojas velhas órfãs não geram este erro
+    const pl = regraNova("percent_lojas", [ORFA]);
+    pl.params = { modo: "simples", pesos: [{ loja: L2, percent: 100 }] } as any;
+    expect(errosRegra(pl, ctx)).toEqual([]);
+  });
+
+  it("I2: a posição do tamanho NÃO crava o nome do cadastro (peca_tamanho e substtam)", () => {
+    const f = fraseCondicao({ campo: "peca_tamanho", op: ">=", valor: 2, tamanho: 1 }, ["P", "M", "G"]);
+    expect(f).toContain("2º tamanho da grade do produto");
+    expect(f).not.toMatch(/\(M\)|\bM\b/);
+    const r = regraNova("substtam");
+    r.params = { trocas: [[0, 1]] } as any;
+    const fs = fraseRegra(r, { nomeLoja, tamanhos: ["P", "M", "G"] });
+    expect(fs).toContain("1º → 2º");
+    expect(fs).not.toMatch(/\bP\b|\bM\b/);
+  });
+
+  it("M2: trocar para 'entre' já preenche o 2º valor; 'entre' com ordem invertida é erro", () => {
+    const c = trocarOperador({ campo: "total", op: ">=", valor: 10 }, "entre");
+    expect(c).toMatchObject({ op: "entre", valor: 10, valor2: 10 });
+    expect(trocarOperador(c, ">")).not.toHaveProperty("valor2");
+    const r = regraNova("condicao");
+    (r.params as any).condicoes = [{ campo: "total", op: "entre", valor: 10, valor2: 5 }];
+    expect(errosRegra(r, ctx).join(" ")).toMatch(/menor ou igual|ordem/i);
+    (r.params as any).condicoes = [{ campo: "total", op: "entre", valor: 5, valor2: 10 }];
+    expect(errosRegra(r, ctx)).toEqual([]);
+    (r.params as any).condicoes = [{ campo: "total", op: "entre", valor: 5 }];
+    expect(errosRegra(r, ctx).length).toBe(1);
   });
 });
 
@@ -543,6 +589,45 @@ describe("RegrasDrawer — parâmetros da leitura, conflito e leitor", () => {
   });
 });
 
+describe("RegrasDrawer — achados da revisão T5", () => {
+  it("I1: limite só de loja removida bloqueia o Salvar com erro visível; parcial limpa só a órfã", async () => {
+    db.cfg = { direcionamento_regras: [{ tipo: "maxtotal", lojas: [ORFA], params: { teto: 16 } }], direcionamento_leitura: {} };
+    await montar();
+    await clicar(q('[data-testid="catalogo-tipo-maxtam"]')); // suja o rascunho
+    expect(salvar()?.disabled).toBe(true);
+    expect(q('[data-testid="regras-erros"]')?.textContent).toMatch(/loja removida/i);
+    expect(db.rpc.length).toBe(0);
+  });
+
+  it("I1: limite com [viva, removida] salva retirando só a removida", async () => {
+    db.cfg = { direcionamento_regras: [{ tipo: "maxtotal", lojas: [L1, ORFA], params: { teto: 16 } }], direcionamento_leitura: {} };
+    await montar();
+    await clicar(q('[data-testid="catalogo-tipo-maxtam"]'));
+    expect(salvar()?.disabled).toBe(false);
+    await clicar(salvar());
+    expect(db.rpc[0].args._mudancas.direcionamento_regras[0].lojas).toEqual([L1]);
+  });
+
+  it("I2: seletores de tamanho (peca_tamanho e substtam) rotulam por POSIÇÃO, sem o nome do cadastro", async () => {
+    db.cfg = {
+      direcionamento_regras: [
+        { tipo: "condicao", lojas: [], params: { condicoes: [{ campo: "peca_tamanho", op: ">=", valor: 1, tamanho: 1 }] } },
+        { tipo: "substtam", lojas: [], params: { trocas: [[0, 1]] } },
+      ],
+      direcionamento_leitura: {},
+    };
+    await montar();
+    await expandir(0);
+    const t1 = document.body.textContent ?? "";
+    expect(t1).toContain("grade do produto");
+    expect(q('[data-testid="cond-tamanho"]')?.textContent).toBe("2º");
+    await expandir(1);
+    const t2 = document.body.textContent ?? "";
+    expect(t2).toContain("grade do produto");
+    expect(t2).not.toMatch(/[1-3]º · [PMG]/);
+  });
+});
+
 // ───────────────────────────── Parte 3 — asserções de FONTE ─────────────────────────────
 describe("fonte — plug e caminho único de gravação", () => {
   const lerSrc = (p: string) => readFileSync(p, "utf8");
@@ -557,6 +642,11 @@ describe("fonte — plug e caminho único de gravação", () => {
     const src = lerSrc("src/components/direcionamento/RegrasDrawer.tsx");
     expect(src).toMatch(/rpc\(\s*"salvar_config_loja"/);
     expect(src).not.toMatch(/from\("tenant_config"\)[^;]*\.(update|upsert|insert)\(/s);
+  });
+
+  it("M1: a hidratação espera as lojas assentarem (cache velho não vira 'loja removida')", () => {
+    const src = lerSrc("src/components/direcionamento/RegrasDrawer.tsx");
+    expect(src).toMatch(/lojasQ\.isSuccess\s*&&[\s\S]{0,120}!lojasQ\.isFetching/);
   });
 
   it("os catálogos vêm de tipos.ts (nenhuma lista de campos/operadores digitada à mão nos componentes)", () => {

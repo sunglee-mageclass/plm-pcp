@@ -481,22 +481,25 @@ export function ParamsRegra({
       );
     case "substtam": {
       const trocas = (params.trocas ?? []) as Array<[number, number]>;
-      const nomes = ctx.tamanhos.length > 0 ? ctx.tamanhos : ["1º", "2º"];
+      const posicoes = Array.from({ length: Math.max(ctx.tamanhos.length, 2) }, (_, k) => k);
       const alt = (i: number, k: 0 | 1, v: number) =>
         set({ trocas: trocas.map((t, j) => (j === i ? (k === 0 ? [v, t[1]] : [t[0], v]) : t)) });
       return (
         <div className="space-y-2" data-testid="subst-editor">
+          <p className="text-xs text-muted-foreground">
+            Nº do tamanho na grade do produto (1º = menor tamanho que o produto tem)
+          </p>
           {trocas.map(([de, para], i) => (
             <div key={i} className="flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted-foreground">Se faltar</span>
               <Select value={String(de)} onValueChange={(v) => alt(i, 0, Number(v))} disabled={dis}>
-                <SelectTrigger className="w-32" aria-label="Tamanho que falta">
+                <SelectTrigger className="w-24" aria-label="Nº do tamanho que falta">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {nomes.map((t, k) => (
+                  {posicoes.map((k) => (
                     <SelectItem key={k} value={String(k)}>
-                      {t}
+                      {k + 1}º
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -507,13 +510,13 @@ export function ParamsRegra({
                 onValueChange={(v) => alt(i, 1, Number(v))}
                 disabled={dis}
               >
-                <SelectTrigger className="w-32" aria-label="Tamanho que completa">
+                <SelectTrigger className="w-24" aria-label="Nº do tamanho que completa">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {nomes.map((t, k) => (
+                  {posicoes.map((k) => (
                     <SelectItem key={k} value={String(k)}>
-                      {t}
+                      {k + 1}º
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -537,7 +540,7 @@ export function ParamsRegra({
               size="sm"
               variant="outline"
               data-testid="subst-adicionar"
-              onClick={() => set({ trocas: [...trocas, [0, Math.min(1, nomes.length - 1)]] })}
+              onClick={() => set({ trocas: [...trocas, [0, Math.min(1, posicoes.length - 1)]] })}
             >
               <Plus /> Adicionar troca
             </Button>

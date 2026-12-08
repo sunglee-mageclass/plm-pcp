@@ -288,6 +288,28 @@ export function serializarCondicao(c: Condicao, primeira = false): Record<string
 export const condicaoCompleta = (c: Condicao): boolean =>
   normalizarCondicao(serializarCondicao(c)) !== null;
 
+/** Troca o OPERADOR: "entre" nasce com o 2º valor preenchido (= o 1º); os outros descartam `valor2` e a margem que não se aplica. */
+export function trocarOperador(c: Condicao, op: Operador): Condicao {
+  const out: Condicao = { ...c, op };
+  if (op === "entre") out.valor2 = c.valor2 ?? (typeof c.valor === "number" ? c.valor : 0);
+  else delete out.valor2;
+  if (op !== "=" && op !== "entre") delete out.margem;
+  return out;
+}
+
+/** Motivo de uma condição não poder ser salva (null = ok): incompleta, ou "entre" com os valores em ordem invertida (o motor nunca casa). */
+export function erroCondicao(c: Condicao): string | null {
+  if (!condicaoCompleta(c)) return "Complete a condição (há um valor em branco).";
+  if (
+    c.op === "entre" &&
+    typeof c.valor === "number" &&
+    c.valor2 !== undefined &&
+    c.valor > c.valor2
+  )
+    return 'Condição "entre": o primeiro valor tem de ser menor ou igual ao segundo.';
+  return null;
+}
+
 // ─── frase gerada ("como fica") ──────────────────────────────────────────────────────────────────────────────────────────────
 
 export type CtxFrase = { nomeLoja: (id: string) => string; tamanhos: readonly string[] };
@@ -315,13 +337,14 @@ const SUJEITO: Record<CampoCondicao, string> = {
 };
 
 /** Uma condição em frase: "o total recebido da cor for pelo menos 24". */
-export function fraseCondicao(c: Condicao, tamanhos: readonly string[] = []): string {
+export function fraseCondicao(c: Condicao, _tamanhos: readonly string[] = []): string {
   if (c.campo === "eh_repeticao")
     return c.valor === false ? "o produto não for repetição" : "o produto for repetição";
   let suj = SUJEITO[c.campo];
   if (c.campo === "peca_tamanho") {
     const i = c.tamanho ?? 0;
-    suj = `as peças do ${i + 1}º tamanho${tamanhos[i] ? ` (${tamanhos[i]})` : ""}`;
+    // Posição na GRADE DO PRODUTO (só os tamanhos que ele tem) — NÃO o nome do cadastro, que enganaria em grade parcial.
+    suj = `as peças do ${i + 1}º tamanho da grade do produto`;
   }
   if (CAMPO_META[c.campo].natureza === "texto") {
     const nome =
@@ -401,7 +424,7 @@ function fraseAjuste(tipo: "substtam" | "arredonda" | "central", params: any, f:
   switch (tipo) {
     case "substtam": {
       const trocas = (params.trocas ?? []) as Array<[number, number]>;
-      const nome = (i: number) => f.tamanhos[i] ?? `nº ${i + 1}`;
+      const nome = (i: number) => `${i + 1}º`; // posição na grade do produto, nunca o nome do cadastro
       return trocas.length === 0
         ? "completa tamanho faltante com outro (sem trocas definidas)"
         : `completa tamanho faltante: ${trocas.map(([d, p]) => `${nome(d)} → ${nome(p)}`).join(", ")}`;
@@ -562,7 +585,8 @@ function errosParams(tipo: TipoSimples, params: any, ctx: CtxValidacao): string[
     case "condicao": {
       const cs = (params.condicoes ?? []) as Condicao[];
       if (cs.length === 0) return ["Adicione ao menos uma condição."];
-      return cs.every(condicaoCompleta) ? [] : ["Complete a condição (há um valor em branco)."];
+      const e = cs.map(erroCondicao).find((m) => m !== null);
+      return e ? [e] : [];
     }
     case "percent_lojas":
       return errosPercentLojas(params as ParamsPercentLojas, ctx);
@@ -588,13 +612,23 @@ export function errosRegra(r: Regra, ctx: CtxValidacao): string[] {
       out.push("Escolha ao menos uma loja para a quantidade.");
     out.push(...errosParams(r.quantidade.tipo, r.quantidade.params, ctx));
     for (const l of r.limites) out.push(...errosParams(l.tipo, l.params, ctx));
-    if (!r.condicoes.every(condicaoCompleta))
-      out.push("Complete a condição (há um valor em branco).");
+    const ec = r.condicoes.map(erroCondicao).find((m) => m !== null);
+    if (ec) out.push(ec);
     return out;
   }
   const out: string[] = [];
   if (TIPO_META[r.tipo].exigeLojas && vivas(r.lojas).length === 0)
     out.push("Escolha ao menos uma loja.");
+  // Modificadora (limite/condição/ajuste) cuja(s) loja(s) todas foram removidas: limpar viraria `lojas: []` e a regra passaria a valer
+  // sobre a quantidade ANTERIOR de outra loja — mudança silenciosa. Bloqueia até a pessoa escolher outra loja ou remover a regra.
+  // (percent_lojas deriva as lojas dos pesos, então fica de fora.)
+  if (
+    !TIPO_META[r.tipo].exigeLojas &&
+    r.tipo !== "percent_lojas" &&
+    r.lojas.length > 0 &&
+    vivas(r.lojas).length === 0
+  )
+    out.push("Esta regra era só para uma loja removida — escolha outra loja ou remova a regra.");
   out.push(...errosParams(r.tipo, r.params, ctx));
   return out;
 }

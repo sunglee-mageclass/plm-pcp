@@ -395,7 +395,11 @@ function RegrasConteudo({
   );
 
   const prontoParaCarregar =
-    lojasQ.isSuccess && tamanhosQ.isSuccess && cfgQ.isSuccess && !cfgQ.isFetching;
+    lojasQ.isSuccess &&
+    !lojasQ.isFetching &&
+    tamanhosQ.isSuccess &&
+    cfgQ.isSuccess &&
+    !cfgQ.isFetching;
   useEffect(() => {
     if (estado === null && prontoParaCarregar) hidratar(cfgQ.data ?? null);
   }, [estado, prontoParaCarregar, cfgQ.data, hidratar]);
