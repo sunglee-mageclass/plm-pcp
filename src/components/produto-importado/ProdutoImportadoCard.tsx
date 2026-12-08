@@ -57,7 +57,9 @@ import { tipoEfetivo, tamanhosVisiveis } from "@/lib/tamanho-exibicao";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { DistribuirPorLojaDialog, type FonteDistribuicao, type ResultadoDistribuicao } from "@/components/plan-tecido/DistribuirPorLojaDialog";
 import { type CorDist } from "@/components/plan-tecido/DistribuicaoTabelas";
-import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
+import {
+  temDistribuicao, totaisDaDistribuicao, resolverGradeDistribuicaoComprado, motivoDesabilitarDistribuir, tipoDoProduto, type Distribuicao,
+} from "@/lib/distribuicao-produto";
 import { useDistribuicaoComprado } from "@/components/shared/useDistribuicaoComprado";
 
 const OUTRA_MOEDA = "__outra__";
@@ -337,17 +339,15 @@ export function ProdutoImportadoCard({
     enabled: distribuicaoLigada && open,
   });
   const temCores = draft.variantes.length > 0;
-  const distMotivoDesabilitado = !draft.modelo_id
-    ? "Crie o card no Planejamento e preencha a grade para distribuir"
-    : dist.erro
-      ? "Não foi possível carregar a grade — recarregue a página"
-      : !temCores
-        ? "Adicione as cores antes de distribuir"
-        : !dist.pronto
-          ? "Carregando a grade…"
-          : dist.gradeVazia
-            ? "Preencha a grade cor × tamanho no Planejamento primeiro"
-            : null;
+  // Tamanhos do dialog: os da grade do card quando há; SENÃO derivados da proporção (>0) — a grade é derivável de
+  // proporção × qtd, o card (`modelo_id`) NÃO é requisito. `gradeVazia` = sem proporção (Σ=0) e sem grade no card.
+  const distGrade = resolverGradeDistribuicaoComprado({
+    tamanhosCard: dist.tamanhosGrade, tamanhosCadastro: tamanhos, proporcao: draft.grade_proporcao,
+    acessorio, tipo: tipoDoProduto(draft.tamanho_tipo),
+  });
+  const distMotivoDesabilitado = motivoDesabilitarDistribuir({
+    erro: dist.erro, temCores, pronto: dist.pronto, gradeVazia: distGrade.gradeVazia,
+  });
   const distHabilitado = distMotivoDesabilitado == null;
   const montarFonteDist = (): FonteDistribuicao => {
     const cores2: CorDist[] = draft.variantes.map((v) => ({
@@ -377,7 +377,7 @@ export function ProdutoImportadoCard({
       rotulos,
       proporcoes: draft.grade_proporcao,
       tamanhoTipo: draft.tamanho_tipo,
-      tamanhosGrade: dist.tamanhosGrade,
+      tamanhosGrade: distGrade.tamanhosGrade,
       // Linha reflexiva (`produtos_importados.linha_id`, espelhada com `modelos.linha_id`) p/ a base-auto;
       // null = sem base-auto (não quebra).
       linhaId: draft.linhaId ?? null,

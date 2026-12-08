@@ -56,7 +56,9 @@ import { tipoEfetivo, tamanhosVisiveis } from "@/lib/tamanho-exibicao";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { DistribuirPorLojaDialog, type FonteDistribuicao, type ResultadoDistribuicao } from "@/components/plan-tecido/DistribuirPorLojaDialog";
 import { type CorDist } from "@/components/plan-tecido/DistribuicaoTabelas";
-import { temDistribuicao, totaisDaDistribuicao } from "@/lib/distribuicao-produto";
+import {
+  temDistribuicao, totaisDaDistribuicao, resolverGradeDistribuicaoComprado, motivoDesabilitarDistribuir, tipoDoProduto,
+} from "@/lib/distribuicao-produto";
 import { useDistribuicaoComprado } from "@/components/shared/useDistribuicaoComprado";
 
 /** F4a T2 — o que o Sheet entrega ao card p/ montar o selo da etapa + "Mover para…" (config e condições em LOTE,
@@ -275,19 +277,15 @@ export function ProdutoCard({
     enabled: distribuicaoLigada && open,
   });
   const temCores = produto.variantes.length > 0;
-  // Motivo de desabilitar o gatilho (ordem de prioridade): sem card → sem grade; grade não carregou/erro;
-  // sem cores; grade vazia (precisa preencher no Planejamento). Vazio = habilitado.
-  const distMotivoDesabilitado = !produto.modelo_id
-    ? "Crie o card no Planejamento e preencha a grade para distribuir"
-    : dist.erro
-      ? "Não foi possível carregar a grade — recarregue a página"
-      : !temCores
-        ? "Adicione as cores antes de distribuir"
-        : !dist.pronto
-          ? "Carregando a grade…"
-          : dist.gradeVazia
-            ? "Preencha a grade cor × tamanho no Planejamento primeiro"
-            : null;
+  // Tamanhos do dialog: os da grade do card quando há; SENÃO derivados da proporção (>0) — a grade é derivável de
+  // proporção × qtd, o card (`modelo_id`) NÃO é requisito. `gradeVazia` = sem proporção (Σ=0) e sem grade no card.
+  const distGrade = resolverGradeDistribuicaoComprado({
+    tamanhosCard: dist.tamanhosGrade, tamanhosCadastro: tamanhos, proporcao: produto.grade_proporcao,
+    acessorio, tipo: tipoDoProduto(produto.tamanho_tipo),
+  });
+  const distMotivoDesabilitado = motivoDesabilitarDistribuir({
+    erro: dist.erro, temCores, pronto: dist.pronto, gradeVazia: distGrade.gradeVazia,
+  });
   const distHabilitado = distMotivoDesabilitado == null;
   // Monta a FONTE abstrata do dialog a partir das variantes do produto + a grade do comprado (modelo
   // espelho). `pcCard` = total da grade daquela cor (`useDistribuicaoComprado`); `distInicial`/`rotulos`
@@ -321,7 +319,7 @@ export function ProdutoCard({
       rotulos,
       proporcoes: produto.grade_proporcao,
       tamanhoTipo: produto.tamanho_tipo,
-      tamanhosGrade: dist.tamanhosGrade,
+      tamanhosGrade: distGrade.tamanhosGrade,
       linhaId: produto.modeloLinhaId ?? produto.linhaId ?? null,
     };
   };
