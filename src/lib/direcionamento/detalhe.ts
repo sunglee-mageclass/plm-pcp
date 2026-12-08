@@ -32,6 +32,8 @@ export type ModeloParaRegras = {
   colecao?: string | null;
   /** `modelos.preco_venda` (varejo) — campo `faixa_preco`. */
   preco?: number | null;
+  /** `modelos.versao` (1 = original; > 1 = repetição/nova versão da família) — campo `eh_repeticao`. Ausente/inválido = desconhecido. */
+  versao?: number | null;
 };
 
 export type DadosDetalhe = {
@@ -63,6 +65,13 @@ export type TipoProduto = "interno" | "revenda" | "importado";
 /** `modelos.origem` → valor do campo de condição `tipo_produto`. Origem ausente/desconhecida = interno (regra do resto do sistema). */
 export function tipoProdutoDaOrigem(origem: string | null | undefined): TipoProduto {
   return origem === "revenda" || origem === "importado" ? origem : "interno";
+}
+
+/** `modelos.versao` → campo de condição `eh_repeticao`. REPETIÇÃO = versão > 1 (a mesma coluna "Versão" do Exportar; `modelos.versao`
+ *  é NOT NULL DEFAULT 1 e a duplicação grava max(versão da família)+1). Versão ausente/inválida = `undefined` (desconhecido: a
+ *  condição não vale — nunca chuta "novo"). */
+export function ehRepeticaoDaVersao(versao: number | null | undefined): boolean | undefined {
+  return typeof versao === "number" && Number.isFinite(versao) ? versao > 1 : undefined;
 }
 
 /** Acessório = a grade inteira é UM tamanho "UN" (grade única, sem tamanho — invariante 13). O motor também infere isto sozinho; a
@@ -165,6 +174,7 @@ export function montarEntradaMotor(d: DadosDetalhe): EntradaDistribuir {
     linha: texto(d.modelo.linha),
     colecao: texto(d.modelo.colecao),
     tipo_produto: tipoProdutoDaOrigem(d.modelo.origem),
+    eh_repeticao: ehRepeticaoDaVersao(d.modelo.versao),
     preco: numero(d.modelo.preco),
   };
   return {

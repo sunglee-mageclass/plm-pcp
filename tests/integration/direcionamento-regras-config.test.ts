@@ -27,7 +27,7 @@ const TIPOS = [
   "substtam", "arredonda", "central",
   "blocos",
 ] as const;
-const CAMPOS = ["total", "sobra", "peca_tamanho", "num_cores", "categoria", "linha", "colecao", "tipo_produto", "faixa_preco"];
+const CAMPOS = ["total", "sobra", "peca_tamanho", "num_cores", "categoria", "linha", "colecao", "tipo_produto", "faixa_preco", "eh_repeticao"];
 const OPS = [">", ">=", "<", "<=", "=", "entre"];
 
 type Erro = { code?: string; message: string; detail?: string };
@@ -415,7 +415,7 @@ describe.skipIf(!hasDb || !ehBancoLocal())("direcionamento_regras/_leitura — c
       }
       expect(await linha(c)).toEqual(antes);
       // todos os 9 campos × 6 operadores × os 2 conectores valem; a forma plana do 'condicao' (params = a própria condição) também
-      const todas = CAMPOS.flatMap((campo) => OPS.map((op, i) => ({ ...(i % 2 ? { conect: i % 4 === 1 ? "E" : "OU" } : {}), campo, op, valor: 1 })));
+      const todas = CAMPOS.filter((campo) => campo !== "eh_repeticao").flatMap((campo) => OPS.map((op, i) => ({ ...(i % 2 ? { conect: i % 4 === 1 ? "E" : "OU" } : {}), campo, op, valor: 1 })));
       const ok = await salvar(
         c,
         {
@@ -424,6 +424,52 @@ describe.skipIf(!hasDb || !ehBancoLocal())("direcionamento_regras/_leitura — c
             bloco(todas),
             { tipo: "condicao", lojas: [a], params: { campo: "linha", op: "=", valor: "Verão" } },
             cond([{ campo: "total", op: ">", conect: null, valor: 1 }]),
+          ],
+        },
+        base(antes),
+      );
+      expect(ok.erro).toBeNull();
+    });
+  });
+
+  it("condição eh_repeticao (decisão do dono 08/dez): aceita {op '=', valor boolean} (condicao e blocos, com E/OU); recusa valor não-booleano, operador ≠ '=' e campo fora do catálogo", async () => {
+    await withTx(async (c) => {
+      const { a, b } = await lojas(c);
+      await comoUsuario(c);
+      const antes = await linha(c);
+      const cond = (condicoes: unknown) => ({ tipo: "condicao", lojas: [a], params: { condicoes } });
+      const bloco = (condicoes: unknown) => ({
+        tipo: "blocos", lojas: [a], quantidade: { tipo: "proporcao", qtd: 1 }, limites: [], condicoes,
+      });
+      const SIM = { campo: "eh_repeticao", op: "=", valor: true };
+      const NAO = { campo: "eh_repeticao", op: "=", valor: false };
+      const ruins: Array<[string, any, string]> = [
+        ["valor em texto", cond([{ ...SIM, valor: "sim" }]), "eh_repeticao"],
+        ["valor numérico", cond([{ ...SIM, valor: 1 }]), "eh_repeticao"],
+        ["valor ausente", cond([{ campo: "eh_repeticao", op: "=" }]), "eh_repeticao"],
+        ["valor null", cond([{ ...SIM, valor: null }]), "eh_repeticao"],
+        ["operador > ", cond([{ ...SIM, op: ">" }]), "eh_repeticao"],
+        ["operador entre", cond([{ ...SIM, op: "entre", valor2: 2 }]), "eh_repeticao"],
+        ["composto: valor em texto", bloco([{ ...SIM, valor: "nao" }]), "eh_repeticao"],
+        ["campo fora do catálogo (grafia)", cond([{ campo: "e_repeticao", op: "=", valor: true }]), "fora do catálogo"],
+        ["campo fora do catálogo (outro)", cond([{ campo: "eh_novo", op: "=", valor: true }]), "fora do catálogo"],
+      ];
+      for (const [nome, regra, trecho] of ruins) {
+        const { erro } = await salvar(c, { direcionamento_regras: [regra] }, base(antes));
+        expect(erro?.code, nome).toBe("P0001");
+        expect(erro?.message, nome).toContain("Regras de direcionamento inválidas");
+        expect(erro?.message, nome).toContain(trecho);
+      }
+      expect(await linha(c)).toEqual(antes);
+      const ok = await salvar(
+        c,
+        {
+          direcionamento_regras: [
+            cond([SIM]),
+            cond([NAO]),
+            cond([SIM, { campo: "categoria", op: "=", valor: "Vestido", conect: "E" }, { ...NAO, conect: "OU" }]),
+            bloco([SIM, { campo: "faixa_preco", op: "<", valor: 100, conect: "OU" }]),
+            { tipo: "condicao", lojas: [b], params: NAO }, // forma plana
           ],
         },
         base(antes),

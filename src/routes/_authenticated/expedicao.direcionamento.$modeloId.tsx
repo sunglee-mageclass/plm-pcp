@@ -106,7 +106,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     queryKey: ["dir-modelo", modeloId],
     retry: 1,
     queryFn: async () => {
-      const { data, error } = await (supabase.from("modelos") as any).select("id, ref, nome, colecao, colecoes(nome), subcolecao, semana, origem, tamanho_tipo, preco_venda, linha:linha_id(nome), categorias_produto:categoria_principal_id(nome), fotos_modelo, desenho_tecnico_url, croqui_url, mes:mes_id(mes), ano:ano_id(ano)").eq("id", modeloId).single();
+      const { data, error } = await (supabase.from("modelos") as any).select("id, ref, nome, colecao, colecoes(nome), subcolecao, semana, origem, tamanho_tipo, preco_venda, versao, linha:linha_id(nome), categorias_produto:categoria_principal_id(nome), fotos_modelo, desenho_tecnico_url, croqui_url, mes:mes_id(mes), ano:ano_id(ano)").eq("id", modeloId).single();
       if (error) throw error;
       return comRotuloColecao(data); // [modularidade R11] `colecao` = rótulo
     },
@@ -412,6 +412,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           linha: (modelo as any)?.linha?.nome,
           colecao: (modelo as any)?.colecao,
           preco: (modelo as any)?.preco_venda,
+          versao: (modelo as any)?.versao,
         },
       }),
     [cadGrades, lojas, tamanhos, tipoTam, ordemTamanhos, labelByNumero, regrasCfg, modelo],

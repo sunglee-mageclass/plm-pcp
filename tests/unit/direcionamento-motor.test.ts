@@ -14,6 +14,7 @@ import {
   distribuir,
   distribuirComDetalhes,
   escolherPecas,
+  normalizarCondicao,
   normalizarRegra,
   normalizarRegras,
   type EntradaDistribuir,
@@ -1807,18 +1808,95 @@ describe("distribuir — entrada e bordas", () => {
   });
 });
 
+// ─── condição "é repetição?" (eh_repeticao, decisão do dono 08/dez) ─────────────────────────────────────────────────────
+describe("condição eh_repeticao (produto repetido vs novo)", () => {
+  const G = [9, 10, 21, 22, 9, 10];
+  const moema = { tipo: "proporcao", lojas: [ID.MOEMA], params: { qtd: 1 } };
+  const cond = (condicoes: unknown[]) => ({ tipo: "condicao", lojas: [ID.MOEMA], params: { condicoes } });
+  const moemaTem = (regras: unknown[], produto: Record<string, unknown> = {}) =>
+    total(porLoja(rodar(regras, { 1: G }, { produto }), 1).MOEMA) > 0;
+  const SIM = { campo: "eh_repeticao", op: "=", valor: true };
+  const NAO = { campo: "eh_repeticao", op: "=", valor: false };
+
+  it("regra só para REPETIÇÃO: vale com eh_repeticao=true e não vale com false", () => {
+    expect(moemaTem([moema, cond([SIM])], { eh_repeticao: true })).toBe(true);
+    expect(moemaTem([moema, cond([SIM])], { eh_repeticao: false })).toBe(false);
+  });
+
+  it("regra só para NOVO: vale com eh_repeticao=false e não vale com true", () => {
+    expect(moemaTem([moema, cond([NAO])], { eh_repeticao: false })).toBe(true);
+    expect(moemaTem([moema, cond([NAO])], { eh_repeticao: true })).toBe(false);
+  });
+
+  it("dado ausente (produto sem eh_repeticao): a condição não vale, nem a de sim nem a de não", () => {
+    expect(moemaTem([moema, cond([SIM])], {})).toBe(false);
+    expect(moemaTem([moema, cond([NAO])], {})).toBe(false);
+  });
+
+  it("combina com E / OU (esquerda → direita) e com os outros campos", () => {
+    const rep = { eh_repeticao: true, categoria: "Vestido" };
+    const novo = { eh_repeticao: false, categoria: "Vestido" };
+    const cat = { campo: "categoria", op: "=", valor: "vestido" };
+    // repetição E vestido
+    expect(moemaTem([moema, cond([SIM, { ...cat, conect: "E" }])], rep)).toBe(true);
+    expect(moemaTem([moema, cond([SIM, { ...cat, conect: "E" }])], novo)).toBe(false);
+    // repetição OU saia: só vale se for repetição (a categoria não é saia)
+    const saia = { campo: "categoria", op: "=", valor: "saia", conect: "OU" };
+    expect(moemaTem([moema, cond([SIM, saia])], rep)).toBe(true);
+    expect(moemaTem([moema, cond([SIM, saia])], novo)).toBe(false);
+    // novo OU repetição = vale sempre que o dado existe
+    expect(moemaTem([moema, cond([NAO, { ...SIM, conect: "OU" }])], rep)).toBe(true);
+    expect(moemaTem([moema, cond([NAO, { ...SIM, conect: "OU" }])], novo)).toBe(true);
+  });
+
+  it("duas regras específicas (repetição × novo) distribuem DIFERENTE e a soma continua = real", () => {
+    const regras = [
+      { tipo: "proporcao", lojas: [ID.MOEMA], params: { qtd: 1 } },
+      cond([SIM]), // repetição: Moema recebe
+      { tipo: "proporcao", lojas: [ID.DIAMOND], params: { qtd: 1 } },
+      { tipo: "condicao", lojas: [ID.DIAMOND], params: { condicoes: [NAO] } }, // novo: Diamond recebe
+    ];
+    const rep = rodar(regras, { 1: G }, { produto: { eh_repeticao: true } });
+    const nov = rodar(regras, { 1: G }, { produto: { eh_repeticao: false } });
+    expect(total(porLoja(rep, 1).MOEMA)).toBeGreaterThan(0);
+    expect(total(porLoja(rep, 1).DIAMOND)).toBe(0);
+    expect(total(porLoja(nov, 1).MOEMA)).toBe(0);
+    expect(total(porLoja(nov, 1).DIAMOND)).toBeGreaterThan(0);
+    exigirSomaIgualReal(rep, { 1: G });
+    exigirSomaIgualReal(nov, { 1: G });
+  });
+
+  it("normalização: só boolean e só `=` valem (fail-closed derruba a regra); campo no catálogo", () => {
+    expect(CAMPOS_CONDICAO).toContain("eh_repeticao");
+    expect(normalizarCondicao(SIM)).toEqual({ campo: "eh_repeticao", op: "=", valor: true });
+    expect(normalizarCondicao(NAO)).toEqual({ campo: "eh_repeticao", op: "=", valor: false });
+    expect(normalizarCondicao({ ...SIM, conect: "OU" })).toEqual({ ...SIM, conect: "OU" });
+    expect(normalizarCondicao({ campo: "eh_repeticao", op: "=", valor: "sim" })).toBeNull();
+    expect(normalizarCondicao({ campo: "eh_repeticao", op: "=", valor: 1 })).toBeNull();
+    expect(normalizarCondicao({ campo: "eh_repeticao", op: "=" })).toBeNull();
+    expect(normalizarCondicao({ campo: "eh_repeticao", op: ">", valor: true })).toBeNull();
+    expect(normalizarCondicao({ campo: "eh_repeticao", op: "entre", valor: true, valor2: 3 })).toBeNull();
+    // regra com condição inválida é descartada; a válida sobrevive
+    expect(normalizarRegras([cond([{ ...SIM, valor: "sim" }]), cond([SIM])])).toHaveLength(1);
+    // e boolean não vaza para os outros campos
+    expect(normalizarCondicao({ campo: "total", op: ">", valor: true })).toBeNull();
+    expect(normalizarCondicao({ campo: "categoria", op: "=", valor: true })).toBeNull();
+  });
+});
+
 // ─── contrato com a T1 (validação SQL) ─────────────────────────────────────────────────────────────────────────────────
 describe("contrato com a validação SQL da T1", () => {
   // O catálogo VIVO de tipos mora em `_dir_regras_motivo`, redefinida pela migration MAIS NOVA que a toca (T7: 17 tipos); campos/operadores
   // moram em `_dir_conds_motivo` (só na T1). `arrayDe` procura na mais nova primeiro e cai para a T1 — nunca um array fixo no teste.
   const MIGRATIONS = [
+    "20261224130000_direcionamento_cond_eh_repeticao.sql", // campos de condição (eh_repeticao): redefine _dir_conds_motivo
     "20261224120000_direcionamento_regras_percent_lojas.sql",
     "20261224100000_direcionamento_regras.sql",
   ];
   const sqls = MIGRATIONS.map((f) =>
     readFileSync(resolve(__dirname, "../../supabase/migrations", f), "utf8"),
   );
-  const sql = sqls[1];
+  const sql = sqls[2]; // T1 (conectores E/OU)
   const arrayDe = (nome: string): string[] => {
     for (const s of sqls) {
       const m = s.match(

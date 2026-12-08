@@ -65,6 +65,7 @@ function dados(over: Partial<DadosDetalhe> = {}): DadosDetalhe {
       linha: "Casual",
       colecao: "Verão",
       preco: 199.9,
+      versao: 1,
     },
     ...over,
   };
@@ -118,6 +119,7 @@ describe("montarEntradaMotor — o que a tela já tem vira a entrada do motor", 
       linha: "Casual",
       colecao: "Verão",
       tipo_produto: "interno",
+      eh_repeticao: false, // dados() não passa `versao` no modelo → ver teste próprio abaixo; aqui versao=1
       preco: 199.9,
     });
     const vazio = montarEntradaMotor(
@@ -131,8 +133,37 @@ describe("montarEntradaMotor — o que a tela já tem vira a entrada do motor", 
       linha: undefined,
       colecao: undefined,
       tipo_produto: "interno", // origem ausente = interno (mesma regra do resto do sistema)
+      eh_repeticao: undefined, // versão desconhecida: a condição não vale (nunca chuta)
       preco: undefined,
     });
+  });
+
+  it("eh_repeticao: é REPETIÇÃO quando modelos.versao > 1 (mesma coluna da 'Versão' do Exportar); v1 / sem versão não", () => {
+    const rep = (versao: number | null | undefined) =>
+      montarEntradaMotor(dados({ modelo: { origem: "interno", versao } })).produto?.eh_repeticao;
+    expect(rep(1)).toBe(false);
+    expect(rep(2)).toBe(true);
+    expect(rep(5)).toBe(true);
+    expect(rep(0)).toBe(false);
+    expect(rep(null)).toBeUndefined();
+    expect(rep(undefined)).toBeUndefined();
+    expect(rep(Number.NaN)).toBeUndefined();
+  });
+
+  it("eh_repeticao ponta a ponta: a MESMA regra distribui diferente para versão 1 e versão 2", () => {
+    const regras = [
+      { tipo: "proporcao", lojas: [ID.MOEMA], params: { qtd: 1 } },
+      { tipo: "condicao", lojas: [ID.MOEMA], params: { condicoes: [{ campo: "eh_repeticao", op: "=", valor: true }] } },
+    ];
+    const moema = (versao: number) => {
+      const r = planoPeloMotor(dados({ regras, modelo: { origem: "interno", versao } }));
+      let t = 0;
+      for (const c of r.plano?.celulas ?? [])
+        if (c.loja_id === ID.MOEMA) for (const q of Object.values(c.grades)) t += q;
+      return t;
+    };
+    expect(moema(1)).toBe(0);
+    expect(moema(2)).toBeGreaterThan(0);
   });
 
   it("leitura: jsonb cru é normalizado (null/ausente → padrão da marca)", () => {
@@ -623,6 +654,13 @@ describe("fiação da tela (asserção de fonte)", () => {
     expect(tela).toContain("linhasSalvas: (existing as any[]).length");
     // a guarda antiga inline saiu (uma só fonte da regra)
     expect(tela).not.toContain('(cad as any)?.direcionamento_status !== "separado" && !readOnly');
+  });
+
+  it("eh_repeticao: a tela lê modelos.versao no select do modelo e repassa ao helper puro (que deriva versao > 1)", () => {
+    const sel = tela.match(/from\("modelos"\) as any\)\.select\("([^"]*)"\)\.eq\("id", modeloId\)/);
+    expect(sel, "select do modelo não achado").not.toBeNull();
+    expect(sel![1].split(",").map((c) => c.trim())).toContain("versao");
+    expect(tela).toContain("versao: (modelo as any)?.versao,");
   });
 
   it("travado (confirmado, fora de 'Editar') não mostra plano nem anotações de plano", () => {

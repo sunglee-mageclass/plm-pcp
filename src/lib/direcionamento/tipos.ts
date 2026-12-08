@@ -42,7 +42,8 @@
 //   blocos     { quantidade: {tipo: <um de quantidade>, ...params}, limites: [{tipo: <um de limite>, ...params}],
 //                condicoes: [Condicao] }   (params inline no objeto; `params` aninhado também é aceito)
 //   Condicao   { campo, op, valor, valor2?, tamanho?, margem?, conect? }
-//              valor/valor2/tamanho/margem numéricos ≥ 0; valor de campo textual = string.
+//              valor/valor2/tamanho/margem numéricos ≥ 0; valor de campo textual = string; valor de campo BOOLEANO
+//              (`eh_repeticao`) = true|false com op '=' (qualquer outro valor/operador derruba a regra; o SQL recusa igual).
 //
 // Nenhum valor legítimo precisa passar de 100 numa chave percentual (`percent`, em `percent` e dentro de `pesos` de `percent_lojas`).
 //
@@ -84,6 +85,7 @@ export const CAMPOS_CONDICAO = [
   "colecao",
   "tipo_produto",
   "faixa_preco",
+  "eh_repeticao",
 ] as const;
 export const OPERADORES = [">", ">=", "<", "<=", "=", "entre"] as const;
 export const CONECTORES = ["E", "OU"] as const;
@@ -106,10 +108,14 @@ export const CAMPOS_TEXTO: readonly CampoCondicao[] = [
   "tipo_produto",
 ];
 
+/** Campos de condição cujo valor é BOOLEANO (sim/não): só `=` com `true`/`false`. `eh_repeticao` = o produto é repetição
+ *  (versão > 1 — `modelos.versao`, a mesma coluna "Versão" do Exportar). Decisão do dono 08/dez. */
+export const CAMPOS_BOOLEANO: readonly CampoCondicao[] = ["eh_repeticao"];
+
 export type Condicao = {
   campo: CampoCondicao;
   op: Operador;
-  valor: number | string;
+  valor: number | string | boolean;
   valor2?: number;
   /** posição 0-based em `tamanhos` (campo `peca_tamanho`). */
   tamanho?: number;
@@ -205,16 +211,21 @@ export function normalizarCondicao(raw: unknown): Condicao | null {
     conect = raw.conect;
   }
   const texto = CAMPOS_TEXTO.includes(raw.campo);
-  const valor = texto
-    ? typeof raw.valor === "number"
-      ? String(raw.valor)
-      : txt(raw.valor)
-    : num(raw.valor);
+  const booleano = CAMPOS_BOOLEANO.includes(raw.campo);
+  // Campo booleano (eh_repeticao): só `=` com true/false — texto "sim", número ou ausente derruba a regra (fail-closed, igual ao SQL).
+  if (booleano && (raw.op !== "=" || typeof raw.valor !== "boolean")) return null;
+  const valor = booleano
+    ? (raw.valor as boolean)
+    : texto
+      ? typeof raw.valor === "number"
+        ? String(raw.valor)
+        : txt(raw.valor)
+      : num(raw.valor);
   if (valor === undefined) return null;
   const c: Condicao = { campo: raw.campo, op: raw.op, valor };
   if (raw.op === "entre") {
     const v2 = num(raw.valor2);
-    if (v2 === undefined || texto) return null;
+    if (v2 === undefined || texto || booleano) return null;
     c.valor2 = v2;
   }
   if (raw.campo === "peca_tamanho") {

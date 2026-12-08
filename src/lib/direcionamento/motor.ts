@@ -41,6 +41,7 @@ import type {
 import { splitMaiorResto } from "@/lib/produto-acabado";
 import { lerProporcaoVetor, type ResultadoLeitura } from "./leitura-proporcao";
 import {
+  CAMPOS_BOOLEANO,
   CAMPOS_TEXTO,
   ehTipoAjuste,
   ehTipoLimite,
@@ -62,6 +63,8 @@ export type ProdutoContexto = {
   linha?: string;
   colecao?: string;
   tipo_produto?: string;
+  /** o produto é REPETIÇÃO (versão > 1). Ausente = versão desconhecida: a condição `eh_repeticao` não vale (nem sim nem não). */
+  eh_repeticao?: boolean;
   preco?: number;
 };
 
@@ -300,6 +303,11 @@ function cmpNum(x: number, c: Condicao): boolean {
 }
 
 function avaliarCondicao(c: Condicao, ctx: CtxVariante, est: Estado): boolean {
+  if (CAMPOS_BOOLEANO.includes(c.campo)) {
+    const atual = ctx.produto.eh_repeticao;
+    if (typeof atual !== "boolean" || c.op !== "=" || typeof c.valor !== "boolean") return false;
+    return atual === c.valor;
+  }
   if (CAMPOS_TEXTO.includes(c.campo)) {
     const atual = ctx.produto[c.campo as "categoria" | "linha" | "colecao" | "tipo_produto"];
     if (atual === undefined || atual === null || c.op !== "=") return false;
