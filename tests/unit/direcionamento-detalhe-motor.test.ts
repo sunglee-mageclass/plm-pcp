@@ -36,7 +36,6 @@ const tela = readFileSync(
   ROOT + "src/routes/_authenticated/expedicao.direcionamento.$modeloId.tsx",
   "utf8",
 );
-const card = readFileSync(ROOT + "src/components/direcionamento/PlanoDoModeloCard.tsx", "utf8");
 const conta = (s: string) => tela.split(s).length - 1;
 
 const LOJAS = [
@@ -668,10 +667,10 @@ describe("fiação da tela (asserção de fonte)", () => {
   });
 
   it("rótulo do botão acompanha a fonte: 'Recalcular pelas regras' (motor) | 'Preencher com o plano' (Plan. Tecido, sem regras)", () => {
-    expect(card).toContain("Recalcular pelas regras");
-    expect(card).toContain("Preencher com o plano");
-    expect(card).toContain('fonte === "regras"');
-    expect(tela).toContain("fonte={fontePlano}");
+    // o botão agora vive na barra de ação ACIMA dos cards de cor (o bloco "Plano de distribuição do modelo" foi removido)
+    expect(tela).toContain('{fontePlano === "regras" ? "Recalcular pelas regras" : "Preencher com o plano"}');
+    expect(tela).not.toContain("PlanoDoModeloCard");
+    expect(tela).toContain("onClick={() => (temNumero ? setConfirmarPreencher(true) : preencherAgora())}");
     expect(tela).toContain(
       'fontePlano === "regras" ? "Recalcular pelas regras?" : "Preencher com o plano?"',
     );

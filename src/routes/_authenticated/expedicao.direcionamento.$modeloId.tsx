@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Compass, Save, CheckCircle2, RotateCcw, Pencil, Printer, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Compass, Save, CheckCircle2, RotateCcw, Pencil, Printer, AlertTriangle, Wand2 } from "lucide-react";
 import { printWithImages } from "@/lib/print";
 import { RomaneioDirecionamento } from "@/components/producao/RomaneioDirecionamento";
 import { toast } from "sonner";
@@ -40,9 +40,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
-import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
+import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, TEXTO_MOTIVO_SEM_PLANO, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
 import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
-import { PlanoDoModeloCard } from "@/components/direcionamento/PlanoDoModeloCard";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
 
@@ -958,18 +957,6 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           </div>
         </Card>
       )}
-      {hydrated && regrasOk && (usaMotor || !!planoResp) && !travadoPelaConfirmacao && (
-        <PlanoDoModeloCard
-          plano={plano}
-          motivo={planoMotivo}
-          fonte={fontePlano}
-          tamanhos={tamanhosDoPlano(plano?.tamanhos ?? tamanhos, tamanhos, plano)}
-          rotuloTam={rotuloTam}
-          rotuloVariante={(vn) => labelByNumero[vn] ?? `Variante ${vn}`}
-          podePreencher={editavel && variantes.length > 0}
-          onPreencher={() => (temNumero ? setConfirmarPreencher(true) : preencherAgora())}
-        />
-      )}
       {preench.aplicado && plano && variantes.length > 0 && (() => {
         const realTotal = variantes.reduce((s, v) => s + tamanhos.reduce((a, t) => a + (Number(v.real?.[t]) || 0), 0), 0);
         const planoTotal = variantes.reduce((s, v) => s + totalPlanoVariante(plano, v.variante_numero, lojasEditaveisDe(v.variante_numero)).total, 0);
@@ -999,6 +986,35 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
 
       {variantes.length === 0 && cad?.id && hydrated && (
         <Card className="p-8 text-center text-sm text-muted-foreground">Nenhuma variante com grade real definida no CAD.</Card>
+      )}
+
+      {/* Barra de ação acima dos cards de cor (rework do Direcionamento): o botão que vivia no antigo bloco "Plano de distribuição do modelo".
+          Só mexe no RASCUNHO (R22); o AlertDialog de confirmação (confirmarPreencher) segue abaixo. */}
+      {hydrated && regrasOk && (usaMotor || !!planoResp) && !travadoPelaConfirmacao && (
+        <div className="space-y-2">
+          {plano ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => (temNumero ? setConfirmarPreencher(true) : preencherAgora())}
+                  disabled={!(editavel && variantes.length > 0)}
+                  title={fontePlano === "regras" ? "Refaz o cálculo pelas regras da loja: preenche onde bate com a Grade Real" : "Reaplica a regra: preenche onde bate com a Grade Real"}>
+                  <Wand2 className="mr-1 h-4 w-4" />{fontePlano === "regras" ? "Recalcular pelas regras" : "Preencher com o plano"}
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  {fontePlano === "regras" ? "calculado pelas regras de distribuição da loja" : "do Plan. Tecido › Distribuir por loja"}
+                </span>
+              </div>
+              {plano.sem_correspondencia.length > 0 && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  Cor do plano sem variante neste modelo (ex.: cor planejada) — fica fora do preenchimento:{" "}
+                  {plano.sem_correspondencia.map((s) => `${[s.cor_nome, s.apelido_nome].filter(Boolean).join(" · ") || "—"} (${s.total})`).join(", ")}.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">Sem plano — {TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}.</p>
+          )}
+        </div>
       )}
 
       {variantes.map((v) => {
