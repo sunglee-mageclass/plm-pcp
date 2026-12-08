@@ -370,7 +370,8 @@ function ajustesDoGrupo(g: Grupo, acessorio: boolean): Ajustes {
   return aj;
 }
 
-const chaveTamanho = (t: string): string => t.trim().toLowerCase();
+/** Chave CANÔNICA de um nome de tamanho (trim + caixa baixa) — a mesma régua do `percent_lojas` detalhado; a UI de regras a reusa (sem duplicar). */
+export const chaveTamanho = (t: string): string => t.trim().toLowerCase();
 
 /**
  * `percent_lojas`: reparte `disp[i]` de cada tamanho entre as lojas de `alvo` (ATIVAS, na ordem de prioridade) pelos pesos da regra, com o

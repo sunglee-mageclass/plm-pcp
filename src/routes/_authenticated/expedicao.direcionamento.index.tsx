@@ -2,13 +2,14 @@ import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Compass, Search } from "lucide-react";
+import { Compass, Search, SlidersHorizontal } from "lucide-react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { DirecionamentoDetail } from "@/routes/_authenticated/expedicao.direcionamento.$modeloId";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
 import { cqLiberado } from "@/lib/cq-status";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
@@ -21,6 +22,7 @@ import { textoDesmarcarDirecionamento } from "@/lib/confirmacoes-textos";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { DirecionamentoLista } from "@/components/direcionamento/DirecionamentoLista";
 import { DirecionamentoLupa } from "@/components/direcionamento/DirecionamentoLupa";
+import { RegrasDrawer } from "@/components/direcionamento/RegrasDrawer";
 import { aplicarFiltrosDir, filtrarProdutos, type DirProduto } from "@/lib/direcionamento-indice";
 
 export const Route = createFileRoute("/_authenticated/expedicao/direcionamento/")({
@@ -38,6 +40,8 @@ function DirListPage() {
   const [q, setQ] = useState("");
   // Reforma do Direcionamento: duas visões da MESMA lista — Buscar (lupa, porta de entrada) | Lista (visão de conjunto).
   const [aba, setAba] = useState<"buscar" | "lista">("buscar");
+  // Drawer de configuração das regras de distribuição (config global da loja; admin edita, leitor só vê).
+  const [regrasAberto, setRegrasAberto] = useState(false);
   const readOnly = useReadOnly();
   const qc = useQueryClient();
   const [fColecao, setFColecao] = useFilterState("direcionamento", "Coleção", []);
@@ -149,6 +153,9 @@ function DirListPage() {
               <Input className="pl-9" placeholder={`${fl("ref")} ou nome…`} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           )}
+          <Button variant="outline" onClick={() => setRegrasAberto(true)} data-testid="dir-abrir-regras">
+            <SlidersHorizontal /> Regras de distribuição
+          </Button>
           <FilterButton
             screen="direcionamento"
             filters={[
@@ -198,6 +205,8 @@ function DirListPage() {
       </Tabs>
 
       {dialogConfirmacao}
+
+      <RegrasDrawer open={regrasAberto} onOpenChange={setRegrasAberto} />
 
       <Sheet open={!!sheetId} onOpenChange={(o) => { if (!o) requestClose(); }}>
         <SheetContent size="editor" className="flex flex-col p-0 max-md:[&>button]:hidden">
