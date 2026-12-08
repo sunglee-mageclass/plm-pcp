@@ -76,7 +76,7 @@ async function converterPdfEmJpgSemLimite(pdf: Blob | File): Promise<File | null
       if (!canvas.getContext("2d")) return null;
 
       // JPEG não tem alpha: fundo branco evita página "preta" em PDF transparente.
-      await pagina.render({ canvas, viewport, background: "#ffffff" }).promise;
+      await pagina.render({ canvas, viewport, background: "white" }).promise;
 
       const blob: Blob | null = await new Promise((resolve) => {
         if (typeof canvas.toBlob !== "function") {

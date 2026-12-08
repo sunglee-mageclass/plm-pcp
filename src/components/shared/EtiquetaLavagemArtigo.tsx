@@ -47,13 +47,14 @@ function PdfThumbPreview({ url, dim, iconSm }: { url?: string; dim: string; icon
 
 const urlCache = new Map<string, { url: string; exp: number }>();
 
-/** Assina `paths`; `pronto` = todas as tentativas de assinatura terminaram (com ou sem URL). */
+/** Assina `paths`; `pronto` = as tentativas de assinatura DESTE conjunto de paths terminaram (com ou sem URL). */
 function useSignedUrlsEstado(paths: string[]) {
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const [pronto, setPronto] = useState(false);
+  // `pronto` amarrado à CHAVE dos paths: mudou o conjunto -> volta a false até a assinatura nova terminar.
+  const [chaveConcluida, setChaveConcluida] = useState<string | null>(null);
+  const chave = paths.join("|");
   useEffect(() => {
     let alive = true;
-    setPronto(false);
     const now = Date.now();
     const missing: string[] = [];
     const next: Record<string, string> = {};
@@ -64,7 +65,7 @@ function useSignedUrlsEstado(paths: string[]) {
     });
     setUrls(next);
     if (missing.length === 0) {
-      setPronto(true);
+      setChaveConcluida(chave);
       return;
     }
     (async () => {
@@ -81,13 +82,13 @@ function useSignedUrlsEstado(paths: string[]) {
         }
       });
       setUrls(merged);
-      setPronto(true);
+      setChaveConcluida(chave);
     })();
     return () => {
       alive = false;
     };
-  }, [paths.join("|")]);
-  return { urls, pronto };
+  }, [chave]);
+  return { urls, pronto: chaveConcluida === chave };
 }
 
 function useSignedUrls(paths: string[]) {
