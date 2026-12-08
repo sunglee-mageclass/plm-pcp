@@ -28,6 +28,7 @@ export function RomaneioDirecionamento({
   confirmado,
   dataStr,
   labelByNumero,
+  proporcaoPorVariante,
 }: {
   modelo: any;
   tamanhos: string[];
@@ -36,6 +37,8 @@ export function RomaneioDirecionamento({
   confirmado: boolean;
   dataStr: string;
   labelByNumero?: Record<number, string>;
+  /** proporção lida por cor (`variante_numero` → "1-1-2-2-1-1"); ausente/"—" = não mostra. */
+  proporcaoPorVariante?: Record<number, string>;
 }) {
   const num = (o: Record<string, number> | undefined, t: string) => Number(o?.[t] ?? 0);
   const sum = (o: Record<string, number>) => tamanhos.reduce((s, t) => s + (o[t] ?? 0), 0);
@@ -115,7 +118,11 @@ export function RomaneioDirecionamento({
 
           {variantes.map((v) => (
             <div key={v.variante_numero} className="print-section" style={{ marginBottom: 14 }}>
-              <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 4 }}>{labelByNumero?.[v.variante_numero] ?? `Variante ${v.variante_numero}`}</div>
+              <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 4 }}>{labelByNumero?.[v.variante_numero] ?? `Variante ${v.variante_numero}`}
+                {proporcaoPorVariante?.[v.variante_numero] && proporcaoPorVariante[v.variante_numero] !== "—" && (
+                  <span style={{ fontWeight: 400 }}> — proporção {proporcaoPorVariante[v.variante_numero]}</span>
+                )}
+              </div>
               {tabela(linhasVariante(v))}
             </div>
           ))}

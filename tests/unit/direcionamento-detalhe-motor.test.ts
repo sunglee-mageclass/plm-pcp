@@ -224,6 +224,14 @@ describe("acessório (grade UN): a tela passa ehAcessorio certo", () => {
 });
 
 describe("planoPeloMotor — a nova fonte do plano", () => {
+  it("devolve as LEITURAS da proporção por variante (fonte da proporção exibida por cor na tela e no romaneio)", () => {
+    const { plano, leituras } = planoPeloMotor(dados());
+    expect(plano).not.toBeNull();
+    expect(Object.keys(leituras)).toEqual(["1"]);
+    expect(leituras[1].proporcao.length).toBeGreaterThan(0);
+    expect(leituras[1].proporcao.some((p) => p > 0)).toBe(true);
+  });
+
   it("interno: Σ por tamanho = grade real e cada loja ATIVA tem célula; a inativa não recebe nada", () => {
     const { plano, motivo } = planoPeloMotor(dados());
     expect(motivo).toBeNull();
@@ -270,8 +278,8 @@ describe("planoPeloMotor — a nova fonte do plano", () => {
   });
 
   it("sem regras ATIVAS não há plano (nada de despejar tudo na loja default): motivo 'sem_regras'", () => {
-    expect(planoPeloMotor(dados({ regras: [] }))).toEqual({ plano: null, motivo: "sem_regras" });
-    expect(planoPeloMotor(dados({ regras: null }))).toEqual({ plano: null, motivo: "sem_regras" });
+    expect(planoPeloMotor(dados({ regras: [] }))).toEqual({ plano: null, motivo: "sem_regras", leituras: {} });
+    expect(planoPeloMotor(dados({ regras: null }))).toEqual({ plano: null, motivo: "sem_regras", leituras: {} });
     expect(
       planoPeloMotor(
         dados({
@@ -288,10 +296,12 @@ describe("planoPeloMotor — a nova fonte do plano", () => {
     expect(planoPeloMotor(dados({ cadGrades: [] }))).toEqual({
       plano: null,
       motivo: "sem_grade_real",
+      leituras: {},
     });
     expect(planoPeloMotor(dados({ lojas: LOJAS.map((l) => ({ ...l, ativo: false })) }))).toEqual({
       plano: null,
       motivo: "sem_lojas",
+      leituras: {},
     });
   });
 
@@ -382,10 +392,12 @@ describe("I2/S2/S3 — o motor é POSICIONAL: sem a ORDEM configurada (`tenant_c
     expect(planoPeloMotor(dados({ ordemConfigurada: null }))).toEqual({
       plano: null,
       motivo: "sem_tamanhos",
+      leituras: {},
     });
     expect(planoPeloMotor(dados({ ordemConfigurada: [] }))).toEqual({
       plano: null,
       motivo: "sem_tamanhos",
+      leituras: {},
     });
   });
   it("com a ordem configurada cobrindo a grade o plano sai normalmente", () => {
@@ -400,7 +412,7 @@ describe("I2/S2/S3 — o motor é POSICIONAL: sem a ORDEM configurada (`tenant_c
         cadGrades: [{ variante_numero: 1, grades_reais: grade }],
       }),
     );
-    expect(r).toEqual({ plano: null, motivo: "sem_tamanhos" });
+    expect(r).toEqual({ plano: null, motivo: "sem_tamanhos", leituras: {} });
     // a MESMA grade com a ordem correta distribui
     expect(
       planoPeloMotor(dados({ cadGrades: [{ variante_numero: 1, grades_reais: grade }] })).plano,
@@ -492,7 +504,7 @@ describe("fonte ÚNICA da ordem dos tamanhos (fecha o parser differential config
         cadGrades: grade,
       }),
     );
-    expect(r).toEqual({ plano: null, motivo: "sem_tamanhos" });
+    expect(r).toEqual({ plano: null, motivo: "sem_tamanhos", leituras: {} });
   });
 
   it("`tamanhos` tem de ser PROJEÇÃO EM ORDEM da ordem configurada: fora de ordem / duplicado / apensado → recusa", () => {

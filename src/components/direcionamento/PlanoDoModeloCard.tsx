@@ -11,7 +11,7 @@ import { TEXTO_MOTIVO_SEM_PLANO, celulaPlano, totalPlanoVariante, type MotivoSem
 const CEL = "border px-2 py-1 text-center";
 const COL1 = "sticky left-0 z-10 border px-2 py-1 text-left";
 
-export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, rotuloTam, rotuloVariante, podePreencher, onPreencher }: {
+export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, rotuloTam, rotuloVariante, proporcaoPorVariante, podePreencher, onPreencher }: {
   plano: PlanoModelo | null;
   motivo: MotivoSemPlano | null;
   /** de onde vem o plano: regras da loja (motor) ou Plan. Tecido › Distribuir por loja (sem regras). */
@@ -19,6 +19,8 @@ export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, r
   tamanhos: string[];
   rotuloTam: (t: string) => string;
   rotuloVariante: (vnum: number) => string;
+  /** proporção lida por cor (`variante_numero` → "1-1-2-2-1-1"); ausente = "—". Só exibição. */
+  proporcaoPorVariante?: Record<number, string>;
   podePreencher: boolean;
   onPreencher: () => void;
 }) {
@@ -67,7 +69,10 @@ export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, r
                         const qs = tamanhos.map((t) => celulaPlano(plano, l.loja_id, vn, t) ?? 0);
                         return (
                           <tr key={vn}>
-                            <td className={`${COL1} !bg-card pl-4`}>{rotuloVariante(vn)}</td>
+                            <td className={`${COL1} !bg-card pl-4`}>
+                              {rotuloVariante(vn)}
+                              <span className="ml-2 text-xs font-normal text-muted-foreground">prop. {proporcaoPorVariante?.[vn] ?? "—"}</span>
+                            </td>
                             {qs.map((q, i) => <td key={tamanhos[i]} className={`${CEL} text-muted-foreground`}>{tem ? q : "—"}</td>)}
                             <td className={CEL}>{tem ? qs.reduce((s, q) => s + q, 0) : "—"}</td>
                           </tr>

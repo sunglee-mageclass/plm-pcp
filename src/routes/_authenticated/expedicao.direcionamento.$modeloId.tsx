@@ -43,6 +43,7 @@ import { tipoDoProduto } from "@/lib/distribuicao-produto";
 import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
 import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 import { PlanoDoModeloCard } from "@/components/direcionamento/PlanoDoModeloCard";
+import { rotuloProporcao } from "@/lib/direcionamento/proporcao-rotulo";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
 
@@ -425,6 +426,15 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     planoRpc: planoResp?.plano ?? null,
     motivoRpc: planoResp?.motivo_sem_plano ?? null,
   });
+
+  // Proporção LIDA por cor (ex.: "1-1-2-2-1-1") — SÓ EXIBIÇÃO (card do plano + romaneio impresso). Só o MOTOR (fonte "regras")
+  // calcula leitura; a fonte "plano_tecido" não tem → mapa vazio (tudo "—"). Não entra em Salvar/Confirmar (invariante #10).
+  const proporcaoPorVariante = useMemo<Record<number, string>>(() => {
+    if (fontePlano !== "regras") return {};
+    const out: Record<number, string> = {};
+    for (const [vn, r] of Object.entries(planoDoMotor.leituras)) out[Number(vn)] = rotuloProporcao(r);
+    return out;
+  }, [fontePlano, planoDoMotor]);
 
   // Loja EDITÁVEL numa variante (ativa, ou inativa com par histórico) — usada pela regra do preenchimento
   // E pelos totais do plano exibidos na tela (M2, T7 fix2): o "plano N" da Grade Real Total, o total do
@@ -966,6 +976,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           tamanhos={tamanhosDoPlano(plano?.tamanhos ?? tamanhos, tamanhos, plano)}
           rotuloTam={rotuloTam}
           rotuloVariante={(vn) => labelByNumero[vn] ?? `Variante ${vn}`}
+          proporcaoPorVariante={proporcaoPorVariante}
           podePreencher={editavel && variantes.length > 0}
           onPreencher={() => (temNumero ? setConfirmarPreencher(true) : preencherAgora())}
         />
@@ -1183,6 +1194,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           (confirmado && (cad as any)?.direcionamento_confirmado_at) || Date.now(),
         ).toLocaleDateString("pt-BR")}
         labelByNumero={labelByNumero}
+        proporcaoPorVariante={proporcaoPorVariante}
       />
 
       {/* Full-page: guarda o "sair sem salvar" (bloqueia navegação de rota). No modal
