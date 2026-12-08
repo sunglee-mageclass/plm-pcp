@@ -1,5 +1,5 @@
--- Inverso de supabase/migrations/20261223100000_dist_pa_pi.sql — GERADO por .superpowers/sdd/2026-12-07-distribuir-por-loja-pa-pi/mig/gerar-dist.mjs (os textos de
--- ANTES, lidos da cópia — nunca editar à mão). O que faz:
+-- Inverso de supabase/migrations/20261223100000_dist_pa_pi.sql — GERADO por .superpowers/sdd/2026-12-08-pdf-imagem-imprimivel/dist-pa-pi-regerar/gerar.mjs (os textos de
+-- ANTES = texto VIVO de producao md5 6ee83966 / 4cd3774d, com fechamento/tecav; nunca editar à mão). O que faz:
 --   1. guarda: md5 dos 2 _core ∈ (depois, antes); LIFO: rode ANTES dos inversos de frentes posteriores que fixem o md5
 --      destes 2 _core.
 --   2. devolve os 2 textos de antes (CREATE OR REPLACE; ACL mantida). As 2 COLUNAS (distribuicao) e os CHECKs FICAM
@@ -17,8 +17,8 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '53a0745fd4f548547485679c19c2363a', 'd35dcba619109dcb80cb535a3868ef16'),
-      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'ba8ba0f0476c351bfa9d430ec12dc8af', '2255c114bd6f3b4b251d8f702cf492c5')
+      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '6ee839664aa50b7a4cf3abb987275d80', 'dfe00a468a421b75e84a3c7f092fff24'),
+      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', '4cd3774dc7b6e60c2435f209485fa923', 'cdab275333f699b98b7a1380ce780a6e')
     ) AS x(f, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.f)));
     IF v IS NULL OR v NOT IN (r.depois, r.antes) THEN
@@ -70,6 +70,8 @@ declare
   v_mat_aviamento uuid;  -- [i3 v1]
   v_linha uuid;          -- [pa-linha v1]
   v_status text;         -- [pa-linha v1]
+  v_valor_unitario_atual numeric;  -- [fechamento 11.9]
+  v_desconto_pct_atual numeric;    -- [fechamento 11.9]
 begin
   if auth.uid() is null then
     raise exception 'Não autenticado';
@@ -94,8 +96,8 @@ begin
     end if;
     v_modelo_id := null;
   else
-    select modelo_id, nome, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id
-      into v_modelo_id, v_nome_atual, v_grupo_atual, v_categoria_atual, v_sub1_atual, v_sub2_atual
+    select modelo_id, nome, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id, valor_unitario, desconto_pct  -- [fechamento 11.9]
+      into v_modelo_id, v_nome_atual, v_grupo_atual, v_categoria_atual, v_sub1_atual, v_sub2_atual, v_valor_unitario_atual, v_desconto_pct_atual
       from public.produtos_acabados
       where id = _id and tenant_id = v_tenant
       for update;  -- [pa-sync v1] trava a linha: o "antes" comparado abaixo e o UPDATE veem o MESMO estado
@@ -233,6 +235,17 @@ begin
       v_linha  -- [pa-linha-prod v1] linha_id do produto (chave ausente = v_linha nulo = sem linha)
     ) returning id into v_id;
   else
+    -- [fechamento 11.9] SIMETRIA com o importado: com o CUSTO do card FECHADO, mudar o custo de COMPRA do produto acabado
+    -- (valor_unitario / desconto_pct) e barrado (42501 custo_fechado), IGUAL a _salvar_produto_importado_core (R2 condicional a
+    -- v_muda_custo). So morde quando o valor DE FATO muda (round(,2) = a escala da coluna: o que o UPDATE grava vs o atual); nome/foto/
+    -- markup/linha passam (o preco fechado segue guardado pelo recompute de resultado, 150000). Produto SEM card (v_modelo_id nulo) e a
+    -- CRIACAO (ramo acima: card novo nasce aberto) nao passam por aqui. DEFINER, mas a barra usa auth.uid() (JWT da chamada).
+    if v_modelo_id is not null
+       and (round(v_valor_unitario, 2) is distinct from v_valor_unitario_atual
+            or round(v_desconto_pct, 2) is distinct from v_desconto_pct_atual) then
+      perform public._custo_fechado_barra(v_modelo_id, true);
+    end if;
+
     update public.produtos_acabados set
       nome = coalesce(v_nome, nome),
       ref = coalesce(nullif(_dados->>'ref', ''), ref),
@@ -424,6 +437,153 @@ begin
     end if;
   end if;
 
+  -- [fechamento Task 8 / Task 9] preco do canal FECHADO trava a escrita de usuario ANTES de gravar (o UPDATE principal abaixo ja
+  -- escreve markup/fixo). So para produto EXISTENTE com card (_id + modelo_id); novo produto nao tem fechamento. "Canal tocado" = o
+  -- resultado (fixo+markup) que o Salvar vai gravar naquele canal difere do atual (mesma regra J2 do UPDATE de preco; cobre mudar
+  -- fixo, mudar markup, zerar->NULL e limpar o fixo ao gravar markup). Recompute de sistema (receber OC) chama _imp_recomputar DIRETO
+  -- (liga a GUC) e nao passa por aqui. v_modelo = produtos_importados.modelo_id.
+  --
+  -- [fechamento Task 8 FIX-ROUND 3] 2 reforcos NOVOS, SO para produto EXISTENTE com card (_id + modelo_id), ANTES de qualquer
+  -- mutacao:
+  --  (R1) estende o gate de PRECO fechado para cobrir mudanca de CUSTO de compra (valor_unitario_m1, cotacao_ref, cotacao_final,
+  --       peso_kg, transporte_m2, desconto_pct e as etapas) — o custo recalcula o preco fechado por baixo via _imp_recomputar_precos_modelo
+  --       (L681). Se QUALQUER custo muda vs o atual, mexe no preco derivado dos DOIS canais -> _preco_comprado_fechado_barra(v_mdl,true,true).
+  --       "Muda" = a chave de custo veio em _dados E o valor que o UPDATE principal vai gravar (mesmo coalesce de L561-566) e DISTINCT
+  --       FROM o atual; OU as etapas (_etapas) diferem do conjunto atual (ordem/base/percentual/cotacao). Mantem o gate markup/fixo (J2).
+  --       [FIX-ROUND 4] fecha 2 buracos de gate-vs-acao achados pela revisao de seguranca: (a) #1 HIGH parser-differential — o DELETE
+  --       usa coalesce(_etapas,'[]'), entao _etapas NULL/nao-array APAGA as etapas (custo) e o gate tem de comparar normalizando de
+  --       coalesce(_etapas,'[]') SEMPRE (nao so quando array); idem _variantes (peso/qtd entram no custo); (b) #2 MEDIUM — soma ao
+  --       v_muda_custo as demais entradas de custo que o UPDATE principal grava: moeda_compra, moeda_intermediaria, qtd_total, grade_proporcao.
+  --  (R2) barra a edicao quando o CUSTO do modelo espelho esta fechado (a grade/insumo e o custo de compra entram na composicao do
+  --       custo) — _custo_fechado_barra(v_mdl,true), MESMA regra do interno e da revenda (espelha L300 do _salvar_grade_revenda_core).
+  --       permite_sistema=true: o aplicador de custo (GUC app.custo_sistema='on') passa; so a escrita de USUARIO barra.
+  if _id is not null then
+    declare
+      v_mdl uuid;
+      v_af numeric; v_am numeric; v_vf numeric; v_vm numeric;
+      v_af0 numeric; v_am0 numeric; v_vf0 numeric; v_vm0 numeric;
+      -- [FIX-ROUND 3] CUSTO de compra: valor que o UPDATE principal vai gravar (coalesce da chave vs atual) e o atual, p/ detectar mudanca.
+      v_vu_novo numeric; v_cr_novo numeric; v_cf_novo numeric; v_pk_novo numeric; v_tm_novo numeric; v_dp_novo numeric;
+      v_vu_at numeric; v_cr_at numeric; v_cf_at numeric; v_pk_at numeric; v_tm_at numeric; v_dp_at numeric;
+      v_muda_custo boolean := false;
+      v_etapas_atuais jsonb;
+      v_etapas_novas jsonb;
+      -- [FIX-ROUND 4] outras entradas de custo que o UPDATE principal grava e que entram no preco derivado (achado #2 da revisao):
+      -- moeda_compra/intermediaria, qtd_total, grade_proporcao — "gravado vs atual" (mesmo coalesce/CASE do UPDATE principal).
+      v_mc_novo text; v_mc_at text; v_mi_novo text; v_mi_at text;
+      v_qt_novo int; v_qt_at int; v_gp_novo jsonb; v_gp_at jsonb;
+      v_var_atuais jsonb; v_var_novas jsonb;
+    begin
+      select x.modelo_id,
+        case when _dados ? 'preco_atacado_fixo' then nullif(_dados->>'preco_atacado_fixo','')::numeric
+             when nullif(_dados->>'markup_atacado','') is not null then null
+             else x.preco_atacado_fixo end,
+        case when _dados ? 'preco_atacado_fixo' and nullif(_dados->>'preco_atacado_fixo','') is not null then null
+             when _dados ? 'preco_atacado_fixo' then coalesce(nullif(_dados->>'markup_atacado','')::numeric, x.markup_atacado)
+             when nullif(_dados->>'markup_atacado','') is not null then nullif(_dados->>'markup_atacado','')::numeric
+             else x.markup_atacado end,
+        case when _dados ? 'preco_varejo_fixo' then nullif(_dados->>'preco_varejo_fixo','')::numeric
+             when nullif(_dados->>'markup_varejo','') is not null then null
+             else x.preco_varejo_fixo end,
+        case when _dados ? 'preco_varejo_fixo' and nullif(_dados->>'preco_varejo_fixo','') is not null then null
+             when _dados ? 'preco_varejo_fixo' then coalesce(nullif(_dados->>'markup_varejo','')::numeric, x.markup_varejo)
+             when nullif(_dados->>'markup_varejo','') is not null then nullif(_dados->>'markup_varejo','')::numeric
+             else x.markup_varejo end,
+        x.preco_atacado_fixo, x.markup_atacado, x.preco_varejo_fixo, x.markup_varejo,
+        -- [FIX-ROUND 3] CUSTO: o MESMO coalesce((_dados->>'x')::numeric, x) do UPDATE principal (L561-566), e o valor atual.
+        coalesce((_dados->>'valor_unitario_m1')::numeric, x.valor_unitario_m1),
+        coalesce((_dados->>'cotacao_ref')::numeric,       x.cotacao_ref),
+        coalesce((_dados->>'cotacao_final')::numeric,     x.cotacao_final),
+        coalesce((_dados->>'peso_kg')::numeric,           x.peso_kg),
+        coalesce((_dados->>'transporte_m2')::numeric,     x.transporte_m2),
+        coalesce((_dados->>'desconto_pct')::numeric,      x.desconto_pct),
+        x.valor_unitario_m1, x.cotacao_ref, x.cotacao_final, x.peso_kg, x.transporte_m2, x.desconto_pct,
+        -- [FIX-ROUND 4] moeda/qtd/grade: o MESMO coalesce/CASE do UPDATE principal (moeda_compra com coalesce+nullif; moeda_intermediaria
+        -- grava incondicional = nullif; qtd_total coalesce; grade_proporcao coalesce), e o valor atual.
+        coalesce(nullif(_dados->>'moeda_compra',''), x.moeda_compra),  nullif(_dados->>'moeda_intermediaria',''),
+        coalesce((_dados->>'qtd_total')::int, x.qtd_total),            coalesce(_dados->'grade_proporcao', x.grade_proporcao),
+        x.moeda_compra, x.moeda_intermediaria, x.qtd_total, x.grade_proporcao
+      into v_mdl, v_af, v_am, v_vf, v_vm, v_af0, v_am0, v_vf0, v_vm0,
+           v_vu_novo, v_cr_novo, v_cf_novo, v_pk_novo, v_tm_novo, v_dp_novo,
+           v_vu_at, v_cr_at, v_cf_at, v_pk_at, v_tm_at, v_dp_at,
+           v_mc_novo, v_mi_novo, v_qt_novo, v_gp_novo,
+           v_mc_at, v_mi_at, v_qt_at, v_gp_at
+      from public.produtos_importados x where x.id = _id and x.tenant_id = v_tenant;
+      if v_mdl is not null then
+        -- [FIX-ROUND 3 / R1] mudou ALGUM custo de compra? (chave veio E valor gravado difere do atual). As chaves que o UPDATE
+        -- principal grava por coalesce so trocam o valor quando vieram NAO-nulas; comparar "gravado vs atual" cobre exatamente isso.
+        v_muda_custo := (v_vu_novo is distinct from v_vu_at)
+                     or (v_cr_novo is distinct from v_cr_at)
+                     or (v_cf_novo is distinct from v_cf_at)
+                     or (v_pk_novo is distinct from v_pk_at)
+                     or (v_tm_novo is distinct from v_tm_at)
+                     or (v_dp_novo is distinct from v_dp_at)
+                     -- [FIX-ROUND 4 / achado #2] moeda/qtd/grade: "gravado vs atual" (espelho do UPDATE principal).
+                     or (v_mc_novo is distinct from v_mc_at)
+                     or (v_mi_novo is distinct from v_mi_at)
+                     or (v_qt_novo is distinct from v_qt_at)
+                     or (v_gp_novo is distinct from v_gp_at);
+        -- etapas de importacao tambem sao CUSTO (percentuais/cotacoes). O DELETE+reinsert abaixo usa coalesce(_etapas,'[]') —
+        -- entao _etapas NULL/nao-array APAGA as etapas (achado #1 HIGH, parser-differential). Normalizo SEMPRE de coalesce(_etapas,'[]')
+        -- (igual ao DELETE) e comparo com o atual: se difere, mudou o custo. jsonb_typeof(nao-array) -> nao itera -> conjunto vazio,
+        -- e apagar etapas existentes conta como mudanca.
+        if not v_muda_custo then
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce(e.ordem,0),
+                   'base', coalesce(nullif(e.base,''),'mercadoria'),
+                   'percentual', coalesce(e.percentual,0),
+                   'cotacao', coalesce(e.cotacao,0)) order by coalesce(e.ordem,0), e.base), '[]'::jsonb)
+            into v_etapas_atuais
+            from public.produto_importado_etapas e where e.produto_importado_id = _id;
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce((e->>'ordem')::int,0),
+                   'base', coalesce(nullif(e->>'base',''),'mercadoria'),
+                   'percentual', coalesce((e->>'percentual')::numeric,0),
+                   'cotacao', coalesce((e->>'cotacao')::numeric,0)) order by coalesce((e->>'ordem')::int,0), coalesce(nullif(e->>'base',''),'mercadoria')), '[]'::jsonb)
+            into v_etapas_novas
+            from jsonb_array_elements(case when jsonb_typeof(_etapas) = 'array' then _etapas else '[]'::jsonb end) e;
+          if v_etapas_novas is distinct from v_etapas_atuais then
+            v_muda_custo := true;
+          end if;
+        end if;
+        -- [FIX-ROUND 4 / achado #2] VARIANTES (peso/qtd entram no custo). Mesmo tratamento das etapas: normalizo de coalesce(_variantes,'[]')
+        -- (igual ao DELETE+reinsert de produto_importado_variantes) por ordem->(peso,qtd) e comparo com o atual; _variantes NULL/nao-array
+        -- que apague variantes existentes conta como mudanca.
+        if not v_muda_custo then
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce(piv.ordem,0),
+                   'peso', coalesce(piv.peso,0),
+                   'qtd', coalesce(piv.qtd,0)) order by coalesce(piv.ordem,0)), '[]'::jsonb)
+            into v_var_atuais
+            from public.produto_importado_variantes piv where piv.produto_importado_id = _id;
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'ordem', coalesce((e->>'ordem')::int,0),
+                   'peso', coalesce((e->>'peso')::numeric,0),
+                   'qtd', coalesce((e->>'qtd')::int,0)) order by coalesce((e->>'ordem')::int,0)), '[]'::jsonb)
+            into v_var_novas
+            from jsonb_array_elements(case when jsonb_typeof(_variantes) = 'array' then _variantes else '[]'::jsonb end) e;
+          if v_var_novas is distinct from v_var_atuais then
+            v_muda_custo := true;
+          end if;
+        end if;
+
+        -- [fechamento 11.4 / I3] R2 CONDICIONAL: o _custo_fechado_barra(v_mdl,true) deixou de ser incondicional no topo (que travava o
+        -- Salvar INTEIRO do importado com custo fechado e tornava o gate granular codigo morto). Agora so barra se algo MUDA o custo
+        -- (v_muda_custo ja cobre compra, etapas, variantes e moedas); nome/foto/categoria/linha passam. Grade/insumo ficam com o gatilho
+        -- de composicao (11.3). A barra de custo vem ANTES da de preco (precedencia: custo+preco fechados e mudar custo -> custo_fechado).
+        if v_muda_custo then
+          perform public._custo_fechado_barra(v_mdl, true);
+        end if;
+
+        -- gate de PRECO fechado: mudar o custo mexe no preco derivado dos DOIS canais; mais a regra J2 markup/fixo de sempre.
+        perform public._preco_comprado_fechado_barra(
+          v_mdl,
+          v_muda_custo or ((v_vf, v_vm) is distinct from (v_vf0, v_vm0)),
+          v_muda_custo or ((v_af, v_am) is distinct from (v_af0, v_am0)));
+      end if;
+    end;
+  end if;
+
   if _id is null then
     if v_grupo_id is null or v_categoria_id is null then
       raise exception 'Informe grupo e categoria do produto.' using errcode = 'P0001';
@@ -611,8 +771,8 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '53a0745fd4f548547485679c19c2363a'),
-      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'ba8ba0f0476c351bfa9d430ec12dc8af')
+      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '6ee839664aa50b7a4cf3abb987275d80'),
+      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', '4cd3774dc7b6e60c2435f209485fa923')
     ) AS x(f, md5) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.f)));
     IF v IS DISTINCT FROM r.md5 THEN
