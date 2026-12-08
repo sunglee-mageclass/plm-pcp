@@ -41,7 +41,7 @@ import {
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
 import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
-import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
+import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 import { PlanoDoModeloCard } from "@/components/direcionamento/PlanoDoModeloCard";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
@@ -302,16 +302,9 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
 
   // Apenas os tamanhos presentes na Grade Real (cadastrados), na ordem do
   // tenant_config — não traz os tamanhos da config que o modelo não usa.
-  const tamanhos = useMemo<string[]>(() => {
-    const cfg = (tenantCfg as any)?.tamanhos_grade;
-    const order: string[] = Array.isArray(cfg) && cfg.length ? cfg.map(String) : ["PP", "P", "M", "G", "GG"];
-    const present = new Set<string>();
-    (cadGrades as any[]).forEach((g) => Object.keys(g.grades_reais ?? {}).forEach((k) => present.add(k)));
-    if (present.size === 0) return order;
-    const ordered = order.filter((t) => present.has(t));
-    const extras = [...present].filter((t) => !ordered.includes(t)).sort();
-    return [...ordered, ...extras];
-  }, [tenantCfg, cadGrades]);
+  // Fonte ÚNICA da ordem (fecha o parser differential): as colunas saem da MESMA lista normalizada (`ordemTamanhos`) que o gate e o
+  // motor usam — `tamanhosDaTela` (detalhe.ts), nunca o jsonb cru re-parseado.
+  const tamanhos = useMemo<string[]>(() => tamanhosDaTela(ordemTamanhos, cadGrades as any[]), [ordemTamanhos, cadGrades]);
 
   const { data: existing = [], refetch, isFetched: existingFetched, isFetching: existingFetching, isSuccess: existingOk, isError: existingErrored } = useQuery({
     queryKey: ["direcionamento-lojas", cad?.id],

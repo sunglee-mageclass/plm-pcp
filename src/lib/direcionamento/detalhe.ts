@@ -88,11 +88,50 @@ export function tamanhosConfigurados(raw: unknown): string[] | null {
   return lista.length > 0 ? lista : null;
 }
 
-/** Algum tamanho presente na grade real NÃO está na ordem configurada? (grade UN de acessório é isenta: não tem tamanho.) */
-function tamanhoForaDaOrdem(d: DadosDetalhe): boolean {
+/** Ordem de EXIBIÇÃO usada quando a loja não tem `tamanhos_grade` (só colunas; o motor NÃO roda com ela). */
+export const FALLBACK_TAMANHOS: readonly string[] = ["PP", "P", "M", "G", "GG"];
+
+/** Colunas de tamanho da tela — FONTE ÚNICA com o motor: parte da MESMA lista normalizada (`tamanhosConfigurados`) que o gate e o
+ *  motor usam (nunca do jsonb cru: `"  M "` não casaria com a chave "M" da grade e as colunas divergiriam do motor em silêncio).
+ *  Só os tamanhos presentes na grade real, na ordem configurada; o que a grade tiver FORA da ordem vai no fim (ordenado) só para
+ *  a pessoa ver o dado — o motor recusa nesse caso (`planoPeloMotor`). Sem grade, a ordem inteira. */
+export function tamanhosDaTela(
+  ordem: readonly string[] | null,
+  cadGrades: ReadonlyArray<{ grades_reais?: Record<string, unknown> | null }>,
+): string[] {
+  const base = ordem && ordem.length > 0 ? [...ordem] : [...FALLBACK_TAMANHOS];
+  const presentes = new Set<string>();
+  for (const g of cadGrades) for (const k of Object.keys(g.grades_reais ?? {})) presentes.add(k);
+  if (presentes.size === 0) return base;
+  const ordenados = base.filter((t) => presentes.has(t));
+  const extras = [...presentes].filter((t) => !ordenados.includes(t)).sort();
+  return [...ordenados, ...extras];
+}
+
+/** `sub` é subsequência de `ordem` (cada item existe, uma só vez, na MESMA ordem relativa)? */
+function ehProjecaoEmOrdem(sub: readonly string[], ordem: readonly string[]): boolean {
+  let i = 0;
+  for (const t of sub) {
+    while (i < ordem.length && ordem[i] !== t) i++;
+    if (i >= ordem.length) return false;
+    i++;
+  }
+  return true;
+}
+
+/** O motor é POSICIONAL: só roda se a leitura da grade for INEQUÍVOCA. Recusa (⇒ `sem_tamanhos`) quando:
+ *  - alguma chave de `grades_reais` não está na ordem configurada, ou tem espaço nas pontas (a tela e o servidor usam a chave CRUA;
+ *    "normalizar" só no motor faria as colunas/Confirmar divergirem — mais seguro recusar do que adivinhar);
+ *  - `d.tamanhos` não é uma PROJEÇÃO EM ORDEM da ordem configurada (algo apensado/trocado/duplicado fora de posição).
+ *  Grade UN de acessório é isenta (não tem tamanho). */
+function tamanhoAmbiguo(d: DadosDetalhe): boolean {
   if (ehGradeAcessorio(d.tamanhos)) return false;
-  const ordem = new Set(d.ordemConfigurada ?? []);
-  return d.cadGrades.some((g) => Object.keys(g.grades_reais ?? {}).some((t) => !ordem.has(t)));
+  const ordem = d.ordemConfigurada ?? [];
+  const set = new Set(ordem);
+  const chaveRuim = d.cadGrades.some((g) =>
+    Object.keys(g.grades_reais ?? {}).some((t) => t !== t.trim() || !set.has(t)),
+  );
+  return chaveRuim || !ehProjecaoEmOrdem(d.tamanhos, ordem);
 }
 
 /** Monta a entrada do motor com o que a tela já tem. */
@@ -150,7 +189,7 @@ export type PlanoDoMotor = { plano: PlanoModelo | null; motivo: MotivoSemPlano |
 
 /** O plano da tela, pelo MOTOR (vale para interno E comprado). Sem regras ativas / grade real / loja ativa ⇒ sem plano + o motivo. */
 export function planoPeloMotor(d: DadosDetalhe): PlanoDoMotor {
-  if (!d.ordemConfigurada || d.ordemConfigurada.length === 0 || tamanhoForaDaOrdem(d))
+  if (!d.ordemConfigurada || d.ordemConfigurada.length === 0 || tamanhoAmbiguo(d))
     return { plano: null, motivo: "sem_tamanhos" };
   if (!temRegrasAtivas(d.regras)) return { plano: null, motivo: "sem_regras" };
   if (d.cadGrades.length === 0) return { plano: null, motivo: "sem_grade_real" };

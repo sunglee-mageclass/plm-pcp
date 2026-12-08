@@ -18,6 +18,8 @@ import {
   podeHidratar,
   podeMergear,
   tamanhosConfigurados,
+  tamanhosDaTela,
+  FALLBACK_TAMANHOS,
   tipoProdutoDaOrigem,
   type DadosDetalhe,
 } from "@/lib/direcionamento/detalhe";
@@ -397,6 +399,114 @@ describe("I2/S2/S3 — o motor é POSICIONAL: sem a ORDEM configurada (`tenant_c
   });
 });
 
+describe("fonte ÚNICA da ordem dos tamanhos (fecha o parser differential config × colunas × motor)", () => {
+  const g = (obj: Record<string, number>) => [{ variante_numero: 1, grades_reais: obj }];
+
+  it("config com espaço nas pontas normaliza e CASA: '  M ' vira 'M' na ordem, nas colunas e no motor", () => {
+    const ordem = tamanhosConfigurados(["  PP", "P ", "  M ", "G", " GG"])!;
+    expect(ordem).toEqual(["PP", "P", "M", "G", "GG"]);
+    const grade = { PP: 2, P: 2, M: 4, G: 2, GG: 2 };
+    const colunas = tamanhosDaTela(ordem, g(grade));
+    expect(colunas).toEqual(["PP", "P", "M", "G", "GG"]);
+    const r = planoPeloMotor(
+      dados({ ordemConfigurada: ordem, tamanhos: colunas, cadGrades: g(grade) }),
+    );
+    expect(r.plano).not.toBeNull();
+    expect(r.plano!.tamanhos).toEqual(colunas); // ordem do motor == ordem exibida
+  });
+
+  it("as colunas exibidas saem da MESMA lista normalizada que o motor usa — nunca do jsonb cru", () => {
+    // o jsonb cru ('  M ') não casaria com a chave 'M' da grade; a lista normalizada casa
+    const cru = ["PP", "P", "  M ", "G"];
+    const grade = g({ PP: 1, P: 1, M: 1, G: 1 });
+    expect(tamanhosDaTela(tamanhosConfigurados(cru), grade)).toEqual(["PP", "P", "M", "G"]);
+  });
+
+  it("sem ordem configurada (null) as colunas caem no fallback de EXIBIÇÃO, mas o motor NÃO roda", () => {
+    const colunas = tamanhosDaTela(null, g({ PP: 1, P: 1 }));
+    expect(colunas).toEqual(["PP", "P"]);
+    expect(FALLBACK_TAMANHOS).toEqual(["PP", "P", "M", "G", "GG"]);
+    expect(
+      planoPeloMotor(
+        dados({ ordemConfigurada: null, tamanhos: colunas, cadGrades: g({ PP: 1, P: 1 }) }),
+      ).motivo,
+    ).toBe("sem_tamanhos");
+  });
+
+  it("grade vazia → colunas = a ordem inteira (como antes)", () => {
+    expect(tamanhosDaTela(["P", "M"], [])).toEqual(["P", "M"]);
+  });
+
+  it("tamanho da grade FORA da ordem configurada: a coluna aparece (a pessoa vê o dado), mas o motor recusa", () => {
+    const grade = g({ PPP: 2, PP: 2, P: 4, M: 4, G: 2, GG: 2 });
+    const colunas = tamanhosDaTela(["PP", "P", "M", "G", "GG"], grade);
+    expect(colunas).toEqual(["PP", "P", "M", "G", "GG", "PPP"]); // extra no fim, só p/ exibição
+    expect(
+      planoPeloMotor(
+        dados({
+          ordemConfigurada: ["PP", "P", "M", "G", "GG"],
+          tamanhos: colunas,
+          cadGrades: grade,
+        }),
+      ).motivo,
+    ).toBe("sem_tamanhos");
+  });
+
+  it("chave da grade com espaço nas pontas é AMBÍGUA (a tela e o servidor usam a chave crua): recusa em vez de adivinhar", () => {
+    const grade = g({ PP: 2, P: 2, " M": 4, G: 2, GG: 2 });
+    const r = planoPeloMotor(
+      dados({
+        ordemConfigurada: ["PP", "P", "M", "G", "GG"],
+        tamanhos: ["PP", "P", "G", "GG", " M"],
+        cadGrades: grade,
+      }),
+    );
+    expect(r).toEqual({ plano: null, motivo: "sem_tamanhos" });
+  });
+
+  it("`tamanhos` tem de ser PROJEÇÃO EM ORDEM da ordem configurada: fora de ordem / duplicado / apensado → recusa", () => {
+    const grade = g({ PP: 2, P: 2, M: 4, G: 2, GG: 2 });
+    const base = { ordemConfigurada: ["PP", "P", "M", "G", "GG"], cadGrades: grade };
+    expect(
+      planoPeloMotor(dados({ ...base, tamanhos: ["PP", "P", "M", "G", "GG"] })).plano,
+    ).not.toBeNull();
+    expect(planoPeloMotor(dados({ ...base, tamanhos: ["PP", "M", "G"] })).plano).not.toBeNull(); // subsequência com buracos vale
+    expect(planoPeloMotor(dados({ ...base, tamanhos: ["P", "PP", "M", "G", "GG"] })).motivo).toBe(
+      "sem_tamanhos",
+    ); // trocado
+    expect(
+      planoPeloMotor(dados({ ...base, tamanhos: ["PP", "P", "P", "M", "G", "GG"] })).motivo,
+    ).toBe("sem_tamanhos"); // duplicado
+    expect(
+      planoPeloMotor(dados({ ...base, tamanhos: ["PP", "P", "M", "G", "GG", "XG"] })).motivo,
+    ).toBe("sem_tamanhos"); // apensado
+  });
+
+  it("acessório (UN) segue isento da checagem de ordem/projeção", () => {
+    const r = planoPeloMotor(
+      dados({ tamanhos: ["UN"], ordemConfigurada: TAM6, cadGrades: g({ UN: 10 }) }),
+    );
+    expect(r.plano).not.toBeNull();
+  });
+
+  it("invariante: sempre que o motor roda, a ordem dele == a ordem exibida (mesma fonte)", () => {
+    const configs = [TAM6, ["PP", "P", "M", "G", "GG"], ["34", "36", "38", "40"], ["  M ", "G"]];
+    for (const cfg of configs) {
+      const ordem = tamanhosConfigurados(cfg)!;
+      for (let k = 1; k <= ordem.length; k++) {
+        const usados = ordem.slice(0, k);
+        const grade = g(Object.fromEntries(usados.map((t, i) => [t, 2 + (i % 3)])));
+        const colunas = tamanhosDaTela(ordem, grade);
+        const { plano } = planoPeloMotor(
+          dados({ ordemConfigurada: ordem, tamanhos: colunas, cadGrades: grade }),
+        );
+        expect(plano).not.toBeNull();
+        expect(plano!.tamanhos).toEqual(colunas);
+      }
+    }
+  });
+});
+
 describe("S1/I1 — merge e hidratação são decisões SEPARADAS: referência (tamanhos/regras/modelo/plano) nunca bloqueia o merge", () => {
   const ok = {
     grades: { fetched: true, fetching: false, ok: true },
@@ -547,6 +657,12 @@ describe("fiação da tela (asserção de fonte)", () => {
 
   it("S1: Salvar/Confirmar travam sem a ordem dos tamanhos carregada (`tamanhosAssentou`) — 3 botões", () => {
     expect(conta("|| !tenantId || !tamanhosAssentou}")).toBe(3);
+  });
+
+  it("fonte única: o memo `tamanhos` da rota delega a `tamanhosDaTela(ordemTamanhos, …)` e não re-lê o jsonb cru", () => {
+    expect(tela).toContain("tamanhosDaTela(ordemTamanhos, cadGrades as any[])");
+    expect(tela).not.toContain("cfg.map(String)");
+    expect(tela).not.toContain("const cfg = (tenantCfg as any)?.tamanhos_grade;");
   });
 
   it("S3: `tamanhosOk` vem do DADO (lista não vazia), `tamanhosAssentou` = a query já entregou; erro/retry no banner", () => {
