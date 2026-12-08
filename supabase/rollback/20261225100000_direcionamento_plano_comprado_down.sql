@@ -1,6 +1,6 @@
 -- Inverso de supabase/migrations/20261225100000_direcionamento_plano_comprado.sql (Reforma do Direcionamento, rework T1).
 -- Devolve o texto de ANTES de _direcionamento_plano_modelo_core (md5 f7d64d00d6219b56e2caec24252e3590): o comprado volta a plano NULL + motivo 'comprado'.
--- Guarda: so roda sobre o DEPOIS da ida (8114eb6b3cf372d3e116cd54980b50f7) ou sobre o proprio ANTES (idempotente).
+-- Guarda: so roda sobre o DEPOIS da ida (274161a52bf6f063cd174acb182e822a) ou sobre o proprio ANTES (idempotente).
 -- Trava: SO CREATE OR REPLACE de funcao (nenhuma trava de tabela).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
@@ -14,7 +14,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._direcionamento_plano_modelo_core(uuid,uuid)')));
-  IF v IS NULL OR v NOT IN ('8114eb6b3cf372d3e116cd54980b50f7', 'f7d64d00d6219b56e2caec24252e3590') THEN
+  IF v IS NULL OR v NOT IN ('274161a52bf6f063cd174acb182e822a', 'f7d64d00d6219b56e2caec24252e3590') THEN
     RAISE EXCEPTION 'direcionamento_plano_comprado_down: _direcionamento_plano_modelo_core com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente')
       USING ERRCODE = 'P0001';
   END IF;

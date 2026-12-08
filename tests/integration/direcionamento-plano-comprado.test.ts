@@ -19,7 +19,7 @@ const MIG = "supabase/migrations/20261225100000_direcionamento_plano_comprado.sq
 const INV = "supabase/rollback/20261225100000_direcionamento_plano_comprado_down.sql";
 const SIG = "public._direcionamento_plano_modelo_core(uuid,uuid)";
 const MD5_ANTES = "f7d64d00d6219b56e2caec24252e3590";
-const MD5_DEPOIS = "8114eb6b3cf372d3e116cd54980b50f7";
+const MD5_DEPOIS = "274161a52bf6f063cd174acb182e822a";
 const T = TENANT_TESTE;
 const LOCAL = hasDb && ehBancoLocal();
 const ler = (rel: string) => readFileSync(ROOT + rel, "utf8");

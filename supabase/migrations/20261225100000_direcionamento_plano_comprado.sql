@@ -8,13 +8,15 @@
 --   Mesma saneacao do interno (loja_id uuid valido E existente em lojas_direcionamento do tenant; grade inteira 0..999999999).
 --   Comprado SEM nenhuma distribuicao gravada (ou sem produto espelho): plano VAZIO (variantes/celulas []), nunca NULL, com motivo_sem_plano
 --   'sem_distribuicao' (chave ja existente no enum do front; o front ignora o motivo quando ha plano).
--- O ramo INTERNO (slot do Plan. Tecido em diante), o gate do modulo 'distribuicao' e o wrapper direcionamento_plano_modelo NAO mudam.
+-- O ramo INTERNO (slot do Plan. Tecido em diante) so recebeu UMA mudanca, INTENCIONAL (fix de seguranca, defesa multi-tenant): os 4 JOINs de
+--   cor (cores c1/c2, cores_apelido a1/a2) ganham `AND <alias>.tenant_id = _tenant`. O novo ramo do comprado nasce com o mesmo filtro nos 2 JOINs.
+--   Resultado inalterado para dados da mesma loja. O gate do modulo 'distribuicao' e o wrapper direcionamento_plano_modelo NAO mudam.
 -- ACL/SECURITY DEFINER/STABLE/search_path preservados (CREATE OR REPLACE, mesma assinatura e RETURNS): o _core segue sem EXECUTE p/ authenticated.
 -- Nenhum dado, tabela ou policy muda. Sem trava de tabela. Idempotente (guarda aceita o texto de antes OU o de depois).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._direcionamento_plano_modelo_core(uuid,uuid)
 --     ANTES  f7d64d00d6219b56e2caec24252e3590
---     DEPOIS 8114eb6b3cf372d3e116cd54980b50f7
+--     DEPOIS 274161a52bf6f063cd174acb182e822a
 --   (md5 do pg_get_functiondef da COPIA LOCAL; confira a producao no Passo 0 do kit - se difere, gere de novo)
 -- ====================================================================================
 -- Volta: supabase/rollback/20261225100000_direcionamento_plano_comprado_down.sql (devolve o texto de ANTES).
@@ -31,7 +33,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._direcionamento_plano_modelo_core(uuid,uuid)')));
-  IF v IS NULL OR v NOT IN ('f7d64d00d6219b56e2caec24252e3590', '8114eb6b3cf372d3e116cd54980b50f7') THEN
+  IF v IS NULL OR v NOT IN ('f7d64d00d6219b56e2caec24252e3590', '274161a52bf6f063cd174acb182e822a') THEN
     RAISE EXCEPTION 'direcionamento_plano_comprado: _direcionamento_plano_modelo_core com texto inesperado (md5 %) - outra frente mexeu; gere de novo', coalesce(v, 'ausente')
       USING ERRCODE = 'P0001';
   END IF;
@@ -109,8 +111,8 @@ BEGIN
           JOIN produto_importado_variantes v ON v.produto_importado_id = p.id
          WHERE v_origem = 'importado' AND p.modelo_id = _modelo_id AND p.tenant_id = _tenant
       ) pv
-      LEFT JOIN cores c1 ON c1.id = pv.cor_id
-      LEFT JOIN cores_apelido a1 ON a1.id = pv.cor_apelido_id
+      LEFT JOIN cores c1 ON c1.id = pv.cor_id AND c1.tenant_id = _tenant
+      LEFT JOIN cores_apelido a1 ON a1.id = pv.cor_apelido_id AND a1.tenant_id = _tenant
       WHERE jsonb_typeof(pv.distribuicao) = 'object' AND pv.distribuicao <> '{}'::jsonb
     ), cel AS (   -- 1 linha por (variante x loja), grade saneada (inteiro >= 0, ate 9 digitos; valor maior e IGNORADO), igual ao interno
       SELECT t1.variante_numero, t1.ordem, t1.cor_nome, t1.apelido_nome,
@@ -183,10 +185,10 @@ BEGIN
     FROM plan_tecido_materiais pm
     JOIN plan_tecido_variantes pv ON pv.material_id = pm.id
     LEFT JOIN variantes_tecido vt ON vt.id = pv.variante_tecido_id
-    LEFT JOIN cores c1 ON c1.id = vt.cor_id
-    LEFT JOIN cores_apelido a1 ON a1.id = vt.cor_apelido_id
-    LEFT JOIN cores c2 ON c2.id = pv.cor_id
-    LEFT JOIN cores_apelido a2 ON a2.id = pv.cor_apelido_id
+    LEFT JOIN cores c1 ON c1.id = vt.cor_id AND c1.tenant_id = _tenant
+    LEFT JOIN cores_apelido a1 ON a1.id = vt.cor_apelido_id AND a1.tenant_id = _tenant
+    LEFT JOIN cores c2 ON c2.id = pv.cor_id AND c2.tenant_id = _tenant
+    LEFT JOIN cores_apelido a2 ON a2.id = pv.cor_apelido_id AND a2.tenant_id = _tenant
     WHERE pm.slot_id = v_slot AND pm.tipo = 'tecido' AND pm.numero = 1
       AND jsonb_typeof(pv.distribuicao) = 'object' AND pv.distribuicao <> '{}'::jsonb
   ), cel AS (   -- 1 linha por (cor × loja), grade saneada (inteiro >= 0, T4 fix1 · F2: até 9 dígitos —
