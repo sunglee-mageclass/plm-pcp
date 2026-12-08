@@ -44,30 +44,30 @@ async function idLoja(c: Client, nome: string): Promise<string> {
 
 /**
  * Monta o cenário: a Ave Rara real vai para o lado; a Loja Teste vira "Ave Rara" com as 5 lojas nomeadas
- * (nomes reais da Ave Rara: "Loja Moema", "Loja Morumbi"; "Diamond" existe aqui — na cópia real ela não existe).
+ * (nomes reais da Ave Rara: "Loja Moema", "Loja Morumbi", "Loja Belo Horizonte" = a "Diamond" do spec, decisão do dono).
  */
-async function cenario(c: Client, opt: { diamond?: boolean } = {}): Promise<Record<string, string>> {
+async function cenario(c: Client, opt: { bh?: boolean } = {}): Promise<Record<string, string>> {
   await c.query("UPDATE public.tenants SET nome = nome || ' (lado)' WHERE lower(btrim(nome)) = 'ave rara'");
   await c.query("UPDATE public.tenants SET nome = 'Ave Rara' WHERE id = $1", [T]);
   // a Loja Teste tem 'A', 'E-commerce', 'Loja Física' → renomeia 2 e cria o resto
   await c.query("UPDATE public.lojas_direcionamento SET nome = 'Atacado' WHERE tenant_id = $1 AND nome = 'A'", [T]);
   await c.query("UPDATE public.lojas_direcionamento SET nome = 'Loja Moema' WHERE tenant_id = $1 AND nome = 'Loja Física'", [T]);
   await c.query("INSERT INTO public.lojas_direcionamento (tenant_id, nome) VALUES ($1, 'Loja Morumbi')", [T]);
-  if (opt.diamond !== false) await c.query("INSERT INTO public.lojas_direcionamento (tenant_id, nome) VALUES ($1, 'Diamond')", [T]);
+  if (opt.bh !== false) await c.query("INSERT INTO public.lojas_direcionamento (tenant_id, nome) VALUES ($1, 'Loja Belo Horizonte')", [T]);
   await c.query("UPDATE public.tenant_config SET direcionamento_regras = '[]'::jsonb, direcionamento_leitura = '{}'::jsonb WHERE tenant_id = $1", [T]);
   return {
     ecom: await idLoja(c, "E-commerce"),
     moema: await idLoja(c, "Loja Moema"),
     morumbi: await idLoja(c, "Loja Morumbi"),
     atacado: await idLoja(c, "Atacado"),
-    ...(opt.diamond !== false ? { diamond: await idLoja(c, "Diamond") } : {}),
+    ...(opt.bh !== false ? { bh: await idLoja(c, "Loja Belo Horizonte") } : {}),
   };
 }
 
 const esperadas = (l: Record<string, string>) => [
   { tipo: "minimo", lojas: [l.ecom], params: { min: 8 } },
   { tipo: "proporcao", lojas: [l.moema], params: { qtd: 2 } },
-  { tipo: "umportam", lojas: [l.diamond, l.morumbi], params: { qtd: 1, soSeTodas: true } },
+  { tipo: "umportam", lojas: [l.bh, l.morumbi], params: { qtd: 1, soSeTodas: true } },
   { tipo: "cresce", lojas: [l.atacado], params: { teto: 16 }, pausada: true },
 ];
 
@@ -151,12 +151,12 @@ describe.skipIf(!hasDb || !ehBancoLocal())("seed das regras da Ave Rara (cópia 
     });
   });
 
-  it("loja nomeada ausente: a regra que a cita é PULADA sem erro (sem Diamond → sem Diamond+Morumbi; a ordem das demais se mantém)", async () => {
+  it("loja nomeada ausente: a regra que a cita é PULADA sem erro (sem Belo Horizonte → sem Belo Horizonte+Morumbi; a ordem das demais se mantém)", async () => {
     await withTx(async (c) => {
-      const l = await cenario(c, { diamond: false });
+      const l = await cenario(c, { bh: false });
       await c.query(SEED);
       const { regras, leitura } = await linha(c);
-      const e = esperadas({ ...l, diamond: "x" });
+      const e = esperadas({ ...l, bh: "x" });
       expect(regras).toEqual([e[0], e[1], e[3]]);
       expect(leitura).toEqual(LEITURA);
     });

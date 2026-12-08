@@ -43,7 +43,7 @@ BEGIN
   END IF;
 
   -- reconstroi o que o seed teria gravado (mesma resolucao de lojas da ida)
-  FOREACH v_chave IN ARRAY ARRAY['E-commerce', 'Moema', 'Diamond', 'Morumbi', 'Atacado'] LOOP
+  FOREACH v_chave IN ARRAY ARRAY['E-commerce', 'Moema', 'Belo Horizonte', 'Morumbi', 'Atacado'] LOOP
     SELECT count(*), (array_agg(l.id))[1] INTO v_cnt, v_id
       FROM public.lojas_direcionamento l
      WHERE l.tenant_id = v_tenant AND l.ativo AND lower(btrim(l.nome)) = lower(v_chave);
@@ -67,9 +67,9 @@ BEGIN
     v_regras := v_regras || jsonb_build_array(jsonb_build_object(
       'tipo', 'proporcao', 'lojas', jsonb_build_array(v_ids -> 'Moema'), 'params', jsonb_build_object('qtd', 2)));
   END IF;
-  IF v_ids ? 'Diamond' AND v_ids ? 'Morumbi' THEN
+  IF v_ids ? 'Belo Horizonte' AND v_ids ? 'Morumbi' THEN
     v_regras := v_regras || jsonb_build_array(jsonb_build_object(
-      'tipo', 'umportam', 'lojas', jsonb_build_array(v_ids -> 'Diamond', v_ids -> 'Morumbi'),
+      'tipo', 'umportam', 'lojas', jsonb_build_array(v_ids -> 'Belo Horizonte', v_ids -> 'Morumbi'),
       'params', jsonb_build_object('qtd', 1, 'soSeTodas', true)));
   END IF;
   IF v_ids ? 'Atacado' THEN

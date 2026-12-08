@@ -4,7 +4,8 @@
 --   tenant_config.direcionamento_regras da Ave Rara = a cadeia (a ORDEM e a prioridade), no shape EXATO de src/lib/direcionamento/tipos.ts:
 --     1) E-commerce  -> { tipo:'minimo',    lojas:[E-commerce],        params:{ min:8 } }                 loja principal: guarda 8 por cor e pega a sobra final
 --     2) Moema       -> { tipo:'proporcao', lojas:[Moema],            params:{ qtd:2 } }                 grade cheia x2, tudo-ou-nada
---     3) Diamond+Morumbi -> { tipo:'umportam', lojas:[Diamond,Morumbi], params:{ qtd:1, soSeTodas:true } } 1 peca de cada tamanho, so se ambas recebem
+--     3) Belo Horizonte+Morumbi -> { tipo:'umportam', lojas:[Belo Horizonte,Morumbi], params:{ qtd:1, soSeTodas:true } } 1 peca de cada tamanho, so se ambas recebem
+--        (decisao do dono 08/dez: a "Diamond" do spec = a Loja Belo Horizonte, Diamond Mall BH; resolvida pelo nome "Belo Horizonte")
 --     4) Atacado     -> { tipo:'cresce',    lojas:[Atacado],          params:{ teto:16 }, pausada:true }   grades inteiras ate 16, PAUSADA
 --   tenant_config.direcionamento_leitura da Ave Rara = { margem:3, limiar:0.08, opcao4x:true }.
 -- Lojas: resolvidas por NOME em lojas_direcionamento da Ave Rara (ativas): 1o o nome EXATO (sem caixa), senao a palavra isolada no nome
@@ -68,7 +69,7 @@ BEGIN
   END IF;
 
   -- resolve as 5 lojas por nome (exato sem caixa; senao palavra isolada; precisa ser unica)
-  FOREACH v_chave IN ARRAY ARRAY['E-commerce', 'Moema', 'Diamond', 'Morumbi', 'Atacado'] LOOP
+  FOREACH v_chave IN ARRAY ARRAY['E-commerce', 'Moema', 'Belo Horizonte', 'Morumbi', 'Atacado'] LOOP
     SELECT count(*), (array_agg(l.id))[1] INTO v_cnt, v_id
       FROM public.lojas_direcionamento l
      WHERE l.tenant_id = v_tenant AND l.ativo AND lower(btrim(l.nome)) = lower(v_chave);
@@ -98,10 +99,10 @@ BEGIN
     v_regras := v_regras || jsonb_build_array(jsonb_build_object(
       'tipo', 'proporcao', 'lojas', jsonb_build_array(v_ids -> 'Moema'), 'params', jsonb_build_object('qtd', 2)));
   END IF;
-  -- 3) Diamond + Morumbi: 1 peca por tamanho, so se ambas
-  IF v_ids ? 'Diamond' AND v_ids ? 'Morumbi' THEN
+  -- 3) Belo Horizonte + Morumbi: 1 peca por tamanho, so se ambas
+  IF v_ids ? 'Belo Horizonte' AND v_ids ? 'Morumbi' THEN
     v_regras := v_regras || jsonb_build_array(jsonb_build_object(
-      'tipo', 'umportam', 'lojas', jsonb_build_array(v_ids -> 'Diamond', v_ids -> 'Morumbi'),
+      'tipo', 'umportam', 'lojas', jsonb_build_array(v_ids -> 'Belo Horizonte', v_ids -> 'Morumbi'),
       'params', jsonb_build_object('qtd', 1, 'soSeTodas', true)));
   END IF;
   -- 4) Atacado: encher com grades inteiras ate 16, PAUSADA
