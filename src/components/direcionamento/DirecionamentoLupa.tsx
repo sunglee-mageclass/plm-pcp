@@ -1,4 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
 import { RevisaoErroBadge } from "@/components/producao/RevisaoErro";
@@ -6,14 +9,14 @@ import { ModeloResumoFoto } from "@/components/shared/ModeloResumoFoto";
 import { DesconfirmarBotao, DirStatusSelo } from "@/components/direcionamento/DirecionamentoStatus";
 import { filtrarProdutos, type DirProduto } from "@/lib/direcionamento-indice";
 
-/** Teto de produtos listados (a busca refina para achar um específico). */
+/** Produtos por PÁGINA (a busca refina ANTES de paginar; a paginação alcança todos). */
 export const LIMITE_RESULTADOS_LUPA = 30;
 
 /**
  * Índice do Direcionamento (tela ÚNICA, sem abas): barra de busca por nome/REF (sem acento, `semAcento`),
  * mesmo padrão do `OcRoloCombobox` (Command + CommandInput), só que INLINE (sem Popover: é a tela, não um campo).
  * A filtragem é nossa (`filtrarProdutos`, `shouldFilter={false}`) para valer nome + REF juntos e ser testável.
- * `produtos` chega JÁ com os filtros do FilterButton aplicados e é listado logo ao abrir (até o teto); a busca só REFINA.
+ * `produtos` chega JÁ com os filtros do FilterButton aplicados e é listado logo ao abrir, paginado de 30 em 30; a busca só REFINA.
  * Escolher um resultado abre o detalhe.
  */
 export function DirecionamentoLupa({
@@ -30,17 +33,31 @@ export function DirecionamentoLupa({
   const [busca, setBusca] = useState("");
   // Sem texto = os produtos do filtro atual (como no mockup); digitar só REFINA (`filtrarProdutos` com busca vazia devolve tudo).
   const achados = useMemo(() => filtrarProdutos(produtos, busca), [produtos, busca]);
-  const visiveis = achados.slice(0, LIMITE_RESULTADOS_LUPA);
+  const isMobile = useIsMobile();
+
+  // Paginação (0-based). Volta à 1ª ao mudar a BUSCA (handler) ou o CONJUNTO filtrado (assinatura dos ids — não a identidade do array:
+  // o refetch após desconfirmar recria `produtos` e não deve jogar a pessoa de volta à página 1).
+  const [pagina, setPagina] = useState(0);
+  const assinatura = useMemo(() => produtos.map((p) => p.modelo_id).join(","), [produtos]);
+  const [assinaturaVista, setAssinaturaVista] = useState(assinatura);
+  if (assinaturaVista !== assinatura) { setAssinaturaVista(assinatura); setPagina(0); }
+  const totalPaginas = Math.max(1, Math.ceil(achados.length / LIMITE_RESULTADOS_LUPA));
+  const paginaAtual = Math.min(pagina, totalPaginas - 1); // rede: página que deixou de existir (ex.: desconfirmou o último do filtro)
+  const visiveis = achados.slice(paginaAtual * LIMITE_RESULTADOS_LUPA, (paginaAtual + 1) * LIMITE_RESULTADOS_LUPA);
+  const listaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { listaRef.current?.scrollTo?.({ top: 0 }); }, [paginaAtual]);
 
   return (
-    <Command shouldFilter={false} className="rounded-lg border bg-card" label="Buscar produto">
+    <div className="overflow-hidden rounded-lg border bg-card">
+    <Command shouldFilter={false} className="bg-card" label="Buscar produto">
       <CommandInput
         value={busca}
-        onValueChange={setBusca}
+        onValueChange={(v) => { setBusca(v); setPagina(0); }}
         placeholder={`Buscar produto por nome ou ${refLabel}…`}
-        autoFocus
+        // Celular: autoFocus sobe o teclado ao abrir a tela e cobre a lista.
+        autoFocus={!isMobile}
       />
-      <CommandList className="max-h-[60vh]">
+      <CommandList ref={listaRef} className="max-h-[60vh]">
         {isLoading ? (
           <div className="py-6 text-center text-sm text-muted-foreground">Carregando…</div>
         ) : (
@@ -75,14 +92,24 @@ export function DirecionamentoLupa({
                 </span>
               </CommandItem>
             ))}
-            {achados.length > visiveis.length && (
-              <div className="border-t py-2 text-center text-xs text-muted-foreground">
-                Mostrando {visiveis.length} de {achados.length} — refine a busca.
-              </div>
-            )}
           </>
         )}
       </CommandList>
     </Command>
+    {!isLoading && totalPaginas > 1 && (
+      // Fora do <Command>: o Enter num botão daqui não pode disparar o onSelect do item selecionado do cmdk.
+      <div className="flex items-center justify-between gap-2 border-t px-3 py-2" data-testid="dir-paginacao">
+        <Button type="button" variant="ghost" size="sm" disabled={paginaAtual === 0} onClick={() => setPagina(paginaAtual - 1)}>
+          <ChevronLeft /> Anterior
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          Página {paginaAtual + 1} de {totalPaginas} · {achados.length} produtos
+        </span>
+        <Button type="button" variant="ghost" size="sm" disabled={paginaAtual >= totalPaginas - 1} onClick={() => setPagina(paginaAtual + 1)}>
+          Próxima <ChevronRight />
+        </Button>
+      </div>
+    )}
+    </div>
   );
 }

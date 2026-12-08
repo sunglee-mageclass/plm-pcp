@@ -84,6 +84,7 @@ const perm = vi.hoisted(() => ({ readOnly: false }));
 const filtros = vi.hoisted(() => ({ inicial: {} as Record<string, string[]> }));
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
 const aberto = vi.hoisted(() => ({ ids: [] as string[] }));
+const mobile = vi.hoisted(() => ({ flag: false }));
 
 vi.mock("@/integrations/supabase/client", () => {
   const builder = (tabela: string) => {
@@ -117,7 +118,13 @@ vi.mock("@/components/RequirePermission", () => ({ useReadOnly: () => perm.readO
 vi.mock("@/hooks/useFilterState", () => ({
   useFilterState: (_screen: string, key: string, initial: string[]) => useState<string[]>(filtros.inicial[key] ?? initial),
 }));
-vi.mock("@/components/shared/filters", () => ({ FilterButton: () => createElement("div", { "data-testid": "filtro-botao" }) }));
+// FilterButton real vai ao banco de prefs; o mock expõe um botão por filtro p/ o teste MUDAR o filtro no meio (ex.: "Status" → ["pendente"]).
+vi.mock("@/components/shared/filters", () => ({
+  FilterButton: (p: { filters: { label: string; onChange: (v: string[]) => void }[] }) =>
+    createElement("div", { "data-testid": "filtro-botao" },
+      createElement("button", { type: "button", "data-testid": "filtro-status-pendente", onClick: () => p.filters.find((f) => f.label === "Status")!.onChange(["pendente"]) }, "so pendentes")),
+}));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mobile.flag }));
 vi.mock("@/hooks/useFieldLabels", () => ({ useFieldLabels: () => (k: string) => (k === "ref" ? "REF" : k) }));
 vi.mock("@/components/shared/UnsavedChangesGuard", () => ({
   useUnsavedGuard: (o: { onClose: () => void }) => ({ requestClose: o.onClose, confirm: null }),
@@ -184,6 +191,7 @@ beforeEach(() => {
     linha("m4", "XX10000004", "Fora do CQ", "pendente", { cq: [{ status: "pendente", status_pos: "pendente" }] }),
   ];
   perm.readOnly = false;
+  mobile.flag = false;
   filtros.inicial = {};
   aberto.ids = [];
   Object.values(toastMock).forEach((f) => f.mockReset());
@@ -355,14 +363,85 @@ describe("índice do Direcionamento — tela única (lista + busca)", () => {
     expect(texto()).toContain("Nenhum produto encontrado");
   });
 
-  it("o teto de resultados é 30 ao abrir, com o rodapé 'refine a busca'; a busca encontra o que ficou além do teto", async () => {
-    db.modelos = Array.from({ length: 35 }, (_, i) => linha(`x${i}`, `RF${String(i).padStart(4, "0")}`, `Peça ${i}`, "pendente"));
+  const muitos = (n: number, status = "pendente", prefixo = "x") =>
+    Array.from({ length: n }, (_, i) => linha(`${prefixo}${i}`, `RF${prefixo.toUpperCase()}${String(i).padStart(4, "0")}`, `Peça ${prefixo}${i}`, status));
+  const botaoTexto = (t: string) => Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim().includes(t)) as HTMLButtonElement | undefined;
+
+  it("paginação: 35 produtos = 30 na página 1 ('Página 1 de 2'); Próxima mostra os 5 restantes; Anterior volta", async () => {
+    db.modelos = muitos(35);
     await montar();
     expect(resultados().length).toBe(30);
-    expect(texto()).toContain("Mostrando 30 de 35");
-    await digitarNaLupa("RF0034");
-    expect(ids()).toEqual(["x34"]);
-    expect(texto()).not.toContain("Mostrando");
+    expect(texto()).toContain("Página 1 de 2");
+    expect(botaoTexto("Anterior")!.disabled).toBe(true);
+    expect(botaoTexto("Próxima")!.disabled).toBe(false);
+    expect(ids()[0]).toBe("x0");
+
+    await clicar(botaoTexto("Próxima"));
+    expect(resultados().length).toBe(5);
+    expect(ids()[0]).toBe("x30");
+    expect(texto()).toContain("Página 2 de 2");
+    expect(botaoTexto("Próxima")!.disabled).toBe(true);
+    expect(botaoTexto("Anterior")!.disabled).toBe(false);
+
+    await clicar(botaoTexto("Anterior"));
+    expect(resultados().length).toBe(30);
+    expect(texto()).toContain("Página 1 de 2");
+  });
+
+  it("com 30 ou menos produtos não há controles de paginação", async () => {
+    db.modelos = muitos(30);
+    await montar();
+    expect(resultados().length).toBe(30);
+    expect(botaoTexto("Próxima")).toBeUndefined();
+    expect(botaoTexto("Anterior")).toBeUndefined();
+    expect(texto()).not.toContain("Página 1 de");
+  });
+
+  it("digitar na busca volta para a página 1 e a busca filtra ANTES de paginar", async () => {
+    db.modelos = muitos(35);
+    await montar();
+    await clicar(botaoTexto("Próxima"));
+    expect(texto()).toContain("Página 2 de 2");
+    await digitarNaLupa("Peça x1"); // x1, x10..x19 = 11 itens → 1 página
+    expect(resultados().length).toBe(11);
+    expect(botaoTexto("Próxima")).toBeUndefined();
+    await digitarNaLupa("");
+    expect(texto()).toContain("Página 1 de 2"); // voltou à 1ª, não ficou na 2ª
+    expect(resultados().length).toBe(30);
+  });
+
+  it("mudar o filtro (produtos) volta para a página 1", async () => {
+    db.modelos = [...muitos(35, "pendente", "p"), ...muitos(5, "separado", "s")]; // 40 → 2 páginas
+    await montar();
+    await clicar(botaoTexto("Próxima"));
+    expect(texto()).toContain("Página 2 de 2");
+    expect(resultados().length).toBe(10);
+    await clicar(document.querySelector('[data-testid="filtro-status-pendente"]')); // filtro → só os 35 pendentes
+    expect(texto()).toContain("Página 1 de 2");
+    expect(resultados().length).toBe(30);
+  });
+
+  it("desconfirmar na página 2 não joga para a página 1 (o refetch não é 'mudar o filtro')", async () => {
+    db.modelos = [...muitos(33, "pendente", "p"), ...muitos(2, "separado", "s")];
+    await montar();
+    await clicar(botaoTexto("Próxima"));
+    expect(texto()).toContain("Página 2 de 2");
+    await clicar(botoesDesconfirmar()[0]);
+    await confirmarNoDialogo();
+    await tick(10);
+    expect(texto()).toContain("Página 2 de 2");
+  });
+
+  it("B: autoFocus na busca só no desktop (no celular o teclado não sobe e cobre a lista)", async () => {
+    mobile.flag = false;
+    await montar();
+    expect(document.activeElement).toBe(document.querySelector("[cmdk-input]"));
+    await act(async () => { root?.unmount(); });
+    root = null; host?.remove(); host = null;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    mobile.flag = true;
+    await montar();
+    expect(document.activeElement).not.toBe(document.querySelector("[cmdk-input]"));
   });
 
   it("não há busca duplicada: um único campo de texto de busca", async () => {
@@ -388,6 +467,12 @@ describe("índice do Direcionamento — fonte (query/filtro de hoje preservados)
     expect(src).toContain('queryKey: ["sidebar-badges"]');
     expect(src).toContain('removeQueries({ queryKey: ["dir-cad", p.modelo_id] })');
     expect(src).toContain("useReadOnly");
+  });
+  it("B: o autoFocus da busca é condicional ao mobile (hook useIsMobile do projeto)", () => {
+    const lupa = readFileSync("src/components/direcionamento/DirecionamentoLupa.tsx", "utf8");
+    expect(lupa).toContain('import { useIsMobile } from "@/hooks/use-mobile"');
+    expect(lupa).toContain("autoFocus={!isMobile}");
+    expect(lupa).not.toMatch(/\n\s+autoFocus\n/);
   });
   it("M1: o botão Desconfirmar para a propagação do teclado (cmdk dispara onSelect no Enter do root)", () => {
     const st = readFileSync("src/components/direcionamento/DirecionamentoStatus.tsx", "utf8");
