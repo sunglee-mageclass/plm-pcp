@@ -1,5 +1,5 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, FileImage, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { buscarTodas } from "@/lib/buscar-todas";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { converterPdfEmJpg } from "@/lib/pdf-para-imagem";
 import {
-  coletarPdfs, listarIrmasExistentes, pdfsSemIrma, rodarBackfill,
+  coletarPdfs, dirDoPath, listarIrmasExistentes, pdfsSemIrma, rodarBackfill,
   type AlvoBackfill, type DepsBackfill, type FalhaBackfill, type ProgressoBackfill,
 } from "@/lib/pdf-backfill";
 
@@ -54,7 +54,7 @@ const deps: DepsBackfill = {
   },
 };
 
-type Resumo = { porFonte: Array<{ rotulo: string; pdfs: number; semIrma: number }>; alvos: AlvoBackfill[]; pdfs: number; semIrma: number };
+type Resumo = { porFonte: Array<{ rotulo: string; pdfs: number; semIrma: number; semListagem: number }>; alvos: AlvoBackfill[]; pdfs: number; semIrma: number };
 
 async function lerAlvos(tenantId: string): Promise<AlvoBackfill[]> {
   const alvos: AlvoBackfill[] = [];
@@ -84,6 +84,16 @@ function ManutencaoPdfPage() {
   const [progresso, setProgresso] = useState<ProgressoBackfill | null>(null);
   const [falhas, setFalhas] = useState<FalhaBackfill[]>([]);
   const ocupado = useRef(false);
+  const tenantAtual = useRef(tenantId);
+  tenantAtual.current = tenantId;
+
+  // O resumo é um retrato da loja de quando se clicou "Verificar": trocou de loja = recomeça (exige
+  // novo "Verificar"), senão o "Gerar" rodaria nos PDFs da loja ANTIGA com a tela dizendo "loja ativa".
+  useEffect(() => {
+    setResumo(null);
+    setProgresso(null);
+    setFalhas([]);
+  }, [tenantId]);
 
   if (loading) return null;
   if (!isSuperAdmin) return <Navigate to="/admin" replace />;
@@ -100,11 +110,18 @@ function ManutencaoPdfPage() {
       let semIrma = 0;
       for (const f of FONTES) {
         const paths = alvos.filter((a) => a.bucket === f.bucket).map((a) => a.path);
-        const existentes = await listarIrmasExistentes(f.bucket, paths, listar);
-        const faltam = pdfsSemIrma(paths, existentes).length;
-        porFonte.push({ rotulo: f.rotulo, pdfs: paths.length, semIrma: faltam });
+        // Mesmo tratamento do "Gerar": pasta que não lista NÃO entra em "sem imagem" (não se sabe) — vira
+        // "não foi possível listar", para a prévia bater com o que o Gerar vai fazer.
+        const pastasComErro = new Set<string>();
+        const existentes = await listarIrmasExistentes(f.bucket, paths, listar, undefined, (dir) =>
+          pastasComErro.add(dir),
+        );
+        const listaveis = paths.filter((p) => !pastasComErro.has(dirDoPath(p)));
+        const faltam = pdfsSemIrma(listaveis, existentes).length;
+        porFonte.push({ rotulo: f.rotulo, pdfs: paths.length, semIrma: faltam, semListagem: paths.length - listaveis.length });
         semIrma += faltam;
       }
+      if (tenantAtual.current !== tenantId) return; // trocou de loja durante a verificação: descarta
       setResumo({ porFonte, alvos, pdfs: alvos.length, semIrma });
     } catch (e) {
       toast.error(mensagemErro(e, "Não foi possível verificar os PDFs."));
@@ -163,6 +180,9 @@ function ManutencaoPdfPage() {
               {resumo.porFonte.map((f) => (
                 <li key={f.rotulo}>
                   {f.rotulo}: <strong>{f.pdfs}</strong> PDF(s), <strong>{f.semIrma}</strong> sem imagem
+                  {f.semListagem > 0 && (
+                    <span className="text-destructive"> · {f.semListagem} em pasta que não foi possível listar</span>
+                  )}
                 </li>
               ))}
               <li className="pt-1">
