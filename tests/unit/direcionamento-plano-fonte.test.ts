@@ -39,8 +39,8 @@ describe("Direcionamento — plano do modelo (Task 7)", () => {
     expect(tela).toContain("isFetching: regrasFetching");
     expect(tela).toContain("isFetching: modeloFetching");
     expect(tela).toContain("isFetching: lojasFetching");
-    expect(tela).toContain("if (!dataSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;");
-    expect(tela).toContain("hydrated, dataSettled, regrasFetching, modeloFetching, lojasFetching, usaMotor, planoFetching, plano, readOnly");
+    expect(tela).toContain("if (!hydrateSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;");
+    expect(tela).toContain("hydrated, hydrateSettled, regrasFetching, modeloFetching, lojasFetching, usaMotor, planoFetching, plano, readOnly");
   });
   it("I1 (T7 fix2): a regra do preenchimento recebe a base do SERVIDOR (não conta pendentes/0-sobre-0 como minha edição)", () => {
     expect(tela).toContain("base: baseServidor");

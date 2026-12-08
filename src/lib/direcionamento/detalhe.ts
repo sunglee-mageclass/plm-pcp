@@ -44,9 +44,11 @@ export type DadosDetalhe = {
   /** tamanhos da tela, NA ORDEM da grade (as regras falam da posição). */
   tamanhos: readonly string[];
   tamanhoTipo: TamanhoTipo;
-  /** `tenant_config.tamanhos_grade` já CHEGOU (query com sucesso). O motor é POSICIONAL: sem isso a tela cairia na ordem de fallback
-   *  (PP|P|M|G|GG) e leria uma grade PPP|PP|P|M|G|GG na ordem trocada — distribuição errada com Σ = real (falha MUDA). */
-  tamanhosProntos: boolean;
+  /** A ORDEM configurada da loja (`tenant_config.tamanhos_grade`, já passada por `tamanhosConfigurados`); `null` = ainda não
+   *  chegou / loja sem config. O motor é POSICIONAL: sem a ordem real a tela cairia no fallback (PP|P|M|G|GG) e leria uma grade
+   *  PPP|PP|P|M|G|GG na ordem trocada — distribuição errada com Σ = real (falha MUDA). Por isso NÃO há plano sem ela, e tamanho
+   *  presente na grade real fora dela também recusa (nunca "extras" anexados em silêncio). */
+  ordemConfigurada: readonly string[] | null;
   /** variante_numero → rótulo (o mesmo que a tela mostra). */
   rotuloVariante: Record<number, string>;
   /** `tenant_config.direcionamento_regras` CRU (jsonb) — o motor re-filtra. */
@@ -77,6 +79,21 @@ const texto = (v: string | null | undefined): string | undefined => {
 };
 const numero = (v: number | null | undefined): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
+
+/** `tenant_config.tamanhos_grade` (jsonb cru) → a ordem configurada, ou `null` quando ausente/vazia/malformada (loja sem linha
+ *  de config incluída). Derivar do DADO, não do status da query: `maybeSingle` dá sucesso com `null`. */
+export function tamanhosConfigurados(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const lista = raw.map((t) => String(t ?? "").trim()).filter((t) => t !== "");
+  return lista.length > 0 ? lista : null;
+}
+
+/** Algum tamanho presente na grade real NÃO está na ordem configurada? (grade UN de acessório é isenta: não tem tamanho.) */
+function tamanhoForaDaOrdem(d: DadosDetalhe): boolean {
+  if (ehGradeAcessorio(d.tamanhos)) return false;
+  const ordem = new Set(d.ordemConfigurada ?? []);
+  return d.cadGrades.some((g) => Object.keys(g.grades_reais ?? {}).some((t) => !ordem.has(t)));
+}
 
 /** Monta a entrada do motor com o que a tela já tem. */
 export function montarEntradaMotor(d: DadosDetalhe): EntradaDistribuir {
@@ -133,7 +150,8 @@ export type PlanoDoMotor = { plano: PlanoModelo | null; motivo: MotivoSemPlano |
 
 /** O plano da tela, pelo MOTOR (vale para interno E comprado). Sem regras ativas / grade real / loja ativa ⇒ sem plano + o motivo. */
 export function planoPeloMotor(d: DadosDetalhe): PlanoDoMotor {
-  if (!d.tamanhosProntos) return { plano: null, motivo: "sem_tamanhos" };
+  if (!d.ordemConfigurada || d.ordemConfigurada.length === 0 || tamanhoForaDaOrdem(d))
+    return { plano: null, motivo: "sem_tamanhos" };
   if (!temRegrasAtivas(d.regras)) return { plano: null, motivo: "sem_regras" };
   if (d.cadGrades.length === 0) return { plano: null, motivo: "sem_grade_real" };
   if (!d.lojas.some((l) => l.ativo)) return { plano: null, motivo: "sem_lojas" };
@@ -141,30 +159,38 @@ export function planoPeloMotor(d: DadosDetalhe): PlanoDoMotor {
 }
 
 type FluxoQuery = { fetched: boolean; fetching: boolean; ok: boolean };
-
-/** Todas as fontes que formam o payload do Salvar assentaram? (`dataSettled` da tela — gate da hidratação E do effect de MERGE.)
- *  ⚠️ `planoFetching` NÃO entra DE PROPÓSITO (I1 da revisão T3): o merge 3-vias roda quando `existing` chega e não re-roda
- *  quando uma query de referência volta a `fetching=false`; esperar a RPC do plano o faria ser PULADO num refetch por foco e a
- *  pessoa salvaria com rev novo + estado velho (lost update, apaga as linhas da outra). A RPC só gateia a 1ª carga, e só sem regras. */
-export function dadosAssentados(a: {
+type FontesDoPayload = {
   grades: FluxoQuery;
   existing: FluxoQuery;
   lojas: { fetched: boolean; ok: boolean };
-  regrasOk: boolean;
-  modeloOk: boolean;
-  tamanhosOk: boolean;
-  usaMotor: boolean;
-  planoFetched: boolean;
-}): boolean {
+};
+
+/** O MERGE 3-vias pode rodar? Só as 3 fontes que formam o payload do Salvar assentaram (grade real, linhas salvas, lojas).
+ *  ⚠️ NENHUMA query de REFERÊNCIA entra (tamanhos, regras, modelo, plano) — I1/S1 da revisão T3: o merge roda quando `existing`
+ *  chega e NÃO re-roda quando uma referência volta a `fetching=false`; esperá-la o faria ser PULADO num refetch por foco e a
+ *  pessoa salvaria com rev novo + estado velho (lost update: apaga as linhas da outra). */
+export function podeMergear(a: FontesDoPayload): boolean {
   const q = (f: FluxoQuery) => f.fetched && !f.fetching && f.ok;
+  return q(a.grades) && q(a.existing) && a.lojas.fetched && a.lojas.ok;
+}
+
+/** A HIDRATAÇÃO / auto-preenchimento pode rodar? = `podeMergear` + as referências que o PLANO usa: a query de tamanhos já
+ *  entregou (`tamanhosAssentou`; a ORDEM válida é checada em `planoPeloMotor`), regras, modelo e — SEM regras — a RPC do plano
+ *  (na 1ª carga; com regras ela não gateia). Re-roda quando assenta (é effect de hidratação, não de merge). */
+export function podeHidratar(
+  a: FontesDoPayload & {
+    regrasOk: boolean;
+    modeloOk: boolean;
+    tamanhosAssentou: boolean;
+    usaMotor: boolean;
+    planoFetched: boolean;
+  },
+): boolean {
   return (
-    q(a.grades) &&
-    q(a.existing) &&
-    a.lojas.fetched &&
-    a.lojas.ok &&
+    podeMergear(a) &&
+    a.tamanhosAssentou &&
     a.regrasOk &&
     a.modeloOk &&
-    a.tamanhosOk &&
     (a.usaMotor || a.planoFetched)
   );
 }

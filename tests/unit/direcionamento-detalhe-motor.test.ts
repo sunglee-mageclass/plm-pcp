@@ -10,12 +10,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { preencherComPlano } from "@/lib/direcionamento-plano";
 import {
-  dadosAssentados,
   deveAutoPreencher,
   ehGradeAcessorio,
   escolherFontePlano,
   montarEntradaMotor,
   planoPeloMotor,
+  podeHidratar,
+  podeMergear,
+  tamanhosConfigurados,
   tipoProdutoDaOrigem,
   type DadosDetalhe,
 } from "@/lib/direcionamento/detalhe";
@@ -51,7 +53,7 @@ function dados(over: Partial<DadosDetalhe> = {}): DadosDetalhe {
     lojas: LOJAS,
     tamanhos: TAM6,
     tamanhoTipo: "letra",
-    tamanhosProntos: true,
+    ordemConfigurada: TAM6,
     rotuloVariante: { 1: "1 - Vestido - Preto" },
     regras: REGRAS_AVE_RARA,
     leitura: null,
@@ -334,61 +336,121 @@ describe("escolherFontePlano — com regras vale o MOTOR; sem regras, o plano do
   });
 });
 
-describe("I2 (revisão T3) — o motor é POSICIONAL: sem `tamanhos_grade` carregado não há plano (ordem errada seria MUDA)", () => {
-  it("tamanhos ainda não prontos → sem plano, motivo 'sem_tamanhos' (não monta/roda o motor com a ordem de fallback)", () => {
-    expect(planoPeloMotor(dados({ tamanhosProntos: false }))).toEqual({
+describe("I2/S2/S3 — o motor é POSICIONAL: sem a ORDEM configurada (`tenant_config.tamanhos_grade`) não há plano (ordem errada seria MUDA)", () => {
+  it("S3: a ordem vem do DADO — null/undefined/[]/não-lista/itens vazios NÃO contam como configurada (loja sem linha de config incluída)", () => {
+    expect(tamanhosConfigurados(null)).toBeNull();
+    expect(tamanhosConfigurados(undefined)).toBeNull();
+    expect(tamanhosConfigurados([])).toBeNull();
+    expect(tamanhosConfigurados("PP,P")).toBeNull();
+    expect(tamanhosConfigurados(["", "  "])).toBeNull();
+    expect(tamanhosConfigurados([" PP ", "P", 38])).toEqual(["PP", "P", "38"]);
+  });
+  it("sem ordem configurada → sem plano, motivo 'sem_tamanhos' (nunca a ordem de fallback)", () => {
+    expect(planoPeloMotor(dados({ ordemConfigurada: null }))).toEqual({
+      plano: null,
+      motivo: "sem_tamanhos",
+    });
+    expect(planoPeloMotor(dados({ ordemConfigurada: [] }))).toEqual({
       plano: null,
       motivo: "sem_tamanhos",
     });
   });
-  it("com os tamanhos prontos o plano sai normalmente", () => {
-    expect(planoPeloMotor(dados({ tamanhosProntos: true })).plano).not.toBeNull();
+  it("com a ordem configurada cobrindo a grade o plano sai normalmente", () => {
+    expect(planoPeloMotor(dados({ ordemConfigurada: TAM6 })).plano).not.toBeNull();
   });
-  it("a ORDEM dos tamanhos muda a leitura: PPP|PP|P|M|G|GG lida na ordem de fallback PP|P|M|G|GG dá resultado diferente (por isso o gate)", () => {
+  it("S2: tamanho PRESENTE na grade real mas FORA da ordem configurada → recusa (sem append silencioso de 'extras')", () => {
     const grade = { PPP: 2, PP: 2, P: 4, M: 4, G: 2, GG: 2 };
-    const cert = planoPeloMotor(
-      dados({ tamanhos: TAM6, cadGrades: [{ variante_numero: 1, grades_reais: grade }] }),
-    ).plano!;
-    const errada = planoPeloMotor(
+    const r = planoPeloMotor(
       dados({
-        tamanhos: ["PP", "P", "M", "G", "GG"],
+        ordemConfigurada: ["PP", "P", "M", "G", "GG"],
+        tamanhos: ["PP", "P", "M", "G", "GG", "PPP"],
         cadGrades: [{ variante_numero: 1, grades_reais: grade }],
       }),
-    ).plano!;
-    expect(JSON.stringify(cert.celulas)).not.toEqual(JSON.stringify(errada.celulas));
+    );
+    expect(r).toEqual({ plano: null, motivo: "sem_tamanhos" });
+    // a MESMA grade com a ordem correta distribui
+    expect(
+      planoPeloMotor(dados({ cadGrades: [{ variante_numero: 1, grades_reais: grade }] })).plano,
+    ).not.toBeNull();
+  });
+  it("S2: vale para QUALQUER variante (não só a primeira)", () => {
+    const r = planoPeloMotor(
+      dados({
+        cadGrades: [
+          { variante_numero: 1, grades_reais: gradeReal(REAL) },
+          { variante_numero: 2, grades_reais: { ...gradeReal(REAL), XG: 3 } },
+        ],
+      }),
+    );
+    expect(r.motivo).toBe("sem_tamanhos");
+  });
+  it("acessório (grade UN) é isento: 'UN' não está em tamanhos_grade e mesmo assim distribui", () => {
+    const r = planoPeloMotor(
+      dados({
+        tamanhos: ["UN"],
+        ordemConfigurada: TAM6,
+        cadGrades: [{ variante_numero: 1, grades_reais: { UN: 30 } }],
+        regras: REGRAS_ACESSORIO,
+      }),
+    );
+    expect(r.plano).not.toBeNull();
   });
 });
 
-describe("I1 (revisão T3) — dadosAssentados: o merge NÃO pode ser pulado porque a RPC do plano está em voo", () => {
+describe("S1/I1 — merge e hidratação são decisões SEPARADAS: referência (tamanhos/regras/modelo/plano) nunca bloqueia o merge", () => {
   const ok = {
     grades: { fetched: true, fetching: false, ok: true },
     existing: { fetched: true, fetching: false, ok: true },
     lojas: { fetched: true, ok: true },
+  };
+  const hid = {
+    ...ok,
     regrasOk: true,
     modeloOk: true,
-    tamanhosOk: true,
+    tamanhosAssentou: true,
     usaMotor: false,
     planoFetched: true,
   };
-  it("tudo assentado → true", () => {
-    expect(dadosAssentados(ok)).toBe(true);
+
+  it("podeMergear: só grade + existing + lojas — tabela-verdade", () => {
+    expect(podeMergear(ok)).toBe(true);
+    expect(podeMergear({ ...ok, grades: { ...ok.grades, fetching: true } })).toBe(false);
+    expect(podeMergear({ ...ok, grades: { ...ok.grades, ok: false } })).toBe(false);
+    expect(podeMergear({ ...ok, grades: { ...ok.grades, fetched: false } })).toBe(false);
+    expect(podeMergear({ ...ok, existing: { ...ok.existing, fetching: true } })).toBe(false);
+    expect(podeMergear({ ...ok, existing: { ...ok.existing, ok: false } })).toBe(false);
+    expect(podeMergear({ ...ok, lojas: { fetched: true, ok: false } })).toBe(false);
+    expect(podeMergear({ ...ok, lojas: { fetched: false, ok: true } })).toBe(false);
   });
-  it("sem regras e a RPC do plano em refetch (foco): continua true — não existe `planoFetching` na decisão (o merge roda assim que `existing` chega)", () => {
-    expect(dadosAssentados({ ...ok, usaMotor: false, planoFetched: true })).toBe(true);
-    expect("planoFetching" in ok).toBe(false);
+  it("podeMergear NÃO conhece tamanhos/regras/modelo/plano (o contrato não os aceita)", () => {
+    expect(podeMergear.length).toBe(1);
+    // mesmo com tudo de referência 'ruim' o merge segue liberado — a função só olha as 3 fontes do payload
+    expect(
+      podeMergear({
+        ...ok,
+        ...({
+          tamanhosAssentou: false,
+          regrasOk: false,
+          modeloOk: false,
+          planoFetched: false,
+        } as object),
+      }),
+    ).toBe(true);
   });
-  it("sem regras, a RPC nunca respondeu (1ª carga) → false; com regras a RPC não gateia", () => {
-    expect(dadosAssentados({ ...ok, planoFetched: false })).toBe(false);
-    expect(dadosAssentados({ ...ok, usaMotor: true, planoFetched: false })).toBe(true);
+  it("podeHidratar = podeMergear + tamanhos + regras + modelo + (motor || RPC já respondeu) — tabela-verdade", () => {
+    expect(podeHidratar(hid)).toBe(true);
+    expect(podeHidratar({ ...hid, grades: { ...ok.grades, fetching: true } })).toBe(false); // herda o merge
+    expect(podeHidratar({ ...hid, existing: { ...ok.existing, ok: false } })).toBe(false);
+    expect(podeHidratar({ ...hid, tamanhosAssentou: false })).toBe(false);
+    expect(podeHidratar({ ...hid, regrasOk: false })).toBe(false);
+    expect(podeHidratar({ ...hid, modeloOk: false })).toBe(false);
+    expect(podeHidratar({ ...hid, planoFetched: false })).toBe(false); // sem regras: espera a RPC na 1ª carga
+    expect(podeHidratar({ ...hid, planoFetched: false, usaMotor: true })).toBe(true); // com regras a RPC não gateia
   });
-  it("cada fonte que formam o payload do Salvar segue obrigatória (grade, existing, lojas, regras, modelo, tamanhos)", () => {
-    expect(dadosAssentados({ ...ok, grades: { ...ok.grades, fetching: true } })).toBe(false);
-    expect(dadosAssentados({ ...ok, existing: { ...ok.existing, fetching: true } })).toBe(false);
-    expect(dadosAssentados({ ...ok, existing: { ...ok.existing, ok: false } })).toBe(false);
-    expect(dadosAssentados({ ...ok, lojas: { fetched: true, ok: false } })).toBe(false);
-    expect(dadosAssentados({ ...ok, regrasOk: false })).toBe(false);
-    expect(dadosAssentados({ ...ok, modeloOk: false })).toBe(false);
-    expect(dadosAssentados({ ...ok, tamanhosOk: false })).toBe(false);
+  it("RPC do plano em refetch não aparece em NENHUMA das duas decisões (sem `planoFetching`)", () => {
+    expect("planoFetching" in hid).toBe(false);
+    expect(podeMergear(ok)).toBe(true);
+    expect(podeHidratar(hid)).toBe(true);
   });
 });
 
@@ -436,10 +498,12 @@ describe("fiação da tela (asserção de fonte)", () => {
   });
 
   it("sem regras a hidratação volta a esperar a RPC (como antes); com regras ela não gateia", () => {
-    expect(tela).toContain("dadosAssentados({");
+    expect(tela).toContain("podeHidratar({");
+    expect(tela).toContain("podeMergear({");
+    expect(tela).not.toContain("dadosAssentados");
     expect(tela).not.toContain("(usaMotor || (planoFetched && !planoFetching))");
     expect(tela).toContain(
-      "if (!dataSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;",
+      "if (!hydrateSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;",
     );
   });
 
@@ -471,13 +535,30 @@ describe("fiação da tela (asserção de fonte)", () => {
     expect(tela).toContain('"confirmar_direcionamento"');
   });
 
-  it("I2: `tamanhos_grade` (query compartilhada com o CQ) entra no gate, no erro de carga e no 'Tentar de novo'", () => {
-    expect(tela).toContain("isSuccess: tamanhosOk");
+  it("S1: o effect de MERGE usa só podeMergear; a HIDRATAÇÃO usa podeHidratar (que inclui tamanhos/regras/modelo)", () => {
+    expect(tela).toContain(
+      "if (!hydrated || reseedingRef.current || !cad?.id || !mergeSettled) return;",
+    );
+    expect(tela).toContain(
+      "if (!hydrateSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;",
+    );
+    expect(tela).toContain("hydrated, hydrateSettled, regrasFetching");
+  });
+
+  it("S1: Salvar/Confirmar travam sem a ordem dos tamanhos carregada (`tamanhosAssentou`) — 3 botões", () => {
+    expect(conta("|| !tenantId || !tamanhosAssentou}")).toBe(3);
+  });
+
+  it("S3: `tamanhosOk` vem do DADO (lista não vazia), `tamanhosAssentou` = a query já entregou; erro/retry no banner", () => {
+    expect(tela).toContain(
+      "const ordemTamanhos = tamanhosConfigurados((tenantCfg as any)?.tamanhos_grade);",
+    );
+    expect(tela).toContain("const tamanhosAssentou = tenantCfg !== undefined;");
     expect(tela).toContain("isError: tamanhosErrored");
-    expect(tela).toContain("tamanhosOk,");
     expect(tela).toContain("|| tamanhosErrored");
     expect(tela).toContain("refetchTamanhos()");
-    expect(tela).toContain("tamanhosProntos: tamanhosOk");
+    expect(tela).toContain("ordemConfigurada: ordemTamanhos");
+    expect(tela).not.toContain("isSuccess: tamanhosOk");
   });
 
   it("M1: o card do plano só renderiza depois de hidratar (nada de 'Sem plano' durante o Carregando…)", () => {

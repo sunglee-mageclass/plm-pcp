@@ -34,7 +34,7 @@ export const TEXTO_MOTIVO_SEM_PLANO: Record<MotivoSemPlano, string> = {
   sem_regras: "a loja ainda não tem regras de distribuição ativas (configure as regras do Direcionamento)",
   sem_grade_real: "este modelo ainda não tem Grade Real",
   sem_lojas: "não há loja ativa para receber a distribuição",
-  sem_tamanhos: "os tamanhos da grade da loja ainda não foram carregados",
+  sem_tamanhos: "a ordem dos tamanhos da loja não está disponível ou não cobre a grade deste modelo",
 };
 
 /** Quantidade do plano numa célula; null = a loja não tem essa cor no plano ("—"). */

@@ -41,7 +41,7 @@ import {
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
 import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
-import { dadosAssentados, deveAutoPreencher, escolherFontePlano, planoPeloMotor, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
+import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 import { PlanoDoModeloCard } from "@/components/direcionamento/PlanoDoModeloCard";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
@@ -157,7 +157,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
   // tamanhos em si (quais existem) vêm de `cad_grades`, que já está no gate de hidratação
   // (`dataSettled`/`dirLoadError`) — lançar erro aqui não muda nada funcional nesta tela, mas
   // precisa ser idêntico ao CQ Pré para não depender de qual tela busca a key primeiro.
-  const { data: tenantCfg, isSuccess: tamanhosOk, isError: tamanhosErrored, refetch: refetchTamanhos } = useQuery({
+  const { data: tenantCfg, isError: tamanhosErrored, refetch: refetchTamanhos } = useQuery({
     queryKey: ["tenant_config", "tamanhos", tenantId],
     enabled: !!tenantId,
     queryFn: async () => {
@@ -166,6 +166,12 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
       return data;
     },
   });
+
+  // S3 (revisão T3): a ORDEM dos tamanhos vem do DADO (lista não vazia), não do status da query — `maybeSingle` dá sucesso com
+  // `null` (loja sem linha de config) e isso NÃO é "ordem pronta". `tamanhosAssentou` = a query já entregou (dado retido num
+  // refetch com erro; só `undefined` antes da 1ª carga ou ao trocar de loja) — gateia a hidratação e trava o Salvar.
+  const ordemTamanhos = tamanhosConfigurados((tenantCfg as any)?.tamanhos_grade);
+  const tamanhosAssentou = tenantCfg !== undefined;
 
   // Lojas do tenant (ativas E desativadas — as desativadas só aparecem quando têm linha
   // histórica). E-commerce (default) primeiro, depois ordem.
@@ -376,18 +382,16 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
   // Salvar (`cadGrades`/`existing`/`lojas`) — `isFetched` sozinho também fica true depois de um
   // ERRO (TanStack v5); sem isso, uma falha de rede hidratava como "sem linhas" e o Salvar
   // mandaria `_rows:[]` (caso GRAVE — invariante #10, `_salvar_direcionamento_core` apaga tudo).
-  // I1/I2 (revisão T3): decisão pura em `dadosAssentados` — sem `planoFetching` (não pode pular o merge) e COM `tamanhosOk`
-  // (o motor é posicional: a ordem dos tamanhos só vale depois de `tamanhos_grade` chegar).
-  const dataSettled = dadosAssentados({
+  // I1/S1 (revisão T3): MERGE e HIDRATAÇÃO são decisões separadas (helpers puros em detalhe.ts). O merge só espera as 3 fontes do
+  // payload (grade real, linhas salvas, lojas) — referência (tamanhos/regras/modelo/plano) NUNCA o bloqueia (lost update). A
+  // hidratação/auto-preenchimento espera também as referências do plano; sem `planoFetching` (re-roda ao assentar).
+  const fontesDoPayload = {
     grades: { fetched: gradesFetched, fetching: gradesFetching, ok: gradesOk },
     existing: { fetched: existingFetched, fetching: existingFetching, ok: existingOk },
     lojas: { fetched: lojasFetched, ok: lojasOk },
-    regrasOk,
-    modeloOk,
-    tamanhosOk,
-    usaMotor,
-    planoFetched,
-  });
+  };
+  const mergeSettled = podeMergear({ ...fontesDoPayload });
+  const hydrateSettled = podeHidratar({ ...fontesDoPayload, regrasOk, modeloOk, tamanhosAssentou, usaMotor, planoFetched });
   // Fix hidratação rodada 2 (achado N4): `dir-controle` (a âncora de rev) entra no `dirLoadError`
   // — antes, uma falha nela travava o Salvar mudo (M4: `dirControle === undefined`) sem banner
   // nem "Tentar de novo", indistinguível de "ainda carregando".
@@ -405,7 +409,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
         lojas: lojas as Loja[],
         tamanhos,
         tamanhoTipo: tipoTam,
-        tamanhosProntos: tamanhosOk,
+        ordemConfigurada: ordemTamanhos,
         rotuloVariante: labelByNumero,
         regras: regrasCfg?.direcionamento_regras ?? null,
         leitura: regrasCfg?.direcionamento_leitura ?? null,
@@ -417,7 +421,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           preco: (modelo as any)?.preco_venda,
         },
       }),
-    [cadGrades, lojas, tamanhos, tipoTam, tamanhosOk, labelByNumero, regrasCfg, modelo],
+    [cadGrades, lojas, tamanhos, tipoTam, ordemTamanhos, labelByNumero, regrasCfg, modelo],
   );
   const { plano, motivo: planoMotivo, fonte: fontePlano } = escolherFontePlano({
     temRegras: usaMotor,
@@ -464,7 +468,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     // ANTIGO (fora do dataSettled compartilhado: o effect de MERGE abaixo não depende do plano e não pode esperar por isto).
     // M11 (T7 fix2): lojas em refetch não devem semear a regra do preenchimento com um conjunto de lojas antigo —
     // `paresHistoricos`/`lojasVisiveis` dependem de `lojas`, e um refetch em voo pode trocar quem é "editável" a meio da hidratação.
-    if (!dataSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;
+    if (!hydrateSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;
     const obj: Record<number, VarState> = {};
     (cadGrades as any[]).forEach((g) => {
       obj[g.variante_numero] = {
@@ -505,14 +509,14 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     setPreench(p ? { aplicado: true, pendentes: p.pendentes, doPlano: new Set(p.doPlano) } : { aplicado: false, pendentes: [], doPlano: new Set() });
     setHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cadGrades, existing, cad?.id, hydrated, dataSettled, regrasFetching, modeloFetching, lojasFetching, usaMotor, planoFetching, plano, readOnly]);
+  }, [cadGrades, existing, cad?.id, hydrated, hydrateSettled, regrasFetching, modeloFetching, lojasFetching, usaMotor, planoFetching, plano, readOnly]);
 
   // MERGE 3-vias quando chega UPDATE alheio (o `existing` refetcha por postgres_changes da âncora).
   // Gated por `hydrated` (só depois do seed) e `!reseedingRef` (o pós-save re-baselina sozinho).
   // Monta o `fresh` (estado do servidor) no shape GradeDir e funde com o meu (`state`), preservando
   // minhas células tocadas e sinalizando conflito onde EU e o servidor divergimos na MESMA célula.
   useEffect(() => {
-    if (!hydrated || reseedingRef.current || !cad?.id || !dataSettled) return;
+    if (!hydrated || reseedingRef.current || !cad?.id || !mergeSettled) return;
     const fresh: GradeDir = {};
     (cadGrades as any[]).forEach((g) => { fresh[g.variante_numero] = {}; });
     (existing as any[]).forEach((d) => {
@@ -812,14 +816,14 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
               core` trata o payload como estado COMPLETO e APAGA todas as linhas de
               `direcionamento_lojas` do CAD (o caso GRAVE original do P-57). Durante um refetch
               NORMAL o `tenantId` antigo continua em cache, então não pisca. */}
-          <Button variant="outline" onClick={() => saveMut.mutate()} disabled={saveMut.isPending || readOnly || temConflito || !hydrated || cadErro || dirControle === undefined || !tenantId} title={temConflito ? "Resolva os conflitos antes de salvar" : undefined} aria-label="Salvar">
+          <Button variant="outline" onClick={() => saveMut.mutate()} disabled={saveMut.isPending || readOnly || temConflito || !hydrated || cadErro || dirControle === undefined || !tenantId || !tamanhosAssentou} title={temConflito ? "Resolva os conflitos antes de salvar" : undefined} aria-label="Salvar">
             <Save className="h-4 w-4 md:mr-2" /><span className="max-md:sr-only">Salvar</span>
           </Button>
           <Button
             title={temConflito ? "Resolva os conflitos antes de confirmar" : (motivo ?? undefined)}
             aria-label="Confirmar Direcionamento"
             onClick={() => confirmMut.mutate()}
-            disabled={confirmMut.isPending || saveMut.isPending || readOnly || !cad?.id || !!motivo || temConflito || !hydrated || cadErro || dirControle === undefined || !tenantId}
+            disabled={confirmMut.isPending || saveMut.isPending || readOnly || !cad?.id || !!motivo || temConflito || !hydrated || cadErro || dirControle === undefined || !tenantId || !tamanhosAssentou}
           >
             <CheckCircle2 className="h-4 w-4 md:mr-2" /><span className="max-md:sr-only">Confirmar Direcionamento</span>
           </Button>
@@ -829,7 +833,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           {/* Fix hidratação (P-57 A): mesma trava `!hydrated` do Salvar acima (modo "editing" pós-confirmado).
               Fix hidratação rodada 1 (achado M4): + `dirControle === undefined`, mesmo motivo do Salvar acima.
               Fix hidratação rodada 6 (N5c): + `|| !tenantId`, mesmo motivo dos 2 botões acima. */}
-          <Button onClick={() => saveMut.mutate()} disabled={saveMut.isPending || readOnly || temConflito || !hydrated || cadErro || dirControle === undefined || !tenantId} title={temConflito ? "Resolva os conflitos antes de salvar" : undefined} aria-label="Salvar">
+          <Button onClick={() => saveMut.mutate()} disabled={saveMut.isPending || readOnly || temConflito || !hydrated || cadErro || dirControle === undefined || !tenantId || !tamanhosAssentou} title={temConflito ? "Resolva os conflitos antes de salvar" : undefined} aria-label="Salvar">
             <Save className="h-4 w-4 md:mr-2" /><span className="max-md:sr-only">Salvar</span>
           </Button>
           <Button variant="ghost" onClick={pedirDesmarcar} disabled={desmarcarMut.isPending || readOnly} aria-label="Desmarcar">
