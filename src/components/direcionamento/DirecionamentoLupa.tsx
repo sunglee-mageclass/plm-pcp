@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
+import { RevisaoErroBadge } from "@/components/producao/RevisaoErro";
 import { ModeloResumoFoto } from "@/components/shared/ModeloResumoFoto";
 import { DesconfirmarBotao, DirStatusSelo } from "@/components/direcionamento/DirecionamentoStatus";
 import { filtrarProdutos, type DirProduto } from "@/lib/direcionamento-indice";
 
-/** Teto de resultados na lupa (refinar a busca para ver mais) — a Lista é a visão de conjunto. */
+/** Teto de produtos listados (a busca refina para achar um específico). */
 export const LIMITE_RESULTADOS_LUPA = 30;
 
 /**
- * Aba **Buscar** do índice do Direcionamento — a porta de entrada: lupa por nome/REF (sem acento, `semAcento`),
+ * Índice do Direcionamento (tela ÚNICA, sem abas): barra de busca por nome/REF (sem acento, `semAcento`),
  * mesmo padrão do `OcRoloCombobox` (Command + CommandInput), só que INLINE (sem Popover: é a tela, não um campo).
  * A filtragem é nossa (`filtrarProdutos`, `shouldFilter={false}`) para valer nome + REF juntos e ser testável.
  * `produtos` chega JÁ com os filtros do FilterButton aplicados e é listado logo ao abrir (até o teto); a busca só REFINA.
@@ -64,6 +65,7 @@ export function DirecionamentoLupa({
                   <span className="flex items-center gap-2 truncate text-xs text-muted-foreground">
                     <span className="font-mono text-primary">{p.ref ?? "—"}</span>
                     <VersaoBadge versao={p.versao} className="text-[10px]" />
+                    <RevisaoErroBadge revisao={p.revisao_pendente as any} etapa="direcionamento" />
                     {p.colecao && <span className="truncate">· {p.colecao}</span>}
                   </span>
                 </span>

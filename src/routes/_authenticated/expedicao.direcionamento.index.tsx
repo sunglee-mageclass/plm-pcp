@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Compass, Search, SlidersHorizontal } from "lucide-react";
+import { Compass, SlidersHorizontal } from "lucide-react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { DirecionamentoDetail } from "@/routes/_authenticated/expedicao.direcionamento.$modeloId";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
@@ -10,20 +10,16 @@ import { rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
 import { cqLiberado } from "@/lib/cq-status";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
 import { FilterButton } from "@/components/shared/filters";
-import { useSort } from "@/components/shared/sort";
 import { useReadOnly } from "@/components/RequirePermission";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { textoDesmarcarDirecionamento } from "@/lib/confirmacoes-textos";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { DirecionamentoLista } from "@/components/direcionamento/DirecionamentoLista";
 import { DirecionamentoLupa } from "@/components/direcionamento/DirecionamentoLupa";
 import { RegrasDrawer } from "@/components/direcionamento/RegrasDrawer";
-import { aplicarFiltrosDir, filtrarProdutos, type DirProduto } from "@/lib/direcionamento-indice";
+import { aplicarFiltrosDir, type DirProduto } from "@/lib/direcionamento-indice";
 
 export const Route = createFileRoute("/_authenticated/expedicao/direcionamento/")({
   component: DirListPage,
@@ -37,9 +33,6 @@ function DirListPage() {
   const [dirDirty, setDirDirty] = useState(false);
   const closeSheet = () => { setDirDirty(false); setSheetId(null); };
   const { requestClose, confirm } = useUnsavedGuard({ dirty: dirDirty, onClose: closeSheet });
-  const [q, setQ] = useState("");
-  // Reforma do Direcionamento: duas visões da MESMA lista — Buscar (lupa, porta de entrada) | Lista (visão de conjunto).
-  const [aba, setAba] = useState<"buscar" | "lista">("buscar");
   // Drawer de configuração das regras de distribuição (config global da loja; admin edita, leitor só vê).
   const [regrasAberto, setRegrasAberto] = useState(false);
   const readOnly = useReadOnly();
@@ -100,15 +93,11 @@ function DirListPage() {
     () => Array.from(new Set(rows.map((r: any) => r.colecao).filter(Boolean))) as string[],
     [rows],
   );
-  // Filtros do FilterButton valem nas DUAS abas; a busca de texto `q` (ref|nome) é do cabeçalho da Lista
-  // (na aba Buscar a lupa é a própria busca).
+  // Tela ÚNICA (sem abas): os filtros do FilterButton alimentam a lista; a busca de texto (nome/REF) é a da própria lupa e só REFINA.
   const filtradosPorFiltro = useMemo(
     () => aplicarFiltrosDir(rows as DirProduto[], { colecao: fColecao, mes: fMes, ano: fAno, linha: fLinha, status: fStatus, origem: fOrigem }),
     [rows, fColecao, fMes, fAno, fLinha, fStatus, fOrigem],
   );
-  const filtered = useMemo(() => filtrarProdutos(filtradosPorFiltro, q), [filtradosPorFiltro, q]);
-  const { sorted, sortKey, sortDir, toggle } = useSort(filtered, { key: "ref" });
-  const s = { sortKey, sortDir, toggle };
 
   // Desconfirmar daqui do índice = o MESMO UPDATE direto em `cad` da tela de detalhe (`desmarcarMut`) e o MESMO
   // diálogo (`textoDesmarcarDirecionamento`, [camada C2 · P-263 A]). As quantidades por loja já digitadas ficam salvas.
@@ -147,12 +136,6 @@ function DirListPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {aba === "lista" && (
-            <div className="relative flex-1 max-w-sm">
-              <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-9" placeholder={`${fl("ref")} ou nome…`} value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-          )}
           <Button variant="outline" onClick={() => setRegrasAberto(true)} data-testid="dir-abrir-regras">
             <SlidersHorizontal /> Regras de distribuição
           </Button>
@@ -174,35 +157,15 @@ function DirListPage() {
         </div>
       </header>
 
-      <Tabs value={aba} onValueChange={(v) => setAba(v as "buscar" | "lista")}>
-        <TabsList>
-          <TabsTrigger value="buscar">Buscar produto</TabsTrigger>
-          <TabsTrigger value="lista">Lista{!isLoading ? ` (${filtered.length})` : ""}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="buscar" className="mt-4">
-          <DirecionamentoLupa
-            produtos={filtradosPorFiltro}
-            isLoading={isLoading}
-            refLabel={fl("ref")}
-            readOnly={readOnly}
-            desconfirmando={desmarcarMut.isPending}
-            onAbrir={setSheetId}
-            onDesconfirmar={pedirDesmarcar}
-          />
-        </TabsContent>
-        <TabsContent value="lista" className="mt-4">
-          <DirecionamentoLista
-            rows={sorted as DirProduto[]}
-            isLoading={isLoading}
-            sortState={s}
-            refLabel={fl("ref")}
-            readOnly={readOnly}
-            desconfirmando={desmarcarMut.isPending}
-            onAbrir={setSheetId}
-            onDesconfirmar={pedirDesmarcar}
-          />
-        </TabsContent>
-      </Tabs>
+      <DirecionamentoLupa
+        produtos={filtradosPorFiltro}
+        isLoading={isLoading}
+        refLabel={fl("ref")}
+        readOnly={readOnly}
+        desconfirmando={desmarcarMut.isPending}
+        onAbrir={setSheetId}
+        onDesconfirmar={pedirDesmarcar}
+      />
 
       {dialogConfirmacao}
 

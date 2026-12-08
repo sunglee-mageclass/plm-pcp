@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-// Direcionamento · índice (reforma, Task 4): abas Buscar | Lista + lupa por nome/REF + badge "confirmado" + desconfirmar.
+// Direcionamento · índice (reforma, Task 4 + índice ÚNICO): UMA tela (sem abas) — barra de busca + lista de produtos sempre visível
+// (foto, nome, REF, versão, coleção, selo confirmado/pendente, desconfirmar). Busca por nome/REF só REFINA.
 //   Parte 1 — helper puro (`direcionamento-indice`): ehConfirmado / filtrarProdutos (semAcento, nome + REF) / aplicarFiltrosDir / podeDesconfirmar.
-//   Parte 2 — render real (react-dom + happy-dom) da página com supabase/Sheet mockados: alterna abas, lupa, abrir, badge,
-//             desconfirmar (AlertDialog → UPDATE em `cad` + invalidações), filtro valendo nas duas abas, leitor sem desconfirmar.
+//   Parte 2 — render real (react-dom + happy-dom) da página com supabase/Sheet mockados: sem abas, lista ao abrir, busca refina, abrir,
+//             badge, desconfirmar (AlertDialog → UPDATE em `cad` + invalidações), filtro, teto 30, leitor sem desconfirmar.
 //   Parte 3 — asserções de FONTE (o que o render não alcança): a query e o `.or()` do índice seguem como estavam.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act, useState } from "react";
@@ -154,11 +155,6 @@ async function montar() {
   await tick(15);
 }
 const texto = () => document.body.textContent ?? "";
-const abaBotao = (nome: string) => Array.from(document.querySelectorAll('[role="tab"]')).find((t) => t.textContent?.includes(nome)) as HTMLElement;
-const trocarAba = async (nome: string) => {
-  await act(async () => { abaBotao(nome).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
-  await tick(5);
-};
 const clicar = async (el: Element | null | undefined) => {
   if (!el) throw new Error("elemento não encontrado");
   await act(async () => { (el as HTMLElement).click(); });
@@ -174,10 +170,9 @@ const digitarNaLupa = async (v: string) => {
   await tick(5);
 };
 const resultados = () => Array.from(document.querySelectorAll('[data-testid="dir-resultado"]'));
-const linhasLista = () => Array.from(document.querySelectorAll('[data-testid="dir-linha"]'));
 const botoesDesconfirmar = () => Array.from(document.querySelectorAll('button[data-testid="dir-desconfirmar"]'));
-// Na Lista o botão existe 2× por linha no DOM (célula do card mobile `md:hidden` + célula desktop, como o selo): conta MODELOS.
 const modelosComDesconfirmar = () => Array.from(new Set(botoesDesconfirmar().map((b) => b.closest("[data-modelo]")?.getAttribute("data-modelo"))));
+const ids = () => resultados().map((r) => r.getAttribute("data-modelo"));
 
 beforeEach(() => {
   db.updates = [];
@@ -199,131 +194,82 @@ afterEach(async () => {
   while (document.body.firstChild) document.body.removeChild(document.body.firstChild);
 });
 
-describe("índice do Direcionamento — abas Buscar | Lista", () => {
-  it("nasce em Buscar (porta de entrada) e alterna para Lista e de volta", async () => {
+const confirmarNoDialogo = async () => {
+  const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
+  await clicar(confirmar);
+  await tick(10);
+};
+
+describe("índice do Direcionamento — tela única (lista + busca)", () => {
+  it("NÃO há abas nem tabela: uma barra de busca e a lista de produtos sempre visível", async () => {
     await montar();
-    expect(abaBotao("Buscar").getAttribute("data-state")).toBe("active");
+    expect(document.querySelector('[role="tab"]')).toBeNull();
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(document.querySelector("table")).toBeNull();
     expect(document.querySelector("[cmdk-input]")).not.toBeNull();
-    expect(linhasLista().length).toBe(0);
-
-    await trocarAba("Lista");
-    expect(abaBotao("Lista").getAttribute("data-state")).toBe("active");
-    expect(linhasLista().length).toBe(3); // m4 fica de fora (CQ não liberado) — a query/filtro de hoje não mudou
-    expect(document.querySelector("[cmdk-input]")).toBeNull();
-
-    await trocarAba("Buscar");
-    expect(document.querySelector("[cmdk-input]")).not.toBeNull();
-    expect(linhasLista().length).toBe(0);
+    expect(texto()).not.toContain("Buscar produto |");
   });
 
-  it("ao abrir Buscar SEM digitar, lista os produtos do filtro atual (não a dica); digitar só REFINA", async () => {
+  it("ao abrir, lista os produtos do filtro atual (sem digitar); o CQ não liberado fica de fora", async () => {
     await montar();
-    expect(resultados().map((r) => r.getAttribute("data-modelo")).sort()).toEqual(["m1", "m2", "m3"]); // m4 (CQ) fora, como na Lista
+    expect(ids().sort()).toEqual(["m1", "m2", "m3"]); // m4 (CQ pendente) fora — a query/filtro de hoje não mudou
     expect(texto()).not.toContain("Digite o nome");
-    await digitarNaLupa("crepe");
-    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m2"]);
-    await digitarNaLupa("");
-    expect(resultados().length).toBe(3); // apagar o texto volta à lista inteira
   });
 
-  it("sem digitar, a lista já respeita o filtro (FilterButton) e mostra selo + desconfirmar; desconfirma sem ter digitado", async () => {
-    filtros.inicial = { Status: ["separado"] };
-    await montar();
-    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m1"]);
-    expect(resultados()[0].textContent).toContain("Confirmado");
-    await clicar(botoesDesconfirmar()[0]);
-    const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
-    await clicar(confirmar);
-    await tick(10);
-    expect(db.updates.map((u) => u.eq)).toEqual([[["id", "cad-m1"]]]);
-  });
-
-  it("sem produto nenhum no filtro, mostra 'Nenhum produto encontrado' mesmo sem texto", async () => {
-    filtros.inicial = { Status: ["separado"], Origem: ["revenda"] };
-    await montar();
-    expect(resultados().length).toBe(0);
-    expect(texto()).toContain("Nenhum produto encontrado");
-  });
-
-  it("o teto de resultados segue valendo ao abrir (30) com o rodapé 'refine a busca'", async () => {
-    db.modelos = Array.from({ length: 35 }, (_, i) => linha(`x${i}`, `RF${String(i).padStart(4, "0")}`, `Peça ${i}`, "pendente"));
-    await montar();
-    expect(resultados().length).toBe(30);
-    expect(texto()).toContain("Mostrando 30 de 35");
-  });
-
-  it("a lupa filtra por NOME (sem acento) e por REF", async () => {
+  it("digitar só REFINA: por NOME (sem acento) e por REF; apagar volta à lista inteira", async () => {
     await montar();
     await digitarNaLupa("midi");
-    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m1"]);
-
+    expect(ids()).toEqual(["m1"]);
     await digitarNaLupa("BL1000");
-    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m2"]);
-
+    expect(ids()).toEqual(["m2"]);
     await digitarNaLupa("plissada");
-    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m3"]);
-
+    expect(ids()).toEqual(["m3"]);
     await digitarNaLupa("zzzz");
     expect(resultados().length).toBe(0);
     expect(texto()).toContain("Nenhum produto encontrado");
+    await digitarNaLupa("");
+    expect(resultados().length).toBe(3);
   });
 
-  it("o resultado mostra nome, REF, coleção e o selo confirmado/pendente", async () => {
+  it("a linha mostra foto, nome, REF, coleção e o selo confirmado/pendente", async () => {
     await montar();
-    await digitarNaLupa("vestido");
-    const r = resultados()[0];
-    expect(r.textContent).toContain("Vestido Mídi Algodão");
-    expect(r.textContent).toContain("VM10000001");
-    expect(r.textContent).toContain("Verão");
-    expect(r.textContent).toContain("Confirmado");
-
-    await digitarNaLupa("blusa");
-    expect(resultados()[0].textContent).toContain("Pendente");
-    expect(resultados()[0].textContent).not.toContain("Confirmado");
+    const por = (id: string) => resultados().find((r) => r.getAttribute("data-modelo") === id)!;
+    expect(por("m1").querySelector('[data-testid="foto"]')).not.toBeNull();
+    expect(por("m1").textContent).toContain("Vestido Mídi Algodão");
+    expect(por("m1").textContent).toContain("VM10000001");
+    expect(por("m1").textContent).toContain("Verão");
+    expect(por("m1").textContent).toContain("Confirmado");
+    expect(por("m2").textContent).toContain("Pendente");
+    expect(por("m2").textContent).not.toContain("Confirmado");
+    expect(por("m3").textContent).toContain("Pendente"); // cad sem direcionamento_status = pendente
+    expect(por("m3").textContent).toContain("Inverno");
   });
 
-  it("clicar num resultado abre o detalhe daquele modelo (setSheetId)", async () => {
+  it("'Desconfirmar' só nos confirmados", async () => {
+    await montar();
+    expect(modelosComDesconfirmar()).toEqual(["m1"]);
+  });
+
+  it("clicar numa linha abre o detalhe daquele modelo (setSheetId)", async () => {
+    await montar();
+    await clicar(resultados().find((r) => r.getAttribute("data-modelo") === "m3"));
+    expect(document.querySelector('[data-testid="detalhe"]')?.getAttribute("data-id")).toBe("m3");
+  });
+
+  it("busca + clique abre o modelo certo", async () => {
     await montar();
     await digitarNaLupa("crepe");
     await clicar(resultados()[0]);
     expect(document.querySelector('[data-testid="detalhe"]')?.getAttribute("data-id")).toBe("m2");
   });
 
-  it("clicar numa linha da Lista abre o detalhe", async () => {
+  it("desconfirmar: abre o AlertDialog, Cancelar não grava; Confirmar faz UPDATE em cad e invalida dir-list/sidebar-badges", async () => {
     await montar();
-    await trocarAba("Lista");
-    await clicar(linhasLista().find((l) => l.getAttribute("data-modelo") === "m3"));
-    expect(document.querySelector('[data-testid="detalhe"]')?.getAttribute("data-id")).toBe("m3");
-  });
-
-  it("badge 'Confirmado' só para status 'separado' (Lista e Buscar); 'desconfirmar' só nos confirmados", async () => {
-    await montar();
-    await trocarAba("Lista");
-    const por = (id: string) => linhasLista().find((l) => l.getAttribute("data-modelo") === id)!;
-    expect(por("m1").textContent).toContain("Confirmado");
-    expect(por("m2").textContent).not.toContain("Confirmado");
-    expect(por("m2").textContent).toContain("Pendente");
-    expect(por("m3").textContent).toContain("Pendente"); // cad sem direcionamento_status = pendente
-    expect(modelosComDesconfirmar()).toEqual(["m1"]);
-    expect(por("m1").querySelector('button[data-testid="dir-desconfirmar"]')).not.toBeNull();
-
-    await trocarAba("Buscar");
-    await digitarNaLupa("a"); // todos que casam "a"
-    const doM1 = resultados().find((r) => r.getAttribute("data-modelo") === "m1")!;
-    expect(doM1.querySelector('button[data-testid="dir-desconfirmar"]')).not.toBeNull();
-    const doM2 = resultados().find((r) => r.getAttribute("data-modelo") === "m2")!;
-    expect(doM2.querySelector('button[data-testid="dir-desconfirmar"]')).toBeNull();
-  });
-
-  it("desconfirmar (Lista): abre o AlertDialog, Cancelar não grava; Confirmar faz UPDATE em cad e invalida dir-list/sidebar-badges", async () => {
-    await montar();
-    await trocarAba("Lista");
     const inv = vi.spyOn(qc, "invalidateQueries");
-
     await clicar(botoesDesconfirmar()[0]);
     expect(texto()).toContain("Desmarcar o Direcionamento de");
     expect(texto()).toContain("Vestido Mídi Algodão");
-    expect(aberto.ids).toEqual([]); // o clique do botão NÃO abre o detalhe da linha
+    expect(aberto.ids).toEqual([]); // o clique do botão NÃO abre o detalhe
     expect(db.updates.length).toBe(0);
 
     const cancelar = Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Cancelar");
@@ -331,10 +277,7 @@ describe("índice do Direcionamento — abas Buscar | Lista", () => {
     expect(db.updates.length).toBe(0);
 
     await clicar(botoesDesconfirmar()[0]);
-    const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
-    await clicar(confirmar);
-    await tick(10);
-
+    await confirmarNoDialogo();
     expect(db.updates.length).toBe(1);
     expect(db.updates[0].tabela).toBe("cad");
     expect(db.updates[0].payload).toEqual({ direcionamento_status: "pendente", direcionamento_confirmado_at: null });
@@ -345,39 +288,22 @@ describe("índice do Direcionamento — abas Buscar | Lista", () => {
     expect(toastMock.success).toHaveBeenCalled();
   });
 
-  it("desconfirmar também funciona pela lupa", async () => {
+  it("I1: após desconfirmar, o cache do detalhe do modelo é REMOVIDO e dir-plano-modelo é invalidado", async () => {
     await montar();
-    await digitarNaLupa("vestido");
-    await clicar(botoesDesconfirmar()[0]);
-    expect(aberto.ids).toEqual([]);
-    const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
-    await clicar(confirmar);
-    await tick(10);
-    expect(db.updates.map((u) => u.eq)).toEqual([[["id", "cad-m1"]]]);
-  });
-
-  it("I1: após desconfirmar, o cache do detalhe do modelo é REMOVIDO e dir-plano-modelo é invalidado (sem flash 'travado' ao reabrir)", async () => {
-    await montar();
-    await trocarAba("Lista");
-    // o detalhe já foi aberto antes: cache com o status velho
     qc.setQueryData(["dir-cad", "m1"], { id: "cad-m1", direcionamento_status: "separado" });
     qc.setQueryData(["dir-cad", "m2"], { id: "cad-m2", direcionamento_status: "pendente" });
     const rem = vi.spyOn(qc, "removeQueries");
     const inv = vi.spyOn(qc, "invalidateQueries");
     await clicar(botoesDesconfirmar()[0]);
-    const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
-    await clicar(confirmar);
-    await tick(10);
+    await confirmarNoDialogo();
     expect(rem.mock.calls.map((c) => JSON.stringify((c[0] as any).queryKey))).toContain(JSON.stringify(["dir-cad", "m1"]));
     expect(qc.getQueryData(["dir-cad", "m1"])).toBeUndefined();
     expect(qc.getQueryData(["dir-cad", "m2"])).toBeDefined(); // só o modelo desconfirmado
-    const chaves = inv.mock.calls.map((c) => JSON.stringify((c[0] as any).queryKey));
-    expect(chaves).toContain(JSON.stringify(["dir-plano-modelo"]));
+    expect(inv.mock.calls.map((c) => JSON.stringify((c[0] as any).queryKey))).toContain(JSON.stringify(["dir-plano-modelo"]));
   });
 
-  it("M1: Enter com foco no botão Desconfirmar da lupa NÃO dispara o onSelect do item (não abre o detalhe de outro modelo)", async () => {
+  it("M1: Enter com foco no botão Desconfirmar NÃO dispara o onSelect do item (não abre o detalhe de outro modelo)", async () => {
     await montar();
-    await digitarNaLupa("a"); // m1 (confirmado) + outros; o item selecionado do cmdk é o 1º
     const botao = botoesDesconfirmar()[0] as HTMLElement;
     await act(async () => {
       botao.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -390,70 +316,59 @@ describe("índice do Direcionamento — abas Buscar | Lista", () => {
   it("erro do UPDATE: toast de erro, nada some da tela", async () => {
     db.updateErro = { message: "boom" };
     await montar();
-    await trocarAba("Lista");
     await clicar(botoesDesconfirmar()[0]);
-    const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
-    await clicar(confirmar);
-    await tick(10);
+    await confirmarNoDialogo();
     expect(toastMock.error).toHaveBeenCalled();
     expect(toastMock.success).not.toHaveBeenCalled();
+    expect(ids().length).toBe(3);
   });
 
-  it("leitor (somente leitura) NÃO desconfirma: sem botão em nenhuma aba, mas ainda abre o detalhe", async () => {
+  it("leitor (somente leitura) NÃO desconfirma: sem botão, mas ainda abre o detalhe", async () => {
     perm.readOnly = true;
     await montar();
-    await trocarAba("Lista");
     expect(botoesDesconfirmar().length).toBe(0);
-    expect(linhasLista().length).toBe(3);
-    await trocarAba("Buscar");
-    await digitarNaLupa("vestido");
-    expect(botoesDesconfirmar().length).toBe(0);
-    await clicar(resultados()[0]);
+    expect(ids().length).toBe(3);
+    await clicar(resultados().find((r) => r.getAttribute("data-modelo") === "m1"));
     expect(document.querySelector('[data-testid="detalhe"]')?.getAttribute("data-id")).toBe("m1");
   });
 
-  it("o filtro (FilterButton) vale nas DUAS abas", async () => {
+  it("o filtro (FilterButton) alimenta a lista: Status e Origem restringem; sem produto = 'Nenhum produto encontrado'", async () => {
     filtros.inicial = { Status: ["separado"] };
     await montar();
     expect(document.querySelector('[data-testid="filtro-botao"]')).not.toBeNull();
-    await digitarNaLupa("a");
-    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m1"]); // m2/m3 pendentes ficam de fora
-    await trocarAba("Lista");
-    expect(linhasLista().map((l) => l.getAttribute("data-modelo"))).toEqual(["m1"]);
+    expect(ids()).toEqual(["m1"]);
+    expect(resultados()[0].textContent).toContain("Confirmado");
+    await clicar(botoesDesconfirmar()[0]);
+    await confirmarNoDialogo();
+    expect(db.updates.map((u) => u.eq)).toEqual([[["id", "cad-m1"]]]);
   });
 
-  it("o filtro por Origem também restringe a lupa e a Lista", async () => {
+  it("filtro por Origem restringe a lista; filtro que zera mostra o vazio mesmo sem texto", async () => {
     filtros.inicial = { Origem: ["revenda"] };
     await montar();
-    await digitarNaLupa("a");
-    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m3"]);
-    await trocarAba("Lista");
-    expect(linhasLista().map((l) => l.getAttribute("data-modelo"))).toEqual(["m3"]);
+    expect(ids()).toEqual(["m3"]);
+    await act(async () => { root?.unmount(); });
+    root = null; host?.remove(); host = null;
+    filtros.inicial = { Status: ["separado"], Origem: ["revenda"] };
+    await montar();
+    expect(resultados().length).toBe(0);
+    expect(texto()).toContain("Nenhum produto encontrado");
   });
 
-  it("a busca de texto da Lista (ref|nome) continua valendo e agora ignora acento", async () => {
+  it("o teto de resultados é 30 ao abrir, com o rodapé 'refine a busca'; a busca encontra o que ficou além do teto", async () => {
+    db.modelos = Array.from({ length: 35 }, (_, i) => linha(`x${i}`, `RF${String(i).padStart(4, "0")}`, `Peça ${i}`, "pendente"));
     await montar();
-    await trocarAba("Lista");
-    const input = document.querySelector('input[placeholder*="REF"]') as HTMLInputElement;
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      set.call(input, "midi");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await tick(5);
-    expect(linhasLista().map((l) => l.getAttribute("data-modelo"))).toEqual(["m1"]);
+    expect(resultados().length).toBe(30);
+    expect(texto()).toContain("Mostrando 30 de 35");
+    await digitarNaLupa("RF0034");
+    expect(ids()).toEqual(["x34"]);
+    expect(texto()).not.toContain("Mostrando");
   });
 
-  it("ordenar por STATUS (Lista): 1º clique = pendentes primeiro; 2º = confirmados primeiro", async () => {
+  it("não há busca duplicada: um único campo de texto de busca", async () => {
     await montar();
-    await trocarAba("Lista");
-    const th = Array.from(document.querySelectorAll("th")).find((t) => t.textContent?.includes("Status"))!;
-    await clicar(th.querySelector("button") ?? th);
-    const ordem1 = linhasLista().map((l) => l.getAttribute("data-modelo"));
-    expect(ordem1[ordem1.length - 1]).toBe("m1"); // confirmado por último
-    await clicar(th.querySelector("button") ?? th);
-    const ordem2 = linhasLista().map((l) => l.getAttribute("data-modelo"));
-    expect(ordem2[0]).toBe("m1"); // confirmado primeiro
+    expect(document.querySelectorAll("[cmdk-input]").length).toBe(1);
+    expect(document.querySelector('input[placeholder*="ou nome"]')).toBeNull();
   });
 });
 
@@ -477,6 +392,14 @@ describe("índice do Direcionamento — fonte (query/filtro de hoje preservados)
   it("M1: o botão Desconfirmar para a propagação do teclado (cmdk dispara onSelect no Enter do root)", () => {
     const st = readFileSync("src/components/direcionamento/DirecionamentoStatus.tsx", "utf8");
     expect(st).toContain("onKeyDown={(e) => e.stopPropagation()}");
+  });
+  it("índice único: sem Tabs, sem DirecionamentoLista e sem ordenação de tabela no índice", () => {
+    expect(src).not.toContain("Tabs");
+    expect(src).not.toContain("DirecionamentoLista");
+    expect(src).not.toContain("useSort");
+    expect(src).toContain("<DirecionamentoLupa");
+    expect(src).toContain("produtos={filtradosPorFiltro}");
+    expect(src).toContain("onAbrir={setSheetId}");
   });
   it("o Sheet do detalhe segue aberto por setSheetId", () => {
     expect(src).toContain("<DirecionamentoDetail modeloId={sheetId}");
