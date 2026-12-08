@@ -216,6 +216,42 @@ describe("índice do Direcionamento — abas Buscar | Lista", () => {
     expect(linhasLista().length).toBe(0);
   });
 
+  it("ao abrir Buscar SEM digitar, lista os produtos do filtro atual (não a dica); digitar só REFINA", async () => {
+    await montar();
+    expect(resultados().map((r) => r.getAttribute("data-modelo")).sort()).toEqual(["m1", "m2", "m3"]); // m4 (CQ) fora, como na Lista
+    expect(texto()).not.toContain("Digite o nome");
+    await digitarNaLupa("crepe");
+    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m2"]);
+    await digitarNaLupa("");
+    expect(resultados().length).toBe(3); // apagar o texto volta à lista inteira
+  });
+
+  it("sem digitar, a lista já respeita o filtro (FilterButton) e mostra selo + desconfirmar; desconfirma sem ter digitado", async () => {
+    filtros.inicial = { Status: ["separado"] };
+    await montar();
+    expect(resultados().map((r) => r.getAttribute("data-modelo"))).toEqual(["m1"]);
+    expect(resultados()[0].textContent).toContain("Confirmado");
+    await clicar(botoesDesconfirmar()[0]);
+    const confirmar = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === "Desmarcar");
+    await clicar(confirmar);
+    await tick(10);
+    expect(db.updates.map((u) => u.eq)).toEqual([[["id", "cad-m1"]]]);
+  });
+
+  it("sem produto nenhum no filtro, mostra 'Nenhum produto encontrado' mesmo sem texto", async () => {
+    filtros.inicial = { Status: ["separado"], Origem: ["revenda"] };
+    await montar();
+    expect(resultados().length).toBe(0);
+    expect(texto()).toContain("Nenhum produto encontrado");
+  });
+
+  it("o teto de resultados segue valendo ao abrir (30) com o rodapé 'refine a busca'", async () => {
+    db.modelos = Array.from({ length: 35 }, (_, i) => linha(`x${i}`, `RF${String(i).padStart(4, "0")}`, `Peça ${i}`, "pendente"));
+    await montar();
+    expect(resultados().length).toBe(30);
+    expect(texto()).toContain("Mostrando 30 de 35");
+  });
+
   it("a lupa filtra por NOME (sem acento) e por REF", async () => {
     await montar();
     await digitarNaLupa("midi");

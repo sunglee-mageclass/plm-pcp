@@ -12,7 +12,8 @@ export const LIMITE_RESULTADOS_LUPA = 30;
  * Aba **Buscar** do índice do Direcionamento — a porta de entrada: lupa por nome/REF (sem acento, `semAcento`),
  * mesmo padrão do `OcRoloCombobox` (Command + CommandInput), só que INLINE (sem Popover: é a tela, não um campo).
  * A filtragem é nossa (`filtrarProdutos`, `shouldFilter={false}`) para valer nome + REF juntos e ser testável.
- * `produtos` chega JÁ com os filtros do FilterButton aplicados. Escolher um resultado abre o detalhe.
+ * `produtos` chega JÁ com os filtros do FilterButton aplicados e é listado logo ao abrir (até o teto); a busca só REFINA.
+ * Escolher um resultado abre o detalhe.
  */
 export function DirecionamentoLupa({
   produtos, isLoading, refLabel, readOnly, desconfirmando, onAbrir, onDesconfirmar,
@@ -26,8 +27,8 @@ export function DirecionamentoLupa({
   onDesconfirmar: (p: DirProduto) => void;
 }) {
   const [busca, setBusca] = useState("");
-  const digitou = busca.trim().length > 0;
-  const achados = useMemo(() => (digitou ? filtrarProdutos(produtos, busca) : []), [produtos, busca, digitou]);
+  // Sem texto = os produtos do filtro atual (como no mockup); digitar só REFINA (`filtrarProdutos` com busca vazia devolve tudo).
+  const achados = useMemo(() => filtrarProdutos(produtos, busca), [produtos, busca]);
   const visiveis = achados.slice(0, LIMITE_RESULTADOS_LUPA);
 
   return (
@@ -41,10 +42,6 @@ export function DirecionamentoLupa({
       <CommandList className="max-h-[60vh]">
         {isLoading ? (
           <div className="py-6 text-center text-sm text-muted-foreground">Carregando…</div>
-        ) : !digitou ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">
-            Digite o nome ou a {refLabel} do produto. {produtos.length > 0 && <>({produtos.length} disponíveis — a aba Lista mostra todos.)</>}
-          </div>
         ) : (
           <>
             {achados.length === 0 && <CommandEmpty>Nenhum produto encontrado.</CommandEmpty>}
