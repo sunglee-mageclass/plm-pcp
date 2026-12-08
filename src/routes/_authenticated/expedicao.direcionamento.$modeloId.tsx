@@ -41,7 +41,7 @@ import {
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
 import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
-import { deveAutoPreencher, planoPeloMotor } from "@/lib/direcionamento/detalhe";
+import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 import { PlanoDoModeloCard } from "@/components/direcionamento/PlanoDoModeloCard";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
@@ -129,11 +129,11 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     if (cad) setStatus((cad as any).direcionamento_status ?? "pendente");
   }, [cad]);
 
-  // Distribuição por produto (spec R21/R38): aqui só a REFERÊNCIA "X modelos direcionados" da subcoleção (a RPC antiga
-  // `direcionamento_plano_modelo`). Reforma do Direcionamento (T3): o PLANO em si deixou de vir desta RPC — vem do MOTOR de
-  // regras (`planoPeloMotor`, mais abaixo), que vale para interno E comprado. Esta query NÃO gateia a hidratação nem o plano;
-  // nenhum gate lê isto (invariante #10).
-  const { data: planoResp } = useQuery({
+  // Distribuição por produto (spec R21/R38): plano SALVO do Plan. Tecido para ESTE modelo + "X modelos direcionados" da
+  // subcoleção (RPC `direcionamento_plano_modelo`). Reforma do Direcionamento (T3, ADITIVA): COM regras ativas na loja o plano vem
+  // do MOTOR (`planoPeloMotor`, mais abaixo; interno E comprado); SEM regras esta RPC segue sendo a fonte do plano, exatamente
+  // como antes da reforma (`escolherFontePlano`). O plano é REFERÊNCIA — nenhum gate lê isto (invariante #10).
+  const { data: planoResp, isFetched: planoFetched, isFetching: planoFetching } = useQuery({
     queryKey: ["dir-plano-modelo", modeloId],
     enabled: !!modeloId,
     retry: 1,
@@ -199,6 +199,9 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
       return (data ?? null) as { direcionamento_regras: unknown; direcionamento_leitura: unknown } | null;
     },
   });
+
+  // COM regras ativas o plano é do motor; SEM regras, do Plan. Tecido (RPC) — só decidimos depois de as regras assentarem.
+  const usaMotor = regrasOk && temRegrasAtivas(regrasCfg?.direcionamento_regras);
 
   const { data: cadGrades = [], isFetched: gradesFetched, isFetching: gradesFetching, isSuccess: gradesOk, isError: gradesErrored, refetch: refetchCadGrades } = useQuery({
     // Sufixo "reais": esta tela lê só variante_numero+grades_reais. A Oficina usa a
@@ -373,7 +376,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
   // Salvar (`cadGrades`/`existing`/`lojas`) — `isFetched` sozinho também fica true depois de um
   // ERRO (TanStack v5); sem isso, uma falha de rede hidratava como "sem linhas" e o Salvar
   // mandaria `_rows:[]` (caso GRAVE — invariante #10, `_salvar_direcionamento_core` apaga tudo).
-  const dataSettled = gradesFetched && !gradesFetching && gradesOk && existingFetched && !existingFetching && existingOk && lojasFetched && lojasOk && regrasOk && modeloOk;
+  const dataSettled = gradesFetched && !gradesFetching && gradesOk && existingFetched && !existingFetching && existingOk && lojasFetched && lojasOk && regrasOk && modeloOk && (usaMotor || (planoFetched && !planoFetching));
   // Fix hidratação rodada 2 (achado N4): `dir-controle` (a âncora de rev) entra no `dirLoadError`
   // — antes, uma falha nela travava o Salvar mudo (M4: `dirControle === undefined`) sem banner
   // nem "Tentar de novo", indistinguível de "ainda carregando".
@@ -404,9 +407,14 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
       }),
     [cadGrades, lojas, tamanhos, tipoTam, labelByNumero, regrasCfg, modelo],
   );
-  const planoMotivo = planoDoMotor.motivo;
-  const planoMotor = planoDoMotor.plano;
-  const plano = travadoPelaConfirmacao ? null : planoMotor;
+  const { plano, motivo: planoMotivo, fonte: fontePlano } = escolherFontePlano({
+    temRegras: usaMotor,
+    travado: travadoPelaConfirmacao,
+    planoMotor: planoDoMotor.plano,
+    motivoMotor: planoDoMotor.motivo,
+    planoRpc: planoResp?.plano ?? null,
+    motivoRpc: planoResp?.motivo_sem_plano ?? null,
+  });
 
   // Loja EDITÁVEL numa variante (ativa, ou inativa com par histórico) — usada pela regra do preenchimento
   // E pelos totais do plano exibidos na tela (M2, T7 fix2): o "plano N" da Grade Real Total, o total do
@@ -444,7 +452,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     // ANTIGO (fora do dataSettled compartilhado: o effect de MERGE abaixo não depende do plano e não pode esperar por isto).
     // M11 (T7 fix2): lojas em refetch não devem semear a regra do preenchimento com um conjunto de lojas antigo —
     // `paresHistoricos`/`lojasVisiveis` dependem de `lojas`, e um refetch em voo pode trocar quem é "editável" a meio da hidratação.
-    if (!dataSettled || regrasFetching || modeloFetching || lojasFetching) return;
+    if (!dataSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;
     const obj: Record<number, VarState> = {};
     (cadGrades as any[]).forEach((g) => {
       obj[g.variante_numero] = {
@@ -485,7 +493,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     setPreench(p ? { aplicado: true, pendentes: p.pendentes, doPlano: new Set(p.doPlano) } : { aplicado: false, pendentes: [], doPlano: new Set() });
     setHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cadGrades, existing, cad?.id, hydrated, dataSettled, regrasFetching, modeloFetching, lojasFetching, plano, readOnly]);
+  }, [cadGrades, existing, cad?.id, hydrated, dataSettled, regrasFetching, modeloFetching, lojasFetching, usaMotor, planoFetching, plano, readOnly]);
 
   // MERGE 3-vias quando chega UPDATE alheio (o `existing` refetcha por postgres_changes da âncora).
   // Gated por `hydrated` (só depois do seed) e `!reseedingRef` (o pós-save re-baselina sozinho).
@@ -940,10 +948,11 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           </div>
         </Card>
       )}
-      {regrasOk && !travadoPelaConfirmacao && (
+      {regrasOk && (usaMotor || !!planoResp) && !travadoPelaConfirmacao && (
         <PlanoDoModeloCard
           plano={plano}
           motivo={planoMotivo}
+          fonte={fontePlano}
           tamanhos={tamanhosDoPlano(plano?.tamanhos ?? tamanhos, tamanhos, plano)}
           rotuloTam={rotuloTam}
           rotuloVariante={(vn) => labelByNumero[vn] ?? `Variante ${vn}`}
@@ -1139,14 +1148,14 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
         <AlertDialog open onOpenChange={(o) => !o && setConfirmarPreencher(false)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Recalcular pelas regras?</AlertDialogTitle>
+              <AlertDialogTitle>{fontePlano === "regras" ? "Recalcular pelas regras?" : "Preencher com o plano?"}</AlertDialogTitle>
               <AlertDialogDescription>
-                Isso troca os números digitados pelo resultado das regras da loja onde ele bate com a Grade Real e deixa vazias as colunas que não batem. Nada é salvo até você clicar em Salvar.
+                Isso troca os números digitados pelo {fontePlano === "regras" ? "resultado das regras da loja" : "plano"} onde ele bate com a Grade Real e deixa vazias as colunas que não batem. Nada é salvo até você clicar em Salvar.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <AlertDialogAction onClick={() => { setConfirmarPreencher(false); preencherAgora(); }}>Recalcular</AlertDialogAction>
+              <AlertDialogAction onClick={() => { setConfirmarPreencher(false); preencherAgora(); }}>{fontePlano === "regras" ? "Recalcular" : "Preencher"}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

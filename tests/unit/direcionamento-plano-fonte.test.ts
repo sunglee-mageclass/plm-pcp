@@ -31,15 +31,16 @@ describe("Direcionamento — plano do modelo (Task 7)", () => {
     expect(tela).toContain("Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.");
     expect(tela).toContain("`faltam ${-d.delta}`");
     expect(tela).toContain("Preenchido pelo plano onde bateu com a Grade Real");
-    expect(tela).toContain("Recalcular pelas regras?");
+    expect(tela).toContain("Preencher com o plano?"); // sem regras (fonte Plan. Tecido); com regras: "Recalcular pelas regras?"
     expect(tela).toContain("modelos direcionados");
   });
   it("M10/M11 (T7 fix2, T3): a hidratação espera as regras (fonte do plano), o modelo E as lojas pararem de refetchar antes de semear (senão semeia com dado antigo)", () => {
+    expect(tela).toContain("isFetching: planoFetching");
     expect(tela).toContain("isFetching: regrasFetching");
     expect(tela).toContain("isFetching: modeloFetching");
     expect(tela).toContain("isFetching: lojasFetching");
-    expect(tela).toContain("if (!dataSettled || regrasFetching || modeloFetching || lojasFetching) return;");
-    expect(tela).toContain("hydrated, dataSettled, regrasFetching, modeloFetching, lojasFetching, plano, readOnly");
+    expect(tela).toContain("if (!dataSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;");
+    expect(tela).toContain("hydrated, dataSettled, regrasFetching, modeloFetching, lojasFetching, usaMotor, planoFetching, plano, readOnly");
   });
   it("I1 (T7 fix2): a regra do preenchimento recebe a base do SERVIDOR (não conta pendentes/0-sobre-0 como minha edição)", () => {
     expect(tela).toContain("base: baseServidor");

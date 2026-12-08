@@ -12,6 +12,7 @@ import { preencherComPlano } from "@/lib/direcionamento-plano";
 import {
   deveAutoPreencher,
   ehGradeAcessorio,
+  escolherFontePlano,
   montarEntradaMotor,
   planoPeloMotor,
   tipoProdutoDaOrigem,
@@ -280,6 +281,57 @@ describe("planoPeloMotor — a nova fonte do plano", () => {
   });
 });
 
+describe("escolherFontePlano — com regras vale o MOTOR; sem regras, o plano do Plan. Tecido (RPC) como sempre foi (reforma ADITIVA)", () => {
+  const motor = planoPeloMotor(dados()).plano!;
+  const rpc = { ...motor, tamanhos: ["RPC"] }; // marcador: um plano "do Plan. Tecido" distinguível do motor
+  const base = {
+    temRegras: true,
+    travado: false,
+    planoMotor: motor,
+    motivoMotor: null,
+    planoRpc: rpc,
+    motivoRpc: null,
+  } as const;
+
+  it("com regras ativas → motor (fonte 'regras'), ignora a RPC", () => {
+    expect(escolherFontePlano(base)).toEqual({ plano: motor, motivo: null, fonte: "regras" });
+  });
+  it("sem regras → RPC (fonte 'plano_tecido'): comportamento de antes da reforma", () => {
+    expect(escolherFontePlano({ ...base, temRegras: false })).toEqual({
+      plano: rpc,
+      motivo: null,
+      fonte: "plano_tecido",
+    });
+  });
+  it("sem regras e comprado (RPC sem plano, motivo 'comprado') → segue sem plano, como hoje", () => {
+    expect(
+      escolherFontePlano({ ...base, temRegras: false, planoRpc: null, motivoRpc: "comprado" }),
+    ).toEqual({
+      plano: null,
+      motivo: "comprado",
+      fonte: "plano_tecido",
+    });
+  });
+  it("sem regras e RPC ainda sem resposta → sem plano, motivo padrão da RPC", () => {
+    expect(
+      escolherFontePlano({ ...base, temRegras: false, planoRpc: null, motivoRpc: null }).motivo,
+    ).toBe("sem_distribuicao");
+  });
+  it("com regras mas o motor sem plano (ex.: sem grade real) → sem plano com o motivo do MOTOR (não cai na RPC)", () => {
+    expect(
+      escolherFontePlano({ ...base, planoMotor: null, motivoMotor: "sem_grade_real" }),
+    ).toEqual({
+      plano: null,
+      motivo: "sem_grade_real",
+      fonte: "regras",
+    });
+  });
+  it("confirmado e travado → plano null nas DUAS fontes (o salvo está congelado)", () => {
+    expect(escolherFontePlano({ ...base, travado: true }).plano).toBeNull();
+    expect(escolherFontePlano({ ...base, travado: true, temRegras: false }).plano).toBeNull();
+  });
+});
+
 describe("deveAutoPreencher — a guarda de quando o motor pode rodar SOZINHO (na abertura)", () => {
   const ok = {
     temPlano: true,
@@ -314,13 +366,20 @@ describe("fiação da tela (asserção de fonte)", () => {
     expect(tela).toContain("refetchRegras()");
   });
 
-  it("o plano vem do MOTOR (planoPeloMotor), não mais do payload da RPC", () => {
+  it("a fonte do plano é escolhida pelo helper: motor com regras, RPC do Plan. Tecido sem regras (fallback aditivo)", () => {
     expect(tela).toContain('from "@/lib/direcionamento/detalhe"');
     expect(tela).toContain("planoPeloMotor(");
+    expect(tela).toContain("escolherFontePlano({");
+    expect(tela).toContain("planoRpc: planoResp?.plano ?? null");
+    expect(tela).toContain("motivoRpc: planoResp?.motivo_sem_plano ?? null");
     expect(tela).not.toContain("const plano = planoResp?.plano");
-    expect(tela).not.toContain("planoResp.motivo_sem_plano");
-    expect(tela).not.toContain("planoFetched");
-    expect(tela).not.toContain("planoFetching");
+  });
+
+  it("sem regras a hidratação volta a esperar a RPC (como antes); com regras ela não gateia", () => {
+    expect(tela).toContain("(usaMotor || (planoFetched && !planoFetching))");
+    expect(tela).toContain(
+      "if (!dataSettled || regrasFetching || modeloFetching || lojasFetching || (!usaMotor && planoFetching)) return;",
+    );
   });
 
   it("auto-preenche pela guarda pura (confirmado/rascunho salvo nunca auto-rodam)", () => {
@@ -332,14 +391,17 @@ describe("fiação da tela (asserção de fonte)", () => {
   });
 
   it("travado (confirmado, fora de 'Editar') não mostra plano nem anotações de plano", () => {
-    expect(tela).toContain("const plano = travadoPelaConfirmacao ? null : planoMotor;");
+    expect(tela).toContain("travado: travadoPelaConfirmacao,");
   });
 
-  it("botão do card = 'Recalcular pelas regras' e o diálogo de sobrescrita acompanha", () => {
+  it("rótulo do botão acompanha a fonte: 'Recalcular pelas regras' (motor) | 'Preencher com o plano' (Plan. Tecido, sem regras)", () => {
     expect(card).toContain("Recalcular pelas regras");
-    expect(card).not.toContain("Preencher com o plano");
-    expect(tela).toContain("Recalcular pelas regras?");
-    expect(tela).not.toContain("Preencher com o plano?");
+    expect(card).toContain("Preencher com o plano");
+    expect(card).toContain('fonte === "regras"');
+    expect(tela).toContain("fonte={fontePlano}");
+    expect(tela).toContain(
+      'fontePlano === "regras" ? "Recalcular pelas regras?" : "Preencher com o plano?"',
+    );
   });
 
   it("servidor intocado (#10): Salvar e Confirmar seguem mandando o MESMO payload de estado completo", () => {

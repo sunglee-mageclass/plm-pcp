@@ -136,7 +136,31 @@ export function planoPeloMotor(d: DadosDetalhe): PlanoDoMotor {
   return { plano: distribuir(montarEntradaMotor(d)), motivo: null };
 }
 
-/** Guarda de quando o motor pode preencher o rascunho SOZINHO, na abertura (spec §3.4/§4.2):
+export type FontePlano = "regras" | "plano_tecido";
+
+/** Escolhe a FONTE do plano da tela (reforma ADITIVA — decisão do dono):
+ *  - com regras ativas na loja → o MOTOR (interno e comprado);
+ *  - sem regras → o plano de sempre, o do Plan. Tecido › Distribuir por loja (RPC `direcionamento_plano_modelo`; para o
+ *    comprado ela devolve sem plano, motivo 'comprado' — segue como era). Nada muda para quem não configurou regras;
+ *  - confirmado e travado → SEM plano em qualquer fonte (o salvo está congelado; comparar com plano de hoje enganaria). */
+export function escolherFontePlano(a: {
+  temRegras: boolean;
+  travado: boolean;
+  planoMotor: PlanoModelo | null;
+  motivoMotor: MotivoSemPlano | null;
+  planoRpc: PlanoModelo | null;
+  motivoRpc: MotivoSemPlano | null;
+}): { plano: PlanoModelo | null; motivo: MotivoSemPlano | null; fonte: FontePlano } {
+  if (a.temRegras)
+    return { plano: a.travado ? null : a.planoMotor, motivo: a.motivoMotor, fonte: "regras" };
+  return {
+    plano: a.travado ? null : a.planoRpc,
+    motivo: a.planoRpc ? null : (a.motivoRpc ?? "sem_distribuicao"),
+    fonte: "plano_tecido",
+  };
+}
+
+/** Guarda de quando o plano pode preencher o rascunho SOZINHO, na abertura (spec §3.4/§4.2):
  *  só se há plano, o produto NÃO está confirmado ('separado') e NÃO há `direcionamento_lojas` salvo (senão mostra o salvo). */
 export function deveAutoPreencher(a: {
   temPlano: boolean;

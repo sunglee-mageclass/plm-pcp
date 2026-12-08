@@ -1,5 +1,6 @@
-// Direcionamento: card "Plano de distribuição do modelo" (spec §5.3, R34). Só leitura — o plano CALCULADO pelas regras da loja
-// (motor, Reforma do Direcionamento T3; loja × variante × tamanho). "Recalcular pelas regras" só mexe no RASCUNHO da tela (R22).
+// Direcionamento: card "Plano de distribuição do modelo" (spec §5.3, R34). Só leitura — o plano (loja × variante × tamanho) vem de
+// UMA de duas fontes (Reforma do Direcionamento T3, aditiva): as REGRAS da loja (motor) ou, sem regras, o plano SALVO do Plan. Tecido.
+// O botão ("Recalcular pelas regras" | "Preencher com o plano") só mexe no RASCUNHO da tela (R22).
 import { Fragment } from "react";
 import { Wand2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -10,9 +11,11 @@ import { TEXTO_MOTIVO_SEM_PLANO, celulaPlano, totalPlanoVariante, type MotivoSem
 const CEL = "border px-2 py-1 text-center";
 const COL1 = "sticky left-0 z-10 border px-2 py-1 text-left";
 
-export function PlanoDoModeloCard({ plano, motivo, tamanhos, rotuloTam, rotuloVariante, podePreencher, onPreencher }: {
+export function PlanoDoModeloCard({ plano, motivo, fonte = "regras", tamanhos, rotuloTam, rotuloVariante, podePreencher, onPreencher }: {
   plano: PlanoModelo | null;
   motivo: MotivoSemPlano | null;
+  /** de onde vem o plano: regras da loja (motor) ou Plan. Tecido › Distribuir por loja (sem regras). */
+  fonte?: "regras" | "plano_tecido";
   tamanhos: string[];
   rotuloTam: (t: string) => string;
   rotuloVariante: (vnum: number) => string;
@@ -26,11 +29,13 @@ export function PlanoDoModeloCard({ plano, motivo, tamanhos, rotuloTam, rotuloVa
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-display text-base font-semibold">Plano de distribuição do modelo</h2>
         <StatusBadge tone="neutral">só leitura</StatusBadge>
-        <span className="text-xs text-muted-foreground">calculado pelas regras de distribuição da loja</span>
+        <span className="text-xs text-muted-foreground">
+          {fonte === "regras" ? "calculado pelas regras de distribuição da loja" : "do Plan. Tecido › Distribuir por loja"}
+        </span>
         {plano && (
           <Button variant="outline" size="sm" className="ml-auto max-sm:h-11" onClick={onPreencher} disabled={!podePreencher}
-            title="Refaz o cálculo pelas regras da loja: preenche onde bate com a Grade Real">
-            <Wand2 className="mr-1 h-4 w-4" />Recalcular pelas regras
+            title={fonte === "regras" ? "Refaz o cálculo pelas regras da loja: preenche onde bate com a Grade Real" : "Reaplica a regra: preenche onde bate com a Grade Real"}>
+            <Wand2 className="mr-1 h-4 w-4" />{fonte === "regras" ? "Recalcular pelas regras" : "Preencher com o plano"}
           </Button>
         )}
       </div>
@@ -88,7 +93,9 @@ export function PlanoDoModeloCard({ plano, motivo, tamanhos, rotuloTam, rotuloVa
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            O plano é a sugestão calculada pelas regras de distribuição da loja sobre a Grade Real. “Recalcular pelas regras” refaz o cálculo no rascunho (as correções feitas à mão se perdem), para recomeçar.
+            {fonte === "regras"
+              ? "O plano é a sugestão calculada pelas regras de distribuição da loja sobre a Grade Real. “Recalcular pelas regras” refaz o cálculo no rascunho (as correções feitas à mão se perdem), para recomeçar."
+              : "O plano é o que foi distribuído no Plan. Tecido (com as correções feitas à mão). “Preencher com o plano” reaplica a regra abaixo, para recomeçar."}
           </p>
         </>
       )}
