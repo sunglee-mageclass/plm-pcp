@@ -44,6 +44,9 @@ export type DadosDetalhe = {
   /** tamanhos da tela, NA ORDEM da grade (as regras falam da posição). */
   tamanhos: readonly string[];
   tamanhoTipo: TamanhoTipo;
+  /** `tenant_config.tamanhos_grade` já CHEGOU (query com sucesso). O motor é POSICIONAL: sem isso a tela cairia na ordem de fallback
+   *  (PP|P|M|G|GG) e leria uma grade PPP|PP|P|M|G|GG na ordem trocada — distribuição errada com Σ = real (falha MUDA). */
+  tamanhosProntos: boolean;
   /** variante_numero → rótulo (o mesmo que a tela mostra). */
   rotuloVariante: Record<number, string>;
   /** `tenant_config.direcionamento_regras` CRU (jsonb) — o motor re-filtra. */
@@ -130,10 +133,40 @@ export type PlanoDoMotor = { plano: PlanoModelo | null; motivo: MotivoSemPlano |
 
 /** O plano da tela, pelo MOTOR (vale para interno E comprado). Sem regras ativas / grade real / loja ativa ⇒ sem plano + o motivo. */
 export function planoPeloMotor(d: DadosDetalhe): PlanoDoMotor {
+  if (!d.tamanhosProntos) return { plano: null, motivo: "sem_tamanhos" };
   if (!temRegrasAtivas(d.regras)) return { plano: null, motivo: "sem_regras" };
   if (d.cadGrades.length === 0) return { plano: null, motivo: "sem_grade_real" };
   if (!d.lojas.some((l) => l.ativo)) return { plano: null, motivo: "sem_lojas" };
   return { plano: distribuir(montarEntradaMotor(d)), motivo: null };
+}
+
+type FluxoQuery = { fetched: boolean; fetching: boolean; ok: boolean };
+
+/** Todas as fontes que formam o payload do Salvar assentaram? (`dataSettled` da tela — gate da hidratação E do effect de MERGE.)
+ *  ⚠️ `planoFetching` NÃO entra DE PROPÓSITO (I1 da revisão T3): o merge 3-vias roda quando `existing` chega e não re-roda
+ *  quando uma query de referência volta a `fetching=false`; esperar a RPC do plano o faria ser PULADO num refetch por foco e a
+ *  pessoa salvaria com rev novo + estado velho (lost update, apaga as linhas da outra). A RPC só gateia a 1ª carga, e só sem regras. */
+export function dadosAssentados(a: {
+  grades: FluxoQuery;
+  existing: FluxoQuery;
+  lojas: { fetched: boolean; ok: boolean };
+  regrasOk: boolean;
+  modeloOk: boolean;
+  tamanhosOk: boolean;
+  usaMotor: boolean;
+  planoFetched: boolean;
+}): boolean {
+  const q = (f: FluxoQuery) => f.fetched && !f.fetching && f.ok;
+  return (
+    q(a.grades) &&
+    q(a.existing) &&
+    a.lojas.fetched &&
+    a.lojas.ok &&
+    a.regrasOk &&
+    a.modeloOk &&
+    a.tamanhosOk &&
+    (a.usaMotor || a.planoFetched)
+  );
 }
 
 export type FontePlano = "regras" | "plano_tecido";

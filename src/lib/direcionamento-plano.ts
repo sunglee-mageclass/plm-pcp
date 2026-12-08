@@ -22,7 +22,8 @@ export type MotivoSemPlano =
   // Reforma do Direcionamento (T3): motivos do plano calculado pelo MOTOR de regras.
   | "sem_regras"
   | "sem_grade_real"
-  | "sem_lojas";
+  | "sem_lojas"
+  | "sem_tamanhos";
 export type PlanoModeloResp = { subcolecao: string | null; direcionados: number; plano: PlanoModelo | null; motivo_sem_plano: MotivoSemPlano | null };
 
 export const TEXTO_MOTIVO_SEM_PLANO: Record<MotivoSemPlano, string> = {
@@ -33,6 +34,7 @@ export const TEXTO_MOTIVO_SEM_PLANO: Record<MotivoSemPlano, string> = {
   sem_regras: "a loja ainda não tem regras de distribuição ativas (configure as regras do Direcionamento)",
   sem_grade_real: "este modelo ainda não tem Grade Real",
   sem_lojas: "não há loja ativa para receber a distribuição",
+  sem_tamanhos: "os tamanhos da grade da loja ainda não foram carregados",
 };
 
 /** Quantidade do plano numa célula; null = a loja não tem essa cor no plano ("—"). */

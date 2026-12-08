@@ -41,7 +41,7 @@ import {
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
 import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
-import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
+import { dadosAssentados, deveAutoPreencher, escolherFontePlano, planoPeloMotor, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 import { PlanoDoModeloCard } from "@/components/direcionamento/PlanoDoModeloCard";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
@@ -157,7 +157,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
   // tamanhos em si (quais existem) vêm de `cad_grades`, que já está no gate de hidratação
   // (`dataSettled`/`dirLoadError`) — lançar erro aqui não muda nada funcional nesta tela, mas
   // precisa ser idêntico ao CQ Pré para não depender de qual tela busca a key primeiro.
-  const { data: tenantCfg } = useQuery({
+  const { data: tenantCfg, isSuccess: tamanhosOk, isError: tamanhosErrored, refetch: refetchTamanhos } = useQuery({
     queryKey: ["tenant_config", "tamanhos", tenantId],
     enabled: !!tenantId,
     queryFn: async () => {
@@ -376,11 +376,22 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
   // Salvar (`cadGrades`/`existing`/`lojas`) — `isFetched` sozinho também fica true depois de um
   // ERRO (TanStack v5); sem isso, uma falha de rede hidratava como "sem linhas" e o Salvar
   // mandaria `_rows:[]` (caso GRAVE — invariante #10, `_salvar_direcionamento_core` apaga tudo).
-  const dataSettled = gradesFetched && !gradesFetching && gradesOk && existingFetched && !existingFetching && existingOk && lojasFetched && lojasOk && regrasOk && modeloOk && (usaMotor || (planoFetched && !planoFetching));
+  // I1/I2 (revisão T3): decisão pura em `dadosAssentados` — sem `planoFetching` (não pode pular o merge) e COM `tamanhosOk`
+  // (o motor é posicional: a ordem dos tamanhos só vale depois de `tamanhos_grade` chegar).
+  const dataSettled = dadosAssentados({
+    grades: { fetched: gradesFetched, fetching: gradesFetching, ok: gradesOk },
+    existing: { fetched: existingFetched, fetching: existingFetching, ok: existingOk },
+    lojas: { fetched: lojasFetched, ok: lojasOk },
+    regrasOk,
+    modeloOk,
+    tamanhosOk,
+    usaMotor,
+    planoFetched,
+  });
   // Fix hidratação rodada 2 (achado N4): `dir-controle` (a âncora de rev) entra no `dirLoadError`
   // — antes, uma falha nela travava o Salvar mudo (M4: `dirControle === undefined`) sem banner
   // nem "Tentar de novo", indistinguível de "ainda carregando".
-  const dirLoadError = gradesErrored || existingErrored || lojasErrored || dirControleErrored || regrasErrored || modeloErrored;
+  const dirLoadError = gradesErrored || existingErrored || lojasErrored || dirControleErrored || regrasErrored || modeloErrored || tamanhosErrored;
 
   // PLANO (Reforma do Direcionamento, T3): o MOTOR de regras é a fonte — roda no cliente com o que a tela já carregou (grade
   // real, lojas, rótulos, tamanhos, modelo) + as regras da loja. Vale para interno E comprado (PA/PI). Confirmado fora de
@@ -394,6 +405,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
         lojas: lojas as Loja[],
         tamanhos,
         tamanhoTipo: tipoTam,
+        tamanhosProntos: tamanhosOk,
         rotuloVariante: labelByNumero,
         regras: regrasCfg?.direcionamento_regras ?? null,
         leitura: regrasCfg?.direcionamento_leitura ?? null,
@@ -405,7 +417,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           preco: (modelo as any)?.preco_venda,
         },
       }),
-    [cadGrades, lojas, tamanhos, tipoTam, labelByNumero, regrasCfg, modelo],
+    [cadGrades, lojas, tamanhos, tipoTam, tamanhosOk, labelByNumero, regrasCfg, modelo],
   );
   const { plano, motivo: planoMotivo, fonte: fontePlano } = escolherFontePlano({
     temRegras: usaMotor,
@@ -905,7 +917,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => { refetch(); refetchCadGrades(); refetchLojas(); refetchDirControle(); refetchRegras(); refetchModelo(); }}
+            onClick={() => { refetch(); refetchCadGrades(); refetchLojas(); refetchDirControle(); refetchRegras(); refetchModelo(); refetchTamanhos(); }}
           >
             <RotateCcw className="h-4 w-4 mr-2" /> Tentar de novo
           </Button>
@@ -948,7 +960,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           </div>
         </Card>
       )}
-      {regrasOk && (usaMotor || !!planoResp) && !travadoPelaConfirmacao && (
+      {hydrated && regrasOk && (usaMotor || !!planoResp) && !travadoPelaConfirmacao && (
         <PlanoDoModeloCard
           plano={plano}
           motivo={planoMotivo}
