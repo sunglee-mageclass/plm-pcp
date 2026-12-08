@@ -24,7 +24,7 @@ const TIMEOUT_CONVERSAO_MS = 15_000;
  * PDF nunca pode ser bloqueado por falha de conversão (quem chama decide o que fazer com `null`).
  */
 export async function converterPdfEmJpg(pdf: Blob | File): Promise<File | null> {
-  // Mesmo guard de ambiente (sem DOM/canvas não há o que renderizar) — barato, antes do timer.
+  // Mesmo guard de comprimir-imagem.ts: sem DOM/canvas nativo não há o que renderizar (antes do timer).
   if (typeof document === "undefined" || typeof createImageBitmap !== "function") return null;
 
   // TIMEOUT: PDF corrompido / worker que não carrega NUNCA pode pendurar o upload do PDF original.
@@ -42,9 +42,7 @@ export async function converterPdfEmJpg(pdf: Blob | File): Promise<File | null> 
 }
 
 async function converterPdfEmJpgSemLimite(pdf: Blob | File): Promise<File | null> {
-  // Mesmo guard de comprimir-imagem.ts: sem DOM/canvas nativo não há o que renderizar.
-  if (typeof document === "undefined" || typeof createImageBitmap !== "function") return null;
-
+  // (o guard de ambiente já rodou em `converterPdfEmJpg`, que é o único chamador)
   try {
     const pdfjs = await import("pdfjs-dist");
     const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;

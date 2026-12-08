@@ -45,9 +45,6 @@ function PdfThumbPreview({ url, dim, iconSm }: { url?: string; dim: string; icon
   );
 }
 
-// O campo aceita PDF além de imagem (accept="image/*,application/pdf") — detecta pelo
-// path pra desviar do <img> (nunca carrega PDF) pro tratamento correto em cada renderizador.
-
 /** Nome legível do arquivo a partir do path do storage (remove prefixo uuid-). */
 function nomeArquivo(path: string): string {
   const base = path.split("/").pop() ?? path;
