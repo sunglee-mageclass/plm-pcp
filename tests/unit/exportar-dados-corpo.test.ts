@@ -90,11 +90,13 @@ describe("ExportarDados (corpo)", () => {
     expect(d.querySelectorAll('button[role="checkbox"]').length).toBeGreaterThan(0);
   });
 
-  it("mostra as 55 colunas (29 + 16 de fluxo + Lançamento + 4 de serviço-linha + 2 mestres de grade + tecido/shooting_status/shooting_data) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
+  it("mostra as 53 colunas VISÍVEIS (as 55 do catálogo menos 'Tamanho' — nível que a tela não oferece — e 'Preço do conjunto' — recurso desligado) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
     const d = await abrirConfig(await montar());
     const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
-    // Task 2 só acrescentou o catálogo (Lançamento); a tela ainda não filtra por nível/recurso — isso é a Task 3 (que troca este número pelo visível).
-    expect(caixas.length).toBe(55 + 2);
+    // Sem nível marcado a lista é a UNIÃO dos níveis do driver: 55 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso `conjunto` desligado) = 53, + 2 caixas de nível.
+    expect(caixas.length).toBe(53 + 2);
+    expect(d.querySelector("#exportar-col-tamanho")).toBeNull();
+    expect(d.querySelector("#exportar-col-preco_conjunto")).toBeNull();
     expect(d.textContent).not.toContain("Até tamanho");
     expect(caixas.every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
   });
@@ -131,52 +133,20 @@ describe("ExportarDados (corpo)", () => {
     expect(botaoBaixar(c)?.disabled).toBe(false);
   });
 
-  // Produto Relacionado (conjunto): toggle Separados/Agrupados do driver produto. Pref `export/integracao/agrupar` = ["1"] (agrupado) ou [] (separado).
+  // Produto Relacionado (conjunto): o toggle Separados/Agrupados SÓ existe com o recurso `RECURSOS.conjunto` ligado, e a frente está ARQUIVADA (recurso desligado):
+  // o comportamento desligado (toggle ausente, `_agrupar` nunca enviado, pref guardada) é de `exportar-configurar-guiado.test.ts`; o caminho LIGADO
+  // (toggle, `_agrupar` na prévia e no Baixar, aviso, pref) é de `exportar-conjuntos-recurso-ligado.test.ts`, que liga o recurso por mock.
   const botaoModo = (c: HTMLElement, rotulo: RegExp) =>
     Array.from(c.querySelectorAll('[role="group"][aria-label="Conjuntos"] button')).find((b) => rotulo.test(b.textContent ?? "")) as HTMLButtonElement | undefined;
 
-  it("conjuntos: default = Separados (a RPC NÃO leva _agrupar) e o toggle existe só no produto", async () => {
+  it("conjuntos: com o recurso desligado (hoje) o toggle Separados/Agrupados não existe e a RPC NÃO leva _agrupar", async () => {
     semear("Verão", ["nome"], ["1"]);
     respostas({ colunas: ["nome"], total: 3, niveis: { "1": [{ nome: "Vestido A" }] } });
     const c = await montar();
-    expect(botaoModo(c, /separados/i)?.getAttribute("aria-pressed")).toBe("true");
-    expect(botaoModo(c, /agrupados/i)?.getAttribute("aria-pressed")).toBe("false");
-    const chamada = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
-    expect(chamada?.[1]).not.toHaveProperty("_agrupar");
+    expect(botaoModo(c, /separados/i)).toBeUndefined();
+    expect(botaoModo(c, /agrupados/i)).toBeUndefined();
+    expect(rpc.mock.calls.find((a) => a[0] === "exportar_produtos")?.[1]).not.toHaveProperty("_agrupar");
     expect(c.querySelector('[data-testid="aviso-agrupado"]')).toBeNull();
-  });
-
-  it("conjuntos: clicar em Agrupados grava a pref ['1'], refaz a prévia com _agrupar true e Baixar também; voltar a Separados limpa", async () => {
-    semear("Verão", ["nome"], ["1"]);
-    respostas({ colunas: ["nome"], total: 3, niveis: { "1": [{ nome: "Conjunto: A + B" }] } });
-    const c = await montar();
-    rpc.mockClear();
-    await act(async () => { botaoModo(c, /agrupados/i)!.click(); });
-    for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(JSON.parse(localStorage.getItem("wish360:uipref:export:anon:integracao:agrupar") ?? "null")).toEqual(["1"]);
-    const previa = rpc.mock.calls.filter((a) => a[0] === "exportar_produtos").pop();
-    expect(previa?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome"], _niveis: ["1"], _limite: 50, _offset: 0, _agrupar: true });
-    expect(c.querySelector('[data-testid="aviso-agrupado"]')).toBeTruthy();
-    expect(c.textContent).toContain("conjuntos e produtos");
-    rpc.mockClear();
-    await act(async () => { botaoBaixar(c)!.click(); });
-    for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    const baixa = rpc.mock.calls.find((a) => a[0] === "exportar_produtos");
-    expect(baixa?.[1]).toEqual({ _colecao: "Verão", _subcolecao: null, _campos: ["nome"], _niveis: ["1"], _limite: null, _offset: 0, _agrupar: true });
-    rpc.mockClear();
-    await act(async () => { botaoModo(c, /separados/i)!.click(); });
-    for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(JSON.parse(localStorage.getItem("wish360:uipref:export:anon:integracao:agrupar") ?? "null")).toEqual([]);
-    expect(rpc.mock.calls.filter((a) => a[0] === "exportar_produtos").pop()?.[1]).not.toHaveProperty("_agrupar");
-  });
-
-  it("conjuntos: pref ['1'] salva abre já Agrupados", async () => {
-    localStorage.setItem("wish360:uipref:export:anon:integracao:agrupar", JSON.stringify(["1"]));
-    semear("Verão", ["nome"], ["1"]);
-    respostas({ colunas: ["nome"], total: 1, niveis: { "1": [{ nome: "Vestido A" }] } });
-    const c = await montar();
-    expect(botaoModo(c, /agrupados/i)?.getAttribute("aria-pressed")).toBe("true");
-    expect(rpc.mock.calls.find((a) => a[0] === "exportar_produtos")?.[1]).toHaveProperty("_agrupar", true);
   });
 
   it("nível '3' (Até tamanho) salvo na pref de antes é ignorado: some sozinho; só os níveis do driver valem", async () => {
@@ -275,7 +245,7 @@ describe("ExportarDados (corpo)", () => {
     escolherTipo("tecido");
     opcoes.categorias_tecido = [{ id: "c1", nome: "Malha" }];
     prefTipo("tecido", "colunas", ["nome"]);
-    prefTipo("tecido", "niveis", ["1"]);
+    prefTipo("tecido", "niveis", ["1", "2"]);
     respostaTipo("exportar_tecidos", { colunas: ["nome"], total: 5, niveis: { "1": [{ nome: "x" }] } });
     const c = await montar();
     expect(c.textContent).toContain("Escolha uma categoria"); // aviso da prévia (fora do Dialog)
@@ -284,6 +254,8 @@ describe("ExportarDados (corpo)", () => {
     expect(d.querySelector("#exportar-tecido-categoria")).toBeTruthy();
     expect(d.textContent).toContain("1. Cabeçalho");
     expect(d.textContent).toContain("2. Até variante");
+    // com os 2 níveis marcados as colunas de variante aparecem e a legenda do driver ("cabeçalho", nunca "SKU") as explica;
+    // com só o nível 1 elas somem e a legenda também (a dica sob os níveis diz o que aparece no outro nível)
     expect(d.textContent).toContain("vazios no cabeçalho");
     expect(d.textContent).not.toContain("SKU");
     expect(chamadasExport()).toHaveLength(0);

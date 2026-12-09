@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { agruparPorGrupo, GRUPO_PADRAO } from "@/components/exportar/agrupar-campos";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
 import { CAMPOS_TECIDO, CAMPOS_AVIAMENTO, CAMPOS_INSUMO } from "@/lib/exportar/campos-por-tipo";
+import { camposVisiveis } from "@/lib/exportar/visibilidade";
 
 const c = (key: string, grupo?: string) => ({ key, rotulo: key, soVariante: false, ...(grupo ? { grupo } : {}) });
 
@@ -29,17 +30,18 @@ describe("agruparPorGrupo", () => {
   });
 });
 
-describe("catálogo do produto agrupado", () => {
-  const nao_variantes = CAMPOS_EXPORT.filter((x) => !x.soVariante);
-  const grupos = agruparPorGrupo(nao_variantes);
-  it("grupos na ordem pedida, cada campo comum em UM grupo só", () => {
+describe("catálogo do produto agrupado (como a tela agrupa: só as colunas VISÍVEIS, sem bloco à parte de variante)", () => {
+  const visiveis = camposVisiveis(CAMPOS_EXPORT, [], ["1", "2"]); // sem nível marcado = a união dos níveis do driver
+  const grupos = agruparPorGrupo(visiveis);
+  it("grupos na ordem do catálogo (o grupo 'Cor' vem depois de Preço), cada campo visível em UM grupo só", () => {
     expect(grupos.map((g) => g.grupo)).toEqual([
-      "Identidade", "Preço", "Taxonomia", "Dimensões e SEO",
+      "Identidade", "Preço", "Cor", "Taxonomia", "Dimensões e SEO",
       "Serviços (resumo)", "Serviços (1 linha por serviço)", "Fluxo", "Custo", "Shooting", "Grade",
     ]);
     const keys = grupos.flatMap((g) => g.campos.map((k) => k.key));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(52); // +shooting_status (grupo "Shooting") +versao (grupo "Identidade", não-variante) +preco_conjunto (grupo "Preço") +lancamento (grupo "Fluxo")
+    // 55 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso desligado)
+    expect(keys).toHaveLength(53);
   });
   it("campos-chave nos grupos certos (servicos_total no resumo)", () => {
     const de = (k: string) => grupos.find((g) => g.campos.some((x) => x.key === k))?.grupo;
@@ -50,17 +52,35 @@ describe("catálogo do produto agrupado", () => {
     expect(de("lancamento")).toBe("Fluxo");
     expect(de("ncm")).toBe("Dimensões e SEO");
   });
-  it("campos de variante não têm grupo (ficam no bloco de variante)", () => {
-    expect(CAMPOS_EXPORT.filter((x) => x.soVariante).every((x) => x.grupo === undefined)).toBe(true);
+  it("Cor base e Cor apelido moram no grupo 'Cor' (o bloco 'Campos de variante' saiu); toda coluna visível do produto tem grupo", () => {
+    for (const k of ["cor_base", "cor_apelido"]) expect(CAMPOS_EXPORT.find((x) => x.key === k)?.grupo).toBe("Cor");
+    expect(grupos.find((g) => g.grupo === "Cor")?.campos.map((c) => c.key)).toEqual(["cor_base", "cor_apelido"]);
+    expect(visiveis.every((x) => x.grupo !== undefined)).toBe(true); // nenhum campo cai no grupo "Colunas" no produto
+    // 'tamanho' (nunca visível) é o único sem grupo
+    expect(CAMPOS_EXPORT.filter((x) => x.grupo === undefined).map((x) => x.key)).toEqual(["tamanho"]);
     // shooting_status: soVariante=false (vai p/ o grupo "Shooting" no seletor, junto da data; o _core preenche só no nível cor)
     expect(CAMPOS_EXPORT.find((x) => x.key === "shooting_status")?.grupo).toBe("Shooting");
+  });
+  it("um nível só: grupo sem coluna visível não existe (nível SKU não tem Cor/Shooting; nível Cor não tem os serviços por linha)", () => {
+    const nomes = (niveis: string[]) => agruparPorGrupo(camposVisiveis(CAMPOS_EXPORT, niveis, ["1", "2"])).map((g) => g.grupo);
+    expect(nomes(["1"])).not.toContain("Cor");
+    expect(nomes(["1"])).not.toContain("Shooting");
+    expect(nomes(["1"])).toContain("Serviços (1 linha por serviço)");
+    expect(nomes(["2"])).toContain("Cor");
+    expect(nomes(["2"])).toContain("Shooting");
+    expect(nomes(["2"])).not.toContain("Serviços (1 linha por serviço)");
   });
 });
 
 describe("outros tipos ficam num grid só", () => {
-  it.each([["tecido", CAMPOS_TECIDO], ["aviamento", CAMPOS_AVIAMENTO], ["insumo", CAMPOS_INSUMO]] as const)("%s: 1 grupo 'Colunas'", (_n, cat) => {
-    const r = agruparPorGrupo(cat.filter((x) => !x.soVariante));
+  it.each([["tecido", CAMPOS_TECIDO], ["aviamento", CAMPOS_AVIAMENTO], ["insumo", CAMPOS_INSUMO]] as const)("%s: 1 grupo 'Colunas' (as de variante entram no mesmo grid, com a etiqueta 'só variante')", (_n, cat) => {
+    const r = agruparPorGrupo(camposVisiveis(cat, ["1", "2"], ["1", "2"]));
     expect(r).toHaveLength(1);
     expect(r[0].grupo).toBe("Colunas");
+    expect(r[0].campos.map((k) => k.key)).toEqual(cat.map((k) => k.key));
+    // só o nível 1: continua 1 grupo, sem as colunas de variante
+    const so1 = agruparPorGrupo(camposVisiveis(cat, ["1"], ["1", "2"]));
+    expect(so1).toHaveLength(1);
+    expect(so1[0].campos.map((k) => k.key)).toEqual(cat.filter((x) => !x.soVariante).map((k) => k.key));
   });
 });

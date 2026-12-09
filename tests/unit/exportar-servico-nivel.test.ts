@@ -1,37 +1,13 @@
 import { describe, it, expect } from "vitest";
-import {
-  CHAVES_SERVICO, CHAVES_SERVICO_RESUMO, servicoPrecisaNivel1, niveisComSkuPai, misturaResumoEServico,
-} from "@/components/exportar/servico-nivel";
+import { CHAVES_SERVICO, CHAVES_SERVICO_RESUMO, misturaResumoEServico } from "@/components/exportar/servico-nivel";
+import { CAMPO_EXPORT_BY_KEY } from "@/lib/integracao/campos-export";
 
-describe("servicoPrecisaNivel1", () => {
-  it("true quando há campo de serviço e o nível 1 não está marcado", () => {
-    expect(servicoPrecisaNivel1(["ref", "servico_nome"], ["2"])).toBe(true);
-    expect(servicoPrecisaNivel1(["servico_status"], ["2", "3"])).toBe(true);
-  });
-  it("false quando o nível 1 está marcado", () => {
-    expect(servicoPrecisaNivel1(["ref", "servico_valor"], ["1", "2"])).toBe(false);
-    expect(servicoPrecisaNivel1(["servico_fornecedor"], ["1"])).toBe(false);
-  });
-  it("false sem campo de serviço", () => {
-    expect(servicoPrecisaNivel1(["ref", "nome"], ["2"])).toBe(false);
-    expect(servicoPrecisaNivel1([], [])).toBe(false);
-  });
-  it("cada uma das 4 chaves de serviço dispara o aviso", () => {
+// O aviso "serviço sem o nível SKU" (`servicoPrecisaNivel1`) e o atalho `niveisComSkuPai` saíram com o Configurar guiado: a coluna de serviço por linha
+// fica OCULTA fora do nível SKU (catálogo `niveis: ["1"]`) e nem chega à RPC. Fica o que ainda vale: as 4 chaves e o aviso de mistura.
+describe("CHAVES_SERVICO", () => {
+  it("são as 4 colunas de serviço por linha, todas só do nível 1 (SKU) no catálogo", () => {
     expect(CHAVES_SERVICO).toHaveLength(4);
-    for (const k of CHAVES_SERVICO) expect(servicoPrecisaNivel1([k], ["3"])).toBe(true);
-  });
-});
-
-describe("niveisComSkuPai", () => {
-  it("adiciona o 1 preservando a ordem do driver e os já marcados", () => {
-    expect(niveisComSkuPai(["3", "2"], ["1", "2", "3"])).toEqual(["1", "2", "3"]);
-    expect(niveisComSkuPai(["3"], ["1", "2", "3"])).toEqual(["1", "3"]);
-    expect(niveisComSkuPai(["2"], ["1", "2", "3"])).toEqual(["1", "2"]);
-  });
-  it("é idempotente quando o 1 já está marcado", () => {
-    expect(niveisComSkuPai(["1", "3"], ["1", "2", "3"])).toEqual(["1", "3"]);
-    const uma = niveisComSkuPai(["2"], ["1", "2", "3"]);
-    expect(niveisComSkuPai(uma, ["1", "2", "3"])).toEqual(uma);
+    for (const k of CHAVES_SERVICO) expect(CAMPO_EXPORT_BY_KEY.get(k)?.niveis, k).toEqual(["1"]);
   });
 });
 
