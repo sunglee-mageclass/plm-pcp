@@ -90,3 +90,32 @@ describe("reordenar na prévia (nível SKU, 'Cor base' oculta)", () => {
     expect(ultima._campos).toEqual(["nome", "cor_base", "lancamento"]);
   });
 });
+
+// Revisão da Task 3 (achado IMPORTANTE): quem NUNCA arrastou tem a pref `ordem` VAZIA — o estado padrão. A posição da coluna oculta marcada tem de
+// vir da ordem EFETIVA (a das marcadas, na ordem do catálogo), não da pref crua: com a pref vazia não há posição nenhuma para preservar.
+describe("reordenar na prévia com a pref `ordem` VAZIA (estado padrão de quem nunca arrastou)", () => {
+  it("'Cor base' (oculta no nível SKU) mantém o lugar que tinha na ordem efetiva: arrastar Nome para o fim grava [grupo, cor_base, nome]; no nível Cor ela aparece no MEIO", async () => {
+    localStorage.removeItem(k("ordem")); // nunca arrastou
+    localStorage.setItem(k("colunas"), JSON.stringify(["nome", "cor_base", "grupo"]));
+    rpc.mockImplementation(async (nome: string, args: { _campos?: string[] }) => {
+      if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
+      if (nome === "exportar_subcolecoes") return { data: [], error: null };
+      if (nome === "exportar_produtos") return { data: { colunas: args._campos, total: 1, niveis: { "1": [{ nome: "x", grupo: "g", cor_base: "c" }], "2": [{ nome: "x", grupo: "g", cor_base: "c" }] } }, error: null };
+      return { data: null, error: null };
+    });
+    const c = await montar();
+    const previa = () => c.querySelector('[data-testid="arrastar"]') as HTMLButtonElement;
+    expect(previa().getAttribute("data-colunas")).toBe("nome,grupo"); // "cor_base" oculta: a prévia só enxerga as visíveis
+    await act(async () => { previa().click(); }); // "arrasta": inverte → [grupo, nome]
+    await folgar(2);
+    expect(lerPref("ordem")).toEqual(["grupo", "cor_base", "nome"]); // a oculta ficou ENTRE as duas, onde estava
+    // o nível Cor reapresenta a coluna nessa posição (e não no fim)
+    const botaoConfigurar = Array.from(c.querySelectorAll("button")).find((b) => /configurar/i.test(b.textContent ?? ""))!;
+    await act(async () => { botaoConfigurar.click(); });
+    await folgar(2);
+    await act(async () => { (document.body.querySelector("#exportar-nivel-2") as HTMLButtonElement).click(); });
+    await folgar(3);
+    const ultima = rpc.mock.calls.filter((a) => a[0] === "exportar_produtos").pop()?.[1] as { _campos: string[] };
+    expect(ultima._campos).toEqual(["grupo", "cor_base", "nome"]);
+  });
+});

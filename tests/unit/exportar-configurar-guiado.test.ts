@@ -358,6 +358,32 @@ describe("etiquetas ao lado do rótulo", () => {
     expect(d.textContent).toContain("onde a coluna tem valor");
   });
 
+  it("a etiqueta é lida junto do checkbox (aria-describedby) e fica no MESMO bloco do rótulo: se não couber, quebra o chip, nunca separa o rótulo do checkbox", async () => {
+    semearProduto(["nome"], ["1", "2"]);
+    respostasProduto();
+    const d = await abrirConfig(await montar());
+    for (const [key, texto] of [["cor_base", "só Cor"], ["servico_nome", "só SKU"], ["nome", "SKU · Cor"]] as const) {
+      const caixa = caixaColuna(d, key)!;
+      const chip = d.querySelector(`[data-testid="etiqueta-${key}"]`) as HTMLElement;
+      const rotulo = d.querySelector(`label[for="exportar-col-${key}"]`) as HTMLElement;
+      expect(caixa.getAttribute("aria-describedby"), key).toBe(chip.id);
+      expect(d.ownerDocument.getElementById(chip.id)?.textContent, key).toBe(texto);
+      expect(chip.parentElement, key).toBe(rotulo.parentElement); // rótulo + chip no mesmo wrapper…
+      expect(rotulo.parentElement, key).not.toBe(caixa.parentElement); // …que não é o do checkbox (o checkbox fica ao lado do bloco)
+      expect(rotulo.parentElement!.className, key).toContain("min-w-0");
+    }
+  });
+
+  it("coluna sem etiqueta (tecido de cabeçalho) não leva aria-describedby", async () => {
+    semear("tipo", "tipo", ["tecido"]);
+    semear("tecido", "categoria", ["__todos__"]);
+    semear("tecido", "colunas", ["nome"]);
+    semear("tecido", "niveis", ["1"]);
+    rpc.mockImplementation(async (nome: string) => (nome === "exportar_tecidos" ? { data: { colunas: ["nome"], total: 1, niveis: { "1": [{ nome: "x" }] } }, error: null } : { data: null, error: null }));
+    const d = await abrirConfig(await montar());
+    expect(caixaColuna(d, "nome")!.hasAttribute("aria-describedby")).toBe(false);
+  });
+
   it("tecido: 'só variante' nas colunas de variante, nenhuma etiqueta de SKU/Cor; legenda do driver aparece só com variante visível", async () => {
     semear("tipo", "tipo", ["tecido"]);
     semear("tecido", "categoria", ["__todos__"]);

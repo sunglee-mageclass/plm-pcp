@@ -116,9 +116,9 @@ export function ExportarDados({ modo = "exportar" }: { modo?: ModoExportarDados 
 }
 
 /** Etiqueta de onde a coluna tem valor ("só SKU" / "só Cor" / "SKU · Cor" / "só variante"): StatusBadge em minúsculas (é texto de apoio, não status). */
-function EtiquetaBadge({ etiqueta, testId }: { etiqueta: EtiquetaColuna; testId?: string }) {
+function EtiquetaBadge({ etiqueta, id, testId }: { etiqueta: EtiquetaColuna; id?: string; testId?: string }) {
   return (
-    <StatusBadge tone={etiqueta.tom} className="normal-case tracking-normal" data-testid={testId}>
+    <StatusBadge tone={etiqueta.tom} className="normal-case tracking-normal" id={id} data-testid={testId}>
       {etiqueta.texto}
     </StatusBadge>
   );
@@ -422,7 +422,7 @@ function ExportarCorpo({
 
   return (
     <div className="grid gap-4">
-      {/* Barra: Configurar (abre o Dialog com tipo/recorte/colunas/níveis) + resumo + Baixar (exportar) / Salvar (visão geral). Fora do Dialog. */}
+      {/* Barra: Configurar (abre o Dialog com tipo/recorte/níveis/colunas) + resumo + Baixar (exportar) / Salvar (visão geral). Fora do Dialog. */}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" onClick={() => setConfigAberto(true)}>
           <SlidersHorizontal className="mr-2 h-4 w-4" />
@@ -515,7 +515,7 @@ function ExportarCorpo({
               colunas={colunasPrevia}
               linhas={linhasPrevia}
               rotulos={rotulos}
-              setOrdem={(nova) => setOrdemPref(mesclarOrdem(ordemPref, nova))}
+              setOrdem={(nova) => setOrdemPref(mesclarOrdem(ordenarColunas(colunasPref, ordemPref, catalogoKeys), nova))}
               largura={larguraPref}
               setLargura={setLarguraPref}
               congeladas={congeladasPref}
@@ -532,7 +532,7 @@ function ExportarCorpo({
         )}
       </section>
 
-      {/* Dialog "Configurar": TODOS os seletores (tipo, recorte, colunas, níveis). Estado/prefs já disparam o refetch da prévia ao mudar. */}
+      {/* Dialog "Configurar": TODOS os seletores (tipo, recorte, níveis, colunas). Estado/prefs já disparam o refetch da prévia ao mudar. */}
       <Dialog open={configAberto} onOpenChange={setConfigAberto}>
         <DialogContent fixedFooter className="max-w-4xl">
           <DialogHeader>
@@ -643,15 +643,22 @@ function ExportarCorpo({
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {g.campos.map((c) => {
                 const etiqueta = etiquetaDaColuna(c, tipo);
+                const idEtiqueta = `exportar-etiqueta-${c.key}`;
                 return (
-                  <div key={c.key} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  // Checkbox ao lado de um bloco (rótulo + etiqueta): se não couber, quebra a ETIQUETA para baixo do rótulo — nunca separa o rótulo do checkbox.
+                  // A etiqueta é lida junto do checkbox (aria-describedby) para quem navega por Tab ouvir "só Cor".
+                  <div key={c.key} className="flex min-w-0 items-start gap-2">
                     <Checkbox
                       id={`exportar-col-${c.key}`}
+                      className="mt-0.5"
                       checked={colunasSel.includes(c.key)}
                       onCheckedChange={(v) => alternarColuna(c.key, v === true)}
+                      aria-describedby={etiqueta ? idEtiqueta : undefined}
                     />
-                    <label htmlFor={`exportar-col-${c.key}`} className="text-sm">{c.rotulo}</label>
-                    {etiqueta && <EtiquetaBadge etiqueta={etiqueta} testId={`etiqueta-${c.key}`} />}
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <label htmlFor={`exportar-col-${c.key}`} className="text-sm">{c.rotulo}</label>
+                      {etiqueta && <EtiquetaBadge etiqueta={etiqueta} id={idEtiqueta} testId={`etiqueta-${c.key}`} />}
+                    </div>
                   </div>
                 );
               })}
