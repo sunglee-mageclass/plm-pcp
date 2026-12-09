@@ -28,7 +28,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: null, loading: false, canView: () => true, canEdit: () => true }) }));
 vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "t1" }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 const baixarExport = vi.fn();
 vi.mock("@/lib/integracao/export", () => ({ baixarExport: (...a: unknown[]) => baixarExport(...a) }));
 
@@ -56,6 +56,7 @@ afterEach(() => {
 beforeEach(() => {
   rpc.mockReset();
   baixarExport.mockReset();
+  baixarExport.mockReturnValue(true); // o `baixarExport` real devolve se gerou arquivo (a tela só diz "Arquivo gerado" nesse caso)
   localStorage.clear();
   rpc.mockResolvedValue({ data: { colecoes: [], subcolecoes: [] }, error: null });
 });

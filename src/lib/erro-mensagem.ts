@@ -15,6 +15,7 @@ import { TEXTO_REF_FORMATO_SEM_NUMERO, textoRefSiglaComDigito } from "@/lib/ref-
 import { PAGES_CATALOG, MODULE_ROTULO } from "@/lib/permissions-catalog";
 import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulos-texto";
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
+import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -103,8 +104,27 @@ function mensagemGerarJson(code: string, msg: string): string | null {
 // Exportar dados por tipo (20261212100000): o filtro (categoria/material/tipo de insumo) chegou à RPC como id que não é uuid ou não é da loja
 // (P0001, ASCII `exportar_filtro_invalido`) → texto PT. Roda antes do ramo genérico "P0001 = mensagem já em PT" (senão o ASCII cru apareceria).
 export const TEXTO_EXPORTAR_FILTRO_INVALIDO = "O filtro selecionado não é válido (recarregue a página).";
+
+// Exportar dados (Configurar guiado, dez/2026): o servidor recusa o pedido INTEIRO se uma coluna pedida não está no catálogo dele
+// (`exportar_campo_invalido: <chave>`, P0001, ASCII — a chave é a do catálogo, sem acento; o servidor devolve 'null' se nem isso). A tela traduz aqui:
+// o RÓTULO da coluna (achado em qualquer catálogo; chave desconhecida = a própria chave) e o que fazer. A ÚNICA ação que remove a marcação é o botão
+// "Desmarcar essa coluna" da prévia (`chaveExportarCampoInvalido` diz qual chave tirar).
+const PREFIXO_EXPORTAR_CAMPO_INVALIDO = "exportar_campo_invalido:";
+export function textoExportarCampoInvalido(rotuloOuChave: string): string {
+  return `A coluna “${rotuloOuChave}” não está disponível agora. Desmarque-a em Configurar e tente de novo.`;
+}
+function chaveDoCampoInvalido(code: string, msg: string): string | null {
+  if (code !== "P0001" || !msg.startsWith(PREFIXO_EXPORTAR_CAMPO_INVALIDO)) return null;
+  return msg.slice(PREFIXO_EXPORTAR_CAMPO_INVALIDO.length).trim() || null;
+}
+/** A chave da coluna que o servidor recusou (`exportar_campo_invalido: <chave>`), ou `null` se o erro é outro. */
+export function chaveExportarCampoInvalido(e: unknown): string | null {
+  return chaveDoCampoInvalido(getCode(e), getMessage(e));
+}
 function mensagemExportar(code: string, msg: string): string | null {
   if (code === "P0001" && msg.startsWith("exportar_filtro_invalido")) return TEXTO_EXPORTAR_FILTRO_INVALIDO;
+  const chave = chaveDoCampoInvalido(code, msg);
+  if (chave) return textoExportarCampoInvalido(rotuloEmQualquerCatalogo(chave) ?? chave);
   return null;
 }
 

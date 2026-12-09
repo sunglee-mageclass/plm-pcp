@@ -5,6 +5,8 @@
  * Aqui ficam só os helpers de chave/coluna de grade, puros (sem React).
  */
 
+import { ladoTamanho } from "@/lib/tamanho";
+
 const PREFIXO_PLAN = "gplan__";
 const PREFIXO_REAL = "greal__";
 
@@ -26,6 +28,14 @@ export function rotuloColunaGrade(key: string, ladoDe: (tam: string) => string |
   if (tam === null) return null;
   const sufixo = key.startsWith(PREFIXO_PLAN) ? "plan" : "real";
   return `${ladoDe(tam) ?? tam} (${sufixo})`;
+}
+
+/**
+ * Rótulo do cabeçalho de uma coluna do Exportar dados — o MESMO na prévia e no arquivo baixado: coluna dinâmica de grade (`gplan__40|M`) vira
+ * "M (plan)"/"M (real)" (lado LETRA do tamanho); as demais vêm do mapa de rótulos do tipo; sem rótulo, a própria chave.
+ */
+export function rotuloDaColunaExport(rotulos: ReadonlyMap<string, string>, k: string): string {
+  return rotuloColunaGrade(k, (tam) => ladoTamanho(tam, "letra")) ?? rotulos.get(k) ?? k;
 }
 
 /** true = coluna DINÂMICA de grade devolvida pelo servidor (`gplan__<tam>` / `greal__<tam>`). */

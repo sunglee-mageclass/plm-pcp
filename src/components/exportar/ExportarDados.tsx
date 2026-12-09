@@ -13,8 +13,12 @@
 // - Tipo/colunas/níveis persistem POR USUÁRIO (`useUserPref("export", …)`). Todo valor é string[]: tipo = array de 1 elemento
 //   (vazio = "produto"), níveis = ["1","2"] (NUNCA number[]). O produto mantém as prefs de sempre (`export`/`integracao`).
 // - Ao LER do pref: colunas passam pelas chaves VISÍVEIS do tipo e dos níveis marcados (chave que saiu do catálogo, ou que está oculta, é ignorada — mas segue guardada).
-// - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA); o limite da RPC conta ITENS do tipo.
-// - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`).
+// - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA) e SÓ as colunas que valem para esse nível
+//   (`colunasDoNivel`); o limite da RPC conta ITENS do tipo. Com 2 níveis, a RPC recebe a UNIÃO das colunas e o ARQUIVO leva, em cada aba, só as do nível dela.
+// - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`); o toast "Arquivo gerado" só
+//   aparece se o arquivo foi mesmo gerado.
+// - Se o servidor recusa uma coluna (`exportar_campo_invalido`), a prévia explica (texto com o rótulo) e oferece "Desmarcar essa coluna" — a ÚNICA ação
+//   que tira uma chave da marcação (a visibilidade nunca apaga).
 // - Produto Relacionado (conjunto): o driver `produto` tem o toggle "Separados / Agrupados" (pref `export/<prefScreen>/agrupar`: ["1"] = agrupado,
 //   [] = separado, default separado) — SÓ com o recurso `RECURSOS.conjunto` ligado (a frente está ARQUIVADA: sem ele o toggle não existe e a tela nunca
 //   manda `_agrupar`, mas a pref guardada não é apagada). Agrupado = o SERVIDOR colapsa o nível SKU em 1 linha por conjunto e pagina por conjunto
@@ -33,10 +37,10 @@ import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useAuth } from "@/hooks/useAuth";
 import { podeEditarPrecoAtacado, podeEditarPrecoVarejo } from "@/lib/preco-permissao";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { chaveExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
-import { camposVisiveis, dicaOutroNivel, mesclarMarcacao } from "@/lib/exportar/visibilidade";
+import { camposVisiveis, colunasDoNivel, dicaOutroNivel, mesclarMarcacao } from "@/lib/exportar/visibilidade";
 import { mesclarOrdem, ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
@@ -248,7 +252,8 @@ function ExportarCorpo({
   const previaQ = useQuery({
     queryKey: ["exportar-previa", tenantId, ...recorte.chave, colunasSel.join(","), niveisSel.join(","), paginaAtiva, agrupar],
     enabled: !!tenantId && pronto && recorte.pronta,
-    retry: 1,
+    // 1 nova tentativa — menos para a recusa de coluna (`exportar_campo_invalido`): é determinística (repetir só atrasaria 1 s a explicação).
+    retry: (tentativas, erro) => tentativas < 1 && !chaveExportarCampoInvalido(erro),
     placeholderData: (anterior) => anterior,
     queryFn: () => recorte.chamarRpc(colunasSel, niveisSel, LIMITE_PREVIA, offsetDaPagina(paginaAtiva, LIMITE_PREVIA), agrupar),
   });
@@ -257,15 +262,18 @@ function ExportarCorpo({
   const baixar = useMutation({
     mutationFn: async () => {
       const dados = await recorte.chamarRpc(colunasSel, niveisSel, null, 0, agrupar);
-      baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
+      const gerou = baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
         rotulos,
         nomeAba: driver.nomeAba,
         keysValidas: keysValidasDoTipo(tipo),
+        catalogo, // cada aba leva só as colunas que valem para o nível dela
       });
-      return dados.total;
+      return { total: dados.total, gerou };
     },
-    onSuccess: (total) => {
-      toast.success(`Arquivo gerado com ${total} ${total === 1 ? driver.item.um : driver.item.varios}.`);
+    onSuccess: ({ total, gerou }) => {
+      // "Arquivo gerado" só se o arquivo existe: nível marcado que não veio na resposta (ou sem coluna que valha) não gera nada.
+      if (gerou) toast.success(`Arquivo gerado com ${total} ${total === 1 ? driver.item.um : driver.item.varios}.`);
+      else toast.warning("Nenhum nível com dados para exportar.");
     },
     onError: (e) => toast.error(mensagemErro(e, "Não foi possível exportar.")),
   });
@@ -300,6 +308,13 @@ function ExportarCorpo({
   // Legenda das etiquetas: produto = onde preenche (SKU/Cor); outros tipos = o aviso de variante do driver, só se há coluna de variante visível.
   const legendaVariante = tipo !== "produto" && visiveis.some((c) => c.soVariante) ? driver.avisoVariante : undefined;
 
+  // Coluna que o servidor recusou na prévia (site novo × banco velho, coluna que sumiu): o botão "Desmarcar essa coluna" tira SÓ essa chave da marcação
+  // (a única ação que remove marcação; não mexe em ordem/níveis/outras). Só aparece se a chave está mesmo marcada.
+  const chaveRecusada = previaQ.isError ? chaveExportarCampoInvalido(previaQ.error) : null;
+  const desmarcarRecusada = chaveRecusada && colunasPref.includes(chaveRecusada)
+    ? () => setColunasPref(colunasPref.filter((k) => k !== chaveRecusada))
+    : null;
+
   const baixarDesabilitado = !pronto || baixar.isPending;
   const menorNivel = niveisSel[0];
   const previa = previaQ.data;
@@ -307,7 +322,9 @@ function ExportarCorpo({
   // Ordem da prévia = `colunasSel` (já com a `ordem` do usuário), restrita ao que a RPC trouxe: reordenar reflete na hora,
   // sem esperar o refetch (senão `placeholderData` mostraria a ordem antiga por um instante e a coluna "voltaria").
   // + as colunas DINÂMICAS de grade (`gplan__/greal__<tam>`) que o servidor devolveu: elas não estão em `colunasSel` (lá só há os mestres).
-  const colunasPrevia = previa ? colunasDaPrevia(colunasSel, previa.colunas) : [];
+  // Só as colunas que valem para o nível que a prévia mostra (o menor marcado): com 2 níveis a RPC traz a UNIÃO (o arquivo precisa dela), mas a prévia
+  // das linhas do SKU não exibe "Cor base" (coluna toda vazia). A grade dinâmica passa (vale nos níveis 1 e 2).
+  const colunasPrevia = previa && menorNivel ? colunasDoNivel(colunasDaPrevia(colunasSel, previa.colunas), menorNivel, catalogo) : [];
   const nomeMenorNivel = niveisDriver.find((n) => n.valor === menorNivel)?.rotulo ?? "";
   const nPaginas = previa ? totalPaginas(previa.total, LIMITE_PREVIA) : 0;
   // Fatia da página atual: itens a partir do offset, no máximo LIMITE_PREVIA.
@@ -474,6 +491,11 @@ function ExportarCorpo({
         ) : previaQ.isError ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-destructive">{mensagemErro(previaQ.error, modo === "exportar" ? "Não foi possível carregar a prévia." : "Não foi possível carregar os dados.")}</span>
+            {desmarcarRecusada && (
+              <Button type="button" size="sm" variant="outline" onClick={desmarcarRecusada}>
+                Desmarcar essa coluna
+              </Button>
+            )}
             <Button type="button" size="sm" variant="outline" onClick={() => void previaQ.refetch()} disabled={previaQ.isFetching}>
               {previaQ.isFetching ? "Tentando…" : "Tentar de novo"}
             </Button>

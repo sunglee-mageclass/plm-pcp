@@ -96,6 +96,7 @@ afterEach(() => {
 beforeEach(() => {
   rpc.mockReset();
   baixarExport.mockReset();
+  baixarExport.mockReturnValue(true); // o `baixarExport` real devolve se gerou arquivo (a tela só diz "Arquivo gerado" nesse caso)
   for (const k of Object.keys(opcoes)) delete opcoes[k];
   localStorage.clear();
   rpc.mockResolvedValue({ data: { colecoes: [], subcolecoes: [] }, error: null });

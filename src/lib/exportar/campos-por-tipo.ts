@@ -86,6 +86,21 @@ export function keysValidasDoTipo(tipo: TipoExport): Set<string> {
 export function rotulosDoTipo(tipo: TipoExport): Map<string, string> {
   return new Map(catalogoDoTipo(tipo).map((c) => [c.key, c.rotulo]));
 }
+/** Tipos na ORDEM em que `rotuloEmQualquerCatalogo` procura (fixa, para o resultado ser determinístico quando a mesma chave existe em mais de um tipo). */
+const ORDEM_DE_BUSCA: readonly TipoExport[] = ["produto", "tecido", "aviamento", "insumo"];
+
+/**
+ * Rótulo de uma chave de coluna em QUALQUER catálogo (produto, tecido, aviamento, insumo — nessa ordem; o 1º que tiver a chave vence), ou `null` se
+ * nenhum a conhece. Serve à mensagem de erro do servidor (`exportar_campo_invalido: <chave>`), que não sabe de que tipo veio. Procura também as
+ * colunas de recurso desligado (ex. `preco_conjunto`): o catálogo as guarda, só a tela as esconde.
+ */
+export function rotuloEmQualquerCatalogo(key: string): string | null {
+  for (const tipo of ORDEM_DE_BUSCA) {
+    const campo = catalogoDoTipo(tipo).find((c) => c.key === key);
+    if (campo) return campo.rotulo;
+  }
+  return null;
+}
 export function ordenarCamposDoTipo(tipo: TipoExport, keys: string[]): string[] {
   const pos = new Map(catalogoDoTipo(tipo).map((c, i) => [c.key, i]));
   const validas = keysValidasDoTipo(tipo);
