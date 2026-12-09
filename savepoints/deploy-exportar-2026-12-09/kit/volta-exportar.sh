@@ -11,7 +11,7 @@ carrega_md5s   # M1_ANTES/DEPOIS e M2_ANTES/DEPOIS lidos das migrations + cada i
 echo "ATENCAO: o SITE deve ter voltado ANTES (painel Cloudflare > o Worker > Deployments > Version ID do 55º: $VERSAO_55)."
 echo "         Site novo + banco antigo = a tela de Exportar dá 'coluna não disponível'. Site antigo + banco novo = inofensivo."
 
-SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { printf '%s\n' "$SAIDA" | tail -n 40; die "o Passo 0 não está limpo (veja acima): não desfaço no escuro. Avise."; }
+SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { printf '%s\n' "$SAIDA" | tail -n 40; die "o Passo 0 não está limpo (veja acima): não desfaço no escuro. Avise. (Se o motivo for 'migration regerada depois do deploy', a saída é a volta MANUAL com o backup mais antigo: README, bloco Volta, ou o painel.)"; }
 grep -E '^(OK git|     md5|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 EP="$(resultado "$SAIDA" produto_core)"; ET="$(resultado "$SAIDA" tecido_core)"
 if [ "$EP" = "ANTES" ] && [ "$ET" = "ANTES" ]; then

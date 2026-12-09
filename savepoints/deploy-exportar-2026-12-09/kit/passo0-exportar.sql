@@ -188,9 +188,10 @@ SELECT
 \echo
 \echo '== E. LISTA COMPLETA das migrations do HEAD de 20261215 em diante: onde cada uma está e por quê =='
 \echo '   situação: no ar | PENDENTE (esta ida) | ARQUIVADA (não publicar).  Prova:'
-\echo '     objetos  = cada objeto que a migration CRIA (coluna/tabela/função nova) existe em produção (sonda de existência: NÃO prova o texto novo de função que a migration só substitui)'
+\echo '     objetos  = sonda de EXISTÊNCIA: cada objeto citado (coluna/tabela/função) existe em produção. NÃO prova o texto de função que a migration só substitui (a função já existia antes dela);'
+\echo '                por isso o estado dessas linhas diz "existe (n/n objetos; so existencia, nao prova o texto)" e nunca "OK". Linha só com tabela _bkp_ ausente = AVISO e SEM PROVA nenhuma.'
 \echo '     bloco X  = provada pelo bloco X deste arquivo;  declarado = sem objeto sondável (função só substituída/seed), confirmada no kit do 54º'
-\echo '   Esperado: 2 PENDENTES (ou JA APLICADA), 3 ARQUIVADAS ausentes, o resto OK/ver bloco. Qualquer linha fora disso = PARE e avise.'
+\echo '   Esperado: 2 PENDENTES (ou JA APLICADA), 3 ARQUIVADAS ausentes, o resto "existe (...)" / "ver bloco" / "declarado". Qualquer linha fora disso = PARE e avise (AVISO de _bkp_ não trava).'
 \echo '   (A cópia LOCAL está defasada e mostra o fechamento "ausente": este bloco só vale lido em PRODUÇÃO. Se a faxina apagou as tabelas _bkp_*, 2 sondas _bkp_ dão alarme falso: confira o nome antes de entrar em pânico.)'
 WITH sonda(migration, tipo, nome, coluna) AS (VALUES
     ('20261215100000_exportar_linha_meta','fn','_exportar_produtos_core',''),
@@ -373,8 +374,9 @@ SELECT m.migration,
   CASE
     WHEN m.grupo = 'NO_AR' AND m.prova = 'objetos' THEN
       CASE WHEN a.objetos IS NULL THEN 'INESPERADO (sem sonda)'
-           WHEN a.ausentes = 0 THEN 'OK (' || a.objetos || '/' || a.objetos || ' objetos)'
+           WHEN a.ausentes = 0 THEN 'existe (' || a.objetos || '/' || a.objetos || ' objetos; so existencia, nao prova o texto)'
            WHEN a.ausentes_duros = 0 THEN 'AVISO (tabela _bkp_ ausente: a faxina pode tê-la apagado; confira o nome antes de se preocupar)'
+                                          || CASE WHEN a.ausentes = a.objetos THEN ' - SEM PROVA (so _bkp_)' ELSE '' END
            ELSE 'INESPERADO (faltam ' || a.ausentes || ' de ' || a.objetos || ': ' || a.quais || ')' END
     WHEN m.grupo = 'NO_AR' AND m.prova LIKE 'bloco%' THEN 'ver ' || m.prova
     WHEN m.grupo = 'NO_AR' THEN 'sem sonda: ' || m.prova
@@ -409,14 +411,17 @@ SELECT count(*) AS gatilhos_esperados, count(*) FILTER (WHERE ok) AS presentes, 
 \echo
 \echo '== G. Números úteis para você (só leitura): o que o export de tecido vai varrer e quantos produtos já têm Lançamento =='
 \echo '   (regra R3 do tecido: só o rolo DERIVADO de separação fica FORA de pedido/cancelado/nº de OCs/última entrega; o rolo AVULSO, estoque inicial lançado direto, conta como compra.'
-\echo '    Contagem aproximada: rolo com baixa separacao_rolo = derivado; sem essa baixa = avulso)'
+\echo '    derivado = tem rolo_origem_item_id OU baixa separacao_rolo (inclusive o derivado cancelado pelo "Cancelar rolo", que NÃO entra em Cancelado); avulso = sem origem E sem baixa.'
+\echo '    Contagem aproximada: o core também exige que o item de origem da baixa seja contável (não cancelado, com variante, de OC recebida))'
 SELECT t.nome AS loja,
   (SELECT count(*) FROM public.artigos a WHERE a.tenant_id = t.id) AS artigos_tecido,
   (SELECT count(*) FROM public.variantes_tecido v WHERE v.tenant_id = t.id) AS variantes_tecido,
   (SELECT count(*) FROM public.ocs_tecido o WHERE o.tenant_id = t.id AND NOT coalesce(o.is_rolo, false)) AS ocs_tecido,
   (SELECT count(*) FROM public.ocs_tecido o WHERE o.tenant_id = t.id AND coalesce(o.is_rolo, false)
-      AND EXISTS (SELECT 1 FROM public.estoque_tecido_baixas b WHERE b.rolo_id = o.id AND b.origem = 'separacao_rolo')) AS rolos_derivados,
+      AND (o.rolo_origem_item_id IS NOT NULL
+           OR EXISTS (SELECT 1 FROM public.estoque_tecido_baixas b WHERE b.rolo_id = o.id AND b.origem = 'separacao_rolo'))) AS rolos_derivados,
   (SELECT count(*) FROM public.ocs_tecido o WHERE o.tenant_id = t.id AND coalesce(o.is_rolo, false)
+      AND o.rolo_origem_item_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM public.estoque_tecido_baixas b WHERE b.rolo_id = o.id AND b.origem = 'separacao_rolo')) AS rolos_avulsos,
   (SELECT count(*) FROM public.modelos m WHERE m.tenant_id = t.id) AS produtos,
   (SELECT count(*) FROM public.modelos m WHERE m.tenant_id = t.id AND nullif(btrim(coalesce(m.semana, '')), '') IS NOT NULL) AS produtos_com_lancamento

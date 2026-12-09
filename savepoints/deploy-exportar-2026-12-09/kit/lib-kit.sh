@@ -11,6 +11,9 @@ PINS_TXT="$KIT/pins.txt"
 
 BRANCH_ESPERADA="exportar/ajustes-0912"
 BASE55="30995b51"   # último commit do kit do 55º: o que está em produção (o Passo 0 do 55º provou). Tudo no HEAD além disto = as 2 migrations desta ida.
+# Caminhos que entram no build do site (e que o portão, o repin e o preflight conferem contra o SITE_REF do pins.txt): public/ sobe como asset,
+# tsconfig.json resolve caminhos, bun.lock/bunfig.toml mexem nas dependências. Sem espaços nos nomes (usado sem aspas, de propósito).
+SITE_PATHS="src supabase wrangler.jsonc vite.config.ts package.json package-lock.json public tsconfig.json bun.lock bunfig.toml"
 M1="20261226100000_exportar_lancamento"
 M2="20261226110000_export_tecido_colunas"
 # Version ID do 55º no ar (rollback do site = voltar a este no painel Cloudflare)
@@ -48,9 +51,10 @@ md5s_da_migration() {
   g="$(grep -m1 -E "v NOT IN \('[0-9a-f]{32}', '[0-9a-f]{32}'\)" "$f")" || die "$f: não achei a guarda md5 (v NOT IN ('antes', 'depois')) — formato inesperado"
   a="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\1/")"
   d="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\2/")"
-  ha="$(sed -n -E 's/^--[[:space:]]+ANTES[[:space:]]+([0-9a-f]{32}).*/\1/p' "$f" | head -1)"
-  hd="$(sed -n -E 's/^--[[:space:]]+DEPOIS[[:space:]]+([0-9a-f]{32}).*/\1/p' "$f" | head -1)"
-  pd="$(grep -m1 -E "<> '[0-9a-f]{32}' THEN" "$f" | sed -E "s/.*<> '([0-9a-f]{32})' THEN.*/\1/")"
+  # `|| true`: sob set -e/pipefail um grep sem achado derrubaria o script SEM mensagem; vazio cai no `die` logo abaixo, que explica.
+  ha="$(sed -n -E 's/^--[[:space:]]+ANTES[[:space:]]+([0-9a-f]{32}).*/\1/p' "$f" | head -1 || true)"
+  hd="$(sed -n -E 's/^--[[:space:]]+DEPOIS[[:space:]]+([0-9a-f]{32}).*/\1/p' "$f" | head -1 || true)"
+  pd="$(grep -m1 -E "<> '[0-9a-f]{32}' THEN" "$f" | sed -E "s/.*<> '([0-9a-f]{32})' THEN.*/\1/" || true)"
   [ -n "$a" ] && [ -n "$d" ] && [ "$a" != "$d" ] || die "$f: md5 da guarda ilegível"
   [ "$a" = "$ha" ] && [ "$d" = "$hd" ] && [ "$d" = "$pd" ] \
     || die "$f: o md5 ANTES/DEPOIS da guarda ($a / $d) não bate com o cabeçalho ($ha / $hd) e a pós-condição ($pd) — migration inconsistente"
@@ -63,7 +67,7 @@ confere_inverso() {
   g="$(grep -m1 -E "v NOT IN \('[0-9a-f]{32}', '[0-9a-f]{32}'\)" "$f")" || die "$f: não achei a guarda md5 do inverso"
   x="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\1/")"
   y="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\2/")"
-  pa="$(grep -m1 -E "<> '[0-9a-f]{32}' THEN" "$f" | sed -E "s/.*<> '([0-9a-f]{32})' THEN.*/\1/")"
+  pa="$(grep -m1 -E "<> '[0-9a-f]{32}' THEN" "$f" | sed -E "s/.*<> '([0-9a-f]{32})' THEN.*/\1/" || true)"   # vazio = o `die` abaixo explica (sem `|| true` o set -e saía mudo)
   [ "$x" = "$up_d" ] && [ "$y" = "$up_a" ] && [ "$pa" = "$up_a" ] \
     || die "$f: md5 do inverso ($x / $y / pós $pa) não fecha com o da ida (antes $up_a, depois $up_d) — ida e inverso fora de par"
 }
@@ -98,6 +102,13 @@ preflight_git() {
   [ -z "$(git -C "$ROOT" status --porcelain -- supabase/migrations supabase/rollback)" ] || die "supabase/migrations ou supabase/rollback com alteração local"
   git -C "$ROOT" merge-base --is-ancestor "$BASE55" HEAD || die "a base do 55º ($BASE55) não é ancestral deste HEAD: este checkout não contém o que está no ar"
   pins_ok
+  # O código do site tem de ser o revisado (SITE_REF do pins.txt): conferir AQUI, antes de tocar no banco. Sem isto a ida aplicaria o banco e só o
+  # portão do site (Passo 4) pararia, deixando o dono no meio do deploy. (O --volta não chama o preflight_git: segue tolerante.)
+  local ref; ref="$(site_ref)"; [ -n "$ref" ] || die "pins.txt sem SITE_REF"
+  git -C "$ROOT" rev-parse --verify -q "${ref}^{commit}" >/dev/null || die "o SITE_REF $ref do pins.txt não existe neste checkout — nada foi aplicado"
+  git -C "$ROOT" diff --quiet "$ref" HEAD -- $SITE_PATHS \
+    || die "o código do site mudou depois do commit revisado ($ref): o controlador roda ./repin.sh após a revisão — nada foi aplicado"
+  [ -z "$(git -C "$ROOT" status --porcelain -- $SITE_PATHS)" ] || die "alteração local em arquivo do site/banco ($SITE_PATHS): commite ou desfaça — o portão do site pararia depois da ida; nada foi aplicado"
   carrega_md5s
   local got want
   got="$(git -C "$ROOT" diff --name-status "$BASE55" HEAD -- supabase/migrations | sort)"
@@ -110,11 +121,16 @@ preflight_git() {
   got="$(git -C "$ROOT" diff --name-status "$BASE55" HEAD -- supabase/rollback | sort)"
   want="$(printf 'A\tsupabase/rollback/%s_down.sql\nA\tsupabase/rollback/%s_down.sql\n' "$M1" "$M2" | sort)"
   [ "$got" = "$want" ] || die "supabase/rollback do HEAD difere da base do 55º em algo além dos 2 inversos desta ida"
-  local n
+  # cada migration do HEAD de 20261215 em diante tem de ter a SUA linha na lista mig(migration, grupo, prova) do bloco E (e não só aparecer numa sonda ou num
+  # comentário), e a lista não pode ter linha a mais (migration que não existe no HEAD).
+  local n nmig=0 nlista
   for n in $(git -C "$ROOT" ls-files supabase/migrations | sed 's#.*/##; s#\.sql$##' | awk -F_ '$1>="20261215"'); do
-    grep -qF "$n" "$KIT/passo0-exportar.sql" || die "a migration $n está no HEAD mas não está na lista do Passo 0 (kit desatualizado)"
+    grep -qE "\('$n', '(NO_AR|PENDENTE|ARQUIVADA)'" "$KIT/passo0-exportar.sql" || die "a migration $n está no HEAD mas não tem linha na lista mig() do Passo 0 (kit desatualizado)"
+    nmig=$((nmig + 1))
   done
-  echo "OK git: base do 55º ($BASE55) contida; o HEAD só acrescenta as 2 migrations desta ida (+ 2 inversos); md5 dos 4 arquivos conferem com pins.txt; ida e inversos fecham entre si; a lista do Passo 0 cobre toda migration de 20261215 em diante."
+  nlista="$(grep -cE "^[[:space:]]*\('[0-9]{14}_[A-Za-z0-9_]+', '(NO_AR|PENDENTE|ARQUIVADA)'" "$KIT/passo0-exportar.sql" || true)"
+  [ "$nlista" = "$nmig" ] || die "a lista mig() do Passo 0 tem $nlista migrations e o HEAD tem $nmig (de 20261215 em diante): kit desatualizado"
+  echo "OK git: base do 55º ($BASE55) contida; o HEAD só acrescenta as 2 migrations desta ida (+ 2 inversos); md5 dos 4 arquivos conferem com pins.txt; código do site = o revisado ($ref); ida e inversos fecham entre si; a lista do Passo 0 cobre toda migration de 20261215 em diante ($nmig linhas)."
   printf '     md5 das funções (lidos das migrations): produto %.8s… -> %.8s… | tecido %.8s… -> %.8s…\n' "$M1_ANTES" "$M1_DEPOIS" "$M2_ANTES" "$M2_DEPOIS"
 }
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # DEPLOY DO EXPORTAR DADOS (09/dez) — PASSO 0 (SÓ LEITURA). Pode rodar HOJE, antes da janela. Quem roda: o DONO.
-# 1) confere pelo GIT: branch, árvore limpa, base do 55º contida, o HEAD só acrescenta as 2 migrations desta ida (e a lista do Passo 0 as cobre todas);
+# 1) confere pelo GIT: branch, árvore limpa, base do 55º contida, código do site = o SITE_REF do pins.txt (senão PARA aqui, antes de qualquer banco), o HEAD só acrescenta as 2 migrations desta ida (e a lista do Passo 0 as cobre todas);
 # 2) lê os md5 ANTES/DEPOIS das funções DAS PRÓPRIAS migrations (nada fixo no kit);
 # 3) roda passo0-exportar.sql (transação READ ONLY) e dá o VEREDITO. Qualquer INESPERADO = PARE e avise (exit 1, nada foi aplicado).
 #
 # ./passo0.sh --volta  = modo da VOLTA (emergência): NÃO confere branch/git/pins (a árvore pode ter andado depois do deploy) e NÃO trava em
 #   linha fora do esperado de OUTRA coisa (avisa). Mantém só o que a volta precisa: cada inverso fecha com a sua ida (md5 lido dos arquivos) e as 2
 #   funções estão em ANTES ou DEPOIS. Se nem isso (a migration foi regerada depois do deploy e o inverso não aceita o DEPOIS que está no ar):
-#   volta MANUAL com o backup: psql "$(cat /tmp/dburl.txt)" -X -v ON_ERROR_STOP=1 -f ~/backup-exportar-0912/<pasta mais antiga>/funcoes-antes.sql
+#   volta MANUAL com o backup MAIS ANTIGO (caso típico: migration regerada depois do deploy; cole como está, sem editar):
+#   psql "$(cat /tmp/dburl.txt)" -X -1 -v ON_ERROR_STOP=1 -f "$(ls -d ~/backup-exportar-0912/2*/ | head -1)funcoes-antes.sql"
 set -euo pipefail
 . "$(dirname "$0")/lib-kit.sh"
 MODO="${1:-}"
