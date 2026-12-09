@@ -46,6 +46,8 @@ import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, po
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
 const TEXTO_PLANEJADO_CEL = "Número pequeno à esquerda de cada célula = planejado em Distribuir por loja (só referência; não entra no Salvar)";
+// Sem planejado casado com as cores da tela, a ausência do número pequeno NÃO pode ser silenciosa (o dono achou que "não estava implementado").
+const TEXTO_PLANEJADO_AUSENTE = "Sem planejado do Distribuir por loja para as cores deste produto — por isso não há número pequeno nas células.";
 
 /** Planejado (RPC) de UMA célula loja × tamanho, em fonte pequena à esquerda do input. null = a cor não tem planejado (não mostra nada). */
 function PlanejadoCelula({ n }: { n: number | null }) {
@@ -1039,6 +1041,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
               )}
             </div>
             {algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-legenda">{TEXTO_PLANEJADO_CEL}</p>}
+            {!algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-ausente">{TEXTO_PLANEJADO_AUSENTE}</p>}
             {plano && plano.sem_correspondencia.length > 0 && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 Cor do plano sem variante neste modelo (ex.: cor planejada) — fica fora do preenchimento:{" "}

@@ -88,3 +88,12 @@ describe("Direcionamento — planejado em fonte pequena à esquerda de cada cél
     expect(tela).toContain('fontePlano === "regras" || usaMotor ? "Recalcular pelas regras" : "Preencher com o plano"');
   });
 });
+
+describe("Direcionamento — ausência do planejado nunca é silenciosa", () => {
+  const tela = readFileSync(ROOT + "src/routes/_authenticated/expedicao.direcionamento.$modeloId.tsx", "utf8");
+  it("sem planejado casado com as cores, a tela avisa (e a legenda do número pequeno some)", () => {
+    expect(tela).toContain("TEXTO_PLANEJADO_AUSENTE");
+    expect(tela).toMatch(/\{!algumPlanejado && <p[^>]*data-testid="dir-planejado-ausente"/);
+    expect(tela).toMatch(/\{algumPlanejado && <p[^>]*data-testid="dir-planejado-legenda"/);
+  });
+});
