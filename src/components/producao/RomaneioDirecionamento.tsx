@@ -42,7 +42,7 @@ export function RomaneioDirecionamento({
   confirmado: boolean;
   dataStr: string;
   labelByNumero?: Record<number, string>;
-  /** proporção lida por cor (`variante_numero` → "1-1-2-2-1-1"); ausente/vazio (ROTULO_PROPORCAO_VAZIA) = não mostra. */
+  /** proporção por cor (`variante_numero` → `rotuloProporcao`: "recebido 1·1·2·2·1·1 → lido 1·1·2·2·1·1" ou "lido …"); ausente/vazio (ROTULO_PROPORCAO_VAZIA) = não mostra. */
   proporcaoPorVariante?: Record<number, string>;
 }) {
   const num = (o: Record<string, number> | undefined, t: string) => Number(o?.[t] ?? 0);

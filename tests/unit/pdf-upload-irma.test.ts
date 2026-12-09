@@ -18,7 +18,10 @@ vi.mock("pdfjs-dist", () => ({
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({ default: "worker.mjs" }));
 vi.mock("@/lib/comprimir-imagem", () => ({ comprimirImagem: async (f: File) => f }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 test("nao gera irma para arquivo que nao e PDF", async () => {
   const up = vi.fn();
@@ -43,6 +46,9 @@ test("falha do storage na irma nunca propaga (storage e REALMENTE atingido)", as
     getContext: () => ({}),
     toBlob: (cb: (b: Blob | null) => void) => cb(new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" })),
   };
+  // O vitest roda em modo SSR (import.meta.env.SSR=true) e o guard de build de pdf-para-imagem.ts encerra antes do
+  // pdf.js: aqui simulamos o NAVEGADOR (SSR=false) para a conversão REALMENTE rodar.
+  vi.stubEnv("SSR", false);
   vi.stubGlobal("document", { createElement: () => canvas });
   vi.stubGlobal("createImageBitmap", () => undefined);
 

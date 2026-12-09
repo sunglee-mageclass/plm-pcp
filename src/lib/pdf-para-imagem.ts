@@ -42,7 +42,11 @@ export async function converterPdfEmJpg(pdf: Blob | File): Promise<File | null> 
 }
 
 async function converterPdfEmJpgSemLimite(pdf: Blob | File): Promise<File | null> {
-  // (o guard de ambiente já rodou em `converterPdfEmJpg`, que é o único chamador)
+  // (o guard de ambiente em runtime já rodou em `converterPdfEmJpg`, que é o único chamador)
+  // Guard de BUILD: no bundle do SERVIDOR (SSR/Worker) este código nunca roda (sem DOM), mas sem esta linha o empacotador
+  // inclui o pdf.js (~560 KiB gzip) como módulo do Worker e estoura o limite de 3 MiB do plano Free. `import.meta.env.SSR`
+  // é trocado por `true` no build do servidor, o que torna os `import()` abaixo inalcançáveis e os tira do pacote.
+  if (import.meta.env.SSR) return null;
   try {
     const pdfjs = await import("pdfjs-dist");
     const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
