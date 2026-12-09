@@ -33,7 +33,13 @@ echo; echo "== 3/5 build limpo =="
 # CLOUDFLARE_ENV exportada no shell faria o build gerar a config do staging (sistrama-staging) e o wrangler deploy publicaria no lugar errado (package.json: deploy:staging).
 [ -z "${CLOUDFLARE_ENV:-}" ] || die "CLOUDFLARE_ENV=$CLOUDFLARE_ENV está exportada neste shell: o build iria para outro ambiente — abra um terminal novo (ou rode 'unset CLOUDFLARE_ENV') e refaça"
 rm -rf dist
+# src/routeTree.gen.ts é GERADO pelo build a partir de src/routes e a checagem de "árvore suja" acima o ignora de propósito. Para o que sobe ser EXATAMENTE
+# o revisado, volta esse arquivo à versão commitada antes do build e confere, depois do build, que NADA do site mudou (SITE_PATHS inteiro, sem exceção).
+git checkout -- src/routeTree.gen.ts
 npm run build
+sujos_pos="$(git status --porcelain -- $SITE_PATHS)"
+[ -z "$sujos_pos" ] || { printf 'Arquivos do site alterados pelo build ou por fora dele:\n%s\n' "$sujos_pos" >&2; die "o build deixou o site diferente do commit revisado ($REF) — NÃO publique; cole a lista acima para o controlador"; }
+echo "site idêntico ao commit revisado depois do build (SITE_PATHS limpo)."
 # o build gravou dist/server/.dev.vars com uma cópia do .env (segredos): só você lê
 if [ -f dist/server/.dev.vars ]; then chmod 600 dist/server/.dev.vars; fi
 WNAME="$(node -p "require('./dist/server/wrangler.json').name" 2>/dev/null || true)"
