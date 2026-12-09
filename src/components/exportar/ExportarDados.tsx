@@ -37,7 +37,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { camposVisiveis, dicaOutroNivel, mesclarMarcacao } from "@/lib/exportar/visibilidade";
-import { ordenarColunas } from "./ordenar-colunas";
+import { mesclarOrdem, ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_COR, ETIQUETA_SO_SKU, etiquetaDaColuna, type EtiquetaColuna } from "./etiqueta-coluna";
@@ -164,7 +164,8 @@ function ExportarCorpo({
 
   const [colunasPref, setColunasPref] = useUserPref("export", prefScreen, "colunas", []);
   const [niveisPref, setNiveisPref] = useUserPref("export", prefScreen, "niveis", []);
-  // Ordem escolhida pelo usuário (prévia + arquivo): o arrastar do cabeçalho da prévia grava aqui (`setOrdemPref`) e `ordenarColunas` lê daqui.
+  // Ordem escolhida pelo usuário (prévia + arquivo): o arrastar do cabeçalho da prévia grava aqui (por `mesclarOrdem`, que preserva a posição das
+  // colunas OCULTAS — a prévia só enxerga as visíveis) e `ordenarColunas` lê daqui.
   const [ordemPref, setOrdemPref] = useUserPref("export", prefScreen, "ordem", []);
   // Largura por coluna ("<chave>:<px>") e colunas congeladas (chaves) da prévia — por usuário.
   const [larguraPref, setLarguraPref] = useUserPref("export", prefScreen, "largura", []);
@@ -514,7 +515,7 @@ function ExportarCorpo({
               colunas={colunasPrevia}
               linhas={linhasPrevia}
               rotulos={rotulos}
-              setOrdem={setOrdemPref}
+              setOrdem={(nova) => setOrdemPref(mesclarOrdem(ordemPref, nova))}
               largura={larguraPref}
               setLargura={setLarguraPref}
               congeladas={congeladasPref}
