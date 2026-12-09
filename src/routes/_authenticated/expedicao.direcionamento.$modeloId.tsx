@@ -775,6 +775,15 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
   const confirmado = status === "separado";
   const locked = confirmado && !editing;
   const variantes = Object.values(state).sort((a, b) => a.variante_numero - b.variante_numero);
+  // Proporção LIDA por cor para o ROMANEIO impresso (mesmo rótulo do cabeçalho da cor na tela). Só o MOTOR (fonte "regras")
+  // tem leitura; sem regras = mapa vazio (o Romaneio não imprime a proporção). SÓ EXIBIÇÃO — não entra em Salvar/Confirmar (inv. #10).
+  const proporcaoPorVariante: Record<number, string> = {};
+  if (fontePlano === "regras") {
+    for (const v of variantes) {
+      const r = rotuloProporcao(tamanhos.map((t) => Number(v.real?.[t] ?? 0)), planoDoMotor.leituras?.[v.variante_numero]?.proporcao);
+      if (r) proporcaoPorVariante[v.variante_numero] = r;
+    }
+  }
   // Motivo de bloqueio do Confirmar: primeiro tamanho com falta/sobra (o servidor RAISE
   // igual — aqui é o feedback antes de tentar). null = tudo bate.
   const motivo = useMemo(() => {
@@ -1245,6 +1254,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           (confirmado && (cad as any)?.direcionamento_confirmado_at) || Date.now(),
         ).toLocaleDateString("pt-BR")}
         labelByNumero={labelByNumero}
+        proporcaoPorVariante={proporcaoPorVariante}
       />
 
       {/* Full-page: guarda o "sair sem salvar" (bloqueia navegação de rota). No modal

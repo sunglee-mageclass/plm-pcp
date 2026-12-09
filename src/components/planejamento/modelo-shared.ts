@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 import { type StatusTone } from "@/components/shared/StatusBadge";
 import { type CustoSimInput } from "@/lib/preco";
 import { colaboradoresDoServidor, type LinhaColaborador } from "@/lib/equipe/colaboradores";
@@ -40,6 +41,7 @@ export async function uploadFile(file: File, prefix: string) {
   const path = `${tenant}/${prefix}/${crypto.randomUUID()}-${sanitizeStorageName(file.name)}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
   if (error) throw error;
+  await subirComIrmaSePdf(BUCKET, path, file);
   return path;
 }
 

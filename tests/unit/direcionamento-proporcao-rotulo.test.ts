@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rotuloProporcao, rotuloVetor } from "@/lib/direcionamento/proporcao-rotulo";
+import { ROTULO_PROPORCAO_VAZIA, rotuloProporcao, rotuloVetor } from "@/lib/direcionamento/proporcao-rotulo";
 
 describe("rotuloVetor", () => {
   it("junta com ponto médio", () => {
@@ -33,5 +33,13 @@ describe("rotuloProporcao", () => {
   it("mais de 6 tamanhos", () => {
     const r = [1, 2, 3, 4, 5, 6, 7];
     expect(rotuloProporcao(r, r)).toBe("recebido 1·2·3·4·5·6·7 → lido 1·2·3·4·5·6·7");
+  });
+});
+
+describe("ROTULO_PROPORCAO_VAZIA (compat. do Romaneio impresso)", () => {
+  it("é o travessão e nunca é um rótulo válido devolvido por rotuloProporcao", () => {
+    expect(ROTULO_PROPORCAO_VAZIA).toBe("—");
+    expect(rotuloProporcao([1, 2], [0, 0])).not.toBe(ROTULO_PROPORCAO_VAZIA);
+    expect(rotuloProporcao([1, 2], [1, 2])).not.toBe(ROTULO_PROPORCAO_VAZIA);
   });
 });

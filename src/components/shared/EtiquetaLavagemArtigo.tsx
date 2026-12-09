@@ -4,6 +4,7 @@ import { Upload, Trash2, ImageIcon, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
+import { caminhoImagemIrma, ehPdfPath, subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ImagePreview, AnexoThumbZoom, LIGHTBOX_CONTENT_CLASS } from "@/components/shared/ImagePreview";
@@ -44,20 +45,14 @@ function PdfThumbPreview({ url, dim, iconSm }: { url?: string; dim: string; icon
   );
 }
 
-// O campo aceita PDF além de imagem (accept="image/*,application/pdf") — detecta pelo
-// path pra desviar do <img> (nunca carrega PDF) pro tratamento correto em cada renderizador.
-const isPdfPath = (path: string) => /\.pdf(\?|$)/i.test(path);
-
-/** Nome legível do arquivo a partir do path do storage (remove prefixo uuid-). */
-function nomeArquivo(path: string): string {
-  const base = path.split("/").pop() ?? path;
-  return base.replace(/^[0-9a-f-]{36}-/i, "");
-}
-
 const urlCache = new Map<string, { url: string; exp: number }>();
 
-function useSignedUrls(paths: string[]) {
+/** Assina `paths`; `pronto` = as tentativas de assinatura DESTE conjunto de paths terminaram (com ou sem URL). */
+function useSignedUrlsEstado(paths: string[]) {
   const [urls, setUrls] = useState<Record<string, string>>({});
+  // `pronto` amarrado à CHAVE dos paths: mudou o conjunto -> volta a false até a assinatura nova terminar.
+  const [chaveConcluida, setChaveConcluida] = useState<string | null>(null);
+  const chave = paths.join("|");
   useEffect(() => {
     let alive = true;
     const now = Date.now();
@@ -69,7 +64,10 @@ function useSignedUrls(paths: string[]) {
       else missing.push(p);
     });
     setUrls(next);
-    if (missing.length === 0) return;
+    if (missing.length === 0) {
+      setChaveConcluida(chave);
+      return;
+    }
     (async () => {
       const results = await Promise.all(
         missing.map((p) => supabase.storage.from(BUCKET).createSignedUrl(p, 3600)),
@@ -84,12 +82,17 @@ function useSignedUrls(paths: string[]) {
         }
       });
       setUrls(merged);
+      setChaveConcluida(chave);
     })();
     return () => {
       alive = false;
     };
-  }, [paths.join("|")]);
-  return urls;
+  }, [chave]);
+  return { urls, pronto: chaveConcluida === chave };
+}
+
+function useSignedUrls(paths: string[]) {
+  return useSignedUrlsEstado(paths).urls;
 }
 
 async function uploadEtiqueta(file: File) {
@@ -98,13 +101,14 @@ async function uploadEtiqueta(file: File) {
   const path = `${tenant}/etiqueta_lavagem/${crypto.randomUUID()}-${sanitizeStorageName(file.name)}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
   if (error) throw error;
+  await subirComIrmaSePdf(BUCKET, path, file);
   return path;
 }
 
 function Thumb({ path, signed, onRemove }: { path: string; signed?: string; onRemove?: () => void }) {
   // PDF: <img> nunca carrega esse tipo — delega miniatura+zoom+remover pro AnexoThumbZoom
   // (já trata PDF via iframe e já embute o botão de remover, então retorna cedo p/ não duplicar).
-  if (isPdfPath(path)) {
+  if (ehPdfPath(path)) {
     return <AnexoThumbZoom url={signed} isPdf onRemove={onRemove} />;
   }
   return (
@@ -168,7 +172,7 @@ export function EtiquetaLavagemArtigoView({
       <p className="text-xs text-muted-foreground">{label}</p>
       <div className="flex gap-2 flex-wrap">
         {urls.map((p) =>
-          isPdfPath(p) ? (
+          ehPdfPath(p) ? (
             // PDF abre em PREVIEW/MODAL (não nova aba) — respeita o `dim` da fileira (sm/md).
             <PdfThumbPreview key={p} url={signed[p]} dim={dim} iconSm={size === "sm"} />
           ) : (
@@ -202,43 +206,44 @@ export function EtiquetaLavagemArtigoPrint({ artigoId }: { artigoId: string | nu
     },
     staleTime: 60_000,
   });
-  const signed = useSignedUrls(urls);
+  // PDF não renderiza no papel: imprime a IMAGEM-IRMÃ (`<pdf>.jpg`, gerada no upload) — assina ela, não o PDF.
+  const fontes = urls.map((p) => (ehPdfPath(p) ? caminhoImagemIrma(p) : p));
+  const { urls: signed, pronto } = useSignedUrlsEstado(fontes);
   if (!artigoId || urls.length === 0) return null;
   return (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-      {urls.map((p) => {
-        if (isPdfPath(p)) {
-          // Nem <iframe> nem <img> renderizam PDF no papel (impressão) — mostra um bloco
-          // honesto com o nome do arquivo em vez de um espaço vazio/quebrado.
+      {urls.map((p, i) => {
+        const url = signed[fontes[i]];
+        if (url) {
           return (
-            <div
+            <img
               key={p}
-              style={{
-                maxHeight: 96,
-                minWidth: 90,
-                maxWidth: 150,
-                padding: "8px 10px",
-                border: "1px solid #ccc",
-                borderRadius: 4,
-                fontSize: 10,
-                lineHeight: 1.3,
-                wordBreak: "break-word",
-              }}
-            >
-              📄 Etiqueta (PDF)
-              <br />
-              {nomeArquivo(p)}
-            </div>
+              src={url}
+              alt="Etiqueta de lavagem"
+              style={{ maxHeight: 96, maxWidth: 150, height: "auto", width: "auto", objectFit: "contain", border: "1px solid #ccc", borderRadius: 4 }}
+            />
           );
         }
-        return signed[p] ? (
-          <img
+        // Sem irmã assinável: PDF mostra placeholder honesto (nunca o <img> do PDF); imagem segue vazia como antes.
+        if (!pronto || !ehPdfPath(p)) return null;
+        return (
+          <div
             key={p}
-            src={signed[p]}
-            alt="Etiqueta de lavagem"
-            style={{ maxHeight: 96, maxWidth: 150, height: "auto", width: "auto", objectFit: "contain", border: "1px solid #ccc", borderRadius: 4 }}
-          />
-        ) : null;
+            style={{
+              maxHeight: 96,
+              minWidth: 90,
+              maxWidth: 150,
+              padding: "8px 10px",
+              border: "1px solid #ccc",
+              borderRadius: 4,
+              fontSize: 10,
+              lineHeight: 1.3,
+              wordBreak: "break-word",
+            }}
+          >
+            Etiqueta em PDF — ver no sistema
+          </div>
+        );
       })}
     </div>
   );

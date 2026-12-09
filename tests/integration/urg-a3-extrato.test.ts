@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, comoUsuario, um, semJwt, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicaUrgA, dropUrgAExtratoSePreciso, md5UrgASucessor, URG_A_MIGS } from "./urg-a-helpers";
 import { aplicaUrgd, URGD_MIGS } from "./urgd-helpers";
@@ -498,21 +498,27 @@ describe.skipIf(!RODA)("urg R3 T14 — extrato de estoque por item (177000)", ()
     });
   });
 
-  it("[fix 1, L4 + R11] anti-drift: o pino dos 3 cores ESPELHADOS e lido da ULTIMA migration com as linhas (espelhado; exigido) = a 199200 (R11c). O extrato espelha os cores; mudou um core = regere a 199200 e rode a varredura", async () => {
-    // Ruling 3 (R11): o espelho agora e a R11 (199200 redefine aviamento/etiqueta + os extratos). O pino passa a ser lido do
-    // ULTIMO arquivo com as linhas (espelhado; exigido) - a 199200 quando existe, senao a 177000. A guarda continua "md5 da cadeia
-    // = o do arquivo" e, com o bloco aplicado, "md5 vivo = o do arquivo".
+  it("[fix 1, L4 + R11] anti-drift: o pino dos 3 cores ESPELHADOS e lido da migration MAIS NOVA com as linhas (espelhado; exigido) (hoje a 20261224200000, CQ do tecido; antes a 199200/R11c). O extrato espelha os cores; mudou um core = repine/regere essa migration e rode a varredura", async () => {
+    // Ruling 3 (R11): o espelho era a R11 (199200 redefine aviamento/etiqueta + os extratos). O pino e lido do ULTIMO arquivo (por nome)
+    // com as linhas (espelhado; exigido) - hoje a 20261224200000 (CQ do tecido repina os 3); sem ela a 199200 e, sem a R11, a 177000.
+    // A guarda continua "md5 da cadeia = o do arquivo" e, com o bloco aplicado, "md5 vivo = o do arquivo".
     const espelho = (mig: string) => Object.fromEntries(
       [...readFileSync(ROOT + mig, "utf8").matchAll(/^--   (public\._estoque_\w+_core\(uuid\))  \(espelhado; exigido\) ([0-9a-f]{32})$/gm)]
         .map((x) => [x[1], x[2]]));
     const r11c = URGD_MIGS.find((x) => x.id === "r11c")?.b;
-    const ultima = r11c ? r11c.mig : bloco()!.mig;  // 199200 e a ultima com (espelhado; exigido); sem a R11, cai na 177000
+    // CQ do tecido (Task 2, 20261224200000): o core ganhou so COLUNAS de bucket (o extrato espelha recebido/baixa/fisico por nome; a
+    // varredura urg_r3_extrato_varredura.sql deu 0) e a migration REPINA os 3 cores no proprio cabecalho. O pino e lido da migration
+    // MAIS NOVA (por nome) que traz as 3 linhas (espelhado; exigido); sem nenhuma mais nova, vale a 199200 (R11c) e, sem a R11, a 177000.
+    const maisNova = readdirSync(ROOT + "supabase/migrations").filter((f) => f.endsWith(".sql")).sort().reverse()
+      .map((f) => "supabase/migrations/" + f)
+      .find((m) => Object.keys(espelho(m)).length === 3);
+    const ultima = maisNova ?? (r11c ? r11c.mig : bloco()!.mig);
     const pin = espelho(ultima);
     expect(Object.keys(pin).sort(), `${ultima} tem de pinar os 3 cores espelhados`).toEqual(
       ["public._estoque_aviamento_core(uuid)", "public._estoque_etiqueta_core(uuid)", "public._estoque_tecido_core(uuid)"]);
-    const msg = (sig: string) => `${sig} mudou: o extrato espelha as regras deste core - regere a 199200 (mig/gerar-d.mjs r11c) e rode a varredura`;
+    const msg = (sig: string) => `${sig} mudou: o extrato espelha as regras deste core - repine/regere a migration mais nova com (espelhado; exigido) (${ultima}) e rode a varredura`;
     await withTx(async (c) => {
-      await aplicaUrgd(c, "r11c");  // aplica 177000 (via urg-a, dentro do urgd) + o ledger + a R11c: os cores ficam no estado ESPELHADO
+      await aplicaUrgd(c, "r11c");  // aplica 177000 (via urg-a, dentro do urgd) + o ledger + a R11c: os cores ficam no estado ESPELHADO (a migration mais nova so repina)
       for (const sig of Object.keys(pin)) {
         const vivo = (await um<{ m: string }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
         expect(vivo, msg(sig)).toBe(pin[sig]);

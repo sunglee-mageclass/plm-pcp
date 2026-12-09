@@ -3,6 +3,9 @@
 
 const SEP = "·";
 
+/** Marca de "sem proporção" que o Romaneio impresso ainda compara (a tela só passa cores COM rótulo; mantido por compatibilidade). */
+export const ROTULO_PROPORCAO_VAZIA = "—";
+
 /** `[1,1,2,2,1,1]` → `"1·1·2·2·1·1"`. Valor não-finito vira 0; vetor vazio/ausente → `null`. */
 export function rotuloVetor(v: readonly number[] | null | undefined): string | null {
   if (!v || v.length === 0) return null;
