@@ -36,6 +36,12 @@ describe("Direcionamento — planejado em fonte pequena à esquerda de cada cél
     expect(comp).toContain("text-[10px]");
     expect(comp).toContain("text-muted-foreground");
     expect(comp).toContain("min-w-[1.25rem]");
+    // centralizado (dono, 09/dez): horizontal (justify-center/text-center) e vertical (items-center/self-center) na própria caixa
+    expect(comp).toContain("justify-center");
+    expect(comp).toContain("items-center");
+    expect(comp).toContain("self-center");
+    expect(comp).toContain("text-center");
+    expect(comp).not.toContain("text-right");
     // o span vem antes do input em cada célula
     for (const trecho of ["<PlanejadoCelula n={planejadoCel(l.id, t)} />\n                              <NumberInput", "<PlanejadoCelula n={planejadoCel(l.id, t)} />\n                          <NumberInput"]) {
       expect(tela).toContain(trecho);

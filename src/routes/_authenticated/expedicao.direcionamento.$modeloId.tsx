@@ -53,7 +53,7 @@ function PlanejadoCelula({ n }: { n: number | null }) {
   return (
     <span
       role="note" title={`Planejado: ${n}`} aria-label={`Planejado: ${n}`} data-testid="dir-planejado-cel"
-      className="min-w-[1.25rem] shrink-0 text-right text-[10px] leading-none text-muted-foreground tabular-nums"
+      className="inline-flex min-w-[1.25rem] shrink-0 items-center justify-center self-center text-center text-[10px] leading-none text-muted-foreground tabular-nums"
     >
       {n}
     </span>
