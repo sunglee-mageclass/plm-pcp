@@ -40,13 +40,25 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
-import { preencherComPlano, textoPendencia, totalPlanoVariante, TEXTO_MOTIVO_SEM_PLANO, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
+import { celulaPlano, preencherComPlano, textoPendencia, totalPlanoVariante, TEXTO_MOTIVO_SEM_PLANO, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
 import { rotuloProporcao } from "@/lib/direcionamento/proporcao-rotulo";
 import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
-const TEXTO_SEM_PLANEJADO = "Sem planejamento gravado para esta cor.";
-const TEXTO_PLANEJADO = "Planejado = o que foi distribuído por loja no planejamento (soma das lojas). É só referência: não é editável e não entra no Salvar nem no Confirmar.";
+const TEXTO_PLANEJADO_CEL = "Número pequeno à esquerda de cada célula = planejado em Distribuir por loja (só referência; não entra no Salvar)";
+
+/** Planejado (RPC) de UMA célula loja × tamanho, em fonte pequena à esquerda do input. null = a cor não tem planejado (não mostra nada). */
+function PlanejadoCelula({ n }: { n: number | null }) {
+  if (n === null) return null;
+  return (
+    <span
+      role="note" title={`Planejado: ${n}`} aria-label={`Planejado: ${n}`} data-testid="dir-planejado-cel"
+      className="min-w-[1.25rem] shrink-0 text-right text-[10px] leading-none text-muted-foreground tabular-nums"
+    >
+      {n}
+    </span>
+  );
+}
 
 export const Route = createFileRoute("/_authenticated/expedicao/direcionamento/$modeloId")({
   component: DirDetailPage,
@@ -1008,6 +1020,8 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
               : !plano
                 ? `Sem plano — ${TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}`
                 : null;
+        // Legenda do número pequeno de cada célula: só quando alguma cor tem planejado (RPC).
+        const algumPlanejado = (planoResp?.plano?.variantes ?? []).some((pv) => variantes.some((vv) => vv.variante_numero === pv.variante_numero));
         return (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -1024,6 +1038,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                 <span className="text-sm text-muted-foreground">Sem plano — {TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}.</span>
               )}
             </div>
+            {algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-legenda">{TEXTO_PLANEJADO_CEL}</p>}
             {plano && plano.sem_correspondencia.length > 0 && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 Cor do plano sem variante neste modelo (ex.: cor planejada) — fica fora do preenchimento:{" "}
@@ -1036,17 +1051,14 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
 
       {variantes.map((v) => {
         const diffs = diffPorTamanho(v.real, Object.values(v.linhas), tamanhos);
-        // Linha "Distribuir por loja (planejado)" (rework): REFERÊNCIA só-leitura do que foi planejado por loja. A fonte é SEMPRE a RPC
-        // (`planoResp.plano`, interno E comprado), NUNCA o `plano` de `escolherFontePlano` (que com regras ativas é a saída do MOTOR).
-        // Aparece também com o direcionamento confirmado/travado. Nada de Salvar/Confirmar (`buildRows`) lê isto (invariante #10).
+        // Planejado por CÉLULA (rework): REFERÊNCIA só-leitura do "Distribuir por loja", em fonte pequena à esquerda de cada célula loja × tamanho.
+        // A fonte é SEMPRE a RPC (`planoResp.plano`, interno E comprado), NUNCA o `plano` de `escolherFontePlano` (com regras ativas é a saída do
+        // MOTOR). Cor sem planejado (fora de `plano.variantes`) => sem número. Aparece também com o direcionamento confirmado/travado.
+        // Nada de Salvar/Confirmar (`buildRows`) lê isto (invariante #10).
         const planejadoRpc = planoResp?.plano ?? null;
-        const planejadoVar = planejadoRpc && (planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero)
-          ? totalPlanoVariante(planejadoRpc, v.variante_numero, lojasVisiveis.map((l) => l.id))
-          : null;
-        const planejadoPorTam = (t: string) => planejadoVar?.porTamanho[t] ?? 0;
-        const planejadoTotal = tamanhos.reduce((s, t) => s + planejadoPorTam(t), 0);
-        // Critério = total das COLUNAS exibidas (quantidade só em tamanho fora das colunas não vira linha toda em zero).
-        const planejadoOk = !!planejadoVar && planejadoTotal > 0;
+        const corTemPlanejado = !!planejadoRpc && (planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero);
+        const planejadoCel = (lojaId: string, t: string): number | null =>
+          corTemPlanejado ? (celulaPlano(planejadoRpc, lojaId, v.variante_numero, t) ?? 0) : null;
         const realTotal = diffs.reduce((s, d) => s + d.real, 0);
         const dirTotal = diffs.reduce((s, d) => s + d.direcionado, 0);
         // Proporção LIDA pelo motor (só quando o plano vem das regras; sem regras/sem leitura não há o que mostrar).
@@ -1085,15 +1097,6 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                     })}
                     <td className="border px-2 py-1 text-center font-semibold">{realTotal}</td>
                   </tr>
-                  {/* Linha SEMPRE presente (referência só-leitura); sem planejado gravado => "—" + texto curto. */}
-                  <tr className="bg-muted/10 text-muted-foreground" data-testid="dir-planejado-linha">
-                    <td className="border px-2 py-1 italic">
-                      <span className="inline-flex items-center gap-1">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover></span>
-                      {!planejadoOk && <small className="block text-[10px] not-italic">{TEXTO_SEM_PLANEJADO.toLowerCase()}</small>}
-                    </td>
-                    {tamanhos.map((t) => <td key={t} className="border px-2 py-1 text-center tabular-nums">{planejadoOk ? planejadoPorTam(t) : "—"}</td>)}
-                    <td className="border px-2 py-1 text-center tabular-nums">{planejadoOk ? planejadoTotal : "—"}</td>
-                  </tr>
                   {lojasVisiveis.map((l) => {
                     const grades = v.linhas[l.id] ?? {};
                     const lojaTotal = tamanhos.reduce((s, t) => s + Number(grades[t] ?? 0), 0);
@@ -1110,15 +1113,18 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                           const est = estadoCel(v.variante_numero, l.id, t, grades[t]);
                           return (
                             <td key={t} className="border p-0">
+                              <div className="flex items-center justify-end gap-1 pl-1">
+                              <PlanejadoCelula n={planejadoCel(l.id, t)} />
                               <NumberInput
                                 integer blankZero placeholder={est.placeholder} min={0}
-                                className={`h-8 max-md:h-11 border-0 bg-transparent text-center ${est.classe}`}
+                                className={`h-8 max-md:h-11 min-w-0 flex-1 border-0 bg-transparent text-center ${est.classe}`}
                                 value={grades[t] ?? ""}
                                 disabled={!editavelLinha}
                                 data-colab-path={`dir:${v.variante_numero}:${l.id}:${t}`}
                                 title={editavelLinha ? est.title : "Loja desativada — reative no Cadastro de Lojas para direcionar aqui."}
                                 onChange={(e) => setQtd(v.variante_numero, l.id, t, Math.max(0, Number(e.target.value) || 0))}
                               />
+                              </div>
                             </td>
                           );
                         })}
@@ -1159,24 +1165,23 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                       <span className="inline-flex items-center gap-1 text-muted-foreground">Grade Real<InfoHover ariaLabel="O que é a Grade Real">{TEXTO_GRADE_REAL}</InfoHover></span>
                       <span className="font-medium">{d.real}</span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px] leading-tight text-muted-foreground" data-testid="dir-planejado-linha-mobile">
-                      <span className="inline-flex items-center gap-1 italic">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover></span>
-                      <span className="tabular-nums">{planejadoOk ? planejadoPorTam(t) : "—"}</span>
-                    </div>
                     {lojasVisiveis.map((l) => {
                       const editavelLinha = l.ativo || paresHistoricos.has(`${l.id}:${v.variante_numero}`);
                       return (
                         <div key={l.id} className={`mt-1 ${l.ativo ? "" : "opacity-60"}`}>
                           <span className="text-xs text-muted-foreground">{l.nome}</span>
+                          <div className="flex items-center gap-1">
+                          <PlanejadoCelula n={planejadoCel(l.id, t)} />
                           <NumberInput
                             integer blankZero placeholder={estadoCel(v.variante_numero, l.id, t, v.linhas[l.id]?.[t]).placeholder} min={0}
-                            className={`h-9 max-md:h-11 text-center ${estadoCel(v.variante_numero, l.id, t, v.linhas[l.id]?.[t]).classe}`}
+                            className={`h-9 max-md:h-11 min-w-0 flex-1 text-center ${estadoCel(v.variante_numero, l.id, t, v.linhas[l.id]?.[t]).classe}`}
                             value={v.linhas[l.id]?.[t] ?? ""}
                             disabled={!editavelLinha}
                             data-colab-path={`dir:${v.variante_numero}:${l.id}:${t}`}
                             title={editavelLinha ? estadoCel(v.variante_numero, l.id, t, v.linhas[l.id]?.[t]).title : "Loja desativada — reative no Cadastro de Lojas para direcionar aqui."}
                             onChange={(e) => setQtd(v.variante_numero, l.id, t, Math.max(0, Number(e.target.value) || 0))}
                           />
+                          </div>
                         </div>
                       );
                     })}

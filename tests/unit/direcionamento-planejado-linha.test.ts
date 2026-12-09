@@ -6,36 +6,50 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const tela = readFileSync(ROOT + "src/routes/_authenticated/expedicao.direcionamento.$modeloId.tsx", "utf8");
 const conta = (s: string) => tela.split(s).length - 1;
 
-describe("Direcionamento — linha 'Distribuir por loja (planejado)' por cor (rework T4)", () => {
-  it("a fonte é a RPC (planoResp.plano) via totalPlanoVariante, nunca o plano do motor", () => {
+describe("Direcionamento — planejado em fonte pequena à esquerda de cada célula loja × tamanho (rework T4)", () => {
+  it("a fonte é a RPC (planoResp.plano) via celulaPlano, nunca o plano do motor", () => {
     expect(tela).toContain("const planejadoRpc = planoResp?.plano ?? null;");
-    expect(tela).toContain("totalPlanoVariante(planejadoRpc, v.variante_numero, lojasVisiveis.map((l) => l.id))");
+    expect(tela).toContain("celulaPlano(planejadoRpc, lojaId, v.variante_numero, t)");
     const ini = tela.indexOf("const planejadoRpc");
     const fimBloco = tela.indexOf("const realTotal = diffs", ini); // marcador estável: fim do cálculo do planejado
     expect(fimBloco).toBeGreaterThan(ini);
     const bloco = tela.slice(ini, fimBloco);
     expect(bloco).not.toContain("planoDoMotor");
     expect(bloco).not.toContain("fontePlano");
-    expect(bloco).not.toContain("lojasEditaveisDe"); // soma as lojas VISÍVEIS, as mesmas linhas da tabela
+    expect(bloco).not.toContain("lojasEditaveisDe");
   });
-  it("a linha existe SEMPRE por cor; sem planejado mostra '—' e o texto 'sem planejamento gravado' (não some)", () => {
+  it("só a cor que TEM planejado (variante em plano.variantes) mostra o número; 0 planejado aparece como 0", () => {
     expect(tela).toContain("(planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero)");
-    expect(tela).toContain("const planejadoOk = !!planejadoVar && planejadoTotal > 0;"); // total das COLUNAS exibidas
-    expect(tela).not.toContain("{planejadoOk && (");
-    expect(tela).toContain('TEXTO_SEM_PLANEJADO = "Sem planejamento gravado para esta cor."');
-    expect(tela).toContain('{planejadoOk ? planejadoPorTam(t) : "—"}');
-    expect(conta('{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover>')).toBe(2); // desktop + mobile
+    expect(tela).toContain("corTemPlanejado ? (celulaPlano(planejadoRpc, lojaId, v.variante_numero, t) ?? 0) : null");
+    expect(tela).toContain("if (n === null) return null;");
   });
-  it("desktop E mobile têm a linha com o rótulo; não depende do travado (referência só-leitura)", () => {
-    expect(conta("Distribuir por loja (planejado)")).toBeGreaterThanOrEqual(2);
-    expect(tela).toContain('data-testid="dir-planejado-linha"');
-    expect(tela).toContain('data-testid="dir-planejado-linha-mobile"');
+  it("a linha agregada 'Distribuir por loja (planejado)' (desktop e mobile) saiu", () => {
+    expect(tela).not.toContain("Distribuir por loja (planejado)");
+    expect(tela).not.toContain("dir-planejado-linha");
+    expect(tela).not.toContain("TEXTO_SEM_PLANEJADO");
+  });
+  it("a célula: span pequeno (text-[10px] muted) ANTES do NumberInput, no desktop e no mobile; sem NumberInput novo", () => {
+    expect(conta("<PlanejadoCelula n={planejadoCel(l.id, t)} />")).toBe(2);
+    expect(conta("<NumberInput")).toBe(2);
+    const comp = tela.slice(tela.indexOf("function PlanejadoCelula"), tela.indexOf("function PlanejadoCelula") + 600);
+    expect(comp).toContain("text-[10px]");
+    expect(comp).toContain("text-muted-foreground");
+    expect(comp).toContain("min-w-[1.25rem]");
+    // o span vem antes do input em cada célula
+    for (const trecho of ["<PlanejadoCelula n={planejadoCel(l.id, t)} />\n                              <NumberInput", "<PlanejadoCelula n={planejadoCel(l.id, t)} />\n                          <NumberInput"]) {
+      expect(tela).toContain(trecho);
+    }
+  });
+  it("explicação em UM lugar: legenda na barra, só quando alguma cor tem planejado", () => {
+    expect(tela).toContain("Número pequeno à esquerda de cada célula = planejado em Distribuir por loja (só referência; não entra no Salvar)");
+    expect(tela).toContain("{algumPlanejado && <p");
+    expect(conta("{TEXTO_PLANEJADO_CEL}")).toBe(1);
+  });
+  it("continua aparecendo travado (referência só-leitura)", () => {
     const ini = tela.indexOf("const planejadoRpc");
-    expect(tela.slice(ini, ini + 900)).not.toContain("travadoPelaConfirmacao");
-  });
-  it("sem o 'plano N' enganoso no cabeçalho/célula da Grade Real", () => {
-    expect(tela).not.toContain("<span> · plano {");
-    expect(tela).not.toContain("plano {pt}");
+    expect(tela.slice(ini, tela.indexOf("const realTotal = diffs", ini))).not.toContain("travadoPelaConfirmacao");
+    const comp = tela.slice(tela.indexOf("function PlanejadoCelula"), tela.indexOf("function PlanejadoCelula") + 600);
+    expect(comp).not.toContain("travado");
   });
   it("invariante #10: Salvar/Confirmar não leem o planejado", () => {
     const ini = tela.indexOf("const buildRows");
@@ -46,7 +60,7 @@ describe("Direcionamento — linha 'Distribuir por loja (planejado)' por cor (re
     const salvar = tela.slice(ini, fim);
     expect(salvar).not.toContain("planejado");
     expect(salvar).not.toContain("planoResp");
-    expect(salvar).not.toContain("totalPlanoVariante");
+    expect(salvar).not.toContain("celulaPlano");
   });
   it("textos: com regras o callout/pendência não chamam de 'plano' o número do motor; legendas neutras p/ comprado; import órfão fora", () => {
     expect(tela).toContain('const dasRegras = fontePlano === "regras"');
@@ -54,9 +68,6 @@ describe("Direcionamento — linha 'Distribuir por loja (planejado)' por cor (re
     expect(tela).toContain('textoPendencia(rotuloTam(p.tamanho), p, fontePlano === "regras")');
     expect(tela).not.toContain("tamanhosDoPlano");
     expect(tela).not.toContain("do Plan. Tecido › Distribuir por loja");
-  });
-  it("mobile: a linha planejado tem o InfoHover com TEXTO_PLANEJADO (como a Grade Real)", () => {
-    expect(conta("{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover>")).toBe(2);
   });
   it("Imprimir Romaneio: 1º botão do actionButtons (fora do cabeçalho), só no computador; Romaneio segue montado", () => {
     const ini = tela.indexOf("const actionButtons = (");
@@ -66,7 +77,7 @@ describe("Direcionamento — linha 'Distribuir por loja (planejado)' por cor (re
     expect(barra).toContain("disabled={variantes.length === 0}");
     expect(barra).toContain("hidden md:inline-flex");
     expect(barra).toContain("Imprimir Romaneio");
-    expect(conta("onClick={() => printWithImages()}")).toBe(1); // não sobrou botão no cabeçalho
+    expect(conta("onClick={() => printWithImages()}")).toBe(1);
     expect(conta("<RomaneioDirecionamento")).toBe(1);
   });
   it("Recalcular pelas regras: sempre renderizado, disabled condicional com o motivo no title (não some)", () => {
@@ -75,6 +86,5 @@ describe("Direcionamento — linha 'Distribuir por loja (planejado)' por cor (re
     expect(tela).toContain("disabled={motivoDesabilitado !== null}");
     expect(tela).toContain("Direcionamento confirmado — desmarque para recalcular");
     expect(tela).toContain('fontePlano === "regras" || usaMotor ? "Recalcular pelas regras" : "Preencher com o plano"');
-    expect(tela).toContain("`Sem plano — ${TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? \"sem_distribuicao\"]}`".replace(/\\"/g, '"'));
   });
 });
