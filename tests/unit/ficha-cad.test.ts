@@ -408,9 +408,10 @@ describe("CAD órfão — fantasma removível some; o resto fica marcado (OPVC16
     expect(out.find((t) => t.numero === 3)?.foraDaComposicao).toBe(true);
     expect(out.filter((t) => t.foraDaComposicao)).toHaveLength(1);
   });
-  it("(2b) enviado_corte ausente (não carregado) = não remove (só remove com false/null explícito)", () => {
+  it("(2b) enviado_corte ausente ou NULL = não remove (só `=== false` permite remover)", () => {
     expect(chaves(hid(cadDe([...base, fantasma], "ausente")))).toContain("tecido3");
-    expect(chaves(hid(cadDe([...base, fantasma], null)))).not.toContain("tecido3"); // null = não cortado
+    expect(chaves(hid(cadDe([...base, fantasma], null)))).toContain("tecido3"); // NULL protege (SQL `WHERE NOT enviado_corte`)
+    expect(chaves(hid(cadDe([...base, fantasma], false)))).not.toContain("tecido3"); // só `=== false` libera a remoção
   });
   it("(3) órfão com metragem_enviada > 0 fica, marcado", () => {
     const out = hid(cadDe([...base, { ...fantasma, enviada: 2 }]));
@@ -487,6 +488,17 @@ describe("CAD órfão — fantasma removível some; o resto fica marcado (OPVC16
     const volta = blocos(...blocosOpvc().filter((b) => b.artigo_id), bloco("forro", 2, { artigo_id: F, variantes: vars(V1) }));
     const limpa = sincronizarCadComBlocos(marcada, volta, {}, ctxCad);
     expect(limpa.find((t) => t.tipo === "forro" && t.numero === 2)?.foraDaComposicao).toBeUndefined();
+  });
+  it("(7d) número ACIMA de 3 (sem bloco no rascunho): a sincronia não decide — forro 4 do BOM do servidor fica, sem selo falso (hidratar+sincronizar)", () => {
+    const bomComForro4 = [...bomOpvc, bt("forro", 4)];
+    const prev = hid(cadDe([...base, { tipo: "forro", numero: 4 }]), bomComForro4);
+    expect(chaves(prev)).toContain("forro4");
+    const out = sincronizarCadComBlocos(prev, blocosOpvc(), {}, ctxCad);
+    expect(chaves(out)).toContain("forro4");
+    expect(out.find((t) => t.tipo === "forro" && t.numero === 4)?.foraDaComposicao).toBeUndefined();
+    expect(sincronizarCadComBlocos(out, blocosOpvc(), {}, ctxCad)).toBe(out);
+    // e o forro 4 FANTASMA (fora do BOM do servidor) já sai na hidratação
+    expect(chaves(hid(cadDe([...base, { tipo: "forro", numero: 4 }]), bomOpvc))).not.toContain("forro4");
   });
   it("(8) o payload do Salvar não leva foraDaComposicao nem o fantasma removido; snapshot/assinatura ignoram a flag", () => {
     const marcado = hid(cadDe([...base, { ...fantasma, folhas: 2 }, { tipo: "forro", numero: 2 }]), bomOpvc);

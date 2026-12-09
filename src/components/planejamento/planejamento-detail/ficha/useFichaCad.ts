@@ -78,8 +78,9 @@ export function useFichaCad({
     cargaPendenteRef.current = false;
   }, [modeloId]);
 
-  // `cadCortado`: `enviado_corte` do CAD do servidor (regra do "fantasma removível" — ficha-cad.ts); `undefined` = ainda não carregado.
-  const cadCortado = dados.cadData === undefined ? undefined : dados.cadData?.enviado_corte === true;
+  // `cadCortado`: `enviado_corte` do CAD do servidor (regra do "fantasma removível" — ficha-cad.ts); `undefined` = ainda não carregado, ausente ou NULL.
+  // Só `enviado_corte === false` libera a remoção; ausente/NULL/não carregado = `undefined` (protege).
+  const cadCortado = typeof dados.cadData?.enviado_corte === "boolean" ? dados.cadData.enviado_corte : undefined;
   const ctx = useMemo(() => ({ artigoMap: dados.artigoMap, frozen: dados.frozenPrecos, cadCortado }), [dados.artigoMap, dados.frozenPrecos, cadCortado]);
 
   // "Pendente" = há uma carga do BOM (`cargaSeq`, > 0) que este hook ainda não aplicou — calculado a cada render

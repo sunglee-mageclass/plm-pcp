@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { InfoHover } from "@/components/shared/InfoHover";
 import { Field } from "./shared";
 import { ConsumoSugestao } from "@/components/shared/ConsumoSugestao";
 import { EtiquetaLavagemArtigoView } from "@/components/shared/EtiquetaLavagemArtigo";
@@ -68,9 +69,12 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="capitalize">{t.tipo} {t.numero}</Badge>
             {t.foraDaComposicao && (
-              <StatusBadge tone="warning" title="Este tecido não está mais na composição do produto. Remova se não for usado.">
-                Fora da composição
-              </StatusBadge>
+              <>
+                <StatusBadge tone="warning" title="Não está mais na composição do produto; os dados do CAD foram mantidos.">
+                  Fora da composição
+                </StatusBadge>
+                <InfoHover ariaLabel="Fora da composição">Não está mais na composição do produto; os dados do CAD foram mantidos.</InfoHover>
+              </>
             )}
             <span className="text-sm font-medium">{t.artigo_nome ?? "Sem artigo"}</span>
             <span className="text-xs text-muted-foreground">(preço: R$ {fmtNum(t.preco)}/m</span>

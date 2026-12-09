@@ -35,24 +35,26 @@ export type CadTecidoRowDb = {
   } | null;
   cad_tecido_variantes?: CadVarianteRowDb[] | null;
 };
-/** `enviado_corte` (CAD cortado) entra só p/ a regra do "fantasma removível" (`cadLinhaFantasmaRemovivel`); `undefined` = não carregado. */
+/** `enviado_corte` (CAD cortado) entra só p/ a regra do "fantasma removível" (`cadLinhaFantasmaRemovivel`); `undefined`/NULL = desconhecido (não remove). */
 export type CadRowDb = { id: string; enviado_corte?: boolean | null; cad_tecidos?: CadTecidoRowDb[] | null };
 /** O que a carga precisa do cadastro de artigos (subconjunto de `ArtigoFicha`, useFichaDados). */
 export type ArtigoCad = { nome: string; preco_por_metro: number | null; largura_estimada: number | null };
 export type RotulosVariante = Record<string, { nome: string | null; cor: string | null; apelido: string | null }>;
 /** O que muda no bloco e precisa ir à linha do CAD (propagação BOM → CAD). */
 export type PatchBlocoCad = { consumo?: number; loss_percent?: number; artigo_id?: string | null };
-/** `cadCortado`: o CAD já foi cortado (`cad.enviado_corte`); `undefined` = não carregado ⇒ nenhuma linha é removida (regra b). */
+/** `cadCortado`: o CAD já foi cortado (`cad.enviado_corte`); `undefined` (não carregado ou NULL) ⇒ nenhuma linha é removida (regra b). */
 type CtxCad = { artigoMap: Record<string, ArtigoCad>; frozen: Record<string, number>; cadCortado?: boolean };
 
 /**
- * Regra ÚNICA do "FANTASMA REMOVÍVEL" (idêntica à da limpeza do banco): uma linha do CAD que NÃO existe mais na composição (BOM) e
+ * Regra ÚNICA do "FANTASMA REMOVÍVEL" (espelho da limpeza do banco): uma linha do CAD que NÃO existe mais na composição (BOM) e
  * que ninguém usou. Vale quando TODAS: (a) sem linha do BOM com o mesmo tipo+número (`noBom` false); (b) CAD NÃO cortado
- * (`cadCortado === false` — `undefined`/`true` ⇒ não remove); (c) Σ `metragem_enviada` = 0; (d) sem dado digitado: `consumo_cad`,
- * `tamanho_folha` e `loss_percent_cad` = 0/nulo (nenhum tem default no banco: preenchido = alguém digitou) e
- * Σ(`quantidade_folhas` + `metragem_planejada`) = 0; (e) NÃO é o Tecido 1; (f) o BOM tem ao menos 1 tecido/forro (`bomTemTecido`).
- * Dado digitado nunca é apagado sozinho: a linha fica e é marcada `foraDaComposicao`. Quem chama decide `noBom` (hidratação = linhas
- * do BOM do servidor; sincronia = bloco com artigo no rascunho) e `bomTemTecido`.
+ * (`cadCortado === false` — `undefined`/NULL/`true` ⇒ não remove, como o SQL `WHERE NOT enviado_corte`, que com NULL protege);
+ * (c) Σ `metragem_enviada` = 0; (d) sem dado digitado: `consumo_cad`, `tamanho_folha` e `loss_percent_cad` = 0/nulo (nenhum tem
+ * default no banco: preenchido = alguém digitou) e Σ(`quantidade_folhas` + `metragem_planejada`) = 0; (e) NÃO é o Tecido 1; (f) o
+ * BOM tem ao menos 1 tecido/forro (`bomTemTecido`). Diferença p/ o SQL: ele também confere baixa de estoque, mas baixa só existe em
+ * CAD cortado e reverter o corte apaga as baixas — a regra (b) já cobre, então o TS não precisa conferir. Dado digitado nunca é
+ * apagado sozinho: a linha fica e é marcada `foraDaComposicao`. Quem chama decide `noBom` (hidratação = linhas do BOM do servidor;
+ * sincronia = bloco com artigo no rascunho) e `bomTemTecido`.
  */
 export function cadLinhaFantasmaRemovivel(
   linha: Pick<CadTecidoRow, "tipo" | "numero" | "consumo_cad" | "tamanho_folha" | "loss_percent_cad"> & { variantes: Pick<CadVarianteRow, "quantidade_folhas" | "metragem_planejada" | "metragem_enviada">[] },
@@ -142,7 +144,8 @@ export function hidratarCad(i: {
   // BOM sem nenhum tecido/forro ⇒ nada é removido nem marcado (não há composição para estar "fora" dela).
   const chavesBom = new Set(i.bomTecidos.map((mt) => `${mt.tipo}|${mt.numero}`));
   const bomTemTecido = i.bomTecidos.length > 0;
-  const cadCortado = i.cad?.enviado_corte === undefined ? undefined : i.cad.enviado_corte === true;
+  // Só `enviado_corte === false` libera a remoção; NULL/ausente = desconhecido ⇒ protege (SQL `WHERE NOT enviado_corte`).
+  const cadCortado = typeof i.cad?.enviado_corte === "boolean" ? i.cad.enviado_corte : undefined;
   const linhas: CadTecidoRow[] = [];
   for (const l of doServidorLinhas) {
     const noBom = chavesBom.has(`${l.tipo}|${l.numero}`);
@@ -186,8 +189,11 @@ function variantesDoBloco(b: TecidoBlock): { variante_tecido_id: string; ordem: 
  * Sincronia BOM → CAD depois da carga (Dev :1314-1386): as variantes de cada linha seguem as do bloco do mesmo
  * tipo+número (ordem, multiplicador, casamento e rótulo; nova entra zerada; removida sai; o digitado das que ficam é
  * preservado). F3.3 (T4): bloco COM artigo sem linha no CAD ganha a linha já (a MESMA que a carga criaria — Dev
- * :1116-1133); linha SEM `id` (ainda não gravada) sai quando o bloco perde o artigo; linha com `id` (do servidor)
- * nunca sai — paridade. Devolve `prev` (mesma referência) quando nada muda — sem laço de efeito.
+ * :1116-1133); linha SEM `id` (ainda não gravada) sai quando o bloco perde o artigo. Linha com `id` (do servidor) cujo bloco
+ * não tem artigo (saiu da composição): o fantasma removível (`cadLinhaFantasmaRemovivel`) sai; a que tem dado/CAD cortado/
+ * Tecido 1 fica INTACTA e marcada `foraDaComposicao`. Sem bloco no rascunho (número > 3: os blocos só vão de 1 a 3) a sincronia
+ * NÃO decide nada — vale o que a hidratação decidiu (`hidratarCad`, que vê o BOM do servidor inteiro). Devolve `prev` (mesma
+ * referência) quando nada muda — sem laço de efeito.
  */
 export function sincronizarCadComBlocos(prev: CadTecidoRow[], blocks: TecidoBlock[], rotulos: RotulosVariante, ctx: CtxCad): CadTecidoRow[] {
   let changed = false;
@@ -198,14 +204,14 @@ export function sincronizarCadComBlocos(prev: CadTecidoRow[], blocks: TecidoBloc
     // "Está na composição" = o bloco existe COM artigo (os 9 blocos vazios sempre existem; só os com artigo vão ao BOM —
     // `montarTecidosPayload`). Linha do servidor (com `id`) que saiu da composição: o fantasma sem uso sai; a que tem dado/CAD
     // cortado/Tecido 1 fica INTACTA (não esvazia as variantes — apagaria calado o dado que a mantém) e marcada `foraDaComposicao`.
-    if (cadTec.id && (!block || !block.artigo_id)) {
+    if (!block) { next.push(cadTec); continue; }
+    if (cadTec.id && !block.artigo_id) {
       if (cadLinhaFantasmaRemovivel(cadTec, { noBom: true, cadCortado: ctx.cadCortado, bomTemTecido: bomTemTecidoNosBlocos })) { changed = true; continue; }
       if (!bomTemTecidoNosBlocos || cadTec.foraDaComposicao) { next.push(cadTec); continue; }
       changed = true;
       next.push({ ...cadTec, foraDaComposicao: true });
       continue;
     }
-    if (!block) { next.push(cadTec); continue; }
     if (!cadTec.id && !block.artigo_id) { changed = true; continue; }
     const have = new Map(cadTec.variantes.map((v) => [v.variante_tecido_id, v]));
     let mudou = false;
