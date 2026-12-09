@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA dos 4 SQL + commit do código do site revisado.
-SITE_REF e2e8e38d
+SITE_REF 01286db5
 FILE supabase/migrations/20261226100000_exportar_lancamento.sql c9e07f6be97a90c43db18305d2b0e1e3
 FILE supabase/migrations/20261226110000_export_tecido_colunas.sql 0132e064739afaa46b2dba7a2edf6a21
 FILE supabase/rollback/20261226100000_exportar_lancamento_down.sql 0c62e65676e7e712c54adbe0abc8201b
