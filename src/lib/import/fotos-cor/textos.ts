@@ -1,6 +1,7 @@
-// Textos do Importar fotos por cor (motivos de cada foto que fica de fora e avisos da tela). Fonte ÚNICA: a tela e o
-// relatório só usam estas funções e constantes. Os textos são os aprovados pelo dono; mudar um deles exige a aprovação
-// dele. Não há texto de tela fora deste arquivo.
+// Textos do Importar fotos por cor (motivos de cada foto que fica de fora, avisos e rótulos da tela). Fonte ÚNICA: a tela
+// e o relatório só usam estas funções e constantes. Os textos são os aprovados pelo dono; mudar um deles exige a aprovação
+// dele. Não há texto de tela fora deste arquivo. Os da seção "Tela do modo" (rótulos, resumos e plural) são textos do
+// controlador que o dono confere na prévia: o dono aprova ou troca aqui, sem mexer nos componentes.
 import { corApelidoLabel } from "@/lib/variante";
 import type { Catalogo } from "./catalogo";
 import { LIMITES } from "./plano";
@@ -104,3 +105,76 @@ export const TEXTO_TAMANHO_NO_MEIO =
 
 /** Aviso quando a seleção passa de `LIMITES.maxArquivos`. */
 export const TEXTO_LIMITE_LOTE = `Selecione no máximo ${LIMITES.maxArquivos} fotos por vez.`;
+
+// ── Tela do modo (`ImportarFotosPorCor` e `PreviaFotosPorCor`) ───────────────────────────────────────────────────────────
+
+/** Nome do modo: o rótulo da aba no Importar Dados. */
+export const TEXTO_ABA_FOTOS_POR_COR = "Fotos por cor";
+
+/** Introdução da fase vazia (do brief, palavra por palavra). */
+export const TEXTO_INTRO =
+  "Selecione as fotos, sem planilha. Cada foto vai para o produto × cor cujo SKU até a cor está no COMEÇO do nome do arquivo. " +
+  "Só cores sem foto recebem; nada é gravado antes de Confirmar.";
+
+/** Aviso quando uma leitura do servidor falha (catálogo ou cores). Do brief, palavra por palavra. */
+export const TEXTO_ERRO_LEITURA = "Não foi possível conferir o catálogo/as cores.";
+
+export const TEXTO_SELECIONAR_FOTOS = "Selecionar fotos";
+export const TEXTO_RECOMECAR = "Recomeçar";
+export const TEXTO_TENTAR_DE_NOVO = "Tentar de novo";
+export const TEXTO_CONFERIR_DE_NOVO = "Conferir de novo";
+export const TEXTO_LENDO_CATALOGO = "Lendo o catálogo da loja…";
+export const TEXTO_CONFERINDO_CATALOGO = "Conferindo o catálogo…";
+export const TEXTO_NENHUMA_FOTO = "Nenhuma foto vai ser gravada";
+
+/** Legenda da caixa de cada foto (marcada = vai ser importada). */
+export const TEXTO_IMPORTAR = "importar";
+/** Legenda do seletor de foto da cor, na linha que tem mais de uma foto para ela. */
+export const TEXTO_USAR_OUTRA_FOTO = "Usar outra foto";
+
+/** Nome acessível da caixa "importar" de UM arquivo (leitor de tela e testes). */
+export const textoImportarArquivo = (nome: string): string => `${TEXTO_IMPORTAR} ${nome}`;
+/** Nome acessível do seletor "Usar outra foto" da cor cuja foto atual é `nome`. */
+export const textoUsarOutraFotoPara = (nome: string): string =>
+  `${TEXTO_USAR_OUTRA_FOTO} para ${nome}`;
+
+/** Exemplo de nome de arquivo, montado com o SKU até a cor do 1º item do catálogo. */
+export const textoExemplo = (skuCor: string): string => `Ex.: ${skuCor}.jpg ou ${skuCor}-P.jpg`;
+
+/** Progresso da leitura das cores no servidor: `k` produtos lidos de `n`. */
+export const textoConferindoCores = (feito: number, total: number): string =>
+  `Conferindo as cores… ${feito}/${total}`;
+
+/**
+ * Número e palavra concordando: 1 usa o singular, qualquer outro valor (0 inclusive) o plural. O número sai no jeito
+ * da tela (`numeroPtBr`: 1.000, com ponto), o mesmo dos outros textos deste arquivo.
+ */
+export function plural(n: number, singular: string, pluralTexto: string): string {
+  return `${numeroPtBr(n)} ${n === 1 ? singular : pluralTexto}`;
+}
+
+/** Título da lista de cores que recebem foto (`n` > 0; com 0 a tela mostra `TEXTO_NENHUMA_FOTO`). */
+export const textoVaoReceberFoto = (n: number): string =>
+  plural(n, "vai receber foto", "vão receber foto");
+/** Título da lista de arquivos que ficam de fora. */
+export const textoFicamDeFora = (m: number): string => plural(m, "fica de fora", "ficam de fora");
+/** Resumo na barra de ações da prévia. */
+export const textoResumoPrevia = (n: number, m: number): string =>
+  `${plural(n, "vai receber", "vão receber")} · ${textoFicamDeFora(m)}`;
+
+/** Linha de informação da prévia: o que o catálogo da loja tem e o que ficou fora dele (e por quê). */
+export const textoLinhaCatalogo = (c: {
+  nCoresComSku: number;
+  semRef: number;
+  semSigla: number;
+}): string =>
+  `Catálogo: ${plural(c.nCoresComSku, "cor com SKU", "cores com SKU")} · ` +
+  `${plural(c.semRef, "produto sem REF fora", "produtos sem REF fora")} · ` +
+  `${plural(c.semSigla, "cor sem sigla fora", "cores sem sigla fora")}`;
+
+/** Linha de uma cor que vai receber foto: `REF {r} · {cor} · {SKU até a cor}`. */
+export const textoRefCorSku = (i: ItemCatalogo): string =>
+  `REF ${i.ref} · ${rotuloCor(i)} · ${i.skuCor}`;
+
+/** Complemento da linha de um arquivo desmarcado (o texto do motivo não diz de qual cor ele é). */
+export const textoDesmarcadaDe = (i: ItemCatalogo): string => `— ${produtoECor(i)} · ${i.skuCor}`;

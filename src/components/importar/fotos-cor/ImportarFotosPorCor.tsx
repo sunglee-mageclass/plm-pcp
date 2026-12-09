@@ -1,4 +1,4 @@
-// Modo "Fotos por cor" do Importar Dados: o usuário escolhe as fotos (sem planilha), o sistema casa o NOME de cada arquivo
+// Modo Fotos por cor do Importar Dados: o usuário escolhe as fotos (sem planilha), o sistema casa o NOME de cada arquivo
 // com o SKU até a cor de um produto da loja, confere no servidor quais cores ainda não têm foto e mostra a prévia do que
 // vai receber foto e do que fica de fora. Nada é gravado aqui (a gravação é da próxima etapa).
 //
@@ -6,7 +6,7 @@
 // servidor falhou). A etapa da gravação acrescenta `gravando` e `concluido` ao tipo.
 //
 // P-57 ("carregar sem enganar"): leitura que falha NUNCA vira "sem foto" nem "catálogo vazio": vai para `erro`, com
-// "Tentar de novo", e os arquivos escolhidos ficam. O catálogo é lido de novo a CADA conferência (nunca se confere com um
+// o botão de tentar de novo, e os arquivos escolhidos ficam. O catálogo é lido de novo a CADA conferência (nunca se confere com um
 // catálogo velho). Cada leitura carrega uma geração: trocar de loja, recomeçar ou desmontar invalida o que ainda estava em
 // voo, e o resultado atrasado é descartado.
 import {
@@ -35,16 +35,44 @@ import { carregarEstadoCores } from "@/lib/import/fotos-cor/estado-cores";
 import { LIMITES, modelosCasados, montarPlano } from "@/lib/import/fotos-cor/plano";
 import {
   TEXTO_BLOQUEIO,
+  TEXTO_CONFERINDO_CATALOGO,
+  TEXTO_CONFERIR_DE_NOVO,
+  TEXTO_ERRO_LEITURA,
+  TEXTO_INTRO,
+  TEXTO_LENDO_CATALOGO,
   TEXTO_LIMITE_LOTE,
+  TEXTO_RECOMECAR,
+  TEXTO_SELECIONAR_FOTOS,
   TEXTO_TAMANHO_NO_MEIO,
+  TEXTO_TENTAR_DE_NOVO,
+  textoConferindoCores,
+  textoExemplo,
+  textoResumoPrevia,
 } from "@/lib/import/fotos-cor/textos";
 import type { ArquivoEntrada, VarianteServidor } from "@/lib/import/fotos-cor/tipos";
 
 type Fase = "vazio" | "conferindo" | "previa" | "bloqueado" | "erro";
 
-const TEXTO_INTRO =
-  "Selecione as fotos, sem planilha. Cada foto vai para o produto × cor cujo SKU até a cor está no COMEÇO do nome do arquivo. Só cores sem foto recebem; nada é gravado antes de Confirmar.";
-const TEXTO_ERRO_LEITURA = "Não foi possível conferir o catálogo/as cores.";
+/**
+ * A fase tem trabalho em andamento? A página desabilita as abas enquanto sim (sair perderia a conferência ou a prévia).
+ * O `switch` é exaustivo de propósito: a etapa da gravação acrescenta `gravando` (ocupada) e `concluido` ao tipo, e o
+ * `tsc` obriga a decidir aqui.
+ */
+function faseOcupada(f: Fase): boolean {
+  switch (f) {
+    case "conferindo":
+    case "previa":
+      return true;
+    case "vazio":
+    case "bloqueado":
+    case "erro":
+      return false;
+    default: {
+      const _exaustivo: never = f;
+      return _exaustivo;
+    }
+  }
+}
 
 /** A loja não pode usar o modo: formato do SKU que não serve (`bloqueio`) ou nenhum produto com SKU até a cor. */
 const semUso = (c: Catalogo): boolean => c.bloqueio !== null || c.itens.length === 0;
@@ -124,7 +152,7 @@ export function ImportarFotosPorCor({
   /** Lê o catálogo da loja ao entrar no modo, para mostrar o bloqueio e o exemplo antes de escolher as fotos. */
   const abrirModo = useCallback(async () => {
     const minha = ++geracao.current;
-    setCatalogo(null); // "Lendo o catálogo da loja…" até chegar (a escolha das fotos já está liberada)
+    setCatalogo(null); // a tela avisa que lê o catálogo até ele chegar (a escolha das fotos já está liberada)
     setFase("vazio");
     try {
       const lido = montarCatalogo(
@@ -186,9 +214,9 @@ export function ImportarFotosPorCor({
     return invalidar;
   }, [tenantId, pronto, abrirModo, reiniciar, invalidar]);
 
-  // As abas da página ficam desabilitadas enquanto confere e na prévia (sair perderia a prévia). Ao desmontar, libera.
+  // As abas da página ficam desabilitadas enquanto a fase estiver ocupada (`faseOcupada`). Ao desmontar, libera.
   useEffect(() => {
-    onOcupado(fase === "conferindo" || fase === "previa");
+    onOcupado(faseOcupada(fase));
   }, [fase, onOcupado]);
   useEffect(() => () => onOcupado(false), [onOcupado]);
 
@@ -197,12 +225,11 @@ export function ImportarFotosPorCor({
     () => (catalogo ? indexarCatalogo(catalogo.itens, catalogo.tamanhosSku) : null),
     [catalogo],
   );
+  // O plano existe quando há catálogo e o estado das cores da conferência (`estado` é zerado ao começar outra conferência).
   const plano = useMemo(
     () =>
-      fase === "previa" && indice && estado
-        ? montarPlano(entradas, indice, estado, { escolhido, desmarcados })
-        : null,
-    [fase, indice, estado, entradas, escolhido, desmarcados],
+      indice && estado ? montarPlano(entradas, indice, estado, { escolhido, desmarcados }) : null,
+    [indice, estado, entradas, escolhido, desmarcados],
   );
 
   const aoEscolherArquivos = (e: ChangeEvent<HTMLInputElement>) => {
@@ -248,97 +275,106 @@ export function ImportarFotosPorCor({
   // O exemplo é montado com o SKU do 1º item do catálogo.
   const exemplo = catalogo ? catalogo.itens[0] : null;
 
-  let conteudo: ReactNode;
-  if (fase === "bloqueado") {
-    // Sem bloqueio mas sem nenhuma cor com SKU: o texto próprio de catálogo vazio.
-    const chave = catalogo?.bloqueio ?? "catalogo_vazio";
-    conteudo = (
-      <AvisoAmbar tipo="bloqueio">
-        <p>{TEXTO_BLOQUEIO[chave]}</p>
-        <Button size="sm" variant="outline" onClick={tentarDeNovo}>
-          Conferir de novo
-        </Button>
-      </AvisoAmbar>
-    );
-  } else if (fase === "erro") {
-    conteudo = (
-      <AvisoAmbar alerta tipo="erro">
-        <p>{TEXTO_ERRO_LEITURA}</p>
-        <Button size="sm" variant="outline" onClick={tentarDeNovo}>
-          Tentar de novo
-        </Button>
-      </AvisoAmbar>
-    );
-  } else if (fase === "conferindo") {
-    conteudo = (
-      <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {progresso && progresso.total > 0
-          ? `Conferindo as cores… ${progresso.feito}/${progresso.total}`
-          : "Conferindo o catálogo…"}
-      </div>
-    );
-  } else if (fase === "previa" && plano && catalogo) {
-    conteudo = (
-      <div className="space-y-4">
-        {catalogo.tamanhoNoMeio && (
-          <AvisoAmbar tipo="tamanho">
-            <p>{TEXTO_TAMANHO_NO_MEIO}</p>
+  /** O que a fase mostra dentro do cartão. Exaustivo: fase nova no tipo = erro de compilação aqui. */
+  const conteudoDaFase = (f: Fase): ReactNode => {
+    switch (f) {
+      case "bloqueado": {
+        // Sem bloqueio mas sem nenhuma cor com SKU: o texto próprio de catálogo vazio.
+        const chave = catalogo?.bloqueio ?? "catalogo_vazio";
+        return (
+          <AvisoAmbar tipo="bloqueio">
+            <p>{TEXTO_BLOQUEIO[chave]}</p>
+            <Button size="sm" variant="outline" onClick={tentarDeNovo}>
+              {TEXTO_CONFERIR_DE_NOVO}
+            </Button>
           </AvisoAmbar>
-        )}
-        <PreviaFotosPorCor
-          plano={plano}
-          arquivos={arquivos}
-          contagem={catalogo.contagem}
-          nCoresComSku={catalogo.itens.length}
-          desmarcados={desmarcados}
-          onEscolher={escolher}
-          onAlternarImportar={alternarImportar}
-        />
-      </div>
-    );
-  } else {
-    conteudo = (
-      <div className="space-y-4">
-        <p className="text-sm">{TEXTO_INTRO}</p>
-        {exemplo ? (
-          <p className="text-sm text-muted-foreground">
-            {`Ex.: ${exemplo.skuCor}.jpg ou ${exemplo.skuCor}-P.jpg`}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">Lendo o catálogo da loja…</p>
-        )}
-        {catalogo?.tamanhoNoMeio && (
-          <AvisoAmbar tipo="tamanho">
-            <p>{TEXTO_TAMANHO_NO_MEIO}</p>
+        );
+      }
+      case "erro":
+        return (
+          <AvisoAmbar alerta tipo="erro">
+            <p>{TEXTO_ERRO_LEITURA}</p>
+            <Button size="sm" variant="outline" onClick={tentarDeNovo}>
+              {TEXTO_TENTAR_DE_NOVO}
+            </Button>
           </AvisoAmbar>
-        )}
-        <input
-          ref={entradaRef}
-          type="file"
-          multiple
-          accept="image/*,.heic,.heif"
-          className="hidden"
-          onChange={aoEscolherArquivos}
-        />
-        <Button variant="outline" disabled={readOnly} onClick={() => entradaRef.current?.click()}>
-          <ImagePlus className="mr-2 h-4 w-4" /> Selecionar fotos
-        </Button>
-      </div>
-    );
-  }
+        );
+      case "conferindo":
+        return (
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {progresso && progresso.total > 0
+              ? textoConferindoCores(progresso.feito, progresso.total)
+              : TEXTO_CONFERINDO_CATALOGO}
+          </div>
+        );
+      case "previa":
+        if (!plano || !catalogo) return null;
+        return (
+          <div className="space-y-4">
+            {catalogo.tamanhoNoMeio && (
+              <AvisoAmbar tipo="tamanho">
+                <p>{TEXTO_TAMANHO_NO_MEIO}</p>
+              </AvisoAmbar>
+            )}
+            <PreviaFotosPorCor
+              plano={plano}
+              arquivos={arquivos}
+              contagem={catalogo.contagem}
+              nCoresComSku={catalogo.itens.length}
+              desmarcados={desmarcados}
+              onEscolher={escolher}
+              onAlternarImportar={alternarImportar}
+            />
+          </div>
+        );
+      case "vazio":
+        return (
+          <div className="space-y-4">
+            <p className="text-sm">{TEXTO_INTRO}</p>
+            <p className="text-sm text-muted-foreground">
+              {exemplo ? textoExemplo(exemplo.skuCor) : TEXTO_LENDO_CATALOGO}
+            </p>
+            {catalogo?.tamanhoNoMeio && (
+              <AvisoAmbar tipo="tamanho">
+                <p>{TEXTO_TAMANHO_NO_MEIO}</p>
+              </AvisoAmbar>
+            )}
+            <input
+              ref={entradaRef}
+              type="file"
+              multiple
+              accept="image/*,.heic,.heif"
+              className="hidden"
+              onChange={aoEscolherArquivos}
+            />
+            <Button
+              variant="outline"
+              disabled={readOnly}
+              onClick={() => entradaRef.current?.click()}
+            >
+              <ImagePlus className="mr-2 h-4 w-4" /> {TEXTO_SELECIONAR_FOTOS}
+            </Button>
+          </div>
+        );
+      default: {
+        const _exaustivo: never = f;
+        return _exaustivo;
+      }
+    }
+  };
 
   return (
     <div data-fase={fase}>
-      <Card className="min-h-72 p-5">{conteudo}</Card>
+      <Card className="min-h-72 p-5">{conteudoDaFase(fase)}</Card>
 
       <PageActionBar>
         <Button variant="ghost" onClick={recomecar}>
-          <ArrowLeft className="mr-2 h-4 w-4" /> Recomeçar
+          <ArrowLeft className="mr-2 h-4 w-4" /> {TEXTO_RECOMECAR}
         </Button>
         {fase === "previa" && plano && (
           <span className="text-sm text-muted-foreground">
-            {`${plano.aGravar.length} vão receber · ${plano.deFora.length} ficam de fora`}
+            {textoResumoPrevia(plano.aGravar.length, plano.deFora.length)}
           </span>
         )}
       </PageActionBar>

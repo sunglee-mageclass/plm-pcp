@@ -20,6 +20,7 @@ import { PageActionBar } from "@/components/shared/PageActionBar";
 import { AbaAnalise, contarPendencias } from "@/components/importar/AbaAnalise";
 import { RelatorioImportacao } from "@/components/importar/RelatorioImportacao";
 import { ImportarFotosPorCor } from "@/components/importar/fotos-cor/ImportarFotosPorCor";
+import { TEXTO_ABA_FOTOS_POR_COR } from "@/lib/import/fotos-cor/textos";
 import { rotuloDoAlvo } from "@/lib/import/identificacao-ui";
 import { alvosDeFoto, casarFotos } from "@/lib/import/foto-match";
 import { DESCRIPTORS } from "@/lib/import/registry";
@@ -523,7 +524,7 @@ function ImportarDadosPage() {
                 Planilha
               </TabsTrigger>
               <TabsTrigger value="fotos" disabled={ocupado}>
-                Fotos por cor
+                {TEXTO_ABA_FOTOS_POR_COR}
               </TabsTrigger>
             </TabsList>
           </Tabs>

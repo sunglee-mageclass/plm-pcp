@@ -1,13 +1,24 @@
 // Prévia do Importar fotos por cor: o que vai receber foto (uma linha por cor, com miniatura) e o que fica de fora
 // (agrupado pelo motivo). É só apresentação: o plano vem pronto de `montarPlano` e toda ação sobe por callback, então
 // quem guarda o estado (`escolhido`, `desmarcados`) e recalcula o plano é a tela (`ImportarFotosPorCor`).
-// Os textos dos motivos vêm de `textoMotivo` (fonte única, aprovada pelo dono): nada de texto de motivo escrito aqui.
+// Todo texto de tela (motivos, rótulos, resumos, plural) vem de `textos.ts`, a fonte única: nada de texto escrito aqui.
 import { useEffect, useMemo, useState, type JSX } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Catalogo } from "@/lib/import/fotos-cor/catalogo";
-import { textoMotivo } from "@/lib/import/fotos-cor/textos";
-import type { ItemCatalogo, PlanoFotos } from "@/lib/import/fotos-cor/tipos";
-import { corApelidoLabel } from "@/lib/variante";
+import {
+  TEXTO_IMPORTAR,
+  TEXTO_NENHUMA_FOTO,
+  TEXTO_USAR_OUTRA_FOTO,
+  textoDesmarcadaDe,
+  textoFicamDeFora,
+  textoImportarArquivo,
+  textoLinhaCatalogo,
+  textoMotivo,
+  textoRefCorSku,
+  textoUsarOutraFotoPara,
+  textoVaoReceberFoto,
+} from "@/lib/import/fotos-cor/textos";
+import type { PlanoFotos } from "@/lib/import/fotos-cor/tipos";
 
 export type PreviaFotosPorCorProps = {
   plano: PlanoFotos;
@@ -23,33 +34,22 @@ export type PreviaFotosPorCorProps = {
 };
 
 type ArquivoDeFora = PlanoFotos["deFora"][number];
-type Grupo = {
-  chave: string;
-  codigo: ArquivoDeFora["motivo"]["codigo"];
-  texto: string;
-  arquivos: ArquivoDeFora[];
-};
+type Grupo = { codigo: ArquivoDeFora["motivo"]["codigo"]; arquivos: ArquivoDeFora[] };
 
 /** Ordem alfabética do português, com números pelo valor (a mesma do plano, para o select não mudar de ordem). */
 const compararNomes = (a: string, b: string): number =>
   a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" });
 
-/** `COR - APELIDO`, ou só a cor (o mesmo rótulo dos textos dos motivos e do card). */
-const rotuloCor = (i: ItemCatalogo): string => corApelidoLabel(i.corNome, i.apelidoNome);
-
 /**
- * Agrupa os arquivos de fora pelo motivo: o texto do motivo aparece UMA vez e os arquivos ficam embaixo dele. O plano já
- * vem ordenado por código do motivo (depois nome), então os grupos saem na mesma ordem. Motivos cujo texto depende do
- * produto (já tinha foto, outra foto no lote…) formam um grupo por texto.
+ * Agrupa os arquivos de fora pelo motivo: um grupo por código de motivo, na ordem em que o plano os traz (já ordenado por
+ * código, depois por nome). Dentro do grupo, uma linha por arquivo, cada uma com o texto do SEU motivo.
  */
 function agruparPorMotivo(deFora: ArquivoDeFora[]): Grupo[] {
   const grupos = new Map<string, Grupo>();
   for (const f of deFora) {
-    const texto = textoMotivo(f.motivo);
-    const chave = `${f.motivo.codigo}|${texto}`;
-    const g = grupos.get(chave);
+    const g = grupos.get(f.motivo.codigo);
     if (g) g.arquivos.push(f);
-    else grupos.set(chave, { chave, codigo: f.motivo.codigo, texto, arquivos: [f] });
+    else grupos.set(f.motivo.codigo, { codigo: f.motivo.codigo, arquivos: [f] });
   }
   return [...grupos.values()];
 }
@@ -99,14 +99,12 @@ export function PreviaFotosPorCor({
   return (
     <div className="space-y-6">
       <p className="text-xs text-muted-foreground" data-info-catalogo>
-        {`Catálogo: ${nCoresComSku} cores com SKU · ${contagem.semRef} produtos sem REF fora · ${contagem.semSigla} cores sem sigla fora`}
+        {textoLinhaCatalogo({ nCoresComSku, semRef: contagem.semRef, semSigla: contagem.semSigla })}
       </p>
 
       <section className="space-y-2" data-secao="a-gravar">
         <h3 className="text-sm font-semibold">
-          {aGravar.length > 0
-            ? `${aGravar.length} vão receber foto`
-            : "Nenhuma foto vai ser gravada"}
+          {aGravar.length > 0 ? textoVaoReceberFoto(aGravar.length) : TEXTO_NENHUMA_FOTO}
         </h3>
         {aGravar.length > 0 && (
           <ul className="space-y-2">
@@ -124,18 +122,15 @@ export function PreviaFotosPorCor({
                   <Miniatura key={l.arquivoId} arquivo={arquivos.get(l.arquivoId)} nome={l.nome} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{l.item.nome}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {`REF ${l.item.ref} · ${rotuloCor(l.item)} · `}
-                      <span className="font-mono">{l.item.skuCor}</span>
-                    </p>
+                    <p className="text-xs text-muted-foreground">{textoRefCorSku(l.item)}</p>
                     <p className="truncate text-xs text-muted-foreground">{l.nome}</p>
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-3">
                     {l.alternativas.length > 0 && (
                       <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>Usar outra foto</span>
+                        <span>{TEXTO_USAR_OUTRA_FOTO}</span>
                         <select
-                          aria-label="Usar outra foto"
+                          aria-label={textoUsarOutraFotoPara(l.nome)}
                           className="h-8 max-w-56 rounded-md border bg-card px-2 text-xs text-foreground"
                           value={l.arquivoId}
                           onChange={(e) => onEscolher(l.chaveAlvo, e.target.value)}
@@ -150,11 +145,11 @@ export function PreviaFotosPorCor({
                     )}
                     <label className="flex items-center gap-2 text-sm">
                       <Checkbox
-                        aria-label="importar"
+                        aria-label={textoImportarArquivo(l.nome)}
                         checked={!desmarcados.has(l.arquivoId)}
                         onCheckedChange={() => onAlternarImportar(l.arquivoId)}
                       />
-                      importar
+                      {TEXTO_IMPORTAR}
                     </label>
                   </div>
                 </li>
@@ -166,33 +161,33 @@ export function PreviaFotosPorCor({
 
       {deFora.length > 0 && (
         <section className="space-y-2" data-secao="de-fora">
-          <h3 className="text-sm font-semibold">{`${deFora.length} ficam de fora`}</h3>
+          <h3 className="text-sm font-semibold">{textoFicamDeFora(deFora.length)}</h3>
           <div className="space-y-3">
             {grupos.map((g) => (
-              <div key={g.chave} data-motivo={g.codigo} className="rounded-md border p-3">
-                <p className="text-sm">{g.texto}</p>
-                <ul className="mt-2 space-y-1">
+              <div key={g.codigo} data-motivo={g.codigo} className="rounded-md border p-3">
+                <ul className="space-y-2">
                   {g.arquivos.map((f) => {
                     const m = f.motivo;
                     return (
-                      <li
-                        key={f.arquivoId}
-                        className="flex items-center gap-2 text-xs text-muted-foreground"
-                      >
+                      <li key={f.arquivoId} className="flex items-start gap-2 text-sm">
                         {m.codigo === "desmarcada" && (
                           // R15: quem foi desmarcado volta pela mesma caixa (marcar de novo devolve a cor à lista de cima).
                           <Checkbox
-                            aria-label="importar"
+                            className="mt-0.5"
+                            aria-label={textoImportarArquivo(f.nome)}
                             checked={!desmarcados.has(f.arquivoId)}
                             onCheckedChange={() => onAlternarImportar(f.arquivoId)}
                           />
                         )}
-                        <span className="truncate">{f.nome}</span>
-                        {m.codigo === "desmarcada" && (
-                          <span className="truncate">
-                            {`— ${m.item.nome} · ${rotuloCor(m.item)} · ${m.item.skuCor}`}
-                          </span>
-                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">{f.nome}</p>
+                          <p className="text-xs text-muted-foreground">{textoMotivo(m)}</p>
+                          {m.codigo === "desmarcada" && (
+                            <p className="truncate text-xs text-muted-foreground">
+                              {textoDesmarcadaDe(m.item)}
+                            </p>
+                          )}
+                        </div>
                       </li>
                     );
                   })}

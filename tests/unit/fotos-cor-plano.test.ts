@@ -3,10 +3,33 @@ import { chaveVariante } from "@/lib/armario/variante-chave";
 import { indexarCatalogo, casarNomeArquivo } from "@/lib/import/fotos-cor/casar";
 import { LIMITES, modelosCasados, montarPlano } from "@/lib/import/fotos-cor/plano";
 import {
+  TEXTO_ABA_FOTOS_POR_COR,
   TEXTO_BLOQUEIO,
+  TEXTO_CONFERINDO_CATALOGO,
+  TEXTO_CONFERIR_DE_NOVO,
+  TEXTO_ERRO_LEITURA,
+  TEXTO_IMPORTAR,
+  TEXTO_INTRO,
+  TEXTO_LENDO_CATALOGO,
   TEXTO_LIMITE_LOTE,
+  TEXTO_NENHUMA_FOTO,
+  TEXTO_RECOMECAR,
+  TEXTO_SELECIONAR_FOTOS,
   TEXTO_TAMANHO_NO_MEIO,
+  TEXTO_TENTAR_DE_NOVO,
+  TEXTO_USAR_OUTRA_FOTO,
+  plural,
+  textoConferindoCores,
+  textoDesmarcadaDe,
+  textoExemplo,
+  textoFicamDeFora,
+  textoImportarArquivo,
+  textoLinhaCatalogo,
   textoMotivo,
+  textoRefCorSku,
+  textoResumoPrevia,
+  textoUsarOutraFotoPara,
+  textoVaoReceberFoto,
 } from "@/lib/import/fotos-cor/textos";
 import type {
   ArquivoEntrada,
@@ -865,5 +888,81 @@ describe("textos da tela", () => {
         `(o mesmo do Exportar dados ${SETA} nível Cor).`,
     );
     expect(TEXTO_LIMITE_LOTE).toBe("Selecione no máximo 500 fotos por vez.");
+  });
+});
+
+describe("textos da tela do modo (rótulos, resumos, plural)", () => {
+  const RETICENCIAS = String.fromCharCode(0x2026); // … (reticências)
+  const MULT = String.fromCharCode(0x00d7); // × (sinal de vezes)
+
+  it("os textos do brief, palavra por palavra", () => {
+    expect(TEXTO_INTRO).toBe(
+      `Selecione as fotos, sem planilha. Cada foto vai para o produto ${MULT} cor cujo SKU até a cor está no COMEÇO do nome do arquivo. ` +
+        "Só cores sem foto recebem; nada é gravado antes de Confirmar.",
+    );
+    expect(TEXTO_ERRO_LEITURA).toBe("Não foi possível conferir o catálogo/as cores.");
+    expect(TEXTO_TENTAR_DE_NOVO).toBe("Tentar de novo");
+    expect(TEXTO_RECOMECAR).toBe("Recomeçar");
+    expect(TEXTO_USAR_OUTRA_FOTO).toBe("Usar outra foto");
+    expect(TEXTO_IMPORTAR).toBe("importar");
+    expect(TEXTO_NENHUMA_FOTO).toBe("Nenhuma foto vai ser gravada");
+    expect(textoConferindoCores(3, 12)).toBe(`Conferindo as cores${RETICENCIAS} 3/12`);
+  });
+
+  it("rótulos e avisos de estado", () => {
+    expect(TEXTO_ABA_FOTOS_POR_COR).toBe("Fotos por cor");
+    expect(TEXTO_SELECIONAR_FOTOS).toBe("Selecionar fotos");
+    expect(TEXTO_CONFERIR_DE_NOVO).toBe("Conferir de novo");
+    expect(TEXTO_LENDO_CATALOGO).toBe(`Lendo o catálogo da loja${RETICENCIAS}`);
+    expect(TEXTO_CONFERINDO_CATALOGO).toBe(`Conferindo o catálogo${RETICENCIAS}`);
+    expect(textoExemplo("OPVL1497AZ")).toBe("Ex.: OPVL1497AZ.jpg ou OPVL1497AZ-P.jpg");
+  });
+
+  it("plural(n, singular, plural): 1 usa o singular; 0, 2 e os demais, o plural; milhar com ponto (pt-BR)", () => {
+    expect(plural(0, "cor", "cores")).toBe("0 cores");
+    expect(plural(1, "cor", "cores")).toBe("1 cor");
+    expect(plural(2, "cor", "cores")).toBe("2 cores");
+    expect(plural(1000, "cor", "cores")).toBe("1.000 cores");
+    expect(plural(1234567, "cor", "cores")).toBe("1.234.567 cores");
+  });
+
+  it("resumos concordam: 1 vai receber foto / N vão receber foto; 1 fica de fora / M ficam de fora", () => {
+    expect(textoVaoReceberFoto(1)).toBe("1 vai receber foto");
+    expect(textoVaoReceberFoto(2)).toBe("2 vão receber foto");
+    expect(textoVaoReceberFoto(0)).toBe("0 vão receber foto");
+    expect(textoFicamDeFora(1)).toBe("1 fica de fora");
+    expect(textoFicamDeFora(4)).toBe("4 ficam de fora");
+    expect(textoFicamDeFora(0)).toBe("0 ficam de fora");
+    expect(textoResumoPrevia(1, 1)).toBe(`1 vai receber ${PONTO} 1 fica de fora`);
+    expect(textoResumoPrevia(2, 3)).toBe(`2 vão receber ${PONTO} 3 ficam de fora`);
+    expect(textoResumoPrevia(0, 0)).toBe(`0 vão receber ${PONTO} 0 ficam de fora`);
+  });
+
+  it("linha do catálogo: cada contagem concorda sozinha (cor × produto)", () => {
+    expect(textoLinhaCatalogo({ nCoresComSku: 1, semRef: 1, semSigla: 1 })).toBe(
+      `Catálogo: 1 cor com SKU ${PONTO} 1 produto sem REF fora ${PONTO} 1 cor sem sigla fora`,
+    );
+    expect(textoLinhaCatalogo({ nCoresComSku: 48, semRef: 3, semSigla: 5 })).toBe(
+      `Catálogo: 48 cores com SKU ${PONTO} 3 produtos sem REF fora ${PONTO} 5 cores sem sigla fora`,
+    );
+    expect(textoLinhaCatalogo({ nCoresComSku: 0, semRef: 0, semSigla: 0 })).toBe(
+      `Catálogo: 0 cores com SKU ${PONTO} 0 produtos sem REF fora ${PONTO} 0 cores sem sigla fora`,
+    );
+    expect(textoLinhaCatalogo({ nCoresComSku: 1234, semRef: 0, semSigla: 0 })).toContain(
+      "1.234 cores com SKU",
+    );
+  });
+
+  it("linha de uma cor e complemento do arquivo desmarcado", () => {
+    expect(textoRefCorSku(I1)).toBe(`REF OPVL1497 ${PONTO} AZUL - INDIGO ${PONTO} OPVL1497AZ042`);
+    expect(textoRefCorSku(I2)).toBe(`REF OPVL1497 ${PONTO} AZUL ${PONTO} OPVL1497AZ`);
+    expect(textoDesmarcadaDe(I1)).toBe(
+      `${TRACO} VESTIDO SUELEN ${PONTO} AZUL - INDIGO ${PONTO} OPVL1497AZ042`,
+    );
+  });
+
+  it("nome acessível da caixa e do seletor inclui o NOME do arquivo", () => {
+    expect(textoImportarArquivo("IMG_1.jpg")).toBe("importar IMG_1.jpg");
+    expect(textoUsarOutraFotoPara("IMG_1.jpg")).toBe("Usar outra foto para IMG_1.jpg");
   });
 });

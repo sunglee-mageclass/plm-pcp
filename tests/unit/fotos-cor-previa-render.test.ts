@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { PreviaFotosPorCor } from "@/components/importar/fotos-cor/PreviaFotosPorCor";
-import { textoMotivo } from "@/lib/import/fotos-cor/textos";
+import { textoDesmarcadaDe, textoMotivo } from "@/lib/import/fotos-cor/textos";
 import type { ItemCatalogo, LinhaAGravar, PlanoFotos } from "@/lib/import/fotos-cor/tipos";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -148,6 +148,11 @@ function montar(extra: Partial<Props> = {}) {
 }
 
 const texto = (el: Element | null) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+/** Cada linha de um grupo "de fora" como [nome do arquivo, texto do motivo] (os dois `<p>` da linha). */
+const linhasDoGrupo = (grupo: Element) =>
+  Array.from(grupo.querySelectorAll("li")).map((li) =>
+    Array.from(li.querySelectorAll("p")).map((p) => p.textContent),
+  );
 const linhaDe = (h: HTMLElement, id: string) =>
   h.querySelector<HTMLElement>(`[data-linha-a-gravar="${id}"]`);
 
@@ -176,7 +181,7 @@ describe("PreviaFotosPorCor — resumo", () => {
     });
     expect(texto(h)).toContain("Nenhuma foto vai ser gravada");
     expect(texto(h)).not.toContain("vão receber foto");
-    expect(texto(h)).toContain("1 ficam de fora");
+    expect(texto(h)).toContain("1 fica de fora");
     expect(h.querySelectorAll("[data-linha-a-gravar]").length).toBe(0);
   });
 
@@ -184,6 +189,50 @@ describe("PreviaFotosPorCor — resumo", () => {
     const { plano, arquivos } = cenario();
     const { host: h } = montar({ plano: { aGravar: plano.aGravar, deFora: [] }, arquivos });
     expect(texto(h)).not.toContain("ficam de fora");
+  });
+});
+
+describe("PreviaFotosPorCor — concordância (1 × vários)", () => {
+  it("com 1 de cada: 1 vai receber foto, 1 fica de fora, 1 cor com SKU, 1 produto sem REF, 1 cor sem sigla", () => {
+    const { plano, arquivos } = cenario();
+    const { host: h } = montar({
+      plano: { aGravar: [plano.aGravar[1]], deFora: [plano.deFora[2]] },
+      arquivos,
+      nCoresComSku: 1,
+      contagem: { produtos: 1, semRef: 1, semSigla: 1, reprovados: 0 },
+    });
+    expect(texto(h)).toContain("1 vai receber foto");
+    expect(texto(h)).toContain("1 fica de fora");
+    expect(texto(h)).toContain(
+      "Catálogo: 1 cor com SKU · 1 produto sem REF fora · 1 cor sem sigla fora",
+    );
+    expect(texto(h)).not.toContain("1 vão");
+    expect(texto(h)).not.toContain("1 ficam");
+  });
+
+  it("com 0 produtos sem REF e 1.234 cores: plural, com o número no jeito da tela", () => {
+    const { host: h } = montar({
+      nCoresComSku: 1234,
+      contagem: { produtos: 9, semRef: 0, semSigla: 2, reprovados: 0 },
+    });
+    expect(texto(h)).toContain(
+      "Catálogo: 1.234 cores com SKU · 0 produtos sem REF fora · 2 cores sem sigla fora",
+    );
+  });
+});
+
+describe("PreviaFotosPorCor — acessibilidade", () => {
+  it("cada caixa e cada seletor tem nome acessível próprio, com o NOME do arquivo", () => {
+    const { host: h } = montar();
+    const nomes = Array.from(h.querySelectorAll('[role="checkbox"], select')).map((e) =>
+      e.getAttribute("aria-label"),
+    );
+    // na ordem da tela: seletor e caixa da 1ª cor, depois a caixa da 2ª
+    expect(nomes).toEqual([
+      "Usar outra foto para OPVL1497AZ042.jpg",
+      "importar OPVL1497AZ042.jpg",
+      "importar OPCA2001VM010.jpg",
+    ]);
   });
 });
 
@@ -208,7 +257,7 @@ describe("PreviaFotosPorCor — linhas que vão receber foto", () => {
   it('o select "Usar outra foto" lista a vencedora e as alternativas e chama onEscolher(chaveAlvo, id)', () => {
     const { host: h, props } = montar();
     const sel = linhaDe(h, "0")!.querySelector<HTMLSelectElement>(
-      'select[aria-label="Usar outra foto"]',
+      'select[aria-label="Usar outra foto para OPVL1497AZ042.jpg"]',
     )!;
     expect(sel).not.toBeNull();
     expect(sel.value).toBe("0");
@@ -233,7 +282,7 @@ describe("PreviaFotosPorCor — linhas que vão receber foto", () => {
   it('a caixa "importar" começa marcada e chama onAlternarImportar(id)', () => {
     const { host: h, props } = montar();
     const caixa = linhaDe(h, "2")!.querySelector<HTMLButtonElement>(
-      'button[role="checkbox"][aria-label="importar"]',
+      'button[role="checkbox"][aria-label="importar OPCA2001VM010.jpg"]',
     )!;
     expect(caixa).not.toBeNull();
     expect(caixa.getAttribute("aria-checked")).toBe("true");
@@ -244,25 +293,58 @@ describe("PreviaFotosPorCor — linhas que vão receber foto", () => {
 });
 
 describe("PreviaFotosPorCor — arquivos que ficam de fora", () => {
-  it("agrupa por motivo, com o texto de textoMotivo (um texto por grupo)", () => {
+  it("um grupo por motivo, e dentro dele uma linha por arquivo com o texto do SEU motivo", () => {
     const { host: h } = montar();
-    const semSku = h.querySelector<HTMLElement>('[data-motivo="sem_sku"]')!;
-    expect(semSku).not.toBeNull();
-    expect(texto(semSku)).toContain("IMG_0001.jpg");
-    expect(texto(semSku)).toContain("IMG_0002.jpg");
+    // sem_sku: 1 grupo com 2 arquivos, cada um com o texto do motivo
+    expect(h.querySelectorAll('[data-motivo="sem_sku"]').length).toBe(1);
     const t = textoMotivo({ codigo: "sem_sku" });
-    expect(texto(semSku)).toContain(t);
-    expect(texto(h).split(t).length - 1).toBe(1); // o texto aparece uma vez para os 2 arquivos
+    expect(linhasDoGrupo(h.querySelector('[data-motivo="sem_sku"]')!)).toEqual([
+      ["IMG_0001.jpg", t],
+      ["IMG_0002.jpg", t],
+    ]);
+    expect(texto(h).split(t).length - 1).toBe(2); // uma vez por arquivo
 
-    const jaTinha = h.querySelector<HTMLElement>('[data-motivo="ja_tinha_foto"]')!;
-    expect(texto(jaTinha)).toContain("OPSA3003PR001.jpg");
-    expect(texto(jaTinha)).toContain(textoMotivo({ codigo: "ja_tinha_foto", item: itemPreto }));
+    // motivos cujo texto muda por produto continuam num grupo só por código
+    expect(linhasDoGrupo(h.querySelector('[data-motivo="ja_tinha_foto"]')!)).toEqual([
+      ["OPSA3003PR001.jpg", textoMotivo({ codigo: "ja_tinha_foto", item: itemPreto })],
+    ]);
+    expect(linhasDoGrupo(h.querySelector('[data-motivo="outra_foto_no_lote"]')!)).toEqual([
+      [
+        "OPVL1497AZ042-P.jpg",
+        textoMotivo({
+          codigo: "outra_foto_no_lote",
+          item: itemAzul,
+          vencedor: "OPVL1497AZ042.jpg",
+        }),
+      ],
+    ]);
+  });
 
-    const outra = h.querySelector<HTMLElement>('[data-motivo="outra_foto_no_lote"]')!;
-    expect(texto(outra)).toContain("OPVL1497AZ042-P.jpg");
-    expect(texto(outra)).toContain(
-      textoMotivo({ codigo: "outra_foto_no_lote", item: itemAzul, vencedor: "OPVL1497AZ042.jpg" }),
-    );
+  it("2 arquivos do mesmo motivo com textos diferentes ficam no MESMO grupo, cada um com o seu texto", () => {
+    const { arquivos } = cenario();
+    const outroPreto = item({
+      skuCor: "OPSA3003BR002",
+      modeloId: "m4",
+      familiaId: "m4",
+      nome: "Calça Rio",
+      ref: "OPSA3003",
+      corNome: "Branco",
+    });
+    const { host: h } = montar({
+      plano: {
+        aGravar: [],
+        deFora: [
+          { arquivoId: "5", nome: "A.jpg", motivo: { codigo: "ja_tinha_foto", item: itemPreto } },
+          { arquivoId: "6", nome: "B.jpg", motivo: { codigo: "ja_tinha_foto", item: outroPreto } },
+        ],
+      },
+      arquivos,
+    });
+    expect(h.querySelectorAll('[data-motivo="ja_tinha_foto"]').length).toBe(1);
+    expect(linhasDoGrupo(h.querySelector('[data-motivo="ja_tinha_foto"]')!)).toEqual([
+      ["A.jpg", textoMotivo({ codigo: "ja_tinha_foto", item: itemPreto })],
+      ["B.jpg", textoMotivo({ codigo: "ja_tinha_foto", item: outroPreto })],
+    ]);
   });
 
   it("os grupos seguem a ordem do plano (já ordenado por código do motivo)", () => {
@@ -303,8 +385,9 @@ describe("PreviaFotosPorCor — arquivos que ficam de fora", () => {
     expect(texto(grupo)).toContain("OPVL1497AZ042.jpg");
     expect(texto(grupo)).toContain("Vestido Suelen");
     expect(texto(grupo)).toContain("Azul");
+    expect(texto(grupo)).toContain(textoDesmarcadaDe(itemAzul));
     const caixa = grupo.querySelector<HTMLButtonElement>(
-      'button[role="checkbox"][aria-label="importar"]',
+      'button[role="checkbox"][aria-label="importar OPVL1497AZ042.jpg"]',
     )!;
     expect(caixa).not.toBeNull();
     expect(caixa.getAttribute("aria-checked")).toBe("false");

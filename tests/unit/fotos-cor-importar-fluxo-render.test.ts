@@ -205,12 +205,23 @@ describe("ImportarFotosPorCor — abrir o modo (fase vazio)", () => {
     expect(texto()).toContain(TEXTO_BLOQUEIO.formato_sem_cor);
   });
 
-  it("formato sem a REF e formato inválido também mostram o texto próprio", async () => {
+  it("formato sem a REF → texto de formato_sem_ref", async () => {
     catalogoMock.mockResolvedValue(
       dados({ skuConfig: { partes: ["cor_base", "tamanho"], separadores: {} } }),
     );
     await montar();
+    expect(fase()).toBe("bloqueado");
     expect(texto()).toContain(TEXTO_BLOQUEIO.formato_sem_ref);
+  });
+
+  it("formato inválido (parte desconhecida) → texto de formato_invalido", async () => {
+    catalogoMock.mockResolvedValue(
+      dados({ skuConfig: { partes: ["ref", "banana"], separadores: {} } }),
+    );
+    await montar();
+    expect(fase()).toBe("bloqueado");
+    expect(texto()).toContain(TEXTO_BLOQUEIO.formato_invalido);
+    expect(texto()).not.toContain(TEXTO_BLOQUEIO.catalogo_vazio);
   });
 
   it("catálogo sem nenhum produto com SKU até a cor → texto de catalogo_vazio (e só ele)", async () => {
@@ -278,14 +289,14 @@ describe("ImportarFotosPorCor — seleção e conferência", () => {
     expect(estadoMock.mock.calls[0][1]).toEqual(["m1"]); // IMG_9.jpg não casou: só o produto m1
     expect(fase()).toBe("previa");
     expect(linha("0")).not.toBeNull();
-    expect(texto()).toContain("1 vão receber foto");
+    expect(texto()).toContain("1 vai receber foto");
     expect(texto()).toContain("2 ficam de fora");
     expect(texto()).toContain(
-      "Catálogo: 1 cores com SKU · 0 produtos sem REF fora · 0 cores sem sigla fora",
+      "Catálogo: 1 cor com SKU · 0 produtos sem REF fora · 0 cores sem sigla fora",
     );
     // resumo e Recomeçar na barra de ações
     const barra = host!.querySelector("[data-barra]")!;
-    expect(barra.textContent).toContain("1 vão receber · 2 ficam de fora");
+    expect(barra.textContent).toContain("1 vai receber · 2 ficam de fora");
     expect(botao("Recomeçar")).toBeDefined();
     expect(texto()).not.toContain("Confirmar"); // a gravação é de outra tarefa
   });
@@ -338,7 +349,7 @@ describe("ImportarFotosPorCor — na prévia", () => {
     await montar();
     await escolher(lote());
     const sel = linha("0")!.querySelector<HTMLSelectElement>(
-      'select[aria-label="Usar outra foto"]',
+      'select[aria-label="Usar outra foto para OP1497AZ.jpg"]',
     )!;
     expect(sel.value).toBe("0");
     await act(async () => {
@@ -371,7 +382,9 @@ describe("ImportarFotosPorCor — na prévia", () => {
     await act(async () => volta.click());
     expect(host!.querySelector('[data-motivo="desmarcada"]')).toBeNull();
     expect(linha("0")).not.toBeNull();
-    expect(linha("0")!.querySelector('select[aria-label="Usar outra foto"]')).not.toBeNull(); // a escolha voltou
+    expect(
+      linha("0")!.querySelector('select[aria-label="Usar outra foto para OP1497AZ.jpg"]'),
+    ).not.toBeNull(); // a escolha voltou
   });
 
   it("Recomeçar volta ao início, libera as miniaturas e relê o catálogo", async () => {
@@ -427,16 +440,31 @@ describe("ImportarFotosPorCor — troca de loja e desmontagem", () => {
     expect(host!.querySelector("[data-linha-a-gravar]")).toBeNull();
   });
 
-  it("desmontar no meio da conferência não atualiza estado nem lança", async () => {
-    let soltar!: (m: Map<string, VarianteServidor[]>) => void;
-    estadoMock.mockImplementation(() => new Promise((r) => (soltar = r)));
+  it("desmontar durante a leitura do catálogo da conferência NÃO dispara a leitura das cores", async () => {
     await montar();
+    let soltarCatalogo!: (d: DadosCatalogo) => void;
+    catalogoMock.mockImplementationOnce(
+      () => new Promise<DadosCatalogo>((r) => (soltarCatalogo = r)),
+    );
     await escolher(lote());
+    expect(fase()).toBe("conferindo");
+    expect(estadoMock).not.toHaveBeenCalled();
     act(() => root!.unmount());
     root = null;
-    await act(async () => soltar(new Map([["m1", [varianteAzul()]]])));
+    await act(async () => soltarCatalogo(dados()));
     await assentar();
-    expect(erroConsole).not.toHaveBeenCalled();
+    // sem a geração invalidada na desmontagem, as chamadas de cores sairiam depois de a tela ter ido embora
+    expect(estadoMock).not.toHaveBeenCalled();
+  });
+
+  it("desmontar no meio da conferência libera as abas da página (onOcupado(false))", async () => {
+    estadoMock.mockImplementation(() => new Promise(() => {}));
+    await montar();
+    await escolher(lote());
+    expect(onOcupado).toHaveBeenLastCalledWith(true);
+    act(() => root!.unmount());
+    root = null;
+    expect(onOcupado).toHaveBeenLastCalledWith(false);
   });
 });
 
