@@ -117,11 +117,17 @@ const TEXTO_EXPORTAR_CAMPO_INVALIDO_SEM_CHAVE = "Uma coluna marcada não está d
 function ehCampoInvalido(code: string, msg: string): boolean {
   return code === "P0001" && msg.startsWith(PREFIXO_EXPORTAR_CAMPO_INVALIDO);
 }
+// O RAISE do banco manda `coalesce(v_ruim, 'null')`: a string 'null' = o servidor não soube dizer QUAL coluna. Vale como SEM chave (texto genérico, nada a desmarcar).
 function chaveDoCampoInvalido(code: string, msg: string): string | null {
   if (!ehCampoInvalido(code, msg)) return null;
-  return msg.slice(PREFIXO_EXPORTAR_CAMPO_INVALIDO.length).trim() || null;
+  const chave = msg.slice(PREFIXO_EXPORTAR_CAMPO_INVALIDO.length).trim();
+  return chave && chave !== "null" ? chave : null;
 }
-/** A chave da coluna que o servidor recusou (`exportar_campo_invalido: <chave>`), ou `null` se o erro é outro. */
+/** O erro é a recusa de coluna do servidor (`exportar_campo_invalido:`, com ou sem chave)? Erro determinístico: repetir a consulta não adianta. */
+export function ehExportarCampoInvalido(e: unknown): boolean {
+  return ehCampoInvalido(getCode(e), getMessage(e));
+}
+/** A chave da coluna que o servidor recusou (`exportar_campo_invalido: <chave>`), ou `null` se o erro é outro OU o servidor não disse qual. */
 export function chaveExportarCampoInvalido(e: unknown): string | null {
   return chaveDoCampoInvalido(getCode(e), getMessage(e));
 }

@@ -37,7 +37,7 @@ import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useAuth } from "@/hooks/useAuth";
 import { podeEditarPrecoAtacado, podeEditarPrecoVarejo } from "@/lib/preco-permissao";
-import { chaveExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
+import { chaveExportarCampoInvalido, ehExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { camposVisiveis, colunasDoNivel, dicaOutroNivel, mesclarMarcacao } from "@/lib/exportar/visibilidade";
@@ -253,7 +253,7 @@ function ExportarCorpo({
     queryKey: ["exportar-previa", tenantId, ...recorte.chave, colunasSel.join(","), niveisSel.join(","), paginaAtiva, agrupar],
     enabled: !!tenantId && pronto && recorte.pronta,
     // 1 nova tentativa — menos para a recusa de coluna (`exportar_campo_invalido`): é determinística (repetir só atrasaria 1 s a explicação).
-    retry: (tentativas, erro) => tentativas < 1 && !chaveExportarCampoInvalido(erro),
+    retry: (tentativas, erro) => tentativas < 1 && !ehExportarCampoInvalido(erro),
     placeholderData: (anterior) => anterior,
     queryFn: () => recorte.chamarRpc(colunasSel, niveisSel, LIMITE_PREVIA, offsetDaPagina(paginaAtiva, LIMITE_PREVIA), agrupar),
   });

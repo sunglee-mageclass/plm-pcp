@@ -35,7 +35,7 @@ vi.mock("xlsx", async (orig) => {
 });
 
 import { ExportarDados } from "@/components/exportar/ExportarDados";
-import { chaveExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
+import { chaveExportarCampoInvalido, ehExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
 
 const montados: { unmount: () => void; el: HTMLElement }[] = [];
@@ -121,6 +121,7 @@ beforeEach(() => {
   bancoFake();
 });
 
+const TEXTO_SEM_CHAVE = "Uma coluna marcada não está disponível agora. Desmarque-a em Configurar e tente de novo.";
 const TEXTO = (rotulo: string) => `A coluna “${rotulo}” não está disponível agora. Desmarque-a em Configurar e tente de novo.`;
 const erroCampo = (chave: string) => ({ code: "P0001", message: `exportar_campo_invalido: ${chave}` });
 
@@ -139,14 +140,19 @@ describe("mensagemErro — `exportar_campo_invalido: <chave>` vira texto PT com 
     expect(mensagemErro(erroCampo("largura"), "fallback")).toBe(TEXTO("Largura")); // produto "Largura"; o tecido "Largura estimada" fica atrás
   });
 
-  it("chave desconhecida (ou a string 'null' do RAISE) = o mesmo texto com a própria chave", () => {
+  it("chave desconhecida = o mesmo texto com a própria chave", () => {
     expect(mensagemErro(erroCampo("coluna_que_nao_existe"), "fallback")).toBe(TEXTO("coluna_que_nao_existe"));
-    expect(mensagemErro(erroCampo("null"), "fallback")).toBe(TEXTO("null"));
   });
 
-  it("sem chave nenhuma na mensagem (o servidor manda 'null', mas por segurança): texto sem a chave, nunca o cru", () => {
+  it("a string 'null' do RAISE (`coalesce(v_ruim,'null')`: o servidor não soube dizer qual) vale como SEM chave: texto genérico, nunca “null”", () => {
+    const txt = mensagemErro(erroCampo("null"), "fallback");
+    expect(txt).toBe(TEXTO_SEM_CHAVE);
+    expect(txt).not.toContain("null");
+  });
+
+  it("sem chave nenhuma na mensagem: texto sem a chave, nunca o cru", () => {
     const txt = mensagemErro({ code: "P0001", message: "exportar_campo_invalido:" }, "fallback");
-    expect(txt).toBe("Uma coluna marcada não está disponível agora. Desmarque-a em Configurar e tente de novo.");
+    expect(txt).toBe(TEXTO_SEM_CHAVE);
     expect(chaveExportarCampoInvalido({ code: "P0001", message: "exportar_campo_invalido:" })).toBeNull(); // sem chave, não há o que desmarcar
   });
 
@@ -160,7 +166,11 @@ describe("mensagemErro — `exportar_campo_invalido: <chave>` vira texto PT com 
 
   it("chaveExportarCampoInvalido: devolve a chave; null para qualquer outro erro", () => {
     expect(chaveExportarCampoInvalido(erroCampo("lancamento"))).toBe("lancamento");
-    expect(chaveExportarCampoInvalido(erroCampo("null"))).toBe("null");
+    expect(chaveExportarCampoInvalido(erroCampo("null"))).toBeNull(); // 'null' = o servidor não disse qual: não há chave para desmarcar
+    expect(ehExportarCampoInvalido(erroCampo("null"))).toBe(true); // …mas o erro é desse tipo (o retry olha o prefixo)
+    expect(ehExportarCampoInvalido({ code: "P0001", message: "exportar_campo_invalido:" })).toBe(true);
+    expect(ehExportarCampoInvalido({ code: "P0001", message: "exportar_filtro_invalido" })).toBe(false);
+    expect(ehExportarCampoInvalido({ code: "42501", message: "exportar_campo_invalido: x" })).toBe(false);
     expect(chaveExportarCampoInvalido({ code: "P0001", message: "exportar_filtro_invalido" })).toBeNull();
     expect(chaveExportarCampoInvalido({ code: "P0001", message: "outra coisa" })).toBeNull();
     expect(chaveExportarCampoInvalido(new Error("rede"))).toBeNull();
@@ -201,15 +211,20 @@ describe("prévia com coluna que o servidor recusa: texto explicado + botão 'De
     expect(lerPref("integracao", "colecao")).toEqual(["Verão"]);
   });
 
-  it("chave que não está marcada (ex.: 'null' do servidor): o texto aparece com a chave, SEM o botão, e a pessoa pode tentar de novo", async () => {
+  it.each([
+    ["'null' do RAISE", "null"],
+    ["sem chave nenhuma", ""],
+  ])("servidor sem dizer a chave (%s): texto genérico sem “null”, SEM o botão, sem 2ª tentativa, e a pessoa pode tentar de novo", async (_nome, chave) => {
     semearProduto(["nome"], ["1"]);
     rpc.mockImplementation(async (nome: string) => {
       if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
       if (nome === "exportar_subcolecoes") return { data: [], error: null };
-      return { data: null, error: erroCampo("null") };
+      return { data: null, error: erroCampo(chave) };
     });
     const c = await montar();
-    expect(c.textContent).toContain(TEXTO("null"));
+    expect(c.textContent).toContain(TEXTO_SEM_CHAVE);
+    expect(c.textContent).not.toContain("“null”");
+    expect(chamadasProduto()).toHaveLength(1); // o retry olha o PREFIXO do erro, não só a chave: erro determinístico não repete
     expect(botaoPorTexto(c, /desmarcar essa coluna/i)).toBeUndefined();
     expect(botaoPorTexto(c, /tentar de novo/i)).toBeTruthy();
     expect(lerPref("integracao", "colunas")).toEqual(["nome"]);
