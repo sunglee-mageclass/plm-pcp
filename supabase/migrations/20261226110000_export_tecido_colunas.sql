@@ -12,11 +12,15 @@
 --      Soma por item de OC recebida e nao cancelada de (saldo_oc_item_m + baixas que NAO sao separacao_rolo) = recebido (testado).
 --   R2 a receber = prev_receb_m do core = pedida (kg->m) dos itens nao cancelados de OC ENCOMENDADA (inclui a pedida da reposicao de troca). OC RECEBIDA com
 --      recebida < pedida (recebimento parcial): a diferenca NAO e a receber (a OC esta fechada, como no previsto do Estoque); OC encomendada com recebida digitada: ainda a receber.
---   R3 OC de rolo (ocs_tecido.is_rolo) fica FORA de pedido, cancelado, no de OCs e ultima entrega (e transferencia interna, nao compra; contaria 2x). O recebido ja a trata pelo core.
---   R4 pedido = pedida (kg->m) dos itens NAO cancelados de OC nao-rolo, qualquer status (encomendado ou recebido); a reposicao de troca conta pela pedida (como no previsto do core).
---      cancelado = pedida (kg->m) dos itens cancelados em OC nao-rolo (pedido + cancelado = o que foi pedido no total).
---   R5 no de OCs = OCs nao-rolo DISTINTAS com pelo menos 1 item nao cancelado da variante/artigo (OC so com item cancelado nao conta); ultima entrega = max(data_entrega)
---      das OCs RECEBIDAS nao-rolo com item nao cancelado, formato DD/MM/AAAA como as outras datas do export (null = nenhuma).
+--   R3 (ruling do coordenador, 09/dez) so a OC de rolo DERIVADA de separacao fica FORA de pedido, cancelado, no de OCs e ultima entrega (e transferencia interna, nao compra; contaria 2x).
+--      Derivada = o MESMO criterio que o _estoque_tecido_core usa para netrar a separacao: existe baixa 'separacao_rolo' com rolo_id = a OC de rolo, cujo item de ORIGEM o core conta
+--      (nao cancelado, com variante, de OC recebida da loja). O rolo AVULSO (estoque inicial lancado direto, sem essa baixa; inclusive o que tem rolo_origem_item_id mas nenhuma baixa)
+--      entra no Recebido/Fisico/CQ e, por isso, TAMBEM conta como compra normal em Pedido, Cancelado, no de OCs e Ultima entrega (senao Recebido > Pedido, com Pedido 0 / OCs 0 / sem data).
+--      Na copia: Ave Rara 11 rolos avulsos (2.758,9 m) + 1 com origem sem baixa (190,1 m), Loja Teste 2, French 1.
+--   R4 pedido = pedida (kg->m) dos itens NAO cancelados de OC que nao seja rolo derivado (R3), qualquer status (encomendado ou recebido); a reposicao de troca conta pela pedida (como no previsto do core).
+--      cancelado = pedida (kg->m) dos itens cancelados em OC que nao seja rolo derivado (pedido + cancelado = o que foi pedido no total).
+--   R5 no de OCs = OCs (sem o rolo derivado) DISTINTAS com pelo menos 1 item nao cancelado da variante/artigo (OC so com item cancelado nao conta); ultima entrega = max(data_entrega)
+--      das OCs RECEBIDAS (sem o rolo derivado) com item nao cancelado, formato DD/MM/AAAA como as outras datas do export (null = nenhuma).
 --   R6 nivel do artigo: soma das variantes nas colunas aditivas (pedido, recebido, a receber, cancelado, estoque, CQ); oc_qtd = distinct de OCs e ultima entrega = max (NAO somam).
 --      Itens de OC sem variante_tecido_id nao entram (igual ao core do Estoque, que os ignora).
 --   R7 numeros em metros com 2 casas (round(..., 2), sem zeros a direita); sem OC/estoque = 0 (ultima entrega = null). Previsto pode ser negativo (reserva > fisico), como no Estoque.
@@ -25,7 +29,7 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._exportar_tecidos_core(uuid,text,text[],text[],integer)
 --     ANTES  c924f282a9d67caa796c8b5c3c06720d  (20261212100000_exportar_por_tipo; igual na copia local e em producao)
---     DEPOIS 04f0b5c23a8ee774a93ce53f1da4c05b
+--     DEPOIS 39eebf1a749863f0f01afc68034f5826
 --   (md5 do pg_get_functiondef da COPIA LOCAL; confira a producao no Passo 0 do kit - se difere, gere de novo)
 -- ====================================================================================
 -- DEPENDENCIA: o _estoque_tecido_core com os 3 buckets de CQ (20261224200000_cq_tecido_estoque_buckets) tem de estar VIVO - a ida RECUSA sem as colunas recebido_cq_*_m
@@ -45,7 +49,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('c924f282a9d67caa796c8b5c3c06720d', '04f0b5c23a8ee774a93ce53f1da4c05b') THEN
+  IF v IS NULL OR v NOT IN ('c924f282a9d67caa796c8b5c3c06720d', '39eebf1a749863f0f01afc68034f5826') THEN
     RAISE EXCEPTION 'export_tecido_colunas: _exportar_tecidos_core com texto inesperado (md5 %) - outra frente mexeu; gere de novo', coalesce(v, 'ausente')
       USING ERRCODE = 'P0001';
   END IF;
@@ -169,7 +173,8 @@ BEGIN
   -- ids de tabelas diferentes nunca colidem). Recebido / a receber / estoque / CQ vem do _estoque_tecido_core (fonte unica da tela de Estoque, inv. #4):
   -- oc_recebido_m = recebido_m (LIQUIDO da separacao de rolo), oc_a_receber_m = prev_receb_m; 1 chamada para a loja toda, NUNCA por artigo.
   -- Pedido / cancelado / no de OCs / ultima entrega = sub-agregado de ocs_tecido_itens com a MESMA conversao kg->m do core (rendimento do artigo do item;
-  -- kg sem rendimento = 0 m), sem a OC de rolo (is_rolo = transferencia interna, nao compra). O total do ARTIGO sai do proprio GROUPING SETS
+  -- kg sem rendimento = 0 m), sem a OC de rolo DERIVADA de separacao (= a que o core netra do item de origem, ver rolo_der; transferencia interna, nao compra);
+  -- o rolo AVULSO (sem baixa de separacao) conta como compra, coerente com o Recebido. O total do ARTIGO sai do proprio GROUPING SETS
   -- (oc_qtd e distinct e a ultima entrega e max: nao se derivam da soma das variantes).
   v_tem_est := v_campos && ARRAY['oc_recebido_m', 'oc_a_receber_m', 'est_fisico_m', 'est_previsto_m', 'est_reservado_m', 'cq_ok_m', 'cq_pendente_m', 'cq_alerta_m']::text[];
   v_tem_oc := v_campos && ARRAY['oc_pedido_m', 'oc_cancelado_m', 'oc_qtd', 'oc_ultima_entrega']::text[];
@@ -186,6 +191,16 @@ BEGIN
            WHERE v_tem_est AND e.artigo_id = ANY (v_ids)
            GROUP BY GROUPING SETS ((e.artigo_id, e.variante_tecido_id), (e.artigo_id))
         ),
+        rolo_der AS (
+          -- OC de rolo DERIVADA de separacao = a mesma que o _estoque_tecido_core netra (CTE separado/sep_item): baixa 'separacao_rolo' ligada ao rolo (rolo_id)
+          -- cujo item de ORIGEM o core conta (nao cancelado, com variante, de OC recebida da loja). Rolo avulso nao tem essa baixa.
+          SELECT DISTINCT b.rolo_id AS id
+            FROM public.estoque_tecido_baixas b
+            JOIN public.ocs_tecido_itens oi ON oi.id = b.oc_tecido_item_id AND oi.variante_tecido_id IS NOT NULL AND NOT coalesce(oi.cancelado, false)
+            JOIN public.ocs_tecido oo ON oo.id = oi.oc_tecido_id AND oo.tenant_id = _tenant AND oo.status = 'recebido'
+            JOIN public.ocs_tecido ro ON ro.id = b.rolo_id AND ro.tenant_id = _tenant AND ro.is_rolo
+           WHERE v_tem_oc AND b.origem = 'separacao_rolo'
+        ),
         oc AS (
           SELECT coalesce(it.variante_tecido_id, vt.artigo_id) AS k,
                  sum(CASE WHEN a.unidade_medida = 'kg' THEN coalesce(it.quantidade_pedida, 0) * coalesce(a.rendimento, 0)
@@ -198,7 +213,7 @@ BEGIN
             JOIN public.ocs_tecido o ON o.id = it.oc_tecido_id AND o.tenant_id = _tenant
             JOIN public.variantes_tecido vt ON vt.id = it.variante_tecido_id AND vt.tenant_id = _tenant
             LEFT JOIN public.artigos a ON a.id = it.artigo_id
-           WHERE v_tem_oc AND vt.artigo_id = ANY (v_ids) AND NOT coalesce(o.is_rolo, false)
+           WHERE v_tem_oc AND vt.artigo_id = ANY (v_ids) AND NOT EXISTS (SELECT 1 FROM rolo_der d WHERE d.id = o.id)
            GROUP BY GROUPING SETS ((vt.artigo_id, it.variante_tecido_id), (vt.artigo_id))
         )
         SELECT coalesce(est.k, oc.k) AS k,
@@ -309,7 +324,7 @@ GRANT EXECUTE ON FUNCTION public._exportar_tecidos_core(uuid,text,text[],text[],
 
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'::regprocedure)) <> '04f0b5c23a8ee774a93ce53f1da4c05b' THEN
+  IF md5(pg_get_functiondef('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'::regprocedure)) <> '39eebf1a749863f0f01afc68034f5826' THEN
     RAISE EXCEPTION 'export_tecido_colunas: md5 do _core inesperado depois do CREATE OR REPLACE' USING ERRCODE = 'P0001';
   END IF;
   IF has_function_privilege('anon', 'public._exportar_tecidos_core(uuid,text,text[],text[],integer)', 'EXECUTE') OR has_function_privilege('authenticated', 'public._exportar_tecidos_core(uuid,text,text[],text[],integer)', 'EXECUTE')

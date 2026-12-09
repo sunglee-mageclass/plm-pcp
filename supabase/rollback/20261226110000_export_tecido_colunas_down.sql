@@ -1,6 +1,6 @@
 -- Inverso de supabase/migrations/20261226110000_export_tecido_colunas.sql (Exportar dados > Tecido: 12 colunas de OC / estoque / CQ / compras).
 -- Devolve o texto de ANTES de public._exportar_tecidos_core (5 args; md5 c924f282a9d67caa796c8b5c3c06720d): sem as 12 chaves no catalogo nem a pre-carga.
--- Guarda: so roda sobre o DEPOIS da ida (04f0b5c23a8ee774a93ce53f1da4c05b) ou sobre o proprio ANTES (idempotente).
+-- Guarda: so roda sobre o DEPOIS da ida (39eebf1a749863f0f01afc68034f5826) ou sobre o proprio ANTES (idempotente).
 -- LIFO: roda ANTES do 20261224200000_cq_tecido_estoque_buckets_down (a ida desta migration exige as colunas recebido_cq_*_m do _estoque_tecido_core).
 -- Trava: SO CREATE OR REPLACE de funcao (nenhuma trava de tabela). ACL preservada. Nenhum dado muda.
 -- Lado site: derrube o site novo ANTES (a coluna das 12 chaves marcada passaria a dar exportar_campo_invalido).
@@ -15,7 +15,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('04f0b5c23a8ee774a93ce53f1da4c05b', 'c924f282a9d67caa796c8b5c3c06720d') THEN
+  IF v IS NULL OR v NOT IN ('39eebf1a749863f0f01afc68034f5826', 'c924f282a9d67caa796c8b5c3c06720d') THEN
     RAISE EXCEPTION 'export_tecido_colunas_down: _exportar_tecidos_core com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente')
       USING ERRCODE = 'P0001';
   END IF;
