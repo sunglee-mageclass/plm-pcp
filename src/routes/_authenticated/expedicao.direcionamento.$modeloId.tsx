@@ -46,10 +46,8 @@ import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, po
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
 const TEXTO_PLANEJADO_CEL = "Número pequeno à esquerda de cada célula = planejado em Distribuir por loja (só referência; não entra no Salvar)";
-// Sem planejado casado com as cores da tela, a ausência do número pequeno NÃO pode ser silenciosa (o dono achou que "não estava implementado").
-const TEXTO_PLANEJADO_AUSENTE = "Sem planejado do Distribuir por loja para as cores deste produto — por isso não há número pequeno nas células.";
 
-/** Planejado (RPC) de UMA célula loja × tamanho, em fonte pequena à esquerda do input. null = a cor não tem planejado (não mostra nada). */
+/** Planejado (RPC) de UMA célula loja × tamanho, em fonte pequena à esquerda do input. null = a consulta ainda não respondeu (não mostra nada); sem distribuição = 0. */
 function PlanejadoCelula({ n }: { n: number | null }) {
   if (n === null) return null;
   return (
@@ -1022,18 +1020,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
               : !plano
                 ? `Sem plano — ${TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}`
                 : null;
-        // Legenda do número pequeno de cada célula: só quando alguma cor tem planejado (RPC).
-        const algumPlanejado = (planoResp?.plano?.variantes ?? []).some((pv) => variantes.some((vv) => vv.variante_numero === pv.variante_numero));
-        // DIAGNÓSTICO da ausência (o dono não via nenhum número e não sabia por quê): diz EXATAMENTE o motivo, a partir da RPC do planejado.
-        const rpcPlanoDiag = planoResp?.plano ?? null;
-        const nCoresTela = variantes.map((vv) => vv.variante_numero).join(", ");
-        const diagPlanejado = !planoResp
-          ? "a consulta do planejado ainda não respondeu"
-          : !rpcPlanoDiag
-            ? TEXTO_MOTIVO_SEM_PLANO[planoResp.motivo_sem_plano ?? "sem_distribuicao"]
-            : (rpcPlanoDiag.variantes ?? []).length === 0
-              ? "o plano veio sem nenhuma cor"
-              : `o plano tem as cores nº ${rpcPlanoDiag.variantes.map((pv) => pv.variante_numero).join(", ")} e a tela tem as nº ${nCoresTela} — não casam`;
+        // Legenda do número pequeno de cada célula: sempre que o planejado (RPC) já carregou.
         return (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -1050,8 +1037,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                 <span className="text-sm text-muted-foreground">Sem plano — {TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}.</span>
               )}
             </div>
-            {algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-legenda">{TEXTO_PLANEJADO_CEL}</p>}
-            {!algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-ausente">{TEXTO_PLANEJADO_AUSENTE} Motivo: {diagPlanejado}.</p>}
+            {planoResp && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-legenda">{TEXTO_PLANEJADO_CEL}</p>}
             {plano && plano.sem_correspondencia.length > 0 && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 Cor do plano sem variante neste modelo (ex.: cor planejada) — fica fora do preenchimento:{" "}
@@ -1069,9 +1055,10 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
         // MOTOR). Cor sem planejado (fora de `plano.variantes`) => sem número. Aparece também com o direcionamento confirmado/travado.
         // Nada de Salvar/Confirmar (`buildRows`) lê isto (invariante #10).
         const planejadoRpc = planoResp?.plano ?? null;
-        const corTemPlanejado = !!planejadoRpc && (planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero);
+        // Planejado SEMPRE aparece (dono, 09/dez): sem distribuição / cor fora do plano / loja sem a cor = 0. Só fica oculto
+        // enquanto a consulta do planejado ainda não respondeu (evita piscar um 0 falso).
         const planejadoCel = (lojaId: string, t: string): number | null =>
-          corTemPlanejado ? (celulaPlano(planejadoRpc, lojaId, v.variante_numero, t) ?? 0) : null;
+          planoResp ? (celulaPlano(planejadoRpc, lojaId, v.variante_numero, t) ?? 0) : null;
         const realTotal = diffs.reduce((s, d) => s + d.real, 0);
         const dirTotal = diffs.reduce((s, d) => s + d.direcionado, 0);
         // Proporção LIDA pelo motor (só quando o plano vem das regras; sem regras/sem leitura não há o que mostrar).

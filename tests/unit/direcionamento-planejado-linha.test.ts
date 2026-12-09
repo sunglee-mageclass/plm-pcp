@@ -18,10 +18,11 @@ describe("Direcionamento — planejado em fonte pequena à esquerda de cada cél
     expect(bloco).not.toContain("fontePlano");
     expect(bloco).not.toContain("lojasEditaveisDe");
   });
-  it("só a cor que TEM planejado (variante em plano.variantes) mostra o número; 0 planejado aparece como 0", () => {
-    expect(tela).toContain("(planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero)");
-    expect(tela).toContain("corTemPlanejado ? (celulaPlano(planejadoRpc, lojaId, v.variante_numero, t) ?? 0) : null");
+  it("o planejado SEMPRE aparece (dono, 09/dez): sem distribuição / cor fora do plano / loja sem a cor = 0; oculto só enquanto a consulta não respondeu", () => {
+    expect(tela).toContain("planoResp ? (celulaPlano(planejadoRpc, lojaId, v.variante_numero, t) ?? 0) : null");
     expect(tela).toContain("if (n === null) return null;");
+    // a decisão por "cor tem planejado" (que escondia o número) saiu
+    expect(tela).not.toContain("corTemPlanejado");
   });
   it("a linha agregada 'Distribuir por loja (planejado)' (desktop e mobile) saiu", () => {
     expect(tela).not.toContain("Distribuir por loja (planejado)");
@@ -40,9 +41,9 @@ describe("Direcionamento — planejado em fonte pequena à esquerda de cada cél
       expect(tela).toContain(trecho);
     }
   });
-  it("explicação em UM lugar: legenda na barra, só quando alguma cor tem planejado", () => {
+  it("explicação em UM lugar: legenda na barra, sempre que o planejado carregou", () => {
     expect(tela).toContain("Número pequeno à esquerda de cada célula = planejado em Distribuir por loja (só referência; não entra no Salvar)");
-    expect(tela).toContain("{algumPlanejado && <p");
+    expect(tela).toContain("{planoResp && <p");
     expect(conta("{TEXTO_PLANEJADO_CEL}")).toBe(1);
   });
   it("continua aparecendo travado (referência só-leitura)", () => {
@@ -89,11 +90,12 @@ describe("Direcionamento — planejado em fonte pequena à esquerda de cada cél
   });
 });
 
-describe("Direcionamento — ausência do planejado nunca é silenciosa", () => {
+describe("Direcionamento — sem distribuição o planejado é 0, sem aviso (dono, 09/dez)", () => {
   const tela = readFileSync(ROOT + "src/routes/_authenticated/expedicao.direcionamento.$modeloId.tsx", "utf8");
-  it("sem planejado casado com as cores, a tela avisa (e a legenda do número pequeno some)", () => {
-    expect(tela).toContain("TEXTO_PLANEJADO_AUSENTE");
-    expect(tela).toMatch(/\{!algumPlanejado && <p[^>]*data-testid="dir-planejado-ausente"/);
-    expect(tela).toMatch(/\{algumPlanejado && <p[^>]*data-testid="dir-planejado-legenda"/);
+  it("não há mais aviso/diagnóstico de planejado ausente: o número 0 é a resposta", () => {
+    expect(tela).not.toContain("TEXTO_PLANEJADO_AUSENTE");
+    expect(tela).not.toContain("dir-planejado-ausente");
+    expect(tela).not.toContain("diagPlanejado");
+    expect(tela).not.toContain("algumPlanejado");
   });
 });
