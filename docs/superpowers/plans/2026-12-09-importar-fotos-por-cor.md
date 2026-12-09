@@ -5,7 +5,28 @@
 
 ---
 
-## DECISÕES QUE PRECISO DO DONO
+## RULINGS DO CONTROLADOR (09/12/2026, depois de o dono dizer "termine o importar fotos")
+
+O dono pediu para terminar a frente; as 6 decisões abaixo ficam **resolvidas pela recomendação do próprio plano**
+(registradas também no ledger e no painel; ele pode trocar qualquer uma na prévia):
+
+1. **Casamento = B'** (SKU + fim do nome, separador ou tamanho da loja). Custo: cauda colada que não é tamanho fica de fora.
+2. **SKU repetido em 2+ produtos = A** (não casa; a prévia nomeia os produtos).
+3. **"Não sobrescreve" no banco = B** → **Tarefa 5B entra**: 1 migration só de FUNÇÃO nova
+   (`modelo_variante_foto_preencher`, prefixo `20261227100000`). **Muda o deploy: banco antes do site** (1 `CREATE
+   FUNCTION`, sem trava de tabela, sem mexer em dado; volta = apagar a função).
+4. **Produto reprovado = A** (não recebe foto; fica listado).
+5. **Limites** = 500 fotos · 20 MB · JPG/PNG/WEBP (HEIC recusado com aviso "exporte como JPG").
+6. **Nomes reais de arquivo:** não bloqueiam. A Tarefa 1 usa SKUs reais da cópia (Ave Rara) com as formas "tamanho
+   colado" (`…AZ042P`, `…AZ042PPP`, `…AZ042-P`); o pedido de 15–20 nomes do fotógrafo segue como **opcional** para
+   o dono (cada nome real vira mais um caso de teste).
+
+**Base 56º (ruling do controlador):** esta branch recebeu o merge de `exportar/ajustes-0912 @01286db5` (o código do
+Exportar que o dono vai publicar ANTES). Sem isso, publicar as fotos a partir de `30995b51` desfaria o Exportar no site.
+O kit/portão do deploy das fotos TEM de conferir `git merge-base --is-ancestor 01286db5 HEAD` e que a versão ativa no
+Cloudflare é a do Exportar (56º).
+
+## (histórico) Decisões que eram do dono — agora resolvidas pelos rulings acima
 
 1. **Como o nome do arquivo casa com o SKU.** As 3 lojas que têm formato de SKU (Ave Rara, Delight e Loja Teste)
    gravam o SKU **sem separador**, com o tamanho colado no fim (ex.: `OPVL1497AZ042P`).
@@ -71,8 +92,10 @@ integração transacional na cópia local); `xlsx` via `baixarAbasXlsx`.
 
 ## Global Constraints
 
-- **Base:** branch `importar/fotos-por-cor` a partir de `30995b51` (código do 55º no ar), no worktree
-  `.claude/worktrees/importar-fotos-cor`. O `node_modules` é symlink: não reinstalar.
+- **Base:** branch `importar/fotos-por-cor` a partir de `30995b51` (código do 55º) **+ merge de
+  `exportar/ajustes-0912 @01286db5` (base do 56º, commit `24a46b36`)**, no worktree
+  `.claude/worktrees/importar-fotos-cor`. O `node_modules` é symlink: não reinstalar. Todo teste/baseline é medido
+  DEPOIS desse merge. O portão de deploy exige `01286db5` ancestral do HEAD (publicar sem ele desfaz o Exportar).
 - **Deploy SEPARADO** dos outros lotes. Não tocar as telas do Exportar (`src/components/exportar/**`,
   `src/routes/_authenticated/*exportar*`, funções `_exportar_*`) nem as do Direcionamento
   (`src/components/direcionamento/**`, `src/routes/_authenticated/expedicao.direcionamento*`,
@@ -88,7 +111,7 @@ integração transacional na cópia local); `xlsx` via `baixarAbasXlsx`.
   exige aprovação do dono.
 - **UI:** primitivos do sistema (`Button`, `Badge`, `StatusBadge`, `PageActionBar`, `Tabs`), sem cor solta
   (anti-drift `ui-padroes-antidrift`). É página inteira, sem Sheet nem Dialog novo.
-- **Banco (só decisão 3 = B):** RAISE só em ASCII; padrão wrapper + `_core`; REVOKE do `_core` para
+- **Banco (decisão 3 = B, ruling 09/12):** RAISE só em ASCII; padrão wrapper + `_core`; REVOKE do `_core` para
   `PUBLIC, anon, authenticated`; banco antes do site.
 - **Integração:** todo comando leva `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres`. Sem
   essa variável, `tests/integration/db.ts:18-26` cai em `/tmp/dburl.txt`, que é PRODUÇÃO. Nunca rodar psql em
@@ -285,7 +308,7 @@ não destruir a fronteira (`REF (1)` não pode virar `REF1`).
 
 - [ ] **Passo 1: conferir a base.**
   - `git log --oneline -1 30995b51` existe.
-  - `git merge-base --is-ancestor 30995b51 HEAD && echo ok` imprime `ok`.
+  - `git merge-base --is-ancestor 30995b51 HEAD && echo ok` imprime `ok`; idem com `01286db5` (base do 56º).
   - `git status --short` só mostra `docs/`.
 - [ ] **Passo 2: linha de base POR NOME, não só por contagem.**
   - `npx tsc --noEmit` dá 0 erros.
@@ -694,7 +717,7 @@ export function ImportarFotosPorCor(p: { onOcupado: (ocupado: boolean) => void }
   `npx tsc --noEmit` limpo.
 - [ ] **Passo 6: commit** `feat(importar-fotos-cor): modo Fotos por cor no Importar Dados com previa`.
 
-### Tarefa 5B — Função `modelo_variante_foto_preencher` (M · Sonnet executa · revisão Opus) — **SÓ se a decisão 3 for B**
+### Tarefa 5B — Função `modelo_variante_foto_preencher` (M · Sonnet executa · revisão Opus) — **ENTRA (decisão 3 = B, ruling 09/12)**
 
 **Files:**
 - Create: `supabase/migrations/20261227100000_modelo_variante_foto_preencher.sql`,
