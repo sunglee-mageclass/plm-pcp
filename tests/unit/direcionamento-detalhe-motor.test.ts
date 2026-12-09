@@ -681,7 +681,7 @@ describe("fiação da tela (asserção de fonte)", () => {
 
   it("rótulo do botão acompanha a fonte: 'Recalcular pelas regras' (motor) | 'Preencher com o plano' (Plan. Tecido, sem regras)", () => {
     // o botão agora vive na barra de ação ACIMA dos cards de cor (o bloco "Plano de distribuição do modelo" foi removido)
-    expect(tela).toContain('{fontePlano === "regras" ? "Recalcular pelas regras" : "Preencher com o plano"}');
+    expect(tela).toContain('fontePlano === "regras" || usaMotor ? "Recalcular pelas regras" : "Preencher com o plano"');
     expect(tela).not.toContain("PlanoDoModeloCard");
     expect(tela).toContain("onClick={() => (temNumero ? setConfirmarPreencher(true) : preencherAgora())}");
     expect(tela).toContain(
@@ -728,9 +728,8 @@ describe("fiação da tela (asserção de fonte)", () => {
   });
 
   it("M1: o card do plano só renderiza depois de hidratar (nada de 'Sem plano' durante o Carregando…)", () => {
-    expect(tela).toContain(
-      "{hydrated && regrasOk && (usaMotor || !!planoResp) && !travadoPelaConfirmacao && (",
-    );
+    // a barra renderiza só com hydrated && regrasOk; o botão fica SEMPRE visível (disabled com motivo no title, não some)
+    expect(tela).toContain("{hydrated && regrasOk && (() => {");
   });
 
   it("o modelo traz o que as condições precisam (categoria, linha, preço)", () => {

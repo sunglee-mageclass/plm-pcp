@@ -45,6 +45,7 @@ import { rotuloProporcao } from "@/lib/direcionamento/proporcao-rotulo";
 import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
+const TEXTO_SEM_PLANEJADO = "Sem planejamento gravado para esta cor.";
 const TEXTO_PLANEJADO = "Planejado = o que foi distribuído por loja no planejamento (soma das lojas). É só referência: não é editável e não entra no Salvar nem no Confirmar.";
 
 export const Route = createFileRoute("/_authenticated/expedicao/direcionamento/$modeloId")({
@@ -791,6 +792,11 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           {motivo}
         </span>
       )}
+      {/* Imprimir Romaneio: PRIMEIRO botão da barra (à esquerda do Salvar nos 3 estados; no só-leitura, à esquerda de Editar).
+          Só no computador (P-36 B). O `RomaneioDirecionamento` (montado mais abaixo) segue o alvo da impressão. */}
+      <Button variant="outline" className="hidden md:inline-flex" onClick={() => printWithImages()} disabled={variantes.length === 0} aria-label="Imprimir Romaneio">
+        <Printer className="h-4 w-4 mr-2" /> Imprimir Romaneio
+      </Button>
       {!confirmado ? (
         <>
           {/* Fix hidratação (P-57 A): + `!hydrated` — o caso GRAVE da investigação (26/set §3): Salvar
@@ -869,8 +875,8 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
         rotulo={rotuloConflito}
       />
       <VerificarRevisao modeloId={modeloId} etapa="direcionamento" />
-      {/* Cabeçalho: breadcrumb + Imprimir (topo-direita, p/ o indicador global de "não
-          salvo" cair logo abaixo). Voltar vai só no rodapé; ações primárias idem. */}
+      {/* Cabeçalho: breadcrumb + indicador de "não salvo". Voltar vai só no rodapé; ações primárias idem
+          (o "Imprimir Romaneio" mora na barra de ações, à esquerda do Salvar). */}
       <div className="flex items-start gap-3">
         <Breadcrumb
           items={[
@@ -880,9 +886,6 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
           ]}
         />
         <UnsavedIndicator show={dirty} className="ml-auto shrink-0" />
-        <Button variant="outline" size="sm" className="hidden md:inline-flex shrink-0" onClick={() => printWithImages()} disabled={variantes.length === 0}>
-          <Printer className="h-4 w-4 mr-2" /> Imprimir Romaneio
-        </Button>
       </div>
       {/* Fix hidratação rodada 1 (achado I1): carga com ERRO nunca hidrata (dataSettled exige
           isSuccess) — banner no lugar do formulário, com "Tentar de novo".
@@ -993,32 +996,43 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
 
       {/* Barra de ação acima dos cards de cor (rework do Direcionamento): o botão que vivia no antigo bloco "Plano de distribuição do modelo".
           Só mexe no RASCUNHO (R22); o AlertDialog de confirmação (confirmarPreencher) segue abaixo. */}
-      {hydrated && regrasOk && (usaMotor || !!planoResp) && !travadoPelaConfirmacao && (
-        <div className="space-y-2">
-          {plano ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => (temNumero ? setConfirmarPreencher(true) : preencherAgora())}
-                  disabled={!(editavel && variantes.length > 0)}
-                  title={fontePlano === "regras" ? "Refaz o cálculo pelas regras da loja: preenche onde bate com a Grade Real" : "Reaplica a regra: preenche onde bate com a Grade Real"}>
-                  <Wand2 className="mr-1 h-4 w-4" />{fontePlano === "regras" ? "Recalcular pelas regras" : "Preencher com o plano"}
-                </Button>
+      {hydrated && regrasOk && (() => {
+        // Botão SEMPRE visível (o dono "não via"): desabilitado com o MOTIVO no title, em vez de sumir.
+        const rotuloRecalcular = fontePlano === "regras" || usaMotor ? "Recalcular pelas regras" : "Preencher com o plano";
+        const motivoDesabilitado = travadoPelaConfirmacao
+          ? "Direcionamento confirmado — desmarque para recalcular"
+          : !editavel
+            ? "Sem permissão para editar o Direcionamento"
+            : variantes.length === 0
+              ? "Nenhuma cor com Grade Real para preencher"
+              : !plano
+                ? `Sem plano — ${TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}`
+                : null;
+        return (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => (temNumero ? setConfirmarPreencher(true) : preencherAgora())}
+                disabled={motivoDesabilitado !== null}
+                title={motivoDesabilitado ?? (fontePlano === "regras" ? "Refaz o cálculo pelas regras da loja: preenche onde bate com a Grade Real" : "Reaplica a regra: preenche onde bate com a Grade Real")}>
+                <Wand2 className="mr-1 h-4 w-4" />{rotuloRecalcular}
+              </Button>
+              {plano ? (
                 <span className="text-xs text-muted-foreground">
                   {fontePlano === "regras" ? "calculado pelas regras de distribuição da loja" : "do Distribuir por loja do produto"}
                 </span>
-              </div>
-              {plano.sem_correspondencia.length > 0 && (
-                <p className="text-xs text-amber-700 dark:text-amber-400">
-                  Cor do plano sem variante neste modelo (ex.: cor planejada) — fica fora do preenchimento:{" "}
-                  {plano.sem_correspondencia.map((s) => `${[s.cor_nome, s.apelido_nome].filter(Boolean).join(" · ") || "—"} (${s.total})`).join(", ")}.
-                </p>
+              ) : (
+                <span className="text-sm text-muted-foreground">Sem plano — {TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}.</span>
               )}
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">Sem plano — {TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? "sem_distribuicao"]}.</p>
-          )}
-        </div>
-      )}
+            </div>
+            {plano && plano.sem_correspondencia.length > 0 && (
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                Cor do plano sem variante neste modelo (ex.: cor planejada) — fica fora do preenchimento:{" "}
+                {plano.sem_correspondencia.map((s) => `${[s.cor_nome, s.apelido_nome].filter(Boolean).join(" · ") || "—"} (${s.total})`).join(", ")}.
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {variantes.map((v) => {
         const diffs = diffPorTamanho(v.real, Object.values(v.linhas), tamanhos);
@@ -1071,15 +1085,15 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                     })}
                     <td className="border px-2 py-1 text-center font-semibold">{realTotal}</td>
                   </tr>
-                  {planejadoOk && (
-                    <tr className="bg-muted/10 text-muted-foreground" data-testid="dir-planejado-linha">
-                      <td className="border px-2 py-1 italic">
-                        <span className="inline-flex items-center gap-1">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{TEXTO_PLANEJADO}</InfoHover></span>
-                      </td>
-                      {tamanhos.map((t) => <td key={t} className="border px-2 py-1 text-center tabular-nums">{planejadoPorTam(t)}</td>)}
-                      <td className="border px-2 py-1 text-center tabular-nums">{planejadoTotal}</td>
-                    </tr>
-                  )}
+                  {/* Linha SEMPRE presente (referência só-leitura); sem planejado gravado => "—" + texto curto. */}
+                  <tr className="bg-muted/10 text-muted-foreground" data-testid="dir-planejado-linha">
+                    <td className="border px-2 py-1 italic">
+                      <span className="inline-flex items-center gap-1">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover></span>
+                      {!planejadoOk && <small className="block text-[10px] not-italic">{TEXTO_SEM_PLANEJADO.toLowerCase()}</small>}
+                    </td>
+                    {tamanhos.map((t) => <td key={t} className="border px-2 py-1 text-center tabular-nums">{planejadoOk ? planejadoPorTam(t) : "—"}</td>)}
+                    <td className="border px-2 py-1 text-center tabular-nums">{planejadoOk ? planejadoTotal : "—"}</td>
+                  </tr>
                   {lojasVisiveis.map((l) => {
                     const grades = v.linhas[l.id] ?? {};
                     const lojaTotal = tamanhos.reduce((s, t) => s + Number(grades[t] ?? 0), 0);
@@ -1145,12 +1159,10 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                       <span className="inline-flex items-center gap-1 text-muted-foreground">Grade Real<InfoHover ariaLabel="O que é a Grade Real">{TEXTO_GRADE_REAL}</InfoHover></span>
                       <span className="font-medium">{d.real}</span>
                     </div>
-                    {planejadoOk && (
-                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] leading-tight text-muted-foreground" data-testid="dir-planejado-linha-mobile">
-                        <span className="inline-flex items-center gap-1 italic">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{TEXTO_PLANEJADO}</InfoHover></span>
-                        <span className="tabular-nums">{planejadoPorTam(t)}</span>
-                      </div>
-                    )}
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px] leading-tight text-muted-foreground" data-testid="dir-planejado-linha-mobile">
+                      <span className="inline-flex items-center gap-1 italic">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover></span>
+                      <span className="tabular-nums">{planejadoOk ? planejadoPorTam(t) : "—"}</span>
+                    </div>
                     {lojasVisiveis.map((l) => {
                       const editavelLinha = l.ativo || paresHistoricos.has(`${l.id}:${v.variante_numero}`);
                       return (

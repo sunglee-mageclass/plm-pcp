@@ -18,10 +18,13 @@ describe("Direcionamento — linha 'Distribuir por loja (planejado)' por cor (re
     expect(bloco).not.toContain("fontePlano");
     expect(bloco).not.toContain("lojasEditaveisDe"); // soma as lojas VISÍVEIS, as mesmas linhas da tabela
   });
-  it("só aparece quando a cor tem planejado (variante em plano.variantes e total > 0)", () => {
+  it("a linha existe SEMPRE por cor; sem planejado mostra '—' e o texto 'sem planejamento gravado' (não some)", () => {
     expect(tela).toContain("(planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero)");
     expect(tela).toContain("const planejadoOk = !!planejadoVar && planejadoTotal > 0;"); // total das COLUNAS exibidas
-    expect(tela).toContain("{planejadoOk && (");
+    expect(tela).not.toContain("{planejadoOk && (");
+    expect(tela).toContain('TEXTO_SEM_PLANEJADO = "Sem planejamento gravado para esta cor."');
+    expect(tela).toContain('{planejadoOk ? planejadoPorTam(t) : "—"}');
+    expect(conta('{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover>')).toBe(2); // desktop + mobile
   });
   it("desktop E mobile têm a linha com o rótulo; não depende do travado (referência só-leitura)", () => {
     expect(conta("Distribuir por loja (planejado)")).toBeGreaterThanOrEqual(2);
@@ -53,6 +56,25 @@ describe("Direcionamento — linha 'Distribuir por loja (planejado)' por cor (re
     expect(tela).not.toContain("do Plan. Tecido › Distribuir por loja");
   });
   it("mobile: a linha planejado tem o InfoHover com TEXTO_PLANEJADO (como a Grade Real)", () => {
-    expect(conta("{TEXTO_PLANEJADO}</InfoHover>")).toBe(2);
+    expect(conta("{planejadoOk ? TEXTO_PLANEJADO : TEXTO_SEM_PLANEJADO}</InfoHover>")).toBe(2);
+  });
+  it("Imprimir Romaneio: 1º botão do actionButtons (fora do cabeçalho), só no computador; Romaneio segue montado", () => {
+    const ini = tela.indexOf("const actionButtons = (");
+    const fim = tela.indexOf("{!confirmado ? (", ini);
+    const barra = tela.slice(ini, fim);
+    expect(barra).toContain("onClick={() => printWithImages()}");
+    expect(barra).toContain("disabled={variantes.length === 0}");
+    expect(barra).toContain("hidden md:inline-flex");
+    expect(barra).toContain("Imprimir Romaneio");
+    expect(conta("onClick={() => printWithImages()}")).toBe(1); // não sobrou botão no cabeçalho
+    expect(conta("<RomaneioDirecionamento")).toBe(1);
+  });
+  it("Recalcular pelas regras: sempre renderizado, disabled condicional com o motivo no title (não some)", () => {
+    expect(tela).toContain("{hydrated && regrasOk && (() => {");
+    expect(tela).not.toContain("(usaMotor || !!planoResp) && !travadoPelaConfirmacao");
+    expect(tela).toContain("disabled={motivoDesabilitado !== null}");
+    expect(tela).toContain("Direcionamento confirmado — desmarque para recalcular");
+    expect(tela).toContain('fontePlano === "regras" || usaMotor ? "Recalcular pelas regras" : "Preencher com o plano"');
+    expect(tela).toContain("`Sem plano — ${TEXTO_MOTIVO_SEM_PLANO[planoMotivo ?? \"sem_distribuicao\"]}`".replace(/\\"/g, '"'));
   });
 });
