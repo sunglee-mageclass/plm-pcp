@@ -15,7 +15,17 @@ md5f() { if command -v md5 >/dev/null 2>&1; then md5 -q "$1"; else md5sum "$1" |
 
 [ "$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)" = "$BRANCH_ESPERADA" ] || { echo "PARE: checkout fora da branch $BRANCH_ESPERADA"; exit 1; }
 [ -z "$(git -C "$ROOT" status --porcelain -- supabase/migrations)" ] || { echo "PARE: supabase/migrations com alteração local"; exit 1; }
-[ "$(md5f "$MIG/20261223100000_dist_pa_pi.sql")" = "5a1f3900ad52451112af3d8566b1d6c2" ] || { echo "PARE: 20261223100000_dist_pa_pi.sql nao e a versao REGERADA (md5 esperado 5a1f3900...)"; exit 1; }
+# md5 aprovado de cada migration (portavel: bash 3.2 do macOS nao tem array associativo)
+while read -r m pin; do
+  [ "$(md5f "$MIG/$m.sql")" = "$pin" ] || { echo "PARE: $m.sql difere da versao aprovada (md5 esperado $pin)"; exit 1; }
+done <<'PINS'
+20261223100000_dist_pa_pi 5a1f3900ad52451112af3d8566b1d6c2
+20261224200000_cq_tecido_estoque_buckets 921e738a79afffa37ef00023f8039e11
+20261225100000_direcionamento_plano_comprado 8cca25b0b5f4da5de5f678b93f036848
+PINS
+# /tmp/dburl.txt e a convencao do projeto; avisa se estiver legivel por outros usuarios da maquina
+perm=$(stat -f '%Lp' /tmp/dburl.txt 2>/dev/null || stat -c '%a' /tmp/dburl.txt 2>/dev/null || echo "?")
+case "$perm" in 600|400) ;; *) echo "AVISO: /tmp/dburl.txt com permissao $perm (ideal 600: chmod 600 /tmp/dburl.txt)";; esac
 
 echo "== estado ANTES da ida =="
 psql "$DB" -X -q -f "$KIT/passo0-lote.sql" | grep -E "estado_|ANTES|DEPOIS|INESPERADO|^ *[0-9a-f]{8}" || true

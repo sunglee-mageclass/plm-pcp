@@ -9,6 +9,8 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(git -C "$KIT" rev-parse --show-toplevel)"
 ROLL="$ROOT/supabase/rollback"
 DB="$(cat /tmp/dburl.txt)"
+perm=$(stat -f '%Lp' /tmp/dburl.txt 2>/dev/null || stat -c '%a' /tmp/dburl.txt 2>/dev/null || echo "?")
+case "$perm" in 600|400) ;; *) echo "AVISO: /tmp/dburl.txt com permissao $perm (ideal 600)";; esac
 echo "ATENCAO: o SITE deve ter voltado ANTES (Version ID anterior no painel Cloudflare). O site novo lê as 3 colunas de CQ e o plano do comprado."
 read -r -p "Site ja voltado? Digite SIM para desfazer o banco: " ok
 [ "$ok" = "SIM" ] || { echo "cancelado"; exit 1; }

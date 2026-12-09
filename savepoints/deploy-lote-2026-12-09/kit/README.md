@@ -9,11 +9,12 @@ Prévia 5190 aprovada pelo dono em 09/dez.
   1. `20261223100000_dist_pa_pi` — **idempotente**. É o conserto do incidente do 54º (faltou no kit). Se o hotfix já foi aplicado, o Passo 0 mostra `DEPOIS` e a ida só repassa sem mudar nada.
   2. `20261224200000_cq_tecido_estoque_buckets` — DROP+CREATE de `_estoque_tecido_core` e `estoque_tecido()` (3 colunas novas de metros por CQ; nada existente muda — a pós-condição compara antes/depois em TODAS as lojas).
   3. `20261225100000_direcionamento_plano_comprado` — `_direcionamento_plano_modelo_core` passa a dar o plano também do produto comprado (revenda/importado).
-- **Fora do lote (já no ar):** reforma do Direcionamento `20261224100000..140000` (54º) e markup `20261222*` (51º) — o Passo 0 só confirma que estão lá.
+- **Fora do lote (já no ar):** reforma do Direcionamento `20261224100000..140000` (54º) e markup `20261222*` (51º) — o Passo 0 só confirma que estão lá. O bloco **G** do Passo 0 sonda **TODA** migration de `20261215` a `20261223` (39 migrations, 117 objetos) para provar que nada mais ficou de fora, como a `dist_pa_pi` no 54º (base provada: o 54º saiu do HEAD `76231228`, ancestral deste lote).
+- ⚠️ **Preço do conjunto (`20261219140000/150000/160000`) está ARQUIVADO por decisão do dono (03/dez) e NÃO entra no kit.** O bloco G vai mostrá-las como ausentes: é esperado. Mas o front (`ProdutoRelacionadoSetor`, coluna de conjunto no Exportar) já está no código do 54º — ver aviso no painel.
 
 ## Ordem (banco ANTES do site)
 1. Backup de produção (padrão da casa).
-2. `psql "$(cat /tmp/dburl.txt)" -f passo0-lote.sql` → conferir: A e B "esperado"; C/D/E sem `INESPERADO`; F sem transação longa. **Qualquer INESPERADO = PARE e avise.**
+2. `psql "$(cat /tmp/dburl.txt)" -f passo0-lote.sql` (**só leitura — pode rodar HOJE, antes da janela**) → conferir: A e B "esperado"; C/D/E sem `INESPERADO`; G só com as 3 do conjunto ausentes; F sem transação longa. **Qualquer INESPERADO ou ausência fora do esperado = PARE e avise.**
 3. `./ida-lote.sh` (horário calmo; pede SIM). 55P03/40P01 = nada mudou naquela migration → rode de novo.
 4. `./portao-site.sh` (build limpo + mede o Worker + `wrangler deploy --dry-run`; PARA se passar de 2900 KiB). Esperado ≈ **2505 KiB gzip** (limite do plano Free 3072; último deploy 2499).
 5. `npx wrangler deploy` (só o dono). Anotar o **Version ID** novo e o antigo (rollback = Version ID no painel Cloudflare).
