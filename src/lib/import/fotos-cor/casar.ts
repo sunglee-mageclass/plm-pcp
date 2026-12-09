@@ -63,7 +63,10 @@ export type IndiceSku = {
 };
 
 /** Monta o índice: 1 busca no mapa por comprimento distinto, por arquivo (não varre o catálogo). */
-export function indexarCatalogo(itens: ItemCatalogo[], tamanhosSku: Record<string, string> | null): IndiceSku {
+export function indexarCatalogo(
+  itens: ItemCatalogo[],
+  tamanhosSku: Record<string, string> | null,
+): IndiceSku {
   const ativos = new Map<string, ItemCatalogo[]>();
   const reprovados = new Map<string, ItemCatalogo[]>();
   for (const item of itens) {
@@ -119,7 +122,8 @@ function candidatos(n: string, mapa: Map<string, ItemCatalogo[]>, ix: IndiceSku)
     if (L > n.length) continue;
     const chave = n.slice(0, L);
     const itens = mapa.get(chave);
-    if (itens && fronteiraValida(n.slice(L), ix.tamanhos)) out.push({ chave, itens, resto: n.slice(L) });
+    if (itens && fronteiraValida(n.slice(L), ix.tamanhos))
+      out.push({ chave, itens, resto: n.slice(L) });
   }
   return out;
 }
