@@ -110,7 +110,8 @@ export type DriverRecorte = {
   nomeAba: Record<string, string>;
   /** Tela das prefs de colunas/níveis (`useUserPref("export", prefScreen, …)`). Produto = "integracao" (histórico, não mudar). */
   prefScreen: string;
-  /** Texto do aviso do bloco "Campos de variante" (o que o tipo chama de pai/variante). Sem ele, a tela usa o do produto (SKU). */
+  /** Legenda da etiqueta "só variante" das colunas de variante (o que o tipo chama de cabeçalho/variante); a tela a mostra só com coluna de variante
+   *  VISÍVEL. O produto não usa: tem a legenda das etiquetas SKU/Cor. */
   avisoVariante?: string;
   /** Como a tela chama o item do tipo (prévia, toast, "nenhum … neste recorte"). */
   item: { um: string; varios: string };

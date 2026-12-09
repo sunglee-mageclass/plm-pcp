@@ -1,12 +1,29 @@
 // Catálogo de campos da tela "Exportar dados" (CSV). Shape PRÓPRIO — não depende de `campos.ts` da Integração.
-// 47 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 16 de fluxo (serviços, kanban, CQ, datas, custos)
-// + 4 de serviço-linha (nome, fornecedor, valor, status: 1 linha por serviço quando marcados).
+// 55 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 'versao' + 'preco_conjunto' + 16 de fluxo
+// (serviços, kanban, CQ, datas, custos) + 'lancamento' (número da semana de lançamento) + 4 de serviço-linha (nome, fornecedor, valor, status:
+// 1 linha por serviço quando marcados) + 2 mestres de grade + tecido/shooting_status/shooting_data.
+// Contra o banco: o `v_catalogo` do `_exportar_produtos_core` tem esses mesmos campos MENOS os de `recurso` desligado (hoje 'preco_conjunto')
+// MAIS 'foto' (anti-drift em tests/unit/campos-export.test.ts).
 // A ORDEM do array é a ordem das colunas no arquivo: identidade, preços, cor/tamanho, taxonomia, resto.
 // `soVariante` = o valor só existe na linha da variante×tamanho (cor base, cor apelido, tamanho).
-// `grupo` (opcional) = seção nomeada na tela "2. Colunas"; é só apresentação (não muda ordem nem chaves). Sem `grupo`
-// (tecido/aviamento/insumo e os campos de variante) o campo cai no grupo único "Colunas".
+// `grupo` (opcional) = seção nomeada na tela "3. Colunas"; é só apresentação (não muda ordem nem chaves). Sem `grupo`
+// (aviamento/insumo e o "tamanho", que nunca aparece; o tecido tem os grupos Cadastro/OC/Estoque/CQ/Compras em campos-por-tipo.ts) o campo cai no grupo único "Colunas". Cor base/Cor apelido têm o grupo "Cor"
+// (a tela não tem mais o bloco à parte "Campos de variante"); o grupo aparece na posição do catálogo (depois de Preço), porque a ordem do array
+// é a ordem das colunas no arquivo.
+// `niveis` (opcional) = os níveis do arquivo em que a coluna TEM valor ("1" = SKU/pai, "2" = cor/variante, "3" = tamanho — a tela só oferece 1 e 2);
+// ausente = vale em todos. Coluna que não vale para o nível escolhido fica OCULTA (nunca apagada da preferência) — regras em @/lib/exportar/visibilidade.
+// `recurso` (opcional) = coluna que depende de um recurso ainda desligado (@/lib/exportar/recursos): oculta enquanto ele estiver desligado.
 
-export type CampoExport = { key: string; rotulo: string; soVariante: boolean; grupo?: string };
+import type { RecursoExport } from "@/lib/exportar/recursos";
+
+export type CampoExport = {
+  key: string;
+  rotulo: string;
+  soVariante: boolean;
+  grupo?: string;
+  niveis?: string[];
+  recurso?: RecursoExport;
+};
 
 export const CAMPOS_EXPORT: readonly CampoExport[] = [
   // identidade
@@ -21,11 +38,13 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "preco_custo", rotulo: "Preço de custo", soVariante: false, grupo: "Preço" },
   // Produto Relacionado: preço EFETIVO do conjunto (soma viva ou valor fixo), repetido em cada membro; vazio nos avulsos. Opcional (default desmarcada), só leitura.
   // O Export NÃO mascara preço de venda (gap D1 A aceito: o preço já é legível pela API); esta coluna segue a mesma regra.
-  { key: "preco_conjunto", rotulo: "Preço do conjunto", soVariante: false, grupo: "Preço" },
-  // cor / tamanho (bloco de variante da tela: sem grupo)
-  { key: "cor_base", rotulo: "Cor base", soVariante: true },
-  { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },
-  { key: "tamanho", rotulo: "Tamanho", soVariante: true },
+  // `recurso: "conjunto"` = a frente do conjunto está ARQUIVADA (o banco de produção não conhece esta chave): oculta até ligar o recurso.
+  { key: "preco_conjunto", rotulo: "Preço do conjunto", soVariante: false, grupo: "Preço", recurso: "conjunto" },
+  // cor / tamanho (grupo "Cor" na tela; "tamanho" não tem grupo porque nunca aparece)
+  // cor base/apelido só se preenchem na linha de cor (nível 2); 'tamanho' é do nível 3, que a tela não oferece ⇒ nunca visível.
+  { key: "cor_base", rotulo: "Cor base", soVariante: true, grupo: "Cor", niveis: ["2"] },
+  { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true, grupo: "Cor", niveis: ["2"] },
+  { key: "tamanho", rotulo: "Tamanho", soVariante: true, niveis: ["3"] },
   // taxonomia
   { key: "grupo", rotulo: "Grupo", soVariante: false, grupo: "Taxonomia" },
   { key: "categoria", rotulo: "Categoria", soVariante: false, grupo: "Taxonomia" },
@@ -53,13 +72,16 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "servico_status_geral", rotulo: "Status geral dos serviços", soVariante: false, grupo: "Serviços (resumo)" },
   { key: "servicos_total", rotulo: "Total serviços (R$)", soVariante: false, grupo: "Serviços (resumo)" },
   // serviço — detalhe (1 linha por serviço quando marcado)
-  { key: "servico_nome", rotulo: "Serviço", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
-  { key: "servico_fornecedor", rotulo: "Serviço — fornecedor", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
-  { key: "servico_valor", rotulo: "Serviço — valor (R$)", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
-  { key: "servico_status", rotulo: "Serviço — status", soVariante: false, grupo: "Serviços (1 linha por serviço)" },
+  // serviço é do produto: só preenche no nível 1 (SKU)
+  { key: "servico_nome", rotulo: "Serviço", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
+  { key: "servico_fornecedor", rotulo: "Serviço — fornecedor", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
+  { key: "servico_valor", rotulo: "Serviço — valor (R$)", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
+  { key: "servico_status", rotulo: "Serviço — status", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
   // fluxo — kanban
   { key: "status_kanban", rotulo: "Etapa (kanban)", soVariante: false, grupo: "Fluxo" },
   { key: "lancado", rotulo: "Lançado", soVariante: false, grupo: "Fluxo" },
+  // número da semana de lançamento (`modelos.semana`, só "1".."5"; vazio = nulo): escalar do produto, repetido nas linhas de cor (níveis 1 e 2)
+  { key: "lancamento", rotulo: "Lançamento", soVariante: false, grupo: "Fluxo" },
   { key: "status_cq", rotulo: "Status CQ", soVariante: false, grupo: "Fluxo" },
   { key: "direcionamento", rotulo: "Direcionamento", soVariante: false, grupo: "Fluxo" },
   // fluxo — datas
@@ -74,9 +96,9 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   // grade por tamanho — campos-MESTRE: não viram coluna; o servidor expande em `gplan__<tam>`/`greal__<tam>` (só produto)
   // Shooting POR COR (foto + data): `shooting_status` e `shooting_data` só PREENCHEM na linha de cor (o _core cuida disso; níveis 1/3 = null;
   // fonte = `controle_qualidade.shooting_variantes`), mas no SELETOR ficam no grupo "Shooting" (soVariante=false = aparece no grupo, não no
-  // bloco de variante). Não existe mais data de shooting escalar do produto.
-  { key: "shooting_status", rotulo: "Shooting", soVariante: false, grupo: "Shooting" },
-  { key: "shooting_data", rotulo: "Data de shooting", soVariante: false, grupo: "Shooting" },
+  // bloco de variante). Não existe mais data de shooting escalar do produto. Por isso `niveis: ["2"]` (nível 1 = null).
+  { key: "shooting_status", rotulo: "Shooting", soVariante: false, grupo: "Shooting", niveis: ["2"] },
+  { key: "shooting_data", rotulo: "Data de shooting", soVariante: false, grupo: "Shooting", niveis: ["2"] },
 
   { key: "grade_qtd_planejada", rotulo: "Quantidade planejada (por tamanho)", soVariante: false, grupo: "Grade" },
   { key: "grade_qtd_real", rotulo: "Quantidade real (por tamanho)", soVariante: false, grupo: "Grade" },

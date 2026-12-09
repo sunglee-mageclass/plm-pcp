@@ -196,24 +196,24 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     id: "para-que-serve",
     titulo: "Levar os produtos para fora",
     intro: [
-      p("Exportar dados tira os produtos da loja numa planilha (CSV ou Excel): você escolhe o recorte, marca as colunas, decide o nível de detalhe, confere numa prévia e baixa o arquivo. É o jeito de levar o catálogo para fora do sistema — conferir em outra ferramenta, enviar a alguém ou alimentar outro programa."),
+      p("Exportar dados tira os produtos da loja numa planilha (CSV ou Excel): você escolhe o tipo, o recorte, os níveis de detalhe e as colunas, confere numa prévia e baixa o arquivo. É o jeito de levar o catálogo para fora do sistema — conferir em outra ferramenta, enviar a alguém ou alimentar outro programa."),
       p("É um item com permissão própria (“exportar dados”): só o super admin concede, e ela começa vazia. Quem não tem a permissão não vê o item."),
     ],
   },
   {
     id: "como-usar",
-    titulo: "Como escolher colunas e níveis e baixar",
+    titulo: "Como escolher níveis e colunas e baixar",
     intro: [
-      p("Três decisões em sequência — o recorte, as colunas e o nível —, uma prévia para conferir e o Baixar. Enquanto você não escolhe uma coleção, nada é consultado e o Baixar fica desabilitado."),
+      p("Três decisões em sequência — o recorte, os níveis e as colunas —, uma prévia para conferir e o Baixar. Enquanto você não escolhe uma coleção, nada é consultado e o Baixar fica desabilitado."),
     ],
     campos: [
       { campo: "montar", rotulo: "Montar e baixar o arquivo", ajuda: [
         { tipo: "passos", itens: [
-          "Clique em “Configurar” (a prévia fica no topo da tela; tipo, recorte, colunas e níveis moram nessa janela). Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
-          "Em “2. Colunas”, marque os campos que viram colunas do arquivo. Campos de variante (cor, tamanho) só têm valor nas linhas de cor/tamanho — ficam vazios na linha do SKU.",
-          "Em “3. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), ou “Até cor” (pai + 1 linha por cor). O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) nas linhas de cor.",
-          "Confira a prévia (as primeiras linhas do menor nível marcado).",
-          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível. O arquivo baixado é completo, sem limite.",
+          "Clique em “Configurar” (a prévia fica no topo da tela; a janela traz, nesta ordem, Tipo, 1. Recorte, 2. Níveis e 3. Colunas). Em “Tipo”, escolha o que exportar (Produto, Tecido, Aviamento ou Insumo) — a lista de colunas muda conforme o tipo. Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
+          "Em “2. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou os dois. O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) — por variante nas linhas de cor e, na aba SKU, o total por tamanho.",
+          "Em “3. Colunas”, marque os campos que viram colunas do arquivo. A lista mostra só as colunas que valem para os níveis marcados; as que não valem ficam ocultas (não apagadas).",
+          "Confira a prévia (as primeiras linhas do menor nível marcado, só com as colunas que valem para ele).",
+          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível, cada aba só com as colunas que valem para o nível dela (se as colunas marcadas só valem em um dos níveis, sai um CSV só com ele — a prévia avisa). O arquivo baixado é completo, sem limite.",
         ] },
       ] },
     ],
@@ -228,28 +228,42 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     ],
   },
   {
-    id: "colunas",
-    titulo: "2. Colunas",
-    intro: [p("Quais campos viram colunas do arquivo, na ordem do catálogo.")],
+    id: "niveis",
+    titulo: "2. Níveis",
+    intro: [p("O nível de detalhe das linhas: até onde o produto é “aberto” no arquivo. Escolha os níveis antes das colunas — a lista de colunas se ajusta a eles.")],
     campos: [
-      { campo: "colunas", rotulo: "Colunas do produto", ajuda: [p("Marque os campos que quer na planilha. Campos de variante (cor, tamanho) só têm valor nas linhas de cor e de tamanho — ficam vazios na linha do SKU.")] },
+      { campo: "niveis", rotulo: "SKU · Até cor", ajuda: [
+        p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas: por cor nas linhas de cor e, no SKU, o total por tamanho)."),
+        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base, Cor apelido, Shooting e Data de shooting; a aba Até cor sem as colunas de Serviço por linha. Se as colunas marcadas só têm valor em um dos níveis (ex.: só Cor base), a outra aba é pulada e o arquivo sai como CSV só com o nível que tem colunas — a prévia avisa."),
+      ] },
     ],
   },
   {
-    id: "niveis",
-    titulo: "3. Níveis",
-    intro: [p("O nível de detalhe das linhas: até onde o produto é “aberto” no arquivo.")],
+    id: "colunas",
+    titulo: "3. Colunas",
+    intro: [p("Quais campos viram colunas do arquivo, na ordem do catálogo.")],
     campos: [
-      { campo: "niveis", rotulo: "SKU · Até cor", ajuda: [
-        p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas nessas linhas)."),
-        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível."),
+      { campo: "colunas", rotulo: "Colunas do produto", ajuda: [
+        p("Marque os campos que quer na planilha. A lista mostra só as colunas que valem para os níveis marcados (com os dois níveis, a lista traz as colunas dos dois). Cor base, Cor apelido, Shooting e Data de shooting só têm valor nas linhas de cor; as colunas de Serviço (1 linha por serviço) só na linha do SKU."),
+        p("Coluna que não vale para o nível escolhido fica oculta, nunca apagada: a sua marcação fica guardada e volta quando você marca o outro nível. Uma dica abaixo dos níveis lista o que só aparece no outro nível."),
+        p("Cada coluna traz uma etiqueta — “só SKU”, “só Cor” ou “SKU · Cor” — dizendo onde ela tem valor. “Lançamento” é o número da semana de lançamento do produto (de 1 a 5, só o número) e se repete em todas as linhas do produto, no SKU e em cada cor."),
+      ] },
+      { campo: "colunas_tecido", rotulo: "Colunas do tecido (OC, estoque, CQ e compras)", quando: "tipo Tecido", ajuda: [
+        p("No tipo Tecido, além dos campos do cadastro, há 12 colunas de movimentação, em 4 grupos: OC (Pedido, Recebido, A receber), Estoque (físico, previsto e reservado), CQ (OK, pendente e alerta) e Compras (Nº de OCs, Cancelado e Última entrega). Os números são em metros (kg é convertido pelo rendimento do artigo) e saem pelas mesmas contas da tela de Estoque. Uma coluna só é calculada quando está marcada."),
+        p("Valem nos dois níveis: no nível do artigo (o pai) a coluna mostra o TOTAL do artigo; no nível por variante, cada cor mostra o seu valor — e a linha do pai continua trazendo o total do artigo. Por isso, ao somar a coluna no Excel, some só as linhas de variante (ou use o nível do artigo), senão o total entra em dobro. No arquivo Excel (.xlsx, com 2 níveis marcados) as colunas numéricas (metros, estoque, Nº de OCs) saem como número, então o Excel soma direto (o separador decimal segue a configuração regional); no CSV (1 nível) quem decide o tipo é o Excel ao abrir — para somar, use 2 níveis ou importe o CSV como dados. A soma das variantes pode diferir do total do artigo em alguns centésimos de metro, por arredondamento. “Nº de OCs” (OCs distintas) e “Última entrega” (a data mais recente) não são somas: no pai são a contagem e a data do artigo inteiro."),
+        { tipo: "passos", itens: [
+          "Recebido = o que entrou de OC recebida, já descontada a separação de rolo — é o mesmo “Recebido” da tela de Estoque. A receber = o pedido dos itens ainda em OC encomendada; numa OC já recebida a diferença entre pedido e recebido NÃO vira “a receber”.",
+          "Só o rolo DERIVADO de separação (o que tem origem: foi separado de outra OC, uma transferência interna — inclusive o já cancelado) fica fora de Pedido, Cancelado, Nº de OCs e Última entrega. O rolo AVULSO (estoque inicial lançado direto, sem origem) conta como compra normal.",
+          "Pedido inclui a quantidade pedida da reposição de troca, então “Pedido − Recebido − A receber” pode não dar zero: pode dar positivo (recebimentos parciais, trocas ainda não recebidas) ou negativo (recebido acima do pedido, rolo etc.). Cancelado também inclui o tecido substituído numa troca (o original da troca vira cancelado); por isso Pedido + Cancelado conta o original e a reposição, e é tudo o que foi pedido nas OCs de compra.",
+          "Estoque previsto pode ser negativo (reserva maior que o físico), como no Estoque. 0 é valor real: sem movimento a coluna mostra 0; “Última entrega” vazia = nenhuma OC recebida. Tecido em kg sem rendimento cadastrado mostra 0 m.",
+        ] },
       ] },
     ],
   },
   {
     id: "previa-baixar",
     titulo: "Prévia e Baixar",
-    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado). O botão Baixar gera o arquivo completo, sem limite.")],
+    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite. No arquivo Excel (.xlsx, 2 níveis) os valores numéricos (preços, metros, quantidades) saem como número, para somar direto, e os códigos (NCM, REF, SKU) saem como texto, sem perder zeros à esquerda. No CSV (1 nível) é o Excel que decide o tipo ao abrir (um NCM com zeros à esquerda pode virar número, e o decimal pode ser mal lido no Excel em português): para somar ou preservar os zeros, use 2 níveis ou importe o CSV como texto/dados. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
   },
 ];
 

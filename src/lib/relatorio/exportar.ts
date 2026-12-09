@@ -4,9 +4,8 @@
 // DECISÕES (spec §8):
 //  - Valores de medida saem CRUS (número) no CSV/XLSX: planilha precisa de número, não de "R$ 1.234,50". A unidade vai no RÓTULO da
 //    coluna ("Custo previsto (total) (R$)"). % já vem em pontos (12,3 = 12,3%), como no motor. Célula sem valor (null) sai VAZIA.
-//  - Não usa `baixarExport`/`montarMatriz` do Exportar dados: eles convertem tudo em TEXTO (`String(v)`) e prefixam `'` em
-//    qualquer célula que comece com "-" — um desvio de custo negativo viraria texto "'-12.5". Aqui número é número e só RÓTULOS
-//    (texto livre do produto) passam pelo escape de fórmula.
+//  - Não usa `baixarExport`/`montarMatriz` do Exportar dados (que também gravam número como número e só escapam TEXTO): esta lib tem
+//    formato próprio (abas Resumo/Detalhe, linha de total, rótulos de medida) e o escape só nos RÓTULOS (texto livre do produto).
 //  - SEM subtotais (ou 1 eixo): 1 aba/arquivo "Relatório" = só as FOLHAS (caminho completo em cada linha, uma coluna por eixo)
 //    + 1 linha "Total geral" no fim quando o motor mandou o total. CSV.
 //  - COM subtotais (2+ eixos): XLSX com 2 abas — "Resumo" (subtotais por nível + Total geral, em árvore indentada) e "Detalhe"

@@ -39,7 +39,7 @@ describe("drivers tecido/aviamento/insumo", () => {
       expect(d.avisoVariante).toMatch(/vazios no cabeçalho/);
       expect(d.avisoVariante).not.toMatch(/SKU/);
     }
-    expect(driverProduto.avisoVariante).toBeUndefined(); // o produto segue com o texto de sempre
+    expect(driverProduto.avisoVariante).toBeUndefined(); // o produto não usa: tem a legenda das etiquetas "só SKU / só Cor / SKU · Cor"
   });
   it("persistencia: cada tipo tem a PROPRIA tela de pref (distinta do produto 'integracao' e entre si)", () => {
     const telas = [driverProduto, driverTecido, driverAviamento, driverInsumo].map((d) => d.prefScreen);

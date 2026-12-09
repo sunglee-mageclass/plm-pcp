@@ -1,19 +1,28 @@
-// Exportar dados — escolhe o TIPO (produto/tecido/aviamento/insumo), o recorte do tipo, as colunas e os níveis, mostra uma PRÉVIA
+// Exportar dados — escolhe o TIPO (produto/tecido/aviamento/insumo), o recorte do tipo, os níveis e as colunas, mostra uma PRÉVIA
 // (20 itens) e baixa o arquivo (CSV com 1 nível; Excel com 2+ níveis, 1 aba por nível).
 //
-// - Layout (ajuste pós-prévia 26/nov): a PRÉVIA fica no topo; tipo + recorte + colunas + níveis moram num Dialog "Configurar" (botão ao lado
+// - Layout (ajuste pós-prévia 26/nov): a PRÉVIA fica no topo; tipo + recorte + níveis + colunas moram num Dialog "Configurar" (botão ao lado
 //   da prévia). Os seletores já gravam em prefs/estado que disparam o refetch — fechar o Dialog não precisa "aplicar" nada. Os AVISOS
-//   (serviço sem nível SKU, grade sem nível Cor, mistura resumo×serviço) ficam FORA do Dialog, junto da tabela. Baixar/Salvar também.
-// - Esta tela só tem o que é COMUM a todo tipo: seletor de TIPO, colunas (catálogo do tipo), níveis, prévia do menor nível e Baixar.
+//   (mistura resumo×serviço, agrupado) ficam FORA do Dialog, junto da tabela. Baixar/Salvar também.
+// - CONFIGURAR GUIADO (dez/2026): NÍVEIS vêm ANTES das colunas, e a lista de colunas mostra só as que VALEM para os níveis marcados
+//   (`camposVisiveis`; com 2 níveis = a união). Coluna que não vale fica OCULTA — nunca apagada: a pref `colunas` guarda a marcação e toda ação
+//   da tela (marcar, desmarcar, tudo, grupo) passa por `mesclarMarcacao`. O que vai para a RPC/prévia/arquivo (`colunasSel`) = marcadas ∩ visíveis.
+//   Cada coluna leva uma ETIQUETA de onde preenche (`etiquetaDaColuna`) e a dica sob os níveis lista o que só aparece no outro nível.
+// - Esta tela só tem o que é COMUM a todo tipo: seletor de TIPO, níveis, colunas (catálogo do tipo), prévia do menor nível e Baixar.
 //   O RECORTE (filtros) e a RPC de cada tipo moram no driver (`./drivers/<tipo>.tsx`, contrato em `./drivers/tipos.ts`).
 // - Tipo/colunas/níveis persistem POR USUÁRIO (`useUserPref("export", …)`). Todo valor é string[]: tipo = array de 1 elemento
 //   (vazio = "produto"), níveis = ["1","2"] (NUNCA number[]). O produto mantém as prefs de sempre (`export`/`integracao`).
-// - Ao LER do pref: colunas passam pelas chaves válidas do tipo (chave que saiu do catálogo é ignorada).
-// - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA); o limite da RPC conta ITENS do tipo.
-// - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`).
+// - Ao LER do pref: colunas passam pelas chaves VISÍVEIS do tipo e dos níveis marcados (chave que saiu do catálogo, ou que está oculta, é ignorada — mas segue guardada).
+// - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA) e SÓ as colunas que valem para esse nível
+//   (`colunasDoNivel`); o limite da RPC conta ITENS do tipo. Com 2 níveis, a RPC recebe a UNIÃO das colunas e o ARQUIVO leva, em cada aba, só as do nível dela.
+// - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`); o toast "Arquivo gerado" só
+//   aparece se o arquivo foi mesmo gerado.
+// - Se o servidor recusa uma coluna (`exportar_campo_invalido`), a prévia explica (texto com o rótulo) e oferece "Desmarcar essa coluna" — a ÚNICA ação
+//   que tira uma chave da marcação (a visibilidade nunca apaga).
 // - Produto Relacionado (conjunto): o driver `produto` tem o toggle "Separados / Agrupados" (pref `export/<prefScreen>/agrupar`: ["1"] = agrupado,
-//   [] = separado, default separado). Agrupado = o SERVIDOR colapsa o nível SKU em 1 linha por conjunto e pagina por conjunto (prévia e Baixar
-//   veem o mesmo recorte); a linha de conjunto não tem `_modelo_id`, então não é editável na Visão Geral. Níveis de cor/tamanho não agrupam.
+//   [] = separado, default separado) — SÓ com o recurso `RECURSOS.conjunto` ligado (a frente está ARQUIVADA: sem ele o toggle não existe e a tela nunca
+//   manda `_agrupar`, mas a pref guardada não é apagada). Agrupado = o SERVIDOR colapsa o nível SKU em 1 linha por conjunto e pagina por conjunto
+//   (prévia e Baixar veem o mesmo recorte); a linha de conjunto não tem `_modelo_id`, então não é editável na Visão Geral. Níveis de cor/tamanho não agrupam.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download, Save, SlidersHorizontal } from "lucide-react";
@@ -23,17 +32,20 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useAuth } from "@/hooks/useAuth";
 import { podeEditarPrecoAtacado, podeEditarPrecoVarejo } from "@/lib/preco-permissao";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { chaveExportarCampoInvalido, ehExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
-import { ordenarColunas } from "./ordenar-colunas";
+import { camposVisiveis, colunasDoNivel, dicaOutroNivel, mesclarMarcacao, niveisSemColuna } from "@/lib/exportar/visibilidade";
+import { mesclarOrdem, ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
-import { misturaResumoEServico, niveisComSkuPai, servicoPrecisaNivel1 } from "./servico-nivel";
+import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_COR, ETIQUETA_SO_SKU, etiquetaDaColuna, type EtiquetaColuna } from "./etiqueta-coluna";
+import { misturaResumoEServico } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { aplicarEdicaoSuja } from "@/lib/exportar/sujas";
 import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
@@ -57,9 +69,6 @@ const DRIVERS: Partial<Record<TipoExport, DriverRecorte>> = {
   aviamento: driverAviamento,
   insumo: driverInsumo,
 };
-
-/** Aviso do bloco "Campos de variante" quando o driver não define o próprio (o do produto de sempre). */
-const AVISO_VARIANTE_PADRAO = "Campos de variante: só têm valor nas linhas de cor e de tamanho (ficam vazios no SKU).";
 
 /** `exportar` = como sempre (só leitura + Baixar). `visao-geral` = a MESMA tela sem Baixar, com edição inline (tipo produto) + Salvar. */
 export type ModoExportarDados = "exportar" | "visao-geral";
@@ -110,6 +119,15 @@ export function ExportarDados({ modo = "exportar" }: { modo?: ModoExportarDados 
   );
 }
 
+/** Etiqueta de onde a coluna tem valor ("só SKU" / "só Cor" / "SKU · Cor" / "só variante"): StatusBadge em minúsculas (é texto de apoio, não status). */
+function EtiquetaBadge({ etiqueta, id, testId }: { etiqueta: EtiquetaColuna; id?: string; testId?: string }) {
+  return (
+    <StatusBadge tone={etiqueta.tom} className="normal-case tracking-normal" id={id} data-testid={testId}>
+      {etiqueta.texto}
+    </StatusBadge>
+  );
+}
+
 /** Botão que alterna "marcar/desmarcar" um conjunto de colunas: todas marcadas → oferece desmarcar; senão, marcar. */
 function ControleMarcar({
   keys, selecionadas, onMarcar, rotuloMarcar, rotuloDesmarcar, variant,
@@ -150,7 +168,8 @@ function ExportarCorpo({
 
   const [colunasPref, setColunasPref] = useUserPref("export", prefScreen, "colunas", []);
   const [niveisPref, setNiveisPref] = useUserPref("export", prefScreen, "niveis", []);
-  // Ordem escolhida pelo usuário (prévia + arquivo): o arrastar do cabeçalho da prévia grava aqui (`setOrdemPref`) e `ordenarColunas` lê daqui.
+  // Ordem escolhida pelo usuário (prévia + arquivo): o arrastar do cabeçalho da prévia grava aqui (por `mesclarOrdem`, que preserva a posição das
+  // colunas OCULTAS — a prévia só enxerga as visíveis) e `ordenarColunas` lê daqui.
   const [ordemPref, setOrdemPref] = useUserPref("export", prefScreen, "ordem", []);
   // Largura por coluna ("<chave>:<px>") e colunas congeladas (chaves) da prévia — por usuário.
   const [larguraPref, setLarguraPref] = useUserPref("export", prefScreen, "largura", []);
@@ -191,24 +210,31 @@ function ExportarCorpo({
     });
   }, []);
 
-  const camposComuns = useMemo(() => catalogo.filter((c) => !c.soVariante), [catalogo]);
-  const gruposComuns = useMemo(() => agruparPorGrupo(camposComuns), [camposComuns]);
-  const camposVariante = useMemo(() => catalogo.filter((c) => c.soVariante), [catalogo]);
   const rotulos = useMemo(() => rotulosDoTipo(tipo), [tipo]);
+  const catalogoKeys = useMemo(() => catalogo.map((c) => c.key), [catalogo]);
+  const niveisDoDriver = useMemo(() => niveisDriver.map((n) => n.valor), [niveisDriver]);
 
-  // Colunas: só as chaves do catálogo do tipo, na ordem do usuário (pref `ordem`); sem posição = ordem do catálogo.
-  // Vira `_campos` → a RPC preserva a ordem → `baixarExport` usa `dados.colunas`: vale na prévia e no arquivo.
-  const colunasSel = useMemo(
-    () => ordenarColunas(colunasPref, ordemPref, catalogo.map((c) => c.key)),
-    [catalogo, colunasPref, ordemPref],
-  );
   // Níveis: só os do tipo, ordenados. Na Visão Geral é ESCOLHA ÚNICA: no máx. 1 (o menor marcado; default SKU "1"
   // se nada salvo) — a tabela mostra um nível por vez, então pref com 2 níveis (legado) cai para o primeiro.
   const niveisSel = useMemo(() => {
-    const marcados = niveisDriver.map((n) => n.valor).filter((v) => niveisPref.includes(v));
+    const marcados = niveisDoDriver.filter((v) => niveisPref.includes(v));
     if (modo !== "visao-geral") return marcados;
-    return marcados.length > 0 ? [marcados[0]] : (niveisDriver[0] ? [niveisDriver[0].valor] : []);
-  }, [niveisDriver, niveisPref, modo]);
+    return marcados.length > 0 ? [marcados[0]] : (niveisDoDriver[0] ? [niveisDoDriver[0]] : []);
+  }, [niveisDoDriver, niveisPref, modo]);
+
+  // Colunas VISÍVEIS = as que valem para os níveis marcados (com 2 níveis, a união) e não dependem de um recurso desligado. Coluna fora disso fica
+  // OCULTA, nunca apagada: a pref `colunas` segue guardando a marcação (trocar de nível e voltar a reapresenta).
+  const visiveis = useMemo(() => camposVisiveis(catalogo, niveisSel, niveisDoDriver), [catalogo, niveisSel, niveisDoDriver]);
+  const visiveisKeys = useMemo(() => visiveis.map((c) => c.key), [visiveis]);
+  const gruposVisiveis = useMemo(() => agruparPorGrupo(visiveis), [visiveis]);
+
+  // Colunas que vão à RPC/prévia/arquivo: marcadas ∩ VISÍVEIS, na ordem do usuário (pref `ordem`); sem posição = ordem do catálogo.
+  // Vira `_campos` → a RPC preserva a ordem → `baixarExport` usa `dados.colunas`: vale na prévia e no arquivo. Pref antiga com coluna oculta
+  // (ex. "Preço do conjunto" com o recurso desligado) nunca chega ao servidor, que recusaria o pedido inteiro.
+  const colunasSel = useMemo(
+    () => ordenarColunas(colunasPref, ordemPref, visiveisKeys),
+    [colunasPref, ordemPref, visiveisKeys],
+  );
 
   const pronto = recorte.escolhido && colunasSel.length > 0 && niveisSel.length > 0;
 
@@ -226,7 +252,8 @@ function ExportarCorpo({
   const previaQ = useQuery({
     queryKey: ["exportar-previa", tenantId, ...recorte.chave, colunasSel.join(","), niveisSel.join(","), paginaAtiva, agrupar],
     enabled: !!tenantId && pronto && recorte.pronta,
-    retry: 1,
+    // 1 nova tentativa — menos para a recusa de coluna (`exportar_campo_invalido`): é determinística (repetir só atrasaria 1 s a explicação).
+    retry: (tentativas, erro) => tentativas < 1 && !ehExportarCampoInvalido(erro),
     placeholderData: (anterior) => anterior,
     queryFn: () => recorte.chamarRpc(colunasSel, niveisSel, LIMITE_PREVIA, offsetDaPagina(paginaAtiva, LIMITE_PREVIA), agrupar),
   });
@@ -235,32 +262,29 @@ function ExportarCorpo({
   const baixar = useMutation({
     mutationFn: async () => {
       const dados = await recorte.chamarRpc(colunasSel, niveisSel, null, 0, agrupar);
-      baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
+      const gerou = baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
         rotulos,
         nomeAba: driver.nomeAba,
         keysValidas: keysValidasDoTipo(tipo),
+        catalogo, // cada aba leva só as colunas que valem para o nível dela
       });
-      return dados.total;
+      return { total: dados.total, gerou };
     },
-    onSuccess: (total) => {
-      toast.success(`Arquivo gerado com ${total} ${total === 1 ? driver.item.um : driver.item.varios}.`);
+    onSuccess: ({ total, gerou }) => {
+      // "Arquivo gerado" só se o arquivo existe: nível marcado que não veio na resposta (ou sem coluna que valha) não gera nada.
+      if (gerou) toast.success(`Arquivo gerado com ${total} ${total === 1 ? driver.item.um : driver.item.varios}.`);
+      else toast.warning("Nenhum nível com dados para exportar.");
     },
     onError: (e) => toast.error(mensagemErro(e, "Não foi possível exportar.")),
   });
 
-  const alternarColuna = (key: string, marcar: boolean) => {
-    const set = new Set(colunasSel);
-    if (marcar) set.add(key);
-    else set.delete(key);
-    setColunasPref(catalogo.filter((c) => set.has(c.key)).map((c) => c.key));
-  };
-  // Marcar/desmarcar um conjunto de colunas (tudo, um grupo ou o bloco de variante). Grava pelo MESMO setter que `alternarColuna`
-  // (`setColunasPref`), na ordem do catálogo; as demais marcações ficam como estão.
-  const marcarKeys = (keys: string[], marcar: boolean) => {
-    const set = new Set(aplicarMarcacao(colunasSel, keys, marcar));
-    setColunasPref(catalogo.filter((c) => set.has(c.key)).map((c) => c.key));
-  };
-  const todasKeys = catalogo.map((c) => c.key);
+  // TODA ação de marcar na tela grava por aqui: nova pref = (pref atual SEM as chaves visíveis) ∪ (visíveis marcadas). Só o que está visível muda;
+  // a marcação OCULTA (outro nível, recurso desligado) e a chave fora do catálogo ficam como estão. Nenhum efeito reescreve a pref ao trocar de nível.
+  const gravarMarcadasVisiveis = (marcadasVisiveis: string[]) =>
+    setColunasPref(mesclarMarcacao(colunasPref, visiveisKeys, marcadasVisiveis, catalogoKeys));
+  const alternarColuna = (key: string, marcar: boolean) => gravarMarcadasVisiveis(aplicarMarcacao(colunasSel, [key], marcar));
+  // Marcar/desmarcar um conjunto de colunas (tudo ou um grupo) — só as visíveis (as `keys` já vêm da lista visível).
+  const marcarKeys = (keys: string[], marcar: boolean) => gravarMarcadasVisiveis(aplicarMarcacao(colunasSel, keys, marcar));
   const alternarNivel = (valor: string, marcar: boolean) => {
     // Visão Geral: ESCOLHA ÚNICA (a tabela mostra um nível por vez; marcar vários não mostra "as duas versões").
     // Exportar dados: MULTI (um nível = CSV; vários = Excel com uma aba por nível).
@@ -271,16 +295,34 @@ function ExportarCorpo({
     const set = new Set(niveisSel);
     if (marcar) set.add(valor);
     else set.delete(valor);
-    setNiveisPref(niveisDriver.map((n) => n.valor).filter((v) => set.has(v)));
+    setNiveisPref(niveisDoDriver.filter((v) => set.has(v)));
   };
 
-  // Serviço é do produto (só preenche no nível 1 "SKU"): marcou serviço sem o nível 1 → colunas vazias na prévia → avisa + atalho.
-  const avisoServicoNivel1 = servicoPrecisaNivel1(colunasSel, niveisSel);
+  // Mistura de colunas-resumo (por produto) com colunas por serviço (1 linha cada). `colunasSel` já é só o VISÍVEL: a coluna por serviço só existe no
+  // nível SKU, então o aviso não dispara quando ela está oculta. (O antigo aviso "serviço sem o nível SKU" + atalho "Mostrar SKU" saiu: a coluna de
+  // serviço oculta no nível Cor nem chega à RPC, e a dica sob os níveis já diz que ela aparece no outro nível.)
   const avisoMisturaServico = misturaResumoEServico(colunasSel);
-  const mostrarSkuPai = () => setNiveisPref(niveisComSkuPai(niveisSel, niveisDriver.map((n) => n.valor)));
 
-  // Grade é por cor×tamanho (só preenche no nível 2 "Cor"): marcou grade sem o nível Cor → avisa + atalho.
-  // Grade + nível Cor marcado, mas a prévia mostra o SKU (menor nível): a grade só preenche nas linhas de cor → atalho "só o nível Cor".
+  // Aviso da prévia: com 2+ níveis marcados e algum sem NENHUMA coluna que valha (ex. só "Cor base" com SKU + Até cor), o arquivo pula a aba vazia — e com
+  // uma aba só sai CSV. Só avisa; o arquivo não muda (decisão do dono: aba sem coluna é pulada).
+  const rotuloDoNivel = (n: string) => niveisDriver.find((x) => x.valor === n)?.rotulo ?? n;
+  const niveisVazios = niveisSel.length > 1 ? niveisSemColuna(colunasSel, niveisSel, catalogo) : [];
+  const niveisComColuna = niveisSel.filter((n) => !niveisVazios.includes(n));
+  const avisoNivelSemColuna = niveisVazios.length > 0 && niveisComColuna.length > 0
+    ? `As colunas marcadas só têm valor em ${niveisComColuna.map((n) => `“${rotuloDoNivel(n)}”`).join(" e ")}; o arquivo terá só ${niveisComColuna.length === 1 ? "essa aba" : "essas abas"}.`
+    : null;
+
+  // Dica sob os níveis: o que só aparece no OUTRO nível (vazia com todos os níveis marcados).
+  const dicaNivel = dicaOutroNivel(catalogo, niveisSel, niveisDoDriver);
+  // Legenda das etiquetas: produto = onde preenche (SKU/Cor); outros tipos = o aviso de variante do driver, só se há coluna de variante visível.
+  const legendaVariante = tipo !== "produto" && visiveis.some((c) => c.soVariante) ? driver.avisoVariante : undefined;
+
+  // Coluna que o servidor recusou na prévia (site novo × banco velho, coluna que sumiu): o botão "Desmarcar essa coluna" tira SÓ essa chave da marcação
+  // (a única ação que remove marcação; não mexe em ordem/níveis/outras). Só aparece se a chave está mesmo marcada.
+  const chaveRecusada = previaQ.isError ? chaveExportarCampoInvalido(previaQ.error) : null;
+  const desmarcarRecusada = chaveRecusada && colunasPref.includes(chaveRecusada)
+    ? () => setColunasPref(colunasPref.filter((k) => k !== chaveRecusada))
+    : null;
 
   const baixarDesabilitado = !pronto || baixar.isPending;
   const menorNivel = niveisSel[0];
@@ -289,7 +331,9 @@ function ExportarCorpo({
   // Ordem da prévia = `colunasSel` (já com a `ordem` do usuário), restrita ao que a RPC trouxe: reordenar reflete na hora,
   // sem esperar o refetch (senão `placeholderData` mostraria a ordem antiga por um instante e a coluna "voltaria").
   // + as colunas DINÂMICAS de grade (`gplan__/greal__<tam>`) que o servidor devolveu: elas não estão em `colunasSel` (lá só há os mestres).
-  const colunasPrevia = previa ? colunasDaPrevia(colunasSel, previa.colunas) : [];
+  // Só as colunas que valem para o nível que a prévia mostra (o menor marcado): com 2 níveis a RPC traz a UNIÃO (o arquivo precisa dela), mas a prévia
+  // das linhas do SKU não exibe "Cor base" (coluna toda vazia). A grade dinâmica passa (vale nos níveis 1 e 2).
+  const colunasPrevia = previa && menorNivel ? colunasDoNivel(colunasDaPrevia(colunasSel, previa.colunas), menorNivel, catalogo) : [];
   const nomeMenorNivel = niveisDriver.find((n) => n.valor === menorNivel)?.rotulo ?? "";
   const nPaginas = previa ? totalPaginas(previa.total, LIMITE_PREVIA) : 0;
   // Fatia da página atual: itens a partir do offset, no máximo LIMITE_PREVIA.
@@ -404,7 +448,7 @@ function ExportarCorpo({
 
   return (
     <div className="grid gap-4">
-      {/* Barra: Configurar (abre o Dialog com tipo/recorte/colunas/níveis) + resumo + Baixar (exportar) / Salvar (visão geral). Fora do Dialog. */}
+      {/* Barra: Configurar (abre o Dialog com tipo/recorte/níveis/colunas) + resumo + Baixar (exportar) / Salvar (visão geral). Fora do Dialog. */}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" onClick={() => setConfigAberto(true)}>
           <SlidersHorizontal className="mr-2 h-4 w-4" />
@@ -456,6 +500,11 @@ function ExportarCorpo({
         ) : previaQ.isError ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-destructive">{mensagemErro(previaQ.error, modo === "exportar" ? "Não foi possível carregar a prévia." : "Não foi possível carregar os dados.")}</span>
+            {desmarcarRecusada && (
+              <Button type="button" size="sm" variant="outline" onClick={desmarcarRecusada}>
+                Desmarcar essa coluna
+              </Button>
+            )}
             <Button type="button" size="sm" variant="outline" onClick={() => void previaQ.refetch()} disabled={previaQ.isFetching}>
               {previaQ.isFetching ? "Tentando…" : "Tentar de novo"}
             </Button>
@@ -482,16 +531,15 @@ function ExportarCorpo({
                 </Button>
               </div>
             )}
-            {avisoServicoNivel1 && (
-              <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status">
-                <span className="text-muted-foreground">As colunas de Serviço só aparecem no nível “SKU”.</span>
-                <Button type="button" size="sm" variant="outline" onClick={mostrarSkuPai}>Mostrar SKU</Button>
-              </div>
-            )}
             {agrupar && (
               <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status" data-testid="aviso-agrupado">
                 Agrupados: no nível “SKU”, os produtos de um mesmo conjunto saem numa linha só (“Conjunto: A + B”, REF do primeiro, preço do conjunto; o resto fica vazio)
                 {modo === "visao-geral" ? " e essa linha não é editável" : ""}. {niveisSel.includes("1") ? "" : "O nível “SKU” não está marcado, então nada é agrupado. "}As linhas de cor não agrupam.
+              </p>
+            )}
+            {avisoNivelSemColuna && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status" data-testid="aviso-nivel-sem-coluna">
+                {avisoNivelSemColuna}
               </p>
             )}
             {avisoMisturaServico && (
@@ -503,7 +551,9 @@ function ExportarCorpo({
               colunas={colunasPrevia}
               linhas={linhasPrevia}
               rotulos={rotulos}
-              setOrdem={setOrdemPref}
+              // Base = a ordem EFETIVA de tudo o que tem lugar guardado: as marcadas (visíveis ou ocultas, na ordem do usuário/do catálogo) E as chaves que só
+              // estão na pref `ordem` (coluna DESMARCADA que a pessoa pode remarcar depois e que volta ao lugar que tinha). `nova` só traz as visíveis.
+              setOrdem={(nova) => setOrdemPref(mesclarOrdem(ordenarColunas([...new Set([...colunasPref, ...ordemPref])], ordemPref, catalogoKeys), nova))}
               largura={larguraPref}
               setLargura={setLarguraPref}
               congeladas={congeladasPref}
@@ -520,13 +570,13 @@ function ExportarCorpo({
         )}
       </section>
 
-      {/* Dialog "Configurar": TODOS os seletores (tipo, recorte, colunas, níveis). Estado/prefs já disparam o refetch da prévia ao mudar. */}
+      {/* Dialog "Configurar": TODOS os seletores (tipo, recorte, níveis, colunas). Estado/prefs já disparam o refetch da prévia ao mudar. */}
       <Dialog open={configAberto} onOpenChange={setConfigAberto}>
         <DialogContent fixedFooter className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>Configurar</DialogTitle>
             <DialogDescription>
-              {modo === "exportar" ? "Tipo, recorte, colunas e níveis." : "Recorte, colunas e níveis."} A tabela atualiza sozinha; feche para vê-la inteira.
+              {modo === "exportar" ? "Tipo, recorte, níveis e colunas." : "Recorte, nível e colunas."} A tabela atualiza sozinha; feche para vê-la inteira.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="grid content-start gap-6 pr-1">
@@ -543,83 +593,10 @@ function ExportarCorpo({
         {recorte.filtros}
       </section>
 
-      {/* 2. Colunas */}
+      {/* 2. Níveis — vêm ANTES das colunas: a lista de colunas se ajusta aos níveis marcados.
+          Exportar: multi (CSV/Excel por nível). Visão Geral: ESCOLHA ÚNICA (a tabela mostra um nível por vez). */}
       <section className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">2. Colunas</h2>
-          <ControleMarcar
-            keys={todasKeys}
-            selecionadas={colunasSel}
-            onMarcar={marcarKeys}
-            rotuloMarcar="Marcar tudo"
-            rotuloDesmarcar="Desmarcar tudo"
-            variant="outline"
-          />
-        </div>
-        {gruposComuns.map((g) => (
-          <div key={g.grupo} className="grid gap-2">
-            {/* Só o produto tem seções nomeadas; os outros tipos caem num grupo único "Colunas" (sem subtítulo = grid como antes). */}
-            {gruposComuns.length > 1 && (
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.grupo}</h3>
-                <ControleMarcar
-                  keys={g.campos.map((c) => c.key)}
-                  selecionadas={colunasSel}
-                  onMarcar={marcarKeys}
-                  rotuloMarcar="Marcar grupo"
-                  rotuloDesmarcar="Desmarcar grupo"
-                  variant="ghost"
-                />
-              </div>
-            )}
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {g.campos.map((c) => (
-                <div key={c.key} className="flex items-center gap-2">
-                  <Checkbox
-                    id={`exportar-col-${c.key}`}
-                    checked={colunasSel.includes(c.key)}
-                    onCheckedChange={(v) => alternarColuna(c.key, v === true)}
-                  />
-                  <label htmlFor={`exportar-col-${c.key}`} className="text-sm">{c.rotulo}</label>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-        {camposVariante.length > 0 && (
-        <div className="grid gap-2 rounded-md border p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              {driver.avisoVariante ?? AVISO_VARIANTE_PADRAO}
-            </p>
-            <ControleMarcar
-              keys={camposVariante.map((c) => c.key)}
-              selecionadas={colunasSel}
-              onMarcar={marcarKeys}
-              rotuloMarcar="Marcar grupo"
-              rotuloDesmarcar="Desmarcar grupo"
-              variant="ghost"
-            />
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {camposVariante.map((c) => (
-              <div key={c.key} className="flex items-center gap-2">
-                <Checkbox
-                  id={`exportar-col-${c.key}`}
-                  checked={colunasSel.includes(c.key)}
-                  onCheckedChange={(v) => alternarColuna(c.key, v === true)}
-                />
-                <label htmlFor={`exportar-col-${c.key}`} className="text-sm">{c.rotulo}</label>
-              </div>
-            ))}
-          </div>
-        </div>
-        )}
-      </section>
-
-      {/* 3. Níveis — Exportar: multi (CSV/Excel por nível). Visão Geral: ESCOLHA ÚNICA (a tabela mostra um nível por vez). */}
-      <section className="grid gap-3">
-        <h2 className="text-sm font-medium">{modo === "visao-geral" ? "Nível" : "3. Níveis"}</h2>
+        <h2 className="text-sm font-medium">{modo === "visao-geral" ? "2. Nível" : "2. Níveis"}</h2>
         <div className="grid gap-2" role={modo === "visao-geral" ? "radiogroup" : undefined}>
           {niveisDriver.map((n) => (
             <div key={n.valor} className="flex items-center gap-2">
@@ -647,9 +624,85 @@ function ExportarCorpo({
         </div>
         {modo === "exportar" && (
           <p className="text-xs text-muted-foreground">
-            Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível.
+            Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível — a não ser que as colunas marcadas só valham em um deles: aí sai um CSV só com ele.
           </p>
         )}
+        {dicaNivel.length > 0 && (
+          <p className="text-xs text-muted-foreground" data-testid="dica-outro-nivel">
+            Com o outro nível também aparecem: {dicaNivel.join(", ")}.
+          </p>
+        )}
+      </section>
+
+      {/* 3. Colunas — só as VISÍVEIS para os níveis marcados (as ocultas ficam guardadas na pref). Marcar tudo/grupo/Desmarcar operam só nelas. */}
+      <section className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">3. Colunas</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-muted-foreground" data-testid="contador-colunas">
+              {colunasSel.length} de {visiveis.length} colunas marcadas
+            </span>
+            <ControleMarcar
+              keys={visiveisKeys}
+              selecionadas={colunasSel}
+              onMarcar={marcarKeys}
+              rotuloMarcar="Marcar tudo"
+              rotuloDesmarcar="Desmarcar tudo"
+              variant="outline"
+            />
+          </div>
+        </div>
+        {tipo === "produto" ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>Etiqueta = onde a coluna tem valor:</span>
+            <EtiquetaBadge etiqueta={ETIQUETA_SO_SKU} /> <span>só na linha do produto</span>
+            <EtiquetaBadge etiqueta={ETIQUETA_SO_COR} /> <span>só nas linhas de cor</span>
+            <EtiquetaBadge etiqueta={ETIQUETA_SKU_E_COR} /> <span>nos dois</span>
+          </div>
+        ) : legendaVariante ? (
+          <p className="text-xs text-muted-foreground">{legendaVariante}</p>
+        ) : null}
+        {gruposVisiveis.map((g) => (
+          <div key={g.grupo} className="grid gap-2">
+            {/* Produto e Tecido têm seções nomeadas (`grupo` no catálogo); aviamento e insumo caem num grupo único "Colunas" (sem subtítulo = grid como antes). */}
+            {gruposVisiveis.length > 1 && (
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.grupo}</h3>
+                <ControleMarcar
+                  keys={g.campos.map((c) => c.key)}
+                  selecionadas={colunasSel}
+                  onMarcar={marcarKeys}
+                  rotuloMarcar="Marcar grupo"
+                  rotuloDesmarcar="Desmarcar grupo"
+                  variant="ghost"
+                />
+              </div>
+            )}
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {g.campos.map((c) => {
+                const etiqueta = etiquetaDaColuna(c, tipo);
+                const idEtiqueta = `exportar-etiqueta-${c.key}`;
+                return (
+                  // Checkbox ao lado de um bloco (rótulo + etiqueta): se não couber, quebra a ETIQUETA para baixo do rótulo — nunca separa o rótulo do checkbox.
+                  // A etiqueta é lida junto do checkbox (aria-describedby) para quem navega por Tab ouvir "só Cor".
+                  <div key={c.key} className="flex min-w-0 items-start gap-2">
+                    <Checkbox
+                      id={`exportar-col-${c.key}`}
+                      className="mt-0.5"
+                      checked={colunasSel.includes(c.key)}
+                      onCheckedChange={(v) => alternarColuna(c.key, v === true)}
+                      aria-describedby={etiqueta ? idEtiqueta : undefined}
+                    />
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <label htmlFor={`exportar-col-${c.key}`} className="text-sm">{c.rotulo}</label>
+                      {etiqueta && <EtiquetaBadge etiqueta={etiqueta} id={idEtiqueta} testId={`etiqueta-${c.key}`} />}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </section>
           </DialogBody>
           <DialogFooter>

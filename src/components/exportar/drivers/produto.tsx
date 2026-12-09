@@ -14,6 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
+import { RECURSOS } from "@/lib/exportar/recursos";
 import { buscarOpcoesColecao } from "@/lib/opcoes-colecao";
 import { nomeBaseArquivo, type DriverRecorte, type NivelExport, type RecorteAtivo, type RespostaExport } from "./tipos";
 
@@ -166,7 +167,9 @@ function useRecorteProduto(): RecorteAtivo {
     avisoDependenciaErro: subsQ.isError ? "Carregue as subcoleções para ver a prévia." : null,
     chamarRpc: (campos, niveis, limite, offset, agrupar) => chamarExportar(colecaoRpc, subcolecao, campos, niveis, limite, offset, agrupar),
     suportaOffset: true,
-    suportaAgrupar: true,
+    // Produto Relacionado (Separados/Agrupados): a frente do conjunto está ARQUIVADA (o banco de produção não conhece `_agrupar`) — sem o recurso o
+    // toggle não aparece e a tela nunca manda `_agrupar`, mesmo com a pref antiga `["1"]` (que continua guardada, não é apagada).
+    suportaAgrupar: RECURSOS.conjunto,
     nomeBaseArquivo: () => nomeBaseArquivo("produto", { colecao: colecaoRpc, subcolecao }),
   };
 }

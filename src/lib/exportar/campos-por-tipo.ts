@@ -1,8 +1,12 @@
 // Catalogos de colunas da tela "Exportar dados" POR TIPO (tecido/aviamento/insumo). Shape igual ao do produto.
-// A ORDEM do array = a ordem das colunas no arquivo. `soVariante` = valor so na linha da variante (nivel 2).
-// O produto fica em @/lib/integracao/campos-export (intocado); aqui ficam os 3 tipos novos + um resolvedor por tipo.
-// As chaves TEM de ser as do `v_catalogo` do `_core` de cada tipo (migration 20261212100000); anti-drift em
-// tests/unit/exportar-campos-por-tipo.test.ts (chave fora do catalogo SQL = RPC rejeita com exportar_campo_invalido).
+// A ORDEM do array = a ordem das colunas no arquivo. `soVariante` = valor so na linha da variante (nivel 2): a regra de visibilidade
+// por nivel (@/lib/exportar/visibilidade) le `niveis`, entao todo campo `soVariante` ganha `niveis: ["2"]` aqui, na definicao (`comNiveis`);
+// os de cabecalho nao declaram `niveis` (valem nos 2 niveis).
+// O produto fica em @/lib/integracao/campos-export (é lá que ele ganhou `niveis`, `recurso` e a coluna "Lançamento"); aqui ficam os 3 tipos novos
+// + um resolvedor por tipo.
+// As chaves TEM de ser as do `v_catalogo` do `_core` de cada tipo (migration 20261212100000; o do TECIDO foi ampliado na 20261226110000, 12 colunas
+// de OC/estoque/CQ/compras); anti-drift em tests/unit/exportar-campos-por-tipo.test.ts, que le a migration MAIS NOVA de cada `_core`
+// (chave fora do catalogo SQL = RPC rejeita com exportar_campo_invalido).
 import {
   CAMPOS_EXPORT, type CampoExport,
 } from "@/lib/integracao/campos-export";
@@ -10,28 +14,54 @@ import {
 export type { CampoExport };
 export type TipoExport = "produto" | "tecido" | "aviamento" | "insumo";
 
-// TECIDO ('categorias'/'subcategoria_tecido' = agregadas por ' | ' no SQL).
-export const CAMPOS_TECIDO: readonly CampoExport[] = [
-  { key: "nome", rotulo: "Nome", soVariante: false },
-  { key: "unidade", rotulo: "Unidade", soVariante: false },
-  { key: "composicao", rotulo: "Composição", soVariante: false },
-  { key: "rendimento", rotulo: "Rendimento", soVariante: false },
-  { key: "ncm", rotulo: "NCM", soVariante: false },
-  { key: "preco", rotulo: "Preço", soVariante: false },
-  { key: "preco_por_metro", rotulo: "Preço por metro", soVariante: false },
-  { key: "largura", rotulo: "Largura estimada", soVariante: false },
-  { key: "fornecedor", rotulo: "Fornecedor", soVariante: false },
-  { key: "mes", rotulo: "Mês", soVariante: false },
-  { key: "ano", rotulo: "Ano", soVariante: false },
-  { key: "categorias", rotulo: "Categoria(s)", soVariante: false },
-  { key: "subcategoria_tecido", rotulo: "Subcategoria de tecido", soVariante: false },
-  { key: "cor_base", rotulo: "Cor base", soVariante: true },
-  { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },
-  { key: "codigo_variante", rotulo: "Código da variante", soVariante: true },
-];
+/** Deriva `niveis` do `soVariante`: campo de variante vale so no nivel 2; os demais ficam como estao (sem `niveis` = todos os niveis). */
+const comNiveis = (campos: readonly CampoExport[]): readonly CampoExport[] =>
+  campos.map((c) => (c.soVariante ? { ...c, niveis: ["2"] } : c));
+
+// TECIDO ('categorias'/'subcategoria_tecido' = agregadas por ' | ' no SQL). As 16 primeiras são de CADASTRO (grupo "Cadastro"; as 3 de cor/código
+// são só de variante). As 12 últimas são de OC/estoque/CQ/compras, em METROS (migration 20261226110000): valem nos DOIS níveis — nível 1 = total do
+// ARTIGO; nível 2 = da VARIANTE, e a linha-pai do nível 2 também é o total do artigo — por isso NENHUMA é `soVariante` (e nenhuma leva `niveis`).
+// Valor devolvido pelo servidor: metros = número com até 2 casas (0 é valor REAL, não vazio; `est_previsto_m` pode ser NEGATIVO: reserva > físico),
+// `oc_qtd` inteiro, `oc_ultima_entrega` "DD/MM/AAAA" ou null. Os grupos aparecem como seções no seletor ("3. Colunas").
+export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
+  { key: "nome", rotulo: "Nome", soVariante: false, grupo: "Cadastro" },
+  { key: "unidade", rotulo: "Unidade", soVariante: false, grupo: "Cadastro" },
+  { key: "composicao", rotulo: "Composição", soVariante: false, grupo: "Cadastro" },
+  { key: "rendimento", rotulo: "Rendimento", soVariante: false, grupo: "Cadastro" },
+  { key: "ncm", rotulo: "NCM", soVariante: false, grupo: "Cadastro" },
+  { key: "preco", rotulo: "Preço", soVariante: false, grupo: "Cadastro" },
+  { key: "preco_por_metro", rotulo: "Preço por metro", soVariante: false, grupo: "Cadastro" },
+  { key: "largura", rotulo: "Largura estimada", soVariante: false, grupo: "Cadastro" },
+  { key: "fornecedor", rotulo: "Fornecedor", soVariante: false, grupo: "Cadastro" },
+  { key: "mes", rotulo: "Mês", soVariante: false, grupo: "Cadastro" },
+  { key: "ano", rotulo: "Ano", soVariante: false, grupo: "Cadastro" },
+  { key: "categorias", rotulo: "Categoria(s)", soVariante: false, grupo: "Cadastro" },
+  { key: "subcategoria_tecido", rotulo: "Subcategoria de tecido", soVariante: false, grupo: "Cadastro" },
+  { key: "cor_base", rotulo: "Cor base", soVariante: true, grupo: "Cadastro" },
+  { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true, grupo: "Cadastro" },
+  { key: "codigo_variante", rotulo: "Código da variante", soVariante: true, grupo: "Cadastro" },
+  // OC (metros). Rolo DERIVADO de separação (transferência interna) fica de fora do Pedido; rolo AVULSO conta como compra (ver Compras)
+  { key: "oc_pedido_m", rotulo: "Pedido (m)", soVariante: false, grupo: "OC" },
+  { key: "oc_recebido_m", rotulo: "Recebido (m)", soVariante: false, grupo: "OC" },
+  { key: "oc_a_receber_m", rotulo: "A receber (m)", soVariante: false, grupo: "OC" },
+  // Estoque (metros; do _estoque_tecido_core)
+  { key: "est_fisico_m", rotulo: "Estoque físico (m)", soVariante: false, grupo: "Estoque" },
+  { key: "est_previsto_m", rotulo: "Estoque previsto (m)", soVariante: false, grupo: "Estoque" },
+  { key: "est_reservado_m", rotulo: "Reservado (m)", soVariante: false, grupo: "Estoque" },
+  // CQ (metros; os 3 buckets do _estoque_tecido_core)
+  { key: "cq_ok_m", rotulo: "CQ OK (m)", soVariante: false, grupo: "CQ" },
+  { key: "cq_pendente_m", rotulo: "CQ pendente (m)", soVariante: false, grupo: "CQ" },
+  { key: "cq_alerta_m", rotulo: "CQ alerta (m)", soVariante: false, grupo: "CQ" },
+  // Compras: só o rolo DERIVADO de separação (o que o core de estoque desconta da origem) fica de fora de Nº de OCs, Cancelado e Última entrega
+  // (e do Pedido, acima) — é transferência interna, não compra. O rolo AVULSO (estoque inicial lançado direto, sem baixa de separação) conta como compra,
+  // coerente com o Recebido (migration 20261226110000, ruling R3).
+  { key: "oc_qtd", rotulo: "Nº de OCs", soVariante: false, grupo: "Compras" },
+  { key: "oc_cancelado_m", rotulo: "Cancelado (m)", soVariante: false, grupo: "Compras" },
+  { key: "oc_ultima_entrega", rotulo: "Última entrega", soVariante: false, grupo: "Compras" },
+]);
 
 // AVIAMENTO ('nome' vem de aviamentos.codigo_nome no SQL; cor_base_cab/cor_apelido_cab = cabeçalho).
-export const CAMPOS_AVIAMENTO: readonly CampoExport[] = [
+export const CAMPOS_AVIAMENTO: readonly CampoExport[] = comNiveis([
   { key: "nome", rotulo: "Nome", soVariante: false },
   { key: "codigo", rotulo: "Código", soVariante: false },
   { key: "ncm", rotulo: "NCM", soVariante: false },
@@ -47,10 +77,10 @@ export const CAMPOS_AVIAMENTO: readonly CampoExport[] = [
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },
   { key: "codigo_variante", rotulo: "Código da variante", soVariante: true },
   { key: "preco_variante", rotulo: "Preço da variante", soVariante: true },
-];
+]);
 
 // INSUMO (variante = cor × tamanho, SEM apelido).
-export const CAMPOS_INSUMO: readonly CampoExport[] = [
+export const CAMPOS_INSUMO: readonly CampoExport[] = comNiveis([
   { key: "nome", rotulo: "Nome", soVariante: false },
   { key: "unidade", rotulo: "Unidade", soVariante: false },
   { key: "tipo_insumo", rotulo: "Tipo de insumo", soVariante: false },
@@ -61,7 +91,7 @@ export const CAMPOS_INSUMO: readonly CampoExport[] = [
   { key: "cor", rotulo: "Cor", soVariante: true },
   { key: "tamanho", rotulo: "Tamanho", soVariante: true },
   { key: "preco_variante", rotulo: "Preço da variante", soVariante: true },
-];
+]);
 
 const POR_TIPO: Record<Exclude<TipoExport, "produto">, readonly CampoExport[]> = {
   tecido: CAMPOS_TECIDO, aviamento: CAMPOS_AVIAMENTO, insumo: CAMPOS_INSUMO,
@@ -78,6 +108,21 @@ export function keysValidasDoTipo(tipo: TipoExport): Set<string> {
 }
 export function rotulosDoTipo(tipo: TipoExport): Map<string, string> {
   return new Map(catalogoDoTipo(tipo).map((c) => [c.key, c.rotulo]));
+}
+/** Tipos na ORDEM em que `rotuloEmQualquerCatalogo` procura (fixa, para o resultado ser determinístico quando a mesma chave existe em mais de um tipo). */
+const ORDEM_DE_BUSCA: readonly TipoExport[] = ["produto", "tecido", "aviamento", "insumo"];
+
+/**
+ * Rótulo de uma chave de coluna em QUALQUER catálogo (produto, tecido, aviamento, insumo — nessa ordem; o 1º que tiver a chave vence), ou `null` se
+ * nenhum a conhece. Serve à mensagem de erro do servidor (`exportar_campo_invalido: <chave>`), que não sabe de que tipo veio. Procura também as
+ * colunas de recurso desligado (ex. `preco_conjunto`): o catálogo as guarda, só a tela as esconde.
+ */
+export function rotuloEmQualquerCatalogo(key: string): string | null {
+  for (const tipo of ORDEM_DE_BUSCA) {
+    const campo = catalogoDoTipo(tipo).find((c) => c.key === key);
+    if (campo) return campo.rotulo;
+  }
+  return null;
 }
 export function ordenarCamposDoTipo(tipo: TipoExport, keys: string[]): string[] {
   const pos = new Map(catalogoDoTipo(tipo).map((c, i) => [c.key, i]));
