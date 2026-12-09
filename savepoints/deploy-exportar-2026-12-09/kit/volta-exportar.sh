@@ -7,10 +7,11 @@
 set -euo pipefail
 . "$(dirname "$0")/lib-kit.sh"
 db_init
+carrega_md5s   # M1_ANTES/DEPOIS e M2_ANTES/DEPOIS lidos das migrations + cada inverso tem de fechar com a sua ida (senão PARA)
 echo "ATENCAO: o SITE deve ter voltado ANTES (painel Cloudflare > o Worker > Deployments > Version ID do 55º: $VERSAO_55)."
 echo "         Site novo + banco antigo = a tela de Exportar dá 'coluna não disponível'. Site antigo + banco novo = inofensivo."
 
-SAIDA="$("$KIT/passo0.sh" 2>&1)" || { printf '%s\n' "$SAIDA" | tail -n 40; die "o Passo 0 não está limpo (veja acima): não desfaço no escuro. Avise."; }
+SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { printf '%s\n' "$SAIDA" | tail -n 40; die "o Passo 0 não está limpo (veja acima): não desfaço no escuro. Avise."; }
 grep -E '^(OK git|     md5|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 EP="$(resultado "$SAIDA" produto_core)"; ET="$(resultado "$SAIDA" tecido_core)"
 if [ "$EP" = "ANTES" ] && [ "$ET" = "ANTES" ]; then
@@ -22,12 +23,12 @@ read -r -p "Site já voltado? Digite SIM para desfazer o banco ($( [ "$ET" = "DE
 
 mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
 LOG="$BKP_RAIZ/volta-$(date +%Y%m%d-%H%M%S).log"
-[ "$ET" = "DEPOIS" ] && aplica_sql "$ROLL/${M2}_down.sql" "${M2}_down" "$LOG"
-[ "$EP" = "DEPOIS" ] && aplica_sql "$ROLL/${M1}_down.sql" "${M1}_down" "$LOG"
+if [ "$ET" = "DEPOIS" ]; then aplica_sql "$ROLL/${M2}_down.sql" "${M2}_down" "$LOG"; fi
+if [ "$EP" = "DEPOIS" ]; then aplica_sql "$ROLL/${M1}_down.sql" "${M1}_down" "$LOG"; fi
 
 echo
 echo "== estado depois da volta (as 2 funções têm de estar ANTES) =="
-SAIDA2="$("$KIT/passo0.sh" 2>&1)" || { printf '%s\n' "$SAIDA2" | tail -n 40; die "o Passo 0 pós-volta não está limpo. Avise."; }
+SAIDA2="$("$KIT/passo0.sh" --volta 2>&1)" || { printf '%s\n' "$SAIDA2" | tail -n 40; die "o Passo 0 pós-volta não está limpo. Avise."; }
 grep -E '^(RESULTADO|VEREDITO)' <<<"$SAIDA2" || true
 [ "$(resultado "$SAIDA2" produto_core)" = "ANTES" ] || die "produto_core não voltou ao ANTES (md5 esperado ${M1_ANTES})"
 [ "$(resultado "$SAIDA2" tecido_core)" = "ANTES" ] || die "tecido_core não voltou ao ANTES (md5 esperado ${M2_ANTES})"

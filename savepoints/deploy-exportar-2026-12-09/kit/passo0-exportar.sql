@@ -312,6 +312,7 @@ WITH sonda(migration, tipo, nome, coluna) AS (VALUES
   FROM sonda
 ), a AS (
   SELECT migration, count(*) AS objetos, count(*) FILTER (WHERE NOT ok) AS ausentes,
+         count(*) FILTER (WHERE NOT ok AND NOT (tipo = 'tb' AND nome LIKE '\_bkp\_%')) AS ausentes_duros,
          string_agg(CASE WHEN NOT ok THEN tipo || ':' || nome || coalesce('.' || nullif(coluna, ''), '') END, ', ') AS quais
     FROM r GROUP BY migration
 ), mig(migration, grupo, prova) AS (VALUES
@@ -373,6 +374,7 @@ SELECT m.migration,
     WHEN m.grupo = 'NO_AR' AND m.prova = 'objetos' THEN
       CASE WHEN a.objetos IS NULL THEN 'INESPERADO (sem sonda)'
            WHEN a.ausentes = 0 THEN 'OK (' || a.objetos || '/' || a.objetos || ' objetos)'
+           WHEN a.ausentes_duros = 0 THEN 'AVISO (tabela _bkp_ ausente: a faxina pode tê-la apagado; confira o nome antes de se preocupar)'
            ELSE 'INESPERADO (faltam ' || a.ausentes || ' de ' || a.objetos || ': ' || a.quais || ')' END
     WHEN m.grupo = 'NO_AR' AND m.prova LIKE 'bloco%' THEN 'ver ' || m.prova
     WHEN m.grupo = 'NO_AR' THEN 'sem sonda: ' || m.prova

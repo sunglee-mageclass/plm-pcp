@@ -29,7 +29,11 @@ db_init() {
   [ -n "$DB" ] || die "$DBURL_FILE está vazio"
   local perm
   perm=$(stat -f '%Lp' "$DBURL_FILE" 2>/dev/null || stat -c '%a' "$DBURL_FILE" 2>/dev/null || echo "?")
-  case "$perm" in 600|400) ;; *) echo "AVISO: $DBURL_FILE com permissão $perm (ideal 600: chmod 600 $DBURL_FILE)";; esac
+  case "$perm" in
+    600|400) ;;
+    *) echo "!!!!!!!! AVISO: $DBURL_FILE está com permissão $perm — a URL tem a SENHA do banco e outros usuários desta máquina podem lê-la."
+       echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE   e, no fim do deploy:  rm -f $DBURL_FILE" ;;
+  esac
   export PGCONNECT_TIMEOUT=15   # sem rede o psql não pendura
 }
 
@@ -40,6 +44,7 @@ db_init() {
 # imprime "<antes> <depois>" da migration (arquivo em $1)
 md5s_da_migration() {
   local f="$1" g a d ha hd pd
+  [ -f "$f" ] || die "$f ausente (este checkout não tem a migration)"
   g="$(grep -m1 -E "v NOT IN \('[0-9a-f]{32}', '[0-9a-f]{32}'\)" "$f")" || die "$f: não achei a guarda md5 (v NOT IN ('antes', 'depois')) — formato inesperado"
   a="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\1/")"
   d="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\2/")"
@@ -137,4 +142,28 @@ aplica_sql() {
     fi
     exit 1
   fi
+}
+
+# Backup do texto das funções MAIS RECENTE (por mtime, não por nome) com menos de 6h; imprime o caminho (vazio se não houver)
+backup_recente() {
+  local f best=""
+  [ -d "$BKP_RAIZ" ] || return 0
+  while IFS= read -r f; do
+    if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
+  done < <(find "$BKP_RAIZ" -name funcoes-antes.sql -mmin -360 2>/dev/null)
+  [ -z "$best" ] || echo "$best"
+}
+
+# Confere o backup ($1): 2 funções e, para cada função AINDA PENDENTE (estado ANTES), o cabeçalho "md5=" é EXATAMENTE o md5 ANTES esperado
+# ($2 = estado do produto, $3 = estado do tecido; M1_ANTES/M2_ANTES já carregados). Função já DEPOIS não exige ANTES no backup (o ANTES verdadeiro é o 1º backup + o inverso).
+valida_backup() {
+  local bk="$1" ep="$2" et="$3"
+  [ "$(grep -c '^CREATE OR REPLACE FUNCTION' "$bk" || true)" -eq 2 ] || { echo "backup $bk incompleto (esperava 2 funções)" >&2; return 1; }
+  if [ "$ep" = "ANTES" ]; then
+    grep -q -E "^-- (public\.)?_exportar_produtos_core\(.*\) md5=${M1_ANTES} em " "$bk" || { echo "backup $bk: o md5 de _exportar_produtos_core NÃO é o ANTES esperado ($M1_ANTES)" >&2; return 1; }
+  fi
+  if [ "$et" = "ANTES" ]; then
+    grep -q -E "^-- (public\.)?_exportar_tecidos_core\(.*\) md5=${M2_ANTES} em " "$bk" || { echo "backup $bk: o md5 de _exportar_tecidos_core NÃO é o ANTES esperado ($M2_ANTES)" >&2; return 1; }
+  fi
+  return 0
 }

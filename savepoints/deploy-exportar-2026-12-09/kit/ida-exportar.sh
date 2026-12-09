@@ -24,23 +24,27 @@ if [ "$EP" = "DEPOIS" ] && [ "$ET" = "DEPOIS" ]; then
   echo
   echo "As 2 migrations JÁ estão aplicadas (DEPOIS): nada a aplicar (rodar a ida de novo é seguro — idempotente)."
 else
-  # backup do texto das 2 funções: reusa um recente (< 6h); senão faz agora (só funções). Nunca sobrescreve.
-  BK="$(find "$BKP_RAIZ" -name funcoes-antes.sql -mmin -360 2>/dev/null | sort | tail -n 1)"
-  if [ -z "$BK" ]; then
-    echo; echo "Sem backup recente: fazendo o das 2 funções agora."
-    "$KIT/backup-antes.sh" --so-funcoes
-    BK="$(find "$BKP_RAIZ" -name funcoes-antes.sql -mmin -360 2>/dev/null | sort | tail -n 1)"
+  # backup do texto das 2 funções: usa o MAIS RECENTE (< 6h, por mtime) se o md5 ANTES de cada função pendente bater; senão faz agora (só funções).
+  # Nunca sobrescreve: cada backup é uma pasta nova com data/hora.
+  BK="$(backup_recente)"
+  if [ -n "$BK" ] && ! valida_backup "$BK" "$EP" "$ET"; then
+    die "o backup mais recente não vale (acima). Rode ./backup-antes.sh --so-funcoes (e, se o estado do banco já mudou desde o backup, avise)."
   fi
-  [ -n "$BK" ] || die "sem backup do texto das funções — não aplico sem ele"
-  [ "$(grep -c '^CREATE OR REPLACE FUNCTION' "$BK" || true)" -eq 2 ] || die "backup $BK incompleto (esperava 2 funções)"
-  echo; echo "Backup conferido: $BK"
+  if [ -z "$BK" ]; then
+    echo; echo "Sem backup recente (< 6h): fazendo o das 2 funções agora."
+    "$KIT/backup-antes.sh" --so-funcoes
+    BK="$(backup_recente)"
+    [ -n "$BK" ] || die "sem backup do texto das funções — não aplico sem ele"
+    valida_backup "$BK" "$EP" "$ET" || die "o backup recém-feito não tem o ANTES esperado (acima): o banco mudou durante o deploy? Avise; nada foi aplicado."
+  fi
+  echo; echo "Backup usado (mais recente, conferido contra o md5 ANTES das migrations): $BK"
   echo
   echo "VAI APLICAR:  $( [ "$EP" = "ANTES" ] && echo "$M1 (produto)" || echo "(produto já aplicado)" )  e  $( [ "$ET" = "ANTES" ] && echo "$M2 (tecido)" || echo "(tecido já aplicado)" )"
   read -r -p "Estado conferido (nenhum INESPERADO) e backup feito? Digite SIM para aplicar: " ok
   [ "$ok" = "SIM" ] || { echo "cancelado, nada foi aplicado"; exit 1; }
 
-  [ "$EP" = "ANTES" ] && aplica_sql "$MIG/$M1.sql" "$M1" "$LOG"
-  [ "$ET" = "ANTES" ] && aplica_sql "$MIG/$M2.sql" "$M2" "$LOG"
+  if [ "$EP" = "ANTES" ]; then aplica_sql "$MIG/$M1.sql" "$M1" "$LOG"; fi
+  if [ "$ET" = "ANTES" ]; then aplica_sql "$MIG/$M2.sql" "$M2" "$LOG"; fi
 fi
 
 echo
