@@ -202,18 +202,18 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
   },
   {
     id: "como-usar",
-    titulo: "Como escolher colunas e níveis e baixar",
+    titulo: "Como escolher níveis e colunas e baixar",
     intro: [
-      p("Três decisões em sequência — o recorte, as colunas e o nível —, uma prévia para conferir e o Baixar. Enquanto você não escolhe uma coleção, nada é consultado e o Baixar fica desabilitado."),
+      p("Três decisões em sequência — o recorte, os níveis e as colunas —, uma prévia para conferir e o Baixar. Enquanto você não escolhe uma coleção, nada é consultado e o Baixar fica desabilitado."),
     ],
     campos: [
       { campo: "montar", rotulo: "Montar e baixar o arquivo", ajuda: [
         { tipo: "passos", itens: [
-          "Clique em “Configurar” (a prévia fica no topo da tela; tipo, recorte, colunas e níveis moram nessa janela). Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
-          "Em “2. Colunas”, marque os campos que viram colunas do arquivo. Campos de variante (cor, tamanho) só têm valor nas linhas de cor/tamanho — ficam vazios na linha do SKU.",
-          "Em “3. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), ou “Até cor” (pai + 1 linha por cor). O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) nas linhas de cor.",
-          "Confira a prévia (as primeiras linhas do menor nível marcado).",
-          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível. O arquivo baixado é completo, sem limite.",
+          "Clique em “Configurar” (a prévia fica no topo da tela; a janela traz, nesta ordem, Tipo, 1. Recorte, 2. Níveis e 3. Colunas). Em “Tipo”, escolha o que exportar — este manual descreve o Produto. Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
+          "Em “2. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou os dois. O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) nas linhas de cor.",
+          "Em “3. Colunas”, marque os campos que viram colunas do arquivo. A lista mostra só as colunas que valem para os níveis marcados; as que não valem ficam ocultas (não apagadas).",
+          "Confira a prévia (as primeiras linhas do menor nível marcado, só com as colunas que valem para ele).",
+          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível, cada aba só com as colunas que valem para o nível dela. O arquivo baixado é completo, sem limite.",
         ] },
       ] },
     ],
@@ -228,28 +228,32 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     ],
   },
   {
-    id: "colunas",
-    titulo: "2. Colunas",
-    intro: [p("Quais campos viram colunas do arquivo, na ordem do catálogo.")],
-    campos: [
-      { campo: "colunas", rotulo: "Colunas do produto", ajuda: [p("Marque os campos que quer na planilha. Campos de variante (cor, tamanho) só têm valor nas linhas de cor e de tamanho — ficam vazios na linha do SKU.")] },
-    ],
-  },
-  {
     id: "niveis",
-    titulo: "3. Níveis",
-    intro: [p("O nível de detalhe das linhas: até onde o produto é “aberto” no arquivo.")],
+    titulo: "2. Níveis",
+    intro: [p("O nível de detalhe das linhas: até onde o produto é “aberto” no arquivo. Escolha os níveis antes das colunas — a lista de colunas se ajusta a eles.")],
     campos: [
       { campo: "niveis", rotulo: "SKU · Até cor", ajuda: [
         p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas nessas linhas)."),
-        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível."),
+        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base e Shooting; a aba Até cor sem as colunas de Serviço por linha."),
+      ] },
+    ],
+  },
+  {
+    id: "colunas",
+    titulo: "3. Colunas",
+    intro: [p("Quais campos viram colunas do arquivo, na ordem do catálogo.")],
+    campos: [
+      { campo: "colunas", rotulo: "Colunas do produto", ajuda: [
+        p("Marque os campos que quer na planilha. A lista mostra só as colunas que valem para os níveis marcados (com os dois níveis, a lista traz as colunas dos dois). Cor base, Cor apelido, Shooting e Data de shooting só têm valor nas linhas de cor; as colunas de Serviço (1 linha por serviço) só na linha do SKU."),
+        p("Coluna que não vale para o nível escolhido fica oculta, nunca apagada: a sua marcação fica guardada e volta quando você marca o outro nível. Uma dica abaixo dos níveis lista o que só aparece no outro nível."),
+        p("Cada coluna traz uma etiqueta — “só SKU”, “só Cor” ou “SKU · Cor” — dizendo onde ela tem valor. “Lançamento” é o número da semana de lançamento do produto (de 1 a 5, só o número) e se repete em todas as linhas do produto, no SKU e em cada cor."),
       ] },
     ],
   },
   {
     id: "previa-baixar",
     titulo: "Prévia e Baixar",
-    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado). O botão Baixar gera o arquivo completo, sem limite.")],
+    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
   },
 ];
 
