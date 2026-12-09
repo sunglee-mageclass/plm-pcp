@@ -250,11 +250,11 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
       ] },
       { campo: "colunas_tecido", rotulo: "Colunas do tecido (OC, estoque, CQ e compras)", quando: "tipo Tecido", ajuda: [
         p("No tipo Tecido, além dos campos do cadastro, há 12 colunas de movimentação, em 4 grupos: OC (Pedido, Recebido, A receber), Estoque (físico, previsto e reservado), CQ (OK, pendente e alerta) e Compras (Nº de OCs, Cancelado e Última entrega). Os números são em metros (kg é convertido pelo rendimento do artigo) e saem pelas mesmas contas da tela de Estoque. Uma coluna só é calculada quando está marcada."),
-        p("Valem nos dois níveis: no nível do artigo (o pai) a coluna mostra o TOTAL do artigo; no nível por variante, cada cor mostra o seu valor — e a linha do pai continua trazendo o total do artigo. Por isso, ao somar a coluna no Excel, some só as linhas de variante (ou use o nível do artigo), senão o total entra em dobro. “Nº de OCs” (OCs distintas) e “Última entrega” (a data mais recente) não são somas: no pai são a contagem e a data do artigo inteiro."),
+        p("Valem nos dois níveis: no nível do artigo (o pai) a coluna mostra o TOTAL do artigo; no nível por variante, cada cor mostra o seu valor — e a linha do pai continua trazendo o total do artigo. Por isso, ao somar a coluna no Excel, some só as linhas de variante (ou use o nível do artigo), senão o total entra em dobro. As colunas numéricas (metros, estoque, Nº de OCs) saem do arquivo como número, então o Excel soma direto (o separador decimal segue a configuração regional do Excel). A soma das variantes pode diferir do total do artigo em até 0,02 m, por arredondamento. “Nº de OCs” (OCs distintas) e “Última entrega” (a data mais recente) não são somas: no pai são a contagem e a data do artigo inteiro."),
         { tipo: "passos", itens: [
           "Recebido = o que entrou de OC recebida, já descontada a separação de rolo — é o mesmo “Recebido” da tela de Estoque. A receber = o pedido dos itens ainda em OC encomendada; numa OC já recebida a diferença entre pedido e recebido NÃO vira “a receber”.",
-          "OC de rolo (transferência interna, não é compra) fica fora de Pedido, Cancelado, Nº de OCs e Última entrega.",
-          "Pedido inclui a quantidade pedida da reposição de troca, então “Pedido − Recebido − A receber” pode não dar zero (sobram recebimentos parciais e trocas ainda não recebidas). Pedido + Cancelado = tudo o que foi pedido nas OCs de compra.",
+          "Só o rolo DERIVADO de separação (o que tem origem: foi separado de outra OC, uma transferência interna) fica fora de Pedido, Cancelado, Nº de OCs e Última entrega. O rolo AVULSO (estoque inicial lançado direto, sem origem) conta como compra normal.",
+          "Pedido inclui a quantidade pedida da reposição de troca, então “Pedido − Recebido − A receber” pode não dar zero: pode dar positivo (recebimentos parciais, trocas ainda não recebidas) ou negativo (recebido acima do pedido, rolo etc.). Cancelado também inclui o tecido substituído numa troca (o original da troca vira cancelado); por isso Pedido + Cancelado conta o original e a reposição, e é tudo o que foi pedido nas OCs de compra.",
           "Estoque previsto pode ser negativo (reserva maior que o físico), como no Estoque. 0 é valor real: sem movimento a coluna mostra 0; “Última entrega” vazia = nenhuma OC recebida. Tecido em kg sem rendimento cadastrado mostra 0 m.",
         ] },
       ] },
@@ -263,7 +263,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
   {
     id: "previa-baixar",
     titulo: "Prévia e Baixar",
-    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
+    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite. Valores numéricos (preços, metros, quantidades) saem como número, para somar direto na planilha; códigos (NCM, REF, SKU) saem como texto, sem perder zeros à esquerda. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
   },
 ];
 
