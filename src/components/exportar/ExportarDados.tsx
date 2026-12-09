@@ -664,7 +664,7 @@ function ExportarCorpo({
         ) : null}
         {gruposVisiveis.map((g) => (
           <div key={g.grupo} className="grid gap-2">
-            {/* Só o produto tem seções nomeadas; os outros tipos caem num grupo único "Colunas" (sem subtítulo = grid como antes). */}
+            {/* Produto e Tecido têm seções nomeadas (`grupo` no catálogo); aviamento e insumo caem num grupo único "Colunas" (sem subtítulo = grid como antes). */}
             {gruposVisiveis.length > 1 && (
               <div className="flex items-center gap-2">
                 <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.grupo}</h3>
