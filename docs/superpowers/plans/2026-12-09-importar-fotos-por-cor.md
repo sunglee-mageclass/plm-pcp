@@ -95,9 +95,10 @@ integração transacional na cópia local); `xlsx` via `baixarAbasXlsx`.
   produção.
 - **Gates:**
   - `npx tsc --noEmit` limpo e `npm run build` ok.
-  - `npx vitest run tests/unit` com **só** as 26 falhas pré-existentes: armario-montagem 13,
-    integracao-trava-tela 6, integracao-tela-fonte 2, plan-tecido-distribuicao-fonte 2, insumos-padrao 1,
-    modularidade-f2-puras 1, ui-padroes-antidrift 1.
+  - `npx vitest run tests/unit` com **só** as 26 falhas pré-existentes, conferidas **por nome** contra a linha de
+    base da Tarefa 0: armario-montagem 13, integracao-trava-tela 6, integracao-tela-fonte 2,
+    plan-tecido-distribuicao-fonte 2, insumos-padrao 1, modularidade-f2-puras 1, ui-padroes-antidrift 1. Os
+    arquivos de JSON e de lista de falhas vão para o scratchpad da sessão, nunca para o repositório.
 - **Commit por caminho:** `git add -- <arquivos NOVOS da tarefa>`, depois
   `git commit --only -m "<msg>" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" -- <todos os caminhos da tarefa>`
   e `git show --stat HEAD`. Sem `--amend`. Nunca `git add .`.
@@ -286,10 +287,13 @@ não destruir a fronteira (`REF (1)` não pode virar `REF1`).
   - `git log --oneline -1 30995b51` existe.
   - `git merge-base --is-ancestor 30995b51 HEAD && echo ok` imprime `ok`.
   - `git status --short` só mostra `docs/`.
-- [ ] **Passo 2: linha de base.**
+- [ ] **Passo 2: linha de base POR NOME, não só por contagem.**
   - `npx tsc --noEmit` dá 0 erros.
-  - `npx vitest run tests/unit 2>&1 | tail -4` dá `26 failed`. Anote os 7 arquivos. Se houver algo além da lista
-    em Global Constraints, PARE e reporte.
+  - `npx vitest run tests/unit --reporter=json --outputFile=<scratchpad da sessão>/ifc-base-unit.json`, depois
+    extraia os nomes completos (arquivo › teste) com `status: "failed"` para `ifc-base-falhas.txt`.
+  - O total tem de ser 26, nos 7 arquivos de Global Constraints; se houver algo além, PARE e reporte.
+  - `npx vitest run tests/unit/ui-padroes-antidrift.test.ts 2>&1 | tee …/ifc-base-antidrift.txt`. Este arquivo já
+    falha e esconderia uma violação nova.
 - [ ] **Passo 3: cópia local e md5 de referência.** Rode
   `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres psql "$DATABASE_URL" -At -c "select proname, md5(prosrc) from pg_proc where proname in ('modelo_variante_foto_salvar','_modelo_variante_foto_salvar_core','modelo_variante_fotos_listar') order by 1"`.
   O resultado esperado começa por `92ac7a0c`, `f53aceef` e `b8653db2`.
@@ -617,6 +621,10 @@ export const TEXTO_TAMANHO_NO_MEIO: string; export const TEXTO_LIMITE_LOTE: stri
 - Create: `src/components/importar/fotos-cor/ImportarFotosPorCor.tsx`,
   `src/components/importar/fotos-cor/PreviaFotosPorCor.tsx`
 - Create: `tests/unit/fotos-cor-oferta.test.ts`, `tests/unit/fotos-cor-previa-render.test.ts`
+- Test (já existe e LÊ o fonte da rota): `tests/unit/import-analise-identificacao.test.ts:273-280`. Ele exige, em
+  `cadastro.importar.tsx`, `disabled={readOnly || pendenciasTotal > 0}` e
+  `contarPendencias(porTipo[t].agregado.entidades as EntidadeAgregada[])`. O componente da planilha continua
+  **no mesmo arquivo**, e essas linhas não mudam.
 
 **Interfaces:**
 - Consumes: Tarefas 1–3; `useTenantModules`, `useAuth().canEdit`, `useReadOnly`, `useActiveTenantId`.
@@ -682,7 +690,8 @@ export function ImportarFotosPorCor(p: { onOcupado: (ocupado: boolean) => void }
   - `onOcupado(fase === "conferindo" || fase === "previa")`.
   - **Miniaturas:** só nas linhas casadas, com `URL.createObjectURL` revogado no desmonte e
     `<img loading="lazy" decoding="async">` de 56 px.
-- [ ] **Passo 5:** os dois testes devem PASSAR. `npx tsc --noEmit` limpo.
+- [ ] **Passo 5:** os dois testes novos e `tests/unit/import-analise-identificacao.test.ts` devem PASSAR.
+  `npx tsc --noEmit` limpo.
 - [ ] **Passo 6: commit** `feat(importar-fotos-cor): modo Fotos por cor no Importar Dados com previa`.
 
 ### Tarefa 5B — Função `modelo_variante_foto_preencher` (M · Sonnet executa · revisão Opus) — **SÓ se a decisão 3 for B**
@@ -808,9 +817,11 @@ export function nomeArquivoRelatorioFotos(agora?: Date): string; // importacao-f
   - Fases `gravando → concluido`.
   - `PageActionBar`: "Confirmar" (`ml-auto`), desabilitado com `plano.aGravar.length === 0` ou `readOnly`.
   - Progresso "Gravando fotos… k/n".
-  - **Durante a gravação:** `useUnsavedGuard({ dirty: true, blockNav: true })` mais `<UnsavedChangesGuard
-    message="As fotos ainda estão sendo gravadas. Se sair agora, as que faltam não serão gravadas (as já gravadas
-    ficam).">`. O `onOcupado` também fica true.
+  - **Guarda de saída:** o hook é chamado SEMPRE, no topo do componente (regra dos hooks; nunca dentro de `if`):
+    `const guarda = useUnsavedGuard({ dirty: fase === "gravando", blockNav: true })`. O
+    `<UnsavedChangesGuard confirm={guarda.confirm} message="As fotos ainda estão sendo gravadas. Se sair agora, as
+    que faltam não serão gravadas (as já gravadas ficam).">` também fica sempre montado. O `onOcupado` é true
+    durante a gravação.
   - **No fim:**
     - `toast.success` ou `toast.warning` com "X gravada(s), Y já tinham foto, Z com erro, W fora".
     - Com 1 ou mais `gravada`, invalidar `["modelo-variante-fotos"]`, `["shooting-cores"]`,
@@ -850,8 +861,12 @@ export function nomeArquivoRelatorioFotos(agora?: Date): string; // importacao-f
 
 - [ ] **Passo 1:** `npx tsc --noEmit` dá 0 erros.
 - [ ] **Passo 2:** `npm run build` termina com sucesso.
-- [ ] **Passo 3:** `npx vitest run tests/unit 2>&1 | tail -4` dá **26 failed**, nos mesmos 7 arquivos da Tarefa 0. Os
-  testes novos `fotos-cor-*` passam.
+- [ ] **Passo 3: suíte unitária por nome.**
+  - Repita o JSON da Tarefa 0. O conjunto de nomes que falham é **idêntico** ao `ifc-base-falhas.txt` (`diff`
+    vazio); contagem igual não basta.
+  - Os testes novos `fotos-cor-*` passam.
+  - `npx vitest run tests/unit/ui-padroes-antidrift.test.ts 2>&1 | grep -c "fotos-cor"` dá `0`: nenhuma violação
+    nova vinda dos arquivos novos dentro de um teste que já falhava.
 - [ ] **Passo 4:**
   `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/integration/fotos-cor-catalogo-antidrift.test.ts tests/integration/modelo-variante-fotos.test.ts`
   — com a decisão 3 = B, inclua também `modelo-variante-foto-preencher.test.ts`. Tudo deve passar.
