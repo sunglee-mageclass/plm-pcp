@@ -196,7 +196,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     id: "para-que-serve",
     titulo: "Levar os produtos para fora",
     intro: [
-      p("Exportar dados tira os produtos da loja numa planilha (CSV ou Excel): você escolhe o recorte, marca as colunas, decide o nível de detalhe, confere numa prévia e baixa o arquivo. É o jeito de levar o catálogo para fora do sistema — conferir em outra ferramenta, enviar a alguém ou alimentar outro programa."),
+      p("Exportar dados tira os produtos da loja numa planilha (CSV ou Excel): você escolhe o tipo, o recorte, os níveis de detalhe e as colunas, confere numa prévia e baixa o arquivo. É o jeito de levar o catálogo para fora do sistema — conferir em outra ferramenta, enviar a alguém ou alimentar outro programa."),
       p("É um item com permissão própria (“exportar dados”): só o super admin concede, e ela começa vazia. Quem não tem a permissão não vê o item."),
     ],
   },
@@ -210,10 +210,10 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
       { campo: "montar", rotulo: "Montar e baixar o arquivo", ajuda: [
         { tipo: "passos", itens: [
           "Clique em “Configurar” (a prévia fica no topo da tela; a janela traz, nesta ordem, Tipo, 1. Recorte, 2. Níveis e 3. Colunas). Em “Tipo”, escolha o que exportar — este manual descreve o Produto. Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
-          "Em “2. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou os dois. O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) nas linhas de cor.",
+          "Em “2. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou os dois. O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) — por variante nas linhas de cor e, na aba SKU, o total por tamanho.",
           "Em “3. Colunas”, marque os campos que viram colunas do arquivo. A lista mostra só as colunas que valem para os níveis marcados; as que não valem ficam ocultas (não apagadas).",
           "Confira a prévia (as primeiras linhas do menor nível marcado, só com as colunas que valem para ele).",
-          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível, cada aba só com as colunas que valem para o nível dela. O arquivo baixado é completo, sem limite.",
+          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível, cada aba só com as colunas que valem para o nível dela (se as colunas marcadas só valem em um dos níveis, sai um CSV só com ele — a prévia avisa). O arquivo baixado é completo, sem limite.",
         ] },
       ] },
     ],
@@ -233,8 +233,8 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     intro: [p("O nível de detalhe das linhas: até onde o produto é “aberto” no arquivo. Escolha os níveis antes das colunas — a lista de colunas se ajusta a eles.")],
     campos: [
       { campo: "niveis", rotulo: "SKU · Até cor", ajuda: [
-        p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas nessas linhas)."),
-        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base e Shooting; a aba Até cor sem as colunas de Serviço por linha."),
+        p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas: por cor nas linhas de cor e, no SKU, o total por tamanho)."),
+        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base, Cor apelido, Shooting e Data de shooting; a aba Até cor sem as colunas de Serviço por linha. Se as colunas marcadas só têm valor em um dos níveis (ex.: só Cor base), a outra aba é pulada e o arquivo sai como CSV só com o nível que tem colunas — a prévia avisa."),
       ] },
     ],
   },
