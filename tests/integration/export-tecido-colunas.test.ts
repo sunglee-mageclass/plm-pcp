@@ -7,8 +7,9 @@
 // Regra (inv. #4, nada de conta nova): a-receber/recebido/estoque/CQ vem do `_estoque_tecido_core` (a MESMA fonte da tela de Estoque);
 // so pedido / cancelado / no de OCs / ultima entrega sao um sub-agregado de `ocs_tecido_itens` (mesma conversao kg->m do core).
 // Rulings (ver o relatorio da Task): recebido = `recebido_m` do core (LIQUIDO da separacao de rolo = o "Recebido" da tela de Estoque);
-// so o rolo DERIVADO de separacao (o que o core netra: baixa 'separacao_rolo' com rolo_id = a OC de rolo, de item de origem contado) fica de fora de
-// pedido/cancelado/no de OCs/ultima entrega; o rolo AVULSO (estoque inicial lancado direto, sem baixa de separacao) conta como compra, coerente com o Recebido;
+// so o rolo DERIVADO de separacao fica de fora de pedido/cancelado/no de OCs/ultima entrega. Derivado = o core netra por baixa 'separacao_rolo' (rolo_id = a OC
+// de rolo, de item de origem contado) OU a OC de rolo tem rolo_origem_item_id (a separacao desfeita pelo "Cancelar rolo" apaga a baixa e deixa so a origem; o item
+// cancelado do rolo NAO e compra cancelada). O rolo AVULSO (sem origem e sem baixa; estoque inicial lancado direto) conta como compra, coerente com o Recebido;
 // reposicao de troca conta no pedido (pela pedida) e vale 0 no recebido.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
@@ -182,17 +183,57 @@ function porCodigo(n2: Linha[], nome: string): { pai: Linha; vars: Map<string, L
 
 const CAMPOS_TUDO = ["nome", "codigo_variante", ...NOVAS];
 
+type Compras = { pedido: number; cancelado: number; ocs: Set<string>; ultima: string | null };
+const ddmmaaaa = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : null);
+
 /**
- * Oraculo (formulacao independente do SQL do core): fica FORA das 4 colunas de compra so a OC de rolo DERIVADA de separacao = a que o
- * `_estoque_tecido_core` netra do item de origem (baixa 'separacao_rolo' com rolo_id = a OC de rolo, de item de origem contado: nao cancelado,
- * de OC recebida, com variante). Rolo AVULSO (sem essa baixa; inclusive com rolo_origem_item_id preenchido) conta como compra.
+ * ORACULO INDEPENDENTE das 4 colunas de compra (pedido / cancelado / no de OCs / ultima entrega), por variante e por artigo, calculado em JS a partir de
+ * consultas CRUAS e separadas (nada do SQL da funcao e reaproveitado). Fica fora so a OC de rolo DERIVADA de separacao:
+ *   (a) a que tem rolo_origem_item_id (inclusive a que o "Cancelar rolo" deixou sem baixa), OU
+ *   (b) a ligada por baixa 'separacao_rolo' (rolo_id) a um item de origem que o core de estoque conta (nao cancelado, de OC recebida).
+ * Rolo AVULSO (sem origem e sem baixa) entra como compra normal.
  */
-const FORA_ROLO_DERIVADO = `o.id not in (
-  select b.rolo_id from public.estoque_tecido_baixas b
-    join public.ocs_tecido_itens oi on oi.id = b.oc_tecido_item_id
-    join public.ocs_tecido oo on oo.id = oi.oc_tecido_id
-   where b.origem = 'separacao_rolo' and b.rolo_id is not null and oo.status = 'recebido'
-     and not coalesce(oi.cancelado, false) and oi.variante_tecido_id is not null)`;
+async function oraculoCompras(c: Client, tenant: string) {
+  const itens = (await c.query(
+    `select it.id, it.oc_tecido_id as oc, o.status, o.data_entrega::text as entrega, coalesce(o.is_rolo, false) as rolo, o.rolo_origem_item_id as origem,
+            it.variante_tecido_id as vid, vt.artigo_id as aid, coalesce(it.cancelado, false) as canc, coalesce(it.quantidade_pedida, 0)::float8 as pedida,
+            a.unidade_medida as unidade, coalesce(a.rendimento, 0)::float8 as rend
+       from public.ocs_tecido_itens it
+       join public.ocs_tecido o on o.id = it.oc_tecido_id and o.tenant_id = $1
+       join public.variantes_tecido vt on vt.id = it.variante_tecido_id and vt.tenant_id = $1
+       left join public.artigos a on a.id = it.artigo_id`, [tenant])).rows;
+  const porId = new Map<string, any>(itens.map((i: any) => [i.id, i]));
+  const baixas = (await c.query(
+    `select b.rolo_id, b.oc_tecido_item_id as item from public.estoque_tecido_baixas b where b.origem = 'separacao_rolo' and b.rolo_id is not null`)).rows;
+  const derivado = new Set<string>();
+  for (const i of itens) if (i.rolo && i.origem) derivado.add(i.oc);
+  for (const b of baixas) {
+    const o = porId.get(b.item);
+    if (o && !o.canc && o.status === "recebido") derivado.add(b.rolo_id);
+  }
+  const porVar = new Map<string, Compras>();
+  const porArt = new Map<string, Compras>();
+  for (const i of itens) {
+    if (derivado.has(i.oc)) continue;
+    const m = i.unidade === "kg" ? i.pedida * i.rend : i.pedida;
+    for (const [mapa, chave] of [[porVar, i.vid], [porArt, i.aid]] as const) {
+      const x = mapa.get(chave) ?? { pedido: 0, cancelado: 0, ocs: new Set<string>(), ultima: null };
+      if (i.canc) x.cancelado += m;
+      else {
+        x.pedido += m;
+        x.ocs.add(i.oc);
+        if (i.status === "recebido" && i.entrega && (!x.ultima || i.entrega > x.ultima)) x.ultima = i.entrega;
+      }
+      mapa.set(chave, x);
+    }
+  }
+  const zero = (): Compras => ({ pedido: 0, cancelado: 0, ocs: new Set<string>(), ultima: null });
+  return {
+    derivado,
+    variante: (id: string) => porVar.get(id) ?? zero(),
+    artigo: (id: string) => porArt.get(id) ?? zero(),
+  };
+}
 
 describe.skipIf(!ehBancoLocal())("exportar_tecidos - colunas de OC / estoque / CQ / compras", () => {
   it("catalogo do _core: as 16 antigas intactas + as 12 novas logo depois, na ordem, sem comentario dentro do array; ACL preservada", async () => {
@@ -377,22 +418,98 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos - colunas de OC / estoque / C
       await rolo("ITEST-ETC-AV-A", 40, null, "2026-03-03");        // AVULSO: sem origem, sem baixa -> compra normal
       const b = await rolo("ITEST-ETC-AV-B", 7, null, "2026-09-09"); // AVULSO com o item cancelado -> so cancelado
       await c.query(`update public.ocs_tecido_itens set cancelado = true where oc_tecido_id = $1`, [b]);
-      // rolo com rolo_origem_item_id preenchido mas SEM baixa de separacao (caso real da Ave Rara, 190,1 m): o core nao netra -> conta como compra
-      const cc = await rolo("ITEST-ETC-AV-C", 25, null, "2026-01-01");
-      await c.query(`update public.ocs_tecido set rolo_origem_item_id = $2 where id = $1`, [cc, origem]);
+      // rolo DERIVADO e depois CANCELADO pelo botao "Cancelar rolo" (estado real da Ave Rara): item cancelado, origem preenchida e a baixa de separacao APAGADA.
+      // Nao e compra cancelada (e transferencia desfeita): continua fora de pedido/cancelado/no de OCs/ultima entrega, e nao entra no recebido.
+      const cc = await rolo("ITEST-ETC-AV-C", 25, origem, "2026-01-01");
+      await c.query(`select public._cancelar_rolo_core($1::uuid)`, [cc]);
+      const estado = await um<{ cancelado: boolean; baixas: string; origem: string | null }>(c,
+        `select (select bool_and(cancelado) from public.ocs_tecido_itens where oc_tecido_id = $1) as cancelado,
+                (select count(*) from public.estoque_tecido_baixas where rolo_id = $1 and origem = 'separacao_rolo')::text as baixas,
+                (select rolo_origem_item_id::text from public.ocs_tecido where id = $1) as origem`, [cc]);
+      expect(estado, "estado real do rolo cancelado: item cancelado, sem baixa, com origem").toEqual({ cancelado: true, baixas: "0", origem });
 
       const r = await exporta(c, CAMPOS_TUDO, ["1", "2"]);
       const esp = {
-        oc_pedido_m: 165, oc_recebido_m: 165, oc_a_receber_m: 0, est_fisico_m: 165, est_previsto_m: 165, est_reservado_m: 0,
-        cq_ok_m: 70, cq_pendente_m: 95, cq_alerta_m: 0,
-        oc_qtd: 3, // OC comum + rolo avulso A + rolo C; o derivado e o avulso so com item cancelado nao contam
-        oc_cancelado_m: 7, oc_ultima_entrega: "03/03/2026", // o derivado (04/04) e o cancelado (09/09) nao entram
+        oc_pedido_m: 140, oc_recebido_m: 140, oc_a_receber_m: 0, est_fisico_m: 140, est_previsto_m: 140, est_reservado_m: 0,
+        cq_ok_m: 70, cq_pendente_m: 70, cq_alerta_m: 0,
+        oc_qtd: 2, // OC comum + rolo avulso A; o derivado D, o derivado-cancelado C e o avulso so com item cancelado B nao contam
+        oc_cancelado_m: 7, // so o avulso B: os 25 m do rolo C cancelado NAO sao compra cancelada
+        oc_ultima_entrega: "03/03/2026", // D (04/04), C (01/01) e B cancelado (09/09) nao entram
       };
       const l = (r.niveis["1"] ?? []).find((x) => x.nome === "ITEST-ETC-AVULSO")!;
       confere(l, esp, "avulso N1");
       confere(porCodigo(r.niveis["2"] ?? [], "ITEST-ETC-AVULSO").vars.get("ETC-AV1"), esp, "avulso N2");
       // coerencia: nada de Recebido > 0 com Pedido 0 / no de OCs 0 / ultima entrega vazia
       expect(Number(l.oc_recebido_m)).toBeLessThanOrEqual(Number(l.oc_pedido_m));
+    });
+  });
+
+  it("rolo derivado SO por baixa de separacao (rolo_origem_item_id nulo, como um legado): o core o netra, entao continua fora de pedido/no de OCs (Recebido nao passa de Pedido)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const art = await artigo(c, "ITEST-ETC-SOBAIXA");
+      const v = await variante(c, art, "ETC-SB1");
+      const o = await oc(c, "recebido", "ITEST-ETC-SB-O", "2026-02-02");
+      const origem = await item(c, o, art, v, { pedida: 100, recebida: 100 });
+      const rolo = (await um<{ id: string }>(c, `select public._criar_rolo_core('ITEST-ETC-SB-R', $1::uuid, $2::jsonb, $3::uuid) as id`,
+        [art, JSON.stringify([{ variante_tecido_id: v, metragem: 30 }]), origem])).id;
+      await c.query(`update public.ocs_tecido set rolo_origem_item_id = null, data_entrega = '2026-12-12' where id = $1`, [rolo]);
+      const r = await exporta(c, ["nome", "oc_pedido_m", "oc_recebido_m", "oc_qtd", "oc_cancelado_m", "oc_ultima_entrega"], ["1"]);
+      const l = (r.niveis["1"] ?? []).find((x) => x.nome === "ITEST-ETC-SOBAIXA")!;
+      expect({ p: l.oc_pedido_m, r: l.oc_recebido_m, q: l.oc_qtd, c: l.oc_cancelado_m, u: l.oc_ultima_entrega })
+        .toEqual({ p: 100, r: 100, q: 1, c: 0, u: "02/02/2026" });
+    });
+  });
+
+  it("FLUXO REAL do rolo derivado: criar -> Cancelar rolo -> Reabrir: Pedido/Cancelado/no de OCs/ultima entrega da variante NAO mudam em nenhum passo", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const art = await artigo(c, "ITEST-ETC-FLUXO");
+      const v = await variante(c, art, "ETC-FL1");
+      const o = await oc(c, "recebido", "ITEST-ETC-FL-O", "2026-02-02");
+      const origem = await item(c, o, art, v, { pedida: 100, recebida: 100, cq_ok: true });
+      const campos = ["nome", "codigo_variante", "oc_pedido_m", "oc_cancelado_m", "oc_qtd", "oc_ultima_entrega", "oc_recebido_m"];
+      const foto = async () => {
+        const r = await exporta(c, campos, ["1", "2"]);
+        return {
+          n1: (r.niveis["1"] ?? []).find((x) => x.nome === "ITEST-ETC-FLUXO")!,
+          var: porCodigo(r.niveis["2"] ?? [], "ITEST-ETC-FLUXO").vars.get("ETC-FL1")!,
+        };
+      };
+      const s0 = await foto();
+      expect({ p: s0.var.oc_pedido_m, c: s0.var.oc_cancelado_m, q: s0.var.oc_qtd, u: s0.var.oc_ultima_entrega, r: s0.var.oc_recebido_m })
+        .toEqual({ p: 100, c: 0, q: 1, u: "02/02/2026", r: 100 });
+      const rolo = (await um<{ id: string }>(c, `select public._criar_rolo_core('ITEST-ETC-FL-R', $1::uuid, $2::jsonb, $3::uuid) as id`,
+        [art, JSON.stringify([{ variante_tecido_id: v, metragem: 30 }]), origem])).id;
+      await c.query(`update public.ocs_tecido set data_entrega = '2026-12-12' where id = $1`, [rolo]);
+      expect(await foto(), "rolo derivado criado").toEqual(s0);               // transferencia: nada muda (nem o recebido)
+      await c.query(`select public._cancelar_rolo_core($1::uuid)`, [rolo]);
+      expect(await foto(), "rolo cancelado (baixa apagada, item cancelado)").toEqual(s0); // o item cancelado do rolo NAO e compra cancelada
+      await c.query(`select public._reabrir_rolo_core($1::uuid)`, [rolo]);
+      expect(await foto(), "rolo reaberto (baixa de volta)").toEqual(s0);
+    });
+  });
+
+  it("caso REAL da Ave Rara (cancelar rolo derivado): o rolo R0-2611120000000065 nao vira Cancelado na variante MARROM do artigo 00003141 - MALHA SCUBA SUEDE 1760", async () => {
+    await withTx(async (c) => {
+      const r = await c.query(
+        `select o.id as rolo, it.variante_tecido_id as vid, vt.artigo_id as aid, a.nome as artigo, co.nome as cor, ap.nome as apelido
+           from public.ocs_tecido o join public.ocs_tecido_itens it on it.oc_tecido_id = o.id
+           join public.variantes_tecido vt on vt.id = it.variante_tecido_id join public.artigos a on a.id = vt.artigo_id
+           left join public.cores co on co.id = vt.cor_id left join public.cores_apelido ap on ap.id = vt.cor_apelido_id
+          where o.tenant_id = $1 and o.numero_pedido = 'R0-2611120000000065' and o.is_rolo`, [AVE_RARA]);
+      if (r.rows.length === 0) return; // copia sem este rolo: nada a conferir
+      const alvo = r.rows[0];
+      const orc = await oraculoCompras(c, AVE_RARA);
+      expect(orc.derivado.has(alvo.rolo), "o rolo cancelado e DERIVADO (origem preenchida)").toBe(true);
+      const j = (await um<{ j: Ret }>(c, `select public._exportar_tecidos_core($1::uuid, null, $2::text[], $3::text[], null) as j`,
+        [AVE_RARA, ["nome", "cor_base", "cor_apelido", "oc_pedido_m", "oc_cancelado_m", "oc_qtd"], ["1", "2"]])).j;
+      const filhas = (j.niveis["2"] ?? []).filter((l) => l.nome === alvo.artigo && l.cor_base === alvo.cor && l.cor_apelido === alvo.apelido);
+      expect(filhas.length, "variante do rolo no nivel 2").toBeGreaterThan(0);
+      for (const l of filhas) expect(Number(l.oc_cancelado_m), `${alvo.artigo} ${l.cor_base}: Cancelado`).toBeCloseTo(orc.variante(alvo.vid).cancelado, 2);
+      expect(orc.variante(alvo.vid).cancelado, "a variante nao tem nenhum cancelamento de compra (o rolo cancelado nao conta)").toBe(0);
+      const pai = (j.niveis["1"] ?? []).filter((l) => l.nome === alvo.artigo);
+      for (const l of pai) expect(Number(l.oc_cancelado_m), `${alvo.artigo}: Cancelado do artigo`).toBeCloseTo(orc.artigo(alvo.aid).cancelado, 2);
     });
   });
 
@@ -498,30 +615,13 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos - colunas de OC / estoque / C
 
         const est = new Map<string, any>();
         for (const e of (await c.query(`select * from public._estoque_tecido_core($1)`, [tenant])).rows) est.set(e.variante_tecido_id, e);
-        const oc = new Map<string, { pedido: number; cancelado: number }>();
-        for (const o of (await c.query(
-          `select it.variante_tecido_id as vid,
-                  coalesce(sum(case when a.unidade_medida='kg' then coalesce(it.quantidade_pedida,0)*coalesce(a.rendimento,0) else coalesce(it.quantidade_pedida,0) end) filter (where not it.cancelado), 0) as pedido,
-                  coalesce(sum(case when a.unidade_medida='kg' then coalesce(it.quantidade_pedida,0)*coalesce(a.rendimento,0) else coalesce(it.quantidade_pedida,0) end) filter (where it.cancelado), 0) as cancelado
-             from public.ocs_tecido_itens it join public.ocs_tecido o on o.id = it.oc_tecido_id and o.tenant_id = $1
-             left join public.artigos a on a.id = it.artigo_id
-            where it.variante_tecido_id is not null and ${FORA_ROLO_DERIVADO} group by 1`, [tenant])).rows) {
-          oc.set(o.vid, { pedido: Number(o.pedido), cancelado: Number(o.cancelado) });
-        }
-        const qtdUlt = async (por: "variante" | "artigo", id: string) =>
-          (await um<{ qtd: string; ult: string | null }>(
-            c,
-            `select count(distinct o.id) filter (where not it.cancelado)::text as qtd,
-                    to_char(max(o.data_entrega) filter (where o.status = 'recebido' and not it.cancelado), 'DD/MM/YYYY') as ult
-               from public.ocs_tecido_itens it join public.ocs_tecido o on o.id = it.oc_tecido_id and o.tenant_id = $1
-               join public.variantes_tecido vt on vt.id = it.variante_tecido_id
-              where ${FORA_ROLO_DERIVADO} and ${por === "variante" ? "vt.id" : "vt.artigo_id"} = $2`, [tenant, id]));
+        const orc = await oraculoCompras(c, tenant);
 
         const soma = (vids: string[], f: (e: any) => number) => vids.reduce((s, v) => s + (est.has(v) ? f(est.get(v)) : 0), 0);
         const esperado = async (por: "variante" | "artigo", id: string, vids: string[]) => {
-          const q = await qtdUlt(por, id);
+          const q = por === "variante" ? orc.variante(id) : orc.artigo(id);
           return {
-            oc_pedido_m: vids.reduce((s, v) => s + (oc.get(v)?.pedido ?? 0), 0),
+            oc_pedido_m: q.pedido,
             oc_recebido_m: soma(vids, (e) => Number(e.recebido_m)),
             oc_a_receber_m: soma(vids, (e) => Number(e.prev_receb_m)),
             est_fisico_m: soma(vids, (e) => Number(e.fisico)),
@@ -530,9 +630,9 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos - colunas de OC / estoque / C
             cq_ok_m: soma(vids, (e) => Number(e.recebido_cq_ok_m)),
             cq_pendente_m: soma(vids, (e) => Number(e.recebido_cq_pendente_m)),
             cq_alerta_m: soma(vids, (e) => Number(e.recebido_cq_alerta_m)),
-            oc_qtd: Number(q.qtd),
-            oc_cancelado_m: vids.reduce((s, v) => s + (oc.get(v)?.cancelado ?? 0), 0),
-            oc_ultima_entrega: q.ult,
+            oc_qtd: q.ocs.size,
+            oc_cancelado_m: q.cancelado,
+            oc_ultima_entrega: ddmmaaaa(q.ultima),
           };
         };
 
