@@ -24,7 +24,7 @@ FROM pg_proc p WHERE p.oid IN (
   to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))
 ORDER BY p.proname" > "$OUT/funcoes-antes.sql" || { rm -f "$OUT/funcoes-antes.sql"; rmdir "$OUT" 2>/dev/null || true; die "falhou o passo 1 (nada foi aplicado em produção; apaguei o arquivo e a pasta vazios)"; }
 N=$(grep -c '^CREATE OR REPLACE FUNCTION' "$OUT/funcoes-antes.sql" || true)
-[ "$N" -eq 2 ] || die "BACKUP INCOMPLETO: achei $N de 2 funções em $OUT/funcoes-antes.sql"
+[ "$N" -eq 2 ] || { mv "$OUT/funcoes-antes.sql" "$OUT/INCOMPLETO-funcoes-antes.sql"; die "BACKUP INCOMPLETO: achei $N de 2 funções (renomeei para $OUT/INCOMPLETO-funcoes-antes.sql: a volta manual e a ida não o usam)"; }
 echo "OK 2 funções, $(wc -l < "$OUT/funcoes-antes.sql") linhas. (as linhas '-- ... md5=' do arquivo dizem em que estado estavam: ANTES ou, se for rerodada depois da ida, DEPOIS)"
 
 if [ "$SO_FUNCOES" -eq 1 ]; then

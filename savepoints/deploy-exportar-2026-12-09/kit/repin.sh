@@ -7,7 +7,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib-kit.sh"
 
 [ "$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)" = "$BRANCH_ESPERADA" ] || die "checkout fora da branch $BRANCH_ESPERADA"
-[ -z "$(git -C "$ROOT" status --porcelain -- $SITE_PATHS)" ] \
+[ -z "$(git -C "$ROOT" status --porcelain -- $SITE_PATHS_LOCAL)" ] \
   || die "há alteração local em arquivo do site/banco ($SITE_PATHS): commite (ou desfaça) antes do repin — o pin tem de apontar para um commit"
 git -C "$ROOT" merge-base --is-ancestor "$BASE55" HEAD || die "a base do 55º ($BASE55) não é ancestral deste HEAD"
 

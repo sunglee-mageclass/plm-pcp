@@ -14,6 +14,9 @@ BASE55="30995b51"   # último commit do kit do 55º: o que está em produção (
 # Caminhos que entram no build do site (e que o portão, o repin e o preflight conferem contra o SITE_REF do pins.txt): public/ sobe como asset,
 # tsconfig.json resolve caminhos, bun.lock/bunfig.toml mexem nas dependências. Sem espaços nos nomes (usado sem aspas, de propósito).
 SITE_PATHS="src supabase wrangler.jsonc vite.config.ts package.json package-lock.json public tsconfig.json bun.lock bunfig.toml"
+# Só para o `git status` (árvore suja): src/routeTree.gen.ts é GERADO pelo build/vite a partir de src/routes; uma regeração local dele não muda o que sobe
+# (o build o refaz) e pararia o deploy à toa. O `git diff` contra o SITE_REF continua com SITE_PATHS inteiro e cobre a versão commitada.
+SITE_PATHS_LOCAL="$SITE_PATHS :(exclude)src/routeTree.gen.ts"
 M1="20261226100000_exportar_lancamento"
 M2="20261226110000_export_tecido_colunas"
 # Version ID do 55º no ar (rollback do site = voltar a este no painel Cloudflare)
@@ -108,7 +111,8 @@ preflight_git() {
   git -C "$ROOT" rev-parse --verify -q "${ref}^{commit}" >/dev/null || die "o SITE_REF $ref do pins.txt não existe neste checkout — nada foi aplicado"
   git -C "$ROOT" diff --quiet "$ref" HEAD -- $SITE_PATHS \
     || die "o código do site mudou depois do commit revisado ($ref): o controlador roda ./repin.sh após a revisão — nada foi aplicado"
-  [ -z "$(git -C "$ROOT" status --porcelain -- $SITE_PATHS)" ] || die "alteração local em arquivo do site/banco ($SITE_PATHS): commite ou desfaça — o portão do site pararia depois da ida; nada foi aplicado"
+  local sujos; sujos="$(git -C "$ROOT" status --porcelain -- $SITE_PATHS_LOCAL)"
+  [ -z "$sujos" ] || { printf 'Arquivos alterados/novos neste checkout:\n%s\n' "$sujos" >&2; die "alteração local em arquivo do site/banco (lista acima) — o portão do site pararia depois da ida; nada foi aplicado. NÃO commite: cole a lista para o controlador."; }
   carrega_md5s
   local got want
   got="$(git -C "$ROOT" diff --name-status "$BASE55" HEAD -- supabase/migrations | sort)"

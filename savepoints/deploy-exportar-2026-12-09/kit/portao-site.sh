@@ -17,7 +17,7 @@ grep -E '^(RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 
 echo; echo "== 2/5 código e ambiente =="
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$BRANCH_ESPERADA" ] || die "branch errada (esperava $BRANCH_ESPERADA)"
-[ -z "$(git status --porcelain -- $SITE_PATHS)" ] || die "alteração local em arquivo do site/banco ($SITE_PATHS)"
+[ -z "$(git status --porcelain -- $SITE_PATHS_LOCAL)" ] || die "alteração local em arquivo do site/banco ($SITE_PATHS; src/routeTree.gen.ts é gerado e não conta)"
 REF="$(site_ref)"; [ -n "$REF" ] || die "pins.txt sem SITE_REF"
 git diff --quiet "$REF" HEAD -- $SITE_PATHS \
   || die "o código do site mudou depois do commit revisado ($REF): o controlador precisa rodar ./repin.sh após a revisão"
