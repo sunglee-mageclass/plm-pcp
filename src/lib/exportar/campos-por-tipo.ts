@@ -40,7 +40,7 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "cor_base", rotulo: "Cor base", soVariante: true, grupo: "Cadastro" },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true, grupo: "Cadastro" },
   { key: "codigo_variante", rotulo: "Código da variante", soVariante: true, grupo: "Cadastro" },
-  // OC (metros)
+  // OC (metros). Rolo DERIVADO de separação (transferência interna) fica de fora do Pedido; rolo AVULSO conta como compra (ver Compras)
   { key: "oc_pedido_m", rotulo: "Pedido (m)", soVariante: false, grupo: "OC" },
   { key: "oc_recebido_m", rotulo: "Recebido (m)", soVariante: false, grupo: "OC" },
   { key: "oc_a_receber_m", rotulo: "A receber (m)", soVariante: false, grupo: "OC" },
@@ -52,7 +52,9 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "cq_ok_m", rotulo: "CQ OK (m)", soVariante: false, grupo: "CQ" },
   { key: "cq_pendente_m", rotulo: "CQ pendente (m)", soVariante: false, grupo: "CQ" },
   { key: "cq_alerta_m", rotulo: "CQ alerta (m)", soVariante: false, grupo: "CQ" },
-  // Compras (OC de rolo fica de fora destas 3: é transferência interna, não compra)
+  // Compras: só o rolo DERIVADO de separação (o que o core de estoque desconta da origem) fica de fora de Nº de OCs, Cancelado e Última entrega
+  // (e do Pedido, acima) — é transferência interna, não compra. O rolo AVULSO (estoque inicial lançado direto, sem baixa de separação) conta como compra,
+  // coerente com o Recebido (migration 20261226110000, ruling R3).
   { key: "oc_qtd", rotulo: "Nº de OCs", soVariante: false, grupo: "Compras" },
   { key: "oc_cancelado_m", rotulo: "Cancelado (m)", soVariante: false, grupo: "Compras" },
   { key: "oc_ultima_entrega", rotulo: "Última entrega", soVariante: false, grupo: "Compras" },
