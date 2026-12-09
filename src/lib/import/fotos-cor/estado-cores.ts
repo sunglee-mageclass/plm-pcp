@@ -36,12 +36,13 @@ function lerVariante(linha: unknown): VarianteServidor {
 
 /**
  * Lê as cores (e a foto atual de cada uma) de cada produto, uma chamada por produto distinto, com no máximo
- * `concorrencia` chamadas em voo (padrão 6; valor inválido vira 1). `onProgresso(feito, total)` roda a cada produto
- * lido, com `total` = produtos distintos. Devolve um mapa `modeloId → cores`; produto sem cores fica com lista vazia.
+ * `concorrencia` chamadas em voo (padrão 6; NaN, 0 e negativo viram 1; `Infinity` = todas de uma vez). `onProgresso(feito,
+ * total)` roda a cada produto lido, com `total` = produtos distintos. Devolve um mapa `modeloId → cores`; produto sem cores
+ * fica com lista vazia.
  *
  * Rejeita no primeiro erro (RPC com `error`, RPC que lança ou resposta que não é uma lista de objetos). Depois do
- * erro nenhum produto novo é iniciado, e a promessa só rejeita quando as chamadas que já estavam em voo terminam:
- * nada continua rodando em segundo plano depois que a tela recebeu o erro.
+ * erro nenhum produto novo é iniciado, as chamadas que já estavam em voo não reportam mais progresso, e a promessa só
+ * rejeita quando elas terminam: nada continua rodando em segundo plano depois que a tela recebeu o erro.
  */
 export async function carregarEstadoCores(
   sb: SupabaseClient,
@@ -53,8 +54,9 @@ export async function carregarEstadoCores(
   const resultado = new Map<string, VarianteServidor[]>();
   if (total === 0) return resultado;
 
+  // Chamadas em voo: entre 1 e `total`. NaN, 0 e negativos viram 1; Infinity vale "tudo de uma vez" (= `total`).
   const pedido = o.concorrencia ?? CONCORRENCIA_PADRAO;
-  const concorrencia = Number.isFinite(pedido) ? Math.max(1, Math.floor(pedido)) : 1;
+  const concorrencia = Math.max(1, Math.min(total, Number.isNaN(pedido) ? 1 : Math.floor(pedido)));
 
   let proximo = 0;
   let feito = 0;
@@ -73,7 +75,10 @@ export async function carregarEstadoCores(
     while (!falhou && proximo < total) {
       const modeloId = ids[proximo++];
       try {
-        resultado.set(modeloId, await lerUm(modeloId));
+        const cores = await lerUm(modeloId);
+        // Outra leitura já falhou e a promessa vai rejeitar: esta, que só terminou depois, não reporta progresso.
+        if (falhou) return;
+        resultado.set(modeloId, cores);
         feito++;
         o.onProgresso?.(feito, total);
       } catch (e) {
@@ -87,7 +92,7 @@ export async function carregarEstadoCores(
     }
   }
 
-  const trabalhadores = Array.from({ length: Math.min(concorrencia, total) }, () => trabalhador());
+  const trabalhadores = Array.from({ length: concorrencia }, () => trabalhador());
   await Promise.all(trabalhadores); // `trabalhador` não rejeita: o erro fica em `primeiroErro`
   if (falhou) throw primeiroErro;
   return resultado;

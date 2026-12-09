@@ -84,6 +84,24 @@ describe("carregarEstadoCores", () => {
     }
   });
 
+  it("concorrencia Infinity = todas as leituras de uma vez (o teto é o total de produtos); -Infinity vira 1", async () => {
+    const todas = sbComVoo();
+    const mapa = await carregarEstadoCores(todas.sb, ids(13), {
+      concorrencia: Number.POSITIVE_INFINITY,
+    });
+    expect(mapa.size).toBe(13);
+    expect(todas.voo.maximo).toBe(13);
+    const uma = sbComVoo();
+    await carregarEstadoCores(uma.sb, ids(13), { concorrencia: Number.NEGATIVE_INFINITY });
+    expect(uma.voo.maximo).toBe(1);
+  });
+
+  it("concorrencia fracionária arredonda para baixo (2,9 → 2)", async () => {
+    const { sb, voo } = sbComVoo();
+    await carregarEstadoCores(sb, ids(13), { concorrencia: 2.9 });
+    expect(voo.maximo).toBe(2);
+  });
+
   it("onProgresso chega a (13, 13), contando de 1 em 1", async () => {
     const { sb } = sbComVoo();
     const marcas: [number, number][] = [];
@@ -177,6 +195,40 @@ describe("carregarEstadoCores: leitura que falha nunca vira 'sem foto' (P-57)", 
     expect(n).toBeLessThan(13);
     await new Promise((r) => setTimeout(r, 20));
     expect(chamadas).toHaveLength(n);
+  });
+
+  it("falha na 1ª leitura: as chamadas em voo que terminam depois NÃO reportam progresso (onProgresso nunca roda)", async () => {
+    const { sb, voo } = sbComVoo((_fn, args) =>
+      args._modelo_id === "modelo-1" ? { error: erro } : { data: [] },
+    );
+    const marcas: [number, number][] = [];
+    await expect(
+      carregarEstadoCores(sb, ids(13), {
+        concorrencia: 6,
+        onProgresso: (f, t) => marcas.push([f, t]),
+      }),
+    ).rejects.toBe(erro);
+    expect(voo.emVoo).toBe(0);
+    expect(marcas).toEqual([]);
+  });
+
+  it("falha na 3ª leitura: só aparecem as leituras que terminaram ANTES (1, 2), em ordem, e nada depois do erro", async () => {
+    const { sb } = sbComVoo((_fn, args) =>
+      args._modelo_id === "modelo-3" ? { error: erro } : { data: [] },
+    );
+    const marcas: [number, number][] = [];
+    await expect(
+      carregarEstadoCores(sb, ids(13), {
+        concorrencia: 6,
+        onProgresso: (f, t) => marcas.push([f, t]),
+      }),
+    ).rejects.toBe(erro);
+    const n = marcas.length;
+    // o que veio é uma contagem 1..n, sempre com o mesmo total, e só as 2 leituras anteriores à falha terminam antes dela
+    expect(marcas).toEqual(Array.from({ length: n }, (_, i) => [i + 1, 13]));
+    expect(n).toBeLessThanOrEqual(2);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(marcas).toHaveLength(n);
   });
 
   it("uma RPC que lança também faz a promessa rejeitar", async () => {

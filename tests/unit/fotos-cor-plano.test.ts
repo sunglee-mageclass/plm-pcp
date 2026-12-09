@@ -230,6 +230,99 @@ describe("checagem do arquivo (roda antes do casamento)", () => {
   });
 });
 
+describe("tipo de arquivo fecha por padrão (mime esquisito nunca chega a aGravar)", () => {
+  // Nome = SKU exato: se a checagem do arquivo deixasse passar, o arquivo casaria e iria para aGravar.
+  const SKU = "OPVL1497PT213";
+  const SEM_FORMATO_VAZIO = /Formato\s+não aceito/; // "Formato  não aceito": o rótulo do formato veio vazio
+
+  it.each([
+    ["image/ com .jpg", "image/", `${SKU}.jpg`],
+    ["image/ com .exe", "image/", `${SKU}.exe`],
+    ["image/ sem extensão", "image/", SKU],
+    ["image/;q=1 (só parâmetro)", "image/;q=1", `${SKU}.jpg`],
+    ["image/;q=1 sem extensão", "image/;q=1", SKU],
+    ["só parâmetro, sem tipo", ";charset=x", `${SKU}.jpg`],
+    ["image/+ (subtipo só o sinal)", "image/+", `${SKU}.jpg`],
+  ])("%s → nao_imagem, fora de aGravar", (_rotulo, mime, nome) => {
+    const p = plano([arq("1", nome, { mime })]);
+    expect(p.aGravar).toEqual([]);
+    expect(p.deFora).toEqual([{ arquivoId: "1", nome, motivo: { codigo: "nao_imagem" } }]);
+    expect(modelosCasados([arq("1", nome, { mime })], INDICE)).toEqual([]);
+  });
+
+  it.each([
+    ["image/+xml (subtipo só com sufixo)", "image/+xml", `${SKU}.jpg`, "XML"],
+    ["image/+xml sem extensão", "image/+xml", SKU, "XML"],
+    ["image/png+zip (o sufixo não pode virar png)", "image/png+zip", `${SKU}.png`, "PNG+ZIP"],
+    ["image/png+zip sem extensão", "image/png+zip", SKU, "PNG+ZIP"],
+    ["image/jpeg+xml", "image/jpeg+xml", `${SKU}.jpg`, "JPEG+XML"],
+    ["image/svg+xml", "image/svg+xml", `${SKU}.svg`, "SVG"],
+    ["image/pjpeg", "image/pjpeg", `${SKU}.jpg`, "PJPEG"],
+    ["image/heic", "image/heic", SKU, "HEIC"],
+  ])("%s → formato_nao_suportado (%#), fora de aGravar", (_rotulo, mime, nome, rotulo) => {
+    const p = plano([arq("1", nome, { mime })]);
+    expect(p.aGravar).toEqual([]);
+    expect(p.deFora).toHaveLength(1);
+    expect(p.deFora[0].motivo).toEqual({ codigo: "formato_nao_suportado", extensao: rotulo });
+    expect(textoMotivo(p.deFora[0].motivo)).toBe(
+      `Formato ${rotulo} não aceito ${TRACO} envie JPG, PNG ou WEBP (foto HEIC do iPhone: exporte como JPG).`,
+    );
+  });
+
+  it("nenhum desses mimes gera texto de formato com rótulo vazio ('Formato  não aceito')", () => {
+    const mimes = [
+      "image/",
+      "image/;q=1",
+      "image/+xml",
+      "image/+",
+      "image/png+zip",
+      ";x",
+      "image/ ",
+      "image/;",
+    ];
+    for (const mime of mimes) {
+      const p = plano([arq("1", `${SKU}.jpg`, { mime })]);
+      expect(p.aGravar).toEqual([]);
+      for (const d of p.deFora) expect(textoMotivo(d.motivo)).not.toMatch(SEM_FORMATO_VAZIO);
+    }
+  });
+
+  it.each([
+    ["image/webp sem extensão", "image/webp", SKU],
+    ["IMAGE/JPEG em maiúsculas", "IMAGE/JPEG", `${SKU}.jpg`],
+    ["image/jpeg; charset=x (parâmetro é descartado)", "image/jpeg; charset=x", `${SKU}.jpg`],
+    ["image/png com espaços em volta", "  image/png  ", `${SKU}.png`],
+    ["image/jpg (grafia comum, não padrão)", "image/jpg", `${SKU}.jpeg`],
+    ["extensão desconhecida com mime aceito (.jfif)", "image/jpeg", `${SKU}.jfif`],
+    // Aceito por desenho (ruling): a checagem não lê bytes; quem decodifica é a compressão da gravação.
+    [".pdf com mime forjado image/png passa", "image/png", `${SKU}.pdf`],
+    [".exe com mime forjado image/jpeg passa", "image/jpeg", `${SKU}.exe`],
+  ])("%s → segue para o casamento", (_rotulo, mime, nome) => {
+    const p = plano([arq("1", nome, { mime })]);
+    expect(p.deFora).toEqual([]);
+    expect(p.aGravar.map((l) => l.arquivoId)).toEqual(["1"]);
+  });
+
+  it("sem mime (ou mime só com espaços) vale a extensão: .JPG passa, .heic e .pdf não", () => {
+    for (const mime of ["", "   "]) {
+      expect(plano([arq("1", `${SKU}.JPG`, { mime })]).aGravar).toHaveLength(1);
+      expect(plano([arq("1", `${SKU}.heic`, { mime })]).deFora[0].motivo).toEqual({
+        codigo: "formato_nao_suportado",
+        extensao: "HEIC",
+      });
+      expect(plano([arq("1", `${SKU}.pdf`, { mime })]).deFora[0].motivo).toEqual({
+        codigo: "nao_imagem",
+      });
+    }
+  });
+
+  it("extensão de imagem fora da lista com mime aceito (.heic + image/jpeg) segue recusada", () => {
+    const p = plano([arq("1", `${SKU}.heic`, { mime: "image/jpeg" })]);
+    expect(p.aGravar).toEqual([]);
+    expect(p.deFora[0].motivo).toEqual({ codigo: "formato_nao_suportado", extensao: "HEIC" });
+  });
+});
+
 describe("casamento com a cor do produto", () => {
   it("cor livre: vai para aGravar com o ponteiro da variante vindo do estado", () => {
     const p = plano([arq("1", "OPVL1497PT213.jpg")]);

@@ -45,29 +45,55 @@ function extensaoDoNome(nome: string): string {
 }
 
 /**
- * Checa o arquivo em si, antes de qualquer casamento. A precedência é a ordem das regras:
- *  - `nao_imagem`: com mime informado, não é `image/*`; sem mime, a extensão não é de imagem;
- *  - `formato_nao_suportado`: é imagem, mas a extensão ou o mime é de um formato que a gravação não aceita (HEIC, GIF,
- *    SVG…). Nome sem extensão ou com extensão desconhecida passa se o mime for de um formato aceito;
+ * Rótulo (só de exibição) do formato recusado, a partir do subtipo do mime: `svg+xml` → `SVG`, `+xml` → `XML`,
+ * `png+zip` → `PNG+ZIP` (a parte antes do `+` seria `PNG`, que a loja aceita: "Formato PNG não aceito" não faria sentido).
+ * Vazio = não há o que mostrar; quem chama trata como "não é imagem".
+ */
+function rotuloDoSubtipo(subtipo: string): string {
+  const [base, ...sufixos] = subtipo.split("+");
+  const antes = base.trim();
+  if (sufixos.length === 0) return antes.toUpperCase();
+  if (antes === "") return sufixos.join("+").trim().toUpperCase();
+  if (LIMITES.extensoes.includes(antes)) return subtipo.trim().toUpperCase();
+  return antes.toUpperCase();
+}
+
+/**
+ * Checa o arquivo em si, antes de qualquer casamento. FECHA POR PADRÃO: só passa o que é claramente JPG, PNG ou
+ * WEBP. A precedência é a ordem das regras:
+ *  - `nao_imagem`: com mime informado, não é `image/<subtipo>` (sem `image/`, ou com o subtipo vazio: `image/`,
+ *    `image/;q=1`); sem mime, a extensão não é de imagem. Só os parâmetros `;…` do mime são descartados;
+ *  - `formato_nao_suportado`: a extensão é de imagem, mas fora da lista (HEIC, GIF…), OU o subtipo COMPLETO do mime não
+ *    está na lista (`svg+xml`, `png+zip`, `heic`, `pjpeg`: um sufixo `+…` nunca é cortado para "parecer" aceito).
+ *    Nome sem extensão ou com extensão desconhecida passa se o mime for de um formato aceito;
  *  - `grande_demais`: acima de `maxBytes` (exatamente 20 MB passa). O `mb` do aviso arredonda PARA CIMA, para nunca
  *    ler "Arquivo de 20 MB — o limite é 20 MB".
+ * Aceito de propósito (ruling): um `.exe` ou `.pdf` com mime `image/png|jpeg|webp` forjado passa por aqui. O navegador
+ * deriva o mime da extensão, então isso só acontece com arquivo forjado, e a compressão da gravação recusa o que
+ * não decodifica; esta checagem não lê os bytes.
  */
 function checarArquivo(a: ArquivoEntrada): Motivo | null {
   const ext = extensaoDoNome(a.nome);
   const mime = (a.mime ?? "").trim().toLowerCase();
-  const mimeEhImagem = mime.startsWith(PREFIXO_MIME_IMAGEM);
   const extEhImagem = EXTENSOES_IMAGEM.includes(ext);
 
-  if (mime !== "" ? !mimeEhImagem : !extEhImagem) return { codigo: "nao_imagem" };
+  let subtipo = "";
+  if (mime !== "") {
+    const essencia = mime.split(";")[0].trim();
+    if (!essencia.startsWith(PREFIXO_MIME_IMAGEM)) return { codigo: "nao_imagem" };
+    subtipo = essencia.slice(PREFIXO_MIME_IMAGEM.length);
+    if (subtipo === "") return { codigo: "nao_imagem" };
+  } else if (!extEhImagem) {
+    return { codigo: "nao_imagem" };
+  }
 
-  const subtipo = mimeEhImagem
-    ? mime.slice(PREFIXO_MIME_IMAGEM.length).split(/[+;]/)[0].trim()
-    : "";
   if (extEhImagem && !LIMITES.extensoes.includes(ext)) {
     return { codigo: "formato_nao_suportado", extensao: ext.toUpperCase() };
   }
   if (subtipo !== "" && !LIMITES.extensoes.includes(subtipo)) {
-    return { codigo: "formato_nao_suportado", extensao: subtipo.toUpperCase() };
+    const rotulo = rotuloDoSubtipo(subtipo);
+    if (rotulo === "") return { codigo: "nao_imagem" };
+    return { codigo: "formato_nao_suportado", extensao: rotulo };
   }
 
   if (a.bytes > LIMITES.maxBytes) return { codigo: "grande_demais", mb: Math.ceil(a.bytes / MIB) };
