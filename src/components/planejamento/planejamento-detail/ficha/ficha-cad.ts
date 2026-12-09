@@ -48,20 +48,22 @@ type CtxCad = { artigoMap: Record<string, ArtigoCad>; frozen: Record<string, num
 /**
  * Regra ÚNICA do "FANTASMA REMOVÍVEL" (idêntica à da limpeza do banco): uma linha do CAD que NÃO existe mais na composição (BOM) e
  * que ninguém usou. Vale quando TODAS: (a) sem linha do BOM com o mesmo tipo+número (`noBom` false); (b) CAD NÃO cortado
- * (`cadCortado === false` — `undefined`/`true` ⇒ não remove); (c) Σ `metragem_enviada` = 0; (d) sem dado digitado: `consumo_cad` = 0 e
+ * (`cadCortado === false` — `undefined`/`true` ⇒ não remove); (c) Σ `metragem_enviada` = 0; (d) sem dado digitado: `consumo_cad`,
+ * `tamanho_folha` e `loss_percent_cad` = 0/nulo (nenhum tem default no banco: preenchido = alguém digitou) e
  * Σ(`quantidade_folhas` + `metragem_planejada`) = 0; (e) NÃO é o Tecido 1; (f) o BOM tem ao menos 1 tecido/forro (`bomTemTecido`).
- * Não olha `tamanho_folha`/`loss_percent_cad` (de propósito: é a regra do banco). Quem chama decide `noBom` (hidratação = linhas
+ * Dado digitado nunca é apagado sozinho: a linha fica e é marcada `foraDaComposicao`. Quem chama decide `noBom` (hidratação = linhas
  * do BOM do servidor; sincronia = bloco com artigo no rascunho) e `bomTemTecido`.
  */
 export function cadLinhaFantasmaRemovivel(
-  linha: Pick<CadTecidoRow, "tipo" | "numero" | "consumo_cad"> & { variantes: Pick<CadVarianteRow, "quantidade_folhas" | "metragem_planejada" | "metragem_enviada">[] },
+  linha: Pick<CadTecidoRow, "tipo" | "numero" | "consumo_cad" | "tamanho_folha" | "loss_percent_cad"> & { variantes: Pick<CadVarianteRow, "quantidade_folhas" | "metragem_planejada" | "metragem_enviada">[] },
   o: { noBom: boolean; cadCortado: boolean | undefined; bomTemTecido: boolean },
 ): boolean {
   if (o.noBom || o.cadCortado !== false || !o.bomTemTecido) return false;
   if (linha.tipo === "tecido" && linha.numero === 1) return false;
   const soma = (f: (v: (typeof linha.variantes)[number]) => number) => linha.variantes.reduce((a, v) => a + (Number(f(v)) || 0), 0);
   if (soma((v) => v.metragem_enviada) !== 0) return false;
-  return (Number(linha.consumo_cad) || 0) === 0 && soma((v) => (Number(v.quantidade_folhas) || 0) + (Number(v.metragem_planejada) || 0)) === 0;
+  if ((Number(linha.consumo_cad) || 0) !== 0 || (Number(linha.tamanho_folha) || 0) !== 0 || (Number(linha.loss_percent_cad) || 0) !== 0) return false;
+  return soma((v) => (Number(v.quantidade_folhas) || 0) + (Number(v.metragem_planejada) || 0)) === 0;
 }
 
 const TIPO_ORDEM: Record<string, number> = { tecido: 0, forro: 1, entretela: 2 };

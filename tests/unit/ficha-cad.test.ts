@@ -378,10 +378,10 @@ describe("consumo zerado — predicados puros (CAD manda)", () => {
 describe("CAD órfão — fantasma removível some; o resto fica marcado (OPVC1640)", () => {
   const bt = (tipo: "tecido" | "forro", numero: number): TecidoRowDb => ({ id: `m-${tipo}${numero}`, tipo, numero, artigo_id: A, consumo: 1, loss_percent: 0, custo_previsto: 0 });
   const bomOpvc = [bt("tecido", 1), bt("tecido", 2), bt("forro", 1)];
-  type L = { tipo: "tecido" | "forro"; numero: number; consumo?: number; folhas?: number; planejada?: number; enviada?: number };
+  type L = { tipo: "tecido" | "forro"; numero: number; consumo?: number; folha?: number; loss?: number; folhas?: number; planejada?: number; enviada?: number };
   const linhaDb = (l: L) => ({
     id: `c-${l.tipo}${l.numero}`, numero: l.numero, tipo: l.tipo, artigo_id: A,
-    consumo_cad: l.consumo ?? 0, loss_percent_cad: 0, custo_cad: 0, tamanho_folha: 0,
+    consumo_cad: l.consumo ?? 0, loss_percent_cad: l.loss ?? 0, custo_cad: 0, tamanho_folha: l.folha ?? 0,
     artigos: { nome: "Linho", preco_por_metro: 30, unidade_medida: "metro", etiqueta_lavagem_urls: [], largura_estimada: 1.4 },
     cad_tecido_variantes: [{
       id: `cv-${l.tipo}${l.numero}`, variante_tecido_id: V1, ordem: 1, multiplicador: 1, quantidade_folhas: l.folhas ?? 0,
@@ -422,6 +422,12 @@ describe("CAD órfão — fantasma removível some; o resto fica marcado (OPVC16
       expect(out.find((t) => t.numero === 3)?.foraDaComposicao, JSON.stringify(dado)).toBe(true);
     }
   });
+  it("(4b) órfão só com tamanho_folha ou só com loss_percent_cad digitado fica, marcado (dado digitado nunca é apagado sozinho)", () => {
+    for (const dado of [{ folha: 1.2 }, { loss: 3 }]) {
+      const out = hid(cadDe([...base, { ...fantasma, ...dado }]));
+      expect(out.find((t) => t.numero === 3)?.foraDaComposicao, JSON.stringify(dado)).toBe(true);
+    }
+  });
   it("(5) Tecido 1 órfão nunca é removido (mesmo vazio)", () => {
     const out = hid(cadDe([{ tipo: "tecido", numero: 1 }, { tipo: "tecido", numero: 2 }]), [bt("tecido", 2), bt("forro", 1)]);
     expect(out.find((t) => t.tipo === "tecido" && t.numero === 1)?.foraDaComposicao).toBe(true);
@@ -458,6 +464,14 @@ describe("CAD órfão — fantasma removível some; o resto fica marcado (OPVC16
     const f2 = out.find((t) => t.tipo === "forro" && t.numero === 2)!;
     expect(f2.foraDaComposicao).toBe(true);
     expect(f2.variantes.map((v) => v.quantidade_folhas)).toEqual([3]); // o dado que a mantém NÃO é esvaziado
+  });
+  it("(7a) sincronia: órfã só com tamanho_folha ou só com loss_percent_cad digitado fica marcada, não sai", () => {
+    for (const dado of [{ folha: 1.2 }, { loss: 3 }]) {
+      const prev = hid(cadDe([...base, { ...fantasma, ...dado }]), [...bomOpvc, bt("tecido", 3)]);
+      const out = sincronizarCadComBlocos(prev, blocosOpvc(), {}, ctxCad);
+      expect(chaves(out), JSON.stringify(dado)).toContain("tecido3");
+      expect(out.find((t) => t.numero === 3)?.foraDaComposicao).toBe(true);
+    }
   });
   it("(7b) sincronia: sem bloco com artigo no BOM (BOM vazio) ou CAD cortado/ctx sem cadCortado: nada sai", () => {
     const prev = hid(cadDe([...base, fantasma]), []);
