@@ -113,8 +113,12 @@ const PREFIXO_EXPORTAR_CAMPO_INVALIDO = "exportar_campo_invalido:";
 export function textoExportarCampoInvalido(rotuloOuChave: string): string {
   return `A coluna “${rotuloOuChave}” não está disponível agora. Desmarque-a em Configurar e tente de novo.`;
 }
+const TEXTO_EXPORTAR_CAMPO_INVALIDO_SEM_CHAVE = "Uma coluna marcada não está disponível agora. Desmarque-a em Configurar e tente de novo.";
+function ehCampoInvalido(code: string, msg: string): boolean {
+  return code === "P0001" && msg.startsWith(PREFIXO_EXPORTAR_CAMPO_INVALIDO);
+}
 function chaveDoCampoInvalido(code: string, msg: string): string | null {
-  if (code !== "P0001" || !msg.startsWith(PREFIXO_EXPORTAR_CAMPO_INVALIDO)) return null;
+  if (!ehCampoInvalido(code, msg)) return null;
   return msg.slice(PREFIXO_EXPORTAR_CAMPO_INVALIDO.length).trim() || null;
 }
 /** A chave da coluna que o servidor recusou (`exportar_campo_invalido: <chave>`), ou `null` se o erro é outro. */
@@ -123,8 +127,10 @@ export function chaveExportarCampoInvalido(e: unknown): string | null {
 }
 function mensagemExportar(code: string, msg: string): string | null {
   if (code === "P0001" && msg.startsWith("exportar_filtro_invalido")) return TEXTO_EXPORTAR_FILTRO_INVALIDO;
-  const chave = chaveDoCampoInvalido(code, msg);
-  if (chave) return textoExportarCampoInvalido(rotuloEmQualquerCatalogo(chave) ?? chave);
+  if (ehCampoInvalido(code, msg)) {
+    const chave = chaveDoCampoInvalido(code, msg);
+    return chave ? textoExportarCampoInvalido(rotuloEmQualquerCatalogo(chave) ?? chave) : TEXTO_EXPORTAR_CAMPO_INVALIDO_SEM_CHAVE;
+  }
   return null;
 }
 

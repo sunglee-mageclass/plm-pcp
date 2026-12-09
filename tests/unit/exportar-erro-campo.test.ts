@@ -144,6 +144,12 @@ describe("mensagemErro — `exportar_campo_invalido: <chave>` vira texto PT com 
     expect(mensagemErro(erroCampo("null"), "fallback")).toBe(TEXTO("null"));
   });
 
+  it("sem chave nenhuma na mensagem (o servidor manda 'null', mas por segurança): texto sem a chave, nunca o cru", () => {
+    const txt = mensagemErro({ code: "P0001", message: "exportar_campo_invalido:" }, "fallback");
+    expect(txt).toBe("Uma coluna marcada não está disponível agora. Desmarque-a em Configurar e tente de novo.");
+    expect(chaveExportarCampoInvalido({ code: "P0001", message: "exportar_campo_invalido:" })).toBeNull(); // sem chave, não há o que desmarcar
+  });
+
   it("o texto não é o cru do servidor e não tem o prefixo técnico", () => {
     expect(mensagemErro(erroCampo("lancamento"))).not.toContain("exportar_campo_invalido");
   });
