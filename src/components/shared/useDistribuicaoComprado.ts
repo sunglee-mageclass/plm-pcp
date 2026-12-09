@@ -9,9 +9,9 @@
 // só o que o dialog precisa: a LISTA de tamanhos da grade, se a grade está preenchida, o `pcCard` por
 // variante (total da grade por cor) e se o CAD já foi enviado à Explosão (dialog só-leitura).
 //
-// A grade cor×tamanho mora no modelo espelho (`modelo_grades`), então ela só existe DEPOIS que o produto
-// vira card (`modelo_id`). Produto sem card = sem grade = o gatilho fica desabilitado ("crie o card e
-// preencha a grade no Planejamento"). Acessório = grade única "UN" (o dialog não espalha por tamanho).
+// A grade cor×tamanho do CARD mora no modelo espelho (`modelo_grades`), mas o dialog NÃO depende dela: a grade é
+// derivável da proporção × qtd. Produto sem card (ou card sem grade) devolve tamanhos vazios aqui e o card do produto
+// deriva da proporção (`resolverGradeDistribuicaoComprado`, em `distribuicao-produto.ts`). Acessório = grade única "UN".
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { tamanhosDoTipo, tipoDoProduto } from "@/lib/distribuicao-produto";
@@ -25,7 +25,8 @@ export type DistribuicaoComprado = {
   erro: boolean;
   /** Tamanhos da grade (no lado do "Tamanho em"); acessório = ["UN"]. */
   tamanhosGrade: string[];
-  /** Grade cor×tamanho SEM nenhuma célula preenchida — o gatilho fica desabilitado ("preencha no Planejamento"). */
+  /** Grade do CARD sem nenhuma célula preenchida (informativo; o gatilho usa `resolverGradeDistribuicaoComprado`, que
+   *  também olha a proporção do rascunho). */
   gradeVazia: boolean;
   /** CAD enviado à Explosão → dialog só-leitura. */
   enviadoExplosao: boolean;
@@ -65,6 +66,9 @@ export function useDistribuicaoComprado({ modeloId, tamanhoTipo, acessorio, enab
     },
   });
 
+  // Sem card (`modeloId` null) não há grade do card a esperar: já está "pronta" (vazia) e o card do produto deriva
+  // tamanhos/`gradeVazia` da PROPORÇÃO (`resolverGradeDistribuicaoComprado`). Com card mas gatilho inativo = ainda não pronto.
+  if (!modeloId) return { ...VAZIO, pronto: true };
   if (!on) return { ...VAZIO, pronto: false };
   if (isError) return { ...VAZIO, pronto: true, erro: true };
   if (!isFetched || !data) return { ...VAZIO, pronto: false };

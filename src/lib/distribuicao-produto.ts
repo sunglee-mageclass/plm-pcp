@@ -326,3 +326,37 @@ export const pathDistCel = (slot: string, loja: string, varKey: string, t: strin
 /** Marcador de presença de página: o dialog está aberto e nenhum campo dele está focado (R19). Sem elemento no DOM. */
 export const pathDistAberto = (slot: string): string => `dist:${slot}:aberto`;
 export const pathEhDoProduto = (path: string | null | undefined, slot: string): boolean => !!path && path.startsWith(`dist:${slot}:`);
+
+// ── Gatilho "Distribuir por loja" nos cards COMPRADOS (PA/PI) ────────────────────────────────────────────────
+// A grade cor×tamanho é DERIVÁVEL da proporção × qtd (célula = round(prop × base)); o dialog NÃO lê `modelo_grades`
+// (só os NOMES dos tamanhos, a proporção do rascunho e o `pcCard` = grade do card ?? qtd da variante). Logo o card
+// no Planejamento (`modelo_id`) NÃO é requisito: sem card, os tamanhos saem da proporção.
+
+/** Tamanhos + "grade vazia" do dialog de um produto comprado. `tamanhosCard` = tamanhos da grade do card
+ *  (`useDistribuicaoComprado`; vazio quando não há card OU o card não tem grade). Vazio ⇒ deriva da proporção:
+ *  `tamanhosCadastro` (lista do cadastro) com proporção > 0, no lado do "Tamanho em". Acessório = ["UN"] (sem proporção,
+ *  nunca bloqueado). `gradeVazia` = nenhum tamanho utilizável = sem proporção (Σ = 0) e sem grade no card. */
+export function resolverGradeDistribuicaoComprado({ tamanhosCard, tamanhosCadastro, proporcao, acessorio, tipo }: {
+  tamanhosCard: string[];
+  tamanhosCadastro: string[];
+  proporcao: Proporcoes;
+  acessorio: boolean;
+  tipo: TamanhoTipo;
+}): { tamanhosGrade: string[]; gradeVazia: boolean } {
+  if (acessorio) return { tamanhosGrade: ["UN"], gradeVazia: false };
+  const tamanhosGrade = tamanhosCard.length > 0
+    ? tamanhosCard
+    : tamanhosDoTipo(tamanhosCadastro.filter((t) => proporcaoDoTamanho(proporcao, t) > 0), tipo);
+  return { tamanhosGrade, gradeVazia: tamanhosGrade.length === 0 };
+}
+
+/** Motivo de o gatilho "Distribuir por loja" estar desabilitado (ordem de prioridade); null = habilitado. */
+export function motivoDesabilitarDistribuir({ erro, temCores, pronto, gradeVazia }: {
+  erro: boolean; temCores: boolean; pronto: boolean; gradeVazia: boolean;
+}): string | null {
+  if (erro) return "Não foi possível carregar a grade — recarregue a página";
+  if (!temCores) return "Adicione as cores antes de distribuir";
+  if (!pronto) return "Carregando a grade…";
+  if (gradeVazia) return "Preencha a proporção de grade";
+  return null;
+}
