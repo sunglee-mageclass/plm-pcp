@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Field } from "./shared";
 import { ConsumoSugestao } from "@/components/shared/ConsumoSugestao";
 import { EtiquetaLavagemArtigoView } from "@/components/shared/EtiquetaLavagemArtigo";
@@ -66,6 +67,11 @@ export function CadTecidosSection({ tecidos, updateTec, updateVar, autoFolhas, o
         <Card key={`${t.tipo}-${t.numero}-${i}`} className="p-4 max-md:p-3 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="capitalize">{t.tipo} {t.numero}</Badge>
+            {t.foraDaComposicao && (
+              <StatusBadge tone="warning" title="Este tecido não está mais na composição do produto. Remova se não for usado.">
+                Fora da composição
+              </StatusBadge>
+            )}
             <span className="text-sm font-medium">{t.artigo_nome ?? "Sem artigo"}</span>
             <span className="text-xs text-muted-foreground">(preço: R$ {fmtNum(t.preco)}/m</span>
             {Number(t.largura ?? 0) > 0 ? (

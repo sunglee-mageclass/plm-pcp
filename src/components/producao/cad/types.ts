@@ -35,6 +35,12 @@ export type TecidoRow = {
   categorias_label?: string;
   etiqueta_lavagem_urls?: string[];
   variantes: VarianteRow[];
+  /**
+   * SÓ de tela (Sheet do Planejamento): a linha do CAD que NÃO está mais na composição (BOM) mas não pôde ser removida (CAD
+   * cortado, metragem/dado digitado, Tecido 1) — mostra o selo "Fora da composição". NUNCA vai ao servidor
+   * (`montarCadPayload` mapeia campo a campo) nem entra no snapshot/assinatura do CAD.
+   */
+  foraDaComposicao?: boolean;
 };
 
 export type GradeRow = {

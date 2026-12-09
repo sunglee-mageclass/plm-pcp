@@ -35,7 +35,7 @@ const TAMANHOS_PADRAO = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
 /** F3.3 — `cad` + `cad_tecidos` (com o artigo) + `cad_tecido_variantes` (com os rótulos): os MESMOS campos do Dev
  *  (ModeloDetailPanel.tsx:520, :531), numa query só. Sem espaços (o supabase-js os tira da URL — o QA casa por isto). */
 const SELECT_CAD_FICHA =
-  "id,cad_tecidos(id,numero,tipo,artigo_id,consumo_cad,loss_percent_cad,custo_cad,tamanho_folha," +
+  "id,enviado_corte,cad_tecidos(id,numero,tipo,artigo_id,consumo_cad,loss_percent_cad,custo_cad,tamanho_folha," +
   "artigos:artigo_id(nome,preco_por_metro,unidade_medida,etiqueta_lavagem_urls,largura_estimada)," +
   "cad_tecido_variantes(id,variante_tecido_id,ordem,multiplicador,quantidade_folhas,metragem_planejada,metragem_enviada,complementa_variante_ids," +
   "variantes_tecido:variante_tecido_id(nome_variante,codigo_variante,cor:cor_id(nome),apelido:cor_apelido_id(nome))))";

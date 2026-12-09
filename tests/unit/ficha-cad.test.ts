@@ -106,7 +106,10 @@ describe("sincronizarCadComBlocos — BOM → CAD (Dev :1314-1386 + T4)", () => 
     );
     const out = sincronizarCadComBlocos(hidratadoComCad(), b, {}, ctx);
     expect(out.map((t) => `${t.tipo}${t.numero}:${t.id ?? "-"}`)).toEqual(["tecido1:ct1", "tecido2:-"]);
-    expect(out[0].variantes).toEqual([]);
+    // Fix CAD órfão: o Tecido 1 do servidor, com folhas digitadas, saiu da composição mas NÃO é removível ⇒ fica INTACTO
+    // (antes esvaziava as variantes em silêncio) e marcado "fora da composição".
+    expect(out[0].variantes.map((v) => [v.variante_tecido_id, v.quantidade_folhas])).toEqual([[V1, 4], [V2, 0]]); // folhas digitadas preservadas
+    expect(out[0].foraDaComposicao).toBe(true);
     // consumo zerado (03/dez): a linha nova nasce 0/0/0 mesmo com o bloco em 1,1 — o consumo do bloco é só sugestão.
     expect(out[1]).toMatchObject({ artigo_id: A, consumo_cad: 0, loss_percent_cad: 0, custo_cad: 0, preco: 30, largura: 1.4, artigo_nome: "Linho" });
   });
@@ -366,5 +369,119 @@ describe("consumo zerado — predicados puros (CAD manda)", () => {
     expect(cadPreenchidoParaBloco(cad, "forro", 1)).toBe(false); // CAD zerado = BOM editável
     expect(cadPreenchidoParaBloco(cad, "tecido", 2)).toBe(false); // sem linha
     expect(cadPreenchidoParaBloco([], "tecido", 1)).toBe(false); // sem CAD
+  });
+});
+
+
+// Fix CAD órfão (09/dez) — a tela não pode manter/regravar o tecido/forro que SAIU da composição (BOM). Regra única
+// `cadLinhaFantasmaRemovivel` (idêntica à da limpeza do banco); órfã que não pode sair fica marcada `foraDaComposicao`.
+describe("CAD órfão — fantasma removível some; o resto fica marcado (OPVC1640)", () => {
+  const bt = (tipo: "tecido" | "forro", numero: number): TecidoRowDb => ({ id: `m-${tipo}${numero}`, tipo, numero, artigo_id: A, consumo: 1, loss_percent: 0, custo_previsto: 0 });
+  const bomOpvc = [bt("tecido", 1), bt("tecido", 2), bt("forro", 1)];
+  type L = { tipo: "tecido" | "forro"; numero: number; consumo?: number; folhas?: number; planejada?: number; enviada?: number };
+  const linhaDb = (l: L) => ({
+    id: `c-${l.tipo}${l.numero}`, numero: l.numero, tipo: l.tipo, artigo_id: A,
+    consumo_cad: l.consumo ?? 0, loss_percent_cad: 0, custo_cad: 0, tamanho_folha: 0,
+    artigos: { nome: "Linho", preco_por_metro: 30, unidade_medida: "metro", etiqueta_lavagem_urls: [], largura_estimada: 1.4 },
+    cad_tecido_variantes: [{
+      id: `cv-${l.tipo}${l.numero}`, variante_tecido_id: V1, ordem: 1, multiplicador: 1, quantidade_folhas: l.folhas ?? 0,
+      metragem_planejada: l.planejada ?? 0, metragem_enviada: l.enviada ?? 0, complementa_variante_ids: null,
+      variantes_tecido: { nome_variante: "Areia", codigo_variante: "AR", cor: { nome: "Bege" }, apelido: null },
+    }],
+  });
+  const cadDe = (ls: L[], corte: boolean | null | "ausente" = false): CadRowDb => ({
+    id: "cad-x", ...(corte === "ausente" ? {} : { enviado_corte: corte }), cad_tecidos: ls.map(linhaDb),
+  });
+  const hid = (cad: CadRowDb, bom: TecidoRowDb[] = bomOpvc) => hidratarCad({ cad, bomTecidos: bom, bomVariantes: [], artigoMap, frozen: {} });
+  const chaves = (rows: CadTecidoRow[]) => rows.map((t) => `${t.tipo}${t.numero}`);
+  const base: L[] = [{ tipo: "tecido", numero: 1, consumo: 1.5 }, { tipo: "tecido", numero: 2 }, { tipo: "forro", numero: 1 }];
+  const fantasma: L = { tipo: "tecido", numero: 3 };
+
+  it("(1) caso OPVC1640: tecido 3 sem dado some na hidratação; os da composição ficam sem selo", () => {
+    const out = hid(cadDe([...base.slice(0, 2), fantasma, base[2]]));
+    expect(chaves(out)).toEqual(["tecido1", "tecido2", "forro1"]);
+    expect(out.some((t) => t.foraDaComposicao)).toBe(false);
+  });
+  it("(2) CAD cortado: o órfão fica, marcado", () => {
+    const out = hid(cadDe([...base, fantasma], true));
+    expect(chaves(out)).toEqual(["tecido1", "tecido2", "tecido3", "forro1"]);
+    expect(out.find((t) => t.numero === 3)?.foraDaComposicao).toBe(true);
+    expect(out.filter((t) => t.foraDaComposicao)).toHaveLength(1);
+  });
+  it("(2b) enviado_corte ausente (não carregado) = não remove (só remove com false/null explícito)", () => {
+    expect(chaves(hid(cadDe([...base, fantasma], "ausente")))).toContain("tecido3");
+    expect(chaves(hid(cadDe([...base, fantasma], null)))).not.toContain("tecido3"); // null = não cortado
+  });
+  it("(3) órfão com metragem_enviada > 0 fica, marcado", () => {
+    const out = hid(cadDe([...base, { ...fantasma, enviada: 2 }]));
+    expect(out.find((t) => t.numero === 3)?.foraDaComposicao).toBe(true);
+  });
+  it("(4) órfão com consumo, folhas ou metragem planejada fica, marcado", () => {
+    for (const dado of [{ consumo: 0.5 }, { folhas: 1 }, { planejada: 3 }]) {
+      const out = hid(cadDe([...base, { ...fantasma, ...dado }]));
+      expect(out.find((t) => t.numero === 3)?.foraDaComposicao, JSON.stringify(dado)).toBe(true);
+    }
+  });
+  it("(5) Tecido 1 órfão nunca é removido (mesmo vazio)", () => {
+    const out = hid(cadDe([{ tipo: "tecido", numero: 1 }, { tipo: "tecido", numero: 2 }]), [bt("tecido", 2), bt("forro", 1)]);
+    expect(out.find((t) => t.tipo === "tecido" && t.numero === 1)?.foraDaComposicao).toBe(true);
+    expect(out.find((t) => t.tipo === "tecido" && t.numero === 1)?.id).toBe("c-tecido1");
+  });
+  it("(6) BOM vazio: nada é removido nem marcado (inclusive a assinatura do servidor, que hidrata com BOM vazio)", () => {
+    const cad = cadDe([...base, fantasma]);
+    const out = hid(cad, []);
+    expect(chaves(out)).toEqual(["tecido1", "tecido2", "tecido3", "forro1"]);
+    expect(out.some((t) => t.foraDaComposicao)).toBe(false);
+    expect(assinaturaCadServidor(cad)).toBe(assinaturaCad(out));
+  });
+  it("(6b) o CAD só tinha fantasmas: segue o BOM (linhas novas do BOM entram) sem quebrar", () => {
+    const out = hid(cadDe([{ tipo: "forro", numero: 1 }, { tipo: "tecido", numero: 3 }]), [bt("tecido", 1)]);
+    expect(chaves(out)).toEqual(["tecido1"]);
+    expect(out[0].id).toBeUndefined();
+  });
+  it("hidratar não deixa o 'não salvo' mexer: fantasma sem dado não muda a assinatura nem a assinatura do servidor", () => {
+    const comFantasma = cadDe([...base, fantasma]);
+    expect(assinaturaCad(hid(comFantasma))).toBe(assinaturaCadServidor(comFantasma));
+  });
+
+  const ctxCad = { ...ctx, cadCortado: false };
+  const blocosOpvc = () => blocos(
+    bloco("tecido", 1, { artigo_id: A, variantes: vars(V1) }),
+    bloco("tecido", 2, { artigo_id: A, variantes: vars(V1) }),
+    bloco("forro", 1, { artigo_id: F, variantes: vars(V1) }),
+  );
+  it("(7) sincronia: linha COM id que perdeu o bloco e é fantasma sai; a que tem dado fica marcada, intacta", () => {
+    const prev = hid(cadDe([...base, fantasma, { tipo: "forro", numero: 2, folhas: 3 }]), [...bomOpvc, bt("forro", 2)]);
+    const out = sincronizarCadComBlocos(prev, blocosOpvc(), {}, ctxCad);
+    expect(chaves(out)).toEqual(["tecido1", "tecido2", "forro1", "forro2"]);
+    expect(chaves(out)).not.toContain("tecido3");
+    const f2 = out.find((t) => t.tipo === "forro" && t.numero === 2)!;
+    expect(f2.foraDaComposicao).toBe(true);
+    expect(f2.variantes.map((v) => v.quantidade_folhas)).toEqual([3]); // o dado que a mantém NÃO é esvaziado
+  });
+  it("(7b) sincronia: sem bloco com artigo no BOM (BOM vazio) ou CAD cortado/ctx sem cadCortado: nada sai", () => {
+    const prev = hid(cadDe([...base, fantasma]), []);
+    expect(sincronizarCadComBlocos(prev, blocos(), {}, ctxCad)).toBe(prev);
+    const comFantasma = hid(cadDe([...base, fantasma]), []); // hidratado com BOM vazio ⇒ fantasma presente
+    expect(chaves(sincronizarCadComBlocos(comFantasma, blocosOpvc(), {}, { ...ctx, cadCortado: true }))).toContain("tecido3");
+    expect(chaves(sincronizarCadComBlocos(comFantasma, blocosOpvc(), {}, ctx))).toContain("tecido3");
+  });
+  it("(7c) sincronia: linha sem id (nova) segue a lógica de antes; referência estável quando nada muda; o selo some se o bloco volta", () => {
+    const prev = hid(cadDe([...base, { tipo: "forro", numero: 2, folhas: 3 }]), [...bomOpvc, bt("forro", 2)]);
+    const marcada = sincronizarCadComBlocos(prev, blocosOpvc(), {}, ctxCad);
+    expect(sincronizarCadComBlocos(marcada, blocosOpvc(), {}, ctxCad)).toBe(marcada); // sem laço de efeito
+    const volta = blocos(...blocosOpvc().filter((b) => b.artigo_id), bloco("forro", 2, { artigo_id: F, variantes: vars(V1) }));
+    const limpa = sincronizarCadComBlocos(marcada, volta, {}, ctxCad);
+    expect(limpa.find((t) => t.tipo === "forro" && t.numero === 2)?.foraDaComposicao).toBeUndefined();
+  });
+  it("(8) o payload do Salvar não leva foraDaComposicao nem o fantasma removido; snapshot/assinatura ignoram a flag", () => {
+    const marcado = hid(cadDe([...base, { ...fantasma, folhas: 2 }, { tipo: "forro", numero: 2 }]), bomOpvc);
+    expect(marcado.some((t) => t.foraDaComposicao)).toBe(true);
+    const payload = montarCadPayload({ cad: marcado, grades: [], aviamentos: [], etiquetas: [], proporcoes: {} });
+    expect(JSON.stringify(payload)).not.toContain("foraDaComposicao");
+    expect(payload._tecidos.map((t) => `${t.tipo}${t.numero}`)).toEqual(["tecido1", "tecido2", "tecido3", "forro1"]); // forro2 (fantasma) ausente
+    const semFlag = marcado.map(({ foraDaComposicao: _f, ...t }) => t);
+    expect(snapshotCad(marcado)).toBe(snapshotCad(semFlag));
+    expect(assinaturaCad(marcado)).toBe(assinaturaCad(semFlag));
   });
 });

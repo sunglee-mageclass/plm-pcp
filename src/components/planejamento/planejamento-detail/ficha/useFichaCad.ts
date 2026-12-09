@@ -78,7 +78,9 @@ export function useFichaCad({
     cargaPendenteRef.current = false;
   }, [modeloId]);
 
-  const ctx = useMemo(() => ({ artigoMap: dados.artigoMap, frozen: dados.frozenPrecos }), [dados.artigoMap, dados.frozenPrecos]);
+  // `cadCortado`: `enviado_corte` do CAD do servidor (regra do "fantasma removível" — ficha-cad.ts); `undefined` = ainda não carregado.
+  const cadCortado = dados.cadData === undefined ? undefined : dados.cadData?.enviado_corte === true;
+  const ctx = useMemo(() => ({ artigoMap: dados.artigoMap, frozen: dados.frozenPrecos, cadCortado }), [dados.artigoMap, dados.frozenPrecos, cadCortado]);
 
   // "Pendente" = há uma carga do BOM (`cargaSeq`, > 0) que este hook ainda não aplicou — calculado a cada render
   // (síncrono, antes do efeito abaixo rodar) e mantido em ref p/ leitura fora do ciclo de render (a captura do Salvar).
