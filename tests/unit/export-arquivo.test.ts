@@ -81,11 +81,11 @@ const OPTS = {
   keysValidas: keysValidasDoTipo("produto"),
   catalogo: catalogoDoTipo("produto"),
 };
-let escrito: { wb: XLSX.WorkBook; nome: string } | null;
+let escrito: { wb: XLSX.WorkBook; nome: string; opts?: XLSX.WritingOptions } | null;
 beforeEach(() => {
   escrito = null;
   writeFile.mockReset();
-  writeFile.mockImplementation((wb: XLSX.WorkBook, nome: string) => { escrito = { wb, nome }; });
+  writeFile.mockImplementation((wb: XLSX.WorkBook, nome: string, opts?: XLSX.WritingOptions) => { escrito = { wb, nome, opts }; });
 });
 /** O que foi para a aba: matriz de texto (1ª linha = cabeçalho). */
 const aba = (nome: string): string[][] => XLSX.utils.sheet_to_json(escrito!.wb.Sheets[nome], { header: 1, raw: false }) as string[][];
@@ -322,5 +322,28 @@ describe("baixarExport — número vira célula numérica; texto (inclusive cód
     baixarExport({ colunas: ["nome", "ncm", "preco_venda", "servicos_total", "peso"], niveis: { "1": [linha] } }, ["1"], "exp", OPTS);
     const csv = XLSX.write(escrito!.wb, { type: "string", bookType: "csv" });
     expect(csv.trim().split("\n")).toEqual(["Nome,NCM,Preço de venda,Total serviços (R$),Peso", "Vestido,01234567,113.09,-5,0"]);
+  });
+});
+
+// CSV com número LONGO: o formato General do SheetJS trunca (123456789.12 → 123456789.1; 9999999999.99 → 1E+10); `rawNumbers: true` grava o número exato,
+// como o `String(v)` de antes. O .xlsx não muda (o valor da célula numérica é o mesmo).
+describe("baixarExport — CSV com número longo sai exato (rawNumbers); o xlsx não muda", () => {
+  const dados = { colunas: ["nome", "preco_venda"], niveis: { "1": [{ nome: "A", preco_venda: 123456789.12 }, { nome: "B", preco_venda: 9999999999.99 }, { nome: "C", preco_venda: -0.05 }] } };
+  /** O que o SheetJS escreveria no arquivo, com as MESMAS opções que `baixarExport` passou ao `writeFile`. */
+  const comoGravado = (bookType: "csv" | "xlsx") => XLSX.write(escrito!.wb, { ...escrito!.opts, type: bookType === "csv" ? "string" : "base64", bookType });
+
+  it("1 nível (CSV): 123456789.12 e 9999999999.99 saem completos (sem '123456789.1' nem '1E+10')", () => {
+    baixarExport(dados, ["1"], "exp", OPTS);
+    expect(escrito?.nome).toBe("exp.csv");
+    const linhas = (comoGravado("csv") as string).trim().split("\n");
+    expect(linhas).toEqual(["Nome,Preço de venda", "A,123456789.12", "B,9999999999.99", "C,-0.05"]);
+  });
+
+  it("2 níveis (.xlsx): continua célula numérica com o valor exato, e as opções do CSV não mudam o arquivo", () => {
+    baixarExport({ colunas: dados.colunas, niveis: { "1": dados.niveis["1"], "2": dados.niveis["1"] } }, ["1", "2"], "exp", OPTS);
+    expect(escrito?.nome).toBe("exp.xlsx");
+    const ws = escrito!.wb.Sheets["SKU"];
+    expect(ws["B3"]).toMatchObject({ t: "n", v: 9999999999.99 });
+    expect(comoGravado("xlsx")).toBe(XLSX.write(escrito!.wb, { type: "base64", bookType: "xlsx" })); // com e sem as opções: byte a byte igual
   });
 });

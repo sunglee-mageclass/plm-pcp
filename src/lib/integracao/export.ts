@@ -30,18 +30,23 @@ function escaparCelula(v: string): string {
   return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
 }
 
-/** Célula do arquivo: texto ou NÚMERO (célula numérica do SheetJS, tipo `n`). */
+/** Célula do arquivo: texto ou NÚMERO (célula numérica do SheetJS, tipo `n`; no .csv o número vai escrito por extenso). */
 export type CelulaExport = string | number;
 
 /**
- * Célula do CORPO. Um NÚMERO JS finito vindo do servidor (preço, peso, metros, estoque, nº de OCs, grade, versão…) vai como NÚMERO: célula numérica
- * no .xlsx/.csv — o SOMA do Excel o enxerga e o Excel PT-BR lê o decimal pela configuração regional (como TEXTO "113.09" ficava fora do SOMA e o ponto
- * não era decimal). Nem escape nem formatação: o sinal de menos de -113.09 não é fórmula (o Estoque previsto pode ser negativo); 0 é valor real.
+ * Célula do CORPO. Um NÚMERO JS finito vindo do servidor (preço, peso, metros, estoque, nº de OCs, grade, versão…) vai como NÚMERO: no .xlsx (2+ níveis)
+ * é CÉLULA NUMÉRICA — o SOMA do Excel a enxerga e o Excel PT-BR lê o decimal pela configuração regional (como TEXTO "113.09" ficava fora do SOMA e o
+ * ponto não era decimal). Nem escape nem formatação: o sinal de menos de -113.09 não é fórmula (o Estoque previsto pode ser negativo); 0 é valor real.
  * Só TEXTO passa por `escaparCelula` (a string "-2" continua escapada); null/undefined sai vazio.
  *
- * CÓDIGO nunca vira número: NCM, REF/SKU, código da aviamento/variante, Mês/Ano e Lançamento são colunas de TEXTO no banco e o servidor as devolve como
- * STRING JSON ("01234567" mantém o zero à esquerda); só quem o servidor manda como número JSON (numeric/integer do `to_jsonb`) chega aqui como `number`.
- * A regra é por TIPO do valor, não por chave: não há lista de colunas "texto" para manter. (Lançamento: o servidor devolve '1'..'5' como texto; fica texto.)
+ * ⚠️ No .csv (1 nível; o Armário é sempre CSV) NÃO existe tipo de célula: o arquivo é texto puro ("113.09", "00112233") e QUEM DECIDE o tipo é o Excel ao
+ * abrir — um NCM "00112233" tende a virar 112233 e o ponto decimal com vírgula de separador é mal lido no Excel PT-BR. Para somar/preservar zeros: 2
+ * níveis (.xlsx) ou importar o CSV como texto/dados. O número do CSV sai exato (`rawNumbers`, ver `baixarExport`).
+ *
+ * CÓDIGO nunca vira número NO NOSSO LADO: NCM, REF/SKU, código da aviamento/variante, Mês/Ano e Lançamento são colunas de TEXTO no banco e o servidor as
+ * devolve como STRING JSON ("01234567" mantém o zero à esquerda no .xlsx); só quem o servidor manda como número JSON (numeric/integer do `to_jsonb`)
+ * chega aqui como `number`. A regra é por TIPO do valor, não por chave: não há lista de colunas "texto" para manter. (Lançamento: o servidor devolve
+ * '1'..'5' como texto; fica texto.)
  */
 function celulaDoCorpo(v: unknown): CelulaExport {
   if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -83,6 +88,9 @@ export function baixarExport(
     const ws = XLSX.utils.aoa_to_sheet(montarMatriz(dados.niveis[a.nivel], a.colunas, opts.rotulos));
     XLSX.utils.book_append_sheet(wb, ws, opts.nomeAba[a.nivel]);
   }
-  XLSX.writeFile(wb, abas.length === 1 ? `${nomeBase}.csv` : `${nomeBase}.xlsx`);
+  // `rawNumbers` (só vale para CSV; o .xlsx sai byte a byte igual): sem ele o formato General do SheetJS trunca número longo no CSV
+  // (123456789.12 → 123456789.1; 9999999999.99 → 1E+10). Com ele o número sai exato, como o `String(v)` de antes.
+  const opcoes: XLSX.WritingOptions & XLSX.Sheet2CSVOpts = { rawNumbers: true };
+  XLSX.writeFile(wb, abas.length === 1 ? `${nomeBase}.csv` : `${nomeBase}.xlsx`, opcoes);
   return true;
 }
