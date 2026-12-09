@@ -30,20 +30,30 @@ function escaparCelula(v: string): string {
   return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
 }
 
-/** Texto da célula do CORPO. Um NÚMERO vindo do servidor (preço, metros, estoque…) vira texto SEM escape: o sinal de menos de "-113.09" não é
- *  fórmula, e o apóstrofo o transformaria em texto no Excel (o Estoque previsto do tecido pode ser negativo). Só TEXTO passa por `escaparCelula`
- *  (uma string "-2" continua escapada). 0 sai "0" (valor real); null/undefined sai vazio. */
-function celulaDoCorpo(v: unknown): string {
-  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+/** Célula do arquivo: texto ou NÚMERO (célula numérica do SheetJS, tipo `n`). */
+export type CelulaExport = string | number;
+
+/**
+ * Célula do CORPO. Um NÚMERO JS finito vindo do servidor (preço, peso, metros, estoque, nº de OCs, grade, versão…) vai como NÚMERO: célula numérica
+ * no .xlsx/.csv — o SOMA do Excel o enxerga e o Excel PT-BR lê o decimal pela configuração regional (como TEXTO "113.09" ficava fora do SOMA e o ponto
+ * não era decimal). Nem escape nem formatação: o sinal de menos de -113.09 não é fórmula (o Estoque previsto pode ser negativo); 0 é valor real.
+ * Só TEXTO passa por `escaparCelula` (a string "-2" continua escapada); null/undefined sai vazio.
+ *
+ * CÓDIGO nunca vira número: NCM, REF/SKU, código da aviamento/variante, Mês/Ano e Lançamento são colunas de TEXTO no banco e o servidor as devolve como
+ * STRING JSON ("01234567" mantém o zero à esquerda); só quem o servidor manda como número JSON (numeric/integer do `to_jsonb`) chega aqui como `number`.
+ * A regra é por TIPO do valor, não por chave: não há lista de colunas "texto" para manter. (Lançamento: o servidor devolve '1'..'5' como texto; fica texto.)
+ */
+function celulaDoCorpo(v: unknown): CelulaExport {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
   return escaparCelula(String(v ?? ""));
 }
 
-/** Matriz (array de arrays): 1ª linha = rótulos (do mapa `rotulos` recebido; coluna dinâmica de grade vira "M (plan)"; sem rótulo cai na própria key);
- *  depois 1 linha por item, na ordem de `campos`. */
+/** Matriz (array de arrays): 1ª linha = rótulos em TEXTO (do mapa `rotulos` recebido; coluna dinâmica de grade vira "M (plan)"; sem rótulo cai na própria
+ *  key; escapados); depois 1 linha por item, na ordem de `campos` — número do servidor como número, o resto como texto. */
 export function montarMatriz(
   linhas: Record<string, unknown>[], campos: string[], rotulos: Map<string, string>,
-): string[][] {
-  const cabecalho = campos.map((k) => escaparCelula(rotuloDaColunaExport(rotulos, k)));
+): CelulaExport[][] {
+  const cabecalho: CelulaExport[] = campos.map((k) => escaparCelula(rotuloDaColunaExport(rotulos, k)));
   const corpo = linhas.map((l) => campos.map((k) => celulaDoCorpo(l[k])));
   return [cabecalho, ...corpo];
 }

@@ -30,15 +30,15 @@ describe("montarMatriz", () => {
     expect(m[0]).toEqual(["REF / SKU", "Nome"]);
     expect(m[1]).toEqual(["B", "A"]);
   });
-  it("key fora do catálogo usa a própria key como rótulo; null vira vazio; número vira texto", () => {
+  it("key fora do catálogo usa a própria key como rótulo; null vira vazio; número segue número", () => {
     const m = montarMatriz([{ zzz: null, preco_venda: 12.5 }], ["zzz", "preco_venda"], ROT);
     expect(m[0]).toEqual(["zzz", "Preço de venda"]);
-    expect(m[1]).toEqual(["", "12.5"]);
+    expect(m[1]).toEqual(["", 12.5]); // número do servidor vai como NÚMERO (célula numérica no arquivo)
   });
   it("coluna dinâmica de grade ganha cabeçalho legível (lado do tamanho + plan/real), igual ao da prévia", () => {
     const m = montarMatriz([{ "gplan__40|M": 5, "greal__40|M": 4 }], ["gplan__40|M", "greal__40|M"], ROT);
     expect(m[0]).toEqual(["M (plan)", "M (real)"]);
-    expect(m[1]).toEqual(["5", "4"]);
+    expect(m[1]).toEqual([5, 4]);
   });
 });
 
@@ -258,5 +258,69 @@ describe.each(["tecido", "aviamento", "insumo"] as const)("baixarExport — %s: 
     baixarExport(dados, ["1"], "exp", optsTipo);
     expect(escrito?.nome).toBe("exp.csv");
     expect(cabecalho("Cabeçalho")).toEqual(catalogo.filter((c) => !c.soVariante).map((c) => c.rotulo));
+  });
+});
+
+
+// ------------------------------------------------------------------------------------------------------------------------------------------
+// Número do servidor = CÉLULA NUMÉRICA (SheetJS real): o SOMA do Excel enxerga, o Excel PT-BR lê o decimal pela configuração regional (a célula de
+// texto "113.09" ficava fora do SOMA e o ponto não era decimal). Texto — inclusive CÓDIGO (NCM, REF/SKU, código da variante, Mês/Ano), que o servidor
+// devolve como STRING — segue texto: zero à esquerda nunca se perde.
+// ------------------------------------------------------------------------------------------------------------------------------------------
+describe("baixarExport — número vira célula numérica; texto (inclusive código) segue texto", () => {
+  const COLUNAS = ["nome", "ncm", "ref_sku", "preco_venda", "peso", "versao", "lancamento", "servicos_total", "gplan__40|M", "greal__40|M"];
+  const linha = {
+    nome: "Vestido", ncm: "01234567", ref_sku: "00123", preco_venda: 113.09, peso: 0, versao: 2, lancamento: "3",
+    servicos_total: -5, "gplan__40|M": 7, "greal__40|M": null,
+  };
+  const dados = { colunas: COLUNAS, niveis: { "1": [linha], "2": [linha] } };
+  const celula = (ws: XLSX.WorkSheet, col: number, row: number) => ws[XLSX.utils.encode_cell({ c: col, r: row })] as XLSX.CellObject | undefined;
+  const tipos = (ws: XLSX.WorkSheet, row: number) => COLUNAS.map((_, c) => celula(ws, c, row)?.t);
+
+  it("montarMatriz: número finito sai NÚMERO cru (0 e negativo inclusive); texto sai texto; null vazio; cabeçalho sempre texto", () => {
+    const m = montarMatriz([linha], COLUNAS, ROT);
+    expect(m[1]).toEqual(["Vestido", "01234567", "00123", 113.09, 0, 2, "3", -5, 7, ""]);
+    expect(typeof m[1][3]).toBe("number");
+    expect(m[0].every((c) => typeof c === "string")).toBe(true);
+  });
+
+  it("texto que parece fórmula continua escapado; número negativo não é fórmula", () => {
+    const m = montarMatriz([{ nome: "-2", preco_venda: -2 }, { nome: "=1+1", preco_venda: 1e-7 }], ["nome", "preco_venda"], ROT);
+    expect(m[1]).toEqual(["'-2", -2]);
+    expect(m[2]).toEqual(["'=1+1", 1e-7]);
+  });
+
+  it("no .xlsx (SheetJS real): preços/peso/versão/total/grade saem tipo 'n'; NCM, REF, Lançamento e vazio saem 's'; zero à esquerda preservado", () => {
+    expect(baixarExport(dados, ["1", "2"], "exp", OPTS)).toBe(true);
+    const ws = escrito!.wb.Sheets["SKU"];
+    expect(tipos(ws, 1)).toEqual(["s", "s", "s", "n", "n", "n", "s", "n", "n", "s"]);
+    expect(celula(ws, 1, 1)?.v).toBe("01234567");
+    expect(celula(ws, 2, 1)?.v).toBe("00123");
+    expect(celula(ws, 3, 1)?.v).toBe(113.09);
+    expect(celula(ws, 4, 1)?.v).toBe(0);
+    expect(celula(ws, 7, 1)?.v).toBe(-5);
+    expect(celula(ws, 6, 1)?.v).toBe("3"); // Lançamento: o servidor o devolve como TEXTO ('1'..'5'); fica texto
+    // o cabeçalho é texto
+    expect(tipos(ws, 0).every((t) => t === "s")).toBe(true);
+    // as duas abas
+    expect(tipos(escrito!.wb.Sheets["Até cor"], 1)).toEqual(tipos(ws, 1));
+  });
+
+  it("ida e volta pelo arquivo .xlsx de verdade (write + read): os tipos e os valores se mantêm — o SOMA enxerga as colunas numéricas", () => {
+    baixarExport({ colunas: ["nome", "preco_venda", "ncm"], niveis: { "1": [{ nome: "A", preco_venda: 10.5, ncm: "00112233" }, { nome: "B", preco_venda: 2.25, ncm: "61091000" }] } }, ["1", "2"], "exp", OPTS);
+    const buf = XLSX.write(escrito!.wb, { type: "buffer", bookType: "xlsx" });
+    const lido = XLSX.read(buf, { type: "buffer" });
+    const ws = lido.Sheets["SKU"];
+    expect([celula(ws, 1, 1)?.t, celula(ws, 1, 2)?.t]).toEqual(["n", "n"]);
+    expect([celula(ws, 2, 1)?.t, celula(ws, 2, 2)?.t]).toEqual(["s", "s"]);
+    expect(celula(ws, 2, 1)?.v).toBe("00112233");
+    const soma = (XLSX.utils.sheet_to_json(ws, { header: 1 }) as unknown[][]).slice(1).reduce((t, l) => t + (typeof l[1] === "number" ? l[1] : 0), 0);
+    expect(soma).toBe(12.75);
+  });
+
+  it("CSV (1 nível): o número sai como número ('113.09', '-5', '0'), sem apóstrofo; texto e código intactos", () => {
+    baixarExport({ colunas: ["nome", "ncm", "preco_venda", "servicos_total", "peso"], niveis: { "1": [linha] } }, ["1"], "exp", OPTS);
+    const csv = XLSX.write(escrito!.wb, { type: "string", bookType: "csv" });
+    expect(csv.trim().split("\n")).toEqual(["Nome,NCM,Preço de venda,Total serviços (R$),Peso", "Vestido,01234567,113.09,-5,0"]);
   });
 });

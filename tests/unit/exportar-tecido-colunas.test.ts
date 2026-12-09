@@ -314,19 +314,19 @@ describe("valores na PRÉVIA (PreviaTabela)", () => {
 describe("valores no ARQUIVO (montarMatriz / baixarExport)", () => {
   const ROT = rotulosDoTipo("tecido");
 
-  it("montarMatriz: 0 sai '0', null sai vazio, negativo sai com o sinal e SEM apóstrofo, data intacta", () => {
+  it("montarMatriz: metros/nº de OCs saem como NÚMERO (0 é 0, negativo mantém o sinal sem apóstrofo), null sai vazio, data (texto) intacta", () => {
     const m = montarMatriz([LINHA_COM_DADOS, LINHA_SEM_NADA], COLUNAS, ROT);
     expect(m[0]).toEqual(["Nome", "Código da variante", ...CAMPOS_TECIDO.filter((c) => NOVAS.includes(c.key)).map((c) => c.rotulo)]);
     expect(m[1]).toEqual([
       "Viscose Teste", "VT-AZ",
-      "1234.5", "1000", "234.5", "87.25", "-113.09", "200.34", "60", "0", "27.25", "3", "0", "20/05/2026",
+      1234.5, 1000, 234.5, 87.25, -113.09, 200.34, 60, 0, 27.25, 3, 0, "20/05/2026",
     ]);
-    expect(m[2]).toEqual(["Linho Sem Movimento", "", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", ""]);
+    expect(m[2]).toEqual(["Linho Sem Movimento", "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ""]);
   });
 
   it("o sinal de menos de um NÚMERO não é fórmula: não ganha apóstrofo; texto livre que começa com '-' continua escapado", () => {
     const m = montarMatriz([{ nome: "-2", est_previsto_m: -2 }], ["nome", "est_previsto_m"], ROT);
-    expect(m[1]).toEqual(["'-2", "-2"]); // texto "-2" escapado (fórmula em potencial); número -2 não
+    expect(m[1]).toEqual(["'-2", -2]); // texto "-2" escapado (fórmula em potencial); número -2 não (e vai como número)
   });
 
   it("baixarExport (tecido, 2 níveis): aba por nível com os valores acima; as 12 passam pelo filtro de chaves do catálogo", () => {
@@ -344,9 +344,13 @@ describe("valores no ARQUIVO (montarMatriz / baixarExport)", () => {
     const aba = (nome: string) => XLSX.utils.sheet_to_json(escrito!.wb.Sheets[nome], { header: 1, raw: false }) as string[][];
     const cab = ["Nome", "Código da variante", ...CAMPOS_TECIDO.filter((c) => NOVAS.includes(c.key)).map((c) => c.rotulo)];
     expect(aba("Cabeçalho")[0]).toEqual(cab);
-    expect(aba("Cabeçalho")[1]).toEqual(montarMatriz([LINHA_COM_DADOS], COLUNAS, ROT)[1]);
+    expect(aba("Cabeçalho")[1]).toEqual(montarMatriz([LINHA_COM_DADOS], COLUNAS, ROT)[1].map(String)); // `aba` lê formatado (raw:false) = texto da célula
     expect(aba("Até variante")[0]).toEqual(cab);
     expect(aba("Até variante")[1][6]).toBe("-113.09"); // est_previsto_m (negativo) sem apóstrofo
+    const tipoDe = (nomeAba: string, c: number, r: number) => (escrito!.wb.Sheets[nomeAba][XLSX.utils.encode_cell({ c, r })] as XLSX.CellObject).t;
+    expect(tipoDe("Até variante", 6, 1)).toBe("n"); // …e é CÉLULA NUMÉRICA (o SOMA do Excel a enxerga)
+    expect([2, 3, 4, 5, 7, 8, 9, 10, 11, 12].map((c) => tipoDe("Até variante", c, 1))).toEqual(Array(10).fill("n")); // metros e nº de OCs: todos números
+    expect(tipoDe("Até variante", 13, 1)).toBe("s"); // a última entrega (DD/MM/AAAA) é texto
     // linha sem movimento: 0 continua '0'; a última entrega (null) e o código (null) ficam vazios. (sheet_to_json devolve células vazias como ausentes no fim.)
     const sem = aba("Até variante")[2];
     expect(sem[0]).toBe("Linho Sem Movimento");
