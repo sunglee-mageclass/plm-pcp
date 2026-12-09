@@ -42,6 +42,17 @@ describe("montarMatriz", () => {
   });
 });
 
+describe("montarMatriz — CSV/formula injection no CABEÇALHO", () => {
+  it("rótulo que começa com = + - @ ganha apóstrofo (o cabeçalho também carrega dado da loja: o lado letra do tamanho da grade)", () => {
+    const m = montarMatriz([{}], ["a", "gplan__40|=EVIL", "greal__40|-X", "b"], new Map([["a", "=HYPERLINK(\"http://x\")"], ["b", "Normal"]]));
+    expect(m[0]).toEqual(["'=HYPERLINK(\"http://x\")", "'=EVIL (plan)", "'-X (real)", "Normal"]);
+  });
+  it("rótulo normal (inclusive 'Serviço — valor (R$)') NÃO é alterado", () => {
+    const m = montarMatriz([{}], ["servico_valor", "nome"], ROT);
+    expect(m[0]).toEqual(["Serviço — valor (R$)", "Nome"]);
+  });
+});
+
 describe("montarMatriz — CSV/formula injection", () => {
   it("célula começando com = + - @ ganha apóstrofo (vira texto no Excel)", () => {
     const linhas = [

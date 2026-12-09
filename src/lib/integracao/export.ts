@@ -24,8 +24,8 @@ export type DadosExport = {
 
 /** Neutraliza CSV/formula injection: uma célula que começa com um caractere de fórmula (= + - @, ou
  *  tab/CR, que o Excel também interpreta) ganha um apóstrofo na frente, para o Excel/Sheets tratar o
- *  conteúdo como TEXTO e não executar `=HYPERLINK(...)`/`@cmd`/etc. Rótulos (cabeçalho) são nossos,
- *  fixos — não precisam. Só o corpo (dado do produto, texto livre) é escapado. */
+ *  conteúdo como TEXTO e não executar `=HYPERLINK(...)`/`@cmd`/etc. Vale para o corpo (dado do produto, texto
+ *  livre) E para o cabeçalho: o rótulo da coluna de grade carrega o tamanho cadastrado pela loja ("M (plan)"). */
 function escaparCelula(v: string): string {
   return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
 }
@@ -35,7 +35,7 @@ function escaparCelula(v: string): string {
 export function montarMatriz(
   linhas: Record<string, unknown>[], campos: string[], rotulos: Map<string, string>,
 ): string[][] {
-  const cabecalho = campos.map((k) => rotuloDaColunaExport(rotulos, k));
+  const cabecalho = campos.map((k) => escaparCelula(rotuloDaColunaExport(rotulos, k)));
   const corpo = linhas.map((l) => campos.map((k) => escaparCelula(String(l[k] ?? ""))));
   return [cabecalho, ...corpo];
 }
