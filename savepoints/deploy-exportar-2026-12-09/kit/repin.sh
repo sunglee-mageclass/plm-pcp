@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DEPLOY DO EXPORTAR DADOS — REPIN (só o CONTROLADOR roda, DEPOIS da revisão final das migrations; NÃO toca no banco).
-# Quando usar: a migration 20261226110000 (tecido) pode ser regerada (ex.: regra do rolo avulso). O kit NÃO fixa o md5 DEPOIS da função:
+# Quando usar: a migration 20261226110000 (tecido) pode ser regerada (ex.: 09/dez, regra do rolo derivado cancelado pelo "Cancelar rolo"). O kit NÃO fixa o md5 DEPOIS da função:
 # ele é lido da própria migration (cabeçalho + guarda + pós-condição + inverso têm de concordar). O que este script fixa em pins.txt é só
 # "esta é a versão revisada e aprovada" (md5 dos 4 arquivos SQL + o commit do código do site). Sem repin, a ida/o portão PARAM de propósito.
 set -euo pipefail
