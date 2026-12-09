@@ -1,6 +1,6 @@
 -- DIAGNOSTICO GLOBAL DO CAD (SO LEITURA) - 09/dez/2026
--- Rodar:  psql "$(cat /tmp/dburl.txt)" -f diagnostico-global.sql 2>&1 | tee saida-diag.txt      (e colar o resultado inteiro, ERROS incluidos)
---         (saida-diag.txt tem dados da loja: nao commitar)
+-- Rodar:  psql "$(cat /tmp/dburl.txt)" -f diagnostico-global.sql 2>&1 | tee ~/saida-diag-cad.txt      (e colar o resultado inteiro, ERROS incluidos)
+--         (~/saida-diag-cad.txt fica na sua pasta HOME, FORA do repositorio: tem dados da loja, nunca commitar)
 --
 -- O QUE E: uma varredura de "fantasmas/orfaos" na familia do CAD, loja por loja. NAO muda nada: a transacao e READ ONLY
 -- (o proprio Postgres recusa qualquer escrita) e termina em ROLLBACK; no fim ele prova que nao gravou nada.
@@ -309,6 +309,7 @@ SELECT loja, ref, produto, tipo, numero AS n, left(artigo, 38) AS artigo, no_cad
 \echo '--------------------------------------------------------------------------------'
 \echo 'B1. cad_tecido_variantes x modelo_tecido_variantes (cor do tecido no CAD que saiu do BOM; so tecidos que AINDA estao na composicao)'
 \echo '    ''sem uso'' = CAD NAO cortado + folhas/metragens zeradas + sem baixa + nao citada em Servicos + nao complementada por outra cor.'
+\echo '    Servico do CAD com formato inesperado em tecidos_enviados/grade_detalhe = SO REVISAO HUMANA (nao da para saber se cita a cor).'
 \echo '    Tecido 1 NUNCA e seguro (a ordem da cor liga grade/direcionamento/CQ: a poda do proximo Salvar apaga tudo isso junto).'
 \echo '--------------------------------------------------------------------------------'
 
@@ -332,6 +333,14 @@ b1 AS (
          EXISTS (SELECT 1 FROM public.estoque_tecido_baixas b WHERE b.cad_id = x.cad_id AND b.variante_tecido_id = ctv.variante_tecido_id) AS tem_baixa,
          COALESCE((SELECT bool_or(COALESCE(pt.tecidos_enviados ? ctv.variante_tecido_id::text, false) OR COALESCE(pt.grade_detalhe ? ctv.variante_tecido_id::text, false))
                      FROM public.producao_terceirizados pt WHERE pt.cad_id = x.cad_id), false) AS em_servico,
+         -- servico do CAD com formato inesperado (esperado: tecidos_enviados = array de texto; grade_detalhe = objeto; SQL NULL e ignorado):
+         -- nesse caso nao da para saber se o servico cita a cor -> nunca SEGURO
+         EXISTS (SELECT 1 FROM public.producao_terceirizados pt
+                  WHERE pt.cad_id = x.cad_id
+                    AND ((pt.tecidos_enviados IS NOT NULL AND (jsonb_typeof(pt.tecidos_enviados) <> 'array'
+                          OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(pt.tecidos_enviados) = 'array' THEN pt.tecidos_enviados ELSE '[]'::jsonb END) e
+                                      WHERE jsonb_typeof(e) <> 'string')))
+                      OR (pt.grade_detalhe IS NOT NULL AND jsonb_typeof(pt.grade_detalhe) <> 'object'))) AS servico_formato_inesperado,
          EXISTS (SELECT 1 FROM public.cad_tecido_variantes o JOIN public.cad_tecidos oc ON oc.id = o.cad_tecido_id
                   WHERE oc.cad_id = x.cad_id AND o.id <> ctv.id AND ctv.variante_tecido_id = ANY (o.complementa_variante_ids)) AS complementada,
          (CASE WHEN ct.tipo = 'tecido' AND ct.numero = 1 THEN
@@ -357,7 +366,7 @@ b1 AS (
   SELECT b1.*,
          CASE
            WHEN cortado OR usa_dado OR tem_baixa OR em_servico OR complementada THEN 'NAO SEGURO'
-           WHEN eh_t1 OR origem <> 'interno' OR cores_no_bom = 0 THEN 'SO REVISAO HUMANA'
+           WHEN eh_t1 OR origem <> 'interno' OR cores_no_bom = 0 OR servico_formato_inesperado THEN 'SO REVISAO HUMANA'
            ELSE 'SEGURO (candidato)' END AS classe,
          COALESCE(NULLIF(concat_ws('; ',
            CASE WHEN cortado THEN 'CAD cortado (corte=' || cortado_txt || ')' END,
@@ -367,7 +376,8 @@ b1 AS (
            CASE WHEN em_servico THEN 'citada em Servicos (tecido enviado/grade detalhada)' END,
            CASE WHEN complementada THEN 'outra cor do CAD a complementa' END,
            CASE WHEN origem <> 'interno' THEN 'produto de ' || origem END,
-           CASE WHEN cores_no_bom = 0 THEN 'o tecido do BOM esta SEM nenhuma cor (o CAD pode ser a unica copia das cores)' END), ''), 'nenhum impedimento achado') AS motivos
+           CASE WHEN cores_no_bom = 0 THEN 'o tecido do BOM esta SEM nenhuma cor (o CAD pode ser a unica copia das cores)' END,
+           CASE WHEN servico_formato_inesperado THEN 'servico do CAD com formato antigo/inesperado de tecidos_enviados/grade_detalhe (nao da para saber se ele cita a cor)' END), ''), 'nenhum impedimento achado') AS motivos
     FROM b1
 )
 SELECT loja, classe, count(*) AS linhas, count(DISTINCT cad_id) AS produtos, CASE WHEN classe LIKE 'SEGURO%' THEN md5(string_agg(ctv_id::text, ',' ORDER BY ctv_id)) ELSE '-' END AS codigo_da_lista FROM cls GROUP BY loja, classe ORDER BY loja, classe;
@@ -394,6 +404,14 @@ b1 AS (
          EXISTS (SELECT 1 FROM public.estoque_tecido_baixas b WHERE b.cad_id = x.cad_id AND b.variante_tecido_id = ctv.variante_tecido_id) AS tem_baixa,
          COALESCE((SELECT bool_or(COALESCE(pt.tecidos_enviados ? ctv.variante_tecido_id::text, false) OR COALESCE(pt.grade_detalhe ? ctv.variante_tecido_id::text, false))
                      FROM public.producao_terceirizados pt WHERE pt.cad_id = x.cad_id), false) AS em_servico,
+         -- servico do CAD com formato inesperado (esperado: tecidos_enviados = array de texto; grade_detalhe = objeto; SQL NULL e ignorado):
+         -- nesse caso nao da para saber se o servico cita a cor -> nunca SEGURO
+         EXISTS (SELECT 1 FROM public.producao_terceirizados pt
+                  WHERE pt.cad_id = x.cad_id
+                    AND ((pt.tecidos_enviados IS NOT NULL AND (jsonb_typeof(pt.tecidos_enviados) <> 'array'
+                          OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(pt.tecidos_enviados) = 'array' THEN pt.tecidos_enviados ELSE '[]'::jsonb END) e
+                                      WHERE jsonb_typeof(e) <> 'string')))
+                      OR (pt.grade_detalhe IS NOT NULL AND jsonb_typeof(pt.grade_detalhe) <> 'object'))) AS servico_formato_inesperado,
          EXISTS (SELECT 1 FROM public.cad_tecido_variantes o JOIN public.cad_tecidos oc ON oc.id = o.cad_tecido_id
                   WHERE oc.cad_id = x.cad_id AND o.id <> ctv.id AND ctv.variante_tecido_id = ANY (o.complementa_variante_ids)) AS complementada,
          (CASE WHEN ct.tipo = 'tecido' AND ct.numero = 1 THEN
@@ -419,7 +437,7 @@ b1 AS (
   SELECT b1.*,
          CASE
            WHEN cortado OR usa_dado OR tem_baixa OR em_servico OR complementada THEN 'NAO SEGURO'
-           WHEN eh_t1 OR origem <> 'interno' OR cores_no_bom = 0 THEN 'SO REVISAO HUMANA'
+           WHEN eh_t1 OR origem <> 'interno' OR cores_no_bom = 0 OR servico_formato_inesperado THEN 'SO REVISAO HUMANA'
            ELSE 'SEGURO (candidato)' END AS classe,
          COALESCE(NULLIF(concat_ws('; ',
            CASE WHEN cortado THEN 'CAD cortado (corte=' || cortado_txt || ')' END,
@@ -429,7 +447,8 @@ b1 AS (
            CASE WHEN em_servico THEN 'citada em Servicos (tecido enviado/grade detalhada)' END,
            CASE WHEN complementada THEN 'outra cor do CAD a complementa' END,
            CASE WHEN origem <> 'interno' THEN 'produto de ' || origem END,
-           CASE WHEN cores_no_bom = 0 THEN 'o tecido do BOM esta SEM nenhuma cor (o CAD pode ser a unica copia das cores)' END), ''), 'nenhum impedimento achado') AS motivos
+           CASE WHEN cores_no_bom = 0 THEN 'o tecido do BOM esta SEM nenhuma cor (o CAD pode ser a unica copia das cores)' END,
+           CASE WHEN servico_formato_inesperado THEN 'servico do CAD com formato antigo/inesperado de tecidos_enviados/grade_detalhe (nao da para saber se ele cita a cor)' END), ''), 'nenhum impedimento achado') AS motivos
     FROM b1
 )
 SELECT loja, ref, produto, tipo, numero AS n, cor, left(artigo, 30) AS artigo, ordem, cores_no_bom, folhas, metr_plan, metr_env, cortado_txt AS cortado, motivos, left(ctv_id::text, 8) AS id8 FROM cls WHERE classe LIKE 'SEGURO%' ORDER BY loja, ref NULLS LAST, produto, tipo, numero, ordem, ctv_id;
@@ -456,6 +475,14 @@ b1 AS (
          EXISTS (SELECT 1 FROM public.estoque_tecido_baixas b WHERE b.cad_id = x.cad_id AND b.variante_tecido_id = ctv.variante_tecido_id) AS tem_baixa,
          COALESCE((SELECT bool_or(COALESCE(pt.tecidos_enviados ? ctv.variante_tecido_id::text, false) OR COALESCE(pt.grade_detalhe ? ctv.variante_tecido_id::text, false))
                      FROM public.producao_terceirizados pt WHERE pt.cad_id = x.cad_id), false) AS em_servico,
+         -- servico do CAD com formato inesperado (esperado: tecidos_enviados = array de texto; grade_detalhe = objeto; SQL NULL e ignorado):
+         -- nesse caso nao da para saber se o servico cita a cor -> nunca SEGURO
+         EXISTS (SELECT 1 FROM public.producao_terceirizados pt
+                  WHERE pt.cad_id = x.cad_id
+                    AND ((pt.tecidos_enviados IS NOT NULL AND (jsonb_typeof(pt.tecidos_enviados) <> 'array'
+                          OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(pt.tecidos_enviados) = 'array' THEN pt.tecidos_enviados ELSE '[]'::jsonb END) e
+                                      WHERE jsonb_typeof(e) <> 'string')))
+                      OR (pt.grade_detalhe IS NOT NULL AND jsonb_typeof(pt.grade_detalhe) <> 'object'))) AS servico_formato_inesperado,
          EXISTS (SELECT 1 FROM public.cad_tecido_variantes o JOIN public.cad_tecidos oc ON oc.id = o.cad_tecido_id
                   WHERE oc.cad_id = x.cad_id AND o.id <> ctv.id AND ctv.variante_tecido_id = ANY (o.complementa_variante_ids)) AS complementada,
          (CASE WHEN ct.tipo = 'tecido' AND ct.numero = 1 THEN
@@ -481,7 +508,7 @@ b1 AS (
   SELECT b1.*,
          CASE
            WHEN cortado OR usa_dado OR tem_baixa OR em_servico OR complementada THEN 'NAO SEGURO'
-           WHEN eh_t1 OR origem <> 'interno' OR cores_no_bom = 0 THEN 'SO REVISAO HUMANA'
+           WHEN eh_t1 OR origem <> 'interno' OR cores_no_bom = 0 OR servico_formato_inesperado THEN 'SO REVISAO HUMANA'
            ELSE 'SEGURO (candidato)' END AS classe,
          COALESCE(NULLIF(concat_ws('; ',
            CASE WHEN cortado THEN 'CAD cortado (corte=' || cortado_txt || ')' END,
@@ -491,7 +518,8 @@ b1 AS (
            CASE WHEN em_servico THEN 'citada em Servicos (tecido enviado/grade detalhada)' END,
            CASE WHEN complementada THEN 'outra cor do CAD a complementa' END,
            CASE WHEN origem <> 'interno' THEN 'produto de ' || origem END,
-           CASE WHEN cores_no_bom = 0 THEN 'o tecido do BOM esta SEM nenhuma cor (o CAD pode ser a unica copia das cores)' END), ''), 'nenhum impedimento achado') AS motivos
+           CASE WHEN cores_no_bom = 0 THEN 'o tecido do BOM esta SEM nenhuma cor (o CAD pode ser a unica copia das cores)' END,
+           CASE WHEN servico_formato_inesperado THEN 'servico do CAD com formato antigo/inesperado de tecidos_enviados/grade_detalhe (nao da para saber se ele cita a cor)' END), ''), 'nenhum impedimento achado') AS motivos
     FROM b1
 )
 SELECT classe, loja, ref, produto, tipo, numero AS n, cor, left(artigo, 30) AS artigo, ordem, cores_no_bom, folhas, metr_plan, metr_env, cortado_txt AS cortado, motivos, left(ctv_id::text, 8) AS id8 FROM cls WHERE classe NOT LIKE 'SEGURO%' ORDER BY classe, loja, ref NULLS LAST, produto, tipo, numero, ordem, ctv_id;
@@ -510,6 +538,7 @@ SELECT COALESCE(t.nome, '(sem loja)') AS loja, count(*) AS cores_sob_tecido_fant
 \echo 'B2. cad_aviamentos x modelo_aviamentos (linha do CAD cujo aviamento nao esta mais no BOM)'
 \echo '    ''sem uso'' = CAD NAO cortado (so CAD cortado baixa estoque/custo real) + ''a separar'' = padrao (nao mexido na Explosao)'
 \echo '    + sem registro no log de movimentacao + nao citado nos aviamentos enviados a Servicos + produto interno com BOM de aviamento.'
+\echo '    Servico do CAD com formato inesperado em aviamentos_enviados = SO REVISAO HUMANA (nao da para saber se cita o aviamento).'
 \echo '    So a linha ''item saiu do BOM'' pode ser candidata; ''cor diferente'' = regravar, nao apagar.'
 \echo '--------------------------------------------------------------------------------'
 
@@ -540,6 +569,14 @@ b2 AS (
                      FROM public.producao_terceirizados pt
                     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pt.aviamentos_enviados) = 'array' THEN pt.aviamentos_enviados ELSE '[]'::jsonb END) j
                     WHERE pt.cad_id = x.cad_id), false) AS em_servico,
+         -- servico do CAD com formato inesperado (esperado: aviamentos_enviados = array de texto ou de objeto com aviamento_id; SQL NULL e ignorado):
+         -- nao da para saber se o servico cita o aviamento -> nunca SEGURO
+         EXISTS (SELECT 1 FROM public.producao_terceirizados pt
+                  WHERE pt.cad_id = x.cad_id AND pt.aviamentos_enviados IS NOT NULL
+                    AND (jsonb_typeof(pt.aviamentos_enviados) <> 'array'
+                         OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(pt.aviamentos_enviados) = 'array' THEN pt.aviamentos_enviados ELSE '[]'::jsonb END) e
+                                     WHERE jsonb_typeof(e) NOT IN ('object', 'string')
+                                        OR (jsonb_typeof(e) = 'object' AND NOT (e ? 'aviamento_id'))))) AS servico_formato_inesperado,
          (COALESCE(ca.quantidade_separar, 0) > 0
           AND NOT (EXISTS (SELECT 1 FROM public.cad_tecido_variantes v2 JOIN public.cad_tecidos t2 ON t2.id = v2.cad_tecido_id WHERE t2.cad_id = x.cad_id AND COALESCE(v2.metragem_enviada, 0) > 0)
                    OR EXISTS (SELECT 1 FROM public.cad_aviamentos a2 WHERE a2.cad_id = x.cad_id AND a2.id <> ca.id AND COALESCE(a2.quantidade_separar, 0) > 0)
@@ -557,7 +594,7 @@ b2 AS (
   SELECT b2.*,
          CASE
            WHEN cortado OR editado OR COALESCE(n_mov_log, 0) > 0 OR em_servico THEN 'NAO SEGURO'
-           WHEN origem <> 'interno' OR bom_vazio OR tipo_orfao <> 'item saiu do BOM' THEN 'SO REVISAO HUMANA'
+           WHEN origem <> 'interno' OR bom_vazio OR tipo_orfao <> 'item saiu do BOM' OR servico_formato_inesperado THEN 'SO REVISAO HUMANA'
            ELSE 'SEGURO (candidato)' END AS classe,
          COALESCE(NULLIF(concat_ws('; ',
            CASE WHEN cortado THEN 'CAD cortado (corte=' || cortado_txt || '): a baixa de estoque usa esta linha' END,
@@ -568,6 +605,7 @@ b2 AS (
            CASE WHEN bom_vazio THEN 'BOM sem nenhum aviamento (o CAD pode ser a unica copia)' END,
            CASE WHEN tipo_orfao = 'cor/variante diferente do BOM' THEN 'a cor mudou no BOM: apagar deixaria o item sem linha no CAD (o certo e regravar, nao apagar)' END,
            CASE WHEN tipo_orfao = 'linha sem aviamento (NULL)' THEN 'linha sem aviamento: ver caso a caso' END,
+           CASE WHEN servico_formato_inesperado THEN 'servico do CAD com formato antigo/inesperado de aviamentos_enviados (nao da para saber se ele cita o aviamento)' END,
            CASE WHEN sustenta_kanban THEN 'unica linha que sustenta a condicao "Separar/Enviar preenchido" do kanban' END), ''), 'nenhum impedimento achado') AS motivos
     FROM b2
 )
@@ -602,6 +640,14 @@ b2 AS (
                      FROM public.producao_terceirizados pt
                     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pt.aviamentos_enviados) = 'array' THEN pt.aviamentos_enviados ELSE '[]'::jsonb END) j
                     WHERE pt.cad_id = x.cad_id), false) AS em_servico,
+         -- servico do CAD com formato inesperado (esperado: aviamentos_enviados = array de texto ou de objeto com aviamento_id; SQL NULL e ignorado):
+         -- nao da para saber se o servico cita o aviamento -> nunca SEGURO
+         EXISTS (SELECT 1 FROM public.producao_terceirizados pt
+                  WHERE pt.cad_id = x.cad_id AND pt.aviamentos_enviados IS NOT NULL
+                    AND (jsonb_typeof(pt.aviamentos_enviados) <> 'array'
+                         OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(pt.aviamentos_enviados) = 'array' THEN pt.aviamentos_enviados ELSE '[]'::jsonb END) e
+                                     WHERE jsonb_typeof(e) NOT IN ('object', 'string')
+                                        OR (jsonb_typeof(e) = 'object' AND NOT (e ? 'aviamento_id'))))) AS servico_formato_inesperado,
          (COALESCE(ca.quantidade_separar, 0) > 0
           AND NOT (EXISTS (SELECT 1 FROM public.cad_tecido_variantes v2 JOIN public.cad_tecidos t2 ON t2.id = v2.cad_tecido_id WHERE t2.cad_id = x.cad_id AND COALESCE(v2.metragem_enviada, 0) > 0)
                    OR EXISTS (SELECT 1 FROM public.cad_aviamentos a2 WHERE a2.cad_id = x.cad_id AND a2.id <> ca.id AND COALESCE(a2.quantidade_separar, 0) > 0)
@@ -619,7 +665,7 @@ b2 AS (
   SELECT b2.*,
          CASE
            WHEN cortado OR editado OR COALESCE(n_mov_log, 0) > 0 OR em_servico THEN 'NAO SEGURO'
-           WHEN origem <> 'interno' OR bom_vazio OR tipo_orfao <> 'item saiu do BOM' THEN 'SO REVISAO HUMANA'
+           WHEN origem <> 'interno' OR bom_vazio OR tipo_orfao <> 'item saiu do BOM' OR servico_formato_inesperado THEN 'SO REVISAO HUMANA'
            ELSE 'SEGURO (candidato)' END AS classe,
          COALESCE(NULLIF(concat_ws('; ',
            CASE WHEN cortado THEN 'CAD cortado (corte=' || cortado_txt || '): a baixa de estoque usa esta linha' END,
@@ -630,6 +676,7 @@ b2 AS (
            CASE WHEN bom_vazio THEN 'BOM sem nenhum aviamento (o CAD pode ser a unica copia)' END,
            CASE WHEN tipo_orfao = 'cor/variante diferente do BOM' THEN 'a cor mudou no BOM: apagar deixaria o item sem linha no CAD (o certo e regravar, nao apagar)' END,
            CASE WHEN tipo_orfao = 'linha sem aviamento (NULL)' THEN 'linha sem aviamento: ver caso a caso' END,
+           CASE WHEN servico_formato_inesperado THEN 'servico do CAD com formato antigo/inesperado de aviamentos_enviados (nao da para saber se ele cita o aviamento)' END,
            CASE WHEN sustenta_kanban THEN 'unica linha que sustenta a condicao "Separar/Enviar preenchido" do kanban' END), ''), 'nenhum impedimento achado') AS motivos
     FROM b2
 )
@@ -664,6 +711,14 @@ b2 AS (
                      FROM public.producao_terceirizados pt
                     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pt.aviamentos_enviados) = 'array' THEN pt.aviamentos_enviados ELSE '[]'::jsonb END) j
                     WHERE pt.cad_id = x.cad_id), false) AS em_servico,
+         -- servico do CAD com formato inesperado (esperado: aviamentos_enviados = array de texto ou de objeto com aviamento_id; SQL NULL e ignorado):
+         -- nao da para saber se o servico cita o aviamento -> nunca SEGURO
+         EXISTS (SELECT 1 FROM public.producao_terceirizados pt
+                  WHERE pt.cad_id = x.cad_id AND pt.aviamentos_enviados IS NOT NULL
+                    AND (jsonb_typeof(pt.aviamentos_enviados) <> 'array'
+                         OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(pt.aviamentos_enviados) = 'array' THEN pt.aviamentos_enviados ELSE '[]'::jsonb END) e
+                                     WHERE jsonb_typeof(e) NOT IN ('object', 'string')
+                                        OR (jsonb_typeof(e) = 'object' AND NOT (e ? 'aviamento_id'))))) AS servico_formato_inesperado,
          (COALESCE(ca.quantidade_separar, 0) > 0
           AND NOT (EXISTS (SELECT 1 FROM public.cad_tecido_variantes v2 JOIN public.cad_tecidos t2 ON t2.id = v2.cad_tecido_id WHERE t2.cad_id = x.cad_id AND COALESCE(v2.metragem_enviada, 0) > 0)
                    OR EXISTS (SELECT 1 FROM public.cad_aviamentos a2 WHERE a2.cad_id = x.cad_id AND a2.id <> ca.id AND COALESCE(a2.quantidade_separar, 0) > 0)
@@ -681,7 +736,7 @@ b2 AS (
   SELECT b2.*,
          CASE
            WHEN cortado OR editado OR COALESCE(n_mov_log, 0) > 0 OR em_servico THEN 'NAO SEGURO'
-           WHEN origem <> 'interno' OR bom_vazio OR tipo_orfao <> 'item saiu do BOM' THEN 'SO REVISAO HUMANA'
+           WHEN origem <> 'interno' OR bom_vazio OR tipo_orfao <> 'item saiu do BOM' OR servico_formato_inesperado THEN 'SO REVISAO HUMANA'
            ELSE 'SEGURO (candidato)' END AS classe,
          COALESCE(NULLIF(concat_ws('; ',
            CASE WHEN cortado THEN 'CAD cortado (corte=' || cortado_txt || '): a baixa de estoque usa esta linha' END,
@@ -692,6 +747,7 @@ b2 AS (
            CASE WHEN bom_vazio THEN 'BOM sem nenhum aviamento (o CAD pode ser a unica copia)' END,
            CASE WHEN tipo_orfao = 'cor/variante diferente do BOM' THEN 'a cor mudou no BOM: apagar deixaria o item sem linha no CAD (o certo e regravar, nao apagar)' END,
            CASE WHEN tipo_orfao = 'linha sem aviamento (NULL)' THEN 'linha sem aviamento: ver caso a caso' END,
+           CASE WHEN servico_formato_inesperado THEN 'servico do CAD com formato antigo/inesperado de aviamentos_enviados (nao da para saber se ele cita o aviamento)' END,
            CASE WHEN sustenta_kanban THEN 'unica linha que sustenta a condicao "Separar/Enviar preenchido" do kanban' END), ''), 'nenhum impedimento achado') AS motivos
     FROM b2
 )
