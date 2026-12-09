@@ -1,0 +1,98 @@
+// Regras PURAS (sem React, sem Supabase) de VISIBILIDADE das colunas do "Configurar guiado" do Exportar dados.
+//
+// OCULTAR ≠ APAGAR: coluna que não vale para o nível escolhido (`CampoExport.niveis`) ou que depende de um recurso desligado
+// (`CampoExport.recurso`, ver ./recursos) fica OCULTA na tela e FORA do que vai ao servidor/arquivo — mas a preferência do usuário
+// (`colunasPref`) nunca perde a chave por causa disso. Trocar de nível e voltar reapresenta a marcação.
+//
+// Uso na tela (Task 3):
+//   visiveis   = camposVisiveis(catalogo, niveisSel, driver.niveis.map(n => n.valor))
+//   colunasSel = ordenarColunas(colunasPref, ordemPref, visiveis.map(c => c.key))          // marcadas ∩ visíveis → servidor/arquivo
+//   alternar/marcar/desmarcar → setColunasPref(mesclarMarcacao(colunasPref, visiveisKeys, novasMarcadasVisiveis, catalogoKeys))
+//   arquivo (por aba/nível) e prévia → colunasDoNivel(colunas, nivel, catalogo)
+//   dica sob os níveis → dicaOutroNivel(catalogo, niveisSel, niveisDoDriver)
+import type { CampoExport } from "@/lib/integracao/campos-export";
+import { ehColunaGradeDinamica } from "@/lib/exportar/grade-nivel";
+import { RECURSOS } from "@/lib/exportar/recursos";
+
+/** Quais recursos estão ligados (por nome). O default é `RECURSOS`; o parâmetro existe para teste e para a hora de ligar um recurso. */
+export type RecursosLigados = Readonly<Record<NonNullable<CampoExport["recurso"]>, boolean>>;
+
+/**
+ * Colunas do catálogo VISÍVEIS para os níveis marcados, na ordem do catálogo.
+ * Visível = (sem `recurso` OU o recurso está ligado) E (sem `niveis` OU `niveis` cruza com os níveis em jogo).
+ * Níveis em jogo = `niveisSel` ∩ `niveisDoDriver` (nível que o driver não oferece, ex. um "3" salvo na pref, é ignorado); se não sobrar
+ * nenhum (nada marcado), vale a UNIÃO dos níveis do driver. Com 2 níveis marcados a lista é a união: visível se preenche em ≥ 1 deles.
+ * Ex.: campo de nível ["3"] (tamanho) nunca aparece, porque nenhum driver oferece o nível 3.
+ */
+export function camposVisiveis(
+  catalogo: readonly CampoExport[],
+  niveisSel: readonly string[],
+  niveisDoDriver: readonly string[],
+  recursos: RecursosLigados = RECURSOS,
+): CampoExport[] {
+  const doDriver = new Set(niveisDoDriver);
+  const marcados = niveisSel.filter((n) => doDriver.has(n));
+  const emJogo = new Set(marcados.length > 0 ? marcados : niveisDoDriver);
+  return catalogo.filter(
+    (c) => (!c.recurso || recursos[c.recurso]) && (!c.niveis || c.niveis.some((n) => emJogo.has(n))),
+  );
+}
+
+/**
+ * Nova preferência de colunas depois de uma ação NA TELA (alternar uma coluna, marcar tudo, marcar grupo, desmarcar):
+ *   nova pref = (pref atual SEM as chaves visíveis) ∪ (visíveis marcadas).
+ * As chaves OCULTAS que já estavam marcadas ficam (nunca se perde marcação por visibilidade); as visíveis passam a ser exatamente
+ * `novasMarcadasVisiveis` (a que não é visível é ignorada: só quem a escondeu a muda). Chave fora do catálogo (pref de outra versão) também
+ * fica, ao fim. Sem duplicata; as do catálogo saem na ordem de `ordemCatalogo`. Não muta as entradas.
+ */
+export function mesclarMarcacao(
+  prefAtual: readonly string[],
+  visiveisKeys: readonly string[],
+  novasMarcadasVisiveis: readonly string[],
+  ordemCatalogo: readonly string[],
+): string[] {
+  const visiveis = new Set(visiveisKeys);
+  const todas = new Set<string>([
+    ...prefAtual.filter((k) => !visiveis.has(k)),
+    ...novasMarcadasVisiveis.filter((k) => visiveis.has(k)),
+  ]);
+  const doCatalogo = ordemCatalogo.filter((k) => todas.has(k));
+  const noCatalogo = new Set(doCatalogo);
+  const foraDoCatalogo = [...todas].filter((k) => !noCatalogo.has(k));
+  return [...doCatalogo, ...foraDoCatalogo];
+}
+
+/**
+ * Das `colunas` pedidas, as que valem para UM nível (a aba/nível do arquivo e a prévia do menor nível): `campo.niveis` ausente = vale em todos os
+ * níveis; presente = só se inclui o `nivel`. Chave dinâmica de grade (`gplan__<tam>`/`greal__<tam>`, que o servidor devolve e não estão no
+ * catálogo) e chave fora do catálogo PASSAM (a RPC já validou o que é válido). Mantém a ordem recebida; não muta a entrada.
+ */
+export function colunasDoNivel(
+  colunas: readonly string[],
+  nivel: string,
+  catalogo: readonly CampoExport[],
+): string[] {
+  const porKey = new Map(catalogo.map((c) => [c.key, c]));
+  return colunas.filter((k) => {
+    if (ehColunaGradeDinamica(k)) return true;
+    const campo = porKey.get(k);
+    return !campo || !campo.niveis || campo.niveis.includes(nivel);
+  });
+}
+
+/**
+ * Rótulos (ordem do catálogo) das colunas que só aparecem em OUTRO nível, para a dica sob os níveis ("Com o outro nível também aparecem: …"):
+ * as visíveis na UNIÃO dos níveis do driver que NÃO são visíveis com os níveis marcados. Com todos os níveis marcados (ou nenhum) = lista vazia.
+ * Não cita coluna que não aparece em nível nenhum (tamanho; recurso desligado). O texto da dica é montado pela tela.
+ */
+export function dicaOutroNivel(
+  catalogo: readonly CampoExport[],
+  niveisSel: readonly string[],
+  niveisDoDriver: readonly string[],
+  recursos: RecursosLigados = RECURSOS,
+): string[] {
+  const agora = new Set(camposVisiveis(catalogo, niveisSel, niveisDoDriver, recursos).map((c) => c.key));
+  return camposVisiveis(catalogo, [], niveisDoDriver, recursos)
+    .filter((c) => !agora.has(c.key))
+    .map((c) => c.rotulo);
+}
