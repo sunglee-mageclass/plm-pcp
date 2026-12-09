@@ -1,26 +1,92 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { CAMPOS_TECIDO, CAMPOS_AVIAMENTO, CAMPOS_INSUMO, catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
 
-const MIG = readFileSync("supabase/migrations/20261212100000_exportar_por_tipo.sql", "utf8");
+type TipoSql = "tecidos" | "aviamentos" | "insumos";
 
-/** Extrai o array literal do v_catalogo do _core daquele tipo (a partir do CREATE FUNCTION, nao do comentario do cabecalho). */
-function vCatalogo(tipo: "tecidos" | "aviamentos" | "insumos"): string[] {
-  const i = MIG.indexOf(`FUNCTION public._exportar_${tipo}_core`);
-  if (i < 0) throw new Error(`_exportar_${tipo}_core nao encontrado`);
-  const trecho = MIG.slice(i, i + 3000);
-  const m = trecho.match(/v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);
-  if (!m) throw new Error(`v_catalogo de ${tipo} nao encontrado`);
-  return m[1].split(",").map((s) => s.trim().replace(/^'|'$/g, ""));
+// A migration MAIS NOVA que define o `_exportar_<tipo>_core` (CREATE OR REPLACE FUNCTION public._exportar_<tipo>_core): o `_core` de cada tipo nasceu em
+// 20261212100000_exportar_por_tipo e o do TECIDO foi redefinido em 20261226110000_export_tecido_colunas (as 12 colunas de OC/estoque/CQ/compras).
+// A escolha é SÓ por esse CREATE OR REPLACE (mesmo critério do anti-drift do produto em campos-export.test.ts): se uma migration mais nova escrever o
+// `v_catalogo` de outro jeito, `vCatalogo` FALHA ALTO em vez de este teste ignorá-la em silêncio e comparar com uma migration velha.
+// Candidata nova = regerar o `_core` sobre o vivo com timestamp maior; o teste passa a ler a nova sozinho. As `_down` ficam em supabase/rollback (fora daqui).
+const cache = new Map<TipoSql, { arquivo: string; sql: string }>();
+function migracaoMaisNova(tipo: TipoSql): { arquivo: string; sql: string } {
+  const hit = cache.get(tipo);
+  if (hit) return hit;
+  const dir = resolve(__dirname, "../../supabase/migrations");
+  const re = new RegExp(`CREATE OR REPLACE FUNCTION public\\._exportar_${tipo}_core\\b`);
+  const candidatas = readdirSync(dir)
+    // o `_core` por tipo nasceu na 20261212100000: nada anterior pode defini-lo (poupa ler as ~900 migrations)
+    .filter((f) => f.endsWith(".sql") && f >= "20261212100000")
+    .sort()
+    .map((f) => ({ arquivo: f, sql: readFileSync(resolve(dir, f), "utf8") }))
+    .filter(({ sql }) => re.test(sql));
+  expect(candidatas.length, `nenhuma migration define _exportar_${tipo}_core`).toBeGreaterThan(0);
+  const nova = candidatas[candidatas.length - 1];
+  cache.set(tipo, nova);
+  return nova;
 }
 
+/** Extrai o array literal do v_catalogo do _core daquele tipo, NA ORDEM (a partir do CREATE FUNCTION, nunca do comentario do cabecalho da migration). */
+function vCatalogo(tipo: TipoSql): { arquivo: string; chaves: string[] } {
+  const { arquivo, sql } = migracaoMaisNova(tipo);
+  const i = sql.search(new RegExp(`CREATE OR REPLACE FUNCTION public\\._exportar_${tipo}_core\\b`));
+  // so o corpo DESTA funcao (ate a proxima CREATE OR REPLACE FUNCTION), para nao pegar o v_catalogo de outro tipo
+  const resto = sql.slice(i + 1);
+  const fim = resto.search(/CREATE OR REPLACE FUNCTION/);
+  const corpo = sql.slice(i, fim < 0 ? sql.length : i + 1 + fim);
+  const m = corpo.match(/v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);
+  if (!m) throw new Error(`v_catalogo de ${tipo} nao encontrado em ${arquivo}`);
+  // comentario SQL dentro do array injetaria chaves falsas no parse (o teste de integracao do banco tambem proibe `--` ali)
+  if (/--/.test(m[1])) throw new Error(`v_catalogo de ${tipo} em ${arquivo} tem comentario (--) dentro do array: o anti-drift nao consegue ler`);
+  const chaves = Array.from(m[1].matchAll(/'([a-z0-9_]+)'/g)).map((x) => x[1]);
+  // cada elemento do array e uma chave entre aspas: o numero de virgulas+1 tem de bater com o que o regex achou (pega elemento fora do padrao)
+  expect(chaves.length, `elementos do v_catalogo de ${tipo} em ${arquivo}`).toBe(m[1].split(",").filter((s) => s.trim() !== "").length);
+  expect(chaves.length, `v_catalogo de ${tipo} vazio em ${arquivo}`).toBeGreaterThan(0);
+  return { arquivo, chaves };
+}
+
+/** As 12 colunas de OC / estoque / CQ / compras do tecido (pedido do dono 09/dez): chave, rotulo e grupo exatos, na ordem do catalogo. */
+const TECIDO_NOVAS: [string, string, string][] = [
+  ["oc_pedido_m", "Pedido (m)", "OC"],
+  ["oc_recebido_m", "Recebido (m)", "OC"],
+  ["oc_a_receber_m", "A receber (m)", "OC"],
+  ["est_fisico_m", "Estoque físico (m)", "Estoque"],
+  ["est_previsto_m", "Estoque previsto (m)", "Estoque"],
+  ["est_reservado_m", "Reservado (m)", "Estoque"],
+  ["cq_ok_m", "CQ OK (m)", "CQ"],
+  ["cq_pendente_m", "CQ pendente (m)", "CQ"],
+  ["cq_alerta_m", "CQ alerta (m)", "CQ"],
+  ["oc_qtd", "Nº de OCs", "Compras"],
+  ["oc_cancelado_m", "Cancelado (m)", "Compras"],
+  ["oc_ultima_entrega", "Última entrega", "Compras"],
+];
+
 describe("catalogos de export por tipo", () => {
-  it("TECIDO: chaves exatas e soVariante", () => {
+  it("TECIDO: chaves exatas (as 16 de antes + as 12 de OC/estoque/CQ/compras, nessa ordem) e soVariante", () => {
     expect(CAMPOS_TECIDO.map((c) => c.key)).toEqual([
       "nome","unidade","composicao","rendimento","ncm","preco","preco_por_metro","largura","fornecedor","mes","ano",
       "categorias","subcategoria_tecido","cor_base","cor_apelido","codigo_variante",
+      "oc_pedido_m","oc_recebido_m","oc_a_receber_m","est_fisico_m","est_previsto_m","est_reservado_m",
+      "cq_ok_m","cq_pendente_m","cq_alerta_m","oc_qtd","oc_cancelado_m","oc_ultima_entrega",
     ]);
+    expect(CAMPOS_TECIDO).toHaveLength(28);
+    // as 12 valem nos DOIS niveis (nivel 1 = total do artigo; nivel 2 = por variante, e a linha-pai tambem e o total): nenhuma e soVariante nem tem `niveis`
     expect(CAMPOS_TECIDO.filter((c) => c.soVariante).map((c) => c.key)).toEqual(["cor_base","cor_apelido","codigo_variante"]);
+    for (const [key] of TECIDO_NOVAS) {
+      const c = CAMPOS_TECIDO.find((x) => x.key === key)!;
+      expect(c.soVariante, key).toBe(false);
+      expect(c.niveis, key).toBeUndefined();
+    }
+  });
+  it("TECIDO: rotulo e grupo (OC / Estoque / CQ / Compras) das 12 novas, exatos; as 16 de antes ficam no grupo 'Cadastro'", () => {
+    const novas = CAMPOS_TECIDO.slice(16);
+    expect(novas.map((c) => [c.key, c.rotulo, c.grupo])).toEqual(TECIDO_NOVAS);
+    for (const c of CAMPOS_TECIDO.slice(0, 16)) expect(c.grupo, c.key).toBe("Cadastro");
+    // rotulos unicos (a tela e o cabecalho do arquivo se leem por eles)
+    const rotulos = CAMPOS_TECIDO.map((c) => c.rotulo);
+    expect(new Set(rotulos).size).toBe(rotulos.length);
   });
   it("AVIAMENTO: 'nome' presente (vem de codigo_nome no SQL) e soVariante", () => {
     expect(CAMPOS_AVIAMENTO.map((c) => c.key)).toEqual([
@@ -37,13 +103,28 @@ describe("catalogos de export por tipo", () => {
     expect(CAMPOS_INSUMO.filter((c) => c.soVariante).map((c) => c.key)).toEqual(["cor","tamanho","preco_variante"]);
   });
 
-  it("anti-drift TS<->SQL: as chaves do catalogo TS == v_catalogo do _core (mesmo conjunto)", () => {
-    const pares: [string, readonly { key: string }[]][] = [
+  it("anti-drift TS<->SQL: as chaves do catalogo TS == v_catalogo do _core MAIS NOVO de cada tipo (mesmo conjunto, mesma ordem)", () => {
+    const pares: [TipoSql, readonly { key: string }[]][] = [
       ["tecidos", CAMPOS_TECIDO], ["aviamentos", CAMPOS_AVIAMENTO], ["insumos", CAMPOS_INSUMO],
     ];
     for (const [tipo, cat] of pares) {
-      expect([...cat.map((c) => c.key)].sort()).toEqual([...vCatalogo(tipo as any)].sort());
+      const { arquivo, chaves } = vCatalogo(tipo);
+      expect(cat.map((c) => c.key), `${tipo}: TS x ${arquivo}`).toEqual(chaves);
     }
+  });
+
+  it("anti-drift do TECIDO le a migration das 12 colunas (20261226110000) ou mais nova; 28 chaves; sem repeticao; as 16 de antes primeiro", () => {
+    const { arquivo, chaves } = vCatalogo("tecidos");
+    expect(arquivo >= "20261226110000_export_tecido_colunas.sql", `migration mais nova lida: ${arquivo}`).toBe(true);
+    expect(chaves).toHaveLength(28);
+    expect(new Set(chaves).size).toBe(28);
+    expect(chaves.slice(0, 16)).toEqual(CAMPOS_TECIDO.slice(0, 16).map((c) => c.key));
+    expect(chaves.slice(16)).toEqual(TECIDO_NOVAS.map(([k]) => k));
+  });
+
+  it("AVIAMENTO e INSUMO seguem lendo a migration que os criou (20261212100000): nenhuma mais nova os redefine", () => {
+    expect(migracaoMaisNova("aviamentos").arquivo).toBe("20261212100000_exportar_por_tipo.sql");
+    expect(migracaoMaisNova("insumos").arquivo).toBe("20261212100000_exportar_por_tipo.sql");
   });
 
   it("catalogoDoTipo('produto') reusa o catalogo do produto (intocado)", () => {

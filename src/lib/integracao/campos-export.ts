@@ -7,7 +7,7 @@
 // A ORDEM do array é a ordem das colunas no arquivo: identidade, preços, cor/tamanho, taxonomia, resto.
 // `soVariante` = o valor só existe na linha da variante×tamanho (cor base, cor apelido, tamanho).
 // `grupo` (opcional) = seção nomeada na tela "3. Colunas"; é só apresentação (não muda ordem nem chaves). Sem `grupo`
-// (tecido/aviamento/insumo e o "tamanho", que nunca aparece) o campo cai no grupo único "Colunas". Cor base/Cor apelido têm o grupo "Cor"
+// (aviamento/insumo e o "tamanho", que nunca aparece; o tecido tem os grupos Cadastro/OC/Estoque/CQ/Compras em campos-por-tipo.ts) o campo cai no grupo único "Colunas". Cor base/Cor apelido têm o grupo "Cor"
 // (a tela não tem mais o bloco à parte "Campos de variante"); o grupo aparece na posição do catálogo (depois de Preço), porque a ordem do array
 // é a ordem das colunas no arquivo.
 // `niveis` (opcional) = os níveis do arquivo em que a coluna TEM valor ("1" = SKU/pai, "2" = cor/variante, "3" = tamanho — a tela só oferece 1 e 2);
