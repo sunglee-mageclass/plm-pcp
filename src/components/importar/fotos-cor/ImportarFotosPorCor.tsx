@@ -245,8 +245,8 @@ export function ImportarFotosPorCor({
     void abrirModo();
   };
 
-  // O exemplo usa o 1º item que recebe foto (produto reprovado não recebe, então não serve de exemplo).
-  const exemplo = catalogo ? (catalogo.itens.find((i) => !i.reprovado) ?? catalogo.itens[0]) : null;
+  // O exemplo é montado com o SKU do 1º item do catálogo.
+  const exemplo = catalogo ? catalogo.itens[0] : null;
 
   let conteudo: ReactNode;
   if (fase === "bloqueado") {

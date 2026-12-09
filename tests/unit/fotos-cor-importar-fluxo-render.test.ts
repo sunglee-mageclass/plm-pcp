@@ -243,6 +243,18 @@ describe("ImportarFotosPorCor — abrir o modo (fase vazio)", () => {
     await montar();
     expect(texto()).toContain(TEXTO_TAMANHO_NO_MEIO);
   });
+
+  it("o aviso do tamanho no meio do SKU também aparece na prévia", async () => {
+    catalogoMock.mockResolvedValue(
+      dados({ skuConfig: { partes: ["ref", "tamanho", "cor_base"], separadores: {} } }),
+    );
+    await montar();
+    await escolher(lote());
+    expect(fase()).toBe("previa");
+    expect(linha("0")).not.toBeNull(); // o SKU até a cor (sem o tamanho) é o que casa o nome do arquivo
+    expect(texto()).toContain(TEXTO_TAMANHO_NO_MEIO);
+    expect(host!.querySelector('[data-aviso="tamanho"]')).not.toBeNull();
+  });
 });
 
 describe("ImportarFotosPorCor — seleção e conferência", () => {
