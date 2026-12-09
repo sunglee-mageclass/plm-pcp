@@ -804,11 +804,7 @@ export function nomeArquivoRelatorioFotos(agora?: Date): string; // importacao-f
     - `'ja_tinha'` → `ja_tinha`, e `remover(path)` é chamado.
     - Erro na RPC → `erro`, com mensagem PT, e `remover(path)` é chamado.
     - Erro em `subir` → `erro`, sem RPC.
-  - **Com decisão 3 = A** (`_listar` + `_salvar`):
-    - Por produto, `_listar` antes de gravar. A cor que já tem foto → `ja_tinha`, **sem** `subir`.
-    - Falha do `_listar` → todas as linhas daquele produto viram `erro` ("Não foi possível conferir a cor antes
-      de gravar"), e os outros produtos seguem.
-    - Ok → `subir` e depois `modelo_variante_foto_salvar`, com os ponteiros do alvo.
+  - **Ramo da decisão 3 = A: NÃO implementar** (ruling 09/12: decisão 3 = B). Só o ramo com `modelo_variante_foto_preencher`; nenhum código de `_listar`+`_salvar` na gravação (o `_listar` continua só na leitura do estado, Tarefa 3).
   - **Comum aos dois:**
     - 3 linhas com a do meio falhando → 1ª e 3ª `gravada`.
     - `comprimir` devolve `type: "image/heic"` → `erro` ("Formato não aceito…"), sem `subir`.
@@ -894,8 +890,8 @@ export function nomeArquivoRelatorioFotos(agora?: Date): string; // importacao-f
   `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/integration/fotos-cor-catalogo-antidrift.test.ts tests/integration/modelo-variante-fotos.test.ts`
   — com a decisão 3 = B, inclua também `modelo-variante-foto-preencher.test.ts`. Tudo deve passar.
 - [ ] **Passo 5: escopo intocado.**
-  `git diff --name-only 30995b51..HEAD | grep -E 'components/(exportar|direcionamento)|direcionamento|_exportar|sku-montar|import/(registry|engine|foto-match|fora)|MatchVisualFoto|FotoPorCorSecao'`
-  deve sair **vazio**.
+  `git diff --name-only 24a46b36..HEAD | grep -E 'components/(exportar|direcionamento)|direcionamento|_exportar|sku-montar|import/(registry|engine|foto-match|fora)|MatchVisualFoto|FotoPorCorSecao'`
+  deve sair **vazio** (a base é o merge do 56º, `24a46b36`: o diff desde `30995b51` traria o código do Exportar de propósito).
 - [ ] **Passo 6:** revisão da branch inteira pelo agente `code-reviewer` (Opus), com o Review Focus acima como
   checklist.
 - [ ] **Passo 7: roteiro da prévia 5190 para o dono** (o QA usa a porta 5199; nunca derrubar o vite do dono).
@@ -923,9 +919,8 @@ export function nomeArquivoRelatorioFotos(agora?: Date): string; // importacao-f
 - As 3 RPCs existentes, byte a byte.
 
 **Deploy:**
-- SEPARADO, a partir de `30995b51`.
-- Decisão 3 = A: só o site.
-- Decisão 3 = B: banco **antes** do site, num kit de 1 arquivo, só catálogo (`CREATE FUNCTION`), sem trava de
+- SEPARADO, DEPOIS do 56º (Exportar): a base desta branch é `30995b51` + merge de `01286db5` (`24a46b36`); o portão confere que `01286db5` é ancestral do HEAD.
+- Decisão 3 = B (ruling 09/12): banco **antes** do site, num kit de 1 arquivo, só catálogo (`CREATE FUNCTION`), sem trava de
   tabela. Passo 0: md5 de `_modelo_variante_foto_salvar_core` em produção = `92ac7a0c…`; se divergir, PARE.
   Volta: SITE e depois o `_down` (`DROP FUNCTION`).
 - Site novo com banco velho, no caso B: a RPC não existe, e toda foto cai em "erro" (nada é sobrescrito).
