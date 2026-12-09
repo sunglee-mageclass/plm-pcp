@@ -5,7 +5,7 @@
 // consolidado. Nada grava até Confirmar. Arquitetura genérica: itera DESCRIPTORS.
 
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Download, Upload, FileSpreadsheet, Loader2, CheckCircle2, XCircle, ArrowLeft, Images } from "lucide-react";
 import { toast } from "sonner";
@@ -19,11 +19,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageActionBar } from "@/components/shared/PageActionBar";
 import { AbaAnalise, contarPendencias } from "@/components/importar/AbaAnalise";
 import { RelatorioImportacao } from "@/components/importar/RelatorioImportacao";
+import { ImportarFotosPorCor } from "@/components/importar/fotos-cor/ImportarFotosPorCor";
 import { rotuloDoAlvo } from "@/lib/import/identificacao-ui";
 import { alvosDeFoto, casarFotos } from "@/lib/import/foto-match";
 import { DESCRIPTORS } from "@/lib/import/registry";
-import { descritoresDaLoja, entidadeOferecida, moduloQueFalta } from "@/lib/import/oferta";
+import {
+  descritoresDaLoja,
+  entidadeOferecida,
+  moduloQueFalta,
+  podeImportarFotosCor,
+} from "@/lib/import/oferta";
 import { useTenantModules } from "@/hooks/useTenantModules";
+import { useAuth } from "@/hooks/useAuth";
 import { lerWorkbook, parseAba } from "@/lib/import/parse";
 import { carregarLookups, carregarOpcoes, type OpcoesLookup } from "@/lib/import/lookup";
 import { agregar, type AgregadoResult } from "@/lib/import/aggregate";
@@ -52,7 +59,9 @@ type EstadoTipo = {
   fotosManuais: Map<string, File>;
 };
 
-function ImportarDadosPage() {
+// A planilha (XLSX) + imagens soltas. O título da página e as abas ficam em `ImportarDadosPage`; `onOcupado` avisa que há
+// trabalho em andamento (análise, importação) — as abas ficam desabilitadas até acabar.
+function ImportarPlanilha({ onOcupado }: { onOcupado?: (ocupado: boolean) => void }) {
   const readOnly = useReadOnly();
   const qc = useQueryClient();
   // [modularidade F2, F4e] só oferece o que a loja tem: Modelo = Criação; Produto = Produto Acabado OU Importado.
@@ -78,6 +87,12 @@ function ImportarDadosPage() {
 
   const xlsxRef = useRef<HTMLInputElement>(null);
   const imgRef = useRef<HTMLInputElement>(null);
+
+  // Há trabalho em andamento (analisando, análise aberta, importando)? A página desabilita as abas enquanto sim; ao desmontar, libera.
+  useEffect(() => {
+    onOcupado?.(fase === "analisando" || fase === "analisado" || fase === "importando");
+  }, [fase, onOcupado]);
+  useEffect(() => () => onOcupado?.(false), [onOcupado]);
 
   // tipos analisados, na ordem canônica de DESCRIPTORS (dependências primeiro: tecido→aviamento→insumo).
   const tiposAtivos = useMemo(
@@ -326,17 +341,7 @@ function ImportarDadosPage() {
   };
 
   return (
-    <div className="container mx-auto p-4 pb-28 max-w-5xl">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
-        <div className="flex items-start gap-3">
-          <Upload className="h-7 w-7 text-primary mt-0.5 shrink-0" />
-          <div>
-            <h1 className="font-display text-xl font-semibold tracking-tight">Importar Dados</h1>
-            <p className="text-sm text-muted-foreground">Importe planilhas e imagens em massa — vários tipos de uma vez.</p>
-          </div>
-        </div>
-      </header>
-
+    <>
       <div className="flex flex-wrap items-end gap-3 mb-6">
         <Button variant="outline" onClick={onBaixarModelo}>
           <Download className="h-4 w-4 mr-2" /> Baixar Modelo
@@ -477,6 +482,59 @@ function ImportarDadosPage() {
           <Button className="ml-auto" disabled><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Importando…</Button>
         )}
       </PageActionBar>
+    </>
+  );
+}
+
+type AbaImportar = "planilha" | "fotos";
+
+// Página: título e abas "Planilha | Fotos por cor". A aba de fotos só existe para quem pode gravar foto de cor (Criação ligada,
+// editar Importar e editar o Planejamento ou o Desenvolvimento). Monta só a aba ativa (cada uma tem a própria barra de ações).
+function ImportarDadosPage() {
+  const { canEdit } = useAuth();
+  const { modules } = useTenantModules();
+  const ofereceFotos = podeImportarFotosCor({
+    criacao: !!modules.criacao,
+    editarImportar: canEdit("importar"),
+    editarPlanejamento: canEdit("criacao_planejamento"),
+    editarDesenvolvimento: canEdit("criacao_desenvolvimento"),
+  });
+  const [aba, setAba] = useState<AbaImportar>("planilha");
+  // A aba ativa tem trabalho em andamento: as duas abas ficam desabilitadas (trocar perderia a análise ou a prévia).
+  const [ocupado, setOcupado] = useState(false);
+  const abaAtiva: AbaImportar = ofereceFotos ? aba : "planilha";
+
+  return (
+    <div className="container mx-auto p-4 pb-28 max-w-5xl">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <div className="flex items-start gap-3">
+          <Upload className="h-7 w-7 text-primary mt-0.5 shrink-0" />
+          <div>
+            <h1 className="font-display text-xl font-semibold tracking-tight">Importar Dados</h1>
+            <p className="text-sm text-muted-foreground">
+              Importe planilhas e imagens em massa — vários tipos de uma vez.
+            </p>
+          </div>
+        </div>
+        {ofereceFotos && (
+          <Tabs value={abaAtiva} onValueChange={(v) => setAba(v as AbaImportar)}>
+            <TabsList>
+              <TabsTrigger value="planilha" disabled={ocupado}>
+                Planilha
+              </TabsTrigger>
+              <TabsTrigger value="fotos" disabled={ocupado}>
+                Fotos por cor
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+      </header>
+
+      {abaAtiva === "planilha" ? (
+        <ImportarPlanilha onOcupado={setOcupado} />
+      ) : (
+        <ImportarFotosPorCor onOcupado={setOcupado} />
+      )}
     </div>
   );
 }

@@ -80,3 +80,16 @@ export function descritorDaLoja(desc: EntityImportDescriptor, modules: Modulos):
 export function descritoresDaLoja(descs: readonly EntityImportDescriptor[], modules: Modulos): EntityImportDescriptor[] {
   return descritoresOferecidos(descs, modules).map((d) => descritorDaLoja(d, modules));
 }
+
+// ── Fotos por cor ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A aba "Fotos por cor" do Importar Dados grava pelo `modelo_variante_foto_salvar`, que exige no servidor a Criação ligada e
+// editar o Planejamento OU o Desenvolvimento (`_seg_exige_pagina`). A tela pede também editar a página Importar. Quem não
+// passa em todas não vê a aba (nunca é levado até o erro do servidor).
+export function podeImportarFotosCor(o: {
+  criacao: boolean;
+  editarImportar: boolean;
+  editarPlanejamento: boolean;
+  editarDesenvolvimento: boolean;
+}): boolean {
+  return o.criacao && o.editarImportar && (o.editarPlanejamento || o.editarDesenvolvimento);
+}
