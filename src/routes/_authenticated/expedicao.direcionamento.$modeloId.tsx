@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ladoTamanho } from "@/lib/tamanho";
 import { tipoDoProduto } from "@/lib/distribuicao-produto";
-import { preencherComPlano, tamanhosDoPlano, textoPendencia, totalPlanoVariante, TEXTO_MOTIVO_SEM_PLANO, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
+import { preencherComPlano, textoPendencia, totalPlanoVariante, TEXTO_MOTIVO_SEM_PLANO, type Pendente, type PlanoModeloResp } from "@/lib/direcionamento-plano";
 import { rotuloProporcao } from "@/lib/direcionamento/proporcao-rotulo";
 import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 
@@ -961,16 +961,17 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
       )}
       {preench.aplicado && plano && variantes.length > 0 && (() => {
         const realTotal = variantes.reduce((s, v) => s + tamanhos.reduce((a, t) => a + (Number(v.real?.[t]) || 0), 0), 0);
+        const dasRegras = fontePlano === "regras"; // com regras o número é do MOTOR: não chamar de "plano" (o planejado é a linha própria)
         const planoTotal = variantes.reduce((s, v) => s + totalPlanoVariante(plano, v.variante_numero, lojasEditaveisDe(v.variante_numero)).total, 0);
         const lista = preench.pendentes.map((p) => `${nomeCorVariante(p.variante_numero)} ${rotuloTam(p.tamanho)} (${p.real} peças)`).join(" e ");
         return (
           <Card className="flex gap-2 border-amber-500/50 bg-amber-500/10 p-4 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
             <p>
-              <b>Preenchido pelo plano onde bateu com a Grade Real</b> (rascunho — nada foi salvo; células em azul-claro vieram do plano).
-              {" "}A <b>Grade Real</b> é o que voltou da <b>recepção dos serviços</b>, já sem os defeitos do CQ: <b>{realTotal}</b> peças, contra <b>{planoTotal}</b> do plano.
+              <b>Preenchido {dasRegras ? "pelas regras" : "pelo plano"} onde bateu com a Grade Real</b> (rascunho — nada foi salvo; células em azul-claro vieram {dasRegras ? "das regras" : "do plano"}).
+              {" "}A <b>Grade Real</b> é o que voltou da <b>recepção dos serviços</b>, já sem os defeitos do CQ: <b>{realTotal}</b> peças{dasRegras ? "." : <>, contra <b>{planoTotal}</b> do plano.</>}
               {preench.pendentes.length > 0 ? (
-                <>{" "}Onde cor × tamanho não bateu, a coluna ficou vazia (–) em todas as lojas, porque não dá para saber de qual loja tirar. É aqui que a diferença entre plano e realidade se acerta: <b>distribua à mão as colunas vazias</b> — <b>{lista}</b>.</>
+                <>{" "}Onde cor × tamanho não bateu, a coluna ficou vazia (–) em todas as lojas, porque não dá para saber de qual loja tirar. É aqui que a diferença entre {dasRegras ? "as regras" : "o plano"} e a realidade se acerta: <b>distribua à mão as colunas vazias</b> — <b>{lista}</b>.</>
               ) : (
                 <>{" "}Tudo bateu com a Grade Real.</>
               )}
@@ -1003,7 +1004,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                   <Wand2 className="mr-1 h-4 w-4" />{fontePlano === "regras" ? "Recalcular pelas regras" : "Preencher com o plano"}
                 </Button>
                 <span className="text-xs text-muted-foreground">
-                  {fontePlano === "regras" ? "calculado pelas regras de distribuição da loja" : "do Plan. Tecido › Distribuir por loja"}
+                  {fontePlano === "regras" ? "calculado pelas regras de distribuição da loja" : "do Distribuir por loja do produto"}
                 </span>
               </div>
               {plano.sem_correspondencia.length > 0 && (
@@ -1028,9 +1029,10 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
         const planejadoVar = planejadoRpc && (planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero)
           ? totalPlanoVariante(planejadoRpc, v.variante_numero, lojasVisiveis.map((l) => l.id))
           : null;
-        const planejadoOk = !!planejadoVar && planejadoVar.total > 0;
         const planejadoPorTam = (t: string) => planejadoVar?.porTamanho[t] ?? 0;
         const planejadoTotal = tamanhos.reduce((s, t) => s + planejadoPorTam(t), 0);
+        // Critério = total das COLUNAS exibidas (quantidade só em tamanho fora das colunas não vira linha toda em zero).
+        const planejadoOk = !!planejadoVar && planejadoTotal > 0;
         const realTotal = diffs.reduce((s, d) => s + d.real, 0);
         const dirTotal = diffs.reduce((s, d) => s + d.direcionado, 0);
         // Proporção LIDA pelo motor (só quando o plano vem das regras; sem regras/sem leitura não há o que mostrar).
@@ -1145,7 +1147,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                     </div>
                     {planejadoOk && (
                       <div className="mt-1 flex items-center justify-between gap-2 text-[11px] leading-tight text-muted-foreground" data-testid="dir-planejado-linha-mobile">
-                        <span className="italic">Distribuir por loja (planejado)</span>
+                        <span className="inline-flex items-center gap-1 italic">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{TEXTO_PLANEJADO}</InfoHover></span>
                         <span className="tabular-nums">{planejadoPorTam(t)}</span>
                       </div>
                     )}
@@ -1186,7 +1188,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
               .filter((p) => p.variante_numero === v.variante_numero && Object.values(v.linhas).every((g) => g?.[p.tamanho] === undefined))
               .map((p) => (
                 <p key={p.tamanho} className="flex gap-1 text-xs text-amber-700 dark:text-amber-400">
-                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /><span>{textoPendencia(rotuloTam(p.tamanho), p)}</span>
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /><span>{textoPendencia(rotuloTam(p.tamanho), p, fontePlano === "regras")}</span>
                 </p>
               ))}
           </Card>

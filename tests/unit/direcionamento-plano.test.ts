@@ -124,4 +124,7 @@ describe("direcionamento-plano — leitura do plano", () => {
     expect(textoPendencia("M", { variante_numero: 1, tamanho: "40|M", real: 23, plano: 24 })).toBe(
       "M: plano 24 · real 23 → distribua à mão as 23 peças entre as lojas. Nenhuma loja veio preenchida porque não dá para saber de qual tirar.");
   });
+  it("textoPendencia com regras: chama o número do motor de 'regras', não de 'plano'", () => {
+    expect(textoPendencia("M", { variante_numero: 1, tamanho: "40|M", real: 23, plano: 24 }, true)).toMatch(/^M: regras 24 · real 23 →/);
+  });
 });

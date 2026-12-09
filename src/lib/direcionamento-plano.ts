@@ -30,7 +30,7 @@ export const TEXTO_MOTIVO_SEM_PLANO: Record<MotivoSemPlano, string> = {
   modulo_desligado: "o módulo Distribuição está desligado",
   comprado: "produto comprado (revenda/importado) fica fora desta entrega",
   sem_plano_tecido: "o modelo não está no Plan. Tecido desta coleção",
-  sem_distribuicao: "o modelo não foi distribuído no Plan. Tecido",
+  sem_distribuicao: "o produto ainda não foi distribuído (Distribuir por loja)",
   sem_regras: "a loja ainda não tem regras de distribuição ativas (configure as regras do Direcionamento)",
   sem_grade_real: "este modelo ainda não tem Grade Real",
   sem_lojas: "não há loja ativa para receber a distribuição",
@@ -131,5 +131,5 @@ export function preencherComPlano(a: {
 }
 
 /** Nota por pendência (mockup). */
-export const textoPendencia = (rotulo: string, p: Pendente): string =>
-  `${rotulo}: plano ${p.plano} · real ${p.real} → distribua à mão as ${p.real} peças entre as lojas. Nenhuma loja veio preenchida porque não dá para saber de qual tirar.`;
+export const textoPendencia = (rotulo: string, p: Pendente, dasRegras = false): string =>
+  `${rotulo}: ${dasRegras ? "regras" : "plano"} ${p.plano} · real ${p.real} → distribua à mão as ${p.real} peças entre as lojas. Nenhuma loja veio preenchida porque não dá para saber de qual tirar.`;

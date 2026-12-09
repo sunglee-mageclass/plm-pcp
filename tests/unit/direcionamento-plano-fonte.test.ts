@@ -30,7 +30,8 @@ describe("Direcionamento — plano do modelo (Task 7)", () => {
   it("textos: Grade Real com InfoHover, 'faltam N', callout e 'Preencher com o plano?'", () => {
     expect(tela).toContain("Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.");
     expect(tela).toContain("`faltam ${-d.delta}`");
-    expect(tela).toContain("Preenchido pelo plano onde bateu com a Grade Real");
+    // fix-loop T4: com regras o callout diz "pelas regras" (o número do motor não é "plano"); sem regras mantém "pelo plano".
+    expect(tela).toContain('Preenchido {dasRegras ? "pelas regras" : "pelo plano"} onde bateu com a Grade Real');
     expect(tela).toContain("Preencher com o plano?"); // sem regras (fonte Plan. Tecido); com regras: "Recalcular pelas regras?"
     expect(tela).toContain("modelos direcionados");
   });
