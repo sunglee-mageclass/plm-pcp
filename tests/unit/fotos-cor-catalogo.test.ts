@@ -135,6 +135,47 @@ describe("montarCatalogo — bloqueios", () => {
     expect(c.itens).toEqual([]);
   });
 
+  it("formato sem cor (nem cor_base nem cor_apelido): o SKU até a cor seria só a REF", () => {
+    for (const partes of [["ref", "tamanho"], ["ref"], ["tamanho", "ref"]]) {
+      const c = montarCatalogo(dados({ skuConfig: { partes, separadores: {} } }));
+      expect(c.bloqueio, partes.join(",")).toBe("formato_sem_cor");
+      expect(c.itens).toEqual([]);
+      expect(c.contagem).toEqual({ produtos: 0, semRef: 0, semSigla: 0, reprovados: 0 });
+      expect(c.tamanhoNoMeio).toBe(false);
+    }
+  });
+
+  it("formato com REF e uma cor (base ou apelido) não bloqueia", () => {
+    for (const skuConfig of [
+      { partes: ["ref", "cor_base"], separadores: {} },
+      { partes: ["ref", "cor_apelido"], separadores: {} },
+      { partes: ["cor_base", "ref"], separadores: {} },
+      CFG_COMPLETO, // o formato da Ave Rara
+    ]) {
+      const c = montarCatalogo(dados({ skuConfig }));
+      expect(c.bloqueio, JSON.stringify(skuConfig)).toBeNull();
+      expect(c.itens.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("precedência dos bloqueios: inválido, sem formato, sem REF, sem cor", () => {
+    // sem REF vence sem cor: ["tamanho"] não tem REF nem cor
+    expect(
+      montarCatalogo(dados({ skuConfig: { partes: ["tamanho"], separadores: {} } })).bloqueio,
+    ).toBe("formato_sem_ref");
+    // sem cor só aparece quando a REF existe
+    expect(
+      montarCatalogo(dados({ skuConfig: { partes: ["ref", "tamanho"], separadores: {} } }))
+        .bloqueio,
+    ).toBe("formato_sem_cor");
+    // inválido vence tudo, mesmo com partes que bloqueariam por outro motivo
+    expect(montarCatalogo(dados({ skuConfig: { partes: ["tamanho", "tamanho"] } })).bloqueio).toBe(
+      "formato_invalido",
+    );
+    // formato vazio vence os de partes
+    expect(montarCatalogo(dados({ skuConfig: { partes: [] } })).bloqueio).toBe("sem_formato");
+  });
+
   it("formato inválido: JSON que a regra do servidor recusa", () => {
     for (const skuConfig of [
       "texto",
@@ -580,6 +621,7 @@ function tabelas(extra: Record<string, unknown[]> = {}): Record<string, unknown[
     produtos_acabados: [
       {
         id: "pa1",
+        tenant_id: TENANT,
         modelo_id: "m2",
         produto_acabado_variantes: [
           { cor_id: "c-az", cor_apelido_id: null },
@@ -588,6 +630,7 @@ function tabelas(extra: Record<string, unknown[]> = {}): Record<string, unknown[
       },
       {
         id: "pa2",
+        tenant_id: TENANT,
         modelo_id: null,
         produto_acabado_variantes: [{ cor_id: "c-az", cor_apelido_id: null }],
       }, // sem card
@@ -595,6 +638,7 @@ function tabelas(extra: Record<string, unknown[]> = {}): Record<string, unknown[
     produtos_importados: [
       {
         id: "pi1",
+        tenant_id: TENANT,
         modelo_id: "m3",
         produto_importado_variantes: [{ cor_id: "c-pt", cor_apelido_id: null }],
       },
@@ -695,9 +739,13 @@ describe("carregarCatalogo", () => {
     ]);
   });
 
-  it("filtra o Tecido 1 no servidor e lê a configuração da loja pelo tenant", async () => {
-    const eqs: [string, string, unknown][] = [];
-    const sb = fakeSbTabelas(tabelas()) as unknown as {
+  // Registra, por tabela, cada `.eq(coluna, valor)` pedido (o fake aplica o filtro de verdade).
+  function comEspiaDeEq(
+    base: Record<string, unknown[]>,
+    opcoes: Parameters<typeof fakeSbTabelas>[1] = {},
+  ) {
+    const eqs: Record<string, [string, unknown][]> = {};
+    const sb = fakeSbTabelas(base, opcoes) as unknown as {
       from: (t: string) => Record<string, unknown>;
     };
     const from = sb.from.bind(sb);
@@ -705,15 +753,117 @@ describe("carregarCatalogo", () => {
       const q = from(t) as Record<string, (...a: unknown[]) => unknown>;
       const eq = q.eq;
       q.eq = (col: unknown, v: unknown) => {
-        eqs.push([t, String(col), v]);
+        (eqs[t] ??= []).push([String(col), v]);
         return eq(col, v);
       };
       return q;
     };
-    await carregarCatalogo(sb as never, COM_TUDO);
-    expect(eqs).toContainEqual(["tenant_config", "tenant_id", TENANT]);
-    expect(eqs).toContainEqual(["modelo_tecidos", "tipo", "tecido"]);
-    expect(eqs).toContainEqual(["modelo_tecidos", "numero", 1]);
+    return { sb: sb as never, eqs };
+  }
+
+  it("toda leitura de tabela com tenant_id filtra pela loja; modelo_tecidos filtra só o Tecido 1", async () => {
+    const { sb, eqs } = comEspiaDeEq(tabelas());
+    await carregarCatalogo(sb, COM_TUDO);
+    // as 6 tabelas que têm a coluna `tenant_id`: defesa em profundidade além da RLS
+    for (const t of [
+      "tenant_config",
+      "modelos",
+      "produtos_acabados",
+      "produtos_importados",
+      "cores",
+      "cores_apelido",
+    ]) {
+      expect(eqs[t], t).toEqual([["tenant_id", TENANT]]);
+    }
+    // sem a coluna: só o filtro do Tecido 1 (a loja vem da RLS pelo `modelos` pai)
+    expect(eqs.modelo_tecidos).toEqual([
+      ["tipo", "tecido"],
+      ["numero", 1],
+    ]);
+  });
+
+  it("tabelas sem tenant_id (modelo_tecidos e os embeds) não ganham filtro de loja", async () => {
+    const { sb, eqs } = comEspiaDeEq(tabelas());
+    await carregarCatalogo(sb, COM_TUDO);
+    const filtros = Object.entries(eqs).flatMap(([t, l]) => l.map(([c]) => `${t}.${c}`));
+    expect(filtros).not.toContain("modelo_tecidos.tenant_id");
+    expect(Object.keys(eqs).sort()).toEqual(
+      [
+        "cores",
+        "cores_apelido",
+        "modelo_tecidos",
+        "modelos",
+        "produtos_acabados",
+        "produtos_importados",
+        "tenant_config",
+      ].sort(),
+    );
+  });
+
+  it("linhas de outra loja não entram (modelos, produtos comprados, cores e apelidos)", async () => {
+    const OUTRA = "22222222-2222-4222-8222-222222222222";
+    const base = tabelas();
+    const extra = tabelas({
+      modelos: [
+        ...(base.modelos as unknown[]),
+        {
+          id: "x1",
+          nome: "De outra loja",
+          ref: "XX1",
+          origem: "interno",
+          versao: 1,
+          modelo_base_id: null,
+          status_planejamento: null,
+          status_desenvolvimento: null,
+          tenant_id: OUTRA,
+        },
+      ],
+      produtos_acabados: [
+        ...(base.produtos_acabados as unknown[]),
+        {
+          id: "paX",
+          tenant_id: OUTRA,
+          modelo_id: "x1",
+          produto_acabado_variantes: [{ cor_id: "c-x", cor_apelido_id: null }],
+        },
+      ],
+      produtos_importados: [
+        ...(base.produtos_importados as unknown[]),
+        {
+          id: "piX",
+          tenant_id: OUTRA,
+          modelo_id: "x1",
+          produto_importado_variantes: [{ cor_id: "c-x", cor_apelido_id: null }],
+        },
+      ],
+      cores: [
+        ...(base.cores as unknown[]),
+        { id: "c-x", nome: "Outra", sigla_sku: "XX", tenant_id: OUTRA },
+      ],
+      cores_apelido: [
+        ...(base.cores_apelido as unknown[]),
+        { id: "a-x", nome: "Outro", sigla_sku: "YY", tenant_id: OUTRA },
+      ],
+      // a leitura do Tecido 1 não filtra por loja (a RLS faz isso): a linha chega, mas o modelo dela não
+      modelo_tecidos: [
+        ...(base.modelo_tecidos as unknown[]),
+        {
+          id: "tX",
+          modelo_id: "x1",
+          tipo: "tecido",
+          numero: 1,
+          modelo_tecido_variantes: [{ variantes_tecido: { cor_id: "c-x", cor_apelido_id: null } }],
+        },
+      ],
+    });
+    const sozinha = await carregarCatalogo(fakeSbTabelas(base), COM_TUDO);
+    const comOutra = await carregarCatalogo(fakeSbTabelas(extra), COM_TUDO);
+    expect(comOutra.modelos).toEqual(sozinha.modelos);
+    expect(comOutra.produtos).toEqual(sozinha.produtos);
+    expect(comOutra.cores).toEqual(sozinha.cores);
+    expect(comOutra.apelidos).toEqual(sozinha.apelidos);
+    // sem o modelo de outra loja, a linha de Tecido 1 dela não vira item
+    expect(montarCatalogo(comOutra).itens).toEqual(montarCatalogo(sozinha).itens);
   });
 
   it("sem comRevenda e/ou comImportado, não lê os produtos comprados", async () => {

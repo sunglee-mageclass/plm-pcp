@@ -56,10 +56,13 @@ export type Catalogo = {
    * Por que não dá para casar fotos pelo SKU nesta loja:
    *  - `sem_formato`: a loja não tem formato de SKU (nenhuma parte);
    *  - `formato_sem_ref`: o formato não usa a REF, então o SKU até a cor se repete entre produtos;
+   *  - `formato_sem_cor`: o formato tem REF mas nenhuma cor (nem `cor_base` nem `cor_apelido`), então o SKU até a cor
+   *    seria só a REF e todas as cores do produto dividiriam o mesmo SKU;
    *  - `formato_invalido`: o formato guardado não passa na regra do servidor.
+   * Precedência, quando mais de um vale: `formato_invalido`, `sem_formato`, `formato_sem_ref`, `formato_sem_cor`.
    * Com bloqueio, `itens` é `[]`, `contagem` é toda zero e `tamanhoNoMeio` é `false`.
    */
-  bloqueio: null | "sem_formato" | "formato_sem_ref" | "formato_invalido";
+  bloqueio: null | "sem_formato" | "formato_sem_ref" | "formato_sem_cor" | "formato_invalido";
   /**
    * O tamanho existe no formato e NÃO é a última parte (no meio ou no início). Nesse caso o SKU "até a cor" não é um
    * prefixo do SKU completo, e a loja precisa nomear as fotos pelo SKU do nível Cor do Exportar (aviso na prévia).
@@ -129,6 +132,9 @@ export function montarCatalogo(d: DadosCatalogo): Catalogo {
   const cfg = formato.valor;
   if (cfg === null || cfg.partes.length === 0) return bloqueado("sem_formato", tamanhosSku);
   if (!cfg.partes.includes("ref")) return bloqueado("formato_sem_ref", tamanhosSku);
+  if (!cfg.partes.includes("cor_base") && !cfg.partes.includes("cor_apelido")) {
+    return bloqueado("formato_sem_cor", tamanhosSku);
+  }
 
   const posTamanho = cfg.partes.indexOf("tamanho");
   const tamanhoNoMeio = posTamanho >= 0 && posTamanho < cfg.partes.length - 1;
@@ -233,7 +239,10 @@ const parCor = (v: VarianteCor): ParCor => ({
 });
 
 /**
- * Lê o que o catálogo precisa, com a RLS da loja (nenhuma outra loja aparece). O PostgREST corta cada resposta em
+ * Lê o que o catálogo precisa, com a RLS da loja (nenhuma outra loja aparece). Defesa em profundidade: toda leitura
+ * de tabela que tem `tenant_id` também filtra por ele (`tenant_config`, `modelos`, `produtos_acabados`,
+ * `produtos_importados`, `cores`, `cores_apelido`); `modelo_tecidos` não tem a coluna e fica só pela RLS (pelo `modelos`
+ * pai), e as variantes embutidas vêm junto da linha do pai. O PostgREST corta cada resposta em
  * 1.000 linhas: toda lista passa por `buscarTodas` (blocos de 1.000, ordem estável por `id`). Falha de leitura LANÇA:
  * um catálogo incompleto deixaria fotos caírem em "sem SKU" sem ninguém saber por quê.
  * Os produtos comprados só são lidos quando o módulo da loja existe (`comRevenda`, `comImportado`).
@@ -260,6 +269,7 @@ export async function carregarCatalogo(
         .select(
           "id, nome, ref, origem, versao, modelo_base_id, status_planejamento, status_desenvolvimento",
         )
+        .eq("tenant_id", o.tenantId)
         .order("id")
         .range(de, ate),
     ),
@@ -277,6 +287,7 @@ export async function carregarCatalogo(
           sb
             .from("produtos_acabados")
             .select("id, modelo_id, produto_acabado_variantes(cor_id, cor_apelido_id)")
+            .eq("tenant_id", o.tenantId)
             .order("id")
             .range(de, ate),
         )
@@ -286,15 +297,26 @@ export async function carregarCatalogo(
           sb
             .from("produtos_importados")
             .select("id, modelo_id, produto_importado_variantes(cor_id, cor_apelido_id)")
+            .eq("tenant_id", o.tenantId)
             .order("id")
             .range(de, ate),
         )
       : Promise.resolve<LinhaImportado[]>([]),
     buscarTodas<LinhaCor>((de, ate) =>
-      sb.from("cores").select("id, nome, sigla_sku").order("id").range(de, ate),
+      sb
+        .from("cores")
+        .select("id, nome, sigla_sku")
+        .eq("tenant_id", o.tenantId)
+        .order("id")
+        .range(de, ate),
     ),
     buscarTodas<LinhaCor>((de, ate) =>
-      sb.from("cores_apelido").select("id, nome, sigla_sku").order("id").range(de, ate),
+      sb
+        .from("cores_apelido")
+        .select("id, nome, sigla_sku")
+        .eq("tenant_id", o.tenantId)
+        .order("id")
+        .range(de, ate),
     ),
   ]);
 

@@ -109,8 +109,12 @@ async function nivel2(
 
 /**
  * Compara o catálogo montado dos dados com o nível 2 do Exportar. Devolve o que quebra a regra "contido em"
- * (SKU do Exportar ausente do catálogo do mesmo produto) e a regra "produto sem REF não tem item", e quanto foi comparado
- * (para o teste provar que a comparação não ficou vazia).
+ * (SKU do Exportar ausente do catálogo do mesmo produto), a regra "produto sem REF não tem item" e a regra "o que o
+ * catálogo tem a mais é cor sem grade", e quanto foi comparado (para o teste provar que a comparação não ficou vazia).
+ *
+ * "A mais" = item do catálogo que o Exportar não lista. O Exportar parte de `_skus_calc_ref_tipo`, que só devolve a
+ * variante que tem quantidade de grade (soma > 0); por isso um item "a mais" tem de não ter nenhuma linha lá
+ * (`soNoCatalogoComGrade` lista os que têm: seria deriva de verdade, não cor sem grade).
  */
 async function compara(c: Client, tenantId: string, dados: DadosCatalogo) {
   const catalogo = montarCatalogo(dados);
@@ -127,14 +131,52 @@ async function compara(c: Client, tenantId: string, dados: DadosCatalogo) {
 
   const faltantes: { modeloId: string; ref: string | null; sku: string }[] = [];
   let comparados = 0;
+  const sqlSkus = new Set<string>(); // `${modelo}|${sku}` de tudo que o Exportar lista
   for (const l of await nivel2(c, tenantId)) {
+    if (l.refSku !== null) sqlSkus.add(`${l.modeloId}|${l.refSku}`);
     if (l.refSku === null || semRef.has(l.modeloId)) continue; // sem REF o Exportar devolve só a sigla da cor: fora de comparação
     comparados++;
     if (!doCatalogo.get(l.modeloId)?.has(l.refSku))
       faltantes.push({ modeloId: l.modeloId, ref: refDe.get(l.modeloId) ?? null, sku: l.refSku });
   }
   const comItemSemRef = [...semRef].filter((id) => doCatalogo.has(id));
-  return { catalogo, comparados, faltantes, comItemSemRef };
+  return {
+    catalogo,
+    comparados,
+    faltantes,
+    comItemSemRef,
+    ...(await soNoCatalogo(c, catalogo, sqlSkus)),
+  };
+}
+
+/** Os itens do catálogo que o Exportar não lista e, deles, os que mesmo assim têm variante com grade (deveria ser nenhum). */
+async function soNoCatalogo(
+  c: Client,
+  catalogo: ReturnType<typeof montarCatalogo>,
+  sqlSkus: Set<string>,
+) {
+  const aMais = catalogo.itens.filter((i) => !sqlSkus.has(`${i.modeloId}|${i.skuCor}`));
+  const soNoCatalogoComGrade: string[] = [];
+  const tipoDe = new Map<string, { ref: string | null; tipo: string }>();
+  for (const i of aMais) {
+    let m = tipoDe.get(i.modeloId);
+    if (!m) {
+      [m] = (await consulta(
+        c,
+        `SELECT ref, coalesce(tamanho_tipo, 'letra') AS tipo FROM public.modelos WHERE id = $1`,
+        [i.modeloId],
+      )) as { ref: string | null; tipo: string }[];
+      tipoDe.set(i.modeloId, m);
+    }
+    const [r] = await consulta(
+      c,
+      `SELECT EXISTS (SELECT 1 FROM public._skus_calc_ref_tipo($1::uuid, $2, $3) k
+                       WHERE k.variante_key = public._sku_variante_key($4::uuid, $5::uuid)) AS tem_grade`,
+      [i.modeloId, m.ref, m.tipo, i.corId, i.corApelidoId],
+    );
+    if (r.tem_grade) soNoCatalogoComGrade.push(`${i.nome} (${i.modeloId}) ${i.skuCor}`);
+  }
+  return { soNoCatalogo: aMais.length, soNoCatalogoComGrade };
 }
 
 const sigla = (lista: { id: string; sigla_sku: string | null }[], id: string | null) =>
@@ -156,10 +198,17 @@ describe.skipIf(!(hasDb && ehBancoLocal()))(
           const r = await compara(c, loja.id, await dadosDoBanco(c, loja.id));
           expect(r.faltantes, `${loja.nome}: SKU do Exportar fora do catálogo`).toEqual([]);
           expect(r.comItemSemRef, `${loja.nome}: produto sem REF com item no catálogo`).toEqual([]);
+          expect(
+            r.soNoCatalogoComGrade,
+            `${loja.nome}: item que o Exportar não lista mas que tem grade (deriva)`,
+          ).toEqual([]);
           comparadosPorLoja[loja.nome] = r.comparados;
           if (loja.nome === "Ave Rara") {
             expect(r.catalogo.bloqueio).toBeNull();
-            expect(r.catalogo.itens.length).toBeGreaterThanOrEqual(1200); // sanidade: ~1.315 cores com SKU na cópia
+            // sanidade: ~1.389 itens no catálogo da cópia (o Exportar lista ~1.315; a diferença são as ~143 cores sem grade)
+            expect(r.catalogo.itens.length).toBeGreaterThanOrEqual(1200);
+            // a checagem das cores sem grade não pode ter ficado vazia: existem itens que só o catálogo tem
+            expect(r.soNoCatalogo).toBeGreaterThan(0);
           }
         }
         // a comparação não pode ter ficado vazia onde há produto com REF e cor com sigla
@@ -233,7 +282,14 @@ describe.skipIf(!(hasDb && ehBancoLocal()))(
           expect(r.catalogo.tamanhoNoMeio).toBe(f.tamanhoNoMeio);
           expect(r.faltantes, "SKU do Exportar fora do catálogo").toEqual([]);
           expect(r.comItemSemRef).toEqual([]);
+          expect(r.soNoCatalogoComGrade, "item sem linha no Exportar mas com grade").toEqual([]);
           expect(r.comparados).toBeGreaterThanOrEqual(1); // a comparação não pode ter ficado vazia
+          // o separador cor_base|cor_apelido só é exercitado se algum item tem apelido COM sigla
+          if (f.cfg.partes.includes("cor_apelido")) {
+            expect(r.catalogo.itens.some((i) => sigla(dados.apelidos, i.corApelidoId) !== "")).toBe(
+              true,
+            );
+          }
 
           // o texto do SKU até a cor segue o formato (refeito aqui por fora do resolvedor, a partir das siglas do cadastro)
           expect(r.catalogo.itens.length).toBeGreaterThanOrEqual(1);
