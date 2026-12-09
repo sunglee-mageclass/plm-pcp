@@ -1,5 +1,7 @@
 // Catalogos de colunas da tela "Exportar dados" POR TIPO (tecido/aviamento/insumo). Shape igual ao do produto.
-// A ORDEM do array = a ordem das colunas no arquivo. `soVariante` = valor so na linha da variante (nivel 2).
+// A ORDEM do array = a ordem das colunas no arquivo. `soVariante` = valor so na linha da variante (nivel 2): a regra de visibilidade
+// por nivel (@/lib/exportar/visibilidade) le `niveis`, entao todo campo `soVariante` ganha `niveis: ["2"]` aqui, na definicao (`comNiveis`);
+// os de cabecalho nao declaram `niveis` (valem nos 2 niveis).
 // O produto fica em @/lib/integracao/campos-export (intocado); aqui ficam os 3 tipos novos + um resolvedor por tipo.
 // As chaves TEM de ser as do `v_catalogo` do `_core` de cada tipo (migration 20261212100000); anti-drift em
 // tests/unit/exportar-campos-por-tipo.test.ts (chave fora do catalogo SQL = RPC rejeita com exportar_campo_invalido).
@@ -10,8 +12,12 @@ import {
 export type { CampoExport };
 export type TipoExport = "produto" | "tecido" | "aviamento" | "insumo";
 
+/** Deriva `niveis` do `soVariante`: campo de variante vale so no nivel 2; os demais ficam como estao (sem `niveis` = todos os niveis). */
+const comNiveis = (campos: readonly CampoExport[]): readonly CampoExport[] =>
+  campos.map((c) => (c.soVariante ? { ...c, niveis: ["2"] } : c));
+
 // TECIDO ('categorias'/'subcategoria_tecido' = agregadas por ' | ' no SQL).
-export const CAMPOS_TECIDO: readonly CampoExport[] = [
+export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "nome", rotulo: "Nome", soVariante: false },
   { key: "unidade", rotulo: "Unidade", soVariante: false },
   { key: "composicao", rotulo: "Composição", soVariante: false },
@@ -28,10 +34,10 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = [
   { key: "cor_base", rotulo: "Cor base", soVariante: true },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },
   { key: "codigo_variante", rotulo: "Código da variante", soVariante: true },
-];
+]);
 
 // AVIAMENTO ('nome' vem de aviamentos.codigo_nome no SQL; cor_base_cab/cor_apelido_cab = cabeçalho).
-export const CAMPOS_AVIAMENTO: readonly CampoExport[] = [
+export const CAMPOS_AVIAMENTO: readonly CampoExport[] = comNiveis([
   { key: "nome", rotulo: "Nome", soVariante: false },
   { key: "codigo", rotulo: "Código", soVariante: false },
   { key: "ncm", rotulo: "NCM", soVariante: false },
@@ -47,10 +53,10 @@ export const CAMPOS_AVIAMENTO: readonly CampoExport[] = [
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },
   { key: "codigo_variante", rotulo: "Código da variante", soVariante: true },
   { key: "preco_variante", rotulo: "Preço da variante", soVariante: true },
-];
+]);
 
 // INSUMO (variante = cor × tamanho, SEM apelido).
-export const CAMPOS_INSUMO: readonly CampoExport[] = [
+export const CAMPOS_INSUMO: readonly CampoExport[] = comNiveis([
   { key: "nome", rotulo: "Nome", soVariante: false },
   { key: "unidade", rotulo: "Unidade", soVariante: false },
   { key: "tipo_insumo", rotulo: "Tipo de insumo", soVariante: false },
@@ -61,7 +67,7 @@ export const CAMPOS_INSUMO: readonly CampoExport[] = [
   { key: "cor", rotulo: "Cor", soVariante: true },
   { key: "tamanho", rotulo: "Tamanho", soVariante: true },
   { key: "preco_variante", rotulo: "Preço da variante", soVariante: true },
-];
+]);
 
 const POR_TIPO: Record<Exclude<TipoExport, "produto">, readonly CampoExport[]> = {
   tecido: CAMPOS_TECIDO, aviamento: CAMPOS_AVIAMENTO, insumo: CAMPOS_INSUMO,

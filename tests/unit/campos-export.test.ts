@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   CAMPOS_EXPORT,
@@ -7,18 +7,19 @@ import {
   ordenarCamposExport,
   KEYS_VALIDAS,
 } from "@/lib/integracao/campos-export";
+import { RECURSOS } from "@/lib/exportar/recursos";
 
 describe("campos-export", () => {
-  it("tem 54 campos: os 20 da Integração (sem foto) + os 7 extras + versao + preco_conjunto + os 16 de fluxo + os 4 de serviço-linha + os 2 mestres de grade + tecido/shooting_status/shooting_data", () => {
+  it("tem 55 campos: os 20 da Integração (sem foto) + os 7 extras + versao + preco_conjunto + os 16 de fluxo + lancamento + os 4 de serviço-linha + os 2 mestres de grade + tecido/shooting_status/shooting_data", () => {
     const keys = CAMPOS_EXPORT.map((c) => c.key);
-    expect(keys).toHaveLength(54);
-    expect(new Set(keys).size).toBe(54);
+    expect(keys).toHaveLength(55);
+    expect(new Set(keys).size).toBe(55);
     for (const k of [
       "nome", "ref_sku", "preco_anterior", "preco_venda", "peso", "ncm", "preco_custo",
       "cor_base", "cor_apelido", "tamanho", "titulo", "descricao", "keywords", "metatag",
       "comprimento", "largura", "altura", "colecao", "categoria_tecido", "linha",
     ]) expect(keys).toContain(k);
-    for (const k of ["preco_atacado", "subcolecao", "grupo", "categoria", "subcategoria1", "subcategoria2", "origem", "versao", "preco_conjunto"]) {
+    for (const k of ["preco_atacado", "subcolecao", "grupo", "categoria", "subcategoria1", "subcategoria2", "origem", "versao", "preco_conjunto", "lancamento"]) {
       expect(keys).toContain(k);
     }
   });
@@ -48,6 +49,40 @@ describe("campos-export", () => {
     expect(KEYS_VALIDAS.has("xpto")).toBe(false);
   });
 
+  describe("níveis em que a coluna TEM valor (`niveis`) e recurso (`recurso`)", () => {
+    const niveisDe = (k: string) => CAMPO_EXPORT_BY_KEY.get(k)!.niveis;
+
+    it("cor_base, cor_apelido, shooting_status e shooting_data só valem no nível 2 (cor)", () => {
+      for (const k of ["cor_base", "cor_apelido", "shooting_status", "shooting_data"]) expect(niveisDe(k), k).toEqual(["2"]);
+    });
+    it("as 4 colunas de serviço por linha só valem no nível 1 (SKU)", () => {
+      for (const k of ["servico_nome", "servico_fornecedor", "servico_valor", "servico_status"]) expect(niveisDe(k), k).toEqual(["1"]);
+    });
+    it("tamanho é de um nível que a tela não oferece (3): nunca fica visível", () => {
+      expect(niveisDe("tamanho")).toEqual(["3"]);
+    });
+    it("o resto não declara `niveis` (vale em todos os níveis)", () => {
+      const comNiveis = CAMPOS_EXPORT.filter((c) => c.niveis !== undefined).map((c) => c.key).sort();
+      expect(comNiveis).toEqual([
+        "cor_apelido", "cor_base", "servico_fornecedor", "servico_nome", "servico_status", "servico_valor",
+        "shooting_data", "shooting_status", "tamanho",
+      ]);
+    });
+    it("preco_conjunto depende do recurso 'conjunto' (frente arquivada); nenhum outro campo tem `recurso`", () => {
+      expect(CAMPO_EXPORT_BY_KEY.get("preco_conjunto")!.recurso).toBe("conjunto");
+      expect(CAMPOS_EXPORT.filter((c) => c.recurso !== undefined).map((c) => c.key)).toEqual(["preco_conjunto"]);
+    });
+    it("lancamento: rótulo 'Lançamento', grupo Fluxo, escalar (soVariante=false), logo depois de lancado", () => {
+      const keys = CAMPOS_EXPORT.map((c) => c.key);
+      expect(keys[keys.indexOf("lancado") + 1]).toBe("lancamento");
+      const c = CAMPO_EXPORT_BY_KEY.get("lancamento")!;
+      expect(c.rotulo).toBe("Lançamento");
+      expect(c.grupo).toBe("Fluxo");
+      expect(c.soVariante).toBe(false);
+      expect(c.niveis).toBeUndefined(); // vale nos níveis 1 e 2 (como os outros escalares do produto)
+    });
+  });
+
   describe("campos de fluxo (Exportar Produto)", () => {
     const SERVICO = ["servico_nome", "servico_fornecedor", "servico_valor", "servico_status"];
 
@@ -70,22 +105,56 @@ describe("campos-export", () => {
       for (const k of NOVAS) expect(keys).toContain(k);
       // os 16 mantêm a ordem relativa (as 4 colunas de serviço-linha entram logo depois de servicos_total)
       expect(keys.filter((k) => NOVAS.includes(k))).toEqual(NOVAS);
-      expect(keys.slice(-15, -4)).toEqual(NOVAS.slice(-11)); // depois vêm shooting_status/shooting_data e os 2 mestres de grade
+      // depois vêm shooting_status/shooting_data e os 2 mestres de grade; `lancamento` (a coluna do número da semana) entra logo depois de `lancado`
+      expect(keys.slice(-16, -4)).toEqual(NOVAS.slice(-11).flatMap((k) => (k === "lancado" ? ["lancado", "lancamento"] : [k])));
       for (const k of NOVAS) expect(CAMPO_EXPORT_BY_KEY.get(k)!.soVariante).toBe(false);
     });
 
-    it("anti-drift front x SQL: as 16 chaves de fluxo + as 4 de serviço-linha estão no v_catalogo da migration mais recente", () => {
-      const sql = readFileSync(
-        resolve(__dirname, "../../supabase/migrations/20261219160000_exportar_agrupar_conjunto.sql"),
-        "utf8",
-      );
+    // A migration MAIS NOVA que define o `_exportar_produtos_core` com `v_catalogo` (a frente do conjunto, 20261219160000, está ARQUIVADA e é
+    // mais antiga que a do Lançamento; reativá-la = regerar sobre o core novo, com timestamp maior — este teste então passa a ler a nova).
+    let cache: { arquivo: string; sql: string } | null = null;
+    const migracaoMaisNova = (): { arquivo: string; sql: string } => {
+      if (cache) return cache;
+      const dir = resolve(__dirname, "../../supabase/migrations");
+      const candidatas = readdirSync(dir)
+        // o `_core` nasceu na 20261122100000_exportar_dados: nada anterior pode defini-lo (poupa ler as ~900 migrations)
+        .filter((f) => f.endsWith(".sql") && f >= "20261122100000")
+        .sort()
+        .map((f) => ({ arquivo: f, sql: readFileSync(resolve(dir, f), "utf8") }))
+        .filter(({ sql }) => /CREATE OR REPLACE FUNCTION public\._exportar_produtos_core\b/.test(sql) && /v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[/.test(sql));
+      expect(candidatas.length).toBeGreaterThan(0);
+      cache = candidatas[candidatas.length - 1];
+      return cache;
+    };
+    const catalogoDoSql = (sql: string): Set<string> => {
       const m = sql.match(/v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);
       expect(m).not.toBeNull();
-      const catalogo = new Set(Array.from(m![1].matchAll(/'([a-z0-9_]+)'/g)).map((x) => x[1]));
+      return new Set(Array.from(m![1].matchAll(/'([a-z0-9_]+)'/g)).map((x) => x[1]));
+    };
+
+    it("anti-drift front x SQL: o catálogo do front SEM os campos de recurso desligado == v_catalogo da migration mais recente (a menos de 'foto')", () => {
+      const { arquivo, sql } = migracaoMaisNova();
+      expect(arquivo >= "20261226100000_exportar_lancamento.sql", `migration mais nova lida: ${arquivo}`).toBe(true);
+      const catalogo = catalogoDoSql(sql);
+      expect(catalogo.has("lancamento")).toBe(true);
       for (const k of NOVAS) expect(catalogo.has(k)).toBe(true);
       for (const k of SERVICO) expect(catalogo.has(k)).toBe(true);
-      // reforço: TODAS as chaves do front (as 54) existem no v_catalogo da migration
-      expect(CAMPOS_EXPORT.every((c) => catalogo.has(c.key))).toBe(true);
+      // Contagem real hoje: o front tem 55 chaves, mas 'preco_conjunto' tem recurso desligado (o banco de produção não o conhece) → 54 visíveis;
+      // o SQL tem 55 = essas 54 + 'foto' (que o front tira de propósito: caminho de storage é inútil no CSV).
+      const visiveis = CAMPOS_EXPORT.filter((c) => !c.recurso || RECURSOS[c.recurso]).map((c) => c.key);
+      expect(visiveis).toHaveLength(RECURSOS.conjunto ? 55 : 54);
+      expect(catalogo.size).toBe(visiveis.length + 1);
+      // front visível ⊆ SQL, e o SQL não tem NADA além disso + 'foto'
+      expect(visiveis.every((k) => catalogo.has(k))).toBe(true);
+      expect([...catalogo].filter((k) => !visiveis.includes(k))).toEqual(["foto"]);
+    });
+
+    it("campo com recurso desligado NÃO está no banco (preco_conjunto: migrations 20261219* arquivadas) — ligar o recurso exige a migration junto", () => {
+      const { sql } = migracaoMaisNova();
+      const catalogo = catalogoDoSql(sql);
+      for (const c of CAMPOS_EXPORT.filter((x) => x.recurso)) {
+        expect(catalogo.has(c.key), `${c.key} no SQL x RECURSOS.${c.recurso}`).toBe(RECURSOS[c.recurso!]);
+      }
     });
   });
 });

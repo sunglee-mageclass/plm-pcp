@@ -90,10 +90,11 @@ describe("ExportarDados (corpo)", () => {
     expect(d.querySelectorAll('button[role="checkbox"]').length).toBeGreaterThan(0);
   });
 
-  it("mostra as 54 colunas (29 + 16 de fluxo + 4 de serviço-linha + 2 mestres de grade + tecido/shooting_status/shooting_data) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
+  it("mostra as 55 colunas (29 + 16 de fluxo + Lançamento + 4 de serviço-linha + 2 mestres de grade + tecido/shooting_status/shooting_data) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
     const d = await abrirConfig(await montar());
     const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
-    expect(caixas.length).toBe(54 + 2);
+    // Task 2 só acrescentou o catálogo (Lançamento); a tela ainda não filtra por nível/recurso — isso é a Task 3 (que troca este número pelo visível).
+    expect(caixas.length).toBe(55 + 2);
     expect(d.textContent).not.toContain("Até tamanho");
     expect(caixas.every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
   });
