@@ -119,3 +119,35 @@ describe("reordenar na prévia com a pref `ordem` VAZIA (estado padrão de quem 
     expect(ultima._campos).toEqual(["grupo", "cor_base", "nome"]);
   });
 });
+
+// Revisão da Task 4 (M1): a ordem também guarda o lugar da coluna DESMARCADA (a pessoa pode remarcá-la depois e ela volta ao lugar que tinha).
+describe("reordenar na prévia com uma coluna DESMARCADA que tem posição na `ordem`", () => {
+  it("desmarca 'Preço de venda' (1º), arrasta Nome para a frente e remarca: 'Preço de venda' volta ao 1º lugar", async () => {
+    localStorage.setItem(k("colunas"), JSON.stringify(["preco_venda", "ref_sku", "nome"]));
+    localStorage.setItem(k("ordem"), JSON.stringify(["preco_venda", "ref_sku", "nome"]));
+    rpc.mockImplementation(async (nome: string, args: { _campos?: string[] }) => {
+      if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
+      if (nome === "exportar_subcolecoes") return { data: [], error: null };
+      if (nome === "exportar_produtos") return { data: { colunas: args._campos, total: 1, niveis: { "1": [{ nome: "x", ref_sku: "r", preco_venda: 1 }] } }, error: null };
+      return { data: null, error: null };
+    });
+    const c = await montar();
+    const previa = () => c.querySelector('[data-testid="arrastar"]') as HTMLButtonElement;
+    const botaoConfigurar = Array.from(c.querySelectorAll("button")).find((b) => /configurar/i.test(b.textContent ?? ""))!;
+    await act(async () => { botaoConfigurar.click(); });
+    await folgar(2);
+    const caixa = (key: string) => document.body.querySelector(`#exportar-col-${key}`) as HTMLButtonElement;
+    await act(async () => { caixa("preco_venda").click(); }); // desmarca o 1º
+    await folgar(3);
+    expect(lerPref("colunas")).toEqual(["nome", "ref_sku"]); // a pref sai na ordem do catálogo
+    expect(previa().getAttribute("data-colunas")).toBe("ref_sku,nome"); // a prévia, na ordem do usuário (`ordem`)
+    await act(async () => { previa().click(); }); // "arrasta": inverte → [nome, ref_sku]
+    await folgar(2);
+    expect(lerPref("ordem")).toEqual(["preco_venda", "nome", "ref_sku"]); // a desmarcada guardou o 1º lugar
+    await act(async () => { caixa("preco_venda").click(); }); // remarca
+    await folgar(3);
+    expect(previa().getAttribute("data-colunas")).toBe("preco_venda,nome,ref_sku");
+    const ultima = rpc.mock.calls.filter((a) => a[0] === "exportar_produtos").pop()?.[1] as { _campos: string[] };
+    expect(ultima._campos).toEqual(["preco_venda", "nome", "ref_sku"]);
+  });
+});

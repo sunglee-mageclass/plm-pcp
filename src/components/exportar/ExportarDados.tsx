@@ -537,7 +537,9 @@ function ExportarCorpo({
               colunas={colunasPrevia}
               linhas={linhasPrevia}
               rotulos={rotulos}
-              setOrdem={(nova) => setOrdemPref(mesclarOrdem(ordenarColunas(colunasPref, ordemPref, catalogoKeys), nova))}
+              // Base = a ordem EFETIVA de tudo o que tem lugar guardado: as marcadas (visíveis ou ocultas, na ordem do usuário/do catálogo) E as chaves que só
+              // estão na pref `ordem` (coluna DESMARCADA que a pessoa pode remarcar depois e que volta ao lugar que tinha). `nova` só traz as visíveis.
+              setOrdem={(nova) => setOrdemPref(mesclarOrdem(ordenarColunas([...new Set([...colunasPref, ...ordemPref])], ordemPref, catalogoKeys), nova))}
               largura={larguraPref}
               setLargura={setLarguraPref}
               congeladas={congeladasPref}
