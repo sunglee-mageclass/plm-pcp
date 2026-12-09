@@ -28,7 +28,9 @@ perm=$(stat -f '%Lp' /tmp/dburl.txt 2>/dev/null || stat -c '%a' /tmp/dburl.txt 2
 case "$perm" in 600|400) ;; *) echo "AVISO: /tmp/dburl.txt com permissao $perm (ideal 600: chmod 600 /tmp/dburl.txt)";; esac
 
 echo "== estado ANTES da ida =="
-psql "$DB" -X -q -f "$KIT/passo0-lote.sql" | grep -E "estado_|ANTES|DEPOIS|INESPERADO|^ *[0-9a-f]{8}" || true
+ESTADO="$(psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$KIT/passo0-lote.sql")" || { echo "PARE: nao consegui ler o estado (conexao?)"; exit 1; }
+printf '%s\n' "$ESTADO" | grep -E "estado_|ANTES|DEPOIS|INESPERADO|consultas_ativas|^ +[0-9]+ +\|" || true
+printf '%s\n' "$ESTADO" | grep -q "INESPERADO" && { echo "PARE: algum bloco deu INESPERADO (outra frente mexeu no banco). Nada foi aplicado."; exit 1; } || true
 read -r -p "Estado conferido (nenhum INESPERADO)? Digite SIM para aplicar: " ok
 [ "$ok" = "SIM" ] || { echo "cancelado, nada foi aplicado"; exit 1; }
 
@@ -39,5 +41,5 @@ for m in 20261223100000_dist_pa_pi 20261224200000_cq_tecido_estoque_buckets 2026
 done
 
 echo; echo "== estado DEPOIS da ida (esperado: os 3 'DEPOIS') =="
-psql "$DB" -X -q -f "$KIT/passo0-lote.sql" | grep -E "estado_|DEPOIS|INESPERADO|ANTES" || true
+psql "$DB" -X -q -f "$KIT/passo0-lote.sql" | grep -E "ANTES|DEPOIS|INESPERADO" || true
 echo "Banco pronto. PROXIMO: portao-site.sh -> wrangler deploy (roteiro no painel)."

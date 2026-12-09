@@ -12,6 +12,7 @@ DB="$(cat /tmp/dburl.txt)"
 perm=$(stat -f '%Lp' /tmp/dburl.txt 2>/dev/null || stat -c '%a' /tmp/dburl.txt 2>/dev/null || echo "?")
 case "$perm" in 600|400) ;; *) echo "AVISO: /tmp/dburl.txt com permissao $perm (ideal 600)";; esac
 echo "ATENCAO: o SITE deve ter voltado ANTES (Version ID anterior no painel Cloudflare). O site novo lê as 3 colunas de CQ e o plano do comprado."
+[ "${1:-}" = "--com-dist-pa-pi" ] && echo "!!! --com-dist-pa-pi: vai desfazer TAMBEM a coluna distribuicao; o site do 54o (se estiver no ar) PASSA A QUEBRAR Produto Acabado/Importado."
 read -r -p "Site ja voltado? Digite SIM para desfazer o banco: " ok
 [ "$ok" = "SIM" ] || { echo "cancelado"; exit 1; }
 for m in 20261225100000_direcionamento_plano_comprado 20261224200000_cq_tecido_estoque_buckets; do

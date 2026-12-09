@@ -83,7 +83,7 @@ SELECT
 
 \echo
 \echo '== G. TODA migration de 20261215 a 20261223 (50º..53º + janela do 54º): cada objeto que ela CRIA existe em producao? =='
-\echo '   Sonda de EXISTENCIA (nao de texto) gerada do proprio arquivo da migration. Esperado: ausentes = 0 em todas (excecoes aceitas listadas abaixo da tabela).'
+\echo '   Sonda de EXISTENCIA (nao de texto): prova as migrations que CRIAM objeto novo (coluna/tabela/funcao nova). NAO prova as que so fazem CREATE OR REPLACE de funcao ja existente (cobertas pelo md5 da propria migration quando foram aplicadas).'
 WITH sonda(migration, tipo, nome, coluna) AS (VALUES
     ('20261215100000_exportar_linha_meta','fn','_exportar_produtos_core',''),
     ('20261215100000_exportar_linha_meta','fn','exportar_produtos',''),
@@ -217,10 +217,25 @@ FROM r GROUP BY migration HAVING count(*) FILTER (WHERE NOT ok) > 0
 UNION ALL
 SELECT '== TOTAL: ' || count(DISTINCT migration) || ' migrations sondadas', count(*), count(*) FILTER (WHERE NOT ok), NULL FROM r
 ORDER BY 1;
-\echo '   LEIA: ausentes em 20261219140000/150000 (conjunto_precos, conjunto_preco_rpcs) e 160000 = ESPERADO: a frente "preco do conjunto" esta ARQUIVADA (decisao do dono 03/dez, NAO publicar).'
+\echo '   LEIA: esperado = TOTAL com 4 ausentes (as 2 linhas 20261219140000 e 20261219150000, 2 cada): a frente "preco do conjunto" esta ARQUIVADA (decisao do dono 03/dez, NAO publicar).'
 \echo '         Ausente em QUALQUER OUTRA migration (fechamento, tecav, markup, keywords, export...) = PARE e avise: e o mesmo erro do 54o (front no ar sem o banco).'
-\echo '         A unica outra ausencia aceitavel e a 20261223100000 dist_pa_pi ANTES da ida (bloco C).'
-\echo '         (A copia LOCAL esta defasada e mostra o fechamento "ausente": este bloco so vale lido em PRODUCAO.)'
+\echo '         Se a 20261223100000 dist_pa_pi ainda faltasse (bloco C = ANTES) o TOTAL seria 6; o hotfix de 08/dez ja a aplicou.'
+\echo '         (A copia LOCAL esta defasada e mostra o fechamento "ausente": este bloco so vale lido em PRODUCAO. Se alguem apagar as tabelas _bkp_* na faxina, 2 sondas _bkp_ dao alarme falso: confira o nome antes de entrar em panico.)'
+
+\echo
+\echo '== G2. Gatilhos do fechamento (20261221141000 e 20261221161000 so criam GATILHOS; o bloco G nao os ve) =='
+\echo '   Esperado: 10 de 10 presentes (7 trg_aab_custo_fechado + 2 trg_aab_preco_perm_so_rpc + 1 trg_aab_papel_so_rpc). Faltando = a trava "a prova de API" nao existe: PARE e avise.'
+WITH g(tabela, trg) AS (VALUES
+  ('modelo_tecidos','trg_aab_custo_fechado'),('modelo_tecido_oc_links','trg_aab_custo_fechado'),('modelo_aviamentos','trg_aab_custo_fechado'),
+  ('modelo_etiquetas','trg_aab_custo_fechado'),('modelo_servico_mo','trg_aab_custo_fechado'),('modelo_grades','trg_aab_custo_fechado'),
+  ('modelo_tecido_variantes','trg_aab_custo_fechado'),
+  ('user_permissions','trg_aab_preco_perm_so_rpc'),('papel_permissoes','trg_aab_preco_perm_so_rpc'),
+  ('users','trg_aab_papel_so_rpc')
+), r AS (
+  SELECT tabela, trg, EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.'||tabela) AND t.tgname = trg AND NOT t.tgisinternal) AS ok FROM g
+)
+SELECT count(*) AS gatilhos_esperados, count(*) FILTER (WHERE ok) AS presentes, count(*) FILTER (WHERE NOT ok) AS ausentes,
+       string_agg(CASE WHEN NOT ok THEN trg||' em '||tabela END, ', ') AS quais_ausentes FROM r;
 
 \echo
 \echo '== F. Horário calmo? (atividade agora; a ida do CQ faz DROP+CREATE de 2 funções — quem as chama no instante espera ms) =='
