@@ -30,13 +30,21 @@ function escaparCelula(v: string): string {
   return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
 }
 
+/** Texto da célula do CORPO. Um NÚMERO vindo do servidor (preço, metros, estoque…) vira texto SEM escape: o sinal de menos de "-113.09" não é
+ *  fórmula, e o apóstrofo o transformaria em texto no Excel (o Estoque previsto do tecido pode ser negativo). Só TEXTO passa por `escaparCelula`
+ *  (uma string "-2" continua escapada). 0 sai "0" (valor real); null/undefined sai vazio. */
+function celulaDoCorpo(v: unknown): string {
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return escaparCelula(String(v ?? ""));
+}
+
 /** Matriz (array de arrays): 1ª linha = rótulos (do mapa `rotulos` recebido; coluna dinâmica de grade vira "M (plan)"; sem rótulo cai na própria key);
  *  depois 1 linha por item, na ordem de `campos`. */
 export function montarMatriz(
   linhas: Record<string, unknown>[], campos: string[], rotulos: Map<string, string>,
 ): string[][] {
   const cabecalho = campos.map((k) => escaparCelula(rotuloDaColunaExport(rotulos, k)));
-  const corpo = linhas.map((l) => campos.map((k) => escaparCelula(String(l[k] ?? ""))));
+  const corpo = linhas.map((l) => campos.map((k) => celulaDoCorpo(l[k])));
   return [cabecalho, ...corpo];
 }
 

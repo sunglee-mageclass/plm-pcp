@@ -1,6 +1,6 @@
 import type { CampoExport } from "@/lib/exportar/campos-por-tipo";
 
-/** Grupo dos campos sem `grupo` (tecido/aviamento/insumo): a tela os mostra num grid só, sem subtítulo. */
+/** Grupo dos campos sem `grupo` (aviamento/insumo; o tecido tem os seus: Cadastro/OC/Estoque/CQ/Compras): a tela os mostra num grid só, sem subtítulo. */
 export const GRUPO_PADRAO = "Colunas";
 
 /**
