@@ -12,10 +12,10 @@
 //   dica sob os níveis → dicaOutroNivel(catalogo, niveisSel, niveisDoDriver)
 import type { CampoExport } from "@/lib/integracao/campos-export";
 import { ehColunaGradeDinamica } from "@/lib/exportar/grade-nivel";
-import { RECURSOS } from "@/lib/exportar/recursos";
+import { RECURSOS, type RecursoExport } from "@/lib/exportar/recursos";
 
 /** Quais recursos estão ligados (por nome). O default é `RECURSOS`; o parâmetro existe para teste e para a hora de ligar um recurso. */
-export type RecursosLigados = Readonly<Record<NonNullable<CampoExport["recurso"]>, boolean>>;
+export type RecursosLigados = Readonly<Record<RecursoExport, boolean>>;
 
 /**
  * Colunas do catálogo VISÍVEIS para os níveis marcados, na ordem do catálogo.

@@ -9,8 +9,8 @@
 //   `tests/unit/campos-export.test.ts` ("campo com recurso desligado NÃO está no banco"): ele exige `catalogo SQL tem a chave == RECURSOS[recurso]`
 //   na migration mais nova que define o `_exportar_produtos_core`.
 //
-// Sem import de nada (módulo-folha): o tipo `CampoExport` (@/lib/integracao/campos-export) escreve o nome do recurso por extenso
-// (`recurso?: "conjunto"`) e `RecursoExport` abaixo é o mesmo conjunto de nomes.
+// Sem import de nada (módulo-folha): quem o importa é que depende dele. O tipo `CampoExport` (@/lib/integracao/campos-export) tipa
+// `recurso?: RecursoExport` por `import type` daqui — recurso novo = chave nova em `RECURSOS`, e o catálogo só aceita nomes que existem.
 export const RECURSOS = { conjunto: false } as const;
 
 /** Nome de um recurso (= as chaves de `RECURSOS`). */

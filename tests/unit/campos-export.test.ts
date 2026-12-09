@@ -110,8 +110,10 @@ describe("campos-export", () => {
       for (const k of NOVAS) expect(CAMPO_EXPORT_BY_KEY.get(k)!.soVariante).toBe(false);
     });
 
-    // A migration MAIS NOVA que define o `_exportar_produtos_core` com `v_catalogo` (a frente do conjunto, 20261219160000, está ARQUIVADA e é
-    // mais antiga que a do Lançamento; reativá-la = regerar sobre o core novo, com timestamp maior — este teste então passa a ler a nova).
+    // A migration MAIS NOVA que define o `_exportar_produtos_core` (a frente do conjunto, 20261219160000, está ARQUIVADA e é mais antiga que a do
+    // Lançamento; reativá-la = regerar sobre o core novo, com timestamp maior — este teste então passa a ler a nova).
+    // A escolha é SÓ pelo `CREATE OR REPLACE FUNCTION public._exportar_produtos_core`: se a mais nova escrever o `v_catalogo` de outro jeito, o
+    // `catalogoDoSql` FALHA ALTO (expect do match) em vez de este teste ignorá-la em silêncio e comparar com uma migration velha.
     let cache: { arquivo: string; sql: string } | null = null;
     const migracaoMaisNova = (): { arquivo: string; sql: string } => {
       if (cache) return cache;
@@ -121,7 +123,7 @@ describe("campos-export", () => {
         .filter((f) => f.endsWith(".sql") && f >= "20261122100000")
         .sort()
         .map((f) => ({ arquivo: f, sql: readFileSync(resolve(dir, f), "utf8") }))
-        .filter(({ sql }) => /CREATE OR REPLACE FUNCTION public\._exportar_produtos_core\b/.test(sql) && /v_catalogo\s+constant\s+text\[\]\s*:=\s*ARRAY\[/.test(sql));
+        .filter(({ sql }) => /CREATE OR REPLACE FUNCTION public\._exportar_produtos_core\b/.test(sql));
       expect(candidatas.length).toBeGreaterThan(0);
       cache = candidatas[candidatas.length - 1];
       return cache;

@@ -14,13 +14,15 @@
 // ausente = vale em todos. Coluna que não vale para o nível escolhido fica OCULTA (nunca apagada da preferência) — regras em @/lib/exportar/visibilidade.
 // `recurso` (opcional) = coluna que depende de um recurso ainda desligado (@/lib/exportar/recursos): oculta enquanto ele estiver desligado.
 
+import type { RecursoExport } from "@/lib/exportar/recursos";
+
 export type CampoExport = {
   key: string;
   rotulo: string;
   soVariante: boolean;
   grupo?: string;
   niveis?: string[];
-  recurso?: "conjunto";
+  recurso?: RecursoExport;
 };
 
 export const CAMPOS_EXPORT: readonly CampoExport[] = [

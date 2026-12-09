@@ -2,7 +2,8 @@
 // A ORDEM do array = a ordem das colunas no arquivo. `soVariante` = valor so na linha da variante (nivel 2): a regra de visibilidade
 // por nivel (@/lib/exportar/visibilidade) le `niveis`, entao todo campo `soVariante` ganha `niveis: ["2"]` aqui, na definicao (`comNiveis`);
 // os de cabecalho nao declaram `niveis` (valem nos 2 niveis).
-// O produto fica em @/lib/integracao/campos-export (intocado); aqui ficam os 3 tipos novos + um resolvedor por tipo.
+// O produto fica em @/lib/integracao/campos-export (é lá que ele ganhou `niveis`, `recurso` e a coluna "Lançamento"); aqui ficam os 3 tipos novos
+// + um resolvedor por tipo.
 // As chaves TEM de ser as do `v_catalogo` do `_core` de cada tipo (migration 20261212100000); anti-drift em
 // tests/unit/exportar-campos-por-tipo.test.ts (chave fora do catalogo SQL = RPC rejeita com exportar_campo_invalido).
 import {
