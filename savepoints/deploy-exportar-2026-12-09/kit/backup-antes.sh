@@ -2,7 +2,7 @@
 # DEPLOY DO EXPORTAR DADOS (09/dez) — BACKUP ANTES DA IDA (só leitura em produção). Quem roda: o DONO.
 # Gera uma pasta NOVA (nunca sobrescreve) em ~/backup-exportar-0912/AAAAMMDD-HHMMSS/ com:
 #  1) funcoes-antes.sql — o texto EXATO (pg_get_functiondef) das 2 funções que a ida troca (_exportar_produtos_core e _exportar_tecidos_core);
-#     é a prova do "ANTES" e serve de volta manual (psql -X -1 -v ON_ERROR_STOP=1 -f <pasta MAIS ANTIGA>/funcoes-antes.sql). Esta ida só muda FUNÇÕES: nenhum dado/tabela muda, então este arquivo já cobre o lote.
+#     é a prova do "ANTES" e serve de volta manual (psql -X -1 -v ON_ERROR_STOP=1 -f do funcoes-antes.sql da pasta MAIS ANTIGA; comando pronto no README). Esta ida só muda FUNÇÕES: nenhum dado/tabela muda, então este arquivo já cobre o lote.
 #  2) prod-public.dump — pg_dump do schema public (custom format), pelo pg_dump do container Docker (17), porque o do Mac é 15 e recusa servidor 17.
 #     Se o container/rede falhar o passo 1 já basta. (--so-funcoes pula o dump: é o que a ida usa quando não achou backup recente.)
 # Rerodar NÃO apaga o anterior: o 1º backup (antes de qualquer ida) é o ANTES verdadeiro — não o apague até o deploy estar conferido E você não precisar mais da volta.
@@ -22,7 +22,7 @@ SELECT '-- ' || p.oid::regprocedure::text || ' md5=' || md5(pg_get_functiondef(p
 FROM pg_proc p WHERE p.oid IN (
   to_regprocedure('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'),
   to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))
-ORDER BY p.proname" > "$OUT/funcoes-antes.sql" || { rm -f "$OUT/funcoes-antes.sql"; die "falhou o passo 1 (nada foi aplicado em produção; apaguei o arquivo vazio; apague também a pasta $OUT)"; }
+ORDER BY p.proname" > "$OUT/funcoes-antes.sql" || { rm -f "$OUT/funcoes-antes.sql"; rmdir "$OUT" 2>/dev/null || true; die "falhou o passo 1 (nada foi aplicado em produção; apaguei o arquivo e a pasta vazios)"; }
 N=$(grep -c '^CREATE OR REPLACE FUNCTION' "$OUT/funcoes-antes.sql" || true)
 [ "$N" -eq 2 ] || die "BACKUP INCOMPLETO: achei $N de 2 funções em $OUT/funcoes-antes.sql"
 echo "OK 2 funções, $(wc -l < "$OUT/funcoes-antes.sql") linhas. (as linhas '-- ... md5=' do arquivo dizem em que estado estavam: ANTES ou, se for rerodada depois da ida, DEPOIS)"

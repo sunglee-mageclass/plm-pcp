@@ -8,7 +8,7 @@
 #   linha fora do esperado de OUTRA coisa (avisa). Mantém só o que a volta precisa: cada inverso fecha com a sua ida (md5 lido dos arquivos) e as 2
 #   funções estão em ANTES ou DEPOIS. Se nem isso (a migration foi regerada depois do deploy e o inverso não aceita o DEPOIS que está no ar):
 #   volta MANUAL com o backup MAIS ANTIGO (caso típico: migration regerada depois do deploy; cole como está, sem editar):
-#   psql "$(cat /tmp/dburl.txt)" -X -1 -v ON_ERROR_STOP=1 -f "$(ls -d ~/backup-exportar-0912/2*/ | head -1)funcoes-antes.sql"
+#   psql "$(cat /tmp/dburl.txt)" -X -1 -v ON_ERROR_STOP=1 -f "$(ls ~/backup-exportar-0912/2*/funcoes-antes.sql | head -1)"
 set -euo pipefail
 . "$(dirname "$0")/lib-kit.sh"
 MODO="${1:-}"
