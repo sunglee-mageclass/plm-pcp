@@ -1,5 +1,6 @@
 -- DIAGNOSTICO GLOBAL DO CAD (SO LEITURA) - 09/dez/2026
--- Rodar:  psql "$(cat /tmp/dburl.txt)" -f diagnostico-global.sql      (e colar o resultado inteiro)
+-- Rodar:  psql "$(cat /tmp/dburl.txt)" -f diagnostico-global.sql 2>&1 | tee saida-diag.txt      (e colar o resultado inteiro, ERROS incluidos)
+--         (saida-diag.txt tem dados da loja: nao commitar)
 --
 -- O QUE E: uma varredura de "fantasmas/orfaos" na familia do CAD, loja por loja. NAO muda nada: a transacao e READ ONLY
 -- (o proprio Postgres recusa qualquer escrita) e termina em ROLLBACK; no fim ele prova que nao gravou nada.
@@ -1674,4 +1675,4 @@ SELECT current_setting('transaction_read_only') AS transaction_read_only,
 SELECT relname AS tabela_com_escrita, n_tup_ins AS ins, n_tup_upd AS upd, n_tup_del AS del
   FROM pg_stat_xact_user_tables WHERE n_tup_ins + n_tup_upd + n_tup_del > 0 ORDER BY relname;
 ROLLBACK;
-\echo 'FIM. Nada foi alterado (transacao READ ONLY + ROLLBACK). Cole o resultado acima na conversa.'
+\echo 'FIM. Nada foi alterado (transacao READ ONLY + ROLLBACK). Cole o resultado acima na conversa. Se apareceu ERROR acima, aquele bloco NAO rodou: cole os erros tambem.'

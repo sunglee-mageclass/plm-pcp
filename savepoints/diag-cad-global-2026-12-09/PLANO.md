@@ -6,7 +6,7 @@ Arquivo de trabalho: `diagnostico-global.sql` (somente leitura: `BEGIN READ ONLY
 > **ATENÇÃO — os números deste documento NÃO valem para produção.** Vêm da cópia local de testes (medido por mim: produto mais recente
 > 02/dez, CAD mais recente 04/dez; o dono lembra que ela é de 12/nov — de qualquer forma é uma foto antiga). Nela a 1ª limpeza **não** rodou
 > (ainda existem os 19 fantasmas que ela apagaria) e várias lojas/dados de produção não existem. Quem dá o número real é rodar
-> `psql "$(cat /tmp/dburl.txt)" -f diagnostico-global.sql` em produção e colar o resultado.
+> `psql "$(cat /tmp/dburl.txt)" -f diagnostico-global.sql 2>&1 | tee saida-diag.txt` em produção e colar o resultado **inteiro, com os `ERROR` se houver** (um bloco que falha não derruba os outros, mas não roda; `saida-diag.txt` tem dados da loja: não commitar).
 
 ## 1. O que cada bloco prova (e o que achei na cópia)
 
@@ -88,7 +88,9 @@ produto cujo BOM está vazio (o CAD pode ser a única cópia — o mesmo cuidado
 
 ## 5. Como validei o diagnóstico (cópia local, nada em produção)
 
-- Rodado 2× (uma com `PGOPTIONS='-c default_transaction_read_only=on'`): saídas **idênticas** (md5 `b3ed5fbd94b7a4797dfc843c33c8f985`); `pg_stat_user_tables` (ins/upd/del/hot_upd) sem diferença; bloco E = 0 escritas.
+> Além das rodadas somente-leitura, usei **a cópia local** (e só ela) com escrita **dentro de transações desfeitas**: linhas sintéticas (com `session_replication_role=replica`) e, na simulação "como produção", `DROP COLUMN mo_linha_id`, `DROP TABLE estoque_mov_log` e renomeações (travas breves na cópia). Os contadores `n_tup_ins` da cópia subiram por causa **dessas fixtures**, não do diagnóstico; as contagens das tabelas voltaram às originais.
+
+- Rodado 2× (uma com `PGOPTIONS='-c default_transaction_read_only=on'`): saídas **idênticas** (md5 `5eb99b23bb0483ece056e2a5ce196c59` — é da saída da cópia local; em produção será outro, não tente igualar); `pg_stat_user_tables` (ins/upd/del/hot_upd) sem diferença; bloco E = 0 escritas.
   Controle positivo: o mesmo método vê as escritas quando se roda o teste com linhas sintéticas (contadores sobem).
 - Bloco A = exatamente a lista REVISAR do `limpar.sql` (15 linhas, mesmas REF/tipo/nº).
 - Classificação de B1–B4 testada com linhas **sintéticas** (CAD cortado, "a separar" mexido, log de movimentação, serviço citando o item, cor complementada, baixa, Tecido 1, revenda, BOM vazio, grade com CQ/real diferente…) em transação **desfeita** na cópia local (a cópia voltou às contagens originais).
