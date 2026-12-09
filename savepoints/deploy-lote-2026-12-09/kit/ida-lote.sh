@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# DEPLOY DO LOTE 09/dez — IDA DO BANCO (roda ANTES do site). Quem roda: o DONO, em horário calmo.
+# Ordem: dist_pa_pi (idempotente; só muda algo se o hotfix ainda não foi aplicado) -> CQ do tecido -> plano do comprado.
+# Cada migration tem BEGIN/COMMIT próprio e guarda md5 (aborta sem mudar nada se o banco tem outro texto).
+# 55P03 (lock_timeout) / 40P01 (deadlock) = NADA mudou naquela migration: rode o script de novo (as já aplicadas passam, são idempotentes).
+# Qualquer outro erro = PARE e avise (não tente de novo no escuro).
+set -euo pipefail
+KIT="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(git -C "$KIT" rev-parse --show-toplevel)"
+MIG="$ROOT/supabase/migrations"
+DB="$(cat /tmp/dburl.txt)"
+BRANCH_ESPERADA="lote/direcionamento-pdf-cq-2026-12-09"
+
+md5f() { if command -v md5 >/dev/null 2>&1; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
+
+[ "$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)" = "$BRANCH_ESPERADA" ] || { echo "PARE: checkout fora da branch $BRANCH_ESPERADA"; exit 1; }
+[ -z "$(git -C "$ROOT" status --porcelain -- supabase/migrations)" ] || { echo "PARE: supabase/migrations com alteração local"; exit 1; }
+[ "$(md5f "$MIG/20261223100000_dist_pa_pi.sql")" = "5a1f3900ad52451112af3d8566b1d6c2" ] || { echo "PARE: 20261223100000_dist_pa_pi.sql nao e a versao REGERADA (md5 esperado 5a1f3900...)"; exit 1; }
+
+echo "== estado ANTES da ida =="
+psql "$DB" -X -q -f "$KIT/passo0-lote.sql" | grep -E "estado_|ANTES|DEPOIS|INESPERADO|^ *[0-9a-f]{8}" || true
+read -r -p "Estado conferido (nenhum INESPERADO)? Digite SIM para aplicar: " ok
+[ "$ok" = "SIM" ] || { echo "cancelado, nada foi aplicado"; exit 1; }
+
+for m in 20261223100000_dist_pa_pi 20261224200000_cq_tecido_estoque_buckets 20261225100000_direcionamento_plano_comprado; do
+  echo; echo ">>> aplicando $m"
+  psql "$DB" -X -v ON_ERROR_STOP=1 -f "$MIG/$m.sql"
+  echo "<<< $m OK"
+done
+
+echo; echo "== estado DEPOIS da ida (esperado: os 3 'DEPOIS') =="
+psql "$DB" -X -q -f "$KIT/passo0-lote.sql" | grep -E "estado_|DEPOIS|INESPERADO|ANTES" || true
+echo "Banco pronto. PROXIMO: portao-site.sh -> wrangler deploy (roteiro no painel)."
