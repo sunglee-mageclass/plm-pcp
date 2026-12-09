@@ -221,3 +221,31 @@ describe("baixarExport — devolve se realmente gerou arquivo", () => {
     expect(aba("SKU")).toEqual([["Nome"]]);
   });
 });
+
+// Review Focus 4 (no ARQUIVO): tecido/aviamento/insumo — a aba do cabeçalho perde SÓ as colunas de variante (que ficam vazias nela); nenhuma coluna de
+// cabeçalho some, e a aba da variante leva tudo.
+describe.each(["tecido", "aviamento", "insumo"] as const)("baixarExport — %s: filtro por nível só tira as colunas de variante da aba do cabeçalho", (tipo) => {
+  const catalogo = catalogoDoTipo(tipo);
+  const optsTipo = {
+    rotulos: rotulosDoTipo(tipo),
+    nomeAba: { "1": "Cabeçalho", "2": "Até variante" } as Record<string, string>,
+    keysValidas: keysValidasDoTipo(tipo),
+    catalogo,
+  };
+  const linha = Object.fromEntries(catalogo.map((c) => [c.key, `v-${c.key}`]));
+  const dados = { colunas: catalogo.map((c) => c.key), niveis: { "1": [linha], "2": [linha] } };
+
+  it("aba Cabeçalho = as colunas que NÃO são de variante (na ordem do catálogo); aba Até variante = todas", () => {
+    expect(baixarExport(dados, ["1", "2"], "exp", optsTipo)).toBe(true);
+    expect(escrito?.nome).toBe("exp.xlsx");
+    expect(cabecalho("Cabeçalho")).toEqual(catalogo.filter((c) => !c.soVariante).map((c) => c.rotulo));
+    expect(cabecalho("Até variante")).toEqual(catalogo.map((c) => c.rotulo));
+    expect(catalogo.some((c) => c.soVariante)).toBe(true); // o tipo tem coluna de variante (senão o teste não prova nada)
+  });
+
+  it("só o nível 1 (CSV): o arquivo traz as colunas de cabeçalho e nenhuma de variante", () => {
+    baixarExport(dados, ["1"], "exp", optsTipo);
+    expect(escrito?.nome).toBe("exp.csv");
+    expect(cabecalho("Cabeçalho")).toEqual(catalogo.filter((c) => !c.soVariante).map((c) => c.rotulo));
+  });
+});

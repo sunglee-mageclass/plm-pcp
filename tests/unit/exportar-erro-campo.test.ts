@@ -209,7 +209,7 @@ describe("prévia com coluna que o servidor recusa: texto explicado + botão 'De
     expect(lerPref("integracao", "colunas")).toEqual(["nome"]);
   });
 
-  it("erro de prévia que NÃO é de coluna segue como antes: mensagem do servidor + 'Tentar de novo', sem 'Desmarcar essa coluna'", async () => {
+  it("erro de prévia que NÃO é de coluna segue como antes: 1 nova tentativa, depois o aviso + 'Tentar de novo', sem 'Desmarcar essa coluna'", async () => {
     semearProduto(["nome"], ["1"]);
     rpc.mockImplementation(async (nome: string) => {
       if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
@@ -217,6 +217,13 @@ describe("prévia com coluna que o servidor recusa: texto explicado + botão 'De
       return { data: null, error: { code: "XX000", message: "boom" } };
     });
     const c = await montar();
+    // A exceção de `retry` vale SÓ para `exportar_campo_invalido`: este erro ganha a 2ª tentativa (espera de ~1 s do react-query) antes do estado de erro.
+    expect(c.textContent).toContain("Carregando a prévia");
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)); });
+    await folgar(2);
+    expect(chamadasProduto()).toHaveLength(2);
+    expect(c.textContent).toContain("Não foi possível carregar a prévia.");
+    expect(botaoPorTexto(c, /tentar de novo/i)).toBeTruthy();
     expect(botaoPorTexto(c, /desmarcar essa coluna/i)).toBeUndefined();
   });
 
