@@ -52,7 +52,9 @@ describe("Direcionamento — plano do modelo (Task 7)", () => {
     expect(tela).toContain("!preench.doPlano.has(pathDirCel(v.variante_numero, lojaId, t))");
   });
   it("M2 (T7 fix2): os totais do plano exibidos (Grade Real Total, callout) usam as lojas EDITÁVEIS", () => {
-    expect(conta("totalPlanoVariante(plano, v.variante_numero, lojasEditaveisDe(v.variante_numero))")).toBe(3);
+    // Rework T4: os 2 "plano N" do cabeçalho/célula da Grade Real (enganosos com regras: somavam o MOTOR) saíram — o planejado vive na
+    // linha própria (planoResp.plano, ver direcionamento-planejado-linha.test.ts). Resta só o total do callout (preenchimento).
+    expect(conta("totalPlanoVariante(plano, v.variante_numero, lojasEditaveisDe(v.variante_numero))")).toBe(1);
   });
   it("M9 (T7 fix2): o rótulo de conflito usa o rótulo de tamanho da loja, não a chave crua", () => {
     expect(tela).toContain("`${nome} · ${rotuloTam(tam)} (var ${vnum})`");

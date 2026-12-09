@@ -45,6 +45,7 @@ import { rotuloProporcao } from "@/lib/direcionamento/proporcao-rotulo";
 import { deveAutoPreencher, escolherFontePlano, planoPeloMotor, podeHidratar, podeMergear, tamanhosConfigurados, tamanhosDaTela, temRegrasAtivas } from "@/lib/direcionamento/detalhe";
 
 const TEXTO_GRADE_REAL = "Grade Real = o que voltou da recepção dos serviços, já sem os defeitos do CQ.";
+const TEXTO_PLANEJADO = "Planejado = o que foi distribuído por loja no planejamento (soma das lojas). É só referência: não é editável e não entra no Salvar nem no Confirmar.";
 
 export const Route = createFileRoute("/_authenticated/expedicao/direcionamento/$modeloId")({
   component: DirDetailPage,
@@ -1020,6 +1021,16 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
 
       {variantes.map((v) => {
         const diffs = diffPorTamanho(v.real, Object.values(v.linhas), tamanhos);
+        // Linha "Distribuir por loja (planejado)" (rework): REFERÊNCIA só-leitura do que foi planejado por loja. A fonte é SEMPRE a RPC
+        // (`planoResp.plano`, interno E comprado), NUNCA o `plano` de `escolherFontePlano` (que com regras ativas é a saída do MOTOR).
+        // Aparece também com o direcionamento confirmado/travado. Nada de Salvar/Confirmar (`buildRows`) lê isto (invariante #10).
+        const planejadoRpc = planoResp?.plano ?? null;
+        const planejadoVar = planejadoRpc && (planejadoRpc.variantes ?? []).some((x) => x.variante_numero === v.variante_numero)
+          ? totalPlanoVariante(planejadoRpc, v.variante_numero, lojasVisiveis.map((l) => l.id))
+          : null;
+        const planejadoOk = !!planejadoVar && planejadoVar.total > 0;
+        const planejadoPorTam = (t: string) => planejadoVar?.porTamanho[t] ?? 0;
+        const planejadoTotal = tamanhos.reduce((s, t) => s + planejadoPorTam(t), 0);
         const realTotal = diffs.reduce((s, d) => s + d.real, 0);
         const dirTotal = diffs.reduce((s, d) => s + d.direcionado, 0);
         // Proporção LIDA pelo motor (só quando o plano vem das regras; sem regras/sem leitura não há o que mostrar).
@@ -1035,7 +1046,6 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
               </div>
               <div className="text-xs text-muted-foreground">
                 Grade Real Total: <strong>{realTotal}</strong>
-                {plano && <span> · plano {totalPlanoVariante(plano, v.variante_numero, lojasEditaveisDe(v.variante_numero)).total}</span>}
               </div>
             </div>
 
@@ -1055,16 +1065,19 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                     </td>
                     {tamanhos.map((t) => {
                       const real = Number(v.real?.[t] ?? 0);
-                      const pt = plano ? (totalPlanoVariante(plano, v.variante_numero, lojasEditaveisDe(v.variante_numero)).porTamanho[t] ?? 0) : null;
-                      return (
-                        <td key={t} className="border px-2 py-1 text-center bg-muted/30">
-                          {real}
-                          {pt !== null && pt !== real && <small className="block text-[10px] text-amber-700 dark:text-amber-400">plano {pt}</small>}
-                        </td>
-                      );
+                      return <td key={t} className="border px-2 py-1 text-center bg-muted/30">{real}</td>;
                     })}
                     <td className="border px-2 py-1 text-center font-semibold">{realTotal}</td>
                   </tr>
+                  {planejadoOk && (
+                    <tr className="bg-muted/10 text-muted-foreground" data-testid="dir-planejado-linha">
+                      <td className="border px-2 py-1 italic">
+                        <span className="inline-flex items-center gap-1">Distribuir por loja (planejado)<InfoHover ariaLabel="O que é o planejado">{TEXTO_PLANEJADO}</InfoHover></span>
+                      </td>
+                      {tamanhos.map((t) => <td key={t} className="border px-2 py-1 text-center tabular-nums">{planejadoPorTam(t)}</td>)}
+                      <td className="border px-2 py-1 text-center tabular-nums">{planejadoTotal}</td>
+                    </tr>
+                  )}
                   {lojasVisiveis.map((l) => {
                     const grades = v.linhas[l.id] ?? {};
                     const lojaTotal = tamanhos.reduce((s, t) => s + Number(grades[t] ?? 0), 0);
@@ -1130,6 +1143,12 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                       <span className="inline-flex items-center gap-1 text-muted-foreground">Grade Real<InfoHover ariaLabel="O que é a Grade Real">{TEXTO_GRADE_REAL}</InfoHover></span>
                       <span className="font-medium">{d.real}</span>
                     </div>
+                    {planejadoOk && (
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] leading-tight text-muted-foreground" data-testid="dir-planejado-linha-mobile">
+                        <span className="italic">Distribuir por loja (planejado)</span>
+                        <span className="tabular-nums">{planejadoPorTam(t)}</span>
+                      </div>
+                    )}
                     {lojasVisiveis.map((l) => {
                       const editavelLinha = l.ativo || paresHistoricos.has(`${l.id}:${v.variante_numero}`);
                       return (
