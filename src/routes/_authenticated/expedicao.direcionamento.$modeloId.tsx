@@ -1024,6 +1024,16 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
                 : null;
         // Legenda do número pequeno de cada célula: só quando alguma cor tem planejado (RPC).
         const algumPlanejado = (planoResp?.plano?.variantes ?? []).some((pv) => variantes.some((vv) => vv.variante_numero === pv.variante_numero));
+        // DIAGNÓSTICO da ausência (o dono não via nenhum número e não sabia por quê): diz EXATAMENTE o motivo, a partir da RPC do planejado.
+        const rpcPlanoDiag = planoResp?.plano ?? null;
+        const nCoresTela = variantes.map((vv) => vv.variante_numero).join(", ");
+        const diagPlanejado = !planoResp
+          ? "a consulta do planejado ainda não respondeu"
+          : !rpcPlanoDiag
+            ? TEXTO_MOTIVO_SEM_PLANO[planoResp.motivo_sem_plano ?? "sem_distribuicao"]
+            : (rpcPlanoDiag.variantes ?? []).length === 0
+              ? "o plano veio sem nenhuma cor"
+              : `o plano tem as cores nº ${rpcPlanoDiag.variantes.map((pv) => pv.variante_numero).join(", ")} e a tela tem as nº ${nCoresTela} — não casam`;
         return (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -1041,7 +1051,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
               )}
             </div>
             {algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-legenda">{TEXTO_PLANEJADO_CEL}</p>}
-            {!algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-ausente">{TEXTO_PLANEJADO_AUSENTE}</p>}
+            {!algumPlanejado && <p className="text-xs text-muted-foreground" data-testid="dir-planejado-ausente">{TEXTO_PLANEJADO_AUSENTE} Motivo: {diagPlanejado}.</p>}
             {plano && plano.sem_correspondencia.length > 0 && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 Cor do plano sem variante neste modelo (ex.: cor planejada) — fica fora do preenchimento:{" "}
