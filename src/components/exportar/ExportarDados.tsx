@@ -40,7 +40,7 @@ import { podeEditarPrecoAtacado, podeEditarPrecoVarejo } from "@/lib/preco-permi
 import { chaveExportarCampoInvalido, ehExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
 import { baixarExport } from "@/lib/integracao/export";
 import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo";
-import { camposVisiveis, colunasDoNivel, dicaOutroNivel, mesclarMarcacao } from "@/lib/exportar/visibilidade";
+import { camposVisiveis, colunasDoNivel, dicaOutroNivel, mesclarMarcacao, niveisSemColuna } from "@/lib/exportar/visibilidade";
 import { mesclarOrdem, ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
@@ -303,6 +303,15 @@ function ExportarCorpo({
   // serviço oculta no nível Cor nem chega à RPC, e a dica sob os níveis já diz que ela aparece no outro nível.)
   const avisoMisturaServico = misturaResumoEServico(colunasSel);
 
+  // Aviso da prévia: com 2+ níveis marcados e algum sem NENHUMA coluna que valha (ex. só "Cor base" com SKU + Até cor), o arquivo pula a aba vazia — e com
+  // uma aba só sai CSV. Só avisa; o arquivo não muda (decisão do dono: aba sem coluna é pulada).
+  const rotuloDoNivel = (n: string) => niveisDriver.find((x) => x.valor === n)?.rotulo ?? n;
+  const niveisVazios = niveisSel.length > 1 ? niveisSemColuna(colunasSel, niveisSel, catalogo) : [];
+  const niveisComColuna = niveisSel.filter((n) => !niveisVazios.includes(n));
+  const avisoNivelSemColuna = niveisVazios.length > 0 && niveisComColuna.length > 0
+    ? `As colunas marcadas só têm valor em ${niveisComColuna.map((n) => `“${rotuloDoNivel(n)}”`).join(" e ")}; o arquivo terá só ${niveisComColuna.length === 1 ? "essa aba" : "essas abas"}.`
+    : null;
+
   // Dica sob os níveis: o que só aparece no OUTRO nível (vazia com todos os níveis marcados).
   const dicaNivel = dicaOutroNivel(catalogo, niveisSel, niveisDoDriver);
   // Legenda das etiquetas: produto = onde preenche (SKU/Cor); outros tipos = o aviso de variante do driver, só se há coluna de variante visível.
@@ -528,6 +537,11 @@ function ExportarCorpo({
                 {modo === "visao-geral" ? " e essa linha não é editável" : ""}. {niveisSel.includes("1") ? "" : "O nível “SKU” não está marcado, então nada é agrupado. "}As linhas de cor não agrupam.
               </p>
             )}
+            {avisoNivelSemColuna && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status" data-testid="aviso-nivel-sem-coluna">
+                {avisoNivelSemColuna}
+              </p>
+            )}
             {avisoMisturaServico && (
               <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status">
                 Você marcou colunas-resumo de serviço (por produto) e colunas por serviço (1 linha cada): as colunas-resumo vão se repetir em cada linha de serviço.
@@ -610,7 +624,7 @@ function ExportarCorpo({
         </div>
         {modo === "exportar" && (
           <p className="text-xs text-muted-foreground">
-            Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível.
+            Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível — a não ser que as colunas marcadas só valham em um deles: aí sai um CSV só com ele.
           </p>
         )}
         {dicaNivel.length > 0 && (

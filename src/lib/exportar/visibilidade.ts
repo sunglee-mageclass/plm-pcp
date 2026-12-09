@@ -8,7 +8,7 @@
 //   visiveis   = camposVisiveis(catalogo, niveisSel, driver.niveis.map(n => n.valor))
 //   colunasSel = ordenarColunas(colunasPref, ordemPref, visiveis.map(c => c.key))          // marcadas ∩ visíveis → servidor/arquivo
 //   alternar/marcar/desmarcar → setColunasPref(mesclarMarcacao(colunasPref, visiveisKeys, novasMarcadasVisiveis, catalogoKeys))
-//   arquivo (por aba/nível) e prévia → colunasDoNivel(colunas, nivel, catalogo)
+//   arquivo (por aba/nível) e prévia → colunasDoNivel(colunas, nivel, catalogo); aviso de aba sem coluna → niveisSemColuna(colunas, niveisSel, catalogo)
 //   dica sob os níveis → dicaOutroNivel(catalogo, niveisSel, niveisDoDriver)
 import type { CampoExport } from "@/lib/integracao/campos-export";
 import { ehColunaGradeDinamica } from "@/lib/exportar/grade-nivel";
@@ -78,6 +78,18 @@ export function colunasDoNivel(
     const campo = porKey.get(k);
     return !campo || !campo.niveis || campo.niveis.includes(nivel);
   });
+}
+
+/**
+ * Dos `niveisSel`, os níveis para os quais NENHUMA das `colunas` vale — a aba desse nível ficaria sem coluna e o arquivo a PULA (`baixarExport`; com uma
+ * aba só o arquivo sai CSV). A tela usa isto para AVISAR na prévia ("as colunas marcadas só têm valor em …"). Mantém a ordem de `niveisSel`.
+ */
+export function niveisSemColuna(
+  colunas: readonly string[],
+  niveisSel: readonly string[],
+  catalogo: readonly CampoExport[],
+): string[] {
+  return niveisSel.filter((n) => colunasDoNivel(colunas, n, catalogo).length === 0);
 }
 
 /**

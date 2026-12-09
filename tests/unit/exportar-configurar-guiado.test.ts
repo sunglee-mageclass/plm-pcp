@@ -485,6 +485,52 @@ describe("avisos do corpo seguem coerentes com as colunas ocultas", () => {
   });
 });
 
+describe("aviso: nível marcado cuja aba ficaria sem coluna (o arquivo terá só a outra aba)", () => {
+  const aviso = (c: ParentNode) => c.querySelector('[data-testid="aviso-nivel-sem-coluna"]')?.textContent ?? null;
+
+  it("só 'Cor base' com SKU + Até cor: avisa que o arquivo terá só a aba 'Até cor'", async () => {
+    semearProduto(["cor_base"], ["1", "2"]);
+    respostasProduto();
+    const c = await montar();
+    expect(aviso(c)).toBe("As colunas marcadas só têm valor em “Até cor”; o arquivo terá só essa aba.");
+  });
+
+  it("só serviço por linha com SKU + Até cor: avisa que o arquivo terá só a aba 'SKU'", async () => {
+    semearProduto(["servico_nome"], ["1", "2"]);
+    respostasProduto();
+    const c = await montar();
+    expect(aviso(c)).toBe("As colunas marcadas só têm valor em “SKU”; o arquivo terá só essa aba.");
+  });
+
+  it("não aparece com coluna que vale nos dois níveis, com 1 nível só, nem com cor + serviço juntos", async () => {
+    for (const [colunas, niveis] of [[["nome", "cor_base"], ["1", "2"]], [["cor_base"], ["2"]], [["cor_base"], ["1"]], [["cor_base", "servico_nome"], ["1", "2"]]] as const) {
+      localStorage.clear();
+      semearProduto([...colunas], [...niveis]);
+      respostasProduto();
+      const c = await montar();
+      expect(aviso(c), `${colunas} / ${niveis}`).toBeNull();
+    }
+  });
+
+  it("aparece e some ao mexer nos níveis/colunas", async () => {
+    semearProduto(["cor_base"], ["2"]);
+    respostasProduto();
+    const c = await montar();
+    expect(aviso(c)).toBeNull();
+    const d = await abrirConfig(c);
+    await clicar(caixaNivel(d, "1")); // + SKU: o SKU não tem nenhuma coluna válida
+    expect(aviso(c)).toBe("As colunas marcadas só têm valor em “Até cor”; o arquivo terá só essa aba.");
+    await clicar(caixaColuna(d, "nome")); // + Nome (vale nos dois)
+    expect(aviso(c)).toBeNull();
+  });
+
+  it("a frase dos níveis na janela diz a exceção do CSV", async () => {
+    const d = await abrirConfig(await montar());
+    expect(d.textContent).toContain("dois níveis geram um Excel com uma aba por nível");
+    expect(d.textContent).toContain("só valham em um deles");
+  });
+});
+
 describe("Visão Geral usa a mesma visibilidade", () => {
   it("nível escolhido (radio): Cor mostra cor/shooting e esconde serviço por linha; SKU faz o inverso; a pref guarda tudo; há dica do outro nível", async () => {
     semearProduto(["nome", "servico_nome", "cor_base"], ["2"]);

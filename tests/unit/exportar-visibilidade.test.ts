@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
 import { CAMPOS_TECIDO, CAMPOS_AVIAMENTO, CAMPOS_INSUMO, type CampoExport } from "@/lib/exportar/campos-por-tipo";
 import { RECURSOS } from "@/lib/exportar/recursos";
-import { camposVisiveis, mesclarMarcacao, colunasDoNivel, dicaOutroNivel } from "@/lib/exportar/visibilidade";
+import { camposVisiveis, mesclarMarcacao, colunasDoNivel, dicaOutroNivel, niveisSemColuna } from "@/lib/exportar/visibilidade";
 import { ordenarColunas } from "@/components/exportar/ordenar-colunas";
 
 // Regras PURAS de visibilidade do "Configurar guiado" do Exportar dados: coluna que não vale para o nível escolhido (ou que depende de
@@ -242,6 +242,29 @@ describe("colunasDoNivel — o ARQUIVO leva, em cada aba, só as colunas que val
     const entrada = ["nome", "cor_base"];
     colunasDoNivel(entrada, "1", CAMPOS_EXPORT);
     expect(entrada).toEqual(["nome", "cor_base"]);
+  });
+});
+
+describe("niveisSemColuna — níveis marcados cuja aba ficaria SEM nenhuma coluna (a aba é pulada no arquivo)", () => {
+  it("só 'Cor base' com SKU + Até cor: o SKU fica sem coluna", () => {
+    expect(niveisSemColuna(["cor_base"], ["1", "2"], CAMPOS_EXPORT)).toEqual(["1"]);
+  });
+  it("só serviço por linha com SKU + Até cor: o Até cor fica sem coluna", () => {
+    expect(niveisSemColuna(["servico_nome", "servico_valor"], ["1", "2"], CAMPOS_EXPORT)).toEqual(["2"]);
+  });
+  it("coluna que vale nos dois níveis (ou grade dinâmica): nenhum nível fica sem coluna", () => {
+    expect(niveisSemColuna(["nome"], ["1", "2"], CAMPOS_EXPORT)).toEqual([]);
+    expect(niveisSemColuna(["cor_base", "lancamento"], ["1", "2"], CAMPOS_EXPORT)).toEqual([]);
+    expect(niveisSemColuna(["gplan__40|M"], ["1", "2"], CAMPOS_EXPORT)).toEqual([]);
+  });
+  it("só olha os níveis marcados e mantém a ordem recebida", () => {
+    expect(niveisSemColuna(["cor_base"], ["1"], CAMPOS_EXPORT)).toEqual(["1"]);
+    expect(niveisSemColuna(["cor_base"], ["2"], CAMPOS_EXPORT)).toEqual([]);
+    expect(niveisSemColuna(["nome"], [], CAMPOS_EXPORT)).toEqual([]);
+    expect(niveisSemColuna(["x"], ["2", "1"], [{ key: "x", rotulo: "X", soVariante: false, niveis: ["9"] }])).toEqual(["2", "1"]);
+  });
+  it("tecido: só colunas de variante com os 2 níveis deixa o cabeçalho sem coluna", () => {
+    expect(niveisSemColuna(["cor_base", "codigo_variante"], ["1", "2"], CAMPOS_TECIDO)).toEqual(["1"]);
   });
 });
 
