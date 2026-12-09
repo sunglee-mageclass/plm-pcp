@@ -1,7 +1,7 @@
 // Exportar dados > Produto: coluna "Lancamento" (= modelos.semana como texto; vazio = null) no _exportar_produtos_core (7 args).
 // Migration 20261226100000_exportar_lancamento. Roda SO na copia local (DDL/migration nunca em producao).
 // O teste PRESSUPOE a migration ja aplicada na copia (psql -v ON_ERROR_STOP=1 -f ...): NAO aplica a ida dentro da txn
-// (\i/COMMIT vazaria). Tudo que ele semeia (semana/nome de modelos da Loja Teste) fica dentro da txn revertida (withTx).
+// (\i/COMMIT vazaria). Tudo que ele semeia (semana de modelos da Loja Teste) fica dentro da txn revertida (withTx).
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { withTx, comoUsuario, um, USER_TESTE, TENANT_TESTE, ehBancoLocal } from "./db";
@@ -81,23 +81,26 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - coluna lancamento", () => 
       const c1 = conta(n1);
       const c2 = conta(base.niveis["2"] ?? []);
       const c3 = conta(base.niveis["3"] ?? []);
-      const candidatos = n1.filter((l) => l.nome && c1.get(l.nome) === 1 && (c2.get(l.nome) ?? 0) > 0 && (c3.get(l.nome) ?? 0) > 0);
+      // so produtos NAO integraveis (a trava da Integracao recusaria mexer em campo marcado) e de nome unico
+      const candidatos = n1.filter(
+        (l) => l.nome && l._integracao_estado === "nao_integravel" && c1.get(l.nome) === 1 && (c2.get(l.nome) ?? 0) > 0 && (c3.get(l.nome) ?? 0) > 0,
+      );
       expect(candidatos.length, "a Loja Teste precisa ter 3 produtos com cores e tamanhos para o teste").toBeGreaterThanOrEqual(3);
       const [a, b, d] = candidatos.slice(0, 3);
 
-      // 2) semeia (txn revertida): nome unico + semana '4' / '' / NULL (gatilhos de modelos rodam sem JWT? - roda como postgres, como o resto da suite)
-      await c.query("update public.modelos set nome = 'ZZ-LANC-A', semana = '4' where id = $1", [a._modelo_id]);
-      await c.query("update public.modelos set nome = 'ZZ-LANC-B', semana = '' where id = $1", [b._modelo_id]);
-      await c.query("update public.modelos set nome = 'ZZ-LANC-C', semana = null where id = $1", [d._modelo_id]);
+      // 2) semeia SO a semana (txn revertida): '4' / '' / NULL. Cada produto e achado pelo proprio nome (unico no nivel 1)
+      await c.query("update public.modelos set semana = '4' where id = $1", [a._modelo_id]);
+      await c.query("update public.modelos set semana = '' where id = $1", [b._modelo_id]);
+      await c.query("update public.modelos set semana = null where id = $1", [d._modelo_id]);
 
       const so = (arr: Linha[] | undefined, nome: string) => (arr ?? []).filter((l) => l.nome === nome);
       const r = await exporta(c, ["nome", "lancado", "lancamento"], ["1", "2", "3"]);
       expect(r.colunas).toEqual(["nome", "lancado", "lancamento"]);
       for (const nivel of ["1", "2", "3"]) {
-        const linhasA = so(r.niveis[nivel], "ZZ-LANC-A");
+        const linhasA = so(r.niveis[nivel], a.nome);
         expect(linhasA.length, `nivel ${nivel}: linhas do produto A`).toBeGreaterThan(0);
         for (const l of linhasA) expect(l.lancamento, `nivel ${nivel} A`).toBe("4");
-        for (const nome of ["ZZ-LANC-B", "ZZ-LANC-C"]) {
+        for (const nome of [b.nome, d.nome]) {
           const ls = so(r.niveis[nivel], nome);
           expect(ls.length, `nivel ${nivel}: linhas de ${nome}`).toBeGreaterThan(0);
           for (const l of ls) {
