@@ -8,7 +8,7 @@
 --
 -- O QUE APAGA (e só isso): linha de cad_tecidos que NÃO existe mais na composição (modelo_tecidos: mesmo modelo, tipo e número) E:
 --   • o CAD NÃO foi cortado (cad.enviado_corte = false);  • sem metragem enviada em nenhuma cor;  • sem baixa de estoque desse CAD;
---   • sem dado digitado no CAD (consumo, folhas, metragem planejada = 0);  • NÃO é o tecido 1 (é ele que define as cores/grade do CAD);
+--   • sem dado digitado no CAD (consumo, tamanho da folha, perda, qtd de folhas, metragem planejada = 0);  • NÃO é o tecido 1 (é ele que define as cores/grade do CAD);
 --   • o produto ainda tem composição (modelo_tecidos não vazio).
 -- O que NÃO cumpre isso (CAD já cortado, com metragem/baixa, com dado digitado ou tecido 1) NÃO é tocado: aparece na seção "REVISAR".
 -- Variantes (cad_tecido_variantes) saem junto por cascata. Antes de apagar, tudo vai para a tabela _bkp_cad_tecido_orfao_20261209.
@@ -24,7 +24,7 @@ SELECT c.modelo_id, m.ref, m.nome AS produto, c.id AS cad_id, c.enviado_corte, c
        COALESCE((SELECT sum(v.metragem_enviada) FROM public.cad_tecido_variantes v WHERE v.cad_tecido_id = ct.id), 0) AS metragem_enviada,
        EXISTS (SELECT 1 FROM public.estoque_tecido_baixas b JOIN public.cad_tecido_variantes v ON v.variante_tecido_id = b.variante_tecido_id
                 WHERE b.cad_id = c.id AND v.cad_tecido_id = ct.id) AS tem_baixa,
-       (COALESCE(ct.consumo_cad,0) > 0
+       (COALESCE(ct.consumo_cad,0) > 0 OR COALESCE(ct.tamanho_folha,0) > 0 OR COALESCE(ct.loss_percent_cad,0) > 0
         OR COALESCE((SELECT sum(COALESCE(v.quantidade_folhas,0) + COALESCE(v.metragem_planejada,0)) FROM public.cad_tecido_variantes v WHERE v.cad_tecido_id = ct.id),0) > 0
        ) AS dado_digitado,
        EXISTS (SELECT 1 FROM public.modelo_tecidos x WHERE x.modelo_id = c.modelo_id) AS bom_tem_tecido
@@ -73,7 +73,11 @@ SELECT :'alvo_n' AS linhas, :'alvo_hash' AS codigo;
        WHERE EXISTS (SELECT 1 FROM public.cad_tecidos ct WHERE ct.id = a.cad_tecido_id)
          AND NOT EXISTS (SELECT 1 FROM public.cad c WHERE c.id = a.cad_id AND c.enviado_corte)
          AND NOT EXISTS (SELECT 1 FROM public.modelo_tecidos mt WHERE mt.modelo_id = a.modelo_id AND mt.tipo = a.tipo AND mt.numero = a.numero)
-         AND NOT EXISTS (SELECT 1 FROM public.cad_tecido_variantes v WHERE v.cad_tecido_id = a.cad_tecido_id AND COALESCE(v.metragem_enviada,0) > 0);
+         AND NOT EXISTS (SELECT 1 FROM public.cad_tecido_variantes v WHERE v.cad_tecido_id = a.cad_tecido_id AND COALESCE(v.metragem_enviada,0) > 0)
+         AND NOT EXISTS (SELECT 1 FROM public.cad_tecidos ct2 WHERE ct2.id = a.cad_tecido_id
+                           AND (COALESCE(ct2.consumo_cad,0) > 0 OR COALESCE(ct2.tamanho_folha,0) > 0 OR COALESCE(ct2.loss_percent_cad,0) > 0))
+         AND NOT EXISTS (SELECT 1 FROM public.cad_tecido_variantes v WHERE v.cad_tecido_id = a.cad_tecido_id
+                           AND COALESCE(v.quantidade_folhas,0) + COALESCE(v.metragem_planejada,0) > 0);
       IF v_ok <> (SELECT count(*) FROM alvo) THEN
         RAISE EXCEPTION 'limpeza_cad_orfao: a lista mudou durante a execucao (% de % ainda valem); nada foi apagado', v_ok, (SELECT count(*) FROM alvo);
       END IF;

@@ -23,7 +23,7 @@ WITH f AS (
          COALESCE((SELECT sum(ctv.metragem_enviada) FROM cad_tecido_variantes ctv WHERE ctv.cad_tecido_id = ct.id), 0) AS metragem_enviada,
          EXISTS (SELECT 1 FROM estoque_tecido_baixas b JOIN cad_tecido_variantes ctv ON ctv.variante_tecido_id = b.variante_tecido_id
                   WHERE b.cad_id = c.id AND ctv.cad_tecido_id = ct.id) AS tem_baixa,
-         (COALESCE(ct.consumo_cad,0) > 0
+         (COALESCE(ct.consumo_cad,0) > 0 OR COALESCE(ct.tamanho_folha,0) > 0 OR COALESCE(ct.loss_percent_cad,0) > 0
           OR COALESCE((SELECT sum(COALESCE(v.quantidade_folhas,0) + COALESCE(v.metragem_planejada,0)) FROM cad_tecido_variantes v WHERE v.cad_tecido_id = ct.id),0) > 0) AS dado_digitado
   FROM cad_tecidos ct
   JOIN cad c ON c.id = ct.cad_id
