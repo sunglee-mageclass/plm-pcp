@@ -1,6 +1,10 @@
 import { cell, cellH } from "@/components/producao/cad/types";
 import { PrintArea } from "@/components/shared/PrintArea";
 import { DocPapel, DocFolha, DocMarcaHeader, DocPeDocumento } from "@/components/shared/DocPrintCasca";
+import { destinoDuasLinhas } from "@/lib/direcionamento/destino-rotulo";
+
+// Espaço inseparável: mantém a altura de uma linha "vazia" no destino (um <div> vazio colapsa a 0).
+const NBSP = String.fromCharCode(160);
 
 type Loja = { id: string; nome: string };
 type VarState = {
@@ -77,13 +81,31 @@ export function RomaneioDirecionamento({
     gPorLoja.forEach((pl, i) => { pl.vals[t] = porLojaT[i]; });
   });
 
-  const renderRow = (label: string, vals: Record<string, number>, keyId?: string) => (
-    <tr key={keyId ?? label}>
-      <td style={{ ...cell, fontWeight: 600 }}>{label}</td>
-      {tamanhos.map((t) => <td key={t} style={cellC}>{vals[t] ?? 0}</td>)}
-      <td style={{ ...cellC, fontWeight: 700 }}>{sum(vals)}</td>
-    </tr>
-  );
+  // Destino SEMPRE em 2 linhas (pedido do dono, 09/dez): a maioria cabe em 1, mas alguns ("Lojas Físicas (3)") quebram
+  // e desalinham a tabela. Altura fixa de 2 linhas; 2ª linha = contagem "(N)" ou vazia (NBSP reserva a altura).
+  const renderRow = (label: string, vals: Record<string, number>, keyId?: string) => {
+    const [linha1, linha2] = destinoDuasLinhas(label);
+    return (
+      <tr key={keyId ?? label}>
+        <td style={{ ...cell, fontWeight: 600, verticalAlign: "middle" }}>
+          {/* Altura FIXA de 2 linhas em todo destino. Com contagem "(N)": nome na linha 1 e "(N)" na 2. Sem contagem: o nome
+              ocupa a(s) linha(s) naturalmente (nome longo quebra na 2ª) e a 2ª fica reservada pela altura mínima. */}
+          <div style={{ lineHeight: 1.25, minHeight: "2.5em", maxHeight: "2.5em", overflow: "hidden" }}>
+            {linha2 ? (
+              <>
+                <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{linha1}</div>
+                <div style={{ whiteSpace: "nowrap" }}>{linha2}</div>
+              </>
+            ) : (
+              <div style={{ overflowWrap: "anywhere" }}>{linha1 || NBSP}</div>
+            )}
+          </div>
+        </td>
+        {tamanhos.map((t) => <td key={t} style={cellC}>{vals[t] ?? 0}</td>)}
+        <td style={{ ...cellC, fontWeight: 700 }}>{sum(vals)}</td>
+      </tr>
+    );
+  };
 
   const tabela = (vals: { real: Record<string, number>; porLoja: { loja: Loja; vals: Record<string, number> }[]; dir: Record<string, number> }) => (
     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, tableLayout: "fixed" }}>
