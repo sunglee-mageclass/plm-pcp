@@ -6,8 +6,10 @@
 //   - começa por um separador / símbolo (fim do nome: `-P`, `_M`, ` (1)`, ` copia`), ou
 //   - é um tamanho da loja, sozinho ou seguido de separador (`P`, `3P`, `40`, `PPP-final`).
 // Se só um comprimento de SKU passa na fronteira, ele casa (`...AZ042M` vira REF+COR+APEL, não REF+COR);
-// se dois passam ao mesmo tempo, é ambíguo e nunca decidimos sozinhos. Cauda colada que não é tamanho
-// (`P2`, `final`) fica de fora de propósito: é o custo conhecido de B' (nunca cai em outro produto).
+// se dois passam ao mesmo tempo, é ambíguo e nunca decidimos sozinhos. Os SKUs dos produtos reprovados
+// entram na MESMA conta: um ativo que é prefixo do SKU de um reprovado vira ambíguo, não foto no produto
+// ativo. Cauda colada que não é tamanho (`P2`, `final`) fica de fora de propósito: é o custo conhecido
+// de B' (nunca cai em outro produto).
 import type { ItemCatalogo } from "./tipos";
 
 /** Extensões que contam como "arquivo de imagem" ao tirar o sufixo do nome (HEIC entra: é recusado depois do casamento). */
@@ -26,7 +28,7 @@ export const EXTENSOES_IMAGEM: readonly string[] = [
 ];
 
 /**
- * Tira a extensão SÓ se for de imagem (sem diferenciar caixa). `REF.AZ` e `AZ.M` não são imagem e ficam
+ * Tira a extensão apenas se for de imagem (sem diferenciar caixa). `REF.AZ` e `AZ.M` não são imagem e ficam
  * como estão: o ponto é separador, não extensão. Tira uma só: `a.b.png` vira `a.b`.
  */
 export function tirarExtensaoImagem(nome: string): string {
@@ -44,7 +46,7 @@ export function chaveComparacao(s: string): string {
   return s
     .trim()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toUpperCase()
     .replace(/[\s\-_./]/g, "-");
 }
@@ -123,24 +125,39 @@ function candidatos(n: string, mapa: Map<string, ItemCatalogo[]>, ix: IndiceSku)
 }
 
 /**
- * Casa um nome de arquivo com o SKU até a cor do índice.
- *  - `casou`: 1 chave, 1 item (o `resto` é o que sobrou depois do SKU, já normalizado).
- *  - `ambiguo`: 2 ou mais chaves passam na fronteira (todos os itens vêm em `candidatos`).
- *  - `sku_repetido`: 1 chave com 2 ou mais itens (SKU igual em produtos diferentes).
- *  - `reprovado`: nenhum ativo casa e há exatamente 1 reprovado (1 chave, 1 item).
- *  - `sem_sku`: nada casa (inclui SKU de etiqueta defasado e nome vazio).
+ * Casa um nome de arquivo com o SKU até a cor do índice. Ativos e reprovados entram NUMA passada só:
+ * um SKU ativo que é prefixo do SKU de um reprovado (`REF-AZ` × `REF-AZ-042`) não pode levar a foto calado.
+ * A mesma chave nos dois mapas (ativo v2 + reprovado v1 com o mesmo SKU) conta UMA vez, e o ativo prevalece:
+ * o reprovado nunca recebe foto.
+ *  - `sem_sku`: nenhuma chave passa na fronteira (inclui SKU de etiqueta defasado e nome vazio).
+ *  - `ambiguo`: 2 ou mais chaves distintas passam, ativas ou reprovadas (todos os itens vêm em `candidatos`).
+ *  - exatamente 1 chave, com item ativo:
+ *    `sku_repetido` (2 ou mais itens ativos, SKU igual em produtos diferentes) ou `casou` (o `resto` é o que
+ *    sobrou depois do SKU, já normalizado).
+ *  - exatamente 1 chave, só de reprovados: `reprovado` (com 2 ou mais reprovados no mesmo SKU, o 1º).
  */
 export function casarNomeArquivo(nomeArquivo: string, indice: IndiceSku): ResultadoCasamento {
   const n = chaveComparacao(tirarExtensaoImagem(nomeArquivo).trim());
   if (n === "") return { tipo: "sem_sku" };
 
-  const c = candidatos(n, indice.ativos, indice);
-  if (c.length === 0) {
-    const r = candidatos(n, indice.reprovados, indice);
-    if (r.length === 1 && r[0].itens.length === 1) return { tipo: "reprovado", item: r[0].itens[0] };
-    return { tipo: "sem_sku" };
+  const ativos = candidatos(n, indice.ativos, indice);
+  const reprovados = candidatos(n, indice.reprovados, indice);
+
+  const chaves = new Set<string>();
+  for (const c of ativos) chaves.add(c.chave);
+  for (const c of reprovados) chaves.add(c.chave);
+
+  if (chaves.size === 0) return { tipo: "sem_sku" };
+  if (chaves.size >= 2) {
+    // Do SKU mais comprido para o mais curto; na mesma chave, os ativos antes dos reprovados (ordenação estável).
+    const todos = [...ativos, ...reprovados].sort((a, b) => b.chave.length - a.chave.length);
+    return { tipo: "ambiguo", candidatos: todos.flatMap((x) => x.itens) };
   }
-  if (c.length >= 2) return { tipo: "ambiguo", candidatos: c.flatMap((x) => x.itens) };
-  if (c[0].itens.length >= 2) return { tipo: "sku_repetido", itens: [...c[0].itens] };
-  return { tipo: "casou", item: c[0].itens[0], resto: c[0].resto };
+
+  if (ativos.length === 1) {
+    const { itens, resto } = ativos[0];
+    if (itens.length >= 2) return { tipo: "sku_repetido", itens: [...itens] };
+    return { tipo: "casou", item: itens[0], resto };
+  }
+  return { tipo: "reprovado", item: reprovados[0].itens[0] };
 }

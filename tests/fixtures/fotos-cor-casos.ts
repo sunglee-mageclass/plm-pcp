@@ -4,8 +4,10 @@
 //   - `esperado` é "casou:<skuCor>", "sem_sku", "ambiguo", "sku_repetido" ou "reprovado".
 //   - `semI1: true` monta o índice SEM o item I1 (o SKU certo ausente do catálogo, caso 13).
 // Nomes reais que o dono mandar (decisão 6) entram como casos 26+, com a expectativa conferida por ele.
-// Os caracteres não ASCII dos casos 22 e 23 usam escape de propósito: um editor que normalize para NFC
-// transformaria o caso 23 (NFD) em um caso comum, e ele deixaria de provar a remoção do acento combinante.
+// Os nomes dos casos 22 e 23 estão escritos com escape Unicode (O com agudo composto e "o" + acento
+// combinante), nunca com o caractere cru: um editor ou ferramenta que normalize para NFC transformaria o
+// caso 23 (NFD) em um caso comum, e ele deixaria de provar a remoção do acento combinante. O teste
+// confere que esses dois códigos continuam nos nomes (tests/unit/fotos-cor-casar.test.ts).
 import type { ItemCatalogo } from "../../src/lib/import/fotos-cor/tipos";
 
 type ItemBase = Pick<ItemCatalogo, "modeloId" | "familiaId" | "versao" | "nome" | "ref" | "origem">;
@@ -156,8 +158,8 @@ export const CASOS: CasoCasamento[] = [
   { n: 19, nome: "IMG_4521.jpg", esperado: "sem_sku", porque: "nome de câmera, sem SKU" },
   { n: 20, nome: "OPVL1497PT213", esperado: "casou:OPVL1497PT213", porque: "sem extensão" },
   { n: 21, nome: "OPVL1497AZ.M.jpg", esperado: "casou:OPVL1497AZ", porque: "ponto antes do tamanho: .M não é extensão de imagem" },
-  { n: 22, nome: "ÓPVL1497PT213.jpg", esperado: "casou:OPVL1497PT213", porque: "acento composto (Ó, NFC) sai na normalização" },
-  { n: 23, nome: "OPVL1497PT213 cópia.jpg", esperado: "casou:OPVL1497PT213", porque: "acento combinante (NFD, como o macOS entrega) sai na normalização" },
+  { n: 22, nome: "\u00D3PVL1497PT213.jpg", esperado: "casou:OPVL1497PT213", porque: "acento composto (O com agudo, NFC) sai na normalização" },
+  { n: 23, nome: "OPVL1497PT213 co\u0301pia.jpg", esperado: "casou:OPVL1497PT213", porque: "acento combinante (NFD, como o macOS entrega) sai na normalização" },
   { n: 24, nome: ".jpg", esperado: "sem_sku", porque: "só a extensão: nome vazio" },
   { n: 25, nome: "OPVL1497AZ042.jpg", esperado: "casou:OPVL1497AZ042", porque: "REF+COR+APEL exato, sem ambiguidade com REF+COR" },
 ];

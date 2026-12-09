@@ -47,8 +47,12 @@ describe("fixture dos casos do matcher", () => {
   });
 
   it("os casos 22 e 23 guardam os caracteres não ASCII (o editor não normalizou para NFC)", () => {
-    expect(CASOS.find((c) => c.n === 22)!.nome).toContain("Ó");
-    expect(CASOS.find((c) => c.n === 23)!.nome).toContain("́");
+    // O caso 23 tem de ser o "o" + acento combinante (NFD): composto em NFC ele viraria um caso comum.
+    const nome23 = CASOS.find((c) => c.n === 23)!.nome;
+    expect(nome23).toContain("co" + String.fromCharCode(0x301) + "pia");
+    expect(nome23.normalize("NFC")).not.toBe(nome23);
+    expect(CASOS.find((c) => c.n === 22)!.nome).toContain("\u00D3");
+    expect(CASOS.find((c) => c.n === 23)!.nome).toContain("\u0301");
   });
 });
 
@@ -88,8 +92,8 @@ describe("casarNomeArquivo (regra B')", () => {
 
   it("os casos 22 e 23 (com e sem acento composto) dão o mesmo item do caso 1", () => {
     const base = casar("OPVL1497PT213.jpg");
-    expect(casar("ÓPVL1497PT213.jpg")).toEqual(base);
-    expect(casar("OPVL1497PT213 cópia.jpg")).toEqual({ ...base, resto: "-COPIA" });
+    expect(casar("\u00D3PVL1497PT213.jpg")).toEqual(base);
+    expect(casar("OPVL1497PT213 co\u0301pia.jpg")).toEqual({ ...base, resto: "-COPIA" });
   });
 });
 
@@ -105,14 +109,14 @@ describe("ramos que a fixture de 25 casos não alcança", () => {
     }
   });
 
-  it("reprovado só vale com 1 chave e 1 item; com 2 itens no mesmo SKU reprovado vira sem_sku", () => {
+  it("2 reprovados com o mesmo SKU (1 chave) dão reprovado, com o primeiro como item (R8)", () => {
     const um = indexarCatalogo([item("REP1AZ001", { reprovado: true })], null);
     expect(resumo(casarNomeArquivo("REP1AZ001.jpg", um))).toBe("reprovado");
-    const dois = indexarCatalogo(
-      [item("REP1AZ001", { reprovado: true }), item("REP1AZ001", { reprovado: true, modeloId: "outro" })],
-      null,
-    );
-    expect(resumo(casarNomeArquivo("REP1AZ001.jpg", dois))).toBe("sem_sku");
+    const primeiro = item("REP1AZ001", { reprovado: true, modeloId: "reprovado-1" });
+    const segundo = item("REP1AZ001", { reprovado: true, modeloId: "reprovado-2" });
+    const r = casarNomeArquivo("REP1AZ001.jpg", indexarCatalogo([primeiro, segundo], null));
+    expect(r.tipo).toBe("reprovado");
+    if (r.tipo === "reprovado") expect(r.item).toBe(primeiro);
   });
 
   it("o reprovado fica só no mapa dos reprovados e o comprimento da chave dele entra nos comprimentos", () => {
@@ -156,6 +160,70 @@ describe("ramos que a fixture de 25 casos não alcança", () => {
   });
 });
 
+describe("ativos e reprovados na MESMA passada (R7, R8, R9)", () => {
+  it("(a) ativo REF-AZ + reprovado REF-AZ-042: o arquivo do reprovado é ambiguo, não foto do ativo", () => {
+    const ativo = item("REF-AZ", { versao: 2, modeloId: "v2" });
+    const reprovado = item("REF-AZ-042", { versao: 1, modeloId: "v1", reprovado: true });
+    const indice = indexarCatalogo([ativo, reprovado], TAMANHOS_AVE);
+    for (const nome of ["REF-AZ-042.jpg", "REF-AZ-042-P.jpg"]) {
+      const r = casarNomeArquivo(nome, indice);
+      expect(r.tipo).toBe("ambiguo");
+      // Todos os itens, ativos e reprovados, do SKU mais comprido para o mais curto.
+      if (r.tipo === "ambiguo") expect(r.candidatos).toEqual([reprovado, ativo]);
+    }
+    // O que só o ativo explica segue casando com o ativo.
+    expect(resumo(casarNomeArquivo("REF-AZ.jpg", indice))).toBe("casou:REF-AZ");
+    expect(resumo(casarNomeArquivo("REF-AZ-P.jpg", indice))).toBe("casou:REF-AZ");
+  });
+
+  it("(b) ativo REFAZ + reprovado REFAZ40 (40 é tamanho da loja): REFAZ40.jpg é ambiguo", () => {
+    const ativo = item("REFAZ", { modeloId: "ativo" });
+    const reprovado = item("REFAZ40", { modeloId: "reprovado", reprovado: true });
+    const indice = indexarCatalogo([ativo, reprovado], TAMANHOS_AVE);
+    const r = casarNomeArquivo("REFAZ40.jpg", indice);
+    expect(r.tipo).toBe("ambiguo");
+    if (r.tipo === "ambiguo") expect(r.candidatos.map((i) => i.modeloId)).toEqual(["reprovado", "ativo"]);
+    expect(resumo(casarNomeArquivo("REFAZ.jpg", indice))).toBe("casou:REFAZ");
+    expect(resumo(casarNomeArquivo("REFAZP.jpg", indice))).toBe("casou:REFAZ");
+  });
+
+  it("(c) ativo v2 + reprovado v1 com o MESMO SKU: casa com o ativo (R9)", () => {
+    const v2 = item("REF7AZ", { versao: 2, modeloId: "v2" });
+    const v1 = item("REF7AZ", { versao: 1, modeloId: "v1", reprovado: true });
+    // O reprovado vem primeiro de propósito: a ordem de entrada não decide nada.
+    const indice = indexarCatalogo([v1, v2], TAMANHOS_AVE);
+    for (const nome of ["REF7AZ.jpg", "REF7AZ-P.jpg", "REF7AZM.jpg"]) {
+      const r = casarNomeArquivo(nome, indice);
+      expect(r.tipo).toBe("casou");
+      if (r.tipo === "casou") expect(r.item).toBe(v2);
+    }
+    const exato = casarNomeArquivo("REF7AZ.jpg", indice);
+    if (exato.tipo === "casou") expect(exato.resto).toBe("");
+  });
+
+  it("(c') 2 ativos + 1 reprovado no mesmo SKU: sku_repetido só com os ativos (o reprovado não entra)", () => {
+    const a = item("REF7AZ", { modeloId: "ativo-a" });
+    const b = item("REF7AZ", { modeloId: "ativo-b" });
+    const reprovado = item("REF7AZ", { modeloId: "reprovado", reprovado: true });
+    const r = casarNomeArquivo("REF7AZ.jpg", indexarCatalogo([reprovado, a, b], TAMANHOS_AVE));
+    expect(r.tipo).toBe("sku_repetido");
+    if (r.tipo === "sku_repetido") expect(r.itens.map((i) => i.modeloId).sort()).toEqual(["ativo-a", "ativo-b"]);
+  });
+
+  it("(e) o caso do plano, sem separador: ativo ...AZ + reprovado ...AZ042 e arquivo ...AZ042 continua reprovado", () => {
+    const ativo = item("OPVL2001AZ", { modeloId: "ativo" });
+    const reprovado = item("OPVL2001AZ042", { modeloId: "reprovado", reprovado: true });
+    const indice = indexarCatalogo([ativo, reprovado], TAMANHOS_AVE);
+    // 042 não é fronteira válida para o ativo (letra/número colado que não é tamanho): só o reprovado explica o nome.
+    for (const nome of ["OPVL2001AZ042.jpg", "OPVL2001AZ042M.jpg"]) {
+      const r = casarNomeArquivo(nome, indice);
+      expect(r.tipo).toBe("reprovado");
+      if (r.tipo === "reprovado") expect(r.item).toBe(reprovado);
+    }
+    expect(resumo(casarNomeArquivo("OPVL2001AZM.jpg", indice))).toBe("casou:OPVL2001AZ");
+  });
+});
+
 describe("chaveComparacao", () => {
   it("separadores viram hífen, em maiúsculas", () => {
     expect(chaveComparacao("Ref_a.b c/d")).toBe("REF-A-B-C-D");
@@ -167,8 +235,8 @@ describe("chaveComparacao", () => {
   });
 
   it("tira acento composto e combinante e apara as pontas", () => {
-    expect(chaveComparacao("  Açãó ")).toBe("ACAO");
-    expect(chaveComparacao("cópia")).toBe("COPIA");
+    expect(chaveComparacao("  Ação\u0301 ")).toBe("ACAO");
+    expect(chaveComparacao("co\u0301pia")).toBe("COPIA");
   });
 });
 
