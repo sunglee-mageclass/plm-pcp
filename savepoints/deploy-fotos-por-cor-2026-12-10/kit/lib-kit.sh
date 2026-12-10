@@ -273,10 +273,11 @@ confere_env_extras() {
     [ ! -e "$d/$f" ] || die "existe $d/$f: o vite o carrega no build de produção e pode trocar o host do Supabase do bundle. Mova ou apague esse arquivo (ele é local, não vai para o git) e refaça o portão."
   done
 }
-# Variáveis exportadas no shell vencem o .env no build do vite: com o host do Supabase exportado o bundle pode sair apontando para outro banco = PARE.
+# Variáveis exportadas no shell vencem o .env no build do vite (o vite copia toda VITE_* do ambiente, até vazia): com o host do Supabase exportado o bundle pode sair apontando para outro banco = PARE.
+# Testa 'definida' (mesmo vazia), não 'não vazia'.
 confere_env_do_shell() {
-  [ -z "${VITE_SUPABASE_URL:-}" ] || die "VITE_SUPABASE_URL está exportada neste shell: ela vence o .env no build e pode apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset VITE_SUPABASE_URL') e refaça"
-  [ -z "${SUPABASE_URL:-}" ] || die "SUPABASE_URL está exportada neste shell: ela pode vencer o .env no build e apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset SUPABASE_URL') e refaça"
+  [ -z "${VITE_SUPABASE_URL+x}" ] || die "VITE_SUPABASE_URL está exportada neste shell (mesmo vazia): ela vence o .env no build e pode apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset VITE_SUPABASE_URL') e refaça"
+  [ -z "${SUPABASE_URL+x}" ] || die "SUPABASE_URL está exportada neste shell (mesmo vazia): ela pode vencer o .env no build e apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset SUPABASE_URL') e refaça"
 }
 # Rede de segurança depois do build: o bundle do cliente não pode citar o banco/serviço LOCAL (127.0.0.1 / localhost:54xxx). $1 = pasta dist/client.
 confere_dist_sem_local() {
