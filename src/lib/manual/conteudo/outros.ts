@@ -335,6 +335,68 @@ const IMPORTAR: SecaoConteudoManual[] = [
       { campo: "fora", rotulo: "Baixar itens não importados", quando: "quando algum item ficou de fora", ajuda: [p("Depois de confirmar, o botão “Baixar itens não importados” gera uma planilha só com o que não entrou — o que você marcou “Não importar”, o que deu erro e as variantes (cores) recusadas — com uma coluna “Motivo” explicando cada caso. Ela tem o mesmo formato do modelo e já reflete as correções que você fez na análise: ajuste o que for preciso e importe de novo. A coluna “Motivo” é ignorada na importação.")] },
     ],
   },
+  {
+    id: "fotos-por-cor",
+    titulo: "Importar fotos por cor (sem planilha)",
+    intro: [
+      p("A aba “Fotos por cor” de Importar Dados põe a foto de cada cor dos produtos de uma vez, SEM planilha: você escolhe os arquivos de imagem e o sistema descobre, pelo NOME de cada arquivo, a qual produto e a qual cor a foto pertence. A foto gravada é a mesma do card do produto, em Anexos › Foto por cor. A aba fica ao lado de “Planilha”, no alto da tela, e só aparece para quem edita Importar Dados, tem o módulo Criação ligado na loja e pode editar o Planejamento ou o Desenvolvimento; para as demais pessoas só existe a aba “Planilha”. É um modo separado: não usa a planilha, a análise nem o match visual de imagens do modo planilha."),
+      { tipo: "passos", itens: [
+        "Em Importar Dados, abra a aba “Fotos por cor”. A tela mostra um exemplo de nome de arquivo montado com o SKU de um produto da loja.",
+        "Clique em “Selecionar fotos” e escolha os arquivos (até 500 de uma vez). O sistema lê o catálogo de SKUs da loja, casa o nome de cada arquivo e confere no cadastro quais cores ainda estão sem foto.",
+        "Confira a prévia: o que vai receber foto e o que fica de fora. Troque a foto de uma cor com “Usar outra foto” ou desmarque “importar” nas que você não quer.",
+        "Clique em “Confirmar” para gravar. Só aqui o sistema grava, foto a foto; no fim mostra o resultado e o botão “Baixar relatório”.",
+        "“Recomeçar”, na barra de baixo, descarta a seleção e volta ao início; só fica bloqueado enquanto as fotos estão sendo gravadas.",
+      ] },
+      p("A regra do nome: o nome do arquivo precisa COMEÇAR pelo SKU até a cor do produto — o SKU da loja sem a parte do tamanho (o mesmo que o Exportar dados mostra no nível “Até cor”). Depois do SKU só pode vir uma destas coisas: o fim do nome; um separador (espaço, hífen, sublinhado, ponto, parêntese…); ou um tamanho da loja, sozinho ou seguido de separador (por exemplo P, M, GG, 3P ou 40, conforme a grade e as siglas de tamanho da loja). Maiúsculas, minúsculas e acentos não fazem diferença, e a extensão (.jpg, .png, .webp) é ignorada."),
+      p("Exemplos, para o SKU até a cor OPVL1497AZ042: OPVL1497AZ042.jpg, OPVL1497AZ042-P.jpg e OPVL1497AZ042P.jpg vão para a mesma cor (o “P” é um tamanho da loja e não muda o destino); OPVL1497AZ042 (1).jpg também. Já OPVL1497AZ042P2.jpg e OPVL1497AZ042final.jpg ficam de fora: depois do SKU veio algo colado que não é tamanho, e o sistema prefere não adivinhar para nunca pôr a foto no produto errado. Nesse caso separe com hífen (OPVL1497AZ042-final.jpg)."),
+      p("Só cores SEM foto recebem. Cor que já tem foto não é trocada: o arquivo aparece em “ficam de fora”, com o aviso de que ela já tem foto; para trocar a foto de uma cor, use o card do produto (Anexos › Foto por cor). E NADA é gravado antes do botão “Confirmar”: até lá é só prévia. Mesmo depois do Confirmar, se alguém pôs foto numa cor entre a prévia e a gravação, essa foto não é sobrescrita (a cor aparece como “Já tinha foto”)."),
+      p("Cada cor recebe UMA foto. Se vários arquivos do lote servem para a mesma cor (por exemplo OPVL1497AZ042.jpg e OPVL1497AZ042-P.jpg), vale o de nome mais limpo, isto é, o que tem menos texto depois do SKU. Na prévia dá para trocar em “Usar outra foto”; os arquivos que não foram escolhidos ficam de fora com o motivo “Outra foto deste lote vai para …”."),
+      p("Limites de cada lote: até 500 fotos por vez, no máximo 20 MB por foto, nos formatos JPG, PNG ou WEBP. Foto HEIC do iPhone é recusada: exporte como JPG. Ao gravar, o sistema reduz a foto (como faz no card) antes de guardar."),
+      p("Dica — etiquetas antigas: o sistema usa o SKU até a cor de HOJE (REF + cor, pelo Formato do SKU da loja). Se os nomes dos arquivos foram feitos com SKUs antigos (a REF ou a cor mudou depois que o SKU foi gerado, o que é comum em loja que já mexeu nisso), eles não casam e ficam de fora com “Nenhum SKU da loja no começo do nome” — nunca vão para outro produto. Nesse caso, rode primeiro “Regerar todos os SKUs da loja” (Config da Loja, logo abaixo do Formato do SKU) e nomeie as fotos pelo SKU atualizado. Produtos já Integráveis ou Integrados mantêm o SKU travado e não são regerados."),
+      p("Quando a aba não funciona: ela depende do Formato do SKU da loja (Config da Loja), que precisa usar a REF e a cor. Se a loja não tem formato, ou o formato não usa a REF ou a cor, ou nenhum produto tem SKU até a cor, a aba mostra um aviso em âmbar com o motivo (e “Conferir de novo”) e não deixa escolher fotos. Produto sem REF e cor sem sigla não têm SKU: ficam fora do catálogo, e a linha “Catálogo: …” da prévia conta quantos. Se no formato o tamanho fica no MEIO do SKU, a aba avisa: nomeie as fotos pelo SKU sem o tamanho (o do Exportar dados, nível “Até cor”)."),
+    ],
+    campos: [
+      { campo: "previa", rotulo: "Prévia", ajuda: [
+        p("Depois de escolher as fotos, o sistema lê o catálogo de SKUs e as cores de cada produto (“Conferindo as cores…”) e mostra a prévia em duas partes. Se uma leitura falhar, aparece “Não foi possível conferir o catálogo/as cores.” com “Tentar de novo”, e os arquivos escolhidos não se perdem."),
+        { tipo: "lista", itens: [
+          "“N vão receber foto”: uma linha por cor, com a miniatura, o produto, “REF · cor · SKU até a cor” e o nome do arquivo. Cada linha tem a caixa “importar” (desmarque para a foto não entrar: ela passa para as que ficam de fora, e marcar de novo a traz de volta) e, quando há mais de um arquivo para a mesma cor, o seletor “Usar outra foto”.",
+          "“N ficam de fora”: os arquivos que não serão gravados, agrupados pelo motivo (veja “Ficam de fora (motivos)”). Quando nenhuma foto vai ser gravada, a prévia diz “Nenhuma foto vai ser gravada” e o “Confirmar” fica desabilitado.",
+          "Acima das duas, a linha “Catálogo: …” diz com quantas cores com SKU o sistema trabalhou e quantos produtos sem REF e cores sem sigla ficaram fora.",
+        ] },
+        p("Na barra de baixo ficam “Recomeçar”, o resumo (“N vão receber · M ficam de fora”) e “Confirmar”. Ao confirmar, cada foto é reduzida, enviada e gravada separadamente das outras (“Gravando fotos… 3/40”); se uma falhar, as outras seguem. Enquanto grava, não dá para trocar de aba nem recomeçar, e se você tentar sair da página o sistema pergunta antes: as fotos que faltam não seriam gravadas (as já gravadas ficam)."),
+        p("Se uma foto mostrar “Não foi possível confirmar se a foto foi gravada”, a conexão caiu no meio: abra o produto, confira em Anexos › Foto por cor se a foto entrou e só então tente de novo. Rodar o mesmo lote outra vez é seguro: as cores que já têm foto ficam de fora e nada é trocado."),
+      ] },
+      { campo: "de-fora", rotulo: "Ficam de fora (motivos)", ajuda: [
+        p("Cada arquivo que não vai ser gravado aparece com o seu motivo, em português. São estes:"),
+        { tipo: "lista", itens: [
+          "“Não é uma imagem.” — o arquivo não é uma foto (um PDF no meio da pasta, por exemplo). Tire-o da seleção.",
+          "“Formato … não aceito” — só JPG, PNG e WEBP. Foto HEIC do iPhone: exporte como JPG e selecione de novo.",
+          "“Arquivo de N MB — o limite é 20 MB por foto.” — reduza a foto e selecione de novo.",
+          "“Nenhum SKU da loja no começo do nome.” — o nome não começa por nenhum SKU até a cor da loja. Confira a regra do nome (acima), o SKU no Exportar dados (nível “Até cor”) e se o SKU não é antigo (veja a dica sobre “Regerar todos os SKUs da loja”). Também cai aqui o nome com algo colado depois do SKU que não é tamanho (OPVL1497AZ042final.jpg).",
+          "“Mais de um SKU serve para este nome: …” — o nome começa por mais de um SKU possível (por exemplo, um SKU é o começo do outro, ou um deles é de produto reprovado). O aviso lista os candidatos; renomeie deixando só um possível.",
+          "“O SKU … pertence a N produtos: …” — o mesmo SKU até a cor está em 2 ou mais produtos (versões ou cadastro duplicado). Para não pôr a foto no produto errado, nenhum recebe. O aviso nomeia os produtos; corrija o cadastro (REF ou siglas) para importar.",
+          "“O SKU … aparece em mais de uma cor de …” — duas cores do mesmo produto caem no mesmo SKU, porque a cor ou o apelido está sem sigla. Corrija as siglas no cadastro.",
+          "“… está reprovado — não recebe foto.” — produto reprovado não recebe foto pela importação.",
+          "“A cor … não está no produto …” — a cor deixou de estar no produto (confira o Tecido 1 ou as cores do produto comprado e salve o card).",
+          "“A cor … aparece mais de uma vez no produto …” — a cor está repetida no produto; coloque a foto pelo card (Anexos › Foto por cor).",
+          "“… já tem foto — a importação não troca foto.” — para trocar, use o card (Anexos › Foto por cor).",
+          "“Outra foto deste lote vai para …” — outro arquivo do lote ficou com essa cor (o de nome mais limpo, ou o que você escolheu em “Usar outra foto”). Se preferir este, escolha-o no seletor da cor.",
+          "“Você marcou para não importar.” — você desmarcou “importar”. Marque a caixa de novo para a foto voltar à lista.",
+        ] },
+      ] },
+      { campo: "relatorio", rotulo: "Baixar relatório", quando: "depois de Confirmar", ajuda: [
+        p("Terminada a gravação, a tela mostra o “Resultado da importação”: selos com as contagens (gravadas, já tinham foto, com erro, de fora) e uma linha por foto, com as que deram erro primeiro e o motivo de cada uma. Um aviso na tela resume as mesmas contagens."),
+        p("“Baixar relatório” gera uma planilha Excel com uma linha para CADA arquivo do lote, tanto os que o sistema tentou gravar quanto os que ficaram de fora. O arquivo se chama importacao-fotos-por-cor-AAAA-MM-DD-HHmm.xlsx (data e hora do download) e tem uma aba, “Fotos por cor”, com as colunas:"),
+        { tipo: "lista", itens: [
+          "Arquivo: o nome do arquivo escolhido;",
+          "Resultado: Gravada, Já tinha foto, Erro ou Não importada (os que ficaram de fora desde a prévia);",
+          "Produto, REF, Cor e SKU até a cor: para onde a foto foi (ou iria); ficam em branco quando o arquivo não casou com um único produto e cor;",
+          "Motivo: o porquê, quando a foto não foi gravada (o mesmo texto da tela); vazio nas gravadas.",
+        ] },
+        p("Use o relatório para conferir o que não entrou, corrigir os nomes (ou o cadastro) e importar de novo só essas fotos."),
+      ] },
+    ],
+  },
 ];
 
 /** Telas dos módulos OTB, Integração, Exportar e Importar documentadas à mão. */
