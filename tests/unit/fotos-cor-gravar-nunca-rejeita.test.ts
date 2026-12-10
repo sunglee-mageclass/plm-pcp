@@ -122,6 +122,38 @@ describe("gravarFotosPorCor — um trabalhador que morre não leva os outros jun
     expect(chamadas.sort()).toEqual(["variante-fotos/mB/up-b.jpg", "variante-fotos/mC/up-c.jpg"]);
   });
 
+  it("o trabalhador do produto A morre: o último `onProgresso` é (n, n) (como a documentação promete) e nenhum passa do total", async () => {
+    h.mensagem = (e) => {
+      if (e === ERRO_INESPERADO || (e instanceof Error && e.message === QUEBRADO)) {
+        throw new Error(QUEBRADO);
+      }
+      return TEXTO_FALHA_GRAVAR;
+    };
+    const { sb } = fakeSb();
+    const d = deps({
+      comprimir: async (f) => {
+        if (f.name === "a.jpg") throw ERRO_INESPERADO;
+        return new File([f], f.name, { type: "image/jpeg" });
+      },
+      atrasos: { "b.jpg": 25, "c.jpg": 40 },
+    });
+    const progresso: [number, number][] = [];
+    const r = await gravarFotosPorCor(
+      sb,
+      [linha("a", "mA"), linha("b", "mB"), linha("c", "mC")],
+      d,
+      { onProgresso: (f, t) => progresso.push([f, t]) },
+    );
+    expect(r.map((x) => x.status)).toEqual(["erro", "gravada", "gravada"]);
+    expect(progresso.at(-1)).toEqual([3, 3]);
+    // B e C contam ao terminar; a foto do trabalhador que morreu é contada uma vez, no fim. Nunca passa do total.
+    expect(progresso).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+
   it("quando TODOS os trabalhadores morrem, a função não rejeita e devolve um erro por foto, na ordem", async () => {
     h.mensagem = () => {
       throw new Error(QUEBRADO);

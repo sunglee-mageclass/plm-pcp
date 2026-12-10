@@ -260,6 +260,12 @@ export async function gravarFotosPorCor(
   } catch {
     /* rede de segurança: abaixo, toda foto sem resultado vira erro (a função nunca rejeita) */
   }
+  // Se um trabalhador morreu, as fotos dele não foram contadas (nem avisadas): todas já têm resultado (as que faltam vão
+  // para erro logo abaixo), então fecha o progresso em (n, n). Só quando falta contar, para não repetir o (n, n) do caso normal.
+  if (feito < total) {
+    feito = total;
+    avisar();
+  }
   return linhas.map(
     (l, i) =>
       resultados[i] ?? {

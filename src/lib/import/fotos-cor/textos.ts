@@ -257,11 +257,6 @@ export const TEXTO_ARQUIVO_AUSENTE = "O arquivo desta foto não está mais no lo
  */
 export const TEXTO_NAO_CONFIRMOU_GRAVACAO =
   "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.";
-/**
- * Controlador: o servidor respondeu algo que não é 'gravado' nem 'ja_tinha'. SEM USO desde a onda final: a resposta
- * inesperada passou a usar `TEXTO_NAO_CONFIRMOU_GRAVACAO` (o servidor pode ter gravado). Mantida para o dono decidir.
- */
-export const TEXTO_RESPOSTA_INESPERADA = "O servidor respondeu algo inesperado ao gravar a foto.";
 
 /** A mensagem de um erro, de onde ela vier: texto puro, `Error` ou o `{ code, message }` do PostgREST. */
 function textoDoErro(e: unknown): string {
