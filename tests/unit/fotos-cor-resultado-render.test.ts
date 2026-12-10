@@ -16,7 +16,7 @@ vi.mock("@/lib/import/template", () => ({
 }));
 
 import { ResultadoFotosPorCor } from "@/components/importar/fotos-cor/ResultadoFotosPorCor";
-import { textoMotivo } from "@/lib/import/fotos-cor/textos";
+import { TEXTO_NAO_CONFIRMOU_GRAVACAO, textoMotivo } from "@/lib/import/fotos-cor/textos";
 import type { ItemCatalogo, PlanoFotos, ResultadoFoto } from "@/lib/import/fotos-cor/tipos";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -132,6 +132,17 @@ describe("ResultadoFotosPorCor", () => {
     );
     expect(linha("3").textContent).toContain("Erro");
     expect(linha("3").textContent).toContain("A cor não pertence mais a este produto.");
+  });
+
+  it("falha ambígua da gravação (R21): o texto 'não foi possível confirmar' aparece na linha do erro", () => {
+    montar({ aGravar: [], deFora: [] }, [
+      { ...resultados()[2], mensagem: TEXTO_NAO_CONFIRMOU_GRAVACAO },
+    ]);
+    const linha = host!.querySelector<HTMLElement>('[data-resultado="3"]')!;
+    expect(linha.getAttribute("data-status")).toBe("erro");
+    expect(linha.textContent).toContain(
+      "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.",
+    );
   });
 
   it("os erros vêm primeiro, depois 'já tinha foto', depois as gravadas (a ordem do lote vale dentro de cada grupo)", () => {

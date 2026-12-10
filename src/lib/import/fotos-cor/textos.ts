@@ -249,6 +249,13 @@ export const TEXTO_FORMATO_NAO_ACEITO_GRAVACAO =
   "Formato não aceito — a foto precisa ser JPG, PNG ou WEBP.";
 /** Controlador: o arquivo da linha sumiu do lote (não deveria acontecer; a foto vira erro em vez de derrubar o lote). */
 export const TEXTO_ARQUIVO_AUSENTE = "O arquivo desta foto não está mais no lote.";
+/**
+ * Controlador (R21): a RPC falhou SEM código de erro do servidor (rede caída, tempo esgotado, conexão cortada): o servidor
+ * pode ter gravado ou não. O objeto enviado NÃO é removido (um arquivo solto é inofensivo; uma foto apontando para um
+ * arquivo apagado seria um defeito visível), e a pessoa confere a cor antes de tentar de novo.
+ */
+export const TEXTO_NAO_CONFIRMOU_GRAVACAO =
+  "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.";
 /** Controlador: o servidor respondeu algo que não é 'gravado' nem 'ja_tinha'. */
 export const TEXTO_RESPOSTA_INESPERADA = "O servidor respondeu algo inesperado ao gravar a foto.";
 

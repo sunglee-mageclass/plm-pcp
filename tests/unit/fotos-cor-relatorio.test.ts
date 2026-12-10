@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { montarRelatorioFotos, nomeArquivoRelatorioFotos } from "@/lib/import/fotos-cor/relatorio";
-import { textoMotivo } from "@/lib/import/fotos-cor/textos";
+import { TEXTO_NAO_CONFIRMOU_GRAVACAO, textoMotivo } from "@/lib/import/fotos-cor/textos";
 import type { ItemCatalogo, Motivo, PlanoFotos, ResultadoFoto } from "@/lib/import/fotos-cor/tipos";
 
 // Relatório do Importar fotos por cor (XLSX): uma aba "Fotos por cor" com uma linha por foto — as que a gravação tentou
@@ -70,6 +70,16 @@ describe("montarRelatorioFotos", () => {
     ]);
     expect(aba.linhas[0][1]).toBe("Erro");
     expect(aba.linhas[0][6]).toBe("A cor não pertence mais a este produto.");
+  });
+
+  it("erro de falha ambígua (R21): o texto 'não foi possível confirmar' vai no Motivo", () => {
+    const [aba] = montarRelatorioFotos(plano(), [
+      resultado("1", "a.jpg", "erro", { mensagem: TEXTO_NAO_CONFIRMOU_GRAVACAO }),
+    ]);
+    expect(aba.linhas[0][1]).toBe("Erro");
+    expect(aba.linhas[0][6]).toBe(
+      "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.",
+    );
   });
 
   it("erro sem mensagem: Motivo vazio (nunca 'undefined')", () => {

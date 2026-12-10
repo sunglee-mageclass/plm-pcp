@@ -161,31 +161,120 @@ describe("gravarFotosPorCor — uma foto", () => {
     expect(removidos).toEqual(["variante-fotos/m1/up-a.jpg"]);
   });
 
-  it("erro na RPC → erro com mensagem em português e remove o objeto que subiu", async () => {
-    const { sb } = fakeSb(() => ({
-      error: {
-        code: "P0001",
-        message: "mvf_variante_invalida: variante inexistente ou que nao pertence a este produto",
-      },
-    }));
-    const { deps, removidos } = fakeDeps();
-    const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
-    expect(r[0].status).toBe("erro");
-    expect(r[0].mensagem).toBe("A cor não pertence mais a este produto.");
-    expect(removidos).toEqual(["variante-fotos/m1/up-a.jpg"]);
-  });
+  describe("falha da RPC: recusa definitiva × falha ambígua (R21)", () => {
+    const TEXTO_NAO_CONFIRMOU =
+      "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.";
 
-  it("a RPC lança (rede) → erro, objeto removido, nunca rejeita", async () => {
-    const sb = {
-      rpc: async () => {
-        throw new TypeError("Failed to fetch");
+    it("recusa DEFINITIVA (erro com code, ex.: P0001) → erro com a mensagem em português e remove o objeto", async () => {
+      const { sb } = fakeSb(() => ({
+        error: {
+          code: "P0001",
+          message: "mvf_variante_invalida: variante inexistente ou que nao pertence a este produto",
+        },
+      }));
+      const { deps, removidos } = fakeDeps();
+      const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
+      expect(r[0].status).toBe("erro");
+      expect(r[0].mensagem).toBe("A cor não pertence mais a este produto.");
+      expect(removidos).toEqual(["variante-fotos/m1/up-a.jpg"]);
+    });
+
+    it.each([["42501"], ["23505"], ["PGRST301"]])(
+      "qualquer code não vazio (%s) é recusa definitiva: remove o objeto",
+      async (code) => {
+        const { sb } = fakeSb(() => ({ error: { code, message: "recusado pelo servidor" } }));
+        const { deps, removidos } = fakeDeps();
+        const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
+        expect(r[0].status).toBe("erro");
+        expect(r[0].mensagem).not.toBe(TEXTO_NAO_CONFIRMOU);
+        expect(removidos).toEqual(["variante-fotos/m1/up-a.jpg"]);
       },
-    } as never;
-    const { deps, removidos } = fakeDeps();
-    const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
-    expect(r[0].status).toBe("erro");
-    expect(r[0].mensagem).toBe("Falha de conexão. Verifique sua internet e tente novamente.");
-    expect(removidos).toEqual(["variante-fotos/m1/up-a.jpg"]);
+    );
+
+    it("a RPC LANÇA um TypeError (fetch falhou, sem code) → AMBÍGUA: erro com o texto novo e o objeto NÃO é removido", async () => {
+      const sb = {
+        rpc: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      } as never;
+      const { deps, removidos } = fakeDeps();
+      const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
+      expect(r[0].status).toBe("erro");
+      expect(r[0].mensagem).toBe(TEXTO_NAO_CONFIRMOU);
+      expect(removidos).toEqual([]);
+    });
+
+    it("a RPC devolve error de rede com code vazio ({message:'Failed to fetch', code:''}) → AMBÍGUA: sem remover", async () => {
+      const { sb } = fakeSb(() => ({ error: { message: "Failed to fetch", code: "" } }));
+      const { deps, removidos } = fakeDeps();
+      const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
+      expect(r[0].status).toBe("erro");
+      expect(r[0].mensagem).toBe(TEXTO_NAO_CONFIRMOU);
+      expect(removidos).toEqual([]);
+    });
+
+    it.each([
+      ["sem a chave code", { message: "timeout" }],
+      ["code só com espaços", { message: "timeout", code: "   " }],
+      ["code que não é texto", { message: "timeout", code: 0 }],
+      ["objeto vazio", {}],
+    ])("error %s também é AMBÍGUA: sem remover", async (_nome, erroDaRpc) => {
+      const { sb } = fakeSb(() => ({ error: erroDaRpc }));
+      const { deps, removidos } = fakeDeps();
+      const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
+      expect(r[0]).toMatchObject({ status: "erro", mensagem: TEXTO_NAO_CONFIRMOU });
+      expect(removidos).toEqual([]);
+    });
+
+    it("a RPC LANÇA um erro que tem code (ex.: lançado já classificado) → definitiva: remove", async () => {
+      const sb = {
+        rpc: async () => {
+          throw Object.assign(new Error("recusado"), { code: "P0001" });
+        },
+      } as never;
+      const { deps, removidos } = fakeDeps();
+      const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
+      expect(r[0].status).toBe("erro");
+      expect(r[0].mensagem).not.toBe(TEXTO_NAO_CONFIRMOU);
+      expect(removidos).toEqual(["variante-fotos/m1/up-a.jpg"]);
+    });
+
+    it("lote com uma foto ambígua no meio: as outras seguem (gravada, ambígua, definitiva) e só a definitiva remove; nunca rejeita", async () => {
+      const { sb } = fakeSb((args) => {
+        if (args._variante_tecido_id === "vt-b")
+          return { error: { message: "Failed to fetch", code: "" } };
+        if (args._variante_tecido_id === "vt-c")
+          return { error: { code: "P0001", message: "mvf_modelo_invalido: x" } };
+        return { data: "gravado" };
+      });
+      const { deps, removidos } = fakeDeps();
+      const r = await gravarFotosPorCor(
+        sb,
+        [linha("a"), linha("b"), linha("c"), linha("d")],
+        deps,
+        {},
+      );
+      expect(r.map((x) => x.status)).toEqual(["gravada", "erro", "erro", "gravada"]);
+      expect(r[1].mensagem).toBe(TEXTO_NAO_CONFIRMOU);
+      expect(r[2].mensagem).toBe("Produto não encontrado nesta loja.");
+      expect(removidos).toEqual(["variante-fotos/m1/up-c.jpg"]); // a ambígua (b) fica no storage
+    });
+
+    it("nunca rejeita, mesmo com a RPC lançando sem code e o remover quebrado", async () => {
+      const sb = {
+        rpc: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      } as never;
+      const { deps } = fakeDeps({
+        remover: async () => {
+          throw new Error("storage fora do ar");
+        },
+      });
+      await expect(gravarFotosPorCor(sb, [linha("a"), linha("b")], deps, {})).resolves.toHaveLength(
+        2,
+      );
+    });
   });
 
   it("resposta que não é 'gravado' nem 'ja_tinha' é erro (falha fechada) e remove o objeto", async () => {

@@ -5,8 +5,10 @@
 // que o card usa de propósito e esta tela nunca chama).
 //
 // Cada foto é ISOLADA: tem o próprio try/catch, e a falha de uma vira `erro` daquela linha sem derrubar as outras. O objeto
-// que subiu e não virou foto (`ja_tinha` ou qualquer erro depois do upload) é removido do storage (melhor esforço: o erro da
-// remoção é ignorado e nunca muda o desfecho). A função NUNCA rejeita.
+// que subiu e não virou foto é removido do storage (melhor esforço: o erro da remoção é ignorado e nunca muda o desfecho) em
+// `ja_tinha`, em recusa DEFINITIVA da RPC (erro com `code`) e em resposta inesperada. Falha AMBÍGUA da RPC (sem `code`:
+// rede, tempo esgotado) NÃO remove: o servidor pode ter gravado, e uma foto apontando para um arquivo apagado seria um
+// defeito visível, enquanto um arquivo solto é inofensivo (R21). A função NUNCA rejeita.
 //
 // Concorrência: no máximo `concorrencia` (3) produtos ao mesmo tempo; dentro de um produto, uma foto por vez (o servidor
 // nunca recebe duas escritas do mesmo produto em paralelo). O resultado sai na MESMA ordem das `linhas`, qualquer que seja
@@ -16,6 +18,7 @@ import {
   TEXTO_ARQUIVO_AUSENTE,
   TEXTO_FALHA_GRAVAR,
   TEXTO_FORMATO_NAO_ACEITO_GRAVACAO,
+  TEXTO_NAO_CONFIRMOU_GRAVACAO,
   TEXTO_RESPOSTA_INESPERADA,
   mensagemFotoCor,
 } from "./textos";
@@ -28,6 +31,17 @@ const CONCORRENCIA_PADRAO = 3;
 
 /** O que a compressão pode devolver para a foto seguir: o que `modelo_variante_foto_preencher`/o Armário aceitam. */
 const TIPOS_ACEITOS: ReadonlySet<string> = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+/**
+ * A falha da RPC é uma RECUSA DEFINITIVA do servidor? Sim quando o erro traz um `code` em texto não vazio (SQLSTATE do
+ * Postgres ou código do PostgREST: P0001, 42501, 23505, PGRST…): o servidor respondeu e NÃO gravou. Sem `code` (vazio,
+ * ausente, ou um `TypeError` de fetch) a falha é AMBÍGUA: a resposta pode ter se perdido DEPOIS de o servidor gravar.
+ */
+function recusaDefinitiva(e: unknown): boolean {
+  if (typeof e !== "object" || e === null || !("code" in e)) return false;
+  const code = (e as { code?: unknown }).code;
+  return typeof code === "string" && code.trim() !== "";
+}
 
 /** Quem comprime, sobe e remove (a tela injeta as de verdade; o teste, as falsas). */
 export type DepsGravacao = {
@@ -68,13 +82,22 @@ async function gravarUma(
     return erro(mensagemFotoCor(e)); // nada subiu: não há o que remover nem o que gravar
   }
 
-  // Daqui em diante há um objeto no storage: só `gravado` o mantém.
+  // Daqui em diante há um objeto no storage: `gravado` o mantém e a falha ambígua da RPC o deixa (ver `falhaDaRpc`).
   const limpar = async (): Promise<void> => {
     try {
       await deps.remover(path);
     } catch {
       /* melhor esforço */
     }
+  };
+
+  // Recusa definitiva do servidor: remove o objeto e mostra o motivo. Falha ambígua (sem `code`): o servidor pode ter
+  // gravado, então o objeto FICA (um arquivo solto é inofensivo; uma foto apontando para um arquivo apagado, não) e a
+  // pessoa é avisada de que precisa conferir a cor.
+  const falhaDaRpc = async (e: unknown): Promise<ResultadoFoto> => {
+    if (!recusaDefinitiva(e)) return erro(TEXTO_NAO_CONFIRMOU_GRAVACAO);
+    await limpar();
+    return erro(mensagemFotoCor(e));
   };
 
   try {
@@ -84,17 +107,13 @@ async function gravarUma(
       _produto_variante_id: linha.alvo.produtoVarianteId,
       _foto_path: path,
     });
-    if (error) {
-      await limpar();
-      return erro(mensagemFotoCor(error));
-    }
+    if (error) return await falhaDaRpc(error);
     if (data === "gravado") return { ...base, status: "gravada" };
     await limpar();
     if (data === "ja_tinha") return { ...base, status: "ja_tinha" };
     return erro(TEXTO_RESPOSTA_INESPERADA); // falha fechada: resposta que não conhecemos não vira "gravada"
   } catch (e) {
-    await limpar();
-    return erro(mensagemFotoCor(e));
+    return await falhaDaRpc(e);
   }
 }
 
