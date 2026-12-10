@@ -55,13 +55,24 @@ db_init() {
   echo "banco alvo: $(db_alvo_seguro "$DB")"
 }
 
-# Destino de uma URL de banco sem credenciais. Só para URI postgres:// ou postgresql://: tira o esquema, tudo até o ÚLTIMO "@" (a senha pode ter "@",
-# ":" ou "/") e a query ("?..."). Qualquer outro formato (ex.: "host=h password=X") NÃO é mostrado, para nunca vazar a senha.
+# Destino de uma URL de banco sem credenciais. Só para URI postgres:// ou postgresql:// de UMA linha. Tira o esquema, a query ("?...") e tudo até o ÚLTIMO "@"
+# (a senha pode ter "@", ":" ou "/"). Faz a limpeza nas 2 ordens (query antes do "@" e "@" antes da query): se não derem o MESMO resultado há "@" depois de um "?"
+# (ambíguo: pode ser parte da senha) e nada é mostrado. O resultado só é impresso se for host[:porta][/banco] com caracteres simples; qualquer outra coisa
+# (ex.: "host=h password=X", valor de 2 linhas, host IPv6) = "formato não-URI; não mostro". Assim nunca vaza parte da senha.
 db_alvo_seguro() {
+  local nao="formato não-URI; não mostro" a b
   case "$1" in
-    postgres://*|postgresql://*) printf '%s' "$1" | sed -E 's#^[^:]+://##; s#^.*@##; s#[?].*$##' ;;
-    *) printf '%s' "formato não-URI; não mostro" ;;
+    postgres://*|postgresql://*) ;;
+    *) printf '%s' "$nao"; return 0 ;;
   esac
+  case "$1" in *$'\n'*|*$'\r'*) printf '%s' "$nao"; return 0 ;; esac
+  a="$(printf '%s' "$1" | sed -E 's#^[^:]+://##; s#[?].*$##; s#^.*@##')"
+  b="$(printf '%s' "$1" | sed -E 's#^[^:]+://##; s#^.*@##; s#[?].*$##')"
+  if [ "$a" = "$b" ] && printf '%s' "$a" | LC_ALL=C grep -Eq '^[A-Za-z0-9._-]+(:[0-9]+)?(/[A-Za-z0-9._-]*)?$'; then
+    printf '%s' "$a"
+  else
+    printf '%s' "$nao"
+  fi
 }
 
 # Lê o valor de uma linha "RESULTADO <chave> <valor>" da saída do Passo 0 (em $1 = saída inteira, $2 = chave)
@@ -249,7 +260,8 @@ mostra_falha_passo0() {
   if grep -q -E 'INESPERADO|achado' <<<"$1"; then
     echo
     echo "--- linhas fora do esperado (INESPERADO / achado) ---"
-    grep -E 'INESPERADO|achado' <<<"$1" | cut -c1-240 | head -20
+    # '|| true': com muitas linhas o head fecha o cano antes da hora (SIGPIPE) e, com pipefail + set -e, o script pararia ANTES do die imprimir o PARE.
+    grep -E 'INESPERADO|achado' <<<"$1" | cut -c1-240 | head -20 || true
   fi
 }
 
@@ -273,11 +285,12 @@ confere_env_extras() {
     [ ! -e "$d/$f" ] || die "existe $d/$f: o vite o carrega no build de produção e pode trocar o host do Supabase do bundle. Mova ou apague esse arquivo (ele é local, não vai para o git) e refaça o portão."
   done
 }
-# Variáveis exportadas no shell vencem o .env no build do vite (o vite copia toda VITE_* do ambiente, até vazia): com o host do Supabase exportado o bundle pode sair apontando para outro banco = PARE.
-# Testa 'definida' (mesmo vazia), não 'não vazia'.
+# Variáveis exportadas no shell vencem o .env no build do vite (o vite copia toda VITE_* do ambiente, até vazia): qualquer VITE_SUPABASE_* (ou SUPABASE_URL)
+# exportada pode apontar o bundle para outro banco = PARE. Testa "exportada" (mesmo vazia), não "não vazia". Só os NOMES são listados, nunca os valores.
 confere_env_do_shell() {
-  [ -z "${VITE_SUPABASE_URL+x}" ] || die "VITE_SUPABASE_URL está exportada neste shell (mesmo vazia): ela vence o .env no build e pode apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset VITE_SUPABASE_URL') e refaça"
-  [ -z "${SUPABASE_URL+x}" ] || die "SUPABASE_URL está exportada neste shell (mesmo vazia): ela pode vencer o .env no build e apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset SUPABASE_URL') e refaça"
+  local nomes
+  nomes="$(compgen -e | LC_ALL=C grep -E '^(VITE_SUPABASE_[A-Za-z0-9_]*|SUPABASE_URL)$' | LC_ALL=C sort | tr '\n' ' ' || true)"
+  [ -z "$nomes" ] || die "exportada(s) neste shell (mesmo vazia): ${nomes% }. Elas vencem o .env no build e podem apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset' nelas) e refaça"
 }
 # Rede de segurança depois do build: o bundle do cliente não pode citar o banco/serviço LOCAL (127.0.0.1 / localhost:54xxx). $1 = pasta dist/client.
 confere_dist_sem_local() {
