@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { gravarFotosPorCor, type DepsGravacao } from "@/lib/import/fotos-cor/gravar";
 import { TEXTO_FORMATO_NAO_ACEITO_GRAVACAO, mensagemFotoCor } from "@/lib/import/fotos-cor/textos";
 import type { ItemCatalogo, LinhaAGravar } from "@/lib/import/fotos-cor/tipos";
@@ -8,6 +8,10 @@ import type { ItemCatalogo, LinhaAGravar } from "@/lib/import/fotos-cor/tipos";
 // Cada foto é isolada: uma falha nunca derruba as outras, e o objeto subido que não virou foto é removido.
 
 const RPC = "modelo_variante_foto_preencher";
+
+/** O texto do ruling R21, palavra por palavra (a mesma frase vale para falha ambígua da RPC e para resposta inesperada). */
+const TEXTO_NAO_CONFIRMOU =
+  "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.";
 
 type LinhaComArquivo = LinhaAGravar & { arquivo: File };
 
@@ -162,9 +166,6 @@ describe("gravarFotosPorCor — uma foto", () => {
   });
 
   describe("falha da RPC: recusa definitiva × falha ambígua (R21)", () => {
-    const TEXTO_NAO_CONFIRMOU =
-      "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.";
-
     it("recusa DEFINITIVA (erro com code, ex.: P0001) → erro com a mensagem em português e remove o objeto", async () => {
       const { sb } = fakeSb(() => ({
         error: {
@@ -277,14 +278,26 @@ describe("gravarFotosPorCor — uma foto", () => {
     });
   });
 
-  it("resposta que não é 'gravado' nem 'ja_tinha' é erro (falha fechada) e remove o objeto", async () => {
-    const { sb } = fakeSb(() => ({ data: "talvez" }));
-    const { deps, removidos } = fakeDeps();
-    const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
-    expect(r[0].status).toBe("erro");
-    expect(r[0].mensagem).toBeTruthy();
-    expect(removidos).toEqual(["variante-fotos/m1/up-a.jpg"]);
-  });
+  // Resposta 2xx que não é 'gravado' nem 'ja_tinha' (inclui {data:null,error:null}): o servidor pode ter gravado a foto da
+  // cor, então o objeto NÃO é removido (ponteiro pendurado é pior que objeto órfão, princípio do R21) e o erro pede a
+  // conferência da cor (o mesmo texto da falha ambígua da RPC, que a tela usa para atualizar o cache).
+  it.each([
+    ["texto desconhecido ('talvez')", () => ({ data: "talvez" })],
+    ["{data:null,error:null} (resposta vazia)", () => ({})],
+    ["texto vazio", () => ({ data: "" })],
+    ["booleano", () => ({ data: true })],
+    ["objeto", () => ({ data: { resultado: "gravado" } })],
+  ])(
+    "resposta inesperada — %s — é erro (falha fechada) com o texto de 'não confirmou' e NÃO remove o objeto",
+    async (_nome, resposta) => {
+      const { sb } = fakeSb(resposta);
+      const { deps, removidos } = fakeDeps();
+      const r = await gravarFotosPorCor(sb, [linha("a")], deps, {});
+      expect(r[0].status).toBe("erro");
+      expect(r[0].mensagem).toBe(TEXTO_NAO_CONFIRMOU);
+      expect(removidos).toEqual([]);
+    },
+  );
 
   it("erro ao subir → erro, SEM chamar a RPC e sem remover nada (não há objeto)", async () => {
     const { sb, chamadas } = fakeSb();
@@ -375,6 +388,162 @@ describe("gravarFotosPorCor — uma foto", () => {
     const r = await gravarFotosPorCor(sb, [sem], deps, {});
     expect(r[0].status).toBe("erro");
     expect(chamadas).toEqual([]);
+  });
+});
+
+describe("gravarFotosPorCor — assinatura do arquivo que a compressão devolveu como veio (M1)", () => {
+  // `comprimirImagem` devolve o ARQUIVO ORIGINAL em qualquer falha (HEIC que o navegador não decodifica, JPEG corrompido,
+  // sem canvas). Só nesse caso (mesma referência) a gravação lê os primeiros bytes e exige JPEG, PNG ou WEBP de verdade:
+  // senão o arquivo subiria cru e viraria a foto da cor para sempre (o importador nunca sobrescreve).
+  const ascii = (s: string): number[] => Array.from(s, (c) => c.charCodeAt(0));
+  const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, ...ascii("JFIF"), 0x00];
+  const PNG = [0x89, ...ascii("PNG"), 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d];
+  const WEBP = [...ascii("RIFF"), 0x24, 0x00, 0x00, 0x00, ...ascii("WEBP"), ...ascii("VP8 ")];
+  const HEIC = [0x00, 0x00, 0x00, 0x18, ...ascii("ftypheic"), 0x00, 0x00, 0x00, 0x00];
+  const WAV = [...ascii("RIFF"), 0x24, 0x00, 0x00, 0x00, ...ascii("WAVE"), ...ascii("fmt ")];
+
+  const arquivoDeBytes = (bytes: number[], nome: string, tipo = "image/jpeg"): File =>
+    new File([new Uint8Array(bytes)], nome, { type: tipo });
+
+  /** Linha cujo arquivo é o dado, e `comprimir` que o devolve do jeito que veio (o mesmo objeto). */
+  async function gravarComo(arquivo: File, o: { sb?: ReturnType<typeof fakeSb> } = {}) {
+    const { sb, chamadas } = o.sb ?? fakeSb();
+    const f = fakeDeps({ comprimir: async (x) => x });
+    const r = await gravarFotosPorCor(sb, [{ ...linha("a"), arquivo }], f.deps, {});
+    return { r, chamadas, subidos: f.subidos, removidos: f.removidos };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("HEIC (ftypheic) num arquivo chamado .jpg com tipo image/jpeg, devolvido sem comprimir → erro, e NADA sobe nem é gravado", async () => {
+    const { r, chamadas, subidos, removidos } = await gravarComo(
+      arquivoDeBytes(HEIC, "IMG_0001.jpg"),
+    );
+    expect(r[0].status).toBe("erro");
+    expect(r[0].mensagem).toBe(TEXTO_FORMATO_NAO_ACEITO_GRAVACAO);
+    expect(subidos).toEqual([]);
+    expect(chamadas).toEqual([]);
+    expect(removidos).toEqual([]);
+  });
+
+  it("cabeçalho JPEG válido, mesmo arquivo → gravada (sobe e grava)", async () => {
+    const { r, chamadas, subidos } = await gravarComo(arquivoDeBytes(JPEG, "a.jpg"));
+    expect(r[0].status).toBe("gravada");
+    expect(subidos).toHaveLength(1);
+    expect(chamadas).toHaveLength(1);
+  });
+
+  it.each([
+    ["PNG", PNG, "image/png"],
+    ["WEBP", WEBP, "image/webp"],
+  ])("cabeçalho %s válido, mesmo arquivo → gravada", async (_nome, bytes, tipo) => {
+    const { r, subidos } = await gravarComo(arquivoDeBytes(bytes, "a.bin", tipo));
+    expect(r[0].status).toBe("gravada");
+    expect(subidos).toHaveLength(1);
+  });
+
+  it("o mínimo de cada assinatura basta: JPEG com 3 bytes, PNG com 8 e WEBP com 12", async () => {
+    for (const bytes of [JPEG.slice(0, 3), PNG.slice(0, 8), WEBP.slice(0, 12)]) {
+      const { r } = await gravarComo(arquivoDeBytes(bytes, "a.jpg"));
+      expect(r[0].status).toBe("gravada");
+    }
+  });
+
+  it.each([
+    ["arquivo vazio", []],
+    ["JPEG cortado (só FF D8)", JPEG.slice(0, 2)],
+    ["PNG cortado (7 dos 8 bytes)", PNG.slice(0, 7)],
+    ["WEBP cortado (RIFF + tamanho, sem a palavra WEBP)", WEBP.slice(0, 8)],
+    ["RIFF que não é WEBP (WAV)", WAV],
+    ["texto qualquer", ascii("isto nao e uma foto")],
+  ])("%s, mesmo arquivo → erro 'Formato não aceito', sem upload e sem RPC", async (_n, bytes) => {
+    const { r, chamadas, subidos, removidos } = await gravarComo(arquivoDeBytes(bytes, "a.jpg"));
+    expect(r[0].status).toBe("erro");
+    expect(r[0].mensagem).toBe(TEXTO_FORMATO_NAO_ACEITO_GRAVACAO);
+    expect(subidos).toEqual([]);
+    expect(chamadas).toEqual([]);
+    expect(removidos).toEqual([]);
+  });
+
+  it("a compressão devolveu OUTRO arquivo (o JPEG que o canvas gerou): não há conferência de assinatura", async () => {
+    const { sb, chamadas } = fakeSb();
+    const gerado = arquivoDeBytes(ascii("jpeg gerado pelo canvas"), "a.jpg");
+    const f = fakeDeps({ comprimir: async () => gerado });
+    const r = await gravarFotosPorCor(sb, [linha("a")], f.deps, {});
+    expect(r[0].status).toBe("gravada");
+    expect(f.subidos[0].arquivo).toBe(gerado);
+    expect(chamadas).toHaveLength(1);
+  });
+
+  it("a leitura dos bytes LANÇA (slice, arrayBuffer) → erro com o mesmo texto; nada sobe e a função não rejeita", async () => {
+    const semSlice = arquivoDeBytes(JPEG, "a.jpg");
+    Object.defineProperty(semSlice, "slice", {
+      value: () => {
+        throw new Error("leitura falhou");
+      },
+    });
+    const semBuffer = arquivoDeBytes(JPEG, "b.jpg");
+    Object.defineProperty(semBuffer, "slice", {
+      value: () => ({
+        arrayBuffer: async () => {
+          throw new Error("disco falhou");
+        },
+      }),
+    });
+    for (const arquivo of [semSlice, semBuffer]) {
+      const { r, chamadas, subidos } = await gravarComo(arquivo);
+      expect(r[0].status).toBe("erro");
+      expect(r[0].mensagem).toBe(TEXTO_FORMATO_NAO_ACEITO_GRAVACAO);
+      expect(subidos).toEqual([]);
+      expect(chamadas).toEqual([]);
+    }
+  });
+
+  it("sem Blob.arrayBuffer no ambiente, lê pelo FileReader (e a assinatura continua valendo)", async () => {
+    class LeitorFalso {
+      result: ArrayBuffer | null = null;
+      error: unknown = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {}
+      readAsArrayBuffer(parte: { bytes: number[] }) {
+        this.result = new Uint8Array(parte.bytes).buffer;
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("FileReader", LeitorFalso);
+    const comoFileReader = (bytes: number[], nome: string): File => {
+      const f = arquivoDeBytes(bytes, nome);
+      // O recorte não tem `arrayBuffer` (navegador antigo): só o FileReader sabe lê-lo.
+      Object.defineProperty(f, "slice", { value: () => ({ bytes }) });
+      return f;
+    };
+    expect((await gravarComo(comoFileReader(JPEG, "a.jpg"))).r[0].status).toBe("gravada");
+    const heic = await gravarComo(comoFileReader(HEIC, "b.jpg"));
+    expect(heic.r[0].status).toBe("erro");
+    expect(heic.r[0].mensagem).toBe(TEXTO_FORMATO_NAO_ACEITO_GRAVACAO);
+    expect(heic.subidos).toEqual([]);
+  });
+
+  it("no lote: o HEIC disfarçado vira erro, as outras fotos seguem e a ordem é a da entrada", async () => {
+    const { sb, chamadas } = fakeSb();
+    const f = fakeDeps({ comprimir: async (x) => x });
+    const r = await gravarFotosPorCor(
+      sb,
+      [
+        { ...linha("a"), arquivo: arquivoDeBytes(JPEG, "a.jpg") },
+        { ...linha("b"), arquivo: arquivoDeBytes(HEIC, "b.jpg") },
+        { ...linha("c"), arquivo: arquivoDeBytes(PNG, "c.png", "image/png") },
+      ],
+      f.deps,
+      {},
+    );
+    expect(r.map((x) => [x.arquivoId, x.status])).toEqual([
+      ["a", "gravada"],
+      ["b", "erro"],
+      ["c", "gravada"],
+    ]);
+    expect(chamadas).toHaveLength(2);
   });
 });
 

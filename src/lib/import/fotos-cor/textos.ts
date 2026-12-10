@@ -250,13 +250,17 @@ export const TEXTO_FORMATO_NAO_ACEITO_GRAVACAO =
 /** Controlador: o arquivo da linha sumiu do lote (não deveria acontecer; a foto vira erro em vez de derrubar o lote). */
 export const TEXTO_ARQUIVO_AUSENTE = "O arquivo desta foto não está mais no lote.";
 /**
- * Controlador (R21): a RPC falhou SEM código de erro do servidor (rede caída, tempo esgotado, conexão cortada): o servidor
- * pode ter gravado ou não. O objeto enviado NÃO é removido (um arquivo solto é inofensivo; uma foto apontando para um
- * arquivo apagado seria um defeito visível), e a pessoa confere a cor antes de tentar de novo.
+ * Controlador (R21): a RPC falhou SEM código de erro do servidor (rede caída, tempo esgotado, conexão cortada) OU respondeu
+ * 2xx com algo que não é 'gravado' nem 'ja_tinha': em ambos o servidor pode ter gravado ou não. O objeto enviado NÃO é
+ * removido (um arquivo solto é inofensivo; uma foto apontando para um arquivo apagado seria um defeito visível), e a pessoa
+ * confere a cor antes de tentar de novo. A tela também atualiza o cache quando algum resultado traz exatamente este texto.
  */
 export const TEXTO_NAO_CONFIRMOU_GRAVACAO =
   "Não foi possível confirmar se a foto foi gravada. Confira a cor no produto antes de tentar de novo.";
-/** Controlador: o servidor respondeu algo que não é 'gravado' nem 'ja_tinha'. */
+/**
+ * Controlador: o servidor respondeu algo que não é 'gravado' nem 'ja_tinha'. SEM USO desde a onda final: a resposta
+ * inesperada passou a usar `TEXTO_NAO_CONFIRMOU_GRAVACAO` (o servidor pode ter gravado). Mantida para o dono decidir.
+ */
 export const TEXTO_RESPOSTA_INESPERADA = "O servidor respondeu algo inesperado ao gravar a foto.";
 
 /** A mensagem de um erro, de onde ela vier: texto puro, `Error` ou o `{ code, message }` do PostgREST. */

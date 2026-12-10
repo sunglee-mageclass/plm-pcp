@@ -251,6 +251,33 @@ describe("checagem do arquivo (roda antes do casamento)", () => {
       { id: "1", codigo: "nao_imagem" },
     ]);
   });
+
+  it("arquivo de 0 bytes vira nao_imagem (nunca chega a aGravar), mesmo com nome de SKU e mime de imagem", () => {
+    const vazio = arq("1", "OPVL1497PT213.jpg", { bytes: 0 });
+    const p = plano([vazio]);
+    expect(p.aGravar).toEqual([]);
+    expect(p.deFora).toEqual([
+      { arquivoId: "1", nome: "OPVL1497PT213.jpg", motivo: { codigo: "nao_imagem" } },
+    ]);
+    expect(textoMotivo(p.deFora[0].motivo)).toBe("Não é uma imagem.");
+    // Não casa: o produto dele nem entra na leitura do servidor.
+    expect(modelosCasados([vazio], INDICE)).toEqual([]);
+  });
+
+  it("0 bytes vale antes dos outros motivos (um .heic vazio é nao_imagem, não formato) e 1 byte já passa", () => {
+    const p = plano([
+      arq("1", "x.heic", { mime: "image/heic", bytes: 0 }),
+      arq("2", "b.jpg", { mime: "application/pdf", bytes: 0 }),
+      arq("3", "OPVL1497PT213.jpg", { bytes: -1 }),
+    ]);
+    expect(p.aGravar).toEqual([]);
+    expect(motivosDeFora(p)).toEqual([
+      { id: "2", codigo: "nao_imagem" },
+      { id: "3", codigo: "nao_imagem" },
+      { id: "1", codigo: "nao_imagem" },
+    ]);
+    expect(plano([arq("1", "OPVL1497PT213.jpg", { bytes: 1 })]).aGravar).toHaveLength(1);
+  });
 });
 
 describe("tipo de arquivo fecha por padrão (mime esquisito nunca chega a aGravar)", () => {
@@ -317,7 +344,7 @@ describe("tipo de arquivo fecha por padrão (mime esquisito nunca chega a aGrava
     ["image/png com espaços em volta", "  image/png  ", `${SKU}.png`],
     ["image/jpg (grafia comum, não padrão)", "image/jpg", `${SKU}.jpeg`],
     ["extensão desconhecida com mime aceito (.jfif)", "image/jpeg", `${SKU}.jfif`],
-    // Aceito por desenho (ruling): a checagem não lê bytes; quem decodifica é a compressão da gravação.
+    // Aceito por desenho (ruling): a checagem não lê bytes; a barreira é a assinatura (JPEG/PNG/WEBP) conferida em gravar.ts.
     [".pdf com mime forjado image/png passa", "image/png", `${SKU}.pdf`],
     [".exe com mime forjado image/jpeg passa", "image/jpeg", `${SKU}.exe`],
   ])("%s → segue para o casamento", (_rotulo, mime, nome) => {

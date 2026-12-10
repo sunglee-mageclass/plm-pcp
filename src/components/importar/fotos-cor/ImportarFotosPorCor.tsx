@@ -5,13 +5,16 @@
 //
 // Fases (`Fase`): vazio → conferindo → previa → gravando → concluido, mais `bloqueado` (a loja não pode usar o modo) e `erro`
 // (uma leitura do servidor falhou). Enquanto grava, as abas da página ficam desabilitadas, o Recomeçar some do alcance e a
-// saída da página pede confirmação (`useUnsavedGuard`): sair no meio deixaria as fotos que faltam sem gravar.
+// saída da página pede confirmação (`useUnsavedGuard`). O que a saída interrompe de fato: fechar ou recarregar a aba para a
+// gravação e as fotos que faltam ficam sem gravar (as já gravadas ficam); sair para outra tela do sistema NÃO a interrompe
+// (o laço de gravação de `gravar.ts` não tem parada e segue por TODAS as fotos restantes).
 //
 // P-57 ("carregar sem enganar"): leitura que falha NUNCA vira "sem foto" nem "catálogo vazio": vai para `erro`, com
 // o botão de tentar de novo, e os arquivos escolhidos ficam. O catálogo é lido de novo a CADA conferência (nunca se confere com um
 // catálogo velho). Cada leitura carrega uma geração: trocar de loja, recomeçar ou desmontar invalida o que ainda estava em
 // voo, e o resultado atrasado é descartado. A gravação segue a mesma regra para o ESTADO da tela, mas NUNCA é abortada: se
-// a tela sai no meio, as fotos que já estavam em andamento terminam, o cache é atualizado e o aviso final aparece.
+// a tela sai no meio (navegação interna ou troca de loja), o laço de gravação segue por TODAS as fotos restantes, o cache é
+// atualizado e o aviso final aparece; só fechar ou recarregar a aba o interrompe.
 import {
   useCallback,
   useEffect,
@@ -51,6 +54,7 @@ import {
   TEXTO_INTRO,
   TEXTO_LENDO_CATALOGO,
   TEXTO_LIMITE_LOTE,
+  TEXTO_NAO_CONFIRMOU_GRAVACAO,
   TEXTO_RECOMECAR,
   TEXTO_SAIR_GRAVANDO,
   TEXTO_SELECIONAR_FOTOS,
@@ -113,7 +117,10 @@ const DEPS_GRAVACAO: DepsGravacao = {
       .then(() => undefined),
 };
 
-/** Telas que mostram a foto da cor: depois de gravar, o cache delas é invalidado (só se alguma foto foi gravada). */
+/**
+ * Telas que mostram a foto da cor: depois de gravar, o cache delas é invalidado (se alguma foto foi gravada ou ficou sem
+ * confirmação do servidor).
+ */
 const CHAVES_A_INVALIDAR = [
   ["modelo-variante-fotos"],
   ["shooting-cores"],
@@ -328,8 +335,9 @@ export function ImportarFotosPorCor({
   /**
    * Grava as fotos da prévia. O plano é FOTOGRAFADO aqui: o toast, o resultado e o relatório usam o plano que foi
    * confirmado, mesmo que a tela mude depois. A gravação nunca é abortada: o `geracao` só decide se o ESTADO da tela
-   * ainda é desta gravação (loja trocada ou tela fechada no meio = o resultado não é mais mostrado), mas o cache é
-   * atualizado e o aviso final aparece de qualquer jeito.
+   * ainda é desta gravação (loja trocada ou tela fechada no meio = o resultado não é mais mostrado), mas o laço de
+   * gravação segue por TODAS as fotos restantes, o cache é atualizado e o aviso final aparece de qualquer jeito. Só
+   * fechar ou recarregar a aba interrompe a gravação.
    */
   const confirmar = async () => {
     if (
@@ -374,7 +382,13 @@ export function ImportarFotosPorCor({
     const gravadas = resultados.filter((r) => r.status === "gravada").length;
     const jaTinham = resultados.filter((r) => r.status === "ja_tinha").length;
     const erros = resultados.filter((r) => r.status === "erro").length;
-    if (gravadas > 0) {
+    // Atualiza o cache se alguma foto foi gravada OU se alguma ficou sem confirmação (falha ambígua da RPC ou resposta
+    // inesperada: o servidor pode ter gravado, e quem confere a cor tem de ver a foto de verdade). Recusa definitiva e
+    // "já tinha foto" não gravaram nada.
+    const semConfirmacao = resultados.some(
+      (r) => r.status === "erro" && r.mensagem === TEXTO_NAO_CONFIRMOU_GRAVACAO,
+    );
+    if (gravadas > 0 || semConfirmacao) {
       for (const queryKey of CHAVES_A_INVALIDAR) void qc.invalidateQueries({ queryKey });
     }
     const resumo = textoResumoGravacao({

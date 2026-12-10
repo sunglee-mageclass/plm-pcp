@@ -61,18 +61,21 @@ function rotuloDoSubtipo(subtipo: string): string {
 /**
  * Checa o arquivo em si, antes de qualquer casamento. FECHA POR PADRÃO: só passa o que é claramente JPG, PNG ou
  * WEBP. A precedência é a ordem das regras:
- *  - `nao_imagem`: com mime informado, não é `image/<subtipo>` (sem `image/`, ou com o subtipo vazio: `image/`,
- *    `image/;q=1`); sem mime, a extensão não é de imagem. Só os parâmetros `;…` do mime são descartados;
+ *  - `nao_imagem`: arquivo vazio (0 bytes: não há o que gravar, qualquer que seja o nome e o mime); com mime informado,
+ *    não é `image/<subtipo>` (sem `image/`, ou com o subtipo vazio: `image/`, `image/;q=1`); sem mime, a extensão não
+ *    é de imagem. Só os parâmetros `;…` do mime são descartados;
  *  - `formato_nao_suportado`: a extensão é de imagem, mas fora da lista (HEIC, GIF…), OU o subtipo COMPLETO do mime não
  *    está na lista (`svg+xml`, `png+zip`, `heic`, `pjpeg`: um sufixo `+…` nunca é cortado para "parecer" aceito).
  *    Nome sem extensão ou com extensão desconhecida passa se o mime for de um formato aceito;
  *  - `grande_demais`: acima de `maxBytes` (exatamente 20 MB passa). O `mb` do aviso arredonda PARA CIMA, para nunca
  *    ler "Arquivo de 20 MB — o limite é 20 MB".
  * Aceito de propósito (ruling): um `.exe` ou `.pdf` com mime `image/png|jpeg|webp` forjado passa por aqui. O navegador
- * deriva o mime da extensão, então isso só acontece com arquivo forjado, e a compressão da gravação recusa o que
- * não decodifica; esta checagem não lê os bytes.
+ * deriva o mime da extensão, então isso só acontece com arquivo forjado. Esta checagem não lê os bytes: a barreira
+ * contra o arquivo que não é imagem de verdade (HEIC renomeado para .jpg, JPEG corrompido, forjado) é a checagem da
+ * ASSINATURA do arquivo (JPEG, PNG ou WEBP) em `gravar.ts`, que roda antes do upload.
  */
 function checarArquivo(a: ArquivoEntrada): Motivo | null {
+  if (a.bytes <= 0) return { codigo: "nao_imagem" };
   const ext = extensaoDoNome(a.nome);
   const mime = (a.mime ?? "").trim().toLowerCase();
   const extEhImagem = EXTENSOES_IMAGEM.includes(ext);

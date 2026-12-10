@@ -205,7 +205,8 @@ describe.skipIf(!(hasDb && ehBancoLocal()))(
           comparadosPorLoja[loja.nome] = r.comparados;
           if (loja.nome === "Ave Rara") {
             expect(r.catalogo.bloqueio).toBeNull();
-            // sanidade: ~1.389 itens no catálogo da cópia (o Exportar lista ~1.315; a diferença são as ~143 cores sem grade)
+            // sanidade: ~1.389 itens no catálogo da cópia (medido): ~1.246 batem com as linhas do Exportar e os ~143 só-do-catálogo
+            // são as cores sem grade, que o Exportar não lista (1.389 = 1.246 + 143)
             expect(r.catalogo.itens.length).toBeGreaterThanOrEqual(1200);
             // a checagem das cores sem grade não pode ter ficado vazia: existem itens que só o catálogo tem
             expect(r.soNoCatalogo).toBeGreaterThan(0);

@@ -23,6 +23,8 @@
 -- seguranca). Idempotente (CREATE OR REPLACE). Mensagens de RAISE so ASCII (P0001 vira 400; a tela traduz pelo prefixo).
 -- Aplicar FORA de transacao: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i em BEGIN...ROLLBACK.
 -- Volta: supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql (so apaga as 2 funcoes; nao ha dado a guardar).
+-- LIFO: rodar ANTES do 20261206100000_down (o _down antigo derruba a tabela modelo_variante_fotos e a _modelo_variante_foto_salvar_core;
+-- com ele aplicado primeiro, as 2 funcoes novas ficariam no banco falhando com 42P01).
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '3s';

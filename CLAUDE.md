@@ -328,14 +328,14 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   `datlocprovider` do banco (o anti-drift do nome foi provado contra o ICU; em libc NBSP/sigma podem diferir — só exibição). **Volta LIFO:**
   SITE → `20261218110000_down` (tecido; ANTES do `20261210110000_down`, sem guarda criaria overload ambíguo) → `20261218100000_down`, ambos ANTES dos
   `_down` das keywords `20261217*`; nenhum dado gravado volta sozinho.
-- **Importar Dados — Fotos por cor (dez/2026; aba própria de `/cadastro/importar`, sem planilha; plano `docs/superpowers/plans/2026-12-09-importar-fotos-por-cor.md`, migrations
+- **Importar Dados — Fotos por cor (dez/2026; aba própria de `/cadastro/importar`, sem planilha; plano `docs/superpowers/plans/2026-12-09-importar-fotos-por-cor.md`, migration
   `20261227100000_modelo_variante_foto_preencher.sql` + `supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql`):** modo PRÓPRIO em `src/lib/import/fotos-cor/` + `src/components/importar/fotos-cor/` — **NÃO usa registry, engine nem foto-match** do modo planilha; só aparece p/ quem
   edita `importar` + Criação + Planejamento OU Desenvolvimento (`podeImportarFotosCor`). Catálogo montado NO NAVEGADOR (`catalogo.ts` = `sku-montar.ts` sem `tamanho` + leitura da loja; SKU calculado AO VIVO, nunca o gravado no card), preso ao Exportar
   nível "Até cor" pelo anti-drift `tests/integration/fotos-cor-catalogo-antidrift.test.ts`. **Casamento B'** (`casar.ts`): o nome (sem extensão) COMEÇA pelo SKU até a cor e o resto é fim, separador ou
   tamanho da loja; cauda colada que não é tamanho = "sem SKU"; SKU repetido em 2+ produtos e produto reprovado não recebem. **Grava** foto a foto (`gravar.ts`): `comprimirImagem` + `uploadFile` + RPC
-  `modelo_variante_foto_preencher` (SÓ cor vazia → `gravado|ja_tinha`, nunca sobrescreve; a ida confere o md5 `92ac7a0c` do `_modelo_variante_foto_salvar_core`); falha de rede (sem `code`) NÃO apaga o arquivo
-  enviado (R21). Testes: `tests/unit/fotos-cor-*`, `tests/fixtures/fotos-cor-casos.ts`, `tests/integration/modelo-variante-foto-preencher.test.ts`. **Deploy SEPARADO, banco ANTES do site** (2 funções novas, sem
-  trava de tabela; site novo + banco velho = o Confirmar falha por função inexistente); volta SITE → o `_down` (só apaga as 2 funções). ⚠️ **Portão:** a branch já contém o Exportar — conferir `git merge-base --is-ancestor 01286db5 HEAD`
+  `modelo_variante_foto_preencher` (SÓ cor vazia → `gravado|ja_tinha`, nunca sobrescreve; a ida confere o md5 `92ac7a0c` do `_modelo_variante_foto_salvar_core`); falha de rede (sem `code`) e resposta 2xx inesperada NÃO apagam o arquivo
+  enviado (R21); arquivo que a compressão devolve como veio só sobe com assinatura JPEG/PNG/WEBP (HEIC renomeado não sobe); 0 bytes = "Não é uma imagem". Testes: `tests/unit/fotos-cor-*`, `tests/fixtures/fotos-cor-casos.ts`, `tests/integration/modelo-variante-foto-preencher.test.ts`. **Deploy SEPARADO, banco ANTES do site** (2 funções novas, sem
+  trava de tabela; site novo + banco velho = o Confirmar falha por função inexistente); volta SITE → o `_down` (só apaga as 2 funções; LIFO: ANTES do `20261206100000_down`, que derruba a tabela). ⚠️ **Portão:** a branch já contém o Exportar — conferir `git merge-base --is-ancestor 01286db5 HEAD`
   e que a versão ativa no Cloudflare é o 56º (`b54b1962…`), senão publicar desfaz o Exportar.
 - **criacao**: **plan-tecido** (Plan. Tecido — planejamento de TECIDO por coleção, acima de Plan. Produto;
   ver [[project_plan_tecido]] e docs/mapeamento §2C. NÃO mesclado — branch `feature/plan-tecido-a1`;

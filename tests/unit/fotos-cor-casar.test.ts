@@ -8,7 +8,14 @@ import {
   type ResultadoCasamento,
 } from "@/lib/import/fotos-cor/casar";
 import type { ItemCatalogo } from "@/lib/import/fotos-cor/tipos";
-import { CASOS, CATALOGO, CATALOGO_SEM_I1, I4A, I4B, TAMANHOS_AVE } from "../fixtures/fotos-cor-casos";
+import {
+  CASOS,
+  CATALOGO,
+  CATALOGO_SEM_I1,
+  I4A,
+  I4B,
+  TAMANHOS_AVE,
+} from "../fixtures/fotos-cor-casos";
 
 // Matcher puro do Importar fotos por cor (regra B'): o nome do arquivo casa com o SKU até a cor
 // quando depois do SKU vem o fim do nome, um separador ou um tamanho da loja.
@@ -138,7 +145,13 @@ describe("ramos que a fixture de 25 casos não alcança", () => {
   });
 
   it("os tamanhos da loja são as chaves e os valores do mapa (sem vazio e sem repetição)", () => {
-    const indice = indexarCatalogo(CATALOGO, { G: "G", PPP: "3P", Extra: "", " pp ": "pp", PP: "PP" });
+    const indice = indexarCatalogo(CATALOGO, {
+      G: "G",
+      PPP: "3P",
+      Extra: "",
+      " pp ": "pp",
+      PP: "PP",
+    });
     expect([...indice.tamanhos].sort()).toEqual(["3P", "EXTRA", "G", "PP", "PPP"]);
   });
 
@@ -182,7 +195,8 @@ describe("ativos e reprovados na MESMA passada (R7, R8, R9)", () => {
     const indice = indexarCatalogo([ativo, reprovado], TAMANHOS_AVE);
     const r = casarNomeArquivo("REFAZ40.jpg", indice);
     expect(r.tipo).toBe("ambiguo");
-    if (r.tipo === "ambiguo") expect(r.candidatos.map((i) => i.modeloId)).toEqual(["reprovado", "ativo"]);
+    if (r.tipo === "ambiguo")
+      expect(r.candidatos.map((i) => i.modeloId)).toEqual(["reprovado", "ativo"]);
     expect(resumo(casarNomeArquivo("REFAZ.jpg", indice))).toBe("casou:REFAZ");
     expect(resumo(casarNomeArquivo("REFAZP.jpg", indice))).toBe("casou:REFAZ");
   });
@@ -207,7 +221,8 @@ describe("ativos e reprovados na MESMA passada (R7, R8, R9)", () => {
     const reprovado = item("REF7AZ", { modeloId: "reprovado", reprovado: true });
     const r = casarNomeArquivo("REF7AZ.jpg", indexarCatalogo([reprovado, a, b], TAMANHOS_AVE));
     expect(r.tipo).toBe("sku_repetido");
-    if (r.tipo === "sku_repetido") expect(r.itens.map((i) => i.modeloId).sort()).toEqual(["ativo-a", "ativo-b"]);
+    if (r.tipo === "sku_repetido")
+      expect(r.itens.map((i) => i.modeloId).sort()).toEqual(["ativo-a", "ativo-b"]);
   });
 
   it("(e) o caso do plano, sem separador: ativo ...AZ + reprovado ...AZ042 e arquivo ...AZ042 continua reprovado", () => {
@@ -221,6 +236,29 @@ describe("ativos e reprovados na MESMA passada (R7, R8, R9)", () => {
       if (r.tipo === "reprovado") expect(r.item).toBe(reprovado);
     }
     expect(resumo(casarNomeArquivo("OPVL2001AZM.jpg", indice))).toBe("casou:OPVL2001AZ");
+  });
+
+  it("(f) simétrico do (a), com separador: reprovado REF-AZ + ativo REF-AZ-042 e arquivo REF-AZ-042 é ambiguo (comportamento seguro)", () => {
+    const reprovado = item("REF-AZ", { versao: 1, modeloId: "v1", reprovado: true });
+    const ativo = item("REF-AZ-042", { versao: 2, modeloId: "v2" });
+    // A ordem de entrada não decide nada: nem reprovado antes do ativo, nem o contrário.
+    for (const itens of [
+      [reprovado, ativo],
+      [ativo, reprovado],
+    ]) {
+      const indice = indexarCatalogo(itens, TAMANHOS_AVE);
+      for (const nome of ["REF-AZ-042.jpg", "REF-AZ-042-P.jpg"]) {
+        // O ativo explica o nome inteiro, mas o reprovado REF-AZ também é prefixo dele (o resto "-042" vem depois de um
+        // separador): o sistema não escolhe sozinho, e a foto não vai para o ativo nem some em silêncio.
+        const r = casarNomeArquivo(nome, indice);
+        expect(r.tipo).toBe("ambiguo");
+        // Todos os itens, do SKU mais comprido para o mais curto.
+        if (r.tipo === "ambiguo") expect(r.candidatos).toEqual([ativo, reprovado]);
+      }
+      // O que só um dos dois explica segue com ele.
+      expect(resumo(casarNomeArquivo("REF-AZ.jpg", indice))).toBe("reprovado");
+      expect(resumo(casarNomeArquivo("REF-AZ-P.jpg", indice))).toBe("reprovado");
+    }
   });
 });
 
@@ -251,9 +289,19 @@ describe("tirarExtensaoImagem", () => {
   });
 
   it("cobre as extensões do plano (HEIC também: ele é recusado depois do casamento)", () => {
-    expect([...EXTENSOES_IMAGEM].sort()).toEqual(
-      ["avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "tif", "tiff", "webp"],
-    );
+    expect([...EXTENSOES_IMAGEM].sort()).toEqual([
+      "avif",
+      "bmp",
+      "gif",
+      "heic",
+      "heif",
+      "jpeg",
+      "jpg",
+      "png",
+      "tif",
+      "tiff",
+      "webp",
+    ]);
     for (const ext of EXTENSOES_IMAGEM) expect(tirarExtensaoImagem(`foto.${ext}`)).toBe("foto");
   });
 });

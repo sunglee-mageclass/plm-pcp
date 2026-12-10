@@ -750,6 +750,7 @@ describe("ImportarFotosPorCor — gravação (Confirmar → gravando → conclu�
         message: "mvf_variante_invalida: variante inexistente ou que nao pertence a este produto",
       },
     });
+    const espiao = vi.spyOn(qc, "invalidateQueries");
     await montar();
     await escolher(gravaUmaFoto());
     await act(async () => botao("Confirmar")!.click());
@@ -759,6 +760,76 @@ describe("ImportarFotosPorCor — gravação (Confirmar → gravando → conclu�
     expect(host!.querySelector('[data-resultado="0"]')!.textContent).toContain(
       "A cor não pertence mais a este produto.",
     );
+    // recusa DEFINITIVA do servidor: nada foi gravado, então não há cache a atualizar
+    expect(espiao).not.toHaveBeenCalled();
+  });
+
+  // Falha AMBÍGUA (o servidor pode ter gravado e a resposta se perdeu) e resposta 2xx inesperada: o resultado diz "não foi
+  // possível confirmar", o objeto fica no storage e a cor PODE ter foto: a tela atualiza o cache das 4 chaves igual a quando
+  // há foto gravada, para quem confere a cor ver a foto de verdade (M4).
+  it.each([
+    ["falha de rede sem code", { data: null, error: { message: "Failed to fetch", code: "" } }],
+    ["resposta 2xx sem dado nem erro", { data: null, error: null }],
+    ["resposta 2xx desconhecida", { data: "talvez", error: null }],
+  ])(
+    "%s: erro 'não foi possível confirmar', toast de aviso e as 4 chaves de cache invalidadas",
+    async (_nome, resposta) => {
+      h.rpc.mockResolvedValue(resposta);
+      const espiao = vi.spyOn(qc, "invalidateQueries");
+      await montar();
+      await escolher(gravaUmaFoto());
+      await act(async () => botao("Confirmar")!.click());
+      await assentar();
+      expect(fase()).toBe("concluido");
+      expect(host!.querySelector('[data-resultado="0"]')!.getAttribute("data-status")).toBe("erro");
+      expect(host!.querySelector('[data-resultado="0"]')!.textContent).toContain(
+        "Não foi possível confirmar se a foto foi gravada.",
+      );
+      expect(toastAviso).toHaveBeenCalledWith("0 gravadas, 0 já tinham foto, 1 com erro, 2 fora");
+      expect(h.remover).not.toHaveBeenCalled(); // o objeto fica no storage
+      expect(chavesInvalidadas(espiao)).toEqual([
+        ["modelo-variante-fotos"],
+        ["shooting-cores"],
+        ["armario-variantes-disponiveis"],
+        ["armario-itens"],
+      ]);
+    },
+  );
+
+  it("recusa definitiva + 'já tinha foto' no mesmo lote: nenhuma foto nova e nenhuma dúvida, o cache NÃO é invalidado", async () => {
+    h.rpc.mockResolvedValueOnce({ data: "ja_tinha", error: null }).mockResolvedValueOnce({
+      data: null,
+      error: { code: "P0001", message: "mvf_modelo_invalido: x" },
+    });
+    catalogoMock.mockResolvedValue(dadosDuasCores());
+    estadoMock.mockResolvedValue(new Map([["m1", [varianteAzul(), variantePreto()]]]));
+    const espiao = vi.spyOn(qc, "invalidateQueries");
+    await montar();
+    await escolher(loteDuasFotos());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(fase()).toBe("concluido");
+    expect(toastAviso).toHaveBeenCalledWith("0 gravadas, 1 já tinha foto, 1 com erro, 1 fora");
+    expect(espiao).not.toHaveBeenCalled();
+  });
+
+  it("uma falha ambígua e uma recusa definitiva no mesmo lote: basta a ambígua para invalidar as 4 chaves (uma vez cada)", async () => {
+    h.rpc
+      .mockResolvedValueOnce({ data: null, error: { message: "timeout", code: "" } })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "P0001", message: "mvf_modelo_invalido: x" },
+      });
+    catalogoMock.mockResolvedValue(dadosDuasCores());
+    estadoMock.mockResolvedValue(new Map([["m1", [varianteAzul(), variantePreto()]]]));
+    const espiao = vi.spyOn(qc, "invalidateQueries");
+    await montar();
+    await escolher(loteDuasFotos());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(fase()).toBe("concluido");
+    expect(toastAviso).toHaveBeenCalledWith("0 gravadas, 0 já tinham foto, 2 com erro, 1 fora");
+    expect(espiao).toHaveBeenCalledTimes(4);
   });
 
   it("uma foto com erro não impede as outras: gravada + erro no mesmo lote, só a gravada invalida o cache", async () => {

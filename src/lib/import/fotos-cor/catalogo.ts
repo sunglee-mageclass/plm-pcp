@@ -65,7 +65,7 @@ export type Catalogo = {
   bloqueio: null | "sem_formato" | "formato_sem_ref" | "formato_sem_cor" | "formato_invalido";
   /**
    * O tamanho existe no formato e NÃO é a última parte (no meio ou no início). Nesse caso o SKU "até a cor" não é um
-   * prefixo do SKU completo, e a loja precisa nomear as fotos pelo SKU do nível Cor do Exportar (aviso na prévia).
+   * prefixo do SKU completo, e a loja precisa nomear as fotos pelo SKU do nível “Até cor” do Exportar (aviso na prévia).
    */
   tamanhoNoMeio: boolean;
   itens: ItemCatalogo[];

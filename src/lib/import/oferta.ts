@@ -82,7 +82,7 @@ export function descritoresDaLoja(descs: readonly EntityImportDescriptor[], modu
 }
 
 // ── Fotos por cor ────────────────────────────────────────────────────────────────────────────────────────────────────────
-// A aba "Fotos por cor" do Importar Dados grava pelo `modelo_variante_foto_salvar`, que exige no servidor a Criação ligada e
+// A aba "Fotos por cor" do Importar Dados grava pelo `modelo_variante_foto_preencher`, que exige no servidor a Criação ligada e
 // editar o Planejamento OU o Desenvolvimento (`_seg_exige_pagina`). A tela pede também editar a página Importar. Quem não
 // passa em todas não vê a aba (nunca é levado até o erro do servidor).
 export function podeImportarFotosCor(o: {
