@@ -7,7 +7,9 @@
 -- Sai com 'SMOKE metadados OK|FALHOU' e 'SMOKE chamada_sem_login OK|FALHOU' (e 'SMOKE sem_escrita OK|FALHOU'). FALHOU (ou erro SQL) = NÃO publique o site: rode ./volta-fotos.sh.
 \set ON_ERROR_STOP on
 \pset pager off
-BEGIN TRANSACTION READ ONLY;
+-- REPEATABLE READ: as duas contagens de modelo_variante_fotos (antes/depois da chamada) enxergam o MESMO retrato do banco. Em READ COMMITTED uma foto gravada
+-- por outra pessoa entre as duas leituras daria um "sem_escrita FALHOU" falso.
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '30s';
 
 -- (1) metadados

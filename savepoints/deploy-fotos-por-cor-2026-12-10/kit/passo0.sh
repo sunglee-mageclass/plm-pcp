@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DEPLOY DAS FOTOS POR COR (10/dez) — PASSO 0 (SÓ LEITURA). Pode rodar HOJE, antes da janela. Quem roda: o DONO.
 # 1) confere pelo GIT: branch, árvore limpa, o código do 56º (Exportar) contido, código do site = o SITE_REF do pins.txt (senão PARA aqui, antes de qualquer banco),
-#    a lista EXPECT = o que o HEAD tem além do 56º em src/ e supabase/, e as migrations do diff = EXATAMENTE a desta entrega (+ o inverso);
+#    a lista EXPECT = o que o HEAD tem além do 56º nos arquivos do site (src/, supabase/, package*.json, configs de build, public/...), e as migrations do diff = EXATAMENTE a desta entrega (+ o inverso);
 # 2) roda passo0-fotos.sql (transação READ ONLY) e dá o VEREDITO. Qualquer INESPERADO = PARE e avise (exit 1, nada foi aplicado).
 #    Saída: linhas "RESULTADO <chave> <valor>" e, no fim, "VEREDITO ok ..." ou "VEREDITO PARE <motivo>".
 #

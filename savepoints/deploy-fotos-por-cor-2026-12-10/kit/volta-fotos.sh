@@ -14,7 +14,7 @@ db_init
 echo "ATENCAO: o SITE deve ter voltado ANTES (painel Cloudflare > Workers > sistrama > Deployments > Version ID do 56º: $VERSAO_56)."
 echo "         Site novo + banco antigo = a aba 'Fotos por cor' falha em toda foto (PGRST202 = função inexistente: recusa definitiva, nada é sobrescrito)."
 
-SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { printf '%s\n' "$SAIDA" | tail -n 40; die "o Passo 0 (--volta) não conseguiu ler o banco (veja acima): não desfaço no escuro. Avise."; }
+SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "o Passo 0 (--volta) não conseguiu ler o banco (veja acima): não desfaço no escuro. Avise."; }
 grep -E '^(banco alvo|MODO|AVISO|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 EN="$(resultado "$SAIDA" funcoes_novas)"; EA="$(resultado "$SAIDA" antigas)"
 
@@ -27,8 +27,22 @@ fi
 [ "$EN" = "DEPOIS" ] || echo "AVISO: as 2 funções novas estão em estado fora do esperado (só uma delas, ou md5 diferente do pins.txt): o inverso apaga as que existirem (DROP IF EXISTS). Confira a tabela da seção D acima."
 [ "$EA" = "OK" ] || echo "AVISO: as 3 funções antigas NÃO estão com o md5 esperado (linhas acima): esta volta NÃO mexe nelas."
 
+# O --volta não passa pelo preflight do git (a árvore pode ter andado): por isso o inverso, que está prestes a rodar no banco de PRODUÇÃO, é conferido aqui
+# contra o md5 aprovado no pins.txt (FILE). Se não bater, NÃO aplico SQL que ninguém revisou: a volta manual é só os 2 DROPs abaixo (wrapper primeiro, depois o core).
+REL_DOWN="supabase/rollback/${M}_down.sql"
+if ! ( confere_file_pin "$REL_DOWN" ) ; then
+  echo "VOLTA MANUAL (cole como está; só apaga as 2 funções novas, nada mais):" >&2
+  echo "  psql \"\$(cat /tmp/dburl.txt)\" -X -v ON_ERROR_STOP=1 -c 'DROP FUNCTION IF EXISTS public.modelo_variante_foto_preencher(uuid, uuid, uuid, text)' -c 'DROP FUNCTION IF EXISTS public._modelo_variante_foto_preencher_core(uuid, uuid, uuid, text)'" >&2
+  die "o inverso $REL_DOWN difere do aprovado em pins.txt (acima): NÃO o aplico. Use a volta manual acima ou peça o repin ao controlador."
+fi
+echo
+echo "O que o inverso vai rodar no banco (confira os 2 DROP; é só isto):"
+echo "-----------------------------------------------------------------"
+cat "$ROLL/${M}_down.sql"
+echo "-----------------------------------------------------------------"
 ok=""; read -r -p "Site já voltado? Digite SIM para desfazer o banco (apagar as 2 funções novas; nenhuma foto é apagada): " ok || ok=""
 [ "$ok" = "SIM" ] || { echo "cancelado"; exit 1; }
+confere_file_pin "$REL_DOWN"   # de novo, depois da espera do SIM (o arquivo pode ter mudado enquanto você lia)
 
 mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
 LOG="$BKP_RAIZ/volta-$(date +%Y%m%d-%H%M%S).log"
@@ -36,7 +50,7 @@ aplica_sql "$ROLL/${M}_down.sql" "${M}_down" "$LOG"
 
 echo
 echo "== estado depois da volta (as 2 funções novas têm de estar ausentes e as 3 antigas intactas) =="
-SAIDA2="$("$KIT/passo0.sh" --volta 2>&1)" || { printf '%s\n' "$SAIDA2" | tail -n 40; die "o Passo 0 pós-volta não conseguiu ler o banco. Avise."; }
+SAIDA2="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$SAIDA2"; die "o Passo 0 pós-volta não conseguiu ler o banco. Avise."; }
 grep -E '^(RESULTADO|VEREDITO)' <<<"$SAIDA2" || true
 [ "$(resultado "$SAIDA2" funcoes_novas)" = "ANTES" ] || die "as 2 funções novas NÃO ficaram ausentes (veja a seção D do Passo 0). Avise."
 [ "$(resultado "$SAIDA2" antigas)" = "OK" ] || die "as 3 funções antigas de foto por cor NÃO estão com o md5 esperado depois da volta (a volta não mexe nelas: pode ter sido assim antes). Avise com a saída acima."

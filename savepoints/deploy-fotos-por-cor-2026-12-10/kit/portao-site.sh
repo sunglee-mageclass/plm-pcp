@@ -12,7 +12,7 @@ db_init
 cd "$ROOT"
 
 echo "== 1/5 banco conferido antes (Passo 0) =="
-SAIDA="$("$KIT/passo0.sh" 2>&1)" || { printf '%s\n' "$SAIDA" | tail -n 40; die "o Passo 0 não está limpo: não publique o site"; }
+SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "o Passo 0 não está limpo: não publique o site"; }
 grep -E '^(RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 [ "$(resultado "$SAIDA" funcoes_novas)" = "DEPOIS" ] || die "o banco ainda NÃO tem as 2 funções novas (funcoes_novas = $(resultado "$SAIDA" funcoes_novas)): rode ./ida-fotos.sh ANTES do site"
 [ "$(resultado "$SAIDA" acl_novas)" = "OK" ] || die "a ACL das 2 funções novas não está OK: não publique o site"
@@ -31,13 +31,21 @@ if [ ! -f .env ]; then
   die ".env ausente neste worktree: copie do principal ANTES do build (incidente do 46º): cp \"$PRINCIPAL/.env\" \"$ROOT/.env\""
 fi
 grep -q "ruinwcuabilumcspeyjk" .env || die ".env não aponta para o Supabase de produção (ruinwcuabilumcspeyjk)"
-echo "HEAD: $(git rev-parse --short HEAD) (código revisado: $REF) | .env com o host de produção | o 56º ($BASE56) contido | lista EXPECT = diff (src/ e supabase/) | só a migration desta entrega"
+# O .env tem a chave de serviço do Supabase e a URL do banco com a SENHA: avisa (sem bloquear) se a permissão não é 600/400. Vale também para o .env do checkout principal.
+avisa_perm_segredo "$ROOT/.env"
+PRINCIPAL_ENV="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git rev-parse --git-common-dir)")/.env"
+[ "$PRINCIPAL_ENV" = "$ROOT/.env" ] || avisa_perm_segredo "$PRINCIPAL_ENV"
+# Outros arquivos .env* que o vite carregaria por cima do .env no build de produção, e variáveis do shell que vencem o .env, poderiam apontar o bundle para outro banco.
+confere_env_extras "$ROOT"
+confere_env_do_shell
+echo "HEAD: $(git rev-parse --short HEAD) (código revisado: $REF) | .env com o host de produção | o 56º ($BASE56) contido | lista EXPECT = diff (arquivos do site) | só a migration desta entrega"
 # A prévia 5190 (vite dev) e o build mexem no mesmo src/routeTree.gen.ts: feche a prévia antes (este script NÃO a derruba).
 if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:5190 -sTCP:LISTEN >/dev/null 2>&1; then
   echo "AVISO: há algo ouvindo na porta 5190 (a prévia). O build abaixo regera src/routeTree.gen.ts, que a prévia também observa: se você não precisa mais dela, feche-a antes (este script não a derruba)."
 fi
 
 echo; echo "== 3/5 build limpo =="
+avisa_node_modules
 # CLOUDFLARE_ENV exportada no shell faria o build gerar a config do staging (sistrama-staging) e o wrangler deploy publicaria no lugar errado (package.json: deploy:staging).
 [ -z "${CLOUDFLARE_ENV:-}" ] || die "CLOUDFLARE_ENV=$CLOUDFLARE_ENV está exportada neste shell: o build iria para outro ambiente — abra um terminal novo (ou rode 'unset CLOUDFLARE_ENV') e refaça"
 rm -rf dist
@@ -55,6 +63,8 @@ WNAME="$(node -p "require('./dist/server/wrangler.json').name" 2>/dev/null || tr
 echo "build aponta para o Worker de produção (sistrama)."
 grep -rqs "ruinwcuabilumcspeyjk" dist/client || die "o bundle do cliente NÃO leva o host do Supabase de produção (incidente do 46º): confira o .env e refaça o build"
 echo "bundle do cliente leva o host do Supabase de produção."
+confere_dist_sem_local dist/client
+echo "bundle do cliente não cita o banco local (127.0.0.1 / localhost:54xxx)."
 
 echo; echo "== 4/5 tamanho do Worker =="
 KIB=$(( $(cd dist/server && find . \( -name '*.js' -o -name '*.mjs' \) -print0 | sort -z | xargs -0 cat | gzip -c | wc -c) / 1024 ))

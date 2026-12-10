@@ -4,7 +4,7 @@
 #   SITE_REF = o ÚLTIMO commit que tocou SITE_PATHS (src, supabase, configs de build...). NÃO é o HEAD do kit: o commit do kit só mexe em savepoints/,
 #              então o SITE_REF segue valendo depois de commitar o kit;
 #   FILE     = md5 da migration e do inverso;
-#   EXPECT   = a lista exata dos arquivos de src/ e supabase/ que o HEAD tem além do 56º (BASE56);
+#   EXPECT   = a lista exata dos arquivos do SITE (SITE_PATHS: src/, supabase/, package*.json, configs de build, public/...) que o HEAD tem além do 56º (BASE56);
 #   FN       = md5 do prosrc das 2 funções novas, lido do TEXTO da migration (igual ao que o Postgres guarda: provado contra o banco de teste).
 # Sem repin, o Passo 0, a ida e o portão PARAM de propósito (o dono pode pedir ajuste de texto antes do deploy: o controlador faz, roda ./repin.sh e avisa).
 set -euo pipefail
@@ -26,19 +26,19 @@ WRAP="$(md5_prosrc_da_migration "$MIG/$M.sql" modelo_variante_foto_preencher)" |
 
 NOVO="$(mktemp "${TMPDIR:-/tmp}/pins.XXXXXX")"
 {
-  echo "# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código do site revisado + md5 dos 2 SQL + lista EXPECT + md5 do prosrc das 2 funções novas."
+  echo "# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código do site revisado + md5 dos 2 SQL + lista EXPECT (arquivos do site além do 56º) + md5 do prosrc das 2 funções novas."
   echo "SITE_REF $REF"
   for f in "supabase/migrations/$M.sql" "supabase/rollback/${M}_down.sql"; do
     echo "FILE $f $(md5f "$ROOT/$f")"
   done
-  diff_src_supabase | while IFS= read -r f; do echo "EXPECT $f"; done
+  diff_site_do_56 | while IFS= read -r f; do echo "EXPECT $f"; done
   echo "FN public._modelo_variante_foto_preencher_core(uuid,uuid,uuid,text) $CORE"
   echo "FN public.modelo_variante_foto_preencher(uuid,uuid,uuid,text) $WRAP"
 } > "$NOVO"
 
 echo "SITE_REF = $REF  (último commit que tocou os caminhos do site: $(git -C "$ROOT" log -1 --format='%h %s' "$FULL" | cut -c1-110))"
 echo "HEAD     = $(git -C "$ROOT" rev-parse --short=8 HEAD)  (o commit do kit pode estar à frente do SITE_REF: só savepoints/ muda)"
-echo "EXPECT   = $(grep -c '^EXPECT ' "$NOVO") arquivos de src/ e supabase/ além do 56º"
+echo "EXPECT   = $(grep -c '^EXPECT ' "$NOVO") arquivos do site além do 56º"
 echo "FN       = core $CORE | wrapper $WRAP  (md5 do prosrc)"
 echo
 if [ -f "$PINS_TXT" ] && cmp -s "$NOVO" "$PINS_TXT"; then

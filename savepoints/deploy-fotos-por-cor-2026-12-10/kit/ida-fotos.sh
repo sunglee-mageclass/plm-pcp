@@ -13,7 +13,7 @@ umask 077
 db_init
 
 echo "== estado ANTES da ida (Passo 0, só leitura) =="
-SAIDA="$("$KIT/passo0.sh" 2>&1)" || { printf '%s\n' "$SAIDA" | tail -n 40; echo; die "o Passo 0 não está limpo (veja acima). Nada foi aplicado."; }
+SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; echo; die "o Passo 0 não está limpo (veja acima). Nada foi aplicado."; }
 grep -E '^(OK git|     md5|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 EN="$(resultado "$SAIDA" funcoes_novas)"
 case "$EN" in ANTES|DEPOIS) ;; *) die "funcoes_novas=$EN fora do esperado (nada foi aplicado)" ;; esac
@@ -36,12 +36,15 @@ else
   echo "VAI APLICAR:  $M  (2 funções novas; nenhum dado muda)"
   ok=""; read -r -p "Estado conferido (nenhum INESPERADO)? Digite SIM para aplicar: " ok || ok=""
   [ "$ok" = "SIM" ] || { echo "cancelado, nada foi aplicado"; exit 1; }
+  # Confere DE NOVO, logo antes do psql e DEPOIS da espera do SIM, que a migration (e o inverso) ainda são os aprovados no pins.txt: o arquivo pode ter
+  # mudado enquanto você lia a tela. Nada que ninguém revisou é aplicado.
+  pins_ok
   aplica_sql "$MIG/$M.sql" "$M" "$LOG"
 fi
 
 echo
 echo "== estado DEPOIS da ida (Passo 0 de novo; as 2 funções têm de estar DEPOIS, com a ACL certa) =="
-SAIDA2="$("$KIT/passo0.sh" 2>&1)" || { printf '%s\n' "$SAIDA2" | tail -n 40; die "o Passo 0 pós-ida não está limpo. NÃO publique o site; avise (a volta é ./volta-fotos.sh)."; }
+SAIDA2="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA2"; die "o Passo 0 pós-ida não está limpo. NÃO publique o site; avise (a volta é ./volta-fotos.sh)."; }
 grep -E '^(RESULTADO|VEREDITO)' <<<"$SAIDA2" || true
 [ "$(resultado "$SAIDA2" funcoes_novas)" = "DEPOIS" ] || die "as 2 funções não ficaram DEPOIS (md5 do prosrc esperado: pins.txt). NÃO publique o site."
 [ "$(resultado "$SAIDA2" acl_novas)" = "OK" ] || die "a ACL das 2 funções novas não é a esperada (_core sem EXECUTE para PUBLIC/anon/authenticated; wrapper com authenticated e service_role, sem anon/PUBLIC). NÃO publique o site."

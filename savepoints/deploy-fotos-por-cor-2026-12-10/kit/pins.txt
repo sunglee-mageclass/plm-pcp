@@ -1,4 +1,4 @@
-# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código do site revisado + md5 dos 2 SQL + lista EXPECT + md5 do prosrc das 2 funções novas.
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código do site revisado + md5 dos 2 SQL + lista EXPECT (arquivos do site além do 56º) + md5 do prosrc das 2 funções novas.
 SITE_REF e391c8cf
 FILE supabase/migrations/20261227100000_modelo_variante_foto_preencher.sql 3fe2b6dc13ddb7957530945aff8f1070
 FILE supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql 996d73958c97f5ee4c9b6b41fee48985
