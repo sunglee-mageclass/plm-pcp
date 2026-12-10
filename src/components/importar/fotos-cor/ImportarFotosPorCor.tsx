@@ -3,6 +3,10 @@
 // vai receber foto e do que fica de fora. Nada é gravado antes de Confirmar; ao confirmar, cada foto é gravada de forma
 // isolada (`gravarFotosPorCor`) e a tela mostra o resultado com o relatório em XLSX.
 //
+// A aba mora em "Importar Dados" (menu lateral, rota `/cadastro/importar`), ao lado de "Planilha". As fotos vêm do botão
+// "Selecionar fotos" OU de arrastar e soltar (fotos soltas ou uma pasta) em qualquer ponto da tela, só na fase `vazio`: os dois
+// caminhos terminam em `receberArquivos` (mesmo limite, mesma conferência); a leitura de pasta está em `soltar.ts`.
+//
 // Fases (`Fase`): vazio → conferindo → previa → gravando → concluido, mais `bloqueado` (a loja não pode usar o modo) e `erro`
 // (uma leitura do servidor falhou). Enquanto grava, as abas da página ficam desabilitadas, o Recomeçar some do alcance e a
 // saída da página pede confirmação (`useUnsavedGuard`). O que a saída interrompe de fato: fechar ou recarregar a aba para a
@@ -45,7 +49,9 @@ import { carregarCatalogo, montarCatalogo, type Catalogo } from "@/lib/import/fo
 import { carregarEstadoCores } from "@/lib/import/fotos-cor/estado-cores";
 import { gravarFotosPorCor, type DepsGravacao } from "@/lib/import/fotos-cor/gravar";
 import { LIMITES, modelosCasados, montarPlano } from "@/lib/import/fotos-cor/plano";
+import { arquivosDoDrop } from "@/lib/import/fotos-cor/soltar";
 import {
+  TEXTO_ARRASTE_AQUI,
   TEXTO_BLOQUEIO,
   TEXTO_CONFERINDO_CATALOGO,
   TEXTO_CONFERIR_DE_NOVO,
@@ -58,6 +64,7 @@ import {
   TEXTO_RECOMECAR,
   TEXTO_SAIR_GRAVANDO,
   TEXTO_SELECIONAR_FOTOS,
+  TEXTO_SOLTE_AQUI,
   TEXTO_TAMANHO_NO_MEIO,
   TEXTO_TENTAR_DE_NOVO,
   mensagemFotoCor,
@@ -291,10 +298,11 @@ export function ImportarFotosPorCor({
     [indice, estado, entradas, escolhido, desmarcados],
   );
 
-  const aoEscolherArquivos = (e: ChangeEvent<HTMLInputElement>) => {
-    const input = e.target;
-    const escolhidos = Array.from(input.files ?? []); // antes de limpar o campo (a lista é a mesma do campo)
-    input.value = ""; // permite escolher os mesmos arquivos de novo depois de Recomeçar
+  /**
+   * Recebe um lote de arquivos: o do seletor de arquivos e o do arrastar e soltar passam por aqui (mesma regra, mesmo limite).
+   * Mais de `LIMITES.maxArquivos` = aviso e nada é aceito; senão o lote vira o estado da tela e é conferido.
+   */
+  const receberArquivos = (escolhidos: File[]) => {
     if (escolhidos.length === 0) return;
     if (escolhidos.length > LIMITES.maxArquivos) {
       toast.error(TEXTO_LIMITE_LOTE);
@@ -306,6 +314,93 @@ export function ImportarFotosPorCor({
     setDesmarcados(new Set());
     void conferir(lote);
   };
+
+  const aoEscolherArquivos = (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const escolhidos = Array.from(input.files ?? []); // antes de limpar o campo (a lista é a mesma do campo)
+    input.value = ""; // permite escolher os mesmos arquivos de novo depois de Recomeçar
+    receberArquivos(escolhidos);
+  };
+
+  // O que os listeners do arrastar e soltar (registrados UMA vez no `window`) precisam saber a cada evento: a fase, o somente
+  // leitura e o `receberArquivos` MAIS RECENTES (ele carrega a loja e os módulos de agora). Atualizado a cada render, sempre
+  // antes de qualquer evento chegar.
+  const ultimo = useRef({ fase, readOnly, receberArquivos });
+  useEffect(() => {
+    ultimo.current = { fase, readOnly, receberArquivos };
+  });
+  /** Quantos `dragenter` sem o `dragleave` correspondente (filhos da página também disparam): a sobreposição só some em zero. */
+  const entradasDoArrasto = useRef(0);
+  /** Número do último arrasto solto: com 2 arrastos seguidos (pasta lenta), só o último vale. */
+  const ultimoDrop = useRef(0);
+  /** Há um arquivo sendo arrastado sobre a janela (e a tela aceitaria o drop)? Só liga a sobreposição. */
+  const [arrastando, setArrastando] = useState(false);
+
+  // Arrastar e soltar as fotos (ou uma pasta) em QUALQUER ponto da tela. A aba mora em Importar Dados (menu lateral, rota
+  // `/cadastro/importar`). Só a fase `vazio` (e sem somente leitura) recebe; nas outras o drop é ignorado, mas cancelado, para
+  // o navegador não abrir a foto na aba. Arrasto que não é de arquivos (texto, link da página) não é tocado nem cancelado.
+  useEffect(() => {
+    const temArquivos = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const aceita = () => ultimo.current.fase === "vazio" && !ultimo.current.readOnly;
+    const zerar = () => {
+      entradasDoArrasto.current = 0;
+      setArrastando(false);
+    };
+
+    const aoEntrar = (e: DragEvent) => {
+      if (!temArquivos(e)) return;
+      e.preventDefault();
+      if (!aceita()) return;
+      entradasDoArrasto.current += 1;
+      setArrastando(true);
+    };
+    // Sem o `preventDefault` do `dragover` o navegador não deixa soltar (e o `drop` nunca dispara); nas fases que não recebem ele
+    // também segura a foto de abrir na aba.
+    const aoPassar = (e: DragEvent) => {
+      if (temArquivos(e)) e.preventDefault();
+    };
+    const aoSair = (e: DragEvent) => {
+      if (!temArquivos(e)) return;
+      entradasDoArrasto.current = Math.max(0, entradasDoArrasto.current - 1);
+      if (entradasDoArrasto.current === 0) setArrastando(false);
+    };
+    const aoSoltar = (e: DragEvent) => {
+      if (!temArquivos(e)) return;
+      e.preventDefault();
+      zerar();
+      const dados = e.dataTransfer;
+      if (!dados || !aceita()) return;
+      const meuDrop = ++ultimoDrop.current;
+      const minhaGeracao = geracao.current; // NÃO incrementa: uma leitura do catálogo em voo continua valendo
+      // A captura da lista do arrasto é síncrona (dentro de `arquivosDoDrop`); a leitura de pasta é que demora.
+      void arquivosDoDrop(dados).then(({ arquivos: soltos, excedeu }) => {
+        // A fase mudou (ou a tela saiu, ou a loja trocou, ou veio outro arrasto) enquanto a pasta era lida: descarta.
+        if (meuDrop !== ultimoDrop.current || minhaGeracao !== geracao.current || !aceita()) return;
+        if (excedeu) toast.error(TEXTO_LIMITE_LOTE);
+        else ultimo.current.receberArquivos(soltos);
+      });
+    };
+
+    window.addEventListener("dragenter", aoEntrar);
+    window.addEventListener("dragover", aoPassar);
+    window.addEventListener("dragleave", aoSair);
+    window.addEventListener("drop", aoSoltar);
+    window.addEventListener("dragend", zerar);
+    return () => {
+      window.removeEventListener("dragenter", aoEntrar);
+      window.removeEventListener("dragover", aoPassar);
+      window.removeEventListener("dragleave", aoSair);
+      window.removeEventListener("drop", aoSoltar);
+      window.removeEventListener("dragend", zerar);
+      entradasDoArrasto.current = 0;
+    };
+  }, []);
+
+  // Mudou a fase (ou o somente leitura): a sobreposição some e a contagem do arrasto recomeça do zero.
+  useEffect(() => {
+    entradasDoArrasto.current = 0;
+    setArrastando(false);
+  }, [fase, readOnly]);
 
   const escolher = useCallback((chaveAlvo: string, arquivoId: string) => {
     setEscolhido((prev) => new Map(prev).set(chaveAlvo, arquivoId));
@@ -493,13 +588,18 @@ export function ImportarFotosPorCor({
               className="hidden"
               onChange={aoEscolherArquivos}
             />
-            <Button
-              variant="outline"
-              disabled={readOnly}
-              onClick={() => entradaRef.current?.click()}
-            >
-              <ImagePlus className="mr-2 h-4 w-4" /> {TEXTO_SELECIONAR_FOTOS}
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                disabled={readOnly}
+                onClick={() => entradaRef.current?.click()}
+              >
+                <ImagePlus className="mr-2 h-4 w-4" /> {TEXTO_SELECIONAR_FOTOS}
+              </Button>
+              {!readOnly && (
+                <span className="text-sm text-muted-foreground">{TEXTO_ARRASTE_AQUI}</span>
+              )}
+            </div>
           </div>
         );
       default: {
@@ -512,6 +612,17 @@ export function ImportarFotosPorCor({
   return (
     <div data-fase={fase}>
       <Card className="min-h-72 p-5">{conteudoDaFase(fase)}</Card>
+
+      {/* Sobreposição do arrastar e soltar: só enquanto um arquivo está sobre a janela e a tela aceitaria o drop. Sem eventos de
+          ponteiro (não atrapalha o arrasto); só classes e tokens do sistema. */}
+      {arrastando && fase === "vazio" && !readOnly && (
+        <div
+          data-solte-aqui=""
+          className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 text-lg font-semibold text-foreground"
+        >
+          {TEXTO_SOLTE_AQUI}
+        </div>
+      )}
 
       <PageActionBar>
         <Button variant="ghost" onClick={recomecar} disabled={fase === "gravando"}>

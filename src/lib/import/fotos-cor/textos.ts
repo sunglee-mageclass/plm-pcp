@@ -122,6 +122,10 @@ export const TEXTO_INTRO =
 export const TEXTO_ERRO_LEITURA = "Não foi possível conferir o catálogo/as cores.";
 
 export const TEXTO_SELECIONAR_FOTOS = "Selecionar fotos";
+/** Dica junto do botão "Selecionar fotos" (controlador): dá para arrastar as fotos, ou uma pasta, para a tela. */
+export const TEXTO_ARRASTE_AQUI = "ou arraste as fotos (ou uma pasta) para esta tela";
+/** Sobreposição enquanto um arquivo é arrastado sobre a janela, na fase de escolha das fotos (controlador). */
+export const TEXTO_SOLTE_AQUI = "Solte as fotos aqui";
 export const TEXTO_RECOMECAR = "Recomeçar";
 export const TEXTO_TENTAR_DE_NOVO = "Tentar de novo";
 export const TEXTO_CONFERIR_DE_NOVO = "Conferir de novo";
