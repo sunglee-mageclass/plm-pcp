@@ -5,7 +5,7 @@
 // `dataTransfer` definida à mão. As pastas são entradas falsas (`isFile/isDirectory/file()/createReader()`).
 //
 // Cobre: soltar na fase `vazio` (mesmo efeito do seletor), pasta, limite do lote, texto arrastado (não é cancelado), as outras
-// fases e somente leitura (o drop é ignorado, mas o navegador NÃO abre a foto na aba), o feedback visual (overlay), o descarte
+// fases e somente leitura (o drop é ignorado, mas o navegador NÃO abre a foto na aba), o feedback visual (overlay) e o limite de inatividade dele (relógio de 1 s, com relógio falso), o descarte
 // da leitura de pasta que termina depois de a fase mudar, a loja certa depois da troca de loja e os listeners (um registro só).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
@@ -229,6 +229,7 @@ function desmontar() {
 }
 
 beforeEach(() => {
+  // Silencia o único console.error esperado (o da fase `erro`, "leitura do catálogo falhou", de propósito) e deixa os testes do relógio conferirem que nada mais é registrado.
   erroConsole = vi.spyOn(console, "error").mockImplementation(() => {});
   h.tenant = "t1";
   h.readOnly = false;
@@ -300,6 +301,19 @@ describe("soltar na fase vazio — recebe como o seletor", () => {
     expect(linha("0")).not.toBeNull();
     expect(texto()).toContain("1 vai receber foto");
     expect(texto()).toContain("2 ficam de fora");
+  });
+
+  it("com arquivos, em vazio e fora do somente leitura: dragenter, dragover e drop são cancelados (sem cancelar o dragover o navegador nem deixa soltar)", async () => {
+    await montar();
+    const entrou = await disparar("dragenter", comArquivos(lote()));
+    const passou = await disparar("dragover", comArquivos(lote()));
+    const soltou = await disparar("drop", comArquivos([]));
+    expect(entrou.defaultPrevented).toBe(true);
+    expect(passou.defaultPrevented).toBe(true); // o dragover também é cancelado na fase que ACEITA o drop (não só nas que ignoram)
+    expect(soltou.defaultPrevented).toBe(true);
+    // e o contraponto: o mesmo dragover sem "Files" (texto, link) NÃO é cancelado, na mesma fase
+    const dePasso = await disparar("dragover", comTexto());
+    expect(dePasso.defaultPrevented).toBe(false);
   });
 
   it("o resultado é o MESMO de escolher as fotos pelo seletor", async () => {
@@ -588,6 +602,143 @@ describe("feedback visual — sobreposição 'Solte as fotos aqui'", () => {
     expect(sobreposicao()).not.toBeNull();
     await disparar("dragleave", comArquivos(lote()));
     expect(sobreposicao()).toBeNull();
+  });
+});
+
+describe("sobreposição nunca fica presa — limite de inatividade (~1 s sem dragover)", () => {
+  // O `dragend` não dispara quando o arrasto nasce no Finder/Explorer, e um nó removido com o mouse em cima pode engolir o
+  // `dragleave`: sem este limite a sobreposição ficaria ligada para sempre. Enquanto ela aparece, cada `dragover` com arquivos
+  // (o navegador manda um a cada poucas centenas de ms) rearma um relógio de 1000 ms; se ele dispara, zera a contagem e esconde.
+  const LIMITE_MS = 1000;
+
+  // `montar()` e `assentar()` esperam um setTimeout REAL: o relógio falso só entra DEPOIS de montar, e só para
+  // setTimeout/clearTimeout (o resto do React/act segue real). Daqui em diante não se usa `assentar()`.
+  async function montarComRelogioFalso() {
+    await montar();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  }
+  /** Avança o relógio falso dentro de `act` (o relógio que dispara muda estado da tela). */
+  const avancar = (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("fica enquanto os dragover continuam chegando (600 ms entre eles, mais de 2 s no total) e some ~1 s depois do ÚLTIMO", async () => {
+    await montarComRelogioFalso();
+    await disparar("dragenter", comArquivos(lote()));
+    expect(sobreposicao()).not.toBeNull();
+    for (let i = 0; i < 4; i++) {
+      await avancar(600);
+      expect(sobreposicao()).not.toBeNull(); // 600 ms desde o último evento: ainda vale
+      await disparar("dragover", comArquivos(lote())); // rearma
+    }
+    // 4 x 600 = 2400 ms desde o dragenter, e ela continua; agora o último dragover foi há 0 ms
+    await avancar(LIMITE_MS - 1);
+    expect(sobreposicao()).not.toBeNull();
+    await avancar(1);
+    expect(sobreposicao()).toBeNull();
+    expect(erroConsole).not.toHaveBeenCalled();
+  });
+
+  it("dragenter sem nenhum dragover depois também não prende: some em 1 s", async () => {
+    await montarComRelogioFalso();
+    await disparar("dragenter", comArquivos(lote()));
+    await avancar(LIMITE_MS - 1);
+    expect(sobreposicao()).not.toBeNull();
+    await avancar(1);
+    expect(sobreposicao()).toBeNull();
+  });
+
+  it("o limite ZERA a contagem: depois dele, um novo dragenter + dragleave esconde na hora (não sobra entrada antiga)", async () => {
+    await montarComRelogioFalso();
+    await disparar("dragenter", comArquivos(lote()));
+    await avancar(LIMITE_MS);
+    expect(sobreposicao()).toBeNull();
+    await disparar("dragenter", comArquivos(lote()));
+    expect(sobreposicao()).not.toBeNull();
+    await disparar("dragleave", comArquivos(lote()));
+    expect(sobreposicao()).toBeNull();
+    // e o novo arrasto também tem o seu limite
+    await disparar("dragenter", comArquivos(lote()));
+    await avancar(LIMITE_MS);
+    expect(sobreposicao()).toBeNull();
+  });
+
+  it("dragover SEM arquivos (texto, link) não rearma o relógio", async () => {
+    await montarComRelogioFalso();
+    await disparar("dragenter", comArquivos(lote()));
+    await avancar(600);
+    await disparar("dragover", comTexto());
+    await avancar(LIMITE_MS - 600);
+    expect(sobreposicao()).toBeNull(); // 1000 ms desde o dragenter: o dragover de texto não contou
+  });
+
+  it("sem sobreposição visível o dragover não cria relógio nenhum", async () => {
+    await montarComRelogioFalso();
+    const base = vi.getTimerCount();
+    await disparar("dragover", comArquivos(lote())); // nenhum dragenter antes
+    expect(vi.getTimerCount()).toBe(base);
+    expect(sobreposicao()).toBeNull();
+  });
+
+  it("rearmar não acumula relógios: vários dragover seguidos deixam UM só pendente", async () => {
+    await montarComRelogioFalso();
+    const base = vi.getTimerCount();
+    await disparar("dragenter", comArquivos(lote()));
+    for (let i = 0; i < 5; i++) await disparar("dragover", comArquivos(lote()));
+    expect(vi.getTimerCount()).toBe(base + 1);
+  });
+
+  it("o relógio é cancelado ao soltar (e a sobreposição some na hora), no dragend e quando o dragleave zera a contagem", async () => {
+    await montarComRelogioFalso();
+    const base = vi.getTimerCount();
+
+    await disparar("dragenter", comArquivos(lote()));
+    await disparar("dragover", comArquivos(lote()));
+    expect(vi.getTimerCount()).toBe(base + 1);
+    await disparar("drop", comArquivos([]));
+    expect(sobreposicao()).toBeNull();
+    expect(vi.getTimerCount()).toBe(base);
+
+    await disparar("dragenter", comArquivos(lote()));
+    expect(vi.getTimerCount()).toBe(base + 1);
+    await disparar("dragend");
+    expect(sobreposicao()).toBeNull();
+    expect(vi.getTimerCount()).toBe(base);
+
+    await disparar("dragenter", comArquivos(lote()));
+    expect(vi.getTimerCount()).toBe(base + 1);
+    await disparar("dragleave", comArquivos(lote()));
+    expect(sobreposicao()).toBeNull();
+    expect(vi.getTimerCount()).toBe(base);
+  });
+
+  it("o relógio é cancelado quando a fase ou o somente leitura muda", async () => {
+    await montarComRelogioFalso();
+    const base = vi.getTimerCount();
+    await disparar("dragenter", comArquivos(lote()));
+    await disparar("dragover", comArquivos(lote()));
+    expect(vi.getTimerCount()).toBe(base + 1);
+    h.readOnly = true;
+    render(); // `render()` já roda dentro de act
+    expect(sobreposicao()).toBeNull();
+    expect(vi.getTimerCount()).toBe(base);
+  });
+
+  it("ao desmontar o relógio é cancelado: nada dispara depois, sem estado novo nem aviso", async () => {
+    await montarComRelogioFalso();
+    const base = vi.getTimerCount();
+    await disparar("dragenter", comArquivos(lote()));
+    await disparar("dragover", comArquivos(lote()));
+    expect(vi.getTimerCount()).toBe(base + 1);
+    desmontar();
+    expect(vi.getTimerCount()).toBe(base);
+    await avancar(5 * LIMITE_MS);
+    expect(erroConsole).not.toHaveBeenCalled();
   });
 });
 

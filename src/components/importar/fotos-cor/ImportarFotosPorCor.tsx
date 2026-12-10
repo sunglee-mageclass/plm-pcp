@@ -3,7 +3,7 @@
 // vai receber foto e do que fica de fora. Nada é gravado antes de Confirmar; ao confirmar, cada foto é gravada de forma
 // isolada (`gravarFotosPorCor`) e a tela mostra o resultado com o relatório em XLSX.
 //
-// A aba mora em "Importar Dados" (menu lateral, rota `/cadastro/importar`), ao lado de "Planilha". As fotos vêm do botão
+// A aba mora em "Importar Dados" (menu lateral, grupo Sistema, só para administradores; rota `/cadastro/importar`), ao lado de "Planilha". As fotos vêm do botão
 // "Selecionar fotos" OU de arrastar e soltar (fotos soltas ou uma pasta) em qualquer ponto da tela, só na fase `vazio`: os dois
 // caminhos terminam em `receberArquivos` (mesmo limite, mesma conferência); a leitura de pasta está em `soltar.ts`.
 //
@@ -82,6 +82,25 @@ import type {
 } from "@/lib/import/fotos-cor/tipos";
 
 type Fase = "vazio" | "conferindo" | "previa" | "gravando" | "concluido" | "bloqueado" | "erro";
+
+/**
+ * Limite de inatividade do arrasto, em ms: com a sobreposição ligada, se nenhum `dragover` com arquivos chegar por este tempo, ela
+ * se desliga sozinha. O navegador manda um `dragover` a cada poucas centenas de ms enquanto o arquivo está sobre a janela, então 1 s
+ * é folga de sobra; sem este limite a sobreposição podia ficar presa, porque o `dragend` não dispara quando o arrasto nasce no
+ * Finder/Explorer e um nó removido com o mouse em cima pode engolir o `dragleave`.
+ */
+const MS_ARRASTO_SEM_SINAL = 1000;
+
+/** O relógio de inatividade do arrasto (`setTimeout`) guardado num ref: criar e cancelar nunca mexem em estado. */
+type RelogioRef = { current: ReturnType<typeof setTimeout> | null };
+
+/** Cancela o relógio pendente (se houver). Vive fora do componente: só toca o ref, então os efeitos não precisam dele como dependência. */
+function pararRelogio(ref: RelogioRef): void {
+  if (ref.current !== null) {
+    clearTimeout(ref.current);
+    ref.current = null;
+  }
+}
 
 /**
  * A fase tem trabalho em andamento? A página desabilita as abas enquanto sim (sair perderia a conferência, a prévia ou a
@@ -323,28 +342,36 @@ export function ImportarFotosPorCor({
   };
 
   // O que os listeners do arrastar e soltar (registrados UMA vez no `window`) precisam saber a cada evento: a fase, o somente
-  // leitura e o `receberArquivos` MAIS RECENTES (ele carrega a loja e os módulos de agora). Atualizado a cada render, sempre
-  // antes de qualquer evento chegar.
+  // leitura e o `receberArquivos` MAIS RECENTES (ele carrega a loja e os módulos de agora). É atualizado DEPOIS de cada render
+  // (efeito passivo): entre o render e o efeito há uma janela, mas ela é desprezível para eventos de arrasto.
   const ultimo = useRef({ fase, readOnly, receberArquivos });
   useEffect(() => {
     ultimo.current = { fase, readOnly, receberArquivos };
   });
   /** Quantos `dragenter` sem o `dragleave` correspondente (filhos da página também disparam): a sobreposição só some em zero. */
   const entradasDoArrasto = useRef(0);
+  /** Relógio de inatividade do arrasto (ver `MS_ARRASTO_SEM_SINAL`): só existe com a sobreposição ligada. */
+  const relogioDoArrasto = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Número do último arrasto solto: com 2 arrastos seguidos (pasta lenta), só o último vale. */
   const ultimoDrop = useRef(0);
   /** Há um arquivo sendo arrastado sobre a janela (e a tela aceitaria o drop)? Só liga a sobreposição. */
   const [arrastando, setArrastando] = useState(false);
 
-  // Arrastar e soltar as fotos (ou uma pasta) em QUALQUER ponto da tela. A aba mora em Importar Dados (menu lateral, rota
-  // `/cadastro/importar`). Só a fase `vazio` (e sem somente leitura) recebe; nas outras o drop é ignorado, mas cancelado, para
+  // Arrastar e soltar as fotos (ou uma pasta) em QUALQUER ponto da tela. A aba mora em Importar Dados (menu lateral, grupo
+  // Sistema, só para administradores; rota `/cadastro/importar`). Só a fase `vazio` (e sem somente leitura) recebe; nas outras o drop é ignorado, mas cancelado, para
   // o navegador não abrir a foto na aba. Arrasto que não é de arquivos (texto, link da página) não é tocado nem cancelado.
   useEffect(() => {
     const temArquivos = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
     const aceita = () => ultimo.current.fase === "vazio" && !ultimo.current.readOnly;
     const zerar = () => {
+      pararRelogio(relogioDoArrasto);
       entradasDoArrasto.current = 0;
       setArrastando(false);
+    };
+    // (Re)arma o limite de inatividade; quando dispara, zera a contagem e esconde a sobreposição. Só mexe no ref.
+    const armarRelogio = () => {
+      pararRelogio(relogioDoArrasto);
+      relogioDoArrasto.current = setTimeout(zerar, MS_ARRASTO_SEM_SINAL);
     };
 
     const aoEntrar = (e: DragEvent) => {
@@ -353,16 +380,20 @@ export function ImportarFotosPorCor({
       if (!aceita()) return;
       entradasDoArrasto.current += 1;
       setArrastando(true);
+      armarRelogio();
     };
     // Sem o `preventDefault` do `dragover` o navegador não deixa soltar (e o `drop` nunca dispara); nas fases que não recebem ele
-    // também segura a foto de abrir na aba.
+    // também segura a foto de abrir na aba. Com a sobreposição ligada, cada `dragover` com arquivos rearma o limite de inatividade
+    // (só o ref do relógio: nenhum `setState` aqui, o `dragover` dispara muitas vezes por segundo).
     const aoPassar = (e: DragEvent) => {
-      if (temArquivos(e)) e.preventDefault();
+      if (!temArquivos(e)) return;
+      e.preventDefault();
+      if (entradasDoArrasto.current > 0) armarRelogio();
     };
     const aoSair = (e: DragEvent) => {
       if (!temArquivos(e)) return;
       entradasDoArrasto.current = Math.max(0, entradasDoArrasto.current - 1);
-      if (entradasDoArrasto.current === 0) setArrastando(false);
+      if (entradasDoArrasto.current === 0) zerar();
     };
     const aoSoltar = (e: DragEvent) => {
       if (!temArquivos(e)) return;
@@ -392,12 +423,14 @@ export function ImportarFotosPorCor({
       window.removeEventListener("dragleave", aoSair);
       window.removeEventListener("drop", aoSoltar);
       window.removeEventListener("dragend", zerar);
+      pararRelogio(relogioDoArrasto);
       entradasDoArrasto.current = 0;
     };
   }, []);
 
-  // Mudou a fase (ou o somente leitura): a sobreposição some e a contagem do arrasto recomeça do zero.
+  // Mudou a fase (ou o somente leitura): a sobreposição some, o relógio de inatividade para e a contagem do arrasto recomeça do zero.
   useEffect(() => {
+    pararRelogio(relogioDoArrasto);
     entradasDoArrasto.current = 0;
     setArrastando(false);
   }, [fase, readOnly]);

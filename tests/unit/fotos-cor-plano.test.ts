@@ -264,6 +264,25 @@ describe("checagem do arquivo (roda antes do casamento)", () => {
     expect(modelosCasados([vazio], INDICE)).toEqual([]);
   });
 
+  it("o File que o navegador entrega no lugar de uma PASTA (0 bytes, type vazio) é nao_imagem e nunca chega a aGravar, mesmo com nome de SKU", () => {
+    // Sem a API de entradas, uma pasta solta chega em `dt.files` assim (ver fotos-cor-soltar.test.ts); `arquivosDoDrop` a devolve como veio.
+    const comoEntrada = (id: string, f: File) => arq(id, f.name, { bytes: f.size, mime: f.type }); // a mesma tradução File → entrada que a tela faz
+    const pastaSemPonto = new File([], "OPVL1497PT213"); // pasta com nome de SKU
+    const pastaComPonto = new File([], "OPVL1497PT213.jpg"); // pasta cujo nome termina como imagem: só o 0 bytes a segura
+    expect(pastaSemPonto.size).toBe(0);
+    expect(pastaSemPonto.type).toBe("");
+
+    const entradas = [comoEntrada("1", pastaSemPonto), comoEntrada("2", pastaComPonto)];
+    const p = plano(entradas);
+    expect(p.aGravar).toEqual([]);
+    expect(p.deFora).toEqual([
+      { arquivoId: "1", nome: "OPVL1497PT213", motivo: { codigo: "nao_imagem" } },
+      { arquivoId: "2", nome: "OPVL1497PT213.jpg", motivo: { codigo: "nao_imagem" } },
+    ]);
+    // Não casa: o produto dele nem entra na leitura do servidor.
+    expect(modelosCasados(entradas, INDICE)).toEqual([]);
+  });
+
   it("0 bytes vale antes dos outros motivos (um .heic vazio é nao_imagem, não formato) e 1 byte já passa", () => {
     const p = plano([
       arq("1", "x.heic", { mime: "image/heic", bytes: 0 }),

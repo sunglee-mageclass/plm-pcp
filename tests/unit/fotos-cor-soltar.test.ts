@@ -359,6 +359,24 @@ describe("arquivosDoDrop — navegador sem a API de pastas (fallback para dt.fil
     expect(r.excedeu).toBe(true);
     expect(r.arquivos.some((f) => f.name === ".DS_Store")).toBe(false);
   });
+
+  it("PASTA solta sem a API de entradas: o navegador entrega um File de 0 bytes e type vazio, e ele sai como veio (quem o recusa é o plano: nao_imagem)", async () => {
+    // É o que `dt.files` traz no lugar de uma pasta (documenta o comportamento; a classificação é conferida em fotos-cor-plano.test.ts).
+    const pasta = new File([], "Fotos verao");
+    expect(pasta.size).toBe(0);
+    expect(pasta.type).toBe("");
+
+    const porFiles = await arquivosDoDrop(dt(undefined, [pasta]));
+    expect(porFiles.excedeu).toBe(false);
+    expect(porFiles.arquivos).toHaveLength(1);
+    expect(porFiles.arquivos[0]).toBe(pasta); // a mesma instância, sem filtrar nem trocar
+
+    // o mesmo vale quando o item existe mas não tem `webkitGetAsEntry`: `getAsFile()` devolve o File de 0 bytes
+    const porItem = await arquivosDoDrop(dt([{ kind: "file", getAsFile: () => pasta }]));
+    expect(porItem.excedeu).toBe(false);
+    expect(porItem.arquivos).toHaveLength(1);
+    expect(porItem.arquivos[0]).toBe(pasta);
+  });
 });
 
 describe("arquivosDoDrop — captura SÍNCRONA (a lista do arrasto some depois do primeiro await)", () => {
