@@ -1,7 +1,9 @@
 // Textos do Importar fotos por cor (motivos de cada foto que fica de fora, avisos e rótulos da tela). Fonte ÚNICA: a tela
 // e o relatório só usam estas funções e constantes. Os textos são os aprovados pelo dono; mudar um deles exige a aprovação
 // dele. Não há texto de tela fora deste arquivo. Os da seção "Tela do modo" (rótulos, resumos e plural) são textos do
-// controlador que o dono confere na prévia: o dono aprova ou troca aqui, sem mexer nos componentes.
+// controlador que o dono confere na prévia: o dono aprova ou troca aqui, sem mexer nos componentes. A seção "Gravação,
+// resultado e relatório" mistura textos do brief (palavra por palavra) e textos do controlador (marcados no comentário).
+import { mensagemErro } from "@/lib/erro-mensagem";
 import { corApelidoLabel } from "@/lib/variante";
 import type { Catalogo } from "./catalogo";
 import { LIMITES } from "./plano";
@@ -178,3 +180,97 @@ export const textoRefCorSku = (i: ItemCatalogo): string =>
 
 /** Complemento da linha de um arquivo desmarcado (o texto do motivo não diz de qual cor ele é). */
 export const textoDesmarcadaDe = (i: ItemCatalogo): string => `— ${produtoECor(i)} · ${i.skuCor}`;
+
+// ── Gravação, resultado e relatório (`gravar.ts`, `ResultadoFotosPorCor`, `relatorio.ts`) ───────────────────────────────────
+
+/** Botão que grava as fotos da prévia. Do brief. */
+export const TEXTO_CONFIRMAR = "Confirmar";
+
+/** Progresso da gravação: `k` fotos feitas de `n`. Do brief. */
+export const textoGravandoFotos = (feito: number, total: number): string =>
+  `Gravando fotos… ${feito}/${total}`;
+
+/** Aviso da guarda de saída enquanto grava (a página pergunta antes de trocar de tela). Do brief, palavra por palavra. */
+export const TEXTO_SAIR_GRAVANDO =
+  "As fotos ainda estão sendo gravadas. Se sair agora, as que faltam não serão gravadas (as já gravadas ficam).";
+
+/** Botão do resultado que baixa a planilha. Do brief. */
+export const TEXTO_BAIXAR_RELATORIO = "Baixar relatório";
+
+/** Título da tela de resultado (controlador). */
+export const TEXTO_RESULTADO_TITULO = "Resultado da importação";
+
+/** Aviso (toast) quando o navegador não consegue gerar a planilha do relatório (controlador). */
+export const TEXTO_FALHA_RELATORIO = "Erro ao gerar o relatório.";
+
+/** Resultado de cada foto: a tela e a coluna "Resultado" do relatório usam os mesmos rótulos. Do brief. */
+export const TEXTO_FOTO_GRAVADA = "Gravada";
+export const TEXTO_FOTO_JA_TINHA = "Já tinha foto";
+export const TEXTO_FOTO_ERRO = "Erro";
+export const TEXTO_FOTO_NAO_IMPORTADA = "Não importada";
+
+/** Nome da aba e cabeçalhos do relatório (XLSX). Do brief. */
+export const RELATORIO_FOTOS_ABA = TEXTO_ABA_FOTOS_POR_COR;
+export const RELATORIO_FOTOS_CABECALHOS: readonly string[] = [
+  "Arquivo",
+  "Resultado",
+  "Produto",
+  "REF",
+  "Cor",
+  "SKU até a cor",
+  "Motivo",
+];
+
+/** Contagens do resultado (distintivos da tela e toast final). Concordância pelo `plural` (o brief traz "gravada(s)"). */
+export const textoGravadas = (n: number): string => plural(n, "gravada", "gravadas");
+export const textoJaTinhamFoto = (n: number): string =>
+  plural(n, "já tinha foto", "já tinham foto");
+export const textoComErro = (n: number): string => plural(n, "com erro", "com erro");
+export const textoForaDoResultado = (n: number): string => plural(n, "de fora", "de fora");
+
+/** Toast ao fim da gravação: "X gravada(s), Y já tinham foto, Z com erro, W fora" (do brief). */
+export const textoResumoGravacao = (c: {
+  gravadas: number;
+  jaTinham: number;
+  erros: number;
+  fora: number;
+}): string =>
+  `${textoGravadas(c.gravadas)}, ${textoJaTinhamFoto(c.jaTinham)}, ${textoComErro(c.erros)}, ${plural(c.fora, "fora", "fora")}`;
+
+/** Erros de UMA foto na gravação (`mensagemFotoCor` e `gravar.ts`). Os quatro primeiros são do brief, palavra por palavra. */
+export const TEXTO_FALHA_GRAVAR = "Falha ao gravar a foto.";
+const TEXTO_COR_NAO_PERTENCE = "A cor não pertence mais a este produto.";
+const TEXTO_PRODUTO_NAO_ENCONTRADO = "Produto não encontrado nesta loja.";
+const TEXTO_SEM_PERMISSAO_FOTO =
+  "Você não tem permissão para editar o Planejamento ou o Desenvolvimento.";
+const TEXTO_MODULO_CRIACAO_DESLIGADO = "O módulo Criação está desligado nesta loja.";
+/** Controlador: a compressão devolveu um tipo que a gravação não aceita (nada é enviado). */
+export const TEXTO_FORMATO_NAO_ACEITO_GRAVACAO =
+  "Formato não aceito — a foto precisa ser JPG, PNG ou WEBP.";
+/** Controlador: o arquivo da linha sumiu do lote (não deveria acontecer; a foto vira erro em vez de derrubar o lote). */
+export const TEXTO_ARQUIVO_AUSENTE = "O arquivo desta foto não está mais no lote.";
+/** Controlador: o servidor respondeu algo que não é 'gravado' nem 'ja_tinha'. */
+export const TEXTO_RESPOSTA_INESPERADA = "O servidor respondeu algo inesperado ao gravar a foto.";
+
+/** A mensagem de um erro, de onde ela vier: texto puro, `Error` ou o `{ code, message }` do PostgREST. */
+function textoDoErro(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (typeof e === "object" && e !== null && "message" in e) {
+    const m = (e as { message?: unknown }).message;
+    return typeof m === "string" ? m : "";
+  }
+  return "";
+}
+
+/**
+ * O texto em português de um erro ao gravar a foto de uma cor. Os 4 prefixos que a RPC `modelo_variante_foto_preencher`
+ * devolve (e que o `mensagemErro` traduziria de outro jeito) vêm antes; o resto cai no `mensagemErro`.
+ */
+export function mensagemFotoCor(e: unknown): string {
+  const msg = textoDoErro(e).trim();
+  if (msg.startsWith("mvf_variante_invalida")) return TEXTO_COR_NAO_PERTENCE;
+  if (msg.startsWith("mvf_modelo_invalido")) return TEXTO_PRODUTO_NAO_ENCONTRADO;
+  if (msg.startsWith("sem_permissao_pagina")) return TEXTO_SEM_PERMISSAO_FOTO;
+  if (msg.startsWith("modulo_desligado: criacao")) return TEXTO_MODULO_CRIACAO_DESLIGADO;
+  return mensagemErro(e, TEXTO_FALHA_GRAVAR);
+}

@@ -1,6 +1,6 @@
 // Tipos compartilhados do "Importar fotos por cor" (nome do arquivo → SKU até a cor → cor do produto).
 // O matcher e o catálogo usam `ItemCatalogo`; o estado das cores e o plano (casadas × de fora) usam o resto.
-// A tarefa da gravação acrescenta o tipo do resultado por foto.
+// O resultado da gravação de cada foto (`ResultadoFoto`) fecha o arquivo.
 
 /** Família do produto, igual a `modelos.origem`. */
 export type Origem = "interno" | "revenda" | "importado";
@@ -84,4 +84,13 @@ export type LinhaAGravar = {
 export type PlanoFotos = {
   aGravar: LinhaAGravar[];
   deFora: { arquivoId: string; nome: string; motivo: Motivo }[];
+};
+
+/** O desfecho da gravação de UMA foto. `mensagem` só existe no `erro` (texto em português para a tela e o relatório). */
+export type ResultadoFoto = {
+  arquivoId: string;
+  nome: string;
+  item: ItemCatalogo;
+  status: "gravada" | "ja_tinha" | "erro";
+  mensagem?: string;
 };

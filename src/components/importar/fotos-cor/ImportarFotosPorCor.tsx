@@ -1,14 +1,17 @@
 // Modo Fotos por cor do Importar Dados: o usuário escolhe as fotos (sem planilha), o sistema casa o NOME de cada arquivo
 // com o SKU até a cor de um produto da loja, confere no servidor quais cores ainda não têm foto e mostra a prévia do que
-// vai receber foto e do que fica de fora. Nada é gravado aqui (a gravação é da próxima etapa).
+// vai receber foto e do que fica de fora. Nada é gravado antes de Confirmar; ao confirmar, cada foto é gravada de forma
+// isolada (`gravarFotosPorCor`) e a tela mostra o resultado com o relatório em XLSX.
 //
-// Fases (`Fase`): vazio → conferindo → previa, mais `bloqueado` (a loja não pode usar o modo) e `erro` (uma leitura do
-// servidor falhou). A etapa da gravação acrescenta `gravando` e `concluido` ao tipo.
+// Fases (`Fase`): vazio → conferindo → previa → gravando → concluido, mais `bloqueado` (a loja não pode usar o modo) e `erro`
+// (uma leitura do servidor falhou). Enquanto grava, as abas da página ficam desabilitadas, o Recomeçar some do alcance e a
+// saída da página pede confirmação (`useUnsavedGuard`): sair no meio deixaria as fotos que faltam sem gravar.
 //
 // P-57 ("carregar sem enganar"): leitura que falha NUNCA vira "sem foto" nem "catálogo vazio": vai para `erro`, com
 // o botão de tentar de novo, e os arquivos escolhidos ficam. O catálogo é lido de novo a CADA conferência (nunca se confere com um
 // catálogo velho). Cada leitura carrega uma geração: trocar de loja, recomeçar ou desmontar invalida o que ainda estava em
-// voo, e o resultado atrasado é descartado.
+// voo, e o resultado atrasado é descartado. A gravação segue a mesma regra para o ESTADO da tela, mas NUNCA é abortada: se
+// a tela sai no meio, as fotos que já estavam em andamento terminam, o cache é atualizado e o aviso final aparece.
 import {
   useCallback,
   useEffect,
@@ -19,7 +22,8 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
-import { AlertTriangle, ArrowLeft, ImagePlus, Loader2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ImagePlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
@@ -28,42 +32,59 @@ import { useReadOnly } from "@/components/RequirePermission";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageActionBar } from "@/components/shared/PageActionBar";
+import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { PreviaFotosPorCor } from "@/components/importar/fotos-cor/PreviaFotosPorCor";
+import { ResultadoFotosPorCor } from "@/components/importar/fotos-cor/ResultadoFotosPorCor";
+import { BUCKET, uploadFile } from "@/components/planejamento/modelo-shared";
+import { comprimirImagem } from "@/lib/comprimir-imagem";
 import { indexarCatalogo } from "@/lib/import/fotos-cor/casar";
 import { carregarCatalogo, montarCatalogo, type Catalogo } from "@/lib/import/fotos-cor/catalogo";
 import { carregarEstadoCores } from "@/lib/import/fotos-cor/estado-cores";
+import { gravarFotosPorCor, type DepsGravacao } from "@/lib/import/fotos-cor/gravar";
 import { LIMITES, modelosCasados, montarPlano } from "@/lib/import/fotos-cor/plano";
 import {
   TEXTO_BLOQUEIO,
   TEXTO_CONFERINDO_CATALOGO,
   TEXTO_CONFERIR_DE_NOVO,
+  TEXTO_CONFIRMAR,
   TEXTO_ERRO_LEITURA,
   TEXTO_INTRO,
   TEXTO_LENDO_CATALOGO,
   TEXTO_LIMITE_LOTE,
   TEXTO_RECOMECAR,
+  TEXTO_SAIR_GRAVANDO,
   TEXTO_SELECIONAR_FOTOS,
   TEXTO_TAMANHO_NO_MEIO,
   TEXTO_TENTAR_DE_NOVO,
+  mensagemFotoCor,
   textoConferindoCores,
   textoExemplo,
+  textoGravandoFotos,
+  textoResumoGravacao,
   textoResumoPrevia,
 } from "@/lib/import/fotos-cor/textos";
-import type { ArquivoEntrada, VarianteServidor } from "@/lib/import/fotos-cor/tipos";
+import type {
+  ArquivoEntrada,
+  PlanoFotos,
+  ResultadoFoto,
+  VarianteServidor,
+} from "@/lib/import/fotos-cor/tipos";
 
-type Fase = "vazio" | "conferindo" | "previa" | "bloqueado" | "erro";
+type Fase = "vazio" | "conferindo" | "previa" | "gravando" | "concluido" | "bloqueado" | "erro";
 
 /**
- * A fase tem trabalho em andamento? A página desabilita as abas enquanto sim (sair perderia a conferência ou a prévia).
- * O `switch` é exaustivo de propósito: a etapa da gravação acrescenta `gravando` (ocupada) e `concluido` ao tipo, e o
- * `tsc` obriga a decidir aqui.
+ * A fase tem trabalho em andamento? A página desabilita as abas enquanto sim (sair perderia a conferência, a prévia ou a
+ * gravação em curso). `concluido` NÃO é ocupada: não há nada em voo (as fotos já estão gravadas e o relatório é opcional).
+ * O `switch` é exaustivo de propósito: fase nova no tipo = erro de compilação aqui.
  */
 function faseOcupada(f: Fase): boolean {
   switch (f) {
     case "conferindo":
     case "previa":
+    case "gravando":
       return true;
     case "vazio":
+    case "concluido":
     case "bloqueado":
     case "erro":
       return false;
@@ -80,6 +101,28 @@ const semUso = (c: Catalogo): boolean => c.bloqueio !== null || c.itens.length =
 /** O que o plano precisa de cada arquivo (o `File` fica na tela); o `id` é o mesmo do `Map` de arquivos. */
 const entradasDe = (arquivos: Map<string, File>): ArquivoEntrada[] =>
   Array.from(arquivos, ([id, f]) => ({ id, nome: f.name, bytes: f.size, mime: f.type }));
+
+/** Quem comprime, sobe e remove as fotos de verdade (os testes de `gravarFotosPorCor` injetam as falsas). */
+const DEPS_GRAVACAO: DepsGravacao = {
+  comprimir: comprimirImagem,
+  subir: uploadFile,
+  remover: (path) =>
+    supabase.storage
+      .from(BUCKET)
+      .remove([path])
+      .then(() => undefined),
+};
+
+/** Telas que mostram a foto da cor: depois de gravar, o cache delas é invalidado (só se alguma foto foi gravada). */
+const CHAVES_A_INVALIDAR = [
+  ["modelo-variante-fotos"],
+  ["shooting-cores"],
+  ["armario-variantes-disponiveis"],
+  ["armario-itens"],
+] as const;
+
+/** O que a tela guarda ao fim da gravação: o plano que foi confirmado e o resultado de cada foto. */
+type Desfecho = { plano: PlanoFotos; resultados: ResultadoFoto[] };
 
 /** Aviso âmbar (mesma receita do "somente leitura" da página). */
 function AvisoAmbar({
@@ -110,6 +153,7 @@ export function ImportarFotosPorCor({
   onOcupado: (ocupado: boolean) => void;
 }): JSX.Element {
   const readOnly = useReadOnly();
+  const qc = useQueryClient();
   const tenantId = useActiveTenantId();
   const { modules, pronto } = useTenantModules();
   const comRevenda = !!modules.produto_acabado;
@@ -127,9 +171,16 @@ export function ImportarFotosPorCor({
   const [escolhido, setEscolhido] = useState<Map<string, string>>(() => new Map());
   /** Ids que a pessoa mandou não importar. Sempre um `Set` novo a cada mudança (o plano é um `useMemo`). */
   const [desmarcados, setDesmarcados] = useState<Set<string>>(() => new Set());
+  /** O plano confirmado e o resultado de cada foto (fase `concluido`). */
+  const [desfecho, setDesfecho] = useState<Desfecho | null>(null);
+
+  // Guarda de saída: SEMPRE chamado no topo (regra dos hooks). Enquanto grava, sair da página pede confirmação.
+  const guarda = useUnsavedGuard({ dirty: fase === "gravando", blockNav: true });
 
   const geracao = useRef(0);
   const entradaRef = useRef<HTMLInputElement>(null);
+  /** Já há uma gravação em andamento? Um ref (não um estado): dois cliques antes do próximo render não gravam duas vezes. */
+  const gravandoRef = useRef(false);
 
   /** Invalida toda leitura em voo: o resultado dela, quando chegar, é descartado. */
   const invalidar = useCallback(() => {
@@ -146,6 +197,7 @@ export function ImportarFotosPorCor({
     setProgresso(null);
     setEscolhido(new Map());
     setDesmarcados(new Set());
+    setDesfecho(null);
     if (entradaRef.current) entradaRef.current.value = "";
   }, [invalidar]);
 
@@ -268,8 +320,76 @@ export function ImportarFotosPorCor({
   };
 
   const recomecar = () => {
+    if (gravandoRef.current) return; // gravando não se recomeça (o botão também fica desabilitado)
     reiniciar();
     void abrirModo();
+  };
+
+  /**
+   * Grava as fotos da prévia. O plano é FOTOGRAFADO aqui: o toast, o resultado e o relatório usam o plano que foi
+   * confirmado, mesmo que a tela mude depois. A gravação nunca é abortada: o `geracao` só decide se o ESTADO da tela
+   * ainda é desta gravação (loja trocada ou tela fechada no meio = o resultado não é mais mostrado), mas o cache é
+   * atualizado e o aviso final aparece de qualquer jeito.
+   */
+  const confirmar = async () => {
+    if (
+      gravandoRef.current ||
+      readOnly ||
+      fase !== "previa" ||
+      !plano ||
+      plano.aGravar.length === 0
+    )
+      return;
+    gravandoRef.current = true;
+    const congelado = plano;
+    const minha = ++geracao.current;
+    // Todo arquivo do plano está no lote (o plano sai dele); `gravarFotosPorCor` trata a ausência como erro da foto.
+    const linhas = congelado.aGravar.map((l) => ({
+      ...l,
+      arquivo: arquivos.get(l.arquivoId) as File,
+    }));
+    setFase("gravando");
+    setProgresso({ feito: 0, total: linhas.length });
+
+    let resultados: ResultadoFoto[];
+    try {
+      resultados = await gravarFotosPorCor(supabase, linhas, DEPS_GRAVACAO, {
+        onProgresso: (feito, total) => {
+          if (minha === geracao.current) setProgresso({ feito, total });
+        },
+      });
+    } catch (e) {
+      // `gravarFotosPorCor` nunca rejeita; se algo impensado lançar, cada foto aparece como erro com o motivo.
+      const mensagem = mensagemFotoCor(e);
+      resultados = congelado.aGravar.map((l) => ({
+        arquivoId: l.arquivoId,
+        nome: l.nome,
+        item: l.item,
+        status: "erro" as const,
+        mensagem,
+      }));
+    }
+    gravandoRef.current = false;
+
+    const gravadas = resultados.filter((r) => r.status === "gravada").length;
+    const jaTinham = resultados.filter((r) => r.status === "ja_tinha").length;
+    const erros = resultados.filter((r) => r.status === "erro").length;
+    if (gravadas > 0) {
+      for (const queryKey of CHAVES_A_INVALIDAR) void qc.invalidateQueries({ queryKey });
+    }
+    const resumo = textoResumoGravacao({
+      gravadas,
+      jaTinham,
+      erros,
+      fora: congelado.deFora.length,
+    });
+    if (erros > 0) toast.warning(resumo);
+    else toast.success(resumo);
+
+    if (minha !== geracao.current) return; // outra loja, outra tela: o resultado não é mais desta tela
+    setDesfecho({ plano: congelado, resultados });
+    setProgresso(null);
+    setFase("concluido");
   };
 
   // O exemplo é montado com o SKU do 1º item do catálogo.
@@ -308,6 +428,17 @@ export function ImportarFotosPorCor({
               : TEXTO_CONFERINDO_CATALOGO}
           </div>
         );
+      case "gravando":
+        return (
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {textoGravandoFotos(progresso?.feito ?? 0, progresso?.total ?? 0)}
+          </div>
+        );
+      case "concluido":
+        return desfecho ? (
+          <ResultadoFotosPorCor plano={desfecho.plano} resultados={desfecho.resultados} />
+        ) : null;
       case "previa":
         if (!plano || !catalogo) return null;
         return (
@@ -369,15 +500,26 @@ export function ImportarFotosPorCor({
       <Card className="min-h-72 p-5">{conteudoDaFase(fase)}</Card>
 
       <PageActionBar>
-        <Button variant="ghost" onClick={recomecar}>
+        <Button variant="ghost" onClick={recomecar} disabled={fase === "gravando"}>
           <ArrowLeft className="mr-2 h-4 w-4" /> {TEXTO_RECOMECAR}
         </Button>
         {fase === "previa" && plano && (
-          <span className="text-sm text-muted-foreground">
-            {textoResumoPrevia(plano.aGravar.length, plano.deFora.length)}
-          </span>
+          <>
+            <span className="text-sm text-muted-foreground">
+              {textoResumoPrevia(plano.aGravar.length, plano.deFora.length)}
+            </span>
+            <Button
+              className="ml-auto"
+              onClick={() => void confirmar()}
+              disabled={readOnly || plano.aGravar.length === 0}
+            >
+              <CheckCircle2 className="mr-2 h-4 w-4" /> {TEXTO_CONFIRMAR}
+            </Button>
+          </>
         )}
       </PageActionBar>
+
+      <UnsavedChangesGuard confirm={guarda.confirm} message={TEXTO_SAIR_GRAVANDO} />
     </div>
   );
 }

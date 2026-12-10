@@ -1,26 +1,61 @@
 // @vitest-environment happy-dom
 // Importar fotos por cor — o modo inteiro (`ImportarFotosPorCor`), com a leitura do servidor simulada:
 // fases vazio → conferindo → prévia, bloqueio do catálogo (R13), erro de leitura com "Tentar de novo" sem perder os
-// arquivos (R12 / P-57), limite do lote, escolha de outra foto, caixa "importar" (R15) e troca de loja.
+// arquivos (R12 / P-57), limite do lote, escolha de outra foto, caixa "importar" (R15) e troca de loja. E a gravação:
+// Confirmar → gravando → concluído (com o `gravarFotosPorCor` de verdade; só o cliente Supabase, a compressão e o upload são falsos).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 const h = vi.hoisted(() => ({
   tenant: "t1",
   modules: { produto_acabado: true, produto_importado: false } as Record<string, boolean>,
+  readOnly: false,
+  /** O cliente Supabase da tela: só a RPC da gravação e o storage (remover) são usados nestes testes. */
+  rpc: vi.fn(),
+  remover: vi.fn(),
+  comprimir: vi.fn(),
+  subir: vi.fn(),
+  /** Os argumentos de cada chamada do `useUnsavedGuard` (para provar `dirty` por fase). */
+  guarda: [] as { dirty: boolean; blockNav?: boolean }[],
+  mensagemGuarda: [] as (string | undefined)[],
 }));
 
 vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => h.tenant }));
 vi.mock("@/hooks/useTenantModules", () => ({
   useTenantModules: () => ({ modules: h.modules, pronto: true }),
 }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { fake: true } }));
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    rpc: (...a: unknown[]) => h.rpc(...a),
+    storage: { from: (b: string) => ({ remove: (p: string[]) => h.remover(b, p) }) },
+  },
+}));
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
-vi.mock("@/components/RequirePermission", () => ({ useReadOnly: () => false }));
+vi.mock("@/components/RequirePermission", () => ({ useReadOnly: () => h.readOnly }));
+// O guarda de saída precisa do roteador (`useBlocker`): aqui só registra com que argumentos a tela o chama e a mensagem.
+vi.mock("@/components/shared/UnsavedChangesGuard", async () => {
+  const { createElement: ce } = await import("react");
+  return {
+    useUnsavedGuard: (o: { dirty: boolean; blockNav?: boolean }) => {
+      h.guarda.push({ dirty: o.dirty, blockNav: o.blockNav });
+      return { requestClose: () => {}, requestAction: () => {}, confirm: { open: false } };
+    },
+    UnsavedChangesGuard: ({ message }: { message?: string }) => {
+      h.mensagemGuarda.push(message);
+      return ce("span", { "data-guarda": "" }, message);
+    },
+  };
+});
+vi.mock("@/lib/comprimir-imagem", () => ({ comprimirImagem: (f: File) => h.comprimir(f) }));
+vi.mock("@/components/planejamento/modelo-shared", () => ({
+  BUCKET: "modelos",
+  uploadFile: (f: File, prefixo: string) => h.subir(f, prefixo),
+}));
 vi.mock("@/components/shared/PageActionBar", async () => {
   const { createElement: ce } = await import("react");
   return {
@@ -54,6 +89,7 @@ const toastErro = vi.mocked(toast.error);
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
+let qc: QueryClient;
 const onOcupado = vi.fn();
 const criarUrl = vi.fn((f: File) => `blob:fake/${f.name}`);
 const revogarUrl = vi.fn();
@@ -102,7 +138,15 @@ const arq = (nome: string, tipo = "image/jpeg", bytes = 10) => {
 
 // ── montagem ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 function render() {
-  act(() => root!.render(createElement(ImportarFotosPorCor, { onOcupado })));
+  act(() =>
+    root!.render(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(ImportarFotosPorCor, { onOcupado }),
+      ),
+    ),
+  );
 }
 
 /** Monta e deixa a leitura inicial do catálogo terminar. */
@@ -127,7 +171,19 @@ beforeEach(() => {
   // a tela registra no console a leitura que falhou (ajuda o suporte); nos testes isso só faria barulho
   erroConsole = vi.spyOn(console, "error").mockImplementation(() => {});
   h.tenant = "t1";
+  h.readOnly = false;
   h.modules = { produto_acabado: true, produto_importado: false };
+  h.guarda.length = 0;
+  h.mensagemGuarda.length = 0;
+  h.rpc.mockReset().mockResolvedValue({ data: "gravado", error: null });
+  h.remover.mockReset().mockResolvedValue({ data: [], error: null });
+  h.comprimir
+    .mockReset()
+    .mockImplementation(async (f: File) => new File([f], f.name, { type: "image/jpeg" }));
+  h.subir
+    .mockReset()
+    .mockImplementation(async (f: File, prefixo: string) => `${prefixo}/up-${f.name}`);
+  qc = new QueryClient();
   catalogoMock.mockReset().mockResolvedValue(dados());
   estadoMock.mockReset().mockResolvedValue(new Map([["m1", [varianteAzul()]]]));
   toastErro.mockClear();
@@ -298,7 +354,10 @@ describe("ImportarFotosPorCor — seleção e conferência", () => {
     const barra = host!.querySelector("[data-barra]")!;
     expect(barra.textContent).toContain("1 vai receber · 2 ficam de fora");
     expect(botao("Recomeçar")).toBeDefined();
-    expect(texto()).not.toContain("Confirmar"); // a gravação é de outra tarefa
+    const confirmar = botao("Confirmar")!;
+    expect(confirmar).toBeDefined();
+    expect(confirmar.disabled).toBe(false);
+    expect(barra.contains(confirmar)).toBe(true);
   });
 
   it('mostra o progresso "Conferindo as cores… k/n" enquanto lê as cores', async () => {
@@ -485,3 +544,292 @@ function dadosItem() {
     reprovado: false,
   };
 }
+
+// ── gravação ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Promessa que o teste resolve na hora que quiser (para observar a tela ENQUANTO grava). */
+function adiavel<T>() {
+  let resolver!: (v: T) => void;
+  const promessa = new Promise<T>((r) => (resolver = r));
+  return { promessa, resolver };
+}
+
+/** Dois produtos × cor: Azul (m1) e Preto (m1) no mesmo produto, para ver o progresso andar de uma foto para a outra. */
+function dadosDuasCores(): DadosCatalogo {
+  return dados({
+    tecido1: [
+      {
+        modelo_id: "m1",
+        cores: [
+          { cor_id: "c-az", cor_apelido_id: null },
+          { cor_id: "c-pt", cor_apelido_id: null },
+        ],
+      },
+    ],
+    cores: [
+      { id: "c-az", nome: "Azul", sigla_sku: "AZ" },
+      { id: "c-pt", nome: "Preto", sigla_sku: "PT" },
+    ],
+  });
+}
+const variantePreto = (): VarianteServidor =>
+  varianteAzul({ variante_tecido_id: "vt2", cor_id: "c-pt", cor_nome: "Preto", ordem: 2 });
+
+const toastOk = vi.mocked(toast.success);
+const toastAviso = vi.mocked(toast.warning);
+const loteDuasFotos = () => [arq("OP1497AZ.jpg"), arq("OP1497PT.jpg"), arq("IMG_9.jpg")];
+const gravaUmaFoto = () => lote(); // 1 foto que vai (OP1497AZ.jpg) + a "outra" do lote + 1 sem SKU = 2 de fora
+const chavesInvalidadas = (espiao: ReturnType<typeof vi.spyOn>) =>
+  espiao.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey);
+
+describe("ImportarFotosPorCor — gravação (Confirmar → gravando → concluído)", () => {
+  beforeEach(() => {
+    toastOk.mockClear();
+    toastAviso.mockClear();
+  });
+
+  it("Confirmar: botão da barra de ações (ml-auto), habilitado na prévia; nada é gravado antes de clicar", async () => {
+    await montar();
+    await escolher(gravaUmaFoto());
+    const confirmar = botao("Confirmar")!;
+    expect(confirmar.className).toContain("ml-auto");
+    expect(confirmar.disabled).toBe(false);
+    expect(host!.querySelector("[data-barra]")!.contains(confirmar)).toBe(true);
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.subir).not.toHaveBeenCalled();
+  });
+
+  it("Confirmar fica desabilitado quando nenhuma foto vai ser gravada", async () => {
+    await montar();
+    await escolher(gravaUmaFoto());
+    const caixa = linha("0")!.querySelector<HTMLButtonElement>('button[role="checkbox"]')!;
+    await act(async () => caixa.click());
+    expect(texto()).toContain("Nenhuma foto vai ser gravada");
+    expect(botao("Confirmar")!.disabled).toBe(true);
+    await act(async () => botao("Confirmar")!.click());
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(fase()).toBe("previa");
+  });
+
+  it("Confirmar fica desabilitado em somente leitura e não grava nada", async () => {
+    h.readOnly = true;
+    await montar();
+    await escolher(gravaUmaFoto());
+    expect(botao("Confirmar")!.disabled).toBe(true);
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(fase()).toBe("previa");
+  });
+
+  it("grava: comprime, sobe com o prefixo do produto e chama a RPC com os argumentos do ponteiro da cor", async () => {
+    await montar();
+    await escolher(gravaUmaFoto());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(h.comprimir).toHaveBeenCalledTimes(1);
+    expect((h.comprimir.mock.calls[0][0] as File).name).toBe("OP1497AZ.jpg");
+    expect(h.subir).toHaveBeenCalledTimes(1);
+    expect(h.subir.mock.calls[0][1]).toBe("variante-fotos/m1");
+    expect(h.rpc).toHaveBeenCalledTimes(1);
+    expect(h.rpc).toHaveBeenCalledWith("modelo_variante_foto_preencher", {
+      _modelo_id: "m1",
+      _variante_tecido_id: "vt1",
+      _produto_variante_id: null,
+      _foto_path: "variante-fotos/m1/up-OP1497AZ.jpg",
+    });
+    expect(h.remover).not.toHaveBeenCalled();
+  });
+
+  it("enquanto grava: fase 'gravando', progresso k/n, Recomeçar desabilitado, abas ocupadas e guarda de saída ligada", async () => {
+    const duas = [
+      adiavel<{ data: string; error: null }>(),
+      adiavel<{ data: string; error: null }>(),
+    ];
+    h.rpc
+      .mockImplementationOnce(() => duas[0].promessa)
+      .mockImplementationOnce(() => duas[1].promessa);
+    catalogoMock.mockResolvedValue(dadosDuasCores());
+    estadoMock.mockResolvedValue(new Map([["m1", [varianteAzul(), variantePreto()]]]));
+    await montar();
+    await escolher(loteDuasFotos());
+    expect(fase()).toBe("previa");
+    // antes de confirmar: a guarda é chamada SEMPRE (regra dos hooks), com `dirty: false` e `blockNav: true`
+    expect(h.guarda.at(-1)).toEqual({ dirty: false, blockNav: true });
+
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(fase()).toBe("gravando");
+    expect(texto()).toContain("Gravando fotos… 0/2");
+    expect(botao("Recomeçar")!.disabled).toBe(true);
+    expect(botao("Confirmar")).toBeUndefined();
+    expect(onOcupado).toHaveBeenLastCalledWith(true);
+    expect(h.guarda.at(-1)).toEqual({ dirty: true, blockNav: true });
+    // o aviso da guarda é o do brief, palavra por palavra
+    expect(h.mensagemGuarda.at(-1)).toBe(
+      "As fotos ainda estão sendo gravadas. Se sair agora, as que faltam não serão gravadas (as já gravadas ficam).",
+    );
+
+    await act(async () => duas[0].resolver({ data: "gravado", error: null }));
+    await assentar();
+    expect(texto()).toContain("Gravando fotos… 1/2");
+    expect(fase()).toBe("gravando");
+
+    await act(async () => duas[1].resolver({ data: "gravado", error: null }));
+    await assentar();
+    expect(fase()).toBe("concluido");
+    expect(h.guarda.at(-1)).toEqual({ dirty: false, blockNav: true });
+    expect(onOcupado).toHaveBeenLastCalledWith(false); // concluído: nada em voo, as abas voltam
+  });
+
+  it("dois cliques seguidos em Confirmar gravam UMA vez só", async () => {
+    const adiada = adiavel<{ data: string; error: null }>();
+    h.rpc.mockImplementation(() => adiada.promessa);
+    await montar();
+    await escolher(gravaUmaFoto());
+    const confirmar = botao("Confirmar")!;
+    await act(async () => {
+      confirmar.click();
+      confirmar.click(); // antes de o React redesenhar a barra
+    });
+    await assentar();
+    expect(h.rpc).toHaveBeenCalledTimes(1);
+    expect(h.comprimir).toHaveBeenCalledTimes(1);
+    await act(async () => adiada.resolver({ data: "gravado", error: null }));
+    await assentar();
+    expect(h.rpc).toHaveBeenCalledTimes(1);
+    expect(fase()).toBe("concluido");
+  });
+
+  it("ao fim: resultado na tela, toast de sucesso com as contagens e as 4 chaves de cache invalidadas", async () => {
+    const espiao = vi.spyOn(qc, "invalidateQueries");
+    await montar();
+    await escolher(gravaUmaFoto());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(fase()).toBe("concluido");
+    expect(toastOk).toHaveBeenCalledTimes(1);
+    expect(toastOk).toHaveBeenCalledWith("1 gravada, 0 já tinham foto, 0 com erro, 2 fora");
+    expect(toastAviso).not.toHaveBeenCalled();
+    expect(chavesInvalidadas(espiao)).toEqual([
+      ["modelo-variante-fotos"],
+      ["shooting-cores"],
+      ["armario-variantes-disponiveis"],
+      ["armario-itens"],
+    ]);
+    // resultado: a gravada, a contagem e o botão do relatório
+    expect(host!.querySelector("[data-resultado-fotos]")).not.toBeNull();
+    expect(host!.querySelector('[data-resultado="0"]')!.getAttribute("data-status")).toBe(
+      "gravada",
+    );
+    expect(texto()).toContain("1 gravada");
+    expect(botao("Baixar relatório")).toBeDefined();
+    expect(botao("Recomeçar")!.disabled).toBe(false);
+    expect(host!.querySelector("[data-linha-a-gravar]")).toBeNull(); // a prévia saiu
+  });
+
+  it("'já tinha foto' não sobrescreve: remove o objeto subido, não invalida o cache e avisa com sucesso", async () => {
+    h.rpc.mockResolvedValue({ data: "ja_tinha", error: null });
+    const espiao = vi.spyOn(qc, "invalidateQueries");
+    await montar();
+    await escolher(gravaUmaFoto());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(h.remover).toHaveBeenCalledWith("modelos", ["variante-fotos/m1/up-OP1497AZ.jpg"]);
+    expect(espiao).not.toHaveBeenCalled(); // nenhuma foto nova: nada para atualizar
+    expect(toastOk).toHaveBeenCalledWith("0 gravadas, 1 já tinha foto, 0 com erro, 2 fora");
+    expect(host!.querySelector('[data-resultado="0"]')!.getAttribute("data-status")).toBe(
+      "ja_tinha",
+    );
+  });
+
+  it("com erro: toast de aviso (não de sucesso) e a mensagem em português aparece no resultado", async () => {
+    h.rpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: "P0001",
+        message: "mvf_variante_invalida: variante inexistente ou que nao pertence a este produto",
+      },
+    });
+    await montar();
+    await escolher(gravaUmaFoto());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(toastAviso).toHaveBeenCalledWith("0 gravadas, 0 já tinham foto, 1 com erro, 2 fora");
+    expect(toastOk).not.toHaveBeenCalled();
+    expect(host!.querySelector('[data-resultado="0"]')!.textContent).toContain(
+      "A cor não pertence mais a este produto.",
+    );
+  });
+
+  it("uma foto com erro não impede as outras: gravada + erro no mesmo lote, só a gravada invalida o cache", async () => {
+    h.rpc.mockResolvedValueOnce({ data: "gravado", error: null }).mockResolvedValueOnce({
+      data: null,
+      error: { code: "P0001", message: "mvf_modelo_invalido: x" },
+    });
+    catalogoMock.mockResolvedValue(dadosDuasCores());
+    estadoMock.mockResolvedValue(new Map([["m1", [varianteAzul(), variantePreto()]]]));
+    const espiao = vi.spyOn(qc, "invalidateQueries");
+    await montar();
+    await escolher(loteDuasFotos());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(fase()).toBe("concluido");
+    expect(toastAviso).toHaveBeenCalledWith("1 gravada, 0 já tinham foto, 1 com erro, 1 fora");
+    expect(espiao).toHaveBeenCalledTimes(4);
+    const status = Array.from(host!.querySelectorAll("[data-resultado]")).map((e) =>
+      e.getAttribute("data-status"),
+    );
+    expect(status.sort()).toEqual(["erro", "gravada"]);
+  });
+
+  it("Recomeçar no resultado volta ao início e relê o catálogo", async () => {
+    await montar();
+    await escolher(gravaUmaFoto());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    catalogoMock.mockClear();
+    await act(async () => botao("Recomeçar")!.click());
+    await assentar();
+    expect(fase()).toBe("vazio");
+    expect(catalogoMock).toHaveBeenCalledTimes(1);
+    expect(host!.querySelector("[data-resultado-fotos]")).toBeNull();
+  });
+
+  it("sair da tela no meio da gravação NÃO aborta: as fotos terminam, o cache é atualizado e o aviso aparece", async () => {
+    const adiada = adiavel<{ data: string; error: null }>();
+    h.rpc.mockImplementation(() => adiada.promessa);
+    const espiao = vi.spyOn(qc, "invalidateQueries");
+    await montar();
+    await escolher(gravaUmaFoto());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    expect(fase()).toBe("gravando");
+    act(() => root!.unmount());
+    root = null;
+    expect(onOcupado).toHaveBeenLastCalledWith(false); // as abas da página são liberadas ao desmontar
+    await act(async () => adiada.resolver({ data: "gravado", error: null }));
+    await assentar();
+    expect(toastOk).toHaveBeenCalledWith("1 gravada, 0 já tinham foto, 0 com erro, 2 fora");
+    expect(espiao).toHaveBeenCalledTimes(4);
+  });
+
+  it("trocar de loja durante a gravação: o resultado da loja antiga não aparece na nova, mas o aviso e o cache valem", async () => {
+    const adiada = adiavel<{ data: string; error: null }>();
+    h.rpc.mockImplementation(() => adiada.promessa);
+    const espiao = vi.spyOn(qc, "invalidateQueries");
+    await montar();
+    await escolher(gravaUmaFoto());
+    await act(async () => botao("Confirmar")!.click());
+    await assentar();
+    h.tenant = "t2";
+    render();
+    await assentar();
+    expect(fase()).toBe("vazio");
+    await act(async () => adiada.resolver({ data: "gravado", error: null }));
+    await assentar();
+    expect(fase()).toBe("vazio");
+    expect(host!.querySelector("[data-resultado-fotos]")).toBeNull();
+    expect(toastOk).toHaveBeenCalledTimes(1);
+    expect(espiao).toHaveBeenCalledTimes(4);
+  });
+});
