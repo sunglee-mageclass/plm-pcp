@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# DEPLOY DAS FOTOS POR COR (10/dez) — funções comuns do kit. NÃO roda sozinho: os outros scripts fazem `. "$(dirname "$0")/lib-kit.sh"`.
+# bash 3.2 do macOS: sem declare -A, sem mapfile, sem ${x,,}. Tudo com umask 077 (o que o kit grava só você lê).
+umask 077
+
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(git -C "$KIT" rev-parse --show-toplevel)"
+MIG="$ROOT/supabase/migrations"
+ROLL="$ROOT/supabase/rollback"
+PINS_TXT="$KIT/pins.txt"
+
+BRANCH_ESPERADA="importar/fotos-por-cor"
+BASE56="01286db5"   # commit do código do 56º (Exportar), que JÁ está em produção. Tudo em src/ e supabase/ que o HEAD tem além disto = a feature "Fotos por cor" (lista EXPECT do pins.txt).
+# Version ID do 56º no ar (rollback do site = voltar a este no painel Cloudflare; e é o que TEM de estar ATIVO antes de publicar este site)
+VERSAO_56="b54b1962-3121-4a9e-a8dd-039c98b7f1a8"
+# Caminhos que entram no build do site (e que o portão, o repin e o preflight conferem contra o SITE_REF do pins.txt): public/ sobe como asset,
+# tsconfig.json resolve caminhos, bun.lock/bunfig.toml mexem nas dependências. Sem espaços nos nomes (usado sem aspas, de propósito).
+SITE_PATHS="src supabase wrangler.jsonc vite.config.ts package.json package-lock.json public tsconfig.json bun.lock bunfig.toml"
+# Só para o `git status` (árvore suja): src/routeTree.gen.ts é GERADO pelo build/vite a partir de src/routes; uma regeração local dele não muda o que sobe
+# (o build o refaz) e pararia o deploy à toa. O `git diff` contra o SITE_REF continua com SITE_PATHS inteiro e cobre a versão commitada.
+SITE_PATHS_LOCAL="$SITE_PATHS :(exclude)src/routeTree.gen.ts"
+
+M="20261227100000_modelo_variante_foto_preencher"   # a ÚNICA migration desta entrega (+ o inverso ${M}_down em supabase/rollback)
+# As 2 migrations do 56º (Exportar): o Passo 0 exige que as 2 funções delas já estejam DEPOIS em produção (o md5 DEPOIS é lido DELAS, como no kit do 56º).
+M1="20261226100000_exportar_lancamento"
+M2="20261226110000_export_tecido_colunas"
+
+# md5 do prosrc das 3 funções que JÁ existem e que esta entrega NÃO toca (vêm da CÓPIA LOCAL: produção nunca foi lida; se diferir, o Passo 0 PARA e mostra o md5 real)
+MD5_SALVAR_CORE="92ac7a0c7e6ae496c54b5d061a05c65f"   # public._modelo_variante_foto_salvar_core(uuid,uuid,uuid,uuid,uuid,text)  (a guarda da migration confere este)
+MD5_SALVAR="f53aceefa90d832571b64131c9d2d5a6"        # public.modelo_variante_foto_salvar(uuid,uuid,uuid,uuid,uuid,text)
+MD5_LISTAR="b8653db2b9d364e2d3508494c92e5e2e"        # public.modelo_variante_fotos_listar(uuid)
+
+BKP_RAIZ="${BKP_RAIZ:-$HOME/backup-fotos-por-cor-1012}"   # BKP_RAIZ só é trocado para testar o kit sem poluir a pasta de verdade
+
+die() { echo "PARE: $*" >&2; exit 1; }
+
+md5f() { if command -v md5 >/dev/null 2>&1; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
+md5stdin() { if command -v md5 >/dev/null 2>&1; then md5 -q; else md5sum | cut -d' ' -f1; fi; }
+
+# URL do banco: arquivo da convenção do projeto (/tmp/dburl.txt). DBURL_FILE só existe para testar o kit contra a cópia local.
+db_init() {
+  DBURL_FILE="${DBURL_FILE:-/tmp/dburl.txt}"
+  [ -r "$DBURL_FILE" ] || die "não consegui ler $DBURL_FILE (a URL do banco, convenção do projeto)"
+  DB="$(cat "$DBURL_FILE")"
+  [ -n "$DB" ] || die "$DBURL_FILE está vazio"
+  local perm
+  perm=$(stat -f '%Lp' "$DBURL_FILE" 2>/dev/null || stat -c '%a' "$DBURL_FILE" 2>/dev/null || echo "?")
+  case "$perm" in
+    600|400) ;;
+    *) echo "!!!!!!!! AVISO: $DBURL_FILE está com permissão $perm — a URL tem a SENHA do banco e outros usuários desta máquina podem lê-la."
+       echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE" ;;
+  esac
+  export PGCONNECT_TIMEOUT=15   # sem rede o psql não pendura
+  # Só o destino (host:porta/banco), SEM usuário nem senha: para você conferir ONDE o script vai agir.
+  echo "banco alvo: $(printf '%s' "$DB" | sed -E 's#^[A-Za-z0-9+.-]+://([^@/]*@)?##; s#\?.*$##')"
+}
+
+# Lê o valor de uma linha "RESULTADO <chave> <valor>" da saída do Passo 0 (em $1 = saída inteira, $2 = chave)
+resultado() { awk -v k="$2" '$1=="RESULTADO" && $2==k {print $3; exit}' <<<"$1"; }
+
+# ---------------------------------------------------------------------------------------------------------------------
+# md5 das 2 funções do EXPORTAR (56º) = md5 do pg_get_functiondef DEPOIS, LIDO das próprias migrations do Exportar (cabeçalho + guarda +
+# pós-condição têm de concordar entre si). Nada de md5 do Exportar fixo neste kit.
+# ---------------------------------------------------------------------------------------------------------------------
+# imprime "<antes> <depois>" da migration (arquivo em $1)
+md5s_da_migration() {
+  local f="$1" g a d ha hd pd
+  [ -f "$f" ] || die "$f ausente (este checkout não tem a migration)"
+  g="$(grep -m1 -E "v NOT IN \('[0-9a-f]{32}', '[0-9a-f]{32}'\)" "$f")" || die "$f: não achei a guarda md5 (v NOT IN ('antes', 'depois')) — formato inesperado"
+  a="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\1/")"
+  d="$(printf '%s\n' "$g" | sed -E "s/.*NOT IN \('([0-9a-f]{32})', '([0-9a-f]{32})'\).*/\2/")"
+  # `|| true`: sob set -e/pipefail um grep sem achado derrubaria o script SEM mensagem; vazio cai no `die` logo abaixo, que explica.
+  ha="$(sed -n -E 's/^--[[:space:]]+ANTES[[:space:]]+([0-9a-f]{32}).*/\1/p' "$f" | head -1 || true)"
+  hd="$(sed -n -E 's/^--[[:space:]]+DEPOIS[[:space:]]+([0-9a-f]{32}).*/\1/p' "$f" | head -1 || true)"
+  pd="$(grep -m1 -E "<> '[0-9a-f]{32}' THEN" "$f" | sed -E "s/.*<> '([0-9a-f]{32})' THEN.*/\1/" || true)"
+  [ -n "$a" ] && [ -n "$d" ] && [ "$a" != "$d" ] || die "$f: md5 da guarda ilegível"
+  [ "$a" = "$ha" ] && [ "$d" = "$hd" ] && [ "$d" = "$pd" ] \
+    || die "$f: o md5 ANTES/DEPOIS da guarda ($a / $d) não bate com o cabeçalho ($ha / $hd) e a pós-condição ($pd) — migration inconsistente"
+  echo "$a $d"
+}
+
+# Carrega M1_DEPOIS/M2_DEPOIS (md5 do pg_get_functiondef das 2 funções do Exportar já no ar no 56º)
+carrega_md5_exportar() {
+  local r
+  r="$(md5s_da_migration "$MIG/$M1.sql")" || exit 1; M1_DEPOIS="${r#* }"
+  r="$(md5s_da_migration "$MIG/$M2.sql")" || exit 1; M2_DEPOIS="${r#* }"
+}
+
+# Modo --volta: tenta ler; se as migrations do Exportar não estiverem aqui ou estiverem ilegíveis, deixa vazio (o Passo 0 mostra NA e a volta segue)
+carrega_md5_exportar_leniente() {
+  local r
+  M1_DEPOIS=""; M2_DEPOIS=""
+  if r="$(md5s_da_migration "$MIG/$M1.sql" 2>/dev/null)"; then M1_DEPOIS="${r#* }"; fi
+  if r="$(md5s_da_migration "$MIG/$M2.sql" 2>/dev/null)"; then M2_DEPOIS="${r#* }"; fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# md5 do prosrc das 2 funções NOVAS = LIDO DO TEXTO da migration (sem banco). prosrc = o texto entre `AS $function$` e `$function$;`, começando
+# pela quebra de linha logo depois do `$function$` de abertura. $1 = arquivo, $2 = nome da função (sem schema). Falha (vazio) se não achar.
+# ---------------------------------------------------------------------------------------------------------------------
+corpo_funcao() {
+  awk -v nome="$2" '
+    $0 ~ ("^CREATE OR REPLACE FUNCTION public\\." nome "\\(") { achou = 1; next }
+    achou == 1 && $0 == "AS $function$" { dentro = 1; printf "\n"; next }
+    dentro == 1 && $0 == "$function$;" { exit }
+    dentro == 1 { print }
+  ' "$1"
+}
+md5_prosrc_da_migration() {
+  local f="$1" nome="$2" n
+  n="$(corpo_funcao "$f" "$nome" | wc -l | tr -d ' ')"
+  [ "$n" -gt 5 ] || die "$f: não achei o corpo da função $nome (formato da migration mudou?)"
+  corpo_funcao "$f" "$nome" | md5stdin
+}
+
+# pins.txt = a versão APROVADA (gerada por ./repin.sh depois da revisão final): SITE_REF, FILE (2), EXPECT (lista exata de src/ e supabase/ em relação ao
+# 56º) e FN (2). A conferência abaixo roda sem banco.
+site_ref() { awk '$1=="SITE_REF"{print $2; exit}' "$PINS_TXT"; }
+# FN_CORE/FN_WRAP = md5 do prosrc das 2 funções novas, como o pins.txt os guarda (sem conferir git nem arquivos: o modo --volta usa só isto)
+carrega_fn_dos_pins() {
+  [ -f "$PINS_TXT" ] || die "pins.txt ausente (rode ./repin.sh depois da revisão final)"
+  FN_CORE="$(awk '$1=="FN" && $2 ~ /_modelo_variante_foto_preencher_core\(/ {print $3; exit}' "$PINS_TXT")"
+  FN_WRAP="$(awk '$1=="FN" && $2 ~ /\.modelo_variante_foto_preencher\(/ {print $3; exit}' "$PINS_TXT")"
+  [ -n "$FN_CORE" ] && [ -n "$FN_WRAP" ] || die "pins.txt: linhas FN ilegíveis"
+}
+pins_ok() {
+  [ -f "$PINS_TXT" ] || die "pins.txt ausente (rode ./repin.sh depois da revisão final)"
+  local tag f pin got
+  while read -r tag f pin; do
+    [ "$tag" = "FILE" ] || continue
+    [ -f "$ROOT/$f" ] || die "arquivo ausente: $f"
+    [ "$(md5f "$ROOT/$f")" = "$pin" ] || die "$f difere da versão aprovada em pins.txt (md5 esperado $pin) — a migration foi mudada depois da aprovação: o controlador roda ./repin.sh após a revisão"
+  done < "$PINS_TXT"
+  [ "$(grep -c '^FILE ' "$PINS_TXT")" = "2" ] || die "pins.txt deve ter 2 linhas FILE (a migration e o inverso)"
+  [ "$(grep -c '^EXPECT ' "$PINS_TXT")" -ge 1 ] || die "pins.txt sem linhas EXPECT"
+  [ "$(grep -c '^FN ' "$PINS_TXT")" = "2" ] || die "pins.txt deve ter 2 linhas FN (as 2 funções novas)"
+  # FN = md5 do prosrc, lido do texto da migration: tem de coincidir com o que o pins.txt guarda (senão o Passo 0 compararia o banco com um md5 velho)
+  carrega_fn_dos_pins
+  got="$(md5_prosrc_da_migration "$MIG/$M.sql" _modelo_variante_foto_preencher_core)" || exit 1
+  [ "$got" = "$FN_CORE" ] || die "o corpo de _modelo_variante_foto_preencher_core na migration (md5 $got) não bate com o FN do pins.txt ($FN_CORE): rode ./repin.sh"
+  got="$(md5_prosrc_da_migration "$MIG/$M.sql" modelo_variante_foto_preencher)" || exit 1
+  [ "$got" = "$FN_WRAP" ] || die "o corpo de modelo_variante_foto_preencher na migration (md5 $got) não bate com o FN do pins.txt ($FN_WRAP): rode ./repin.sh"
+}
+
+# Lista (ordenada) dos arquivos de src/ e supabase/ que o HEAD tem de diferente do 56º. Sem aspas de caminho (core.quotepath=off).
+diff_src_supabase() { git -c core.quotepath=off -C "$ROOT" diff --name-only "$BASE56" HEAD -- src supabase | LC_ALL=C sort; }
+expect_dos_pins() { awk '$1=="EXPECT"{print $2}' "$PINS_TXT" | LC_ALL=C sort; }
+confere_expect() {
+  local want got
+  want="$(expect_dos_pins)"; got="$(diff_src_supabase)"
+  if [ "$want" != "$got" ]; then
+    echo "Diferença entre a lista EXPECT do pins.txt (<) e o que o HEAD tem além do 56º (>):" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2 || true
+    die "a lista de arquivos de src/ e supabase/ mudou desde a revisão (ou o HEAD não é o revisado): o controlador roda ./repin.sh após a revisão — nada foi aplicado"
+  fi
+}
+# O diff de supabase/migrations e supabase/rollback contra o 56º é EXATAMENTE a migration e o inverso desta entrega (nenhuma migration a mais no lote)
+confere_migrations_do_diff() {
+  local got want
+  got="$(git -c core.quotepath=off -C "$ROOT" diff --name-status "$BASE56" HEAD -- supabase/migrations | LC_ALL=C sort)"
+  want="$(printf 'A\tsupabase/migrations/%s.sql\n' "$M")"
+  if [ "$got" != "$want" ]; then
+    echo "Migrations do HEAD que NÃO estavam no 56º ($BASE56):" >&2; echo "$got" >&2
+    die "diferente da única esperada ($M): há migration a mais (ou a menos) neste lote — não aplique no escuro"
+  fi
+  got="$(git -c core.quotepath=off -C "$ROOT" diff --name-status "$BASE56" HEAD -- supabase/rollback | LC_ALL=C sort)"
+  want="$(printf 'A\tsupabase/rollback/%s_down.sql\n' "$M")"
+  if [ "$got" != "$want" ]; then
+    echo "Inversos do HEAD que NÃO estavam no 56º ($BASE56):" >&2; echo "$got" >&2
+    die "supabase/rollback do HEAD difere do 56º em algo além do inverso desta entrega (${M}_down)"
+  fi
+}
+
+# Conferência pelo GIT (o banco não tem tabela de controle). Roda ANTES de tocar no banco.
+preflight_git() {
+  [ "$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)" = "$BRANCH_ESPERADA" ] || die "checkout fora da branch $BRANCH_ESPERADA"
+  [ -z "$(git -C "$ROOT" status --porcelain -- supabase/migrations supabase/rollback)" ] || die "supabase/migrations ou supabase/rollback com alteração local"
+  git -C "$ROOT" merge-base --is-ancestor "$BASE56" HEAD || die "o código do 56º ($BASE56) não é ancestral deste HEAD: este checkout não contém o Exportar que está no ar — publicar este site o DESFARIA"
+  pins_ok
+  # O código do site tem de ser o revisado (SITE_REF do pins.txt): conferir AQUI, antes de tocar no banco.
+  local ref; ref="$(site_ref)"; [ -n "$ref" ] || die "pins.txt sem SITE_REF"
+  git -C "$ROOT" rev-parse --verify -q "${ref}^{commit}" >/dev/null || die "o SITE_REF $ref do pins.txt não existe neste checkout — nada foi aplicado"
+  git -C "$ROOT" merge-base --is-ancestor "$ref" HEAD || die "o SITE_REF $ref não é ancestral (nem igual) ao HEAD — nada foi aplicado"
+  git -C "$ROOT" diff --quiet "$ref" HEAD -- $SITE_PATHS \
+    || die "o código do site mudou depois do commit revisado ($ref): o controlador roda ./repin.sh após a revisão — nada foi aplicado"
+  local sujos; sujos="$(git -C "$ROOT" status --porcelain -- $SITE_PATHS_LOCAL)"
+  [ -z "$sujos" ] || { printf 'Arquivos alterados/novos neste checkout:\n%s\n' "$sujos" >&2; die "alteração local em arquivo do site/banco (lista acima) — o portão do site pararia depois da ida; nada foi aplicado. NÃO commite: cole a lista para o controlador."; }
+  confere_expect
+  confere_migrations_do_diff
+  carrega_md5_exportar
+  echo "OK git: o código do 56º ($BASE56) está contido; o HEAD só acrescenta a migration desta entrega (+ o inverso) e os $(grep -c '^EXPECT ' "$PINS_TXT") arquivos de src/ e supabase/ da lista EXPECT; md5 dos 2 SQL e das 2 funções conferem com pins.txt; código do site = o revisado ($ref)."
+  printf '     md5 do prosrc das 2 funções novas (lido da migration): core %.8s… | wrapper %.8s…\n' "$FN_CORE" "$FN_WRAP"
+}
+
+# Roda o Passo 0 (SQL só leitura). Saída inteira em stdout; erro de conexão/SQL = exit != 0.
+# $M1_DEPOIS/$M2_DEPOIS vazios (modo --volta sem as migrations do Exportar) = o Passo 0 mostra NA nessas 2 linhas.
+roda_passo0() {
+  psql "$DB" -X -q -v ON_ERROR_STOP=1 \
+    -v "fn_core_md5=$FN_CORE" -v "fn_wrap_md5=$FN_WRAP" \
+    -v "md5_salvar_core=$MD5_SALVAR_CORE" -v "md5_salvar=$MD5_SALVAR" -v "md5_listar=$MD5_LISTAR" \
+    -v "m1_depois=${M1_DEPOIS:-}" -v "m2_depois=${M2_DEPOIS:-}" \
+    -f "$KIT/passo0-fotos.sql"
+}
+
+# Aplica um arquivo SQL (migration/inverso) com ON_ERROR_STOP; guarda o log; explica 55P03/40P01.
+aplica_sql() {
+  local arq="$1" nome="$2" log="$3"
+  echo; echo ">>> aplicando $nome"
+  if psql "$DB" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$arq" 2>&1 | tee -a "$log"; then
+    echo "<<< $nome OK"
+  else
+    if grep -q -E '55P03|40P01' "$log"; then
+      echo "55P03/40P01 = NADA mudou (trava de tempo/deadlock): rode o script de novo — o que já passou o script pula." >&2
+    else
+      echo "Erro fora de 55P03/40P01 = PARE e avise (não tente de novo no escuro). Log: $log" >&2
+    fi
+    exit 1
+  fi
+}

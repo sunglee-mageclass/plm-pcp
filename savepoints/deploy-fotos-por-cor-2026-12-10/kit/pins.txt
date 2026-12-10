@@ -1,0 +1,23 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código do site revisado + md5 dos 2 SQL + lista EXPECT + md5 do prosrc das 2 funções novas.
+SITE_REF e391c8cf
+FILE supabase/migrations/20261227100000_modelo_variante_foto_preencher.sql 3fe2b6dc13ddb7957530945aff8f1070
+FILE supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql 996d73958c97f5ee4c9b6b41fee48985
+EXPECT src/components/importar/fotos-cor/ImportarFotosPorCor.tsx
+EXPECT src/components/importar/fotos-cor/PreviaFotosPorCor.tsx
+EXPECT src/components/importar/fotos-cor/ResultadoFotosPorCor.tsx
+EXPECT src/lib/import/fotos-cor/casar.ts
+EXPECT src/lib/import/fotos-cor/catalogo.ts
+EXPECT src/lib/import/fotos-cor/estado-cores.ts
+EXPECT src/lib/import/fotos-cor/gravar.ts
+EXPECT src/lib/import/fotos-cor/plano.ts
+EXPECT src/lib/import/fotos-cor/relatorio.ts
+EXPECT src/lib/import/fotos-cor/soltar.ts
+EXPECT src/lib/import/fotos-cor/textos.ts
+EXPECT src/lib/import/fotos-cor/tipos.ts
+EXPECT src/lib/import/oferta.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/routes/_authenticated/cadastro.importar.tsx
+EXPECT supabase/migrations/20261227100000_modelo_variante_foto_preencher.sql
+EXPECT supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql
+FN public._modelo_variante_foto_preencher_core(uuid,uuid,uuid,text) d37cfb4d336ab4b74f480fa22fef1f6e
+FN public.modelo_variante_foto_preencher(uuid,uuid,uuid,text) 333ed28c9b52534c319c5fe2134ceaec

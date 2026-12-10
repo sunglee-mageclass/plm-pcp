@@ -1,0 +1,53 @@
+# DEPLOY DAS FOTOS POR COR — 10/dez (aba "Fotos por cor" em Importar Dados)
+
+Branch `importar/fotos-por-cor` (worktree `importar-fotos-cor`, `.env` já copiado do principal). **Quem publica é o DONO** (nunca o agente). Portão da casa: **Prévia 5190** (local, nada em produção): você testa arrastar arquivos e uma pasta e decide os textos pendentes; se pedir ajuste, o controlador faz, refaz o `./repin.sh` e avisa ANTES do passo 2. Pasta do kit: `savepoints/deploy-fotos-por-cor-2026-12-10/kit`. Roteiro curto no painel: `painel-roteiro.json`.
+
+## O que sobe
+- **Site:** o código do 56º (Exportar, já no ar: Version ID `b54b1962-3121-4a9e-a8dd-039c98b7f1a8`) + a aba **Fotos por cor** em Importar Dados (soltar fotos ou uma pasta; o nome do arquivo decide o produto e a cor; prévia casadas × de fora × troca de foto; grava foto a foto e nunca sobrescreve foto que já existe). Os arquivos de `src/` e `supabase/` que diferem do 56º (`01286db5`) são **exatamente** os 17 da lista `EXPECT` do `pins.txt` (15 de `src/` + a migration + o inverso).
+- **Banco: 1 migration, SÓ funções novas** — `20261227100000_modelo_variante_foto_preencher` cria `public.modelo_variante_foto_preencher(uuid,uuid,uuid,text)` (wrapper) e `public._modelo_variante_foto_preencher_core(uuid,uuid,uuid,text)`. Nenhum dado, tabela ou policy muda; sem trava de tabela (`lock_timeout 3s` dentro da migration). Guarda o md5 do `prosrc` da `_modelo_variante_foto_salvar_core` (`92ac7a0c…`) e dá `NOTIFY pgrst, 'reload schema'` no fim. Inverso: `supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql` (DROP das 2 funções).
+- **Não há migration a mais no lote:** o Passo 0 PROVA pelo git (`diff 01286db5..HEAD` de `supabase/migrations` e `supabase/rollback` = exatamente a migration e o `_down` acima; qualquer outra coisa = PARE).
+
+## Ordem: banco ANTES do site (e por que não precisa de horário calmo)
+- **Site novo + banco velho:** toda foto falha em "Falha ao gravar a foto." (o arquivo enviado é apagado; nada é sobrescrito; erro `PGRST202` = função inexistente, recusa definitiva). **Site velho + banco novo:** inofensivo.
+- **Horário calmo NÃO é necessário:** a ida só cria 2 funções (catálogo), não pega trava de tabela e não toca em dado. `55P03`/`40P01` = nada mudou, rode o script de novo.
+
+## O que o `pins.txt` fixa (e o `repin.sh`)
+`SITE_REF` = o **último commit que tocou o código do site** (não o HEAD do kit: o commit do kit só mexe em `savepoints/`); `FILE` = md5 da migration e do inverso; `EXPECT` = a lista exata dos arquivos de `src/` e `supabase/` além do 56º; `FN` = md5 do `prosrc` das 2 funções novas (lido do texto da migration, igual ao do Postgres). Se a migration, o código ou os textos do site mudarem depois da revisão, o Passo 0, a ida (**antes de tocar no banco**) e o portão **param de propósito** com "rode ./repin.sh": só o **controlador** roda o `./repin.sh` (não toca no banco; exige árvore limpa) e commita só o `pins.txt`, por caminho.
+⚠️ O md5 das **3 funções antigas** de foto por cor (`_modelo_variante_foto_salvar_core` `92ac7a0c…`, `modelo_variante_foto_salvar` `f53aceef…`, `modelo_variante_fotos_listar` `b8653db2…`) vem da **cópia LOCAL**: produção nunca foi lida. Se diferir, o Passo 0 PARA e mostra o md5 real (nada é aplicado).
+
+## Passo a passo (todos os scripts na pasta do kit)
+1. **Prévia 5190** (portão; local). Se pedir ajuste: controlador corrige, refaz o `repin` e avisa antes do passo 2.
+2. **Backup + Passo 0 (só leitura — pode ser HOJE):**
+   ```
+   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/importar-fotos-cor/savepoints/deploy-fotos-por-cor-2026-12-10/kit"
+   chmod 600 /tmp/dburl.txt
+   ./backup-antes.sh
+   ./passo0.sh
+   ```
+   `backup-antes.sh` cria uma pasta NOVA em `~/backup-fotos-por-cor-1012/AAAAMMDD-HHMMSS/` (nunca sobrescreve; a pasta tem dado de produção) com os dados de `modelo_variante_fotos` (CSV), o texto das 3 funções antigas, o `proacl` de todas as funções `*foto*` e a definição do índice `uq_mvf_variante`. O storage não é tocado. Esperado no fim do Passo 0: `VEREDITO ok. funcoes_novas=ANTES`. **Qualquer `INESPERADO` ou `PARE` = pare e avise** (nada foi aplicado). Ele confere: git (branch, árvore limpa, o 56º contido, código do site = `SITE_REF`, `EXPECT` = diff, só a migration do lote), md5 dos 2 SQL e das 2 funções, tabela e índice `uq_mvf_variante` (único, válido, `NULLS NOT DISTINCT`, as 5 colunas), os 3 helpers, as 3 funções antigas, as 2 funções do Exportar no nível do 56º, e o estado das 2 novas (ANTES = ausentes | DEPOIS = md5 do pin | qualquer outra coisa = PARE).
+3. **Ida do banco:** `./ida-fotos.sh` (pede `SIM`). Refaz o Passo 0, aplica a migration só se estiver ANTES (se já está DEPOIS, pula: rodar de novo é seguro), exige as 2 funções DEPOIS e a ACL certa (`_core` sem EXECUTE para PUBLIC/anon/authenticated; wrapper com `authenticated` e `service_role`, sem anon/PUBLIC) e roda o **smoke** (só leitura: metadados + 1 chamada do wrapper SEM login, que tem de falhar com `42501 mvf_nao_autenticado` e nunca escrever). Termina com "BANCO PRONTO — aguarde ~10 s (o PostgREST recarrega o esquema) e rode ./portao-site.sh".
+4. **Portão do site:** `./portao-site.sh` (confere banco DEPOIS, branch, árvore limpa, código = o revisado, o 56º contido, `EXPECT` = diff, `.env` do Supabase de produção sem imprimir segredo, `CLOUDFLARE_ENV` não exportada, build limpo, site idêntico ao commit depois do build, Worker `sistrama`, host de produção no bundle, tamanho do Worker e `wrangler deploy --dry-run` — que **não publica**). Esperado ≈ **2530 KiB gzip** (medido em 10/dez; o 56º ficou em ~2510); **PARA se passar de 2900** (limite do plano: 3072). Se a prévia 5190 ainda estiver aberta o script avisa (o build e a prévia mexem no mesmo `src/routeTree.gen.ts`); ele não a derruba.
+5. **Antes de publicar:** no painel Cloudflare (Workers › sistrama › Deployments) a versão **ATIVA** tem de ser `b54b1962-3121-4a9e-a8dd-039c98b7f1a8` (o 56º, Exportar). **Se for outra, PARE e avise:** houve deploy depois do 56º e este site o desfaria. Só então (**só o dono**):
+   ```
+   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/importar-fotos-cor" && npx wrangler deploy
+   ```
+   Anote o **Version ID** novo e o de volta (56º): `b54b1962-3121-4a9e-a8dd-039c98b7f1a8`.
+6. **Conferir na tela (Cmd+Shift+R; abas abertas antes precisam recarregar):** Importar Dados › **Fotos por cor** › arraste um lote pequeno (3 fotos da mesma cor, 1 SKU repetido, 1 cor que já tem foto, 1 HEIC, `IMG_0001.jpg`, 1 com tamanho colado no nome) → a **prévia** (casadas × de fora, troca de foto) → **Confirmar** → confira no card, **Sheet › Anexos › Foto por cor**, e no **Armário** → rode o **MESMO lote de novo**: tem de dar **0 gravadas** ("já tinha foto"). **Como é produção:** use fotos de teste de uma cor que você aceita ter com foto de teste (a foto gravada só some trocando no card).
+
+## Volta (LIFO): SITE primeiro, depois o banco
+1. **SITE:** painel Cloudflare, volte ao Version ID do 56º: `b54b1962-3121-4a9e-a8dd-039c98b7f1a8`.
+2. **BANCO:** `./volta-fotos.sh` (usa `passo0.sh --volta`: não confere git nem pins; pede `SIM`; aplica o `_down`; confere as 2 funções ausentes e as 3 antigas intactas). Só apaga as 2 funções novas: **nenhum dado volta sozinho e nada é apagado** — as fotos já gravadas em `modelo_variante_fotos` e os arquivos no bucket `modelos` **ficam** (a foto gravada só some trocando no card). O inverso roda **ANTES** do `20261206100000_down` (LIFO: o `_down` antigo derruba a tabela das fotos). Se as 2 funções já estão ausentes, o script diz "nada a desfazer".
+
+## Avisos ao dono
+- Quem estiver com o sistema aberto antes do deploy precisa **recarregar** (Cmd+Shift+R).
+- **PNG com transparência vira JPEG com fundo preto** (a foto é recomprimida em JPEG antes de subir).
+- A aba **só aparece no menu para administradores** (item "Importar Dados", grupo Sistema) e, dentro dela, só para quem edita Importar, tem a Criação ligada e edita o Planejamento ou o Desenvolvimento.
+- O catálogo é **lido na hora** a partir de REF, siglas e Formato do SKU da loja: o nome certo do arquivo é o **SKU do Exportar dados, nível "Até cor"** (o nome começa pelo SKU; o resto é fim, separador ou tamanho da loja).
+- **A URL do banco (com a SENHA) aparece no argv do `psql`** (`psql "$DB"`) por convenção do projeto (`psql "$(cat /tmp/dburl.txt)"`), igual aos kits anteriores; mitigação: `umask 077` em todos os scripts e `chmod 600 /tmp/dburl.txt` (os scripts avisam em destaque se a permissão estiver aberta, sem bloquear). Os scripts só imprimem o destino (host:porta/banco), nunca usuário nem senha.
+- **Limpeza no fim — NÃO apague `~/backup-fotos-por-cor-1012` (nem os outros `~/backup-*`) nem `/tmp/dburl.txt` agora:** ainda há deploys na fila (tecido por mês, preço do conjunto etc.) que usam a mesma URL e o backup é a volta manual de dado. Só o `chmod 600 /tmp/dburl.txt` vale hoje. O portão já fecha o `dist/server/.dev.vars` (cópia do `.env` gerada pelo build).
+
+## Provas feitas (10/dez, num banco de teste isolado `kit_teste` no Postgres LOCAL — nunca em produção)
+`bash -n` em todos os `.sh` (shellcheck não estava instalado); esquema `public`+`auth` de uma cópia local restaurado em `kit_teste`: Passo 0 reconhece ANTES e DEPOIS; `ida-fotos.sh` aplica (SIM por stdin) e deixa DEPOIS com o `prosrc` = pins; rodar a ida de novo pula; smoke passa (`42501 mvf_nao_autenticado`, sem escrita); `volta-fotos.sh` desfaz e "nada a desfazer" na segunda; estados fora do esperado (só uma das 2 funções, md5 de função antiga alterado de propósito, `pins.txt` adulterado) dão PARE antes de qualquer SQL de escrita; banco inalcançável, sem `DBURL_FILE` e arquivo vazio abortam antes de aplicar; o backup restaura as funções antigas (`psql -X -1 -v ON_ERROR_STOP=1 -f funcoes-antes.sql`); `portao-site.sh` inteiro (build + dry-run) passou. Detalhe e saídas: `.superpowers/sdd/plano-en-headings/kit-report.md` (fora do git).
+
+## Onde este kit foge do molde do 56º (Exportar)
+Escopo menor (1 migration, sem lista de migrations/gatilhos); `pins.txt` com `EXPECT` (lista de arquivos) e `FN` (md5 do `prosrc` lido do texto da migration, sem banco); `SITE_REF` = último commit que tocou o site (não o HEAD); o estado das funções novas é decidido por `md5(prosrc)`, o do Exportar por `md5(pg_get_functiondef)` lido das migrations dele; backup também guarda os DADOS da tabela (CSV) e a ACL; smoke chama o wrapper SEM login dentro de transação READ ONLY e exige o erro exato; os scripts imprimem só o destino do banco; `VEREDITO PARE <motivo>` sai sempre no stdout; a volta tolera estado parcial (o `_down` é `DROP IF EXISTS`) e só diz "nada a desfazer" com as 2 funções ausentes.
