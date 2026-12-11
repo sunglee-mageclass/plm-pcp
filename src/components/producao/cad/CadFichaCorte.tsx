@@ -39,6 +39,7 @@ const meiaRow: React.CSSProperties = { height: "130mm" };
 const meiaCell: React.CSSProperties = { verticalAlign: "top", padding: 0 };
 const meiaCellBaixo: React.CSSProperties = { verticalAlign: "top", borderTop: "1px dashed #999", paddingTop: "10px" };
 const fmt2 = (n: number | null | undefined) => fmtNum(n);
+const SEM_VALOR = "—";
 
 export function Assinatura({ dataPrevista = false }: { dataPrevista?: boolean }) {
   // Ficha Técnica inclui "Data Prevista" entre Data e Assinatura; Ficha de Corte não.
@@ -72,7 +73,7 @@ function casadaComLabel(v: TecidoRow["variantes"][number], tecido1LabelById?: Ma
 }
 
 /** Tabela de variantes (mesmo esquema p/ tecido e p/ forro/entretela). */
-export function MaterialTable({ blocks, colMaterial, ocLinksByKey, tecido1LabelById, mostrarCategorias = false }: { blocks: TecidoRow[]; colMaterial: string; ocLinksByKey?: Record<string, string[]>; tecido1LabelById?: Map<string, string>; /** Ficha TÉCNICA: mostra "Categoria › Sub" sob o nome do tecido (a Ficha de Corte não). */ mostrarCategorias?: boolean }) {
+export function MaterialTable({ blocks, colMaterial, ocLinksByKey, tecido1LabelById, mostrarCategorias = false, semCorte = false }: { blocks: TecidoRow[]; colMaterial: string; ocLinksByKey?: Record<string, string[]>; tecido1LabelById?: Map<string, string>; /** Ficha TÉCNICA: mostra "Categoria › Sub" sob o nome do tecido (a Ficha de Corte não). */ mostrarCategorias?: boolean; /** Antes da Explosão (sem linha em `cad`): Metr. Plan., Qtd Folhas, Tam. Folha e Metr. a Enviar só existem depois dela — saem "—", não "0,00". */ semCorte?: boolean }) {
   const rows = blocks.flatMap((t) =>
     (t.variantes ?? []).filter((v) => v.variante_tecido_id).map((v) => ({ t, v })),
   );
@@ -113,10 +114,10 @@ export function MaterialTable({ blocks, colMaterial, ocLinksByKey, tecido1LabelB
               </td>
               <td style={cW}>{ocs.length ? ocs.map((n) => `OC ${n}`).join(", ") : ""}</td>
               <td style={cW}>{fmt2(t.consumo_cad)}</td>
-              <td style={cW}>{fmt2(v.metragem_planejada)}</td>
-              <td style={cW}>{fmt2(v.quantidade_folhas)}</td>
-              <td style={cW}>{fmt2(t.tamanho_folha)}</td>
-              <td style={cW}>{fmt2(v.metragem_enviada)}</td>
+              <td style={cW}>{semCorte ? SEM_VALOR : fmt2(v.metragem_planejada)}</td>
+              <td style={cW}>{semCorte ? SEM_VALOR : fmt2(v.quantidade_folhas)}</td>
+              <td style={cW}>{semCorte ? SEM_VALOR : fmt2(t.tamanho_folha)}</td>
+              <td style={cW}>{semCorte ? SEM_VALOR : fmt2(v.metragem_enviada)}</td>
             </tr>
           );
         })}

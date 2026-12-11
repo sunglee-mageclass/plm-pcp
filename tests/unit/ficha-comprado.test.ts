@@ -1,7 +1,8 @@
 // Ficha Técnica / Ficha de Corte do produto COMPRADO (revenda/importado) — regras puras de `src/lib/ficha-comprado.ts`:
 // (1) rótulo da variante igual ao de CQ/Direcionamento ("1 - COR - APELIDO") quando o CAD não traz o Tecido 1;
 // (2) insumos/aviamentos do BOM só quando a lista do CAD vem vazia (NUNCA somados) e só p/ comprado;
-// (3) quantidades do fallback (insumo = round(consumo × peças, 2) com o vínculo de tamanho; aviamento = round(consumo × total, 4));
+// (3) quantidades do fallback (insumo = round(consumo × peças, 2) com o vínculo de tamanho; aviamento = round(consumo × total, 4)) — a PLANEJADA;
+//     "Qtd a Enviar" é decisão da Explosão: linha que vem do BOM sai com ela em 0 (decisão do dono 11/12), a do CAD segue o valor gravado;
 // (4) prontidão/erro das leituras (P-57: "vazio" nunca é decidido a partir de query que falhou).
 import { describe, it, expect } from "vitest";
 import {
@@ -84,19 +85,19 @@ describe("listaDaFicha (CAD ganha; BOM só se a lista do CAD é vazia e a origem
   });
 });
 
-describe("linhasEtiquetaDoBom (insumo: round(consumo × peças do insumo, 2) nas duas colunas)", () => {
+describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do insumo, 2); Qtd a Enviar = 0, é decisão da Explosão)", () => {
   const bom = (over: Record<string, unknown> = {}) => ({ id: "me1", etiqueta_id: "e1", cor_id: null, consumo: 2, ...over });
 
   it("sem vínculo: consumo × grade total", () => {
     const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: null });
     expect(l.quantidade_planejada).toBe(192);
-    expect(l.quantidade_enviar).toBe(192);
+    expect(l.quantidade_enviar).toBe(0);
   });
 
   it("vinculado a 1 tamanho presente na grade: consumo × peças DAQUELE tamanho", () => {
     const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: "40|M" });
     expect(l.quantidade_planejada).toBe(48);
-    expect(l.quantidade_enviar).toBe(48);
+    expect(l.quantidade_enviar).toBe(0);
   });
 
   it("vinculado a tamanho fora da grade: 0 (como o helper existente)", () => {
@@ -106,14 +107,14 @@ describe("linhasEtiquetaDoBom (insumo: round(consumo × peças do insumo, 2) nas
   });
 
   it("grade vazia: 0 com ou sem vínculo", () => {
-    expect(linhasEtiquetaDoBom([bom()], [], { e1: null })[0].quantidade_enviar).toBe(0);
-    expect(linhasEtiquetaDoBom([bom()], [], { e1: "40|M" })[0].quantidade_enviar).toBe(0);
+    expect(linhasEtiquetaDoBom([bom()], [], { e1: null })[0].quantidade_planejada).toBe(0);
+    expect(linhasEtiquetaDoBom([bom()], [], { e1: "40|M" })[0].quantidade_planejada).toBe(0);
   });
 
   it("mesma conta do helper da Explosão (linhaInsumoExplosao) em todos os casos acima", () => {
     for (const mapa of [{ e1: null }, { e1: "40|M" }, { e1: "46|XG" }, {}]) {
       for (const g of [grades, []]) {
-        const via = linhasEtiquetaDoBom([bom()], g, mapa)[0].quantidade_enviar;
+        const via = linhasEtiquetaDoBom([bom()], g, mapa)[0].quantidade_planejada;
         const ref = linhaInsumoExplosao({ etiqueta_id: "e1", consumo: 2 }, mapa, g).quantidade;
         expect(via).toBe(ref);
       }
@@ -122,23 +123,65 @@ describe("linhasEtiquetaDoBom (insumo: round(consumo × peças do insumo, 2) nas
 
   it("arredonda a 2 casas (sem perda/loss_percent: invariante 15, como _receber_item_oc_p_acabado_core)", () => {
     const [l] = linhasEtiquetaDoBom([bom({ consumo: 0.3333, loss_percent: 50 })], [{ grades: { "40|M": 10 }, grade_total: 100 }], { e1: null });
-    expect(l.quantidade_enviar).toBe(33.33); // 0,3333 × 100 = 33,33 (loss_percent NÃO entra)
+    expect(l.quantidade_planejada).toBe(33.33); // 0,3333 × 100 = 33,33 (loss_percent NÃO entra)
     const [m] = linhasEtiquetaDoBom([bom({ consumo: 0.125 })], [{ grades: {}, grade_total: 1 }], { e1: null });
-    expect(m.quantidade_enviar).toBe(0.13); // 0,125 -> 2 casas
+    expect(m.quantidade_planejada).toBe(0.13); // 0,125 -> 2 casas
+  });
+
+  // Parte 2 — INTERNO antes da Explosão: a regra que o servidor grava é a do `montarCadPayload` (ficha-cad.ts, `salvar_cad_completo`):
+  // `round4(consumo × pecasDoInsumo(tamanhoEfetivo))` — 4 casas (o comprado, do `_receber_item_oc_p_acabado_core`, é 2).
+  it("casas=4 (interno, como o montarCadPayload): 0,0149 × 70 = 1,043 (com 2 casas viraria 1,04)", () => {
+    const g = [{ grades: { "40|M": 30 }, grade_total: 70 }];
+    const [d2] = linhasEtiquetaDoBom([bom({ consumo: 0.0149 })], g, { e1: null });
+    const [d4] = linhasEtiquetaDoBom([bom({ consumo: 0.0149 })], g, { e1: null }, 4);
+    expect(d2.quantidade_planejada).toBe(1.04);
+    expect(d4.quantidade_planejada).toBe(1.043);
+    expect(d4.quantidade_enviar).toBe(0);
+  });
+
+  it("casas=4 com vínculo de tamanho: consumo × peças do tamanho, 4 casas (mesma conta de pecasDoInsumo)", () => {
+    const [l] = linhasEtiquetaDoBom([bom({ consumo: 0.0149 })], grades, { e1: "40|M" }, 4);
+    expect(l.quantidade_planejada).toBe(0.3576); // 0,0149 × 24
+  });
+
+  it("casas omitido = 2 (o comprado continua como antes)", () => {
+    const g = [{ grades: {}, grade_total: 70 }];
+    expect(linhasEtiquetaDoBom([bom({ consumo: 0.0149 })], g, { e1: null })[0].quantidade_planejada).toBe(1.04);
   });
 
   it("mapa de vínculos ainda não carregado (undefined): conta como sem vínculo (a ficha só imprime com o mapa pronto)", () => {
-    expect(linhasEtiquetaDoBom([bom()], grades, undefined)[0].quantidade_enviar).toBe(192);
+    expect(linhasEtiquetaDoBom([bom()], grades, undefined)[0].quantidade_planejada).toBe(192);
   });
 
   it("chave que só existe no protótipo não vira vínculo", () => {
-    expect(linhasEtiquetaDoBom([bom({ etiqueta_id: "constructor" })], grades, {})[0].quantidade_enviar).toBe(192);
+    expect(linhasEtiquetaDoBom([bom({ etiqueta_id: "constructor" })], grades, {})[0].quantidade_planejada).toBe(192);
   });
 
-  it("devolve a linha no MESMO formato de cad_etiquetas (preserva embeds/ids) + enviar_por_tamanho vazio", () => {
+  it("devolve a linha no MESMO formato de cad_etiquetas (preserva embeds/ids)", () => {
     const linha = bom({ etiquetas: { nome: "KIT", tamanho: null }, cor: { nome: "BRANCO" } });
     const [l] = linhasEtiquetaDoBom([linha], grades, { e1: null });
-    expect(l).toMatchObject({ id: "me1", etiqueta_id: "e1", consumo: 2, etiquetas: { nome: "KIT" }, cor: { nome: "BRANCO" }, enviar_por_tamanho: {} });
+    expect(l).toMatchObject({ id: "me1", etiqueta_id: "e1", consumo: 2, etiquetas: { nome: "KIT" }, cor: { nome: "BRANCO" } });
+  });
+
+  // Decisão do dono (11/12): "se não foi enviado à Explosão, como que a qtd a enviar fica no mesmo número do planejado? deveria vir como 0".
+  it("Qtd a Enviar = 0 SEMPRE (com ou sem vínculo, qualquer casas): quem decide o que sai é a Explosão", () => {
+    for (const mapa of [{ e1: null }, { e1: "40|M" }, { e1: "46|XG" }, undefined]) {
+      for (const casas of [2, 4] as const) {
+        const [l] = linhasEtiquetaDoBom([bom()], grades, mapa, casas);
+        expect(l.quantidade_enviar, `${JSON.stringify(mapa)}/${casas}`).toBe(0);
+      }
+    }
+  });
+
+  it("enviar_por_tamanho = 0 em CADA tamanho da grade: a explosão por tamanho da ficha NÃO cai de volta na planejada ('?? planej')", () => {
+    const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: null });
+    expect(l.enviar_por_tamanho).toEqual({ "40|M": 0, "38|P": 0, "36|PP": 0 });
+    expect(Object.values(l.enviar_por_tamanho).every((v) => v === 0)).toBe(true);
+    // sem grade: nada a explodir
+    expect(linhasEtiquetaDoBom([bom()], [], { e1: null })[0].enviar_por_tamanho).toEqual({});
+    // um objeto por linha (não compartilhado)
+    const dois = linhasEtiquetaDoBom([bom(), bom({ id: "me2" })], grades, { e1: null });
+    expect(dois[0].enviar_por_tamanho).not.toBe(dois[1].enviar_por_tamanho);
   });
 
   it("não muta a linha de entrada", () => {
@@ -148,13 +191,13 @@ describe("linhasEtiquetaDoBom (insumo: round(consumo × peças do insumo, 2) nas
   });
 });
 
-describe("linhasAviamentoDoBom (aviamento: round(consumo × grade total geral, 4) nas duas colunas)", () => {
+describe("linhasAviamentoDoBom (aviamento: planejada = round(consumo × grade total geral, 4); a enviar/separar = 0, é decisão da Explosão)", () => {
   const bom = (over: Record<string, unknown> = {}) => ({ id: "ma1", numero: 1, aviamento_id: "av1", consumo: 0.1, ...over });
 
-  it("consumo × total geral nas duas colunas (planejada = a enviar = separar)", () => {
+  it("consumo × total geral na coluna 'Quantidade Planejada' (quantidade_enviar); 'Quantidade a Enviar' (quantidade_separar) = 0", () => {
     const [l] = linhasAviamentoDoBom([bom()], 102);
     expect(l.quantidade_enviar).toBe(10.2);
-    expect(l.quantidade_separar).toBe(10.2);
+    expect(l.quantidade_separar).toBe(0);
   });
 
   it("4 casas (não 2): 0,0123 × 10 = 0,123", () => {

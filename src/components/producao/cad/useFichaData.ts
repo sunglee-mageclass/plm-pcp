@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { varianteLabel, corApelidoLabel } from "@/lib/variante";
 import { roundTo } from "@/lib/num";
 import { ehOrigemComprada } from "@/lib/origem";
+import { tecidosDoBomComoCad } from "@/lib/ficha-antes-explosao";
 import {
   VARIANTES_COMPRADO_POR_ORIGEM,
   estadoLeituras,
@@ -32,6 +33,9 @@ export type ObsRow = { id: string; descricao: string | null; observacao: string 
 export type FichaData = {
   modelo: any;
   cadRow: any;
+  /** true quando a leitura do CAD VOLTOU com sucesso e SEM linha (o card ainda não foi enviado à Explosão): tecidos, aviamentos e insumos vêm do
+   *  BOM salvo e as colunas de corte do Tecido saem "—". NUNCA é true com a leitura do CAD pendente ou falha (P-57). */
+  semCad: boolean;
   previsaoEntrega?: string;
   observacoesMolde?: string;
   tecidos: TecidoRow[];
@@ -95,6 +99,10 @@ export function useFichaData(modeloId: string): FichaData {
   });
   const cadRow = qCad.data;
   const cadId = (cadRow as any)?.id;
+  // "Sem CAD" só quando a leitura do CAD CHEGOU e veio vazia (maybeSingle: `null`); `undefined` = carregando ou 1ª carga com falha — nunca vira
+  // "sem CAD" (P-57). Só neste caso a ficha lê o cadastro do próprio produto (BOM salvo); com linha em `cad` nenhuma leitura de BOM é feita (salvo o
+  // comprado, que já lia o BOM p/ lista vazia do CAD).
+  const semCad = cadRow === null;
 
   const qTecidos = useQuery({
     queryKey: ["ft-tecidos", cadId],
@@ -108,7 +116,29 @@ export function useFichaData(modeloId: string): FichaData {
       return data ?? [];
     },
   });
-  const cadTecidos = qTecidos.data ?? SEM_LINHAS;
+  const cadTecidosDoCad = qTecidos.data ?? SEM_LINHAS;
+
+  // Antes da Explosão (sem linha em `cad`): os tecidos vêm do BOM salvo (`modelo_tecidos` + variantes), no formato das linhas de `cad_tecidos` — o mesmo
+  // mapeamento da ficha as consome. As colunas de corte ficam em 0 (a tela as mostra "—"); o consumo do BOM é o "Cons.". Leitura LANÇA o erro e só liga com
+  // `semCad`: interno COM CAD = zero requisição nova.
+  const qBomTecidos = useQuery({
+    queryKey: ["ft-bom-tecidos", modeloId],
+    enabled: semCad,
+    retry: 1,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("modelo_tecidos" as any)
+        .select("*, artigos:artigo_id(nome, composicao, etiqueta_lavagem_urls, largura_estimada, categoria_tecido_id), modelo_tecido_variantes(*, variantes_tecido:variante_tecido_id(nome_variante, codigo_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))")
+        .eq("modelo_id", modeloId);
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
+  });
+  const bomTecidosRaw = qBomTecidos.data;
+  const cadTecidos = useMemo(
+    () => (semCad ? (tecidosDoBomComoCad(bomTecidosRaw) as any[]) : cadTecidosDoCad),
+    [semCad, bomTecidosRaw, cadTecidosDoCad],
+  );
 
   // Categoria › Subcategoria de cada tecido (SÓ leitura, p/ a Ficha Técnica impressa). Caminho separado do da tela viva
   // (`useFichaDados`), mas o rótulo sai do MESMO helper (`@/lib/tecido-categoria-label`). `subcategoria_tecido_id` ainda não
@@ -199,11 +229,12 @@ export function useFichaData(modeloId: string): FichaData {
       return data ?? null; // sem produto espelho (estado válido) = null → "Variante N", como CQ
     },
   });
-  // BOM do produto comprado — só é USADO quando a lista do CAD vem vazia (CAD de comprado só ganha `cad_etiquetas` no recebimento da OC e
-  // nunca `cad_aviamentos`). Mesmos embeds das linhas do CAD: o mapeamento da ficha é o mesmo (layout da impressão não muda).
+  // BOM do produto — USADO (1) no comprado, só quando a lista do CAD vem vazia (CAD de comprado só ganha `cad_etiquetas` no recebimento da OC e
+  // nunca `cad_aviamentos`) e (2) em qualquer produto SEM linha em `cad` (antes da Explosão: a lista do CAD ainda não existe). Mesmos embeds das
+  // linhas do CAD: o mapeamento da ficha é o mesmo (layout da impressão não muda).
   const qBomEtiquetas = useQuery({
     queryKey: ["ft-bom-etiquetas", modeloId],
-    enabled: ehComprado,
+    enabled: ehComprado || semCad,
     retry: 1,
     queryFn: async () => {
       const { data, error } = await supabase.from("modelo_etiquetas" as any).select("id, etiqueta_id, cor_id, consumo, numero, etiquetas:etiqueta_id(nome, tamanho), cor:cor_id(nome)").eq("modelo_id", modeloId).order("numero");
@@ -213,7 +244,7 @@ export function useFichaData(modeloId: string): FichaData {
   });
   const qBomAviamentos = useQuery({
     queryKey: ["ft-bom-aviamentos", modeloId],
-    enabled: ehComprado,
+    enabled: ehComprado || semCad,
     retry: 1,
     queryFn: async () => {
       const { data, error } = await supabase.from("modelo_aviamentos" as any).select("id, numero, aviamento_id, consumo, aviamentos:aviamento_id(codigo_nome, preco), variante:variante_aviamento_id(cor:cor_id(nome), apelido:cor_apelido_id(nome))").eq("modelo_id", modeloId).order("numero");
@@ -312,16 +343,20 @@ export function useFichaData(modeloId: string): FichaData {
   const gradeTotalGeral = useMemo(() => grades.reduce((a, g) => a + (g.grade_total || 0), 0), [grades]);
 
   // Comprado: lista do CAD vazia => a do BOM (com a conta do recebimento/envio ao CAD, pela grade PLANEJADA); CAD com linhas => só o CAD,
-  // BOM ignorado (NUNCA somar). Interno: sempre o CAD, como sempre foi. Os `useMemo` abaixo mapeiam as duas fontes pelo MESMO caminho.
+  // BOM ignorado (NUNCA somar). SEM linha em `cad` (antes da Explosão): a do BOM, também. Interno COM CAD: sempre o CAD, como sempre foi (inclusive
+  // com a lista vazia). Os `useMemo` abaixo mapeiam as duas fontes pelo MESMO caminho.
+  // Insumo do BOM: comprado = 2 casas (conta do recebimento da OC); interno = 4 casas, a mesma que o Salvar do Sheet grava em `cad_etiquetas`
+  // (`montarCadPayload`: round4(consumo × peças do tamanho efetivo)) — a ficha de antes é a de depois. Aviamento: round4(consumo × grade total) nos dois.
   const bomEtiquetas = qBomEtiquetas.data;
   const bomAviamentos = qBomAviamentos.data;
+  const usaBom = ehComprado || semCad;
   const linhasAviamento = useMemo(
-    () => listaDaFicha(cadAviamentos, linhasAviamentoDoBom(bomAviamentos ?? SEM_LINHAS, gradeTotalGeral), ehComprado) as any[],
-    [cadAviamentos, bomAviamentos, gradeTotalGeral, ehComprado],
+    () => listaDaFicha(cadAviamentos, linhasAviamentoDoBom(bomAviamentos ?? SEM_LINHAS, gradeTotalGeral), usaBom) as any[],
+    [cadAviamentos, bomAviamentos, gradeTotalGeral, usaBom],
   );
   const linhasEtiqueta = useMemo(
-    () => listaDaFicha(cadEtiquetas, linhasEtiquetaDoBom(bomEtiquetas ?? SEM_LINHAS, grades, tamVinc), ehComprado) as any[],
-    [cadEtiquetas, bomEtiquetas, grades, tamVinc, ehComprado],
+    () => listaDaFicha(cadEtiquetas, linhasEtiquetaDoBom(bomEtiquetas ?? SEM_LINHAS, grades, tamVinc, ehComprado ? 2 : 4), usaBom) as any[],
+    [cadEtiquetas, bomEtiquetas, grades, tamVinc, ehComprado, usaBom],
   );
 
   const aviamentos: AviamentoRow[] = useMemo(
@@ -403,16 +438,18 @@ export function useFichaData(modeloId: string): FichaData {
   }, [cadTecidos]);
 
   // P-57 — o que a ficha ainda espera / o que falhou. O BOM do comprado só é necessário quando a lista do CAD vem vazia (CAD de comprado só
-  // ganha `cad_etiquetas` no recebimento): leitura do BOM que falha com a lista do CAD já preenchida não impede imprimir.
+  // ganha `cad_etiquetas` no recebimento): leitura do BOM que falha com a lista do CAD já preenchida não impede imprimir. SEM linha em `cad` o BOM
+  // (tecidos, aviamentos e insumos) é a ÚNICA fonte: conta sempre — e só então, porque só então as leituras estão ligadas.
   const aviamentosCadPronto = !cadId || qAviamentos.data !== undefined;
   const etiquetasCadPronto = !cadId || qEtiquetas.data !== undefined;
-  const precisaBomAviamentos = ehComprado && aviamentosCadPronto && cadAviamentos.length === 0;
-  const precisaBomEtiquetas = ehComprado && etiquetasCadPronto && cadEtiquetas.length === 0;
+  const precisaBomAviamentos = semCad || (ehComprado && aviamentosCadPronto && cadAviamentos.length === 0);
+  const precisaBomEtiquetas = semCad || (ehComprado && etiquetasCadPronto && cadEtiquetas.length === 0);
   const todas: { q: LeituraFicha; ativa: boolean }[] = [
     { q: qModelo, ativa: true },
     { q: qCad, ativa: true },
     { q: qGrades, ativa: true },
     { q: qTecidos, ativa: !!cadId },
+    { q: qBomTecidos, ativa: semCad },
     { q: qCats, ativa: artigoIdsTecidos.length > 0 },
     { q: qAviamentos, ativa: !!cadId },
     { q: qEtiquetas, ativa: !!cadId },
@@ -435,6 +472,7 @@ export function useFichaData(modeloId: string): FichaData {
   return {
     modelo,
     cadRow,
+    semCad,
     previsaoEntrega: (cadRow as any)?.data_previsao_corte ?? undefined,
     observacoesMolde: (cadRow as any)?.observacoes_molde ?? undefined,
     tecidos,

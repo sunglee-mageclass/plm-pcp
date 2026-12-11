@@ -5,8 +5,12 @@
 //   - rótulo: igual a CQ/Direcionamento (`expedicao.cq.$modeloId.tsx`, `expedicao.direcionamento.$modeloId.tsx`);
 //   - insumo: `round(consumo × peças do insumo, 2)` com os helpers de `insumo-tamanho.ts`, SEM perda (`loss_percent`) — a mesma
 //     conta do `_receber_item_oc_p_acabado_core` (migration 20261221150000) ao materializar `cad_etiquetas`;
-//   - aviamento: `round(consumo × grade total geral, 4)` nas duas colunas — a mesma do ramo "CAD novo" do `_enviar_modelo_para_cad_core`.
-// Antes do recebimento a quantidade vem da grade PLANEJADA (`modelo_grades`); depois do recebimento o CAD tem a lista e ela vale.
+//   - aviamento: `round(consumo × grade total geral, 4)` — a mesma do ramo "CAD novo" do `_enviar_modelo_para_cad_core`.
+// Esses valores são a quantidade PLANEJADA (`modelo_grades`, antes do recebimento; depois dele o CAD tem a lista e ela vale). "Qtd a Enviar" é
+// decisão da Explosão: linha que vem do BOM sai com ela em 0 (decisão do dono, 11/12 — "se não foi enviado à Explosão, como que a qtd a enviar
+// fica no mesmo número do planejado? deveria vir como 0"); linha do CAD segue o valor gravado, byte a byte.
+// INTERNO antes da Explosão (sem linha em `cad`, ver `ficha-antes-explosao.ts`): mesma lista do BOM, mas o insumo segue o que o Sheet grava em
+// `cad_etiquetas` ao salvar o CAD (`montarCadPayload`, ficha-cad.ts): `round(consumo × pecasDoInsumo(tamanho efetivo), 4)` — 4 casas, não 2.
 import { varianteLabel } from "@/lib/variante";
 import { roundTo } from "@/lib/num";
 import { gradeMapa, gradeTotal, pecasDoInsumo, type GradeLinha } from "@/lib/insumo-tamanho";
@@ -62,32 +66,37 @@ const vinculoDe = (mapa: Record<string, string | null> | undefined, etiquetaId: 
   mapa && etiquetaId != null && Object.prototype.hasOwnProperty.call(mapa, etiquetaId) ? (mapa[etiquetaId] ?? null) : null;
 
 /**
- * Linhas de `modelo_etiquetas` no formato das de `cad_etiquetas` (o mesmo mapeamento da ficha as consome): planejada = a enviar =
- * round(consumo × peças do insumo, 2) — peças = grade inteira (sem vínculo) ou só as do tamanho vinculado. `vinculos` ainda não
- * carregado (undefined) conta como sem vínculo: a ficha só imprime com o mapa pronto (`isReady`). Não muta a entrada.
+ * Linhas de `modelo_etiquetas` no formato das de `cad_etiquetas` (o mesmo mapeamento da ficha as consome): planejada =
+ * round(consumo × peças do insumo, `casas`) — peças = grade inteira (sem vínculo) ou só as do tamanho vinculado. `casas`: 2 = comprado
+ * (conta do recebimento da OC, padrão), 4 = interno antes da Explosão (conta do `montarCadPayload`). "A enviar" é decisão da Explosão:
+ * `quantidade_enviar` = 0 e `enviar_por_tamanho` = 0 em cada tamanho da grade (vazio quando não há grade) — a explosão por tamanho da ficha
+ * cai na planejada quando falta a chave (`?? planej`), então o zero precisa estar escrito. `vinculos` ainda não carregado (undefined) conta
+ * como sem vínculo: a ficha só imprime com o mapa pronto (`isReady`). Não muta a entrada.
  */
 export function linhasEtiquetaDoBom<T extends { etiqueta_id?: string | null; consumo?: unknown }>(
   bom: readonly T[],
   grades: GradeLinha[],
   vinculos: Record<string, string | null> | undefined,
+  casas: 2 | 4 = 2,
 ): (T & { quantidade_planejada: number; quantidade_enviar: number; enviar_por_tamanho: Record<string, number> })[] {
   const mapa = gradeMapa(grades);
   const total = gradeTotal(grades);
+  const tamanhos = Object.keys(mapa);
   return bom.map((b) => {
-    const q = roundTo(num(b.consumo) * pecasDoInsumo(vinculoDe(vinculos, b.etiqueta_id), mapa, total), 2);
-    return { ...b, quantidade_planejada: q, quantidade_enviar: q, enviar_por_tamanho: {} };
+    const q = roundTo(num(b.consumo) * pecasDoInsumo(vinculoDe(vinculos, b.etiqueta_id), mapa, total), casas);
+    return { ...b, quantidade_planejada: q, quantidade_enviar: 0, enviar_por_tamanho: Object.fromEntries(tamanhos.map((t) => [t, 0])) };
   });
 }
 
-/** Linhas de `modelo_aviamentos` no formato das de `cad_aviamentos`: "planejada" (`quantidade_enviar`) = "a enviar" (`quantidade_separar`) = round(consumo × total, 4). */
+/**
+ * Linhas de `modelo_aviamentos` no formato das de `cad_aviamentos`: "Quantidade Planejada" (`quantidade_enviar`) = round(consumo × total, 4);
+ * "Quantidade a Enviar" (`quantidade_separar`) = 0 — decisão da Explosão.
+ */
 export function linhasAviamentoDoBom<T extends { consumo?: unknown }>(
   bom: readonly T[],
   gradeTotalGeral: number,
 ): (T & { quantidade_enviar: number; quantidade_separar: number })[] {
-  return bom.map((b) => {
-    const q = roundTo(num(b.consumo) * gradeTotalGeral, 4);
-    return { ...b, quantidade_enviar: q, quantidade_separar: q };
-  });
+  return bom.map((b) => ({ ...b, quantidade_enviar: roundTo(num(b.consumo) * gradeTotalGeral, 4), quantidade_separar: 0 }));
 }
 
 /** Leitura (resultado de `useQuery`) que a ficha precisa p/ imprimir. */
