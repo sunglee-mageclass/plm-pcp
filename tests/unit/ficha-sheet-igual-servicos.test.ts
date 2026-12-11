@@ -30,6 +30,25 @@ export function fichasImportadas(src: string): string[] {
   return out.sort();
 }
 
+// Qualquer outro caminho de impressão da ficha, de QUALQUER pasta: tags JSX com Ficha/Print/Imprim no nome (o ícone `Printer` do lucide é só botão)
+// e identificadores importados com print/imprim no nome. Têm de ser EXATAMENTE a lista permitida de cada tela (fecha o furo de um documento/rotina
+// novo importado de outra pasta, ex. `import { FichaNova } from "@/components/planejamento/x"` ou `@/lib/imprimir-ficha`).
+const sem_icone = (n: string) => n !== "Printer";
+export function tagsJsxDeFichaOuImpressao(src: string): string[] {
+  const out = new Set<string>();
+  for (const m of src.matchAll(/<([A-Z][A-Za-z0-9]*)\b/g)) if (/Ficha|Print|Imprim/.test(m[1]) && sem_icone(m[1])) out.add(m[1]);
+  return [...out].sort();
+}
+export function importadosDeImpressao(src: string): string[] {
+  const out = new Set<string>();
+  for (const m of src.matchAll(/import\s+(?:type\s+)?(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*"[^"]+"/g)) {
+    const nomes = [m[1], ...(m[2] ?? "").split(",").map((x) => x.replace(/\btype\s+/, "").trim().split(/\s+as\s+/).pop())].filter((x): x is string => !!x);
+    for (const n of nomes) if (/print|imprim/i.test(n) && sem_icone(n)) out.add(n);
+  }
+  return [...out].sort();
+}
+const lista = (a: string[]) => JSON.stringify([...a].sort());
+
 /** Violações da regra "mesmo documento, mesma rotina" para UM arquivo-tela. Vazio = ok. */
 export function violacoes(src: string, papel: "sheet-ou-lista" | "detalhe"): string[] {
   const v: string[] = [];
@@ -41,12 +60,16 @@ export function violacoes(src: string, papel: "sheet-ou-lista" | "detalhe"): str
     sem(/<PrintFicha\s+modeloId=\{[^}]+\}\s+kind="tecnica"\s+token=\{/.test(src), 'não renderiza <PrintFicha modeloId=… kind="tecnica" token=…>');
     sem(JSON.stringify(fichasImportadas(src)) === JSON.stringify(["PrintFicha"]), `importa outro componente de ficha: ${fichasImportadas(src).join(", ")}`);
     sem(!/printWithImages/.test(src), "imprime a ficha por conta própria (printWithImages) em vez do PrintFicha");
+    sem(lista(tagsJsxDeFichaOuImpressao(src)) === lista(["PrintFicha"]), `renderiza outro componente de ficha/impressão: ${tagsJsxDeFichaOuImpressao(src).join(", ")}`);
+    sem(lista(importadosDeImpressao(src)) === lista(["PrintFicha"]), `importa outra rotina/componente de impressão: ${importadosDeImpressao(src).join(", ")}`);
   } else {
     sem(/import\s*\{\s*FichaTecnica\s*\}\s*from\s*"@\/components\/producao\/FichaTecnica"/.test(src), "não importa o FichaTecnica");
     sem(/<FichaTecnica\s+modeloId=\{modeloId\}\s*\/>/.test(src), "não renderiza <FichaTecnica modeloId={modeloId} />");
     sem(/import\s*\{\s*printWithImages\s*\}\s*from\s*"@\/lib\/print"/.test(src), "não importa printWithImages");
     sem(/<BotaoFichaTecnica\s+onImprimir=\{\(\)\s*=>\s*\{\s*setPrintTarget\("ficha"\);\s*printWithImages\(\);\s*\}\}/.test(src), "o botão da ficha não imprime por printWithImages()");
     sem(JSON.stringify(fichasImportadas(src)) === JSON.stringify(["BotaoFichaTecnica", "FichaTecnica"]), `importa outro componente de ficha: ${fichasImportadas(src).join(", ")}`);
+    sem(lista(tagsJsxDeFichaOuImpressao(src)) === lista(["BotaoFichaTecnica", "FichaTecnica"]), `renderiza outro componente de ficha/impressão: ${tagsJsxDeFichaOuImpressao(src).join(", ")}`);
+    sem(lista(importadosDeImpressao(src)) === lista(["printWithImages"]), `importa outra rotina/componente de impressão: ${importadosDeImpressao(src).join(", ")}`);
   }
   return v;
 }
@@ -86,6 +109,26 @@ describe("Ficha Técnica: Sheet do Planejamento = lista de PCP › Serviços = d
       expect(violacoes(ok + "\nwindow.print();\n", "sheet-ou-lista")).not.toEqual([]);
       expect(violacoes(ok.replace('import { PrintFicha } from "@/components/producao/PrintFicha";', 'import { PrintFicha } from "@/components/producao/PrintFicha";\nimport { FichaTecnica } from "@/components/producao/FichaTecnica";'), "sheet-ou-lista")).not.toEqual([]);
       expect(violacoes(ok + "\nprintWithImages();\n", "sheet-ou-lista")).not.toEqual([]);
+    });
+    it("documento/rotina de impressão NOVO vindo de OUTRA pasta (jsx ou import) => violação", () => {
+      for (const [arq, papel] of [[SHEET, "sheet-ou-lista"], [LISTA, "sheet-ou-lista"], [DETALHE, "detalhe"]] as const) {
+        const ok = ler(arq);
+        expect(violacoes(ok, papel), arq).toEqual([]);
+        const comDoc = 'import { FichaNova } from "@/components/planejamento/x";\n' + ok + "\nconst _x = <FichaNova modeloId={modeloId} />;\n";
+        expect(violacoes(comDoc, papel), `${arq} + FichaNova`).not.toEqual([]);
+        const comRotina = 'import { imprimirFicha } from "@/lib/imprimir-ficha";\n' + ok;
+        expect(violacoes(comRotina, papel), `${arq} + imprimirFicha`).not.toEqual([]);
+        const comTag = ok + "\nconst _y = <ImprimirFichaTecnica modeloId={modeloId} />;\n";
+        expect(violacoes(comTag, papel), `${arq} + <ImprimirFichaTecnica>`).not.toEqual([]);
+      }
+    });
+    it("os extratores enxergam o que as telas usam hoje (e ignoram o ícone Printer e os hooks da ficha do BOM)", () => {
+      expect(tagsJsxDeFichaOuImpressao(ler(SHEET))).toEqual(["PrintFicha"]);
+      expect(importadosDeImpressao(ler(SHEET))).toEqual(["PrintFicha"]);
+      expect(tagsJsxDeFichaOuImpressao(ler(LISTA))).toEqual(["PrintFicha"]); // <Printer /> do lucide é só o botão
+      expect(importadosDeImpressao(ler(LISTA))).toEqual(["PrintFicha"]);
+      expect(tagsJsxDeFichaOuImpressao(ler(DETALHE))).toEqual(["BotaoFichaTecnica", "FichaTecnica"]);
+      expect(importadosDeImpressao(ler(DETALHE))).toEqual(["printWithImages"]); // os componentes de ficha são cobertos por `fichasImportadas`/tags JSX
     });
     it("o detalhe de Serviços deixar de usar FichaTecnica/printWithImages => violação", () => {
       const ok = ler(DETALHE);
