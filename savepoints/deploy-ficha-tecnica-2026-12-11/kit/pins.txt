@@ -1,0 +1,6 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código do site revisado + lista EXPECT (arquivos do site além do 57º). SÓ SITE: sem FILE/FN (não há migration nem função de banco).
+SITE_REF 764cf597
+EXPECT src/components/producao/PrintFicha.tsx
+EXPECT src/components/producao/cad/useFichaData.ts
+EXPECT src/lib/ficha-comprado.ts
+EXPECT src/lib/print.ts
