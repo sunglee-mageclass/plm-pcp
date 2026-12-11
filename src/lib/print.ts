@@ -12,7 +12,10 @@
 // `cancelado` (opcional): consultado a cada volta da espera e logo antes do `window.print()`; devolvendo true a impressão é
 // ABANDONADA (e as `.print-area` escondidas são restauradas). Quem imprime a partir de um componente que pode desmontar na janela
 // de espera (PrintFicha: fechar o Sheet) usa isto — senão sairia uma folha em branco (o documento já saiu do DOM).
-export async function printWithImages(minSettle = 400, maxWait = 4000, cancelado?: () => boolean): Promise<void> {
+//
+// `aoImprimir` (opcional): chamado logo ANTES do `window.print()` (depois da última checagem de `cancelado`). Quem cancela/rearma uma impressão
+// em espera precisa saber que ela JÁ SAIU — `window.print()` bloqueia até a caixa de impressão fechar e o foco que volta pode disparar uma releitura.
+export async function printWithImages(minSettle = 400, maxWait = 4000, cancelado?: () => boolean, aoImprimir?: () => void): Promise<void> {
   const areas = Array.from(document.querySelectorAll<HTMLElement>(".print-area"));
   const alvo = areas[areas.length - 1] ?? null;   // a mais recente = a do print atual
   const escondidas: HTMLElement[] = [];
@@ -36,6 +39,7 @@ export async function printWithImages(minSettle = 400, maxWait = 4000, cancelado
       await new Promise((r) => setTimeout(r, 100));
     }
     if (cancelado?.()) return;
+    aoImprimir?.();
     window.print();
   } finally {
     for (const a of escondidas) a.removeAttribute("data-print-skip");

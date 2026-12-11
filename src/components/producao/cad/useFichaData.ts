@@ -56,6 +56,9 @@ export type FichaData = {
   /** P-57 (urg R1 + ficha do comprado): ALGUMA leitura da ficha (modelo, CAD, grade, aviamentos/insumos/observações, tamanhos vinculados e,
    *  p/ comprado, produto espelho/BOM) falhou na 1ª carga e não há dado — `isReady` não chega; quem imprime avisa e oferece `refazerLeitura`. */
   leituraErro: boolean;
+  /** ALGUMA leitura que entra no `isReady` está sendo lida/relida agora (inclusive a releitura de um dado velho do cache, em que `isReady` já é true).
+   *  Quem imprime espera `isReady && !atualizando`: o documento ainda vai mudar. */
+  atualizando: boolean;
   /** Refaz SÓ as leituras que falharam (as que já têm dado não são relidas). */
   refazerLeitura: () => void;
   /** Alguma leitura que falhou está sendo refeita agora ("Tentando…" no aviso; o aviso não some até chegar o dado). */
@@ -474,6 +477,7 @@ export function useFichaData(modeloId: string): FichaData {
   const refazerLeitura = useCallback(() => {
     for (const { q, ativa } of todasRef.current) if (ativa && q.isError && q.data === undefined) void q.refetch();
   }, []);
+  const atualizando = todas.some(({ q, ativa }) => ativa && q.isFetching);
   const tentandoDeNovo = todas.some(({ q, ativa }) => ativa && q.isError && q.data === undefined && q.isFetching);
 
   return {
@@ -498,6 +502,7 @@ export function useFichaData(modeloId: string): FichaData {
     // 1º clique (cache frio) e, P-57, decidir "vazio" a partir de leitura que falhou (`isFetched` também vale depois de falha).
     isReady: leituras.pronto,
     leituraErro: leituras.erro,
+    atualizando,
     refazerLeitura,
     tentandoDeNovo,
   };
