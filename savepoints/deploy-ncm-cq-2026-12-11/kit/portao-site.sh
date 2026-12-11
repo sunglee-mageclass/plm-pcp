@@ -17,6 +17,7 @@ umask 077
 . "$(dirname "$0")/lib-kit.sh"
 NPM_CI=0
 case "${1:-}" in "") ;; --npm-ci) NPM_CI=1 ;; *) die "uso: ./portao-site.sh [--npm-ci]" ;; esac
+trap kit_limpa_segredo_tmp EXIT   # apaga o arquivo temporário da conferência de segredos ao sair (por qualquer caminho)
 db_init
 cd "$ROOT"
 
@@ -113,13 +114,15 @@ fi
 echo
 echo "Portão OK. NADA foi publicado. O banco está com as 4 migrations (DEPOIS)."
 echo "ANTES de publicar, confira no Cloudflare qual versão está ATIVA (o portão não consegue ver isso daqui):"
-echo "    cd \"$B\" && npx wrangler deployments status --name sistrama"
+echo "    ( cd \"$B\" && npx wrangler deployments status --name sistrama )"
 echo "  Tem de mostrar a linha:  (100%) $VERSAO_58   (o 58º, Ficha Técnica)."
 echo "  Se mostrar OUTRA versão, ou mais de uma, PARE e avise: houve deploy depois do 58º e este site o desfaria."
 echo "Só então publique (só o dono; PUBLIQUE LOGO: o banco novo está esperando o site):"
-echo "    cd \"$B\" && npx wrangler deploy"
+echo "    ( cd \"$B\" && npx wrangler deploy )      <- com os parênteses: seu terminal NÃO fica dentro da cópia, que é apagada no fim"
 echo "  (o deploy publica o dist/ que o portão acabou de gerar NESTA pasta; não rode outro build entre o portão e o deploy; se rodar, refaça o portão.)"
 echo "Anote o Version ID NOVO e o de volta (58º): $VERSAO_58."
-echo "Volta (site primeiro; depois o banco, se precisar): painel Cloudflare (Workers > sistrama > Deployments) ou  npx wrangler rollback $VERSAO_58 --name sistrama   e depois ./volta.sh"
+echo "Volta (site primeiro; depois o banco, se precisar). Comandos com caminho ABSOLUTO que existem DEPOIS de apagar a cópia de build:"
+echo "    SITE:   painel Cloudflare (Workers > sistrama > Deployments)   ou   cd \"$ROOT\" && npx wrangler rollback $VERSAO_58 --name sistrama"
+echo "    BANCO:  cd \"$KIT\" && ./volta.sh        (freio rápido: cd \"$KIT\" && ./volta.sh --freio)"
 echo "Depois: Cmd+Shift+R e conferir na tela (roteiro no painel). Quando tudo estiver conferido, LIMPE a cópia de build (tem o .env e o dist):"
-echo "    git -C \"$ROOT\" worktree remove --force \"$B\""
+echo "    cd \"$ROOT\" && git worktree remove --force \"$B\""

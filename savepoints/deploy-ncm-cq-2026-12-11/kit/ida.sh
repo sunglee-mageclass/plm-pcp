@@ -24,6 +24,7 @@ grep -E '^(OK git|     md5|RESULTADO|VEREDITO|ATENÇÃO|AVISO)' <<<"$SAIDA" || t
 E1="$(resultado "$SAIDA" m100000)"; E2="$(resultado "$SAIDA" m110000)"; E3="$(resultado "$SAIDA" m120000)"; E4="$(resultado "$SAIDA" m130000)"
 LIM0="$(resultado "$SAIDA" limpaveis)"; TRAV0="$(resultado "$SAIDA" travados)"; BKP0="$(resultado "$SAIDA" backup_linhas)"
 LIM_MOD="$(resultado "$SAIDA" limpaveis_modelos)"; LIM_ART="$(resultado "$SAIDA" limpaveis_artigos)"; LIM_AVI="$(resultado "$SAIDA" limpaveis_aviamentos)"
+CUR_MOD="$(resultado "$SAIDA" curtos_modelos)"; CUR_ART="$(resultado "$SAIDA" curtos_artigos)"; CUR_AVI="$(resultado "$SAIDA" curtos_aviamentos)"
 
 mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
 LOG="$BKP_RAIZ/ida-$(date +%Y%m%d-%H%M%S).log"
@@ -42,8 +43,18 @@ else
   [ "$E3" = "DEPOIS" ] && echo "   3) $M_EXEMPLO        (já aplicada: pulo)" || echo "   3) $M_EXEMPLO        [estado $E3] exemplo da API sem ponto (só catálogo)"
   [ "$E4" = "DEPOIS" ] && echo "   4) $M_REPLICAR  (já aplicada: pulo)" || echo "   4) $M_REPLICAR  [estado $E4] Replicar copia o NCM só se válido (só catálogo)"
   echo
+  echo "ALVO (sem senha): $(db_alvo_seguro "$DB")"
+  echo "ESPERADO HOJE (diagnóstico de produção do dono, 11/dez): limpos $((ESPERADO_LIMPOS_MODELOS + ESPERADO_LIMPOS_ARTIGOS + ESPERADO_LIMPOS_AVIAMENTOS)) = modelos $ESPERADO_LIMPOS_MODELOS + artigos $ESPERADO_LIMPOS_ARTIGOS + aviamentos $ESPERADO_LIMPOS_AVIAMENTOS; travados $ESPERADO_TRAVADOS; nao_fecha_8: $ESPERADO_CURTOS_MODELOS em modelos e $ESPERADO_CURTOS_AVIAMENTOS em aviamentos."
+  echo "PASSO 0 DE AGORA:                                       limpos $LIM0 = modelos $LIM_MOD + artigos $LIM_ART + aviamentos $LIM_AVI; travados $TRAV0; nao_fecha_8: $CUR_MOD em modelos, $CUR_ART em artigos e $CUR_AVI em aviamentos."
+  if [ "$LIM_MOD" = "$ESPERADO_LIMPOS_MODELOS" ] && [ "$LIM_ART" = "$ESPERADO_LIMPOS_ARTIGOS" ] && [ "$LIM_AVI" = "$ESPERADO_LIMPOS_AVIAMENTOS" ] && [ "$TRAV0" = "$ESPERADO_TRAVADOS" ] \
+     && [ "$CUR_MOD" = "$ESPERADO_CURTOS_MODELOS" ] && [ "$CUR_ART" = "$ESPERADO_CURTOS_ARTIGOS" ] && [ "$CUR_AVI" = "$ESPERADO_CURTOS_AVIAMENTOS" ]; then
+    echo "  => CONFERE com o esperado de hoje."
+  else
+    echo "  => DIFERENTE do esperado de hoje: se NÃO foi você que mudou dado (ou se não é uma reexecução depois de um 55P03), responda NÃO e avise antes de aplicar."
+  fi
+  echo
   echo "HORÁRIO CALMO. Logo depois: ./portao-site.sh e PUBLIQUE O SITE sem demora (site velho + banco novo por muito tempo: uma célula de NCM só com espaço numa importação de tecido/aviamento apagaria o NCM existente)."
-  ok=""; read -r -p "Estado conferido (nenhum INESPERADO), backup feito e horário calmo? Digite SIM para aplicar: " ok || ok=""
+  ok=""; read -r -p "Alvo $(db_alvo_seguro "$DB") | esperado hoje: limpos $((ESPERADO_LIMPOS_MODELOS + ESPERADO_LIMPOS_ARTIGOS + ESPERADO_LIMPOS_AVIAMENTOS)) ($ESPERADO_LIMPOS_MODELOS/$ESPERADO_LIMPOS_ARTIGOS/$ESPERADO_LIMPOS_AVIAMENTOS), travados $ESPERADO_TRAVADOS | estado conferido, backup feito e horário calmo? Digite SIM para aplicar: " ok || ok=""
   [ "$ok" = "SIM" ] || { echo "cancelado, nada foi aplicado"; exit 1; }
   # Confere DE NOVO, depois da espera do SIM, que os 4 SQL (e o pins.txt) ainda são os aprovados: o arquivo pode ter mudado enquanto você lia a tela.
   pins_ok
@@ -57,7 +68,7 @@ else
     NOTICES="$(notices_de "$LOG_ULTIMO" 'ncm_(limpeza|exemplo_api|replicar|oito_digitos)')"
     rm -f "$LOG_ULTIMO"
     # estado depois DESTA migration (só banco): a migration tem de estar DEPOIS
-    R="$("$KIT/passo0.sh" --so-banco 2>&1)" || { mostra_falha_passo0 "$R"; die "o Passo 0 depois de $mig não está limpo. PARE: NÃO aplique mais nada nem publique o site; avise (a volta é ./volta.sh). Log: $LOG"; }
+    R="$("$KIT/passo0.sh" --so-banco 2>&1)" || { mostra_falha_passo0 "$R"; die "o Passo 0 depois de $mig não está limpo. PARE: NÃO aplique mais nada nem publique o site; avise (a volta: cd \"$KIT\" && ./volta.sh). Log: $LOG"; }
     [ "$(resultado "$R" "$chave")" = "DEPOIS" ] || die "depois de aplicar $mig o estado dela é '$(resultado "$R" "$chave")', não DEPOIS. PARE e avise. Log: $LOG"
     echo "   estado: $chave = DEPOIS"
     if [ "$chave" = "m110000" ]; then
@@ -79,7 +90,7 @@ fi
 
 echo
 echo "== estado DEPOIS da ida (Passo 0 de novo: as 4 têm de estar DEPOIS, sem NCM por limpar) =="
-SAIDA2="$("$KIT/passo0.sh" --so-banco 2>&1)" || { mostra_falha_passo0 "$SAIDA2"; die "o Passo 0 pós-ida não está limpo. NÃO publique o site; avise (a volta é ./volta.sh)."; }
+SAIDA2="$("$KIT/passo0.sh" --so-banco 2>&1)" || { mostra_falha_passo0 "$SAIDA2"; die "o Passo 0 pós-ida não está limpo. NÃO publique o site; avise (a volta: cd \"$KIT\" && ./volta.sh)."; }
 grep -E '^(RESULTADO|VEREDITO)' <<<"$SAIDA2" || true
 for k in m100000 m110000 m120000 m130000; do
   [ "$(resultado "$SAIDA2" "$k")" = "DEPOIS" ] || die "$k não ficou DEPOIS ('$(resultado "$SAIDA2" "$k")'). NÃO publique o site."

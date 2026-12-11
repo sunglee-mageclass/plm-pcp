@@ -16,7 +16,7 @@ E1="$(resultado "$SAIDA" m100000)"
 case "$E1" in
   ANTES)  echo "A função e os gatilhos já não existem (estado ANTES): nada a fazer."; exit 0 ;;
   NEUTRA) ;;
-  DEPOIS) die "a função do gatilho ainda é a da IDA (estado DEPOIS): rode antes ./volta.sh (ou ./volta.sh --freio) para deixá-la NEUTRA; o _down_drop recusa função que não seja a neutra." ;;
+  DEPOIS) die "a função do gatilho ainda é a da IDA (estado DEPOIS): rode antes (cd \"$KIT\" && ./volta.sh  ou  cd \"$KIT\" && ./volta.sh --freio) para deixá-la NEUTRA; o _down_drop recusa função que não seja a neutra." ;;
   *)      die "estado fora do esperado ('$E1'): veja o bloco A1 do Passo 0 acima. Não desfaço no escuro. Avise." ;;
 esac
 echo

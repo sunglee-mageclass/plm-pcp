@@ -51,12 +51,45 @@ FN_REPLICAR="public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integ
 # Menor data de migration que o Passo 0 lista (TODA migration de 20261214 em diante tem de ter linha na lista mig() do passo0.sql: lição do incidente do 54º)
 MIG_LISTA_DESDE="20261214"
 
-BKP_RAIZ="${BKP_RAIZ:-$HOME/backup-ncm-cq-1112}"   # BKP_RAIZ só é trocado para testar o kit sem poluir a pasta de verdade
+# GANCHOS DE ENSAIO (só para testar o kit contra uma cópia/clone; NUNCA em produção): todos com o prefixo único KIT_ENSAIO_ e SÓ valem com KIT_ENSAIO=1 explícito. Com algum gancho definido sem
+# KIT_ENSAIO=1 o script PARA (nada é trocado em silêncio). Com KIT_ENSAIO=1 aparece o aviso grande "MODO ENSAIO — não é produção". Os nomes antigos (DBURL_FILE, BKP_RAIZ, BUILD_DIR, ENV_ORIGEM, DB_DOCKER)
+# NÃO valem mais para nada: uma variável genérica de outra ferramenta nunca muda o alvo deste kit.
+KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM"
+
+BKP_RAIZ="${KIT_ENSAIO_BKP_RAIZ:-$HOME/backup-ncm-cq-1112}"
 # O BUILD NÃO É FEITO NA WORKTREE (a prévia 5190 fica no ar o tempo todo, vigiando src/ e o src/routeTree.gen.ts, que o build regera): o portão faz uma CÓPIA LIMPA do código no SITE_REF
-# pinado (git worktree --detach), numa pasta FIXA fora do repositório, e builda/deploya DE LÁ. BUILD_DIR/ENV_ORIGEM só são trocados para testar o kit.
-BUILD_DIR="${BUILD_DIR:-$HOME/deploy-build/ncm-cq-59}"
+# pinado (git worktree --detach), numa pasta FIXA fora do repositório (BUILD_DIR_FIXO), e builda/deploya DE LÁ. Fora do modo ensaio o portão SÓ mexe nesta pasta.
+BUILD_DIR_FIXO="$HOME/deploy-build/ncm-cq-59"
+BUILD_DIR="${KIT_ENSAIO_BUILD_DIR:-$BUILD_DIR_FIXO}"
+
+# Números esperados HOJE (diagnóstico de produção do dono, 11/dez): a ida repete no pedido do SIM e compara com o Passo 0 do dia (só informa; quem decide é o dono).
+ESPERADO_LIMPOS_MODELOS=16; ESPERADO_LIMPOS_ARTIGOS=6; ESPERADO_LIMPOS_AVIAMENTOS=2; ESPERADO_TRAVADOS=0
+ESPERADO_CURTOS_MODELOS=1; ESPERADO_CURTOS_ARTIGOS=0; ESPERADO_CURTOS_AVIAMENTOS=1
 
 die() { echo "PARE: $*" >&2; exit 1; }
+
+# Modo ensaio: vale SÓ com KIT_ENSAIO=1. Gancho definido sem isso = PARE. Imprime o aviso grande uma vez por execução (as chamadas aninhadas herdam KIT_ENSAIO_AVISO_FEITO).
+MODO_ENSAIO=0
+checa_modo_ensaio() {
+  local g setados=""
+  for g in $KIT_ENSAIO_GANCHOS; do
+    [ -z "${!g:-}" ] || setados="$setados $g"
+  done
+  if [ "${KIT_ENSAIO:-}" = "1" ]; then
+    MODO_ENSAIO=1
+    if [ -z "${KIT_ENSAIO_AVISO_FEITO:-}" ]; then
+      echo "################################################################################################"
+      echo "##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos definidos:${setados:- nenhum})"
+      echo "##  O alvo (banco, pasta de build, backup, .env) pode estar trocado para testar o kit. Se você é o DONO"
+      echo "##  fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO."
+      echo "################################################################################################"
+      export KIT_ENSAIO_AVISO_FEITO=1
+    fi
+  else
+    [ -z "$setados" ] || die "gancho(s) de ENSAIO definido(s) sem KIT_ENSAIO=1 (nomes:$setados): eles só valem no modo ensaio explícito e trocariam o alvo do kit em silêncio. Abra um terminal novo (ou rode 'unset' neles) e refaça."
+  fi
+}
+checa_modo_ensaio
 
 md5f() { if command -v md5 >/dev/null 2>&1; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
 md5stdin() { if command -v md5 >/dev/null 2>&1; then md5 -q; else md5sum | cut -d' ' -f1; fi; }
@@ -64,9 +97,27 @@ md5stdin() { if command -v md5 >/dev/null 2>&1; then md5 -q; else md5sum | cut -
 # ---------------------------------------------------------------------------------------------------------------------
 # Banco
 # ---------------------------------------------------------------------------------------------------------------------
-# URL do banco: arquivo da convenção do projeto (/tmp/dburl.txt). DBURL_FILE só existe para testar o kit contra a cópia local.
+# O alvo é o banco de PRODUÇÃO? Padrão SEM mostrar nada da URL: o USUÁRIO (userinfo antes do 1º ':', ex. postgres.<ref> do pooler) ou o HOST contém o ref de produção. URL fora do formato
+# postgres(ql)://, com quebra de linha ou sem o ref = não (falha fechada). $1 = URL. Retorna 0/1; não imprime nada.
+alvo_e_producao() {
+  local u="$1" rest userinfo hostpart user host
+  case "$u" in postgres://*|postgresql://*) ;; *) return 1 ;; esac
+  case "$u" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  rest="${u#*://}"
+  case "$rest" in
+    *@*) userinfo="${rest%@*}"; hostpart="${rest##*@}" ;;
+    *)   userinfo=""; hostpart="$rest" ;;
+  esac
+  user="${userinfo%%:*}"
+  host="${hostpart%%[:/?]*}"
+  case "$user" in *"$PROD_REF"*) return 0 ;; esac
+  case "$host" in *"$PROD_REF"*) return 0 ;; esac
+  return 1
+}
+
+# URL do banco: arquivo da convenção do projeto (/tmp/dburl.txt). Fora do modo ensaio o alvo TEM de ser o banco de produção (ref no usuário ou no host); KIT_ENSAIO_DBURL_FILE só no modo ensaio.
 db_init() {
-  DBURL_FILE="${DBURL_FILE:-/tmp/dburl.txt}"
+  DBURL_FILE="${KIT_ENSAIO_DBURL_FILE:-/tmp/dburl.txt}"
   [ -r "$DBURL_FILE" ] || die "não consegui ler $DBURL_FILE (a URL do banco, convenção do projeto)"
   DB="$(cat "$DBURL_FILE")"
   [ -n "$DB" ] || die "$DBURL_FILE está vazio"
@@ -78,8 +129,11 @@ db_init() {
        echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE   e, no fim do deploy:  rm -f $DBURL_FILE" ;;
   esac
   export PGCONNECT_TIMEOUT=15   # sem rede o psql não pendura
+  if [ "$MODO_ENSAIO" != "1" ] && ! alvo_e_producao "$DB"; then
+    die "o alvo ($(db_alvo_seguro "$DB")) NÃO parece o banco de PRODUÇÃO (nem o usuário nem o host da URL contêm o ref $PROD_REF): não faço nada. Confira o conteúdo de $DBURL_FILE (sem colar a senha em lugar nenhum)."
+  fi
   # Só o destino (host:porta/banco), SEM usuário nem senha: para você conferir ONDE o script vai agir.
-  echo "banco alvo: $(db_alvo_seguro "$DB")"
+  echo "banco alvo: $(db_alvo_seguro "$DB")$( [ "$MODO_ENSAIO" = "1" ] && echo '   [ENSAIO — não é produção]')"
 }
 
 # Destino de uma URL de banco sem credenciais. Só para URI postgres:// ou postgresql:// de UMA linha. Tira o esquema, a query ("?...") e tudo até o ÚLTIMO "@"
@@ -396,18 +450,45 @@ backup_recente() {
 # ---------------------------------------------------------------------------------------------------------------------
 # Pasta do checkout PRINCIPAL do projeto (o que tem o .env de produção): o pai do git-common-dir.
 principal_dir() { dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git -C "$ROOT" rev-parse --git-common-dir)"; }
-# .env de origem (o do projeto principal) — ENV_ORIGEM só é trocado para testar o kit.
-env_origem() { printf '%s' "${ENV_ORIGEM:-$(principal_dir)/.env}"; }
+# .env de origem (o do projeto principal) — KIT_ENSAIO_ENV_ORIGEM só no modo ensaio.
+env_origem() { printf '%s' "${KIT_ENSAIO_ENV_ORIGEM:-$(principal_dir)/.env}"; }
 
-# Cria (ou recria) a cópia limpa do código no SITE_REF em $BUILD_DIR: `git worktree add --detach`. Se a pasta já é uma worktree deste repositório, é removida com
-# `git worktree remove --force` antes (tem dist/, node_modules e .env soltos de uma rodada anterior); pasta que EXISTE e NÃO é worktree deste repositório = PARE (não apago o que não conheço).
+# ANTES de `git worktree remove --force` numa pasta: só vale para a cópia de build DESTE kit. $1 = caminho real. PARA se: (a) fora do modo ensaio não for EXATAMENTE a pasta fixa do kit; (b) for esta
+# worktree, o checkout principal ou uma pasta que CONTÉM uma delas; (c) não for uma worktree registrada deste repositório; (d) tiver um ramo (a cópia do kit é sempre HEAD destacado); (e) não tiver a
+# marca que o próprio portão gravou ao criá-la (no git-dir da worktree, fora da árvore). Qualquer outra worktree conhecida (ncm-cq-expedicao, as outras do projeto...) cai em (d)/(e) e NUNCA é removida.
+confere_build_dir_removivel() {
+  local real="$1" raiz principal fixo gd
+  raiz="$(cd "$ROOT" && pwd -P)"; principal="$(cd "$(principal_dir)" && pwd -P)"
+  if [ "$MODO_ENSAIO" != "1" ]; then
+    mkdir -p "$(dirname "$BUILD_DIR_FIXO")"
+    fixo="$(cd "$(dirname "$BUILD_DIR_FIXO")" && pwd -P)/$(basename "$BUILD_DIR_FIXO")"
+    [ "$real" = "$fixo" ] || die "recuso remover $real: fora do modo ensaio o portão só mexe em $fixo"
+  fi
+  [ "$real" != "$raiz" ] && [ "$real" != "$principal" ] || die "recuso remover $real: é esta worktree ou o checkout principal do projeto"
+  case "$raiz/" in "$real"/*) die "recuso remover $real: ele CONTÉM esta worktree ($raiz)" ;; esac
+  case "$principal/" in "$real"/*) die "recuso remover $real: ele CONTÉM o checkout principal ($principal)" ;; esac
+  git -C "$ROOT" worktree list --porcelain | grep -qxF "worktree $real" || die "recuso remover $real: não é uma worktree registrada deste repositório"
+  if git -C "$real" symbolic-ref -q HEAD >/dev/null 2>&1; then
+    die "recuso remover $real: a worktree está num RAMO (a cópia de build do kit é sempre HEAD destacado) — é uma worktree de trabalho de alguém"
+  fi
+  gd="$(git -C "$real" rev-parse --absolute-git-dir 2>/dev/null)" || die "recuso remover $real: não consegui ler o git-dir dela"
+  [ -f "$gd/kit-ncm-cq-59-marca" ] || die "recuso remover $real: ela não tem a marca do kit (kit-ncm-cq-59-marca): não foi o portão que a criou"
+}
+
+# Cria (ou recria) a cópia limpa do código no SITE_REF em $BUILD_DIR: `git worktree add --detach`. Se a pasta já é a cópia do kit de uma rodada anterior, é removida com
+# `git worktree remove --force` (tem dist/, node_modules e .env soltos) DEPOIS de confere_build_dir_removivel; pasta que EXISTE e NÃO é worktree deste repositório = PARE (não apago o que não conheço).
 prepara_copia_de_build() {
   local full parent real
   full="$(git -C "$ROOT" rev-parse "$(site_ref)^{commit}")"
   parent="$(dirname "$BUILD_DIR")"
   mkdir -p "$parent" && chmod 700 "$parent" 2>/dev/null || true
   real="$(cd "$parent" && pwd -P)/$(basename "$BUILD_DIR")"
+  if [ "$MODO_ENSAIO" != "1" ]; then
+    # fora do ensaio a pasta é SEMPRE a fixa (confere_build_dir_removivel repete a checagem antes de remover)
+    [ "$real" = "$(cd "$(dirname "$BUILD_DIR_FIXO")" && pwd -P)/$(basename "$BUILD_DIR_FIXO")" ] || die "a pasta de build ($real) não é a pasta fixa do kit ($BUILD_DIR_FIXO)"
+  fi
   if git -C "$ROOT" worktree list --porcelain | grep -qxF "worktree $real"; then
+    confere_build_dir_removivel "$real"
     echo "A cópia de build $real já existe de uma rodada anterior: removendo (git worktree remove --force) e recriando."
     git -C "$ROOT" worktree remove --force "$real" || die "não consegui remover a worktree $real (git worktree remove --force)"
   elif [ -e "$real" ]; then
@@ -418,6 +499,8 @@ prepara_copia_de_build() {
     printf '%s\n' "$WT_ERRO" >&2
     die "git worktree add --detach $real $full falhou (saída acima)"
   fi
+  # marca do kit no git-dir da worktree (fora da árvore: não suja o git status); é ela que autoriza a remoção numa próxima rodada
+  printf 'cópia de build do kit do 59o (portao-site.sh) criada em %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" > "$(git -C "$real" rev-parse --absolute-git-dir)/kit-ncm-cq-59-marca"
   BUILD_DIR_REAL="$real"
   [ "$(git -C "$real" rev-parse HEAD)" = "$full" ] || die "a cópia de build não está no SITE_REF $full"
   [ -z "$(git -C "$real" status --porcelain)" ] || die "a cópia de build recém-criada não está limpa (?)"
@@ -510,7 +593,7 @@ csv_registros() { perl -0777 -ne '$q = 0; $r = 0; for my $c (split //) { if ($c 
 # NOMES (só os nomes, nunca os valores) das variáveis SECRETAS do .env: não começam com VITE_ (VITE_* é público por definição: vai no bundle), o valor NÃO é igual ao de nenhuma VITE_*
 # e (a) o nome parece segredo (chave de serviço, senha, token, banco...) OU (b) o valor tem cara de segredo mesmo com outro nome: URL postgres(ql):// ou JWT (eyJ...). $1 = .env
 nomes_secretos_do_env() {
-  local n v vitevals="" nome
+  local n v vitevals="" nome eh_vite linha
   for n in $(grep -oE '^[[:space:]]*(export[[:space:]]+)?VITE_[A-Za-z0-9_]*[[:space:]]*=' "$1" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | LC_ALL=C sort -u); do
     vitevals="$vitevals
 $(valor_do_env "$1" "$n")"
@@ -519,7 +602,12 @@ $(valor_do_env "$1" "$n")"
     case "$nome" in VITE_*) continue ;; esac
     v="$(valor_do_env "$1" "$nome")"
     [ -n "$v" ] || continue
-    printf '%s\n' "$vitevals" | grep -qxF -- "$v" && continue
+    # (comparação 100% em bash: o VALOR do segredo NÃO vai para a linha de comando de nenhum programa externo, que ficaria visível no `ps`)
+    eh_vite=0
+    while IFS= read -r linha; do
+      if [ "$linha" = "$v" ]; then eh_vite=1; break; fi
+    done <<<"$vitevals"
+    [ "$eh_vite" -eq 0 ] || continue
     if printf '%s' "$nome" | LC_ALL=C grep -Eq '(SERVICE_ROLE|SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|POSTGRES|DATABASE|DBURL|DB_URL|API_KEY)' \
        || printf '%s' "$v" | LC_ALL=C grep -Eq '^(postgres(ql)?://|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.)'; then
       printf '%s\n' "$nome"
@@ -569,22 +657,26 @@ $mid"
 # Nenhum arquivo de dist/ ($2) pode conter o valor de uma variável secreta do .env ($1) NEM nenhuma das suas variantes (percent-decodificada, só a senha da URL do banco, payload de JWT,
 # '/' escapado como '\/'): chave de serviço, URL do banco com senha... A busca é recursiva SEM excluir nada (os .map entram). Só os NOMES são mostrados. Também PARA se sobrar algum .dev.vars em dist/.
 # FALHA FECHADA: (1) segredo com valor cru < 8 caracteres = PARE ("confira à mão": não se tenta adivinhar); (2) o portão conta as variantes testadas por nome e PARA se algum nome secreto ficou com 0.
+kit_limpa_segredo_tmp() { [ -z "${KIT_SEGREDO_TMP:-}" ] || rm -f "$KIT_SEGREDO_TMP"; }
 confere_dist_sem_segredos() {
   local env="$1" dist="$2" n v x achou="" curtos="" zerados="" n_ok=0 total=0 testadas
-  [ -z "$(find "$dist" -name '.dev.vars' 2>/dev/null)" ] || die "sobrou um .dev.vars dentro de $dist (cópia do .env, com segredos): NÃO publique"
+  # O VALOR do segredo NUNCA vai para a linha de comando do grep (ficaria visível no `ps`): as variantes vão para um arquivo temporário (umask 077, chmod 600) lido por `grep -f`, apagado
+  # ao sair (o script chama `trap kit_limpa_segredo_tmp EXIT` no início) e a cada volta do laço. A variável é GLOBAL de propósito (o trap roda depois de a função sair).
+  KIT_SEGREDO_TMP="$(umask 077; mktemp "${TMPDIR:-/tmp}/kit-segredo.XXXXXX")" || die "não consegui criar o arquivo temporário da conferência de segredos"
+  chmod 600 "$KIT_SEGREDO_TMP"
+  [ -z "$(find "$dist" -name '.dev.vars' 2>/dev/null)" ] || { kit_limpa_segredo_tmp; die "sobrou um .dev.vars dentro de $dist (cópia do .env, com segredos): NÃO publique"; }
   for n in $(nomes_secretos_do_env "$env"); do
     n_ok=$((n_ok + 1))
     v="$(valor_do_env "$env" "$n")"
     if [ "${#v}" -lt 8 ]; then curtos="$curtos $n"; continue; fi
-    testadas=0
-    while IFS= read -r x; do
-      [ -n "$x" ] || continue
-      testadas=$((testadas + 1))
-      if grep -rqF -e "$x" "$dist" 2>/dev/null; then achou="$achou $n"; break; fi
-    done < <(variantes_do_segredo "$v")
+    variantes_do_segredo "$v" > "$KIT_SEGREDO_TMP"
+    testadas="$(grep -c '' "$KIT_SEGREDO_TMP" || true)"
     total=$((total + testadas))
-    [ "$testadas" -gt 0 ] || zerados="$zerados $n"
+    if [ "$testadas" -le 0 ]; then zerados="$zerados $n"; continue; fi
+    if grep -rqF -f "$KIT_SEGREDO_TMP" "$dist" 2>/dev/null; then achou="$achou $n"; fi
+    : > "$KIT_SEGREDO_TMP"
   done
+  kit_limpa_segredo_tmp
   [ -z "$achou" ] || die "o valor (ou uma variante: decodificado, só a senha da URL do banco, payload de JWT, '/' escapado) de variável(is) secreta(s) do .env aparece dentro de dist/ (nomes:$achou; valores nunca são mostrados): NÃO publique; avise o controlador"
   [ -z "$curtos" ] || die "segredo curto demais para conferir com segurança (menos de 8 caracteres; nomes:$curtos): confira à mão que ele não está em dist/ — o portão não adivinha; NÃO publique até conferir"
   [ -z "$zerados" ] || die "nenhuma variante foi testada para a(s) variável(is) secreta(s) (nomes:$zerados): a conferência não rodou de verdade — NÃO publique; avise o controlador"

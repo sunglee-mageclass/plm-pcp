@@ -152,6 +152,9 @@ SELECT
   count(*) FILTER (WHERE tabela = 'aviamentos' AND NOT vazio AND ncm ~ '[^0-9]' AND dig ~ '^[0-9]{8}$' AND NOT trav) AS lim_aviamentos,
   count(*) FILTER (WHERE NOT vazio AND ncm ~ '[^0-9]' AND dig ~ '^[0-9]{8}$' AND trav) AS n_travados,
   count(*) FILTER (WHERE ncm IS NOT NULL AND NOT vazio AND dig !~ '^[0-9]{8}$') AS n_curtos,
+  count(*) FILTER (WHERE tabela = 'modelos'    AND ncm IS NOT NULL AND NOT vazio AND dig !~ '^[0-9]{8}$') AS c_modelos,
+  count(*) FILTER (WHERE tabela = 'artigos'    AND ncm IS NOT NULL AND NOT vazio AND dig !~ '^[0-9]{8}$') AS c_artigos,
+  count(*) FILTER (WHERE tabela = 'aviamentos' AND ncm IS NOT NULL AND NOT vazio AND dig !~ '^[0-9]{8}$') AS c_aviamentos,
   count(*) FILTER (WHERE vazio) AS n_vazios,
   count(*) FILTER (WHERE ncm ~ '^[0-9]{8}$') AS n_ja_8
 FROM c
@@ -539,6 +542,9 @@ SELECT
 \echo RESULTADO limpaveis_aviamentos :lim_aviamentos
 \echo RESULTADO travados :n_travados
 \echo RESULTADO curtos :n_curtos
+\echo RESULTADO curtos_modelos :c_modelos
+\echo RESULTADO curtos_artigos :c_artigos
+\echo RESULTADO curtos_aviamentos :c_aviamentos
 \echo RESULTADO vazios :n_vazios
 \echo RESULTADO ja_8_numeros :n_ja_8
 \echo RESULTADO backup_linhas :bkp_n

@@ -46,25 +46,41 @@ Se o Passo 0 do dia mostrar **qualquer número diferente destes, PARE e avise**:
 5. **Portão do site (não publica; ~2 min):** `./portao-site.sh` — (1/6) Passo 0 inteiro com o banco em DEPOIS; (2/6) o `.env` do projeto principal tem como valor EFETIVO (última atribuição) de `VITE_SUPABASE_URL` EXATAMENTE `https://ruinwcuabilumcspeyjk.supabase.co` e **não há** `VITE_SUPABASE_*`/`SUPABASE_URL`/`CLOUDFLARE_ENV` exportadas no terminal (o script lista só os NOMES); (3/6) cria a **cópia limpa** em `~/deploy-build/ncm-cq-59` (`git worktree add --detach` no `SITE_REF`; se já existe de uma rodada anterior, remove pelo `git worktree remove --force` antes; pasta que não é worktree = PARE), copia o `.env` (chmod 600) e clona o `node_modules` (`cp -c -R`, clone APFS, rápido e sem gastar disco; `--npm-ci` instala pelo `package-lock.json` na cópia se preferir); (4/6) build **na cópia**, árvore da cópia idêntica ao commit revisado depois do build, Worker `sistrama`, bundle com o host de produção e **nenhum outro** `https://<ref>.supabase.co` (cliente e servidor), sem banco local; **apaga o `.dev.vars` que o build grava** (cópia do `.env`, com segredos) e confere que **nenhum arquivo de `dist/` contém a chave de serviço nem a URL do banco com senha**; (5/6) tamanho do Worker (esperado ≈ **2538 KiB gzip**, o 58º no ar mediu ~2532; PARA se passar de 2900, limite do plano 3072); (6/6) `wrangler deploy --dry-run` na cópia. Termina com **"Portão OK. NADA foi publicado."**
 6. **Antes de publicar — confira a versão ATIVA no Cloudflare** (o portão não vê isso daqui):
    ```
-   cd ~/deploy-build/ncm-cq-59 && npx wrangler deployments status --name sistrama
+   ( cd ~/deploy-build/ncm-cq-59 && npx wrangler deployments status --name sistrama )
    ```
    Tem de mostrar a linha **`(100%) 5cf83723-82bd-44cc-ac12-1d7f4e99c8be`** (o 58º, Ficha Técnica). **Se mostrar OUTRA versão (ou mais de uma), PARE e avise:** houve deploy depois do 58º e este site o desfaria.
 7. **Publicar (só o dono) — LOGO depois do banco:**
    ```
-   cd ~/deploy-build/ncm-cq-59 && npx wrangler deploy
+   ( cd ~/deploy-build/ncm-cq-59 && npx wrangler deploy )
    ```
-   Anote o **Version ID NOVO** e o de volta (58º): `5cf83723-82bd-44cc-ac12-1d7f4e99c8be`. O deploy publica o `dist/` que o portão gerou NESTA pasta: não rode outro build entre o portão e o deploy (se rodar, refaça o portão).
+   Anote o **Version ID NOVO** e o de volta (58º): `5cf83723-82bd-44cc-ac12-1d7f4e99c8be`. (Os parênteses `( … )` deixam o terminal FORA da cópia de build, que o passo 9 apaga.) O deploy publica o `dist/` que o portão gerou NESTA pasta: não rode outro build entre o portão e o deploy (se rodar, refaça o portão).
 8. **Conferir na tela (Cmd+Shift+R; abas abertas antes precisam recarregar):** (a) o menu mostra **"Expedição"**; (b) abra um produto da Ave Rara que tinha NCM com ponto (ex.: um dos 16 limpos): o NCM aparece **só com números**; (c) digite **7 números** num NCM: fica vermelho e não salva; **8** salva; (d) em Integração › exemplo da API (modo teste), o NCM do exemplo é `61091000`.
 9. **Limpeza da cópia de build (depois de tudo conferido; ela guarda o `.env` e o `dist/`):**
    ```
-   git -C "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/ncm-cq-expedicao" worktree remove --force ~/deploy-build/ncm-cq-59
+   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/ncm-cq-expedicao" && git worktree remove --force ~/deploy-build/ncm-cq-59
    ```
 
 ## Volta (só se precisar) — LIFO: SITE → `130000_down` → `120000_down` → `110000_down` → `100000_down`
-1. **SITE primeiro:** painel Cloudflare (Workers › sistrama › Deployments) volte ao Version ID do 58º `5cf83723-82bd-44cc-ac12-1d7f4e99c8be`, **ou** `npx wrangler rollback 5cf83723-82bd-44cc-ac12-1d7f4e99c8be --name sistrama`.
-2. **Banco:** `./volta.sh` (pede SIM; confere cada inverso contra o `pins.txt`): Replicar volta a copiar o NCM cru; o exemplo da API volta a `6109.10.00`; a limpeza é desfeita (o NCM **com ponto volta só onde o valor atual ainda é o que a limpeza deixou** — quem editou depois não é pisado; relata `devolvidos/ja_mudou/travados` por tabela; o backup FICA); a função do gatilho fica **NEUTRA** (passa-direto; os 3 gatilhos ficam inertes). O estado pós-volta no Passo 0 é **NEUTRA** (não "ANTES"), até o drop.
-3. **`./volta.sh --freio`** = FREIO DE EMERGÊNCIA: só o `100000_down` (neutraliza o gatilho; os NCM gravados ficam como estão). Rápido, sem trava de tabela, qualquer hora. Uma ida depois do freio restaura a função (o script trata NEUTRA como "aplicar").
-4. **`./volta-drop.sh`** (SEPARADO e opcional, **horário calmo**): DROPA os 3 gatilhos e a função (o `_down_drop` da 100000; exige a função NEUTRA). `DROP TRIGGER` prende `auth`/`storage`/`realtime` até o COMMIT (medido: 26 relações com AccessExclusive; 1 transação por tabela, `lock_timeout 1500ms`, 3 tentativas).
+> **Todos os comandos da volta começam por `cd` para uma pasta que EXISTE DEPOIS do passo 9** (a worktree e a pasta do kit); nenhum depende de `~/deploy-build/ncm-cq-59`, que o passo 9 apaga. Pode voltar antes ou depois da limpeza.
+1. **SITE primeiro:** painel Cloudflare (Workers › sistrama › Deployments) volte ao Version ID do 58º `5cf83723-82bd-44cc-ac12-1d7f4e99c8be`, **ou** pelo terminal:
+   ```
+   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/ncm-cq-expedicao" && npx wrangler rollback 5cf83723-82bd-44cc-ac12-1d7f4e99c8be --name sistrama
+   ```
+2. **Banco:**
+   ```
+   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/ncm-cq-expedicao/savepoints/deploy-ncm-cq-2026-12-11/kit" && ./volta.sh
+   ```
+   (pede SIM; confere cada inverso contra o `pins.txt`): Replicar volta a copiar o NCM cru; o exemplo da API volta a `6109.10.00`; a limpeza é desfeita (o NCM **com ponto volta só onde o valor atual ainda é o que a limpeza deixou** — quem editou depois não é pisado; relata `devolvidos/ja_mudou/travados` por tabela; o backup FICA); a função do gatilho fica **NEUTRA** (passa-direto; os 3 gatilhos ficam inertes). O estado pós-volta no Passo 0 é **NEUTRA** (não "ANTES"), até o drop.
+3. **FREIO DE EMERGÊNCIA** — só o `100000_down` (neutraliza o gatilho; os NCM gravados ficam como estão). Rápido, sem trava de tabela, qualquer hora, e **NÃO depende do estado do Passo 0** (a guarda md5 do próprio `_down` decide: aceita a função da ida ou a neutra; outro texto = recusa e nada muda):
+   ```
+   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/ncm-cq-expedicao/savepoints/deploy-ncm-cq-2026-12-11/kit" && ./volta.sh --freio
+   ```
+   Uma ida depois do freio restaura a função (o script trata NEUTRA como "aplicar").
+4. **`./volta-drop.sh`** (SEPARADO e opcional, **horário calmo**):
+   ```
+   cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/ncm-cq-expedicao/savepoints/deploy-ncm-cq-2026-12-11/kit" && ./volta-drop.sh
+   ```
+   DROPA os 3 gatilhos e a função (o `_down_drop` da 100000; exige a função NEUTRA). `DROP TRIGGER` prende `auth`/`storage`/`realtime` até o COMMIT (medido: 26 relações com AccessExclusive; 1 transação por tabela, `lock_timeout 1500ms`, 3 tentativas).
 5. ⚠️ **LIFO com os inversos ANTIGOS (M6):** com a **120000 viva**, `20261220100000_integracao_tecav_down` e a **volta de emergência da Integração** (`.superpowers/integracao/mig/volta-producao.sh`) **RECUSAM** (guardam o md5 de `_integracao_exemplo`): rode `./volta.sh` (130000_down e 120000_down) **ANTES**. Com a **130000 viva RECUSAM:** `20261018100000_down`, `20261014100000_down`, `20261005100000_down` e a guarda da `20261019300000` (e a IDA de cada uma); e **SOBRESCREVERIAM em silêncio** (CREATE OR REPLACE sem guarda): `20260930180000` (ida e `_down`), `20260903120000`/`130000`/`140000` e `20260908240000` — **NUNCA reaplique nenhuma dessas com a 130000 no banco.**
 6. Dados que NÃO voltam sozinhos: o `rev` dos cards limpos (subiu 1×); a tabela de backup `public._bkp_ncm_digitos` (fica); NCM digitado só com números depois do deploy (o `110000_down` não o pisa).
 
@@ -83,3 +99,11 @@ Ver o relatório `task-3-report.md` (ensaio no CLONE DESCARTÁVEL `ncm_ensaio` d
 
 ## Onde este kit foge do molde (Ficha Técnica / Fotos por cor / Exportar)
 Tem BANCO (Passo 0, backup, ida, volta, `_down_drop`), mas **nenhum md5 está escrito à mão**: tudo vem do `pins.txt` (gerado do texto das migrations; `pins_ok` confere que o `pins.txt` ainda é igual ao texto). O Passo 0 lista **toda** migration de `20261214` em diante (lição do 54º) e o git confere que a lista não perde nem sobra nenhuma. **O build NÃO é feito na worktree** (cópia limpa no `SITE_REF` em `~/deploy-build/ncm-cq-59`; a prévia 5190 fica no ar). O `.env` é copiado pelo próprio portão a partir do projeto principal (não há mais o comando `cp` no roteiro).
+
+## Alvo sempre conferido; ganchos de ENSAIO isolados
+- **Fora do ensaio, todo script que fala com o banco** (`passo0.sh`, `backup.sh`, `ida.sh`, `volta.sh`, `volta-drop.sh`, `portao-site.sh`) confere, por um padrão que NUNCA mostra a senha, que o alvo é o banco de PRODUÇÃO: o **usuário** (`postgres.<ref>` do pooler) ou o **host** da URL tem de conter o ref `ruinwcuabilumcspeyjk`; senão PARA ("o alvo (host:porta/banco) NÃO parece o banco de PRODUÇÃO"). O `ida.sh` repete o alvo (sem senha) e os números esperados do dia (24 = 16/6/2; travados 0; nao_fecha_8 1 em modelos e 1 em aviamentos) logo acima do SIM, comparando com o Passo 0 do dia.
+- **O portão só remove (`git worktree remove --force`) a pasta fixa do kit** (`~/deploy-build/ncm-cq-59`): recusa se a pasta não for exatamente essa, se for esta worktree/o checkout principal/uma pasta que contém uma delas, se não for uma worktree registrada, se estiver num ramo (a cópia do kit é sempre HEAD destacado) ou se não tiver a marca que o próprio portão grava ao criá-la (`kit-ncm-cq-59-marca`, no git-dir da worktree). Qualquer outra worktree (`ncm-cq-expedicao`, as outras do projeto) é recusada.
+- **Ganchos de ensaio** (só para testar o kit contra um clone; **o dono nunca usa**): `KIT_ENSAIO_BUILD_DIR`, `KIT_ENSAIO_DB_DOCKER`, `KIT_ENSAIO_DBURL_FILE`, `KIT_ENSAIO_BKP_RAIZ`, `KIT_ENSAIO_ENV_ORIGEM`. **Só valem com `KIT_ENSAIO=1` explícito**; com algum definido sem isso, o script PARA. Com `KIT_ENSAIO=1` aparece o aviso grande "MODO ENSAIO — NÃO É PRODUÇÃO" e a conferência de alvo de produção é dispensada. Os nomes genéricos antigos (`DBURL_FILE`, `BKP_RAIZ`, `BUILD_DIR`, `ENV_ORIGEM`, `DB_DOCKER`) não valem mais para nada.
+- **A ida repete o ALVO e os números do dia antes do SIM:** o pedido mostra o host (sem senha) e "esperado hoje: limpos 24 (modelos 16, artigos 6, aviamentos 2), travados 0, não fecham 8: 1 em modelos e 1 em aviamentos", ao lado dos números do Passo 0 de agora, com o veredito CONFERE/DIFERENTE (só informa; quem decide é você). Se o diagnóstico de produção mudar, os números esperados estão no topo do `lib-kit.sh` (`ESPERADO_*`).
+- **Segredos nunca na linha de comando:** a conferência de segredos em `dist/` grava as variantes do valor num arquivo temporário (`umask 077`, `chmod 600`) lido por `grep -rqF -f`, apagado ao sair (`trap`) e a cada volta do laço; nenhum programa externo recebe o valor como argumento (não aparece no `ps`).
+

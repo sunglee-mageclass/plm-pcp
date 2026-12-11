@@ -66,7 +66,7 @@ if [ "$SEM_DUMP" -eq 1 ]; then
   MARCA="OK-SEM-DUMP"
 else
   echo ">>> 3/3 pg_dump dos schemas public + auth (container Docker) -> $OUT/prod-public-auth.dump"
-  DB_DOCKER="${DB_DOCKER:-$DB}"   # DB_DOCKER só é trocado para ensaiar o kit (de dentro do container o banco de ensaio tem outro endereço)
+  DB_DOCKER="${KIT_ENSAIO_DB_DOCKER:-$DB}"   # KIT_ENSAIO_DB_DOCKER só vale no modo ensaio (KIT_ENSAIO=1): de dentro do container o banco de ensaio tem outro endereço
   docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^supabase_db_banco-local$' \
     || falhou "o container supabase_db_banco-local não está rodando (o pg_dump do Mac é 15 e recusa o servidor 17). Suba o Docker, ou rode ./backup.sh --sem-dump se você decidir seguir sem o dump completo"
   if DBURL="$DB_DOCKER" docker exec -e DBURL supabase_db_banco-local sh -c 'pg_dump "$DBURL" --schema=public --schema=auth --no-owner -Fc' > "$OUT/prod-public-auth.dump"; then
