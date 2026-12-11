@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { varianteLabel, corApelidoLabel } from "@/lib/variante";
 import { roundTo } from "@/lib/num";
 import { ehOrigemComprada } from "@/lib/origem";
-import { tecidosDoBomComoCad } from "@/lib/ficha-antes-explosao";
+import { aEnviarDoCadEhZero, tecidosDoBomComoCad, zerarAEnviarAviamentos, zerarAEnviarEtiquetas } from "@/lib/ficha-antes-explosao";
 import {
   VARIANTES_COMPRADO_POR_ORIGEM,
   estadoLeituras,
@@ -73,7 +73,8 @@ export function useFichaData(modeloId: string): FichaData {
       const { data, error } = await supabase
         .from("modelos")
         // `origem`: comprado (revenda/importado) rotula a grade pelo produto e cai no BOM (ver `ficha-comprado.ts`) — sem query nova p/ isso.
-        .select("id, ref, nome, origem, colecao, colecoes(nome), versao, fotos_modelo, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelo_colaboradores(id, tipo, ordem, created_at, colaborador_id, colaboradores:colaborador_id(nome))")
+        // `enviado_cad`: o ESTADO do card (não a existência da linha em `cad`) decide se "a enviar" sai 0 (ver `aEnviarDoCadEhZero`) — mesma leitura.
+        .select("id, ref, nome, origem, enviado_cad, colecao, colecoes(nome), versao, fotos_modelo, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelo_colaboradores(id, tipo, ordem, created_at, colaborador_id, colaboradores:colaborador_id(nome))")
         .eq("id", modeloId)
         .maybeSingle();
       if (error) throw error;
@@ -350,13 +351,18 @@ export function useFichaData(modeloId: string): FichaData {
   const bomEtiquetas = qBomEtiquetas.data;
   const bomAviamentos = qBomAviamentos.data;
   const usaBom = ehComprado || semCad;
+  // "Qtd a Enviar" é decisão da Explosão: interno COM linha em `cad` (criada pelo Salvar do Sheet) mas ainda NÃO enviado (`enviado_cad` false/null) sai
+  // com a enviar = 0 — a planejada e as colunas de corte ficam as do CAD. Enviado (true) ou estado ainda desconhecido: a lista do CAD como gravada.
+  const zeraAEnviarDoCad = aEnviarDoCadEhZero({ ehComprado, semCad, enviadoCad: (modelo as any)?.enviado_cad });
+  const cadAviamentosFicha = useMemo(() => (zeraAEnviarDoCad ? zerarAEnviarAviamentos(cadAviamentos) : cadAviamentos), [zeraAEnviarDoCad, cadAviamentos]);
+  const cadEtiquetasFicha = useMemo(() => (zeraAEnviarDoCad ? zerarAEnviarEtiquetas(cadEtiquetas, grades) : cadEtiquetas), [zeraAEnviarDoCad, cadEtiquetas, grades]);
   const linhasAviamento = useMemo(
-    () => listaDaFicha(cadAviamentos, linhasAviamentoDoBom(bomAviamentos ?? SEM_LINHAS, gradeTotalGeral), usaBom) as any[],
-    [cadAviamentos, bomAviamentos, gradeTotalGeral, usaBom],
+    () => listaDaFicha(cadAviamentosFicha, linhasAviamentoDoBom(bomAviamentos ?? SEM_LINHAS, gradeTotalGeral), usaBom) as any[],
+    [cadAviamentosFicha, bomAviamentos, gradeTotalGeral, usaBom],
   );
   const linhasEtiqueta = useMemo(
-    () => listaDaFicha(cadEtiquetas, linhasEtiquetaDoBom(bomEtiquetas ?? SEM_LINHAS, grades, tamVinc, ehComprado ? 2 : 4), usaBom) as any[],
-    [cadEtiquetas, bomEtiquetas, grades, tamVinc, ehComprado, usaBom],
+    () => listaDaFicha(cadEtiquetasFicha, linhasEtiquetaDoBom(bomEtiquetas ?? SEM_LINHAS, grades, tamVinc, ehComprado ? 2 : 4), usaBom) as any[],
+    [cadEtiquetasFicha, bomEtiquetas, grades, tamVinc, ehComprado, usaBom],
   );
 
   const aviamentos: AviamentoRow[] = useMemo(

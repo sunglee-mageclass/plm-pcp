@@ -14,6 +14,7 @@ const MENU = sem(ler("src/components/planejamento/planejamento-detail/MenuMaisAc
 const SHEET = sem(ler("src/components/planejamento/PlanejamentoDetail.tsx"));
 const HOOK = sem(ler("src/components/planejamento/planejamento-detail/useFichaTecnicaDoSheet.ts"));
 const SAVE = sem(ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts"));
+const FICHA_DATA = sem(ler("src/components/producao/cad/useFichaData.ts"));
 
 describe("MenuMaisAcoes: o item 'Ficha Técnica' deixou de ser 'após Enviar'", () => {
   it("sem o rótulo 'após Enviar' nem a dica 'Disponível após Enviar à Explosão'", () => {
@@ -86,5 +87,16 @@ describe("Salvar: a ficha já montada relê o que mudou — também quando o Sal
     expect(depois).toContain('qc.invalidateQueries({ queryKey: ["ft-grades", modeloId] });');
     // fora do `if (…bom?.gravar)` que invalida o resto do `ft-`: as duas vêm ANTES dele
     expect(SAVE.indexOf('["ft-modelo", modeloId]')).toBeLessThan(SAVE.indexOf('.startsWith("ft-")'));
+  });
+});
+
+describe("useFichaData: o estado do card (enviado_cad) vem do ft-modelo, sem consulta nova", () => {
+  it("o select do ft-modelo traz enviado_cad e a regra pura decide (ehComprado, semCad, enviado_cad)", () => {
+    const sel = /\.from\("modelos"\)\s*\/\/[^\n]*\n?\s*\.select\("([^"]*)"\)/.exec(FICHA_DATA) ?? /\.from\("modelos"\)\s*\.select\("([^"]*)"\)/.exec(FICHA_DATA);
+    expect(sel, "select de modelos no ft-modelo").not.toBeNull();
+    expect(sel![1]).toMatch(/\benviado_cad\b/);
+    expect(FICHA_DATA).toMatch(/aEnviarDoCadEhZero\(\{[^}]*ehComprado[^}]*semCad[^}]*enviadoCad[^}]*\}\)/);
+    // nenhuma leitura de `modelos` além do ft-modelo
+    expect((FICHA_DATA.match(/\.from\("modelos"\)/g) ?? []).length).toBe(1);
   });
 });

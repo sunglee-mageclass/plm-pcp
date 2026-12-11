@@ -66,6 +66,14 @@ const vinculoDe = (mapa: Record<string, string | null> | undefined, etiquetaId: 
   mapa && etiquetaId != null && Object.prototype.hasOwnProperty.call(mapa, etiquetaId) ? (mapa[etiquetaId] ?? null) : null;
 
 /**
+ * `enviar_por_tamanho` de uma linha SEM envio: 0 em CADA tamanho da grade (vazio sem grade). A ficha explode o insumo por tamanho com
+ * `enviarPorTamanho[t] ?? planej` — com `{}` a coluna "a enviar" voltaria à planejada, então o zero precisa estar escrito.
+ */
+export function zerosPorTamanho(grades: GradeLinha[]): Record<string, number> {
+  return Object.fromEntries(Object.keys(gradeMapa(grades)).map((t) => [t, 0]));
+}
+
+/**
  * Linhas de `modelo_etiquetas` no formato das de `cad_etiquetas` (o mesmo mapeamento da ficha as consome): planejada =
  * round(consumo × peças do insumo, `casas`) — peças = grade inteira (sem vínculo) ou só as do tamanho vinculado. `casas`: 2 = comprado
  * (conta do recebimento da OC, padrão), 4 = interno antes da Explosão (conta do `montarCadPayload`). "A enviar" é decisão da Explosão:
@@ -81,10 +89,9 @@ export function linhasEtiquetaDoBom<T extends { etiqueta_id?: string | null; con
 ): (T & { quantidade_planejada: number; quantidade_enviar: number; enviar_por_tamanho: Record<string, number> })[] {
   const mapa = gradeMapa(grades);
   const total = gradeTotal(grades);
-  const tamanhos = Object.keys(mapa);
   return bom.map((b) => {
     const q = roundTo(num(b.consumo) * pecasDoInsumo(vinculoDe(vinculos, b.etiqueta_id), mapa, total), casas);
-    return { ...b, quantidade_planejada: q, quantidade_enviar: 0, enviar_por_tamanho: Object.fromEntries(tamanhos.map((t) => [t, 0])) };
+    return { ...b, quantidade_planejada: q, quantidade_enviar: 0, enviar_por_tamanho: zerosPorTamanho(grades) };
   });
 }
 

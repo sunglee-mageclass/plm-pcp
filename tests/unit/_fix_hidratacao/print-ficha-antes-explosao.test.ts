@@ -54,9 +54,10 @@ const VT = (ordem: number, cor: string | null, apelido: string | null) => ({
   nome_variante: null, codigo_variante: `C${ordem}`, cor: cor ? { nome: cor } : null, apelido: apelido ? { nome: apelido } : null,
 });
 
-function semear(origem: "interno" | "revenda" | "importado" = "interno") {
+function semear(origem: "interno" | "revenda" | "importado" = "interno", enviadoCad?: boolean | null) {
   FAKE.linhas.users = [{ id: "u1", tenant_id: "t1" }];
-  FAKE.linhas.modelos = [{ id: "m1", nome: "CAMISETA", ref: "TPSM0051", tenant_id: "t1", origem }];
+  // `enviado_cad` ausente = estado do card desconhecido (os testes de antes não o informam)
+  FAKE.linhas.modelos = [{ id: "m1", nome: "CAMISETA", ref: "TPSM0051", tenant_id: "t1", origem, ...(enviadoCad === undefined ? {} : { enviado_cad: enviadoCad }) }];
   FAKE.linhas.modelo_grades = GRADES.map((g) => ({ ...g }));
   FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "nenhum", tamanho_vinculado: null, variantes_etiqueta: [] }];
 }
@@ -482,6 +483,126 @@ describe("PrintFicha — montagem preguiçosa (1º clique) e o CAD que nasce com
     expect(imprimir).toHaveBeenCalledTimes(1);
     await act(async () => { m.root.render(imprimirEl(qc, 2)); });
     await aguardar(() => imprimir.mock.calls.length === 2, "2º clique", 6000);
+  });
+});
+
+// Card interno COM linha em `cad` criada pelo Salvar do Sheet (Ordem de Criação enviada), ainda NÃO enviado à Explosão: a ficha lê o CAD, mas a enviar = 0.
+describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e colunas de corte seguem as do CAD", () => {
+  // CAD "do Sheet": consumo, folha, folhas e metragens digitados na seção CAD; insumo e aviamento com a enviar gravado (= planejada)
+  function semearCadDoSheet(enviadoCad: boolean | null | undefined, origem: "interno" | "revenda" = "interno") {
+    semear(origem, enviadoCad); semearComuns(); semearCad();
+    (FAKE.linhas.cad_tecidos[0] as any).consumo_cad = 1.2;
+    (FAKE.linhas.cad_tecidos[0] as any).tamanho_folha = 2.5;
+    Object.assign((FAKE.linhas.cad_tecidos[0] as any).cad_tecido_variantes[0], { quantidade_folhas: 4, metragem_planejada: 12.5, metragem_enviada: 3 });
+  }
+  const lido = () => Array.from(new Set(FAKE.chamadas.filter((c) => c.op === "select").map((c) => c.tabela))).sort();
+
+  it("insumo e aviamento: a enviar 0; planejada = a do CAD (insumo: consumo × grade; aviamento: quantidade_enviar gravada)", async () => {
+    semearCadDoSheet(false);
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD"), "listas do CAD", 4000);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "Geral", fmtNum(210), fmtNum(0)]);
+    expect(celulas(linhaCom("BOTAO CAD")!)).toEqual(["BOTAO CAD", fmtNum(1), fmtNum(70), fmtNum(0)]);
+  });
+
+  it("colunas de corte do Tecido = as do CAD (não '—'), o resto do regime COM CAD igual", async () => {
+    semearCadDoSheet(false);
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("VISCOSE CAD"), "tecido do CAD", 4000);
+    expect(celulas(linhaCom("VISCOSE CAD")!).slice(3)).toEqual([fmtNum(1.2), fmtNum(12.5), fmtNum(4), fmtNum(2.5), fmtNum(3)]);
+    expect(texto()).toContain("Tecido 1: 100% CAD");
+  });
+
+  it("insumo que explode pela grade: cada tamanho sai com a enviar 0 (o enviar_por_tamanho gravado no CAD não aparece)", async () => {
+    semearCadDoSheet(false);
+    FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "ambos", tamanho_vinculado: null, variantes_etiqueta: [{ tamanho: "40|M" }] }];
+    (FAKE.linhas.cad_etiquetas[0] as any).enviar_por_tamanho = { "38|P": 6, "40|M": 7, "42|G": 8 };
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("ETIQUETA CAD"), "insumo explodido", 4000);
+    const trs = linhasTr();
+    const i0 = trs.findIndex((tr) => (tr.textContent ?? "").includes("ETIQUETA CAD"));
+    const linhas = trs.slice(i0, i0 + 3).map(celulas);
+    expect(linhas.map((c) => c[3])).toEqual([fmtNum(45), fmtNum(120), fmtNum(45)]); // consumo 3 × peças do tamanho
+    expect(linhas.map((c) => c[4])).toEqual([fmtNum(0), fmtNum(0), fmtNum(0)]);
+  });
+
+  it("insumo vinculado a 1 tamanho: UMA linha com a enviar 0", async () => {
+    semearCadDoSheet(false);
+    FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "nenhum", tamanho_vinculado: "40|M", variantes_etiqueta: [] }];
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("ETIQUETA CAD"), "insumo vinculado", 4000);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "M · 40", fmtNum(120), fmtNum(0)]);
+  });
+
+  it("enviado_cad = null (legado, default false) conta como não enviado", async () => {
+    semearCadDoSheet(null);
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("ETIQUETA CAD"), "listas do CAD", 4000);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)[4]).toBe(fmtNum(0));
+    expect(celulas(linhaCom("BOTAO CAD")!)[3]).toBe(fmtNum(0));
+  });
+
+  it("dados do hook: planejada do CAD preservada (insumo 9, aviamento 70), a enviar 0, enviar_por_tamanho 0 por tamanho", async () => {
+    semearCadDoSheet(false);
+    const m = await montar(probeEl(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!ultimo?.isReady, "ficha pronta", 4000);
+    expect(ultimo!.semCad).toBe(false);
+    expect(ultimo!.etiquetas[0]).toMatchObject({ quantidade_planejada: 9, quantidade_enviar: 0, enviarPorTamanho: { "38|P": 0, "40|M": 0, "42|G": 0 } });
+    expect(ultimo!.aviamentos[0]).toMatchObject({ quantidade_enviar: 70, quantidade_separar: 0 });
+  });
+
+  it("enviado_cad = true: NADA muda — o gravado (insumo 9, aviamento 70/70) e a saída é idêntica à de antes (estado do card desconhecido)", async () => {
+    semearCadDoSheet(true);
+    let m = await montar(ficha(novoQc()));
+    await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD"), "listas do CAD", 4000);
+    await esperar(200);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "Geral", fmtNum(210), fmtNum(9)]);
+    expect(celulas(linhaCom("BOTAO CAD")!)).toEqual(["BOTAO CAD", fmtNum(1), fmtNum(70), fmtNum(70)]);
+    const enviado = document.body.innerHTML;
+    const lidoEnviado = lido();
+    await m.desmontar();
+
+    FAKE.reset();
+    semearCadDoSheet(undefined); // como era antes: o select não trazia enviado_cad
+    m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD"), "listas do CAD", 4000);
+    await esperar(200);
+    expect(document.body.innerHTML).toBe(enviado);
+    expect(lido()).toEqual(lidoEnviado); // nenhuma consulta nova por causa do enviado_cad
+  });
+
+  it("nenhuma consulta nova com enviado_cad = false (o campo vem do ft-modelo, já lido): mesmas tabelas do card enviado, sem BOM", async () => {
+    semearCadDoSheet(true);
+    let m = await montar(ficha(novoQc()));
+    await aguardar(() => !!linhaCom("BOTAO CAD"), "ficha enviada", 4000);
+    await esperar(200);
+    const lidoEnviado = lido();
+    await m.desmontar();
+    FAKE.reset();
+    semearCadDoSheet(false);
+    m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("BOTAO CAD"), "ficha não enviada", 4000);
+    await esperar(200);
+    expect(lido()).toEqual(lidoEnviado);
+    for (const t of ["modelo_tecidos", "modelo_etiquetas", "modelo_aviamentos"]) expect(leu(t), t).toBe(false);
+  });
+
+  it("comprado (revenda) com CAD e enviado_cad = false: lista do CAD intacta — PCP › Serviços lista revenda sem enviado_cad e não pode mudar", async () => {
+    semearCadDoSheet(false, "revenda");
+    FAKE.linhas.produtos_acabados = [{ id: "pa1", modelo_id: "m1", variantes: [{ ordem: 1, cor: { nome: "OFF WHITE" }, apelido: null }] }];
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD"), "listas do CAD", 4000);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)[4]).toBe(fmtNum(9));
+    expect(celulas(linhaCom("BOTAO CAD")!)[3]).toBe(fmtNum(70));
   });
 });
 

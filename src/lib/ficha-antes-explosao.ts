@@ -5,6 +5,9 @@
 //     Depois da Explosão nada muda (lê o CAD, igual a PCP › Serviços), então o aviso vale só antes dela.
 //   - Sem linha em `cad`, os tecidos vêm do BOM (`modelo_tecidos` + `modelo_tecido_variantes`) no MESMO formato das linhas de `cad_tecidos`
 //     que a ficha já lê (as colunas de corte ficam em 0 e a tela as mostra como "—": só existem depois da Explosão).
+//   - "Qtd a Enviar" é decisão da Explosão: card interno ainda não enviado sai com ela em 0 mesmo com CAD criado pelo Salvar (`aEnviarDoCadEhZero`).
+import { zerosPorTamanho } from "@/lib/ficha-comprado";
+import type { GradeLinha } from "@/lib/insumo-tamanho";
 
 /** Aviso do clique em "Ficha Técnica" com alteração não salva (toast curto, PT). */
 export const TEXTO_FICHA_USA_O_SALVO = "Salve o card antes de imprimir — a ficha usa o que está salvo.";
@@ -28,6 +31,30 @@ export function acaoDoCliqueFicha(i: { enviadoCad: boolean; dirty: boolean }): "
 }
 
 const num = (v: unknown): number => Number(v ?? 0) || 0;
+
+/**
+ * "Qtd a Enviar" é decisão da Explosão (decisão do dono, 11/12): o critério é o ESTADO do card, não a existência da linha em `cad`. Interno AINDA NÃO
+ * enviado (`modelos.enviado_cad` false/null) COM linha em `cad` (criada pelo Salvar do Sheet depois da Ordem de Criação) sai com a enviar = 0 —
+ * a planejada e as colunas de corte seguem as do CAD. `enviado_cad = true`: nada muda (Serviços byte a byte). Estado desconhecido (`undefined`:
+ * leitura do card ainda não chegou): não mexe. Comprado fica de fora: o CAD dele nasce do recebimento da OC (a enviar real) e PCP › Serviços lista
+ * revenda sem `enviado_cad`. Sem linha em `cad` as linhas do BOM já saem com a enviar = 0 (`ficha-comprado.ts`).
+ */
+export function aEnviarDoCadEhZero(i: { ehComprado: boolean; semCad: boolean; enviadoCad: boolean | null | undefined }): boolean {
+  return !i.ehComprado && !i.semCad && (i.enviadoCad === false || i.enviadoCad === null);
+}
+
+/** Aviamentos do CAD com "Quantidade a Enviar" (`quantidade_separar`) = 0; a "Quantidade Planejada" (`quantidade_enviar`) e o resto da linha ficam. Não muta. */
+export function zerarAEnviarAviamentos<T extends object>(linhas: readonly T[]): (T & { quantidade_separar: number })[] {
+  return linhas.map((l) => ({ ...l, quantidade_separar: 0 }));
+}
+
+/** Insumos do CAD com "a enviar" = 0 (`quantidade_enviar` e `enviar_por_tamanho` 0 em cada tamanho da grade); `quantidade_planejada` e o resto ficam. Não muta. */
+export function zerarAEnviarEtiquetas<T extends object>(
+  linhas: readonly T[],
+  grades: GradeLinha[],
+): (T & { quantidade_enviar: number; enviar_por_tamanho: Record<string, number> })[] {
+  return linhas.map((l) => ({ ...l, quantidade_enviar: 0, enviar_por_tamanho: zerosPorTamanho(grades) }));
+}
 
 type VarianteBomRow = {
   variante_tecido_id?: string | null;
