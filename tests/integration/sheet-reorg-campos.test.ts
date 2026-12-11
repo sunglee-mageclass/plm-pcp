@@ -383,7 +383,7 @@ describe.skipIf(!PRONTO)("F3.6 — banco (cópia local, txn revertida)", () => {
         expect(e.code, col).toBe("23514");
       }
       await c.query(`insert into modelos (nome, peso_kg, comprimento_cm, largura_cm, altura_cm, ncm, preco_anterior)
-                     values ('ITEST-SHEET-ZERO', 0, 0, 0, 0, 'abc', -5)`);
+                     values ('ITEST-SHEET-ZERO', 0, 0, 0, 0, '12345678', -5)`);
     });
   });
 
@@ -428,7 +428,7 @@ describe.skipIf(!PRONTO)("F3.6 — banco (cópia local, txn revertida)", () => {
       const col = await um<{ id: string }>(c, `insert into colecoes (nome, status) values ('ITEST-SHEET-REP','rascunho') returning id`);
       const com = await um<{ id: string }>(c,
         `insert into modelos (nome, titulo_pagina, peso_kg, comprimento_cm, largura_cm, altura_cm, ncm, preco_anterior, tamanho_tipo)
-         values ('ITEST-SHEET-COM', 'Título à mão (ITEST)', 0.35, 60, 40, 2.5, '6204.43.00', 199.9, 'numero') returning id`);
+         values ('ITEST-SHEET-COM', 'Título à mão (ITEST)', 0.35, 60, 40, 2.5, '62044300', 199.9, 'numero') returning id`);
       const sem = await um<{ id: string }>(c, `insert into modelos (nome) values ('ITEST-SHEET-SEM') returning id`);
       const r = await um<{ out: { origem_modelo_id: string; novo_modelo_id: string }[] }>(c,
         `select public.replicar_cards_plan_tecido($1::uuid, null::uuid, array[$2::uuid, $3::uuid], null::integer) out`,
@@ -440,7 +440,7 @@ describe.skipIf(!PRONTO)("F3.6 — banco (cópia local, txn revertida)", () => {
       // da maior versão existente); sem ela, a réplica leva os dois como estão (F3.6, ruling 5).
       const pv = await precoVersaoViva(c);
       expect(await um(c, q, [novo(com.id)])).toEqual({
-        titulo_pagina: pv ? null : "Título à mão (ITEST)", peso: "0.350", comp: "60.00", larg: "40.00", alt: "2.50", ncm: "6204.43.00",
+        titulo_pagina: pv ? null : "Título à mão (ITEST)", peso: "0.350", comp: "60.00", larg: "40.00", alt: "2.50", ncm: "62044300",
         pa: pv ? null : "199.90", tt: "numero",
       });
       // P-25: o `sem` nasceu sem a coluna ⇒ DEFAULT 'letra', e a réplica leva o valor (D4)
@@ -456,7 +456,7 @@ describe.skipIf(!PRONTO)("F3.6 — banco (cópia local, txn revertida)", () => {
       // Tamanho em" de "caiu no DEFAULT".
       const orig = await um<{ id: string }>(c,
         `insert into modelos (nome, titulo_pagina, peso_kg, comprimento_cm, largura_cm, altura_cm, ncm, preco_anterior, descricao_produto, tamanho_tipo)
-         values ('ITEST-SHEET-DUP', 'Título à mão', 0.35, 60, 40, 2.5, '6204.43.00', 199.9, 'Descrição ITEST', 'numero') returning id`);
+         values ('ITEST-SHEET-DUP', 'Título à mão', 0.35, 60, 40, 2.5, '62044300', 199.9, 'Descrição ITEST', 'numero') returning id`);
       const row = await um<Record<string, unknown>>(c, "select * from modelos where id = $1", [orig.id]);
       // O MESMO objeto que o Duplicar do Sheet manda no INSERT (PlanejamentoDetail.tsx, mutation `duplicate`).
       const payload: Record<string, unknown> = {
@@ -477,7 +477,7 @@ describe.skipIf(!PRONTO)("F3.6 — banco (cópia local, txn revertida)", () => {
         `select titulo_pagina, preco_anterior, ncm, peso_kg::text peso, comprimento_cm::text comp, largura_cm::text larg,
                 altura_cm::text alt, descricao_produto, tamanho_tipo from modelos where id = $1`, [novo.id],
       )).toEqual({
-        titulo_pagina: null, preco_anterior: null, ncm: "6204.43.00", peso: "0.350", comp: "60.00", larg: "40.00", alt: "2.50",
+        titulo_pagina: null, preco_anterior: null, ncm: "62044300", peso: "0.350", comp: "60.00", larg: "40.00", alt: "2.50",
         descricao_produto: "Descrição ITEST", tamanho_tipo: "numero",
       });
     });
@@ -755,7 +755,7 @@ describe.skipIf(!PRONTO)("F3.6 — banco (cópia local, txn revertida)", () => {
       const contAntes = await contagens(c);
       await aplica(c, MIG);
       await comoUsuario(c);
-      await c.query(`insert into modelos (nome, ncm) values ('ITEST-SHEET-INV', '6204')`);
+      await c.query(`insert into modelos (nome, ncm) values ('ITEST-SHEET-INV', '62044300')`);
       await c.query("update public.tenant_config set keywords = 'kw ITEST' where tenant_id = $1", [TENANT_TESTE]);
       await expect(aplica(c, INV)).rejects.toThrow(/DROP COLUMN apaga/);
       expect(await colunas(c)).toHaveLength(7); // o SAVEPOINT desfez só o inverso

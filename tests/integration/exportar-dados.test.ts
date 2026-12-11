@@ -135,7 +135,7 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados — RPC exportar_produtos / ex
       const j = await exporta(c, "R1", campos, ["1"]);
       const x = j.niveis["1"].find((l) => l.nome === "ZZ Blusa Interna")!;
       expect(x).toMatchObject({
-        preco_anterior: 179.9, preco_venda: 159.9, preco_atacado: 99.5, peso: 0.22, ncm: "6109.10.00", titulo: "Blusa Brisa Manga Longa",
+        preco_anterior: 179.9, preco_venda: 159.9, preco_atacado: 99.5, peso: 0.22, ncm: "61091000", titulo: "Blusa Brisa Manga Longa",
         descricao: "Blusa em viscose, manga longa.", metatag: "Blusa em viscose, manga longa.", comprimento: 68, largura: 42, altura: 2, origem: "interno",
         colecao: COL, // texto livre, sem colecao no OTB
       });

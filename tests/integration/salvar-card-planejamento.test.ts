@@ -200,7 +200,7 @@ const MO_EXTRA = (fx: Fx, idLinha: string | null) => [
   { id: idLinha, categoria_terceirizado_id: fx.catServ, valor: 25, observacoes: "costura nova" },
   { id: null, categoria_terceirizado_id: fx.catServ2, valor: 8, observacoes: null },
 ];
-const HEADER_NOVO = { nome: "SCP nome novo", ncm: "6104.43", peso_kg: 0.35, observacoes_gerais: "obs SCP", subcolecao: "Sub SCP" };
+const HEADER_NOVO = { nome: "SCP nome novo", ncm: "61044300", peso_kg: 0.35, observacoes_gerais: "obs SCP", subcolecao: "Sub SCP" };
 
 type Semente = { bom?: boolean; mo?: boolean; etq?: boolean; origem?: "interno" | "revenda"; nome?: string };
 /**
@@ -561,12 +561,12 @@ describe.skipIf(!RODA)("salvar_card_planejamento — revenda", () => {
         { variante_numero: 3, grades: {}, grade_total: 0 }, // vazia: o _core não grava
       ];
       const r = await salvaOk(c, m, {
-        header: { observacoes_gerais: "revenda SCP", ncm: "6109.10" }, rev: await rev(c, m), gradeRevenda: grade1,
+        header: { observacoes_gerais: "revenda SCP", ncm: "61091000" }, rev: await rev(c, m), gradeRevenda: grade1,
         mo: [{ id: null, categoria_terceirizado_id: fx.catServ, valor: 7, observacoes: null }],
       });
       expect(r.modelo_id).toBe(m);
       const d = await dump(c, m);
-      expect(d.modelo).toMatchObject({ origem: "revenda", observacoes_gerais: "revenda SCP", ncm: "6109.10", preco_venda: null });
+      expect(d.modelo).toMatchObject({ origem: "revenda", observacoes_gerais: "revenda SCP", ncm: "61091000", preco_venda: null });
       expect(d.grades).toEqual([
         { variante_numero: 1, grades: { P: 3, M: 4 }, grade_total: 7 },
         { variante_numero: 2, grades: { G: 2 }, grade_total: 2 },
@@ -689,9 +689,9 @@ describe.skipIf(!RODA)("salvar_card_planejamento — bloco NULL = não mexe", ()
       expect(antes.cad_tecidos).toHaveLength(1);
 
       const rev0 = await rev(c, m);
-      await salvaTopo(c, m, { header: { observacoes_gerais: "so o header", ncm: "9999" }, rev: rev0 });
+      await salvaTopo(c, m, { header: { observacoes_gerais: "so o header", ncm: "99999999" }, rev: rev0 });
       const depois = await dump(c, m);
-      expect(depois.modelo).toMatchObject({ observacoes_gerais: "so o header", ncm: "9999" });
+      expect(depois.modelo).toMatchObject({ observacoes_gerais: "so o header", ncm: "99999999" });
       expect({ ...depois, modelo: null }).toEqual({ ...antes, modelo: null }); // nada além do cabeçalho mudou
       expect((await rev(c, m)) - rev0).toBe(1); // só o UPDATE do cabeçalho
 
@@ -833,9 +833,9 @@ describe.skipIf(!RODA)("salvar_card_planejamento — cabeçalho por lista fechad
         expect(await rev(c, m)).toBe(rev0);
       }
       // controle: uma coluna da lista passa, e chave com JSON null grava NULL
-      await salvaTopo(c, m, { header: { ncm: "1234", peso_kg: null } });
+      await salvaTopo(c, m, { header: { ncm: "12345678", peso_kg: null } });
       expect((await rev(c, m)) - rev0).toBe(1);
-      expect((await dump(c, m)).modelo).toMatchObject({ ncm: "1234", peso_kg: null });
+      expect((await dump(c, m)).modelo).toMatchObject({ ncm: "12345678", peso_kg: null });
       // e as recusas acima nunca tocaram as colunas protegidas
       expect((await um<{ lancado: boolean; enviado_cad: boolean }>(c, `select lancado, enviado_cad from modelos where id = $1`, [m]))).toEqual({ lancado: false, enviado_cad: false });
     });

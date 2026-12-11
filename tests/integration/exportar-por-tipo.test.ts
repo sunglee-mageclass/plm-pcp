@@ -114,7 +114,7 @@ describe.skipIf(!RODA)("exportar por tipo — banco (tecido / aviamento / insumo
       const catC = await catTec(c, "ZZ Cat C");
       const subA1 = await subTec(c, "ZZ Sub A1", catA);
       const subB1 = await subTec(c, "ZZ Sub B1", catB);
-      const dup = await artigo(c, "ZZ Tecido Dup", { ncm: "5407.10.00", preco: 12.5 });
+      const dup = await artigo(c, "ZZ Tecido Dup", { ncm: "54071000", preco: 12.5 });
       const so_c = await artigo(c, "ZZ Tecido So C");
       const sem = await artigo(c, "ZZ Tecido Sem Categoria");
       // Dup: 2 pares (A com sub A1, B com sub B1) -> 1 so linha no filtro por A (EXISTS), com as 2 categorias numa celula
@@ -143,7 +143,7 @@ describe.skipIf(!RODA)("exportar por tipo — banco (tecido / aviamento / insumo
       expect(pai.nome).toBe("ZZ Tecido Dup");
       expect(pai.categorias).toBe("ZZ Cat A | ZZ Cat B");
       expect(pai.subcategoria_tecido).toBe("ZZ Sub A1 | ZZ Sub B1");
-      expect(pai.ncm).toBe("5407.10.00");
+      expect(pai.ncm).toBe("54071000");
       expect(pai.preco).toBe(12.5);
       // campos de variante: null no pai
       expect(pai.cor_base).toBeNull();

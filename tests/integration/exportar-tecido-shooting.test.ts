@@ -56,10 +56,10 @@ describe.skipIf(!ehBancoLocal())("data_shooting escalar DESFEITA (Task 4): colun
       expect(await tenta(c, SALVAR, [JSON.stringify([{ modelo_id: a.id, rev: r0, campos: { data_shooting: "2026-12-05" } }])]))
         .toMatch(/^P0001 exportar_campo_desconhecido/);
       // junto de campo valido: a chamada INTEIRA e recusada (o ncm tambem nao grava)
-      expect(await tenta(c, SALVAR, [JSON.stringify([{ modelo_id: a.id, rev: r0, campos: { ncm: "61091000", data_shooting: "2026-12-05" } }])]))
+      expect(await tenta(c, SALVAR, [JSON.stringify([{ modelo_id: a.id, rev: r0, campos: { ncm: "77777777", data_shooting: "2026-12-05" } }])]))
         .toMatch(/^P0001 exportar_campo_desconhecido/);
       const d = await um<{ ncm: string | null }>(c, "select ncm from public.modelos where id = $1", [a.id]);
-      expect(d.ncm).not.toBe("61091000");
+      expect(d.ncm).not.toBe("77777777");
       expect(await rev(c, a.id)).toBe(r0);
     });
   });

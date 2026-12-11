@@ -476,8 +476,8 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_produtos", () => {
       const a = await modeloInterno(c, { nome: "ZZ Relato A" });
       const b = await modeloInterno(c, { nome: "ZZ Relato B" });
       const r = await salva(c, [
-        { modelo_id: b.id, rev: await rev(c, b.id), campos: { ncm: "1" } },
-        { modelo_id: a.id, rev: 999999, campos: { ncm: "2" } },
+        { modelo_id: b.id, rev: await rev(c, b.id), campos: { ncm: "11111111" } },
+        { modelo_id: a.id, rev: 999999, campos: { ncm: "22222222" } },
       ]);
       expect(r.map((x) => x.modelo_id)).toEqual([a.id, b.id].sort());
       expect(Object.keys(por(r, a.id)).sort()).toEqual(["modelo_id", "status"]);

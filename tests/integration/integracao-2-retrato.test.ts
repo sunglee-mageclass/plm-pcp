@@ -40,7 +40,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 2: retrato", () => {
       const p = r.retrato.linhas[0].valores;
       expect(Object.keys(p)).toEqual(expect.arrayContaining([...CAMPOS_PADRAO]));
       expect(p).toMatchObject({
-        ref_sku: m.ref, preco_anterior: "179.90", preco_venda: "159.90", peso: "0.220", ncm: "6109.10.00", preco_custo: "62.10",
+        ref_sku: m.ref, preco_anterior: "179.90", preco_venda: "159.90", peso: "0.220", ncm: "61091000", preco_custo: "62.10",
         cor_base: null, cor_apelido: null, tamanho: null, titulo: "Blusa Brisa Manga Longa",
         descricao: "Blusa em viscose, manga longa.", metatag: "Blusa em viscose, manga longa.", keywords: "moda feminina, roupas",
         comprimento: "68", largura: "42", altura: "2",
@@ -177,7 +177,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 2: retrato", () => {
       expect(a1.a).toMatch(/^[0-9a-f]{64}$/);
       expect(a1.a).not.toBe(a1.h);
       expect((await um<{ a: string }>(c, q, [m.id, CAMPOS_PADRAO])).a).toBe(a1.a);
-      await c.query(`UPDATE public.modelos SET ncm = '6109.90.00' WHERE id = $1`, [m.id]);
+      await c.query(`UPDATE public.modelos SET ncm = '61099000' WHERE id = $1`, [m.id]);
       expect((await um<{ a: string }>(c, q, [m.id, CAMPOS_PADRAO])).a).not.toBe(a1.a);
     });
   });
@@ -354,7 +354,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 2: RPCs de leitura",
       const l = await um<{ r: any }>(c, `SELECT public.integracao_listar(NULL, jsonb_build_object('busca', $1::text), 1) AS r`, [m.ref]);
       expect(l.r.total).toBe(1);
       expect(l.r.produtos[0]).toMatchObject({ modelo_id: m.id, estado: "nao_integravel", completo: true, origem: "interno" });
-      expect(l.r.produtos[0].raw).toMatchObject({ ref: m.ref, preco_venda: 159.9, ncm: "6109.10.00", tamanho_tipo: "letra" });
+      expect(l.r.produtos[0].raw).toMatchObject({ ref: m.ref, preco_venda: 159.9, ncm: "61091000", tamanho_tipo: "letra" });
       expect(l.r.pode).toMatchObject({ editar: true, super: true, keywords: true });
       // J4 (ruling do controlador, G-migration fix 3): integracao_listar manda 'reprovado' (boolean) por produto —
       // mesma definição do D9. m não é reprovado.

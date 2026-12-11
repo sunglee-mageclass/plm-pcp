@@ -217,16 +217,16 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
       it("(f) NCM do card preservado quando `ncm` vem ausente, '' ou so espacos; valor novo atualiza", async () => {
         await withTx(async (c) => {
           const fx = await prepara(c);
-          const p = r0(await produto(c, cabP(fx, { ncm: "6204.43.00" }), tipo));
-          expect((await card(c, p.modelo_id)).ncm).toBe("6204.43.00");
+          const p = r0(await produto(c, cabP(fx, { ncm: "62044300" }), tipo));
+          expect((await card(c, p.modelo_id)).ncm).toBe("62044300");
           r0(await produto(c, cabP(fx), tipo, p.produto_id!));
-          expect((await card(c, p.modelo_id)).ncm).toBe("6204.43.00");
+          expect((await card(c, p.modelo_id)).ncm).toBe("62044300");
           r0(await produto(c, cabP(fx, { ncm: "" }), tipo, p.produto_id!));
-          expect((await card(c, p.modelo_id)).ncm).toBe("6204.43.00");
+          expect((await card(c, p.modelo_id)).ncm).toBe("62044300");
           r0(await produto(c, cabP(fx, { ncm: "  " }), tipo)); // por nome, sem alvo
-          expect((await card(c, p.modelo_id)).ncm).toBe("6204.43.00");
-          r0(await produto(c, cabP(fx, { ncm: "6104.43.00" }), tipo, p.produto_id!));
-          expect((await card(c, p.modelo_id)).ncm).toBe("6104.43.00");
+          expect((await card(c, p.modelo_id)).ncm).toBe("62044300");
+          r0(await produto(c, cabP(fx, { ncm: "61044300" }), tipo, p.produto_id!));
+          expect((await card(c, p.modelo_id)).ncm).toBe("61044300");
         });
       });
 
@@ -641,7 +641,7 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - reimportar a mesma plani
     it(`produto ${tipo}: a 2a passada da MESMA planilha (pelo alvo) = 'inalterado', nada duplica; celulas vazias/ausentes preservam NCM, 'Tamanho em' e Keywords`, async () => {
       await withTx(async (c) => {
         const fx = await prepara(c);
-        const cab = cabP(fx, { nome: "IMP-DUP reimport", ncm: "6204.43.00", tamanho_tipo: "numero", keywords: "vestido, verao", subcolecao: "VERAO" });
+        const cab = cabP(fx, { nome: "IMP-DUP reimport", ncm: "62044300", tamanho_tipo: "numero", keywords: "vestido, verao", subcolecao: "VERAO" });
         const v = vars(fx);
         const a = r0(await produto(c, cab, tipo, null, false, v));
         expect(a.acao).toBe("criado");
@@ -664,7 +664,7 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - reimportar a mesma plani
         const d = r0(await produto(c, vazio, tipo, a.produto_id!, false, v));
         expect(d.produto_id).toBe(a.produto_id);
         const s2 = await snap();
-        expect(s2.card.ncm).toBe("6204.43.00");
+        expect(s2.card.ncm).toBe("62044300");
         expect(s2.card.keywords).toBe("vestido, verao");
         expect(await tamCard(c, a.modelo_id)).toBe("numero");
         expect(s2).toMatchObject({ nv: 1, np: 1, nc: 1 });
@@ -729,16 +729,16 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - reimportar a mesma plani
     await withTx(async (c) => {
       const fx = await prepara(c);
       for (const tipo of ["revenda", "importado"] as const) {
-        const cab = cabP(fx, { nome: `IMP-DUP travado ${tipo}`, ncm: "6204.43.00", keywords: "kw-travada" });
+        const cab = cabP(fx, { nome: `IMP-DUP travado ${tipo}`, ncm: "62044300", keywords: "kw-travada" });
         const a = r0(await produto(c, cab, tipo));
         await tornaIntegravel(c, a.modelo_id, ["keywords", "ncm"]);
         expect(txt(await produto(c, cab, tipo, a.produto_id!))).toBe("PASSOU"); // mesma planilha
         const k = await produto(c, { ...cab, keywords: "outra" }, tipo, a.produto_id!);
         expect(txt(k)).toMatch(/^42501 integracao_travado: keywords/);
         expect((await card(c, a.modelo_id)).keywords).toBe("kw-travada");
-        const n = await produto(c, { ...cab, ncm: "6104.43.00" }, tipo, a.produto_id!);
+        const n = await produto(c, { ...cab, ncm: "61044300" }, tipo, a.produto_id!);
         expect(txt(n)).toMatch(/^42501 integracao_travado: ncm/);
-        expect((await card(c, a.modelo_id)).ncm).toBe("6204.43.00");
+        expect((await card(c, a.modelo_id)).ncm).toBe("62044300");
         expect(txt(await produto(c, { ...cab, keywords: "", ncm: "" }, tipo, a.produto_id!))).toBe("PASSOU"); // vazio nao e mudanca
       }
       const m = r0(await modelo(c, { nome: "IMP-DUP modelo travado", categoria_principal_id: fx.cat, keywords: "kw-m" }));

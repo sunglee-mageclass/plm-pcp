@@ -77,7 +77,7 @@ async function produto(c: Client, nome: string, vars: Var[], o: { versao?: numbe
     `INSERT INTO public.modelos (tenant_id, nome, ref, origem, versao, modelo_base_id, preco_anterior, preco_venda, peso_kg, ncm,
                                  titulo_pagina, descricao_produto, comprimento_cm, largura_cm, altura_cm, custo_peca_previsto,
                                  tamanho_tipo, status_planejamento, fotos_modelo)
-     VALUES ($1::uuid, $2, $3, 'interno', $4, $5, 179.90, 159.90, 0.220, '6109.10.00', 'Titulo Fixo', 'Descricao.', 68, 42, 2, 62.10,
+     VALUES ($1::uuid, $2, $3, 'interno', $4, $5, 179.90, 159.90, 0.220, '61091000', 'Titulo Fixo', 'Descricao.', 68, 42, 2, 62.10,
              'letra', 'planejado', ARRAY[$1::text || '/fotos_modelo/vi.jpg']) RETURNING id`,
     [T, `${nome} ${s}`, ref, o.versao ?? 1, o.base ?? null])).id;
   const artigo = (await um<{ id: string }>(c, "SELECT id FROM public.artigos WHERE tenant_id = $1 ORDER BY id LIMIT 1", [T])).id;

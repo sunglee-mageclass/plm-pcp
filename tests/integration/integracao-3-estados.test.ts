@@ -62,7 +62,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 3: estados", () => {
       await keywordsLoja(c, "k");
       const m = await modeloInterno(c);
       const a = await assinatura(c, m.id);
-      await c.query(`UPDATE public.modelos SET ncm = '6109.90.00' WHERE id = $1`, [m.id]);
+      await c.query(`UPDATE public.modelos SET ncm = '61099000' WHERE id = $1`, [m.id]);
       const e = await erro(c, `SELECT public.integracao_marcar(jsonb_build_array(jsonb_build_object('modelo_id', $1::uuid, 'assinatura', $2::text)))`, [m.id, a]);
       expect(e.code).toBe("P0409");
       expect(e.message).toMatch(/^integracao_mudou: /);
@@ -527,7 +527,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 3: estados", () => {
       // 2) "mudou desde o resumo" (assinatura velha)
       const m2 = await modeloInterno(c);
       const a2 = await assinatura(c, m2.id);
-      await c.query(`UPDATE public.modelos SET ncm = '6109.90.00' WHERE id = $1`, [m2.id]);
+      await c.query(`UPDATE public.modelos SET ncm = '61099000' WHERE id = $1`, [m2.id]);
       const e2 = await erro(c, `SELECT public.integracao_marcar(jsonb_build_array(jsonb_build_object('modelo_id', $1::uuid, 'assinatura', $2::text)))`, [m2.id, a2]);
       expect(e2.code).toBe("P0409");
       expect(asciiRe.test(e2.message)).toBe(true);

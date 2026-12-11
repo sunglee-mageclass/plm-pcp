@@ -386,7 +386,7 @@ async function colunasCompletas(c: Client, id: string, o: ModeloOpts): Promise<v
   const antPreco = (await um<{ v: string | null }>(c, "SELECT current_setting('app.preco_comprado_sistema', true) AS v")).v ?? "";
   await c.query("SELECT set_config('app.preco_comprado_sistema', 'on', true)");
   await c.query(
-    `UPDATE public.modelos SET preco_anterior = 179.90, preco_venda = 159.90, peso_kg = 0.220, ncm = '6109.10.00',
+    `UPDATE public.modelos SET preco_anterior = 179.90, preco_venda = 159.90, peso_kg = 0.220, ncm = '61091000',
             titulo_pagina = 'Blusa Brisa Manga Longa', descricao_produto = 'Blusa em viscose, manga longa.',
             comprimento_cm = 68, largura_cm = 42, altura_cm = 2, custo_peca_previsto = 62.10, tamanho_tipo = 'letra',
             status_planejamento = 'planejado', fotos_modelo = $2::text[]

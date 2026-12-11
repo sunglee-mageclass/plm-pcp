@@ -96,13 +96,13 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       await comoUsuario(c, U);
       const m = await modeloInterno(c);
       const r0 = await rev(c, m.id);
-      const out = await salvar(c, [{ modelo_id: m.id, rev: r0, campos: { ncm: "6109.90.00", peso_kg: 0.25, titulo_pagina: " Novo título " } }]);
+      const out = await salvar(c, [{ modelo_id: m.id, rev: r0, campos: { ncm: "61099000", peso_kg: 0.25, titulo_pagina: " Novo título " } }]);
       expect(out.salvos).toBe(1);
       const row = await um<any>(c, `SELECT ncm, peso_kg::text AS peso, titulo_pagina AS t, nome, rev FROM public.modelos WHERE id = $1`, [m.id]);
-      expect(row).toMatchObject({ ncm: "6109.90.00", peso: "0.250", t: "Novo título" });
+      expect(row).toMatchObject({ ncm: "61099000", peso: "0.250", t: "Novo título" });
       expect(out.revs[m.id]).toBe(row.rev);
       const log = await um<{ d: any }>(c, `SELECT detalhe AS d FROM public.integracao_log WHERE modelo_id = $1 AND acao = 'editar'`, [m.id]);
-      expect(log.d.campos.ncm).toEqual({ antes: "6109.10.00", depois: "6109.90.00" });
+      expect(log.d.campos.ncm).toEqual({ antes: "61091000", depois: "61099000" });
       const e = await erro(c, () => salvar(c, [{ modelo_id: m.id, rev: r0, campos: { ncm: "1" } }]));
       expect(e.code).toBe("P0409");
       expect(e.message).toBe("conflito_versao: o produto foi salvo por outra pessoa");
@@ -902,11 +902,11 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       const m = await modeloInterno(c);
       const r0 = await rev(c, m.id);
       const dup = await erro(c, () => salvar(c, [
-        { modelo_id: m.id, rev: r0, campos: { ncm: "1111.11.11" } },
-        { modelo_id: m.id, rev: r0, campos: { ncm: "2222.22.22" } },
+        { modelo_id: m.id, rev: r0, campos: { ncm: "11111111" } },
+        { modelo_id: m.id, rev: r0, campos: { ncm: "22222222" } },
       ]));
       expect(dup).toEqual({ code: "P0001", message: "Produto repetido na lista — envie cada produto uma vez só." });
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("6109.10.00");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("61091000");
       // item sem campo nenhum: nada muda, rev NÃO bumpa, nenhum log 'editar' novo é criado.
       const logsAntes = (await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.integracao_log WHERE modelo_id = $1 AND acao = 'editar'`, [m.id])).n;
       const out = await salvar(c, [{ modelo_id: m.id, rev: r0, campos: {} }]);
@@ -925,24 +925,24 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       const m = await modeloInterno(c);
       const r0 = await rev(c, m.id);
       // item sem modelo_id: mensagem PRÓPRIA (não "Produto repetido na lista").
-      const semId = await erro(c, () => salvar(c, [{ rev: r0, campos: { ncm: "1111.11.11" } }]));
+      const semId = await erro(c, () => salvar(c, [{ rev: r0, campos: { ncm: "11111111" } }]));
       expect(semId.code).toBe("P0001");
       expect(semId.message).not.toMatch(/repetido/);
       expect(semId.message).toBe("Envie o modelo_id de cada produto.");
       // 2 itens sem modelo_id: mesma mensagem própria (não "repetido" por acidente do count(DISTINCT NULL) = 0).
       const dois = await erro(c, () => salvar(c, [
-        { rev: r0, campos: { ncm: "1111.11.11" } },
-        { rev: r0, campos: { ncm: "2222.22.22" } },
+        { rev: r0, campos: { ncm: "11111111" } },
+        { rev: r0, campos: { ncm: "22222222" } },
       ]));
       expect(dois.message).toBe("Envie o modelo_id de cada produto.");
       // mesmo UUID em caixa alta E baixa = MESMO produto — antes do fix, count(DISTINCT text) via ->> contava
       // como 2 produtos diferentes e o duplicado passava batido (2 UPDATEs concorrentes na MESMA linha).
       const dup = await erro(c, () => salvar(c, [
-        { modelo_id: m.id, rev: r0, campos: { ncm: "1111.11.11" } },
-        { modelo_id: m.id.toUpperCase(), rev: r0, campos: { ncm: "2222.22.22" } },
+        { modelo_id: m.id, rev: r0, campos: { ncm: "11111111" } },
+        { modelo_id: m.id.toUpperCase(), rev: r0, campos: { ncm: "22222222" } },
       ]));
       expect(dup).toEqual({ code: "P0001", message: "Produto repetido na lista — envie cada produto uma vez só." });
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("6109.10.00");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("61091000");
     });
   });
 
@@ -963,7 +963,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
         ["chave-fecha-só", `${semId.id}}`],
       ];
       for (const [rotulo, valor] of casos) {
-        const e = await erro(c, () => salvar(c, [{ modelo_id: valor, rev: 0, campos: { ncm: "1111.11.11" } }]));
+        const e = await erro(c, () => salvar(c, [{ modelo_id: valor, rev: 0, campos: { ncm: "11111111" } }]));
         expect(e.code, rotulo).toBe("P0001");
         expect(e.message, rotulo).toBe(msg);
       }
@@ -973,15 +973,15 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       const semHifenModelo = await modeloInterno(c);
       const r0SemHifen = await rev(c, semHifenModelo.id);
       const semHifen = semHifenModelo.id.replace(/-/g, "");
-      const outSemHifen = await salvar(c, [{ modelo_id: semHifen, rev: r0SemHifen, campos: { ncm: "3333.33.33" } }]);
+      const outSemHifen = await salvar(c, [{ modelo_id: semHifen, rev: r0SemHifen, campos: { ncm: "33333333" } }]);
       expect(outSemHifen.salvos).toBe(1);
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [semHifenModelo.id])).n).toBe("3333.33.33");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [semHifenModelo.id])).n).toBe("33333333");
 
       const comChavesModelo = await modeloInterno(c);
       const r0ComChaves = await rev(c, comChavesModelo.id);
-      const outComChaves = await salvar(c, [{ modelo_id: `{${comChavesModelo.id}}`, rev: r0ComChaves, campos: { ncm: "4444.44.44" } }]);
+      const outComChaves = await salvar(c, [{ modelo_id: `{${comChavesModelo.id}}`, rev: r0ComChaves, campos: { ncm: "44444444" } }]);
       expect(outComChaves.salvos).toBe(1);
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [comChavesModelo.id])).n).toBe("4444.44.44");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [comChavesModelo.id])).n).toBe("44444444");
     });
   });
 
@@ -1000,20 +1000,20 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
         ["fora do range negativo", -3000000000],
       ];
       for (const [rotulo, valor] of casos) {
-        const e = await erro(c, () => salvar(c, [{ modelo_id: m.id, rev: valor, campos: { ncm: "5555.55.55" } }]));
+        const e = await erro(c, () => salvar(c, [{ modelo_id: m.id, rev: valor, campos: { ncm: "55555555" } }]));
         expect(e.code, rotulo).toBe("P0001");
         expect(e.message, rotulo).toBe(msg);
       }
       // nada foi gravado por nenhuma das tentativas inválidas.
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("6109.10.00");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("61091000");
       // rev ausente (null) continua válido — comportamento pré-existente (P0409 se m.rev não for null, não P0001
       // deste check) — aqui bate porque r0 é o rev real, então SEM enviar rev nenhum (null) dá conflito de versão.
-      const eNull = await erro(c, () => salvar(c, [{ modelo_id: m.id, rev: null, campos: { ncm: "6666.66.66" } }]));
+      const eNull = await erro(c, () => salvar(c, [{ modelo_id: m.id, rev: null, campos: { ncm: "66666666" } }]));
       expect(eNull.code).toBe("P0409");
       // rev correto (inteiro válido) continua funcionando normalmente.
-      const out = await salvar(c, [{ modelo_id: m.id, rev: r0, campos: { ncm: "7777.77.77" } }]);
+      const out = await salvar(c, [{ modelo_id: m.id, rev: r0, campos: { ncm: "77777777" } }]);
       expect(out.salvos).toBe(1);
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("7777.77.77");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("77777777");
     });
   });
 
@@ -1027,9 +1027,9 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       // de qualquer UPDATE em vez de supor que um valor forçado por SET rev = X sobrevive.
       const m = await modeloInterno(c);
       const r1 = await rev(c, m.id);
-      const out1 = await salvarRevLiteral(c, m.id, `${r1}.0`, { ncm: "1111.00.00" });
+      const out1 = await salvarRevLiteral(c, m.id, `${r1}.0`, { ncm: "11110000" });
       expect(out1.salvos).toBe(1);
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("1111.00.00");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("11110000");
       // "1.50e1" — notação científica cujo jsonb PRESERVA o zero à direita do literal e normaliza pra "15.0"
       // (confirmado na cópia: jsonb_build_object('rev',1.50e1)->>'rev' = '15.0', com ponto — diferente de
       // '1.5e1', que normaliza sem ponto pra '15'). Aqui o rev real precisa ser EXATAMENTE 15 pra montar o
@@ -1038,13 +1038,13 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       // arbitrário (que podia zerar o ponto decimal, ex.: r2=100 -> "100e1", sem "." nenhum).
       let r2 = await rev(c, m.id);
       while (r2 < 15) {
-        await salvar(c, [{ modelo_id: m.id, rev: r2, campos: { ncm: "2222.00.00" } }]);
+        await salvar(c, [{ modelo_id: m.id, rev: r2, campos: { ncm: "22220000" } }]);
         r2 = await rev(c, m.id);
       }
       expect(r2).toBe(15);
-      const out2 = await salvarRevLiteral(c, m.id, "1.50e1", { ncm: "2222.00.00" });
+      const out2 = await salvarRevLiteral(c, m.id, "1.50e1", { ncm: "22220000" });
       expect(out2.salvos).toBe(1);
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("2222.00.00");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("22220000");
       // "2147483647.0" — limite superior do int32 escrito com decimal. Chegar num modelo REAL com rev exatamente
       // nesse valor não é prático (levaria 2+ bilhões de saves); em vez disso, prova que o LITERAL do limite não
       // estoura na conversão ::numeric::integer comparando contra um rev_base deliberadamente ERRADO — o
@@ -1052,11 +1052,11 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       // 22003/22P02 (que indicariam que a conversão do literal em si falhou antes mesmo de chegar no IF do
       // conflito de versão).
       const m3 = await modeloInterno(c);
-      const eLimite = await erro(c, () => salvarRevLiteral(c, m3.id, "2147483647.0", { ncm: "3333.00.00" }));
+      const eLimite = await erro(c, () => salvarRevLiteral(c, m3.id, "2147483647.0", { ncm: "33330000" }));
       expect(eLimite.code).toBe("P0409"); // rev não bate (P0409), mas NUNCA 22003/22P02 no caminho até lá
       // rev BASE errado com decimal (não bate com o real) continua dando P0409, não 22P02 — o fix não afrouxou o
       // check de conflito de versão, só o cast de um rev correto-mas-decimal.
-      const eStale = await erro(c, () => salvarRevLiteral(c, m3.id, "1.0", { ncm: "4444.00.00" }));
+      const eStale = await erro(c, () => salvarRevLiteral(c, m3.id, "1.0", { ncm: "44440000" }));
       expect(eStale.code).toBe("P0409");
     });
   });
@@ -1071,10 +1071,10 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       await comoUsuario(c, U);
       const m = await modeloInterno(c);
       const r0 = await rev(c, m.id);
-      const e = await erro(c, () => salvar(c, [{ modelo_id: m.id, rev: String(r0), campos: { ncm: "9999.99.99" } }]));
+      const e = await erro(c, () => salvar(c, [{ modelo_id: m.id, rev: String(r0), campos: { ncm: "99999999" } }]));
       expect(e.code).toBe("P0001");
       expect(e.message).toBe("A revisao (rev) precisa ser um numero inteiro.");
-      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("6109.10.00");
+      expect((await um<{ n: string }>(c, `SELECT ncm AS n FROM public.modelos WHERE id = $1`, [m.id])).n).toBe("61091000");
     });
   });
 
