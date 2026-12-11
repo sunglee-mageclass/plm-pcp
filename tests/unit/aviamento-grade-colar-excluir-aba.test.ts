@@ -261,6 +261,36 @@ describe("Colar do Excel", () => {
     await t.desmontar();
   });
 
+  // F1 (re-review 2): UMA célula copiada do Excel vem com a quebra de linha no fim; a grade a trata como valor simples → a CÉLULA do NCM intercepta e
+  // SUBSTITUI o valor que já está no campo. Bloco de verdade (TAB) segue com o colar da grade, 1×.
+  it.each([
+    ["com quebra de linha no fim (Excel)", "9606.21.00\r\n"],
+    ["entre aspas, com quebra no fim (Excel)", '"9606.21.00"\r\n'],
+  ])("NCM: colar UMA célula %s numa célula que JÁ tem NCM substitui por '96062100' (sem toast de colagem da grade)", async (_n, colado) => {
+    const t = await montar(PROPS());
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "96060000");
+    const ev = await colar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], colado);
+    expect(ev.defaultPrevented).toBe(true);
+    await flush(30);
+    expect(porLabel(t.container, "NCM de Botão")[0].value).toBe("96062100");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+    await t.desmontar();
+  });
+
+  it("NCM: bloco com TAB ancorado no NCM continua indo para o colar de várias células da grade — aplicado UMA vez só", async () => {
+    const t = await montar(PROPS());
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "96060000");
+    const ev = await colar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "9606.21.00\tZíperes");
+    expect(ev.defaultPrevented).toBe(true); // quem cancelou foi a GRADE
+    await flush(30);
+    expect(porLabel(t.container, "NCM de Botão")[0].value).toBe("96062100");
+    expect(valorSelect(linhas(t.container)[0], "Categoria de Botão")).toBe("cat2");
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith("Coladas 2 células em 1 linha · 0 novas · 0 ignoradas", undefined);
+    await t.desmontar();
+  });
+
   it("foto e transbordo são ignorados e contados; código vazio nunca apaga o do existente", async () => {
     const t = await montar(PROPS());
     // âncora no NCM: ncm, categoria, sub, material, composição, intervalo, largura, obs, cor base(na pai: recusa), apelido, nome var, cód var, preço var, foto, x

@@ -24,10 +24,11 @@ const NCM_EM_GRUPOS = `(?:^|\\D)(\\d{4})([.\\-\\s]?)(\\d{2})([.\\-\\s]?)(\\d{2})
 /**
  * O que a pessoa digita/cola → só números, no máximo 8. Vazio/nulo ⇒ "".
  *  - Até 8 números no texto: fica só com os números ("NCM: 6204.43.00" → "62044300"; "6104.4300" → "61044300").
- *  - MAIS de 8 números (colou um texto com outros números junto): procura o NCM por PREFERÊNCIA — (a) candidato COM PONTO (0000.00.00, 0000.0000 ou
- *    00.00.00.00); (b) 4+2+2 com traço/espaço entre os grupos; (c) 8 números seguidos isolados; (d) os 8 PRIMEIROS números. Em cada nível vale o 1º
- *    que casar, sem número colado antes e sem número (nem ponto/traço + número) colado depois: "VECM10000123 6104.43.00" → "61044300" (o ponto ganha
- *    da REF de 8 números); "lote 12 - NCM 6104.43.00" → "61044300"; "610443009999" → "61044300". Sem aviso e sem recusar a colagem (pedido do dono).
+ *  - MAIS de 8 números (colou um texto com outros números junto): procura o NCM por PREFERÊNCIA — (a) candidato SÓ COM PONTO (0000.00.00, 0000.0000 ou
+ *    00.00.00.00); (b) 4+2+2 com separador entre os grupos — traço ou espaço, ou ponto misturado ("6104.43-00") — mas nunca "só ponto" (esse é o (a));
+ *    (c) 8 números seguidos isolados; (d) os 8 PRIMEIROS números. Em cada nível vale o 1º que casar, sem número colado antes e sem número (nem
+ *    ponto/traço + número) colado depois: "VECM10000123 6104.43.00" → "61044300" (o ponto ganha da REF de 8 números); "lote 12 - NCM 6104.43.00" →
+ *    "61044300"; "610443009999" → "61044300". Sem aviso e sem recusar a colagem (pedido do dono).
  *  - Digitar continua igual: o campo só tem dígitos, então o 9º número não é aceito.
  * Só para digitar/colar — o Importar usa `lerNcmBruto` (estrito: não adivinha, a linha vira erro). Colar num campo que JÁ tem valor: `aoColarNcm`.
  */
@@ -55,15 +56,20 @@ export type EventoColarNcm = { clipboardData: { getData: (tipo: string) => strin
  * chegaria ao `onChange` como "43006204" (o filtro não tem como saber que era um NCM novo). Então, se o texto colado (SÓ ele, `clipboardData`) tem um
  * NCM de 8 números (`filtrarNcm` devolve 8), cancela o colar nativo e entrega o NCM INTEIRO a `aplicar`: o campo todo VIRA esse NCM (substitui, não
  * junta). Com menos de 8 números no colado ("43.00" num campo com "6104") não faz nada: o colar normal acontece e o `onChange` filtra.
- * `deixarBlocoParaAGrade`: nas células das grades, texto de planilha (TAB/linhas/aspas) é do colar de VÁRIAS células da tabela — não intercepta.
+ * Quebra de linha no fim e aspas de fora (UMA célula copiada do Excel: "6204.43.00\r\n", '"6204.43.00"\r\n') não atrapalham: saem antes de extrair.
+ * `ehBlocoDaGrade`: só nas células das grades — o MESMO critério com que a grade decide se o texto é um BLOCO de várias células (`ehBlocoColavel` do
+ * `colar-tsv` da grade; vem por parâmetro para não criar import circular: os `colar-tsv` importam `filtrarNcm` daqui). Bloco de verdade (TAB, várias
+ * linhas, aspas com quebra dentro) é do colar de várias células da tabela, que não olha `defaultPrevented`: a célula não intercepta (senão aplicaria 2×).
+ * Valor simples — inclusive com a quebra final do Excel — a célula intercepta.
  */
 export function aoColarNcm(
   e: EventoColarNcm,
   aplicar: (ncm: string) => void,
-  o?: { deixarBlocoParaAGrade?: boolean },
+  o?: { ehBlocoDaGrade?: (texto: string) => boolean },
 ): void {
-  const texto = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
-  if (o?.deixarBlocoParaAGrade && /[\t\r\n"]/.test(texto)) return;
+  const bruto = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+  if (o?.ehBlocoDaGrade?.(bruto)) return;
+  const texto = bruto.replace(/[\r\n]+$/, "").replace(/^\s*"([\s\S]*)"\s*$/, "$1");
   const ncm = filtrarNcm(texto);
   if (ncm.length < 8) return;
   e.preventDefault();

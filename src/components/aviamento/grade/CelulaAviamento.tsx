@@ -21,6 +21,7 @@ import { ImagePreview } from "@/components/shared/ImagePreview";
 import { useSignedUrl } from "@/hooks/useSignedUrl";
 import { canonicoParaNumero } from "@/lib/money-mask";
 import { cn } from "@/lib/utils";
+import { ehBlocoColavel } from "@/lib/aviamento-grade/colar-tsv";
 import type { ColunaGrade } from "@/lib/aviamento-grade/colunas";
 import {
   OPCAO_VAZIA,
@@ -249,8 +250,8 @@ export function CelulaAviamento({
         const v = coluna.key === "ncm" ? filtrarNcm(e.target.value) : e.target.value;
         onChange?.(v === "" ? null : v);
       }}
-      // NCM: colar um NCM de 8 números SUBSTITUI o campo (o nativo juntaria ao valor que já está lá); bloco de planilha segue com o colar da grade
-      onPaste={coluna.key === "ncm" ? (e) => aoColarNcm(e, (v) => onChange?.(v), { deixarBlocoParaAGrade: true }) : undefined}
+      // NCM: colar um NCM de 8 números SUBSTITUI o campo (o nativo juntaria ao valor que já está lá); bloco de planilha (critério da grade) segue com o colar da grade
+      onPaste={coluna.key === "ncm" ? (e) => aoColarNcm(e, (v) => onChange?.(v), { ehBlocoDaGrade: (t) => ehBlocoColavel(t) }) : undefined}
     />
   );
 }

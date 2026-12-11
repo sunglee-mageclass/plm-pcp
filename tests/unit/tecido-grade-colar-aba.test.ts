@@ -316,6 +316,35 @@ describe("TecidosGradeAba: colar do Excel", () => {
     await t.desmontar();
   });
 
+  // F1 (re-review 2): UMA célula copiada do Excel vem com a quebra de linha no fim; a grade a trata como valor simples → a CÉLULA do NCM intercepta e
+  // SUBSTITUI o valor que já está no campo. Bloco de verdade (TAB) segue com o colar da grade, 1×.
+  it.each([
+    ["com quebra de linha no fim (Excel)", "6204.43.00\r\n"],
+    ["entre aspas, com quebra no fim (Excel)", '"6204.43.00"\r\n'],
+  ])("NCM: colar UMA célula %s numa célula que JÁ tem NCM substitui por '62044300' (sem toast de colagem da grade)", async (_n, colado) => {
+    const t = await montar(PROPS());
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Tecido a1")[0], "61044300");
+    const ev = await colar(porLabel(linhas(t.container)[0], "NCM de Tecido a1")[0], colado);
+    expect(ev.defaultPrevented).toBe(true);
+    await flush(30);
+    expect(porLabel(t.container, "NCM de Tecido a1")[0].value).toBe("62044300");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+    await t.desmontar();
+  });
+
+  it("NCM: bloco com TAB ancorado no NCM continua indo para o colar de várias células da grade — aplicado UMA vez só", async () => {
+    const t = await montar(PROPS());
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Tecido a1")[0], "61044300");
+    const ev = await colar(porLabel(linhas(t.container)[0], "NCM de Tecido a1")[0], "6204.43.00\t3,5");
+    expect(ev.defaultPrevented).toBe(true); // quem cancelou foi a GRADE
+    await flush(30);
+    expect(porLabel(t.container, "NCM de Tecido a1")[0].value).toBe("62044300");
+    expect(toast.warning).toHaveBeenCalledTimes(1); // rendimento em Metro é recusado: 1 resumo só
+    expect(String(toast.warning.mock.calls[0][0])).toBe("Coladas 1 célula em 1 linha · 0 novas · 1 ignorada");
+    await t.desmontar();
+  });
+
   it("valor simples (sem TAB/quebra) NÃO é interceptado: segue o colar normal do campo", async () => {
     const t = await montar(PROPS());
     const ev = await colar(porLabel(linhas(t.container)[0], "Nome de Tecido a1")[0], "Malha");

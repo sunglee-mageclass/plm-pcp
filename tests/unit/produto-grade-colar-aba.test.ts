@@ -161,6 +161,38 @@ describe("COLAR na grade do Produto (PR-3)", () => {
     await t.desmontar();
   });
 
+  // F1 (re-review 2): UMA célula copiada do Excel vem com a quebra de linha no fim. A grade a trata como valor simples (não é bloco) → a CÉLULA do NCM tem
+  // de interceptar e SUBSTITUIR o valor que já está no campo (o nativo juntaria / inventaria um NCM). Bloco de verdade (TAB) segue com o colar da grade, 1×.
+  it.each([
+    ["com quebra de linha no fim (Excel)", "6204.43.00\r\n"],
+    ["entre aspas, com quebra no fim (Excel)", '"6204.43.00"\r\n'],
+    ["só a quebra \\n no fim", "6204.43.00\n"],
+  ])("NCM: colar UMA célula %s numa célula que JÁ tem NCM substitui por '62044300' (sem toast de colagem da grade)", async (_n, colado) => {
+    estado.todasPermissoes = true;
+    estado.modelos = [mod("M1", { ncm: "6104.4300" }), mod("M2")];
+    const t = await montar();
+    const ev = await colar(celula(t.container, "NCM de Modelo M1"), colado);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(celula(t.container, "NCM de Modelo M1").value).toBe("62044300");
+    expect(toast.success).not.toHaveBeenCalled(); // não foi o colar de várias células da grade
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(selos(t.container)).toBe(1);
+    await t.desmontar();
+  });
+
+  it("NCM: bloco com TAB ancorado no NCM continua indo para o colar de várias células da grade — aplicado UMA vez só", async () => {
+    estado.todasPermissoes = true;
+    estado.modelos = [mod("M1", { ncm: "6104.4300" }), mod("M2")];
+    const t = await montar();
+    const ev = await colar(celula(t.container, "NCM de Modelo M1"), "6204.43.00\tTítulo X");
+    expect(ev.defaultPrevented).toBe(true); // quem cancelou foi a GRADE (a célula não interceptou)
+    expect(celula(t.container, "NCM de Modelo M1").value).toBe("62044300");
+    expect(celula(t.container, "Título para a página de Modelo M1").value).toBe("Título X");
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith("Coladas 2 células em 1 produto · 0 ignoradas", undefined);
+    await t.desmontar();
+  });
+
   it("valor simples (sem TAB/quebra) NÃO é interceptado: o colar normal do campo segue", async () => {
     estado.todasPermissoes = true;
     const t = await montar();

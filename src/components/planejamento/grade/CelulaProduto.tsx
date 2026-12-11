@@ -22,6 +22,7 @@ import { canonicoParaNumero } from "@/lib/money-mask";
 import { aoColarNcm, filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import type { Opt } from "@/components/planejamento/modelo-shared";
 import { cn } from "@/lib/utils";
+import { ehBlocoColavel } from "@/lib/produto-grade/colar-tsv";
 import type { ColunaProduto } from "@/lib/produto-grade/colunas";
 import { OPCAO_VAZIA, casasDaColuna, type ControleCelula } from "@/lib/produto-grade/celulas";
 
@@ -185,8 +186,8 @@ export function CelulaProduto({
           const v = coluna.key === "ncm" ? filtrarNcm(e.target.value) : e.target.value;
           onChange?.(v === "" ? null : v);
         }}
-        // NCM: colar um NCM de 8 números SUBSTITUI o campo (o nativo juntaria ao valor que já está lá); bloco de planilha segue com o colar da grade
-        onPaste={coluna.key === "ncm" ? (e) => aoColarNcm(e, (v) => onChange?.(v), { deixarBlocoParaAGrade: true }) : undefined}
+        // NCM: colar um NCM de 8 números SUBSTITUI o campo (o nativo juntaria ao valor que já está lá); bloco de planilha (critério da grade) segue com o colar da grade
+        onPaste={coluna.key === "ncm" ? (e) => aoColarNcm(e, (v) => onChange?.(v), { ehBlocoDaGrade: (t) => ehBlocoColavel(t) }) : undefined}
       />
     );
   }

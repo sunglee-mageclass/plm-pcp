@@ -14,6 +14,7 @@ import {
   PLACEHOLDER_NCM,
 } from "@/lib/ncm";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { ehBlocoColavel } from "@/lib/tecido-grade/colar-tsv";
 
 const ler = (rel: string) => readFileSync(resolve(__dirname, "../../", rel), "utf8");
 
@@ -186,18 +187,35 @@ describe("aoColarNcm — colar num campo de NCM", () => {
       expect(aplicar).not.toHaveBeenCalled();
     }
   });
-  it("nas grades (deixarBlocoParaAGrade): texto de planilha (TAB/linhas/aspas) é do colar de várias células — não intercepta; valor simples sim", () => {
-    for (const bloco of ["10000123\t6104.43.00", "6104.43.00\n6204.43.00", '"6104.43.00"']) {
-      const e = evento(bloco);
+  // F1 (re-review 2): UMA célula copiada do Excel vem com a quebra de linha no fim ("6204.43.00\r\n"); a grade a trata como valor simples
+  // (`ehBlocoColavel` = false), então a CÉLULA tem de interceptar — o MESMO critério da grade, por parâmetro (sem import circular).
+  describe("nas grades (ehBlocoDaGrade = o critério da grade)", () => {
+    const naGrade = { ehBlocoDaGrade: (t: string) => ehBlocoColavel(t) };
+    it("UMA célula do Excel (quebra no fim, aspas de fora): a célula intercepta e entrega o NCM limpo", () => {
+      for (const colado of ["6204.43.00\r\n", "6204.43.00\n", '"6204.43.00"\r\n', '"6204.43.00"', "  6204.43.00\r\n\r\n", "VECM10000123 6204.43.00\r\n"]) {
+        const e = evento(colado);
+        const aplicar = vi.fn();
+        aoColarNcm(e, aplicar, naGrade);
+        expect(e.preventDefault).toHaveBeenCalledTimes(1);
+        expect(aplicar).toHaveBeenCalledWith("62044300");
+      }
+    });
+    it("bloco de VERDADE (TAB, várias linhas, aspas com quebra dentro): é do colar de várias células — a célula não intercepta", () => {
+      for (const bloco of ["10000123\t6104.43.00", "6104.43.00\n6204.43.00", "6104.43.00\r\n6204.43.00\r\n", '"6104.43.00\n6204.43.00"']) {
+        expect(ehBlocoColavel(bloco)).toBe(true); // a grade o toma como bloco…
+        const e = evento(bloco);
+        const aplicar = vi.fn();
+        aoColarNcm(e, aplicar, naGrade);
+        expect(e.preventDefault).not.toHaveBeenCalled(); // …e a célula não aplica por cima (nada de 2×)
+        expect(aplicar).not.toHaveBeenCalled();
+      }
+    });
+    it("fora das grades (sem o critério) o mesmo texto com TAB é interceptado: o Sheet/cadastros acham o NCM no meio", () => {
+      const e = evento("10000123\t6104.43.00");
       const aplicar = vi.fn();
-      aoColarNcm(e, aplicar, { deixarBlocoParaAGrade: true });
-      expect(e.preventDefault).not.toHaveBeenCalled();
-      expect(aplicar).not.toHaveBeenCalled();
-    }
-    const e = evento("VECM10000123 6104.43.00");
-    const aplicar = vi.fn();
-    aoColarNcm(e, aplicar, { deixarBlocoParaAGrade: true });
-    expect(aplicar).toHaveBeenCalledWith("61044300");
+      aoColarNcm(e, aplicar);
+      expect(aplicar).toHaveBeenCalledWith("61044300");
+    });
   });
 });
 
@@ -305,7 +323,7 @@ describe("cada campo de NCM usa o filtro único de @/lib/ncm", () => {
     const s = ler(arquivo);
     expect(s).toMatch(/import \{[^}]*\baoColarNcm\b[^}]*\} from "@\/lib\/ncm"/);
     expect(s).toMatch(/onPaste=\{[^\n]*aoColarNcm\(/);
-    if (grade) expect(s).toContain("deixarBlocoParaAGrade: true");
+    if (grade) expect(s).toMatch(/ehBlocoDaGrade: \(t\) => ehBlocoColavel\(t\)/); // o MESMO critério da grade, não uma regex própria
   });
 
   it("os inputs digitáveis usam teclado numérico e o placeholder novo (nada de 0000.00.00 nem decimal)", () => {
