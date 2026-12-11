@@ -38,9 +38,61 @@ const PERMITIDOS: Record<Papel, readonly string[]> = {
   detalhe: ["BotaoFichaTecnica", "FichaTecnica", "printWithImages"],
 };
 
-/** Tira comentários (bloco e linha) — `window.print()` comentado não conta, e comentário não vira "uso". */
+/**
+ * Tira comentários (bloco e linha) — `window.print()` comentado não conta, e comentário não vira "uso". As STRINGS (aspas simples/duplas/crase,
+ * com escapes) são consumidas na MESMA passada e mantidas: sem isso um `accept="image/*"` ou uma URL `"https://…"` abriria um "comentário"
+ * falso que apagaria o resto do arquivo (e esconderia uma violação real).
+ */
 export function semComentarios(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+  return src.replace(
+    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (_m, str?: string) => str ?? "",
+  );
+}
+
+/** Mesmo texto, com o miolo das strings trocado por espaços (mesmo tamanho): chaves/parênteses dentro de string não contam ao balancear. */
+function mascararStrings(src: string): string {
+  return src.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g, (m) => m[0] + " ".repeat(m.length - 2) + m[m.length - 1]);
+}
+
+/**
+ * Corpo do handler NOMEADO (`const|let|function nome …`): o bloco `{…}` de chaves balanceadas (ignorando strings/comentários) depois do `=>`
+ * (ou dos parênteses da `function`), ou — arrow de expressão — o texto até o `;`/quebra de linha fora de parênteses. Só dentro DELE vale
+ * procurar `printWithImages(`: um handler irmão que imprime não pode "salvar" o errado.
+ */
+export function corpoDoHandler(src: string, nome: string): string | null {
+  const limpo = semComentarios(src);
+  const m = mascararStrings(limpo);
+  const dec = new RegExp(`(?:const|let|function)\\s+${nome}(?![\\w$])`).exec(m);
+  if (!dec) return null;
+  let i = dec.index + dec[0].length;
+  const isFunction = dec[0].startsWith("function");
+  if (isFunction) {
+    i = m.indexOf("(", i);
+    if (i < 0) return null;
+    let p = 0;
+    for (; i < m.length; i++) { if (m[i] === "(") p++; else if (m[i] === ")" && --p === 0) { i++; break; } }
+  } else {
+    const seta = m.indexOf("=>", i);
+    if (seta < 0) return null;
+    i = seta + 2;
+  }
+  while (i < m.length && /\s/.test(m[i])) i++;
+  if (m[i] === "{") {
+    let prof = 0;
+    for (let k = i; k < m.length; k++) {
+      if (m[k] === "{") prof++;
+      else if (m[k] === "}" && --prof === 0) return limpo.slice(i, k + 1);
+    }
+    return null;
+  }
+  let p = 0;
+  for (let k = i; k < m.length; k++) {
+    if ("([{".includes(m[k])) p++;
+    else if (")]}".includes(m[k])) p--;
+    else if ((m[k] === ";" || m[k] === "\n") && p <= 0) return limpo.slice(i, k);
+  }
+  return limpo.slice(i);
 }
 
 /** Tags JSX abertas (`<Nome`), SEM os genéricos TS (`useState<FichaX>`: o `<` vem colado numa palavra). */
@@ -115,11 +167,11 @@ export function violacoes(src: string, papel: Papel): string[] {
     sem(importa(src, "printWithImages", "@/lib/print"), "não importa printWithImages");
     const botao = abreTag(src, "BotaoFichaTecnica");
     sem(temProps(botao, "onImprimir", "modeloId"), "o botão da ficha não recebe onImprimir/modeloId (a prontidão dele é a da ficha)");
-    // o onImprimir chama printWithImages: inline no próprio abre-tag OU numa função nomeada definida no arquivo
+    // o onImprimir chama printWithImages: inline no próprio abre-tag OU no CORPO da função nomeada que ele aponta (não numa janela de texto)
     const handler = /onImprimir\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*\}/.exec(botao ?? "")?.[1];
     const inline = /printWithImages\s*\(/.test(botao ?? "");
-    const nomeada = !!handler && new RegExp(`(?:const|let|function)\\s+${handler}\\b[\\s\\S]{0,800}?printWithImages\\s*\\(`).test(limpo);
-    sem(inline || nomeada, "o botão da ficha não imprime por printWithImages()");
+    const nomeada = !!handler && /printWithImages\s*\(/.test(corpoDoHandler(src, handler) ?? "");
+    sem(inline || nomeada, "o botão da ficha não imprime por printWithImages() (no onImprimir inline ou no corpo do handler nomeado)");
   }
   return v;
 }
@@ -182,6 +234,40 @@ describe("Ficha Técnica: Sheet do Planejamento = lista de PCP › Serviços = d
       const semModeloId = ok.replace("modeloId={modeloId} disabled={!cad?.id}", "disabled={!cad?.id}");
       expect(semModeloId, "o replace precisa ter mudado algo").not.toBe(ok);
       expect(violacoes(semModeloId, "detalhe")).not.toEqual([]);
+    });
+
+    it("m1: `/*` dentro de STRING (accept=\"image/*\") não pode engolir o resto do arquivo e esconder uma violação real", () => {
+      for (const [arq, papel] of TELAS) {
+        const ok = ler(arq);
+        const sonda = ok
+          + '\nconst _in = <input accept="image/*" />;\n'
+          + 'import { FichaNova } from "@/components/planejamento/x";\n'
+          + "const _x = <FichaNova modeloId={modeloId} />;\nwindow.print();\n{/* fim */}\n";
+        expect(violacoes(sonda, papel), `${arq} + accept="image/*" + violação`).not.toEqual([]);
+        // aspas simples, crase e escape também
+        for (const lit of ["'a/*b'", "`x/*${1}y`", '"q\\"/*"']) {
+          expect(violacoes(ok + `\nconst _s = ${lit};\nwindow.print();\n/* c */\n`, papel), `${arq} + ${lit}`).not.toEqual([]);
+        }
+        // e "//" dentro de string (URL) não vira comentário que apaga a linha
+        expect(violacoes(ok + '\nconst _u = "https://x.y"; window.print();\n', papel), `${arq} + URL`).not.toEqual([]);
+      }
+    });
+
+    it("m2: o handler nomeado é checado SÓ no corpo dele — um irmão com printWithImages() não o salva", () => {
+      const ok = ler(DETALHE);
+      const base = ok.replace(/onImprimir=\{\(\) => \{ setPrintTarget\("ficha"\); printWithImages\(\); \}\}/, "onImprimir={imprimirFicha}");
+      expect(base, "o replace precisa ter mudado algo").not.toBe(ok);
+      const comHandlers = (corpoFicha: string) =>
+        base.replace(/(\n\s*)return \(/, `$1const imprimirFicha = () => { setPrintTarget("ficha"); ${corpoFicha} };$1const imprimirOs = () => { setPrintTarget("os"); printWithImages(); };$1return (`);
+      expect(violacoes(comHandlers("gerarPdf();"), "detalhe"), "irmão com printWithImages não salva o handler errado").not.toEqual([]);
+      expect(violacoes(comHandlers("printWithImages();"), "detalhe"), "o handler certo, ao lado do irmão, passa").toEqual([]);
+      // expressão-corpo, useCallback e function também são lidos pelo corpo
+      expect(violacoes(base.replace(/(\n\s*)return \(/, '$1const imprimirFicha = () => printWithImages();$1return ('), "detalhe")).toEqual([]);
+      expect(violacoes(base.replace(/(\n\s*)return \(/, '$1const imprimirFicha = useCallback(() => { printWithImages(); }, []);$1return ('), "detalhe")).toEqual([]);
+      expect(violacoes(base.replace(/(\n\s*)return \(/, '$1function imprimirFicha() { printWithImages(); }$1return ('), "detalhe")).toEqual([]);
+      expect(violacoes(base.replace(/(\n\s*)return \(/, '$1const imprimirFicha = () => gerarPdf();$1const imprimirOs = () => printWithImages();$1return ('), "detalhe")).not.toEqual([]);
+      // chave dentro de string no corpo não desequilibra a leitura
+      expect(violacoes(base.replace(/(\n\s*)return \(/, '$1const imprimirFicha = () => { const t = "}"; printWithImages(); };$1return ('), "detalhe")).toEqual([]);
     });
 
     it("o PrintFicha/FichaTecnica/botão deixarem de usar o useFichaData é pego pelo teste de fonte (sanidade do extrator)", () => {
