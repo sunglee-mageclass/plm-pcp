@@ -8,7 +8,9 @@ import { printWithImages } from "@/lib/print";
 /**
  * Monta a ficha (Técnica ou de Corte) OCULTA no documento (CSS: `.print-area`
  * fica `display:none` na tela e só aparece no @media print) e imprime quando
- * os dados carregam, pela MESMA rotina do detalhe de PCP › Serviços
+ * os dados estão prontos E nenhuma leitura da ficha está em andamento (a ficha
+ * montada no 1º clique cai sobre o cache velho da sessão: imprimiria o dado
+ * antigo ou parcial), pela MESMA rotina do detalhe de PCP › Serviços
  * (`printWithImages`: piso de 400 ms + fotos da própria `.print-area` + teto de 4 s
  * + 1 único window.print, escondendo as OUTRAS `.print-area` do DOM).
  *

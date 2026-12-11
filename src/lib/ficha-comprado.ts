@@ -87,7 +87,7 @@ export function zerosPorTamanho(grades: readonly { grades?: Record<string, unkno
  * Linhas de `modelo_etiquetas` no formato das de `cad_etiquetas` (o mesmo mapeamento da ficha as consome): planejada =
  * round(consumo × peças do insumo, `casas`) — peças = grade inteira (sem vínculo) ou só as do tamanho vinculado. `casas`: 2 = comprado
  * (conta do recebimento da OC, padrão), 4 = interno antes da Explosão (conta do `montarCadPayload`). "A enviar" é decisão da Explosão:
- * `quantidade_enviar` = 0 e `enviar_por_tamanho` = 0 em cada tamanho da grade (vazio quando não há grade) — a explosão por tamanho da ficha
+ * `quantidade_enviar` = 0 e `enviar_por_tamanho` = 0 em cada tamanho que a ficha explode (`tamanhosComPecas`; vazio quando não há grade) — a explosão por tamanho da ficha
  * cai na planejada quando falta a chave (`?? planej`), então o zero precisa estar escrito. `vinculos` ainda não carregado (undefined) conta
  * como sem vínculo: a ficha só imprime com o mapa pronto (`isReady`). Não muta a entrada.
  */
