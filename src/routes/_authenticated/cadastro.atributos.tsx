@@ -30,6 +30,7 @@ import { isServicoConfeccao, isServicoPL } from "@/lib/servico-confeccao";
 import { RequirePermission, useReadOnly } from "@/components/RequirePermission";
 import { GradeTamanhosCard } from "@/components/shared/GradeTamanhosCard";
 import { LinhasCard } from "@/components/cadastro/LinhasCard";
+import { LancamentosCard } from "@/components/cadastro/LancamentosCard";
 
 export const Route = createFileRoute("/_authenticated/cadastro/atributos")({
   component: () => (
@@ -47,8 +48,9 @@ type AttributeItem = {
   group: GroupKey;
   config?: AttributeTabConfig;
   // seção especial: "grade" = Grade de Tamanhos (tenant_config, sem config); "linha" = Linha
-  // com 3 markups (Mín/Ideal/Máx) — usa card dedicado (LinhasCard) mas MANTÉM `config` p/ label/count.
-  custom?: "grade" | "linha";
+  // com 3 markups (Mín/Ideal/Máx) — usa card dedicado (LinhasCard) mas MANTÉM `config` p/ label/count;
+  // "lancamentos" = Lançamento configurável (`lancamento_opcoes`, só pelas RPCs; card dedicado, SEM `config`: a contagem/título vêm do card).
+  custom?: "grade" | "linha" | "lancamentos";
 };
 
 const ATTRIBUTES: AttributeItem[] = [
@@ -125,6 +127,13 @@ const ATTRIBUTES: AttributeItem[] = [
         { table: "modelos", column: "mes_id" },
       ],
     },
+  },
+  {
+    // `value` = chave de permissão `cadastro_atributos:lancamentos` (permissions-catalog + RPCs `lancamento_opcao_*`). Lista de tempo, ao lado de Mês.
+    value: "lancamentos",
+    label: "Lançamento",
+    group: "GERAL",
+    custom: "lancamentos",
   },
   {
     value: "cat_fornecedor",
@@ -687,7 +696,7 @@ function AtributosPage() {
           <div className="flex items-center justify-between gap-3 border-b pb-3">
             <div className="min-w-0">
               <h2 className="text-lg font-semibold truncate">
-                {selected.custom === "grade" ? "Grade de Tamanhos" : selected.config!.plural}
+                {selected.custom === "grade" ? "Grade de Tamanhos" : selected.custom === "lancamentos" ? "Lançamentos" : selected.config!.plural}
               </h2>
               <p className="text-xs text-muted-foreground uppercase tracking-wider">
                 {selected.group}
@@ -711,6 +720,8 @@ function AtributosPage() {
 
           {selected.custom === "grade" ? (
             <GradeTamanhosCard readOnly={readOnlyAttr} />
+          ) : selected.custom === "lancamentos" ? (
+            <LancamentosCard key={selected.value} readOnly={readOnlyAttr} />
           ) : selected.custom === "linha" ? (
             <LinhasCard
               key={selected.value}

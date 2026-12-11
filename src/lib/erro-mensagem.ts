@@ -703,6 +703,28 @@ export function mensagemRegerar(code: string, msg: string): string | null {
   return null;
 }
 
+// Lançamento configurável (Cadastro › Atributos › Lançamentos, dez/2026; RPCs `lancamento_opcao_salvar`/`lancamento_opcao_excluir`): recusas P0001 em
+// ASCII → texto PT. `lancamento_em_uso: N` = quantos registros (cards, produtos, OTB) usam o número — remover é RECUSADO enquanto houver uso.
+export const MENSAGENS_LANCAMENTOS = {
+  lancamento_nome_vazio: "Informe o nome do lançamento.",
+  lancamento_nome_repetido: "Já existe um lançamento com este nome nesta loja. Escolha outro nome.",
+  lancamento_nao_encontrado: "Este lançamento não existe mais. Recarregue a tela e confira a lista.",
+} as const;
+export function textoLancamentoEmUso(n: number | null): string {
+  const quem = n == null ? "registros" : n === 1 ? "1 registro" : `${n} registros`;
+  return `Este lançamento está em uso por ${quem} e não pode ser removido. Troque o lançamento desses registros antes (ou apenas renomeie).`;
+}
+export function mensagemLancamentos(code: string, msg: string): string | null {
+  if (code !== "P0001") return null;
+  const m = /^(lancamento_[a-z_]+)\b:?\s*(.*)$/s.exec(msg.trim());
+  if (!m) return null;
+  if (m[1] === "lancamento_em_uso") {
+    const n = Number(/^\d+/.exec(m[2])?.[0]);
+    return textoLancamentoEmUso(Number.isFinite(n) ? n : null);
+  }
+  return Object.prototype.hasOwnProperty.call(MENSAGENS_LANCAMENTOS, m[1]) ? MENSAGENS_LANCAMENTOS[m[1] as keyof typeof MENSAGENS_LANCAMENTOS] : null;
+}
+
 // Fechamento de custo/preço (dez/2026; migrations 20261221*): prefixos ASCII das RPCs `fechar_*`/`reabrir_*` (P0001/42501) e dos gatilhos de trava
 // (42501) → texto PT. `custo_fechado`/`preco_fechado` chegam também de dentro do Salvar do Sheet (`salvar_card_planejamento`) — a tela já trava o
 // que o servidor recusaria, então só aparecem em aba velha ou corrida (fechou no meio da edição).
@@ -834,6 +856,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Botões Regerar REF / Regerar SKUs: prefixos ASCII (P0001/42501/P0409 `previa_desatualizada: ref`) → texto PT (antes do P0409 genérico e do ramo "P0001 = já em PT").
   const regerar = mensagemRegerar(code, msg);
   if (regerar) return regerar;
+
+  // Lançamento configurável: prefixos ASCII (P0001) das RPCs de Cadastro › Atributos › Lançamentos → texto PT (antes do ramo "P0001 = já em PT").
+  const lancamentos = mensagemLancamentos(code, msg);
+  if (lancamentos) return lancamentos;
 
   // Fechamento de custo/preço: prefixos ASCII (P0001/42501) das RPCs de fechar/reabrir e dos gatilhos de trava → texto PT (antes do ramo "P0001 = já em PT").
   const fechamento = mensagemFechamento(code, msg);

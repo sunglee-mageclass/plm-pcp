@@ -93,6 +93,7 @@ export const PAGES_CATALOG: ModuleDef[] = [
           { key: "cadastro_atributos:cores_apelido", label: "Cor apelido" },
           { key: "cadastro_atributos:anos", label: "Ano" },
           { key: "cadastro_atributos:meses", label: "Mês" },
+          { key: "cadastro_atributos:lancamentos", label: "Lançamento" },
           { key: "cadastro_atributos:cat_fornecedor", label: "Categoria do Fornecedor" },
           { key: "cadastro_atributos:cat_tecido", label: "Categoria do Tecido" },
           { key: "cadastro_atributos:cat_aviamento", label: "Categoria de Aviamento" },
