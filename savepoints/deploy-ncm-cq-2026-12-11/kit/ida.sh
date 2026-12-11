@@ -34,8 +34,8 @@ if [ "$E1" = "DEPOIS" ] && [ "$E2" = "DEPOIS" ] && [ "$E3" = "DEPOIS" ] && [ "$E
   echo "As 4 migrations JÁ estão aplicadas (DEPOIS) e não há NCM com ponto por limpar: nada a aplicar (rodar a ida de novo é seguro — idempotente)."
 else
   BK="$(backup_recente)"
-  [ -n "$BK" ] || die "não achei backup CONFERIDO de menos de 6h em $BKP_RAIZ (marcador OK-COMPLETO). Esta ida muda dado: rode ./backup.sh e volte. Nada foi aplicado."
-  echo; echo "Backup usado (mais recente, conferido, < 6h): $BK ($( [ -f "$BK/OK-COMPLETO" ] && echo "completo, com pg_dump" || echo "SEM dump completo: escolha sua" ))"
+  [ -n "$BK" ] || die "não achei backup CONFERIDO de menos de 6h, do MESMO modo ($(modo_atual)) e do MESMO alvo ($(alvo_para_marca)) desta ida, em $BKP_RAIZ (marcador OK-COMPLETO; backup de outro banco/modo não vale). Esta ida muda dado: rode ./backup.sh e volte. Nada foi aplicado."
+  echo; echo "Backup usado (mais recente, conferido, < 6h, modo $(modo_atual), alvo $(alvo_para_marca)): $BK ($( [ -f "$BK/OK-COMPLETO" ] && echo "completo, com pg_dump" || echo "SEM dump completo: escolha sua" ))"
   echo
   echo "VAI APLICAR (em ordem):"
   [ "$E1" = "DEPOIS" ] && echo "   1) $M_GATILHO        (já aplicada: pulo)" || echo "   1) $M_GATILHO        [estado $E1] função + 3 gatilhos (trava de escrita por ms em modelos/artigos/aviamentos)"

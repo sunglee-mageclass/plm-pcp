@@ -87,9 +87,24 @@ checa_modo_ensaio() {
     fi
   else
     [ -z "$setados" ] || die "gancho(s) de ENSAIO definido(s) sem KIT_ENSAIO=1 (nomes:$setados): eles só valem no modo ensaio explícito e trocariam o alvo do kit em silêncio. Abra um terminal novo (ou rode 'unset' neles) e refaça."
+    # NOMES ANTIGOS de gancho (receita dos kits irmãos): não valem mais e seriam ignorados em silêncio, deixando o script falar com a PRODUÇÃO. Só o AMBIENTE conta (compgen -e), não as variáveis internas deste lib.
+    local antigos="" a
+    for a in DBURL_FILE BUILD_DIR DB_DOCKER BKP_RAIZ ENV_ORIGEM; do
+      if compgen -e | LC_ALL=C grep -qx "$a"; then antigos="$antigos $a"; fi
+    done
+    [ -z "$antigos" ] || die "nome(s) ANTIGO(s) de gancho definido(s) no ambiente (nomes:$antigos): este kit NÃO os usa mais e eles seriam ignorados — o script falaria com o banco de PRODUÇÃO. Para ensaio use KIT_ENSAIO=1 com KIT_ENSAIO_DBURL_FILE / KIT_ENSAIO_BKP_RAIZ / KIT_ENSAIO_BUILD_DIR; senão rode 'unset$antigos' (ou abra um terminal novo) e refaça."
   fi
 }
 checa_modo_ensaio
+# No ENSAIO três ganchos são OBRIGATÓRIOS (sem eles o padrão cairia na produção: /tmp/dburl.txt, ~/backup-ncm-cq-1112, ~/deploy-build/ncm-cq-59). Chamado por db_init (todo script de banco) e por prepara_copia_de_build.
+exige_ensaio_ganchos() {
+  local g faltam=""
+  [ "$MODO_ENSAIO" = "1" ] || return 0
+  for g in KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_BUILD_DIR; do
+    [ -n "${!g:-}" ] || faltam="$faltam $g"
+  done
+  [ -z "$faltam" ] || die "MODO ENSAIO sem o(s) gancho(s) obrigatório(s):$faltam. Sem eles o script usaria os caminhos/banco de PRODUÇÃO (rótulo de ensaio falso). Defina os 3 (KIT_ENSAIO_DBURL_FILE, KIT_ENSAIO_BKP_RAIZ, KIT_ENSAIO_BUILD_DIR) ou rode sem KIT_ENSAIO."
+}
 
 md5f() { if command -v md5 >/dev/null 2>&1; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
 md5stdin() { if command -v md5 >/dev/null 2>&1; then md5 -q; else md5sum | cut -d' ' -f1; fi; }
@@ -97,27 +112,35 @@ md5stdin() { if command -v md5 >/dev/null 2>&1; then md5 -q; else md5sum | cut -
 # ---------------------------------------------------------------------------------------------------------------------
 # Banco
 # ---------------------------------------------------------------------------------------------------------------------
-# O alvo é o banco de PRODUÇÃO? Padrão SEM mostrar nada da URL: o USUÁRIO (userinfo antes do 1º ':', ex. postgres.<ref> do pooler) ou o HOST contém o ref de produção. URL fora do formato
-# postgres(ql)://, com quebra de linha ou sem o ref = não (falha fechada). $1 = URL. Retorna 0/1; não imprime nada.
+# O alvo é o banco de PRODUÇÃO? Análise ESTRITA da URL, sem mostrar nada dela, no mesmo caminho que o libpq lê (credenciais até o 1º "@" antes de qualquer "/"). Só vale:
+#   (a) host db.<ref>.supabase.co (conexão direta), qualquer usuário; ou
+#   (b) host *.pooler.supabase.com E usuário postgres.<ref> (pooler).
+# O resto depois do "@" tem de ser host[:porta][/banco][?query] com caracteres simples; a query NÃO pode trazer host=, hostaddr=, port= nem service= (o libpq as obedece e trocariam o destino)
+# nem "%" (chave codificada: %68ost=). Qualquer outra coisa (inclusive ref só na senha, no banco ou na query, ou host local) = NÃO (falha fechada). $1 = URL. Retorna 0/1; não imprime nada.
 alvo_e_producao() {
-  local u="$1" rest userinfo hostpart user host
+  local u="$1" rest userinfo hostpart user host query=""
   case "$u" in postgres://*|postgresql://*) ;; *) return 1 ;; esac
   case "$u" in *$'\n'*|*$'\r'*) return 1 ;; esac
   rest="${u#*://}"
-  case "$rest" in
-    *@*) userinfo="${rest%@*}"; hostpart="${rest##*@}" ;;
-    *)   userinfo=""; hostpart="$rest" ;;
-  esac
+  case "$rest" in *@*) ;; *) return 1 ;; esac
+  userinfo="${rest%%@*}"; hostpart="${rest#*@}"
+  case "$userinfo" in */*) return 1 ;; esac
   user="${userinfo%%:*}"
+  printf '%s' "$hostpart" | LC_ALL=C grep -Eq '^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]*)?(\?[A-Za-z0-9._=&-]*)?$' || return 1
   host="${hostpart%%[:/?]*}"
-  case "$user" in *"$PROD_REF"*) return 0 ;; esac
-  case "$host" in *"$PROD_REF"*) return 0 ;; esac
+  case "$hostpart" in *\?*) query="${hostpart#*\?}" ;; esac
+  case "&$query" in *"&host="*|*"&hostaddr="*|*"&port="*|*"&service="*) return 1 ;; esac
+  [ "$host" = "db.${PROD_REF}.supabase.co" ] && return 0
+  if [ "$user" = "postgres.${PROD_REF}" ] && printf '%s' "$host" | LC_ALL=C grep -Eq '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.pooler\.supabase\.com$'; then return 0; fi
   return 1
 }
+# A URL cita o ref de produção em QUALQUER lugar (usuário, senha, host, banco, query)? Usada no ENSAIO, que não pode tocar em produção. $1 = URL. 0 = cita.
+url_menciona_producao() { case "$1" in *"$PROD_REF"*) return 0 ;; esac; return 1; }
 
 # URL do banco: arquivo da convenção do projeto (/tmp/dburl.txt). Fora do modo ensaio o alvo TEM de ser o banco de produção (ref no usuário ou no host); KIT_ENSAIO_DBURL_FILE só no modo ensaio.
 db_init() {
-  DBURL_FILE="${KIT_ENSAIO_DBURL_FILE:-/tmp/dburl.txt}"
+  exige_ensaio_ganchos
+  if [ "$MODO_ENSAIO" = "1" ]; then DBURL_FILE="$KIT_ENSAIO_DBURL_FILE"; else DBURL_FILE="/tmp/dburl.txt"; fi
   [ -r "$DBURL_FILE" ] || die "não consegui ler $DBURL_FILE (a URL do banco, convenção do projeto)"
   DB="$(cat "$DBURL_FILE")"
   [ -n "$DB" ] || die "$DBURL_FILE está vazio"
@@ -129,8 +152,12 @@ db_init() {
        echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE   e, no fim do deploy:  rm -f $DBURL_FILE" ;;
   esac
   export PGCONNECT_TIMEOUT=15   # sem rede o psql não pendura
-  if [ "$MODO_ENSAIO" != "1" ] && ! alvo_e_producao "$DB"; then
-    die "o alvo ($(db_alvo_seguro "$DB")) NÃO parece o banco de PRODUÇÃO (nem o usuário nem o host da URL contêm o ref $PROD_REF): não faço nada. Confira o conteúdo de $DBURL_FILE (sem colar a senha em lugar nenhum)."
+  if [ "$MODO_ENSAIO" = "1" ]; then
+    if url_menciona_producao "$DB"; then
+      die "MODO ENSAIO, mas a URL em $DBURL_FILE cita o ref de PRODUÇÃO ($PROD_REF): o ensaio NUNCA toca em produção. Aponte KIT_ENSAIO_DBURL_FILE para o clone descartável."
+    fi
+  elif ! alvo_e_producao "$DB"; then
+    die "o alvo ($(db_alvo_seguro "$DB")) NÃO é reconhecido como o banco de PRODUÇÃO (precisa ser o host db.$PROD_REF.supabase.co, ou *.pooler.supabase.com com o usuário postgres.$PROD_REF, sem host=/hostaddr=/port=/service= na query): não faço nada. Confira o conteúdo de $DBURL_FILE (sem colar a senha em lugar nenhum)."
   fi
   # Só o destino (host:porta/banco), SEM usuário nem senha: para você conferir ONDE o script vai agir.
   echo "banco alvo: $(db_alvo_seguro "$DB")$( [ "$MODO_ENSAIO" = "1" ] && echo '   [ENSAIO — não é produção]')"
@@ -435,13 +462,31 @@ mostra_falha_passo0() {
   fi
 }
 
-# Backup MAIS RECENTE (por mtime) com menos de 6h e com marcador de conferência OK-*; imprime a pasta (vazio se não houver)
+# Modo e alvo desta execução, como o backup.sh os grava no marcador: modo = ensaio|producao; alvo = host:porta/banco SEM usuário nem senha (db_alvo_seguro). URL de formato estranho = PARE.
+modo_atual() { if [ "$MODO_ENSAIO" = "1" ]; then printf 'ensaio'; else printf 'producao'; fi; }
+alvo_para_marca() {
+  local a; a="$(db_alvo_seguro "$DB")"
+  case "$a" in formato*) die "não consigo identificar o alvo do banco (formato não-URI): sem alvo não há como casar backup e ida" ;; esac
+  printf '%s' "$a"
+}
+# O marcador $1 (OK-COMPLETO/OK-SEM-DUMP) tem as linhas "modo <modo>" e "alvo <alvo>" IGUAIS a $2 e $3? 0 = sim (marcador antigo/sem as linhas = não).
+marcador_confere() {
+  local m a
+  m="$(sed -n 's/^modo //p' "$1" 2>/dev/null | head -1)"; a="$(sed -n 's/^alvo //p' "$1" 2>/dev/null | head -1)"
+  [ -n "$m" ] && [ -n "$a" ] && [ "$m" = "$2" ] && [ "$a" = "$3" ]
+}
+# O banco lido pelo psql e o banco do pg_dump (container) são o MESMO? $1 e $2 = "banco/system_identifier" de cada lado; vazio ou diferente = não.
+mesmo_banco() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" = "$2" ]; }
+# Backup MAIS RECENTE (por mtime) com menos de 6h, com marcador de conferência OK-* E com o MESMO modo e o MESMO alvo desta execução (backup de outro banco/modo não vale); imprime a pasta (vazio se não houver)
 backup_recente() {
-  local f best=""
+  local f best="" modo alvo ignorados=0
   [ -d "$BKP_RAIZ" ] || return 0
+  modo="$(modo_atual)"; alvo="$(alvo_para_marca)"
   while IFS= read -r f; do
+    if ! marcador_confere "$f" "$modo" "$alvo"; then ignorados=$((ignorados + 1)); continue; fi
     if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
   done < <(find "$BKP_RAIZ" \( -name 'OK-COMPLETO' -o -name 'OK-SEM-DUMP' \) -mmin -360 2>/dev/null)
+  [ "$ignorados" -eq 0 ] || echo "AVISO: ignorei $ignorados marcador(es) de backup que NÃO são deste modo ($modo) e deste alvo ($alvo)." >&2
   [ -z "$best" ] || dirname "$best"
 }
 
@@ -479,6 +524,7 @@ confere_build_dir_removivel() {
 # `git worktree remove --force` (tem dist/, node_modules e .env soltos) DEPOIS de confere_build_dir_removivel; pasta que EXISTE e NÃO é worktree deste repositório = PARE (não apago o que não conheço).
 prepara_copia_de_build() {
   local full parent real
+  exige_ensaio_ganchos   # no ensaio KIT_ENSAIO_BUILD_DIR é obrigatório (senão recriaria a cópia REAL ~/deploy-build/ncm-cq-59)
   full="$(git -C "$ROOT" rev-parse "$(site_ref)^{commit}")"
   parent="$(dirname "$BUILD_DIR")"
   mkdir -p "$parent" && chmod 700 "$parent" 2>/dev/null || true

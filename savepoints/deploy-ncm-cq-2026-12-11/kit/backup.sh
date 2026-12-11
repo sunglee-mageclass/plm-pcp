@@ -67,6 +67,12 @@ if [ "$SEM_DUMP" -eq 1 ]; then
 else
   echo ">>> 3/3 pg_dump dos schemas public + auth (container Docker) -> $OUT/prod-public-auth.dump"
   DB_DOCKER="${KIT_ENSAIO_DB_DOCKER:-$DB}"   # KIT_ENSAIO_DB_DOCKER só vale no modo ensaio (KIT_ENSAIO=1): de dentro do container o banco de ensaio tem outro endereço
+  if [ "$DB_DOCKER" != "$DB" ]; then
+    # (só no ensaio) o endereço do container difere: CSV/funções (psql do Mac, $DB) e dump (container, $DB_DOCKER) TÊM de sair do MESMO banco: mesmo nome de banco e mesmo system_identifier
+    ID_HOST="$(psql "$DB" -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()" 2>/dev/null || true)"
+    ID_DOCKER="$(DBURL="$DB_DOCKER" docker exec -e DBURL supabase_db_banco-local sh -c 'psql "$DBURL" -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()"' 2>/dev/null || true)"
+    mesmo_banco "$ID_HOST" "$ID_DOCKER" || falhou "KIT_ENSAIO_DB_DOCKER aponta para OUTRO banco que o do psql (ou não consegui conferir): CSV e dump têm de sair do mesmo banco"
+  fi
   docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^supabase_db_banco-local$' \
     || falhou "o container supabase_db_banco-local não está rodando (o pg_dump do Mac é 15 e recusa o servidor 17). Suba o Docker, ou rode ./backup.sh --sem-dump se você decidir seguir sem o dump completo"
   if DBURL="$DB_DOCKER" docker exec -e DBURL supabase_db_banco-local sh -c 'pg_dump "$DBURL" --schema=public --schema=auth --no-owner -Fc' > "$OUT/prod-public-auth.dump"; then
@@ -83,7 +89,7 @@ else
   echo "OK $(du -h "$OUT/prod-public-auth.dump" | cut -f1) -> $OUT/prod-public-auth.dump ($NTOC tabelas com dados no sumário, inclusive public.modelos e auth.users)"
   MARCA="OK-COMPLETO"
 fi
-printf 'backup conferido em %s\ndb %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(db_alvo_seguro "$DB")" > "$OUT/$MARCA"
+printf 'backup conferido em %s\nmodo %s\nalvo %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(modo_atual)" "$(alvo_para_marca)" > "$OUT/$MARCA"   # a ida só aceita marcador do MESMO modo e do MESMO alvo
 chmod 600 "$OUT"/* 2>/dev/null || true
 ls -la "$OUT"
 echo "Marcador $MARCA gravado: a ida aceita esta pasta por 6 horas."
