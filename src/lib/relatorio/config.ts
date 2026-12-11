@@ -162,7 +162,7 @@ const schema = z
     path: ["opcoes", "ordenar_por"],
   })
   .refine((c) => c.grafico.tipo !== "linha" || EIXOS_TEMPO.includes(c.eixos[0]), {
-    message: "gráfico de linha exige que o 1º eixo seja de tempo (mês, ano, mês de lançamento ou semana)",
+    message: "gráfico de linha exige que o 1º eixo seja de tempo (mês, ano, mês de lançamento ou lançamento)",
     path: ["grafico", "tipo"],
   });
 

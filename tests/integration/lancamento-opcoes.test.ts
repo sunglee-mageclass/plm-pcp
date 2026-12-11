@@ -13,6 +13,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, um, comoUsuario, semUsuario, semJwt, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { DIMENSOES, MEDIDAS } from "@/lib/relatorio/catalogo";
 
 const MIG = "supabase/migrations/20261230100000_lancamento_opcoes.sql";
 const DOWN = "supabase/rollback/20261230100000_lancamento_opcoes_down.sql";
@@ -25,9 +26,14 @@ const SIG = {
   uso: "public.lancamento_opcoes_uso()",
 };
 const MD5_RPC = {
-  depois: { salvar: "e8eb1b39392f289e497faaf59ebe6cc8", excluir: "080ad775363daab8ee22d0db977a8766", uso: "4cf392746cc022ea2419c062bbb54f69" },
+  depois: { salvar: "3dc6fd7f53cc652ee72ccd2b7b40c7d3", excluir: "e4c2a1264cc168701a6b667ac38fb6b5", uso: "4cf392746cc022ea2419c062bbb54f69" },
   neutro: { salvar: "c356c9a89e5dd2acb14b5e98f8bf14ec", excluir: "9fdd0e681e5d73ea7d9f52191c705779", uso: "c6c4676fb346c9fc291f0ba4f453485e" },
 };
+
+// M9: _relatorio_catalogo() (so o rotulo da dimensao 'semana'; a chave nao muda). ANTES = texto da migration 20261125105000.
+const CAT_SIG = "public._relatorio_catalogo()";
+const CAT_ANTES = "06d88f981d36c5c85dc8b2078e552430";
+const CAT_DEPOIS = "453618c4253122b92f87182855a1ff08";
 
 const T = TENANT_TESTE;
 const SUPER = USER_TESTE;
@@ -301,6 +307,33 @@ D("Lancamento configuravel — RPCs (copia local, txn revertida)", () => {
     });
   });
 
+  it("criar (M1): numero = 1 + o MAIOR entre as opcoes e os numeros EM USO — removido que ainda esta gravado e orfao nao sao reaproveitados", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      // (a) a loja criou a opcao 6 e a removeu (sem uso); depois um registro (aba velha/API) gravou '6': o proximo nasce 7, nunca 6
+      //     (o '6' gravado nao adota o nome novo). A copia usa 1..5 nos registros da Loja Teste: por isso o teste parte do 6.
+      const seis = await criar(c, "Seis");
+      expect(seis.numero).toBe(6);
+      expect((await excluir(c, seis.id)).ok).toBe(true);
+      expect((await opcoes(c)).map((o) => o.numero)).toEqual([1, 2, 3, 4, 5]);
+      await semeiaUso(c, "modelos.semana", 6);
+      const a = await criar(c, "Depois do 6");
+      expect(a.numero).toBe(7);
+      // (b) orfao em OUTRA fonte e com numero alto (9, sem opcao): o proximo passa por cima dele (10)
+      await semeiaUso(c, "colecao_subcolecoes.datas_semanas", 9);
+      const b = await criar(c, "Depois do 9");
+      expect(b.numero).toBe(10);
+      // (c) sem orfao maior que o maior cadastrado, segue max+1 das opcoes (11 = 10 + 1)
+      const d = await criar(c, "Seguinte");
+      expect(d.numero).toBe(11);
+      // uso de OUTRA loja nao conta: so a loja do usuario entra na conta
+      const outra = await outraLoja(c);
+      await semeiaUso(c, "modelos.semana", 40, outra);
+      const e = await criar(c, "Ignora a outra loja");
+      expect(e.numero).toBe(12);
+    });
+  });
+
   it("renomear: muda so o nome (numero e id iguais); maiuscula/minuscula do proprio nome vale; os registros continuam guardando o NUMERO", async () => {
     await withTx(async (c) => {
       await prepara(c);
@@ -399,6 +432,43 @@ D("Lancamento configuravel — RPCs (copia local, txn revertida)", () => {
       // renomear id inexistente
       const r5 = await salvar(c, RAND, "X");
       expect(r5.ok === false && r5.msg).toBe("lancamento_nao_encontrado");
+    });
+  });
+
+  it("excluir a ULTIMA opcao da loja e recusado (P0001 lancamento_ultima_opcao, ASCII); com 2 opcoes a primeira sai, a que sobrou nao", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      // a copia usa 1..5 nos registros da Loja Teste: parte de uma loja com UMA opcao so (a 6, sem uso) tirando as outras direto (so a txn)
+      const x = await criar(c, "Unica");
+      expect(x.numero).toBe(6);
+      await semJwt(c, () => c.query("DELETE FROM public.lancamento_opcoes WHERE tenant_id = $1 AND numero <> $2", [T, x.numero]));
+      expect((await opcoes(c)).map((o) => o.id)).toEqual([x.id]);
+      const r = await excluir(c, x.id);
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect([r.code, r.msg]).toEqual(["P0001", "lancamento_ultima_opcao"]);
+        expect(r.msg).toMatch(/^[\x20-\x7e]+$/); // ASCII puro
+      }
+      expect((await opcoes(c)).map((o) => o.id)).toEqual([x.id]); // nada foi apagado
+      // a recusa vem ANTES da de uso (a lista nunca fica vazia, em uso ou nao)
+      await semeiaUso(c, "modelos.semana", x.numero);
+      const r2 = await excluir(c, x.id);
+      expect(r2.ok === false && r2.msg).toBe("lancamento_ultima_opcao");
+      await limpaUso(c, x.numero);
+      // criando outra opcao a antiga volta a poder sair; a nova vira a ultima e fica
+      const nova = await criar(c, "Nova unica");
+      expect(nova.numero).toBe(7);
+      const r3 = await excluir(c, x.id);
+      expect(r3.ok, txt(r3)).toBe(true);
+      const r4 = await excluir(c, nova.id);
+      expect(r4.ok === false && r4.msg).toBe("lancamento_ultima_opcao");
+      // renomear a ultima segue permitido
+      const r5 = await salvar(c, nova.id, "Renomeada");
+      expect(r5.ok, txt(r5)).toBe(true);
+      // a conta e POR LOJA: outras lojas tem as proprias opcoes e nao mudam o que acontece na T
+      const outra = await outraLoja(c);
+      expect((await opcoes(c, outra)).length).toBeGreaterThanOrEqual(1);
+      expect((await opcoes(c)).map((o) => o.nome)).toEqual(["Renomeada"]);
     });
   });
 
@@ -583,10 +653,12 @@ D("Lancamento configuravel — volta (_down neutro / _down_drop) (copia local, t
       expect(await md5De(c, SIG.salvar)).toBe(MD5_RPC.depois.salvar);
       expect(await md5De(c, SIG.excluir)).toBe(MD5_RPC.depois.excluir);
       expect(await md5De(c, SIG.uso)).toBe(MD5_RPC.depois.uso);
+      expect(await md5De(c, CAT_SIG)).toBe(CAT_DEPOIS);
       const n0 = (await opcoes(c)).length;
       await aplicarArquivo(c, DOWN);
       await aplicarArquivo(c, DOWN); // idempotente
       await c.query("SET LOCAL lock_timeout = '3s'");
+      expect(await md5De(c, CAT_SIG)).toBe(CAT_ANTES); // o catalogo do Relatorio volta ao rotulo "Semana"
       expect(await md5De(c, "public._seed_tenant_defaults(uuid)")).toBe(SEED_ANTES);
       expect(await md5De(c, SIG.salvar)).toBe(MD5_RPC.neutro.salvar);
       expect(await md5De(c, SIG.excluir)).toBe(MD5_RPC.neutro.excluir);
@@ -611,6 +683,7 @@ D("Lancamento configuravel — volta (_down neutro / _down_drop) (copia local, t
       await c.query("SET LOCAL lock_timeout = '3s'");
       expect(await md5De(c, "public._seed_tenant_defaults(uuid)")).toBe(SEED_DEPOIS);
       expect(await md5De(c, SIG.salvar)).toBe(MD5_RPC.depois.salvar);
+      expect(await md5De(c, CAT_SIG)).toBe(CAT_DEPOIS);
       expect((await opcoes(c, t.id)).map((o) => o.numero)).toEqual([1, 2, 3, 4, 5]);
     });
   });
@@ -656,6 +729,70 @@ D("Lancamento configuravel — volta (_down neutro / _down_drop) (copia local, t
       await expect(aplicarArquivo(c, DOWN_DROP)).rejects.toThrow(/outras funcoes citam public\.lancamento_opcoes.*_seed_tenant_defaults/);
       await c.query("SET LOCAL lock_timeout = '3s'");
       expect((await um<{ t: string | null }>(c, "SELECT to_regprocedure($1)::text AS t", [SIG.salvar])).t).not.toBeNull(); // nada caiu
+    });
+  });
+});
+
+D("Lancamento configuravel — catalogo do Relatorio (M9; copia local, txn revertida)", () => {
+  const dimSemana = async (c: Client) =>
+    (await um<{ d: any }>(c, "SELECT d FROM jsonb_array_elements(public._relatorio_catalogo() -> 'dimensoes') d WHERE d ->> 'key' = 'semana'")).d;
+  const aclCat = async (c: Client) =>
+    (await um<{ a: string }>(c, "SELECT coalesce(proacl::text, '') AS a FROM pg_proc WHERE oid = to_regprocedure($1)", [CAT_SIG])).a;
+
+  it("a ida troca SO o rotulo da dimensao 'semana' para \"Lancamento\" (chave, tipo, card e as demais dimensoes/medidas/filtros iguais); ACL intacta; igual ao espelho TS", async () => {
+    await withTx(async (c) => {
+      const catAntes = (await um<{ j: any }>(c, "SELECT public._relatorio_catalogo() j")).j;
+      const aclAntes = await aclCat(c);
+      const semana0 = await dimSemana(c);
+      await prepara(c);
+      expect(await md5De(c, CAT_SIG)).toBe(CAT_DEPOIS);
+      const cat = (await um<{ j: any }>(c, "SELECT public._relatorio_catalogo() j")).j;
+      expect(await dimSemana(c)).toEqual({ ...semana0, rotulo: "Lançamento" });
+      expect(cat.medidas).toEqual(catAntes.medidas);
+      expect(cat.filtros).toEqual(catAntes.filtros);
+      expect(cat.dimensoes.map((d: any) => d.key)).toEqual(catAntes.dimensoes.map((d: any) => d.key));
+      expect(cat.dimensoes.filter((d: any) => d.key !== "semana")).toEqual(catAntes.dimensoes.filter((d: any) => d.key !== "semana"));
+      expect(await aclCat(c)).toBe(aclAntes);
+      // espelho: SQL == TS (DIMENSOES.semana.rotulo = "Lançamento")
+      expect(cat.dimensoes).toEqual(DIMENSOES.map((d) => ({ key: d.key, rotulo: d.rotulo, tipo: d.tipo, card: d.card })));
+      expect(cat.medidas).toEqual(MEDIDAS.map((m) => ({ key: m.key, rotulo: m.rotulo, gate: m.gate })));
+      // idempotente: reaplicar nao muda nada
+      await aplicarArquivo(c, MIG);
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      expect(await md5De(c, CAT_SIG)).toBe(CAT_DEPOIS);
+    });
+  });
+
+  it("base SEM o Relatorio (funcao ausente): a ida passa e nao cria a funcao; o _down tambem", async () => {
+    await withTx(async (c) => {
+      await c.query("DROP FUNCTION public._relatorio_catalogo()"); // so a txn (volta no ROLLBACK)
+      await prepara(c);
+      expect(await md5De(c, SIG.salvar)).toBe(MD5_RPC.depois.salvar);
+      expect((await um<{ t: string | null }>(c, "SELECT to_regprocedure($1)::text AS t", [CAT_SIG])).t).toBeNull();
+      await aplicarArquivo(c, DOWN);
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      expect(await md5De(c, SIG.salvar)).toBe(MD5_RPC.neutro.salvar);
+      expect((await um<{ t: string | null }>(c, "SELECT to_regprocedure($1)::text AS t", [CAT_SIG])).t).toBeNull();
+    });
+  });
+
+  it("texto DESCONHECIDO de _relatorio_catalogo (outra frente mexeu): a ida RECUSA inteira (nada muda) e o _down tambem recusa", async () => {
+    await withTx(async (c) => {
+      const def = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [CAT_SIG])).d;
+      const alterada = def.replace('"rotulo":"Grupo"', '"rotulo":"Grupo2"');
+      expect(alterada).not.toBe(def);
+      await c.query(alterada);
+      expect(await md5De(c, CAT_SIG)).not.toBe(CAT_ANTES);
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      await expect(aplicarArquivo(c, MIG)).rejects.toThrow(/_relatorio_catalogo com texto inesperado/);
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      expect((await um<{ t: string | null }>(c, "SELECT to_regclass('public.lancamento_opcoes')::text AS t")).t).toBeNull(); // nada criado
+      // com a ida viva (aplicada antes da alteracao) o _down recusa o texto desconhecido
+      await c.query("DROP FUNCTION public._relatorio_catalogo()");
+      await c.query(def); // volta o texto original (ANTES)
+      await prepara(c);
+      await c.query(alterada);
+      await expect(aplicarArquivo(c, DOWN)).rejects.toThrow(/_relatorio_catalogo com texto inesperado/);
     });
   });
 });

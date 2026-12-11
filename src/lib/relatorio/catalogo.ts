@@ -42,7 +42,7 @@ export const DIMENSOES: Dimensao[] = [
   { key: "linha", rotulo: "Linha", tipo: "produto", card: 1 },
   { key: "colecao", rotulo: "Coleção", tipo: "produto", card: 1 },
   { key: "subcolecao", rotulo: "Subcoleção", tipo: "produto", card: 1 },
-  { key: "semana", rotulo: "Semana", tipo: "tempo", card: 1 },
+  { key: "semana", rotulo: "Lançamento", tipo: "tempo", card: 1 }, // a CHAVE segue "semana" (relatórios salvos guardam só chaves); o rótulo é o do campo Lançamento
   { key: "mes", rotulo: "Mês", tipo: "tempo", card: 1 },
   { key: "ano", rotulo: "Ano", tipo: "tempo", card: 1 },
   { key: "estilista", rotulo: "Estilista", tipo: "processo", card: 1 },
