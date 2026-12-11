@@ -80,6 +80,9 @@ export type LookupSpec = {
   // Coluna de `tenant_config` (não é tabela de cadastro): o lookup vira Map com 1 entrada
   // (`valor` → texto da coluna; vazio = Map vazio). Ex.: keywords padrão da loja (Importar Dados).
   tenantConfigCol?: string;
+  // LANÇAMENTO configurável (`lancamento_opcoes`, Cadastro › Atributos): o Map casa o NOME (sem acento/caixa) E o NÚMERO e o "id" resolvido é
+  // o NÚMERO em texto (é o que `modelos.semana` guarda). Banco sem a tabela / lista vazia = o padrão 1..5. O NOME vale antes do número.
+  lancamentos?: boolean;
 };
 
 // Um lookup carregado: nomeNorm → id (ou id[] quando semUnique).

@@ -3,11 +3,14 @@
 // `relatorio_executar` recebe SEMPRE a config efetiva de UM bloco (`configEfetiva`), nunca o documento. A lógica pura mora em
 // `@/lib/relatorio/documento-editor`. Spec: docs/superpowers/specs/2026-11-24-relatorio-personalizavel-design.md §8.
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowDown, ArrowRight, ListPlus, Loader2, Play, PlayCircle, Save } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { buscarLancamentoOpcoes, chaveLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { aplicarNomesLancamento, temEixoLancamento } from "@/lib/relatorio/nomes-lancamento";
 import { cn } from "@/lib/utils";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { Badge } from "@/components/ui/badge";
@@ -105,6 +108,8 @@ function PreviaBloco({ titulo, mostrarTitulo, resultado, desatualizado, isMobile
 
 export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboard.tsx (só desktop; o mobile usa o SegmentedTabs da página). */ tabsList?: ReactNode }) {
   const isMobile = useIsMobile();
+  const qc = useQueryClient();
+  const tenantId = useActiveTenantId();
   const [visao, setVisao] = useState<Visao>("montar");
   // structuredClone: o DOCUMENTO_PADRAO é compartilhado e NUNCA pode ser mutado.
   const [documento, setDocumento] = useState<DocumentoRelatorio>(() => structuredClone(DOCUMENTO_PADRAO));
@@ -168,9 +173,17 @@ export function RelatoriosTab({ tabsList }: { /** `<DashTabsList />` do dashboar
     setVisao("montar");
   };
 
+  // O eixo Lançamento (semana) volta do motor com o NÚMERO: o rótulo vira o NOME do Cadastro › Atributos (só busca a lista se o resultado tem o eixo).
+  const executar = async (cfg: ConfigRelatorio): Promise<ResultadoRelatorio> => {
+    const dados = await executarRpc(cfg);
+    if (!temEixoLancamento(dados)) return dados;
+    const lista = await qc.fetchQuery({ queryKey: chaveLancamentoOpcoes(tenantId), queryFn: () => buscarLancamentoOpcoes(tenantId), staleTime: 60_000 });
+    return aplicarNomesLancamento(dados, lista);
+  };
+
   const gerar = useMutation({
     mutationFn: ({ plano, ep }: { plano: ItemPlano[]; ep: number }) =>
-      executarPlano(plano, executarRpc, {
+      executarPlano(plano, executar, {
         ativo: () => ep === epoca.current,
         onResultado: (id, r) => setResultadosPorBloco((m) => new Map(m).set(id, r)),
         onProgresso: (feitos, total) => setProgresso(ep === epoca.current ? { feitos, total } : null),

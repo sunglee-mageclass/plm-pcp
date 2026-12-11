@@ -80,7 +80,8 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   // fluxo — kanban
   { key: "status_kanban", rotulo: "Etapa (kanban)", soVariante: false, grupo: "Fluxo" },
   { key: "lancado", rotulo: "Lançado", soVariante: false, grupo: "Fluxo" },
-  // número da semana de lançamento (`modelos.semana`, só "1".."5"; vazio = nulo): escalar do produto, repetido nas linhas de cor (níveis 1 e 2)
+  // lançamento (`modelos.semana` = NÚMERO gravado; vazio = nulo): escalar do produto, repetido nas linhas de cor (níveis 1 e 2). O servidor devolve o número; o
+  // driver do produto (`drivers/produto.tsx`) troca pelo NOME configurado em Cadastro › Atributos › Lançamentos antes da prévia e do arquivo.
   { key: "lancamento", rotulo: "Lançamento", soVariante: false, grupo: "Fluxo" },
   { key: "status_cq", rotulo: "Status CQ", soVariante: false, grupo: "Fluxo" },
   { key: "direcionamento", rotulo: "Direcionamento", soVariante: false, grupo: "Fluxo" },

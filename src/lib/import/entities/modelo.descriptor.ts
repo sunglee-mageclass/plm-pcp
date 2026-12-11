@@ -51,7 +51,8 @@ export const modeloDescriptor: EntityImportDescriptor = {
     { key: "colecao", header: "Coleção", hint: "opcional" },
     { key: "subcolecao", header: "Subcoleção", hint: "texto livre" },
     { key: "linha", header: "Linha", hint: "linha de produto (opcional)" },
-    { key: "semana", header: "Semana", hint: "opcional" },
+    // Lançamento (o cabeçalho "Semana" fica: planilha antiga continua entrando). Aceita o NOME ou o NÚMERO do lançamento (Cadastro › Atributos › Lançamentos) e grava o NÚMERO.
+    { key: "semana", header: "Semana", hint: "opcional — nome ou número do lançamento (Cadastro › Atributos)" },
     { key: "mes", header: "Mês", hint: "opcional" },
     { key: "ano", header: "Ano", hint: "opcional" },
     { key: "grade", header: "Grade", hint: 'proporção "P:16, M:16, G:8" (vazio = sem grade)' },
@@ -66,6 +67,7 @@ export const modeloDescriptor: EntityImportDescriptor = {
     { id: "sub2", table: "subcategorias2_produto" },
     { id: "colecoes", table: "colecoes" },
     { id: "linhas", table: "linhas" },
+    { id: "lancamentos", table: "lancamento_opcoes", lancamentos: true }, // nome OU número → número (`modelos.semana`)
     { id: "meses", table: "meses" },
     { id: "anos", table: "anos", nameCol: "ano" },
     { id: "tamanhos", table: "__grade__", gradeTamanhos: true },
@@ -100,6 +102,14 @@ export const modeloDescriptor: EntityImportDescriptor = {
     const linha = look(maps, "linhas", row.linha);
     if (row.linha?.trim() && !linha) problemas.push({ nivel: "aviso", campo: "linha", mensagem: `Linha "${row.linha}" não encontrada.` });
 
+    // Lançamento: nome OU número do cadastro → grava o NÚMERO; nome desconhecido = ERRO da linha (nunca grava texto solto).
+    const lancTxt = (row.semana ?? "").trim();
+    let semana: string | null = null;
+    if (lancTxt) {
+      semana = look(maps, "lancamentos", lancTxt) ?? (/^\d+$/.test(lancTxt) ? look(maps, "lancamentos", String(Number(lancTxt))) : null);
+      if (!semana) problemas.push({ nivel: "erro", campo: "semana", mensagem: `Lançamento "${lancTxt}" não encontrado no cadastro (Cadastro › Atributos › Lançamentos).` });
+    }
+
     // grade (proporção por tamanho) → 1 linha de grade na variante 1
     const grade = parseGrade(row.grade, maps["tamanhos"] as Map<string, string> | undefined, problemas);
     const total = Object.values(grade).reduce((a, b) => a + b, 0);
@@ -113,7 +123,7 @@ export const modeloDescriptor: EntityImportDescriptor = {
       colecao_id: colecao,
       subcolecao: (row.subcolecao ?? "").trim() || null,
       linha_id: linha,
-      semana: (row.semana ?? "").trim() || null,
+      semana,
       mes_id: look(maps, "meses", row.mes),
       ano_id: look(maps, "anos", row.ano),
       preco_venda: parseNum(row.preco_venda),

@@ -7,7 +7,7 @@
 //   (subcoleção fica desabilitada/“Todas”, pois subcoleção é POR coleção); (c) uma coleção específica. O vazio NUNCA vira "todas".
 // - Coleção/subcoleção só valem se ainda existirem nas listas carregadas do servidor (senão contam como "não escolhida"/"todas" —
 //   nunca mandam texto velho ao RPC).
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
@@ -16,6 +16,8 @@ import { useUserPref } from "@/hooks/useUiPrefs";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
 import { RECURSOS } from "@/lib/exportar/recursos";
 import { buscarOpcoesColecao } from "@/lib/opcoes-colecao";
+import { buscarLancamentoOpcoes, chaveLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { nomearLancamentoNasLinhas } from "@/lib/lancamentos-opcoes";
 import { nomeBaseArquivo, type DriverRecorte, type NivelExport, type RecorteAtivo, type RespostaExport } from "./tipos";
 
 /** Valor do item "Todas" no Select da subcoleção (Radix não aceita value vazio). */
@@ -68,6 +70,7 @@ async function chamarExportar(
 
 function useRecorteProduto(): RecorteAtivo {
   const tenantId = useActiveTenantId();
+  const qc = useQueryClient();
 
   const [colecaoPref, setColecaoPref] = useUserPref("export", "integracao", "colecao", []);
   const [subPref, setSubPref] = useUserPref("export", "integracao", "subcolecao", []);
@@ -165,7 +168,13 @@ function useRecorteProduto(): RecorteAtivo {
     chave: [todasColecoes ? "__todas_colecoes__" : colecao, subcolecao],
     avisoSemRecorte: "Escolha uma coleção (ou “Todas as coleções”) para ver a prévia.",
     avisoDependenciaErro: subsQ.isError ? "Carregue as subcoleções para ver a prévia." : null,
-    chamarRpc: (campos, niveis, limite, offset, agrupar) => chamarExportar(colecaoRpc, subcolecao, campos, niveis, limite, offset, agrupar),
+    chamarRpc: async (campos, niveis, limite, offset, agrupar) => {
+      const dados = await chamarExportar(colecaoRpc, subcolecao, campos, niveis, limite, offset, agrupar);
+      // Lançamento configurável: o servidor devolve o NÚMERO gravado; o arquivo e a prévia saem com o NOME (Cadastro › Atributos › Lançamentos).
+      if (!dados.colunas.includes("lancamento")) return dados;
+      const lista = await qc.fetchQuery({ queryKey: chaveLancamentoOpcoes(tenantId), queryFn: () => buscarLancamentoOpcoes(tenantId), staleTime: 60_000 });
+      return nomearLancamentoNasLinhas(dados, lista);
+    },
     suportaOffset: true,
     // Produto Relacionado (Separados/Agrupados): a frente do conjunto está ARQUIVADA (o banco de produção não conhece `_agrupar`) — sem o recurso o
     // toggle não aparece e a tela nunca manda `_agrupar`, mesmo com a pref antiga `["1"]` (que continua guardada, não é apagada).

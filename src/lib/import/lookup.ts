@@ -8,7 +8,23 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
+import {
+  LANCAMENTOS_PADRAO,
+  ehErroTabelaAusente,
+  normalizarLancamentoOpcoes,
+  type LancamentoOpcao,
+} from "@/lib/lancamentos-opcoes";
 import type { LookupSpec, LookupMaps } from "./types";
+
+/** Lançamentos da loja (RLS = a loja ativa). Banco SEM a tabela = o padrão 1..5; outro erro de leitura SOBE (nunca "lista vazia" por falha). */
+async function lerLancamentos(sb: SupabaseClient): Promise<LancamentoOpcao[]> {
+  const { data, error } = await sb.from("lancamento_opcoes").select("id, numero, nome").order("numero");
+  if (error) {
+    if (ehErroTabelaAusente(error)) return [...LANCAMENTOS_PADRAO];
+    throw new Error(`Falha ao carregar lançamentos: ${error.message}`);
+  }
+  return normalizarLancamentoOpcoes(data);
+}
 
 /** Carrega UM lookup e devolve o Map (simples ou de arrays quando semUnique). */
 async function carregarUm(
@@ -21,6 +37,18 @@ async function carregarUm(
     const v = String((data as Record<string, unknown> | null)?.[spec.tenantConfigCol] ?? "").trim();
     const m = new Map<string, string>();
     if (v) m.set("valor", v);
+    return m;
+  }
+
+  // LANÇAMENTO: chave = NÚMERO e NOME normalizado → número (texto). Os nomes entram DEPOIS: se o nome de um é o número de outro, vale o que a pessoa vê.
+  if (spec.lancamentos) {
+    const lista = await lerLancamentos(sb);
+    const m = new Map<string, string>();
+    for (const o of lista) m.set(String(o.numero), String(o.numero));
+    for (const o of lista) {
+      const nome = normalizeCat(o.nome);
+      if (nome) m.set(nome, String(o.numero));
+    }
     return m;
   }
 
@@ -96,6 +124,11 @@ export async function carregarOpcoes(sb: SupabaseClient, specs: LookupSpec[]): P
   const entradas = await Promise.all(
     specs.map(async (s) => {
       if (s.tenantConfigCol) return [s.id, []] as const; // valor de config, não lista de dropdown
+      if (s.lancamentos) {
+        // lista de dropdown (como as demais abaixo): falha de leitura = vazia (o `carregarLookups` é quem LANÇA o erro na análise)
+        const lista = await lerLancamentos(sb).catch(() => [] as LancamentoOpcao[]);
+        return [s.id, lista.map((o) => ({ id: String(o.numero), nome: o.nome }))] as const;
+      }
       if (s.gradeTamanhos) {
         const { data } = await sb.from("tenant_config").select("tamanhos_grade").maybeSingle();
         const arr = ((data as { tamanhos_grade?: string[] } | null)?.tamanhos_grade ?? []) as string[];
