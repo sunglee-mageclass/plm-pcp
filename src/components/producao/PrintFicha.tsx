@@ -27,16 +27,16 @@ export function PrintFicha({
   const wrapRef = useRef<HTMLDivElement>(null);
   const lastPrinted = useRef(0);
   const ready = d.isReady;
-  const tamErro = d.tamanhoVinculadoErro;
+  const tamErro = d.leituraErro;
   // Em ref: NÃO pode entrar nas deps do efeito — um re-render do pai durante a espera das imagens re-roda o efeito, o
   // cleanup cancela a impressão em curso e (com `lastPrinted` já gravado) ela se perderia calada.
-  const refazerTamRef = useRef(d.refazerTamanhoVinculado);
-  refazerTamRef.current = d.refazerTamanhoVinculado;
+  const refazerTamRef = useRef(d.refazerLeitura);
+  refazerTamRef.current = d.refazerLeitura;
 
   useEffect(() => {
     if (!token || token === lastPrinted.current) return; // só em um novo pedido
-    // urg R1: a leitura dos tamanhos vinculados dos insumos falhou — sem ela o insumo vinculado sairia com a quantidade da
-    // grade inteira. Avisa (com "Tentar de novo") e DESISTE deste pedido: se a leitura se recuperar depois, NÃO imprime
+    // P-57 (urg R1 + ficha do comprado): alguma leitura da ficha falhou — sem ela a ficha sairia com dado faltando (insumo vinculado com a
+    // quantidade da grade inteira, "sem insumos", grade em "Variante N"…). Avisa (com "Tentar de novo") e DESISTE deste pedido: se a leitura se recuperar depois, NÃO imprime
     // sozinho — a impressão só sai num clique do usuário com o dado pronto.
     if (!ready && tamErro) {
       lastPrinted.current = token;

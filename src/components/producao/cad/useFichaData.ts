@@ -1,15 +1,28 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { comRotuloColecao } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
 import { varianteLabel, corApelidoLabel } from "@/lib/variante";
 import { roundTo } from "@/lib/num";
+import { ehOrigemComprada } from "@/lib/origem";
+import {
+  VARIANTES_COMPRADO_POR_ORIGEM,
+  estadoLeituras,
+  labelsDaFicha,
+  labelsVariantesCompradas,
+  linhasAviamentoDoBom,
+  linhasEtiquetaDoBom,
+  listaDaFicha,
+  type LeituraFicha,
+} from "@/lib/ficha-comprado";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useTamanhoVinculadoInsumos } from "@/hooks/useTamanhoVinculadoInsumos";
 import { montarParesPorArtigo, rotuloCategoriasTecido } from "@/lib/tecido-categoria-label";
 import type { TecidoRow, GradeRow, AviamentoRow, EtiquetaRow } from "./types";
 
 const num = (v: any) => Number(v ?? 0) || 0;
+// Lista vazia ESTÁVEL (default de leitura sem dado): `data ?? []` criaria um array novo a cada render e re-rodaria os useMemo.
+const SEM_LINHAS: any[] = [];
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const tecLabel = (tipo: string, numero: number) =>
   tipo === "tecido" ? `Tecido ${numero}` : numero > 1 ? `${cap(tipo)} ${numero}` : cap(tipo);
@@ -36,51 +49,64 @@ export type FichaData = {
   tecido1LabelById: Map<string, string>;
   /** true quando os dados essenciais da ficha já carregaram (p/ imprimir só depois). */
   isReady: boolean;
-  /** urg R1: a leitura dos tamanhos vinculados dos insumos falhou na 1ª carga — `isReady` não chega; quem imprime avisa e oferece `refazerTamanhoVinculado`. */
-  tamanhoVinculadoErro: boolean;
-  refazerTamanhoVinculado: () => void;
+  /** P-57 (urg R1 + ficha do comprado): ALGUMA leitura da ficha (modelo, CAD, grade, aviamentos/insumos/observações, tamanhos vinculados e,
+   *  p/ comprado, produto espelho/BOM) falhou na 1ª carga e não há dado — `isReady` não chega; quem imprime avisa e oferece `refazerLeitura`. */
+  leituraErro: boolean;
+  /** Refaz SÓ as leituras que falharam (as que já têm dado não são relidas). */
+  refazerLeitura: () => void;
 };
 
 /** Carrega os dados SALVOS do CAD de um modelo nos formatos da ficha (read-only). */
 export function useFichaData(modeloId: string): FichaData {
   const tenantId = useActiveTenantId();
-  const { data: modelo, isFetched: modeloFetched } = useQuery({
+  // P-57: as leituras que DECIDEM o que a ficha imprime (modelo → origem, CAD, grade, listas do CAD) LANÇAM o erro — `data ?? []` de uma
+  // leitura que falhou viraria "sem CAD"/"sem insumos" calado (e, p/ comprado, o BOM entraria no lugar do CAD). Ver `estadoLeituras`.
+  const qModelo = useQuery({
     queryKey: ["ft-modelo", modeloId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("modelos")
-        .select("id, ref, nome, colecao, colecoes(nome), versao, fotos_modelo, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelo_colaboradores(id, tipo, ordem, created_at, colaborador_id, colaboradores:colaborador_id(nome))")
+        // `origem`: comprado (revenda/importado) rotula a grade pelo produto e cai no BOM (ver `ficha-comprado.ts`) — sem query nova p/ isso.
+        .select("id, ref, nome, origem, colecao, colecoes(nome), versao, fotos_modelo, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelo_colaboradores(id, tipo, ordem, created_at, colaborador_id, colaboradores:colaborador_id(nome))")
         .eq("id", modeloId)
         .maybeSingle();
+      if (error) throw error;
       // [equipe dinamica] Modelista/Piloteiro = 1º de cada tipo da filha `modelo_colaboradores` (resolvido no FichaHeader por `primeiroNomeDoTipo`)
       return data ? comRotuloColecao(data) : data; // [modularidade R11] `colecao` = rótulo (Ficha Técnica impressa)
     },
   });
+  const modelo = qModelo.data;
+  const origem = (modelo as any)?.origem as string | null | undefined;
+  const ehComprado = ehOrigemComprada(origem);
 
-  const { data: cadRow, isFetched: cadFetched } = useQuery({
+  const qCad = useQuery({
     queryKey: ["ft-cad", modeloId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("cad")
         .select("id, data_previsao_corte, observacoes_molde")
         .eq("modelo_id", modeloId)
         .maybeSingle();
+      if (error) throw error;
       return data;
     },
   });
+  const cadRow = qCad.data;
   const cadId = (cadRow as any)?.id;
 
-  const { data: cadTecidos = [], isFetched: tecidosFetched } = useQuery({
+  const qTecidos = useQuery({
     queryKey: ["ft-tecidos", cadId],
     enabled: !!cadId,
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("cad_tecidos")
         .select("*, artigos:artigo_id(nome, composicao, etiqueta_lavagem_urls, largura_estimada, categoria_tecido_id), cad_tecido_variantes(*, variantes_tecido:variante_tecido_id(nome_variante, codigo_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))")
         .eq("cad_id", cadId);
+      if (error) throw error;
       return data ?? [];
     },
   });
+  const cadTecidos = qTecidos.data ?? SEM_LINHAS;
 
   // Categoria › Subcategoria de cada tecido (SÓ leitura, p/ a Ficha Técnica impressa). Caminho separado do da tela viva
   // (`useFichaDados`), mas o rótulo sai do MESMO helper (`@/lib/tecido-categoria-label`). `subcategoria_tecido_id` ainda não
@@ -89,7 +115,7 @@ export function useFichaData(modeloId: string): FichaData {
     () => Array.from(new Set((cadTecidos as any[]).map((t) => t.artigo_id as string | null).filter((x): x is string => !!x))).sort(),
     [cadTecidos],
   );
-  const { data: catsTecidoPorArtigo, isFetched: catsTecidoFetched } = useQuery({
+  const qCats = useQuery({
     queryKey: ["ft-tecido-categorias", tenantId, artigoIdsTecidos.join(",")],
     enabled: artigoIdsTecidos.length > 0,
     queryFn: async () => {
@@ -107,11 +133,17 @@ export function useFichaData(modeloId: string): FichaData {
       return montarParesPorArtigo((links.data ?? []) as any[], catNome, subNome, principal);
     },
   });
+  const catsTecidoPorArtigo = qCats.data;
 
-  const { data: modeloGrades = [], isFetched: gradesFetched } = useQuery({
+  const qGrades = useQuery({
     queryKey: ["ft-grades", modeloId],
-    queryFn: async () => (await supabase.from("modelo_grades").select("*").eq("modelo_id", modeloId)).data ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("modelo_grades").select("*").eq("modelo_id", modeloId);
+      if (error) throw error;
+      return data ?? [];
+    },
   });
+  const modeloGrades = qGrades.data ?? SEM_LINHAS;
 
   // OCs vinculadas (Desenvolvimento) p/ a coluna OC(s) da Ficha de Corte — mesma
   // fonte/chave usada na tela de detalhe do CAD, para a impressão pela LISTA
@@ -127,25 +159,73 @@ export function useFichaData(modeloId: string): FichaData {
     },
   });
 
-  const { data: cadAviamentos = [] } = useQuery({
+  const qAviamentos = useQuery({
     queryKey: ["ft-aviamentos", cadId],
     enabled: !!cadId,
     // Embed da variante (cor base + apelido) do aviamento — cad_aviamentos agora é POR variante.
     // `variantes_aviamento` ainda não está no types.ts gerado → cast.
-    queryFn: async () => (await supabase.from("cad_aviamentos" as any).select("*, aviamentos:aviamento_id(codigo_nome, preco), variante:variante_aviamento_id(cor:cor_id(nome), apelido:cor_apelido_id(nome))").eq("cad_id", cadId).order("numero")).data ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("cad_aviamentos" as any).select("*, aviamentos:aviamento_id(codigo_nome, preco), variante:variante_aviamento_id(cor:cor_id(nome), apelido:cor_apelido_id(nome))").eq("cad_id", cadId).order("numero");
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
   });
+  const cadAviamentos = qAviamentos.data ?? SEM_LINHAS;
 
-  const { data: cadEtiquetas = [] } = useQuery({
+  const qEtiquetas = useQuery({
     queryKey: ["ft-etiquetas", cadId],
     enabled: !!cadId,
-    queryFn: async () => ((await supabase.from("cad_etiquetas" as any).select("*, etiquetas:etiqueta_id(nome, tamanho), cor:cor_id(nome)").eq("cad_id", cadId)).data ?? []) as any[],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("cad_etiquetas" as any).select("*, etiquetas:etiqueta_id(nome, tamanho), cor:cor_id(nome)").eq("cad_id", cadId);
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
+  });
+  const cadEtiquetas = qEtiquetas.data ?? SEM_LINHAS;
+
+  // Comprado (revenda/importado): o CAD "BARE" não tem Tecido 1 — o rótulo da grade vem das variantes do produto espelho (cor base +
+  // apelido, na mesma `ordem` de `modelo_grades.variante_numero`), como CQ/Direcionamento. Cada origem lê a SUA tabela. Chave `ft-*` PRÓPRIA
+  // (as de CQ/Direcionamento — `pa-variantes`/`imp-variantes` — têm outro shape).
+  const qCompradoVars = useQuery({
+    queryKey: ["ft-comprado-variantes", modeloId, origem],
+    enabled: ehComprado,
+    retry: 1,
+    queryFn: async () => {
+      const cfg = VARIANTES_COMPRADO_POR_ORIGEM[origem as "revenda" | "importado"];
+      const { data, error } = await (supabase.from(cfg.tabela as any) as any).select(cfg.select).eq("modelo_id", modeloId).maybeSingle();
+      if (error) throw error;
+      return data ?? null; // sem produto espelho (estado válido) = null → "Variante N", como CQ
+    },
+  });
+  // BOM do produto comprado — só é USADO quando a lista do CAD vem vazia (CAD de comprado só ganha `cad_etiquetas` no recebimento da OC e
+  // nunca `cad_aviamentos`). Mesmos embeds das linhas do CAD: o mapeamento da ficha é o mesmo (layout da impressão não muda).
+  const qBomEtiquetas = useQuery({
+    queryKey: ["ft-bom-etiquetas", modeloId],
+    enabled: ehComprado,
+    retry: 1,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("modelo_etiquetas" as any).select("id, etiqueta_id, cor_id, consumo, numero, etiquetas:etiqueta_id(nome, tamanho), cor:cor_id(nome)").eq("modelo_id", modeloId).order("numero");
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
+  });
+  const qBomAviamentos = useQuery({
+    queryKey: ["ft-bom-aviamentos", modeloId],
+    enabled: ehComprado,
+    retry: 1,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("modelo_aviamentos" as any).select("id, numero, aviamento_id, consumo, aviamentos:aviamento_id(codigo_nome, preco), variante:variante_aviamento_id(cor:cor_id(nome), apelido:cor_apelido_id(nome))").eq("modelo_id", modeloId).order("numero");
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
   });
   // "Sem tamanho" por insumo (formato Nenhum ou sem variante com tamanho). Query SEPARADA
   // (o embed aninhado cad_etiquetas→etiquetas→variantes_etiqueta vinha vazio → tudo "Geral").
-  const { data: etqSemTamanhoMap = {} } = useQuery({
+  const qSemTamanho = useQuery({
     queryKey: ["ft-etiquetas-semtamanho"],
     queryFn: async () => {
-      const { data } = await supabase.from("etiquetas" as any).select("id, formato_tamanho, variantes_etiqueta(tamanho)");
+      const { data, error } = await supabase.from("etiquetas" as any).select("id, formato_tamanho, variantes_etiqueta(tamanho)");
+      if (error) throw error;
       const m: Record<string, boolean> = {};
       for (const e of (data ?? []) as any[]) {
         const vs = (e.variantes_etiqueta ?? []) as any[];
@@ -154,12 +234,13 @@ export function useFichaData(modeloId: string): FichaData {
       return m;
     },
   });
+  const etqSemTamanhoMap = qSemTamanho.data ?? {};
 
   // urg R1: tamanho a que cada insumo está vinculado. `undefined` = carregando/falhou: NÃO imprime como "sem vínculo".
-  // Falha na 1ª carga => `isReady` fica false (não imprime com quantidade de insumo duvidosa) e `tamanhoVinculadoErro`
-  // true (o PrintFicha avisa com "Tentar de novo").
-  const { data: tamVinc, isError: tamVincIsErr, refetch: refetchTamVinc } = useTamanhoVinculadoInsumos();
-  const refazerTamanhoVinculado = useCallback(() => void refetchTamVinc(), [refetchTamVinc]);
+  // Falha na 1ª carga => `isReady` fica false (não imprime com quantidade de insumo duvidosa) e `leituraErro` true (o PrintFicha
+  // avisa com "Tentar de novo").
+  const qTamVinc = useTamanhoVinculadoInsumos();
+  const tamVinc = qTamVinc.data;
 
   const { data: tamanhosConfig = [] } = useQuery({
     queryKey: ["ft-tamanhos", tenantId],
@@ -174,11 +255,16 @@ export function useFichaData(modeloId: string): FichaData {
     },
   });
 
-  const { data: observacoes = [] } = useQuery({
+  // Mesma key/select das outras leituras de `modelo-observacoes` (SelosAuxiliares, ModeloObservacoes) — que já lançam o erro.
+  const qObservacoes = useQuery({
     queryKey: ["modelo-observacoes", modeloId],
-    queryFn: async () =>
-      ((await supabase.from("modelo_observacoes" as any).select("id, descricao, observacao, ordem").eq("modelo_id", modeloId).order("ordem").order("created_at")).data ?? []) as any[],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("modelo_observacoes" as any).select("id, descricao, observacao, ordem").eq("modelo_id", modeloId).order("ordem").order("created_at");
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
   });
+  const observacoes = qObservacoes.data ?? SEM_LINHAS;
 
   const tecidos: TecidoRow[] = useMemo(
     () =>
@@ -221,19 +307,34 @@ export function useFichaData(modeloId: string): FichaData {
     [modeloGrades],
   );
 
+  const gradeTotalGeral = useMemo(() => grades.reduce((a, g) => a + (g.grade_total || 0), 0), [grades]);
+
+  // Comprado: lista do CAD vazia => a do BOM (com a conta do recebimento/envio ao CAD, pela grade PLANEJADA); CAD com linhas => só o CAD,
+  // BOM ignorado (NUNCA somar). Interno: sempre o CAD, como sempre foi. Os `useMemo` abaixo mapeiam as duas fontes pelo MESMO caminho.
+  const bomEtiquetas = qBomEtiquetas.data;
+  const bomAviamentos = qBomAviamentos.data;
+  const linhasAviamento = useMemo(
+    () => listaDaFicha(cadAviamentos, linhasAviamentoDoBom(bomAviamentos ?? SEM_LINHAS, gradeTotalGeral), ehComprado) as any[],
+    [cadAviamentos, bomAviamentos, gradeTotalGeral, ehComprado],
+  );
+  const linhasEtiqueta = useMemo(
+    () => listaDaFicha(cadEtiquetas, linhasEtiquetaDoBom(bomEtiquetas ?? SEM_LINHAS, grades, tamVinc), ehComprado) as any[],
+    [cadEtiquetas, bomEtiquetas, grades, tamVinc, ehComprado],
+  );
+
   const aviamentos: AviamentoRow[] = useMemo(
-    () => (cadAviamentos as any[]).map((a) => { const consumo = num(a.consumo); const preco = num(a.aviamentos?.preco); const varLbl = corApelidoLabel(a.variante?.cor?.nome, a.variante?.apelido?.nome); return ({ id: a.id, numero: a.numero, aviamento_id: a.aviamento_id, aviamento_nome: a.aviamentos?.codigo_nome, variante_label: varLbl !== "—" ? varLbl : null, consumo, grade_total: 0, quantidade_enviar: num(a.quantidade_enviar), quantidade_separar: num(a.quantidade_separar), preco, custo_cad: roundTo(consumo * preco, 2) }); }),
-    [cadAviamentos],
+    () => linhasAviamento.map((a) => { const consumo = num(a.consumo); const preco = num(a.aviamentos?.preco); const varLbl = corApelidoLabel(a.variante?.cor?.nome, a.variante?.apelido?.nome); return ({ id: a.id, numero: a.numero, aviamento_id: a.aviamento_id, aviamento_nome: a.aviamentos?.codigo_nome, variante_label: varLbl !== "—" ? varLbl : null, consumo, grade_total: 0, quantidade_enviar: num(a.quantidade_enviar), quantidade_separar: num(a.quantidade_separar), preco, custo_cad: roundTo(consumo * preco, 2) }); }),
+    [linhasAviamento],
   );
 
   const etiquetas: EtiquetaRow[] = useMemo(
-    () => (cadEtiquetas as any[]).map((e) => ({
+    () => linhasEtiqueta.map((e) => ({
       id: e.id, etiqueta_id: e.etiqueta_id, etiqueta_nome: e.etiquetas?.nome ?? "—", cor_id: e.cor_id ?? null, cor_nome: e.cor?.nome ?? null, tamanho: e.etiquetas?.tamanho ?? null, consumo: num(e.consumo), quantidade_planejada: num(e.quantidade_planejada), quantidade_enviar: num(e.quantidade_enviar), enviarPorTamanho: (e.enviar_por_tamanho ?? {}) as Record<string, number>,
       // Sem tamanho vindo do mapa (query separada) — default true se ainda não carregou.
       semTamanho: (etqSemTamanhoMap as Record<string, boolean>)[e.etiqueta_id] ?? true,
       tamanhoVinculado: tamVinc && Object.prototype.hasOwnProperty.call(tamVinc, e.etiqueta_id) ? tamVinc[e.etiqueta_id] : null,
     })),
-    [cadEtiquetas, etqSemTamanhoMap, tamVinc],
+    [linhasEtiqueta, etqSemTamanhoMap, tamVinc],
   );
 
   const tamanhosAll = useMemo(() => {
@@ -251,8 +352,9 @@ export function useFichaData(modeloId: string): FichaData {
       const lbl = varianteLabel({ nome: v.variante_nome, cor: v.variante_cor, apelido: v.variante_apelido });
       if (v.ordem) m[v.ordem] = lbl !== "—" ? `${v.ordem} - ${lbl}` : `${v.ordem}`;
     });
-    return m;
-  }, [tecidos]);
+    // Comprado sem Tecido 1 no CAD: "ordem - cor - apelido" do produto, igual a CQ/Direcionamento (interno segue como sempre).
+    return labelsDaFicha(m, labelsVariantesCompradas((qCompradoVars.data as any)?.variantes), ehComprado);
+  }, [tecidos, qCompradoVars.data, ehComprado]);
 
   // Rótulo das variantes do Tecido 1 por variante_tecido_id (não por ordem) — usado pra
   // resolver "casada com {Tecido 1 · cor}" a partir de complementa_variante_ids (ver
@@ -267,8 +369,6 @@ export function useFichaData(modeloId: string): FichaData {
     });
     return m;
   }, [tecidos]);
-
-  const gradeTotalGeral = useMemo(() => grades.reduce((a, g) => a + (g.grade_total || 0), 0), [grades]);
 
   const ocLinksByKey = useMemo(() => {
     const tmp: Record<string, { prioridade: number; num: string }[]> = {};
@@ -300,6 +400,35 @@ export function useFichaData(modeloId: string): FichaData {
     return lines.join("\n");
   }, [cadTecidos]);
 
+  // P-57 — o que a ficha ainda espera / o que falhou. O BOM do comprado só é necessário quando a lista do CAD vem vazia (CAD de comprado só
+  // ganha `cad_etiquetas` no recebimento): leitura do BOM que falha com a lista do CAD já preenchida não impede imprimir.
+  const aviamentosCadPronto = !cadId || qAviamentos.data !== undefined;
+  const etiquetasCadPronto = !cadId || qEtiquetas.data !== undefined;
+  const precisaBomAviamentos = ehComprado && aviamentosCadPronto && cadAviamentos.length === 0;
+  const precisaBomEtiquetas = ehComprado && etiquetasCadPronto && cadEtiquetas.length === 0;
+  const todas: { q: LeituraFicha; ativa: boolean }[] = [
+    { q: qModelo, ativa: true },
+    { q: qCad, ativa: true },
+    { q: qGrades, ativa: true },
+    { q: qTecidos, ativa: !!cadId },
+    { q: qCats, ativa: artigoIdsTecidos.length > 0 },
+    { q: qAviamentos, ativa: !!cadId },
+    { q: qEtiquetas, ativa: !!cadId },
+    { q: qSemTamanho, ativa: true },
+    { q: qObservacoes, ativa: true },
+    { q: qTamVinc, ativa: true },
+    { q: qCompradoVars, ativa: ehComprado },
+    { q: qBomAviamentos, ativa: precisaBomAviamentos },
+    { q: qBomEtiquetas, ativa: precisaBomEtiquetas },
+  ];
+  const leituras = estadoLeituras(todas);
+  // Em ref: o callback devolvido é ESTÁVEL (o PrintFicha o guarda em ref de qualquer jeito) e relê o estado mais recente das queries.
+  const todasRef = useRef(todas);
+  todasRef.current = todas;
+  const refazerLeitura = useCallback(() => {
+    for (const { q, ativa } of todasRef.current) if (ativa && q.isError && q.data === undefined) void q.refetch();
+  }, []);
+
   return {
     modelo,
     cadRow,
@@ -316,11 +445,11 @@ export function useFichaData(modeloId: string): FichaData {
     observacoes: observacoes as ObsRow[],
     ocLinksByKey,
     tecido1LabelById,
-    // Só está "pronto" quando o modelo, o CAD e a grade carregaram (e, havendo
-    // CAD, os tecidos). Evita imprimir a ficha em branco no 1º clique (cache frio).
-    // urg R1: o vínculo de tamanho dos insumos também tem de ter chegado (senão o insumo vinculado sairia como "Geral").
-    isReady: modeloFetched && cadFetched && gradesFetched && (!cadId || tecidosFetched) && (artigoIdsTecidos.length === 0 || catsTecidoFetched) && tamVinc !== undefined,
-    tamanhoVinculadoErro: tamVincIsErr && tamVinc === undefined,
-    refazerTamanhoVinculado,
+    // Só está "pronto" quando TODA leitura necessária trouxe DADO (modelo, CAD, grade, tecidos/categorias, aviamentos/insumos/observações do
+    // CAD, tamanhos vinculados e, p/ comprado, produto espelho + BOM quando a lista do CAD vem vazia). Evita imprimir a ficha em branco no
+    // 1º clique (cache frio) e, P-57, decidir "vazio" a partir de leitura que falhou (`isFetched` também vale depois de falha).
+    isReady: leituras.pronto,
+    leituraErro: leituras.erro,
+    refazerLeitura,
   };
 }

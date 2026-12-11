@@ -1,0 +1,114 @@
+// Ficha Técnica / Ficha de Corte do produto COMPRADO (revenda/importado) — regras puras (sem React/Supabase) usadas por
+// `useFichaData`. O CAD "BARE" do comprado não tem `cad_tecidos` (a grade caía em "Variante N") e só ganha `cad_etiquetas` no
+// RECEBIMENTO da OC (nunca `cad_aviamentos`); o que o produto tem desde o Planejamento é o BOM (`modelo_etiquetas`,
+// `modelo_aviamentos`) e as variantes do produto espelho (cor base + apelido). Anti-drift das contas:
+//   - rótulo: igual a CQ/Direcionamento (`expedicao.cq.$modeloId.tsx`, `expedicao.direcionamento.$modeloId.tsx`);
+//   - insumo: `round(consumo × peças do insumo, 2)` com os helpers de `insumo-tamanho.ts`, SEM perda (`loss_percent`) — a mesma
+//     conta do `_receber_item_oc_p_acabado_core` (migration 20261221150000) ao materializar `cad_etiquetas`;
+//   - aviamento: `round(consumo × grade total geral, 4)` nas duas colunas — a mesma do ramo "CAD novo" do `_enviar_modelo_para_cad_core`.
+// Antes do recebimento a quantidade vem da grade PLANEJADA (`modelo_grades`); depois do recebimento o CAD tem a lista e ela vale.
+import { varianteLabel } from "@/lib/variante";
+import { roundTo } from "@/lib/num";
+import { gradeMapa, gradeTotal, pecasDoInsumo, type GradeLinha } from "@/lib/insumo-tamanho";
+
+/** Produto espelho por origem comprada: tabela + variantes (só o que a ficha precisa: ordem, cor base, apelido). */
+export const VARIANTES_COMPRADO_POR_ORIGEM: Record<"revenda" | "importado", { tabela: string; select: string }> = {
+  revenda: {
+    tabela: "produtos_acabados",
+    select: "id, variantes:produto_acabado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
+  },
+  importado: {
+    tabela: "produtos_importados",
+    select: "id, variantes:produto_importado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
+  },
+};
+
+export type VarianteCompradaRow = {
+  ordem: number | string | null;
+  cor?: { nome: string | null } | null;
+  apelido?: { nome: string | null } | null;
+};
+
+/** `variante_numero` (= `ordem` da variante do produto) → "ordem - cor - apelido" (só "ordem" quando não há cor nem apelido). */
+export function labelsVariantesCompradas(variantes: VarianteCompradaRow[] | null | undefined): Record<number, string> {
+  const m: Record<number, string> = {};
+  for (const v of variantes ?? []) {
+    if (v.ordem == null) continue;
+    const n = Number(v.ordem);
+    const lbl = varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome });
+    m[n] = lbl !== "—" ? `${n} - ${lbl}` : `${n}`;
+  }
+  return m;
+}
+
+/** Rótulos da grade: os do Tecido 1 do CAD; sem eles E comprado, os do produto. Interno fica como sempre foi (vazio => "Variante N"). */
+export function labelsDaFicha(
+  doTecido1: Record<number, string>,
+  doProduto: Record<number, string>,
+  ehComprado: boolean,
+): Record<number, string> {
+  return Object.keys(doTecido1).length === 0 && ehComprado ? doProduto : doTecido1;
+}
+
+/** Lista de insumos/aviamentos da ficha: a do CAD; SÓ se ela vem vazia E a origem é comprada, a do BOM. NUNCA soma as duas. */
+export function listaDaFicha<T>(doCad: readonly T[], doBom: readonly T[], ehComprado: boolean): readonly T[] {
+  return ehComprado && doCad.length === 0 ? doBom : doCad;
+}
+
+const num = (v: unknown): number => Number(v ?? 0) || 0;
+
+// Mesmo guard do `etiquetas` de useFichaData: chave de PROTÓTIPO ("constructor") não é vínculo.
+const vinculoDe = (mapa: Record<string, string | null> | undefined, etiquetaId: string | null | undefined): string | null =>
+  mapa && etiquetaId != null && Object.prototype.hasOwnProperty.call(mapa, etiquetaId) ? (mapa[etiquetaId] ?? null) : null;
+
+/**
+ * Linhas de `modelo_etiquetas` no formato das de `cad_etiquetas` (o mesmo mapeamento da ficha as consome): planejada = a enviar =
+ * round(consumo × peças do insumo, 2) — peças = grade inteira (sem vínculo) ou só as do tamanho vinculado. `vinculos` ainda não
+ * carregado (undefined) conta como sem vínculo: a ficha só imprime com o mapa pronto (`isReady`). Não muta a entrada.
+ */
+export function linhasEtiquetaDoBom<T extends { etiqueta_id?: string | null; consumo?: unknown }>(
+  bom: readonly T[],
+  grades: GradeLinha[],
+  vinculos: Record<string, string | null> | undefined,
+): (T & { quantidade_planejada: number; quantidade_enviar: number; enviar_por_tamanho: Record<string, number> })[] {
+  const mapa = gradeMapa(grades);
+  const total = gradeTotal(grades);
+  return bom.map((b) => {
+    const q = roundTo(num(b.consumo) * pecasDoInsumo(vinculoDe(vinculos, b.etiqueta_id), mapa, total), 2);
+    return { ...b, quantidade_planejada: q, quantidade_enviar: q, enviar_por_tamanho: {} };
+  });
+}
+
+/** Linhas de `modelo_aviamentos` no formato das de `cad_aviamentos`: "planejada" (`quantidade_enviar`) = "a enviar" (`quantidade_separar`) = round(consumo × total, 4). */
+export function linhasAviamentoDoBom<T extends { consumo?: unknown }>(
+  bom: readonly T[],
+  gradeTotalGeral: number,
+): (T & { quantidade_enviar: number; quantidade_separar: number })[] {
+  return bom.map((b) => {
+    const q = roundTo(num(b.consumo) * gradeTotalGeral, 4);
+    return { ...b, quantidade_enviar: q, quantidade_separar: q };
+  });
+}
+
+/** Leitura (resultado de `useQuery`) que a ficha precisa p/ imprimir. */
+export type LeituraFicha = { data: unknown; isError: boolean; refetch: () => unknown };
+
+/**
+ * P-57 — "pronto" só com DADO (`data !== undefined`: `isFetched` também vale depois de falha, e "vazio" nunca pode ser decidido a partir
+ * de uma leitura que falhou). "erro" = alguma leitura falhou na 1ª carga (sem dado) E nenhuma outra ainda está carregando/tentando de
+ * novo: o aviso com "Tentar de novo" só sai quando TODA leitura sem dado já terminou em erro — o "tentar de novo" refaz todas elas de
+ * uma vez (não deixa uma ainda no meio dos retries para falhar depois, sem ninguém para refazer). Refetch que falha mantendo o último
+ * dado não é erro. Leitura inativa (`ativa: false`, ex.: query desligada) não conta.
+ */
+export function estadoLeituras(leituras: readonly { q: Pick<LeituraFicha, "data" | "isError">; ativa: boolean }[]): { pronto: boolean; erro: boolean } {
+  let pronto = true;
+  let falhou = false;
+  let carregando = false;
+  for (const { q, ativa } of leituras) {
+    if (!ativa || q.data !== undefined) continue;
+    pronto = false;
+    if (q.isError) falhou = true;
+    else carregando = true;
+  }
+  return { pronto, erro: falhou && !carregando };
+}

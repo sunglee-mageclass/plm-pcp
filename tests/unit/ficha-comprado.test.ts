@@ -1,0 +1,212 @@
+// Ficha Técnica / Ficha de Corte do produto COMPRADO (revenda/importado) — regras puras de `src/lib/ficha-comprado.ts`:
+// (1) rótulo da variante igual ao de CQ/Direcionamento ("1 - COR - APELIDO") quando o CAD não traz o Tecido 1;
+// (2) insumos/aviamentos do BOM só quando a lista do CAD vem vazia (NUNCA somados) e só p/ comprado;
+// (3) quantidades do fallback (insumo = round(consumo × peças, 2) com o vínculo de tamanho; aviamento = round(consumo × total, 4));
+// (4) prontidão/erro das leituras (P-57: "vazio" nunca é decidido a partir de query que falhou).
+import { describe, it, expect } from "vitest";
+import {
+  labelsVariantesCompradas,
+  labelsDaFicha,
+  listaDaFicha,
+  linhasEtiquetaDoBom,
+  linhasAviamentoDoBom,
+  estadoLeituras,
+  VARIANTES_COMPRADO_POR_ORIGEM,
+} from "@/lib/ficha-comprado";
+import { linhaInsumoExplosao } from "@/lib/insumo-tamanho";
+
+// 40|M = 16 + 8 = 24; total geral 96 (60 + 36) — a mesma grade de explosao-insumo-tamanho.test.ts.
+const grades = [
+  { grades: { "40|M": 16, "38|P": 20, "36|PP": 24 }, grade_total: 60 },
+  { grades: { "40|M": 8, "38|P": 12, "36|PP": 16 }, grade_total: 36 },
+];
+
+describe("labelsVariantesCompradas (rótulo igual ao de CQ/Direcionamento)", () => {
+  it("'ordem - cor - apelido' (sem deduplicar: OFF WHITE - OFF WHITE)", () => {
+    const m = labelsVariantesCompradas([
+      { ordem: 1, cor: { nome: "OFF WHITE" }, apelido: { nome: "OFF WHITE" } },
+      { ordem: 2, cor: { nome: "PRETO" }, apelido: { nome: "NOIR" } },
+    ]);
+    expect(m).toEqual({ 1: "1 - OFF WHITE - OFF WHITE", 2: "2 - PRETO - NOIR" });
+  });
+
+  it("sem apelido: 'ordem - cor'; sem cor e sem apelido: só a ordem (como varLabel da ficha)", () => {
+    const m = labelsVariantesCompradas([
+      { ordem: 1, cor: { nome: "AZUL" }, apelido: null },
+      { ordem: 2, cor: null, apelido: { nome: "SÓ APELIDO" } },
+      { ordem: 3, cor: null, apelido: null },
+      { ordem: 4, cor: { nome: " " }, apelido: { nome: "" } },
+    ]);
+    expect(m).toEqual({ 1: "1 - AZUL", 2: "2 - SÓ APELIDO", 3: "3", 4: "4" });
+  });
+
+  it("ordem nula é ignorada; ordem como texto vira número; vazio/indefinido = {}", () => {
+    expect(labelsVariantesCompradas([{ ordem: null, cor: { nome: "X" } }])).toEqual({});
+    expect(labelsVariantesCompradas([{ ordem: "3" as unknown as number, cor: { nome: "X" } }])).toEqual({ 3: "3 - X" });
+    expect(labelsVariantesCompradas([])).toEqual({});
+    expect(labelsVariantesCompradas(undefined)).toEqual({});
+    expect(labelsVariantesCompradas(null)).toEqual({});
+  });
+});
+
+describe("labelsDaFicha (Tecido 1 do CAD primeiro; comprado cai no produto; interno INALTERADO)", () => {
+  const t1 = { 1: "1 - COR DO TECIDO" };
+  const prod = { 1: "1 - OFF WHITE - OFF WHITE" };
+
+  it("com rótulos do Tecido 1: sempre eles (comprado ou não)", () => {
+    expect(labelsDaFicha(t1, prod, true)).toBe(t1);
+    expect(labelsDaFicha(t1, prod, false)).toBe(t1);
+  });
+  it("sem Tecido 1 + comprado: os do produto", () => {
+    expect(labelsDaFicha({}, prod, true)).toBe(prod);
+  });
+  it("sem Tecido 1 + interno: continua vazio (a ficha cai em 'Variante N', como hoje)", () => {
+    expect(labelsDaFicha({}, prod, false)).toEqual({});
+  });
+});
+
+describe("listaDaFicha (CAD ganha; BOM só se a lista do CAD é vazia e a origem é comprada; nunca soma)", () => {
+  const cad = [{ id: "cad1" }];
+  const bom = [{ id: "bom1" }, { id: "bom2" }];
+
+  it("CAD não vazio => só o CAD, comprado ou não (BOM ignorado)", () => {
+    expect(listaDaFicha(cad, bom, true)).toEqual(cad);
+    expect(listaDaFicha(cad, bom, false)).toEqual(cad);
+  });
+  it("CAD vazio + comprado => BOM", () => {
+    expect(listaDaFicha([], bom, true)).toEqual(bom);
+  });
+  it("CAD vazio + interno => vazio (o fallback é SÓ p/ comprado)", () => {
+    expect(listaDaFicha([], bom, false)).toEqual([]);
+  });
+  it("CAD vazio + comprado + BOM vazio => vazio", () => {
+    expect(listaDaFicha([], [], true)).toEqual([]);
+  });
+});
+
+describe("linhasEtiquetaDoBom (insumo: round(consumo × peças do insumo, 2) nas duas colunas)", () => {
+  const bom = (over: Record<string, unknown> = {}) => ({ id: "me1", etiqueta_id: "e1", cor_id: null, consumo: 2, ...over });
+
+  it("sem vínculo: consumo × grade total", () => {
+    const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: null });
+    expect(l.quantidade_planejada).toBe(192);
+    expect(l.quantidade_enviar).toBe(192);
+  });
+
+  it("vinculado a 1 tamanho presente na grade: consumo × peças DAQUELE tamanho", () => {
+    const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: "40|M" });
+    expect(l.quantidade_planejada).toBe(48);
+    expect(l.quantidade_enviar).toBe(48);
+  });
+
+  it("vinculado a tamanho fora da grade: 0 (como o helper existente)", () => {
+    const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: "46|XG" });
+    expect(l.quantidade_planejada).toBe(0);
+    expect(l.quantidade_enviar).toBe(0);
+  });
+
+  it("grade vazia: 0 com ou sem vínculo", () => {
+    expect(linhasEtiquetaDoBom([bom()], [], { e1: null })[0].quantidade_enviar).toBe(0);
+    expect(linhasEtiquetaDoBom([bom()], [], { e1: "40|M" })[0].quantidade_enviar).toBe(0);
+  });
+
+  it("mesma conta do helper da Explosão (linhaInsumoExplosao) em todos os casos acima", () => {
+    for (const mapa of [{ e1: null }, { e1: "40|M" }, { e1: "46|XG" }, {}]) {
+      for (const g of [grades, []]) {
+        const via = linhasEtiquetaDoBom([bom()], g, mapa)[0].quantidade_enviar;
+        const ref = linhaInsumoExplosao({ etiqueta_id: "e1", consumo: 2 }, mapa, g).quantidade;
+        expect(via).toBe(ref);
+      }
+    }
+  });
+
+  it("arredonda a 2 casas (sem perda/loss_percent: invariante 15, como _receber_item_oc_p_acabado_core)", () => {
+    const [l] = linhasEtiquetaDoBom([bom({ consumo: 0.3333, loss_percent: 50 })], [{ grades: { "40|M": 10 }, grade_total: 100 }], { e1: null });
+    expect(l.quantidade_enviar).toBe(33.33); // 0,3333 × 100 = 33,33 (loss_percent NÃO entra)
+    const [m] = linhasEtiquetaDoBom([bom({ consumo: 0.125 })], [{ grades: {}, grade_total: 1 }], { e1: null });
+    expect(m.quantidade_enviar).toBe(0.13); // 0,125 -> 2 casas
+  });
+
+  it("mapa de vínculos ainda não carregado (undefined): conta como sem vínculo (a ficha só imprime com o mapa pronto)", () => {
+    expect(linhasEtiquetaDoBom([bom()], grades, undefined)[0].quantidade_enviar).toBe(192);
+  });
+
+  it("chave que só existe no protótipo não vira vínculo", () => {
+    expect(linhasEtiquetaDoBom([bom({ etiqueta_id: "constructor" })], grades, {})[0].quantidade_enviar).toBe(192);
+  });
+
+  it("devolve a linha no MESMO formato de cad_etiquetas (preserva embeds/ids) + enviar_por_tamanho vazio", () => {
+    const linha = bom({ etiquetas: { nome: "KIT", tamanho: null }, cor: { nome: "BRANCO" } });
+    const [l] = linhasEtiquetaDoBom([linha], grades, { e1: null });
+    expect(l).toMatchObject({ id: "me1", etiqueta_id: "e1", consumo: 2, etiquetas: { nome: "KIT" }, cor: { nome: "BRANCO" }, enviar_por_tamanho: {} });
+  });
+
+  it("não muta a linha de entrada", () => {
+    const linha = bom();
+    linhasEtiquetaDoBom([linha], grades, { e1: null });
+    expect(linha).toEqual({ id: "me1", etiqueta_id: "e1", cor_id: null, consumo: 2 });
+  });
+});
+
+describe("linhasAviamentoDoBom (aviamento: round(consumo × grade total geral, 4) nas duas colunas)", () => {
+  const bom = (over: Record<string, unknown> = {}) => ({ id: "ma1", numero: 1, aviamento_id: "av1", consumo: 0.1, ...over });
+
+  it("consumo × total geral nas duas colunas (planejada = a enviar = separar)", () => {
+    const [l] = linhasAviamentoDoBom([bom()], 102);
+    expect(l.quantidade_enviar).toBe(10.2);
+    expect(l.quantidade_separar).toBe(10.2);
+  });
+
+  it("4 casas (não 2): 0,0123 × 10 = 0,123", () => {
+    expect(linhasAviamentoDoBom([bom({ consumo: 0.0123 })], 10)[0].quantidade_enviar).toBe(0.123);
+    expect(linhasAviamentoDoBom([bom({ consumo: 0.33333 })], 3)[0].quantidade_enviar).toBe(1);
+    expect(linhasAviamentoDoBom([bom({ consumo: 0.12345 })], 2)[0].quantidade_enviar).toBe(0.2469);
+  });
+
+  it("grade vazia (total 0) = 0; consumo nulo/textual vira número", () => {
+    expect(linhasAviamentoDoBom([bom()], 0)[0].quantidade_enviar).toBe(0);
+    expect(linhasAviamentoDoBom([bom({ consumo: null })], 50)[0].quantidade_enviar).toBe(0);
+    expect(linhasAviamentoDoBom([bom({ consumo: "0.5" })], 50)[0].quantidade_enviar).toBe(25);
+  });
+
+  it("preserva id/numero/embeds da linha do BOM; não muta a entrada", () => {
+    const linha = bom({ aviamentos: { codigo_nome: "LASTEX", preco: 2 }, variante: { cor: { nome: "BRANCO" }, apelido: { nome: "NEVE" } } });
+    const antes = JSON.stringify(linha);
+    const [l] = linhasAviamentoDoBom([linha], 100);
+    expect(l).toMatchObject({ id: "ma1", numero: 1, aviamento_id: "av1", aviamentos: { codigo_nome: "LASTEX" }, variante: { cor: { nome: "BRANCO" } } });
+    expect(JSON.stringify(linha)).toBe(antes);
+  });
+});
+
+describe("estadoLeituras (P-57: pronto só com DADO; erro só na 1ª carga sem dado)", () => {
+  const q = (over: Partial<{ data: unknown; isError: boolean }> = {}) => ({ data: undefined as unknown, isError: false, refetch: () => {}, ...over });
+
+  it("todas com dado => pronto, sem erro", () => {
+    expect(estadoLeituras([{ q: q({ data: [] }), ativa: true }, { q: q({ data: null }), ativa: true }])).toEqual({ pronto: true, erro: false });
+  });
+  it("uma ainda carregando => não pronto, sem erro", () => {
+    expect(estadoLeituras([{ q: q({ data: [] }), ativa: true }, { q: q(), ativa: true }])).toEqual({ pronto: false, erro: false });
+  });
+  it("falhou na 1ª carga (isError e sem dado) => não pronto + erro (NUNCA 'vazio')", () => {
+    expect(estadoLeituras([{ q: q({ isError: true }), ativa: true }])).toEqual({ pronto: false, erro: true });
+  });
+  it("uma falhou e outra ainda carrega/tenta de novo => ainda SEM erro (o aviso só sai quando todas terminaram; assim o 'tentar de novo' refaz todas)", () => {
+    expect(estadoLeituras([{ q: q({ isError: true }), ativa: true }, { q: q(), ativa: true }])).toEqual({ pronto: false, erro: false });
+    expect(estadoLeituras([{ q: q({ isError: true }), ativa: true }, { q: q({ data: [] }), ativa: true }, { q: q({ isError: true }), ativa: true }])).toEqual({ pronto: false, erro: true });
+  });
+  it("refetch que falha mantendo o último dado => pronto, sem erro", () => {
+    expect(estadoLeituras([{ q: q({ isError: true, data: [1] }), ativa: true }])).toEqual({ pronto: true, erro: false });
+  });
+  it("query inativa (enabled=false) não conta, nem como pendente nem como erro", () => {
+    expect(estadoLeituras([{ q: q(), ativa: false }, { q: q({ isError: true }), ativa: false }])).toEqual({ pronto: true, erro: false });
+  });
+});
+
+describe("tabela do produto espelho por origem (CQ/Direcionamento)", () => {
+  it("revenda -> produtos_acabados/produto_acabado_variantes; importado -> produtos_importados/produto_importado_variantes", () => {
+    expect(VARIANTES_COMPRADO_POR_ORIGEM.revenda.tabela).toBe("produtos_acabados");
+    expect(VARIANTES_COMPRADO_POR_ORIGEM.revenda.select).toContain("produto_acabado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))");
+    expect(VARIANTES_COMPRADO_POR_ORIGEM.importado.tabela).toBe("produtos_importados");
+    expect(VARIANTES_COMPRADO_POR_ORIGEM.importado.select).toContain("produto_importado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))");
+  });
+});
