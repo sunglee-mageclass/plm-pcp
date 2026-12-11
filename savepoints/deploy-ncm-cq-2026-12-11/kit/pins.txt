@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código revisado + md5 dos 9 SQL (4 migrations, 5 inversos) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 58º) + md5 das funções (FN = as 3 que a entrega toca; NOAR = as que já estão no ar e o Passo 0 prova), tudo lido do TEXTO das migrations.
-SITE_REF 8f9e506c
+SITE_REF 40262103
 FILE supabase/migrations/20261229100000_ncm_oito_digitos.sql 06f52dc55b07c1a8f64badc1377e42db
 FILE supabase/migrations/20261229110000_ncm_oito_digitos_limpeza.sql 92ef3acb1919022b84746dd61e0df5af
 FILE supabase/migrations/20261229120000_ncm_exemplo_api.sql 3d183d7ca4ae35e47692c25d24ec87c0
@@ -75,11 +75,13 @@ EXPECT tests/integration/sheet-reorg-campos.test.ts
 EXPECT tests/unit/_fix_hidratacao/ncm-sheet-travado.test.ts
 EXPECT tests/unit/_fix_hidratacao/planejamento-info-hidratacao.test.ts
 EXPECT tests/unit/aviamento-grade-aba.test.ts
+EXPECT tests/unit/aviamento-grade-colar-excluir-aba.test.ts
 EXPECT tests/unit/aviamento-grade-colar-tsv.test.ts
 EXPECT tests/unit/aviamento-grade-criar-multicor-aba.test.ts
 EXPECT tests/unit/aviamento-grade-linha-nova.test.ts
 EXPECT tests/unit/aviamento-grade-salvar.test.ts
 EXPECT tests/unit/aviamento-grade-teclado-ordem-guarda.test.ts
+EXPECT tests/unit/colar-ncm-helper.ts
 EXPECT tests/unit/expedicao-rename.test.ts
 EXPECT tests/unit/exportar-modo.test.ts
 EXPECT tests/unit/exportar-previa-editar.test.ts
@@ -88,12 +90,15 @@ EXPECT tests/unit/import-fora.test.ts
 EXPECT tests/unit/import-ncm.test.ts
 EXPECT tests/unit/import-produto.test.ts
 EXPECT tests/unit/integracao-rascunho.test.ts
+EXPECT tests/unit/ncm-colar-cadastro.test.ts
 EXPECT tests/unit/ncm.test.ts
 EXPECT tests/unit/planejamento-detail-helpers.test.ts
 EXPECT tests/unit/planejamento-info-gerais.test.ts
+EXPECT tests/unit/produto-grade-colar-aba.test.ts
 EXPECT tests/unit/produto-grade-colar-tsv.test.ts
 EXPECT tests/unit/produto-grade-edicao-aba.test.ts
 EXPECT tests/unit/produto-grade-salvar.test.ts
+EXPECT tests/unit/tecido-grade-colar-aba.test.ts
 EXPECT tests/unit/tecido-grade-colar-tsv.test.ts
 EXPECT tests/unit/tecido-grade-linha-nova.test.ts
 EXPECT tests/unit/tecido-grade-salvar.test.ts
