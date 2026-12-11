@@ -1244,6 +1244,11 @@ export function usePlanejamentoSave({
       // voo durante o save não pode ser confundida com o que já foi persistido).
       setMoLinhasBase(enviadoRef.current?.moLinhas ?? moLinhasRef.current);
       qc.invalidateQueries({ queryKey: ["modelo"] });
+      // Ficha Técnica (PrintFicha montado depois do 1º clique, antes ou depois da Explosão): o cabeçalho (nome, REF, coleção, linha, categoria, fotos,
+      // equipe) e a grade são do que está SALVO — o Salvar que não toca o BOM também os muda (as demais leituras `ft-*` se invalidam abaixo, quando o
+      // BOM/CAD grava). Barato: sem a ficha montada não há observador e isto só marca a leitura como velha.
+      qc.invalidateQueries({ queryKey: ["ft-modelo", modeloId] });
+      qc.invalidateQueries({ queryKey: ["ft-grades", modeloId] });
       qc.invalidateQueries({ queryKey: ["modelo-tecidos"] });
       qc.invalidateQueries({ queryKey: ["otb-orcamento"] });
       qc.invalidateQueries({ queryKey: ["mo-resumo", modeloId] });

@@ -1,7 +1,6 @@
 // F3.3 — menu ⋯ do rodapé do Sheet do Planejamento (mockup gen_main.py:108-116; ui-padroes §L "ações de ciclo na tela
-// + ⋯ no card"): Duplicar · Importar dados · Ficha Técnica ("após Enviar") · Histórico (F5-3) · ── · Cancelar Ordem de Criação. Mesmo
-// Popover do precedente ProdutoCard.tsx:505-560. Item sem handler: Importar/Cancelar somem; Ficha Técnica fica
-// desabilitada com a dica.
+// + ⋯ no card"): Duplicar · Importar dados · Ficha Técnica (card salvo, antes ou depois da Explosão) · Histórico (F5-3) · ── · Cancelar
+// Ordem de Criação. Mesmo Popover do precedente ProdutoCard.tsx:505-560. Item sem handler: Importar/Ficha Técnica/Cancelar somem.
 import { Copy, Download, History, MoreHorizontal, Printer, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -23,7 +22,7 @@ export function MenuMaisAcoes({ className, onDuplicar, duplicando, duplicandoTit
   duplicandoTitle?: string;
   /** Ausente = ficha não editável (o item some — Dev :2732-2736 só com o card editável). */
   onImportar?: () => void;
-  /** Ausente = ainda não enviado à Explosão (item desabilitado — "após Enviar"). */
+  /** Ausente = card novo, sem id (o item some). Com id vale antes E depois da Explosão (o aviso de "alteração não salva" é do handler). */
   onFichaTecnica?: () => void;
   /** F5-3 — "Histórico" (timeline de tudo que mudou no produto, só leitura). Ausente = o item some (card novo, sem id). */
   onHistorico?: () => void;
@@ -60,18 +59,13 @@ export function MenuMaisAcoes({ className, onDuplicar, duplicando, duplicandoTit
             </button>
           </PopoverClose>
         )}
-        <PopoverClose asChild>
-          <button
-            type="button"
-            className={ITEM}
-            onClick={onFichaTecnica}
-            disabled={!onFichaTecnica}
-            title={onFichaTecnica ? undefined : "Disponível após Enviar à Explosão"}
-          >
-            <Printer className="h-4 w-4 shrink-0" /> Ficha Técnica
-            {!onFichaTecnica && <span className="ml-auto text-xs text-muted-foreground">após Enviar</span>}
-          </button>
-        </PopoverClose>
+        {onFichaTecnica && (
+          <PopoverClose asChild>
+            <button type="button" className={ITEM} onClick={onFichaTecnica}>
+              <Printer className="h-4 w-4 shrink-0" /> Ficha Técnica
+            </button>
+          </PopoverClose>
+        )}
         {onHistorico && (
           <PopoverClose asChild>
             <button type="button" className={ITEM} onClick={onHistorico}>

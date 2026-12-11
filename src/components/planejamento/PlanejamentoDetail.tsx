@@ -120,6 +120,7 @@ import { useMoverEtapa } from "@/components/planejamento/planejamento-detail/fic
 import { EtapaHeader } from "@/components/planejamento/planejamento-detail/ficha/EtapaHeader";
 import { etapaDoModelo } from "@/lib/kanban-auto-ui";
 import { PrintFicha } from "@/components/producao/PrintFicha";
+import { useFichaTecnicaDoSheet } from "@/components/planejamento/planejamento-detail/useFichaTecnicaDoSheet";
 import { gateEnvioExplosao, pendenciasEnvioExplosao } from "@/components/planejamento/planejamento-detail/ficha/envio-explosao";
 import { PedidoSecaoContext, pedidoInicial, proximoPedido, type PedidoSecao } from "@/components/planejamento/planejamento-detail/secoes-abertas";
 import { MenuMaisAcoes } from "@/components/planejamento/planejamento-detail/MenuMaisAcoes";
@@ -378,10 +379,9 @@ function PlanejamentoDetailConteudo({
     });
   const [confirmDel, setConfirmDel] = useState(false);
   // F3.3 — o "Ver no Desenvolvimento" SAIU (abria um 2º editor do mesmo BOM por cima do card; o Sheet já tem as seções do
-  // Dev). Estado dos links "Para enviar, falta…", da impressão da Ficha Técnica e da confirmação do envio.
+  // Dev). Estado dos links "Para enviar, falta…" e da confirmação do envio (a Ficha Técnica do ⋯ tem o hook próprio, abaixo do `dirty`).
   const [pedidoSecao, setPedidoSecao] = useState<PedidoSecao>(() => pedidoInicial(secaoInicial));
   const abrirSecao = (chave: string) => setPedidoSecao((p) => proximoPedido(p, chave));
-  const [printTecnicaToken, setPrintTecnicaToken] = useState(0);
   // F5-3 — Histórico do produto (Sheet só leitura aberto pelo ⋯). Montado só aberto → nasce limpo a cada abertura.
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const [confirmEnviarExplosao, setConfirmEnviarExplosao] = useState(false);
@@ -925,6 +925,9 @@ function PlanejamentoDetailConteudo({
   const dirty = draftDirty || !moLinhasEqual(moLinhas, moLinhasBase) || gradeRevendaDirty || ficha.dirty || !nadaAGravar(skusAGravar.aGravar) || insumosNovosDirty || revendaDirty || pt.dirty;
   const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose, blockNav: !hostGuardaNavegacao, navPermitida });
   requestCloseRef.current = requestClose;
+  // Ficha Técnica (menu ⋯): vale p/ todo card SALVO; ANTES da Explosão lê o que está SALVO, então com alteração não salva (o MESMO `dirty` do selo
+  // e do guard) o clique avisa e não imprime; o `PrintFicha` só monta no 1º clique (card não enviado). Depois da Explosão nada muda (lê o CAD).
+  const fichaTecnica = useFichaTecnicaDoSheet({ isEdit, modeloId, enviadoCad, dirty });
   const setSim = (patch: Partial<CustoSimInput>) =>
     setDraftTracked((d) => ({ ...d, custo_simulado: { ...d.custo_simulado, ...patch } }));
 
@@ -2606,7 +2609,7 @@ function PlanejamentoDetailConteudo({
               duplicandoTitle={(ficha.habilitada && !ficha.carregado) || (isEdit && !modeloData) ? "Carregando a ficha…" : undefined}
               // F3.4 — só interno: o diálogo do Dev copia a grade por variante do Tecido 1, que o comprado não tem.
               onImportar={ficha.podeEditar && !isComprado ? () => importar.setAberto(true) : undefined}
-              onFichaTecnica={enviadoCad ? () => setPrintTecnicaToken((t) => t + 1) : undefined}
+              onFichaTecnica={fichaTecnica.aoClicar}
               // F5-3 — sem gate de permissão novo: a RPC `historico_modelo` é DEFINER sem portão de página (decisão do dono: todos veem tudo).
               onHistorico={() => setHistoricoAberto(true)}
               // Fix T9 I3 (ruling do controlador) — com `enviado_cad=true` o card já foi p/ a Explosão (CQ/
@@ -2843,9 +2846,11 @@ function PlanejamentoDetailConteudo({
           </AlertDialogContent>
         </AlertDialog>
         <UnsavedChangesGuard confirm={confirm} message="Há alterações não salvas neste card." />
-        {/* F3.3 — Ficha Técnica (menu ⋯, "após Enviar"): a MESMA do Dev (PrintFicha — PrintArea em portal), montada oculta
-            e disparada pelo token (Dev :3261-3265). */}
-        {isEdit && modeloId && enviadoCad && <PrintFicha modeloId={modeloId} kind="tecnica" token={printTecnicaToken} />}
+        {/* F3.3 — Ficha Técnica (menu ⋯): a MESMA do Dev (PrintFicha — PrintArea em portal), montada oculta e disparada pelo token (Dev
+            :3261-3265). Card enviado: sempre montada (como sempre foi). Card ainda não enviado: só no 1º clique (abrir o Sheet não dispara as
+            leituras da ficha) — montada com token ≥ 1 ela imprime UMA vez quando os dados chegam, e depois não desmonta (o CAD que nasce com
+            o Sheet aberto troca os dados, não o token). */}
+        {modeloId && fichaTecnica.montar && <PrintFicha modeloId={modeloId} kind="tecnica" token={fichaTecnica.token} />}
         {/* F5-3 — Histórico do produto (menu ⋯): timeline única só leitura (auditoria da ficha + etapas do kanban). */}
         {historicoAberto && modeloId && <HistoricoProdutoSheet modeloId={modeloId} open onOpenChange={setHistoricoAberto} />}
         {/* Ring de presença por campo AUTO-instrumentado (cobre todos os campos do sheet). */}
