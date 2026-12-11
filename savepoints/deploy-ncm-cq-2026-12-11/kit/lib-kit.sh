@@ -528,21 +528,22 @@ $(valor_do_env "$1" "$n")"
 }
 # percent-decode ("%40" -> "@")
 decodifica_percent() { printf '%s' "$1" | perl -pe 's/%([0-9A-Fa-f]{2})/chr(hex($1))/ge'; }
-# Variantes sob as quais um segredo pode aparecer num bundle (uma por linha; só as com 12+ caracteres, para não dar falso positivo): o valor; o valor percent-decodificado; só a SENHA de uma URL
-# postgres(ql):// (o miolo entre o 1º ':' do usuário e o ÚLTIMO '@', e ela decodificada); o PAYLOAD (segmento do meio) de um JWT (valor que começa com eyJ e tem 2 pontos);
-# e cada uma delas com '/' escapado como '\/' (JSON). $1 = valor.
+# Variantes sob as quais um segredo pode aparecer num bundle (uma por linha). O VALOR CRU (não vazio) entra SEMPRE, de qualquer tamanho (piso de 12 NÃO vale para ele: segredo curto não pode
+# ficar sem busca). O piso de 12 caracteres vale só para as variantes DERIVADAS (para não dar falso positivo): o valor percent-decodificado; só a SENHA de uma URL postgres(ql):// (o miolo entre o
+# 1º ':' do usuário e o ÚLTIMO '@', e o trecho depois do ÚLTIMO ':' antes do '@'; e elas decodificadas); o PAYLOAD (segmento do meio) de um JWT (valor que começa com eyJ e tem 2 pontos);
+# e cada derivada (e o cru) com '/' escapado como '\/' (JSON). $1 = valor.
 variantes_do_segredo() {
-  local v="$1" base="" dec rest userinfo pw mid
-  base="$v"
-  dec="$(decodifica_percent "$v")"; [ "$dec" = "$v" ] || base="$base
+  local v="$1" derivadas="" dec rest userinfo pw mid
+  [ -n "$v" ] || return 0
+  dec="$(decodifica_percent "$v")"; [ "$dec" = "$v" ] || derivadas="$derivadas
 $dec"
   case "$v" in
     postgres://*|postgresql://*)
       rest="${v#*://}"
       case "$rest" in *@*)
         userinfo="${rest%@*}"
-        # senha = tudo depois do 1º ':' do usuário (pode conter ':'); e também só o trecho depois do ÚLTIMO ':' antes do '@' (variante pedida pelo revisor)
-        case "$userinfo" in *:*) pw="${userinfo#*:}"; base="$base
+        # senha = tudo depois do 1º ':' do usuário (pode conter ':'); e também só o trecho depois do ÚLTIMO ':' antes do '@'
+        case "$userinfo" in *:*) pw="${userinfo#*:}"; derivadas="$derivadas
 $pw
 $(decodifica_percent "$pw")
 ${userinfo##*:}
@@ -550,30 +551,44 @@ $(decodifica_percent "${userinfo##*:}")" ;; esac ;;
       esac ;;
   esac
   if printf '%s' "$v" | LC_ALL=C grep -Eq '^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$'; then
-    mid="${v#*.}"; mid="${mid%%.*}"; base="$base
+    mid="${v#*.}"; mid="${mid%%.*}"; derivadas="$derivadas
 $mid"
   fi
-  printf '%s\n' "$base" | while IFS= read -r x; do
-    [ "${#x}" -ge 12 ] || continue
-    printf '%s\n' "$x"
-    printf '%s\n' "$x" | sed 's#/#\\/#g'
-  done | LC_ALL=C sort -u
+  {
+    printf '%s\n' "$v"   # CRU: sempre
+    printf '%s\n' "$v" | sed 's#/#\\/#g'   # CRU com '/' escapado (só se for diferente do cru e tiver 12+)
+    printf '%s\n' "$derivadas"
+  } | while IFS= read -r x; do
+      [ -n "$x" ] || continue
+      if [ "$x" = "$v" ]; then printf '%s\n' "$x"; continue; fi   # o cru, de qualquer tamanho
+      [ "${#x}" -ge 12 ] || continue                                  # derivadas: piso de 12
+      printf '%s\n' "$x"
+      printf '%s\n' "$x" | sed 's#/#\\/#g'
+    done | awk '!visto[$0]++'
 }
 # Nenhum arquivo de dist/ ($2) pode conter o valor de uma variável secreta do .env ($1) NEM nenhuma das suas variantes (percent-decodificada, só a senha da URL do banco, payload de JWT,
 # '/' escapado como '\/'): chave de serviço, URL do banco com senha... A busca é recursiva SEM excluir nada (os .map entram). Só os NOMES são mostrados. Também PARA se sobrar algum .dev.vars em dist/.
+# FALHA FECHADA: (1) segredo com valor cru < 8 caracteres = PARE ("confira à mão": não se tenta adivinhar); (2) o portão conta as variantes testadas por nome e PARA se algum nome secreto ficou com 0.
 confere_dist_sem_segredos() {
-  local env="$1" dist="$2" n v x achou="" n_ok=0
+  local env="$1" dist="$2" n v x achou="" curtos="" zerados="" n_ok=0 total=0 testadas
   [ -z "$(find "$dist" -name '.dev.vars' 2>/dev/null)" ] || die "sobrou um .dev.vars dentro de $dist (cópia do .env, com segredos): NÃO publique"
   for n in $(nomes_secretos_do_env "$env"); do
     n_ok=$((n_ok + 1))
     v="$(valor_do_env "$env" "$n")"
+    if [ "${#v}" -lt 8 ]; then curtos="$curtos $n"; continue; fi
+    testadas=0
     while IFS= read -r x; do
       [ -n "$x" ] || continue
+      testadas=$((testadas + 1))
       if grep -rqF -e "$x" "$dist" 2>/dev/null; then achou="$achou $n"; break; fi
     done < <(variantes_do_segredo "$v")
+    total=$((total + testadas))
+    [ "$testadas" -gt 0 ] || zerados="$zerados $n"
   done
   [ -z "$achou" ] || die "o valor (ou uma variante: decodificado, só a senha da URL do banco, payload de JWT, '/' escapado) de variável(is) secreta(s) do .env aparece dentro de dist/ (nomes:$achou; valores nunca são mostrados): NÃO publique; avise o controlador"
-  echo "dist/ sem nenhum .dev.vars e sem o valor (nem as variantes decodificada, senha da URL, payload de JWT, '/' escapado; .map incluídos) das $n_ok variável(is) secreta(s) do .env (só nomes são mostrados)."
+  [ -z "$curtos" ] || die "segredo curto demais para conferir com segurança (menos de 8 caracteres; nomes:$curtos): confira à mão que ele não está em dist/ — o portão não adivinha; NÃO publique até conferir"
+  [ -z "$zerados" ] || die "nenhuma variante foi testada para a(s) variável(is) secreta(s) (nomes:$zerados): a conferência não rodou de verdade — NÃO publique; avise o controlador"
+  echo "dist/ sem nenhum .dev.vars e sem o valor (nem as variantes decodificada, senha da URL, payload de JWT, '/' escapado; .map incluídos) das $n_ok variável(is) secreta(s) do .env ($total variantes testadas; só nomes são mostrados)."
 }
 
 # Compara (só avisa) o que está instalado em node_modules com o package-lock.json. Se node_modules for um LINK para outro worktree, avisa também.
