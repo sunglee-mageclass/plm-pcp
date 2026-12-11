@@ -8,7 +8,11 @@
 // e o papel sairia com vários documentos juntos. Para blindar: antes de imprimir, esconde
 // todas as `.print-area` MENOS a última montada (a do clique atual é sempre a mais recente),
 // e restaura depois. Chamadas antigas (uma só print-area) seguem inalteradas.
-export async function printWithImages(minSettle = 400, maxWait = 4000): Promise<void> {
+//
+// `cancelado` (opcional): consultado a cada volta da espera e logo antes do `window.print()`; devolvendo true a impressão é
+// ABANDONADA (e as `.print-area` escondidas são restauradas). Quem imprime a partir de um componente que pode desmontar na janela
+// de espera (PrintFicha: fechar o Sheet) usa isto — senão sairia uma folha em branco (o documento já saiu do DOM).
+export async function printWithImages(minSettle = 400, maxWait = 4000, cancelado?: () => boolean): Promise<void> {
   const areas = Array.from(document.querySelectorAll<HTMLElement>(".print-area"));
   const alvo = areas[areas.length - 1] ?? null;   // a mais recente = a do print atual
   const escondidas: HTMLElement[] = [];
@@ -22,14 +26,16 @@ export async function printWithImages(minSettle = 400, maxWait = 4000): Promise<
     const imgs = Array.from(area.querySelectorAll("img")) as HTMLImageElement[];
     return imgs.every((img) => img.complete && img.naturalWidth > 0);
   };
-  // Piso (p/ as fotos assíncronas montarem) + todas as imagens completas; teto.
-  while (true) {
-    const el = Date.now() - start;
-    if (el >= maxWait) break;
-    if (el >= minSettle && imgsLoaded()) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
   try {
+    // Piso (p/ as fotos assíncronas montarem) + todas as imagens completas; teto.
+    while (true) {
+      if (cancelado?.()) return;
+      const el = Date.now() - start;
+      if (el >= maxWait) break;
+      if (el >= minSettle && imgsLoaded()) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (cancelado?.()) return;
     window.print();
   } finally {
     for (const a of escondidas) a.removeAttribute("data-print-skip");
