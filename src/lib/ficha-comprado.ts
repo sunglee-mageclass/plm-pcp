@@ -91,7 +91,7 @@ export function linhasAviamentoDoBom<T extends { consumo?: unknown }>(
 }
 
 /** Leitura (resultado de `useQuery`) que a ficha precisa p/ imprimir. */
-export type LeituraFicha = { data: unknown; isError: boolean; refetch: () => unknown };
+export type LeituraFicha = { data: unknown; isError: boolean; isFetching: boolean; refetch: () => unknown };
 
 /**
  * P-57 — "pronto" só com DADO (`data !== undefined`: `isFetched` também vale depois de falha, e "vazio" nunca pode ser decidido a partir

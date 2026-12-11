@@ -1551,7 +1551,7 @@ export function TerceirizadosDetail({
         <Breadcrumb items={[{ label: "PCP", to: "/pcp/servicos" }, { label: modelo?.ref ?? "…" }]} />
         <div className="flex items-center gap-2">
           <UnsavedIndicator show={dirty} className="shrink-0" />
-          <BotaoFichaTecnica onImprimir={() => { setPrintTarget("ficha"); printWithImages(); }} disabled={!cad?.id} />
+          <BotaoFichaTecnica onImprimir={() => { setPrintTarget("ficha"); printWithImages(); }} modeloId={modeloId} disabled={!cad?.id} />
           <Button variant="outline" className="hidden md:inline-flex" onClick={() => { setPrintTarget("os"); printWithImages(); }} disabled={osItens.length === 0}>
             <Printer className="h-4 w-4 mr-2" /> Imprimir OS
           </Button>

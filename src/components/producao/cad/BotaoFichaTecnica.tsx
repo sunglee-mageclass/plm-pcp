@@ -1,23 +1,35 @@
+import { useEffect, useRef } from "react";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useTamanhoVinculadoInsumos } from "@/hooks/useTamanhoVinculadoInsumos";
+import { useFichaData } from "@/components/producao/cad/useFichaData";
 
 /**
  * Botão "Ficha Técnica" do PCP › Serviços (imprime a `FichaTecnica` montada na própria tela, sem passar pelo `PrintFicha`).
- * urg R1: a ficha só imprime com os tamanhos vinculados dos insumos já lidos — senão o insumo vinculado sairia com a
- * quantidade da grade inteira. Enquanto carrega o botão fica desabilitado; se a leitura falhar aparece o erro com
- * "Tentar de novo" (nunca imprime sozinho ao recuperar: só no clique).
+ * Espera a MESMA prontidão do `PrintFicha` (Sheet/lista) — `useFichaData(modeloId)`, que compartilha o cache da ficha já montada: só
+ * habilita com TODA leitura da ficha pronta (modelo → origem, CAD, grade, aviamentos/insumos/observações, tamanhos vinculados e, p/ comprado,
+ * produto espelho + BOM). Antes só esperava os tamanhos vinculados e imprimia calado, com "Variante N" e sem Insumos, se a origem/o BOM ainda
+ * não tinha chegado ou tinha falhado. Enquanto carrega o botão fica desabilitado; se a leitura falhar aparece o erro com "Tentar de novo"
+ * (nunca imprime sozinho ao recuperar: só no clique). Com `disabled` do chamador (a tela está sem CAD, carregando ou com erro do CAD e já
+ * mostra o aviso DELA) o aviso do botão não aparece: um 2º "Tentar de novo" no topo só duplicaria — e quando a tela se recupera
+ * (`disabled` volta a false) com a leitura da ficha ainda em erro, o botão a relê sozinho (só RELÊ: nunca imprime sozinho).
  */
-export function BotaoFichaTecnica({ onImprimir, disabled }: { onImprimir: () => void; disabled?: boolean }) {
-  const { data, isError, isFetching, refetch } = useTamanhoVinculadoInsumos();
-  const erro = isError && data === undefined;
+export function BotaoFichaTecnica({ onImprimir, modeloId, disabled }: { onImprimir: () => void; modeloId: string; disabled?: boolean }) {
+  const { isReady, leituraErro, tentandoDeNovo, refazerLeitura } = useFichaData(modeloId);
+  // A tela e a ficha leem o MESMO dado (ex.: `cad`) por queries diferentes: se as duas falharam, o "Tentar de novo" da tela só refaz a
+  // dela. Ao ela se recuperar, o botão relê a ficha uma vez (sem isso o aviso do botão surgiria logo depois da recuperação).
+  const bloqueadoComErro = useRef(false);
+  useEffect(() => {
+    if (!leituraErro) { bloqueadoComErro.current = false; return; }
+    if (disabled) { bloqueadoComErro.current = true; return; }
+    if (bloqueadoComErro.current) { bloqueadoComErro.current = false; refazerLeitura(); }
+  }, [disabled, leituraErro, refazerLeitura]);
   return (
     <>
-      {erro && (
+      {leituraErro && !disabled && (
         <span role="alert" className="hidden md:inline-flex items-center gap-2 text-xs text-destructive">
           Não foi possível carregar os dados.
-          <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}>
-            {isFetching ? "Tentando…" : "Tentar de novo"}
+          <Button type="button" variant="outline" size="sm" disabled={tentandoDeNovo} onClick={refazerLeitura}>
+            {tentandoDeNovo ? "Tentando…" : "Tentar de novo"}
           </Button>
         </span>
       )}
@@ -25,8 +37,8 @@ export function BotaoFichaTecnica({ onImprimir, disabled }: { onImprimir: () => 
         variant="outline"
         className="hidden md:inline-flex"
         onClick={onImprimir}
-        disabled={disabled || data === undefined}
-        title={data === undefined && !erro ? "Carregando os dados da ficha…" : undefined}
+        disabled={disabled || !isReady}
+        title={!isReady && !leituraErro ? "Carregando os dados da ficha…" : undefined}
       >
         <FileText className="h-4 w-4 mr-2" /> Ficha Técnica
       </Button>

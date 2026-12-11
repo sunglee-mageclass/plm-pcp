@@ -54,6 +54,8 @@ export type FichaData = {
   leituraErro: boolean;
   /** Refaz SÓ as leituras que falharam (as que já têm dado não são relidas). */
   refazerLeitura: () => void;
+  /** Alguma leitura que falhou está sendo refeita agora ("Tentando…" no aviso; o aviso não some até chegar o dado). */
+  tentandoDeNovo: boolean;
 };
 
 /** Carrega os dados SALVOS do CAD de um modelo nos formatos da ficha (read-only). */
@@ -428,6 +430,7 @@ export function useFichaData(modeloId: string): FichaData {
   const refazerLeitura = useCallback(() => {
     for (const { q, ativa } of todasRef.current) if (ativa && q.isError && q.data === undefined) void q.refetch();
   }, []);
+  const tentandoDeNovo = todas.some(({ q, ativa }) => ativa && q.isError && q.data === undefined && q.isFetching);
 
   return {
     modelo,
@@ -451,5 +454,6 @@ export function useFichaData(modeloId: string): FichaData {
     isReady: leituras.pronto,
     leituraErro: leituras.erro,
     refazerLeitura,
+    tentandoDeNovo,
   };
 }

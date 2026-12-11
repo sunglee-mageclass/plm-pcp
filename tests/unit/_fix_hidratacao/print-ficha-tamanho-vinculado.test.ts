@@ -101,7 +101,7 @@ describe("BotaoFichaTecnica (PCP Serviços)", () => {
   it("F2: desabilitado enquanto carrega; falha => erro + 'Tentar de novo' (continua desabilitado); recuperou => habilita sem imprimir sozinho", async () => {
     const soltar = FAKE.segurar("etiquetas");
     const onImprimir = vi.fn();
-    const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(BotaoFichaTecnica, { onImprimir, disabled: false })));
+    const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(BotaoFichaTecnica, { onImprimir, modeloId: "m1", disabled: false })));
     desmontar = m.desmontar;
     expect(porTexto("Ficha Técnica")!.disabled).toBe(true);
     soltar();
@@ -112,7 +112,7 @@ describe("BotaoFichaTecnica (PCP Serviços)", () => {
   it("F2: falha na leitura => texto de erro + Tentar de novo; botão travado até recuperar", async () => {
     FAKE.falhar("etiquetas", 2);
     const onImprimir = vi.fn();
-    const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(BotaoFichaTecnica, { onImprimir, disabled: false })));
+    const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(BotaoFichaTecnica, { onImprimir, modeloId: "m1", disabled: false })));
     desmontar = m.desmontar;
     await aguardar(() => !!porTexto("Tentar de novo"), "erro com retry", 6000);
     expect(document.body.textContent).toContain("Não foi possível carregar os dados");
@@ -124,7 +124,7 @@ describe("BotaoFichaTecnica (PCP Serviços)", () => {
   });
 
   it("respeita o disabled do chamador (sem CAD)", async () => {
-    const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(BotaoFichaTecnica, { onImprimir: () => {}, disabled: true })));
+    const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(BotaoFichaTecnica, { onImprimir: () => {}, modeloId: "m1", disabled: true })));
     desmontar = m.desmontar;
     await esperar(100);
     expect(porTexto("Ficha Técnica")!.disabled).toBe(true);
