@@ -139,6 +139,8 @@ function chain(t: string) {
         subcategorias2_produto: [{ id: "s2", nome: "Manga", categoria_id: "cat1" }],
         colecoes: [{ id: "col1", nome: "Verão 27", mes_id: "mes1", ano_id: "ano1" }],
         colecao_subcolecoes: [{ id: "sc1", colecao_id: "col1", nome: "Sub A" }],
+        // Lançamento configurável (Cadastro › Atributos): a loja de teste tem as opções 1..5 (nome = número). Tabela VAZIA = lista vazia (I1b).
+        lancamento_opcoes: [1, 2, 3, 4, 5].map((n) => ({ id: `lanc${n}`, numero: n, nome: String(n) })),
       };
       const todos = dados[t] ?? [];
       const fatia = faixa ? todos.slice(faixa[0], faixa[1] + 1) : todos;

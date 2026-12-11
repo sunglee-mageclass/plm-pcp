@@ -50,7 +50,7 @@ import { useGridCols, GRID_COLS_OPTIONS, GRID_COLS_CARROSSEL_CLASS, GRID_CARROSS
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
-import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
+import { opcoesLancamento, opcoesLancamentoComValores } from "@/lib/lancamentos-opcoes";
 import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
@@ -1246,7 +1246,7 @@ function PlanejamentoPage() {
               { label: "Preço varejo", value: fPrecoVarejoFechado, onChange: guarda.proteger(setFPrecoVarejoFechado), options: OPCOES_FILTRO_FECHAMENTO },
               { label: "Preço atacado", value: fPrecoAtacadoFechado, onChange: guarda.proteger(setFPrecoAtacadoFechado), options: OPCOES_FILTRO_FECHAMENTO },
               { label: fl("estilista"), value: fEstilista, onChange: guarda.proteger(setFEstilista), options: estilistas },
-              { label: "Lançamento nº", value: fSemana, onChange: guarda.proteger(setFSemana), options: opcoesLancamento(lancamentos) },
+              { label: "Lançamento nº", value: fSemana, onChange: guarda.proteger(setFSemana), options: opcoesLancamentoComValores(lancamentos, modelos.map((m) => m.semana)) },
               {
                 label: "Mês de Planejamento",
                 value: fMes,
@@ -1785,7 +1785,7 @@ function BatchCardsDialog({
   meses: Opt[]; anos: Opt[]; grupos: Opt[]; categorias: CatOpt[]; linhas: LinhaOpt[];
   onClose: () => void; onSaved: () => void;
 }) {
-  const { lista: lancamentos } = useLancamentoOpcoes();
+  const { lista: lancamentos, pronto: lancPronto, erro: lancErro, refetch: lancRefetch } = useLancamentoOpcoes();
   const grupoMap = Object.fromEntries(grupos.map((g) => [g.id, g.nome]));
   // Rótulo "Grupo › Categoria" (a lista é plana; sem o grupo, categorias homônimas confundem).
   const catLabel = (c: CatOpt) => (c.grupo_id && grupoMap[c.grupo_id] ? `${grupoMap[c.grupo_id]} › ${c.nome}` : c.nome);
@@ -1952,12 +1952,19 @@ function BatchCardsDialog({
               )}
               <div className="grid gap-1">
                 <Label>Lançamento</Label>
-                <Select value={semana || ""} onValueChange={setSemana}>
-                  <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
+                {/* M2: sem a lista da loja (carregando / 1ª carga com erro) não oferece o padrão 1..5 — gravaria um número que a loja removeu */}
+                <Select value={semana || ""} onValueChange={setSemana} disabled={!lancPronto}>
+                  <SelectTrigger><SelectValue placeholder={lancPronto ? "Selecione…" : "Carregando…"} /></SelectTrigger>
                   <SelectContent>
                     {opcoesLancamento(lancamentos, semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                {lancErro && (
+                  <p className="text-xs text-destructive">
+                    Não foi possível carregar os lançamentos.{" "}
+                    <button type="button" className="underline" onClick={() => void lancRefetch()}>Tentar de novo</button>
+                  </p>
+                )}
               </div>
               <FieldSelect label="Mês de Planejamento" value={mesId} onChange={(v) => setMesId(v)} options={meses} />
               <FieldSelect label="Ano" value={anoId} onChange={(v) => setAnoId(v)} options={anos} />

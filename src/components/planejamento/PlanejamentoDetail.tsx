@@ -214,7 +214,7 @@ function PlanejamentoDetailConteudo({
   // tratamos igual aqui (ArtigoOpt é subconjunto estrutural; cast preserva o comportamento).
   const { estilistas, linhas, meses, anos, grupos, categorias, artigos: artigosFull } = usePlanejamentoOpts();
   // Lançamento configurável (Cadastro › Atributos): o card guarda o NÚMERO; o select e o resumo mostram o NOME.
-  const { lista: lancamentos, nome: nomeLanc } = useLancamentoOpcoes();
+  const { lista: lancamentos, nome: nomeLanc, pronto: lancPronto, erro: lancErro, refetch: lancRefetch } = useLancamentoOpcoes();
   const artigos = artigosFull as ArtigoOpt[];
 
   const isEdit = !!modeloId;
@@ -2089,12 +2089,19 @@ function PlanejamentoDetailConteudo({
               <FieldSelect label={fl("linha")} value={draft.linha_id} onChange={(v) => setDraftTracked((d) => ({ ...d, linha_id: v }))} options={linhas.map((l) => ({ id: l.id, nome: orcLabel(l.nome, orc.nivel3(draft.colecao_id, draft.subcolecao, l.id)) }))} />
               <div className="grid gap-1">
                 <Label>Lançamento</Label>
-                <Select value={draft.semana || ""} onValueChange={(v) => setDraftTracked((d) => ({ ...d, semana: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
+                {/* M2: sem a lista da loja (carregando / 1ª carga com erro) o select NÃO oferece o padrão 1..5 — gravaria um número que a loja removeu */}
+                <Select value={draft.semana || ""} onValueChange={(v) => setDraftTracked((d) => ({ ...d, semana: v }))} disabled={!lancPronto}>
+                  <SelectTrigger><SelectValue placeholder={lancPronto ? "Selecione…" : "Carregando…"} /></SelectTrigger>
                   <SelectContent>
                     {opcoesLancamento(lancamentos, draft.semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                {lancErro && (
+                  <p className="text-xs text-destructive">
+                    Não foi possível carregar os lançamentos.{" "}
+                    <button type="button" className="underline" onClick={() => void lancRefetch()}>Tentar de novo</button>
+                  </p>
+                )}
               </div>
               <FieldSelect label="Mês de Planejamento" value={draft.mes_id} onChange={(v) => setDraftTracked((d) => ({ ...d, mes_id: v }))} options={meses} />
               <FieldSelect label="Ano" value={draft.ano_id} onChange={(v) => setDraftTracked((d) => ({ ...d, ano_id: v }))} options={anos} />

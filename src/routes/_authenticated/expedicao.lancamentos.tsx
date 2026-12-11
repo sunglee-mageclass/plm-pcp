@@ -23,7 +23,7 @@ import { useSort } from "@/components/shared/sort";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
-import { opcoesLancamento, nomeLancamento } from "@/lib/lancamentos-opcoes";
+import { opcoesLancamentoComValores, nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
 import { useGridCols, GRID_COLS_OPTIONS, GRID_COLS_CLASS, useCompactCards } from "@/hooks/useGridCols";
 import { LayoutGrid } from "lucide-react";
@@ -468,7 +468,7 @@ function LancamentosPage() {
               { label: "Linha", value: fLinha, onChange: setFLinha, options: linhas },
               { label: "Mês", value: fMes, onChange: setFMes, options: (meses as any[]).map((m) => ({ id: m.id, nome: m.nome })) },
               { label: "Ano", value: fAno, onChange: setFAno, options: (anos as any[]).map((a) => ({ id: a.id, nome: a.nome })) },
-              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: opcoesLancamento(lancamentos) },
+              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: opcoesLancamentoComValores(lancamentos, cards.map((c) => c.semana)) },
               { label: "Repetição", value: fRep, onChange: setFRep, options: [{ id: "rep", nome: "Repetidos" }, { id: "uni", nome: "Únicos" }] },
               { label: "Origem", value: fOrigem, onChange: setFOrigem, options: [
                 { id: "interno", nome: "Interno" },

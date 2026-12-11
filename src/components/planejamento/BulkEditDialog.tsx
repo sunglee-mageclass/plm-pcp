@@ -34,7 +34,7 @@ export function BulkEditDialog({
   statusOpts: Opt[];
   onClose: () => void; onSaved: () => void;
 }) {
-  const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: grava o NÚMERO, mostra o NOME
+  const { lista: lancamentos, pronto: lancPronto } = useLancamentoOpcoes(); // Lançamento configurável: grava o NÚMERO, mostra o NOME
   const [colecaoId, setColecaoId] = useState(NONE);
   const [subcolecao, setSubcolecao] = useState(NONE);
   const [grupo, setGrupo] = useState(NONE); // só cascata, não persiste
@@ -205,7 +205,7 @@ export function BulkEditDialog({
             {field("Estilista", estilista, setEstilista, estilistas)}
             {field("Linha", linha, setLinha, linhas)}
             {field("Origem", origem, setOrigem, [{ id: "interno", nome: "Interno" }, { id: "revenda", nome: "Revenda" }])}
-            {field("Lançamento", semana, setSemana, opcoesLancamento(lancamentos))}
+            {field("Lançamento", semana, setSemana, lancPronto ? opcoesLancamento(lancamentos) : [] /* M2: sem a lista da loja não oferece o padrão 1..5 */)}
             {field("Mês", mes, setMes, meses)}
             {field("Ano", ano, setAno, anos)}
             {field("Status", status, setStatus, statusOpts)}

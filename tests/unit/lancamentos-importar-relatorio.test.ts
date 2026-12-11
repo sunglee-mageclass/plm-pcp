@@ -61,11 +61,21 @@ describe("Importar modelo — Lançamento por NOME ou NÚMERO (grava o NÚMERO)"
     }
   });
 
-  it("o padrão 1..5 (banco sem a tabela ou lista vazia) aceita '1'..'5' como sempre", async () => {
+  it("2 nomes que normalizam igual (Verão × Verao): o MENOR número vence, qualquer que seja a ordem em que o banco devolve (M4)", async () => {
+    const dupla = [L(1, "A"), L(5, "Verao"), L(2, "Verão")];
+    expect((await resolve("verao", dupla)).cabecalho.semana).toBe("2");
+    expect((await resolve("VERÃO", [...dupla].reverse())).cabecalho.semana).toBe("2");
+    expect((await resolve("5", dupla)).cabecalho.semana).toBe("5"); // o número 5 continua valendo (nenhum NOME é "5")
+  });
+
+  it("o padrão 1..5 (banco SEM a tabela) aceita '1'..'5' como sempre; tabela que existe e está vazia não tem lançamento algum", async () => {
     const sb = sbDe({ data: null, error: { code: "42P01", message: 'relation "lancamento_opcoes" does not exist' } });
     const m = { ...(await maps()), ...(await carregarLookups(sb, SPEC)) };
     for (const n of ["1", "2", "3", "4", "5"]) expect(modeloDescriptor.resolve(row(n), m).cabecalho.semana).toBe(n);
     expect(modeloDescriptor.resolve(row("6"), m).problemas.some((p) => p.campo === "semana" && p.nivel === "erro")).toBe(true);
+    // lista VAZIA (tabela existe): nenhum nome/número é válido (I1b: vazio não vira o padrão)
+    const vazia = { ...(await maps()), ...(await mapa([])) };
+    expect(modeloDescriptor.resolve(row("1"), vazia).problemas.some((p) => p.campo === "semana" && p.nivel === "erro")).toBe(true);
   });
 
   it("o descritor declara o lookup e mantém o cabeçalho 'Semana' (planilha antiga continua entrando)", () => {

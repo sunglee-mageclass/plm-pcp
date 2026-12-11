@@ -21,7 +21,7 @@ const toastOk = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => toastErro(...a), success: (...a: unknown[]) => toastOk(...a) } }));
 
 import { LancamentosCard } from "@/components/cadastro/LancamentosCard";
-import { buscarLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { buscarLancamentoOpcoes, useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -89,18 +89,18 @@ async function abrir(props: Record<string, unknown> = {}) {
 }
 
 describe("LancamentosCard — lista", () => {
-  it("mostra nome, número interno e 'em uso por N'; a lixeira do que está em uso fica desabilitada com o motivo", async () => {
+  it("mostra nome, número interno e 'em uso (N ocorrências)'; a lixeira do que está em uso fica desabilitada com o motivo", async () => {
     respostas();
     await abrir();
     const [r1, r2, r3] = linhas();
     expect(r1.textContent).toContain("A");
-    expect(r1.textContent).toContain("em uso por 4");
+    expect(r1.textContent).toContain("em uso (4 ocorrências)");
     expect(r2.textContent).toContain("Verão");
     expect(r2.textContent).toContain("sem uso");
     expect(r3.textContent).toContain("sem uso"); // número sem linha no uso = 0
     const lixo1 = botao("Remover", r1)!;
     expect(lixo1.disabled).toBe(true);
-    expect(lixo1.title).toBe("Em uso por 4 — não pode ser removido");
+    expect(lixo1.title).toBe("Em uso (4 ocorrências) — não pode ser removido");
     expect(botao("Remover", r2)!.disabled).toBe(false);
   });
 
@@ -118,6 +118,36 @@ describe("LancamentosCard — lista", () => {
     expect(botao("Novo lançamento")).toBeUndefined();
     expect(botao("Renomear")).toBeUndefined();
     expect(botao("Remover")).toBeUndefined();
+  });
+});
+
+describe("LancamentosCard — última opção e nome-número (I1a, M5)", () => {
+  it("só 1 linha na loja: a lixeira fica desabilitada, com o motivo (o servidor recusaria lancamento_ultima_opcao); renomear segue livre", async () => {
+    respostas({ lista: [{ id: "id-9", numero: 9, nome: "Única" }], uso: [] });
+    montar(createElement(LancamentosCard, {}));
+    await esperar(() => corpo().includes("Única") && corpo().includes("sem uso"));
+    const lixo = botao("Remover", linhas()[0])!;
+    expect(lixo.disabled).toBe(true);
+    expect(lixo.title).toMatch(/pelo menos um lançamento/);
+    expect(botao("Renomear", linhas()[0])!.disabled).toBe(false);
+    expect(botao("Novo lançamento")).toBeDefined();
+  });
+
+  it("2 ou mais linhas: a lixeira da que está sem uso volta a funcionar", async () => {
+    respostas();
+    await abrir();
+    expect(botao("Remover", linhas()[1])!.disabled).toBe(false);
+  });
+
+  it("nome só de dígitos e diferente do nº interno mostra o aviso âmbar; nome = número, letra ou palavra não", async () => {
+    respostas({ lista: [{ id: "id-1", numero: 1, nome: "3" }, { id: "id-2", numero: 2, nome: "2" }, { id: "id-3", numero: 3, nome: "Verão" }], uso: [] });
+    montar(createElement(LancamentosCard, {}));
+    await esperar(() => corpo().includes("Verão") && corpo().includes("sem uso"));
+    const [r1, r2, r3] = linhas();
+    expect(r1.textContent).toMatch(/O nome “3” é um número diferente do nº interno \(1\)/);
+    expect(r1.textContent).toMatch(/o nome vale antes do número/);
+    expect(r2.textContent).not.toMatch(/é um número diferente/);
+    expect(r3.textContent).not.toMatch(/é um número diferente/);
   });
 });
 
@@ -168,10 +198,55 @@ describe("LancamentosCard — adicionar / renomear / remover chamam as RPCs", ()
   });
 });
 
-describe("banco SEM a tabela / lista vazia = padrão 1..5, sem quebrar", () => {
-  it("buscarLancamentoOpcoes: vazio e tabela ausente (42P01/PGRST205) → padrão; outro erro SOBE", async () => {
+describe("useLancamentoOpcoes — estados que as telas leem (pronto / erro / tabelaAusente / ehPadrao)", () => {
+  type Foto = ReturnType<typeof useLancamentoOpcoes>;
+  function sonda() {
+    const ref: { v: Foto | null } = { v: null };
+    function Sonda() { ref.v = useLancamentoOpcoes(); return null; }
+    montar(createElement(Sonda));
+    return ref;
+  }
+  it("lista da loja chegou: pronto, sem erro, não é padrão", async () => {
+    lerLista.mockResolvedValue({ data: ROWS, error: null });
+    const r = sonda();
+    await esperar(() => r.v!.pronto);
+    expect(r.v).toMatchObject({ pronto: true, erro: false, ehPadrao: false, tabelaAusente: false });
+    expect(r.v!.lista.map((o) => o.nome)).toEqual(["A", "Verão", "3"]);
+  });
+  it("carregando: NÃO pronto (quem grava por esta lista espera), lista = padrão só para a tela não quebrar", async () => {
+    lerLista.mockReturnValue(new Promise(() => {}));
+    const r = sonda();
+    await act(async () => { await new Promise((x) => setTimeout(x, 20)); });
+    expect(r.v).toMatchObject({ pronto: false, erro: false, ehPadrao: true, tabelaAusente: false });
+    expect(r.v!.lista).toHaveLength(5);
+  });
+  it("1ª carga com erro: NÃO pronto, erro = true (as telas desabilitam e oferecem 'Tentar de novo'); não é 'tabela ausente'", async () => {
+    lerLista.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied" } });
+    const r = sonda();
+    await esperar(() => r.v!.erro);
+    expect(r.v).toMatchObject({ pronto: false, erro: true, tabelaAusente: false });
+  });
+  it("tabela AUSENTE: pronto + padrão + tabelaAusente (só-leitura); tabela VAZIA: pronto, lista [] e NÃO é tabelaAusente (editável)", async () => {
+    lerLista.mockResolvedValue({ data: null, error: { code: "42P01", message: "relation does not exist" } });
+    const a = sonda();
+    await esperar(() => a.v!.pronto);
+    expect(a.v).toMatchObject({ ehPadrao: true, tabelaAusente: true, erro: false });
+    expect(a.v!.lista).toHaveLength(5);
+    for (const r of roots) { act(() => { r.root.unmount(); }); r.el.remove(); }
+    roots = [];
+    qc.clear();
+    lerLista.mockResolvedValue({ data: [], error: null });
+    const v = sonda();
+    await esperar(() => v.v!.pronto);
+    expect(v.v).toMatchObject({ ehPadrao: false, tabelaAusente: false, erro: false });
+    expect(v.v!.lista).toEqual([]);
+  });
+});
+
+describe("banco SEM a tabela = padrão 1..5 só-leitura; tabela que existe e está vazia = lista vazia EDITÁVEL (I1b)", () => {
+  it("buscarLancamentoOpcoes: tabela ausente (42P01/PGRST205) → padrão; tabela vazia → []; outro erro SOBE", async () => {
     lerLista.mockResolvedValueOnce({ data: [], error: null });
-    expect(await buscarLancamentoOpcoes("t1")).toEqual([...LANCAMENTOS_PADRAO]);
+    expect(await buscarLancamentoOpcoes("t1")).toEqual([]);
     lerLista.mockResolvedValueOnce({ data: null, error: { code: "42P01", message: "relation does not exist" } });
     expect(await buscarLancamentoOpcoes("t1")).toEqual([...LANCAMENTOS_PADRAO]);
     lerLista.mockResolvedValueOnce({ data: null, error: { code: "PGRST205", message: "schema cache" } });
@@ -180,7 +255,24 @@ describe("banco SEM a tabela / lista vazia = padrão 1..5, sem quebrar", () => {
     await expect(buscarLancamentoOpcoes("t1")).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("o card mostra o padrão como só-leitura, com o aviso, sem 'Novo lançamento' e sem consultar o uso", async () => {
+  it("TABELA VAZIA (existe, 0 linhas): o card é editável — 'Novo lançamento' visível, aviso de 'nenhum lançamento', sem o aviso do banco desatualizado", async () => {
+    lerLista.mockResolvedValue({ data: [], error: null });
+    rpc.mockImplementation(async (nome: string) => (nome === "lancamento_opcoes_uso" ? { data: [], error: null } : { data: null, error: null }));
+    montar(createElement(LancamentosCard, {}));
+    await esperar(() => corpo().includes("Nenhum lançamento cadastrado"));
+    expect(linhas()).toHaveLength(0);
+    expect(botao("Novo lançamento")).toBeDefined();
+    expect(corpo()).not.toContain("o banco precisa ser atualizado");
+    expect(corpo()).not.toContain("lançamentos padrão");
+    clicar(botao("Novo lançamento")!);
+    await esperar(() => !!document.getElementById("lancamento-novo-nome"));
+    digitar(document.getElementById("lancamento-novo-nome") as HTMLInputElement, "A");
+    clicar(botao("Adicionar")!);
+    await esperar(() => chamadas("lancamento_opcao_salvar").length === 1);
+    expect(chamadas("lancamento_opcao_salvar")[0][1]).toEqual({ _id: null, _nome: "A" });
+  });
+
+  it("o card mostra o padrão como só-leitura, com o aviso, sem 'Novo lançamento' e sem consultar o uso (tabela AUSENTE)", async () => {
     lerLista.mockResolvedValue({ data: null, error: { code: "PGRST205", message: "schema cache" } });
     rpc.mockResolvedValue({ data: [], error: null });
     montar(createElement(LancamentosCard, {}));

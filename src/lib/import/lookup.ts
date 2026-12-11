@@ -41,13 +41,17 @@ async function carregarUm(
   }
 
   // LANÇAMENTO: chave = NÚMERO e NOME normalizado → número (texto). Os nomes entram DEPOIS: se o nome de um é o número de outro, vale o que a pessoa vê.
+  // 2 nomes que normalizam igual ("Verão" e "Verao" convivem no banco): o de MENOR número vence (mesma regra de `resolverLancamento`, colar na grade).
   if (spec.lancamentos) {
-    const lista = await lerLancamentos(sb);
+    const lista = [...(await lerLancamentos(sb))].sort((a, b) => a.numero - b.numero);
     const m = new Map<string, string>();
     for (const o of lista) m.set(String(o.numero), String(o.numero));
+    const nomesVistos = new Set<string>();
     for (const o of lista) {
       const nome = normalizeCat(o.nome);
-      if (nome) m.set(nome, String(o.numero));
+      if (!nome || nomesVistos.has(nome)) continue;
+      nomesVistos.add(nome);
+      m.set(nome, String(o.numero));
     }
     return m;
   }

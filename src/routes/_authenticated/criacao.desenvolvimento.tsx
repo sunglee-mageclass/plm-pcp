@@ -10,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
-import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
+import { opcoesLancamentoComValores } from "@/lib/lancamentos-opcoes";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { DEFAULT_STATUSES, type KanbanStatus, normalizeKanbanStatuses } from "@/lib/kanban-status";
 import { requisitosOk, requisitosEfetivos, type Condicao } from "@/lib/kanban-condicoes";
@@ -906,7 +906,7 @@ function DesenvolvimentoPage() {
               { label: "Origem", value: fOrigem, onChange: setFOrigem, options: [{ id: "interno", nome: "Interno" }, { id: "revenda", nome: "Revenda" }, { id: "importado", nome: "Importado" }] },
               { label: "Categoria", value: fCat, onChange: setFCat, options: categoriasFiltradasPorGrupo },
               { label: "Subcategoria", value: fSub1, onChange: setFSub1, options: sub1Opts.map((s) => ({ id: s.id, nome: s.nome })) },
-              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: opcoesLancamento(lancamentos) },
+              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: opcoesLancamentoComValores(lancamentos, modelos.map((m) => m.semana)) },
               { label: "Mês", value: fMes, onChange: setFMes, options: meses },
               { label: "Ano", value: fAno, onChange: setFAno, options: anos },
             ]}

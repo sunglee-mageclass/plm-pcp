@@ -225,6 +225,20 @@ describe("useProdutosGrade — dados e opções", () => {
     await h.desmontar();
   });
 
+  it("Lançamento: opções = a lista da loja + os números que só aparecem nos produtos (órfão pelo próprio número; M6)", async () => {
+    estado.modelos = [mod("A", { semana: "3" }), mod("B", { semana: "9" }), mod("C", { semana: null })];
+    const h = await rodarHook();
+    expect(h.get().opcoes.semanas.map((s) => `${s.id}:${s.nome}`)).toEqual(["1:1", "2:2", "3:3", "4:4", "5:5", "9:9"]);
+    await h.desmontar();
+  });
+
+  it("Lançamento: sem a lista da loja (1ª carga com erro) a grade NÃO oferece o padrão 1..5 (gravaria um número que a loja removeu; M2)", async () => {
+    estado.falhaTabela = "lancamento_opcoes";
+    const h = await rodarHook();
+    expect(h.get().opcoes.semanas).toEqual([]);
+    await h.desmontar();
+  });
+
   it("entrega modelos, opções (taxonomia + coleção/subcoleção do OTB) e as permissões/estado da Integração", async () => {
     estado.otb = true;
     estado.estadosIntegracao = {

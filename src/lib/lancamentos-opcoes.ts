@@ -8,7 +8,9 @@
  *
  * Não confundir com `@/lib/lancamentos` (ordinais contíguos do OTB: estrutura semana × data, que não muda).
  *
- * Lista vazia ou banco sem a tabela (42P01/PGRST205) = o PADRÃO 1..5 com nomes "1".."5" (a tela nunca quebra por falta de dado).
+ * Banco SEM a tabela (42P01/PGRST205) = o PADRÃO 1..5 com nomes "1".."5" (só-leitura; a tela nunca quebra por falta de dado). Tabela que
+ * EXISTE e está vazia = lista vazia de verdade (a loja pode adicionar; o servidor não deixa remover a ÚLTIMA opção, então é raro). Enquanto a
+ * lista carrega, ou se a 1ª carga falhou, o hook devolve o padrão só para a tela não quebrar — quem GRAVA por ela espera `pronto`.
  */
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 
@@ -34,7 +36,10 @@ export const ehListaPadrao = (lista: readonly LancamentoOpcao[]): boolean =>
 /** O número de um valor guardado (`'3'`, 3, `' 3 '`) em texto; vazio/null → "". */
 export const numeroEmTexto = (v: string | number | null | undefined): string => (v == null ? "" : String(v).trim());
 
-/** Resposta crua do PostgREST (`select id, numero, nome`) → lista ordenada por número; linha malformada é descartada. Vazia → o padrão. */
+/**
+ * Resposta crua do PostgREST (`select id, numero, nome`) → lista ordenada por número; linha malformada é descartada. Vazia → `[]` (a tabela
+ * existe e a loja ficou sem itens: editável). O PADRÃO só vale para tabela AUSENTE (`buscarLancamentoOpcoes`).
+ */
 export function normalizarLancamentoOpcoes(data: unknown): LancamentoOpcao[] {
   const rows = Array.isArray(data) ? data : [];
   const out: LancamentoOpcao[] = [];
@@ -45,7 +50,7 @@ export function normalizarLancamentoOpcoes(data: unknown): LancamentoOpcao[] {
     out.push({ id: o.id, numero, nome: String(o.nome ?? "") });
   }
   out.sort((a, b) => a.numero - b.numero);
-  return out.length ? out : [...LANCAMENTOS_PADRAO];
+  return out;
 }
 
 /** O NOME do lançamento `numero`. Número que não está na lista (legado/órfão) aparece como o próprio número; vazio → "". */
@@ -68,14 +73,47 @@ export function opcoesLancamento(lista: readonly LancamentoOpcao[], atual?: stri
 }
 
 /**
+ * Opções de FILTRO (e do select da grade): a lista configurada + os valores que aparecem nos DADOS e não estão nela (card/produto com número
+ * órfão/legado entra pelo próprio número, como o filtro do Leadtime sempre fez) — senão o card ficaria sem como ser filtrado/escolhido.
+ * `valores` = o `semana` de cada registro da tela (vazio/null ignorados). Ordem: pelo número (valor não numérico vai ao fim, por texto).
+ */
+export function opcoesLancamentoComValores(
+  lista: readonly LancamentoOpcao[],
+  valores: Iterable<string | number | null | undefined>,
+): OpcaoLancamento[] {
+  const opcoes = opcoesLancamento(lista);
+  const vistos = new Set(opcoes.map((o) => o.id));
+  for (const v of valores) {
+    const n = numeroEmTexto(v);
+    if (n && !vistos.has(n)) {
+      vistos.add(n);
+      opcoes.push({ id: n, nome: n });
+    }
+  }
+  const num = (id: string) => (/^\d+$/.test(id) ? Number(id) : Number.POSITIVE_INFINITY);
+  return opcoes.sort((a, b) => num(a.id) - num(b.id) || a.id.localeCompare(b.id));
+}
+
+/**
+ * O NOME é só dígitos E é outro número que não o do próprio lançamento (ex.: o 1 chamado "3")? Aviso do card: o Importar/colar entende o NOME
+ * antes do número, então uma planilha antiga com "3" passaria a valer este lançamento (M5). "03" no nº 3 não conta (mesmo número).
+ */
+export function nomeEhOutroNumero(o: Pick<LancamentoOpcao, "numero" | "nome">): boolean {
+  const n = o.nome.trim();
+  return /^\d+$/.test(n) && Number(n) !== o.numero;
+}
+
+/**
  * Texto digitado/colado/importado → o NÚMERO (texto) do lançamento, ou null. Aceita o NOME (sem diferenciar maiúscula/acento) ou o
  * NÚMERO. O nome vale primeiro: é o que a pessoa vê na tela (se o 1 foi renomeado "2" e o 2 foi renomeado "1", "2" é o lançamento 1).
+ * Dois nomes iguais depois de normalizar (maiúscula/acento) = o de MENOR número.
  */
 export function resolverLancamento(lista: readonly LancamentoOpcao[], texto: string | number | null | undefined): string | null {
   const t = numeroEmTexto(texto);
   if (!t) return null;
   const chave = normalizeCat(t);
-  const porNome = lista.find((o) => normalizeCat(o.nome) === chave);
+  // 2 nomes que normalizam igual ("Verão" e "Verao" convivem no banco): o MENOR número vence (igual ao Importar — `lookup.ts`)
+  const porNome = [...lista].sort((a, b) => a.numero - b.numero).find((o) => normalizeCat(o.nome) === chave);
   if (porNome) return String(porNome.numero);
   if (/^\d+$/.test(t)) {
     const n = String(Number(t));

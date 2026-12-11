@@ -704,15 +704,18 @@ export function mensagemRegerar(code: string, msg: string): string | null {
 }
 
 // Lançamento configurável (Cadastro › Atributos › Lançamentos, dez/2026; RPCs `lancamento_opcao_salvar`/`lancamento_opcao_excluir`): recusas P0001 em
-// ASCII → texto PT. `lancamento_em_uso: N` = quantos registros (cards, produtos, OTB) usam o número — remover é RECUSADO enquanto houver uso.
+// ASCII → texto PT. `lancamento_em_uso: N` = quantas OCORRÊNCIAS (cards, produtos, datas e semanas do OTB) usam o número — uma subcoleção do OTB pode
+// contar 3 pelo mesmo lançamento; remover é RECUSADO enquanto houver uso. `lancamento_ultima_opcao` = a loja nunca fica sem lançamento.
 export const MENSAGENS_LANCAMENTOS = {
   lancamento_nome_vazio: "Informe o nome do lançamento.",
   lancamento_nome_repetido: "Já existe um lançamento com este nome nesta loja. Escolha outro nome.",
   lancamento_nao_encontrado: "Este lançamento não existe mais. Recarregue a tela e confira a lista.",
+  lancamento_ultima_opcao: "A loja precisa ter pelo menos um lançamento. Adicione outro antes de remover este (ou apenas renomeie).",
+  lancamento_opcoes_desativado: "A lista de lançamentos está temporariamente bloqueada para edição. Tente de novo mais tarde.",
 } as const;
 export function textoLancamentoEmUso(n: number | null): string {
-  const quem = n == null ? "registros" : n === 1 ? "1 registro" : `${n} registros`;
-  return `Este lançamento está em uso por ${quem} e não pode ser removido. Troque o lançamento desses registros antes (ou apenas renomeie).`;
+  const quem = n == null ? "" : n === 1 ? " (1 ocorrência)" : ` (${n} ocorrências)`;
+  return `Este lançamento está em uso${quem} e não pode ser removido. Troque o lançamento desses registros antes (ou apenas renomeie).`;
 }
 export function mensagemLancamentos(code: string, msg: string): string | null {
   if (code !== "P0001") return null;

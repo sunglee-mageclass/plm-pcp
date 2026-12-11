@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIntegracaoEstadosCarregados } from "@/hooks/useIntegracaoEstado";
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
-import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
+import { opcoesLancamentoComValores } from "@/lib/lancamentos-opcoes";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { buscarTodas } from "@/lib/buscar-todas";
 import { rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
@@ -105,7 +105,7 @@ export function useProdutosGrade() {
   // `sempreAoAbrir`: a grade TRAVA campos por produto (como o Sheet) — a trava não pode ficar até 30 s velha ao abrir a Lista.
   const integracao = useIntegracaoEstadosCarregados({ sempreAoAbrir: true });
   const { estilistas, linhas, meses, anos, grupos, categorias } = usePlanejamentoOpts();
-  const { lista: lancamentos } = useLancamentoOpcoes();
+  const { lista: lancamentos, pronto: lancPronto } = useLancamentoOpcoes();
 
   const modelosQ = useQuery({
     queryKey: ["modelos-planejamento", "grade"],
@@ -195,7 +195,9 @@ export function useProdutosGrade() {
       subcategorias2: sub2Q.data ?? VAZIO_SUBS,
       colecoes: colecoesQ.data ?? VAZIO_COLECOES,
       subcolecoesPorColecao,
-      semanas: opcoesLancamento(lancamentos),
+      // Lançamento: a lista da loja + os números que aparecem nos produtos e não estão nela (órfão pelo próprio número; M6). Enquanto a lista da
+      // loja não chega (carregando / 1ª carga com erro) NÃO oferece o padrão 1..5 (gravaria um número removido; M2) — a célula mostra o número gravado.
+      semanas: lancPronto ? opcoesLancamentoComValores(lancamentos, modelos.map((m) => m.semana)) : [],
       tamanhoTipos: OPCOES_TAMANHO_TIPO,
     }),
     [
@@ -210,6 +212,8 @@ export function useProdutosGrade() {
       colecoesQ.data,
       subcolecoesPorColecao,
       lancamentos,
+      lancPronto,
+      modelos,
     ],
   );
 

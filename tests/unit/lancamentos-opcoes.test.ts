@@ -5,10 +5,12 @@ import {
   LANCAMENTOS_PADRAO,
   ehErroTabelaAusente,
   ehListaPadrao,
+  nomeEhOutroNumero,
   nomeLancamento,
   nomearLancamentoNasLinhas,
   normalizarLancamentoOpcoes,
   opcoesLancamento,
+  opcoesLancamentoComValores,
   resolverLancamento,
   type LancamentoOpcao,
 } from "@/lib/lancamentos-opcoes";
@@ -26,10 +28,10 @@ describe("padrão 1..5", () => {
     expect(ehListaPadrao(LISTA)).toBe(false);
     expect(ehListaPadrao([])).toBe(false);
   });
-  it("lista vazia / malformada do banco = o padrão; linha ruim é descartada; sai ordenada por número", () => {
-    expect(normalizarLancamentoOpcoes([])).toEqual([...LANCAMENTOS_PADRAO]);
-    expect(normalizarLancamentoOpcoes(null)).toEqual([...LANCAMENTOS_PADRAO]);
-    expect(normalizarLancamentoOpcoes([{ id: "x", numero: 0, nome: "zero" }, { numero: 2, nome: "sem id" }])).toEqual([...LANCAMENTOS_PADRAO]);
+  it("lista vazia da tabela que EXISTE = vazia de verdade (I1b: não é o padrão); linha ruim é descartada; sai ordenada por número", () => {
+    expect(normalizarLancamentoOpcoes([])).toEqual([]);
+    expect(normalizarLancamentoOpcoes(null)).toEqual([]);
+    expect(normalizarLancamentoOpcoes([{ id: "x", numero: 0, nome: "zero" }, { numero: 2, nome: "sem id" }])).toEqual([]);
     const r = normalizarLancamentoOpcoes([{ id: "b", numero: "2", nome: "Dois" }, { id: "a", numero: 1, nome: "Um" }]);
     expect(r).toEqual([{ id: "a", numero: 1, nome: "Um" }, { id: "b", numero: 2, nome: "Dois" }]);
   });
@@ -65,6 +67,30 @@ describe("opcoesLancamento — selects e filtros", () => {
   });
 });
 
+describe("opcoesLancamentoComValores — filtros e select da grade (M6)", () => {
+  it("lista + números que só aparecem nos DADOS (órfão pelo próprio número), na ordem do número, sem duplicar nem aceitar vazio", () => {
+    const o = opcoesLancamentoComValores(LISTA, ["9", "1", null, undefined, "", "5", " 9 ", 7]);
+    expect(o.map((x) => `${x.id}:${x.nome}`)).toEqual(["1:A", "2:Verão", "3:3", "4:2", "5:5", "6:Resort", "7:7", "9:9"]);
+  });
+  it("sem órfão = a mesma lista de opcoesLancamento; lista vazia + dados = só os números dos dados", () => {
+    expect(opcoesLancamentoComValores(LISTA, ["1", "2"])).toEqual(opcoesLancamento(LISTA));
+    expect(opcoesLancamentoComValores([], ["3", "1"])).toEqual([{ id: "1", nome: "1" }, { id: "3", nome: "3" }]);
+    expect(opcoesLancamentoComValores([], [])).toEqual([]);
+  });
+});
+
+describe("nomeEhOutroNumero — aviso do card (M5)", () => {
+  it("só dígitos E número diferente do próprio nº interno", () => {
+    expect(nomeEhOutroNumero({ numero: 1, nome: "3" })).toBe(true);
+    expect(nomeEhOutroNumero({ numero: 4, nome: " 2 " })).toBe(true);
+    expect(nomeEhOutroNumero({ numero: 3, nome: "3" })).toBe(false); // o padrão (nome = número)
+    expect(nomeEhOutroNumero({ numero: 3, nome: "03" })).toBe(false); // mesmo número
+  });
+  it("letra, palavra ou misto não avisa", () => {
+    for (const nome of ["A", "Verão", "3A", "2 meses", "-2", ""]) expect(nomeEhOutroNumero({ numero: 1, nome })).toBe(false);
+  });
+});
+
 describe("resolverLancamento — nome OU número (Importar, colar na grade)", () => {
   it("por nome, sem diferenciar maiúscula/acento/espaço nas pontas", () => {
     expect(resolverLancamento(LISTA, "a")).toBe("1");
@@ -78,6 +104,12 @@ describe("resolverLancamento — nome OU número (Importar, colar na grade)", ()
   });
   it("o NOME vale primeiro: o que a pessoa vê na tela (o 4 se chama '2')", () => {
     expect(resolverLancamento(LISTA, "2")).toBe("4");
+  });
+  it("2 nomes que normalizam igual (Verão × Verao): o MENOR número vence, em qualquer ordem da lista (M4)", () => {
+    const a = [L(5, "Verao"), L(2, "Verão")];
+    expect(resolverLancamento(a, "verao")).toBe("2");
+    expect(resolverLancamento([...a].reverse(), "VERÃO")).toBe("2");
+    expect(resolverLancamento([L(2, "Verão"), L(5, "Verao")], "verao")).toBe("2");
   });
   it("desconhecido/vazio → null (nome desconhecido é erro da linha, nunca grava)", () => {
     expect(resolverLancamento(LISTA, "Outono")).toBeNull();
@@ -116,16 +148,21 @@ describe("Exportar — o arquivo sai com o NOME", () => {
 });
 
 describe("erros do servidor → texto PT (erro-mensagem.ts)", () => {
-  it("os 4 códigos P0001", () => {
+  it("os códigos P0001 (inclui a última opção e a lista desativada pelo _down)", () => {
     expect(mensagemErro({ code: "P0001", message: "lancamento_nome_vazio" })).toMatch(/Informe o nome/);
     expect(mensagemErro({ code: "P0001", message: "lancamento_nome_repetido" })).toMatch(/Já existe um lançamento com este nome/);
     expect(mensagemErro({ code: "P0001", message: "lancamento_nao_encontrado" })).toMatch(/não existe mais/);
     expect(mensagemErro({ code: "P0001", message: "lancamento_em_uso: 3" })).toBe(textoLancamentoEmUso(3));
-    expect(textoLancamentoEmUso(3)).toMatch(/em uso por 3 registros/);
-    expect(textoLancamentoEmUso(1)).toMatch(/em uso por 1 registro e/);
+    expect(mensagemErro({ code: "P0001", message: "lancamento_ultima_opcao" })).toMatch(/pelo menos um lançamento/);
+    expect(mensagemErro({ code: "P0001", message: "lancamento_opcoes_desativado" })).toMatch(/temporariamente bloqueada/);
+  });
+  it("'em uso' conta OCORRÊNCIAS (uma subcoleção do OTB pode contar várias pelo mesmo lançamento), não registros (M13)", () => {
+    expect(textoLancamentoEmUso(3)).toMatch(/em uso \(3 ocorrências\) e/);
+    expect(textoLancamentoEmUso(1)).toMatch(/em uso \(1 ocorrência\) e/);
+    expect(textoLancamentoEmUso(3)).not.toMatch(/em uso por/);
   });
   it("sem N legível ainda traduz; código desconhecido/outro SQLSTATE passa adiante", () => {
-    expect(mensagemLancamentos("P0001", "lancamento_em_uso")).toMatch(/em uso por registros/);
+    expect(mensagemLancamentos("P0001", "lancamento_em_uso")).toMatch(/está em uso e não pode ser removido/);
     expect(mensagemLancamentos("P0001", "lancamento_outra_coisa")).toBeNull();
     expect(mensagemLancamentos("42501", "lancamento_em_uso: 2")).toBeNull();
     expect(mensagemLancamentos("P0001", "Nome do modelo é obrigatório.")).toBeNull();

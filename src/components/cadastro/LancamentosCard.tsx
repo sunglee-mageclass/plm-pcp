@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { chaveLancamentoOpcoes, useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
-import type { LancamentoOpcao } from "@/lib/lancamentos-opcoes";
+import { nomeEhOutroNumero, type LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,7 +25,9 @@ import {
  * Cadastro dedicado do LANÇAMENTO (Cadastro › Atributos › Lançamentos) — fora do AttributeTab genérico (a lista mora em
  * `lancamento_opcoes`, que só muda pelas RPCs). Cada item = NÚMERO interno fixo (é o que os cards guardam) + NOME editável (letra,
  * número ou palavra; não vazio nem repetido na loja). Renomear muda a exibição em todo lugar, sem regravar card nenhum. Adicionar =
- * próximo número da loja. Remover só se ninguém usa (RPC recusa `lancamento_em_uso: N`; a lixeira já vem desabilitada, com "em uso por N").
+ * próximo número da loja. Remover só se ninguém usa (RPC recusa `lancamento_em_uso: N`; a lixeira já vem desabilitada, com "em uso (N ocorrências)")
+ * e nunca a ÚLTIMA opção (RPC recusa `lancamento_ultima_opcao`; a lixeira fica desabilitada quando só resta 1 linha). Só o banco SEM a tabela
+ * (`tabelaAusente`) deixa o card só-leitura com o padrão 1..5; tabela vazia é editável ("Novo lançamento" visível).
  * Desenho: `docs/superpowers/specs/2026-12-11-lancamentos-atributo-design.md`.
  */
 
@@ -34,7 +36,7 @@ const chaveUso = (tenantId: string) => ["lancamento-opcoes-uso", tenantId] as co
 export function LancamentosCard({ readOnly, onChanged }: { readOnly?: boolean; onChanged?: () => void }) {
   const qc = useQueryClient();
   const tenantId = useActiveTenantId();
-  const { lista, pronto, erro, ehPadrao, refetch } = useLancamentoOpcoes();
+  const { lista, pronto, erro, ehPadrao, tabelaAusente, refetch } = useLancamentoOpcoes();
 
   // Uso por número (RPC): erro NÃO vira "sem uso" — sem a contagem a lixeira fica travada (não se apaga às cegas).
   const usoQ = useQuery({
@@ -149,9 +151,14 @@ export function LancamentosCard({ readOnly, onChanged }: { readOnly?: boolean; o
           <button type="button" className="underline" onClick={() => void refetch()}>Tentar de novo</button>
         </p>
       )}
-      {ehPadrao && pronto && (
+      {tabelaAusente && (
         <p className="text-xs text-muted-foreground">
           Esta loja ainda usa os lançamentos padrão (1 a 5). Para renomear, adicionar ou remover, o banco precisa ser atualizado.
+        </p>
+      )}
+      {pronto && !ehPadrao && rows.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          Nenhum lançamento cadastrado. Use “Novo lançamento” para adicionar o primeiro.
         </p>
       )}
 
@@ -169,6 +176,7 @@ export function LancamentosCard({ readOnly, onChanged }: { readOnly?: boolean; o
             {rows.map((o) => {
               const editing = editId === o.id;
               const n = emUso(o);
+              const ultima = rows.length <= 1; // a loja nunca fica sem lançamento (o servidor recusa `lancamento_ultima_opcao`)
               const bloqueadoPorUso = n == null || n > 0;
               return (
                 <TableRow key={o.id}>
@@ -183,13 +191,19 @@ export function LancamentosCard({ readOnly, onChanged }: { readOnly?: boolean; o
                           }}
                         />
                       : <span className="text-sm">{o.nome}</span>}
+                    {!editing && nomeEhOutroNumero(o) && (
+                      <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">
+                        O nome “{o.nome}” é um número diferente do nº interno ({o.numero}). Ao importar ou colar uma planilha, “{o.nome}” vale este
+                        lançamento (o nome vale antes do número).
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell data-label="Nº interno">
                     <span className="text-xs text-muted-foreground tabular-nums">{o.numero}</span>
                   </TableCell>
                   <TableCell data-label="Uso">
                     <span className="text-xs text-muted-foreground">
-                      {ehPadrao ? "—" : n == null ? (usoQ.isError ? "não verificado" : "…") : n > 0 ? `em uso por ${n}` : "sem uso"}
+                      {ehPadrao ? "—" : n == null ? (usoQ.isError ? "não verificado" : "…") : n > 0 ? `em uso (${n} ${n === 1 ? "ocorrência" : "ocorrências"})` : "sem uso"}
                     </span>
                   </TableCell>
                   <TableCell data-label="Ações" className="text-right">
@@ -205,8 +219,13 @@ export function LancamentosCard({ readOnly, onChanged }: { readOnly?: boolean; o
                         <Button size="iconSm" variant="ghost" title="Renomear" aria-label="Renomear" onClick={() => { setEditId(o.id); setEdNome(o.nome); }}><Pencil className="h-4 w-4" /></Button>
                         <Button
                           size="iconSm" variant="ghost" aria-label="Remover"
-                          disabled={bloqueadoPorUso}
-                          title={n == null ? "Verificando o uso…" : n > 0 ? `Em uso por ${n} — não pode ser removido` : "Remover"}
+                          disabled={ultima || bloqueadoPorUso}
+                          title={
+                            ultima ? "A loja precisa ter pelo menos um lançamento — não pode remover o último"
+                              : n == null ? "Verificando o uso…"
+                              : n > 0 ? `Em uso (${n} ${n === 1 ? "ocorrência" : "ocorrências"}) — não pode ser removido`
+                              : "Remover"
+                          }
                           onClick={() => setDelRow(o)}
                         ><Trash2 className="h-4 w-4 text-destructive" /></Button>
                       </div>

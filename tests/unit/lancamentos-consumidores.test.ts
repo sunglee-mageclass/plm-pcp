@@ -17,6 +17,7 @@ import { opcoesDaColuna, resolverRotulosProduto, textoDaCelula } from "@/lib/pro
 import { mapearColagemProduto, type EntradaColagemProduto } from "@/lib/produto-grade/colar-tsv";
 import { colunasNaOrdemDaTela, colunasVisiveis } from "@/lib/produto-grade/colunas";
 import { montarLinhas, valorColuna, type ModeloGradeEntrada } from "@/lib/produto-grade/linhas";
+import { ordenarLinhasProduto } from "@/lib/produto-grade/ordenar";
 import { produtoParaDraft, type ProdutoDraft } from "@/lib/produto-grade/salvar";
 import { resumoColecao } from "@/components/planejamento/planejamento-detail/ficha/selos-secoes";
 import { opcoesLancamento, nomeLancamento, type LancamentoOpcao } from "@/lib/lancamentos-opcoes";
@@ -57,6 +58,19 @@ describe("grade de produtos — Lançamento mostra o NOME e grava o NÚMERO", ()
     expect(valorColuna(linha, COL_SEMANA)).toBe("2");
     const sem = montarLinhas([modelo("M2", null)])[0];
     expect(valorColuna(sem, COL_SEMANA, resolver)).toBeNull();
+  });
+
+  it("ordenar pela coluna Lançamento segue o NÚMERO (a ordem da lista de Atributos e do Planejamento), não o nome mostrado (M14)", () => {
+    // nomes fora de ordem alfabética de propósito: 1 → "Zeta", 2 → "Alfa", 10 → "Meio"; vazio por último
+    const lista = [L(1, "Zeta"), L(2, "Alfa"), L(10, "Meio")];
+    const op = { ...OPCOES, semanas: opcoesLancamento(lista) } as GradeOpcoesProduto;
+    const linhas = montarLinhas([modelo("A", "10"), modelo("B", "2"), modelo("C", null), modelo("D", "1")]);
+    const resolver = resolverRotulosProduto(op);
+    const ids = (ls: ReturnType<typeof montarLinhas>) => ls.map((l) => l.modeloId);
+    expect(ids(ordenarLinhasProduto(linhas, COL_SEMANA, "asc", resolver))).toEqual(["D", "B", "A", "C"]); // 1, 2, 10 (nome seria Alfa, Meio, Zeta)
+    expect(ids(ordenarLinhasProduto(linhas, COL_SEMANA, "desc", resolver))).toEqual(["A", "B", "D", "C"]);
+    // a célula continua mostrando o NOME
+    expect(textoDaCelula(linhas[0], COL_SEMANA, resolver)).toBe("Meio");
   });
 
   it("colar por NOME grava o número; por NÚMERO também (planilha antiga); o nome vale antes do número", () => {
@@ -117,6 +131,22 @@ describe("anti-drift — nenhuma lista fixa de Lançamento sobrou em src/", () =
   it("nenhum arquivo de src/ tem a lista fixa (as opções vêm de useLancamentoOpcoes / opcoesLancamento)", () => {
     const achados = arquivos(SRC).filter((f) => LISTA_FIXA.test(readFileSync(f, "utf8"))).map((f) => f.slice(SRC.length));
     expect(achados).toEqual([]);
+  });
+  it("M2: os selects que GRAVAM o Lançamento (Sheet, Criar vários cards) ficam desabilitados com 'Tentar de novo' enquanto a lista da loja não chega; a grade, o lote e o Dev não oferecem o padrão", () => {
+    for (const rel of ["components/planejamento/PlanejamentoDetail.tsx", "routes/_authenticated/criacao.planejamento.tsx"]) {
+      const src = readFileSync(SRC + rel, "utf8");
+      expect(src, rel).toMatch(/disabled=\{!lancPronto\}/);
+      expect(src, rel).toMatch(/Não foi possível carregar os lançamentos\.[\s\S]{0,120}Tentar de novo/);
+      expect(src, rel).toMatch(/lancRefetch/);
+    }
+    expect(readFileSync(SRC + "components/planejamento/grade/useProdutosGrade.ts", "utf8")).toMatch(/semanas: lancPronto \?/);
+    expect(readFileSync(SRC + "components/planejamento/BulkEditDialog.tsx", "utf8")).toMatch(/lancPronto \? opcoesLancamento/);
+    expect(readFileSync(SRC + "components/desenvolvimento/modelo-detail/ModeloInfoSection.tsx", "utf8")).toMatch(/lancPronto \? opcoesLancamento/);
+  });
+  it("M6: os 3 filtros 'Lançamento nº' unem a lista com os números presentes nos dados (opcoesLancamentoComValores)", () => {
+    for (const rel of ["routes/_authenticated/criacao.planejamento.tsx", "routes/_authenticated/criacao.desenvolvimento.tsx", "routes/_authenticated/expedicao.lancamentos.tsx"]) {
+      expect(readFileSync(SRC + rel, "utf8"), rel).toMatch(/label: "Lançamento nº"[^\n]*opcoesLancamentoComValores\(lancamentos, /);
+    }
   });
   it("toda tela que lista Lançamento usa o hook (não a lista fixa)", () => {
     const precisam = [
