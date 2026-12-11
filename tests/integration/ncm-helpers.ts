@@ -4,6 +4,13 @@
  * quiser o estado "depois" num teste. Ordem da ida: 100000 (gatilho) -> 110000 (limpeza com backup) -> 120000 (exemplo da API).
  * Os que ja estao vivos na copia sao pulados (100000: funcao do gatilho existe; 110000: tabela de backup existe; 120000: md5 de
  * `_integracao_exemplo` ja e o DEPOIS). O 120000 recusa (guarda md5) se outra frente mudou `_integracao_exemplo` - e o comportamento certo.
+ *
+ * ATENCAO (rodar com a copia QUIETA e `--no-file-parallelism`): a 110000 dentro de CADA txn de teste faz `FOR UPDATE` nas linhas legadas com
+ * pontuacao (24 na copia de 11/dez: 16 modelos, 6 artigos, 2 aviamentos) - txns de testes em paralelo se esperam e dao 55P03/40P01 falsos.
+ * SENTINELA da limpeza = "a tabela de backup existe": um `_down` da 110000 DEIXA a tabela (o backup fica), entao depois dele `aplicaNcm`
+ * acharia a limpeza "viva". Reaplicar a 110000 e seguro (idempotente: sem candidatos = 0 mudancas); se voltar a limpeza numa txn e quiser
+ * limpar de novo, chame `aplicarArquivo(c, NCM_MIG_LIMPEZA)` direto. O gancho roda no INICIO da txn (antes de qualquer `_down`), entao
+ * isso so importa para quem chamar `aplicaNcm` no meio do teste.
  */
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
