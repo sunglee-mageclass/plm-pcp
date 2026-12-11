@@ -12,25 +12,62 @@
 export const MSG_NCM_INVALIDO = "O NCM precisa ter exatamente 8 números (sem ponto, letra ou outro caractere).";
 export const PLACEHOLDER_NCM = "8 números, ex.: 61091000";
 
-/** NCM no formato 4+2+2 números, separador opcional (ponto, traço ou espaço) entre os grupos e SEM número colado antes ou depois. Sem lookbehind
- *  (`(?:^|\D)` no lugar): Safari < 16.4 recusa a regex inteira e derrubaria o módulo. */
-const PADRAO_NCM = /(?:^|\D)(\d{4})[.\-\s]?(\d{2})[.\-\s]?(\d{2})(?!\d)/;
+// Fim de um candidato a NCM: nenhum número colado depois — nem "ponto/traço + número" (seria o começo de OUTRO número pontuado: "6104.43.00" +
+// ".12"/"6204.43.00" grudado). Espaço NÃO entra aqui: é a fronteira entre números ("6104.43.00 6204.43.00" → o 1º vale).
+// Início: nenhum número colado antes. Tudo SEM lookbehind (`(?:^|\D)` no lugar): Safari < 16.4 recusa a regex inteira e derrubaria o módulo.
+const FIM_NCM = "(?![.\\-]?\\d)";
+/** (a) candidato COM PONTO: 0000.00.00, 0000.0000 ou 00.00.00.00. Sem flag `g`/`y` (sem estado entre chamadas). */
+const NCM_COM_PONTO = new RegExp(`(?:^|\\D)(?:\\d{4}\\.\\d{2}\\.\\d{2}|\\d{4}\\.\\d{4}|\\d{2}\\.\\d{2}\\.\\d{2}\\.\\d{2})${FIM_NCM}`);
+/** (b)/(c) 4+2+2 com separador (ponto, traço ou espaço) opcional entre os grupos; separador vazio = 8 números seguidos. Usada com `g` numa cópia LOCAL. */
+const NCM_EM_GRUPOS = `(?:^|\\D)(\\d{4})([.\\-\\s]?)(\\d{2})([.\\-\\s]?)(\\d{2})${FIM_NCM}`;
 
 /**
  * O que a pessoa digita/cola → só números, no máximo 8. Vazio/nulo ⇒ "".
  *  - Até 8 números no texto: fica só com os números ("NCM: 6204.43.00" → "62044300"; "6104.4300" → "61044300").
- *  - MAIS de 8 números (colou um texto com outros números junto): procura nele o NCM no formato 4+2+2 (ver `PADRAO_NCM`; o 1º que casar) e cola só
- *    esses 8 ("lote 12 - NCM 6104.43.00" → "61044300"; "Ref 123456789 NCM 5806.20.00" → "58062000"); sem o padrão isolado, ficam os 8
- *    PRIMEIROS números ("610443009999" → "61044300"). Sem aviso e sem recusar a colagem (pedido do dono).
+ *  - MAIS de 8 números (colou um texto com outros números junto): procura o NCM por PREFERÊNCIA — (a) candidato COM PONTO (0000.00.00, 0000.0000 ou
+ *    00.00.00.00); (b) 4+2+2 com traço/espaço entre os grupos; (c) 8 números seguidos isolados; (d) os 8 PRIMEIROS números. Em cada nível vale o 1º
+ *    que casar, sem número colado antes e sem número (nem ponto/traço + número) colado depois: "VECM10000123 6104.43.00" → "61044300" (o ponto ganha
+ *    da REF de 8 números); "lote 12 - NCM 6104.43.00" → "61044300"; "610443009999" → "61044300". Sem aviso e sem recusar a colagem (pedido do dono).
  *  - Digitar continua igual: o campo só tem dígitos, então o 9º número não é aceito.
- * Só para digitar/colar — o Importar usa `lerNcmBruto` (estrito: não adivinha, a linha vira erro).
+ * Só para digitar/colar — o Importar usa `lerNcmBruto` (estrito: não adivinha, a linha vira erro). Colar num campo que JÁ tem valor: `aoColarNcm`.
  */
 export function filtrarNcm(s: string | null | undefined): string {
   const t = s ?? "";
   const numeros = t.replace(/\D/g, "");
   if (numeros.length <= 8) return numeros;
-  const m = PADRAO_NCM.exec(t);
-  return m ? m[1] + m[2] + m[3] : numeros.slice(0, 8);
+  const comPonto = NCM_COM_PONTO.exec(t);
+  if (comPonto) return comPonto[0].replace(/\D/g, "");
+  const re = new RegExp(NCM_EM_GRUPOS, "g");
+  let semSeparador: string | null = null;
+  for (let m = re.exec(t); m; m = re.exec(t)) {
+    const ncm = m[1] + m[3] + m[5];
+    if (m[2] || m[4]) return ncm; // (b) com traço/espaço entre os grupos
+    semSeparador ??= ncm; // (c) 8 seguidos isolados: só vale se não houver (b)
+  }
+  return semSeparador ?? numeros.slice(0, 8);
+}
+
+/** O mínimo que `aoColarNcm` usa do evento de colar (compatível com `React.ClipboardEvent` e com o do DOM). */
+export type EventoColarNcm = { clipboardData: { getData: (tipo: string) => string } | null; preventDefault: () => void };
+
+/**
+ * Ctrl+V num campo de NCM. O navegador JUNTA o colado ao que já está no campo (cursor no meio/fim): com "6104.4300" no campo, colar "6204.43.00"
+ * chegaria ao `onChange` como "43006204" (o filtro não tem como saber que era um NCM novo). Então, se o texto colado (SÓ ele, `clipboardData`) tem um
+ * NCM de 8 números (`filtrarNcm` devolve 8), cancela o colar nativo e entrega o NCM INTEIRO a `aplicar`: o campo todo VIRA esse NCM (substitui, não
+ * junta). Com menos de 8 números no colado ("43.00" num campo com "6104") não faz nada: o colar normal acontece e o `onChange` filtra.
+ * `deixarBlocoParaAGrade`: nas células das grades, texto de planilha (TAB/linhas/aspas) é do colar de VÁRIAS células da tabela — não intercepta.
+ */
+export function aoColarNcm(
+  e: EventoColarNcm,
+  aplicar: (ncm: string) => void,
+  o?: { deixarBlocoParaAGrade?: boolean },
+): void {
+  const texto = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+  if (o?.deixarBlocoParaAGrade && /[\t\r\n"]/.test(texto)) return;
+  const ncm = filtrarNcm(texto);
+  if (ncm.length < 8) return;
+  e.preventDefault();
+  aplicar(ncm);
 }
 
 /** Vazio (ou só espaço) é válido — o NCM é opcional; preenchido precisa ter EXATAMENTE 8 números. */

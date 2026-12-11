@@ -144,8 +144,9 @@ function resolverCelula(
     // inclui Coleção/Subcoleção sem OTB (texto livre)
     if (k === "ncm") {
       if (vazia) return { ok: true, campos: { ncm: null } };
-      // NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (9+ números guardam os 8 primeiros). Texto SEM número nenhum
-      // ("abc") NÃO é aplicado — nunca apaga o NCM existente em silêncio.
+      // NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (`filtrarNcm`): com mais de 8 números no texto acha o NCM por preferência
+      // (com ponto > traço/espaço > 8 seguidos) e, sem candidato, guarda os 8 primeiros. Texto SEM número nenhum ("abc") NÃO é aplicado —
+      // nunca apaga o NCM existente em silêncio.
       const ncm = filtrarNcm(texto);
       if (ncm === "") return falha("numero-invalido", `"${texto}" não é um NCM — só números (8)`);
       return { ok: true, campos: { ncm } };

@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import type { ColunaGrade } from "@/lib/tecido-grade/colunas";
 import { OPCAO_VAZIA, casasDaColuna, controleDaCelula, ehTextoGrande, ehTextoLongo, permiteVazio, type OpcaoSelect } from "@/lib/tecido-grade/celulas";
 import { MOTIVO_GENERICO, MOTIVO_SOMENTE_LEITURA } from "@/lib/grade-bloqueio";
-import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 
 /** Realce âmbar da célula com alteração ainda não salva (o mesmo "selo âmbar" do resto do sistema). */
 const REALCE_SUJO = "border-amber-500 bg-amber-50 dark:bg-amber-500/10";
@@ -184,6 +184,8 @@ export function CelulaTecido({
         const v = coluna.key === "ncm" ? filtrarNcm(e.target.value) : e.target.value;
         onChange?.(v === "" ? null : v);
       }}
+      // NCM: colar um NCM de 8 números SUBSTITUI o campo (o nativo juntaria ao valor que já está lá); bloco de planilha segue com o colar da grade
+      onPaste={coluna.key === "ncm" ? (e) => aoColarNcm(e, (v) => onChange?.(v), { deixarBlocoParaAGrade: true }) : undefined}
     />
   );
 }

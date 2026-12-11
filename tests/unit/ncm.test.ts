@@ -1,7 +1,7 @@
 // NCM só com 8 números (dono, 11/12): fonte única `src/lib/ncm.ts` + os campos que a usam + a tradução do erro do servidor.
 // O gatilho do banco (`trg_ncm_digitos`, Task 1) recusa `P0001 ncm_invalido:` quando o NCM MUDA e não fecha 8 números; a tela
 // filtra o que a pessoa DIGITA/COLA e NUNCA reescreve um valor que veio do servidor (valor antigo com ponto, produto travado).
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   ncmValido,
   ncmMudouInvalido,
   ncmParaDuplicar,
+  aoColarNcm,
   MSG_NCM_INVALIDO,
   PLACEHOLDER_NCM,
 } from "@/lib/ncm";
@@ -28,22 +29,53 @@ describe("filtrarNcm — só números, no máximo 8 (o que a pessoa DIGITA/COLA;
     expect(filtrarNcm("62044300999")).toBe("62044300");
   });
   // Pedido do dono (11/12): "ele reconhecesse o que é ponto e o que não é; se for copia e cola, já cola sozinho só com os números, em vez de alertar".
-  // Texto com MAIS de 8 números: procura o NCM no formato 4+2+2 (separador opcional: ponto, traço ou espaço; sem número colado antes/depois) e fica
-  // com esses 8; não achou o padrão, ficam os 8 primeiros. Até 8 números: só os números, como sempre. Digitar não muda (o campo só recebe dígitos).
-  it("colar texto com outros números: acha o NCM no formato 4+2+2 (o 1º que casar) e cola só ele", () => {
+  // Texto com MAIS de 8 números: procura o NCM por PREFERÊNCIA — (a) com PONTO (0000.00.00, 0000.0000, 00.00.00.00); (b) com traço/espaço entre os
+  // grupos; (c) 8 números seguidos isolados; (d) os 8 primeiros. Em todos o candidato não pode ter número colado antes, nem "número" (ou ponto/traço +
+  // número) logo depois. Até 8 números: só os números, como sempre. Digitar não muda (o campo só recebe dígitos).
+  it("colar texto com outros números: acha o NCM no formato 4+2+2 e cola só ele", () => {
     expect(filtrarNcm("6104.43.00")).toBe("61044300");
     expect(filtrarNcm("NCM: 6204.43.00")).toBe("62044300");
     expect(filtrarNcm("6104.4300")).toBe("61044300");
     expect(filtrarNcm("lote 12 - NCM 6104.43.00")).toBe("61044300"); // antes dava "12610443"
     expect(filtrarNcm("6104.43.00 - lote 12")).toBe("61044300");
     expect(filtrarNcm("Ref 123456789 NCM 5806.20.00")).toBe("58062000");
-    expect(filtrarNcm("6104-43-00 e 6204.43.00")).toBe("61044300"); // o 1º que casar
     expect(filtrarNcm("NCM 6109 10 00 (malha)")).toBe("61091000"); // separador pode ser espaço
+  });
+  // Re-review I-1/I-2: o NCM de verdade ganha de código/REF/data que vêm junto (preferência: com ponto > traço/espaço > 8 seguidos > 8 primeiros).
+  it("preferência: o candidato COM PONTO ganha de REF de 8 números, código, data e número solto", () => {
+    expect(filtrarNcm("VECM10000123 6104.43.00")).toBe("61044300"); // REF do sistema (8 números) + NCM
+    expect(filtrarNcm("REF VECM10000123 NCM 6104.43.00")).toBe("61044300");
+    expect(filtrarNcm("10000123\t6104.43.00")).toBe("61044300"); // 2 células coladas num campo só
+    expect(filtrarNcm("2026 6104.43.00")).toBe("61044300"); // antes dava "20266104"
+    expect(filtrarNcm("4521\t6104.43.00")).toBe("61044300"); // antes dava "45216104"
+    expect(filtrarNcm("11/12/2026 6104.43.00")).toBe("61044300");
+    expect(filtrarNcm("2026-12-11 NCM 6104.43.00")).toBe("61044300"); // a data ISO tem cara de 4-2-2 com traço: o ponto ganha
+    expect(filtrarNcm("lote 12 61.04.43.00")).toBe("61044300"); // 2+2+2+2 com ponto
+    expect(filtrarNcm("lote 12 6104.4300")).toBe("61044300"); // 4+4 com ponto
+    expect(filtrarNcm("NCM 6104.43.00 12 peças")).toBe("61044300");
+    expect(filtrarNcm("NCM 6104.43.00.")).toBe("61044300"); // ponto final da frase
+    expect(filtrarNcm("6104.43.00 Ex 01")).toBe("61044300");
+  });
+  it("com dois NCMs: o 1º com ponto; um com ponto ganha de outro só com traço/espaço", () => {
+    expect(filtrarNcm("6104.43.00 6204.43.00")).toBe("61044300");
+    expect(filtrarNcm("6104-43-00 e 6204.43.00")).toBe("62044300"); // o ponto ganha do traço
+    expect(filtrarNcm("6104 43 00 e 6204-43-00")).toBe("61044300"); // sem ponto: o 1º com separador
+  });
+  it("sem ponto: traço/espaço entre os grupos ganha de 8 números seguidos; 8 seguidos isolados ganham dos 8 primeiros", () => {
+    expect(filtrarNcm("REF 10000123 NCM 6104-43-00")).toBe("61044300");
+    expect(filtrarNcm("12 3456 78 90")).toBe("34567890"); // 3456 78 90 (espaço) tem cara de 4+2+2
+    expect(filtrarNcm("VECM10000123 61044300")).toBe("10000123"); // sem rótulo nem separador não há como distinguir REF de NCM (limite da regra)
+    expect(filtrarNcm("lote 12 NCM 61044300")).toBe("61044300");
+  });
+  // Re-review I-1: o fim do candidato não pode ser o começo de OUTRO número pontuado (antes inventava um NCM de 8 números válido, sem aviso).
+  it("candidato seguido de .NN / -NN (começo de outro número) não vale; sem outro candidato, 8 primeiros (= antes)", () => {
+    expect(filtrarNcm("6104.43.006204.43.00")).toBe("61044300"); // dois NCMs grudados: antes "00620443"
+    expect(filtrarNcm("6104.43.00.12")).toBe("61044300");
+    expect(filtrarNcm("6104.4300-12")).toBe("61044300");
   });
   it("sem o padrão isolado, ficam os 8 primeiros números (como antes)", () => {
     expect(filtrarNcm("610443009999")).toBe("61044300");
     expect(filtrarNcm("12 345 678 90")).toBe("12345678"); // nenhum grupo 4+2+2 isolado
-    expect(filtrarNcm("12 3456 78 90")).toBe("34567890"); // este TEM 4+2+2 isolado (3456 78 90): o padrão vale com espaço
     expect(filtrarNcm("x61044300999y")).toBe("61044300");
   });
   it("até 8 números: só os números, sem procurar padrão (digitar continua igual)", () => {
@@ -108,6 +140,64 @@ describe("ncmMudouInvalido — só quando MUDOU em relação ao carregado e não
     expect(ncmMudouInvalido("abc", null)).toBe(true);
     expect(ncmMudouInvalido("abc", "")).toBe(true);
     expect(ncmMudouInvalido("abc", "abc")).toBe(false); // intocado, mesmo texto
+  });
+});
+
+// Re-review I-1(b): colar num campo que JÁ tem valor — o navegador JUNTA o colado ao que já está lá ("6104.4300" + "6204.43.00" → "43006204"). O
+// handler cancela o colar nativo quando o colado traz um NCM de 8 números e o campo inteiro VIRA esse NCM; com menos de 8 números deixa o colar normal.
+describe("aoColarNcm — colar num campo de NCM", () => {
+  const evento = (texto: string | null) => {
+    const preventDefault = vi.fn();
+    return { preventDefault, clipboardData: texto === null ? null : { getData: (t: string) => (t === "text/plain" ? texto : "") } };
+  };
+  it("NCM de 8 números no colado: cancela o colar nativo e entrega o NCM INTEIRO (substitui, não junta)", () => {
+    const e = evento("6204.43.00");
+    const aplicar = vi.fn();
+    aoColarNcm(e, aplicar);
+    expect(e.preventDefault).toHaveBeenCalledTimes(1);
+    expect(aplicar).toHaveBeenCalledWith("62044300");
+  });
+  it("acha o NCM no meio do texto colado (REF/código/data junto; o ponto ganha)", () => {
+    for (const [colado, esperado] of [
+      ["VECM10000123 6104.43.00", "61044300"],
+      ["10000123\t6104.43.00", "61044300"],
+      ["lote 12 - NCM 6104.43.00", "61044300"],
+      ["610443009999", "61044300"],
+    ] as const) {
+      const aplicar = vi.fn();
+      aoColarNcm(evento(colado), aplicar);
+      expect(aplicar).toHaveBeenCalledWith(esperado);
+    }
+  });
+  it("menos de 8 números no colado ('43.00'): NÃO cancela — o colar normal acontece e o onChange filtra", () => {
+    const e = evento("43.00");
+    const aplicar = vi.fn();
+    aoColarNcm(e, aplicar);
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(aplicar).not.toHaveBeenCalled();
+    // …e o que o navegador monta ("6104" + "43.00" = "610443.00") o filtro do onChange fecha em 8 números
+    expect(filtrarNcm("610443.00")).toBe("61044300");
+  });
+  it("sem clipboardData ou colado vazio/sem número: nada acontece", () => {
+    for (const e of [evento(null), evento(""), evento("abc")]) {
+      const aplicar = vi.fn();
+      aoColarNcm(e, aplicar);
+      expect(e.preventDefault).not.toHaveBeenCalled();
+      expect(aplicar).not.toHaveBeenCalled();
+    }
+  });
+  it("nas grades (deixarBlocoParaAGrade): texto de planilha (TAB/linhas/aspas) é do colar de várias células — não intercepta; valor simples sim", () => {
+    for (const bloco of ["10000123\t6104.43.00", "6104.43.00\n6204.43.00", '"6104.43.00"']) {
+      const e = evento(bloco);
+      const aplicar = vi.fn();
+      aoColarNcm(e, aplicar, { deixarBlocoParaAGrade: true });
+      expect(e.preventDefault).not.toHaveBeenCalled();
+      expect(aplicar).not.toHaveBeenCalled();
+    }
+    const e = evento("VECM10000123 6104.43.00");
+    const aplicar = vi.fn();
+    aoColarNcm(e, aplicar, { deixarBlocoParaAGrade: true });
+    expect(aplicar).toHaveBeenCalledWith("61044300");
   });
 });
 
@@ -196,6 +286,26 @@ describe("cada campo de NCM usa o filtro único de @/lib/ncm", () => {
     const h = ler("src/components/planejamento/planejamento-detail/helpers.ts");
     expect(h).not.toMatch(/replace\(\/\[\^0-9\.\]\/g/);
     expect(h).toMatch(/export \{[^}]*filtrarNcm[^}]*\} from "@\/lib\/ncm"/);
+  });
+
+  // Todo <input> de NCM intercepta o colar (colar com valor já no campo substitui, não junta); nas células das grades o bloco de planilha fica com a grade.
+  const INPUTS_COM_COLAR: Array<[string, string, boolean]> = [
+    ["Sheet do Planejamento", "src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx", false],
+    ["Cadastro de Tecidos — novo", "src/routes/_authenticated/cadastro.tecidos.index.tsx", false],
+    ["Cadastro de Tecidos — editar", "src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx", false],
+    ["Cadastro de Aviamentos", "src/routes/_authenticated/cadastro.aviamentos.tsx", false],
+    ["Integração › Produtos", "src/components/integracao/CelulaCampo.tsx", false],
+    ["Exportar › Visão Geral", "src/components/exportar/PreviaTabela.tsx", false],
+    ["Importar Dados — grade da análise", "src/components/importar/TabelaAnalise.tsx", false],
+    ["Grade de Produtos — célula", "src/components/planejamento/grade/CelulaProduto.tsx", true],
+    ["Grade de Tecidos — célula", "src/components/tecido/grade/CelulaTecido.tsx", true],
+    ["Grade de Aviamentos — célula", "src/components/aviamento/grade/CelulaAviamento.tsx", true],
+  ];
+  it.each(INPUTS_COM_COLAR)("%s liga o colar do NCM (aoColarNcm)", (_nome, arquivo, grade) => {
+    const s = ler(arquivo);
+    expect(s).toMatch(/import \{[^}]*\baoColarNcm\b[^}]*\} from "@\/lib\/ncm"/);
+    expect(s).toMatch(/onPaste=\{[^\n]*aoColarNcm\(/);
+    if (grade) expect(s).toContain("deixarBlocoParaAGrade: true");
   });
 
   it("os inputs digitáveis usam teclado numérico e o placeholder novo (nada de 0000.00.00 nem decimal)", () => {

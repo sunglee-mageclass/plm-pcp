@@ -66,7 +66,7 @@ import { useAbrirCard } from "./abrir-card";
 import { useTenantBranding } from "@/hooks/useTenantBranding";
 import { cn } from "@/lib/utils";
 import { precoAnteriorOuNull } from "@/components/planejamento/planejamento-detail/helpers";
-import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { infoCategoriaTecido, infoCusto, type CampoDef, type ColunaEditavel } from "@/lib/integracao/campos";
 import { infoEdicao, travaOuGate, TEXTO_TRAVADO_INTEGRADO, TEXTO_TRAVADO_INTEGRAVEL } from "@/lib/integracao/celula";
 import {
@@ -623,7 +623,8 @@ export function CelulaCampo({ campo, produto: p, indice, rascunho: r, previa, sa
       <Input aria-label={ariaLabel} inputMode="numeric" placeholder={PLACEHOLDER_NCM} disabled={salvando}
         aria-invalid={ncmInvalido || undefined} title={ncmInvalido ? MSG_NCM_INVALIDO : undefined}
         className={cn("h-8 min-w-[9rem]", realce, ncmInvalido && "border-destructive")}
-        value={String(r.valores[col] ?? "")} onChange={(e) => set(filtrarNcm(e.target.value) || null)} />
+        value={String(r.valores[col] ?? "")} onChange={(e) => set(filtrarNcm(e.target.value) || null)}
+        onPaste={(e) => aoColarNcm(e, (v) => set(v || null))} />
     );
   } else {
     controle = (

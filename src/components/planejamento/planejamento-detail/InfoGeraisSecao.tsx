@@ -21,7 +21,7 @@ import { Secao, FieldText, FieldSelect } from "@/components/planejamento/planeja
 import type { OpcaoOrigem } from "@/components/planejamento/planejamento-detail/comprado";
 import { InfoHover } from "@/components/shared/InfoHover";
 import { numeroDoInput } from "@/components/planejamento/planejamento-detail/helpers";
-import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { tituloAoDigitar, tituloAoSair, tituloExibido } from "@/lib/titulo-pagina";
 import { hoverTituloHerdado, seloTitulo, tituloAutomatico as tituloAutomaticoDe, type VersaoAnteriorInfo } from "@/lib/versao-anterior";
 import { FalhaVersaoAnterior } from "@/components/shared/FalhaVersaoAnterior";
@@ -201,6 +201,8 @@ export function InfoGeraisSecao({
                     placeholder={PLACEHOLDER_NCM}
                     value={draft.ncm ?? ""}
                     onChange={(e) => { const v = filtrarNcm(e.target.value); setDraftTracked((d) => ({ ...d, ncm: v === "" ? null : v })); }}
+                    // colar um NCM de 8 números SUBSTITUI o campo (o colar nativo juntaria ao valor que já está lá: "6104.4300" + "6204.43.00" → "43006204")
+                    onPaste={(e) => aoColarNcm(e, (v) => setDraftTracked((d) => ({ ...d, ncm: v })))}
                     aria-invalid={ncmInvalido || undefined}
                     aria-describedby={ncmInvalido ? "ncm-produto-aviso" : undefined}
                     className={ncmInvalido ? "border-destructive" : undefined}

@@ -46,9 +46,10 @@ const mapear = (bloco: string[][], col: string, existentes = 1, extra = {}) =>
     ...extra,
   });
 
-// NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (ponto some; 9+ guardam os 8 primeiros); texto sem número não apaga o NCM.
+// NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (ponto some; com texto/números a mais acha o NCM por preferência: ponto > traço/espaço >
+// 8 seguidos > 8 primeiros); texto sem número não apaga o NCM.
 describe("NCM colado", () => {
-  it("'9606.21.00' → '96062100'; 9+ números guardam os 8 primeiros; 'abc' é ignorado (não apaga o NCM)", () => {
+  it("'9606.21.00' → '96062100'; acha o NCM no meio de outros números (ponto ganha de REF/código); sem candidato, 8 primeiros; 'abc' é ignorado (não apaga o NCM)", () => {
     const col = (t: string) => mapear([[t]], "ncm");
     expect(col("9606.21.00").patches[0].valor).toBe("96062100");
     expect(col("NCM: 9606,21-00").patches[0].valor).toBe("96062100");
@@ -56,6 +57,7 @@ describe("NCM colado", () => {
     // dono: colar texto com outros números junto acha o NCM 4+2+2 e cola só ele, sem alerta
     expect(col("lote 12 - NCM 9606.21.00").patches[0].valor).toBe("96062100");
     expect(col("9606.21.00 - lote 12").patches[0].valor).toBe("96062100");
+    expect(col("VECM10000123 9606.21.00").patches[0].valor).toBe("96062100"); // o NCM com ponto ganha da REF de 8 números
     const r = col("abc");
     expect(r.patches).toEqual([]);
     expect(r.ignoradas[0]).toMatchObject({ colKey: "ncm", motivo: "numero-invalido" });

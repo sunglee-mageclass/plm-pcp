@@ -16,7 +16,7 @@ import { CelulaLookup } from "@/components/importar/CelulaLookup";
 import { IdentificacaoCelula } from "@/components/importar/IdentificacaoCelula";
 import { rotuloTamanho } from "@/lib/import/entities/insumo.descriptor";
 import { parseNumeroBR } from "@/lib/import/parse";
-import { filtrarNcm } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm } from "@/lib/ncm";
 import type { OpcoesLookup } from "@/lib/import/lookup";
 import type { EntidadeAgregada, EstadoEntidade, EntityImportDescriptor } from "@/lib/import/types";
 import { temErroBloqueante } from "@/lib/import/aggregate";
@@ -189,7 +189,8 @@ function renderCelula(c: import("@/lib/import/types").GridColuna, ctx: CelCtx): 
         return <UnidadeCell value={String(cabValor(c.campoId) ?? "metro")} onChange={(u) => onPatchCab(c.campoId, u)} />;
       case "texto":
         // NCM só com 8 números: o que a pessoa digita/cola na análise passa pelo MESMO filtro dos outros campos de NCM.
-        return <TextCell value={String(cabValor(c.campoId) ?? "")} onChange={(x) => onPatchCab(c.campoId, (c.campoId === "ncm" ? filtrarNcm(x) : x) || null)} wide={c.wide} narrow={c.narrow} />;
+        return <TextCell value={String(cabValor(c.campoId) ?? "")} onChange={(x) => onPatchCab(c.campoId, (c.campoId === "ncm" ? filtrarNcm(x) : x) || null)} wide={c.wide} narrow={c.narrow}
+          onPaste={c.campoId === "ncm" ? (e) => aoColarNcm(e, (v) => onPatchCab(c.campoId, v || null)) : undefined} />;
       case "num":
         return <TextCell value={fmt(cabValor(c.campoId), c.moeda)} onChange={(x) => onPatchCab(c.campoId, parseNum(x))} narrow num />;
       case "multi-lookup":
@@ -280,7 +281,7 @@ function FotoVariante({ file, onTrocar }: { file: File | null; onTrocar: (f: Fil
 // `value` já vem FORMATADO do pai (fmt). Em campo numérico, formatar a cada tecla faria o
 // cursor pular e engoliria a vírgula em progresso; por isso, enquanto FOCADO, o input edita
 // texto cru (estado local) e só ressincroniza com o `value` formatado do pai ao desfocar.
-function TextCell({ value, onChange, narrow, wide, num, disabled }: { value: string; onChange: (v: string) => void; narrow?: boolean; wide?: boolean; num?: boolean; disabled?: boolean }) {
+function TextCell({ value, onChange, narrow, wide, num, disabled, onPaste }: { value: string; onChange: (v: string) => void; narrow?: boolean; wide?: boolean; num?: boolean; disabled?: boolean; onPaste?: React.ClipboardEventHandler<HTMLInputElement> }) {
   const [editando, setEditando] = useState<string | null>(null);
   if (disabled) return null;
   return (
@@ -291,6 +292,7 @@ function TextCell({ value, onChange, narrow, wide, num, disabled }: { value: str
       onFocus={num ? () => setEditando(value) : undefined}
       onChange={(e) => { if (num) setEditando(e.target.value); onChange(e.target.value); }}
       onBlur={num ? () => setEditando(null) : undefined}
+      onPaste={onPaste}
     />
   );
 }

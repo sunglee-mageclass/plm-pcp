@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act } from "react";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { colar } from "./colar-ncm-helper";
 import {
   botaoSalvar,
   celula,
@@ -296,6 +297,23 @@ describe("staging: NADA grava antes do Salvar", () => {
     await digitar(celula(t.container, "NCM de Modelo M1"), "6104abc.43,00 99");
     expect(celula(t.container, "NCM de Modelo M1").value).toBe("61044300");
     expect(celula(t.container, "NCM de Modelo M1").getAttribute("inputmode")).toBe("numeric");
+    await t.desmontar();
+  });
+  // Re-review (colar): colar num campo que JÁ tem valor — o navegador junta ("6104.4300" + "6204.43.00" → "43006204"); a célula intercepta e substitui.
+  it("NCM: colar '6204.43.00' numa célula que JÁ tem o NCM legado '6104.4300' vira '62044300' (substitui); colar parcial segue o fluxo normal; e salva", async () => {
+    estado.todasPermissoes = true;
+    estado.modelos = [mod("M1", { rev: 5, ncm: "6104.4300" })];
+    const t = await montar();
+    expect(celula(t.container, "NCM de Modelo M1").value).toBe("6104.4300"); // o antigo aparece como veio
+    expect(await colar(celula(t.container, "NCM de Modelo M1"), "6204.43.00")).toBe(true);
+    expect(celula(t.container, "NCM de Modelo M1").value).toBe("62044300");
+    await digitar(celula(t.container, "NCM de Modelo M1"), "6104");
+    expect(await colar(celula(t.container, "NCM de Modelo M1"), "43.00")).toBe(false); // menos de 8 números: colar normal
+    expect(celula(t.container, "NCM de Modelo M1").value).toBe("61044300");
+    await colar(celula(t.container, "NCM de Modelo M1"), "VECM10000123 6204.43.00");
+    expect(celula(t.container, "NCM de Modelo M1").value).toBe("62044300");
+    await salvar();
+    expect(updates).toEqual([{ id: "M1", rev: 5, payload: { ncm: "62044300" } }]);
     await t.desmontar();
   });
   it("NCM: editado que não fecha 8 números fica em vermelho e o Salvar DESSA linha recusa com o aviso (nada vai ao servidor)", async () => {

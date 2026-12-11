@@ -25,7 +25,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { DateField } from "@/components/shared/DateField";
 import { valueToMasked } from "@/lib/money-mask";
@@ -426,6 +426,7 @@ export function PreviaTabela({
                             title={ncmInvalido ? MSG_NCM_INVALIDO : undefined}
                             className={cn("h-7 px-1.5 text-sm", ncmInvalido && "border-destructive")}
                             onChange={(e) => onEditarCelula?.(modeloId, k, filtrarNcm(e.target.value))}
+                            onPaste={(e) => aoColarNcm(e, (v) => onEditarCelula?.(modeloId, k, v))} // colar um NCM de 8 números SUBSTITUI o campo
                           />
                         ) : estado.entrada === "money" ? (
                           <MoneyInput

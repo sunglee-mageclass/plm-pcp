@@ -32,7 +32,7 @@ import {
   type OpcaoSelect,
 } from "@/lib/aviamento-grade/celulas";
 import { MOTIVO_GENERICO, MOTIVO_SOMENTE_LEITURA } from "@/lib/grade-bloqueio";
-import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { AVIAMENTO_BUCKET } from "./useFotoVariante";
 
 /** Realce âmbar da célula com alteração ainda não salva (o mesmo "selo âmbar" do resto do sistema). */
@@ -249,6 +249,8 @@ export function CelulaAviamento({
         const v = coluna.key === "ncm" ? filtrarNcm(e.target.value) : e.target.value;
         onChange?.(v === "" ? null : v);
       }}
+      // NCM: colar um NCM de 8 números SUBSTITUI o campo (o nativo juntaria ao valor que já está lá); bloco de planilha segue com o colar da grade
+      onPaste={coluna.key === "ncm" ? (e) => aoColarNcm(e, (v) => onChange?.(v), { deixarBlocoParaAGrade: true }) : undefined}
     />
   );
 }

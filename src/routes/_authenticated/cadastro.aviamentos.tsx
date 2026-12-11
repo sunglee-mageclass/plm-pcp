@@ -23,7 +23,7 @@ import { useColabPresencaPagina } from "@/hooks/useColabPresencaPagina";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { corApelidoLabel } from "@/lib/variante";
 import { brl } from "@/lib/format";
@@ -1155,6 +1155,7 @@ function AviamentoModal({
                 <Input
                   value={form.ncm}
                   onChange={(e) => set("ncm", filtrarNcm(e.target.value))}
+                  onPaste={(e) => aoColarNcm(e, (v) => set("ncm", v))} // colar um NCM de 8 números SUBSTITUI o campo (não junta ao que já está lá)
                   placeholder={PLACEHOLDER_NCM}
                   inputMode="numeric"
                   aria-invalid={ncmMudouInvalido(form.ncm, initial?.ncm) || undefined}

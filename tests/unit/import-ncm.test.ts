@@ -118,9 +118,10 @@ describe("fontes do Importar Dados usam @/lib/ncm", () => {
     expect(s).toMatch(/import \{ ncmDaPlanilha \} from "@\/lib\/ncm"/);
     expect(s.match(/ncmDaPlanilha\(/g)!.length).toBeGreaterThanOrEqual(2);
   });
-  it("grade da análise: o NCM digitado/colado passa por filtrarNcm", () => {
+  it("grade da análise: o NCM digitado passa por filtrarNcm e o colar por aoColarNcm", () => {
     const s = ler("src/components/importar/TabelaAnalise.tsx");
-    expect(s).toMatch(/import \{ filtrarNcm \} from "@\/lib\/ncm"/);
+    expect(s).toMatch(/import \{[^}]*\bfiltrarNcm\b[^}]*\} from "@\/lib\/ncm"/);
     expect(s).toContain('c.campoId === "ncm" ? filtrarNcm(x) : x');
+    expect(s).toMatch(/onPaste=\{c\.campoId === "ncm" \? \(e\) => aoColarNcm\(e,/);
   });
 });

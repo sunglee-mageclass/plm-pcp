@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { varianteLabel } from "@/lib/variante";
 import { brl } from "@/lib/format";
@@ -742,6 +742,7 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
             <Input
               value={form.ncm ?? ""}
               onChange={(e) => setForm({ ...form, ncm: filtrarNcm(e.target.value) })}
+              onPaste={(e) => aoColarNcm(e, (v) => setForm({ ...form, ncm: v }))} // colar um NCM de 8 números SUBSTITUI o campo (não junta ao que já está lá)
               placeholder={PLACEHOLDER_NCM}
               inputMode="numeric"
               aria-invalid={ncmMudouInvalido(form.ncm, artigo?.ncm) || undefined}

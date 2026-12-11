@@ -248,6 +248,19 @@ describe("Colar do Excel", () => {
     await t.desmontar();
   });
 
+  // Re-review (colar do NCM): colar um NCM de 8 números numa célula que JÁ tem valor SUBSTITUI (o nativo juntaria); colar parcial segue o normal.
+  it("NCM (valor simples): colar '9606.21.00' numa célula que já tem NCM cancela o colar nativo e o campo vira '96062100'; '21.00' (parcial) segue o colar normal", async () => {
+    const t = await montar(PROPS());
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "96060000");
+    const ev = await colar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "9606.21.00");
+    expect(ev.defaultPrevented).toBe(true);
+    await flush(30);
+    expect(porLabel(t.container, "NCM de Botão")[0].value).toBe("96062100");
+    const parcial = await colar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "21.00");
+    expect(parcial.defaultPrevented).toBe(false);
+    await t.desmontar();
+  });
+
   it("foto e transbordo são ignorados e contados; código vazio nunca apaga o do existente", async () => {
     const t = await montar(PROPS());
     // âncora no NCM: ncm, categoria, sub, material, composição, intervalo, largura, obs, cor base(na pai: recusa), apelido, nome var, cód var, preço var, foto, x

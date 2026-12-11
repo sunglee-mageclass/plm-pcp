@@ -303,6 +303,19 @@ describe("TecidosGradeAba: colar do Excel", () => {
     await t.desmontar();
   });
 
+  // Re-review (colar do NCM): colar um NCM de 8 números numa célula que JÁ tem valor SUBSTITUI (o nativo juntaria); colar parcial segue o normal.
+  it("NCM (valor simples): colar '6204.43.00' numa célula que já tem NCM cancela o colar nativo e o campo vira '62044300'; '43.00' (parcial) segue o colar normal", async () => {
+    const t = await montar(PROPS());
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Tecido a1")[0], "61044300");
+    const ev = await colar(porLabel(linhas(t.container)[0], "NCM de Tecido a1")[0], "6204.43.00");
+    expect(ev.defaultPrevented).toBe(true);
+    await flush(30);
+    expect(porLabel(t.container, "NCM de Tecido a1")[0].value).toBe("62044300");
+    const parcial = await colar(porLabel(linhas(t.container)[0], "NCM de Tecido a1")[0], "43.00");
+    expect(parcial.defaultPrevented).toBe(false);
+    await t.desmontar();
+  });
+
   it("valor simples (sem TAB/quebra) NÃO é interceptado: segue o colar normal do campo", async () => {
     const t = await montar(PROPS());
     const ev = await colar(porLabel(linhas(t.container)[0], "Nome de Tecido a1")[0], "Malha");

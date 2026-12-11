@@ -43,6 +43,7 @@ import { FAKE } from "./fake-supabase";
 import { montar, esperar, aguardar, digitar, clicar } from "./dom-helpers";
 import { PlanejamentoDetail } from "@/components/planejamento/PlanejamentoDetail";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { colar } from "../colar-ncm-helper";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
 const linhaModelo = () => ({
@@ -138,6 +139,35 @@ describe("[fix hidratação] Sheet do Planejamento — seção 1: a edição sob
     expect(campo("ncm")!.value).toBe("62044300");
     expect(campo("ncm")!.getAttribute("aria-invalid")).toBeNull();
     expect(document.body.textContent).not.toContain(MSG_NCM_INVALIDO);
+  });
+
+  // Re-review (colar): colar num campo que JÁ tem valor. O navegador JUNTA o colado ao que está lá ("6104.4300" + "6204.43.00" → "43006204", um NCM inventado,
+  // válido e sem aviso). O handler `aoColarNcm` cancela o colar nativo e o campo inteiro VIRA o NCM colado.
+  it.each([
+    ["legado com ponto ('6104.4300')", "6104.4300"],
+    ["já com 8 números ('61044300')", "61044300"],
+  ])("colar um NCM de 8 números num campo que JÁ tem %s: o campo vira o NCM colado (substitui, não junta)", async (_n, atual) => {
+    FAKE.linhas.modelos = [{ ...linhaModelo(), ncm: atual }];
+    await abrirSheet();
+    await aguardar(() => campo("ncm")?.value === atual, "seed");
+    const prevenido = await colar(campo("ncm")!, "6204.43.00");
+    expect(prevenido).toBe(true);
+    expect(campo("ncm")!.value).toBe("62044300");
+    expect(campo("ncm")!.getAttribute("aria-invalid")).toBeNull();
+    await colar(campo("ncm")!, "VECM10000123 5806.20.00", { cursor: "inicio" }); // REF do sistema + NCM, cursor no início
+    expect(campo("ncm")!.value).toBe("58062000");
+    await clicar(botaoSalvar()!);
+    await aguardar(() => toastMock.success.mock.calls.some((c) => c[0] === "Modelo salvo"), "toast Modelo salvo");
+    expect((headerGravado() as any).ncm).toBe("58062000");
+  });
+
+  it("colar parcial ('43.00' num campo com '6104'): segue o colar normal e o filtro fecha em '61044300'", async () => {
+    await abrirSheet();
+    await aguardar(() => campo("ncm")?.value === "0000.00.00", "seed");
+    await digitar(campo("ncm")!, "6104");
+    const prevenido = await colar(campo("ncm")!, "43.00");
+    expect(prevenido).toBe(false); // menos de 8 números no colado: não cancela
+    expect(campo("ncm")!.value).toBe("61044300");
   });
 
   it("NCM antigo CURTO ('111111') que a pessoa não tocou NÃO bloqueia salvar outro campo (sem aviso)", async () => {

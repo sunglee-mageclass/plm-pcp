@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { aoColarNcm, filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { brl } from "@/lib/format";
 
@@ -681,6 +681,7 @@ function CreateTecidoModal({
                 id="ncm-tecido-novo"
                 value={ncm}
                 onChange={(e) => setNcm(filtrarNcm(e.target.value))}
+                onPaste={(e) => aoColarNcm(e, setNcm)} // colar um NCM de 8 números SUBSTITUI o campo (não junta ao que já está lá)
                 placeholder={PLACEHOLDER_NCM}
                 inputMode="numeric"
                 aria-invalid={!ncmValido(ncm) || undefined}
