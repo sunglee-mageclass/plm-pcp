@@ -17,6 +17,8 @@ import { voltaS1SePreciso } from "./seg-s1-helpers";
 // integracao_listar, _integracao_exemplo): os pinos aceitam o sucessor pela cadeia camada → urg-a → urgb (md5CamadaSucessor).
 import { md5CamadaSucessor } from "./camada-helpers";
 import { urgbViva } from "./urgb-helpers";
+// NCM so com 8 numeros (T1): a 130000 redefine _replicar_cards_plan_tecido_core POR CIMA da 20261018100000 (guarda 2f2669cf); volta antes.
+import { voltaNcmReplicarSePreciso } from "./ncm-helpers";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const MIG_TXN = process.env.INTEGRACAO_MIG_TXN === "1";
@@ -185,6 +187,9 @@ export async function voltaL3SkuSePreciso(c: Client): Promise<void> {
   await c.query("SELECT set_config('statement_timeout', $1, true)", [st]);
 }
 export async function voltaPrecoVersaoSePreciso(c: Client): Promise<void> {
+  // LIFO: a 20261229130000 (NCM so 8 numeros) redefine o _replicar por cima da 20261018100000 - os inversos da 20261018/20261014/20261005 (e a
+  // guarda 'dep' da 20261019300000) so rodam sobre o texto 2f2669cf: ela volta ANTES de tudo (sem efeito quando nao esta aplicada).
+  await voltaNcmReplicarSePreciso(c);
   await voltaI3SePreciso(c); // LIFO: a Release I3 (20261030100000..120000) é a mais nova de todas
   await voltaL3SkuSePreciso(c); // LIFO: a L3 sku (20261027120000) volta antes de tudo (a mais nova)
   await voltaR14IntegracaoSePreciso(c); // LIFO: a R14 (20261024200000) volta antes da 20261018

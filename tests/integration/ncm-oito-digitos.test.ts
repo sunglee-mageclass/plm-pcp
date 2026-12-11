@@ -1,5 +1,6 @@
 /**
- * NCM so com 8 numeros (T1, banco): gatilho trg_ncm_digitos (20261229100000) + limpeza unica com backup (110000) + exemplo da API (120000).
+ * NCM so com 8 numeros (T1, banco): gatilho trg_ncm_digitos (20261229100000) + limpeza unica com backup (110000) + exemplo da API (120000)
+ * + Replicar do Plan. Tecido copia o NCM so se valido (130000).
  * Plano docs/superpowers/plans/2026-12-11-ncm-digitos-cq-expedicao.md (Task 1). Txn revertida, SO na copia local (as migrations sao
  * aplicadas DENTRO da txn pelo harness `aplicarArquivo`: sem BEGIN/COMMIT, nunca \i).
  *
@@ -12,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { withTx, um, ehBancoLocal, comoUsuario, TENANT_TESTE as T } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
+import { aplicaNcm, ncmExemploVivo, ncmReplicarVivo, voltaNcmExemploSePreciso, voltaNcmReplicarSePreciso } from "./ncm-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG1 = "supabase/migrations/20261229100000_ncm_oito_digitos.sql";
@@ -21,6 +23,8 @@ const MIG2 = "supabase/migrations/20261229110000_ncm_oito_digitos_limpeza.sql";
 const DOWN2 = "supabase/rollback/20261229110000_ncm_oito_digitos_limpeza_down.sql";
 const MIG3 = "supabase/migrations/20261229120000_ncm_exemplo_api.sql";
 const DOWN3 = "supabase/rollback/20261229120000_ncm_exemplo_api_down.sql";
+const MIG4 = "supabase/migrations/20261229130000_ncm_replicar_so_valido.sql";
+const DOWN4 = "supabase/rollback/20261229130000_ncm_replicar_so_valido_down.sql";
 
 const FN = "public.fn_ncm_oito_digitos()";
 const EXEMPLO = "public._integracao_exemplo(text[],integer)";
@@ -28,6 +32,12 @@ const EXEMPLO = "public._integracao_exemplo(text[],integer)";
 const EXEMPLO_ANTES = "cc50096bc74e356b18d901315ffbf288";
 const EXEMPLO_DEPOIS = "31cfcae703023ea37125fec08a712280";
 const ACL_EXEMPLO = "{postgres=X/postgres,service_role=X/postgres}";
+// _replicar_cards_plan_tecido_core: ANTES = o publicado pela 20261018100000 (preco/titulo por versao); DEPOIS = NCM copiado so se fechar 8 numeros
+const REPLICAR = "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)";
+const REPLICAR_ANTES = "2f2669cf7136c15038950ac1c1161637";
+const REPLICAR_DEPOIS = "243e4d913b2908d95159b509c88b6f84";
+const REPLICAR_NCM_ANTES = "NULL, o.ncm, NULL, o.tamanho_tipo";
+const REPLICAR_NCM_DEPOIS = "NULL, CASE WHEN regexp_replace(o.ncm, '[^0-9]', '', 'g') ~ '^[0-9]{8}$' THEN regexp_replace(o.ncm, '[^0-9]', '', 'g') END, NULL, o.tamanho_tipo";
 const TABELAS = ["modelos", "artigos", "aviamentos"] as const;
 type Tab = (typeof TABELAS)[number];
 
@@ -197,7 +207,7 @@ D("NCM so 8 numeros (T1): gatilho trg_ncm_digitos", () => {
     });
   });
 
-  it("(d2) INSERT com NCM invalido e SEMPRE recusado (nao ha 'antigo'): Duplicar/Replicar de card com NCM curto falha com ncm_invalido (preocupacao registrada)", async () => {
+  it("(d2) INSERT com NCM invalido e SEMPRE recusado (nao ha 'antigo'): Duplicar de card com NCM curto falha com ncm_invalido (front, Task 2); o Replicar do banco e tratado pela 130000 (bloco abaixo)", async () => {
     await withTx(async (c) => {
       const origem = await semeia(c, "modelos", "ZZ ncm origem curto", "111111");
       await aplicarArquivo(c, MIG1);
@@ -694,6 +704,152 @@ D("NCM so 8 numeros (T1): exemplo da API (modo teste) 120000", () => {
   it("(d) TRAVAS (pg_locks por DIFERENCA): so catalogo (CREATE OR REPLACE de funcao) - nenhuma trava de tabela pesada", async () => {
     await withTx(async (c) => {
       expect(await travasPesadasNovas(c, () => aplicarArquivo(c, MIG3))).toEqual([]);
+    });
+  });
+});
+
+D("NCM so 8 numeros (T1): Replicar do Plan. Tecido copia so NCM valido 130000", () => {
+  const defDe = async (c: Client): Promise<string> => (await um<{ d: string }>(c, `SELECT pg_get_functiondef($1::regprocedure) AS d`, [REPLICAR])).d;
+  const md5De = async (c: Client): Promise<string> => (await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [REPLICAR])).m;
+  const novaColecao = async (c: Client): Promise<string> =>
+    (await um<{ id: string }>(c, `INSERT INTO public.colecoes (tenant_id, nome, status) VALUES ($1, $2, 'rascunho') RETURNING id`, [T, `ZZ ncm replicar #${++seq}`])).id;
+  /** chama o _core direto (DEFINER; a loja vem por parametro) e devolve origem -> copia */
+  async function replicar(c: Client, col: string, origens: string[]): Promise<Record<string, string>> {
+    const r = await um<{ out: { origem_modelo_id: string; novo_modelo_id: string }[] }>(c,
+      `SELECT public._replicar_cards_plan_tecido_core($1::uuid, $2::uuid, null::uuid, $3::uuid[], null::integer) AS out`, [T, col, origens]);
+    return Object.fromEntries(r.out.map((x) => [x.origem_modelo_id, x.novo_modelo_id]));
+  }
+  /** legado semeado ANTES do gatilho (depois dele '6104.4300'/'111111' nem entram): pontuado, ja certo, curto, vazio, NULL */
+  async function legados(c: Client) {
+    return {
+      pontuado: await semeia(c, "modelos", "ZZ rep pontuado", "6104.4300"),
+      certo: await semeia(c, "modelos", "ZZ rep certo", "61044300"),
+      curto: await semeia(c, "modelos", "ZZ rep curto", "111111"),
+      vazio: await semeia(c, "modelos", "ZZ rep vazio", ""),
+      nulo: await semeia(c, "modelos", "ZZ rep nulo", null),
+    };
+  }
+
+  it("(a) com a 130000: '6104.4300' copia '61044300', '61044300' copia igual, '111111'/vazio/NULL copiam NULL - e o lote MISTO nao aborta (o original nunca muda)", async () => {
+    await withTx(async (c) => {
+      const o = await legados(c);
+      await aplicarArquivo(c, MIG1);
+      await aplicarArquivo(c, MIG4);
+      await relaxa(c);
+      await comoUsuario(c); // o core grava plan_tecido/subcolecoes: os gatilhos de loja exigem usuario na txn
+      const col = await novaColecao(c);
+      const mapa = await replicar(c, col, Object.values(o)); // 1 chamada, os 5 juntos
+      expect(Object.keys(mapa).length).toBe(5);
+      expect(await ncmDe(c, "modelos", mapa[o.pontuado])).toBe("61044300");
+      expect(await ncmDe(c, "modelos", mapa[o.certo])).toBe("61044300");
+      expect(await ncmDe(c, "modelos", mapa[o.curto])).toBeNull();
+      expect(await ncmDe(c, "modelos", mapa[o.vazio])).toBeNull();
+      expect(await ncmDe(c, "modelos", mapa[o.nulo])).toBeNull();
+      // o original NAO e tocado pelo Replicar (a limpeza e outra migration)
+      expect(await ncmDe(c, "modelos", o.pontuado)).toBe("6104.4300");
+      expect(await ncmDe(c, "modelos", o.curto)).toBe("111111");
+      expect(await ncmDe(c, "modelos", o.vazio)).toBe("");
+    });
+  });
+
+  it("(b) CONTROLE: so com o gatilho (sem a 130000) o mesmo lote ABORTA com ncm_invalido por causa do '111111' - e o pontuado e o certo sozinhos passam (o gatilho os normaliza)", async () => {
+    await withTx(async (c) => {
+      const o = await legados(c);
+      await aplicarArquivo(c, MIG1);
+      await relaxa(c);
+      expect(await md5De(c)).toBe(REPLICAR_ANTES);
+      await comoUsuario(c);
+      const col = await novaColecao(c);
+      expect(await falha(c, `SELECT public._replicar_cards_plan_tecido_core($1::uuid, $2::uuid, null::uuid, $3::uuid[], null::integer)`, [T, col, Object.values(o)]))
+        .toMatch(/^P0001 ncm_invalido: /);
+      // sem o curto o lote passa: o gatilho normaliza o pontuado na copia
+      const mapa = await replicar(c, col, [o.pontuado, o.certo, o.vazio, o.nulo]);
+      expect(await ncmDe(c, "modelos", mapa[o.pontuado])).toBe("61044300");
+      expect(await ncmDe(c, "modelos", mapa[o.certo])).toBe("61044300");
+    });
+  });
+
+  it("(c) so o NCM muda no texto: ANTES 2f2669cf -> DEPOIS 243e4d91 (1 troca exata); ACL, SECURITY DEFINER e search_path intactos; o inverso devolve byte a byte o ANTES", async () => {
+    await withTx(async (c) => {
+      const f0 = await um<{ acl: string; secdef: boolean; cfg: string[] }>(c, `SELECT proacl::text AS acl, prosecdef AS secdef, proconfig AS cfg FROM pg_proc WHERE oid = $1::regprocedure`, [REPLICAR]);
+      const d0 = await defDe(c);
+      expect(await md5De(c), "a copia local tem de ser o publicado pela 20261018100000 (PARE se divergir)").toBe(REPLICAR_ANTES);
+      expect(f0.secdef).toBe(true);
+      expect(d0.split(REPLICAR_NCM_ANTES).length - 1).toBe(1);
+
+      await aplicarArquivo(c, MIG4);
+      const f1 = await um<{ acl: string; secdef: boolean; cfg: string[] }>(c, `SELECT proacl::text AS acl, prosecdef AS secdef, proconfig AS cfg FROM pg_proc WHERE oid = $1::regprocedure`, [REPLICAR]);
+      expect(await md5De(c)).toBe(REPLICAR_DEPOIS);
+      expect(f1).toEqual(f0);
+      const d1 = await defDe(c);
+      expect(d1.split(REPLICAR_NCM_DEPOIS).length - 1).toBe(1);
+      expect(d1.replace(REPLICAR_NCM_DEPOIS, REPLICAR_NCM_ANTES)).toBe(d0); // so essa troca
+
+      await aplicarArquivo(c, DOWN4);
+      expect(await md5De(c)).toBe(REPLICAR_ANTES);
+      expect(await defDe(c)).toBe(d0);
+    });
+  });
+
+  it("(d) idempotente (2a ida = no-op) e _down idempotente; ida depois do _down volta ao DEPOIS e o Replicar volta a limpar o NCM da copia", async () => {
+    await withTx(async (c) => {
+      const o = await legados(c);
+      await aplicarArquivo(c, MIG1);
+      await aplicarArquivo(c, MIG4);
+      await aplicarArquivo(c, MIG4);
+      expect(await md5De(c)).toBe(REPLICAR_DEPOIS);
+      await aplicarArquivo(c, DOWN4);
+      await aplicarArquivo(c, DOWN4);
+      expect(await md5De(c)).toBe(REPLICAR_ANTES);
+      await aplicarArquivo(c, MIG4);
+      expect(await md5De(c)).toBe(REPLICAR_DEPOIS);
+      await relaxa(c);
+      await comoUsuario(c);
+      const mapa = await replicar(c, await novaColecao(c), [o.curto]);
+      expect(await ncmDe(c, "modelos", mapa[o.curto])).toBeNull();
+    });
+  });
+
+  it("(e) GUARDA md5: funcao viva diferente do ANTES/DEPOIS (producao divergiu) -> a ida RECUSA e nao muda nada; o _down idem", async () => {
+    await withTx(async (c) => {
+      const def = await defDe(c);
+      // altera so um comentario do corpo (md5 muda, o trecho do NCM continua 1x): a guarda tem de recusar mesmo assim
+      expect(def).toContain("-- (0) Guardas de tenant/destino.");
+      await c.query(def.replace("-- (0) Guardas de tenant/destino.", "-- (0) Guardas de tenant/destino (alterado)."));
+      const m = await md5De(c);
+      expect([REPLICAR_ANTES, REPLICAR_DEPOIS]).not.toContain(m);
+      await expect(aplicarArquivo(c, MIG4)).rejects.toThrow(/ncm_replicar: .*texto inesperado/);
+      expect(await md5De(c)).toBe(m);
+      await expect(aplicarArquivo(c, DOWN4)).rejects.toThrow(/ncm_replicar_down: .*texto inesperado/);
+      expect(await md5De(c)).toBe(m);
+    });
+  });
+
+  it("(f) TRAVAS (pg_locks por DIFERENCA): so catalogo (CREATE OR REPLACE de funcao) - nenhuma trava de tabela pesada, na ida e na volta", async () => {
+    await withTx(async (c) => {
+      expect(await travasPesadasNovas(c, () => aplicarArquivo(c, MIG4))).toEqual([]);
+      expect(await travasPesadasNovas(c, () => aplicarArquivo(c, DOWN4))).toEqual([]);
+    });
+  });
+
+  it("(g) harness LIFO (ncm-helpers): aplicaNcm traz as 4 migrations; voltaNcmReplicarSePreciso devolve o ANTES 2f2669cf (e e no-op sem a 130000); voltaNcmExemploSePreciso idem para o cc50096b", async () => {
+    await withTx(async (c) => {
+      await voltaNcmReplicarSePreciso(c); // sem a 130000 viva: no-op
+      await voltaNcmExemploSePreciso(c);
+      expect(await md5De(c)).toBe(REPLICAR_ANTES);
+      expect(await ncmReplicarVivo(c)).toBe(false);
+      await aplicaNcm(c);
+      expect(await md5De(c)).toBe(REPLICAR_DEPOIS);
+      expect(await ncmReplicarVivo(c)).toBe(true);
+      expect(await ncmExemploVivo(c)).toBe(true);
+      await aplicaNcm(c); // idempotente (pula o que ja esta vivo)
+      await voltaNcmReplicarSePreciso(c);
+      expect(await md5De(c)).toBe(REPLICAR_ANTES);
+      expect(await ncmReplicarVivo(c)).toBe(false);
+      expect(await ncmExemploVivo(c)).toBe(true); // so a 130000 voltou
+      await voltaNcmExemploSePreciso(c);
+      expect(await ncmExemploVivo(c)).toBe(false);
+      expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [EXEMPLO])).m).toBe(EXEMPLO_ANTES);
     });
   });
 });
