@@ -304,7 +304,7 @@ const DASHBOARD_LEADTIME: SecaoConteudoManual[] = [
     titulo: "Como ler esta aba",
     intro: [
       p("Olhe as médias por fase nos cartões para achar a etapa mais lenta; desça para a tabela item × etapas para ver onde um produto específico parou."),
-      p("Um filtro global (coleção, subcoleção, semana) move os cartões e a tabela JUNTOS — ajuste ali para comparar o mesmo recorte em toda a aba."),
+      p("Um filtro global (coleção, subcoleção, lançamento — mostrado com o nome configurado em Cadastro › Atributos) move os cartões e a tabela JUNTOS — ajuste ali para comparar o mesmo recorte em toda a aba."),
     ],
   },
 ];
@@ -348,7 +348,7 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
         { tipo: "lista", itens: [
           "Barras, Barras empilhadas, Barras horizontais: comparam valores entre categorias.",
           "Pizza e Rosca: mostram a participação de cada parte no todo (use com poucas fatias).",
-          "Linha (evolução no tempo): só funciona quando o 1º eixo é de TEMPO (mês, semana…).",
+          "Linha (evolução no tempo): só funciona quando o 1º eixo é de TEMPO (mês, ano, lançamento…). O eixo “Lançamento” mostra o NOME configurado em Cadastro › Atributos › Lançamentos.",
           "Só tabela: sem gráfico, apenas a árvore de números.",
         ] },
       ] },

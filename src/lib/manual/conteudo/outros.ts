@@ -29,7 +29,7 @@ const OTB: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "Preencha a identidade: “Nome de Coleção”, “Ano”, “Mês” e o “Orçamento” (valor de custo-alvo).",
           "Clique em “Subcoleção” para dividir a coleção (ex.: “Praia”, “Festa”) — ou deixe sem subcoleção e informe os modelos pelos lançamentos da coleção.",
-          "Em cada subcoleção, informe a quantidade de peças por lançamento (1 a 5). A soma dos lançamentos é o total planejado.",
+          "Em cada subcoleção, informe a quantidade de peças por lançamento (até 5 por subcoleção; cada um aparece com o nome configurado em Cadastro › Atributos › Lançamentos). A soma dos lançamentos é o total planejado.",
           "Se quiser detalhar, clique no botão ao lado da quantidade do lançamento para abrir “Categorias da semana”, reparta a quantidade entre as categorias (a soma tem de fechar com a do lançamento) e clique em “Aplicar”. A distribuição pode ser parcial — o resto vira produtos sem categoria.",
           "Use o bloco “Não classificados” para selecionar cards sem subcoleção/lançamento e dar um destino de uma vez em “Atribuir”.",
           "Clique em “Salvar”.",
@@ -39,7 +39,7 @@ const OTB: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "Antes, monte um “Padrão do mix” (botão na lista): por linha, defina o número de modelos, se é “à parte”, a profundidade de cor e a faixa de preço.",
           "Ao criar a coleção por Poder de Venda, ela herda esse padrão e distribui o número de modelos pelas subcoleções.",
-          "Na árvore “Subcoleção ▸ Linha × Semana”, ajuste as quantidades e os atributos (profundidade, cores, preço) nos lançamentos 1 a 5 — tudo editável em cima do padrão.",
+          "Na árvore “Subcoleção ▸ Linha × Lançamento”, ajuste as quantidades e os atributos (profundidade, cores, preço) em cada lançamento (até 5 por subcoleção, com o nome configurado em Atributos) — tudo editável em cima do padrão.",
           "Defina a data de lançamento por semana (ou escolha a data e o sistema devolve a semana).",
           "Acompanhe o poder de venda e o “mix % real vs meta” enquanto edita, e Salve.",
         ] },
@@ -68,11 +68,14 @@ const OTB: SecaoConteudoManual[] = [
   {
     id: "orcamento",
     titulo: "Coleção por Orçamento",
-    intro: [p("No editor, a coleção se abre em subcoleções, cada uma com semanas e quantidades. É a conta de quantas peças você pretende por período.")],
+    intro: [p("No editor, a coleção se abre em subcoleções, cada uma com lançamentos e quantidades. É a conta de quantas peças você pretende por período.")],
     campos: [
       { campo: "identidade", rotulo: "Nome da coleção · Ano · Mês", ajuda: [p("A identidade da coleção no calendário comercial.")] },
       { campo: "subcolecoes", rotulo: "Subcoleções", quando: "opcional", ajuda: [p("Dividem a coleção (ex.: “Praia”, “Festa”). Sem subcoleção, você informa os modelos pelo lançamento da coleção; clique em “Subcoleção” para dividir.")] },
-      { campo: "semanas", rotulo: "Semanas × quantidade", ajuda: [p("Por subcoleção, a quantidade planejada em cada semana (1 a 5). A soma das semanas é o total planejado daquela subcoleção.")] },
+      { campo: "semanas", rotulo: "Lançamentos × quantidade", ajuda: [
+        p("Por subcoleção, a quantidade planejada em cada lançamento (até 5 por subcoleção). A soma dos lançamentos é o total planejado daquela subcoleção."),
+        p("Cada lançamento aparece com o nome configurado em Cadastro › Atributos › Lançamentos, e no OTB o nome segue a POSIÇÃO: o 1º lançamento da subcoleção mostra o nome do lançamento nº 1 da lista, o 2º o do nº 2, e assim por diante. Ao remover um lançamento do meio, os seguintes sobem e passam a mostrar o nome da posição nova."),
+      ] },
       { campo: "categorias_semana", rotulo: "Categorias da semana", quando: "opcional", ajuda: [
         p("O botão ao lado da quantidade da semana abre a distribuição por categoria: quanto daquela semana vai para cada categoria. A soma das categorias tem de fechar com a quantidade da semana."),
         p("A distribuição pode ser PARCIAL: o que você não classificar vira o “resto”, que gera produtos sem categoria."),
@@ -83,10 +86,10 @@ const OTB: SecaoConteudoManual[] = [
   {
     id: "poder-venda",
     titulo: "Coleção por Poder de Venda",
-    intro: [p("O caminho de cima para baixo: você parte de um “Padrão do mix” (quantos modelos por linha, profundidade de cor, faixa de preço) e o sistema distribui as metas pelas subcoleções e semanas, sempre editável.")],
+    intro: [p("O caminho de cima para baixo: você parte de um “Padrão do mix” (quantos modelos por linha, profundidade de cor, faixa de preço) e o sistema distribui as metas pelas subcoleções e lançamentos, sempre editável.")],
     campos: [
       { campo: "padrao_mix", rotulo: "Padrão do mix", ajuda: [p("Um modelo reutilizável da loja: por linha, o número de modelos, se a linha é “à parte” (ex.: Acessórios), a profundidade de cor e a faixa de preço. O markup vem do cadastro da Linha — ele não é copiado. Cada linha entra uma vez só no padrão.")] },
-      { campo: "arvore_pv", rotulo: "Subcoleção ▸ Linha × Semana", ajuda: [p("A árvore editável: por linha de cada subcoleção, os atributos (profundidade, cores, preço) e as quantidades nas semanas 1 a 5. O número de modelos do padrão é distribuído entre as subcoleções e repartido nas semanas.")] },
+      { campo: "arvore_pv", rotulo: "Subcoleção ▸ Linha × Lançamento", ajuda: [p("A árvore editável: por linha de cada subcoleção, os atributos (profundidade, cores, preço) e as quantidades em cada lançamento (até 5 por subcoleção; o nome mostrado segue a posição, como no orçamento). O número de modelos do padrão é distribuído entre as subcoleções e repartido nos lançamentos.")] },
       { campo: "a_parte", rotulo: "À parte (por linha)", ajuda: [p("Uma linha “à parte” conta 100% sozinha (não entra no mix das demais, que somam 100% entre si). É editável por linha na coleção.")] },
       { campo: "datas_semana", rotulo: "Data de lançamento por semana", ajuda: [p("Cada semana da subcoleção tem a sua data (seg–dom do mês/ano, derivada e editável). É de mão dupla: definir a data devolve a semana. Uma subcoleção nova nasce sem semanas selecionadas.")] },
       { campo: "poder_venda", rotulo: "Poder de venda · mix % real vs meta", ajuda: [p("O poder de venda é a soma, por linha, de preço médio × profundidade de cor × quantidade. O indicador “mix % real vs meta” compara a distribuição que você montou com a meta, respeitando as linhas à parte.")] },
@@ -246,7 +249,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
       { campo: "colunas", rotulo: "Colunas do produto", ajuda: [
         p("Marque os campos que quer na planilha. A lista mostra só as colunas que valem para os níveis marcados (com os dois níveis, a lista traz as colunas dos dois). Cor base, Cor apelido, Shooting e Data de shooting só têm valor nas linhas de cor; as colunas de Serviço (1 linha por serviço) só na linha do SKU."),
         p("Coluna que não vale para o nível escolhido fica oculta, nunca apagada: a sua marcação fica guardada e volta quando você marca o outro nível. Uma dica abaixo dos níveis lista o que só aparece no outro nível."),
-        p("Cada coluna traz uma etiqueta — “só SKU”, “só Cor” ou “SKU · Cor” — dizendo onde ela tem valor. “Lançamento” é o número da semana de lançamento do produto (de 1 a 5, só o número) e se repete em todas as linhas do produto, no SKU e em cada cor."),
+        p("Cada coluna traz uma etiqueta — “só SKU”, “só Cor” ou “SKU · Cor” — dizendo onde ela tem valor. “Lançamento” sai com o NOME configurado em Cadastro › Atributos › Lançamentos (um número que não está mais na lista sai como o próprio número) e se repete em todas as linhas do produto, no SKU e em cada cor."),
       ] },
       { campo: "colunas_tecido", rotulo: "Colunas do tecido (OC, estoque, CQ e compras)", quando: "tipo Tecido", ajuda: [
         p("No tipo Tecido, além dos campos do cadastro, há 12 colunas de movimentação, em 4 grupos: OC (Pedido, Recebido, A receber), Estoque (físico, previsto e reservado), CQ (OK, pendente e alerta) e Compras (Nº de OCs, Cancelado e Última entrega). Os números são em metros (kg é convertido pelo rendimento do artigo) e saem pelas mesmas contas da tela de Estoque. Uma coluna só é calculada quando está marcada."),
@@ -323,6 +326,10 @@ const IMPORTAR: SecaoConteudoManual[] = [
         p("O sistema procura, no cadastro da loja, o item que cada linha da planilha representa: pelo nome, pelo código, pelo SKU, pela REF, pela REF do fornecedor ou pelo código da variante (a cor). O selo mostra o resultado: Novo (não achou nada), Já existe (achou o item), Parecido (achou um nome semelhante — confira se é o mesmo) ou Conflito (cada identificador aponta para um item diferente). Passe o mouse no “i” para ver por qual critério casou."),
         p("Você decide, linha a linha: complementar o item que já existe (só preenche o que a planilha traz; célula vazia NUNCA apaga o que já está no cadastro, e o nome do item existente nunca é trocado), criar como novo (quando é de fato outro item com nome igual) ou “Não importar”. Aviamento e insumo têm nome único no cadastro: para criar outro com nome igual, renomeie na planilha. Itens em Conflito, duplicados na planilha ou achados só pelo código da variante ficam pendentes até você escolher, e o Confirmar só libera sem pendências. Em Parecido o padrão é criar como novo, mas o aviso fica visível para você trocar por “Usar este” se for o mesmo item."),
         p("Se a mesma linha aparece duas vezes na planilha (mesmo SKU, REF ou nome), o sistema avisa “Duplicado na planilha”. Reimportar uma planilha já importada não duplica nada: os itens aparecem como Já existe e são apenas complementados."),
+      ] },
+      { campo: "lancamento", rotulo: "Lançamento (coluna “Semana”)", quando: "aba Modelo", ajuda: [
+        p("Na aba Modelo, a coluna “Semana” é o Lançamento do produto (o cabeçalho antigo foi mantido para as planilhas que você já tem). Ela aceita o NOME ou o NÚMERO do lançamento cadastrado em Cadastro › Atributos › Lançamentos — sem diferenciar maiúscula nem acento — e grava o número do lançamento. Vazio = sem lançamento."),
+        p("Nome ou número que não existe na lista é erro da linha (nada é gravado como texto solto): cadastre o lançamento antes ou corrija a célula. O nome vale antes do número: se o lançamento 1 se chama “3”, a célula “3” entra como o lançamento 1. Se dois lançamentos têm nomes iguais depois de ignorar maiúscula e acento (ex.: Verão e Verao), vale o de menor número."),
       ] },
       { campo: "keywords", rotulo: "Keywords", ajuda: [p("A planilha de produto tem a coluna Keywords (palavras-chave do produto para a loja virtual). Quando preenchida, grava no produto; vazia, mantém o que já existe (e, se nunca foi preenchida, o produto herda o padrão da loja).")] },
       { campo: "fotos", rotulo: "Imagens", quando: "quando há fotos", ajuda: [p("As imagens enviadas junto são casadas pelo nome do arquivo; você pode corrigir a correspondência à mão no match visual.")] },

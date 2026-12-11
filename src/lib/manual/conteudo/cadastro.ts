@@ -40,8 +40,8 @@ const ATRIBUTOS: SecaoConteudoManual[] = [
   },
   {
     id: "geral",
-    titulo: "Geral — Cores, Ano e Mês",
-    intro: [p("As listas básicas usadas em todo o cadastro: as cores (base e apelido) das variantes, e os anos e meses do calendário.")],
+    titulo: "Geral — Cores, Ano, Mês e Lançamento",
+    intro: [p("As listas básicas usadas em todo o cadastro: as cores (base e apelido) das variantes, os anos e meses do calendário e os lançamentos da loja.")],
     campos: [
       { campo: "cor_base", rotulo: "Cor base", ajuda: [
         p("As cores do sistema. Cada cor tem um Nome e uma Sigla SKU (opcional)."),
@@ -53,6 +53,13 @@ const ATRIBUTOS: SecaoConteudoManual[] = [
       ] },
       { campo: "ano", rotulo: "Ano", ajuda: [p("Os anos disponíveis no cadastro (ex.: para datar um tecido). Cada um tem só um Nome.")] },
       { campo: "mes", rotulo: "Mês", quando: "fixos", ajuda: [p("Os 12 meses do calendário. Eles são fixos: você pode renomear, mas não criar nem excluir. A ordem é sempre a cronológica.")] },
+      { campo: "lancamentos", rotulo: "Lançamento", ajuda: [
+        p("Os lançamentos da loja — as “levas” em que os produtos de uma coleção saem. Cada item tem um número interno fixo (é o número que fica gravado no produto) e um nome que você pode trocar: um número, uma letra ou uma palavra (ex.: 1, A, Verão). O nome não pode ficar vazio nem repetido na loja; maiúscula, minúscula e espaços nas pontas não contam como diferença."),
+        p("Renomear muda o nome em todo lugar onde o lançamento aparece (cards, filtros, relatório, planilhas exportadas) sem regravar nenhum produto. “Novo lançamento” cria o próximo número da loja — um número que ainda aparece em algum produto, mesmo depois de removido da lista, nunca é reaproveitado."),
+        p("Remover só é possível quando ninguém usa o lançamento: a lixeira fica desabilitada e a coluna Uso mostra “em uso (N ocorrências)”. A contagem soma produtos e também as semanas, datas e quantidades do OTB, então um mesmo lançamento pode contar várias vezes numa única subcoleção. Troque o lançamento desses registros antes (ou apenas renomeie). A loja também nunca fica sem lançamento: o último da lista não pode ser removido."),
+        p("Atenção ao dar a um lançamento um nome que é o NÚMERO de outro (ex.: chamar o lançamento 1 de “3”): o sistema avisa em âmbar, porque numa planilha importada o “3” passa a valer o lançamento 1 (o nome vale antes do número) — uma planilha antiga, feita com os números, pode entrar no lançamento errado."),
+        p("Quem tem a permissão “Lançamento”, dentro de Atributos, mexe só nesta lista; quem edita Atributos inteiro também. Se a lista aparecer só para leitura, com os números de 1 a 5 e um aviso, a atualização ainda não chegou à sua loja."),
+      ] },
     ],
   },
   {

@@ -88,7 +88,10 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Coleção",
     intro: [p("Onde o produto se encaixa no calendário comercial. Se a loja usa o OTB, Coleção e Subcoleção viram listas (as coleções planejadas); sem OTB, são texto livre.")],
     campos: [
-      { campo: "colecao", rotulo: "Coleção · Subcoleção · Semana", ajuda: [p("A coleção, a subcoleção e a semana do produto. Com o OTB ligado, você escolhe de uma lista; sem OTB, digita. A Data de Lançamento não fica aqui — ela está na seção Lançamento.")] },
+      { campo: "colecao", rotulo: "Coleção · Subcoleção · Lançamento", ajuda: [
+        p("A coleção, a subcoleção e o lançamento do produto. Com o OTB ligado, coleção e subcoleção você escolhe de uma lista; sem OTB, digita."),
+        p("O Lançamento é sempre uma lista da loja, cadastrada em Cadastro › Atributos › Lançamentos: o produto guarda o número do lançamento e a tela mostra o nome configurado — renomear lá muda aqui sem mexer no produto. A Data de Lançamento não fica aqui — ela está na seção Lançamento."),
+      ] },
     ],
   },
   {
