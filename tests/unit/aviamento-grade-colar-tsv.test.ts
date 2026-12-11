@@ -53,6 +53,9 @@ describe("NCM colado", () => {
     expect(col("9606.21.00").patches[0].valor).toBe("96062100");
     expect(col("NCM: 9606,21-00").patches[0].valor).toBe("96062100");
     expect(col("123456789").patches[0].valor).toBe("12345678");
+    // dono: colar texto com outros números junto acha o NCM 4+2+2 e cola só ele, sem alerta
+    expect(col("lote 12 - NCM 9606.21.00").patches[0].valor).toBe("96062100");
+    expect(col("9606.21.00 - lote 12").patches[0].valor).toBe("96062100");
     const r = col("abc");
     expect(r.patches).toEqual([]);
     expect(r.ignoradas[0]).toMatchObject({ colKey: "ncm", motivo: "numero-invalido" });

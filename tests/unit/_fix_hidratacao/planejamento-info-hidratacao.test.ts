@@ -130,6 +130,16 @@ describe("[fix hidratação] Sheet do Planejamento — seção 1: a edição sob
     expect(campo("ncm")!.value).toBe("0000.00.00");
   });
 
+  // Dono (11/12): colar texto com outros números junto acha o NCM 4+2+2 e cola só ele — sem alerta e sem recusar a colagem.
+  it("colar 'lote 12 - NCM 6204.43.00' no NCM do Sheet: entra só 62044300, sem aviso", async () => {
+    await abrirSheet();
+    await aguardar(() => campo("ncm")?.value === "0000.00.00", "seed");
+    await digitar(campo("ncm")!, "lote 12 - NCM 6204.43.00");
+    expect(campo("ncm")!.value).toBe("62044300");
+    expect(campo("ncm")!.getAttribute("aria-invalid")).toBeNull();
+    expect(document.body.textContent).not.toContain(MSG_NCM_INVALIDO);
+  });
+
   it("NCM antigo CURTO ('111111') que a pessoa não tocou NÃO bloqueia salvar outro campo (sem aviso)", async () => {
     FAKE.linhas.modelos = [{ ...linhaModelo(), ncm: "111111" }];
     await abrirSheet();

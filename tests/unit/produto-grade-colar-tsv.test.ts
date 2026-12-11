@@ -373,6 +373,17 @@ describe("números e textos", () => {
   });
 
   // Review Focus 4 (NCM): colar "6104.43.00" → "61044300"; colar 9+ números guarda só os 8 primeiros; colar texto SEM número NÃO apaga o NCM.
+  // Dono (11/12): colar texto com outros números junto acha o NCM 4+2+2 e cola só ele, sem alerta.
+  it("NCM colado dentro de um texto com outros números: acha o 4+2+2 e cola só ele (sem aviso na célula)", () => {
+    const e = entrada({ modelos: [modelo("M1"), modelo("M2")] });
+    const bloco = [tsv("ncm", { ncm: "lote 12 - NCM 6104.43.00" }), tsv("ncm", { ncm: "Ref 123456789 NCM 5806.20.00" })];
+    const r = mapearColagemProduto({ linhaIdx: 0, colIdx: idx("ncm") }, bloco, e);
+    expect(campos(r, "M1")).toEqual({ ncm: "61044300" });
+    expect(campos(r, "M2")).toEqual({ ncm: "58062000" });
+    expect(r.ignoradas).toEqual([]);
+    expect(r.avisos).toEqual({});
+  });
+
   it("NCM colado: ponto some, 9+ números guardam os 8 primeiros, texto sem número é recusado (não apaga o NCM existente)", () => {
     const e = entrada({ modelos: [modelo("M1", { ncm: "61091000" }), modelo("M2"), modelo("M3")] });
     const bloco = [tsv("ncm", { ncm: "6104.43.00" }), tsv("ncm", { ncm: "123456789" }), tsv("ncm", { ncm: "abc" })];

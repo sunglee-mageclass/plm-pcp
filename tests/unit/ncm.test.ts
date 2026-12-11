@@ -16,7 +16,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 
 const ler = (rel: string) => readFileSync(resolve(__dirname, "../../", rel), "utf8");
 
-describe("filtrarNcm — só números, no máximo 8 (o que a pessoa DIGITA/COLA)", () => {
+describe("filtrarNcm — só números, no máximo 8 (o que a pessoa DIGITA/COLA; colar acha o NCM 4+2+2 no texto)", () => {
   it("tira ponto, vírgula, traço, espaço e letra", () => {
     expect(filtrarNcm("6104.43.00")).toBe("61044300");
     expect(filtrarNcm("NCM: 6109,10-00 ")).toBe("61091000");
@@ -26,6 +26,34 @@ describe("filtrarNcm — só números, no máximo 8 (o que a pessoa DIGITA/COLA)
   it("guarda só os 8 primeiros números (colar com 9+)", () => {
     expect(filtrarNcm("123456789")).toBe("12345678");
     expect(filtrarNcm("62044300999")).toBe("62044300");
+  });
+  // Pedido do dono (11/12): "ele reconhecesse o que é ponto e o que não é; se for copia e cola, já cola sozinho só com os números, em vez de alertar".
+  // Texto com MAIS de 8 números: procura o NCM no formato 4+2+2 (separador opcional: ponto, traço ou espaço; sem número colado antes/depois) e fica
+  // com esses 8; não achou o padrão, ficam os 8 primeiros. Até 8 números: só os números, como sempre. Digitar não muda (o campo só recebe dígitos).
+  it("colar texto com outros números: acha o NCM no formato 4+2+2 (o 1º que casar) e cola só ele", () => {
+    expect(filtrarNcm("6104.43.00")).toBe("61044300");
+    expect(filtrarNcm("NCM: 6204.43.00")).toBe("62044300");
+    expect(filtrarNcm("6104.4300")).toBe("61044300");
+    expect(filtrarNcm("lote 12 - NCM 6104.43.00")).toBe("61044300"); // antes dava "12610443"
+    expect(filtrarNcm("6104.43.00 - lote 12")).toBe("61044300");
+    expect(filtrarNcm("Ref 123456789 NCM 5806.20.00")).toBe("58062000");
+    expect(filtrarNcm("6104-43-00 e 6204.43.00")).toBe("61044300"); // o 1º que casar
+    expect(filtrarNcm("NCM 6109 10 00 (malha)")).toBe("61091000"); // separador pode ser espaço
+  });
+  it("sem o padrão isolado, ficam os 8 primeiros números (como antes)", () => {
+    expect(filtrarNcm("610443009999")).toBe("61044300");
+    expect(filtrarNcm("12 345 678 90")).toBe("12345678"); // nenhum grupo 4+2+2 isolado
+    expect(filtrarNcm("12 3456 78 90")).toBe("34567890"); // este TEM 4+2+2 isolado (3456 78 90): o padrão vale com espaço
+    expect(filtrarNcm("x61044300999y")).toBe("61044300");
+  });
+  it("até 8 números: só os números, sem procurar padrão (digitar continua igual)", () => {
+    expect(filtrarNcm("lote 12 - NCM 6104")).toBe("126104");
+    expect(filtrarNcm("61044300")).toBe("61044300");
+    expect(filtrarNcm("6")).toBe("6");
+  });
+  it("digitar o 9º número não é aceito (o campo já tem 8): continua com os 8", () => {
+    expect(filtrarNcm("610443009")).toBe("61044300");
+    expect(filtrarNcm("612345678")).toBe("61234567");
   });
   it("vazio/nulo vira ''", () => {
     expect(filtrarNcm(null)).toBe("");

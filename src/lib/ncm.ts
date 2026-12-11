@@ -12,9 +12,25 @@
 export const MSG_NCM_INVALIDO = "O NCM precisa ter exatamente 8 números (sem ponto, letra ou outro caractere).";
 export const PLACEHOLDER_NCM = "8 números, ex.: 61091000";
 
-/** O que a pessoa digita/cola → só números, no máximo 8 (colar "62044300999" guarda "62044300"). Vazio/nulo ⇒ "". */
+/** NCM no formato 4+2+2 números, separador opcional (ponto, traço ou espaço) entre os grupos e SEM número colado antes ou depois. Sem lookbehind
+ *  (`(?:^|\D)` no lugar): Safari < 16.4 recusa a regex inteira e derrubaria o módulo. */
+const PADRAO_NCM = /(?:^|\D)(\d{4})[.\-\s]?(\d{2})[.\-\s]?(\d{2})(?!\d)/;
+
+/**
+ * O que a pessoa digita/cola → só números, no máximo 8. Vazio/nulo ⇒ "".
+ *  - Até 8 números no texto: fica só com os números ("NCM: 6204.43.00" → "62044300"; "6104.4300" → "61044300").
+ *  - MAIS de 8 números (colou um texto com outros números junto): procura nele o NCM no formato 4+2+2 (ver `PADRAO_NCM`; o 1º que casar) e cola só
+ *    esses 8 ("lote 12 - NCM 6104.43.00" → "61044300"; "Ref 123456789 NCM 5806.20.00" → "58062000"); sem o padrão isolado, ficam os 8
+ *    PRIMEIROS números ("610443009999" → "61044300"). Sem aviso e sem recusar a colagem (pedido do dono).
+ *  - Digitar continua igual: o campo só tem dígitos, então o 9º número não é aceito.
+ * Só para digitar/colar — o Importar usa `lerNcmBruto` (estrito: não adivinha, a linha vira erro).
+ */
 export function filtrarNcm(s: string | null | undefined): string {
-  return (s ?? "").replace(/\D/g, "").slice(0, 8);
+  const t = s ?? "";
+  const numeros = t.replace(/\D/g, "");
+  if (numeros.length <= 8) return numeros;
+  const m = PADRAO_NCM.exec(t);
+  return m ? m[1] + m[2] + m[3] : numeros.slice(0, 8);
 }
 
 /** Vazio (ou só espaço) é válido — o NCM é opcional; preenchido precisa ter EXATAMENTE 8 números. */
