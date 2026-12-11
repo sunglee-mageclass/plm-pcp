@@ -55,8 +55,6 @@ import { DateField } from "@/components/shared/DateField";
 import { precoInfo, custoSimulado, moPorFaixa, statusMoFaixa, type CustoSimInput } from "@/lib/preco";
 import { cqLiberado } from "@/lib/cq-status";
 import { bloqueiosLancar } from "@/lib/lancar";
-import { rotuloColecao } from "@/lib/colecao-rotulo";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -69,7 +67,7 @@ import { useTenantModules } from "@/hooks/useTenantModules";
 import { useRequerModulo } from "@/hooks/useRequerModulo";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
 import { ProdutoRelacionadoSetor } from "@/components/planejamento/ProdutoRelacionadoSetor";
-import { useOrcamento, orcLabel } from "@/components/otb/orcamento";
+import { useOrcamento } from "@/components/otb/orcamento";
 import { ehOrigemComprada } from "@/lib/origem";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useKeywordsLoja } from "@/hooks/useKeywordsLoja";
@@ -80,7 +78,6 @@ import { useTenantBranding } from "@/hooks/useTenantBranding";
 
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
-import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
 import {
   uploadFile,
   numOr0,
@@ -88,7 +85,7 @@ import {
   type ArtigoOpt, type SubOpt, type Draft,
 } from "@/components/planejamento/modelo-shared";
 import {
-  Secao, MultiArtigosField, FieldText, FieldSelect, PhotoList, SingleFileField,
+  Secao, MultiArtigosField, PhotoList, SingleFileField,
   type EstoqueArtigo,
 } from "@/components/planejamento/planejamento-detail/campos";
 import { PrecoTabela } from "@/components/planejamento/planejamento-detail/PrecoTabela";
@@ -102,6 +99,7 @@ import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento 
 import { rotuloConflitoPlan, invalidarAposAprovarMO, camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
+import { ColecaoCampos } from "@/components/planejamento/planejamento-detail/ColecaoCampos";
 import { ncmParaDuplicar } from "@/lib/ncm";
 import { useVersaoAnterior } from "@/hooks/useVersaoAnterior";
 import { useRevendaPlanejamento } from "@/components/planejamento/planejamento-detail/useRevendaPlanejamento";
@@ -131,7 +129,7 @@ import { HistoricoProdutoSheet } from "@/components/planejamento/HistoricoProdut
 import { useEnviarExplosao } from "@/components/planejamento/planejamento-detail/useEnviarExplosao";
 import { useImportarDados } from "@/components/planejamento/planejamento-detail/useImportarDados";
 import { ImportarDadosDialog } from "@/components/desenvolvimento/importar/ImportarDadosDialog";
-import { numerarSecoes, resumoColecao, selosSecoesSheet, type SecaoSheetKey } from "@/components/planejamento/planejamento-detail/ficha/selos-secoes";
+import { numerarSecoes, selosSecoesSheet, type SecaoSheetKey } from "@/components/planejamento/planejamento-detail/ficha/selos-secoes";
 import { requisitosUniao } from "@/components/planejamento/planejamento-detail/ficha/selos-bom";
 import { SeloBadge } from "@/components/planejamento/planejamento-detail/ficha/secoes/SeloBadge";
 import { SeloObservacoesBadge, SeloProvaBadge, SeloRelacionadoBadge } from "@/components/planejamento/planejamento-detail/SelosAuxiliares";
@@ -213,8 +211,8 @@ function PlanejamentoDetailConteudo({
   // que este detalhe não usa) — o antigo `ModeloDialog` recebia `ArtigoOpt[]` na prop, então
   // tratamos igual aqui (ArtigoOpt é subconjunto estrutural; cast preserva o comportamento).
   const { estilistas, linhas, meses, anos, grupos, categorias, artigos: artigosFull } = usePlanejamentoOpts();
-  // Lançamento configurável (Cadastro › Atributos): o card guarda o NÚMERO; o select e o resumo mostram o NOME.
-  const { lista: lancamentos, nome: nomeLanc, pronto: lancPronto, erro: lancErro, refetch: lancRefetch } = useLancamentoOpcoes();
+  // Lançamento configurável (Cadastro › Atributos): o card guarda o NÚMERO; o select (`ColecaoCampos`, na seção 1) mostra o NOME.
+  const { lista: lancamentos, pronto: lancPronto, erro: lancErro, refetch: lancRefetch } = useLancamentoOpcoes();
   const artigos = artigosFull as ArtigoOpt[];
 
   const isEdit = !!modeloId;
@@ -1647,7 +1645,6 @@ function PlanejamentoDetailConteudo({
   const barraPonteiroFora = perm.sheetSomenteLeitura && podeEditarPT ? "pointer-events-none" : undefined;
   const vis: Record<SecaoSheetKey, boolean> = {
     info: true,
-    colecao: true,
     // F3.4 (acréscimo do controlador, comparação Dev × Planejamento) — paridade com `s1` (esconde "Informações
     // Básicas" no Dev): hoje sempre true (`revendaCampoVisivel("s1")` sempre devolve true), sem efeito visível.
     desenvolvimento: isEdit && podeVerDev && secFicha.equipe,
@@ -1674,7 +1671,7 @@ function PlanejamentoDetailConteudo({
     lancamento: isEdit,
     relacionado: isEdit && !!modeloId,
   };
-  // R7 do G-plano F3.3 — segue o mockup: no Dialog "Novo Modelo" só "1. Informações" e "2. Coleção" (gen_novo.py:13-20).
+  // R7 do G-plano F3.3 — segue o mockup: no Dialog "Novo Modelo" só "1. Informações" é numerada (gen_novo.py:13-20; a Coleção, que era a "2.", entrou na seção 1 em 11/dez/2026).
   const numeros = numerarSecoes(new Set((Object.keys(vis) as SecaoSheetKey[]).filter((k) => vis[k])), { dialogNovo: !isEdit });
   // F3.4 — requisitos POR ORIGEM nos selos (comprado = `revenda_kanban_requisitos`, sem os impossíveis p/ comprado).
   const requeridasCard = requeridasPorOrigem(
@@ -1691,15 +1688,6 @@ function PlanejamentoDetailConteudo({
     infoCompleta: !!draft.nome.trim() && !!draft.estilista_id && !!draft.categoria_principal_id,
     // Brief 25/set — "vazia" (nome, estilista E categoria vazios) ≠ "incompleta" (`infoCompleta` já usa AND).
     infoVazia: !draft.nome.trim() && !draft.estilista_id && !draft.categoria_principal_id,
-    colecaoResumo: resumoColecao({
-      // [modularidade R11] rótulo da coleção (nome do OTB pelo id, senão o texto): card só-id não mostra a seção "vazia".
-      colecao: rotuloColecao({ colecao: draft.colecao, colecaoNome: colecoes.find((c) => c.id === draft.colecao_id)?.nome }),
-      subcolecao: draft.subcolecao || null,
-      linha: linhas.find((l) => l.id === draft.linha_id)?.nome ?? null,
-      semana: nomeLanc(draft.semana) || null,
-      mes: meses.find((m) => m.id === draft.mes_id)?.nome ?? null,
-      ano: anos.find((x) => x.id === draft.ano_id)?.nome ?? null,
-    }),
     desenvolvimentoCompleto: desenvolvimentoCompleto(draft, campoVisivelDev),
     // Brief 25/set — nenhuma linha de equipe (a lista `colaboradores`: tipo/pessoa/data), desenho técnico, aprovação,
     // obs. técnicas preenchido (sem nova query — os campos já vêm do `draft`). Linha com tipo já conta como preenchida.
@@ -2033,7 +2021,7 @@ function PlanejamentoDetailConteudo({
               `space-y-6` no próprio grupo (um `contents` perderia o espaçamento entre as seções — lição B1). */}
           <ReadOnlyScope value={perm.sheetSomenteLeitura}>
           <fieldset disabled={perm.sheetSomenteLeitura} className={cn("space-y-6 min-w-0 border-0 p-0 m-0", barraPonteiroFora)} data-testid="sheet-grupo-antes-peca-teste">
-          {/* SETOR 1 — Informações Gerais do Produto */}
+          {/* SETOR 1 — Informações Gerais do Produto (inclui Coleção · Subcoleção · Linha · Lançamento · Mês · Ano, pelo slot `colecaoCampos`) */}
           <InfoGeraisSecao numero={numeros.info} selo={seloDe("info")} travaIntegracao={travaIntegracao}
             ncmServidor={baseRef.current?.draft.ncm ?? null}
             draft={draft} setDraftTracked={setDraftTracked}
@@ -2047,69 +2035,18 @@ function PlanejamentoDetailConteudo({
             versaoAnteriorErro={versaoAnteriorErro} onTentarVersaoAnterior={tentarVersaoAnterior}
             keywordsLoja={keywordsLoja.valor} keywordsLojaPronto={keywordsLoja.pronto} keywordsLojaErro={keywordsLoja.erro} keywordsLojaTentando={keywordsLoja.tentando}
             onRecarregarKeywordsLoja={keywordsLoja.recarregar}
+            colecaoCampos={(
+              // 11/dez/2026 (dono): a antiga seção "Coleção" virou parte da seção 1 — os 6 campos entram por este slot,
+              // entre as Subcategorias e o Título para a página (Sheet E Dialog "Novo Modelo": o mesmo JSX atende os dois).
+              <ColecaoCampos
+                draft={draft} setDraftTracked={setDraftTracked} fl={fl}
+                otbOn={otbOn} colecoes={colecoes} orc={orc} subcolecoesOpts={subcolecoesOpts}
+                linhas={linhas} meses={meses} anos={anos}
+                lancamentos={lancamentos} lancPronto={lancPronto} lancErro={lancErro} lancRefetch={lancRefetch}
+                compartilhadoBloqueado={perm.compartilhadoBloqueado} planBloqueado={perm.planBloqueado}
+              />
+            )}
           />
-
-          {/* SETOR 2 — Coleção */}
-          <Secao id="colecao" titulo="Coleção" numero={numeros.colecao} selo={seloDe("colecao")} defaultOpen={false}>
-            {/* P-53 A: Coleção/Subcoleção/Linha/Semana/Mês/Ano são COMPARTILHADOS — o Dev também os grava
-                (ModeloDetailPanel.tsx:1878-1945). Editável se qualquer um dos 2 Sheets deixava. */}
-            <fieldset disabled={perm.compartilhadoBloqueado} className="contents">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {otbOn ? (
-                <FieldSelect
-                  label={fl("colecao")}
-                  value={draft.colecao_id ?? null}
-                  onChange={(v) => {
-                    const col = colecoes.find((c) => c.id === v);
-                    setDraftTracked((d) => ({ ...d, colecao_id: v, colecao: col?.nome ?? d.colecao,
-                      mes_id: d.mes_id ?? col?.mes_id ?? null, ano_id: d.ano_id ?? col?.ano_id ?? null }));
-                  }}
-                  options={colecoes.map((c) => ({ id: c.id, nome: orcLabel(c.nome, orc.colecao(c.id)) }))}
-                />
-              ) : (
-                // Fix 2 (item 2, re-revisão) — Coleção texto livre (lojas SEM OTB): o Dev antigo nem
-                // MOSTRAVA esse campo sem OTB (era um campo só do Sheet do Planejamento nesse modo) —
-                // trava adicional SÓ aqui com `perm.planBloqueado`, por cima do fieldset compartilhado
-                // da seção inteira (Coleção permanece em CAMPOS_COMPARTILHADOS_DRAFT — o select do OTB
-                // grava junto do `colecao_id`, que é compartilhado de verdade).
-                <fieldset disabled={perm.planBloqueado} className="contents">
-                  <FieldText label={fl("colecao")} value={draft.colecao} onChange={(v) => setDraftTracked((d) => ({ ...d, colecao: v }))} />
-                </fieldset>
-              )}
-              {otbOn ? (
-                <FieldSelect
-                  label="Subcoleção"
-                  value={draft.subcolecao || null}
-                  onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))}
-                  options={Array.from(new Set([...subcolecoesOpts, ...(draft.subcolecao ? [draft.subcolecao] : [])])).map((s) => ({ id: s, nome: orcLabel(s, orc.subcolecao(draft.colecao_id, s)) }))}
-                />
-              ) : (
-                <FieldText label="Subcoleção" value={draft.subcolecao ?? ""} onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))} />
-              )}
-              <FieldSelect label={fl("linha")} value={draft.linha_id} onChange={(v) => setDraftTracked((d) => ({ ...d, linha_id: v }))} options={linhas.map((l) => ({ id: l.id, nome: orcLabel(l.nome, orc.nivel3(draft.colecao_id, draft.subcolecao, l.id)) }))} />
-              <div className="grid gap-1">
-                <Label>Lançamento</Label>
-                {/* M2: sem a lista da loja (carregando / 1ª carga com erro) o select NÃO oferece o padrão 1..5 — gravaria um número que a loja removeu */}
-                <Select value={draft.semana || ""} onValueChange={(v) => setDraftTracked((d) => ({ ...d, semana: v }))} disabled={!lancPronto}>
-                  <SelectTrigger><SelectValue placeholder={lancPronto ? "Selecione…" : "Carregando…"} /></SelectTrigger>
-                  <SelectContent>
-                    {opcoesLancamento(lancamentos, draft.semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                {lancErro && (
-                  <p className="text-xs text-destructive">
-                    Não foi possível carregar os lançamentos.{" "}
-                    <button type="button" className="underline" onClick={() => void lancRefetch()}>Tentar de novo</button>
-                  </p>
-                )}
-              </div>
-              <FieldSelect label="Mês de Planejamento" value={draft.mes_id} onChange={(v) => setDraftTracked((d) => ({ ...d, mes_id: v }))} options={meses} />
-              <FieldSelect label="Ano" value={draft.ano_id} onChange={(v) => setDraftTracked((d) => ({ ...d, ano_id: v }))} options={anos} />
-              {/* Data de Lançamento vive APENAS na seção Lançamento (junto do botão Lançar) — antes
-                  aparecia duas vezes no mesmo Sheet, editando o mesmo campo (laudo jul/2026). */}
-            </div>
-            </fieldset>
-          </Secao>
 
           {/* Desenvolvimento (veio do Dev, F3.1; F3.6: título sem "— equipe e cronograma" e SEM a REF, que foi para "Códigos").
               Sempre visível — independe da etapa — p/ quem vê o Desenvolvimento (decisão F3 #8); recolhida (decisão 6); só no

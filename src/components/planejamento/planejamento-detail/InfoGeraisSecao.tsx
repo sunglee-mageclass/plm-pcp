@@ -5,6 +5,8 @@
 // F3.6 (Parte B — spec 2026-09-25 §5.1): L1 Status | Estilista | Origem · L2 Nome do Modelo (50%) | Versão (25%) | NCM do
 // Produto (25%) · L3 Grupo · Categoria · Sub 1 · Sub 2 · L4 Título para a página (automático / editado / ↺) · L5 Descrição ·
 // L6 Peso (kg) | Comprimento | Largura | Altura (cm). Os mesmos campos no Dialog "Novo Modelo" (ruling 8).
+// 11/dez/2026 (Lançamento configurável): a antiga seção "Coleção" entrou aqui como L3b — Coleção · Subcoleção · Linha · Lançamento / Mês · Ano,
+// logo depois da L3 e antes do Título (L4); o bloco chega pelo slot `colecaoCampos` (`ColecaoCampos`).
 import type { Dispatch, SetStateAction } from "react";
 import { RotateCcw } from "lucide-react";
 import { Label } from "@/components/ui/label";
@@ -65,6 +67,7 @@ export function InfoGeraisSecao({
   nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, ncmServidor = null, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
   keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
+  colecaoCampos,
 }: {
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
@@ -108,6 +111,8 @@ export function InfoGeraisSecao({
   keywordsLojaErro?: boolean;
   keywordsLojaTentando?: boolean;
   onRecarregarKeywordsLoja?: () => void;
+  /** Slot dos 6 campos de Coleção (`ColecaoCampos`), entre as Subcategorias e o Título para a página. Ausente = a seção não os mostra. */
+  colecaoCampos?: React.ReactNode;
 }) {
   const trava = travaIntegracao ?? new Set<string>();
   const ncmInvalido = ncmMudouInvalido(draft.ncm, ncmServidor);
@@ -253,6 +258,11 @@ export function InfoGeraisSecao({
               />
             </div>
             </fieldset>
+
+            {/* L3b (dono, 11/dez/2026): Coleção · Subcoleção · Linha · Lançamento · Mês de Planejamento · Ano — a antiga seção
+                "Coleção" entrou aqui, depois das Subcategorias e antes do Título para a página. O bloco (`ColecaoCampos`) vem do
+                orquestrador por este slot, com o PRÓPRIO fieldset de trava (compartilhado); vale no Sheet e no Dialog "Novo Modelo". */}
+            {colecaoCampos}
 
             {/* L4 (ruling 1): Título para a página. NULL = AUTOMÁTICO (Nome em iniciais maiúsculas + " | " + loja, ao vivo a
                 cada tecla no Nome; Nome vazio ⇒ vazio, nunca " | Loja" solto). Digitar algo DIFERENTE vira manual (R5); esvaziar

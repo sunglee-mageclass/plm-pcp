@@ -6,6 +6,7 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const DETALHE = readFileSync(ROOT + "src/components/planejamento/PlanejamentoDetail.tsx", "utf8");
 const SAVE = readFileSync(ROOT + "src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts", "utf8");
 const INFO_GERAIS = readFileSync(ROOT + "src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx", "utf8");
+const COLECAO_CAMPOS = readFileSync(ROOT + "src/components/planejamento/planejamento-detail/ColecaoCampos.tsx", "utf8");
 const REVENDA_SETORES = readFileSync(ROOT + "src/components/planejamento/planejamento-detail/RevendaSetores.tsx", "utf8");
 const PRECO_TABELA = readFileSync(ROOT + "src/components/planejamento/planejamento-detail/PrecoTabela.tsx", "utf8");
 const MENU_MAIS_ACOES = readFileSync(ROOT + "src/components/planejamento/planejamento-detail/MenuMaisAcoes.tsx", "utf8");
@@ -121,9 +122,12 @@ describe("Sheet do Planejamento trava POR SEÇÃO pelas 2 permissões (P-53 A) �
   });
 
   // Fix 2 (item 2) — Coleção texto livre (lojas SEM OTB) trava SÓ com planBloqueado, por cima do
-  // fieldset compartilhado da seção inteira.
-  it("Coleção texto livre (sem OTB) tem fieldset próprio com perm.planBloqueado", () => {
-    expect(DETALHE).toMatch(/<fieldset disabled=\{perm\.planBloqueado\} className="contents">\s*<FieldText label=\{fl\("colecao"\)\}/);
+  // fieldset compartilhado do bloco inteiro. (11/dez/2026: o bloco saiu da seção "Coleção" para `ColecaoCampos`, dentro de "Informações
+  // Gerais" — o orquestrador passa as 2 travas por props e o componente mantém o mesmo fieldset aninhado.)
+  it("Coleção texto livre (sem OTB) tem fieldset próprio com planBloqueado; o bloco inteiro segue compartilhadoBloqueado", () => {
+    expect(COLECAO_CAMPOS).toMatch(/<fieldset disabled=\{planBloqueado\} className="contents">\s*<FieldText label=\{fl\("colecao"\)\}/);
+    expect(COLECAO_CAMPOS).toMatch(/<fieldset disabled=\{compartilhadoBloqueado\} className="contents">\s*<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">/);
+    expect(DETALHE).toMatch(/<ColecaoCampos[\s\S]*?compartilhadoBloqueado=\{perm\.compartilhadoBloqueado\} planBloqueado=\{perm\.planBloqueado\}[\s\S]*?\/>/);
   });
 
   // Fix 2 (item 5, N-2) — mensagem de "sem produto vinculado" quando falta podeEditarPlanejamento.

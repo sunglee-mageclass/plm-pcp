@@ -286,16 +286,15 @@ describe("seção do Dialog — chave nova, sem número, entre Tecidos e Mão de
     expect(i).toBeGreaterThan(ORDEM_SECOES_SHEET.indexOf("tecidos_novo"));
     expect(i).toBeLessThan(ORDEM_SECOES_SHEET.indexOf("mao_obra_novo"));
   });
-  it("no Dialog Novo a numeração não muda (só Informações e Coleção)", () => {
+  it("no Dialog Novo a numeração não muda (só Informações Gerais, que desde 11/dez/2026 inclui a Coleção)", () => {
     const v = new Set<SecaoSheetKey>([
       "info",
-      "colecao",
       "tecidos_novo",
       "insumos_novo" as SecaoSheetKey,
       "mao_obra_novo",
       "anexos",
     ]);
-    expect(numerarSecoes(v, { dialogNovo: true })).toEqual({ info: 1, colecao: 2 });
+    expect(numerarSecoes(v, { dialogNovo: true })).toEqual({ info: 1 });
   });
   it("PlanejamentoDetail usa a chave e o aviso/ação do mockup", () => {
     const src = readFileSync("src/components/planejamento/PlanejamentoDetail.tsx", "utf8");

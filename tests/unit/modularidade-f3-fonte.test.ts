@@ -101,6 +101,8 @@ describe("Parte 12 (R11) — telas que mostram/filtram coleção usam o rótulo"
       expect(t, f).toContain("colecoes(nome)");
       expect(t, f).toMatch(/comRotuloColecao(Lista)?\(|rotuloColecaoDoModelo\(/);
     }
-    expect(ler("src/components/planejamento/PlanejamentoDetail.tsx")).toContain("rotuloColecao({ colecao: draft.colecao, colecaoNome:");
+    // (11/dez/2026: o resumo "Verão 2027 · Casual · …" da seção Coleção — o único uso do rótulo em `PlanejamentoDetail` — saiu junto com a
+    // seção; os campos mostram o valor pelo id (select do OTB) ou o texto do rascunho. A varredura geral é `colecao-rotulo-antidrift`.)
+    expect(ler("src/components/planejamento/PlanejamentoDetail.tsx")).not.toContain("resumoColecao");
   });
 });

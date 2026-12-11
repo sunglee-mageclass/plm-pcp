@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { seloPorChaves, seloSecaoBom } from "@/components/planejamento/planejamento-detail/ficha/selos-bom";
 import {
-  CONDICOES_SECAO_SHEET, dataBR, numerarSecoes, resumoColecao, seloCadSecao, seloObservacoes, seloProva, seloRelacionado, selosSecoesSheet,
+  CONDICOES_SECAO_SHEET, ORDEM_SECOES_SHEET, dataBR, numerarSecoes, seloCadSecao, seloObservacoes, seloProva, seloRelacionado, selosSecoesSheet,
   type EntradaSelosSheet, type SecaoSheetKey,
 } from "@/components/planejamento/planejamento-detail/ficha/selos-secoes";
 
@@ -9,26 +9,38 @@ import {
 // (decisão travada 8 — o catálogo e `CondicaoSecao` não mudam). Regras do `reqBadge` e dos selos informativos do Dev.
 describe("numerarSecoes", () => {
   it("1..N contínuo na ordem do mockup, pulando as ocultas", () => {
-    const v = new Set<SecaoSheetKey>(["info", "colecao", "tecidos", "cad", "preco", "anexos", "relacionado"]);
-    expect(numerarSecoes(v)).toEqual({ info: 1, colecao: 2, tecidos: 3, cad: 4, preco: 5, anexos: 6, relacionado: 7 });
+    const v = new Set<SecaoSheetKey>(["info", "tecidos", "cad", "preco", "anexos", "relacionado"]);
+    expect(numerarSecoes(v)).toEqual({ info: 1, tecidos: 2, cad: 3, preco: 4, anexos: 5, relacionado: 6 });
   });
-  it("Dialog 'Novo Modelo' (mockup gen_novo.py:13-20, R7): só '1. Informações' e '2. Coleção'; Tecidos/Mão de obra/Anexos sem número", () => {
-    const v = new Set<SecaoSheetKey>(["info", "colecao", "tecidos_novo", "mao_obra_novo", "anexos"]);
-    expect(numerarSecoes(v, { dialogNovo: true })).toEqual({ info: 1, colecao: 2 });
+  it("Dialog 'Novo Modelo' (mockup gen_novo.py:13-20, R7): só '1. Informações Gerais' (a Coleção entrou nela em 11/dez/2026); Tecidos/Mão de obra/Anexos sem número", () => {
+    const v = new Set<SecaoSheetKey>(["info", "tecidos_novo", "mao_obra_novo", "anexos"]);
+    expect(numerarSecoes(v, { dialogNovo: true })).toEqual({ info: 1 });
   });
-  it("F3.6 — numeração final da spec §5.1 (1–15): Códigos = 4, Preço e Custos = 11, sem Mão de obra", () => {
+  it("numeração final (1–14) com a Coleção DENTRO da seção 1 (11/dez/2026): Desenvolvimento = 2, Códigos = 3, Preço e Custos = 10, sem Mão de obra", () => {
     const v = new Set<SecaoSheetKey>([
-      "info", "colecao", "desenvolvimento", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
+      "info", "desenvolvimento", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
       "preco", "anexos", "observacoes", "lancamento", "relacionado",
     ]);
     expect(numerarSecoes(v)).toEqual({
-      info: 1, colecao: 2, desenvolvimento: 3, codigos: 4, prova: 5, tecidos: 6, aviamentos: 7, insumos: 8, grade: 9, cad: 10,
-      preco: 11, anexos: 12, observacoes: 13, lancamento: 14, relacionado: 15,
+      info: 1, desenvolvimento: 2, codigos: 3, prova: 4, tecidos: 5, aviamentos: 6, insumos: 7, grade: 8, cad: 9,
+      preco: 10, anexos: 11, observacoes: 12, lancamento: 13, relacionado: 14,
     });
   });
-  it("sem 'codigos' visível, tudo depois do 3 recua 1 (a numeração segue o que está na tela)", () => {
-    const v = new Set<SecaoSheetKey>(["info", "colecao", "desenvolvimento", "prova", "preco", "relacionado"]);
-    expect(numerarSecoes(v)).toEqual({ info: 1, colecao: 2, desenvolvimento: 3, prova: 4, preco: 5, relacionado: 6 });
+  it("sem 'codigos' visível, tudo depois do 2 recua 1 (a numeração segue o que está na tela)", () => {
+    const v = new Set<SecaoSheetKey>(["info", "desenvolvimento", "prova", "preco", "relacionado"]);
+    expect(numerarSecoes(v)).toEqual({ info: 1, desenvolvimento: 2, prova: 3, preco: 4, relacionado: 5 });
+  });
+  it("a seção 'Coleção' não existe mais na ordem nem nas condições (os 6 campos moram na seção 1) e a numeração nunca pula", () => {
+    expect((ORDEM_SECOES_SHEET as readonly string[]).includes("colecao")).toBe(false);
+    expect(Object.keys(CONDICOES_SECAO_SHEET)).not.toContain("colecao");
+    // todo conjunto visível (aqui, a ordem inteira) numera 1..N sem buraco
+    const n = numerarSecoes(new Set(ORDEM_SECOES_SHEET));
+    expect(Object.values(n).sort((a, b) => (a as number) - (b as number))).toEqual(ORDEM_SECOES_SHEET.map((_, i) => i + 1));
+  });
+  it("requisitos que eram da Coleção (linha_definida, colecao_preenchida) agora são da seção 1 (info)", () => {
+    expect(CONDICOES_SECAO_SHEET.info).toEqual([
+      "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida",
+    ]);
   });
 });
 
@@ -55,7 +67,7 @@ describe("seloPorChaves (selos-bom) — regra do reqBadge do Dev para qualquer l
 describe("selosSecoesSheet", () => {
   const base: EntradaSelosSheet = {
     requeridas: new Set(), satisfeitas: null, podeVerCustos: true,
-    infoCompleta: true, infoVazia: false, colecaoResumo: "Verão 2027 · Casual · lanç. 2 · mar/2027",
+    infoCompleta: true, infoVazia: false,
     desenvolvimentoCompleto: false, desenvolvimentoVazia: true,
     preco: { efetivo: 289.9, markup: 2.91 }, maoObraAviso: null,
     anexos: { fotoModelo: true, fotoReferencia: true, desenho: true, croqui: true }, lancamento: { lancado: false, data: "2027-03-15" },
@@ -63,7 +75,8 @@ describe("selosSecoesSheet", () => {
   it("informativos (sem requisito da loja) — mockup gen_main.py", () => {
     const s = selosSecoesSheet(base);
     expect(s.info).toEqual({ tone: "ok", texto: "completa" });
-    expect(s.colecao).toEqual({ tone: "muted", texto: "Verão 2027 · Casual · lanç. 2 · mar/2027" });
+    // 11/dez/2026: a seção "Coleção" saiu — não há mais selo (nem o resumo "Verão 2027 · Casual · lanç. 2 · mar/2027") para ela.
+    expect("colecao" in s).toBe(false);
     // MUDOU: era { tone: "muted", texto: "faltam dados" } — `base.desenvolvimentoVazia=true` (nenhum campo da
     // equipe/cronograma preenchido) e sem requisito do kanban ⇒ sem selo.
     expect(s.desenvolvimento).toBeUndefined();
@@ -79,6 +92,29 @@ describe("selosSecoesSheet", () => {
     const s = selosSecoesSheet({ ...base, requeridas: new Set(["data_aprovacao"]), satisfeitas: { data_aprovacao: false } });
     expect(s.desenvolvimento?.tone).toBe("warn");
     expect(s.desenvolvimento?.texto).toBe("falta data de aprovação preenchida");
+  });
+  it("11/dez/2026 — requisito de Linha/Coleção da loja NÃO satisfeito vira o aviso âmbar do cabeçalho da seção 1; cumprido, 'ok'", () => {
+    const falta = selosSecoesSheet({
+      ...base, requeridas: new Set(["categoria_definida", "linha_definida"]),
+      satisfeitas: { categoria_definida: true, linha_definida: false },
+    });
+    expect(falta.info?.tone).toBe("warn");
+    expect(falta.info?.texto).toBe("falta linha definida");
+    const duas = selosSecoesSheet({
+      ...base, requeridas: new Set(["linha_definida", "colecao_preenchida"]),
+      satisfeitas: { linha_definida: false, colecao_preenchida: false },
+    });
+    expect(duas.info).toMatchObject({ tone: "warn", texto: "faltam 2" });
+    const ok = selosSecoesSheet({
+      ...base, requeridas: new Set(["linha_definida", "colecao_preenchida"]),
+      satisfeitas: { linha_definida: true, colecao_preenchida: true },
+    });
+    expect(ok.info).toEqual({ tone: "ok", texto: "ok" });
+    // as regras de infoCompleta/infoVazia NÃO mudaram: com a seção 1 vazia (nome, estilista e categoria vazios) só o âmbar sobrevive
+    expect(selosSecoesSheet({ ...base, infoCompleta: false, infoVazia: true }).info).toBeUndefined();
+    expect(selosSecoesSheet({
+      ...base, infoCompleta: false, infoVazia: true, requeridas: new Set(["colecao_preenchida"]), satisfeitas: { colecao_preenchida: false },
+    }).info?.tone).toBe("warn");
   });
   it("requisito da loja SATISFEITO numa seção vazia → sem selo (não é mais 'ok' vácuo — pedido do dono)", () => {
     const s = selosSecoesSheet({ ...base, requeridas: new Set(["data_aprovacao"]), satisfeitas: { data_aprovacao: true } });
@@ -151,18 +187,16 @@ describe("selos auxiliares", () => {
     // MUDOU: era { tone: "muted", texto: "nenhum" }.
     expect(seloRelacionado(false)).toBeUndefined();
   });
-  it("datas e resumo da coleção", () => {
+  it("datas", () => {
     expect(dataBR("2027-03-15")).toBe("15/03/2027");
     expect(dataBR(null)).toBe("");
-    expect(resumoColecao({ colecao: "Verão 2027", subcolecao: null, linha: "Casual", semana: "2", mes: "Março", ano: "2027" })).toBe("Verão 2027 · Casual · lanç. 2 · mar/2027");
-    expect(resumoColecao({ colecao: null, subcolecao: null, linha: null, semana: null, mes: null, ano: null })).toBe("");
   });
 });
 
 describe("selosSecoesSheet — F3.6: requisitos de Mão de obra no selo de Preço e Custos (Ruling R15)", () => {
   const base: EntradaSelosSheet = {
     requeridas: new Set(), satisfeitas: null, podeVerCustos: true,
-    infoCompleta: true, infoVazia: false, colecaoResumo: "",
+    infoCompleta: true, infoVazia: false,
     desenvolvimentoCompleto: false, desenvolvimentoVazia: true,
     preco: { efetivo: 289.9, markup: 2.91 }, maoObraAviso: null,
     anexos: { fotoModelo: false, fotoReferencia: false, desenho: false, croqui: false }, lancamento: { lancado: false, data: null },

@@ -19,7 +19,6 @@ import { colunasNaOrdemDaTela, colunasVisiveis } from "@/lib/produto-grade/colun
 import { montarLinhas, valorColuna, type ModeloGradeEntrada } from "@/lib/produto-grade/linhas";
 import { ordenarLinhasProduto } from "@/lib/produto-grade/ordenar";
 import { produtoParaDraft, type ProdutoDraft } from "@/lib/produto-grade/salvar";
-import { resumoColecao } from "@/components/planejamento/planejamento-detail/ficha/selos-secoes";
 import { opcoesLancamento, nomeLancamento, type LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import type { GradeOpcoesProduto } from "@/components/planejamento/grade/useProdutosGrade";
 
@@ -90,9 +89,10 @@ describe("grade de produtos — Lançamento mostra o NOME e grava o NÚMERO", ()
 });
 
 // ───────────────────────── resumos / textos ─────────────────────────
-describe("resumo do card e ModeloResumoMeta", () => {
-  it("resumoColecao recebe o NOME já resolvido", () => {
-    expect(resumoColecao({ colecao: "Verão 2027", subcolecao: null, linha: null, semana: nomeLancamento(LISTA, "2"), mes: null, ano: null })).toBe("Verão 2027 · lanç. Verão");
+describe("ModeloResumoMeta", () => {
+  // (o resumo "Verão 2027 · lanç. Verão" no cabeçalho da seção Coleção saiu junto com a seção — 11/dez/2026: os 6 campos moram na seção 1)
+  it("nomeLancamento resolve o NOME do número gravado", () => {
+    expect(nomeLancamento(LISTA, "2")).toBe("Verão");
   });
 
   function meta(lancamento: string | null, lista?: LancamentoOpcao[]) {
@@ -133,7 +133,8 @@ describe("anti-drift — nenhuma lista fixa de Lançamento sobrou em src/", () =
     expect(achados).toEqual([]);
   });
   it("M2: os selects que GRAVAM o Lançamento (Sheet, Criar vários cards) ficam desabilitados com 'Tentar de novo' enquanto a lista da loja não chega; a grade, o lote e o Dev não oferecem o padrão", () => {
-    for (const rel of ["components/planejamento/PlanejamentoDetail.tsx", "routes/_authenticated/criacao.planejamento.tsx"]) {
+    // O select do Sheet mora em `ColecaoCampos` (11/dez/2026: a seção "Coleção" entrou em "Informações Gerais"); o hook segue no orquestrador, que o passa por props.
+    for (const rel of ["components/planejamento/planejamento-detail/ColecaoCampos.tsx", "routes/_authenticated/criacao.planejamento.tsx"]) {
       const src = readFileSync(SRC + rel, "utf8");
       expect(src, rel).toMatch(/disabled=\{!lancPronto\}/);
       expect(src, rel).toMatch(/Não foi possível carregar os lançamentos\.[\s\S]{0,120}Tentar de novo/);

@@ -30,7 +30,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "desenvolver", rotulo: "Como desenvolver (preencher o card)", ajuda: [
         { tipo: "passos", itens: [
           "Clique no card para abrir o Sheet (a ficha completa).",
-          "Preencha as seções de cima para baixo: Informações Gerais, Coleção, equipe/datas, Preço, Ficha de materiais (tecidos, aviamentos, insumos e grade) e Mão de obra.",
+          "Preencha as seções de cima para baixo: Informações Gerais (que inclui a Coleção), equipe/datas, Preço, Ficha de materiais (tecidos, aviamentos, insumos e grade) e Mão de obra.",
           "Clique em “Salvar”. A REF e os SKUs aparecem conforme o produto avança; o custo é recalculado pelo sistema a partir do que você preencheu.",
         ] },
       ] },
@@ -56,7 +56,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
   {
     id: "info",
     titulo: "Informações Gerais do Produto",
-    intro: [p("A identidade do produto: quem desenhou, como ele entra na loja, nome, classificação e os dados que vão para a página do e-commerce.")],
+    intro: [p("A identidade do produto: quem desenhou, como ele entra na loja, nome, classificação, onde ele se encaixa no calendário comercial (Coleção, Subcoleção, Linha, Lançamento, Mês e Ano) e os dados que vão para a página do e-commerce.")],
     campos: [
       { campo: "status", rotulo: "Status", ajuda: [p("A situação do produto no planejamento. O card muda de coluna no quadro conforme avança; este campo mostra onde ele está.")] },
       { campo: "estilista", rotulo: "Estilista", quando: "opcional", ajuda: [p("Quem desenhou o produto. Pode ficar em branco (“— Nenhum —”).")] },
@@ -71,6 +71,10 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("A classificação do produto, em até quatro níveis encadeados: o Grupo abre as Categorias, a Categoria abre as Subcategorias."),
         p("Trocar o Grupo limpa a Categoria e as subcategorias; trocar a Categoria reseta as subcategorias. As opções mostradas são sempre as do nível acima. Nem toda categoria usa a Subcategoria 2."),
       ] },
+      { campo: "colecao", rotulo: "Coleção · Subcoleção · Linha · Lançamento · Mês de Planejamento · Ano", ajuda: [
+        p("Onde o produto se encaixa no calendário comercial; ficam logo depois das Subcategorias e antes do Título para a página. Com o OTB ligado, Coleção e Subcoleção você escolhe de uma lista (as coleções planejadas); sem OTB, digita. Ao escolher uma coleção do OTB, o Mês e o Ano vêm preenchidos pelos dela, se ainda estavam em branco."),
+        p("O Lançamento é sempre uma lista da loja, cadastrada em Cadastro › Atributos › Lançamentos: o produto guarda o número do lançamento e a tela mostra o nome configurado — renomear lá muda aqui sem mexer no produto. A Data de Lançamento não fica aqui — ela está na seção Lançamento."),
+      ] },
       { campo: "titulo_pagina", rotulo: "Título para a página", quando: "automático se vazio", ajuda: [
         p("É o título que o produto terá na página do e-commerce. Deixando em branco, o sistema preenche sozinho: na versão 1, o Nome do Modelo em Iniciais Maiúsculas + “ | ” + o nome da loja; da versão 2 em diante, herda o título da versão anterior enquanto ninguém editar."),
         p("Se você digitar um título diferente, ele fica fixo (manual). Para voltar ao automático, apague o campo ou clique no botão “↺” ao lado."),
@@ -81,17 +85,6 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "descricao_produto", rotulo: "Descrição do produto", quando: "opcional", ajuda: [p("Um texto livre com a descrição do produto. É um campo do Planejamento — não aparece na Ficha Técnica.")] },
       { campo: "medidas", rotulo: "Peso (kg) · Comprimento · Largura · Altura (cm)", quando: "opcional", ajuda: [p("As medidas físicas do produto, úteis para frete e logística no e-commerce. Em branco, a medida fica vazia (não conta como zero). O peso aceita 3 casas decimais; as medidas, 2.")] },
-    ],
-  },
-  {
-    id: "colecao",
-    titulo: "Coleção",
-    intro: [p("Onde o produto se encaixa no calendário comercial. Se a loja usa o OTB, Coleção e Subcoleção viram listas (as coleções planejadas); sem OTB, são texto livre.")],
-    campos: [
-      { campo: "colecao", rotulo: "Coleção · Subcoleção · Lançamento", ajuda: [
-        p("A coleção, a subcoleção e o lançamento do produto. Com o OTB ligado, coleção e subcoleção você escolhe de uma lista; sem OTB, digita."),
-        p("O Lançamento é sempre uma lista da loja, cadastrada em Cadastro › Atributos › Lançamentos: o produto guarda o número do lançamento e a tela mostra o nome configurado — renomear lá muda aqui sem mexer no produto. A Data de Lançamento não fica aqui — ela está na seção Lançamento."),
-      ] },
     ],
   },
   {

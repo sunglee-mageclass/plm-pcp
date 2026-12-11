@@ -3,27 +3,29 @@
 // `kanban-condicoes.ts` e o `CondicaoSecao` seguem as chaves do acordeão do Dev e NÃO mudam). As 4 seções do BOM seguem
 // com `selos-bom.ts` (F3.2). Regras do Dev: `reqBadge` (ModeloDetailPanel.tsx:1644-1677) e os selos informativos
 // (:2793-2795 Informações, :2837-2838 Prova, :2886-2890 CAD, :3068-3072 Anexos). Puro — planejamento-selos-secoes.test.ts.
-import { brl, fmtNum, mesLimpo } from "@/lib/format";
+import { brl, fmtNum } from "@/lib/format";
 import { seloDeSecao, seloPorChaves, type SeloSecao } from "./selos-bom";
 
 export type SecaoSheetKey =
-  | "info" | "colecao" | "desenvolvimento" | "codigos" | "prova"
+  | "info" | "desenvolvimento" | "codigos" | "prova"
   | "tecidos" | "aviamentos" | "insumos" | "grade" | "cad"
   | "tecidos_novo" | "insumos_novo" | "mao_obra_novo" | "preco" | "produto_acabado" | "grade_revenda"
   | "peca_teste" | "anexos" | "observacoes" | "lancamento" | "relacionado";
 
 /** Ordem do mockup aprovado (gen_main.py:106) + F3.6 (spec 2026-09-25 §5.1): "Códigos" logo depois de "Desenvolvimento"
  *  + "Tecidos" do Dialog e as 2 seções da revenda onde o JSX as põe.
+ *  11/dez/2026 (dono): a seção "Coleção" SAIU — os 6 campos dela moram dentro de "Informações Gerais do Produto" (`ColecaoCampos`),
+ *  e a numeração se refaz sozinha (Desenvolvimento = 2, Códigos = 3, …).
  *  F3.6: a "Mão de obra" saiu da ordem (entrou na tabela de "Preço e Custos"); "mao_obra_novo" = a MO do Dialog
  *  "Novo Modelo" (sem número — R1/R18). */
 export const ORDEM_SECOES_SHEET: readonly SecaoSheetKey[] = [
-  "info", "colecao", "desenvolvimento", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
+  "info", "desenvolvimento", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
   "tecidos_novo", "insumos_novo", "mao_obra_novo", "preco", "peca_teste", "produto_acabado", "grade_revenda", "anexos", "observacoes", "lancamento", "relacionado",
 ];
 
-/** Dialog "Novo Modelo": o mockup aprovado numera SÓ "1. Informações Gerais do Produto" e "2. Coleção"; Tecidos, Mão de
- *  obra e Anexos aparecem SEM número (gen_novo.py:13-20 — ruling R7 do G-plano F3.3: seguir o mockup). */
-const SECOES_NUMERADAS_DIALOG_NOVO: ReadonlySet<SecaoSheetKey> = new Set<SecaoSheetKey>(["info", "colecao"]);
+/** Dialog "Novo Modelo": o mockup aprovado numera SÓ a seção 1 (gen_novo.py:13-20 — ruling R7 do G-plano F3.3: seguir o mockup); Tecidos,
+ *  Mão de obra e Anexos aparecem SEM número. Desde 11/dez/2026 a Coleção é parte da seção 1 — o Dialog numera só "1. Informações Gerais do Produto". */
+const SECOES_NUMERADAS_DIALOG_NOVO: ReadonlySet<SecaoSheetKey> = new Set<SecaoSheetKey>(["info"]);
 
 /** Numeração DINÂMICA: 1..N só nas seções visíveis (mesma regra do `secNum` do Dev, :1620-1629). No Dialog "Novo Modelo"
  *  (`dialogNovo`), só as do mockup (acima) — as demais ficam sem número (`undefined` ⇒ a `Secao` não mostra "N."). */
@@ -41,11 +43,12 @@ export function numerarSecoes(
   return out;
 }
 
-/** Seção do Sheet → condições do catálogo cujo requisito vira o selo (as do Dev "s1" se dividem em Informações/Coleção/
- *  Desenvolvimento; as do BOM ficam em `CONDICOES_SECAO_BOM`). `lancado` fica fora (o próprio catálogo desaconselha). */
+/** Seção do Sheet → condições do catálogo cujo requisito vira o selo (as do Dev "s1" se dividem em Informações/Desenvolvimento — a Coleção
+ *  é parte de Informações desde 11/dez/2026; as do BOM ficam em `CONDICOES_SECAO_BOM`). `lancado` fica fora (o próprio catálogo desaconselha). */
 export const CONDICOES_SECAO_SHEET: Partial<Record<SecaoSheetKey, readonly string[]>> = {
-  info: ["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido"],
-  colecao: ["linha_definida", "colecao_preenchida"],
+  // 11/dez/2026: `linha_definida` e `colecao_preenchida` eram da seção "Coleção" — os campos agora moram na seção 1, então o aviso âmbar
+  // "falta …" delas aparece no cabeçalho DESTA seção.
+  info: ["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida"],
   desenvolvimento: ["modelista_definido", "piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"],
   cad: ["cad_preenchido"],
   // F3.6 (spec 2026-09-25 §5.3) — a MO mora dentro de "Preço e Custos": as condições dela viram requisito DESTA seção.
@@ -68,15 +71,6 @@ export function dataBR(iso: string | null | undefined): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 }
 
-/** Resumo da seção Coleção no cabeçalho (mockup: "Verão 2027 · Casual · lanç. 2 · mar/2027"). `semana` = o NOME do lançamento (Cadastro › Atributos), não o número gravado. */
-export function resumoColecao(i: { colecao: string | null; subcolecao: string | null; linha: string | null; semana: string | null; mes: string | null; ano: string | null }): string {
-  const mes = i.mes ? mesLimpo(i.mes).slice(0, 3).toLowerCase() : "";
-  const mesAno = mes && i.ano ? `${mes}/${i.ano}` : mes || i.ano || "";
-  return [i.colecao, i.subcolecao, i.linha, i.semana ? `lanç. ${i.semana}` : null, mesAno || null]
-    .filter((x): x is string => !!x && x.trim() !== "")
-    .join(" · ");
-}
-
 export type EntradaSelosSheet = {
   /** União dos requisitos configurados (por origem — `requisitosUniao`). */
   requeridas: ReadonlySet<string>;
@@ -86,7 +80,6 @@ export type EntradaSelosSheet = {
   infoCompleta: boolean;
   /** Nome, estilista E categoria vazios (brief 25/set — "vazia" ≠ "incompleta"; praticamente nunca ocorre). */
   infoVazia: boolean;
-  colecaoResumo: string;
   desenvolvimentoCompleto: boolean;
   /** Nenhum de modelista, piloteiros 1–3, datas de piloto 1–3, desenho técnico, aprovação, obs. técnicas
    *  preenchido (brief 25/set). */
@@ -133,7 +126,6 @@ export function selosSecoesSheet(e: EntradaSelosSheet): Partial<Record<SecaoShee
   const r = (k: SecaoSheetKey) => seloRequisito(k, e.requeridas, e.satisfeitas);
   const out: Partial<Record<SecaoSheetKey, SeloSecao>> = {};
   out.info = seloDeSecao(e.infoVazia, r("info"), e.infoCompleta ? { tone: "ok", texto: "completa" } : { tone: "muted", texto: "faltam dados" });
-  out.colecao = seloDeSecao(!e.colecaoResumo, r("colecao"), { tone: "muted", texto: e.colecaoResumo });
   out.desenvolvimento = seloDeSecao(
     e.desenvolvimentoVazia, r("desenvolvimento"),
     e.desenvolvimentoCompleto ? { tone: "ok", texto: "completa" } : { tone: "muted", texto: "faltam dados" },

@@ -12,13 +12,21 @@ export type PedidoSecao = { chave: string; n: number; inicial?: { usado: boolean
 
 export const PedidoSecaoContext = createContext<PedidoSecao>(null);
 
+/**
+ * Chave de seção que JÁ EXISTIU e foi absorvida por outra → a seção que a recebeu. O Sheet não guarda estado aberto/fechado das seções (só pedidos em
+ * memória, por Sheet aberto), mas um pedido com a chave antiga não pode virar clique morto: 11/dez/2026 — a seção "Coleção" entrou em "Informações
+ * Gerais do Produto" (`info`), então `colecao` abre/rola até a seção 1.
+ */
+export const SECAO_ABSORVIDA: Readonly<Record<string, string>> = { colecao: "info" };
+const chaveAtual = (chave: string): string => SECAO_ABSORVIDA[chave] ?? chave;
+
 /** Pedido da seção que o Sheet abre ao nascer (`n: 0` — o 1º pedido de verdade, `proximoPedido`, é o `n: 1`). */
 export function pedidoInicial(chave: string | null | undefined): PedidoSecao {
-  return chave ? { chave, n: 0, inicial: { usado: false } } : null;
+  return chave ? { chave: chaveAtual(chave), n: 0, inicial: { usado: false } } : null;
 }
 
 export function proximoPedido(atual: PedidoSecao, chave: string): PedidoSecao {
-  return { chave, n: (atual?.n ?? 0) + 1 };
+  return { chave: chaveAtual(chave), n: (atual?.n ?? 0) + 1 };
 }
 
 /** Abre (`abrir`) e rola até a seção quando chega um pedido NOVO para ela (o pedido que já existia ao montar não conta). */

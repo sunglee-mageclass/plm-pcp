@@ -403,7 +403,7 @@ describe("numeração, ordem e selo da seção", () => {
   });
 
   it("numerarSecoes numera 'peca_teste' depois de 'preco' quando visível; sem ela os números de antes não mudam", () => {
-    const base: SecaoSheetKey[] = ["info", "colecao", "preco", "anexos"];
+    const base: SecaoSheetKey[] = ["info", "desenvolvimento", "preco", "anexos"];
     const sem = numerarSecoes(new Set(base));
     const com = numerarSecoes(new Set<SecaoSheetKey>([...base, "peca_teste"]));
     expect(com.preco).toBe(sem.preco);
@@ -417,7 +417,7 @@ describe("numeração, ordem e selo da seção", () => {
   });
 
   const entradaBase = (pt: EntradaSelosSheet["pecaTeste"]): EntradaSelosSheet => ({
-    requeridas: new Set(), satisfeitas: null, podeVerCustos: false, infoCompleta: false, infoVazia: true, colecaoResumo: "",
+    requeridas: new Set(), satisfeitas: null, podeVerCustos: false, infoCompleta: false, infoVazia: true,
     desenvolvimentoCompleto: false, desenvolvimentoVazia: true, preco: null, maoObraAviso: null,
     anexos: { fotoModelo: false, fotoReferencia: false, desenho: false, croqui: false }, lancamento: { lancado: false, data: null }, pecaTeste: pt,
   });

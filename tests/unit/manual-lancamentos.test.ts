@@ -31,9 +31,9 @@ describe("Manual — Lançamento configurável", () => {
     expect(t).not.toMatch(/número da semana de lançamento/);
   });
 
-  it("Planejamento: o campo é 'Coleção · Subcoleção · Lançamento' e diz de onde vem a lista", () => {
+  it("Planejamento: o campo é 'Coleção · Subcoleção · Linha · Lançamento · Mês de Planejamento · Ano' (dentro de Informações Gerais) e diz de onde vem a lista", () => {
     const t = txt("criacao_planejamento");
-    expect(t).toMatch(/Coleção · Subcoleção · Lançamento/);
+    expect(t).toMatch(/Coleção · Subcoleção · Linha · Lançamento · Mês de Planejamento · Ano/);
     expect(t).not.toMatch(/Coleção · Subcoleção · Semana/);
     expect(t).toMatch(/Cadastro › Atributos › Lançamentos/);
   });
