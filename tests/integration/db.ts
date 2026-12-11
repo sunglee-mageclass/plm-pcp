@@ -182,6 +182,13 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaR13(client);
     }
+    // NCM so com 8 numeros (T1): com NCM_TXN=1 as 3 migrations da entrega (gatilho trg_ncm_digitos, limpeza com backup, exemplo da API;
+    // ncm-helpers) sao aplicadas DENTRO desta txn, DEPOIS de tudo (as ja vivas na copia sao puladas) - ensaio do estado "depois".
+    if (process.env.NCM_TXN === "1") {
+      const { aplicaNcm } = await import("./ncm-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaNcm(client);
+    }
     await fn(client);
   } finally {
     try {
