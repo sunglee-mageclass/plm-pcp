@@ -1,0 +1,534 @@
+#!/usr/bin/env bash
+# DEPLOY 59º (11/dez) — NCM SÓ COM 8 NÚMEROS + PÁGINA "CONTROLE DE QUALIDADE" -> "EXPEDIÇÃO" (banco + site) — funções comuns do kit.
+# NÃO roda sozinho: os outros scripts fazem `. "$(dirname "$0")/lib-kit.sh"`.
+# bash 3.2 do macOS: sem declare -A, sem mapfile, sem ${x,,}. Tudo com umask 077 (o que o kit grava só você lê).
+# Molde: savepoints/deploy-ficha-tecnica-2026-12-11/kit (portão do site, pino da ÁRVORE INTEIRA, .env efetivo) + savepoints/deploy-fotos-por-cor-2026-12-10/kit
+# e savepoints/deploy-exportar-2026-12-09/kit (Passo 0/ida/volta/backup com banco, lista de TODA migration, md5 lido das migrations).
+# REGRA: nenhum md5 de função/arquivo fica escrito à mão nos scripts. Tudo vem de pins.txt (gerado por ./repin.sh a partir do TEXTO das migrations).
+umask 077
+
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(git -C "$KIT" rev-parse --show-toplevel)"
+MIG="$ROOT/supabase/migrations"
+ROLL="$ROOT/supabase/rollback"
+PINS_TXT="$KIT/pins.txt"
+PASSO0_SQL="$KIT/passo0.sql"
+
+BRANCH_ESPERADA="fix/ncm-digitos-cq-expedicao"
+BASE58="dbc6892a"   # commit do CÓDIGO do 58º (Ficha Técnica, só site), que JÁ está em produção (Version ID abaixo). Tudo na árvore que o HEAD tem além disto = esta entrega (lista EXPECT do pins.txt).
+                    # (dd1efe19 = o commit do kit do 58º; difere de dbc6892a só em savepoints/ — o supabase/ dos dois é idêntico, conferido.)
+# Version ID do 58º no ar (rollback do site = voltar a este; e é o que TEM de estar ATIVO antes de publicar este site)
+VERSAO_58="5cf83723-82bd-44cc-ac12-1d7f4e99c8be"
+KIB_58_NO_AR=2532   # tamanho do Worker (gzip, medido pelo wrangler) do 57º/58º no ar; limite do plano Free = 3072
+
+# O PINO DO CÓDIGO É A ÁRVORE INTEIRA (não uma lista de caminhos, que esquece arquivo que afeta o build: .npmrc, patches/, scripts/, index.html, *.config.*...),
+# MENOS o que comprovadamente NÃO vai para o site: savepoints/ (os kits de deploy), docs/ e .superpowers/ (documentos/planos locais). Só estas 3 exclusões.
+# Arrays (e não string) para o pathspec ':(exclude)...' não sofrer word-splitting. Todos os `git diff/status/log` do kit usam estes arrays.
+SITE_EXCLUI=( ':(exclude)savepoints' ':(exclude)docs' ':(exclude).superpowers' )
+SITE_PATHSPEC=( . "${SITE_EXCLUI[@]}" )
+# Só para o `git status` ANTES do build (árvore suja): src/routeTree.gen.ts é GERADO pelo build/vite; uma regeração local dele não muda o que sobe.
+SITE_PATHSPEC_LOCAL=( "${SITE_PATHSPEC[@]}" ':(exclude)src/routeTree.gen.ts' )
+SITE_PATHSPEC_TXT="a árvore inteira, menos savepoints/, docs/ e .superpowers/"
+
+# Banco/host de PRODUÇÃO (ref do Supabase): o único que pode estar no .env e no bundle do site.
+PROD_REF="ruinwcuabilumcspeyjk"
+PROD_URL="https://${PROD_REF}.supabase.co"
+
+# As 4 migrations desta entrega, NA ORDEM DA IDA (a 130000 não depende das outras; a ordem é convenção), e os inversos (LIFO = ordem inversa).
+M_GATILHO="20261229100000_ncm_oito_digitos"
+M_LIMPEZA="20261229110000_ncm_oito_digitos_limpeza"
+M_EXEMPLO="20261229120000_ncm_exemplo_api"
+M_REPLICAR="20261229130000_ncm_replicar_so_valido"
+MIGS_IDA="$M_GATILHO $M_LIMPEZA $M_EXEMPLO $M_REPLICAR"
+# Todos os arquivos SQL desta entrega que o pins.txt fixa por md5 (FILE): as 4 idas e os 5 inversos (o _down_drop é SEPARADO e opcional).
+ARQS_SQL="supabase/migrations/$M_GATILHO.sql supabase/migrations/$M_LIMPEZA.sql supabase/migrations/$M_EXEMPLO.sql supabase/migrations/$M_REPLICAR.sql supabase/rollback/${M_GATILHO}_down.sql supabase/rollback/${M_GATILHO}_down_drop.sql supabase/rollback/${M_LIMPEZA}_down.sql supabase/rollback/${M_EXEMPLO}_down.sql supabase/rollback/${M_REPLICAR}_down.sql"
+
+# Funções que ESTA entrega toca (assinaturas completas, como o pg_get_functiondef as enxerga)
+FN_GATILHO="public.fn_ncm_oito_digitos()"
+FN_EXEMPLO="public._integracao_exemplo(text[],integer)"
+FN_REPLICAR="public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)"
+
+# Menor data de migration que o Passo 0 lista (TODA migration de 20261214 em diante tem de ter linha na lista mig() do passo0.sql: lição do incidente do 54º)
+MIG_LISTA_DESDE="20261214"
+
+BKP_RAIZ="${BKP_RAIZ:-$HOME/backup-ncm-cq-1112}"   # BKP_RAIZ só é trocado para testar o kit sem poluir a pasta de verdade
+# O BUILD NÃO É FEITO NA WORKTREE (a prévia 5190 fica no ar o tempo todo, vigiando src/ e o src/routeTree.gen.ts, que o build regera): o portão faz uma CÓPIA LIMPA do código no SITE_REF
+# pinado (git worktree --detach), numa pasta FIXA fora do repositório, e builda/deploya DE LÁ. BUILD_DIR/ENV_ORIGEM só são trocados para testar o kit.
+BUILD_DIR="${BUILD_DIR:-$HOME/deploy-build/ncm-cq-59}"
+
+die() { echo "PARE: $*" >&2; exit 1; }
+
+md5f() { if command -v md5 >/dev/null 2>&1; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
+md5stdin() { if command -v md5 >/dev/null 2>&1; then md5 -q; else md5sum | cut -d' ' -f1; fi; }
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Banco
+# ---------------------------------------------------------------------------------------------------------------------
+# URL do banco: arquivo da convenção do projeto (/tmp/dburl.txt). DBURL_FILE só existe para testar o kit contra a cópia local.
+db_init() {
+  DBURL_FILE="${DBURL_FILE:-/tmp/dburl.txt}"
+  [ -r "$DBURL_FILE" ] || die "não consegui ler $DBURL_FILE (a URL do banco, convenção do projeto)"
+  DB="$(cat "$DBURL_FILE")"
+  [ -n "$DB" ] || die "$DBURL_FILE está vazio"
+  local perm
+  perm=$(stat -f '%Lp' "$DBURL_FILE" 2>/dev/null || stat -c '%a' "$DBURL_FILE" 2>/dev/null || echo "?")
+  case "$perm" in
+    600|400) ;;
+    *) echo "!!!!!!!! AVISO: $DBURL_FILE está com permissão $perm — a URL tem a SENHA do banco e outros usuários desta máquina podem lê-la."
+       echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE   e, no fim do deploy:  rm -f $DBURL_FILE" ;;
+  esac
+  export PGCONNECT_TIMEOUT=15   # sem rede o psql não pendura
+  # Só o destino (host:porta/banco), SEM usuário nem senha: para você conferir ONDE o script vai agir.
+  echo "banco alvo: $(db_alvo_seguro "$DB")"
+}
+
+# Destino de uma URL de banco sem credenciais. Só para URI postgres:// ou postgresql:// de UMA linha. Tira o esquema, a query ("?...") e tudo até o ÚLTIMO "@"
+# (a senha pode ter "@", ":" ou "/"). Faz a limpeza nas 2 ordens (query antes do "@" e "@" antes da query): se não derem o MESMO resultado há "@" depois de um "?"
+# (ambíguo: pode ser parte da senha) e nada é mostrado. O resultado só é impresso se for host[:porta][/banco] com caracteres simples; qualquer outra coisa
+# = "formato não-URI; não mostro". Assim nunca vaza parte da senha.
+db_alvo_seguro() {
+  local nao="formato não-URI; não mostro" a b
+  case "$1" in
+    postgres://*|postgresql://*) ;;
+    *) printf '%s' "$nao"; return 0 ;;
+  esac
+  case "$1" in *$'\n'*|*$'\r'*) printf '%s' "$nao"; return 0 ;; esac
+  a="$(printf '%s' "$1" | sed -E 's#^[^:]+://##; s#[?].*$##; s#^.*@##')"
+  b="$(printf '%s' "$1" | sed -E 's#^[^:]+://##; s#^.*@##; s#[?].*$##')"
+  if [ "$a" = "$b" ] && printf '%s' "$a" | LC_ALL=C grep -Eq '^[A-Za-z0-9._-]+(:[0-9]+)?(/[A-Za-z0-9._-]*)?$'; then
+    printf '%s' "$a"
+  else
+    printf '%s' "$nao"
+  fi
+}
+
+# Lê o valor de uma linha "RESULTADO <chave> <valor>" da saída do Passo 0 (em $1 = saída inteira, $2 = chave)
+resultado() { awk -v k="$2" '$1=="RESULTADO" && $2==k {print $3; exit}' <<<"$1"; }
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Leitura de md5 DO TEXTO das migrations (nada fixo neste kit). Só o repin.sh e o pins_ok usam: o resto do kit lê o pins.txt.
+# ---------------------------------------------------------------------------------------------------------------------
+# md5 de uma constante "<nome> constant text := '<md5>'" (as guardas das migrations 120000/130000 e dos inversos). $1 = arquivo, $2 = nome (c_antes/c_depois)
+const_do_arquivo() { sed -n -E "s/^[[:space:]]*$2[[:space:]]+constant text := '([0-9a-f]{32})';.*/\1/p" "$1" | head -1; }
+# md5 literal dos inversos/guardas da função do gatilho: "IF v_md5 = '<md5>' THEN" (a NEUTRA) e "IF v_md5 <> '<md5>' THEN" (a da ida). $1 = arquivo, $2 = "=" ou "<>"
+literal_v_md5() {
+  if [ "$2" = "=" ]; then sed -n -E "s/.*IF v_md5 = '([0-9a-f]{32})' THEN.*/\1/p" "$1" | head -1
+  else sed -n -E "s/.*IF v_md5 <> '([0-9a-f]{32})' THEN.*/\1/p" "$1" | head -1; fi
+}
+# prosrc md5 de uma função LIDO DO TEXTO da migration (sem banco). prosrc = o texto entre `AS $function$` e `$function$;`, começando pela quebra de linha logo depois
+# do `$function$` de abertura (igual ao que o Postgres guarda; provado contra o banco de teste). $1 = arquivo, $2 = nome da função (sem schema).
+corpo_funcao() {
+  awk -v nome="$2" '
+    $0 ~ ("^CREATE OR REPLACE FUNCTION public\\." nome "\\(") { achou = 1; next }
+    achou == 1 && $0 == "AS $function$" { dentro = 1; printf "\n"; next }
+    dentro == 1 && $0 == "$function$;" { exit }
+    dentro == 1 { print }
+  ' "$1"
+}
+md5_prosrc_da_migration() {
+  local f="$1" nome="$2" n
+  n="$(corpo_funcao "$f" "$nome" | wc -l | tr -d ' ')"
+  [ "$n" -gt 5 ] || die "$f: não achei o corpo da função $nome (formato da migration mudou?)"
+  corpo_funcao "$f" "$nome" | md5stdin
+}
+# Linhas "-- ... DEPOIS <md5>" do cabeçalho de uma migration (md5 do pg_get_functiondef das funções que ela deixa; na ordem em que aparecem). $1 = arquivo
+depois_do_cabecalho() { sed -n -E 's/^--[[:space:]]+DEPOIS[[:space:]]+([0-9a-f]{32}).*/\1/p' "$1"; }
+
+# Funções das migrations que JÁ ESTÃO NO AR (48 anteriores ao 59º: 54º..57º) provadas por md5 no Passo 0. "<migration>|<posição do DEPOIS no cabeçalho>|<assinatura>".
+# O texto da função que cada uma deixa NÃO foi mexido por nenhuma migration posterior (o repin confere: nenhuma migration depois dela redefine a mesma função).
+NOAR_CABECALHO=(
+  "20261224200000_cq_tecido_estoque_buckets|1|public._estoque_tecido_core(uuid)"
+  "20261224200000_cq_tecido_estoque_buckets|2|public.estoque_tecido()"
+  "20261225100000_direcionamento_plano_comprado|1|public._direcionamento_plano_modelo_core(uuid,uuid)"
+  "20261226100000_exportar_lancamento|1|public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)"
+  "20261226110000_export_tecido_colunas|1|public._exportar_tecidos_core(uuid,text,text[],text[],integer)"
+)
+# Funções NOVAS do 57º (Fotos por cor): prosrc lido do texto da migration. "<migration>|<nome sem schema>|<assinatura>"
+NOAR_PROSRC=(
+  "20261227100000_modelo_variante_foto_preencher|_modelo_variante_foto_preencher_core|public._modelo_variante_foto_preencher_core(uuid,uuid,uuid,text)"
+  "20261227100000_modelo_variante_foto_preencher|modelo_variante_foto_preencher|public.modelo_variante_foto_preencher(uuid,uuid,uuid,text)"
+)
+
+# Nome da função (sem schema nem argumentos) de uma assinatura "public.nome(args)"
+nome_da_assinatura() { local s="${1#public.}"; printf '%s' "${s%%(*}"; }
+
+# Imprime as linhas FN/NOAR CANÔNICAS deste checkout, derivadas do TEXTO das migrations (e confere ida × inverso). O repin as grava; o pins_ok confere que
+# o pins.txt ainda é igual a isto (ninguém editou o pins.txt à mão nem regerou uma migration depois do repin).
+deriva_fn_noar() {
+  local mg="$MIG/$M_GATILHO.sql" dg="$ROLL/${M_GATILHO}_down.sql" dd="$ROLL/${M_GATILHO}_down_drop.sql"
+  local ida neutra ida_dn neutra_dn neutra_dd
+  ida="$(md5_prosrc_da_migration "$mg" fn_ncm_oito_digitos)" || exit 1
+  neutra="$(literal_v_md5 "$dg" "=")"; ida_dn="$(literal_v_md5 "$dg" "<>")"; neutra_dd="$(literal_v_md5 "$dd" "<>")"
+  [ -n "$neutra" ] && [ -n "$ida_dn" ] && [ -n "$neutra_dd" ] || die "$dg/$dd: não achei os md5 literais da função do gatilho (formato do inverso mudou?)"
+  [ "$ida" = "$ida_dn" ] || die "o prosrc da função do gatilho na migration ($ida) não bate com o que o _down da 100000 espera ($ida_dn) — ida e inverso fora de par"
+  [ "$neutra" = "$neutra_dd" ] || die "o md5 da função NEUTRA no _down ($neutra) não bate com o do _down_drop ($neutra_dd)"
+  echo "FN prosrc_ida $FN_GATILHO $ida"
+  echo "FN prosrc_neutra $FN_GATILHO $neutra"
+  local par f sig a d ua ud
+  for par in "$M_EXEMPLO|$FN_EXEMPLO" "$M_REPLICAR|$FN_REPLICAR"; do
+    f="${par%%|*}"; sig="${par#*|}"
+    a="$(const_do_arquivo "$MIG/$f.sql" c_antes)"; d="$(const_do_arquivo "$MIG/$f.sql" c_depois)"
+    ua="$(const_do_arquivo "$ROLL/${f}_down.sql" c_antes)"; ud="$(const_do_arquivo "$ROLL/${f}_down.sql" c_depois)"
+    [ -n "$a" ] && [ -n "$d" ] && [ "$a" != "$d" ] || die "$f: não achei c_antes/c_depois (md5) na migration"
+    [ "$a" = "$ua" ] && [ "$d" = "$ud" ] || die "$f: o md5 ANTES/DEPOIS da migration ($a/$d) não bate com o do inverso ($ua/$ud) — ida e inverso fora de par"
+    echo "FN def_antes $sig $a"
+    echo "FN def_depois $sig $d"
+  done
+  local item mig pos sig2 m n
+  for item in "${NOAR_CABECALHO[@]}"; do
+    mig="${item%%|*}"; pos="${item#*|}"; sig2="${pos#*|}"; pos="${pos%%|*}"
+    [ -f "$MIG/$mig.sql" ] || die "migration $mig.sql ausente neste checkout"
+    m="$(depois_do_cabecalho "$MIG/$mig.sql" | sed -n "${pos}p")"
+    [ -n "$m" ] || die "$mig: não achei a ${pos}ª linha '-- DEPOIS <md5>' no cabeçalho"
+    echo "NOAR def $sig2 $m $mig"
+  done
+  for item in "${NOAR_PROSRC[@]}"; do
+    mig="${item%%|*}"; n="${item#*|}"; sig2="${n#*|}"; n="${n%%|*}"
+    [ -f "$MIG/$mig.sql" ] || die "migration $mig.sql ausente neste checkout"
+    m="$(md5_prosrc_da_migration "$MIG/$mig.sql" "$n")" || exit 1
+    echo "NOAR prosrc $sig2 $m $mig"
+  done
+}
+
+# Nenhuma migration POSTERIOR a uma das do NOAR_CABECALHO/NOAR_PROSRC pode redefinir a mesma função (senão o md5 do cabeçalho dela deixaria de ser o que está no ar).
+# As 4 desta entrega só mexem em fn_ncm_oito_digitos, _integracao_exemplo e _replicar_cards_plan_tecido_core (nenhuma do NOAR).
+confere_noar_nao_redefinido() {
+  local item mig n f sig fn
+  for item in "${NOAR_CABECALHO[@]}" "${NOAR_PROSRC[@]}"; do
+    mig="${item%%|*}"
+    sig="${item##*|}"; fn="$(nome_da_assinatura "$sig")"
+    for f in "$MIG"/2026*.sql; do
+      n="$(basename "$f" .sql)"
+      [ "$n" \> "$mig" ] || continue
+      if grep -q -E "^CREATE OR REPLACE FUNCTION public\.$fn\(" "$f"; then
+        die "a migration $n redefine $fn, que o kit prova por md5 do $mig: o pino NOAR ficaria falso — revise o kit (NOAR_CABECALHO/NOAR_PROSRC no lib-kit.sh)"
+      fi
+    done
+  done
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# pins.txt = a versão APROVADA (gerada por ./repin.sh depois da revisão final): SITE_REF, FILE (9: 4 idas + 5 inversos), EXPECT (lista exata dos arquivos da
+# árvore em relação ao 58º), FN (md5 das 3 funções que a entrega toca) e NOAR (md5 do que já está no ar e o Passo 0 prova).
+# ---------------------------------------------------------------------------------------------------------------------
+site_ref() { awk '$1=="SITE_REF"{print $2; exit}' "$PINS_TXT"; }
+expect_dos_pins() { awk '$1=="EXPECT"{print $2}' "$PINS_TXT" | LC_ALL=C sort; }
+pins_fn_noar() { grep -E '^(FN|NOAR) ' "$PINS_TXT"; }
+
+# md5 de um FILE do pins.txt por caminho relativo (vazio se não houver)
+pin_do_file() { awk -v f="$1" '$1=="FILE" && $2==f {print $3; exit}' "$PINS_TXT"; }
+
+pins_ok() {
+  [ -f "$PINS_TXT" ] || die "pins.txt ausente (rode ./repin.sh depois da revisão final)"
+  [ -n "$(site_ref)" ] || die "pins.txt sem SITE_REF (rode ./repin.sh)"
+  local rel pin nfile=0
+  for rel in $ARQS_SQL; do
+    pin="$(pin_do_file "$rel")"
+    [ -n "$pin" ] || die "pins.txt não tem linha FILE para $rel (rode ./repin.sh)"
+    [ -f "$ROOT/$rel" ] || die "arquivo ausente: $rel"
+    [ "$(md5f "$ROOT/$rel")" = "$pin" ] || die "$rel difere da versão aprovada em pins.txt (md5 esperado $pin) — o SQL foi mudado depois da aprovação: o controlador roda ./repin.sh após a revisão"
+    nfile=$((nfile + 1))
+  done
+  [ "$(grep -c '^FILE ' "$PINS_TXT")" = "$nfile" ] || die "pins.txt deve ter exatamente $nfile linhas FILE (as 4 migrations e os 5 inversos); rode ./repin.sh"
+  [ "$(grep -c '^EXPECT ' "$PINS_TXT")" -ge 1 ] || die "pins.txt sem linhas EXPECT (rode ./repin.sh)"
+  # FN/NOAR = md5 lidos do TEXTO das migrations: o pins.txt tem de ser IGUAL ao que o texto de agora dá (ninguém editou o pins.txt à mão)
+  local want got
+  want="$(deriva_fn_noar)" || exit 1
+  got="$(pins_fn_noar || true)"
+  if [ "$want" != "$got" ]; then
+    echo "Diferença entre as linhas FN/NOAR do pins.txt (>) e o que o texto das migrations dá hoje (<):" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2 || true
+    die "as linhas FN/NOAR do pins.txt não batem com o texto das migrations: rode ./repin.sh (o controlador)"
+  fi
+}
+
+# Um arquivo versionado tem de ter o md5 que o pins.txt guarda (FILE <caminho relativo> <md5>). Usado no SQL que o script está prestes a APLICAR
+# (a ida/volta conferem de novo logo antes do psql, depois da espera do SIM; a volta não passa pelo preflight do git).
+confere_file_pin() {
+  local rel="$1" pin
+  [ -f "$PINS_TXT" ] || die "pins.txt ausente (rode ./repin.sh depois da revisão final)"
+  pin="$(pin_do_file "$rel")"
+  [ -n "$pin" ] || die "pins.txt não tem linha FILE para $rel"
+  [ -f "$ROOT/$rel" ] || die "arquivo ausente: $rel"
+  [ "$(md5f "$ROOT/$rel")" = "$pin" ] || die "$rel difere da versão aprovada em pins.txt (md5 esperado $pin) — NÃO aplico SQL que ninguém revisou"
+}
+
+# Blob que o Passo 0 recebe em `-v pins=...`: uma linha por pino "<TAG>|<tipo>|<assinatura>|<md5>|<migration>". Sem md5 escrito à mão em lugar nenhum.
+pins_blob() {
+  awk '$1=="FN"   {printf "FN|%s|%s|%s|\n", $2, $3, $4}
+       $1=="NOAR" {printf "NOAR|%s|%s|%s|%s\n", $2, $3, $4, $5}' "$PINS_TXT"
+}
+
+# md5 de um FN do pins.txt (tipo + assinatura)
+fn_do_pin() { awk -v k="$1" -v s="$2" '$1=="FN" && $2==k && $3==s {print $4; exit}' "$PINS_TXT"; }
+
+# ---------------------------------------------------------------------------------------------------------------------
+# git
+# ---------------------------------------------------------------------------------------------------------------------
+# Lista (ordenada) dos arquivos da ÁRVORE (tudo, menos savepoints/, docs/ e .superpowers/ = SITE_PATHSPEC) que o HEAD tem de diferente do 58º.
+diff_site_do_58() { git -c core.quotepath=off -C "$ROOT" diff --name-only "$BASE58" HEAD -- "${SITE_PATHSPEC[@]}" | LC_ALL=C sort; }
+confere_expect() {
+  local want got
+  want="$(expect_dos_pins)"; got="$(diff_site_do_58)"
+  if [ "$want" != "$got" ]; then
+    echo "Diferença entre a lista EXPECT do pins.txt (<) e o que o HEAD tem além do 58º (>):" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2 || true
+    die "a lista de arquivos do site mudou desde a revisão (ou o HEAD não é o revisado): o controlador roda ./repin.sh após a revisão — nada foi aplicado nem publicado"
+  fi
+}
+# O que o HEAD tem de DIFERENTE do 58º em supabase/ (migrations, inversos, consultas, config...) é EXATAMENTE as 4 migrations + os 5 inversos desta entrega (todos
+# "A" = adicionados). Qualquer outra migration (nova OU alterada) = PARE: não se aplica banco no escuro.
+confere_supabase_so_esta_frente() {
+  local got want rel
+  got="$(git -c core.quotepath=off -C "$ROOT" diff --name-status "$BASE58" HEAD -- supabase | LC_ALL=C sort)"
+  want="$(for rel in $ARQS_SQL; do printf 'A\t%s\n' "$rel"; done | LC_ALL=C sort)"
+  if [ "$got" != "$want" ]; then
+    echo "Diferença em supabase/ contra o 58º ($BASE58): esperado (<) x achado (>):" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2 || true
+    die "supabase/ do HEAD difere do 58º em algo além das 4 migrations e dos 5 inversos desta entrega: há migration a mais (ou a menos) — não aplique no escuro"
+  fi
+}
+# Cada migration de 20261214 em diante do HEAD tem de ter a SUA linha na lista mig(migration, grupo, prova) do passo0.sql (e a lista não pode ter linha a mais);
+# as PENDENTES têm de ser exatamente as 4 desta entrega. Lição do incidente do 54º: nenhuma migration pode ficar fora da lista do Passo 0.
+confere_lista_do_passo0() {
+  local n nmig=0 nlista p
+  for n in $(git -C "$ROOT" ls-files supabase/migrations | sed 's#.*/##; s#\.sql$##' | awk -F_ -v d="$MIG_LISTA_DESDE" '($1 "") >= (d "")'); do
+    grep -qE "^[[:space:]]*\('$n', '(NO_AR|PENDENTE|ARQUIVADA)'" "$PASSO0_SQL" || die "a migration $n está no HEAD mas não tem linha na lista mig() do Passo 0 (kit desatualizado)"
+    nmig=$((nmig + 1))
+  done
+  nlista="$(grep -cE "^[[:space:]]*\('[0-9]{14}_[A-Za-z0-9_]+', '(NO_AR|PENDENTE|ARQUIVADA)'" "$PASSO0_SQL" || true)"
+  [ "$nlista" = "$nmig" ] || die "a lista mig() do Passo 0 tem $nlista migrations e o HEAD tem $nmig (de $MIG_LISTA_DESDE em diante): kit desatualizado"
+  for p in $MIGS_IDA; do
+    grep -qE "^[[:space:]]*\('$p', 'PENDENTE'" "$PASSO0_SQL" || die "a migration $p tem de constar como PENDENTE na lista do Passo 0"
+  done
+  [ "$(grep -cE "^[[:space:]]*\('[0-9]{14}_[A-Za-z0-9_]+', 'PENDENTE'" "$PASSO0_SQL" || true)" = "4" ] || die "a lista do Passo 0 deve ter exatamente 4 migrations PENDENTES (as desta entrega)"
+  LISTA_N="$nmig"
+}
+
+# Conferência pelo GIT (o banco não tem tabela de controle). Roda ANTES de tocar no banco (Passo 0/ida) e no portão do site.
+# $1 = "completo" (padrão: confere também a lista do Passo 0) ou "sem-lista".
+confere_git() {
+  [ "$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)" = "$BRANCH_ESPERADA" ] || die "branch errada (esperava $BRANCH_ESPERADA)"
+  local sujos; sujos="$(git -C "$ROOT" status --porcelain -- "${SITE_PATHSPEC_LOCAL[@]}")"
+  [ -z "$sujos" ] || { printf 'Arquivos alterados/novos (não versionados = "??") neste checkout:\n%s\n' "$sujos" >&2; die "a worktree tem arquivo alterado ou não versionado fora de savepoints/docs/.superpowers (lista acima; src/routeTree.gen.ts é gerado e não conta). Arquivo \"??\" que não é do projeto: MOVA para fora da worktree (mv <arquivo> ~/) e refaça. Arquivo versionado alterado: NÃO commite, cole a lista para o controlador"; }
+  git -C "$ROOT" merge-base --is-ancestor "$BASE58" HEAD || die "o código do 58º ($BASE58, Ficha Técnica) não é ancestral deste HEAD: este checkout não contém o que está no ar — publicar este site o DESFARIA"
+  pins_ok
+  local ref; ref="$(site_ref)"
+  git -C "$ROOT" rev-parse --verify -q "${ref}^{commit}" >/dev/null || die "o SITE_REF $ref do pins.txt não existe neste checkout — nada foi aplicado nem publicado"
+  git -C "$ROOT" merge-base --is-ancestor "$ref" HEAD || die "o SITE_REF $ref não é ancestral (nem igual) ao HEAD — nada foi aplicado nem publicado"
+  git -C "$ROOT" diff --quiet "$ref" HEAD -- "${SITE_PATHSPEC[@]}" \
+    || die "o código do site mudou depois do commit revisado ($ref): o controlador roda ./repin.sh após a revisão — nada foi aplicado nem publicado"
+  confere_expect
+  confere_supabase_so_esta_frente
+  [ "${1:-completo}" = "sem-lista" ] || confere_lista_do_passo0
+}
+
+# Preflight do Passo 0 / ida / portão: git + mensagem de OK com os números.
+preflight_git() {
+  confere_git completo
+  local ref; ref="$(site_ref)"
+  echo "OK git: o código do 58º ($BASE58) está contido; o HEAD só acrescenta as 4 migrations desta entrega (+ 5 inversos) e os $(grep -c '^EXPECT ' "$PINS_TXT") arquivos da lista EXPECT; md5 dos 9 SQL conferem com pins.txt; código = o revisado ($ref); a lista do Passo 0 cobre toda migration de $MIG_LISTA_DESDE em diante (${LISTA_N:-?} linhas)."
+  printf '     md5 das funções (lidos do TEXTO das migrations, via pins.txt): gatilho %.8s… | exemplo da API %.8s… -> %.8s… | replicar %.8s… -> %.8s…\n' \
+    "$(fn_do_pin prosrc_ida "$FN_GATILHO")" "$(fn_do_pin def_antes "$FN_EXEMPLO")" "$(fn_do_pin def_depois "$FN_EXEMPLO")" \
+    "$(fn_do_pin def_antes "$FN_REPLICAR")" "$(fn_do_pin def_depois "$FN_REPLICAR")"
+}
+
+# Roda o Passo 0 (SQL só leitura) passando os md5 do pins.txt. Saída inteira em stdout; erro de conexão/SQL = exit != 0.
+roda_passo0() {
+  psql "$DB" -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -f "$PASSO0_SQL"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Aplicação de SQL e relatórios
+# ---------------------------------------------------------------------------------------------------------------------
+# Aplica um arquivo SQL (migration/inverso) com ON_ERROR_STOP (fora de transação: cada migration tem BEGIN/COMMIT próprio); guarda o log; mostra os NOTICE; explica 55P03/40P01.
+aplica_sql() {
+  local arq="$1" nome="$2" log="$3" tmp rc
+  echo; echo ">>> aplicando $nome"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/ncm-aplica.XXXXXX")"
+  set +e
+  psql "$DB" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$arq" 2>&1 | tee "$tmp"
+  rc="${PIPESTATUS[0]}"
+  set -e
+  cat "$tmp" >> "$log"
+  if [ "$rc" -eq 0 ]; then
+    echo "<<< $nome OK"
+    LOG_ULTIMO="$tmp"
+  else
+    if grep -q -E '55P03|40P01' "$tmp"; then
+      echo "55P03/40P01 = NADA mudou nesta migration (trava de tempo/deadlock): rode o script de novo — o que já passou o script pula. (horário calmo)" >&2
+    else
+      echo "Erro fora de 55P03/40P01 = PARE e avise (não tente de novo no escuro). Log: $log" >&2
+    fi
+    rm -f "$tmp"
+    exit 1
+  fi
+}
+
+# Só o TEXTO dos NOTICE de um log do psql (VERBOSITY=verbose: "psql:<arquivo>:<linha>: NOTICE:  00000: <mensagem>"), filtrando pelas mensagens que começam com os prefixos dados
+# (regex ERE; ex.: "ncm_limpeza"). $1 = arquivo de log, $2 = regex do prefixo.
+notices_de() {
+  { grep -E 'NOTICE:' "$1" || true; } | sed -E 's/.*NOTICE:[[:space:]]+[0-9A-Z]+:[[:space:]]*//' | { grep -E "^($2)" || true; }
+}
+
+# Mostra a saída do Passo 0 quando ele falha: as últimas 40 linhas E as linhas que explicam o motivo (INESPERADO / achado), que a cauda pode cortar.
+mostra_falha_passo0() {
+  printf '%s\n' "$1" | tail -n 40
+  if grep -q -E 'INESPERADO|achado' <<<"$1"; then
+    echo
+    echo "--- linhas fora do esperado (INESPERADO / achado) ---"
+    grep -E 'INESPERADO|achado' <<<"$1" | cut -c1-260 | head -30 || true
+  fi
+}
+
+# Backup MAIS RECENTE (por mtime) com menos de 6h e com marcador de conferência OK-*; imprime a pasta (vazio se não houver)
+backup_recente() {
+  local f best=""
+  [ -d "$BKP_RAIZ" ] || return 0
+  while IFS= read -r f; do
+    if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
+  done < <(find "$BKP_RAIZ" \( -name 'OK-COMPLETO' -o -name 'OK-SEM-DUMP' \) -mmin -360 2>/dev/null)
+  [ -z "$best" ] || dirname "$best"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Cópia limpa para o build (a prévia 5190 não pode ser perturbada)
+# ---------------------------------------------------------------------------------------------------------------------
+# Pasta do checkout PRINCIPAL do projeto (o que tem o .env de produção): o pai do git-common-dir.
+principal_dir() { dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git -C "$ROOT" rev-parse --git-common-dir)"; }
+# .env de origem (o do projeto principal) — ENV_ORIGEM só é trocado para testar o kit.
+env_origem() { printf '%s' "${ENV_ORIGEM:-$(principal_dir)/.env}"; }
+
+# Cria (ou recria) a cópia limpa do código no SITE_REF em $BUILD_DIR: `git worktree add --detach`. Se a pasta já é uma worktree deste repositório, é removida com
+# `git worktree remove --force` antes (tem dist/, node_modules e .env soltos de uma rodada anterior); pasta que EXISTE e NÃO é worktree deste repositório = PARE (não apago o que não conheço).
+prepara_copia_de_build() {
+  local full parent real
+  full="$(git -C "$ROOT" rev-parse "$(site_ref)^{commit}")"
+  parent="$(dirname "$BUILD_DIR")"
+  mkdir -p "$parent" && chmod 700 "$parent" 2>/dev/null || true
+  real="$(cd "$parent" && pwd -P)/$(basename "$BUILD_DIR")"
+  if git -C "$ROOT" worktree list --porcelain | grep -qxF "worktree $real"; then
+    echo "A cópia de build $real já existe de uma rodada anterior: removendo (git worktree remove --force) e recriando."
+    git -C "$ROOT" worktree remove --force "$real" || die "não consegui remover a worktree $real (git worktree remove --force)"
+  elif [ -e "$real" ]; then
+    die "$real existe e NÃO é uma worktree deste repositório: mova ou apague você mesmo (não apago pasta que não conheço) e refaça o portão"
+  fi
+  git -C "$ROOT" worktree prune
+  if ! WT_ERRO="$(git -C "$ROOT" worktree add --detach "$real" "$full" 2>&1)"; then
+    printf '%s\n' "$WT_ERRO" >&2
+    die "git worktree add --detach $real $full falhou (saída acima)"
+  fi
+  BUILD_DIR_REAL="$real"
+  [ "$(git -C "$real" rev-parse HEAD)" = "$full" ] || die "a cópia de build não está no SITE_REF $full"
+  [ -z "$(git -C "$real" status --porcelain)" ] || die "a cópia de build recém-criada não está limpa (?)"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Conferências do ambiente do portão do site (molde do kit da Ficha Técnica)
+# ---------------------------------------------------------------------------------------------------------------------
+# Avisa (sem bloquear) se um arquivo com segredo (.env, URL do banco) está com permissão diferente de 600/400. $1 = caminho.
+avisa_perm_segredo() {
+  local f="$1" perm
+  [ -f "$f" ] || return 0
+  perm=$(stat -f '%Lp' "$f" 2>/dev/null || stat -c '%a' "$f" 2>/dev/null || echo "?")
+  case "$perm" in
+    600|400) ;;
+    *) echo "!!!!!!!! AVISO: $f está com permissão $perm — tem a chave de serviço do Supabase e a URL do banco com a SENHA; outros usuários desta máquina podem lê-lo."
+       echo "!!!!!!!! Rode agora (não bloqueia o portão):  chmod 600 \"$f\"" ;;
+  esac
+  return 0
+}
+
+# Arquivos .env que o vite carregaria POR CIMA do .env no build de produção (e poderiam trocar o host do Supabase) = PARE. $1 = pasta do projeto.
+confere_env_extras() {
+  local d="$1" f
+  for f in .env.local .env.production .env.production.local; do
+    [ ! -e "$d/$f" ] || die "existe $d/$f: o vite o carrega no build de produção e pode trocar o host do Supabase do bundle. Mova ou apague esse arquivo (ele é local, não vai para o git) e refaça o portão."
+  done
+}
+# Variáveis exportadas no shell vencem o .env no build do vite (o vite copia toda VITE_* do ambiente, até vazia): qualquer VITE_SUPABASE_* (ou SUPABASE_URL)
+# exportada pode apontar o bundle para outro banco = PARE. Testa "exportada" (mesmo vazia), não "não vazia". Só os NOMES são listados, nunca os valores.
+confere_env_do_shell() {
+  local nomes
+  nomes="$(compgen -e | LC_ALL=C grep -E '^(VITE_SUPABASE_[A-Za-z0-9_]*|SUPABASE_URL)$' | LC_ALL=C sort | tr '\n' ' ' || true)"
+  [ -z "$nomes" ] || die "exportada(s) neste shell (mesmo vazia): ${nomes% }. Elas vencem o .env no build e podem apontar o bundle para outro banco — abra um terminal novo (ou rode 'unset' nelas) e refaça"
+}
+# Rede de segurança depois do build: o bundle do cliente não pode citar o banco/serviço LOCAL (127.0.0.1 / localhost:54xxx). $1 = pasta dist/client.
+confere_dist_sem_local() {
+  # Só HOST:PORTA do banco/API local (porta 54xxx). Citar "127.0.0.1"/"localhost" sozinho é legítimo (o app tem listas de host de desenvolvimento) e não conta.
+  if grep -rEqs '(127\.0\.0\.1|localhost|\[::1\]|host\.docker\.internal):54[0-9]{3}' "$1"; then
+    echo "Ocorrências (arquivo:trecho):" >&2
+    grep -rEos '.{0,40}(127\.0\.0\.1|localhost|\[::1\]|host\.docker\.internal):54[0-9]{3}.{0,40}' "$1" 2>/dev/null | head -5 | cut -c1-200 >&2 || true
+    die "o bundle do cliente cita 127.0.0.1:54xxx / localhost:54xxx (banco local): o build pegou uma configuração de desenvolvimento — NÃO publique; confira o .env e as variáveis do shell e refaça"
+  fi
+}
+
+# Valor EFETIVO de uma variável do .env (como o vite/dotenv a lê): a ÚLTIMA atribuição `NOME=valor` (aceita `export NOME=` e espaços em volta do `=`),
+# sem espaços das pontas e CR; valor entre aspas = o que está dentro das aspas; sem aspas = até um ` #comentário`. Imprime vazio se não houver atribuição.
+# $1 = arquivo, $2 = nome. (Nunca imprima o valor de uma variável SECRETA: esta é usada só para VITE_SUPABASE_URL, que é pública.)
+valor_do_env() {
+  local linha v
+  linha="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$2[[:space:]]*=" "$1" | tail -1 | tr -d '\r' || true)"
+  [ -n "$linha" ] || return 0
+  v="${linha#*=}"
+  v="$(printf '%s' "$v" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+  case "$v" in
+    \"*) v="${v#\"}"; v="${v%%\"*}" ;;
+    \'*) v="${v#\'}"; v="${v%%\'*}" ;;
+    *)   v="$(printf '%s' "$v" | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')" ;;
+  esac
+  printf '%s' "$v"
+}
+# O .env tem de ter, como valor EFETIVO (última atribuição) de VITE_SUPABASE_URL, EXATAMENTE a URL de produção — não basta o host aparecer em qualquer
+# lugar do arquivo (num comentário, em outra variável, ou antes de uma 2ª atribuição que vence). $1 = arquivo .env.
+confere_env_url_exata() {
+  local v
+  v="$(valor_do_env "$1" VITE_SUPABASE_URL)"
+  [ -n "$v" ] || die "o .env não define VITE_SUPABASE_URL (o bundle do site precisa dela): esperado exatamente $PROD_URL"
+  if [ "$v" != "$PROD_URL" ]; then
+    # só mostra o valor se for uma URL simples (nunca despeja linha estranha); é uma URL pública, não um segredo
+    if printf '%s' "$v" | LC_ALL=C grep -Eq '^https?://[A-Za-z0-9.:-]{1,80}/?$'; then
+      die "VITE_SUPABASE_URL efetiva do .env ('$v') NÃO é a de produção: esperado exatamente $PROD_URL (vale a ÚLTIMA atribuição do arquivo; sem barra no fim, sem aspas diferentes)"
+    fi
+    die "VITE_SUPABASE_URL efetiva do .env tem formato inesperado (valor não mostrado): esperado exatamente $PROD_URL (vale a ÚLTIMA atribuição do arquivo)"
+  fi
+}
+# O bundle (arquivos de $1) tem de falar SÓ com o banco de produção: PARE se aparecer QUALQUER outro host https://<20 letras/números>.supabase.co
+# (ref de outro projeto Supabase). $1 = pasta (dist/client; o portão também confere o JS do servidor).
+confere_dist_so_producao() {
+  local outros
+  outros="$(grep -rEoh --include='*.js' --include='*.mjs' --include='*.html' --include='*.json' --include='*.css' 'https://[a-z0-9]{20}\.supabase\.co' "$1" 2>/dev/null | LC_ALL=C sort -u | grep -vxF "$PROD_URL" || true)"
+  if [ -n "$outros" ]; then
+    echo "Hosts Supabase que NÃO são o de produção, encontrados em $1:" >&2; printf '  %s\n' $outros >&2
+    die "o bundle cita outro banco/projeto Supabase além do de produção ($PROD_URL): o build pegou uma configuração errada — NÃO publique; confira o .env e as variáveis do shell e refaça"
+  fi
+}
+
+# Compara (só avisa) o que está instalado em node_modules com o package-lock.json. Se node_modules for um LINK para outro worktree, avisa também.
+# Conta pacotes do lock que faltam ou têm outra versão no node_modules/.package-lock.json (ignora os opcionais/específicos de plataforma).
+avisa_node_modules() {
+  local r
+  if [ -L node_modules ]; then
+    echo "AVISO: node_modules é um LINK para $(readlink node_modules): se esse outro worktree for limpo/reinstalado, o build pode quebrar ou usar outras dependências."
+  fi
+  r="$(node -e '
+    const fs = require("fs");
+    try {
+      const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8")).packages || {};
+      const inst = JSON.parse(fs.readFileSync("node_modules/.package-lock.json", "utf8")).packages || {};
+      let falta = 0, dif = 0;
+      for (const [k, v] of Object.entries(lock)) {
+        if (k === "" || v.optional || v.os || v.cpu || v.link) continue;
+        const h = inst[k];
+        if (!h) falta++; else if (h.version !== v.version) dif++;
+      }
+      console.log(falta + " " + dif);
+    } catch (e) { console.log("ERRO"); }
+  ' 2>/dev/null || echo "ERRO")"
+  case "$r" in
+    "0 0") echo "node_modules confere com o package-lock.json (versões iguais)." ;;
+    ERRO) echo "AVISO: não consegui comparar node_modules/.package-lock.json com package-lock.json (arquivo ausente/ilegível)." ;;
+    *) echo "AVISO: node_modules difere do package-lock.json (pacotes ausentes / com outra versão: ${r% *} / ${r#* }): o build pode usar dependências diferentes das revisadas." ;;
+  esac
+  return 0
+}

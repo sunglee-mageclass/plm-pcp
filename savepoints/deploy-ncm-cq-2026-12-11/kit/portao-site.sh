@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# DEPLOY 59º (NCM só com 8 números + Expedição) — PORTÃO DO SITE (roda DEPOIS da ida do banco, ANTES do wrangler deploy). Quem roda: o DONO. NÃO publica.
+# O BUILD NÃO É FEITO NESTA WORKTREE: a prévia 5190 fica no ar o tempo todo (vigia src/ e o src/routeTree.gen.ts, que o build regera). O portão faz uma CÓPIA LIMPA do código no SITE_REF pinado
+# (git worktree add --detach, pasta fixa fora do repositório: ~/deploy-build/ncm-cq-59), copia para lá o .env do projeto principal (chmod 600) e o node_modules, e builda/mede/simula o deploy DE LÁ.
+# 1) banco E git conferidos (Passo 0 inteiro): as 4 migrations DEPOIS, nada com ponto por limpar; branch / ÁRVORE INTEIRA limpa (menos savepoints/, docs/, .superpowers/) / código = o revisado
+#    (pins.txt: SITE_REF + lista EXPECT) / o 58º (dbc6892a) contido / md5 dos 4 SQL de ida e dos 5 inversos = pins.txt (FILE) / NADA em supabase/ além das 4 migrations e 5 inversos desta frente;
+# 2) ambiente: o .env do projeto principal tem como valor EFETIVO (última atribuição) de VITE_SUPABASE_URL EXATAMENTE a URL de produção; sem VITE_SUPABASE_*/SUPABASE_URL/CLOUDFLARE_ENV no terminal;
+# 3) cópia limpa no SITE_REF + .env + node_modules (clone APFS do desta worktree; --npm-ci faz `npm ci` na cópia);
+# 4) build limpo NA CÓPIA (a árvore da cópia continua idêntica ao commit revisado depois do build; dist/server/wrangler.json é o Worker de produção "sistrama"; o bundle do cliente leva o host
+#    de produção e NENHUM outro https://<ref>.supabase.co, cliente e servidor, nem banco local);
+# 5) mede o Worker (limite do plano Free = 3072 KiB gzip; margem: para em 2900; o 58º no ar mediu ~2532);
+# 6) wrangler deploy --dry-run NA CÓPIA (NÃO publica). Só publique se tudo passar, e SÓ depois de conferir qual versão está ATIVA no Cloudflare (mensagem final).
+# Uso: ./portao-site.sh [--npm-ci]
+set -euo pipefail
+umask 077
+. "$(dirname "$0")/lib-kit.sh"
+NPM_CI=0
+case "${1:-}" in "") ;; --npm-ci) NPM_CI=1 ;; *) die "uso: ./portao-site.sh [--npm-ci]" ;; esac
+db_init
+cd "$ROOT"
+
+echo "== 1/6 banco e git conferidos (Passo 0 inteiro) =="
+SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "o Passo 0 não está limpo: não publique o site"; }
+grep -E '^(OK git|     md5|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
+for k in m100000 m110000 m120000 m130000; do
+  [ "$(resultado "$SAIDA" "$k")" = "DEPOIS" ] || die "o banco ainda NÃO está com as 4 migrations aplicadas ($k = $(resultado "$SAIDA" "$k")): rode ./ida.sh ANTES do site (banco antes do site)"
+done
+[ "$(resultado "$SAIDA" limpaveis)" = "0" ] || die "ainda há $(resultado "$SAIDA" limpaveis) NCM com ponto por limpar: a ida não terminou — rode ./ida.sh"
+REF="$(site_ref)"; NEXP="$(grep -c '^EXPECT ' "$PINS_TXT")"
+echo "HEAD: $(git rev-parse --short HEAD) (código revisado: $REF) | o 58º ($BASE58) contido | lista EXPECT = diff ($NEXP arquivos; ${SITE_PATHSPEC_TXT}) | supabase/ = só as 4 migrations + 5 inversos | md5 dos 9 SQL = pins.txt | banco: 4/4 DEPOIS"
+
+echo; echo "== 2/6 ambiente (.env do projeto principal) =="
+ENV_ORIG="$(env_origem)"
+if [ ! -f "$ENV_ORIG" ]; then
+  die ".env ausente em $ENV_ORIG (o do projeto principal, com o Supabase de PRODUÇÃO): sem ele o build não leva a URL do banco (incidente do 46º). Nada foi construído."
+fi
+# O valor EFETIVO de VITE_SUPABASE_URL (a ÚLTIMA atribuição do arquivo, como o vite/dotenv lê) tem de ser EXATAMENTE a URL de produção; o host em comentário,
+# em outra variável ou antes de uma 2ª atribuição NÃO vale.
+confere_env_url_exata "$ENV_ORIG"
+# O .env tem a chave de serviço do Supabase e a URL do banco com a SENHA: avisa (sem bloquear) se a permissão não é 600/400.
+avisa_perm_segredo "$ENV_ORIG"
+# Variáveis exportadas no shell vencem o .env no build do vite e poderiam apontar o bundle para outro banco; CLOUDFLARE_ENV exportada faria o build gerar a config do staging.
+confere_env_do_shell
+[ -z "${CLOUDFLARE_ENV:-}" ] || die "CLOUDFLARE_ENV=$CLOUDFLARE_ENV está exportada neste shell: o build iria para outro ambiente — abra um terminal novo (ou rode 'unset CLOUDFLARE_ENV') e refaça"
+echo ".env de origem: VITE_SUPABASE_URL = produção (exata). Nenhuma VITE_SUPABASE_*/SUPABASE_URL/CLOUDFLARE_ENV no terminal."
+if [ "$NPM_CI" -eq 0 ] && [ ! -d "$ROOT/node_modules" ]; then
+  die "esta worktree não tem node_modules para clonar: rode ./portao-site.sh --npm-ci (instala as dependências NA CÓPIA, pelo package-lock.json)"
+fi
+
+echo; echo "== 3/6 cópia limpa do código no SITE_REF ($REF), em $BUILD_DIR =="
+prepara_copia_de_build
+B="$BUILD_DIR_REAL"
+echo "cópia criada: $B (HEAD destacado em $(git -C "$B" rev-parse --short=8 HEAD), árvore limpa)."
+cp "$ENV_ORIG" "$B/.env" && chmod 600 "$B/.env"
+confere_env_url_exata "$B/.env"
+confere_env_extras "$B"
+echo ".env copiado para a cópia (chmod 600); VITE_SUPABASE_URL efetiva = produção; sem .env.local/.env.production na cópia."
+if [ "$NPM_CI" -eq 1 ]; then
+  echo "npm ci na cópia (instala exatamente o package-lock.json; precisa de rede)..."
+  ( cd "$B" && npm ci --no-audit --no-fund )
+else
+  # clone APFS (copy-on-write: rápido e sem gastar disco); cai para cópia comum se não for APFS/mesmo volume. O ./node_modules desta worktree é o que construiu os deploys anteriores.
+  mkdir -p "$B/node_modules"
+  if ! cp -c -R "$ROOT/node_modules/." "$B/node_modules/" 2>/dev/null; then
+    echo "AVISO: o clone APFS (cp -c) não foi possível; copiando de forma comum (mais lento)..."
+    cp -R "$ROOT/node_modules/." "$B/node_modules/"
+  fi
+  echo "node_modules clonado de $ROOT/node_modules."
+fi
+( cd "$B" && avisa_node_modules )
+
+echo; echo "== 4/6 build limpo (NA CÓPIA; a worktree e a prévia 5190 não são tocadas) =="
+( cd "$B" && rm -rf dist && npm run build )
+sujos_pos="$(git -C "$B" status --porcelain -- "${SITE_PATHSPEC[@]}")"
+[ -z "$sujos_pos" ] || { printf 'Arquivos alterados/novos pelo build na cópia:\n%s\n' "$sujos_pos" >&2; die "o build deixou a cópia diferente do commit revisado ($REF) — NÃO publique; cole a lista acima para o controlador"; }
+echo "árvore da cópia idêntica ao commit revisado depois do build (${SITE_PATHSPEC_TXT}: nada novo nem alterado)."
+# o build gravou dist/server/.dev.vars com uma cópia do .env (segredos): só você lê
+if [ -f "$B/dist/server/.dev.vars" ]; then chmod 600 "$B/dist/server/.dev.vars"; fi
+WNAME="$(node -p "require('$B/dist/server/wrangler.json').name" 2>/dev/null || true)"
+[ "$WNAME" = "sistrama" ] || die "o build não aponta para o Worker de produção (sistrama): dist/server/wrangler.json diz name='${WNAME:-?}'"
+echo "build aponta para o Worker de produção (sistrama)."
+grep -rqs "$PROD_REF" "$B/dist/client" || die "o bundle do cliente NÃO leva o host do Supabase de produção (incidente do 46º): confira o .env e refaça o build"
+echo "bundle do cliente leva o host do Supabase de produção."
+# ...e NENHUM outro host https://<20 letras/números>.supabase.co (outro projeto Supabase) no cliente nem no JS do servidor.
+confere_dist_so_producao "$B/dist/client"
+confere_dist_so_producao "$B/dist/server"
+echo "bundle (cliente e servidor) não cita nenhum outro host Supabase além do de produção."
+confere_dist_sem_local "$B/dist/client"
+echo "bundle do cliente não cita o banco local (127.0.0.1 / localhost:54xxx)."
+
+echo; echo "== 5/6 tamanho do Worker =="
+KIB=$(( $(cd "$B/dist/server" && find . \( -name '*.js' -o -name '*.mjs' \) -print0 | sort -z | xargs -0 cat | gzip -c | wc -c) / 1024 ))
+echo "Worker (gzip, estimativa pelo script): ${KIB} KiB   [limite 3072; para em 2900; o 58º no ar mediu ~${KIB_58_NO_AR} KiB]"
+[ "$KIB" -lt 2900 ] || die "Worker acima de 2900 KiB — algo entrou no bundle do servidor"
+if [ -n "$(find "$B/dist/server" -iname '*pdf.worker*' 2>/dev/null)" ]; then die "pdf.worker apareceu no bundle do SERVIDOR (o 55º tirou de lá)"; fi
+
+echo; echo "== 6/6 wrangler deploy --dry-run (NA CÓPIA; não publica) =="
+DRY="$(cd "$B" && npx wrangler deploy --dry-run 2>&1)" || { printf '%s\n' "$DRY"; die "wrangler deploy --dry-run falhou"; }
+# a tabela de módulos (centenas de linhas) fica de fora da tela; o que importa (Total Upload / gzip / bindings) fica
+printf '%s\n' "$DRY" | { grep -v '^[│├┌└]' || true; }
+if grep -q '\.dev\.vars' <<<"$DRY"; then echo "AVISO: o dry-run cita .dev.vars (segredos de desenvolvimento local): confira a saída acima antes de publicar."; fi
+GZ="$(sed -n -E 's/.*gzip: ([0-9]+)(\.[0-9]+)? KiB.*/\1/p' <<<"$DRY" | head -1)"
+if [ -n "$GZ" ]; then
+  echo "wrangler diz: gzip ${GZ} KiB (limite 3072; o 58º no ar: ~${KIB_58_NO_AR})"
+  [ "$GZ" -lt 3072 ] || die "o wrangler mede ${GZ} KiB gzip: acima do limite de 3072 KiB do plano Free"
+else
+  echo "AVISO: não achei a linha 'gzip:' na saída do wrangler: confira você mesmo (tem de ser < 3072 KiB; o 58º ficou em ~${KIB_58_NO_AR})."
+fi
+echo
+echo "Portão OK. NADA foi publicado. O banco está com as 4 migrations (DEPOIS)."
+echo "ANTES de publicar, confira no Cloudflare qual versão está ATIVA (o portão não consegue ver isso daqui):"
+echo "    cd \"$B\" && npx wrangler deployments status --name sistrama"
+echo "  Tem de mostrar a linha:  (100%) $VERSAO_58   (o 58º, Ficha Técnica)."
+echo "  Se mostrar OUTRA versão, ou mais de uma, PARE e avise: houve deploy depois do 58º e este site o desfaria."
+echo "Só então publique (só o dono; PUBLIQUE LOGO: o banco novo está esperando o site):"
+echo "    cd \"$B\" && npx wrangler deploy"
+echo "  (o deploy publica o dist/ que o portão acabou de gerar NESTA pasta; não rode outro build entre o portão e o deploy; se rodar, refaça o portão.)"
+echo "Anote o Version ID NOVO e o de volta (58º): $VERSAO_58."
+echo "Volta (site primeiro; depois o banco, se precisar): painel Cloudflare (Workers > sistrama > Deployments) ou  npx wrangler rollback $VERSAO_58 --name sistrama   e depois ./volta.sh"
+echo "Depois: Cmd+Shift+R e conferir na tela (roteiro no painel). Quando tudo estiver conferido, LIMPE a cópia de build (tem o .env e o dist):"
+echo "    git -C \"$ROOT\" worktree remove --force \"$B\""

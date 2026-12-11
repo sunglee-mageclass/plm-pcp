@@ -1,0 +1,112 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código revisado + md5 dos 9 SQL (4 migrations, 5 inversos) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 58º) + md5 das funções (FN = as 3 que a entrega toca; NOAR = as que já estão no ar e o Passo 0 prova), tudo lido do TEXTO das migrations.
+SITE_REF fe8f6682
+FILE supabase/migrations/20261229100000_ncm_oito_digitos.sql 06f52dc55b07c1a8f64badc1377e42db
+FILE supabase/migrations/20261229110000_ncm_oito_digitos_limpeza.sql 92ef3acb1919022b84746dd61e0df5af
+FILE supabase/migrations/20261229120000_ncm_exemplo_api.sql 3d183d7ca4ae35e47692c25d24ec87c0
+FILE supabase/migrations/20261229130000_ncm_replicar_so_valido.sql 17c73bc9ae3fe438a6bf80277e3cc14f
+FILE supabase/rollback/20261229100000_ncm_oito_digitos_down.sql 65616e833402b81eed47cb6f43afd928
+FILE supabase/rollback/20261229100000_ncm_oito_digitos_down_drop.sql 73aaedd706a7265042bcb7934ca6596f
+FILE supabase/rollback/20261229110000_ncm_oito_digitos_limpeza_down.sql 835bcd0a84539d030f567efb01444d22
+FILE supabase/rollback/20261229120000_ncm_exemplo_api_down.sql 1269beb98b2735e95c9933df5f23f723
+FILE supabase/rollback/20261229130000_ncm_replicar_so_valido_down.sql 0c9f9cc23040458cae62a553ce2a7d48
+EXPECT src/components/aviamento/grade/CelulaAviamento.tsx
+EXPECT src/components/exportar/ExportarDados.tsx
+EXPECT src/components/exportar/PreviaTabela.tsx
+EXPECT src/components/home/HomeLogado.tsx
+EXPECT src/components/importar/TabelaAnalise.tsx
+EXPECT src/components/integracao/CelulaCampo.tsx
+EXPECT src/components/integracao/manual-conteudo.ts
+EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/grade/CelulaProduto.tsx
+EXPECT src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/helpers.ts
+EXPECT src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+EXPECT src/components/tecido/grade/CelulaTecido.tsx
+EXPECT src/lib/aviamento-grade/colar-tsv.ts
+EXPECT src/lib/aviamento-grade/linha-nova.ts
+EXPECT src/lib/aviamento-grade/salvar.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/exportar/sujas.ts
+EXPECT src/lib/import/entities/aviamento.descriptor.ts
+EXPECT src/lib/import/entities/produto.descriptor.ts
+EXPECT src/lib/import/entities/tecido.descriptor.ts
+EXPECT src/lib/integracao/rascunho.ts
+EXPECT src/lib/manual/conteudo/cadastro.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/ncm.ts
+EXPECT src/lib/permissions-catalog.ts
+EXPECT src/lib/produto-grade/colar-tsv.ts
+EXPECT src/lib/produto-grade/colunas.ts
+EXPECT src/lib/produto-grade/salvar.ts
+EXPECT src/lib/tecido-grade/colar-tsv.ts
+EXPECT src/lib/tecido-grade/linha-nova.ts
+EXPECT src/lib/tecido-grade/salvar.ts
+EXPECT src/routes/_authenticated/cadastro.aviamentos.tsx
+EXPECT src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx
+EXPECT src/routes/_authenticated/cadastro.tecidos.index.tsx
+EXPECT src/routes/_authenticated/expedicao.cq.$modeloId.tsx
+EXPECT src/routes/_authenticated/expedicao.cq.index.tsx
+EXPECT src/routes/_authenticated/expedicao.index.tsx
+EXPECT supabase/migrations/20261229100000_ncm_oito_digitos.sql
+EXPECT supabase/migrations/20261229110000_ncm_oito_digitos_limpeza.sql
+EXPECT supabase/migrations/20261229120000_ncm_exemplo_api.sql
+EXPECT supabase/migrations/20261229130000_ncm_replicar_so_valido.sql
+EXPECT supabase/rollback/20261229100000_ncm_oito_digitos_down.sql
+EXPECT supabase/rollback/20261229100000_ncm_oito_digitos_down_drop.sql
+EXPECT supabase/rollback/20261229110000_ncm_oito_digitos_limpeza_down.sql
+EXPECT supabase/rollback/20261229120000_ncm_exemplo_api_down.sql
+EXPECT supabase/rollback/20261229130000_ncm_replicar_so_valido_down.sql
+EXPECT tests/integration/db.ts
+EXPECT tests/integration/exportar-dados.test.ts
+EXPECT tests/integration/exportar-editavel.test.ts
+EXPECT tests/integration/exportar-por-tipo.test.ts
+EXPECT tests/integration/exportar-tecido-shooting.test.ts
+EXPECT tests/integration/importar-duplicatas.test.ts
+EXPECT tests/integration/integracao-2-retrato.test.ts
+EXPECT tests/integration/integracao-3-estados.test.ts
+EXPECT tests/integration/integracao-5-salvar.test.ts
+EXPECT tests/integration/integracao-helpers.ts
+EXPECT tests/integration/integracao-tecav.test.ts
+EXPECT tests/integration/integracao-versao-integrada.test.ts
+EXPECT tests/integration/ncm-helpers.ts
+EXPECT tests/integration/ncm-oito-digitos.test.ts
+EXPECT tests/integration/salvar-card-planejamento.test.ts
+EXPECT tests/integration/sheet-reorg-campos.test.ts
+EXPECT tests/unit/_fix_hidratacao/ncm-sheet-travado.test.ts
+EXPECT tests/unit/_fix_hidratacao/planejamento-info-hidratacao.test.ts
+EXPECT tests/unit/aviamento-grade-aba.test.ts
+EXPECT tests/unit/aviamento-grade-colar-tsv.test.ts
+EXPECT tests/unit/aviamento-grade-criar-multicor-aba.test.ts
+EXPECT tests/unit/aviamento-grade-linha-nova.test.ts
+EXPECT tests/unit/aviamento-grade-salvar.test.ts
+EXPECT tests/unit/aviamento-grade-teclado-ordem-guarda.test.ts
+EXPECT tests/unit/expedicao-rename.test.ts
+EXPECT tests/unit/exportar-modo.test.ts
+EXPECT tests/unit/exportar-previa-editar.test.ts
+EXPECT tests/unit/import-decisao.test.ts
+EXPECT tests/unit/import-fora.test.ts
+EXPECT tests/unit/import-ncm.test.ts
+EXPECT tests/unit/import-produto.test.ts
+EXPECT tests/unit/integracao-rascunho.test.ts
+EXPECT tests/unit/ncm.test.ts
+EXPECT tests/unit/planejamento-detail-helpers.test.ts
+EXPECT tests/unit/planejamento-info-gerais.test.ts
+EXPECT tests/unit/produto-grade-colar-tsv.test.ts
+EXPECT tests/unit/produto-grade-edicao-aba.test.ts
+EXPECT tests/unit/produto-grade-salvar.test.ts
+EXPECT tests/unit/tecido-grade-colar-tsv.test.ts
+EXPECT tests/unit/tecido-grade-linha-nova.test.ts
+EXPECT tests/unit/tecido-grade-salvar.test.ts
+FN prosrc_ida public.fn_ncm_oito_digitos() 7a733da1f98416f22ccafe7a3447e4c2
+FN prosrc_neutra public.fn_ncm_oito_digitos() 64fca3dc412ba16b3517bed52c86133c
+FN def_antes public._integracao_exemplo(text[],integer) cc50096bc74e356b18d901315ffbf288
+FN def_depois public._integracao_exemplo(text[],integer) 31cfcae703023ea37125fec08a712280
+FN def_antes public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer) 2f2669cf7136c15038950ac1c1161637
+FN def_depois public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer) 243e4d913b2908d95159b509c88b6f84
+NOAR def public._estoque_tecido_core(uuid) f0090afb2a8fb5dfedb7761f962e4d24 20261224200000_cq_tecido_estoque_buckets
+NOAR def public.estoque_tecido() c0f12961b77aaa0190b7caded1ecbb9c 20261224200000_cq_tecido_estoque_buckets
+NOAR def public._direcionamento_plano_modelo_core(uuid,uuid) 274161a52bf6f063cd174acb182e822a 20261225100000_direcionamento_plano_comprado
+NOAR def public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer) d98c7e5862b8b51cfcf6c4eaa9da29ab 20261226100000_exportar_lancamento
+NOAR def public._exportar_tecidos_core(uuid,text,text[],text[],integer) a9b86fc21fef64bd9058b4c9c91c4a17 20261226110000_export_tecido_colunas
+NOAR prosrc public._modelo_variante_foto_preencher_core(uuid,uuid,uuid,text) d37cfb4d336ab4b74f480fa22fef1f6e 20261227100000_modelo_variante_foto_preencher
+NOAR prosrc public.modelo_variante_foto_preencher(uuid,uuid,uuid,text) 333ed28c9b52534c319c5fe2134ceaec 20261227100000_modelo_variante_foto_preencher
