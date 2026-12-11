@@ -8,7 +8,7 @@
 -- Guarda: so roda sobre o DEPOIS da ida (ou sobre o proprio neutro/ANTES, idempotente); recusa se outra frente mexeu nos textos.
 -- Trava: SO catalogo (CREATE OR REPLACE; nenhuma trava de tabela, nada em auth/storage/realtime). Qualquer hora.
 -- Ordem (LIFO): SITE primeiro (o card de Atributos chama as RPCs), depois este arquivo, ANTES de 20261007100000_integracao_1_tabelas_down.sql
--- (que fixa o md5 do seed). Site novo + banco neutro: salvar/excluir dao erro (o card avisa), a lista cai no padrao 1..5.
+-- (que fixa o md5 do seed). Site novo + banco neutro: salvar/excluir dao erro (o card avisa); a tabela FICA, entao as telas seguem lendo os nomes ja gravados.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
 BEGIN;

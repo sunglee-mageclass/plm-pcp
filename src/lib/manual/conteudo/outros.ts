@@ -80,7 +80,7 @@ const OTB: SecaoConteudoManual[] = [
         p("O botão ao lado da quantidade da semana abre a distribuição por categoria: quanto daquela semana vai para cada categoria. A soma das categorias tem de fechar com a quantidade da semana."),
         p("A distribuição pode ser PARCIAL: o que você não classificar vira o “resto”, que gera produtos sem categoria."),
       ] },
-      { campo: "nao_classificados", rotulo: "Não classificados", ajuda: [p("Um bloco com os produtos que ainda não têm subcoleção/semana definidas. Você pode selecioná-los e atribuir um destino de uma vez pelo botão “Atribuir”.")] },
+      { campo: "nao_classificados", rotulo: "Não classificados", ajuda: [p("Um bloco com os produtos que ainda não têm subcoleção/lançamento definidos. Você pode selecioná-los e atribuir um destino de uma vez pelo botão “Atribuir”.")] },
     ],
   },
   {
