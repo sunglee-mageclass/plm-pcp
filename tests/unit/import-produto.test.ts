@@ -208,7 +208,7 @@ describe("produtoDescriptor.resolve — 5 campos informativos (Linha, NCM, Taman
     }), maps);
     expect(r.problemas.some((p) => p.nivel === "erro")).toBe(false);
     expect(r.cabecalho.linha_id).toBe("lin-basica");
-    expect(r.cabecalho.ncm).toBe("6109.10.00");
+    expect(r.cabecalho.ncm).toBe("61091000"); // NCM só com 8 números: o ponto da planilha some
     expect(r.cabecalho.tamanho_tipo).toBe("numero");
     expect(r.cabecalho.categoria_tecido_id).toBe("catec-malha");
     expect(r.cabecalho.material_aviamento_id).toBeNull(); // não-acessório usa Cat.Tecido, não Material

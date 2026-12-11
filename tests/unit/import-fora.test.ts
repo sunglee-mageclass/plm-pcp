@@ -66,7 +66,7 @@ const item = (e: EntidadeAgregada, o: Partial<ImportReportItem> & Pick<ImportRep
 function tecidoEnts(): { ents: EntidadeAgregada[]; opcoes: OpcoesLookup; maps: LookupMaps } {
   const { opcoes, maps } = montar(tecidoDescriptor, SPEC_COMUM);
   const linhas = [
-    row(2, { nome: "Malha Fiore", unidade: "metro", ncm: "6006.32", fornecedor: "Tecidos Suzy", categorias: "Malha, Chiffon", composicao: "95% algodão", preco: "28,00", cor_base: "Azul", cor_apelido: "Petróleo", preco_variante: "30,5" }),
+    row(2, { nome: "Malha Fiore", unidade: "metro", ncm: "6006.32.00", fornecedor: "Tecidos Suzy", categorias: "Malha, Chiffon", composicao: "95% algodão", preco: "28,00", cor_base: "Azul", cor_apelido: "Petróleo", preco_variante: "30,5" }),
     row(3, { nome: "Malha Fiore", cor_base: "Vermelho", preco_variante: "29" }),
     row(4, { nome: "Malha Fiore", cor_base: "Verde" }),
     row(5, { nome: "Crepe Seda", fornecedor: "Fornecedor Inexistente", cor_base: "Azul" }),
@@ -299,7 +299,7 @@ describe("ida e volta pelo parseAba", () => {
       categorias: [["cat-zip", "Zíper"]], subcategorias: [["sub-m", "Metal"]], materiais: [["mat-aco", "Aço"]], intervalos: [["int-1", "10-20mm"]],
     });
     const ents = agregar(aviamentoDescriptor, [
-      row(2, { nome: "Zíper Metal", codigo: "ZIP-0001", categoria: "Zíper", fornecedor: "Tecidos Suzy", preco: "2,50", ncm: "9607", cor_base: "Azul", cor_apelido: "Petróleo", preco_variante: "3" }),
+      row(2, { nome: "Zíper Metal", codigo: "ZIP-0001", categoria: "Zíper", fornecedor: "Tecidos Suzy", preco: "2,50", ncm: "96071100", cor_base: "Azul", cor_apelido: "Petróleo", preco_variante: "3" }),
       row(3, { nome: "Zíper Metal", cor_base: "Verde" }),
       row(4, { nome: "Botão Simples", categoria: "Zíper", observacoes: "sem cor" }),
     ], maps).entidades as EntidadeAgregada[];
@@ -331,7 +331,7 @@ describe("ida e volta pelo parseAba", () => {
       linhas: [["ln-b", "Básica"]], tamanhos: [["34|PPP", "34 · PPP"], ["38|P", "38 · P"], ["40|M", "40 · M"]], keywords_padrao: [["x", "padrao da loja"]],
     });
     const ents = agregar(produtoDescriptor, [
-      row(2, { tipo: "revenda", nome: "Camisa Social", ref: "PRVE1", grupo: "Roupas", categoria: "Camisa", subcategoria1: "Manga Longa", linha: "Básica", ncm: "6109", keywords: "camisa, social", tamanho_em: "Número", colecao: "Verão", fornecedor: "Royal Malhas", grade: "P:1, M:2", qtd_total: "10", cor_base: "Azul", peso: "1", qtd: "6", valor_unitario: "10,5", markup_varejo: "2,2" }),
+      row(2, { tipo: "revenda", nome: "Camisa Social", ref: "PRVE1", grupo: "Roupas", categoria: "Camisa", subcategoria1: "Manga Longa", linha: "Básica", ncm: "61091000", keywords: "camisa, social", tamanho_em: "Número", colecao: "Verão", fornecedor: "Royal Malhas", grade: "P:1, M:2", qtd_total: "10", cor_base: "Azul", peso: "1", qtd: "6", valor_unitario: "10,5", markup_varejo: "2,2" }),
       row(3, { tipo: "revenda", nome: "Camisa Social", cor_base: "Verde", peso: "2", qtd: "4" }),
       row(4, { tipo: "importado", nome: "Bolsa Importada", grupo: "Roupas", categoria: "Camisa", moeda_compra: "USD", valor_unitario_m1: "5", data_pedido: "01/02/2026", cor_base: "Azul" }),
     ], maps).entidades as EntidadeAgregada[];

@@ -9,6 +9,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
+import { ncmDaPlanilha } from "@/lib/ncm";
 import { parseNumeroBR } from "../parse";
 import { assinaturaVariante } from "../aggregate";
 import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
@@ -61,7 +62,7 @@ export const aviamentoDescriptor: EntityImportDescriptor = {
     { key: "representante", header: "Representante", hint: "nome do representante" },
     { key: "composicao", header: "Composição", exemplo: "100% poliéster" },
     { key: "preco", header: "Preço", hint: "preço de referência (R$)", exemplo: "2,50" },
-    { key: "ncm", header: "NCM", exemplo: "9607.11.00" },
+    { key: "ncm", header: "NCM", hint: "8 números, sem ponto", exemplo: "96071100" },
     { key: "intervalo_largura", header: "Intervalo de largura", hint: "intervalo cadastrado (ex.: 10-20mm)" },
     { key: "largura_exata", header: "Largura exata", hint: "largura em mm (opcional)" },
     { key: "observacoes", header: "Observações", hint: "opcional" },
@@ -135,6 +136,10 @@ export const aviamentoDescriptor: EntityImportDescriptor = {
       if (!cor_apelido_id) problemas.push({ nivel: "erro", campo: "cor_apelido", mensagem: `Apelido "${row.cor_apelido}" não pertence à cor "${row.cor_base}".` });
     }
 
+    // NCM só com 8 números (dono, 11/12): "9607.11.00" → "96071100"; texto que não fecha 8 (ex.: "abc", 7 números) = ERRO da linha — nada vai
+    // ao servidor e o NCM existente nunca é apagado. Vazio = null (célula vazia não apaga o NCM do item).
+    const lidoNcm = ncmDaPlanilha(row.ncm);
+    if (lidoNcm.erro) problemas.push({ nivel: "erro", campo: "ncm", mensagem: lidoNcm.erro });
     const cabecalho: Record<string, unknown> = {
       codigo_nome: nome,
       empresa_id: forn.id,
@@ -144,7 +149,7 @@ export const aviamentoDescriptor: EntityImportDescriptor = {
       material_aviamento_id,
       composicao: (row.composicao ?? "").trim() || null,
       preco: parseNum(row.preco),
-      ncm: (row.ncm ?? "").trim() || null,
+      ncm: lidoNcm.ncm,
       intervalo_largura_id,
       largura_exata: parseNum(row.largura_exata),
       observacoes: (row.observacoes ?? "").trim() || null,
@@ -164,6 +169,8 @@ export const aviamentoDescriptor: EntityImportDescriptor = {
   revalidar(ent: EntidadeAgregada): Problema[] {
     const out: Problema[] = [];
     if (!String(ent.cabecalho.codigo_nome ?? "").trim()) out.push({ nivel: "erro", campo: "nome", mensagem: "Nome do aviamento é obrigatório." });
+    const ncmRev = ncmDaPlanilha(ent.cabecalho.ncm);
+    if (ncmRev.erro) out.push({ nivel: "erro", campo: "ncm", mensagem: ncmRev.erro });
     // cor base é opcional; só é erro se a linha TEM variante com cor_id nulo (cor digitada não resolvida)
     ent.variantes.forEach((v, i) => { if (v && v.cor_id === null) out.push({ nivel: "erro", campo: "cor_base", mensagem: `Cor base da variante ${i + 1} não resolvida.` }); });
     const editaveis = new Set(["nome", "cor_base", "cor_apelido", "fornecedor"]);

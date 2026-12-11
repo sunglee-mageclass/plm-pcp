@@ -15,6 +15,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
+import { ncmDaPlanilha } from "@/lib/ncm";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { MOEDAS } from "@/lib/moeda";
 import { parseNumeroBR, parseGrade } from "../parse";
@@ -93,7 +94,7 @@ export const produtoDescriptor: EntityImportDescriptor = {
     { key: "subcategoria2", header: "Subcategoria 2", hint: "opcional" },
     // campos informativos (todos OPCIONAIS — vazio não trava, não encontrado = aviso e fica null)
     { key: "linha", header: "Linha", hint: "opcional (deve existir no cadastro)", exemplo: "Básica" },
-    { key: "ncm", header: "NCM", hint: "opcional — código fiscal (texto livre)", exemplo: "6109.10.00" },
+    { key: "ncm", header: "NCM", hint: "opcional — 8 números, sem ponto", exemplo: "61091000" },
     { key: "keywords", header: "Keywords", hint: "opcional — palavras-chave do produto; vazia não apaga; igual ao padrão da loja = herda", exemplo: "camisa, social, algodão" },
     { key: "tamanho_em", header: "Tamanho em", opcoes: ["Letra", "Número"], hint: "opcional — Letra ou Número (vazio mantém o do item; item novo = Letra); ignorado p/ Acessórios", exemplo: "Letra" },
     { key: "categoria_tecido", header: "Categoria do Tecido", hint: "opcional (não-acessório; deve existir)", exemplo: "Malha" },
@@ -205,8 +206,11 @@ export const produtoDescriptor: EntityImportDescriptor = {
     const linha_id = look(maps, "linhas", row.linha);
     if (row.linha?.trim() && !linha_id) problemas.push({ nivel: "aviso", campo: "linha", mensagem: `Linha "${row.linha}" não encontrada — ficará em branco.` });
 
-    // NCM (texto livre, sem lookup)
-    const ncm = (row.ncm ?? "").trim() || null;
+    // NCM só com 8 números (dono, 11/12): "6109.10.00" → "61091000"; texto que não fecha 8 (ex.: "abc", 7 números) = ERRO da linha — nada vai ao
+    // servidor e o NCM existente nunca é apagado. Vazio = null (a decisão "complementar" não apaga o do cadastro).
+    const lidoNcm = ncmDaPlanilha(row.ncm);
+    if (lidoNcm.erro) problemas.push({ nivel: "erro", campo: "ncm", mensagem: lidoNcm.erro });
+    const ncm = lidoNcm.ncm;
 
     // Categoria do Tecido (não-acessório) × Material do Aviamento (acessório) — espelha a tela
     const categoria_tecido_id = look(maps, "categorias_tecido", row.categoria_tecido);
@@ -311,6 +315,8 @@ export const produtoDescriptor: EntityImportDescriptor = {
     if (!TIPOS.has(String(ent.cabecalho.tipo ?? ""))) out.push({ nivel: "erro", campo: "tipo", mensagem: "Tipo inválido (revenda ou importado)." });
     if (!ent.cabecalho.grupo_id) out.push({ nivel: "erro", campo: "grupo", mensagem: "Grupo não resolvido." });
     if (!ent.cabecalho.categoria_id) out.push({ nivel: "erro", campo: "categoria", mensagem: "Categoria não resolvida." });
+    const ncmRev = ncmDaPlanilha(ent.cabecalho.ncm);
+    if (ncmRev.erro) out.push({ nivel: "erro", campo: "ncm", mensagem: ncmRev.erro });
     ent.variantes.forEach((v, i) => { if (v && v.cor_id === null) out.push({ nivel: "erro", campo: "cor_base", mensagem: `Cor base da variante ${i + 1} não resolvida.` }); });
     const editaveis = new Set(["nome", "cor_base", "cor_apelido", "fornecedor", "grupo", "categoria"]);
     for (const p of ent.problemas) if (p.nivel === "aviso" && !editaveis.has(p.campo ?? "")) out.push(p);

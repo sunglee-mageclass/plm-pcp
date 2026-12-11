@@ -16,6 +16,7 @@ import { CelulaLookup } from "@/components/importar/CelulaLookup";
 import { IdentificacaoCelula } from "@/components/importar/IdentificacaoCelula";
 import { rotuloTamanho } from "@/lib/import/entities/insumo.descriptor";
 import { parseNumeroBR } from "@/lib/import/parse";
+import { filtrarNcm } from "@/lib/ncm";
 import type { OpcoesLookup } from "@/lib/import/lookup";
 import type { EntidadeAgregada, EstadoEntidade, EntityImportDescriptor } from "@/lib/import/types";
 import { temErroBloqueante } from "@/lib/import/aggregate";
@@ -187,7 +188,8 @@ function renderCelula(c: import("@/lib/import/types").GridColuna, ctx: CelCtx): 
       case "unidade":
         return <UnidadeCell value={String(cabValor(c.campoId) ?? "metro")} onChange={(u) => onPatchCab(c.campoId, u)} />;
       case "texto":
-        return <TextCell value={String(cabValor(c.campoId) ?? "")} onChange={(x) => onPatchCab(c.campoId, x || null)} wide={c.wide} narrow={c.narrow} />;
+        // NCM só com 8 números: o que a pessoa digita/cola na análise passa pelo MESMO filtro dos outros campos de NCM.
+        return <TextCell value={String(cabValor(c.campoId) ?? "")} onChange={(x) => onPatchCab(c.campoId, (c.campoId === "ncm" ? filtrarNcm(x) : x) || null)} wide={c.wide} narrow={c.narrow} />;
       case "num":
         return <TextCell value={fmt(cabValor(c.campoId), c.moeda)} onChange={(x) => onPatchCab(c.campoId, parseNum(x))} narrow num />;
       case "multi-lookup":

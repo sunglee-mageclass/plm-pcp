@@ -6,6 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
+import { ncmDaPlanilha } from "@/lib/ncm";
 import { parseNumeroBR } from "../parse";
 import { assinaturaVariante } from "../aggregate";
 import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
@@ -71,7 +72,7 @@ export const tecidoDescriptor: EntityImportDescriptor = {
   colunas: [
     { key: "nome", header: "Nome", required: true, hint: "nome do tecido", exemplo: "Malha Fiore" },
     { key: "unidade", header: "Unidade", opcoes: ["metro", "kg"], hint: "default metro", exemplo: "metro" },
-    { key: "ncm", header: "NCM", exemplo: "6006.32" },
+    { key: "ncm", header: "NCM", hint: "8 números, sem ponto", exemplo: "60063200" },
     { key: "fornecedor", header: "Fornecedor", hint: "nome da empresa fornecedora", exemplo: "Tecidos Suzy" },
     { key: "representante", header: "Representante", hint: "nome do representante" },
     { key: "categorias", header: "Categorias", hint: "1+ categorias de tecido separadas por vírgula", exemplo: "Malha" },
@@ -180,10 +181,14 @@ export const tecidoDescriptor: EntityImportDescriptor = {
       }
     }
 
+    // NCM só com 8 números (dono, 11/12): "6006.32.00" → "60063200"; texto que não fecha 8 (ex.: "abc", 7 números) = ERRO da linha — nada vai
+    // ao servidor e o NCM existente nunca é apagado. Vazio = null (célula vazia não apaga o NCM do item).
+    const lidoNcm = ncmDaPlanilha(row.ncm);
+    if (lidoNcm.erro) problemas.push({ nivel: "erro", campo: "ncm", mensagem: lidoNcm.erro });
     const cabecalho: Record<string, unknown> = {
       nome,
       unidade_medida: unidade,
-      ncm: (row.ncm ?? "").trim() || null,
+      ncm: lidoNcm.ncm,
       empresa_id: forn.id,
       representante_id,
       composicao: (row.composicao ?? "").trim() || null,
@@ -227,6 +232,8 @@ export const tecidoDescriptor: EntityImportDescriptor = {
     if (!String(ent.cabecalho.nome ?? "").trim()) {
       out.push({ nivel: "erro", campo: "nome", mensagem: "Nome do tecido é obrigatório." });
     }
+    const ncmRev = ncmDaPlanilha(ent.cabecalho.ncm);
+    if (ncmRev.erro) out.push({ nivel: "erro", campo: "ncm", mensagem: ncmRev.erro });
     ent.variantes.forEach((v, i) => {
       if (!v.cor_id) {
         out.push({ nivel: "erro", campo: "cor_base", mensagem: `Cor base da variante ${i + 1} não resolvida.` });

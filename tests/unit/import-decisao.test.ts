@@ -281,8 +281,8 @@ describe("payload das RPCs", () => {
   });
 
   it("NCM e 'Tamanho em' preenchidos VÃO", async () => {
-    const e = um(produtoDescriptor, { tipo: "revenda", nome: "C3", grupo: "Roupas", categoria: "Camisa", cor_base: "Azul", ncm: "6109.10.00", tamanho_em: "Número" });
-    expect((await enviar(produtoDescriptor, e, { tipo: "criar" })).args._cabecalho).toMatchObject({ ncm: "6109.10.00", tamanho_tipo: "numero" });
+    const e = um(produtoDescriptor, { tipo: "revenda", nome: "C3", grupo: "Roupas", categoria: "Camisa", cor_base: "Azul", ncm: "61091000", tamanho_em: "Número" });
+    expect((await enviar(produtoDescriptor, e, { tipo: "criar" })).args._cabecalho).toMatchObject({ ncm: "61091000", tamanho_tipo: "numero" });
   });
 
   it("cabecalhoParaRpc remove baldes '_' e é pura", () => {
