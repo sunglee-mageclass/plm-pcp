@@ -1,8 +1,8 @@
 // Ficha Técnica do Sheet do Planejamento ANTES de "Enviar à Explosão" (Parte 2) — regras puras (sem React/Supabase).
 //   - O item "Ficha Técnica" do menu ⋯ vale para todo card SALVO (não só o enviado). O `PrintFicha` só monta no 1º clique p/ card ainda não
 //     enviado (abrir o Sheet não dispara as leituras da ficha) e, uma vez montado, NÃO desmonta (o pedido já foi consumido, não reimprime).
-//   - Antes da Explosão a ficha usa o que está SALVO: com alteração não salva (o `dirty` do UnsavedIndicator, mais a gravação pendente do BOM — o
-//     pré-preenchimento do "Tecido Planejado" não acende o `dirty`, mas o próximo Salvar o grava) o clique avisa e não imprime.
+//   - Antes da Explosão a ficha usa o que está SALVO: com alteração não salva (o `dirty` do UnsavedIndicator, mais o pré-preenchimento do "Tecido
+//     Planejado" pendente de gravação — ele não acende o `dirty`, mas o próximo Salvar o grava) o clique avisa e não imprime.
 //     Depois da Explosão nada muda (lê o CAD, igual a PCP › Serviços), então o aviso vale só antes dela.
 //   - Sem linha em `cad`, os tecidos vêm do BOM (`modelo_tecidos` + `modelo_tecido_variantes`) no MESMO formato das linhas de `cad_tecidos`
 //     que a ficha já lê (as colunas de corte ficam em 0 e a tela as mostra como "—": só existem depois da Explosão).
@@ -28,7 +28,7 @@ export function deveMontarFichaOculta(i: { isEdit: boolean; modeloId: string | n
 }
 
 /** O que o clique faz: imprimir, ou pedir para salvar antes (só antes da Explosão — depois dela a ficha lê o CAD e nada muda). `dirty` = tudo o que o
- *  Salvar ainda vai gravar: o `dirty` do Sheet OU a gravação pendente do BOM (quem chama soma as duas). */
+ *  Salvar ainda vai gravar: o `dirty` do Sheet OU o pré-preenchimento do Tecido Planejado pendente (quem chama soma os dois). */
 export function acaoDoCliqueFicha(i: { enviadoCad: boolean; dirty: boolean }): "imprimir" | "salvar-antes" {
   return !i.enviadoCad && i.dirty ? "salvar-antes" : "imprimir";
 }

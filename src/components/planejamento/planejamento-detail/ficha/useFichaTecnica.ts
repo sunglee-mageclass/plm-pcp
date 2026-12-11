@@ -132,6 +132,14 @@ export type FichaSave = {
    * `fichaRef.current.bomPendenteDeGravar() || (gradeCompradoPeloBom && gradeRevendaDirty)`.
    */
   bomPendenteDeGravar: () => boolean;
+  /**
+   * SÓ o pré-preenchimento do "Tecido Planejado" pendente de gravação (BOM do servidor vazio, nada tocado — o selo "não salvo" fica apagado, mas o
+   * próximo Salvar grava esses tecidos). NÃO olha a marca "o BOM foi tocado" (`colecoesTouchadasRef`): ela não volta a falso quando a pessoa desfaz a
+   * edição. Usada pelo gate do clique em "Ficha Técnica" do Sheet (a ficha impressa usa o que está SALVO): o que está editado e não salvo já está no
+   * `dirty` (comparação com o snapshot, que apaga ao desfazer); o prefill é o único pendente que o `dirty` não vê. Mesmo `podeEditar` do
+   * `bomPendenteDeGravar` (quem só vê nunca grava o BOM).
+   */
+  bomPrefillPendente: () => boolean;
   etapas: { corte?: boolean; baixa_total?: number };
 };
 
@@ -609,6 +617,7 @@ export function useFichaTecnica(a: {
     // jamais tentaria gravar. Cenário do controlador: usuário só-VÊ o Dev salva o preço durante um P0409 —
     // antes travava à toa; agora não, porque `podeEditarRef.current` é `false` para ele.
     bomPendenteDeGravar: () => podeEditarRef.current && (bom.colecoesTouchadasRef.current || bom.prefillPendenteRef.current),
+    bomPrefillPendente: () => podeEditarRef.current && bom.prefillPendenteRef.current,
     capturar: (custosAdicionais, opts) => {
       const e = projetar(bom.estadoRef.current);
       const snap = snapshotBom(e);

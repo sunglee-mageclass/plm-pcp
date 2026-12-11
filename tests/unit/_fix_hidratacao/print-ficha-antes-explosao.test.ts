@@ -700,7 +700,7 @@ describe("Sheet — item 'Ficha Técnica' do menu ⋯ antes da Explosão (hook r
   });
 
   // Revisão da Parte 2, achado C: o pré-preenchimento do "Tecido Planejado" (BOM vazio no servidor) marca `prefillPendenteRef` SEM tocar a ficha — o selo
-  // "não salvo" fica apagado, mas o próximo Salvar GRAVA esses tecidos. `ficha.save.bomPendenteDeGravar()` cobre (lido NO CLIQUE, não no render).
+  // "não salvo" fica apagado, mas o próximo Salvar GRAVA esses tecidos. `ficha.save.bomPrefillPendente()` cobre (lido NO CLIQUE, não no render; M1: não `bomPendenteDeGravar`, ver `ficha-gate-prefill.test.ts`).
   it("BOM com gravação pendente (pré-preenchimento do Tecido Planejado) conta como não salvo, mesmo com o `dirty` apagado: avisa e não imprime", async () => {
     semear(); semearBomInterno();
     let pendente = true;

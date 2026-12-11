@@ -926,10 +926,10 @@ function PlanejamentoDetailConteudo({
   const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose, blockNav: !hostGuardaNavegacao, navPermitida });
   requestCloseRef.current = requestClose;
   // Ficha Técnica (menu ⋯): vale p/ todo card SALVO; ANTES da Explosão lê o que está SALVO, então com alteração não salva (o MESMO `dirty` do selo
-  // e do guard, mais o BOM pré-preenchido que o próximo Salvar grava — `bomPendenteDeGravar`, lido no clique) o clique avisa e não imprime; o `PrintFicha` só monta no 1º clique (card não enviado). Depois da Explosão nada muda (lê o CAD).
+  // e do guard, mais o pré-preenchimento do Tecido Planejado que o próximo Salvar grava — `bomPrefillPendente`, lido no clique) o clique avisa e não imprime; o `PrintFicha` só monta no 1º clique (card não enviado). Depois da Explosão nada muda (lê o CAD).
   const fichaTecnica = useFichaTecnicaDoSheet({
     isEdit, modeloId, enviadoCad, dirty,
-    pendenteDeGravar: () => fichaRef.current.save.bomPendenteDeGravar(),
+    pendenteDeGravar: () => fichaRef.current.save.bomPrefillPendente(),
   });
   const setSim = (patch: Partial<CustoSimInput>) =>
     setDraftTracked((d) => ({ ...d, custo_simulado: { ...d.custo_simulado, ...patch } }));
