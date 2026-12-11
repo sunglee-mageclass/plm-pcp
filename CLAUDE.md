@@ -1197,7 +1197,10 @@ e verifique** — o repo muda rápido.
     card do Plan. Produto e `integracao_salvar` usam `salvar_precos_fixo_produto_importado` (espelho do da revenda); editar o
     markup limpa o fixo. 7 tabelas `integracao_*` com RLS SEM policy + `REVOKE ALL` (só RPC DEFINER lê). `reset_loja` apaga a integração
     da loja (o segredo HMAC é global). Volta de emergência: `.superpowers/integracao/mig/volta-producao.sh` (APAGA config, chaves,
-    acessos, log e espelho).
+    acessos, log e espelho). ⚠️ **LIFO com o Lançamento configurável (`20261230100000_lancamento_opcoes`, dez/2026):**
+    `20261230100000_lancamento_opcoes_down` roda ANTES de `20261007100000_integracao_1_tabelas_down` (a volta de emergência da
+    Integração / `volta-producao.sh`) e ANTES dos `_down_drop` da S3a (`20261101100000`) e da Modularidade (`20261103100000`) — detalhe no
+    fim desta invariante.
     **Pós-plano (28/set):** qualquer método ≠ GET na API → `405 {"erro":"metodo_invalido"}` + `allow: GET` (HEAD rodaria a
     confirmação); parâmetro desconhecido/repetido → 400; banco no ar em produção desde 28/set 10h12 (backfill J1 = 53 PA da Ave
     Rara, P-103 A). Salvar de tela com campo travado: o campo é OMITIDO do payload (ou vai o valor do servidor), o rascunho volta
@@ -1342,6 +1345,18 @@ e verifique** — o repo muda rápido.
     backup existe"). ⚠️ O `_down` da I3a (`20261030100000_down`) NÃO recusa com a R8 viva (guarda negativa): só a LIFO protege; integrável
     marcado DEPOIS da 190000 (nasce v=4, sem backup) não é revertido por nenhum `_down` (mantém "título + cor" até ser re-marcado).
     Banco ANTES do site (site velho + banco novo = ok).
+    **Lançamento configurável (dez/2026; Cadastro › Atributos › Lançamentos) — volta LIFO e inversos ANTIGOS que recusam:** a ida
+    (`20261230100000_lancamento_opcoes`) acrescenta 1 INSERT ao `_seed_tenant_defaults` (md5 `68fa8c35` → `eb4068c2`) e cria 2 RPCs de escrita
+    que CITAM `_seg_exige_pagina`. Com ela viva: o inverso da Integração 1 (`20261007100000_integracao_1_tabelas_down`) RECUSA (guarda md5 do
+    seed: só aceita o ANTES ou o ANTES + o trecho da Integração) e o `_down_drop` da S3a (`20261101100000`, DROP do helper) RECUSA enquanto as
+    RPCs o citam; o `_down_drop` da Modularidade T1 (`20261103100000`) só varre `_exige_modulos`/`_tenant_modulo_ligado` e NÃO recusa por causa dela
+    (a ordem LIFO é a mesma). Toda recusa é P0001 e nada muda. Ordem: SITE → `20261230100000_lancamento_opcoes_down` (NEUTRO: seed de volta ao
+    ANTES, RPCs neutras, `_relatorio_catalogo` de volta ao rótulo "Semana"; a TABELA e os dados FICAM) → os inversos acima; `_down_drop`
+    opcional DEPOIS, horário calmo, e a tabela só cai com `SET LOCAL app.confirmo_apagar_lancamento_opcoes = 'sim'`. O roteiro
+    `.superpowers/integracao/mig/volta-producao.sh` não existe mais no repositório: o kit de deploy usa
+    `.superpowers/sdd/2026-12-11-lancamentos-atributo/kit-notas.md`. Harness: gancho `LANC_TXN=1` (`db.ts`) e `voltaLancamentoSePreciso`
+    (`tests/integration/lanc-helpers.ts`; chamado antes do inverso 1 em `integracao-helpers.ts`, dos `S3A_DOWN_DROPS` em `voltaS3a(c, true)` e
+    dos `_down_drop` da Mod nos testes `mod-1/2/3`). Remover a ÚLTIMA opção da loja é recusado (`lancamento_ultima_opcao`).
 
 
 **Docs de referência LOCAIS (gitignored, manter atualizados — papel do agente `docs-keeper`):**
