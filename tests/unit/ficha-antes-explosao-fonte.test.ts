@@ -96,6 +96,12 @@ describe("useFichaData: o estado do card (enviado_cad) vem do ft-modelo, sem con
     expect(sel, "select de modelos no ft-modelo").not.toBeNull();
     expect(sel![1]).toMatch(/\benviado_cad\b/);
     expect(FICHA_DATA).toMatch(/aEnviarDoCadEhZero\(\{[^}]*ehComprado[^}]*semCad[^}]*enviadoCad[^}]*\}\)/);
+    // `enviado_corte` (o CAD já saiu da Explosão?) vem na MESMA leitura do `ft-cad`, que já existia — uma coluna a mais, nenhuma consulta nova
+    const cad = /\.from\("cad"\)\s*\.select\("([^"]*)"\)/.exec(FICHA_DATA);
+    expect(cad, "select de cad no ft-cad").not.toBeNull();
+    expect(cad![1]).toMatch(/\benviado_corte\b/);
+    expect((FICHA_DATA.match(/\.from\("cad"\)/g) ?? []).length).toBe(1);
+    expect(FICHA_DATA).toMatch(/enviadoCorte:\s*\(cadRow as any\)\?\.enviado_corte/);
     // nenhuma leitura de `modelos` além do ft-modelo
     expect((FICHA_DATA.match(/\.from\("modelos"\)/g) ?? []).length).toBe(1);
   });

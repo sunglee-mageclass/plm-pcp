@@ -135,6 +135,13 @@ describe("aEnviarDoCadEhZero (a lista do CAD de um card AINDA NÃO enviado à Ex
   it("comprado (revenda/importado) fica de fora: o CAD dele nasce do recebimento da OC e PCP › Serviços lista revenda sem enviado_cad", () => {
     expect(aEnviarDoCadEhZero({ ehComprado: true, semCad: false, enviadoCad: false })).toBe(false);
   });
+  it("card DEVOLVIDO ao Desenvolvimento depois de cortado (enviado_cad = false mas o CAD já saiu: enviado_corte = true): NÃO zera — o 'a enviar' baixou o estoque", () => {
+    expect(aEnviarDoCadEhZero({ ...base, enviadoCad: false, enviadoCorte: true })).toBe(false);
+    expect(aEnviarDoCadEhZero({ ...base, enviadoCad: null, enviadoCorte: true })).toBe(false);
+  });
+  it("CAD que ainda não saiu da Explosão (enviado_corte false/null/ausente): zera", () => {
+    for (const enviadoCorte of [false, null, undefined]) expect(aEnviarDoCadEhZero({ ...base, enviadoCad: false, enviadoCorte }), String(enviadoCorte)).toBe(true);
+  });
   it("sem linha em cad não passa por aqui (as linhas do BOM já saem com a enviar = 0)", () => {
     expect(aEnviarDoCadEhZero({ ehComprado: false, semCad: true, enviadoCad: false })).toBe(false);
   });

@@ -91,7 +91,7 @@ export function useFichaData(modeloId: string): FichaData {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("cad")
-        .select("id, data_previsao_corte, observacoes_molde")
+        .select("id, data_previsao_corte, observacoes_molde, enviado_corte")
         .eq("modelo_id", modeloId)
         .maybeSingle();
       if (error) throw error;
@@ -352,8 +352,9 @@ export function useFichaData(modeloId: string): FichaData {
   const bomAviamentos = qBomAviamentos.data;
   const usaBom = ehComprado || semCad;
   // "Qtd a Enviar" é decisão da Explosão: interno COM linha em `cad` (criada pelo Salvar do Sheet) mas ainda NÃO enviado (`enviado_cad` false/null) sai
-  // com a enviar = 0 — a planejada e as colunas de corte ficam as do CAD. Enviado (true) ou estado ainda desconhecido: a lista do CAD como gravada.
-  const zeraAEnviarDoCad = aEnviarDoCadEhZero({ ehComprado, semCad, enviadoCad: (modelo as any)?.enviado_cad });
+  // com a enviar = 0 — a planejada e as colunas de corte ficam as do CAD. Enviado (true), CAD já cortado (`enviado_corte`, card devolvido ao Desenvolvimento)
+  // ou estado ainda desconhecido: a lista do CAD como gravada.
+  const zeraAEnviarDoCad = aEnviarDoCadEhZero({ ehComprado, semCad, enviadoCad: (modelo as any)?.enviado_cad, enviadoCorte: (cadRow as any)?.enviado_corte });
   const cadAviamentosFicha = useMemo(() => (zeraAEnviarDoCad ? zerarAEnviarAviamentos(cadAviamentos) : cadAviamentos), [zeraAEnviarDoCad, cadAviamentos]);
   const cadEtiquetasFicha = useMemo(() => (zeraAEnviarDoCad ? zerarAEnviarEtiquetas(cadEtiquetas, grades) : cadEtiquetas), [zeraAEnviarDoCad, cadEtiquetas, grades]);
   const linhasAviamento = useMemo(

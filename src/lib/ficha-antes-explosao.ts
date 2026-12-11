@@ -18,8 +18,9 @@ export function fichaDisponivel(i: { isEdit: boolean; modeloId: string | null | 
 }
 
 /**
- * O `PrintFicha` fica montado (oculto) quando o card é enviado — como sempre foi — ou depois do 1º clique (`token > 0`). Monotônico: o token
- * só cresce e `enviado_cad` não volta, então a montagem nunca oscila (nada desmonta/remonta e reimprime quando o CAD nasce com o Sheet aberto).
+ * O `PrintFicha` fica montado (oculto) quando o card é enviado — como sempre foi — ou depois do 1º clique (`token > 0`). Depois do 1º clique a
+ * montagem é monotônica (o token só cresce): nada desmonta/remonta e reimprime quando o CAD nasce com o Sheet aberto. `enviado_cad` PODE voltar a
+ * false (`voltar_modelo_desenvolvimento`, `excluir_cad`), mas isso só desmonta o documento com `token = 0` — antes de qualquer impressão, sem efeito.
  */
 export function deveMontarFichaOculta(i: { isEdit: boolean; modeloId: string | null | undefined; enviadoCad: boolean; token: number }): boolean {
   return fichaDisponivel(i) && (i.enviadoCad || i.token > 0);
@@ -38,9 +39,18 @@ const num = (v: unknown): number => Number(v ?? 0) || 0;
  * a planejada e as colunas de corte seguem as do CAD. `enviado_cad = true`: nada muda (Serviços byte a byte). Estado desconhecido (`undefined`:
  * leitura do card ainda não chegou): não mexe. Comprado fica de fora: o CAD dele nasce do recebimento da OC (a enviar real) e PCP › Serviços lista
  * revenda sem `enviado_cad`. Sem linha em `cad` as linhas do BOM já saem com a enviar = 0 (`ficha-comprado.ts`).
+ * Card DEVOLVIDO ao Desenvolvimento depois de cortado: `voltar_modelo_desenvolvimento` só faz `enviado_cad = false`; o CAD fica, com
+ * `enviado_corte = true` e o "a enviar" que já baixou o estoque (e PCP › Serviços abre esse card por URL/lista em cache). `enviado_corte = true` = o
+ * CAD já saiu da Explosão: nada muda, como no card enviado.
  */
-export function aEnviarDoCadEhZero(i: { ehComprado: boolean; semCad: boolean; enviadoCad: boolean | null | undefined }): boolean {
-  return !i.ehComprado && !i.semCad && (i.enviadoCad === false || i.enviadoCad === null);
+export function aEnviarDoCadEhZero(i: {
+  ehComprado: boolean;
+  semCad: boolean;
+  enviadoCad: boolean | null | undefined;
+  /** `cad.enviado_corte` (a leitura `ft-cad` que já existia). */
+  enviadoCorte?: boolean | null;
+}): boolean {
+  return !i.ehComprado && !i.semCad && (i.enviadoCad === false || i.enviadoCad === null) && i.enviadoCorte !== true;
 }
 
 /** Aviamentos do CAD com "Quantidade a Enviar" (`quantidade_separar`) = 0; a "Quantidade Planejada" (`quantidade_enviar`) e o resto da linha ficam. Não muta. */

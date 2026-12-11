@@ -595,6 +595,35 @@ describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e
     for (const t of ["modelo_tecidos", "modelo_etiquetas", "modelo_aviamentos"]) expect(leu(t), t).toBe(false);
   });
 
+  // Revisão da Parte 2, achado A: "Devolver ao Desenvolvimento" desfaz só `enviado_cad`; o CAD fica, com `enviado_corte = true` e o "a enviar" que já baixou o estoque.
+  it("card DEVOLVIDO ao Desenvolvimento depois de cortado (enviado_cad = false, cad.enviado_corte = true): o 'a enviar' do CAD NÃO vira 0 — igual a PCP › Serviços", async () => {
+    semearCadDoSheet(false);
+    (FAKE.linhas.cad[0] as any).enviado_corte = true;
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD"), "listas do CAD", 4000);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "Geral", fmtNum(210), fmtNum(9)]);
+    expect(celulas(linhaCom("BOTAO CAD")!)).toEqual(["BOTAO CAD", fmtNum(1), fmtNum(70), fmtNum(70)]);
+  });
+
+  it("o mesmo card devolvido: a saída é IDÊNTICA à do card enviado (enviado_cad = true) com o mesmo CAD", async () => {
+    semearCadDoSheet(false);
+    (FAKE.linhas.cad[0] as any).enviado_corte = true;
+    let m = await montar(ficha(novoQc()));
+    await aguardar(() => !!linhaCom("BOTAO CAD"), "devolvido", 4000);
+    await esperar(200);
+    const devolvido = document.body.innerHTML;
+    await m.desmontar();
+    FAKE.reset();
+    semearCadDoSheet(true);
+    (FAKE.linhas.cad[0] as any).enviado_corte = true;
+    m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("BOTAO CAD"), "enviado", 4000);
+    await esperar(200);
+    expect(document.body.innerHTML).toBe(devolvido);
+  });
+
   it("comprado (revenda) com CAD e enviado_cad = false: lista do CAD intacta — PCP › Serviços lista revenda sem enviado_cad e não pode mudar", async () => {
     semearCadDoSheet(false, "revenda");
     FAKE.linhas.produtos_acabados = [{ id: "pa1", modelo_id: "m1", variantes: [{ ordem: 1, cor: { nome: "OFF WHITE" }, apelido: null }] }];
