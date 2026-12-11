@@ -1,10 +1,14 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código do site revisado + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 57º). SÓ SITE: sem FILE/FN (não há migration nem função de banco).
-SITE_REF d3ac7b6d
+SITE_REF b99fe914
 EXPECT src/components/producao/PrintFicha.tsx
+EXPECT src/components/producao/cad/BotaoFichaTecnica.tsx
 EXPECT src/components/producao/cad/useFichaData.ts
 EXPECT src/lib/ficha-comprado.ts
 EXPECT src/lib/print.ts
+EXPECT src/routes/_authenticated/pcp.servicos.$modeloId.tsx
+EXPECT tests/unit/_fix_hidratacao/botao-ficha-prontidao.test.ts
 EXPECT tests/unit/_fix_hidratacao/print-ficha-comprado.test.ts
 EXPECT tests/unit/_fix_hidratacao/print-ficha-printwithimages.test.ts
+EXPECT tests/unit/_fix_hidratacao/print-ficha-tamanho-vinculado.test.ts
 EXPECT tests/unit/ficha-comprado.test.ts
 EXPECT tests/unit/ficha-sheet-igual-servicos.test.ts
