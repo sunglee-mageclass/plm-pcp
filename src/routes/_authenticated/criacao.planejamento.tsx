@@ -49,6 +49,8 @@ import {
 import { useGridCols, GRID_COLS_OPTIONS, GRID_COLS_CARROSSEL_CLASS, GRID_CARROSSEL_ITEM_CLASS, useCompactCards } from "@/hooks/useGridCols";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
 import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
@@ -165,6 +167,8 @@ function PlanejamentoPage() {
   const [fStatus, setFStatus] = useFilterState("planejamento", "Status", []); // multi: [] = todos os status
   const [fEstilista, setFEstilista] = useFilterState("planejamento", "Estilista", []);
   const [fSemana, setFSemana] = useFilterState("planejamento", "Lançamento nº", []);
+  // Lançamento configurável (Cadastro › Atributos): o filtro compara o NÚMERO gravado e mostra o NOME.
+  const { lista: lancamentos } = useLancamentoOpcoes();
   const [fMes, setFMes] = useFilterState("planejamento", "Mês de Planejamento", []);
   const [fAno, setFAno] = useFilterState("planejamento", "Ano", []);
   const [fGrupo, setFGrupo] = useFilterState("planejamento", "Grupo", []);
@@ -1242,7 +1246,7 @@ function PlanejamentoPage() {
               { label: "Preço varejo", value: fPrecoVarejoFechado, onChange: guarda.proteger(setFPrecoVarejoFechado), options: OPCOES_FILTRO_FECHAMENTO },
               { label: "Preço atacado", value: fPrecoAtacadoFechado, onChange: guarda.proteger(setFPrecoAtacadoFechado), options: OPCOES_FILTRO_FECHAMENTO },
               { label: fl("estilista"), value: fEstilista, onChange: guarda.proteger(setFEstilista), options: estilistas },
-              { label: "Lançamento nº", value: fSemana, onChange: guarda.proteger(setFSemana), options: ["1","2","3","4","5"].map((s) => ({ id: s, nome: s })) },
+              { label: "Lançamento nº", value: fSemana, onChange: guarda.proteger(setFSemana), options: opcoesLancamento(lancamentos) },
               {
                 label: "Mês de Planejamento",
                 value: fMes,
@@ -1781,6 +1785,7 @@ function BatchCardsDialog({
   meses: Opt[]; anos: Opt[]; grupos: Opt[]; categorias: CatOpt[]; linhas: LinhaOpt[];
   onClose: () => void; onSaved: () => void;
 }) {
+  const { lista: lancamentos } = useLancamentoOpcoes();
   const grupoMap = Object.fromEntries(grupos.map((g) => [g.id, g.nome]));
   // Rótulo "Grupo › Categoria" (a lista é plana; sem o grupo, categorias homônimas confundem).
   const catLabel = (c: CatOpt) => (c.grupo_id && grupoMap[c.grupo_id] ? `${grupoMap[c.grupo_id]} › ${c.nome}` : c.nome);
@@ -1950,7 +1955,7 @@ function BatchCardsDialog({
                 <Select value={semana || ""} onValueChange={setSemana}>
                   <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
                   <SelectContent>
-                    {["1","2","3","4","5"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    {opcoesLancamento(lancamentos, semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

@@ -128,6 +128,13 @@ function achaPorNome(lista: Opt[], texto: string): Opt | null {
   return lista.find((o) => normalizeCat(o.nome) === k) ?? null;
 }
 
+/** Lançamento colado como NÚMERO ("1"), mesmo depois de a opção ganhar outro nome: o id da opção é o número gravado. */
+function achaPorNumero(lista: Opt[], texto: string): Opt | null {
+  if (!/^\d+$/.test(texto)) return null;
+  const n = String(Number(texto));
+  return lista.find((o) => o.id === n) ?? null;
+}
+
 /** Texto de UMA célula → campos do rascunho, ou o motivo de não aplicar. `v` = o rascunho da linha COM o que já foi colado nela. */
 function resolverCelula(
   col: ColunaProduto,
@@ -220,7 +227,8 @@ function resolverCelula(
         atual: null,
       });
       if (vazia) return { ok: true, campos: { [k]: null } as Partial<ProdutoDraft> };
-      const achou = achaPorNome(lista, texto);
+      // Lançamento: o NOME vale primeiro (é o que se vê), depois o número (planilha antiga com "1" a "5").
+      const achou = achaPorNome(lista, texto) ?? (k === "semana" ? achaPorNumero(lista, texto) : null);
       if (!achou) {
         const sub = k === "subcategoria1_id" || k === "subcategoria2_id";
         return falha(

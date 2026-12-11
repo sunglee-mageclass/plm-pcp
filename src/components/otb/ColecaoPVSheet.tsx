@@ -5,7 +5,9 @@ import { format } from "date-fns";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { useUnsavedGuard, UnsavedChangesGuard } from "@/components/shared/UnsavedChangesGuard";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
-import { proximoLancamento, removerLancamento, normalizar, remapChaves } from "@/lib/lancamentos";
+import { MAX_LANCAMENTOS, proximoLancamento, removerLancamento, normalizar, remapChaves } from "@/lib/lancamentos";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { supabase } from "@/integrations/supabase/client";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
 import { mergeDraft, type Conflito } from "@/lib/colab/merge";
@@ -68,7 +70,8 @@ const splitEven = (total: number, n: number): number[] => {
   return Array.from({ length: n }, (_, i) => base + (i < rem ? 1 : 0));
 };
 
-const SEMANAS_NAO_ATR = ["1", "2", "3", "4", "5"];
+// Ordinais do OTB (ESTRUTURA: até MAX_LANCAMENTOS por subcoleção — não muda). O NOME exibido vem de Cadastro › Atributos › Lançamentos.
+const SEMANAS_NAO_ATR = Array.from({ length: MAX_LANCAMENTOS }, (_, i) => String(i + 1));
 
 /** Modelos da coleção PV que ainda não foram atribuídos a uma subcoleção/semana. */
 function NaoAtribuidosPV({
@@ -85,6 +88,7 @@ function NaoAtribuidosPV({
   const [bulkSub, setBulkSub] = useState<string>("");
   const [bulkSem, setBulkSem] = useState<string>("");
   const [loading, setLoading] = useState(false);
+  const { lista: lancs } = useLancamentoOpcoes();
 
   const hasSubs = subs.length > 0;
   const toggle = (id: string) => setChecked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -134,7 +138,7 @@ function NaoAtribuidosPV({
         )}
         <Select value={bulkSem} onValueChange={setBulkSem}>
           <SelectTrigger className="w-28 h-8"><SelectValue placeholder="Lançamento" /></SelectTrigger>
-          <SelectContent>{SEMANAS_NAO_ATR.map((w) => <SelectItem key={w} value={w}>Lançamento {w}</SelectItem>)}</SelectContent>
+          <SelectContent>{SEMANAS_NAO_ATR.map((w) => <SelectItem key={w} value={w}>Lançamento {nomeLancamento(lancs, w)}</SelectItem>)}</SelectContent>
         </Select>
         <Button size="sm" className="h-8" disabled={checked.size === 0 || loading || !hasSubs} onClick={atribuir}>
           Atribuir ({checked.size})
@@ -157,6 +161,7 @@ function NaoAtribuidosPV({
 
 export function ColecaoPVSheet({ colecaoId, onClose, onSaved }: { colecaoId: string | null; onClose: () => void; onSaved?: () => void }) {
   const qc = useQueryClient();
+  const { lista: lancs } = useLancamentoOpcoes();
   const { data: padroes = [] } = useQuery({
     queryKey: ["mix-padroes", "opts"],
     queryFn: async () => (await supabase.from("mix_padroes" as any)
@@ -725,7 +730,7 @@ export function ColecaoPVSheet({ colecaoId, onClose, onSaved }: { colecaoId: str
                           {s.semanas.length === 0 && <span className="text-xs text-muted-foreground">Nenhum ainda — clique em "+ Lançamento".</span>}
                           {s.semanas.map((w) => (
                             <span key={w} className="inline-flex items-center gap-1.5 text-sm">
-                              <span className="font-medium">Lançamento {w}</span>
+                              <span className="font-medium">Lançamento {nomeLancamento(lancs, w)}</span>
                               <span className="w-32 inline-block"><DateField value={dataSemana(s, w)} defaultMonth={colMesIso} onChange={(e) => setDataSemana(s.id, w, e.target.value)} /></span>
                               <Button variant="ghost" size="iconSm" onClick={() => removerSemana(s.id, w)}><Trash2 className="h-4 w-4 text-muted-foreground" /></Button>
                             </span>
@@ -737,7 +742,7 @@ export function ColecaoPVSheet({ colecaoId, onClose, onSaved }: { colecaoId: str
                             <thead className="text-xs text-muted-foreground">
                               <tr className="[&>th]:px-2 [&>th]:py-1 [&>th]:text-left [&>th]:text-[10px] [&>th]:font-semibold [&>th]:uppercase [&>th]:tracking-[0.06em]">
                                 <th className="min-w-[9rem]">Linha</th><th>à parte</th><th>prof/cor</th><th>cores</th><th>Mín</th><th>Máx</th>
-                                {s.semanas.map((w) => <th key={w}>Lan {w}</th>)}<th>Total</th><th>Poder</th><th />
+                                {s.semanas.map((w) => <th key={w}>Lan {nomeLancamento(lancs, w)}</th>)}<th>Total</th><th>Poder</th><th />
                               </tr>
                             </thead>
                             <tbody>
@@ -760,7 +765,7 @@ export function ColecaoPVSheet({ colecaoId, onClose, onSaved }: { colecaoId: str
                                     <td data-label="Preço mín"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.min || ""} placeholder="0,00" onChange={(e) => patchLinha(s.id, l.id, { min: Number(e.target.value) || 0 })} /></td>
                                     <td data-label="Preço máx"><MoneyInput className="h-8 w-20 max-md:h-11 px-1 text-left tabular-nums" value={l.max || ""} placeholder="0,00" onChange={(e) => patchLinha(s.id, l.id, { max: Number(e.target.value) || 0 })} /></td>
                                     {s.semanas.map((w) => (
-                                      <td key={w} data-label={`Lan ${w}`}><Input className="h-8 w-12 max-md:h-11 max-sm:w-16 px-1 text-left tabular-nums" inputMode="numeric" value={l.q[String(w)] || ""} placeholder="0" onChange={(e) => setQ(s.id, l.id, w, Math.max(0, Math.round(num(e.target.value))))} /></td>
+                                      <td key={w} data-label={`Lan ${nomeLancamento(lancs, w)}`}><Input className="h-8 w-12 max-md:h-11 max-sm:w-16 px-1 text-left tabular-nums" inputMode="numeric" value={l.q[String(w)] || ""} placeholder="0" onChange={(e) => setQ(s.id, l.id, w, Math.max(0, Math.round(num(e.target.value))))} /></td>
                                     ))}
                                     <td data-label="Total" className="font-semibold tabular-nums">{int(tot)}</td>
                                     <td data-label="Poder" className="tabular-nums text-muted-foreground">{brl(pod)}</td>

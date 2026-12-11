@@ -679,6 +679,7 @@ describe("ordenar por coluna (valor SALVO, vazio por último, estável)", () => 
       subcategorias1: [],
       subcategorias2: [],
       grupos: [],
+      semanas: [],
     } as any);
     const l = montarLinhas([modelo("A", { linha_id: "a" }), modelo("B", { linha_id: "z" })]);
     expect(

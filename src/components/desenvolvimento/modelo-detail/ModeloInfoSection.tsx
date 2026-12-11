@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Field, FieldSelectOpt } from "./shared";
 import { STATUS_DESENV_OPTS, type Opt } from "./types";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
 import { rotuloOrigem } from "@/lib/origem";
 import { FieldPresence } from "@/components/shared/FieldPresence";
 import type { CorPresenca } from "@/lib/colab/presenca-cor";
@@ -88,6 +90,7 @@ export function ModeloInfoSection({
   readOnly?: boolean;
 }) {
   const fl = useFieldLabels();
+  const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: grava o NÚMERO, mostra o NOME
   const pcOf = (path: string): CorPresenca | null => colab?.pc(path) ?? null;
   // Grupo é um FILTRO da Categoria (não é salvo no modelo) — deriva da categoria atual.
   const [grupoId, setGrupoId] = useState<string | null>(null);
@@ -211,7 +214,7 @@ export function ModeloInfoSection({
           <FieldSelectOpt label={fl("linha")} value={draft.linha_id} onChange={(v) => setDraft({ ...draft, linha_id: v })} options={linhas} />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <FieldSelectOpt label="Lançamento" value={draft.semana || null} onChange={(v) => setDraft({ ...draft, semana: v })} options={["1", "2", "3", "4", "5"].map((s) => ({ id: s, nome: s }))} />
+          <FieldSelectOpt label="Lançamento" value={draft.semana || null} onChange={(v) => setDraft({ ...draft, semana: v })} options={opcoesLancamento(lancamentos, draft.semana)} />
           <FieldSelectOpt label="Mês" value={draft.mes_id || null} onChange={(v) => setDraft({ ...draft, mes_id: v })} options={meses} />
           <FieldSelectOpt label="Ano" value={draft.ano_id || null} onChange={(v) => setDraft({ ...draft, ano_id: v })} options={anos} />
         </div>

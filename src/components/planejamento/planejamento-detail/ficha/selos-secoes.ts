@@ -68,7 +68,7 @@ export function dataBR(iso: string | null | undefined): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 }
 
-/** Resumo da seção Coleção no cabeçalho (mockup: "Verão 2027 · Casual · lanç. 2 · mar/2027"). */
+/** Resumo da seção Coleção no cabeçalho (mockup: "Verão 2027 · Casual · lanç. 2 · mar/2027"). `semana` = o NOME do lançamento (Cadastro › Atributos), não o número gravado. */
 export function resumoColecao(i: { colecao: string | null; subcolecao: string | null; linha: string | null; semana: string | null; mes: string | null; ano: string | null }): string {
   const mes = i.mes ? mesLimpo(i.mes).slice(0, 3).toLowerCase() : "";
   const mesAno = mes && i.ano ? `${mes}/${i.ano}` : mes || i.ano || "";

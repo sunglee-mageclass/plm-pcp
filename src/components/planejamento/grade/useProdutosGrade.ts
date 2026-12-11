@@ -5,6 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useIntegracaoEstadosCarregados } from "@/hooks/useIntegracaoEstado";
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { buscarTodas } from "@/lib/buscar-todas";
 import { rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
@@ -37,8 +39,7 @@ export const SELECT_MODELOS =
   "enviado_cad, versao, origem, descricao_produto, ncm, titulo_pagina, peso_kg, comprimento_cm, largura_cm, altura_cm, " +
   "preco_venda, preco_anterior, preco_atacado, tamanho_tipo, observacoes_gerais, observacoes_mao_obra, data_lancamento, lancado";
 
-/** Opções fixas: o select de "Lançamento" do Sheet (semanas 1–5) e o "Tamanho em" (Letra/Número). */
-export const OPCOES_SEMANA: Opt[] = ["1", "2", "3", "4", "5"].map((s) => ({ id: s, nome: s }));
+/** Opção fixa: o "Tamanho em" (Letra/Número). O "Lançamento" NÃO é fixo: vem de Cadastro › Atributos (`useLancamentoOpcoes`; id = o NÚMERO gravado, nome = o exibido). */
 export const OPCOES_TAMANHO_TIPO: Opt[] = [
   { id: "letra", nome: "Letra" },
   { id: "numero", nome: "Número" },
@@ -104,6 +105,7 @@ export function useProdutosGrade() {
   // `sempreAoAbrir`: a grade TRAVA campos por produto (como o Sheet) — a trava não pode ficar até 30 s velha ao abrir a Lista.
   const integracao = useIntegracaoEstadosCarregados({ sempreAoAbrir: true });
   const { estilistas, linhas, meses, anos, grupos, categorias } = usePlanejamentoOpts();
+  const { lista: lancamentos } = useLancamentoOpcoes();
 
   const modelosQ = useQuery({
     queryKey: ["modelos-planejamento", "grade"],
@@ -193,7 +195,7 @@ export function useProdutosGrade() {
       subcategorias2: sub2Q.data ?? VAZIO_SUBS,
       colecoes: colecoesQ.data ?? VAZIO_COLECOES,
       subcolecoesPorColecao,
-      semanas: OPCOES_SEMANA,
+      semanas: opcoesLancamento(lancamentos),
       tamanhoTipos: OPCOES_TAMANHO_TIPO,
     }),
     [
@@ -207,6 +209,7 @@ export function useProdutosGrade() {
       sub2Q.data,
       colecoesQ.data,
       subcolecoesPorColecao,
+      lancamentos,
     ],
   );
 

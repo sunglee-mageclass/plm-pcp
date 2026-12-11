@@ -79,6 +79,8 @@ import { ModeloEtiquetasSection as InsumosNovoEditor } from "@/components/desenv
 import { useTenantBranding } from "@/hooks/useTenantBranding";
 
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
 import {
   uploadFile,
   numOr0,
@@ -211,6 +213,8 @@ function PlanejamentoDetailConteudo({
   // que este detalhe não usa) — o antigo `ModeloDialog` recebia `ArtigoOpt[]` na prop, então
   // tratamos igual aqui (ArtigoOpt é subconjunto estrutural; cast preserva o comportamento).
   const { estilistas, linhas, meses, anos, grupos, categorias, artigos: artigosFull } = usePlanejamentoOpts();
+  // Lançamento configurável (Cadastro › Atributos): o card guarda o NÚMERO; o select e o resumo mostram o NOME.
+  const { lista: lancamentos, nome: nomeLanc } = useLancamentoOpcoes();
   const artigos = artigosFull as ArtigoOpt[];
 
   const isEdit = !!modeloId;
@@ -1692,7 +1696,7 @@ function PlanejamentoDetailConteudo({
       colecao: rotuloColecao({ colecao: draft.colecao, colecaoNome: colecoes.find((c) => c.id === draft.colecao_id)?.nome }),
       subcolecao: draft.subcolecao || null,
       linha: linhas.find((l) => l.id === draft.linha_id)?.nome ?? null,
-      semana: draft.semana || null,
+      semana: nomeLanc(draft.semana) || null,
       mes: meses.find((m) => m.id === draft.mes_id)?.nome ?? null,
       ano: anos.find((x) => x.id === draft.ano_id)?.nome ?? null,
     }),
@@ -2088,7 +2092,7 @@ function PlanejamentoDetailConteudo({
                 <Select value={draft.semana || ""} onValueChange={(v) => setDraftTracked((d) => ({ ...d, semana: v }))}>
                   <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
                   <SelectContent>
-                    {["1","2","3","4","5"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    {opcoesLancamento(lancamentos, draft.semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

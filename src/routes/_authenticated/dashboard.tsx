@@ -47,6 +47,8 @@ import { rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
 import { buscarTodas } from "@/lib/buscar-todas";
 import { buscarOpcoesColecao } from "@/lib/opcoes-colecao";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { RelatoriosTab } from "@/components/dashboard/relatorio/RelatoriosTab";
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -1549,6 +1551,7 @@ function ProducaoQualidadeTab() {
 }
 
 function LeadtimeTab() {
+  const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: "Lan <nome>" (o id segue o NÚMERO gravado)
   // Filtro GLOBAL do Leadtime: move os cards (médias) E a tabela (detalhamento) juntos.
   const [colecao, setColecao] = useState("all");
   const [subcol, setSubcol] = useState("all");
@@ -1691,13 +1694,13 @@ function LeadtimeTab() {
   const filtroTxt = [
     colecao === "all" ? "todas as coleções" : colecao,
     subcol === "all" ? null : subcol,
-    semana === "all" ? null : "Lan " + semana,
+    semana === "all" ? null : "Lan " + nomeLancamento(lancamentos, semana),
   ].filter(Boolean).join(" · ");
 
   const filtrosLead = [
     { label: "Coleção", value: colecao, onChange: setColecao, options: [{ id: "all", nome: "Todas" }, ...colecoes.map((c) => ({ id: String(c), nome: String(c) }))], single: true as const },
     { label: "Subcoleção", value: subcol, onChange: setSubcol, options: [{ id: "all", nome: "Todas" }, ...subcols.map((c) => ({ id: String(c), nome: String(c) }))], single: true as const },
-    { label: "Lançamento nº", value: semana, onChange: setSemana, options: [{ id: "all", nome: "Todas" }, ...semanas.map((c) => ({ id: String(c), nome: "Lan " + c }))], single: true as const },
+    { label: "Lançamento nº", value: semana, onChange: setSemana, options: [{ id: "all", nome: "Todas" }, ...semanas.map((c) => ({ id: String(c), nome: "Lan " + nomeLancamento(lancamentos, String(c)) }))], single: true as const },
   ];
 
   const subOrigens: { key: "interno" | "revenda" | "importado"; label: string }[] = [

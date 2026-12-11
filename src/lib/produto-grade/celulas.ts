@@ -111,6 +111,7 @@ export function resolverRotulosProduto(op: GradeOpcoesProduto): ResolverRotulo {
   const mapa = new Map<string, Map<string, string>>();
   const pares = (xs: readonly { id: string; nome: string }[]) =>
     new Map(xs.map((x) => [x.id, x.nome]));
+  mapa.set("semana", pares(op.semanas)); // Lançamento: número gravado → NOME (célula só-leitura e ordenação)
   mapa.set("linha_id", pares(op.linhas));
   mapa.set("mes_id", pares(op.meses));
   mapa.set("ano_id", pares(op.anos));

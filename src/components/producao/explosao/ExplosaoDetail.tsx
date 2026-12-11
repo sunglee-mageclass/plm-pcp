@@ -45,6 +45,8 @@ import { erroValidacao } from "@/components/produto-acabado/shared";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { printWithImages } from "@/lib/print";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { nomeLancamento } from "@/lib/lancamentos-opcoes";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -121,6 +123,7 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
 export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: Props) {
   const qc = useQueryClient();
   const tenantId = useActiveTenantId();
+  const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: mostra o NOME do número gravado
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
   // resumo do que vai baixar, com "zerado" marcado por tecido; total zero BLOQUEIA o envio.
   const [confirmEnviarOpen, setConfirmEnviarOpen] = useState(false);
@@ -1095,7 +1098,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             <div className="text-sm text-muted-foreground space-y-1 mt-3 pt-3 border-t">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1 [&>span]:truncate">
                 <span>{modelo?.subcolecao ? `Subcoleção: ${modelo.subcolecao}` : ""}</span>
-                <span>{modelo?.semana ? `Lançamento: ${modelo.semana}` : ""}</span>
+                <span>{modelo?.semana ? `Lançamento: ${nomeLancamento(lancamentos, modelo.semana)}` : ""}</span>
                 <span>{modelo?.mes?.mes ? `Mês: ${modelo.mes.mes}` : ""}</span>
                 <span>{modelo?.ano?.ano ? `Ano: ${modelo.ano.ano}` : ""}</span>
               </div>

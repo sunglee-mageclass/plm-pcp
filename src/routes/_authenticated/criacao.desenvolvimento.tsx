@@ -9,6 +9,8 @@ import { comRotuloColecaoLista } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { opcoesLancamento } from "@/lib/lancamentos-opcoes";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { DEFAULT_STATUSES, type KanbanStatus, normalizeKanbanStatuses } from "@/lib/kanban-status";
 import { requisitosOk, requisitosEfetivos, type Condicao } from "@/lib/kanban-condicoes";
@@ -151,6 +153,7 @@ function DesenvolvimentoPage() {
   const [fModelista, setFModelista] = useFilterState("desenvolvimento", "Modelista", []);
   const [fPiloteiro, setFPiloteiro] = useFilterState("desenvolvimento", "Piloteiro", []);
   const [fSemana, setFSemana] = useFilterState("desenvolvimento", "Lançamento nº", []);
+  const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: filtra pelo NÚMERO gravado, mostra o NOME
   const [fMes, setFMes] = useFilterState("desenvolvimento", "Mês", []);
   const [fAno, setFAno] = useFilterState("desenvolvimento", "Ano", []);
   const [fColecao, setFColecao] = useFilterState("desenvolvimento", "Coleção", []);
@@ -903,7 +906,7 @@ function DesenvolvimentoPage() {
               { label: "Origem", value: fOrigem, onChange: setFOrigem, options: [{ id: "interno", nome: "Interno" }, { id: "revenda", nome: "Revenda" }, { id: "importado", nome: "Importado" }] },
               { label: "Categoria", value: fCat, onChange: setFCat, options: categoriasFiltradasPorGrupo },
               { label: "Subcategoria", value: fSub1, onChange: setFSub1, options: sub1Opts.map((s) => ({ id: s.id, nome: s.nome })) },
-              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: ["1","2","3","4","5"].map((s) => ({ id: s, nome: s })) },
+              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: opcoesLancamento(lancamentos) },
               { label: "Mês", value: fMes, onChange: setFMes, options: meses },
               { label: "Ano", value: fAno, onChange: setFAno, options: anos },
             ]}

@@ -25,7 +25,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { computeColecaoResumo } from "./otb-resumo";
 import { SubcolecaoResumo } from "./orcamento";
-import { proximoLancamento, removerLancamento, normalizar, remapChaves } from "@/lib/lancamentos";
+import { MAX_LANCAMENTOS, proximoLancamento, removerLancamento, normalizar, remapChaves } from "@/lib/lancamentos";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { brl } from "@/lib/format";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
@@ -36,7 +38,8 @@ import { mergeDraft, type Conflito } from "@/lib/colab/merge";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { erroValidacao } from "@/components/produto-acabado/shared";
 
-const WEEKS = ["1", "2", "3", "4", "5"];
+// Ordinais do OTB (ESTRUTURA: até MAX_LANCAMENTOS por subcoleção — não muda). O NOME exibido de cada um vem de Cadastro › Atributos › Lançamentos.
+const WEEKS = Array.from({ length: MAX_LANCAMENTOS }, (_, i) => String(i + 1));
 type Opt = { id: string; nome: string };
 type Grupo = { id: string; nome: string };
 type Categoria = { id: string; nome: string; grupo_id: string | null };
@@ -141,6 +144,7 @@ function LancamentosEditor({
   grupos: Grupo[]; categorias: Categoria[];
 }) {
   const [dlgWeek, setDlgWeek] = useState<string | null>(null);
+  const { lista: lancs } = useLancamentoOpcoes();
   const { weeks, meta, cats } = value;
   const ords = Object.keys(weeks).map(Number).sort((a, b) => a - b);
 
@@ -167,7 +171,7 @@ function LancamentosEditor({
           onChange({ ...value, meta: { ...meta, [s]: { ...m, ...patch } } });
         return (
           <div key={s} className="flex items-center gap-2 flex-wrap">
-            <span className="w-28 text-sm font-medium">Lançamento {n}</span>
+            <span className="w-28 text-sm font-medium">Lançamento {nomeLancamento(lancs, n)}</span>
             <Input className="h-8 w-32" placeholder="Texto" value={m.texto} onChange={(e) => setMeta({ texto: e.target.value })} />
             <div className="w-36"><DateField value={m.data} onChange={(e) => setMeta({ data: e.target.value })} /></div>
             <div className="w-24"><NumberInput integer placeholder="0" value={weeks[s] == null ? "" : String(weeks[s])} onChange={(e) => onChange({ ...value, weeks: { ...weeks, [s]: e.target.value === "" ? null : Number(e.target.value) } })} /></div>
@@ -212,6 +216,7 @@ function NaoClassificados({
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkSub, setBulkSub] = useState<string | null>(null);
   const [bulkSem, setBulkSem] = useState("");
+  const { lista: lancs } = useLancamentoOpcoes();
   const hasSubs = subs.length > 0;
 
   const toggle = (id: string) => setChecked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -251,7 +256,7 @@ function NaoClassificados({
         )}
         <Select value={bulkSem} onValueChange={setBulkSem}>
           <SelectTrigger className="w-28 h-8"><SelectValue placeholder="Lançamento" /></SelectTrigger>
-          <SelectContent>{WEEKS.map((w) => <SelectItem key={w} value={w}>Lançamento {w}</SelectItem>)}</SelectContent>
+          <SelectContent>{WEEKS.map((w) => <SelectItem key={w} value={w}>Lançamento {nomeLancamento(lancs, w)}</SelectItem>)}</SelectContent>
         </Select>
         <Button size="sm" className="h-8" disabled={checked.size === 0} onClick={atribuir}>Atribuir ({checked.size})</Button>
       </div>
@@ -275,6 +280,7 @@ export function ColecaoSheet({
   onClose: () => void; onSaved: () => void;
 }) {
   const qc = useQueryClient();
+  const { lista: lancs } = useLancamentoOpcoes();
   const [nome, setNomeRaw] = useState("");
   const [anoId, setAnoIdRaw] = useState<string | null>(null);
   const [mesId, setMesIdRaw] = useState<string | null>(null);
@@ -659,7 +665,7 @@ export function ColecaoSheet({
         if (!(s in wk)) continue;
         const total = wk[s] ?? 0;
         const dist = somaCats(cats[s]);
-        if (dist > total) throw new Error(`${ctx}Lançamento ${s}: a distribuição por categoria (${dist}) passou da quantidade (${total}).`);
+        if (dist > total) throw new Error(`${ctx}Lançamento ${nomeLancamento(lancs, s)}: a distribuição por categoria (${dist}) passou da quantidade (${total}).`);
       }
     };
     if (cleanSubs.length > 0) cleanSubs.forEach((s) => validarCats(s.weeks, s.cats, `Subcoleção "${s.nome}" · `));

@@ -157,7 +157,7 @@ export function valorColuna(
     case "subcolecao":
       return m.subcolecao ?? null;
     case "semana":
-      return m.semana ?? null;
+      return rot(m.semana); // número gravado → nome do Lançamento (sem resolver, o próprio número)
     case "linha_id":
       return rot(m.linha_id);
     case "mes_id":

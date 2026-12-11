@@ -22,6 +22,8 @@ import { Label } from "@/components/ui/label";
 import { useSort } from "@/components/shared/sort";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { useFilterState } from "@/hooks/useFilterState";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { opcoesLancamento, nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
 import { useGridCols, GRID_COLS_OPTIONS, GRID_COLS_CLASS, useCompactCards } from "@/hooks/useGridCols";
 import { LayoutGrid } from "lucide-react";
@@ -95,6 +97,7 @@ function LancamentosPage() {
   const [fGrupo, setFGrupo] = useFilterState("lancamentos", "Grupo", []);
   const [fRep, setFRep] = useFilterState("lancamentos", "Repetição", []);
   const [fSemana, setFSemana] = useFilterState("lancamentos", "Lançamento nº", []);
+  const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: filtra pelo NÚMERO gravado, mostra o NOME
   const [fOrigem, setFOrigem] = useFilterState("lancamentos", "Origem", []);
   const [fDe, setFDe] = useState(""); // data de lançamento — início do período
   const [fAte, setFAte] = useState(""); // data de lançamento — fim do período
@@ -465,7 +468,7 @@ function LancamentosPage() {
               { label: "Linha", value: fLinha, onChange: setFLinha, options: linhas },
               { label: "Mês", value: fMes, onChange: setFMes, options: (meses as any[]).map((m) => ({ id: m.id, nome: m.nome })) },
               { label: "Ano", value: fAno, onChange: setFAno, options: (anos as any[]).map((a) => ({ id: a.id, nome: a.nome })) },
-              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: ["1", "2", "3", "4", "5"].map((n) => ({ id: n, nome: n })) },
+              { label: "Lançamento nº", value: fSemana, onChange: setFSemana, options: opcoesLancamento(lancamentos) },
               { label: "Repetição", value: fRep, onChange: setFRep, options: [{ id: "rep", nome: "Repetidos" }, { id: "uni", nome: "Únicos" }] },
               { label: "Origem", value: fOrigem, onChange: setFOrigem, options: [
                 { id: "interno", nome: "Interno" },
@@ -589,6 +592,7 @@ function RelacionadosLancamento({ conjuntoId, modeloId }: { conjuntoId: string |
 function LancamentoCard(props: { card: LancCard; markup: number | null; preco: number | null; custoRealTotal: number | null; compact: boolean; readOnly: boolean }) {
   const { card, compact, readOnly, markup, preco, custoRealTotal } = props;
   const qc = useQueryClient();
+  const { lista: lancamentos } = useLancamentoOpcoes();
   const [foto, setFoto] = useState<Record<string, boolean>>(card.fotoByNum);
   useEffect(() => { setFoto(card.fotoByNum); }, [card.cqId, JSON.stringify(card.fotoByNum)]);
 
@@ -674,7 +678,7 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
               <p className="text-muted-foreground truncate">{[card.colecao, card.subcolecao].filter(Boolean).join(" · ") || "—"}</p>
               {(card.semana || card.data_lancamento) && (
                 <p className="text-muted-foreground truncate">
-                  {[card.semana ? `Lançamento ${card.semana}` : null, fmtDataBR(card.data_lancamento)].filter(Boolean).join(" · ")}
+                  {[card.semana ? `Lançamento ${nomeLancamento(lancamentos, card.semana)}` : null, fmtDataBR(card.data_lancamento)].filter(Boolean).join(" · ")}
                 </p>
               )}
               <p className="text-muted-foreground truncate">{[card.linha, card.categoria_nome, card.subcategoria1_nome].filter(Boolean).join(" · ") || "—"}</p>

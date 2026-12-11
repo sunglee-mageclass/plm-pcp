@@ -3,6 +3,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
+import { opcoesLancamento, nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaLote, type ClienteLeitura } from "@/lib/categoria-card-produto";
 import { Dialog, DialogContent, DialogHeader, DialogBody, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
@@ -32,6 +34,7 @@ export function BulkEditDialog({
   statusOpts: Opt[];
   onClose: () => void; onSaved: () => void;
 }) {
+  const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: grava o NÚMERO, mostra o NOME
   const [colecaoId, setColecaoId] = useState(NONE);
   const [subcolecao, setSubcolecao] = useState(NONE);
   const [grupo, setGrupo] = useState(NONE); // só cascata, não persiste
@@ -189,7 +192,7 @@ export function BulkEditDialog({
                   <SelectContent>
                     <SelectItem value={NONE}>{effColecaoId ? "Não alterar" : "Escolha a coleção"}</SelectItem>
                     {subcolOpts.map((o) => (
-                      <SelectItem key={o.nome} value={o.nome}>{o.nome}{o.autoWeek ? ` · Lan ${o.autoWeek}` : ""}</SelectItem>
+                      <SelectItem key={o.nome} value={o.nome}>{o.nome}{o.autoWeek ? ` · Lan ${nomeLancamento(lancamentos, o.autoWeek)}` : ""}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -202,7 +205,7 @@ export function BulkEditDialog({
             {field("Estilista", estilista, setEstilista, estilistas)}
             {field("Linha", linha, setLinha, linhas)}
             {field("Origem", origem, setOrigem, [{ id: "interno", nome: "Interno" }, { id: "revenda", nome: "Revenda" }])}
-            {field("Lançamento", semana, setSemana, ["1","2","3","4","5"].map((s) => ({ id: s, nome: s })))}
+            {field("Lançamento", semana, setSemana, opcoesLancamento(lancamentos))}
             {field("Mês", mes, setMes, meses)}
             {field("Ano", ano, setAno, anos)}
             {field("Status", status, setStatus, statusOpts)}

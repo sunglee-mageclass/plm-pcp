@@ -167,6 +167,7 @@ describe("useProdutosGrade — consulta de `modelos`", () => {
       "artigos-planejamento",
       "integracao-estado",
       "tenant_config", // fuso da loja (selo "Integrável em dd/mm — travado")
+      "lancamento-opcoes", // Lançamento configurável (Cadastro › Atributos): nome exibido do número gravado
     ]);
     for (const k of keys)
       expect(proprios.has(String(k[0])), `queryKey inesperada: ${JSON.stringify(k)}`).toBe(true);
