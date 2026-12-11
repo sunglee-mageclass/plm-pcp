@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código revisado + md5 dos 9 SQL (4 migrations, 5 inversos) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 58º) + md5 das funções (FN = as 3 que a entrega toca; NOAR = as que já estão no ar e o Passo 0 prova), tudo lido do TEXTO das migrations.
-SITE_REF fe8f6682
+SITE_REF 8f9e506c
 FILE supabase/migrations/20261229100000_ncm_oito_digitos.sql 06f52dc55b07c1a8f64badc1377e42db
 FILE supabase/migrations/20261229110000_ncm_oito_digitos_limpeza.sql 92ef3acb1919022b84746dd61e0df5af
 FILE supabase/migrations/20261229120000_ncm_exemplo_api.sql 3d183d7ca4ae35e47692c25d24ec87c0
