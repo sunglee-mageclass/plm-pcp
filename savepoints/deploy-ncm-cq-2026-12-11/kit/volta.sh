@@ -31,8 +31,9 @@ SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die 
 grep -E '^(banco alvo|MODO|AVISO|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 E1="$(resultado "$SAIDA" m100000)"; E2="$(resultado "$SAIDA" m110000)"; E3="$(resultado "$SAIDA" m120000)"; E4="$(resultado "$SAIDA" m130000)"; BKP="$(resultado "$SAIDA" backup_linhas)"
 case "$E1" in ANTES|DEPOIS|NEUTRA) ;; *) die "a função/os gatilhos da 100000 estão em estado fora do esperado ('$E1'): veja o bloco A1 do Passo 0 acima. Não desfaço no escuro. Avise." ;; esac
-case "$E3" in ANTES|DEPOIS) ;; *) die "_integracao_exemplo com md5 diferente do esperado ('$E3'): outra frente mexeu na função. A 120000_down RECUSARIA; não desfaço no escuro. Avise." ;; esac
-case "$E4" in ANTES|DEPOIS) ;; *) die "_replicar_cards_plan_tecido_core com md5 diferente do esperado ('$E4'): outra frente mexeu na função. A 130000_down RECUSARIA; não desfaço no escuro. Avise." ;; esac
+# (o --freio só mexe na função do gatilho: não depende do estado das outras 2 funções, que outra frente pode ter mexido depois do deploy)
+[ "$MODO" = "--freio" ] || case "$E3" in ANTES|DEPOIS) ;; *) die "_integracao_exemplo com md5 diferente do esperado ('$E3'): outra frente mexeu na função. A 120000_down RECUSARIA; não desfaço no escuro. Avise." ;; esac
+[ "$MODO" = "--freio" ] || case "$E4" in ANTES|DEPOIS) ;; *) die "_replicar_cards_plan_tecido_core com md5 diferente do esperado ('$E4'): outra frente mexeu na função. A 130000_down RECUSARIA; não desfaço no escuro. Avise." ;; esac
 
 # plano (LIFO). Cada item: "chave:arquivo-de-rollback-sem-.sql"
 PLANO=()
