@@ -7,15 +7,10 @@ import type { Client } from "pg";
 import { DIMENSOES, MEDIDAS } from "@/lib/relatorio/catalogo";
 import { hasDb, withTx, comoUsuario, um, ehBancoLocal } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { catalogoRelatorioNoDepoisDoLancamento } from "./lanc-helpers"; // rótulo "Lançamento" da dimensão semana (20261230100000, passo 6b)
 
 const LOCAL = ehBancoLocal();
 const MIG = "supabase/migrations/20261125100000_relatorio_personalizavel.sql";
-// Lançamento configurável (20261230100000, passo 6b): troca SÓ o rótulo da dimensão 'semana' ("Semana" → "Lançamento") neste catálogo; o espelho TS
-// (DIMENSOES.semana.rotulo) já é o novo. A cópia local pode ainda não ter essa migration: o teste aplica SÓ o bloco do catálogo dela (um CREATE OR
-// REPLACE de função, sem a trava de auth/storage da tabela/policy da migration inteira) — o texto vem do ARQUIVO da migration (é ele que é provado).
-const MIG_LANC = "supabase/migrations/20261230100000_lancamento_opcoes.sql";
 const SIG = "public._relatorio_catalogo()";
 
 type Cat = {
@@ -35,22 +30,7 @@ async function viva(c: Client): Promise<void> {
       await c.query("SET LOCAL lock_timeout = '3s'");
     }
   }
-  await catalogoNoDepoisDoLancamento(c);
-}
-
-/** O bloco `EXECUTE $sql$ … $sql$` do passo 6b da migration do Lançamento (o CREATE OR REPLACE do catálogo no DEPOIS). */
-function blocoCatalogoLancamento(): string {
-  const raiz = fileURLToPath(new URL("../../", import.meta.url));
-  const sql = readFileSync(raiz + MIG_LANC, "utf8");
-  const m = /DO \$cat\$[\s\S]*?EXECUTE \$sql\$\n([\s\S]*?)\n    \$sql\$;/.exec(sql);
-  if (!m) throw new Error("passo 6b (catalogo do Relatorio) nao encontrado em " + MIG_LANC);
-  return m[1];
-}
-
-async function catalogoNoDepoisDoLancamento(c: Client): Promise<void> {
-  const j = (await um<{ j: Cat }>(c, "select public._relatorio_catalogo() j")).j;
-  if (j.dimensoes.find((d) => d.key === "semana")?.rotulo === "Lançamento") return;
-  await c.query(blocoCatalogoLancamento());
+  await catalogoRelatorioNoDepoisDoLancamento(c); // o rótulo de 'semana' no SQL só vira "Lançamento" com a migration do Lançamento
 }
 
 describe.skipIf(!hasDb || !LOCAL)("relatorio: catalogo SQL == TS", () => {

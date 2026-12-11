@@ -20,6 +20,8 @@
  *       mais nova primeiro; custo = 1 consulta de md5).
  */
 import type { Client } from "pg";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 
 export const LANC_MIG = "supabase/migrations/20261230100000_lancamento_opcoes.sql";
@@ -36,6 +38,27 @@ export const LANC_SEED_DEPOIS = "eb4068c29d4bbf3712526cbb8491019c";
 export function md5LancSucessor(sig: string, pinado: string): string[] {
   const k = sig.replace(/^public\./, "");
   return k === "_seed_tenant_defaults(uuid)" && pinado === LANC_SEED_ANTES ? [pinado, LANC_SEED_DEPOIS] : [pinado];
+}
+
+/**
+ * Relatório personalizável × Lançamento: a ida troca SÓ o rótulo da dimensão 'semana' no `_relatorio_catalogo()` SQL ("Semana" → "Lançamento"; passo
+ * 6b da migration), espelho do TS `DIMENSOES` (já "Lançamento"). Os testes do Relatório que comparam a resposta do banco com o TS (`relatorio-catalogo`,
+ * `relatorio-motor`) chamam isto: se a cópia ainda tem o rótulo antigo, aplica SÓ o bloco do catálogo da migration (um CREATE OR REPLACE de função, sem a
+ * trava de auth/storage da tabela/policy da migration inteira) — o texto vem do ARQUIVO da migration (é ele que é provado). Sem o Relatório na base = no-op.
+ */
+export async function catalogoRelatorioNoDepoisDoLancamento(c: Client): Promise<void> {
+  const ok = await c.query(
+    `SELECT CASE WHEN to_regprocedure('public._relatorio_catalogo()') IS NULL THEN true
+                 ELSE exists (SELECT 1 FROM jsonb_array_elements(public._relatorio_catalogo() -> 'dimensoes') d
+                               WHERE d ->> 'key' = 'semana' AND d ->> 'rotulo' = 'Lançamento') END AS ok`,
+  );
+  if (ok.rows[0]?.ok === true) return;
+  exigeBancoLocal();
+  const raiz = fileURLToPath(new URL("../../", import.meta.url));
+  const sql = readFileSync(raiz + LANC_MIG, "utf8");
+  const m = /DO \$cat\$[\s\S]*?EXECUTE \$sql\$\n([\s\S]*?)\n    \$sql\$;/.exec(sql);
+  if (!m) throw new Error("passo 6b (catalogo do Relatorio) nao encontrado em " + LANC_MIG);
+  await c.query(m[1]);
 }
 
 /** A ida está viva NESTA txn? (md5 do seed no DEPOIS.) */

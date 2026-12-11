@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Render/unit — card "Lançamentos" de Cadastro › Atributos (`LancamentosCard`) + o hook de leitura (`buscarLancamentoOpcoes`).
-// Lista com nome + número interno discreto + "em uso por N"; adicionar / renomear / remover (lixeira desabilitada em uso); erro do servidor
+// Lista com nome + número interno discreto + "em uso (N ocorrências)"; adicionar / renomear / remover (lixeira desabilitada em uso); erro do servidor
 // traduzido; banco SEM a tabela = padrão 1..5 sem quebrar. Sem JSX (o vitest do repo só pega `*.test.ts`): `createElement`.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act, type ReactElement } from "react";

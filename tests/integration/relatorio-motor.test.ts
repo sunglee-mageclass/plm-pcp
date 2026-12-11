@@ -19,6 +19,7 @@ import {
   USER_TESTE,
 } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { catalogoRelatorioNoDepoisDoLancamento } from "./lanc-helpers"; // rótulo "Lançamento" da dimensão semana (20261230100000, passo 6b)
 
 const LOCAL = ehBancoLocal();
 const MIG = "supabase/migrations/20261125100000_relatorio_personalizavel.sql";
@@ -42,6 +43,8 @@ async function viva(c: Client): Promise<void> {
       await c.query("SET LOCAL lock_timeout = '3s'");
     }
   }
+  // o rótulo da dimensão 'semana' que o motor devolve vem do catálogo SQL: só vira "Lançamento" (= o TS) com a migration do Lançamento
+  await catalogoRelatorioNoDepoisDoLancamento(c);
 }
 
 type Cfg = Record<string, unknown>;
