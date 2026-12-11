@@ -30,13 +30,11 @@ for t in modelos artigos aviamentos; do
     -c "BEGIN TRANSACTION READ ONLY" \
     -c "COPY (SELECT id, tenant_id, ncm FROM public.$t WHERE ncm IS NOT NULL ORDER BY id) TO STDOUT WITH (FORMAT csv, HEADER true)" \
     -c "ROLLBACK" > "$OUT/ncm-$t.csv" || falhou "falhou o passo 1 ($t: tabela ausente? conexão?)"
-  LINHAS=$(( $(wc -l < "$OUT/ncm-$t.csv") - 1 ))
+  LINHAS="$(csv_registros "$OUT/ncm-$t.csv")" || falhou "não consegui contar os registros do CSV de $t"
   NTAB="$(psql "$DB" -X -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.$t WHERE ncm IS NOT NULL")" || falhou "falhou a contagem de $t"
-  if [ "$LINHAS" -eq "$NTAB" ]; then
-    echo "OK $t: $NTAB linha(s) com NCM salvas."
-  else
-    echo "AVISO: o CSV de $t tem $LINHAS linha(s) e a tabela tem $NTAB agora (alguém gravou NCM entre as duas leituras, ou há quebra de linha dentro de algum NCM). Se for gravação concorrente, rode de novo."
-  fi
+  # DIVERGÊNCIA = FATAL: o backup não bate com a tabela (alguém gravou NCM entre as duas leituras?). Nenhum marcador de backup conferido é gravado (a ida o exige).
+  [ "$LINHAS" = "$NTAB" ] || falhou "o CSV de $t tem $LINHAS registro(s) e a tabela tem $NTAB: backup NÃO conferido (alguém gravou NCM neste instante? rode de novo) — nenhum marcador OK-* foi gravado"
+  echo "OK $t: $NTAB registro(s) com NCM salvos (CSV = tabela)."
 done
 
 echo ">>> 2/3 texto das 2 funções que a ida troca (só SELECT) -> $OUT/funcoes-antes.sql"

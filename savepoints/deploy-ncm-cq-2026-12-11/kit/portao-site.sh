@@ -7,7 +7,8 @@
 # 2) ambiente: o .env do projeto principal tem como valor EFETIVO (última atribuição) de VITE_SUPABASE_URL EXATAMENTE a URL de produção; sem VITE_SUPABASE_*/SUPABASE_URL/CLOUDFLARE_ENV no terminal;
 # 3) cópia limpa no SITE_REF + .env + node_modules (clone APFS do desta worktree; --npm-ci faz `npm ci` na cópia);
 # 4) build limpo NA CÓPIA (a árvore da cópia continua idêntica ao commit revisado depois do build; dist/server/wrangler.json é o Worker de produção "sistrama"; o bundle do cliente leva o host
-#    de produção e NENHUM outro https://<ref>.supabase.co, cliente e servidor, nem banco local);
+#    de produção e NENHUM outro https://<ref>.supabase.co, cliente e servidor, nem banco local); o .dev.vars que o build grava (cópia do .env, com segredos) é APAGADO de dist/ e nenhum
+#    arquivo de dist/ pode conter o valor de uma variável secreta do .env (só os NOMES são mostrados);
 # 5) mede o Worker (limite do plano Free = 3072 KiB gzip; margem: para em 2900; o 58º no ar mediu ~2532);
 # 6) wrangler deploy --dry-run NA CÓPIA (NÃO publica). Só publique se tudo passar, e SÓ depois de conferir qual versão está ATIVA no Cloudflare (mensagem final).
 # Uso: ./portao-site.sh [--npm-ci]
@@ -74,8 +75,8 @@ echo; echo "== 4/6 build limpo (NA CÓPIA; a worktree e a prévia 5190 não são
 sujos_pos="$(git -C "$B" status --porcelain -- "${SITE_PATHSPEC[@]}")"
 [ -z "$sujos_pos" ] || { printf 'Arquivos alterados/novos pelo build na cópia:\n%s\n' "$sujos_pos" >&2; die "o build deixou a cópia diferente do commit revisado ($REF) — NÃO publique; cole a lista acima para o controlador"; }
 echo "árvore da cópia idêntica ao commit revisado depois do build (${SITE_PATHSPEC_TXT}: nada novo nem alterado)."
-# o build gravou dist/server/.dev.vars com uma cópia do .env (segredos): só você lê
-if [ -f "$B/dist/server/.dev.vars" ]; then chmod 600 "$B/dist/server/.dev.vars"; fi
+# o build gravou dist/server/.dev.vars com uma CÓPIA do .env (chave de serviço, URL do banco com senha...): o deploy NÃO precisa dele. APAGA todo .dev.vars de dist/ ANTES do dry-run e do deploy.
+find "$B/dist" -name '.dev.vars' -print -delete | sed 's/^/apagado (cópia do .env, com segredos): /'
 WNAME="$(node -p "require('$B/dist/server/wrangler.json').name" 2>/dev/null || true)"
 [ "$WNAME" = "sistrama" ] || die "o build não aponta para o Worker de produção (sistrama): dist/server/wrangler.json diz name='${WNAME:-?}'"
 echo "build aponta para o Worker de produção (sistrama)."
@@ -87,6 +88,8 @@ confere_dist_so_producao "$B/dist/server"
 echo "bundle (cliente e servidor) não cita nenhum outro host Supabase além do de produção."
 confere_dist_sem_local "$B/dist/client"
 echo "bundle do cliente não cita o banco local (127.0.0.1 / localhost:54xxx)."
+# nenhum arquivo de dist/ pode conter a chave de serviço nem a URL do banco com senha (confere o VALOR de cada variável secreta do .env; só os NOMES são mostrados)
+confere_dist_sem_segredos "$B/.env" "$B/dist"
 
 echo; echo "== 5/6 tamanho do Worker =="
 KIB=$(( $(cd "$B/dist/server" && find . \( -name '*.js' -o -name '*.mjs' \) -print0 | sort -z | xargs -0 cat | gzip -c | wc -c) / 1024 ))
@@ -98,7 +101,8 @@ echo; echo "== 6/6 wrangler deploy --dry-run (NA CÓPIA; não publica) =="
 DRY="$(cd "$B" && npx wrangler deploy --dry-run 2>&1)" || { printf '%s\n' "$DRY"; die "wrangler deploy --dry-run falhou"; }
 # a tabela de módulos (centenas de linhas) fica de fora da tela; o que importa (Total Upload / gzip / bindings) fica
 printf '%s\n' "$DRY" | { grep -v '^[│├┌└]' || true; }
-if grep -q '\.dev\.vars' <<<"$DRY"; then echo "AVISO: o dry-run cita .dev.vars (segredos de desenvolvimento local): confira a saída acima antes de publicar."; fi
+if grep -q '\.dev\.vars' <<<"$DRY"; then die "o dry-run cita .dev.vars (cópia do .env, com segredos): o portão apagou o arquivo de dist/ e ele voltou ou o wrangler o procurou — NÃO publique; cole a saída acima para o controlador"; fi
+[ -z "$(find "$B/dist" -name '.dev.vars' 2>/dev/null)" ] || die "o dry-run recriou um .dev.vars em dist/: NÃO publique"
 GZ="$(sed -n -E 's/.*gzip: ([0-9]+)(\.[0-9]+)? KiB.*/\1/p' <<<"$DRY" | head -1)"
 if [ -n "$GZ" ]; then
   echo "wrangler diz: gzip ${GZ} KiB (limite 3072; o 58º no ar: ~${KIB_58_NO_AR})"

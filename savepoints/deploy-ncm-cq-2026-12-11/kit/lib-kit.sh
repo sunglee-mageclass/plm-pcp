@@ -504,6 +504,39 @@ confere_dist_so_producao() {
   fi
 }
 
+# Registros de dados de um CSV (sem o cabeçalho): conta as quebras de linha FORA de aspas (NCM com quebra de linha dentro de aspas não vira linha a mais). $1 = arquivo.
+csv_registros() { perl -0777 -ne '$q = 0; $r = 0; for my $c (split //) { if ($c eq "\"") { $q = !$q } elsif ($c eq "\n" && !$q) { $r++ } } print(($r > 0 ? $r - 1 : 0), "\n")' "$1"; }
+
+# NOMES (só os nomes, nunca os valores) das variáveis SECRETAS do .env: nome que NÃO começa com VITE_, parece segredo (chave de serviço, senha, token, banco...) e cujo valor NÃO é igual
+# ao de nenhuma VITE_* (VITE_* é público por definição: vai no bundle). $1 = .env
+nomes_secretos_do_env() {
+  local n v vitevals="" nome
+  for n in $(grep -oE '^[[:space:]]*(export[[:space:]]+)?VITE_[A-Za-z0-9_]*[[:space:]]*=' "$1" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | LC_ALL=C sort -u); do
+    vitevals="$vitevals
+$(valor_do_env "$1" "$n")"
+  done
+  for nome in $(grep -oE '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' "$1" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | LC_ALL=C sort -u); do
+    case "$nome" in VITE_*) continue ;; esac
+    printf '%s' "$nome" | LC_ALL=C grep -Eq '(SERVICE_ROLE|SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|POSTGRES|DATABASE|DBURL|DB_URL|API_KEY)' || continue
+    v="$(valor_do_env "$1" "$nome")"
+    [ "${#v}" -ge 10 ] || continue
+    printf '%s\n' "$vitevals" | grep -qxF -- "$v" && continue
+    printf '%s\n' "$nome"
+  done
+}
+# Nenhum arquivo de dist/ ($2) pode conter o VALOR de uma variável secreta do .env ($1: chave de serviço, URL do banco com senha...). Só os NOMES são mostrados. Também PARA se sobrar algum .dev.vars em dist/.
+confere_dist_sem_segredos() {
+  local env="$1" dist="$2" n v achou="" n_ok=0
+  [ -z "$(find "$dist" -name '.dev.vars' 2>/dev/null)" ] || die "sobrou um .dev.vars dentro de $dist (cópia do .env, com segredos): NÃO publique"
+  for n in $(nomes_secretos_do_env "$env"); do
+    n_ok=$((n_ok + 1))
+    v="$(valor_do_env "$env" "$n")"
+    if grep -rqF -e "$v" "$dist" 2>/dev/null; then achou="$achou $n"; fi
+  done
+  [ -z "$achou" ] || die "o VALOR de variável(is) secreta(s) do .env aparece dentro de dist/ (nomes:$achou; valores nunca são mostrados): NÃO publique; avise o controlador"
+  echo "dist/ sem nenhum .dev.vars e sem o valor de nenhuma das $n_ok variável(is) secreta(s) do .env (conferido por valor; só nomes são mostrados)."
+}
+
 # Compara (só avisa) o que está instalado em node_modules com o package-lock.json. Se node_modules for um LINK para outro worktree, avisa também.
 # Conta pacotes do lock que faltam ou têm outra versão no node_modules/.package-lock.json (ignora os opcionais/específicos de plataforma).
 avisa_node_modules() {
