@@ -636,13 +636,13 @@ describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e
 });
 
 // O menu ⋯ do Sheet, com o hook REAL e o PrintFicha REAL (o PlanejamentoDetail só liga isto ao `dirty`/`enviado_cad` dele — ver ficha-antes-explosao-fonte.test.ts).
-const MenuSheet = ({ enviadoCad, dirty, isEdit = true }: { enviadoCad: boolean; dirty: boolean; isEdit?: boolean }) => {
-  const f = useFichaTecnicaDoSheet({ isEdit, modeloId: isEdit ? "m1" : null, enviadoCad, dirty });
+const MenuSheet = ({ enviadoCad, dirty, isEdit = true, pendente }: { enviadoCad: boolean; dirty: boolean; isEdit?: boolean; pendente?: () => boolean }) => {
+  const f = useFichaTecnicaDoSheet({ isEdit, modeloId: isEdit ? "m1" : null, enviadoCad, dirty, pendenteDeGravar: pendente });
   return createElement("div", null,
     f.aoClicar ? createElement("button", { onClick: f.aoClicar }, "Ficha Técnica") : null,
     f.montar ? createElement(PrintFicha, { modeloId: "m1", kind: "tecnica", token: f.token }) : null);
 };
-const sheetEl = (qc: QueryClient, p: { enviadoCad: boolean; dirty: boolean; isEdit?: boolean }) => provider(qc, createElement(MenuSheet, p));
+const sheetEl = (qc: QueryClient, p: { enviadoCad: boolean; dirty: boolean; isEdit?: boolean; pendente?: () => boolean }) => provider(qc, createElement(MenuSheet, p));
 const clicaFicha = () => clicar(botaoPorTexto("Ficha Técnica")!);
 const leituraDaFicha = () => ["modelos", "cad", "modelo_grades", "modelo_tecidos", "modelo_etiquetas", "modelo_aviamentos", "cad_tecidos"].some(leu);
 
@@ -676,6 +676,32 @@ describe("Sheet — item 'Ficha Técnica' do menu ⋯ antes da Explosão (hook r
     expect(imprimir).not.toHaveBeenCalled();
     expect(leituraDaFicha()).toBe(false);
     expect(document.querySelector(".print-area")).toBeNull();
+  });
+
+  // Revisão da Parte 2, achado C: o pré-preenchimento do "Tecido Planejado" (BOM vazio no servidor) marca `prefillPendenteRef` SEM tocar a ficha — o selo
+  // "não salvo" fica apagado, mas o próximo Salvar GRAVA esses tecidos. `ficha.save.bomPendenteDeGravar()` cobre (lido NO CLIQUE, não no render).
+  it("BOM com gravação pendente (pré-preenchimento do Tecido Planejado) conta como não salvo, mesmo com o `dirty` apagado: avisa e não imprime", async () => {
+    semear(); semearBomInterno();
+    let pendente = true;
+    const m = await montar(sheetEl(novoQc(), { enviadoCad: false, dirty: false, pendente: () => pendente }));
+    desmontar = m.desmontar;
+    await clicaFicha();
+    await esperar(800);
+    expect(toastMock.info).toHaveBeenCalledWith(TEXTO_FICHA_USA_O_SALVO);
+    expect(imprimir).not.toHaveBeenCalled();
+    expect(leituraDaFicha()).toBe(false);
+    pendente = false; // o Salvar gravou: o MESMO handler (sem novo render) já enxerga
+    await clicaFicha();
+    await aguardar(() => imprimir.mock.calls.length === 1, "imprime depois de salvar", 6000);
+  });
+
+  it("card já enviado: a gravação pendente não bloqueia (depois da Explosão nada muda)", async () => {
+    semear(); semearBomInterno(); semearCad();
+    const m = await montar(sheetEl(novoQc(), { enviadoCad: true, dirty: false, pendente: () => true }));
+    desmontar = m.desmontar;
+    await clicaFicha();
+    await aguardar(() => imprimir.mock.calls.length === 1, "impressão", 6000);
+    expect(toastMock.info).not.toHaveBeenCalled();
   });
 
   it("salvou logo depois (dirty some): o clique imprime — o 1º clique lazy imprime UMA vez (nem 0, nem 2) e o 2º imprime de novo", async () => {

@@ -39,6 +39,8 @@ describe("PlanejamentoDetail: Ficha Técnica p/ card SALVO, montagem preguiçosa
     const chamada = /const fichaTecnica = useFichaTecnicaDoSheet\(\{([^}]*)\}\);/.exec(SHEET);
     expect(chamada, "const fichaTecnica = useFichaTecnicaDoSheet({…})").not.toBeNull();
     for (const k of ["isEdit", "modeloId", "enviadoCad", "dirty"]) expect(chamada![1], k).toMatch(new RegExp(`\\b${k}\\b`));
+    // achado C: o pré-preenchimento do BOM (`bomPendenteDeGravar`) também é "não salvo" — lido NO CLIQUE, pela ref viva da ficha
+    expect(chamada![1]).toMatch(/pendenteDeGravar:\s*\(\)\s*=>\s*fichaRef\.current\.save\.bomPendenteDeGravar\(\)/);
     // declarado DEPOIS do `dirty` (senão leria um `dirty` ainda não definido)
     expect(SHEET.indexOf("const fichaTecnica = useFichaTecnicaDoSheet")).toBeGreaterThan(SHEET.indexOf("const dirty = draftDirty"));
   });
@@ -71,7 +73,7 @@ describe("useFichaTecnicaDoSheet: a fiação das regras puras", () => {
     const m = /const aoClicar = \(\) => \{([\s\S]*?)\n  \};/.exec(HOOK);
     expect(m, "handler aoClicar").not.toBeNull();
     const corpo = m![1];
-    expect(corpo).toMatch(/acaoDoCliqueFicha\(\{ enviadoCad, dirty \}\) === "salvar-antes"/);
+    expect(corpo).toMatch(/acaoDoCliqueFicha\(\{ enviadoCad, dirty: dirty \|\| !!pendenteDeGravar\?\.\(\) \}\) === "salvar-antes"/);
     expect(corpo).toMatch(/toast\.info\(TEXTO_FICHA_USA_O_SALVO\)/);
     expect(corpo.indexOf("return")).toBeGreaterThan(corpo.indexOf("TEXTO_FICHA_USA_O_SALVO"));
     expect(corpo.indexOf("setToken")).toBeGreaterThan(corpo.indexOf("return"));

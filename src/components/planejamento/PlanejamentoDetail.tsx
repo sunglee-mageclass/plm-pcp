@@ -927,7 +927,10 @@ function PlanejamentoDetailConteudo({
   requestCloseRef.current = requestClose;
   // Ficha Técnica (menu ⋯): vale p/ todo card SALVO; ANTES da Explosão lê o que está SALVO, então com alteração não salva (o MESMO `dirty` do selo
   // e do guard) o clique avisa e não imprime; o `PrintFicha` só monta no 1º clique (card não enviado). Depois da Explosão nada muda (lê o CAD).
-  const fichaTecnica = useFichaTecnicaDoSheet({ isEdit, modeloId, enviadoCad, dirty });
+  const fichaTecnica = useFichaTecnicaDoSheet({
+    isEdit, modeloId, enviadoCad, dirty,
+    pendenteDeGravar: () => fichaRef.current.save.bomPendenteDeGravar(),
+  });
   const setSim = (patch: Partial<CustoSimInput>) =>
     setDraftTracked((d) => ({ ...d, custo_simulado: { ...d.custo_simulado, ...patch } }));
 

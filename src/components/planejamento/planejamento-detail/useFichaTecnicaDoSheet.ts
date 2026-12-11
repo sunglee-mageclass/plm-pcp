@@ -6,17 +6,21 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { TEXTO_FICHA_USA_O_SALVO, acaoDoCliqueFicha, deveMontarFichaOculta, fichaDisponivel } from "@/lib/ficha-antes-explosao";
 
-export function useFichaTecnicaDoSheet({ isEdit, modeloId, enviadoCad, dirty }: {
+export function useFichaTecnicaDoSheet({ isEdit, modeloId, enviadoCad, dirty, pendenteDeGravar }: {
   isEdit: boolean;
   modeloId: string | null | undefined;
   /** `modelos.enviado_cad` (lido ao vivo: o card pode ser enviado à Explosão com o Sheet aberto). */
   enviadoCad: boolean;
   /** O MESMO `dirty` que alimenta o `UnsavedIndicator` e o `useUnsavedGuard` do Sheet (BOM, grade, Importar dados em staging, M.O.…). */
   dirty: boolean;
+  /** Revisão da Parte 2, achado C: o pré-preenchimento do "Tecido Planejado" no BOM vazio NÃO acende o `dirty` (a ficha não foi tocada), mas o
+   *  próximo Salvar GRAVA esses tecidos — a ficha lida do servidor ainda não os tem. Lido NO CLIQUE (não no render), pela ref viva da ficha:
+   *  `() => fichaRef.current.save.bomPendenteDeGravar()`. */
+  pendenteDeGravar?: () => boolean;
 }) {
   const [token, setToken] = useState(0);
   const aoClicar = () => {
-    if (acaoDoCliqueFicha({ enviadoCad, dirty }) === "salvar-antes") {
+    if (acaoDoCliqueFicha({ enviadoCad, dirty: dirty || !!pendenteDeGravar?.() }) === "salvar-antes") {
       toast.info(TEXTO_FICHA_USA_O_SALVO);
       return;
     }
