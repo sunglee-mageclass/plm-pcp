@@ -9,7 +9,7 @@
 //    o que não resolve NÃO grava e vira aviso na célula;
 //  - devolve só os CAMPOS do rascunho que mudam (a tela os aplica por `patch`: NADA grava antes do Salvar). Categoria colada dispara
 //    REF/espelho no Salvar como a edição normal (cascata de subcategorias idêntica à da célula).
-import { filtrarNcm } from "@/components/planejamento/planejamento-detail/helpers";
+import { filtrarNcm } from "@/lib/ncm";
 import type { GradeOpcoesProduto } from "@/components/planejamento/grade/useProdutosGrade";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { melhorSugestao } from "@/lib/import/fuzzy";
@@ -142,7 +142,14 @@ function resolverCelula(
 
   if (controle === "texto") {
     // inclui Coleção/Subcoleção sem OTB (texto livre)
-    if (k === "ncm") return { ok: true, campos: { ncm: vazia ? null : filtrarNcm(texto) || null } };
+    if (k === "ncm") {
+      if (vazia) return { ok: true, campos: { ncm: null } };
+      // NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (9+ números guardam os 8 primeiros). Texto SEM número nenhum
+      // ("abc") NÃO é aplicado — nunca apaga o NCM existente em silêncio.
+      const ncm = filtrarNcm(texto);
+      if (ncm === "") return falha("numero-invalido", `"${texto}" não é um NCM — só números (8)`);
+      return { ok: true, campos: { ncm } };
+    }
     return { ok: true, campos: { [k]: vazia ? null : texto } as Partial<ProdutoDraft> };
   }
 

@@ -9,11 +9,11 @@
 //  - Categoria/Subcategorias vão no MESMO UPDATE: o gatilho gera a REF e o espelho PA/PI; Acessórios↔outro grupo com pedido (OC) é
 //    recusado (P0001 `categoria_acessorio_com_pedido`) — pré-checagem só-leitura com a regra do Sheet, texto em PT.
 import {
-  filtrarNcm,
   numeroOuNull,
   precoAnteriorOuNull,
   textoOuNull,
 } from "@/components/planejamento/planejamento-detail/helpers";
+import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import {
   RecusaEsperadaError,
   conferirCategoriaAcessorioPedido,
@@ -174,7 +174,8 @@ export type OmissaoProduto = {
 
 type Checa = (chave: string) => boolean;
 export type EntradaPayload = {
-  modelo: Pick<ModeloGradeEntrada, "origem" | "enviado_cad">;
+  /** `ncm` = o NCM como veio do servidor: o aviso "8 números" só vale se o editado MUDOU em relação a ele. */
+  modelo: Pick<ModeloGradeEntrada, "origem" | "enviado_cad"> & { ncm?: string | null };
   canEdit: Checa;
   estado: EstadoModeloIntegracao | null | undefined;
   integracaoPronta: boolean;
@@ -213,6 +214,11 @@ export function montarPayloadProduto(
   }
   if ("nome" in payload && payload.nome === "") {
     throw new RecusaEsperadaError("O nome do produto não pode ficar vazio.");
+  }
+  // NCM só com 8 números (dono, 11/12): o NCM EDITADO que não fecha 8 trava o Salvar DESTA linha (nada vai ao servidor; as outras linhas
+  // seguem). Só confere se MUDOU — um NCM antigo curto/com ponto, intocado, nem entra em `mudancas`.
+  if ("ncm" in payload && ncmMudouInvalido(payload.ncm as string | null, o.modelo.ncm)) {
+    throw new RecusaEsperadaError(MSG_NCM_INVALIDO);
   }
   return { payload, omitidas };
 }
@@ -278,7 +284,7 @@ export type ResultadoSalvarProduto = {
  */
 export async function salvarProduto(o: {
   client: ClienteModelos;
-  modelo: Pick<ModeloGradeEntrada, "id" | "origem" | "enviado_cad" | "categoria_principal_id">;
+  modelo: Pick<ModeloGradeEntrada, "id" | "origem" | "enviado_cad" | "categoria_principal_id"> & { ncm?: string | null };
   revBase: number | null | undefined;
   mudancas: Partial<ProdutoDraft>;
   canEdit: Checa;

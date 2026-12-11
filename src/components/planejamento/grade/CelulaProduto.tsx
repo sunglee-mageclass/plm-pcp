@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/select";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { canonicoParaNumero } from "@/lib/money-mask";
-import { filtrarNcm } from "@/components/planejamento/planejamento-detail/helpers";
+import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import type { Opt } from "@/components/planejamento/modelo-shared";
 import { cn } from "@/lib/utils";
 import type { ColunaProduto } from "@/lib/produto-grade/colunas";
@@ -29,6 +29,8 @@ import { OPCAO_VAZIA, casasDaColuna, type ControleCelula } from "@/lib/produto-g
 const REALCE_SUJO = "border-amber-500 bg-amber-50 dark:bg-amber-500/10";
 /** Colar do Excel: o texto NÃO foi aplicado (sem correspondência/número inválido…) — laranja tracejado, com o motivo no `title`. */
 const REALCE_AVISO = "border-dashed border-orange-500";
+/** NCM editado que não fecha 8 números: vermelho, com o aviso no `title` — o Salvar da linha recusa até corrigir. */
+const REALCE_ERRO = "border-destructive";
 
 /** Endereço da célula para o teclado (Enter desce / Tab ao lado): `data-grade-cel` + `onKeyDown` do `useGradeTeclado`. */
 export type GradeCelProps = {
@@ -96,8 +98,12 @@ export function CelulaProduto({
 
   const desabilitado = modo !== "editar";
   const comAviso = !!aviso && !desabilitado;
-  const realce = comAviso ? REALCE_AVISO : sujo && !desabilitado ? REALCE_SUJO : undefined;
-  const title = comAviso
+  // NCM: só o que a pessoa EDITOU (`sujo`) e não fecha 8 números acusa — o valor antigo da linha, intocado, não.
+  const ncmInvalido = coluna.key === "ncm" && sujo && !desabilitado && !ncmValido(typeof valor === "string" ? valor : null);
+  const realce = ncmInvalido ? REALCE_ERRO : comAviso ? REALCE_AVISO : sujo && !desabilitado ? REALCE_SUJO : undefined;
+  const title = ncmInvalido
+    ? MSG_NCM_INVALIDO
+    : comAviso
     ? aviso
     : modo === "travada"
       ? motivoTrava
@@ -167,7 +173,9 @@ export function CelulaProduto({
         aria-label={ariaLabel}
         data-controle="input"
         disabled={desabilitado}
-        placeholder={placeholder}
+        placeholder={coluna.key === "ncm" ? (placeholder ?? PLACEHOLDER_NCM) : placeholder}
+        inputMode={coluna.key === "ncm" ? "numeric" : undefined}
+        aria-invalid={ncmInvalido || undefined}
         title={title}
         {...gradeProps}
         {...marcas}

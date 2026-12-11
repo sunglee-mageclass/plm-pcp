@@ -27,6 +27,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 vi.mock("@/lib/integracao/export", () => ({ baixarExport: vi.fn() }));
 
 import { ExportarDados } from "@/components/exportar/ExportarDados";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 
 const montados: { unmount: () => void; el: HTMLElement }[] = [];
 async function montar(modo?: "exportar" | "visao-geral") {
@@ -104,16 +105,34 @@ describe("ExportarDados › modo", () => {
     expect(botao(c, /^\s*salvar/i)).toBeUndefined();
     const ncm = inputNcm(c);
     expect(ncm).toBeTruthy();
-    digitar(ncm!, "6109");
+    digitar(ncm!, "6109.10.00");
+    expect(inputNcm(c)!.value).toBe("61091000"); // NCM só com 8 números: o ponto não entra
     const salvar = botao(c, /^\s*salvar/i);
     expect(salvar).toBeTruthy();
     expect(salvar!.disabled).toBe(false);
     await act(async () => { salvar!.click(); await new Promise((r) => setTimeout(r, 0)); });
     const chamada = rpc.mock.calls.find((a) => a[0] === "exportar_salvar_produtos");
-    expect(chamada?.[1]).toEqual({ _itens: [{ modelo_id: "m1", rev: 3, campos: { ncm: "6109" } }] });
+    expect(chamada?.[1]).toEqual({ _itens: [{ modelo_id: "m1", rev: 3, campos: { ncm: "61091000" } }] });
     // salvo → sai de `sujas` (o Salvar some)
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(botao(c, /^\s*salvar/i)).toBeUndefined();
+  });
+
+  // NCM só com 8 números (dono, 11/12): NCM editado que não fecha 8 = célula em vermelho + Salvar TRAVADO com o aviso (nada vai ao servidor).
+  it("modo visao-geral: NCM editado que não fecha 8 números trava o Salvar com o aviso; completar os 8 destrava", async () => {
+    const c = await montar("visao-geral");
+    const ncm = inputNcm(c)!;
+    expect(ncm.value).toBe("6104"); // o NCM ANTIGO da linha (curto) aparece como veio e NÃO acusa nada
+    expect(ncm.getAttribute("aria-invalid")).toBeNull();
+    digitar(ncm, "6109");
+    expect(inputNcm(c)!.getAttribute("aria-invalid")).toBe("true");
+    expect(c.querySelector('[data-testid="aviso-ncm-invalido"]')?.textContent).toBe(MSG_NCM_INVALIDO);
+    expect(botao(c, /^\s*salvar/i)!.disabled).toBe(true);
+    await act(async () => { botao(c, /^\s*salvar/i)!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(rpc.mock.calls.find((a) => a[0] === "exportar_salvar_produtos")).toBeUndefined();
+    digitar(inputNcm(c)!, "61091000");
+    expect(c.querySelector('[data-testid="aviso-ncm-invalido"]')).toBeNull();
+    expect(botao(c, /^\s*salvar/i)!.disabled).toBe(false);
   });
 
   it("grade vira COLUNA na prévia: o servidor devolve gplan__/greal__ e a tabela as mostra (mestre marcado, nível Cor)", async () => {

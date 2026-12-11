@@ -65,7 +65,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAbrirCard } from "./abrir-card";
 import { useTenantBranding } from "@/hooks/useTenantBranding";
 import { cn } from "@/lib/utils";
-import { filtrarNcm, precoAnteriorOuNull } from "@/components/planejamento/planejamento-detail/helpers";
+import { precoAnteriorOuNull } from "@/components/planejamento/planejamento-detail/helpers";
+import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { infoCategoriaTecido, infoCusto, type CampoDef, type ColunaEditavel } from "@/lib/integracao/campos";
 import { infoEdicao, travaOuGate, TEXTO_TRAVADO_INTEGRADO, TEXTO_TRAVADO_INTEGRAVEL } from "@/lib/integracao/celula";
 import {
@@ -614,10 +615,14 @@ export function CelulaCampo({ campo, produto: p, indice, rascunho: r, previa, sa
         value={String(r.valores[col] ?? "")} onChange={(e) => set(e.target.value)} />
     );
   } else if (campo.key === "ncm") {
-    // I5/Important (code-review, round 1): mesmo filtro do card (`filtrarNcm`, helpers.ts).
+    // I5/Important (code-review, round 1): mesmo filtro do card (`filtrarNcm`, `@/lib/ncm`): SÓ números, no máximo 8 — vale para o que a pessoa
+    // DIGITA/COLA; o NCM carregado do servidor aparece como veio. Editado (`alterada`) e fora de 8 números = vermelho + aviso; o Salvar recusa
+    // (`validarRascunho`).
+    const ncmInvalido = alterada && !ncmValido(String(r.valores[col] ?? ""));
     controle = (
-      <Input aria-label={ariaLabel} inputMode="decimal" placeholder="0000.00.00" disabled={salvando}
-        className={cn("h-8 min-w-[9rem]", realce)}
+      <Input aria-label={ariaLabel} inputMode="numeric" placeholder={PLACEHOLDER_NCM} disabled={salvando}
+        aria-invalid={ncmInvalido || undefined} title={ncmInvalido ? MSG_NCM_INVALIDO : undefined}
+        className={cn("h-8 min-w-[9rem]", realce, ncmInvalido && "border-destructive")}
         value={String(r.valores[col] ?? "")} onChange={(e) => set(filtrarNcm(e.target.value) || null)} />
     );
   } else {

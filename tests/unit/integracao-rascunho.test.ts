@@ -23,6 +23,7 @@ import {
   validarRascunho,
   valoresPosSalvar,
 } from "@/lib/integracao/rascunho";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 
 const NOME_LOJA = "Loja Teste";
 const raw = {
@@ -560,6 +561,15 @@ describe("Fix round 1 T12b (A-I4/B-I7 a) — validarRascunho espelha as recusas 
   it("REF vazia", () => {
     const r = editar(rascunho(7), "ref", "");
     expect(validarRascunho(r, "interno")).toEqual([{ coluna: "ref", texto: "A REF não pode ficar vazia." }]);
+  });
+  // NCM só com 8 números (dono, 11/12): só o NCM que a pessoa MUDOU entra na validação — um NCM antigo curto/com ponto, intocado, NÃO bloqueia
+  // salvar outro campo; mudar para algo que não fecha 8 nomeia a coluna `ncm`; limpar e 8 números passam.
+  it("NCM: antigo curto intocado não bloqueia; mudado para menos de 8 acusa a coluna ncm; limpar/8 números passam", () => {
+    const antigo = rascunho(7, { ncm: "111111" });
+    expect(validarRascunho(editar(antigo, "peso_kg", 0.5), "interno")).toEqual([]); // mexeu em OUTRO campo
+    expect(validarRascunho(editar(antigo, "ncm", "1111112"), "interno")).toEqual([{ coluna: "ncm", texto: MSG_NCM_INVALIDO }]);
+    expect(validarRascunho(editar(antigo, "ncm", "61091000"), "interno")).toEqual([]);
+    expect(validarRascunho(editar(antigo, "ncm", null), "interno")).toEqual([]);
   });
   it("nome > 200 caracteres SÓ em revenda/importado (interno não tem esse limite)", () => {
     const nomeGrande = "X".repeat(201);

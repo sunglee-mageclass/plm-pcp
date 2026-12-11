@@ -20,6 +20,7 @@ import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
 import { ehOrigemComprada } from "@/lib/origem";
 import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
+import { ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { lerGradeServidorComprado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { limparCustoSim, aplicarRegrasCamposDev, aplicarRegrasCamposPlanejamento, textoOuNull, draftParaSalvar, normalizarDraftSalvo, CAMPOS_DEV_DRAFT, camposNovosParaPayload, aplicarPrecoAnterior, aplicarRegrasPrecoNoPayload } from "@/components/planejamento/planejamento-detail/helpers";
 import { rotuloDaColuna } from "@/lib/integracao/campos";
@@ -390,6 +391,12 @@ export function usePlanejamentoSave({
       // `draftParaSalvar` em helpers.ts para o porquê e o teste da semântica). A F3.2 usa este MESMO `d`
       // (rascunho vivo) pra capturar o BOM/MO — não reimplementa o fix do retry (ruling do controlador).
       const d = draftParaSalvar(draftLiveRef.current, draft);
+      // NCM só com 8 números (dono, 11/12/2026): preenchido e MUDADO precisa fechar 8 — recusa ANTES de qualquer gravação (o gatilho do banco
+      // também recusa, mas só depois de outras etapas do núcleo já terem entrado na fila). Só confere quando o NCM MUDOU em relação ao do
+      // servidor (`baseRef`; null no card novo = INSERT, que o banco confere sempre): salvar OUTRO campo de um card com NCM antigo curto
+      // ("111111") continua funcionando. Coluna que NÃO vai no payload (trava da Integração, ou sem permissão do Planejamento) nem é conferida.
+      if (podeEditarPlanejamento && !travaIntegracao?.has("ncm") && ncmMudouInvalido(d.ncm, baseRef.current?.draft.ncm))
+        throw new RecusaEsperadaError(MSG_NCM_INVALIDO);
       // Fix round 1 (C1, CRÍTICO) — `revCongelado` no MESMO ponto síncrono em que `d` é congelado. Antes, o
       // `rev` só era lido dentro de `lerGradeServidorComprado` (`revDoCard()`, chamado DEPOIS do próprio await
       // do SELECT) e de novo em `revParaHeader = revRef.current` (mais abaixo, também depois desse await). No

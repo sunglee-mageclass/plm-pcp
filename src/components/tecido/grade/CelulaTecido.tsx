@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import type { ColunaGrade } from "@/lib/tecido-grade/colunas";
 import { OPCAO_VAZIA, casasDaColuna, controleDaCelula, ehTextoGrande, ehTextoLongo, permiteVazio, type OpcaoSelect } from "@/lib/tecido-grade/celulas";
 import { MOTIVO_GENERICO, MOTIVO_SOMENTE_LEITURA } from "@/lib/grade-bloqueio";
+import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 
 /** Realce âmbar da célula com alteração ainda não salva (o mesmo "selo âmbar" do resto do sistema). */
 const REALCE_SUJO = "border-amber-500 bg-amber-50 dark:bg-amber-500/10";
@@ -79,9 +80,11 @@ export type CelulaTecidoProps = {
 };
 
 export function CelulaTecido({
-  coluna, valor, onChange, sujo = false, desabilitado = false, motivoBloqueio, ariaLabel, opcoes = [], texto, categorias, foto, erro, aviso, gradeProps,
+  coluna, valor, onChange, sujo = false, desabilitado = false, motivoBloqueio, ariaLabel, opcoes = [], texto, categorias, foto, erro: erroDaLinha, aviso, gradeProps,
 }: CelulaTecidoProps) {
   const controle = controleDaCelula(coluna);
+  // NCM só com 8 números: o NCM EDITADO (`sujo`) que não fecha 8 fica em vermelho com o aviso — o valor antigo, intocado, não acusa.
+  const erro = erroDaLinha ?? (coluna.key === "ncm" && sujo && !desabilitado && !ncmValido(typeof valor === "string" ? valor : null) ? MSG_NCM_INVALIDO : undefined);
   // erro (vermelho) vence o aviso de colagem (laranja), que vence o selo âmbar; `title` explica o motivo
   const realce = erro ? REALCE_ERRO : aviso ? REALCE_AVISO : sujo ? REALCE_SUJO : undefined;
   // célula bloqueada diz o PORQUÊ (tooltip); erro/aviso, que são mais urgentes, vencem o motivo
@@ -175,7 +178,12 @@ export function CelulaTecido({
       {...invalido}
       className={cn("h-8 min-w-[10rem]", realce)}
       value={(valor as string | null | undefined) ?? ""}
-      onChange={(e) => onChange?.(e.target.value === "" ? null : e.target.value)}
+      // NCM: só números, 8 no máximo (filtra o que a pessoa digita/cola; o valor antigo carregado do servidor aparece como veio).
+      {...(coluna.key === "ncm" ? { inputMode: "numeric" as const, placeholder: PLACEHOLDER_NCM } : {})}
+      onChange={(e) => {
+        const v = coluna.key === "ncm" ? filtrarNcm(e.target.value) : e.target.value;
+        onChange?.(v === "" ? null : v);
+      }}
     />
   );
 }

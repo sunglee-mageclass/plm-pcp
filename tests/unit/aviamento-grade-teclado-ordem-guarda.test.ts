@@ -373,7 +373,7 @@ describe("AviamentosGradeAba: guarda do rascunho na troca de visão/filtro", () 
 
   it("depois de Salvar o rascunho está limpo e a troca roda direto", async () => {
     const t = await montarTela(PROPS());
-    await digitar(porLabel(linhas(t.container)[0], "NCM de Zeta")[0], "1234");
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Zeta")[0], "12345678");
     await clicar(botaoSalvar());
     await flush(60);
     expect(aviamentoUpdates).toHaveLength(1);

@@ -312,7 +312,7 @@ const TECIDOS: SecaoConteudoManual[] = [
     campos: [
       { campo: "nome", rotulo: "Nome do tecido", quando: "obrigatório", ajuda: [p("O nome do tecido (ex.: “Linho 100% premium”).")] },
       { campo: "unidade_medida", rotulo: "Unidade de medida", ajuda: [p("Define se o tecido é medido em Metro ou em Kg. Quando é Kg, a tela pede o rendimento para calcular o preço por metro.")] },
-      { campo: "ncm", rotulo: "NCM", quando: "opcional", ajuda: [p("O código fiscal (NCM) do tecido. É um campo livre: digite só números e pontos (ex.: 5208.11.00).")] },
+      { campo: "ncm", rotulo: "NCM", quando: "opcional", ajuda: [p("O código fiscal (NCM) do tecido: exatamente 8 números, sem ponto, letra ou outro caractere (ex.: 52081100). O campo não deixa digitar o resto; com menos de 8 números não salva.")] },
     ],
   },
   {
@@ -393,7 +393,7 @@ const AVIAMENTOS: SecaoConteudoManual[] = [
     intro: [p("A identidade e a classificação do aviamento.")],
     campos: [
       { campo: "codigo", rotulo: "Código", quando: "automático se vazio", ajuda: [p("O código do aviamento. Deixando em branco, o sistema gera um automático.")] },
-      { campo: "ncm", rotulo: "NCM", quando: "opcional", ajuda: [p("O código fiscal (NCM) do aviamento (ex.: 9606.22.00). Campo livre.")] },
+      { campo: "ncm", rotulo: "NCM", quando: "opcional", ajuda: [p("O código fiscal (NCM) do aviamento: exatamente 8 números, sem ponto, letra ou outro caractere (ex.: 96062200). O campo não deixa digitar o resto; com menos de 8 números não salva.")] },
       { campo: "nome", rotulo: "Nome", quando: "obrigatório", ajuda: [p("O nome do aviamento (ex.: “Botão metal 12mm”).")] },
       { campo: "fornecedor", rotulo: "Fornecedor", ajuda: [p("O fornecedor do aviamento. Você escolhe a empresa direto ou um representante dela.")] },
       { campo: "preco", rotulo: "Preço (R$)", ajuda: [p("O preço do aviamento.")] },

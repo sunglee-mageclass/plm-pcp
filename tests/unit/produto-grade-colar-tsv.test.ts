@@ -149,10 +149,10 @@ describe("Produto NÃO cria: linhas além do fim são ignoradas", () => {
 
 describe("campo bloqueado é IGNORADO (nunca grava)", () => {
   it("só-leitura (REF/Status/Origem), sem permissão (preço), travado pela Integração e 'verificando'", () => {
-    const bloco = [tsv("ref", { ref: "X1", versao: "9", origem: "Importado", ncm: "6109.10" })];
+    const bloco = [tsv("ref", { ref: "X1", versao: "9", origem: "Importado", ncm: "61091000" })];
     const r = mapearColagemProduto({ linhaIdx: 0, colIdx: idx("ref") }, bloco, entrada());
     expect(r.patches).toHaveLength(1);
-    expect(campos(r, "M1")).toEqual({ ncm: "6109.10" }); // só o NCM (editável) entra
+    expect(campos(r, "M1")).toEqual({ ncm: "61091000" }); // só o NCM (editável) entra
     expect(r.ignoradas.map((i) => i.motivo).sort()).toEqual([
       "somente-leitura",
       "somente-leitura",
@@ -356,7 +356,7 @@ describe("números e textos", () => {
     expect(r.avisos["M1|largura_cm"]).toContain("abc");
   });
 
-  it("NCM filtra; texto vazio limpa campo opcional (e só devolve o que MUDA)", () => {
+  it("NCM filtra (só números, 8 no máximo); texto vazio limpa campo opcional (e só devolve o que MUDA)", () => {
     const e = entrada({
       modelos: [modelo("M1", { descricao_produto: "velha", titulo_pagina: "igual" })],
     });
@@ -368,8 +368,20 @@ describe("números e textos", () => {
       }),
     ];
     const r = mapearColagemProduto({ linhaIdx: 0, colIdx: idx("descricao_produto") }, bloco, e);
-    expect(campos(r, "M1")).toEqual({ descricao_produto: null, ncm: "6109.10.00" });
+    expect(campos(r, "M1")).toEqual({ descricao_produto: null, ncm: "61091000" });
     expect(r.celulasAplicadas).toBe(3);
+  });
+
+  // Review Focus 4 (NCM): colar "6104.43.00" → "61044300"; colar 9+ números guarda só os 8 primeiros; colar texto SEM número NÃO apaga o NCM.
+  it("NCM colado: ponto some, 9+ números guardam os 8 primeiros, texto sem número é recusado (não apaga o NCM existente)", () => {
+    const e = entrada({ modelos: [modelo("M1", { ncm: "61091000" }), modelo("M2"), modelo("M3")] });
+    const bloco = [tsv("ncm", { ncm: "6104.43.00" }), tsv("ncm", { ncm: "123456789" }), tsv("ncm", { ncm: "abc" })];
+    const r = mapearColagemProduto({ linhaIdx: 0, colIdx: idx("ncm") }, bloco, e);
+    expect(campos(r, "M1")).toEqual({ ncm: "61044300" });
+    expect(campos(r, "M2")).toEqual({ ncm: "12345678" });
+    expect(r.patches.map((p) => p.modeloId)).toEqual(["M1", "M2"]); // M3 ("abc") não foi aplicado
+    expect(r.ignoradas.find((i) => i.modeloId === "M3")).toMatchObject({ colKey: "ncm", motivo: "numero-invalido" });
+    expect(r.avisos["M3|ncm"]).toContain("abc");
   });
 
   it("coluna além da última vira 'transbordo'; teto de linhas corta e avisa", () => {

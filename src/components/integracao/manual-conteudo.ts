@@ -101,11 +101,11 @@ export function respostaExemplo(modo: "normal" | "teste", origem: string): Respo
   // tecav: subcategoria_tecido = chave POSICIONAL (string) — entra no `base` como as outras informativas (Coleção/Categoria/Linha);
   // o modo teste usa "Malha Fina" (igual ao _integracao_exemplo do banco). O array `aviamentos` NÃO entra aqui (vai na linha do produto).
   const base = modo === "normal"
-    ? { nome: "Saia Marola", ref_sku: "SAMA0019", preco_anterior: "199.90", preco_venda: "179.90", peso: "0.310", ncm: "6204.52.00",
+    ? { nome: "Saia Marola", ref_sku: "SAMA0019", preco_anterior: "199.90", preco_venda: "179.90", peso: "0.310", ncm: "62045200",
         preco_custo: "71.30", titulo: "Saia Marola Godê", descricao: "Saia godê em crepe, comprimento midi.", keywords: "moda feminina, roupas",
         metatag: "Saia godê em crepe, comprimento midi.", comprimento: "90", largura: "36", altura: "2",
         colecao: "Verão 2027", categoria_tecido: "Crepe", linha: "Feminina", subcategoria_tecido: "Crepe de Seda" }
-    : { nome: "Produto Exemplo 1", ref_sku: "EXPL0001", preco_anterior: "109.90", preco_venda: "99.90", peso: "0.300", ncm: "6109.10.00",
+    : { nome: "Produto Exemplo 1", ref_sku: "EXPL0001", preco_anterior: "109.90", preco_venda: "99.90", peso: "0.300", ncm: "61091000",
         preco_custo: "42.00", titulo: "Produto Exemplo 1 - exemplo", descricao: "Descrição de exemplo do produto 1.", keywords: "exemplo, teste",
         metatag: "Descrição de exemplo do produto 1.", comprimento: "60", largura: "40", altura: "2",
         colecao: "Coleção Exemplo", categoria_tecido: "Malha", linha: "Casual", subcategoria_tecido: "Malha Fina" };

@@ -6,6 +6,7 @@
 // Este arquivo NÃO importa da rota (evita ciclo): quem chama converte o rascunho da cor com `draftParaServidor`.
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { paresParaSalvar, type SubPorCat } from "@/lib/tecido-subcategoria";
 import type { CategoriaEntrada } from "./linhas";
 import { payloadComplemento, payloadImportar, type TecidoNovo } from "./linha-nova";
@@ -152,7 +153,14 @@ export function montarPayloadArtigo(mudancas: Partial<ArtigoDraft>, base: Artigo
   if ("preco" in mudancas) p.preco = mudancas.preco ?? null;
   if ("largura_estimada" in mudancas) p.largura_estimada = mudancas.largura_estimada ?? null;
   if ("composicao" in mudancas) p.composicao = mudancas.composicao || null;
-  if ("ncm" in mudancas) p.ncm = mudancas.ncm?.trim() || null;
+  if ("ncm" in mudancas) {
+    // NCM só com 8 números: o rascunho já vem filtrado (digitar/colar); aqui é a rede de segurança. Só confere o que MUDOU em relação ao
+    // servidor (`base`): salvar OUTRO campo de um tecido com NCM antigo curto/com ponto continua funcionando (o NCM nem entra em `mudancas`).
+    const bruto = mudancas.ncm?.trim() ?? "";
+    const ncm = filtrarNcm(bruto);
+    if (ncmMudouInvalido(ncm, base.ncm) || (bruto !== "" && ncm === "")) throw new ErroGrade(MSG_NCM_INVALIDO);
+    p.ncm = ncm || null;
+  }
   if ("mes_id" in mudancas) p.mes_id = mudancas.mes_id || null;
   if ("ano_id" in mudancas) p.ano_id = mudancas.ano_id || null;
   if ("unidade_medida" in mudancas) p.unidade_medida = mudancas.unidade_medida;

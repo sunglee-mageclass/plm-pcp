@@ -6,6 +6,7 @@
 // (sem rev) e as cores por UMA chamada de lote `salvar_variantes_aviamento` por aviamento (conjunto COMPLETO); 23505 vira texto PT;
 // isError honesto. O Select do Radix vira botões (a lógica testada é a da tela).
 import { describe, it, expect, beforeEach } from "vitest";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import {
   aviamento,
   aviamentoUpdates,
@@ -247,10 +248,27 @@ describe("AviamentosGradeAba: edição com rascunho e célula por tipo", () => {
   it("editar só o cabeçalho NÃO chama o lote de cores", async () => {
     const t = await montar(PROPS());
     await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "9606.21.00 ");
+    expect(porLabel(linhas(t.container)[0], "NCM de Botão")[0].value).toBe("96062100"); // ponto e espaço não entram
     await clicar(botaoSalvar());
     await flush(60);
-    expect(aviamentoUpdates[0].payload).toEqual({ ncm: "9606.21.00" });
+    expect(aviamentoUpdates[0].payload).toEqual({ ncm: "96062100" });
     expect(salvaLotes()).toHaveLength(0);
+    await t.desmontar();
+  });
+
+  // NCM só com 8 números: o NCM EDITADO que não fecha 8 fica em vermelho e o Salvar dessa linha recusa com o aviso (nada vai ao servidor).
+  it("NCM editado que não fecha 8 números: célula em vermelho e o Salvar da linha recusa com o aviso (sem UPDATE)", async () => {
+    const t = await montar(PROPS());
+    const ncm = porLabel(linhas(t.container)[0], "NCM de Botão")[0];
+    await digitar(ncm, "9606");
+    expect(porLabel(linhas(t.container)[0], "NCM de Botão")[0].getAttribute("aria-invalid")).toBe("true");
+    expect(porLabel(linhas(t.container)[0], "NCM de Botão")[0].getAttribute("inputmode")).toBe("numeric");
+    await clicar(botaoSalvar());
+    await flush(60);
+    expect(aviamentoUpdates).toHaveLength(0);
+    expect(
+      (t.container.querySelector("[data-erro-linha]") as HTMLElement).getAttribute("title"),
+    ).toBe(MSG_NCM_INVALIDO);
     await t.desmontar();
   });
 
@@ -420,7 +438,7 @@ describe("AviamentosGradeAba: erros no Salvar (resultado parcial, texto PT)", ()
   it("aviamento excluído por outra pessoa (UPDATE devolve 0 linhas) não finge que salvou", async () => {
     estado.sumiu.add("av1");
     const t = await montar(PROPS());
-    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "123");
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "12345678");
     await clicar(botaoSalvar());
     await flush(60);
     expect(
@@ -436,7 +454,7 @@ describe("AviamentosGradeAba: erros no Salvar (resultado parcial, texto PT)", ()
       message: "duplicate key uq_variantes_aviamento_cor_apelido",
     };
     const t = await montar(PROPS());
-    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "999");
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "99999999");
     await digitar(porLabel(linhas(t.container)[1], "Nome da variante da cor de Botão")[0], "A");
     await digitar(porLabel(linhas(t.container)[2], "Nome da variante da cor de Botão")[0], "B");
     await clicar(botaoSalvar());

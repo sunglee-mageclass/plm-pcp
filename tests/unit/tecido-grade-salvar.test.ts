@@ -26,6 +26,7 @@ import {
   salvarArtigo, salvarEmOrdem, salvarVarianteGrade, textoErroSalvar, textoResultadoSalvar, tocouCategorias,
   type ArtigoDraft, type ItemSalvar,
 } from "@/lib/tecido-grade/salvar";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 
 const baseArtigo = (extra: Partial<ArtigoDraft> = {}): ArtigoDraft => ({
   nome: "Malha", empresa_id: "e1", preco: 10, unidade_medida: "metro", largura_estimada: 1.5, composicao: null, ncm: null,
@@ -56,9 +57,19 @@ describe("montarPayloadArtigo (só o que foi tocado, mesmas normalizações do S
     expect(montarPayloadArtigo({ empresa_id: "e2" }, baseArtigo())).toEqual({ empresa_id: "e2", representante_id: null });
     expect(montarPayloadArtigo({ empresa_id: null }, baseArtigo())).toEqual({ empresa_id: null, representante_id: null });
   });
-  it("NCM com trim e vazio = null; composição vazia = null", () => {
-    expect(montarPayloadArtigo({ ncm: "  5208 " }, baseArtigo())).toEqual({ ncm: "5208" });
+  it("NCM só números (8); vazio = null; composição vazia = null", () => {
+    expect(montarPayloadArtigo({ ncm: "  52081500 " }, baseArtigo())).toEqual({ ncm: "52081500" });
+    expect(montarPayloadArtigo({ ncm: "5208.15.00" }, baseArtigo())).toEqual({ ncm: "52081500" });
     expect(montarPayloadArtigo({ ncm: "   ", composicao: "" }, baseArtigo())).toEqual({ ncm: null, composicao: null });
+  });
+  // NCM só com 8 números: o NCM EDITADO que não fecha 8 trava o Salvar da linha (nada vai ao servidor); só confere o que MUDOU em relação ao servidor.
+  it("NCM editado que não fecha 8 números: recusa com o aviso (ErroGrade); NCM antigo curto, intocado, não atrapalha outro campo", () => {
+    expect(() => montarPayloadArtigo({ ncm: "5208" }, baseArtigo())).toThrow(MSG_NCM_INVALIDO);
+    expect(() => montarPayloadArtigo({ ncm: "5208" }, baseArtigo())).toThrow(ErroGrade);
+    const curto = baseArtigo({ ncm: "111111" });
+    expect(montarPayloadArtigo({ nome: "Outro" }, curto)).toEqual({ nome: "Outro" }); // o NCM antigo nem entra
+    expect(montarPayloadArtigo({ ncm: "52081500" }, curto)).toEqual({ ncm: "52081500" });
+    expect(montarPayloadArtigo({ ncm: null }, curto)).toEqual({ ncm: null });
   });
   it("rendimento só vale em Kg: trocar para metro zera; editar em kg mantém; editar em metro vira null", () => {
     expect(montarPayloadArtigo({ unidade_medida: "metro" }, baseArtigo({ unidade_medida: "kg", rendimento: 4 })))

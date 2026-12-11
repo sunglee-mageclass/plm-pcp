@@ -59,6 +59,7 @@ import { igual, mergeDraft, type Conflito } from "@/lib/colab/merge";
 import { rotuloDaColuna, type ColunaEditavel } from "@/lib/integracao/campos";
 import type { ProdutoLista, RawProduto, Sublinha } from "@/lib/integracao/produtos";
 import { precoAnteriorOuNull } from "@/components/planejamento/planejamento-detail/helpers";
+import { ncmValido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { tituloAoDigitar, tituloAoSair, tituloPaginaCalculado } from "@/lib/titulo-pagina";
 import {
   SKUS_A_GRAVAR_VAZIO,
@@ -322,6 +323,11 @@ export function validarRascunho(r: Rascunho, origem: ProdutoLista["origem"]): Er
   }
   if (cols.includes("ref") && String(r.valores.ref ?? "").trim() === "") {
     erros.push({ coluna: "ref", texto: "A REF não pode ficar vazia." });
+  }
+  // NCM só com 8 números (dono, 11/12): só o NCM que a pessoa MUDOU entra em `cols` — um NCM antigo curto/com ponto, intocado, não bloqueia
+  // salvar OUTRO campo do produto. O servidor (`trg_ncm_digitos`) recusa o mesmo, mas só depois; aqui o lote nem sai (e aponta a coluna).
+  if (cols.includes("ncm") && !ncmValido(String(r.valores.ncm ?? ""))) {
+    erros.push({ coluna: "ncm", texto: MSG_NCM_INVALIDO });
   }
   if (cols.includes("nome") && (origem === "revenda" || origem === "importado")) {
     const nome = String(r.valores.nome ?? "").trim();

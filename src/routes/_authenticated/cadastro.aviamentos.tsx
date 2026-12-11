@@ -23,6 +23,8 @@ import { useColabPresencaPagina } from "@/hooks/useColabPresencaPagina";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { corApelidoLabel } from "@/lib/variante";
 import { brl } from "@/lib/format";
 import { useFilterState } from "@/hooks/useFilterState";
@@ -973,6 +975,9 @@ function AviamentoModal({
 
   const saveMut = useMutation({
     mutationFn: async () => {
+      // NCM só com 8 números (dono, 11/12): o NCM que a pessoa MUDOU (ou preencheu num aviamento NOVO — o INSERT do servidor confere sempre)
+      // e que não fecha 8 recusa o Salvar ANTES de gravar. Valor antigo curto/com ponto, intocado, não atrapalha salvar outro campo.
+      if (ncmMudouInvalido(form.ncm, initial?.ncm)) throw new RecusaEsperadaError(MSG_NCM_INVALIDO);
       // Nome é opcional — o identificador é o `codigo` automático.
       const nome = form.codigo_nome.trim();
       const payload = {
@@ -993,7 +998,8 @@ function AviamentoModal({
         intervalo_vazado_id: form.intervalo_vazado_id || null,
         largura_exata_vazado: form.largura_exata_vazado ? Number(form.largura_exata_vazado) : null,
         observacoes: form.observacoes.trim() || null,
-        ncm: form.ncm.trim() || null,
+        // NCM como está no rascunho (o campo já filtra o que se digita/cola; o valor antigo NÃO é reescrito); vazio/só espaço = NULL.
+        ncm: form.ncm.trim() !== "" ? form.ncm : null,
         foto_url: form.foto_url,
       };
       // ncm ainda não está no types.ts gerado (backlog) → cast.
@@ -1148,10 +1154,13 @@ function AviamentoModal({
               <Field label="NCM" className="flex-1">
                 <Input
                   value={form.ncm}
-                  onChange={(e) => set("ncm", e.target.value)}
-                  placeholder="Ex: 9606.22.00"
+                  onChange={(e) => set("ncm", filtrarNcm(e.target.value))}
+                  placeholder={PLACEHOLDER_NCM}
                   inputMode="numeric"
+                  aria-invalid={ncmMudouInvalido(form.ncm, initial?.ncm) || undefined}
+                  className={ncmMudouInvalido(form.ncm, initial?.ncm) ? "border-destructive" : undefined}
                 />
+                {ncmMudouInvalido(form.ncm, initial?.ncm) && <p role="alert" className="text-xs text-destructive">{MSG_NCM_INVALIDO}</p>}
               </Field>
             </div>
             <Field label="Nome" className="md:col-span-2">

@@ -1,6 +1,7 @@
 // Linha NOVA da grade de Tecidos (lib pura `linha-nova.ts`): validação (pendente x válido) e payload EXATO de
 // `importar_tecido_linha`. Sem React e sem banco.
 import { describe, it, expect } from "vitest";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import {
   adicionarCoresAoGrupo,
   corNovaEmExistente,
@@ -29,6 +30,19 @@ describe("validarTecidoNovo", () => {
     const r = validarTecidoNovo(tecidoNovoVazio("g"));
     expect(r.ok).toBe(false);
     expect(r.problemas.map((p) => p.campo).sort()).toEqual(["cor_base", "nome"]);
+  });
+
+  // NCM só com 8 números: tecido NOVO (INSERT) com NCM que não fecha 8 fica PENDENTE (vermelho no NCM), sem travar os outros grupos.
+  it("NCM do tecido novo que não fecha 8 números → pendente com o aviso no NCM; vazio e 8 números passam", () => {
+    const g = valido();
+    g.cab.ncm = "6006";
+    const r = validarTecidoNovo(g);
+    expect(r.ok).toBe(false);
+    expect(problemasDoCabecalho(r.problemas)).toEqual([{ campo: "ncm", msg: MSG_NCM_INVALIDO }]);
+    g.cab.ncm = "60063200";
+    expect(validarTecidoNovo(g).ok).toBe(true);
+    g.cab.ncm = null;
+    expect(validarTecidoNovo(g).ok).toBe(true);
   });
 
   it("nome vazio (ou só espaço) → pendente com 'nome obrigatório' no cabeçalho", () => {
@@ -108,7 +122,7 @@ describe("payloadImportar", () => {
       unidade_medida: "metro",
       largura_estimada: 1.5,
       composicao: " 95% algodão\n5% elastano ",
-      ncm: " 6006.32 ",
+      ncm: "60063200",
       rendimento: "3,2", // metro: rendimento NÃO vai
       mes_id: "m1",
       ano_id: "y1",
@@ -125,7 +139,7 @@ describe("payloadImportar", () => {
     expect(p._cabecalho).toEqual({
       nome: "Malha Fiore",
       unidade_medida: "metro",
-      ncm: "6006.32",
+      ncm: "60063200",
       empresa_id: "emp1",
       representante_id: null,
       composicao: "95% algodão\n5% elastano",

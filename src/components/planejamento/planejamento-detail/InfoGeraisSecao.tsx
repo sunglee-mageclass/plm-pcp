@@ -20,7 +20,8 @@ import { STATUS_OPTS, type Opt, type CatOpt, type SubOpt, type Draft } from "@/c
 import { Secao, FieldText, FieldSelect } from "@/components/planejamento/planejamento-detail/campos";
 import type { OpcaoOrigem } from "@/components/planejamento/planejamento-detail/comprado";
 import { InfoHover } from "@/components/shared/InfoHover";
-import { filtrarNcm, numeroDoInput } from "@/components/planejamento/planejamento-detail/helpers";
+import { numeroDoInput } from "@/components/planejamento/planejamento-detail/helpers";
+import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { tituloAoDigitar, tituloAoSair, tituloExibido } from "@/lib/titulo-pagina";
 import { hoverTituloHerdado, seloTitulo, tituloAutomatico as tituloAutomaticoDe, type VersaoAnteriorInfo } from "@/lib/versao-anterior";
 import { FalhaVersaoAnterior } from "@/components/shared/FalhaVersaoAnterior";
@@ -61,7 +62,7 @@ const comMedida = (d: Draft, k: ChaveMedida, v: number | null): Draft => {
 
 export function InfoGeraisSecao({
   draft, setDraftTracked, grupoSel, setGrupoSel, grupos, categorias, estilistas, sub1Opts, sub2Opts, fl, numero, selo, origemOpcoes,
-  nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, versaoAnterior = null, versaoAnteriorCarregando = false,
+  nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, ncmServidor = null, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
   keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
 }: {
@@ -89,6 +90,9 @@ export function InfoGeraisSecao({
   compartilhadoBloqueado: boolean;
   /** Integração (F4) — colunas travadas pelo produto integrável/integrado (o banco recusa; aqui só desabilita). */
   travaIntegracao?: ReadonlySet<string>;
+  /** NCM como está no SERVIDOR (base do rascunho; null no card novo): o aviso "8 números" só aparece se a pessoa MUDOU o NCM e ele não
+   *  fecha 8 — um NCM antigo curto/com ponto que ela não tocou não acusa nada (e salvar outro campo continua funcionando). */
+  ncmServidor?: string | null;
   /** P-155 B + R4 — a versão anterior do card (RPC `modelos_versao_anterior`, pela versão SALVA); null = v1/órfã. */
   versaoAnterior?: VersaoAnteriorInfo;
   /** v2+ com a versão anterior ainda carregando: o Título fica desabilitado — sem o herdado, o "digitou igual ao
@@ -106,6 +110,7 @@ export function InfoGeraisSecao({
   onRecarregarKeywordsLoja?: () => void;
 }) {
   const trava = travaIntegracao ?? new Set<string>();
+  const ncmInvalido = ncmMudouInvalido(draft.ncm, ncmServidor);
   // P-155 B + R4: o automático da v2+ é o título EFETIVO da versão anterior (herdado, recursivo); na v1/órfã, o
   // calculado do Nome do RASCUNHO + a loja (como sempre). O colapso "digitou igual ao automático" compara com ESTE valor —
   // na v2+, digitar o título "próprio" (calculado do Nome dela) fica DIGITADO (não some em silêncio).
@@ -160,8 +165,9 @@ export function InfoGeraisSecao({
             </div>
 
             {/* L2 (decisão do dono 25/set): Nome do Modelo 50% · Versão 25% · NCM do Produto 25%. Versão editável (versão≥2 =
-                repetição — badge ↻ vN; clamp mínimo 1, coluna NOT NULL). NCM = texto simples, sem tabela oficial nem sugestão
-                (ruling 3): só dígitos e pontos, até 10 — a vírgula do teclado decimal do iOS vira ponto (R30); vazio grava NULL. */}
+                repetição — badge ↻ vN; clamp mínimo 1, coluna NOT NULL). NCM = SÓ números, exatamente 8 (dono, 11/12/2026) — sem tabela
+                oficial nem sugestão; vazio grava NULL. O filtro vale só para o que a pessoa DIGITA/COLA: um NCM que veio do servidor
+                (ex.: "6104.4300" antigo, travado pela Integração) aparece e é salvo como está. */}
             <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr] gap-3">
               <fieldset disabled={compartilhadoBloqueado || trava.has("nome")} className="contents">
                 <FieldText
@@ -188,15 +194,19 @@ export function InfoGeraisSecao({
                 <div className="grid gap-1">
                   <Label htmlFor="ncm-produto">NCM do Produto</Label>
                   {/* P8 (fix1) — SEM `maxLength`: cortava o texto COLADO antes de `filtrarNcm` rodar (ex.: "NCM: 6204.43.00"
-                      virava "6204." — o prefixo "NCM: " já consumia os 10 caracteres). `filtrarNcm` já limita a 10. */}
+                      virava "NCM: 620" — o prefixo "NCM: " já consumia os caracteres). `filtrarNcm` já limita a 8 números. */}
                   <Input
                     id="ncm-produto"
-                    inputMode="decimal"
-                    placeholder="0000.00.00"
+                    inputMode="numeric"
+                    placeholder={PLACEHOLDER_NCM}
                     value={draft.ncm ?? ""}
                     onChange={(e) => { const v = filtrarNcm(e.target.value); setDraftTracked((d) => ({ ...d, ncm: v === "" ? null : v })); }}
+                    aria-invalid={ncmInvalido || undefined}
+                    aria-describedby={ncmInvalido ? "ncm-produto-aviso" : undefined}
+                    className={ncmInvalido ? "border-destructive" : undefined}
                     data-colab-path="ncm"
                   />
+                  {ncmInvalido && <p id="ncm-produto-aviso" role="alert" className="text-xs text-destructive">{MSG_NCM_INVALIDO}</p>}
                 </div>
                 </fieldset>
               </fieldset>

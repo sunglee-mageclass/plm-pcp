@@ -347,20 +347,20 @@ describe("F3.6 (Parte B) — campos novos: rótulos, NCM, números e Preço ante
     expect(rotuloConflitoPlan("ncm")).toBe("NCM do Produto");
     expect(rotuloConflitoPlan("preco_anterior")).toBe("Preço anterior");
   });
-  it("filtrarNcm: vírgula vira ponto (teclado decimal do iOS pt-BR — R30); só dígitos e pontos, até 10 (ruling 3)", () => {
-    expect(filtrarNcm("6204.43.00")).toBe("6204.43.00");
-    expect(filtrarNcm("6204,43,00")).toBe("6204.43.00");
-    expect(filtrarNcm("62ab04.43,00x")).toBe("6204.43.00");
-    expect(filtrarNcm("62044300999")).toBe("6204430099");
+  // NCM só com 8 números (dono, 11/12/2026): o filtro mora em `@/lib/ncm` (testes completos em ncm.test.ts); o helpers só o REEXPORTA.
+  it("filtrarNcm (reexportado de @/lib/ncm): só números, no máximo 8 — ponto, vírgula, letra e espaço somem", () => {
+    expect(filtrarNcm("6204.43.00")).toBe("62044300");
+    expect(filtrarNcm("6204,43,00")).toBe("62044300");
+    expect(filtrarNcm("62ab04.43,00x")).toBe("62044300");
+    expect(filtrarNcm("62044300999")).toBe("62044300");
     expect(filtrarNcm(null)).toBe("");
   });
   // P8 (fix1, revisão Opus do Lote B1 — parqueado da T8): colar um texto com PREFIXO (ex.: "NCM: 6204.43.00") tem que
-  // extrair os dígitos/pontos corretos, não truncar pelos primeiros 10 CARACTERES do texto colado (o bug era o
-  // `maxLength={10}` do <Input> cortando ANTES de `filtrarNcm` rodar — aqui provamos que a função pura já filtra certo;
-  // remover o `maxLength` no componente é o que deixa esse resultado chegar até o Draft).
-  it("filtrarNcm: texto colado com prefixo — extrai os dígitos/pontos certos, não os 10 primeiros caracteres crus", () => {
-    expect(filtrarNcm("NCM: 6204.43.00")).toBe("6204.43.00");
-    expect(filtrarNcm("Código NCM 6204.43.00")).toBe("6204.43.00");
+  // extrair os números certos, não truncar pelos primeiros caracteres crus do texto colado (o bug era o `maxLength` do <Input>
+  // cortando ANTES de `filtrarNcm` rodar — aqui provamos que a função pura já filtra certo; sem `maxLength` o resultado chega ao Draft).
+  it("filtrarNcm: texto colado com prefixo — extrai os números certos, não os primeiros caracteres crus", () => {
+    expect(filtrarNcm("NCM: 6204.43.00")).toBe("62044300");
+    expect(filtrarNcm("Código NCM 6204.43.00")).toBe("62044300");
   });
   it("numeroOuNull: vazio/null/inválido = NULL; 0 VALE (CHECK >= 0); arredonda às casas da coluna", () => {
     expect(numeroOuNull("", 3)).toBeNull();
@@ -387,13 +387,25 @@ describe("F3.6 (Parte B) — campos novos: rótulos, NCM, números e Preço ante
     expect(precoAnteriorExibido(null, 199.9)).toBe(199.9);
     expect(precoAnteriorExibido(undefined, 0)).toBeNull();
   });
-  it("camposNovosParaPayload: título aparado (vazio = NULL = automático), NCM filtrado, números normalizados", () => {
+  it("camposNovosParaPayload: título aparado (vazio = NULL = automático), NCM do rascunho COMO ESTÁ, números normalizados", () => {
     expect(camposNovosParaPayload({
-      titulo_pagina: "  Meu título  ", ncm: "6204.43.00x", peso_kg: 0.3456, comprimento_cm: 60, largura_cm: null, altura_cm: 0,
-    })).toEqual({ titulo_pagina: "Meu título", keywords: null, ncm: "6204.43.00", peso_kg: 0.346, comprimento_cm: 60, largura_cm: null, altura_cm: 0 });
+      titulo_pagina: "  Meu título  ", ncm: "62044300", peso_kg: 0.3456, comprimento_cm: 60, largura_cm: null, altura_cm: 0,
+    })).toEqual({ titulo_pagina: "Meu título", keywords: null, ncm: "62044300", peso_kg: 0.346, comprimento_cm: 60, largura_cm: null, altura_cm: 0 });
     expect(camposNovosParaPayload({
       titulo_pagina: "   ", ncm: "", peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null,
     } as never)).toEqual({ titulo_pagina: null, keywords: null, ncm: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null });
+  });
+  // Review Focus 1 (NCM): produto Integrável/Integrado com o NCM travado e valor ANTIGO com ponto — o Salvar de OUTRO campo não pode
+  // reescrever o NCM (mandar "61044300" no lugar de "6104.4300" mudaria o valor e dispararia `integracao_travado: ncm`). O filtro é do
+  // `onChange` (o que a pessoa digita/cola), nunca do payload.
+  it("camposNovosParaPayload: NCM antigo (com ponto / curto) segue byte a byte como veio do servidor", () => {
+    const base = { titulo_pagina: null, keywords: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null };
+    expect(camposNovosParaPayload({ ...base, ncm: "6104.4300" }).ncm).toBe("6104.4300");
+    expect(camposNovosParaPayload({ ...base, ncm: "111111" }).ncm).toBe("111111");
+    expect(camposNovosParaPayload({ ...base, ncm: "   " }).ncm).toBeNull();
+  });
+  it("normalizarDraftSalvo: a base do merge também guarda o NCM como veio (sem 'alguém salvou agora' falso)", () => {
+    expect(normalizarDraftSalvo({ ...emptyDraft(), ncm: "6104.4300" }).ncm).toBe("6104.4300");
   });
   it("keywords (SEO): payload aparado; vazio/só-espaços/ausente → NULL (o servidor NÃO normaliza '')", () => {
     const base = { titulo_pagina: null, ncm: null, peso_kg: null, comprimento_cm: null, largura_cm: null, altura_cm: null };
@@ -424,19 +436,31 @@ describe("F3.6 (Parte B) — campos novos: rótulos, NCM, números e Preço ante
   });
   it("camposParaDuplicar: Título e Preço anterior voltam ao AUTOMÁTICO (fora do objeto); NCM/peso/medidas/descrição/'Tamanho em' vão", () => {
     const d = {
-      ...emptyDraft(), nome: "Vestido", titulo_pagina: "Título à mão", preco_anterior: 199.9, ncm: "6204.43.00",
+      ...emptyDraft(), nome: "Vestido", titulo_pagina: "Título à mão", preco_anterior: 199.9, ncm: "62044300",
       peso_kg: 0.35, comprimento_cm: 60, largura_cm: 40, altura_cm: 2.5, descricao_produto: "Desc", tamanho_tipo: "numero" as const,
     };
     const out = camposParaDuplicar(d);
     expect(out).not.toHaveProperty("titulo_pagina");
     expect(out).not.toHaveProperty("preco_anterior");
-    expect(out).toMatchObject({ ncm: "6204.43.00", peso_kg: 0.35, comprimento_cm: 60, largura_cm: 40, altura_cm: 2.5, descricao_produto: "Desc", tamanho_tipo: "numero" });
+    expect(out).toMatchObject({ ncm: "62044300", peso_kg: 0.35, comprimento_cm: 60, largura_cm: 40, altura_cm: 2.5, descricao_produto: "Desc", tamanho_tipo: "numero" });
+  });
+  // O INSERT do servidor confere o NCM SEMPRE (o UPDATE só quando muda): a cópia leva só o NCM NORMALIZADO que fecha 8 números; o de origem que não
+  // fecha 8 NÃO é copiado (o card novo nasce sem NCM e a tela avisa) — o Duplicar não é bloqueado (ruling I3 b).
+  it("camposParaDuplicar: NCM de origem com ponto (cadastro antigo) vai NORMALIZADO; vazio vai NULL", () => {
+    expect(camposParaDuplicar({ ...emptyDraft(), ncm: "6204.4300" }).ncm).toBe("62044300");
+    expect(camposParaDuplicar({ ...emptyDraft(), ncm: null }).ncm).toBeNull();
+  });
+  it("camposParaDuplicar: NCM de origem que não fecha 8 números NÃO é copiado (null) e NÃO bloqueia o Duplicar", () => {
+    const out = camposParaDuplicar({ ...emptyDraft(), nome: "Vestido", ncm: "111111" });
+    expect(out.ncm).toBeNull();
+    expect(out.nome).toBe("Vestido"); // o resto da cópia segue normal
+    expect(camposParaDuplicar({ ...emptyDraft(), ncm: "abc" }).ncm).toBeNull();
   });
   it("normalizarDraftSalvo: os 7 com as MESMAS regras do payload (base do merge sem eco do próprio Salvar)", () => {
     const n = normalizarDraftSalvo({
-      ...emptyDraft(), titulo_pagina: "  ", ncm: "62.04x", peso_kg: 0.3456, preco_anterior: 0,
+      ...emptyDraft(), titulo_pagina: "  ", ncm: "62044300", peso_kg: 0.3456, preco_anterior: 0,
     });
-    expect(n).toMatchObject({ titulo_pagina: null, ncm: "62.04", peso_kg: 0.346, preco_anterior: null });
+    expect(n).toMatchObject({ titulo_pagina: null, ncm: "62044300", peso_kg: 0.346, preco_anterior: null });
     expect(n).not.toHaveProperty("data_shooting"); // escalar saiu (shooting por cor)
   });
 });
@@ -559,7 +583,7 @@ describe("aplicarRegrasCamposPlanejamento", () => {
     nome: "M", linha_id: "l1", status_planejamento: "em_planejamento", origem: "interno",
     titulo_pagina: "T", peso_kg: 1, comprimento_cm: 2, largura_cm: 3, altura_cm: 4,
     tamanho_tipo: "letra", versao: 1, preco_venda: 100, preco_atacado: 80, preco_anterior: 90,
-    data_lancamento: "2026-10-01", ncm: "6204.43.00",
+    data_lancamento: "2026-10-01", ncm: "62044300",
   });
   it("com permissão: não mexe em nada (mesmas chaves e valores)", () => {
     const p = payloadCheio();

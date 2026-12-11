@@ -46,6 +46,19 @@ const mapear = (bloco: string[][], col: string, existentes = 1, extra = {}) =>
     ...extra,
   });
 
+// NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (ponto some; 9+ guardam os 8 primeiros); texto sem número não apaga o NCM.
+describe("NCM colado", () => {
+  it("'9606.21.00' → '96062100'; 9+ números guardam os 8 primeiros; 'abc' é ignorado (não apaga o NCM)", () => {
+    const col = (t: string) => mapear([[t]], "ncm");
+    expect(col("9606.21.00").patches[0].valor).toBe("96062100");
+    expect(col("NCM: 9606,21-00").patches[0].valor).toBe("96062100");
+    expect(col("123456789").patches[0].valor).toBe("12345678");
+    const r = col("abc");
+    expect(r.patches).toEqual([]);
+    expect(r.ignoradas[0]).toMatchObject({ colKey: "ncm", motivo: "numero-invalido" });
+  });
+});
+
 describe("parse do bloco (motor do tecido reaproveitado)", () => {
   it("TAB/linhas/aspas do Excel; valor simples não é bloco", () => {
     expect(parseBlocoTsv("a\tb\nc\td\n")).toEqual([
@@ -61,7 +74,7 @@ describe("parse do bloco (motor do tecido reaproveitado)", () => {
 describe("mapearColagem: resolve pelo NOME (lookups do descriptor)", () => {
   it("categoria, material, intervalo e fornecedor viram ids; texto sem correspondência NÃO grava e avisa", () => {
     const r = mapear(
-      [["Armarinho alfa", "", "ncm1", "botoes", "", "plastico", "", "1 a 2 cm"]],
+      [["Armarinho alfa", "", "9606.21.00", "botoes", "", "plastico", "", "1 a 2 cm"]],
       "fornecedor",
     );
     const por = Object.fromEntries(r.patches.map((p) => [p.colKey, p.valor]));
@@ -69,7 +82,7 @@ describe("mapearColagem: resolve pelo NOME (lookups do descriptor)", () => {
     expect(por.categoria).toBe("cat1");
     expect(por.material).toBe("mat1");
     expect(por.intervalo_largura).toBe("int1");
-    expect(por.ncm).toBe("ncm1");
+    expect(por.ncm).toBe("96062100"); // o colado passa pelo filtro do NCM: só números
     const ruim = mapear([["Fornecedor que não existe"]], "fornecedor");
     expect(ruim.patches).toHaveLength(0);
     expect(ruim.ignoradas[0]).toMatchObject({

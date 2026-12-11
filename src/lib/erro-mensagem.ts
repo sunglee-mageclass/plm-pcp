@@ -16,6 +16,7 @@ import { PAGES_CATALOG, MODULE_ROTULO } from "@/lib/permissions-catalog";
 import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulos-texto";
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -174,6 +175,7 @@ function mensagemIntegracao(code: string, msg: string): string | null {
 // "Tamanho em" nos cards (20261014100000): `tamanho_tipo invalido: use letra ou numero` (P0001, ASCII) vem de
 // _salvar_produto_acabado/importado_core, _salvar_plan_tecido_core e _plan_tecido_criar_card_core.
 const PREFIXO_TAMANHO_INVALIDO = "tamanho_tipo invalido:";
+const PREFIXO_NCM_INVALIDO = "ncm_invalido:";
 export const TEXTO_TAMANHO_INVALIDO = 'O "Tamanho em" precisa ser Letra ou Número.';
 
 // P-207 A (L8, 20261028200000): `_salvar_produto_importado_core` e `_salvar_oc_importado_core` recusam (P0001, ASCII)
@@ -796,6 +798,9 @@ export function mensagemErro(e: unknown, fallback?: string): string {
 
   // "Tamanho em" nos cards (20261014100000): recusa em ASCII (padrão das mensagens novas) → texto PT.
   if (code === "P0001" && msg.startsWith(PREFIXO_TAMANHO_INVALIDO)) return TEXTO_TAMANHO_INVALIDO;
+  // NCM só com 8 números (20261229100000, gatilho `trg_ncm_digitos` de modelos/artigos/aviamentos): `P0001 ncm_invalido: precisa ter 8 numeros`
+  // (ASCII) → o texto PT único da tela (`MSG_NCM_INVALIDO`, fonte `@/lib/ncm`).
+  if (code === "P0001" && msg.startsWith(PREFIXO_NCM_INVALIDO)) return MSG_NCM_INVALIDO;
   if (code === "P0001" && msg.startsWith(PREFIXO_ETAPA_SEM_COTACAO)) return TEXTO_ETAPA_SEM_COTACAO; // P-207 A (L8)
   const versao = mensagemVersao(code, msg);
   if (versao) return versao;

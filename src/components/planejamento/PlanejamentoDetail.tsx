@@ -100,6 +100,7 @@ import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento 
 import { rotuloConflitoPlan, invalidarAposAprovarMO, camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
+import { ncmParaDuplicar } from "@/lib/ncm";
 import { useVersaoAnterior } from "@/hooks/useVersaoAnterior";
 import { useRevendaPlanejamento } from "@/components/planejamento/planejamento-detail/useRevendaPlanejamento";
 import { useGradeComprado } from "@/components/planejamento/planejamento-detail/useGradeComprado";
@@ -1407,6 +1408,9 @@ function PlanejamentoDetailConteudo({
   const duplicate = useMutation({
     mutationFn: async () => {
       if (!modeloId) return;
+      // NCM de origem (o INSERT do servidor confere SEMPRE): a cópia leva só o NCM NORMALIZADO que fecha 8 números (mesmo vindo de cadastro
+      // antigo com ponto); se a origem não fecha 8 (ex.: "111111"), a cópia NASCE SEM NCM e o `onSuccess` avisa — o Duplicar não é bloqueado.
+      const camposCopia = camposParaDuplicar(draft);
       // Raiz da família de versões: o original (cópias apontam para ele via modelo_base_id).
       const root = draft.modelo_base_id ?? modeloId;
       // Próxima versão = maior versão existente na família + 1.
@@ -1421,7 +1425,7 @@ function PlanejamentoDetailConteudo({
       // (a nova versão gera a própria ao chegar ao Desenvolvimento — ref_auto, invariante #11) nem os demais
       // campos do Desenvolvimento (nascem vazios).
       const payload: any = {
-        ...camposParaDuplicar(draft),
+        ...camposCopia,
         status_planejamento: "em_planejamento",
         data_lancamento: null, // a cópia (nova versão) não nasce lançada (lancado default false)
         versao: maxV + 1,
@@ -1463,7 +1467,13 @@ function PlanejamentoDetailConteudo({
         }
       }
     },
-    onSuccess: () => { toast.success("Card duplicado"); qc.invalidateQueries({ queryKey: ["otb-orcamento"] }); qc.invalidateQueries({ queryKey: ["versoes-familia"] }); onSaved(); onClose(); },
+    onSuccess: () => {
+      toast.success("Card duplicado");
+      // NCM de origem que não fecha 8 números: o card novo nasceu sem NCM — a pessoa precisa saber para preencher (aviso âmbar, junto do sucesso).
+      const avisoNcm = ncmParaDuplicar(draft.ncm).aviso;
+      if (avisoNcm) toast.warning(avisoNcm);
+      qc.invalidateQueries({ queryKey: ["otb-orcamento"] }); qc.invalidateQueries({ queryKey: ["versoes-familia"] }); onSaved(); onClose();
+    },
     onError: (e: any) => {
       // Acréscimo do controlador (item b) — o INSERT já criou a cópia mesmo quando `gravarTecidosIniciais`
       // falha depois dele: não desfazer. Mesmo padrão do card NOVO no Salvar (usePlanejamentoSave.ts,
@@ -1479,6 +1489,9 @@ function PlanejamentoDetailConteudo({
             ? "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Abra a nova versão e salve de novo para gravá-los."
             : "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Peça a quem edita o Desenvolvimento para salvar a nova versão.",
         );
+        // a cópia JÁ foi criada (sem NCM, se o de origem não fechava 8 números): o aviso do NCM também vale aqui
+        const avisoNcm = ncmParaDuplicar(draft.ncm).aviso;
+        if (avisoNcm) toast.warning(avisoNcm);
         qc.invalidateQueries({ queryKey: ["otb-orcamento"] });
         qc.invalidateQueries({ queryKey: ["versoes-familia"] });
         onSaved();
@@ -2018,6 +2031,7 @@ function PlanejamentoDetailConteudo({
           <fieldset disabled={perm.sheetSomenteLeitura} className={cn("space-y-6 min-w-0 border-0 p-0 m-0", barraPonteiroFora)} data-testid="sheet-grupo-antes-peca-teste">
           {/* SETOR 1 — Informações Gerais do Produto */}
           <InfoGeraisSecao numero={numeros.info} selo={seloDe("info")} travaIntegracao={travaIntegracao}
+            ncmServidor={baseRef.current?.draft.ncm ?? null}
             draft={draft} setDraftTracked={setDraftTracked}
             grupoSel={grupoSel} setGrupoSel={setGrupoSel}
             grupos={grupos} categorias={categorias} estilistas={estilistas}

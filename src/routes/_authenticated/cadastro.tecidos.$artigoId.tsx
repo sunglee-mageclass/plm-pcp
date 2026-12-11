@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { varianteLabel } from "@/lib/variante";
 import { brl } from "@/lib/format";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
@@ -453,6 +455,9 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
   // Grava os campos do tecido (artigos + categorias). Lança P0409_LOCAL em conflito de rev.
   async function salvarTecido() {
     if (!form) return;
+    // NCM só com 8 números (dono, 11/12): o NCM que a pessoa MUDOU e não fecha 8 recusa o Salvar ANTES de gravar (o servidor também recusa). Só confere
+    // o que MUDOU em relação ao carregado: salvar OUTRO campo de um tecido com NCM antigo curto/com ponto continua funcionando.
+    if (ncmMudouInvalido(form.ncm, artigo?.ncm)) throw new RecusaEsperadaError(MSG_NCM_INVALIDO);
     const payload: any = {
       nome: form.nome,
       empresa_id: form.empresa_id || null,
@@ -460,7 +465,8 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
       largura_estimada: form.largura_estimada ?? null,
       categoria_tecido_id: catIds[0] || null,
       composicao: form.composicao || null,
-      ncm: form.ncm?.trim() || null,
+      // NCM como está no rascunho (o campo já filtra o que se digita/cola; o valor antigo NÃO é reescrito); vazio/só espaço = NULL.
+      ncm: form.ncm && form.ncm.trim() !== "" ? form.ncm : null,
       mes_id: form.mes_id || null,
       ano_id: form.ano_id || null,
       preco: form.preco ?? null,
@@ -735,10 +741,13 @@ function TecidoDetailCorpo({ artigoId, onClose, embedded = false, registerClose 
           <Field label="NCM">
             <Input
               value={form.ncm ?? ""}
-              onChange={(e) => setForm({ ...form, ncm: e.target.value })}
-              placeholder="Ex: 5208.11.00"
+              onChange={(e) => setForm({ ...form, ncm: filtrarNcm(e.target.value) })}
+              placeholder={PLACEHOLDER_NCM}
               inputMode="numeric"
+              aria-invalid={ncmMudouInvalido(form.ncm, artigo?.ncm) || undefined}
+              className={ncmMudouInvalido(form.ncm, artigo?.ncm) ? "border-destructive" : undefined}
             />
+            {ncmMudouInvalido(form.ncm, artigo?.ncm) && <p role="alert" className="text-xs text-destructive">{MSG_NCM_INVALIDO}</p>}
           </Field>
 
           <Field label="Mês (opcional)">

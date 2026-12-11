@@ -9,6 +9,7 @@
 // Este arquivo é PURO em React: só `supabase`, texto PT-BR e a ordem do UM Salvar (cabeçalhos primeiro, depois as cores).
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { payloadImportar, type AviamentoNovo } from "./linha-nova";
 
 /** Falha de validação/servidor com texto PT-BR pronto para a linha que não gravou. */
@@ -103,7 +104,14 @@ export function montarPayloadAviamento(
       ("representante_id" in mudancas ? mudancas.representante_id : base.representante_id) || null;
   }
   if ("preco" in mudancas) p.preco = mudancas.preco ?? null;
-  if ("ncm" in mudancas) p.ncm = mudancas.ncm?.trim() || null;
+  if ("ncm" in mudancas) {
+    // NCM só com 8 números: o rascunho já vem filtrado (digitar/colar); aqui é a rede de segurança. Só confere o que MUDOU em relação ao
+    // servidor (`base`): salvar OUTRO campo de um aviamento com NCM antigo curto/com ponto continua funcionando (o NCM nem entra em `mudancas`).
+    const bruto = mudancas.ncm?.trim() ?? "";
+    const ncm = filtrarNcm(bruto);
+    if (ncmMudouInvalido(ncm, base.ncm) || (bruto !== "" && ncm === "")) throw new ErroGrade(MSG_NCM_INVALIDO);
+    p.ncm = ncm || null;
+  }
   if ("categoria_aviamento_id" in mudancas)
     p.categoria_aviamento_id = mudancas.categoria_aviamento_id || null;
   if ("subcategoria_aviamento_id" in mudancas)

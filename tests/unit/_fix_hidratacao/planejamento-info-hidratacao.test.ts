@@ -42,6 +42,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FAKE } from "./fake-supabase";
 import { montar, esperar, aguardar, digitar, clicar } from "./dom-helpers";
 import { PlanejamentoDetail } from "@/components/planejamento/PlanejamentoDetail";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
 const linhaModelo = () => ({
@@ -88,11 +89,12 @@ describe("[fix hidratação] Sheet do Planejamento — seção 1: a edição sob
     expect(botaoSalvar()?.disabled).toBe(false); // destrava após o seed
     await digitar(campo("titulo_pagina")!, "Título QA (restaurar)");
     await digitar(campo("ncm")!, "6204.43.00");
+    expect(campo("ncm")!.value).toBe("62044300"); // NCM só com 8 números: o ponto não entra
     await clicar(botaoSalvar()!);
     await aguardar(() => toastMock.success.mock.calls.some((c) => c[0] === "Modelo salvo"), "toast Modelo salvo");
     const p = headerGravado() as any;
     expect(p.titulo_pagina).toBe("Título QA (restaurar)"); // NÃO grava null (automático)
-    expect(p.ncm).toBe("6204.43.00"); // NÃO grava o valor do servidor por cima
+    expect(p.ncm).toBe("62044300"); // NÃO grava o valor do servidor por cima
   });
 
   it("B (controle, sem regressão): DEPOIS do seed, eco do Realtime (outra pessoa mudou o NOME) NÃO apaga Título/NCM digitados — merge 3-vias", async () => {
@@ -107,13 +109,53 @@ describe("[fix hidratação] Sheet do Planejamento — seção 1: a edição sob
     await aguardar(() => getsModelo() > antes, "refetch do modelo", 2000);
     await aguardar(() => campo("nome")?.value === "BLUSA OUTRA PESSOA", "merge adotar o campo NÃO tocado", 2000);
     expect(campo("titulo_pagina")!.value).toBe("Título QA (restaurar)"); // tocado → preservado
-    expect(campo("ncm")!.value).toBe("6204.43.00");
+    expect(campo("ncm")!.value).toBe("62044300");
 
     await clicar(botaoSalvar()!);
     await aguardar(() => toastMock.success.mock.calls.some((c) => c[0] === "Modelo salvo"), "toast Modelo salvo");
     const p = headerGravado() as any;
     expect(p.titulo_pagina).toBe("Título QA (restaurar)");
-    expect(p.ncm).toBe("6204.43.00");
+    expect(p.ncm).toBe("62044300");
+  });
+
+  // NCM só com 8 números (dono, 11/12). Review Focus 1/3: o NCM ANTIGO que veio do servidor ("0000.00.00", com ponto) NUNCA é reescrito — nem ao
+  // exibir, nem ao Salvar OUTRO campo (mandar "00000000" mudaria o NCM e, num produto Integrável com NCM travado, dispararia `integracao_travado: ncm`).
+  it("NCM antigo com ponto: aparece como veio e salvar OUTRO campo manda o NCM byte a byte igual ao do servidor", async () => {
+    await abrirSheet();
+    await aguardar(() => campo("ncm")?.value === "0000.00.00", "seed");
+    await digitar(campo("titulo_pagina")!, "Só o título");
+    await clicar(botaoSalvar()!);
+    await aguardar(() => toastMock.success.mock.calls.some((c) => c[0] === "Modelo salvo"), "toast Modelo salvo");
+    expect((headerGravado() as any).ncm).toBe("0000.00.00");
+    expect(campo("ncm")!.value).toBe("0000.00.00");
+  });
+
+  it("NCM antigo CURTO ('111111') que a pessoa não tocou NÃO bloqueia salvar outro campo (sem aviso)", async () => {
+    FAKE.linhas.modelos = [{ ...linhaModelo(), ncm: "111111" }];
+    await abrirSheet();
+    await aguardar(() => campo("ncm")?.value === "111111", "seed");
+    expect(document.body.textContent).not.toContain(MSG_NCM_INVALIDO);
+    await digitar(campo("titulo_pagina")!, "Outro campo");
+    await clicar(botaoSalvar()!);
+    await aguardar(() => toastMock.success.mock.calls.some((c) => c[0] === "Modelo salvo"), "toast Modelo salvo");
+    expect((headerGravado() as any).ncm).toBe("111111");
+  });
+
+  it("NCM MUDADO que não fecha 8 números: aviso na tela e o Salvar recusa ANTES de gravar (nada vai ao servidor)", async () => {
+    await abrirSheet();
+    await aguardar(() => campo("ncm")?.value === "0000.00.00", "seed");
+    await digitar(campo("ncm")!, "6204");
+    expect(campo("ncm")!.getAttribute("aria-invalid")).toBe("true");
+    expect(document.body.textContent).toContain(MSG_NCM_INVALIDO);
+    await clicar(botaoSalvar()!);
+    await aguardar(() => toastMock.error.mock.calls.some((c) => c[0] === MSG_NCM_INVALIDO), "toast do NCM");
+    expect(chamadasNucleo()).toHaveLength(0);
+    // completou os 8 números: o aviso some e o Salvar passa
+    await digitar(campo("ncm")!, "62044300");
+    expect(document.body.textContent).not.toContain(MSG_NCM_INVALIDO);
+    await clicar(botaoSalvar()!);
+    await aguardar(() => toastMock.success.mock.calls.some((c) => c[0] === "Modelo salvo"), "toast Modelo salvo");
+    expect((headerGravado() as any).ncm).toBe("62044300");
   });
 
   // Achado M1 da revisão: "Carregando o card…" ficava preso pra sempre se `["modelo", modeloId]`

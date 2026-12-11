@@ -32,6 +32,7 @@ import {
   type OpcaoSelect,
 } from "@/lib/aviamento-grade/celulas";
 import { MOTIVO_GENERICO, MOTIVO_SOMENTE_LEITURA } from "@/lib/grade-bloqueio";
+import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { AVIAMENTO_BUCKET } from "./useFotoVariante";
 
 /** Realce âmbar da célula com alteração ainda não salva (o mesmo "selo âmbar" do resto do sistema). */
@@ -108,11 +109,17 @@ export function CelulaAviamento({
   placeholder,
   fornecedor,
   foto,
-  erro,
+  erro: erroDaLinha,
   aviso,
   gradeProps,
 }: CelulaAviamentoProps) {
   const controle = controleDaCelula(coluna);
+  // NCM só com 8 números: o NCM EDITADO (`sujo`) que não fecha 8 fica em vermelho com o aviso — o valor antigo, intocado, não acusa.
+  const erro =
+    erroDaLinha ??
+    (coluna.key === "ncm" && sujo && !desabilitado && !ncmValido(typeof valor === "string" ? valor : null)
+      ? MSG_NCM_INVALIDO
+      : undefined);
   // erro (vermelho) vence o aviso de colagem (laranja), que vence o selo âmbar; `title` explica o motivo
   const realce = erro ? REALCE_ERRO : aviso ? REALCE_AVISO : sujo ? REALCE_SUJO : undefined;
   // célula bloqueada diz o PORQUÊ (tooltip); erro/aviso, que são mais urgentes, vencem o motivo
@@ -231,12 +238,17 @@ export function CelulaAviamento({
       aria-label={ariaLabel}
       data-controle="input"
       disabled={desabilitado}
-      placeholder={placeholder}
+      placeholder={coluna.key === "ncm" ? (placeholder ?? PLACEHOLDER_NCM) : placeholder}
+      // NCM: só números, 8 no máximo (filtra o que a pessoa digita/cola; o valor antigo carregado do servidor aparece como veio).
+      inputMode={coluna.key === "ncm" ? "numeric" : undefined}
       {...gradeProps}
       {...invalido}
       className={cn("h-8 min-w-[10rem]", realce)}
       value={(valor as string | null | undefined) ?? ""}
-      onChange={(e) => onChange?.(e.target.value === "" ? null : e.target.value)}
+      onChange={(e) => {
+        const v = coluna.key === "ncm" ? filtrarNcm(e.target.value) : e.target.value;
+        onChange?.(v === "" ? null : v);
+      }}
     />
   );
 }

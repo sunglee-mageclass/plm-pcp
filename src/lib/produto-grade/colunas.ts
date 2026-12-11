@@ -87,7 +87,7 @@ export const COLUNAS_PRODUTO: readonly ColunaProduto[] = [
   col("descricao_produto", "Descrição", "texto", "planejamento", { travavelIntegracao: true }),
   col("ncm", "NCM", "texto", "planejamento", {
     travavelIntegracao: true,
-    disparaRegra: "NCM: só dígitos e pontos, até 10 caracteres (filtrarNcm)",
+    disparaRegra: "NCM: só números, exatamente 8 (filtrarNcm de @/lib/ncm; o Salvar da linha recusa o que mudou e não fecha 8)",
   }),
   col("titulo_pagina", "Título para a página", "texto", "planejamento", {
     travavelIntegracao: true,

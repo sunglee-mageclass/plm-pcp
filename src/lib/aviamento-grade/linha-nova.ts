@@ -14,6 +14,7 @@
 //   _aviamento_alvo_id = null (cria) | id (acrescenta cor). A RPC EXIGE `codigo_nome` mesmo com alvo.
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { parseNumeroBR } from "@/lib/import/parse";
+import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import {
   novoTmp,
   problemasDaVariante,
@@ -122,6 +123,8 @@ export function validarAviamentoNovo(g: AviamentoNovo): { ok: boolean; problemas
   if (!g.aviamentoAlvoId && textoVazio(g.cab.codigo_nome)) {
     problemas.push({ campo: "codigo_nome", msg: "nome obrigatório" });
   }
+  // NCM só com 8 números: o INSERT do servidor confere sempre — aviamento novo com NCM que não fecha 8 fica PENDENTE (em vermelho), sem travar os outros.
+  if (!g.aviamentoAlvoId && !ncmValido(g.cab.ncm)) problemas.push({ campo: "ncm", msg: MSG_NCM_INVALIDO });
   const nums: [string, NumeroEntrada][] = g.aviamentoAlvoId
     ? []
     : [
@@ -256,7 +259,7 @@ export function payloadImportar(g: AviamentoNovo): PayloadImportar {
       material_aviamento_id: c.material_aviamento_id || null,
       composicao: textoVazio(c.composicao) ? null : c.composicao!.trim(),
       preco: numero(c.preco),
-      ncm: textoVazio(c.ncm) ? null : c.ncm!.trim(),
+      ncm: textoVazio(c.ncm) ? null : filtrarNcm(c.ncm),
       intervalo_largura_id: c.intervalo_largura_id || null,
       largura_exata: numero(c.largura_exata),
       observacoes: textoVazio(c.observacoes) ? null : c.observacoes!.trim(),

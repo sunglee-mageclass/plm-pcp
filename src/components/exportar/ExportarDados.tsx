@@ -47,7 +47,9 @@ import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
 import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_COR, ETIQUETA_SO_SKU, etiquetaDaColuna, type EtiquetaColuna } from "./etiqueta-coluna";
 import { misturaResumoEServico } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
-import { aplicarEdicaoSuja } from "@/lib/exportar/sujas";
+import { aplicarEdicaoSuja, produtosComNcmInvalido } from "@/lib/exportar/sujas";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
@@ -188,6 +190,8 @@ function ExportarCorpo({
   // `rev` de cada produto na 1ª vez que foi tocado (a base da edição): a prévia relida/paginada NÃO troca a base de quem já está sujo
   // (senão o Salvar sobrescreveria o que outra pessoa gravou no meio). `revsVistosRef` = o que a prévia atual traz (`_rev` do nível 1).
   const revsVistosRef = useRef<Map<string, { rev: number | string | null | undefined }>>(new Map());
+  // NCM como veio do servidor, por produto, ACUMULADO entre páginas (como `coresVistasRef`): o aviso "8 números" só vale para o NCM que a pessoa MUDOU.
+  const ncmOriginaisRef = useRef<Map<string, unknown>>(new Map());
   const revBaseRef = useRef<Map<string, { rev: number | string | null | undefined }>>(new Map());
   // Linhas de COR (nível 2) por produto, ACUMULADAS entre páginas/prévias: o Salvar da grade manda a grade COMPLETA do produto tocado
   // (a RPC é estado completo), então precisa das linhas mesmo se a pessoa mudou de página depois de editar.
@@ -356,6 +360,9 @@ function ExportarCorpo({
       }
     }
     revsVistosRef.current = m;
+    for (const linhas of Object.values(previa.niveis)) {
+      for (const l of linhas ?? []) if (l._modelo_id != null && "ncm" in l) ncmOriginaisRef.current.set(String(l._modelo_id), l.ncm);
+    }
     // Linhas de cor da prévia nova substituem as do mesmo produto (valor mais fresco); produtos de outras páginas ficam.
     const porProduto = new Map<string, Record<string, unknown>[]>();
     for (const l of previa.niveis["2"] ?? []) {
@@ -367,8 +374,11 @@ function ExportarCorpo({
   }, [previa]);
 
   // ---- Salvar (só Visão Geral) ----
+  // NCM só com 8 números: produto com NCM editado que não fecha 8 = célula em vermelho + Salvar travado com o aviso (nada vai ao servidor).
+  const ncmInvalidos = useMemo(() => produtosComNcmInvalido(sujas, ncmOriginaisRef.current), [sujas]);
   const salvar = useMutation({
     mutationFn: async () => {
+      if (produtosComNcmInvalido(sujas, ncmOriginaisRef.current).length > 0) throw new RecusaEsperadaError(MSG_NCM_INVALIDO);
       const enviados = new Map(sujas); // retrato do que foi mandado (a pessoa pode seguir editando durante o envio)
       // Três canais SEPARADOS: o escalar nunca recebe chave de grade nem `shooting__*` (a RPC de produtos as rejeitaria) e cada outro só recebe as suas.
       // Shooting POR COR (status Sim/Não E data, chave `shooting__<cq>__<ordem>` com valor `{foto?,data?}`) vai TODO pelo canal de shooting
@@ -471,7 +481,12 @@ function ExportarCorpo({
               <span className="text-xs text-muted-foreground">
                 {sujas.size} {sujas.size === 1 ? "produto alterado" : "produtos alterados"}
               </span>
-              <Button type="button" onClick={() => salvar.mutate()} disabled={!pronto || salvar.isPending}>
+              {ncmInvalidos.length > 0 && (
+                <span role="alert" className="text-xs text-destructive" data-testid="aviso-ncm-invalido">
+                  {MSG_NCM_INVALIDO}
+                </span>
+              )}
+              <Button type="button" onClick={() => salvar.mutate()} disabled={!pronto || salvar.isPending || ncmInvalidos.length > 0}>
                 <Save className="mr-2 h-4 w-4" />
                 {salvar.isPending ? "Salvando…" : "Salvar"}
               </Button>

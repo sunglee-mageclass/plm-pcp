@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type CustoSimInput } from "@/lib/preco";
 import { numOr0, type Draft } from "@/components/planejamento/modelo-shared";
 import { normalizarColaboradores } from "@/lib/equipe/colaboradores";
+import { ncmParaDuplicar } from "@/lib/ncm";
 
 // Colab round 4 (padrão do piloto/Desenvolvimento) — rótulos PT dos paths do Draft p/ o
 // banner de resolução genérica de conflito. O merge compara TODAS as chaves do Draft; path
@@ -174,11 +175,10 @@ export function textoOuNull(s: string | null | undefined): string | null {
 }
 
 // ── F3.6 (Parte B — spec 2026-09-25 §5.2) — campos novos do Planejamento no payload / Duplicar / eco do Salvar ─────────
-/** NCM do Produto (ruling 3): só dígitos e pontos, até 10 caracteres — sem tabela oficial nem sugestão (validação no cliente).
- *  R30: a vírgula vira ponto ANTES do filtro (o `inputMode="decimal"` do iOS pt-BR mostra "," no lugar de "."). */
-export function filtrarNcm(s: string | null | undefined): string {
-  return (s ?? "").replace(/,/g, ".").replace(/[^0-9.]/g, "").slice(0, 10);
-}
+/** NCM do Produto: SÓ números, no máximo 8 (dono, 11/12/2026) — o filtro mora em `@/lib/ncm` (fonte única; era dígitos+ponto, 10 caracteres).
+ *  Reexportado aqui porque os testes e vários chamadores antigos importam do helpers. Vale SÓ para o que a pessoa DIGITA/COLA (no `onChange`):
+ *  `camposNovosParaPayload` NÃO o reaplica (um NCM antigo com ponto, travado pela Integração, tem de seguir byte a byte como veio). */
+export { filtrarNcm } from "@/lib/ncm";
 /** Número do Draft → coluna: vazio/null/inválido ⇒ NULL; senão arredondado às `casas` da coluna. 0 VALE (CHECK >= 0). */
 export function numeroOuNull(v: unknown, casas: number): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -244,7 +244,9 @@ export function camposNovosParaPayload(
     titulo_pagina: textoOuNull((d.titulo_pagina ?? "").trim()),
     // Keywords: vazio/só-espaço → NULL (o servidor NÃO normaliza ''; NULL = herda o padrão da loja).
     keywords: textoOuNull((d.keywords ?? "").trim()),
-    ncm: textoOuNull(filtrarNcm(d.ncm)),
+    // NCM: o valor do rascunho como está — o `onChange` do input já o filtra a 8 números; o que veio do servidor (ex.: "6104.4300" antigo)
+    // NÃO é reescrito (mandar "61044300" no lugar mudaria o NCM e dispararia a trava `integracao_travado: ncm` do produto Integrável).
+    ncm: textoOuNull(d.ncm),
     peso_kg: numeroOuNull(d.peso_kg, 3),
     comprimento_cm: numeroOuNull(d.comprimento_cm, 2),
     largura_cm: numeroOuNull(d.largura_cm, 2),
@@ -304,6 +306,9 @@ export function camposParaDuplicar(draft: Draft): Record<string, unknown> {
   out.descricao_produto = textoOuNull(draft.descricao_produto);
   const { titulo_pagina: _tn, ...novos } = camposNovosParaPayload(draft);
   Object.assign(out, novos);
+  // O INSERT do servidor confere o NCM SEMPRE (o UPDATE só quando muda): a cópia leva só o NCM NORMALIZADO que fecha 8 números ("6104.4300" →
+  // "61044300"); o de origem que não fecha 8 (ex.: "111111" antigo) NÃO é copiado — o card novo nasce sem NCM e a tela avisa (ruling I3 b).
+  out.ncm = ncmParaDuplicar(draft.ncm).ncm;
   return out;
 }
 

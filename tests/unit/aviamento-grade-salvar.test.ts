@@ -2,6 +2,7 @@
 // Regra de gravação da grade de Aviamentos (PURA/`supabase` mockado): payload do UPDATE direto (sem rev, 3 FKs no próprio UPDATE),
 // textos PT do 23505, conjunto COMPLETO de variantes do lote (leitura fresca + só os campos tocados por cima) e a ordem do UM Salvar.
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 
 const rpc = vi.fn();
 const lido: any = { variantes: [] as any[], erro: null as any };
@@ -43,7 +44,7 @@ const av: AviamentoParaDraft = {
   empresa_id: "e1",
   representante_id: "r1",
   preco: 2,
-  ncm: "9606",
+  ncm: "96060000",
   categoria_aviamento_id: "c1",
   subcategoria_aviamento_id: "s1",
   material_aviamento_id: "m1",
@@ -82,12 +83,12 @@ describe("montarPayloadAviamento (UPDATE direto, sem rev)", () => {
   it("só os campos TOCADOS, normalizados (trim, vazio = null)", () => {
     expect(
       montarPayloadAviamento(
-        { codigo_nome: "  Novo ", ncm: " 123 ", composicao: "  ", observacoes: "  obs  " },
+        { codigo_nome: "  Novo ", ncm: " 12345678 ", composicao: "  ", observacoes: "  obs  " },
         base,
       ),
     ).toEqual({
       codigo_nome: "Novo",
-      ncm: "123",
+      ncm: "12345678",
       composicao: null,
       observacoes: "obs",
     });
@@ -139,8 +140,18 @@ describe("montarPayloadAviamento (UPDATE direto, sem rev)", () => {
     );
   });
   it("nunca manda rev nem o que não foi tocado", () => {
-    expect(montarPayloadAviamento({ ncm: "1" }, base)).not.toHaveProperty("rev");
-    expect(Object.keys(montarPayloadAviamento({ ncm: "1" }, base))).toEqual(["ncm"]);
+    expect(montarPayloadAviamento({ ncm: "11111111" }, base)).not.toHaveProperty("rev");
+    expect(Object.keys(montarPayloadAviamento({ ncm: "11111111" }, base))).toEqual(["ncm"]);
+  });
+  // NCM só com 8 números: o NCM EDITADO que não fecha 8 trava o Salvar da linha; só confere o que MUDOU em relação ao servidor.
+  it("NCM editado que não fecha 8 números: recusa com o aviso (ErroGrade); NCM antigo curto, intocado, não atrapalha outro campo", () => {
+    expect(() => montarPayloadAviamento({ ncm: "9606" }, base)).toThrow(MSG_NCM_INVALIDO);
+    expect(() => montarPayloadAviamento({ ncm: "9606" }, base)).toThrow(ErroGrade);
+    const curto = aviamentoParaDraft({ ...av, ncm: "111111" });
+    expect(montarPayloadAviamento({ codigo_nome: "Outro" }, curto)).toEqual({ codigo_nome: "Outro" }); // o NCM antigo nem entra
+    expect(montarPayloadAviamento({ ncm: "96062100" }, curto)).toEqual({ ncm: "96062100" });
+    expect(montarPayloadAviamento({ ncm: null }, curto)).toEqual({ ncm: null });
+    expect(montarPayloadAviamento({ ncm: "9606.21.00" }, base)).toEqual({ ncm: "96062100" });
   });
 });
 

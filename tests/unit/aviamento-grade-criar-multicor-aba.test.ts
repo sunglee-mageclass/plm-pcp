@@ -145,7 +145,7 @@ describe("Criar na grade", () => {
   it("erro do servidor na criação fica na linha, em PT, e o rascunho NÃO se perde; os editados salvam antes dos novos", async () => {
     estado.erroImportar = { message: "Informe o nome do aviamento.", code: "P0001" } as any;
     const t = await montar(PROPS());
-    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "9606");
+    await digitar(porLabel(linhas(t.container)[0], "NCM de Botão")[0], "96060000");
     await clicar(botaoTexto("Novo aviamento"));
     await digitar(porLabel(t.container, "Nome do aviamento novo")[0], "Botão Novo");
     await escolher(t.container, "Cor base da cor 1 do aviamento novo", "cor1");

@@ -157,6 +157,15 @@ describe("mapearColagem — texto -> valor", () => {
     expect(r.ignoradas[0]).toMatchObject({ colKey: "preco", motivo: "numero-invalido" });
     expect(colar("preco", "-3").patches).toEqual([]);
   });
+  // NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (ponto some; 9+ guardam os 8 primeiros); texto sem número não apaga o NCM.
+  it("NCM colado: '6104.43.00' → '61044300'; 9+ números guardam os 8 primeiros; 'abc' é ignorado (não apaga o NCM)", () => {
+    expect(colar("ncm", "6104.43.00").patches[0].valor).toBe("61044300");
+    expect(colar("ncm", "NCM: 6109,10-00").patches[0].valor).toBe("61091000");
+    expect(colar("ncm", "123456789").patches[0].valor).toBe("12345678");
+    const r = colar("ncm", "abc");
+    expect(r.patches).toEqual([]);
+    expect(r.ignoradas[0]).toMatchObject({ colKey: "ncm", motivo: "numero-invalido" });
+  });
   it("célula vazia limpa o que é opcional e NÃO apaga o obrigatório", () => {
     expect(colar("preco", "").patches[0].valor).toBeNull();
     expect(colar("ncm", "").patches[0].valor).toBeNull();

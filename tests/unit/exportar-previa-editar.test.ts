@@ -3,7 +3,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { aplicarEdicaoSuja } from "@/lib/exportar/sujas";
+import { aplicarEdicaoSuja, produtosComNcmInvalido } from "@/lib/exportar/sujas";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { PreviaTabela, estadoCelula, keywordsVoltouAoOriginal, motivoTravado } from "@/components/exportar/PreviaTabela";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -88,6 +89,23 @@ describe("motivoTravado / estadoCelula (puras)", () => {
   });
 });
 
+describe("produtosComNcmInvalido — trava o Salvar da Visão Geral", () => {
+  it("lista só quem EDITOU o NCM e ele não fecha 8 números (mudou em relação ao original)", () => {
+    const sujas = new Map<string, Record<string, unknown>>([
+      ["a", { ncm: "6109" }], // curto → acusa
+      ["b", { ncm: "61091000" }], // 8 números → ok
+      ["c", { ncm: "" }], // limpou → ok
+      ["d", { nome: "Outro" }], // não tocou no NCM → ok
+      ["e", { ncm: "111111" }], // igual ao antigo curto: nada mudou → ok
+    ]);
+    const originais = new Map<string, unknown>([["e", "111111"], ["a", "6204.43.00"]]);
+    expect(produtosComNcmInvalido(sujas, originais)).toEqual(["a"]);
+  });
+  it("sem o original conhecido, o editado é comparado com vazio", () => {
+    expect(produtosComNcmInvalido(new Map([["a", { ncm: "123" }]]))).toEqual(["a"]);
+  });
+});
+
 describe("PreviaTabela — edição inline", () => {
   it("(a) célula editável (ncm) mostra input e digitar chama onEditarCelula(modeloId, key, valor)", () => {
     const onEditarCelula = vi.fn();
@@ -98,6 +116,27 @@ describe("PreviaTabela — edição inline", () => {
     digitar(input, "123");
     expect(onEditarCelula).toHaveBeenCalledTimes(1);
     expect(onEditarCelula).toHaveBeenCalledWith("m1", "ncm", "123");
+  });
+
+  // NCM só com 8 números (dono, 11/12): o campo só aceita números (8 no máximo); o valor ANTIGO da linha aparece como veio.
+  it("NCM: digitar/colar com ponto e letra grava SÓ os números (8 no máximo); teclado numérico; valor antigo com ponto aparece como veio", () => {
+    const onEditarCelula = vi.fn();
+    const el = montar({ editavel: true, onEditarCelula }, [{ ...base, ncm: "6204.43.00" }], ["ncm"]);
+    const input = el.querySelector("td input") as HTMLInputElement;
+    expect(input.value).toBe("6204.43.00"); // NÃO é reescrito ao exibir
+    expect(input.getAttribute("inputmode")).toBe("numeric");
+    digitar(input, "NCM: 6109,10-00 99");
+    expect(onEditarCelula).toHaveBeenLastCalledWith("m1", "ncm", "61091000");
+  });
+  it("NCM editado que não fecha 8 números fica em vermelho com o aviso; o antigo, intocado, não acusa", () => {
+    const antigo = montar({ editavel: true }, [{ ...base, ncm: "6204" }], ["ncm"]);
+    expect((antigo.querySelector("td input") as HTMLInputElement).getAttribute("aria-invalid")).toBeNull();
+    act(() => root?.unmount()); host?.remove();
+    const sujas = new Map([["m1", { ncm: "6109" }]]);
+    const el = montar({ editavel: true, sujas }, [{ ...base, ncm: "6204.43.00" }], ["ncm"]);
+    const input = el.querySelector("td input") as HTMLInputElement;
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("title")).toBe(MSG_NCM_INVALIDO);
   });
 
   it("mostra o valor sujo (editado) no lugar do valor da linha", () => {

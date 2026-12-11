@@ -8,6 +8,7 @@
 // campo travado não vai; vazio de Título/Preço anterior = NULL; categoria cascateia; OTB; ordenação; teclado; guarda (onDirtyChange).
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act } from "react";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import {
   botaoSalvar,
   celula,
@@ -289,11 +290,29 @@ describe("staging: NADA grava antes do Salvar", () => {
     await t.desmontar();
   });
 
-  it("NCM: digita só dígitos e pontos (filtro da coluna)", async () => {
+  it("NCM: digita só números, no máximo 8 (filtro da coluna); o valor ANTIGO da linha aparece como veio", async () => {
     estado.todasPermissoes = true;
     const t = await montar();
-    await digitar(celula(t.container, "NCM de Modelo M1"), "6104abc.43,00");
-    expect(celula(t.container, "NCM de Modelo M1").value).toBe("6104.43.00");
+    await digitar(celula(t.container, "NCM de Modelo M1"), "6104abc.43,00 99");
+    expect(celula(t.container, "NCM de Modelo M1").value).toBe("61044300");
+    expect(celula(t.container, "NCM de Modelo M1").getAttribute("inputmode")).toBe("numeric");
+    await t.desmontar();
+  });
+  it("NCM: editado que não fecha 8 números fica em vermelho e o Salvar DESSA linha recusa com o aviso (nada vai ao servidor)", async () => {
+    estado.todasPermissoes = true;
+    estado.modelos = [mod("M1", { rev: 5 }), mod("M2", { rev: 9 })];
+    const t = await montar();
+    await digitar(celula(t.container, NOME("M1")), "Vestido Longo");
+    await digitar(celula(t.container, "NCM de Modelo M2"), "6104");
+    expect(celula(t.container, "NCM de Modelo M2").getAttribute("aria-invalid")).toBe("true");
+    expect(celula(t.container, "NCM de Modelo M2").className).toContain("border-destructive");
+    expect(celula(t.container, "NCM de Modelo M2").getAttribute("title")).toBe(MSG_NCM_INVALIDO);
+    await salvar();
+    // a linha do NCM curto NÃO foi ao servidor; a outra linha salvou normalmente
+    expect(updates).toEqual([{ id: "M1", rev: 5, payload: { nome: "Vestido Longo" } }]);
+    // o aviso fica na linha (ícone de erro: o `title` tem o texto); a outra linha não tem erro
+    expect(linhaDe(t.container, "M2").querySelector("[data-erro-linha]")!.getAttribute("title")).toBe(MSG_NCM_INVALIDO);
+    expect(linhaDe(t.container, "M1").querySelector("[data-erro-linha]")).toBeNull();
     await t.desmontar();
   });
 });
@@ -305,11 +324,11 @@ describe("UM Salvar: 1 UPDATE por modelo tocado, só o editado, CAS por rev", ()
     const onDirtyChange = vi.fn();
     const t = await montar({ onDirtyChange });
     await digitar(celula(t.container, NOME("M1")), "Vestido Longo");
-    await digitar(celula(t.container, "NCM de Modelo M2"), "6104.43");
+    await digitar(celula(t.container, "NCM de Modelo M2"), "6104.43.00");
     await salvar();
     expect(updates).toEqual([
       { id: "M1", rev: 5, payload: { nome: "Vestido Longo" } },
-      { id: "M2", rev: 9, payload: { ncm: "6104.43" } },
+      { id: "M2", rev: 9, payload: { ncm: "61044300" } },
     ]);
     expect(toast.success).toHaveBeenCalledWith("2 produtos salvos.", undefined);
     expect(selos(t.container)).toBe(0);

@@ -25,6 +25,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
+import { filtrarNcm, ncmMudouInvalido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { DateField } from "@/components/shared/DateField";
 import { valueToMasked } from "@/lib/money-mask";
@@ -341,6 +342,9 @@ export function PreviaTabela({
                     if (k === "shooting_data" && sujaShooting.data !== undefined) valor = sujaShooting.data ?? "";
                   }
                   const sujaKeywords = k === "keywords" && modeloId !== null ? sujas?.get(modeloId)?.keywords : undefined;
+                  // NCM: só o que a pessoa EDITOU e mudou de verdade acusa "8 números" (o valor antigo da linha, intocado, não).
+                  const sujaNcm = k === "ncm" && modeloId !== null ? sujas?.get(modeloId)?.ncm : undefined;
+                  const ncmInvalido = typeof sujaNcm === "string" && ncmMudouInvalido(sujaNcm, l.ncm == null ? null : String(l.ncm));
                   const rotulo = rotuloDaColuna(rotulos, k);
                   return (
                     <td
@@ -409,6 +413,19 @@ export function PreviaTabela({
                             aria-label={`${rotulo} (editar)`}
                             className="h-7 px-1.5 text-sm"
                             onChange={(e) => onEditarCelula?.(modeloId, k, keywordsVoltouAoOriginal(e.target.value, l._keywords_proprio, l.keywords) ? undefined : e.target.value)}
+                          />
+                        ) : k === "ncm" ? (
+                          // NCM: SÓ números, no máximo 8 (digitar/colar); o valor ANTIGO da linha aparece como veio, sem reescrever.
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            value={texto(valor)}
+                            placeholder={PLACEHOLDER_NCM}
+                            aria-label={`${rotulo} (editar)`}
+                            aria-invalid={ncmInvalido || undefined}
+                            title={ncmInvalido ? MSG_NCM_INVALIDO : undefined}
+                            className={cn("h-7 px-1.5 text-sm", ncmInvalido && "border-destructive")}
+                            onChange={(e) => onEditarCelula?.(modeloId, k, filtrarNcm(e.target.value))}
                           />
                         ) : estado.entrada === "money" ? (
                           <MoneyInput

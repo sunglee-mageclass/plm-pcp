@@ -10,6 +10,7 @@
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { melhorSugestao } from "@/lib/import/fuzzy";
 import { parseNumeroBR } from "@/lib/import/parse";
+import { filtrarNcm } from "@/lib/ncm";
 import type { ColunaGrade } from "./colunas";
 import { controleDaCelula } from "./celulas";
 import {
@@ -266,7 +267,15 @@ function resolverCelula(
     return { ok: true, valor: null };
   }
 
-  if (ctl === "input") return { ok: true, valor: texto };
+  if (ctl === "input") {
+    // NCM só com 8 números: o colado passa pelo MESMO filtro da digitação (9+ números guardam os 8 primeiros); texto SEM número nenhum
+    // ("abc") NÃO é aplicado — nunca apaga o NCM existente em silêncio.
+    if (col.key === "ncm") {
+      const ncm = filtrarNcm(texto);
+      return ncm === "" ? falha("numero-invalido", `"${texto}" não é um NCM — só números (8)`) : { ok: true, valor: ncm };
+    }
+    return { ok: true, valor: texto };
+  }
 
   if (ctl === "money") {
     if (col.key === "rendimento" && ctx.unidade !== "kg") {

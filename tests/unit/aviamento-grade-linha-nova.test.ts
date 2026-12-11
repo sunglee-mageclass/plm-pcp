@@ -1,6 +1,7 @@
 // Linha NOVA da grade de Aviamentos (PURA): validação, payload EXATO de `importar_aviamento_linha` (sem `codigo`), multi-cor
 // (só adiciona, preço herdado, sem duplicar), cor nova em aviamento existente e a recusa de nome+fornecedor já existentes.
 import { describe, it, expect } from "vitest";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import {
   adicionarCoresAoGrupo,
   aviamentoJaExiste,
@@ -40,6 +41,15 @@ describe("validarAviamentoNovo", () => {
   it("nome + 1 cor com cor base = válido; categoria/fornecedor/preço são opcionais", () => {
     expect(validarAviamentoNovo(completo()).ok).toBe(true);
     expect(validarAviamentoNovo(completo({ categoria_aviamento_id: null })).ok).toBe(true);
+  });
+
+  // NCM só com 8 números: o INSERT do servidor confere sempre — aviamento novo com NCM que não fecha 8 fica PENDENTE (em vermelho no NCM).
+  it("NCM do aviamento novo que não fecha 8 números = pendente com o aviso; vazio e 8 números passam", () => {
+    const r = validarAviamentoNovo(completo({ ncm: "9606" }));
+    expect(r.ok).toBe(false);
+    expect(r.problemas).toEqual([{ campo: "ncm", msg: MSG_NCM_INVALIDO }]);
+    expect(validarAviamentoNovo(completo({ ncm: "96062200" })).ok).toBe(true);
+    expect(validarAviamentoNovo(completo({ ncm: null })).ok).toBe(true);
   });
 
   it("nome em branco (só espaço) é pendente: a RPC exige `codigo_nome`", () => {
@@ -85,7 +95,7 @@ describe("payloadImportar (importar_aviamento_linha)", () => {
       material_aviamento_id: "mat1",
       composicao: "  100% latão  ",
       preco: "1.234,50",
-      ncm: " 9606.22.00 ",
+      ncm: "96062200",
       intervalo_largura_id: "int1",
       largura_exata: 12,
       observacoes: "",
@@ -102,7 +112,7 @@ describe("payloadImportar (importar_aviamento_linha)", () => {
       material_aviamento_id: "mat1",
       composicao: "100% latão",
       preco: 1234.5,
-      ncm: "9606.22.00",
+      ncm: "96062200",
       intervalo_largura_id: "int1",
       largura_exata: 12,
       observacoes: null,

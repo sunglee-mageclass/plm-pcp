@@ -18,13 +18,20 @@ describe("InfoGeraisSecao (fonte)", () => {
     expect(l2.indexOf("NCM do Produto")).toBeGreaterThan(l2.indexOf("<Label>Versão</Label>"));
     expect(s.slice(0, iL2)).not.toContain('label="Nome do Modelo"');
   });
-  it("NCM: texto simples, placeholder do formato, filtro dígitos/pontos, data-colab-path", () => {
-    expect(s).toContain('placeholder="0000.00.00"');
+  it("NCM: só números (8), placeholder novo, teclado numérico, filtro SÓ no onChange e data-colab-path", () => {
+    expect(s).toContain("placeholder={PLACEHOLDER_NCM}");
+    expect(s).toContain('inputMode="numeric"');
     expect(s).toContain("filtrarNcm(e.target.value)");
     expect(s).toContain('data-colab-path="ncm"');
+    // o valor EXIBIDO é o do rascunho como veio (NCM antigo "6104.4300" travado não é reescrito ao exibir)
+    expect(s).toContain('value={draft.ncm ?? ""}');
+  });
+  it("NCM: aviso de 8 números só quando a pessoa MUDOU o NCM (compara com o do servidor)", () => {
+    expect(s).toContain("ncmMudouInvalido(draft.ncm, ncmServidor)");
+    expect(s).toContain("{MSG_NCM_INVALIDO}");
   });
   // P8 (fix1) — SEM `maxLength` no <Input> do NCM: ele cortava o texto COLADO antes de `filtrarNcm` rodar
-  // (ex.: "NCM: 6204.43.00" virava "6204." — o prefixo já consumia os 10 caracteres). `filtrarNcm` já limita a 10.
+  // (ex.: "NCM: 6204.43.00" virava "NCM: 620" — o prefixo já consumia os caracteres). `filtrarNcm` já limita a 8 números.
   it("NCM: o <Input> NÃO tem maxLength (cortava o texto colado antes do filtro)", () => {
     const iNcm = s.indexOf('id="ncm-produto"');
     const iFimTag = s.indexOf("/>", iNcm);

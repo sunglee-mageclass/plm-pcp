@@ -3,6 +3,7 @@
 // omissão do que a Integração trava, NULL (não "") em Título/Preço anterior, Acessórios, CAS por `rev` + P0409, resumo do resultado parcial.
 import { describe, it, expect, vi } from "vitest";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
+import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import type { EstadoModeloIntegracao } from "@/lib/integracao/trava";
 import {
   ConflitoProdutoError,
@@ -146,8 +147,8 @@ describe("valorParaPayload — mesmas normalizações do Sheet", () => {
     expect(valorParaPayload("comprimento_cm", null)).toBeNull();
   });
 
-  it("NCM só dígitos/pontos (até 10); texto vazio = NULL; ids vazios = NULL", () => {
-    expect(valorParaPayload("ncm", "6104,43.00xx99")).toBe("6104.43.00");
+  it("NCM só números (até 8); texto vazio = NULL; ids vazios = NULL", () => {
+    expect(valorParaPayload("ncm", "6104,43.00xx99")).toBe("61044300");
     expect(valorParaPayload("ncm", "")).toBeNull();
     expect(valorParaPayload("descricao_produto", "  ")).toBeNull();
     expect(valorParaPayload("observacoes_gerais", "texto  livre")).toBe("texto  livre");
@@ -160,9 +161,23 @@ describe("valorParaPayload — mesmas normalizações do Sheet", () => {
 
 describe("montarPayloadProduto — só o EDITADO, só o que a célula deixaria editar", () => {
   it("leva SÓ os campos tocados (nunca o modelo inteiro)", () => {
-    const { payload, omitidas } = montarPayloadProduto({ nome: "Novo", ncm: "6104.43" }, entrada());
-    expect(payload).toEqual({ nome: "Novo", ncm: "6104.43" });
+    const { payload, omitidas } = montarPayloadProduto({ nome: "Novo", ncm: "6104.43.00" }, entrada());
+    expect(payload).toEqual({ nome: "Novo", ncm: "61044300" });
     expect(omitidas).toEqual([]);
+  });
+
+  // NCM só com 8 números: o NCM EDITADO que não fecha 8 trava o Salvar da linha (nada vai ao servidor); o NCM antigo curto, intocado, nem entra.
+  it("NCM editado que não fecha 8 números: RECUSA a linha com o aviso (RecusaEsperadaError, nada vai ao servidor)", () => {
+    expect(() => montarPayloadProduto({ ncm: "6104" }, entrada())).toThrow(MSG_NCM_INVALIDO);
+    expect(() => montarPayloadProduto({ ncm: "610443001" }, entrada())).not.toThrow(); // 9 números: o filtro guarda os 8 primeiros
+  });
+  it("NCM: limpar (vazio) vale; trocar o antigo curto por 8 números vale; e o aviso só conta se MUDOU em relação ao servidor", () => {
+    const curto = { ...entrada(), modelo: { ...entrada().modelo, ncm: "111111" } };
+    expect(montarPayloadProduto({ ncm: null }, curto).payload).toEqual({ ncm: null });
+    expect(montarPayloadProduto({ ncm: "61044300" }, curto).payload).toEqual({ ncm: "61044300" });
+    expect(() => montarPayloadProduto({ ncm: "11111" }, curto)).toThrow(MSG_NCM_INVALIDO);
+    // salvar OUTRO campo de um produto com NCM antigo curto continua funcionando (o NCM nem entra em `mudancas`)
+    expect(montarPayloadProduto({ nome: "Outro" }, curto).payload).toEqual({ nome: "Outro" });
   });
 
   it("OMITE a coluna travada pela Integração NESTE produto (nunca envia campo travado) e relata como 'travada'", () => {

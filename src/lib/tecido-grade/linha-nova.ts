@@ -9,6 +9,7 @@
 //   _variantes  = [{ cor_id, cor_apelido_id, nome_variante, codigo_variante, preco }]
 //   _categoria_ids = uuid[]; _artigo_alvo_id = null (cria) | id (acrescenta cor)
 import { parseNumeroBR } from "@/lib/import/parse";
+import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { paresParaSalvar, type SubPorCat } from "@/lib/tecido-subcategoria";
 
 /** Número vindo da célula (MoneyInput = number) ou digitado/colado (texto BR "1.234,50"). */
@@ -117,6 +118,8 @@ export function validarTecidoNovo(g: TecidoNovo): { ok: boolean; problemas: Prob
 
   if (!g.artigoAlvoId && textoVazio(g.cab.nome)) problemas.push({ campo: "nome", msg: "nome obrigatório" });
   if (unidadeEfetiva(g.cab.unidade_medida) == null) problemas.push({ campo: "unidade", msg: "unidade inválida (metro ou kg)" });
+  // NCM só com 8 números: o INSERT do servidor confere sempre — tecido novo com NCM que não fecha 8 fica PENDENTE (em vermelho), sem travar os outros.
+  if (!g.artigoAlvoId && !ncmValido(g.cab.ncm)) problemas.push({ campo: "ncm", msg: MSG_NCM_INVALIDO });
 
   const nums: [string, NumeroEntrada][] = g.artigoAlvoId
     ? []
@@ -228,7 +231,7 @@ export function payloadImportar(g: TecidoNovo): PayloadImportar {
     _cabecalho: {
       nome,
       unidade_medida: unidade,
-      ncm: textoVazio(g.cab.ncm) ? null : g.cab.ncm!.trim(),
+      ncm: textoVazio(g.cab.ncm) ? null : filtrarNcm(g.cab.ncm),
       empresa_id: g.cab.empresa_id || null,
       representante_id: null,
       composicao: textoVazio(g.cab.composicao) ? null : g.cab.composicao!.trim(),

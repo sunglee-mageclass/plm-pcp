@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { brl } from "@/lib/format";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -260,6 +262,8 @@ function TecidosGallery() {
     mutationFn: async (form: { nome: string; unidade_medida: string; ncm?: string }) => {
       const nome = form.nome.trim();
       if (!nome) throw new Error("Informe o nome.");
+      // NCM só com 8 números (dono, 11/12): o INSERT do servidor confere sempre — recusa ANTES, com o aviso (o campo já filtra o que se digita/cola).
+      if (!ncmValido(form.ncm)) throw new RecusaEsperadaError(MSG_NCM_INVALIDO);
       // ncm ainda não está no types.ts gerado (backlog) → cast (mesmo padrão do aviamento).
       const { data, error } = await supabase
         .from("artigos")
@@ -672,13 +676,18 @@ function CreateTecidoModal({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>NCM</Label>
+              <Label htmlFor="ncm-tecido-novo">NCM</Label>
               <Input
+                id="ncm-tecido-novo"
                 value={ncm}
-                onChange={(e) => setNcm(e.target.value)}
-                placeholder="Ex: 5208.11.00"
+                onChange={(e) => setNcm(filtrarNcm(e.target.value))}
+                placeholder={PLACEHOLDER_NCM}
                 inputMode="numeric"
+                aria-invalid={!ncmValido(ncm) || undefined}
+                aria-describedby={!ncmValido(ncm) ? "ncm-tecido-novo-aviso" : undefined}
+                className={!ncmValido(ncm) ? "border-destructive" : undefined}
               />
+              {!ncmValido(ncm) && <p id="ncm-tecido-novo-aviso" role="alert" className="text-xs text-destructive">{MSG_NCM_INVALIDO}</p>}
             </div>
             <p className="text-xs text-muted-foreground">
               Demais campos (fornecedor, preço, variantes…) podem ser preenchidos na próxima tela.
@@ -689,7 +698,7 @@ function CreateTecidoModal({
             <Button variant="outline" onClick={requestClose} aria-label="Voltar" className="max-sm:aspect-square max-sm:px-0">
               <ArrowLeft className="h-4 w-4 sm:mr-1" /><span className="max-sm:sr-only">Voltar</span>
             </Button>
-            <Button onClick={() => onSubmit({ nome, unidade_medida: unidade, ncm })} disabled={loading} className="max-sm:flex-1">
+            <Button onClick={() => onSubmit({ nome, unidade_medida: unidade, ncm })} disabled={loading || !ncmValido(ncm)} className="max-sm:flex-1">
               {loading ? "Criando…" : "Criar e abrir"}
             </Button>
           </DialogFooter>
