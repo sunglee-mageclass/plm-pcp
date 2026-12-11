@@ -2,7 +2,7 @@
 -- _integracao_exemplo (os produtos FICTICIOS do "modo teste" da API/tela Integracao) devolvia 'ncm' = "6109.10.00": o ERP que testa a
 -- integracao com esse exemplo veria um NCM com ponto, que o sistema nao grava mais. UMA troca de texto, so no literal:
 --     'ncm', '6109.10.00'   ->   'ncm', '61091000'
--- Nada mais muda na funcao (SECURITY DEFINER, search_path=public e a ACL {postgres, service_role} ficam como estao). So catalogo
+-- Nada mais muda na funcao (SECURITY INVOKER, search_path=public e a ACL {postgres, service_role} ficam como estao). So catalogo
 -- (CREATE OR REPLACE FUNCTION): sem DDL de tabela, sem trava, sem dado alterado. Inverso: supabase/rollback/20261229120000_ncm_exemplo_api_down.sql.
 --
 -- GUARDA md5(pg_get_functiondef): a troca e feita sobre o texto VIVO (pg_get_functiondef) e so roda se a funcao viva for EXATAMENTE a publicada

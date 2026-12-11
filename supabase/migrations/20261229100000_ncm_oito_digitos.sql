@@ -6,15 +6,20 @@
 -- REGRA (vale para toda escrita que chegue ao banco - tela velha, importacao, Visao Geral, Integracao, API):
 --   * so numeros; preenchido = EXATAMENTE 8 (^[0-9]{8}$); vazio/so espaco = NULL;
 --   * tira tudo que nao e numero ("6104.43.00" vira "61044300") e RECUSA o que nao fecha 8:
---       RAISE EXCEPTION 'ncm_invalido: precisa ter 8 numeros' USING ERRCODE = 'P0001'   (ASCII; a tela traduz pelo prefixo)
+--       RAISE EXCEPTION 'ncm_invalido: precisa ter 8 numeros' USING ERRCODE = 'P0001', DETAIL = '<tabela> <id>'   (ASCII; a tela traduz
+--     pelo prefixo; o DETAIL identifica o registro quando o chamador grava em lote)
 --     texto nao vazio sem numero nenhum ("abc") tambem e RECUSADO: nunca apaga o NCM existente em silencio;
 --   * valida SO quando o NCM MUDA: UPDATE sem mudanca no NCM (ou com o mesmo valor no SET) nunca reescreve nem valida - o valor antigo
 --     invalido ("111111") nao bloqueia o resto do registro, e o produto Integravel/Integrado com NCM travado e valor antigo com ponto
---     continua salvando outro campo (se o gatilho reescrevesse o NCM, a trava integracao_travado: ncm dispararia). INSERT nao tem "antigo":
---     sempre valida (consequencia: copiar um card com NCM curto legado - Duplicar/Replicar - falha com ncm_invalido ate o NCM ser corrigido).
---   * porta de SISTEMA: com `app.ncm_sistema = 'on'` (GUC por transacao) a funcao deixa passar. So os _down da limpeza (20261229110000) a
---     ligam (e RESTAURAM o valor de antes), para devolver o valor antigo com ponto sem o proprio gatilho normalizar de volta. Nenhum caminho
---     do cliente liga essa GUC. Sem ela o inverso da limpeza seria um no-op silencioso quando rodado antes do _down desta migration (LIFO).
+--     continua salvando outro campo (se o gatilho reescrevesse o NCM, a trava integracao_travado: ncm dispararia). O MESMO numero em outra
+--     grafia ("61044300" sobre "6104.4300") tambem conta como "nao mudou": o gatilho guarda o valor ja gravado (nao dispara a trava; o
+--     legado pontuado so sai pela limpeza 110000 ou digitando OUTRO numero). INSERT nao tem "antigo":
+--     sempre valida (consequencia: DUPLICAR um card com NCM curto legado falha com ncm_invalido ate o NCM ser corrigido - front, Task 2; o REPLICAR do
+--     Plan. Tecido copia so NCM valido: 20261229130000).
+--   * porta de SISTEMA: com `app.ncm_sistema = 'on'` (GUC por transacao) a funcao deixa passar. So a LIMPEZA (20261229110000) e o _down dela a
+--     ligam (e RESTAURAM o valor de antes): a limpeza, porque o gatilho trata "mesmo numero em outra grafia" como "nao mudou" e sem a porta
+--     ela nao reescreveria o legado pontuado; o _down, para devolver o valor antigo com ponto sem o proprio gatilho normalizar de volta.
+--     Nenhum caminho do cliente liga essa GUC.
 --
 -- O QUE MUDA: 1 funcao nova (public.fn_ncm_oito_digitos, trigger, SECURITY INVOKER, search_path=public, REVOKE EXECUTE de PUBLIC/anon/
 -- authenticated - inv. 9; o gatilho segue disparando para authenticated, o EXECUTE so e conferido no CREATE TRIGGER) + 3 gatilhos
@@ -73,8 +78,17 @@ BEGIN
     RETURN NEW;
   END IF;
   v_d := regexp_replace(NEW.ncm, '[^0-9]', '', 'g');
+  -- MESMO numero em outra grafia ("61044300" sobre "6104.4300") = o NCM nao mudou: guarda o valor ja gravado. Assim o retrato ja
+  -- entregue ao ERP (produto Integravel/Integrado com NCM travado e legado pontuado) nao dispara a trava, e o legado curto que volta
+  -- em outra grafia nao bloqueia. v_d <> '' e obrigatorio: sem ele "abc" sobre "xyz" (nenhum tem numero) passaria por "igual".
+  IF TG_OP = 'UPDATE' AND OLD.ncm IS NOT NULL AND v_d <> ''
+     AND regexp_replace(OLD.ncm, '[^0-9]', '', 'g') = v_d THEN
+    NEW.ncm := OLD.ncm;
+    RETURN NEW;
+  END IF;
   IF v_d !~ '^[0-9]{8}$' THEN
-    RAISE EXCEPTION 'ncm_invalido: precisa ter 8 numeros' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'ncm_invalido: precisa ter 8 numeros'
+      USING ERRCODE = 'P0001', DETAIL = concat_ws(' ', TG_TABLE_NAME, NEW.id::text);
   END IF;
   NEW.ncm := v_d;
   RETURN NEW;

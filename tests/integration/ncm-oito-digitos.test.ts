@@ -207,7 +207,7 @@ D("NCM so 8 numeros (T1): gatilho trg_ncm_digitos", () => {
     });
   });
 
-  it("(e) Integravel/Integrado com 'ncm' nos campos e NCM antigo com ponto: editar outro campo passa (inclusive com ncm repetido no SET); mudar o NCM -> integracao_travado: ncm", async () => {
+  it("(e) Integravel/Integrado com 'ncm' nos campos e NCM antigo com ponto: editar outro campo passa (inclusive com ncm repetido no SET e o MESMO numero em outra grafia); mudar o NUMERO -> integracao_travado: ncm", async () => {
     await withTx(async (c) => {
       const m = await semeia(c, "modelos", "ZZ ncm travado", "6104.4300"); // legado
       await travar(c, m, "integravel", ["nome", "ncm"]);
@@ -222,9 +222,76 @@ D("NCM so 8 numeros (T1): gatilho trg_ncm_digitos", () => {
         expect(await falha(c, `UPDATE public.modelos SET titulo_pagina = 'ZZ titulo 3', ncm = $2 WHERE id = $1`, [id, antigo])).toBe("PASSOU");
         expect(await ncmDe(c, "modelos", id), "o gatilho nao reescreve o que nao mudou").toBe(antigo);
         expect(await falha(c, `UPDATE public.modelos SET ncm = '99999999' WHERE id = $1`, [id])).toBe("42501 integracao_travado: ncm");
-        // mesmo digitos, formato diferente = mudou o texto: a trava morde (o retrato ja entregue tem aquele valor)
-        expect(await falha(c, `UPDATE public.modelos SET ncm = '61044300' WHERE id = $1`, [id])).toBe("42501 integracao_travado: ncm");
+        expect(await falha(c, `UPDATE public.modelos SET ncm = '61044301' WHERE id = $1`, [id]), "outro numero: trava").toBe("42501 integracao_travado: ncm");
+        // I1: MESMO numero em outra grafia = o NCM nao mudou (o retrato ja entregue ao ERP tem aquele valor): passa, o gatilho GUARDA o antigo
+        for (const grafia of ["61044300", "6104.43.00", " 6104 4300 ", "NCM 6104-43-00"]) {
+          expect(await falha(c, `UPDATE public.modelos SET ncm = $2 WHERE id = $1`, [id, grafia]), `mesmo numero ${JSON.stringify(grafia)}`).toBe("PASSOU");
+          expect(await ncmDe(c, "modelos", id), `fica o antigo apos ${JSON.stringify(grafia)}`).toBe(antigo);
+        }
         expect(await ncmDe(c, "modelos", id)).toBe(antigo);
+      }
+    });
+  });
+
+  it("(e2) 'mesmo numero em outra grafia' fora da Integracao: legado pontuado/curto fica como esta; numero diferente vira o novo; sem numero NUNCA e 'igual' (abc -> xyz recusa)", async () => {
+    await withTx(async (c) => {
+      const ids: Record<string, { p: string; curto: string; abc: string; limpo: string }> = {};
+      for (const tab of TABELAS) {
+        ids[tab] = {
+          p: await semeia(c, tab, `ZZ ncm e2 pont ${tab}`, "6104.4300"),
+          curto: await semeia(c, tab, `ZZ ncm e2 curto ${tab}`, "111111"),
+          abc: await semeia(c, tab, `ZZ ncm e2 abc ${tab}`, "abc"),
+          limpo: await semeia(c, tab, `ZZ ncm e2 limpo ${tab}`, "61044300"),
+        };
+      }
+      await aplicarArquivo(c, MIG1);
+      await relaxa(c);
+      for (const tab of TABELAS) {
+        const { p, curto, abc, limpo } = ids[tab];
+        expect(await falha(c, `UPDATE public.${tab} SET ncm = '61044300' WHERE id = $1`, [p]), `${tab} pontuado, mesmo numero`).toBe("PASSOU");
+        expect(await ncmDe(c, tab, p), `${tab} fica pontuado`).toBe("6104.4300");
+        expect(await falha(c, `UPDATE public.${tab} SET ncm = '61044301' WHERE id = $1`, [p]), `${tab} outro numero`).toBe("PASSOU");
+        expect(await ncmDe(c, tab, p)).toBe("61044301");
+        expect(await falha(c, `UPDATE public.${tab} SET ncm = '11.11.11' WHERE id = $1`, [curto]), `${tab} curto, mesmo numero`).toBe("PASSOU");
+        expect(await ncmDe(c, tab, curto)).toBe("111111");
+        expect(await falha(c, `UPDATE public.${tab} SET ncm = '1111112' WHERE id = $1`, [curto]), `${tab} curto -> 7`).toMatch(/^P0001 ncm_invalido: /);
+        expect(await falha(c, `UPDATE public.${tab} SET ncm = 'xyz' WHERE id = $1`, [abc]), `${tab} abc -> xyz (sem numero nunca e "igual")`).toMatch(/^P0001 ncm_invalido: /);
+        expect(await falha(c, `UPDATE public.${tab} SET ncm = 'abc ' WHERE id = $1`, [abc]), `${tab} abc -> 'abc '`).toMatch(/^P0001 ncm_invalido: /);
+        expect(await ncmDe(c, tab, abc)).toBe("abc");
+        expect(await falha(c, `UPDATE public.${tab} SET ncm = '6104.43.00' WHERE id = $1`, [limpo]), `${tab} limpo, outra grafia`).toBe("PASSOU");
+        expect(await ncmDe(c, tab, limpo), `${tab} limpo continua 8 numeros`).toBe("61044300");
+      }
+    });
+  });
+
+  it("(b3) o erro identifica o registro (DETAIL '<tabela> <id>', ASCII): UPDATE e INSERT, nas 3 tabelas", async () => {
+    await withTx(async (c) => {
+      await aplicarArquivo(c, MIG1);
+      await relaxa(c);
+      for (const tab of TABELAS) {
+        const id = await semeia(c, tab, `ZZ ncm detail ${tab}`, "61044300");
+        await c.query("SAVEPOINT d1");
+        try {
+          await c.query(`UPDATE public.${tab} SET ncm = '1234567' WHERE id = $1`, [id]);
+          throw new Error("devia recusar");
+        } catch (e: any) {
+          await c.query("ROLLBACK TO SAVEPOINT d1");
+          expect(e.code).toBe("P0001");
+          expect(e.message).toBe("ncm_invalido: precisa ter 8 numeros");
+          expect(e.detail, `${tab} UPDATE`).toBe(`${tab} ${id}`);
+          // eslint-disable-next-line no-control-regex
+          expect(/^[\x00-\x7f]*$/.test(e.detail)).toBe(true);
+        }
+        await c.query("SAVEPOINT d2");
+        try {
+          const col = nomeCol(tab);
+          await c.query(`INSERT INTO public.${tab} (tenant_id, ${col}, ncm) VALUES ($1, 'ZZ ncm detail ins', 'abc')`, [T]);
+          throw new Error("devia recusar");
+        } catch (e: any) {
+          await c.query("ROLLBACK TO SAVEPOINT d2");
+          expect(e.code).toBe("P0001");
+          expect(e.detail, `${tab} INSERT`).toMatch(new RegExp(`^${tab} [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`));
+        }
       }
     });
   });
@@ -389,22 +456,26 @@ D("NCM so 8 numeros (T1): limpeza unica 110000", () => {
     const mS = await semeia(c, "modelos", "ZZ limp curto sem ponto", "111111");
     const artRuim = await semeia(c, "artigos", "ZZ limp artigo abc", "abc");
     const mOk = await semeia(c, "modelos", "ZZ limp ja ok", "61044300");
-    return { mA, art, avi, mT, mC, mI, mN, mS, artRuim, mOk };
+    const mV = await semeia(c, "modelos", "ZZ limp vazio", ""); // '' e so espaco: nao sao "nao fecha 8" (M3): contam em vazios=
+    const artV = await semeia(c, "artigos", "ZZ limp vazio", "   ");
+    return { mA, art, avi, mT, mC, mI, mN, mS, artRuim, mOk, mV, artV };
   }
   /** Contagens esperadas, calculadas por SQL independente do da migration (estado ANTES da 110000). */
   async function esperado(c: Client) {
-    const r: Record<string, { limpos: number; travados: number; nao_fecha_8: number }> = {};
+    const r: Record<string, { limpos: number; travados: number; nao_fecha_8: number; vazios: number }> = {};
     for (const tab of TABELAS) {
       const travadoSql =
         tab === "modelos"
           ? `EXISTS (SELECT 1 FROM public.integracao_produtos ip WHERE ip.modelo_id = x.id AND ip.estado IN ('integravel','integrado') AND 'ncm' = ANY(ip.campos))`
           : "false";
-      const row = await um<{ limpos: number; travados: number; nao: number }>(c,
+      const row = await um<{ limpos: number; travados: number; nao: number; vazios: number }>(c,
         `SELECT count(*) FILTER (WHERE x.ncm ~ '[^0-9]' AND regexp_replace(x.ncm,'[^0-9]','','g') ~ '^[0-9]{8}$' AND NOT ${travadoSql})::int AS limpos,
                 count(*) FILTER (WHERE x.ncm ~ '[^0-9]' AND regexp_replace(x.ncm,'[^0-9]','','g') ~ '^[0-9]{8}$' AND ${travadoSql})::int AS travados,
-                count(*) FILTER (WHERE x.ncm IS NOT NULL AND x.ncm !~ '^[0-9]{8}$' AND regexp_replace(x.ncm,'[^0-9]','','g') !~ '^[0-9]{8}$')::int AS nao
+                count(*) FILTER (WHERE x.ncm IS NOT NULL AND x.ncm !~ '^[0-9]{8}$' AND regexp_replace(x.ncm,'[^0-9]','','g') !~ '^[0-9]{8}$'
+                                   AND x.ncm !~ '^[[:space:]\\u00a0]*$')::int AS nao,
+                count(*) FILTER (WHERE x.ncm IS NOT NULL AND x.ncm ~ '^[[:space:]\\u00a0]*$')::int AS vazios
            FROM public.${tab} x`);
-      r[tab] = { limpos: row.limpos, travados: row.travados, nao_fecha_8: row.nao };
+      r[tab] = { limpos: row.limpos, travados: row.travados, nao_fecha_8: row.nao, vazios: row.vazios };
     }
     return r;
   }
@@ -451,11 +522,18 @@ D("NCM so 8 numeros (T1): limpeza unica 110000", () => {
       // NOTICE por tabela e por motivo (travado x nao fecha 8)
       for (const tab of TABELAS) {
         const e = exp[tab];
-        const esperadoMsg = `ncm_limpeza: ${tab} limpos=${e.limpos} travados=${e.travados} nao_fecha_8=${e.nao_fecha_8}`;
+        const esperadoMsg = `ncm_limpeza: ${tab} limpos=${e.limpos} travados=${e.travados} nao_fecha_8=${e.nao_fecha_8} vazios=${e.vazios}`;
         expect(notices.some((n) => n.includes(esperadoMsg)), `${esperadoMsg}\n${notices.join("\n")}`).toBe(true);
       }
       expect(exp.modelos.travados).toBeGreaterThanOrEqual(1);
       expect(exp.modelos.nao_fecha_8).toBeGreaterThanOrEqual(2);
+      // M3: '' e so espaco nao entram em nao_fecha_8 (so em vazios) e a limpeza NAO os mexe
+      expect(exp.modelos.vazios).toBeGreaterThanOrEqual(1);
+      expect(exp.artigos.vazios).toBeGreaterThanOrEqual(1);
+      expect(await ncmDe(c, "modelos", L.mV)).toBe("");
+      expect(await ncmDe(c, "artigos", L.artV)).toBe("   ");
+      // I1: a limpeza ligou a porta de sistema (senao o gatilho guardaria o valor pontuado) e RESTAUROU o valor de antes
+      expect((await um<{ v: string | null }>(c, `SELECT current_setting('app.ncm_sistema', true) AS v`)).v ?? "").not.toBe("on");
     });
   });
 

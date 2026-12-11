@@ -5,6 +5,9 @@
  * Os que ja estao vivos na copia sao pulados (100000: funcao do gatilho existe; 110000: tabela de backup existe; 120000: md5 de
  * `_integracao_exemplo` ja e o DEPOIS). O 120000 recusa (guarda md5) se outra frente mudou `_integracao_exemplo` - e o comportamento certo.
  *
+ * LIFO com as frentes ANTIGAS: com a 120000 viva, os inversos antigos que fixam o md5 de `_integracao_exemplo` (cc50096b), p.ex.
+ * 20261220100000_down, RECUSAM - um teste que os aplique chama antes `voltaNcmExemploSePreciso(c)`.
+ *
  * ATENCAO (rodar com a copia QUIETA e `--no-file-parallelism`): a 110000 dentro de CADA txn de teste faz `FOR UPDATE` nas linhas legadas com
  * pontuacao (24 na copia de 11/dez: 16 modelos, 6 artigos, 2 aviamentos) - txns de testes em paralelo se esperam e dao 55P03/40P01 falsos.
  * SENTINELA da limpeza = "a tabela de backup existe": um `_down` da 110000 DEIXA a tabela (o backup fica), entao depois dele `aplicaNcm`
@@ -40,5 +43,13 @@ export async function aplicaNcm(c: Client): Promise<void> {
   if (!(await ncmLimpezaViva(c))) await aplicarArquivo(c, NCM_MIG_LIMPEZA);
   if (!(await ncmExemploVivo(c))) await aplicarArquivo(c, NCM_MIG_EXEMPLO);
   // as migrations fazem SET LOCAL lock_timeout (vale para a txn inteira): devolve ao normal do teste
+  await c.query("SET LOCAL lock_timeout = '3s'");
+}
+
+/** LIFO: se a 120000 esta viva, devolve o ANTES (cc50096b) de `_integracao_exemplo` (inversos antigos, p.ex. 20261220100000_down, fixam esse md5). */
+export async function voltaNcmExemploSePreciso(c: Client): Promise<void> {
+  if (!(await ncmExemploVivo(c))) return;
+  exigeBancoLocal();
+  await aplicarArquivo(c, NCM_DOWN_EXEMPLO);
   await c.query("SET LOCAL lock_timeout = '3s'");
 }

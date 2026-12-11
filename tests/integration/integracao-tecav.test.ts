@@ -13,6 +13,7 @@ import type { Client } from "pg";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { LOCAL, T, U, modeloInterno, revenda, keywordsLoja, aplica } from "./integracao-helpers";
 import { exigeBancoLocal } from "./mig-txn";
+import { ncmExemploVivo } from "./ncm-helpers";
 
 const MIG = "supabase/migrations/20261220100000_integracao_tecav.sql";
 /** Aplica a migration tecav DENTRO da txn do teste (idempotente) e prepara timeouts. */
@@ -20,6 +21,9 @@ async function prepara(c: Client): Promise<void> {
   exigeBancoLocal();
   await c.query("SET LOCAL lock_timeout = '3s'");
   await c.query("SET LOCAL statement_timeout = '120s'");
+  // Pino antigo aceita o SUCESSOR: com a 20261229120000 (NCM so numeros) viva - ex.: gancho NCM_TXN=1, ou a copia depois do deploy - o
+  // `_integracao_exemplo` tem o md5 do sucessor, a guarda md5 da tecav recusa e a tecav JA esta viva (o ANTES da 120000 e o DEPOIS dela).
+  if (await ncmExemploVivo(c)) return;
   await aplica(c, MIG);
 }
 

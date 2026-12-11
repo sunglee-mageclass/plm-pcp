@@ -1,7 +1,7 @@
 -- Inverso NEUTRO de 20261229100000_ncm_oito_digitos.sql (so catalogo, SEM trava de tabela, SEM DROP).
 -- A funcao do gatilho vira passa-direto (RETURN NEW): nada normaliza, nada valida. Os 3 gatilhos e os comentarios FICAM (inertes) - e o
 -- freio de emergencia: roda a qualquer hora, sem tocar auth/storage/realtime. Valores ja gravados (inclusive os normalizados) ficam como estao.
--- GUARDA md5(prosrc): so troca a funcao se ela for a da ida (207db52a...) ou ja a neutra; qualquer outro texto = outra frente mexeu = RECUSA.
+-- GUARDA md5(prosrc): so troca a funcao se ela for a da ida (7a733da1...) ou ja a neutra; qualquer outro texto = outra frente mexeu = RECUSA.
 -- Reaplicar a ida (20261229100000) devolve a regra. Idempotente. Funcao ausente = nada a neutralizar.
 -- DROP dos gatilhos/funcao: 20261229100000_ncm_oito_digitos_down_drop.sql (SEPARADO, horario calmo; exige a funcao NEUTRA).
 -- LIFO: roda DEPOIS do 20261229110000_ncm_oito_digitos_limpeza_down (que usa a porta app.ncm_sistema desta funcao).
@@ -21,7 +21,7 @@ BEGIN
     RAISE NOTICE 'ncm_oito_digitos_down: a funcao ja esta neutra - nada a fazer';
     RETURN;
   END IF;
-  IF v_md5 <> '207db52a10795d1aead8033e2e3d18cc' THEN
+  IF v_md5 <> '7a733da1f98416f22ccafe7a3447e4c2' THEN
     RAISE EXCEPTION 'ncm_oito_digitos_down: fn_ncm_oito_digitos com texto inesperado (md5 %) - nao e a da ida nem a neutra; PARE e leia o texto vivo', v_md5
       USING ERRCODE = 'P0001';
   END IF;

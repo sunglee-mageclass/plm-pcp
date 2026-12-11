@@ -11,8 +11,11 @@
 --         ao ERP tem aquele valor - NAO ha bypass da trava (Review Focus 1). Corrigir = Voltar o produto na Integracao, editar, marcar de novo;
 --       - nao fecha 8: o valor, sem os nao-numeros, nao tem 8 numeros ("111111", "5806200", "abc", "6109.10"): corrigido a mao quando alguem
 --         editar (o gatilho nao bloqueia o resto do registro enquanto o NCM nao mudar).
---   * NOTICE: "ncm_limpeza: <tabela> limpos=N travados=N nao_fecha_8=N" (3 linhas) + "ncm_limpeza: total limpos=N". Os travados/curtos
+--   * NOTICE: "ncm_limpeza: <tabela> limpos=N travados=N nao_fecha_8=N vazios=N" (3 linhas) + "ncm_limpeza: total limpos=N". `vazios` =
+--     NCM '' ou so espaco (nao e erro e nao entra em nao_fecha_8; a limpeza nao os mexe: so converte o que fecha 8). Os travados/curtos
 --     sao LISTADOS pelo Passo 0 do kit (so leitura) - aqui so a contagem.
+--   * Liga a porta de sistema app.ncm_sistema='on' (so nesta transacao, restaurada no fim) nos 3 UPDATEs: o gatilho trata "mesmo numero em
+--     outra grafia" como "nao mudou" e, sem a porta, deixaria tudo pontuado.
 --   * Idempotente: a 2a aplicacao acha 0 candidatos (limpos=0), nao grava backup e nao sobe o rev.
 --
 -- PRE-CONDICAO: a 20261229100000 aplicada (a funcao do gatilho existe) - a limpeza e a parte 2 da MESMA entrega; sem o gatilho sujeira nova
@@ -53,8 +56,15 @@ DECLARE
   v_limpos int;
   v_travados int;
   v_nao int;
+  v_vazios int;
   v_total int := 0;
+  v_gate text := current_setting('app.ncm_sistema', true);
 BEGIN
+  -- Porta de sistema do gatilho trg_ncm_digitos (20261229100000), ligada SO nesta transacao e restaurada no fim: o WHERE de cada UPDATE ja
+  -- provou que o valor fecha 8 numeros, e o gatilho, que trata "mesmo numero em outra grafia" como "nao mudou", deixaria o valor PONTUADO
+  -- como estava (a limpeza viraria no-op calado: backup gravado, rev subindo, nada limpo).
+  PERFORM set_config('app.ncm_sistema', 'on', true);
+
   -- modelos (exclui os travados: Integravel/Integrado com 'ncm' nos campos)
   WITH alvo AS MATERIALIZED (
     SELECT m.id, m.tenant_id, m.ncm AS antes, regexp_replace(m.ncm, '[^0-9]', '', 'g') AS depois
@@ -72,9 +82,11 @@ BEGIN
   UPDATE public.modelos t SET ncm = alvo.depois FROM alvo WHERE t.id = alvo.id;
   GET DIAGNOSTICS v_limpos = ROW_COUNT;
   SELECT count(*) FILTER (WHERE ncm ~ '[^0-9]' AND regexp_replace(ncm, '[^0-9]', '', 'g') ~ '^[0-9]{8}$'),
-         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm !~ '^[0-9]{8}$' AND regexp_replace(ncm, '[^0-9]', '', 'g') !~ '^[0-9]{8}$')
-    INTO v_travados, v_nao FROM public.modelos;
-  RAISE NOTICE 'ncm_limpeza: modelos limpos=% travados=% nao_fecha_8=%', v_limpos, v_travados, v_nao;
+         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm !~ '^[0-9]{8}$' AND regexp_replace(ncm, '[^0-9]', '', 'g') !~ '^[0-9]{8}$'
+                            AND ncm !~ '^[[:space:]\u00a0]*$'),
+         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm ~ '^[[:space:]\u00a0]*$')
+    INTO v_travados, v_nao, v_vazios FROM public.modelos;
+  RAISE NOTICE 'ncm_limpeza: modelos limpos=% travados=% nao_fecha_8=% vazios=%', v_limpos, v_travados, v_nao, v_vazios;
   v_total := v_total + v_limpos;
 
   -- artigos
@@ -92,9 +104,11 @@ BEGIN
   UPDATE public.artigos t SET ncm = alvo.depois FROM alvo WHERE t.id = alvo.id;
   GET DIAGNOSTICS v_limpos = ROW_COUNT;
   SELECT count(*) FILTER (WHERE ncm ~ '[^0-9]' AND regexp_replace(ncm, '[^0-9]', '', 'g') ~ '^[0-9]{8}$'),
-         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm !~ '^[0-9]{8}$' AND regexp_replace(ncm, '[^0-9]', '', 'g') !~ '^[0-9]{8}$')
-    INTO v_travados, v_nao FROM public.artigos;
-  RAISE NOTICE 'ncm_limpeza: artigos limpos=% travados=% nao_fecha_8=%', v_limpos, v_travados, v_nao;
+         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm !~ '^[0-9]{8}$' AND regexp_replace(ncm, '[^0-9]', '', 'g') !~ '^[0-9]{8}$'
+                            AND ncm !~ '^[[:space:]\u00a0]*$'),
+         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm ~ '^[[:space:]\u00a0]*$')
+    INTO v_travados, v_nao, v_vazios FROM public.artigos;
+  RAISE NOTICE 'ncm_limpeza: artigos limpos=% travados=% nao_fecha_8=% vazios=%', v_limpos, v_travados, v_nao, v_vazios;
   v_total := v_total + v_limpos;
 
   -- aviamentos
@@ -112,12 +126,15 @@ BEGIN
   UPDATE public.aviamentos t SET ncm = alvo.depois FROM alvo WHERE t.id = alvo.id;
   GET DIAGNOSTICS v_limpos = ROW_COUNT;
   SELECT count(*) FILTER (WHERE ncm ~ '[^0-9]' AND regexp_replace(ncm, '[^0-9]', '', 'g') ~ '^[0-9]{8}$'),
-         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm !~ '^[0-9]{8}$' AND regexp_replace(ncm, '[^0-9]', '', 'g') !~ '^[0-9]{8}$')
-    INTO v_travados, v_nao FROM public.aviamentos;
-  RAISE NOTICE 'ncm_limpeza: aviamentos limpos=% travados=% nao_fecha_8=%', v_limpos, v_travados, v_nao;
+         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm !~ '^[0-9]{8}$' AND regexp_replace(ncm, '[^0-9]', '', 'g') !~ '^[0-9]{8}$'
+                            AND ncm !~ '^[[:space:]\u00a0]*$'),
+         count(*) FILTER (WHERE ncm IS NOT NULL AND ncm ~ '^[[:space:]\u00a0]*$')
+    INTO v_travados, v_nao, v_vazios FROM public.aviamentos;
+  RAISE NOTICE 'ncm_limpeza: aviamentos limpos=% travados=% nao_fecha_8=% vazios=%', v_limpos, v_travados, v_nao, v_vazios;
   v_total := v_total + v_limpos;
 
   RAISE NOTICE 'ncm_limpeza: total limpos=% (backup em public._bkp_ncm_digitos)', v_total;
+  PERFORM set_config('app.ncm_sistema', coalesce(v_gate, ''), true);
 END
 $limpeza$;
 

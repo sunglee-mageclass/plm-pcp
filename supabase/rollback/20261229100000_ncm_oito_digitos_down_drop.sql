@@ -3,7 +3,7 @@
 -- EXIGE a funcao NEUTRA (rode antes o 20261229100000_ncm_oito_digitos_down.sql): recusa funcao com texto de ida ou desconhecido.
 -- Roda DEPOIS do 20261229110000_ncm_oito_digitos_limpeza_down (que usa a porta app.ncm_sistema da funcao).
 -- ⚠️ HORARIO CALMO: DROP TRIGGER (mesmo IF EXISTS de gatilho inexistente) toma AccessExclusive na PROPRIA tabela + ~16 de auth + 5 de
--- storage + 1 de realtime ATE O COMMIT (supautils policy_grants; medido nesta frente) -> o login espera. Por isso cada tabela e um DO
+-- storage + 2 de realtime ATE O COMMIT (supautils policy_grants; medido nesta frente) -> o login espera. Por isso cada tabela e um DO
 -- PROPRIO (sem BEGIN externo: a trava de cada DROP e solta ao fim do seu DO, e nao 3 acumuladas), com lock_timeout 1500ms e 3 tentativas.
 -- So dropa se o gatilho EXISTE (guarda em pg_trigger) - reaplicar nao toma trava nenhuma. 55P03 apos as 3 = rode o arquivo de novo.
 -- Aplicar com `psql -v ON_ERROR_STOP=1 -f` (nunca -1).
