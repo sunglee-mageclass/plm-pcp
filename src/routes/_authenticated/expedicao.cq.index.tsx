@@ -142,7 +142,7 @@ function CqListPage() {
         <div className="flex items-start gap-3">
           <ClipboardCheck className="h-7 w-7 text-primary mt-0.5 shrink-0" />
           <div>
-            <h1 className="font-display text-xl font-semibold tracking-tight">Controle de Qualidade</h1>
+            <h1 className="font-display text-xl font-semibold tracking-tight">Expedição</h1>
             <p className="text-sm text-muted-foreground">Pré (recebimento da costura) e Pós (acabamento) por REF.</p>
           </div>
         </div>

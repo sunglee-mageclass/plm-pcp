@@ -1349,7 +1349,7 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
       {/* Cabeçalho: só breadcrumb/título. Voltar e Oficina foram p/ a barra de ações do rodapé. */}
       <header className="space-y-2">
         <div className="flex items-center gap-2">
-          <Breadcrumb items={[{ label: "Expedição & Logística" }, { label: "Controle de Qualidade", to: "/expedicao/cq" }, { label: modelo?.ref ?? "…" }]} />
+          <Breadcrumb items={[{ label: "Expedição & Logística" }, { label: "Expedição", to: "/expedicao/cq" }, { label: modelo?.ref ?? "…" }]} />
           <UnsavedIndicator show={dirty} className="ml-auto shrink-0" />
         </div>
         <div className="flex items-start gap-3">

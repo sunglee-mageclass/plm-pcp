@@ -41,7 +41,7 @@ const PAGINAS: { key: string | null; mod: string; label: string; path: string; s
   { key: "criacao_desenvolvimento", mod: "criacao", label: "Desenvolvimento", path: "/criacao/desenvolvimento", icon: ClipboardList },
   { key: "entrada_oc_tecido", mod: "entrada_saida", label: "OC Tecido", path: "/entrada-saida/oc-tecido", icon: Package },
   { key: "producao_terceirizados", mod: "producao", label: "Serviços", path: "/pcp", icon: Factory },
-  { key: "producao_cq", mod: "producao", label: "Controle de Qualidade", path: "/expedicao/cq", icon: CheckCircle2 },
+  { key: "producao_cq", mod: "producao", label: "Expedição", path: "/expedicao/cq", icon: CheckCircle2 },
   { key: "producao_lancamentos", mod: "producao", label: "Lançamentos", path: "/expedicao/lancamentos", icon: Rocket },
   { key: "financeiro_parcelas", mod: "financeiro", label: "Financeiro · vencidas", path: "/financeiro", search: { tab: "lista", status: "vencido" }, icon: DollarSign },
   { key: null, mod: "dashboard", label: "Dashboard", path: "/dashboard", icon: BarChart3 },

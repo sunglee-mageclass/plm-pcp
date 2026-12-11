@@ -7,5 +7,5 @@ export const Route = createFileRoute("/_authenticated/expedicao/")({
 
 
 function ExpedicaoIndex() {
-  return <SectionHub module="expedicao" subtitle="Controle de Qualidade, direcionamento e lançamentos." />;
+  return <SectionHub module="expedicao" subtitle="Expedição, direcionamento e lançamentos." />;
 }
