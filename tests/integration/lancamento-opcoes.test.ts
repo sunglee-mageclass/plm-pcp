@@ -14,6 +14,8 @@ import type { Client } from "pg";
 import { hasDb, withTx, um, comoUsuario, semUsuario, semJwt, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { DIMENSOES, MEDIDAS } from "@/lib/relatorio/catalogo";
+import { LANC_SEED_ANTES, LANC_SEED_DEPOIS, aplicaLanc, lancViva, md5LancSucessor, voltaLancamentoSePreciso } from "./lanc-helpers";
+import { INVERSOS, aplica as aplicaIntegracao } from "./integracao-helpers";
 
 const MIG = "supabase/migrations/20261230100000_lancamento_opcoes.sql";
 const DOWN = "supabase/rollback/20261230100000_lancamento_opcoes_down.sql";
@@ -782,11 +784,17 @@ D("Lancamento configuravel — catalogo do Relatorio (M9; copia local, txn rever
       const alterada = def.replace('"rotulo":"Grupo"', '"rotulo":"Grupo2"');
       expect(alterada).not.toBe(def);
       await c.query(alterada);
-      expect(await md5De(c, CAT_SIG)).not.toBe(CAT_ANTES);
+      const mdAlterada = await md5De(c, CAT_SIG);
+      expect([CAT_ANTES, CAT_DEPOIS]).not.toContain(mdAlterada);
+      const seedAntes = await md5De(c, "public._seed_tenant_defaults(uuid)");
+      const salvarAntes = await md5De(c, SIG.salvar);
       await c.query("SET LOCAL lock_timeout = '3s'");
       await expect(aplicarArquivo(c, MIG)).rejects.toThrow(/_relatorio_catalogo com texto inesperado/);
       await c.query("SET LOCAL lock_timeout = '3s'");
-      expect((await um<{ t: string | null }>(c, "SELECT to_regclass('public.lancamento_opcoes')::text AS t")).t).toBeNull(); // nada criado
+      // nada mudou (a copia sem a ida: nem a tabela nasceu; com ela viva: seed, RPC e catalogo no mesmo texto de antes da tentativa)
+      expect(await md5De(c, "public._seed_tenant_defaults(uuid)")).toBe(seedAntes);
+      expect(await md5De(c, SIG.salvar)).toBe(salvarAntes);
+      expect(await md5De(c, CAT_SIG)).toBe(mdAlterada);
       // com a ida viva (aplicada antes da alteracao) o _down recusa o texto desconhecido
       await c.query("DROP FUNCTION public._relatorio_catalogo()");
       await c.query(def); // volta o texto original (ANTES)
@@ -794,5 +802,71 @@ D("Lancamento configuravel — catalogo do Relatorio (M9; copia local, txn rever
       await c.query(alterada);
       await expect(aplicarArquivo(c, DOWN)).rejects.toThrow(/_relatorio_catalogo com texto inesperado/);
     });
+  });
+});
+
+D("Lancamento configuravel — LIFO com as frentes antigas e o gancho LANC_TXN (M8; copia local, txn revertida)", () => {
+  const tx = async (c: Client, nome: string) => (await um<{ v: string }>(c, `SELECT current_setting('${nome}') AS v`)).v;
+  /** Funcoes de `public` (fora o proprio helper) que citam `_seg_exige_pagina` e levam "lancamento" no nome — o que o `_down_drop` da S3a varre. */
+  const citamHelper = async (c: Client) =>
+    (await um<{ v: string | null }>(c,
+      `SELECT string_agg(p.proname, ',' ORDER BY p.proname) AS v FROM pg_proc p
+        WHERE p.pronamespace = 'public'::regnamespace AND p.proname <> '_seg_exige_pagina' AND p.prosrc LIKE '%_seg_exige_pagina%' AND p.proname LIKE '%lancamento%'`)).v;
+  const citamModulos = async (c: Client) =>
+    (await um<{ n: string }>(c,
+      `SELECT count(*)::text AS n FROM pg_proc p
+        WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE '%lancamento%' AND p.prosrc ~ '\\y(_exige_modulos|_tenant_modulo_ligado)\\y'`)).n;
+
+  it("aplicaLanc / voltaLancamentoSePreciso: viva = seed no DEPOIS (nao 'a tabela existe'); o _down deixa a tabela e a sentinela diz 'nao viva'; as travas SET LOCAL nao vazam", async () => {
+    await withTx(async (c) => {
+      await aplicaLanc(c);
+      expect(await lancViva(c)).toBe(true);
+      expect(await tx(c, "transaction_timeout")).toBe("0");
+      expect(await tx(c, "lock_timeout")).toBe("3s");
+      await aplicaLanc(c); // ja viva: no-op
+      await voltaLancamentoSePreciso(c);
+      expect(await lancViva(c)).toBe(false);
+      expect(await md5De(c, "public._seed_tenant_defaults(uuid)")).toBe(LANC_SEED_ANTES);
+      expect((await um<{ t: string | null }>(c, "SELECT to_regclass('public.lancamento_opcoes')::text AS t")).t).not.toBeNull(); // a tabela FICA
+      expect(await tx(c, "transaction_timeout")).toBe("0");
+      expect(await tx(c, "lock_timeout")).toBe("3s");
+      await voltaLancamentoSePreciso(c); // ja nao viva: no-op
+      await aplicaLanc(c); // reaplicar volta ao DEPOIS
+      expect(await lancViva(c)).toBe(true);
+      expect(await md5De(c, "public._seed_tenant_defaults(uuid)")).toBe(LANC_SEED_DEPOIS);
+    });
+  });
+
+  it("S3a/Mod: com a ida viva as 2 RPCs de escrita CITAM _seg_exige_pagina (o _down_drop da S3a recusaria); a volta as neutraliza. A Modularidade T1 nao e travada (so varre _exige_modulos/_tenant_modulo_ligado)", async () => {
+    await withTx(async (c) => {
+      await aplicaLanc(c);
+      expect(await citamHelper(c)).toBe("lancamento_opcao_excluir,lancamento_opcao_salvar");
+      expect(await citamModulos(c)).toBe("0");
+      await voltaLancamentoSePreciso(c);
+      expect(await citamHelper(c)).toBeNull();
+      expect(await citamModulos(c)).toBe("0");
+    });
+  });
+
+  it("Integracao 1: `aplica` do integracao-helpers volta o Lancamento ANTES do inverso 1 (a guarda md5 do inverso so aceita o seed de antes); a guarda do seed deixa de recusar", async () => {
+    await withTx(async (c) => {
+      await aplicaLanc(c);
+      expect(await lancViva(c)).toBe(true);
+      // (o resto do inverso 1 pode recusar por outras frentes vivas na copia — p.ex. "volte a migration 2 antes" —; a guarda do SEED nao)
+      try {
+        await aplicaIntegracao(c, INVERSOS[0]);
+      } catch (e: any) {
+        expect(String(e?.message ?? e)).not.toMatch(/_seed_tenant_defaults mudou depois da migration 1/);
+      }
+      expect(await lancViva(c)).toBe(false); // o gancho de LIFO voltou o Lancamento
+      expect(await md5De(c, "public._seed_tenant_defaults(uuid)")).toBe(LANC_SEED_ANTES);
+    });
+  });
+
+  it("md5LancSucessor: pino igual ao ANTES do seed aceita o DEPOIS; outra funcao/outro md5 = so o pinado", () => {
+    expect(md5LancSucessor("public._seed_tenant_defaults(uuid)", LANC_SEED_ANTES)).toEqual([LANC_SEED_ANTES, LANC_SEED_DEPOIS]);
+    expect(md5LancSucessor("_seed_tenant_defaults(uuid)", LANC_SEED_ANTES)).toEqual([LANC_SEED_ANTES, LANC_SEED_DEPOIS]);
+    expect(md5LancSucessor("_seed_tenant_defaults(uuid)", "01bd241680e24fdb665ca8ae81a6a1a3")).toEqual(["01bd241680e24fdb665ca8ae81a6a1a3"]);
+    expect(md5LancSucessor("public.lancamento_opcao_salvar(uuid,text)", LANC_SEED_ANTES)).toEqual([LANC_SEED_ANTES]);
   });
 });

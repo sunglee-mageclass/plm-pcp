@@ -189,6 +189,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaNcm(client);
     }
+    // Lançamento configurável (Cadastro › Atributos): com LANC_TXN=1 a migration 20261230100000 (tabela `lancamento_opcoes`, 3 RPCs, seed 1..5,
+    // rótulo do catálogo do Relatório) é aplicada DENTRO desta txn, DEPOIS de tudo (a já viva na cópia é pulada) — ensaio do estado "depois" na suíte
+    // inteira sem tocar a cópia. A ida faz SET LOCAL de 2 travas (valem para a txn inteira): o helper as zera/normaliza ao sair (lanc-helpers).
+    if (process.env.LANC_TXN === "1") {
+      const { aplicaLanc } = await import("./lanc-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaLanc(client);
+    }
     await fn(client);
   } finally {
     try {

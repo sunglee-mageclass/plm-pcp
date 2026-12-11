@@ -19,6 +19,7 @@ import {
   MOD_DOWN,
   MOD_DOWN_DROP,
 } from "./mod-1-dados";
+import { voltaLancamentoSePreciso } from "./lanc-helpers"; // [lanc] o Lançamento (o mais novo) sai antes dos _down_drop (LIFO; só a S3a recusa por ele — ver lanc-helpers)
 import { dropUrgbSePreciso } from "./urgb-helpers"; // [urg r4b] _servicos_da_mo_criar cita _tenant_modulo_ligado: o _down_drop dela vem antes (LIFO)
 import { dropUrgAExtratoSePreciso } from "./urg-a-helpers"; // [urg R3 T14] extrato 177000 cita _exige_modulos (LIFO)
 
@@ -502,6 +503,7 @@ describe.skipIf(!RODA)(
         await confere("depois");
         // volta tudo e derruba os auxiliares (blocos mais novos que criem quem os cite saem antes pelo _down_drop deles)
         await voltaMod(c);
+        await voltaLancamentoSePreciso(c); // [lanc] frente mais nova primeiro (LIFO)
         await dropUrgbSePreciso(c);
         await dropUrgAExtratoSePreciso(c); // [urg R3 T14] o extrato (177000) cita _exige_modulos: o _down_drop dele vem antes (LIFO)
         for (const b of [...MOD_MIGS].reverse()) {

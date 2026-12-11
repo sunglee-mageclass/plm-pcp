@@ -11,6 +11,7 @@ import { voltaS3bSePreciso } from "./seg-s3b-helpers";
 import { voltaS3cSePreciso } from "./seg-s3c-helpers";
 import { voltaS3dSePreciso } from "./seg-s3d-helpers";
 import { md5ModSucessor } from "./mod-helpers"; // cadeia Mod → Backend → Camada (C1 redefine o wrapper-sentinela salvar_oc_tecido)
+import { voltaLancamentoSePreciso } from "./lanc-helpers"; // Lançamento (20261230100000): as 2 RPCs de escrita citam `_seg_exige_pagina` (LIFO dos drops)
 
 export const S3A_MIGS = [
   "supabase/migrations/20261101100000_seg_s3a_helper_gates_entrada.sql",
@@ -68,6 +69,7 @@ export async function voltaS3a(c: Client, comDrop = false): Promise<void> {
   for (const m of S3A_DOWNS) await aplicarArquivo(c, m);
   if (comDrop) {
     await voltaGerarJsonSePreciso(c); // LIFO: o Gerar JSON (mais novo) sai antes dos drops
+    await voltaLancamentoSePreciso(c); // LIFO: o Lançamento (o mais novo) cita o helper: o `_down_drop` da S3a RECUSARIA com ele vivo
     for (const m of S3A_DOWN_DROPS) await aplicarArquivo(c, m);
   }
   await zeraTimeouts(c);

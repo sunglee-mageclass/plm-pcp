@@ -19,6 +19,9 @@ import { md5CamadaSucessor } from "./camada-helpers";
 import { urgbViva } from "./urgb-helpers";
 // NCM so com 8 numeros (T1): a 130000 redefine _replicar_cards_plan_tecido_core POR CIMA da 20261018100000 (guarda 2f2669cf); volta antes.
 import { voltaNcmReplicarSePreciso } from "./ncm-helpers";
+// Lançamento configurável (20261230100000): redefine `_seed_tenant_defaults` POR CIMA da Integração 1 — o inverso 1 (e a reaplicação da ida 1) só
+// rodam sobre o seed de ANTES; com a ida do Lançamento viva (gancho LANC_TXN) ela volta antes, DENTRO da txn (LIFO: a frente mais nova sai primeiro).
+import { voltaLancamentoSePreciso } from "./lanc-helpers";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const MIG_TXN = process.env.INTEGRACAO_MIG_TXN === "1";
@@ -75,6 +78,9 @@ export function semTravas(sql: string, nome: string): string {
 }
 export const ler = (rel: string): string => readFileSync(ROOT + rel, "utf8");
 export async function aplica(c: Client, rel: string): Promise<void> {
+  // LIFO: a guarda md5 do inverso 1 só aceita o seed de ANTES (ou ANTES + o trecho da Integração); a ida do Lançamento (a mais nova) o
+  // redefine por cima — com ela viva, volta-a ANTES (no-op sem ela).
+  if (rel === INVERSOS[0]) await voltaLancamentoSePreciso(c);
   await aplicarSql(c, semTravas(ler(rel), rel), rel);
 }
 export type Ate = 1 | 2 | 3 | 4 | 5 | 6;
@@ -83,6 +89,8 @@ export async function prepara(c: Client, ate: Ate): Promise<void> {
   exigeBancoLocal();
   await c.query("SET LOCAL lock_timeout = '3s'");
   await c.query("SET LOCAL statement_timeout = '120s'");
+  // LIFO: o Lançamento (20261230100000, a mais nova) redefine o seed da 1 — reaplicar a ida 1 por cima dele recusa (guarda md5 do seed).
+  if (MIG_TXN) await voltaLancamentoSePreciso(c);
   // LIFO: a 20261013100000 redefine funções da 2/6 E troca a assinatura de integracao_listar (P-130 A: + _limite) — reaplicar a 2
   // por cima dela criaria uma 2ª integracao_listar (chamada ambígua). Com ela na cópia, volta-a DENTRO da txn antes.
   if (MIG_TXN) await voltaNomeCorSePreciso(c);

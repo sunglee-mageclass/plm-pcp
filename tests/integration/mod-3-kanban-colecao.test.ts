@@ -33,6 +33,7 @@ import { MOD_DOWN as MOD1_DOWN, MOD_DOWN_DROP as MOD1_DOWN_DROP } from "./mod-1-
 import { MOD_DOWN as MOD2_DOWN } from "./mod-2-dados";
 import { CONDICOES, CONDICAO_KEYS } from "../../src/lib/kanban-condicoes";
 import { rotuloColecao } from "../../src/lib/colecao-rotulo";
+import { voltaLancamentoSePreciso } from "./lanc-helpers"; // [lanc] o Lançamento (o mais novo) sai antes dos _down_drop (LIFO; só a S3a recusa por ele — ver lanc-helpers)
 import { dropUrgbSePreciso } from "./urgb-helpers"; // [urg r4b] _servicos_da_mo_criar cita _tenant_modulo_ligado: o _down_drop dela vem antes (LIFO)
 import { dropUrgAExtratoSePreciso } from "./urg-a-helpers"; // [urg R3 T14] extrato 177000 cita _exige_modulos (LIFO)
 import { voltaUrgcSePreciso } from "./urgc-helpers"; // [urg R9 T2] o core do quadro da Peca Teste (193000) cita _modelo_colecao_rotulo: o _down dele (texto neutro) vem antes (LIFO)
@@ -755,6 +756,7 @@ describe.skipIf(!RODA)(
         // LIFO: o Backend (por cima da Modularidade) sai antes dos _down antigos — a B3 (20261103147000) redefine
         // voltar_modelo_desenvolvimento, que o _down da T1 guarda por md5.
         await voltaBkSePreciso(c);
+        await voltaLancamentoSePreciso(c); // [lanc] frente mais nova primeiro (LIFO)
         await dropUrgbSePreciso(c);
         await dropUrgAExtratoSePreciso(c); // [urg R3 T14] o extrato (177000) cita _exige_modulos: o _down_drop dele vem antes (LIFO)
         await aplicarArquivo(c, MOD2_DOWN);
