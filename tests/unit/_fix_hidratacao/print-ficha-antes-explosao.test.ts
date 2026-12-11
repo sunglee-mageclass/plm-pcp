@@ -211,6 +211,27 @@ describe("FichaTecnica — interno SEM linha em cad: a ficha sai do BOM salvo", 
     expect(linhas.map((c) => c[4])).toEqual([fmtNum(0), fmtNum(0), fmtNum(0)]);
   });
 
+  // Revisão da Parte 2, achado D: o zero por tamanho vale para TODO tamanho que a ficha explode (`gradeTams`: célula com Number(v) > 0), mesmo quando a
+  // célula é gravada como texto que não é número canônico ("1e1", " 5 ") — antes esse tamanho ficava sem a chave e a coluna voltava à planejada.
+  it("insumo explodido com célula da grade em texto não canônico ('1e1', ' 5 '): o tamanho sai com 'Qtd a Enviar' = 0, não com a planejada", async () => {
+    semear(); semearBomInterno();
+    FAKE.linhas.modelo_grades = [
+      { modelo_id: "m1", variante_numero: 1, grades: { "38|P": "1e1", "40|M": 20, "42|G": " 5 " }, grade_total: 35 },
+      // o tamanho só deixa de entrar no `gradeMapa` quando NENHUMA variante o traz em número canônico
+      { modelo_id: "m1", variante_numero: 2, grades: { "38|P": " 5 ", "40|M": 10, "42|G": "5e0" }, grade_total: 20 },
+    ];
+    FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "ambos", tamanho_vinculado: null, variantes_etiqueta: [{ tamanho: "40|M" }] }];
+    const m = await montar(ficha(novoQc()));
+    desmontar = m.desmontar;
+    await aguardar(() => !!linhaCom("KIT ESSENTIALS"), "insumo explodido", 4000);
+    const trs = linhasTr();
+    const i0 = trs.findIndex((tr) => (tr.textContent ?? "").includes("KIT ESSENTIALS"));
+    const linhas = trs.slice(i0, i0 + 3).map(celulas);
+    expect(linhas.map((c) => c[2])).toEqual(["P · 38", "M · 40", "G · 42"]);
+    expect(linhas.map((c) => c[3])).toEqual([fmtNum(30), fmtNum(60), fmtNum(20)]); // consumo 2 × (10+5, 20+10, 5+5)
+    expect(linhas.map((c) => c[4])).toEqual([fmtNum(0), fmtNum(0), fmtNum(0)]);
+  });
+
   it("composição das Observações vem dos tecidos do BOM (na ordem tecido > forro > entretela)", async () => {
     semear(); semearBomInterno();
     const m = await montar(ficha(novoQc()));

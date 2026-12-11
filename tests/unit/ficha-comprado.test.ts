@@ -11,6 +11,8 @@ import {
   listaDaFicha,
   linhasEtiquetaDoBom,
   linhasAviamentoDoBom,
+  tamanhosComPecas,
+  zerosPorTamanho,
   estadoLeituras,
   VARIANTES_COMPRADO_POR_ORIGEM,
 } from "@/lib/ficha-comprado";
@@ -182,6 +184,38 @@ describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do in
     // um objeto por linha (não compartilhado)
     const dois = linhasEtiquetaDoBom([bom(), bom({ id: "me2" })], grades, { e1: null });
     expect(dois[0].enviar_por_tamanho).not.toBe(dois[1].enviar_por_tamanho);
+  });
+
+  // Revisão da Parte 2, achado D: a ficha explode o insumo pelos tamanhos de `gradeTams` (célula com `Number(v) > 0`) e lê `enviarPorTamanho[t] ?? planej`.
+  // Um tamanho que `gradeMapa` (regex de número canônico) descarta mas `gradeTams` aceita ("1e1", " 7 ") ficava SEM o zero e voltava à planejada.
+  describe("zerosPorTamanho usa o MESMO critério de tamanhos da explosão da ficha (gradeTams)", () => {
+    const esquisita = [
+      { grades: { M: "1e1", G: " 7 ", P: 0, PP: "abc", GG: null, XG: 3 } as Record<string, unknown>, grade_total: 20 },
+      { grades: { M: 5, EXG: "0" } as Record<string, unknown>, grade_total: 5 },
+    ];
+
+    it("tamanhosComPecas = chaves com Number(célula) > 0 em ALGUMA variante, sem repetir, em ordem — a conta do gradeTams de antes", () => {
+      const gradeTamsDeAntes = Array.from(new Set(esquisita.flatMap((g) => Object.keys(g.grades ?? {}).filter((t) => (Number((g.grades as any)[t]) || 0) > 0)))).sort();
+      expect(tamanhosComPecas(esquisita)).toEqual(gradeTamsDeAntes);
+      expect(tamanhosComPecas(esquisita)).toEqual(["G", "M", "XG"]);
+      expect(tamanhosComPecas([])).toEqual([]);
+      expect(tamanhosComPecas([{ grades: null }, { grades: {} }])).toEqual([]);
+    });
+
+    it("zerosPorTamanho tem EXATAMENTE as chaves de tamanhosComPecas (célula não canônica ganha o zero; célula 0/texto/null não vira chave)", () => {
+      expect(zerosPorTamanho(esquisita)).toEqual({ G: 0, M: 0, XG: 0 });
+      expect(Object.keys(zerosPorTamanho(esquisita))).toEqual(tamanhosComPecas(esquisita));
+      expect(zerosPorTamanho([])).toEqual({});
+    });
+
+    it("grade canônica: o resultado de antes (todo tamanho com peça)", () => {
+      expect(zerosPorTamanho(grades)).toEqual({ "36|PP": 0, "38|P": 0, "40|M": 0 });
+    });
+
+    it("a linha do BOM leva esses zeros no enviar_por_tamanho (a explosão por tamanho da ficha não cai na planejada)", () => {
+      const [l] = linhasEtiquetaDoBom([bom()], esquisita, { e1: null });
+      expect(l.enviar_por_tamanho).toEqual({ G: 0, M: 0, XG: 0 });
+    });
   });
 
   it("não muta a linha de entrada", () => {

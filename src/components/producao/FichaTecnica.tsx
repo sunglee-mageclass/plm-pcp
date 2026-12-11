@@ -5,6 +5,7 @@ import { MaterialTable, Etiquetas, Assinatura } from "@/components/producao/cad/
 import { cell, cellH } from "@/components/producao/cad/types";
 import { fmtNum } from "@/lib/format";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
+import { tamanhosComPecas } from "@/lib/ficha-comprado";
 import { useFichaData } from "@/components/producao/cad/useFichaData";
 import { PrintArea } from "@/components/shared/PrintArea";
 
@@ -25,7 +26,8 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
   const forroBlocks = d.tecidos.filter((t) => t.tipo === "forro");
   const entretelaBlocks = d.tecidos.filter((t) => t.tipo === "entretela");
   const gradeSumT = (t: string) => d.grades.reduce((s, g) => s + (Number((g.grades as any)?.[t]) || 0), 0);
-  const gradeTams = Array.from(new Set(d.grades.flatMap((g) => Object.keys((g.grades as any) ?? {}).filter((t) => (Number((g.grades as any)[t]) || 0) > 0)))).sort();
+  // Mesma conta que escreve o zero de "a enviar" por tamanho (`zerosPorTamanho`): a ficha lê `enviarPorTamanho[t] ?? planej` destes tamanhos.
+  const gradeTams = tamanhosComPecas(d.grades);
 
   return (
     <PrintArea>

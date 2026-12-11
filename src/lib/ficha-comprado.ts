@@ -66,11 +66,21 @@ const vinculoDe = (mapa: Record<string, string | null> | undefined, etiquetaId: 
   mapa && etiquetaId != null && Object.prototype.hasOwnProperty.call(mapa, etiquetaId) ? (mapa[etiquetaId] ?? null) : null;
 
 /**
- * `enviar_por_tamanho` de uma linha SEM envio: 0 em CADA tamanho da grade (vazio sem grade). A ficha explode o insumo por tamanho com
- * `enviarPorTamanho[t] ?? planej` — com `{}` a coluna "a enviar" voltaria à planejada, então o zero precisa estar escrito.
+ * Tamanhos que a ficha EXPLODE (uma linha por tamanho): os que têm célula com `Number(v) > 0` em ALGUMA variante, sem repetir, em ordem
+ * alfabética. É a conta do `gradeTams` do `FichaTecnica` (que passou a chamar ESTA função) — fonte única, para o zero escrito em
+ * `enviar_por_tamanho` cobrir exatamente os tamanhos que a ficha lê. NÃO é o `gradeMapa` do insumo (regex de número canônico; entra célula 0):
+ * "1e1" ou " 7 " são peças para a ficha e não para o mapa.
  */
-export function zerosPorTamanho(grades: GradeLinha[]): Record<string, number> {
-  return Object.fromEntries(Object.keys(gradeMapa(grades)).map((t) => [t, 0]));
+export function tamanhosComPecas(grades: readonly { grades?: Record<string, unknown> | null }[]): string[] {
+  return Array.from(new Set(grades.flatMap((g) => Object.keys(g.grades ?? {}).filter((t) => (Number((g.grades as Record<string, unknown>)[t]) || 0) > 0)))).sort();
+}
+
+/**
+ * `enviar_por_tamanho` de uma linha SEM envio: 0 em CADA tamanho que a ficha explode (`tamanhosComPecas`; vazio sem grade). A ficha explode o
+ * insumo por tamanho com `enviarPorTamanho[t] ?? planej` — sem a chave a coluna "a enviar" voltaria à planejada, então o zero precisa estar escrito.
+ */
+export function zerosPorTamanho(grades: readonly { grades?: Record<string, unknown> | null }[]): Record<string, number> {
+  return Object.fromEntries(tamanhosComPecas(grades).map((t) => [t, 0]));
 }
 
 /**
