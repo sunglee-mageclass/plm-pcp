@@ -38,6 +38,7 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(t).toMatch(/PCP/);
     expect(t).toMatch(/não trava nada/);
     expect(t).toMatch(/filtro/);
+    expect(t).toMatch(/borda grossa em volta/); // card lacrado na lista do Planejamento e no quadro do Desenvolvimento
     expect(t).toMatch(/Exportar/);
   });
 });

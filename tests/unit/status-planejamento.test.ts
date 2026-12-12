@@ -97,3 +97,34 @@ describe("modelo-shared — STATUS_OPTS derivado de STATUS_PLANEJAMENTO", () => 
     ]);
   });
 });
+
+// ── Card LACRADO com borda completa (dono 11/dez, prévia do acréscimo) ─────────────────────────────────────────────────────────────
+// "quando estiver lacrado, deixe a borda dos cards em planejamento de produto completa, em volta do card [...] e em desenvolvimento também".
+describe("bordaCardLacrado — borda em volta do card lacrado, na cor do Status", () => {
+  it("lacrado = borda grossa nos 4 lados, na cor do Status (NULL/desconhecido = cor de Em planejamento)", async () => {
+    const { bordaCardLacrado } = await import("@/components/planejamento/modelo-shared");
+    expect(bordaCardLacrado("em_planejamento", true, "x")).toBe("border-4 border-amber-500");
+    expect(bordaCardLacrado("planejado", true, "x")).toBe("border-4 border-sky-500");
+    expect(bordaCardLacrado("aprovado", true, "x")).toBe("border-4 border-emerald-500");
+    expect(bordaCardLacrado("reprovado", true, "x")).toBe("border-4 border-red-500");
+    expect(bordaCardLacrado(null, true, "x")).toBe("border-4 border-amber-500");
+  });
+  it("não lacrado (false/null/undefined) = a borda de sempre da tela, sem mudança", async () => {
+    const { bordaCardLacrado } = await import("@/components/planejamento/modelo-shared");
+    expect(bordaCardLacrado("aprovado", false, "border-l-4 border-l-emerald-500")).toBe("border-l-4 border-l-emerald-500");
+    expect(bordaCardLacrado("aprovado", null, "border")).toBe("border");
+    expect(bordaCardLacrado("aprovado", undefined, "border")).toBe("border");
+  });
+  it("a lista do Planejamento usa a borda do lacrado no card (e a dica do card diz Lacrado)", () => {
+    const src = fonte("src/routes/_authenticated/criacao.planejamento.tsx");
+    expect(src).toContain("bordaCardLacrado(modelo.status_planejamento, modelo.lacrado, `border-l-4 ${meta.border}`)");
+    expect(src).not.toMatch(/transition-shadow border-l-4 \$\{meta\.border\}/);
+    expect(src).toMatch(/modelo\.lacrado === true && <div>Lacrado<\/div>/);
+  });
+  it("o quadro do Desenvolvimento usa a mesma borda no card do quadro E no card do celular", () => {
+    const src = fonte("src/routes/_authenticated/criacao.desenvolvimento.tsx");
+    const usos = src.match(/bordaCardLacrado\(modelo\.status_planejamento, modelo\.lacrado, "border"\)/g) ?? [];
+    expect(usos.length).toBe(2);
+    expect(src).not.toMatch(/className=\{`relative border rounded-md/);
+  });
+});

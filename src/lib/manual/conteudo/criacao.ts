@@ -75,6 +75,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "lacrado", rotulo: "Lacrado", quando: "Sim ou Não", ajuda: [
         p("Sim ou Não: marca que o produto está lacrado — o sinal para o PCP começar. Nasce Não (a cópia feita por Duplicar também nasce Não). É só uma marca: não trava nada, não é requisito de nenhuma etapa do quadro e não impede enviar nem lançar o produto."),
         p("Como o Status, só quem edita o Planejamento muda o Lacrado. A lista do Planejamento e o quadro do Desenvolvimento têm o filtro “Lacrado”, e ele sai como coluna no Exportar dados."),
+        p("Na lista do Planejamento e no quadro do Desenvolvimento, o card lacrado ganha uma borda grossa em volta, na cor do Status, para ser visto de longe. Ao parar o mouse sobre o card da lista, a dica também diz “Lacrado”."),
       ] },
       { campo: "estilista", rotulo: "Estilista", quando: "opcional", ajuda: [p("Quem desenhou o produto. Pode ficar em branco (“— Nenhum —”).")] },
       { campo: "origem", rotulo: "Origem", ajuda: [

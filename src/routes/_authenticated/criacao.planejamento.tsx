@@ -81,7 +81,7 @@ import { textoCancelarLancamento } from "@/lib/confirmacoes-textos";
 import { PlanejamentoDetail, FieldText, FieldSelect } from "@/components/planejamento/PlanejamentoDetail";
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
 import {
-  STATUS_OPTS, statusMeta, numOr0, useSignedUrlBucket,
+  STATUS_OPTS, statusMeta, bordaCardLacrado, numOr0, useSignedUrlBucket,
   type Opt, type CatOpt, type LinhaOpt, type ArtigoOpt, type SubOpt,
 } from "@/components/planejamento/modelo-shared";
 import { useOrcamento, orcLabel } from "@/components/otb/orcamento";
@@ -1543,6 +1543,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
   const tip = (
     <div className="space-y-1">
       <div className="font-medium">{meta.label}</div>
+      {modelo.lacrado === true && <div>Lacrado</div>}
       {(podeVerCustos || podeAprovarMaoObra) && <div>{moTxt}</div>}
       {obsMO && podeVerCustos && <div><span className="opacity-70">Obs. MO: </span>{obsMO}</div>}
     </div>
@@ -1551,7 +1552,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
   return (
     <>
     <Card
-      className={`overflow-hidden cursor-pointer hover:shadow-md transition-shadow border-l-4 ${meta.border} ${selecionado ? "ring-2 ring-primary ring-offset-1" : ""}`}
+      className={`overflow-hidden cursor-pointer hover:shadow-md transition-shadow ${bordaCardLacrado(modelo.status_planejamento, modelo.lacrado, `border-l-4 ${meta.border}`)} ${selecionado ? "ring-2 ring-primary ring-offset-1" : ""}`}
       onClick={onOpen}
       {...handlers}
     >
