@@ -2,6 +2,7 @@
 // de `PlanejamentoDetail.tsx` SEM mudança de comportamento: o JSX abaixo foi MOVIDO como estava; o
 // estado continua no orquestrador e chega por props com os MESMOS nomes. F3.1: "Descrição do produto" no
 // fim da seção (último campo, largura total) e "— Nenhum —" no Estilista.
+// Dez/2026 (Status/Lacrado): L1 = Status · Lacrado · Estilista · Origem (4 células; Status com 4 opções e Lacrado Não/Sim, os dois SÓ do Planejamento).
 // F3.6 (Parte B — spec 2026-09-25 §5.1): L1 Status | Estilista | Origem · L2 Nome do Modelo (50%) | Versão (25%) | NCM do
 // Produto (25%) · L3 Grupo · Categoria · Sub 1 · Sub 2 · L4 Título para a página (automático / editado / ↺) · L5 Descrição ·
 // L6 Peso (kg) | Comprimento | Largura | Altura (cm). Os mesmos campos no Dialog "Novo Modelo" (ruling 8).
@@ -126,9 +127,9 @@ export function InfoGeraisSecao({
   const semVersaoAnterior = versaoAnteriorCarregando || versaoAnteriorErro; // sem o herdado: bloqueia o Título
   return (
           <Secao id="info" titulo="Informações Gerais do Produto" numero={numero} selo={selo}>
-            {/* L1: Status · Estilista · Origem (F3.6: o Nome foi para a L2). P-53 A: Status/Origem são SÓ do
-                Planejamento; Estilista é COMPARTILHADO (o Dev também grava). */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* L1: Status · Lacrado · Estilista · Origem (F3.6: o Nome foi para a L2; dez/2026: Lacrado). P-53 A: Status/Lacrado/Origem
+                são SÓ do Planejamento; Estilista é COMPARTILHADO (o Dev também grava). 1 coluna no celular, 2 no sm, 4 no lg. */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <fieldset disabled={planBloqueado} className="contents">
                 <div className="grid gap-1">
                   <Label>Status</Label>
@@ -138,6 +139,20 @@ export function InfoGeraisSecao({
                       {STATUS_OPTS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="grid gap-1">
+                  <Label>Lacrado</Label>
+                  {/* O Radix Select não herda o `disabled` do <fieldset> (abre no pointerdown) — por isso `disabled` explícito. O
+                      `data-colab-path` mora no div em volta (o seletor de presença ignora o button do Radix — idem DevEquipeSection). */}
+                  <div data-colab-path="lacrado">
+                    <Select disabled={planBloqueado} value={draft.lacrado ? "sim" : "nao"} onValueChange={(v) => setDraftTracked((d) => ({ ...d, lacrado: v === "sim" }))}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="nao">Não</SelectItem>
+                        <SelectItem value="sim">Sim</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
               </fieldset>
               <fieldset disabled={compartilhadoBloqueado} className="contents">

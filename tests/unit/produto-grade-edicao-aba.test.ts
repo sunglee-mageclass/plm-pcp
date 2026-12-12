@@ -119,7 +119,7 @@ describe("estrutura: tabela PLANA, 1 linha por modelo, Nome fixo", () => {
     expect(textoDe(t.container, "M1", "ref")).toBe("VMC10000001");
     expect(textoDe(t.container, "M1", "versao")).toBe("v2");
     expect(textoDe(t.container, "M1", "origem")).toBe("Revenda");
-    expect(textoDe(t.container, "M1", "status_planejamento")).toBe("Planejado");
+    expect(textoDe(t.container, "M1", "status_planejamento")).toBe("Em desenvolvimento");
     expect(
       linhaDe(t.container, "M1").querySelector(
         'td[data-col="ref"] [data-controle="somente-leitura"]',

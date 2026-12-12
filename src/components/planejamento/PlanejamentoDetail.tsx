@@ -97,6 +97,7 @@ import { useFechamento } from "@/components/planejamento/planejamento-detail/use
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
 import { rotuloConflitoPlan, invalidarAposAprovarMO, camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
+import { statusLiberaOrdem, statusAoEnviarOrdem, TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
 import { ColecaoCampos } from "@/components/planejamento/planejamento-detail/ColecaoCampos";
@@ -1315,7 +1316,8 @@ function PlanejamentoDetailConteudo({
     mutationFn: async (send: boolean) => {
       if (!modeloId) throw new Error("Salve o modelo primeiro.");
       const payload = send
-        ? { ordem_criacao_enviada: true, ordem_criacao_enviada_at: new Date().toISOString(), status_planejamento: "planejado" }
+        // Status ao enviar: `aprovado` FICA `aprovado` (não rebaixa); qualquer outro vira `planejado` (o gate já exigiu planejado/aprovado).
+        ? { ordem_criacao_enviada: true, ordem_criacao_enviada_at: new Date().toISOString(), status_planejamento: statusAoEnviarOrdem(draft.status_planejamento) }
         : { ordem_criacao_enviada: false, ordem_criacao_enviada_at: null };
       // Fix m1 (corrida no Cancelar Ordem) — o AlertDialog já re-checa `enviado_cad` no CLIQUE (acima), mas
       // sobra a janela ENTRE esse re-check e este UPDATE (outra pessoa envia à Explosão bem no meio). Sem
@@ -1548,7 +1550,7 @@ function PlanejamentoDetailConteudo({
 
   // Condições que faltam p/ Enviar a Ordem de Criação (mostradas no tooltip do botão).
   const enviarBloqueios: string[] = [];
-  if (draft.status_planejamento !== "planejado") enviarBloqueios.push('Defina o Status como "Planejado".');
+  if (!statusLiberaOrdem(draft.status_planejamento)) enviarBloqueios.push(TEXTO_GATE_ORDEM);
 
   // O que falta p/ poder Lançar (mesmo gate da mutation `lancar`) — alimenta o tooltip
   // do botão desabilitado no setor Lançamento.

@@ -135,3 +135,27 @@ describe("constantes e campo oculto", () => {
     for (const k of CAMPOS_FOTO) expect(CAMPOS_FK.has(k)).toBe(false);
   });
 });
+
+// Status/Lacrado/Molde (dez/2026) — o histórico do card mostra os nomes da TELA, não o valor cru gravado.
+describe("auditoria legível — Status (4 opções), Lacrado e Molde", () => {
+  it("campoLabel: status_planejamento = Status, lacrado = Lacrado (≠ 'Lançado', que é o `lancado` do kanban), molde = Molde", () => {
+    expect(campoLabel("status_planejamento")).toBe("Status");
+    expect(campoLabel("lacrado")).toBe("Lacrado");
+    expect(campoLabel("molde")).toBe("Molde");
+    expect(campoLabel("lancado")).toBe("Lançado");
+  });
+  it("valLegivel('status_planejamento'): o valor gravado vira o nome da tela (planejado = Em desenvolvimento)", () => {
+    expect(valLegivel("status_planejamento", "planejado", {})).toBe("Em desenvolvimento");
+    expect(valLegivel("status_planejamento", "aprovado", {})).toBe("Aprovado");
+    expect(valLegivel("status_planejamento", "em_planejamento", {})).toBe("Em planejamento");
+    expect(valLegivel("status_planejamento", "reprovado", {})).toBe("Reprovado");
+    expect(valLegivel("status_planejamento", null, {})).toBe("—");
+  });
+  it("valLegivel('lacrado'): booleano vira Sim/Não (false NÃO some); os outros booleanos não mudam", () => {
+    expect(valLegivel("lacrado", true, {})).toBe("Sim");
+    expect(valLegivel("lacrado", false, {})).toBe("Não");
+    expect(valLegivel("lacrado", null, {})).toBe("—");
+    expect(valLegivel("ativo", true, {})).toBe("true");
+    expect(valLegivel("ativo", false, {})).toBe("false");
+  });
+});

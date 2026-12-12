@@ -35,6 +35,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { ModeloThumb } from "@/components/plan-tecido/ModeloThumb";
 import { chaveVariante, rotuloVariante, type ArmarioOrigem } from "@/lib/armario/variante-chave";
 import { mensagemArmario } from "@/lib/armario/mensagem";
+import { STATUS_PLANEJAMENTO } from "@/lib/status-planejamento";
 
 export const VARIANTE_DRAG_PREFIXO = "variante:";
 
@@ -68,7 +69,7 @@ export interface FacetasModelo {
   eh_acessorio?: boolean;
   linha_id?: string | null;
   linha_nome?: string | null;
-  /** Normalizado pela RPC: 'em_planejamento' | 'planejado' | 'reprovado'. */
+  /** Normalizado pela RPC: 'em_planejamento' | 'planejado' | 'aprovado' | 'reprovado'. */
   status_planejamento?: string | null;
   mes_id?: string | null;
   mes_nome?: string | null;
@@ -186,10 +187,9 @@ export const ESTADO_ROTULO: Record<EstadoVariante, string> = {
   ja_em_outro: "Já em outro armário",
 };
 const ESTADO_ORDEM: EstadoVariante[] = ["disponivel", "ja_em_outro", "em_desenvolvimento"];
-/** Rótulos do `status_planejamento` normalizado pela RPC; valor desconhecido aparece cru. */
-export const PLANEJAMENTO_ROTULO: Record<string, string> = {
-  em_planejamento: "Em planejamento", planejado: "Planejado", reprovado: "Reprovado",
-};
+/** Rótulos do `status_planejamento` normalizado pela RPC (inclui `aprovado`); valor desconhecido aparece cru. Vem da lista única de status
+ *  (`@/lib/status-planejamento`): o valor gravado `planejado` aparece como "Em desenvolvimento". */
+export const PLANEJAMENTO_ROTULO: Record<string, string> = Object.fromEntries(STATUS_PLANEJAMENTO.map((s) => [s.value, s.label]));
 
 const facetasDaEntrada = (e: EntradaDialog): FacetasModelo => (e.tipo === "variante" ? e.item : e.modelo);
 /** Chave estável de uma cor no filtro: cor base + apelido (ids; vazio = sem). */

@@ -133,3 +133,20 @@ describe("Draft F3.6 (Parte B) — Título, Peso/medidas, NCM e Preço anterior"
     for (const k of NOVOS) expect(a[k]).toEqual(b[k]);
   });
 });
+
+// Status/Lacrado (dez/2026) — `modelos.lacrado` (boolean NOT NULL DEFAULT false, migration 20261230110000) entra no Draft.
+describe("Draft — Lacrado (modelos.lacrado)", () => {
+  it("emptyDraft nasce com lacrado = false", () => {
+    expect(emptyDraft().lacrado).toBe(false);
+  });
+  it("draftFromModeloRow: só `true` literal vale true; ausente/null/false/valor estranho = false", () => {
+    expect(draftFromModeloRow({ lacrado: true }).lacrado).toBe(true);
+    expect(draftFromModeloRow({}).lacrado).toBe(false);
+    expect(draftFromModeloRow({ lacrado: false }).lacrado).toBe(false);
+    expect(draftFromModeloRow({ lacrado: null }).lacrado).toBe(false);
+    expect(draftFromModeloRow({ lacrado: "true" }).lacrado).toBe(false);
+  });
+  it("linha vazia ≡ emptyDraft no lacrado (senão o card abriria 'não salvo' à toa)", () => {
+    expect(draftFromModeloRow({}).lacrado).toBe(emptyDraft().lacrado);
+  });
+});

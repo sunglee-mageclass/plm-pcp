@@ -3,6 +3,7 @@
 // e a timeline do Histórico do produto usem a MESMA fonte (não duplicar).
 // Sem React, sem Supabase, sem hooks: só texto/Set/regex. (`import type` some na compilação.)
 import type { StatusTone } from "@/components/shared/StatusBadge";
+import { rotuloStatusPlanejamento } from "@/lib/status-planejamento";
 
 // Tom §Q9 por tipo de ação (campanha StatusBadge, ago/2026). "Resetou" (reset de loja,
 // bem mais destrutivo que um "editou" comum) fica no mesmo tom danger de "Excluiu" — a
@@ -33,6 +34,8 @@ export const CAMPO_LABEL: Record<string, string> = {
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
   data_vencimento: "Vencimento", data_pagamento: "Pagamento", valor: "Valor", pago: "Pago",
   markup: "Markup", sla_oficina: "SLA (dias)", lancado: "Lançado", foto_url: "Foto",
+  // Status/Lacrado/Molde (dez/2026): `lacrado` (peça lacrada, Sim/Não) NÃO é o `lancado` (Lançado) do kanban — não confundir.
+  status_planejamento: "Status", lacrado: "Lacrado", molde: "Molde",
 };
 export const campoLabel = (k: string) =>
   CAMPO_LABEL[k] ??
@@ -106,6 +109,11 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
     const n = Object.keys(v as object).length;
     return n ? `${n} item(s)` : "—";
   }
+
+  // Status do Planejamento (dez/2026): o valor gravado vira o nome da tela ("planejado" = "Em desenvolvimento"); valor desconhecido = initcap.
+  if (campo === "status_planejamento" && typeof v === "string") return rotuloStatusPlanejamento(v);
+  // Lacrado: booleano → Sim/Não (o `false` NÃO some). Só este campo — os outros booleanos seguem como texto cru.
+  if (campo === "lacrado" && typeof v === "boolean") return v ? "Sim" : "Não";
 
   // Escalar: UUID de FK → nome; senão o próprio valor.
   const s = String(v);

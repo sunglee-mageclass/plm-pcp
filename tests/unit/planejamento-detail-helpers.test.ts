@@ -519,6 +519,8 @@ describe("CAMPOS_SO_PLANEJAMENTO_DRAFT", () => {
       "descricao_produto",
       // Fix 2 (item 1, re-revisão) — o Dev antigo não gravava markup_editado/modelo_base_id.
       "markup_editado", "modelo_base_id",
+      // Status/Lacrado (dez/2026): Lacrado é campo do Planejamento (o Dev antigo não o conhecia).
+      "lacrado",
     ]) expect(CAMPOS_SO_PLANEJAMENTO_DRAFT).toContain(k);
   });
   it("NUNCA inclui os campos compartilhados (o Dev também gravava)", () => {
@@ -633,5 +635,28 @@ describe("normalizarDraftSalvo — R-b (permissão de preço)", () => {
   it("com permissão explícita=true: idêntico ao default", () => {
     const n = normalizarDraftSalvo({ ...emptyDraft(), preco_anterior: 199.9 }, true);
     expect(n.preco_anterior).toBe(199.9);
+  });
+});
+
+// Status/Lacrado (dez/2026) — `Draft.lacrado` (boolean) é campo SÓ do Planejamento: sai do payload de quem não edita o Planejamento,
+// NÃO vai na cópia do Duplicar (a nova versão nasce não lacrada) e tem rótulo PT no banner de conflito.
+describe("lacrado — Draft, Duplicar e rótulo do conflito", () => {
+  it("emptyDraft nasce com lacrado = false (boolean) e a chave está classificada só em CAMPOS_SO_PLANEJAMENTO_DRAFT", () => {
+    expect(emptyDraft().lacrado).toBe(false);
+    expect(CAMPOS_SO_PLANEJAMENTO_DRAFT).toContain("lacrado");
+    expect(CAMPOS_DEV_DRAFT as readonly string[]).not.toContain("lacrado");
+    expect(CAMPOS_COMPARTILHADOS_DRAFT as readonly string[]).not.toContain("lacrado");
+  });
+  it("camposParaDuplicar: a cópia (nova versão) nasce NÃO lacrada, mesmo com a origem lacrada", () => {
+    expect(camposParaDuplicar({ ...emptyDraft(), lacrado: true }).lacrado).toBe(false);
+    expect(camposParaDuplicar(emptyDraft()).lacrado).toBe(false);
+  });
+  it("sem permissão do Planejamento, `lacrado` sai do payload (o banco fica com o que tinha)", () => {
+    const d: Draft = { ...emptyDraft(), lacrado: true };
+    expect(aplicarRegrasCamposPlanejamento({ ...d }, { podeEditarPlanejamento: false })).not.toHaveProperty("lacrado");
+    expect(aplicarRegrasCamposPlanejamento({ ...d }, { podeEditarPlanejamento: true }).lacrado).toBe(true);
+  });
+  it("rotuloConflitoPlan('lacrado') = 'Lacrado'", () => {
+    expect(rotuloConflitoPlan("lacrado")).toBe("Lacrado");
   });
 });

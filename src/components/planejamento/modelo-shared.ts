@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 import { type StatusTone } from "@/components/shared/StatusBadge";
+import { STATUS_PLANEJAMENTO, type StatusPlanejamento } from "@/lib/status-planejamento";
 import { type CustoSimInput } from "@/lib/preco";
 import { colaboradoresDoServidor, type LinhaColaborador } from "@/lib/equipe/colaboradores";
 
@@ -26,11 +27,16 @@ export type SubOpt = { id: string; nome: string; categoria_id: string | null };
 // `color` = badge tonalizado (usado no diálogo/detalhe; passa WCAG AA). `border` = faixa
 // esquerda do card no Planejamento: o status vira a BORDA (não gasta linha); o label vai
 // no `title`/tooltip do card (desktop). Cor da borda como sinal principal (decisão do dono).
-export const STATUS_OPTS = [
-  { value: "em_planejamento", label: "Em Planejamento", tone: "warning" as StatusTone, border: "border-l-amber-500" },
-  { value: "reprovado", label: "Reprovado", tone: "danger" as StatusTone, border: "border-l-red-500" },
-  { value: "planejado", label: "Planejado", tone: "success" as StatusTone, border: "border-l-emerald-500" },
-];
+// Dez/2026 (Status/Lacrado): os 4 status vêm da lista ÚNICA `STATUS_PLANEJAMENTO` (`@/lib/status-planejamento`) — valor, rótulo e ORDEM; aqui só se
+// acrescenta o tom/borda de cada um. O valor gravado `planejado` NÃO mudou (só o nome na tela: "Em desenvolvimento"). O índice 0 segue
+// `em_planejamento` (`statusMeta` cai nele quando o status é nulo/desconhecido).
+const STATUS_TOM: Record<StatusPlanejamento, { tone: StatusTone; border: string }> = {
+  em_planejamento: { tone: "warning", border: "border-l-amber-500" },
+  planejado: { tone: "info", border: "border-l-sky-500" },
+  aprovado: { tone: "success", border: "border-l-emerald-500" },
+  reprovado: { tone: "danger", border: "border-l-red-500" },
+};
+export const STATUS_OPTS = STATUS_PLANEJAMENTO.map((s) => ({ value: s.value, label: s.label, ...STATUS_TOM[s.value] }));
 export const statusMeta = (s: string | null) => STATUS_OPTS.find((o) => o.value === s) ?? STATUS_OPTS[0];
 
 export const numOr0 = (v: any) => Number(v ?? 0) || 0;
@@ -97,6 +103,8 @@ export type Draft = {
   data_lancamento: string | null;
   tecidos_planejados: string[];
   status_planejamento: string;
+  /** Lacrado (Não/Sim, `modelos.lacrado` boolean NOT NULL DEFAULT false): só informativo — não trava nem é requisito de nada. */
+  lacrado: boolean;
   croqui_url: string;
   desenho_tecnico_url: string;
   fotos_modelo: string[];
@@ -162,7 +170,7 @@ export const emptyDraft = (): Draft => ({
   categoria_principal_id: null,
   subcategoria1_id: null, subcategoria2_id: null, origem: "interno", preco_venda: null, preco_atacado: null, markup_editado: null, data_lancamento: null,
   tecidos_planejados: [],
-  status_planejamento: "em_planejamento", croqui_url: "", desenho_tecnico_url: "", fotos_modelo: [], fotos_referencia: [],
+  status_planejamento: "em_planejamento", lacrado: false, croqui_url: "", desenho_tecnico_url: "", fotos_modelo: [], fotos_referencia: [],
   observacoes_gerais: "",
   observacoes_mao_obra: "",
   versao: 1, modelo_base_id: null,
@@ -204,6 +212,8 @@ export function draftFromModeloRow(data: any): Draft {
     data_lancamento: data.data_lancamento ?? null,
     tecidos_planejados: data.tecidos_planejados ?? [],
     status_planejamento: data.status_planejamento ?? "em_planejamento",
+    // NOT NULL no banco; só `true` literal vale true (ausente/null/qualquer outra coisa = não lacrado — a linha vazia ≡ emptyDraft).
+    lacrado: data.lacrado === true,
     croqui_url: data.croqui_url ?? "",
     desenho_tecnico_url: data.desenho_tecnico_url ?? "",
     fotos_modelo: data.fotos_modelo ?? [],

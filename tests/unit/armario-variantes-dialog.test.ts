@@ -19,7 +19,7 @@ vi.mock("@/components/plan-tecido/ModeloThumb", () => ({ ModeloThumb: () => null
 
 const {
   VariantesDialog, achatarVariantes, filtrarEntradas, VARIANTE_DRAG_PREFIXO,
-  filtrarPorFacetas, opcoesDosFiltros, podarFiltros, contarFiltrosAtivos, chaveCor, FILTROS_VAZIOS,
+  filtrarPorFacetas, opcoesDosFiltros, podarFiltros, contarFiltrosAtivos, chaveCor, FILTROS_VAZIOS, PLANEJAMENTO_ROTULO,
 } = await import("@/components/armario/VariantesDialog");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { DndContext } = await import("@dnd-kit/core");
@@ -290,9 +290,16 @@ describe("filtros por faceta (puro)", () => {
     expect(opcoesDosFiltros(so, F0).estados.map((o) => o.id)).toEqual(["disponivel"]);
   });
 
-  it("Planejamento: usa os valores NORMALIZADOS da RPC (em_planejamento/planejado/reprovado)", () => {
+  it("Planejamento: os rótulos vêm da lista única de status (planejado = Em desenvolvimento; aprovado entra)", () => {
+    expect(PLANEJAMENTO_ROTULO.em_planejamento).toBe("Em planejamento");
+    expect(PLANEJAMENTO_ROTULO.planejado).toBe("Em desenvolvimento");
+    expect(PLANEJAMENTO_ROTULO.aprovado).toBe("Aprovado");
+    expect(PLANEJAMENTO_ROTULO.reprovado).toBe("Reprovado");
+  });
+
+  it("Planejamento: usa os valores NORMALIZADOS da RPC (em_planejamento/planejado/aprovado/reprovado)", () => {
     const e = entradasTodos();
-    expect(opcoesDosFiltros(e, F0).planejamentos.map((o) => `${o.id}=${o.nome}`)).toEqual(["em_planejamento=Em planejamento", "planejado=Planejado", "reprovado=Reprovado"]);
+    expect(opcoesDosFiltros(e, F0).planejamentos.map((o) => `${o.id}=${o.nome}`)).toEqual(["planejado=Em desenvolvimento", "em_planejamento=Em planejamento", "reprovado=Reprovado"]); // o dropdown ordena pelo NOME mostrado
     expect(nomes(filtrarPorFacetas(e, { ...F0, planejamento: ["reprovado"] }))).toEqual(["Bolsa Palha/Bege"]);
     expect(nomes(filtrarPorFacetas(e, { ...F0, planejamento: ["planejado"] }))).toEqual(["Vestido Lis/Azul", "Vestido Lis/Verde", "Brinco Sol/Azul", "Brinco Sol/Dourado"]);
   });

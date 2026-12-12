@@ -16,7 +16,7 @@ const ROTULO_CONFLITO_PLAN: Record<string, string> = {
   mes_id: "Mês de Planejamento", ano_id: "Ano",
   categoria_principal_id: "Categoria", subcategoria1_id: "Subcategoria 1", subcategoria2_id: "Subcategoria 2",
   origem: "Origem", preco_venda: "Preço para venda", preco_atacado: "Preço atacado", markup_editado: "Markup aplicado", data_lancamento: "Data de Lançamento",
-  tecidos_planejados: "Tecido Planejado", status_planejamento: "Status",
+  tecidos_planejados: "Tecido Planejado", status_planejamento: "Status", lacrado: "Lacrado",
   croqui_url: "Foto do Croqui", desenho_tecnico_url: "Desenho Técnico",
   fotos_modelo: "Fotos do modelo", fotos_referencia: "Fotos de referência",
   observacoes_gerais: "Observações Gerais", observacoes_mao_obra: "Observação de mão de obra",
@@ -130,8 +130,9 @@ export const CAMPOS_EQUIPE_FORA_DO_HEADER = [
 // capacidade que o Dev já tinha (paridade com `custo_simulado`/`descricao_produto` — o princípio "nem
 // ganha nem perde" tratava esses 2 como "nunca gated" na rodada 1, mas o mais correto é classificá-los
 // como plan-only, já que só o Sheet do Planejamento os toca de fato).
+// Dez/2026 (Status/Lacrado) — `lacrado` entra aqui: é campo do Planejamento (o Dev antigo não o conhecia; "nem ganha nem perde").
 export const CAMPOS_SO_PLANEJAMENTO_DRAFT = [
-  "status_planejamento", "origem", "titulo_pagina", "peso_kg", "comprimento_cm", "largura_cm", "altura_cm",
+  "status_planejamento", "lacrado", "origem", "titulo_pagina", "peso_kg", "comprimento_cm", "largura_cm", "altura_cm",
   "tamanho_tipo", "versao", "preco_venda", "preco_atacado", "preco_anterior", "data_lancamento", "ncm",
   "custo_simulado", "descricao_produto", "markup_editado", "modelo_base_id",
 ] as const satisfies readonly (keyof Draft)[];
@@ -304,6 +305,8 @@ export function camposParaDuplicar(draft: Draft): Record<string, unknown> {
   const out: Record<string, unknown> = { ...rest };
   for (const k of CAMPOS_DEV_DRAFT) if (k !== "observacoes_gerais") delete out[k];
   out.descricao_produto = textoOuNull(draft.descricao_produto);
+  // Lacrado: a nova versão (cópia) nasce NÃO lacrada — o lacre é da peça/versão de origem, não herda.
+  out.lacrado = false;
   const { titulo_pagina: _tn, ...novos } = camposNovosParaPayload(draft);
   Object.assign(out, novos);
   // O INSERT do servidor confere o NCM SEMPRE (o UPDATE só quando muda): a cópia leva só o NCM NORMALIZADO que fecha 8 números ("6104.4300" →

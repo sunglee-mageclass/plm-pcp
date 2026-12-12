@@ -639,7 +639,7 @@ describe("células: controle, opções em cascata, textos", () => {
     expect(textoDaCelula(l, byKey("linha_id")!, resolver)).toBe("Casual");
     expect(textoDaCelula(l, byKey("grupo")!, resolver)).toBe("Vestuário");
     expect(textoDaCelula(l, byKey("versao")!, resolver)).toBe("v2");
-    expect(textoDaCelula(l, byKey("status_planejamento")!, resolver)).toBe("Planejado");
+    expect(textoDaCelula(l, byKey("status_planejamento")!, resolver)).toBe("Em desenvolvimento");
     expect(textoDaCelula(l, byKey("data_lancamento")!, resolver)).toBe("23/11/2026");
     expect(textoDaCelula(l, byKey("origem")!, resolver)).toBe("Revenda");
     expect(textoDaCelula(l, byKey("preco_atacado")!, resolver)).toBe("1.234,50");

@@ -141,10 +141,11 @@ test("CONEXÃO — Novo Modelo (Planejamento) vira card no Desenvolvimento (e li
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Novo Modelo")).toBeVisible();
   await dialog.getByRole("textbox").first().fill(nome); // 1º textbox = "Nome do Modelo"
-  // Status "Planejado": SEM isso o modelo nasce "em_planejamento" e o Desenvolvimento
+  // Status "Em desenvolvimento" (o valor gravado segue `planejado`): SEM isso o modelo nasce "em_planejamento" e o Desenvolvimento
   // (que filtra status_planejamento='planejado', linha 133) NÃO o mostra — regra do negócio.
-  await dialog.getByRole("combobox").filter({ hasText: "Em Planejamento" }).click();
-  await page.getByRole("option", { name: "Planejado", exact: true }).click();
+  // ⚠️ Este e2e roda contra a PRODUÇÃO: os nomes novos ("Em planejamento"/"Em desenvolvimento") só casam DEPOIS do deploy desta frente.
+  await dialog.getByRole("combobox").filter({ hasText: "Em planejamento" }).click();
+  await page.getByRole("option", { name: "Em desenvolvimento", exact: true }).click();
   await dialog.getByRole("button", { name: "Salvar" }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 }); // salvar fecha o dialog
 
