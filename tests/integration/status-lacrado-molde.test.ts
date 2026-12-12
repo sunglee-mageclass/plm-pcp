@@ -429,7 +429,9 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
         expect(l.rotulos[0], `Relatório ${v}`).toBe(rotuloStatusPlanejamento(v));
       }
       // Exportar: o core com a coleção própria devolve 1 linha de nível 1 por card
-      const nomes = Object.fromEntries(await Promise.all(valores.map(async (v) => [v, (await lerCard(c, ids[v])).nome] as const)));
+      // Uma consulta de cada vez: várias `c.query` ao mesmo tempo no MESMO client (o `Promise.all` de antes) dão aviso de deprecação no pg 8 e quebram no pg 9.
+      const nomes: Record<string, string> = {};
+      for (const v of valores) nomes[v] = (await lerCard(c, ids[v])).nome;
       const ex = (
         await um<{ j: any }>(c, "select public._exportar_produtos_core($1::uuid, $2, null, $3::text[], $4::text[], 500, 0) as j", [
           T,

@@ -179,8 +179,9 @@ const INTEGRACAO = new Set([
   "integracao_previa",
   "integracao_gerar_json_ler",
 ]);
-/** Funções em que 'reprovado' aparece como CHAVE/rótulo/valor (coluna do board, chave de requisito, chave de JSON), não como
- *  predicado sobre o status do card. */
+/** Funções em que 'reprovado' aparece como CHAVE/rótulo/valor (coluna do board, chave de requisito, chave de JSON, rótulo de status
+ *  na tela), não como predicado sobre o status do card. `_exportar_produtos_core` e `_relatorio_dim_sql` entram pelo mapeamento de rótulo
+ *  `WHEN 'reprovado' THEN 'Reprovado'` do Status/Lacrado/Molde (20261230110000): o CHECK da T4 já garante a chave minúscula no dado. */
 const CHAVE_LITERAL = new Set([
   "_kanban_resolve_key",
   "_kanban_status_rows_raw",
@@ -188,6 +189,8 @@ const CHAVE_LITERAL = new Set([
   "_kanban_coluna_manual",
   "_kanban_derivar_puro",
   "_kanban_faltando_para",
+  "_exportar_produtos_core",
+  "_relatorio_dim_sql",
   "integracao_previa",
   "integracao_listar",
   "integracao_gerar_json_ler",
@@ -220,8 +223,8 @@ const GRAFIAS: [string, Set<string> | null, RegExp][] = [
     new Set(["consumo_por_oc"]),
     /(?:(?:\w+\.)?status_planejamento\s+IS\s+DISTINCT\s+FROM|COALESCE\(\s*(?:\w+\.)?status_desenvolvimento\s*,\s*''\s*\)\s*<>)\s*$/i,
   ],
-  // chave/rótulo/valor: tupla/lista/JSON ("(", ",", começo de linha), jsonb - 'chave', THEN 'valor', c.key = 'chave'
-  ["chave", CHAVE_LITERAL, /(?:^\s*|[(,]\s*|\s-\s*|\bTHEN\s+|\b\w+\.(?:key|alias_key|k)\s*=\s*)$/i],
+  // chave/rótulo/valor: tupla/lista/JSON ("(", ",", começo de linha), jsonb - 'chave', WHEN 'chave' (mapeamento de rótulo), THEN 'valor', c.key = 'chave'
+  ["chave", CHAVE_LITERAL, /(?:^\s*|[(,]\s*|\s-\s*|\bWHEN\s+|\bTHEN\s+|\b\w+\.(?:key|alias_key|k)\s*=\s*)$/i],
 ];
 type Ocorrencia = { fn: string; sig: string; linha: string; grafia: string | null };
 function classifica(fn: string, sig: string, prosrc: string): Ocorrencia[] {

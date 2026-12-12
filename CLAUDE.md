@@ -1375,7 +1375,11 @@ e verifique** — o repo muda rápido.
     (site novo + banco velho = o Salvar do Sheet recusa `header_campo_invalido: lacrado,molde`). **Volta LIFO:** SITE → `20261230110000_down` (NEUTRO: devolve os 5
     textos; as colunas e os valores FICAM; ⚠️ SITE ANTES do `_down` — site novo + banco neutro = TODO Salvar do Sheet recusa) → `20261230100000_down` → …;
     `_down_drop` opcional DEPOIS (DROP COLUMN: AccessExclusive em `modelos`; com `lacrado = true` ou `molde` preenchido exige `SET LOCAL
-    app.confirmo_apagar_lacrado_molde = 'sim'`; sem o `_down` antes recusa). **Inversos ANTIGOS que recusam (P0001, nada muda) com a ida viva — desfazer esta antes:**
+    app.confirmo_apagar_lacrado_molde = 'sim'`; sem o `_down` antes recusa). **Dados que NÃO voltam sozinhos:** o STATUS `aprovado` já gravado — o `_down` não mexe
+    em nenhum card (as colunas `lacrado`/`molde` e os valores também FICAM). Card em `aprovado` continua `aprovado`; no site VELHO ele aparece SEM status (o Select
+    antigo só conhece 3 opções) e o gate antigo do Enviar Ordem (`!== "planejado"`) o BLOQUEIA até alguém passá-lo a Planejado (pelo Sheet ou pelo BulkEdit); o
+    comprado sem Ordem em `aprovado` volta para o balde Planejamento dos Dashboards; e um filtro "Status = Aprovado" já guardado (`useUserPref`) segue filtrando a
+    lista sem a opção visível — limpar o filtro Status salvo. Nada quebra nem se perde (o Salvar do site velho mantém `aprovado`). **Inversos ANTIGOS que recusam (P0001, nada muda) com a ida viva — desfazer esta antes:**
     `20261221120000_fechamento_travas_down` (`salvar_card_planejamento`), `20261103120000_mod_kanban_colecao_down` (os 2 Dashboards), `20261226100000_exportar_lancamento_down`
     e `20261219120000_relatorio_export_colaboradores_down` (`_relatorio_dim_sql`/`_exportar_produtos_core`). Harness: gancho `SLM_TXN=1` (`db.ts`), `tests/integration/slm-helpers.ts`
     (`slmViva` = md5 de `salvar_card_planejamento` no DEPOIS, NÃO "a coluna existe": o `_down` deixa as colunas; `aplicaSlm`, `voltaSlmSePreciso`, `md5SlmSucessor` — pino

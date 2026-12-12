@@ -268,6 +268,20 @@ describe("rótulos do banner", () => {
   it("linha que não está mais no rascunho (removi): usa o tipo da linha do servidor", () => {
     expect(rotuloConflitoEquipe({ path: "linha:Z", meu: null, dele: L("Z", "estilista") }, lista)).toBe("Equipe · Estilista");
   });
+  // Seção Modelista (dez/2026): a linha de modelista mora na seção "Modelista", não na "Equipe" — o banner tem de apontar para onde ela está.
+  // A numeração é a densa por tipo (a mesma que a seção mostra) e o nome do tipo segue o rótulo da loja.
+  it("conflito numa linha de MODELISTA: o banner aponta a seção Modelista (não a Equipe), com a numeração densa e o rótulo da loja", () => {
+    const duas = idx([L("A", "modelista", "m1"), L("B", "piloteiro", "p1"), L("C", "modelista", "m2")]);
+    expect(rotuloConflitoEquipe({ path: "linha:C", meu: duas[2], dele: duas[2] }, duas)).toBe("Modelista · Modelista 2");
+    const daLoja = (t: string) => (t === "modelista" ? "Modelagista" : t);
+    expect(rotuloConflitoEquipe({ path: "linha:A", meu: duas[0], dele: duas[0] }, duas, daLoja)).toBe("Modelista · Modelagista 1");
+    // o piloteiro do meio segue na Equipe, com a numeração do SEU tipo
+    expect(rotuloConflitoEquipe({ path: "linha:B", meu: duas[1], dele: duas[1] }, duas, daLoja)).toBe("Equipe · piloteiro 1");
+  });
+  it("modelista que EU removi (fora do rascunho): ainda é da seção Modelista, só com o tipo", () => {
+    expect(rotuloConflitoEquipe({ path: "linha:Z", meu: null, dele: L("Z", "modelista") }, lista)).toBe("Modelista · Modelista");
+    expect(rotuloConflitoEquipe({ path: "linha:Z", meu: L("Z", " modelista "), dele: null }, lista)).toBe("Modelista · Modelista");
+  });
   it("resumo legível da linha (e do 'removida')", () => {
     expect(resumoLinhaEquipe(L("B", "piloteiro", "p1", "2026-12-09"), nomes)).toBe("Piloteiro · Paula · 09/12/2026");
     expect(resumoLinhaEquipe(L("A", "modelista", "m1"), nomes)).toBe("Modelista · Marta");

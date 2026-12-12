@@ -14,7 +14,7 @@
  * (é a posição: remover do meio reindexa as de baixo sem "tocá-las").
  */
 import { igual, mergeDraft, mergeLinhas, type Conflito, type MergeResult } from "@/lib/colab/merge";
-import { reconciliarIdsEquipe, reindexarColaboradores, type LinhaColaborador } from "./colaboradores";
+import { ehLinhaModelista, reconciliarIdsEquipe, reindexarColaboradores, type LinhaColaborador } from "./colaboradores";
 
 /** O que identifica o CONTEÚDO de uma linha (sem id e sem `ordem`). */
 const conteudo = (l: Pick<LinhaColaborador, "tipo" | "colaborador_id" | "data">) => ({
@@ -196,22 +196,27 @@ export function resolverConflitoEquipe(o: {
 
 const capitalizar = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-/** "Equipe · Piloteiro 2" — o número é o da lista do rascunho (numeração densa); sem a linha lá (a removi), só o tipo. */
+/**
+ * "Equipe · Piloteiro 2" — o número é o da lista do rascunho (numeração densa); sem a linha lá (a removi), só o tipo.
+ * A linha de MODELISTA mora na seção "Modelista" (não na Equipe): o banner aponta para lá — "Modelista · Modelista 1" (o 2º é o rótulo do tipo
+ * da loja + a mesma numeração densa que a seção mostra).
+ */
 export function rotuloConflitoEquipe(
   c: Conflito, linhasDoRascunho: readonly LinhaColaborador[], rotuloDoTipo: (tipo: string) => string = capitalizar,
 ): string {
   const id = c.path.slice("linha:".length);
+  const secao = (l: Pick<LinhaColaborador, "tipo">) => (ehLinhaModelista(l) ? "Modelista" : "Equipe");
   const contagem = new Map<string, number>();
   for (const l of linhasDoRascunho) {
     const tipo = (l.tipo ?? "").trim();
     if (!tipo) continue;
     const n = (contagem.get(tipo) ?? 0) + 1;
     contagem.set(tipo, n);
-    if (l.id === id) return `Equipe · ${rotuloDoTipo(tipo)} ${n}`;
+    if (l.id === id) return `${secao(l)} · ${rotuloDoTipo(tipo)} ${n}`;
   }
   const l = (c.dele ?? c.meu) as LinhaColaborador | null;
   const tipo = (l?.tipo ?? "").trim();
-  return tipo ? `Equipe · ${rotuloDoTipo(tipo)}` : "Equipe · linha";
+  return l && tipo ? `${secao(l)} · ${rotuloDoTipo(tipo)}` : "Equipe · linha";
 }
 
 /** "Piloteiro · Paula · 09/12/2026" (data só quando há); null = "removida". */
