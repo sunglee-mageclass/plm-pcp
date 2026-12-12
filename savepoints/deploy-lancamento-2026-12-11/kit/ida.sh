@@ -8,8 +8,9 @@
 #                                         ALTER TABLE pega AccessExclusive em modelos por instantes (só catálogo, sem reescrever a tabela). Nada em auth/storage/realtime. Não muda nenhum dado.
 # 55P03/40P01 (trava de tempo / deadlock) = NADA mudou naquela migration: rode o script de novo (o que já está DEPOIS ele pula) — e a reexecução também em horário calmo.
 # O que este script faz: Passo 0 (aborta em qualquer INESPERADO) -> exige backup conferido de menos de 6h (./backup.sh) -> pede SIM -> reconfere os md5 dos SQL -> aplica só o que está
-# ANTES (ou NEUTRA = depois da volta) MEDINDO o tempo de cada uma -> depois de CADA migration confere o estado pelo Passo 0 -> no fim exige as 2 DEPOIS, a lista 1 a 5 em TODA loja, 0 cards lacrados
-# (ou o mesmo número de antes, se as colunas já existiam) e nenhum status mudado -> imprime os md5 vivos e a lista por loja -> "BANCO PRONTO".
+# ANTES (ou NEUTRA = depois da volta) MEDINDO o tempo de cada uma -> depois de CADA migration confere o estado pelo Passo 0 -> no fim exige as 2 DEPOIS, TODA loja com opção de Lançamento (na 1ª ida,
+# com a lista 1 a 5 COMPLETA; numa ida refeita depois de uma volta, pelo menos 1 opção: a loja pode ter removido uma que não usava), 0 cards lacrados (ou o mesmo número de antes, se as colunas já
+# existiam) e nenhum status mudado -> imprime os md5 vivos e a lista por loja -> "BANCO PRONTO".
 # Qualquer outro erro = PARE e avise (não tente de novo no escuro). Smoke de ESCRITA não existe aqui (nada de UPDATE de teste em produção): a prova de comportamento está no ensaio na cópia
 # local; aqui só se confere o catálogo (md5, ACL, colunas, policy) e os números.
 set -euo pipefail
@@ -20,7 +21,7 @@ db_init
 echo "== estado ANTES da ida (Passo 0 inteiro, só leitura) =="
 SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; echo; die "o Passo 0 não está limpo (veja acima). Nada foi aplicado."; }
 grep -E '^(OK git|     md5|     migrations|RESUMO|  OK |  AVISO|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
-E1="$(resultado "$SAIDA" m100000)"; E2="$(resultado "$SAIDA" m110000)"
+E1="$(resultado "$SAIDA" m100000)"; E2="$(resultado "$SAIDA" m110000)"; TAB0="$(resultado "$SAIDA" tabela_lancamento)"   # TAB0 = a tabela lancamento_opcoes JÁ existia antes desta ida? (t/f)
 LAC0="$(resultado "$SAIDA" lacrados)"; MOL0="$(resultado "$SAIDA" moldes)"; APR0="$(resultado "$SAIDA" aprovados)"; LOJAS0="$(resultado "$SAIDA" lojas)"; INV0="$(resultado "$SAIDA" invalidos)"
 
 mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
@@ -42,7 +43,7 @@ else
   fi
   if [ "$E2" = "DEPOIS" ]; then echo "   2) $M_SLM   (já aplicada: pulo)"; else
     echo "   2) $M_SLM   [estado $E2] acrescenta as colunas Lacrado e Molde em modelos (nenhum card muda) e troca o texto de 5 funções."
-    echo "      TRAVA: a tabela modelos fica sem aceitar escrita por instantes (milissegundos)."
+    echo "      TRAVA: a tabela modelos fica parada (leitura e escrita) por instantes (milissegundos; se houver fila, até ~1,5 s)."
   fi
   echo
   echo "ALVO (sem senha): $(db_alvo_seguro "$DB")"
@@ -78,9 +79,18 @@ grep -E '^(RESULTADO|VEREDITO)' <<<"$SAIDA2" || true
 for k in base59:OK m100000:DEPOIS m110000:DEPOIS; do
   [ "$(resultado "$SAIDA2" "${k%%:*}")" = "${k#*:}" ] || die "${k%%:*} não ficou ${k#*:} ('$(resultado "$SAIDA2" "${k%%:*}")'). NÃO publique o site."
 done
-LOJAS1="$(resultado "$SAIDA2" lojas)"; OPC1="$(resultado "$SAIDA2" opcoes)"
-[ "$(resultado "$SAIDA2" lojas_sem_1a5)" = "0" ] || die "$(resultado "$SAIDA2" lojas_sem_1a5) loja(s) ficaram SEM a lista de Lançamento 1 a 5 (bloco P). NÃO publique o site; avise."
-[ "$OPC1" -ge "$((LOJAS1 * 5))" ] || die "a tabela lancamento_opcoes tem $OPC1 opção(ões) para $LOJAS1 loja(s): esperado pelo menos $((LOJAS1 * 5)) (1 a 5 por loja). NÃO publique o site; avise."
+LOJAS1="$(resultado "$SAIDA2" lojas)"; OPC1="$(resultado "$SAIDA2" opcoes)"; SEM15_1="$(resultado "$SAIDA2" lojas_sem_1a5)"; SEMOPC1="$(resultado "$SAIDA2" lojas_sem_opcao)"
+# SEMPRE (em qualquer estado de partida): toda loja tem pelo menos 1 opção de Lançamento (a migration semeia 1 a 5 para a loja que está sem linha; a RPC de excluir recusa a última)
+[ "$SEMOPC1" = "0" ] || die "${SEMOPC1:-?} loja(s) ficaram SEM nenhuma opção de Lançamento (bloco P; o esperado é 0). NÃO publique o site; avise."
+if [ "$E1" = "ANTES" ] && [ "$TAB0" = "f" ]; then
+  # 1ª ida de verdade (a tabela nasceu AGORA): toda loja nasce com a lista 1 a 5 completa
+  [ "$SEM15_1" = "0" ] || die "$SEM15_1 loja(s) ficaram SEM a lista de Lançamento 1 a 5 (bloco P). NÃO publique o site; avise."
+  [ "$OPC1" -ge "$((LOJAS1 * 5))" ] || die "a tabela lancamento_opcoes tem $OPC1 opção(ões) para $LOJAS1 loja(s): esperado pelo menos $((LOJAS1 * 5)) (1 a 5 por loja). NÃO publique o site; avise."
+else
+  # a tabela JÁ existia (ida refeita depois de uma volta, ou ida rodada de novo com tudo DEPOIS): depois do deploy a loja pode ter REMOVIDO uma opção 1 a 5 que não usava, e a migration só semeia
+  # loja SEM linha — então a lista 1 a 5 pode estar incompleta de propósito. Isso NÃO é erro e NÃO impede publicar o site.
+  [ "$SEM15_1" = "0" ] || echo "AVISO: $SEM15_1 loja(s) não têm a lista 1 a 5 completa (removeram opções que não usavam, antes da volta ou depois do deploy). É normal numa ida refeita: cada loja segue com pelo menos 1 opção."
+fi
 # a ida NÃO muda dado nenhum: o status 'aprovado' e os Lacrados/Moldes têm de ser os de antes (0 se as colunas ainda não existiam)
 [ "$(resultado "$SAIDA2" aprovados)" = "$APR0" ] || die "o número de cards em 'aprovado' mudou durante a ida ($APR0 -> $(resultado "$SAIDA2" aprovados)): avise."
 if [ "$E2" = "ANTES" ]; then LAC_ESP=0; MOL_ESP=0; else LAC_ESP="$LAC0"; MOL_ESP="$MOL0"; fi
@@ -89,7 +99,9 @@ if [ "$E2" = "ANTES" ]; then LAC_ESP=0; MOL_ESP=0; else LAC_ESP="$LAC0"; MOL_ESP
 echo
 echo "== PÓS-IDA: a lista de Lançamento por loja e os md5 vivos (têm de ser iguais ao esperado) =="
 sed -n '/^== P\./,/^== FIM P/p' <<<"$SAIDA2" | sed '1d;$d'
-echo "OK: as 2 migrations DEPOIS | $LOJAS1 loja(s) com a lista 1 a 5 ($OPC1 opções) | 0 loja sem lista | cards lacrados = $(resultado "$SAIDA2" lacrados) | cards com molde = $(resultado "$SAIDA2" moldes) | cards em 'aprovado' = $(resultado "$SAIDA2" aprovados) (inalterado)."
+if [ "$E1" = "ANTES" ] && [ "$TAB0" = "f" ]; then LISTA_OK="$LOJAS1 loja(s) com a lista 1 a 5 ($OPC1 opções) | 0 loja sem lista"
+else LISTA_OK="$LOJAS1 loja(s) com opção de Lançamento ($OPC1 opções no total; $SEM15_1 sem a lista 1 a 5 completa) | 0 loja sem nenhuma opção"; fi
+echo "OK: as 2 migrations DEPOIS | $LISTA_OK | cards lacrados = $(resultado "$SAIDA2" lacrados) | cards com molde = $(resultado "$SAIDA2" moldes) | cards em 'aprovado' = $(resultado "$SAIDA2" aprovados) (inalterado)."
 [ "$DUR_LANC" = "-" ] && [ "$DUR_SLM" = "-" ] || echo "TEMPO desta ida: Lançamento ${DUR_LANC} s | Status/Lacrado/Molde ${DUR_SLM} s   (log: $LOG)"
 
 echo

@@ -141,7 +141,7 @@ url_menciona_producao() { case "$1" in *"$PROD_REF"*) return 0 ;; esac; return 1
 db_init() {
   exige_ensaio_ganchos
   if [ "$MODO_ENSAIO" = "1" ]; then DBURL_FILE="$KIT_ENSAIO_DBURL_FILE"; else DBURL_FILE="/tmp/dburl.txt"; fi
-  [ -r "$DBURL_FILE" ] || die "não consegui ler $DBURL_FILE (a URL do banco, convenção do projeto)"
+  [ -r "$DBURL_FILE" ] || die "não consegui ler $DBURL_FILE (a URL do banco, convenção do projeto). Se o arquivo sumiu (o macOS pode limpar arquivo parado em /tmp), PARE e avise: nada foi feito, e a senha não deve ser colada em lugar nenhum."
   DB="$(cat "$DBURL_FILE")"
   [ -n "$DB" ] || die "$DBURL_FILE está vazio"
   local perm
@@ -149,7 +149,7 @@ db_init() {
   case "$perm" in
     600|400) ;;
     *) echo "!!!!!!!! AVISO: $DBURL_FILE está com permissão $perm — a URL tem a SENHA do banco e outros usuários desta máquina podem lê-la."
-       echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE   e, no fim do deploy:  rm -f $DBURL_FILE" ;;
+       echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE   (NÃO apague este arquivo no fim do deploy: ainda há deploys na fila que o usam)" ;;
   esac
   export PGCONNECT_TIMEOUT=15   # sem rede o psql não pendura
   if [ "$MODO_ENSAIO" = "1" ]; then

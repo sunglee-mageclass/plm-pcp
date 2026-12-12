@@ -28,7 +28,7 @@ echo "         Site NOVO + banco neutro = todo Salvar do Sheet recusa: o site vo
 SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "o Passo 0 (--volta) não conseguiu ler o banco (veja acima): não desfaço no escuro. Avise."; }
 grep -E '^(banco alvo|MODO|AVISO|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 E1="$(resultado "$SAIDA" m100000)"; E2="$(resultado "$SAIDA" m110000)"
-APR="$(resultado "$SAIDA" aprovados)"; LAC="$(resultado "$SAIDA" lacrados)"; MOL="$(resultado "$SAIDA" moldes)"; OPC="$(resultado "$SAIDA" opcoes)"; NOMEDIF="$(resultado "$SAIDA" opcoes_nome_diferente)"
+APR="$(resultado "$SAIDA" aprovados)"; LAC="$(resultado "$SAIDA" lacrados)"; MOL="$(resultado "$SAIDA" moldes)"; OPC="$(resultado "$SAIDA" opcoes)"; NOMEDIF="$(resultado "$SAIDA" opcoes_nome_diferente)"; FORA="$(resultado "$SAIDA" fora_de_1a5)"
 case "$E1" in ANTES|DEPOIS|NEUTRA) ;; *) die "a Lançamento (20261230100000) está em estado fora do esperado ('$E1'): veja o bloco A1 do Passo 0 acima (outra frente mexeu nas funções?). Não desfaço no escuro. Avise." ;; esac
 case "$E2" in ANTES|DEPOIS|NEUTRA) ;; *) die "a Status/Lacrado/Molde (20261230110000) está em estado fora do esperado ('$E2'): veja o bloco A2 do Passo 0 acima. Não desfaço no escuro. Avise." ;; esac
 
@@ -50,6 +50,12 @@ echo "   - Status 'aprovado': hoje $APR card(s) estão em 'aprovado'. A volta N�
 echo "     até alguém passar o card para 'Planejado' (pelo Sheet ou pela edição em massa). Um filtro salvo 'Status = Aprovado' continua filtrando a lista sem a opção visível: limpe o filtro Status salvo."
 echo "   - Lacrado e Molde: $LAC card(s) lacrado(s) e $MOL com molde preenchido FICAM gravados (as colunas ficam; ninguém as vê no site velho)."
 echo "   - Lançamento: a tabela com $OPC opção(ões) FICA ($NOMEDIF com nome diferente do número, ou seja, renomeadas pelas lojas); o site velho volta a mostrar 1 a 5 e os cards continuam com o número."
+if [ "${FORA:-0}" != "0" ]; then
+  echo "   - Lançamento ACIMA de 5: hoje há ${FORA} ocorrência(s) de Lançamento com número MAIOR que 5 (opção que uma loja criou: 6, 7...). O site VELHO só conhece 1 a 5: esses cards aparecem SEM Lançamento,"
+  echo "     e um filtro salvo 'Lançamento nº = 6' filtra sem a opção visível (limpe os filtros salvos de 'Lançamento nº'). Nada se perde: o número continua gravado no card e volta a aparecer no site novo."
+else
+  echo "   - Lançamento ACIMA de 5: hoje nenhuma ocorrência (nenhuma loja criou a opção 6 ou maior). Se houvesse, o site VELHO (que só conhece 1 a 5) mostraria esses cards SEM Lançamento."
+fi
 ok=""; read -r -p "Site já voltado? Digite SIM para desfazer o banco: " ok || ok=""
 [ "$ok" = "SIM" ] || { echo "cancelado"; exit 1; }
 
@@ -75,3 +81,5 @@ echo "BANCO VOLTOU (estado NEUTRA/NEUTRA): as 5 funções da Status/Lacrado/Mold
 echo "O que FICA de propósito: a tabela public.lancamento_opcoes (com os nomes das lojas), as colunas modelos.lacrado e modelos.molde e os valores gravados."
 echo "Para apagar o que sobra (opcional, só depois, HORÁRIO CALMO):  cd \"$KIT\" && ./volta-drop.sh"
 echo "Para aplicar de novo: cd \"$KIT\" && ./ida.sh   (o estado NEUTRA conta como 'a ida restaura')."
+echo "⚠️ Nunca reaplique migrations ANTIGAS com a ida deste deploy no banco (elas redefinem as mesmas funções SEM guarda e desfariam esta entrega calados): 20261108100000, 20261122100000, 20261125105000, 20261007100000"
+echo "   (desta entrega) e 20261018100000, 20261014100000, 20261005100000, 20261019300000, 20260930180000, 20260903120000/130000/140000 e 20260908240000 (do 59º, que continua valendo)."

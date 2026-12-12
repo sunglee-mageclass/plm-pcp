@@ -36,7 +36,7 @@ echo
 
 BASE="$(resultado "$OUT" base59)"; M1="$(resultado "$OUT" m100000)"; M2="$(resultado "$OUT" m110000)"; ORD="$(resultado "$OUT" ordem)"
 INV="$(resultado "$OUT" invalidos)"; FORA="$(resultado "$OUT" fora_de_1a5)"; LOJAS="$(resultado "$OUT" lojas)"; OPC="$(resultado "$OUT" opcoes)"
-SEM15="$(resultado "$OUT" lojas_sem_1a5)"; NOMEDIF="$(resultado "$OUT" opcoes_nome_diferente)"
+SEM15="$(resultado "$OUT" lojas_sem_1a5)"; SEMOPC="$(resultado "$OUT" lojas_sem_opcao)"; NOMEDIF="$(resultado "$OUT" opcoes_nome_diferente)"
 APR="$(resultado "$OUT" aprovados)"; LAC="$(resultado "$OUT" lacrados)"; MOL="$(resultado "$OUT" moldes)"; LOC="$(resultado "$OUT" datlocprovider)"
 [ -n "$BASE" ] && [ -n "$M1" ] && [ -n "$M2" ] && [ -n "$ORD" ] && [ -n "$INV" ] && [ -n "$LAC" ] \
   || pare "a saída do Passo 0 não trouxe as linhas RESULTADO esperadas (o SQL parou antes do fim?)"
@@ -71,7 +71,8 @@ echo "  OK    Lançamento configurável (20261230100000): $(estado_txt "$M1")."
 echo "  OK    Status/Lacrado/Molde (20261230110000): $(estado_txt "$M2")."
 echo "  OK    ordem: Lançamento primeiro, Status/Lacrado/Molde depois (a segunda exige a tabela da primeira)."
 if [ "$M1" = "DEPOIS" ]; then
-  echo "  OK    Lançamento em uso: $LOJAS loja(s), $OPC opção(ões) gravadas; lojas sem a lista 1 a 5: $SEM15; opções com nome diferente do número: $NOMEDIF."
+  echo "  OK    Lançamento em uso: $LOJAS loja(s), $OPC opção(ões) gravadas; lojas sem a lista 1 a 5: $SEM15; lojas sem NENHUMA opção: ${SEMOPC:-0}; opções com nome diferente do número: $NOMEDIF."
+  [ "${SEMOPC:-0}" = "0" ] || echo "  AVISO ${SEMOPC} loja(s) estão SEM nenhuma opção de Lançamento com a migration DEPOIS: não deveria acontecer (a ida semeia 1 a 5 e a RPC de excluir recusa a última). Avise antes de publicar o site."
 else
   echo "  OK    valores de Lançamento já em uso: todos são inteiro positivo (0 inválidos); $FORA fora de 1 a 5 (cada um vira uma opção a mais na loja dele)."
 fi

@@ -147,9 +147,11 @@ SELECT
          AND (NOT :'tem_catalogo'::boolean OR :'cat_md5' = :'p_cat_d')
          AND :'tabela_existe'::boolean AND :'seed_acl_ok'::boolean AND :'funcoes_padrao_ok'::boolean AND :'sem_public_ok'::boolean AND :'rpc_grants_ok'::boolean
          AND :'tabela_acl_rls_ok'::boolean AND :'policy_ok'::boolean AND :'auditoria_ok'::boolean THEN 'DEPOIS'
-    WHEN :'seed_md5' = :'p_seed_a' AND :'wipe_ok'::boolean AND :'sal_md5' = '' AND :'exc_md5' = '' AND :'uso_md5' = ''
+    -- ANTES/NEUTRA também exigem a ACL do seed (só postgres + service_role): a pós-condição da ida confere a ACL EXATA e uma ida com a ACL fora do esperado falharia LÁ DENTRO (atômica, nada muda),
+    -- depois de o Passo 0 ter dito OK; aqui o Passo 0 já PARA.
+    WHEN :'seed_md5' = :'p_seed_a' AND :'wipe_ok'::boolean AND :'seed_acl_ok'::boolean AND :'sal_md5' = '' AND :'exc_md5' = '' AND :'uso_md5' = ''
          AND (NOT :'tem_catalogo'::boolean OR :'cat_md5' = :'p_cat_a') THEN 'ANTES'
-    WHEN :'seed_md5' = :'p_seed_a' AND :'wipe_ok'::boolean AND :'sal_md5' = :'p_sal_n' AND :'exc_md5' = :'p_exc_n' AND :'uso_md5' = :'p_uso_n'
+    WHEN :'seed_md5' = :'p_seed_a' AND :'wipe_ok'::boolean AND :'seed_acl_ok'::boolean AND :'sal_md5' = :'p_sal_n' AND :'exc_md5' = :'p_exc_n' AND :'uso_md5' = :'p_uso_n'
          AND :'tabela_existe'::boolean AND (NOT :'tem_catalogo'::boolean OR :'cat_md5' = :'p_cat_a') THEN 'NEUTRA'
     ELSE 'INESPERADO' END AS est_100000
 \gset
@@ -285,15 +287,21 @@ SELECT to_regclass('public.lancamento_opcoes') IS NOT NULL AS tem_tab
   SELECT count(*) AS n_lojas_sem_1a5 FROM public.tenants t
    WHERE EXISTS (SELECT 1 FROM generate_series(1, 5) g(n) WHERE NOT EXISTS (SELECT 1 FROM public.lancamento_opcoes o WHERE o.tenant_id = t.id AND o.numero = g.n))
   \gset
+  -- loja SEM NENHUMA opção: é o que a ida tem de garantir SEMPRE (a migration semeia 1 a 5 só para loja sem linha, e a RPC de excluir recusa a última). "Sem a lista 1 a 5" (acima) pode ser
+  -- legítimo depois de uma volta + ida refeita: a loja pode ter removido uma opção que não usava; por isso a ida só exige a lista COMPLETA na 1ª vez (tabela nova).
+  SELECT count(*) AS n_lojas_sem_opcao FROM public.tenants t
+   WHERE NOT EXISTS (SELECT 1 FROM public.lancamento_opcoes o WHERE o.tenant_id = t.id)
+  \gset
   SELECT count(*) AS n_nome_diferente FROM public.lancamento_opcoes WHERE nome <> numero::text
   \gset
 \else
   \set n_opcoes 0
   \set n_lojas_sem_1a5 0
+  \set n_lojas_sem_opcao 0
   \set n_nome_diferente 0
 \endif
 SELECT :'n_lojas' AS lojas, :'n_aprovados' AS cards_aprovados, :'n_lacrado' AS cards_lacrados, :'n_molde' AS cards_com_molde, :'n_opcoes' AS opcoes_de_lancamento,
-       :'n_lojas_sem_1a5' AS lojas_sem_a_lista_1_a_5, :'n_nome_diferente' AS opcoes_com_nome_diferente_do_numero;
+       :'n_lojas_sem_1a5' AS lojas_sem_a_lista_1_a_5, :'n_lojas_sem_opcao' AS lojas_sem_nenhuma_opcao, :'n_nome_diferente' AS opcoes_com_nome_diferente_do_numero;
 
 \echo
 \echo '== P. PÓS-IDA (só aparece com as 2 migrations aplicadas): a lista de Lançamento por loja e os md5 vivos das funções =='
@@ -346,6 +354,7 @@ SELECT datlocprovider AS datloc FROM pg_database WHERE datname = current_databas
 \echo RESULTADO tabela_lancamento :tem_tab
 \echo RESULTADO opcoes :n_opcoes
 \echo RESULTADO lojas_sem_1a5 :n_lojas_sem_1a5
+\echo RESULTADO lojas_sem_opcao :n_lojas_sem_opcao
 \echo RESULTADO opcoes_nome_diferente :n_nome_diferente
 \echo RESULTADO aprovados :n_aprovados
 \echo RESULTADO lacrados :n_lacrado
