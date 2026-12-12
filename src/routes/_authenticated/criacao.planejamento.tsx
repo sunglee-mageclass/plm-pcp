@@ -52,6 +52,7 @@ import { useFilterState } from "@/hooks/useFilterState";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { opcoesLancamento, opcoesLancamentoComValores } from "@/lib/lancamentos-opcoes";
 import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
+import { OPCOES_LACRADO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
 import { ProdutosGradeAba } from "@/components/planejamento/grade/ProdutosGradeAba";
@@ -129,6 +130,9 @@ type Modelo = {
   artigo_tecido1?: string | null;
   mix_id: string | null;
   lancado: boolean | null;
+  // Lacrado (Sim/Não; NULL = Não) e Molde (texto livre; NULL/vazio = sem molde): só alimentam os filtros "Lacrado" e "Molde" (dez/2026).
+  lacrado: boolean | null;
+  molde: string | null;
   // Selo da etapa do kanban (F2): a coluna do Dev só vale depois da Ordem de Criação.
   status_desenvolvimento: string | null;
   ordem_criacao_enviada: boolean | null;
@@ -165,6 +169,8 @@ function PlanejamentoPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const [search, setSearch] = useState("");
   const [fStatus, setFStatus] = useFilterState("planejamento", "Status", []); // multi: [] = todos os status
+  const [fLacrado, setFLacrado] = useFilterState("planejamento", "Lacrado", []); // multi: Sim/Não; [] = todos
+  const [fMolde, setFMolde] = useFilterState("planejamento", "Molde", []); // multi: os moldes digitados nos cards; [] = todos
   const [fEstilista, setFEstilista] = useFilterState("planejamento", "Estilista", []);
   const [fSemana, setFSemana] = useFilterState("planejamento", "Lançamento nº", []);
   // Lançamento configurável (Cadastro › Atributos): o filtro compara o NÚMERO gravado e mostra o NOME.
@@ -479,7 +485,7 @@ function PlanejamentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
+        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, lacrado, molde, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
         .order("created_at", { ascending: false });
       if (error) throw error;
       // [modularidade R11] `colecao` = rótulo (nome do OTB, senão o texto): filtro, opções e card veem o que só tem `colecao_id`.
@@ -714,7 +720,8 @@ function PlanejamentoPage() {
       const okRefAuto = (m.ref_auto ?? "").toLowerCase().includes(q);
       if (!okNome && !okRef && !okRefAuto) return false;
     }
-    if (fStatus.length && !fStatus.includes(m.status_planejamento ?? "")) return false;
+    // Status / Lacrado / Molde: regra única de `@/lib/filtros-status-lacrado-molde` (o card com status NULL conta como "Em planejamento", como a tela o mostra).
+    if (!passaStatusLacradoMolde(m, { status: fStatus, lacrado: fLacrado, molde: fMolde })) return false;
     if (fEstilista.length && !fEstilista.includes(m.estilista_id ?? "")) return false;
     if (fSemana.length && !fSemana.includes(m.semana ?? "")) return false;
     if (fMes.length && !fMes.includes(m.mes_id ?? "")) return false;
@@ -1240,6 +1247,8 @@ function PlanejamentoPage() {
             screen="planejamento"
             filters={[
               { label: "Status", value: fStatus, onChange: guarda.proteger(setFStatus), options: STATUS_OPTS.map((s) => ({ id: s.value, nome: s.label })) },
+              { label: "Lacrado", value: fLacrado, onChange: guarda.proteger(setFLacrado), options: OPCOES_LACRADO },
+              { label: "Molde", value: fMolde, onChange: guarda.proteger(setFMolde), options: opcoesMolde(modelos) },
               { label: "Lançamento", value: fLancamento, onChange: guarda.proteger(setFLancamento), options: [{ id: "pronto", nome: "Prontos para lançar" }, { id: "lancado", nome: "Lançados" }] },
               { label: "Etapa do kanban", value: fEtapaKanban, onChange: guarda.proteger(setFEtapaKanban), options: etapaKanbanOpts },
               { label: "Custo", value: fCustoFechado, onChange: guarda.proteger(setFCustoFechado), options: OPCOES_FILTRO_FECHAMENTO },

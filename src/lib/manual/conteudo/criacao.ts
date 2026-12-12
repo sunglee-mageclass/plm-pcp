@@ -51,6 +51,16 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "menu", rotulo: "Outras ações (menu ⋯)", ajuda: [
         p("No menu “⋯” do card: Duplicar (cria uma cópia ou nova versão), Importar dados (copia a ficha de outro produto como rascunho), Ficha Técnica (abre a impressão) e Cancelar Ordem (devolve o produto ao planejamento). Excluir fica no rodapé."),
       ] },
+      { campo: "filtros", rotulo: "Como buscar e filtrar a lista", ajuda: [
+        p("A lupa busca pelo nome ou pela REF. O botão “Filtros” reúne os recortes da lista: eles se somam, e marcar mais de uma opção no mesmo filtro mostra os produtos de qualquer uma delas. A sua escolha fica lembrada para a próxima vez."),
+        { tipo: "lista", itens: [
+          "Status: Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. Produto sem status conta como “Em planejamento”.",
+          "Lacrado: Sim ou Não.",
+          "Molde: a lista traz os moldes já digitados nos produtos; o produto sem molde não aparece quando você escolhe um molde.",
+          "Etapa do kanban é outro filtro: é a coluna do quadro em que o produto está, não o Status.",
+        ] },
+        p("Os demais filtros (Lançamento, Estilista, Coleção, Categoria, Origem…) funcionam do mesmo jeito."),
+      ] },
     ],
   },
   {
@@ -58,7 +68,14 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Informações Gerais do Produto",
     intro: [p("A identidade do produto: quem desenhou, como ele entra na loja, nome, classificação, onde ele se encaixa no calendário comercial (Coleção, Subcoleção, Linha, Lançamento, Mês e Ano) e os dados que vão para a página do e-commerce.")],
     campos: [
-      { campo: "status", rotulo: "Status", ajuda: [p("A situação do produto no planejamento. O card muda de coluna no quadro conforme avança; este campo mostra onde ele está.")] },
+      { campo: "status", rotulo: "Status", ajuda: [
+        p("A situação do produto no Planejamento, escolhida por você na lista: Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. O produto novo nasce Em planejamento. Este campo não é a coluna do quadro — a etapa do quadro aparece no selo do card (e no filtro “Etapa do kanban”) e muda conforme o produto avança."),
+        p("“Em desenvolvimento” e “Aprovado” liberam o “Enviar Ordem de Criação”; Em planejamento e Reprovado não liberam (a barra de baixo, em “Para enviar, falta:”, pede para definir o Status como Em desenvolvimento ou Aprovado). Ao enviar a Ordem, o produto passa a Em desenvolvimento; se já estava Aprovado, continua Aprovado. Só quem edita o Planejamento muda o Status."),
+      ] },
+      { campo: "lacrado", rotulo: "Lacrado", quando: "Sim ou Não", ajuda: [
+        p("Sim ou Não: marca que o produto está lacrado — o sinal para o PCP começar. Nasce Não (a cópia feita por Duplicar também nasce Não). É só uma marca: não trava nada, não é requisito de nenhuma etapa do quadro e não impede enviar nem lançar o produto."),
+        p("Como o Status, só quem edita o Planejamento muda o Lacrado. A lista do Planejamento e o quadro do Desenvolvimento têm o filtro “Lacrado”, e ele sai como coluna no Exportar dados."),
+      ] },
       { campo: "estilista", rotulo: "Estilista", quando: "opcional", ajuda: [p("Quem desenhou o produto. Pode ficar em branco (“— Nenhum —”).")] },
       { campo: "origem", rotulo: "Origem", ajuda: [
         p("Define como o produto entra na loja: Interno (você fabrica), Revenda (compra pronto para revender) ou Importado. Começa em Interno."),
@@ -90,11 +107,29 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
   {
     id: "desenvolvimento",
     titulo: "Desenvolvimento (equipe e cronograma)",
-    intro: [p("A equipe e as datas do produto. São os campos que antes ficavam na tela de Desenvolvimento e hoje são editados aqui mesmo.")],
+    intro: [p("A equipe e as datas do produto. São os campos que antes ficavam na tela de Desenvolvimento e hoje são editados aqui mesmo. Quem fez a modelagem não fica aqui: tem a seção “Modelista”, logo abaixo.")],
     campos: [
-      { campo: "modelista", rotulo: "Modelista", ajuda: [p("Quem fez a modelagem do produto.")] },
-      { campo: "piloteiros", rotulo: "Piloteiro(s)", ajuda: [p("Quem costurou a(s) peça(s)-piloto. Pode haver mais de um.")] },
+      { campo: "piloteiros", rotulo: "Equipe (piloteiro ou outro tipo)", ajuda: [
+        p("A lista de quem trabalhou no produto. Cada linha tem o tipo (piloteiro ou outro tipo da loja), o colaborador daquele tipo e — só no piloteiro — a data do piloto. Use “Adicionar” para incluir uma linha; pode haver quantas precisar, inclusive mais de um piloteiro. Os nomes “Piloteiro 1”, “Piloteiro 2”… vêm da ordem da lista."),
+        p("O tipo Modelista não aparece nesta lista: a modelagem é da seção “Modelista”."),
+      ] },
       { campo: "datas_dev", rotulo: "Datas (Desenho Técnico · Piloto I/II/III · Aprovação)", quando: "opcional", ajuda: [p("As datas do cronograma de desenvolvimento. Nem todo produto passa por 2ª ou 3ª pilotagem — preencha só as que se aplicam.")] },
+    ],
+  },
+  {
+    id: "modelista",
+    titulo: "Modelista",
+    intro: [p("Quem fez a modelagem do produto e o molde usado. É uma seção própria, logo depois do Desenvolvimento. As pessoas guardadas aqui são da mesma lista da Equipe: a Equipe mostra as linhas dos outros tipos e esta seção mostra só as do tipo modelista.")],
+    campos: [
+      { campo: "modelistas", rotulo: "Modelista(s)", ajuda: [
+        p("Para incluir uma modelista, use “Adicionar modelista” e escolha o colaborador (a lista traz as pessoas cadastradas com o tipo modelista). “Remover” tira só aquela linha. Pode haver 2 ou mais modelistas no mesmo produto; elas aparecem como “Modelista 1”, “Modelista 2”… pela ordem da lista."),
+        p("A seção tem a mesma trava da Equipe: depois de Enviar à Explosão — ou para quem só pode ver o Desenvolvimento — ela fica travada, e o botão “Editar” a destrava junto com a Equipe."),
+        p("Em produto de revenda, a seção segue o que a loja escolheu para a Equipe no Fluxo de Revenda (Config da Loja): se a Equipe está escondida, a Modelista também."),
+      ] },
+      { campo: "molde", rotulo: "Molde", quando: "opcional", ajuda: [
+        p("O molde usado no produto, digitado como texto livre — por exemplo, o código do molde (B-2). Em branco, o produto fica sem molde; espaços no começo e no fim são ignorados. Tem a mesma trava da Modelista."),
+        p("Duplicar copia o molde para a cópia. Replicar (no Plan. Tecido) não leva o molde: o produto novo nasce vazio, sem molde. Dá para filtrar a lista do Planejamento e o quadro do Desenvolvimento pelo Molde, e ele sai como coluna no Exportar dados."),
+      ] },
     ],
   },
   {
@@ -513,6 +548,10 @@ const DESENVOLVIMENTO: SecaoConteudoManual[] = [
       { campo: "mover", rotulo: "Mover o card · requisitos", ajuda: [p("Você move um card arrastando ou pelo menu “Mover para…”. A coluna que ainda não pode receber o card fica esmaecida — passe o mouse para ver o que falta (os requisitos de entrada daquela etapa).")] },
       { campo: "selo_etapa", rotulo: "Selo da etapa", ajuda: [p("O card mostra em que etapa está. Quando a loja usa o Kanban automático, o card avança sozinho à medida que cumpre os requisitos.")] },
       { campo: "abrir_card", rotulo: "Abrir o card (ficha)", ajuda: [p("Clicar no card abre a ficha completa do produto — o mesmo editor do Planejamento. As ações do quadro (arrastar, “Mover para…”) continuam valendo por fora da ficha.")] },
+      { campo: "filtros", rotulo: "Filtros do quadro", ajuda: [
+        p("O botão “Filtros” recorta o quadro; os recortes se somam e ficam lembrados para a próxima vez. Cuidado com os dois “status”: o filtro “Status” é a coluna do quadro (a etapa do desenvolvimento), e o filtro “Status (Planejamento)” é o Status do Sheet — Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. Produto sem status conta como “Em planejamento”."),
+        p("Também há o filtro “Lacrado” (Sim ou Não) e o filtro “Molde” (os moldes já digitados nos produtos; o produto sem molde não aparece quando você escolhe um molde). Os três ficam logo depois do filtro “Explosão”."),
+      ] },
     ],
   },
   {

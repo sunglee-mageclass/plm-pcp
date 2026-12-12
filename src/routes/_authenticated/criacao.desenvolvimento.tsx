@@ -39,6 +39,8 @@ import { FilterButton, SearchToggle, AgrupamentoButton } from "@/components/shar
 import { useCursorTip } from "@/components/shared/CursorTip";
 import { useSort } from "@/components/shared/sort";
 import { useFilterState } from "@/hooks/useFilterState";
+import { OPCOES_LACRADO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
+import { STATUS_OPTS } from "@/components/planejamento/modelo-shared";
 import { colunasVisiveis } from "@/lib/kanban-colunas-visiveis";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
 
@@ -82,6 +84,10 @@ type Modelo = {
   subcategoria1_id: string | null;
   linha_id: string | null;
   status_desenvolvimento: string | null;
+  // Status do Planejamento (4 opções; NULL = Em planejamento), Lacrado (Sim/Não; NULL = Não) e Molde (texto livre): só alimentam os filtros novos (dez/2026).
+  status_planejamento: string | null;
+  lacrado: boolean | null;
+  molde: string | null;
   fotos_modelo: string[] | null;
   desenho_tecnico_url: string | null;
   croqui_url: string | null;
@@ -162,6 +168,10 @@ function DesenvolvimentoPage() {
   const [fSub1, setFSub1] = useFilterState("desenvolvimento", "Subcategoria", []);
   const [fStatus, setFStatus] = useFilterState("desenvolvimento", "Status", []);
   const [fCad, setFCad] = useFilterState("desenvolvimento", "Explosão", []);
+  // "Status" desta tela é a COLUNA DO KANBAN; o status do Planejamento tem nome próprio (o estado persistido é por rótulo).
+  const [fStatusPlan, setFStatusPlan] = useFilterState("desenvolvimento", "Status (Planejamento)", []);
+  const [fLacrado, setFLacrado] = useFilterState("desenvolvimento", "Lacrado", []);
+  const [fMolde, setFMolde] = useFilterState("desenvolvimento", "Molde", []);
   const [fGrupo, setFGrupo] = useFilterState("desenvolvimento", "Grupo", []);
   const [fOrigem, setFOrigem] = useFilterState("desenvolvimento", "Origem", []);
   // F6 Fluxo 1 (A2): filtro de Etapas esconde colunas do kanban (individual; vazio = todas).
@@ -303,7 +313,7 @@ function DesenvolvimentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, fotos_modelo, desenho_tecnico_url, croqui_url, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
+        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, status_planejamento, lacrado, molde, fotos_modelo, desenho_tecnico_url, croqui_url, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
         .eq("ordem_criacao_enviada", true)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -475,6 +485,8 @@ function DesenvolvimentoPage() {
       const cadKey = naExplosao ? "enviado" : "nao";
       if (!fCad.includes(cadKey)) return false;
     }
+    // Status (Planejamento) / Lacrado / Molde: regra única de `@/lib/filtros-status-lacrado-molde` (a mesma da lista do Planejamento).
+    if (!passaStatusLacradoMolde(m, { status: fStatusPlan, lacrado: fLacrado, molde: fMolde })) return false;
     if (fEstilista.length && !fEstilista.includes(m.estilista_id ?? "")) return false;
     if (fModelista.length && !fModelista.includes(m.modelista_id ?? "")) return false;
     // Piloteiro casa em piloteiro1/2/3_id — OR sobre os 3 campos. Multi = "nenhum dos 3 está entre os selecionados".
@@ -897,6 +909,9 @@ function DesenvolvimentoPage() {
               { label: "Etapas", value: fEtapas, onChange: setFEtapas, options: opcoesFiltroEtapas },
               { label: "Status", value: fStatus, onChange: setFStatus, options: statusKanban.map((s) => ({ id: s.key, nome: s.label })) },
               { label: "Explosão", value: fCad, onChange: setFCad, options: [{ id: "enviado", nome: "Enviado à Explosão" }, { id: "nao", nome: "Não enviado" }] },
+              { label: "Status (Planejamento)", value: fStatusPlan, onChange: setFStatusPlan, options: STATUS_OPTS.map((s) => ({ id: s.value, nome: s.label })) },
+              { label: "Lacrado", value: fLacrado, onChange: setFLacrado, options: OPCOES_LACRADO },
+              { label: "Molde", value: fMolde, onChange: setFMolde, options: opcoesMolde(modelos) },
               { label: "Estilista", value: fEstilista, onChange: setFEstilista, options: estilistas },
               { label: "Modelista", value: fModelista, onChange: setFModelista, options: modelistas },
               { label: "Piloteiro", value: fPiloteiro, onChange: setFPiloteiro, options: piloteiros },

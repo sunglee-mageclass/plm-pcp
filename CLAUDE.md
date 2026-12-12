@@ -1649,6 +1649,25 @@ papéis, espelhando o que o Dev antigo permitia; ações de ciclo (Lançar, Dupl
 Enviar Ordem de Criação, Excluir) são só do Planejamento. `ReadOnlyScope` aplica o fieldset do
 `SheetContent` pelas 2 permissões.
 
+**Status (4 opções), Lacrado, seção Modelista e Molde (dez/2026; banco `20261230110000_status_lacrado_molde`, ver invariante 14 ›
+"Status/Lacrado/Molde"; desenho `docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md`):** na seção 1 (L1 =
+Status · Lacrado · Estilista · Origem) o **Status** tem 4 opções — Em planejamento · Em desenvolvimento · Aprovado · Reprovado — e o valor
+gravado `planejado` NÃO mudou, só o NOME na tela ("Em desenvolvimento"); `aprovado` é escolhido à mão, libera o "Enviar Ordem de Criação"
+(`statusLiberaOrdem`) e o Enviar NÃO o rebaixa (`statusAoEnviarOrdem`). **Fonte única `src/lib/status-planejamento.ts` ⇄ os 2 `CASE` do SQL**
+(`_exportar_produtos_core` e `_relatorio_dim_sql`; anti-drift em `tests/integration/status-lacrado-molde.test.ts`) — mexer na lista = os dois
+lados + o Manual. **Lacrado** (`modelos.lacrado`, Sim/Não, nasce Não, Duplicar nasce Não) mora na MESMA trava do Status (`planBloqueado`:
+só quem edita o Planejamento) e não trava nada nem vira requisito do kanban. A seção **Modelista** (`ModelistaSecao`, id `modelista`, entre
+Desenvolvimento e Códigos) edita as linhas `tipo = 'modelista'` da MESMA `draft.colaboradores` da Equipe — nada migra: a Equipe passa a
+mostrar os outros tipos e o Select de tipo dela não oferece "modelista" (`ehLinhaModelista`/`pilotosCompletos`, `src/lib/equipe/colaboradores.ts`);
+o produto de revenda segue a chave `equipe` do Fluxo de Revenda. **Molde** (`modelos.molde`, texto livre aparado, vazio = NULL) mora na seção
+Modelista, na trava do Dev (`devBloqueado`, a mesma da Equipe); Duplicar copia, Replicar nasce vazio. **Filtros** Status/Lacrado/Molde na lista
+do Planejamento e no quadro do Desenvolvimento (lá o filtro se chama "Status (Planejamento)", porque o "Status" daquela tela é a coluna do
+kanban) pela regra única `src/lib/filtros-status-lacrado-molde.ts` (`passaStatusLacradoMolde`: status pelo valor EFETIVO — NULL = Em
+planejamento —, Molde pelo texto aparado, lista vazia = não filtra); o filtro "Modelista" do Desenvolvimento segue lendo a coluna LEGADA
+`modelos.modelista_id` (que a equipe dinâmica já não atualiza) — fora desta frente. O select de `modelos-planejamento` ganhou `lacrado, molde`
+logo depois de `status_planejamento` (a sequência `subcategoria2_id, status_planejamento, fotos_modelo` segue proibida pelo `produto-grade-toggle`).
+**Banco ANTES do site** (site novo + banco velho: o Salvar do Sheet recusa `header_campo_invalido: lacrado,molde` e as 2 telas quebram no select).
+
 **Reorganização do Sheet F3.6 (set/2026, migration `20261005100000`, deploy 26/set):** a seção 1
 "Informações Gerais do Produto" (`InfoGeraisSecao.tsx`) ganhou layout novo — L2 Nome do Modelo
 (50%) | Versão (25%) | **NCM do Produto** (25%, `modelos.ncm` texto livre, sem tabela/sugestão) ·
