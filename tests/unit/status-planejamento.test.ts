@@ -101,17 +101,16 @@ describe("modelo-shared — STATUS_OPTS derivado de STATUS_PLANEJAMENTO", () => 
 // ── Card LACRADO com borda completa (dono 11/dez, prévia do acréscimo) ─────────────────────────────────────────────────────────────
 // "quando estiver lacrado, deixe a borda dos cards em planejamento de produto completa, em volta do card [...] e em desenvolvimento também".
 // Cor (dono, mesma noite): SEMPRE verde — "lacrado vem depois de aprovado", não importa o Status gravado.
-// Espessura (dono, mesma noite): "não precisa ser grossa, pode ser mesma grossura" — só a cor muda; a faixa do Status fica.
-describe("bordaCardLacrado — borda verde em volta do card lacrado, na espessura de sempre", () => {
-  it("lacrado = verde + a borda normal da tela (sem engrossar); o verde vem ANTES (twMerge não apaga a faixa esquerda)", async () => {
+// Espessura e sobreposição (dono, mesma noite): "não precisa ser grossa, pode ser mesma grossura" e "quando lacrado, deve ter a borda
+// apenas do lacrado" — fina, igual nos 4 lados, verde, SEM a faixa do Status.
+describe("bordaCardLacrado — só a borda verde do lacrado, fina e igual nos 4 lados", () => {
+  it("lacrado = borda fina verde; a faixa do Status (border-l-*) some", async () => {
     const { bordaCardLacrado } = await import("@/components/planejamento/modelo-shared");
     const { cn } = await import("@/lib/utils");
-    expect(bordaCardLacrado(true, "border")).toBe("border-emerald-500 border");
-    const plan = bordaCardLacrado(true, "border-l-4 border-l-sky-500");
-    expect(plan).not.toMatch(/border-4/);
-    expect(cn("rounded-xl border bg-card", plan)).toContain("border-emerald-500");
-    expect(cn("rounded-xl border bg-card", plan)).toContain("border-l-sky-500");
-    expect(cn("rounded-xl border bg-card", plan)).toContain("border-l-4");
+    expect(bordaCardLacrado(true, "border")).toBe("border border-emerald-500");
+    const plan = cn("rounded-xl border bg-card", bordaCardLacrado(true, "border-l-4 border-l-sky-500"));
+    expect(plan).toContain("border-emerald-500");
+    expect(plan).not.toMatch(/border-l-|border-4/);
   });
   it("não lacrado (false/null/undefined) = a borda de sempre da tela, sem mudança", async () => {
     const { bordaCardLacrado } = await import("@/components/planejamento/modelo-shared");
