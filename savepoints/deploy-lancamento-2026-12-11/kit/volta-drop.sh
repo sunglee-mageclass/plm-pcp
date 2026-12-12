@@ -9,8 +9,10 @@
 #                                                     (toda checagem de RLS lê tenants: fila de até 1,5 s) e, como nos outros DROP de tabela do projeto, pode prender TAMBÉM o login, os envios de arquivo e o
 #                                                     tempo real até o COMMIT (hook do Supabase). Sem a frase, as funções saem e a tabela FICA.
 # ⚠️ HORÁRIO CALMO. Cada arquivo é uma transação curtíssima com lock_timeout 1500ms: 55P03/40P01 = nada mudou naquela etapa, rode de novo.
-# ⚠️ BACKUP: confirmar a perda de dado (qualquer das 2 frases) EXIGE um backup conferido (OK-COMPLETO) feito DEPOIS da ida: o do Passo 2 é de ANTES e NÃO tem os valores de Lacrado/Molde nem os nomes
-#    que as lojas deram aos Lançamentos. Rode ./backup.sh antes (ele funciona no estado NEUTRA); sem esse backup o script PARA, antes de apagar qualquer coisa.
+# ⚠️ BACKUP (FALHA FECHADA): confirmar a perda de dado (qualquer das 2 frases) EXIGE um backup que PROVE ter esses dados: conferido (OK-COMPLETO, < 6 h, mesmo modo/alvo), com o estado.txt que o
+#    ./backup.sh grava dizendo que as colunas (m110000 = DEPOIS/NEUTRA) ou a tabela (tabela_lancamento = t) JÁ existiam quando ele foi feito, e mais novo que a última ida deste kit (se houver ida-*.log).
+#    O backup do Passo 2 é de ANTES da ida (estado.txt = ANTES) e NÃO tem os valores de Lacrado/Molde nem os nomes que as lojas deram aos Lançamentos; backup sem estado.txt (de outra versão do kit) também
+#    NÃO vale. Rode ./backup.sh antes (funciona no estado NEUTRA); sem prova o script PARA, antes de apagar qualquer coisa.
 # ⚠️ ORDEM: se você NÃO apagar as colunas lacrado/molde, o script NÃO oferece apagar a tabela (sem a tabela a ida não poderia ser refeita: a Status/Lacrado/Molde exige a tabela da Lançamento).
 # Aplicado com `psql -v ON_ERROR_STOP=1 -f` (nunca -1: os arquivos já têm BEGIN/COMMIT). O arquivo é conferido contra o pins.txt ANTES; a confirmação vira uma linha `SET LOCAL ... = 'sim'` logo
 # depois do BEGIN num arquivo temporário (é o que o cabeçalho de cada _down_drop manda; funciona também atrás do pooler).
@@ -38,20 +40,30 @@ if [ "$FAZ_SLM" = 0 ] && [ "$FAZ_LANC" = 0 ]; then
 fi
 
 pergunta_frase() { local r=""; read -r -p "$1" r || r=""; [ "$r" = "$2" ]; }
-# Backup que PRESTA para o que vai ser apagado: conferido (OK-COMPLETO, com dump), de menos de 6 h, do mesmo modo/alvo E feito DEPOIS da última ida deste kit (o do Passo 2 é de ANTES da ida e não tem
-# os valores de Lacrado/Molde nem os nomes que as lojas deram aos Lançamentos). Imprime a pasta, ou nada se não houver.
-backup_pos_ida() {
-  local b ult_ida
+# Backup que PROVA ter o dado que vai ser apagado (FALHA FECHADA: na dúvida, recusa). Precisa de TODOS estes fatos, lidos do próprio backup (o estado.txt é gravado pelo ./backup.sh na hora do backup):
+#   - marcador OK-COMPLETO (com dump) conferido, de menos de 6 h, do mesmo modo e do mesmo alvo (é o que o backup_recente do kit já exige);
+#   - estado.txt presente, e nele a coisa JÁ EXISTIA quando o backup foi feito: colunas lacrado/molde (m110000 = DEPOIS ou NEUTRA) ou a tabela lancamento_opcoes (tabela_lancamento = t) —
+#     um backup de ANTES da ida diz ANTES/ANTES e não vale; um backup sem estado.txt (feito por outra versão do kit) não vale;
+#   - o backup é mais NOVO que a última ida deste kit (ida-*.log), quando existe alguma.
+# $1 = slm | lanc. Imprime a pasta do backup que prova, ou NADA.
+estado_do_backup() { awk -v k="$2" '$1 == k { print $2; exit }' "$1/estado.txt" 2>/dev/null || true; }
+backup_prova_dado() {
+  local b ult_ida est
   b="$(backup_recente)" || true
-  { [ -n "$b" ] && [ -f "$b/OK-COMPLETO" ]; } || return 0
+  { [ -n "$b" ] && [ -f "$b/OK-COMPLETO" ] && [ -f "$b/estado.txt" ]; } || return 0
+  case "$1" in
+    slm)  est="$(estado_do_backup "$b" m110000)"; case "$est" in DEPOIS|NEUTRA) ;; *) return 0 ;; esac ;;
+    lanc) est="$(estado_do_backup "$b" tabela_lancamento)"; [ "$est" = "t" ] || return 0 ;;
+    *) return 0 ;;
+  esac
   ult_ida="$(ls -t "$BKP_RAIZ"/ida-*.log 2>/dev/null | head -1 || true)"
   if [ -n "$ult_ida" ] && [ ! "$b/OK-COMPLETO" -nt "$ult_ida" ]; then return 0; fi
   printf '%s' "$b"
 }
-exige_backup_pos_ida() {
-  local b; b="$(backup_pos_ida)"
-  [ -n "$b" ] || die "você confirmou APAGAR dado, mas não achei um backup CONFERIDO (OK-COMPLETO, de menos de 6 h) feito DEPOIS da ida: o do Passo 2 é de ANTES e NÃO tem os cards lacrados/com molde nem os nomes que as lojas deram aos Lançamentos. Rode agora:  cd \"$KIT\" && ./backup.sh   (funciona no estado NEUTRA) e depois ./volta-drop.sh de novo. NADA foi apagado."
-  echo "      backup que cobre estes dados: $b"
+exige_backup_que_prova() {
+  local b; b="$(backup_prova_dado "$1")"
+  [ -n "$b" ] || die "você confirmou APAGAR dado, mas não achei um backup que PROVE ter esse dado: precisa ser conferido (OK-COMPLETO), de menos de 6 horas, feito DEPOIS da ida (as colunas Lacrado/Molde ou a tabela de Lançamento já existindo, o que o ./backup.sh registra no estado.txt dele) e mais novo que a última ida. O backup do Passo 2 é de ANTES da ida e NÃO serve. Rode agora:  cd \"$KIT\" && ./backup.sh   (funciona no estado NEUTRA) e depois ./volta-drop.sh de novo. NADA foi apagado."
+  echo "      backup que prova ter estes dados: $b"
 }
 
 echo
@@ -61,9 +73,9 @@ if [ "$FAZ_SLM" = 1 ]; then
   echo "   1) ${M_SLM}_down_drop.sql  — apaga as colunas modelos.lacrado e modelos.molde (AccessExclusive em modelos por instantes)."
   if [ "$LAC" != "0" ] || [ "$MOL" != "0" ]; then
     echo "      ⚠️ Existem $LAC card(s) com Lacrado = Sim e $MOL card(s) com Molde preenchido: apagar as colunas PERDE esses valores (não há como reconstruir)."
-    echo "      (Confirmar a perda exige um backup conferido feito DEPOIS da ida: ./backup.sh funciona no estado NEUTRA.)"
+    echo "      (Confirmar a perda exige um backup que PROVE ter estes dados — feito DEPOIS da ida: ./backup.sh funciona no estado NEUTRA.)"
     if pergunta_frase "      Para apagar as colunas e PERDER esses valores, digite exatamente APAGAR LACRADO E MOLDE (qualquer outra coisa = esta etapa é PULADA e as colunas ficam): " "APAGAR LACRADO E MOLDE"; then
-      CONFIRMA_SLM=1; exige_backup_pos_ida
+      CONFIRMA_SLM=1; exige_backup_que_prova slm
     else
       FAZ_SLM=0; PULOU_SLM=1; echo "      -> etapa PULADA: as colunas lacrado/molde ficam com os valores."
     fi
@@ -78,8 +90,8 @@ if [ "$FAZ_LANC" = 1 ]; then
     # as colunas lacrado/molde ficaram: sem a tabela da Lançamento a Status/Lacrado/Molde não poderia ser aplicada de novo (a ordem fica INESPERADA no Passo 0 e a ida não a restaura sozinha)
     echo "      -> a tabela FICA (não ofereço apagar): você manteve as colunas lacrado/molde, e sem a tabela a ida NÃO poderia ser refeita (a Status/Lacrado/Molde exige a tabela da Lançamento). Apague as colunas antes, se quiser apagar a tabela."
     [ "$E1" = "NEUTRA" ] || { FAZ_LANC=0; echo "      (as funções já tinham saído: nada mais a fazer na Lançamento.)"; }
-  elif pergunta_frase "      Para APAGAR a tabela e PERDER os nomes configurados pelas lojas, digite exatamente APAGAR TABELA DE LANCAMENTOS (qualquer outra coisa = a tabela fica; exige backup conferido feito DEPOIS da ida: ./backup.sh): " "APAGAR TABELA DE LANCAMENTOS"; then
-    CONFIRMA_LANC=1; exige_backup_pos_ida
+  elif pergunta_frase "      Para APAGAR a tabela e PERDER os nomes configurados pelas lojas, digite exatamente APAGAR TABELA DE LANCAMENTOS (qualquer outra coisa = a tabela fica; exige backup que prove ter os dados, feito DEPOIS da ida: ./backup.sh): " "APAGAR TABELA DE LANCAMENTOS"; then
+    CONFIRMA_LANC=1; exige_backup_que_prova lanc
   else
     echo "      -> a tabela FICA."
     [ "$E1" = "NEUTRA" ] || { FAZ_LANC=0; echo "      (as funções já tinham saído: nada mais a fazer na Lançamento.)"; }

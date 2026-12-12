@@ -142,15 +142,20 @@ db_init() {
   exige_ensaio_ganchos
   if [ "$MODO_ENSAIO" = "1" ]; then DBURL_FILE="$KIT_ENSAIO_DBURL_FILE"; else DBURL_FILE="/tmp/dburl.txt"; fi
   [ -r "$DBURL_FILE" ] || die "não consegui ler $DBURL_FILE (a URL do banco, convenção do projeto). Se o arquivo sumiu (o macOS pode limpar arquivo parado em /tmp), PARE e avise: nada foi feito, e a senha não deve ser colada em lugar nenhum."
+  # PERMISSÃO = PARADA DURA (não só aviso): a URL tem a SENHA do banco e, com permissão aberta, outros usuários desta máquina a leem. A conferência roda no 1º script que lê o arquivo, ANTES de ler a URL
+  # e de qualquer gravação/aplicação (db_init é a 1ª coisa de todo script de banco). As chamadas ANINHADAS (o passo0.sh que a ida.sh/volta.sh/volta-drop.sh/backup.sh chamam várias vezes) herdam
+  # KIT_PERM_CONFERIDA e NÃO reconferem: uma ida NUNCA para no meio por causa disto. O arquivo NÃO é apagado nem se manda apagá-lo (há deploys na fila que o usam): só se corrige a permissão.
+  local perm
+  if [ "${KIT_PERM_CONFERIDA:-}" != "$DBURL_FILE" ]; then   # (o valor é o CAMINHO conferido: variável de outro arquivo/sessão não dispensa a conferência)
+    perm=$(stat -f '%Lp' "$DBURL_FILE" 2>/dev/null || stat -c '%a' "$DBURL_FILE" 2>/dev/null || echo "?")
+    case "$perm" in
+      600|400) ;;
+      *) die "$DBURL_FILE está com permissão $perm (a URL tem a SENHA do banco e outros usuários desta máquina podem lê-la). NADA foi feito. Rode:  chmod 600 $DBURL_FILE   e rode este script de novo. (NÃO apague o arquivo: ainda há deploys na fila que o usam.)" ;;
+    esac
+    export KIT_PERM_CONFERIDA="$DBURL_FILE"
+  fi
   DB="$(cat "$DBURL_FILE")"
   [ -n "$DB" ] || die "$DBURL_FILE está vazio"
-  local perm
-  perm=$(stat -f '%Lp' "$DBURL_FILE" 2>/dev/null || stat -c '%a' "$DBURL_FILE" 2>/dev/null || echo "?")
-  case "$perm" in
-    600|400) ;;
-    *) echo "!!!!!!!! AVISO: $DBURL_FILE está com permissão $perm — a URL tem a SENHA do banco e outros usuários desta máquina podem lê-la."
-       echo "!!!!!!!! Rode agora (não bloqueia este deploy):  chmod 600 $DBURL_FILE   (NÃO apague este arquivo no fim do deploy: ainda há deploys na fila que o usam)" ;;
-  esac
   export PGCONNECT_TIMEOUT=15   # sem rede o psql não pendura
   if [ "$MODO_ENSAIO" = "1" ]; then
     if url_menciona_producao "$DB"; then
@@ -185,6 +190,33 @@ db_alvo_seguro() {
 
 # Lê o valor de uma linha "RESULTADO <chave> <valor>" da saída do Passo 0 (em $1 = saída inteira, $2 = chave)
 resultado() { awk -v k="$2" '$1=="RESULTADO" && $2==k {print $3; exit}' <<<"$1"; }
+
+# Confere, DEPOIS da ida, as listas de Lançamento por loja (só números do Passo 0, não toca no banco). Chamada pela ida.sh no fim. Argumentos:
+#   $1 = estado da Lançamento ANTES da ida (ANTES/NEUTRA/DEPOIS)   $2 = a tabela lancamento_opcoes JÁ existia antes da ida? (t/f)
+#   $3 = lojas sem a lista 1 a 5 ANTES de aplicar    $4 = total de opções ANTES de aplicar          (lidos do Passo 0 logo antes de aplicar)
+#   $5 = lojas sem a lista 1 a 5 DEPOIS              $6 = lojas sem NENHUMA opção DEPOIS            $7 = total de opções DEPOIS     $8 = número de lojas
+# SEMPRE: nenhuma loja pode ficar sem opção. 1ª ida de verdade (ANTES e a tabela NÃO existia): TODA loja nasce com a lista 1 a 5 (>= 5 x lojas). Ida refeita (a tabela já existia: volta + ida de novo,
+# ou ida rodada de novo): a loja pode ter removido, ANTES, uma opção que não usava, então a contagem de lojas sem a lista 1 a 5 só pode FICAR IGUAL ou DIMINUIR (igual = só AVISO; AUMENTAR = erro:
+# a ida não pode tirar a lista de ninguém) e o total de opções não pode DIMINUIR. Falta de número (leitura falhou) = erro (falha fechada).
+confere_listas_lancamento() {
+  local e1="$1" tab0="$2" sem0="${3:-}" opc0="${4:-}" sem1="${5:-}" semopc1="${6:-}" opc1="${7:-}" lojas1="${8:-}"
+  [ "$semopc1" = "0" ] || die "${semopc1:-?} loja(s) ficaram SEM nenhuma opção de Lançamento (bloco P; o esperado é 0). NÃO publique o site; avise."
+  local v
+  for v in "$sem1" "$opc1" "$lojas1"; do
+    case "$v" in ""|*[!0-9]*) die "não consegui ler os números das listas de Lançamento depois da ida (lojas sem a lista 1 a 5 = '$sem1', opções = '$opc1', lojas = '$lojas1'). NÃO publique o site; avise." ;; esac
+  done
+  if [ "$e1" = "ANTES" ] && [ "$tab0" = "f" ]; then
+    [ "$sem1" = "0" ] || die "$sem1 loja(s) ficaram SEM a lista de Lançamento 1 a 5 (bloco P). NÃO publique o site; avise."
+    [ "$opc1" -ge "$((lojas1 * 5))" ] || die "a tabela lancamento_opcoes tem $opc1 opção(ões) para $lojas1 loja(s): esperado pelo menos $((lojas1 * 5)) (1 a 5 por loja). NÃO publique o site; avise."
+  else
+    for v in "$sem0" "$opc0"; do
+      case "$v" in ""|*[!0-9]*) die "não consegui ler as listas de Lançamento de ANTES da ida (lojas sem a lista 1 a 5 = '$sem0', opções = '$opc0'): sem esse número não dá para conferir a ida refeita. NÃO publique o site; avise." ;; esac
+    done
+    [ "$sem1" -le "$sem0" ] || die "a ida deixou MAIS lojas sem a lista de Lançamento 1 a 5 do que havia antes ($sem0 -> $sem1): a ida não pode tirar opção de ninguém. NÃO publique o site; avise."
+    [ "$opc1" -ge "$opc0" ] || die "o total de opções de Lançamento DIMINUIU durante a ida ($opc0 -> $opc1): a ida não apaga opção. NÃO publique o site; avise."
+    [ "$sem1" = "0" ] || echo "AVISO: $sem1 loja(s) não têm a lista 1 a 5 completa (já era assim antes da ida: removeram opções que não usavam). É normal numa ida refeita: cada loja segue com pelo menos 1 opção."
+  fi
+}
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Leitura de md5 DO TEXTO das migrations e dos inversos (nada fixo neste kit). Só o repin.sh e o pins_ok usam: o resto do kit lê o pins.txt.

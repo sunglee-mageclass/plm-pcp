@@ -22,6 +22,7 @@ echo "== estado ANTES da ida (Passo 0 inteiro, só leitura) =="
 SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; echo; die "o Passo 0 não está limpo (veja acima). Nada foi aplicado."; }
 grep -E '^(OK git|     md5|     migrations|RESUMO|  OK |  AVISO|RESULTADO|VEREDITO)' <<<"$SAIDA" || true
 E1="$(resultado "$SAIDA" m100000)"; E2="$(resultado "$SAIDA" m110000)"; TAB0="$(resultado "$SAIDA" tabela_lancamento)"   # TAB0 = a tabela lancamento_opcoes JÁ existia antes desta ida? (t/f)
+SEM15_0="$(resultado "$SAIDA" lojas_sem_1a5)"; OPC0="$(resultado "$SAIDA" opcoes)"   # as listas de Lançamento de ANTES (refeitos logo antes de aplicar, depois do SIM; ver abaixo)
 LAC0="$(resultado "$SAIDA" lacrados)"; MOL0="$(resultado "$SAIDA" moldes)"; APR0="$(resultado "$SAIDA" aprovados)"; LOJAS0="$(resultado "$SAIDA" lojas)"; INV0="$(resultado "$SAIDA" invalidos)"
 
 mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
@@ -54,6 +55,9 @@ else
   [ "$ok" = "SIM" ] || { echo "cancelado, nada foi aplicado"; exit 1; }
   # Confere DE NOVO, depois da espera do SIM, que os SQL (e o pins.txt) ainda são os aprovados: o arquivo pode ter mudado enquanto você lia a tela.
   pins_ok
+  # Refaz os números de ANTES logo antes de aplicar (depois da sua espera do SIM): é com ELES que o fim da ida compara as listas de Lançamento (uma loja pode ter mexido na lista enquanto você lia a tela).
+  PRE="$("$KIT/passo0.sh" --so-banco 2>&1)" || { mostra_falha_passo0 "$PRE"; die "o Passo 0 de antes de aplicar não está limpo (veja acima): nada foi aplicado."; }
+  SEM15_0="$(resultado "$PRE" lojas_sem_1a5)"; OPC0="$(resultado "$PRE" opcoes)"
 
   estado_de() { case "$1" in m100000) echo "$E1" ;; m110000) echo "$E2" ;; esac; }
   for par in "m100000:$M_LANC" "m110000:$M_SLM"; do
@@ -80,17 +84,9 @@ for k in base59:OK m100000:DEPOIS m110000:DEPOIS; do
   [ "$(resultado "$SAIDA2" "${k%%:*}")" = "${k#*:}" ] || die "${k%%:*} não ficou ${k#*:} ('$(resultado "$SAIDA2" "${k%%:*}")'). NÃO publique o site."
 done
 LOJAS1="$(resultado "$SAIDA2" lojas)"; OPC1="$(resultado "$SAIDA2" opcoes)"; SEM15_1="$(resultado "$SAIDA2" lojas_sem_1a5)"; SEMOPC1="$(resultado "$SAIDA2" lojas_sem_opcao)"
-# SEMPRE (em qualquer estado de partida): toda loja tem pelo menos 1 opção de Lançamento (a migration semeia 1 a 5 para a loja que está sem linha; a RPC de excluir recusa a última)
-[ "$SEMOPC1" = "0" ] || die "${SEMOPC1:-?} loja(s) ficaram SEM nenhuma opção de Lançamento (bloco P; o esperado é 0). NÃO publique o site; avise."
-if [ "$E1" = "ANTES" ] && [ "$TAB0" = "f" ]; then
-  # 1ª ida de verdade (a tabela nasceu AGORA): toda loja nasce com a lista 1 a 5 completa
-  [ "$SEM15_1" = "0" ] || die "$SEM15_1 loja(s) ficaram SEM a lista de Lançamento 1 a 5 (bloco P). NÃO publique o site; avise."
-  [ "$OPC1" -ge "$((LOJAS1 * 5))" ] || die "a tabela lancamento_opcoes tem $OPC1 opção(ões) para $LOJAS1 loja(s): esperado pelo menos $((LOJAS1 * 5)) (1 a 5 por loja). NÃO publique o site; avise."
-else
-  # a tabela JÁ existia (ida refeita depois de uma volta, ou ida rodada de novo com tudo DEPOIS): depois do deploy a loja pode ter REMOVIDO uma opção 1 a 5 que não usava, e a migration só semeia
-  # loja SEM linha — então a lista 1 a 5 pode estar incompleta de propósito. Isso NÃO é erro e NÃO impede publicar o site.
-  [ "$SEM15_1" = "0" ] || echo "AVISO: $SEM15_1 loja(s) não têm a lista 1 a 5 completa (removeram opções que não usavam, antes da volta ou depois do deploy). É normal numa ida refeita: cada loja segue com pelo menos 1 opção."
-fi
+# Listas de Lançamento por loja (regra e mensagens em lib-kit.sh): SEMPRE nenhuma loja sem opção; 1ª ida de verdade (ANTES e sem a tabela) = lista 1 a 5 COMPLETA em todas; ida refeita = o número de
+# lojas sem a lista completa não pode AUMENTAR em relação ao de antes de aplicar (igual = só aviso: a loja removeu uma opção que não usava) e o total de opções não pode diminuir.
+confere_listas_lancamento "$E1" "$TAB0" "$SEM15_0" "$OPC0" "$SEM15_1" "$SEMOPC1" "$OPC1" "$LOJAS1"
 # a ida NÃO muda dado nenhum: o status 'aprovado' e os Lacrados/Moldes têm de ser os de antes (0 se as colunas ainda não existiam)
 [ "$(resultado "$SAIDA2" aprovados)" = "$APR0" ] || die "o número de cards em 'aprovado' mudou durante a ida ($APR0 -> $(resultado "$SAIDA2" aprovados)): avise."
 if [ "$E2" = "ANTES" ]; then LAC_ESP=0; MOL_ESP=0; else LAC_ESP="$LAC0"; MOL_ESP="$MOL0"; fi
