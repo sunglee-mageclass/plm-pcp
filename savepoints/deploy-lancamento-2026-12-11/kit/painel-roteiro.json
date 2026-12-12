@@ -1,123 +1,123 @@
 [
- {
-  "fixada": true,
-  "id": "m-deploy60-passo01-ler-e-preparar",
-  "lida": false,
-  "ordem": 1041,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "O deploy 60º leva duas entregas juntas: o \"Lançamento\" configurável e o Status com \"Aprovado\", o campo \"Lacrado\", a seção \"Modelista\" e o campo \"Molde\". Tem BANCO (2 migrations; nenhuma muda dado que já existe) e SITE. Quem RODA é você, na ordem destes 11 passos. A ida do banco pede HORÁRIO CALMO. A prévia 5190 que você já aprovou continua no ar: não precisa fazer nada nela.\n\nO QUE MUDA\n• Lançamento vira cadastro: Cadastro › Atributos › Lançamentos. Cada loja ganha a sua lista (nasce com 1, 2, 3, 4, 5) e pode adicionar, renomear (até para letras ou nomes) e remover. O produto continua guardando o NÚMERO; renomear muda só o que aparece, em todas as telas. Remover um item em uso é recusado (a tela diz quantos usam) e a última opção da loja não sai.\n• Os campos de Coleção (Coleção, Subcoleção, Linha, Lançamento, Mês, Ano) vão para \"Informações Gerais do Produto\".\n• Status com 4 opções: Em planejamento · Em desenvolvimento · Aprovado · Reprovado. \"Em desenvolvimento\" é o novo nome do antigo \"Planejado\". \"Aprovado\" libera o Enviar Ordem de Criação.\n• Campo Lacrado (Sim/Não) ao lado do Status; o card lacrado fica com borda verde. Seção Modelista própria, com o campo Molde. Filtros Status, Lacrado e Molde. Exportar dados ganha as 3 colunas.\n• Quem estiver com o sistema aberto precisa RECARREGAR (Cmd+Shift+R) depois do site novo.\n• IMPORTANTE: o banco vem ANTES do site, e o site LOGO DEPOIS. Site novo com banco velho quebra; site velho com banco novo é inofensivo.\n\nORDEM: backup → Passo 0 → ida do banco → conferir → portão do site → conferir a versão ativa → publicar → conferir na tela → limpar.\n\nPREPARAR (uma vez), num terminal NOVO (o kit para se achar variável de ensaio ou do Supabase no terminal):\nchmod 600 /tmp/dburl.txt \"/Users/sunglee/PLM + Criação/plm-pcp/.env\"\n\nSe o chmod disser \"No such file or directory\" para /tmp/dburl.txt — ou se qualquer script disser \"não consegui ler /tmp/dburl.txt\" (o macOS pode limpar arquivo parado em /tmp) —, PARE e me avise: nada foi feito. Não cole a senha do banco em lugar nenhum.\nSe um script parar dizendo que /tmp/dburl.txt está com permissão aberta: rode o chmod 600 que ele mostra e rode o script de novo (nada foi feito; o arquivo não é apagado).",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 1 de 11: ler o que muda e preparar o terminal"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo02-backup",
-  "lida": false,
-  "ordem": 1042,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./backup.sh\n\nAntes: abra o Docker Desktop (o backup usa uma ferramenta que mora nele) e rode este passo NO DIA da ida: a ida só aceita backup de menos de 6 horas.\n\nO que deve aparecer:\n• sete linhas \"OK ...: md5 = ANTES esperado (...)\" (uma por função que a ida troca; seis se o Relatório não existir);\n• \"OK 13M -> .../prod-public-auth.dump (… tabelas com dados no sumário, inclusive public.modelos e auth.users)\";\n• \"OK estado das 2 migrations gravado: Lançamento = ANTES | Status/Lacrado/Molde = ANTES | tabela lancamento_opcoes existe = f\" (antes da ida é assim; o backup guarda esse estado como prova de quando foi feito);\n• no fim: \"Marcador OK-COMPLETO gravado: a ida aceita esta pasta por 6 horas.\"\n\nSe aparecer \"AVISO ... já está no DEPOIS\" ou \"o md5 ... NÃO é o ANTES esperado\": pare e me avise. Se o backup parar com uma mensagem de erro (\"BACKUP INCOMPLETO\", \"o dump NÃO lista…\", \"o pg_dump falhou\" ou \"o container supabase_db_banco-local não está rodando\"): nada foi aplicado em produção; abra o Docker Desktop, se for o caso, e rode de novo; se repetir, me avise.\nA ida do Passo 4 não anda sem este backup (menos de 6 horas). A pasta nova fica em ~/backup-lancamento-1112/ e tem dado de produção: só você lê. NÃO apague.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 2 de 11: backup (só leitura em produção)"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo03-passo0",
-  "lida": false,
-  "ordem": 1043,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./passo0.sh\n\n→ COLE A SAÍDA INTEIRA DE VOLTA AQUI. Pode rodar antes da janela.\n\nO que deve aparecer no fim:\n• a lista RESUMO, com todas as linhas \"OK\" (o único \"AVISO\" normal é o do provedor de locale do banco);\n• \"VEREDITO ok. base59=OK m100000=ANTES m110000=ANTES | invalidos=0 fora_de_1a5=0 lojas=6 ... aprovados=0 lacrados=0 moldes=0\".\n\nO que ele confere: o código (git), que o banco está no 59º, o estado de cada migration pelo texto das funções (ANTES = a ida aplica), que não há nenhum valor de Lançamento em uso fora de número inteiro, e que as migrations entre o 59º e este código são exatamente as 2 desta entrega (nenhuma outra pendente).\nQualquer linha com INESPERADO ou PARE = pare e me avise (nada foi aplicado). Se mostrar outros números (lojas, aprovados...), avise antes de seguir.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 3 de 11: Passo 0 (só leitura) — cole a saída aqui"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo04-ida-do-banco",
-  "lida": false,
-  "ordem": 1044,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./ida.sh\n\nEle refaz o Passo 0, exige o backup do Passo 2, mostra o ALVO (sem senha; tem de ser o banco de produção) e pede SIM. Aplica as 2 migrations em ordem e diz quanto tempo levou cada uma. A primeira cria a tabela da lista de Lançamento (e por alguns instantes o login e os envios de arquivo podem esperar: por isso o horário calmo).\n\nSe aparecer 55P03 ou 40P01: NADA mudou naquela migration; rode ./ida.sh de novo (também em horário calmo; o que já está pronto ele pula). Qualquer outro erro: pare e me avise (não tente de novo no escuro).",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 4 de 11: ida do banco (HORÁRIO CALMO)"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo05-conferir-o-banco",
-  "lida": false,
-  "ordem": 1045,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "Na saída da ida, confira (e cole aqui se quiser que eu confira):\n• \"<<< 20261230100000_lancamento_opcoes OK (levou … s)\" e \"<<< 20261230110000_status_lacrado_molde OK (levou … s)\", com \"estado: m100000 = DEPOIS\" e \"estado: m110000 = DEPOIS\";\n• a tabela PÓS-IDA: uma linha por loja, todas com 5 opções \"1=1 | 2=2 | 3=3 | 4=4 | 5=5\" (numa ida REFEITA depois de uma volta, uma loja pode mostrar menos de 5: foi ela que removeu uma opção que não usava, e é normal; o script só aceita se não houver MAIS lojas incompletas do que antes de aplicar e nenhuma com 0);\n• a tabela de md5: as duas colunas iguais em todas as linhas (md5_vivo = md5_depois);\n• \"OK: as 2 migrations DEPOIS | 6 loja(s) com a lista 1 a 5 (30 opções) | 0 loja sem lista | cards lacrados = 0 | cards com molde = 0 | cards em 'aprovado' = 0 (inalterado)\";\n• \"BANCO PRONTO\".\n\nEspere uns 10 segundos (o sistema recarrega o esquema do banco). Se algo não bater: NÃO siga para o site e me avise (a volta é o Passo 11).",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 5 de 11: conferir o resultado do banco (antes do site)"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo06-portao-do-site",
-  "lida": false,
-  "ordem": 1046,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./portao-site.sh\n\nConfere o banco (as 2 migrations prontas), o código e o .env de produção, monta uma CÓPIA LIMPA do código em ~/deploy-build/lancamento-60 (a sua prévia 5190 e esta pasta não são mexidas), faz o build lá, apaga a cópia do .env que o build deixa dentro de dist/, confere que não há chave de serviço nem senha de banco em nenhum arquivo e simula o deploy.\n\nO que deve aparecer: \"bundle do cliente leva o host do Supabase de produção\", \"dist/ sem nenhum .dev.vars e sem o valor ... das 3 variável(is) secreta(s) do .env\", \"Worker (gzip, estimativa pelo script): cerca de 2550 KiB\" (para se passar de 2900; limite 3072) e, no fim, \"Portão OK. NADA foi publicado.\"\nQualquer linha com PARE: pare e cole a saída aqui.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 6 de 11: portão do site (não publica)"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo07-versao-ativa",
-  "lida": false,
-  "ordem": 1047,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "( cd ~/deploy-build/lancamento-60 && npx wrangler deployments status --name sistrama )\n\nTem de mostrar a linha: (100%) 3a50673e-a923-4a70-bde4-ecd6345269d3   (o 59º, NCM só com 8 números + Expedição).\nSe mostrar OUTRA versão, ou mais de uma, PARE e me avise: houve deploy depois do 59º e este site o desfaria.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 7 de 11: conferir a versão ativa no Cloudflare"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo08-publicar",
-  "lida": false,
-  "ordem": 1048,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "( cd ~/deploy-build/lancamento-60 && npx wrangler deploy )\n\nOs parênteses deixam o seu terminal FORA da cópia de build, que o Passo 10 apaga. Use SÓ este comando (não rode \"npm run deploy\": ele pula as checagens do kit). Não rode outro build entre o portão e este deploy; se rodar, refaça o Passo 6.\nAnote o Version ID NOVO e me diga. O de volta é o do 59º: 3a50673e-a923-4a70-bde4-ecd6345269d3.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 8 de 11: publicar o site (só você; logo depois do banco)"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo09-conferir-na-tela",
-  "lida": false,
-  "ordem": 1049,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "Recarregue com Cmd+Shift+R e confira:\n• Cadastro › Atributos: aparece o cartão \"Lançamentos\" com as opções 1 a 5 da loja (só olhe; para testar adicionar, renomear e remover use a Loja Teste).\n• Abra um produto: o Status tem 4 opções (Em planejamento, Em desenvolvimento, Aprovado, Reprovado), o campo Lacrado aparece ao lado e a seção Modelista tem o campo Molde. Coleção, Subcoleção, Linha, Lançamento, Mês e Ano estão dentro de \"Informações Gerais do Produto\".\n• O campo Lançamento do produto mostra os nomes da lista (hoje 1 a 5).\n• Na lista do Planejamento há os filtros Status, Lacrado e Molde.\n• Exportar dados: aparecem as colunas Status, Lacrado e Molde.\n• Um produto que já existia abre e salva normalmente.\nSe algo estiver errado, me diga antes de mexer em qualquer coisa: a volta é o Passo 11.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 9 de 11: conferir na tela (Cmd+Shift+R)"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo10-limpar-a-copia",
-  "lida": false,
-  "ordem": 1050,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo\" && git worktree remove --force ~/deploy-build/lancamento-60\n\nA cópia guarda o .env e o dist; só apague depois de tudo conferido. NÃO apague /tmp/dburl.txt nem as pastas ~/backup-*: ainda há deploys na fila que os usam, e ~/backup-lancamento-1112 é a volta manual deste. Também NÃO apague a pasta lancamentos-atributo (a worktree) na faxina enquanto a volta puder ser necessária: os comandos de volta partem dela.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 10 de 11: limpar a cópia de build (depois de tudo conferido)"
- },
- {
-  "fixada": true,
-  "id": "m-deploy60-passo11-volta",
-  "lida": false,
-  "ordem": 1051,
-  "quando": "12/dez",
-  "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
-  "texto": "Só use se precisar desfazer. A ORDEM importa: o SITE volta ANTES do banco (site novo com banco desfeito faz TODO Salvar do Sheet do Planejamento recusar).\n\n1) SITE: painel Cloudflare (Workers › sistrama › Deployments), volte ao Version ID do 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 — ou pelo terminal:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo\" && npx wrangler rollback 3a50673e-a923-4a70-bde4-ecd6345269d3 --name sistrama\n\n2) BANCO (pede SIM e mostra o que não volta sozinho): desfaz a Status/Lacrado/Molde e depois a Lançamento; o banco fica \"NEUTRO\" (as funções voltam ao texto de antes; a tabela de Lançamento e as colunas Lacrado/Molde FICAM com os dados). Roda a qualquer hora, é rápido:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./volta.sh\n\n3) Apagar o que sobrou (OPCIONAL, só depois, HORÁRIO CALMO — apagar a tabela de Lançamento pode prender o login e os envios de arquivo por instantes). Ele pede uma frase por escrito antes de apagar qualquer dado e EXIGE antes um backup NOVO, feito depois da ida (rode ./backup.sh, que funciona nesse estado e registra o estado do banco como prova; o do Passo 2 diz ANTES e não vale, porque não tem os valores novos): sem essa prova ele não apaga nada. Se você não apagar as colunas Lacrado/Molde, ele não oferece apagar a tabela:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./volta-drop.sh\n\nO QUE NÃO VOLTA SOZINHO: os cards que já estão em \"Aprovado\" continuam \"Aprovado\" — no site antigo aparecem sem status e o Enviar Ordem de Criação deles fica bloqueado até alguém passar o card para \"Planejado\" (pelo Sheet ou pela edição em massa); um filtro salvo \"Status = Aprovado\" precisa ser limpo; Lacrado e Molde ficam gravados; a tabela de Lançamento (com os nomes das lojas) fica; se uma loja criou a opção 6 ou maior, esses cards aparecem SEM Lançamento no site antigo (o número fica gravado e volta no site novo) e os filtros salvos de \"Lançamento nº\" precisam ser limpos (o ./volta.sh mostra quantos são).\n⚠️ Com a ida aplicada, os desfazeres antigos da Integração, do fechamento, do Exportar e do Relatório RECUSAM, e o apagamento opcional de uma entrega antiga de segurança também; o de outra entrega antiga (módulos) não recusa por causa desta entrega, mas segue a mesma ordem. Rode o ./volta.sh ANTES de todos eles.\n⚠️ NUNCA reaplique migrations antigas com a ida deste deploy no banco (elas redefinem, sem guarda, as mesmas funções e desfazem a entrega calados): 20261108100000, 20261122100000, 20261125105000 e 20261007100000 — e, como já valia no 59º, 20261018100000, 20261014100000, 20261005100000, 20261019300000, 20260930180000, 20260903120000/130000/140000 e 20260908240000.",
-  "tipo": "acao",
-  "titulo": "Deploy Lançamento — Passo 11 de 11: VOLTA (só se precisar): site primeiro, depois o banco"
- }
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo01-ler-e-preparar",
+    "lida": false,
+    "ordem": 1050,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "O deploy 60º leva duas entregas juntas: o \"Lançamento\" configurável e o Status com \"Aprovado\", o campo \"Lacrado\", a seção \"Modelista\" e o campo \"Molde\". Tem BANCO (2 migrations; nenhuma muda dado que já existe) e SITE. Quem RODA é você, na ordem destes 11 passos. A ida do banco pede HORÁRIO CALMO. A prévia 5190 que você já aprovou continua no ar: não precisa fazer nada nela.\n\nO QUE MUDA\n• Lançamento vira cadastro: Cadastro › Atributos › Lançamentos. Cada loja ganha a sua lista (nasce com 1, 2, 3, 4, 5) e pode adicionar, renomear (até para letras ou nomes) e remover. O produto continua guardando o NÚMERO; renomear muda só o que aparece, em todas as telas. Remover um item em uso é recusado (a tela diz quantos usam) e a última opção da loja não sai.\n• Os campos de Coleção (Coleção, Subcoleção, Linha, Lançamento, Mês, Ano) vão para \"Informações Gerais do Produto\".\n• Status com 4 opções: Em planejamento · Em desenvolvimento · Aprovado · Reprovado. \"Em desenvolvimento\" é o novo nome do antigo \"Planejado\". \"Aprovado\" libera o Enviar Ordem de Criação.\n• Campo Lacrado (Sim/Não) ao lado do Status; o card lacrado fica com borda verde. Seção Modelista própria, com o campo Molde. Filtros Status, Lacrado e Molde. Exportar dados ganha as 3 colunas.\n• Quem estiver com o sistema aberto precisa RECARREGAR (Cmd+Shift+R) depois do site novo.\n• IMPORTANTE: o banco vem ANTES do site, e o site LOGO DEPOIS. Site novo com banco velho quebra; site velho com banco novo é inofensivo.\n\nORDEM: backup → Passo 0 → ida do banco → conferir → portão do site → conferir a versão ativa → publicar → conferir na tela → limpar.\n\nQUANDO: rode no horário mais calmo (ninguém usando o sistema) — a ida do banco segura o login por um instante. Me diga a hora em que vai rodar.\n\nPREPARAR (uma vez), num terminal NOVO (o kit para se achar variável de ensaio ou do Supabase no terminal):\n1) Criar o arquivo com a URL do banco. Ele some quando o Mac reinicia, e hoje ele NÃO existe. Rode o comando abaixo, cole a URL do banco de sempre (Supabase › Session pooler, com a senha) e aperte Enter. Nada aparece enquanto você cola. No fim deve aparecer 1:\nbash -c 'umask 077; read -rsp \"Cole a URL do banco e aperte Enter: \" U; rm -f /tmp/dburl.txt; printf \"%s\\n\" \"$U\" > /tmp/dburl.txt; chmod 600 /tmp/dburl.txt; echo; grep -c ruinwcuabilumcspeyjk /tmp/dburl.txt'\nSe aparecer 0, a URL colada não é a do banco certo: rode o comando de novo.\n2) Proteger o .env:\nchmod 600 \"/Users/sunglee/PLM + Criação/plm-pcp/.env\"\n\nSe algum script disser \"não consegui ler /tmp/dburl.txt\", refaça o item 1. Se disser que o arquivo está com permissão aberta, rode o chmod 600 que ele mostra e rode o script de novo (nada foi feito). Nunca cole a senha do banco no chat nem no painel.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 1 de 11: ler o que muda e preparar o terminal"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo02-backup",
+    "lida": false,
+    "ordem": 1051,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./backup.sh\n\nAntes: abra o Docker Desktop (o backup usa uma ferramenta que mora nele) e rode este passo NO DIA da ida: a ida só aceita backup de menos de 6 horas.\n\nO que deve aparecer:\n• sete linhas \"OK ...: md5 = ANTES esperado (...)\" (uma por função que a ida troca; seis se o Relatório não existir);\n• \"OK 13M -> .../prod-public-auth.dump (… tabelas com dados no sumário, inclusive public.modelos e auth.users)\";\n• \"OK estado das 2 migrations gravado: Lançamento = ANTES | Status/Lacrado/Molde = ANTES | tabela lancamento_opcoes existe = f\" (antes da ida é assim; o backup guarda esse estado como prova de quando foi feito);\n• no fim: \"Marcador OK-COMPLETO gravado: a ida aceita esta pasta por 6 horas.\"\n\nSe aparecer \"AVISO ... já está no DEPOIS\" ou \"o md5 ... NÃO é o ANTES esperado\": pare e me avise. Se o backup parar com uma mensagem de erro (\"BACKUP INCOMPLETO\", \"o dump NÃO lista…\", \"o pg_dump falhou\" ou \"o container supabase_db_banco-local não está rodando\"): nada foi aplicado em produção; abra o Docker Desktop, se for o caso, e rode de novo; se repetir, me avise.\nA ida do Passo 4 não anda sem este backup (menos de 6 horas). A pasta nova fica em ~/backup-lancamento-1112/ e tem dado de produção: só você lê. NÃO apague.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 2 de 11: backup (só leitura em produção)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo03-passo0",
+    "lida": false,
+    "ordem": 1052,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./passo0.sh\n\n→ COLE A SAÍDA INTEIRA DE VOLTA AQUI. Pode rodar antes da janela.\n\nO que deve aparecer no fim:\n• a lista RESUMO, com todas as linhas \"OK\" (o único \"AVISO\" normal é o do provedor de locale do banco);\n• \"VEREDITO ok. base59=OK m100000=ANTES m110000=ANTES | invalidos=0 fora_de_1a5=0 lojas=6 ... aprovados=0 lacrados=0 moldes=0\".\n\nO que ele confere: o código (git), que o banco está no 59º, o estado de cada migration pelo texto das funções (ANTES = a ida aplica), que não há nenhum valor de Lançamento em uso fora de número inteiro, e que as migrations entre o 59º e este código são exatamente as 2 desta entrega (nenhuma outra pendente).\nQualquer linha com INESPERADO ou PARE = pare e me avise (nada foi aplicado). Se mostrar outros números (lojas, aprovados...), avise antes de seguir.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 3 de 11: Passo 0 (só leitura) — cole a saída aqui"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo04-ida-do-banco",
+    "lida": false,
+    "ordem": 1053,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./ida.sh\n\nEle refaz o Passo 0, exige o backup do Passo 2, mostra o ALVO (sem senha; tem de ser o banco de produção) e pede SIM. Aplica as 2 migrations em ordem e diz quanto tempo levou cada uma. A primeira cria a tabela da lista de Lançamento (e por alguns instantes o login e os envios de arquivo podem esperar: por isso o horário calmo).\n\nSe aparecer 55P03 ou 40P01: NADA mudou naquela migration; rode ./ida.sh de novo (também em horário calmo; o que já está pronto ele pula). Qualquer outro erro: pare e me avise (não tente de novo no escuro).",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 4 de 11: ida do banco (HORÁRIO CALMO)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo05-conferir-o-banco",
+    "lida": false,
+    "ordem": 1054,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "Na saída da ida, confira (e cole aqui se quiser que eu confira):\n• \"<<< 20261230100000_lancamento_opcoes OK (levou … s)\" e \"<<< 20261230110000_status_lacrado_molde OK (levou … s)\", com \"estado: m100000 = DEPOIS\" e \"estado: m110000 = DEPOIS\";\n• a tabela PÓS-IDA: uma linha por loja, todas com 5 opções \"1=1 | 2=2 | 3=3 | 4=4 | 5=5\" (numa ida REFEITA depois de uma volta, uma loja pode mostrar menos de 5: foi ela que removeu uma opção que não usava, e é normal; o script só aceita se não houver MAIS lojas incompletas do que antes de aplicar e nenhuma com 0);\n• a tabela de md5: as duas colunas iguais em todas as linhas (md5_vivo = md5_depois);\n• \"OK: as 2 migrations DEPOIS | 6 loja(s) com a lista 1 a 5 (30 opções) | 0 loja sem lista | cards lacrados = 0 | cards com molde = 0 | cards em 'aprovado' = 0 (inalterado)\";\n• \"BANCO PRONTO\".\n\nEspere uns 10 segundos (o sistema recarrega o esquema do banco). Se algo não bater: NÃO siga para o site e me avise (a volta é o Passo 11).",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 5 de 11: conferir o resultado do banco (antes do site)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo06-portao-do-site",
+    "lida": false,
+    "ordem": 1055,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./portao-site.sh\n\nConfere o banco (as 2 migrations prontas), o código e o .env de produção, monta uma CÓPIA LIMPA do código em ~/deploy-build/lancamento-60 (a sua prévia 5190 e esta pasta não são mexidas), faz o build lá, apaga a cópia do .env que o build deixa dentro de dist/, confere que não há chave de serviço nem senha de banco em nenhum arquivo e simula o deploy.\n\nO que deve aparecer: \"bundle do cliente leva o host do Supabase de produção\", \"dist/ sem nenhum .dev.vars e sem o valor ... das 3 variável(is) secreta(s) do .env\", \"Worker (gzip, estimativa pelo script): cerca de 2550 KiB\" (para se passar de 2900; limite 3072) e, no fim, \"Portão OK. NADA foi publicado.\"\nQualquer linha com PARE: pare e cole a saída aqui.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 6 de 11: portão do site (não publica)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo07-versao-ativa",
+    "lida": false,
+    "ordem": 1056,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "( cd ~/deploy-build/lancamento-60 && npx wrangler deployments status --name sistrama )\n\nTem de mostrar a linha: (100%) 3a50673e-a923-4a70-bde4-ecd6345269d3   (o 59º, NCM só com 8 números + Expedição).\nSe mostrar OUTRA versão, ou mais de uma, PARE e me avise: houve deploy depois do 59º e este site o desfaria.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 7 de 11: conferir a versão ativa no Cloudflare"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo08-publicar",
+    "lida": false,
+    "ordem": 1057,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "( cd ~/deploy-build/lancamento-60 && npx wrangler deploy )\n\nOs parênteses deixam o seu terminal FORA da cópia de build, que o Passo 10 apaga. Use SÓ este comando (não rode \"npm run deploy\": ele pula as checagens do kit). Não rode outro build entre o portão e este deploy; se rodar, refaça o Passo 6.\nAnote o Version ID NOVO e me diga. O de volta é o do 59º: 3a50673e-a923-4a70-bde4-ecd6345269d3.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 8 de 11: publicar o site (só você; logo depois do banco)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo09-conferir-na-tela",
+    "lida": false,
+    "ordem": 1058,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "Recarregue com Cmd+Shift+R e confira:\n• Cadastro › Atributos: aparece o cartão \"Lançamentos\" com as opções 1 a 5 da loja (só olhe; para testar adicionar, renomear e remover use a Loja Teste).\n• Abra um produto: o Status tem 4 opções (Em planejamento, Em desenvolvimento, Aprovado, Reprovado), o campo Lacrado aparece ao lado e a seção Modelista tem o campo Molde. Coleção, Subcoleção, Linha, Lançamento, Mês e Ano estão dentro de \"Informações Gerais do Produto\".\n• O campo Lançamento do produto mostra os nomes da lista (hoje 1 a 5).\n• Na lista do Planejamento há os filtros Status, Lacrado e Molde.\n• Exportar dados: aparecem as colunas Status, Lacrado e Molde.\n• Um produto que já existia abre e salva normalmente.\nSe algo estiver errado, me diga antes de mexer em qualquer coisa: a volta é o Passo 11.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 9 de 11: conferir na tela (Cmd+Shift+R)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo10-limpar-a-copia",
+    "lida": false,
+    "ordem": 1059,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo\" && git worktree remove --force ~/deploy-build/lancamento-60\n\nA cópia guarda o .env e o dist; só apague depois de tudo conferido. NÃO apague /tmp/dburl.txt nem as pastas ~/backup-*: ainda há deploys na fila que os usam, e ~/backup-lancamento-1112 é a volta manual deste. Também NÃO apague a pasta lancamentos-atributo (a worktree) na faxina enquanto a volta puder ser necessária: os comandos de volta partem dela.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 10 de 11: limpar a cópia de build (depois de tudo conferido)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy60-passo11-volta",
+    "lida": false,
+    "ordem": 1060,
+    "quando": "12/12 00h59",
+    "ref": "branch feat/lancamentos-atributo · BANCO (2 migrations) + SITE · volta = site 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 e depois ./volta.sh · kit: savepoints/deploy-lancamento-2026-12-11/kit",
+    "texto": "Só use se precisar desfazer. A ORDEM importa: o SITE volta ANTES do banco (site novo com banco desfeito faz TODO Salvar do Sheet do Planejamento recusar).\n\n1) SITE: painel Cloudflare (Workers › sistrama › Deployments), volte ao Version ID do 59º 3a50673e-a923-4a70-bde4-ecd6345269d3 — ou pelo terminal:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo\" && npx wrangler rollback 3a50673e-a923-4a70-bde4-ecd6345269d3 --name sistrama\n\n2) BANCO (pede SIM e mostra o que não volta sozinho): desfaz a Status/Lacrado/Molde e depois a Lançamento; o banco fica \"NEUTRO\" (as funções voltam ao texto de antes; a tabela de Lançamento e as colunas Lacrado/Molde FICAM com os dados). Roda a qualquer hora, é rápido:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./volta.sh\n\n3) Apagar o que sobrou (OPCIONAL, só depois, HORÁRIO CALMO — apagar a tabela de Lançamento pode prender o login e os envios de arquivo por instantes). Ele pede uma frase por escrito antes de apagar qualquer dado e EXIGE antes um backup NOVO, feito depois da ida (rode ./backup.sh, que funciona nesse estado e registra o estado do banco como prova; o do Passo 2 diz ANTES e não vale, porque não tem os valores novos): sem essa prova ele não apaga nada. Se você não apagar as colunas Lacrado/Molde, ele não oferece apagar a tabela:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/lancamentos-atributo/savepoints/deploy-lancamento-2026-12-11/kit\" && ./volta-drop.sh\n\nO QUE NÃO VOLTA SOZINHO: os cards que já estão em \"Aprovado\" continuam \"Aprovado\" — no site antigo aparecem sem status e o Enviar Ordem de Criação deles fica bloqueado até alguém passar o card para \"Planejado\" (pelo Sheet ou pela edição em massa); um filtro salvo \"Status = Aprovado\" precisa ser limpo; Lacrado e Molde ficam gravados; a tabela de Lançamento (com os nomes das lojas) fica; se uma loja criou a opção 6 ou maior, esses cards aparecem SEM Lançamento no site antigo (o número fica gravado e volta no site novo) e os filtros salvos de \"Lançamento nº\" precisam ser limpos (o ./volta.sh mostra quantos são).\n⚠️ Com a ida aplicada, os desfazeres antigos da Integração, do fechamento, do Exportar e do Relatório RECUSAM, e o apagamento opcional de uma entrega antiga de segurança também; o de outra entrega antiga (módulos) não recusa por causa desta entrega, mas segue a mesma ordem. Rode o ./volta.sh ANTES de todos eles.\n⚠️ NUNCA reaplique migrations antigas com a ida deste deploy no banco (elas redefinem, sem guarda, as mesmas funções e desfazem a entrega calados): 20261108100000, 20261122100000, 20261125105000 e 20261007100000 — e, como já valia no 59º, 20261018100000, 20261014100000, 20261005100000, 20261019300000, 20260930180000, 20260903120000/130000/140000 e 20260908240000.",
+    "tipo": "acao",
+    "titulo": "Deploy Lançamento — Passo 11 de 11: VOLTA (só se precisar): site primeiro, depois o banco"
+  }
 ]
