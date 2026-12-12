@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
+import { voltaSlmSePreciso } from "./slm-helpers"; // [slm] salvar_card_planejamento no texto de produção antes do _down da 120000 (LIFO)
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -430,7 +431,8 @@ describe.skipIf(!RODA)("fechamento Task 11.8-BANCO — I-1 import complementar +
       await expect(aplicarArquivo(c, DOWN120)).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/md5 do vivo divergente.*rode o _down da 140000 antes/) });
       await c.query("ROLLBACK TO SAVEPOINT f1");
       expect(await md5De(c, "public._custo_enfileirar(uuid[],boolean)")).toBe(antes);
-      // na ordem: _down da 140000 primeiro, depois o da 120000
+      // na ordem: _down da 140000 primeiro, depois o da 120000 (o Status/Lacrado/Molde, por cima de salvar_card_planejamento, sai antes: LIFO)
+      await voltaSlmSePreciso(c);
       await aplicarArquivo(c, DOWN140);
       await aplicarArquivo(c, DOWN120);
       expect(await md5De(c, "public._custo_enfileirar(uuid[],boolean)")).toBe("af8976a493758423d267325156f14633");

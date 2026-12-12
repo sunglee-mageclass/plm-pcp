@@ -10,6 +10,7 @@ import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semUsuario, USER_TESTE, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { aplicaBk, bkViva, voltaBkSePreciso } from "./bk-helpers";
+import { voltaSlmSePreciso } from "./slm-helpers"; // [slm] os 2 Dashboards no texto da Mod T3 antes do _down dela (LIFO)
 import {
   BK_MIG,
   BK_DOWN,
@@ -352,6 +353,7 @@ describe.skipIf(!RODA)("Backend F2.1 — RPC opcoes_colecao_modelos()", () => {
         expect(s.includes(n), n).toBe(false);
       // prova direta: com a RPC viva, o _down + _down_drop da Mod T3 (que varre _modelo_colecao_rotulo) passam na txn
       await voltaBkSePreciso(c);
+      await voltaSlmSePreciso(c);
       expect(await aplica(c, "supabase/rollback/20261103120000_mod_kanban_colecao_down.sql")).toBe(
         "PASSOU",
       );

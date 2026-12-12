@@ -4,7 +4,7 @@
 //   (2) o cabeçalho (`_header`) só tem colunas da lista fechada da migration (senão o servidor recusa com header_campo_invalido);
 //   (3) o hook: 1 chamada; erro do núcleo = mensagem única "nada foi gravado" e NADA de fora roda; P0409 re-monta tudo e re-chama a RPC.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -115,15 +115,27 @@ describe("montadores puros do núcleo", () => {
 });
 
 describe("_header só leva colunas da lista fechada da RPC (anti-drift com a migration)", () => {
-  // Lista fechada c_header_ok: a definição VIVA mais recente é a da 20261203110000 (equipe dinâmica, Task 2: sai a equipe legada —
-  // modelista_id, piloteiro1-3_id, data_piloto1-3 — que passa a ir em `_colaboradores`).
-  const sql = readFileSync("supabase/migrations/20261203110000_colaboradores_rpc.sql", "utf8");
+  // Lista fechada c_header_ok: a definição VIVA mais recente = a migration MAIS NOVA de `supabase/migrations/` que redefine a função (hoje a
+  // 20261230110000: Lacrado e Molde; antes dela a 20261203110000, equipe dinâmica, que tirou a equipe legada — modelista_id, piloteiro1-3_id,
+  // data_piloto1-3 — para `_colaboradores`). Só `supabase/migrations/` (os `_down` de `supabase/rollback/` repetem a definição ANTIGA).
+  const migracaoMaisNova = (): string => {
+    const dir = "supabase/migrations";
+    const candidatas = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql") && f >= "20261203110000")
+      .sort()
+      .filter((f) => /CREATE OR REPLACE FUNCTION public\.salvar_card_planejamento\b/.test(readFileSync(`${dir}/${f}`, "utf8")));
+    expect(candidatas.length).toBeGreaterThan(0);
+    return readFileSync(`${dir}/${candidatas[candidatas.length - 1]}`, "utf8");
+  };
+  const sql = migracaoMaisNova();
   const lista = sql.slice(sql.indexOf("c_header_ok constant text[] := ARRAY["), sql.indexOf("];", sql.indexOf("c_header_ok constant text[] := ARRAY[")));
   const permitidas = new Set([...lista.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]));
   it("toda chave do Draft que vira o payload do cabeçalho está na lista da migration", () => {
     expect(permitidas.size).toBeGreaterThan(40);
     expect(permitidas.has("data_shooting")).toBe(false); // data escalar removida de c_header_ok (20261216180000): recusada
     expect(permitidas.has("keywords")).toBe(true); // keywords por produto entrou na lista (20261217100000)
+    expect(permitidas.has("lacrado")).toBe(true); // Lacrado e Molde entraram na lista (20261230110000)
+    expect(permitidas.has("molde")).toBe(true);
     // As chaves de equipe NÃO são colunas do cabeçalho: ficam no Draft (Dev oculto) mas `aplicarRegrasCamposDev` as tira do payload.
     for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(permitidas.has(k), `${k} fora de c_header_ok`).toBe(false);
     const fora = Object.keys(emptyDraft()).filter((k) => !permitidas.has(k) && !(CAMPOS_EQUIPE_FORA_DO_HEADER as readonly string[]).includes(k));

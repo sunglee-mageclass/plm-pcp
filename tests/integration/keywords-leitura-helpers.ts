@@ -7,6 +7,7 @@
  */
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaSlmSePreciso } from "./slm-helpers"; // Status/Lacrado/Molde (20261230110000) redefine o core/_relatorio_dim_sql por cima: sai antes (LIFO)
 
 export const KW2_DOWN = "supabase/rollback/20261217110000_keywords_produto_leitura_down.sql";
 export const KW2_RETRATO_DEPOIS = "3c04a2396323e078ff681acc55a25776"; // _integracao_retrato_core com keywords efetivas por produto
@@ -42,6 +43,7 @@ export function md5KeywordsLeituraSucessor(sig: string, cadeia: string[]): strin
 /** LIFO: tira a leitura de keywords (so o que esta presente; idempotente; dentro da txn do teste, so na copia local). */
 /** LIFO: tira a Equipe dinamica T4 (leitura da filha no Export/Relatorio) se estiver viva; idempotente, so na copia local. */
 export async function voltaEquipeLeituraSePreciso(c: Client): Promise<void> {
+  await voltaSlmSePreciso(c); // LIFO: o Status/Lacrado/Molde (o mais novo) sai antes do _down da Equipe (que fixa o md5 do _relatorio_dim_sql)
   await voltaVersaoLeituraSePreciso(c); // a coluna Versao (por cima da Equipe) sai antes
   if ((await md5De(c, SIG_CORE)) !== EQUIPE_LEITURA_CORE_DEPOIS) return;
   exigeBancoLocal();

@@ -1357,6 +1357,30 @@ e verifique** — o repo muda rápido.
     `.superpowers/sdd/2026-12-11-lancamentos-atributo/kit-notas.md`. Harness: gancho `LANC_TXN=1` (`db.ts`) e `voltaLancamentoSePreciso`
     (`tests/integration/lanc-helpers.ts`; chamado antes do inverso 1 em `integracao-helpers.ts`, dos `S3A_DOWN_DROPS` em `voltaS3a(c, true)` e
     dos `_down_drop` da Mod nos testes `mod-1/2/3`). Remover a ÚLTIMA opção da loja é recusado (`lancamento_ultima_opcao`).
+    **Status/Lacrado/Molde (dez/2026; `20261230110000_status_lacrado_molde`; desenho `docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md`):**
+    o valor gravado `status_planejamento = 'planejado'` NÃO muda — só o NOME na tela ("Em desenvolvimento"); `aprovado` é valor NOVO (escolhido à mão) e vale
+    onde `planejado` vale (libera o Enviar Ordem de Criação; conta em Desenvolvimento no comprado sem Ordem). Lista única e ordem: Em planejamento · Em
+    desenvolvimento · Aprovado · Reprovado (`src/lib/status-planejamento.ts`, pura; espelho SQL no Exportar e no Relatório, anti-drift em
+    `status-lacrado-molde.test.ts`). **A ida** (BEGIN…COMMIT; AccessExclusive curto em `modelos`, metadata-only: HORÁRIO CALMO; 55P03/40P01 = nada mudou, rodar
+    de novo): 2 colunas em `modelos` (`lacrado boolean NOT NULL DEFAULT false`, `molde text`, NULL = vazio) + 5 funções por troca de texto exata sobre o texto da
+    PRODUÇÃO: `salvar_card_planejamento` (`lacrado`/`molde` entram na lista FECHADA do `_header`; `lacrado` só booleano JSON — senão `P0001 lacrado_invalido:
+    esperado true ou false` e nada grava; `molde` aparado nas pontas, vazio = NULL; header sem as chaves NÃO mexe nos valores), `_dashboard_colecao_core`/
+    `_dashboard_producao_core` (comprado sem Ordem entra em Desenvolvimento com `COALESCE(status,'') IN ('planejado','aprovado')` — o COALESCE é obrigatório,
+    NULL segue no Planejamento), `_exportar_produtos_core` (3 chaves `status_planejamento` com o nome da tela, `lacrado` Sim/Não, `molde`: escalares do produto,
+    nível 1 repetido no 2; espelho `campos-export.ts`, só leitura em `colunas-editaveis.ts`) e `_relatorio_dim_sql` (rótulo da dimensão `etapa_planejamento`; a chave
+    crua não muda). NÃO mexe: wrapper `exportar_produtos`, `_relatorio_catalogo`, `_seed_tenant_defaults`, `otb_excluir_colecao`. Lacrado não trava nada, não é
+    requisito de kanban e não vai a Dashboard; Integração/API e Importar não mudam. **md5 ANTES (= produção) → DEPOIS:** `salvar_card_planejamento` ca8207f3 → a0a165eb;
+    `_dashboard_colecao_core` e216bde5 → 4811dba2; `_dashboard_producao_core` 2faa3210 → 25c3e6b8; `_exportar_produtos_core` d98c7e58 → 894a1594;
+    `_relatorio_dim_sql` 6f090bc8 → aee3188d (a guarda recusa, P0001 `slm_dep:`, se algum vivo não é nem o ANTES nem o DEPOIS). **Banco ANTES do site**
+    (site novo + banco velho = o Salvar do Sheet recusa `header_campo_invalido: lacrado,molde`). **Volta LIFO:** SITE → `20261230110000_down` (NEUTRO: devolve os 5
+    textos; as colunas e os valores FICAM; ⚠️ SITE ANTES do `_down` — site novo + banco neutro = TODO Salvar do Sheet recusa) → `20261230100000_down` → …;
+    `_down_drop` opcional DEPOIS (DROP COLUMN: AccessExclusive em `modelos`; com `lacrado = true` ou `molde` preenchido exige `SET LOCAL
+    app.confirmo_apagar_lacrado_molde = 'sim'`; sem o `_down` antes recusa). **Inversos ANTIGOS que recusam (P0001, nada muda) com a ida viva — desfazer esta antes:**
+    `20261221120000_fechamento_travas_down` (`salvar_card_planejamento`), `20261103120000_mod_kanban_colecao_down` (os 2 Dashboards), `20261226100000_exportar_lancamento_down`
+    e `20261219120000_relatorio_export_colaboradores_down` (`_relatorio_dim_sql`/`_exportar_produtos_core`). Harness: gancho `SLM_TXN=1` (`db.ts`), `tests/integration/slm-helpers.ts`
+    (`slmViva` = md5 de `salvar_card_planejamento` no DEPOIS, NÃO "a coluna existe": o `_down` deixa as colunas; `aplicaSlm`, `voltaSlmSePreciso`, `md5SlmSucessor` — pino
+    antigo igual a um ANTES aceita o DEPOIS); `voltaSlmSePreciso` roda antes dos inversos acima nos testes que os aplicam. ⚠️ `SLM_TXN=1` segura AccessExclusive em
+    `modelos` até o fim da txn: teste com 2ª conexão em `modelos` leva 55P03 só nesse modo (mesma classe do `MOD_TXN`).
 
 
 **Docs de referência LOCAIS (gitignored, manter atualizados — papel do agente `docs-keeper`):**

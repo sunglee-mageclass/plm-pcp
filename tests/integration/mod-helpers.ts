@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 import { voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
+import { voltaSlmSePreciso } from "./slm-helpers"; // Status/Lacrado/Molde (20261230110000): redefine os 2 _core dos Dashboards por cima da T3 — sai antes (LIFO)
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -128,6 +129,7 @@ export async function aplicaMod(c: Client, ate = 5): Promise<void> {
   for (const b of MOD_MIGS) {
     if (b.n > ate) break;
     if (await modViva(c, b.n)) continue;
+    await voltaSlmSePreciso(c); // LIFO: a ida do Status/Lacrado/Molde (por cima dos Dashboards da T3) sai antes de reaplicar um bloco da Mod
     for (const m of b.idas) await aplicarArquivo(c, m);
   }
   await zeraTimeouts(c);
@@ -136,6 +138,7 @@ export async function aplicaMod(c: Client, ate = 5): Promise<void> {
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (a T4 fica: o `_down` dela é no-op). */
 export async function voltaMod(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaSlmSePreciso(c); // LIFO: Status/Lacrado/Molde (20261230110000, a mais nova) sai antes de todas
   await voltaImportarAlvoSePreciso(c); // LIFO: Importar dados (20261218, por cima de tudo) sai antes de todas
   await voltaEquipeKanbanSePreciso(c); // LIFO: Equipe dinâmica T3 (20261203120000, por cima da R9c no core do kanban) sai antes de todas
   if (BK) await BK.voltaBkSePreciso(c); // LIFO: o Backend (por cima desta frente) sai antes
@@ -148,6 +151,7 @@ export async function voltaMod(c: Client): Promise<void> {
 
 /** LIFO: quem volta (ou reaplica) a S6 ou qualquer release anterior dentro da txn tira esta frente antes (voltaS6SePreciso). */
 export async function voltaModSePreciso(c: Client): Promise<void> {
+  await voltaSlmSePreciso(c); // LIFO: Status/Lacrado/Molde (20261230110000, a mais nova) sai antes de todas
   await voltaImportarAlvoSePreciso(c); // LIFO: Importar dados (20261218, por cima de tudo) sai antes de todas
   await voltaEquipeKanbanSePreciso(c); // LIFO: Equipe dinâmica T3 (20261203120000, por cima da R9c no core do kanban) sai antes de todas
   if (BK) await BK.voltaBkSePreciso(c); // LIFO: o Backend sai antes, mesmo que nenhum bloco desta frente esteja vivo

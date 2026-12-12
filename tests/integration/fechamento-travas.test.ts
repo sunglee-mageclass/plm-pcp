@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { voltaSlmSePreciso } from "./slm-helpers"; // [slm] salvar_card_planejamento no texto de produção antes do _down da 120000 (LIFO)
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -430,6 +431,7 @@ describe.skipIf(!RODA)("fechamento — trava da composição + gate de preço fe
   it("_down [I1]: NEUTRALIZA o gatilho (permanece, vira RETURN NEW), MANTEM o helper, devolve os corpos de antes; idempotente", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      await voltaSlmSePreciso(c);
       await aplicarArquivo(c, DOWN3);
       // [I1] o gatilho PERMANECE (DROP TRIGGER travaria auth/storage; o DROP e do _down_drop separado).
       expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(1);
@@ -449,6 +451,7 @@ describe.skipIf(!RODA)("fechamento — trava da composição + gate de preço fe
   it("_down_drop [I1]: DEPOIS do _down (gatilho neutralizado, RPCs de ficha ja sem a barra), dropa gatilho + helper", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      await voltaSlmSePreciso(c);
       await aplicarArquivo(c, DOWN3);       // neutraliza + devolve as RPCs de ficha (deixam de citar o helper)
       await aplicarArquivo(c, DOWN3_DROP);  // agora o DROP e seguro
       expect((await um<{ n: number }>(c, `SELECT count(*)::int n FROM pg_trigger WHERE tgrelid='public.modelos'::regclass AND tgname='trg_aab_seg_fechamento'`)).n).toBe(0);

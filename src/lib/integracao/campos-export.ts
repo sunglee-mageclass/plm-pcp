@@ -1,7 +1,8 @@
 // Catálogo de campos da tela "Exportar dados" (CSV). Shape PRÓPRIO — não depende de `campos.ts` da Integração.
-// 55 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 'versao' + 'preco_conjunto' + 16 de fluxo
-// (serviços, kanban, CQ, datas, custos) + 'lancamento' (número da semana de lançamento) + 4 de serviço-linha (nome, fornecedor, valor, status:
-// 1 linha por serviço quando marcados) + 2 mestres de grade + tecido/shooting_status/shooting_data.
+// 58 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 'versao' + 'preco_conjunto' + 16 de fluxo
+// (serviços, kanban, CQ, datas, custos) + 'lancamento' (número da semana de lançamento) + 3 do card (status_planejamento = "Status" com o nome da
+// tela, lacrado Sim/Não, molde) + 4 de serviço-linha (nome, fornecedor, valor, status: 1 linha por serviço quando marcados) + 2 mestres de grade +
+// tecido/shooting_status/shooting_data.
 // Contra o banco: o `v_catalogo` do `_exportar_produtos_core` tem esses mesmos campos MENOS os de `recurso` desligado (hoje 'preco_conjunto')
 // MAIS 'foto' (anti-drift em tests/unit/campos-export.test.ts).
 // A ORDEM do array é a ordem das colunas no arquivo: identidade, preços, cor/tamanho, taxonomia, resto.
@@ -77,6 +78,10 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "servico_fornecedor", rotulo: "Serviço — fornecedor", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
   { key: "servico_valor", rotulo: "Serviço — valor (R$)", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
   { key: "servico_status", rotulo: "Serviço — status", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
+  // fluxo — Status do card (nome da tela: Em planejamento / Em desenvolvimento / Aprovado / Reprovado; vazio = Em planejamento) e Lacrado (Sim/Não):
+  // escalares do produto, nível 1 repetido no nível 2; só leitura (a edição é no Sheet). Servidor: `_exportar_produtos_core` (20261230110000).
+  { key: "status_planejamento", rotulo: "Status", soVariante: false, grupo: "Fluxo" },
+  { key: "lacrado", rotulo: "Lacrado", soVariante: false, grupo: "Fluxo" },
   // fluxo — kanban
   { key: "status_kanban", rotulo: "Etapa (kanban)", soVariante: false, grupo: "Fluxo" },
   { key: "lancado", rotulo: "Lançado", soVariante: false, grupo: "Fluxo" },
@@ -85,6 +90,8 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "lancamento", rotulo: "Lançamento", soVariante: false, grupo: "Fluxo" },
   { key: "status_cq", rotulo: "Status CQ", soVariante: false, grupo: "Fluxo" },
   { key: "direcionamento", rotulo: "Direcionamento", soVariante: false, grupo: "Fluxo" },
+  // molde (`modelos.molde`, texto livre aparado; vazio = nulo): escalar do produto, repetido nas linhas de cor (níveis 1 e 2); só leitura
+  { key: "molde", rotulo: "Molde", soVariante: false, grupo: "Fluxo" },
   // fluxo — datas
   { key: "data_desenho_tecnico", rotulo: "Data do desenho técnico", soVariante: false, grupo: "Fluxo" },
   { key: "data_piloto", rotulo: "Data do piloto", soVariante: false, grupo: "Fluxo" },

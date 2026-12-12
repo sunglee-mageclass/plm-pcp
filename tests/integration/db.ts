@@ -197,6 +197,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaLanc(client);
     }
+    // Status Em desenvolvimento/Aprovado + Lacrado + Molde: com SLM_TXN=1 a migration 20261230110000 (colunas `modelos.lacrado`/`molde`, 5 funções) é
+    // aplicada DENTRO desta txn, DEPOIS de tudo (a já viva na cópia é pulada) — ensaio do estado "depois" na suíte inteira sem tocar a cópia. A ida faz
+    // SET LOCAL de 3 configurações e segura AccessExclusive em `modelos` até o fim da txn: o helper as normaliza ao sair (slm-helpers).
+    if (process.env.SLM_TXN === "1") {
+      const { aplicaSlm } = await import("./slm-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaSlm(client);
+    }
     await fn(client);
   } finally {
     try {
