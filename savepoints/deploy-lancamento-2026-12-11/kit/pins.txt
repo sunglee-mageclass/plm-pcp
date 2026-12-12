@@ -1,0 +1,150 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código revisado + md5 dos 6 SQL (2 migrations, 4 inversos) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 59º) + md5 das funções (FN = as que a entrega toca; NOAR = o que o 59º deixou no ar e o Passo 0 prova), tudo lido do TEXTO das migrations e dos inversos.
+SITE_REF 64ccc0d4
+FILE supabase/migrations/20261230100000_lancamento_opcoes.sql 85dcfe0aa6557fc765f45d079be11875
+FILE supabase/migrations/20261230110000_status_lacrado_molde.sql 348ed624a217191653b149e4e13c19b1
+FILE supabase/rollback/20261230100000_lancamento_opcoes_down.sql 22ac1958d04c8505672aeba08156fd9a
+FILE supabase/rollback/20261230100000_lancamento_opcoes_down_drop.sql 8c6bb0334796199b0dce1d8314ec0196
+FILE supabase/rollback/20261230110000_status_lacrado_molde_down.sql a2d47ac8e0d295114cf02e03ebbdb07f
+FILE supabase/rollback/20261230110000_status_lacrado_molde_down_drop.sql fbdfed22eac0391abce7d81804fd01d6
+EXPECT CLAUDE.md
+EXPECT src/components/armario/VariantesDialog.tsx
+EXPECT src/components/cadastro/LancamentosCard.tsx
+EXPECT src/components/dashboard/relatorio/RelatoriosTab.tsx
+EXPECT src/components/desenvolvimento/modelo-detail/ModeloInfoSection.tsx
+EXPECT src/components/exportar/drivers/produto.tsx
+EXPECT src/components/otb/ColecaoPVSheet.tsx
+EXPECT src/components/otb/ColecaoSheet.tsx
+EXPECT src/components/planejamento/BulkEditDialog.tsx
+EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/grade/useProdutosGrade.ts
+EXPECT src/components/planejamento/modelo-shared.ts
+EXPECT src/components/planejamento/planejamento-detail/ColecaoCampos.tsx
+EXPECT src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/campos.tsx
+EXPECT src/components/planejamento/planejamento-detail/comprado.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/DevEquipeSection.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/ModelistaSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/SecaoBom.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/selos-secoes.ts
+EXPECT src/components/planejamento/planejamento-detail/helpers.ts
+EXPECT src/components/planejamento/planejamento-detail/secoes-abertas.tsx
+EXPECT src/components/producao/explosao/ExplosaoDetail.tsx
+EXPECT src/components/shared/ModeloResumoMeta.tsx
+EXPECT src/hooks/useLancamentoOpcoes.ts
+EXPECT src/lib/audit-legivel.ts
+EXPECT src/lib/equipe/colaboradores.ts
+EXPECT src/lib/equipe/merge-equipe.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/exportar/colunas-editaveis.ts
+EXPECT src/lib/filtros-status-lacrado-molde.ts
+EXPECT src/lib/import/entities/modelo.descriptor.ts
+EXPECT src/lib/import/lookup.ts
+EXPECT src/lib/import/types.ts
+EXPECT src/lib/integracao/campos-export.ts
+EXPECT src/lib/lancamentos-opcoes.ts
+EXPECT src/lib/manual/conteudo/cadastro.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/financeiro-dashboard.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/lib/permissions-catalog.ts
+EXPECT src/lib/produto-grade/celulas.ts
+EXPECT src/lib/produto-grade/colar-tsv.ts
+EXPECT src/lib/produto-grade/linhas.ts
+EXPECT src/lib/produto-grade/ordenar.ts
+EXPECT src/lib/relatorio/catalogo.ts
+EXPECT src/lib/relatorio/config.ts
+EXPECT src/lib/relatorio/fabrica.ts
+EXPECT src/lib/relatorio/nomes-lancamento.ts
+EXPECT src/lib/status-planejamento.ts
+EXPECT src/routes/_authenticated/cadastro.atributos.tsx
+EXPECT src/routes/_authenticated/criacao.desenvolvimento.tsx
+EXPECT src/routes/_authenticated/criacao.planejamento.tsx
+EXPECT src/routes/_authenticated/dashboard.tsx
+EXPECT src/routes/_authenticated/expedicao.lancamentos.tsx
+EXPECT supabase/migrations/20261230100000_lancamento_opcoes.sql
+EXPECT supabase/migrations/20261230110000_status_lacrado_molde.sql
+EXPECT supabase/rollback/20261230100000_lancamento_opcoes_down.sql
+EXPECT supabase/rollback/20261230100000_lancamento_opcoes_down_drop.sql
+EXPECT supabase/rollback/20261230110000_status_lacrado_molde_down.sql
+EXPECT supabase/rollback/20261230110000_status_lacrado_molde_down_drop.sql
+EXPECT tests/e2e/forms.spec.ts
+EXPECT tests/integration/bk-f2-opcoes-colecao.test.ts
+EXPECT tests/integration/dashboards-fonte-unica.test.ts
+EXPECT tests/integration/db.ts
+EXPECT tests/integration/exportar-lancamento.test.ts
+EXPECT tests/integration/fechamento-fix-revisao.test.ts
+EXPECT tests/integration/fechamento-travas.test.ts
+EXPECT tests/integration/integracao-helpers.ts
+EXPECT tests/integration/keywords-leitura-helpers.ts
+EXPECT tests/integration/lanc-helpers.ts
+EXPECT tests/integration/lancamento-opcoes.test.ts
+EXPECT tests/integration/leves-l4-dashboards-otb.test.ts
+EXPECT tests/integration/mod-1-gates.test.ts
+EXPECT tests/integration/mod-2-regras.test.ts
+EXPECT tests/integration/mod-3-kanban-colecao.test.ts
+EXPECT tests/integration/mod-4-reprovado.test.ts
+EXPECT tests/integration/mod-helpers.ts
+EXPECT tests/integration/relatorio-catalogo.test.ts
+EXPECT tests/integration/relatorio-motor.test.ts
+EXPECT tests/integration/seg-s3a-helpers.ts
+EXPECT tests/integration/slm-helpers.ts
+EXPECT tests/integration/status-lacrado-molde.test.ts
+EXPECT tests/unit/armario-variantes-dialog.test.ts
+EXPECT tests/unit/audit-legivel.test.ts
+EXPECT tests/unit/campos-export.test.ts
+EXPECT tests/unit/colecao-na-info-gerais.test.ts
+EXPECT tests/unit/equipe-colaboradores.test.ts
+EXPECT tests/unit/equipe-dev-section.test.ts
+EXPECT tests/unit/equipe-merge.test.ts
+EXPECT tests/unit/erro-mensagem.test.ts
+EXPECT tests/unit/exportar-agrupar-campos.test.ts
+EXPECT tests/unit/exportar-configurar-guiado.test.ts
+EXPECT tests/unit/exportar-dados-corpo.test.ts
+EXPECT tests/unit/exportar-visibilidade.test.ts
+EXPECT tests/unit/filtros-status-lacrado-molde.test.ts
+EXPECT tests/unit/insumos-novo-dialog.test.ts
+EXPECT tests/unit/lancamentos-card.test.ts
+EXPECT tests/unit/lancamentos-consumidores.test.ts
+EXPECT tests/unit/lancamentos-importar-relatorio.test.ts
+EXPECT tests/unit/lancamentos-opcoes.test.ts
+EXPECT tests/unit/manual-lancamentos.test.ts
+EXPECT tests/unit/manual-status-lacrado-molde.test.ts
+EXPECT tests/unit/modelista-secao.test.ts
+EXPECT tests/unit/modularidade-f3-fonte.test.ts
+EXPECT tests/unit/peca-teste-secao.test.ts
+EXPECT tests/unit/planejamento-comprado.test.ts
+EXPECT tests/unit/planejamento-detail-helpers.test.ts
+EXPECT tests/unit/planejamento-draft.test.ts
+EXPECT tests/unit/planejamento-info-gerais.test.ts
+EXPECT tests/unit/planejamento-permissao-secao-fonte.test.ts
+EXPECT tests/unit/planejamento-selos-secoes.test.ts
+EXPECT tests/unit/produto-grade-aba.test.ts
+EXPECT tests/unit/produto-grade-edicao-aba.test.ts
+EXPECT tests/unit/produto-grade-harness.ts
+EXPECT tests/unit/produto-grade-salvar.test.ts
+EXPECT tests/unit/produto-grade-toggle.test.ts
+EXPECT tests/unit/salvar-card-nucleo.test.ts
+EXPECT tests/unit/status-planejamento.test.ts
+FN antes public._seed_tenant_defaults(uuid) 68fa8c350f62838d7c367d0cfae89997
+FN depois public._seed_tenant_defaults(uuid) eb4068c29d4bbf3712526cbb8491019c
+FN antes public._relatorio_catalogo() 06d88f981d36c5c85dc8b2078e552430
+FN depois public._relatorio_catalogo() 453618c4253122b92f87182855a1ff08
+FN depois public.lancamento_opcao_salvar(uuid,text) 3dc6fd7f53cc652ee72ccd2b7b40c7d3
+FN neutro public.lancamento_opcao_salvar(uuid,text) c356c9a89e5dd2acb14b5e98f8bf14ec
+FN depois public.lancamento_opcao_excluir(uuid) e4c2a1264cc168701a6b667ac38fb6b5
+FN neutro public.lancamento_opcao_excluir(uuid) 9fdd0e681e5d73ea7d9f52191c705779
+FN depois public.lancamento_opcoes_uso() 4cf392746cc022ea2419c062bbb54f69
+FN neutro public.lancamento_opcoes_uso() c6c4676fb346c9fc291f0ba4f453485e
+FN antes public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb) ca8207f3b83af07fe520bd3530ed8b15
+FN depois public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb) a0a165eb97f9503422ccc209778f6c7a
+FN antes public._dashboard_colecao_core(date,date,text,uuid,uuid) e216bde59e8da32b0415b1318cf9d461
+FN depois public._dashboard_colecao_core(date,date,text,uuid,uuid) 4811dba2771bc9ed10ac5218e391b056
+FN antes public._dashboard_producao_core(date,date,text,uuid) 2faa32104542259e36e50ff46a007eb7
+FN depois public._dashboard_producao_core(date,date,text,uuid) 25c3e6b88096fd0cd8e11f78d4235f5c
+FN antes public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer) d98c7e5862b8b51cfcf6c4eaa9da29ab
+FN depois public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer) 894a159441e3bfad6049488c86a03575
+FN antes public._relatorio_dim_sql(text) 6f090bc8f3b44279667605e6a95b6a79
+FN depois public._relatorio_dim_sql(text) aee3188d0a3de18534c84d529df8e911
+NOAR prosrc public.fn_ncm_oito_digitos() 7a733da1f98416f22ccafe7a3447e4c2 20261229100000_ncm_oito_digitos
+NOAR def public._integracao_exemplo(text[],integer) 31cfcae703023ea37125fec08a712280 20261229120000_ncm_exemplo_api
+NOAR def public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer) 243e4d913b2908d95159b509c88b6f84 20261229130000_ncm_replicar_so_valido
