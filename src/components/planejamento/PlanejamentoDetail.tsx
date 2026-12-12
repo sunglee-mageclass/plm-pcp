@@ -140,11 +140,12 @@ import { somaCustosAdicionais } from "@/lib/custo";
 import { artigosTecidoPrincipais } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { gravarTecidosIniciais, gravarBomCompletoDuplicado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { buscarModeloParaCopia } from "@/components/desenvolvimento/importar/useModeloParaCopia";
-import { equipeVazia, TIPOS_COLABORADOR_FIXOS } from "@/lib/equipe/colaboradores";
+import { ehLinhaModelista, equipeTemPessoa, equipeVazia, equipeVisivel, TIPO_MODELISTA, TIPOS_COLABORADOR_FIXOS } from "@/lib/equipe/colaboradores";
 import {
   alinharIdsEquipe, idsTocadosEquipe, mergeDraftComEquipe, resolverConflitoEquipe, resumoLinhaEquipe, rotuloConflitoEquipe,
 } from "@/lib/equipe/merge-equipe";
 import { DevEquipeSection, useColaboradoresTodos } from "@/components/planejamento/planejamento-detail/ficha/secoes/DevEquipeSection";
+import { ModelistaSecao } from "@/components/planejamento/planejamento-detail/ficha/secoes/ModelistaSecao";
 import { CodigosSecao } from "@/components/planejamento/planejamento-detail/codigos/CodigosSecao";
 import { useSkusAGravar, useSkusModelo } from "@/components/planejamento/planejamento-detail/codigos/useSkusModelo";
 import { useRegerarRef } from "@/components/planejamento/planejamento-detail/codigos/useRegerarRef";
@@ -1645,11 +1646,16 @@ function PlanejamentoDetailConteudo({
   // Quem SÓ edita a Peça Teste: o `disabled` do fieldset não impede o Radix (Select/Menu/Popover) de abrir no `pointerdown` (lição R1) — as
   // áreas FORA da seção levam `pointer-events-none` nesse modo (herdado pelos filhos, inclusive através de `contents`).
   const barraPonteiroFora = perm.sheetSomenteLeitura && podeEditarPT ? "pointer-events-none" : undefined;
+  // Desenvolvimento visível: também é o pré-requisito da seção "Modelista" (que nasce logo depois dele).
+  const visDesenvolvimento = isEdit && podeVerDev && secFicha.equipe;
   const vis: Record<SecaoSheetKey, boolean> = {
     info: true,
     // F3.4 (acréscimo do controlador, comparação Dev × Planejamento) — paridade com `s1` (esconde "Informações
     // Básicas" no Dev): hoje sempre true (`revendaCampoVisivel("s1")` sempre devolve true), sem efeito visível.
-    desenvolvimento: isEdit && podeVerDev && secFicha.equipe,
+    desenvolvimento: visDesenvolvimento,
+    // Dez/2026 — seção "Modelista" (lista de modelistas + Molde): a MESMA visibilidade da Equipe (interno sempre; comprado segue a chave `equipe` do
+    // Fluxo de Revenda), logo só aparece com o Desenvolvimento visível.
+    modelista: visDesenvolvimento && equipeVisivel(campoVisivelDev),
     codigos: isEdit && !!modeloId,
     prova: isEdit && !!modeloId && podeVerDev && campoVisivelDev("prova"),
     tecidos: fichaVisivel && secFicha.tecidos, aviamentos: fichaVisivel && secFicha.aviamentos,
@@ -1693,8 +1699,11 @@ function PlanejamentoDetailConteudo({
     desenvolvimentoCompleto: desenvolvimentoCompleto(draft, campoVisivelDev),
     // Brief 25/set — nenhuma linha de equipe (a lista `colaboradores`: tipo/pessoa/data), desenho técnico, aprovação,
     // obs. técnicas preenchido (sem nova query — os campos já vêm do `draft`). Linha com tipo já conta como preenchida.
-    desenvolvimentoVazia: equipeVazia(draft.colaboradores) && !draft.data_desenho_tecnico
+    desenvolvimentoVazia: equipeVazia((draft.colaboradores ?? []).filter((l) => !ehLinhaModelista(l))) && !draft.data_desenho_tecnico
       && !draft.data_aprovacao && !draft.observacoes_tecnicas.trim(),
+    // Dez/2026 — seção "Modelista": completa = alguma linha de modelista COM pessoa; vazia = nenhuma linha de modelista E Molde vazio.
+    modelistaCompleto: equipeTemPessoa(draft.colaboradores, TIPO_MODELISTA),
+    modelistaVazia: !(draft.colaboradores ?? []).some(ehLinhaModelista) && !(draft.molde ?? "").trim(),
     preco: isRevenda ? { efetivo: piRevenda.efetivo, markup: piRevenda.markupReal } : { efetivo: precoEfetivo, markup: markupReal },
     // F3.6 (R15 — item 13 do G-plano): MO pendente/reprovada no selo de Preço, p/ interno E comprado; o estado já está
     // carregado aqui (`moLinhas` → `moEstadoLocal`); só quando o bloco de MO é visível p/ este usuário.
@@ -2064,6 +2073,23 @@ function PlanejamentoDetailConteudo({
                   bloqueado={devBloqueado}
                   camposCopiados={ficha.camposCopiados}
                   onCampoEditado={ficha.onCampoEditado}
+                  linhasEmConflito={new Set(conflitos.filter((c) => c.path.startsWith("linha:")).map((c) => c.path.slice("linha:".length)))}
+                />
+              </fieldset>
+            </Secao>
+          )}
+
+          {/* Modelista (dez/2026): logo depois de Desenvolvimento — a lista dos modelistas + o Molde (texto livre). As MESMAS linhas de
+              `draft.colaboradores` da Equipe (só outra visão por tipo; nada migra). Mesma visibilidade (`equipeVisivel`) e mesma trava do
+              Desenvolvimento (`devBloqueado`): quem edita a Equipe edita a Modelista e o Molde. */}
+          {vis.modelista && (
+            <Secao id="modelista" titulo="Modelista" numero={numeros.modelista} selo={seloDe("modelista")} defaultOpen={false}>
+              <AvisoCamposDev motivo={motivoTravaDev} />
+              <fieldset disabled={devBloqueado} className="contents">
+                <ModelistaSecao
+                  draft={draft}
+                  setDraftTracked={setDraftTracked}
+                  bloqueado={devBloqueado}
                   linhasEmConflito={new Set(conflitos.filter((c) => c.path.startsWith("linha:")).map((c) => c.path.slice("linha:".length)))}
                 />
               </fieldset>

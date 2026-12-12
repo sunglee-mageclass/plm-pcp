@@ -16,7 +16,7 @@ const ROTULO_CONFLITO_PLAN: Record<string, string> = {
   mes_id: "Mês de Planejamento", ano_id: "Ano",
   categoria_principal_id: "Categoria", subcategoria1_id: "Subcategoria 1", subcategoria2_id: "Subcategoria 2",
   origem: "Origem", preco_venda: "Preço para venda", preco_atacado: "Preço atacado", markup_editado: "Markup aplicado", data_lancamento: "Data de Lançamento",
-  tecidos_planejados: "Tecido Planejado", status_planejamento: "Status", lacrado: "Lacrado",
+  tecidos_planejados: "Tecido Planejado", status_planejamento: "Status", lacrado: "Lacrado", molde: "Molde",
   croqui_url: "Foto do Croqui", desenho_tecnico_url: "Desenho Técnico",
   fotos_modelo: "Fotos do modelo", fotos_referencia: "Fotos de referência",
   observacoes_gerais: "Observações Gerais", observacoes_mao_obra: "Observação de mão de obra",
@@ -91,6 +91,9 @@ export const CAMPOS_DEV_DRAFT = [
   // `aplicarRegrasCamposDev` e `montarArgsSalvarCard`).
   "colaboradores",
   "observacoes_tecnicas", "motivo_cancelamento", "ficha_medida_url", "observacoes_gerais",
+  // Dez/2026 (seção Modelista) — o Molde (texto livre, `modelos.molde`) é do Desenvolvimento, como a Equipe: sem `podeEditarDev` sai do payload; o Duplicar o COPIA
+  // (exceção ao laço de `camposParaDuplicar`, como `observacoes_gerais`); vazio/só-espaço vai como NULL (`aplicarRegrasCamposDev`).
+  "molde",
   // F3.2 — colunas do Dev (objeto/array, não escalar) que o Sheet passa a gravar (Grade e Preço e
   // Custos). Lista ÚNICA da campanha: sem permissão do Dev saem do payload (aplicarRegrasCamposDev) e
   // o Duplicar não os leva (camposParaDuplicar, decisão F3 #9). Vão como estão (vazio = {} / [] é
@@ -279,6 +282,8 @@ export function aplicarRegrasCamposDev(
     out.motivo_cancelamento = draft.motivo_cancelamento || null;
     out.ficha_medida_url = draft.ficha_medida_url || null;
     out.observacoes_gerais = draft.observacoes_gerais || null;
+    // Molde: texto livre aparado; vazio/só-espaço → NULL (o servidor também apara e zera o vazio — `salvar_card_planejamento`).
+    out.molde = textoOuNull((draft.molde ?? "").trim());
   } else {
     for (const k of CAMPOS_DEV_DRAFT) delete out[k];
   }
@@ -303,8 +308,10 @@ export function aplicarRegrasCamposDev(
 export function camposParaDuplicar(draft: Draft): Record<string, unknown> {
   const { versao: _v, modelo_base_id: _b, ref: _r, titulo_pagina: _t, preco_anterior: _pa, ...rest } = draft;
   const out: Record<string, unknown> = { ...rest };
-  for (const k of CAMPOS_DEV_DRAFT) if (k !== "observacoes_gerais") delete out[k];
+  for (const k of CAMPOS_DEV_DRAFT) if (k !== "observacoes_gerais" && k !== "molde") delete out[k];
   out.descricao_produto = textoOuNull(draft.descricao_produto);
+  // Molde: a nova versão (cópia do mesmo produto) herda o Molde, aparado (vazio → NULL).
+  out.molde = textoOuNull((draft.molde ?? "").trim());
   // Lacrado: a nova versão (cópia) nasce NÃO lacrada — o lacre é da peça/versão de origem, não herda.
   out.lacrado = false;
   const { titulo_pagina: _tn, ...novos } = camposNovosParaPayload(draft);
@@ -353,6 +360,8 @@ export function normalizarDraftSalvo(d: Draft, podeEditarPreco = true): Draft {
     descricao_produto: textoOuNull(d.descricao_produto) ?? "",
     // F3.6 — os 7 campos novos com as MESMAS regras do payload (senão o eco do próprio Salvar vira "alguém salvou agora").
     ...camposNovosParaPayload(d),
+    // Molde: o servidor grava aparado e NULL quando vazio; o Draft guarda "" para vazio (senão o refetch pós-Salvar acusaria "alguém salvou agora — Molde").
+    molde: textoOuNull((d.molde ?? "").trim()) ?? "",
     // Equipe: o que o servidor guarda é a lista NORMALIZADA (sem a linha sem tipo, data só em piloteiro, ordem = índice) — a base do merge
     // tem de ser ela, senão o refetch após o PRÓPRIO Salvar acusaria "alguém salvou agora — Equipe" (linha de rascunho sem tipo, data oculta).
     colaboradores: normalizarColaboradores(d.colaboradores),

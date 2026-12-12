@@ -22,6 +22,16 @@ export type LinhaColaborador = {
 /** Os 3 tipos fixos da loja (os custom vêm de `tipos_colaborador`). */
 export const TIPOS_COLABORADOR_FIXOS = ["estilista", "modelista", "piloteiro"] as const;
 
+/**
+ * Seção "Modelista" (dez/2026): os modelistas moram em seção PRÓPRIA do Sheet, mas CONTINUAM sendo linhas desta mesma lista (`modelo_colaboradores`,
+ * `tipo = 'modelista'`) — a seção e o bloco Equipe são só duas VISÕES por tipo da mesma `draft.colaboradores` (nada migra; o requisito de kanban
+ * "Modelista definido" e a contagem por tipo não mudam).
+ */
+export const TIPO_MODELISTA = "modelista";
+
+/** A linha é de modelista (tipo aparado = `modelista`, como o servidor guarda). */
+export const ehLinhaModelista = (l: Pick<LinhaColaborador, "tipo">): boolean => (l.tipo ?? "").trim() === TIPO_MODELISTA;
+
 /** Só a linha de piloteiro tem data (decisão 7 do dono). */
 export const temData = (tipo: string | null | undefined): boolean => (tipo ?? "").trim() === "piloteiro";
 
@@ -135,6 +145,23 @@ export function novoIdLinhaColaborador(): string {
     : `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+/**
+ * Opções do Select "Colaborador" de uma linha: os colaboradores do TIPO da linha (+ a pessoa já escolhida no topo, mesmo se o cadastro dela
+ * mudou de tipo ou foi removido — senão o Select ficaria em branco). Compartilhada pela Equipe e pela seção Modelista.
+ */
+export function opcoesColaboradorDoTipo(
+  todos: readonly { id: string; nome: string; tipo: string | null }[],
+  tipo: string,
+  colaboradorIdAtual: string | null | undefined,
+): { id: string; nome: string }[] {
+  const doTipo = todos.filter((c) => c.tipo === tipo).map((c) => ({ id: c.id, nome: c.nome }));
+  if (colaboradorIdAtual && !doTipo.some((o) => o.id === colaboradorIdAtual)) {
+    const atual = todos.find((c) => c.id === colaboradorIdAtual);
+    doTipo.unshift({ id: colaboradorIdAtual, nome: atual ? atual.nome : "(colaborador removido)" });
+  }
+  return doTipo;
+}
+
 /** Linha do servidor (embed `modelo_colaboradores`) → linha do rascunho. */
 export function linhaColaboradorDoServidor(r: Record<string, unknown>): LinhaColaborador {
   return {
@@ -172,13 +199,21 @@ export const CHAVES_VISIBILIDADE_EQUIPE = ["equipe"] as const;
 export const equipeVisivel = (campoVisivel: (key: string) => boolean): boolean => CHAVES_VISIBILIDADE_EQUIPE.some((k) => campoVisivel(k));
 
 /**
- * Equipe "completa" (selo da seção Desenvolvimento): ≥1 modelista COM pessoa, ≥1 piloteiro COM pessoa e TODA linha de piloteiro com
- * data. (No fixo de antes: modelista + piloteiro 1 + data do piloto 1.)
+ * Pilotos "completos": ≥1 piloteiro COM pessoa e TODA linha de piloteiro com data. É o que o selo da seção Desenvolvimento exige da equipe
+ * (a modelista saiu para a seção própria — tem selo próprio).
  */
-export function equipeCompleta(linhas: readonly LinhaColaborador[] | null | undefined): boolean {
+export function pilotosCompletos(linhas: readonly LinhaColaborador[] | null | undefined): boolean {
   const l = linhas ?? [];
   const pilotos = l.filter((x) => x.tipo === "piloteiro");
-  return equipeTemPessoa(l, "modelista") && equipeTemPessoa(l, "piloteiro") && pilotos.every((x) => !!x.data);
+  return equipeTemPessoa(l, "piloteiro") && pilotos.every((x) => !!x.data);
+}
+
+/**
+ * Equipe "completa": ≥1 modelista COM pessoa e `pilotosCompletos`. (No fixo de antes: modelista + piloteiro 1 + data do piloto 1.) O selo da
+ * seção Desenvolvimento usa só `pilotosCompletos`; esta segue valendo p/ quem quer a equipe inteira.
+ */
+export function equipeCompleta(linhas: readonly LinhaColaborador[] | null | undefined): boolean {
+  return equipeTemPessoa(linhas, TIPO_MODELISTA) && pilotosCompletos(linhas);
 }
 
 /** Linhas de piloteiro SEM data (rótulo "Piloteiro N" denso) — pendência do Enviar à Explosão. */

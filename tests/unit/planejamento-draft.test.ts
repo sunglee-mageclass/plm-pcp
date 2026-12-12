@@ -150,3 +150,18 @@ describe("Draft — Lacrado (modelos.lacrado)", () => {
     expect(draftFromModeloRow({}).lacrado).toBe(emptyDraft().lacrado);
   });
 });
+
+// Seção Modelista (dez/2026) — `modelos.molde` (text, NULL = vazio, migration 20261230110000) entra no Draft como string ("" = vazio).
+describe("Draft — Molde (modelos.molde)", () => {
+  it("emptyDraft nasce com molde = ''", () => {
+    expect(emptyDraft().molde).toBe("");
+  });
+  it("draftFromModeloRow lê o molde; ausente/null ⇒ ''", () => {
+    expect(draftFromModeloRow({ molde: "M-1" }).molde).toBe("M-1");
+    expect(draftFromModeloRow({}).molde).toBe("");
+    expect(draftFromModeloRow({ molde: null }).molde).toBe("");
+  });
+  it("linha vazia ≡ emptyDraft no molde (senão o card abriria 'não salvo' à toa)", () => {
+    expect(draftFromModeloRow({}).molde).toBe(emptyDraft().molde);
+  });
+});

@@ -304,3 +304,38 @@ describe("retry do P0409 (prepararRetryP0409) com a equipe por linha", () => {
     expect(r.conflitos.map((c) => c.path)).toEqual(["nome"]);
   });
 });
+
+// Seção Modelista (dez/2026): a lista da seção Modelista e a da Equipe são a MESMA `draft.colaboradores` (só outra visão por tipo) — o merge
+// por linha não sabe de seção. Quem mexe na modelista numa aba e quem mexe no piloteiro noutra NÃO se atropelam.
+describe("seção Modelista × Equipe — mesma lista, merge por linha sem conflito", () => {
+  const b2 = idx([L("A", "modelista", "m1"), L("B", "piloteiro", "p1", "2026-12-01")]);
+
+  it("EU troco a pessoa da modelista A e o SERVIDOR troca a data do piloteiro B: o merge adota as duas mudanças, sem conflito", () => {
+    const draft = idx(b2.map((l) => (l.id === "A" ? { ...l, colaborador_id: "m9" } : l)));
+    const fresh = idx(b2.map((l) => (l.id === "B" ? { ...l, data: "2026-12-20" } : l)));
+    const r = mesclarEquipe({ base: b2, draft, fresh, touchedIds: new Set(["A"]) });
+    expect(r.conflitos).toEqual([]);
+    expect(r.linhas.find((l) => l.id === "A")?.colaborador_id).toBe("m9"); // a minha (seção Modelista)
+    expect(r.linhas.find((l) => l.id === "B")?.data).toBe("2026-12-20"); // a do servidor (Equipe)
+    expect(ids(r.linhas)).toEqual(["A", "B"]);
+  });
+
+  it("o mesmo, com o servidor RECRIANDO as linhas (ids trocados) e passando pelo mergeDraftComEquipe (o que o Sheet usa)", () => {
+    type D = { nome: string; colaboradores: LinhaColaborador[] };
+    const bd: D = { nome: "V", colaboradores: b2 };
+    const draft: D = { ...bd, colaboradores: idx(b2.map((l) => (l.id === "A" ? { ...l, colaborador_id: "m9" } : l))) };
+    const fresh: D = { ...bd, colaboradores: recriar(idx(b2.map((l) => (l.id === "B" ? { ...l, data: "2026-12-20" } : l)))) };
+    const r = mergeDraftComEquipe({ base: bd, draft, fresh, touched: new Set(["colaboradores"]), touchedIdsEquipe: new Set(["A"]) });
+    expect(r.conflitos).toEqual([]);
+    expect(r.valor.colaboradores.find((l) => l.id === "A")?.colaborador_id).toBe("m9");
+    expect(r.valor.colaboradores.find((l) => l.id === "B")?.data).toBe("2026-12-20");
+    expect(ids(r.valor.colaboradores)).toEqual(["A", "B"]);
+  });
+
+  it("os DOIS mexem na MESMA modelista: conflito de linha (o banner do topo cobre as 2 seções)", () => {
+    const draft = idx(b2.map((l) => (l.id === "A" ? { ...l, colaborador_id: "m9" } : l)));
+    const fresh = idx(b2.map((l) => (l.id === "A" ? { ...l, colaborador_id: "m8" } : l)));
+    const r = mesclarEquipe({ base: b2, draft, fresh, touchedIds: new Set(["A"]) });
+    expect(r.conflitos.map((c) => c.path)).toEqual(["linha:A"]);
+  });
+});

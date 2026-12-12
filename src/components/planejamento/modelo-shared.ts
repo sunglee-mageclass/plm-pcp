@@ -134,6 +134,9 @@ export type Draft = {
   data_desenho_tecnico: string;
   data_aprovacao: string;
   observacoes_tecnicas: string;
+  /** Molde (seção "Modelista", dez/2026): texto livre, UM por produto (`modelos.molde text`, NULL = vazio; "" no Draft = vazio, o Salvar apara e manda NULL).
+   *  É do Desenvolvimento (mesma permissão/trava da Equipe) — fica em `CAMPOS_DEV_DRAFT`. */
+  molde: string;
   motivo_cancelamento: string;
   ficha_medida_url: string;
   // Campo NOVO (dono, 22/set): texto longo no fim da seção 1. Coluna `modelos.descricao_produto`
@@ -177,7 +180,7 @@ export const emptyDraft = (): Draft => ({
   custo_simulado: {},
   modelista_id: null, piloteiro1_id: null, piloteiro2_id: null, piloteiro3_id: null,
   data_piloto1: "", data_piloto2: "", data_piloto3: "", colaboradores: [], data_desenho_tecnico: "", data_aprovacao: "",
-  observacoes_tecnicas: "", motivo_cancelamento: "", ficha_medida_url: "",
+  observacoes_tecnicas: "", molde: "", motivo_cancelamento: "", ficha_medida_url: "",
   descricao_produto: "",
   proporcoes: {},
   custos_adicionais: [],
@@ -234,6 +237,7 @@ export function draftFromModeloRow(data: any): Draft {
     data_desenho_tecnico: data.data_desenho_tecnico ?? "",
     data_aprovacao: data.data_aprovacao ?? "",
     observacoes_tecnicas: data.observacoes_tecnicas ?? "",
+    molde: data.molde ?? "",
     motivo_cancelamento: data.motivo_cancelamento ?? "",
     ficha_medida_url: data.ficha_medida_url ?? "",
     descricao_produto: data.descricao_produto ?? "",

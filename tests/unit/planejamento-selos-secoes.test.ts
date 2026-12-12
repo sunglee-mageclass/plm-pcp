@@ -16,15 +16,22 @@ describe("numerarSecoes", () => {
     const v = new Set<SecaoSheetKey>(["info", "tecidos_novo", "mao_obra_novo", "anexos"]);
     expect(numerarSecoes(v, { dialogNovo: true })).toEqual({ info: 1 });
   });
-  it("numeração final (1–14) com a Coleção DENTRO da seção 1 (11/dez/2026): Desenvolvimento = 2, Códigos = 3, Preço e Custos = 10, sem Mão de obra", () => {
+  it("numeração final (1–15) com a Coleção DENTRO da seção 1 (11/dez/2026) e a Modelista logo depois de Desenvolvimento: Desenvolvimento = 2, Modelista = 3, Códigos = 4, Preço e Custos = 11, sem Mão de obra", () => {
     const v = new Set<SecaoSheetKey>([
-      "info", "desenvolvimento", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
+      "info", "desenvolvimento", "modelista", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
       "preco", "anexos", "observacoes", "lancamento", "relacionado",
     ]);
     expect(numerarSecoes(v)).toEqual({
-      info: 1, desenvolvimento: 2, codigos: 3, prova: 4, tecidos: 5, aviamentos: 6, insumos: 7, grade: 8, cad: 9,
-      preco: 10, anexos: 11, observacoes: 12, lancamento: 13, relacionado: 14,
+      info: 1, desenvolvimento: 2, modelista: 3, codigos: 4, prova: 5, tecidos: 6, aviamentos: 7, insumos: 8, grade: 9, cad: 10,
+      preco: 11, anexos: 12, observacoes: 13, lancamento: 14, relacionado: 15,
     });
+  });
+  it("Modelista: ORDEM = info, desenvolvimento, modelista, codigos…; numera 3 entre Desenvolvimento e Códigos e renumera o resto", () => {
+    expect(ORDEM_SECOES_SHEET.slice(0, 4)).toEqual(["info", "desenvolvimento", "modelista", "codigos"]);
+    expect(numerarSecoes(new Set<SecaoSheetKey>(["info", "desenvolvimento", "modelista", "codigos"]))).toEqual({ info: 1, desenvolvimento: 2, modelista: 3, codigos: 4 });
+  });
+  it("sem 'modelista' visível (bloco de equipe oculto no comprado), Códigos volta a ser 3 — a numeração segue o que está na tela", () => {
+    expect(numerarSecoes(new Set<SecaoSheetKey>(["info", "desenvolvimento", "codigos"]))).toEqual({ info: 1, desenvolvimento: 2, codigos: 3 });
   });
   it("sem 'codigos' visível, tudo depois do 2 recua 1 (a numeração segue o que está na tela)", () => {
     const v = new Set<SecaoSheetKey>(["info", "desenvolvimento", "prova", "preco", "relacionado"]);
@@ -41,6 +48,14 @@ describe("numerarSecoes", () => {
     expect(CONDICOES_SECAO_SHEET.info).toEqual([
       "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida",
     ]);
+  });
+});
+
+describe("CONDICOES_SECAO_SHEET — Modelista (dez/2026): `modelista_definido` mudou de seção", () => {
+  it("modelista = ['modelista_definido']; desenvolvimento NÃO contém mais `modelista_definido` (as outras 3 ficam)", () => {
+    expect(CONDICOES_SECAO_SHEET.modelista).toEqual(["modelista_definido"]);
+    expect(CONDICOES_SECAO_SHEET.desenvolvimento).toEqual(["piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"]);
+    expect(CONDICOES_SECAO_SHEET.desenvolvimento).not.toContain("modelista_definido");
   });
 });
 
@@ -69,6 +84,7 @@ describe("selosSecoesSheet", () => {
     requeridas: new Set(), satisfeitas: null, podeVerCustos: true,
     infoCompleta: true, infoVazia: false,
     desenvolvimentoCompleto: false, desenvolvimentoVazia: true,
+    modelistaCompleto: false, modelistaVazia: true,
     preco: { efetivo: 289.9, markup: 2.91 }, maoObraAviso: null,
     anexos: { fotoModelo: true, fotoReferencia: true, desenho: true, croqui: true }, lancamento: { lancado: false, data: "2027-03-15" },
   };
@@ -92,6 +108,22 @@ describe("selosSecoesSheet", () => {
     const s = selosSecoesSheet({ ...base, requeridas: new Set(["data_aprovacao"]), satisfeitas: { data_aprovacao: false } });
     expect(s.desenvolvimento?.tone).toBe("warn");
     expect(s.desenvolvimento?.texto).toBe("falta data de aprovação preenchida");
+  });
+  it("Modelista (dez/2026) — vazia sem requisito ⇒ sem selo; completa ⇒ 'completa'; com algo mas sem pessoa ⇒ 'faltam dados'", () => {
+    expect(selosSecoesSheet(base).modelista).toBeUndefined(); // base: modelistaVazia = true
+    expect(selosSecoesSheet({ ...base, modelistaVazia: false, modelistaCompleto: true }).modelista).toEqual({ tone: "ok", texto: "completa" });
+    expect(selosSecoesSheet({ ...base, modelistaVazia: false, modelistaCompleto: false }).modelista).toEqual({ tone: "muted", texto: "faltam dados" });
+  });
+  it("Modelista — requisito `modelista_definido` exigido e NÃO satisfeito ⇒ âmbar 'falta …' (também com a seção vazia); satisfeito ⇒ 'ok'; o Desenvolvimento NÃO o herda", () => {
+    const exige = { requeridas: new Set(["modelista_definido"]) };
+    const falta = selosSecoesSheet({ ...base, ...exige, satisfeitas: { modelista_definido: false } });
+    expect(falta.modelista?.tone).toBe("warn");
+    expect(falta.modelista?.texto).toBe("falta modelista definido");
+    expect(falta.desenvolvimento).toBeUndefined(); // o requisito é da seção Modelista, não do Desenvolvimento
+    const naoVazia = selosSecoesSheet({ ...base, ...exige, modelistaVazia: false, satisfeitas: { modelista_definido: false } });
+    expect(naoVazia.modelista?.tone).toBe("warn");
+    const ok = selosSecoesSheet({ ...base, ...exige, modelistaVazia: false, modelistaCompleto: true, satisfeitas: { modelista_definido: true } });
+    expect(ok.modelista).toEqual({ tone: "ok", texto: "ok" });
   });
   it("11/dez/2026 — requisito de Linha/Coleção da loja NÃO satisfeito vira o aviso âmbar do cabeçalho da seção 1; cumprido, 'ok'", () => {
     const falta = selosSecoesSheet({
@@ -198,6 +230,7 @@ describe("selosSecoesSheet — F3.6: requisitos de Mão de obra no selo de Preç
     requeridas: new Set(), satisfeitas: null, podeVerCustos: true,
     infoCompleta: true, infoVazia: false,
     desenvolvimentoCompleto: false, desenvolvimentoVazia: true,
+    modelistaCompleto: false, modelistaVazia: true,
     preco: { efetivo: 289.9, markup: 2.91 }, maoObraAviso: null,
     anexos: { fotoModelo: false, fotoReferencia: false, desenho: false, croqui: false }, lancamento: { lancado: false, data: null },
   };

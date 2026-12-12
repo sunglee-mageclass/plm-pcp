@@ -660,3 +660,38 @@ describe("lacrado — Draft, Duplicar e rótulo do conflito", () => {
     expect(rotuloConflitoPlan("lacrado")).toBe("Lacrado");
   });
 });
+
+// Seção Modelista (dez/2026) — `Draft.molde` (texto livre; "" = vazio ⇒ NULL no banco) é campo do DESENVOLVIMENTO (mesma permissão da Equipe
+// e do resto da seção): sem `podeEditarDev` sai do payload; com ele vai aparado (vazio/só-espaço = NULL); o Duplicar o COPIA (como as Obs. Gerais).
+describe("molde — CAMPOS_DEV_DRAFT, payload, Duplicar, eco do Salvar e rótulo do conflito", () => {
+  it("emptyDraft nasce com molde = '' e a chave está classificada só em CAMPOS_DEV_DRAFT", () => {
+    expect(emptyDraft().molde).toBe("");
+    expect(CAMPOS_DEV_DRAFT).toContain("molde");
+    expect(CAMPOS_SO_PLANEJAMENTO_DRAFT as readonly string[]).not.toContain("molde");
+    expect(CAMPOS_COMPARTILHADOS_DRAFT as readonly string[]).not.toContain("molde");
+  });
+  it("aplicarRegrasCamposDev com podeEditarDev grava o molde APARADO; vazio/só-espaço ⇒ null", () => {
+    const d: Draft = { ...emptyDraft(), molde: "  M1 " };
+    expect(aplicarRegrasCamposDev({ ...d }, d, { podeEditarDev: true, refEditavel: false }).molde).toBe("M1");
+    const v: Draft = { ...emptyDraft(), molde: "   " };
+    expect(aplicarRegrasCamposDev({ ...v }, v, { podeEditarDev: true, refEditavel: false }).molde).toBeNull();
+    expect(aplicarRegrasCamposDev({ ...emptyDraft() }, emptyDraft(), { podeEditarDev: true, refEditavel: false }).molde).toBeNull();
+  });
+  it("sem podeEditarDev a chave `molde` NEM entra no payload (o banco fica com o que tinha)", () => {
+    const d: Draft = { ...emptyDraft(), molde: "M1" };
+    expect(aplicarRegrasCamposDev({ ...d }, d, { podeEditarDev: false, refEditavel: false })).not.toHaveProperty("molde");
+  });
+  it("camposParaDuplicar COPIA o molde, aparado (exceção ao laço de CAMPOS_DEV_DRAFT); vazio ⇒ null", () => {
+    expect(camposParaDuplicar({ ...emptyDraft(), molde: " M1 " }).molde).toBe("M1");
+    expect(camposParaDuplicar({ ...emptyDraft(), molde: "   " }).molde).toBeNull();
+    expect(camposParaDuplicar(emptyDraft()).molde).toBeNull();
+  });
+  it("normalizarDraftSalvo ecoa o molde como o servidor o grava (aparado; vazio ⇒ '') — base do merge pós-Salvar", () => {
+    expect(normalizarDraftSalvo({ ...emptyDraft(), molde: " M1 " }).molde).toBe("M1");
+    expect(normalizarDraftSalvo({ ...emptyDraft(), molde: "   " }).molde).toBe("");
+    expect(normalizarDraftSalvo(emptyDraft()).molde).toBe("");
+  });
+  it("rotuloConflitoPlan('molde') = 'Molde'", () => {
+    expect(rotuloConflitoPlan("molde")).toBe("Molde");
+  });
+});

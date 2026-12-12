@@ -10,6 +10,9 @@
 //  • o rótulo "Piloteiro 1", "Piloteiro 2"… é DERIVADO da ordem atual (`numeroPorTipo`, denso): remover do meio renumera — é exibição,
 //    não slot;
 //  • `data-colab-path` por linha (`colaboradores:{id}:{tipo|colaborador_id|data}`) — base do merge colaborativo por linha (Task 6).
+// SEM O MODELISTA (dez/2026, seção "Modelista"): os modelistas moram em seção própria (`ModelistaSecao`) — as MESMAS linhas de `draft.colaboradores`
+// (nada migra; só outra visão por tipo). Esta Equipe mostra as linhas dos OUTROS tipos e o Select de tipo não oferece "modelista"; Adicionar/Remover
+// mexem na lista COMPLETA (a modelista, de outra seção, fica intacta).
 // As 7 chaves legadas do Draft (modelista_id, piloteiro1-3_id, data_piloto1-3) seguem no Draft só p/ o Dev oculto compilar: esta seção NÃO as usa.
 // F3.6 — a REF saiu daqui (vai para a seção "4. Códigos").
 // O estado mora no orquestrador (`draft`/`setDraftTracked`); a trava (enviado à Explosão / sem permissão) é o
@@ -32,8 +35,8 @@ import { type Draft, type Opt } from "@/components/planejamento/modelo-shared";
 import { FieldSelect } from "@/components/planejamento/planejamento-detail/campos";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
 import {
-  TIPOS_COLABORADOR_FIXOS, equipeVisivel, novoIdLinhaColaborador, numeroPorTipo, reindexarColaboradores, temData, trocarTipoLinha,
-  type LinhaColaborador,
+  TIPOS_COLABORADOR_FIXOS, ehLinhaModelista, equipeVisivel, novoIdLinhaColaborador, numeroPorTipo, opcoesColaboradorDoTipo, reindexarColaboradores, temData,
+  trocarTipoLinha, type LinhaColaborador,
 } from "@/lib/equipe/colaboradores";
 
 const SEM_COPIADOS: Set<string> = new Set();
@@ -65,6 +68,25 @@ function useTiposColaboradorCustom() {
   });
 }
 
+/**
+ * Tipos oferecidos no Select de tipo da Equipe: os fixos + os custom da loja + qualquer tipo que as linhas já tragam (tipo antigo apagado do cadastro não some),
+ * sem repetir e SEM "modelista" (que tem seção própria). Puro.
+ */
+export function tiposDaEquipe(tiposCustom: readonly string[], linhas: readonly Pick<LinhaColaborador, "tipo">[]): string[] {
+  const vistos = new Set<string>();
+  const out: string[] = [];
+  const add = (tipo: string) => {
+    const t = (tipo ?? "").trim();
+    if (!t || vistos.has(t) || ehLinhaModelista({ tipo: t })) return;
+    vistos.add(t);
+    out.push(t);
+  };
+  TIPOS_COLABORADOR_FIXOS.forEach(add);
+  tiposCustom.forEach(add);
+  linhas.forEach((l) => add(l.tipo));
+  return out;
+}
+
 function CampoData({ label, value, onChange, path }: { label: string; value: string; onChange: (v: string) => void; path: string }) {
   return (
     <div className="grid gap-1">
@@ -93,7 +115,8 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
   const { data: tiposCustom = [] } = useTiposColaboradorCustom();
   const set = (patch: Partial<Draft>) => setDraftTracked((d) => ({ ...d, ...patch }));
 
-  const linhas = draft.colaboradores ?? [];
+  // A lista COMPLETA (as modelistas incluídas) é o que o Salvar grava; aqui só se MOSTRAM as dos outros tipos.
+  const linhas = useMemo(() => (draft.colaboradores ?? []).filter((l) => !ehLinhaModelista(l)), [draft.colaboradores]);
   const mudarLinhas = (fn: (ls: LinhaColaborador[]) => LinhaColaborador[]) =>
     setDraftTracked((d) => ({ ...d, colaboradores: reindexarColaboradores(fn(d.colaboradores ?? [])) }));
   const mudarLinha = (id: string, patch: Partial<LinhaColaborador>) =>
@@ -103,31 +126,14 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
   const rotuloDoTipo = (tipo: string) => ((TIPOS_COLABORADOR_FIXOS as readonly string[]).includes(tipo) ? fl(tipo as "estilista" | "modelista" | "piloteiro") : tipo);
   const rotulos = useMemo(() => numeroPorTipo(linhas, rotuloDoTipo), [linhas, fl]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Opções do Select de tipo: 3 fixos + custom da loja + qualquer tipo que a linha já traga (tipo antigo apagado do cadastro não some).
-  const opcoesTipo: Opt[] = useMemo(() => {
-    const vistos = new Set<string>();
-    const out: Opt[] = [];
-    const add = (tipo: string) => {
-      const t = (tipo ?? "").trim();
-      if (!t || vistos.has(t)) return;
-      vistos.add(t);
-      out.push({ id: t, nome: rotuloDoTipo(t) });
-    };
-    TIPOS_COLABORADOR_FIXOS.forEach(add);
-    tiposCustom.forEach(add);
-    linhas.forEach((l) => add(l.tipo));
-    return out;
-  }, [tiposCustom, linhas, fl]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opções do Select de tipo: fixos (sem modelista — seção própria) + custom da loja + qualquer tipo que a linha já traga (tipo antigo apagado do cadastro não some).
+  const opcoesTipo: Opt[] = useMemo(
+    () => tiposDaEquipe(tiposCustom, linhas).map((t) => ({ id: t, nome: rotuloDoTipo(t) })),
+    [tiposCustom, linhas, fl], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   /** Colaboradores do TIPO da linha (+ a pessoa já escolhida, mesmo se o cadastro dela mudou de tipo/foi removido — senão o Select ficaria em branco). */
-  const opcoesColaborador = (l: LinhaColaborador): Opt[] => {
-    const doTipo = todosColabs.filter((c) => c.tipo === l.tipo).map((c) => ({ id: c.id, nome: c.nome }));
-    if (l.colaborador_id && !doTipo.some((o) => o.id === l.colaborador_id)) {
-      const atual = todosColabs.find((c) => c.id === l.colaborador_id);
-      doTipo.unshift({ id: l.colaborador_id, nome: atual ? atual.nome : "(colaborador removido)" });
-    }
-    return doTipo;
-  };
+  const opcoesColaborador = (l: LinhaColaborador): Opt[] => opcoesColaboradorDoTipo(todosColabs, l.tipo, l.colaborador_id);
 
   const adicionar = () =>
     mudarLinhas((ls) => [...ls, { id: novoIdLinhaColaborador(), tipo: "", colaborador_id: null, data: null, ordem: ls.length }]);
@@ -164,7 +170,7 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
             <div className={`space-y-2 ${verMarcos ? "border-t border-dashed pt-2" : ""}`}>
               <div className="text-xs font-medium text-muted-foreground">Equipe</div>
               {linhas.length === 0 && (
-                <p className="text-xs text-muted-foreground">Ninguém na equipe ainda. Use “Adicionar” para incluir modelista, piloteiro ou outro tipo.</p>
+                <p className="text-xs text-muted-foreground">Ninguém na equipe ainda. Use “Adicionar” para incluir piloteiro ou outro tipo.</p>
               )}
               {linhas.map((l) => {
                 const rotulo = rotulos[l.id] ?? "Nova linha";

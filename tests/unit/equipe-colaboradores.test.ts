@@ -11,6 +11,11 @@ import {
   reindexarColaboradores,
   trocarTipoLinha,
   TIPOS_COLABORADOR_FIXOS,
+  TIPO_MODELISTA,
+  ehLinhaModelista,
+  pilotosCompletos,
+  equipeCompleta,
+  opcoesColaboradorDoTipo,
   type LinhaColaborador,
 } from "@/lib/equipe/colaboradores";
 
@@ -202,5 +207,73 @@ describe("trocarTipoLinha — trocar o tipo limpa a pessoa (era do tipo anterior
   });
   it("linha nova (sem tipo) → piloteiro: sem data até a pessoa informar", () => {
     expect(trocarTipoLinha(L("a", ""), "piloteiro")).toMatchObject({ tipo: "piloteiro", colaborador_id: null, data: null });
+  });
+});
+
+// Seção "Modelista" (dez/2026): o modelista sai da Equipe para uma seção própria — as MESMAS linhas de `modelo_colaboradores`, só outra visão.
+describe("ehLinhaModelista — a linha de tipo modelista (tipo aparado)", () => {
+  it("TIPO_MODELISTA = 'modelista'; vale com espaços nas pontas; outros tipos não", () => {
+    expect(TIPO_MODELISTA).toBe("modelista");
+    expect(ehLinhaModelista({ tipo: "modelista" })).toBe(true);
+    expect(ehLinhaModelista({ tipo: " modelista " })).toBe(true);
+    expect(ehLinhaModelista({ tipo: "piloteiro" })).toBe(false);
+    expect(ehLinhaModelista({ tipo: "estilista" })).toBe(false);
+    expect(ehLinhaModelista({ tipo: "Modelista" })).toBe(false); // custom com outra grafia NÃO é o tipo fixo
+    expect(ehLinhaModelista({ tipo: "" })).toBe(false);
+  });
+});
+
+describe("pilotosCompletos — ≥1 piloteiro COM pessoa e TODA linha de piloteiro com data (a modelista não conta)", () => {
+  it("1 piloteiro com pessoa e data ⇒ true", () => {
+    expect(pilotosCompletos([L("a", "piloteiro", { colaborador_id: "p", data: "2026-12-20" })])).toBe(true);
+  });
+  it("piloteiro sem data ⇒ false; 2º piloteiro sem data ⇒ false", () => {
+    expect(pilotosCompletos([L("a", "piloteiro", { colaborador_id: "p" })])).toBe(false);
+    expect(pilotosCompletos([L("a", "piloteiro", { colaborador_id: "p", data: "2026-12-20" }), L("b", "piloteiro", { colaborador_id: "q" })])).toBe(false);
+  });
+  it("só modelista (ou lista vazia/nula) ⇒ false; piloteiro SEM pessoa ⇒ false", () => {
+    expect(pilotosCompletos([L("a", "modelista", { colaborador_id: "m" })])).toBe(false);
+    expect(pilotosCompletos([])).toBe(false);
+    expect(pilotosCompletos(null)).toBe(false);
+    expect(pilotosCompletos([L("a", "piloteiro", { data: "2026-12-20" })])).toBe(false);
+  });
+  it("a modelista (com ou sem pessoa) não muda o resultado", () => {
+    const p = L("p", "piloteiro", { colaborador_id: "p", data: "2026-12-20" });
+    expect(pilotosCompletos([p, L("m", "modelista")])).toBe(true);
+    expect(pilotosCompletos([L("m", "modelista", { colaborador_id: "m" }), p])).toBe(true);
+  });
+});
+
+describe("equipeCompleta — igual a antes: modelista COM pessoa E pilotosCompletos", () => {
+  const p = L("p", "piloteiro", { colaborador_id: "p", data: "2026-12-20" });
+  const m = L("m", "modelista", { colaborador_id: "m" });
+  it("os 2 presentes ⇒ true; falta a modelista ou os pilotos ⇒ false", () => {
+    expect(equipeCompleta([m, p])).toBe(true);
+    expect(equipeCompleta([p])).toBe(false);
+    expect(equipeCompleta([m])).toBe(false);
+    expect(equipeCompleta([L("m", "modelista"), p])).toBe(false); // modelista sem pessoa
+    expect(equipeCompleta([m, p, L("q", "piloteiro", { colaborador_id: "q" })])).toBe(false); // 2º piloteiro sem data
+    expect(equipeCompleta(null)).toBe(false);
+  });
+});
+
+describe("opcoesColaboradorDoTipo — colaboradores do TIPO da linha (+ a pessoa já escolhida, se o cadastro dela mudou de tipo ou foi removido)", () => {
+  const todos = [
+    { id: "c-ana", nome: "Ana", tipo: "modelista" },
+    { id: "c-bia", nome: "Bia", tipo: "piloteiro" },
+    { id: "c-cris", nome: "Cris", tipo: "modelista" },
+  ];
+  it("só os do tipo, na ordem recebida", () => {
+    expect(opcoesColaboradorDoTipo(todos, "modelista", null)).toEqual([{ id: "c-ana", nome: "Ana" }, { id: "c-cris", nome: "Cris" }]);
+    expect(opcoesColaboradorDoTipo(todos, "piloteiro", null)).toEqual([{ id: "c-bia", nome: "Bia" }]);
+    expect(opcoesColaboradorDoTipo(todos, "estilista", null)).toEqual([]);
+  });
+  it("a pessoa já escolhida entra no TOPO mesmo de outro tipo (senão o Select ficaria em branco); já estando na lista, não duplica", () => {
+    expect(opcoesColaboradorDoTipo(todos, "modelista", "c-bia")[0]).toEqual({ id: "c-bia", nome: "Bia" });
+    expect(opcoesColaboradorDoTipo(todos, "modelista", "c-bia")).toHaveLength(3);
+    expect(opcoesColaboradorDoTipo(todos, "modelista", "c-ana")).toHaveLength(2);
+  });
+  it("pessoa que sumiu do cadastro: '(colaborador removido)'", () => {
+    expect(opcoesColaboradorDoTipo(todos, "modelista", "c-x")[0]).toEqual({ id: "c-x", nome: "(colaborador removido)" });
   });
 });

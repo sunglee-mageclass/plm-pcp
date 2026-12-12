@@ -175,13 +175,14 @@ describe("desenvolvimentoCompleto", () => {
     expect(desenvolvimentoCompleto(d, () => false)).toBe(true);
     expect(desenvolvimentoCompleto({ colaboradores: cheia, data_desenho_tecnico: "2026-09-01" }, () => true)).toBe(true);
   });
-  it("equipe: ≥1 modelista COM pessoa, ≥1 piloteiro COM pessoa e TODA linha de piloteiro com data", () => {
+  it("equipe: ≥1 piloteiro COM pessoa e TODA linha de piloteiro com data — a modelista saiu do selo do Desenvolvimento (tem seção e selo próprios)", () => {
     const ok = (colaboradores: any[]) => desenvolvimentoCompleto({ colaboradores, data_desenho_tecnico: "2026-09-01" }, () => true);
     expect(ok(cheia)).toBe(true);
-    expect(ok([lm("1", "modelista", null), lm("2", "piloteiro", "p", "2026-09-01")])).toBe(false); // modelista sem pessoa
+    expect(ok([lm("1", "modelista", null), lm("2", "piloteiro", "p", "2026-09-01")])).toBe(true); // modelista sem pessoa NÃO conta mais aqui
+    expect(ok([lm("2", "piloteiro", "p", "2026-09-01")])).toBe(true); // sem modelista nenhuma: o Desenvolvimento fecha
     expect(ok([lm("1", "modelista", "m")])).toBe(false); // sem piloteiro
     expect(ok([...cheia, lm("3", "piloteiro", "q", null)])).toBe(false); // 2º piloteiro sem data
-    expect(ok([...cheia, lm("3", "modelista", null)])).toBe(true); // 2º modelista (rascunho) não derruba: basta 1 com pessoa
+    expect(ok([...cheia, lm("3", "modelista", null)])).toBe(true); // 2º modelista (rascunho) não interfere
   });
   it("a Data do Desenho Técnico só conta se visível; a equipe só se o bloco está visível", () => {
     expect(desenvolvimentoCompleto({ colaboradores: [], data_desenho_tecnico: "" }, (k) => k === "data_desenho_tecnico")).toBe(false);

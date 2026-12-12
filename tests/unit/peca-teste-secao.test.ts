@@ -418,7 +418,7 @@ describe("numeração, ordem e selo da seção", () => {
 
   const entradaBase = (pt: EntradaSelosSheet["pecaTeste"]): EntradaSelosSheet => ({
     requeridas: new Set(), satisfeitas: null, podeVerCustos: false, infoCompleta: false, infoVazia: true,
-    desenvolvimentoCompleto: false, desenvolvimentoVazia: true, preco: null, maoObraAviso: null,
+    desenvolvimentoCompleto: false, desenvolvimentoVazia: true, modelistaCompleto: false, modelistaVazia: true, preco: null, maoObraAviso: null,
     anexos: { fotoModelo: false, fotoReferencia: false, desenho: false, croqui: false }, lancamento: { lancado: false, data: null }, pecaTeste: pt,
   });
   it("selo próprio 'N de M aprovadas': verde quando cumprido, âmbar senão, ausente sem trilhas", () => {

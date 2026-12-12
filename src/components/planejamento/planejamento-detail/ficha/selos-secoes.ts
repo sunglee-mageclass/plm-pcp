@@ -7,7 +7,7 @@ import { brl, fmtNum } from "@/lib/format";
 import { seloDeSecao, seloPorChaves, type SeloSecao } from "./selos-bom";
 
 export type SecaoSheetKey =
-  | "info" | "desenvolvimento" | "codigos" | "prova"
+  | "info" | "desenvolvimento" | "modelista" | "codigos" | "prova"
   | "tecidos" | "aviamentos" | "insumos" | "grade" | "cad"
   | "tecidos_novo" | "insumos_novo" | "mao_obra_novo" | "preco" | "produto_acabado" | "grade_revenda"
   | "peca_teste" | "anexos" | "observacoes" | "lancamento" | "relacionado";
@@ -16,10 +16,11 @@ export type SecaoSheetKey =
  *  + "Tecidos" do Dialog e as 2 seções da revenda onde o JSX as põe.
  *  11/dez/2026 (dono): a seção "Coleção" SAIU — os 6 campos dela moram dentro de "Informações Gerais do Produto" (`ColecaoCampos`),
  *  e a numeração se refaz sozinha (Desenvolvimento = 2, Códigos = 3, …).
+ *  Dez/2026: a seção "Modelista" (lista de modelistas + Molde) entra logo DEPOIS de "Desenvolvimento" (e antes de "Códigos").
  *  F3.6: a "Mão de obra" saiu da ordem (entrou na tabela de "Preço e Custos"); "mao_obra_novo" = a MO do Dialog
  *  "Novo Modelo" (sem número — R1/R18). */
 export const ORDEM_SECOES_SHEET: readonly SecaoSheetKey[] = [
-  "info", "desenvolvimento", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
+  "info", "desenvolvimento", "modelista", "codigos", "prova", "tecidos", "aviamentos", "insumos", "grade", "cad",
   "tecidos_novo", "insumos_novo", "mao_obra_novo", "preco", "peca_teste", "produto_acabado", "grade_revenda", "anexos", "observacoes", "lancamento", "relacionado",
 ];
 
@@ -49,7 +50,9 @@ export const CONDICOES_SECAO_SHEET: Partial<Record<SecaoSheetKey, readonly strin
   // 11/dez/2026: `linha_definida` e `colecao_preenchida` eram da seção "Coleção" — os campos agora moram na seção 1, então o aviso âmbar
   // "falta …" delas aparece no cabeçalho DESTA seção.
   info: ["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida"],
-  desenvolvimento: ["modelista_definido", "piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"],
+  // Dez/2026: "Modelista definido" mudou para a seção própria "Modelista" (o aviso âmbar "falta modelista" aparece no cabeçalho DELA).
+  desenvolvimento: ["piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"],
+  modelista: ["modelista_definido"],
   cad: ["cad_preenchido"],
   // F3.6 (spec 2026-09-25 §5.3) — a MO mora dentro de "Preço e Custos": as condições dela viram requisito DESTA seção.
   preco: ["preco_venda_preenchido", "servico_aprovado", "servico_mo_decidido", "servico_mo_preenchido"],
@@ -81,9 +84,13 @@ export type EntradaSelosSheet = {
   /** Nome, estilista E categoria vazios (brief 25/set — "vazia" ≠ "incompleta"; praticamente nunca ocorre). */
   infoVazia: boolean;
   desenvolvimentoCompleto: boolean;
-  /** Nenhum de modelista, piloteiros 1–3, datas de piloto 1–3, desenho técnico, aprovação, obs. técnicas
+  /** Nenhum de piloteiros/outros tipos da equipe (a modelista saiu — tem seção própria), desenho técnico, aprovação, obs. técnicas
    *  preenchido (brief 25/set). */
   desenvolvimentoVazia: boolean;
+  /** Seção "Modelista" (dez/2026): ≥1 linha de modelista COM pessoa. */
+  modelistaCompleto: boolean;
+  /** Seção "Modelista" vazia: nenhuma linha de modelista E o Molde vazio. */
+  modelistaVazia: boolean;
   /** null = revenda (a tabela de preço é outra) → sem selo. */
   preco: { efetivo: number; markup: number } | null;
   /** F3.6 (R15) — MO pendente/reprovada p/ o selo de "Preço e Custos" (a MO mora na tabela); null = nada a avisar ou o
@@ -129,6 +136,11 @@ export function selosSecoesSheet(e: EntradaSelosSheet): Partial<Record<SecaoShee
   out.desenvolvimento = seloDeSecao(
     e.desenvolvimentoVazia, r("desenvolvimento"),
     e.desenvolvimentoCompleto ? { tone: "ok", texto: "completa" } : { tone: "muted", texto: "faltam dados" },
+  );
+  // Dez/2026 — Modelista: mesma regra do Desenvolvimento (vazia sem requisito = sem selo; o âmbar "falta modelista" do kanban vence).
+  out.modelista = seloDeSecao(
+    e.modelistaVazia, r("modelista"),
+    e.modelistaCompleto ? { tone: "ok", texto: "completa" } : { tone: "muted", texto: "faltam dados" },
   );
   // Invariante #12: valor em R$ só p/ quem vê custos (o selo aparece com a seção FECHADA). Vazia = sem preço de
   // venda digitado E sem custo (o `efetivo` já cai pro sugerido — custo×markup — quando não há preço digitado;
