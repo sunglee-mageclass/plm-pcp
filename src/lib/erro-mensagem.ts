@@ -277,9 +277,13 @@ export function mensagemLevesL3(code: string, msg: string): string | null {
 // lista fechada do servidor) e `bom_invalido: …` (o BOM não veio como tecidos/aviamentos/grades em listas). O servidor recusa ANTES de gravar.
 export const TEXTO_HEADER_CAMPO_INVALIDO = "O cabeçalho do card tem um campo que o servidor não reconhece. Recarregue a página e tente de novo.";
 export const TEXTO_BOM_INVALIDO = "Os dados de Tecidos e BOM do card estão em um formato inválido. Recarregue a página e tente de novo.";
+// `lacrado_invalido: esperado true ou false` (20261230110000, Status/Lacrado/Molde): o Lacrado do cabeçalho não veio como booleano (a coluna é NOT NULL).
+// A tela só manda Sim/Não — é rede de segurança de payload torto/aba antiga; o servidor recusa ANTES de gravar.
+export const TEXTO_LACRADO_INVALIDO = "O campo Lacrado do card veio em um formato inválido (use Sim ou Não). Recarregue a página e tente de novo.";
 export function mensagemSalvarCard(code: string, msg: string): string | null {
   if (code !== "P0001") return null;
   if (msg.startsWith("header_campo_invalido:")) return TEXTO_HEADER_CAMPO_INVALIDO;
+  if (msg.startsWith("lacrado_invalido:")) return TEXTO_LACRADO_INVALIDO;
   if (msg.startsWith("bom_invalido:")) return TEXTO_BOM_INVALIDO;
   return null;
 }

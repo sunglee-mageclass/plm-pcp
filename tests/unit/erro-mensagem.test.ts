@@ -5,6 +5,7 @@ import {
   mensagemErro,
   TEXTO_BOM_INVALIDO,
   TEXTO_HEADER_CAMPO_INVALIDO,
+  TEXTO_LACRADO_INVALIDO,
   PREFIXO_NAO_ENCONTRADO,
   TEXTO_NAO_ENCONTRADO_GENERICO,
   TEXTOS_NAO_ENCONTRADO,
@@ -191,6 +192,7 @@ describe("salvar_card_planejamento — recusas P0001 ASCII viram texto PT (Salva
   it.each([
     ["header_campo_invalido: lancado,rev", TEXTO_HEADER_CAMPO_INVALIDO],
     ["bom_invalido: esperado tecidos, aviamentos e grades (listas)", TEXTO_BOM_INVALIDO],
+    ["lacrado_invalido: esperado true ou false", TEXTO_LACRADO_INVALIDO],
   ])("%s → PT, sem o código cru", (message, texto) => {
     expect(mensagemErro({ code: "P0001", message }, "fb")).toBe(texto);
     expect(texto).not.toContain("_");
