@@ -38,11 +38,11 @@ const STATUS_TOM: Record<StatusPlanejamento, { tone: StatusTone; border: string 
 };
 export const STATUS_OPTS = STATUS_PLANEJAMENTO.map((s) => ({ value: s.value, label: s.label, ...STATUS_TOM[s.value] }));
 export const statusMeta = (s: string | null) => STATUS_OPTS.find((o) => o.value === s) ?? STATUS_OPTS[0];
-// Card LACRADO (dono, dez/2026): SÓ a borda do lacrado — fina, igual nos 4 lados e VERDE (lacrado vem depois de aprovado) —, na lista do
-// Planejamento e no quadro do Desenvolvimento. Ela SUBSTITUI a faixa colorida do Status (as duas juntas se sobrepunham); o Status segue no
-// selo de texto do card. Não lacrado = a borda de sempre da tela (`normal`).
+// Card LACRADO (dono, dez/2026): SÓ a borda do lacrado, toda VERDE (lacrado vem depois de aprovado) — faixa grossa à esquerda (como a do
+// Status) e fina em cima, embaixo e à direita —, na lista do Planejamento e no quadro do Desenvolvimento. Ela SUBSTITUI a faixa colorida do
+// Status (as duas juntas se sobrepunham); o Status segue no selo de texto do card. Não lacrado = a borda de sempre da tela (`normal`).
 export const bordaCardLacrado = (lacrado: boolean | null | undefined, normal: string) =>
-  lacrado === true ? "border border-emerald-500" : normal;
+  lacrado === true ? "border border-l-4 border-emerald-500" : normal;
 
 export const numOr0 = (v: any) => Number(v ?? 0) || 0;
 

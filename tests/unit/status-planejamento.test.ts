@@ -102,15 +102,17 @@ describe("modelo-shared — STATUS_OPTS derivado de STATUS_PLANEJAMENTO", () => 
 // "quando estiver lacrado, deixe a borda dos cards em planejamento de produto completa, em volta do card [...] e em desenvolvimento também".
 // Cor (dono, mesma noite): SEMPRE verde — "lacrado vem depois de aprovado", não importa o Status gravado.
 // Espessura e sobreposição (dono, mesma noite): "não precisa ser grossa, pode ser mesma grossura" e "quando lacrado, deve ter a borda
-// apenas do lacrado" — fina, igual nos 4 lados, verde, SEM a faixa do Status.
-describe("bordaCardLacrado — só a borda verde do lacrado, fina e igual nos 4 lados", () => {
-  it("lacrado = borda fina verde; a faixa do Status (border-l-*) some", async () => {
+// apenas do lacrado"; por fim "borda do lado esquerdo do jeito que é em status e cima, baixo, direita nessa finura" — toda verde, SEM a
+// cor do Status: faixa grossa à esquerda, fina nos outros 3 lados.
+describe("bordaCardLacrado — só a borda verde do lacrado (esquerda grossa, outros lados finos)", () => {
+  it("lacrado = verde nos 4 lados, esquerda border-l-4; a cor do Status (border-l-<cor>) some", async () => {
     const { bordaCardLacrado } = await import("@/components/planejamento/modelo-shared");
     const { cn } = await import("@/lib/utils");
-    expect(bordaCardLacrado(true, "border")).toBe("border border-emerald-500");
+    expect(bordaCardLacrado(true, "border")).toBe("border border-l-4 border-emerald-500");
     const plan = cn("rounded-xl border bg-card", bordaCardLacrado(true, "border-l-4 border-l-sky-500"));
     expect(plan).toContain("border-emerald-500");
-    expect(plan).not.toMatch(/border-l-|border-4/);
+    expect(plan).toContain("border-l-4");
+    expect(plan).not.toMatch(/border-l-(sky|amber|emerald|red)-|border-4/);
   });
   it("não lacrado (false/null/undefined) = a borda de sempre da tela, sem mudança", async () => {
     const { bordaCardLacrado } = await import("@/components/planejamento/modelo-shared");
