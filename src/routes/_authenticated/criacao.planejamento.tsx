@@ -1552,7 +1552,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
   return (
     <>
     <Card
-      className={`overflow-hidden cursor-pointer hover:shadow-md transition-shadow ${bordaCardLacrado(modelo.status_planejamento, modelo.lacrado, `border-l-4 ${meta.border}`)} ${selecionado ? "ring-2 ring-primary ring-offset-1" : ""}`}
+      className={`overflow-hidden cursor-pointer hover:shadow-md transition-shadow ${bordaCardLacrado(modelo.lacrado, `border-l-4 ${meta.border}`)} ${selecionado ? "ring-2 ring-primary ring-offset-1" : ""}`}
       onClick={onOpen}
       {...handlers}
     >

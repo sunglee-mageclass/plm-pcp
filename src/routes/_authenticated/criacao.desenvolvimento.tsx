@@ -1301,7 +1301,7 @@ function MobileCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, mo
   const coverIsPdf = /\.pdf$/i.test(cover ?? "");
   const naExplosao = !!modelo.enviado_cad && !modelo.cad?.[0]?.enviado_corte;
   return (
-    <div className={`relative ${bordaCardLacrado(modelo.status_planejamento, modelo.lacrado, "border")} rounded-md p-2 space-y-2 ${modelo.origem === "revenda" ? "bg-[var(--tone-info-bg)]" : modelo.origem === "importado" ? "bg-[var(--tone-neutral-bg)]" : "bg-card"}`} title={ehOrigemComprada(modelo.origem) ? rotuloOrigem(modelo.origem) : undefined}>
+    <div className={`relative ${bordaCardLacrado(modelo.lacrado, "border")} rounded-md p-2 space-y-2 ${modelo.origem === "revenda" ? "bg-[var(--tone-info-bg)]" : modelo.origem === "importado" ? "bg-[var(--tone-neutral-bg)]" : "bg-card"}`} title={ehOrigemComprada(modelo.origem) ? rotuloOrigem(modelo.origem) : undefined}>
       {naExplosao && (
         <span className="absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-sky-600 ring-2 ring-card" aria-label="Enviado à Explosão" />
       )}
@@ -1375,7 +1375,7 @@ function KanbanCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, dr
         onDragStartCard?.();
       }}
       onDragEnd={() => onDragEndCard?.()}
-      className={`relative ${bordaCardLacrado(modelo.status_planejamento, modelo.lacrado, "border")} rounded-md p-2 hover:shadow-md transition-shadow ${modelo.origem === "revenda" ? "bg-[var(--tone-info-bg)]" : modelo.origem === "importado" ? "bg-[var(--tone-neutral-bg)]" : "bg-card"} ${isDraggable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging ? "opacity-50 ring-2 ring-primary" : ""}`}
+      className={`relative ${bordaCardLacrado(modelo.lacrado, "border")} rounded-md p-2 hover:shadow-md transition-shadow ${modelo.origem === "revenda" ? "bg-[var(--tone-info-bg)]" : modelo.origem === "importado" ? "bg-[var(--tone-neutral-bg)]" : "bg-card"} ${isDraggable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging ? "opacity-50 ring-2 ring-primary" : ""}`}
       onClick={onOpen}
       title={ehOrigemComprada(modelo.origem) ? rotuloOrigem(modelo.origem) : undefined}
       {...handlers}

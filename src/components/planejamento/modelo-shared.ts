@@ -29,19 +29,20 @@ export type SubOpt = { id: string; nome: string; categoria_id: string | null };
 // no `title`/tooltip do card (desktop). Cor da borda como sinal principal (decisão do dono).
 // Dez/2026 (Status/Lacrado): os 4 status vêm da lista ÚNICA `STATUS_PLANEJAMENTO` (`@/lib/status-planejamento`) — valor, rótulo e ORDEM; aqui só se
 // acrescenta o tom/borda de cada um. O valor gravado `planejado` NÃO mudou (só o nome na tela: "Em desenvolvimento"). O índice 0 segue
-// `em_planejamento` (`statusMeta` cai nele quando o status é nulo/desconhecido). `borda` = a MESMA cor nos 4 lados (card lacrado).
-const STATUS_TOM: Record<StatusPlanejamento, { tone: StatusTone; border: string; borda: string }> = {
-  em_planejamento: { tone: "warning", border: "border-l-amber-500", borda: "border-amber-500" },
-  planejado: { tone: "info", border: "border-l-sky-500", borda: "border-sky-500" },
-  aprovado: { tone: "success", border: "border-l-emerald-500", borda: "border-emerald-500" },
-  reprovado: { tone: "danger", border: "border-l-red-500", borda: "border-red-500" },
+// `em_planejamento` (`statusMeta` cai nele quando o status é nulo/desconhecido).
+const STATUS_TOM: Record<StatusPlanejamento, { tone: StatusTone; border: string }> = {
+  em_planejamento: { tone: "warning", border: "border-l-amber-500" },
+  planejado: { tone: "info", border: "border-l-sky-500" },
+  aprovado: { tone: "success", border: "border-l-emerald-500" },
+  reprovado: { tone: "danger", border: "border-l-red-500" },
 };
 export const STATUS_OPTS = STATUS_PLANEJAMENTO.map((s) => ({ value: s.value, label: s.label, ...STATUS_TOM[s.value] }));
 export const statusMeta = (s: string | null) => STATUS_OPTS.find((o) => o.value === s) ?? STATUS_OPTS[0];
-// Card LACRADO (dono, dez/2026): a borda contorna o card inteiro, grossa e na cor do Status, na lista do Planejamento e no quadro do
-// Desenvolvimento — dá para ver de longe quem está lacrado. Não lacrado = a borda de sempre daquela tela (`normal`).
-export const bordaCardLacrado = (status: string | null, lacrado: boolean | null | undefined, normal: string) =>
-  lacrado === true ? `border-4 ${statusMeta(status).borda}` : normal;
+// Card LACRADO (dono, dez/2026): a borda do card inteiro fica VERDE (lacrado vem depois de aprovado), na MESMA espessura de sempre, na
+// lista do Planejamento e no quadro do Desenvolvimento. A faixa esquerda do Planejamento segue na cor do Status. O verde vai ANTES de
+// `normal`: no `cn` (twMerge) uma cor de borda geral DEPOIS apagaria a cor da faixa esquerda (`border-l-*`).
+export const bordaCardLacrado = (lacrado: boolean | null | undefined, normal: string) =>
+  lacrado === true ? `border-emerald-500 ${normal}` : normal;
 
 export const numOr0 = (v: any) => Number(v ?? 0) || 0;
 
