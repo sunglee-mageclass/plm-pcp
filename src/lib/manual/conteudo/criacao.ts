@@ -313,7 +313,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
       { campo: "resumo_card", rotulo: "Resumo do card (modelos · a comprar)", ajuda: [p("Cada card mostra quantos modelos a coleção já tem e o resumo de tecido: “a comprar X m” (em vermelho) quando falta tecido, “tecido coberto” quando o estoque e as OCs cobrem, ou “sem plano de tecido” quando ainda não há necessidade calculada.")] },
       { campo: "produtos_lista", rotulo: "Produtos achados na busca (lupa)", quando: "2 letras ou mais", ajuda: [
         p("O mesmo campo de busca da lista (“Buscar coleção ou subcoleção…”) também localiza produtos, mesmo os que estão em outra coleção: com 2 letras ou mais, aparece abaixo dos cards de coleção o bloco “Produtos”, com até 30 resultados (nome · REF · coleção › subcoleção; o produto reprovado leva o selo “Reprovado”). A busca é pelo nome e pela REF, sem diferenciar acento, e aceita mais de uma palavra. Entram os produtos internos (os que consomem tecido) das coleções da loja."),
-        p("Clicar num produto abre a coleção dele já na subcoleção certa, no Modo Plano, com o card destacado. Os cards de coleção, acima, continuam filtrando pelo nome da coleção ou da subcoleção, como sempre; o bloco só acrescenta os produtos."),
+        p("Clicar num produto abre a coleção dele já na subcoleção certa, no Modo Plano, com o card destacado. Os cards de coleção, acima, continuam filtrando pelo nome da coleção ou da subcoleção, como sempre; o bloco só acrescenta os produtos. Quando nenhuma coleção tem aquele nome mas há produtos no bloco, o aviso da grade diz “Nenhuma coleção com esse nome — veja os produtos abaixo.”"),
       ] },
     ],
   },
@@ -413,7 +413,7 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
       { campo: "lupa", rotulo: "Localizar um produto (lupa)", ajuda: [
         p("A lupa serve para localizar um produto — ela não filtra nem esconde nada. Há duas:"),
         { tipo: "lista", itens: [
-          "Na lista de coleções: com 2 letras ou mais no campo de busca, aparece abaixo dos cards o bloco “Produtos”, com até 30 produtos da loja (nome · REF · coleção › subcoleção; o reprovado leva o selo “Reprovado”). Clicar num deles abre a coleção e leva direto ao card dele.",
+          "Na lista de coleções: com 2 letras ou mais no campo de busca, aparece abaixo dos cards o bloco “Produtos”, com até 30 produtos da loja (nome · REF · coleção › subcoleção; o reprovado leva o selo “Reprovado”). Clicar num deles abre a coleção e leva direto ao card dele. Quando nenhuma coleção tem aquele nome mas há produtos no bloco, o aviso da grade diz “Nenhuma coleção com esse nome — veja os produtos abaixo.”",
           "Dentro da coleção aberta: o botão “Localizar produto”, na barra do canvas (ao lado de Filtros), busca em todas as subcoleções da coleção.",
         ] },
         p("A busca é pelo nome ou pela REF, sem diferenciar acento, e aceita mais de uma palavra (cada palavra digitada precisa aparecer). Ao escolher um produto, a tela vai para a subcoleção dele (se houver alteração sem salvar, antes pergunta “Descartar alterações?”), abre a seção e o card, rola até ele e o destaca com um anel por cerca de 10 segundos. Se o filtro de Status estava escondendo o card (por exemplo, um produto reprovado), só esse filtro é solto, e um aviso diz isso."),
@@ -505,7 +505,7 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
       { campo: "lupa", rotulo: "Localizar um produto (lupa)", ajuda: [
         p("A lupa serve para localizar um produto — ela não filtra nem esconde nada. Há duas:"),
         { tipo: "lista", itens: [
-          "Na lista de coleções: com 2 letras ou mais no campo de busca, aparece abaixo dos cards o bloco “Produtos”, com até 30 produtos da loja (nome · REF · coleção › subcoleção; o reprovado leva o selo “Reprovado”). Clicar num deles abre a coleção e leva direto ao card dele.",
+          "Na lista de coleções: com 2 letras ou mais no campo de busca, aparece abaixo dos cards o bloco “Produtos”, com até 30 produtos da loja (nome · REF · coleção › subcoleção; o reprovado leva o selo “Reprovado”). Clicar num deles abre a coleção e leva direto ao card dele. Quando nenhuma coleção tem aquele nome mas há produtos no bloco, o aviso da grade diz “Nenhuma coleção com esse nome — veja os produtos abaixo.”",
           "Dentro da coleção aberta: o botão “Localizar produto”, na barra do canvas (ao lado de Filtros), busca em todas as subcoleções da coleção.",
         ] },
         p("A busca é pelo nome ou pela REF, sem diferenciar acento, e aceita mais de uma palavra (cada palavra digitada precisa aparecer). Ao escolher um produto, a tela vai para a subcoleção dele (sem perguntar nada e sem descartar nada: as alterações não salvas das outras subcoleções continuam pendentes até o Salvar, como ao clicar no card da subcoleção), abre a seção e o card, rola até ele e o destaca com um anel por cerca de 10 segundos. Se o filtro de Status estava escondendo o card (por exemplo, um produto reprovado), só esse filtro é solto, e um aviso diz isso."),

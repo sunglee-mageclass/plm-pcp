@@ -140,6 +140,10 @@ describe("Manual — Plan. Tecido: lupa de produto, copiar nome/REF e a alça de
     expect(JSON.stringify(verbete("criacao_plan_tecido", "lista", "busca_filtros")!.ajuda)).toMatch(/produtos/);
   });
 
+  it("M3: com produtos no bloco 'Produtos' e nenhuma coleção com aquele nome, o aviso da grade diz “veja os produtos abaixo”", () => {
+    expect(JSON.stringify(verbete("criacao_plan_tecido", "lista", "produtos_lista")!.ajuda)).toMatch(/Nenhuma coleção com esse nome — veja os produtos abaixo/);
+  });
+
   it("dentro da coleção: 'Localizar produto' localiza e destaca, NÃO filtra; leva à subcoleção certa e ao Modo Plano", () => {
     const v = verbete("criacao_plan_tecido", "modo-plano", "lupa");
     expect(v).toBeTruthy();
@@ -197,6 +201,10 @@ describe.each([
       expect(t).toMatch(/sem perguntar nada e sem descartar nada/);
       expect(t).toMatch(/continuam pendentes até o Salvar/);
     }
+  });
+
+  it("M3: com produtos no bloco 'Produtos' e nenhuma coleção com aquele nome, o aviso da grade diz “veja os produtos abaixo”", () => {
+    expect(JSON.stringify(verbete(pageKey, "como-usar", "lupa")!.ajuda)).toMatch(/Nenhuma coleção com esse nome — veja os produtos abaixo/);
   });
 
   it("copiar: nome e REF do card podem ser selecionados e copiados; o duplo clique só seleciona", () => {
