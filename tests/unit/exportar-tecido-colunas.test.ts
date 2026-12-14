@@ -33,7 +33,9 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 // `XLSX.writeFile` dispararia o download no navegador: captura (workbook, nome) e deixa o resto do xlsx real (o arquivo é lido de volta aqui).
 const writeFile = vi.hoisted(() => vi.fn());
 vi.mock("xlsx", async (orig) => {
-  const real = await orig<typeof import("xlsx")>();
+  // xlsx-js-style é CJS minificado (sem `exports`): o namespace só traz `default`; utils/read/write vêm DELE (não dá para espalhar o namespace).
+  const mod: any = await orig();
+  const real = mod.default ?? mod;
   return { ...real, writeFile, default: { ...real, writeFile } };
 });
 

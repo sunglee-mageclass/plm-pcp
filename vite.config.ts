@@ -20,6 +20,24 @@ const pdfjsSemServidor = () => ({
   },
 });
 
+// `xlsx` (alias do npm para xlsx-js-style, que grava estilo de célula) só roda no navegador: parse/template/export/relatório são todos
+// disparados por clique, nenhum usa o módulo no topo. O fork é CJS minificado (sem tree-shaking) e, pelas rotas SSR do TanStack Start,
+// entraria inteiro no Worker (+153 KiB gzip medido no spike T0). No build do SERVIDOR a importação vira um módulo vazio que só falha se
+// alguém chamar (Worker 2550 -> 2362 KiB); no cliente nada muda.
+const xlsxSemServidor = () => ({
+  name: "xlsx-sem-servidor",
+  enforce: "pre" as const,
+  resolveId(this: { environment?: { name?: string } }, id: string) {
+    if (this.environment?.name === "ssr" && id === "xlsx") return "\0xlsx-vazio";
+    return null;
+  },
+  load(id: string) {
+    return id === "\0xlsx-vazio"
+      ? "const f = () => { throw new Error('xlsx indisponivel no servidor'); }; export const utils = {}; export const read = f; export const write = f; export const writeFile = f; export default { utils, read, write, writeFile };"
+      : null;
+  },
+});
+
 // Config padrão do TanStack Start (substitui o wrapper @lovable.dev/vite-tanstack-config).
 // - src/server.ts é auto-detectado como server entry (nosso wrapper de erro SSR).
 // - Alvo Cloudflare Workers via @cloudflare/vite-plugin + wrangler.jsonc.
@@ -27,6 +45,7 @@ const pdfjsSemServidor = () => ({
 export default defineConfig({
   plugins: [
     pdfjsSemServidor(),
+    xlsxSemServidor(),
     cloudflare({ viteEnvironment: { name: "ssr" } }),
     tanstackStart(),
     viteReact(),
