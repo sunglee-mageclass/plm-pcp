@@ -236,14 +236,15 @@ async function oraculoCompras(c: Client, tenant: string) {
 }
 
 describe.skipIf(!ehBancoLocal())("exportar_tecidos - colunas de OC / estoque / CQ / compras", () => {
-  it("catalogo do _core: as 16 antigas intactas + as 12 novas logo depois, na ordem, sem comentario dentro do array; ACL preservada", async () => {
+  it("catalogo do _core: as 16 antigas intactas (+ tipo, 20261231110000) + as 12 novas logo depois, na ordem, sem comentario dentro do array; ACL preservada", async () => {
     await withTx(async (c) => {
       const def = (await um<{ d: string }>(c, `select pg_get_functiondef('${SIG_CORE}'::regprocedure) as d`)).d;
       const m = def.match(/v_catalogo constant text\[\] := ARRAY\[([^\]]*)\];/);
       expect(m, "v_catalogo nao encontrado no corpo vivo").toBeTruthy();
       expect(m![1], "comentario dentro do v_catalogo quebraria o anti-drift do lado TS").not.toMatch(/--/);
       const chaves = [...m![1].matchAll(/'([a-z0-9_]+)'/g)].map((x) => x[1]);
-      expect(chaves).toEqual([...CATALOGO_ANTES, ...NOVAS]);
+      // 20261231110000 (Tecido por mes): a chave `tipo` entra logo depois de `subcategoria_tecido`; as 16 de cadastro e as 12 de OC/estoque/CQ/compras seguem na ordem
+      expect(chaves).toEqual([...CATALOGO_ANTES.slice(0, 13), "tipo", ...CATALOGO_ANTES.slice(13), ...NOVAS]);
       const r = await um<{ anon: boolean; auth: boolean; pub: boolean; svc: boolean }>(
         c,
         `select has_function_privilege('anon', '${SIG_CORE}', 'EXECUTE') as anon,
@@ -266,20 +267,27 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos - colunas de OC / estoque / C
         const msg = await mensagemDe(c, () => exporta(c, ["nome", ruim], ["1"]));
         expect(msg, ruim).toBe(`exportar_campo_invalido: ${ruim}`);
       }
-      const antigas = await exporta(c, CATALOGO_ANTES, ["1", "2"]);
-      const todas = await exporta(c, [...CATALOGO_ANTES, ...NOVAS], ["1", "2"]);
+      // Sem `mes`/`ano` nesta comparacao: nivel 2 + mes + ano + recebido/a receber e o MODO POR MES (20261231110000: outra ordem e linhas de mes), coberto em
+      // export-tecido-por-mes.test.ts. Aqui vale o que o caso diz: pedir as 12 novas junto nao muda as colunas de cadastro nem as linhas (mesma ordem, mesmas linhas).
+      const CAD_SEM_MES_ANO = CATALOGO_ANTES.filter((k) => k !== "mes" && k !== "ano");
+      const antigas = await exporta(c, CAD_SEM_MES_ANO, ["1", "2"]);
+      const todas = await exporta(c, [...CAD_SEM_MES_ANO, ...NOVAS], ["1", "2"]);
       expect(todas.total).toBe(antigas.total);
-      expect(todas.colunas).toEqual([...CATALOGO_ANTES, ...NOVAS]);
+      expect(todas.colunas).toEqual([...CAD_SEM_MES_ANO, ...NOVAS]);
       for (const nivel of ["1", "2"]) {
         const a = antigas.niveis[nivel] ?? [];
         const b = todas.niveis[nivel] ?? [];
         expect(b.length, `nivel ${nivel}`).toBe(a.length);
         b.forEach((l, i) => {
           const proj: Linha = {};
-          for (const k of CATALOGO_ANTES) proj[k] = l[k];
+          for (const k of CAD_SEM_MES_ANO) proj[k] = l[k];
           expect(proj, `nivel ${nivel} linha ${i}`).toEqual(a[i]);
         });
       }
+      // mes/ano marcados so no nivel 1 (sem o gatilho): as 28 colunas pedidas, mesma ordem e mesmas linhas das 16 de cadastro
+      const n1a = await exporta(c, CATALOGO_ANTES, ["1"]);
+      const n1b = await exporta(c, [...CATALOGO_ANTES, ...NOVAS], ["1"]);
+      expect(n1b.niveis["1"]!.map((l) => Object.fromEntries(CATALOGO_ANTES.map((k) => [k, l[k]])))).toEqual(n1a.niveis["1"]);
     });
   });
 

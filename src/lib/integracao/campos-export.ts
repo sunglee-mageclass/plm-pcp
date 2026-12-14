@@ -24,6 +24,12 @@ export type CampoExport = {
   grupo?: string;
   niveis?: string[];
   recurso?: RecursoExport;
+  /**
+   * Coluna que o SERVIDOR ainda aceita (a chave fica no catálogo, no anti-drift SQL≡TS e em preferências antigas) mas que a TELA nunca oferece: some do
+   * seletor e do que vai ao servidor/arquivo (`camposVisiveis` a filtra). Diferente de `recurso` (que volta ao ligar o recurso) e de `niveis` (que
+   * depende do nível): oculta é oculta sempre. Hoje: `oc_pedido_m` do tecido (decisão do dono 10/dez).
+   */
+  oculto?: true;
 };
 
 export const CAMPOS_EXPORT: readonly CampoExport[] = [

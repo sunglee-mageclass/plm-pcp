@@ -213,6 +213,15 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaExpobr(client);
     }
+    // Exportar › Tecido por mês + `tipo` (linhas de mês sob cada variante, ordem por Tipo, oc_pedido_m oculto no front): com TECMES_TXN=1 a migration
+    // 20261231110000 (redefine `_exportar_tecidos_core`, só catálogo) é aplicada DENTRO desta txn, DEPOIS de tudo (a já viva na cópia é pulada) — e a
+    // 20261231111000 (nº do pedido) em seguida, se o arquivo existir — ensaio do estado "depois" na suíte inteira sem tocar a cópia. A ida faz SET LOCAL
+    // de 3 configurações (valem para a txn inteira): o helper as normaliza ao sair (tecmes-helpers).
+    if (process.env.TECMES_TXN === "1") {
+      const { aplicaTecmes } = await import("./tecmes-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaTecmes(client);
+    }
     await fn(client);
   } finally {
     try {

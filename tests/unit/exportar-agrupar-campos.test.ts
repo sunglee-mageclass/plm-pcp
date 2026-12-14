@@ -73,17 +73,17 @@ describe("catálogo do produto agrupado (como a tela agrupa: só as colunas VIS�
 });
 
 describe("tecido: seções Cadastro / OC / Estoque / CQ / Compras (as 12 colunas de OC/estoque/CQ/compras ganharam grupo)", () => {
-  it("2 níveis: 5 grupos na ordem do catálogo; Cadastro = as 16 de antes (com as 3 de variante, etiqueta 'só variante'); cada um dos 4 novos tem 3 colunas", () => {
+  it("2 níveis: 5 grupos na ordem do catálogo; Cadastro = as 16 de antes + Tipo (com as 3 de variante, etiqueta 'só variante'); OC tem 2 (o Pedido é oculto), os outros 3 novos têm 3 colunas", () => {
     const r = agruparPorGrupo(camposVisiveis(CAMPOS_TECIDO, ["1", "2"], ["1", "2"]));
     expect(r.map((g) => g.grupo)).toEqual(["Cadastro", "OC", "Estoque", "CQ", "Compras"]);
-    expect(r.map((g) => g.campos.length)).toEqual([16, 3, 3, 3, 3]);
-    expect(r.flatMap((g) => g.campos.map((k) => k.key))).toEqual(CAMPOS_TECIDO.map((k) => k.key)); // nada se perde, mesma ordem
+    expect(r.map((g) => g.campos.length)).toEqual([17, 2, 3, 3, 3]);
+    expect(r.flatMap((g) => g.campos.map((k) => k.key))).toEqual(CAMPOS_TECIDO.filter((x) => !x.oculto).map((k) => k.key)); // nada visível se perde, mesma ordem
   });
   it("só o nível 1: continuam os 5 grupos; só o Cadastro perde as colunas de variante (as 12 novas valem nos 2 níveis)", () => {
     const so1 = agruparPorGrupo(camposVisiveis(CAMPOS_TECIDO, ["1"], ["1", "2"]));
     expect(so1.map((g) => g.grupo)).toEqual(["Cadastro", "OC", "Estoque", "CQ", "Compras"]);
-    expect(so1.map((g) => g.campos.length)).toEqual([13, 3, 3, 3, 3]);
-    expect(so1.flatMap((g) => g.campos.map((k) => k.key))).toEqual(CAMPOS_TECIDO.filter((x) => !x.soVariante).map((k) => k.key));
+    expect(so1.map((g) => g.campos.length)).toEqual([14, 2, 3, 3, 3]);
+    expect(so1.flatMap((g) => g.campos.map((k) => k.key))).toEqual(CAMPOS_TECIDO.filter((x) => !x.soVariante && !x.oculto).map((k) => k.key));
   });
 });
 

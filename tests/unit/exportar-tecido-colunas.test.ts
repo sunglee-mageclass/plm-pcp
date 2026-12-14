@@ -53,17 +53,22 @@ const NOVAS = [
   "oc_qtd", "oc_cancelado_m", "oc_ultima_entrega",
 ];
 const VARIANTE = ["cor_base", "cor_apelido", "codigo_variante"];
+// `oc_pedido_m` segue no catálogo (o servidor a aceita) mas é OCULTA na tela (20261231110000, decisão do dono 10/dez): das 12 só 11 aparecem
+const NOVAS_VISIVEIS = NOVAS.filter((k) => k !== "oc_pedido_m");
 const keys = (cs: readonly { key: string }[]) => cs.map((c) => c.key);
+/** O catálogo do tecido como a tela o oferece (sem as `oculto`). */
+const visiveisTecido = () => CAMPOS_TECIDO.filter((c) => !c.oculto);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Catálogo: as 12 valem nos DOIS níveis (nível 1 = total do artigo; nível 2 = por variante, e a linha-pai também é o total do artigo).
 // ---------------------------------------------------------------------------------------------------------------------
 describe("catálogo do tecido: as 12 colunas novas valem nos 2 níveis", () => {
-  it("nível 1 SÓ: as 12 aparecem (nenhuma é soVariante nem tem `niveis`), as 3 de variante somem", () => {
+  it("nível 1 SÓ: as 11 visíveis aparecem (nenhuma é soVariante nem tem `niveis`; Pedido é oculta), as 3 de variante somem", () => {
     const v = keys(camposVisiveis(CAMPOS_TECIDO, ["1"], N12));
-    for (const k of NOVAS) expect(v, k).toContain(k);
+    for (const k of NOVAS_VISIVEIS) expect(v, k).toContain(k);
+    expect(v, "oc_pedido_m: oculta, nunca visível").not.toContain("oc_pedido_m");
     for (const k of VARIANTE) expect(v, k).not.toContain(k);
-    expect(v).toHaveLength(13 + 12);
+    expect(v).toHaveLength(14 + 11); // 17 de cadastro (com `tipo`) − 3 de variante + as 11 visíveis
     for (const k of NOVAS) {
       const c = CAMPOS_TECIDO.find((x) => x.key === k)!;
       expect(c.soVariante, k).toBe(false);
@@ -71,7 +76,7 @@ describe("catálogo do tecido: as 12 colunas novas valem nos 2 níveis", () => {
     }
   });
 
-  it("nível 2 / os dois níveis / nenhum marcado: todas as 28", () => {
+  it("nível 2 / os dois níveis / nenhum marcado: todas as 28 visíveis (as 29 do catálogo menos a oculta oc_pedido_m)", () => {
     for (const sel of [["2"], ["1", "2"], []]) expect(camposVisiveis(CAMPOS_TECIDO, sel, N12)).toHaveLength(28);
   });
 
@@ -86,11 +91,13 @@ describe("catálogo do tecido: as 12 colunas novas valem nos 2 níveis", () => {
   it("agrupamento do seletor: Cadastro (as 16 de antes) + OC / Estoque / CQ / Compras, cada campo em 1 grupo só, nenhum se perde", () => {
     const nivel2 = agruparPorGrupo(camposVisiveis(CAMPOS_TECIDO, ["1", "2"], N12));
     expect(nivel2.map((g) => g.grupo)).toEqual(["Cadastro", "OC", "Estoque", "CQ", "Compras"]);
-    expect(nivel2.map((g) => g.campos.length)).toEqual([16, 3, 3, 3, 3]);
-    expect(nivel2.flatMap((g) => keys(g.campos))).toEqual(keys(CAMPOS_TECIDO));
+    // Cadastro = as 16 de antes + `tipo`; OC = Recebido e A receber (o Pedido saiu da tela)
+    expect(nivel2.map((g) => g.campos.length)).toEqual([17, 2, 3, 3, 3]);
+    expect(nivel2.flatMap((g) => keys(g.campos))).toEqual(keys(visiveisTecido()));
+    expect(keys(nivel2[1].campos)).toEqual(["oc_recebido_m", "oc_a_receber_m"]);
     // nível 1: o grupo Cadastro perde só as 3 de variante; os 4 grupos novos ficam inteiros
     const nivel1 = agruparPorGrupo(camposVisiveis(CAMPOS_TECIDO, ["1"], N12));
-    expect(nivel1.map((g) => g.campos.length)).toEqual([13, 3, 3, 3, 3]);
+    expect(nivel1.map((g) => g.campos.length)).toEqual([14, 2, 3, 3, 3]);
   });
 });
 
@@ -162,30 +169,32 @@ beforeEach(() => {
 });
 
 describe("seletor de colunas do Tecido com as 12 novas", () => {
-  it("nível 1 só: as 12 aparecem (as 3 de variante não), agrupadas OC / Estoque / CQ / Compras, na ordem do catálogo", async () => {
+  it("nível 1 só: as 11 visíveis aparecem (as 3 de variante e o Pedido não), agrupadas OC / Estoque / CQ / Compras, na ordem do catálogo", async () => {
     semearTecido(["nome"], ["1"]);
     const d = await abrirConfig(await montar());
-    expect(visiveisNaTela(d)).toEqual(keys(CAMPOS_TECIDO.filter((c) => !VARIANTE.includes(c.key))));
-    for (const k of NOVAS) expect(caixaColuna(d, k), k).toBeTruthy();
+    expect(visiveisNaTela(d)).toEqual(keys(visiveisTecido().filter((c) => !VARIANTE.includes(c.key))));
+    for (const k of NOVAS_VISIVEIS) expect(caixaColuna(d, k), k).toBeTruthy();
+    expect(caixaColuna(d, "oc_pedido_m"), "Pedido: oculta").toBeNull();
+    expect(caixaColuna(d, "tipo"), "Tipo: nova, visível").toBeTruthy();
     for (const k of VARIANTE) expect(caixaColuna(d, k), k).toBeNull();
     expect(subtitulos(d)).toEqual(["Cadastro", "OC", "Estoque", "CQ", "Compras"]);
     // o rótulo que a pessoa lê é o do catálogo
-    for (const c of CAMPOS_TECIDO.filter((x) => NOVAS.includes(x.key))) {
+    for (const c of CAMPOS_TECIDO.filter((x) => NOVAS_VISIVEIS.includes(x.key) || x.key === "tipo")) {
       expect(d.querySelector(`label[for="exportar-col-${c.key}"]`)?.textContent, c.key).toBe(c.rotulo);
     }
   });
 
-  it("etiquetas e legenda coerentes: as 12 NÃO levam etiqueta 'só variante' (valem nos 2 níveis); a legenda 'vazios no cabeçalho' só com variante visível", async () => {
+  it("etiquetas e legenda coerentes: as 11 visíveis NÃO levam etiqueta 'só variante' (valem nos 2 níveis); a legenda 'vazios no cabeçalho' só com variante visível", async () => {
     semearTecido(["nome"], ["1"]);
     const d = await abrirConfig(await montar());
-    for (const k of NOVAS) {
+    for (const k of NOVAS_VISIVEIS) {
       expect(d.querySelector(`[data-testid="etiqueta-${k}"]`), k).toBeNull();
       expect(caixaColuna(d, k)!.hasAttribute("aria-describedby"), k).toBe(false);
     }
     expect(d.textContent).not.toContain("vazios no cabeçalho"); // nível 1: nenhuma coluna de variante visível => sem legenda (como antes)
     await clicar(caixaNivel(d, "2"));
     for (const k of VARIANTE) expect(d.querySelector(`[data-testid="etiqueta-${k}"]`)?.textContent, k).toBe("só variante");
-    for (const k of NOVAS) expect(d.querySelector(`[data-testid="etiqueta-${k}"]`), k).toBeNull(); // continuam sem etiqueta
+    for (const k of NOVAS_VISIVEIS) expect(d.querySelector(`[data-testid="etiqueta-${k}"]`), k).toBeNull(); // continuam sem etiqueta
     expect(d.textContent).toContain("vazios no cabeçalho"); // com variante visível a legenda volta, igual a antes das 12
   });
 
@@ -196,31 +205,32 @@ describe("seletor de colunas do Tecido com as 12 novas", () => {
       .toBe("Com o outro nível também aparecem: Cor base, Cor apelido, Código da variante.");
   });
 
-  it("'Marcar tudo' no nível 1 marca as 25 visíveis (inclui as 12) e é isso que vai ao servidor; contador acompanha", async () => {
+  it("'Marcar tudo' no nível 1 marca as 25 visíveis (inclui as 11 de OC/estoque/CQ/compras e o Tipo; não o Pedido) e é isso que vai ao servidor; contador acompanha", async () => {
     semearTecido(["nome"], ["1"]);
     const d = await abrirConfig(await montar());
     expect(contador(d)).toBe("1 de 25 colunas marcadas");
     await clicar(botaoPorTexto(d, /^marcar tudo$/i));
     expect(contador(d)).toBe("25 de 25 colunas marcadas");
     const pref = lerPref("tecido", "colunas")!;
-    for (const k of NOVAS) expect(pref, k).toContain(k);
+    for (const k of NOVAS_VISIVEIS) expect(pref, k).toContain(k);
+    expect(pref, "Pedido: oculta, 'Marcar tudo' não a marca").not.toContain("oc_pedido_m");
     for (const k of VARIANTE) expect(pref, k).not.toContain(k);
-    expect(ultimaChamadaTecido()?._campos).toEqual(keys(CAMPOS_TECIDO.filter((c) => !VARIANTE.includes(c.key))));
+    expect(ultimaChamadaTecido()?._campos).toEqual(keys(visiveisTecido().filter((c) => !VARIANTE.includes(c.key))));
     expect(ultimaChamadaTecido()?._niveis).toEqual(["1"]);
   });
 
-  it("'Marcar tudo' com os 2 níveis: as 28; 'Desmarcar tudo' zera o contador", async () => {
+  it("'Marcar tudo' com os 2 níveis: as 28 visíveis (29 − a oculta); 'Desmarcar tudo' zera o contador", async () => {
     semearTecido(["nome"], ["1", "2"]);
     const d = await abrirConfig(await montar());
     expect(contador(d)).toBe("1 de 28 colunas marcadas");
     await clicar(botaoPorTexto(d, /^marcar tudo$/i));
     expect(contador(d)).toBe("28 de 28 colunas marcadas");
-    expect(ultimaChamadaTecido()?._campos).toEqual(keys(CAMPOS_TECIDO));
+    expect(ultimaChamadaTecido()?._campos).toEqual(keys(visiveisTecido()));
     await clicar(botaoPorTexto(d, /^desmarcar tudo$/i));
     expect(contador(d)).toBe("0 de 28 colunas marcadas");
   });
 
-  it("'Marcar grupo' no grupo OC marca só as 3 de OC (e 'Desmarcar grupo' tira só elas)", async () => {
+  it("'Marcar grupo' no grupo OC marca só as 2 de OC visíveis (Recebido e A receber; o Pedido saiu) e 'Desmarcar grupo' tira só elas", async () => {
     semearTecido(["nome"], ["1"]);
     const d = await abrirConfig(await montar());
     // o botão do grupo fica logo depois do subtítulo "OC"
@@ -228,8 +238,8 @@ describe("seletor de colunas do Tecido com as 12 novas", () => {
     const botaoGrupo = () => titulo.parentElement!.querySelector("button") as HTMLButtonElement;
     expect(botaoGrupo().textContent).toMatch(/marcar grupo/i);
     await clicar(botaoGrupo());
-    expect(lerPref("tecido", "colunas")).toEqual(["nome", "oc_pedido_m", "oc_recebido_m", "oc_a_receber_m"]);
-    expect(ultimaChamadaTecido()?._campos).toEqual(["nome", "oc_pedido_m", "oc_recebido_m", "oc_a_receber_m"]);
+    expect(lerPref("tecido", "colunas")).toEqual(["nome", "oc_recebido_m", "oc_a_receber_m"]);
+    expect(ultimaChamadaTecido()?._campos).toEqual(["nome", "oc_recebido_m", "oc_a_receber_m"]);
     expect(botaoGrupo().textContent).toMatch(/desmarcar grupo/i);
     await clicar(botaoGrupo());
     expect(lerPref("tecido", "colunas")).toEqual(["nome"]);
@@ -239,7 +249,7 @@ describe("seletor de colunas do Tecido com as 12 novas", () => {
     semearTecido(["nome", "preco", "cor_base"], ["1"]);
     const d = await abrirConfig(await montar());
     expect(contador(d)).toBe("2 de 25 colunas marcadas"); // cor_base é oculta no nível 1: não conta
-    for (const k of NOVAS) expect(caixaColuna(d, k)!.getAttribute("aria-checked"), k).toBe("false");
+    for (const k of NOVAS_VISIVEIS) expect(caixaColuna(d, k)!.getAttribute("aria-checked"), k).toBe("false");
     expect(ultimaChamadaTecido()?._campos).toEqual(["nome", "preco"]);
   });
 

@@ -570,7 +570,7 @@ describe("outros tipos: nenhuma coluna some do nível 1 sem querer (só as de va
     rpc.mockImplementation(async (nome: string) => (nome === rpcNome ? { data: { colunas: ["nome"], total: 1, niveis: { "1": [{ nome: "x" }] } }, error: null } : { data: null, error: null }));
     const d = await abrirConfig(await montar());
     const visiveis = () => Array.from(d.querySelectorAll('button[role="checkbox"][id^="exportar-col-"]')).map((b) => b.id.replace("exportar-col-", ""));
-    const cat = catalogoDoTipo(tipo);
+    const cat = catalogoDoTipo(tipo).filter((c) => !c.oculto); // `oculto` (oc_pedido_m do tecido) nunca aparece na tela
     expect(visiveis()).toEqual(cat.filter((c) => !c.soVariante).map((c) => c.key));
     await clicar(caixaNivel(d, "2"));
     expect(visiveis()).toEqual(cat.map((c) => c.key));

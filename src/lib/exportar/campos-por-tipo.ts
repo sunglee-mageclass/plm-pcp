@@ -5,7 +5,7 @@
 // O produto fica em @/lib/integracao/campos-export (é lá que ele ganhou `niveis`, `recurso` e a coluna "Lançamento"); aqui ficam os 3 tipos novos
 // + um resolvedor por tipo.
 // As chaves TEM de ser as do `v_catalogo` do `_core` de cada tipo (migration 20261212100000; o do TECIDO foi ampliado na 20261226110000, 12 colunas
-// de OC/estoque/CQ/compras); anti-drift em tests/unit/exportar-campos-por-tipo.test.ts, que le a migration MAIS NOVA de cada `_core`
+// de OC/estoque/CQ/compras, e na 20261231110000, a chave `tipo`; 29 chaves, `oc_pedido_m` oculta na tela); anti-drift em tests/unit/exportar-campos-por-tipo.test.ts, que le a migration MAIS NOVA de cada `_core`
 // (chave fora do catalogo SQL = RPC rejeita com exportar_campo_invalido).
 import {
   CAMPOS_EXPORT, type CampoExport,
@@ -37,11 +37,15 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "ano", rotulo: "Ano", soVariante: false, grupo: "Cadastro" },
   { key: "categorias", rotulo: "Categoria(s)", soVariante: false, grupo: "Cadastro" },
   { key: "subcategoria_tecido", rotulo: "Subcategoria de tecido", soVariante: false, grupo: "Cadastro" },
+  // Tipo (migration 20261231110000): Tecido / Forro / Entretela = o papel MAIS USADO do artigo nas fichas ("Sem uso nas fichas" se nenhuma). Vale nos 2 níveis.
+  { key: "tipo", rotulo: "Tipo", soVariante: false, grupo: "Cadastro" },
   { key: "cor_base", rotulo: "Cor base", soVariante: true, grupo: "Cadastro" },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true, grupo: "Cadastro" },
   { key: "codigo_variante", rotulo: "Código da variante", soVariante: true, grupo: "Cadastro" },
   // OC (metros). Rolo DERIVADO de separação (transferência interna) fica de fora do Pedido; rolo AVULSO conta como compra (ver Compras)
-  { key: "oc_pedido_m", rotulo: "Pedido (m)", soVariante: false, grupo: "OC" },
+  // decisão do dono 10/dez: Pedido sai do tecido (nas linhas de mês "pedido e a receber são a mesma coisa"); o servidor ainda aceita a chave (preferência salva, testes
+  // antigos) — `oculto` a esconde do seletor e do que vai ao servidor/arquivo sem tirá-la do catálogo (o anti-drift SQL≡TS compara TODAS as chaves, inclusive esta).
+  { key: "oc_pedido_m", rotulo: "Pedido (m)", soVariante: false, grupo: "OC", oculto: true },
   { key: "oc_recebido_m", rotulo: "Recebido (m)", soVariante: false, grupo: "OC" },
   { key: "oc_a_receber_m", rotulo: "A receber (m)", soVariante: false, grupo: "OC" },
   // Estoque (metros; do _estoque_tecido_core)

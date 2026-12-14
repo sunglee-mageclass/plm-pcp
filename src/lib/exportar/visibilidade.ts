@@ -19,7 +19,9 @@ export type RecursosLigados = Readonly<Record<RecursoExport, boolean>>;
 
 /**
  * Colunas do catálogo VISÍVEIS para os níveis marcados, na ordem do catálogo.
- * Visível = (sem `recurso` OU o recurso está ligado) E (sem `niveis` OU `niveis` cruza com os níveis em jogo).
+ * Visível = NÃO `oculto` E (sem `recurso` OU o recurso está ligado) E (sem `niveis` OU `niveis` cruza com os níveis em jogo).
+ * `oculto` = a coluna que o servidor ainda aceita mas a tela nunca oferece (ex.: `oc_pedido_m` do tecido): nunca é visível, em nenhum nível — e a marcação dela
+ * que estiver na preferência do usuário fica guardada (como a de qualquer coluna oculta, ver `mesclarMarcacao`), mas nunca chega ao servidor.
  * Níveis em jogo = `niveisSel` ∩ `niveisDoDriver` (nível que o driver não oferece, ex. um "3" salvo na pref, é ignorado); se não sobrar
  * nenhum (nada marcado), vale a UNIÃO dos níveis do driver. Com 2 níveis marcados a lista é a união: visível se preenche em ≥ 1 deles.
  * Ex.: campo de nível ["3"] (tamanho) nunca aparece, porque nenhum driver oferece o nível 3.
@@ -34,7 +36,7 @@ export function camposVisiveis(
   const marcados = niveisSel.filter((n) => doDriver.has(n));
   const emJogo = new Set(marcados.length > 0 ? marcados : niveisDoDriver);
   return catalogo.filter(
-    (c) => (!c.recurso || recursos[c.recurso]) && (!c.niveis || c.niveis.some((n) => emJogo.has(n))),
+    (c) => !c.oculto && (!c.recurso || recursos[c.recurso]) && (!c.niveis || c.niveis.some((n) => emJogo.has(n))),
   );
 }
 

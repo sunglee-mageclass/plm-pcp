@@ -89,8 +89,9 @@ describe.each([
   ["aviamento", CAMPOS_AVIAMENTO],
   ["insumo", CAMPOS_INSUMO],
 ] as const)("camposVisiveis — %s (só as `soVariante` dependem do nível)", (_tipo, catalogo) => {
-  const soCabecalho = keys(catalogo.filter((c) => !c.soVariante));
-  const todas = keys(catalogo);
+  // `oculto` (oc_pedido_m do tecido) nunca é visível, em nenhum nível: fica fora das listas "visíveis" abaixo
+  const soCabecalho = keys(catalogo.filter((c) => !c.soVariante && !c.oculto));
+  const todas = keys(catalogo.filter((c) => !c.oculto));
   const rotulosVariante = catalogo.filter((c) => c.soVariante).map((c) => c.rotulo);
 
   it("campo `soVariante` vale só no nível 2 (derivado na definição); os demais não têm `niveis`", () => {
@@ -119,6 +120,43 @@ describe.each([
   it("colunasDoNivel: o nível 1 leva só as de cabeçalho; o nível 2 leva todas", () => {
     expect(colunasDoNivel(todas, "1", catalogo)).toEqual(soCabecalho);
     expect(colunasDoNivel(todas, "2", catalogo)).toEqual(todas);
+  });
+});
+
+describe("campo `oculto` — a coluna que o servidor aceita mas a tela nunca oferece (oc_pedido_m do tecido)", () => {
+  const ordemTecido = keys(CAMPOS_TECIDO);
+  const visTecido = (sel: string[]) => keys(camposVisiveis(CAMPOS_TECIDO, sel, N12));
+
+  it("campo oculto nunca é visível, mas a marcação dele fica na pref", () => {
+    const oc = CAMPOS_TECIDO.find((c) => c.key === "oc_pedido_m")!;
+    expect(oc.oculto).toBe(true);
+    // nunca visível, em nenhum nível (nem sem nível marcado); o contador do seletor = visíveis: 29 − 1 oculta = 28 nos 2 níveis
+    for (const sel of [[], ["1"], ["2"], ["1", "2"]]) expect(visTecido(sel), sel.join()).not.toContain("oc_pedido_m");
+    expect(visTecido(["1", "2"])).toHaveLength(28);
+    // preferência antiga com o Pedido marcado: NÃO chega ao servidor (marcadas ∩ visíveis)...
+    const pref = ["nome", "oc_pedido_m", "oc_recebido_m"];
+    const vis = visTecido(["1", "2"]);
+    expect(ordenarColunas(pref, [], vis)).toEqual(["nome", "oc_recebido_m"]);
+    // ... e a marcação dele FICA na pref depois de "Marcar tudo" e de "Desmarcar tudo" (só quem a escondeu a muda)
+    const marcaTudo = mesclarMarcacao(pref, vis, vis, ordemTecido);
+    expect(marcaTudo).toContain("oc_pedido_m");
+    expect(ordenarColunas(marcaTudo, [], vis)).not.toContain("oc_pedido_m");
+    expect(mesclarMarcacao(marcaTudo, vis, [], ordemTecido)).toEqual(["oc_pedido_m"]);
+    // tentar marcar o oculto pela tela (chave que não é visível) é ignorado
+    expect(mesclarMarcacao(["nome"], vis, ["nome", "oc_pedido_m"], ordemTecido)).toEqual(["nome"]);
+  });
+
+  it("`oculto` vale para qualquer catálogo (campo sintético) e não depende de nível nem de recurso; os demais campos seguem as regras de sempre", () => {
+    const cat: CampoExport[] = [
+      { key: "a", rotulo: "A", soVariante: false, oculto: true },
+      { key: "b", rotulo: "B", soVariante: false },
+      { key: "c", rotulo: "C", soVariante: true, niveis: ["2"] },
+    ];
+    expect(keys(camposVisiveis(cat, ["1"], N12))).toEqual(["b"]);
+    expect(keys(camposVisiveis(cat, ["2"], N12))).toEqual(["b", "c"]);
+    expect(keys(camposVisiveis(cat, ["1", "2"], N12, { conjunto: true }))).toEqual(["b", "c"]);
+    // dica do outro nível não cita a oculta
+    expect(dicaOutroNivel(cat, ["1"], N12)).toEqual(["C"]);
   });
 });
 
