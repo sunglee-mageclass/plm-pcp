@@ -12,6 +12,7 @@ import { ArrowDownAZ, ArrowDownZA } from "lucide-react";
 import { useSort } from "@/components/shared/sort";
 import { SearchToggle } from "@/components/shared/filters";
 import { ProdutosEncontradosPaPi } from "@/components/shared/ProdutosEncontradosPaPi";
+import { TextoNenhumaColecao } from "@/components/shared/TextoNenhumaColecao";
 import { useBuscaColecaoSub } from "@/hooks/useBuscaColecaoSub";
 import { ProdutoAcabadoSheet } from "@/components/produto-acabado/ProdutoAcabadoSheet";
 
@@ -157,7 +158,7 @@ function ProdutoAcabadoListPage() {
             {colecoes.length === 0 ? (
               <>Nenhuma coleção ainda — <a href="/otb" className="font-medium text-primary underline">crie no OTB</a>.</>
             ) : (
-              "Nenhuma coleção corresponde aos filtros."
+              <TextoNenhumaColecao tela="produto-acabado" termo={search} colecoes={colecoes} />
             )}
           </div>
         )}

@@ -39,7 +39,8 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => h.tenant }));
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useBuscaProdutos, LIMITE_BUSCA_PRODUTOS, type ItemLupaLoja } from "@/hooks/useBuscaProdutos";
+import { useBuscaProdutos, produtosAbriveis, LIMITE_BUSCA_PRODUTOS, type ItemLupaLoja } from "@/hooks/useBuscaProdutos";
+import { TEXTO_NENHUMA_COLECAO, TEXTO_NENHUMA_COLECAO_VEJA_PRODUTOS, textoNenhumaColecao } from "@/lib/lista-colecoes-texto";
 import { readFileSync } from "node:fs";
 
 type Retorno = { itens: ItemLupaLoja[]; carregando: boolean; erro: boolean };
@@ -264,5 +265,21 @@ describe("useBuscaProdutos — fonte", () => {
     expect(fonte).toContain("filtrarProdutos");
     expect(fonte).toContain("ehReprovadoStatus");
     expect(fonte).toContain("staleTime: 5 * 60 * 1000");
+  });
+});
+
+describe("produtosAbriveis / textoNenhumaColecao (M3) — o bloco 'Produtos' e o texto do estado vazio da grade usam a MESMA regra", () => {
+  const item = (id: string, colecaoId: string | null): ItemLupaLoja => ({ id, nome: id, ref: null, sub: null, detalhe: null, reprovado: false, colecaoId });
+  it("abríveis = com coleção E coleção que a loja lista (sem coleção ou de coleção que sumiu não tem onde abrir)", () => {
+    const todos = [item("a", "c1"), item("b", null), item("c", "c-apagada"), item("d", "c2")];
+    expect(produtosAbriveis(todos, [{ id: "c1" }, { id: "c2" }]).map((i) => i.id)).toEqual(["a", "d"]);
+    expect(produtosAbriveis(todos, [])).toEqual([]);
+    expect(produtosAbriveis([], [{ id: "c1" }])).toEqual([]);
+  });
+  it("o texto: com produto abaixo manda olhar abaixo; sem produto mantém o de sempre", () => {
+    expect(TEXTO_NENHUMA_COLECAO).toBe("Nenhuma coleção corresponde aos filtros.");
+    expect(TEXTO_NENHUMA_COLECAO_VEJA_PRODUTOS).toBe("Nenhuma coleção com esse nome — veja os produtos abaixo.");
+    expect(textoNenhumaColecao(true)).toBe(TEXTO_NENHUMA_COLECAO_VEJA_PRODUTOS);
+    expect(textoNenhumaColecao(false)).toBe(TEXTO_NENHUMA_COLECAO);
   });
 });

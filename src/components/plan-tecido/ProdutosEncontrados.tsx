@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { useBuscaProdutos, LIMITE_BUSCA_PRODUTOS } from "@/hooks/useBuscaProdutos";
+import { useBuscaProdutos, produtosAbriveis, LIMITE_BUSCA_PRODUTOS } from "@/hooks/useBuscaProdutos";
 import { useBuscaColecaoSub } from "@/hooks/useBuscaColecaoSub";
 
 /** O que a lista de coleções do Plan. Tecido navega ao abrir um produto achado (a URL do Sheet: `?colecao=&sub=&modo=plano&focoModelo=`). */
@@ -33,7 +33,7 @@ export function ProdutosEncontrados({
 
   const nomeDaColecao = new Map(colecoes.map((c) => [c.id, c.nome ?? ""]));
   // Produto sem coleção (ou de coleção que a loja não lista) não tem onde abrir no Plan. Tecido.
-  const abriveis = itens.filter((i) => i.colecaoId && nomeDaColecao.has(i.colecaoId));
+  const abriveis = produtosAbriveis(itens, colecoes);
 
   const tentarDeNovo = async () => {
     setTentando(true);

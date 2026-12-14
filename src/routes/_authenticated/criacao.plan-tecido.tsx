@@ -13,6 +13,7 @@ import { useSort } from "@/components/shared/sort";
 import { useOrcamento } from "@/components/otb/orcamento";
 import { PlanTecidoSheet } from "@/components/plan-tecido/PlanTecidoSheet";
 import { ProdutosEncontrados } from "@/components/plan-tecido/ProdutosEncontrados";
+import { TextoNenhumaColecao } from "@/components/shared/TextoNenhumaColecao";
 import { fmtMetros } from "@/lib/plan-tecido/calc";
 import { cn } from "@/lib/utils";
 
@@ -333,7 +334,7 @@ function PlanTecidoListPage() {
             {colecoes.length === 0 ? (
               <>Nenhuma coleção ainda — <a href="/otb" className="font-medium text-primary underline">crie no OTB</a>.</>
             ) : (
-              "Nenhuma coleção corresponde aos filtros."
+              <TextoNenhumaColecao tela="plan-tecido" termo={search} colecoes={colecoes} />
             )}
           </div>
         )}

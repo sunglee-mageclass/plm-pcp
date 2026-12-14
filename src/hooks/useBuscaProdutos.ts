@@ -74,6 +74,15 @@ const paraItem = (r: Linha, reprovado: boolean): ItemLupaLoja => ({
 });
 
 /**
+ * Dos produtos achados, os que o bloco "Produtos" da lista PODE abrir: com coleção E a coleção é uma das que a loja lista (produto sem coleção, ou de
+ * coleção que sumiu, não tem onde abrir). Fonte única do bloco e do texto do estado vazio da grade ("veja os produtos abaixo").
+ */
+export function produtosAbriveis(itens: ItemLupaLoja[], colecoes: { id: string }[]): ItemLupaLoja[] {
+  const ids = new Set(colecoes.map((c) => c.id));
+  return itens.filter((i) => i.colecaoId && ids.has(i.colecaoId));
+}
+
+/**
  * Busca de produtos da LOJA inteira para a lupa da LISTA de coleções (Plan. Tecido, Produto Acabado, Produto Importado):
  * achar um produto que está em OUTRA coleção. Query leve (id, nome, REF, coleção, sub, status), paginada por `buscarTodas`
  * (o PostgREST corta em 1.000), guardada por (tela, loja) — o termo NÃO entra na key: digitar mais refina no cliente,

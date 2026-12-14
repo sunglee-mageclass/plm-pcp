@@ -38,6 +38,7 @@ vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "t1" }));
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProdutosEncontrados } from "@/components/plan-tecido/ProdutosEncontrados";
+import { TextoNenhumaColecao } from "@/components/shared/TextoNenhumaColecao";
 
 const COLECOES = [{ id: "c1", nome: "Verão 27" }, { id: "c2", nome: "Inverno 27" }];
 const SUB_A = "a0a0a0a0-0000-4000-8000-00000000000a"; // Sub "Linho" da coleção c1
@@ -61,6 +62,20 @@ async function montar(termo: string, onAbrir = vi.fn()) {
   await flush(40);
   return { onAbrir, rerender: async (t: string) => { await act(async () => { root!.render(el(t)); }); await flush(40); } };
 }
+/** O texto do estado vazio da grade (a rota o mostra quando nenhuma coleção passa nos filtros) + o bloco "Produtos", juntos, como na tela. */
+async function montarTexto(termo: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(createElement(QueryClientProvider, { client: qc }, createElement("div", null,
+      createElement("p", { "data-testid": "sem-colecoes" }, createElement(TextoNenhumaColecao, { tela: "plan-tecido", termo, colecoes: COLECOES })),
+      createElement(ProdutosEncontrados, { termo, colecoes: COLECOES, onAbrir: vi.fn() }))));
+  });
+  await flush(40);
+}
+const semColecoes = () => textoDe(document.querySelector('[data-testid="sem-colecoes"]'));
 const secao = () => document.querySelector('section[aria-label="Produtos"]') as HTMLElement | null;
 const itens = () => Array.from(document.querySelectorAll('[data-testid="produto-encontrado"]')) as HTMLElement[];
 const textoDe = (e: Element | null) => e?.textContent?.replace(/\s+/g, " ").trim() ?? "";
@@ -176,6 +191,39 @@ describe("ProdutosEncontrados — bloco 'Produtos' da lista de coleções (T10)"
     await flush(60);
     expect(textoDe(secao())).not.toContain("Não foi possível");
     expect(itens().length).toBeGreaterThan(0);
+  });
+});
+
+describe("M3 — o texto do estado vazio da grade de coleções (Plan. Tecido)", () => {
+  it("com produtos achados abaixo: 'Nenhuma coleção com esse nome — veja os produtos abaixo.' (e o bloco mostra mesmo esses produtos)", async () => {
+    await montarTexto("vest");
+    expect(semColecoes()).toBe("Nenhuma coleção com esse nome — veja os produtos abaixo.");
+    expect(itens().length).toBeGreaterThan(0);
+  });
+  it("sem produto nenhum que case: o texto de sempre", async () => {
+    await montarTexto("zzzzz");
+    expect(semColecoes()).toBe("Nenhuma coleção corresponde aos filtros.");
+    expect(textoDe(secao())).toContain("Nenhum produto com esse nome ou REF.");
+  });
+  it("produto casa mas NÃO tem onde abrir (sem coleção / coleção que a loja não lista): o bloco não o mostra, então o texto NÃO manda olhar abaixo", async () => {
+    await montarTexto("sem coleção");
+    expect(itens()).toHaveLength(0);
+    expect(semColecoes()).toBe("Nenhuma coleção corresponde aos filtros.");
+  });
+  it("termo curto (< 2 letras): o texto de sempre e a loja nem é consultada", async () => {
+    await montarTexto("v");
+    expect(semColecoes()).toBe("Nenhuma coleção corresponde aos filtros.");
+    expect(S.chamadasModelos).toBe(0);
+  });
+  it("carregando (ou com falha na busca): o texto de sempre — não há produto abaixo para apontar", async () => {
+    S.travar = true;
+    await montarTexto("vest");
+    expect(semColecoes()).toBe("Nenhuma coleção corresponde aos filtros.");
+  });
+  it("a rota usa o componente (e o texto simples saiu da rota)", () => {
+    const r = readFileSync("src/routes/_authenticated/criacao.plan-tecido.tsx", "utf8");
+    expect(r).toContain('<TextoNenhumaColecao tela="plan-tecido" termo={search} colecoes={colecoes} />');
+    expect(r).not.toContain('"Nenhuma coleção corresponde aos filtros."');
   });
 });
 
