@@ -26,7 +26,7 @@ export const HISTQ_ACL = "{postgres=X/postgres,authenticated=X/postgres,service_
 /** md5(pg_get_functiondef) ANTES (= produção pós-60º = texto de `20261121100000`; o `_down` o devolve) e DEPOIS da ida (gerado por `mig/gen_historico.py`). */
 export const HISTQ_MD5 = {
   antes: "0962a09b32b7ae16c4cc060c11863173",
-  depois: "f1ab0ed5f48492ca991c1ca55c4e2335",
+  depois: "dc0828e89f5c166a0802b6d36ca60523",
 } as const;
 
 /** A ida está viva NESTA txn? (md5 de `historico_modelo(uuid)` no DEPOIS.) */

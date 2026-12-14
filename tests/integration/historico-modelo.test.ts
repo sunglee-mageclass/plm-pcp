@@ -380,19 +380,19 @@ describe.skipIf(!RODA)("T4 lote 61 — historico_modelo: quem moveu o card (geme
     });
   });
 
-  it("omissao do gemeo: so some se NAO sobra chave fora do ruido (tenant_id/rev/ref_auto/status + *_at); 'lat' e 'data_atual' NAO sao ruido", async () => {
+  it("omissao do gemeo: so some se so sobra a LISTA FIXA (tenant_id/rev/ref_auto/created_at/updated_at + status); QUALQUER outra chave mantem o evento, inclusive *_at de negocio", async () => {
     await withTx(async (c) => {
       const f = await fixture(c);
       await usuarioComum(c);
       const L = (i: number) => `2020-08-0${i}T10:00:00Z`;
-      // 5 instantes, cada um com 1 etapa + 1 gemeo
-      for (let i = 1; i <= 5; i++) await etapa(c, T, f.m, `col_${i}`, L(i));
-      // 1: so ruido (+ *_at) -> some
+      // 8 instantes, cada um com 1 etapa + 1 gemeo
+      for (let i = 1; i <= 8; i++) await etapa(c, T, f.m, `col_${i}`, L(i));
+      // 1: so a lista fixa de ruido -> some
       await audit(c, T, f.m, "Modelo", "modelos", L(1), "g1", "G1", {
         ...SD("a", "b"), tenant_id: { de: "x", para: "y" }, rev: { de: 1, para: 2 }, ref_auto: { de: null, para: "RF1" },
-        created_at: { de: 1, para: 2 }, updated_at: { de: 1, para: 2 }, foo_at: { de: 1, para: 2 },
+        created_at: { de: 1, para: 2 }, updated_at: { de: 1, para: 2 },
       });
-      // 2: chave 'lat' (termina em "at" mas SEM "_"): o LIKE tem de ter o underscore ESCAPADO ('%\_at') -> NAO e ruido -> fica
+      // 2: chave 'lat' (termina em "at" mas SEM "_") -> NAO e ruido -> fica
       await audit(c, T, f.m, "Modelo", "modelos", L(2), "g2", "G2", { ...SD("a", "b"), lat: { de: 1, para: 2 } });
       // 3: 'data_atual' (contem _at no meio, nao no fim) -> fica
       await audit(c, T, f.m, "Modelo", "modelos", L(3), "g3", "G3", { ...SD("a", "b"), data_atual: { de: 1, para: 2 } });
@@ -400,17 +400,53 @@ describe.skipIf(!RODA)("T4 lote 61 — historico_modelo: quem moveu o card (geme
       await audit(c, T, f.m, "Modelo", "modelos", L(4), "g4", "G4", SD("a", "b"));
       // 5: status + custo derivado (nao e ruido da lista) -> fica com o custo
       await audit(c, T, f.m, "Modelo", "modelos", L(5), "g5", "G5", { ...SD("a", "b"), custo_peca_previsto: { de: 1, para: 2 } });
+      // 6 (revisao de seguranca): campo de NEGOCIO terminado em _at (quando a Ordem de Criacao foi enviada) + updated_at -> o evento FICA com a chave de negocio
+      await audit(c, T, f.m, "Modelo", "modelos", L(6), "g6", "G6", {
+        ...SD("a", "b"), ordem_criacao_enviada_at: { de: null, para: "2020-08-06T10:00:00Z" }, updated_at: { de: "x", para: "y" },
+      });
+      // 7: qualquer outro *_at (sufixo NAO e regra de omissao) -> fica
+      await audit(c, T, f.m, "Modelo", "modelos", L(7), "g7", "G7", { ...SD("a", "b"), foo_at: { de: 1, para: 2 } });
+      // 8: so created_at + updated_at (colunas de sistema) -> some
+      await audit(c, T, f.m, "Modelo", "modelos", L(8), "g8", "G8", { ...SD("a", "b"), created_at: { de: 1, para: 2 }, updated_at: { de: 1, para: 2 } });
       await jwt(c, U_COMUM);
       const r = await hist(c, f.m);
       expect(r.ok).toBe(true);
       if (!r.ok) return;
-      expect(so(r.evs, "etapa")).toHaveLength(5);
-      expect(so(r.evs, "etapa").every((e) => ["G1", "G2", "G3", "G4", "G5"].includes(e.quem ?? ""))).toBe(true);
+      expect(so(r.evs, "etapa")).toHaveLength(8);
+      // a etapa de cada instante recebe o quem do seu gemeo, omitido ou nao
+      const quemPorStatus = Object.fromEntries(so(r.evs, "etapa").map((e) => [e.dados.status, e.quem]));
+      expect(quemPorStatus).toEqual({ col_1: "G1", col_2: "G2", col_3: "G3", col_4: "G4", col_5: "G5", col_6: "G6", col_7: "G7", col_8: "G8" });
       const au = so(r.evs, "audit");
-      expect(au.map((e) => e.quem).sort()).toEqual(["G2", "G3", "G5"]);
+      expect(au.map((e) => e.quem).sort()).toEqual(["G2", "G3", "G5", "G6", "G7"]); // G1, G4 e G8 (so lista fixa) somem
       expect(au.find((e) => e.quem === "G2")!.dados).toEqual({ lat: { de: 1, para: 2 } });
       expect(au.find((e) => e.quem === "G3")!.dados).toEqual({ data_atual: { de: 1, para: 2 } });
       expect(au.find((e) => e.quem === "G5")!.dados).toEqual({ custo_peca_previsto: { de: 1, para: 2 } });
+      // ordem_criacao_enviada_at (negocio) fica, junto do updated_at; sem status_desenvolvimento
+      expect(au.find((e) => e.quem === "G6")!.dados).toEqual({ ordem_criacao_enviada_at: { de: null, para: "2020-08-06T10:00:00Z" }, updated_at: { de: "x", para: "y" } });
+      expect(au.find((e) => e.quem === "G7")!.dados).toEqual({ foo_at: { de: 1, para: 2 } });
+    });
+  });
+
+  it("gemeo {status_desenvolvimento, ordem_criacao_enviada_at, updated_at} -> o evento FICA (com ordem_criacao_enviada_at) e a etapa recebe o quem", async () => {
+    await withTx(async (c) => {
+      const f = await fixture(c);
+      await usuarioComum(c);
+      await etapa(c, T, f.m, "em_pilotagem", Q);
+      await audit(c, T, f.m, "Modelo", "modelos", Q, "g", "Marta Ordem", {
+        ...SD("em_modelagem", "em_pilotagem"),
+        ordem_criacao_enviada_at: { de: null, para: Q },
+        updated_at: { de: "2020-04-01T00:00:00Z", para: Q },
+      });
+      await jwt(c, U_COMUM);
+      const r = await hist(c, f.m);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.evs).toHaveLength(2); // o evento nao some e nada em dobro
+      const a = so(r.evs, "audit")[0];
+      expect(a).toMatchObject({ entidade: "Modelo", acao: "editar", quem: "Marta Ordem" });
+      expect(a.dados).toEqual({ ordem_criacao_enviada_at: { de: null, para: Q }, updated_at: { de: "2020-04-01T00:00:00Z", para: Q } });
+      expect("status_desenvolvimento" in a.dados).toBe(false);
+      expect(so(r.evs, "etapa")[0]).toMatchObject({ quem: "Marta Ordem", dados: { status: "em_pilotagem", origem: "manual" } });
     });
   });
 

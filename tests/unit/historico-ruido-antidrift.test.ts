@@ -1,7 +1,9 @@
 // Anti-drift do RUIDO do Histórico (T4 do lote 61, 20261231120000): a RPC `historico_modelo` omite o "Editou Modelo" GEMEO de um movimento de etapa quando
-// não sobra nenhuma chave fora do ruído técnico — e esse ruído tem de ser o MESMO que a tela esconde (`ehCampoOculto`, src/lib/audit-legivel.ts):
-//   SQL  v_ruido = {status_desenvolvimento, tenant_id, rev, ref_auto}  +  `k NOT LIKE '%\_at'`
-//   TS   CAMPOS_OCULTOS = {tenant_id, rev, ref_auto}  +  /_at$/       (+ status_desenvolvimento, que o movimento já mostra)
+// não sobra nenhuma chave fora de uma LISTA FIXA de ruído técnico. Essa lista tem de ser o ruído que a tela já esconde, sem inventar mais:
+//   SQL  v_ruido = {status_desenvolvimento, tenant_id, rev, ref_auto, created_at, updated_at}      (SEM regra de sufixo `_at`)
+//   TS   CAMPOS_OCULTOS = {tenant_id, rev, ref_auto}  + status_desenvolvimento (o movimento já o mostra) + created_at/updated_at (colunas de sistema)
+// POR QUE SEM `LIKE '%\_at'` (revisão de segurança, 14/dez): `ehCampoOculto` (tela) esconde TODO `*_at` na EXIBIÇÃO, mas campo de NEGÓCIO terminado em `_at`
+// (ex.: `modelos.ordem_criacao_enviada_at`, quando a Ordem de Criação foi enviada) não pode fazer um registro de auditoria SUMIR: só a lista fixa omite o evento.
 // Mexeu na lista de um lado, mexe no outro (e regere a migration pelo gerador). O teste lê a migration MAIS NOVA que define `historico_modelo`: se uma
 // migration futura a redefinir sem o `v_ruido`, FALHA ALTO em vez de comparar com uma antiga.
 import { describe, it, expect } from "vitest";
@@ -11,6 +13,9 @@ import { CAMPOS_OCULTOS, ehCampoOculto } from "@/lib/audit-legivel";
 
 const DIR = resolve(__dirname, "../../supabase/migrations");
 const RE_DEF = /CREATE OR REPLACE FUNCTION public\.historico_modelo\b/;
+/** As 2 colunas de sistema que o ruído do histórico soma a CAMPOS_OCULTOS e a `status_desenvolvimento`. */
+const COLUNAS_DE_SISTEMA = ["created_at", "updated_at"];
+const RUIDO_ESPERADO = [...CAMPOS_OCULTOS, "status_desenvolvimento", ...COLUNAS_DE_SISTEMA];
 
 function migracaoMaisNova(): { arquivo: string; sql: string } {
   const todas = readdirSync(DIR)
@@ -34,20 +39,13 @@ function corpoSemComentarios(sql: string): string {
     .join("\n");
 }
 
-/** Converte um padrão LIKE do Postgres (escape padrão `\`) em RegExp ancorada: `%` = qualquer coisa, `_` = 1 caractere, `\x` = x literal. */
-function likeParaRegex(p: string): RegExp {
-  let re = "";
-  for (let i = 0; i < p.length; i++) {
-    const ch = p[i];
-    if (ch === "\\" && i + 1 < p.length) re += p[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    else if (ch === "%") re += ".*";
-    else if (ch === "_") re += ".";
-    else re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`, "s");
+function ruidoDoSql(corpo: string): string[] {
+  const m = corpo.match(/v_ruido\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);
+  expect(m, "v_ruido não achado").not.toBeNull();
+  return [...m![1].matchAll(/'([^']*)'/g)].map((x) => x[1]);
 }
 
-describe("anti-drift: ruído do Histórico (SQL v_ruido ≡ TS CAMPOS_OCULTOS + status_desenvolvimento)", () => {
+describe("anti-drift: ruído do Histórico (SQL v_ruido ≡ CAMPOS_OCULTOS + status_desenvolvimento + created_at + updated_at, sem regra de sufixo)", () => {
   const { arquivo, sql } = migracaoMaisNova();
   const corpo = corpoSemComentarios(sql);
 
@@ -56,30 +54,31 @@ describe("anti-drift: ruído do Histórico (SQL v_ruido ≡ TS CAMPOS_OCULTOS + 
     expect(corpo).toMatch(/v_ruido\s+constant\s+text\[\]\s*:=\s*ARRAY\[/);
   });
 
-  it("v_ruido ≡ [...CAMPOS_OCULTOS, 'status_desenvolvimento'] (mesmo conjunto, sem repetição)", () => {
-    const m = corpo.match(/v_ruido\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/);
-    expect(m, "v_ruido não achado").not.toBeNull();
-    const itens = [...m![1].matchAll(/'([^']*)'/g)].map((x) => x[1]);
+  it("v_ruido ≡ [...CAMPOS_OCULTOS, 'status_desenvolvimento', 'created_at', 'updated_at'] (mesmo conjunto, sem repetição)", () => {
+    const itens = ruidoDoSql(corpo);
     expect(new Set(itens).size).toBe(itens.length);
-    expect([...itens].sort()).toEqual([...CAMPOS_OCULTOS, "status_desenvolvimento"].sort());
+    expect([...itens].sort()).toEqual([...RUIDO_ESPERADO].sort());
   });
 
-  it("a omissão do gêmeo usa o ruído + o LIKE com underscore ESCAPADO ('%\\_at' ≡ /_at$/ de ehCampoOculto)", () => {
-    // a cláusula inteira, como o brief a define (NOT EXISTS sobre as chaves do próprio dado do evento)
-    expect(corpo).toMatch(/NOT EXISTS \(SELECT 1 FROM jsonb_object_keys\(a\.dados\) k WHERE NOT \(k = ANY \(v_ruido\)\) AND k NOT LIKE '%\\_at'\)/);
-    expect(corpo.split("NOT LIKE").length - 1).toBe(1); // a única regra de sufixo
+  it("a omissão do gêmeo é só 'nenhuma chave fora de v_ruido' — NENHUM LIKE/sufixo `_at` no corpo da função", () => {
+    expect(corpo).toMatch(/NOT EXISTS \(SELECT 1 FROM jsonb_object_keys\(a\.dados\) k WHERE NOT \(k = ANY \(v_ruido\)\)\)/);
+    expect(corpo).not.toMatch(/\bLIKE\b/i);
+    expect(corpo).not.toMatch(/%\\?_at/);
+    expect(corpo).not.toMatch(/~\*?\s*'[^']*_at/); // nem regex equivalente
   });
 
-  it("espelho comportamental: 'é ruído' no SQL (v_ruido OU LIKE) = ehCampoOculto OU status_desenvolvimento, para chaves de verdade e de borda", () => {
-    const m = corpo.match(/v_ruido\s+constant\s+text\[\]\s*:=\s*ARRAY\[([^\]]+)\]/)!;
-    const ruido = [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]);
-    const like = likeParaRegex(corpo.match(/k NOT LIKE '([^']*)'/)![1]);
-    const ruidoSql = (k: string) => ruido.includes(k) || like.test(k);
-    const chaves = [
-      "tenant_id", "rev", "ref_auto", "status_desenvolvimento", // lista
-      "created_at", "updated_at", "data_entrega_at", "foo_at", "_at", // sufixo _at (inclui o nome só "_at")
-      "lat", "at", "chat", "data_atual", "atual", "status_planejamento", "custo_peca_previsto", "nome", "ref", "revisao", "tenant", // NÃO são ruído
-    ];
-    for (const k of chaves) expect(ruidoSql(k), `chave ${k}`).toBe(ehCampoOculto(k) || k === "status_desenvolvimento");
+  it("comportamental: 'é ruído' no SQL = a lista fixa; campo de negócio terminado em _at NÃO é ruído (embora a tela o esconda na exibição)", () => {
+    const ruido = ruidoDoSql(corpo);
+    const ruidoSql = (k: string) => ruido.includes(k);
+    // ruído de verdade (lista fixa)
+    for (const k of ["tenant_id", "rev", "ref_auto", "status_desenvolvimento", "created_at", "updated_at"]) expect(ruidoSql(k), k).toBe(true);
+    // NÃO são ruído: negócio com `_at`, quase-`_at`, e campos comuns
+    for (const k of ["ordem_criacao_enviada_at", "foo_at", "data_entrega_at", "_at", "lat", "at", "chat", "data_atual", "status_planejamento", "custo_peca_previsto", "nome", "ref", "revisao", "tenant"])
+      expect(ruidoSql(k), k).toBe(false);
+    // a tela segue escondendo `*_at` na exibição (isso não muda): ehCampoOculto é MAIS amplo que o ruído que omite evento
+    expect(ehCampoOculto("ordem_criacao_enviada_at")).toBe(true);
+    expect(ruidoSql("ordem_criacao_enviada_at")).toBe(false);
+    // tudo que o SQL trata como ruído a tela também esconde, exceto status_desenvolvimento (que ela mostra no movimento)
+    for (const k of ruido.filter((x) => x !== "status_desenvolvimento")) expect(ehCampoOculto(k), k).toBe(true);
   });
 });

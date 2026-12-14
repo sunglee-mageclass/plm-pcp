@@ -18,7 +18,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public.historico_modelo(uuid)')));
-  IF v IS NULL OR v NOT IN ('0962a09b32b7ae16c4cc060c11863173', 'f1ab0ed5f48492ca991c1ca55c4e2335') THEN
+  IF v IS NULL OR v NOT IN ('0962a09b32b7ae16c4cc060c11863173', 'dc0828e89f5c166a0802b6d36ca60523') THEN
     RAISE EXCEPTION 'hq_down: public.historico_modelo(uuid) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
 END

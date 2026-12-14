@@ -11,9 +11,11 @@
 --      dados ? 'status_desenvolvimento'), por LEFT JOIN LATERAL ... ORDER BY a.id LIMIT 1 (deterministico; nunca multiplica linhas; sem gemeo = NULL, como as 2 de
 --      junho de antes do audit_log). Retroativo para todo o historico. Origem auto/config/restauracao tambem recebe (auth.uid() = quem disparou).
 --   2) AUDIT, o "Editou Modelo" gemeo: perde a chave status_desenvolvimento de `dados` (o movimento ja a mostra, agora com o autor) e e OMITIDO quando nao sobra
---      nenhuma chave fora do ruido tecnico v_ruido = {status_desenvolvimento, tenant_id, rev, ref_auto} nem terminada em `_at` (espelho de ehCampoOculto /
---      CAMPOS_OCULTOS em src/lib/audit-legivel.ts; anti-drift tests/unit/historico-ruido-antidrift.test.ts). Gemeo com OUTROS campos fica (sem a chave do
---      status). So o gemeo (EXISTS de uma etapa do MESMO modelo e loja no mesmo instante) e tocado: evento so-ruido sem etapa no instante continua aparecendo.
+--      nenhuma chave fora da LISTA FIXA v_ruido = {status_desenvolvimento, tenant_id, rev, ref_auto, created_at, updated_at} (= CAMPOS_OCULTOS de
+--      src/lib/audit-legivel.ts + status_desenvolvimento + as 2 colunas de sistema; anti-drift tests/unit/historico-ruido-antidrift.test.ts). SEM regra de sufixo
+--      `_at`: campo de negocio terminado em `_at` (ex.: modelos.ordem_criacao_enviada_at, quando a Ordem de Criacao foi enviada) MANTEM o evento - nenhum registro
+--      de auditoria some por causa de um campo de negocio (a tela segue escondendo `*_at` na exibicao; so o evento nao some). Gemeo com OUTROS campos fica (sem a
+--      chave do status). So o gemeo (EXISTS de uma etapa do MESMO modelo e loja no mesmo instante) e tocado: evento so-ruido sem etapa no instante continua aparecendo.
 --   Nada em dobro: o gemeo entra na RPC por EXISTS (nunca JOIN) e o autor por LATERAL LIMIT 1 - 2 etapas no mesmo instante (lote) recebem o mesmo autor.
 --   Quem chama hoje: src/hooks/useHistoricoModelo.ts (supabase.rpc("historico_modelo")), unico chamador; nenhuma funcao de banco cita historico_modelo. As funcoes que
 --   leem a TABELA modelo_kanban_historico (_dashboard_leadtime_core, _dashboard_leadtime_itens_core, fn_kanban_historico, kanban_*) NAO sao tocadas.
@@ -29,7 +31,7 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public.historico_modelo(uuid)
 --     ANTES  0962a09b32b7ae16c4cc060c11863173   (= o texto da migration 20261121100000_f5_historico_audit, linhas 1119-1170; igual na copia local e em producao pos-60o)
---     DEPOIS f1ab0ed5f48492ca991c1ca55c4e2335
+--     DEPOIS dc0828e89f5c166a0802b6d36ca60523
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231120000_historico_quem_moveu_down.sql (devolve o texto 0962a09b) - e o PRIMEIRO _down da volta do lote do 61o.
 -- supabase/rollback/20261121100000_f5_historico_audit_down.sql (linha 5) faz DROP FUNCTION IF EXISTS public.historico_modelo(uuid) SEM guarda de md5: NAO recusa
@@ -48,7 +50,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public.historico_modelo(uuid)')));
-  IF v IS NULL OR v NOT IN ('0962a09b32b7ae16c4cc060c11863173', 'f1ab0ed5f48492ca991c1ca55c4e2335') THEN
+  IF v IS NULL OR v NOT IN ('0962a09b32b7ae16c4cc060c11863173', 'dc0828e89f5c166a0802b6d36ca60523') THEN
     RAISE EXCEPTION 'hq_dep: public.historico_modelo(uuid) com texto inesperado (md5 %) - outra frente mexeu; gere de novo', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
 END
@@ -68,9 +70,10 @@ DECLARE
   v_ids uuid[];
   v_res jsonb;
   -- [historico quem moveu, 14/dez] RUIDO tecnico: chaves de `dados` que NAO contam como alteracao num "Editou Modelo" GEMEO de um movimento de etapa.
-  -- Espelho de CAMPOS_OCULTOS (src/lib/audit-legivel.ts: tenant_id, rev, ref_auto) + status_desenvolvimento (o proprio movimento ja o mostra); a regra
-  -- dos campos `*_at` (ehCampoOculto: /_at$/) fica no LIKE com o underscore escapado, mais abaixo. Anti-drift: tests/unit/historico-ruido-antidrift.test.ts.
-  v_ruido constant text[] := ARRAY['status_desenvolvimento', 'tenant_id', 'rev', 'ref_auto'];
+  -- LISTA FIXA (sem sufixo): CAMPOS_OCULTOS (src/lib/audit-legivel.ts: tenant_id, rev, ref_auto) + status_desenvolvimento (o proprio movimento ja o mostra) +
+  -- created_at e updated_at (colunas de sistema). Campo de negocio terminado em _at (ex.: ordem_criacao_enviada_at) NAO e ruido: nenhum registro some por causa dele.
+  -- A tela continua escondendo *_at na EXIBICAO (ehCampoOculto); aqui so decide se o EVENTO some. Anti-drift: tests/unit/historico-ruido-antidrift.test.ts.
+  v_ruido constant text[] := ARRAY['status_desenvolvimento', 'tenant_id', 'rev', 'ref_auto', 'created_at', 'updated_at'];
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Não autenticado' USING ERRCODE = '42501';
@@ -117,9 +120,10 @@ BEGIN
                             WHERE h2.modelo_id = _modelo_id AND h2.tenant_id = v_tenant AND h2.entrou_at = a.created_at)) AS gemeo
      ) gm
      WHERE a.registro_id = ANY (v_ids) AND a.tenant_id = v_tenant
-       -- o gemeo some SE nao sobra chave fora do ruido (nem *_at): era so a duplicata do movimento. CASE = avaliacao preguicosa: so o gemeo olha as chaves.
+       -- o gemeo some SE nao sobra chave fora da lista fixa do ruido (v_ruido): era so a duplicata do movimento. Qualquer outra chave (inclusive *_at de negocio)
+       -- MANTEM o evento. CASE = avaliacao preguicosa: so o gemeo olha as chaves.
        AND NOT (CASE WHEN gm.gemeo IS TRUE
-                     THEN NOT EXISTS (SELECT 1 FROM jsonb_object_keys(a.dados) k WHERE NOT (k = ANY (v_ruido)) AND k NOT LIKE '%\_at')
+                     THEN NOT EXISTS (SELECT 1 FROM jsonb_object_keys(a.dados) k WHERE NOT (k = ANY (v_ruido)))
                      ELSE false END)
     UNION ALL
     SELECT h.entrou_at, 'k' || h.id::text,
@@ -148,8 +152,8 @@ END $function$;
 -- ======================================================================================================================================
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public.historico_modelo(uuid)'))) IS DISTINCT FROM 'f1ab0ed5f48492ca991c1ca55c4e2335' THEN
-    RAISE EXCEPTION 'hq_pos: public.historico_modelo(uuid) nao ficou no DEPOIS esperado (f1ab0ed5f48492ca991c1ca55c4e2335)' USING ERRCODE = 'P0001';
+  IF md5(pg_get_functiondef(to_regprocedure('public.historico_modelo(uuid)'))) IS DISTINCT FROM 'dc0828e89f5c166a0802b6d36ca60523' THEN
+    RAISE EXCEPTION 'hq_pos: public.historico_modelo(uuid) nao ficou no DEPOIS esperado (dc0828e89f5c166a0802b6d36ca60523)' USING ERRCODE = 'P0001';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.historico_modelo(uuid)') AND coalesce(p.proacl::text, '') = '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}'
                     AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=public'] AND p.prorettype = 'jsonb'::regtype) THEN
