@@ -11,14 +11,36 @@ import { semAcento } from "@/lib/busca";
  * Carrega TODAS as subcoleções do tenant uma vez (query leve, cacheada) → mapa colecao_id → nomes.
  * `matchColecao(colecaoId, colecaoNome, termo)` = true se o termo (sem acento, minúsculo) está no
  * nome da coleção ou em algum nome de subcoleção dela. Termo vazio = sempre true (não filtra).
+ *
+ * `subIdDe(colecaoId, nome)` (lupa de produto): `modelos.subcolecao` é o NOME da subcoleção (texto) e o deep-link do Plan. Tecido
+ * (`?sub=`) espera o UUID — devolve o `id` da subcoleção de NOME EXATO dentro da MESMA coleção (a regra do `PlanTecidoSheet`,
+ * `subIdPorNome.get(m.subcolecao)`), ou `"none"` (a vaga "sem subcoleção") quando o nome é vazio ou não existe naquela coleção.
  */
 export function useBuscaColecaoSub() {
   const { data: subs = [] } = useQuery({
     queryKey: ["busca-colecao-subs"],
     staleTime: 5 * 60 * 1000,
     queryFn: async () =>
-      ((await supabase.from("colecao_subcolecoes" as any).select("colecao_id, nome")).data ?? []) as unknown as { colecao_id: string; nome: string }[],
+      ((await supabase.from("colecao_subcolecoes" as any).select("id, colecao_id, nome")).data ?? []) as unknown as { id: string; colecao_id: string; nome: string }[],
   });
+
+  // colecao_id → (nome exato → id da subcoleção). Nome repetido na MESMA coleção (caso patológico) fica com o 1º; o Sheet do
+  // Plan. Tecido monta o mesmo Map ordenado por `ordem` e fica com o último — aqui não há `ordem`, a ambiguidade é aceita.
+  const idPorColecaoNome = useMemo(() => {
+    const m = new Map<string, Map<string, string>>();
+    for (const s of subs) {
+      if (!s.id || !s.colecao_id || !s.nome) continue;
+      let porNome = m.get(s.colecao_id);
+      if (!porNome) { porNome = new Map(); m.set(s.colecao_id, porNome); }
+      if (!porNome.has(s.nome)) porNome.set(s.nome, s.id);
+    }
+    return m;
+  }, [subs]);
+
+  const subIdDe = useMemo(() => (colecaoId: string, nome: string | null): string | "none" => {
+    if (!nome) return "none";
+    return idPorColecaoNome.get(colecaoId)?.get(nome) ?? "none";
+  }, [idPorColecaoNome]);
 
   // colecao_id → string única com os nomes das subcoleções (já sem acento/minúsculo) p/ o includes.
   const subsPorColecao = useMemo(() => {
@@ -38,5 +60,5 @@ export function useBuscaColecaoSub() {
     return (subsPorColecao.get(colecaoId) ?? "").includes(q);
   }, [subsPorColecao]);
 
-  return { matchColecao };
+  return { matchColecao, subIdDe };
 }
