@@ -10,7 +10,7 @@ import { diaNoFuso } from "@/lib/estoque-extrato";
 
 /** Estado dos filtros do Sheet. Tudo vazio = nada filtrado. NADA aqui persiste (é `useState` do Sheet, que nasce limpo a cada abertura). */
 export type FiltrosHistorico = {
-  /** Valores de `quemDoEvento` marcados (vazio = todos). */
+  /** Pessoas (`pessoaDoEvento` = o nome) marcadas (vazio = todas). */
   pessoas: string[];
   /** `etapa` = movimentos do kanban; `edicao` = eventos de auditoria (criou/editou/excluiu…). */
   tipo: "todos" | "etapa" | "edicao";
@@ -49,6 +49,15 @@ export function quemDoEvento(e: EventoHistorico): string {
   return e.quem || "Sistema";
 }
 
+/**
+ * A PESSOA do filtro = o NOME, não o texto da linha: "Automático — disparado por Ianni" e "Ianni" são a mesma pessoa (escolher "Ianni" mostra os
+ * movimentos manuais E os que o sistema fez disparados por ela). O texto exibido na linha continua o de `quemDoEvento`. Sem `quem` (movimento antigo,
+ * escrita de servidor) não há pessoa: vale o texto de `quemDoEvento` ("Manual", "Sistema (automático)", "Sistema"…), como opção própria.
+ */
+export function pessoaDoEvento(e: EventoHistorico): string {
+  return e.quem || quemDoEvento(e);
+}
+
 /** Campos do diff que a tela mostra (sem o ruído técnico). Só auditoria tem diff; etapa devolve []. */
 export function camposVisiveis(e: EventoHistorico): [string, { de: unknown; para: unknown }][] {
   if (e.tipo !== "audit" || !e.dados || typeof e.dados !== "object") return [];
@@ -72,7 +81,7 @@ const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * Aplica os filtros (todos em E; dentro de pessoa e de seção, OU). O PERÍODO é pelo DIA no fuso da loja, inclusivo nas duas pontas
  * (às 23h30 locais de `ate` o evento ainda entra, mesmo já sendo o dia seguinte em UTC). Data digitada pela metade (≠ yyyy-MM-dd) é
- * ignorada; evento com `quando` ilegível some só quando há período. `pessoas` compara com `quemDoEvento`, `secoes` com `entidade`.
+ * ignorada; evento com `quando` ilegível some só quando há período. `pessoas` compara com `pessoaDoEvento` (o nome), `secoes` com `entidade`.
  */
 export function filtrarHistorico(eventos: EventoHistorico[], f: FiltrosHistorico, fuso: string): EventoHistorico[] {
   const pessoas = f.pessoas.length > 0 ? new Set(f.pessoas) : null;
@@ -82,7 +91,7 @@ export function filtrarHistorico(eventos: EventoHistorico[], f: FiltrosHistorico
   return eventos.filter((e) => {
     if (f.tipo === "etapa" && e.tipo !== "etapa") return false;
     if (f.tipo === "edicao" && e.tipo !== "audit") return false;
-    if (pessoas && !pessoas.has(quemDoEvento(e))) return false;
+    if (pessoas && !pessoas.has(pessoaDoEvento(e))) return false;
     if (secoes && !secoes.has(e.entidade)) return false;
     if (de !== null || ate !== null) {
       const t = Date.parse(e.quando);
@@ -98,9 +107,9 @@ export function filtrarHistorico(eventos: EventoHistorico[], f: FiltrosHistorico
 
 const colador = new Intl.Collator("pt-BR");
 
-/** Opções do filtro "Pessoa": os valores distintos de `quemDoEvento`, em ordem alfabética. */
+/** Opções do filtro "Pessoa": os NOMES distintos (`pessoaDoEvento`), em ordem alfabética — a mesma pessoa é UMA opção. */
 export function pessoasDe(eventos: EventoHistorico[]): string[] {
-  return [...new Set(eventos.map(quemDoEvento))].sort(colador.compare);
+  return [...new Set(eventos.map(pessoaDoEvento))].sort(colador.compare);
 }
 
 /** Opções do filtro "Seção": as `entidade` distintas, em ordem alfabética. */

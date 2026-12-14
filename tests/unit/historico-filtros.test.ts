@@ -2,7 +2,7 @@
 // Sem React, sem Supabase: só a lista de eventos que a RPC `historico_modelo` devolve + o estado local dos filtros do Sheet.
 import { describe, it, expect } from "vitest";
 import {
-  FILTROS_HISTORICO_VAZIOS, camposVisiveis, ehRecalculoAutomatico, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe,
+  FILTROS_HISTORICO_VAZIOS, camposVisiveis, ehRecalculoAutomatico, filtrarHistorico, pessoaDoEvento, pessoasDe, quemDoEvento, secoesDe,
   type FiltrosHistorico,
 } from "@/lib/historico-filtros";
 import type { EventoHistorico } from "@/hooks/useHistoricoModelo";
@@ -51,6 +51,25 @@ describe("quemDoEvento / camposVisiveis (moram na lib; o Sheet os re-exporta)", 
     expect(camposVisiveis(audit({ campos: ["nome", "rev", "updated_at", "tenant_id"] })).map(([k]) => k)).toEqual(["nome"]);
     expect(camposVisiveis(etapa())).toEqual([]);
     expect(camposVisiveis({ ...audit(), dados: null })).toEqual([]);
+  });
+});
+
+describe("pessoaDoEvento (a PESSOA do filtro = o NOME; o texto exibido na linha segue sendo o de quemDoEvento)", () => {
+  it("etapa com `quem`: é o nome em QUALQUER origem — 'Automático — disparado por Ianni' é a mesma pessoa 'Ianni'", () => {
+    for (const origem of ["manual", "auto", "config", "restauracao"]) {
+      expect(pessoaDoEvento(etapa({ quem: "Ianni", origem })), origem).toBe("Ianni");
+    }
+    expect(quemDoEvento(etapa({ quem: "Ianni", origem: "auto" }))).toBe("Automático — disparado por Ianni"); // o TEXTO da linha não muda
+    expect(pessoaDoEvento({ ...etapa({ quem: "Ianni" }), dados: null })).toBe("Ianni");
+  });
+  it("auditoria: o nome; sem usuário = 'Sistema'", () => {
+    expect(pessoaDoEvento(audit({ quem: "Ana" }))).toBe("Ana");
+    expect(pessoaDoEvento(audit({ quem: null }))).toBe("Sistema");
+  });
+  it("etapa SEM `quem` (movimento antigo ou de servidor): não há pessoa — fica o texto da origem, como em quemDoEvento", () => {
+    expect(pessoaDoEvento(etapa({ quem: null, origem: "manual" }))).toBe("Manual");
+    expect(pessoaDoEvento(etapa({ quem: null, origem: "auto" }))).toBe("Sistema (automático)");
+    expect(pessoaDoEvento(etapa({ quem: null, origem: "nova" }))).toBe("Sistema");
   });
 });
 
@@ -104,14 +123,15 @@ describe("filtrarHistorico", () => {
     expect(TODOS).toEqual(antes);
   });
 
-  it("pessoa: compara com `quemDoEvento` (o nome; o automático é outra 'pessoa'; auditoria sem usuário = 'Sistema')", () => {
+  it("pessoa = o NOME: 'Ianni' pega os movimentos manuais E os automáticos disparados por ela; auditoria sem usuário = 'Sistema'", () => {
     expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Ana"] }), FUSO)).toEqual([anaNome, anaCusto]);
-    expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Ianni"] }), FUSO)).toEqual([ianniManual]);
-    expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Automático — disparado por Ianni"] }), FUSO)).toEqual([ianniAuto]);
+    expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Ianni"] }), FUSO)).toEqual([ianniAuto, ianniManual]);
     expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Sistema"] }), FUSO)).toEqual([sistema]);
+    // o texto "Automático — disparado por …" é só exibição: não é uma pessoa, escolhê-lo não casa com nada
+    expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Automático — disparado por Ianni"] }), FUSO)).toEqual([]);
   });
   it("pessoa multi: a união (OU) das marcadas", () => {
-    expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Lara", "Ianni"] }), FUSO)).toEqual([laraTecido, ianniManual]);
+    expect(filtrarHistorico(TODOS, filtros({ pessoas: ["Lara", "Ianni"] }), FUSO)).toEqual([laraTecido, ianniAuto, ianniManual]);
   });
 
   it("seção: compara com `entidade` (multi = OU); a etapa é a seção 'Etapa'", () => {
@@ -190,8 +210,9 @@ describe("pessoasDe / secoesDe", () => {
     audit({ quem: null, entidade: "Grade" }),
     etapa({ quem: null, origem: "auto" }),
   ];
-  it("pessoasDe: valores distintos de `quemDoEvento`, em ordem alfabética (pt-BR)", () => {
-    expect(pessoasDe(eventos)).toEqual(["Ana", "Automático — disparado por Ianni", "Ianni", "Lara", "Sistema", "Sistema (automático)"]);
+  it("pessoasDe: os NOMES distintos (a mesma pessoa vira UMA opção, manual ou automático), em ordem alfabética (pt-BR)", () => {
+    expect(pessoasDe(eventos)).toEqual(["Ana", "Ianni", "Lara", "Sistema", "Sistema (automático)"]);
+    expect(pessoasDe(eventos)).not.toContain("Automático — disparado por Ianni");
   });
   it("secoesDe: `entidade` distintas, em ordem alfabética (pt-BR)", () => {
     expect(secoesDe(eventos)).toEqual(["Etapa", "Grade", "Modelo", "Tecidos"]);

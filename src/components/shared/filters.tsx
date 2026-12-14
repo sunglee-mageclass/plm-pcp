@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ChevronsUpDown, Filter, Group, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -31,6 +31,13 @@ const MOST_USED_MAX = 4;
  */
 export const filtroAtivoClass = (active: boolean) =>
   active ? "border-primary font-medium text-foreground" : "";
+
+/**
+ * Popover rolável DENTRO de um Sheet/Dialog (Radix) não rola: o `react-remove-scroll` do Sheet come wheel/touch (bug primitives#1159) — a barra
+ * aparece e a lista fica parada. Conserto (modelo: `MoverEtapaMenu`): na lista rolável `overscroll-contain touch-pan-y` + estes handlers, que PARAM a
+ * propagação ANTES de o remove-scroll capturar (não cancelam o scroll nativo do próprio container) + teto de altura (`max-h` com a var do Radix).
+ */
+const pararScroll = (e: SyntheticEvent) => e.stopPropagation();
 
 export type FilterOption = { id: string; nome: string };
 
@@ -108,7 +115,11 @@ function MultiFilter({ f, onRecord }: { f: FilterConfigMulti; onRecord: (label: 
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-56 p-1">
-          <div className="max-h-64 space-y-0.5 overflow-y-auto">
+          <div
+            className="max-h-[min(60vh,var(--radix-popover-content-available-height,60vh))] space-y-0.5 overflow-y-auto overscroll-contain touch-pan-y"
+            onWheel={pararScroll}
+            onTouchMove={pararScroll}
+          >
             {f.options.map((o) => (
               <label
                 key={o.id}
@@ -202,7 +213,9 @@ export function FilterButton({ filters, children, activeCount, onClear, screen }
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className={`max-h-[75vh] space-y-3 overflow-y-auto ${adaptive ? "w-[22rem] sm:w-[46rem]" : "w-72"}`}
+        className={`max-h-[min(75vh,var(--radix-popover-content-available-height,75vh))] space-y-3 overflow-y-auto overscroll-contain touch-pan-y ${adaptive ? "w-[22rem] sm:w-[46rem]" : "w-72"}`}
+        onWheel={pararScroll}
+        onTouchMove={pararScroll}
       >
         {filters ? (
           <>

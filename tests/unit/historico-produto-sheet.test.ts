@@ -343,6 +343,70 @@ describe("HistoricoProdutoSheet — filtros (T12)", () => {
     for (const n of ["Etapa", "Modelo", "Tecidos"]) expect(nomes2).toContain(n);
   });
 
+  it("a pessoa é o NOME: 'Ianni' é UMA opção (sem 'Automático — disparado por…') e pega os movimentos manuais E os automáticos; a linha segue dizendo 'Automático — disparado por Ianni'", async () => {
+    await abrir([
+      { tipo: "etapa", entidade: "Etapa", acao: "mover", quem: "Ianni", quando: "2026-03-14T15:00:00Z", dados: { status: "em_pilotagem", origem: "manual" } },
+      { tipo: "etapa", entidade: "Etapa", acao: "mover", quem: "Ianni", quando: "2026-03-13T15:00:00Z", dados: { status: "aprovado", origem: "auto" } },
+      EV_FILTRO[2], // Ana Souza · Tecidos
+    ]);
+    await abrirFiltros();
+    await act(async () => { gatilhoDoFiltro("Pessoa").click(); });
+    const opcoes = Array.from(document.body.querySelectorAll("label")).map((l) => l.textContent?.trim());
+    expect(opcoes.filter((n) => n === "Ianni")).toHaveLength(1);
+    expect(opcoes.some((n) => n?.startsWith("Automático"))).toBe(false);
+    await clicarLabel("Ianni");
+    const ls = itens().map((li) => li.textContent ?? "");
+    expect(ls).toHaveLength(2);
+    expect(ls[0]).toContain("Ianni · 14/03/2026 12:00");
+    expect(ls[1]).toContain("Automático — disparado por Ianni · 13/03/2026 12:00"); // o texto da linha NÃO muda
+    expect(contador()).toBe("2 de 3 eventos");
+  });
+
+  // Bug conhecido do Radix (primitives#1159): popover DENTRO de Sheet/Dialog não rola — o `react-remove-scroll` do Sheet come wheel/touch.
+  // Conserto (modelo: MoverEtapaMenu): na lista rolável `overscroll-contain touch-pan-y` + `onWheel`/`onTouchMove` com `stopPropagation` + teto de altura.
+  // O happy-dom não rola, então prova-se (a) as classes e (b) que o evento NÃO chega ao `document` (onde o remove-scroll escuta) vindo da lista.
+  it("popovers do filtro (Pessoa, Seção e o painel de Filtros) rolam dentro do Sheet: classes do conserto do Radix + wheel/touch não sobem ao document", async () => {
+    await abrir(EV_FILTRO);
+    await abrirFiltros();
+    const painel = gatilhoDoFiltro("Pessoa").closest('[role="dialog"]') as HTMLElement; // o PopoverContent do botão "Filtros"
+    expect(painel).toBeTruthy();
+    for (const c of ["overflow-y-auto", "overscroll-contain", "touch-pan-y", "max-h-[min(75vh,var(--radix-popover-content-available-height,75vh))]"]) {
+      expect(painel.className, `painel: ${c}`).toContain(c);
+    }
+
+    await act(async () => { gatilhoDoFiltro("Pessoa").click(); });
+    const labelPessoa = Array.from(document.body.querySelectorAll("label")).find((l) => l.textContent?.trim() === "Ana Souza") as HTMLElement;
+    const listaPessoa = labelPessoa.parentElement as HTMLElement; // a lista rolável do multi-filtro
+    await act(async () => { gatilhoDoFiltro("Seção").click(); });
+    const labelSecao = Array.from(document.body.querySelectorAll("label")).find((l) => l.textContent?.trim() === "Tecidos") as HTMLElement;
+    const listaSecao = labelSecao.parentElement as HTMLElement;
+
+    const noDocument = vi.fn();
+    document.addEventListener("wheel", noDocument);
+    document.addEventListener("touchmove", noDocument);
+    try {
+      for (const [nome, el] of [["painel", painel], ["Pessoa", listaPessoa], ["Seção", listaSecao]] as const) {
+        if (nome !== "painel") {
+          for (const c of ["overflow-y-auto", "overscroll-contain", "touch-pan-y", "max-h-[min(60vh,var(--radix-popover-content-available-height,60vh))]"]) {
+            expect(el.className, `${nome}: ${c}`).toContain(c);
+          }
+        }
+        await act(async () => {
+          el.dispatchEvent(new Event("wheel", { bubbles: true, cancelable: true }));
+          el.dispatchEvent(new Event("touchmove", { bubbles: true, cancelable: true }));
+        });
+        expect(noDocument, `${nome}: wheel/touchmove subiram ao document (o remove-scroll do Sheet os comeria)`).not.toHaveBeenCalled();
+      }
+      // controle: a lista do histórico em si (sem os handlers) DEIXA o evento subir — prova que o teste enxerga a diferença
+      const lista = document.body.querySelector('[data-testid="historico-lista"]') as HTMLElement;
+      await act(async () => { lista.dispatchEvent(new Event("wheel", { bubbles: true, cancelable: true })); });
+      expect(noDocument).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener("wheel", noDocument);
+      document.removeEventListener("touchmove", noDocument);
+    }
+  });
+
   it("filtro por seção mostra só aquela seção", async () => {
     await abrir(EV_FILTRO);
     await abrirFiltros();
