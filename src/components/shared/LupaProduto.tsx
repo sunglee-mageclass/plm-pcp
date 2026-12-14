@@ -1,10 +1,18 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type SyntheticEvent } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { filtrarProdutos } from "@/lib/direcionamento-indice";
+
+/**
+ * A lupa vive DENTRO de Sheets (Radix Dialog): o `react-remove-scroll` do Sheet come wheel/touch do popover (que é portado para o
+ * `body`) e a lista aparece com barra mas NÃO rola (bug Radix, issue 1159 de primitives; mesmo conserto do `MoverEtapaMenu`/`FilterButton`).
+ * `overscroll-contain touch-pan-y` cuidam do CSS; este handler PARA a propagação do wheel/touch ANTES de o remove-scroll capturar
+ * (não cancela o scroll nativo do próprio container).
+ */
+const pararScroll = (e: SyntheticEvent) => e.stopPropagation();
 
 /** Um produto que a lupa sabe achar. `sub` é o NOME da subcoleção (texto); `detalhe` é livre (ex.: coleção, linha). */
 export type ItemLupa = {
@@ -68,7 +76,11 @@ export function LupaProduto({
       <PopoverContent align="start" className="w-[min(92vw,28rem)] p-0">
         <Command shouldFilter={false} label={rotulo}>
           <CommandInput value={termo} onValueChange={setTermo} placeholder={placeholder} />
-          <CommandList>
+          <CommandList
+            className="max-h-[min(60vh,var(--radix-popover-content-available-height,60vh))] overscroll-contain touch-pan-y"
+            onWheel={pararScroll}
+            onTouchMove={pararScroll}
+          >
             <CommandEmpty>Nenhum produto com esse nome ou REF.</CommandEmpty>
             {visiveis.map((it) => (
               <CommandItem

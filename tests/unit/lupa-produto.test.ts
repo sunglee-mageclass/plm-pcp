@@ -208,6 +208,67 @@ describe("LupaProduto — escolher", () => {
   });
 });
 
+describe("LupaProduto — rolagem dentro de Sheet (bug Radix primitives#1159)", () => {
+  // O Sheet (Radix Dialog) instala o `react-remove-scroll`, que escuta wheel/touch no document e come o scroll do popover portado
+  // para o body. A lista PARA a propagação (como `MoverEtapaMenu`/`FilterButton`), então nada chega ao document.
+  const lista = () => document.querySelector("[cmdk-list]") as HTMLElement;
+  const disparar = async (alvo: Element, tipo: string) => {
+    const ev = new Event(tipo, { bubbles: true, cancelable: true });
+    await act(async () => { alvo.dispatchEvent(ev); });
+    return ev;
+  };
+
+  it("a lista tem o teto de altura e as classes de contenção de scroll", async () => {
+    await montar();
+    await abrir();
+    const cls = lista().className;
+    expect(cls).toContain("overscroll-contain");
+    expect(cls).toContain("touch-pan-y");
+    expect(cls).toContain("max-h-[min(60vh,var(--radix-popover-content-available-height,60vh))]");
+    expect(cls).toContain("overflow-y-auto"); // continua rolável (o max-h do shadcn foi trocado, o overflow não)
+    expect(cls).not.toContain("max-h-72"); // twMerge: o teto antigo cedeu lugar ao novo
+  });
+
+  it("wheel e touchmove disparados na lista NÃO chegam ao document (o remove-scroll do Sheet não os captura)", async () => {
+    await montar();
+    await abrir();
+    const noDocument = vi.fn();
+    document.addEventListener("wheel", noDocument);
+    document.addEventListener("touchmove", noDocument);
+    try {
+      await disparar(lista(), "wheel");
+      await disparar(lista(), "touchmove");
+      // também vindo de um item dentro da lista (o alvo real do dedo/roda)
+      await disparar(resultados()[0], "wheel");
+      await disparar(resultados()[0], "touchmove");
+      expect(noDocument).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("wheel", noDocument);
+      document.removeEventListener("touchmove", noDocument);
+    }
+  });
+
+  it("controle: o mesmo evento disparado FORA da lista (o campo de busca) chega ao document — o spy enxerga a propagação", async () => {
+    await montar();
+    await abrir();
+    const noDocument = vi.fn();
+    document.addEventListener("wheel", noDocument);
+    try {
+      await disparar(input()!, "wheel");
+      expect(noDocument).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener("wheel", noDocument);
+    }
+  });
+
+  it("a rolagem nativa não é cancelada (stopPropagation, nunca preventDefault)", async () => {
+    await montar();
+    await abrir();
+    const ev = await disparar(lista(), "wheel");
+    expect(ev.defaultPrevented).toBe(false);
+  });
+});
+
 describe("LupaProduto — fonte (padrões do projeto)", () => {
   const fonte = readFileSync("src/components/shared/LupaProduto.tsx", "utf8");
   it("usa a regra única de busca (filtrarProdutos) e o Command sem filtro próprio (shouldFilter={false})", () => {
