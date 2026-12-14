@@ -244,7 +244,10 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos - colunas de OC / estoque / C
       expect(m![1], "comentario dentro do v_catalogo quebraria o anti-drift do lado TS").not.toMatch(/--/);
       const chaves = [...m![1].matchAll(/'([a-z0-9_]+)'/g)].map((x) => x[1]);
       // 20261231110000 (Tecido por mes): a chave `tipo` entra logo depois de `subcategoria_tecido`; as 16 de cadastro e as 12 de OC/estoque/CQ/compras seguem na ordem
-      expect(chaves).toEqual([...CATALOGO_ANTES.slice(0, 13), "tipo", ...CATALOGO_ANTES.slice(13), ...NOVAS]);
+      const esperado = [...CATALOGO_ANTES.slice(0, 13), "tipo", ...CATALOGO_ANTES.slice(13), ...NOVAS];
+      // 20261231111000 (Nº do pedido): com ela viva, `oc_numero_pedido` entra no FIM (30 chaves); sem ela o catálogo é o da 110000 (29)
+      expect(chaves.slice(0, esperado.length)).toEqual(esperado);
+      expect(chaves.slice(esperado.length)).toEqual(chaves.length > esperado.length ? ["oc_numero_pedido"] : []);
       const r = await um<{ anon: boolean; auth: boolean; pub: boolean; svc: boolean }>(
         c,
         `select has_function_privilege('anon', '${SIG_CORE}', 'EXECUTE') as anon,

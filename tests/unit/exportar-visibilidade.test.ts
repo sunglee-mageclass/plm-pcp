@@ -130,9 +130,9 @@ describe("campo `oculto` — a coluna que o servidor aceita mas a tela nunca ofe
   it("campo oculto nunca é visível, mas a marcação dele fica na pref", () => {
     const oc = CAMPOS_TECIDO.find((c) => c.key === "oc_pedido_m")!;
     expect(oc.oculto).toBe(true);
-    // nunca visível, em nenhum nível (nem sem nível marcado); o contador do seletor = visíveis: 29 − 1 oculta = 28 nos 2 níveis
+    // nunca visível, em nenhum nível (nem sem nível marcado); o contador do seletor = visíveis: 30 − 1 oculta = 29 nos 2 níveis
     for (const sel of [[], ["1"], ["2"], ["1", "2"]]) expect(visTecido(sel), sel.join()).not.toContain("oc_pedido_m");
-    expect(visTecido(["1", "2"])).toHaveLength(28);
+    expect(visTecido(["1", "2"])).toHaveLength(29);
     // preferência antiga com o Pedido marcado: NÃO chega ao servidor (marcadas ∩ visíveis)...
     const pref = ["nome", "oc_pedido_m", "oc_recebido_m"];
     const vis = visTecido(["1", "2"]);

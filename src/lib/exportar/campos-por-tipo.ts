@@ -5,7 +5,8 @@
 // O produto fica em @/lib/integracao/campos-export (é lá que ele ganhou `niveis`, `recurso` e a coluna "Lançamento"); aqui ficam os 3 tipos novos
 // + um resolvedor por tipo.
 // As chaves TEM de ser as do `v_catalogo` do `_core` de cada tipo (migration 20261212100000; o do TECIDO foi ampliado na 20261226110000, 12 colunas
-// de OC/estoque/CQ/compras, e na 20261231110000, a chave `tipo`; 29 chaves, `oc_pedido_m` oculta na tela); anti-drift em tests/unit/exportar-campos-por-tipo.test.ts, que le a migration MAIS NOVA de cada `_core`
+// de OC/estoque/CQ/compras, na 20261231110000, a chave `tipo`, e na 20261231111000, a chave `oc_numero_pedido`; 30 chaves, `oc_pedido_m` oculta na tela); anti-drift em
+// tests/unit/exportar-campos-por-tipo.test.ts, que le a migration MAIS NOVA de cada `_core`
 // (chave fora do catalogo SQL = RPC rejeita com exportar_campo_invalido).
 import {
   CAMPOS_EXPORT, type CampoExport,
@@ -62,6 +63,9 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "oc_qtd", rotulo: "Nº de OCs", soVariante: false, grupo: "Compras" },
   { key: "oc_cancelado_m", rotulo: "Cancelado (m)", soVariante: false, grupo: "Compras" },
   { key: "oc_ultima_entrega", rotulo: "Última entrega", soVariante: false, grupo: "Compras" },
+  // Nº do pedido (migration 20261231111000, opção A do dono 14/dez): só ganha valor nas LINHAS DE PEDIDO (uma por OC), que o servidor devolve quando há nível 2 +
+  // esta coluna + Recebido e/ou A receber (dentro de cada mês, ou sob a cor sem Mês/Ano); nas linhas de artigo, variante e mês sai vazia. OC sem número = "(sem nº)".
+  { key: "oc_numero_pedido", rotulo: "Nº do pedido", soVariante: false, grupo: "Compras" },
 ]);
 
 // AVIAMENTO ('nome' vem de aviamentos.codigo_nome no SQL; cor_base_cab/cor_apelido_cab = cabeçalho).

@@ -398,7 +398,10 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       const m = def.match(/v_catalogo constant text\[\] := ARRAY\[([^\]]*)\];/);
       expect(m, "v_catalogo nao encontrado no corpo vivo").toBeTruthy();
       expect(m![1], "comentario dentro do v_catalogo quebraria o anti-drift do lado TS").not.toMatch(/--/);
-      expect([...m![1].matchAll(/'([a-z0-9_]+)'/g)].map((x) => x[1])).toEqual(CATALOGO_DEPOIS);
+      const chaves = [...m![1].matchAll(/'([a-z0-9_]+)'/g)].map((x) => x[1]);
+      // 20261231111000 (Nº do pedido, por cima desta): com ela viva `oc_numero_pedido` entra no FIM (30 chaves); sem ela o catálogo é o desta (29)
+      expect(chaves.slice(0, CATALOGO_DEPOIS.length)).toEqual(CATALOGO_DEPOIS);
+      expect(chaves.slice(CATALOGO_DEPOIS.length)).toEqual(chaves.length > CATALOGO_DEPOIS.length ? ["oc_numero_pedido"] : []);
       expect(CATALOGO_DEPOIS).toHaveLength(29);
     });
   });
