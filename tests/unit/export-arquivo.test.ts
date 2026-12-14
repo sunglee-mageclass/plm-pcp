@@ -6,9 +6,7 @@ import { rotulosDoTipo, keysValidasDoTipo, catalogoDoTipo } from "@/lib/exportar
 // `XLSX.writeFile` dispararia o download no navegador: captura (workbook, nome) e deixa o resto do xlsx real (o arquivo é lido de volta no teste).
 const writeFile = vi.hoisted(() => vi.fn());
 vi.mock("xlsx", async (orig) => {
-  // xlsx-js-style é CJS minificado (sem `exports`): o namespace só traz `default`; utils/read/write vêm DELE (não dá para espalhar o namespace).
-  const mod: any = await orig();
-  const real = mod.default ?? mod;
+  const real = await orig<typeof import("xlsx")>();
   return { ...real, writeFile, default: { ...real, writeFile } };
 });
 

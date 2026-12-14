@@ -20,15 +20,15 @@ const pdfjsSemServidor = () => ({
   },
 });
 
-// `xlsx` (alias do npm para xlsx-js-style, que grava estilo de célula) só roda no navegador: parse/template/export/relatório são todos
-// disparados por clique, nenhum usa o módulo no topo. O fork é CJS minificado (sem tree-shaking) e, pelas rotas SSR do TanStack Start,
-// entraria inteiro no Worker (+153 KiB gzip medido no spike T0). No build do SERVIDOR a importação vira um módulo vazio que só falha se
-// alguém chamar (Worker 2550 -> 2362 KiB); no cliente nada muda.
+// `xlsx` (SheetJS oficial 0.20.x: lê e escreve sem estilo) e `xlsx-js-style` (fork 1.2.x: só o Exportar o importa, para gravar cor de
+// célula) só rodam no navegador: parse/template/export/relatório são todos disparados por clique, nenhum usa o módulo no topo.
+// Pelas rotas SSR do TanStack Start os dois entrariam inteiros no Worker (medido no spike T0: 2913 KiB, acima do portão de 2900;
+// com o stub, 2362 KiB). No build do SERVIDOR a importação vira um módulo vazio que só falha se alguém chamar; no cliente nada muda.
 const xlsxSemServidor = () => ({
   name: "xlsx-sem-servidor",
   enforce: "pre" as const,
   resolveId(this: { environment?: { name?: string } }, id: string) {
-    if (this.environment?.name === "ssr" && id === "xlsx") return "\0xlsx-vazio";
+    if (this.environment?.name === "ssr" && (id === "xlsx" || id === "xlsx-js-style")) return "\0xlsx-vazio";
     return null;
   },
   load(id: string) {
