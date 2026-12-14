@@ -19,6 +19,9 @@
 //   aparece se o arquivo foi mesmo gerado. Entre a RPC e o arquivo o driver pode ter um `prepararArquivo` (busca o que falta, pluga estilos/extensão — o
 //   vermelho dos obrigatórios do produto): se ele falhar (`ArquivoNaoPreparadoError`) nada é baixado e o toast explica. As opções do arquivo do tipo
 //   (`opcoesArquivo`) moram na seção "4. Arquivo" do Configurar, só no modo exportar.
+// - Aviso da PRÉVIA do tipo (`recorte.avisoPrevia(colunas, níveis)`, acima da tabela): o tecido por mês avisa que os subtotais por Tipo e o Total geral só existem no
+//   ARQUIVO (a prévia é paginada por tecido e mostra as linhas de mês/pedido sem totais) e que o Nº do pedido, fora do nível "Até variante" (ou sem Recebido/A receber),
+//   sairia vazio. A tela só mostra o texto que o driver devolve.
 // - Se o servidor recusa uma coluna (`exportar_campo_invalido`), a prévia explica (texto com o rótulo) e oferece "Desmarcar essa coluna" — a ÚNICA ação
 //   que tira uma chave da marcação (a visibilidade nunca apaga).
 // - Produto Relacionado (conjunto): o driver `produto` tem o toggle "Separados / Agrupados" (pref `export/<prefScreen>/agrupar`: ["1"] = agrupado,
@@ -323,6 +326,9 @@ function ExportarCorpo({
     ? `As colunas marcadas só têm valor em ${niveisComColuna.map((n) => `“${rotuloDoNivel(n)}”`).join(" e ")}; o arquivo terá só ${niveisComColuna.length === 1 ? "essa aba" : "essas abas"}.`
     : null;
 
+  // Aviso do TIPO sobre a prévia (ex.: tecido por mês: os totais só existem no arquivo; Nº do pedido que sairia vazio). Calculado sobre o que vai à RPC.
+  const avisoDaPrevia = recorte.avisoPrevia?.(colunasSel, niveisSel) ?? null;
+
   // Dica sob os níveis: o que só aparece no OUTRO nível (vazia com todos os níveis marcados).
   const dicaNivel = dicaOutroNivel(catalogo, niveisSel, niveisDoDriver);
   // Legenda das etiquetas: produto = onde preenche (SKU/Cor); outros tipos = o aviso de variante do driver, só se há coluna de variante visível.
@@ -559,6 +565,11 @@ function ExportarCorpo({
                 {modo === "visao-geral" ? " e essa linha não é editável" : ""}. {niveisSel.includes("1") ? "" : "O nível “SKU” não está marcado, então nada é agrupado. "}As linhas de cor não agrupam.
               </p>
             )}
+            {avisoDaPrevia && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status" data-testid="aviso-previa">
+                {avisoDaPrevia}
+              </p>
+            )}
             {avisoNivelSemColuna && (
               <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground" role="status" data-testid="aviso-nivel-sem-coluna">
                 {avisoNivelSemColuna}
@@ -598,7 +609,9 @@ function ExportarCorpo({
           <DialogHeader>
             <DialogTitle>Configurar</DialogTitle>
             <DialogDescription>
-              {modo === "exportar" ? "Tipo, recorte, níveis e colunas." : "Recorte, nível e colunas."} A tabela atualiza sozinha; feche para vê-la inteira.
+              {modo === "exportar"
+                ? recorte.opcoesArquivo ? "Tipo, recorte, níveis, colunas e as opções do arquivo (“4. Arquivo”)." : "Tipo, recorte, níveis e colunas."
+                : "Recorte, nível e colunas."} A tabela atualiza sozinha; feche para vê-la inteira.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="grid content-start gap-6 pr-1">
@@ -645,8 +658,9 @@ function ExportarCorpo({
           ))}
         </div>
         {modo === "exportar" && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground" data-testid="dica-formato-arquivo">
             Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível — a não ser que as colunas marcadas só valham em um deles: aí sai um CSV só com ele.
+            {tipo === "produto" && " No Produto, com “Destacar em vermelho” ligado, o arquivo sai em Excel (.xlsx) mesmo com um nível só."}
           </p>
         )}
         {dicaNivel.length > 0 && (

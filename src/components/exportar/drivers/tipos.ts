@@ -128,6 +128,9 @@ export type RecorteAtivo = {
    *  Se falhar, lance `ArquivoNaoPreparadoError`: nada é baixado e o toast explica. Sem isso o arquivo sai como sempre. Genérico de propósito: o tecido por mês
    *  usa a mesma porta. */
   prepararArquivo?: (ctx: ContextoArquivo) => Promise<ArquivoPreparado>;
+  /** Aviso curto que a tela mostra ACIMA da tabela da prévia, para as colunas e os níveis marcados (já só as colunas visíveis): o tipo avisa o que a prévia NÃO mostra
+   *  (ex.: o tecido por mês, cujos subtotais e Total geral só existem no arquivo) ou o que ficaria vazio. `null` = nenhum aviso. Sem isso a tela não mostra nada. */
+  avisoPrevia?: (colunas: string[], niveis: string[]) => string | null;
 };
 
 /** Contrato do driver de recorte: um por tipo (produto na Task 4; tecido/aviamento/insumo na Task 5). */

@@ -2,8 +2,10 @@
 // Exportar dados > Tecido: as 12 colunas de OC / estoque / CQ / compras (lado TS; o banco é o _exportar_tecidos_core da
 // migration 20261226110000). Aqui: o seletor (grupos, níveis, "Marcar tudo/grupo", contador, etiquetas, legenda) e os VALORES
 // que o servidor devolve (0 é valor real, null = vazio, negativo mantém o sinal, data DD/MM/AAAA) na prévia e no arquivo.
+// No fim (T7): o tecido POR MÊS na tela — a prévia mostra as linhas de mês (sem totais) com o aviso, o aviso do Nº do pedido, o Baixar com totais/cor
+// pelo `prepararArquivo` do driver, e os 2 textos do Configurar que o T6 deixou desatualizados.
 // Sem JSX (arquivo .ts: o vitest só coleta `tests/**/*.test.ts`). Dados fictícios: nada daqui toca banco.
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -385,5 +387,223 @@ describe("valores no ARQUIVO (montarMatriz / baixarExport)", () => {
     });
     expect(escrito!.nome).toBe("export-tecido-malha.csv");
     expect(NIVEIS_TECIDO.map((n) => n.valor)).toEqual(["1", "2"]);
+  });
+});
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Tecido POR MÊS na tela (T7): prévia com as linhas de mês + aviso; Baixar com totais e cor; avisos do Nº do pedido; textos do Configurar
+// ---------------------------------------------------------------------------------------------------------------------
+beforeAll(async () => { await import("xlsx-js-style"); }, 30_000); // o 1º `import()` do fork no clique de Baixar é trabalho de verdade
+
+const AVISO_MES = "Os subtotais por Tipo e o Total geral aparecem só no arquivo baixado (a prévia é paginada por tecido).";
+const AVISO_PEDIDO_NIVEL = "O Nº do pedido aparece só no nível Até variante.";
+const AVISO_PEDIDO_MEDIDA = "O Nº do pedido só aparece com Recebido e/ou A receber marcados.";
+const COLS_MES = ["nome", "tipo", "mes", "ano", "oc_recebido_m", "oc_a_receber_m"];
+const lArtigo = (nome: string, tipo: string, rec: number, ar: number) =>
+  ({ nome, tipo, mes: null, ano: null, oc_recebido_m: rec, oc_a_receber_m: ar, _linha: "artigo", _tipo: tipo });
+const lVariante = (nome: string, tipo: string, rec: number, ar: number) => ({ ...lArtigo(nome, tipo, rec, ar), _linha: "variante" });
+const lMes = (tipo: string, m: string, ano: string, rec: number, ar: number) =>
+  ({ nome: null, tipo: null, mes: m, ano, oc_recebido_m: rec, oc_a_receber_m: ar, _linha: "mes", _tipo: tipo });
+/** Nível 1 = 1 linha por artigo; nível 2 = pai + variante + meses (formato do servidor no modo por mês). */
+const N1_MES = [lArtigo("Viscose", "Tecido", 100, 50), lArtigo("Forro X", "Forro", 40, 0)];
+const N2_MES = [
+  lArtigo("Viscose", "Tecido", 999, 999), lVariante("Viscose", "Tecido", 100, 50),
+  lMes("Tecido", "Janeiro", "2026", 0, 100), lMes("Tecido", "Fevereiro", "2026", 100, 0),
+  lArtigo("Forro X", "Forro", 888, 888), lVariante("Forro X", "Forro", 40, 0), lMes("Forro", "Abril", "2026", 40, 0),
+];
+function bancoMes() {
+  rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) =>
+    nome === "exportar_tecidos"
+      ? { data: { colunas: args._campos as string[], total: 2, niveis: { "1": N1_MES, "2": N2_MES } }, error: null }
+      : { data: null, error: null });
+}
+/** Desmonta tudo o que já foi montado (vários `montar()` no mesmo teste não podem enxergar o aviso um do outro). */
+const desmontarTudo = () => { for (const m of montados.splice(0)) { act(() => m.unmount()); m.el.remove(); } };
+const avisoPrevia = () => document.body.querySelector('[data-testid="aviso-previa"]')?.textContent ?? null;
+/** Linhas da tabela da prévia como { rótulo da coluna: texto da célula }. */
+function linhasDaPrevia(c: HTMLElement): Record<string, string>[] {
+  const cab = Array.from(c.querySelectorAll("thead th")).map((t) => t.textContent?.trim() ?? "");
+  return Array.from(c.querySelectorAll("tbody tr")).map((tr) =>
+    Object.fromEntries(Array.from(tr.querySelectorAll("td")).map((td, i) => [cab[i], td.textContent ?? ""])));
+}
+async function baixarEEsperar(c: HTMLElement): Promise<[XLSX.WorkBook, string]> {
+  await act(async () => { botaoPorTexto(c, /baixar/i)!.click(); });
+  for (let i = 0; i < 40 && writeFile.mock.calls.length === 0; i++) await folgar(1);
+  expect(writeFile).toHaveBeenCalledTimes(1);
+  return writeFile.mock.calls[0] as [XLSX.WorkBook, string];
+}
+type CelEstilo = { v?: unknown; s?: { fill?: { fgColor?: { rgb?: string } }; font?: { bold?: boolean } } };
+const celulaXlsx = (wb: XLSX.WorkBook, aba: string, endereco: string) => wb.Sheets[aba][endereco] as CelEstilo | undefined;
+const algumaCelulaComEstilo = (wb: XLSX.WorkBook, aba: string) =>
+  Object.entries(wb.Sheets[aba]).some(([k, v]) => !k.startsWith("!") && (v as CelEstilo)?.s !== undefined);
+
+describe("tecido por mês: a PRÉVIA mostra as linhas de mês, sem totais, com o aviso", () => {
+  it("nível 2 + Mês + Ano + Recebido/A receber: cada linha do servidor vira uma linha da tabela (pai, variante, meses), SEM linha de total, e o aviso aparece", async () => {
+    semear("tipo", "tipo", ["tecido"]); semear("tecido", "categoria", ["__todos__"]);
+    semear("tecido", "colunas", COLS_MES); semear("tecido", "niveis", ["2"]);
+    bancoMes();
+    const c = await montar();
+    const linhas = linhasDaPrevia(c);
+    expect(linhas).toHaveLength(N2_MES.length); // 7: nenhuma linha a mais (os totais são só do arquivo)
+    expect(linhas.some((l) => Object.values(l).some((v) => /^Total/.test(v)))).toBe(false);
+    const jan = linhas.find((l) => l["Mês"] === "Janeiro")!;
+    expect(jan).toEqual({ Nome: "", Mês: "Janeiro", Ano: "2026", Tipo: "", "Recebido (m)": "0", "A receber (m)": "100" }); // a linha de mês: só Mês, Ano, Recebido e A receber
+    expect(linhas[1]).toMatchObject({ Nome: "Viscose", Tipo: "Tecido", "Recebido (m)": "100", "A receber (m)": "50" }); // a variante
+    expect(avisoPrevia()).toBe(AVISO_MES);
+    expect(ultimaChamadaTecido()?._niveis).toEqual(["2"]);
+  });
+
+  it("sem o gatilho NÃO há aviso: sem Recebido/A receber; só o nível 1 (a prévia não tem linhas de mês); sem Mês/Ano", async () => {
+    bancoMes();
+    for (const [colunas, niveis] of [[["nome", "mes", "ano"], ["2"]], [COLS_MES, ["1"]], [["nome", "oc_recebido_m"], ["2"]], [["nome", "mes", "oc_recebido_m"], ["2"]]] as const) {
+      desmontarTudo();
+      localStorage.clear();
+      semear("tipo", "tipo", ["tecido"]); semear("tecido", "categoria", ["__todos__"]);
+      semear("tecido", "colunas", [...colunas]); semear("tecido", "niveis", [...niveis]);
+      const c = await montar();
+      expect(linhasDaPrevia(c).length, `${colunas}|${niveis}`).toBeGreaterThan(0); // a prévia carregou (a ausência do aviso não é por falta de prévia)
+      expect(avisoPrevia(), `${colunas}|${niveis}`).toBeNull();
+    }
+  });
+
+  it("com os 2 níveis a prévia mostra o menor (nível 1: 1 linha por tecido) — e o aviso dos totais continua valendo", async () => {
+    semear("tipo", "tipo", ["tecido"]); semear("tecido", "categoria", ["__todos__"]);
+    semear("tecido", "colunas", COLS_MES); semear("tecido", "niveis", ["1", "2"]);
+    bancoMes();
+    const c = await montar();
+    expect(linhasDaPrevia(c)).toHaveLength(N1_MES.length);
+    expect(avisoPrevia()).toBe(AVISO_MES);
+  });
+});
+
+describe("Nº do pedido: o aviso da prévia", () => {
+  async function previaComPedido(colunas: string[], niveis: string[]) {
+    semear("tipo", "tipo", ["tecido"]); semear("tecido", "categoria", ["__todos__"]);
+    semear("tecido", "colunas", colunas); semear("tecido", "niveis", niveis);
+    bancoMes();
+    const c = await montar();
+    expect(linhasDaPrevia(c).length).toBeGreaterThan(0);
+    return c;
+  }
+
+  it("marcado SEM o nível 2 (só 'Cabeçalho'): avisa que só vale em 'Até variante'", async () => {
+    await previaComPedido(["nome", "oc_numero_pedido", "oc_recebido_m"], ["1"]);
+    expect(avisoPrevia()).toBe(AVISO_PEDIDO_NIVEL);
+  });
+
+  it("marcado com o nível 2 mas SEM Recebido nem A receber: avisa que precisa deles (a coluna sairia vazia)", async () => {
+    await previaComPedido(["nome", "oc_numero_pedido"], ["2"]);
+    expect(avisoPrevia()).toBe(AVISO_PEDIDO_MEDIDA);
+  });
+
+  it("modo por pedido de verdade (nível 2 + Recebido): nenhum aviso; sem a coluna marcada também nenhum", async () => {
+    await previaComPedido(["nome", "oc_numero_pedido", "oc_recebido_m"], ["2"]);
+    expect(avisoPrevia()).toBeNull();
+    desmontarTudo();
+    localStorage.clear();
+    await previaComPedido(["nome", "oc_recebido_m"], ["1"]);
+    expect(avisoPrevia()).toBeNull();
+  });
+
+  it("o aviso do mês e o do Nº do pedido nunca aparecem juntos (um exige o nível 2, o outro o ausenta)", async () => {
+    await previaComPedido(["nome", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"], ["2"]);
+    expect(avisoPrevia()).toBe(AVISO_MES);
+  });
+});
+
+describe("tecido por mês: o BAIXAR leva totais, cor e negrito pelo `prepararArquivo` do driver", () => {
+  const semearMes = (colunas: string[], niveis: string[]) => {
+    semear("tipo", "tipo", ["tecido"]); semear("tecido", "categoria", ["__todos__"]);
+    semear("tecido", "colunas", colunas); semear("tecido", "niveis", niveis);
+    bancoMes();
+  };
+
+  it("nível 2 só: sai .csv (1 aba, sem forçar Excel) COM as linhas de mês e as de total (Total Tecido, Total Forro, Total geral)", async () => {
+    semearMes(COLS_MES, ["2"]);
+    const c = await montar();
+    const [wb, nome] = await baixarEEsperar(c);
+    expect(nome).toBe("export-tecido-todas.csv");
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
+    expect(linhas).toHaveLength(1 + N2_MES.length + 3);
+    expect(linhas.map((r) => r[0]).filter((x) => typeof x === "string" && x.startsWith("Total"))).toEqual(["Total Tecido", "Total Forro", "Total geral"]);
+    // Recebido do Total geral = só as 2 variantes (100 + 40), nunca o pai (999/888) nem os meses
+    const geral = linhas[linhas.length - 1];
+    expect(geral.map((x) => x ?? "")).toEqual(["Total geral", "", "", "", 140, 50]); // nome, mes, ano, tipo (catálogo: nome, mes, ano, tipo, recebido, a receber)
+  });
+
+  it("nível 1 + 2: sai .xlsx; a variante com mês é azul em TODAS as colunas, os totais em negrito, o pai e os meses sem estilo", async () => {
+    semearMes(COLS_MES, ["1", "2"]);
+    const c = await montar();
+    const [wb, nome] = await baixarEEsperar(c);
+    expect(nome).toBe("export-tecido-todas.xlsx");
+    expect(wb.SheetNames).toEqual(["Cabeçalho", "Até variante"]);
+    // aba "Até variante" (colunas A..F: nome, mes, ano, tipo, recebido, a receber): lista final = pai, variante, 2 meses, Total Tecido, pai, variante, mês, Total Forro, Total geral
+    for (const col of "ABCDEF") {
+      expect(celulaXlsx(wb, "Até variante", `${col}3`)?.s?.fill?.fgColor?.rgb, `${col}3 variante Viscose`).toBe("DDEBF7");
+      expect(celulaXlsx(wb, "Até variante", `${col}8`)?.s?.fill?.fgColor?.rgb, `${col}8 variante Forro`).toBe("DDEBF7");
+    }
+    for (const linha of [2, 4, 5, 7, 9]) for (const col of "ABCDEF") expect(celulaXlsx(wb, "Até variante", `${col}${linha}`)?.s, `${col}${linha}`).toBeUndefined();
+    for (const linha of [6, 10, 11]) for (const col of "ABCDEF") expect(celulaXlsx(wb, "Até variante", `${col}${linha}`)?.s?.font?.bold, `${col}${linha}`).toBe(true);
+    expect(celulaXlsx(wb, "Até variante", "A6")?.v).toBe("Total Tecido");
+    expect(celulaXlsx(wb, "Até variante", "A11")?.v).toBe("Total geral");
+    expect(celulaXlsx(wb, "Até variante", "E11")?.v).toBe(140);
+    // aba "Cabeçalho": totais por Tipo dos 2 artigos
+    const cab = XLSX.utils.sheet_to_json(wb.Sheets["Cabeçalho"], { header: 1, raw: true }) as unknown[][];
+    expect(cab.map((r) => r[0])).toEqual(["Nome", "Viscose", "Total Tecido", "Forro X", "Total Forro", "Total geral"]);
+    expect(cab[5][4]).toBe(140);
+  });
+
+  it("sem o gatilho (sem Mês/Ano) o arquivo sai como sempre: nenhuma linha de total e nenhuma célula estilizada", async () => {
+    semearMes(["nome", "oc_recebido_m", "oc_a_receber_m"], ["1", "2"]);
+    const c = await montar();
+    const [wb, nome] = await baixarEEsperar(c);
+    expect(nome).toBe("export-tecido-todas.xlsx"); // 2 níveis = Excel por si só
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
+    expect(linhas).toHaveLength(1 + N2_MES.length);
+    expect(linhas.some((r) => typeof r[0] === "string" && r[0].startsWith("Total"))).toBe(false);
+    expect(algumaCelulaComEstilo(wb, "Até variante")).toBe(false);
+    expect(algumaCelulaComEstilo(wb, "Cabeçalho")).toBe(false);
+  });
+
+  it("só o nível 1 com Mês/Ano/Recebido (sem nível 2 não é o modo por mês): .csv simples, sem total", async () => {
+    semearMes(COLS_MES, ["1"]);
+    const c = await montar();
+    const [wb, nome] = await baixarEEsperar(c);
+    expect(nome).toBe("export-tecido-todas.csv");
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets["Cabeçalho"], { header: 1, raw: true }) as unknown[][];
+    expect(linhas).toHaveLength(1 + N1_MES.length);
+  });
+});
+
+describe("textos do Configurar (os 2 que o T6 deixou desatualizados)", () => {
+  const dicaFormato = () => document.body.querySelector('[data-testid="dica-formato-arquivo"]')?.textContent ?? "";
+  const descricao = () => Array.from(document.body.querySelectorAll('[role="dialog"] p')).map((p) => p.textContent ?? "").find((t) => /A tabela atualiza sozinha/.test(t)) ?? "";
+
+  it("Produto: a dica dos níveis diz que, com 'Destacar em vermelho' ligado, sai Excel (.xlsx) mesmo com 1 nível; a descrição cita a seção '4. Arquivo'", async () => {
+    rpc.mockImplementation(async (nome: string) => {
+      if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
+      if (nome === "exportar_subcolecoes") return { data: [], error: null };
+      return { data: null, error: null };
+    });
+    semear("integracao", "colecao", ["Verão"]); semear("integracao", "colunas", ["nome"]); semear("integracao", "niveis", ["1"]);
+    const d = await abrirConfig(await montar());
+    expect(Array.from(d.querySelectorAll("h2")).map((h) => h.textContent)).toContain("4. Arquivo");
+    expect(dicaFormato()).toMatch(/Um nível gera um arquivo CSV/);
+    expect(dicaFormato()).toMatch(/Produto/);
+    expect(dicaFormato()).toMatch(/Destacar em vermelho/);
+    expect(dicaFormato()).toMatch(/\.xlsx/);
+    expect(dicaFormato()).toMatch(/mesmo com um nível/);
+    expect(descricao()).toMatch(/4\. Arquivo/);
+  });
+
+  it("Tecido (sem seção '4. Arquivo' nem Destacar): nada disso aparece nos textos", async () => {
+    semearTecido(["nome"], ["1"]);
+    const d = await abrirConfig(await montar());
+    expect(Array.from(d.querySelectorAll("h2")).map((h) => h.textContent)).not.toContain("4. Arquivo");
+    expect(dicaFormato()).toMatch(/Um nível gera um arquivo CSV/);
+    expect(dicaFormato()).not.toMatch(/Destacar/);
+    expect(descricao()).toMatch(/Tipo, recorte, níveis e colunas/);
+    expect(descricao()).not.toMatch(/4\. Arquivo/);
   });
 });

@@ -1,0 +1,413 @@
+// Exportar dados › Tecido POR MÊS / POR PEDIDO — o LADO DO ARQUIVO (T7). O banco (20261231110000 / 20261231111000) já devolve as linhas de mês e de pedido, com a meta
+// `_linha` (artigo | variante | mes | pedido) e `_tipo`; aqui ficam as funções PURAS que o front aplica só no ARQUIVO:
+//   - `modoPorMes` / `modoPorPedido`: espelho dos gatilhos `v_mes` / `v_ped` do servidor;
+//   - `comTotaisTecido`: subtotal por Tipo (só com 2+ Tipos) + Total geral, somando SÓ linhas de variante (nível 2) ou de artigo (nível 1) — nunca mês, pedido
+//     (inclusive "Sem data" e "Ajuste de rolo", que são `_linha = 'mes'`) nem a linha-pai do nível 2;
+//   - `estilosTecidoPorMes`: variante com linha de mês logo abaixo pintada em TODAS as colunas; subtotal/total em negrito; o resto sem estilo.
+// A segunda metade passa as linhas pelo `baixarExport` REAL (só o `writeFile` do fork é capturado): o que se confere é o workbook que iria para o disco.
+// Sem banco, sem tela: dados fictícios.
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import * as XLSX from "xlsx";
+
+const writeFile = vi.hoisted(() => vi.fn());
+// `baixarExport` grava com o fork `xlsx-js-style` (CJS: o namespace só tem `default` = module.exports): só o `writeFile` é capturado, o resto do fork é o real.
+vi.mock("xlsx-js-style", async (orig) => {
+  const m = (await orig()) as { default?: Record<string, unknown> };
+  const real = m.default ?? (m as Record<string, unknown>);
+  return { default: { ...real, writeFile } };
+});
+
+import { baixarExport } from "@/lib/integracao/export";
+import { CAMPOS_TECIDO, keysValidasDoTipo, rotulosDoTipo } from "@/lib/exportar/campos-por-tipo";
+import { COR_VARIANTE_COM_MESES, type EstiloAplicado } from "@/lib/integracao/export-estilo";
+import {
+  COLUNAS_SOMAVEIS_TECIDO, ROTULO_TOTAL_GERAL, comTotaisTecido, estilosTecidoPorMes, modoPorMes, modoPorPedido, rotuloSubtotal,
+} from "@/lib/exportar/tecido-por-mes";
+
+type Linha = Record<string, unknown>;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fixture no formato do servidor (modo por mês, nível 2): a linha-pai do ARTIGO traz o total do artigo (valores ALTOS de propósito: se algum total a
+// contar, o número estoura), depois cada VARIANTE com as suas linhas de mês. "Sem data" e "Ajuste de rolo" também são `_linha = 'mes'` (valores altos).
+// ---------------------------------------------------------------------------------------------------------------------
+const COLUNAS = ["nome", "tipo", "mes", "ano", "rendimento", "preco", "largura", "oc_qtd", "oc_recebido_m", "oc_a_receber_m", "est_fisico_m", "cq_ok_m"];
+
+type Medidas = { rec?: number; ar?: number; est?: number; cq?: number };
+const medidas = (m: Medidas): Linha => ({ oc_recebido_m: m.rec ?? null, oc_a_receber_m: m.ar ?? null, est_fisico_m: m.est ?? null, cq_ok_m: m.cq ?? null });
+const artigo = (nome: string, tipo: string, m: Medidas): Linha =>
+  ({ nome, tipo, mes: null, ano: null, rendimento: 1.5, preco: 20, largura: 1.4, oc_qtd: 3, ...medidas(m), _linha: "artigo", _tipo: tipo });
+const variante = (nome: string, tipo: string, m: Medidas): Linha => ({ ...artigo(nome, tipo, m), _linha: "variante" });
+/** Linha de mês: só Mês, Ano, Recebido e A receber têm valor; o resto é null (como o servidor). */
+const mes = (tipo: string, rotulo: string, ano: string, rec: number, ar: number): Linha => {
+  const l: Linha = {};
+  for (const c of COLUNAS) l[c] = null;
+  return { ...l, mes: rotulo, ano, oc_recebido_m: rec, oc_a_receber_m: ar, _linha: "mes", _tipo: tipo };
+};
+const pedido = (tipo: string, rec: number, ar: number): Linha => {
+  const l: Linha = {};
+  for (const c of COLUNAS) l[c] = null;
+  return { ...l, oc_numero_pedido: "OC-1", oc_recebido_m: rec, oc_a_receber_m: ar, _linha: "pedido", _tipo: tipo };
+};
+
+const N2: Linha[] = [
+  /* 0 */ artigo("Viscose", "Tecido", { rec: 999, ar: 999, est: 999, cq: 999 }),
+  /* 1 */ variante("Viscose", "Tecido", { rec: 100, ar: 50, est: 10, cq: 1 }),
+  /* 2 */ mes("Tecido", "Janeiro", "2026", 0, 100),
+  /* 3 */ mes("Tecido", "Fevereiro", "2026", 100, 0),
+  /* 4 */ variante("Viscose", "Tecido", { rec: 200.1, ar: 20.2, est: 30, cq: 2 }),
+  /* 5 */ mes("Tecido", "Março", "2026", 0, 20.2),
+  /* 6 */ mes("Tecido", "Sem data", "Sem data", 700, 700),
+  /* 7 */ mes("Tecido", "Ajuste de rolo", "", 500, 0),
+  /* 8 */ artigo("Forro X", "Forro", { rec: 888, ar: 888, est: 888, cq: 888 }),
+  /* 9 */ variante("Forro X", "Forro", { rec: 40, ar: 0, est: 5, cq: 3 }),
+  /* 10 */ mes("Forro", "Abril", "2026", 40, 0),
+];
+const copia = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
+describe("modoPorMes / modoPorPedido (espelho dos gatilhos do servidor)", () => {
+  it("modoPorMes: nível 2 + Mês + Ano + (Recebido e/ou A receber)", () => {
+    expect(modoPorMes(["mes", "ano", "oc_recebido_m"], ["2"])).toBe(true);
+    expect(modoPorMes(["mes", "ano", "oc_a_receber_m"], ["2"])).toBe(true);
+    expect(modoPorMes(["nome", "mes", "ano", "oc_recebido_m", "oc_a_receber_m"], ["1", "2"])).toBe(true);
+  });
+
+  it("modoPorMes é falso: só nível 1; sem Mês; sem Ano; sem Recebido nem A receber; nada marcado", () => {
+    expect(modoPorMes(["mes", "ano", "oc_recebido_m"], ["1"])).toBe(false);
+    expect(modoPorMes(["ano", "oc_recebido_m"], ["2"])).toBe(false);
+    expect(modoPorMes(["mes", "oc_recebido_m"], ["2"])).toBe(false);
+    expect(modoPorMes(["mes", "ano", "oc_qtd", "est_fisico_m", "oc_pedido_m"], ["2"])).toBe(false); // Pedido NÃO conta: o gatilho é Recebido/A receber
+    expect(modoPorMes([], ["2"])).toBe(false);
+    expect(modoPorMes(["mes", "ano", "oc_recebido_m"], [])).toBe(false);
+  });
+
+  it("modoPorPedido: nível 2 + Nº do pedido + (Recebido e/ou A receber); Mês e Ano são indiferentes", () => {
+    expect(modoPorPedido(["oc_numero_pedido", "oc_recebido_m"], ["2"])).toBe(true);
+    expect(modoPorPedido(["oc_numero_pedido", "oc_a_receber_m"], ["1", "2"])).toBe(true);
+    expect(modoPorPedido(["mes", "ano", "oc_numero_pedido", "oc_recebido_m"], ["2"])).toBe(true);
+  });
+
+  it("modoPorPedido é falso: sem nível 2; sem o Nº do pedido; sem Recebido nem A receber", () => {
+    expect(modoPorPedido(["oc_numero_pedido", "oc_recebido_m"], ["1"])).toBe(false);
+    expect(modoPorPedido(["oc_recebido_m", "oc_a_receber_m"], ["2"])).toBe(false);
+    expect(modoPorPedido(["oc_numero_pedido", "est_fisico_m"], ["2"])).toBe(false);
+  });
+});
+
+describe("constantes", () => {
+  it("as colunas que somam são as 9 de metros (nunca rendimento, preço, largura, nº de OCs, datas)", () => {
+    expect([...COLUNAS_SOMAVEIS_TECIDO]).toEqual([
+      "oc_recebido_m", "oc_a_receber_m", "est_fisico_m", "est_previsto_m", "est_reservado_m", "cq_ok_m", "cq_pendente_m", "cq_alerta_m", "oc_cancelado_m",
+    ]);
+    // cada uma existe no catálogo (se uma chave for renomeada lá, o total some em silêncio: este teste pega)
+    const catalogo = new Set(CAMPOS_TECIDO.map((c) => c.key));
+    for (const k of COLUNAS_SOMAVEIS_TECIDO) expect(catalogo.has(k), k).toBe(true);
+  });
+
+  it("os rótulos das linhas de total", () => {
+    expect(ROTULO_TOTAL_GERAL).toBe("Total geral");
+    expect(rotuloSubtotal("Forro")).toBe("Total Forro");
+    expect(rotuloSubtotal("Sem uso nas fichas")).toBe("Total Sem uso nas fichas");
+  });
+});
+
+describe("comTotaisTecido — nível 2 (variante)", () => {
+  const saida = comTotaisTecido(N2, COLUNAS, "2");
+
+  it("2 Tipos: Total Tecido logo depois da última linha do Tecido, Total Forro depois da última do Forro e o Total geral no fim", () => {
+    expect(saida.map((l) => l._linha)).toEqual([
+      "artigo", "variante", "mes", "mes", "variante", "mes", "mes", "mes", "subtotal",
+      "artigo", "variante", "mes", "subtotal", "total",
+    ]);
+    expect(saida).toHaveLength(N2.length + 3);
+    expect(saida[8].nome).toBe("Total Tecido");
+    expect(saida[12].nome).toBe("Total Forro");
+    expect(saida[13].nome).toBe("Total geral");
+    // as linhas originais ficam como estão, na mesma ordem
+    expect(saida.slice(0, 8)).toEqual(N2.slice(0, 8));
+    expect(saida.slice(9, 12)).toEqual(N2.slice(8, 11));
+  });
+
+  it("soma SÓ as linhas de variante: nunca a linha-pai (artigo), nem mês, nem 'Sem data', nem 'Ajuste de rolo'", () => {
+    const [tecido, forro, geral] = [saida[8], saida[12], saida[13]];
+    expect(tecido.oc_recebido_m).toBe(300.1); // 100 + 200.1 (e não 999, 700 nem 500)
+    expect(tecido.oc_a_receber_m).toBe(70.2); // 50 + 20.2
+    expect(tecido.est_fisico_m).toBe(40);
+    expect(tecido.cq_ok_m).toBe(3);
+    expect(forro.oc_recebido_m).toBe(40);
+    expect(forro.oc_a_receber_m).toBe(0); // 0 é valor real, não vazio
+    expect(forro.est_fisico_m).toBe(5);
+    expect(geral.oc_recebido_m).toBe(340.1);
+    expect(geral.oc_a_receber_m).toBe(70.2);
+    expect(geral.est_fisico_m).toBe(45);
+    expect(geral.cq_ok_m).toBe(6);
+  });
+
+  it("a linha de total é só rótulo + somas: nome = rótulo, _linha = subtotal | total, e as colunas que NÃO somam (rendimento, preço, largura, nº de OCs, tipo, mês, ano) ficam null", () => {
+    expect(saida[8]._linha).toBe("subtotal");
+    expect(saida[12]._linha).toBe("subtotal");
+    expect(saida[13]._linha).toBe("total");
+    for (const t of [saida[8], saida[12], saida[13]]) {
+      for (const k of ["rendimento", "preco", "largura", "oc_qtd", "tipo", "mes", "ano"]) expect(t[k], k).toBeNull();
+    }
+  });
+
+  it("só soma as colunas que estão na lista de colunas; as demais somáveis ficam null", () => {
+    const so = comTotaisTecido(N2, ["nome", "oc_recebido_m"], "2");
+    const geral = so[so.length - 1];
+    expect(geral.oc_recebido_m).toBe(340.1);
+    expect(geral.oc_a_receber_m ?? null).toBeNull();
+    expect(geral.est_fisico_m ?? null).toBeNull();
+  });
+
+  it("1 Tipo só: nenhum subtotal, só o Total geral", () => {
+    const soTecido = N2.slice(0, 8);
+    const s = comTotaisTecido(soTecido, COLUNAS, "2");
+    expect(s.map((l) => l._linha)).toEqual(["artigo", "variante", "mes", "mes", "variante", "mes", "mes", "mes", "total"]);
+    expect(s[8].nome).toBe("Total geral");
+    expect(s[8].oc_recebido_m).toBe(300.1);
+  });
+
+  it("3 Tipos (incl. 'Sem uso nas fichas'): um subtotal por Tipo, na ordem em que aparecem, e o Total geral soma os três", () => {
+    const tres = [
+      ...N2,
+      artigo("Tela", "Sem uso nas fichas", { rec: 7, ar: 7 }),
+      variante("Tela", "Sem uso nas fichas", { rec: 5, ar: 2, est: 1, cq: 0 }),
+    ];
+    const s = comTotaisTecido(tres, COLUNAS, "2");
+    expect(s.filter((l) => l._linha === "subtotal").map((l) => l.nome)).toEqual(["Total Tecido", "Total Forro", "Total Sem uso nas fichas"]);
+    expect(s[s.length - 2].oc_recebido_m).toBe(5);
+    expect(s[s.length - 1].nome).toBe("Total geral");
+    expect(s[s.length - 1].oc_recebido_m).toBe(345.1);
+  });
+
+  it("linhas de PEDIDO (modo por pedido) também não somam", () => {
+    const comPedido = [...N2.slice(0, 2), pedido("Tecido", 5000, 5000), ...N2.slice(2, 8)];
+    const s = comTotaisTecido(comPedido, COLUNAS, "2");
+    expect(s[s.length - 1].oc_recebido_m).toBe(300.1);
+  });
+
+  it("soma de decimais não vaza ruído de ponto flutuante (0,1 + 0,2 = 0,3)", () => {
+    const ruido = [
+      artigo("A", "Tecido", { rec: 0.1 }), variante("A", "Tecido", { rec: 0.1, est: -113.09 }),
+      artigo("B", "Tecido", { rec: 0.2 }), variante("B", "Tecido", { rec: 0.2, est: 113.1 }),
+    ];
+    const s = comTotaisTecido(ruido, COLUNAS, "2");
+    expect(s[s.length - 1].oc_recebido_m).toBe(0.3); // 0.1 + 0.2 = 0.30000000000000004 em JS
+    expect(s[s.length - 1].est_fisico_m).toBe(0.01); // o previsto pode ser negativo: soma com sinal
+  });
+
+  it("coluna somável em que NENHUMA linha tem número fica null (não vira 0)", () => {
+    const s = comTotaisTecido([artigo("A", "Tecido", {}), variante("A", "Tecido", { rec: 1 })], COLUNAS, "2");
+    expect(s[s.length - 1].oc_recebido_m).toBe(1);
+    expect(s[s.length - 1].est_fisico_m).toBeNull();
+  });
+
+  it("não muta a entrada e devolve o mesmo conteúdo ao repetir a chamada; lista vazia = lista vazia (sem total de nada)", () => {
+    const antes = copia(N2);
+    const a = comTotaisTecido(N2, COLUNAS, "2");
+    const b = comTotaisTecido(N2, COLUNAS, "2");
+    expect(N2).toEqual(antes);
+    expect(a).toEqual(b);
+    expect(comTotaisTecido([], COLUNAS, "2")).toEqual([]);
+  });
+});
+
+describe("comTotaisTecido — nível 1 (artigo)", () => {
+  const N1: Linha[] = [
+    artigo("Viscose", "Tecido", { rec: 10, ar: 1, est: 3 }),
+    artigo("Linho", "Tecido", { rec: 20, ar: 2, est: 4 }),
+    // uma linha de variante perdida no meio NÃO entra: no nível 1 só vale `artigo`
+    variante("Linho", "Tecido", { rec: 5000, ar: 5000, est: 5000 }),
+    artigo("Forro X", "Forro", { rec: 5, ar: 0, est: 1 }),
+  ];
+
+  it("soma só as linhas de artigo, com subtotal por Tipo e o Total geral", () => {
+    const s = comTotaisTecido(N1, COLUNAS, "1");
+    expect(s.map((l) => l._linha)).toEqual(["artigo", "artigo", "variante", "subtotal", "artigo", "subtotal", "total"]);
+    expect(s[3].nome).toBe("Total Tecido");
+    expect(s[3].oc_recebido_m).toBe(30);
+    expect(s[3].est_fisico_m).toBe(7);
+    expect(s[5].nome).toBe("Total Forro");
+    expect(s[6].nome).toBe("Total geral");
+    expect(s[6].oc_recebido_m).toBe(35);
+    expect(s[6].oc_a_receber_m).toBe(3);
+  });
+});
+
+describe("estilosTecidoPorMes", () => {
+  const e = estilosTecidoPorMes(COLUNAS);
+  const final = e.linhasDaAba!("2", N2);
+  const estilos = e.estilos!("2", final, COLUNAS);
+  const porLinha = (xs: EstiloAplicado[]) => {
+    const m = new Map<number, EstiloAplicado[]>();
+    for (const x of xs) m.set(x.linha, [...(m.get(x.linha) ?? []), x]);
+    return m;
+  };
+
+  it("linhasDaAba = comTotaisTecido (as linhas finais da aba)", () => {
+    expect(final).toEqual(comTotaisTecido(N2, COLUNAS, "2"));
+    expect(final).toHaveLength(N2.length + 3);
+  });
+
+  it("variante com linha de mês logo abaixo é pintada em TODAS as colunas (e só ela: nem mês, nem pai, nem total)", () => {
+    const m = porLinha(estilos);
+    // 1 = Viscose (tem mês logo abaixo), 4 = Viscose 2, 10 = Forro (mês logo abaixo); os totais (8, 12, 13) vêm no outro teste
+    for (const i of [1, 4, 10]) {
+      expect(m.get(i)!.map((x) => x.coluna).sort(), `linha ${i}`).toEqual([...COLUNAS].sort());
+      for (const x of m.get(i)!) expect(x.estilo, `linha ${i} ${x.coluna}`).toEqual({ fill: COR_VARIANTE_COM_MESES });
+    }
+    for (const i of [0, 2, 3, 5, 6, 7, 9, 11]) expect(m.has(i), `linha ${i} (pai/mês) não tem estilo`).toBe(false);
+  });
+
+  it("subtotal e total ficam em negrito em todas as colunas (sem cor)", () => {
+    const m = porLinha(estilos);
+    for (const i of [8, 12, 13]) {
+      expect(m.get(i)!.map((x) => x.coluna).sort(), `linha ${i}`).toEqual([...COLUNAS].sort());
+      for (const x of m.get(i)!) expect(x.estilo, `linha ${i} ${x.coluna}`).toEqual({ bold: true });
+    }
+    expect([...m.keys()].sort((a, b) => a - b)).toEqual([1, 4, 8, 10, 12, 13]);
+  });
+
+  it("variante SEM linha de mês (vem outra variante, o artigo seguinte, o total ou o fim) não é pintada", () => {
+    const sem: Linha[] = [
+      artigo("A", "Tecido", { rec: 1 }), variante("A", "Tecido", { rec: 1 }), variante("A", "Tecido", { rec: 2 }), // 1 e 2: nada de mês depois
+      artigo("B", "Tecido", { rec: 1 }), variante("B", "Tecido", { rec: 3 }),                                      // 4: última linha de dados (depois vem o total)
+    ];
+    const f = e.linhasDaAba!("2", sem);
+    const m = porLinha(e.estilos!("2", f, COLUNAS));
+    expect([...m.keys()]).toEqual([f.length - 1]); // só o Total geral (negrito); nenhuma variante
+    expect(m.get(f.length - 1)!.every((x) => x.estilo.bold === true && x.estilo.fill === undefined)).toBe(true);
+  });
+
+  it("variante cuja única linha abaixo é 'Sem data' ou 'Ajuste de rolo' (são `_linha = 'mes'`) também é pintada; essas linhas nunca recebem estilo", () => {
+    const so: Linha[] = [
+      artigo("A", "Tecido", { rec: 1 }), variante("A", "Tecido", { rec: 1 }), mes("Tecido", "Sem data", "Sem data", 1, 1),
+      variante("A", "Tecido", { rec: 2 }), mes("Tecido", "Ajuste de rolo", "", 2, 0),
+    ];
+    const f = e.linhasDaAba!("2", so);
+    const m = porLinha(e.estilos!("2", f, COLUNAS));
+    expect([...m.keys()].filter((i) => f[i]._linha === "variante").sort((a, b) => a - b)).toEqual([1, 3]);
+    expect(m.has(2)).toBe(false);
+    expect(m.has(4)).toBe(false);
+  });
+
+  it("nível 1: não há variante nem mês, então só os totais (negrito); artigo não é pintado", () => {
+    const n1 = [artigo("A", "Tecido", { rec: 1 }), artigo("B", "Forro", { rec: 2 })];
+    const f = e.linhasDaAba!("1", n1);
+    const m = porLinha(e.estilos!("1", f, COLUNAS));
+    expect(f.map((l) => l._linha)).toEqual(["artigo", "subtotal", "artigo", "subtotal", "total"]);
+    expect([...m.keys()].sort((a, b) => a - b)).toEqual([1, 3, 4]);
+    for (const x of [...m.values()].flat()) expect(x.estilo).toEqual({ bold: true });
+  });
+
+  it("sem a lista de colunas, deduz as somáveis das próprias linhas (o `estilosTecidoPorMes()` do brief, sem argumentos)", () => {
+    const sem = estilosTecidoPorMes();
+    const f = sem.linhasDaAba!("2", N2);
+    expect(f[f.length - 1].nome).toBe("Total geral");
+    expect(f[f.length - 1].oc_recebido_m).toBe(340.1);
+    expect(f[f.length - 1].rendimento ?? null).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pelo `baixarExport` REAL: o workbook que iria para o disco
+// ---------------------------------------------------------------------------------------------------------------------
+describe("no arquivo (baixarExport real)", () => {
+  const COLS = ["nome", "tipo", "mes", "ano", "oc_recebido_m", "oc_a_receber_m", "est_fisico_m"]; // A..G
+  const NOME_ABA = { "1": "Cabeçalho", "2": "Até variante" };
+  const N1: Linha[] = [
+    artigo("Viscose", "Tecido", { rec: 300.1, ar: 70.2, est: 40 }),
+    artigo("Forro X", "Forro", { rec: 40, ar: 0, est: 5 }),
+  ];
+  const opts = (colunas: string[]) => ({
+    rotulos: rotulosDoTipo("tecido"), nomeAba: NOME_ABA, keysValidas: keysValidasDoTipo("tecido"), catalogo: CAMPOS_TECIDO,
+    estilos: estilosTecidoPorMes(colunas), forcarXlsx: false,
+  });
+  type Cel = { v?: unknown; t?: string; s?: { fill?: { patternType?: string; fgColor?: { rgb?: string } }; font?: { bold?: boolean } } };
+  const cel = (wb: XLSX.WorkBook, aba: string, endereco: string) => wb.Sheets[aba][endereco] as Cel | undefined;
+  const fundo = (c: Cel | undefined) => c?.s?.fill?.fgColor?.rgb;
+
+  beforeEach(() => { writeFile.mockReset(); });
+
+  it("2 níveis (.xlsx): cada aba leva as próprias linhas de total; a variante com mês sai azul em todas as colunas; os totais em negrito; mês/pai sem estilo", async () => {
+    await baixarExport({ colunas: COLS, niveis: { "1": N1, "2": N2 } }, ["1", "2"], "export-tecido-todas", opts(COLS));
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    const [wb, nome] = writeFile.mock.calls[0] as [XLSX.WorkBook, string];
+    expect(nome).toBe("export-tecido-todas.xlsx");
+    expect(wb.SheetNames).toEqual(["Cabeçalho", "Até variante"]);
+
+    // aba "Até variante": linha da planilha = índice na lista + 2 (cabeçalho + base 1). 14 linhas finais → 15 na planilha.
+    const aba = XLSX.utils.sheet_to_json(wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
+    expect(aba).toHaveLength(15);
+    expect(aba[9][0]).toBe("Total Tecido");
+    expect(aba[13][0]).toBe("Total Forro");
+    expect(aba[14][0]).toBe("Total geral");
+    expect(cel(wb, "Até variante", "E10")?.v).toBe(300.1); // Recebido (coluna E) do Total Tecido: só as 2 variantes
+    expect(cel(wb, "Até variante", "E10")?.t).toBe("n"); // célula NUMÉRICA (o SOMA do Excel a enxerga)
+    expect(cel(wb, "Até variante", "F15")?.v).toBe(70.2); // A receber do Total geral
+    expect(cel(wb, "Até variante", "G15")?.v).toBe(45); // Estoque físico do Total geral
+
+    // variantes com mês (linhas 1, 4 e 10 da lista → 3, 6 e 12 na planilha): azul em TODAS as colunas A..G
+    for (const linha of [3, 6, 12]) {
+      for (const col of "ABCDEFG") {
+        expect(cel(wb, "Até variante", `${col}${linha}`)?.s?.fill?.patternType, `${col}${linha}`).toBe("solid");
+        expect(fundo(cel(wb, "Até variante", `${col}${linha}`)), `${col}${linha}`).toBe(COR_VARIANTE_COM_MESES);
+        expect(cel(wb, "Até variante", `${col}${linha}`)?.s?.font?.bold, `${col}${linha}`).toBeUndefined();
+      }
+    }
+    // totais (linhas 9, 13 e 14 da lista → 10, 14, 15 na planilha): negrito em todas as colunas, sem cor
+    for (const linha of [10, 14, 15]) {
+      for (const col of "ABCDEFG") {
+        expect(cel(wb, "Até variante", `${col}${linha}`)?.s?.font?.bold, `${col}${linha}`).toBe(true);
+        expect(fundo(cel(wb, "Até variante", `${col}${linha}`)), `${col}${linha}`).toBeUndefined();
+      }
+    }
+    // pai (2, 10) e linhas de mês/Sem data/Ajuste (4, 5, 7, 8, 9, 13 → eram 2, 3, 5, 6, 7, 11 na lista): sem estilo nenhum
+    for (const linha of [2, 4, 5, 7, 8, 9, 11, 13]) {
+      for (const col of "ABCDEFG") expect(cel(wb, "Até variante", `${col}${linha}`)?.s, `${col}${linha}`).toBeUndefined();
+    }
+    // cabeçalho sem estilo
+    for (const col of "ABCDEFG") expect(cel(wb, "Até variante", `${col}1`)?.s).toBeUndefined();
+
+    // aba "Cabeçalho" (nível 1): cada artigo é 1 linha; Total Tecido, Total Forro e Total geral em negrito; nada pintado
+    const cab = XLSX.utils.sheet_to_json(wb.Sheets["Cabeçalho"], { header: 1, raw: true }) as unknown[][];
+    expect(cab.map((r) => r[0])).toEqual(["Nome", "Viscose", "Total Tecido", "Forro X", "Total Forro", "Total geral"]);
+    expect(cel(wb, "Cabeçalho", "E6")?.v).toBe(340.1);
+    for (const linha of [3, 5, 6]) expect(cel(wb, "Cabeçalho", `A${linha}`)?.s?.font?.bold, `A${linha}`).toBe(true);
+    for (const linha of [2, 4]) expect(cel(wb, "Cabeçalho", `A${linha}`)?.s, `A${linha}`).toBeUndefined();
+  });
+
+  it("a cor chega ao ARQUIVO: gravado pelo fork e lido de volta com cellStyles (o negrito não volta na leitura; ele é provado no objeto acima)", async () => {
+    await baixarExport({ colunas: COLS, niveis: { "2": N2 } }, ["2"], "export-tecido-todas", { ...opts(COLS), forcarXlsx: true });
+    const [wb] = writeFile.mock.calls[0] as [XLSX.WorkBook];
+    const atual = await vi.importActual<{ default?: typeof XLSX }>("xlsx-js-style");
+    const buf = (atual.default ?? (atual as unknown as typeof XLSX)).write(wb, { type: "buffer", bookType: "xlsx" });
+    const lido = XLSX.read(buf, { type: "buffer", cellStyles: true });
+    const ws = lido.Sheets["Até variante"] as Record<string, { s?: { fgColor?: { rgb?: string } } }>;
+    expect(ws["A3"].s?.fgColor?.rgb).toMatch(/^(FF)?DDEBF7$/i); // variante com mês
+    expect(ws["G3"].s?.fgColor?.rgb).toMatch(/^(FF)?DDEBF7$/i);
+    expect(ws["A4"].s?.fgColor).toBeUndefined(); // linha de mês
+    expect(ws["A2"].s?.fgColor).toBeUndefined(); // pai
+  });
+
+  it("1 nível só (CSV): sai .csv — sem cor, mas COM as mesmas linhas de mês e de total", async () => {
+    await baixarExport({ colunas: COLS, niveis: { "2": N2 } }, ["2"], "export-tecido-todas", opts(COLS));
+    const [wb, nome] = writeFile.mock.calls[0] as [XLSX.WorkBook, string];
+    expect(nome).toBe("export-tecido-todas.csv"); // forcarXlsx: false → o CSV de 1 aba continua CSV
+    expect(wb.SheetNames).toEqual(["Até variante"]);
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
+    expect(linhas).toHaveLength(15);
+    expect(linhas.filter((r) => String(r[2]) === "Janeiro" || String(r[2]) === "Sem data" || String(r[2]) === "Ajuste de rolo")).toHaveLength(3);
+    expect(linhas.map((r) => r[0]).filter((x) => typeof x === "string" && x.startsWith("Total"))).toEqual(["Total Tecido", "Total Forro", "Total geral"]);
+  });
+
+  it("sem `estilos` o arquivo sai como sempre: as mesmas linhas, nenhum total e nenhuma célula estilizada", async () => {
+    await baixarExport({ colunas: COLS, niveis: { "1": N1, "2": N2 } }, ["1", "2"], "export-tecido-todas", {
+      rotulos: rotulosDoTipo("tecido"), nomeAba: NOME_ABA, keysValidas: keysValidasDoTipo("tecido"), catalogo: CAMPOS_TECIDO,
+    });
+    const [wb] = writeFile.mock.calls[0] as [XLSX.WorkBook];
+    const aba = XLSX.utils.sheet_to_json(wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
+    expect(aba).toHaveLength(N2.length + 1);
+    expect(Object.entries(wb.Sheets["Até variante"]).some(([k, v]) => !k.startsWith("!") && (v as Cel).s !== undefined)).toBe(false);
+  });
+});
