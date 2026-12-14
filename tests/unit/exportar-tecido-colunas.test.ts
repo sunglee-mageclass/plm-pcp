@@ -32,9 +32,12 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 
 // `XLSX.writeFile` dispararia o download no navegador: captura (workbook, nome) e deixa o resto do xlsx real (o arquivo é lido de volta aqui).
 const writeFile = vi.hoisted(() => vi.fn());
-vi.mock("xlsx", async (orig) => {
-  const real = await orig<typeof import("xlsx")>();
-  return { ...real, writeFile, default: { ...real, writeFile } };
+// `baixarExport` grava com o fork `xlsx-js-style` (CJS: o namespace só tem `default` = module.exports, então o mock lê `.default`); o `xlsx` oficial
+// fica real (é ele que LÊ o arquivo de volta nos testes).
+vi.mock("xlsx-js-style", async (orig) => {
+  const m = (await orig()) as { default?: Record<string, unknown> };
+  const real = m.default ?? (m as Record<string, unknown>);
+  return { default: { ...real, writeFile } };
 });
 
 import { ExportarDados } from "@/components/exportar/ExportarDados";
@@ -339,14 +342,14 @@ describe("valores no ARQUIVO (montarMatriz / baixarExport)", () => {
     expect(m[1]).toEqual(["'-2", -2]); // texto "-2" escapado (fórmula em potencial); número -2 não (e vai como número)
   });
 
-  it("baixarExport (tecido, 2 níveis): aba por nível com os valores acima; as 12 passam pelo filtro de chaves do catálogo", () => {
+  it("baixarExport (tecido, 2 níveis): aba por nível com os valores acima; as 12 passam pelo filtro de chaves do catálogo", async () => {
     let escrito: { wb: XLSX.WorkBook; nome: string } | null = null;
     writeFile.mockImplementation((wb: XLSX.WorkBook, nome: string) => { escrito = { wb, nome }; });
     const dados = {
       colunas: COLUNAS,
       niveis: { "1": [LINHA_COM_DADOS], "2": [LINHA_COM_DADOS, LINHA_SEM_NADA] },
     };
-    baixarExport(dados, ["1", "2"], "export-tecido-todas", {
+    await baixarExport(dados, ["1", "2"], "export-tecido-todas", {
       rotulos: ROT, nomeAba: NOME_ABA_TECIDO, keysValidas: keysValidasDoTipo("tecido"),
     });
     expect(escrito!.nome).toBe("export-tecido-todas.xlsx");
@@ -368,10 +371,10 @@ describe("valores no ARQUIVO (montarMatriz / baixarExport)", () => {
     expect(sem[13] ?? "").toBe("");
   });
 
-  it("baixarExport (tecido, 1 nível = CSV) leva as 12 colunas; os níveis do driver são 1 e 2", () => {
+  it("baixarExport (tecido, 1 nível = CSV) leva as 12 colunas; os níveis do driver são 1 e 2", async () => {
     let escrito: { nome: string } | null = null;
     writeFile.mockImplementation((_wb: XLSX.WorkBook, nome: string) => { escrito = { nome }; });
-    baixarExport({ colunas: COLUNAS, niveis: { "1": [LINHA_COM_DADOS] } }, ["1"], "export-tecido-malha", {
+    await baixarExport({ colunas: COLUNAS, niveis: { "1": [LINHA_COM_DADOS] } }, ["1"], "export-tecido-malha", {
       rotulos: ROT, nomeAba: NOME_ABA_TECIDO, keysValidas: keysValidasDoTipo("tecido"),
     });
     expect(escrito!.nome).toBe("export-tecido-malha.csv");

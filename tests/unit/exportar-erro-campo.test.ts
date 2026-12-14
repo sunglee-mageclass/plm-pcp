@@ -3,7 +3,7 @@
 // "Desmarcar essa coluna" na prévia) e o ARQUIVO BAIXADO na tela (toast só com arquivo gerado, prévia = colunas do menor nível).
 // O `baixarExport` aqui é o REAL (só o `XLSX.writeFile` é capturado): o toast depende do boolean de verdade. O conteúdo do arquivo (colunas por
 // aba, grade, Lançamento) é de tests/unit/export-arquivo.test.ts. Sem JSX (arquivo .ts: o vitest só coleta `tests/**/*.test.ts`).
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -29,14 +29,21 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: null, loading: false, canView: () => true, canEdit: () => true }) }));
 vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "t1" }));
 vi.mock("sonner", () => ({ toast }));
-vi.mock("xlsx", async (orig) => {
-  const real = await orig<typeof import("xlsx")>();
-  return { ...real, writeFile, default: { ...real, writeFile } };
+// `baixarExport` grava com o fork `xlsx-js-style` (CJS: o namespace só tem `default` = module.exports, então o mock lê `.default`); o `xlsx` oficial
+// fica real (é ele que LÊ o arquivo de volta nos testes).
+vi.mock("xlsx-js-style", async (orig) => {
+  const m = (await orig()) as { default?: Record<string, unknown> };
+  const real = m.default ?? (m as Record<string, unknown>);
+  return { default: { ...real, writeFile } };
 });
 
 import { ExportarDados } from "@/components/exportar/ExportarDados";
 import { chaveExportarCampoInvalido, ehExportarCampoInvalido, mensagemErro } from "@/lib/erro-mensagem";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
+
+// `baixarExport` carrega o fork de planilha com `import()` no clique de Baixar: na 1ª vez isso é trabalho de verdade (a lib minificada), mais longo do que as
+// poucas voltas do `folgar` depois do clique. Aquece o módulo (mockado) antes dos testes para o clique resolver em microtarefas, como o resto da tela.
+beforeAll(async () => { await import("xlsx-js-style"); }, 30_000);
 
 const montados: { unmount: () => void; el: HTMLElement }[] = [];
 async function folgar(n = 4) {

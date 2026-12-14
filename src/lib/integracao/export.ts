@@ -1,4 +1,4 @@
-// Geração do arquivo da tela "Exportar dados": CSV (1 nível) ou Excel (2-3 níveis, 1 aba por nível).
+// Geração do arquivo da tela "Exportar dados": CSV (1 nível) ou Excel (2-3 níveis, 1 aba por nível; ou 1 aba quando o recurso força o Excel).
 // `montarMatriz` é PURA (testada). `baixarExport` dispara o download no navegador (testada com o `XLSX.writeFile` capturado).
 // Rótulos, nomes de aba e chaves válidas vêm POR PARÂMETRO (cada TIPO de export tem os seus) — nada fixo do produto.
 //
@@ -11,11 +11,18 @@
 // - Cada aba/nível leva SÓ as colunas que valem para ELE (`colunasDoNivel` + `opts.catalogo`): a aba SKU sem Cor base/Shooting, a aba Até cor sem as
 //   4 de Serviço por linha — nada de coluna toda vazia numa aba. Aba que ficaria sem NENHUMA coluna é pulada. Sem `catalogo` (ex. Armário) as colunas
 //   são as mesmas em todas as abas, como sempre foi.
+//
+// ESTILO DE CÉLULA (T5 do lote Exportar): este é o ÚNICO arquivo (com `export-estilo.ts`, que só recebe a planilha pronta) que importa `xlsx-js-style` — o fork
+// do SheetJS 0.18.5 que sabe gravar cor/negrito. Ele é vulnerável na LEITURA (CVE-2023-30533, CVE-2024-22363), por isso só serve para ESCREVER o que nós
+// montamos e nunca lê arquivo do usuário; toda leitura (Importar) e as demais escritas usam o `xlsx` oficial 0.20.3 (anti-drift:
+// tests/unit/xlsx-js-style-so-no-export.test.ts). O fork é carregado SOB DEMANDA (`import()` no clique de Baixar): ~+334 KiB gzip que não entram no pacote da
+// tela. Cada recurso decide os estilos por funções puras (`opts.estilos`); nenhum estilo é decidido aqui por tipo de recurso.
 
-import * as XLSX from "xlsx";
+import type * as XLSXTipos from "xlsx-js-style";
 import { ehColunaGradeDinamica, rotuloDaColunaExport } from "@/lib/exportar/grade-nivel";
 import { colunasDoNivel } from "@/lib/exportar/visibilidade";
 import type { CampoExport } from "@/lib/integracao/campos-export";
+import { aplicarEstilos, type EstilosExport } from "@/lib/integracao/export-estilo";
 
 export type DadosExport = {
   colunas: string[];
@@ -63,18 +70,29 @@ export function montarMatriz(
   return [cabecalho, ...corpo];
 }
 
+/** O fork é CJS: o `import()` entrega o `module.exports` em `default` (e o namespace, conforme o empacotador). */
+async function carregarXlsxComEstilo(): Promise<typeof XLSXTipos> {
+  const m = (await import("xlsx-js-style")) as typeof XLSXTipos & { default?: typeof XLSXTipos };
+  return m.default ?? m;
+}
+
 /**
- * Baixa o arquivo. 1 aba escrita = `<nomeBase>.csv`; 2-3 abas = `<nomeBase>.xlsx` (1 aba por nível).
- * Usa só os níveis de `niveisSel` que existem em `dados.niveis`, na ordem de `opts.nomeAba` (1→2→3).
+ * Baixa o arquivo. 1 aba escrita = `<nomeBase>.csv`; 2-3 abas = `<nomeBase>.xlsx` (1 aba por nível); `opts.forcarXlsx` sai `.xlsx` mesmo com 1 aba
+ * (CSV não tem cor). Usa só os níveis de `niveisSel` que existem em `dados.niveis`, na ordem de `opts.nomeAba` (1→2→3).
  * `opts` traz, do TIPO ativo: o mapa de rótulos, o nome da aba por nível, as chaves válidas do catálogo e (opcional) o catálogo, que liga o filtro
- * de colunas por nível.
- * Devolve `true` se gerou arquivo e `false` se NÃO havia o que escrever (nenhum nível pedido veio na resposta, ou nenhuma coluna vale para eles) —
- * a tela só diz "Arquivo gerado" no primeiro caso.
+ * de colunas por nível; e, do RECURSO, as duas portas de `estilos` (`linhasDaAba` troca as linhas da aba antes de montar; `estilos` devolve as células a
+ * pintar/negritar depois) — sem `estilos` o arquivo sai como sempre (sem estilo algum).
+ * É ASSÍNCRONA porque carrega o fork de estilo só na hora de gerar o arquivo. Devolve `true` se gerou arquivo e `false` se NÃO havia o que escrever
+ * (nenhum nível pedido veio na resposta, ou nenhuma coluna vale para eles; nesse caso a biblioteca nem é carregada) — a tela só diz "Arquivo gerado"
+ * no primeiro caso.
  */
-export function baixarExport(
+export async function baixarExport(
   dados: DadosExport, niveisSel: string[], nomeBase: string,
-  opts: { rotulos: Map<string, string>; nomeAba: Record<string, string>; keysValidas: Set<string>; catalogo?: readonly CampoExport[] },
-): boolean {
+  opts: {
+    rotulos: Map<string, string>; nomeAba: Record<string, string>; keysValidas: Set<string>; catalogo?: readonly CampoExport[];
+    estilos?: EstilosExport; forcarXlsx?: boolean;
+  },
+): Promise<boolean> {
   // Segurança: só colunas do catálogo (a RPC já valida; aqui é cinto-e-suspensório) + as dinâmicas de grade (o servidor as devolve no lugar dos mestres).
   const colunas = dados.colunas.filter((k) => opts.keysValidas.has(k) || ehColunaGradeDinamica(k));
   const abas = Object.keys(opts.nomeAba)
@@ -83,14 +101,18 @@ export function baixarExport(
     .filter((a) => a.colunas.length > 0);
   if (abas.length === 0) return false;
 
+  const XLSX = await carregarXlsxComEstilo();
   const wb = XLSX.utils.book_new();
   for (const a of abas) {
-    const ws = XLSX.utils.aoa_to_sheet(montarMatriz(dados.niveis[a.nivel], a.colunas, opts.rotulos));
+    // Porta 1: o recurso pode trocar as linhas da aba (ex.: acrescentar totais). Porta 2: estilos sobre ESSAS linhas finais e as colunas da aba.
+    const linhas = opts.estilos?.linhasDaAba?.(a.nivel, dados.niveis[a.nivel]) ?? dados.niveis[a.nivel];
+    const ws = XLSX.utils.aoa_to_sheet(montarMatriz(linhas, a.colunas, opts.rotulos));
+    aplicarEstilos(ws, opts.estilos?.estilos?.(a.nivel, linhas, a.colunas) ?? [], a.colunas, XLSX.utils);
     XLSX.utils.book_append_sheet(wb, ws, opts.nomeAba[a.nivel]);
   }
   // `rawNumbers` (só vale para CSV; o .xlsx sai byte a byte igual): sem ele o formato General do SheetJS trunca número longo no CSV
   // (123456789.12 → 123456789.1; 9999999999.99 → 1E+10). Com ele o número sai exato, como o `String(v)` de antes.
-  const opcoes: XLSX.WritingOptions & XLSX.Sheet2CSVOpts = { rawNumbers: true };
-  XLSX.writeFile(wb, abas.length === 1 ? `${nomeBase}.csv` : `${nomeBase}.xlsx`, opcoes);
+  const opcoes: XLSXTipos.WritingOptions & XLSXTipos.Sheet2CSVOpts = { rawNumbers: true };
+  XLSX.writeFile(wb, abas.length > 1 || opts.forcarXlsx ? `${nomeBase}.xlsx` : `${nomeBase}.csv`, opcoes);
   return true;
 }

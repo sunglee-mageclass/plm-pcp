@@ -94,11 +94,12 @@ export function nomeArquivoArmario(nome: string | null | undefined): string {
   return slug ? `armario-${slug}` : "armario";
 }
 
-/** Gera e baixa o CSV (1 nível). Não baixa com 0 colunas válidas. Devolve quantas linhas foram para o arquivo (0 = nada baixado). */
-export function baixarCsvArmario(ret: RetornoExportarArmario, colunas: readonly string[]): number {
+/** Gera e baixa o CSV (1 nível). Não baixa com 0 colunas válidas. Devolve quantas linhas foram para o arquivo (0 = nada baixado). Assíncrona porque o
+ *  `baixarExport` carrega a biblioteca de planilha só na hora de gerar o arquivo. */
+export async function baixarCsvArmario(ret: RetornoExportarArmario, colunas: readonly string[]): Promise<number> {
   const dados = montarDadosArmario(ret, colunas);
   if (dados.colunas.length === 0) return 0;
-  baixarExport(dados, ["1"], nomeArquivoArmario(ret.nome_armario), {
+  await baixarExport(dados, ["1"], nomeArquivoArmario(ret.nome_armario), {
     rotulos: rotulosArmario(),
     nomeAba: NOME_ABA_ARMARIO,
     keysValidas: keysValidasArmario(),

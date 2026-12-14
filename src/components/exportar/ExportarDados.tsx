@@ -266,7 +266,7 @@ function ExportarCorpo({
   const baixar = useMutation({
     mutationFn: async () => {
       const dados = await recorte.chamarRpc(colunasSel, niveisSel, null, 0, agrupar);
-      const gerou = baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
+      const gerou = await baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
         rotulos,
         nomeAba: driver.nomeAba,
         keysValidas: keysValidasDoTipo(tipo),

@@ -27,7 +27,7 @@ export function ExportarArmarioDialog({
       const { data, error } = await (supabase.rpc as any)("exportar_armario", { _armario_id: armarioId });
       if (error) throw error;
       const ret = lerRetornoExportarArmario(data);
-      return { n: baixarCsvArmario(ret, colunasSel), vazio: ret.linhas.length === 0 };
+      return { n: await baixarCsvArmario(ret, colunasSel), vazio: ret.linhas.length === 0 };
     },
     onSuccess: ({ n, vazio }) => {
       if (vazio) { toast.info("Este armário não tem variantes — nada para exportar."); return; }

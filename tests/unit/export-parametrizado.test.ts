@@ -5,9 +5,12 @@ import { rotulosDoTipo, keysValidasDoTipo } from "@/lib/exportar/campos-por-tipo
 
 // writeFile dispararia download no navegador: captura (wb, nome) e deixa o resto do xlsx real.
 const writeFile = vi.hoisted(() => vi.fn());
-vi.mock("xlsx", async (orig) => {
-  const real = await orig<typeof import("xlsx")>();
-  return { ...real, writeFile, default: { ...real, writeFile } };
+// `baixarExport` grava com o fork `xlsx-js-style` (CJS: o namespace só tem `default` = module.exports, então o mock lê `.default`); o `xlsx` oficial
+// fica real (é ele que LÊ o arquivo de volta nos testes).
+vi.mock("xlsx-js-style", async (orig) => {
+  const m = (await orig()) as { default?: Record<string, unknown> };
+  const real = m.default ?? (m as Record<string, unknown>);
+  return { default: { ...real, writeFile } };
 });
 
 describe("export.ts parametrizado por rotulos", () => {
@@ -47,27 +50,27 @@ describe("baixarExport parametrizado (produto: mesmas abas/arquivo de antes)", (
     writeFile.mockImplementation((wb: XLSX.WorkBook, nome: string) => { escrito = { wb, nome }; });
   });
 
-  it("1 nivel = .csv com 1 aba; descarta coluna fora do catalogo do tipo", () => {
-    baixarExport(dados, ["1"], "exp", OPTS);
+  it("1 nivel = .csv com 1 aba; descarta coluna fora do catalogo do tipo", async () => {
+    await baixarExport(dados, ["1"], "exp", OPTS);
     expect(escrito?.nome).toBe("exp.csv");
     expect(escrito?.wb.SheetNames).toEqual(["SKU"]);
     const aoa = XLSX.utils.sheet_to_json(escrito!.wb.Sheets["SKU"], { header: 1 });
     expect(aoa[0]).toEqual(["Nome", "REF / SKU"]);
   });
 
-  it("2 niveis = .xlsx com 1 aba por nivel, na ordem 1->2, com os nomes recebidos", () => {
-    baixarExport(dados, ["2", "1"], "exp", OPTS);
+  it("2 niveis = .xlsx com 1 aba por nivel, na ordem 1->2, com os nomes recebidos", async () => {
+    await baixarExport(dados, ["2", "1"], "exp", OPTS);
     expect(escrito?.nome).toBe("exp.xlsx");
     expect(escrito?.wb.SheetNames).toEqual(["SKU", "Até cor"]);
   });
 
-  it("usa o nomeAba do tipo recebido (nao o do produto)", () => {
-    baixarExport(dados, ["1", "2"], "tec", { ...OPTS, nomeAba: { "1": "Tecido", "2": "Variante" } });
+  it("usa o nomeAba do tipo recebido (nao o do produto)", async () => {
+    await baixarExport(dados, ["1", "2"], "tec", { ...OPTS, nomeAba: { "1": "Tecido", "2": "Variante" } });
     expect(escrito?.wb.SheetNames).toEqual(["Tecido", "Variante"]);
   });
 
-  it("nenhum nivel selecionado/existente = nao escreve nada", () => {
-    baixarExport(dados, ["3"], "exp", OPTS);
+  it("nenhum nivel selecionado/existente = nao escreve nada", async () => {
+    await baixarExport(dados, ["3"], "exp", OPTS);
     expect(escrito).toBeNull();
   });
 });
