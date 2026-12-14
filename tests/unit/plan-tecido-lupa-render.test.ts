@@ -397,6 +397,20 @@ describe("PlanTecidoSheet — deep-link ?focoModelo= (dialog da OC) usa o MESMO 
     expect(F.toast.warning).toHaveBeenCalledTimes(2);
   });
 
+  it("M2 — trocar ?colecao= com o Sheet aberto: a árvore da coleção ANTERIOR não gera aviso falso; o foco vale na árvore da coleção nova (a guarda `arvore.colecao_id`)", async () => {
+    F.toast.warning.mockClear();
+    const t = await montar({ colecaoId: "c1", subInicial: "s2", modoInicial: "plano" });
+    await esperar(planoVisivel);
+    expect(F.plano.props.arvore.colecao_id).toBe("c1"); // a árvore carrega o id da coleção (é o que a guarda compara)
+    // a coleção nova tem um modelo (m9, na Sub B) que a anterior NÃO tinha; o Sheet não remonta
+    F.modelos = [...MODELOS(), modelo("m9", "Colete Novo", "CN0009", "Sub B", MALHA)];
+    await t.rerender({ colecaoId: "c2", subInicial: "s2", modoInicial: "plano", focoModelo: "m9" });
+    await esperar(() => ultimo()?.foco === "m9");
+    expect(F.toast.warning).not.toHaveBeenCalled();   // sem a guarda, a árvore velha (sem m9) avisava "não está mais nesta coleção" e consumia o foco
+    expect(ultimo().foco).toBe("m9");
+    expect(cardsNoPlano()).toContain("m9");
+  });
+
   it("M2 — modelo que ESTÁ na árvore não avisa nada (o caminho de sempre segue calado de aviso)", async () => {
     F.toast.warning.mockClear();
     await montar({ subInicial: "s2", focoModelo: "m3" });
