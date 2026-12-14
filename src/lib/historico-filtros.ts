@@ -65,15 +65,25 @@ export function camposVisiveis(e: EventoHistorico): [string, { de: unknown; para
 }
 
 /**
- * "Recálculo automático": evento de auditoria em que SÓ mudaram colunas `custo_*` (custo previsto da peça, totais de tecido/forro/entretela/
- * aviamento, mão de obra aprovada/prevista) — o sistema recalcula sozinho e atribui a quem salvou. Conta só os campos VISÍVEIS (o ruído
- * `rev`/`updated_at` não desqualifica) e exige pelo menos 1. `custo_*` + qualquer outro campo = o dono mexeu em algo = NÃO é recálculo.
- * O padrão é `custo_` COM o sublinhado: `custos_adicionais` (digitado pelo dono) não casa.
+ * As colunas `custo_*` de `modelos` que o SISTEMA deriva — a pessoa nunca as digita (as 5 primeiras o gatilho `trg_modelo_custo_derivado` reverte se o
+ * cliente tentar gravar; `custo_terceirizados_aprovado` é re-derivado pelo rollup da M.O.; `custo_terceirizados_previsto` é legado inerte). LISTA FIXA e não
+ * o prefixo `custo_`: `custo_simulado` (a estimativa da Tabela de Preço do Sheet) começa igual mas é DIGITADA, e um `custo_*` novo/desconhecido não pode
+ * sumir do histórico só por causa do nome. Campo derivado novo = entra aqui (o anti-drift `historico-filtros.test.ts` confere contra o gatilho).
+ */
+export const CAMPOS_CUSTO_DERIVADOS: ReadonlySet<string> = new Set([
+  "custo_peca_previsto", "custo_tecido_total", "custo_forro_total", "custo_entretela_total", "custo_aviamento_total",
+  "custo_terceirizados_aprovado", "custo_terceirizados_previsto",
+]);
+
+/**
+ * "Recálculo automático": evento de auditoria em que SÓ mudaram colunas derivadas de custo (`CAMPOS_CUSTO_DERIVADOS`) — o sistema recalcula sozinho e
+ * atribui a quem salvou. Conta só os campos VISÍVEIS (o ruído `rev`/`updated_at` não desqualifica) e exige pelo menos 1. Derivado + qualquer outro campo
+ * visível (inclusive `custo_simulado`, `custos_adicionais`) = a pessoa mexeu em algo = NÃO é recálculo.
  */
 export function ehRecalculoAutomatico(e: EventoHistorico): boolean {
   if (e.tipo !== "audit") return false;
   const campos = camposVisiveis(e);
-  return campos.length > 0 && campos.every(([k]) => /^custo_/.test(k));
+  return campos.length > 0 && campos.every(([k]) => CAMPOS_CUSTO_DERIVADOS.has(k));
 }
 
 const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;

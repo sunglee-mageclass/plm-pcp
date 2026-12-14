@@ -1,8 +1,11 @@
 // Unit PURO — filtros do Histórico do produto (T12 do lote 61): `src/lib/historico-filtros.ts`.
 // Sem React, sem Supabase: só a lista de eventos que a RPC `historico_modelo` devolve + o estado local dos filtros do Sheet.
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { CAMPO_LABEL } from "@/lib/audit-legivel";
 import {
-  FILTROS_HISTORICO_VAZIOS, camposVisiveis, ehRecalculoAutomatico, filtrarHistorico, pessoaDoEvento, pessoasDe, quemDoEvento, secoesDe,
+  CAMPOS_CUSTO_DERIVADOS, FILTROS_HISTORICO_VAZIOS, camposVisiveis, ehRecalculoAutomatico, filtrarHistorico, pessoaDoEvento, pessoasDe, quemDoEvento, secoesDe,
   type FiltrosHistorico,
 } from "@/lib/historico-filtros";
 import type { EventoHistorico } from "@/hooks/useHistoricoModelo";
@@ -87,9 +90,38 @@ describe("ehRecalculoAutomatico", () => {
     expect(ehRecalculoAutomatico(audit({ campos: ["custo_peca_previsto", "nome"] }))).toBe(false);
     expect(ehRecalculoAutomatico(audit({ campos: ["nome"] }))).toBe(false);
   });
-  it("'custos_adicionais' (campo digitado pelo dono) NÃO é recálculo: o padrão é `custo_` com o sublinhado", () => {
+  it("LISTA FIXA dos derivados pelo sistema (não prefixo): `custo_simulado` (a Tabela de Preço, DIGITADA pela pessoa) NÃO é recálculo; `custo_tecido_total` é", () => {
+    expect(ehRecalculoAutomatico(audit({ campos: ["custo_simulado"] }))).toBe(false);
+    expect(ehRecalculoAutomatico(audit({ campos: ["custo_tecido_total"] }))).toBe(true);
+    // custo_simulado + um derivado = a pessoa mexeu em algo → fica
+    expect(ehRecalculoAutomatico(audit({ campos: ["custo_peca_previsto", "custo_simulado"] }))).toBe(false);
+    // um `custo_*` que não está na lista (campo novo, digitado ou desconhecido) NÃO some sem o dono pedir
+    expect(ehRecalculoAutomatico(audit({ campos: ["custo_inventado"] }))).toBe(false);
+    expect(ehRecalculoAutomatico(audit({ campos: ["custo_peca_previsto", "custo_inventado"] }))).toBe(false);
+  });
+  it("cada um dos 7 derivados, sozinho, é recálculo", () => {
+    expect([...CAMPOS_CUSTO_DERIVADOS].sort()).toEqual([
+      "custo_aviamento_total", "custo_entretela_total", "custo_forro_total", "custo_peca_previsto", "custo_tecido_total",
+      "custo_terceirizados_aprovado", "custo_terceirizados_previsto",
+    ]);
+    for (const k of CAMPOS_CUSTO_DERIVADOS) expect(ehRecalculoAutomatico(audit({ campos: [k] })), k).toBe(true);
+  });
+  it("'custos_adicionais' (campo digitado pelo dono) NÃO é recálculo", () => {
     expect(ehRecalculoAutomatico(audit({ campos: ["custos_adicionais"] }))).toBe(false);
     expect(ehRecalculoAutomatico(audit({ campos: ["custo_peca_previsto", "custos_adicionais"] }))).toBe(false);
+  });
+  describe("anti-drift da lista de derivados", () => {
+    it("todo derivado tem rótulo PT (aparece no histórico) e `custo_simulado` (digitado) fica FORA da lista", () => {
+      for (const k of CAMPOS_CUSTO_DERIVADOS) expect(CAMPO_LABEL[k], k).toBeTruthy();
+      expect(CAMPOS_CUSTO_DERIVADOS.has("custo_simulado")).toBe(false);
+    });
+    it("os 5 totais que o gatilho `trg_modelo_custo_derivado` PROTEGE no banco (a pessoa não consegue gravá-los) estão na lista", () => {
+      const sql = readFileSync(resolve(__dirname, "../../supabase/migrations/20261019300000_custo_previsto_servidor.sql"), "utf8");
+      const quando = sql.match(/CREATE TRIGGER trg_modelo_custo_derivado[^']*?WHEN \((.*?)\) EXECUTE FUNCTION/s)?.[1] ?? "";
+      const colunas = [...quando.matchAll(/old\.(custo_[a-z_]+)/g)].map((m) => m[1]);
+      expect(colunas.length, "colunas do WHEN do gatilho").toBe(5);
+      for (const c of colunas) expect(CAMPOS_CUSTO_DERIVADOS.has(c), c).toBe(true);
+    });
   });
   it("sem NENHUM campo visível (só ruído, dados vazios ou nulos) → false (precisa de ≥ 1)", () => {
     expect(ehRecalculoAutomatico(audit({ campos: ["rev", "updated_at"] }))).toBe(false);
