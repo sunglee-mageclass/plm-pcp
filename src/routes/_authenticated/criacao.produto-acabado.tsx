@@ -11,17 +11,20 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { ArrowDownAZ, ArrowDownZA } from "lucide-react";
 import { useSort } from "@/components/shared/sort";
 import { SearchToggle } from "@/components/shared/filters";
+import { ProdutosEncontradosPaPi } from "@/components/shared/ProdutosEncontradosPaPi";
 import { useBuscaColecaoSub } from "@/hooks/useBuscaColecaoSub";
 import { ProdutoAcabadoSheet } from "@/components/produto-acabado/ProdutoAcabadoSheet";
 
 // Coleção e subcoleção ABERTAS vivem na URL (?colecao=&sub=) — mesmo padrão do Plan.
 // Tecido (F5/Voltar preservam onde o usuário estava; tela endereçável).
-type ProdutoAcabadoSearch = { colecao?: string; sub?: string };
+type ProdutoAcabadoSearch = { colecao?: string; sub?: string; focoProduto?: string };
 
 export const Route = createFileRoute("/_authenticated/criacao/produto-acabado")({
   validateSearch: (s: Record<string, unknown>): ProdutoAcabadoSearch => ({
     colecao: typeof s.colecao === "string" && s.colecao ? s.colecao : undefined,
     sub: typeof s.sub === "string" && s.sub ? s.sub : undefined,
+    // Lupa de produto da lista: abre a coleção já focando este produto (o Sheet resolve a sub pelo nome dele e destaca o card).
+    focoProduto: typeof s.focoProduto === "string" && s.focoProduto ? s.focoProduto : undefined,
   }),
   // O gate de módulo (PageDef.gate = produto_acabado) é aplicado pelo `RequirePermission` (rota guardada, com `pronto`),
   // pela sidebar/hub e pelas RPCs (tenant_module_enabled) — [modularidade F1] a corrida da URL direta acabou.
@@ -54,7 +57,7 @@ const TIPO_LABEL: Record<string, string> = { orcamento: "Orçamento", poder_vend
 function ProdutoAcabadoListPage() {
   const { isModuleEnabled, isLoading } = useTenantModules();
   const navigate = useNavigate({ from: Route.fullPath });
-  const { colecao: openColecaoId, sub: subAberta } = Route.useSearch();
+  const { colecao: openColecaoId, sub: subAberta, focoProduto } = Route.useSearch();
 
   const { data: colecoes = [] } = useQuery({
     queryKey: ["produto-acabado-colecoes"],
@@ -160,10 +163,19 @@ function ProdutoAcabadoListPage() {
         )}
       </div>
 
+      {/* Lupa de produto (D10): com 2+ caracteres no campo de busca, os produtos da loja que casam (até em OUTRA coleção). */}
+      <ProdutosEncontradosPaPi
+        tela="produto-acabado"
+        termo={search}
+        colecoes={colecoes}
+        onAbrir={(destino) => navigate({ search: destino, resetScroll: false })}
+      />
+
       {openColecaoId && (
         <ProdutoAcabadoSheet
           colecaoId={openColecaoId}
           subInicial={subAberta ?? null}
+          focoProduto={focoProduto ?? null}
           onSubChange={(subId) => navigate({ search: { colecao: openColecaoId, sub: subId ?? undefined }, replace: true, resetScroll: false })}
           onClose={() => navigate({ search: {}, resetScroll: false })}
         />

@@ -8,6 +8,10 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { AgrupamentoButton, FilterButton } from "@/components/shared/filters";
+import { LupaProduto } from "@/components/shared/LupaProduto";
+import {
+  CLASSE_ANEL_FOCO, DURACAO_FOCO_MS, filtrosQueEscondemProduto, itensLupaDosDrafts, reprovadosCardDosDrafts, resolverSubDoProduto, rolarAteCard, textoFiltroSolto,
+} from "@/lib/produto-foco";
 import { produtoPassaFiltroStatus } from "@/lib/kanban-card-selo";
 import { RecolherMenu } from "@/components/plan-tecido/RecolherMenu";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
@@ -285,9 +289,11 @@ const ROTULO_CAMPO_PI: Record<string, string> = {
  * `excluir_produto_importado`. Ainda sem colab/DnD/multi-seleção/OC (Fase 2/3 — Produto
  * Importado não tem OC na Fase 1; rodapé só tem Subcoleções + Salvar).
  */
-export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChange, onClose }: {
+export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProduto = null, onSubChange, onClose }: {
   colecaoId: string;
   subInicial?: string | null;
+  /** `?focoProduto=<id>` da URL (lupa da lista de coleções): depois que os produtos carregam, abre a sub dele e destaca o card (1× por id). */
+  focoProduto?: string | null;
   onSubChange?: (subId: string | null) => void;
   onClose: () => void;
 }) {
@@ -296,6 +302,9 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
   // F4a T5 — filtro "Status" do canvas (mesmo descritor do Plan. Tecido/Produto Acabado): default OCULTA reprovados (Dev OU
   // Planejamento); "todos" revela. Só decide o que RENDERIZA — o Salvar segue sobre `drafts`, nada é apagado.
   const [filtroStatus, setFiltroStatus] = useState<"todos" | "sem_reprovado">("sem_reprovado");
+  // Foco (lupa de produto + `?focoProduto=`): o card realçado (anel laranja + scroll) por 10 s. `seq` sobe a cada pedido — escolher o
+  // MESMO produto 2× seguidas é um objeto novo e rola de novo.
+  const [focoDestaque, setFocoDestaque] = useState<{ id: string; seq: number } | null>(null);
   const [drafts, setDrafts] = useState<ProdutoImportadoDraft[]>([]);
   const [openCards, setOpenCards] = useState<Set<string>>(new Set());
   const [novoOpen, setNovoOpen] = useState(false);
@@ -367,7 +376,7 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
     },
   });
 
-  const { data: subList = [] } = useQuery({
+  const { data: subList = [], isSuccess: subListOk } = useQuery({
     queryKey: ["colecao-subcolecoes", colecaoId],
     queryFn: async () => {
       const { data, error } = await supabase.from("colecao_subcolecoes" as any).select("id, nome, ordem").eq("colecao_id", colecaoId).order("ordem");
@@ -634,7 +643,28 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
     setBaseline((b) => ({ ...b, ...Object.fromEntries(drafts.filter((d) => d.id).map((d) => [d.id as string, JSON.stringify(chaveDirty(d))])) }));
     onClose();
   };
-  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose: fecharDeVez });
+  const { requestClose, requestAction, confirm } = useUnsavedGuard({ dirty, onClose: fecharDeVez });
+
+  // "Descartar" na troca de subcoleção PELA LUPA: volta os rascunhos ao último SALVO (o do cache do React Query, que alimentou o load
+  // inicial) — sem isto o diálogo "Descartar alterações?" mentiria (a edição ficaria lá). 2 passos, como no Produto Acabado: (1) SÍNCRONO
+  // com o que o cache já tem (sem janela para editar durante a rede) e (2) refetch em segundo plano, aplicando só se veio algo DIFERENTE
+  // do cache (senão apagaria uma edição nova feita durante a espera). Descarta também conflitos pendentes e rascunhos locais ("novo-…").
+  const reverterDrafts = useCallback(async () => {
+    const aplicar = (rows: ProdutoImportadoRow[]) => {
+      const fresh = rows.map(draftDeRow);
+      setDrafts(fresh);
+      setBaseline(Object.fromEntries(fresh.filter((d) => d.id).map((d) => [d.id as string, JSON.stringify(chaveDirty(d))])));
+      baseServidorRef.current = Object.fromEntries(fresh.filter((d) => d.id).map((d) => [d.id as string, d]));
+      setConflitosPorProduto({});
+      setUltimoMergeColab(null);
+    };
+    const chave = ["produtos-importados", colecaoId];
+    const cached = qc.getQueryData<ProdutoImportadoRow[]>(chave);
+    if (cached) aplicar(cached);
+    await qc.refetchQueries({ queryKey: chave });
+    const fresh = qc.getQueryData<ProdutoImportadoRow[]>(chave);
+    if (fresh && fresh !== cached) aplicar(fresh);
+  }, [qc, colecaoId]);
 
   const patchDraft = (id: string, patch: Partial<ProdutoImportadoDraft>) =>
     setDrafts((ds) => ds.map((d) => (d.id === id ? { ...d, ...patch } : d)));
@@ -924,6 +954,55 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
     onSubChange?.(sub.id ?? "none");
   };
 
+  // ── Lupa de produto / `?focoProduto=` ──
+  // LOCALIZA e DESTACA (nunca esconde): troca a subcoleção pelo caminho guardado ("Descartar alterações?" — só a lupa pergunta; o clique
+  // no card da subcoleção segue como sempre), solta SÓ o filtro de Status que esconderia o card (com aviso), abre a seção recolhida e o
+  // card, e destaca o wrapper `#produto-card-<id>` (anel por 10 s + rolagem, no efeito abaixo — o card só existe na tela DEPOIS desta
+  // renderização). Tudo vai DENTRO da ação guardada: "Continuar editando" deixa a tela exatamente como estava (nem o filtro é solto).
+  const itensLupa = useMemo(() => itensLupaDosDrafts(drafts, reprovadosCardDosDrafts(drafts)), [drafts]);
+  const focarProduto = (id: string) => {
+    const d = drafts.find((x) => x.id === id);
+    if (!d || !d.id) {
+      toast.warning("Este produto não está mais nesta coleção.");
+      return;
+    }
+    const idDoCard = d.id;
+    const sub = resolverSubDoProduto(subList, d.subcolecao);
+    const soltos = filtrosQueEscondemProduto(d, { filtroStatus });
+    const destacar = () => {
+      if (soltos.length > 0) {
+        setFiltroStatus("todos");
+        toast.info(textoFiltroSolto(soltos));
+      }
+      const laneKey = macroCampo(d) ?? "__sem__";
+      setLanesRecolhidas((s) => { if (!s.has(laneKey)) return s; const n = new Set(s); n.delete(laneKey); return n; });
+      setOpenCards((s) => (s.has(idDoCard) ? s : new Set(s).add(idDoCard)));
+      setFocoDestaque((f) => ({ id: idDoCard, seq: (f?.seq ?? 0) + 1 }));
+    };
+    if (view === "canvas" && subAtual != null && (subAtual.nome ?? null) === sub.nome) {
+      destacar();
+      return;
+    }
+    requestAction(() => { if (dirty) void reverterDrafts(); abrirCanvasDe(sub); destacar(); });
+  };
+  // O anel dura 10 s e a rolagem roda a cada pedido (efeito keyed no objeto: o MESMO produto 2× é um objeto novo → rola de novo).
+  useEffect(() => {
+    if (!focoDestaque) return;
+    rolarAteCard(focoDestaque.id);
+    const t = setTimeout(() => setFocoDestaque(null), DURACAO_FOCO_MS);
+    return () => clearTimeout(t);
+  }, [focoDestaque]);
+  // `?focoProduto=` da URL: 1× por id (um id NOVO rearma), só depois de os produtos E as subcoleções carregarem (a sub do produto é
+  // resolvida pelo nome; sem a lista o `?sub=` iria como "none" para um produto que TEM sub).
+  const focoUrlAplicadoRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focoProduto || !carregado || !subListOk) return;
+    if (focoUrlAplicadoRef.current === focoProduto) return;
+    focoUrlAplicadoRef.current = focoProduto;
+    focarProduto(focoProduto);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focoProduto, carregado, subListOk]);
+
   const criarDraft = (dados: { nome: string; grupo_id: string | null; categoria_id: string | null; subcategoria1_id: string | null; subcategoria2_id: string | null }) => {
     const novo: ProdutoImportadoDraft = { ...emptyDraft(colecaoId, subAtual?.nome ?? null), id: novoIdLocal(), ...dados };
     setDrafts((ds) => [...ds, novo]);
@@ -1208,7 +1287,9 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
   // (categoria/grupo) quanto na sub-seção do modo aninhado (grupo-categoria), sem duplicar o
   // JSX do `ProdutoImportadoCard`.
   const renderCardsRow = (itens: ProdutoImportadoDraft[]) => (
-    <div className="flex items-start gap-3 overflow-x-auto pb-2 max-md:snap-x max-md:snap-mandatory">
+    // `-mx-1 -mt-1 px-1 pt-1` (+ `scroll-px-1`): folga de 4 px para o anel do foco (ring + offset) não ser cortado pelo overflow; o
+    // layout fica igual (a margem negativa devolve o que o padding tirou).
+    <div className="flex items-start gap-3 overflow-x-auto -mx-1 -mt-1 px-1 pt-1 pb-2 scroll-px-1 max-md:snap-x max-md:snap-mandatory">
       {itens.map((d) => {
         const conflitosDoCard = (d.id && conflitosPorProduto[d.id]) || [];
         return (
@@ -1216,7 +1297,7 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
           key={d.id}
           // T8/R3: o wrapper do card leva o id (alvo da lupa/`?focoProduto=`) — mesmo nível do Produto Acabado; nunca no card também.
           id={d.id ? `produto-card-${d.id}` : undefined}
-          className={`scroll-mt-3 w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start ${conflitosDoCard.length > 0 ? "rounded-lg ring-2 ring-amber-400 dark:ring-amber-600" : ""}`}
+          className={`scroll-mt-3 w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start ${d.id && focoDestaque?.id === d.id ? `rounded-lg ${CLASSE_ANEL_FOCO}` : conflitosDoCard.length > 0 ? "rounded-lg ring-2 ring-amber-400 dark:ring-amber-600" : ""}`}
         >
           <ProdutoImportadoCard
             draft={d}
@@ -1426,6 +1507,7 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
                         onToggleCards={toggleTodos}
                       />
                     )}
+                    <LupaProduto itens={itensLupa} onEscolher={(i) => focarProduto(i.id)} />
                     <FilterButton
                       screen="produto-importado-canvas"
                       filters={[{

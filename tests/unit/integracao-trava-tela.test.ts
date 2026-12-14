@@ -469,7 +469,12 @@ describe("Fix round 1 (m2/M-1) — refetch da trava ao abrir o Sheet e ao levar 
     // usado em integracao-resposta.test.ts/integracao-tela-fonte.test.ts) para poder montar o hook de
     // verdade num QueryClient real e observar o RPC disparar (ou não) por causa do `refetchOnMount`.
     vi.resetModules();
-    vi.doMock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "t1" }));
+    // `vi.doMock` não se desfaz sozinho: este mock vale também para os testes de render do `ProdutoCard` mais abaixo, e o card usa
+    // `useTenantModules` → `useActiveTenant` — por isso o mock exporta os DOIS hooks (mesmo formato do hook real).
+    vi.doMock("@/hooks/useActiveTenantId", () => ({
+      useActiveTenantId: () => "t1",
+      useActiveTenant: () => ({ tenantId: "t1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
+    }));
     rpcSpy.mockClear();
     const { createElement } = await import("react");
     const { act: act2 } = await import("react");

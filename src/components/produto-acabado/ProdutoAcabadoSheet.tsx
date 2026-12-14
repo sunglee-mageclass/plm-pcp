@@ -15,6 +15,10 @@ import { podeVerCustosServidor } from "@/lib/mao-obra";
 import { podeVerPrecoVarejo, podeVerPrecoAtacado } from "@/lib/preco-permissao";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { AgrupamentoButton, FilterButton } from "@/components/shared/filters";
+import { LupaProduto } from "@/components/shared/LupaProduto";
+import {
+  CLASSE_ANEL_FOCO, DURACAO_FOCO_MS, filtrosQueEscondemProduto, itensLupaDosDrafts, reprovadosCardDosDrafts, resolverSubDoProduto, rolarAteCard, textoFiltroSolto,
+} from "@/lib/produto-foco";
 import { produtoPassaFiltroStatus } from "@/lib/kanban-card-selo";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
@@ -208,9 +212,11 @@ const ROTULO_CAMPO_PA: Record<string, string> = {
  * molde = OC P.Acabado, adaptado de 1 registro pra N produtos num array; ring de presença
  * intacto (`ColabPresenceOverlay`).
  */
-export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, onSubChange, onClose }: {
+export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto = null, onSubChange, onClose }: {
   colecaoId: string;
   subInicial?: string | null;
+  /** `?focoProduto=<id>` da URL (lupa da lista de coleções): depois que os produtos carregam, abre a sub dele e destaca o card (1× por id). */
+  focoProduto?: string | null;
   onSubChange?: (subId: string | null) => void;
   onClose: () => void;
 }) {
@@ -221,6 +227,9 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, onSubChange,
   // F4a T3 — filtro "Status" do canvas (mesmo descritor do Plan. Tecido): default OCULTA reprovados (Dev OU Planejamento);
   // "todos" revela. Só decide o que RENDERIZA — o Salvar segue sobre `drafts`, nada é apagado.
   const [filtroStatus, setFiltroStatus] = useState<"todos" | "sem_reprovado">("sem_reprovado");
+  // Foco (lupa de produto + `?focoProduto=`): o card realçado (anel laranja + scroll) por 10 s. `seq` sobe a cada pedido — escolher o
+  // MESMO produto 2× seguidas é um objeto novo e rola de novo.
+  const [focoDestaque, setFocoDestaque] = useState<{ id: string; seq: number } | null>(null);
   // Ring de presença colaborativa nos campos inline dos cards do canvas (mesmo padrão do
   // canvas do Planejamento — `criacao.planejamento.tsx`). Canal único por COLEÇÃO (o Sheet
   // recebe `colecaoId` por prop); `campoFocadoCanvas` codifica o path do campo focado, que já
@@ -313,7 +322,7 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, onSubChange,
     },
   });
 
-  const { data: subList = [] } = useQuery({
+  const { data: subList = [], isSuccess: subListOk } = useQuery({
     queryKey: ["colecao-subcolecoes", colecaoId],
     queryFn: async () => {
       const { data, error } = await supabase.from("colecao_subcolecoes" as any).select("id, nome, ordem").eq("colecao_id", colecaoId).order("ordem");
@@ -1087,6 +1096,54 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, onSubChange,
   const abrirCanvasDeGuarded = (sub: { id: string | null; nome: string | null }) =>
     requestAction(() => { if (dirty) void reverterDrafts(); abrirCanvasDe(sub); });
 
+  // ── Lupa de produto / `?focoProduto=` ──
+  // LOCALIZA e DESTACA (nunca esconde): troca a subcoleção pelo MESMO caminho guardado de cima ("Descartar alterações?"), solta SÓ o
+  // filtro de Status que esconderia o card (com aviso), abre a seção recolhida e o card, e destaca o wrapper `#produto-card-<id>`
+  // (anel por 10 s + rolagem, no efeito mais abaixo — o card só existe na tela DEPOIS desta renderização). Tudo vai DENTRO da ação
+  // guardada: "Continuar editando" deixa a tela exatamente como estava (nem o filtro é solto).
+  const itensLupa = useMemo(() => itensLupaDosDrafts(drafts ?? [], reprovadosCardDosDrafts(drafts ?? [])), [drafts]);
+  const focarProduto = (id: string) => {
+    const d = (drafts ?? []).find((x) => x.id === id);
+    if (!d) {
+      toast.warning("Este produto não está mais nesta coleção.");
+      return;
+    }
+    const sub = resolverSubDoProduto(subList, d.subcolecao);
+    const soltos = filtrosQueEscondemProduto(d, { filtroStatus });
+    const destacar = () => {
+      if (soltos.length > 0) {
+        setFiltroStatus("todos");
+        toast.info(textoFiltroSolto(soltos));
+      }
+      const laneKey = macroCampo(d) ?? "__sem__";
+      setLanesRecolhidas((s) => { if (!s.has(laneKey)) return s; const n = new Set(s); n.delete(laneKey); return n; });
+      setOpenCards((s) => (s.has(d.id) ? s : new Set(s).add(d.id)));
+      setFocoDestaque((f) => ({ id: d.id, seq: (f?.seq ?? 0) + 1 }));
+    };
+    if (view === "canvas" && subAtual != null && (subAtual.nome ?? null) === sub.nome) {
+      destacar();
+      return;
+    }
+    requestAction(() => { if (dirty) void reverterDrafts(); abrirCanvasDe(sub); destacar(); });
+  };
+  // O anel dura 10 s e a rolagem roda a cada pedido (efeito keyed no objeto: o MESMO produto 2× é um objeto novo → rola de novo).
+  useEffect(() => {
+    if (!focoDestaque) return;
+    rolarAteCard(focoDestaque.id);
+    const t = setTimeout(() => setFocoDestaque(null), DURACAO_FOCO_MS);
+    return () => clearTimeout(t);
+  }, [focoDestaque]);
+  // `?focoProduto=` da URL: 1× por id (um id NOVO rearma), só depois de os produtos E as subcoleções carregarem (a sub do produto é
+  // resolvida pelo nome; sem a lista o `?sub=` iria como "none" para um produto que TEM sub).
+  const focoUrlAplicadoRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focoProduto || drafts === null || !subListOk) return;
+    if (focoUrlAplicadoRef.current === focoProduto) return;
+    focoUrlAplicadoRef.current = focoProduto;
+    focarProduto(focoProduto);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focoProduto, drafts, subListOk]);
+
   // Todos os produtos da subcoleção (sem poda) e a vista PODADA pelo filtro Status. Status: com card vale o status do modelo; sem
   // card vale `statusProduto` (Pendente/Reprovado do próprio produto). Tudo que desenha o canvas (lanes, cards, contagens, recolher, pedido) lê a vista podada.
   const produtosSubTodos = subAtual ? produtosDeSub(subAtual.nome) : [];
@@ -1146,14 +1203,16 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, onSubChange,
   // (categoria/grupo) quanto na sub-seção do modo aninhado (grupo-categoria), sem duplicar o
   // JSX do `ProdutoCard`.
   const renderCardsRow = (itens: ProdutoDraft[]) => (
-    <div className="flex items-start gap-3 overflow-x-auto pb-2 max-md:snap-x max-md:snap-mandatory">
+    // `-mx-1 -mt-1 px-1 pt-1` (+ `scroll-px-1`): folga de 4 px para o anel do foco (ring + offset) não ser cortado pelo overflow; o
+    // layout fica igual (a margem negativa devolve o que o padding tirou).
+    <div className="flex items-start gap-3 overflow-x-auto -mx-1 -mt-1 px-1 pt-1 pb-2 scroll-px-1 max-md:snap-x max-md:snap-mandatory">
       {itens.map((p) => {
         const conflitosDoCard = conflitosPorProduto[p.id] ?? [];
         return (
         <div
           key={p.id}
           id={`produto-card-${p.id}`}
-          className={`w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start ${conflitosDoCard.length > 0 ? "rounded-lg ring-2 ring-amber-400 dark:ring-amber-600" : ""}`}
+          className={`scroll-mt-3 w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start ${focoDestaque?.id === p.id ? `rounded-lg ${CLASSE_ANEL_FOCO}` : conflitosDoCard.length > 0 ? "rounded-lg ring-2 ring-amber-400 dark:ring-amber-600" : ""}`}
         >
           <ProdutoCard
             produto={p}
@@ -1405,6 +1464,7 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, onSubChange,
                         onToggleCards={toggleTodos}
                       />
                     )}
+                    <LupaProduto itens={itensLupa} onEscolher={(i) => focarProduto(i.id)} />
                     <FilterButton
                       screen="produto-acabado-canvas"
                       filters={[{
