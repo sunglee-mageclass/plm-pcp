@@ -205,6 +205,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaSlm(client);
     }
+    // Exportar › obrigatórios da Integração (vermelho dos obrigatórios vazios): com EXPOBR_TXN=1 a migration 20261231100000 (2 funções NOVAS, só catálogo:
+    // exportar_obrigatorios + _exportar_obrigatorios_core) é aplicada DENTRO desta txn, DEPOIS de tudo (a já viva na cópia é pulada) — ensaio do estado
+    // "depois" na suíte inteira sem tocar a cópia. A ida faz SET LOCAL de 2 travas (valem para a txn inteira): o helper as normaliza ao sair (expobr-helpers).
+    if (process.env.EXPOBR_TXN === "1") {
+      const { aplicaExpobr } = await import("./expobr-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaExpobr(client);
+    }
     await fn(client);
   } finally {
     try {
