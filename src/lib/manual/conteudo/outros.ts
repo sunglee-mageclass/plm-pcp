@@ -276,14 +276,15 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
         { tipo: "lista", itens: [
           "Quando o arquivo traz 2 ou mais Tipos, cada Tipo termina com uma linha “Total <Tipo>” (por exemplo “Total Forro”); com um Tipo só não há subtotal. A última linha é sempre o “Total geral”.",
           "Os totais somam só as colunas em metros (Recebido, A receber, Estoque físico, previsto e reservado, CQ OK, pendente e alerta, e Cancelado) e só as linhas de cada cor (no nível Cabeçalho, as linhas dos tecidos). Linhas de mês, “Sem data”, “Ajuste de rolo”, de pedido e a linha do artigo (o pai) nunca entram na soma — senão o total contaria em dobro.",
-          "No Excel (.xlsx), a linha de cada cor que tem meses logo abaixo sai pintada de azul-claro e as linhas de total saem em negrito. Cor e negrito só existem no Excel: o tecido não força o Excel, então com um nível só o arquivo sai em CSV, com as mesmas linhas de mês e de total, só que sem cor.",
+          "No Excel (.xlsx), a linha de cada cor que tem meses logo abaixo sai pintada de azul-claro e as linhas de total saem em negrito. Cor e negrito só existem no Excel: o tecido não força o Excel, então com um nível só o arquivo sai em CSV, com as mesmas linhas de mês e de total, só que sem cor (a prévia avisa disso).",
+          "Com os dois níveis marcados, a prévia mostra o nível “Cabeçalho” (o menor nível marcado), que não tem as linhas de mês nem as de pedido: elas estão no nível “Até variante” do arquivo, e a prévia também avisa disso.",
         ] },
         p("“Nº do pedido” (grupo Compras) traz o número da OC, em linhas de pedido:"),
         { tipo: "lista", itens: [
           "Com Mês e Ano marcados: dentro de cada mês, uma linha por pedido que se moveu naquele mês (foi pedido ou chegou), com o Recebido e o A receber daquele pedido.",
           "Sem Mês e Ano: uma linha por pedido logo abaixo da linha da cor, com o que chegou (Recebido) e o que falta chegar (A receber) daquele pedido — aqui o A receber é só o que ainda falta chegar, como na linha da cor. Se houver “Ajuste de rolo”, ele aparece nesta coluna.",
           "OC sem número aparece como “(sem nº)”.",
-          "A coluna só tem valor no nível “Até variante” (no nível Cabeçalho ela sai em branco) e só aparece com Recebido e/ou A receber marcados; a prévia avisa quando o Nº do pedido vai sair em branco por um desses motivos.",
+          "A coluna só tem valor no nível “Até variante” (no nível Cabeçalho ela sai em branco) e só aparece com Recebido e/ou A receber marcados; a prévia avisa quando o Nº do pedido vai sair em branco por um desses motivos — e também quando o nível Cabeçalho está marcado junto, porque então a prévia mostra esse nível, onde a coluna é sempre vazia.",
           "Uma linha de pedido pode mostrar 0,01 m a mais ou a menos do que a OC, por arredondamento: o sistema reparte o arredondamento para que a soma das linhas de pedido sempre feche com a linha do mês (ou da cor).",
         ] },
       ] },

@@ -38,6 +38,37 @@ export function modoPorPedido(colunas: readonly string[], niveis: readonly strin
   return niveis.includes("2") && marcou(colunas, "oc_numero_pedido") && marcouMedida(colunas);
 }
 
+/** Aviso da PRÉVIA do tecido por mês: os totais (e a cor) só existem no arquivo. */
+export const AVISO_PREVIA_TECIDO_MES = "Os subtotais por Tipo e o Total geral aparecem só no arquivo baixado (a prévia é paginada por tecido).";
+/** Modo por mês com SÓ o nível “Até variante”: sem a aba do outro nível o arquivo sai em CSV, e cor/negrito só existem no Excel. */
+export const AVISO_MES_SO_EXCEL = "Cor e negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor.";
+/** Modo por mês com os 2 níveis: a prévia mostra o MENOR nível (“Cabeçalho”), que não tem as linhas de mês — elas estão em “Até variante”. */
+export const AVISO_MES_PREVIA_CABECALHO = "A prévia mostra o nível “Cabeçalho”; as linhas de mês estão no nível “Até variante”.";
+/** Nº do pedido marcado e a prévia mostrando um nível em que ele NÃO tem valor (só o Cabeçalho marcado, ou o Cabeçalho como menor nível). */
+export const AVISO_PEDIDO_SO_NIVEL_2 = "O Nº do pedido aparece só no nível “Até variante”.";
+/** Nº do pedido marcado com o nível “Até variante”, mas sem Recebido nem A receber: a coluna sairia vazia. */
+export const AVISO_PEDIDO_SEM_MEDIDA = "O Nº do pedido só aparece com Recebido e/ou A receber marcados.";
+
+/**
+ * Aviso(s) da prévia do tecido (puro; o driver o pluga em `avisoPrevia`). Vários podem valer juntos e saem em um texto só, na ordem abaixo:
+ * - MODO POR MÊS: sempre que os totais só existem no arquivo; mais (a) só “Até variante” → cor e negrito só no Excel (1 nível = CSV, sem cor) OU (b) os 2 níveis
+ *   → a prévia mostra o “Cabeçalho” (o menor nível marcado), que não tem as linhas de mês.
+ * - Nº DO PEDIDO marcado: fora do modo por pedido, por que a coluna sairia vazia; DENTRO dele, com o “Cabeçalho” marcado (c) a prévia mostra o menor nível — e
+ *   nele a coluna é sempre vazia.
+ */
+export function avisoPreviaTecido(colunas: readonly string[], niveis: readonly string[]): string | null {
+  const partes: string[] = [];
+  if (modoPorMes(colunas, niveis)) {
+    partes.push(AVISO_PREVIA_TECIDO_MES);
+    partes.push(niveis.includes("1") ? AVISO_MES_PREVIA_CABECALHO : AVISO_MES_SO_EXCEL);
+  }
+  if (marcou(colunas, "oc_numero_pedido")) {
+    if (!modoPorPedido(colunas, niveis)) partes.push(niveis.includes("2") ? AVISO_PEDIDO_SEM_MEDIDA : AVISO_PEDIDO_SO_NIVEL_2);
+    else if (niveis.includes("1")) partes.push(AVISO_PEDIDO_SO_NIVEL_2);
+  }
+  return partes.length > 0 ? partes.join(" ") : null;
+}
+
 /** `-0` vira `0`; 2 casas (o servidor já manda no máximo 2): a soma de decimais em ponto flutuante não pode vazar `0.30000000000000004` para a planilha. */
 const arredondar = (n: number): number => Math.round(n * 100) / 100 || 0;
 
@@ -68,9 +99,12 @@ function linhaDeTotal(meta: "subtotal" | "total", rotulo: string, colunas: reado
  * - Soma só `_linha === "variante"` (nível 2) ou `"artigo"` (nível 1). Nunca mês, pedido, "Sem data", "Ajuste de rolo" nem a linha-pai do nível 2.
  * - Subtotais só quando há 2+ Tipos entre as linhas somadas; com 1 Tipo só o Total geral (que sempre existe, desde que haja linhas).
  * - Só as colunas somáveis que estão em `colunas` recebem número; `nome` leva o rótulo e o resto fica null. Não muta a entrada.
+ * - Nenhuma linha com a meta `_linha` (texto): banco velho, ou o espelho TS do gatilho divergiu do SQL — não há como saber o que é variante/artigo, então as
+ *   linhas voltam como vieram, SEM total (um "Total geral" todo em branco enganaria). Devolve uma cópia.
  */
 export function comTotaisTecido(linhas: readonly Linha[], colunas: readonly string[], nivel: string): Linha[] {
   if (linhas.length === 0) return [];
+  if (!linhas.some((l) => typeof l._linha === "string")) return [...linhas];
   const alvo = nivel === "1" ? "artigo" : "variante";
   const tipoDe = (l: Linha): string | null => (typeof l._tipo === "string" && l._tipo !== "" ? l._tipo : null);
   const tipos = new Set<string>();

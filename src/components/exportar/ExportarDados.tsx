@@ -661,6 +661,7 @@ function ExportarCorpo({
           <p className="text-xs text-muted-foreground" data-testid="dica-formato-arquivo">
             Um nível gera um arquivo CSV; {nNiveis > 2 ? "dois ou três níveis geram" : "dois níveis geram"} um Excel com uma aba por nível — a não ser que as colunas marcadas só valham em um deles: aí sai um CSV só com ele.
             {tipo === "produto" && " No Produto, com “Destacar em vermelho” ligado, o arquivo sai em Excel (.xlsx) mesmo com um nível só."}
+            {tipo === "tecido" && " No Tecido por mês (Mês, Ano e Recebido e/ou A receber), a cor e o negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor."}
           </p>
         )}
         {dicaNivel.length > 0 && (

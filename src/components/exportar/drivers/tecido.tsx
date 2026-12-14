@@ -5,7 +5,7 @@
 // aqui põe, SÓ no arquivo, os subtotais por Tipo + Total geral (em negrito) e pinta a variante que tem meses; a prévia mostra as linhas sem totais e avisa disso.
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
-import { estilosTecidoPorMes, modoPorMes, modoPorPedido } from "@/lib/exportar/tecido-por-mes";
+import { avisoPreviaTecido, estilosTecidoPorMes, modoPorMes } from "@/lib/exportar/tecido-por-mes";
 import { chamarRpcExport, FiltroSelect, useOpcoesLoja } from "./compartilhado";
 import { idParaRpc, nomeBaseArquivo, valorFiltroValido, type DriverRecorte, type NivelExport, type RecorteAtivo } from "./tipos";
 
@@ -15,18 +15,10 @@ export const NIVEIS_TECIDO: NivelExport[] = [
 ];
 export const NOME_ABA_TECIDO: Record<string, string> = { "1": "Cabeçalho", "2": "Até variante" };
 
-/** Aviso da prévia do tecido: no modo por mês, que os subtotais/Total geral só existem no arquivo; com o Nº do pedido marcado fora do modo por pedido, por que a coluna
- *  sairia vazia (ela só tem valor no nível "Até variante", com Recebido e/ou A receber marcados). Os dois nunca valem juntos (um exige o nível 2, o outro o ausenta). */
-export const AVISO_PREVIA_TECIDO_MES = "Os subtotais por Tipo e o Total geral aparecem só no arquivo baixado (a prévia é paginada por tecido).";
-export const AVISO_PEDIDO_SO_NIVEL_2 = "O Nº do pedido aparece só no nível Até variante.";
-export const AVISO_PEDIDO_SEM_MEDIDA = "O Nº do pedido só aparece com Recebido e/ou A receber marcados.";
-export function avisoPreviaTecido(colunas: string[], niveis: string[]): string | null {
-  if (modoPorMes(colunas, niveis)) return AVISO_PREVIA_TECIDO_MES;
-  if (colunas.includes("oc_numero_pedido") && !modoPorPedido(colunas, niveis)) {
-    return niveis.includes("2") ? AVISO_PEDIDO_SEM_MEDIDA : AVISO_PEDIDO_SO_NIVEL_2;
-  }
-  return null;
-}
+// Os avisos da prévia (puros) moram em `@/lib/exportar/tecido-por-mes`; reexportados daqui para quem importa do driver.
+export {
+  AVISO_MES_PREVIA_CABECALHO, AVISO_MES_SO_EXCEL, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2, AVISO_PREVIA_TECIDO_MES, avisoPreviaTecido,
+} from "@/lib/exportar/tecido-por-mes";
 
 /** Argumentos da RPC `exportar_tecidos` (puro): filtro vazio/sentinela vira null = todas as categorias. */
 export function argsRpcTecido(filtros: { categoria: string | null }, campos: string[], niveis: string[], limite: number | null) {

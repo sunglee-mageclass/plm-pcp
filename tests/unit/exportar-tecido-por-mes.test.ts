@@ -21,7 +21,8 @@ import { baixarExport } from "@/lib/integracao/export";
 import { CAMPOS_TECIDO, keysValidasDoTipo, rotulosDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { COR_VARIANTE_COM_MESES, type EstiloAplicado } from "@/lib/integracao/export-estilo";
 import {
-  COLUNAS_SOMAVEIS_TECIDO, ROTULO_TOTAL_GERAL, comTotaisTecido, estilosTecidoPorMes, modoPorMes, modoPorPedido, rotuloSubtotal,
+  AVISO_MES_PREVIA_CABECALHO, AVISO_MES_SO_EXCEL, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2, AVISO_PREVIA_TECIDO_MES,
+  COLUNAS_SOMAVEIS_TECIDO, ROTULO_TOTAL_GERAL, avisoPreviaTecido, comTotaisTecido, estilosTecidoPorMes, modoPorMes, modoPorPedido, rotuloSubtotal,
 } from "@/lib/exportar/tecido-por-mes";
 
 type Linha = Record<string, unknown>;
@@ -90,6 +91,60 @@ describe("modoPorMes / modoPorPedido (espelho dos gatilhos do servidor)", () => 
     expect(modoPorPedido(["oc_numero_pedido", "oc_recebido_m"], ["1"])).toBe(false);
     expect(modoPorPedido(["oc_recebido_m", "oc_a_receber_m"], ["2"])).toBe(false);
     expect(modoPorPedido(["oc_numero_pedido", "est_fisico_m"], ["2"])).toBe(false);
+  });
+});
+
+// Aviso da PRÉVIA (I3 da revisão final do lote 61): 3 montagens que o dono faz e que a prévia deixava calada.
+describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
+  const MES = ["nome", "mes", "ano", "oc_recebido_m"];
+  const juntar = (...partes: string[]) => partes.join(" ");
+
+  it("os textos (PT-BR, nomes de nível entre aspas “ ”)", () => {
+    expect(AVISO_PREVIA_TECIDO_MES).toBe("Os subtotais por Tipo e o Total geral aparecem só no arquivo baixado (a prévia é paginada por tecido).");
+    expect(AVISO_MES_SO_EXCEL).toBe("Cor e negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor.");
+    expect(AVISO_MES_PREVIA_CABECALHO).toBe("A prévia mostra o nível “Cabeçalho”; as linhas de mês estão no nível “Até variante”.");
+    expect(AVISO_PEDIDO_SO_NIVEL_2).toBe("O Nº do pedido aparece só no nível “Até variante”.");
+    expect(AVISO_PEDIDO_SEM_MEDIDA).toBe("O Nº do pedido só aparece com Recebido e/ou A receber marcados.");
+  });
+
+  it("(a) por mês com SÓ “Até variante”: o aviso dos totais + cor e negrito só no Excel (1 nível = CSV, sem cor)", () => {
+    const t = avisoPreviaTecido(MES, ["2"]);
+    expect(t).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_SO_EXCEL));
+    expect(t).toMatch(/CSV/);
+    expect(t).toMatch(/sem cor/);
+    expect(t).not.toMatch(/Cabeçalho/);
+  });
+
+  it("(b) por mês com os 2 níveis: a prévia mostra o “Cabeçalho” (o menor nível) e as linhas de mês estão em “Até variante” — sem falar de CSV (2 níveis = Excel)", () => {
+    const t = avisoPreviaTecido(MES, ["1", "2"]);
+    expect(t).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_PREVIA_CABECALHO));
+    expect(t).not.toMatch(/CSV/);
+  });
+
+  it("(c) Nº do pedido no modo por pedido: só “Até variante” = sem aviso; com o “Cabeçalho” marcado também (a prévia mostra o nível 1, onde a coluna é sempre vazia) = avisa", () => {
+    const PED = ["nome", "oc_numero_pedido", "oc_recebido_m"];
+    expect(avisoPreviaTecido(PED, ["2"])).toBeNull();
+    expect(avisoPreviaTecido(PED, ["1", "2"])).toBe(AVISO_PEDIDO_SO_NIVEL_2);
+  });
+
+  it("Nº do pedido FORA do modo por pedido: o aviso de sempre (sem o nível 2 → só “Até variante”; com o nível 2 mas sem Recebido/A receber → precisa da medida)", () => {
+    expect(avisoPreviaTecido(["nome", "oc_numero_pedido", "oc_recebido_m"], ["1"])).toBe(AVISO_PEDIDO_SO_NIVEL_2);
+    expect(avisoPreviaTecido(["nome", "oc_numero_pedido"], ["2"])).toBe(AVISO_PEDIDO_SEM_MEDIDA);
+    expect(avisoPreviaTecido(["nome", "oc_numero_pedido"], ["1", "2"])).toBe(AVISO_PEDIDO_SEM_MEDIDA);
+  });
+
+  it("por mês + Nº do pedido: com só “Até variante” sai só o aviso do mês (a coluna vale); com os 2 níveis saem os 3 (mês, prévia no Cabeçalho, pedido só em “Até variante”)", () => {
+    const MES_PED = [...MES, "oc_numero_pedido"];
+    expect(avisoPreviaTecido(MES_PED, ["2"])).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_SO_EXCEL));
+    expect(avisoPreviaTecido(MES_PED, ["1", "2"])).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_PREVIA_CABECALHO, AVISO_PEDIDO_SO_NIVEL_2));
+  });
+
+  it("sem nenhum dos gatilhos: nenhum aviso (sem Recebido/A receber, só o nível 1, sem Mês ou sem Ano, nada marcado)", () => {
+    expect(avisoPreviaTecido(["nome", "mes", "ano"], ["2"])).toBeNull();
+    expect(avisoPreviaTecido(MES, ["1"])).toBeNull();
+    expect(avisoPreviaTecido(["nome", "ano", "oc_recebido_m"], ["2"])).toBeNull();
+    expect(avisoPreviaTecido(["nome", "mes", "oc_recebido_m"], ["1", "2"])).toBeNull();
+    expect(avisoPreviaTecido([], [])).toBeNull();
   });
 });
 
@@ -209,6 +264,22 @@ describe("comTotaisTecido — nível 2 (variante)", () => {
     expect(N2).toEqual(antes);
     expect(a).toEqual(b);
     expect(comTotaisTecido([], COLUNAS, "2")).toEqual([]);
+  });
+
+  it("banco velho / espelho divergente: NENHUMA linha com `_linha` texto = as linhas voltam como estão, SEM 'Total geral' em branco (nível 2 e nível 1)", () => {
+    // Sem a meta `_linha` (RPC antiga, ou o espelho TS do gatilho divergiu do SQL) não há como saber o que é variante/artigo: somar nada e
+    // gravar um "Total geral" todo em branco só enganaria — o arquivo sai como o servidor mandou.
+    const semMeta: Linha[] = N2.map((l) => { const { _linha, _tipo, ...resto } = l; void _linha; void _tipo; return resto; });
+    for (const nivel of ["2", "1"]) {
+      const s = comTotaisTecido(semMeta, COLUNAS, nivel);
+      expect(s).toEqual(semMeta);
+      expect(s.some((l) => l.nome === ROTULO_TOTAL_GERAL)).toBe(false);
+      expect(s).not.toBe(semMeta); // cópia: o chamador pode mexer sem tocar a entrada
+    }
+    // `_linha` que não é texto (null, número) também não conta como meta.
+    expect(comTotaisTecido([{ nome: "X", _linha: null }, { nome: "Y", _linha: 3 }], COLUNAS, "2")).toHaveLength(2);
+    // Basta UMA linha com meta de texto para o modo valer (o total volta a existir).
+    expect(comTotaisTecido([...semMeta, variante("Z", "Tecido", { rec: 1 })], COLUNAS, "2").at(-1)?.nome).toBe(ROTULO_TOTAL_GERAL);
   });
 });
 

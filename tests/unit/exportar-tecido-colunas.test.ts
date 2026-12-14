@@ -396,8 +396,13 @@ describe("valores no ARQUIVO (montarMatriz / baixarExport)", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 beforeAll(async () => { await import("xlsx-js-style"); }, 30_000); // o 1º `import()` do fork no clique de Baixar é trabalho de verdade
 
-const AVISO_MES = "Os subtotais por Tipo e o Total geral aparecem só no arquivo baixado (a prévia é paginada por tecido).";
-const AVISO_PEDIDO_NIVEL = "O Nº do pedido aparece só no nível Até variante.";
+const AVISO_MES_TOTAIS = "Os subtotais por Tipo e o Total geral aparecem só no arquivo baixado (a prévia é paginada por tecido).";
+// Revisão final (I3): o aviso do mês ganha uma 2ª frase conforme os níveis — só “Até variante” (cor e negrito só no Excel) ou os 2 (a prévia mostra o Cabeçalho).
+const AVISO_MES_EXCEL = "Cor e negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor.";
+const AVISO_MES_CABECALHO = "A prévia mostra o nível “Cabeçalho”; as linhas de mês estão no nível “Até variante”.";
+const AVISO_MES_1_NIVEL = `${AVISO_MES_TOTAIS} ${AVISO_MES_EXCEL}`;
+const AVISO_MES_2_NIVEIS = `${AVISO_MES_TOTAIS} ${AVISO_MES_CABECALHO}`;
+const AVISO_PEDIDO_NIVEL = "O Nº do pedido aparece só no nível “Até variante”.";
 const AVISO_PEDIDO_MEDIDA = "O Nº do pedido só aparece com Recebido e/ou A receber marcados.";
 const COLS_MES = ["nome", "tipo", "mes", "ano", "oc_recebido_m", "oc_a_receber_m"];
 const lArtigo = (nome: string, tipo: string, rec: number, ar: number) =>
@@ -450,7 +455,7 @@ describe("tecido por mês: a PRÉVIA mostra as linhas de mês, sem totais, com o
     const jan = linhas.find((l) => l["Mês"] === "Janeiro")!;
     expect(jan).toEqual({ Nome: "", Mês: "Janeiro", Ano: "2026", Tipo: "", "Recebido (m)": "0", "A receber (m)": "100" }); // a linha de mês: só Mês, Ano, Recebido e A receber
     expect(linhas[1]).toMatchObject({ Nome: "Viscose", Tipo: "Tecido", "Recebido (m)": "100", "A receber (m)": "50" }); // a variante
-    expect(avisoPrevia()).toBe(AVISO_MES);
+    expect(avisoPrevia()).toBe(AVISO_MES_1_NIVEL);
     expect(ultimaChamadaTecido()?._niveis).toEqual(["2"]);
   });
 
@@ -473,7 +478,7 @@ describe("tecido por mês: a PRÉVIA mostra as linhas de mês, sem totais, com o
     bancoMes();
     const c = await montar();
     expect(linhasDaPrevia(c)).toHaveLength(N1_MES.length);
-    expect(avisoPrevia()).toBe(AVISO_MES);
+    expect(avisoPrevia()).toBe(AVISO_MES_2_NIVEIS);
   });
 });
 
@@ -506,9 +511,18 @@ describe("Nº do pedido: o aviso da prévia", () => {
     expect(avisoPrevia()).toBeNull();
   });
 
-  it("o aviso do mês e o do Nº do pedido nunca aparecem juntos (um exige o nível 2, o outro o ausenta)", async () => {
+  it("com SÓ “Até variante” a coluna vale e o aviso é só o do mês; com os 2 níveis a prévia mostra o Cabeçalho e o aviso do pedido VOLTA junto com o do mês", async () => {
     await previaComPedido(["nome", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"], ["2"]);
-    expect(avisoPrevia()).toBe(AVISO_MES);
+    expect(avisoPrevia()).toBe(AVISO_MES_1_NIVEL);
+    desmontarTudo();
+    localStorage.clear();
+    await previaComPedido(["nome", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"], ["1", "2"]);
+    expect(avisoPrevia()).toBe(`${AVISO_MES_2_NIVEIS} ${AVISO_PEDIDO_NIVEL}`);
+  });
+
+  it("modo por pedido (sem Mês/Ano) com os 2 níveis: a prévia mostra o nível 1, onde a coluna é sempre vazia — avisa que só vale em “Até variante”", async () => {
+    await previaComPedido(["nome", "oc_numero_pedido", "oc_recebido_m"], ["1", "2"]);
+    expect(avisoPrevia()).toBe(AVISO_PEDIDO_NIVEL);
   });
 });
 
@@ -597,11 +611,14 @@ describe("textos do Configurar (os 2 que o T6 deixou desatualizados)", () => {
     expect(descricao()).toMatch(/4\. Arquivo/);
   });
 
-  it("Tecido (sem seção '4. Arquivo' nem Destacar): nada disso aparece nos textos", async () => {
+  it("Tecido (sem seção '4. Arquivo' nem Destacar): nada disso aparece nos textos — e a dica avisa que, no tecido por mês, cor e negrito só existem no Excel (1 nível = CSV sem cor)", async () => {
     semearTecido(["nome"], ["1"]);
     const d = await abrirConfig(await montar());
     expect(Array.from(d.querySelectorAll("h2")).map((h) => h.textContent)).not.toContain("4. Arquivo");
     expect(dicaFormato()).toMatch(/Um nível gera um arquivo CSV/);
+    expect(dicaFormato()).toMatch(/Tecido por mês/);
+    expect(dicaFormato()).toMatch(/cor e o negrito só existem no Excel/);
+    expect(dicaFormato()).toMatch(/sem cor/);
     expect(dicaFormato()).not.toMatch(/Destacar/);
     expect(descricao()).toMatch(/Tipo, recorte, níveis e colunas/);
     expect(descricao()).not.toMatch(/4\. Arquivo/);

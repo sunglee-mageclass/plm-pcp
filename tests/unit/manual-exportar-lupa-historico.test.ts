@@ -111,6 +111,13 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/a prévia avisa/);
   });
 
+  it("a prévia avisa (revisão final): cor/negrito só no Excel (1 nível = CSV sem cor); com os 2 níveis ela mostra o Cabeçalho; Nº do pedido vazio também com o Cabeçalho marcado", () => {
+    expect(t()).toMatch(/a prévia avisa disso/);
+    expect(t()).toMatch(/Com os dois níveis marcados, a prévia mostra o nível “Cabeçalho”/);
+    expect(t()).toMatch(/elas estão no nível “Até variante” do arquivo/);
+    expect(t()).toMatch(/quando o nível Cabeçalho está marcado junto/);
+  });
+
   it("a coluna “Pedido” saiu da lista (era o mesmo que A receber) e o texto antigo que a listava no grupo OC não existe mais", () => {
     expect(t()).toMatch(/“Pedido” saiu da lista/);
     expect(t()).not.toMatch(/OC \(Pedido/);
