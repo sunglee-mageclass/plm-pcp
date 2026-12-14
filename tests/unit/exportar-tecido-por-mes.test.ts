@@ -104,7 +104,7 @@ describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
   it("os textos (PT-BR, nomes de nível entre aspas “ ”)", () => {
     // Os totais agora APARECEM na prévia (cinza + negrito): não existe mais o aviso "só no arquivo". O que só existe no Excel é a COR do arquivo (azul nas cores com meses, cinza nos totais).
     expect(AVISO_MES_SO_EXCEL).toBe("No arquivo, a cor (azul nas cores com meses, cinza nos totais) e o negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor.");
-    expect(avisoTotaisParciaisPrevia(50, 80)).toBe("Os totais da prévia somam só os 50 primeiros tecidos de 80; o arquivo traz o total de todos.");
+    expect(avisoTotaisParciaisPrevia(50, 80)).toBe("Os totais da prévia somam só os 50 primeiros tecidos de 80 — e, com a prévia cortada, os subtotais por Tipo podem não aparecer; o arquivo traz o total e os subtotais de todos.");
     expect(AVISO_MES_PREVIA_CABECALHO).toBe("A prévia mostra o nível “Cabeçalho”; as linhas de mês estão no nível “Até variante”.");
     expect(AVISO_PEDIDO_SO_NIVEL_2).toBe("O Nº do pedido aparece só no nível “Até variante”.");
     expect(AVISO_PEDIDO_SEM_MEDIDA).toBe("O Nº do pedido só aparece com Recebido e/ou A receber marcados.");

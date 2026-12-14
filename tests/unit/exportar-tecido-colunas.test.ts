@@ -500,7 +500,7 @@ describe("tecido por mês: a PRÉVIA mostra as linhas de mês E as de total (cin
     expect(textoMostrando(c)).toMatch(/^Mostrando 2 tecidos de 2 · linhas do nível “2\. Até variante”/);
   });
 
-  it("prévia CORTADA (80 tecidos no recorte, a prévia traz 50): o aviso ganha a frase de que os totais dela somam só os 50 primeiros", async () => {
+  it("prévia CORTADA (80 tecidos no recorte, a prévia traz 50): o aviso ganha a frase de que os totais dela somam só os 50 primeiros (e que os subtotais por Tipo podem não aparecer)", async () => {
     semear("tipo", "tipo", ["tecido"]); semear("tecido", "categoria", ["__todos__"]);
     semear("tecido", "colunas", COLS_MES); semear("tecido", "niveis", ["2"]);
     rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) =>
@@ -508,7 +508,7 @@ describe("tecido por mês: a PRÉVIA mostra as linhas de mês E as de total (cin
         ? { data: { colunas: args._campos as string[], total: 80, niveis: { "2": N2_MES } }, error: null }
         : { data: null, error: null });
     const c = await montar();
-    expect(avisoPrevia()).toBe(`Os totais da prévia somam só os 50 primeiros tecidos de 80; o arquivo traz o total de todos. ${AVISO_MES_EXCEL}`);
+    expect(avisoPrevia()).toBe(`Os totais da prévia somam só os 50 primeiros tecidos de 80 — e, com a prévia cortada, os subtotais por Tipo podem não aparecer; o arquivo traz o total e os subtotais de todos. ${AVISO_MES_EXCEL}`);
     expect(textoMostrando(c)).toMatch(/^Mostrando 50 tecidos de 80/);
     expect(trsDaPrevia(c).filter(ehDestaque)).toHaveLength(3); // as linhas de total continuam aparecendo
   });

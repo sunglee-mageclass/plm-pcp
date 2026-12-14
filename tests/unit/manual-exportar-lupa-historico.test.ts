@@ -103,10 +103,17 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/Também aqui não aparece linha de pedido com todas as colunas marcadas em 0/);
   });
 
-  it("no mês, A receber = o que foi PEDIDO naquele mês e Recebido = o que CHEGOU: a soma do A receber dos meses não precisa bater com a linha da cor", () => {
-    expect(t()).toMatch(/“A receber” é o que foi pedido naquele mês/);
+  it("(decisão A do dono) no mês, A receber = o que AINDA FALTA CHEGAR dos pedidos feitos naquele mês e Recebido = o que CHEGOU: a linha da cor é a soma exata dos meses, nos dois", () => {
+    expect(t()).toMatch(/“A receber” é o que ainda falta chegar dos pedidos feitos naquele mês/);
     expect(t()).toMatch(/“Recebido” é o que chegou naquele mês/);
-    expect(t()).toMatch(/não precisa bater/);
+    expect(t()).toMatch(/um pedido que já chegou deixa de aparecer como “a receber” no mês dele/);
+    expect(t()).toMatch(/a linha da cor é a soma exata dos meses, no “Recebido” e no “A receber”/);
+    // o texto antigo (A receber = o pedido do mês; a soma dos meses "não precisa bater") não existe mais
+    expect(t()).not.toMatch(/não precisa bater/);
+    expect(t()).not.toMatch(/“A receber” é o que foi pedido naquele mês/);
+    expect(t()).not.toMatch(/seja qual for a situação dela hoje/);
+    // nas linhas de Nº do pedido o A receber de cada pedido é o que falta chegar DAQUELE pedido
+    expect(t()).toMatch(/o A receber \(o que ainda falta chegar\) daquele pedido/);
   });
 
   it("totais na PRÉVIA e no arquivo: 'Total geral', 'Total <Tipo>' só com 2 ou mais Tipos, somam só as linhas de cor (nunca Sem data / Ajuste de rolo / pai)", () => {

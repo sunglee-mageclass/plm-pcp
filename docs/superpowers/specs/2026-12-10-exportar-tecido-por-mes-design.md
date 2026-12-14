@@ -16,15 +16,15 @@ mês  | ano | recebido x | a receber y | etc   ← outro mês
 ## O que o dono já decidiu
 - Gatilho: marcar **Mês e Ano** junto com **Recebido e/ou A receber**, e o nível **"Até variante"**.
 - "**Pedido e a receber são a mesma coisa**" nas linhas de mês: a coluna **Pedido sai** do tecido; ficam Recebido e A receber.
-- **A receber = o que falta chegar** (linha da variante e totais), como o sistema já define (OC ainda encomendada).
-- Cada quantidade aparece **no mês em que aconteceu** (pedido no mês do pedido, recebido no mês do recebimento). A soma dos meses de A receber, portanto, **não** precisa bater com a linha da variante.
+- **A receber = o que falta chegar** (linha da variante e totais), como o sistema já define (OC ainda encomendada). _(Superado em 14/dez (dono, resposta A): o A receber do MÊS também é o que falta chegar dos pedidos feitos naquele mês — migration 20261231112000.)_
+- Cada quantidade aparece **no mês em que aconteceu** (pedido no mês do pedido, recebido no mês do recebimento). A soma dos meses de A receber, portanto, **não** precisa bater com a linha da variante. _(Superado em 14/dez (dono, resposta A): a linha da cor é a SOMA EXATA dos meses, no Recebido e no A receber.)_
 - Variante **pintada** (só no Excel); **total na última linha**; separar/agrupar por **Tipo (Tecido, Forro, Entretela)**, depois Categoria e Subcategoria.
 
 ## Não objetivos
 - Meses sob o nível 1 (artigo); só sob variante.
 - Mudar a definição de Pedido/A receber/Recebido da linha da variante e do estoque (regras R1–R4 do 56º ficam; em especial, em OC recebida com recebida < pedida a diferença **não** é "a receber").
 - Criar o campo "Tipo" no cadastro do tecido (o Tipo é derivado, ver abaixo).
-- Totais na prévia da tela (a prévia é paginada por artigo; totais parciais enganariam): só no arquivo.
+- Totais na prévia da tela (a prévia é paginada por artigo; totais parciais enganariam): só no arquivo. _(Superado em 14/dez (dono): a prévia também mostra os totais — somam só os tecidos mostrados, com aviso quando cortada.)_
 
 ## Anti-objetivos
 - A soma dos **Recebido por mês** de uma variante tem de ser **idêntica** ao Recebido da linha da variante (mesma regra de rolo/cancelado/kg→m do core). Números diferentes na mesma planilha = falha.
@@ -46,7 +46,7 @@ mês  | ano | recebido x | a receber y | etc   ← outro mês
 1. **(escolhida) No servidor**, dentro de `_exportar_tecidos_core` (nova migration que o redefine): é onde estão as regras de rolo, cancelado, kg→m e rendimento; a paridade com o Recebido da variante é testável no banco; a prévia e o arquivo recebem as mesmas linhas.
 2. No front a partir de linhas por OC devolvidas pelo servidor: descartada (replica regras sensíveis de estoque no TS; risco de números diferentes).
 **Totais e subtotais**
-1. **(escolhida) No front, só no arquivo** (função pura sobre as linhas já baixadas): evita mexer no servidor e evita totais falsos na prévia paginada.
+1. **(escolhida) No front, só no arquivo** (função pura sobre as linhas já baixadas): evita mexer no servidor e evita totais falsos na prévia paginada. _(Superado em 14/dez (dono): a prévia mostra os totais pela mesma função pura.)_
 2. No servidor: descartada (a prévia paginada por artigo quebraria os totais).
 
 ## Desenho

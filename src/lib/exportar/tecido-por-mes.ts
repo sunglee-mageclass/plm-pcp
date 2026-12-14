@@ -48,9 +48,12 @@ export const AVISO_MES_PREVIA_CABECALHO = "A prévia mostra o nível “Cabeçal
 export const AVISO_PEDIDO_SO_NIVEL_2 = "O Nº do pedido aparece só no nível “Até variante”.";
 /** Nº do pedido marcado com o nível “Até variante”, mas sem Recebido nem A receber: a coluna sairia vazia. */
 export const AVISO_PEDIDO_SEM_MEDIDA = "O Nº do pedido só aparece com Recebido e/ou A receber marcados.";
-/** A prévia traz só os primeiros `limite` tecidos do recorte de `total`: os totais que ela mostra somam só esses (o arquivo traz o total de todos). */
+/**
+ * A prévia traz só os primeiros `limite` tecidos do recorte de `total` (ordenados por Tipo): os totais que ela mostra somam só esses e os subtotais por Tipo podem não
+ * aparecer (um Tipo que fica depois do corte nem chega à prévia); o arquivo traz o total e os subtotais de todos.
+ */
 export const avisoTotaisParciaisPrevia = (limite: number, total: number): string =>
-  `Os totais da prévia somam só os ${limite} primeiros tecidos de ${total}; o arquivo traz o total de todos.`;
+  `Os totais da prévia somam só os ${limite} primeiros tecidos de ${total} — e, com a prévia cortada, os subtotais por Tipo podem não aparecer; o arquivo traz o total e os subtotais de todos.`;
 
 /**
  * Aviso(s) da prévia do tecido (puro; o driver o pluga em `avisoPrevia`). Vários podem valer juntos e saem em um texto só, na ordem abaixo:
