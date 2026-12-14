@@ -9,7 +9,7 @@
 //     de valor MARCADAS (oc_recebido_m e/ou oc_a_receber_m) valem todas 0 ("Sem data" só com valor ≠ 0; "Ajuste de rolo" igual); as linhas de Nº do pedido DENTRO dos
 //     meses seguem a mesma regra. A trava de datas fora de 1900–2100 (vão para "Sem data") continua. Σ Recebido dos meses (+ ajuste) = Recebido da cor; Σ pedidos do mês =
 //     a linha do mês.
-//   • AJUSTE 2 (a mesma migration, regerada; a 1ª versão — md5 effe579e — só existiu na cópia local e a guarda a aceita como ANTES): (i) a regra do 0 · 0 olha SÓ as colunas
+//   • AJUSTE 2 (a mesma migration, regerada; a 1ª versão só existiu na cópia local e já foi trocada — a guarda é o padrão ANTES OU DEPOIS): (i) a regra do 0 · 0 olha SÓ as colunas
 //     marcadas (só Recebido marcado → o mês só com pedido não aparece); (ii) vale também no modo SÓ por pedido (sem Mês/Ano): nenhuma linha de pedido com todas as
 //     colunas marcadas em 0; Σ das linhas de pedido = a linha da cor.
 // PROVAS deste arquivo (o comportamento fixture-a-fixture está em export-tecido-por-mes.test.ts e export-tecido-por-pedido.test.ts, os dois atualizados):
@@ -26,7 +26,7 @@ import { withTx, comoUsuario, um, USER_TESTE, TENANT_TESTE, ehBancoLocal, dbUrl 
 import { aplicarArquivo } from "./mig-txn";
 import {
   TECMES_MIG, TECMES_DOWN, TECMES_MIG_PEDIDO, TECMES_DOWN_PEDIDO, TECAJ_MIG, TECAJ_DOWN, TECMES_SIG_CORE, TECMES_MD5_ANTES, TECMES_MD5_DEPOIS,
-  TECMES_MD5_DEPOIS_PEDIDO, TECAJ_MD5_DEPOIS, TECAJ_MD5_RASCUNHO, TECMES_MD5_WRAPPER_PREFIXO, aplicaTecmes, aplicaTecaj, ajustesViva, tecmesViva, voltaAjustesSePreciso,
+  TECMES_MD5_DEPOIS_PEDIDO, TECAJ_MD5_DEPOIS, TECMES_MD5_WRAPPER_PREFIXO, aplicaTecmes, aplicaTecaj, ajustesViva, tecmesViva, voltaAjustesSePreciso,
   voltaTecmesSePreciso,
 } from "./tecmes-helpers";
 
@@ -98,11 +98,11 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
         const arq = readFileSync(ROOT + TECAJ_MIG, "utf8");
         expect(arq).toContain(`ANTES  ${TECMES_MD5_DEPOIS_PEDIDO}`);
         expect(arq).toContain(`DEPOIS ${TECAJ_MD5_DEPOIS}`);
-        // a guarda da ida aceita os 3 (ANTES = DEPOIS da 111000; 1ª versão da 112000 que só existiu na cópia; DEPOIS novo) e a do _down também
-        expect(TECAJ_MD5_RASCUNHO).toMatch(/^[0-9a-f]{32}$/);
-        expect(TECAJ_MD5_RASCUNHO).not.toBe(TECAJ_MD5_DEPOIS);
-        expect(arq).toMatch(new RegExp(`NOT IN \\('${TECMES_MD5_DEPOIS_PEDIDO}', '${TECAJ_MD5_RASCUNHO}', '${TECAJ_MD5_DEPOIS}'\\)`));
-        expect(readFileSync(ROOT + TECAJ_DOWN, "utf8")).toMatch(new RegExp(`NOT IN \\('${TECMES_MD5_DEPOIS_PEDIDO}', '${TECAJ_MD5_RASCUNHO}', '${TECAJ_MD5_DEPOIS}'\\)`));
+        // a guarda da ida e a do _down são o padrão "ANTES (= DEPOIS da 111000) OU DEPOIS" — só esses 2 md5, nada de versão intermediária
+        const guarda = new RegExp(`NOT IN \\('${TECMES_MD5_DEPOIS_PEDIDO}', '${TECAJ_MD5_DEPOIS}'\\)`);
+        expect(arq).toMatch(guarda);
+        expect(readFileSync(ROOT + TECAJ_DOWN, "utf8")).toMatch(guarda);
+        expect(arq).not.toContain("effe579e");
         await ate111(c);
         expect(await md5Core(c), "ANTES da 112000 = DEPOIS da 111000").toBe(TECMES_MD5_DEPOIS_PEDIDO);
         const aclAntes = await aclCore(c);

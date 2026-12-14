@@ -94,7 +94,7 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).not.toMatch(/com 0 nos meses sem nada/);
     expect(t()).not.toMatch(/primeiro ao último mês/);
     // Mês/Ano em branco na linha da cor (e do artigo) no modo por mês; o do cadastro só fora dele
-    expect(t()).toMatch(/as colunas Mês e Ano ficam em branco na linha de cada cor/);
+    expect(t()).toMatch(/as colunas Mês e Ano ficam em branco na linha de cada cor e na do tecido \(nos dois níveis\)/);
     expect(t()).toMatch(/o mês fica nas linhas de baixo/);
     expect(t()).toMatch(/Mês e o Ano do cadastro do tecido/);
     expect(t()).toMatch(/Fora do modo por mês/);

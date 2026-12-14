@@ -13,8 +13,8 @@
 //     Σ linhas de pedido = a linha da variante. D4: onde a variante tem rolo derivado inconsistente, a linha `Ajuste de rolo` (mês, já da T2) NÃO recebe pedidos
 //     (Σ pedidos de todos os meses + ajuste = variante) e, SEM mês, uma linha de pedido `Ajuste de rolo` (oc_numero_pedido) cobre a diferença: nada escondido.
 //   • FORA do gatilho de pedido o resultado é IDÊNTICO ao do core da 20261231110000: a prova está em "sem o gatilho de pedido = idêntico" (6 lojas reais).
-//   • AJUSTES DO POR MÊS (migration 20261231112000, R21, por cima desta; prova do arquivo em export-tecido-mes-ajustes.test.ts): COM mês, a linha de pedido de um mês
-//     que valeria Recebido = 0 E A receber = 0 NÃO sai (a soma não muda); o modo SEM mês (só por pedido) segue como aqui descrito. Os casos desta suíte que fixam o texto
+//   • AJUSTES DO POR MÊS (migration 20261231112000, R21, por cima desta; prova do arquivo em export-tecido-mes-ajustes.test.ts): a linha de pedido cujas colunas de valor
+//     MARCADAS (Recebido e/ou A receber) valem todas 0 NÃO sai (a soma não muda) — COM mês e, desde o Ajuste 2, também SEM mês (o texto acima descreve a 111000). Os casos desta suíte que fixam o texto
 //     da 111000 (md5, `111000_down`, ACL, trava) chamam `voltaAjustesSePreciso` logo depois de `aplicaTecmes`; os que provam o comportamento COM mês chamam `aplicaTecaj`.
 //     AJUSTE 2 (mesma migration, regerada): a regra "sem linha 0 · 0" olha SÓ as colunas de valor MARCADAS (Recebido e/ou A receber) e vale também SEM mês (só por pedido):
 //     nenhuma linha de pedido com todas as colunas marcadas em 0; só Recebido marcado → a OC só com pedido não aparece; Σ das linhas = a linha da cor segue valendo.

@@ -28,7 +28,6 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._exportar_tecidos_core(uuid,text,text[],text[],integer)
 --     ANTES  44a6bb16bfe72b5ce306bc181a8cbbc6   (= o DEPOIS da 20261231111000_exportar_tecido_por_pedido)
---     TAMBEM ACEITA effe579e404e43ff486e85bfaff011a2   (1a versao desta migration, so na copia local; nunca foi para producao)
 --     DEPOIS 2c9cef3dc1239ac573a447b0efa6ffab
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231112000_exportar_tecido_mes_ajustes_down.sql (devolve o DEPOIS da 20261231111000) -> supabase/rollback/
@@ -48,7 +47,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', 'effe579e404e43ff486e85bfaff011a2', '2c9cef3dc1239ac573a447b0efa6ffab') THEN
+  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', '2c9cef3dc1239ac573a447b0efa6ffab') THEN
     RAISE EXCEPTION 'tecaj_dep: public._exportar_tecidos_core(uuid,text,text[],text[],integer) com texto inesperado (md5 %) - aplique a 20261231111000 antes ou outra frente mexeu; gere de novo', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public._estoque_tecido_core(uuid)') IS NULL

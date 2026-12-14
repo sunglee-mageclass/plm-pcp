@@ -3,7 +3,7 @@
 -- O que faz: devolve o texto de ANTES de public._exportar_tecidos_core (md5 44a6bb16bfe72b5ce306bc181a8cbbc6 = o DEPOIS da 20261231111000, Nº do pedido): no modo por mes volta o Mes/Ano do
 -- cadastro na linha do artigo e da cor, e os meses continuos do primeiro ao ultimo (com as linhas 0 · 0) e as linhas de pedido 0 · 0 (dentro dos meses e sob a cor). Nenhum dado,
 -- tabela ou coluna: nada a perder. O wrapper exportar_tecidos nao mudou.
--- Guarda: so roda sobre o DEPOIS da ida, sobre a 1a versao dela (md5 effe579e404e43ff486e85bfaff011a2, so na copia local) ou sobre o proprio ANTES (idempotente: 2a vez = no-op); recusa se outra frente mexeu no texto.
+-- Guarda: so roda sobre o DEPOIS da ida (ou sobre o proprio ANTES, idempotente: 2a vez = no-op); recusa se outra frente mexeu no texto.
 -- Trava: SO catalogo (CREATE OR REPLACE; nenhuma trava de tabela, nada em auth/storage/realtime). Qualquer hora.
 -- ORDEM (LIFO): SITE PRIMEIRO, depois ESTE arquivo, depois 20261231111000_exportar_tecido_por_pedido_down.sql (que RECUSA enquanto a 112000 estiver viva), depois
 -- 20261231110000_exportar_tecido_por_mes_down.sql e os inversos mais antigos do core de tecido.
@@ -19,7 +19,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', 'effe579e404e43ff486e85bfaff011a2', '2c9cef3dc1239ac573a447b0efa6ffab') THEN
+  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', '2c9cef3dc1239ac573a447b0efa6ffab') THEN
     RAISE EXCEPTION 'tecaj_down: public._exportar_tecidos_core(uuid,text,text[],text[],integer) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
 END

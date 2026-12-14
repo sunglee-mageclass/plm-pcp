@@ -6,7 +6,7 @@
 //   • MODO POR MÊS (gatilho: nível 2 + `mes` + `ano` + (`oc_recebido_m` e/ou `oc_a_receber_m`)): ordem Tipo → Categoria → Subcategoria → nome → id (o
 //     recorte `_limite` já sai dessa ordem), chaves de meta `_linha` ('artigo'|'variante'|'mes') e `_tipo` em TODA linha, e as linhas de mês logo depois
 //     de cada variante (`mes` em português, `ano` em texto, Recebido no mês da `data_entrega`, A receber = pedida no mês da `data_pedido`; rolo derivado e
-//     item cancelado ficam de fora; meses contínuos do primeiro ao último; `Sem data` só se existir).
+//     item cancelado ficam de fora; meses contínuos do primeiro ao último — SUPERADO pela 112000, ver abaixo: só os meses com movimento; `Sem data` só se existir).
 //   • D4 (Σ meses × rolo): a soma dos meses (só a ORIGEM do rolo, bruta) fecha com o Recebido da variante (líquido da separação, com o item do rolo) quando, em todo
 //     rolo derivado, a quantidade do item do rolo = a baixa de separação. Se NÃO fecha, a diferença vira a linha `Ajuste de rolo` (mes, ano vazio, Recebido = diferença,
 //     A receber 0) depois dos meses — nunca escondida; a soma das linhas de mês (com ela) = o Recebido da variante. Os meses usam arredondamento ACUMULADO
@@ -14,8 +14,8 @@
 //   • FORA do gatilho o resultado é IDÊNTICO ao do core de antes (a9b86fc2): a prova está em "sem o gatilho = idêntico" (6 lojas reais).
 //   • AJUSTES DO POR MÊS (migration 20261231112000, R21 — o dono olhou a prévia 5190; a prova do arquivo está em export-tecido-mes-ajustes.test.ts): no modo por mês
 //     (a) a linha do ARTIGO (nos 2 níveis) e a da COR saem com Mês e Ano em BRANCO (o do cadastro do tecido só vale FORA do modo por mês; o mês fica nas linhas de baixo);
-//     (b) só entram os meses COM movimento (os buckets não nulos do pedido ∪ entrega da variante), em ordem cronológica, e NUNCA sai linha de mês com Recebido = 0 E
-//     A receber = 0 ("Sem data" só com valor ≠ 0); a trava de datas fora de 1900–2100 continua. Os casos marcados "(112000)" aplicam a 112000 DENTRO da txn
+//     (b) só entram os meses COM movimento (os buckets não nulos do pedido ∪ entrega da variante), em ordem cronológica, e NUNCA sai linha de mês cujas colunas de valor
+//     MARCADAS (Recebido e/ou A receber) valem todas 0 ("Sem data" só com valor ≠ 0 nas marcadas); a trava de datas fora de 1900–2100 continua. Os casos marcados "(112000)" aplicam a 112000 DENTRO da txn
 //     (`aplicaTecaj`: idempotente, no-op se já viva) — valem com a cópia no 111000 ou no 112000.
 //     AJUSTE 2 (mesma migration, regerada): a regra "nunca 0 · 0" olha SÓ as colunas de valor que a pessoa MARCOU (oc_recebido_m e/ou oc_a_receber_m): a linha de mês (e a de
 //     Nº do pedido dentro do mês) só sai se pelo menos uma coluna MARCADA tem valor ≠ 0 (só Recebido marcado → o mês só com pedido não aparece). Σ Recebido dos meses
