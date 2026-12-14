@@ -129,6 +129,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.useRealTimers();
+  vi.restoreAllMocks(); // devolve os espiões de setTimeout/clearTimeout do teste do prazo de 10 s
   await act(async () => { root?.unmount(); });
   root = null;
   host?.remove();

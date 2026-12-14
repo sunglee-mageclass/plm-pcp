@@ -12,6 +12,10 @@ import {
   textoFiltroSolto,
   rolarAteCard,
   resolverSubDoProduto,
+  CLASSE_LINHA_CARDS,
+  classeWrapperCard,
+  semItem,
+  comItem,
 } from "@/lib/produto-foco";
 import { produtoPassaFiltroStatus } from "@/lib/kanban-card-selo";
 
@@ -150,5 +154,41 @@ describe("resolverSubDoProduto", () => {
   });
   it("nome que não está na lista: mantém o nome (o canvas filtra por nome) e id nulo", () => {
     expect(resolverSubDoProduto(subs, "Antiga")).toEqual({ id: null, nome: "Antiga" });
+  });
+});
+
+describe("classes do card e da linha de cards (iguais em PA e PI)", () => {
+  const BASE = "scroll-mt-3 w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start";
+  it("wrapper sem foco nem conflito = só a base (scroll-mt-3 inclusive, para a rolagem do foco)", () => {
+    expect(classeWrapperCard({ foco: false, conflito: false })).toBe(BASE);
+  });
+  it("com foco: o anel laranja (CLASSE_ANEL_FOCO) + rounded-lg", () => {
+    expect(classeWrapperCard({ foco: true, conflito: false })).toBe(`${BASE} rounded-lg ${CLASSE_ANEL_FOCO}`);
+  });
+  it("com conflito: o anel âmbar de sempre; foco e conflito juntos = o foco manda (só durante os 10 s)", () => {
+    expect(classeWrapperCard({ foco: false, conflito: true })).toBe(`${BASE} rounded-lg ring-2 ring-amber-400 dark:ring-amber-600`);
+    expect(classeWrapperCard({ foco: true, conflito: true })).toBe(`${BASE} rounded-lg ${CLASSE_ANEL_FOCO}`);
+  });
+  it("a linha de cards leva a folga de 4 px (-mx-1 -mt-1 px-1 pt-1 scroll-px-1) para o anel não ser cortado pelo overflow", () => {
+    expect(CLASSE_LINHA_CARDS).toBe("flex items-start gap-3 overflow-x-auto -mx-1 -mt-1 px-1 pt-1 pb-2 scroll-px-1 max-md:snap-x max-md:snap-mandatory");
+  });
+});
+
+describe("semItem / comItem (atualizadores de Set sem mudar a referência quando nada muda)", () => {
+  it("semItem tira a chave num Set NOVO; chave ausente devolve o MESMO Set (não re-renderiza)", () => {
+    const s = new Set(["a", "b"]);
+    const r = semItem(s, "a");
+    expect([...r]).toEqual(["b"]);
+    expect(r).not.toBe(s);
+    expect([...s]).toEqual(["a", "b"]); // o original não muda
+    expect(semItem(s, "z")).toBe(s);
+  });
+  it("comItem põe a chave num Set NOVO; chave presente devolve o MESMO Set", () => {
+    const s = new Set(["a"]);
+    const r = comItem(s, "b");
+    expect([...r]).toEqual(["a", "b"]);
+    expect(r).not.toBe(s);
+    expect([...s]).toEqual(["a"]);
+    expect(comItem(s, "a")).toBe(s);
   });
 });

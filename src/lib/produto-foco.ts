@@ -14,6 +14,41 @@ export const CLASSE_ANEL_FOCO = "ring-2 ring-orange-500 ring-offset-2";
 /** Por quanto tempo o anel fica (depois some sozinho). */
 export const DURACAO_FOCO_MS = 10_000;
 
+/**
+ * Linha de cards do canvas (PA e PI). `-mx-1 -mt-1 px-1 pt-1` (+ `scroll-px-1`) dá 4 px de folga para o anel do foco (ring 2 px +
+ * offset 2 px) não ser cortado pelo `overflow-x-auto`; a margem negativa devolve o que o padding tirou (o layout fica igual) e o
+ * `scroll-px-1` mantém o snap do celular alinhado com o card.
+ */
+export const CLASSE_LINHA_CARDS =
+  "flex items-start gap-3 overflow-x-auto -mx-1 -mt-1 px-1 pt-1 pb-2 scroll-px-1 max-md:snap-x max-md:snap-mandatory";
+
+/** Anel âmbar do card com conflito de edição pendente (colab). */
+const CLASSE_ANEL_CONFLITO = "rounded-lg ring-2 ring-amber-400 dark:ring-amber-600";
+
+/**
+ * Classes do WRAPPER do card no canvas (`#produto-card-<id>`; PA e PI). `scroll-mt-3` fica sempre (margem da rolagem do foco). O anel do
+ * FOCO (laranja, 10 s) manda sobre o de conflito (âmbar): durante o foco o card em conflito mostra o laranja e depois volta ao âmbar.
+ */
+export function classeWrapperCard({ foco, conflito }: { foco: boolean; conflito: boolean }): string {
+  const base = "scroll-mt-3 w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start";
+  if (foco) return `${base} rounded-lg ${CLASSE_ANEL_FOCO}`;
+  if (conflito) return `${base} ${CLASSE_ANEL_CONFLITO}`;
+  return base;
+}
+
+/** Set sem a chave (Set NOVO); chave ausente devolve o MESMO Set — para `setState` não re-renderizar à toa. */
+export function semItem<T>(s: ReadonlySet<T>, k: T): Set<T> {
+  if (!s.has(k)) return s as Set<T>;
+  const n = new Set(s);
+  n.delete(k);
+  return n;
+}
+
+/** Set com a chave (Set NOVO); chave presente devolve o MESMO Set. */
+export function comItem<T>(s: ReadonlySet<T>, k: T): Set<T> {
+  return s.has(k) ? (s as Set<T>) : new Set(s).add(k);
+}
+
 /** O que a lupa precisa saber de um rascunho (PA e PI têm estes campos; o `id` do PI pode ser nulo num rascunho local). */
 export type DraftFoco = {
   id?: string | null;
