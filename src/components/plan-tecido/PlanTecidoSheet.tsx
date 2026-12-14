@@ -2091,9 +2091,17 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   useEffect(() => {
     if (!focoModelo) { focoUrlConsumidoRef.current = undefined; return; }
     if (!arvore || focoUrlConsumidoRef.current === focoModelo) return;
+    // O Sheet não remonta ao trocar `?colecao=`: a árvore ainda no estado pode ser a da coleção ANTERIOR — espera a desta (senão o "fora da árvore" abaixo seria falso).
+    if (arvore.colecao_id && arvore.colecao_id !== colecaoId) return;
     const si = subIndexDoSlot(arvore, focoModelo);
-    if (si < 0) return; // modelo não está na árvore (ainda) — espera a árvore certa
     focoUrlConsumidoRef.current = focoModelo;
+    if (si < 0) {
+      // Árvore desta coleção já carregada e o modelo não está nela (apagado, de outra coleção, comprado): avisa como o PA/PI e CONSOME o foco da URL (a sub fica)
+      // — antes o link da OC "não fazia nada" e a pessoa ficava sem resposta.
+      toast.warning("Este produto não está mais nesta coleção.");
+      onSubChange?.(subInicial);
+      return;
+    }
     focarSlot(focoModelo, si, { guardado: false });
     onSubChange?.(arvore.subcolecoes[si].subcolecao_id ?? "none");
     // eslint-disable-next-line react-hooks/exhaustive-deps

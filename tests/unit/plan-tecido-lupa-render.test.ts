@@ -377,6 +377,34 @@ describe("PlanTecidoSheet — deep-link ?focoModelo= (dialog da OC) usa o MESMO 
     expect(F.toast.info).toHaveBeenCalledWith("Filtro de Status solto para mostrar o card");
   });
 
+  it("M2 — modelo que NÃO está na árvore (apagado, de outra coleção, comprado): avisa com toast.warning (como o PA/PI), consome o foco da URL (mantém a sub) e não fica pendurado", async () => {
+    F.toast.warning.mockClear();
+    const t = await montar({ subInicial: "s2", focoModelo: "m-fantasma" });
+    await esperar(() => F.toast.warning.mock.calls.length > 0);
+    expect(F.toast.warning).toHaveBeenCalledTimes(1);
+    expect(F.toast.warning).toHaveBeenCalledWith("Este produto não está mais nesta coleção.");
+    expect(t.onSubChange).toHaveBeenCalledWith("s2");           // limpa ?focoModelo=&modo= e MANTÉM o ?sub= (null derrubaria a sub)
+    expect(ultimo()?.foco ?? null).toBeNull();                  // nenhum destaque aplicado
+    expect(cardsNoPlano()).not.toContain("m-fantasma");
+    // re-render com as MESMAS props (a árvore re-semeia, etc.) não avisa de novo: o foco já foi consumido
+    await t.rerender({ subInicial: "s2", focoModelo: "m-fantasma" });
+    await flush(60);
+    expect(F.toast.warning).toHaveBeenCalledTimes(1);
+    // a URL perdeu o foco e a pessoa clica no MESMO link da OC de novo: avisa de novo (rearma como o foco normal)
+    await t.rerender({ subInicial: "s2" });
+    await t.rerender({ subInicial: "s2", focoModelo: "m-fantasma" });
+    await flush(60);
+    expect(F.toast.warning).toHaveBeenCalledTimes(2);
+  });
+
+  it("M2 — modelo que ESTÁ na árvore não avisa nada (o caminho de sempre segue calado de aviso)", async () => {
+    F.toast.warning.mockClear();
+    await montar({ subInicial: "s2", focoModelo: "m3" });
+    await esperar(planoVisivel);
+    expect(ultimo().foco).toBe("m3");
+    expect(F.toast.warning).not.toHaveBeenCalled();
+  });
+
   it("deep-link com o plano SUJO troca de sub sem perguntar (sempre foi assim: nada é descartado)", async () => {
     const t = await montar();
     await abrirSub("Sub A");
