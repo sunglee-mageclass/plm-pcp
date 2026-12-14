@@ -29,7 +29,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "desenvolver", rotulo: "Como desenvolver (preencher o card)", ajuda: [
         { tipo: "passos", itens: [
-          "Clique no card para abrir o Sheet (a ficha completa).",
+          "Clique no card para abrir o Sheet (a ficha completa). Para copiar o nome ou a REF, selecione o texto com o mouse (arraste sobre ele, ou dê duplo clique numa palavra): o card só abre com um clique simples, depois de uma pequena pausa.",
           "Preencha as seções de cima para baixo: Informações Gerais (que inclui a Coleção), equipe/datas, Preço, Ficha de materiais (tecidos, aviamentos, insumos e grade) e Mão de obra.",
           "Clique em “Salvar”. A REF e os SKUs aparecem conforme o produto avança; o custo é recalculado pelo sistema a partir do que você preencheu.",
         ] },
@@ -49,7 +49,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         ] },
       ] },
       { campo: "menu", rotulo: "Outras ações (menu ⋯)", ajuda: [
-        p("No menu “⋯” do card: Duplicar (cria uma cópia ou nova versão), Importar dados (copia a ficha de outro produto como rascunho), Ficha Técnica (abre a impressão) e Cancelar Ordem (devolve o produto ao planejamento). Excluir fica no rodapé."),
+        p("No menu “⋯” do card: Duplicar (cria uma cópia ou nova versão), Importar dados (copia a ficha de outro produto como rascunho), Ficha Técnica (abre a impressão), Histórico (mostra o que mudou no produto e quem mexeu) e Cancelar Ordem (devolve o produto ao planejamento). Excluir fica no rodapé."),
       ] },
       { campo: "filtros", rotulo: "Como buscar e filtrar a lista", ajuda: [
         p("A lupa busca pelo nome ou pela REF. O botão “Filtros” reúne os recortes da lista: eles se somam, e marcar mais de uma opção no mesmo filtro mostra os produtos de qualquer uma delas. A sua escolha fica lembrada para a próxima vez."),
@@ -237,7 +237,20 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     intro: [p("As ações que não são campos, na barra de baixo e no menu “⋯”.")],
     campos: [
       { campo: "enviar_explosao", rotulo: "Enviar à Explosão", ajuda: [p("Envia o produto para o corte/estoque. A partir daí, os campos vindos do Desenvolvimento ficam travados (o botão “Editar” os destrava de novo). Se faltar algum requisito, o “i” ao lado mostra o que falta.")] },
-      { campo: "menu_mais", rotulo: "Menu ⋯ (Duplicar · Importar dados · Ficha Técnica · Cancelar Ordem)", ajuda: [p("Duplicar cria uma cópia (ou nova versão) do produto; Importar dados copia a ficha de outro produto como rascunho; Ficha Técnica abre a impressão; Cancelar Ordem devolve o produto ao planejamento.")] },
+      { campo: "menu_mais", rotulo: "Menu ⋯ (Duplicar · Importar dados · Ficha Técnica · Histórico · Cancelar Ordem)", ajuda: [p("Duplicar cria uma cópia (ou nova versão) do produto; Importar dados copia a ficha de outro produto como rascunho; Ficha Técnica abre a impressão; Histórico abre a linha do tempo do produto (veja “Histórico do card”, logo abaixo); Cancelar Ordem devolve o produto ao planejamento.")] },
+      { campo: "historico", rotulo: "Histórico do card (menu ⋯)", ajuda: [
+        p("No menu “⋯”, “Histórico” abre a linha do tempo do produto, do mais recente para o mais antigo: cada movimento do card entre as etapas do quadro (“Moveu → coluna”) e cada edição (criou, editou, excluiu…), com quem fez e quando. Numa edição, dá para abrir os detalhes e ver o antes e o depois de cada campo."),
+        p("Nos movimentos entre etapas, o histórico mostra quem moveu o card (antes aparecia só “Manual”). Quando foi o próprio sistema que moveu o card, e não uma pessoa arrastando ou escolhendo a coluna, a linha mostra “Automático — disparado por <pessoa>”: a pessoa cuja ação provocou o movimento. Movimentos antigos, de quando o sistema ainda não guardava quem moveu, seguem mostrando só a origem (“Manual”, “Sistema (automático)”…). O nome da coluna é o que a loja usa no quadro; se o card passou por uma coluna que depois saiu do quadro, o histórico mostra o nome que ficou gravado."),
+        p("O botão “Filtros” afunila a lista (os filtros se somam) e um contador mostra “X de Y eventos”:"),
+        { tipo: "lista", itens: [
+          "Pessoa: uma ou mais pessoas. A mesma pessoa reúne os movimentos que ela fez à mão e os automáticos que ela disparou.",
+          "Tipo: Todos, Movimentos de etapa ou Edições.",
+          "Seção: a parte do card a que o evento se refere (o nome em destaque em cada linha).",
+          "De e Até: o período, por dia (os dois dias entram), no fuso da loja.",
+        ] },
+        p("Ao lado do botão fica o interruptor “Ocultar recálculos automáticos (custo)”, sempre à vista. Ele vem desligado — nada some sem você pedir — e, ligado, esconde só os eventos em que mudaram apenas os 7 custos que o sistema recalcula sozinho (o custo previsto da peça, os totais de tecido, forro, entretela e aviamentos e os dois da mão de obra). Uma edição digitada por uma pessoa, como o custo simulado da Tabela de Preço, nunca some; um recálculo que veio junto de qualquer outra alteração também não."),
+        p("Nada é apagado: o filtro só decide o que aparece na tela. Os filtros não ficam guardados — ao fechar o Histórico, voltam todos ao padrão (sem filtro e com os recálculos à mostra)."),
+      ] },
       { campo: "trava_integracao", rotulo: "Trava da Integração", quando: "quando integrado", ajuda: [p("Quando o produto é marcado na Integração, os campos marcados ficam travados para não divergir do que já foi enviado ao e-commerce. BOM, CAD, grade de produção, custos e PCP continuam editáveis. Para destravar, o super admin desfaz a integração.")] },
       { campo: "excluir", rotulo: "Excluir", ajuda: [p("Apaga o produto. Fica travado se o produto é integrável ou integrado — nesse caso é preciso desfazer a integração antes (ação do super admin).")] },
     ],
@@ -296,8 +309,12 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
     titulo: "Lista de coleções",
     intro: [p("A tela de entrada: os cards das coleções planejadas (as mesmas do OTB). É um módulo que depende do OTB estar ligado — sem coleções, o atalho leva você ao OTB para criar.")],
     campos: [
-      { campo: "busca_filtros", rotulo: "Buscar · Ordenar · Filtros", ajuda: [p("A busca encontra pelo nome da coleção OU de uma subcoleção dentro dela. Os filtros (Mês, Ano, Status, Tipo) e a ordenação A–Z ajudam a achar a coleção certa. Tipo é Orçamento ou Poder de venda (vem do OTB); Status é Rascunho ou Confirmada.")] },
+      { campo: "busca_filtros", rotulo: "Buscar · Ordenar · Filtros", ajuda: [p("A busca encontra pelo nome da coleção OU de uma subcoleção dentro dela e, com 2 letras ou mais, também os produtos (veja “Produtos achados na busca”, logo abaixo). Os filtros (Mês, Ano, Status, Tipo) e a ordenação A–Z ajudam a achar a coleção certa. Tipo é Orçamento ou Poder de venda (vem do OTB); Status é Rascunho ou Confirmada.")] },
       { campo: "resumo_card", rotulo: "Resumo do card (modelos · a comprar)", ajuda: [p("Cada card mostra quantos modelos a coleção já tem e o resumo de tecido: “a comprar X m” (em vermelho) quando falta tecido, “tecido coberto” quando o estoque e as OCs cobrem, ou “sem plano de tecido” quando ainda não há necessidade calculada.")] },
+      { campo: "produtos_lista", rotulo: "Produtos achados na busca (lupa)", quando: "2 letras ou mais", ajuda: [
+        p("O mesmo campo de busca da lista (“Buscar coleção ou subcoleção…”) também localiza produtos, mesmo os que estão em outra coleção: com 2 letras ou mais, aparece abaixo dos cards de coleção o bloco “Produtos”, com até 30 resultados (nome · REF · coleção › subcoleção; o produto reprovado leva o selo “Reprovado”). A busca é pelo nome e pela REF, sem diferenciar acento, e aceita mais de uma palavra. Entram os produtos internos (os que consomem tecido) das coleções da loja."),
+        p("Clicar num produto abre a coleção dele já na subcoleção certa, no Modo Plano, com o card destacado. Os cards de coleção, acima, continuam filtrando pelo nome da coleção ou da subcoleção, como sempre; o bloco só acrescenta os produtos."),
+      ] },
     ],
   },
   {
@@ -319,6 +336,21 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
       { campo: "est_plan_sob_compr", rotulo: "EST · PLAN · SOB · COMPR", ajuda: [
         p("Por cor do tecido: EST é o estoque (disponível + a chegar − reserva de outras coleções), PLAN é a necessidade do seu rascunho, SOB é o que sobra e COMPR é o que falta comprar (nunca negativo)."),
         p("O resumo recalcula AO VIVO enquanto você edita — mexer no consumo, nas cores ou na grade muda os números na hora, sem precisar salvar. O “i” ao lado do EST abre o detalhe das 3 parcelas (físico, a chegar e reservado por outras coleções)."),
+      ] },
+      { campo: "lupa", rotulo: "Localizar produto (lupa)", quando: "dentro da coleção", ajuda: [
+        p("Na barra de ferramentas da coleção aberta, o botão “Localizar produto” (a lupa) busca pelo nome ou pela REF — sem diferenciar acento e com mais de uma palavra — em todas as subcoleções da coleção. Ele só serve para localizar: não filtra nem esconde nada, só leva você até o produto."),
+        p("Ao escolher um resultado:"),
+        { tipo: "lista", itens: [
+          "a tela vai para a subcoleção do produto (se houver alterações não salvas, antes pergunta “Descartar alterações?”);",
+          "o planejamento entra no Modo Plano e deixa aberta só a faixa do tecido daquele produto — as outras faixas ficam recolhidas;",
+          "se algum filtro de exibição (Status, Linha ou Categoria de tecido) estivesse escondendo o card, só esse filtro é solto, e um aviso diz qual;",
+          "o card ganha um anel laranja por cerca de 10 segundos e a tela rola até ele.",
+        ] },
+        p("O produto reprovado aparece com o selo “Reprovado” (ele continua achável). A REF mostrada é a oficial: um produto cuja REF ainda não foi revelada aparece sem REF e só se acha pelo nome. A vaga sem produto criado também se acha, só pelo nome e só dentro da coleção aberta, e leva o selo “Vaga”."),
+      ] },
+      { campo: "copiar", rotulo: "Copiar nome e REF do card · arrastar pela alça", quando: "no card", ajuda: [
+        p("No card do produto, o nome e a REF podem ser selecionados com o mouse e copiados — por exemplo, para colar a REF numa busca ou numa planilha: arraste sobre o texto ou dê duplo clique numa palavra. O clique simples no cabeçalho do card continua abrindo e recolhendo, mas só depois de uma pequena pausa (cerca de 0,2 segundo); o duplo clique só seleciona a palavra, sem abrir nem recolher, e com texto selecionado o clique também não faz nada."),
+        p("Para mover o card de categoria no canvas, arraste-o pela alça (o ícone de pontinhos, com a dica “Arraste para outra categoria”), ao lado do “⋯”, no canto do card — não é mais segurando o nome. No Modo Plano o card não se arrasta, então não tem alça."),
       ] },
     ],
   },
@@ -377,6 +409,17 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
           "Clique em “Criar card” (ou “Criar card em Planejamento”, no card do produto) para materializar o produto no quadro.",
           "Produto reprovado é recusado: o sistema avisa e pula os reprovados do lote.",
         ] },
+      ] },
+      { campo: "lupa", rotulo: "Localizar um produto (lupa)", ajuda: [
+        p("A lupa serve para localizar um produto — ela não filtra nem esconde nada. Há duas:"),
+        { tipo: "lista", itens: [
+          "Na lista de coleções: com 2 letras ou mais no campo de busca, aparece abaixo dos cards o bloco “Produtos”, com até 30 produtos da loja (nome · REF · coleção › subcoleção; o reprovado leva o selo “Reprovado”). Clicar num deles abre a coleção e leva direto ao card dele.",
+          "Dentro da coleção aberta: o botão “Localizar produto”, na barra do canvas (ao lado de Filtros), busca em todas as subcoleções da coleção.",
+        ] },
+        p("A busca é pelo nome ou pela REF, sem diferenciar acento, e aceita mais de uma palavra (cada palavra digitada precisa aparecer). Ao escolher um produto, a tela vai para a subcoleção dele (se houver alteração sem salvar, antes pergunta “Descartar alterações?”), abre a seção e o card, rola até ele e o destaca com um anel por cerca de 10 segundos. Se o filtro de Status estava escondendo o card (por exemplo, um produto reprovado), só esse filtro é solto, e um aviso diz isso."),
+      ] },
+      { campo: "copiar", rotulo: "Copiar nome e REF do card", ajuda: [
+        p("O nome e a REF do card do produto podem ser selecionados com o mouse e copiados: arraste sobre o texto ou dê duplo clique numa palavra. O clique simples no cabeçalho do card continua abrindo e recolhendo, mas só depois de uma pequena pausa (cerca de 0,2 segundo); o duplo clique só seleciona a palavra, sem abrir nem recolher, e com texto selecionado o clique também não faz nada."),
       ] },
     ],
   },
@@ -458,6 +501,17 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
           "Registre a Cotação de referência (para prever o custo) e a Cotação final (a efetiva).",
           "Confira as Etapas de pagamento (mercadoria, frete, impostos…): cada uma com base, percentual, vencimento e cotação. Delas saem as parcelas a pagar.",
         ] },
+      ] },
+      { campo: "lupa", rotulo: "Localizar um produto (lupa)", ajuda: [
+        p("A lupa serve para localizar um produto — ela não filtra nem esconde nada. Há duas:"),
+        { tipo: "lista", itens: [
+          "Na lista de coleções: com 2 letras ou mais no campo de busca, aparece abaixo dos cards o bloco “Produtos”, com até 30 produtos da loja (nome · REF · coleção › subcoleção; o reprovado leva o selo “Reprovado”). Clicar num deles abre a coleção e leva direto ao card dele.",
+          "Dentro da coleção aberta: o botão “Localizar produto”, na barra do canvas (ao lado de Filtros), busca em todas as subcoleções da coleção.",
+        ] },
+        p("A busca é pelo nome ou pela REF, sem diferenciar acento, e aceita mais de uma palavra (cada palavra digitada precisa aparecer). Ao escolher um produto, a tela vai para a subcoleção dele (se houver alteração sem salvar, antes pergunta “Descartar alterações?”), abre a seção e o card, rola até ele e o destaca com um anel por cerca de 10 segundos. Se o filtro de Status estava escondendo o card (por exemplo, um produto reprovado), só esse filtro é solto, e um aviso diz isso."),
+      ] },
+      { campo: "copiar", rotulo: "Copiar nome e REF do card", ajuda: [
+        p("O nome e a REF do card do produto podem ser selecionados com o mouse e copiados: arraste sobre o texto ou dê duplo clique numa palavra. O clique simples no cabeçalho do card continua abrindo e recolhendo, mas só depois de uma pequena pausa (cerca de 0,2 segundo); o duplo clique só seleciona a palavra, sem abrir nem recolher, e com texto selecionado o clique também não faz nada."),
       ] },
     ],
   },

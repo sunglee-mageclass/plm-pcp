@@ -212,11 +212,11 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     campos: [
       { campo: "montar", rotulo: "Montar e baixar o arquivo", ajuda: [
         { tipo: "passos", itens: [
-          "Clique em “Configurar” (a prévia fica no topo da tela; a janela traz, nesta ordem, Tipo, 1. Recorte, 2. Níveis e 3. Colunas). Em “Tipo”, escolha o que exportar (Produto, Tecido, Aviamento ou Insumo) — a lista de colunas muda conforme o tipo. Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
+          "Clique em “Configurar” (a prévia fica no topo da tela; a janela traz, nesta ordem, Tipo, 1. Recorte, 2. Níveis, 3. Colunas e, no tipo Produto, 4. Arquivo). Em “Tipo”, escolha o que exportar (Produto, Tecido, Aviamento ou Insumo) — a lista de colunas muda conforme o tipo. Em “1. Recorte”, escolha a Coleção — uma específica ou “Todas as coleções” (a loja inteira). Com uma coleção escolhida, dá para afinar pela Subcoleção (com “Todas as coleções”, a subcoleção fica desabilitada).",
           "Em “2. Níveis”, escolha o detalhe: “SKU” (1 linha por produto), “Até cor” (pai + 1 linha por cor) ou os dois. O tamanho não é mais um nível: a grade por tamanho vira colunas (uma por tamanho) — por variante nas linhas de cor e, na aba SKU, o total por tamanho.",
           "Em “3. Colunas”, marque os campos que viram colunas do arquivo. A lista mostra só as colunas que valem para os níveis marcados; as que não valem ficam ocultas (não apagadas).",
           "Confira a prévia (as primeiras linhas do menor nível marcado, só com as colunas que valem para ele).",
-          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível, cada aba só com as colunas que valem para o nível dela (se as colunas marcadas só valem em um dos níveis, sai um CSV só com ele — a prévia avisa). O arquivo baixado é completo, sem limite.",
+          "Clique em “Baixar”. Um nível só gera um CSV; dois níveis geram um Excel com uma aba por nível, cada aba só com as colunas que valem para o nível dela (se as colunas marcadas só valem em um dos níveis, sai um CSV só com ele — a prévia avisa). Exceção: no tipo Produto, com “Destacar em vermelho” ligado (o padrão, veja “Destacar em vermelho o que falta preencher” em “Prévia e Baixar”), o arquivo sai sempre em Excel, mesmo com um nível só. O arquivo baixado é completo, sem limite.",
         ] },
       ] },
     ],
@@ -237,7 +237,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     campos: [
       { campo: "niveis", rotulo: "SKU · Até cor", ajuda: [
         p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas: por cor nas linhas de cor e, no SKU, o total por tamanho)."),
-        p("Um nível só gera um arquivo CSV; dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base, Cor apelido, Shooting e Data de shooting; a aba Até cor sem as colunas de Serviço por linha. Se as colunas marcadas só têm valor em um dos níveis (ex.: só Cor base), a outra aba é pulada e o arquivo sai como CSV só com o nível que tem colunas — a prévia avisa."),
+        p("Um nível só gera um arquivo CSV (no tipo Produto, com “Destacar em vermelho” ligado, o arquivo sai em Excel mesmo com um nível só); dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base, Cor apelido, Shooting e Data de shooting; a aba Até cor sem as colunas de Serviço por linha. Se as colunas marcadas só têm valor em um dos níveis (ex.: só Cor base), a outra aba é pulada e o arquivo sai como CSV só com o nível que tem colunas — a prévia avisa."),
       ] },
     ],
   },
@@ -255,14 +255,36 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
         p("No grupo “Fluxo” das colunas do produto há 3 colunas do card: “Status”, “Lacrado” e “Molde”. “Status” sai com o nome que a tela mostra — Em planejamento, Em desenvolvimento, Aprovado ou Reprovado (produto sem status sai como Em planejamento); “Lacrado” sai como Sim ou Não; “Molde” sai com o texto do molde, e em branco quando o produto não tem."),
         p("As 3 são só leitura: aparecem na prévia e no arquivo, mas não dá para editá-las na prévia — para mudar o valor, abra o produto no Planejamento. Valem nos dois níveis (etiqueta “SKU · Cor”): o mesmo valor do produto se repete na linha de cada cor."),
       ] },
-      { campo: "colunas_tecido", rotulo: "Colunas do tecido (OC, estoque, CQ e compras)", quando: "tipo Tecido", ajuda: [
-        p("No tipo Tecido, além dos campos do cadastro, há 12 colunas de movimentação, em 4 grupos: OC (Pedido, Recebido, A receber), Estoque (físico, previsto e reservado), CQ (OK, pendente e alerta) e Compras (Nº de OCs, Cancelado e Última entrega). Os números são em metros (kg é convertido pelo rendimento do artigo) e saem pelas mesmas contas da tela de Estoque. Uma coluna só é calculada quando está marcada."),
+      { campo: "colunas_tecido", rotulo: "Colunas do tecido (Tipo, OC, estoque, CQ e compras · por mês e por pedido)", quando: "tipo Tecido", ajuda: [
+        p("No tipo Tecido, além dos campos do cadastro, há 12 colunas de movimentação, em 4 grupos: OC (Recebido e A receber), Estoque (físico, previsto e reservado), CQ (OK, pendente e alerta) e Compras (Nº de OCs, Cancelado, Última entrega e Nº do pedido). Os números são em metros (kg é convertido pelo rendimento do artigo) e saem pelas mesmas contas da tela de Estoque. Uma coluna só é calculada quando está marcada."),
         p("Valem nos dois níveis: no nível do artigo (o pai) a coluna mostra o TOTAL do artigo; no nível por variante, cada cor mostra o seu valor — e a linha do pai continua trazendo o total do artigo. Por isso, ao somar a coluna no Excel, some só as linhas de variante (ou use o nível do artigo), senão o total entra em dobro. No arquivo Excel (.xlsx, com 2 níveis marcados) as colunas numéricas (metros, estoque, Nº de OCs) saem como número, então o Excel soma direto (o separador decimal segue a configuração regional); no CSV (1 nível) quem decide o tipo é o Excel ao abrir — para somar, use 2 níveis ou importe o CSV como dados. A soma das variantes pode diferir do total do artigo em alguns centésimos de metro, por arredondamento. “Nº de OCs” (OCs distintas) e “Última entrega” (a data mais recente) não são somas: no pai são a contagem e a data do artigo inteiro."),
         { tipo: "passos", itens: [
           "Recebido = o que entrou de OC recebida, já descontada a separação de rolo — é o mesmo “Recebido” da tela de Estoque. A receber = o pedido dos itens ainda em OC encomendada; numa OC já recebida a diferença entre pedido e recebido NÃO vira “a receber”.",
-          "Só o rolo DERIVADO de separação (o que tem origem: foi separado de outra OC, uma transferência interna — inclusive o já cancelado) fica fora de Pedido, Cancelado, Nº de OCs e Última entrega. O rolo AVULSO (estoque inicial lançado direto, sem origem) conta como compra normal.",
-          "Pedido inclui a quantidade pedida da reposição de troca, então “Pedido − Recebido − A receber” pode não dar zero: pode dar positivo (recebimentos parciais, trocas ainda não recebidas) ou negativo (recebido acima do pedido, rolo etc.). Cancelado também inclui o tecido substituído numa troca (o original da troca vira cancelado); por isso Pedido + Cancelado conta o original e a reposição, e é tudo o que foi pedido nas OCs de compra.",
+          "Só o rolo DERIVADO de separação (o que tem origem: foi separado de outra OC, uma transferência interna — inclusive o já cancelado) fica fora de Cancelado, Nº de OCs e Última entrega — e também das linhas de mês e de pedido descritas abaixo. O rolo AVULSO (estoque inicial lançado direto, sem origem) conta como compra normal.",
+          "Cancelado também inclui o tecido substituído numa troca (o original da troca vira cancelado). A coluna “Pedido” saiu da lista: nas linhas de mês ela era o mesmo que “A receber”, então ficaram só “Recebido” e “A receber”; uma marcação antiga de “Pedido” é ignorada, sem erro.",
           "Estoque previsto pode ser negativo (reserva maior que o físico), como no Estoque. 0 é valor real: sem movimento a coluna mostra 0; “Última entrega” vazia = nenhuma OC recebida. Tecido em kg sem rendimento cadastrado mostra 0 m.",
+        ] },
+        p("“Tipo” (no grupo Cadastro, vale nos dois níveis) diz o papel em que o tecido mais aparece nas fichas técnicas dos produtos da loja: Tecido, Forro ou Entretela (em caso de empate vale nesta ordem: Tecido, Forro, Entretela). Um tecido que ainda não está em nenhuma ficha sai como “Sem uso nas fichas”."),
+        p("Tecido por mês: marque o nível “Até variante”, as colunas “Mês” e “Ano” e “Recebido” e/ou “A receber”. O arquivo passa a ter, logo abaixo da linha de cada cor, uma linha por mês — e os tecidos saem agrupados por Tipo (Tecido, Forro, Entretela e, por último, Sem uso nas fichas), depois por categoria e subcategoria."),
+        { tipo: "lista", itens: [
+          "Em cada linha de mês, “Recebido” é o que chegou naquele mês (pela data de entrega das OCs já recebidas) e “A receber” é o que foi pedido naquele mês (pela data do pedido da OC, seja qual for a situação dela hoje). Por isso a soma do “A receber” dos meses não precisa bater com o “A receber” da linha da cor (que é só o que ainda falta chegar); já a soma do “Recebido” dos meses bate com o “Recebido” da cor.",
+          "Os meses vêm em sequência, do primeiro ao último mês com movimento, por extenso (Janeiro, Fevereiro…), com 0 nos meses sem nada. Nessas linhas só Mês, Ano, Recebido e A receber têm valor; o resto fica em branco.",
+          "Pedido ou entrega sem data — ou com uma data fora de 1900–2100, quase sempre erro de digitação — vai para uma linha “Sem data” (escrito nas colunas Mês e Ano).",
+          "Em alguns tecidos o “Recebido” da cor e a soma dos meses não fecham, porque um rolo está com a quantidade diferente da baixa de separação. Nesse caso a diferença nunca fica escondida: aparece numa linha “Ajuste de rolo” (na coluna Mês) logo depois dos meses daquela cor, e a soma dos meses, com ela, volta a bater com o total da cor.",
+        ] },
+        p("Totais do arquivo por mês — só no arquivo baixado: a prévia é paginada por tecido e um total parcial enganaria (a prévia avisa disso)."),
+        { tipo: "lista", itens: [
+          "Quando o arquivo traz 2 ou mais Tipos, cada Tipo termina com uma linha “Total <Tipo>” (por exemplo “Total Forro”); com um Tipo só não há subtotal. A última linha é sempre o “Total geral”.",
+          "Os totais somam só as colunas em metros (Recebido, A receber, Estoque físico, previsto e reservado, CQ OK, pendente e alerta, e Cancelado) e só as linhas de cada cor (no nível Cabeçalho, as linhas dos tecidos). Linhas de mês, “Sem data”, “Ajuste de rolo”, de pedido e a linha do artigo (o pai) nunca entram na soma — senão o total contaria em dobro.",
+          "No Excel (.xlsx), a linha de cada cor que tem meses logo abaixo sai pintada de azul-claro e as linhas de total saem em negrito. Cor e negrito só existem no Excel: o tecido não força o Excel, então com um nível só o arquivo sai em CSV, com as mesmas linhas de mês e de total, só que sem cor.",
+        ] },
+        p("“Nº do pedido” (grupo Compras) traz o número da OC, em linhas de pedido:"),
+        { tipo: "lista", itens: [
+          "Com Mês e Ano marcados: dentro de cada mês, uma linha por pedido que se moveu naquele mês (foi pedido ou chegou), com o Recebido e o A receber daquele pedido.",
+          "Sem Mês e Ano: uma linha por pedido logo abaixo da linha da cor, com o que chegou (Recebido) e o que falta chegar (A receber) daquele pedido — aqui o A receber é só o que ainda falta chegar, como na linha da cor. Se houver “Ajuste de rolo”, ele aparece nesta coluna.",
+          "OC sem número aparece como “(sem nº)”.",
+          "A coluna só tem valor no nível “Até variante” (no nível Cabeçalho ela sai em branco) e só aparece com Recebido e/ou A receber marcados; a prévia avisa quando o Nº do pedido vai sair em branco por um desses motivos.",
+          "Uma linha de pedido pode mostrar 0,01 m a mais ou a menos do que a OC, por arredondamento: o sistema reparte o arredondamento para que a soma das linhas de pedido sempre feche com a linha do mês (ou da cor).",
         ] },
       ] },
     ],
@@ -270,7 +292,18 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
   {
     id: "previa-baixar",
     titulo: "Prévia e Baixar",
-    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite. No arquivo Excel (.xlsx, 2 níveis) os valores numéricos (preços, metros, quantidades) saem como número, para somar direto, e os códigos (NCM, REF, SKU) saem como texto, sem perder zeros à esquerda. No CSV (1 nível) é o Excel que decide o tipo ao abrir (um NCM com zeros à esquerda pode virar número, e o decimal pode ser mal lido no Excel em português): para somar ou preservar os zeros, use 2 níveis ou importe o CSV como texto/dados. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
+    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite. No arquivo Excel (.xlsx — 2 níveis, ou o tipo Produto com “Destacar em vermelho” ligado) os valores numéricos (preços, metros, quantidades) saem como número, para somar direto, e os códigos (NCM, REF, SKU) saem como texto, sem perder zeros à esquerda. No CSV (1 nível) é o Excel que decide o tipo ao abrir (um NCM com zeros à esquerda pode virar número, e o decimal pode ser mal lido no Excel em português): para somar ou preservar os zeros, use 2 níveis ou importe o CSV como texto/dados. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
+    campos: [
+      { campo: "destacar_obrigatorios", rotulo: "Destacar em vermelho o que falta preencher", quando: "tipo Produto · ao baixar", ajuda: [
+        p("Na janela “Configurar”, o tipo Produto tem a seção “4. Arquivo”, com a caixa “Destacar em vermelho o que falta preencher (obrigatórios da Integração)”. Ela vem marcada por padrão e a sua escolha fica lembrada. Com a caixa marcada, ao Baixar, toda célula vazia de uma coluna que a Integração da loja exige sai pintada de vermelho — assim você vê de uma vez o que ainda falta preencher nos produtos. Os valores do arquivo não mudam; muda só a cor das células."),
+        { tipo: "lista", itens: [
+          "O vermelho só vale para as colunas que estão no arquivo: coluna que você não marcou não é conferida. “Vazio” é a célula em branco (ou só com espaços); o número 0 conta como preenchido.",
+          "A Cor base só é conferida nas linhas de cor, e o SKU só nas linhas do produto (na linha de cor o SKU não é cobrado). Alguns campos da Integração nunca ficam vermelhos: Foto, Aviamentos e Tamanho (não são colunas deste arquivo) e Cor apelido (a Integração não a cobra).",
+          "Cor só existe em Excel. Por isso, com a caixa marcada o arquivo do Produto sai sempre em Excel (.xlsx), mesmo com um nível só — sem a caixa, um nível só continua saindo em CSV.",
+          "Antes de gerar o arquivo, o sistema lê a lista de campos obrigatórios da Integração da loja. Se essa leitura falhar, aparece o aviso “Não foi possível ler os campos obrigatórios da Integração. Nada foi baixado.” e nenhum arquivo é gerado — para baixar mesmo assim, desmarque a caixa.",
+        ] },
+      ] },
+    ],
   },
 ];
 
