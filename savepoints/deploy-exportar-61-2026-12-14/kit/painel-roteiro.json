@@ -1,0 +1,123 @@
+[
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo01-ler-e-preparar",
+    "lida": false,
+    "ordem": 1065,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "O deploy 61º leva o lote que você aprovou na prévia 5190: Exportar (destacar obrigatórios em vermelho + tecido por mês e por nº do pedido) + lupa de produto + copiar nome/REF + histórico \"quem moveu\". Tem BANCO (5 migrations; nenhuma muda dado e nenhuma trava tabela: só criam 2 funções e trocam o texto de 2) e SITE. Quem RODA é você, na ordem destes 11 passos. A prévia 5190 continua no ar: não precisa fazer nada nela.\n\nO QUE MUDA\n• Exportar dados › Produto: opção \"Destacar em vermelho o que falta preencher (obrigatórios da Integração)\" (vem ligada): o arquivo sai em Excel com as células vazias das colunas obrigatórias pintadas de vermelho.\n• Exportar dados › Tecido: \"por mês\" (sob cada tecido/cor, uma linha por mês COM movimento, e a coluna Tipo) e \"por nº do pedido\" (uma linha por pedido). Subtotais por Tipo e Total geral em cinza claro e negrito, na prévia e no arquivo. \"A receber\" do mês = o que AINDA falta chegar dos pedidos daquele mês; a linha da cor é a soma exata dos meses.\n• Lupa de produto (\"Localizar por nome ou REF…\") no Plan. Tecido, no Produto Acabado e no Produto Importado: encontra e destaca o produto, sem esconder os outros.\n• Copiar nome e REF: nos cards do Plan. Tecido, nos de Produto Acabado/Importado e na lista do Planejamento, dá para selecionar o nome/REF e copiar sem abrir o card (no Plan. Tecido o card arrasta pela alça).\n• Histórico do produto: mostra QUEM moveu o card em cada etapa (também nos movimentos antigos), tira a duplicidade do \"Editou Modelo\" do movimento e ganha filtros (pessoa, tipo, seção, período) e o interruptor \"Ocultar recálculos automáticos (custo)\", desligado por padrão.\n\nAVISOS\n• A biblioteca de planilhas do sistema mudou (SheetJS oficial 0.20.3 + a de estilos). Por isso, DEPOIS do deploy, teste IMPORTAR uma planilha e exportar um Relatório (está no Passo 9).\n• No Exportar de Tecido pode aparecer uma linha \"Ajuste de rolo\" (hoje: Ave Rara, POLY POWER MESH / AMARELO, +73,13 m). É a diferença de um rolo que já existe nos dados (item do rolo ≠ baixa de separação), NÃO é erro do Exportar.\n• Quem estiver com o sistema aberto precisa RECARREGAR (Cmd+Shift+R) depois do site novo.\n• O banco vem ANTES do site, e o site LOGO DEPOIS. Site velho + banco novo por alguns minutos é aceitável: o Exportar de Tecido do site velho mostra linhas de mês sem os totais e o resto fica como era. Site novo + banco velho NÃO pode: o \"Baixar com destaque em vermelho\" dá erro e não baixa nada; o Tecido por mês/pedido dá \"exportar_campo_invalido: tipo|oc_numero_pedido\"; o Histórico segue só com \"Manual\".\n\nORDEM: backup → Passo 0 → ida do banco → conferir → portão do site (precisa de INTERNET: baixa o SheetJS de cdn.sheetjs.com) → conferir a versão ativa → publicar → conferir na tela → limpar.\n\nQUANDO: a ida só mexe em catálogo (milissegundos, sem trava de tabela), então qualquer hora serve; prefira um horário calmo. Me diga a hora em que vai rodar.\n\nPREPARAR (uma vez), num terminal NOVO (o kit para se achar variável de ensaio ou do Supabase no terminal):\n1) Criar o arquivo com a URL do banco. Ele some quando o Mac reinicia. Rode o comando abaixo, cole a URL do banco de sempre (Supabase › Session pooler, com a senha) e aperte Enter. Nada aparece enquanto você cola. No fim deve aparecer 1:\nbash -c 'umask 077; set -o noclobber; f=/tmp/dburl.txt; read -rsp \"Cole a URL do banco e aperte Enter: \" U; echo; rm -f -- \"$f\"; printf \"%s\\n\" \"$U\" > \"$f\" || { echo \"PARE: o arquivo reapareceu no meio — me avise\"; exit 1; }; [ -L \"$f\" ] && { echo \"PARE: arquivo suspeito — me avise\"; exit 1; }; grep -c ruinwcuabilumcspeyjk \"$f\"'\nSe aparecer 0, a URL colada não é a do banco certo: rode o comando de novo.\n2) Proteger o .env:\nchmod 600 \"/Users/sunglee/PLM + Criação/plm-pcp/.env\"\n\nSe algum script disser \"não consegui ler /tmp/dburl.txt\", refaça o item 1. Se disser que o arquivo está com permissão aberta, rode o chmod 600 que ele mostra e rode o script de novo (nada foi feito). Nunca cole a senha do banco no chat nem no painel.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 1 de 11: ler o que muda e preparar o terminal"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo02-backup",
+    "lida": false,
+    "ordem": 1066,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/exportar-vermelho-tecido/savepoints/deploy-exportar-61-2026-12-14/kit\" && ./backup.sh\n\nAntes: abra o Docker Desktop (o backup usa uma ferramenta que mora nele) e rode este passo NO DIA da ida: a ida só aceita backup de menos de 6 horas.\n\nO que deve aparecer:\n• \"OK _exportar_tecidos_core: md5 = ANTES esperado (a9b86fc2…)\" e \"OK historico_modelo: md5 = ANTES esperado (0962a09b…)\";\n• duas linhas \"OK ...: ausente (função NOVA do lote ...)\" (exportar_obrigatorios e o _core dela: elas ainda não existem em produção);\n• \"OK 2 funções, ...\" (o texto exato das 2 funções que a ida troca, guardado para a volta manual);\n• \"OK estado das 5 migrations gravado: obrigatórios = ANTES | tecido por mês = ANTES | por pedido = ANTES | ajustes = ANTES | histórico = ANTES | core do tecido no nível 0 de 3\";\n• \"OK <tamanho> -> .../prod-public-auth.dump (… tabelas com dados no sumário, inclusive public.modelos e auth.users)\" (o tamanho varia: é o do dump de hoje);\n• no fim: \"Marcador OK-COMPLETO gravado: a ida aceita esta pasta por 6 horas.\"\n\nSe aparecer \"AVISO ... está no estado ..., não no ANTES\" ou \"o md5 ... NÃO é nenhum dos esperados\": pare e me avise. Se o backup parar com uma mensagem de erro (\"BACKUP INCOMPLETO\", \"o dump NÃO lista…\", \"o pg_dump falhou\" ou \"o container supabase_db_banco-local não está rodando\"): nada foi aplicado em produção; abra o Docker Desktop, se for o caso, e rode de novo; se repetir, me avise.\nA ida do Passo 4 não anda sem este backup (menos de 6 horas). A pasta nova fica em ~/backup-exportar-61-1412/ e tem dado de produção: só você lê. NÃO apague.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 2 de 11: backup (só leitura em produção)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo03-passo0",
+    "lida": false,
+    "ordem": 1067,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/exportar-vermelho-tecido/savepoints/deploy-exportar-61-2026-12-14/kit\" && ./passo0.sh\n\n→ COLE A SAÍDA INTEIRA DE VOLTA AQUI. Pode rodar antes da janela.\n\nO que deve aparecer no fim:\n• a lista RESUMO, com todas as linhas \"OK\" (os \"AVISO\" normais são: artigos sem uso nas fichas — a coluna Tipo mostra \"Sem uso nas fichas\" para eles — e o provedor de locale do banco);\n• \"VEREDITO ok. base60=OK m100000=ANTES m110000=ANTES m111000=ANTES m112000=ANTES m120000=ANTES tec_nivel=0 | lojas=<n> ...\" (os números — lojas, movimentos, auditoria, OCs — são só informativos e variam).\n\nO que ele confere: o código (git); que o banco está no 60º (Lançamento configurável + Status/Lacrado/Molde); o estado de cada migration pelo texto das funções (ANTES = a ida aplica; o Tecido tem uma cadeia de 4 textos a9b86fc2 → 2790ed75 → 44a6bb16 → dd8baaa5 e o nível 0 é o de hoje); que as migrations entre o 60º e este código são exatamente as 5 desta entrega (nenhuma outra pendente); e os números que a ida compara depois (movimentos do histórico, auditoria, OCs de tecido).\nQualquer linha com INESPERADO ou PARE = pare e me avise (nada foi aplicado). O que PARA são as linhas INESPERADO ou PARE: aí pare e me avise (nada foi aplicado). Números diferentes dos de ontem não são problema; se algo parecer estranho, me pergunte antes de seguir.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 3 de 11: Passo 0 (só leitura) — cole a saída aqui"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo04-ida-do-banco",
+    "lida": false,
+    "ordem": 1068,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/exportar-vermelho-tecido/savepoints/deploy-exportar-61-2026-12-14/kit\" && ./ida.sh\n\nEle refaz o Passo 0, exige o backup do Passo 2, mostra o ALVO (sem senha; tem de ser o banco de produção) e pede SIM. Aplica as 5 migrations em ordem (só o que ainda está ANTES: ele decide pelo texto atual das funções) e diz quanto tempo levou cada uma. Cada uma leva milissegundos: só mexem em catálogo (criam 2 funções e trocam o texto de 2), sem trava de tabela e sem tocar em login ou arquivos.\n\nSe aparecer 55P03 ou 40P01: NADA mudou naquela migration; rode ./ida.sh de novo (o que já está pronto ele pula). Qualquer outro erro: pare e me avise (não tente de novo no escuro).",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 4 de 11: ida do banco"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo05-conferir-o-banco",
+    "lida": false,
+    "ordem": 1069,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "Na saída da ida, confira (e cole aqui se quiser que eu confira):\n• 5 linhas \"<<< 2026123… OK (levou … s)\" (obrigatórios, tecido por mês, por pedido, ajustes e histórico), cada uma seguida de \"estado: m… = DEPOIS\";\n• a tabela PÓS-IDA: 4 funções com md5_vivo igual a md5_depois (7f30d0e1, c236bd88, dd8baaa5, dc0828e8) e \"exportar_obrigatorios_existe = t / historico_definer_e_stable = t\";\n• \"OK: as 5 migrations DEPOIS | core do tecido no nível 3 (dd8baaa5) | historico_modelo no dc0828e8 | exportar_obrigatorios() existe | modelo_kanban_historico N -> N, audit_log N -> N, ocs_tecido N -> N (nenhuma diminuiu)\". Um \"AVISO ... passou de A para B\" no audit_log é só alguém usando o sistema durante a janela: normal. Se alguma contagem DIMINUIR, o script para: não publique e me avise;\n• \"BANCO PRONTO\".\n\nEspere uns 10 segundos (o sistema recarrega o esquema do banco). Se algo não bater: NÃO siga para o site e me avise (a volta é o Passo 11).",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 5 de 11: conferir o resultado do banco (antes do site)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo06-portao-do-site",
+    "lida": false,
+    "ordem": 1070,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/exportar-vermelho-tecido/savepoints/deploy-exportar-61-2026-12-14/kit\" && ./portao-site.sh\n\nPRECISA DE INTERNET: ele faz \"npm ci\" numa cópia limpa e baixa o SheetJS de cdn.sheetjs.com (a biblioteca de planilhas mudou neste lote). Se parar com \"o CDN da SheetJS não respondeu ... tente de novo mais tarde\", espere um pouco e rode de novo: nada foi publicado (o banco já está pronto; site velho + banco novo por pouco tempo é aceitável).\n\nConfere o banco (as 5 migrations prontas), o código e o .env de produção, monta uma CÓPIA LIMPA do código em ~/deploy-build/exportar-61 (a sua prévia 5190 e esta pasta não são mexidas), instala as dependências lá, faz o build, apaga a cópia do .env que o build deixa dentro de dist/, confere que não há chave de serviço nem senha de banco em nenhum arquivo e simula o deploy.\n\nO que deve aparecer: \"bundle do cliente leva o host do Supabase de produção\", \"dist/ sem nenhum .dev.vars e sem o valor ... das … variável(is) secreta(s) do .env\", \"Worker (gzip, estimativa pelo script): cerca de 2380 KiB\" (o 60º no ar tem cerca de 2551; PARA se passar de 2900; limite 3072) e, no fim, \"Portão OK. NADA foi publicado.\"\nQualquer linha com PARE: pare e cole a saída aqui.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 6 de 11: portão do site (não publica)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo07-versao-ativa",
+    "lida": false,
+    "ordem": 1071,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "( cd ~/deploy-build/exportar-61 && npx wrangler deployments status --name sistrama )\n\nTem de mostrar a linha: (100%) b856b969-8ac3-444c-945a-44d2ea918f04   (o 60º, Lançamento configurável + Status/Lacrado/Molde).\nSe mostrar OUTRA versão, ou mais de uma, PARE e me avise: houve deploy depois do 60º e este site o desfaria.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 7 de 11: conferir a versão ativa no Cloudflare"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo08-publicar",
+    "lida": false,
+    "ordem": 1072,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "( cd ~/deploy-build/exportar-61 && npx wrangler deploy )\n\nOs parênteses deixam o seu terminal FORA da cópia de build, que o Passo 10 apaga. Use SÓ este comando (não rode \"npm run deploy\": ele pula as checagens do kit). Não rode outro build entre o portão e este deploy; se rodar, refaça o Passo 6.\nAnote o Version ID NOVO e me diga. O de volta é o do 60º: b856b969-8ac3-444c-945a-44d2ea918f04.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 8 de 11: publicar o site (só você; logo depois do banco)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo09-conferir-na-tela",
+    "lida": false,
+    "ordem": 1073,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "Recarregue com Cmd+Shift+R e confira:\n• Exportar dados › Produto › Configurar: na seção \"4. Arquivo\" aparece \"Destacar em vermelho o que falta preencher (obrigatórios da Integração)\". Baixe um arquivo pequeno e abra no Excel: as células vazias das colunas obrigatórias estão em vermelho (o arquivo sai em .xlsx).\n• Exportar dados › Tecido: marque Mês/Ano e Recebido/A receber: sob cada cor aparecem as linhas de mês COM movimento, há a coluna Tipo e as linhas de Subtotal por Tipo e Total geral em cinza claro e negrito, na prévia e no arquivo. (A prévia mostra no máximo 50 tecidos: se ela vier cortada, os subtotais por Tipo podem não aparecer na tela, mas o arquivo baixado tem tudo.) Marque \"Nº do pedido\" no nível \"Até variante\": uma linha por pedido. Se aparecer a linha \"Ajuste de rolo\" (Ave Rara, POLY POWER MESH / AMARELO, +73,13 m), é dado de rolo, não erro.\n• Plan. Tecido: a lupa \"Localizar por nome ou REF…\" encontra um produto, abre e destaca o card; o nome e a REF do card podem ser selecionados e copiados sem abrir o card; o card arrasta pela alça.\n• Produto Acabado e Produto Importado: a lupa localiza e destaca o produto; nome e REF copiam sem abrir o card. Na lista do Planejamento, selecionar o nome/REF também não abre o card.\n• Abra um produto › Histórico: cada movimento de etapa mostra o NOME de quem moveu (também os movimentos antigos); há os filtros (pessoa, tipo, seção, período) e o interruptor \"Ocultar recálculos automáticos (custo)\", desligado.\n• TESTE A BIBLIOTECA DE PLANILHAS (ela mudou neste deploy): na Loja Teste, Cadastro › Importar dados: escolha uma planilha pequena e veja a análise aparecer (não precisa confirmar a importação). E em Dashboard › Relatórios gere um relatório e baixe o Excel: o arquivo tem de abrir normalmente.\n• Um produto que já existia abre e salva normalmente.\nSe algo estiver errado, me diga antes de mexer em qualquer coisa: a volta é o Passo 11.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 9 de 11: conferir na tela (Cmd+Shift+R)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo10-limpar-a-copia",
+    "lida": false,
+    "ordem": 1074,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "cd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/exportar-vermelho-tecido\" && git worktree remove --force ~/deploy-build/exportar-61\n\nA cópia guarda o .env e o dist; só apague depois de tudo conferido. NÃO apague /tmp/dburl.txt nem as pastas ~/backup-*: ainda há deploys na fila que os usam, e ~/backup-exportar-61-1412 é a volta manual deste. Também NÃO apague a pasta exportar-vermelho-tecido (a worktree) na faxina enquanto a volta puder ser necessária: os comandos de volta partem dela.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 10 de 11: limpar a cópia de build (depois de tudo conferido)"
+  },
+  {
+    "fixada": true,
+    "id": "m-deploy61-passo11-volta",
+    "lida": false,
+    "ordem": 1075,
+    "quando": "a combinar",
+    "ref": "branch exportar/vermelho-tecido-mes · BANCO (5 migrations) + SITE · volta = site 60º b856b969-8ac3-444c-945a-44d2ea918f04 e depois ./volta.sh · kit: savepoints/deploy-exportar-61-2026-12-14/kit",
+    "texto": "Só use se precisar desfazer. A ORDEM importa: o SITE volta ANTES do banco (site novo com banco desfeito dá erro no \"Baixar com destaque em vermelho\" e no Tecido por mês/pedido).\n\n1) SITE: painel Cloudflare (Workers › sistrama › Deployments), volte ao Version ID do 60º b856b969-8ac3-444c-945a-44d2ea918f04 — ou pelo terminal:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/exportar-vermelho-tecido\" && npx wrangler rollback b856b969-8ac3-444c-945a-44d2ea918f04 --name sistrama\n\n2) BANCO (pede SIM e mostra o que volta): desfaz as 5 migrations na ordem inversa — histórico, ajustes do tecido, por pedido, por mês e, por último, apaga as 2 funções dos obrigatórios. Decide pelo texto atual das funções (só desfaz o que está DEPOIS). Roda a qualquer hora, é rápido (só catálogo) e NÃO apaga nem altera nenhum dado. O banco volta ao ANTES de verdade:\ncd \"/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/exportar-vermelho-tecido/savepoints/deploy-exportar-61-2026-12-14/kit\" && ./volta.sh\n\nNÃO há \"volta-drop\" neste deploy: nenhuma tabela, coluna ou dado novo ficou para trás.\n\n⚠️ Com a ida aplicada, o desfazer antigo 20261226110000_export_tecido_colunas_down RECUSA (ele só aceita o texto a9b86fc2 do tecido); o 20261212100000_exportar_por_tipo_down faz DROP do core do tecido SEM checar nada e o 20261121100000_f5_historico_audit_down faz DROP de historico_modelo SEM checar nada: esses só valem DEPOIS desta volta. Rode o ./volta.sh ANTES de todos eles. Se o ./volta.sh PARAR com INESPERADO, não insista nem rode a ida: me avise (cada desfazer pode ser aplicado sozinho, em ordem inversa, por mim).\n⚠️ NUNCA reaplique migrations antigas com a ida deste deploy no banco: 20261212100000 faz CREATE OR REPLACE do core do tecido SEM guarda (voltaria calada ao texto de 12/dez); 20261226110000 tem guarda (só aceita o texto a9b86fc2/c924f282) e RECUSA com a ida viva; 20261121100000 refaz historico_modelo e tem guardas de outras funções que hoje divergem (recusaria antes) — e, como já valia no 60º (migrations que redefinem, sem guarda, as mesmas funções do 60º), 20261108100000, 20261122100000, 20261125105000, 20261007100000, 20261018100000, 20261014100000, 20261005100000, 20261019300000, 20260930180000, 20260903120000/130000/140000 e 20260908240000.",
+    "tipo": "acao",
+    "titulo": "Deploy Exportar 61º — Passo 11 de 11: VOLTA (só se precisar): site primeiro, depois o banco"
+  }
+]

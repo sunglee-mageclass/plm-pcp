@@ -1,0 +1,127 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA: commit do código revisado + md5 dos 10 SQL (5 migrations, 5 inversos) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 60º) + md5 das funções (FN = as que a entrega toca; NOAR = o que o 60º deixou no ar e o Passo 0 prova), tudo lido do TEXTO das migrations e dos inversos.
+SITE_REF 173d5c61
+FILE supabase/migrations/20261231100000_exportar_obrigatorios.sql 8233ab81e822c9f1fa8ef3c6777dfaa2
+FILE supabase/migrations/20261231110000_exportar_tecido_por_mes.sql 48f9791499714b996824233cfe9bc424
+FILE supabase/migrations/20261231111000_exportar_tecido_por_pedido.sql 2351aea8c60c487650e65e126d6e6b8d
+FILE supabase/migrations/20261231112000_exportar_tecido_mes_ajustes.sql ad6bf71e2c4999ec5bcfb8ed369da8b4
+FILE supabase/migrations/20261231120000_historico_quem_moveu.sql 7c078b51ec4445cbe324da32e22be86b
+FILE supabase/rollback/20261231100000_exportar_obrigatorios_down.sql be6d976c53c90058c91526f1d0bc3f6c
+FILE supabase/rollback/20261231110000_exportar_tecido_por_mes_down.sql e3a5d53c4a3d758bd0b2f959216445ab
+FILE supabase/rollback/20261231111000_exportar_tecido_por_pedido_down.sql eb4d45e0ebfba2e883eb9b56b4461292
+FILE supabase/rollback/20261231112000_exportar_tecido_mes_ajustes_down.sql 1f8c053597bc840cdb2017894ff9a6f1
+FILE supabase/rollback/20261231120000_historico_quem_moveu_down.sql 5289d59842f9f316b40c895430eb528e
+EXPECT package-lock.json
+EXPECT package.json
+EXPECT src/components/armario/ExportarArmarioDialog.tsx
+EXPECT src/components/exportar/ExportarDados.tsx
+EXPECT src/components/exportar/PreviaTabela.tsx
+EXPECT src/components/exportar/drivers/produto.tsx
+EXPECT src/components/exportar/drivers/tecido.tsx
+EXPECT src/components/exportar/drivers/tipos.ts
+EXPECT src/components/plan-tecido/ModelCard.tsx
+EXPECT src/components/plan-tecido/ModoPlanoView.tsx
+EXPECT src/components/plan-tecido/PlanTecidoSheet.tsx
+EXPECT src/components/plan-tecido/ProdutosEncontrados.tsx
+EXPECT src/components/planejamento/HistoricoProdutoSheet.tsx
+EXPECT src/components/produto-acabado/ProdutoAcabadoSheet.tsx
+EXPECT src/components/produto-acabado/ProdutoCard.tsx
+EXPECT src/components/produto-importado/ProdutoImportadoCard.tsx
+EXPECT src/components/produto-importado/ProdutoImportadoSheet.tsx
+EXPECT src/components/shared/LupaProduto.tsx
+EXPECT src/components/shared/ProdutosEncontradosPaPi.tsx
+EXPECT src/components/shared/TextoNenhumaColecao.tsx
+EXPECT src/components/shared/filters.tsx
+EXPECT src/hooks/useBuscaColecaoSub.ts
+EXPECT src/hooks/useBuscaProdutos.ts
+EXPECT src/hooks/useFocoProduto.ts
+EXPECT src/lib/armario/export-csv.ts
+EXPECT src/lib/audit-legivel.ts
+EXPECT src/lib/exportar/campos-por-tipo.ts
+EXPECT src/lib/exportar/obrigatorios.ts
+EXPECT src/lib/exportar/tecido-por-mes.ts
+EXPECT src/lib/exportar/visibilidade.ts
+EXPECT src/lib/historico-filtros.ts
+EXPECT src/lib/integracao/campos-export.ts
+EXPECT src/lib/integracao/export-estilo.ts
+EXPECT src/lib/integracao/export.ts
+EXPECT src/lib/lista-colecoes-texto.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/lib/plan-tecido/foco.ts
+EXPECT src/lib/produto-foco.ts
+EXPECT src/lib/selecao-texto.ts
+EXPECT src/routes/_authenticated/admin/auditoria.tsx
+EXPECT src/routes/_authenticated/criacao.plan-tecido.tsx
+EXPECT src/routes/_authenticated/criacao.planejamento.tsx
+EXPECT src/routes/_authenticated/criacao.produto-acabado.tsx
+EXPECT src/routes/_authenticated/criacao.produto-importado.tsx
+EXPECT supabase/migrations/20261231100000_exportar_obrigatorios.sql
+EXPECT supabase/migrations/20261231110000_exportar_tecido_por_mes.sql
+EXPECT supabase/migrations/20261231111000_exportar_tecido_por_pedido.sql
+EXPECT supabase/migrations/20261231112000_exportar_tecido_mes_ajustes.sql
+EXPECT supabase/migrations/20261231120000_historico_quem_moveu.sql
+EXPECT supabase/rollback/20261231100000_exportar_obrigatorios_down.sql
+EXPECT supabase/rollback/20261231110000_exportar_tecido_por_mes_down.sql
+EXPECT supabase/rollback/20261231111000_exportar_tecido_por_pedido_down.sql
+EXPECT supabase/rollback/20261231112000_exportar_tecido_mes_ajustes_down.sql
+EXPECT supabase/rollback/20261231120000_historico_quem_moveu_down.sql
+EXPECT tests/integration/db.ts
+EXPECT tests/integration/expobr-helpers.ts
+EXPECT tests/integration/export-tecido-colunas.test.ts
+EXPECT tests/integration/export-tecido-mes-ajustes.test.ts
+EXPECT tests/integration/export-tecido-por-mes.test.ts
+EXPECT tests/integration/export-tecido-por-pedido.test.ts
+EXPECT tests/integration/exportar-obrigatorios.test.ts
+EXPECT tests/integration/historico-modelo.test.ts
+EXPECT tests/integration/histq-helpers.ts
+EXPECT tests/integration/tecmes-helpers.ts
+EXPECT tests/unit/audit-legivel.test.ts
+EXPECT tests/unit/busca-colecao-sub.test.ts
+EXPECT tests/unit/export-arquivo.test.ts
+EXPECT tests/unit/export-parametrizado.test.ts
+EXPECT tests/unit/exportar-agrupar-campos.test.ts
+EXPECT tests/unit/exportar-campos-por-tipo.test.ts
+EXPECT tests/unit/exportar-configurar-guiado.test.ts
+EXPECT tests/unit/exportar-dados-corpo.test.ts
+EXPECT tests/unit/exportar-destacar-vermelho.test.ts
+EXPECT tests/unit/exportar-erro-campo.test.ts
+EXPECT tests/unit/exportar-obrigatorios-antidrift.test.ts
+EXPECT tests/unit/exportar-obrigatorios-celulas.test.ts
+EXPECT tests/unit/exportar-tecido-colunas.test.ts
+EXPECT tests/unit/exportar-tecido-por-mes.test.ts
+EXPECT tests/unit/exportar-visibilidade.test.ts
+EXPECT tests/unit/historico-filtros.test.ts
+EXPECT tests/unit/historico-produto-sheet.test.ts
+EXPECT tests/unit/historico-ruido-antidrift.test.ts
+EXPECT tests/unit/integracao-trava-tela.test.ts
+EXPECT tests/unit/lupa-produto.test.ts
+EXPECT tests/unit/manual-exportar-lupa-historico.test.ts
+EXPECT tests/unit/model-card-copiar.test.ts
+EXPECT tests/unit/pedido-em-lote-render.test.ts
+EXPECT tests/unit/plan-tecido-foco.test.ts
+EXPECT tests/unit/plan-tecido-lista-produtos.test.ts
+EXPECT tests/unit/plan-tecido-lupa-render.test.ts
+EXPECT tests/unit/plan-tecido-modoplano-foco.test.ts
+EXPECT tests/unit/produto-acabado-lupa.test.ts
+EXPECT tests/unit/produto-acabado-salvar-lote.test.ts
+EXPECT tests/unit/produto-card-copiar.test.ts
+EXPECT tests/unit/produto-foco.test.ts
+EXPECT tests/unit/produto-importado-lupa.test.ts
+EXPECT tests/unit/produto-pa-pi-lista-produtos.test.ts
+EXPECT tests/unit/selecao-texto.test.ts
+EXPECT tests/unit/use-busca-produtos.test.ts
+EXPECT tests/unit/xlsx-js-style-so-no-export.test.ts
+EXPECT vite.config.ts
+FN depois public._exportar_obrigatorios_core(uuid) 7f30d0e170c3432b1db7697058ff5c32
+FN depois public.exportar_obrigatorios() c236bd88e83cf90465d196f26a83f5f3
+FN dep public._integracao_layout() 86e1bbc61d6a4b12734ae2099138f291
+FN dep public._integracao_opcionais() 25c3e6c800150f9338a8ab0140500a07
+FN dep public._integracao_cfg(uuid) db865044a6b9f875c8c920b82f6b9974
+FN antes public._exportar_tecidos_core(uuid,text,text[],text[],integer) a9b86fc21fef64bd9058b4c9c91c4a17
+FN apos110000 public._exportar_tecidos_core(uuid,text,text[],text[],integer) 2790ed75c124bfb21dfebb59c9fee2d1
+FN apos111000 public._exportar_tecidos_core(uuid,text,text[],text[],integer) 44a6bb16bfe72b5ce306bc181a8cbbc6
+FN depois public._exportar_tecidos_core(uuid,text,text[],text[],integer) dd8baaa59a0e160195372b1447d6e2f4
+FN antes public.historico_modelo(uuid) 0962a09b32b7ae16c4cc060c11863173
+FN depois public.historico_modelo(uuid) dc0828e89f5c166a0802b6d36ca60523
+NOAR def public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb) a0a165eb97f9503422ccc209778f6c7a 20261230110000_status_lacrado_molde
+NOAR def public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer) 894a159441e3bfad6049488c86a03575 20261230110000_status_lacrado_molde
