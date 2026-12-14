@@ -20,7 +20,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('a9b86fc21fef64bd9058b4c9c91c4a17', '5c69d47c311587d0f97bafac2d2b6fdc') THEN
+  IF v IS NULL OR v NOT IN ('a9b86fc21fef64bd9058b4c9c91c4a17', '2790ed75c124bfb21dfebb59c9fee2d1') THEN
     RAISE EXCEPTION 'tecmes_down: public._exportar_tecidos_core(uuid,text,text[],text[],integer) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
 END

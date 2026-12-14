@@ -321,6 +321,77 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
     });
   });
 
+  it("segurança: data fora de 1900-01-01..2100-12-31 vira 'Sem data' (o eixo de meses não explode e a soma continua = variante); os limites do intervalo valem", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      // W1: ano 0001 e ano 9999 (sem o limite o eixo teria ~120 mil meses) + uma OC normal; os dois extremos caem em 'Sem data'
+      const w1 = await artigo(c, "ITEST-TM-W1");
+      const v1 = await variante(c, w1, "TM-VW1");
+      await item(c, await oc(c, "recebido", "ITEST-TM-OCW1", "0001-01-01", "9999-12-01"), w1, v1, 40, 40);
+      await item(c, await oc(c, "recebido", "ITEST-TM-OCW2", "2025-02-10", "2025-03-05"), w1, v1, 10, 10);
+      // W2: 1 dia fora de cada lado (1899-12-31 e 2101-01-01): so a linha 'Sem data'
+      const w2 = await artigo(c, "ITEST-TM-W2");
+      const v2 = await variante(c, w2, "TM-VW2");
+      await item(c, await oc(c, "recebido", "ITEST-TM-OCW3", "1899-12-31", "2101-01-01"), w2, v2, 5, 5);
+      // W3: os limites DENTRO (1900-01-01 e 2100-12-31): o eixo vai de jan/1900 a dez/2100 = 201 anos = 2412 meses (o teto)
+      const w3 = await artigo(c, "ITEST-TM-W3");
+      const v3 = await variante(c, w3, "TM-VW3");
+      await item(c, await oc(c, "recebido", "ITEST-TM-OCW4", "1900-01-01", "1900-01-31"), w3, v3, 7, 7);
+      await item(c, await oc(c, "recebido", "ITEST-TM-OCW5", "2100-12-31", "2100-12-31"), w3, v3, 3, 3);
+      const blocos = agrupa((await exporta(c, CAMPOS_MES, ["2"])).niveis["2"] ?? []);
+      const b1 = porCodigo(blocos.get("ITEST-TM-W1")!, "TM-VW1");
+      expect(b1.meses.map(mm)).toEqual([
+        { mes: "Fevereiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 10 },
+        { mes: "Março", ano: "2025", oc_recebido_m: 10, oc_a_receber_m: 0 },
+        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 40, oc_a_receber_m: 40 },
+      ]);
+      expect(b1.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0)).toBe(b1.linha.oc_recebido_m); // 50 = 50: nada de Ajuste de rolo
+      const b2 = porCodigo(blocos.get("ITEST-TM-W2")!, "TM-VW2");
+      expect(b2.meses.map(mm)).toEqual([{ mes: "Sem data", ano: "Sem data", oc_recebido_m: 5, oc_a_receber_m: 5 }]);
+      expect(b2.linha.oc_recebido_m).toBe(5);
+      const b3 = porCodigo(blocos.get("ITEST-TM-W3")!, "TM-VW3");
+      expect(b3.meses, "teto do eixo: jan/1900..dez/2100").toHaveLength(2412);
+      expect(mm(b3.meses[0])).toEqual({ mes: "Janeiro", ano: "1900", oc_recebido_m: 7, oc_a_receber_m: 7 });
+      expect(mm(b3.meses.at(-1)!)).toEqual({ mes: "Dezembro", ano: "2100", oc_recebido_m: 3, oc_a_receber_m: 3 });
+      expect(b3.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0)).toBe(b3.linha.oc_recebido_m); // 10 = 10
+    });
+  });
+
+  it("segurança: o artigo do item só vale se for da PRÓPRIA loja (a.tenant_id = _tenant): artigo kg de outra loja não converte kg→m nos meses nem no Pedido", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      const meu = await artigo(c, "ITEST-TM-CRUZ");
+      const v = await variante(c, meu, "TM-VCRUZ");
+      // artigo de OUTRA loja (kg, rendimento 5) no item de uma OC DESTA loja: dado cruzado entre lojas
+      const alheio = (await um<{ id: string }>(c, `insert into artigos (tenant_id, nome, unidade_medida, rendimento) values ($1,'ITEST-TM-ALHEIO','kg',5) returning id`, [AVE_RARA])).id;
+      await item(c, await oc(c, "recebido", "ITEST-TM-OCX", "2025-01-10", "2025-01-20"), alheio, v, 10, 10);
+      const r = await exporta(c, ["nome", "codigo_variante", "mes", "ano", "oc_recebido_m", "oc_a_receber_m", "oc_pedido_m"], ["2"]);
+      const x = porCodigo(agrupa(r.niveis["2"] ?? []).get("ITEST-TM-CRUZ")!, "TM-VCRUZ");
+      // o artigo alheio nao vale: a quantidade fica como esta (10), nao 10 x 5 = 50 - nos meses e no Pedido da linha da variante (CTE oc)
+      expect(mm(x.meses[0])).toEqual({ mes: "Janeiro", ano: "2025", oc_recebido_m: 10, oc_a_receber_m: 10 });
+      expect(x.linha.oc_pedido_m).toBe(10);
+      // o core de estoque (fonte do Recebido da variante) nao e desta migration e segue lendo o artigo do item; a diferenca NAO e escondida: sai no ajuste
+      expect(x.meses.reduce((s, l) => s + Number(l.oc_recebido_m), 0)).toBe(x.linha.oc_recebido_m);
+    });
+  });
+
+  it("filtro de categoria no modo por mês: só o artigo da categoria (EXISTS, 1 linha por tecido), com as linhas de mês dele; o total é o do recorte", async () => {
+    await withTx(async (c) => {
+      const ids = await semeia(c);
+      const cat = (await um<{ id: string }>(c, `insert into categorias_tecido (tenant_id, nome) values ($1, 'ITEST-TM-CAT-F') returning id`, [T])).id;
+      await c.query(`insert into artigo_categorias_tecido (tenant_id, artigo_id, categoria_tecido_id) values ($1,$2,$3)`, [T, ids.B, cat]);
+      await comoUsuario(c, USER_TESTE);
+      const r = (await um<{ j: Ret }>(c, `select public.exportar_tecidos($1, $2::text[], $3::text[], null) as j`, [cat, CAMPOS_MES, ["2"]])).j;
+      expect(r.total).toBe(1);
+      const blocos = agrupa(r.niveis["2"] ?? []);
+      expect([...blocos.keys()]).toEqual(["ITEST-TM-B"]);
+      expect(porCodigo(blocos.get("ITEST-TM-B")!, "TM-VB").meses.map(mm)).toEqual([
+        { mes: "Maio", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 20 },
+        { mes: "Junho", ano: "2025", oc_recebido_m: 8, oc_a_receber_m: 10 },
+      ]);
+    });
+  });
+
   it("catálogo: `tipo` entra logo depois de `subcategoria_tecido` (29 chaves, sem comentário dentro do array)", async () => {
     await withTx(async (c) => {
       const def = (await um<{ d: string }>(c, `select pg_get_functiondef('${TECMES_SIG_CORE}'::regprocedure) as d`)).d;

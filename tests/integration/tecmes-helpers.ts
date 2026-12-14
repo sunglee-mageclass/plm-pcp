@@ -34,7 +34,7 @@ export const TECMES_DOWN_PEDIDO = "supabase/rollback/20261231111000_exportar_tec
 export const TECMES_SIG_CORE = "public._exportar_tecidos_core(uuid,text,text[],text[],integer)";
 /** md5(pg_get_functiondef) do core ANTES (= produção pós-60º; o `_down` o devolve) e DEPOIS da 110000 (gerado por `mig/gen_tecido_mes.py`). */
 export const TECMES_MD5_ANTES = "a9b86fc21fef64bd9058b4c9c91c4a17";
-export const TECMES_MD5_DEPOIS = "5c69d47c311587d0f97bafac2d2b6fdc";
+export const TECMES_MD5_DEPOIS = "2790ed75c124bfb21dfebb59c9fee2d1";
 /** md5 do core DEPOIS da 111000 (T3 preenche; `null` enquanto a 111000 não existe). */
 export const TECMES_MD5_DEPOIS_PEDIDO: string | null = null;
 /** md5 do wrapper `exportar_tecidos` (não muda em nenhuma das duas). */

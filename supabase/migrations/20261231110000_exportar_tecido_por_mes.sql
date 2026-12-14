@@ -24,6 +24,9 @@
 --      FORA do gatilho o resultado e IDENTICO ao do core de antes (teste, 6 lojas reais).
 --   4) O CTE rolo_der (OC de rolo derivada de separacao) deixa de morar dentro do v_mov: vira o array v_rolo_der, materializado UMA vez e compartilhado pelo
 --      v_mov e pelas linhas de mes. Equivalente (NOT EXISTS no CTE = NOT (id = ANY (array))).
+--   5) Defesas (revisao de seguranca): (a) data de pedido/entrega FORA de 1900-01-01..2100-12-31 conta como SEM DATA nas linhas de mes (o eixo de meses de uma
+--      variante fica limitado a ~2.400; a soma continua batendo); (b) o join do artigo do item (kg -> m) so aceita artigo da PROPRIA loja (a.tenant_id = _tenant) nas
+--      linhas de mes e no CTE oc do v_mov (pedido, cancelado) - em dado normal nao muda nada (a copia local tem 0 item com artigo de outra loja).
 --   Invariante: SOMA do Recebido das linhas de mes de uma variante = Recebido da linha da variante (so vale se, em todo rolo derivado, a quantidade do item do
 --   rolo = a baixa de separacao; o teste varre as 6 lojas reais, e se alguma divergir a linha `Ajuste de rolo` entra - D4 do plano).
 --   Quem chama hoje: o wrapper exportar_tecidos (e, no front, drivers/tecido.tsx). Nenhum outro leitor de _exportar_tecidos_core.
@@ -36,7 +39,7 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._exportar_tecidos_core(uuid,text,text[],text[],integer)
 --     ANTES  a9b86fc21fef64bd9058b4c9c91c4a17   (= o texto da migration 20261226110000_export_tecido_colunas; igual na copia local e em producao pos-60o)
---     DEPOIS 5c69d47c311587d0f97bafac2d2b6fdc
+--     DEPOIS 2790ed75c124bfb21dfebb59c9fee2d1
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231111000_exportar_tecido_por_pedido_down.sql (se a 111000 foi aplicada) -> supabase/rollback/20261231110000_exportar_tecido_por_mes_down.sql
 -- (devolve o texto a9b86fc2; a coluna `tipo` e as linhas de mes somem do servidor). O 110000_down deve vir ANTES de supabase/rollback/20261226110000_export_tecido_colunas_down.sql
@@ -56,7 +59,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('a9b86fc21fef64bd9058b4c9c91c4a17', '5c69d47c311587d0f97bafac2d2b6fdc') THEN
+  IF v IS NULL OR v NOT IN ('a9b86fc21fef64bd9058b4c9c91c4a17', '2790ed75c124bfb21dfebb59c9fee2d1') THEN
     RAISE EXCEPTION 'tecmes_dep: public._exportar_tecidos_core(uuid,text,text[],text[],integer) com texto inesperado (md5 %) - outra frente mexeu; gere de novo', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public._estoque_tecido_core(uuid)') IS NULL
@@ -120,6 +123,7 @@ DECLARE
   v_meses_pt constant text[] := ARRAY['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   m jsonb;
   v_lm jsonb;
+  v_la jsonb;
   v_nulos jsonb;
   v_soma_rec numeric;
   v_aj numeric;
@@ -289,7 +293,7 @@ BEGIN
             FROM public.ocs_tecido_itens it
             JOIN public.ocs_tecido o ON o.id = it.oc_tecido_id AND o.tenant_id = _tenant
             JOIN public.variantes_tecido vt ON vt.id = it.variante_tecido_id AND vt.tenant_id = _tenant
-            LEFT JOIN public.artigos a ON a.id = it.artigo_id
+            LEFT JOIN public.artigos a ON a.id = it.artigo_id AND a.tenant_id = _tenant
            WHERE v_tem_oc AND vt.artigo_id = ANY (v_ids) AND NOT (o.id = ANY (v_rolo_der))
            GROUP BY GROUPING SETS ((vt.artigo_id, it.variante_tecido_id), (vt.artigo_id))
         )
@@ -315,6 +319,8 @@ BEGIN
   -- no mes da data_pedido da OC (qualquer status: Pedido e A receber sao a mesma coisa nas linhas de mes); Recebido = recebido do item (COALESCE(recebida, 0 se
   -- reposicao de troca, senao a pedida); kg->m) das OCs 'recebido' no mes da data_entrega. Meses CONTINUOS do primeiro ao ultimo mes datado, com 0 e 0 nos
   -- meses sem movimento; 'Sem data' (mes e ano com esse texto) so se existir item sem data. Rolo derivado fora = chegada fisica (so a origem conta, bruta).
+  -- DATA FORA DE 1900-01-01..2100-12-31 (dado antigo ou via API; a tela so aceita esse intervalo) = SEM DATA: cai na linha 'Sem data' (a soma dos meses continua
+  -- batendo com a variante) e o eixo de meses de uma variante fica limitado (~2.400 meses), nunca milhares por causa de um ano digitado errado.
   -- ARREDONDAMENTO ACUMULADO: cada mes mostra round(acumulado, 2) - round(acumulado anterior, 2), entao a SOMA dos meses mostrados = round(soma exata, 2) e,
   -- sem divergencia de rolo, = o Recebido mostrado na linha da variante (arredondar mes a mes deixava ruido de 0,01 que nao e rolo).
   IF v_mes THEN
@@ -322,27 +328,29 @@ BEGIN
     SELECT coalesce(jsonb_object_agg(z.vid::text, z.arr), '{}'::jsonb) INTO v_meses
       FROM (
         WITH ped AS (
-          SELECT it.variante_tecido_id AS vid, date_trunc('month', o.data_pedido::timestamp)::date AS b,
+          SELECT it.variante_tecido_id AS vid,
+                 CASE WHEN o.data_pedido BETWEEN DATE '1900-01-01' AND DATE '2100-12-31' THEN date_trunc('month', o.data_pedido::timestamp)::date END AS b,
                  sum(CASE WHEN a.unidade_medida = 'kg' THEN coalesce(it.quantidade_pedida, 0) * coalesce(a.rendimento, 0)
                           ELSE coalesce(it.quantidade_pedida, 0) END) AS v
             FROM public.ocs_tecido_itens it
             JOIN public.ocs_tecido o ON o.id = it.oc_tecido_id AND o.tenant_id = _tenant
             JOIN public.variantes_tecido vt ON vt.id = it.variante_tecido_id AND vt.tenant_id = _tenant
-            LEFT JOIN public.artigos a ON a.id = it.artigo_id
+            LEFT JOIN public.artigos a ON a.id = it.artigo_id AND a.tenant_id = _tenant
            WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false) AND NOT (o.id = ANY (v_rolo_der))
-           GROUP BY it.variante_tecido_id, date_trunc('month', o.data_pedido::timestamp)::date
+           GROUP BY 1, 2
         ),
         rec AS (
-          SELECT it.variante_tecido_id AS vid, date_trunc('month', o.data_entrega::timestamp)::date AS b,
+          SELECT it.variante_tecido_id AS vid,
+                 CASE WHEN o.data_entrega BETWEEN DATE '1900-01-01' AND DATE '2100-12-31' THEN date_trunc('month', o.data_entrega::timestamp)::date END AS b,
                  sum(CASE WHEN a.unidade_medida = 'kg'
                           THEN coalesce(it.quantidade_recebida, CASE WHEN it.substitui_item_id IS NOT NULL THEN 0 ELSE it.quantidade_pedida END, 0) * coalesce(a.rendimento, 0)
                           ELSE coalesce(it.quantidade_recebida, CASE WHEN it.substitui_item_id IS NOT NULL THEN 0 ELSE it.quantidade_pedida END, 0) END) AS v
             FROM public.ocs_tecido_itens it
             JOIN public.ocs_tecido o ON o.id = it.oc_tecido_id AND o.tenant_id = _tenant AND o.status = 'recebido'
             JOIN public.variantes_tecido vt ON vt.id = it.variante_tecido_id AND vt.tenant_id = _tenant
-            LEFT JOIN public.artigos a ON a.id = it.artigo_id
+            LEFT JOIN public.artigos a ON a.id = it.artigo_id AND a.tenant_id = _tenant
            WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false) AND NOT (o.id = ANY (v_rolo_der))
-           GROUP BY it.variante_tecido_id, date_trunc('month', o.data_entrega::timestamp)::date
+           GROUP BY 1, 2
         ),
         uniao AS (
           SELECT vid, b FROM ped
@@ -478,10 +486,10 @@ BEGIN
           IF 'oc_recebido_m' = ANY (v_campos) THEN
             v_aj := coalesce((v_mov -> s.vid::text ->> 'oc_recebido_m')::numeric, 0) - v_soma_rec;
             IF v_aj <> 0 THEN
-              v_lm := v_nulos || jsonb_build_object('mes', 'Ajuste de rolo', 'ano', '', 'oc_recebido_m', trim_scale(v_aj));
-              IF 'oc_a_receber_m' = ANY (v_campos) THEN v_lm := v_lm || jsonb_build_object('oc_a_receber_m', 0); END IF;
-              v_lm := v_lm || jsonb_build_object('_linha', 'mes', '_tipo', v_pai -> '_tipo');
-              v_l2 := v_l2 || v_lm;
+              v_la := v_nulos || jsonb_build_object('mes', 'Ajuste de rolo', 'ano', '', 'oc_recebido_m', trim_scale(v_aj));
+              IF 'oc_a_receber_m' = ANY (v_campos) THEN v_la := v_la || jsonb_build_object('oc_a_receber_m', 0); END IF;
+              v_la := v_la || jsonb_build_object('_linha', 'mes', '_tipo', v_pai -> '_tipo');
+              v_l2 := v_l2 || v_la;
             END IF;
           END IF;
         END IF;
@@ -501,8 +509,8 @@ $function$;
 -- ======================================================================================================================================
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))) IS DISTINCT FROM '5c69d47c311587d0f97bafac2d2b6fdc' THEN
-    RAISE EXCEPTION 'tecmes_pos: public._exportar_tecidos_core(uuid,text,text[],text[],integer) nao ficou no DEPOIS esperado (5c69d47c311587d0f97bafac2d2b6fdc)' USING ERRCODE = 'P0001';
+  IF md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))) IS DISTINCT FROM '2790ed75c124bfb21dfebb59c9fee2d1' THEN
+    RAISE EXCEPTION 'tecmes_pos: public._exportar_tecidos_core(uuid,text,text[],text[],integer) nao ficou no DEPOIS esperado (2790ed75c124bfb21dfebb59c9fee2d1)' USING ERRCODE = 'P0001';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)') AND coalesce(p.proacl::text, '') = '{postgres=X/postgres,service_role=X/postgres}'
                     AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=public'] AND p.prorettype = 'jsonb'::regtype) THEN
