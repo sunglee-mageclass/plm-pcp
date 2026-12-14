@@ -80,9 +80,13 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/uma linha por mês/);
   });
 
-  it("(R21) por mês: só os meses COM movimento (nunca 0 · 0, 'Sem data' só com valor); a linha da cor/artigo fica sem Mês/Ano e o mês fica nas linhas de baixo; fora do modo por mês o Mês/Ano do cadastro continua", () => {
-    expect(t()).toMatch(/Aparecem só os meses com movimento/);
-    expect(t()).toMatch(/nenhuma linha sai com Recebido e A receber ambos em 0/);
+  it("(R21) por mês: só os meses com valor nas colunas MARCADAS (nunca 0 · 0, 'Sem data' só com valor); a linha da cor/artigo fica sem Mês/Ano e o mês fica nas linhas de baixo; fora do modo por mês o Mês/Ano do cadastro continua", () => {
+    expect(t()).toMatch(/Aparecem só os meses com valor nas colunas marcadas/);
+    expect(t()).toMatch(/se você marcou só “Recebido”, um mês em que só houve pedido também não aparece/);
+    expect(t()).toMatch(/com as duas marcadas, só some o mês em que as duas dão 0/);
+    // o texto do 1º commit (olhava sempre as duas colunas) não existe mais
+    expect(t()).not.toMatch(/Aparecem só os meses com movimento/);
+    expect(t()).not.toMatch(/nenhuma linha sai com Recebido e A receber ambos em 0/);
     expect(t()).toMatch(/do mais antigo ao mais recente/);
     expect(t()).toMatch(/“Sem data”[^"]*só aparece quando tem algum valor/);
     // o texto antigo (meses em sequência, com 0 nos meses sem nada) não existe mais
@@ -94,8 +98,9 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/o mês fica nas linhas de baixo/);
     expect(t()).toMatch(/Mês e o Ano do cadastro do tecido/);
     expect(t()).toMatch(/Fora do modo por mês/);
-    // a mesma regra nas linhas de Nº do pedido dentro do mês
-    expect(t()).toMatch(/sem linha com Recebido e A receber ambos em 0/);
+    // a mesma regra nas linhas de Nº do pedido: dentro do mês E, sem Mês/Ano, sob a cor
+    expect(t()).toMatch(/sem linha de pedido com todas as colunas marcadas em 0/);
+    expect(t()).toMatch(/Também aqui não aparece linha de pedido com todas as colunas marcadas em 0/);
   });
 
   it("no mês, A receber = o que foi PEDIDO naquele mês e Recebido = o que CHEGOU: a soma do A receber dos meses não precisa bater com a linha da cor", () => {
