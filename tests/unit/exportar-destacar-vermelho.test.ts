@@ -145,17 +145,22 @@ describe("o checkbox 'Destacar em vermelho' no Configurar", () => {
     semear("tipo", "tipo", ["tecido"]);
     const c = await montar();
     await abrirConfig(c);
+    const titulos = Array.from(document.body.querySelectorAll("h2")).map((h) => h.textContent);
+    expect(titulos).toContain("1. Recorte"); // o Dialog abriu de verdade (a ausência abaixo não é por ele não ter renderizado)
     expect(caixaDestacar()).toBeNull();
     expect(document.body.textContent).not.toContain(AJUDA);
-    expect(Array.from(document.body.querySelectorAll("h2")).map((h) => h.textContent)).not.toContain("4. Arquivo");
+    expect(titulos).not.toContain("4. Arquivo");
   });
 
   it("só no modo exportar: na Visão Geral (sem Baixar) o checkbox não existe", async () => {
     semearProduto(["nome", "ncm"], ["1"]);
     const c = await montar("visao-geral");
     await abrirConfig(c);
+    const titulos = Array.from(document.body.querySelectorAll("h2")).map((h) => h.textContent);
+    expect(titulos).toContain("3. Colunas"); // o Dialog abriu de verdade (a ausência abaixo não é por ele não ter renderizado)
     expect(caixaDestacar()).toBeNull();
     expect(document.body.textContent).not.toContain(AJUDA);
+    expect(titulos).not.toContain("4. Arquivo");
   });
 
   it("desmarcar grava [\"off\"] e remarcar grava [] (ausente/[] = ligado)", async () => {
