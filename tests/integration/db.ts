@@ -222,6 +222,15 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaTecmes(client);
     }
+    // Exportar › Tecido por mês, AJUSTES (R21, depois do dono olhar a prévia): com TECAJ_TXN=1 a migration 20261231112000 (redefine `_exportar_tecidos_core` por cima
+    // da 111000: no modo por mês só os meses COM movimento, nenhuma linha 0·0, e Mês/Ano em branco na linha do artigo e da cor; só catálogo) é aplicada DENTRO desta
+    // txn — a cadeia 110000/111000 vem antes, se ainda não estiver viva (o arquivo ausente = no-op). A ida faz SET LOCAL de 3 configurações (valem para a txn inteira):
+    // o helper as normaliza ao sair (tecmes-helpers). Pode vir junto de TECMES_TXN=1 (que só chega à 111000).
+    if (process.env.TECAJ_TXN === "1") {
+      const { aplicaTecaj } = await import("./tecmes-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaTecaj(client);
+    }
     // Histórico do Planejamento › QUEM moveu o card (T4 do lote 61): com HISTQ_TXN=1 a migration 20261231120000 (redefine `historico_modelo(uuid)`: `quem` das etapas
     // = autor do gêmeo no audit_log; só catálogo) é aplicada DENTRO desta txn, DEPOIS de tudo (a já viva na cópia é pulada) — ensaio do estado "depois" na suíte
     // inteira sem tocar a cópia. A ida faz SET LOCAL de 3 configurações (valem para a txn inteira): o helper as normaliza ao sair (histq-helpers).

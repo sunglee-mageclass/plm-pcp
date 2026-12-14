@@ -1,0 +1,368 @@
+// Exportar dados › Tecido POR MÊS — AJUSTES (R21; o dono olhou a prévia 5190 do 61º). Migration 20261231112000_exportar_tecido_mes_ajustes (+ inverso em
+// supabase/rollback/): redefine `_exportar_tecidos_core` (mesma assinatura; só catálogo) SOBRE o texto da 20261231111000 (nº do pedido), que é o ANTES dela.
+// Dois defeitos achados na prévia (MALHA LUNE, Ave Rara): (A) as colunas Mês/Ano tinham 2 sentidos — na linha do artigo e da cor saía o Mês/Ano do CADASTRO do
+// tecido ("Julho/2026") e nas linhas de baixo o mês do movimento — e o dono leu como "mês que repete / fora de ordem / duplicata"; (B) o desenho mandava meses
+// CONTÍNUOS do primeiro ao último, o que gerava linhas 0 · 0 (Agosto sem nada, Dezembro sem nada).
+//   • A: no modo por mês (v_mes) as linhas de ARTIGO (nos 2 níveis) e de COR saem com `mes` e `ano` = null. Fora do modo por mês o Mês/Ano do cadastro continua; o
+//     modo SÓ por pedido (sem Mês+Ano) também não muda.
+//   • B (Ruling R21): só entram os meses COM movimento (buckets não nulos do pedido ∪ entrega da variante), em ordem cronológica; nunca sai linha de mês com
+//     Recebido = 0 E A receber = 0 ("Sem data" só com valor ≠ 0; "Ajuste de rolo" igual); as linhas de Nº do pedido DENTRO dos meses seguem a mesma regra. A trava de
+//     datas fora de 1900–2100 (vão para "Sem data") continua. Σ Recebido dos meses (+ ajuste) = Recebido da cor; Σ pedidos do mês = a linha do mês.
+// PROVAS deste arquivo (o comportamento fixture-a-fixture está em export-tecido-por-mes.test.ts e export-tecido-por-pedido.test.ts, os dois atualizados):
+//   1. FORA do modo por mês o resultado é IDÊNTICO ao da 111000 (6 lojas reais × combinações, inclusive o modo só por pedido);
+//   2. NO modo por mês o resultado da 112000 = o da 111000 passado por uma função MECÂNICA (Mês/Ano do artigo e da cor → null; tira as linhas de mês e de pedido
+//      0 · 0) — ou seja, a migration não muda MAIS nada (6 lojas reais);
+//   3. o arquivo: md5 (ANTES = DEPOIS da 111000, DEPOIS = o gerado), idempotência, `_down`, guardas, LIFO, ACL, só catálogo (diferença de pg_locks).
+// Roda SÓ na cópia local; a cadeia é aplicada DENTRO de cada txn pelo harness (mig-txn: sem BEGIN/COMMIT, NUNCA \i) e tudo é revertido (withTx).
+import { describe, it, expect } from "vitest";
+import { Client } from "pg";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { withTx, comoUsuario, um, USER_TESTE, TENANT_TESTE, ehBancoLocal, dbUrl } from "./db";
+import { aplicarArquivo } from "./mig-txn";
+import {
+  TECMES_MIG, TECMES_DOWN, TECMES_MIG_PEDIDO, TECMES_DOWN_PEDIDO, TECAJ_MIG, TECAJ_DOWN, TECMES_SIG_CORE, TECMES_MD5_ANTES, TECMES_MD5_DEPOIS,
+  TECMES_MD5_DEPOIS_PEDIDO, TECAJ_MD5_DEPOIS, TECMES_MD5_WRAPPER_PREFIXO, aplicaTecmes, aplicaTecaj, ajustesViva, tecmesViva, voltaAjustesSePreciso,
+  voltaTecmesSePreciso,
+} from "./tecmes-helpers";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const T = TENANT_TESTE;
+const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
+const LOJAS_VARREDURA = [
+  ["Ark Store", "e9f844d7-bb66-4a84-b019-c7837837d51f"],
+  ["Ave Rara", AVE_RARA],
+  ["Controle de Estoque", "0ae51f24-381b-428a-b7a0-2a3f285371ff"],
+  ["Delight (a maior loja)", "b15e377a-8d48-4a38-9609-ca92f39e9667"],
+  ["French", "28926b15-0868-493e-8a51-cda36106d8ea"],
+  ["Loja Teste", TENANT_TESTE],
+] as const;
+const AJUSTE = "Ajuste de rolo";
+
+type Linha = Record<string, any>;
+type Ret = { colunas: string[]; total: number; niveis: Record<string, Linha[]> };
+
+/** O `_core` direto (como o servidor o chama): qualquer loja, sem JWT. */
+async function core(c: Client, tenant: string, campos: string[], niveis: string[], limite: number | null = null): Promise<Ret> {
+  return (await um<{ j: Ret }>(c, "select public._exportar_tecidos_core($1::uuid, null, $2::text[], $3::text[], $4) as j", [tenant, campos, niveis, limite])).j;
+}
+const md5Core = async (c: Client) => (await um<{ m: string }>(c, `select md5(pg_get_functiondef('${TECMES_SIG_CORE}'::regprocedure)) as m`)).m;
+const aclCore = async (c: Client) => (await um<{ a: string }>(c, `select proacl::text as a from pg_proc where oid = '${TECMES_SIG_CORE}'::regprocedure`)).a;
+
+/** Os arquivos da migration fazem SET LOCAL de travas (valem para a txn inteira): devolve ao normal do teste. */
+async function zeraTravas(c: Client): Promise<void> {
+  await c.query("SET LOCAL transaction_timeout = 0");
+  await c.query("SET LOCAL lock_timeout = '3s'");
+  await c.query("SET LOCAL check_function_bodies = on");
+}
+
+/** Aplica um arquivo dentro de um SAVEPOINT e devolve a mensagem do erro ("PASSOU" se não houve); desfaz o savepoint. */
+async function tenta(c: Client, arquivo: string): Promise<string> {
+  await c.query("SAVEPOINT tj_g");
+  try {
+    await aplicarArquivo(c, arquivo);
+    return "PASSOU";
+  } catch (e) {
+    return String((e as Error).message);
+  } finally {
+    await c.query("ROLLBACK TO SAVEPOINT tj_g");
+    await c.query("RELEASE SAVEPOINT tj_g");
+    await zeraTravas(c);
+  }
+}
+
+/** Leva o core ao texto EXATO da 111000 (44a6bb16…): a cadeia até a 111000 e, se a 112000 estiver viva, o `112000_down`. */
+async function ate111(c: Client): Promise<void> {
+  await aplicaTecmes(c);
+  await voltaAjustesSePreciso(c);
+}
+
+const ADULTERADO = `CREATE OR REPLACE FUNCTION public._exportar_tecidos_core(_tenant uuid, _categoria text, _campos text[], _niveis text[], _limite integer)
+  RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$ SELECT '{}'::jsonb $$`;
+
+describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 (20261231112000)", () => {
+  // -------------------------------------------------------------------------------------------------------------------------
+  // O ARQUIVO: md5, ACL, idempotência, _down, guardas, LIFO, só catálogo
+  // -------------------------------------------------------------------------------------------------------------------------
+  it("md5: o ANTES da 112000 = o DEPOIS da 111000; a ida leva ao DEPOIS gerado, o `_down` devolve o texto da 111000 e a ACL é a mesma; idempotente; LIFO completo até a9b86fc2", async () => {
+    await withTx(async (c) => {
+      try {
+        expect(TECAJ_MD5_DEPOIS, "o helper tem de conhecer o md5 DEPOIS da 112000 (preencher com o do gerador)").toMatch(/^[0-9a-f]{32}$/);
+        expect(TECAJ_MD5_DEPOIS).not.toBe(TECMES_MD5_DEPOIS_PEDIDO);
+        // o cabeçalho ACCEPTED-MD5 do arquivo diz o mesmo que o helper
+        const arq = readFileSync(ROOT + TECAJ_MIG, "utf8");
+        expect(arq).toContain(`ANTES  ${TECMES_MD5_DEPOIS_PEDIDO}`);
+        expect(arq).toContain(`DEPOIS ${TECAJ_MD5_DEPOIS}`);
+        await ate111(c);
+        expect(await md5Core(c), "ANTES da 112000 = DEPOIS da 111000").toBe(TECMES_MD5_DEPOIS_PEDIDO);
+        const aclAntes = await aclCore(c);
+        await aplicarArquivo(c, TECAJ_MIG);
+        expect(await md5Core(c), "DEPOIS da 112000").toBe(TECAJ_MD5_DEPOIS);
+        expect(await ajustesViva(c)).toBe(true);
+        expect(await aclCore(c), "ACL preservada na ida").toBe(aclAntes);
+        await aplicarArquivo(c, TECAJ_MIG); // idempotente
+        expect(await md5Core(c)).toBe(TECAJ_MD5_DEPOIS);
+        await aplicarArquivo(c, TECAJ_DOWN);
+        expect(await md5Core(c), "_down da 112000 devolve o DEPOIS da 111000 (44a6bb16…)").toBe(TECMES_MD5_DEPOIS_PEDIDO);
+        expect(await aclCore(c), "ACL preservada na volta").toBe(aclAntes);
+        await aplicarArquivo(c, TECAJ_DOWN); // idempotente (no-op)
+        expect(await md5Core(c)).toBe(TECMES_MD5_DEPOIS_PEDIDO);
+        await aplicarArquivo(c, TECAJ_MIG);
+        expect(await md5Core(c), "ida de novo = mesmo texto").toBe(TECAJ_MD5_DEPOIS);
+        // LIFO completo: 112000_down → 111000_down → 110000_down → a9b86fc2
+        await aplicarArquivo(c, TECAJ_DOWN);
+        await aplicarArquivo(c, TECMES_DOWN_PEDIDO);
+        expect(await md5Core(c)).toBe(TECMES_MD5_DEPOIS);
+        await aplicarArquivo(c, TECMES_DOWN);
+        expect(await md5Core(c), "tudo desfeito = a9b86fc2").toBe(TECMES_MD5_ANTES);
+        // e a volta pelo helper (LIFO automático) a partir do topo
+        await aplicaTecaj(c);
+        expect(await md5Core(c)).toBe(TECAJ_MD5_DEPOIS);
+        await voltaTecmesSePreciso(c);
+        expect(await md5Core(c), "voltaTecmesSePreciso passa pela 112000_down").toBe(TECMES_MD5_ANTES);
+      } finally {
+        await zeraTravas(c);
+      }
+    });
+  });
+
+  it("LIFO e guardas: com a 112000 viva o `111000_down`, o `110000_down` e as idas da 111000/110000 RECUSAM (nada muda); a ida/`_down` da 112000 recusam texto adulterado; a ida recusa o core de antes", async () => {
+    await withTx(async (c) => {
+      await aplicaTecaj(c);
+      expect(await md5Core(c)).toBe(TECAJ_MD5_DEPOIS);
+      expect(await tenta(c, TECMES_DOWN_PEDIDO), "111000_down com a 112000 viva").toMatch(/tecped_down: .*texto inesperado/);
+      expect(await tenta(c, TECMES_DOWN), "110000_down com a 112000 viva").toMatch(/tecmes_down: .*texto inesperado/);
+      expect(await tenta(c, TECMES_MIG_PEDIDO), "111000 (ida) com a 112000 viva").toMatch(/tecped_dep: .*texto inesperado/);
+      expect(await tenta(c, TECMES_MIG), "110000 (ida) com a 112000 viva").toMatch(/tecmes_dep: .*texto inesperado/);
+      expect(await md5Core(c), "nada mudou").toBe(TECAJ_MD5_DEPOIS);
+      // texto adulterado: a ida e o _down da 112000 recusam
+      for (const [arquivo, re] of [[TECAJ_MIG, /tecaj_dep: .*texto inesperado/], [TECAJ_DOWN, /tecaj_down: .*texto inesperado/]] as const) {
+        await c.query("SAVEPOINT tj_ext");
+        try {
+          await c.query(ADULTERADO);
+          expect(await tenta(c, arquivo), arquivo).toMatch(re);
+        } finally {
+          await c.query("ROLLBACK TO SAVEPOINT tj_ext");
+          await c.query("RELEASE SAVEPOINT tj_ext");
+        }
+      }
+      // a 112000 NÃO roda sobre o DEPOIS da 110000 nem sobre o core de antes (a9b86fc2)
+      await voltaAjustesSePreciso(c);
+      await aplicarArquivo(c, TECMES_DOWN_PEDIDO);
+      await zeraTravas(c);
+      expect(await md5Core(c)).toBe(TECMES_MD5_DEPOIS);
+      expect(await tenta(c, TECAJ_MIG), "112000 (ida) sobre o DEPOIS da 110000").toMatch(/tecaj_dep: .*texto inesperado/);
+      await aplicarArquivo(c, TECMES_DOWN);
+      await zeraTravas(c);
+      expect(await md5Core(c)).toBe(TECMES_MD5_ANTES);
+      expect(await tenta(c, TECAJ_MIG), "112000 (ida) sobre a9b86fc2").toMatch(/tecaj_dep: .*texto inesperado/);
+    });
+  });
+
+  it("a ida recusa a dependência `_estoque_tecido_core` sem as colunas de CQ (herdada da 110000)", async () => {
+    await withTx(async (c) => {
+      await ate111(c);
+      await c.query(`DROP FUNCTION public._estoque_tecido_core(uuid)`);
+      await c.query(`CREATE FUNCTION public._estoque_tecido_core(_tenant uuid) RETURNS TABLE(variante_tecido_id uuid, artigo_id uuid) LANGUAGE sql AS $$ SELECT NULL::uuid, NULL::uuid WHERE false $$`);
+      expect(await tenta(c, TECAJ_MIG)).toMatch(/tecaj_dep: .*_estoque_tecido_core/);
+    });
+  });
+
+  it("ACL do _core: só service_role (REVOKE dos 3), DEFINER STABLE search_path=public, 1 só assinatura; md5 no DEPOIS; wrapper exportar_tecidos intocado (d7f4b182…); authenticated não chama o core", async () => {
+    await withTx(async (c) => {
+      await aplicaTecaj(c);
+      const r = await um<{ anon: boolean; auth: boolean; pub: boolean; svc: boolean; acl: string; sd: boolean; vol: string; cfg: string; m: string; n: string }>(c,
+        `select has_function_privilege('anon', '${TECMES_SIG_CORE}', 'EXECUTE') as anon,
+                has_function_privilege('authenticated', '${TECMES_SIG_CORE}', 'EXECUTE') as auth,
+                exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                         where p.oid = '${TECMES_SIG_CORE}'::regprocedure and a.grantee = 0 and a.privilege_type = 'EXECUTE') as pub,
+                has_function_privilege('service_role', '${TECMES_SIG_CORE}', 'EXECUTE') as svc,
+                (select p.proacl::text from pg_proc p where p.oid = '${TECMES_SIG_CORE}'::regprocedure) as acl,
+                (select p.prosecdef from pg_proc p where p.oid = '${TECMES_SIG_CORE}'::regprocedure) as sd,
+                (select p.provolatile::text from pg_proc p where p.oid = '${TECMES_SIG_CORE}'::regprocedure) as vol,
+                (select p.proconfig::text from pg_proc p where p.oid = '${TECMES_SIG_CORE}'::regprocedure) as cfg,
+                md5(pg_get_functiondef('${TECMES_SIG_CORE}'::regprocedure)) as m,
+                (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = '_exportar_tecidos_core')::text as n`);
+      expect({ anon: r.anon, auth: r.auth, pub: r.pub, svc: r.svc }).toEqual({ anon: false, auth: false, pub: false, svc: true });
+      expect(r.acl).toBe("{postgres=X/postgres,service_role=X/postgres}");
+      expect(r.sd).toBe(true);
+      expect(r.vol).toBe("s");
+      expect(r.cfg).toBe("{search_path=public}");
+      expect(r.n, "uma só assinatura do core").toBe("1");
+      expect(r.m).toBe(TECAJ_MD5_DEPOIS);
+      const w = await um<{ d: string; m: string }>(c,
+        `select pg_get_functiondef('public.exportar_tecidos(text,text[],text[],integer)'::regprocedure) as d,
+                md5(pg_get_functiondef('public.exportar_tecidos(text,text[],text[],integer)'::regprocedure)) as m`);
+      expect(w.m.startsWith(TECMES_MD5_WRAPPER_PREFIXO), `wrapper md5 ${w.m}`).toBe(true);
+      expect(w.d).toContain("public._exportar_tecidos_core(v_tenant, _categoria, _campos, _niveis, _limite)");
+      await comoUsuario(c, USER_TESTE);
+      await c.query("SAVEPOINT tj_acl");
+      let msg = "PASSOU";
+      try {
+        await c.query("SET LOCAL ROLE authenticated");
+        await c.query(`select public._exportar_tecidos_core($1::uuid, null, array['nome'], array['1'], null)`, [T]);
+      } catch (e) {
+        msg = String((e as Error).message);
+      } finally {
+        await c.query("ROLLBACK TO SAVEPOINT tj_acl");
+        await c.query("RELEASE SAVEPOINT tj_acl");
+      }
+      expect(msg).toMatch(/permission denied/);
+    });
+  });
+
+  it("trava: só catálogo — a ida e o _down da 112000 não tomam nenhuma trava de relação de public (diferença de pg_locks)", async () => {
+    await withTx(async (c) => {
+      await c.query("SET LOCAL statement_timeout = '180s'");
+      await ate111(c); // a medição é da ida e do _down DA 112000, de verdade
+      const pid = (await um<{ p: number }>(c, "SELECT pg_backend_pid() AS p")).p;
+      type Trava = { rel: string | null; nsp: string | null; mode: string };
+      const b = new Client({ connectionString: dbUrl()!, ssl: false });
+      await b.connect();
+      const travas = async (): Promise<Trava[]> =>
+        (
+          await b.query(
+            `SELECT c.relname AS rel, n.nspname AS nsp, l.mode
+               FROM pg_locks l LEFT JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE l.pid = $1 AND l.granted AND l.locktype = 'relation'`,
+            [pid],
+          )
+        ).rows;
+      const chave = (t: Trava) => `${t.nsp}.${t.rel}|${t.mode}`;
+      let novas: Trava[] = [];
+      try {
+        const antes = new Set((await travas()).map(chave));
+        try {
+          await aplicarArquivo(c, TECAJ_MIG); // a ida DE VERDADE (DEPOIS da 111000 -> DEPOIS da 112000)
+          await aplicarArquivo(c, TECAJ_DOWN); // e a volta DE VERDADE
+          await aplicarArquivo(c, TECAJ_MIG);
+          await aplicarArquivo(c, TECAJ_DOWN);
+        } finally {
+          await zeraTravas(c);
+        }
+        novas = (await travas()).filter((t) => !antes.has(chave(t)));
+        expect(await md5Core(c), "a medição terminou no texto da 111000").toBe(TECMES_MD5_DEPOIS_PEDIDO);
+        // CONTROLE POSITIVO: a medição enxerga uma trava de tabela de verdade (senão "nenhuma trava nova" seria vácuo)
+        await c.query("SAVEPOINT tj_ctl");
+        try {
+          await c.query("LOCK TABLE public.artigos IN ACCESS SHARE MODE");
+          expect([...(await travas()).map(chave)], "o controle positivo tem de aparecer em pg_locks").toContain("public.artigos|AccessShareLock");
+        } finally {
+          await c.query("ROLLBACK TO SAVEPOINT tj_ctl");
+          await c.query("RELEASE SAVEPOINT tj_ctl");
+        }
+      } finally {
+        await b.end();
+      }
+      expect(novas.filter((t) => t.nsp !== "pg_catalog" && t.nsp !== "pg_toast")).toEqual([]);
+      expect(novas.filter((t) => t.mode === "AccessExclusiveLock" && t.nsp !== "pg_catalog")).toEqual([]);
+    }, 120_000);
+  });
+
+  // -------------------------------------------------------------------------------------------------------------------------
+  // 6 lojas reais: (1) fora do modo por mês = IDÊNTICO ao da 111000; (2) no modo por mês = a 111000 passada por uma função MECÂNICA
+  // -------------------------------------------------------------------------------------------------------------------------
+  const CAD = ["nome", "unidade", "composicao", "rendimento", "ncm", "preco", "preco_por_metro", "largura", "fornecedor", "mes", "ano", "categorias",
+    "subcategoria_tecido", "tipo", "cor_base", "cor_apelido", "codigo_variante"];
+  const MOV = ["oc_pedido_m", "oc_recebido_m", "oc_a_receber_m", "est_fisico_m", "est_previsto_m", "est_reservado_m", "cq_ok_m", "cq_pendente_m", "cq_alerta_m",
+    "oc_qtd", "oc_cancelado_m", "oc_ultima_entrega"];
+  const SEM_MES_ANO = CAD.filter((k) => k !== "mes" && k !== "ano");
+  type Combo = { rotulo: string; campos: string[]; niveis: string[] };
+  /** NÃO satisfazem o gatilho do modo por mês (nível 2 + mes + ano + recebido|a receber): a 112000 não pode mudar NADA. */
+  const IGUAIS: Combo[] = [
+    { rotulo: "n1 cadastro+12 mov (mes/ano marcados, só o nível 1)", campos: [...CAD, ...MOV], niveis: ["1"] },
+    { rotulo: "n2 cadastro+12 mov SEM mes/ano", campos: [...SEM_MES_ANO, ...MOV], niveis: ["2"] },
+    { rotulo: "n1+n2 cadastro (mes/ano, sem recebido/a receber)", campos: CAD, niveis: ["1", "2"] },
+    { rotulo: "n2 mes+ano+oc_pedido_m (sem recebido/a receber)", campos: ["nome", "codigo_variante", "mes", "ano", "oc_pedido_m", "oc_qtd"], niveis: ["2"] },
+    { rotulo: "n2 mes (sem ano)+recebido+a receber", campos: ["nome", "codigo_variante", "mes", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+    { rotulo: "n2 ano (sem mes)+recebido", campos: ["nome", "codigo_variante", "ano", "oc_recebido_m"], niveis: ["2"] },
+    { rotulo: "só por pedido (n2 + Nº do pedido + recebido + a receber, sem mes/ano)", campos: ["nome", "codigo_variante", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+    { rotulo: "só por pedido com mes marcado mas SEM ano", campos: ["nome", "codigo_variante", "mes", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+  ];
+  /** SATISFAZEM o gatilho (os dois, Recebido E A receber marcados — assim o 0 · 0 é visível na própria saída): a 112000 = a 111000 passada por `derivaAjustes`. */
+  const MODO_MES: Combo[] = [
+    { rotulo: "n2 modo por mês enxuto", campos: ["nome", "mes", "ano", "oc_recebido_m", "oc_a_receber_m", "cor_base"], niveis: ["2"] },
+    { rotulo: "n2 cadastro+12 mov (modo por mês)", campos: [...CAD, ...MOV], niveis: ["2"] },
+    { rotulo: "n1+n2 cadastro+12 mov (modo por mês)", campos: [...CAD, ...MOV], niveis: ["1", "2"] },
+    { rotulo: "n2 por mês + Nº do pedido (linhas de pedido dentro dos meses)", campos: ["nome", "codigo_variante", "mes", "ano", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+  ];
+  const zeroZero = (l: Linha) => Number(l.oc_recebido_m) === 0 && Number(l.oc_a_receber_m) === 0;
+  /**
+   * A regra da 112000 como FUNÇÃO sobre a saída da 111000 (modo por mês, com Recebido E A receber marcados): Mês/Ano da linha do artigo e da cor → null; some
+   * a linha de mês e a de pedido com Recebido = 0 E A receber = 0 (o 0 · 0 dos meses-lacuna, do "Sem data" zerado e das OCs zeradas). Nada mais muda: a ordem, as
+   * demais colunas, "Ajuste de rolo" (Recebido ≠ 0), o total e a meta ficam como estão.
+   */
+  function derivaAjustes(r: Ret): Ret {
+    const niveis: Record<string, Linha[]> = {};
+    for (const [n, linhas] of Object.entries(r.niveis)) {
+      niveis[n] = linhas
+        .filter((l) => !((l._linha === "mes" || l._linha === "pedido") && zeroZero(l)))
+        .map((l) => (l._linha === "artigo" || l._linha === "variante" ? { ...l, mes: null, ano: null } : l));
+    }
+    return { colunas: r.colunas, total: r.total, niveis };
+  }
+
+  it("6 lojas reais: FORA do modo por mês a 112000 = a 111000, linha a linha; NO modo por mês = a 111000 passada por derivaAjustes (só Mês/Ano do artigo/cor e as linhas 0 · 0)", async () => {
+    const mudou: string[] = [];
+    for (const [rotulo, tenant] of LOJAS_VARREDURA) {
+      await withTx(async (c) => {
+        await aplicaTecaj(c);
+        expect(await md5Core(c), "a 112000 tem de estar viva (senão a prova seria vácua)").toBe(TECAJ_MD5_DEPOIS);
+        const roda = async (cs: Combo[]) => {
+          const out: Ret[] = [];
+          for (const cb of cs) out.push(await core(c, tenant, cb.campos, cb.niveis));
+          return out;
+        };
+        const iguaisDepois = await roda(IGUAIS);
+        const modoDepois = await roda(MODO_MES);
+        await c.query("SAVEPOINT tj_antes");
+        let iguaisAntes: Ret[];
+        let modoAntes: Ret[];
+        try {
+          await voltaAjustesSePreciso(c); // SÓ o inverso da 112000: o core volta ao DEPOIS da 111000
+          expect(await md5Core(c)).toBe(TECMES_MD5_DEPOIS_PEDIDO);
+          iguaisAntes = await roda(IGUAIS);
+          modoAntes = await roda(MODO_MES);
+        } finally {
+          await c.query("ROLLBACK TO SAVEPOINT tj_antes"); // devolve o DEPOIS da 112000
+          await c.query("RELEASE SAVEPOINT tj_antes");
+          await zeraTravas(c);
+        }
+        expect(await ajustesViva(c), "depois do ROLLBACK TO SAVEPOINT o core volta à 112000").toBe(true);
+        const nArtigos = Number((await um<{ n: string }>(c, `select count(*)::text as n from public.artigos where tenant_id = $1`, [tenant])).n);
+        IGUAIS.forEach((cb, i) => {
+          expect(iguaisDepois[i], `${rotulo} — ${cb.rotulo}: idêntico ao da 111000`).toEqual(iguaisAntes[i]);
+          if (nArtigos > 0) for (const nivel of cb.niveis) expect((iguaisDepois[i].niveis[nivel] ?? []).length, `${rotulo} — ${cb.rotulo}: nível ${nivel} tem linhas`).toBeGreaterThan(0);
+        });
+        MODO_MES.forEach((cb, i) => {
+          expect(modoDepois[i], `${rotulo} — ${cb.rotulo}: 112000 = derivaAjustes(111000)`).toEqual(derivaAjustes(modoAntes[i]));
+          if (nArtigos > 0) for (const nivel of cb.niveis) expect((modoDepois[i].niveis[nivel] ?? []).length, `${rotulo} — ${cb.rotulo}: nível ${nivel} tem linhas`).toBeGreaterThan(0);
+          if (JSON.stringify(modoDepois[i]) !== JSON.stringify(modoAntes[i])) mudou.push(`${rotulo} — ${cb.rotulo}`);
+        });
+      });
+    }
+    // a prova não é vácua: a 112000 muda MESMO a saída do modo por mês (em alguma loja e combinação) — artigo/cor sem Mês/Ano e/ou linhas 0 · 0 que sumiram
+    console.info(`112000 mudou a saída do modo por mês em ${mudou.length} de ${LOJAS_VARREDURA.length * MODO_MES.length} combinações loja×colunas`);
+    expect(mudou.length, "a 112000 não mudou nada nas lojas reais: a comparação seria vácua").toBeGreaterThan(0);
+  }, 900_000);
+
+  it("reprodução do dono (Ave Rara · MALHA LUNE): a linha da cor sai sem Mês/Ano e os meses são só os COM movimento, em ordem, sem 0 · 0", async () => {
+    await withTx(async (c) => {
+      await aplicaTecaj(c);
+      const campos = ["nome", "mes", "ano", "cor_base", "cor_apelido", "oc_recebido_m", "oc_a_receber_m", "est_fisico_m"];
+      const r = await core(c, AVE_RARA, campos, ["2"]);
+      const n2 = r.niveis["2"] ?? [];
+      const i0 = n2.findIndex((l) => l._linha === "artigo" && String(l.nome).includes("MALHA LUNE"));
+      if (i0 < 0) {
+        console.info("MALHA LUNE não existe nesta cópia: reprodução não aplicável");
+        return;
+      }
+      let i1 = i0 + 1;
+      while (i1 < n2.length && n2[i1]._linha !== "artigo") i1++;
+      const bloco = n2.slice(i0, i1);
+      expect(bloco.length).toBeGreaterThan(1);
+      for (const l of bloco.filter((x) => x._linha === "artigo" || x._linha === "variante")) expect([l.mes, l.ano], `${String(l.cor_base)}`).toEqual([null, null]);
+      for (const l of bloco.filter((x) => x._linha === "mes" && x.mes !== AJUSTE)) expect(zeroZero(l), `${String(l.mes)}/${String(l.ano)} 0 · 0`).toBe(false);
+    });
+  });
+});
