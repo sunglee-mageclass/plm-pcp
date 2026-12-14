@@ -21,7 +21,7 @@ export function useBuscaColecaoSub() {
     queryKey: ["busca-colecao-subs"],
     staleTime: 5 * 60 * 1000,
     queryFn: async () =>
-      ((await supabase.from("colecao_subcolecoes" as any).select("id, colecao_id, nome")).data ?? []) as unknown as { id: string; colecao_id: string; nome: string }[],
+      (await supabase.from("colecao_subcolecoes").select("id, colecao_id, nome")).data ?? [],
   });
 
   // colecao_id → (nome exato → id da subcoleção). Nome repetido na MESMA coleção (caso patológico) fica com o 1º; o Sheet do

@@ -41,6 +41,8 @@ export type UtilsEndereco = {
 };
 /** Célula do SheetJS com o estilo do fork (`s`). */
 type CelulaEstilizada = { t?: string; v?: unknown; s?: { fill?: unknown; font?: Record<string, unknown> } & Record<string, unknown> };
+/** A planilha do SheetJS: endereço ("B3") → célula, mais as chaves de metadado (`!ref`, `!cols`…). Estrutural: serve a `xlsx` e a `xlsx-js-style`. */
+type Planilha = Record<string, unknown>;
 
 /**
  * Grava os estilos na planilha JÁ CRIADA (`aoa_to_sheet`). Para cada `EstiloAplicado`: a célula é `ws[encode_cell({ r: linha + 1, c })]` (+1 pula o
@@ -50,7 +52,7 @@ type CelulaEstilizada = { t?: string; v?: unknown; s?: { fill?: unknown; font?: 
  * são ignoradas.
  */
 export function aplicarEstilos(
-  ws: Record<string, any>, aplicados: readonly EstiloAplicado[], colunas: readonly string[], utils: UtilsEndereco,
+  ws: Planilha, aplicados: readonly EstiloAplicado[], colunas: readonly string[], utils: UtilsEndereco,
 ): void {
   for (const { linha, coluna, estilo } of aplicados) {
     const c = colunas.indexOf(coluna);
@@ -58,7 +60,7 @@ export function aplicarEstilos(
     if (estilo.fill === undefined && estilo.bold === undefined) continue;
     const r = linha + 1; // a linha 0 da planilha é o cabeçalho
     const endereco = utils.encode_cell({ r, c });
-    const cel: CelulaEstilizada = (ws[endereco] ??= { t: "s", v: "" });
+    const cel = (ws[endereco] ??= { t: "s", v: "" }) as CelulaEstilizada;
     const s = { ...(cel.s ?? {}) };
     if (estilo.fill !== undefined) s.fill = { patternType: "solid", fgColor: { rgb: estilo.fill } };
     if (estilo.bold !== undefined) s.font = { ...(s.font ?? {}), bold: estilo.bold };
@@ -68,7 +70,7 @@ export function aplicarEstilos(
 }
 
 /** Faz o `!ref` da planilha cobrir (r, c). */
-function crescerRef(ws: Record<string, any>, r: number, c: number, utils: UtilsEndereco): void {
+function crescerRef(ws: Planilha, r: number, c: number, utils: UtilsEndereco): void {
   const atual = typeof ws["!ref"] === "string" ? utils.decode_range(ws["!ref"]) : { s: { r, c }, e: { r, c } };
   if (r < atual.s.r) atual.s.r = r;
   if (c < atual.s.c) atual.s.c = c;

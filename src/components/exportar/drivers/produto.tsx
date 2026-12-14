@@ -87,7 +87,7 @@ const TEXTO_FALHA_OBRIGATORIOS = "Não foi possível ler os campos obrigatórios
 async function buscarObrigatorios(): Promise<Set<string>> {
   let resposta: { data: unknown; error: unknown };
   try {
-    resposta = await supabase.rpc("exportar_obrigatorios" as any);
+    resposta = await supabase.rpc("exportar_obrigatorios" as never);
   } catch (e) {
     throw new ArquivoNaoPreparadoError(e, TEXTO_FALHA_OBRIGATORIOS);
   }
