@@ -12,6 +12,7 @@ import { useBuscaColecaoSub } from "@/hooks/useBuscaColecaoSub";
 import { useSort } from "@/components/shared/sort";
 import { useOrcamento } from "@/components/otb/orcamento";
 import { PlanTecidoSheet } from "@/components/plan-tecido/PlanTecidoSheet";
+import { ProdutosEncontrados } from "@/components/plan-tecido/ProdutosEncontrados";
 import { fmtMetros } from "@/lib/plan-tecido/calc";
 import { cn } from "@/lib/utils";
 
@@ -337,6 +338,13 @@ function PlanTecidoListPage() {
           </div>
         )}
       </div>
+
+      {/* Lupa de produto (D10): com 2+ caracteres no campo de busca, os produtos da loja que casam (até em OUTRA coleção). */}
+      <ProdutosEncontrados
+        termo={search}
+        colecoes={colecoes}
+        onAbrir={(destino) => navigate({ search: destino, resetScroll: false })}
+      />
 
       {openColecaoId && (
         <PlanTecidoSheet

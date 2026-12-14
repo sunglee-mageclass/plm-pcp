@@ -58,6 +58,8 @@ import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import type { KanbanDoCard } from "@/components/plan-tecido/ModelCard";
 import { FazerPedidoWizard, type PreviaRpc } from "@/components/plan-tecido/FazerPedidoWizard";
 import { ModoPlanoView } from "@/components/plan-tecido/ModoPlanoView";
+import { LupaProduto } from "@/components/shared/LupaProduto";
+import { chaveFocoSlot, itensLupaDaArvore, filtrosQueEscondem, textoFiltrosSoltos, subIndexDoSlot, faixasOutras, type ItemLupaArvore } from "@/lib/plan-tecido/foco";
 import { PlanTecidoDrawer, type DrawerState, type DrawerKind } from "@/components/plan-tecido/PlanTecidoDrawer";
 import { useSituacaoOcs } from "@/lib/plan-tecido/useSituacaoOcs";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, useSensor, useSensors, pointerWithin, rectIntersection, type DragEndEvent, type CollisionDetection } from "@dnd-kit/core";
@@ -388,7 +390,12 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // o toggle permite alternar depois.
   const [modoPlano, setModoPlano] = useState(modoInicial !== undefined ? modoInicial === "plano" : true);
   const [modoPlanoRecolhidos, setModoPlanoRecolhidos] = useState<Set<string>>(new Set()); // faixas recolhidas por nome de tecido
-  const [focoDestaque, setFocoDestaque] = useState<string | null>(null); // modelo_id realçado (borda laranja + scroll) por 10s no deep-link
+  // Foco (lupa de produto + deep-link da OC): `focoDestaque` = alvo realçado (borda laranja + scroll) por 10 s — a chave de
+  // `chaveFocoSlot` (modelo_id do card, ou "vaga:<id>"); `focoSeq` sobe a CADA pedido (o MESMO card 2× seguidas rola e destaca
+  // de novo); `focoPedido` = pedido PENDENTE até o alvo estar na sub ativa (ver `focarSlot`/efeito de foco, mais abaixo).
+  const [focoDestaque, setFocoDestaque] = useState<string | null>(null);
+  const [focoSeq, setFocoSeq] = useState(0);
+  const [focoPedido, setFocoPedido] = useState<{ chave: string; seq: number } | null>(null);
   const groupByNome = agrup.isOn("nome") || modoPlano;        // Modo Plano força nome
   const groupByMix = agrup.isOn("mix");                       // lanes por MIX (exclui Família)
   const [mixDialogOpen, setMixDialogOpen] = useState(false);  // Editar Mix (escopo = subcoleção ativa)
@@ -1999,42 +2006,6 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, groupByNome, subAtiva, subAtual]);
 
-  // Deep-link ?focoModelo= (Modo Plano, do dialog da OC): quando a árvore chega, acha a faixa (nome de
-  // tecido) do modelo, RECOLHE todas as outras faixas e realça o card. Uma vez só — depois a navegação
-  // manda. O destaque some após alguns segundos (`focoDestaque` → o ModoPlanoView aplica o anel/scroll).
-  // Reage a um NOVO focoModelo (nova navegação do dialog da OC) MESMO com o Sheet já montado na mesma
-  // coleção (não remonta): liga o Modo Plano e rearma o effect de foco. Sem isto, clicar "Ir ao
-  // Plan.Tecido" num modelo da coleção JÁ ABERTA mudava só a URL e nada acontecia na tela.
-  const focoModeloAnteriorRef = useRef<string | undefined>(focoModelo);
-  const focoAplicadoRef = useRef(false);
-  if (focoModelo && focoModelo !== focoModeloAnteriorRef.current) {
-    focoModeloAnteriorRef.current = focoModelo;
-    focoAplicadoRef.current = false; // rearma p/ o effect abaixo reprocessar o novo foco
-    if (!modoPlano) setModoPlano(true);
-  }
-  useEffect(() => {
-    if (focoAplicadoRef.current || view !== "canvas" || !modoPlano || !focoModelo || !subAtual) return;
-    let nomeFoco: string | null = null;
-    const outros = new Set<string>();
-    for (const ln of subAtual.linhas) for (const s of ln.slots) {
-      const nome = tecidoNomeDoSlot(s);
-      if (s.modelo_id === focoModelo) nomeFoco = nome;
-      else outros.add(nome);
-    }
-    if (nomeFoco === null) return; // modelo não está nesta sub (ainda) — espera a árvore certa
-    focoAplicadoRef.current = true;
-    outros.delete(nomeFoco); // a faixa do foco NUNCA recolhe, mesmo se outro card divide o nome
-    setModoPlanoRecolhidos(outros);
-    setFocoDestaque(focoModelo);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, modoPlano, focoModelo, subAtual]);
-  // Timeout do destaque num effect SEPARADO (dep = focoDestaque): reagenda sempre que o destaque
-  // liga/desliga → em StrictMode (dev) o timer não fica órfão após o cleanup do 1º run (achado C).
-  useEffect(() => {
-    if (!focoDestaque) return;
-    const t = setTimeout(() => setFocoDestaque(null), 10000); // borda laranja por 10s, depois normal
-    return () => clearTimeout(t);
-  }, [focoDestaque]);
 
   // Deep-link ?sub=: quando a árvore chega, abre direto o canvas da subcoleção da URL
   // (uma vez só — depois disso a navegação interna manda). "none" = sub sem subcolecao_id.
@@ -2055,7 +2026,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // "Descartar" reverte a árvore ao último salvo (`reverterArvore`) e SÓ ENTÃO navega. Limpo →
   // `requestAction` chama a navegação direto (comportamento de sempre).
   const irParaSubcolecoesGuarded = () => requestAction(() => { reverterArvore(); irParaSubcolecoes(); });
-  const abrirSubGuarded = (si: number, subcolecaoId: string | null) =>
+  // `aposTroca` roda DEPOIS da troca (e só nela): plano sujo → o AlertDialog "Descartar alterações?" decide; se a pessoa mantém
+  // a edição, a troca E o que vinha depois (ex.: o pedido de foco da lupa) nem acontecem.
+  const abrirSubGuarded = (si: number, subcolecaoId: string | null, aposTroca?: () => void) =>
     requestAction(() => {
       reverterArvore();
       setSubAtiva(si);
@@ -2065,7 +2038,71 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       setRecolhidos(new Set());
       setView("canvas");
       onSubChange?.(subcolecaoId ?? "none");
+      aposTroca?.();
     });
+
+  // ── Foco rearmável (lupa de produto + deep-link ?focoModelo= da OC) ──────────────────────────────────────────
+  // A lupa LOCALIZA e DESTACA — não filtra nem esconde nada. `focarSlot` só ABRE o pedido; quem o APLICA é o efeito abaixo, quando
+  // o alvo já está na sub ativa, no canvas: aí (e só aí) solta SÓ o filtro de exibição que esconderia o card (com aviso), liga o
+  // Modo Plano, abre a faixa do card e acende o destaque com um `seq` novo (rearma o scroll e o timer de 10 s). Calcular os
+  // filtros NA HORA DE APLICAR (e não no clique) importa: a troca de sub guardada já zerou Linha/Categoria e a pessoa pode ter
+  // mexido nos filtros até confirmar "Descartar alterações?".
+  const focoSeqRef = useRef(0);
+  const pedirFoco = (chave: string) => { focoSeqRef.current += 1; setFocoPedido({ chave, seq: focoSeqRef.current }); };
+  // `guardado: false` = deep-link da URL (OC): troca a sub SEM perguntar, como sempre foi (a árvore inteira segue no rascunho —
+  // nada é descartado). A lupa usa o padrão: sub diferente → `abrirSubGuarded` ("Descartar alterações?" se sujo).
+  function focarSlot(chave: string, subIndex: number, opts?: { guardado?: boolean }) {
+    const alvoSub = arvore?.subcolecoes[subIndex];
+    if (!alvoSub) return;
+    if (subIndex === subAtiva && view === "canvas") { pedirFoco(chave); return; }
+    if (opts?.guardado === false) { setSubAtiva(subIndex); setView("canvas"); pedirFoco(chave); return; }
+    abrirSubGuarded(subIndex, alvoSub.subcolecao_id, () => pedirFoco(chave));
+  }
+  useEffect(() => {
+    if (!focoPedido || view !== "canvas" || !subAtual) return;
+    const faixas = faixasOutras(subAtual, focoPedido.chave, tecidoNomeDoSlot);
+    if (!faixas) { setFocoPedido(null); return; } // o alvo não está (mais) nesta sub — descarta, não fica pendurado
+    const alvo = subAtual.linhas.flatMap((l) => l.slots).find((sl) => chaveFocoSlot(sl) === focoPedido.chave);
+    if (alvo) {
+      const soltos = filtrosQueEscondem(alvo, { filtroStatus, filtroLinhas, catFilters, reprovado: alvo.modelo_id ? reprovadoStatusSet.has(alvo.modelo_id) : false });
+      if (soltos.includes("status")) setFiltroStatus("todos");
+      if (soltos.includes("linha")) setFiltroLinhas(new Set());
+      if (soltos.includes("categoria")) setCatFilters(new Set());
+      if (soltos.length > 0) { setSelecao(new Set()); toast.info(textoFiltrosSoltos(soltos)); } // mesmo invariante do `onStatus`/`onFiltroLinhas` da toolbar
+    }
+    setModoPlano(true);
+    setModoPlanoRecolhidos(faixas.outras); // só a faixa do card fica aberta (comportamento do deep-link de sempre)
+    setFocoDestaque(focoPedido.chave);
+    setFocoSeq(focoPedido.seq);
+    setFocoPedido(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focoPedido, view, subAtual]);
+  // Timeout do destaque num effect SEPARADO: reagenda a cada destaque NOVO — chave nova OU o mesmo card pedido de novo
+  // (`focoSeq`) — e em StrictMode (dev) o timer não fica órfão após o cleanup do 1º run (achado C).
+  useEffect(() => {
+    if (!focoDestaque) return;
+    const t = setTimeout(() => setFocoDestaque(null), 10000); // borda laranja por 10s, depois normal
+    return () => clearTimeout(t);
+  }, [focoDestaque, focoSeq]);
+  // Deep-link ?focoModelo= (dialog da OC → "Ir ao Plan.Tecido"): achou o modelo na árvore → `focarSlot` na sub DELE (mesmo que o
+  // `?sub=` da URL falte ou discorde). O foco da URL é CONSUMIDO: limpa ?focoModelo=&modo= (a sub segue) — assim o MESMO link,
+  // clicado de novo, muda a URL de novo e rearma (antes era "uma vez só"). Declarado DEPOIS do efeito do `?sub=` para ganhar dele.
+  const focoUrlConsumidoRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focoModelo) { focoUrlConsumidoRef.current = undefined; return; }
+    if (!arvore || focoUrlConsumidoRef.current === focoModelo) return;
+    const si = subIndexDoSlot(arvore, focoModelo);
+    if (si < 0) return; // modelo não está na árvore (ainda) — espera a árvore certa
+    focoUrlConsumidoRef.current = focoModelo;
+    focarSlot(focoModelo, si, { guardado: false });
+    onSubChange?.(arvore.subcolecoes[si].subcolecao_id ?? "none");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focoModelo, arvore]);
+  // Itens da lupa de dentro do Sheet: a coleção aberta INTEIRA (todas as subs), zero consulta nova.
+  const itensLupa = useMemo(
+    () => (arvore ? itensLupaDaArvore(arvore, reprovadoStatusSet, (sb) => nameOf(subNomes, sb.subcolecao_id)) : []),
+    [arvore, reprovadoStatusSet, subNomes],
+  );
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) requestClose(); }}>
@@ -2489,6 +2526,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
                       onToggleSecoes={toggleSecoes}
                       onToggleCards={toggleTodos}
                     />
+                    {/* Lupa de produto (T10): localiza por nome/REF qualquer card ou vaga da COLEÇÃO e o DESTACA — não filtra a tela.
+                        Sub diferente → troca pelo caminho guardado; só solta o filtro que esconderia o card (e avisa qual). */}
+                    <LupaProduto itens={itensLupa} onEscolher={(it) => { const a = it as ItemLupaArvore; focarSlot(a.chave, a.subIndex); }} />
                     {/* Filtro por categoria de tecido — entre Recolher e Agrupar (dono). Vale no modo
                         Família PURO (sem Mix aninhado) E no MODO PLANO (que agrupa por nome de tecido,
                         cada nome pertence a uma família — o filtro por família continua fazendo sentido). */}
@@ -2558,6 +2598,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
                     slotOcMap={slotOcMap}
                     vinculoOcMap={vinculoOcMap}
                     focoDestaque={focoDestaque}
+                    focoSeq={focoSeq}
                   />
                 ) : (
                 <DndContext sensors={dndSensors} collisionDetection={dndCollision} onDragStart={(e) => setDragId(String(e.active.id))} onDragCancel={() => setDragId(null)} onDragEnd={handleDragEnd}>

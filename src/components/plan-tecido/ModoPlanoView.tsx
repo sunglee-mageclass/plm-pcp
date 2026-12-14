@@ -16,6 +16,7 @@ import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FotoCarrossel } from "./FotoCarrossel";
 import { usePedidoFotos } from "./usePedidoFotos";
+import { chaveFocoSlot } from "@/lib/plan-tecido/foco";
 
 // "Modo Plano" (set/2026) — view alternativa do Plan. Tecido: uma FAIXA horizontal por NOME de
 // tecido (Tecido 1), com resumo alinhado por variante à esquerda + a trilha de cards à direita.
@@ -230,6 +231,7 @@ function FaixaModoPlano({
   slotOcMap,
   vinculoOcMap,
   focoDestaque,
+  focoSeq,
   renderCard,
   setOcDialog,
   onToggleRecolhido,
@@ -249,6 +251,8 @@ function FaixaModoPlano({
   slotOcMap: Record<string, string[]>;
   vinculoOcMap: Record<string, string[]>;
   focoDestaque?: string | null;
+  /** Contador do pedido de foco: sobe a CADA escolha (mesmo card 2× seguidas) — rearma o scroll. */
+  focoSeq?: number;
   renderCard: (slot: PtSlot, li: number, sli: number, variantesGrupoT1: PtVariante[], onAbrirOcDialog: (ocId: string) => void) => ReactNode;
   setOcDialog: (ocId: string | null) => void;
   onToggleRecolhido: (nomeTecido: string) => void;
@@ -340,8 +344,10 @@ function FaixaModoPlano({
   // enquanto `destacado` for true — sem isto o card ficaria "puxando" o scroll a cada hover/render).
   // RESETA quando o destaque cai (focoDestaque=null) — senão re-navegar ao MESMO modelo (id igual)
   // não re-scrollaria (achado D da revisão): scrollFocoRef ficaria preso no id antigo.
+  // A chave guardada é `${focoDestaque}:${focoSeq}`: escolher o MESMO card 2× seguidas (lupa) sobe o `focoSeq` e rola de novo.
   const scrollFocoRef = useRef<string | null>(null);
   if (!focoDestaque && scrollFocoRef.current !== null) scrollFocoRef.current = null;
+  const chaveScrollFoco = focoDestaque ? `${focoDestaque}:${focoSeq ?? 0}` : null;
   // Deps ESTÁVEIS (não o array `tec1Grupos`, recriado a cada render — reconectaria o ResizeObserver
   // à toa): nº de fornecedores + nº total de linhas de variante + aberto capturam toda mudança de
   // geometria do resumo; qualquer variação de ALTURA restante o próprio RO já pega.
@@ -483,13 +489,14 @@ function FaixaModoPlano({
           <div className="min-w-0 flex-1" style={{ paddingTop: padTrilha }}>
             <div className="flex gap-3 overflow-x-auto p-3 snap-x snap-mandatory md:snap-none">
               {itens.map(({ slot, li, sli }, idx) => {
-                const destacado = !!focoDestaque && slot.modelo_id === focoDestaque;
+                // Chave do foco: modelo_id do card OU "vaga:<id>" (lupa acha vaga sem card pelo nome) — `chaveFocoSlot`.
+                const destacado = !!focoDestaque && chaveFocoSlot(slot) === focoDestaque;
                 return (
                 <div
                   key={slot.id ?? `${li}-${sli}`}
                   ref={destacado ? (el) => {
-                    if (el && scrollFocoRef.current !== focoDestaque) {
-                      scrollFocoRef.current = focoDestaque ?? null;
+                    if (el && scrollFocoRef.current !== chaveScrollFoco) {
+                      scrollFocoRef.current = chaveScrollFoco;
                       el.scrollIntoView({ behavior: "smooth", block: "start", inline: "center" });
                     }
                   } : undefined}
@@ -520,6 +527,7 @@ export function ModoPlanoView({
   slotOcMap,
   vinculoOcMap,
   focoDestaque,
+  focoSeq,
   slotVisivel,
 }: {
   arvore: PtArvore;
@@ -544,8 +552,11 @@ export function ModoPlanoView({
       do resumo lista só as OCs realmente ligadas aos slots/modelos do grupo, NÃO toda OC do tecido. */
   slotOcMap: Record<string, string[]>;
   vinculoOcMap: Record<string, string[]>;
-  /** modelo_id a REALÇAR (deep-link do dialog da OC): borda laranja + scroll até o card por ~10s. */
+  /** Alvo a REALÇAR (lupa ou deep-link do dialog da OC): borda laranja + scroll até o card por ~10s. = `chaveFocoSlot`
+      (o `modelo_id` do card, ou "vaga:<id>" numa vaga sem card). */
   focoDestaque?: string | null;
+  /** Contador do pedido de foco: sobe a cada escolha — o MESMO card escolhido 2× seguidas rola e destaca de novo. */
+  focoSeq?: number;
 }) {
   const { artigoMap, fornecedorDe, categoriaNomeDe } = useArtigosTecido();
   const pf = usePedidoFotos(colecaoId);
@@ -625,6 +636,7 @@ export function ModoPlanoView({
           slotOcMap={slotOcMap}
           vinculoOcMap={vinculoOcMap}
           focoDestaque={focoDestaque}
+          focoSeq={focoSeq}
           renderCard={renderCard}
           setOcDialog={setOcDialog}
           onToggleRecolhido={onToggleRecolhido}
