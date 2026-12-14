@@ -19,9 +19,12 @@
 //   aparece se o arquivo foi mesmo gerado. Entre a RPC e o arquivo o driver pode ter um `prepararArquivo` (busca o que falta, pluga estilos/extensão — o
 //   vermelho dos obrigatórios do produto): se ele falhar (`ArquivoNaoPreparadoError`) nada é baixado e o toast explica. As opções do arquivo do tipo
 //   (`opcoesArquivo`) moram na seção "4. Arquivo" do Configurar, só no modo exportar.
-// - Aviso da PRÉVIA do tipo (`recorte.avisoPrevia(colunas, níveis)`, acima da tabela): o tecido por mês avisa que os subtotais por Tipo e o Total geral só existem no
-//   ARQUIVO (a prévia é paginada por tecido e mostra as linhas de mês/pedido sem totais) e que o Nº do pedido, fora do nível "Até variante" (ou sem Recebido/A receber),
-//   sairia vazio. A tela só mostra o texto que o driver devolve.
+// - Aviso da PRÉVIA do tipo (`recorte.avisoPrevia(colunas, níveis, previa)`, acima da tabela): o tecido por mês avisa que a cor do arquivo só existe no Excel (1 nível = CSV), que com os 2
+//   níveis a prévia mostra o “Cabeçalho”, que os totais dela são parciais quando ela é cortada (`previa.total > LIMITE_PREVIA`) e que o Nº do pedido, fora do nível "Até variante" (ou
+//   sem Recebido/A receber), sairia vazio. A tela só mostra o texto que o driver devolve.
+// - PORTA DA PRÉVIA (`recorte.linhasDaPrevia` / `recorte.destaqueLinha`): o tipo ajusta as linhas que a tabela mostra e quais ele destaca — o tecido por mês ACRESCENTA os subtotais por
+//   Tipo + o Total geral (pela mesma conta do arquivo; cinza claro + negrito). A tela não sabe de tecido: só aplica a porta. A contagem “Mostrando N … de M” segue sendo de ITENS do tipo
+//   (tecidos), nunca de linhas — as de mês, de pedido e de total não entram.
 // - Se o servidor recusa uma coluna (`exportar_campo_invalido`), a prévia explica (texto com o rótulo) e oferece "Desmarcar essa coluna" — a ÚNICA ação
 //   que tira uma chave da marcação (a visibilidade nunca apaga).
 // - Produto Relacionado (conjunto): o driver `produto` tem o toggle "Separados / Agrupados" (pref `export/<prefScreen>/agrupar`: ["1"] = agrupado,
@@ -326,8 +329,8 @@ function ExportarCorpo({
     ? `As colunas marcadas só têm valor em ${niveisComColuna.map((n) => `“${rotuloDoNivel(n)}”`).join(" e ")}; o arquivo terá só ${niveisComColuna.length === 1 ? "essa aba" : "essas abas"}.`
     : null;
 
-  // Aviso do TIPO sobre a prévia (ex.: tecido por mês: os totais só existem no arquivo; Nº do pedido que sairia vazio). Calculado sobre o que vai à RPC.
-  const avisoDaPrevia = recorte.avisoPrevia?.(colunasSel, niveisSel) ?? null;
+  // Aviso do TIPO sobre a prévia (ex.: tecido por mês: a cor do arquivo só no Excel, totais parciais da prévia cortada; Nº do pedido que sairia vazio). Calculado sobre o que vai à RPC.
+  const avisoDaPrevia = recorte.avisoPrevia?.(colunasSel, niveisSel, previaQ.data ? { total: previaQ.data.total, limite: LIMITE_PREVIA } : undefined) ?? null;
 
   // Dica sob os níveis: o que só aparece no OUTRO nível (vazia com todos os níveis marcados).
   const dicaNivel = dicaOutroNivel(catalogo, niveisSel, niveisDoDriver);
@@ -344,7 +347,11 @@ function ExportarCorpo({
   const baixarDesabilitado = !pronto || baixar.isPending;
   const menorNivel = niveisSel[0];
   const previa = previaQ.data;
-  const linhasPrevia = previa && menorNivel ? (previa.niveis[menorNivel] ?? []) : [];
+  const linhasDoNivel = previa && menorNivel ? (previa.niveis[menorNivel] ?? []) : [];
+  // Porta do tipo: o tecido por mês acrescenta as linhas de total (a mesma conta do arquivo); sem porta, as linhas do servidor como vieram.
+  const linhasPrevia = recorte.linhasDaPrevia && menorNivel
+    ? recorte.linhasDaPrevia({ nivel: menorNivel, linhas: linhasDoNivel, colunas: colunasSel, niveis: niveisSel })
+    : linhasDoNivel;
   // Ordem da prévia = `colunasSel` (já com a `ordem` do usuário), restrita ao que a RPC trouxe: reordenar reflete na hora,
   // sem esperar o refetch (senão `placeholderData` mostraria a ordem antiga por um instante e a coluna "voltaria").
   // + as colunas DINÂMICAS de grade (`gplan__/greal__<tam>`) que o servidor devolveu: elas não estão em `colunasSel` (lá só há os mestres).
@@ -598,6 +605,7 @@ function ExportarCorpo({
               podeEditarPrecoAtacado={podeEditarPrecoAtacado(canEdit)}
               alturaMaxClasse={modo === "visao-geral" ? "max-h-[70vh]" : "max-h-96"}
               moedaVirgula={modo === "visao-geral"}
+              destaqueLinha={recorte.destaqueLinha}
             />
           </>
         )}

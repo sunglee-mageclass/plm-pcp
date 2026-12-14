@@ -3,7 +3,8 @@
 //   - `modoPorMes` / `modoPorPedido`: espelho dos gatilhos `v_mes` / `v_ped` do servidor;
 //   - `comTotaisTecido`: subtotal por Tipo (só com 2+ Tipos) + Total geral, somando SÓ linhas de variante (nível 2) ou de artigo (nível 1) — nunca mês, pedido
 //     (inclusive "Sem data" e "Ajuste de rolo", que são `_linha = 'mes'`) nem a linha-pai do nível 2;
-//   - `estilosTecidoPorMes`: variante com linha de mês logo abaixo pintada em TODAS as colunas; subtotal/total em negrito; o resto sem estilo.
+//   - `estilosTecidoPorMes`: variante com linha de mês logo abaixo pintada de azul em TODAS as colunas; subtotal/total em CINZA CLARO + negrito (todas as colunas); o resto sem estilo;
+//   - `linhasDaPreviaTecido` / `ehLinhaDeTotal`: a PRÉVIA mostra as mesmas linhas de total (a MESMA `comTotaisTecido`) e destaca-as.
 // A segunda metade passa as linhas pelo `baixarExport` REAL (só o `writeFile` do fork é capturado): o que se confere é o workbook que iria para o disco.
 // Sem banco, sem tela: dados fictícios.
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -19,10 +20,11 @@ vi.mock("xlsx-js-style", async (orig) => {
 
 import { baixarExport } from "@/lib/integracao/export";
 import { CAMPOS_TECIDO, keysValidasDoTipo, rotulosDoTipo } from "@/lib/exportar/campos-por-tipo";
-import { COR_VARIANTE_COM_MESES, type EstiloAplicado } from "@/lib/integracao/export-estilo";
+import { COR_LINHA_TOTAL, COR_VARIANTE_COM_MESES, type EstiloAplicado } from "@/lib/integracao/export-estilo";
 import {
-  AVISO_MES_PREVIA_CABECALHO, AVISO_MES_SO_EXCEL, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2, AVISO_PREVIA_TECIDO_MES,
-  COLUNAS_SOMAVEIS_TECIDO, ROTULO_TOTAL_GERAL, avisoPreviaTecido, comTotaisTecido, estilosTecidoPorMes, modoPorMes, modoPorPedido, rotuloSubtotal,
+  AVISO_MES_PREVIA_CABECALHO, AVISO_MES_SO_EXCEL, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2,
+  COLUNAS_SOMAVEIS_TECIDO, ROTULO_TOTAL_GERAL, avisoPreviaTecido, avisoTotaisParciaisPrevia, comTotaisTecido, ehLinhaDeTotal, estilosTecidoPorMes,
+  linhasDaPreviaTecido, modoPorMes, modoPorPedido, rotuloSubtotal,
 } from "@/lib/exportar/tecido-por-mes";
 
 type Linha = Record<string, unknown>;
@@ -100,25 +102,37 @@ describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
   const juntar = (...partes: string[]) => partes.join(" ");
 
   it("os textos (PT-BR, nomes de nível entre aspas “ ”)", () => {
-    expect(AVISO_PREVIA_TECIDO_MES).toBe("Os subtotais por Tipo e o Total geral aparecem só no arquivo baixado (a prévia é paginada por tecido).");
-    expect(AVISO_MES_SO_EXCEL).toBe("Cor e negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor.");
+    // Os totais agora APARECEM na prévia (cinza + negrito): não existe mais o aviso "só no arquivo". O que só existe no Excel é a COR do arquivo (azul nas cores com meses, cinza nos totais).
+    expect(AVISO_MES_SO_EXCEL).toBe("No arquivo, a cor (azul nas cores com meses, cinza nos totais) e o negrito só existem no Excel: com um nível só o arquivo sai em CSV, sem cor.");
+    expect(avisoTotaisParciaisPrevia(50, 80)).toBe("Os totais da prévia somam só os 50 primeiros tecidos de 80; o arquivo traz o total de todos.");
     expect(AVISO_MES_PREVIA_CABECALHO).toBe("A prévia mostra o nível “Cabeçalho”; as linhas de mês estão no nível “Até variante”.");
     expect(AVISO_PEDIDO_SO_NIVEL_2).toBe("O Nº do pedido aparece só no nível “Até variante”.");
     expect(AVISO_PEDIDO_SEM_MEDIDA).toBe("O Nº do pedido só aparece com Recebido e/ou A receber marcados.");
   });
 
-  it("(a) por mês com SÓ “Até variante”: o aviso dos totais + cor e negrito só no Excel (1 nível = CSV, sem cor)", () => {
+  it("(a) por mês com SÓ “Até variante”: só o aviso de que a cor do arquivo (e o negrito) só existe no Excel (1 nível = CSV, sem cor) — e NADA de “totais só no arquivo”", () => {
     const t = avisoPreviaTecido(MES, ["2"]);
-    expect(t).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_SO_EXCEL));
+    expect(t).toBe(AVISO_MES_SO_EXCEL);
     expect(t).toMatch(/CSV/);
     expect(t).toMatch(/sem cor/);
+    expect(t).toMatch(/cinza nos totais/);
+    expect(t).not.toMatch(/só no arquivo/);
     expect(t).not.toMatch(/Cabeçalho/);
   });
 
   it("(b) por mês com os 2 níveis: a prévia mostra o “Cabeçalho” (o menor nível) e as linhas de mês estão em “Até variante” — sem falar de CSV (2 níveis = Excel)", () => {
     const t = avisoPreviaTecido(MES, ["1", "2"]);
-    expect(t).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_PREVIA_CABECALHO));
+    expect(t).toBe(AVISO_MES_PREVIA_CABECALHO);
     expect(t).not.toMatch(/CSV/);
+  });
+
+  it("prévia CORTADA (mais tecidos no recorte que a prévia mostra): no modo por mês o aviso ganha a frase dos totais parciais — com o recorte inteiro na prévia, não", () => {
+    expect(avisoPreviaTecido(MES, ["2"], { total: 80, limite: 50 })).toBe(juntar(avisoTotaisParciaisPrevia(50, 80), AVISO_MES_SO_EXCEL));
+    expect(avisoPreviaTecido(MES, ["1", "2"], { total: 80, limite: 50 })).toBe(juntar(avisoTotaisParciaisPrevia(50, 80), AVISO_MES_PREVIA_CABECALHO));
+    expect(avisoPreviaTecido(MES, ["2"], { total: 50, limite: 50 })).toBe(AVISO_MES_SO_EXCEL); // cabe tudo: o total da prévia É o do arquivo
+    expect(avisoPreviaTecido(MES, ["2"], { total: 3, limite: 50 })).toBe(AVISO_MES_SO_EXCEL);
+    // fora do modo por mês não há total na prévia: nada a avisar, mesmo cortada
+    expect(avisoPreviaTecido(["nome", "oc_recebido_m"], ["2"], { total: 80, limite: 50 })).toBeNull();
   });
 
   it("(c) Nº do pedido no modo por pedido: só “Até variante” = sem aviso; com o “Cabeçalho” marcado também (a prévia mostra o nível 1, onde a coluna é sempre vazia) = avisa", () => {
@@ -135,8 +149,8 @@ describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
 
   it("por mês + Nº do pedido: com só “Até variante” sai só o aviso do mês (a coluna vale); com os 2 níveis saem os 3 (mês, prévia no Cabeçalho, pedido só em “Até variante”)", () => {
     const MES_PED = [...MES, "oc_numero_pedido"];
-    expect(avisoPreviaTecido(MES_PED, ["2"])).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_SO_EXCEL));
-    expect(avisoPreviaTecido(MES_PED, ["1", "2"])).toBe(juntar(AVISO_PREVIA_TECIDO_MES, AVISO_MES_PREVIA_CABECALHO, AVISO_PEDIDO_SO_NIVEL_2));
+    expect(avisoPreviaTecido(MES_PED, ["2"])).toBe(AVISO_MES_SO_EXCEL);
+    expect(avisoPreviaTecido(MES_PED, ["1", "2"])).toBe(juntar(AVISO_MES_PREVIA_CABECALHO, AVISO_PEDIDO_SO_NIVEL_2));
   });
 
   it("sem nenhum dos gatilhos: nenhum aviso (sem Recebido/A receber, só o nível 1, sem Mês ou sem Ano, nada marcado)", () => {
@@ -156,6 +170,15 @@ describe("constantes", () => {
     // cada uma existe no catálogo (se uma chave for renomeada lá, o total some em silêncio: este teste pega)
     const catalogo = new Set(CAMPOS_TECIDO.map((c) => c.key));
     for (const k of COLUNAS_SOMAVEIS_TECIDO) expect(catalogo.has(k), k).toBe(true);
+  });
+
+  it("a cor das linhas de total: RGB de 6 dígitos hexadecimais SEM `#` (string do arquivo), cinza (R = G = B) e diferente do azul da variante", () => {
+    expect(COR_LINHA_TOTAL).toMatch(/^[0-9A-F]{6}$/);
+    expect(COR_LINHA_TOTAL).not.toBe(COR_VARIANTE_COM_MESES);
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(COR_LINHA_TOTAL.slice(i, i + 2), 16));
+    expect(r === g || Math.abs(r - g) <= 2).toBe(true); // cinza: os 3 canais (quase) iguais
+    expect(Math.abs(g - b) <= 2).toBe(true);
+    expect(r).toBeGreaterThan(0xc8); // "claro"
   });
 
   it("os rótulos das linhas de total", () => {
@@ -330,12 +353,13 @@ describe("estilosTecidoPorMes", () => {
     for (const i of [0, 2, 3, 5, 6, 7, 9, 11]) expect(m.has(i), `linha ${i} (pai/mês) não tem estilo`).toBe(false);
   });
 
-  it("subtotal e total ficam em negrito em todas as colunas (sem cor)", () => {
+  it("subtotal e total saem em CINZA CLARO + negrito em todas as colunas; a variante com mês segue só azul (sem negrito)", () => {
     const m = porLinha(estilos);
     for (const i of [8, 12, 13]) {
       expect(m.get(i)!.map((x) => x.coluna).sort(), `linha ${i}`).toEqual([...COLUNAS].sort());
-      for (const x of m.get(i)!) expect(x.estilo, `linha ${i} ${x.coluna}`).toEqual({ bold: true });
+      for (const x of m.get(i)!) expect(x.estilo, `linha ${i} ${x.coluna}`).toEqual({ fill: COR_LINHA_TOTAL, bold: true });
     }
+    for (const x of m.get(1)!) expect(x.estilo).toEqual({ fill: COR_VARIANTE_COM_MESES }); // o azul não mudou e não ganhou negrito
     expect([...m.keys()].sort((a, b) => a - b)).toEqual([1, 4, 8, 10, 12, 13]);
   });
 
@@ -346,8 +370,8 @@ describe("estilosTecidoPorMes", () => {
     ];
     const f = e.linhasDaAba!("2", sem);
     const m = porLinha(e.estilos!("2", f, COLUNAS));
-    expect([...m.keys()]).toEqual([f.length - 1]); // só o Total geral (negrito); nenhuma variante
-    expect(m.get(f.length - 1)!.every((x) => x.estilo.bold === true && x.estilo.fill === undefined)).toBe(true);
+    expect([...m.keys()]).toEqual([f.length - 1]); // só o Total geral (cinza + negrito); nenhuma variante
+    expect(m.get(f.length - 1)!.every((x) => x.estilo.bold === true && x.estilo.fill === COR_LINHA_TOTAL)).toBe(true);
   });
 
   it("variante cuja única linha abaixo é 'Sem data' ou 'Ajuste de rolo' (são `_linha = 'mes'`) também é pintada; essas linhas nunca recebem estilo", () => {
@@ -362,13 +386,13 @@ describe("estilosTecidoPorMes", () => {
     expect(m.has(4)).toBe(false);
   });
 
-  it("nível 1: não há variante nem mês, então só os totais (negrito); artigo não é pintado", () => {
+  it("nível 1: não há variante nem mês, então só os totais (cinza + negrito); artigo não é pintado", () => {
     const n1 = [artigo("A", "Tecido", { rec: 1 }), artigo("B", "Forro", { rec: 2 })];
     const f = e.linhasDaAba!("1", n1);
     const m = porLinha(e.estilos!("1", f, COLUNAS));
     expect(f.map((l) => l._linha)).toEqual(["artigo", "subtotal", "artigo", "subtotal", "total"]);
     expect([...m.keys()].sort((a, b) => a - b)).toEqual([1, 3, 4]);
-    for (const x of [...m.values()].flat()) expect(x.estilo).toEqual({ bold: true });
+    for (const x of [...m.values()].flat()) expect(x.estilo).toEqual({ fill: COR_LINHA_TOTAL, bold: true });
   });
 
   it("sem a lista de colunas, deduz as somáveis das próprias linhas (o `estilosTecidoPorMes()` do brief, sem argumentos)", () => {
@@ -377,6 +401,62 @@ describe("estilosTecidoPorMes", () => {
     expect(f[f.length - 1].nome).toBe("Total geral");
     expect(f[f.length - 1].oc_recebido_m).toBe(340.1);
     expect(f[f.length - 1].rendimento ?? null).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A PRÉVIA: a mesma `comTotaisTecido`, só no modo por mês, no nível que a prévia mostra
+// ---------------------------------------------------------------------------------------------------------------------
+describe("a PRÉVIA mostra os totais (linhasDaPreviaTecido + ehLinhaDeTotal)", () => {
+  const COLS_MES = ["nome", "tipo", "mes", "ano", "oc_recebido_m", "oc_a_receber_m"];
+  const N1p: Linha[] = [artigo("Viscose", "Tecido", { rec: 10, ar: 1 }), artigo("Forro X", "Forro", { rec: 5, ar: 0 })];
+
+  it("modo por mês, só “Até variante” (a prévia mostra o nível 2): as linhas do servidor + Total <Tipo> + Total geral — EXATAMENTE o que o arquivo leva (fonte única)", () => {
+    const p = linhasDaPreviaTecido({ nivel: "2", linhas: N2, colunas: COLS_MES, niveis: ["2"] });
+    expect(p).toEqual(comTotaisTecido(N2, COLS_MES, "2"));
+    expect(p).toHaveLength(N2.length + 3);
+    expect(p.filter(ehLinhaDeTotal).map((l) => l.nome)).toEqual(["Total Tecido", "Total Forro", "Total geral"]);
+    expect(p[p.length - 1].oc_recebido_m).toBe(340.1); // só as variantes (100 + 200,1 + 40): nunca o pai (999), mês nem "Sem data"
+  });
+
+  it("modo por mês com os 2 níveis: a prévia mostra o nível 1 (o menor) e ele TAMBÉM leva os totais (a aba Cabeçalho do arquivo leva)", () => {
+    const p = linhasDaPreviaTecido({ nivel: "1", linhas: N1p, colunas: COLS_MES, niveis: ["1", "2"] });
+    expect(p.map((l) => l.nome)).toEqual(["Viscose", "Total Tecido", "Forro X", "Total Forro", "Total geral"]);
+    expect(p[p.length - 1].oc_recebido_m).toBe(15);
+  });
+
+  it("FORA do modo por mês nada muda (as mesmas linhas, nenhuma de total): sem Mês, sem Ano, sem Recebido/A receber, só o nível 1", () => {
+    for (const [colunas, niveis] of [
+      [["nome", "ano", "oc_recebido_m"], ["2"]], [["nome", "mes", "oc_recebido_m"], ["2"]], [["nome", "mes", "ano"], ["2"]], [COLS_MES, ["1"]], [[], []],
+    ] as const) {
+      const p = linhasDaPreviaTecido({ nivel: niveis[0] ?? "2", linhas: N2, colunas: [...colunas], niveis: [...niveis] });
+      expect(p, `${colunas}|${niveis}`).toEqual(N2);
+      expect(p.some(ehLinhaDeTotal), `${colunas}|${niveis}`).toBe(false);
+    }
+  });
+
+  it("no modo por pedido (sem Mês/Ano) também não há total na prévia", () => {
+    const PED = ["nome", "oc_numero_pedido", "oc_recebido_m"];
+    expect(linhasDaPreviaTecido({ nivel: "2", linhas: N2, colunas: PED, niveis: ["2"] })).toEqual(N2);
+  });
+
+  it("banco velho (nenhuma linha com `_linha`): as linhas voltam como vieram, SEM 'Total geral' em branco; lista vazia = lista vazia", () => {
+    const velho = N2.map(({ _linha: _l, _tipo: _t, ...resto }) => resto);
+    expect(linhasDaPreviaTecido({ nivel: "2", linhas: velho, colunas: COLS_MES, niveis: ["2"] })).toEqual(velho);
+    expect(linhasDaPreviaTecido({ nivel: "2", linhas: [], colunas: COLS_MES, niveis: ["2"] })).toEqual([]);
+  });
+
+  it("não muta as linhas do servidor (a prévia vem do cache do React Query)", () => {
+    const antes = JSON.stringify(N2);
+    linhasDaPreviaTecido({ nivel: "2", linhas: N2, colunas: COLS_MES, niveis: ["2"] });
+    expect(JSON.stringify(N2)).toBe(antes);
+  });
+
+  it("ehLinhaDeTotal: só subtotal e total (nunca artigo, variante, mês, pedido ou linha sem meta)", () => {
+    expect(ehLinhaDeTotal({ _linha: "subtotal" })).toBe(true);
+    expect(ehLinhaDeTotal({ _linha: "total" })).toBe(true);
+    for (const m of ["artigo", "variante", "mes", "pedido", undefined, null, 1]) expect(ehLinhaDeTotal({ _linha: m }), String(m)).toBe(false);
+    expect(ehLinhaDeTotal({})).toBe(false);
   });
 });
 
@@ -426,11 +506,12 @@ describe("no arquivo (baixarExport real)", () => {
         expect(cel(wb, "Até variante", `${col}${linha}`)?.s?.font?.bold, `${col}${linha}`).toBeUndefined();
       }
     }
-    // totais (linhas 9, 13 e 14 da lista → 10, 14, 15 na planilha): negrito em todas as colunas, sem cor
+    // totais (linhas 9, 13 e 14 da lista → 10, 14, 15 na planilha): CINZA CLARO sólido + negrito em todas as colunas
     for (const linha of [10, 14, 15]) {
       for (const col of "ABCDEFG") {
         expect(cel(wb, "Até variante", `${col}${linha}`)?.s?.font?.bold, `${col}${linha}`).toBe(true);
-        expect(fundo(cel(wb, "Até variante", `${col}${linha}`)), `${col}${linha}`).toBeUndefined();
+        expect(cel(wb, "Até variante", `${col}${linha}`)?.s?.fill?.patternType, `${col}${linha}`).toBe("solid");
+        expect(fundo(cel(wb, "Até variante", `${col}${linha}`)), `${col}${linha}`).toBe(COR_LINHA_TOTAL);
       }
     }
     // pai (2, 10) e linhas de mês/Sem data/Ajuste (4, 5, 7, 8, 9, 13 → eram 2, 3, 5, 6, 7, 11 na lista): sem estilo nenhum
@@ -444,7 +525,11 @@ describe("no arquivo (baixarExport real)", () => {
     const cab = XLSX.utils.sheet_to_json(wb.Sheets["Cabeçalho"], { header: 1, raw: true }) as unknown[][];
     expect(cab.map((r) => r[0])).toEqual(["Nome", "Viscose", "Total Tecido", "Forro X", "Total Forro", "Total geral"]);
     expect(cel(wb, "Cabeçalho", "E6")?.v).toBe(340.1);
-    for (const linha of [3, 5, 6]) expect(cel(wb, "Cabeçalho", `A${linha}`)?.s?.font?.bold, `A${linha}`).toBe(true);
+    for (const linha of [3, 5, 6]) {
+      expect(cel(wb, "Cabeçalho", `A${linha}`)?.s?.font?.bold, `A${linha}`).toBe(true);
+      expect(fundo(cel(wb, "Cabeçalho", `A${linha}`)), `A${linha}`).toBe(COR_LINHA_TOTAL);
+      expect(fundo(cel(wb, "Cabeçalho", `E${linha}`)), `E${linha}`).toBe(COR_LINHA_TOTAL);
+    }
     for (const linha of [2, 4]) expect(cel(wb, "Cabeçalho", `A${linha}`)?.s, `A${linha}`).toBeUndefined();
   });
 
@@ -459,6 +544,8 @@ describe("no arquivo (baixarExport real)", () => {
     expect(ws["G3"].s?.fgColor?.rgb).toMatch(/^(FF)?DDEBF7$/i);
     expect(ws["A4"].s?.fgColor).toBeUndefined(); // linha de mês
     expect(ws["A2"].s?.fgColor).toBeUndefined(); // pai
+    expect(ws["A10"].s?.fgColor?.rgb).toMatch(new RegExp(`^(FF)?${COR_LINHA_TOTAL}$`, "i")); // Total Tecido
+    expect(ws["G15"].s?.fgColor?.rgb).toMatch(new RegExp(`^(FF)?${COR_LINHA_TOTAL}$`, "i")); // Total geral
   });
 
   it("1 nível só (CSV): sai .csv — sem cor, mas COM as mesmas linhas de mês e de total", async () => {

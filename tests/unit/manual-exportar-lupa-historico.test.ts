@@ -109,16 +109,26 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/não precisa bater/);
   });
 
-  it("totais só no arquivo: 'Total geral', 'Total <Tipo>' só com 2 ou mais Tipos, somam só as linhas de cor (nunca Sem data / Ajuste de rolo / pai)", () => {
+  it("totais na PRÉVIA e no arquivo: 'Total geral', 'Total <Tipo>' só com 2 ou mais Tipos, somam só as linhas de cor (nunca Sem data / Ajuste de rolo / pai)", () => {
     expect(t()).toMatch(/Total geral/);
     expect(t()).toMatch(/Total <Tipo>|Total Forro/);
     expect(t()).toMatch(/2 ou mais Tipos/);
     expect(t()).toMatch(/linhas de cada cor|linhas das cores/);
-    expect(t()).toMatch(/só no arquivo/);
+    expect(t()).toMatch(/na prévia e no arquivo/);
+    expect(t()).toMatch(/cinza claro/);
+    // o texto antigo (totais SÓ no arquivo, "a prévia é paginada") não vale mais
+    expect(t()).not.toMatch(/só no arquivo baixado/);
+    expect(t()).not.toMatch(/um total parcial enganaria/);
   });
 
-  it("cor e negrito só no Excel (.xlsx); com 1 nível o tecido sai CSV com as mesmas linhas, sem cor", () => {
+  it("a prévia mostra os primeiros tecidos: o total dela soma só esses (e avisa quando a prévia é cortada); o arquivo traz o total de todos", () => {
+    expect(t()).toMatch(/soma só esses/);
+    expect(t()).toMatch(/o arquivo traz o total de todos/);
+  });
+
+  it("cor e negrito do arquivo só no Excel (.xlsx): azul nas cores com meses, cinza claro nos totais; com 1 nível o tecido sai CSV com as mesmas linhas, sem cor", () => {
     expect(t()).toMatch(/azul/);
+    expect(t()).toMatch(/cinza claro e negrito/);
     expect(t()).toMatch(/negrito/);
     expect(t()).toMatch(/\.xlsx/);
     expect(t()).toMatch(/sem cor/);

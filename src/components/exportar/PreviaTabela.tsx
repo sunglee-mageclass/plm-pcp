@@ -219,6 +219,9 @@ interface Props {
   alturaMaxClasse?: string;
   /** Exibe colunas monetárias (entrada "money" no catálogo) com VÍRGULA pt-BR (Visão Geral, que grava no sistema). Exportar dados = false (ponto, p/ Excel). */
   moedaVirgula?: boolean;
+  /** Linhas a DESTACAR (fundo neutro do tema `bg-accent` + negrito; hoje as linhas de total do tecido por mês). Cor só por TOKEN de tema. Nas colunas congeladas o fundo vai na CÉLULA
+   *  também (a célula sticky tem fundo próprio e cobriria o da linha). Omitido = nenhuma linha destacada, a tabela de sempre. */
+  destaqueLinha?: (linha: Record<string, unknown>) => boolean;
 }
 
 /** Rótulo do cabeçalho: coluna dinâmica de grade (`gplan__40|M`) vira "M (plan)"/"M (real)"; as demais vêm do mapa. O ARQUIVO usa o mesmo helper. */
@@ -242,6 +245,7 @@ export function PreviaTabela({
   podeEditarPrecoAtacado = false,
   alturaMaxClasse = "max-h-96",
   moedaVirgula = false,
+  destaqueLinha,
 }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -263,6 +267,8 @@ export function PreviaTabela({
   const ultimaCongelada = congeladasOrdenadas[congeladasOrdenadas.length - 1];
 
   const larguraTotal = colunas.reduce((s, k) => s + larguraDe(k), 0);
+  // Linhas destacadas (ex.: totais do tecido por mês), memoizadas por linhas/predicado — a célula sticky precisa saber, porque o fundo próprio dela cobre o da linha.
+  const destacadas = useMemo(() => linhas.map((l) => destaqueLinha?.(l) ?? false), [linhas, destaqueLinha]);
 
   const aoSoltar = (e: DragEndEvent) => {
     const { active, over } = e;
@@ -311,7 +317,7 @@ export function PreviaTabela({
           </thead>
           <tbody>
             {linhas.map((l, i) => (
-              <tr key={i}>
+              <tr key={i} data-destaque={destacadas[i] ? "true" : undefined} className={destacadas[i] ? "bg-accent font-semibold" : undefined}>
                 {colunas.map((k) => {
                   const congelada = offsets.has(k);
                   const w = larguraDe(k);
@@ -353,7 +359,7 @@ export function PreviaTabela({
                       style={{ width: w, minWidth: w, maxWidth: w, ...(congelada ? { left: offsets.get(k) } : null) }}
                       className={cn(
                         "truncate whitespace-nowrap border-b border-r px-2.5 py-2",
-                        congelada && "sticky z-[4] bg-card",
+                        congelada && (destacadas[i] ? "sticky z-[4] bg-accent" : "sticky z-[4] bg-card"),
                         congelada && k === ultimaCongelada && SOMBRA_ULTIMA,
                         estado.tipo === "travada" && "text-muted-foreground opacity-60",
                         estado.tipo === "editavel" && "px-1 py-1",

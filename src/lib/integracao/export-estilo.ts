@@ -12,6 +12,8 @@
 export const COR_FALTA_OBRIGATORIO = "FFC7CE";
 /** Azul claro (preenchimento) da linha de variante (cor) que tem linhas de mês logo abaixo (tecido por mês). RGB sem `#`. */
 export const COR_VARIANTE_COM_MESES = "DDEBF7";
+/** Cinza claro (preenchimento) das linhas de TOTAL do tecido por mês — "Total <Tipo>" e "Total geral" (o cinza padrão "Mais escuro 15%" do Excel: distinto do azul acima). RGB sem `#`. */
+export const COR_LINHA_TOTAL = "D9D9D9";
 
 /** Estilo de uma célula: preenchimento sólido (RGB sem `#`) e/ou negrito. Campo ausente = não mexe naquele aspecto. */
 export type EstiloCelula = { fill?: string; bold?: boolean };
