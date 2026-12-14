@@ -12,6 +12,10 @@
 //   • AJUSTE 2 (a mesma migration, regerada; a 1ª versão só existiu na cópia local e já foi trocada — a guarda é o padrão ANTES OU DEPOIS): (i) a regra do 0 · 0 olha SÓ as colunas
 //     marcadas (só Recebido marcado → o mês só com pedido não aparece); (ii) vale também no modo SÓ por pedido (sem Mês/Ano): nenhuma linha de pedido com todas as
 //     colunas marcadas em 0; Σ das linhas de pedido = a linha da cor.
+//   • DECISÃO A DO DONO (14/dez; mesma migration, regerada): o "A receber" do MÊS (e do pedido dentro do mês) = o que AINDA FALTA CHEGAR dos pedidos feitos naquele mês (o predicado do
+//     `prev_receb_m` da cor): Σ A receber das linhas de mês (+ "Sem data") = A receber da cor, EXATO (sweeps das 6 lojas em export-tecido-por-mes/-por-pedido.test.ts). Por isso a prova
+//     mecânica "112000 = f(111000)" abaixo vale INTEIRA só onde o A receber não aparece no mês (Recebido sozinho; e o modo só por pedido, onde o A receber já era "o que falta chegar");
+//     nos modos por mês com A receber marcado ela vale para as linhas de artigo e de cor (os valores dos meses MUDARAM de propósito e são provados pelos oráculos independentes).
 // PROVAS deste arquivo (o comportamento fixture-a-fixture está em export-tecido-por-mes.test.ts e export-tecido-por-pedido.test.ts, os dois atualizados):
 //   1. FORA do modo por mês o resultado é IDÊNTICO ao da 111000 (6 lojas reais × combinações, inclusive o modo só por pedido);
 //   2. NO modo por mês o resultado da 112000 = o da 111000 passado por uma função MECÂNICA (Mês/Ano do artigo e da cor → null; tira as linhas de mês e de pedido
@@ -288,7 +292,11 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
     { rotulo: "n2 ano (sem mes)+recebido", campos: ["nome", "codigo_variante", "ano", "oc_recebido_m"], niveis: ["2"] },
     { rotulo: "n2 Nº do pedido SEM recebido/a receber", campos: ["nome", "codigo_variante", "oc_numero_pedido", "oc_pedido_m"], niveis: ["2"] },
   ];
-  /** Modo POR MÊS (nível 2 + mes + ano + recebido|a receber): a 112000 = a 111000 passada por `derivaAjustes(…, true)`. Com 1 coluna marcada também (ajuste 2). */
+  /**
+   * Modo POR MÊS (nível 2 + mes + ano + recebido|a receber). SEM A receber marcado: a 112000 = a 111000 passada por `derivaAjustes(…, true)` INTEIRA. COM A receber marcado os valores
+   * das linhas de mês/pedido MUDARAM de propósito (decisão A: "falta chegar", não "pedida"): aí a prova é só sobre as linhas de artigo e de cor (= as da 111000 com Mês/Ano nulos);
+   * os valores dos meses são provados pelos oráculos independentes (export-tecido-por-mes/-por-pedido.test.ts).
+   */
   const MODO_MES: Combo[] = [
     { rotulo: "n2 modo por mês enxuto", campos: ["nome", "mes", "ano", "oc_recebido_m", "oc_a_receber_m", "cor_base"], niveis: ["2"] },
     { rotulo: "n2 cadastro+12 mov (modo por mês)", campos: [...CAD, ...MOV], niveis: ["2"] },
@@ -357,8 +365,16 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
           expect(iguaisDepois[i], `${rotulo} — ${cb.rotulo}: idêntico ao da 111000`).toEqual(iguaisAntes[i]);
           if (nArtigos > 0) for (const nivel of cb.niveis) expect((iguaisDepois[i].niveis[nivel] ?? []).length, `${rotulo} — ${cb.rotulo}: nível ${nivel} tem linhas`).toBeGreaterThan(0);
         });
+        const fixas = (r: Ret) => Object.fromEntries(Object.entries(r.niveis).map(([n, ls]) => [n, ls.filter((l) => l._linha === "artigo" || l._linha === "variante")]));
         MODO_MES.forEach((cb, i) => {
-          expect(modoDepois[i], `${rotulo} — ${cb.rotulo}: 112000 = derivaAjustes(111000)`).toEqual(derivaAjustes(modoAntes[i], cb.campos, true));
+          const esperado = derivaAjustes(modoAntes[i], cb.campos, true);
+          if (cb.campos.includes("oc_a_receber_m")) {
+            // com A receber marcado os meses MUDARAM de propósito (decisão A); as linhas de artigo e de cor seguem = as da 111000 (só Mês/Ano nulos) e a quantidade de linhas por nível é o mesmo conjunto
+            expect(fixas(modoDepois[i]), `${rotulo} — ${cb.rotulo}: linhas de artigo/cor = as da 111000 (Mês/Ano nulos)`).toEqual(fixas(esperado));
+            expect(modoDepois[i].total).toBe(esperado.total);
+          } else {
+            expect(modoDepois[i], `${rotulo} — ${cb.rotulo}: 112000 = derivaAjustes(111000)`).toEqual(esperado);
+          }
           if (nArtigos > 0) for (const nivel of cb.niveis) expect((modoDepois[i].niveis[nivel] ?? []).length, `${rotulo} — ${cb.rotulo}: nível ${nivel} tem linhas`).toBeGreaterThan(0);
           if (JSON.stringify(modoDepois[i]) !== JSON.stringify(modoAntes[i])) mudou.push(`${rotulo} — ${cb.rotulo}`);
         });
@@ -392,6 +408,43 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
       expect(bloco.length).toBeGreaterThan(1);
       for (const l of bloco.filter((x) => x._linha === "artigo" || x._linha === "variante")) expect([l.mes, l.ano], `${String(l.cor_base)}`).toEqual([null, null]);
       for (const l of bloco.filter((x) => x._linha === "mes" && x.mes !== AJUSTE)) expect(zeroZero(l), `${String(l.mes)}/${String(l.ano)} 0 · 0`).toBe(false);
+    });
+  });
+
+  it("decisão A, dado real (Ave Rara · 00002161 TULE FLEX): o mês NÃO mostra como 'a receber' o pedido que já chegou — AMARELO (junho: recebido 844,8, A receber 0 = cor) e AZUL/MARINHO", async () => {
+    await withTx(async (c) => {
+      await aplicaTecaj(c);
+      const campos = ["nome", "mes", "ano", "cor_base", "cor_apelido", "oc_recebido_m", "oc_a_receber_m"];
+      const n2 = (await core(c, AVE_RARA, campos, ["2"])).niveis["2"] ?? [];
+      const i0 = n2.findIndex((l) => l._linha === "artigo" && String(l.nome).includes("TULE FLEX"));
+      if (i0 < 0) {
+        console.info("TULE FLEX não existe nesta cópia: reprodução não aplicável");
+        return;
+      }
+      let i1 = i0 + 1;
+      while (i1 < n2.length && n2[i1]._linha !== "artigo") i1++;
+      const bloco = n2.slice(i0, i1);
+      let checadas = 0;
+      let atual: Linha | null = null;
+      let somaAr = 0;
+      const fecha = () => {
+        if (!atual) return;
+        expect(somaAr, `${String(atual.cor_base)}/${String(atual.cor_apelido)}: Σ A receber dos meses = A receber da cor`).toBeCloseTo(Number(atual.oc_a_receber_m), 6);
+        checadas++;
+      };
+      for (const l of bloco) {
+        if (l._linha === "variante") { fecha(); atual = l; somaAr = 0; } else if (l._linha === "mes") somaAr += Number(l.oc_a_receber_m);
+      }
+      fecha();
+      expect(checadas, "as cores do TULE FLEX foram conferidas").toBeGreaterThan(0);
+      // AMARELO/AMARELO: junho tem Recebido 844,8 e A receber 0 (o pedido de 2956,8 já chegou: o antigo mostrava 2956,8 no mês contra 0 na cor)
+      const idx = bloco.findIndex((l) => l._linha === "variante" && l.cor_base === "AMARELO" && l.cor_apelido === "AMARELO");
+      if (idx >= 0) {
+        const meses: Linha[] = [];
+        for (let k = idx + 1; k < bloco.length && bloco[k]._linha === "mes"; k++) meses.push(bloco[k]);
+        expect(Number(bloco[idx].oc_a_receber_m)).toBe(0);
+        expect(meses.map((m) => [m.mes, m.ano, Number(m.oc_recebido_m), Number(m.oc_a_receber_m)])).toEqual([["Junho", "2026", 844.8, 0]]);
+      }
     });
   });
 });

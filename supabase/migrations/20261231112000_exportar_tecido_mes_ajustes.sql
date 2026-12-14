@@ -15,8 +15,14 @@
 --      "Sem data" so aparece com valor diferente de 0 nas colunas marcadas; "Ajuste de rolo" igual; a trava de datas fora de 1900..2100 (vao para "Sem data") igual.
 --      A mesma regra vale para as linhas de Nº do pedido DENTRO dos meses e, tambem, no modo SEM mes (so por pedido): nenhuma linha de pedido com todas as colunas
 --      marcadas em 0 (Σ das linhas de pedido = a linha da cor segue valendo; o Mes/Ano do cadastro na linha do artigo/cor so muda no modo por mes).
+--   C) DECISAO A DO DONO (14/dez; esta migration ainda NAO foi para producao): o "A receber" do MES — e o de cada pedido dentro do mes — passa a ser o que AINDA FALTA CHEGAR dos
+--      pedidos feitos naquele mes: itens nao cancelados de OC 'encomendado', kg->m pelo rendimento do artigo do item, no balde do mes da data_pedido (sem data / fora de 1900..2100
+--      = "Sem data"), com o MESMO predicado do "A receber" da cor (o prev_receb_m do _estoque_tecido_core; NAO tira o rolo derivado, como ele). Recebido do mes igual (chegada
+--      fisica no mes da entrega). A linha da cor vira a SOMA EXATA dos meses (Recebido e A receber); o pedido que ja chegou deixa de aparecer como "a receber" no mes dele (antes
+--      o mes mostrava a "pedida" de qualquer OC e nao fechava com a cor). Nas linhas de Nº do pedido o A receber de cada pedido = o que falta chegar DAQUELE pedido (no modo so por
+--      pedido ja era assim).
 --   INVARIANTES que continuam valendo: Σ Recebido das linhas de mes (+ "Ajuste de rolo") = Recebido da cor; Σ linhas de pedido do mes = a linha do mes; ordem por Tipo e
---   meta _linha/_tipo iguais; ACL e seguranca identicas.
+--   meta _linha/_tipo iguais; ACL e seguranca identicas. NOVA: Σ A receber das linhas de mes (+ "Sem data") = A receber da cor, EXATO (e Σ pedidos = mes = cor tambem no A receber).
 --   Quem chama hoje: o wrapper exportar_tecidos (e, no front, drivers/tecido.tsx). Nenhum outro leitor de _exportar_tecidos_core. O front nao le o Mes/Ano das linhas
 --   de artigo/cor (so _linha/_tipo): nada muda nele.
 --
@@ -24,11 +30,11 @@
 -- COMMIT vaza). TRAVAS: SO catalogo (1 CREATE OR REPLACE FUNCTION). Nenhuma trava de tabela de public, nada em auth/storage/realtime. lock_timeout 1500ms:
 -- 55P03 ou 40P01 = nada mudou, rodar de novo. Qualquer hora. Idempotente: a guarda aceita o core no ANTES ou no DEPOIS; qualquer outro texto (inclusive o core de
 -- antes da 20261231111000) = P0001 tecaj_dep e nada muda.
--- SITE VELHO x BANCO NOVO: o site velho so le _linha/_tipo e os valores; as linhas que somem eram 0 · 0 e o Mes/Ano do artigo/cor fica em branco: nada quebra.
+-- SITE VELHO x BANCO NOVO: o site velho so le _linha/_tipo e os valores; as linhas que somem eram 0 · 0 / "pedida" ja entregue e o Mes/Ano do artigo/cor fica em branco: nada quebra.
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._exportar_tecidos_core(uuid,text,text[],text[],integer)
 --     ANTES  44a6bb16bfe72b5ce306bc181a8cbbc6   (= o DEPOIS da 20261231111000_exportar_tecido_por_pedido)
---     DEPOIS 2c9cef3dc1239ac573a447b0efa6ffab
+--     DEPOIS dd8baaa59a0e160195372b1447d6e2f4
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231112000_exportar_tecido_mes_ajustes_down.sql (devolve o DEPOIS da 20261231111000) -> supabase/rollback/
 -- 20261231111000_exportar_tecido_por_pedido_down.sql (este RECUSA enquanto a 112000 estiver viva: so aceita o texto dele) -> ...110000_down. Nenhum dado gravado volta
@@ -47,7 +53,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', '2c9cef3dc1239ac573a447b0efa6ffab') THEN
+  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', 'dd8baaa59a0e160195372b1447d6e2f4') THEN
     RAISE EXCEPTION 'tecaj_dep: public._exportar_tecidos_core(uuid,text,text[],text[],integer) com texto inesperado (md5 %) - aplique a 20261231111000 antes ou outra frente mexeu; gere de novo', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public._estoque_tecido_core(uuid)') IS NULL
@@ -314,8 +320,8 @@ BEGIN
       ) x;
   END IF;
 
-  -- [exportar tecido por mes] MESES por variante (so no modo por mes): A receber = pedida (kg->m do artigo do ITEM; itens nao cancelados; fora o rolo derivado)
-  -- no mes da data_pedido da OC (qualquer status: Pedido e A receber sao a mesma coisa nas linhas de mes); Recebido = recebido do item (COALESCE(recebida, 0 se
+  -- [exportar tecido por mes] MESES por variante (so no modo por mes): A receber = o que FALTA chegar [decisao A do dono, 14/dez: itens nao cancelados de OC 'encomendado', kg->m do artigo do ITEM;
+  -- o MESMO predicado do prev_receb_m do _estoque_tecido_core = a linha da cor, entao a soma dos meses = a cor, sem tirar o rolo derivado] no mes da data_pedido da OC; Recebido = recebido do item (COALESCE(recebida, 0 se
   -- reposicao de troca, senao a pedida); kg->m) das OCs 'recebido' no mes da data_entrega. [R21, 20261231112000] SO os meses COM
   -- movimento (baldes nao nulos do pedido + da entrega da variante), em ordem cronologica, e NUNCA uma linha cujas colunas de valor MARCADAS (Recebido e/ou A receber)
   -- valem todas 0 (o filtro vale sobre o valor MOSTRADO, depois do arredondamento acumulado); 'Sem data' (mes e ano com esse texto) so com valor diferente de 0. Rolo derivado fora = chegada fisica (so a origem conta, bruta).
@@ -336,7 +342,7 @@ BEGIN
             JOIN public.ocs_tecido o ON o.id = it.oc_tecido_id AND o.tenant_id = _tenant
             JOIN public.variantes_tecido vt ON vt.id = it.variante_tecido_id AND vt.tenant_id = _tenant
             LEFT JOIN public.artigos a ON a.id = it.artigo_id AND a.tenant_id = _tenant
-           WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false) AND NOT (o.id = ANY (v_rolo_der))
+           WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false) AND o.status = 'encomendado'
            GROUP BY 1, 2
         ),
         rec AS (
@@ -389,8 +395,8 @@ BEGIN
   -- a mesma regra e os mesmos joins/escopo de loja das linhas de mes; kg->m do artigo do ITEM). O numero e nullif(btrim(numero_pedido),'') ou '(sem n.)'.
   -- ARREDONDAMENTO ACUMULADO, o MESMO das linhas de mes (cada linha = round(acumulado,2) - round(acumulado anterior,2), acumulado POR VARIANTE na ordem em que as
   -- linhas saem): assim, COM mes, a soma das linhas de pedido de um mes = a linha do mes EXATA (Recebido e A receber), e SEM mes a soma = a linha da variante.
-  --  (a) COM mes (v_mes): as linhas de uma OC vao aos baldes do mes em que ela se MOVE: A receber = pedida no mes da data_pedido (qualquer status, como a linha de
-  --      mes); Recebido = recebido do item no mes da data_entrega da OC 'recebido'; a mesma OC nos dois = 1 linha so. Mesmos baldes e limites (1900..2100,
+  --  (a) COM mes (v_mes): as linhas de uma OC vao aos baldes do mes em que ela se MOVE: A receber = o que FALTA chegar da OC (so 'encomendado', como a linha de
+  --      mes e a da cor; decisao A do dono) no mes da data_pedido; Recebido = recebido do item no mes da data_entrega da OC 'recebido'; a mesma OC nos dois = 1 linha so. Mesmos baldes e limites (1900..2100,
   --      fora = 'Sem data') da linha de mes; ordem: mes ('Sem data' por ultimo), data_pedido, numero, id. A linha 'Ajuste de rolo' do mes NAO tem pedidos.
   --      [R21, 20261231112000] A linha de pedido cujas colunas de valor MARCADAS (Recebido e/ou A receber) valem todas 0 (valor MOSTRADO) NAO sai (a soma do mes nao muda).
   --  (b) SEM mes: Recebido = recebido do item se a OC e 'recebido' senao 0; A receber = pedida se a OC e 'encomendado' senao 0 (a definicao da linha da variante);
@@ -405,14 +411,15 @@ BEGIN
             SELECT it.variante_tecido_id AS vid, o.id AS oc, o.status AS st, o.data_pedido AS dp, o.data_entrega AS de, nullif(btrim(o.numero_pedido), '') AS num,
                    sum(CASE WHEN a.unidade_medida = 'kg' THEN coalesce(it.quantidade_pedida, 0) * coalesce(a.rendimento, 0)
                             ELSE coalesce(it.quantidade_pedida, 0) END) AS pv,
-                   sum(CASE WHEN a.unidade_medida = 'kg'
+                   sum(CASE WHEN o.id = ANY (v_rolo_der) THEN 0::numeric
+                            WHEN a.unidade_medida = 'kg'
                             THEN coalesce(it.quantidade_recebida, CASE WHEN it.substitui_item_id IS NOT NULL THEN 0 ELSE it.quantidade_pedida END, 0) * coalesce(a.rendimento, 0)
                             ELSE coalesce(it.quantidade_recebida, CASE WHEN it.substitui_item_id IS NOT NULL THEN 0 ELSE it.quantidade_pedida END, 0) END) AS rv
               FROM public.ocs_tecido_itens it
               JOIN public.ocs_tecido o ON o.id = it.oc_tecido_id AND o.tenant_id = _tenant
               JOIN public.variantes_tecido vt ON vt.id = it.variante_tecido_id AND vt.tenant_id = _tenant
               LEFT JOIN public.artigos a ON a.id = it.artigo_id AND a.tenant_id = _tenant
-             WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false) AND NOT (o.id = ANY (v_rolo_der))
+             WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false)
              GROUP BY it.variante_tecido_id, o.id, o.status, o.data_pedido, o.data_entrega, nullif(btrim(o.numero_pedido), '')
           ),
           mov AS (
@@ -420,6 +427,7 @@ BEGIN
                    CASE WHEN p.dp BETWEEN DATE '1900-01-01' AND DATE '2100-12-31' THEN date_trunc('month', p.dp::timestamp)::date END AS b,
                    p.pv, 0::numeric AS rv
               FROM po p
+             WHERE p.st = 'encomendado'
             UNION ALL
             SELECT p.vid, p.oc, p.dp, p.num,
                    CASE WHEN p.de BETWEEN DATE '1900-01-01' AND DATE '2100-12-31' THEN date_trunc('month', p.de::timestamp)::date END,
@@ -458,14 +466,15 @@ BEGIN
             SELECT it.variante_tecido_id AS vid, o.id AS oc, o.status AS st, o.data_pedido AS dp, nullif(btrim(o.numero_pedido), '') AS num,
                    sum(CASE WHEN a.unidade_medida = 'kg' THEN coalesce(it.quantidade_pedida, 0) * coalesce(a.rendimento, 0)
                             ELSE coalesce(it.quantidade_pedida, 0) END) AS pv,
-                   sum(CASE WHEN a.unidade_medida = 'kg'
+                   sum(CASE WHEN o.id = ANY (v_rolo_der) THEN 0::numeric
+                            WHEN a.unidade_medida = 'kg'
                             THEN coalesce(it.quantidade_recebida, CASE WHEN it.substitui_item_id IS NOT NULL THEN 0 ELSE it.quantidade_pedida END, 0) * coalesce(a.rendimento, 0)
                             ELSE coalesce(it.quantidade_recebida, CASE WHEN it.substitui_item_id IS NOT NULL THEN 0 ELSE it.quantidade_pedida END, 0) END) AS rv
               FROM public.ocs_tecido_itens it
               JOIN public.ocs_tecido o ON o.id = it.oc_tecido_id AND o.tenant_id = _tenant
               JOIN public.variantes_tecido vt ON vt.id = it.variante_tecido_id AND vt.tenant_id = _tenant
               LEFT JOIN public.artigos a ON a.id = it.artigo_id AND a.tenant_id = _tenant
-             WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false) AND NOT (o.id = ANY (v_rolo_der))
+             WHERE vt.artigo_id = ANY (v_ids) AND NOT coalesce(it.cancelado, false)
              GROUP BY it.variante_tecido_id, o.id, o.status, o.data_pedido, nullif(btrim(o.numero_pedido), '')
           ),
           lin AS (
@@ -656,8 +665,8 @@ $function$;
 -- ======================================================================================================================================
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))) IS DISTINCT FROM '2c9cef3dc1239ac573a447b0efa6ffab' THEN
-    RAISE EXCEPTION 'tecaj_pos: public._exportar_tecidos_core(uuid,text,text[],text[],integer) nao ficou no DEPOIS esperado (2c9cef3dc1239ac573a447b0efa6ffab)' USING ERRCODE = 'P0001';
+  IF md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))) IS DISTINCT FROM 'dd8baaa59a0e160195372b1447d6e2f4' THEN
+    RAISE EXCEPTION 'tecaj_pos: public._exportar_tecidos_core(uuid,text,text[],text[],integer) nao ficou no DEPOIS esperado (dd8baaa59a0e160195372b1447d6e2f4)' USING ERRCODE = 'P0001';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)') AND coalesce(p.proacl::text, '') = '{postgres=X/postgres,service_role=X/postgres}'
                     AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=public'] AND p.prorettype = 'jsonb'::regtype) THEN

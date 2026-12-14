@@ -44,7 +44,7 @@ export const TECMES_MD5_DEPOIS = "2790ed75c124bfb21dfebb59c9fee2d1";
 /** md5 do core DEPOIS da 111000 (nº do pedido, opção A; gerado por `mig/gen_tecido_pedido.py`). */
 export const TECMES_MD5_DEPOIS_PEDIDO: string | null = "44a6bb16bfe72b5ce306bc181a8cbbc6";
 /** md5 do core DEPOIS da 112000 (ajustes do por mês; gerado por `mig/gen_tecido_mes_ajustes.py`). `null` enquanto a migration não foi gerada. */
-export const TECAJ_MD5_DEPOIS: string | null = "2c9cef3dc1239ac573a447b0efa6ffab";
+export const TECAJ_MD5_DEPOIS: string | null = "dd8baaa59a0e160195372b1447d6e2f4";
 /** md5 do wrapper `exportar_tecidos` (não muda em nenhuma das três). */
 export const TECMES_MD5_WRAPPER_PREFIXO = "d7f4b182";
 

@@ -20,6 +20,10 @@
 //     AJUSTE 2 (mesma migration, regerada): a regra "nunca 0 · 0" olha SÓ as colunas de valor que a pessoa MARCOU (oc_recebido_m e/ou oc_a_receber_m): a linha de mês (e a de
 //     Nº do pedido dentro do mês) só sai se pelo menos uma coluna MARCADA tem valor ≠ 0 (só Recebido marcado → o mês só com pedido não aparece). Σ Recebido dos meses
 //     (+ "Ajuste de rolo") = Recebido da cor segue valendo (o mês omitido tem Recebido 0).
+//     DECISÃO A DO DONO (14/dez; mesma migration, regerada): o "A receber" do MÊS = o que AINDA FALTA CHEGAR dos pedidos feitos naquele mês (o mesmo predicado/conversão do
+//     "A receber" da cor — `prev_receb_m` do `_estoque_tecido_core`: itens não cancelados de OC 'encomendado', kg→m, no balde do mês da `data_pedido`); o que já chegou deixa de
+//     ser "a receber" no mês dele. NOVA invariante (6 lojas, como a do Recebido): Σ A receber das linhas de mês (+ "Sem data") = A receber da cor, EXATO. As expectativas de
+//     "A receber" dos casos antigos abaixo mudaram de "pedida no mês" para "falta chegar".
 // Roda SÓ na cópia local. Os casos FUNCIONAIS pressupõem a migration já aplicada na cópia (psql -v ON_ERROR_STOP=1 -f ...; ou TECMES_TXN=1, que a aplica
 // DENTRO de cada txn); os casos do ARQUIVO (idempotente, `_down`, ACL, trava, guardas) a aplicam/desfazem dentro da txn pelo harness (mig-txn: sem
 // BEGIN/COMMIT, NUNCA \i). Tudo que se semeia (Loja Teste) fica dentro da txn revertida (withTx).
@@ -223,8 +227,9 @@ const porCodigo = (b: Bloco, cod: string) => {
 };
 
 describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231110000)", () => {
-  it("gatilho: mes+ano+recebido|a_receber+nível 2 → linhas de mês contíguas Jan..Abr + Sem data, meta _linha/_tipo em toda linha, demais colunas null", async () => {
+  it("gatilho (decisão A): mes+ano+recebido|a_receber+nível 2 → só os meses com valor (Fev recebido, Mar a receber, Abr recebido), meta _linha/_tipo em toda linha, demais colunas null", async () => {
     await withTx(async (c) => {
+      await aplicaTecaj(c);
       await semeia(c);
       const r = await exporta(c, CAMPOS_MES, ["2"]);
       expect(r.colunas).toEqual(CAMPOS_MES);
@@ -239,12 +244,13 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       expect(a.variantes.map((v) => v.linha.codigo_variante).sort()).toEqual(["TM-V", "TM-V0", "TM-VR"]);
       const v = porCodigo(a, "TM-V");
       expect(v.meses.map(mm)).toEqual([
-        { mes: "Janeiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 1000 },
+        // OC-A (1000 pedidos em jan, 800 recebidos em fev) e OC-C (50, sem data_pedido, recebida em abr) JÁ CHEGARAM: não são "a receber" em jan nem em "Sem data"
         { mes: "Fevereiro", ano: "2025", oc_recebido_m: 800, oc_a_receber_m: 0 },
         { mes: "Março", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 500 },
         { mes: "Abril", ano: "2025", oc_recebido_m: 50, oc_a_receber_m: 0 },
-        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 0, oc_a_receber_m: 50 },
       ]);
+      // a NOVA invariante: Σ A receber dos meses = A receber da cor (exato)
+      expect(v.meses.reduce((x, l) => x + Number(l.oc_a_receber_m), 0)).toBe(Number(v.linha.oc_a_receber_m));
       // linhas de mês: nome e demais colunas vazias; só Mês, Ano, Recebido e A receber têm valor
       for (const l of v.meses) {
         expect(l.nome, "nome em branco na linha de mês").toBeNull();
@@ -292,46 +298,50 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
     });
   });
 
-  it("kg→m: a linha de mês do artigo B converte pelo rendimento (pedido 10 kg = 20 m; recebido 4 kg = 8 m, pedido 5 kg = 10 m)", async () => {
+  it("kg→m (decisão A): a linha de mês do artigo B converte pelo rendimento (a receber 10 kg = 20 m em maio; recebido 4 kg = 8 m em junho, e a OC de junho já chegou: A receber 0)", async () => {
     await withTx(async (c) => {
+      await aplicaTecaj(c);
       await semeia(c);
       const b = agrupa((await exporta(c, CAMPOS_MES, ["2"])).niveis["2"] ?? []).get("ITEST-TM-B")!;
       const vb = porCodigo(b, "TM-VB");
       expect(vb.meses.map(mm)).toEqual([
         { mes: "Maio", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 20 },
-        { mes: "Junho", ano: "2025", oc_recebido_m: 8, oc_a_receber_m: 10 },
+        { mes: "Junho", ano: "2025", oc_recebido_m: 8, oc_a_receber_m: 0 },
       ]);
       expect(vb.linha.oc_recebido_m).toBe(8);
-      expect(vb.linha.oc_a_receber_m).toBe(20); // a linha da variante segue sendo o que FALTA chegar (OC encomendada), não a pedida
+      expect(vb.linha.oc_a_receber_m).toBe(20); // a linha da variante = o que FALTA chegar (OC encomendada) = a soma exata dos meses
     });
   });
 
-  it("cancelado e rolo derivado ficam fora dos meses; reposição de troca conta 0 no recebido e a pedida no a receber", async () => {
+  it("cancelado e rolo derivado ficam fora dos meses; reposição de troca conta 0 no recebido e (OC já recebida) nada no a receber", async () => {
     await withTx(async (c) => {
+      await aplicaTecaj(c);
       const ids = await semeia(c);
       const a = agrupa((await exporta(c, CAMPOS_MES, ["2"])).niveis["2"] ?? []).get("ITEST-TM-A")!;
       const v = porCodigo(a, "TM-V");
       // cancelado (300) e rolo derivado (100, OC com data de HOJE: se entrasse apareceria um mês de 2026 e o recebido passaria de 850) ficam de fora
       expect(v.meses.some((l) => l.ano === "2026" || l.ano === String(new Date().getFullYear()))).toBe(false);
-      expect(v.meses.reduce((s, l) => s + Number(l.oc_a_receber_m), 0)).toBe(1550); // 1000 + 500 + 50, sem os 300 cancelados
+      expect(v.meses.reduce((s, l) => s + Number(l.oc_a_receber_m), 0)).toBe(500); // só a OC-B (encomendada); as OCs recebidas (1000, 50) e os 300 cancelados não são "a receber"
       const rolo = await um<{ d: boolean }>(c, `select (rolo_origem_item_id is not null) as d from public.ocs_tecido where id = $1`, [ids.rolo]);
       expect(rolo.d, "o rolo do cenário é DERIVADO (tem item de origem)").toBe(true);
-      // reposição de troca (VR): recebido = só o item original (200); a pedida da reposição (60) entra no a receber do mês do PEDIDO
+      // reposição de troca (VR): recebido = só o item original (200); a OC está recebida, então a pedida da reposição (60) NÃO é "a receber" (a cor também mostra 0)
       const vr = porCodigo(a, "TM-VR");
-      expect(vr.meses.map(mm)).toEqual([{ mes: "Fevereiro", ano: "2025", oc_recebido_m: 200, oc_a_receber_m: 260 }]);
+      expect(vr.meses.map(mm)).toEqual([{ mes: "Fevereiro", ano: "2025", oc_recebido_m: 200, oc_a_receber_m: 0 }]);
+      expect(vr.linha.oc_a_receber_m).toBe(0);
       expect(vr.linha.oc_recebido_m).toBe(200);
     });
   });
 
   it("D4: rolo derivado inconsistente vira a linha `Ajuste de rolo` (Recebido da variante − Σ meses) depois dos meses; sem divergência a linha nunca existe", async () => {
     await withTx(async (c) => {
+      await aplicaTecaj(c);
       await semeia(c);
       const blocos = agrupa((await exporta(c, CAMPOS_MES, ["2"])).niveis["2"] ?? []);
       // D: origem 100 (jul/2025), rolo derivado de 30 separados MAS item do rolo = 35 -> variante 105, meses 100, ajuste +5 (A receber 0, depois dos meses)
       const vd = porCodigo(blocos.get("ITEST-TM-D")!, "TM-VD");
       expect(vd.linha.oc_recebido_m).toBe(105);
       expect(vd.meses.map(mm)).toEqual([
-        { mes: "Julho", ano: "2025", oc_recebido_m: 100, oc_a_receber_m: 100 },
+        { mes: "Julho", ano: "2025", oc_recebido_m: 100, oc_a_receber_m: 0 }, // OC recebida: o pedido já chegou, não é "a receber" em julho
         { mes: "Ajuste de rolo", ano: "", oc_recebido_m: 5, oc_a_receber_m: 0 },
       ]);
       expect(vd.meses.at(-1)!._linha).toBe("mes");
@@ -342,7 +352,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       }
       // sem oc_recebido_m pedido a linha nao existe (so ha A receber): o ajuste e do Recebido
       const soAReceber = agrupa((await exporta(c, ["nome", "codigo_variante", "mes", "ano", "oc_a_receber_m"], ["2"])).niveis["2"] ?? []);
-      expect(porCodigo(soAReceber.get("ITEST-TM-D")!, "TM-VD").meses.map((l) => l.mes)).toEqual(["Julho"]);
+      expect(porCodigo(soAReceber.get("ITEST-TM-D")!, "TM-VD").meses.map((l) => l.mes), "OC recebida: sem A receber em mês nenhum, e o ajuste é do Recebido").toEqual([]);
     });
   });
 
@@ -368,18 +378,18 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       const blocos = agrupa((await exporta(c, CAMPOS_MES, ["2"])).niveis["2"] ?? []);
       const b1 = porCodigo(blocos.get("ITEST-TM-W1")!, "TM-VW1");
       expect(b1.meses.map(mm)).toEqual([
-        { mes: "Fevereiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 10 },
+        // as 2 OCs estão recebidas: nada "a receber" (fev/2025 some); recebimento de 2025-03 e o balde "Sem data" (entrega fora de 1900–2100)
         { mes: "Março", ano: "2025", oc_recebido_m: 10, oc_a_receber_m: 0 },
-        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 40, oc_a_receber_m: 40 },
+        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 40, oc_a_receber_m: 0 },
       ]);
       expect(b1.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0)).toBe(b1.linha.oc_recebido_m); // 50 = 50: nada de Ajuste de rolo
       const b2 = porCodigo(blocos.get("ITEST-TM-W2")!, "TM-VW2");
-      expect(b2.meses.map(mm)).toEqual([{ mes: "Sem data", ano: "Sem data", oc_recebido_m: 5, oc_a_receber_m: 5 }]);
+      expect(b2.meses.map(mm)).toEqual([{ mes: "Sem data", ano: "Sem data", oc_recebido_m: 5, oc_a_receber_m: 0 }]);
       expect(b2.linha.oc_recebido_m).toBe(5);
       const b3 = porCodigo(blocos.get("ITEST-TM-W3")!, "TM-VW3");
       expect(b3.meses.map(mm), "só os meses com movimento: os limites 1900-01 e 2100-12 valem, e nada entre eles").toEqual([
-        { mes: "Janeiro", ano: "1900", oc_recebido_m: 7, oc_a_receber_m: 7 },
-        { mes: "Dezembro", ano: "2100", oc_recebido_m: 3, oc_a_receber_m: 3 },
+        { mes: "Janeiro", ano: "1900", oc_recebido_m: 7, oc_a_receber_m: 0 },
+        { mes: "Dezembro", ano: "2100", oc_recebido_m: 3, oc_a_receber_m: 0 },
       ]);
       expect(b3.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0)).toBe(b3.linha.oc_recebido_m); // 10 = 10
     });
@@ -398,10 +408,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       expect([b.pai._linha, b.pai.mes, b.pai.ano], "nível 2: a linha do artigo").toEqual(["artigo", null, null]);
       const v = porCodigo(b, "AJ-V");
       expect([v.linha._linha, v.linha.mes, v.linha.ano], "nível 2: a linha da cor").toEqual(["variante", null, null]);
-      expect(v.meses.map(mm)).toEqual([
-        { mes: "Janeiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 1000 },
-        { mes: "Fevereiro", ano: "2025", oc_recebido_m: 800, oc_a_receber_m: 0 },
-      ]);
+      expect(v.meses.map(mm)).toEqual([{ mes: "Fevereiro", ano: "2025", oc_recebido_m: 800, oc_a_receber_m: 0 }]); // jan: o pedido já chegou (não é "a receber")
       // o cadastro do tecido existe de verdade (senão o teste seria vácuo): fora do modo por mês é ele que sai
       expect(cad).toEqual({ mes: "CAD-MES", ano: "CAD-2099" });
       const normal = await exporta(c, ["nome", "codigo_variante", "mes", "ano"], ["1", "2"]);
@@ -452,42 +459,50 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
     });
   });
 
-  it("(112000) defeito B: só meses COM movimento — sem mês-lacuna (fev/2025 e dez/2024), nunca 0 · 0 (reposição de troca, item zerado, Sem data zerado), em ordem cronológica", async () => {
+  it("(112000) defeito B (decisão A): só meses COM movimento — sem mês-lacuna (dez/2024–fev/2025), nunca 0 · 0 (reposição de troca, item zerado, Sem data zerado), em ordem cronológica", async () => {
     await withTx(async (c) => {
       await aplicaTecaj(c);
       await comoUsuario(c, USER_TESTE);
       const A = await artigo(c, "ITEST-AJ-B");
-      // VL: pedido em nov/2024 e entrega em mar/2025 — o meio (dez..fev) é lacuna e não vira linha
+      // VL: uma OC ENCOMENDADA em nov/2024 (100 a receber) e uma recebida em mar/2025 (pedido e entrega em março, 100/100) — o meio (dez..fev) é lacuna e não vira linha;
+      // a OC recebida NÃO é "a receber" em março (já chegou): março só tem o Recebido
       const vl = await variante(c, A, "AJ-VL");
-      await item(c, await oc(c, "recebido", "ITEST-AJ-OCL", "2024-11-15", "2025-03-20"), A, vl, 100, 100);
-      // VR: reposição de troca — o ORIGINAL (jan/2025: pedida 200, recebida 200) e a reposição numa OC de fev/2025 que chega em mar/2025 com recebida vazia:
-      // a pedida (60) cai em fev; o recebido da reposição é 0 e o balde de mar/2025 existe MAS vale 0 · 0 (não pode virar linha)
+      await item(c, await oc(c, "encomendado", "ITEST-AJ-OCL1", "2024-11-15", null), A, vl, 100);
+      await item(c, await oc(c, "recebido", "ITEST-AJ-OCL2", "2025-03-01", "2025-03-20"), A, vl, 100, 100);
+      // VR: reposição de troca — o ORIGINAL (jan/2025: pedida 200, recebida 200) e a reposição numa OC RECEBIDA de fev/2025 que chega em mar/2025 com recebida vazia:
+      // as duas OCs já chegaram (nada "a receber"); o recebido da reposição é 0 — os baldes de fev (pedido) e mar (entrega) existem MAS valem 0 · 0 (não podem virar linha)
       const vr = await variante(c, A, "AJ-VR");
       const orig = await item(c, await oc(c, "recebido", "ITEST-AJ-OCR1", "2025-01-10", "2025-01-20"), A, vr, 200, 200);
       await item(c, await oc(c, "recebido", "ITEST-AJ-OCR2", "2025-02-01", "2025-03-01"), A, vr, 60, null, { substitui: orig });
       // VZ: OC recebida SEM data_pedido e com entrega em mai/2025, item de 0 m: os 2 baldes (Sem data e Maio) valem 0 · 0 — nenhuma linha
       const vz = await variante(c, A, "AJ-VZ");
       await item(c, await oc(c, "recebido", "ITEST-AJ-OCZ", null, "2025-05-01"), A, vz, 0, 0);
-      // VS: Sem data COM valor (≠ 0) continua aparecendo, depois dos meses
+      // VS: Sem data COM valor (≠ 0) continua aparecendo: OC ENCOMENDADA sem data_pedido (30 a receber); a RECEBIDA sem data_pedido (20/20, entrega em jun/2025) NÃO entra em "Sem data"
       const vs = await variante(c, A, "AJ-VS");
       await item(c, await oc(c, "encomendado", "ITEST-AJ-OCS", null, null), A, vs, 30);
+      await item(c, await oc(c, "recebido", "ITEST-AJ-OCS2", null, "2025-06-10"), A, vs, 20, 20);
       const r = await exporta(c, CAMPOS_MES, ["2"]);
       const b = agrupa(r.niveis["2"] ?? []).get("ITEST-AJ-B")!;
       expect(porCodigo(b, "AJ-VL").meses.map(mm)).toEqual([
         { mes: "Novembro", ano: "2024", oc_recebido_m: 0, oc_a_receber_m: 100 },
         { mes: "Março", ano: "2025", oc_recebido_m: 100, oc_a_receber_m: 0 },
       ]);
-      expect(porCodigo(b, "AJ-VR").meses.map(mm)).toEqual([
-        { mes: "Janeiro", ano: "2025", oc_recebido_m: 200, oc_a_receber_m: 200 },
-        { mes: "Fevereiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 60 },
-      ]);
+      expect(porCodigo(b, "AJ-VR").meses.map(mm)).toEqual([{ mes: "Janeiro", ano: "2025", oc_recebido_m: 200, oc_a_receber_m: 0 }]);
       expect(porCodigo(b, "AJ-VZ").meses, "tudo zerado: nenhuma linha de mês (nem Sem data)").toEqual([]);
-      expect(porCodigo(b, "AJ-VS").meses.map(mm)).toEqual([{ mes: "Sem data", ano: "Sem data", oc_recebido_m: 0, oc_a_receber_m: 30 }]);
+      expect(porCodigo(b, "AJ-VS").meses.map(mm)).toEqual([
+        { mes: "Junho", ano: "2025", oc_recebido_m: 20, oc_a_receber_m: 0 },
+        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 0, oc_a_receber_m: 30 },
+      ]);
       // a regra geral, na loja inteira: nenhuma linha de mês (fora o ajuste de rolo, que só nasce com Recebido ≠ 0) com Recebido = 0 E A receber = 0
       const zeradas = (r.niveis["2"] ?? []).filter((l) => l._linha === "mes" && Number(l.oc_recebido_m) === 0 && Number(l.oc_a_receber_m) === 0);
       expect(zeradas, "linhas de mês 0 · 0").toEqual([]);
-      // a soma segue fechando: Σ Recebido dos meses = Recebido da cor (nada some junto com as linhas zeradas)
-      for (const v of b.variantes) expect(v.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0), String(v.linha.codigo_variante)).toBeCloseTo(Number(v.linha.oc_recebido_m), 2);
+      // as somas fecham com a cor: Σ Recebido dos meses = Recebido da cor E (decisão A) Σ A receber dos meses (+ "Sem data") = A receber da cor
+      for (const v of b.variantes) {
+        expect(v.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0), `${String(v.linha.codigo_variante)} Σ Recebido`).toBeCloseTo(Number(v.linha.oc_recebido_m), 2);
+        expect(v.meses.reduce((x, l) => x + Number(l.oc_a_receber_m), 0), `${String(v.linha.codigo_variante)} Σ A receber`).toBeCloseTo(Number(v.linha.oc_a_receber_m), 2);
+      }
+      expect(porCodigo(b, "AJ-VL").linha.oc_a_receber_m).toBe(100);
+      expect(porCodigo(b, "AJ-VS").linha.oc_a_receber_m).toBe(30);
     });
   });
 
@@ -497,20 +512,23 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       await comoUsuario(c, USER_TESTE);
       const A = await artigo(c, "ITEST-AJ2");
       const V = await variante(c, A, "AJ2-V");
-      // OC-1: pedido jan, chega em mar (100/100); OC-2 encomendada em fev (40); OC-3: sem data_pedido, chega em abr (20/20)
+      // OC-1: pedido jan, chega em mar (100/100: já chegou — nada "a receber"); OC-2 ENCOMENDADA em fev (40); OC-3: sem data_pedido, chega em abr (20/20);
+      // OC-4 ENCOMENDADA em jan (60); OC-5 ENCOMENDADA sem data (15)
       await item(c, await oc(c, "recebido", "ITEST-AJ2-OC1", "2025-01-10", "2025-03-10"), A, V, 100, 100);
       await item(c, await oc(c, "encomendado", "ITEST-AJ2-OC2", "2025-02-05", null), A, V, 40);
       await item(c, await oc(c, "recebido", "ITEST-AJ2-OC3", null, "2025-04-01"), A, V, 20, 20);
+      await item(c, await oc(c, "encomendado", "ITEST-AJ2-OC4", "2025-01-20", null), A, V, 60);
+      await item(c, await oc(c, "encomendado", "ITEST-AJ2-OC5", null, null), A, V, 15);
       const meses = async (campos: string[]) => porCodigo(agrupa((await exporta(c, campos, ["2"])).niveis["2"] ?? []).get("ITEST-AJ2")!, "AJ2-V");
       const base = ["nome", "codigo_variante", "mes", "ano"];
-      // as duas marcadas: todos os meses com movimento (fev só pedido, abr só recebido, Sem data só pedido)
+      // as duas marcadas: todos os meses com valor (jan e fev só a receber, mar e abr só recebido, Sem data só a receber)
       const ambas = await meses([...base, "oc_recebido_m", "oc_a_receber_m"]);
       expect(ambas.meses.map(mm)).toEqual([
-        { mes: "Janeiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 100 },
+        { mes: "Janeiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 60 },
         { mes: "Fevereiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 40 },
         { mes: "Março", ano: "2025", oc_recebido_m: 100, oc_a_receber_m: 0 },
         { mes: "Abril", ano: "2025", oc_recebido_m: 20, oc_a_receber_m: 0 },
-        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 0, oc_a_receber_m: 20 },
+        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 0, oc_a_receber_m: 15 },
       ]);
       // só Recebido: só os meses em que CHEGOU algo (a coluna oculta A receber não conta)
       const soRec = await meses([...base, "oc_recebido_m"]);
@@ -521,13 +539,15 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       // Σ Recebido dos meses = Recebido da cor (os meses omitidos têm Recebido 0)
       expect(soRec.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0)).toBe(Number(soRec.linha.oc_recebido_m));
       expect(soRec.linha.oc_recebido_m).toBe(120);
-      // só A receber: só os meses em que foi PEDIDO algo
+      // só A receber: só os meses em que FALTA chegar algo; Σ = A receber da cor (60 + 40 + 15 = 115)
       const soAr = await meses([...base, "oc_a_receber_m"]);
       expect(soAr.meses.map((l) => [l.mes, l.ano, l.oc_a_receber_m, "oc_recebido_m" in l])).toEqual([
-        ["Janeiro", "2025", 100, false],
+        ["Janeiro", "2025", 60, false],
         ["Fevereiro", "2025", 40, false],
-        ["Sem data", "Sem data", 20, false],
+        ["Sem data", "Sem data", 15, false],
       ]);
+      expect(soAr.meses.reduce((x, l) => x + Number(l.oc_a_receber_m), 0)).toBe(Number(soAr.linha.oc_a_receber_m));
+      expect(soAr.linha.oc_a_receber_m).toBe(115);
       // nenhuma linha de mês com TODAS as colunas marcadas em 0 (nos 3 casos)
       for (const [campos, marcadas] of [[[...base, "oc_recebido_m"], ["oc_recebido_m"]], [[...base, "oc_a_receber_m"], ["oc_a_receber_m"]]] as const) {
         const n2 = (await exporta(c, [...campos], ["2"])).niveis["2"] ?? [];
@@ -552,6 +572,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
 
   it("segurança: o artigo do item só vale se for da PRÓPRIA loja (a.tenant_id = _tenant): artigo kg de outra loja não converte kg→m nos meses nem no Pedido", async () => {
     await withTx(async (c) => {
+      await aplicaTecaj(c);
       await comoUsuario(c, USER_TESTE);
       const meu = await artigo(c, "ITEST-TM-CRUZ");
       const v = await variante(c, meu, "TM-VCRUZ");
@@ -561,7 +582,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       const r = await exporta(c, ["nome", "codigo_variante", "mes", "ano", "oc_recebido_m", "oc_a_receber_m", "oc_pedido_m"], ["2"]);
       const x = porCodigo(agrupa(r.niveis["2"] ?? []).get("ITEST-TM-CRUZ")!, "TM-VCRUZ");
       // o artigo alheio nao vale: a quantidade fica como esta (10), nao 10 x 5 = 50 - nos meses e no Pedido da linha da variante (CTE oc)
-      expect(mm(x.meses[0])).toEqual({ mes: "Janeiro", ano: "2025", oc_recebido_m: 10, oc_a_receber_m: 10 });
+      expect(mm(x.meses[0])).toEqual({ mes: "Janeiro", ano: "2025", oc_recebido_m: 10, oc_a_receber_m: 0 }); // OC recebida: o pedido já chegou
       expect(x.linha.oc_pedido_m).toBe(10);
       // o core de estoque (fonte do Recebido da variante) nao e desta migration e segue lendo o artigo do item; a diferenca NAO e escondida: sai no ajuste
       expect(x.meses.reduce((s, l) => s + Number(l.oc_recebido_m), 0)).toBe(x.linha.oc_recebido_m);
@@ -570,6 +591,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
 
   it("filtro de categoria no modo por mês: só o artigo da categoria (EXISTS, 1 linha por tecido), com as linhas de mês dele; o total é o do recorte", async () => {
     await withTx(async (c) => {
+      await aplicaTecaj(c);
       const ids = await semeia(c);
       const cat = (await um<{ id: string }>(c, `insert into categorias_tecido (tenant_id, nome) values ($1, 'ITEST-TM-CAT-F') returning id`, [T])).id;
       await c.query(`insert into artigo_categorias_tecido (tenant_id, artigo_id, categoria_tecido_id) values ($1,$2,$3)`, [T, ids.B, cat]);
@@ -580,7 +602,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       expect([...blocos.keys()]).toEqual(["ITEST-TM-B"]);
       expect(porCodigo(blocos.get("ITEST-TM-B")!, "TM-VB").meses.map(mm)).toEqual([
         { mes: "Maio", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 20 },
-        { mes: "Junho", ano: "2025", oc_recebido_m: 8, oc_a_receber_m: 10 },
+        { mes: "Junho", ano: "2025", oc_recebido_m: 8, oc_a_receber_m: 0 },
       ]);
     });
   });
@@ -919,8 +941,9 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
   const NOMES_PT = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   type Cel = { ped: number; rec: number };
   /**
-   * ORÁCULO dos meses por variante: itens não cancelados de OC que NÃO é rolo derivado (mesma definição de derivado do oráculo de compras do teste de
-   * colunas: rolo com origem, OU ligado por baixa separacao_rolo a item de origem contado); Pedido = pedida (kg→m) no mês da data_pedido; Recebido =
+   * ORÁCULO dos meses por variante (decisão A): "A receber" = pedida (kg→m) dos itens não cancelados de OC 'encomendado' no mês da data_pedido (= o `prev_receb_m` da cor);
+   * Recebido = itens não cancelados de OC recebida que NÃO é rolo derivado (mesma definição de derivado do oráculo de compras do teste de
+   * colunas: rolo com origem, OU ligado por baixa separacao_rolo a item de origem contado) —
    * COALESCE(recebida, 0 se reposição, pedida) (kg→m) no mês da data_entrega das OCs 'recebido'. Meses 'YYYY-MM' ou 'sem'.
    */
   async function oraculoMeses(c: Client, tenant: string): Promise<Map<string, Map<string, Cel>>> {
@@ -953,9 +976,12 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
     };
     const metros = (q: number, i: any) => (i.unidade === "kg" ? q * i.rend : q);
     for (const i of itens) {
-      if (i.canc || derivado.has(i.oc)) continue;
-      cel(i.vid, mes(i.dped)).ped += metros(i.pedida, i);
-      if (i.status === "recebido") cel(i.vid, mes(i.dent)).rec += metros(i.recebida ?? (i.repos ? 0 : i.pedida), i);
+      if (i.canc) continue;
+      // A receber (decisão A do dono) = o que FALTA chegar dos pedidos do mês: item não cancelado de OC 'encomendado' — o MESMO predicado do `prev_receb_m` do
+      // `_estoque_tecido_core` (a linha da cor), que NÃO tira o rolo derivado; no balde do mês da `data_pedido`.
+      if (i.status === "encomendado") cel(i.vid, mes(i.dped)).ped += metros(i.pedida, i);
+      // Recebido = chegada física: OC 'recebido', fora o rolo derivado (transferência interna), no balde do mês da `data_entrega`.
+      if (i.status === "recebido" && !derivado.has(i.oc)) cel(i.vid, mes(i.dent)).rec += metros(i.recebida ?? (i.repos ? 0 : i.pedida), i);
     }
     return out;
   }
@@ -1029,6 +1055,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
         for (const e of (await c.query(`select variante_tecido_id, recebido_m::float8 as r from public._estoque_tecido_core($1)`, [tenant])).rows) est.set(e.variante_tecido_id, Number(e.r));
 
         const divergenciasSoma: string[] = [];
+        const divergenciasSomaAr: string[] = [];
         const divergenciasOraculo: string[] = [];
         const divergenciasAjuste: string[] = [];
         const divergenciasZero: string[] = [];
@@ -1057,6 +1084,9 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
             // D4: a soma das linhas de mes (COM a de ajuste, se houver) = o Recebido da variante, EXATO (arredondamento acumulado)
             const soma = todas.reduce((s, l) => s + Number(l.oc_recebido_m), 0);
             if (Math.abs(soma - Number(linha.oc_recebido_m)) > 0.0001) divergenciasSoma.push(`${nome}: Σ linhas de mês ${soma} vs variante ${String(linha.oc_recebido_m)}`);
+            // DECISÃO A: Σ A receber das linhas de mês (+ "Sem data") = A receber da cor, EXATO (a linha da cor é o `prev_receb_m` do `_estoque_tecido_core`; o ajuste de rolo não tem A receber)
+            const somaAr = todas.reduce((x, l) => x + Number(l.oc_a_receber_m), 0);
+            if (Math.abs(somaAr - Number(linha.oc_a_receber_m)) > 0.0001) divergenciasSomaAr.push(`${nome}: Σ A receber dos meses ${somaAr} vs cor ${String(linha.oc_a_receber_m)}`);
             // ... e a linha de ajuste existe SO quando o rolo derivado nao fecha (oraculo: Recebido do core − soma exata dos meses por consulta crua)
             const somaExata = [...(orc.get(vid)?.values() ?? [])].reduce((s, x) => s + x.rec, 0);
             const bruto = (est.get(vid) ?? 0) - somaExata;
@@ -1087,6 +1117,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
         expect(ordem, `${rotulo}: ordem das linhas (artigo → variantes → meses) diferente da esperada`).toEqual([]);
         expect(pos, `${rotulo}: nenhuma linha sobrando`).toBe(n2.length);
         expect(divergenciasSoma, `D4 ${rotulo}: Σ das linhas de mês (com o ajuste) ≠ recebido da variante`).toEqual([]);
+        expect(divergenciasSomaAr, `${rotulo}: Σ A receber das linhas de mês ≠ A receber da cor (${divergenciasSomaAr.length})`).toEqual([]);
         expect(divergenciasAjuste, `D4 ${rotulo}: a linha 'Ajuste de rolo' só pode existir quando o rolo derivado não fecha`).toEqual([]);
         expect(divergenciasOraculo.slice(0, 5), `${rotulo}: linhas de mês fora do oráculo (${divergenciasOraculo.length})`).toEqual([]);
         expect(divergenciasZero.slice(0, 5), `${rotulo}: linhas de mês 0 · 0 (${divergenciasZero.length})`).toEqual([]);
@@ -1110,6 +1141,17 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
           const n1c = (await core(c, tenant, ["nome", "mes", "ano", col, "cor_base"], ["2"])).niveis["2"] ?? [];
           expect(chaveMeses(n1c, null), `${rotulo} (só ${col}): meses = os das duas marcadas com ${col} ≠ 0`).toEqual(chaveMeses(n2, col));
           expect(n1c.filter((l) => l._linha === "mes" && Number(l[col]) === 0).length, `${rotulo} (só ${col}): mês com a coluna marcada em 0`).toBe(0);
+          if (col === "oc_a_receber_m") {
+            const difAr: string[] = [];
+            let atualAr: Linha | null = null;
+            let somaAr = 0;
+            const fechaAr = () => { if (atualAr && Math.abs(somaAr - Number(atualAr.oc_a_receber_m)) > 0.0001) difAr.push(`${String(atualAr.cor_base)}: Σ ${somaAr} vs ${String(atualAr.oc_a_receber_m)}`); };
+            for (const l of n1c) {
+              if (l._linha === "variante") { fechaAr(); atualAr = l; somaAr = 0; } else if (l._linha === "mes") somaAr += Number(l.oc_a_receber_m);
+            }
+            fechaAr();
+            expect(difAr.slice(0, 5), `${rotulo} (só A receber): Σ A receber dos meses ≠ A receber da cor (${difAr.length})`).toEqual([]);
+          }
           if (col === "oc_recebido_m") {
             const dif: string[] = [];
             let atual: Linha | null = null;
