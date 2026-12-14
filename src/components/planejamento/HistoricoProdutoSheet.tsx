@@ -16,7 +16,7 @@ import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ACAO_META, campoLabel, coletarPares, valLegivel } from "@/lib/audit-legivel";
+import { ACAO_META, campoLabel, coletarPares, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
   FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe, type FiltrosHistorico,
@@ -38,15 +38,9 @@ export { camposVisiveis, quemDoEvento };
 // Ação própria do kanban (a lib só conhece as da auditoria).
 const ACAO_ETAPA = { label: "Moveu", tone: "info" as StatusTone };
 
-/** dd/mm/aaaa hh:mm no fuso da loja (formatToParts: independe de como o ICU junta data e hora). */
+/** dd/mm/aaaa hh:mm no fuso da loja (a lib `audit-legivel` é a fonte única: a Auditoria e o valor dos campos `*_at` usam a mesma). */
 export function fmtQuandoHistorico(iso: string, fuso: string): string {
-  const t = new Date(iso);
-  if (Number.isNaN(t.getTime())) return "";
-  const partes = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: fuso, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(t);
-  const p = (tipo: string) => partes.find((x) => x.type === tipo)?.value ?? "";
-  return `${p("day")}/${p("month")}/${p("year")} ${p("hour")}:${p("minute")}`;
+  return fmtDataHoraFuso(iso, fuso);
 }
 
 /**
@@ -109,12 +103,12 @@ function ItemTimeline({ e, fuso, nomes, board }: ItemProps) {
                     <span className="font-medium">{campoLabel(campo)}:</span>
                     {temDePara ? (
                       <>
-                        <span className="break-words text-muted-foreground line-through">{valLegivel(campo, d.de, nomes)}</span>
+                        <span className="break-words text-muted-foreground line-through">{valLegivel(campo, d.de, nomes, fuso)}</span>
                         <span aria-hidden className="text-muted-foreground">→</span>
-                        <span className="break-words">{valLegivel(campo, d.para, nomes)}</span>
+                        <span className="break-words">{valLegivel(campo, d.para, nomes, fuso)}</span>
                       </>
                     ) : (
-                      <span className="break-words">{valLegivel(campo, d, nomes)}</span>
+                      <span className="break-words">{valLegivel(campo, d, nomes, fuso)}</span>
                     )}
                   </li>
                 );

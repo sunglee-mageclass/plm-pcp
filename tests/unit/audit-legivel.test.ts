@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ACAO_META,
@@ -7,6 +8,7 @@ import {
   campoLabel,
   coletarPares,
   ehCampoOculto,
+  fmtDataHoraFuso,
   valLegivel,
 } from "@/lib/audit-legivel";
 
@@ -203,5 +205,68 @@ describe("auditoria legível — Etapa (Desenvolvimento), custos recalculados e 
   it("os rótulos novos não mexem nos antigos (Status, Lacrado, Molde, Lançado)", () => {
     expect(campoLabel("status_planejamento")).toBe("Status");
     expect(campoLabel("lancado")).toBe("Lançado");
+  });
+});
+
+// I1 da revisão final do lote 61: o `*_at` que passou a APARECER (rótulo em CAMPO_LABEL) e os booleanos de negócio saem legíveis — nunca ISO cru nem true/false.
+describe("auditoria legível — data e hora no fuso da loja e Sim/Não (I1)", () => {
+  const ISO = "2026-11-09T17:32:20.128+00:00";
+
+  it("fmtDataHoraFuso: dd/mm/aaaa hh:mm no fuso pedido (17:32Z = 14:32 em São Paulo); texto que não é data = ''", () => {
+    expect(fmtDataHoraFuso(ISO, "America/Sao_Paulo")).toBe("09/11/2026 14:32");
+    expect(fmtDataHoraFuso(ISO, "UTC")).toBe("09/11/2026 17:32");
+    expect(fmtDataHoraFuso(ISO, "America/Manaus")).toBe("09/11/2026 13:32");
+    expect(fmtDataHoraFuso("2026-03-12T15:00:00Z", "America/Sao_Paulo")).toBe("12/03/2026 12:00");
+    expect(fmtDataHoraFuso("lixo", "UTC")).toBe("");
+  });
+
+  it("fmtDataHoraFuso: sem fuso (ou fuso inválido) cai no fuso padrão da loja — nunca lança nem devolve o ISO", () => {
+    expect(fmtDataHoraFuso(ISO)).toBe("09/11/2026 14:32");
+    expect(fmtDataHoraFuso(ISO, "Isto/Nao_Existe")).toBe("09/11/2026 14:32");
+  });
+
+  it("valLegivel('ordem_criacao_enviada_at', ISO, …, fuso): data e hora no FUSO DA LOJA, não o ISO cru", () => {
+    expect(valLegivel("ordem_criacao_enviada_at", ISO, {}, "America/Sao_Paulo")).toBe("09/11/2026 14:32");
+    expect(valLegivel("ordem_criacao_enviada_at", ISO, {}, "UTC")).toBe("09/11/2026 17:32");
+    expect(valLegivel("ordem_criacao_enviada_at", null, {}, "UTC")).toBe("—"); // de: null (1º envio)
+    expect(valLegivel("ordem_criacao_enviada_at", "", {}, "UTC")).toBe("—");
+  });
+
+  it("valLegivel sem o 4º parâmetro (fuso) formata mesmo assim, no fuso padrão — comportamento seguro: NUNCA o ISO cru", () => {
+    const t = valLegivel("ordem_criacao_enviada_at", ISO, {});
+    expect(t).toBe("09/11/2026 14:32");
+    expect(t).not.toMatch(/T17:32|\+00:00/);
+  });
+
+  it("valor `*_at` rotulado que não é data legível não some nem lança: sai o próprio texto", () => {
+    expect(valLegivel("ordem_criacao_enviada_at", "ontem", {}, "UTC")).toBe("ontem");
+  });
+
+  it("`*_at` SEM rótulo (created_at, updated_at…) segue oculto na lista e, se alguém pedir o valor, não é tratado como data (só os de negócio rotulados)", () => {
+    expect(ehCampoOculto("updated_at")).toBe(true);
+    expect(ehCampoOculto("ordem_criacao_enviada_at")).toBe(false);
+    expect(valLegivel("updated_at", ISO, {}, "UTC")).toBe(ISO);
+  });
+
+  it("custo_terceirizados_aprovado e ordem_criacao_enviada: booleano vira Sim/Não (false NÃO some), como `lacrado`; os outros booleanos não mudam", () => {
+    expect(valLegivel("custo_terceirizados_aprovado", true, {})).toBe("Sim");
+    expect(valLegivel("custo_terceirizados_aprovado", false, {})).toBe("Não");
+    expect(valLegivel("ordem_criacao_enviada", true, {})).toBe("Sim");
+    expect(valLegivel("ordem_criacao_enviada", false, {})).toBe("Não");
+    expect(valLegivel("custo_terceirizados_aprovado", null, {})).toBe("—");
+    expect(valLegivel("ativo", true, {})).toBe("true");
+    expect(valLegivel("ativo", false, {})).toBe("false");
+    expect(valLegivel("pago", false, {})).toBe("false");
+  });
+
+  it("as 2 telas passam o fuso da loja ao valLegivel: o Histórico do card (`fuso`) e Admin › Auditoria (`useStoreTimezone`)", () => {
+    const sheet = readFileSync("src/components/planejamento/HistoricoProdutoSheet.tsx", "utf8");
+    const aud = readFileSync("src/routes/_authenticated/admin/auditoria.tsx", "utf8");
+    const chamadas = (t: string) => t.match(/valLegivel\([^)]*\)/g) ?? [];
+    expect(chamadas(sheet)).toHaveLength(3);
+    expect(chamadas(sheet).every((c) => /,\s*fuso\)$/.test(c))).toBe(true);
+    expect(chamadas(aud)).toHaveLength(2);
+    expect(chamadas(aud).every((c) => /,\s*tz\)$/.test(c))).toBe(true);
+    expect(aud).toContain("useStoreTimezone");
   });
 });

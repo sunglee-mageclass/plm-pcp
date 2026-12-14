@@ -4,6 +4,7 @@
 // Sem React, sem Supabase, sem hooks: só texto/Set/regex. (`import type` some na compilação.)
 import type { StatusTone } from "@/components/shared/StatusBadge";
 import { rotuloStatusPlanejamento } from "@/lib/status-planejamento";
+import { STORE_TIMEZONE } from "@/lib/timezone";
 
 // Tom §Q9 por tipo de ação (campanha StatusBadge, ago/2026). "Resetou" (reset de loja,
 // bem mais destrutivo que um "editou" comum) fica no mesmo tom danger de "Excluiu" — a
@@ -80,6 +81,25 @@ export const CAMPOS_OCULTOS = new Set(["tenant_id", "rev", "ref_auto"]);
 export const ehCampoOculto = (k: string) =>
   CAMPOS_OCULTOS.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
 
+/**
+ * dd/mm/aaaa hh:mm NO FUSO da loja (formatToParts: independe de como o ICU junta data e hora). `fuso` ausente ou inválido cai no fuso padrão da loja
+ * (`STORE_TIMEZONE`) — nunca lança. Texto que não é uma data = "" (quem chama decide o que mostrar). Fonte única do Histórico do card
+ * (`fmtQuandoHistorico`) e do valor dos campos `*_at` de negócio (`valLegivel`).
+ */
+export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): string {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  const formatar = (timeZone: string) =>
+    new Intl.DateTimeFormat("pt-BR", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(t);
+  let partes: Intl.DateTimeFormatPart[];
+  try { partes = formatar(fuso || STORE_TIMEZONE); } catch { partes = formatar(STORE_TIMEZONE); } // fuso que o Intl não conhece (RangeError)
+  const p = (tipo: string) => partes.find((x) => x.type === tipo)?.value ?? "";
+  return `${p("day")}/${p("month")}/${p("year")} ${p("hour")}:${p("minute")}`;
+}
+
+// Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
+const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada"]);
+
 // Coleta os pares {campo, id} de UUID (escalar OU dentro de array) de um diff,
 // só p/ campos FK — alimenta a chamada única do RPC por página.
 export function coletarPares(dados: Record<string, { de: unknown; para: unknown }>): { campo: string; id: string }[] {
@@ -94,9 +114,15 @@ export function coletarPares(dados: Record<string, { de: unknown; para: unknown 
   return out;
 }
 
-// Um valor cru → texto legível. `nomes` = mapa UUID→nome do RPC.
-export function valLegivel(campo: string, v: unknown, nomes: Record<string, string>): string {
+// Um valor cru → texto legível. `nomes` = mapa UUID→nome do RPC. `fuso` = o fuso da loja (o Histórico do card já o tem; a Auditoria lê `useStoreTimezone`):
+// o `*_at` de negócio sai como data e hora nele; sem fuso formata no padrão da loja — nunca o ISO cru.
+export function valLegivel(campo: string, v: unknown, nomes: Record<string, string>, fuso?: string): string {
   if (v === null || v === undefined || v === "") return "—";
+
+  // `*_at` de NEGÓCIO (só os que têm rótulo em CAMPO_LABEL; os carimbos técnicos nem aparecem — `ehCampoOculto`): data e hora no fuso da loja.
+  if (typeof v === "string" && /_at$/.test(campo) && Object.prototype.hasOwnProperty.call(CAMPO_LABEL, campo)) {
+    return fmtDataHoraFuso(v, fuso) || v;
+  }
 
   // Fotos / arquivos: nunca mostrar path.
   if (CAMPOS_FOTO.has(campo)) {
@@ -122,8 +148,8 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
 
   // Status do Planejamento (dez/2026): o valor gravado vira o nome da tela ("planejado" = "Em desenvolvimento"); valor desconhecido = initcap.
   if (campo === "status_planejamento" && typeof v === "string") return rotuloStatusPlanejamento(v);
-  // Lacrado: booleano → Sim/Não (o `false` NÃO some). Só este campo — os outros booleanos seguem como texto cru.
-  if (campo === "lacrado" && typeof v === "boolean") return v ? "Sim" : "Não";
+  // Lacrado, Mão de obra aprovada e Ordem de Criação enviada: booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
+  if (CAMPOS_SIM_NAO.has(campo) && typeof v === "boolean") return v ? "Sim" : "Não";
 
   // Escalar: UUID de FK → nome; senão o próprio valor.
   const s = String(v);

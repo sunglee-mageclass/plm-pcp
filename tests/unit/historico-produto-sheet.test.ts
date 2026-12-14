@@ -289,6 +289,25 @@ describe("HistoricoProdutoSheet — quem moveu (T12)", () => {
     expect(itens()[0].textContent).toContain("Ordem de Criação enviada em:");
     expect(itens()[0].textContent).not.toContain("Updated");
   });
+
+  it("I1: o `*_at` do negócio sai como data e hora NO FUSO DA LOJA (nunca o ISO cru) e a mão de obra aprovada como Sim/Não (nunca true/false)", async () => {
+    await abrir([{
+      tipo: "audit", entidade: "Modelo", acao: "editar", quem: "Bia", quando: "2026-11-09T18:00:00Z",
+      dados: {
+        ordem_criacao_enviada_at: { de: null, para: "2026-11-09T17:32:20.128+00:00" },
+        custo_terceirizados_aprovado: { de: false, para: true },
+      },
+    }]);
+    const gatilho = document.body.querySelector('[data-testid="historico-item"] button') as HTMLElement;
+    await act(async () => { gatilho.click(); });
+    const t = itens()[0].textContent ?? "";
+    expect(t).toContain("Ordem de Criação enviada em:");
+    expect(t).toContain("09/11/2026 14:32"); // 17:32Z em São Paulo (o fuso do mock do hook)
+    expect(t).not.toMatch(/2026-11-09T17:32|\+00:00/);
+    expect(t).toContain("Mão de obra aprovada:");
+    expect(t).toMatch(/Não\s*→\s*Sim/);
+    expect(t).not.toMatch(/true|false/);
+  });
 });
 
 describe("HistoricoProdutoSheet — filtros (T12)", () => {

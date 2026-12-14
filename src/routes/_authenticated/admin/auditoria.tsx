@@ -265,9 +265,9 @@ function AuditoriaPage() {
                         <li key={campo} className="flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-1">
                           <span className="font-medium">{campoLabel(campo)}:</span>
                           <span className="flex flex-wrap items-baseline gap-1 break-words">
-                            <span className="text-muted-foreground line-through">{valLegivel(campo, d?.de, nomes)}</span>
+                            <span className="text-muted-foreground line-through">{valLegivel(campo, d?.de, nomes, tz)}</span>
                             <span>→</span>
-                            <span>{valLegivel(campo, d?.para, nomes)}</span>
+                            <span>{valLegivel(campo, d?.para, nomes, tz)}</span>
                           </span>
                         </li>
                       ))}
