@@ -199,20 +199,49 @@ describe("useBuscaProdutos — Produto Acabado / Importado", () => {
     await renderizar(tela, "bolsa");
     expect(h.froms.every((t) => t === tabela)).toBe(true);
     const p = h.paginas[0];
-    expect(p.select).toBe("id, nome, ref, colecao_id, subcolecao, status");
+    // I2 (revisão final): na MESMA leitura vêm `modelo_id` e o embed do card (FK `<tabela>_modelo_id_fkey`): o selo "Reprovado" segue o CARD quando ele existe.
+    expect(p.select).toBe(`id, nome, ref, colecao_id, subcolecao, status, modelo_id, modelo:modelos!${tabela}_modelo_id_fkey(status_desenvolvimento, status_planejamento)`);
     expect(p.select).toContain("status");
+    // Nunca a coluna crua `modelos.colecao` (anti-drift `colecao-rotulo`): o embed só pede os 2 status.
+    expect(p.select.split(",").map((c) => c.trim())).not.toContain("colecao");
     expect(p.or).toBeNull();
     expect(p.order).toEqual(["id"]);
     expect(qc.getQueryCache().find({ queryKey: ["busca-produtos", tela, "t1"] })).toBeDefined();
   });
 
-  it("reprovado = status === 'reprovado'; pendente/nulo não; colecaoId nulo vira null", async () => {
+  it("SEM card: reprovado = status === 'reprovado'; pendente/nulo não; colecaoId nulo vira null", async () => {
     h.linhas.produtos_acabados = produtos();
     await renderizar("produto-acabado", "bolsa");
     const por = Object.fromEntries(out.atual!.itens.map((i) => [i.id, i]));
     expect(por.p1).toMatchObject({ reprovado: true, sub: "Acessórios", colecaoId: "c1", ref: "BT00000001" });
     expect(por.p2).toMatchObject({ reprovado: false, sub: null, colecaoId: "c2" });
     expect(por.p3).toMatchObject({ reprovado: false, colecaoId: null });
+  });
+
+  // I2: `produtos_*.status` só vale SEM card; com card a posição é a do kanban (a mesma regra de `produtoPassaFiltroStatus`, que o Sheet usa).
+  const comCard = () => [
+    // card reprovado no kanban (Dev OU Planejamento, sem caixa) com a coluna do produto vazia → selo
+    { id: "k1", nome: "Bolsa Card Reprovado Dev", ref: "K1", colecao_id: "c1", subcolecao: null, status: null, modelo_id: "m1", modelo: { status_desenvolvimento: "Reprovado", status_planejamento: null } },
+    { id: "k2", nome: "Bolsa Card Reprovado Plan", ref: "K2", colecao_id: "c1", subcolecao: null, status: "pendente", modelo_id: "m2", modelo: { status_desenvolvimento: null, status_planejamento: "reprovado" } },
+    // coluna `status` velha dizendo 'reprovado' mas o CARD não está reprovado → SEM selo (o card manda)
+    { id: "k3", nome: "Bolsa Card Ok", ref: "K3", colecao_id: "c1", subcolecao: null, status: "reprovado", modelo_id: "m3", modelo: { status_desenvolvimento: "aprovado", status_planejamento: "planejado" } },
+    // card sem nenhum status (recém-criado) também não é reprovado, apesar da coluna velha
+    { id: "k4", nome: "Bolsa Card Sem Status", ref: "K4", colecao_id: "c1", subcolecao: null, status: "reprovado", modelo_id: "m4", modelo: { status_desenvolvimento: null, status_planejamento: null } },
+    // sem card (modelo_id nulo, embed nulo): vale a coluna do produto
+    { id: "k5", nome: "Bolsa Sem Card Reprovada", ref: "K5", colecao_id: "c1", subcolecao: null, status: "reprovado", modelo_id: null, modelo: null },
+    { id: "k6", nome: "Bolsa Sem Card Pendente", ref: "K6", colecao_id: "c1", subcolecao: null, status: "pendente", modelo_id: null, modelo: null },
+    // modelo_id preenchido mas o embed não veio (linha do card inacessível): cai na coluna do produto, nunca quebra
+    { id: "k7", nome: "Bolsa Embed Ausente", ref: "K7", colecao_id: "c1", subcolecao: null, status: "reprovado", modelo_id: "m7", modelo: null },
+  ];
+
+  it.each([
+    ["produto-acabado", "produtos_acabados"],
+    ["produto-importado", "produtos_importados"],
+  ] as const)("%s COM card: o selo 'Reprovado' segue o CARD (kanban), não a coluna `status` do produto", async (tela, tabela) => {
+    h.linhas[tabela] = comCard();
+    await renderizar(tela, "bolsa");
+    const por = Object.fromEntries(out.atual!.itens.map((i) => [i.id, i.reprovado]));
+    expect(por).toEqual({ k1: true, k2: true, k3: false, k4: false, k5: true, k6: false, k7: true });
   });
 });
 

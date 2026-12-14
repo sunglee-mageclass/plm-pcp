@@ -26,7 +26,16 @@ type Linha = {
   status_desenvolvimento?: string | null;
   status_planejamento?: string | null;
   status?: string | null;
+  /** PA/PI: o card (kanban) do produto, quando existe — embed `modelo:modelos!<tabela>_modelo_id_fkey(status…)`. */
+  modelo_id?: string | null;
+  modelo?: { status_desenvolvimento: string | null; status_planejamento: string | null } | null;
 };
+type Pagina = PromiseLike<{ data: Linha[] | null; error: { message: string } | null }>;
+
+// PA/PI: `status` do produto SÓ vale sem card (com card a posição é a do kanban) — por isso a MESMA leitura traz o embed do card, com os 2 status do kanban e
+// NUNCA a coluna `modelos.colecao` (anti-drift `colecao-rotulo`). Nome da FK: `produtos_acabados_modelo_id_fkey` / `produtos_importados_modelo_id_fkey`.
+const SELECT_PA = "id, nome, ref, colecao_id, subcolecao, status, modelo_id, modelo:modelos!produtos_acabados_modelo_id_fkey(status_desenvolvimento, status_planejamento)";
+const SELECT_PI = "id, nome, ref, colecao_id, subcolecao, status, modelo_id, modelo:modelos!produtos_importados_modelo_id_fkey(status_desenvolvimento, status_planejamento)";
 
 async function carregar(tela: TelaBuscaProdutos): Promise<ItemLupaLoja[]> {
   if (tela === "plan-tecido") {
@@ -34,23 +43,24 @@ async function carregar(tela: TelaBuscaProdutos): Promise<ItemLupaLoja[]> {
     // (anti-drift `colecao-rotulo-antidrift`): a coleção sai por `colecao_id`, o nome o chamador já tem.
     const rows = await buscarTodas<Linha>(
       (de, ate) =>
-        (supabase.from("modelos") as any)
+        supabase
+          .from("modelos")
           .select("id, nome, ref, colecao_id, subcolecao, status_desenvolvimento, status_planejamento")
           .or("origem.is.null,origem.eq.interno")
           .order("id")
-          .range(de, ate),
+          .range(de, ate) as unknown as Pagina,
     );
     return rows.map((r) => paraItem(r, ehReprovadoStatus(r.status_desenvolvimento, r.status_planejamento)));
   }
-  const tabela = tela === "produto-acabado" ? "produtos_acabados" : "produtos_importados";
   const rows = await buscarTodas<Linha>(
     (de, ate) =>
-      (supabase.from(tabela as any) as any)
-        .select("id, nome, ref, colecao_id, subcolecao, status")
-        .order("id")
-        .range(de, ate),
+      (tela === "produto-acabado"
+        ? supabase.from("produtos_acabados").select(SELECT_PA).order("id").range(de, ate)
+        : supabase.from("produtos_importados").select(SELECT_PI).order("id").range(de, ate)) as unknown as Pagina,
   );
-  return rows.map((r) => paraItem(r, r.status === "reprovado"));
+  // COM card: o selo é o do kanban (Dev OU Planejamento) — a mesma regra de `produtoPassaFiltroStatus`, que o Sheet usa; SEM card: a coluna do produto.
+  return rows.map((r) =>
+    paraItem(r, r.modelo ? ehReprovadoStatus(r.modelo.status_desenvolvimento, r.modelo.status_planejamento) : r.status === "reprovado"));
 }
 
 const paraItem = (r: Linha, reprovado: boolean): ItemLupaLoja => ({
