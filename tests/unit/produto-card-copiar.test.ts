@@ -60,6 +60,7 @@ const { ProdutoImportadoSheet } = await import("@/components/produto-importado/P
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 import type { ProdutoDraft } from "@/components/produto-acabado/shared";
 import { emptyDraft, type ProdutoImportadoDraft } from "@/components/produto-importado/shared";
+import { ATRASO_CLIQUE_MS } from "@/lib/selecao-texto";
 
 // ── utilitários ─────────────────────────────────────────────────────────────────────────────────────────────────────
 let root: Root | null = null;
@@ -78,6 +79,10 @@ const selecao = (texto: string) =>
 const clicar = async (el: Element, init: MouseEventInit = {}) => {
   await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })); });
 };
+// O clique simples é ATRASADO (~220 ms, `onClickSemSelecao`): duplo clique para selecionar uma palavra não alterna o card nem 1×.
+// Timers falsos SÓ de setTimeout/clearTimeout, ligados DEPOIS de montar (o resto do React/Radix segue normal); `afterEach` volta ao real.
+const usarTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+const avancar = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); };
 const tecla = async (el: Element, key: string) => {
   await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
 };
@@ -90,6 +95,7 @@ beforeEach(() => {
   dados.tabelas = {};
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await act(async () => { root?.unmount(); });
   root = null;
@@ -175,32 +181,65 @@ for (const f of FAMILIAS) {
       const c = await montar(el);
       expect(cabecalho(c).getAttribute("aria-expanded")).toBe("true");
     });
-    it("clique SEM seleção alterna 1×; COM texto selecionado não alterna", async () => {
+    it("clique simples SEM seleção: NÃO alterna na hora; alterna 1× depois de ~220 ms", async () => {
       const { el, props } = f.fazer();
       const c = await montar(el);
+      usarTimers();
       selecao("");
       await clicar(cabecalho(c));
+      expect(props.onToggleOpen).not.toHaveBeenCalled();
+      await avancar(ATRASO_CLIQUE_MS - 1);
+      expect(props.onToggleOpen).not.toHaveBeenCalled();
+      await avancar(1);
       expect(props.onToggleOpen).toHaveBeenCalledTimes(1);
-      selecao(f.NOME);
-      await clicar(spansSelecionaveis(c).find((s) => s.textContent === f.NOME)!);
+      await avancar(5000);
       expect(props.onToggleOpen).toHaveBeenCalledTimes(1);
     });
-    it("duplo clique com seleção: o 2º clique é ignorado (não alterna 2×)", async () => {
+    it("clique COM texto selecionado (já no clique, ou surgido antes de disparar) não alterna", async () => {
       const { el, props } = f.fazer();
       const c = await montar(el);
+      usarTimers();
+      selecao(f.NOME);
+      await clicar(spansSelecionaveis(c).find((s) => s.textContent === f.NOME)!);
+      await avancar(5000);
+      expect(props.onToggleOpen).not.toHaveBeenCalled();
+      selecao("");
+      await clicar(cabecalho(c));
+      await avancar(100);
+      selecao("Casaco");
+      await avancar(5000);
+      expect(props.onToggleOpen).not.toHaveBeenCalled();
+    });
+    it("DUPLO clique para selecionar uma palavra do nome: NÃO alterna o card nem uma vez (2º clique ou dblclick cancelam)", async () => {
+      const { el, props } = f.fazer();
+      const c = await montar(el);
+      usarTimers();
       const alvo = spansSelecionaveis(c).find((s) => s.textContent === f.NOME)!;
       selecao("");
       await clicar(alvo, { detail: 1 });
+      await avancar(100);
       selecao("Casaco");
       await clicar(alvo, { detail: 2 });
-      expect(props.onToggleOpen).toHaveBeenCalledTimes(1);
+      await act(async () => { alvo.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 })); });
+      await avancar(5000);
+      expect(props.onToggleOpen).not.toHaveBeenCalled();
+      // só o dblclick (sem o 2º click) também cancela
+      selecao("");
+      await clicar(cabecalho(c), { detail: 1 });
+      await act(async () => { cabecalho(c).dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })); });
+      await avancar(5000);
+      expect(props.onToggleOpen).not.toHaveBeenCalled();
     });
-    it("Enter e Espaço alternam; Tab não", async () => {
+    it("Enter e Espaço alternam IMEDIATAMENTE (sem atraso); Tab não", async () => {
       const { el, props } = f.fazer();
       const c = await montar(el);
+      usarTimers();
       await tecla(cabecalho(c), "Enter");
+      expect(props.onToggleOpen).toHaveBeenCalledTimes(1);
       await tecla(cabecalho(c), " ");
+      expect(props.onToggleOpen).toHaveBeenCalledTimes(2);
       await tecla(cabecalho(c), "Tab");
+      await avancar(5000);
       expect(props.onToggleOpen).toHaveBeenCalledTimes(2);
     });
     it("sem alça de arraste (PA/PI não têm dnd)", async () => {
@@ -212,8 +251,10 @@ for (const f of FAMILIAS) {
     it("o 'Mais ações' (role=button aninhado) continua abrindo o menu SEM alternar o card", async () => {
       const { el, props } = f.fazer();
       const c = await montar(el);
+      usarTimers();
       selecao("");
       await clicar(c.querySelector('[aria-label="Mais ações"]')!);
+      await avancar(5000);
       expect(props.onToggleOpen).not.toHaveBeenCalled();
     });
     it("Enter num controle FILHO do cabeçalho (target ≠ div) não alterna o card", async () => {
@@ -287,18 +328,22 @@ describe("id do card nos Sheets (R3: UM elemento por produto, no wrapper do canv
     expect(wrapper.className).toContain("w-[420px]"); // é o wrapper do canvas (não a raiz do card)
     expect(cabecalho(wrapper)).not.toBeNull();
   });
-  it("clicar no nome com texto selecionado, dentro do Sheet, não abre o card; sem seleção abre (corpo do card aparece)", async () => {
+  it("clicar no nome com texto selecionado, dentro do Sheet, não abre o card; sem seleção abre depois do atraso", async () => {
     bancoComum({ produtos_importados: [rowPI("a", "Casaco A")], ocs_importado: [] });
     await montar(createElement(ProdutoImportadoSheet, { colecaoId: "col1", subInicial: "s2", onClose: () => {} }));
     await tick(20);
     const wrapper = document.querySelector("#produto-card-a") as HTMLElement;
     const nome = spansSelecionaveis(wrapper).find((s) => s.textContent === "Casaco A")!;
     expect(cabecalho(wrapper).getAttribute("aria-expanded")).toBe("false");
+    usarTimers();
     selecao("Casaco");
     await clicar(nome);
+    await avancar(5000);
     expect(cabecalho(wrapper).getAttribute("aria-expanded")).toBe("false");
     selecao("");
     await clicar(nome);
+    expect(cabecalho(wrapper).getAttribute("aria-expanded")).toBe("false"); // atrasado
+    await avancar(ATRASO_CLIQUE_MS);
     expect(cabecalho(wrapper).getAttribute("aria-expanded")).toBe("true");
   });
 });

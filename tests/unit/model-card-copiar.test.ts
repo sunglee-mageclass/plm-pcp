@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ModelCard } from "@/components/plan-tecido/ModelCard";
 import type { PtSlot } from "@/lib/plan-tecido/types";
+import { ATRASO_CLIQUE_MS } from "@/lib/selecao-texto";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,6 +43,7 @@ function renderCard(props: Record<string, unknown>) {
   return container;
 }
 afterEach(() => {
+  vi.useRealTimers();
   desmontar.forEach((f) => f());
   desmontar = [];
   vi.restoreAllMocks();
@@ -85,47 +87,92 @@ describe("ModelCard — nome e REF selecionáveis", () => {
   });
 });
 
+// O clique simples é ATRASADO (~220 ms, `onClickSemSelecao`): o duplo clique que seleciona uma palavra não alterna o card nem 1×.
+// Timers falsos SÓ de setTimeout/clearTimeout, ligados depois de montar o card (o resto do React segue normal).
+const usarTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+const avancar = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
 describe("ModelCard — clique, teclado e seleção", () => {
-  it("clique SEM seleção alterna (onToggleOpen 1×)", () => {
+  it("clique simples SEM seleção: NÃO alterna na hora; alterna 1× depois de ~220 ms", () => {
     const onToggleOpen = vi.fn();
     const c = renderCard({ open: false, onToggleOpen });
+    usarTimers();
     selecao("");
     clicar(cabecalho(c));
+    expect(onToggleOpen).not.toHaveBeenCalled();
+    avancar(ATRASO_CLIQUE_MS - 1);
+    expect(onToggleOpen).not.toHaveBeenCalled();
+    avancar(1);
+    expect(onToggleOpen).toHaveBeenCalledTimes(1);
+    avancar(5000);
     expect(onToggleOpen).toHaveBeenCalledTimes(1);
   });
   it("clique COM texto selecionado NÃO alterna (soltar o mouse depois de arrastar-selecionar não recolhe o card)", () => {
     const onToggleOpen = vi.fn();
     const c = renderCard({ open: false, onToggleOpen });
+    usarTimers();
     selecao(NOME);
     clicar(spans(c).find((s) => s.textContent === NOME)!); // o click borbulha do span até o cabeçalho
+    avancar(5000);
     expect(onToggleOpen).not.toHaveBeenCalled();
   });
-  it("duplo clique para selecionar: o 1º clique (ainda sem seleção) alterna 1×; o 2º, já com a palavra selecionada, é ignorado — não alterna 2×", () => {
+  it("clique simples e, antes de disparar, aparece texto selecionado → não alterna", () => {
     const onToggleOpen = vi.fn();
     const c = renderCard({ open: false, onToggleOpen });
+    usarTimers();
+    selecao("");
+    clicar(cabecalho(c));
+    avancar(100);
+    selecao("Vestido");
+    avancar(5000);
+    expect(onToggleOpen).not.toHaveBeenCalled();
+  });
+  it("DUPLO clique para selecionar uma palavra do nome: NÃO alterna o card nem uma vez", () => {
+    const onToggleOpen = vi.fn();
+    const c = renderCard({ open: false, onToggleOpen });
+    usarTimers();
     const alvo = spans(c).find((s) => s.textContent === NOME)!;
     selecao("");
     clicar(alvo, { detail: 1 });
-    selecao("Vestido");
+    avancar(100);
+    selecao("Vestido"); // o 2º mousedown já selecionou a palavra
     clicar(alvo, { detail: 2 });
-    expect(onToggleOpen).toHaveBeenCalledTimes(1);
+    alvo.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
+    avancar(5000);
+    expect(onToggleOpen).not.toHaveBeenCalled();
   });
-  it("Enter e Espaço alternam; Tab não", () => {
+  it("um `dblclick` sozinho antes de disparar também cancela o agendado", () => {
     const onToggleOpen = vi.fn();
     const c = renderCard({ open: false, onToggleOpen });
+    usarTimers();
+    selecao("");
+    clicar(cabecalho(c), { detail: 1 });
+    avancar(50);
+    cabecalho(c).dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    avancar(5000);
+    expect(onToggleOpen).not.toHaveBeenCalled();
+  });
+  it("Enter e Espaço alternam IMEDIATAMENTE (sem atraso); Tab não", () => {
+    const onToggleOpen = vi.fn();
+    const c = renderCard({ open: false, onToggleOpen });
+    usarTimers();
     const h = cabecalho(c);
     tecla(h, "Enter");
     expect(onToggleOpen).toHaveBeenCalledTimes(1);
     tecla(h, " ");
     expect(onToggleOpen).toHaveBeenCalledTimes(2);
     tecla(h, "Tab");
+    avancar(5000);
     expect(onToggleOpen).toHaveBeenCalledTimes(2);
   });
-  it("sem `onToggleOpen` externo: o estado local alterna o aria-expanded (clique e Enter)", () => {
+  it("sem `onToggleOpen` externo: o estado local alterna o aria-expanded (clique após o atraso; Enter na hora)", () => {
     const c = renderCard({ defaultOpen: false });
+    usarTimers();
     selecao("");
     expect(cabecalho(c).getAttribute("aria-expanded")).toBe("false");
     clicar(cabecalho(c));
+    expect(cabecalho(c).getAttribute("aria-expanded")).toBe("false");
+    avancar(ATRASO_CLIQUE_MS);
     expect(cabecalho(c).getAttribute("aria-expanded")).toBe("true");
     tecla(cabecalho(c), "Enter");
     expect(cabecalho(c).getAttribute("aria-expanded")).toBe("false");
@@ -163,8 +210,10 @@ describe("ModelCard — alça de arraste própria (GripVertical)", () => {
     const c = renderCard({ open: false, onToggleOpen, dragHandle: { attributes: {}, listeners: {} } });
     const g = alca(c)!;
     expect(cabecalho(c).contains(g)).toBe(false);
+    usarTimers();
     selecao("");
     clicar(g);
+    avancar(5000);
     expect(onToggleOpen).not.toHaveBeenCalled();
   });
   it("sem dragHandle (ex.: lista/Modo sem arrasto): não existe alça", () => {

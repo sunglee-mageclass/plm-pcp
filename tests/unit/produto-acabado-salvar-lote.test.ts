@@ -153,6 +153,7 @@ async function abrirCardA() {
   await montar(createElement(ProdutoAcabadoSheet, { colecaoId: "col1", subInicial: "s1", onClose: () => {} }));
   await tick(20);
   await clicar(document.querySelector('#produto-card-a [role="button"][aria-expanded]'));
+  await tick(250); // o clique simples do cabeçalho é atrasado (~220 ms, `onClickSemSelecao`)
   await clicar(botao("2 · Preço"));
 }
 const campoMarkup = (canal: "atac" | "var") => document.querySelector(`input[data-colab-path="card:a:markup-${canal}"]`) as HTMLInputElement;
