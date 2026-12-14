@@ -6,6 +6,7 @@
 import type { ReactNode } from "react";
 import type { TipoExport, CampoExport } from "@/lib/exportar/campos-por-tipo";
 import type { DadosExport } from "@/lib/integracao/export";
+import type { EstilosExport } from "@/lib/integracao/export-estilo";
 
 export type { TipoExport };
 
@@ -74,6 +75,29 @@ export function nomeBaseArquivo(
 /** Nível do arquivo (1 = cabeçalho/pai). `ajuda` é o texto cinza ao lado do checkbox. */
 export type NivelExport = { valor: string; rotulo: string; ajuda?: string };
 
+/** O que o Baixar entrega ao `prepararArquivo` do driver: a resposta da RPC sem limite, os níveis marcados e as colunas que foram à RPC. */
+export type ContextoArquivo = { dados: RespostaExport; niveisSel: string[]; colunas: string[] };
+
+/** O que o `prepararArquivo` devolve ao Baixar: os dados que viram arquivo (o driver pode trocá-los) e, se quiser, a porta de estilos do `baixarExport` e
+ *  a extensão forçada (`forcarXlsx`: cor só existe em Excel, então com estilo o arquivo sai .xlsx mesmo com 1 aba). Sem nada = o arquivo de sempre. */
+export type ArquivoPreparado = { dados: RespostaExport; estilos?: EstilosExport; forcarXlsx?: boolean };
+
+/**
+ * O driver NÃO conseguiu preparar o arquivo (ex.: não leu a lista de obrigatórios): o Baixar para ali, NADA é baixado, e o toast usa `fallback` (o texto
+ * do passo que falhou, em PT) quando a `causa` não tem tradução própria — `mensagemErro(causa, fallback)`. Falha real do sistema: a `causa` crua continua
+ * indo ao console em DEV (por isso NÃO é uma `RecusaEsperadaError`).
+ */
+export class ArquivoNaoPreparadoError extends Error {
+  readonly causa: unknown;
+  readonly fallback: string;
+  constructor(causa: unknown, fallback: string) {
+    super(fallback);
+    this.name = "ArquivoNaoPreparadoError";
+    this.causa = causa;
+    this.fallback = fallback;
+  }
+}
+
 /** O que o hook `useRecorte()` do driver devolve para a tela comum: o estado do recorte já resolvido (prefs + listas do servidor). */
 export type RecorteAtivo = {
   /** Os seletores de filtro (a seção "1. Recorte"). */
@@ -97,6 +121,13 @@ export type RecorteAtivo = {
   suportaAgrupar?: boolean;
   /** Nome-base do arquivo a baixar (sem extensão). */
   nomeBaseArquivo: () => string;
+  /** Opções do ARQUIVO do tipo (seção "4. Arquivo" do Configurar; ex.: o checkbox "Destacar em vermelho" do produto). Só é mostrada no modo `exportar` (a
+   *  Visão Geral não baixa nada). Sem isso a seção não existe. */
+  opcoesArquivo?: ReactNode;
+  /** Roda no Baixar com os dados JÁ lidos e ANTES de gerar o arquivo: o tipo pode buscar o que falta, trocar os dados e/ou plugar estilos (`ArquivoPreparado`).
+   *  Se falhar, lance `ArquivoNaoPreparadoError`: nada é baixado e o toast explica. Sem isso o arquivo sai como sempre. Genérico de propósito: o tecido por mês
+   *  usa a mesma porta. */
+  prepararArquivo?: (ctx: ContextoArquivo) => Promise<ArquivoPreparado>;
 };
 
 /** Contrato do driver de recorte: um por tipo (produto na Task 4; tecido/aviamento/insumo na Task 5). */

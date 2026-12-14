@@ -9,9 +9,22 @@ import { COR_FALTA_OBRIGATORIO, type EstiloAplicado, type EstilosExport } from "
 /**
  * Chaves da Integração que NÃO viram vermelho no Exportar de produtos — espelho do `v_sem_coluna` da função de banco `_exportar_obrigatorios_core`:
  * `foto` e `aviamentos` (sem coluna no Exportar), `cor_apelido` (a Integração nunca cobra) e `tamanho` (só existe no nível 3, que a tela não oferece).
- * A tela usa a lista para tirar essas chaves do conjunto de obrigatórios que recebe do servidor, por segurança (cinto e suspensório).
+ * A tela usa a lista (`lerObrigatorios`) para tirar essas chaves do conjunto de obrigatórios que recebe do servidor, por segurança (cinto e suspensório).
+ * Anti-drift SQL ≡ TS: `tests/unit/exportar-obrigatorios-antidrift.test.ts` lê a migration e exige os MESMOS itens.
  */
 export const CHAVES_INTEGRACAO_SEM_VERMELHO = ["foto", "aviamentos", "cor_apelido", "tamanho"] as const;
+
+const SEM_VERMELHO: ReadonlySet<string> = new Set<string>(CHAVES_INTEGRACAO_SEM_VERMELHO);
+
+/**
+ * Lê o retorno de `exportar_obrigatorios` (text[] → JSON array) como o conjunto de chaves a pintar. Cinto e suspensório: tira as de
+ * `CHAVES_INTEGRACAO_SEM_VERMELHO` mesmo que o servidor as mande. `[]` é resposta VÁLIDA (a loja não cobra nada que tenha coluna aqui = ninguém é pintado);
+ * qualquer coisa que não seja lista de textos (ex.: nulo) é resposta INVÁLIDA → `null`, e quem chama NÃO baixa em vez de fingir que está tudo certo.
+ */
+export function lerObrigatorios(data: unknown): Set<string> | null {
+  if (!Array.isArray(data) || !data.every((k) => typeof k === "string")) return null;
+  return new Set((data as string[]).filter((k) => !SEM_VERMELHO.has(k)));
+}
 
 /** Célula vazia: `null`, `undefined`, `""` ou só espaços. Número (inclusive 0) e o texto "0" são VALOR, não vazio. */
 export function celulaVazia(v: unknown): boolean {

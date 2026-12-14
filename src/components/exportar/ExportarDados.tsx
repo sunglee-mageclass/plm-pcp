@@ -16,7 +16,9 @@
 // - A prévia mostra as linhas do MENOR nível marcado (1 = pai/SKU, 2 = até cor; o tamanho da grade é COLUNA) e SÓ as colunas que valem para esse nível
 //   (`colunasDoNivel`); o limite da RPC conta ITENS do tipo. Com 2 níveis, a RPC recebe a UNIÃO das colunas e o ARQUIVO leva, em cada aba, só as do nível dela.
 // - O botão Baixar chama a RPC SEM limite e usa `baixarExport` (a geração do arquivo mora em `@/lib/integracao/export`); o toast "Arquivo gerado" só
-//   aparece se o arquivo foi mesmo gerado.
+//   aparece se o arquivo foi mesmo gerado. Entre a RPC e o arquivo o driver pode ter um `prepararArquivo` (busca o que falta, pluga estilos/extensão — o
+//   vermelho dos obrigatórios do produto): se ele falhar (`ArquivoNaoPreparadoError`) nada é baixado e o toast explica. As opções do arquivo do tipo
+//   (`opcoesArquivo`) moram na seção "4. Arquivo" do Configurar, só no modo exportar.
 // - Se o servidor recusa uma coluna (`exportar_campo_invalido`), a prévia explica (texto com o rótulo) e oferece "Desmarcar essa coluna" — a ÚNICA ação
 //   que tira uma chave da marcação (a visibilidade nunca apaga).
 // - Produto Relacionado (conjunto): o driver `produto` tem o toggle "Separados / Agrupados" (pref `export/<prefScreen>/agrupar`: ["1"] = agrupado,
@@ -59,7 +61,7 @@ import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
 import { driverAviamento } from "./drivers/aviamento";
 import { driverInsumo } from "./drivers/insumo";
-import { TIPOS_EXPORT, tipoValido, type DriverRecorte, type TipoExport } from "./drivers/tipos";
+import { ArquivoNaoPreparadoError, TIPOS_EXPORT, tipoValido, type ArquivoPreparado, type DriverRecorte, type TipoExport } from "./drivers/tipos";
 
 /** Quantos ITENS a prévia traz (o limite da RPC conta itens do tipo, não linhas). */
 const LIMITE_PREVIA = 50;
@@ -266,20 +268,25 @@ function ExportarCorpo({
   const baixar = useMutation({
     mutationFn: async () => {
       const dados = await recorte.chamarRpc(colunasSel, niveisSel, null, 0, agrupar);
-      const gerou = await baixarExport(dados, niveisSel, recorte.nomeBaseArquivo(), {
+      // O driver prepara o arquivo (ex.: produto com "Destacar em vermelho" busca os obrigatórios da Integração): se falhar, lança e NADA é baixado.
+      const prep: ArquivoPreparado = recorte.prepararArquivo ? await recorte.prepararArquivo({ dados, niveisSel, colunas: colunasSel }) : { dados };
+      const gerou = await baixarExport(prep.dados, niveisSel, recorte.nomeBaseArquivo(), {
         rotulos,
         nomeAba: driver.nomeAba,
         keysValidas: keysValidasDoTipo(tipo),
         catalogo, // cada aba leva só as colunas que valem para o nível dela
+        estilos: prep.estilos,
+        forcarXlsx: prep.forcarXlsx,
       });
-      return { total: dados.total, gerou };
+      return { total: prep.dados.total, gerou };
     },
     onSuccess: ({ total, gerou }) => {
       // "Arquivo gerado" só se o arquivo existe: nível marcado que não veio na resposta (ou sem coluna que valha) não gera nada.
       if (gerou) toast.success(`Arquivo gerado com ${total} ${total === 1 ? driver.item.um : driver.item.varios}.`);
       else toast.warning("Nenhum nível com dados para exportar.");
     },
-    onError: (e) => toast.error(mensagemErro(e, "Não foi possível exportar.")),
+    // `ArquivoNaoPreparadoError` = o driver não conseguiu preparar o arquivo: o texto do PASSO que falhou (ex.: "…Nada foi baixado.") é o fallback.
+    onError: (e) => toast.error(e instanceof ArquivoNaoPreparadoError ? mensagemErro(e.causa, e.fallback) : mensagemErro(e, "Não foi possível exportar.")),
   });
 
   // TODA ação de marcar na tela grava por aqui: nova pref = (pref atual SEM as chaves visíveis) ∪ (visíveis marcadas). Só o que está visível muda;
@@ -719,6 +726,14 @@ function ExportarCorpo({
           </div>
         ))}
       </section>
+
+      {/* 4. Arquivo — opções do ARQUIVO do tipo (hoje só o produto: "Destacar em vermelho"). Só no modo exportar: a Visão Geral não baixa nada. */}
+      {modo === "exportar" && recorte.opcoesArquivo && (
+        <section className="grid gap-3">
+          <h2 className="text-sm font-medium">4. Arquivo</h2>
+          {recorte.opcoesArquivo}
+        </section>
+      )}
           </DialogBody>
           <DialogFooter>
             <Button type="button" className="ml-auto" onClick={() => setConfigAberto(false)}>Concluído</Button>

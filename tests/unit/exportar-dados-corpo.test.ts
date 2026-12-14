@@ -93,7 +93,8 @@ describe("ExportarDados (corpo)", () => {
 
   it("mostra as 56 colunas VISÍVEIS (as 58 do catálogo menos 'Tamanho' — nível que a tela não oferece — e 'Preço do conjunto' — recurso desligado) e os 2 níveis (SKU, Até cor — sem 'Até tamanho'), todos desmarcados", async () => {
     const d = await abrirConfig(await montar());
-    const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
+    // (o checkbox "Destacar em vermelho" da seção "4. Arquivo" é de outra seção: não é coluna nem nível)
+    const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]:not(#exportar-destacar)')) as HTMLElement[];
     // Sem nível marcado a lista é a UNIÃO dos níveis do driver: 58 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso `conjunto` desligado) = 56, + 2 caixas de nível.
     expect(caixas.length).toBe(56 + 2);
     expect(d.querySelector("#exportar-col-tamanho")).toBeNull();
@@ -113,6 +114,7 @@ describe("ExportarDados (corpo)", () => {
       if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
       if (nome === "exportar_subcolecoes") return { data: ["R1", "R2"], error: null };
       if (nome === "exportar_produtos") return { data: previa, error: null };
+      if (nome === "exportar_obrigatorios") return { data: [], error: null }; // "Destacar em vermelho" vem LIGADO: o Baixar busca a lista (aqui, loja sem obrigatório com coluna)
       return { data: null, error: null };
     });
   };
@@ -357,7 +359,7 @@ describe("ExportarDados (corpo)", () => {
     prefTipo("tecido", "colunas", ["nome"]);
     prefTipo("tecido", "niveis", ["1"]);
     const d = await abrirConfig(await montar()); // tipo = produto (padrão)
-    const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]')) as HTMLElement[];
+    const caixas = Array.from(d.querySelectorAll('button[role="checkbox"]:not(#exportar-destacar)')) as HTMLElement[]; // colunas e níveis (o "Destacar" vem ligado)
     expect(caixas.length).toBeGreaterThan(0);
     expect(caixas.every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
   });

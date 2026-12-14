@@ -84,6 +84,7 @@ const respostasProduto = (colunas: string[] = ["nome"]) => {
     if (nome === "opcoes_colecao_modelos") return { data: { colecoes: ["Verão"], subcolecoes: [] }, error: null };
     if (nome === "exportar_subcolecoes") return { data: [], error: null };
     if (nome === "exportar_produtos") return { data: { colunas, total: 1, niveis: { "1": [{ nome: "Vestido A" }] } }, error: null };
+    if (nome === "exportar_obrigatorios") return { data: [], error: null }; // "Destacar em vermelho" vem LIGADO: o Baixar busca a lista (aqui, loja sem obrigatório com coluna)
     return { data: null, error: null };
   });
 };
@@ -123,7 +124,9 @@ describe("ordem do diálogo", () => {
     expect(antes(recorte, nivel)).toBe(true);
     expect(antes(nivel, coluna)).toBe(true);
     const titulos = Array.from(d.querySelectorAll("h2")).map((h) => h.textContent);
-    expect(titulos.filter((t) => /^\d\./.test(t ?? ""))).toEqual(["1. Recorte", "2. Níveis", "3. Colunas"]);
+    // produto no modo exportar fecha com "4. Arquivo" (o checkbox "Destacar em vermelho"), DEPOIS das colunas
+    expect(titulos.filter((t) => /^\d\./.test(t ?? ""))).toEqual(["1. Recorte", "2. Níveis", "3. Colunas", "4. Arquivo"]);
+    expect(antes(coluna, d.querySelector("#exportar-destacar")!)).toBe(true);
   });
 
   it("Visão Geral: mesma ordem (Recorte, Nível, Colunas)", async () => {

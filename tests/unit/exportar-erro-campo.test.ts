@@ -122,6 +122,8 @@ beforeEach(() => {
   toast.success.mockReset(); toast.error.mockReset(); toast.warning.mockReset();
   writeFile.mockReset();
   localStorage.clear();
+  // Aqui o Baixar é o de sempre (CSV com 1 nível): o "Destacar em vermelho" (ligado por padrão, arquivo .xlsx) tem o teste próprio `exportar-destacar-vermelho`.
+  localStorage.setItem(`${PREFIXO}integracao:destacar`, JSON.stringify(["off"]));
   semChaves = new Set();
   respostaNiveis = "completa";
   vi.spyOn(console, "error").mockImplementation(() => {}); // mensagemErro loga o erro cru em DEV
