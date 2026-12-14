@@ -78,7 +78,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T0: Spike — Excel com estilo (alias `xlsx` → `xlsx-js-style`) [DESCARTÁVEL; decisão registrada]
+### Task 0 (T0): Spike — Excel com estilo (alias `xlsx` → `xlsx-js-style`) [DESCARTÁVEL; decisão registrada]
 
 **Files:**
 - Modify: `package.json`, `package-lock.json` (só se o alias ficar)
@@ -98,7 +98,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T1: Banco — `exportar_obrigatorios()` + `_exportar_obrigatorios_core(uuid)` (`20261231100000`) [BANCO · revisão Opus]
+### Task 1 (T1): Banco — `exportar_obrigatorios()` + `_exportar_obrigatorios_core(uuid)` (`20261231100000`) [BANCO · revisão Opus]
 
 **Files:**
 - Create: `supabase/migrations/20261231100000_exportar_obrigatorios.sql`, `supabase/rollback/20261231100000_exportar_obrigatorios_down.sql`, `tests/integration/exportar-obrigatorios.test.ts`, `tests/integration/expobr-helpers.ts`, `.superpowers/sdd/2026-12-14-exportar-lupa-copiar-historico/mig/gen_obrigatorios.py` (fora do git)
@@ -126,7 +126,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T2: Banco — Tecido por mês + `tipo` + `oc_pedido_m` oculto (`20261231110000`) [BANCO · revisão Opus]
+### Task 2 (T2): Banco — Tecido por mês + `tipo` + `oc_pedido_m` oculto (`20261231110000`) [BANCO · revisão Opus]
 
 **Files:**
 - Create: `supabase/migrations/20261231110000_exportar_tecido_por_mes.sql`, `supabase/rollback/20261231110000_exportar_tecido_por_mes_down.sql`, `tests/integration/export-tecido-por-mes.test.ts`, `tests/integration/tecmes-helpers.ts`, `.superpowers/sdd/…/mig/gen_tecido_mes.py` + `mig/antes/exportar_tecidos_core.raw.txt`
@@ -167,7 +167,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T3: Banco — Tecido por nº do pedido, opção A (`20261231111000`) [BANCO · revisão Opus]
+### Task 3 (T3): Banco — Tecido por nº do pedido, opção A (`20261231111000`) [BANCO · revisão Opus]
 
 **Files:**
 - Create: `supabase/migrations/20261231111000_exportar_tecido_por_pedido.sql`, `supabase/rollback/20261231111000_exportar_tecido_por_pedido_down.sql`, `tests/integration/export-tecido-por-pedido.test.ts`, `.superpowers/sdd/…/mig/gen_tecido_pedido.py` + `mig/antes/exportar_tecidos_core.110000.raw.txt`
@@ -187,7 +187,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T4: Banco — `historico_modelo` com QUEM moveu (`20261231120000`) [BANCO · revisão Opus]
+### Task 4 (T4): Banco — `historico_modelo` com QUEM moveu (`20261231120000`) [BANCO · revisão Opus]
 
 **Files:**
 - Create: `supabase/migrations/20261231120000_historico_quem_moveu.sql`, `supabase/rollback/20261231120000_historico_quem_moveu_down.sql`, `tests/integration/histq-helpers.ts`, `tests/unit/historico-ruido-antidrift.test.ts`, `.superpowers/sdd/…/mig/gen_historico.py` + `mig/antes/historico_modelo.raw.txt`
@@ -208,7 +208,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T5: Front — ponto de extensão de estilo em `baixarExport` + `celulasEmFalta` [tela]
+### Task 5 (T5): Front — ponto de extensão de estilo em `baixarExport` + `celulasEmFalta` [tela]
 
 **Files:**
 - Create: `src/lib/integracao/export-estilo.ts`, `src/lib/exportar/obrigatorios.ts`, `tests/unit/exportar-obrigatorios-celulas.test.ts`
@@ -227,7 +227,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T6: Front — Exportar › Produto: checkbox "Destacar em vermelho" + `exportar_obrigatorios` no Baixar [tela]
+### Task 6 (T6): Front — Exportar › Produto: checkbox "Destacar em vermelho" + `exportar_obrigatorios` no Baixar [tela]
 
 **Files:**
 - Modify: `src/components/exportar/drivers/tipos.ts:66-96` (`RecorteAtivo`), `src/components/exportar/drivers/produto.tsx`, `src/components/exportar/ExportarDados.tsx:265-285` (Baixar) e `:588-640` (Dialog Configurar)
@@ -246,7 +246,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T7: Front — Tecido por mês/pedido no arquivo: totais, pintura e aviso na prévia [tela]
+### Task 7 (T7): Front — Tecido por mês/pedido no arquivo: totais, pintura e aviso na prévia [tela]
 
 **Files:**
 - Create: `src/lib/exportar/tecido-por-mes.ts`, `tests/unit/exportar-tecido-por-mes.test.ts`
@@ -262,7 +262,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T8: Front — Copiar nome/REF com o mouse (ModelCard com alça; cards PA/PI; guarda na lista do Planejamento) [tela]
+### Task 8 (T8): Front — Copiar nome/REF com o mouse (ModelCard com alça; cards PA/PI; guarda na lista do Planejamento) [tela]
 
 **Files:**
 - Modify: `src/components/plan-tecido/ModelCard.tsx:289` (`toggleOpen`) e `:593-619` (bloco do `<button>`), `src/components/produto-acabado/ProdutoCard.tsx:501-525`, `src/components/produto-importado/ProdutoImportadoCard.tsx:443-470` (+ `id={\`produto-card-${draft.id}\`}` e `scroll-mt-3` no wrapper `:442`), `src/routes/_authenticated/criacao.planejamento.tsx:1554-1557`
@@ -279,7 +279,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T9: Front — `LupaProduto` (componente) + `useBuscaProdutos` + `useBuscaColecaoSub` com `id` [tela]
+### Task 9 (T9): Front — `LupaProduto` (componente) + `useBuscaProdutos` + `useBuscaColecaoSub` com `id` [tela]
 
 **Files:**
 - Create: `src/components/shared/LupaProduto.tsx`, `src/hooks/useBuscaProdutos.ts`, `tests/unit/lupa-produto.test.ts`, `tests/unit/use-busca-produtos.test.ts`
@@ -295,7 +295,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T10: Front — Lupa no Plan. Tecido (Sheet + lista de coleções) com foco rearmável e filtros soltos [tela]
+### Task 10 (T10): Front — Lupa no Plan. Tecido (Sheet + lista de coleções) com foco rearmável e filtros soltos [tela]
 
 **Files:**
 - Modify: `src/components/plan-tecido/PlanTecidoSheet.tsx` (`:336-390` estado; `:1925-1927` `slotVisivelPT`; `:2002-2037` efeito de foco; `:2058-2068` `abrirSubGuarded`; toolbar perto de `:2498` `FilterButton`; `:2545-2560` `ModoPlanoView`), `src/components/plan-tecido/ModoPlanoView.tsx:486-499` (chave de foco), `src/routes/_authenticated/criacao.plan-tecido.tsx:202-355` (bloco "Produtos" sob a grade)
@@ -312,7 +312,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T11: Front — Lupa em Produto Acabado e Produto Importado (Sheet + lista + `focoProduto`) [tela]
+### Task 11 (T11): Front — Lupa em Produto Acabado e Produto Importado (Sheet + lista + `focoProduto`) [tela]
 
 **Files:**
 - Modify: `src/routes/_authenticated/criacao.produto-acabado.tsx:15-25` e `:50-175`, `src/routes/_authenticated/criacao.produto-importado.tsx:15-25` e o corpo equivalente, `src/components/produto-acabado/ProdutoAcabadoSheet.tsx` (`:215-260` estado; `:648-663` deep-link; `:1086-1088` guarda; toolbar `:1400-1425`; `:1148-1156` wrapper), `src/components/produto-importado/ProdutoImportadoSheet.tsx` (`:288-300`; `:562-575`; `:637` → `const { requestClose, requestAction, confirm } = useUnsavedGuard(…)`; `:920-924`; toolbar; `:1210-1230`)
@@ -329,7 +329,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T12: Front — Histórico: quem moveu, rótulo do board, filtros e "Ocultar recálculos automáticos" [tela]
+### Task 12 (T12): Front — Histórico: quem moveu, rótulo do board, filtros e "Ocultar recálculos automáticos" [tela]
 
 **Files:**
 - Create: `src/lib/historico-filtros.ts`, `tests/unit/historico-filtros.test.ts`
@@ -346,7 +346,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T13: Manual + mapa de impacto [tela]
+### Task 13 (T13): Manual + mapa de impacto [tela]
 
 **Files:**
 - Modify: `src/lib/manual/conteudo/outros.ts` (EXPORTAR_DADOS `:197-258`: verbete novo `destacar_obrigatorios` em "previa-baixar"; `colunas_tecido` ganha o parágrafo do Tipo, do modo por mês, do nº do pedido, dos totais e de "Pedido saiu da lista"), `src/lib/manual/conteudo/criacao.ts` (Plan. Tecido "Lista de coleções" `:296` + "Modo Plano" `:316`: lupa e copiar; PA "Como usar esta tela" `:357` e PI `:445`: lupa, copiar; Planejamento "Ações do card (rodapé e menu ⋯)" `:236`: Histórico com quem moveu, filtros, interruptor)
@@ -359,7 +359,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T14: Kit de deploy do 61º (a partir do kit do 60º) [DEPLOY · revisão Opus]
+### Task 14 (T14): Kit de deploy do 61º (a partir do kit do 60º) [DEPLOY · revisão Opus]
 
 **Files:**
 - Create: `savepoints/deploy-exportar-2026-12-XX/kit/` = cópia de `savepoints/deploy-lancamento-2026-12-11/kit/` (README, backup.sh, ida.sh, lib-kit.sh, painel-roteiro.json, passo0.sh, passo0.sql, pins.txt, portao-site.sh, repin.sh, volta.sh); `volta-drop.sh` NÃO entra (nenhum `_down_drop`: os 4 `_down` são completos — 3 devolvem texto, 1 apaga as 2 funções novas).
@@ -376,7 +376,7 @@ Entradas que o desenho implica e que nenhum teste de tarefa cobriria sem este av
 
 ---
 
-### Tarefa T15: Revisão final do conjunto (tela) + portão de build
+### Task 15 (T15): Revisão final do conjunto (tela) + portão de build
 
 - [ ] **Passo 1:** `npm run test:unit` inteiro e `DATABASE_URL=… EXPOBR_TXN=1 TECMES_TXN=1 HISTQ_TXN=1 npm run test:int` (cópia quieta) → tudo PASS; `npx tsc --noEmit 2>&1 | grep TS2304` → vazio; `npm run lint` sem erro novo.
 - [ ] **Passo 2:** build na cópia separada (`git worktree add --detach ~/deploy-build/exportar-61-revisao HEAD`, `.env`, `npm ci`, `npm run build`) e Worker < 2900 KiB; remover a cópia (`git worktree remove --force`).
