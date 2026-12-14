@@ -222,6 +222,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaTecmes(client);
     }
+    // Histórico do Planejamento › QUEM moveu o card (T4 do lote 61): com HISTQ_TXN=1 a migration 20261231120000 (redefine `historico_modelo(uuid)`: `quem` das etapas
+    // = autor do gêmeo no audit_log; só catálogo) é aplicada DENTRO desta txn, DEPOIS de tudo (a já viva na cópia é pulada) — ensaio do estado "depois" na suíte
+    // inteira sem tocar a cópia. A ida faz SET LOCAL de 3 configurações (valem para a txn inteira): o helper as normaliza ao sair (histq-helpers).
+    if (process.env.HISTQ_TXN === "1") {
+      const { aplicaHistq } = await import("./histq-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaHistq(client);
+    }
     await fn(client);
   } finally {
     try {
