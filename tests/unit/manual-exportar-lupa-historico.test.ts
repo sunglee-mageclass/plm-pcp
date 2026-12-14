@@ -80,6 +80,24 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/uma linha por mês/);
   });
 
+  it("(R21) por mês: só os meses COM movimento (nunca 0 · 0, 'Sem data' só com valor); a linha da cor/artigo fica sem Mês/Ano e o mês fica nas linhas de baixo; fora do modo por mês o Mês/Ano do cadastro continua", () => {
+    expect(t()).toMatch(/Aparecem só os meses com movimento/);
+    expect(t()).toMatch(/nenhuma linha sai com Recebido e A receber ambos em 0/);
+    expect(t()).toMatch(/do mais antigo ao mais recente/);
+    expect(t()).toMatch(/“Sem data”[^"]*só aparece quando tem algum valor/);
+    // o texto antigo (meses em sequência, com 0 nos meses sem nada) não existe mais
+    expect(t()).not.toMatch(/Os meses vêm em sequência/);
+    expect(t()).not.toMatch(/com 0 nos meses sem nada/);
+    expect(t()).not.toMatch(/primeiro ao último mês/);
+    // Mês/Ano em branco na linha da cor (e do artigo) no modo por mês; o do cadastro só fora dele
+    expect(t()).toMatch(/as colunas Mês e Ano ficam em branco na linha de cada cor/);
+    expect(t()).toMatch(/o mês fica nas linhas de baixo/);
+    expect(t()).toMatch(/Mês e o Ano do cadastro do tecido/);
+    expect(t()).toMatch(/Fora do modo por mês/);
+    // a mesma regra nas linhas de Nº do pedido dentro do mês
+    expect(t()).toMatch(/sem linha com Recebido e A receber ambos em 0/);
+  });
+
   it("no mês, A receber = o que foi PEDIDO naquele mês e Recebido = o que CHEGOU: a soma do A receber dos meses não precisa bater com a linha da cor", () => {
     expect(t()).toMatch(/“A receber” é o que foi pedido naquele mês/);
     expect(t()).toMatch(/“Recebido” é o que chegou naquele mês/);

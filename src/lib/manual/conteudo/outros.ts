@@ -268,8 +268,9 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
         p("Tecido por mês: marque o nível “Até variante”, as colunas “Mês” e “Ano” e “Recebido” e/ou “A receber”. O arquivo passa a ter, logo abaixo da linha de cada cor, uma linha por mês — e os tecidos saem agrupados por Tipo (Tecido, Forro, Entretela e, por último, Sem uso nas fichas), depois por categoria e subcategoria."),
         { tipo: "lista", itens: [
           "Em cada linha de mês, “Recebido” é o que chegou naquele mês (pela data de entrega das OCs já recebidas) e “A receber” é o que foi pedido naquele mês (pela data do pedido da OC, seja qual for a situação dela hoje). Por isso a soma do “A receber” dos meses não precisa bater com o “A receber” da linha da cor (que é só o que ainda falta chegar); já a soma do “Recebido” dos meses bate com o “Recebido” da cor.",
-          "Os meses vêm em sequência, do primeiro ao último mês com movimento, por extenso (Janeiro, Fevereiro…), com 0 nos meses sem nada. Nessas linhas só Mês, Ano, Recebido e A receber têm valor; o resto fica em branco.",
-          "Pedido ou entrega sem data — ou com uma data fora de 1900–2100, quase sempre erro de digitação — vai para uma linha “Sem data” (escrito nas colunas Mês e Ano).",
+          "Aparecem só os meses com movimento — um mês em que nada foi pedido nem chegou não vira linha, e nenhuma linha sai com Recebido e A receber ambos em 0 —, do mais antigo ao mais recente, por extenso (Janeiro, Fevereiro…). Nessas linhas só Mês, Ano, Recebido e A receber têm valor; o resto fica em branco.",
+          "No modo por mês as colunas Mês e Ano ficam em branco na linha de cada cor (e na linha do tecido, no nível Cabeçalho): o mês fica nas linhas de baixo, uma por mês, e assim o mesmo mês não aparece duas vezes no mesmo tecido. Fora do modo por mês — por exemplo, sem Recebido nem A receber marcados, ou só com o nível Cabeçalho — as colunas Mês e Ano continuam trazendo o Mês e o Ano do cadastro do tecido.",
+          "Pedido ou entrega sem data — ou com uma data fora de 1900–2100, quase sempre erro de digitação — vai para uma linha “Sem data” (escrito nas colunas Mês e Ano), que só aparece quando tem algum valor.",
           "Em alguns tecidos o “Recebido” da cor e a soma dos meses não fecham, porque um rolo está com a quantidade diferente da baixa de separação. Nesse caso a diferença nunca fica escondida: aparece numa linha “Ajuste de rolo” (na coluna Mês) logo depois dos meses daquela cor, e a soma dos meses, com ela, volta a bater com o total da cor.",
         ] },
         p("Totais do arquivo por mês — só no arquivo baixado: a prévia é paginada por tecido e um total parcial enganaria (a prévia avisa disso)."),
@@ -281,7 +282,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
         ] },
         p("“Nº do pedido” (grupo Compras) traz o número da OC, em linhas de pedido:"),
         { tipo: "lista", itens: [
-          "Com Mês e Ano marcados: dentro de cada mês, uma linha por pedido que se moveu naquele mês (foi pedido ou chegou), com o Recebido e o A receber daquele pedido.",
+          "Com Mês e Ano marcados: dentro de cada mês, uma linha por pedido que se moveu naquele mês (foi pedido ou chegou), com o Recebido e o A receber daquele pedido — sem linha com Recebido e A receber ambos em 0.",
           "Sem Mês e Ano: uma linha por pedido logo abaixo da linha da cor, com o que chegou (Recebido) e o que falta chegar (A receber) daquele pedido — aqui o A receber é só o que ainda falta chegar, como na linha da cor. Se houver “Ajuste de rolo”, ele aparece nesta coluna.",
           "OC sem número aparece como “(sem nº)”.",
           "A coluna só tem valor no nível “Até variante” (no nível Cabeçalho ela sai em branco) e só aparece com Recebido e/ou A receber marcados; a prévia avisa quando o Nº do pedido vai sair em branco por um desses motivos — e também quando o nível Cabeçalho está marcado junto, porque então a prévia mostra esse nível, onde a coluna é sempre vazia.",
