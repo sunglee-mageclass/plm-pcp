@@ -107,7 +107,7 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).toMatch(/“A receber” é o que ainda falta chegar dos pedidos feitos naquele mês/);
     expect(t()).toMatch(/“Recebido” é o que chegou naquele mês/);
     expect(t()).toMatch(/um pedido que já chegou deixa de aparecer como “a receber” no mês dele/);
-    expect(t()).toMatch(/a linha da cor é a soma exata dos meses, no “Recebido” e no “A receber”/);
+    expect(t()).toMatch(/a linha da cor é a soma exata dos meses, no “Recebido” \(contando a linha “Ajuste de rolo”, quando existir\) e no “A receber”/);
     // o texto antigo (A receber = o pedido do mês; a soma dos meses "não precisa bater") não existe mais
     expect(t()).not.toMatch(/não precisa bater/);
     expect(t()).not.toMatch(/“A receber” é o que foi pedido naquele mês/);
@@ -128,9 +128,16 @@ describe("Manual — Exportar › Tecido: Tipo, por mês, Nº do pedido, totais 
     expect(t()).not.toMatch(/um total parcial enganaria/);
   });
 
-  it("a prévia mostra os primeiros tecidos: o total dela soma só esses (e avisa quando a prévia é cortada); o arquivo traz o total de todos", () => {
+  it("a prévia mostra os primeiros tecidos: o total dela soma só esses (e avisa quando a prévia é cortada), os subtotais por Tipo podem não aparecer; o arquivo traz o total de todos", () => {
     expect(t()).toMatch(/soma só esses/);
     expect(t()).toMatch(/o arquivo traz o total de todos/);
+    expect(t()).toMatch(/com a prévia cortada, os subtotais por Tipo podem não aparecer/);
+  });
+
+  it("o rolo derivado fica fora das linhas de mês e de pedido SÓ no Recebido (chegada física); o A receber segue a regra da cor, que não o tira", () => {
+    expect(t()).toMatch(/nas linhas de mês e de pedido descritas abaixo, ele fica fora só do “Recebido”/);
+    expect(t()).toMatch(/o “A receber” segue a mesma regra da linha da cor, que não o tira/);
+    expect(t()).not.toMatch(/e também das linhas de mês e de pedido descritas abaixo/);
   });
 
   it("cor e negrito do arquivo só no Excel (.xlsx): azul nas cores com meses, cinza claro nos totais; com 1 nível o tecido sai CSV com as mesmas linhas, sem cor", () => {
