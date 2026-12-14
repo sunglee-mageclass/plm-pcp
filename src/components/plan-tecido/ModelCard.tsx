@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import type { PtSlot, PtMaterial, PtVariante } from "@/lib/plan-tecido/types";
-import { ChevronRight, Link2, Lock, Plus, ShoppingCart, MoreHorizontal, Eraser, Store, AlertTriangle, X } from "lucide-react";
+import { ChevronRight, GripVertical, Link2, Lock, Plus, ShoppingCart, MoreHorizontal, Eraser, Store, AlertTriangle, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { OcHoverResumo } from "./OcHoverResumo";
 import type { SituacaoOcRow } from "@/lib/plan-tecido/useSituacaoOcs";
@@ -24,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
+import { onClickSemSelecao, onKeyToggle } from "@/lib/selecao-texto";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -580,28 +581,33 @@ export function ModelCard({
             é um Dialog próprio, não pode aninhar num <button>. */}
         {/* Header (redesenho set/2026 — pedido do dono): FOTO grande à esquerda · info empilhada no
             meio (nome+v, REF, pç·m, badges numa linha própria) · ações à direita no topo (anexar
-            foto + recolher/expandir). O clique no MIOLO (info) recolhe/expande e é o handle de arraste. */}
+            foto + recolher/expandir). O clique no MIOLO (info) recolhe/expande; o ARRASTE é o botão "Arrastar" (à direita, T8). */}
         <div className="flex w-full gap-2 p-2">
           {/* Hierarquia da imagem do card (G4): foto do modelo (thumb_path) vence; senão a 1ª de referência. */}
           <ModeloThumb path={slot.thumb_path ?? slot.referencia_paths?.[0] ?? null} className="h-24 w-[72px] shrink-0" zoom alt={slot.nome ?? "Modelo"} />
-          {/* Coluna de INFO: o <button> (toggle recolher/expandir) cobre nome/REF/pç·m/badges; a
+          {/* Coluna de INFO: dois toggles (recolher/expandir) — o `div role="button"` do nome/REF e o <button> de pç·m/badges; a
               Categoria fica FORA do button (select é inválido dentro de button e o clique conflitaria
               com o toggle) mas na MESMA coluna — no header, logo abaixo da REF/badges (dono set/2026). */}
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {/* Nome + REF = handle de toggle (button). Sai antes da Categoria p/ ela ficar logo abaixo
-              da REF (dono set/2026) — o select é inválido dentro de <button> e o clique conflitaria. */}
-          <button
-            className={`flex min-w-0 flex-col items-start gap-0.5 text-left ${dragHandle ? "cursor-grab active:cursor-grabbing [touch-action:manipulation]" : ""}`}
-            onClick={toggleOpen}
-            {...(dragHandle?.attributes ?? {})}
-            {...(dragHandle?.listeners ?? {})}
-            title={dragHandle ? "Arraste para outra categoria (ou clique para recolher)" : undefined}
+          {/* Nome + REF = toggle de recolher/expandir. Sai antes da Categoria p/ ela ficar logo abaixo da REF
+              (dono set/2026) — o select é inválido dentro de <button> e o clique conflitaria.
+              T8 (dez/2026, "não consigo selecionar o nome ou o SKU para copiar"): NÃO é mais um <button> (o navegador não
+              inicia seleção de texto dentro de <button>) — é `div role="button"` (Enter/Espaço), com nome e REF em
+              `span.select-text`; o clique é ignorado com texto selecionado (`onClickSemSelecao`). A ALÇA de arraste saiu
+              daqui: é o botão `Arrastar` (GripVertical) na coluna de ações — o dnd-kit apaga a seleção ao arrastar. */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-expanded={open}
+            className="flex min-w-0 cursor-pointer flex-col items-start gap-0.5 text-left"
+            onClick={onClickSemSelecao(toggleOpen)}
+            onKeyDown={onKeyToggle(toggleOpen)}
           >
             <div className="flex w-full items-start gap-1.5">
               {/* Nome reserva SEMPRE 2 linhas de altura (min-h = 2×leading-tight = 2.5em), mesmo quando
                   cabe em 1 — mantém a altura do topo idêntica entre cards p/ o alinhamento no Modo Plano.
                   line-clamp-2 corta em 2 linhas; title mostra o nome completo ao passar o mouse. */}
-              <span className="line-clamp-2 min-h-[2.5em] min-w-0 flex-1 text-[13px] font-semibold leading-tight" title={slot.nome ?? "Modelo"}>{slot.nome ?? "Modelo"}</span>
+              <span className="line-clamp-2 min-h-[2.5em] min-w-0 flex-1 select-text cursor-text text-[13px] font-semibold leading-tight" title={slot.nome ?? "Modelo"}>{slot.nome ?? "Modelo"}</span>
               {versao != null && <span className="shrink-0 rounded bg-primary/10 px-1 py-0.5 text-[9px] font-bold text-primary" title="Versão do modelo (Planejamento de Produto)">v{versao}</span>}
               {isComprado && (
                 <span title={`Espelho de produto ${rotuloOrigem(origem).toLowerCase()} — sem tecido a planejar`}>
@@ -612,11 +618,11 @@ export function ModelCard({
             {/* REF na PRÓPRIA linha e "N pç · N m" numa linha separada (.num), tipografia consistente. */}
             {slot.ref && (
               <div className="w-full truncate text-[11px] leading-tight text-muted-foreground tabular-nums" title={slot.ref}>
-                {slot.ref}
+                <span className="select-text cursor-text">{slot.ref}</span>
               </div>
             )}
             {estadoIntegracao && <SeloIntegracao estado={estadoIntegracao} />}
-          </button>
+          </div>
           {/* Categoria — logo ABAIXO da REF (dono set/2026). Fora do <button> do toggle. Usa o Select
               ESTILIZADO do sistema (Radix), não o <select> nativo — dropdown consistente com o resto.
               Radix não aceita SelectItem value="" → sentinela "__none__" p/ "sem categoria". */}
@@ -738,7 +744,7 @@ export function ModelCard({
             </div>
           </button>
           </div>
-          {/* Ações à direita, no topo: anexar foto (ReferenciaDialog) + recolher/expandir; e ⋯ p/ vaga. */}
+          {/* Ações à direita, no topo: anexar foto (ReferenciaDialog) + recolher/expandir; e alça de arraste + ⋯ p/ vaga. */}
           <div className="flex shrink-0 flex-col items-end gap-1">
             <div className="flex items-center gap-1">
               <ReferenciaDialog slot={slot} onChange={onChange} />
@@ -747,34 +753,51 @@ export function ModelCard({
                 <ChevronRight className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`} />
               </button>
             </div>
-            {/* Limpar slot: em VAGA (slot sem modelo) zera o rascunho local; em CARD materializado
-                APAGA o modelo e a vaga vazia volta (F8+). As guardas (integracao/lancado/OC vinculada)
-                desabilitam o item no card; a recusa do banco vira toast. Em vaga, só a trava da
-                Integracao vale (a vaga pura nunca está integrada, mas o predicado fica por simetria). */}
-            {(() => {
-              const ehCard = !!slot.modelo_id;
-              const bloqueado = ehCard ? !!motivoNaoVirarVaga : !!estadoIntegracao;
-              const motivoTitulo = ehCard
-                ? motivoNaoVirarVaga ?? undefined
-                : (estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado).replace("Excluir", "Limpar") : undefined);
-              return (
-              <Popover>
-                <PopoverTrigger asChild>
-                  <span role="button" tabIndex={0} onClick={(e) => e.stopPropagation()}
-                    className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Mais ações">
-                    <MoreHorizontal className="h-4 w-4" />
-                  </span>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-52 p-1" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" disabled={bloqueado || virarVaga.isPending} onClick={() => setConfirmLimpar(true)}
-                    title={motivoTitulo}
-                    className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40">
-                    <Eraser className="h-4 w-4 shrink-0" /> Limpar slot
-                  </button>
-                </PopoverContent>
-              </Popover>
-              );
-            })()}
+            {/* Alça de arraste (T8): botão PRÓPRIO — o nome/REF viraram texto selecionável e não iniciam mais o arrasto.
+                Só existe quando o card é arrastável (`dragHandle` vem do DraggableCard do canvas). Mesma largura da linha de
+                cima (2 ícones), então não aperta o nome. */}
+            <div className="flex items-center gap-1">
+              {dragHandle && (
+                <button
+                  type="button"
+                  {...dragHandle.attributes}
+                  {...dragHandle.listeners}
+                  aria-label="Arrastar"
+                  title="Arraste para outra categoria"
+                  className="cursor-grab rounded-md p-1 text-muted-foreground touch-none hover:bg-muted hover:text-foreground active:cursor-grabbing"
+                >
+                  <GripVertical className="h-4 w-4" />
+                </button>
+              )}
+              {/* Limpar slot: em VAGA (slot sem modelo) zera o rascunho local; em CARD materializado
+                  APAGA o modelo e a vaga vazia volta (F8+). As guardas (integracao/lancado/OC vinculada)
+                  desabilitam o item no card; a recusa do banco vira toast. Em vaga, só a trava da
+                  Integracao vale (a vaga pura nunca está integrada, mas o predicado fica por simetria). */}
+              {(() => {
+                const ehCard = !!slot.modelo_id;
+                const bloqueado = ehCard ? !!motivoNaoVirarVaga : !!estadoIntegracao;
+                const motivoTitulo = ehCard
+                  ? motivoNaoVirarVaga ?? undefined
+                  : (estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado).replace("Excluir", "Limpar") : undefined);
+                return (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <span role="button" tabIndex={0} onClick={(e) => e.stopPropagation()}
+                      className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Mais ações">
+                      <MoreHorizontal className="h-4 w-4" />
+                    </span>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-52 p-1" onClick={(e) => e.stopPropagation()}>
+                    <button type="button" disabled={bloqueado || virarVaga.isPending} onClick={() => setConfirmLimpar(true)}
+                      title={motivoTitulo}
+                      className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40">
+                      <Eraser className="h-4 w-4 shrink-0" /> Limpar slot
+                    </button>
+                  </PopoverContent>
+                </Popover>
+                );
+              })()}
+            </div>
           </div>
         </div>
         {!open && necTecidos.length > 0 && (

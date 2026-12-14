@@ -511,7 +511,7 @@ describe("ProdutoAcabadoSheet — o canvas liga o assistente", () => {
     });
     await abrirSheetPA();
     // abre o card "a" e a seção 3
-    await clicar(document.querySelector("#produto-card-a button.flex.w-full"));
+    await clicar(document.querySelector('#produto-card-a [role="button"][aria-expanded]'));
     await clicar(botao("3 · OC vinculada"));
     await clicar(botao("Fazer pedido deste produto"));
     await tick(10);

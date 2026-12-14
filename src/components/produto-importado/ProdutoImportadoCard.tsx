@@ -55,6 +55,7 @@ import {
 import { TamanhoEmToggle } from "@/components/shared/TamanhoEmToggle";
 import { tipoEfetivo, tamanhosVisiveis } from "@/lib/tamanho-exibicao";
 import { useTenantModules } from "@/hooks/useTenantModules";
+import { onClickSemSelecao, onKeyToggle } from "@/lib/selecao-texto";
 import { DistribuirPorLojaDialog, type FonteDistribuicao, type ResultadoDistribuicao } from "@/components/plan-tecido/DistribuirPorLojaDialog";
 import { type CorDist } from "@/components/plan-tecido/DistribuicaoTabelas";
 import {
@@ -439,7 +440,8 @@ export function ProdutoImportadoCard({
   const removeEtapa = (ordem: number) => onChange({ etapas: draft.etapas.filter((e) => e.ordem !== ordem) });
 
   return (
-    <div className="relative rounded-lg border bg-card">
+    // O `id="produto-card-<id>"` mora no WRAPPER do canvas (ProdutoImportadoSheet), igual ao Produto Acabado (R3, T8).
+    <div className="relative scroll-mt-3 rounded-lg border bg-card">
       {/* Checkbox de seleção múltipla (barra de seleção do Sheet) — canto sup. esquerdo,
           absoluto (mesmo padrão do ModelCard, Plan. Tecido). Só renderiza com onToggleSelect. */}
       {onToggleSelect && (
@@ -452,7 +454,16 @@ export function ProdutoImportadoCard({
           />
         </div>
       )}
-      <button type="button" onClick={onToggleOpen} className={`flex w-full items-start gap-2 p-3 text-left ${onToggleSelect ? "pl-8" : ""}`}>
+      {/* Cabeçalho = `div role="button"` (não <button>): o navegador não seleciona texto dentro de <button> e o dono precisa
+          copiar nome/REF com o mouse (T8). Clique ignorado com texto selecionado; Enter/Espaço alternam. */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={onClickSemSelecao(onToggleOpen)}
+        onKeyDown={onKeyToggle(onToggleOpen)}
+        className={`flex w-full cursor-pointer items-start gap-2 p-3 text-left ${onToggleSelect ? "pl-8" : ""}`}
+      >
         <ChevronRight className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
         {/* Thumb: clicar amplia (zoom via <ImagePreview>, mesmo lightbox das outras telas) sem abrir
             o card — o ImagePreview bloqueia o bubbling do clique pro botão ancestral. */}
@@ -466,10 +477,10 @@ export function ProdutoImportadoCard({
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold leading-tight">{draft.nome || "Sem nome"}</div>
+          <div className="truncate text-[13px] font-semibold leading-tight"><span className="select-text cursor-text">{draft.nome || "Sem nome"}</span></div>
           {estadoIntegracao && <SeloIntegracao estado={estadoIntegracao} className="mt-1" />}
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-            <span className="tabular-nums">{draft.ref ?? "REF —"}</span>
+            <span className="select-text cursor-text tabular-nums">{draft.ref ?? "REF —"}</span>
             <span>{empresaNome || "sem fornecedor"}</span>
             <span className="tabular-nums">{draft.qtd_total} pç</span>
           </div>
@@ -516,7 +527,7 @@ export function ProdutoImportadoCard({
             </PopoverClose>
           </PopoverContent>
         </Popover>
-      </button>
+      </div>
 
       {/* F4a T4 — selo da etapa do kanban + "Mover para…". FORA do botão do cabeçalho (o gatilho do `MoverEtapaMenu` é um
           <button>: botão dentro de botão não existe em HTML — mesmo motivo do chip da OC abaixo). Sem `modelo_id` (ainda não

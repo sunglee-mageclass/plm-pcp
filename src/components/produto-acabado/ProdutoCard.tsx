@@ -54,6 +54,7 @@ import {
 import { TamanhoEmToggle } from "@/components/shared/TamanhoEmToggle";
 import { tipoEfetivo, tamanhosVisiveis } from "@/lib/tamanho-exibicao";
 import { useTenantModules } from "@/hooks/useTenantModules";
+import { onClickSemSelecao, onKeyToggle } from "@/lib/selecao-texto";
 import { DistribuirPorLojaDialog, type FonteDistribuicao, type ResultadoDistribuicao } from "@/components/plan-tecido/DistribuirPorLojaDialog";
 import { type CorDist } from "@/components/plan-tecido/DistribuicaoTabelas";
 import {
@@ -486,7 +487,8 @@ export function ProdutoCard({
   const identidadeTravada = temOc;
 
   return (
-    <div id={`produto-card-${produto.id}`} className="relative scroll-mt-3 rounded-lg border bg-card">
+    // O `id="produto-card-<id>"` mora no WRAPPER do canvas (ProdutoAcabadoSheet) — nunca 2 elementos com o mesmo id (R3, T8).
+    <div className="relative scroll-mt-3 rounded-lg border bg-card">
       {/* Checkbox de seleção múltipla (#2.2) — só quando o Sheet passa onToggleSelect. */}
       {onToggleSelect && (
         <div className="absolute left-1 top-1 z-10">
@@ -498,7 +500,16 @@ export function ProdutoCard({
           />
         </div>
       )}
-      <button type="button" onClick={onToggleOpen} className={`flex w-full items-start gap-2 p-3 text-left ${onToggleSelect ? "pl-8" : ""}`}>
+      {/* Cabeçalho = `div role="button"` (não <button>): o navegador não seleciona texto dentro de <button> e o dono precisa
+          copiar nome/REF com o mouse (T8). Clique ignorado com texto selecionado; Enter/Espaço alternam. */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={onClickSemSelecao(onToggleOpen)}
+        onKeyDown={onKeyToggle(onToggleOpen)}
+        className={`flex w-full cursor-pointer items-start gap-2 p-3 text-left ${onToggleSelect ? "pl-8" : ""}`}
+      >
         <ChevronRight className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
         {/* Thumb (#2.4): foto PRÓPRIA do produto tem prioridade; sem ela, cai na do modelo espelho.
             Clicar amplia (zoom via <ImagePreview>, mesmo lightbox das outras telas) sem abrir o card
@@ -511,10 +522,10 @@ export function ProdutoCard({
           <ModeloResumoFoto fontes={produto.modeloThumbFontes} nome={produto.nome} className="h-16 w-16" />
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold leading-tight">{produto.nome}</div>
+          <div className="truncate text-[13px] font-semibold leading-tight"><span className="select-text cursor-text">{produto.nome}</span></div>
           {estadoIntegracao && <SeloIntegracao estado={estadoIntegracao} className="mt-1" />}
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-            <span className="tabular-nums">{produto.ref ?? "REF —"}</span>
+            <span className="select-text cursor-text tabular-nums">{produto.ref ?? "REF —"}</span>
             <span>{empresaNome || "sem fornecedor"}</span>
             <span className="tabular-nums">{pecas} pç</span>
           </div>
@@ -598,7 +609,7 @@ export function ProdutoCard({
             </button>
           </PopoverContent>
         </Popover>
-      </button>
+      </div>
 
       {/* F4a T2 — selo da etapa do kanban + "Mover para…". FORA do botão do cabeçalho (o gatilho do `MoverEtapaMenu` é um
           <button>: botão dentro de botão não existe em HTML — mesmo motivo do chip da OC abaixo). O card abre por

@@ -1214,7 +1214,9 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, onSubChang
         return (
         <div
           key={d.id}
-          className={`w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start ${conflitosDoCard.length > 0 ? "rounded-lg ring-2 ring-amber-400 dark:ring-amber-600" : ""}`}
+          // T8/R3: o wrapper do card leva o id (alvo da lupa/`?focoProduto=`) — mesmo nível do Produto Acabado; nunca no card também.
+          id={d.id ? `produto-card-${d.id}` : undefined}
+          className={`scroll-mt-3 w-[420px] max-md:w-[90vw] shrink-0 max-md:snap-start ${conflitosDoCard.length > 0 ? "rounded-lg ring-2 ring-amber-400 dark:ring-amber-600" : ""}`}
         >
           <ProdutoImportadoCard
             draft={d}

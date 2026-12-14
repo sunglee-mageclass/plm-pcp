@@ -77,6 +77,7 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { BulkEditDialog } from "@/components/planejamento/BulkEditDialog";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { textoCancelarLancamento } from "@/lib/confirmacoes-textos";
+import { onClickSemSelecao } from "@/lib/selecao-texto";
 // Detalhe do card + campos compartilhados extraídos (refactor 2026-08-25).
 import { PlanejamentoDetail, FieldText, FieldSelect } from "@/components/planejamento/PlanejamentoDetail";
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
@@ -1553,7 +1554,8 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
     <>
     <Card
       className={`overflow-hidden cursor-pointer hover:shadow-md transition-shadow ${bordaCardLacrado(modelo.lacrado, `border-l-4 ${meta.border}`)} ${selecionado ? "ring-2 ring-primary ring-offset-1" : ""}`}
-      onClick={onOpen}
+      // T8: soltar o mouse depois de arrastar-selecionar texto (nome/REF) dispara `click` no card — sem a guarda abriria o Sheet.
+      onClick={onClickSemSelecao(onOpen)}
       {...handlers}
     >
       <div className="relative aspect-[4/5] bg-muted flex items-center justify-center overflow-hidden">
