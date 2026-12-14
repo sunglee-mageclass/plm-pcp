@@ -1,0 +1,109 @@
+// Regras PURAS do Histórico do produto (T12, lote 61): quem fez, o que a tela mostra de cada evento, o que é "recálculo automático" e os
+// filtros por pessoa, tipo, seção e período. Sem React, sem Supabase, sem relógio: recebe a lista que a RPC `historico_modelo` devolve
+// (já ordenada do mais recente ao mais antigo) e o estado LOCAL dos filtros do Sheet; devolve a mesma lista (mesmos objetos, mesma ordem) filtrada.
+//
+// `quemDoEvento` e `camposVisiveis` moram AQUI (e não no componente) porque o filtro precisa deles e uma lib não importa de `src/components/`;
+// o `HistoricoProdutoSheet` os re-exporta, então quem importava do Sheet segue funcionando.
+import type { DadosEtapa, DiffHistorico, EventoHistorico } from "@/hooks/useHistoricoModelo";
+import { ehCampoOculto } from "@/lib/audit-legivel";
+import { diaNoFuso } from "@/lib/estoque-extrato";
+
+/** Estado dos filtros do Sheet. Tudo vazio = nada filtrado. NADA aqui persiste (é `useState` do Sheet, que nasce limpo a cada abertura). */
+export type FiltrosHistorico = {
+  /** Valores de `quemDoEvento` marcados (vazio = todos). */
+  pessoas: string[];
+  /** `etapa` = movimentos do kanban; `edicao` = eventos de auditoria (criou/editou/excluiu…). */
+  tipo: "todos" | "etapa" | "edicao";
+  /** Valores de `entidade` marcados (vazio = todas). */
+  secoes: string[];
+  /** Dia (yyyy-MM-dd, no fuso da loja), inclusivo; "" = sem limite. */
+  de: string;
+  ate: string;
+  /** DESLIGADO por padrão: nada some sem o dono pedir. */
+  ocultarRecalculos: boolean;
+};
+
+export const FILTROS_HISTORICO_VAZIOS: FiltrosHistorico = {
+  pessoas: [], tipo: "todos", secoes: [], de: "", ate: "", ocultarRecalculos: false,
+};
+
+// Origem do movimento no kanban (`modelo_kanban_historico.origem`) → texto de "quem" quando o movimento NÃO tem usuário (movimentos antigos).
+const ORIGEM_ETAPA: Record<string, string> = {
+  manual: "Manual",
+  auto: "Sistema (automático)",
+  config: "Sistema (configuração da loja)",
+  restauracao: "Sistema (restauração)",
+};
+
+/**
+ * Quem fez. Etapa do kanban COM `quem` (o autor que a RPC acha no gêmeo do `audit_log`): manual = o nome; outra origem = o sistema mexeu,
+ * disparado por essa pessoa ("Automático — disparado por X"). Etapa SEM `quem`: o texto de hoje (a origem). Auditoria: o nome ou "Sistema".
+ * Origem ausente com `quem` = o nome (nunca se inventa "Automático").
+ */
+export function quemDoEvento(e: EventoHistorico): string {
+  if (e.tipo === "etapa") {
+    const origem = (e.dados as DadosEtapa | null)?.origem;
+    if (e.quem) return origem && origem !== "manual" ? `Automático — disparado por ${e.quem}` : e.quem;
+    return (origem && ORIGEM_ETAPA[origem]) || "Sistema";
+  }
+  return e.quem || "Sistema";
+}
+
+/** Campos do diff que a tela mostra (sem o ruído técnico). Só auditoria tem diff; etapa devolve []. */
+export function camposVisiveis(e: EventoHistorico): [string, { de: unknown; para: unknown }][] {
+  if (e.tipo !== "audit" || !e.dados || typeof e.dados !== "object") return [];
+  return Object.entries(e.dados as DiffHistorico).filter(([k]) => !ehCampoOculto(k));
+}
+
+/**
+ * "Recálculo automático": evento de auditoria em que SÓ mudaram colunas `custo_*` (custo previsto da peça, totais de tecido/forro/entretela/
+ * aviamento, mão de obra aprovada/prevista) — o sistema recalcula sozinho e atribui a quem salvou. Conta só os campos VISÍVEIS (o ruído
+ * `rev`/`updated_at` não desqualifica) e exige pelo menos 1. `custo_*` + qualquer outro campo = o dono mexeu em algo = NÃO é recálculo.
+ * O padrão é `custo_` COM o sublinhado: `custos_adicionais` (digitado pelo dono) não casa.
+ */
+export function ehRecalculoAutomatico(e: EventoHistorico): boolean {
+  if (e.tipo !== "audit") return false;
+  const campos = camposVisiveis(e);
+  return campos.length > 0 && campos.every(([k]) => /^custo_/.test(k));
+}
+
+const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Aplica os filtros (todos em E; dentro de pessoa e de seção, OU). O PERÍODO é pelo DIA no fuso da loja, inclusivo nas duas pontas
+ * (às 23h30 locais de `ate` o evento ainda entra, mesmo já sendo o dia seguinte em UTC). Data digitada pela metade (≠ yyyy-MM-dd) é
+ * ignorada; evento com `quando` ilegível some só quando há período. `pessoas` compara com `quemDoEvento`, `secoes` com `entidade`.
+ */
+export function filtrarHistorico(eventos: EventoHistorico[], f: FiltrosHistorico, fuso: string): EventoHistorico[] {
+  const pessoas = f.pessoas.length > 0 ? new Set(f.pessoas) : null;
+  const secoes = f.secoes.length > 0 ? new Set(f.secoes) : null;
+  const de = DIA_ISO.test(f.de) ? f.de : null;
+  const ate = DIA_ISO.test(f.ate) ? f.ate : null;
+  return eventos.filter((e) => {
+    if (f.tipo === "etapa" && e.tipo !== "etapa") return false;
+    if (f.tipo === "edicao" && e.tipo !== "audit") return false;
+    if (pessoas && !pessoas.has(quemDoEvento(e))) return false;
+    if (secoes && !secoes.has(e.entidade)) return false;
+    if (de !== null || ate !== null) {
+      const t = Date.parse(e.quando);
+      if (Number.isNaN(t)) return false;
+      const dia = diaNoFuso(new Date(t), fuso);
+      if (de !== null && dia < de) return false;
+      if (ate !== null && dia > ate) return false;
+    }
+    if (f.ocultarRecalculos && ehRecalculoAutomatico(e)) return false;
+    return true;
+  });
+}
+
+const colador = new Intl.Collator("pt-BR");
+
+/** Opções do filtro "Pessoa": os valores distintos de `quemDoEvento`, em ordem alfabética. */
+export function pessoasDe(eventos: EventoHistorico[]): string[] {
+  return [...new Set(eventos.map(quemDoEvento))].sort(colador.compare);
+}
+
+/** Opções do filtro "Seção": as `entidade` distintas, em ordem alfabética. */
+export function secoesDe(eventos: EventoHistorico[]): string[] {
+  return [...new Set(eventos.map((e) => e.entidade))].sort(colador.compare);
+}

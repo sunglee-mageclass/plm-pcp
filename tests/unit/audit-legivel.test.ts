@@ -122,6 +122,25 @@ describe("constantes e campo oculto", () => {
     expect(ehCampoOculto("nome")).toBe(false);
   });
 
+  // T12 (lote 61): o `*_at` que tem rótulo em CAMPO_LABEL é campo de NEGÓCIO e aparece; os `*_at` técnicos SEM rótulo seguem ocultos.
+  it("ehCampoOculto: `*_at` COM rótulo em CAMPO_LABEL aparece (ordem_criacao_enviada_at); `*_at` sem rótulo continua oculto", () => {
+    expect(ehCampoOculto("ordem_criacao_enviada_at")).toBe(false);
+    expect(ehCampoOculto("created_at")).toBe(true);
+    expect(ehCampoOculto("updated_at")).toBe(true);
+    expect(ehCampoOculto("foo_at")).toBe(true);
+    expect(ehCampoOculto("data_entrega_at")).toBe(true);
+    // o ruído absoluto não depende de rótulo
+    for (const k of ["tenant_id", "rev", "ref_auto"]) expect(ehCampoOculto(k), k).toBe(true);
+  });
+
+  it("todo `*_at` que a tela mostra tem rótulo PT (nenhum campo visível cai no prettify cru por ser `_at`)", () => {
+    for (const k of Object.keys(CAMPO_LABEL).filter((x) => /_at$/.test(x))) {
+      expect(ehCampoOculto(k), k).toBe(false);
+      expect(campoLabel(k)).toBe(CAMPO_LABEL[k]);
+    }
+    expect(Object.keys(CAMPO_LABEL).filter((x) => /_at$/.test(x))).toEqual(["ordem_criacao_enviada_at"]);
+  });
+
   it("ACAO_META cobre as 4 ações com rótulo e tom", () => {
     expect(ACAO_META.criar).toEqual({ label: "Criou", tone: "success" });
     expect(ACAO_META.editar).toEqual({ label: "Editou", tone: "warning" });
@@ -157,5 +176,32 @@ describe("auditoria legível — Status (4 opções), Lacrado e Molde", () => {
     expect(valLegivel("lacrado", null, {})).toBe("—");
     expect(valLegivel("ativo", true, {})).toBe("true");
     expect(valLegivel("ativo", false, {})).toBe("false");
+  });
+});
+
+// T12 (lote 61): rótulos PT para o que o histórico mostra depois de "quem moveu" e do interruptor de recálculos.
+describe("auditoria legível — Etapa (Desenvolvimento), custos recalculados e Ordem de Criação (T12)", () => {
+  const ROTULOS: Record<string, string> = {
+    status_desenvolvimento: "Etapa (Desenvolvimento)",
+    custo_peca_previsto: "Custo previsto da peça",
+    custo_tecido_total: "Custo de tecido",
+    custo_forro_total: "Custo de forro",
+    custo_entretela_total: "Custo de entretela",
+    custo_aviamento_total: "Custo de aviamentos",
+    custo_terceirizados_aprovado: "Mão de obra aprovada",
+    custo_terceirizados_previsto: "Mão de obra prevista",
+  };
+  for (const [campo, rotulo] of Object.entries(ROTULOS)) {
+    it(`campoLabel('${campo}') = '${rotulo}'`, () => {
+      expect(CAMPO_LABEL[campo]).toBe(rotulo);
+      expect(campoLabel(campo)).toBe(rotulo);
+    });
+  }
+  it("campoLabel('ordem_criacao_enviada_at') = 'Ordem de Criação enviada em'", () => {
+    expect(campoLabel("ordem_criacao_enviada_at")).toBe("Ordem de Criação enviada em");
+  });
+  it("os rótulos novos não mexem nos antigos (Status, Lacrado, Molde, Lançado)", () => {
+    expect(campoLabel("status_planejamento")).toBe("Status");
+    expect(campoLabel("lancado")).toBe("Lançado");
   });
 });

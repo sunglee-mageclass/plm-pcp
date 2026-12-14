@@ -36,6 +36,13 @@ export const CAMPO_LABEL: Record<string, string> = {
   markup: "Markup", sla_oficina: "SLA (dias)", lancado: "Lançado", foto_url: "Foto",
   // Status/Lacrado/Molde (dez/2026): `lacrado` (peça lacrada, Sim/Não) NÃO é o `lancado` (Lançado) do kanban — não confundir.
   status_planejamento: "Status", lacrado: "Lacrado", molde: "Molde",
+  // Histórico do produto (T12, lote 61): a etapa do kanban de Desenvolvimento e os totais que o SISTEMA recalcula (ver `ehRecalculoAutomatico`).
+  status_desenvolvimento: "Etapa (Desenvolvimento)",
+  custo_peca_previsto: "Custo previsto da peça", custo_tecido_total: "Custo de tecido", custo_forro_total: "Custo de forro",
+  custo_entretela_total: "Custo de entretela", custo_aviamento_total: "Custo de aviamentos",
+  custo_terceirizados_aprovado: "Mão de obra aprovada", custo_terceirizados_previsto: "Mão de obra prevista",
+  // Único `*_at` de NEGÓCIO que a auditoria do card guarda (quando a Ordem de Criação foi enviada): com rótulo ele APARECE (ver `ehCampoOculto`).
+  ordem_criacao_enviada_at: "Ordem de Criação enviada em",
 };
 export const campoLabel = (k: string) =>
   CAMPO_LABEL[k] ??
@@ -68,7 +75,10 @@ export const CAMPOS_FOTO = new Set([
 
 // Ruído técnico — não mostrar no diff (decisão do dono: só ruído puro).
 export const CAMPOS_OCULTOS = new Set(["tenant_id", "rev", "ref_auto"]);
-export const ehCampoOculto = (k: string) => CAMPOS_OCULTOS.has(k) || /_at$/.test(k);
+// `*_at` é, em regra, carimbo técnico (created_at/updated_at…) e some; MAS o `*_at` que tem rótulo em CAMPO_LABEL é campo de negócio
+// (ex.: ordem_criacao_enviada_at) e aparece — senão o evento que a RPC manteve por causa dele sairia como "Editou Modelo" SEM detalhe.
+export const ehCampoOculto = (k: string) =>
+  CAMPOS_OCULTOS.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
 
 // Coleta os pares {campo, id} de UUID (escalar OU dentro de array) de um diff,
 // só p/ campos FK — alimenta a chamada única do RPC por página.

@@ -1,33 +1,42 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ChevronRight, History, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronRight, History, Loader2, SearchX } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ReadOnlyScope } from "@/components/RequirePermission";
+import { DateField } from "@/components/shared/DateField";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { FilterButton } from "@/components/shared/filters";
+import { InfoHover } from "@/components/shared/InfoHover";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
+import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ACAO_META, campoLabel, coletarPares, ehCampoOculto, valLegivel } from "@/lib/audit-legivel";
+import { ACAO_META, campoLabel, coletarPares, valLegivel } from "@/lib/audit-legivel";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import {
+  FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe, type FiltrosHistorico,
+} from "@/lib/historico-filtros";
+import { boardDaLoja } from "@/lib/kanban-auto";
+import { DEFAULT_STATUSES, labelColunaKanban, type KanbanStatus } from "@/lib/kanban-status";
+
+// `quemDoEvento` e `camposVisiveis` moram em `@/lib/historico-filtros` (o filtro precisa deles); seguem exportados daqui.
+export { camposVisiveis, quemDoEvento };
 
 // "Histórico" do produto (F5-3 Task 6) — Sheet lateral SÓ LEITURA aberto pelo item "Histórico" do menu ⋯ do Sheet do Planejamento.
 // Mostra a TIMELINE ÚNICA (auditoria da ficha + etapas do kanban), do mais recente ao mais antigo, como a RPC `historico_modelo`
 // (Task 4) devolve — aqui não se reordena nem se recalcula nada. Texto legível (UUID→nome, rótulo PT) vem da lib `audit-legivel`
 // (Task 5), a MESMA da tela /admin/auditoria. Montado `{open && <… />}` pelo chamador (nasce limpo: consulta nova a cada abertura).
+// T12 (lote 61): o movimento de etapa mostra QUEM moveu (a RPC acha o autor no gêmeo do audit_log) e o RÓTULO da coluna no board da loja; a barra de
+// filtros (pessoa, tipo, seção, período) e o interruptor "Ocultar recálculos automáticos" agem no CLIENTE, sobre a lista que a RPC já trouxe —
+// estado LOCAL deste Sheet (nada persiste; nasce limpo a cada abertura) e o interruptor nasce DESLIGADO (nada some sem o dono pedir).
 
 // Ação própria do kanban (a lib só conhece as da auditoria).
 const ACAO_ETAPA = { label: "Moveu", tone: "info" as StatusTone };
-
-// Origem do movimento no kanban (`modelo_kanban_historico.origem`) → texto de "quem" (etapa não tem usuário).
-const ORIGEM_ETAPA: Record<string, string> = {
-  manual: "Manual",
-  auto: "Sistema (automático)",
-  config: "Sistema (configuração da loja)",
-  restauracao: "Sistema (restauração)",
-};
 
 /** dd/mm/aaaa hh:mm no fuso da loja (formatToParts: independe de como o ICU junta data e hora). */
 export function fmtQuandoHistorico(iso: string, fuso: string): string {
@@ -40,25 +49,21 @@ export function fmtQuandoHistorico(iso: string, fuso: string): string {
   return `${p("day")}/${p("month")}/${p("year")} ${p("hour")}:${p("minute")}`;
 }
 
-/** Quem fez: o nome (auditoria) ou, na etapa do kanban (sem usuário), a origem do movimento. */
-export function quemDoEvento(e: EventoHistorico): string {
-  if (e.quem) return e.quem;
-  if (e.tipo === "etapa") {
-    const origem = (e.dados as DadosEtapa | null)?.origem;
-    return (origem && ORIGEM_ETAPA[origem]) || "Sistema";
-  }
-  return "Sistema";
+/**
+ * Rótulo da coluna do kanban de Desenvolvimento, como a loja a vê no board (`labelColunaKanban` sobre o board da loja). Coluna que SAIU do board
+ * (renomeada/removida depois do movimento) mostra o texto que ficou gravado: `labelColunaKanban` devolveria a 1ª coluna, e um histórico não pode
+ * dizer que o card foi para uma coluna onde nunca esteve.
+ */
+export function rotuloEtapa(status: string | null | undefined, board: KanbanStatus[]): string {
+  const s = String(status ?? "").trim();
+  if (!s) return "";
+  const colunas = board.length ? board : DEFAULT_STATUSES;
+  return colunas.some((c) => c.key === s) ? labelColunaKanban(s, colunas) : s;
 }
 
-/** Campos do diff que a tela mostra (sem o ruído técnico). Só auditoria tem diff; etapa devolve []. */
-export function camposVisiveis(e: EventoHistorico): [string, { de: unknown; para: unknown }][] {
-  if (e.tipo !== "audit" || !e.dados || typeof e.dados !== "object") return [];
-  return Object.entries(e.dados as DiffHistorico).filter(([k]) => !ehCampoOculto(k));
-}
+type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, string>; board: KanbanStatus[] };
 
-type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, string> };
-
-function ItemTimeline({ e, fuso, nomes }: ItemProps) {
+function ItemTimeline({ e, fuso, nomes, board }: ItemProps) {
   const meta = e.tipo === "etapa" ? ACAO_ETAPA : ACAO_META[e.acao] ?? { label: e.acao, tone: "neutral" as StatusTone };
   const campos = camposVisiveis(e);
   const status = e.tipo === "etapa" ? (e.dados as DadosEtapa | null)?.status : null;
@@ -68,7 +73,7 @@ function ItemTimeline({ e, fuso, nomes }: ItemProps) {
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-left">
       <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
       <span className="text-sm font-medium">{e.entidade}</span>
-      {e.tipo === "etapa" && status && <span className="text-sm">→ {status}</span>}
+      {e.tipo === "etapa" && status && <span className="text-sm">→ {rotuloEtapa(status, board)}</span>}
       {expansivel && (
         <span className="text-xs text-muted-foreground">
           {campos.length} {campos.length === 1 ? "alteração" : "alterações"}
@@ -122,6 +127,73 @@ function ItemTimeline({ e, fuso, nomes }: ItemProps) {
   );
 }
 
+const TEXTO_RECALCULOS =
+  "Esconde os eventos em que só mudaram custos que o sistema recalcula sozinho (custo previsto da peça, de tecido, forro, entretela e aviamentos, mão de obra). " +
+  "Nada é apagado: desligue para ver tudo de novo.";
+
+const OPCOES_TIPO: { id: FiltrosHistorico["tipo"]; nome: string }[] = [
+  { id: "todos", nome: "Todos" },
+  { id: "etapa", nome: "Movimentos de etapa" },
+  { id: "edicao", nome: "Edições" },
+];
+
+type BarraProps = {
+  filtros: FiltrosHistorico;
+  onChange: (parcial: Partial<FiltrosHistorico>) => void;
+  onLimpar: () => void;
+  pessoas: string[];
+  secoes: string[];
+  mostrando: number;
+  total: number;
+};
+
+/** Filtros (pessoa, seção, tipo, período) no botão "Filtros", o interruptor de recálculos À VISTA (não some dentro do popover) e o contador. */
+function BarraFiltros({ filtros, onChange, onLimpar, pessoas, secoes, mostrando, total }: BarraProps) {
+  const ativos =
+    (filtros.pessoas.length > 0 ? 1 : 0) + (filtros.secoes.length > 0 ? 1 : 0) + (filtros.tipo !== "todos" ? 1 : 0) +
+    (filtros.de !== "" ? 1 : 0) + (filtros.ate !== "" ? 1 : 0);
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="historico-barra">
+      <FilterButton
+        filters={[
+          { label: "Pessoa", value: filtros.pessoas, onChange: (v) => onChange({ pessoas: v }), options: pessoas.map((p) => ({ id: p, nome: p })) },
+          { label: "Seção", value: filtros.secoes, onChange: (v) => onChange({ secoes: v }), options: secoes.map((x) => ({ id: x, nome: x })) },
+          {
+            label: "Tipo", single: true, emptyValue: "todos", value: filtros.tipo, options: OPCOES_TIPO,
+            onChange: (v) => onChange({ tipo: v as FiltrosHistorico["tipo"] }),
+          },
+        ]}
+        activeCount={ativos}
+        onClear={onLimpar}
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-1">
+            <Label className="text-xs">De</Label>
+            <DateField className="text-sm" value={filtros.de} onChange={(e) => onChange({ de: e.target.value })} aria-label="Data inicial" />
+          </div>
+          <div className="grid gap-1">
+            <Label className="text-xs">Até</Label>
+            <DateField className="text-sm" value={filtros.ate} onChange={(e) => onChange({ ate: e.target.value })} aria-label="Data final" />
+          </div>
+        </div>
+      </FilterButton>
+
+      <div className="flex items-center gap-1.5">
+        {/* max-md:min-h-11 = linha clicável de 44px no toque (§Q/§G). */}
+        <label className="flex cursor-pointer items-center gap-2 text-sm max-md:min-h-11">
+          <Checkbox checked={filtros.ocultarRecalculos} onCheckedChange={(v) => onChange({ ocultarRecalculos: v === true })} />
+          Ocultar recálculos automáticos (custo)
+        </label>
+        <InfoHover ariaLabel="O que são recálculos automáticos">{TEXTO_RECALCULOS}</InfoHover>
+      </div>
+
+      <p className="ml-auto text-xs text-muted-foreground" data-testid="historico-contador" aria-live="polite">
+        {mostrando} de {total} {total === 1 ? "evento" : "eventos"}
+      </p>
+    </div>
+  );
+}
+
 export type HistoricoProdutoSheetProps = {
   modeloId: string;
   open: boolean;
@@ -132,6 +204,20 @@ export function HistoricoProdutoSheet({ modeloId, open, onOpenChange }: Historic
   const fuso = useStoreTimezone();
   const q = useHistoricoModelo(modeloId);
   const eventos = useMemo(() => q.data ?? [], [q.data]);
+  // Board da loja (rótulo da coluna de cada movimento). Falha/atraso ao ler a config cai no board padrão: só o rótulo muda, nunca some evento.
+  const { cfg } = useKanbanConfig();
+  const board = useMemo(() => boardDaLoja(cfg), [cfg]);
+
+  // Filtros = estado LOCAL (D8): o Sheet monta `{open && …}` e nasce limpo; nada persiste. Filtra-se DEPOIS de `eventos`, sobre a lista que a RPC
+  // trouxe — a consulta de nomes (UUID→nome) abaixo segue usando a lista COMPLETA, então abrir/fechar filtro não refaz nenhuma chamada.
+  const [filtros, setFiltros] = useState<FiltrosHistorico>(FILTROS_HISTORICO_VAZIOS);
+  const mudarFiltros = (parcial: Partial<FiltrosHistorico>) => setFiltros((f) => ({ ...f, ...parcial }));
+  const limparFiltros = () => setFiltros(FILTROS_HISTORICO_VAZIOS);
+  const pessoas = useMemo(() => pessoasDe(eventos), [eventos]);
+  const secoes = useMemo(() => secoesDe(eventos), [eventos]);
+  const visiveis = useMemo(() => filtrarHistorico(eventos, filtros, fuso), [eventos, filtros, fuso]);
+  // Chave ESTÁVEL por evento (posição na lista COMPLETA): filtrar não faz o item expandido "pular" para outro evento.
+  const chaves = useMemo(() => new Map(eventos.map((e, i) => [e, `${e.tipo}-${e.quando}-${i}`] as const)), [eventos]);
 
   // Resolve os UUID de FK (escalar ou em array) de TODA a timeline → nome, numa única chamada (mesmo padrão da /admin/auditoria).
   // Fallback "(removido)" p/ registro apagado. Falha aqui NÃO derruba a timeline: só avisa que alguns nomes não vieram.
@@ -214,11 +300,24 @@ export function HistoricoProdutoSheet({ modeloId, open, onOpenChange }: Historic
                 {nomesQ.isError && (
                   <p className="mb-3 text-xs text-muted-foreground">Alguns nomes não puderam ser carregados e aparecem como (removido).</p>
                 )}
-                <ol className="list-none p-0" data-testid="historico-lista">
-                  {eventos.map((e, i) => (
-                    <ItemTimeline key={`${e.tipo}-${e.quando}-${i}`} e={e} fuso={fuso} nomes={nomes} />
-                  ))}
-                </ol>
+                <BarraFiltros
+                  filtros={filtros} onChange={mudarFiltros} onLimpar={limparFiltros}
+                  pessoas={pessoas} secoes={secoes} mostrando={visiveis.length} total={eventos.length}
+                />
+                {visiveis.length === 0 ? (
+                  <EmptyState
+                    icon={SearchX}
+                    title="Nenhum evento com esses filtros"
+                    description="Mude ou limpe os filtros para ver o histórico deste produto."
+                    action={{ label: "Limpar filtros", onClick: limparFiltros }}
+                  />
+                ) : (
+                  <ol className="list-none p-0" data-testid="historico-lista">
+                    {visiveis.map((e) => (
+                      <ItemTimeline key={chaves.get(e)} e={e} fuso={fuso} nomes={nomes} board={board} />
+                    ))}
+                  </ol>
+                )}
               </>
             )}
           </div>

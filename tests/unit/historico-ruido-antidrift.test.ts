@@ -2,7 +2,7 @@
 // não sobra nenhuma chave fora de uma LISTA FIXA de ruído técnico. Essa lista tem de ser o ruído que a tela já esconde, sem inventar mais:
 //   SQL  v_ruido = {status_desenvolvimento, tenant_id, rev, ref_auto, created_at, updated_at}      (SEM regra de sufixo `_at`)
 //   TS   CAMPOS_OCULTOS = {tenant_id, rev, ref_auto}  + status_desenvolvimento (o movimento já o mostra) + created_at/updated_at (colunas de sistema)
-// POR QUE SEM `LIKE '%\_at'` (revisão de segurança, 14/dez): `ehCampoOculto` (tela) esconde TODO `*_at` na EXIBIÇÃO, mas campo de NEGÓCIO terminado em `_at`
+// POR QUE SEM `LIKE '%\_at'` (revisão de segurança, 14/dez): `ehCampoOculto` (tela) esconde todo `*_at` SEM rótulo na EXIBIÇÃO (T12: o que tem rótulo em CAMPO_LABEL aparece), mas campo de NEGÓCIO terminado em `_at`
 // (ex.: `modelos.ordem_criacao_enviada_at`, quando a Ordem de Criação foi enviada) não pode fazer um registro de auditoria SUMIR: só a lista fixa omite o evento.
 // Mexeu na lista de um lado, mexe no outro (e regere a migration pelo gerador). O teste lê a migration MAIS NOVA que define `historico_modelo`: se uma
 // migration futura a redefinir sem o `v_ruido`, FALHA ALTO em vez de comparar com uma antiga.
@@ -75,8 +75,10 @@ describe("anti-drift: ruído do Histórico (SQL v_ruido ≡ CAMPOS_OCULTOS + sta
     // NÃO são ruído: negócio com `_at`, quase-`_at`, e campos comuns
     for (const k of ["ordem_criacao_enviada_at", "foo_at", "data_entrega_at", "_at", "lat", "at", "chat", "data_atual", "status_planejamento", "custo_peca_previsto", "nome", "ref", "revisao", "tenant"])
       expect(ruidoSql(k), k).toBe(false);
-    // a tela segue escondendo `*_at` na exibição (isso não muda): ehCampoOculto é MAIS amplo que o ruído que omite evento
-    expect(ehCampoOculto("ordem_criacao_enviada_at")).toBe(true);
+    // a tela esconde `*_at` SEM rótulo na exibição (`ehCampoOculto` é MAIS amplo que o ruído que omite evento); o `*_at` de NEGÓCIO que ganhou rótulo
+    // em CAMPO_LABEL (T12: `ordem_criacao_enviada_at` = "Ordem de Criação enviada em") APARECE — senão o evento que o SQL manteve sairia sem detalhe.
+    expect(ehCampoOculto("foo_at")).toBe(true);
+    expect(ehCampoOculto("ordem_criacao_enviada_at")).toBe(false);
     expect(ruidoSql("ordem_criacao_enviada_at")).toBe(false);
     // tudo que o SQL trata como ruído a tela também esconde, exceto status_desenvolvimento (que ela mostra no movimento)
     for (const k of ruido.filter((x) => x !== "status_desenvolvimento")) expect(ehCampoOculto(k), k).toBe(true);
