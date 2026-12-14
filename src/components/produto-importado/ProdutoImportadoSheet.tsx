@@ -639,28 +639,9 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     setBaseline((b) => ({ ...b, ...Object.fromEntries(drafts.filter((d) => d.id).map((d) => [d.id as string, JSON.stringify(chaveDirty(d))])) }));
     onClose();
   };
-  const { requestClose, requestAction, confirm } = useUnsavedGuard({ dirty, onClose: fecharDeVez });
-
-  // "Descartar" na troca de subcoleção PELA LUPA: volta os rascunhos ao último SALVO (o do cache do React Query, que alimentou o load
-  // inicial) — sem isto o diálogo "Descartar alterações?" mentiria (a edição ficaria lá). 2 passos, como no Produto Acabado: (1) SÍNCRONO
-  // com o que o cache já tem (sem janela para editar durante a rede) e (2) refetch em segundo plano, aplicando só se veio algo DIFERENTE
-  // do cache (senão apagaria uma edição nova feita durante a espera). Descarta também conflitos pendentes e rascunhos locais ("novo-…").
-  const reverterDrafts = useCallback(async () => {
-    const aplicar = (rows: ProdutoImportadoRow[]) => {
-      const fresh = rows.map(draftDeRow);
-      setDrafts(fresh);
-      setBaseline(Object.fromEntries(fresh.filter((d) => d.id).map((d) => [d.id as string, JSON.stringify(chaveDirty(d))])));
-      baseServidorRef.current = Object.fromEntries(fresh.filter((d) => d.id).map((d) => [d.id as string, d]));
-      setConflitosPorProduto({});
-      setUltimoMergeColab(null);
-    };
-    const chave = ["produtos-importados", colecaoId];
-    const cached = qc.getQueryData<ProdutoImportadoRow[]>(chave);
-    if (cached) aplicar(cached);
-    await qc.refetchQueries({ queryKey: chave });
-    const fresh = qc.getQueryData<ProdutoImportadoRow[]>(chave);
-    if (fresh && fresh !== cached) aplicar(fresh);
-  }, [qc, colecaoId]);
+  // Só o fechar do Sheet pergunta "Descartar alterações?" aqui (`requestClose`/`confirm`). Trocar de subcoleção NUNCA perguntou — nem pelo clique no card da
+  // subcoleção nem pela lupa (R20 da revisão final do lote 61): os rascunhos de várias subs ficam até o Salvar, então este Sheet não tem "reverter rascunhos".
+  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose: fecharDeVez });
 
   const patchDraft = (id: string, patch: Partial<ProdutoImportadoDraft>) =>
     setDrafts((ds) => ds.map((d) => (d.id === id ? { ...d, ...patch } : d)));
@@ -950,8 +931,9 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     onSubChange?.(sub.id ?? "none");
   };
 
-  // ── Lupa de produto / `?focoProduto=` ── (orquestração no hook `useFocoProduto`, igual no Produto Acabado). Só a lupa pergunta
-  // "Descartar alterações?" ao trocar de sub; o clique no card da subcoleção segue como sempre. Rascunho local sem `id` não tem âncora.
+  // ── Lupa de produto / `?focoProduto=` ── (orquestração no hook `useFocoProduto`). Diferente do Produto Acabado, aqui a lupa NÃO pergunta "Descartar
+  // alterações?" nem reverte rascunhos ao trocar de sub (R20): igual ao clique no card da subcoleção, a edição das outras subs fica pendente até o Salvar.
+  // Rascunho local sem `id` não tem âncora.
   const itensLupa = useMemo(() => itensLupaDosDrafts(drafts, reprovadosCardDosDrafts(drafts)), [drafts]);
   const { focoDestaque, focarProduto } = useFocoProduto<ProdutoImportadoDraft>({
     focoProduto,
@@ -960,7 +942,7 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       const d = drafts.find((x) => x.id === id);
       return d && d.id ? (d as ProdutoImportadoDraft & { id: string }) : undefined;
     },
-    subList, view, subAtual, filtroStatus, dirty, requestAction, reverterDrafts, abrirCanvasDe,
+    subList, view, subAtual, filtroStatus, abrirCanvasDe,
     soltarStatus: () => setFiltroStatus("todos"),
     abrirSecao: (d) => setLanesRecolhidas((s) => semItem(s, macroCampo(d) ?? "__sem__")),
     abrirCard: (id) => setOpenCards((s) => comItem(s, id)),

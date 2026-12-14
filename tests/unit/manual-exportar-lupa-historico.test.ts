@@ -182,11 +182,21 @@ describe.each([
     expect(t).toMatch(/Produtos/);
     expect(t).toMatch(/2 letras ou mais/);
     expect(t).toMatch(/até 30/);
-    expect(t).toMatch(/Descartar alterações\?/);
     expect(t).toMatch(/rola até ele/);
     expect(t).toMatch(/10 segundos/);
     expect(t).toMatch(/anel/);
     expect(t).toMatch(/Reprovado/);
+  });
+
+  it("troca de subcoleção pela lupa: o Produto Acabado pergunta “Descartar alterações?”; o Importado (R20) NÃO pergunta — a edição das outras subcoleções fica pendente até o Salvar", () => {
+    const t = JSON.stringify(verbete(pageKey, "como-usar", "lupa")!.ajuda);
+    if (pageKey === "criacao_produto_acabado") {
+      expect(t).toMatch(/Descartar alterações\?/);
+    } else {
+      expect(t).not.toMatch(/Descartar alterações/);
+      expect(t).toMatch(/sem perguntar nada e sem descartar nada/);
+      expect(t).toMatch(/continuam pendentes até o Salvar/);
+    }
   });
 
   it("copiar: nome e REF do card podem ser selecionados e copiados; o duplo clique só seleciona", () => {

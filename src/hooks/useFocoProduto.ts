@@ -14,10 +14,13 @@ import {
  * igual nas duas telas (as regras puras moram em `src/lib/produto-foco.ts`; cada Sheet só diz como achar o rascunho e como mexer no
  * próprio estado).
  *
- * A lupa LOCALIZA e DESTACA (nunca esconde): `focarProduto(id)` troca a subcoleção pelo caminho guardado ("Descartar alterações?"),
- * solta SÓ o filtro de Status que esconderia o card (com aviso), abre a seção recolhida e o card e destaca o wrapper
- * `#produto-card-<id>` (anel por 10 s + rolagem, no efeito abaixo — o card só existe na tela DEPOIS da renderização). Tudo vai DENTRO da
- * ação guardada: "Continuar editando" deixa a tela exatamente como estava (nem o filtro é solto).
+ * A lupa LOCALIZA e DESTACA (nunca esconde): `focarProduto(id)` troca a subcoleção, solta SÓ o filtro de Status que esconderia o card (com aviso), abre a
+ * seção recolhida e o card e destaca o wrapper `#produto-card-<id>` (anel por 10 s + rolagem, no efeito abaixo — o card só existe na tela DEPOIS da
+ * renderização).
+ * - COM guarda (Produto Acabado: `requestAction` + `reverterDrafts` + `dirty`): a troca de sub vai pelo caminho guardado ("Descartar alterações?"); tudo vai DENTRO da
+ *   ação guardada — "Continuar editando" deixa a tela exatamente como estava (nem o filtro é solto) e "Descartar" reverte os rascunhos antes de trocar.
+ * - SEM guarda (Produto Importado, R20 da revisão final do lote 61): os 3 ficam de fora e a troca é DIRETA, sem pergunta e sem reverter nada — como o clique no
+ *   card da subcoleção, os rascunhos de várias subs ficam até o Salvar.
  */
 export function useFocoProduto<D extends DraftFoco>({
   focoProduto,
@@ -45,12 +48,12 @@ export function useFocoProduto<D extends DraftFoco>({
   view: "subcolecoes" | "canvas";
   subAtual: { id: string | null; nome: string | null } | null;
   filtroStatus: "todos" | "sem_reprovado";
-  /** Há rascunho não salvo? (só então "Descartar" precisa reverter). */
-  dirty: boolean;
-  /** `requestAction` do `useUnsavedGuard`: roda a ação direto se limpo; senão pergunta "Descartar alterações?" antes. */
-  requestAction: (acao: () => void) => void;
-  /** Volta os rascunhos ao último salvo (só é chamada com `dirty`). */
-  reverterDrafts: () => unknown;
+  /** Há rascunho não salvo? (só então "Descartar" precisa reverter). Só vale com `reverterDrafts`. */
+  dirty?: boolean;
+  /** `requestAction` do `useUnsavedGuard`: roda a ação direto se limpo; senão pergunta "Descartar alterações?" antes. AUSENTE = a troca de sub é direta, sem perguntar. */
+  requestAction?: (acao: () => void) => void;
+  /** Volta os rascunhos ao último salvo (só é chamada com `dirty`). AUSENTE = nada é revertido na troca de sub. */
+  reverterDrafts?: () => unknown;
   abrirCanvasDe: (sub: { id: string | null; nome: string | null }) => void;
   /** Solta o filtro de Status ("Todos"). */
   soltarStatus: () => void;
@@ -82,7 +85,9 @@ export function useFocoProduto<D extends DraftFoco>({
       destacar();
       return;
     }
-    requestAction(() => { if (dirty) void reverterDrafts(); abrirCanvasDe(sub); destacar(); });
+    const trocarEDestacar = () => { if (dirty && reverterDrafts) void reverterDrafts(); abrirCanvasDe(sub); destacar(); };
+    if (requestAction) requestAction(trocarEDestacar);
+    else trocarEDestacar();
   };
 
   // O anel dura 10 s e a rolagem roda a cada pedido (efeito keyed no objeto: o MESMO produto 2× é um objeto novo → rola de novo).

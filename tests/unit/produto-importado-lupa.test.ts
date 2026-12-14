@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 // T11 — Produto Importado: LUPA de produto no canvas do Sheet + `?focoProduto=` da URL.
-// A lupa LOCALIZA e DESTACA (nunca filtra/esconde): escolher um resultado troca a subcoleção pelo caminho guardado ("Descartar
-// alterações?"), solta SÓ o filtro de Status que esconderia o card (com aviso), abre a seção recolhida e o card, rola até o wrapper
-// `#produto-card-<id>` e o destaca com o anel por 10 s. Escolher o MESMO produto 2× rola de novo. RENDER real (react-dom + happy-dom,
-// guarda de "alterações não salvas" REAL — só o `useBlocker` do roteador é mock).
-// O Importado NÃO tinha guarda por subcoleção nem "reverter rascunhos": a lupa ganhou os dois (clicar no card da subcoleção segue sem perguntar).
+// A lupa LOCALIZA e DESTACA (nunca filtra/esconde): escolher um resultado troca a subcoleção, solta SÓ o filtro de Status que esconderia o card
+// (com aviso), abre a seção recolhida e o card, rola até o wrapper `#produto-card-<id>` e o destaca com o anel por 10 s. Escolher o MESMO produto
+// 2× rola de novo. RENDER real (react-dom + happy-dom, guarda de "alterações não salvas" REAL — só o `useBlocker` do roteador é mock).
+// R20 (revisão final do lote 61): o Importado NUNCA teve guarda por subcoleção — os rascunhos de várias subs ficam até o Salvar — e a lupa segue igual:
+// troca de sub SEM perguntar "Descartar alterações?" e SEM reverter rascunho (o Produto Acabado é quem pergunta; este Sheet não).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -361,7 +361,7 @@ describe("Produto Importado — seção recolhida abre", () => {
   });
 });
 
-// ── 5. outra subcoleção: pelo caminho guardado ──
+// ── 5. outra subcoleção: direto, sem guarda (R20) ──
 describe("Produto Importado — escolher um produto de OUTRA subcoleção", () => {
   it("sem rascunho sujo: troca de sub direto (sem diálogo), avisa a URL (?sub=) e destaca o card", async () => {
     banco(PRODUTOS());
@@ -377,7 +377,7 @@ describe("Produto Importado — escolher um produto de OUTRA subcoleção", () =
     expect(rolouEm()).toEqual([card("c")]);
   });
 
-  it("com rascunho SUJO: pergunta 'Descartar alterações?' ANTES de qualquer coisa; 'Continuar editando' deixa tudo como estava (inclusive o filtro)", async () => {
+  it("R20 — com rascunho SUJO: troca de sub SEM perguntar 'Descartar alterações?', destaca o card e a edição das outras subs fica PENDENTE (como no clique na grade)", async () => {
     banco(PRODUTOS());
     await montar({ subInicial: "s1" });
     await clicar(card("a")!.querySelector('[role="button"][aria-expanded]'));
@@ -386,27 +386,25 @@ describe("Produto Importado — escolher um produto de OUTRA subcoleção", () =
     await digitar(campoNome("a"), "Casaco Lia 2");
     expect(botaoExato("Salvar")!.disabled).toBe(false); // sujo
 
-    await escolher("Short Eva"); // outra sub E reprovado: filtro só soltaria depois de confirmar
-    expect(dialogoDescartar()).toBeTruthy();
-    expect(onSubChange).not.toHaveBeenCalled();
-    expect(card("a")).not.toBeNull(); // ainda na Resort
-    expect(card("e")).toBeNull();
-    expect(toastMock.info).not.toHaveBeenCalled();
-    expect(rolouEm()).toEqual([]);
+    await escolher("Calça Mia"); // outra sub (Verão), sem reprovado
+    expect(dialogoDescartar()).toBeUndefined();          // NÃO pergunta
+    expect(onSubChange).toHaveBeenCalledWith("s2");      // trocou a sub (a URL acompanha)
+    expect(card("c")).not.toBeNull();
+    expect(card("a")).toBeNull();                        // agora é a Verão
+    expect(temAnel(card("c"))).toBe(true);
+    expect(rolouEm()).toEqual([card("c")]);
+    expect(botaoExato("Salvar")!.disabled).toBe(false);  // a edição da Resort NÃO foi descartada: segue "não salva"
 
-    await clicar(botaoExato("Continuar editando"));
-    await tick(5);
+    // voltar à Resort pela lupa: o rascunho da edição está lá (nada foi revertido nem recarregado do servidor)
+    await escolher("Casaco Lia");
     expect(dialogoDescartar()).toBeUndefined();
     expect(card("a")).not.toBeNull();
-    expect(card("e")).toBeNull();
-    expect(onSubChange).not.toHaveBeenCalled();
-    expect(toastMock.info).not.toHaveBeenCalled(); // o filtro de Status NÃO foi solto
-    expect(document.body.textContent).toContain("1 reprovado(s) oculto(s)");
-    expect(botaoExato("Salvar")!.disabled).toBe(false); // a edição continua lá
+    if (!campoNome("a")) await clicar(botao("1 · Identificação"));
     expect(campoNome("a").value).toBe("Casaco Lia 2");
+    expect(botaoExato("Salvar")!.disabled).toBe(false);
   });
 
-  it("'Descartar': reverte o rascunho, troca de sub, solta o filtro (aviso) e destaca o card", async () => {
+  it("R20 — rascunho sujo + produto reprovado de OUTRA sub: troca sem perguntar, solta o filtro de Status (aviso) e destaca; a edição segue pendente", async () => {
     banco(PRODUTOS());
     await montar({ subInicial: "s1" });
     await clicar(card("a")!.querySelector('[role="button"][aria-expanded]'));
@@ -415,15 +413,14 @@ describe("Produto Importado — escolher um produto de OUTRA subcoleção", () =
     await digitar(campoNome("a"), "Casaco Lia 2");
 
     await escolher("Short Eva");
-    await clicar(botaoExato("Descartar"));
-    await tick(30);
     expect(dialogoDescartar()).toBeUndefined();
     expect(onSubChange).toHaveBeenCalledWith("s2");
     expect(card("e")).not.toBeNull();
     expect(temAnel(card("e"))).toBe(true);
     expect(toastMock.info).toHaveBeenCalledWith("Filtro de Status solto para mostrar o card");
     expect(rolouEm()).toEqual([card("e")]);
-    expect(botaoExato("Salvo")).toBeTruthy(); // o rascunho da Resort foi descartado
+    expect(botaoExato("Salvar")!.disabled).toBe(false); // NÃO virou "Salvo": nada foi descartado
+    expect(botaoExato("Salvo")).toBeUndefined();
   });
 });
 
@@ -477,7 +474,7 @@ describe("Produto Importado — ?focoProduto= (prop focoProduto) foca depois que
 
 // ── 7. o que NÃO mudou ──
 describe("Produto Importado — o clique no card da subcoleção segue como era", () => {
-  it("trocar de sub pela grade, mesmo com rascunho sujo, continua SEM perguntar (a edição fica pendente); só a lupa ganhou a guarda", async () => {
+  it("trocar de sub pela grade, mesmo com rascunho sujo, continua SEM perguntar (a edição fica pendente) — a lupa agora faz o mesmo (R20)", async () => {
     banco(PRODUTOS());
     await montar({ subInicial: "s1" });
     await clicar(card("a")!.querySelector('[role="button"][aria-expanded]'));
