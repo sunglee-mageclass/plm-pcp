@@ -16,6 +16,8 @@
 //   • AJUSTES DO POR MÊS (migration 20261231112000, R21, por cima desta; prova do arquivo em export-tecido-mes-ajustes.test.ts): COM mês, a linha de pedido de um mês
 //     que valeria Recebido = 0 E A receber = 0 NÃO sai (a soma não muda); o modo SEM mês (só por pedido) segue como aqui descrito. Os casos desta suíte que fixam o texto
 //     da 111000 (md5, `111000_down`, ACL, trava) chamam `voltaAjustesSePreciso` logo depois de `aplicaTecmes`; os que provam o comportamento COM mês chamam `aplicaTecaj`.
+//     AJUSTE 2 (mesma migration, regerada): a regra "sem linha 0 · 0" olha SÓ as colunas de valor MARCADAS (Recebido e/ou A receber) e vale também SEM mês (só por pedido):
+//     nenhuma linha de pedido com todas as colunas marcadas em 0; só Recebido marcado → a OC só com pedido não aparece; Σ das linhas = a linha da cor segue valendo.
 // Roda SÓ na cópia local. Os casos FUNCIONAIS pressupõem a migration já aplicada na cópia (psql -v ON_ERROR_STOP=1 -f ...; ou TECMES_TXN=1, que aplica a
 // cadeia DENTRO de cada txn); os casos do ARQUIVO usam o harness (mig-txn: sem BEGIN/COMMIT, NUNCA \i). Tudo que se semeia (Loja Teste) fica na txn revertida.
 import { describe, it, expect } from "vitest";
@@ -306,7 +308,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
     });
   });
 
-  it("arredondamento acumulado (112000): frações que somadas arredondam para cima (3 × 0,004) fecham EXATO com o mês e com a variante; COM mês a linha 0 · 0 não sai, SEM mês saem as 3", async () => {
+  it("arredondamento acumulado (112000): frações que somadas arredondam para cima (3 × 0,004) fecham EXATO com o mês e com a variante; a linha 0 · 0 (R-1 e R-3) não sai, COM e SEM mês", async () => {
     await withTx(async (c) => {
       await aplicaTecaj(c);
       await comoUsuario(c, USER_TESTE);
@@ -326,11 +328,11 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
       const sem = porCodigo(agrupa((await exporta(c, CAMPOS_PED, ["2"])).niveis["2"] ?? []).get("ITEST-TP-ARR")!, "TP-ARR");
       expect(sem.linha.oc_recebido_m).toBe(0.01);
       expect(soma(sem.pedidos, "oc_recebido_m")).toBeCloseTo(0.01, 12);
-      expect(sem.pedidos.map(pp).map((x) => x.r), "SEM mês (só por pedido) nada muda: as 3 linhas").toEqual([0, 0.01, 0]);
+      expect(sem.pedidos.map(pp), "SEM mês (só por pedido) a mesma regra (ajuste 2): só a R-2").toEqual([{ n: "R-2", r: 0.01, p: 0 }]);
     });
   });
 
-  it("(112000) sem linha 0 · 0 de pedido dentro do mês: OC com item zerado não gera linha, a soma do mês e do pedido continua fechando, e o mês só com ela some; SEM mês a linha continua", async () => {
+  it("(112000) sem linha 0 · 0 de pedido: OC com item zerado não gera linha (COM e SEM mês), a soma do mês e do pedido continua fechando, e o mês só com ela some", async () => {
     await withTx(async (c) => {
       await aplicaTecaj(c);
       await comoUsuario(c, USER_TESTE);
@@ -347,9 +349,9 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
       // nenhuma linha de pedido 0 · 0 na loja inteira (COM mês)
       const todas = (await exporta(c, CAMPOS_PED_MES, ["2"])).niveis["2"] ?? [];
       expect(todas.filter((l) => l._linha === "pedido" && Number(l.oc_recebido_m) === 0 && Number(l.oc_a_receber_m) === 0)).toEqual([]);
-      // SEM mês (só por pedido) nada muda: uma linha por OC, inclusive as zeradas
+      // SEM mês (só por pedido, ajuste 2): a mesma regra — só a OC-Z1 (as zeradas não saem)
       const sem = porCodigo(agrupa((await exporta(c, CAMPOS_PED, ["2"])).niveis["2"] ?? []).get("ITEST-TP-ZERO")!, "TP-ZERO");
-      expect(sem.pedidos.map(pp)).toEqual([{ n: "OC-Z1", r: 0, p: 500 }, { n: "OC-Z2", r: 0, p: 0 }, { n: "OC-Z3", r: 0, p: 0 }]);
+      expect(sem.pedidos.map(pp)).toEqual([{ n: "OC-Z1", r: 0, p: 500 }]);
     });
   });
 
@@ -416,6 +418,45 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
         // o ajuste de rolo é do Recebido: só com a coluna Recebido a linha existe (com A receber sozinho nada difere)
         expect(vd.pedidos.some((l) => l.oc_numero_pedido === AJUSTE), `${col}: ajuste de rolo sem mês`).toBe(col === "oc_recebido_m");
         expect(soma(vd.pedidos, col), `${col}: Σ pedidos (com o ajuste) = variante`).toBeCloseTo(Number(vd.linha[col]), 9);
+      }
+    });
+  });
+
+  it("(112000, ajuste 2) só as colunas MARCADAS decidem a linha de pedido, COM e SEM mês: só Recebido → a OC só com pedido não aparece; só A receber → a OC só recebida não aparece", async () => {
+    await withTx(async (c) => {
+      await aplicaTecaj(c);
+      await semeia(c);
+      const base = ["nome", "codigo_variante", "oc_numero_pedido"];
+      const bloco = async (campos: string[]) => porCodigo(agrupa((await exporta(c, campos, ["2"])).niveis["2"] ?? []).get("ITEST-TP-A")!, "TP-V");
+      // SEM mês
+      const semRec = await bloco([...base, "oc_recebido_m"]);
+      expect(semRec.pedidos.map((l) => [l.oc_numero_pedido, l.oc_recebido_m, "oc_a_receber_m" in l])).toEqual([["OC-001", 800, false], [SEM_NUM, 50, false]]);
+      const semAr = await bloco([...base, "oc_a_receber_m"]);
+      expect(semAr.pedidos.map((l) => [l.oc_numero_pedido, l.oc_a_receber_m])).toEqual([["OC-002", 500]]);
+      // Σ das linhas de pedido = a linha da cor (a omitida tem Recebido 0 / A receber 0)
+      expect(soma(semRec.pedidos, "oc_recebido_m")).toBe(Number(semRec.linha.oc_recebido_m)); // 800 + 50 = 850
+      expect(soma(semAr.pedidos, "oc_a_receber_m")).toBe(Number(semAr.linha.oc_a_receber_m)); // 500
+      // COM mês
+      const comRec = await bloco(["nome", "codigo_variante", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"]);
+      expect(comRec.meses.map((m) => [m.linha.mes, m.pedidos.map((l) => [l.oc_numero_pedido, l.oc_recebido_m])])).toEqual([
+        ["Fevereiro", [["OC-001", 800]]],
+        ["Abril", [[SEM_NUM, 50]]],
+      ]);
+      const comAr = await bloco(["nome", "codigo_variante", "mes", "ano", "oc_numero_pedido", "oc_a_receber_m"]);
+      expect(comAr.meses.map((m) => [m.linha.mes, m.pedidos.map((l) => [l.oc_numero_pedido, l.oc_a_receber_m])])).toEqual([
+        ["Janeiro", [["OC-001", 1000]]],
+        ["Março", [["OC-002", 500]]],
+        ["Sem data", [[SEM_NUM, 50]]],
+      ]);
+      // nenhuma linha (mês ou pedido) com a coluna marcada em 0, nos 2 modos
+      for (const [col, campos] of [
+        ["oc_recebido_m", ["nome", "codigo_variante", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"]],
+        ["oc_a_receber_m", ["nome", "codigo_variante", "mes", "ano", "oc_numero_pedido", "oc_a_receber_m"]],
+        ["oc_recebido_m", [...base, "oc_recebido_m"]],
+        ["oc_a_receber_m", [...base, "oc_a_receber_m"]],
+      ] as const) {
+        const n2 = (await exporta(c, [...campos], ["2"])).niveis["2"] ?? [];
+        expect(n2.filter((l) => (l._linha === "mes" || l._linha === "pedido") && Number(l[col]) === 0), `${col}: linhas de mês/pedido com a coluna marcada em 0`).toEqual([]);
       }
     });
   });
@@ -634,6 +675,16 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
     }
     return i === got.length ? null : `${got.length - i} linha(s) obtida(s) a mais: ${JSON.stringify(got.slice(i))}`;
   }
+  /** (ajuste 2) Igual a `confereComMes`, para o modo SEM mês (a chave é só o número): o servidor também omite a OC 0 · 0 aqui. */
+  function confereSemMes(esp: ReturnType<typeof esperadoSemMes>, got: { n: string; r: number; p: number }[]): string | null {
+    let i = 0;
+    for (const e of esp) {
+      const g = got[i];
+      if (g && g.n === e.n && Math.abs(e.r - g.r) <= 0.0101 && Math.abs(e.p - g.p) <= 0.0101) { i++; continue; }
+      if (Math.abs(e.r) > 0.0101 || Math.abs(e.p) > 0.0101) return `esperada ${JSON.stringify(e)} faltou/divergiu (obtida ${JSON.stringify(g)})`;
+    }
+    return i === got.length ? null : `${got.length - i} linha(s) obtida(s) a mais: ${JSON.stringify(got.slice(i))}`;
+  }
   const baldeDoMes = (m: Linha) => (m.mes === "Sem data" ? "sem" : `${m.ano}-${String(NOMES_PT.indexOf(String(m.mes)) + 1).padStart(2, "0")}`);
 
   for (const [rotulo, tenant] of LOJAS_VARREDURA) {
@@ -693,7 +744,6 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
           if (pos !== n2.length) falhas.push(`${n2.length - pos} linha(s) sobrando depois do último artigo`);
           return out;
         };
-        const perto = (x: number, y: number) => Math.abs(x - y) <= 0.0101; // o arredondamento acumulado desloca no máx. 0,01 por linha
         const falhasOrdem: string[] = [];
         const falhasSoma: string[] = [];
         const falhasOraculo: string[] = [];
@@ -716,8 +766,9 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
           ajustesSem += ajuste.length;
           const got = v.pedidos.filter((l) => l.oc_numero_pedido !== AJUSTE).map(pp);
           const esp = esperadoSemMes(orc.get(vid));
-          const ok = got.length === esp.length && esp.every((e, i) => e.n === got[i].n && perto(e.r, Number(got[i].r)) && perto(e.p, Number(got[i].p)));
-          if (!ok) falhasOraculo.push(`(b) ${nome}: esperado ${JSON.stringify(esp)} obtido ${JSON.stringify(got)}`);
+          const dif = confereSemMes(esp, got.map((g) => ({ n: String(g.n), r: Number(g.r), p: Number(g.p) })));
+          if (dif) falhasOraculo.push(`(b) ${nome}: ${dif}`);
+          for (const g of got) if (Number(g.r) === 0 && Number(g.p) === 0) falhasOraculo.push(`(b) ${nome}: linha de pedido 0 · 0 (${String(g.n)})`);
           linhasSem += got.length;
         }
 

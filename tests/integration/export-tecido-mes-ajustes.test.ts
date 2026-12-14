@@ -5,9 +5,13 @@
 // CONTÍNUOS do primeiro ao último, o que gerava linhas 0 · 0 (Agosto sem nada, Dezembro sem nada).
 //   • A: no modo por mês (v_mes) as linhas de ARTIGO (nos 2 níveis) e de COR saem com `mes` e `ano` = null. Fora do modo por mês o Mês/Ano do cadastro continua; o
 //     modo SÓ por pedido (sem Mês+Ano) também não muda.
-//   • B (Ruling R21): só entram os meses COM movimento (buckets não nulos do pedido ∪ entrega da variante), em ordem cronológica; nunca sai linha de mês com
-//     Recebido = 0 E A receber = 0 ("Sem data" só com valor ≠ 0; "Ajuste de rolo" igual); as linhas de Nº do pedido DENTRO dos meses seguem a mesma regra. A trava de
-//     datas fora de 1900–2100 (vão para "Sem data") continua. Σ Recebido dos meses (+ ajuste) = Recebido da cor; Σ pedidos do mês = a linha do mês.
+//   • B (Ruling R21): só entram os meses COM movimento (buckets não nulos do pedido ∪ entrega da variante), em ordem cronológica; nunca sai linha de mês cujas colunas
+//     de valor MARCADAS (oc_recebido_m e/ou oc_a_receber_m) valem todas 0 ("Sem data" só com valor ≠ 0; "Ajuste de rolo" igual); as linhas de Nº do pedido DENTRO dos
+//     meses seguem a mesma regra. A trava de datas fora de 1900–2100 (vão para "Sem data") continua. Σ Recebido dos meses (+ ajuste) = Recebido da cor; Σ pedidos do mês =
+//     a linha do mês.
+//   • AJUSTE 2 (a mesma migration, regerada; a 1ª versão — md5 effe579e — só existiu na cópia local e a guarda a aceita como ANTES): (i) a regra do 0 · 0 olha SÓ as colunas
+//     marcadas (só Recebido marcado → o mês só com pedido não aparece); (ii) vale também no modo SÓ por pedido (sem Mês/Ano): nenhuma linha de pedido com todas as
+//     colunas marcadas em 0; Σ das linhas de pedido = a linha da cor.
 // PROVAS deste arquivo (o comportamento fixture-a-fixture está em export-tecido-por-mes.test.ts e export-tecido-por-pedido.test.ts, os dois atualizados):
 //   1. FORA do modo por mês o resultado é IDÊNTICO ao da 111000 (6 lojas reais × combinações, inclusive o modo só por pedido);
 //   2. NO modo por mês o resultado da 112000 = o da 111000 passado por uma função MECÂNICA (Mês/Ano do artigo e da cor → null; tira as linhas de mês e de pedido
@@ -22,7 +26,7 @@ import { withTx, comoUsuario, um, USER_TESTE, TENANT_TESTE, ehBancoLocal, dbUrl 
 import { aplicarArquivo } from "./mig-txn";
 import {
   TECMES_MIG, TECMES_DOWN, TECMES_MIG_PEDIDO, TECMES_DOWN_PEDIDO, TECAJ_MIG, TECAJ_DOWN, TECMES_SIG_CORE, TECMES_MD5_ANTES, TECMES_MD5_DEPOIS,
-  TECMES_MD5_DEPOIS_PEDIDO, TECAJ_MD5_DEPOIS, TECMES_MD5_WRAPPER_PREFIXO, aplicaTecmes, aplicaTecaj, ajustesViva, tecmesViva, voltaAjustesSePreciso,
+  TECMES_MD5_DEPOIS_PEDIDO, TECAJ_MD5_DEPOIS, TECAJ_MD5_RASCUNHO, TECMES_MD5_WRAPPER_PREFIXO, aplicaTecmes, aplicaTecaj, ajustesViva, tecmesViva, voltaAjustesSePreciso,
   voltaTecmesSePreciso,
 } from "./tecmes-helpers";
 
@@ -38,6 +42,7 @@ const LOJAS_VARREDURA = [
   ["Loja Teste", TENANT_TESTE],
 ] as const;
 const AJUSTE = "Ajuste de rolo";
+const zeroZero = (l: { oc_recebido_m?: unknown; oc_a_receber_m?: unknown }) => Number(l.oc_recebido_m) === 0 && Number(l.oc_a_receber_m) === 0;
 
 type Linha = Record<string, any>;
 type Ret = { colunas: string[]; total: number; niveis: Record<string, Linha[]> };
@@ -93,6 +98,11 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
         const arq = readFileSync(ROOT + TECAJ_MIG, "utf8");
         expect(arq).toContain(`ANTES  ${TECMES_MD5_DEPOIS_PEDIDO}`);
         expect(arq).toContain(`DEPOIS ${TECAJ_MD5_DEPOIS}`);
+        // a guarda da ida aceita os 3 (ANTES = DEPOIS da 111000; 1ª versão da 112000 que só existiu na cópia; DEPOIS novo) e a do _down também
+        expect(TECAJ_MD5_RASCUNHO).toMatch(/^[0-9a-f]{32}$/);
+        expect(TECAJ_MD5_RASCUNHO).not.toBe(TECAJ_MD5_DEPOIS);
+        expect(arq).toMatch(new RegExp(`NOT IN \\('${TECMES_MD5_DEPOIS_PEDIDO}', '${TECAJ_MD5_RASCUNHO}', '${TECAJ_MD5_DEPOIS}'\\)`));
+        expect(readFileSync(ROOT + TECAJ_DOWN, "utf8")).toMatch(new RegExp(`NOT IN \\('${TECMES_MD5_DEPOIS_PEDIDO}', '${TECAJ_MD5_RASCUNHO}', '${TECAJ_MD5_DEPOIS}'\\)`));
         await ate111(c);
         expect(await md5Core(c), "ANTES da 112000 = DEPOIS da 111000").toBe(TECMES_MD5_DEPOIS_PEDIDO);
         const aclAntes = await aclCore(c);
@@ -268,7 +278,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
     "oc_qtd", "oc_cancelado_m", "oc_ultima_entrega"];
   const SEM_MES_ANO = CAD.filter((k) => k !== "mes" && k !== "ano");
   type Combo = { rotulo: string; campos: string[]; niveis: string[] };
-  /** NÃO satisfazem o gatilho do modo por mês (nível 2 + mes + ano + recebido|a receber): a 112000 não pode mudar NADA. */
+  /** NÃO satisfazem nenhum gatilho (nem por mês nem por pedido): a 112000 não pode mudar NADA. */
   const IGUAIS: Combo[] = [
     { rotulo: "n1 cadastro+12 mov (mes/ano marcados, só o nível 1)", campos: [...CAD, ...MOV], niveis: ["1"] },
     { rotulo: "n2 cadastro+12 mov SEM mes/ano", campos: [...SEM_MES_ANO, ...MOV], niveis: ["2"] },
@@ -276,33 +286,43 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
     { rotulo: "n2 mes+ano+oc_pedido_m (sem recebido/a receber)", campos: ["nome", "codigo_variante", "mes", "ano", "oc_pedido_m", "oc_qtd"], niveis: ["2"] },
     { rotulo: "n2 mes (sem ano)+recebido+a receber", campos: ["nome", "codigo_variante", "mes", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
     { rotulo: "n2 ano (sem mes)+recebido", campos: ["nome", "codigo_variante", "ano", "oc_recebido_m"], niveis: ["2"] },
-    { rotulo: "só por pedido (n2 + Nº do pedido + recebido + a receber, sem mes/ano)", campos: ["nome", "codigo_variante", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
-    { rotulo: "só por pedido com mes marcado mas SEM ano", campos: ["nome", "codigo_variante", "mes", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+    { rotulo: "n2 Nº do pedido SEM recebido/a receber", campos: ["nome", "codigo_variante", "oc_numero_pedido", "oc_pedido_m"], niveis: ["2"] },
   ];
-  /** SATISFAZEM o gatilho (os dois, Recebido E A receber marcados — assim o 0 · 0 é visível na própria saída): a 112000 = a 111000 passada por `derivaAjustes`. */
+  /** Modo POR MÊS (nível 2 + mes + ano + recebido|a receber): a 112000 = a 111000 passada por `derivaAjustes(…, true)`. Com 1 coluna marcada também (ajuste 2). */
   const MODO_MES: Combo[] = [
     { rotulo: "n2 modo por mês enxuto", campos: ["nome", "mes", "ano", "oc_recebido_m", "oc_a_receber_m", "cor_base"], niveis: ["2"] },
     { rotulo: "n2 cadastro+12 mov (modo por mês)", campos: [...CAD, ...MOV], niveis: ["2"] },
     { rotulo: "n1+n2 cadastro+12 mov (modo por mês)", campos: [...CAD, ...MOV], niveis: ["1", "2"] },
     { rotulo: "n2 por mês + Nº do pedido (linhas de pedido dentro dos meses)", campos: ["nome", "codigo_variante", "mes", "ano", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+    { rotulo: "n2 por mês só Recebido", campos: ["nome", "codigo_variante", "mes", "ano", "oc_recebido_m"], niveis: ["2"] },
+    { rotulo: "n2 por mês só A receber", campos: ["nome", "codigo_variante", "mes", "ano", "oc_a_receber_m"], niveis: ["2"] },
+    { rotulo: "n2 por mês + Nº do pedido só Recebido", campos: ["nome", "codigo_variante", "mes", "ano", "oc_numero_pedido", "oc_recebido_m"], niveis: ["2"] },
   ];
-  const zeroZero = (l: Linha) => Number(l.oc_recebido_m) === 0 && Number(l.oc_a_receber_m) === 0;
+  /** Modo SÓ POR PEDIDO (nível 2 + Nº do pedido + recebido|a receber, sem mes+ano juntos): só as linhas de pedido sob a cor mudam (ajuste 2); artigo/cor mantêm o cadastro. */
+  const SO_PEDIDO: Combo[] = [
+    { rotulo: "só por pedido (Nº do pedido + recebido + a receber, sem mes/ano)", campos: ["nome", "codigo_variante", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+    { rotulo: "só por pedido só Recebido", campos: ["nome", "codigo_variante", "oc_numero_pedido", "oc_recebido_m"], niveis: ["2"] },
+    { rotulo: "só por pedido só A receber", campos: ["nome", "codigo_variante", "oc_numero_pedido", "oc_a_receber_m"], niveis: ["2"] },
+    { rotulo: "só por pedido com mes marcado mas SEM ano", campos: ["nome", "codigo_variante", "mes", "oc_numero_pedido", "oc_recebido_m", "oc_a_receber_m"], niveis: ["2"] },
+  ];
   /**
-   * A regra da 112000 como FUNÇÃO sobre a saída da 111000 (modo por mês, com Recebido E A receber marcados): Mês/Ano da linha do artigo e da cor → null; some
-   * a linha de mês e a de pedido com Recebido = 0 E A receber = 0 (o 0 · 0 dos meses-lacuna, do "Sem data" zerado e das OCs zeradas). Nada mais muda: a ordem, as
-   * demais colunas, "Ajuste de rolo" (Recebido ≠ 0), o total e a meta ficam como estão.
+   * A regra da 112000 como FUNÇÃO sobre a saída da 111000 (só colunas de valor MARCADAS contam): some a linha de pedido — e, no modo por mês, a de mês — cujas colunas marcadas
+   * valem TODAS 0 (meses-lacuna, "Sem data" zerado, OCs zeradas, mês só com o que não foi marcado); no modo por mês o Mês/Ano do artigo e da cor vira null. Nada mais muda: a
+   * ordem, as demais colunas, "Ajuste de rolo" (Recebido ≠ 0), o total e a meta ficam como estão.
    */
-  function derivaAjustes(r: Ret): Ret {
+  function derivaAjustes(r: Ret, campos: string[], modoMes: boolean): Ret {
+    const marcadas = ["oc_recebido_m", "oc_a_receber_m"].filter((k) => campos.includes(k));
+    const zeradas = (l: Linha) => marcadas.every((k) => Number(l[k]) === 0);
     const niveis: Record<string, Linha[]> = {};
     for (const [n, linhas] of Object.entries(r.niveis)) {
       niveis[n] = linhas
-        .filter((l) => !((l._linha === "mes" || l._linha === "pedido") && zeroZero(l)))
-        .map((l) => (l._linha === "artigo" || l._linha === "variante" ? { ...l, mes: null, ano: null } : l));
+        .filter((l) => !((l._linha === "pedido" || (modoMes && l._linha === "mes")) && zeradas(l)))
+        .map((l) => (modoMes && (l._linha === "artigo" || l._linha === "variante") ? { ...l, mes: null, ano: null } : l));
     }
     return { colunas: r.colunas, total: r.total, niveis };
   }
 
-  it("6 lojas reais: FORA do modo por mês a 112000 = a 111000, linha a linha; NO modo por mês = a 111000 passada por derivaAjustes (só Mês/Ano do artigo/cor e as linhas 0 · 0)", async () => {
+  it("6 lojas reais: FORA dos 2 modos a 112000 = a 111000, linha a linha; no modo por mês e no só-por-pedido = a 111000 passada por derivaAjustes (só Mês/Ano do artigo/cor e as linhas com as colunas MARCADAS em 0)", async () => {
     const mudou: string[] = [];
     for (const [rotulo, tenant] of LOJAS_VARREDURA) {
       await withTx(async (c) => {
@@ -315,14 +335,17 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
         };
         const iguaisDepois = await roda(IGUAIS);
         const modoDepois = await roda(MODO_MES);
+        const pedDepois = await roda(SO_PEDIDO);
         await c.query("SAVEPOINT tj_antes");
         let iguaisAntes: Ret[];
         let modoAntes: Ret[];
+        let pedAntes: Ret[];
         try {
           await voltaAjustesSePreciso(c); // SÓ o inverso da 112000: o core volta ao DEPOIS da 111000
           expect(await md5Core(c)).toBe(TECMES_MD5_DEPOIS_PEDIDO);
           iguaisAntes = await roda(IGUAIS);
           modoAntes = await roda(MODO_MES);
+          pedAntes = await roda(SO_PEDIDO);
         } finally {
           await c.query("ROLLBACK TO SAVEPOINT tj_antes"); // devolve o DEPOIS da 112000
           await c.query("RELEASE SAVEPOINT tj_antes");
@@ -335,15 +358,21 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
           if (nArtigos > 0) for (const nivel of cb.niveis) expect((iguaisDepois[i].niveis[nivel] ?? []).length, `${rotulo} — ${cb.rotulo}: nível ${nivel} tem linhas`).toBeGreaterThan(0);
         });
         MODO_MES.forEach((cb, i) => {
-          expect(modoDepois[i], `${rotulo} — ${cb.rotulo}: 112000 = derivaAjustes(111000)`).toEqual(derivaAjustes(modoAntes[i]));
+          expect(modoDepois[i], `${rotulo} — ${cb.rotulo}: 112000 = derivaAjustes(111000)`).toEqual(derivaAjustes(modoAntes[i], cb.campos, true));
           if (nArtigos > 0) for (const nivel of cb.niveis) expect((modoDepois[i].niveis[nivel] ?? []).length, `${rotulo} — ${cb.rotulo}: nível ${nivel} tem linhas`).toBeGreaterThan(0);
           if (JSON.stringify(modoDepois[i]) !== JSON.stringify(modoAntes[i])) mudou.push(`${rotulo} — ${cb.rotulo}`);
         });
+        SO_PEDIDO.forEach((cb, i) => {
+          expect(pedDepois[i], `${rotulo} — ${cb.rotulo}: 112000 = derivaAjustes(111000) só nas linhas de pedido`).toEqual(derivaAjustes(pedAntes[i], cb.campos, false));
+          if (nArtigos > 0) expect((pedDepois[i].niveis["2"] ?? []).length, `${rotulo} — ${cb.rotulo}: tem linhas`).toBeGreaterThan(0);
+          if (JSON.stringify(pedDepois[i]) !== JSON.stringify(pedAntes[i])) mudou.push(`${rotulo} — ${cb.rotulo}`);
+        });
       });
     }
-    // a prova não é vácua: a 112000 muda MESMO a saída do modo por mês (em alguma loja e combinação) — artigo/cor sem Mês/Ano e/ou linhas 0 · 0 que sumiram
-    console.info(`112000 mudou a saída do modo por mês em ${mudou.length} de ${LOJAS_VARREDURA.length * MODO_MES.length} combinações loja×colunas`);
+    // a prova não é vácua: a 112000 muda MESMO a saída (em alguma loja e combinação): artigo/cor sem Mês/Ano e/ou linhas zeradas que sumiram
+    console.info(`112000 mudou a saída em ${mudou.length} de ${LOJAS_VARREDURA.length * (MODO_MES.length + SO_PEDIDO.length)} combinações loja×colunas`);
     expect(mudou.length, "a 112000 não mudou nada nas lojas reais: a comparação seria vácua").toBeGreaterThan(0);
+    expect(mudou.some((m) => m.includes("só por pedido")), "o modo só por pedido também tem de mudar em alguma loja (ajuste 2)").toBe(true);
   }, 900_000);
 
   it("reprodução do dono (Ave Rara · MALHA LUNE): a linha da cor sai sem Mês/Ano e os meses são só os COM movimento, em ordem, sem 0 · 0", async () => {

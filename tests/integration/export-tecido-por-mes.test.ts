@@ -17,6 +17,9 @@
 //     (b) só entram os meses COM movimento (os buckets não nulos do pedido ∪ entrega da variante), em ordem cronológica, e NUNCA sai linha de mês com Recebido = 0 E
 //     A receber = 0 ("Sem data" só com valor ≠ 0); a trava de datas fora de 1900–2100 continua. Os casos marcados "(112000)" aplicam a 112000 DENTRO da txn
 //     (`aplicaTecaj`: idempotente, no-op se já viva) — valem com a cópia no 111000 ou no 112000.
+//     AJUSTE 2 (mesma migration, regerada): a regra "nunca 0 · 0" olha SÓ as colunas de valor que a pessoa MARCOU (oc_recebido_m e/ou oc_a_receber_m): a linha de mês (e a de
+//     Nº do pedido dentro do mês) só sai se pelo menos uma coluna MARCADA tem valor ≠ 0 (só Recebido marcado → o mês só com pedido não aparece). Σ Recebido dos meses
+//     (+ "Ajuste de rolo") = Recebido da cor segue valendo (o mês omitido tem Recebido 0).
 // Roda SÓ na cópia local. Os casos FUNCIONAIS pressupõem a migration já aplicada na cópia (psql -v ON_ERROR_STOP=1 -f ...; ou TECMES_TXN=1, que a aplica
 // DENTRO de cada txn); os casos do ARQUIVO (idempotente, `_down`, ACL, trava, guardas) a aplicam/desfazem dentro da txn pelo harness (mig-txn: sem
 // BEGIN/COMMIT, NUNCA \i). Tudo que se semeia (Loja Teste) fica dentro da txn revertida (withTx).
@@ -485,6 +488,65 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
       expect(zeradas, "linhas de mês 0 · 0").toEqual([]);
       // a soma segue fechando: Σ Recebido dos meses = Recebido da cor (nada some junto com as linhas zeradas)
       for (const v of b.variantes) expect(v.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0), String(v.linha.codigo_variante)).toBeCloseTo(Number(v.linha.oc_recebido_m), 2);
+    });
+  });
+
+  it("(112000, ajuste 2) só as colunas MARCADAS decidem se o mês aparece: só Recebido → o mês só com pedido some; só A receber → o mês só com recebimento some; as duas → como antes", async () => {
+    await withTx(async (c) => {
+      await aplicaTecaj(c);
+      await comoUsuario(c, USER_TESTE);
+      const A = await artigo(c, "ITEST-AJ2");
+      const V = await variante(c, A, "AJ2-V");
+      // OC-1: pedido jan, chega em mar (100/100); OC-2 encomendada em fev (40); OC-3: sem data_pedido, chega em abr (20/20)
+      await item(c, await oc(c, "recebido", "ITEST-AJ2-OC1", "2025-01-10", "2025-03-10"), A, V, 100, 100);
+      await item(c, await oc(c, "encomendado", "ITEST-AJ2-OC2", "2025-02-05", null), A, V, 40);
+      await item(c, await oc(c, "recebido", "ITEST-AJ2-OC3", null, "2025-04-01"), A, V, 20, 20);
+      const meses = async (campos: string[]) => porCodigo(agrupa((await exporta(c, campos, ["2"])).niveis["2"] ?? []).get("ITEST-AJ2")!, "AJ2-V");
+      const base = ["nome", "codigo_variante", "mes", "ano"];
+      // as duas marcadas: todos os meses com movimento (fev só pedido, abr só recebido, Sem data só pedido)
+      const ambas = await meses([...base, "oc_recebido_m", "oc_a_receber_m"]);
+      expect(ambas.meses.map(mm)).toEqual([
+        { mes: "Janeiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 100 },
+        { mes: "Fevereiro", ano: "2025", oc_recebido_m: 0, oc_a_receber_m: 40 },
+        { mes: "Março", ano: "2025", oc_recebido_m: 100, oc_a_receber_m: 0 },
+        { mes: "Abril", ano: "2025", oc_recebido_m: 20, oc_a_receber_m: 0 },
+        { mes: "Sem data", ano: "Sem data", oc_recebido_m: 0, oc_a_receber_m: 20 },
+      ]);
+      // só Recebido: só os meses em que CHEGOU algo (a coluna oculta A receber não conta)
+      const soRec = await meses([...base, "oc_recebido_m"]);
+      expect(soRec.meses.map((l) => [l.mes, l.ano, l.oc_recebido_m, "oc_a_receber_m" in l])).toEqual([
+        ["Março", "2025", 100, false],
+        ["Abril", "2025", 20, false],
+      ]);
+      // Σ Recebido dos meses = Recebido da cor (os meses omitidos têm Recebido 0)
+      expect(soRec.meses.reduce((x, l) => x + Number(l.oc_recebido_m), 0)).toBe(Number(soRec.linha.oc_recebido_m));
+      expect(soRec.linha.oc_recebido_m).toBe(120);
+      // só A receber: só os meses em que foi PEDIDO algo
+      const soAr = await meses([...base, "oc_a_receber_m"]);
+      expect(soAr.meses.map((l) => [l.mes, l.ano, l.oc_a_receber_m, "oc_recebido_m" in l])).toEqual([
+        ["Janeiro", "2025", 100, false],
+        ["Fevereiro", "2025", 40, false],
+        ["Sem data", "Sem data", 20, false],
+      ]);
+      // nenhuma linha de mês com TODAS as colunas marcadas em 0 (nos 3 casos)
+      for (const [campos, marcadas] of [[[...base, "oc_recebido_m"], ["oc_recebido_m"]], [[...base, "oc_a_receber_m"], ["oc_a_receber_m"]]] as const) {
+        const n2 = (await exporta(c, [...campos], ["2"])).niveis["2"] ?? [];
+        expect(n2.filter((l) => l._linha === "mes" && marcadas.every((k) => Number(l[k]) === 0)), `linhas de mês com ${marcadas.join(",")} = 0`).toEqual([]);
+      }
+      // Nº do pedido dentro do mês: a mesma regra (só Recebido marcado: só as linhas de pedido de quem recebeu)
+      const n2p = (await exporta(c, [...base, "oc_numero_pedido", "oc_recebido_m"], ["2"])).niveis["2"] ?? [];
+      const i0 = n2p.findIndex((l) => l._linha === "artigo" && l.nome === "ITEST-AJ2");
+      const bloco = n2p.slice(i0 + 2); // pula artigo e variante
+      const porMes: [string, [string, number][]][] = [];
+      for (const l of bloco) {
+        if (l._linha === "artigo") break;
+        if (l._linha === "mes") porMes.push([`${String(l.mes)}`, []]);
+        else if (l._linha === "pedido") porMes.at(-1)![1].push([String(l.oc_numero_pedido), Number(l.oc_recebido_m)]);
+      }
+      expect(porMes).toEqual([
+        ["Março", [["ITEST-AJ2-OC1", 100]]],
+        ["Abril", [["ITEST-AJ2-OC3", 20]]],
+      ]);
     });
   });
 
@@ -1033,6 +1095,33 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por mês + tipo (20261231
         const r12 = await core(c, tenant, campos, ["1", "2"]);
         expect((r12.niveis["1"] ?? []).filter((l) => l.mes !== null || l.ano !== null).length, `${rotulo}: nível 1 com Mês/Ano no modo por mês`).toBe(0);
         expect(r12.niveis["1"]?.length ?? 0, `${rotulo}: o nível 1 tem linhas`).toBe(arts.length);
+        // AJUSTE 2: com UMA coluna de valor marcada, só os meses com valor NAQUELA coluna (o conjunto = o das duas marcadas filtrado por valor ≠ 0 na coluna);
+        // nenhum mês com a coluna marcada em 0; só Recebido: Σ Recebido dos meses (+ "Ajuste de rolo") = Recebido da cor (os meses omitidos têm Recebido 0)
+        const chaveMeses = (linhas: Linha[], col: string | null) => {
+          const out: string[] = [];
+          let vi = -1;
+          for (const l of linhas) {
+            if (l._linha === "variante") vi++;
+            else if (l._linha === "mes" && (col === null || Number(l[col]) !== 0)) out.push(`${vi}|${String(l.mes)}|${String(l.ano)}`);
+          }
+          return out;
+        };
+        for (const col of ["oc_recebido_m", "oc_a_receber_m"] as const) {
+          const n1c = (await core(c, tenant, ["nome", "mes", "ano", col, "cor_base"], ["2"])).niveis["2"] ?? [];
+          expect(chaveMeses(n1c, null), `${rotulo} (só ${col}): meses = os das duas marcadas com ${col} ≠ 0`).toEqual(chaveMeses(n2, col));
+          expect(n1c.filter((l) => l._linha === "mes" && Number(l[col]) === 0).length, `${rotulo} (só ${col}): mês com a coluna marcada em 0`).toBe(0);
+          if (col === "oc_recebido_m") {
+            const dif: string[] = [];
+            let atual: Linha | null = null;
+            let soma = 0;
+            const fecha = () => { if (atual && Math.abs(soma - Number(atual.oc_recebido_m)) > 0.0001) dif.push(`${String(atual.cor_base)}: Σ ${soma} vs ${String(atual.oc_recebido_m)}`); };
+            for (const l of n1c) {
+              if (l._linha === "variante") { fecha(); atual = l; soma = 0; } else if (l._linha === "mes") soma += Number(l.oc_recebido_m);
+            }
+            fecha();
+            expect(dif.slice(0, 5), `${rotulo} (só Recebido): Σ Recebido dos meses (+ajuste) ≠ Recebido da cor (${dif.length})`).toEqual([]);
+          }
+        }
         // a prova nao e vacua: loja com OC (fora rolo derivado) gera linhas de mes
         if (orc.size > 0) expect(linhasMes, `${rotulo}: linhas de mês geradas`).toBeGreaterThan(0);
       });

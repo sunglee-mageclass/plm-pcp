@@ -4,15 +4,17 @@
 --
 -- O QUE MUDA (so CREATE OR REPLACE de public._exportar_tecidos_core; mesma assinatura, wrapper exportar_tecidos md5 d7f4b182 INTOCADO; nenhum dado, tabela,
 -- gatilho, policy ou coluna). O ANTES e o texto DEPOIS da 20261231111000 (Nº do pedido): esta migration e dessa por cima. SO o MODO POR MES muda (gatilho: nivel 2 +
--- mes + ano + recebido e/ou a receber); fora dele o resultado e IDENTICO ao da 111000 (teste, 6 lojas reais), inclusive o modo so por pedido (sem mes+ano).
+-- mes + ano + recebido e/ou a receber) e as LINHAS DE PEDIDO do modo so por pedido (sem mes+ano) mudam; fora desses dois o resultado e IDENTICO ao da 111000 (teste, 6 lojas reais).
 --   A) MES/ANO EM BRANCO na linha do ARTIGO (nos 2 niveis) e na da COR. As colunas Mes e Ano tinham 2 sentidos: na linha do artigo e da cor saia o Mes/Ano do
 --      CADASTRO do tecido ("Julho / 2026") e, nas linhas de baixo, o mes do movimento — o usuario lia como "mes que repete no mesmo tecido / fora de ordem / duplicata".
 --      Agora o mes so existe nas linhas de mes; o do cadastro continua saindo FORA do modo por mes.
 --   B) SO OS MESES COM MOVIMENTO (Ruling R21). O desenho mandava meses continuos do primeiro ao ultimo (generate_series), o que gerava linhas 0 · 0 (Agosto sem nada;
 --      uma cor com Dezembro 0 · 0). Agora entram so os meses que existem nos baldes nao nulos do pedido + da entrega da variante, em ordem cronologica, e NUNCA sai
---      linha de mes com Recebido = 0 E A receber = 0 (o filtro vale sobre o valor MOSTRADO, depois do arredondamento acumulado — o acumulado e calculado sobre todos os
---      baldes, entao a soma nao muda). "Sem data" so aparece com valor diferente de 0; "Ajuste de rolo" igual; a trava de datas fora de 1900..2100 (vao para "Sem
---      data") igual. A mesma regra vale para as linhas de Nº do pedido DENTRO dos meses (sem linha 0 · 0); o modo SEM mes (so por pedido) NAO muda.
+--      linha de mes cujas colunas de valor MARCADAS (Recebido e/ou A receber) valem todas 0 — so Recebido marcado: o mes so com pedido nao aparece (o filtro vale sobre o
+--      valor MOSTRADO, depois do arredondamento acumulado — o acumulado e calculado sobre todos os baldes, entao a soma nao muda: o mes omitido tem Recebido 0).
+--      "Sem data" so aparece com valor diferente de 0 nas colunas marcadas; "Ajuste de rolo" igual; a trava de datas fora de 1900..2100 (vao para "Sem data") igual.
+--      A mesma regra vale para as linhas de Nº do pedido DENTRO dos meses e, tambem, no modo SEM mes (so por pedido): nenhuma linha de pedido com todas as colunas
+--      marcadas em 0 (Σ das linhas de pedido = a linha da cor segue valendo; o Mes/Ano do cadastro na linha do artigo/cor so muda no modo por mes).
 --   INVARIANTES que continuam valendo: Σ Recebido das linhas de mes (+ "Ajuste de rolo") = Recebido da cor; Σ linhas de pedido do mes = a linha do mes; ordem por Tipo e
 --   meta _linha/_tipo iguais; ACL e seguranca identicas.
 --   Quem chama hoje: o wrapper exportar_tecidos (e, no front, drivers/tecido.tsx). Nenhum outro leitor de _exportar_tecidos_core. O front nao le o Mes/Ano das linhas
@@ -26,7 +28,8 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._exportar_tecidos_core(uuid,text,text[],text[],integer)
 --     ANTES  44a6bb16bfe72b5ce306bc181a8cbbc6   (= o DEPOIS da 20261231111000_exportar_tecido_por_pedido)
---     DEPOIS effe579e404e43ff486e85bfaff011a2
+--     TAMBEM ACEITA effe579e404e43ff486e85bfaff011a2   (1a versao desta migration, so na copia local; nunca foi para producao)
+--     DEPOIS 2c9cef3dc1239ac573a447b0efa6ffab
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231112000_exportar_tecido_mes_ajustes_down.sql (devolve o DEPOIS da 20261231111000) -> supabase/rollback/
 -- 20261231111000_exportar_tecido_por_pedido_down.sql (este RECUSA enquanto a 112000 estiver viva: so aceita o texto dele) -> ...110000_down. Nenhum dado gravado volta
@@ -45,7 +48,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')));
-  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', 'effe579e404e43ff486e85bfaff011a2') THEN
+  IF v IS NULL OR v NOT IN ('44a6bb16bfe72b5ce306bc181a8cbbc6', 'effe579e404e43ff486e85bfaff011a2', '2c9cef3dc1239ac573a447b0efa6ffab') THEN
     RAISE EXCEPTION 'tecaj_dep: public._exportar_tecidos_core(uuid,text,text[],text[],integer) com texto inesperado (md5 %) - aplique a 20261231111000 antes ou outra frente mexeu; gere de novo', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public._estoque_tecido_core(uuid)') IS NULL
@@ -315,8 +318,8 @@ BEGIN
   -- [exportar tecido por mes] MESES por variante (so no modo por mes): A receber = pedida (kg->m do artigo do ITEM; itens nao cancelados; fora o rolo derivado)
   -- no mes da data_pedido da OC (qualquer status: Pedido e A receber sao a mesma coisa nas linhas de mes); Recebido = recebido do item (COALESCE(recebida, 0 se
   -- reposicao de troca, senao a pedida); kg->m) das OCs 'recebido' no mes da data_entrega. [R21, 20261231112000] SO os meses COM
-  -- movimento (baldes nao nulos do pedido + da entrega da variante), em ordem cronologica, e NUNCA uma linha com Recebido = 0 E A receber = 0 (o filtro vale sobre o
-  -- valor MOSTRADO, depois do arredondamento acumulado); 'Sem data' (mes e ano com esse texto) so com valor diferente de 0. Rolo derivado fora = chegada fisica (so a origem conta, bruta).
+  -- movimento (baldes nao nulos do pedido + da entrega da variante), em ordem cronologica, e NUNCA uma linha cujas colunas de valor MARCADAS (Recebido e/ou A receber)
+  -- valem todas 0 (o filtro vale sobre o valor MOSTRADO, depois do arredondamento acumulado); 'Sem data' (mes e ano com esse texto) so com valor diferente de 0. Rolo derivado fora = chegada fisica (so a origem conta, bruta).
   -- DATA FORA DE 1900-01-01..2100-12-31 (dado antigo ou via API; a tela so aceita esse intervalo) = SEM DATA: cai na linha 'Sem data' (a soma dos meses continua
   -- batendo com a variante) e um ano digitado errado nunca vira um mes fantasma.
   -- ARREDONDAMENTO ACUMULADO: cada mes mostra round(acumulado, 2) - round(acumulado anterior, 2), entao a SOMA dos meses mostrados = round(soma exata, 2) e,
@@ -377,7 +380,8 @@ BEGIN
                  'recebido', trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)),
                  'a_receber', trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2))) ORDER BY k.b NULLS LAST) AS arr
           FROM acum k
-         WHERE trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)) <> 0 OR trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2)) <> 0
+         WHERE ('oc_recebido_m' = ANY (v_campos) AND trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)) <> 0)
+            OR ('oc_a_receber_m' = ANY (v_campos) AND trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2)) <> 0)
          GROUP BY k.vid
       ) z;
   END IF;
@@ -389,9 +393,10 @@ BEGIN
   --  (a) COM mes (v_mes): as linhas de uma OC vao aos baldes do mes em que ela se MOVE: A receber = pedida no mes da data_pedido (qualquer status, como a linha de
   --      mes); Recebido = recebido do item no mes da data_entrega da OC 'recebido'; a mesma OC nos dois = 1 linha so. Mesmos baldes e limites (1900..2100,
   --      fora = 'Sem data') da linha de mes; ordem: mes ('Sem data' por ultimo), data_pedido, numero, id. A linha 'Ajuste de rolo' do mes NAO tem pedidos.
-  --      [R21, 20261231112000] A linha de pedido que valeria Recebido = 0 E A receber = 0 (valor MOSTRADO) NAO sai (a soma do mes nao muda). O modo (b) nao muda.
+  --      [R21, 20261231112000] A linha de pedido cujas colunas de valor MARCADAS (Recebido e/ou A receber) valem todas 0 (valor MOSTRADO) NAO sai (a soma do mes nao muda).
   --  (b) SEM mes: Recebido = recebido do item se a OC e 'recebido' senao 0; A receber = pedida se a OC e 'encomendado' senao 0 (a definicao da linha da variante);
   --      ordem: data_pedido (NULLS LAST), numero (NULLS LAST), id.
+  --      [R21 ajuste 2, 20261231112000] A linha de pedido cujas colunas de valor MARCADAS valem todas 0 (valor MOSTRADO) NAO sai tambem aqui (a soma = a linha da variante nao muda).
   IF v_ped THEN
     v_nulos := (SELECT jsonb_object_agg(u.k, 'null'::jsonb) FROM unnest(v_campos) AS u(k));
     IF v_mes THEN
@@ -443,7 +448,8 @@ BEGIN
                    'recebido', trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)),
                    'a_receber', trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2))) ORDER BY k.b NULLS LAST, k.dp, k.num, k.oc) AS arr
             FROM acum k
-           WHERE trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)) <> 0 OR trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2)) <> 0
+           WHERE ('oc_recebido_m' = ANY (v_campos) AND trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)) <> 0)
+              OR ('oc_a_receber_m' = ANY (v_campos) AND trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2)) <> 0)
            GROUP BY k.vid
         ) z;
     ELSE
@@ -482,6 +488,8 @@ BEGIN
                    'recebido', trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)),
                    'a_receber', trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2))) ORDER BY k.dp, k.num, k.oc) AS arr
             FROM acum k
+           WHERE ('oc_recebido_m' = ANY (v_campos) AND trim_scale(round(k.crv, 2) - round(k.crv - k.rv, 2)) <> 0)
+              OR ('oc_a_receber_m' = ANY (v_campos) AND trim_scale(round(k.cpv, 2) - round(k.cpv - k.pv, 2)) <> 0)
            GROUP BY k.vid
         ) z;
     END IF;
@@ -649,8 +657,8 @@ $function$;
 -- ======================================================================================================================================
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))) IS DISTINCT FROM 'effe579e404e43ff486e85bfaff011a2' THEN
-    RAISE EXCEPTION 'tecaj_pos: public._exportar_tecidos_core(uuid,text,text[],text[],integer) nao ficou no DEPOIS esperado (effe579e404e43ff486e85bfaff011a2)' USING ERRCODE = 'P0001';
+  IF md5(pg_get_functiondef(to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)'))) IS DISTINCT FROM '2c9cef3dc1239ac573a447b0efa6ffab' THEN
+    RAISE EXCEPTION 'tecaj_pos: public._exportar_tecidos_core(uuid,text,text[],text[],integer) nao ficou no DEPOIS esperado (2c9cef3dc1239ac573a447b0efa6ffab)' USING ERRCODE = 'P0001';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)') AND coalesce(p.proacl::text, '') = '{postgres=X/postgres,service_role=X/postgres}'
                     AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=public'] AND p.prorettype = 'jsonb'::regtype) THEN
