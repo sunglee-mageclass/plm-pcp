@@ -149,6 +149,8 @@ Mapa de impacto (`mapa-impacto.py`, termos `modelo_grades`, `grades_programada`)
 
 ## 9. Perguntas ao dono (todas respondidas)
 
+**P3 — RESPONDIDA pelo dono (15/dez, botão no painel): B.** "Criar card" a partir de vaga com cores ainda sem peças: cor sem peças NÃO entra no card (regra "0 = x" ao pé da letra); entra quando as peças forem digitadas e salvas.
+
 **P2 — RESPONDIDA pelo dono (15/dez, botão no painel): A.** O Plan. Tecido continua só com tecido e forro; a entretela fica fora da cópia do plano derivada (segue no card e na reserva). Entretela no Plan. Tecido = pedido separado, se um dia quiser.
 
 
