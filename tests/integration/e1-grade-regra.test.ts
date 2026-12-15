@@ -491,12 +491,13 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
         expect(reg[sig].antes, sig).toBeNull(); // função NOVA: não há "antes"
       }
       // as 6 `_e1_*` desta migration estao todas presentes e toda `_e1_*` viva e CONHECIDA (as 6 + as das migrations POSTERIORES da frente, E1_MD5): sem sobrecarga nem
-      // funcao esquecida (T2, 20261231140000: com ela viva ha mais 4 `_e1_*` — as dela)
+      // funcao esquecida (T2, 20261231140000: com ela viva ha mais 4 `_e1_*` — as dela; T3, 20261231150000: mais 1)
       const todas = (await c.query("SELECT p.oid::regprocedure::text AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE E'\\\\_e1\\\\_%' ORDER BY 1")).rows.map((r) => r.s);
       const conhecidas = new Set(Object.values(E1_MD5).flatMap((m) => Object.keys(m)).filter((s) => /\._e1_/.test(s)).map((s) => s.replace("public.", "")));
       for (const s of todas) expect(conhecidas.has(s), `${s} nao esta em E1_MD5`).toBe(true);
       for (const sig of SIGS) expect(todas).toContain(sig.replace("public.", ""));
-      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0));
+      // T3 (20261231150000): com ela viva ha mais 1 (a `_e1_dist_refazer`; a `_e1_plano_derivar` ja contava na 140000, so troca de texto)
+      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0) + (await e1Viva(c, E1_MIGS[2]) ? 1 : 0));
     });
   });
 

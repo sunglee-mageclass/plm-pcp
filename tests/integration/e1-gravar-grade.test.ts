@@ -42,7 +42,12 @@ const CORES = [
 ];
 const ACL_NOVAS = ["postgres=X/postgres", "service_role=X/postgres"];
 
-const viva = (c: PgClient) => aplicaE1(c, "140000");
+// LIFO: com a 150000 (T3, a derivação do plano) viva (cópia ou E1_TXN=1) a `_e1_plano_derivar` já não é o STUB que estes testes afirmam — volta o que vem DEPOIS da 140000 antes de
+// aplicá-la (sem nenhuma viva é no-op).
+const viva = async (c: PgClient) => {
+  await voltaE1SePreciso(c, "140000");
+  await aplicaE1(c, "140000");
+};
 const reg = () => E1_MD5["140000"] ?? {};
 const md5Fn = async (c: PgClient, sig: string): Promise<string | null> => (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 const J = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));

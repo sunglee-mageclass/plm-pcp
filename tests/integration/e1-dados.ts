@@ -31,5 +31,11 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public._aplicar_plan_tecido_grade_core(uuid,jsonb)": { antes: "e072c6a27dafbd037a956620406e54ca", depois: "466c4d463c20021d5ac97f0c238f6990" },
   },
   // @@E1_BLOCO 140000 FIM@@
+  // @@E1_BLOCO 150000 INICIO@@
+  "150000": {
+    "public._e1_plano_derivar(uuid)": { antes: "876cc3bbc12acc51424be2c70e4169ea", depois: "0b729df1669e4cc31be145025bc8856f" },
+    "public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)": { antes: null, depois: "1febf8f90b3632f683bd3f660a69b8dc" },
+  },
+  // @@E1_BLOCO 150000 FIM@@
   // @@E1_BLOCOS_FIM@@
 };

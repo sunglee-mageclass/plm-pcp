@@ -52,7 +52,7 @@ const entrada = (id: string, nome: string, sentinela: string | null): E1Mig => (
 export const E1_MIGS: E1Mig[] = [
   entrada("130000", "e1_grade_regra", "public._e1_destrinchar(integer,jsonb,text[],text)"),
   entrada("140000", "e1_gravar_grade", "public._e1_grade_gravar(uuid,jsonb,jsonb,text)"),
-  entrada("150000", "e1_derivar_plano", null),
+  entrada("150000", "e1_derivar_plano", "public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)"),
   entrada("160000", "e1_salvar_unico", null),
   entrada("170000", "e1_correcao", null),
   entrada("180000", "e1_trava", null),

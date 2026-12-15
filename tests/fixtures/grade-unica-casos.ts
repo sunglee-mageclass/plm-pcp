@@ -489,3 +489,165 @@ export const CASOS_ATENDE: CasoAtende[] = [
     esperado: { f1: [] },
   },
 ];
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// P1 = A (desenho 9): REDISTRIBUIÇÃO POR LOJA de UMA cor do Tecido 1 quando o Planejamento muda o total/tamanhos da cor (`_e1_dist_refazer`, banco; T8 usa a MESMA
+// fixture no TS). Regra: o pç de cada loja é a SOMA das células `grades` dela; o total novo é repartido entre as lojas na proporção desses pç (maior resto: fração desc,
+// depois chave asc — a mesma `_split_maior_resto`); cada loja vira `{ base: ⌊pc ÷ Σ dos pesos da conta única⌋, pc, grades: conta única de `pc` (só células > 0), manuais: [] }`
+// (célula corrigida à mão se perde); loja com pç 0 some; total <= 0 ou nenhuma loja com peça = {}. Σ dos pesos = o de `_e1_pesos` (sem proporção: cada tamanho do lado pesa 1).
+export type DistLojaEntrada = { base?: number; pc?: number; grades?: Record<string, number>; manuais?: string[] };
+export type DistLojaRefeita = { base: number; pc: number; grades: Record<string, number>; manuais: string[] };
+
+export type CasoDistRefazer = {
+  nome: string;
+  /** `plan_tecido_variantes.distribuicao` da cor: { "<loja>": { base, grades, manuais, pc? } } (formato antigo OU o novo com `pc`) */
+  dist: Record<string, DistLojaEntrada> | null;
+  /** o pç NOVO da cor (o do card) */
+  total: number;
+  proporcoes: Record<string, number> | null;
+  tamanhos: string[];
+  tipo: TipoTamanho;
+  esperado: Record<string, DistLojaRefeita>;
+};
+
+const P1111 = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
+const q4 = (n: number): Record<string, number> => ({ "34|PPP": n, "36|PP": n, "38|P": n, "40|M": n });
+
+export const CASOS_DIST_REFAZER: CasoDistRefazer[] = [
+  {
+    nome: "AZUL 100 = A 60 / B 40 → 120 = A 72 / B 48 (proporção 1-1-1-1: cada loja só muda de escala)",
+    dist: { A: { base: 15, grades: q4(15), manuais: [] }, B: { base: 10, grades: q4(10), manuais: [] } },
+    total: 120,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 18, pc: 72, grades: q4(18), manuais: [] },
+      B: { base: 12, pc: 48, grades: q4(12), manuais: [] },
+    },
+  },
+  {
+    nome: "pç da loja que não é múltiplo de Σprop (1-2-3-3, Σ 9): 100 = A 60 / B 40 fica 60 / 40; a conta única põe o resto nas maiores frações",
+    dist: {
+      A: { base: 7, grades: { "34|PPP": 7, "36|PP": 13, "38|P": 20, "40|M": 20 }, manuais: [] },
+      B: { base: 4, grades: { "34|PPP": 5, "36|PP": 9, "38|P": 13, "40|M": 13 }, manuais: [] },
+    },
+    total: 100,
+    proporcoes: P1233,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 6, pc: 60, grades: { "34|PPP": 7, "36|PP": 13, "38|P": 20, "40|M": 20 }, manuais: [] },
+      B: { base: 4, pc: 40, grades: { "34|PPP": 5, "36|PP": 9, "38|P": 13, "40|M": 13 }, manuais: [] },
+    },
+  },
+  {
+    nome: "total que não divide pelas lojas: 100 = A 70 / B 30 → 101 = A 71 / B 30 (o resto vai à maior fração, a loja A)",
+    dist: {
+      A: { base: 8, grades: { "34|PPP": 8, "36|PP": 16, "38|P": 23, "40|M": 23 }, manuais: [] },
+      B: { base: 3, grades: { "34|PPP": 3, "36|PP": 7, "38|P": 10, "40|M": 10 }, manuais: [] },
+    },
+    total: 101,
+    proporcoes: P1233,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 7, pc: 71, grades: { "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 23 }, manuais: [] },
+      B: { base: 3, pc: 30, grades: { "34|PPP": 3, "36|PP": 7, "38|P": 10, "40|M": 10 }, manuais: [] },
+    },
+  },
+  {
+    nome: "loja com célula corrigida à mão: a correção se perde (manuais zera) e o pç da loja vira a conta única",
+    dist: {
+      A: { base: 15, grades: { "34|PPP": 20, "36|PP": 10, "38|P": 15, "40|M": 15 }, manuais: ["34|PPP", "36|PP"] },
+      B: { base: 10, grades: q4(10), manuais: [] },
+    },
+    total: 100,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 15, pc: 60, grades: q4(15), manuais: [] },
+      B: { base: 10, pc: 40, grades: q4(10), manuais: [] },
+    },
+  },
+  {
+    nome: "total encolhe: 100 = A 60 / B 40 → 90 = A 54 / B 36 (A 54 ÷ 4 = 13,5: o resto vai às 2 primeiras chaves)",
+    dist: { A: { base: 15, grades: q4(15), manuais: [] }, B: { base: 10, grades: q4(10), manuais: [] } },
+    total: 90,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 13, pc: 54, grades: { "34|PPP": 14, "36|PP": 14, "38|P": 13, "40|M": 13 }, manuais: [] },
+      B: { base: 9, pc: 36, grades: q4(9), manuais: [] },
+    },
+  },
+  {
+    nome: "total 0 → distribuição vazia (nenhuma loja fica)",
+    dist: { A: { base: 15, grades: q4(15), manuais: [] }, B: { base: 10, grades: q4(10), manuais: [] } },
+    total: 0,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {},
+  },
+  {
+    nome: "loja com pç 0 some: só a A (100 → 120) fica",
+    dist: { A: { base: 25, grades: q4(25), manuais: [] }, B: { base: 0, grades: {}, manuais: [] } },
+    total: 120,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: { A: { base: 30, pc: 120, grades: q4(30), manuais: [] } },
+  },
+  {
+    nome: "nenhuma loja com peça (Σ pç = 0) → {} (nada a manter; o pç da cor segue o do card)",
+    dist: { A: { base: 5, grades: {}, manuais: [] } },
+    total: 50,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {},
+  },
+  {
+    nome: "sem proporção (letra, 6 tamanhos de peso 1): 100 = A 60 / B 40 fica 60 / 40; B 40 ÷ 6 = 6,67 → as 4 primeiras chaves levam o resto",
+    dist: {
+      A: { base: 10, grades: { "34|PPP": 10, "36|PP": 10, "38|P": 10, "40|M": 10, "42|G": 10, "44|GG": 10 }, manuais: [] },
+      B: { base: 6, grades: { "34|PPP": 7, "36|PP": 7, "38|P": 7, "40|M": 7, "42|G": 6, "44|GG": 6 }, manuais: [] },
+    },
+    total: 100,
+    proporcoes: null,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 10, pc: 60, grades: { "34|PPP": 10, "36|PP": 10, "38|P": 10, "40|M": 10, "42|G": 10, "44|GG": 10 }, manuais: [] },
+      B: { base: 6, pc: 40, grades: { "34|PPP": 7, "36|PP": 7, "38|P": 7, "40|M": 7, "42|G": 6, "44|GG": 6 }, manuais: [] },
+    },
+  },
+  {
+    nome: "3 lojas de 10 e total 7 (2,33 cada → A leva o resto pela chave); pç menor que Σprop = base 0 e as primeiras chaves levam 1",
+    dist: { A: { base: 3, grades: { "34|PPP": 3, "36|PP": 3, "38|P": 2, "40|M": 2 }, manuais: [] }, B: { base: 3, grades: { "34|PPP": 3, "36|PP": 3, "38|P": 2, "40|M": 2 }, manuais: [] }, C: { base: 3, grades: { "34|PPP": 3, "36|PP": 3, "38|P": 2, "40|M": 2 }, manuais: [] } },
+    total: 7,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 0, pc: 3, grades: { "34|PPP": 1, "36|PP": 1, "38|P": 1 }, manuais: [] },
+      B: { base: 0, pc: 2, grades: { "34|PPP": 1, "36|PP": 1 }, manuais: [] },
+      C: { base: 0, pc: 2, grades: { "34|PPP": 1, "36|PP": 1 }, manuais: [] },
+    },
+  },
+  {
+    nome: "formato novo (com `pc`) entra e sai igual: a conta lê as células, não o pc gravado",
+    dist: { A: { base: 18, pc: 999, grades: q4(18), manuais: [] }, B: { base: 12, pc: 1, grades: q4(12), manuais: [] } },
+    total: 120,
+    proporcoes: P1111,
+    tamanhos: GRADE_6,
+    tipo: "letra",
+    esperado: {
+      A: { base: 18, pc: 72, grades: q4(18), manuais: [] },
+      B: { base: 12, pc: 48, grades: q4(12), manuais: [] },
+    },
+  },
+];
