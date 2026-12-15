@@ -63,6 +63,8 @@ O registro da grade do card guarda **o total da cor** e, separado, **as peças p
 
 ### 5.2 Cor não usada: "x" e 0 pç (D4)
 
+- **Alcance (minha decisão):** a regra "0 = cor não usada" vale para o gesto **no Plan. Tecido** (digitar 0 ou apertar "x"), e só para card **interno**. Um 0 no Planejamento, no CAD ou num import segue como hoje (o Planejamento já poda a linha de grade sem peças, mas a cor continua no tecido — quem tira cor no Planejamento é o "— Remover —").
+- **Card ainda não planejado (minha decisão):** se **todas** as cores do Tecido 1 de um card estão com 0/sem pç, o card é tratado como "ainda sem quantidade" — as cores **ficam**. Só sai a cor zerada quando outra cor do mesmo card tem pç. Motivo: tirar todas as cores apagaria o tecido do card (o requisito "tecido com variante" do kanban cairia e o card poderia voltar de fase). A confirmação de hoje ("isto zeraria a grade do card") continua no Salvar.
 - **No card:** "x" e 0 pç têm **o mesmo efeito**: a cor **sai do card** (sai do Tecido 1 do BOM e a linha de grade some), e as cores seguintes são **renumeradas 1..n com a grade acompanhando** — exatamente como o "— Remover —" do Planejamento já faz (`removerVarianteDoBloco` + `remapGradesAposRemocao`). Por que sair do card e não ficar com 0: o requisito do kanban "grade em todas as variantes" exige pç > 0 em toda cor do Tecido 1 (`_avaliar_condicoes_kanban_core`); uma cor parada com 0 travaria o card para sempre.
 - **No Plan. Tecido:** a cor continua na vaga, apagadinha ("não usada"), para poder voltar digitando um pç. O "x" faz o mesmo e ainda a esconde da lista do grupo (como hoje). Digitar pç > 0 numa cor não usada a devolve ao card (última posição).
 - **Forro/Tecido 2 que só atendia essa cor** passa a 0 pelo cálculo da amarração (5.4) — e, no card, segue a mesma regra.
@@ -73,6 +75,8 @@ O registro da grade do card guarda **o total da cor** e, separado, **as peças p
 ### 5.3 Plan. Tecido → card (sentido 1)
 
 - **Salvar único:** o Salvar do Plan. Tecido passa a gravar o plano **e** os cards mexidos **numa só gravação no banco** (tudo ou nada). Acaba o "salva o plano e depois aplica card a card em chamadas soltas". Minha decisão, com o porquê: é o que garante que plano e card nunca fiquem um com 100 e outro com 120 por causa de uma chamada que falhou no meio.
+  - **Cor distribuída por loja (minha decisão):** nessas cores quem manda nos tamanhos é a **soma das lojas** (a conta única roda dentro de cada loja; célula corrigida à mão vale). O Salvar continua mandando os tamanhos dessas cores, o banco só confere total = soma. Assim o card e o Direcionamento (que lê a distribuição) nunca se desencontram. Se a soma das lojas sair da proporção por causa de célula à mão, aparece o mesmo âmbar "fora da proporção".
+  - **Envio só do que mudou (minha decisão):** o Salvar manda só as vagas mexidas e, dentro delas, o banco só refaz os tamanhos da cor cujo pç ou proporção mudou. Se outra pessoa salvou a mesma vaga antes, vale o aviso por vaga que já existe hoje ("manter o meu / usar o novo") — é conflito real de duas pessoas no mesmo item, não aviso de rotina.
   - Para cada card mexido: manda **pç por cor + proporção** (não manda mais tamanhos); o banco destrincha pela regra 5.1, grava o Tecido 1/forro/amarração do BOM como hoje, grava a proporção em `modelos.proporcoes`, preserva a Programada e refaz os vínculos de OC como o aplicar faz hoje.
   - **Card travado** (lançado, enviado à Explosão ou custo fechado; reprovado segue como hoje): o banco **pula** o card (não dá erro, não derruba o Salvar dos outros) e o plano desse card é re-derivado do card. Na tela, esses cards ficam **só leitura** no Plan. Tecido com o motivo ("custo fechado", "lançado", "na Explosão") — hoje só a Explosão trava.
   - O botão "Aplicar ao modelo" e o auto-aplicar deixam de existir na tela (o Salvar já faz). As funções antigas ficam no banco, mas passam a seguir a regra (aba velha aberta durante o deploy continua funcionando e não grava par quebrado).
@@ -83,11 +87,12 @@ O registro da grade do card guarda **o total da cor** e, separado, **as peças p
 
 ### 5.4 Card → Plan. Tecido (sentido 2) e a amarração na origem
 
-- **A cópia do plano passa a ser DERIVADA pelo banco** para toda vaga com card: depois de **qualquer** gravação da grade do card (Planejamento, Salvar do Plan. Tecido, CAD, replicar, importar…), o banco reescreve na cópia do plano daquela vaga: o pç e os tamanhos de cada cor do Tecido 1 (= os do card) e o pç das cores de forro/Tecido 2/entretela amarradas (= **soma das cores do Tecido 1 que ela atende**). E avisa as telas abertas do Plan. Tecido daquela coleção (o mesmo sinal de "outra pessoa salvou" que já existe).
+- **A cópia do plano passa a ser DERIVADA pelo banco** para toda vaga com card: depois de **qualquer** gravação da grade do card (Planejamento, Salvar do Plan. Tecido, CAD, replicar, importar…), o banco reescreve na cópia do plano daquela vaga **tudo o que o card tem**: blocos de tecido/forro/entretela, artigo, cores, consumo e perda, pç e tamanhos de cada cor do Tecido 1 (= os do card) e o pç das cores amarradas (= **soma das cores do Tecido 1 que ela atende**). Fica só no plano o que o card não tem: cores marcadas "não usada", cores planejadas ainda sem tecido real, distribuição por loja e a marca "atende a" escolhida à mão. É o mesmo que a tela já faz ao abrir ("o card vence") — agora gravado, para Necessidade/Pedido/Resumo lerem o mesmo número da reserva (minha decisão). E avisa as telas abertas do Plan. Tecido daquela coleção (o mesmo sinal de "outra pessoa salvou" que já existe).
   - **Exemplo:** Tecido 1 com AZUL 40 + VERDE 60; Forro BRANCO atende AZUL e VERDE → forro = 100. O Planejamento muda AZUL para 50 → card AZUL 50 (= soma dos tamanhos), plano AZUL 50, forro BRANCO **110**. ✔ forro (110) = soma das cores atendidas (50 + 60).
+- **Quem o forro atende no automático = uma regra só (minha decisão):** hoje a tela liga o forro às cores do Tecido 1 pela **cor base** (`atendimentoDoBloco`) e a reserva de estoque, sem casamento gravado, liga **pela posição** (cor k do forro → cor k do Tecido 1). São regras diferentes, e a renumeração das cores deslocaria a ligação por posição. Fica: a regra da tela (cor base) passa a existir também no banco, com teste que compara as duas; a cada derivação o banco **grava no card a ligação já resolvida** (casamento explícito), e a reserva passa a ler sempre essa ligação. No plano, "automático" continua automático (cor nova da mesma cor base entra sozinha na próxima gravação). Hoje 155 linhas de forro/Tecido 2 em 61 cards estão sem casamento gravado — entram na correção única (a reserva delas pode mudar; aparece na lista).
 - **O aviso "N cor(es) de forro/Tecido 2 recalculada(s) pela amarração — salve para gravar" deixa de existir**: o que chega do banco já vem certo, então abrir a coleção não "suja" nada. Durante a edição a tela continua recalculando ao vivo (o pç do forro acompanha o que se digita), e o banco confere tudo ao salvar.
 - **Necessidade de tecido / Fazer pedido / Resumo** continuam lendo a cópia do plano — que agora é sempre igual ao card. A reserva continua lendo o card. Passam a dar o mesmo número.
-- **Distribuição por loja** (67 cores em 22 cards hoje, Ave Rara/Delight/Loja Teste): a soma das lojas é o pç da cor do Tecido 1. **O que acontece quando o Planejamento muda o total de uma cor distribuída está em aberto — pergunta ao dono (seção 9).**
+- **Distribuição por loja** (67 cores em 22 cards hoje, Ave Rara/Delight/Loja Teste): a soma das lojas é o pç da cor do Tecido 1. **O que acontece quando o Planejamento muda o total ou os tamanhos de uma cor distribuída está em aberto — pergunta ao dono (seção 9).**
 
 ### 5.5 Programada (meta) — D6
 
@@ -102,9 +107,10 @@ Números da cópia local (retrato de 11/12 23h32). **A lista definitiva é gerad
 | Grupo | Hoje (cópia) | O que faz | Por quê |
 |---|---|---|---|
 | G1 — total ≠ tamanhos, ambos > 0 | 44 linhas | o pç vale; tamanhos refeitos pela proporção atual (conta única) | o pç foi a última edição em 83 de 88 casos |
-| G2 — total 0 com tamanhos | 44 linhas | cor sai do card (D3 + D4) | "zerado = não vai usar" |
+| G2 — total 0 com tamanhos | 44 linhas | cor sai do card (D3 + D4); em card com todas as cores em 0, só zera os tamanhos e a cor fica | "zerado = não vai usar" |
 | G3 — total > 0 sem tamanhos (novo na recontagem) | 31 linhas / 13 cards | tamanhos destrinchados pelo pç e proporção | a trava recusaria na próxima gravação |
-| Cor com 0 pç e tamanhos zerados | 86 linhas / 30 cards (recontar) | cor sai do card (D4) | mesma regra; hoje travam o kanban "grade em todas as variantes" |
+| Cor com 0 pç e tamanhos zerados | 86 linhas / 30 cards (recontar) | cor sai do card (D4), **exceto** em card com todas as cores em 0 (fica — ainda não planejado; 10 cards hoje) | mesma regra; hoje travam o kanban "grade em todas as variantes" |
+| Forro/Tecido 2 sem casamento gravado | 155 linhas / 61 cards | grava a ligação resolvida pela cor base (5.4) | reserva = necessidade; renumerar não desloca |
 | Buraco na numeração do Tecido 1 | 11 cards | renumerar 1..n com a grade acompanhando; casar grade órfã pela cor | Planejamento esconde cores hoje |
 | T1/T2 trocados no plano | 3 vagas (BLUSA MARIENE, VESTIDO CLEO, VESTIDO ANDREZA) | plano renumerado pelo BOM | o BOM manda |
 | Programada | 156 cards sem; 166 linhas/47 cards (Ave Rara) + 2/1 (Delight) restauráveis | restaura da foto; nos outros grava a grade corrigida como meta | D6 |
@@ -165,7 +171,12 @@ Mapa de impacto (`mapa-impacto.py`, termos `modelo_grades`, `grades_programada`)
 5. Proporção da vaga só vale para vaga sem card; criar card leva a proporção.
 6. Unicidade (card, tipo, número) em `modelo_tecidos`.
 7. Reprovados entram na correção; ECHARPE TATY e vaga Ark ficam fora.
-8. Trava vale para todas as origens (PA/PI já obedece hoje).
+8. Trava vale para todas as origens (PA/PI e revenda já obedecem hoje); "0 = x", renumeração e captura da meta valem só para card interno; preservar a Programada vale para todos.
+9. "0 = x" é só o gesto do Plan. Tecido; card com todas as cores em 0 fica com as cores ("ainda não planejado").
+10. Cor distribuída por loja: tamanhos = soma das lojas (não a conta única direta).
+11. A cópia do plano derivada leva a estrutura toda do card (blocos, cores, consumo/perda), não só as quantidades.
+12. Forro no automático: regra da cor base no banco e na tela, ligação gravada no card; a reserva para de ligar por posição.
+13. Salvar manda só o que mudou; conflito de duas pessoas na mesma vaga segue o aviso por vaga de hoje.
 
 ## 12. O que fica para quem constrói
 
