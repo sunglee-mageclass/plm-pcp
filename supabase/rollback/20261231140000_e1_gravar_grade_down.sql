@@ -11,7 +11,6 @@ SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
 SET LOCAL transaction_timeout = '30s';
-SET LOCAL check_function_bodies = off;
 
 DO $guarda$
 DECLARE
@@ -35,8 +34,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_plano_derivar(uuid)', '876cc3bbc12acc51424be2c70e4169ea'),
       ('public._e1_card_ligar_forros(uuid)', '7d24eb5bea1409b26673ba49bc16655f'),
-      ('public._e1_t1_compactar(uuid)', '7a5208535b0989652a6839ce6b17d43d'),
-      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '73049bc4d700447613f10a262d17aa19')
+      ('public._e1_t1_compactar(uuid)', '9ec402b5a65a968562b5adb9524256da'),
+      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '21dd300904ed81742bc010efbcac2e79')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));

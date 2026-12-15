@@ -151,6 +151,50 @@ async function bloco(c: PgClient, m: string, fx: Fx, tipo: string, numero: numbe
   });
 }
 
+/**
+ * CAD do card (como postgres, sem JWT) com o T1 DO CAD (cad_tecidos tipo 'tecido' nr 1 + variantes [variante, ordem]) e as cad_grades [numero, marcador, total]:
+ * `grades_planejadas` = {<marcador>: 1} (diz de que COR a linha e: o teste confere "cor a cor", nunca so por numero). `vars = null` = CAD sem cad_tecidos.
+ */
+async function cadComT1(c: PgClient, m: string, fx: Fx, vars: [string, number][] | null, grades: [number, string, number][] = []): Promise<string> {
+  return semJwt(c, async () => {
+    const cad = (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, m])).id;
+    if (vars) {
+      const ct = (await um<{ id: string }>(c, `INSERT INTO public.cad_tecidos (cad_id, artigo_id, numero, tipo) VALUES ($1, $2, 1, 'tecido') RETURNING id`, [cad, fx.art])).id;
+      for (const [nome, ordem] of vars) {
+        await c.query(`INSERT INTO public.cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, $3::int)`, [ct, fx.vt[nome], ordem]);
+      }
+    }
+    for (const [vn, marca, tot] of grades) {
+      await c.query(`INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grade_total_planejada) VALUES ($1, $2::int, $3::jsonb, $4::int)`, [cad, vn, J({ [marca]: 1 }), tot]);
+    }
+    return cad;
+  });
+}
+/** [ordem, nome_variante] do T1 do CAD, na ordem. */
+const ctvDoCad = async (c: PgClient, cad: string): Promise<[number, string][]> =>
+  (
+    await c.query(
+      `SELECT x.ordem, vt.nome_variante AS n FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id JOIN public.variantes_tecido vt ON vt.id = x.variante_tecido_id
+        WHERE ct.cad_id = $1 AND ct.tipo = 'tecido' AND ct.numero = 1 ORDER BY x.ordem`,
+      [cad],
+    )
+  ).rows.map((r) => [r.ordem, r.n] as [number, string]);
+/** [numero, marcador] das cad_grades do CAD, na ordem. */
+const cadGrades = async (c: PgClient, cad: string): Promise<[number, string][]> =>
+  (await c.query(`SELECT variante_numero AS v, grades_planejadas AS g FROM public.cad_grades WHERE cad_id = $1 ORDER BY variante_numero`, [cad])).rows.map((r) => [r.v, Object.keys(r.g)[0]] as [number, string]);
+/** ctid de TODAS as linhas que a compactacao pode mexer (BOM, grade do card, CAD): prova "nada mudou". */
+const fotoFisica = async (c: PgClient, m: string): Promise<string[]> =>
+  (
+    await c.query(
+      `SELECT 'mtv:' || mtv.ctid::text AS x FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id WHERE mt.modelo_id = $1
+       UNION ALL SELECT 'mg:' || ctid::text FROM public.modelo_grades WHERE modelo_id = $1
+       UNION ALL SELECT 'ctv:' || x.ctid::text FROM public.cad JOIN public.cad_tecidos ct ON ct.cad_id = cad.id JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id WHERE cad.modelo_id = $1
+       UNION ALL SELECT 'cg:' || g.ctid::text FROM public.cad JOIN public.cad_grades g ON g.cad_id = cad.id WHERE cad.modelo_id = $1
+       ORDER BY 1`,
+      [m],
+    )
+  ).rows.map((r) => r.x);
+
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_gravar e cia.)", () => {
   // ───────────────────────────────────────────── modo TAMANHOS ─────────────────────────────────────────────
@@ -450,6 +494,14 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
         ["variante_numero repetido", [{ variante_numero: 1, grades: { "34|PPP": 1 } }, { variante_numero: 1, grades: { "34|PPP": 2 } }], null, "recusa", /^grade_linha_invalida: variante_numero 1 repetido/],
         ["de repetido", [{ variante_numero: 1, de: 1, grades: { "34|PPP": 1 } }, { variante_numero: 2, de: 1, grades: { "34|PPP": 2 } }], null, "recusa", /^grade_linha_invalida: duas linhas reivindicam a mesma cor de origem \(de 1\)/],
         ["de invalido", [{ variante_numero: 1, de: "x", grades: { "34|PPP": 1 } }], null, "recusa", /^grade_linha_invalida: de da linha 1/],
+        ["variante_numero que nao cabe em integer", [{ variante_numero: "9999999999", grades: { "34|PPP": 1 } }], null, "recusa", /^grade_linha_invalida: variante_numero da linha 1/],
+        // `grade_total` que nao e numero: P0001 ASCII (antes: o 22P02 cru do ::numeric), nada gravado - nem a linha valida que vem antes
+        ["grade_total texto", [{ variante_numero: 1, grades: { "34|PPP": 2 }, grade_total: 2 }, { variante_numero: 2, grades: { "34|PPP": 1 }, grade_total: "abc" }], null, "recusa", /^grade_linha_invalida: v2 grade_total/],
+        ["grade_total objeto", [{ variante_numero: 3, grades: { "34|PPP": 1 }, grade_total: { a: 1 } }], null, "recusa", /^grade_linha_invalida: v3 grade_total/],
+        ["grade_total booleano", [{ variante_numero: 3, grade_total: true }], null, "recusa", /^grade_linha_invalida: v3 grade_total/],
+        ["grade_total notacao cientifica", [{ variante_numero: 4, grades: { "34|PPP": 1 }, grade_total: "1e3" }], null, "pc_vale", /^grade_linha_invalida: v4 grade_total/],
+        ["grade_total fora de integer", [{ variante_numero: 5, grades: { "34|PPP": 1 }, grade_total: 99999999999 }], null, "recusa", /^grade_linha_invalida: v5 grade_total/],
+        ["tamanhos somam mais que integer", [{ variante_numero: 6, grades: { "34|PPP": 2000000000, "36|PP": 2000000000 } }], null, "recusa", /^grade_linha_invalida: v6 soma dos tamanhos fora do limite/],
       ];
       for (const [nome, linhas, prop, inc, re] of casos) {
         const e = await tentaGravar(c, m, linhas, prop, inc);
@@ -478,16 +530,14 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
         return { oc: o, item: it };
       });
       expect(oc).toBeTruthy();
-      const cad = await semJwt(c, async () => {
-        const id = (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, m])).id;
-        await c.query(`INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grade_total_planejada) VALUES ($1, 2, '{"34|PPP":3}'::jsonb, 3), ($1, 4, '{"36|PP":5}'::jsonb, 5)`, [id]);
+      const cad = await cadComT1(c, m, fx, [["a", 2], ["b", 4]], [[2, "cor_a", 3], [4, "cor_b", 5]]);
+      await semJwt(c, async () => {
         for (const [ord, qtd] of [[2, 10], [4, 20]]) {
           await c.query(
             `INSERT INTO public.modelo_tecido_oc_links (tenant_id, modelo_id, tipo, numero, ordem, variante_tecido_id, oc_tecido_item_id, quantidade_m, prioridade) VALUES ($1, $2, 'tecido', 1, $3, $4, $5, $6, 1)`,
             [T, m, ord, fx.vt[ord === 2 ? "a" : "b"], item, qtd],
           );
         }
-        return id;
       });
       const r = await um<{ r: Record<string, number> }>(c, `SELECT public._e1_t1_compactar($1::uuid) AS r`, [m]);
       expect(r.r).toEqual({ "2": 1, "4": 2 });
@@ -498,10 +548,13 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
       expect(links).toEqual([{ ordem: 1, q: 10 }, { ordem: 2, q: 20 }]);
       const cg = (await c.query(`SELECT variante_numero AS v, grade_total_planejada AS t FROM public.cad_grades WHERE cad_id = $1 ORDER BY variante_numero`, [cad])).rows;
       expect(cg).toEqual([{ v: 1, t: 3 }, { v: 2, t: 5 }]);
-      // já contíguo: devolve {} e não escreve nada
-      const x0 = await xmins(c, m);
+      // ruling 21: o T1 do CAD acompanha POR COR (variante_tecido_id) e a cad_grade de cada cor continua sendo a DELA
+      expect(await ctvDoCad(c, cad)).toEqual([[1, "a"], [2, "b"]]);
+      expect(await cadGrades(c, cad)).toEqual([[1, "cor_a"], [2, "cor_b"]]);
+      // já contíguo: devolve {} e não escreve nada (BOM, grade do card e CAD)
+      const f0 = await fotoFisica(c, m);
       expect((await um<{ r: unknown }>(c, `SELECT public._e1_t1_compactar($1::uuid) AS r`, [m])).r).toEqual({});
-      expect(await xmins(c, m)).toEqual(x0);
+      expect(await fotoFisica(c, m)).toEqual(f0);
     });
   });
 
@@ -520,22 +573,22 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
         const o = (await um<{ id: string }>(c, `INSERT INTO public.ocs_tecido (tenant_id, numero_pedido) VALUES ($1, 'ITEST-E1B2b') RETURNING id`, [T])).id;
         return (await um<{ id: string }>(c, `INSERT INTO public.ocs_tecido_itens (oc_tecido_id, artigo_id, quantidade_pedida) VALUES ($1, $2, 50) RETURNING id`, [o, fx.art])).id;
       });
-      const cad = await semJwt(c, async () => {
-        const id = (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, m])).id;
-        for (const v of [2, 3, 4]) await c.query(`INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grade_total_planejada) VALUES ($1, $2::int, '{}'::jsonb, $3::int)`, [id, v, v]);
+      const cad = await cadComT1(c, m, fx, [["a", 2], ["b", 3], ["c", 4]], [[2, "cor_a", 2], [3, "cor_b", 3], [4, "cor_c", 4]]);
+      await semJwt(c, async () => {
         for (const [o, n] of [[2, "a"], [3, "b"], [4, "c"]] as [number, string][]) {
           await c.query(
             `INSERT INTO public.modelo_tecido_oc_links (tenant_id, modelo_id, tipo, numero, ordem, variante_tecido_id, oc_tecido_item_id, quantidade_m, prioridade) VALUES ($1, $2, 'tecido', 1, $3::int, $4, $5, $6::numeric, 1)`,
             [T, m, o, fx.vt[n], item, o],
           );
         }
-        return id;
       });
       const r = await um<{ r: Record<string, number> }>(c, `SELECT public._e1_t1_compactar($1::uuid) AS r`, [m]);
       expect(r.r).toEqual({ "2": 1, "3": 2, "4": 3 });
       expect((await ler(c, m)).map((x) => [x.v, x.t])).toEqual([[1, 2], [2, 3], [3, 4]]);
       expect((await c.query(`SELECT ordem, quantidade_m::int AS q FROM public.modelo_tecido_oc_links WHERE modelo_id = $1 ORDER BY ordem`, [m])).rows).toEqual([{ ordem: 1, q: 2 }, { ordem: 2, q: 3 }, { ordem: 3, q: 4 }]);
       expect((await c.query(`SELECT variante_numero AS v, grade_total_planejada AS t FROM public.cad_grades WHERE cad_id = $1 ORDER BY variante_numero`, [cad])).rows).toEqual([{ v: 1, t: 2 }, { v: 2, t: 3 }, { v: 3, t: 4 }]);
+      expect(await ctvDoCad(c, cad)).toEqual([[1, "a"], [2, "b"], [3, "c"]]);
+      expect(await cadGrades(c, cad)).toEqual([[1, "cor_a"], [2, "cor_b"], [3, "cor_c"]]);
       // card já enviado à Explosão e card de revenda: no-op {} (nenhuma escrita)
       for (const o of [{ enviadoCad: true }, { origem: "revenda" }]) {
         const x = await mk(o);
@@ -558,7 +611,7 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
         const m = await novoCard(c);
         await bloco(c, m, fx, "tecido", 1, [["a", 2, null], ["b", 4, null]]);
         await semeia(c, m, [{ v: 2, g: { "34|PPP": 3 }, t: 3 }, { v: 4, g: { "36|PP": 5 }, t: 5 }]);
-        const cad = await semJwt(c, async () => (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, m])).id);
+        const cad = await cadComT1(c, m, fx, [["a", 2], ["b", 4]], [[2, "cor_a", 3], [4, "cor_b", 5]]);
         return { m, cad };
       };
       const checa = async (m: string, esperado: string) => {
@@ -600,6 +653,83 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
       const e = await tenta(c, () => um(c, `SELECT public._e1_t1_compactar($1::uuid)`, [k.m]));
       expect(e?.msg).toBe("renumerar_bloqueado: grade_sem_cor");
       expect(await xmins(c, k.m)).toEqual(x0);
+    });
+  });
+
+  it("compactar (ruling 21): cad_grades SEM cor no T1 do CAD (os 3 cards reais: BOM {1,2,4}, cad_grades {2,3,4,5}) saem e o resto compacta; o T1 do CAD e a grade acompanham a cor", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["a", "b", "c"], [["a", "a"], ["b", "b"], ["c", "c"]]);
+      const m = await novoCard(c);
+      await bloco(c, m, fx, "tecido", 1, [["a", 1, null], ["b", 2, null], ["c", 4, null]]);
+      await semeia(c, m, [{ v: 1, g: { "34|PPP": 1 }, t: 1 }, { v: 2, g: { "34|PPP": 2 }, t: 2 }, { v: 4, g: { "34|PPP": 4 }, t: 4 }]);
+      // o CAD tem as 3 cores do BOM (mesma numeração) e cad_grades {2,3,4,5}: 3 e 5 não são cor de ninguém (órfãs); 4 (cor c) cairia em cima da órfã 3
+      const cad = await cadComT1(c, m, fx, [["a", 1], ["b", 2], ["c", 4]], [[2, "cor_b", 2], [3, "orfa_3", 3], [4, "cor_c", 4], [5, "orfa_5", 5]]);
+      const r = await um<{ r: Record<string, number> }>(c, `SELECT public._e1_t1_compactar($1::uuid) AS r`, [m]);
+      expect(r.r).toEqual({ "4": 3 });
+      expect(await cadGrades(c, cad)).toEqual([[2, "cor_b"], [3, "cor_c"]]); // órfãs apagadas; a cor c foi para o 3 com a grade DELA
+      expect(await ctvDoCad(c, cad)).toEqual([[1, "a"], [2, "b"], [3, "c"]]);
+      expect((await ler(c, m)).map((x) => [x.v, x.t])).toEqual([[1, 1], [2, 2], [3, 4]]);
+      // já compacto: a 2ª chamada não escreve mais nada
+      const f0 = await fotoFisica(c, m);
+      expect((await um<{ r: unknown }>(c, `SELECT public._e1_t1_compactar($1::uuid) AS r`, [m])).r).toEqual({});
+      expect(await fotoFisica(c, m)).toEqual(f0);
+    });
+  });
+
+  it("compactar (ruling 21): o CAD é remapeado POR COR e nunca por número (numeração do CAD ≠ a do BOM); a grade do CAD fica com a cor dela", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["a", "b"], [["a", "a"], ["b", "b"]]);
+      const mk = async (cadVars: [string, number][], cadGr: [number, string, number][]) => {
+        const m = await novoCard(c);
+        await bloco(c, m, fx, "tecido", 1, [["a", 2, null], ["b", 4, null]]); // BOM: a=2, b=4 -> a=1, b=2
+        await semeia(c, m, [{ v: 2, g: { "34|PPP": 2 }, t: 2 }, { v: 4, g: { "34|PPP": 4 }, t: 4 }]);
+        return { m, cad: await cadComT1(c, m, fx, cadVars, cadGr) };
+      };
+      // (i) o CAD já está contíguo (a=1, b=2): o mapa por NÚMERO do BOM ({2:1, 4:2}) levaria a grade da cor b (vn 2) para o 1 — por cor nada muda no CAD
+      let k = await mk([["a", 1], ["b", 2]], [[1, "cor_a", 1], [2, "cor_b", 2]]);
+      expect((await um<{ r: unknown }>(c, `SELECT public._e1_t1_compactar($1::uuid) AS r`, [k.m])).r).toEqual({ "2": 1, "4": 2 });
+      expect(await ctvDoCad(c, k.cad)).toEqual([[1, "a"], [2, "b"]]);
+      expect(await cadGrades(c, k.cad)).toEqual([[1, "cor_a"], [2, "cor_b"]]);
+      // (ii) o CAD numera ao contrário (a=4, b=2): a cor a vai 4 -> 1, a b fica no 2; a grade de cada uma vai junto
+      k = await mk([["a", 4], ["b", 2]], [[2, "cor_b", 2], [4, "cor_a", 4]]);
+      await um(c, `SELECT public._e1_t1_compactar($1::uuid)`, [k.m]);
+      expect(await ctvDoCad(c, k.cad)).toEqual([[1, "a"], [2, "b"]]);
+      expect(await cadGrades(c, k.cad)).toEqual([[1, "cor_a"], [2, "cor_b"]]);
+      // (iii) sem CAD: só o BOM e a grade do card
+      const sem = await novoCard(c);
+      await bloco(c, sem, fx, "tecido", 1, [["a", 2, null], ["b", 4, null]]);
+      await semeia(c, sem, [{ v: 2, g: { "34|PPP": 2 }, t: 2 }]);
+      expect((await um<{ r: unknown }>(c, `SELECT public._e1_t1_compactar($1::uuid) AS r`, [sem])).r).toEqual({ "2": 1, "4": 2 });
+      expect((await ler(c, sem)).map((x) => x.v)).toEqual([1]);
+    });
+  });
+
+  it("compactar (ruling 21): CAD cujas cores do T1 NÃO são as do BOM → P0001 renumerar_bloqueado: cad_diverge, antes de qualquer DML (BOM, grade e CAD intactos)", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["a", "b", "c"], [["a", "a"], ["b", "b"], ["c", "c"]]);
+      const casos: [string, [string, number][] | null, [string, number][] | undefined][] = [
+        ["CAD com uma cor a MAIS", [["a", 2], ["b", 4], ["c", 5]], undefined],
+        ["CAD com uma cor a MENOS", [["a", 2]], undefined],
+        ["CAD sem cad_tecidos", null, undefined],
+        ["CAD com outra cor no lugar da b", [["a", 2], ["c", 4]], undefined],
+        ["CAD com a mesma cor repetida", [["a", 2], ["a", 3], ["b", 4]], undefined],
+        ["CAD com ordem repetida", [["a", 2], ["b", 2]], undefined],
+      ];
+      for (const [nome, vars] of casos) {
+        const m = await novoCard(c);
+        await bloco(c, m, fx, "tecido", 1, [["a", 2, null], ["b", 4, null]]);
+        await semeia(c, m, [{ v: 2, g: { "34|PPP": 2 }, t: 2 }, { v: 4, g: { "34|PPP": 4 }, t: 4 }]);
+        const cad = await cadComT1(c, m, fx, vars, [[2, "cor_a", 2], [4, "cor_b", 4]]);
+        const f0 = await fotoFisica(c, m);
+        const e = await tenta(c, () => um(c, `SELECT public._e1_t1_compactar($1::uuid)`, [m]));
+        expect(e?.code, nome).toBe("P0001");
+        expect(e?.msg, nome).toBe("renumerar_bloqueado: cad_diverge");
+        expect(await fotoFisica(c, m), `${nome}: nada muda`).toEqual(f0);
+        expect(await cadGrades(c, cad), nome).toEqual([[2, "cor_a"], [4, "cor_b"]]); // as cad_grades (inclusive as que seriam órfãs) NÃO foram apagadas
+      }
     });
   });
 

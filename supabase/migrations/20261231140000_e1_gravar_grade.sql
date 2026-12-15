@@ -6,7 +6,9 @@
 --   NOVAS (DEFINER, search_path=public, REVOKE de PUBLIC, anon e authenticated + GRANT service_role):
 --   1) public._e1_plano_derivar(_modelo uuid) RETURNS jsonb   STUB (RETURN '[]'): a derivacao da copia do plano entra na T3 (CREATE OR REPLACE por cima)
 --   2) public._e1_card_ligar_forros(_modelo uuid) RETURNS void   R5b: liga o forro/T2 do BOM (complementa_variante_ids) pelo automatico da cor base; so interno
---   3) public._e1_t1_compactar(_modelo uuid) RETURNS jsonb   R7: renumera as cores do Tecido 1 para 1..n e leva grade/oc_links/cad_grades; {"<antigo>": <novo>}
+--   3) public._e1_t1_compactar(_modelo uuid) RETURNS jsonb   R7: renumera as cores do Tecido 1 para 1..n e leva grade/oc_links e, do CAD ainda nao enviado ao corte,
+--      cad_tecido_variantes.ordem do T1 (POR COR: mesma variante_tecido_id) e cad_grades (acompanha a cor; as sem cor no CAD sao apagadas); CAD cujas cores do T1 nao
+--      sao as do BOM = P0001 renumerar_bloqueado: cad_diverge; {"<antigo>": <novo>}
 --   4) public._e1_grade_gravar(_modelo uuid, _linhas jsonb, _proporcoes jsonb DEFAULT NULL, _incoerente text DEFAULT 'recusa') RETURNS jsonb
 --      A gravacao UNICA de modelo_grades: conjunto completo (linha ausente some), `de` (renumeracao), modo TAMANHOS x PC, total = soma ('recusa' P0001 grade_nao_fecha
 --      so em linha MUDADA | 'pc_vale'), linha sem peca nao grava, conta unica e "fora da proporcao" SO em card interno, Programada preservada por `de` e capturada
@@ -23,6 +25,7 @@
 --
 -- DEPLOY: banco ANTES do site (nada no site depende; o Salvar de hoje continua valendo, agora com total = soma). Ordem do kit: 130000 -> 140000 -> 150000 -> 160000 -> SITE.
 -- Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
+-- CORPOS VALIDADOS: sem `SET LOCAL check_function_bodies = off` (as 4 novas sao criadas ANTES dos cores que as chamam; erro de sintaxe plpgsql aborta a ida).
 -- TRAVAS: SO catalogo (4 CREATE FUNCTION + 6 CREATE OR REPLACE + ACL). Nenhuma trava de tabela de public, nada em auth/storage/realtime. lock_timeout 1500ms: 55P03
 -- ou 40P01 = nada mudou, rodar de novo. Qualquer hora.
 -- Idempotente: a guarda aceita os 6 cores TODOS no ANTES com as 4 novas AUSENTES (1a vez) ou TODOS no DEPOIS com as 4 novas no DEPOIS (reaplicacao); qualquer outro
@@ -57,10 +60,10 @@
 --     DEPOIS 7d24eb5bea1409b26673ba49bc16655f
 --   public._e1_t1_compactar(uuid)
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS 7a5208535b0989652a6839ce6b17d43d
+--     DEPOIS 9ec402b5a65a968562b5adb9524256da
 --   public._e1_grade_gravar(uuid,jsonb,jsonb,text)
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS 73049bc4d700447613f10a262d17aa19
+--     DEPOIS 21dd300904ed81742bc010efbcac2e79
 --   dependencias (md5 COMPLETO exigido pela guarda; as funcoes novas as chamam; todas da migration 20261231130000):
 --     public._e1_tamanhos_loja(uuid)   632c4eccc4624e3ab65946b70110f16e   - grade de tamanhos da loja (tenant_config.tamanhos_grade)
 --     public._e1_destrinchar(integer,jsonb,text[],text)   32ee7f8c4ca0441c36a48855cfe21f1a   - a CONTA UNICA (maior resto sobre _split_maior_resto)
@@ -69,12 +72,11 @@
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231140000_e1_gravar_grade_down.sql (devolve os 6 textos de ANTES e DROPa as 4 novas) DEPOIS dos _down das migrations
 -- SEGUINTES da frente (180000 -> 160000 -> 150000), que usam estas funcoes; o _down desta RECUSA enquanto a _e1_plano_derivar nao for o stub (a 150000 volta primeiro).
--- INVERSOS ANTIGOS que passam a RECUSAR enquanto esta migration estiver viva (guarda md5 do ANTES): _salvar_modelo_bom_core: 20261221120000_fechamento_travas_down.sql; _salvar_cad_completo_core: 20261221120000_fechamento_travas_down.sql; _replicar_cards_plan_tecido_core: 20261229130000_ncm_replicar_so_valido_down.sql
+-- INVERSOS ANTIGOS que passam a RECUSAR enquanto esta migration estiver viva (guarda md5 do ANTES): _salvar_modelo_bom_core: +, +, 20261221120000_fechamento_travas_down.sql, PLM, PLM; _salvar_cad_completo_core: +, +, 20261221120000_fechamento_travas_down.sql, PLM, PLM; _salvar_grade_revenda_core: +, PLM; _replicar_cards_plan_tecido_core: +, +, 20261229130000_ncm_replicar_so_valido_down.sql, PLM, PLM; importar_modelo_linha: +, PLM; _aplicar_plan_tecido_grade_core: +, PLM
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
 SET LOCAL transaction_timeout = '30s';
-SET LOCAL check_function_bodies = off;
 
 -- ======================================================================================================================================
 -- 0) GUARDA: dependencias da T1 no md5 COMPLETO; os 6 cores TODOS no ANTES (com as 4 novas ausentes) ou TODOS no DEPOIS (com as 4 novas no DEPOIS)
@@ -121,8 +123,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_plano_derivar(uuid)', '876cc3bbc12acc51424be2c70e4169ea'),
       ('public._e1_card_ligar_forros(uuid)', '7d24eb5bea1409b26673ba49bc16655f'),
-      ('public._e1_t1_compactar(uuid)', '7a5208535b0989652a6839ce6b17d43d'),
-      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '73049bc4d700447613f10a262d17aa19')
+      ('public._e1_t1_compactar(uuid)', '9ec402b5a65a968562b5adb9524256da'),
+      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '21dd300904ed81742bc010efbcac2e79')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -236,17 +238,25 @@ DECLARE
   v_cad uuid;
   v_corte boolean;
   v_map jsonb := '{}'::jsonb;
+  v_nova jsonb := '{}'::jsonb;
+  v_cmap jsonb := '{}'::jsonb;
   v_i integer := 0;
   v_novos integer[];
+  v_cordens integer[];
+  v_nova_c integer;
   r record;
   c_off constant integer := 1000000;
 BEGIN
   -- R7 (renumeracao do Tecido 1, so card INTERNO ainda NAO enviado a Explosao): as cores do T1 passam a 1..n na ordem atual (`ordem`, id) e o que e
-  -- chaveado pelo numero acompanha: modelo_grades.variante_numero, modelo_tecido_oc_links.ordem (tecido nr 1) e cad_grades.variante_numero do CAD que ainda
-  -- NAO foi ao corte. modelo_skus nao precisa (a chave e o uuid da variante). Devolve {"<antigo>": <novo>} so do que MUDA; vazio = ja contiguo (nenhuma DML).
-  -- Card com linha em cq_variantes, cq_pos_variantes, direcionamento ou direcionamento_lojas = P0001 renumerar_bloqueado: <tabela> (nada muda).
-  -- NAO remapeia cad_tecido_variantes.ordem do CAD ainda nao enviado (R7 nao manda): o proximo Salvar do CAD ou o Enviar a Explosao reescreve essas linhas a
-  -- partir do BOM (montarCadPayload/_enviar_modelo_para_cad_core), e a poda do CAD (_poda_variantes_cad) so roda depois dessa reescrita.
+  -- chaveado pelo numero acompanha: modelo_grades.variante_numero, modelo_tecido_oc_links.ordem (tecido nr 1) e, do CAD que ainda NAO foi ao corte,
+  -- cad_tecido_variantes.ordem do T1 e cad_grades.variante_numero. modelo_skus nao precisa (a chave e o uuid da variante). Devolve {"<antigo>": <novo>} so
+  -- do que MUDA NO BOM; vazio = ja contiguo (nenhuma DML). Card com linha em cq_variantes, cq_pos_variantes, direcionamento ou direcionamento_lojas do CAD =
+  -- P0001 renumerar_bloqueado: <tabela> (nada muda).
+  -- CAD (ruling 21): o CAD e remapeado POR COR, nunca por numero (o CAD pode ter numeracao diferente da do BOM). (1) cad_grades sem cor no T1 do CAD (a mesma
+  -- regra da poda do CAD: o numero tem de ser `ordem` de uma cor do T1 do CAD) sao APAGADAS; (2) cad_tecido_variantes.ordem do T1 vai para a ordem nova da
+  -- MESMA variante_tecido_id no BOM, e cad_grades acompanha a cor (numero antigo do CAD -> cor -> numero novo); (3) o conjunto de cores do T1 do CAD tem de ser
+  -- IGUAL ao do BOM (e sem cor repetida/nula nem ordem repetida), senao P0001 renumerar_bloqueado: cad_diverge (a T5 salva esses CADs pelo _salvar_cad_completo_core).
+  -- Todas as recusas vem ANTES de qualquer DML (uma recusa nao deixa nada pela metade). CAD ja enviado ao corte = cad_enviado_corte. Sem CAD = so o BOM.
   SELECT m.origem, coalesce(m.enviado_cad, false) INTO v_origem, v_enviado FROM public.modelos m WHERE m.id = _modelo;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'renumerar_modelo_inexistente' USING ERRCODE = 'P0001';
@@ -262,8 +272,11 @@ BEGIN
   IF v_mt IS NULL THEN
     RETURN '{}'::jsonb;
   END IF;
-  FOR r IN SELECT mtv.id, mtv.ordem FROM public.modelo_tecido_variantes mtv WHERE mtv.modelo_tecido_id = v_mt ORDER BY mtv.ordem, mtv.id LOOP
+  FOR r IN SELECT mtv.id, mtv.ordem, mtv.variante_tecido_id FROM public.modelo_tecido_variantes mtv WHERE mtv.modelo_tecido_id = v_mt ORDER BY mtv.ordem, mtv.id LOOP
     v_i := v_i + 1;
+    IF r.variante_tecido_id IS NOT NULL THEN
+      v_nova := v_nova || jsonb_build_object(r.variante_tecido_id::text, v_i);
+    END IF;
     IF r.ordem <> v_i THEN
       v_map := v_map || jsonb_build_object(r.ordem::text, v_i);
     END IF;
@@ -293,11 +306,55 @@ BEGIN
       RAISE EXCEPTION 'renumerar_bloqueado: direcionamento_lojas' USING ERRCODE = 'P0001';
     END IF;
   END IF;
-  -- linha de grade SEM cor (numero que nao e ordem do T1) cujo numero e um DESTINO da renumeracao: nao decide por ninguem (nunca duas linhas no mesmo numero)
+  -- linha de grade do CARD sem cor (numero que nao e ordem do T1) cujo numero e um DESTINO da renumeracao: nao decide por ninguem (nunca duas linhas no mesmo numero)
   SELECT array_agg(x.value::integer) INTO v_novos FROM jsonb_each_text(v_map) AS x;
-  IF EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = _modelo AND NOT jsonb_exists(v_map, g.variante_numero::text) AND g.variante_numero = ANY (v_novos))
-     OR (v_cad IS NOT NULL AND EXISTS (SELECT 1 FROM public.cad_grades g WHERE g.cad_id = v_cad AND NOT jsonb_exists(v_map, g.variante_numero::text) AND g.variante_numero = ANY (v_novos))) THEN
+  IF EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = _modelo AND NOT jsonb_exists(v_map, g.variante_numero::text) AND g.variante_numero = ANY (v_novos)) THEN
     RAISE EXCEPTION 'renumerar_bloqueado: grade_sem_cor' USING ERRCODE = 'P0001';
+  END IF;
+  -- CAD: as cores do T1 do CAD = as do BOM (por variante_tecido_id), sem cor nula/repetida nem ordem repetida; senao nao ha como saber qual numero e de qual cor
+  IF v_cad IS NOT NULL THEN
+    IF EXISTS (
+         SELECT 1 FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+          WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1 AND x.variante_tecido_id IS NULL)
+       OR EXISTS (
+         SELECT 1 FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+          WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1 GROUP BY x.variante_tecido_id HAVING count(*) > 1)
+       OR EXISTS (
+         SELECT 1 FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+          WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1 GROUP BY x.ordem HAVING count(*) > 1)
+       OR EXISTS (SELECT 1 FROM public.modelo_tecido_variantes mtv WHERE mtv.modelo_tecido_id = v_mt AND mtv.variante_tecido_id IS NOT NULL
+                   GROUP BY mtv.variante_tecido_id HAVING count(*) > 1)
+       OR EXISTS (
+         SELECT mtv.variante_tecido_id FROM public.modelo_tecido_variantes mtv WHERE mtv.modelo_tecido_id = v_mt AND mtv.variante_tecido_id IS NOT NULL
+         EXCEPT
+         SELECT x.variante_tecido_id FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+          WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1)
+       OR EXISTS (
+         SELECT x.variante_tecido_id FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+          WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1
+         EXCEPT
+         SELECT mtv.variante_tecido_id FROM public.modelo_tecido_variantes mtv WHERE mtv.modelo_tecido_id = v_mt AND mtv.variante_tecido_id IS NOT NULL) THEN
+      RAISE EXCEPTION 'renumerar_bloqueado: cad_diverge' USING ERRCODE = 'P0001';
+    END IF;
+    -- numero antigo do CAD -> numero novo da MESMA cor (so o que muda)
+    FOR r IN
+      SELECT x.ordem, x.variante_tecido_id
+        FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+       WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1
+       ORDER BY x.ordem
+    LOOP
+      v_nova_c := (v_nova ->> r.variante_tecido_id::text)::integer;
+      IF r.ordem <> v_nova_c THEN
+        v_cmap := v_cmap || jsonb_build_object(r.ordem::text, v_nova_c);
+      END IF;
+    END LOOP;
+    SELECT array_agg(x.ordem) INTO v_cordens
+      FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+     WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1;
+  END IF;
+  -- (0) CAD: grade sem cor no T1 do CAD sai (a mesma regra da poda do CAD), ANTES de qualquer renumeracao
+  IF v_cad IS NOT NULL AND EXISTS (SELECT 1 FROM public.cad_grades g WHERE g.cad_id = v_cad AND g.variante_numero <> ALL (v_cordens)) THEN
+    DELETE FROM public.cad_grades g WHERE g.cad_id = v_cad AND g.variante_numero <> ALL (v_cordens);
   END IF;
   -- (1) o proprio Tecido 1
   v_i := 0;
@@ -311,15 +368,26 @@ BEGIN
   UPDATE public.modelo_grades g
      SET variante_numero = (v_map ->> g.variante_numero::text)::integer
    WHERE g.modelo_id = _modelo AND jsonb_exists(v_map, g.variante_numero::text);
-  -- (3) vinculos de OC do Tecido 1 e (4) grade do CAD: ha UNIQUE no numero => 2 fases (leva os que mudam para uma faixa livre, depois poe o numero novo)
+  -- (3) vinculos de OC do Tecido 1: ha UNIQUE no numero => 2 fases (leva os que mudam para uma faixa livre, depois poe o numero novo)
   UPDATE public.modelo_tecido_oc_links l SET ordem = l.ordem + c_off
    WHERE l.modelo_id = _modelo AND l.tipo = 'tecido' AND l.numero = 1 AND jsonb_exists(v_map, l.ordem::text);
   UPDATE public.modelo_tecido_oc_links l SET ordem = (v_map ->> (l.ordem - c_off)::text)::integer
    WHERE l.modelo_id = _modelo AND l.tipo = 'tecido' AND l.numero = 1 AND l.ordem >= c_off;
-  IF v_cad IS NOT NULL THEN
+  -- (4) CAD: as variantes do T1 do CAD vao para a ordem nova da mesma cor e a grade do CAD acompanha a cor (UNIQUE (cad_id, variante_numero) => 2 fases)
+  IF v_cad IS NOT NULL AND v_cmap <> '{}'::jsonb THEN
+    FOR r IN
+      SELECT x.id, x.ordem, x.variante_tecido_id
+        FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+       WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1
+    LOOP
+      v_nova_c := (v_nova ->> r.variante_tecido_id::text)::integer;
+      IF r.ordem <> v_nova_c THEN
+        UPDATE public.cad_tecido_variantes SET ordem = v_nova_c WHERE id = r.id;
+      END IF;
+    END LOOP;
     UPDATE public.cad_grades g SET variante_numero = g.variante_numero + c_off
-     WHERE g.cad_id = v_cad AND jsonb_exists(v_map, g.variante_numero::text);
-    UPDATE public.cad_grades g SET variante_numero = (v_map ->> (g.variante_numero - c_off)::text)::integer
+     WHERE g.cad_id = v_cad AND jsonb_exists(v_cmap, g.variante_numero::text);
+    UPDATE public.cad_grades g SET variante_numero = (v_cmap ->> (g.variante_numero - c_off)::text)::integer
      WHERE g.cad_id = v_cad AND g.variante_numero >= c_off;
   END IF;
   RETURN v_map;
@@ -425,7 +493,7 @@ BEGIN
       RAISE EXCEPTION 'grade_linha_invalida: a linha % nao e um objeto', i USING ERRCODE = 'P0001';
     END IF;
     v_txt := e ->> 'variante_numero';
-    IF v_txt IS NULL OR v_txt !~ '^[0-9]+$' THEN
+    IF v_txt IS NULL OR v_txt !~ '^[0-9]+$' OR length(v_txt) > 9 THEN
       RAISE EXCEPTION 'grade_linha_invalida: variante_numero da linha % (esperado inteiro)', i USING ERRCODE = 'P0001';
     END IF;
     v_vn := v_txt::integer;
@@ -437,7 +505,7 @@ BEGIN
       v_de := v_vn;
       v_exp := v_exp || false;
     ELSE
-      IF v_txt !~ '^[0-9]+$' THEN
+      IF v_txt !~ '^[0-9]+$' OR length(v_txt) > 9 THEN
         RAISE EXCEPTION 'grade_linha_invalida: de da linha % (esperado inteiro)', i USING ERRCODE = 'P0001';
       END IF;
       v_de := v_txt::integer;
@@ -484,7 +552,15 @@ BEGIN
         FROM public.modelo_grades mg WHERE mg.id = v_oid[i];
     END IF;
     v_destr := false;
-    v_tot_in := round(NULLIF(btrim(e ->> 'grade_total'), '')::numeric);
+    -- `grade_total` que nao e numero (ou que nao cabe em integer) = P0001 ASCII, nunca o 22P02/22003 cru; so aqui, antes de qualquer DML
+    v_txt := btrim(coalesce(e ->> 'grade_total', ''));
+    IF v_txt <> '' AND (v_txt !~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' OR length(v_txt) > 12) THEN
+      RAISE EXCEPTION 'grade_linha_invalida: v% grade_total (esperado numero)', v_vn USING ERRCODE = 'P0001';
+    END IF;
+    v_tot_in := round(NULLIF(v_txt, '')::numeric);
+    IF abs(v_tot_in) > 2147483647 THEN
+      RAISE EXCEPTION 'grade_linha_invalida: v% grade_total (esperado numero)', v_vn USING ERRCODE = 'P0001';
+    END IF;
     IF jsonb_typeof(e -> 'grades') = 'object' THEN
       -- modo TAMANHOS
       v_g := e -> 'grades';
@@ -501,7 +577,7 @@ BEGIN
         -- linha legada que nao fecha, igual a gravada (nao foi mexida): passa como esta (a correcao unica cuida dela)
         v_t := v_tot_in;
       ELSE
-        RAISE EXCEPTION 'grade_nao_fecha: v% total % soma %', v_vn, v_tot_in::integer, v_soma::integer USING ERRCODE = 'P0001';
+        RAISE EXCEPTION 'grade_nao_fecha: v% total % soma %', v_vn, v_tot_in, v_soma USING ERRCODE = 'P0001';
       END IF;
     ELSE
       -- modo PC (so card interno)
@@ -519,6 +595,9 @@ BEGIN
         v_destr := true;
       END IF;
       v_soma := coalesce((SELECT sum(CASE jsonb_typeof(ce.value) WHEN 'number' THEN greatest(round((ce.value #>> '{}')::numeric), 0) WHEN 'string' THEN (CASE WHEN btrim(ce.value #>> '{}', E' \t\r\n') ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' THEN greatest(round(btrim(ce.value #>> '{}', E' \t\r\n')::numeric), 0) ELSE 0 END) ELSE 0 END) FROM jsonb_each(v_g) AS ce), 0);
+    END IF;
+    IF v_t > 2147483647 OR v_soma > 2147483647 THEN
+      RAISE EXCEPTION 'grade_linha_invalida: v% soma dos tamanhos fora do limite', v_vn USING ERRCODE = 'P0001';
     END IF;
     -- linha sem peca nao e gravada (a antiga, se havia, sai no DELETE)
     IF NOT (v_t > 0 OR v_soma > 0) THEN
@@ -1755,8 +1834,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_plano_derivar(uuid)', '876cc3bbc12acc51424be2c70e4169ea', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb'),
       ('public._e1_card_ligar_forros(uuid)', '7d24eb5bea1409b26673ba49bc16655f', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'void'),
-      ('public._e1_t1_compactar(uuid)', '7a5208535b0989652a6839ce6b17d43d', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb'),
-      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '73049bc4d700447613f10a262d17aa19', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb')
+      ('public._e1_t1_compactar(uuid)', '9ec402b5a65a968562b5adb9524256da', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb'),
+      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '21dd300904ed81742bc010efbcac2e79', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb')
     ) AS f(sig, md5esp, acl, ret)
   LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.md5esp THEN
