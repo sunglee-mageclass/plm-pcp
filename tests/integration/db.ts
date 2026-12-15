@@ -239,6 +239,22 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaHistq(client);
     }
+    // E1 — grade única do card (conta única, gravação única, derivação do plano, Salvar único, correção): com E1_TXN=1 as migrations 20261231130000…170000 que existem no
+    // repositório (e1-helpers: `E1_MIGS`, arquivo ausente = no-op) são aplicadas DENTRO desta txn, na ordem, DEPOIS de tudo (as já vivas na cópia são puladas) — ensaio do
+    // estado "depois" na suíte inteira sem tocar a cópia. A trava total (20261231180000, o ÚLTIMO do kit, horário calmo) fica de FORA: é o gancho seguinte. Cada ida faz SET LOCAL
+    // de 3 configurações (valem para a txn inteira): o helper as normaliza ao sair.
+    if (process.env.E1_TXN === "1") {
+      const { aplicaE1 } = await import("./e1-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaE1(client);
+    }
+    // E1 + trava: com E1_TRAVA_TXN=1 vale tudo do E1_TXN E TAMBÉM a 20261231180000 (trava total = soma + unicidade do bloco). Separado porque a trava recusa escrita que os
+    // testes antigos fazem de propósito (grade que não fecha) e porque, em produção, é o último passo, em horário calmo.
+    if (process.env.E1_TRAVA_TXN === "1") {
+      const { aplicaE1 } = await import("./e1-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaE1(client, "180000");
+    }
     await fn(client);
   } finally {
     try {
