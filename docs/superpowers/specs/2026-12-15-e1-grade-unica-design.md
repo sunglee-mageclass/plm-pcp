@@ -64,7 +64,7 @@ O registro da grade do card guarda **o total da cor** e, separado, **as peças p
 ### 5.2 Cor não usada: "x" e 0 pç (D4)
 
 - **Alcance (minha decisão):** a regra "0 = cor não usada" vale para o gesto **no Plan. Tecido** (digitar 0 ou apertar "x"), e só para card **interno**. Um 0 no Planejamento, no CAD ou num import segue como hoje (o Planejamento já poda a linha de grade sem peças, mas a cor continua no tecido — quem tira cor no Planejamento é o "— Remover —").
-- **Card ainda não planejado (minha decisão):** se **todas** as cores do Tecido 1 de um card estão com 0/sem pç, o card é tratado como "ainda sem quantidade" — as cores **ficam**. Só sai a cor zerada quando outra cor do mesmo card tem pç. Motivo: tirar todas as cores apagaria o tecido do card (o requisito "tecido com variante" do kanban cairia e o card poderia voltar de fase). A confirmação de hoje ("isto zeraria a grade do card") continua no Salvar.
+- **Sem exceção (D4, decisão do dono de 12/dez):** vale também quando TODAS as cores do card ficam com 0 — o card fica sem cores de tecido. A confirmação que já existe hoje ("isto tiraria todas as cores / zeraria a grade do card") continua no Salvar, para evitar o engano; e na correção única esses cards aparecem marcados na lista (10 hoje), porque podem voltar de fase no kanban ("tecido com variante").
 - **No card:** "x" e 0 pç têm **o mesmo efeito**: a cor **sai do card** (sai do Tecido 1 do BOM e a linha de grade some), e as cores seguintes são **renumeradas 1..n com a grade acompanhando** — exatamente como o "— Remover —" do Planejamento já faz (`removerVarianteDoBloco` + `remapGradesAposRemocao`). Por que sair do card e não ficar com 0: o requisito do kanban "grade em todas as variantes" exige pç > 0 em toda cor do Tecido 1 (`_avaliar_condicoes_kanban_core`); uma cor parada com 0 travaria o card para sempre.
 - **No Plan. Tecido:** a cor continua na vaga, apagadinha ("não usada"), para poder voltar digitando um pç. O "x" faz o mesmo e ainda a esconde da lista do grupo (como hoje). Digitar pç > 0 numa cor não usada a devolve ao card (última posição).
 - **Forro/Tecido 2 que só atendia essa cor** passa a 0 pelo cálculo da amarração (5.4) — e, no card, segue a mesma regra.
@@ -92,7 +92,7 @@ O registro da grade do card guarda **o total da cor** e, separado, **as peças p
 - **Quem o forro atende no automático = uma regra só (minha decisão):** hoje a tela liga o forro às cores do Tecido 1 pela **cor base** (`atendimentoDoBloco`) e a reserva de estoque, sem casamento gravado, liga **pela posição** (cor k do forro → cor k do Tecido 1). São regras diferentes, e a renumeração das cores deslocaria a ligação por posição. Fica: a regra da tela (cor base) passa a existir também no banco, com teste que compara as duas; a cada derivação o banco **grava no card a ligação já resolvida** (casamento explícito), e a reserva passa a ler sempre essa ligação. No plano, "automático" continua automático (cor nova da mesma cor base entra sozinha na próxima gravação). Hoje 155 linhas de forro/Tecido 2 em 61 cards estão sem casamento gravado — entram na correção única (a reserva delas pode mudar; aparece na lista).
 - **O aviso "N cor(es) de forro/Tecido 2 recalculada(s) pela amarração — salve para gravar" deixa de existir**: o que chega do banco já vem certo, então abrir a coleção não "suja" nada. Durante a edição a tela continua recalculando ao vivo (o pç do forro acompanha o que se digita), e o banco confere tudo ao salvar.
 - **Necessidade de tecido / Fazer pedido / Resumo** continuam lendo a cópia do plano — que agora é sempre igual ao card. A reserva continua lendo o card. Passam a dar o mesmo número.
-- **Distribuição por loja** (67 cores em 22 cards hoje, Ave Rara/Delight/Loja Teste): a soma das lojas é o pç da cor do Tecido 1. **O que acontece quando o Planejamento muda o total ou os tamanhos de uma cor distribuída está em aberto — pergunta ao dono (seção 9).**
+- **Distribuição por loja** (67 cores em 22 cards hoje, Ave Rara/Delight/Loja Teste): a soma das lojas é o pç da cor do Tecido 1. Quando o Planejamento muda o total ou os tamanhos de uma cor distribuída, **o banco refaz a distribuição mantendo a parte de cada loja** (P1 = A, seção 9).
 
 ### 5.5 Programada (meta) — D6
 
@@ -107,9 +107,9 @@ Números da cópia local (retrato de 11/12 23h32). **A lista definitiva é gerad
 | Grupo | Hoje (cópia) | O que faz | Por quê |
 |---|---|---|---|
 | G1 — total ≠ tamanhos, ambos > 0 | 44 linhas | o pç vale; tamanhos refeitos pela proporção atual (conta única) | o pç foi a última edição em 83 de 88 casos |
-| G2 — total 0 com tamanhos | 44 linhas | cor sai do card (D3 + D4); em card com todas as cores em 0, só zera os tamanhos e a cor fica | "zerado = não vai usar" |
+| G2 — total 0 com tamanhos | 44 linhas | cor sai do card (D3 + D4) | "zerado = não vai usar" |
 | G3 — total > 0 sem tamanhos (novo na recontagem) | 31 linhas / 13 cards | tamanhos destrinchados pelo pç e proporção | a trava recusaria na próxima gravação |
-| Cor com 0 pç e tamanhos zerados | 86 linhas / 30 cards (recontar) | cor sai do card (D4), **exceto** em card com todas as cores em 0 (fica — ainda não planejado; 10 cards hoje) | mesma regra; hoje travam o kanban "grade em todas as variantes" |
+| Cor com 0 pç e tamanhos zerados | 86 linhas / 30 cards (recontar) | cor sai do card (D4); card que fica sem nenhuma cor aparece marcado na lista (10 hoje) | mesma regra; hoje travam o kanban "grade em todas as variantes" |
 | Forro/Tecido 2 sem casamento gravado | 155 linhas / 61 cards | grava a ligação resolvida pela cor base (5.4) | reserva = necessidade; renumerar não desloca |
 | Buraco na numeração do Tecido 1 | 11 cards | renumerar 1..n com a grade acompanhando; casar grade órfã pela cor | Planejamento esconde cores hoje |
 | T1/T2 trocados no plano | 3 vagas (BLUSA MARIENE, VESTIDO CLEO, VESTIDO ANDREZA) | plano renumerado pelo BOM | o BOM manda |
@@ -147,9 +147,11 @@ Mapa de impacto (`mapa-impacto.py`, termos `modelo_grades`, `grades_programada`)
 | PA/PI | sob a trava | testar os gravadores |
 | **Manual** | `criacao.ts` (Plan. Tecido: Salvar único, cor não usada, só leitura em card travado, fim do aviso da amarração; Planejamento: aviso "fora da proporção", total = soma, conta única) e onde mais citar a grade | **sim, no mesmo lote** |
 
-## 9. Em aberto — para o dono
+## 9. Perguntas ao dono (todas respondidas)
 
-**P1. Distribuição por loja quando o Planejamento muda o total de uma cor distribuída.** Ex.: AZUL 100 pç distribuída Loja A 60 / Loja B 40; o Planejamento muda AZUL para 120.
+**P1 — RESPONDIDA pelo dono (15/dez): A.** Ao mudar no Planejamento o total/tamanhos de uma cor distribuída por loja, o banco refaz a distribuição sozinho mantendo a parte de cada loja (conta única entre as lojas; tamanhos de cada loja pela proporção); ajuste à mão numa célula dessa cor se perde e o Plan. Tecido avisa uma vez, dizendo card e cor.
+
+Texto original da pergunta: **Distribuição por loja quando o Planejamento muda o total de uma cor distribuída.** Ex.: AZUL 100 pç distribuída Loja A 60 / Loja B 40; o Planejamento muda AZUL para 120.
 - **A (recomendo)** o banco **refaz a distribuição sozinho mantendo a parte de cada loja**: A 72 / B 48 (mesma conta única); as células por tamanho de cada loja seguem a proporção. Ajuste à mão de célula naquela cor é perdido e o Plan. Tecido avisa uma vez nomeando card e cor. Combina com "salvar sozinho, sem alerta para resolver".
 - **B** não mexe na distribuição: fica 60/40 (= 100) com aviso âmbar no Plan. Tecido "a distribuição soma 100, a cor tem 120 — redistribua"; o Direcionamento usa a distribuição velha até alguém redistribuir.
 - **C** o Planejamento não deixa mudar a grade de cor distribuída ("distribuída por loja — mude no Plan. Tecido").
@@ -172,7 +174,7 @@ Mapa de impacto (`mapa-impacto.py`, termos `modelo_grades`, `grades_programada`)
 6. Unicidade (card, tipo, número) em `modelo_tecidos`.
 7. Reprovados entram na correção; ECHARPE TATY e vaga Ark ficam fora.
 8. Trava vale para todas as origens (PA/PI e revenda já obedecem hoje); "0 = x", renumeração e captura da meta valem só para card interno; preservar a Programada vale para todos.
-9. "0 = x" é só o gesto do Plan. Tecido; card com todas as cores em 0 fica com as cores ("ainda não planejado").
+9. "0 = x" é só o gesto do Plan. Tecido (0 no Planejamento/CAD/import segue como hoje).
 10. Cor distribuída por loja: tamanhos = soma das lojas (não a conta única direta).
 11. A cópia do plano derivada leva a estrutura toda do card (blocos, cores, consumo/perda), não só as quantidades.
 12. Forro no automático: regra da cor base no banco e na tela, ligação gravada no card; a reserva para de ligar por posição.
