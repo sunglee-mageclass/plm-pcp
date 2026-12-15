@@ -18,14 +18,14 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._e1_correcao_foto(uuid)', 'bc1cf2a6ceb5e5cc32981fd2a1a94ab9'),
+      ('public._e1_correcao_foto(uuid)', '20fd422cca24ca9067c734eda583b735'),
       ('public._e1_correcao_prog_foto(uuid)', '377199850f70cef655ccaa0833dfe58e'),
-      ('public._e1_correcao_lista_core(uuid[])', '9622df898ca9164e940a53714b116dc0'),
+      ('public._e1_correcao_lista_core(uuid[])', '27d807dee90c4af860fb4e6390ff6ecc'),
       ('public._e1_correcao_lista()', 'd1ca0459311b5fad65e69064f628f183'),
       ('public._e1_correcao_hash(jsonb)', '16d4c904eb5d975ff3032e22cfcde80d'),
       ('public._e1_correcao_card(uuid)', '475738eb5d40a2436a2d2ce227b39372'),
-      ('public._e1_correcao_rodar(jsonb,text,integer)', '4300d698663bf8ec905d1ef354bc61e9'),
-      ('public._e1_correcao_desfazer(uuid[])', 'c2b5aa313a77874d9e6e23097cd2dae8')
+      ('public._e1_correcao_rodar(jsonb,text,integer)', 'a65594b6e2eb61165c231b68a0ad8589'),
+      ('public._e1_correcao_desfazer(uuid[])', '89cc19371d835b365caef783ff3e9807')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));

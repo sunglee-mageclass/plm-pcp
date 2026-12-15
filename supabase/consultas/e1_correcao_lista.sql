@@ -1,6 +1,10 @@
 -- E1 · T5 · A LISTA da correção única da grade (SÓ LEITURA) — para o dono aprovar card a card ANTES do deploy.
 -- Gera: (1) o resumo por grupo, (2) a lista por card (o que o painel mostra), (3) o ARQUIVO CANÔNICO (as linhas dos cards ELEGÍVEIS) e o HASH + n que o kit confere.
 -- Nenhuma conta aqui: tudo vem de public._e1_correcao_lista() (a MESMA função que o _e1_correcao_rodar usa), então a lista que o dono vê é, por construção, a que o kit confere.
+-- FUSO: não importa o fuso desta sessão. A lista (antes_md5), a foto, o rodar e o desfazer fixam timezone = UTC dentro das funções (to_jsonb de timestamptz sai no fuso da sessão e mudaria o md5):
+-- aprovar com a lista gerada aqui e rodar/desfazer em outra sessão (outro fuso) NÃO faz o kit pular calado.
+-- KANBAN_REGREDIR / efeitos.kanban_pode_regredir (só leitura, SEMPRE a mais): loja com kanban MANUAL + requisito configurado na coluna do card (ou numa anterior) + CAD ainda não cortado com Real = Planejada
+-- que a correção regrava. A correção pode RECUAR esse card de coluna e gravar revisao_pendente.kanban (o #Erro da tela); o desfazer NÃO devolve a coluna nem o #Erro. A contagem está na seção 3 e no resumo (seção 1).
 -- A função vem da migration 20261231170000_e1_correcao (aplicada ANTES; ela não muda dado nenhum). Rodar como postgres, na cópia NOVA de produção do kit:
 --   PGOPTIONS='-c default_transaction_read_only=on' psql "<url>" -X -v ON_ERROR_STOP=1 -At -f supabase/consultas/e1_correcao_lista.sql
 -- (uma transação BEGIN READ ONLY ... ROLLBACK: o Postgres recusa qualquer escrita). Guarde a saída: o bloco "ARQUIVO CANONICO" é o que vai para o painel; o dono aprova linha a linha
@@ -32,6 +36,7 @@ SELECT coalesce(motivo, '(elegivel)') AS motivo, count(*) AS cards FROM public._
 \echo '######## 3) EFEITOS COLATERAIS dos elegíveis (o dono confere antes de aprovar) ########'
 SELECT count(*) FILTER (WHERE (efeitos ->> 'fica_sem_cores')::boolean) AS fica_sem_cores,
        count(*) FILTER (WHERE (efeitos ->> 'kanban_pode_mover')::boolean) AS kanban_pode_mover,
+       count(*) FILTER (WHERE (efeitos ->> 'kanban_pode_regredir')::boolean) AS kanban_pode_regredir,
        count(*) FILTER (WHERE (efeitos ->> 'custo_refeito')::boolean) AS custo_refeito,
        coalesce(sum((efeitos ->> 'skus_orfaos')::integer), 0) AS skus_orfaos,
        count(*) FILTER (WHERE (efeitos ->> 'reserva_muda')::boolean) AS reserva_muda,

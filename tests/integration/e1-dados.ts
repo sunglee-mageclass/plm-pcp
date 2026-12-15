@@ -51,14 +51,14 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
   // @@E1_BLOCO 160000 FIM@@
   // @@E1_BLOCO 170000 INICIO@@
   "170000": {
-    "public._e1_correcao_foto(uuid)": { antes: null, depois: "bc1cf2a6ceb5e5cc32981fd2a1a94ab9" },
+    "public._e1_correcao_foto(uuid)": { antes: null, depois: "20fd422cca24ca9067c734eda583b735" },
     "public._e1_correcao_prog_foto(uuid)": { antes: null, depois: "377199850f70cef655ccaa0833dfe58e" },
-    "public._e1_correcao_lista_core(uuid[])": { antes: null, depois: "9622df898ca9164e940a53714b116dc0" },
+    "public._e1_correcao_lista_core(uuid[])": { antes: null, depois: "27d807dee90c4af860fb4e6390ff6ecc" },
     "public._e1_correcao_lista()": { antes: null, depois: "d1ca0459311b5fad65e69064f628f183" },
     "public._e1_correcao_hash(jsonb)": { antes: null, depois: "16d4c904eb5d975ff3032e22cfcde80d" },
     "public._e1_correcao_card(uuid)": { antes: null, depois: "475738eb5d40a2436a2d2ce227b39372" },
-    "public._e1_correcao_rodar(jsonb,text,integer)": { antes: null, depois: "4300d698663bf8ec905d1ef354bc61e9" },
-    "public._e1_correcao_desfazer(uuid[])": { antes: null, depois: "c2b5aa313a77874d9e6e23097cd2dae8" },
+    "public._e1_correcao_rodar(jsonb,text,integer)": { antes: null, depois: "a65594b6e2eb61165c231b68a0ad8589" },
+    "public._e1_correcao_desfazer(uuid[])": { antes: null, depois: "89cc19371d835b365caef783ff3e9807" },
   },
   // @@E1_BLOCO 170000 FIM@@
   // @@E1_BLOCOS_FIM@@

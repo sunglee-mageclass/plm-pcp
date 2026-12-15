@@ -124,8 +124,9 @@ const ESCRITORES_E1_T4_SAEM = [
 ];
 
 // E1 T5 (20261231170000_e1_correcao): a correcao unica da grade ENTROU com 2 escritores novos. Classificacao (modelo A, "sistema"): DEFINER sem EXECUTE para o usuario (so service_role, rodados pelo kit
-// como postgres, sem JWT), chamados SO por `_e1_correcao_rodar` (so card ELEGIVEL pela lista: nunca custo fechado, lancado, enviado a Explosao ou integravel) e pelo desfazer; a escrita de USUARIO em
-// card FECHADO segue barrada pelo gatilho trg_aab_custo_fechado das tabelas. `_e1_correcao_rodar` nao escreve nas 7 tabelas por si: so chama o trabalhador.
+// como postgres, sem JWT), chamados SO por `_e1_correcao_rodar` (so card ELEGIVEL pela lista: nunca custo fechado, lancado, enviado a Explosao ou integravel) e pelo desfazer (que reconfere OS MESMOS 5
+// portoes na hora de devolver - `custo_fechado_depois`, `lancado_depois`, `enviado_cad_depois`, `integrado_depois`, `nao_interno_depois` - porque o gatilho trg_aab_custo_fechado deixa passar escrita SEM JWT);
+// a escrita de USUARIO em card FECHADO segue barrada pelo gatilho das tabelas. `_e1_correcao_rodar` nao escreve nas 7 tabelas por si: so chama o trabalhador.
 const ESCRITORES_E1_T5_ENTRAM = [
   "_e1_correcao_card(uuid)", // DELETE/UPDATE/INSERT modelo_grades/modelo_tecido_variantes/modelo_tecido_oc_links (cor sai, renumeracao, Programada, ligacao do forro) de UM card elegivel
   "_e1_correcao_desfazer(uuid[])", // DELETE+INSERT das mesmas tabelas a partir do backup (a volta da correcao, so quando o dono manda)

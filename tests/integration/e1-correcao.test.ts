@@ -33,6 +33,7 @@ const SIG_CARD = "public._e1_correcao_card(uuid)";
 const SIG_RODAR = "public._e1_correcao_rodar(jsonb,text,integer)";
 const SIG_DESF = "public._e1_correcao_desfazer(uuid[])";
 const NOVAS = [SIG_FOTO, SIG_PROG, SIG_CORE, SIG_LISTA, SIG_HASH, SIG_CARD, SIG_RODAR, SIG_DESF];
+const FUSO_UTC = [SIG_FOTO, SIG_CORE, SIG_RODAR, SIG_DESF]; // Rodada de ajuste 1 (I1): timezone UTC no proconfig
 
 const viva = (c: PgClient) => aplicaE1(c, "170000");
 const reg = () => E1_MD5["170000"] ?? {};
@@ -157,6 +158,16 @@ async function integra(c: PgClient, m: string, estado: string): Promise<void> {
   await semJwt(c, () => c.query(`INSERT INTO public.integracao_produtos (tenant_id, modelo_id, estado) VALUES ($1, $2, $3)`, [T, m, estado]));
 }
 
+/** Kanban da Loja Teste: automatico (liga/desliga) e os requisitos por coluna; o card fica na coluna `col`. */
+async function kanbanLoja(c: PgClient, auto: boolean, reqs?: unknown): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query(`SET LOCAL app.kanban_chave = 'rpc'`); // a chave do kanban automatico e protegida por gatilho (so a RPC do kanban a muda)
+    await c.query(`UPDATE public.tenant_config SET kanban_automatico = $2 WHERE tenant_id = $1`, [T, auto]);
+    if (reqs !== undefined) await c.query(`UPDATE public.tenant_config SET kanban_requisitos = $2::jsonb WHERE tenant_id = $1`, [T, J(reqs)]);
+  });
+}
+const naColuna = (c: PgClient, m: string, col: string) => semJwt(c, () => c.query(`UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1`, [m, col]));
+
 /** O que um Salvar do Plan. Tecido faz com a cópia do plano: apaga e regrava as linhas da vaga com o MESMO conteúdo e id NOVO. */
 let churnN = 0;
 async function churnPlano(c: PgClient, slot: string): Promise<void> {
@@ -225,6 +236,9 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
         );
         expect(p, sig).toMatchObject({ anon: false, auth: false, svc: true, pub: false });
         expect(p.ds, sig).toBe(sig !== SIG_HASH);
+        // as 4 que geram/comparam a FOTO (to_jsonb de timestamptz sai no fuso da sessao) fixam timezone UTC; as outras so o search_path
+        const cfg = (await um<{ c: string[] }>(c, `SELECT proconfig AS c FROM pg_proc WHERE oid = to_regprocedure($1)`, [sig])).c;
+        expect(cfg, sig).toEqual(FUSO_UTC.includes(sig) ? ["search_path=public", "TimeZone=UTC"] : ["search_path=public"]);
       }
       expect((await um<{ v: string }>(c, `SELECT provolatile AS v FROM pg_proc WHERE oid = to_regprocedure($1)`, [SIG_HASH])).v).toBe("i");
       const t = await um<{ rls: boolean; pol: number; sel: boolean; ins: boolean; seq: boolean }>(
@@ -937,6 +951,178 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
     });
   });
 
+  // ───────────────────────────────────────────── Rodada de ajuste 1 (revisão do Opus): fuso, desfazer reconfere, kanban_pode_regredir, plano ─────────────────────────────────────────────
+  it("I1 fuso: foto, antes_md5, lista e hash são IDÊNTICOS com a sessão em UTC e em America/Sao_Paulo; aprovado num fuso e rodado/desfeito no outro corrige (nada pula calado)", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["vV", "verde"]]);
+      const m = await novoCard(c, { oc: true });
+      await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null]]);
+      await semeia(c, m, [{ v: 1, g: Q(10), t: 50 }, { v: 2, g: Q(5), t: 20 }]); // G1
+      await cadDe(c, m, fx, [["vA", 1], ["vV", 2]], [[1, 50, Q(10)], [2, 20, Q(5)]]);
+      await vaga(c, m);
+      const leitura = async (tz: string) => {
+        await c.query(`SET LOCAL timezone = '${tz}'`);
+        expect((await um<{ t: string }>(c, `SELECT current_setting('timezone') AS t`)).t).toBe(tz);
+        const todos = await lista(c);
+        const eleg = todos.filter((i) => i.elegivel).map((i) => i.linha);
+        return {
+          foto: await fotoDe(c, m),
+          item: await itemDe(c, m),
+          linhas: todos.map((i) => [i.modelo_id, i.antes_md5, i.linha]),
+          hash: (await um<{ h: string }>(c, `SELECT public._e1_correcao_hash($1::jsonb) AS h`, [J(eleg)])).h,
+        };
+      };
+      const utc = await leitura("UTC");
+      const sp = await leitura("America/Sao_Paulo");
+      expect(sp.foto).toEqual(utc.foto); // ... e a foto em si (timestamptz sai sempre em +00:00)
+      expect(JSON.stringify(utc.foto)).toMatch(/\+00:00/);
+      expect(sp.item?.antes_md5).toBe(utc.item?.antes_md5);
+      expect(sp.linhas).toEqual(utc.linhas);
+      expect(sp.hash).toBe(utc.hash);
+      // aprovado em UTC, rodado em São Paulo: corrige (o antes_md5 bate); desfeito de volta em UTC: restaura (a foto de depois bate)
+      await c.query(`SET LOCAL timezone = 'UTC'`);
+      const linha = (await itemDe(c, m))!.linha;
+      await c.query(`SET LOCAL timezone = 'America/Sao_Paulo'`);
+      const r = await roda(c, [linha]);
+      expect(r).toMatchObject({ corrigidos: 1, pulados: [] });
+      await c.query(`SET LOCAL timezone = 'UTC'`);
+      expect(await desfaz(c, [m])).toEqual({ restaurados: 1, pulados: [] });
+      // e o inverso: aprovado em São Paulo, rodado em UTC; desfeito em São Paulo
+      await c.query(`SET LOCAL timezone = 'America/Sao_Paulo'`);
+      const linha2 = (await itemDe(c, m))!.linha;
+      expect(linha2).toBe(linha);
+      await c.query(`SET LOCAL timezone = 'UTC'`);
+      expect((await roda(c, [linha2])).corrigidos).toBe(1);
+      await c.query(`SET LOCAL timezone = 'America/Sao_Paulo'`);
+      expect(await desfaz(c, [m])).toEqual({ restaurados: 1, pulados: [] });
+    });
+  });
+
+  it("I2 desfazer reconfere a elegibilidade: card que DEPOIS da correção ganhou custo fechado / lançamento / enviado_cad / integração / origem não interna NÃO é reescrito (`<motivo>_depois`), segue no backup e volta quando o portão abre", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["vV", "verde"]]);
+      const mk = async () => {
+        const m = await novoCard(c);
+        await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null]]);
+        await semeia(c, m, [{ v: 1, g: Q(10), t: 50 }, { v: 2, g: Q(5), t: 20 }]); // G1
+        return m;
+      };
+      const portoes: [string, string, (m: string) => Promise<unknown>, (m: string) => Promise<unknown>][] = [
+        ["custo_fechado_depois", await mk(), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET custo_fechado_em = now(), custo_fechado_por_nome = 'teste' WHERE id = $1`, [m])), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET custo_fechado_em = NULL, custo_fechado_por_nome = NULL WHERE id = $1`, [m]))],
+        ["lancado_depois", await mk(), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET lancado = true WHERE id = $1`, [m])), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET lancado = false WHERE id = $1`, [m]))],
+        ["enviado_cad_depois", await mk(), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET enviado_cad = true WHERE id = $1`, [m])), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET enviado_cad = false WHERE id = $1`, [m]))],
+        ["integrado_depois", await mk(), (m) => integra(c, m, "integravel"), (m) => semJwt(c, () => c.query(`DELETE FROM public.integracao_produtos WHERE modelo_id = $1`, [m]))],
+        ["nao_interno_depois", await mk(), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET origem = 'revenda' WHERE id = $1`, [m])), (m) => semJwt(c, () => c.query(`UPDATE public.modelos SET origem = 'interno' WHERE id = $1`, [m]))],
+      ];
+      const livre = await mk(); // sem portão: volta de primeira
+      const ids = [...portoes.map((p) => p[1]), livre];
+      const its = await Promise.all(ids.map((m) => itemDe(c, m)));
+      expect((await roda(c, its.map((i) => i!.linha))).corrigidos).toBe(ids.length);
+      const depois = await Promise.all(ids.map((m) => fotoDe(c, m)));
+      for (const [, m, fecha] of portoes) await fecha(m);
+      const d = await desfaz(c, ids);
+      expect(d.restaurados).toBe(1); // so o livre
+      expect([...d.pulados].sort((a, b) => a.motivo.localeCompare(b.motivo))).toEqual(
+        portoes.map(([motivo, m]) => ({ modelo_id: m, motivo })).sort((a, b) => a.motivo.localeCompare(b.motivo)),
+      );
+      // os 5 NAO foram tocados (a foto de agora = a de depois da correcao) e continuam no backup sem restaurado_em
+      for (const [i, m] of ids.slice(0, 5).entries()) expect(await fotoDe(c, m), portoes[i][0]).toEqual(depois[i]);
+      expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public._bkp_e1_grade WHERE modelo_id = ANY($1::uuid[]) AND restaurado_em IS NULL`, [ids.slice(0, 5)])).n).toBe(5);
+      // o portão abre → o desfazer devolve
+      for (const [, m, , abre] of portoes) await abre(m);
+      expect(await desfaz(c, ids)).toEqual({ restaurados: 5, pulados: [] });
+    });
+  });
+
+  it("I3 kanban_pode_regredir (só leitura): true no kanban MANUAL com CAD não cortado cuja Real = Planejada e coluna com requisito; false no automático, sem CAD, com CAD cortado, com a Real digitada diferente ou loja sem requisitos; entra na linha canônica e o hash muda", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["vV", "verde"]]);
+      const mk = async (cad: "igual" | "nenhum" | "corte" | "real_diferente") => {
+        const m = await novoCard(c);
+        await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null]]);
+        await semeia(c, m, [{ v: 1, g: Q(10), t: 50 }, { v: 2, g: Q(5), t: 20 }]); // G1 (total <> soma na linha 1)
+        if (cad !== "nenhum") {
+          await cadDe(c, m, fx, [["vA", 1], ["vV", 2]], [[1, 50, Q(10)], [2, 20, Q(5)]], { corte: cad === "corte" });
+          if (cad === "real_diferente") await semJwt(c, () => c.query(`UPDATE public.cad_grades SET grades_reais = $2::jsonb, grade_total_real = 44 WHERE cad_id = (SELECT id FROM public.cad WHERE modelo_id = $1)`, [m, J(Q(11))]));
+        }
+        await naColuna(c, m, "em_negociacao");
+        return m;
+      };
+      const reqs0 = (await um<{ r: unknown }>(c, `SELECT kanban_requisitos AS r FROM public.tenant_config WHERE tenant_id = $1`, [T])).r;
+      const casos = { igual: await mk("igual"), nenhum: await mk("nenhum"), corte: await mk("corte"), real_diferente: await mk("real_diferente") };
+      const flag = async (m: string) => (await itemDe(c, m))!;
+      // loja AUTOMATICA (o motor recalcula a coluna): nunca
+      await kanbanLoja(c, true);
+      for (const m of Object.values(casos)) expect((await flag(m)).efeitos.kanban_pode_regredir, "automatico").toBe(false);
+      // loja MANUAL com requisitos: so o card com CAD nao cortado e Real = Planejada
+      await kanbanLoja(c, false, reqs0);
+      const r = { igual: await flag(casos.igual), nenhum: await flag(casos.nenhum), corte: await flag(casos.corte), real_diferente: await flag(casos.real_diferente) };
+      expect(r.igual.efeitos.kanban_pode_regredir).toBe(true);
+      expect(r.igual.grupos).toContain("KANBAN_REGREDIR");
+      expect(r.igual.linha.split("|")[2].split(",")).toContain("KANBAN_REGREDIR"); // entra na linha canônica (e no hash)
+      expect(r.nenhum.efeitos.kanban_pode_regredir).toBe(false);
+      expect(r.corte.efeitos.kanban_pode_regredir).toBe(false);
+      expect(r.real_diferente.efeitos.kanban_pode_regredir).toBe(false);
+      for (const k of ["nenhum", "corte", "real_diferente"] as const) expect(r[k].grupos, k).not.toContain("KANBAN_REGREDIR");
+      // loja manual SEM requisitos configurados: nada a regredir
+      await kanbanLoja(c, false, {});
+      expect((await flag(casos.igual)).efeitos.kanban_pode_regredir).toBe(false);
+      await kanbanLoja(c, false, reqs0);
+      // o card so tem um grupo a mais na linha: a lista aprovada num estado NAO vale no outro (o card e pulado `mudou_desde_aprovacao`, nunca corrigido sem o aviso)
+      const linhaManual = (await flag(casos.igual)).linha;
+      expect(linhaManual).toBe(r.igual.linha);
+      await kanbanLoja(c, true);
+      expect((await flag(casos.igual)).linha).not.toBe(linhaManual);
+      expect((await roda(c, [linhaManual])).pulados).toEqual([{ modelo_id: casos.igual, motivo: "mudou_desde_aprovacao" }]);
+      // o aviso procede: no manual a correcao RECUA o card (o UPDATE de grades_reais de cad_grades dispara o regredir) e marca revisao_pendente.kanban; o desfazer NAO devolve a coluna
+      await kanbanLoja(c, false, reqs0);
+      expect((await roda(c, [linhaManual])).corrigidos).toBe(1);
+      const apos = await um<{ s: string; k: string | null }>(c, `SELECT status_desenvolvimento AS s, revisao_pendente ->> 'kanban' AS k FROM public.modelos WHERE id = $1`, [casos.igual]);
+      expect(apos).toEqual({ s: "desenho_tecnico", k: "true" });
+      expect((await desfaz(c, [casos.igual])).restaurados).toBe(1);
+      expect((await um<{ s: string }>(c, `SELECT status_desenvolvimento AS s FROM public.modelos WHERE id = $1`, [casos.igual])).s).toBe("desenho_tecnico"); // a coluna NAO volta
+    });
+  });
+
+  it("I4 desfazer compara o CONTEÚDO do plano com o `depois`: plano editado depois da correção → pula o card INTEIRO `plano_mudou_depois` (nada restaurado nele); só id novo = restaura; o outro card volta", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["vV", "verde"]]);
+      const mk = async () => {
+        const m = await novoCard(c);
+        await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null]]);
+        await semeia(c, m, [{ v: 1, g: Q(10), t: 50 }, { v: 2, g: Q(5), t: 20 }]); // G1
+        const v = await vaga(c, m);
+        return { m, slot: v.slot, antes: await fotoDe(c, m) };
+      };
+      const a = await mk();
+      const b = await mk();
+      const ia = (await itemDe(c, a.m))!;
+      const ib = (await itemDe(c, b.m))!;
+      expect((await roda(c, [ia.linha, ib.linha])).corrigidos).toBe(2);
+      const depoisA = await fotoDe(c, a.m);
+      // uma edicao so-do-plano do card A depois da correcao (a cor 1 do Tecido 1 marcada "nao usada")
+      await semJwt(c, () => c.query(`UPDATE public.plan_tecido_variantes SET oculta = true WHERE id = (SELECT pv.id FROM public.plan_tecido_variantes pv JOIN public.plan_tecido_materiais pm ON pm.id = pv.material_id
+                                       WHERE pm.slot_id = $1 AND pm.tipo = 'tecido' AND pm.numero = 1 ORDER BY pv.ordem LIMIT 1)`, [a.slot]));
+      const planoEditado = await planoSemId(c, a.slot);
+      const d = await desfaz(c, [a.m, b.m]);
+      expect(d).toEqual({ restaurados: 1, pulados: [{ modelo_id: a.m, motivo: "plano_mudou_depois" }] });
+      expect(await fotoDe(c, b.m)).toEqual(b.antes); // o outro voltou inteiro
+      const semPlano = (f: unknown) => { const { plano: _p, ...resto } = f as Record<string, unknown>; return resto; };
+      expect(semPlano(await fotoDe(c, a.m))).toEqual(semPlano(depoisA)); // o card A ficou como estava: NADA restaurado (nem grade, nem BOM, nem CAD)
+      expect(await planoSemId(c, a.slot)).toEqual(planoEditado); // a edicao do usuario no plano segue la
+      expect((await c.query(`SELECT modelo_id, restaurado_em IS NOT NULL AS r FROM public._bkp_e1_grade WHERE modelo_id = ANY($1::uuid[])`, [[a.m, b.m]])).rows.map((x) => [x.modelo_id === a.m, x.r]).sort()).toEqual([[false, true], [true, false]]);
+      // desfeita a edicao (o conteudo volta a ser o de depois): o desfazer devolve o A tambem (id novo do plano nao conta)
+      await semJwt(c, () => c.query(`UPDATE public.plan_tecido_variantes SET oculta = false WHERE material_id IN (SELECT id FROM public.plan_tecido_materiais WHERE slot_id = $1)`, [a.slot]));
+      await churnPlano(c, a.slot);
+      expect(await desfaz(c, [a.m])).toEqual({ restaurados: 1, pulados: [] });
+      expect(await fotoDe(c, a.m)).toEqual(a.antes);
+    });
+  });
+
   // ───────────────────────────────────────────── 5) os dados REAIS da cópia: a rodada inteira ─────────────────────────────────────────────
   it("rodada inteira na cópia (todos os elegíveis): 0 pulado, 0 linha com total ≠ Σ, 0 buraco, 0 T1T2, plano = card, ROBYN 1 e 2, os 4 cad_diverge compactam; a Programada nasce em todo card com peças", async () => {
     await withTx(async (c) => {
@@ -1009,6 +1195,36 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
       expect(new Set(r2.pulados.map((p) => p.motivo))).toEqual(new Set(["ja_corrigido"]));
       expect(await fotoDe(c, eleg[0].modelo_id)).toEqual(foto1);
       expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public._bkp_e1_grade`)).n).toBe(eleg.length);
+    });
+  }, 240_000);
+
+  it("I3 na cópia inteira: com o kanban MANUAL e um requisito na 1ª coluna de cada loja, TODO card que a correção de fato recua está marcado kanban_pode_regredir (a mais, nunca a menos); e a lista só marca elegível/não-elegível coerente", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      // a config da cópia (Ave Rara: requisito só na chave `aprovado`, que nem existe no board dela) nunca recua ninguém; aqui entra um requisito que falha para quase todos, na 1ª coluna do board de cada loja
+      await semJwt(c, async () => {
+        await c.query(`SET LOCAL app.kanban_chave = 'rpc'`);
+        await c.query(`UPDATE public.tenant_config tc SET kanban_automatico = false,
+                         kanban_requisitos = jsonb_build_object((SELECT r.key FROM public._kanban_status_rows(tc.tenant_id) r ORDER BY r.ord LIMIT 1), '["servico_aprovado"]'::jsonb)`);
+      });
+      const eleg = (await lista(c)).filter((i) => i.elegivel);
+      const marcados = new Set(eleg.filter((i) => i.efeitos.kanban_pode_regredir).map((i) => i.modelo_id));
+      expect(marcados.size).toBeGreaterThan(0);
+      for (const i of eleg.filter((x) => x.efeitos.kanban_pode_regredir)) expect(i.grupos).toContain("KANBAN_REGREDIR");
+      for (const i of eleg.filter((x) => !x.efeitos.kanban_pode_regredir)) expect(i.grupos).not.toContain("KANBAN_REGREDIR");
+      const ids = eleg.map((i) => i.modelo_id);
+      const estado = async () =>
+        new Map((await c.query(`SELECT id, status_desenvolvimento AS s, coalesce(revisao_pendente ->> 'kanban', '') AS k FROM public.modelos WHERE id = ANY($1::uuid[])`, [ids])).rows.map((r) => [r.id as string, `${r.s}|${r.k}`]));
+      const antes = await estado();
+      const r = await roda(c, eleg.map((i) => i.linha));
+      expect(r.pulados).toEqual([]);
+      const depois = await estado();
+      const recuaram = ids.filter((id) => depois.get(id) !== antes.get(id));
+      for (const id of recuaram) expect(marcados.has(id), `card ${id} recuou (${antes.get(id)} -> ${depois.get(id)}) e nao estava marcado`).toBe(true);
+      // o desfazer NAO devolve a coluna nem o #Erro (documentado): a coluna segue a de depois
+      const d = await desfaz(c, null);
+      expect(d.restaurados).toBe(eleg.length);
+      expect(await estado()).toEqual(depois);
     });
   }, 240_000);
 

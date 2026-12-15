@@ -4,13 +4,17 @@
 --
 -- ESTA MIGRATION NAO MUDA DADO NENHUM: cria 1 tabela de backup e 8 funcoes (nenhuma redefinida). A correcao NUNCA roda sozinha: so quando o kit a chama com a lista aprovada (abaixo).
 --   TABELA public._bkp_e1_grade (id bigserial, tenant_id, modelo_id, linha, antes jsonb, depois jsonb, rodado_em, restaurado_em; RLS ligada SEM policy; REVOKE ALL de PUBLIC, anon, authenticated, service_role).
---   FUNCOES (todas: REVOKE de PUBLIC, anon e authenticated + GRANT service_role; as 7 com dados = SECURITY DEFINER, search_path=public; so a _e1_correcao_hash e IMMUTABLE INVOKER):
+--   FUNCOES (todas: REVOKE de PUBLIC, anon e authenticated + GRANT service_role; as 7 com dados = SECURITY DEFINER, search_path=public; so a _e1_correcao_hash e IMMUTABLE INVOKER).
+--   FUSO: a foto, a lista (_core), o rodar e o desfazer fixam `SET timezone TO 'UTC'` (proconfig = {search_path=public,TimeZone=UTC}; o nome canonico do GUC): to_jsonb de timestamptz sai no fuso da SESSAO e o md5 da foto (antes_md5, o
+--   `depois` do backup) mudaria com o fuso de quem chama - aprovar num fuso e rodar/desfazer noutro pularia tudo calado (mudou_desde_aprovacao / mudou_depois_da_correcao):
 --   1) _e1_correcao_foto(_modelo uuid) jsonb   - a FOTO canonica do card (so o que a correcao toca; linhas inteiras com id/created_at, ORDER BY em todo array): antes_md5, o backup e o desfazer saem DELA.
 --   2) _e1_correcao_prog_foto(_modelo uuid) TABLE(grade_id, snapshot_id, prog)   - a Programada restauravel POR COR da foto mais recente do BOM (modelo_bom_snapshots) com soma > 0 (ruling 17).
 --   3) _e1_correcao_lista_core(_ids uuid[]) / 4) _e1_correcao_lista() TABLE(tenant_id, loja, modelo_id, ref, nome, grupos text[], elegivel, motivo, antes_md5, efeitos jsonb, linha text)   - A LISTA (um registro por card
 --      com algum grupo). A conta mora toda no _core (STABLE; a lista inteira em ~0,3 s na copia); o consulta supabase/consultas/e1_correcao_lista.sql e o _rodar a usam.
---      grupos: G1 | G2 | G3 | ZERO | SEM_PECAS | SEM_CORES | FORRO | FORRO_SEM_PAR | BURACO | T1T2 | PROG_RESTAURA | PROG_GRAVA | CAD | PLANO | REPROVADO. elegivel=false + motivo: nao_interno | custo_fechado (BLUSA MARIENE, D5) |
---      lancado | enviado_cad | integrado (integravel ou integrado) | renumerar_bloqueado | BURACO_CAD_DIVERGE. efeitos: kanban_pode_mover, custo_refeito, skus_orfaos, fica_sem_cores, reserva_muda + linhas por grupo,
+--      grupos: G1 | G2 | G3 | ZERO | SEM_PECAS | SEM_CORES | FORRO | FORRO_SEM_PAR | BURACO | T1T2 | PROG_RESTAURA | PROG_GRAVA | CAD | PLANO | REPROVADO | KANBAN_REGREDIR (os 2 ultimos so informam). elegivel=false + motivo:
+--      nao_interno | custo_fechado (BLUSA MARIENE, D5) | lancado | enviado_cad | integrado (integravel ou integrado) | renumerar_bloqueado | BURACO_CAD_DIVERGE. efeitos: kanban_pode_mover,
+--      kanban_pode_regredir (so leitura, sempre a mais: kanban MANUAL com requisito + CAD nao cortado com Real = Planejada que a correcao regrava; o card pode recuar de coluna e levar o #Erro - o desfazer NAO devolve),
+--      custo_refeito, skus_orfaos, fica_sem_cores, reserva_muda + linhas por grupo,
 --      cores_saem (TODAS as que saem: total <= 0 ou sem linha), cores_sem_linha (so as sem linha), forro_ja_servida, prog_nasce. linha = tenant|modelo_id|grupos|antes_md5.
 --   5) _e1_correcao_hash(_aprovado jsonb) text   - md5 das linhas ordenadas (COLLATE "C") unidas por quebra de linha (o hash do arquivo que o dono aprova).
 --   6) _e1_correcao_card(_modelo uuid) jsonb   - o trabalhador de UM card (so interno; idempotente): Programada das linhas com foto -> linha de grade orfa (casada pela cor da foto, senao sai) -> a cor do Tecido 1 com
@@ -19,8 +23,9 @@
 --   7) _e1_correcao_rodar(_aprovado jsonb, _hash text, _n integer) jsonb   - a correcao: SET LOCAL app.confirmo_correcao_grade = 'sim' (senao P0001 confirmacao_ausente:); linha fora do formato/repetida =
 --      P0001 lista_invalida:; hash/n do APROVADO errados = P0001 lista_mudou:. Por card (ordem do id; trava colecoes -> chave do card -> modelos): ja_corrigido | fora_da_lista | mudou_desde_aprovacao | o motivo da
 --      lista (nao elegivel) | falhou: <msg> (so aquele card desfaz) -> backup antes -> correcao -> backup depois. Devolve {corrigidos, pulados:[{modelo_id, motivo}], detalhes, hash, n}.
---   8) _e1_correcao_desfazer(_modelo_ids uuid[] DEFAULT NULL) jsonb   - mesma GUC; devolve a foto de ANTES do backup nao devolvido (todos, ou os de _modelo_ids) e marca restaurado_em; card mexido depois da correcao =
---      mudou_depois_da_correcao (nunca apaga trabalho de ninguem).
+--   8) _e1_correcao_desfazer(_modelo_ids uuid[] DEFAULT NULL) jsonb   - mesma GUC; devolve a foto de ANTES do backup nao devolvido (todos, ou os de _modelo_ids) e marca restaurado_em; pula (nunca apaga trabalho
+--      de ninguem) o card mexido depois da correcao = mudou_depois_da_correcao, o que ganhou DEPOIS um dos 5 portoes da lista = <motivo>_depois (nao_interno | custo_fechado | lancado | enviado_cad | integrado) e o que teve o
+--      CONTEUDO do plano editado depois (sem id/timestamps) = plano_mudou_depois (o card inteiro fica como esta). NAO devolve a coluna do kanban nem o #Erro (revisao_pendente.kanban) que a correcao possa ter gravado.
 --   Quem usa: SO o kit (rodar/desfazer, como postgres, sem JWT) e o consulta (so leitura). Nenhuma tela, nenhum cliente.
 --
 -- DECISOES DESTA TAREFA (para o relatorio do controlador): (a) so card INTERNO e corrigido; card de revenda/importado aparece na lista (para a contagem do Passo 0 fechar: BRINCO LUMINA tem a linha 0/0 e
@@ -29,9 +34,10 @@
 -- cor que saiu mantem a ligacao como esta (igual ao "0 = x" do Salvar unico); (d) o CAD ainda nao cortado e realinhado por cor (sem _salvar_cad_completo_core, que exige usuario logado, e sem _poda_variantes_cad,
 -- que apaga a grade do CARD pelos numeros do CAD); CAD sem linhas de grade fica sem; (e) Programada: por COR (nao por numero: 31 linhas/12 cards da copia tem outra cor no mesmo numero na foto); (f) integravel
 -- tambem conta como `integrado` (o retrato assinado nao se mexe por baixo); (g) `antes_md5` NAO inclui a copia do plano (um Salvar do Plan. Tecido entre a aprovacao e o kit apaga e regrava as linhas
--- do plano da colecao inteira com id novo: incluir o plano pularia, por engano, todo card da colecao); o que importa do plano ja entra na lista como os grupos PLANO/T1T2, e o desfazer tambem compara SEM
--- o plano (o plano volta do backup junto: edicao so-do-plano feita depois da correcao se perde na volta, o card nao); (h) a correcao NAO revisa elegibilidade dentro de `_e1_correcao_card` (e interna, so
--- service_role): quem decide e o `_e1_correcao_rodar`, com a lista de agora.
+-- do plano da colecao inteira com id novo: incluir o plano pularia, por engano, todo card da colecao); o que importa do plano ja entra na lista como os grupos PLANO/T1T2; o desfazer compara a foto SEM o plano e,
+-- a parte, o CONTEUDO do plano (sem id/material_id/timestamps) com o `depois`: id novo nao conta, edicao do usuario conta (`plano_mudou_depois`, o card inteiro e pulado); (h) a correcao NAO revisa elegibilidade
+-- dentro de `_e1_correcao_card` (e interna, so service_role): quem decide e o `_e1_correcao_rodar`, com a lista de agora, e o `_e1_correcao_desfazer` reconfere os mesmos 5 portoes (`<motivo>_depois`); (i) fuso fixado em UTC
+-- nas 4 funcoes (acima); (j) `KANBAN_REGREDIR`/`efeitos.kanban_pode_regredir` avisa, SO LEITURA e sempre a mais, o card de loja com kanban MANUAL que a recopia de cad_grades (passo 7) pode recuar de coluna.
 -- EFEITOS PARA O KIT (nao sao bloqueios): (1) as filas ADIADAS do custo previsto e do kanban automatico disparam no COMMIT da correcao (todo card corrigido e enfileirado; o processador do custo tem orcamento
 -- de 3 s / 25 cards por commit e drena nos commits seguintes; `efeitos.custo_refeito`/`kanban_pode_mover` dizem quais); (2) cada card corrigido sobe o `rev` (aba aberta do Sheet leva P0409 no proximo Salvar) -
 -- rodar em horario calmo; (3) a rodada trava `colecoes` de TODAS as vagas aprovadas (FOR UPDATE, em ordem) e depois cada card, ate o COMMIT (~4 s na copia); `lock_timeout` de 5 s: 55P03/40P01 aborta a rodada
@@ -44,13 +50,13 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._e1_correcao_foto(uuid)
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS bc1cf2a6ceb5e5cc32981fd2a1a94ab9
+--     DEPOIS 20fd422cca24ca9067c734eda583b735
 --   public._e1_correcao_prog_foto(uuid)
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS 377199850f70cef655ccaa0833dfe58e
 --   public._e1_correcao_lista_core(uuid[])
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS 9622df898ca9164e940a53714b116dc0
+--     DEPOIS 27d807dee90c4af860fb4e6390ff6ecc
 --   public._e1_correcao_lista()
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS d1ca0459311b5fad65e69064f628f183
@@ -62,10 +68,10 @@
 --     DEPOIS 475738eb5d40a2436a2d2ce227b39372
 --   public._e1_correcao_rodar(jsonb,text,integer)
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS 4300d698663bf8ec905d1ef354bc61e9
+--     DEPOIS a65594b6e2eb61165c231b68a0ad8589
 --   public._e1_correcao_desfazer(uuid[])
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS c2b5aa313a77874d9e6e23097cd2dae8
+--     DEPOIS 89cc19371d835b365caef783ff3e9807
 --   tabela NOVA public._bkp_e1_grade (formato guardado na ida)
 --   dependencias (md5 COMPLETO exigido pela guarda):
 --     public._e1_grade_gravar(uuid,jsonb,jsonb,text)   21dd300904ed81742bc010efbcac2e79   - a gravacao unica da grade (T2): G1/G3 `refazer`, o resto preservado, Programada pela cor
@@ -113,14 +119,14 @@ BEGIN
     END IF;
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
-      ('public._e1_correcao_foto(uuid)', 'bc1cf2a6ceb5e5cc32981fd2a1a94ab9'),
+      ('public._e1_correcao_foto(uuid)', '20fd422cca24ca9067c734eda583b735'),
       ('public._e1_correcao_prog_foto(uuid)', '377199850f70cef655ccaa0833dfe58e'),
-      ('public._e1_correcao_lista_core(uuid[])', '9622df898ca9164e940a53714b116dc0'),
+      ('public._e1_correcao_lista_core(uuid[])', '27d807dee90c4af860fb4e6390ff6ecc'),
       ('public._e1_correcao_lista()', 'd1ca0459311b5fad65e69064f628f183'),
       ('public._e1_correcao_hash(jsonb)', '16d4c904eb5d975ff3032e22cfcde80d'),
       ('public._e1_correcao_card(uuid)', '475738eb5d40a2436a2d2ce227b39372'),
-      ('public._e1_correcao_rodar(jsonb,text,integer)', '4300d698663bf8ec905d1ef354bc61e9'),
-      ('public._e1_correcao_desfazer(uuid[])', 'c2b5aa313a77874d9e6e23097cd2dae8')
+      ('public._e1_correcao_rodar(jsonb,text,integer)', 'a65594b6e2eb61165c231b68a0ad8589'),
+      ('public._e1_correcao_desfazer(uuid[])', '89cc19371d835b365caef783ff3e9807')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -171,9 +177,11 @@ CREATE OR REPLACE FUNCTION public._e1_correcao_foto(_modelo uuid)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
+ SET timezone TO 'UTC'
 AS $function$
   -- E1 T5: a FOTO do card = tudo o que a correcao unica pode tocar (linhas INTEIRAS com id e created_at: o desfazer devolve byte a byte), com ORDER BY em todo array
-  -- (o md5 do texto e estavel). Cada chave e uma tabela/escopo:
+  -- (o md5 do texto e estavel). FUSO: to_jsonb de timestamptz sai no fuso da SESSAO (UTC: 20:19+00:00; Sao Paulo: 17:19-03:00), entao o md5 mudaria com o fuso de quem chama - a funcao fixa
+  -- `timezone` = UTC (proconfig), como a lista (antes_md5), o rodar e o desfazer: aprovar num fuso e rodar/desfazer em outro nao pula calado. Cada chave e uma tabela/escopo:
   --   proporcoes ......... modelos.proporcoes
   --   grades ............. modelo_grades (todas as linhas do card, com a Programada)
   --   tecido_variantes ... modelo_tecido_variantes dos blocos tecido e forro (ordem + complementa_variante_ids; a ENTRETELA nao entra: a correcao nao a toca)
@@ -245,6 +253,7 @@ CREATE OR REPLACE FUNCTION public._e1_correcao_lista_core(_ids uuid[])
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
+ SET timezone TO 'UTC'
 AS $function$
   -- E1 T5 (desenho 6): a lista da correcao unica da grade, UM registro por card que tem algum grupo (a lista inteira se `_ids` e NULL). Grupos (so card INTERNO entra na correcao; o resto
   -- aparece com o motivo `nao_interno` para a contagem fechar com o Passo 0):
@@ -252,14 +261,21 @@ AS $function$
   --   SEM_PECAS = cor do Tecido 1 SEM linha de grade nenhuma (0 pc que o Planejamento ja podou; Ruling 40, D4 sem excecao): a cor sai do card como as de G2/ZERO |
   --   SEM_CORES = o card fica sem nenhuma cor de Tecido 1 (todas saem: total <= 0 ou sem linha) | FORRO = linha de tecido nr>=2/forro sem ligacao gravada que casa pela cor base | FORRO_SEM_PAR = sem par (o dono escolhe "atende a")
   --   BURACO = numeracao do Tecido 1 fora de 1..n (ou linha de grade de numero sem cor no Tecido 1: orfa) | T1T2 = Tecido 1 do plano e o 2 do BOM trocados | PROG_RESTAURA / PROG_GRAVA = card com Ordem enviada, com grade, SEM Programada em linha nenhuma
-  --   (restaura da foto por cor / grava a grade corrigida como meta; entra tambem o card cuja 1a grade COM TAMANHOS nasce da correcao - so G3 -, `efeitos.prog_nasce`: D6 "a 1a grade guarda a meta") | CAD = o CAD ainda nao enviado ao corte nao bate com o card | PLANO = a copia do plano nao bate com o card | REPROVADO (informativo).
+  --   (restaura da foto por cor / grava a grade corrigida como meta; entra tambem o card cuja 1a grade COM TAMANHOS nasce da correcao - so G3 -, `efeitos.prog_nasce`: D6 "a 1a grade guarda a meta") | CAD = o CAD ainda nao enviado ao corte nao bate com o card | PLANO = a copia do plano nao bate com o card | REPROVADO e KANBAN_REGREDIR (informativos: nao fazem o card entrar na lista).
   -- elegivel: nao_interno | custo_fechado | lancado | enviado_cad | integrado (integravel ou integrado) | renumerar_bloqueado (CAD ja cortado, ou com cq/direcionamento, e a correcao teria de
   -- renumerar/realinhar o CAD) | BURACO_CAD_DIVERGE (o CAD nao tem Tecido 1 alinhavel: cor nula/repetida ou ordem repetida). antes_md5 = md5 da FOTO SEM a copia do plano (`_e1_correcao_foto - 'plano'`: o Salvar do Plan. Tecido apaga e regrava as linhas do plano da colecao inteira, com id novo - o conteudo do plano que importa entra na lista como os grupos PLANO/T1T2). linha =
   -- tenant|modelo_id|grupos (separados por virgula)|antes_md5 (a forma canonica que o dono aprova; o hash e o de _e1_correcao_hash).
-  -- efeitos (o que o dono ve antes de aprovar): kanban_pode_mover, custo_refeito, skus_orfaos, fica_sem_cores, reserva_muda + os numeros (linhas por grupo, cores que saem, cores sem linha de grade).
+  -- efeitos (o que o dono ve antes de aprovar): kanban_pode_mover, kanban_pode_regredir, custo_refeito, skus_orfaos, fica_sem_cores, reserva_muda + os numeros (linhas por grupo, cores que saem, cores sem linha de grade).
+  -- FUSO: a funcao fixa timezone = UTC (proconfig): o antes_md5 (md5 da foto, com timestamptz) e a linha canonica nao dependem do fuso de quem lista (aprovar num fuso e rodar noutro nao pula calado).
+  -- KANBAN_REGREDIR (informativo, como o REPROVADO; entra na linha canonica e no hash) / efeitos.kanban_pode_regredir: a correcao RECOPIA cad_grades (passo 7) e o UPDATE de `grades_reais` dispara
+  --   trg_kanban_regredir_cad_grades -> _kanban_regredir_modelo, que no kanban MANUAL (tenant_config.kanban_automatico desligado) recua o card para a 1a coluna cujo requisito falha e grava
+  --   revisao_pendente.kanban (o #Erro da tela); o desfazer NAO devolve a coluna nem o #Erro. Calculado SO EM LEITURA (nada gravado) e SEMPRE A MAIS, nunca a menos: true quando a loja e MANUAL e tem requisito
+  --   configurado, o card (interno, nao lancado) esta numa coluna do board que tem requisito proprio ou alguma coluna ANTERIOR tem (a cascata acumula), o CAD ainda nao cortado tem linha de cad_grades com a
+  --   Real = Planejada (e a que a correcao regrava; Real digitada diferente nao muda) e a correcao mexe na grade do card/CAD (G1, G2, G3, ZERO, SEM_PECAS, BURACO ou CAD). Nao avalia as condicoes de cada requisito (pode marcar card que nao recuaria).
   WITH alvo AS (
     SELECT m.id, m.tenant_id AS tid, m.ref AS ref_, m.nome AS nome_, coalesce(m.origem, 'interno') AS origem, coalesce(m.ordem_criacao_enviada, false) AS oc,
            coalesce(m.lancado, false) AS lancado, coalesce(m.enviado_cad, false) AS enviado_cad, (m.custo_fechado_em IS NOT NULL) AS custo_fechado,
+           lower(btrim(coalesce(m.status_desenvolvimento::text, ''))) AS col_,
            public._modelo_eh_reprovado(m.status_desenvolvimento::text, m.status_planejamento::text) AS reprovado
       FROM public.modelos m
      WHERE _ids IS NULL OR m.id = ANY (_ids)),
@@ -372,6 +388,22 @@ AS $function$
        AND (coalesce(cs.incoer, false)
             OR coalesce(ct.j, '[]'::jsonb) IS DISTINCT FROM coalesce(ts.j, '[]'::jsonb)
             OR (cs.cad_id IS NOT NULL AND coalesce(cs.j, '[]'::jsonb) IS DISTINCT FROM coalesce(rs.j, '[]'::jsonb)))),
+  kb_ord AS (  -- o board das lojas em kanban MANUAL com requisito configurado (o mesmo caminho de _kanban_regredir_modelo, so leitura)
+    SELECT tc.tenant_id AS tid, r.ord, r.key, coalesce(tc.kanban_requisitos, '{}'::jsonb) -> r.key AS req
+      FROM public.tenant_config tc
+      CROSS JOIN LATERAL public._kanban_status_rows(tc.tenant_id) r
+     WHERE NOT public._kanban_ligado(tc.tenant_id) AND coalesce(tc.kanban_requisitos, '{}'::jsonb) <> '{}'::jsonb
+       AND tc.tenant_id IN (SELECT a.tid FROM alvo a)),
+  kb_card AS (  -- o card na coluna (do board) cujo requisito, ou o de alguma coluna anterior, esta configurado
+    SELECT a.id AS mid
+      FROM alvo a
+      CROSS JOIN LATERAL (SELECT min(k.ord) AS ord FROM kb_ord k WHERE k.tid = a.tid AND k.key = a.col_) cur
+     WHERE a.origem = 'interno' AND NOT a.lancado AND cur.ord IS NOT NULL
+       AND EXISTS (SELECT 1 FROM kb_ord k WHERE k.tid = a.tid AND k.ord <= cur.ord AND k.req IS NOT NULL AND k.req <> '[]'::jsonb)),
+  cad_seg AS (  -- o CAD ainda nao cortado tem linha de cad_grades com a Real = Planejada: a correcao a regrava (passo 7) e o UPDATE de grades_reais dispara o regredir do kanban manual
+    SELECT DISTINCT ci.mid
+      FROM cad_i ci JOIN public.cad_grades cg ON cg.cad_id = ci.cad_id
+     WHERE NOT ci.corte AND cg.grades_reais IS NOT DISTINCT FROM cg.grades_planejadas AND cg.grade_total_real IS NOT DISTINCT FROM cg.grade_total_planejada),
   ef AS (
     SELECT a.id AS mid,
            EXISTS (SELECT 1 FROM public.modelo_etiquetas me JOIN public.etiquetas e ON e.id = me.etiqueta_id
@@ -386,6 +418,7 @@ AS $function$
            (a.origem = 'interno' AND coalesce(ag.n, 0) > 0 AND (ag.mn <> 1 OR ag.mx <> ag.nd OR ag.n <> ag.nd OR coalesce(orf.n, 0) > 0)) AS buraco, coalesce(orf.n, 0) AS n_orfas,
            (a.origem = 'interno' AND coalesce(ag.n, 0) > 0 AND coalesce(sa.n, 0) = ag.n) AS sem_cores,
            (a.origem = 'interno' AND coalesce(sl.n, 0) > 0) AS sem_pecas,
+           (kc.mid IS NOT NULL AND cs.mid IS NOT NULL) AS kb_cad,
            coalesce(fa.n_forro, 0) AS n_forro, coalesce(fa.n_sem_par, 0) AS n_sem_par, coalesce(fa.n_ja_servida, 0) AS n_ja_servida,
            (t2.mid IS NOT NULL) AS t1t2, (pi_.mid IS NOT NULL) AS plano_inc, (cf.mid IS NOT NULL) AS cad_f,
            (a.oc AND coalesce(g.max_tot, 0) > 0 AND coalesce(g.sem_prog, false) AND (coalesce(g.max_soma, 0) > 0 OR coalesce(g.n_g3, 0) > 0)) AS prog,
@@ -397,10 +430,12 @@ AS $function$
       FROM alvo a
       LEFT JOIN card_g g ON g.mid = a.id LEFT JOIN t1_ag ag ON ag.mid = a.id LEFT JOIN saem_ag sa ON sa.mid = a.id LEFT JOIN sem_linha sl ON sl.mid = a.id LEFT JOIN orfas orf ON orf.mid = a.id
       LEFT JOIN forro_ag fa ON fa.mid = a.id LEFT JOIN t1t2 t2 ON t2.mid = a.id LEFT JOIN plano_inc pi_ ON pi_.mid = a.id LEFT JOIN cad_f cf ON cf.mid = a.id
+      LEFT JOIN kb_card kc ON kc.mid = a.id LEFT JOIN cad_seg cs ON cs.mid = a.id
       LEFT JOIN prog_lin pl ON pl.mid = a.id LEFT JOIN cad_i ci ON ci.mid = a.id LEFT JOIN ef e ON e.mid = a.id),
   grp AS (
     SELECT b.*,
            (b.prog AND b.prog_lin_n > 0) AS prog_rest, (b.prog AND b.lin_com_pecas > b.prog_lin_n) AS prog_grava,
+           (b.kb_cad AND (b.n_g1 + b.n_g2 + b.n_g3 + b.n_zero > 0 OR b.sem_pecas OR b.buraco OR b.cad_f)) AS kanban_pode_regredir,
            (b.buraco OR b.n_saem > 0) AS precisa_renumerar,
            array_remove(ARRAY[
              CASE WHEN b.n_g1 > 0 THEN 'G1' END, CASE WHEN b.n_g2 > 0 THEN 'G2' END, CASE WHEN b.n_g3 > 0 THEN 'G3' END, CASE WHEN b.n_zero > 0 THEN 'ZERO' END,
@@ -410,7 +445,8 @@ AS $function$
              CASE WHEN b.cad_f THEN 'CAD' END, CASE WHEN b.plano_inc THEN 'PLANO' END], NULL) AS grupos_base
       FROM base b),
   grp2 AS (  -- o grupo informativo do Reprovado vai por ultimo (o literal montado: o anti-drift do mod-4 caca o literal cru entre aspas em todo corpo de funcao)
-    SELECT g.*, g.grupos_base || CASE WHEN g.reprovado THEN ARRAY['REPROV' || 'ADO'] ELSE ARRAY[]::text[] END AS grupos_ FROM grp g),
+    SELECT g.*, g.grupos_base || CASE WHEN g.reprovado THEN ARRAY['REPROV' || 'ADO'] ELSE ARRAY[]::text[] END
+                              || CASE WHEN g.kanban_pode_regredir THEN ARRAY['KANBAN_REGREDIR'] ELSE ARRAY[]::text[] END AS grupos_ FROM grp g),
   fim AS (
     SELECT g.*,
            CASE WHEN g.origem <> 'interno' THEN 'nao_interno'
@@ -428,6 +464,7 @@ AS $function$
   SELECT f.tid, t.nome::text, f.id, f.ref_::text, f.nome_::text, f.grupos_, f.motivo_ IS NULL, f.motivo_, f.foto_md5,
          jsonb_build_object(
            'kanban_pode_mover', (f.kanban_auto AND f.n_saem > 0 AND NOT f.sem_cores),
+           'kanban_pode_regredir', f.kanban_pode_regredir,
            'custo_refeito', (NOT f.custo_fechado AND (f.n_saem > 0 OR f.buraco OR f.n_forro > 0 OR (f.insumo_tam AND (f.n_g1 + f.n_g2 + f.n_g3 + f.n_zero > 0 OR f.prog)))),
            'skus_orfaos', f.skus_orf,
            'fica_sem_cores', f.sem_cores,
@@ -699,6 +736,7 @@ CREATE OR REPLACE FUNCTION public._e1_correcao_rodar(_aprovado jsonb, _hash text
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
+ SET timezone TO 'UTC'
 AS $function$
 DECLARE
   v_aprov text[];
@@ -800,22 +838,30 @@ CREATE OR REPLACE FUNCTION public._e1_correcao_desfazer(_modelo_ids uuid[] DEFAU
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
+ SET timezone TO 'UTC'
 AS $function$
 DECLARE
   v_rest integer := 0;
   v_pulados jsonb := '[]'::jsonb;
   v_a jsonb;
   v_cad uuid;
+  v_foto jsonb;
+  v_gate text;
+  v_plano_mudou boolean;
   k record;
   v_pl record;
 BEGIN
   -- E1 T5: desfaz a correcao unica (SO se o dono mandar): devolve, de cada card com backup nao devolvido em _bkp_e1_grade (todos, ou os de `_modelo_ids`), a FOTO de ANTES
   -- (modelo_grades com a Programada, as cores do Tecido 1/forro/T2 com ordem e ligacao, os vinculos de OC, o CAD ainda nao cortado e a copia do plano) e marca `restaurado_em`. Mesma GUC do _rodar:
   --   BEGIN; SET LOCAL app.confirmo_correcao_grade = 'sim'; SELECT public._e1_correcao_desfazer(NULL); COMMIT;
-  -- So devolve o que AINDA e o "depois" da correcao: o card que alguem mexeu depois (a foto de agora difere da guardada) fica como esta e entra em `pulados` como `mudou_depois_da_correcao`
-  -- (nunca apaga o trabalho de ninguem). A COPIA DO PLANO fica FORA dessa comparacao (um Salvar do Plan. Tecido regrava as linhas da colecao com id novo, sem mexer no card) mas VOLTA do backup junto:
-  -- edicao so-do-plano feita depois da correcao (cor "nao usada", cor planejada, distribuicao por loja) se perde na volta - o card, nao. Troca as linhas por inteiro (delete + insert com o MESMO id): nenhuma outra tabela aponta para elas, por isso nada em cascata se perde. O custo previsto,
-  -- o kanban automatico e o que foi derivado depois (SKUs, reservas) se refazem sozinhos com a ficha de volta. Devolve {restaurados (n), pulados:[{modelo_id, motivo}]}.
+  -- So devolve o que AINDA e o "depois" da correcao e que AINDA pode ser corrigido (nunca apaga o trabalho de ninguem). Por card, em ordem: (1) a foto de agora (SEM o plano) difere da guardada =
+  -- `mudou_depois_da_correcao`; (2) os MESMOS 5 portoes da lista, reconferidos AGORA (o card pode ter ganho custo fechado, lancamento, envio ao CAD ou integracao DEPOIS da correcao; o gatilho
+  -- trg_aab_custo_fechado deixa passar escrita sem JWT, entao o portao tem de ser este): `nao_interno_depois` | `custo_fechado_depois` | `lancado_depois` | `enviado_cad_depois` | `integrado_depois`
+  -- (integravel ou integrado) - o card fica como esta, o backup continua nao devolvido e volta quando o portao abrir; (3) o CONTEUDO da copia do plano (sem id, material_id e timestamps: um Salvar
+  -- do Plan. Tecido regrava as linhas com id novo e isso NAO conta) difere do `depois` guardado = `plano_mudou_depois` (o usuario editou o plano depois da correcao: o card INTEIRO e pulado, nada
+  -- e restaurado nele - nem grade, nem BOM, nem plano; restaurar o plano de antes apagaria a edicao). Passando, troca as linhas por inteiro (delete + insert com o MESMO id): nenhuma outra tabela
+  -- aponta para elas, por isso nada em cascata se perde. O desfazer NAO devolve a COLUNA do kanban nem o `revisao_pendente.kanban` (#Erro) que a correcao possa ter gravado em loja de kanban MANUAL
+  -- (ver efeitos.kanban_pode_regredir da lista); o custo previsto, o kanban automatico e o que foi derivado depois (SKUs, reservas) se refazem sozinhos com a ficha de volta. Devolve {restaurados (n), pulados:[{modelo_id, motivo}]}.
   IF coalesce(current_setting('app.confirmo_correcao_grade', true), '') <> 'sim' THEN
     RAISE EXCEPTION 'confirmacao_ausente: rode dentro de BEGIN com SET LOCAL app.confirmo_correcao_grade = sim' USING ERRCODE = 'P0001';
   END IF;
@@ -834,8 +880,39 @@ BEGIN
       v_pulados := v_pulados || jsonb_build_object('modelo_id', k.modelo_id, 'motivo', 'card_nao_existe');
       CONTINUE;
     END IF;
-    IF k.depois IS NULL OR (public._e1_correcao_foto(k.modelo_id) - 'plano') IS DISTINCT FROM (k.depois - 'plano') THEN
+    v_foto := public._e1_correcao_foto(k.modelo_id);
+    IF k.depois IS NULL OR (v_foto - 'plano') IS DISTINCT FROM (k.depois - 'plano') THEN
       v_pulados := v_pulados || jsonb_build_object('modelo_id', k.modelo_id, 'motivo', 'mudou_depois_da_correcao');
+      CONTINUE;
+    END IF;
+    -- (2) os 5 portoes da lista (a mesma ordem de motivo de _e1_correcao_lista_core), reconferidos agora
+    SELECT CASE WHEN coalesce(mo.origem, 'interno') <> 'interno' THEN 'nao_interno'
+                WHEN mo.custo_fechado_em IS NOT NULL THEN 'custo_fechado'
+                WHEN coalesce(mo.lancado, false) THEN 'lancado'
+                WHEN coalesce(mo.enviado_cad, false) THEN 'enviado_cad'
+                WHEN EXISTS (SELECT 1 FROM public.integracao_produtos ip WHERE ip.modelo_id = mo.id AND ip.estado IN ('integravel', 'integrado')) THEN 'integrado'
+           END
+      INTO v_gate FROM public.modelos mo WHERE mo.id = k.modelo_id;
+    IF v_gate IS NOT NULL THEN
+      v_pulados := v_pulados || jsonb_build_object('modelo_id', k.modelo_id, 'motivo', v_gate || '_depois');
+      CONTINUE;
+    END IF;
+    -- (3) o conteudo do plano de agora x o `depois` guardado (sem id, material_id e timestamps; materiais e variantes ordenados pelo conteudo)
+    SELECT count(DISTINCT n.j) > 1 INTO v_plano_mudou
+      FROM (VALUES (v_foto -> 'plano'), (k.depois -> 'plano')) AS p(pl)
+      CROSS JOIN LATERAL (
+        SELECT coalesce((SELECT jsonb_agg(jsonb_build_object(
+                                  'slot_id', sl.e ->> 'slot_id', 'proporcoes', sl.e -> 'proporcoes',
+                                  'materiais', (SELECT coalesce(jsonb_agg(mt.e - ARRAY['id', 'created_at', 'updated_at'] ORDER BY mt.e ->> 'tipo', (mt.e ->> 'numero')::integer, (mt.e - ARRAY['id', 'created_at', 'updated_at'])::text), '[]'::jsonb)
+                                                  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(sl.e -> 'materiais') = 'array' THEN sl.e -> 'materiais' ELSE '[]'::jsonb END) AS mt(e)),
+                                  'variantes', (SELECT coalesce(jsonb_agg((va.e - ARRAY['id', 'material_id', 'created_at', 'updated_at']) || jsonb_build_object('material', (mt.e ->> 'tipo') || ':' || (mt.e ->> 'numero'))
+                                                                          ORDER BY mt.e ->> 'tipo', (mt.e ->> 'numero')::integer, (va.e ->> 'ordem')::integer, (va.e - ARRAY['id', 'material_id', 'created_at', 'updated_at'])::text), '[]'::jsonb)
+                                                  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(sl.e -> 'variantes') = 'array' THEN sl.e -> 'variantes' ELSE '[]'::jsonb END) AS va(e)
+                                                  JOIN jsonb_array_elements(CASE WHEN jsonb_typeof(sl.e -> 'materiais') = 'array' THEN sl.e -> 'materiais' ELSE '[]'::jsonb END) AS mt(e) ON mt.e ->> 'id' = va.e ->> 'material_id'))
+                                ORDER BY sl.e ->> 'slot_id')
+                          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p.pl) = 'array' THEN p.pl ELSE '[]'::jsonb END) AS sl(e)), '[]'::jsonb) AS j) AS n;
+    IF v_plano_mudou THEN
+      v_pulados := v_pulados || jsonb_build_object('modelo_id', k.modelo_id, 'motivo', 'plano_mudou_depois');
       CONTINUE;
     END IF;
     BEGIN
@@ -900,15 +977,15 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._e1_correcao_foto(uuid)', 'bc1cf2a6ceb5e5cc32981fd2a1a94ab9', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 's', true),
-      ('public._e1_correcao_prog_foto(uuid)', '377199850f70cef655ccaa0833dfe58e', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true),
-      ('public._e1_correcao_lista_core(uuid[])', '9622df898ca9164e940a53714b116dc0', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true),
-      ('public._e1_correcao_lista()', 'd1ca0459311b5fad65e69064f628f183', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true),
-      ('public._e1_correcao_hash(jsonb)', '16d4c904eb5d975ff3032e22cfcde80d', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'text', 'i', false),
-      ('public._e1_correcao_card(uuid)', '475738eb5d40a2436a2d2ce227b39372', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true),
-      ('public._e1_correcao_rodar(jsonb,text,integer)', '4300d698663bf8ec905d1ef354bc61e9', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true),
-      ('public._e1_correcao_desfazer(uuid[])', 'c2b5aa313a77874d9e6e23097cd2dae8', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true)
-    ) AS f(sig, md5esp, acl, ret, vol, secdef)
+      ('public._e1_correcao_foto(uuid)', '20fd422cca24ca9067c734eda583b735', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 's', true, ARRAY['search_path=public', 'TimeZone=UTC']::text[]),
+      ('public._e1_correcao_prog_foto(uuid)', '377199850f70cef655ccaa0833dfe58e', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true, ARRAY['search_path=public']::text[]),
+      ('public._e1_correcao_lista_core(uuid[])', '27d807dee90c4af860fb4e6390ff6ecc', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true, ARRAY['search_path=public', 'TimeZone=UTC']::text[]),
+      ('public._e1_correcao_lista()', 'd1ca0459311b5fad65e69064f628f183', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true, ARRAY['search_path=public']::text[]),
+      ('public._e1_correcao_hash(jsonb)', '16d4c904eb5d975ff3032e22cfcde80d', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'text', 'i', false, ARRAY['search_path=public']::text[]),
+      ('public._e1_correcao_card(uuid)', '475738eb5d40a2436a2d2ce227b39372', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true, ARRAY['search_path=public']::text[]),
+      ('public._e1_correcao_rodar(jsonb,text,integer)', 'a65594b6e2eb61165c231b68a0ad8589', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true, ARRAY['search_path=public', 'TimeZone=UTC']::text[]),
+      ('public._e1_correcao_desfazer(uuid[])', '89cc19371d835b365caef783ff3e9807', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true, ARRAY['search_path=public', 'TimeZone=UTC']::text[])
+    ) AS f(sig, md5esp, acl, ret, vol, secdef, cfg)
   LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.md5esp THEN
       RAISE EXCEPTION 'e1b5_pos: % nao ficou no DEPOIS esperado (%)', r.sig, r.md5esp USING ERRCODE = 'P0001';
@@ -917,7 +994,7 @@ BEGIN
       SELECT 1 FROM pg_proc p
        WHERE p.oid = to_regprocedure(r.sig)
          AND (SELECT array_agg(a::text ORDER BY a::text) FROM unnest(p.proacl) AS a) = r.acl
-         AND p.prosecdef = r.secdef AND p.provolatile = r.vol AND p.proconfig = ARRAY['search_path=public'] AND p.prorettype::regtype::text = r.ret
+         AND p.prosecdef = r.secdef AND p.provolatile = r.vol AND p.proconfig = r.cfg AND p.prorettype::regtype::text = r.ret
     ) THEN
       RAISE EXCEPTION 'e1b5_pos: ACL/atributos de % mudaram', r.sig USING ERRCODE = 'P0001';
     END IF;
