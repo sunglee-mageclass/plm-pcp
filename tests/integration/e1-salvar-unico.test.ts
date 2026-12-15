@@ -496,6 +496,121 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
     });
   });
 
+  // ───────────────────────────────────────────── 3b) ruling 32: o CAD ainda NÃO enviado ao corte acompanha a renumeração POR COR ─────────────────────────────────────────────
+  /** CAD do card (como o Sheet o grava): T1 com as cores [nome, ordem, peças]; cad_grades por `ordem` (planejada = real = Q(peças/4)); `corte` = já enviado ao corte. */
+  async function cadDe(c: PgClient, m: string, fx: Fx, cores: [string, number, number][], corte = false): Promise<string> {
+    return semJwt(c, async () => {
+      const cad = (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id, enviado_corte) VALUES ($1, $2, $3) RETURNING id`, [T, m, corte])).id;
+      const ct = (await um<{ id: string }>(c, `INSERT INTO public.cad_tecidos (cad_id, artigo_id, numero, tipo, consumo_cad) VALUES ($1, $2, 1, 'tecido', 0) RETURNING id`, [cad, fx.art])).id;
+      for (const [n, ordem, pc] of cores) {
+        await c.query(`INSERT INTO public.cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem, multiplicador, quantidade_folhas, metragem_planejada, metragem_enviada) VALUES ($1, $2, $3, 1, $4, 0, 0)`, [ct, fx.vt[n], ordem, ordem * 10]);
+        await c.query(`INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)`, [cad, ordem, J(Q(pc / 4)), pc]);
+      }
+      return cad;
+    });
+  }
+  /** O CAD: cores do T1 [nome, ordem, folhas] e a grade por número [número, total planejado]. */
+  const cadLido = async (c: PgClient, cad: string, fx: Fx) => ({
+    vars: (await c.query(`SELECT x.variante_tecido_id AS vt, x.ordem, x.quantidade_folhas AS f FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id WHERE ct.cad_id = $1 AND ct.tipo = 'tecido' AND ct.numero = 1 ORDER BY x.ordem`, [cad])).rows.map((r) => [fx.nome[r.vt], r.ordem, r.f] as [string, number, number]),
+    grades: (await c.query(`SELECT variante_numero AS n, grade_total_planejada AS t FROM public.cad_grades WHERE cad_id = $1 ORDER BY 1`, [cad])).rows.map((r) => [r.n, r.t] as [number, number]),
+  });
+  const fotoCad = async (c: PgClient, cad: string): Promise<string[]> =>
+    (await c.query(`SELECT 'g:' || ctid::text AS x FROM public.cad_grades WHERE cad_id = $1 UNION ALL SELECT 'v:' || x.ctid::text FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id WHERE ct.cad_id = $1 ORDER BY 1`, [cad])).rows.map((r) => r.x);
+  async function cardCom3(c: PgClient) {
+    const fx = await fixture(c, ["azul", "verde", "rosa", "lilas"], [["vA", "azul"], ["vV", "verde"], ["vR", "rosa"], ["vX", "lilas"], ["vY", "lilas", "t2"]]);
+    const m = await novoCard(c);
+    await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null], ["vR", 3, null]]);
+    await semeia(c, m, [{ v: 1, g: Q(5), t: 20 }, { v: 2, g: Q(10), t: 40 }, { v: 3, g: Q(15), t: 60 }]);
+    return { fx, m };
+  }
+  /** O card por cor: {nome da cor: total da grade}. */
+  const cardPorCor = async (c: PgClient, m: string, fx: Fx) => {
+    const g = await c.query(`SELECT variante_numero AS n, grade_total AS t FROM public.modelo_grades WHERE modelo_id = $1`, [m]);
+    const t = Object.fromEntries(g.rows.map((r) => [r.n, r.t]));
+    return Object.fromEntries((await t1Card(c, m, fx)).map(([nome, ordem]) => [nome, t[ordem] ?? null]));
+  };
+
+  it("ruling 32: cor 1 de 3 sai por \"0 = x\" → o CAD não enviado acompanha POR COR (ordem e grade do CAD), e o Enviar à Explosão (CAD existente) cai na cor certa", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const { fx, m } = await cardCom3(c);
+      const cad = await cadDe(c, m, fx, [["vA", 1, 20], ["vV", 2, 40], ["vR", 3, 60]]);
+      const v = await vaga(c, m);
+      await derivaSub(c, m);
+      const r = await salva(c, v.col, await arvoreDe(c, v.col), null, [cardIn(v, m, [matT1(fx, [["vA", 0], ["vV", 40], ["vR", 60]])])]);
+      expect(r.pulados).toEqual([]);
+      expect(await t1Card(c, m, fx)).toEqual([["vV", 1], ["vR", 2]]);
+      // o CAD: a cor que saiu perdeu a linha (variante e grade); as outras foram para o numero novo e a grade DO CAD foi junto (vV 40 em 1, vR 60 em 2)
+      expect(await cadLido(c, cad, fx)).toEqual({ vars: [["vV", 1, 20], ["vR", 2, 30]], grades: [[1, 40], [2, 60]] });
+      // o Enviar a Explosao em CAD existente (caminho idempotente: NAO reescreve o CAD) - por cor, o CAD = o card
+      await semJwt(c, () => c.query(`UPDATE public.modelos SET status_desenvolvimento = 'aprovado', status_planejamento = 'aprovado' WHERE id = $1`, [m]));
+      await comoUsuario(c, USER_TESTE);
+      await c.query(`SELECT public._enviar_modelo_para_cad_core($1::uuid, null, null)`, [m]);
+      const cl = await cadLido(c, cad, fx);
+      const doCad = Object.fromEntries(cl.vars.map(([nome, ordem]) => [nome, cl.grades.find((g) => g[0] === ordem)?.[1] ?? null]));
+      expect(doCad).toEqual(await cardPorCor(c, m, fx));
+      expect(doCad).toEqual({ vV: 40, vR: 60 });
+    });
+  });
+
+  it("ruling 32: cores trocam de lugar (permutação) → o CAD acompanha por cor nas 2 fases (UNIQUE cad_id × variante_numero), sem 23505; só escreve a diferença (salvar sem renumerar não toca o CAD)", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const { fx, m } = await cardCom3(c);
+      const cad = await cadDe(c, m, fx, [["vA", 1, 20], ["vV", 2, 40], ["vR", 3, 60]]);
+      const v = await vaga(c, m);
+      await derivaSub(c, m);
+      // o payload manda as cores em OUTRA ordem: rosa, azul, verde (cada uma com o pc do card)
+      await salva(c, v.col, await arvoreDe(c, v.col), null, [cardIn(v, m, [matT1(fx, [["vR", 60], ["vA", 20], ["vV", 40]])])]);
+      expect(await t1Card(c, m, fx)).toEqual([["vR", 1], ["vA", 2], ["vV", 3]]);
+      expect(await cardPorCor(c, m, fx)).toEqual({ vR: 60, vA: 20, vV: 40 });
+      expect(await cadLido(c, cad, fx)).toEqual({ vars: [["vR", 1, 30], ["vA", 2, 10], ["vV", 3, 20]], grades: [[1, 60], [2, 20], [3, 40]] });
+      // sem renumerar (so o pc muda): nenhuma DML no CAD
+      const f0 = await fotoCad(c, cad);
+      await salva(c, v.col, await arvoreDe(c, v.col), null, [cardIn(v, m, [matT1(fx, [["vR", 60], ["vA", 24], ["vV", 40]])])]);
+      expect(await fotoCad(c, cad)).toEqual(f0);
+    });
+  });
+
+  it("ruling 32: CAD com divergência legada (cor só do CAD): a cor extra fica INTOCADA (só sai do caminho se o número dela é destino de outra cor), as outras são remapeadas, nenhum erro", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const { fx, m } = await cardCom3(c);
+      // CAD: sem a vA (legado), com 2 cores que o BOM nao tem: vX no numero 1 (= destino da vV) e vY no 9 (livre)
+      const cad = await cadDe(c, m, fx, [["vX", 1, 28], ["vV", 2, 40], ["vR", 3, 60], ["vY", 9, 8]]);
+      const v = await vaga(c, m);
+      await derivaSub(c, m);
+      await salva(c, v.col, await arvoreDe(c, v.col), null, [cardIn(v, m, [matT1(fx, [["vA", 0], ["vV", 40], ["vR", 60]])])]);
+      expect(await t1Card(c, m, fx)).toEqual([["vV", 1], ["vR", 2]]);
+      const cl = await cadLido(c, cad, fx);
+      // vV 2->1 e vR 3->2 (com as grades DO CAD); a vX (legada) estava no 1 = destino da vV: vai para o proximo numero livre depois do maior do CAD (10); a vY (no 9) fica como esta
+      expect(cl.vars).toEqual([["vV", 1, 20], ["vR", 2, 30], ["vY", 9, 90], ["vX", 10, 10]]);
+      expect(cl.grades).toEqual([[1, 40], [2, 60], [9, 8], [10, 28]]); // a grade de cada cor foi junto (vX 28, vY 8 intocada)
+    });
+  });
+
+  it("ruling 32: CAD já enviado ao corte + renumeração = P0001 renumerar_bloqueado (nada muda); o card enviado à Explosão é PULADO pelo Salvar único, CAD intocado", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const { fx, m } = await cardCom3(c);
+      const cad = await cadDe(c, m, fx, [["vA", 1, 20], ["vV", 2, 40], ["vR", 3, 60]], true);
+      const v = await vaga(c, m);
+      await derivaSub(c, m);
+      const f0 = await fotoCad(c, cad);
+      const antes = await fotoCard(c, m);
+      const e = await tenta(c, () => c.query(`SELECT public._e1_card_gravar_do_plano($1::uuid, $2::jsonb, null, true, null)`, [m, J([matT1(fx, [["vA", 0], ["vV", 40], ["vR", 60]])])]));
+      expect(e).toMatchObject({ code: "P0001" });
+      expect(e!.msg).toMatch(/^renumerar_bloqueado: cad_enviado_corte$/);
+      expect(await fotoCad(c, cad)).toEqual(f0);
+      expect(await fotoCard(c, m)).toEqual(antes);
+      // o card enviado a Explosao (enviado_cad) e travado para o Salvar unico: pulado, sem tocar card nem CAD
+      await semJwt(c, () => c.query(`UPDATE public.modelos SET enviado_cad = true WHERE id = $1`, [m]));
+      const r = await salva(c, v.col, await arvoreDe(c, v.col), null, [cardIn(v, m, [matT1(fx, [["vA", 0], ["vV", 40], ["vR", 60]])])]);
+      expect(r.pulados).toEqual([{ modelo_id: m, motivo: "enviado_cad" }]);
+      expect(await fotoCad(c, cad)).toEqual(f0);
+    });
+  });
+
   it("card NÃO interno (revenda): sem \"0 = x\", sem renumerar (a ordem do payload vale), tamanhos como mandou (modo TAMANHOS); a derivação do plano não age", async () => {
     await withTx(async (c) => {
       await prepara(c);

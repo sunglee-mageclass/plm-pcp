@@ -32,7 +32,7 @@ BEGIN
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_card_vinculos_oc(uuid,uuid)', 'ec04589c82b602d7a4819827d4c0f562'),
-      ('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)', '22fbea556b02ae1c634a024ad1b87ce6'),
+      ('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)', '70a1c3f6b20d640dd6be8aecc29c1757'),
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '10d1e1fa8add508ee31e1c56f1d43971'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48')
     ) AS f(sig, depois)

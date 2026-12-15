@@ -11,7 +11,7 @@
 --      excecao, D4) e as que ficam sao renumeradas 1..n na ordem do payload, a grade e a Programada seguem a COR (`de`); guarda "tiraria todas as cores / zeraria a grade" sem `_confirmar` (P0001,
 --      hint plan_tecido_sobrescrita, a de hoje); cor distribuida por loja com tamanhos que nao somam o total = P0001 grade_nao_fecha ANTES de gravar; a grade vai por _e1_grade_gravar(..., 'pc_vale')
 --      (a proporcao entra no card por ali, ANTES da derivacao do plano - ruling 26); depois _e1_card_ligar_forros, os vinculos de OC da vaga, tecidos_planejados (so se mudou) e a derivacao do plano.
---      Os vinculos de OC ja gravados acompanham a cor (mesmo numero novo) e saem junto da cor que saiu do bloco. Devolve {refeitas, avisos}.
+--      Os vinculos de OC ja gravados acompanham a cor (mesmo numero novo) e saem junto da cor que saiu do bloco; o CAD ainda nao enviado ao corte acompanha a renumeracao por cor (ruling 32, bloco 5b). Devolve {refeitas, avisos}.
 --   3) public._salvar_plan_tecido_cards_core(_colecao_id uuid, _arvore jsonb, _rev_base integer, _cards jsonb) RETURNS jsonb   (idem ACL). Trava `colecoes` (FOR UPDATE, SEMPRE) e os cards (ordem de id)
 --      -> _salvar_plan_tecido_core (a trava otimista P0409 de hoje: `_rev_base` velho = NADA gravado) -> por card: de outra loja/colecao, nao interno ou sem a vaga NESTE plano = IGNORADO (IDOR);
 --      lancado | enviado_cad | custo_fechado = PULADO com o motivo (sem erro, sem escrever no card); senao _e1_card_gravar_do_plano -> a derivacao de todo card valido (inclusive os pulados).
@@ -38,8 +38,11 @@
 -- rodar de novo. Qualquer hora. EM USO o Salvar unico trava a linha da colecao (e a dos cards mexidos) e pode esperar alguns ms um Salvar do Plan. Tecido na mesma colecao.
 -- ORDEM UNICA DE TRAVAS (ruling 30): colecoes (plano) -> modelos (card, ordem de id) -> filhas do card -> plan_tecido -> materiais. RESIDUAL ACEITO (como a R4): um Salvar do card pelo Planejamento
 -- (modelos primeiro) na MESMA colecao no mesmo instante de um Salvar do Plan. Tecido pode levar 40P01 - detectado, sem perda; a tela (T9/T10) traduz em "Outra pessoa salvou ao mesmo tempo".
--- R7 (renumeracao): so card interno; so pelo payload (`de`); o CAD de card ainda nao enviado ao corte NAO e remapeado aqui (fica numerado por cor, como o Salvar do Plan. Tecido sempre o deixou -
--- a tela do Planejamento regrava o CAD pelo BOM no proximo Salvar e a _e1_t1_compactar da correcao alinha os que divergem); card com cq/direcionamento do CAD + renumeracao = P0001 renumerar_bloqueado.
+-- R7 (renumeracao) + ruling 32: so card interno; a grade vai pelo payload (`de`); o CAD do card ainda NAO enviado ao corte acompanha, POR COR (variante_tecido_id): a cor que saiu perde a linha do CAD e a
+-- da grade do CAD, as outras vao para o `ordem` novo do BOM com a grade do CAD (2 fases, UNIQUE cad_id x variante_numero), cor so do CAD (divergencia legada) fica intocada e NAO recusa (ao contrario da
+-- _e1_t1_compactar, que recusa cad_diverge) - so e movida para um numero livre se o numero dela for destino de outra cor (nunca 23505). Sem isto o CAD guardaria os numeros antigos e o Enviar a Explosao
+-- (que com CAD existente NAO o reescreve) cortaria a cor errada. Trava a linha do `cad` (FOR NO KEY UPDATE) depois de `modelos` (ruling 30; residual: Enviar a Explosao toma a chave do CAD antes de `modelos` -
+-- 40P01 detectado, sem perda). CAD ja enviado ao corte, ou com cq/direcionamento do CAD, + renumeracao = P0001 renumerar_bloqueado. Valores (pecas) do CAD nao sao mexidos: quem os regrava e o Salvar do CAD.
 -- Idempotente: a guarda aceita os 4 cores TODOS no ANTES (com as 4 novas AUSENTES) ou TODOS no DEPOIS (com as 4 novas no DEPOIS); qualquer outro estado = P0001 e1b4_dep e nada muda.
 -- EFEITOS PARA O DONO: (a) 0 pc no Plan. Tecido (ou "x") tira a cor do card e renumera as seguintes com a grade (sem excecao: todas a 0 = card sem cores de tecido, com a confirmacao de hoje);
 -- (b) mudar o pc/a proporcao de uma cor que estava FORA da proporcao (grade feita a mao) a refaz pela conta unica e o Salvar avisa (grade_refeita); (c) card lancado/na Explosao/de custo fechado e
@@ -62,7 +65,7 @@
 --     DEPOIS ec04589c82b602d7a4819827d4c0f562
 --   public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS 22fbea556b02ae1c634a024ad1b87ce6
+--     DEPOIS 70a1c3f6b20d640dd6be8aecc29c1757
 --   public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS 10d1e1fa8add508ee31e1c56f1d43971
@@ -137,7 +140,7 @@ BEGIN
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_card_vinculos_oc(uuid,uuid)', 'ec04589c82b602d7a4819827d4c0f562'),
-      ('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)', '22fbea556b02ae1c634a024ad1b87ce6'),
+      ('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)', '70a1c3f6b20d640dd6be8aecc29c1757'),
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '10d1e1fa8add508ee31e1c56f1d43971'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48')
     ) AS f(sig, depois)
@@ -296,7 +299,12 @@ DECLARE
   v_nov integer := 0;
   v_linhas jsonb := '[]'::jsonb;
   v_ren boolean := false;
+  v_saiu boolean := false;
   v_cad uuid;
+  v_corte boolean := false;
+  v_cmap jsonb := '{}'::jsonb;
+  v_max integer;
+  r record;
   v_prop jsonb;
   v_mt uuid;
   v_res jsonb;
@@ -323,8 +331,9 @@ BEGIN
   --  6) _e1_grade_gravar(_modelo, linhas, _proporcoes, 'pc_vale'): a proporcao vai por AQUI (ruling 26: entra no card ANTES de derivar o plano; so objeto nao vazio vale - `{}` nao limpa),
   --     as linhas sem `grades` (e as de cor nao distribuida) sao modo PC, a conta unica refaz os tamanhos so se o pc ou a proporcao mudaram. Depois _e1_card_ligar_forros, os vinculos de OC
   --     da vaga (_e1_card_vinculos_oc), tecidos_planejados (so se mudou) e a derivacao do plano de novo (R5: 2a chamada = nenhuma DML se nada mudou).
-  -- Devolve {"refeitas": [...da _e1_grade_gravar...], "avisos": [...distribuicao_refeita, sem repetir...]}. R7: a renumeracao NAO remapeia o CAD (o CAD de card ainda nao enviado ao corte segue
-  -- numerado por cor, como o Salvar do Plan. Tecido sempre o deixou; so a _e1_t1_compactar, da correcao, o alinha); card com cq/direcionamento do CAD + renumeracao = P0001 renumerar_bloqueado.
+  -- Devolve {"refeitas": [...da _e1_grade_gravar...], "avisos": [...distribuicao_refeita, sem repetir...]}. R7 / ruling 32: o Tecido 1 renumerado (ou que perdeu cor) leva junto o CAD do card ainda
+  -- NAO enviado ao corte, POR COR (bloco (5b): a cor que saiu perde a linha do CAD e da grade do CAD; as outras vao para o `ordem` novo, com a grade do CAD; cor so do CAD fica intocada e nao
+  -- recusa); card com CAD ja enviado ao corte, ou com cq/direcionamento do CAD, + renumeracao = P0001 renumerar_bloqueado (a linha do `cad` e travada antes, depois de `modelos`).
   SELECT mo.tenant_id, mo.origem INTO v_tenant, v_origem FROM public.modelos mo WHERE mo.id = _modelo;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'grade_modelo_inexistente' USING ERRCODE = 'P0001';
@@ -458,16 +467,26 @@ BEGIN
     END IF;
   END IF;
 
-  -- (3) R7: renumerar com historico/direcionamento do CAD chaveado pelo numero da cor = recusa (esperado nunca: card aberto)
+  -- (3) R7 + ruling 32: o Tecido 1 foi RENUMERADO (cor com 0 pc que saiu, ou cor que mudou de lugar) ou perdeu cor => o CAD do card acompanha a renumeracao (5b, abaixo). So aqui, ANTES de
+  -- qualquer escrita: trava a linha do `cad` (FOR NO KEY UPDATE; depois de `modelos`, que o chamador ja travou: ordem do ruling 30) e RECUSA o que nao e do Salvar - CAD ja enviado ao corte, ou com
+  -- historico/direcionamento chaveado pelo numero da cor (esperado nunca: o card ja esta travado para este caminho quando e enviado a Explosao).
   IF v_interno THEN
     v_ren := EXISTS (
       SELECT 1 FROM jsonb_array_elements(v_blocos) AS b(value), jsonb_array_elements(b.value -> 'vars') AS x(value)
-       WHERE (b.value ->> 'tipo') = 'tecido' AND (b.value ->> 'numero') = '1'
+       WHERE (b.value ->> 'tipo') = 'tecido' AND (b.value ->> 'numero') = '1' AND (b.value ->> 'artigo_id') IS NOT NULL
          AND (v_prev ->> (x.value ->> 'vt')) IS NOT NULL
          AND (v_prev ->> (x.value ->> 'vt'))::integer <> (x.value ->> 'ordem')::integer);
-    IF v_ren THEN
-      SELECT c.id INTO v_cad FROM public.cad c WHERE c.modelo_id = _modelo LIMIT 1;
+    v_saiu := EXISTS (
+      SELECT 1 FROM jsonb_object_keys(v_prev) AS k(vt)
+       WHERE NOT EXISTS (
+         SELECT 1 FROM jsonb_array_elements(v_blocos) AS b(value), jsonb_array_elements(b.value -> 'vars') AS x(value)
+          WHERE (b.value ->> 'tipo') = 'tecido' AND (b.value ->> 'numero') = '1' AND (b.value ->> 'artigo_id') IS NOT NULL AND (x.value ->> 'vt') = k.vt));
+    IF v_ren OR v_saiu THEN
+      SELECT c.id, coalesce(c.enviado_corte, false) INTO v_cad, v_corte FROM public.cad c WHERE c.modelo_id = _modelo ORDER BY c.id LIMIT 1 FOR NO KEY UPDATE;
       IF v_cad IS NOT NULL THEN
+        IF v_corte THEN
+          RAISE EXCEPTION 'renumerar_bloqueado: cad_enviado_corte' USING ERRCODE = 'P0001';
+        END IF;
         IF EXISTS (SELECT 1 FROM public.cq_variantes x WHERE x.controle_qualidade_id IN (SELECT q.id FROM public.controle_qualidade q WHERE q.cad_id = v_cad)) THEN
           RAISE EXCEPTION 'renumerar_bloqueado: cq_variantes' USING ERRCODE = 'P0001';
         END IF;
@@ -572,6 +591,57 @@ BEGIN
                    WHERE mt.modelo_id = l.modelo_id AND mt.tipo = l.tipo AND mt.numero = l.numero AND mtv.variante_tecido_id = l.variante_tecido_id
                    ORDER BY mtv.ordem, mtv.id LIMIT 1)
    WHERE l.modelo_id = _modelo AND l.tipo IN ('tecido', 'forro') AND l.ordem >= c_off;
+
+  -- (5b) ruling 32 / R7: o CAD ainda NAO enviado ao corte acompanha a renumeracao do Tecido 1 POR COR (variante_tecido_id), nunca por numero. Sem isto o CAD guardaria os `ordem` antigos e o Enviar a
+  -- Explosao (que, com CAD existente, NAO o reescreve) cortaria a cor errada. (a) a cor que SAIU do BOM neste Salvar (estava no Tecido 1 de antes e nao esta no de agora) perde a linha do CAD
+  -- (cad_tecido_variantes e cad_grades); (b) a cor que esta no BOM e no CAD vai para o `ordem` novo do BOM e a linha dela em cad_grades a acompanha (2 fases: UNIQUE (cad_id, variante_numero));
+  -- (c) cor so do CAD (divergencia legada: nao esta no BOM, nem saiu agora) fica INTOCADA e NAO recusa (ao contrario de _e1_t1_compactar) - so se o numero dela for um DESTINO de outra cor ela vai
+  -- (variante e grade juntas) para o proximo numero livre, para nunca dar 23505. So escreve a diferenca. Valores (pecas) do CAD nao mudam: quem os regrava e o Salvar do CAD.
+  IF v_cad IS NOT NULL THEN
+    SELECT coalesce(jsonb_object_agg(x.ordem::text, nb.ordem), '{}'::jsonb) INTO v_cmap
+      FROM public.cad_tecidos ct
+      JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+      JOIN LATERAL (SELECT mtv.ordem FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
+                     WHERE mt.modelo_id = _modelo AND mt.tipo = 'tecido' AND mt.numero = 1 AND mtv.variante_tecido_id = x.variante_tecido_id
+                     ORDER BY mtv.ordem, mtv.id LIMIT 1) nb ON true
+     WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1 AND x.ordem IS DISTINCT FROM nb.ordem;
+    DELETE FROM public.cad_grades g
+     WHERE g.cad_id = v_cad AND g.variante_numero IN (
+       SELECT x.ordem FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id
+        WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1 AND jsonb_exists(v_prev, x.variante_tecido_id::text)
+          AND NOT EXISTS (SELECT 1 FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
+                           WHERE mt.modelo_id = _modelo AND mt.tipo = 'tecido' AND mt.numero = 1 AND mtv.variante_tecido_id = x.variante_tecido_id));
+    DELETE FROM public.cad_tecido_variantes x USING public.cad_tecidos ct
+     WHERE x.cad_tecido_id = ct.id AND ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1 AND jsonb_exists(v_prev, x.variante_tecido_id::text)
+       AND NOT EXISTS (SELECT 1 FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
+                        WHERE mt.modelo_id = _modelo AND mt.tipo = 'tecido' AND mt.numero = 1 AND mtv.variante_tecido_id = x.variante_tecido_id);
+    IF v_cmap <> '{}'::jsonb THEN
+      SELECT greatest(coalesce(max(g.variante_numero), 0), coalesce((SELECT max(e.value::integer) FROM jsonb_each_text(v_cmap) AS e), 0)) INTO v_max
+        FROM public.cad_grades g WHERE g.cad_id = v_cad;
+      FOR r IN
+        SELECT g.id, g.variante_numero AS n FROM public.cad_grades g
+         WHERE g.cad_id = v_cad AND NOT jsonb_exists(v_cmap, g.variante_numero::text)
+           AND g.variante_numero IN (SELECT e.value::integer FROM jsonb_each_text(v_cmap) AS e)
+         ORDER BY g.variante_numero
+      LOOP
+        v_max := v_max + 1;
+        UPDATE public.cad_tecido_variantes x SET ordem = v_max
+         WHERE x.ordem = r.n AND x.cad_tecido_id IN (SELECT ct.id FROM public.cad_tecidos ct WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1)
+           AND NOT jsonb_exists(v_cmap, x.ordem::text);
+        UPDATE public.cad_grades SET variante_numero = v_max WHERE id = r.id;
+      END LOOP;
+      UPDATE public.cad_grades g SET variante_numero = g.variante_numero + c_off WHERE g.cad_id = v_cad AND jsonb_exists(v_cmap, g.variante_numero::text);
+      UPDATE public.cad_grades g SET variante_numero = (v_cmap ->> (g.variante_numero - c_off)::text)::integer WHERE g.cad_id = v_cad AND g.variante_numero >= c_off;
+      UPDATE public.cad_tecido_variantes x
+         SET ordem = (SELECT mtv.ordem FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
+                       WHERE mt.modelo_id = _modelo AND mt.tipo = 'tecido' AND mt.numero = 1 AND mtv.variante_tecido_id = x.variante_tecido_id ORDER BY mtv.ordem, mtv.id LIMIT 1)
+       WHERE x.cad_tecido_id IN (SELECT ct.id FROM public.cad_tecidos ct WHERE ct.cad_id = v_cad AND ct.tipo = 'tecido' AND ct.numero = 1)
+         AND (SELECT mtv.ordem FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
+               WHERE mt.modelo_id = _modelo AND mt.tipo = 'tecido' AND mt.numero = 1 AND mtv.variante_tecido_id = x.variante_tecido_id ORDER BY mtv.ordem, mtv.id LIMIT 1) IS NOT NULL
+         AND (SELECT mtv.ordem FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
+               WHERE mt.modelo_id = _modelo AND mt.tipo = 'tecido' AND mt.numero = 1 AND mtv.variante_tecido_id = x.variante_tecido_id ORDER BY mtv.ordem, mtv.id LIMIT 1) IS DISTINCT FROM x.ordem;
+    END IF;
+  END IF;
 
   -- (6) a grade (UMA gravacao so; a proporcao entra no card ANTES da derivacao), a ligacao do forro, os vinculos de OC da vaga, tecidos_planejados e a derivacao do plano
   v_res := public._e1_grade_gravar(_modelo, v_linhas, v_prop, 'pc_vale');
@@ -952,7 +1022,7 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_card_vinculos_oc(uuid,uuid)', 'ec04589c82b602d7a4819827d4c0f562', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'void', false),
-      ('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)', '22fbea556b02ae1c634a024ad1b87ce6', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', false),
+      ('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)', '70a1c3f6b20d640dd6be8aecc29c1757', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', false),
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '10d1e1fa8add508ee31e1c56f1d43971', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', false),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', ARRAY['authenticated=X/postgres', 'postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', true)
     ) AS f(sig, md5esp, acl, ret, wrapper)
