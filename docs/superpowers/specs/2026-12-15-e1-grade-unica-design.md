@@ -177,7 +177,7 @@ Texto original da pergunta: **Distribuição por loja quando o Planejamento muda
 9. "0 = x" é só o gesto do Plan. Tecido (0 no Planejamento/CAD/import segue como hoje).
 10. Cor distribuída por loja: tamanhos = soma das lojas (não a conta única direta).
 11. A cópia do plano derivada leva a estrutura toda do card (blocos, cores, consumo/perda), não só as quantidades.
-12. Forro no automático: regra da cor base no banco e na tela, ligação gravada no card; a reserva para de ligar por posição.
+12. Forro no automático: regra da cor base no banco e na tela, ligação gravada no card. Cor de forro/T2 que não casa por cor base com nenhuma cor do Tecido 1 (44 hoje) fica sem ligação: na tela segue com pç digitado, a reserva segue a ligação por posição de hoje, e a lista da correção marca "escolha 'atende a'" para o dono resolver (ajuste do plano, 15/dez).
 13. Salvar manda só o que mudou; conflito de duas pessoas na mesma vaga segue o aviso por vaga de hoje.
 
 ## 12. O que fica para quem constrói

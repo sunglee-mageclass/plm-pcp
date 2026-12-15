@@ -1,4 +1,4 @@
-# E1 — Grade única do card (Plan. Tecido × Planejamento) + amarração na origem — Plano de construção (RASCUNHO)
+# E1 — Grade única do card (Plan. Tecido × Planejamento) + amarração na origem — Plano de construção
 
 > **Para agentes executores:** SUB-SKILL OBRIGATÓRIA: use superpowers:subagent-driven-development (recomendado) ou
 > superpowers:executing-plans para executar tarefa a tarefa. Os passos usam checkbox (`- [ ]`).
@@ -296,7 +296,7 @@
 
 - T0 — números do Passo 0 × desenho: _(iguais | diferenças)_.
 - T1 — collation: _(chaves reais iguais em C e ICU | divergência levada ao coordenador)_.
-- Pontos 1–3 — resposta do coordenador: _(…)_.
+- Pontos 1–3 — resposta do coordenador (15/dez): **os 3 ACEITOS como recomendados.** (1) `DistLoja.pc` opcional (células pela conta única; digitar a Base apaga o `pc`) — é a forma de cumprir P1 = A do dono. (2) `_estoque_tecido_core` intocado; a ligação por posição vale só para cor de forro/T2 SEM nenhuma ligação (nem à mão, nem pela cor base); essas 44 aparecem na lista da correção como "forro sem ligação — escolha 'atende a'" (na tela o pç delas segue digitado à mão, R14); desenho §11 item 12 atualizado. (3) RPC nova `salvar_plan_tecido_cards`; `salvar_plan_tecido`/`_salvar_plan_tecido_core` intocados.
 
 ## Auto-revisão (planejador, 15/dez)
 
