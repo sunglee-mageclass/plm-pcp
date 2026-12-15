@@ -3,9 +3,11 @@
 //   REDEF. public._e1_plano_derivar(uuid) — o STUB da T2 vira a DERIVAÇÃO da cópia do plano (plan_tecido_materiais/_variantes + plan_tecido_slots.proporcoes) a partir do card
 //          (desenho 5.4; R5/R5b/R5c/R6): só card interno, só escreve na cópia do plano (nenhuma tabela do card), só reescreve a vaga se o desejado DIFERE do gravado, 1 bump do
 //          Plan. Tecido por plano e só se algo mudou. Quem a chama (a `_e1_grade_gravar` e os 3 cores de BOM) já existe desde a T2.
+//          Correção 1/5 (rulings 23, 24, 27): trava `colecoes FOR UPDATE` + releitura antes de escrever (2 conexões reais, no fim do arquivo), a entretela fica FORA da derivação,
+//          a cor só planejada nunca entra no atendimento do forro.
 // SÓ na cópia local (ehBancoLocal), cada caso em txn revertida (withTx). A ida é aplicada DENTRO da txn pelo harness (aplicaE1: sem BEGIN/COMMIT, NUNCA \i) quando o arquivo existe e
 // a cópia ainda não a tem. As `_e1_*` têm EXECUTE só para service_role: o teste as chama como postgres; o ponta a ponta roda a RPC pública como o papel `authenticated`.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
@@ -390,7 +392,7 @@ describe.skipIf(!RODA)("E1 T3 — a cópia do plano derivada do card (_e1_plano_
     });
   });
 
-  it("forro que só atendia a cor que saiu do card (0 pç, 'não usada' no plano) passa a 0; entretela também é derivada; consumo = CAD > 0 senão BOM; perda = a do card", async () => {
+  it("forro que só atendia a cor que saiu do card (0 pç, 'não usada' no plano) passa a 0; consumo = CAD > 0 senão BOM; perda = a do card; a entretela do plano NÃO é apagada (ruling 24)", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const fx = await fixture(c, ["azul", "verde", "branco"], [["vA", "azul"], ["vV", "verde"], ["fA", "azul", "forro"], ["eV", "verde", "ent"], ["fB", "branco", "forro"]]);
@@ -405,17 +407,77 @@ describe.skipIf(!RODA)("E1 T3 — a cópia do plano derivada do card (_e1_plano_
         await c.query(`INSERT INTO public.cad_tecidos (cad_id, artigo_id, numero, tipo, consumo_cad) VALUES ($1, $2, 1, 'tecido', 1.35), ($1, $3, 1, 'forro', 0)`, [cad, fx.art, fx.artF]);
       });
       const v = await vaga(c, m);
-      // o plano tem o AZUL "não usado" (0 pç, real, mesmo artigo) no T1 e o forro fA tinha 40 (atendia o azul)
+      // o plano tem o AZUL "não usado" (0 pç, real, mesmo artigo) no T1, o forro fA tinha 40 (atendia o azul) e uma ENTRETELA com dados que o card não tem igual
       await matPlano(c, fx, v.slot, "tecido", 1, [{ vt: "vV", t: 20 }, { vt: "vA", t: 0 }], { consumo: 1 });
       await matPlano(c, fx, v.slot, "forro", 1, [{ vt: "fA", t: 40 }, { vt: "fB", t: 9 }], { artigo: fx.artF, ordem: 1 });
+      await matPlano(c, fx, v.slot, "entretela", 1, [{ vt: "eV", t: 5 }], { artigo: fx.artE, consumo: 9, ordem: 2 });
+      const idEnt = async () => (await c.query(`SELECT id FROM public.plan_tecido_materiais WHERE slot_id = $1 AND tipo = 'entretela'`, [v.slot])).rows.map((r) => r.id);
+      const ent0 = await idEnt();
       await deriva(c, m);
       const p = await plano(c, fx, v.slot);
-      expect(p.map((x) => [x.tipo, x.numero, x.artigo, x.consumo, x.loss])).toEqual([["tecido", 1, "t1", 1.35, 4], ["forro", 1, "forro", 0.6, 0], ["entretela", 1, "ent", 0.3, 2]]);
+      expect(p.map((x) => [x.tipo, x.numero, x.artigo, x.consumo, x.loss])).toEqual([["tecido", 1, "t1", 1.35, 4], ["forro", 1, "forro", 0.6, 0], ["entretela", 1, "ent", 9, 0]]);
       expect(pcs(p)).toEqual({
         tecido1: [["vV", 20], ["vA", 0]], // a "não usada" fica depois da do card
         forro1: [["fA", 0], ["fB", 9]], // fA atende (por cor base) o azul "não usado" → Σ = 0; fB sem par → o pç do plano
-        entretela1: [["eV", 20]], // entretela = verde = o T1 (20)
+        entretela1: [["eV", 5]], // a entretela do plano fica EXATAMENTE como estava (a derivação não a conhece nem a apaga)
       });
+      expect(await idEnt()).toEqual(ent0); // a mesma linha (não foi apagada e recriada)
+    });
+  });
+
+  it("entretela (ruling 24): o bloco de entretela do card NÃO vai ao plano, e sozinho não reescreve nada nem sobe o bump; o que o plano tem de entretela sobrevive a uma reescrita da vaga", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["eA", "azul", "ent"], ["xV", "verde", "forro2"]]);
+      const m = await novoCard(c);
+      await bloco(c, m, fx, "tecido", 1, [["vA", 1, null]]);
+      await bloco(c, m, fx, "entretela", 1, [["eA", 1, null]], fx.artE, 0.3, 2);
+      await bloco(c, m, fx, "entretela", 2, [["eA", 1, null]], fx.artE, 0.4, 0);
+      await semeia(c, m, [{ v: 1, g: G(5), t: 10 }]);
+      const v = await vaga(c, m);
+      await matPlano(c, fx, v.slot, "tecido", 1, [{ vt: "vA", t: 10, g: G(5), }], { ordem: 0 });
+      await deriva(c, m); // 1ª: o plano nasce igual ao card (cor_id, proporção…)
+      // o plano já é igual ao card no que a derivação cuida (tecido 1); o card tem 2 blocos de entretela que o plano não tem → nada a fazer: nenhuma DML, nenhum bump, nenhuma entretela criada
+      const f0 = await fotoPlano(c, v.slot);
+      const r0 = await revsDe(c, v.col);
+      const u0 = await updatedAt(c, v.plan);
+      expect(await deriva(c, m)).toEqual([]);
+      expect(await fotoPlano(c, v.slot)).toEqual(f0);
+      expect(await revsDe(c, v.col)).toEqual(r0);
+      expect(await updatedAt(c, v.plan)).toBe(u0);
+      expect((await plano(c, fx, v.slot)).map((x) => x.tipo)).toEqual(["tecido"]);
+      // com uma entretela JÁ no plano e uma mudança de verdade no tecido (pç do card): reescreve a vaga e a entretela fica (mesma linha) — e o forro/tecido de outro tipo da lista nunca vira entretela
+      await matPlano(c, fx, v.slot, "entretela", 3, [{ vt: "eA", t: 3 }], { artigo: fx.artE, consumo: 7, ordem: 5 });
+      const ent0 = (await c.query(`SELECT id FROM public.plan_tecido_materiais WHERE slot_id = $1 AND tipo = 'entretela'`, [v.slot])).rows.map((r) => r.id);
+      await semJwt(c, () => c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb, grade_total = 12 WHERE modelo_id = $1 AND variante_numero = 1`, [m, J(G(6))]));
+      expect(await deriva(c, m)).toEqual([]);
+      const p = await plano(c, fx, v.slot);
+      expect(p.map((x) => `${x.tipo}${x.numero}`)).toEqual(["tecido1", "entretela3"]);
+      expect(pcs(p)).toEqual({ tecido1: [["vA", 12]], entretela3: [["eA", 3]] });
+      expect((await c.query(`SELECT id FROM public.plan_tecido_materiais WHERE slot_id = $1 AND tipo = 'entretela'`, [v.slot])).rows.map((r) => r.id)).toEqual(ent0);
+    });
+  });
+
+  it("cor só PLANEJADA (sem variante real) no T1 do plano nunca entra no atendimento do forro (ruling 27); a 'não usada' REAL entra", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde", "lilas"], [["vV", "verde"], ["vA", "azul"], ["fL", "lilas", "forro"], ["fA", "azul", "forro"]]);
+      const m = await novoCard(c);
+      await bloco(c, m, fx, "tecido", 1, [["vV", 1, null]]);
+      await bloco(c, m, fx, "forro", 1, [["fL", 1, null], ["fA", 2, null]], fx.artF);
+      await semeia(c, m, [{ v: 1, g: G(10), t: 20 }]);
+      const v = await vaga(c, m);
+      // T1 do plano: a do card (vV 20) + a "não usada" REAL azul (0 pç) + uma LILÁS só planejada (sem variante real) com 7 pç
+      await matPlano(c, fx, v.slot, "tecido", 1, [{ vt: "vV", t: 20 }, { vt: "vA", t: 0 }, { vt: null, cor: "lilas", t: 7, g: { "34|PPP": 7 } }]);
+      await matPlano(c, fx, v.slot, "forro", 1, [{ vt: "fL", t: 9 }, { vt: "fA", t: 40 }], { artigo: fx.artF, ordem: 1 });
+      await deriva(c, m);
+      const p = await plano(c, fx, v.slot);
+      expect(pcs(p).forro1).toEqual([
+        ["fL", 9], // a lilás do T1 é só planejada: o forro lilás NÃO a atende (seria 7) e sem ligação mantém o pç do plano
+        ["fA", 0], // a azul "não usada" é REAL: o forro azul a atende → 0
+      ]);
+      expect(p.find((x) => x.tipo === "forro")!.vars.map((x) => x.atende)).toEqual([null, null]);
+      expect(pcs(p).tecido1).toEqual([["vV", 20], ["vA", 0], ["plan:lilas", 7]]); // a planejada continua no T1 do plano
     });
   });
 
@@ -619,7 +681,7 @@ describe.skipIf(!RODA)("E1 T3 — a cópia do plano derivada do card (_e1_plano_
     });
   });
 
-  it("ordem estável (Ruling 8): a derivação não mexe em slot_index nem reordena vagas; blocos em (tecido, forro, entretela) × número; cores na ordem do card; árvore igual em 2 leituras", async () => {
+  it("ordem estável (Ruling 8): a derivação não mexe em slot_index nem reordena vagas; blocos em (tecido, forro) × número (a entretela fica fora, ruling 24); cores na ordem do card; árvore igual em 2 leituras", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const fx = await fixture(c, ["azul", "verde", "rosa"], [["vA", "azul"], ["vV", "verde"], ["fR", "rosa", "forro"], ["gR", "rosa", "forro2"], ["eV", "verde", "ent"]]);
@@ -638,7 +700,7 @@ describe.skipIf(!RODA)("E1 T3 — a cópia do plano derivada do card (_e1_plano_
       });
       await deriva(c, m);
       const p = await plano(c, fx, v.slot);
-      expect(p.map((x) => `${x.tipo}${x.numero}:${x.ordem}`)).toEqual(["tecido1:0", "forro1:1", "forro2:2", "entretela1:3"]);
+      expect(p.map((x) => `${x.tipo}${x.numero}:${x.ordem}`)).toEqual(["tecido1:0", "forro1:1", "forro2:2"]); // a entretela do card não vai ao plano
       expect(p[0].vars.map((x) => x.n)).toEqual(["vA", "vV"]);
       expect((await um<{ i: number }>(c, `SELECT slot_index AS i FROM public.plan_tecido_slots WHERE id = $1`, [v.slot])).i).toBe(4);
       expect((await um<{ i: number }>(c, `SELECT slot_index AS i FROM public.plan_tecido_slots WHERE id = $1`, [v2])).i).toBe(1);
@@ -823,4 +885,199 @@ describe.skipIf(!RODA)("E1 T3 — a cópia do plano derivada do card (_e1_plano_
       expect(await md5Fn(c, SIG_REF)).toBeNull();
     });
   });
+});
+
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 2 conexões REAIS (ruling 23): a derivação trava a `colecoes` do plano (FOR UPDATE, como o Salvar do Plan. Tecido) ANTES de tocar a vaga, relê e recalcula. COMMIT real na cópia
+// (a 2ª sessão não enxerga txn aberta): semente committada com o marcador abaixo e APAGADA no fim (cada teste no `finally`; um `beforeAll` varre sobra de rodada interrompida).
+// Usa a função VIVA da cópia (a 150000 tem de estar aplicada com o md5 de E1_MD5; o teste NUNCA aplica migration). Só na cópia local.
+const MARCA = "ITEST-E1B3-CONC";
+const LOJA_A = "11111111-1111-4111-8111-111111111111";
+const LOJA_B = "22222222-2222-4222-8222-222222222222";
+const Q = (n: number) => ({ "34|PPP": n, "36|PP": n, "38|P": n, "40|M": n });
+/** a distribuição da cor AZUL como o Salvar do Plan. Tecido a deixa depois de uma correção À MÃO (células ≠ calculadas); Σ por tamanho = 5 = o do card (não pede refazer). */
+const DIST_CALCULADA = { [LOJA_A]: { base: 3, grades: Q(3), manuais: [] }, [LOJA_B]: { base: 2, grades: Q(2), manuais: [] } };
+const DIST_A_MAO = {
+  [LOJA_A]: { base: 3, grades: { "34|PPP": 4, "36|PP": 3, "38|P": 3, "40|M": 2 }, manuais: ["34|PPP", "40|M"] },
+  [LOJA_B]: { base: 2, grades: { "34|PPP": 1, "36|PP": 2, "38|P": 2, "40|M": 3 }, manuais: ["34|PPP", "40|M"] },
+};
+type Semente = { fx: Fx; m: string; col: string; plan: string; slot: string; ids: string[] };
+
+describe.skipIf(!RODA)("E1 T3 — trava da `colecoes` na derivação (ruling 23): 2 conexões reais, COMMIT real na cópia (limpo no fim)", () => {
+  let admin: Client;
+
+  const conectar = async (): Promise<Client> => {
+    const c = new Client({ connectionString: dbUrl()!, ssl: false });
+    await c.connect();
+    return c;
+  };
+  async function abre(c: Client): Promise<number> {
+    await c.query("BEGIN");
+    await c.query("SET LOCAL lock_timeout = '20s'");
+    await c.query("SET LOCAL statement_timeout = '60s'");
+    return (await um<{ p: number }>(c, "SELECT pg_backend_pid() AS p")).p;
+  }
+  async function esperaBloqueada(pid: number): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const r = await um<{ n: number }>(admin, "SELECT count(*)::int AS n FROM pg_locks WHERE pid = $1 AND NOT granted", [pid]);
+      if (r.n > 0) return;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    throw new Error("a sessão não ficou esperando a trava da outra");
+  }
+  async function fecha(...cs: Client[]): Promise<void> {
+    for (const c of cs) {
+      try {
+        await c.query("ROLLBACK");
+      } catch {
+        /* ignore */
+      }
+      await c.end().catch(() => {});
+    }
+  }
+  /** Semente COMMITTADA: card interno (T1 azul 20 + verde 40, proporção 1-1-1-1), a vaga dele no plano e a cópia do plano IGUAL ao card, com a cor azul distribuída por loja. */
+  async function semeia2(): Promise<Semente> {
+    const suf = Math.random().toString(36).slice(2, 8);
+    const id = async (sql: string, p: unknown[]) => (await admin.query(sql, p)).rows[0].id as string;
+    const cor: Record<string, string> = {};
+    for (const n of ["azul", "verde", "rosa", "lilas"]) cor[n] = await id(`INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `${MARCA} cor ${n} ${suf}`]);
+    const art = await id(`INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, $2, 'metro', 10) RETURNING id`, [T, `${MARCA} art ${suf}`]);
+    const vt: Record<string, string> = {};
+    const nome: Record<string, string> = {};
+    for (const [n, c] of [["vA", "azul"], ["vV", "verde"], ["vR", "rosa"]]) {
+      vt[n] = await id(`INSERT INTO public.variantes_tecido (tenant_id, artigo_id, nome_variante, cor_id) VALUES ($1, $2, $3, $4) RETURNING id`, [T, art, `${MARCA} ${n} ${suf}`, cor[c]]);
+      nome[vt[n]] = n;
+    }
+    const m = await id(`INSERT INTO public.modelos (tenant_id, nome, origem, proporcoes, tamanho_tipo) VALUES ($1, $2, 'interno', $3::jsonb, 'letra') RETURNING id`, [T, `${MARCA} card ${suf}`, J(PROP_1111)]);
+    const mt = await id(`INSERT INTO public.modelo_tecidos (modelo_id, artigo_id, numero, tipo, consumo, loss_percent) VALUES ($1, $2, 1, 'tecido', 1, 0) RETURNING id`, [m, art]);
+    await admin.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem, multiplicador) VALUES ($1, $2, 1, 1), ($1, $3, 2, 1)`, [mt, vt.vA, vt.vV]);
+    await admin.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, $2::jsonb, 20), ($1, 2, $3::jsonb, 40)`, [m, J(Q(5)), J(Q(10))]);
+    const col = await id(`INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `${MARCA} col ${suf}`]);
+    const plan = await id(`INSERT INTO public.plan_tecido (tenant_id, colecao_id) VALUES ($1, $2) RETURNING id`, [T, col]);
+    const sub = await id(`INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, plan]);
+    const lin = await id(`INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, sub]);
+    const slot = await id(`INSERT INTO public.plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome, modelo_id) VALUES ($1, $2, 0, 'vaga conc', $3) RETURNING id`, [T, lin, m]);
+    const fx: Fx = { art, art2: art, artF: art, artF2: art, artE: art, cor, vt, nome };
+    await matPlano(admin, fx, slot, "tecido", 1, [{ vt: "vA", cor: "azul", t: 20, g: Q(5), dist: DIST_CALCULADA }, { vt: "vV", cor: "verde", t: 40, g: Q(10) }]);
+    const s: Semente = { fx, m, col, plan, slot, ids: [m, col, plan, slot, art, ...Object.values(vt), ...Object.values(cor)] };
+    expect(await deriva(admin, m)).toEqual([]); // a derivação normaliza o que faltar (proporção da vaga…) e não acha nada a avisar
+    return s;
+  }
+  async function limpa(s: Semente): Promise<void> {
+    const ig = (p: Promise<unknown>) => p.catch(() => {});
+    await ig(admin.query(`DELETE FROM public.colecoes WHERE id = $1`, [s.col])); // cascata: plano, subcoleção, linha, vaga, materiais, cores
+    await ig(admin.query(`DELETE FROM public.modelos WHERE id = $1`, [s.m])); // cascata: BOM, grade, filas
+    await ig(admin.query(`DELETE FROM public.variantes_tecido WHERE artigo_id = $1`, [s.fx.art]));
+    await ig(admin.query(`DELETE FROM public.artigos WHERE id = $1`, [s.fx.art]));
+    await ig(admin.query(`DELETE FROM public.cores WHERE id = ANY($1::uuid[])`, [Object.values(s.fx.cor)]));
+    await ig(admin.query(`DELETE FROM public.audit_log WHERE registro_id = ANY($1::uuid[]) OR dados::text LIKE $2`, [s.ids, `%${MARCA}%`]));
+  }
+  /** O que o Salvar do Plan. Tecido faz na ordem dele DEPOIS de travar a colecao: plan_tecido -> vaga (apaga e regrava), com a edição que o usuário fez NA TELA. */
+  async function planoSalva(b: Client, s: Semente, dist: unknown): Promise<void> {
+    await b.query(`UPDATE public.plan_tecido SET updated_at = now() WHERE id = $1`, [s.plan]);
+    await b.query(`DELETE FROM public.plan_tecido_materiais WHERE slot_id = $1`, [s.slot]);
+    await matPlano(b, s.fx, s.slot, "tecido", 1, [
+      { vt: "vA", cor: "azul", t: 20, g: Q(5), dist },
+      { vt: "vV", cor: "verde", t: 40, g: Q(10) },
+      { vt: "vR", cor: "rosa", t: 0, oculta: true }, // cor escondida (só do plano)
+      { vt: null, cor: "lilas", t: 7, g: { "34|PPP": 7 } }, // cor planejada, sem variante real (só do plano)
+    ]);
+  }
+  const lerT1 = async (s: Semente) => (await plano(admin, s.fx, s.slot))[0].vars;
+  const mudaCard = (a: Client, s: Semente) => a.query(`UPDATE public.modelo_grades SET grades = $2::jsonb, grade_total = 50 WHERE modelo_id = $1 AND variante_numero = 2`, [s.m, J({ "34|PPP": 13, "36|PP": 13, "38|P": 12, "40|M": 12 })]);
+
+  beforeAll(async () => {
+    admin = await conectar();
+    const vivo = (await um<{ d: string | null; r: string | null }>(
+      admin,
+      `SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS d, md5(pg_get_functiondef(to_regprocedure($2))) AS r`,
+      [SIG_DER, SIG_REF],
+    ));
+    if (vivo.d !== reg()[SIG_DER].depois || vivo.r !== reg()[SIG_REF].depois) {
+      throw new Error(`a 20261231150000 não está aplicada na cópia com o texto do repositório (derivar ${vivo.d}, refazer ${vivo.r}) — aplique-a (o teste nunca aplica migration)`);
+    }
+    // sobra de rodada interrompida
+    await admin.query(`DELETE FROM public.colecoes WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
+    await admin.query(`DELETE FROM public.modelos WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
+    await admin.query(`DELETE FROM public.variantes_tecido WHERE nome_variante LIKE $1`, [`${MARCA}%`]);
+    await admin.query(`DELETE FROM public.artigos WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
+    await admin.query(`DELETE FROM public.cores WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
+  });
+  afterAll(async () => {
+    if (admin) await admin.end().catch(() => {});
+  });
+
+  it("Salvar do Plan. Tecido SEGURA a colecao e grava ANTES: a derivação do card espera, RELÊ e mantém a célula à mão, a cor oculta e a só-planejada; sem deadlock (40P01)", async () => {
+    const s = await semeia2();
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      await abre(b);
+      await b.query(`SELECT 1 FROM public.colecoes WHERE id = $1 FOR UPDATE`, [s.col]); // o Salvar do Plan. Tecido (com _rev_base) começa assim
+      const pidA = await abre(a);
+      await mudaCard(a, s); // o Planejamento muda a cor VERDE para 50 (o card)
+      const pa = a.query(`SELECT public._e1_plano_derivar($1::uuid) AS r`, [s.m]); // detecta (sem trava), há o que escrever → pede a trava da colecao
+      await esperaBloqueada(pidA); // espera ANTES de tocar plan_tecido
+      await planoSalva(b, s, DIST_A_MAO); // o Salvar do Plan. Tecido faz plan_tecido -> vaga (na ordem dele) e commita
+      await b.query("COMMIT");
+      const ra = await pa; // sem erro: nenhuma das duas foi vítima de deadlock
+      expect(ra.rows[0].r).toEqual([]);
+      await a.query("COMMIT");
+      const t1 = await lerT1(s);
+      expect(t1.map((x) => [x.n, x.ordem, x.t, x.oculta])).toEqual([["vA", 1, 20, false], ["vV", 2, 50, false], ["vR", 3, 0, true], ["plan:lilas", 4, 7, false]]);
+      expect(t1[0].dist).toEqual(DIST_A_MAO); // a célula corrigida à mão sobreviveu (leitura velha a teria apagado)
+      expect(t1[1].g).toEqual({ "34|PPP": 13, "36|PP": 13, "38|P": 12, "40|M": 12 }); // e a mudança do card entrou
+    } finally {
+      await fecha(a, b);
+      await limpa(s);
+    }
+  }, 60_000);
+
+  it("ordem inversa: a derivação do card segura a colecao e grava; o Salvar do Plan. Tecido espera, passa depois e o que ele grava vence; sem deadlock; a próxima derivação converge sem perder a edição", async () => {
+    const s = await semeia2();
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      await abre(a);
+      await mudaCard(a, s);
+      expect((await a.query(`SELECT public._e1_plano_derivar($1::uuid) AS r`, [s.m])).rows[0].r).toEqual([]); // grava e SEGURA a colecao até o COMMIT
+      const pidB = await abre(b);
+      const pb = b.query(`SELECT 1 FROM public.colecoes WHERE id = $1 FOR UPDATE`, [s.col]);
+      await esperaBloqueada(pidB);
+      await a.query("COMMIT");
+      await pb; // B passou: nenhuma vítima
+      await planoSalva(b, s, DIST_A_MAO); // o Salvar do Plan. Tecido grava o dele (mesmo com a vV ainda em 40 na tela dele)
+      await b.query("COMMIT");
+      expect((await lerT1(s)).map((x) => [x.n, x.t])).toEqual([["vA", 20], ["vV", 40], ["vR", 0], ["plan:lilas", 7]]);
+      // a derivação seguinte (o card segue em 50) corrige só o que difere: a edição do Plan. Tecido continua
+      expect(await deriva(admin, s.m)).toEqual([]);
+      const t1 = await lerT1(s);
+      expect(t1.map((x) => [x.n, x.t, x.oculta])).toEqual([["vA", 20, false], ["vV", 50, false], ["vR", 0, true], ["plan:lilas", 7, false]]);
+      expect(t1[0].dist).toEqual(DIST_A_MAO);
+    } finally {
+      await fecha(a, b);
+      await limpa(s);
+    }
+  }, 60_000);
+
+  it("sem mudança = sem trava e sem bump: com a colecao segurada por outra sessão, a derivação do card que não muda nada responde na hora (lock_timeout 1 s) e não sobe o plan_rev", async () => {
+    const s = await semeia2();
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      await abre(b);
+      await b.query(`SELECT 1 FROM public.colecoes WHERE id = $1 FOR UPDATE`, [s.col]);
+      await abre(a);
+      await a.query("SET LOCAL lock_timeout = '1s'");
+      const antes = await revsDe(admin, s.col);
+      expect((await a.query(`SELECT public._e1_plano_derivar($1::uuid) AS r`, [s.m])).rows[0].r).toEqual([]); // 55P03 se pedisse a trava
+      await a.query("COMMIT");
+      await b.query("ROLLBACK");
+      expect(await revsDe(admin, s.col)).toEqual(antes);
+    } finally {
+      await fecha(a, b);
+      await limpa(s);
+    }
+  }, 60_000);
 });

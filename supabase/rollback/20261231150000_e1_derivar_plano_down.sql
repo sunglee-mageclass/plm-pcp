@@ -17,7 +17,7 @@ DECLARE
   v_der text := md5(pg_get_functiondef(to_regprocedure('public._e1_plano_derivar(uuid)')));
   v_ref text := md5(pg_get_functiondef(to_regprocedure('public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)')));
 BEGIN
-  IF v_der IS NULL OR v_der NOT IN ('876cc3bbc12acc51424be2c70e4169ea', '0b729df1669e4cc31be145025bc8856f') THEN
+  IF v_der IS NULL OR v_der NOT IN ('876cc3bbc12acc51424be2c70e4169ea', '0c36667c27c7688cfc9b752842b0adbb') THEN
     RAISE EXCEPTION 'e1b3_down: _e1_plano_derivar com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v_der, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   IF v_ref IS NOT NULL AND v_ref <> '1febf8f90b3632f683bd3f660a69b8dc' THEN
