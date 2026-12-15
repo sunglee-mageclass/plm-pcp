@@ -15,6 +15,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaE1SePreciso } from "./e1-helpers"; // [E1 T4] a 160000 redefine _plan_tecido_criar_card_core por CIMA do 175000: sai antes (LIFO)
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -94,6 +95,7 @@ export async function urgAViva(c: Client, bloco: UrgAId): Promise<boolean> {
 /** Aplica os blocos que existem e ainda não estão vivos, NA ORDEM (idempotente); `ate` = último bloco a aplicar. */
 export async function aplicaUrgA(c: Client, ate?: UrgAId): Promise<void> {
   exigeBancoLocal();
+  await voltaE1SePreciso(c, "150000"); // [E1 T4] LIFO: a E1 (160000+) vem por cima de tudo e redefine o criador do card do 175000
   // LIFO: uma frente POR CIMA (plan-b → … → R11) que REDEFINE funções desta frente (ex.: a R11c redefine _estoque_etiqueta_core
   // e os 3 extratos) deixa a sentinela desta frente com o md5 DELA, não o desta — e reaplicar aqui bateria no md5 de ANTES. Volta a
   // sucessora primeiro (na txn do teste; restaura esta frente ao próprio "depois"). Quem precisa da sucessora reaplica depois.
@@ -108,6 +110,7 @@ export async function aplicaUrgA(c: Client, ate?: UrgAId): Promise<void> {
 /** Volta, LIFO, os blocos vivos cujo `_down` desfaz algo (`volta`); os no-op (170000) ficam. */
 export async function voltaUrgA(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaE1SePreciso(c, "150000"); // [E1 T4] LIFO: a E1 (160000+) vem por cima de tudo e redefine o criador do card do 175000
   // LIFO: a sucessora (R11 etc.) redefine funções desta frente — sai ANTES, senão o _down desta frente bate no md5 dela.
   if (SUCESSORA) await SUCESSORA.voltaSePreciso(c);
   // o _down da 171000 faz SET LOCAL check_function_bodies = off (devolve o texto que ja estava vivo, sem trava de tabela); na txn do
@@ -133,6 +136,7 @@ export async function voltaSucessoraUrgASePreciso(c: Client): Promise<void> {
  */
 export async function voltaUrgAAcima(c: Client, bloco: UrgAId): Promise<void> {
   exigeBancoLocal();
+  await voltaE1SePreciso(c, "150000"); // [E1 T4] LIFO: a E1 (160000+) vem por cima de tudo e redefine o criador do card do 175000
   // LIFO: a sucessora (R11 etc.) por cima de TODA esta frente sai antes (ela não distingue blocos internos desta frente).
   if (SUCESSORA) await SUCESSORA.voltaSePreciso(c);
   const cfb = (await c.query("SELECT current_setting('check_function_bodies') AS v")).rows[0].v as string;
@@ -147,6 +151,7 @@ export async function voltaUrgAAcima(c: Client, bloco: UrgAId): Promise<void> {
 
 /** LIFO: quem volta (ou reaplica) a Camada ou qualquer release anterior dentro da txn tira esta frente antes (e o plan-b antes dela). */
 export async function voltaUrgASePreciso(c: Client): Promise<void> {
+  await voltaE1SePreciso(c, "150000"); // [E1 T4] LIFO: a E1 (160000+) sai antes de qualquer volta desta frente
   if (SUCESSORA) await SUCESSORA.voltaSePreciso(c); // LIFO: o plan-b (por cima) sai antes, mesmo com esta frente fora
   let viva = false;
   for (const { id, b } of URG_A_MIGS) if (b.volta && (await urgAViva(c, id))) viva = true;

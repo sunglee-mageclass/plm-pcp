@@ -14,7 +14,7 @@ import { Client } from "pg";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { E1_MIGS, aplicaE1, voltaE1SePreciso } from "./e1-helpers";
+import { E1_MIGS, aplicaE1, voltaE1SePreciso, md5E1Sucessor } from "./e1-helpers";
 import { E1_MD5 } from "./e1-dados";
 import { CASOS_DIST_REFAZER, GRADE_6 } from "../fixtures/grade-unica-casos";
 
@@ -768,7 +768,8 @@ describe.skipIf(!RODA)("E1 T3 — a cópia do plano derivada do card (_e1_plano_
       const n = Number((await um<{ n: string }>(c, `SELECT count(*)::text AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('_e1_plano_derivar', '_e1_dist_refazer')`)).n);
       expect(n).toBe(2);
       // o que a T2 chama continua o que era (esta migration não redefine nenhum core nem a gravação única)
-      for (const s of Object.keys(E1_MD5["140000"]).filter((x) => x !== SIG_DER)) expect(await md5Fn(c, s), s).toBe(E1_MD5["140000"][s].depois);
+      // (a `_e1_card_ligar_forros` pode ja estar no texto da 160000 - T4, ruling 28: md5E1Sucessor aceita o DEPOIS dela; as outras seguem exatamente o da 140000)
+      for (const s of Object.keys(E1_MD5["140000"]).filter((x) => x !== SIG_DER)) expect(md5E1Sucessor(s, E1_MD5["140000"][s].depois), s).toContain(await md5Fn(c, s));
     });
   });
 

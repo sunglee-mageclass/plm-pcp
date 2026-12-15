@@ -110,6 +110,18 @@ const ESCRITORES_E1_SAEM = [
   "_salvar_grade_revenda_core(uuid,jsonb,integer)", // idem
   "importar_modelo_linha(jsonb,jsonb,uuid,boolean)", // idem
 ];
+// E1 T4 (20261231160000_e1_salvar_unico): o corpo unico do Plan. Tecido (BOM tecido/forro + grade + vinculos de OC) saiu de _plan_tecido_gravar_bom_core e de
+// _plan_tecido_aplicar_ao_modelo_core (viraram cascas que chamam a funcao unica) e ENTROU nas 2 funcoes novas abaixo. Classificacao (modelo A): DEFINER sem EXECUTE para o usuario
+// (so service_role), chamadas SO pelo Salvar unico (_salvar_plan_tecido_cards_core: card FECHADO e PULADO sem escrever nada), pelo aplicar antigo e pelo criar card; a escrita de USUARIO
+// em card FECHADO fora desses caminhos segue barrada pelo gatilho trg_aab_custo_fechado das tabelas.
+const ESCRITORES_E1_T4_ENTRAM = [
+  "_e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)", // DELETE/INSERT modelo_tecidos/modelo_tecido_variantes (tecido/forro) + UPDATE/DELETE modelo_tecido_oc_links (acompanha a cor)
+  "_e1_card_vinculos_oc(uuid,uuid)", // DELETE/INSERT modelo_tecido_oc_links (o trecho "propaga a OC da vaga" do aplicar, movido)
+];
+const ESCRITORES_E1_T4_SAEM = [
+  "_plan_tecido_aplicar_ao_modelo_core(uuid,jsonb,boolean)", // agora chama _e1_card_gravar_do_plano
+  "_plan_tecido_gravar_bom_core(uuid,jsonb)", // virou casca de _e1_card_gravar_do_plano
+];
 
 // usuario comum da Loja Teste (Planejamento + Desenvolvimento + aprovacao de MO + chaves de fechamento)
 const U = "0c0c0c0c-0000-4000-8000-0000000f0112";
@@ -544,7 +556,10 @@ describe.skipIf(!RODA)("fechamento 11.2 — (f) mapa de escritores das 7 tabelas
       const vivos = rows.map((r: { f: string }) => r.f);
       // com a E1 T2 viva (cópia ou E1_TXN=1) o mapa é o de depois dela
       const e1 = await e1Viva(c, E1_MIGS[1]);
-      const esperado = e1 ? [...ESCRITORES_CONGELADOS.filter((f) => !ESCRITORES_E1_SAEM.includes(f)), ...ESCRITORES_E1_ENTRAM] : ESCRITORES_CONGELADOS;
+      const e1t4 = await e1Viva(c, E1_MIGS[3]); // com a T4 (160000) viva o mapa e o de depois dela tambem
+      const saem = e1t4 ? [...ESCRITORES_E1_SAEM, ...ESCRITORES_E1_T4_SAEM] : ESCRITORES_E1_SAEM;
+      const entram = e1t4 ? [...ESCRITORES_E1_ENTRAM, ...ESCRITORES_E1_T4_ENTRAM] : ESCRITORES_E1_ENTRAM;
+      const esperado = e1 ? [...ESCRITORES_CONGELADOS.filter((f) => !saem.includes(f)), ...entram] : ESCRITORES_CONGELADOS;
       const novos = vivos.filter((f) => !esperado.includes(f));
       const sumidos = esperado.filter((f) => !vivos.includes(f));
       // novo escritor = classificar (usuario sob modelo A / sistema / novo card) e acrescentar na lista; sumido = atualizar a lista.

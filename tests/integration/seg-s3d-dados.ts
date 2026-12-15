@@ -120,3 +120,10 @@ export const S3D_COLUNAS_PRODUTO: string[] = ["mix_id","modelo_id"];
 export const S3D_SO_RPC: string[] = ["produto_acabado_variantes","produto_importado_variantes","produto_importado_etapas","plan_tecido","plan_tecido_linhas","plan_tecido_materiais","plan_tecido_oc_aplicada","plan_tecido_ocs","plan_tecido_paleta","plan_tecido_pedido_fotos","plan_tecido_slot_oc","plan_tecido_slots","plan_tecido_subcolecao_categorias","plan_tecido_subcolecoes","plan_tecido_variantes","plan_tecido_snapshots"];
 /** As 13 do Plan. Tecido (o C2 da S4 deixa de ser preciso para escrita). */
 export const S3D_PLAN_TECIDO: string[] = ["plan_tecido","plan_tecido_linhas","plan_tecido_materiais","plan_tecido_oc_aplicada","plan_tecido_ocs","plan_tecido_paleta","plan_tecido_pedido_fotos","plan_tecido_slot_oc","plan_tecido_slots","plan_tecido_snapshots","plan_tecido_subcolecao_categorias","plan_tecido_subcolecoes","plan_tecido_variantes"];
+
+// ── E1 T4 (20261231160000_e1_salvar_unico) — RPC NOVA, DEPOIS da S3d: NÃO entra nos 39 do gerador acima (o `seg-s3d.test.ts` conta 39 e aplica a migration da S3d, que não a conhece).
+// Escrito À MÃO: a página do portão (OU) por RPC; [] = sem página (o `_core` interno só tem EXECUTE para service_role). Usado por `e1-salvar-unico.test.ts`.
+export const S3D_PLAN_TECIDO_CARDS: Record<string, string[]> = {
+  "public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)": ["criacao_plan_tecido"],
+  "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)": [],
+};

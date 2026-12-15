@@ -59,7 +59,7 @@ const DONOS: { re: RegExp; dono: string; extras?: string[] }[] = [
   },
   // Plan. Tecido = OTB (P-253 A).
   {
-    re: /^(plan_tecido_.+|salvar_plan_tecido|aplicar_plan_tecido_grade|replicar_cards_plan_tecido)$/,
+    re: /^(plan_tecido_.+|salvar_plan_tecido(_cards)?|aplicar_plan_tecido_grade|replicar_cards_plan_tecido)$/, // E1 T4 (20261231160000): `salvar_plan_tecido_cards` = o Salvar unico, mesmos portoes do salvar_plan_tecido
     dono: "otb",
   },
   // Revenda / Importado (P9).

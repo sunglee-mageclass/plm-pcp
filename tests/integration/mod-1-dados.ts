@@ -129,3 +129,9 @@ export const MOD1_AUX: Record<string, string> = {
   "public._exige_modulos(text[])": "b1d4958f65df2c593366926e2b56903e",
   "public._tenant_modulo_ligado(uuid,text)": "0c9655642d6b570f9adaf136bcaa09c7",
 };
+
+// ── E1 T4 (20261231160000_e1_salvar_unico) — RPC NOVA, DEPOIS da Modularidade: NÃO entra nos 37 do gerador acima (os testes dele contam os 37 e aplicam a migration da T1, que não a conhece).
+// Escrito À MÃO (o gerador não a conhece): módulo `otb` (Plan. Tecido faz parte do OTB, P-253 A), mesmos portões de `salvar_plan_tecido`. Usado por `e1-salvar-unico.test.ts` (gates de módulo + ACL).
+export const MOD1_PLAN_TECIDO_CARDS: Record<string, { grupo: "P7"; modulos: string[]; acl: string; definer: boolean }> = {
+  "public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)": { grupo: "P7", modulos: ["otb"], acl: "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}", definer: true },
+};

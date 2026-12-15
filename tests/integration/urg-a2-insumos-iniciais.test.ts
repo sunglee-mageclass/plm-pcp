@@ -17,6 +17,7 @@ import { aplicaUrgA, urgAViva, URG_A_MIGS } from "./urg-a-helpers";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 import { voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
+import { voltaE1SePreciso } from "./e1-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -422,6 +423,7 @@ describe.skipIf(!RODA)("urg R2 T10 - insumos padrao na criacao do card interno (
       // LIFO: Importar dados (20261218, assinatura nova de importar_modelo_linha) fica por cima da 175000 - sai antes dela
       await voltaImportarAlvoSePreciso(c);
       await voltaEquipeKanbanSePreciso(c);
+      await voltaE1SePreciso(c, "150000"); // [E1 T4] LIFO: a 160000 redefine _plan_tecido_criar_card_core por cima do 175000 (o _down dele pina o texto dele)
       const b = bloco()!;
       // estado sem a 175000 (LIFO dentro da txn), medindo os criadores intocados antes e depois da ida
       await aplica(c, b.down);

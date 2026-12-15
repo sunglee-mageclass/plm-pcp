@@ -506,7 +506,9 @@ describe.skipIf(!PRONTO)("Distribuição A — banco (cópia local, txn revertid
         `select public._grade_soma_pares($1, mtv.complementa_variante_ids)::text s from modelo_tecido_variantes mtv
            join modelo_tecidos mt on mt.id = mtv.modelo_tecido_id where mt.modelo_id = $1 and mt.tipo = 'forro'`, [m.id])).s).toBe("5");
       await c.query("select public._plan_tecido_gravar_bom_core($1, $2::jsonb)", [m.id, payload({ complementa_variante_ids: [] })]);
-      expect((await comp())[2]).toEqual(["forro", null]);
+      // E1 T4 (R5b, 20261231160000): `[]` continua LIMPANDO a lista a mao, mas o gravar BOM agora termina com `_e1_card_ligar_forros` — a cor sem lista passa a ter a ligacao do
+      // AUTOMATICO (mesma cor base que a do T1) GRAVADA no card (antes ficava NULL e so a tela resolvia): o forro Marrom liga o Marrom do T1.
+      expect((await comp())[2]).toEqual(["forro", [k.vtMarrom]]);
     });
   });
 

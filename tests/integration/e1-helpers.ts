@@ -54,7 +54,8 @@ export const E1_MIGS: E1Mig[] = [
   entrada("140000", "e1_gravar_grade", "public._e1_grade_gravar(uuid,jsonb,jsonb,text)"),
   // 150000: sentinela = a `_e1_plano_derivar` (o texto que muda a cada correção da derivação; a `_e1_dist_refazer` não muda e deixaria uma cópia com derivação velha "viva")
   entrada("150000", "e1_derivar_plano", "public._e1_plano_derivar(uuid)"),
-  entrada("160000", "e1_salvar_unico", null),
+  // 160000: sentinela = o core do Salvar único (nenhuma migration posterior da frente o redefine; a 150000 pina `_e1_plano_derivar` e esta não a toca)
+  entrada("160000", "e1_salvar_unico", "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)"),
   entrada("170000", "e1_correcao", null),
   entrada("180000", "e1_trava", null),
 ];

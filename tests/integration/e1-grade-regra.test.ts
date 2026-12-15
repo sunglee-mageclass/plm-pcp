@@ -497,7 +497,8 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
       for (const s of todas) expect(conhecidas.has(s), `${s} nao esta em E1_MD5`).toBe(true);
       for (const sig of SIGS) expect(todas).toContain(sig.replace("public.", ""));
       // T3 (20261231150000): com ela viva ha mais 1 (a `_e1_dist_refazer`; a `_e1_plano_derivar` ja contava na 140000, so troca de texto)
-      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0) + (await e1Viva(c, E1_MIGS[2]) ? 1 : 0));
+      // T4 (20261231160000): com ela viva ha mais 2 (`_e1_card_vinculos_oc` e `_e1_card_gravar_do_plano`; as outras 2 `_e1_*` dela sao `_salvar_plan_tecido_cards_core` e o wrapper, sem o prefixo)
+      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0) + (await e1Viva(c, E1_MIGS[2]) ? 1 : 0) + (await e1Viva(c, E1_MIGS[3]) ? 2 : 0));
     });
   });
 
