@@ -9,12 +9,12 @@
 --   2) _e1_correcao_prog_foto(_modelo uuid) TABLE(grade_id, snapshot_id, prog)   - a Programada restauravel POR COR da foto mais recente do BOM (modelo_bom_snapshots) com soma > 0 (ruling 17).
 --   3) _e1_correcao_lista_core(_ids uuid[]) / 4) _e1_correcao_lista() TABLE(tenant_id, loja, modelo_id, ref, nome, grupos text[], elegivel, motivo, antes_md5, efeitos jsonb, linha text)   - A LISTA (um registro por card
 --      com algum grupo). A conta mora toda no _core (STABLE; a lista inteira em ~0,3 s na copia); o consulta supabase/consultas/e1_correcao_lista.sql e o _rodar a usam.
---      grupos: G1 | G2 | G3 | ZERO | SEM_CORES | FORRO | FORRO_SEM_PAR | BURACO | T1T2 | PROG_RESTAURA | PROG_GRAVA | CAD | PLANO | REPROVADO. elegivel=false + motivo: nao_interno | custo_fechado (BLUSA MARIENE, D5) |
+--      grupos: G1 | G2 | G3 | ZERO | SEM_PECAS | SEM_CORES | FORRO | FORRO_SEM_PAR | BURACO | T1T2 | PROG_RESTAURA | PROG_GRAVA | CAD | PLANO | REPROVADO. elegivel=false + motivo: nao_interno | custo_fechado (BLUSA MARIENE, D5) |
 --      lancado | enviado_cad | integrado (integravel ou integrado) | renumerar_bloqueado | BURACO_CAD_DIVERGE. efeitos: kanban_pode_mover, custo_refeito, skus_orfaos, fica_sem_cores, reserva_muda + linhas por grupo,
---      cores_saem, cores_sem_linha, forro_ja_servida, prog_nasce. linha = tenant|modelo_id|grupos|antes_md5.
+--      cores_saem (TODAS as que saem: total <= 0 ou sem linha), cores_sem_linha (so as sem linha), forro_ja_servida, prog_nasce. linha = tenant|modelo_id|grupos|antes_md5.
 --   5) _e1_correcao_hash(_aprovado jsonb) text   - md5 das linhas ordenadas (COLLATE "C") unidas por quebra de linha (o hash do arquivo que o dono aprova).
 --   6) _e1_correcao_card(_modelo uuid) jsonb   - o trabalhador de UM card (so interno; idempotente): Programada das linhas com foto -> linha de grade orfa (casada pela cor da foto, senao sai) -> a cor do Tecido 1 com
---      linha de total <= 0 SAI (G2 + ZERO, D3 + D4, sem excecao) -> o CAD ainda nao cortado e realinhado ao BOM POR COR -> _e1_t1_compactar -> UMA _e1_grade_gravar (`refazer` so em G1/G3: pc vale, conta unica,
+--      linha de total <= 0 ou SEM linha SAI (G2 + ZERO + SEM_PECAS, D3 + D4, sem excecao) -> o CAD ainda nao cortado e realinhado ao BOM POR COR -> _e1_t1_compactar -> UMA _e1_grade_gravar (`refazer` so em G1/G3: pc vale, conta unica,
 --      proporcao atual) -> cad_grades recopiadas -> _e1_card_ligar_forros -> Programada = grade corrigida nas linhas sem foto -> _e1_plano_derivar -> pos-condicoes.
 --   7) _e1_correcao_rodar(_aprovado jsonb, _hash text, _n integer) jsonb   - a correcao: SET LOCAL app.confirmo_correcao_grade = 'sim' (senao P0001 confirmacao_ausente:); linha fora do formato/repetida =
 --      P0001 lista_invalida:; hash/n do APROVADO errados = P0001 lista_mudou:. Por card (ordem do id; trava colecoes -> chave do card -> modelos): ja_corrigido | fora_da_lista | mudou_desde_aprovacao | o motivo da
@@ -24,7 +24,8 @@
 --   Quem usa: SO o kit (rodar/desfazer, como postgres, sem JWT) e o consulta (so leitura). Nenhuma tela, nenhum cliente.
 --
 -- DECISOES DESTA TAREFA (para o relatorio do controlador): (a) so card INTERNO e corrigido; card de revenda/importado aparece na lista (para a contagem do Passo 0 fechar: BRINCO LUMINA tem a linha 0/0 e
--- 7 comprados tem Ordem sem Programada) com motivo `nao_interno`; (b) cor do Tecido 1 SEM linha de grade (0 pc que o Planejamento ja podou) FICA no card - a lista mostra `cores_sem_linha`; (c) o forro que atendia a
+-- 7 comprados tem Ordem sem Programada) com motivo `nao_interno`; (b) Ruling 40 (D4 sem excecao + P3 = B "cor sem pecas nao entra no card"): a cor do Tecido 1 SEM linha de grade nenhuma (0 pc que o Planejamento ja podou)
+-- tambem SAI do card, como as de G2/ZERO - grupo `SEM_PECAS` na lista (`efeitos.linhas.SEM_PECAS` = cores; o card que fica sem nenhuma cor leva `fica_sem_cores`/`SEM_CORES`); (c) o forro que atendia a
 -- cor que saiu mantem a ligacao como esta (igual ao "0 = x" do Salvar unico); (d) o CAD ainda nao cortado e realinhado por cor (sem _salvar_cad_completo_core, que exige usuario logado, e sem _poda_variantes_cad,
 -- que apaga a grade do CARD pelos numeros do CAD); CAD sem linhas de grade fica sem; (e) Programada: por COR (nao por numero: 31 linhas/12 cards da copia tem outra cor no mesmo numero na foto); (f) integravel
 -- tambem conta como `integrado` (o retrato assinado nao se mexe por baixo); (g) `antes_md5` NAO inclui a copia do plano (um Salvar do Plan. Tecido entre a aprovacao e o kit apaga e regrava as linhas
@@ -49,7 +50,7 @@
 --     DEPOIS 377199850f70cef655ccaa0833dfe58e
 --   public._e1_correcao_lista_core(uuid[])
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS bc628b6829239bfb7d23c58ce5f495e3
+--     DEPOIS 9622df898ca9164e940a53714b116dc0
 --   public._e1_correcao_lista()
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS d1ca0459311b5fad65e69064f628f183
@@ -58,7 +59,7 @@
 --     DEPOIS 16d4c904eb5d975ff3032e22cfcde80d
 --   public._e1_correcao_card(uuid)
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS b0c69fda6af23b565a9e692d778ac4bb
+--     DEPOIS 475738eb5d40a2436a2d2ce227b39372
 --   public._e1_correcao_rodar(jsonb,text,integer)
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS 4300d698663bf8ec905d1ef354bc61e9
@@ -114,10 +115,10 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_correcao_foto(uuid)', 'bc1cf2a6ceb5e5cc32981fd2a1a94ab9'),
       ('public._e1_correcao_prog_foto(uuid)', '377199850f70cef655ccaa0833dfe58e'),
-      ('public._e1_correcao_lista_core(uuid[])', 'bc628b6829239bfb7d23c58ce5f495e3'),
+      ('public._e1_correcao_lista_core(uuid[])', '9622df898ca9164e940a53714b116dc0'),
       ('public._e1_correcao_lista()', 'd1ca0459311b5fad65e69064f628f183'),
       ('public._e1_correcao_hash(jsonb)', '16d4c904eb5d975ff3032e22cfcde80d'),
-      ('public._e1_correcao_card(uuid)', 'b0c69fda6af23b565a9e692d778ac4bb'),
+      ('public._e1_correcao_card(uuid)', '475738eb5d40a2436a2d2ce227b39372'),
       ('public._e1_correcao_rodar(jsonb,text,integer)', '4300d698663bf8ec905d1ef354bc61e9'),
       ('public._e1_correcao_desfazer(uuid[])', 'c2b5aa313a77874d9e6e23097cd2dae8')
     ) AS f(sig, depois)
@@ -248,7 +249,8 @@ AS $function$
   -- E1 T5 (desenho 6): a lista da correcao unica da grade, UM registro por card que tem algum grupo (a lista inteira se `_ids` e NULL). Grupos (so card INTERNO entra na correcao; o resto
   -- aparece com o motivo `nao_interno` para a contagem fechar com o Passo 0):
   --   G1 = total <> soma e os dois > 0 (o pc vale, tamanhos refeitos) | G2 = total 0 com tamanhos (a cor sai) | G3 = total > 0 sem tamanhos (destrincha) | ZERO = total 0 e tamanhos 0 (a cor sai)
-  --   SEM_CORES = o card fica sem nenhuma cor de Tecido 1 | FORRO = linha de tecido nr>=2/forro sem ligacao gravada que casa pela cor base | FORRO_SEM_PAR = sem par (o dono escolhe "atende a")
+  --   SEM_PECAS = cor do Tecido 1 SEM linha de grade nenhuma (0 pc que o Planejamento ja podou; Ruling 40, D4 sem excecao): a cor sai do card como as de G2/ZERO |
+  --   SEM_CORES = o card fica sem nenhuma cor de Tecido 1 (todas saem: total <= 0 ou sem linha) | FORRO = linha de tecido nr>=2/forro sem ligacao gravada que casa pela cor base | FORRO_SEM_PAR = sem par (o dono escolhe "atende a")
   --   BURACO = numeracao do Tecido 1 fora de 1..n (ou linha de grade de numero sem cor no Tecido 1: orfa) | T1T2 = Tecido 1 do plano e o 2 do BOM trocados | PROG_RESTAURA / PROG_GRAVA = card com Ordem enviada, com grade, SEM Programada em linha nenhuma
   --   (restaura da foto por cor / grava a grade corrigida como meta; entra tambem o card cuja 1a grade COM TAMANHOS nasce da correcao - so G3 -, `efeitos.prog_nasce`: D6 "a 1a grade guarda a meta") | CAD = o CAD ainda nao enviado ao corte nao bate com o card | PLANO = a copia do plano nao bate com o card | REPROVADO (informativo).
   -- elegivel: nao_interno | custo_fechado | lancado | enviado_cad | integrado (integravel ou integrado) | renumerar_bloqueado (CAD ja cortado, ou com cq/direcionamento, e a correcao teria de
@@ -282,11 +284,12 @@ AS $function$
     SELECT r.mid, count(*) AS n
       FROM rows_ r JOIN t1_ag ag ON ag.mid = r.mid LEFT JOIN t1 t ON t.mid = r.mid AND t.ordem = r.n
      WHERE t.mtv_id IS NULL GROUP BY r.mid),
-  saem AS (  -- cor do Tecido 1 cuja linha de grade tem total <= 0 (G2 e ZERO): a cor sai do card
-    SELECT t.mid, t.vt, t.ordem FROM t1 t JOIN rows_g r ON r.mid = t.mid AND r.n = t.ordem AND r.tot <= 0),
+  pos AS (SELECT DISTINCT r.mid, r.n FROM rows_ r WHERE r.tot > 0),
+  saem AS (  -- cor do Tecido 1 SEM linha de grade com total > 0 (linha de total <= 0 = G2/ZERO; sem linha nenhuma = SEM_PECAS, o 0 pc que o Planejamento ja podou): a cor sai do card (D4, Ruling 40)
+    SELECT t.mid, t.vt, t.ordem FROM t1 t LEFT JOIN pos p ON p.mid = t.mid AND p.n = t.ordem WHERE p.mid IS NULL),
   saem_ag AS (
     SELECT s.mid, count(*) AS n, array_agg(s.vt) FILTER (WHERE s.vt IS NOT NULL) AS vts FROM saem s GROUP BY s.mid),
-  sem_linha AS (  -- cor do Tecido 1 sem linha de grade (0 pc que o Planejamento ja podou): FICA no card; so aparece na lista
+  sem_linha AS (  -- cor do Tecido 1 sem linha de grade nenhuma (SEM_PECAS; ja entra em `saem`): so para o grupo e a contagem
     SELECT t.mid, count(*) AS n FROM t1 t LEFT JOIN rows_ r ON r.mid = t.mid AND r.n = t.ordem WHERE r.id IS NULL GROUP BY t.mid),
   prog_lin AS (  -- linhas com total > 0 cuja Programada vem da foto (por cor)
     SELECT a.id AS mid, count(*) AS n
@@ -382,6 +385,7 @@ AS $function$
            coalesce(ag.n, 0) AS t1_n, coalesce(sa.n, 0) AS n_saem, coalesce(sl.n, 0) AS n_sem_linha,
            (a.origem = 'interno' AND coalesce(ag.n, 0) > 0 AND (ag.mn <> 1 OR ag.mx <> ag.nd OR ag.n <> ag.nd OR coalesce(orf.n, 0) > 0)) AS buraco, coalesce(orf.n, 0) AS n_orfas,
            (a.origem = 'interno' AND coalesce(ag.n, 0) > 0 AND coalesce(sa.n, 0) = ag.n) AS sem_cores,
+           (a.origem = 'interno' AND coalesce(sl.n, 0) > 0) AS sem_pecas,
            coalesce(fa.n_forro, 0) AS n_forro, coalesce(fa.n_sem_par, 0) AS n_sem_par, coalesce(fa.n_ja_servida, 0) AS n_ja_servida,
            (t2.mid IS NOT NULL) AS t1t2, (pi_.mid IS NOT NULL) AS plano_inc, (cf.mid IS NOT NULL) AS cad_f,
            (a.oc AND coalesce(g.max_tot, 0) > 0 AND coalesce(g.sem_prog, false) AND (coalesce(g.max_soma, 0) > 0 OR coalesce(g.n_g3, 0) > 0)) AS prog,
@@ -400,7 +404,7 @@ AS $function$
            (b.buraco OR b.n_saem > 0) AS precisa_renumerar,
            array_remove(ARRAY[
              CASE WHEN b.n_g1 > 0 THEN 'G1' END, CASE WHEN b.n_g2 > 0 THEN 'G2' END, CASE WHEN b.n_g3 > 0 THEN 'G3' END, CASE WHEN b.n_zero > 0 THEN 'ZERO' END,
-             CASE WHEN b.sem_cores THEN 'SEM_CORES' END, CASE WHEN b.n_forro > 0 THEN 'FORRO' END, CASE WHEN b.n_sem_par > 0 THEN 'FORRO_SEM_PAR' END,
+             CASE WHEN b.sem_pecas THEN 'SEM_PECAS' END, CASE WHEN b.sem_cores THEN 'SEM_CORES' END, CASE WHEN b.n_forro > 0 THEN 'FORRO' END, CASE WHEN b.n_sem_par > 0 THEN 'FORRO_SEM_PAR' END,
              CASE WHEN b.buraco THEN 'BURACO' END, CASE WHEN b.t1t2 THEN 'T1T2' END,
              CASE WHEN b.prog AND b.prog_lin_n > 0 THEN 'PROG_RESTAURA' END, CASE WHEN b.prog AND b.lin_com_pecas > b.prog_lin_n THEN 'PROG_GRAVA' END,
              CASE WHEN b.cad_f THEN 'CAD' END, CASE WHEN b.plano_inc THEN 'PLANO' END], NULL) AS grupos_base
@@ -423,12 +427,12 @@ AS $function$
      WHERE cardinality(g.grupos_base) > 0)
   SELECT f.tid, t.nome::text, f.id, f.ref_::text, f.nome_::text, f.grupos_, f.motivo_ IS NULL, f.motivo_, f.foto_md5,
          jsonb_build_object(
-           'kanban_pode_mover', (f.kanban_auto AND f.n_saem > 0 AND NOT f.sem_cores AND f.n_sem_linha = 0),
+           'kanban_pode_mover', (f.kanban_auto AND f.n_saem > 0 AND NOT f.sem_cores),
            'custo_refeito', (NOT f.custo_fechado AND (f.n_saem > 0 OR f.buraco OR f.n_forro > 0 OR (f.insumo_tam AND (f.n_g1 + f.n_g2 + f.n_g3 + f.n_zero > 0 OR f.prog)))),
            'skus_orfaos', f.skus_orf,
            'fica_sem_cores', f.sem_cores,
            'reserva_muda', (f.n_forro > 0 OR f.n_saem > 0 OR f.buraco),
-           'linhas', jsonb_build_object('G1', f.n_g1, 'G2', f.n_g2, 'G3', f.n_g3, 'ZERO', f.n_zero, 'FORRO', f.n_forro, 'FORRO_SEM_PAR', f.n_sem_par, 'PROG_RESTAURA', f.prog_lin_n),
+           'linhas', jsonb_build_object('G1', f.n_g1, 'G2', f.n_g2, 'G3', f.n_g3, 'ZERO', f.n_zero, 'FORRO', f.n_forro, 'FORRO_SEM_PAR', f.n_sem_par, 'PROG_RESTAURA', f.prog_lin_n, 'SEM_PECAS', CASE WHEN f.sem_pecas THEN f.n_sem_linha ELSE 0 END),
            'cores_saem', f.n_saem, 'cores_sem_linha', f.n_sem_linha, 'linhas_orfas', f.n_orfas, 'forro_ja_servida', f.n_ja_servida, 'prog_nasce', f.prog_nasce),
          f.tid::text || '|' || f.id::text || '|' || array_to_string(f.grupos_, ',') || '|' || f.foto_md5
     FROM fim f JOIN public.tenants t ON t.id = f.tid
@@ -492,8 +496,8 @@ BEGIN
   -- E1 T5, desenho 6: a correcao de UM card (so card INTERNO; quem decide "elegivel", confere o "antes" aprovado e faz o backup e o _e1_correcao_rodar). Idempotente: num card limpo nao muda nada.
   -- Ordem (cada passo reusa a funcao da frente; nada de conta propria): (1) Programada: card com Ordem enviada, com grade e SEM Programada em linha nenhuma - a das linhas com foto (por COR,
   -- _e1_correcao_prog_foto) e restaurada AGORA, antes de qualquer renumeracao (a linha segue a cor); (2) linha de grade sem cor no Tecido 1 (orfa): casada pela cor da foto mais recente do BOM,
-  -- senao SAI e e relatada; (3) cor do Tecido 1 com linha de grade de total <= 0 (G2 e ZERO, D3 + D4, sem excecao) SAI do card (cor do Tecido 1, linha da grade, vinculos de OC dela; a ligacao do forro
-  -- que a atendia fica como esta, como no "0 = x" do Salvar unico; cor do Tecido 1 SEM linha de grade fica); (4) o CAD ainda NAO enviado ao corte e realinhado ao BOM POR COR (cor que nao esta no BOM sai
+  -- senao SAI e e relatada; (3) cor do Tecido 1 SEM linha de grade com total > 0 (G2, ZERO e SEM_PECAS: a linha de total <= 0 OU nenhuma linha; D3 + D4, sem excecao) SAI do card (cor do Tecido 1, linha da grade, vinculos de OC dela; a ligacao do forro
+  -- que a atendia fica como esta, como no "0 = x" do Salvar unico: o forro que so atendia a cor vai a 0 na derivacao do plano); (4) o CAD ainda NAO enviado ao corte e realinhado ao BOM POR COR (cor que nao esta no BOM sai
   -- com a linha de grade dela, cor do BOM que falta entra com zeros, o numero do CAD vira o do BOM, com a grade do CAD) - o que o Salvar do CAD faria, sem o _poda_variantes_cad (que apaga a grade do CARD
   -- pelos numeros do CAD); (5) _e1_t1_compactar renumera o Tecido 1 em 1..n (grade, vinculos de OC e CAD acompanham a cor); (6) UMA chamada de _e1_grade_gravar com TODAS as linhas: `refazer` so em G1 e
   -- G3 (pc vale, tamanhos pela conta unica, proporcao ATUAL do card); a linha boa nunca e refeita; (7) cad_grades do CAD nao cortado (que ja tem linhas) = copia do card (planejada; a real segue quando era
@@ -551,13 +555,13 @@ BEGIN
     END LOOP;
   END IF;
 
-  -- (3) a cor do Tecido 1 cuja linha de grade tem total <= 0 sai do card (D3 + D4)
+  -- (3) a cor do Tecido 1 SEM linha de grade com total > 0 sai do card (D3 + D4; Ruling 40): linha de total <= 0 (G2/ZERO) E cor sem linha nenhuma (SEM_PECAS)
   IF v_mt IS NOT NULL THEN
     FOR r IN
       SELECT DISTINCT mv.id AS mtv_id, mv.ordem
         FROM public.modelo_tecido_variantes mv
-        JOIN public.modelo_grades g ON g.modelo_id = _modelo AND g.variante_numero = mv.ordem AND coalesce(g.grade_total, 0) <= 0
        WHERE mv.modelo_tecido_id = v_mt
+         AND NOT EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = _modelo AND g.variante_numero = mv.ordem AND coalesce(g.grade_total, 0) > 0)
        ORDER BY mv.ordem, mv.id
     LOOP
       DELETE FROM public.modelo_tecido_variantes WHERE id = r.mtv_id;
@@ -898,10 +902,10 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_correcao_foto(uuid)', 'bc1cf2a6ceb5e5cc32981fd2a1a94ab9', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 's', true),
       ('public._e1_correcao_prog_foto(uuid)', '377199850f70cef655ccaa0833dfe58e', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true),
-      ('public._e1_correcao_lista_core(uuid[])', 'bc628b6829239bfb7d23c58ce5f495e3', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true),
+      ('public._e1_correcao_lista_core(uuid[])', '9622df898ca9164e940a53714b116dc0', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true),
       ('public._e1_correcao_lista()', 'd1ca0459311b5fad65e69064f628f183', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'record', 's', true),
       ('public._e1_correcao_hash(jsonb)', '16d4c904eb5d975ff3032e22cfcde80d', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'text', 'i', false),
-      ('public._e1_correcao_card(uuid)', 'b0c69fda6af23b565a9e692d778ac4bb', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true),
+      ('public._e1_correcao_card(uuid)', '475738eb5d40a2436a2d2ce227b39372', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true),
       ('public._e1_correcao_rodar(jsonb,text,integer)', '4300d698663bf8ec905d1ef354bc61e9', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true),
       ('public._e1_correcao_desfazer(uuid[])', 'c2b5aa313a77874d9e6e23097cd2dae8', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'jsonb', 'v', true)
     ) AS f(sig, md5esp, acl, ret, vol, secdef)

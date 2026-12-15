@@ -20,10 +20,10 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_correcao_foto(uuid)', 'bc1cf2a6ceb5e5cc32981fd2a1a94ab9'),
       ('public._e1_correcao_prog_foto(uuid)', '377199850f70cef655ccaa0833dfe58e'),
-      ('public._e1_correcao_lista_core(uuid[])', 'bc628b6829239bfb7d23c58ce5f495e3'),
+      ('public._e1_correcao_lista_core(uuid[])', '9622df898ca9164e940a53714b116dc0'),
       ('public._e1_correcao_lista()', 'd1ca0459311b5fad65e69064f628f183'),
       ('public._e1_correcao_hash(jsonb)', '16d4c904eb5d975ff3032e22cfcde80d'),
-      ('public._e1_correcao_card(uuid)', 'b0c69fda6af23b565a9e692d778ac4bb'),
+      ('public._e1_correcao_card(uuid)', '475738eb5d40a2436a2d2ce227b39372'),
       ('public._e1_correcao_rodar(jsonb,text,integer)', '4300d698663bf8ec905d1ef354bc61e9'),
       ('public._e1_correcao_desfazer(uuid[])', 'c2b5aa313a77874d9e6e23097cd2dae8')
     ) AS f(sig, depois)

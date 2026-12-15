@@ -5,7 +5,7 @@
 // cada caso em txn revertida (withTx); a ida é aplicada DENTRO da txn pelo harness (aplicaE1: sem BEGIN/COMMIT, NUNCA \i). Duas famílias de caso:
 //   (a) os números da CÓPIA (recontagem do Passo 0, rodada inteira sobre os dados reais, desfazer byte a byte) — dependem da cópia de 15/dez;
 //   (b) cards SINTÉTICOS na Loja Teste (cada grupo, cada motivo de não-elegível, mudou_desde_aprovacao, ja_corrigido, Programada por cor, órfã, CAD, forro).
-// Decisões que o teste fixa (ver o cabeçalho da migration): só card INTERNO é corrigido (o resto aparece com `nao_interno`); cor do Tecido 1 SEM linha de grade fica; Programada por COR.
+// Decisões que o teste fixa (ver o cabeçalho da migration): só card INTERNO é corrigido (o resto aparece com `nao_interno`); cor do Tecido 1 SEM linha de grade SAI do card (SEM_PECAS, Ruling 40: D4 sem exceção + P3 = B); Programada por COR.
 import { describe, it, expect } from "vitest";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, semUsuario, comoUsuario, TENANT_TESTE } from "./db";
@@ -282,7 +282,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
   it("lista: recontagem = Passo 0 (G1 44, G2 44, G3 31, ZERO 86/30, FORRO 111, FORRO_SEM_PAR 44, BURACO 11, T1T2 3, PROG 156 + 4 que nascem do G3)", async () => {
     await withTx(async (c) => {
       await prepara(c);
-      const its = (await c.query(`SELECT grupos, efeitos FROM public._e1_correcao_lista()`)).rows as { grupos: string[]; efeitos: Record<string, any> }[];
+      const its = (await c.query(`SELECT grupos, elegivel, efeitos FROM public._e1_correcao_lista()`)).rows as { grupos: string[]; elegivel: boolean; efeitos: Record<string, any> }[];
       const cards = (g: string) => its.filter((i) => i.grupos.includes(g)).length;
       const linhas = (g: string) => its.reduce((s, i) => s + Number(i.efeitos.linhas?.[g] ?? 0), 0);
       // contagem independente (as consultas do Passo 0, direto nas tabelas)
@@ -308,6 +308,18 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
       expect(nasce).toBe(4);
       expect(its.filter((i) => i.efeitos.fica_sem_cores).length).toBe(9); // os 10 do Passo 0 incluem BRINCO LUMINA (revenda, linha 0/0, `nao_interno`; sem Tecido 1)
       expect(its.filter((i) => i.grupos.includes("SEM_CORES")).length).toBe(9);
+      // SEM_PECAS (Ruling 40): cor do Tecido 1 SEM linha de grade nenhuma — contagem independente direto nas tabelas, e o retrato de 15/dez da cópia (13 cards, 18 cores, todos elegíveis)
+      const sp = await c.query(`
+        SELECT count(*)::int AS cores, count(DISTINCT mt.modelo_id)::int AS cards
+          FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mv ON mv.modelo_tecido_id = mt.id JOIN public.modelos m ON m.id = mt.modelo_id
+         WHERE mt.tipo = 'tecido' AND mt.numero = 1 AND coalesce(m.origem, 'interno') = 'interno'
+           AND NOT EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = mt.modelo_id AND g.variante_numero = mv.ordem)`);
+      expect([cards("SEM_PECAS"), linhas("SEM_PECAS")]).toEqual([sp.rows[0].cards, sp.rows[0].cores]);
+      expect([cards("SEM_PECAS"), linhas("SEM_PECAS")]).toEqual([13, 18]);
+      expect(its.filter((i) => i.grupos.includes("SEM_PECAS") && !i.elegivel)).toEqual([]);
+      // total da lista e cores que saem (todas as cores do Tecido 1 sem linha de total > 0: as de G2/ZERO e as SEM_PECAS)
+      expect([its.length, its.filter((i) => i.elegivel).length]).toEqual([262, 185]);
+      expect(its.filter((i) => i.elegivel).reduce((n, i) => n + Number(i.efeitos.cores_saem), 0)).toBe(147);
       // o Passo 0 conta BRINCO LUMINA (revenda) no ZERO: aparece na lista, fora da correção
       const lumi = (await lista(c)).filter((i) => i.motivo === "nao_interno" && i.grupos.includes("ZERO"));
       expect(lumi.length).toBe(1);
@@ -482,7 +494,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
     });
   });
 
-  it("G2 e ZERO: a cor SAI do card (cor, linha, vínculo de OC) e as seguintes são renumeradas com a grade, a Programada e o CAD acompanhando A COR; cor sem linha de grade FICA", async () => {
+  it("G2, ZERO e cor SEM linha: a cor SAI do card (cor, linha, vínculo de OC) e as seguintes são renumeradas com a grade, a Programada e o CAD acompanhando A COR", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const fx = await fixture(c, ["azul", "verde", "rosa", "branco", "preto"], [["vA", "azul"], ["vV", "verde"], ["vR", "rosa"], ["vB", "branco"], ["vP", "preto"]]);
@@ -494,7 +506,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
         { v: 2, g: Q(2), t: 0 }, // G2: total 0 com tamanhos → sai
         { v: 3, g: {}, t: 0 }, // ZERO → sai
         { v: 4, g: Q(10), t: 40, prog: prog(11) },
-        // v5 (preto): sem linha de grade → FICA
+        // v5 (preto): sem linha de grade nenhuma → SEM_PECAS: sai também (Ruling 40)
       ]);
       await cadDe(c, m, fx, [["vA", 1], ["vV", 2], ["vR", 3], ["vB", 4], ["vP", 5]], [[1, 20, Q(5)], [2, 8, Q(2)], [4, 40, Q(10)]]);
       await semJwt(c, async () => {
@@ -506,16 +518,17 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
         }
       });
       const i = (await itemDe(c, m))!;
-      expect(i.grupos).toEqual(expect.arrayContaining(["G2", "ZERO"]));
-      expect(i.efeitos).toMatchObject({ cores_saem: 2, cores_sem_linha: 1, fica_sem_cores: false });
+      expect(i.grupos).toEqual(expect.arrayContaining(["G2", "ZERO", "SEM_PECAS"]));
+      expect(i.efeitos).toMatchObject({ cores_saem: 3, cores_sem_linha: 1, fica_sem_cores: false });
+      expect(i.efeitos.linhas).toMatchObject({ G2: 1, ZERO: 1, SEM_PECAS: 1 });
       const r = await roda(c, [i.linha]);
       expect(r.pulados).toEqual([]);
-      expect(await t1Card(c, m, fx)).toEqual([["vA", 1], ["vB", 2], ["vP", 3]]);
+      expect(await t1Card(c, m, fx)).toEqual([["vA", 1], ["vB", 2]]);
       const g = await gradeCard(c, m);
       expect(Object.keys(g).map(Number)).toEqual([1, 2]);
       expect(g[1]).toMatchObject({ t: 20, p: prog(7) });
       expect(g[2]).toMatchObject({ t: 40, g: Q(10), p: prog(11) }); // a Programada seguiu a COR (vB: 4 → 2)
-      expect(await t1Cad(c, m, fx)).toEqual([["vA", 1], ["vB", 2], ["vP", 3]]); // o CAD acompanhou por cor
+      expect(await t1Cad(c, m, fx)).toEqual([["vA", 1], ["vB", 2]]); // o CAD acompanhou por cor (preto, sem linha, também saiu dele)
       expect(await gradeCad(c, m)).toEqual({ 1: 20, 2: 40 });
       const links = (await c.query(`SELECT ordem, variante_tecido_id AS vt FROM public.modelo_tecido_oc_links WHERE modelo_id = $1 ORDER BY ordem`, [m])).rows;
       expect(links.map((l) => [l.ordem, fx.nome[l.vt]])).toEqual([[2, "vB"]]);
@@ -536,6 +549,94 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
       expect((await roda(c, [i.linha])).pulados).toEqual([]);
       expect(await t1Card(c, m, fx)).toEqual([]);
       expect(await gradeCard(c, m)).toEqual({});
+    });
+  });
+
+  it("SEM_PECAS (Ruling 40): a cor SEM linha de grade nenhuma SAI do card como a do x — vínculo de OC, grade/Programada e CAD seguem por cor, o forro que só a atendia vai a 0 no plano; 2× = ja_corrigido; desfazer devolve byte a byte", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde", "rosa"], [["vA", "azul"], ["vV", "verde"], ["vR", "rosa"], ["fA", "azul", "forro"], ["fV", "verde", "forro"]]);
+      const m = await novoCard(c, { oc: true });
+      await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null], ["vR", 3, null]]);
+      await bloco(c, m, fx, "forro", 1, [["fA", 1, ["vA"]], ["fV", 2, ["vV"]]]); // fV só atende a verde (a cor sem peças)
+      const prog = (n: number) => ({ "34|PPP": n, "36|PP": n, "38|P": n, "40|M": n });
+      await semeia(c, m, [
+        { v: 1, g: Q(5), t: 20, prog: prog(7) },
+        // v2 (verde): SEM linha de grade (0 pç que o Planejamento já podou) → SEM_PECAS
+        { v: 3, g: Q(10), t: 40, prog: prog(11) },
+      ]);
+      await cadDe(c, m, fx, [["vA", 1], ["vV", 2], ["vR", 3]], [[1, 20, Q(5)], [3, 40, Q(10)]]);
+      const { slot } = await vaga(c, m);
+      await semJwt(c, async () => {
+        // um vínculo de OC por cor (ordem = o número da cor): o da verde (2) sai junto, o da rosa (3) vai para o 2
+        const oc = (await um<{ id: string }>(c, `INSERT INTO public.ocs_tecido (tenant_id) VALUES ($1) RETURNING id`, [T])).id;
+        for (const [ord, vt] of [[2, "vV"], [3, "vR"]] as [number, string][]) {
+          const it = (await um<{ id: string }>(c, `INSERT INTO public.ocs_tecido_itens (oc_tecido_id, artigo_id, variante_tecido_id, quantidade_pedida) VALUES ($1, $2, $3, 10) RETURNING id`, [oc, fx.art, fx.vt[vt]])).id;
+          await c.query(`INSERT INTO public.modelo_tecido_oc_links (tenant_id, modelo_id, tipo, numero, ordem, variante_tecido_id, oc_tecido_item_id, quantidade_m) VALUES ($1, $2, 'tecido', 1, $3, $4, $5, 10)`, [T, m, ord, fx.vt[vt], it]);
+        }
+      });
+      const i = (await itemDe(c, m))!;
+      expect(i.elegivel).toBe(true);
+      expect(i.grupos).toContain("SEM_PECAS");
+      expect(i.grupos).not.toEqual(expect.arrayContaining(["G2"]));
+      expect(i.grupos).not.toEqual(expect.arrayContaining(["ZERO"]));
+      expect(i.efeitos).toMatchObject({ cores_saem: 1, cores_sem_linha: 1, fica_sem_cores: false, reserva_muda: true, custo_refeito: true });
+      expect(i.efeitos.linhas.SEM_PECAS).toBe(1);
+      const antes = await fotoDe(c, m);
+      const plAntes = await planoSemId(c, slot);
+      expect(plAntes.map((r) => [r.tipo, fx.nome[r.vt], r.t])).toEqual(expect.arrayContaining([["tecido", "vA", 20], ["tecido", "vR", 40]]));
+      const r = await roda(c, [i.linha]);
+      expect(r.pulados).toEqual([]);
+      expect(r.corrigidos).toBe(1);
+      expect(await t1Card(c, m, fx)).toEqual([["vA", 1], ["vR", 2]]);
+      const g = await gradeCard(c, m);
+      expect(Object.keys(g).map(Number)).toEqual([1, 2]);
+      expect(g[1]).toMatchObject({ t: 20, p: prog(7) });
+      expect(g[2]).toMatchObject({ t: 40, g: Q(10), p: prog(11) }); // a grade e a Programada seguiram a COR (rosa: 3 → 2)
+      expect(await t1Cad(c, m, fx)).toEqual([["vA", 1], ["vR", 2]]); // o CAD (não enviado ao corte) acompanhou por cor, por variante_tecido_id
+      expect(await gradeCad(c, m)).toEqual({ 1: 20, 2: 40 });
+      const links = (await c.query(`SELECT ordem, variante_tecido_id AS vt FROM public.modelo_tecido_oc_links WHERE modelo_id = $1 ORDER BY ordem`, [m])).rows;
+      expect(links.map((l) => [l.ordem, fx.nome[l.vt]])).toEqual([[2, "vR"]]);
+      // o plano (cópia): T1 = card; o forro que só atendia a verde vai a 0
+      const pl = await planoSemId(c, slot);
+      expect(pl.filter((x) => x.tipo === "tecido" && Number(x.t ?? 0) > 0).map((x) => [fx.nome[x.vt], x.ordem, x.t])).toEqual([["vA", 1, 20], ["vR", 2, 40]]);
+      for (const x of pl.filter((y) => y.tipo === "tecido" && fx.nome[y.vt] === "vV")) expect(Number(x.t ?? 0)).toBe(0); // a linha da cor que saiu fica no plano com 0 (a derivação do Salvar único, como no x)
+      expect(pl.filter((x) => x.tipo === "forro").map((x) => [fx.nome[x.vt], Number(x.t ?? 0)])).toEqual(expect.arrayContaining([["fA", 20]]));
+      for (const x of pl.filter((y) => y.tipo === "forro" && fx.nome[y.vt] === "fV")) expect(Number(x.t ?? 0)).toBe(0);
+      // a lista de depois: o card já não tem grupo nenhum (coerente); rodar de novo = ja_corrigido
+      expect(await itemDe(c, m)).toBeUndefined();
+      const r2 = await roda(c, [i.linha]);
+      expect(r2.corrigidos).toBe(0);
+      expect(r2.pulados).toEqual([{ modelo_id: m, motivo: "ja_corrigido" }]);
+      // desfazer devolve byte a byte (inclui a cor SEM_PECAS: a cor do BOM, o vínculo de OC, o CAD e o plano)
+      expect(await desfaz(c, [m])).toEqual({ restaurados: 1, pulados: [] });
+      expect(await fotoDe(c, m)).toEqual(antes);
+      expect(await t1Card(c, m, fx)).toEqual([["vA", 1], ["vV", 2], ["vR", 3]]);
+      expect(await t1Cad(c, m, fx)).toEqual([["vA", 1], ["vV", 2], ["vR", 3]]);
+      expect(await planoSemId(c, slot)).toEqual(plAntes);
+    });
+  });
+
+  it("card cujas cores são TODAS sem peças: elegível, SEM_PECAS + SEM_CORES, fica_sem_cores, sai sem erro; desfazer devolve a cor e o card byte a byte", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["vV", "verde"]]);
+      const m = await novoCard(c);
+      await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null]]); // nenhuma linha de grade
+      const i = (await itemDe(c, m))!;
+      expect(i.elegivel).toBe(true);
+      expect(i.grupos).toEqual(expect.arrayContaining(["SEM_PECAS", "SEM_CORES"]));
+      expect(i.efeitos).toMatchObject({ cores_saem: 2, cores_sem_linha: 2, fica_sem_cores: true });
+      expect(i.efeitos.linhas.SEM_PECAS).toBe(2);
+      const antes = await fotoDe(c, m);
+      expect((await roda(c, [i.linha])).pulados).toEqual([]);
+      expect(await t1Card(c, m, fx)).toEqual([]);
+      expect(await gradeCard(c, m)).toEqual({});
+      expect(await itemDe(c, m)).toBeUndefined();
+      expect((await roda(c, [i.linha])).pulados).toEqual([{ modelo_id: m, motivo: "ja_corrigido" }]);
+      expect(await desfaz(c, [m])).toEqual({ restaurados: 1, pulados: [] });
+      expect(await fotoDe(c, m)).toEqual(antes);
+      expect(await t1Card(c, m, fx)).toEqual([["vA", 1], ["vV", 2]]);
     });
   });
 
@@ -843,10 +944,13 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
       const its = await lista(c);
       const eleg = its.filter((i) => i.elegivel);
       expect(eleg.length).toBeGreaterThan(100);
+      const ids = eleg.map((i) => i.modelo_id);
+      const nCores = async () => (await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mv ON mv.modelo_tecido_id = mt.id WHERE mt.modelo_id = ANY($1::uuid[]) AND mt.tipo = 'tecido' AND mt.numero = 1`, [ids])).n;
+      const coresAntes = await nCores();
       const r = await roda(c, eleg.map((i) => i.linha));
       expect(r.pulados).toEqual([]);
       expect(r.corrigidos).toBe(eleg.length);
-      const ids = eleg.map((i) => i.modelo_id);
+      expect(coresAntes - (await nCores())).toBe(147); // as cores que saem: 129 de G2/ZERO + 18 SEM_PECAS (Ruling 40)
       // 0 linha com total ≠ soma nos cards corrigidos
       expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.modelo_grades g WHERE g.modelo_id = ANY($1::uuid[])
           AND coalesce(g.grade_total,0) <> coalesce((SELECT round(sum((e.value)::numeric)) FROM jsonb_each(g.grades) e WHERE jsonb_typeof(e.value)='number'),0)::int`, [ids])).n).toBe(0);
@@ -855,7 +959,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
           WHERE mt.modelo_id = ANY($1::uuid[]) AND mt.tipo = 'tecido' AND mt.numero = 1 GROUP BY mt.modelo_id HAVING min(mv.ordem) <> 1 OR max(mv.ordem) <> count(*) OR count(*) <> count(DISTINCT mv.ordem)) x`, [ids])).n).toBe(0);
       // a lista de depois: nenhum elegível com G1/G2/G3/ZERO/BURACO/T1T2/SEM_CORES/CAD
       const depois = (await lista(c)).filter((i) => i.elegivel);
-      for (const g of ["G1", "G2", "G3", "ZERO", "BURACO", "T1T2", "SEM_CORES", "CAD", "PROG_RESTAURA", "PROG_GRAVA"]) expect(depois.filter((i) => i.grupos.includes(g)), g).toEqual([]);
+      for (const g of ["G1", "G2", "G3", "ZERO", "SEM_PECAS", "BURACO", "T1T2", "SEM_CORES", "CAD", "PROG_RESTAURA", "PROG_GRAVA"]) expect(depois.filter((i) => i.grupos.includes(g)), g).toEqual([]);
       // 0 T1T2 e a cópia do plano = o card (Tecido 1: pç e tamanhos de cada cor com card)
       expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.plan_tecido_slots s
           JOIN public.plan_tecido_materiais p1 ON p1.slot_id = s.id AND p1.tipo = 'tecido' AND p1.numero = 1

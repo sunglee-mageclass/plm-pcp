@@ -16,7 +16,7 @@ BEGIN READ ONLY;
 SET LOCAL statement_timeout = '180s';
 
 \echo
-\echo '######## 1) RESUMO POR GRUPO (cards; linhas de grade nos grupos G1/G2/G3/ZERO/FORRO/FORRO_SEM_PAR/PROG_RESTAURA) ########'
+\echo '######## 1) RESUMO POR GRUPO (cards; `linhas` = linhas de grade em G1/G2/G3/ZERO/FORRO/FORRO_SEM_PAR/PROG_RESTAURA e CORES em SEM_PECAS = cor do Tecido 1 sem linha de grade nenhuma, que SAI do card) ########'
 SELECT g AS grupo,
        count(*) AS cards,
        count(*) FILTER (WHERE elegivel) AS elegiveis,
@@ -36,7 +36,7 @@ SELECT count(*) FILTER (WHERE (efeitos ->> 'fica_sem_cores')::boolean) AS fica_s
        coalesce(sum((efeitos ->> 'skus_orfaos')::integer), 0) AS skus_orfaos,
        count(*) FILTER (WHERE (efeitos ->> 'reserva_muda')::boolean) AS reserva_muda,
        coalesce(sum((efeitos ->> 'cores_saem')::integer), 0) AS cores_que_saem,
-       coalesce(sum((efeitos ->> 'cores_sem_linha')::integer), 0) AS cores_sem_linha_de_grade_que_FICAM,
+       coalesce(sum((efeitos ->> 'cores_sem_linha')::integer), 0) AS cores_sem_pecas_que_saem_junto,
        count(*) FILTER (WHERE (efeitos ->> 'prog_nasce')::boolean) AS programada_nasce_do_g3
   FROM public._e1_correcao_lista() WHERE elegivel;
 
