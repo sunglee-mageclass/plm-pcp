@@ -123,6 +123,14 @@ const ESCRITORES_E1_T4_SAEM = [
   "_plan_tecido_gravar_bom_core(uuid,jsonb)", // virou casca de _e1_card_gravar_do_plano
 ];
 
+// E1 T5 (20261231170000_e1_correcao): a correcao unica da grade ENTROU com 2 escritores novos. Classificacao (modelo A, "sistema"): DEFINER sem EXECUTE para o usuario (so service_role, rodados pelo kit
+// como postgres, sem JWT), chamados SO por `_e1_correcao_rodar` (so card ELEGIVEL pela lista: nunca custo fechado, lancado, enviado a Explosao ou integravel) e pelo desfazer; a escrita de USUARIO em
+// card FECHADO segue barrada pelo gatilho trg_aab_custo_fechado das tabelas. `_e1_correcao_rodar` nao escreve nas 7 tabelas por si: so chama o trabalhador.
+const ESCRITORES_E1_T5_ENTRAM = [
+  "_e1_correcao_card(uuid)", // DELETE/UPDATE/INSERT modelo_grades/modelo_tecido_variantes/modelo_tecido_oc_links (cor sai, renumeracao, Programada, ligacao do forro) de UM card elegivel
+  "_e1_correcao_desfazer(uuid[])", // DELETE+INSERT das mesmas tabelas a partir do backup (a volta da correcao, so quando o dono manda)
+];
+
 // usuario comum da Loja Teste (Planejamento + Desenvolvimento + aprovacao de MO + chaves de fechamento)
 const U = "0c0c0c0c-0000-4000-8000-0000000f0112";
 
@@ -558,7 +566,8 @@ describe.skipIf(!RODA)("fechamento 11.2 — (f) mapa de escritores das 7 tabelas
       const e1 = await e1Viva(c, E1_MIGS[1]);
       const e1t4 = await e1Viva(c, E1_MIGS[3]); // com a T4 (160000) viva o mapa e o de depois dela tambem
       const saem = e1t4 ? [...ESCRITORES_E1_SAEM, ...ESCRITORES_E1_T4_SAEM] : ESCRITORES_E1_SAEM;
-      const entram = e1t4 ? [...ESCRITORES_E1_ENTRAM, ...ESCRITORES_E1_T4_ENTRAM] : ESCRITORES_E1_ENTRAM;
+      const e1t5 = await e1Viva(c, E1_MIGS[4]); // com a T5 (170000) viva entram os 2 escritores da correcao
+      const entram = [...(e1t4 ? [...ESCRITORES_E1_ENTRAM, ...ESCRITORES_E1_T4_ENTRAM] : ESCRITORES_E1_ENTRAM), ...(e1t5 ? ESCRITORES_E1_T5_ENTRAM : [])];
       const esperado = e1 ? [...ESCRITORES_CONGELADOS.filter((f) => !saem.includes(f)), ...entram] : ESCRITORES_CONGELADOS;
       const novos = vivos.filter((f) => !esperado.includes(f));
       const sumidos = esperado.filter((f) => !vivos.includes(f));

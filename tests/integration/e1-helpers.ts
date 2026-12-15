@@ -56,7 +56,8 @@ export const E1_MIGS: E1Mig[] = [
   entrada("150000", "e1_derivar_plano", "public._e1_plano_derivar(uuid)"),
   // 160000: sentinela = o core do Salvar único (nenhuma migration posterior da frente o redefine; a 150000 pina `_e1_plano_derivar` e esta não a toca)
   entrada("160000", "e1_salvar_unico", "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)"),
-  entrada("170000", "e1_correcao", null),
+  // 170000: sentinela = a correção (_e1_correcao_rodar: nenhuma migration posterior da frente a redefine; a 180000 só cria a trava)
+  entrada("170000", "e1_correcao", "public._e1_correcao_rodar(jsonb,text,integer)"),
   entrada("180000", "e1_trava", null),
 ];
 
