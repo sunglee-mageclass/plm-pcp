@@ -21,6 +21,7 @@
  */
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { md5E1Sucessor, voltaE1SePreciso } from "./e1-helpers";
 
 export const NCM_MIG_GATILHO = "supabase/migrations/20261229100000_ncm_oito_digitos.sql";
 export const NCM_MIG_LIMPEZA = "supabase/migrations/20261229110000_ncm_oito_digitos_limpeza.sql";
@@ -45,8 +46,17 @@ export const ncmLimpezaViva = (c: Client) => umBool(c, "SELECT to_regclass('publ
 export const ncmExemploVivo = (c: Client) =>
   umBool(c, `SELECT md5(pg_get_functiondef(to_regprocedure('public._integracao_exemplo(text[],integer)'))) = '${NCM_EXEMPLO_DEPOIS}' AS ok`);
 
+/** A 130000 do NCM esta viva = o md5 e o DEPOIS dela OU o de uma frente POSTERIOR que parte dele (E1 T2, 20261231140000: `md5E1Sucessor`). */
 export const ncmReplicarVivo = (c: Client) =>
-  umBool(c, `SELECT md5(pg_get_functiondef(to_regprocedure('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)'))) = '${NCM_REPLICAR_DEPOIS}' AS ok`);
+  umBool(
+    c,
+    `SELECT md5(pg_get_functiondef(to_regprocedure('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)'))) = ANY (ARRAY[${md5E1Sucessor(
+      "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)",
+      NCM_REPLICAR_DEPOIS,
+    )
+      .map((m) => `'${m}'`)
+      .join(",")}]) AS ok`,
+  );
 
 /** Aplica a entrega NCM (100000 -> 110000 -> 120000 -> 130000) DENTRO da txn do teste; pula o que ja esta vivo. */
 export async function aplicaNcm(c: Client): Promise<void> {
@@ -64,6 +74,7 @@ export async function aplicaNcm(c: Client): Promise<void> {
  * (ver cabecalho) so rodam sobre ele. Sem a 130000 viva e no-op. Chamar ANTES de aplicar/voltar frentes antigas que citam a funcao.
  */
 export async function voltaNcmReplicarSePreciso(c: Client): Promise<void> {
+  await voltaE1SePreciso(c, "130000"); // LIFO: a E1 T2 (140000+) redefine a funcao por cima do NCM; sem ela viva e no-op
   if (!(await ncmReplicarVivo(c))) return;
   exigeBancoLocal();
   await aplicarArquivo(c, NCM_DOWN_REPLICAR);

@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { withTx, um, ehBancoLocal, comoUsuario, TENANT_TESTE as T } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
 import { aplicaNcm, ncmExemploVivo, ncmReplicarVivo, voltaNcmExemploSePreciso, voltaNcmReplicarSePreciso } from "./ncm-helpers";
+import { voltaE1SePreciso } from "./e1-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG1 = "supabase/migrations/20261229100000_ncm_oito_digitos.sql";
@@ -827,6 +828,7 @@ D("NCM so 8 numeros (T1): Replicar do Plan. Tecido copia so NCM valido 130000", 
 
   it("(f) TRAVAS (pg_locks por DIFERENCA): so catalogo (CREATE OR REPLACE de funcao) - nenhuma trava de tabela pesada, na ida e na volta", async () => {
     await withTx(async (c) => {
+      await voltaE1SePreciso(c, "130000"); // LIFO: a E1 T2 redefine a funcao por cima do NCM (a guarda da ida aceita so o ANTES/DEPOIS do NCM)
       expect(await travasPesadasNovas(c, () => aplicarArquivo(c, MIG4))).toEqual([]);
       expect(await travasPesadasNovas(c, () => aplicarArquivo(c, DOWN4))).toEqual([]);
     });

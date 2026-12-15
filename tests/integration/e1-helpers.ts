@@ -51,7 +51,7 @@ const entrada = (id: string, nome: string, sentinela: string | null): E1Mig => (
 /** As 6 migrations da frente, na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
 export const E1_MIGS: E1Mig[] = [
   entrada("130000", "e1_grade_regra", "public._e1_destrinchar(integer,jsonb,text[],text)"),
-  entrada("140000", "e1_gravar_grade", null),
+  entrada("140000", "e1_gravar_grade", "public._e1_grade_gravar(uuid,jsonb,jsonb,text)"),
   entrada("150000", "e1_derivar_plano", null),
   entrada("160000", "e1_salvar_unico", null),
   entrada("170000", "e1_correcao", null),
@@ -109,11 +109,13 @@ export async function aplicaE1(c: Client, ate: string = ate_padrao): Promise<voi
 /**
  * LIFO (180000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe — as funções voltam ao ANTES (as novas somem).
  * Chamar ANTES de aplicar/voltar frentes antigas que pinam o md5 de função que esta frente redefine. Sem nenhuma viva é no-op.
+ * `ate` (opcional): só volta as migrations com id MAIOR que ele (`voltaE1SePreciso(c, "130000")` tira a 140000 em diante e deixa a conta única da T1 de pé).
  */
-export async function voltaE1SePreciso(c: Client): Promise<void> {
+export async function voltaE1SePreciso(c: Client, ate?: string): Promise<void> {
   let mexeu = false;
   try {
     for (const m of [...E1_MIGS].reverse()) {
+      if (ate !== undefined && m.id <= ate) break; // `ate`: volta só o que vem DEPOIS dele (ex.: "130000" deixa a conta única de pé)
       if (!existsSync(ROOT + m.down)) continue;
       if (!(await e1Viva(c, m))) continue;
       exigeBancoLocal();
@@ -123,4 +125,25 @@ export async function voltaE1SePreciso(c: Client): Promise<void> {
   } finally {
     if (mexeu) await zeraTravas(c);
   }
+}
+
+/**
+ * Regra da casa `md5…Sucessor` (como `md5SlmSucessor`/`md5LancSucessor`): um pino ANTIGO do md5 de uma função que esta frente redefine aceita também o texto
+ * posterior. Se o pino for o ANTES de alguma migration da frente (E1_MD5), aceita o DEPOIS dela, e assim em cadeia (140000 → 150000 …) na ordem de `E1_MIGS`.
+ * Outra função ou outro md5 = só o pinado. Aceita a assinatura com ou sem `public.`.
+ * Quem pina o md5 de uma função redefinida por esta frente e roda com ela viva (E1_TXN=1, ou a migration aplicada na cópia) usa isto — e chama
+ * `voltaE1SePreciso` ANTES de aplicar/voltar a migration ANTIGA que a fixa (LIFO).
+ */
+export function md5E1Sucessor(sig: string, pinado: string): string[] {
+  const chave = sig.startsWith("public.") ? sig : "public." + sig;
+  const out = [pinado];
+  let atual = pinado;
+  for (const m of E1_MIGS) {
+    const par = E1_MD5[m.id]?.[chave];
+    if (par && par.antes === atual && !out.includes(par.depois)) {
+      out.push(par.depois);
+      atual = par.depois;
+    }
+  }
+  return out;
 }

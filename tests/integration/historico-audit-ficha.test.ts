@@ -13,6 +13,7 @@ import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE, USER_TESTE } from "./db";
+import { E1_MIGS, e1Viva } from "./e1-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -401,8 +402,11 @@ describe.skipIf(!RODA)("historico F5-3 Task 3 — M.O. e grades", () => {
       let evs = await eventos3(c, m);
       expect(ent(evs, "Grade programada")).toBe(1);
       expect(evs[0].tabela).toBe("modelo_grades");
-      expect(evs[0].dados["v1 P"]).toEqual({ de: 0, para: 4 });
-      expect(evs[0].dados["v1 M"]).toEqual({ de: 0, para: 6 });
+      // E1 T2 (R3/D6): com a gravacao unica viva, a 1a grade de um card COM Ordem enviada guarda a grade como Programada (a meta nao nasce vazia): o "de" e a
+      // grade semeada (P 5, M 5), nao 0. Sem a E1 (cobertura antiga) o "de" segue 0.
+      const de = (await e1Viva(c, E1_MIGS[1])) ? { P: 5, M: 5 } : { P: 0, M: 0 };
+      expect(evs[0].dados["v1 P"]).toEqual({ de: de.P, para: 4 });
+      expect(evs[0].dados["v1 M"]).toEqual({ de: de.M, para: 6 });
       expect((await eventos(c, m)).length).toBe(0); // nenhum 'Grade'/'Tecidos'... (a programada tem entidade propria)
 
       // muda so P (4 -> 9): 1 evento so com P

@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
+import { E1_MIGS, e1Viva } from "./e1-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -94,6 +95,20 @@ const ESCRITORES_CONGELADOS = [
   "fn_modelo_grade_programada()",
   "importar_modelo_linha(jsonb,jsonb,uuid,boolean)",
   "salvar_insumos_iniciais(uuid,jsonb)",
+];
+// E1 T2 (20261231140000_e1_gravar_grade): o DELETE+INSERT de modelo_grades saiu de 3 escritores da lista e ENTROU nas funcoes novas da gravacao unica. Com a E1 viva a lista
+// de cima muda assim (o teste (f) escolhe pelo estado do banco). Classificacao (modelo A): as 3 novas sao DEFINER sem EXECUTE para o usuario (so service_role), chamadas SO
+// pelos cores acima (que ja decidem "nao travado" com _custo_fechado_barra) e pela correcao unica (postgres); a escrita de USUARIO em card FECHADO segue barrada pelo
+// gatilho trg_aab_custo_fechado das tabelas (ex.: `_e1_grade_gravar` so grava a diferenca, e a propria linha recusada pelo gatilho aborta o Salvar).
+const ESCRITORES_E1_ENTRAM = [
+  "_e1_card_ligar_forros(uuid)", // UPDATE modelo_tecido_variantes (so a ligacao do forro; so o que muda)
+  "_e1_grade_gravar(uuid,jsonb,jsonb,text)", // INSERT/UPDATE/DELETE modelo_grades (a gravacao unica)
+  "_e1_t1_compactar(uuid)", // UPDATE modelo_tecido_variantes/modelo_grades/modelo_tecido_oc_links (renumeracao do Tecido 1; so card nao enviado a Explosao)
+];
+const ESCRITORES_E1_SAEM = [
+  "_aplicar_plan_tecido_grade_core(uuid,jsonb)", // agora chama _e1_grade_gravar
+  "_salvar_grade_revenda_core(uuid,jsonb,integer)", // idem
+  "importar_modelo_linha(jsonb,jsonb,uuid,boolean)", // idem
 ];
 
 // usuario comum da Loja Teste (Planejamento + Desenvolvimento + aprovacao de MO + chaves de fechamento)
@@ -527,8 +542,11 @@ describe.skipIf(!RODA)("fechamento 11.2 — (f) mapa de escritores das 7 tabelas
           ORDER BY 1`,
       );
       const vivos = rows.map((r: { f: string }) => r.f);
-      const novos = vivos.filter((f) => !ESCRITORES_CONGELADOS.includes(f));
-      const sumidos = ESCRITORES_CONGELADOS.filter((f) => !vivos.includes(f));
+      // com a E1 T2 viva (cópia ou E1_TXN=1) o mapa é o de depois dela
+      const e1 = await e1Viva(c, E1_MIGS[1]);
+      const esperado = e1 ? [...ESCRITORES_CONGELADOS.filter((f) => !ESCRITORES_E1_SAEM.includes(f)), ...ESCRITORES_E1_ENTRAM] : ESCRITORES_CONGELADOS;
+      const novos = vivos.filter((f) => !esperado.includes(f));
+      const sumidos = esperado.filter((f) => !vivos.includes(f));
       // novo escritor = classificar (usuario sob modelo A / sistema / novo card) e acrescentar na lista; sumido = atualizar a lista.
       expect({ novos, sumidos }).toEqual({ novos: [], sumidos: [] });
     });

@@ -12,7 +12,7 @@ import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, dbUrl, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { E1_MIGS, aplicaE1, voltaE1SePreciso } from "./e1-helpers";
+import { E1_MIGS, aplicaE1, voltaE1SePreciso, e1Viva } from "./e1-helpers";
 import { E1_MD5 } from "./e1-dados";
 import { CASOS_GRADE_UNICA, CASOS_FORA_DA_PROPORCAO, CASOS_ATENDE, GRADE_6, GRADE_ARK } from "../fixtures/grade-unica-casos";
 import { proporcaoDoTamanho, tamanhosDoTipo, tipoDoProduto } from "@/lib/distribuicao-produto";
@@ -490,10 +490,13 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
         expect(await md5Fn(c, sig), sig).toBe(reg[sig].depois);
         expect(reg[sig].antes, sig).toBeNull(); // função NOVA: não há "antes"
       }
-      // exatamente estas 6 `_e1_*` (sem sobrecarga nem função esquecida)
+      // as 6 `_e1_*` desta migration estao todas presentes e toda `_e1_*` viva e CONHECIDA (as 6 + as das migrations POSTERIORES da frente, E1_MD5): sem sobrecarga nem
+      // funcao esquecida (T2, 20261231140000: com ela viva ha mais 4 `_e1_*` — as dela)
       const todas = (await c.query("SELECT p.oid::regprocedure::text AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE E'\\\\_e1\\\\_%' ORDER BY 1")).rows.map((r) => r.s);
-      expect(todas.length).toBe(6);
+      const conhecidas = new Set(Object.values(E1_MD5).flatMap((m) => Object.keys(m)).filter((s) => /\._e1_/.test(s)).map((s) => s.replace("public.", "")));
+      for (const s of todas) expect(conhecidas.has(s), `${s} nao esta em E1_MD5`).toBe(true);
       for (const sig of SIGS) expect(todas).toContain(sig.replace("public.", ""));
+      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0));
     });
   });
 

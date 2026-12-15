@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { withTx, comoUsuario, um, dbUrl, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { SLM_MIG, SLM_DOWN, SLM_DOWN_DROP, SLM_MD5, slmViva, aplicaSlm, voltaSlmSePreciso } from "./slm-helpers";
+import { voltaE1SePreciso } from "./e1-helpers";
 import { STATUS_PLANEJAMENTO, rotuloStatusPlanejamento } from "@/lib/status-planejamento";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
@@ -565,6 +566,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
 
   it("17) LIFO: com a ida viva, os 4 inversos antigos recusam (P0001, nada muda) e o md5 DEPOIS não está entre os que a guarda aceita", async () => {
     await withTx(async (c) => {
+      await voltaE1SePreciso(c, "130000"); // LIFO: a E1 T2 (140000+) vem DEPOIS desta frente e tambem faz o fechamento_travas_down recusar (por outra funcao)
       await aplicaSlm(c);
       const casos: { arquivo: string; sigs: string[] }[] = [
         { arquivo: "supabase/rollback/20261221120000_fechamento_travas_down.sql", sigs: [SIG_SALVAR] },

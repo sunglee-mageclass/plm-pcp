@@ -13,6 +13,7 @@ import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
+import { E1_MIGS, e1Viva } from "./e1-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -396,9 +397,12 @@ describe.skipIf(!RODA)("salvar_card_planejamento — paridade com a cadeia antig
       const d2 = await dump(c, x);
       expect(d2).toEqual(await dump(c, y));
       expect(d2.modelo.revisao_pendente).toEqual({ cq: true }); // e a coluna `revisao_pendente` gravada igual nos dois
-      // DELTA: +2 = `UPDATE modelos SET proporcoes` do _core + o UPDATE de `revisao_pendente` do marcar (idem na cadeia antiga)
-      expect((await rev(c, x)) - rX1).toBe(2);
-      expect((await rev(c, y)) - rY1).toBe(2);
+      // DELTA: +2 = `UPDATE modelos SET proporcoes` do _core + o UPDATE de `revisao_pendente` do marcar (idem na cadeia antiga).
+      // E1 T2: o `UPDATE modelos SET proporcoes` do _core passa a ser IS DISTINCT FROM (invariante "escrita sem mudanca nao sobe o rev"; quando as proporcoes mudam quem
+      // escreve e a gravacao unica da grade, 1x): aqui as proporcoes sao as mesmas, entao so o UPDATE de `revisao_pendente` sobe o rev (+1, nos dois lados).
+      const delta = (await e1Viva(c, E1_MIGS[1])) ? 1 : 2;
+      expect((await rev(c, x)) - rX1).toBe(delta);
+      expect((await rev(c, y)) - rY1).toBe(delta);
       const g1 = d2.cad_grades.find((g: any) => g.variante_numero === 1);
       expect(g1).toMatchObject({ grade_total_planejada: 14, grades_reais: { P: 4, M: 5 }, grade_total_real: 9 }); // real PRESERVADA
       const g2 = d2.cad_grades.find((g: any) => g.variante_numero === 2);
