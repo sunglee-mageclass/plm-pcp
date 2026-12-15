@@ -16,7 +16,8 @@
 --   REDEFINIDAS por troca de texto exata (o DELETE + INSERT de modelo_grades e a captura de Programada saem; entra a chamada de _e1_grade_gravar):
 --   5) _salvar_modelo_bom_core (TAMANHOS, 'recusa'; termina com _e1_card_ligar_forros + _e1_plano_derivar)   6) _salvar_cad_completo_core (idem; `_proporcoes` = o
 --      parametro; as cad_grades planejadas copiam o RESULTADO da gravacao; a escrita de modelos.proporcoes so quando difere)   7) _salvar_grade_revenda_core (TAMANHOS,
---      'recusa')   8) _replicar_cards_plan_tecido_core (TAMANHOS, 'pc_vale')   9) importar_modelo_linha (TAMANHOS, 'recusa')   10) _aplicar_plan_tecido_grade_core
+--      'recusa')   8) _replicar_cards_plan_tecido_core (TAMANHOS, 'pc_vale'; E TRAVA SEMPRE a colecao de DESTINO - `colecoes FOR UPDATE` - antes de tocar plan_tecido, mesmo com
+--      revBase nulo: so a comparacao do rev fica condicional; ver EFEITOS (e))   9) importar_modelo_linha (TAMANHOS, 'recusa')   10) _aplicar_plan_tecido_grade_core
 --      (TAMANHOS, 'pc_vale'; `changed` = o conjunto mudou de verdade).
 --   NAO muda (so testados sob a trava na T6): PA/PI/simulacao/produto (_criar_card_produto_*, _salvar_produto_*, _replicar_produtos_*, _aplicar_produto_ao_modelo_core,
 --   _aplicar_sim_no_modelo_core, exportar_salvar_grades) e _plan_tecido_gravar_bom_core (R4: vira casca na T4).
@@ -33,6 +34,9 @@
 -- EFEITOS PARA O DONO: (a) o Salvar de qualquer gravador interno passa a RECUSAR (P0001 grade_nao_fecha) linha MUDADA cujo total nao fecha com os tamanhos (a legada
 -- intocada passa ate a correcao unica); (b) a Programada deixa de sumir nos gravadores que a apagavam (CAD, revenda, replicar, aplicar grade); (c) o CAD/BOM novo
 -- grava a ligacao do forro/T2 (complementa_variante_ids) pelo automatico da cor base quando ela nao existe; (d) linha de grade sem peca nao e mais gravada pelo CAD.
+-- (e) [ruling 29, correcao da T3] replicar cards do Plan. Tecido para uma colecao que NAO e a aberta (revBase nulo) passa a esperar a trava `colecoes` do destino ANTES de
+-- escrever em plan_tecido (hoje escrevia primeiro e o gatilho trg_colab_bump pedia a colecao depois: ordem inversa da do Salvar do Plan. Tecido e da derivacao do card =
+-- deadlock 40P01 se os dois rodassem juntos). Efeito visivel: o replicar espera alguns ms um Salvar da mesma colecao; nada muda no resultado.
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)
 --     ANTES  b4a535dccfcdbe5d8875e42981a54806   (= producao pos-61o = copia local)
@@ -45,7 +49,7 @@
 --     DEPOIS 5b28bacde0a2b66db319627430892206
 --   public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)
 --     ANTES  243e4d913b2908d95159b509c88b6f84   (= producao pos-61o = copia local)
---     DEPOIS 243e57a31a8a4753241b0dfcfb312e66
+--     DEPOIS 8d000c08a05e8b90ba8c4f8bfcd423ab
 --   public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)
 --     ANTES  11f11d747f9062fa5b6c44e5d4a6b34c   (= producao pos-61o = copia local)
 --     DEPOIS 368d278e7baa9601c468095f742cf357
@@ -72,7 +76,7 @@
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231140000_e1_gravar_grade_down.sql (devolve os 6 textos de ANTES e DROPa as 4 novas) DEPOIS dos _down das migrations
 -- SEGUINTES da frente (180000 -> 160000 -> 150000), que usam estas funcoes; o _down desta RECUSA enquanto a _e1_plano_derivar nao for o stub (a 150000 volta primeiro).
--- INVERSOS ANTIGOS que passam a RECUSAR enquanto esta migration estiver viva (guarda md5 do ANTES): _salvar_modelo_bom_core: +, +, 20261221120000_fechamento_travas_down.sql, PLM, PLM; _salvar_cad_completo_core: +, +, 20261221120000_fechamento_travas_down.sql, PLM, PLM; _salvar_grade_revenda_core: +, PLM; _replicar_cards_plan_tecido_core: +, +, 20261229130000_ncm_replicar_so_valido_down.sql, PLM, PLM; importar_modelo_linha: +, PLM; _aplicar_plan_tecido_grade_core: +, PLM
+-- INVERSOS ANTIGOS que passam a RECUSAR enquanto esta migration estiver viva (guarda md5 do ANTES): _salvar_modelo_bom_core: 20261221120000_fechamento_travas_down.sql; _salvar_cad_completo_core: 20261221120000_fechamento_travas_down.sql; _replicar_cards_plan_tecido_core: 20261229130000_ncm_replicar_so_valido_down.sql
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -106,7 +110,7 @@ BEGIN
       ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', 'b4a535dccfcdbe5d8875e42981a54806', 'd166aa65a0e997a852dc7e5c855a3b86'),
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '85840bcf164eb3d5d0089e62e5db9cd3', '8aed45445f9898c995809bc3820602d0'),
       ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '32752fa9f75799b042773b0c44fd4029', '5b28bacde0a2b66db319627430892206'),
-      ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '243e4d913b2908d95159b509c88b6f84', '243e57a31a8a4753241b0dfcfb312e66'),
+      ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '243e4d913b2908d95159b509c88b6f84', '8d000c08a05e8b90ba8c4f8bfcd423ab'),
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '11f11d747f9062fa5b6c44e5d4a6b34c', '368d278e7baa9601c468095f742cf357'),
       ('public._aplicar_plan_tecido_grade_core(uuid,jsonb)', 'e072c6a27dafbd037a956620406e54ca', '466c4d463c20021d5ac97f0c238f6990')
     ) AS f(sig, antes, depois)
@@ -1424,12 +1428,12 @@ begin
     raise exception 'Replicar cards de revenda ainda não é suportado.' using errcode = 'P0001';
   end if;
 
-  -- (1) Trava otimista do DESTINO (só quando o front conhece o rev — destino == coleção aberta).
-  if _rev_base is not null then
-    select plan_rev into v_rev from colecoes where id = _destino_colecao_id for update;
-    if coalesce(v_rev, 0) is distinct from _rev_base then
-      raise exception 'conflito_versao: o registro foi salvo por outra pessoa' using errcode = 'P0409';
-    end if;
+  -- (1) [E1 T3 ruling 29] Trava da coleção DESTINO SEMPRE, ANTES de tocar plan_tecido (mesma ordem do Salvar do Plan. Tecido e da derivação: colecoes -> plan_tecido;
+  -- o gatilho trg_colab_bump faz UPDATE colecoes depois de cada escrita em plan_tecido, então travar só depois = ordem inversa = deadlock). Só a COMPARAÇÃO do rev
+  -- (trava otimista) continua condicional: o front só conhece o rev quando destino == coleção aberta.
+  select plan_rev into v_rev from colecoes where id = _destino_colecao_id for update;
+  if _rev_base is not null and coalesce(v_rev, 0) is distinct from _rev_base then
+    raise exception 'conflito_versao: o registro foi salvo por outra pessoa' using errcode = 'P0409';
   end if;
 
   -- (2) Garante plan_tecido + subcoleção-do-plano no DESTINO.
@@ -1859,7 +1863,7 @@ BEGIN
       ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', 'd166aa65a0e997a852dc7e5c855a3b86', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[]),
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '8aed45445f9898c995809bc3820602d0', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[]),
       ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '5b28bacde0a2b66db319627430892206', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[]),
-      ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '243e57a31a8a4753241b0dfcfb312e66', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[]),
+      ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '8d000c08a05e8b90ba8c4f8bfcd423ab', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[]),
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', ARRAY['authenticated=X/postgres', 'postgres=X/postgres', 'service_role=X/postgres']::text[]),
       ('public._aplicar_plan_tecido_grade_core(uuid,jsonb)', '466c4d463c20021d5ac97f0c238f6990', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[])
     ) AS f(sig, md5esp, acl)

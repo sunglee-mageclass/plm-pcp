@@ -8,7 +8,7 @@
 --          _split_maior_resto); cada loja vira {base: floor(pc / soma dos pesos), pc, grades: conta unica (so as celulas > 0), manuais: []}; a celula a mao se perde e a loja com 0 some.
 --   REDEF. public._e1_plano_derivar(_modelo uuid) RETURNS jsonb   (era o STUB da T2: RETURN '[]'). A derivacao da COPIA do plano (plan_tecido_materiais/_variantes e
 --          plan_tecido_slots.proporcoes) de cada vaga do card, SO card interno (revenda/importado = '[]'), escrevendo SO na copia do plano (R5b: nenhuma tabela do card; o card
---          com custo fechado deriva sem 42501): blocos tecido/forro do card (a ENTRETELA fica FORA - ruling 24 provisorio, 1 constante no corpo; o que o plano ja tem de outro tipo nunca e
+--          com custo fechado deriva sem 42501): blocos tecido/forro do card (a ENTRETELA fica FORA - ruling 24, decisao do dono P2 = A: a entretela nao e do Plan. Tecido; 1 constante no corpo; o que o plano ja tem de outro tipo nunca e
 --          apagado); cores na ordem do card; Tecido 1 = pc/tamanhos do card, distribuicao mantida e refeita (P1)
 --          quando nao fecha; forro/Tecido 2 = soma das cores do T1 que atende (ligacao = complementa_variante_ids do card; `atende` do plano = espelho de atendeDoBom; a cor so
 --          PLANEJADA, sem variante real, nunca entra no atendimento - ruling 27);
@@ -16,7 +16,9 @@
 --          cor planejada sem variante real, cor com 0 pc "nao usada") salvo a cor de artigo que saiu do bloco; a vaga so e reescrita se o desejado DIFERE do gravado (vaga igual =
 --          nenhuma DML); plan_tecido_slots.proporcoes := modelos.proporcoes. TRAVA e bump (ruling 23, R5c): detecta SEM trava; so se ha o que escrever trava a `colecoes` do plano
 --          (FOR UPDATE, como o Salvar do Plan. Tecido) UMA vez por plano, RELE o card e a vaga, RECALCULA e so entao faz o 1 UPDATE plan_tecido SET updated_at e escreve (ordem colecoes ->
---          plan_tecido -> vaga, a do Salvar do Plan. Tecido: sem deadlock e sem apagar o que ele acabou de gravar). Sem mudanca = sem trava e sem bump.
+--          plan_tecido -> vaga, a do Salvar do Plan. Tecido e - desde a 140000, ruling 29 - a do replicar do Plan. Tecido: nenhum escritor toca plan_tecido ANTES de travar a colecao, pois o
+--          gatilho trg_colab_bump faz UPDATE colecoes depois de cada escrita em plan_tecido; e sem apagar o que ele acabou de gravar). Sem mudanca = sem trava e sem bump. Vagas de
+--          planos diferentes do mesmo card: na ordem fixa colecao_id, slot_index, id (a ordem em que as colecoes sao travadas e a mesma em qualquer chamada).
 --          Devolve [{tipo:'distribuicao_refeita', modelo_id, nome, variante_tecido_id, cor}] (a _e1_grade_gravar junta isto a `avisos`).
 --   Quem chama: _e1_grade_gravar (no fim) e os 3 cores de BOM (_salvar_modelo_bom_core, _salvar_cad_completo_core e, na T4, a gravacao do Plan. Tecido). Nenhum core e redefinido aqui.
 --   Quem LE a copia do plano (intocados; passam a ler o numero do card): _plan_tecido_nec_variante_core, _plan_tecido_fazer_pedido_core, _plan_tecido_previa_pedido_core,
@@ -32,11 +34,11 @@
 -- card (blocos, cores, pc e tamanhos; forro = soma das cores que atende) e as telas abertas daquela colecao recebem o aviso de "outra pessoa salvou"; (b) a distribuicao por loja
 -- de uma cor cujo total/tamanhos o Planejamento mudou e refeita (aviso distribuicao_refeita); (c) a 1a gravacao de cada card reescreve a copia do plano dele (ordem dos blocos,
 -- cor_id das cores reais, consumo do CAD) - a "correcao unica" da lista aprovada (T5) cobre os cards que nao forem salvos antes; (d) um salvar de card que MUDA a copia do plano espera
--- (ms) um Salvar do Plan. Tecido em andamento na mesma colecao (trava da linha da colecao) e passa depois dele; (e) a entretela nao e levada ao plano enquanto o dono nao decidir.
+-- (ms) um Salvar do Plan. Tecido em andamento na mesma colecao (trava da linha da colecao) e passa depois dele; (e) a entretela NAO e levada ao plano (decisao do dono P2 = A: o Plan. Tecido so tem tecido e forro; a entretela que o plano ja tenha nao e tocada).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._e1_plano_derivar(uuid)
 --     ANTES  876cc3bbc12acc51424be2c70e4169ea   (= o STUB da T2, 20261231140000)
---     DEPOIS 0c36667c27c7688cfc9b752842b0adbb
+--     DEPOIS 51421a57ad568c6a70ff696119523e92
 --   public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS 1febf8f90b3632f683bd3f660a69b8dc
@@ -47,6 +49,7 @@
 --     public._e1_atende_auto(jsonb,jsonb)   3823a1cc954f56ee862796d2054fe7fa   - forro automatico pela cor base (T1; espelho de atendimentoDoBloco)
 --     public._split_maior_resto(integer,jsonb)   29e39014e3c099a2235452c9b8051524   - maior resto (nao muda): reparte o total novo entre as lojas
 --     public._e1_grade_gravar(uuid,jsonb,jsonb,text)   21dd300904ed81742bc010efbcac2e79   - a gravacao unica da T2 (quem chama a derivacao); a 140000 tem de estar viva
+--     public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)   8d000c08a05e8b90ba8c4f8bfcd423ab   - replicar do Plan. Tecido DEPOIS da 140000 (ruling 29): trava `colecoes` SEMPRE antes de tocar plan_tecido (mesma ordem da derivacao; sem isso = deadlock 40P01)
 -- ====================================================================================
 -- Volta (LIFO): SITE -> supabase/rollback/20261231150000_e1_derivar_plano_down.sql (devolve o STUB da T2 e DROPa a _e1_dist_refazer) DEPOIS dos _down das migrations SEGUINTES da
 -- frente (180000 -> 170000 -> 160000), ANTES do _down da 140000 (que RECUSA enquanto a _e1_plano_derivar nao for o stub). O que a derivacao ja escreveu na copia do plano FICA.
@@ -72,7 +75,8 @@ BEGIN
       ('public._e1_destrinchar(integer,jsonb,text[],text)', '32ee7f8c4ca0441c36a48855cfe21f1a'),
       ('public._e1_atende_auto(jsonb,jsonb)', '3823a1cc954f56ee862796d2054fe7fa'),
       ('public._split_maior_resto(integer,jsonb)', '29e39014e3c099a2235452c9b8051524'),
-      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '21dd300904ed81742bc010efbcac2e79')
+      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '21dd300904ed81742bc010efbcac2e79'),
+      ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '8d000c08a05e8b90ba8c4f8bfcd423ab')
     ) AS f(sig, esperado)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -80,7 +84,7 @@ BEGIN
       RAISE EXCEPTION 'e1b3_dep: % com texto inesperado (md5 %) - aplique a 20261231130000/140000 / outra frente mexeu; gere de novo', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  IF NOT (coalesce(v_der = '876cc3bbc12acc51424be2c70e4169ea' AND v_ref IS NULL, false) OR coalesce(v_der = '0c36667c27c7688cfc9b752842b0adbb' AND v_ref = '1febf8f90b3632f683bd3f660a69b8dc', false)) THEN
+  IF NOT (coalesce(v_der = '876cc3bbc12acc51424be2c70e4169ea' AND v_ref IS NULL, false) OR coalesce(v_der = '51421a57ad568c6a70ff696119523e92' AND v_ref = '1febf8f90b3632f683bd3f660a69b8dc', false)) THEN
     RAISE EXCEPTION 'e1b3_dep: estado inesperado (_e1_plano_derivar md5 %, _e1_dist_refazer md5 %) - so o stub da T2 com a nova ausente, ou as 2 no DEPOIS; nao sobrescrevo', coalesce(v_der, 'ausente'), coalesce(v_ref, 'ausente')
       USING ERRCODE = 'P0001';
   END IF;
@@ -175,7 +179,7 @@ DECLARE
   v_bumped uuid[] := '{}'::uuid[];
   v_tent integer;
   v_sl_prop jsonb;
-  -- ruling 24 (provisorio): os tipos de bloco que a derivacao cuida. A entretela (e qualquer outro tipo) fica FORA: a tela do Plan. Tecido so monta tecido/forro e o proximo Salvar dela
+  -- ruling 24 (decisao do dono P2 = A: a entretela e do card, nao do Plan. Tecido): os tipos de bloco que a derivacao cuida. A entretela (e qualquer outro tipo) fica FORA: a tela do Plan. Tecido so monta tecido/forro e o proximo Salvar dela
   -- apagaria o que a derivacao escrevesse. Incluir de novo = trocar SO este array (a ordem dos blocos e o `CASE` do ORDER BY dos blocos ja preve a entretela).
   v_tipos_derivados constant text[] := ARRAY['tecido', 'forro'];
   sl record;
@@ -270,7 +274,7 @@ BEGIN
       JOIN public.plan_tecido_subcolecoes ps ON ps.id = l.sub_id
       JOIN public.plan_tecido p ON p.id = ps.plan_id
      WHERE s.modelo_id = _modelo AND p.tenant_id = v_tenant
-     ORDER BY s.slot_index, s.id
+     ORDER BY p.colecao_id, s.slot_index, s.id
   LOOP
     -- Ate 2 tentativas por vaga: a 1a SO LE e detecta (sem trava); se ha o que escrever e a `colecoes` do plano ainda nao esta travada, trava e volta a 2a, que RELE tudo (o card, a
     -- vaga e a copia do plano) e RECALCULA com a trava. Plano ja travado por esta chamada (2a vaga do mesmo plano) escreve direto.
@@ -438,7 +442,7 @@ BEGIN
                                                  'dist', v_dist, 'atende', NULL::jsonb, 'oculta', false);
             END LOOP;
           ELSE
-            -- ligacao do forro/T2/entretela: a lista do card filtrada pelas cores do T1 (as do card + as "nao usadas" que o plano guarda); `atende` do plano = espelho de atendeDoBom
+            -- ligacao do forro/T2: a lista do card filtrada pelas cores do T1 (as do card + as "nao usadas" que o plano guarda); `atende` do plano = espelho de atendeDoBom
             v_bp := '[]'::jsonb;
             FOR n IN 1..ncv LOOP
               cv := v_cvs -> (n - 1);
@@ -610,7 +614,7 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._e1_plano_derivar(uuid)', '0c36667c27c7688cfc9b752842b0adbb', true, 'v'),
+      ('public._e1_plano_derivar(uuid)', '51421a57ad568c6a70ff696119523e92', true, 'v'),
       ('public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)', '1febf8f90b3632f683bd3f660a69b8dc', false, 'i')
     ) AS f(sig, md5esp, sd, vol)
   LOOP

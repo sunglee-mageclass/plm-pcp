@@ -26,14 +26,14 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "b4a535dccfcdbe5d8875e42981a54806", depois: "d166aa65a0e997a852dc7e5c855a3b86" },
     "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "85840bcf164eb3d5d0089e62e5db9cd3", depois: "8aed45445f9898c995809bc3820602d0" },
     "public._salvar_grade_revenda_core(uuid,jsonb,integer)": { antes: "32752fa9f75799b042773b0c44fd4029", depois: "5b28bacde0a2b66db319627430892206" },
-    "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)": { antes: "243e4d913b2908d95159b509c88b6f84", depois: "243e57a31a8a4753241b0dfcfb312e66" },
+    "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)": { antes: "243e4d913b2908d95159b509c88b6f84", depois: "8d000c08a05e8b90ba8c4f8bfcd423ab" },
     "public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)": { antes: "11f11d747f9062fa5b6c44e5d4a6b34c", depois: "368d278e7baa9601c468095f742cf357" },
     "public._aplicar_plan_tecido_grade_core(uuid,jsonb)": { antes: "e072c6a27dafbd037a956620406e54ca", depois: "466c4d463c20021d5ac97f0c238f6990" },
   },
   // @@E1_BLOCO 140000 FIM@@
   // @@E1_BLOCO 150000 INICIO@@
   "150000": {
-    "public._e1_plano_derivar(uuid)": { antes: "876cc3bbc12acc51424be2c70e4169ea", depois: "0c36667c27c7688cfc9b752842b0adbb" },
+    "public._e1_plano_derivar(uuid)": { antes: "876cc3bbc12acc51424be2c70e4169ea", depois: "51421a57ad568c6a70ff696119523e92" },
     "public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)": { antes: null, depois: "1febf8f90b3632f683bd3f660a69b8dc" },
   },
   // @@E1_BLOCO 150000 FIM@@

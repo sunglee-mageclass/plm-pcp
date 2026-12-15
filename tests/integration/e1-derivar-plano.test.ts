@@ -5,6 +5,8 @@
 //          Plan. Tecido por plano e só se algo mudou. Quem a chama (a `_e1_grade_gravar` e os 3 cores de BOM) já existe desde a T2.
 //          Correção 1/5 (rulings 23, 24, 27): trava `colecoes FOR UPDATE` + releitura antes de escrever (2 conexões reais, no fim do arquivo), a entretela fica FORA da derivação,
 //          a cor só planejada nunca entra no atendimento do forro.
+//          Correção 2/5 (ruling 29 + menores): o replicar do Plan. Tecido (140000) trava a `colecoes` de destino SEMPRE antes de tocar `plan_tecido` — 3 testes de 2 conexões reais no fim
+//          do arquivo (replicar com revBase nulo × Salvar do Plan. Tecido/derivação, nos 2 sentidos); vagas de planos diferentes travam na ordem fixa colecao_id, slot_index, id.
 // SÓ na cópia local (ehBancoLocal), cada caso em txn revertida (withTx). A ida é aplicada DENTRO da txn pelo harness (aplicaE1: sem BEGIN/COMMIT, NUNCA \i) quando o arquivo existe e
 // a cópia ainda não a tem. As `_e1_*` têm EXECUTE só para service_role: o teste as chama como postgres; o ponta a ponta roda a RPC pública como o papel `authenticated`.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -24,6 +26,7 @@ const DOWN = M150.down;
 
 const SIG_DER = "public._e1_plano_derivar(uuid)";
 const SIG_REF = "public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)";
+const SIG_REPLICAR = "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)";
 const ACL = ["postgres=X/postgres", "service_role=X/postgres"];
 const PROP_1111 = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
 
@@ -997,6 +1000,13 @@ describe.skipIf(!RODA)("E1 T3 — trava da `colecoes` na derivação (ruling 23)
     if (vivo.d !== reg()[SIG_DER].depois || vivo.r !== reg()[SIG_REF].depois) {
       throw new Error(`a 20261231150000 não está aplicada na cópia com o texto do repositório (derivar ${vivo.d}, refazer ${vivo.r}) — aplique-a (o teste nunca aplica migration)`);
     }
+    const rep = await md5Fn(admin, SIG_REPLICAR);
+    if (rep !== E1_MD5["140000"][SIG_REPLICAR].depois) {
+      throw new Error(`a 20261231140000 não está aplicada na cópia com o texto do repositório (replicar ${rep}; ruling 29) — aplique-a (o teste nunca aplica migration)`);
+    }
+    const u = await admin.query(`SELECT id FROM public.users WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`, [T]);
+    if (!u.rows[0]) throw new Error("os testes do replicar (ruling 29) precisam de um usuário da loja de teste em public.users (get_user_tenant_id) — nenhum encontrado");
+    userLoja = u.rows[0].id as string;
     // sobra de rodada interrompida
     await admin.query(`DELETE FROM public.colecoes WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
     await admin.query(`DELETE FROM public.modelos WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
@@ -1077,6 +1087,153 @@ describe.skipIf(!RODA)("E1 T3 — trava da `colecoes` na derivação (ruling 23)
       expect(await revsDe(admin, s.col)).toEqual(antes);
     } finally {
       await fecha(a, b);
+      await limpa(s);
+    }
+  }, 60_000);
+
+  // ─────────────────────────────── ruling 29: o REPLICAR do Plan. Tecido (revBase NULO = coleção que não é a aberta) ───────────────────────────────
+  // O gatilho trg_colab_bump (AFTER ROW em plan_tecido) faz UPDATE colecoes: quem escreve em plan_tecido ANTES de travar a colecao anda na ordem INVERSA (plan_tecido -> colecoes) da do
+  // Salvar do Plan. Tecido e da derivação (colecoes -> plan_tecido) = deadlock 40P01. A 140000 passa a travar a colecao de destino SEMPRE (só a comparação do rev fica condicional).
+  type Origem = { id: string; nome: string };
+  /** O replicar roda com o JWT de um usuário da loja (gatilhos leem get_user_tenant_id): usa um usuário que JÁ é da loja de teste (nada é escrito em `users`). Vale só para a txn aberta. */
+  let userLoja = "";
+  const comoLoja = (c: Client) => c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userLoja, role: "authenticated" })]);
+  /** O replicar numa conexão sozinha (autocommit): txn própria com o JWT da loja. */
+  async function replicaSozinho(o: Origem, s: Semente, rev: number | null): Promise<{ origem_modelo_id: string; novo_modelo_id: string }[]> {
+    await admin.query("BEGIN");
+    try {
+      await comoLoja(admin);
+      const r = (await admin.query(replicarSql, [T, s.col, o.id, rev])).rows[0].r;
+      await admin.query("COMMIT");
+      return r;
+    } catch (e) {
+      await admin.query("ROLLBACK").catch(() => {});
+      throw e;
+    }
+  }
+  /** Card ORIGEM (interno, 1 bloco de tecido com a cor azul, grade 20 pç) numa coleção QUALQUER (sem vaga); o replicar o copia para a coleção da semente. Nome com o marcador: a cópia leva o mesmo nome. */
+  async function semeiaOrigem(s: Semente): Promise<Origem> {
+    const nome = `${MARCA} origem ${Math.random().toString(36).slice(2, 8)}`;
+    const id = async (sql: string, p: unknown[]) => (await admin.query(sql, p)).rows[0].id as string;
+    const o = await id(`INSERT INTO public.modelos (tenant_id, nome, origem, proporcoes, tamanho_tipo) VALUES ($1, $2, 'interno', $3::jsonb, 'letra') RETURNING id`, [T, nome, J(PROP_1111)]);
+    const mt = await id(`INSERT INTO public.modelo_tecidos (modelo_id, artigo_id, numero, tipo, consumo, loss_percent) VALUES ($1, $2, 1, 'tecido', 1, 0) RETURNING id`, [o, s.fx.art]);
+    await admin.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem, multiplicador) VALUES ($1, $2, 1, 1)`, [mt, s.fx.vt.vA]);
+    await admin.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, $2::jsonb, 20)`, [o, J(Q(5))]);
+    return { id: o, nome };
+  }
+  /** Apaga a origem E as cópias que o replicar criou (mesmo nome); roda ANTES do `limpa(s)` (as cópias têm `colecao_id` da coleção da semente). */
+  async function limpaOrigem(o: Origem): Promise<void> {
+    await admin.query(`DELETE FROM public.modelos WHERE tenant_id = $1 AND nome = $2`, [T, o.nome]).catch(() => {});
+    await admin.query(`DELETE FROM public.audit_log WHERE dados::text LIKE $1`, [`%${o.nome}%`]).catch(() => {});
+  }
+  const replicarSql = `SELECT public._replicar_cards_plan_tecido_core($1::uuid, $2::uuid, null::uuid, ARRAY[$3]::uuid[], $4::integer) AS r`;
+  /** Dispara o replicar numa conexão e devolve a promessa JÁ com o erro capturado (sem "unhandled rejection" se a conexão for a vítima de um deadlock). */
+  const dispara = (c: Client, s: Semente, o: Origem, rev: number | null = null) =>
+    c.query(replicarSql, [T, s.col, o.id, rev]).then(
+      (r) => ({ r: r.rows[0].r as { origem_modelo_id: string; novo_modelo_id: string; slot_id: string }[], e: null as { code?: string; message?: string } | null }),
+      (e) => ({ r: null, e: e as { code?: string; message?: string } }),
+    );
+  const dispara2 = (c: Client, m: string) =>
+    c.query(`SELECT public._e1_plano_derivar($1::uuid) AS r`, [m]).then(
+      (r) => ({ r: r.rows[0].r as unknown[], e: null as { code?: string; message?: string } | null }),
+      (e) => ({ r: null, e: e as { code?: string; message?: string } }),
+    );
+  const nVagas = async (s: Semente) =>
+    (await um<{ n: number }>(admin, `SELECT count(*)::int AS n FROM public.plan_tecido_slots sl JOIN public.plan_tecido_linhas l ON l.id = sl.linha_ref_id JOIN public.plan_tecido_subcolecoes ps ON ps.id = l.sub_id WHERE ps.plan_id = $1`, [s.plan])).n;
+
+  it("replicar (revBase nulo) vs Salvar do Plan. Tecido que JÁ segura a colecao: o replicar espera SEM segurar plan_tecido, o Salvar grava e commita sem deadlock (40P01), e o replicar passa depois sem perder a edição", async () => {
+    const s = await semeia2();
+    const o = await semeiaOrigem(s);
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      await abre(b);
+      await b.query(`SELECT 1 FROM public.colecoes WHERE id = $1 FOR UPDATE`, [s.col]); // o Salvar do Plan. Tecido (com _rev_base) começa assim
+      const pidA = await abre(a);
+      await comoLoja(a);
+      const pa = dispara(a, s, o); // revBase = null: a tela manda isto ao replicar para uma coleção que NÃO é a aberta
+      await esperaBloqueada(pidA); // espera a trava da colecao (no texto antigo: já tinha escrito plan_tecido e o gatilho pedia a colecao)
+      await planoSalva(b, s, DIST_A_MAO); // o Salvar faz plan_tecido -> vaga e commita (no texto antigo: espera o replicar = deadlock)
+      await b.query("COMMIT");
+      const ra = await pa;
+      expect(ra.e?.message ?? null).toBeNull(); // nenhuma das duas foi vítima de 40P01
+      expect(ra.r).toHaveLength(1);
+      await a.query("COMMIT");
+      const t1 = await lerT1(s);
+      expect(t1.map((x) => [x.n, x.ordem, x.t, x.oculta])).toEqual([["vA", 1, 20, false], ["vV", 2, 40, false], ["vR", 3, 0, true], ["plan:lilas", 4, 7, false]]);
+      expect(t1[0].dist).toEqual(DIST_A_MAO); // a edição do Salvar sobreviveu ao replicar
+      expect(await nVagas(s)).toBe(2); // e o card replicado entrou no plano (vaga nova)
+    } finally {
+      await fecha(a, b);
+      await limpaOrigem(o); // ANTES: as cópias do replicar apontam para a coleção (FK) — sem apagá-las a `limpa` não consegue apagar a coleção
+      await limpa(s);
+    }
+  }, 60_000);
+
+  it("ordem inversa: o replicar (revBase nulo) segura a colecao e grava; a derivação de um card da mesma coleção espera, passa depois e aplica o que mudou; sem deadlock", async () => {
+    const s = await semeia2();
+    const o = await semeiaOrigem(s);
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      await abre(a);
+      await comoLoja(a);
+      const ra = await a.query(replicarSql, [T, s.col, o.id, null]); // grava e SEGURA a colecao (e a linha do plano) até o COMMIT
+      expect(ra.rows[0].r).toHaveLength(1);
+      const pidB = await abre(b);
+      await mudaCard(b, s); // o Planejamento muda a cor VERDE para 50
+      const pb = dispara2(b, s.m); // detecta (sem trava), há o que escrever → pede a trava da colecao
+      await esperaBloqueada(pidB);
+      await a.query("COMMIT");
+      const rb = await pb;
+      expect(rb.e?.message ?? null).toBeNull();
+      expect(rb.r).toEqual([]);
+      await b.query("COMMIT");
+      expect((await lerT1(s)).map((x) => [x.n, x.t])).toEqual([["vA", 20], ["vV", 50]]); // a derivação aplicou o 50 do card
+      expect(await nVagas(s)).toBe(2); // e o card replicado está no plano
+    } finally {
+      await fecha(a, b);
+      await limpaOrigem(o); // ANTES: as cópias do replicar apontam para a coleção (FK) — sem apagá-las a `limpa` não consegue apagar a coleção
+      await limpa(s);
+    }
+  }, 60_000);
+
+  it("o replicar com revBase NULO trava a colecao ANTES de tocar plan_tecido: enquanto espera a trava, NÃO segura a linha do plano; a comparação do rev continua condicional (rev velho = P0409; rev certo e nulo passam)", async () => {
+    const s = await semeia2();
+    const o = await semeiaOrigem(s);
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      await abre(b);
+      await b.query(`SELECT 1 FROM public.colecoes WHERE id = $1 FOR UPDATE`, [s.col]);
+      const pidA = await abre(a);
+      await comoLoja(a);
+      const pa = dispara(a, s, o);
+      await esperaBloqueada(pidA);
+      // a linha do plano está LIVRE: se o replicar tivesse escrito em plan_tecido primeiro (texto antigo), esta trava falharia (55P03) — a colecao não entra (FOR UPDATE só em plan_tecido, sem gatilho)
+      await admin.query("BEGIN");
+      try {
+        await admin.query("SET LOCAL lock_timeout = '0'");
+        const livre = await admin.query(`SELECT 1 FROM public.plan_tecido WHERE id = $1 FOR UPDATE NOWAIT`, [s.plan]).then(() => null, (e: { code?: string }) => e.code ?? "erro");
+        expect(livre).toBeNull();
+      } finally {
+        await admin.query("ROLLBACK");
+      }
+      await b.query("ROLLBACK");
+      const ra = await pa;
+      expect(ra.e?.message ?? null).toBeNull();
+      await a.query("COMMIT");
+      // a trava otimista segue condicional ao rev
+      const rev = (await revsDe(admin, s.col)).plan_rev;
+      const velho = await replicaSozinho(o, s, rev + 99).then(() => null, (e: { code?: string; message?: string }) => e);
+      expect(velho?.code).toBe("P0409");
+      expect(velho?.message).toMatch(/conflito_versao/);
+      expect(await replicaSozinho(o, s, rev)).toHaveLength(1); // rev certo passa
+      expect(await replicaSozinho(o, s, null)).toHaveLength(1); // nulo passa
+      expect(await nVagas(s)).toBe(4); // original + 3 replicados
+    } finally {
+      await fecha(a, b);
+      await limpaOrigem(o); // ANTES: as cópias do replicar apontam para a coleção (FK) — sem apagá-las a `limpa` não consegue apagar a coleção
       await limpa(s);
     }
   }, 60_000);

@@ -21,7 +21,7 @@ BEGIN
       ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', 'b4a535dccfcdbe5d8875e42981a54806', 'd166aa65a0e997a852dc7e5c855a3b86'),
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '85840bcf164eb3d5d0089e62e5db9cd3', '8aed45445f9898c995809bc3820602d0'),
       ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '32752fa9f75799b042773b0c44fd4029', '5b28bacde0a2b66db319627430892206'),
-      ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '243e4d913b2908d95159b509c88b6f84', '243e57a31a8a4753241b0dfcfb312e66'),
+      ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '243e4d913b2908d95159b509c88b6f84', '8d000c08a05e8b90ba8c4f8bfcd423ab'),
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '11f11d747f9062fa5b6c44e5d4a6b34c', '368d278e7baa9601c468095f742cf357'),
       ('public._aplicar_plan_tecido_grade_core(uuid,jsonb)', 'e072c6a27dafbd037a956620406e54ca', '466c4d463c20021d5ac97f0c238f6990')
     ) AS f(sig, antes, depois)
