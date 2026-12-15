@@ -498,13 +498,13 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
 
   // ───────────────────────────────────────────── 3b) ruling 32: o CAD ainda NÃO enviado ao corte acompanha a renumeração POR COR ─────────────────────────────────────────────
   /** CAD do card (como o Sheet o grava): T1 com as cores [nome, ordem, peças]; cad_grades por `ordem` (planejada = real = Q(peças/4)); `corte` = já enviado ao corte. */
-  async function cadDe(c: PgClient, m: string, fx: Fx, cores: [string, number, number][], corte = false): Promise<string> {
+  async function cadDe(c: PgClient, m: string, fx: Fx, cores: [string, number, number | null][], corte = false): Promise<string> {
     return semJwt(c, async () => {
       const cad = (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id, enviado_corte) VALUES ($1, $2, $3) RETURNING id`, [T, m, corte])).id;
       const ct = (await um<{ id: string }>(c, `INSERT INTO public.cad_tecidos (cad_id, artigo_id, numero, tipo, consumo_cad) VALUES ($1, $2, 1, 'tecido', 0) RETURNING id`, [cad, fx.art])).id;
       for (const [n, ordem, pc] of cores) {
         await c.query(`INSERT INTO public.cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem, multiplicador, quantidade_folhas, metragem_planejada, metragem_enviada) VALUES ($1, $2, $3, 1, $4, 0, 0)`, [ct, fx.vt[n], ordem, ordem * 10]);
-        await c.query(`INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)`, [cad, ordem, J(Q(pc / 4)), pc]);
+        if (pc !== null) await c.query(`INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)`, [cad, ordem, J(Q(pc / 4)), pc]);
       }
       return cad;
     });
@@ -586,6 +586,23 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
       // vV 2->1 e vR 3->2 (com as grades DO CAD); a vX (legada) estava no 1 = destino da vV: vai para o proximo numero livre depois do maior do CAD (10); a vY (no 9) fica como esta
       expect(cl.vars).toEqual([["vV", 1, 20], ["vR", 2, 30], ["vY", 9, 90], ["vX", 10, 10]]);
       expect(cl.grades).toEqual([[1, 40], [2, 60], [9, 8], [10, 28]]); // a grade de cada cor foi junto (vX 28, vY 8 intocada)
+    });
+  });
+
+  it("ruling 37 (menor 3): cor só do CAD SEM linha em cad_grades cujo número é destino de outra cor também sai do caminho — nunca 2 cores com o mesmo `ordem` no CAD", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const { fx, m } = await cardCom3(c);
+      // vX (so do CAD, SEM linha de grade) esta no numero 1 = destino da vV (que vai de 2 para 1)
+      const cad = await cadDe(c, m, fx, [["vX", 1, null], ["vV", 2, 40], ["vR", 3, 60]]);
+      const v = await vaga(c, m);
+      await derivaSub(c, m);
+      await salva(c, v.col, await arvoreDe(c, v.col), null, [cardIn(v, m, [matT1(fx, [["vA", 0], ["vV", 40], ["vR", 60]])])]);
+      const cl = await cadLido(c, cad, fx);
+      expect(cl.vars.map((x) => x[0])).toEqual(["vV", "vR", "vX"]);
+      expect(new Set(cl.vars.map((x) => x[1])).size).toBe(3); // nenhum `ordem` repetido
+      expect(cl.vars.map((x) => [x[0], x[1]])).toEqual([["vV", 1], ["vR", 2], ["vX", 4]]); // a vX foi para o proximo livre depois do maior (3)
+      expect(cl.grades).toEqual([[1, 40], [2, 60]]); // a vX nunca teve grade: continua sem
     });
   });
 
@@ -1094,6 +1111,7 @@ describe.skipIf(!RODA)("E1 T4 — ordem de travas do Salvar único (ruling 30): 
   async function limpa(s: Sem): Promise<void> {
     const ig = (p: Promise<unknown>) => p.catch(() => {});
     await ig(admin.query(`DELETE FROM public.colecoes WHERE id = $1`, [s.col]));
+    for (const m of s.ms) await ig(admin.query(`DELETE FROM public.cad WHERE modelo_id = $1`, [m]));
     for (const m of s.ms) await ig(admin.query(`DELETE FROM public.modelos WHERE id = $1`, [m]));
     await ig(admin.query(`DELETE FROM public.variantes_tecido WHERE artigo_id = $1`, [s.fx.art]));
     await ig(admin.query(`DELETE FROM public.artigos WHERE id = $1`, [s.fx.art]));
@@ -1145,4 +1163,166 @@ describe.skipIf(!RODA)("E1 T4 — ordem de travas do Salvar único (ruling 30): 
       await limpa(s);
     }
   }, 60_000);
+
+  // ───────────────────────────────────────────── rulings 35/36: o Enviar à Explosão × o Salvar único / o aplicar antigo (2 conexões reais) ─────────────────────────────────────────────
+  /** Semente COMMITTADA: card interno (T1 = azul 20 + verde 40 + rosa 60, proporção 1-1-1-1, aprovado), a vaga dele e, com `comCad`, o CAD (T1 + grade planejada) como o Sheet o grava. */
+  async function semeia3(comCad: boolean): Promise<Sem & { cad: string | null; slot: string }> {
+    const suf = Math.random().toString(36).slice(2, 8);
+    const id = async (sql: string, p: unknown[]) => (await admin.query(sql, p)).rows[0].id as string;
+    const cor: Record<string, string> = {};
+    for (const n of ["azul", "verde", "rosa"]) cor[n] = await id(`INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `${MARCA} cor ${n} ${suf}`]);
+    const art = await id(`INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, $2, 'metro', 10) RETURNING id`, [T, `${MARCA} art ${suf}`]);
+    const vt: Record<string, string> = {};
+    const nome: Record<string, string> = {};
+    for (const [n, c] of [["vA", "azul"], ["vV", "verde"], ["vR", "rosa"]]) {
+      vt[n] = await id(`INSERT INTO public.variantes_tecido (tenant_id, artigo_id, nome_variante, cor_id) VALUES ($1, $2, $3, $4) RETURNING id`, [T, art, `${MARCA} ${n} ${suf}`, cor[c]]);
+      nome[vt[n]] = n;
+    }
+    const col = await id(`INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `${MARCA} col ${suf}`]);
+    const plan = await id(`INSERT INTO public.plan_tecido (tenant_id, colecao_id) VALUES ($1, $2) RETURNING id`, [T, col]);
+    const sub = await id(`INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, plan]);
+    const lin = await id(`INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, sub]);
+    const m = await id(`INSERT INTO public.modelos (tenant_id, nome, origem, proporcoes, tamanho_tipo, colecao_id, status_desenvolvimento, status_planejamento) VALUES ($1, $2, 'interno', $3::jsonb, 'letra', $4, 'aprovado', 'aprovado') RETURNING id`, [T, `${MARCA} card ${suf}`, J(PROP_1111), col]);
+    const mt = await id(`INSERT INTO public.modelo_tecidos (modelo_id, artigo_id, numero, tipo, consumo, loss_percent) VALUES ($1, $2, 1, 'tecido', 1, 0) RETURNING id`, [m, art]);
+    const pcs3: [string, number, number][] = [["vA", 1, 20], ["vV", 2, 40], ["vR", 3, 60]];
+    for (const [n, o, pc] of pcs3) {
+      await admin.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem, multiplicador) VALUES ($1, $2, $3, 1)`, [mt, vt[n], o]);
+      await admin.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, $2, $3::jsonb, $4)`, [m, o, J(Q(pc / 4)), pc]);
+    }
+    const slot = await id(`INSERT INTO public.plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome, modelo_id) VALUES ($1, $2, 0, 'vaga conc', $3) RETURNING id`, [T, lin, m]);
+    let cad: string | null = null;
+    if (comCad) {
+      cad = await id(`INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, m]);
+      const ct = await id(`INSERT INTO public.cad_tecidos (cad_id, artigo_id, numero, tipo, consumo_cad) VALUES ($1, $2, 1, 'tecido', 0) RETURNING id`, [cad, art]);
+      for (const [n, o, pc] of pcs3) {
+        await admin.query(`INSERT INTO public.cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem, multiplicador, quantidade_folhas, metragem_planejada, metragem_enviada) VALUES ($1, $2, $3, 1, 0, 0, 0)`, [ct, vt[n], o]);
+        await admin.query(`INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)`, [cad, o, J(Q(pc / 4)), pc]);
+      }
+    }
+    const fx: Fx = { art, art2: art, artF: art, artE: art, cor, vt, nome };
+    return { fx, ms: [m], col, vagas: [{ col, plan, slot }], ids: [col, plan, art, ...Object.values(vt), ...Object.values(cor), m], cad, slot };
+  }
+  /** O Salvar único que tira a vA (0 pç) e renumera: vV vira 1 e vR vira 2. */
+  const salvaSemA = async (c: Client, s: Sem) => {
+    const arv = (await um<{ a: unknown }>(c, `SELECT public._plan_tecido_arvore_core($1::uuid) AS a`, [s.col])).a;
+    return c.query(`SELECT public._salvar_plan_tecido_cards_core($1::uuid, $2::jsonb, null::int, $3::jsonb) AS r`, [s.col, J(arv), J([cardIn(s.vagas[0], s.ms[0], [matT1(s.fx, [["vA", 0], ["vV", 40], ["vR", 60]])])])]);
+  };
+  /** Card e CAD por cor, lidos como outra sessão enxerga (committed): [nome, ordem, total da grade]. */
+  async function estadoPorCor(s: Sem & { cad: string | null }) {
+    const card = (await admin.query(`SELECT mtv.variante_tecido_id AS vt, mtv.ordem, (SELECT g.grade_total FROM public.modelo_grades g WHERE g.modelo_id = $1 AND g.variante_numero = mtv.ordem LIMIT 1) AS t
+                                       FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id WHERE mt.modelo_id = $1 AND mt.tipo = 'tecido' AND mt.numero = 1 ORDER BY mtv.ordem`, [s.ms[0]])).rows.map((r) => [s.fx.nome[r.vt], r.ordem, r.t] as [string, number, number | null]);
+    const cad = s.cad
+      ? (await admin.query(`SELECT x.variante_tecido_id AS vt, x.ordem, (SELECT g.grade_total_planejada FROM public.cad_grades g WHERE g.cad_id = $1 AND g.variante_numero = x.ordem LIMIT 1) AS t
+                              FROM public.cad_tecidos ct JOIN public.cad_tecido_variantes x ON x.cad_tecido_id = ct.id WHERE ct.cad_id = $1 AND ct.tipo = 'tecido' AND ct.numero = 1 ORDER BY x.ordem`, [s.cad])).rows.map((r) => [s.fx.nome[r.vt], r.ordem, r.t] as [string, number, number | null])
+      : [];
+    return { card, cad };
+  }
+  const cadDoCard = async (s: Sem): Promise<string | null> => (await admin.query(`SELECT id FROM public.cad WHERE modelo_id = $1`, [s.ms[0]])).rows[0]?.id ?? null;
+
+  it("ruling 35: o Enviar à Explosão (CAD existente) tem a chave do card + a linha do cad e depois quer `modelos`; o Salvar único que renumera ESPERA na chave do card (antes de travar `modelos`) → nenhum 40P01 e o Salvar passa depois", async () => {
+    const s = await semeia3(true);
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      const m = s.ms[0];
+      await abre(a);
+      // a sequencia de travas do Enviar no caminho CAD existente: chave do card -> chave do CAD -> linha do cad -> (UPDATE) modelos
+      await a.query(`SELECT pg_advisory_xact_lock(hashtext('cad:modelo_id:' || $1::text))`, [m]);
+      await a.query(`SELECT pg_advisory_xact_lock(hashtext($1::text))`, [s.cad]);
+      await a.query(`SELECT 1 FROM public.cad WHERE id = $1 FOR UPDATE`, [s.cad]);
+      const pidB = await abre(b);
+      const pb = salvaSemA(b, s);
+      pb.catch(() => {});
+      await esperaBloqueada(pidB); // o Salvar esta parado na chave do card (SEM ter travado `modelos`)
+      await a.query(`SELECT 1 FROM public.modelos WHERE id = $1 FOR UPDATE`, [m]); // o UPDATE modelos do Enviar: sem a ordem certa seria o AB/BA (40P01)
+      await a.query("COMMIT");
+      await pb;
+      await b.query("COMMIT");
+      const e = await estadoPorCor({ ...s, cad: s.cad });
+      expect(e.card).toEqual([["vV", 1, 40], ["vR", 2, 60]]);
+      expect(e.cad).toEqual([["vV", 1, 40], ["vR", 2, 60]]); // o CAD acompanhou por cor
+    } finally {
+      await fecha(a, b);
+      await limpa(s);
+    }
+  }, 60_000);
+
+  it("ruling 35 (outra ordem): o Salvar único que renumera segura o card; o Enviar à Explosão REAL (CAD existente) espera, passa depois e o CAD enviado = o card por cor; nenhum 40P01", async () => {
+    const s = await semeia3(true);
+    const a = await conectar();
+    const b = await conectar();
+    try {
+      const m = s.ms[0];
+      await abre(a);
+      await salvaSemA(a, s); // grava e SEGURA a colecao, a chave do card, o card e o cad
+      const pidB = await abre(b);
+      const pb = b.query(`SELECT public._enviar_modelo_para_cad_core($1::uuid, null, null)`, [m]);
+      pb.catch(() => {});
+      await esperaBloqueada(pidB);
+      await a.query("COMMIT");
+      await pb;
+      await b.query("COMMIT");
+      expect((await admin.query(`SELECT enviado_cad FROM public.modelos WHERE id = $1`, [m])).rows[0].enviado_cad).toBe(true);
+      const e = await estadoPorCor(s);
+      expect(e.card).toEqual([["vV", 1, 40], ["vR", 2, 60]]);
+      expect(e.cad).toEqual([["vV", 1, 40], ["vR", 2, 60]]);
+    } finally {
+      await fecha(a, b);
+      await limpa(s);
+    }
+  }, 60_000);
+
+  it("ruling 36: aplicar antigo × Enviar à Explosão (CAD NOVO), nas 2 ordens: o CAD criado = o card por cor depois dos dois commits (o aplicar relê enviado_cad com a trava e recusa se o Enviar passou na frente)", async () => {
+    // ordem 1: o aplicar na frente (segura a chave do card); o Enviar espera, depois copia o BOM JA renumerado
+    {
+      const s = await semeia3(false);
+      const a = await conectar();
+      const b = await conectar();
+      try {
+        const m = s.ms[0];
+        await abre(a);
+        await a.query(`SELECT public._plan_tecido_aplicar_ao_modelo_core($1::uuid, $2::jsonb, false)`, [s.slot, J([matT1(s.fx, [["vA", 0], ["vV", 40], ["vR", 60]])])]);
+        const pidB = await abre(b);
+        const pb = b.query(`SELECT public._enviar_modelo_para_cad_core($1::uuid, null, null)`, [m]);
+        pb.catch(() => {});
+        await esperaBloqueada(pidB);
+        await a.query("COMMIT");
+        await pb;
+        await b.query("COMMIT");
+        const cad = await cadDoCard(s);
+        const e = await estadoPorCor({ ...s, cad });
+        expect(e.card).toEqual([["vV", 1, 40], ["vR", 2, 60]]);
+        expect(e.cad).toEqual([["vV", 1, 40], ["vR", 2, 60]]);
+      } finally {
+        await fecha(a, b);
+        await limpa(s);
+      }
+    }
+    // ordem 2: o Enviar na frente (CAD novo com o BOM de ANTES); o aplicar espera, relê enviado_cad = true e RECUSA (42501) - o card nao e renumerado por baixo do CAD
+    {
+      const s = await semeia3(false);
+      const a = await conectar();
+      const b = await conectar();
+      try {
+        const m = s.ms[0];
+        await abre(a);
+        await a.query(`SELECT public._enviar_modelo_para_cad_core($1::uuid, null, null)`, [m]);
+        const pidB = await abre(b);
+        const pb = b.query(`SELECT public._plan_tecido_aplicar_ao_modelo_core($1::uuid, $2::jsonb, false)`, [s.slot, J([matT1(s.fx, [["vA", 0], ["vV", 40], ["vR", 60]])])]).then(() => null, (er: { code?: string; message?: string }) => er);
+        await esperaBloqueada(pidB);
+        await a.query("COMMIT");
+        const er = await pb;
+        expect(er?.code).toBe("42501");
+        expect(String(er?.message)).toMatch(/Explos/);
+        await b.query("ROLLBACK");
+        const cad = await cadDoCard(s);
+        const e = await estadoPorCor({ ...s, cad });
+        expect(e.card).toEqual([["vA", 1, 20], ["vV", 2, 40], ["vR", 3, 60]]); // o card ficou como o CAD o copiou
+        expect(e.cad).toEqual(e.card);
+      } finally {
+        await fecha(a, b);
+        await limpa(s);
+      }
+    }
+  }, 90_000);
 });
