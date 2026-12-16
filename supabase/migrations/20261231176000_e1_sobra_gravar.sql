@@ -10,13 +10,14 @@
 --       _e1_grade_gravar            = o GRAVADOR UNICO: linha `{variante_numero, de, grade_total, grades, refazer, confirma_sobra, copia_de}`; (g, t) + marca na ordem a -> d -> b -> c -> e -> f (TAMANHOS) e a regra do PC (t = o total digitado, nao a
 --                                     soma; sobra so grava confirmada); marca nova = (auth.uid(), clock_timestamp()) + auditoria; copia_de valida (mesma loja, mesmo total, origem confirmada) copia a marca ORIGINAL; modelos.proporcoes
 --                                     entra ANTES das linhas; devolve tambem "sobras". A GUC app.e1_marcas_sistema fica 'on' SO em volta do INSERT/UPDATE que escreve marca (e e restaurada) - contrato da 175000.
+--                                     [revisao final, I1] COR DISTRIBUIDA por loja nunca vira sobra: a linha que ganharia marca (confirmacao nova ou copia) numa cor do Tecido 1 que tem distribuicao em alguma vaga DESTE card = P0001 grade_nao_fecha (a MESMA recusa do Plan. Tecido).
 --       _salvar_modelo_bom_core / _salvar_cad_completo_core = passam `confirma_sobra` do payload (NUNCA copia_de); o CAD grava cad_grades.grade_total_planejada/real = SOMA dos tamanhos (13.4)
 --       _enviar_modelo_para_cad_core = a Explosao copia a SOMA dos tamanhos para cad_grades e usa a soma no consumo de aviamento
 --       _e1_card_gravar_do_plano    = a linha do Tecido 1 leva `confirma_sobra` do payload e, com a vaga, `copia_de` = a variante da vaga (montado no servidor)
 --       _salvar_plan_tecido_cards_core = fotografa as marcas do Tecido 1 do plano ANTES do core e as devolve DEPOIS (`_e1_plano_marcas_aplicar`)
 --       _e1_plano_derivar           = espelha as 4 colunas do card (sobra_confirmada_por/em, grade_total_por/em) nas variantes do Tecido 1 da vaga com card
 --       _plan_tecido_arvore_core    = cada variante devolve as 4 colunas
---       _plan_tecido_criar_card_core = chama a funcao unica com a proporcao e a VAGA (o card leva a marca da vaga)
+--       _plan_tecido_criar_card_core = chama a funcao unica com a proporcao e a VAGA (o card leva a marca da vaga); [revisao final] a vaga que JA tem card nao cria outro: trava a linha da vaga (FOR UPDATE) e recusa com P0001 `vaga_ja_tem_card`
 --       _replicar_cards_plan_tecido_core = as linhas levam `copia_de` (a marca original vai para o card novo) e a copia das variantes do plano leva as 4 colunas
 --       _e1_correcao_card / _e1_correcao_lista_core = o passo 7 (cad_grades) e a lista (copia do plano e CAD) comparam/gravam pelos TAMANHOS quando a cor tem sobra confirmada (13.4)
 --       _e1_autor_preencher_rodar   = liga e restaura a GUC app.e1_marcas_sistema (com JWT o gatilho so aceita o autor escrito pelo servidor)
@@ -26,14 +27,14 @@
 -- SEGURANCA: nenhum gravador aceita sobra_confirmada_*/grade_total_* vindos do payload (so `confirma_sobra` = true -> auth.uid()/clock_timestamp(); `copia_de` so e montado NO SERVIDOR: replicar e o corpo do card do Plan. Tecido);
 -- o cliente nao tem INSERT/UPDATE em modelo_grades/plan_tecido_variantes (nenhum GRANT novo aqui).
 -- EFEITOS DE LEITURA: `confirma_sobra` ausente (aba velha, replicar sem marca) = maior resto, sem sobra gravada; o CAD/Explosao passam a gravar a soma dos tamanhos (card sem sobra: a soma = o total; nada muda).
--- DEPLOY: banco ANTES do site, na ordem 130000 -> 140000 -> 150000 -> 160000 -> 170000 -> 175000 -> 176000 -> `_e1_autor_preencher_rodar()` (kit) -> SITE -> correcao (lista aprovada) -> 180000 (a trava). 175000 e 176000 vao SEMPRE juntas.
+-- DEPLOY: o banco INTEIRO antes do site, na ordem 130000 -> 140000 -> 150000 -> 160000 -> 170000 -> 175000 -> 176000 -> `_e1_autor_preencher_rodar()` (kit) -> correcao (lista aprovada, gerada DEPOIS do autor) -> 180000 (a trava) -> Entrada 250000 -> 260000 -> SITE por ULTIMO. 175000 e 176000 vao SEMPRE juntas.
 -- Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza). So CREATE OR REPLACE: nenhuma trava de tabela (lock_timeout 1500ms = 55P03/40P01: nada mudou, rodar de novo). Idempotente.
 -- GUARDA (P0001 e1b8_dep, nada muda): dependencias no md5 COMPLETO (inclusive as da 175000); cada redefinida no ANTES ou no DEPOIS; as 2 novas ausentes ou no DEPOIS.
--- Volta (LIFO): SITE -> 180000_down -> [_e1_correcao_desfazer] -> supabase/rollback/20261231176000_e1_sobra_gravar_down.sql (devolve os 14 ANTES, DROP das 2 novas) -> 175000_down -> ... O _down RECUSA se alguma outra funcao de public usa as 2 novas.
+-- Volta (LIFO): SITE -> Entrada 260000_down -> 250000_down -> 180000_down -> [_e1_correcao_desfazer] -> supabase/rollback/20261231176000_e1_sobra_gravar_down.sql (devolve os 14 ANTES, DROP das 2 novas) -> 175000_down -> ... O _down RECUSA se alguma outra funcao de public usa as 2 novas.
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._e1_grade_gravar(uuid,jsonb,jsonb,text)
 --     ANTES  21dd300904ed81742bc010efbcac2e79
---     DEPOIS 10a026655a8e2319e4c4480acb7fc0d8
+--     DEPOIS 9c07d68e31e1fc3da93b35e2d02e8e14
 --   public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)
 --     ANTES  d166aa65a0e997a852dc7e5c855a3b86
 --     DEPOIS 75c452b668becb51a3e873c831ac8478
@@ -57,7 +58,7 @@
 --     DEPOIS 9c899d3a007e0c277edf5611bb7a670f
 --   public._plan_tecido_criar_card_core(uuid,uuid,jsonb)
 --     ANTES  ff6afba7f35eb10adf35764faac8587e
---     DEPOIS 58e929b6ddf90969fbc332cf92b2c093
+--     DEPOIS 2ac12f0cfebf6ed1f1fb56708146ba89
 --   public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)
 --     ANTES  8d000c08a05e8b90ba8c4f8bfcd423ab
 --     DEPOIS 6fd606977d18c38253480fc8dc14080f
@@ -149,7 +150,7 @@ BEGIN
     END IF;
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
-      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '21dd300904ed81742bc010efbcac2e79', '10a026655a8e2319e4c4480acb7fc0d8'),
+      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '21dd300904ed81742bc010efbcac2e79', '9c07d68e31e1fc3da93b35e2d02e8e14'),
       ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', 'd166aa65a0e997a852dc7e5c855a3b86', '75c452b668becb51a3e873c831ac8478'),
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '8aed45445f9898c995809bc3820602d0', '7a44c25fd9c0dbc24f47ba6ac19b4647'),
       ('public._enviar_modelo_para_cad_core(uuid,text,text)', '6fd93864cf71bc4e6c1bda32415b6b90', '8127c96945953e4147af4687c051ddc6'),
@@ -157,7 +158,7 @@ BEGIN
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '4a754af6dc312728f812c27e409d6070', '87a4c6db1c0680e9173a68677cb4e41a'),
       ('public._e1_plano_derivar(uuid)', '51421a57ad568c6a70ff696119523e92', '72688bd82af293ec076255ae41e08e23'),
       ('public._plan_tecido_arvore_core(uuid)', 'b65e0e3a242ba65d7dec4dc75d5288d1', '9c899d3a007e0c277edf5611bb7a670f'),
-      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', 'ff6afba7f35eb10adf35764faac8587e', '58e929b6ddf90969fbc332cf92b2c093'),
+      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', 'ff6afba7f35eb10adf35764faac8587e', '2ac12f0cfebf6ed1f1fb56708146ba89'),
       ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '8d000c08a05e8b90ba8c4f8bfcd423ab', '6fd606977d18c38253480fc8dc14080f'),
       ('public._e1_correcao_card(uuid)', '1b1339f8e2f4f2c8eee5140387dfa263', 'ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c'),
       ('public._e1_correcao_lista_core(uuid[])', '2b81cadb4618310c5515933c88a2435f', '582eb660081e67d8409a97a36533dff7'),
@@ -652,6 +653,18 @@ BEGIN
         v_destr := true;
       END IF;
       v_soma := coalesce((SELECT sum(CASE jsonb_typeof(ce.value) WHEN 'number' THEN greatest(round((ce.value #>> '{}')::numeric), 0) WHEN 'string' THEN (CASE WHEN btrim(ce.value #>> '{}', E' \t\r\n') ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' THEN greatest(round(btrim(ce.value #>> '{}', E' \t\r\n')::numeric), 0) ELSE 0 END) ELSE 0 END) FROM jsonb_each(v_g) AS ce), 0);
+    END IF;
+    -- [E1 revisao final, I1] cor DISTRIBUIDA por loja nunca vira sobra (13.2), inclusive no servidor: a confirmacao (ou a copia) numa cor do Tecido 1 que tem distribuicao em alguma vaga deste card = grade_nao_fecha
+    -- (a MESMA recusa do Plan. Tecido). A cor = a variante do Tecido 1 na ordem v_vn; so olha quando a linha vai ganhar marca.
+    IF v_mk IN ('new', 'copy') AND EXISTS (
+         SELECT 1 FROM public.modelo_tecidos mt
+           JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
+           JOIN public.plan_tecido_slots ps ON ps.modelo_id = _modelo
+           JOIN public.plan_tecido_materiais pm ON pm.slot_id = ps.id AND pm.tipo = 'tecido' AND pm.numero = 1
+           JOIN public.plan_tecido_variantes pv ON pv.material_id = pm.id AND pv.variante_tecido_id = mtv.variante_tecido_id
+          WHERE mt.modelo_id = _modelo AND mt.tipo = 'tecido' AND mt.numero = 1 AND mtv.ordem = v_vn
+            AND pv.distribuicao IS NOT NULL AND pv.distribuicao <> '{}'::jsonb) THEN
+      RAISE EXCEPTION 'grade_nao_fecha: v% total % soma %', v_vn, v_tot_in, v_soma USING ERRCODE = 'P0001';
     END IF;
     IF v_t > 2147483647 OR v_soma > 2147483647 THEN
       RAISE EXCEPTION 'grade_linha_invalida: v% soma dos tamanhos fora do limite', v_vn USING ERRCODE = 'P0001';
@@ -2693,9 +2706,17 @@ declare v_mid uuid; v_mes uuid; v_ano uuid; v_sub text;
   v_tt text;  -- [tamanho-em v1]
   v_prop jsonb;  -- [E1 T4] a proporcao da vaga
   v_slot_id uuid;  -- [E1 delta da sobra] a vaga (da loja), de onde o card herda a marca da sobra
+  v_slot_modelo uuid;  -- [E1 revisao final] o card que a vaga JA tem (se tem)
 begin
   if (select tenant_id from colecoes where id = _colecao_id) is distinct from _tenant then
     raise exception 'Coleção de outra loja.' using errcode = '42501';
+  end if;
+  -- [E1 revisao final, 16/dez] a vaga que ja tem card nao cria outro (2 abas / clique duplo): trava a linha da vaga (FOR UPDATE) antes de escrever qualquer coisa; a 2a chamada espera a 1a e ve o `modelo_id` preenchido.
+  if nullif(_slot->>'slot_id','') is not null then
+    select sl.modelo_id into v_slot_modelo from plan_tecido_slots sl where sl.id = (_slot->>'slot_id')::uuid and sl.tenant_id = _tenant for update;
+    if v_slot_modelo is not null then
+      raise exception 'vaga_ja_tem_card: a vaga ja tem um card' using errcode = 'P0001';
+    end if;
   end if;
   select mes_id, ano_id into v_mes, v_ano from colecoes where id = _colecao_id;
   v_sub := nullif(_slot->>'subcolecao_nome','');
@@ -3555,7 +3576,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)', '6eebb3053e965e6d4acaec1742bf43e8', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'void', '{search_path=public}', false),
       ('public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)', 'f236d2ac512b87960080a271deb02011', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'void', '{search_path=public}', false),
-      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '10a026655a8e2319e4c4480acb7fc0d8', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
+      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '9c07d68e31e1fc3da93b35e2d02e8e14', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', '75c452b668becb51a3e873c831ac8478', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'void', '{search_path=public}', false),
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '7a44c25fd9c0dbc24f47ba6ac19b4647', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'uuid', '{search_path=public}', false),
       ('public._enviar_modelo_para_cad_core(uuid,text,text)', '8127c96945953e4147af4687c051ddc6', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'uuid', '{search_path=public}', false),
@@ -3563,7 +3584,7 @@ BEGIN
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '87a4c6db1c0680e9173a68677cb4e41a', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._e1_plano_derivar(uuid)', '72688bd82af293ec076255ae41e08e23', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._plan_tecido_arvore_core(uuid)', '9c899d3a007e0c277edf5611bb7a670f', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 's', 'jsonb', '{search_path=public}', false),
-      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', '58e929b6ddf90969fbc332cf92b2c093', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'uuid', '{search_path=public}', false),
+      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', '2ac12f0cfebf6ed1f1fb56708146ba89', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'uuid', '{search_path=public}', false),
       ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '6fd606977d18c38253480fc8dc14080f', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._e1_correcao_card(uuid)', 'ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._e1_correcao_lista_core(uuid[])', '582eb660081e67d8409a97a36533dff7', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 's', 'record', '{search_path=public,TimeZone=UTC}', false),

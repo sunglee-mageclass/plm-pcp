@@ -3,10 +3,11 @@
 //  - P0001 `renumerar_bloqueado: <tabela>` (cor que sai/muda de lugar num card cujo CAD já foi cortado ou tem CQ/Direcionamento);
 //  - P0001 `payload_invalido: …` (id de outra loja no Salvar único);
 //  - 23505 do índice `modelo_tecidos_modelo_tipo_numero_uq` (T6: 2 blocos do mesmo tipo/número no card);
+//  - P0001 `vaga_ja_tem_card: a vaga ja tem um card` (revisão final: "Criar card" numa vaga que já tem card; ASCII, a tela traduz);
 //  - 40P01 residual (Ruling 30): só o Plan. Tecido usa o texto dele.
 import { describe, it, expect } from "vitest";
 import {
-  mensagemBackend, mensagemErro, textoGradeNaoFecha, TEXTO_SALVOU_AO_MESMO_TEMPO, TEXTO_RENUMERAR_BLOQUEADO, TEXTO_PAYLOAD_INVALIDO, TEXTO_BLOCO_TECIDO_DUPLICADO,
+  mensagemBackend, mensagemErro, textoGradeNaoFecha, TEXTO_SALVOU_AO_MESMO_TEMPO, TEXTO_RENUMERAR_BLOQUEADO, TEXTO_PAYLOAD_INVALIDO, TEXTO_BLOCO_TECIDO_DUPLICADO, TEXTO_VAGA_JA_TEM_CARD,
 } from "@/lib/erro-mensagem";
 
 describe("mensagemBackend — grade única (E1)", () => {
@@ -33,6 +34,14 @@ describe("mensagemBackend — grade única (E1)", () => {
       expect(mensagemBackend("P0001", m)).toBe(TEXTO_PAYLOAD_INVALIDO);
     }
     expect(TEXTO_PAYLOAD_INVALIDO).toBe("Os dados enviados não são válidos para esta loja — recarregue a tela");
+  });
+  it("vaga_ja_tem_card (Criar card numa vaga que já tem card): 'Esta vaga já tem um card … nada foi criado' — só P0001, só com o prefixo do banco", () => {
+    const m = "vaga_ja_tem_card: a vaga ja tem um card";
+    expect(mensagemBackend("P0001", m)).toBe(TEXTO_VAGA_JA_TEM_CARD);
+    expect(mensagemErro({ code: "P0001", message: m }, "fb")).toBe(TEXTO_VAGA_JA_TEM_CARD);
+    expect(TEXTO_VAGA_JA_TEM_CARD).toBe("Esta vaga já tem um card (outra pessoa pode tê-lo criado agora). Recarregue o Plan. Tecido — nada foi criado.");
+    expect(mensagemBackend("42501", m)).toBeNull();
+    expect(mensagemBackend("P0001", "vaga: outra coisa")).toBeNull();
   });
   it("23505 do índice modelo_tecidos_modelo_tipo_numero_uq: o card já tem esse bloco de tecido", () => {
     const m = 'duplicate key value violates unique constraint "modelo_tecidos_modelo_tipo_numero_uq"';

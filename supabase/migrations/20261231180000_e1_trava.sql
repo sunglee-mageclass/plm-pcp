@@ -34,7 +34,7 @@
 --   (_salvar_modelo_bom_core grava modelo_tecidos e depois modelo_grades): travar na mesma ordem evita ciclo de espera com quem esta salvando. A guarda de dados so LE modelos/tenant_config (AccessShare).
 --   Nada em auth/storage/realtime. Idempotente (2a vez = nenhuma DML).
 --
--- DEPLOY: depois do SITE da E1, da 175000 + 176000 (+ `_e1_autor_preencher_rodar`), da CORRECAO (170000: lista aprovada, rodada pelo kit) e em horario calmo; o ULTIMO do kit. Aplicar com psql -v ON_ERROR_STOP=1 -f <arquivo> (nunca \i dentro de BEGIN...ROLLBACK).
+-- DEPLOY: ANTES do SITE (o banco inteiro vai antes dele), depois da 175000 + 176000 (+ `_e1_autor_preencher_rodar`) e da CORRECAO (170000: lista aprovada, gerada DEPOIS do autor e rodada pelo kit) e em horario calmo; a ULTIMA do banco da E1 (depois dela a Entrada 250000 -> 260000 e, por ULTIMO, o SITE). Aplicar com psql -v ON_ERROR_STOP=1 -f <arquivo> (nunca \i dentro de BEGIN...ROLLBACK).
 -- VOLTA (LIFO): 180000_down = o FREIO: SO `CREATE OR REPLACE FUNCTION` neutro (`RETURN NEW`; o gatilho e o indice FICAM) - nenhuma trava de tabela, instantaneo, qualquer hora (Ruling 46) ->
 --   180000_down_drop (HORARIO CALMO: DROP INDEX toma AccessExclusive em modelo_tecidos, DROP TRIGGER em modelo_grades + ~23 tabelas de auth/storage/realtime via supautils, + DROP FUNCTION) -> [_e1_correcao_desfazer, se o dono mandar: so com a trava neutralizada]
 --   -> 176000_down -> 175000_down -> 170000_down -> SITE -> 160000_down -> .... Nunca DROP TRIGGER/DROP INDEX no _down: eles prendem
@@ -52,7 +52,7 @@
 --     public._kanban_regredir_modelo(uuid)   77298f6a39fbd9de8954db7b961d83c9   - o recuo do kanban manual: o predicado `kanban_pode_regredir` da lista da T5 o espelha (pino da T5, minor adiado)
 --     public.fn_kanban_regredir_cad_grades()   a08c5fb9cd98573305fb86d4cc358508   - a funcao do gatilho trg_kanban_regredir_cad_grades (cad_grades, OF grades_reais): idem
 --     public._e1_tamanhos_loja(uuid)   632c4eccc4624e3ab65946b70110f16e   - a grade de tamanhos da loja (130000): o gatilho a passa a `_e1_sobra_aceita`, a MESMA conta do gravador unico
---     public._e1_grade_gravar(uuid,jsonb,jsonb,text)   10a026655a8e2319e4c4480acb7fc0d8   - a gravacao unica da grade (a DEPOIS da 176000): dona dos textos `grade_nao_fecha: v% total % soma %` e `sobra_nao_confirmada: v% total % sobra %` que o gatilho repete, da conta (Soma por valor) que ele espelha e da marca que ele exige
+--     public._e1_grade_gravar(uuid,jsonb,jsonb,text)   9c07d68e31e1fc3da93b35e2d02e8e14   - a gravacao unica da grade (a DEPOIS da 176000): dona dos textos `grade_nao_fecha: v% total % soma %` e `sobra_nao_confirmada: v% total % sobra %` que o gatilho repete, da conta (Soma por valor) que ele espelha e da marca que ele exige
 --     public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)   c8f766f83413d91d398e3463182c3091   - a forma que a trava aceita (175000): tamanhos gravados = a conta nova E 0 < total - soma < S; o gatilho e a guarda da ida a chamam
 --     public.fn_e1_grade_marcas()   607ce1eb114d0474ac9d48ec8fbe7f09   - o gatilho das marcas (175000, trg_aabz_*): roda ANTES desta trava e limpa a confirmacao quando grades/total mudam sem a marca ser regravada; sem ele uma marca velha seguiria "valida"
 -- ====================================================================================
@@ -74,7 +74,7 @@ BEGIN
       ('public._kanban_regredir_modelo(uuid)', '77298f6a39fbd9de8954db7b961d83c9'),
       ('public.fn_kanban_regredir_cad_grades()', 'a08c5fb9cd98573305fb86d4cc358508'),
       ('public._e1_tamanhos_loja(uuid)', '632c4eccc4624e3ab65946b70110f16e'),
-      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '10a026655a8e2319e4c4480acb7fc0d8'),
+      ('public._e1_grade_gravar(uuid,jsonb,jsonb,text)', '9c07d68e31e1fc3da93b35e2d02e8e14'),
       ('public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)', 'c8f766f83413d91d398e3463182c3091'),
       ('public.fn_e1_grade_marcas()', '607ce1eb114d0474ac9d48ec8fbe7f09')
     ) AS f(sig, esperado)

@@ -456,6 +456,10 @@ const RE_IMPORT_ALVO_NAO_ENCONTRADO = /^(Tecido|Aviamento|Insumo) alvo não enco
 //   · 23505 `modelo_tecidos_modelo_tipo_numero_uq` (T6) — o card já tem um bloco com esse tipo e número.
 export const TEXTO_RENUMERAR_BLOQUEADO = "Esta cor já tem CQ/Direcionamento — tire-a pelo Planejamento";
 export const TEXTO_PAYLOAD_INVALIDO = "Os dados enviados não são válidos para esta loja — recarregue a tela";
+//   · `vaga_ja_tem_card: a vaga ja tem um card` (P0001, `_plan_tecido_criar_card_core`; revisão final da E1): "Criar card" numa vaga que JÁ tem card (a outra pessoa/aba criou antes, ou o clique duplo) — nada foi criado e
+//     o vínculo da vaga segue no card que já existia.
+export const PREFIXO_VAGA_JA_TEM_CARD = "vaga_ja_tem_card:";
+export const TEXTO_VAGA_JA_TEM_CARD = "Esta vaga já tem um card (outra pessoa pode tê-lo criado agora). Recarregue o Plan. Tecido — nada foi criado.";
 export const TEXTO_BLOCO_TECIDO_DUPLICADO = "Este card já tem esse bloco de tecido — recarregue a tela";
 // 40P01 (deadlock detectado) RESIDUAL do Salvar do Plan. Tecido (Ruling 30): a mesma coleção salva ao mesmo tempo pelo Planejamento (que trava o card antes).
 // O banco desfaz a transação inteira (nada se perde) e o rascunho continua na tela — só tentar de novo. O texto genérico de 40P01 (POR_CODIGO) fala em "produto".
@@ -513,6 +517,7 @@ export function mensagemBackend(code: string, msg: string): string | null {
     if (sobra) return textoSobraNaoConfirmada(String(sobra.cor), sobra.sobra);
     if (msg.startsWith("renumerar_bloqueado:")) return TEXTO_RENUMERAR_BLOQUEADO;
     if (msg.startsWith("payload_invalido:")) return TEXTO_PAYLOAD_INVALIDO;
+    if (msg.startsWith(PREFIXO_VAGA_JA_TEM_CARD)) return TEXTO_VAGA_JA_TEM_CARD;
   }
   if (code === "23505" && msg.includes("modelo_tecidos_modelo_tipo_numero_uq")) return TEXTO_BLOCO_TECIDO_DUPLICADO;
   if (code === "P0001" && (msg.startsWith(PREFIXO_IMPORT_ALVO_INVALIDO) || RE_IMPORT_ALVO_NAO_ENCONTRADO.test(msg.trim()))) {
