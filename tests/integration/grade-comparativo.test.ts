@@ -39,10 +39,10 @@ describe.skipIf(!RODA)("grade_comparativo — 4 fases por variante × tamanho (T
         const v2 = await vt("GC-botanica");
         const modelo = (await um<{ id: string }>(c, `insert into modelos (tenant_id, nome, ref) values ($1,'GC modelo','GC-1') returning id`, [T])).id;
         // Programada CONGELADA (não-null) em 3 variantes — a variante 3 só existe na Programada.
-        await c.query(`insert into modelo_grades (modelo_id, variante_numero, grades, grades_programada) values
-          ($1, 1, '{"P":10,"M":10}'::jsonb, '{"P":10,"M":10}'::jsonb),
-          ($1, 2, '{"P":5}'::jsonb,         '{"P":5}'::jsonb),
-          ($1, 3, '{"P":4}'::jsonb,         '{"P":4}'::jsonb)`, [modelo]);
+        await c.query(`insert into modelo_grades (modelo_id, variante_numero, grades, grade_total, grades_programada) values
+          ($1, 1, '{"P":10,"M":10}'::jsonb, 20, '{"P":10,"M":10}'::jsonb),
+          ($1, 2, '{"P":5}'::jsonb,          5, '{"P":5}'::jsonb),
+          ($1, 3, '{"P":4}'::jsonb,          4, '{"P":4}'::jsonb)`, [modelo]);
         // CAD só nas variantes 1 e 2 (3 fica sem CAD).
         const cadId = await semearCad(c, modelo, [v1, v2]);
         await c.query(`insert into cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) values

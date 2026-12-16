@@ -572,7 +572,7 @@ describe.skipIf(!PRONTO)("SKU F3.5a — gerar_skus_modelo / salvar_sku_manual / 
       await comoUsuario(c);
       await gerar(c, k.interno);
       await rpc(c, "salvar_sku_manual", [(await idDe(c, k.interno, k.kAm, "34|PPP")).id, "MEU-34"]);
-      await c.query("UPDATE public.modelo_grades SET grades = '{\"34|PPP\": 0, \"36|PP\": 0}'::jsonb WHERE modelo_id = $1 AND variante_numero = 1", [k.interno]);
+      await c.query("UPDATE public.modelo_grades SET grades = '{\"34|PPP\": 0, \"36|PP\": 0}'::jsonb, grade_total = 0 WHERE modelo_id = $1 AND variante_numero = 1", [k.interno]);
       let r = await gerar(c, k.interno);
       expect(r.removidos).toBe(0);
       expect(linha(r, k.kAm, "36|PP").estado).toBe("orfa");
@@ -620,7 +620,7 @@ describe.skipIf(!PRONTO)("SKU F3.5a — gerar_skus_modelo / salvar_sku_manual / 
       const k = await cenario(c);
       await comoUsuario(c);
       await c.query("UPDATE public.cores SET sigla_sku = 'vd' WHERE id = $1", [k.corVd]); // Verde com sigla; Musgo segue SEM
-      await c.query("UPDATE public.modelo_grades SET grades = '{\"36|PP\": 1, \"38|P\": 1}'::jsonb WHERE modelo_id = $1 AND variante_numero = 3", [k.interno]);
+      await c.query("UPDATE public.modelo_grades SET grades = '{\"36|PP\": 1, \"38|P\": 1}'::jsonb, grade_total = 2 WHERE modelo_id = $1 AND variante_numero = 3", [k.interno]);
       let r = await gerar(c, k.interno);
       const aviso = { atributo: "cor_apelido", id: k.apeMus, nome: "SKU-T Musgo" };
       expect([r.criados, r.faltas, r.avisos, r.conflitos]).toEqual([5, [], [aviso], []]);
@@ -912,7 +912,7 @@ describe.skipIf(!PRONTO)("SKU F3.5a — gerar_skus_modelo / salvar_sku_manual / 
       const k = await cenario(c);
       await comoUsuario(c);
       await lojaSku(c, CFG, { "36": "36", PP: "PP", "34": "34", PPP: "PPP" }, ["36", "38", "PP", "P", "34|PPP"]);
-      await c.query("UPDATE public.modelo_grades SET grades = '{\"36\": 1, \"PP\": 1, \"34|PPP\": 1}'::jsonb WHERE modelo_id = $1 AND variante_numero = 1", [k.interno]);
+      await c.query("UPDATE public.modelo_grades SET grades = '{\"36\": 1, \"PP\": 1, \"34|PPP\": 1}'::jsonb, grade_total = 3 WHERE modelo_id = $1 AND variante_numero = 1", [k.interno]);
       await c.query("UPDATE public.modelos SET tamanho_tipo = 'letra' WHERE id = $1", [k.interno]); // F3.6: o card escolhe
       let mz = await matriz(c, k.interno);
       expect(mz.tamanho_tipo).toBe("letra");

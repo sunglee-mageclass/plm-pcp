@@ -61,5 +61,10 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public._e1_correcao_desfazer(uuid[])": { antes: null, depois: "89cc19371d835b365caef783ff3e9807" },
   },
   // @@E1_BLOCO 170000 FIM@@
+  // @@E1_BLOCO 180000 INICIO@@
+  "180000": {
+    "public.fn_modelo_grade_fecha()": { antes: null, depois: "3b64824284612476f0666f186fbca320" },
+  },
+  // @@E1_BLOCO 180000 FIM@@
   // @@E1_BLOCOS_FIM@@
 };

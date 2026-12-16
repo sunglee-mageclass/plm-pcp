@@ -1063,7 +1063,7 @@ async function eventosFonte(c: Client, M: string): Promise<[string, string, unkn
     ["modelo_tecido_variantes INSERT", `INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem)
         SELECT id, $2, 1 FROM public.modelo_tecidos WHERE modelo_id = $1`, [M, vt.vid]],
     ["modelo_grades INSERT", `INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, '{"P": 2}', 2)`, [M]],
-    ["modelo_grades UPDATE", `UPDATE public.modelo_grades SET grade_total = 3 WHERE modelo_id = $1`, [M]],
+    ["modelo_grades UPDATE", `UPDATE public.modelo_grades SET grades = '{"P": 3}', grade_total = 3 WHERE modelo_id = $1`, [M]],
     ["modelo_aviamentos INSERT", `INSERT INTO public.modelo_aviamentos (modelo_id, aviamento_id, numero) VALUES ($1, $2, 1)`, [M, av.id]],
     ["modelo_aviamentos DELETE", `DELETE FROM public.modelo_aviamentos WHERE modelo_id = $1`, [M]],
     // Equipe dinamica (T3 fix 1, 20261203121000): modelista/piloteiro agora vem da filha — INSERT/UPDATE/DELETE enfileiram como as outras filhas

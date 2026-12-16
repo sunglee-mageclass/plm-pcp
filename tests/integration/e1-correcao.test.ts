@@ -12,12 +12,15 @@ import { hasDb, ehBancoLocal, withTx, um, semJwt, semUsuario, comoUsuario, TENAN
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo } from "./mig-txn";
-import { E1_MIGS, aplicaE1 } from "./e1-helpers";
+import { E1_MIGS, aplicaE1, voltaE1SePreciso } from "./e1-helpers";
 import { E1_MD5 } from "./e1-dados";
 import { GRADE_6 } from "../fixtures/grade-unica-casos";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const RODA = hasDb && ehBancoLocal();
+// E1_TRAVA_TXN=1 (o gancho da 180000): a cópia entra na txn JÁ com a grade remendada (total = Σ, MARIENE corrigida) — o retrato CRU de 15/dez (44/44/31/86…, MARIENE, a rodada inteira) não existe mais POR
+// CONSTRUÇÃO: os casos que dependem dele pulam neste gancho (valem sem ele; os sintéticos seguem rodando — `prepara` tira a 180000 para poderem semear grade incoerente de propósito).
+const TRAVA = process.env.E1_TRAVA_TXN === "1";
 const T = TENANT_TESTE;
 const M170 = E1_MIGS[4];
 const MIG = M170.mig;
@@ -45,6 +48,7 @@ const Q = (n: number) => ({ "34|PPP": n, "36|PP": n, "38|P": n, "40|M": n });
 /** Prepara a txn: a ida viva (130000…170000), statement_timeout folgado e a grade de tamanhos da Loja Teste FIXA (a conta única lê tenant_config.tamanhos_grade). */
 async function prepara(c: PgClient): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '240s'");
+  await voltaE1SePreciso(c, "170000"); // E1_TRAVA_TXN=1: os casos semeiam grade incoerente DE PROPOSITO (G1/G2/G3) - a 180000 (a trava) sai; sem o gancho e no-op
   await viva(c);
   await semUsuario(c); // a correção roda como o kit: postgres, SEM JWT (fica assim em todo o teste, salvo o caso de ACL)
   await c.query(`UPDATE public.tenant_config SET tamanhos_grade = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(GRADE_6)]);
@@ -293,7 +297,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
   });
 
   // ───────────────────────────────────────────── 2) a lista × o Passo 0 (cópia) ─────────────────────────────────────────────
-  it("lista: recontagem = Passo 0 (G1 44, G2 44, G3 31, ZERO 86/30, FORRO 111, FORRO_SEM_PAR 44, BURACO 11, T1T2 3, PROG 156 + 4 que nascem do G3)", async () => {
+  it.skipIf(TRAVA)("lista: recontagem = Passo 0 (G1 44, G2 44, G3 31, ZERO 86/30, FORRO 111, FORRO_SEM_PAR 44, BURACO 11, T1T2 3, PROG 156 + 4 que nascem do G3)", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const its = (await c.query(`SELECT grupos, elegivel, efeitos FROM public._e1_correcao_lista()`)).rows as { grupos: string[]; elegivel: boolean; efeitos: Record<string, any> }[];
@@ -375,7 +379,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
     });
   });
 
-  it("BLUSA MARIENE não elegível: custo_fechado (D5) — e continua com os grupos que o Passo 0 viu", async () => {
+  it.skipIf(TRAVA)("BLUSA MARIENE não elegível: custo_fechado (D5) — e continua com os grupos que o Passo 0 viu", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const i = await itemDe(c, MARIENE);
@@ -386,7 +390,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
     });
   });
 
-  it("reprovados elegíveis com grupo REPROVADO (os 3 reprovados do G1+G2 do desenho entram na correção; o G3, novo, traz mais 3)", async () => {
+  it.skipIf(TRAVA)("reprovados elegíveis com grupo REPROVADO (os 3 reprovados do G1+G2 do desenho entram na correção; o G3, novo, traz mais 3)", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const its = await lista(c);
@@ -1124,7 +1128,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
   });
 
   // ───────────────────────────────────────────── 5) os dados REAIS da cópia: a rodada inteira ─────────────────────────────────────────────
-  it("rodada inteira na cópia (todos os elegíveis): 0 pulado, 0 linha com total ≠ Σ, 0 buraco, 0 T1T2, plano = card, ROBYN 1 e 2, os 4 cad_diverge compactam; a Programada nasce em todo card com peças", async () => {
+  it.skipIf(TRAVA)("rodada inteira na cópia (todos os elegíveis): 0 pulado, 0 linha com total ≠ Σ, 0 buraco, 0 T1T2, plano = card, ROBYN 1 e 2, os 4 cad_diverge compactam; a Programada nasce em todo card com peças", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const its = await lista(c);
@@ -1181,7 +1185,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
     });
   }, 240_000);
 
-  it("rodar 2× na cópia inteira: a 2ª pula TODOS como ja_corrigido (nada muda)", async () => {
+  it.skipIf(TRAVA)("rodar 2× na cópia inteira: a 2ª pula TODOS como ja_corrigido (nada muda)", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const eleg = (await lista(c)).filter((i) => i.elegivel);
@@ -1198,7 +1202,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
     });
   }, 240_000);
 
-  it("I3 na cópia inteira: com o kanban MANUAL e um requisito na 1ª coluna de cada loja, TODO card que a correção de fato recua está marcado kanban_pode_regredir (a mais, nunca a menos); e a lista só marca elegível/não-elegível coerente", async () => {
+  it.skipIf(TRAVA)("I3 na cópia inteira: com o kanban MANUAL e um requisito na 1ª coluna de cada loja, TODO card que a correção de fato recua está marcado kanban_pode_regredir (a mais, nunca a menos); e a lista só marca elegível/não-elegível coerente", async () => {
     await withTx(async (c) => {
       await prepara(c);
       // a config da cópia (Ave Rara: requisito só na chave `aprovado`, que nem existe no board dela) nunca recua ninguém; aqui entra um requisito que falha para quase todos, na 1ª coluna do board de cada loja
@@ -1228,7 +1232,7 @@ describe.skipIf(!RODA)("E1 T5 — correção única da grade com lista aprovada 
     });
   }, 240_000);
 
-  it("desfazer na cópia inteira devolve BYTE A BYTE o antes de TODOS os cards corrigidos", async () => {
+  it.skipIf(TRAVA)("desfazer na cópia inteira devolve BYTE A BYTE o antes de TODOS os cards corrigidos", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const eleg = (await lista(c)).filter((i) => i.elegivel);

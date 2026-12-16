@@ -249,7 +249,9 @@ export async function withTx(fn: TxFn): Promise<void> {
       await aplicaE1(client);
     }
     // E1 + trava: com E1_TRAVA_TXN=1 vale tudo do E1_TXN E TAMBÉM a 20261231180000 (trava total = soma + unicidade do bloco). Separado porque a trava recusa escrita que os
-    // testes antigos fazem de propósito (grade que não fecha) e porque, em produção, é o último passo, em horário calmo.
+    // testes antigos fazem de propósito (grade que não fecha) e porque, em produção, é o último passo, em horário calmo. A ida da 180000 RECUSA com `correcao_pendente` se houver linha com
+    // total ≠ Σ (a cópia local tem 119 linhas incoerentes; a BLUSA MARIENE é uma delas): `aplicaE1` chama `e1CoerenteParaTrava` ANTES dela (e1-helpers) — por padrão o `UPDATE grade_total = Σ` mínimo (~20 ms; a correção
+    // T5 cheia custa ~5 s por txn e a suíte tem ~3.200 withTx); E1_TRAVA_CORRECAO=1 usa a correção T5 inteira. Os casos do e1-correcao que fixam o retrato CRU da cópia pulam neste gancho.
     if (process.env.E1_TRAVA_TXN === "1") {
       const { aplicaE1 } = await import("./e1-helpers");
       await client.query("SET LOCAL lock_timeout = '3s'");

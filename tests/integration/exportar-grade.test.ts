@@ -19,7 +19,9 @@ async function prod(c: Client, tipo: "interno" | "revenda", grade: Record<string
   const f = tipo === "interno" ? await modeloInterno(c, { nome }) : await revenda(c, { nome });
   await c.query(`UPDATE public.modelos SET colecao = $2 WHERE id = $1`, [f.id, col]);
   if (grade) {
-    await c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb WHERE modelo_id = $1 AND variante_numero = 1`, [f.id, JSON.stringify(grade)]);
+    // E1 T6: a trava `grade_nao_fecha` recusa total != soma - a fixture grava os tamanhos JUNTO com o total (= soma), como o Planejamento faz
+    const total = Object.values(grade).reduce((a, n) => a + n, 0);
+    await c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb, grade_total = $3 WHERE modelo_id = $1 AND variante_numero = 1`, [f.id, JSON.stringify(grade), total]);
   }
   return { ...f, col, nome };
 }

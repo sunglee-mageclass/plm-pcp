@@ -11,7 +11,8 @@ const cond = async (c: Client, fn: string, m: string) =>
   (await um<{ j: Record<string, Record<string, boolean>> }>(c, `SELECT public.${fn}($1, $2::uuid[]) AS j`, [T, [m]])).j[m];
 const ambos = async (c: Client, m: string) => ({ dev: await cond(c, "_avaliar_condicoes_kanban_core", m), pl: await cond(c, "_avaliar_condicoes_etapas_pl_core", m) });
 const grade = (c: Client, m: string, total: number | null, variante = 1) =>
-  c.query("INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, $2, '{}'::jsonb, $3)", [m, variante, total]);
+  // E1 T6: a trava recusa total != soma — o total vem COM os tamanhos (null = linha sem grade nenhuma)
+  c.query("INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, $2, CASE WHEN $3::int IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('34|PPP', $3::int) END, $3)", [m, variante, total]);
 
 describe.skipIf(!RODA)("reforma das Etapas PL — M.O. aprovada e Grade preenchida (migration 5)", () => {
   it("1) PARIDADE Dev × PL em servico_aprovado: sem linhas, linha pendente (false), todas aprovadas (true), uma reprovada (false)", async () => {

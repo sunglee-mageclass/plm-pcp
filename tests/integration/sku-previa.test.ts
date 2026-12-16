@@ -310,7 +310,7 @@ const CENARIOS: Cenario[] = [
     const out: unknown[] = [await gerar(c, k.m)];
     out.push(await v(c, "SELECT public.salvar_sku_manual($1::uuid, 'meu-1') AS v", [(await idRev(c, k.m, k.kA, "34|PPP")).id]));
     await siglas(c, k, "AC", null);
-    await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 1, "36|PP": 0}'::jsonb WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
+    await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 1, "36|PP": 0}'::jsonb, grade_total = 1 WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
     await c.query("UPDATE public.cores SET sigla_sku = NULL WHERE id = $1", [k.corB]);
     out.push(await gerar(c, k.m), await gerar(c, k.m, true), await matriz(c, k.m));
     return out;
@@ -340,7 +340,7 @@ const CENARIOS: Cenario[] = [
   } },
   { nome: "órfã sai ANTES e libera o SKU para outra linha no mesmo Regerar", passos: async (c, k) => {
     const a = await gerar(c, k.m);
-    await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 0}'::jsonb WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
+    await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 0}'::jsonb, grade_total = 0 WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
     await siglas(c, k, "BB", null);
     return [a, await gerar(c, k.m, true), await matriz(c, k.m)];
   } },
@@ -363,7 +363,7 @@ const CENARIOS: Cenario[] = [
   } },
   { nome: "'criar' com uma órfã automática segurando o SKU que uma linha nova quer ('criar' não remove órfã)", passos: async (c, k) => {
     const a = await gerar(c, k.m);
-    await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 0}'::jsonb WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
+    await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 0}'::jsonb, grade_total = 0 WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
     await c.query("DELETE FROM public.modelo_skus WHERE modelo_id = $1 AND variante_key = $2", [k.m, k.kA]); // as linhas de A "faltam"
     await siglas(c, k, "BB", null); // A (nova) quer BB34/BB36, que as órfãs de B seguram
     return [a, await gerar(c, k.m, false), await matriz(c, k.m)];
@@ -460,7 +460,7 @@ describe.skipIf(!PRONTO)("SKU em prévia — a prévia (rascunho) é EXATAMENTE 
       ["cadeia direta", (c, k) => siglas(c, k, "BB", "XX")],
       ["cadeia inversa", (c, k) => siglas(c, k, "XX", "AA")],
       ["órfã libera", async (c, k) => {
-        await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 0}'::jsonb WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
+        await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 0}'::jsonb, grade_total = 0 WHERE modelo_id = $1 AND variante_numero = 2`, [k.m]);
         await siglas(c, k, "BB", null);
       }],
       ["outro card", async (c, k) => { await outroCom(c, "PV-X", k.kA, "34|PPP", "AC34"); await siglas(c, k, "AC", null); }],
@@ -631,7 +631,7 @@ describe.skipIf(!PRONTO)("SKU em prévia — colaboração (P0409) e erros PT", 
       const { rev } = await idRev(c, k.m, k.kA, "34|PPP");
       await v(c, "SELECT public.salvar_sku_manual($1::uuid, 'dela-x') AS v", [(await idRev(c, k.m, k.kA, "34|PPP")).id]); // rev + 1
       const revVelho = [{ variante_key: k.kA, tamanho_key: "34|PPP", sku: "meu-y", rev }];
-      await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 1}'::jsonb WHERE modelo_id = $1 AND variante_numero = 1`, [k.m]);
+      await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 1}'::jsonb, grade_total = 1 WHERE modelo_id = $1 AND variante_numero = 1`, [k.m]);
       const p2 = await previa(c, k.m, "PV-T1", "numero", revVelho, "regerar");
       expect(linhaDe(p2, k.kA, "34|PPP").previa).toMatchObject({ acao: "erro", code: "P0409" });
       expect(await falha(c, Q_APLICAR, [k.m, JSON.stringify(revVelho), "regerar", p2.assinatura])).toEqual(
@@ -646,7 +646,7 @@ describe.skipIf(!PRONTO)("SKU em prévia — colaboração (P0409) e erros PT", 
       await comoUsuario(c);
       await gerar(c, k.m);
       // kA|34|PPP segue AUTOMÁTICA (nunca editada à mão) e sai da grade: órfã automática — o alvo do passo 2 do Regerar.
-      await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 1}'::jsonb WHERE modelo_id = $1 AND variante_numero = 1`, [k.m]);
+      await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 0, "36|PP": 1}'::jsonb, grade_total = 1 WHERE modelo_id = $1 AND variante_numero = 1`, [k.m]);
       const antes = await estado(c, k.m);
       expect(antes.find((g) => g.vk === k.kA && g.tk === "34|PPP")).toEqual({ vk: k.kA, tk: "34|PPP", sku: "AA34", manual: false });
       // controle: SEM o digitado, o Regerar tira a órfã automática ('sai') — o passo 2 é exercitado NESTA linha.

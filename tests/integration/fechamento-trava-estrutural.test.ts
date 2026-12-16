@@ -617,8 +617,9 @@ describe.skipIf(!RODA)("fechamento 11.3 — (g) gatilhos REAIS (141000) aplicado
         `UPDATE public.modelo_aviamentos SET consumo=7 WHERE id='${s.aviamento}'`,
         `INSERT INTO public.modelo_aviamentos (modelo_id, numero) VALUES ('${m}',2)`,
         `DELETE FROM public.modelo_aviamentos WHERE id='${s.aviamento}'`,
-        `UPDATE public.modelo_grades SET grade_total=9 WHERE id='${s.grade}'`,
-        `UPDATE public.modelo_grades SET grades='{"G":1}'::jsonb WHERE id='${s.grade}'`,
+        // E1 T6: com a trava total = soma o card ABERTO só aceita escrita COERENTE (o FECHADO segue dando 42501: o aab roda antes do aac)
+        `UPDATE public.modelo_grades SET grades='{"M":9}'::jsonb, grade_total=9 WHERE id='${s.grade}'`,
+        `UPDATE public.modelo_grades SET grades='{"G":1}'::jsonb, grade_total=1 WHERE id='${s.grade}'`,
         `INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades) VALUES ('${m}',2,'{}'::jsonb)`,
         `DELETE FROM public.modelo_grades WHERE id='${s.grade}'`,
         `UPDATE public.modelo_servico_mo SET aprovado=true WHERE id='${s.mo}'`, // aprovar M.O. (Minor aprovar_servico_mo)

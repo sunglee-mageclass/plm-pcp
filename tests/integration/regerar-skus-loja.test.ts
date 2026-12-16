@@ -203,7 +203,7 @@ describe.skipIf(!RODA)("Regerar todos os SKUs da loja - previa x gravacao", () =
       await comoSistema(c, async () => {
         await c.query("UPDATE public.modelo_skus SET sku = 'MEU-1', manual = true WHERE modelo_id = $1 AND sku = 'RGC1AA34'", [m1.m]);
         await c.query("DELETE FROM public.modelo_skus WHERE modelo_id = $1 AND sku = 'RGC1BB36'", [m1.m]); // vira 'novo'
-        await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 1}'::jsonb WHERE modelo_id = $1 AND variante_numero = 2`, [m1.m]); // 36|PP da cor B sai da grade
+        await c.query(`UPDATE public.modelo_grades SET grades = '{"34|PPP": 1}'::jsonb, grade_total = 1 WHERE modelo_id = $1 AND variante_numero = 2`, [m1.m]); // 36|PP da cor B sai da grade
       });
       // (2) produto de OUTRA familia com a mesma REF e os mesmos SKUs ja gravados = so conflito
       const dono = await produto(c, { ref: "RGC2" });

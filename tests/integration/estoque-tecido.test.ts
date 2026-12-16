@@ -103,7 +103,7 @@ async function r15Card(c: Client, art: string, vari: string, metros: number, nom
     c, `insert into modelo_tecidos (modelo_id,artigo_id,numero,tipo,consumo,loss_percent) values ($1,$2,1,'tecido',1,0) returning id`,
     [mod, art])).id;
   await c.query(`insert into modelo_tecido_variantes (modelo_tecido_id,variante_tecido_id,ordem) values ($1,$2,1)`, [mt, vari]);
-  await c.query(`insert into modelo_grades (modelo_id,variante_numero,grades,grade_total) values ($1,1,'{}'::jsonb,$2)`, [mod, metros]);
+  await c.query(`insert into modelo_grades (modelo_id,variante_numero,grades,grade_total) values ($1,1,jsonb_build_object('34|PPP',$2::int),$2)`, [mod, metros]); // E1 T6: total = soma (a reserva lê grade_total)
   return mod;
 }
 
@@ -337,7 +337,7 @@ describe.skipIf(!hasDb)("R15a P-213 A — card reprovado só no Planejamento nã
       const va = (await um<{ id: string }>(c,
         `insert into variantes_aviamento (tenant_id,aviamento_id,nome_variante) values ($1,$2,'ITEST') returning id`, [TENANT_TESTE, av])).id;
       const m = (await um<{ id: string }>(c, `insert into modelos (tenant_id,nome) values ($1,'ITEST-R15A-AVM') returning id`, [TENANT_TESTE])).id;
-      await c.query(`insert into modelo_grades (modelo_id,variante_numero,grades,grade_total) values ($1,1,'{}'::jsonb,10)`, [m]);
+      await c.query(`insert into modelo_grades (modelo_id,variante_numero,grades,grade_total) values ($1,1,'{"34|PPP":10}'::jsonb,10)`, [m]);
       await c.query(`insert into modelo_aviamentos (modelo_id,numero,aviamento_id,variante_aviamento_id,consumo) values ($1,1,$2,$3,2)`, [m, av, va]);
       const res = async () => Number((await um<{ r: string }>(c,
         `select reservado r from public._estoque_aviamento_core($1) where id=$2 and variante_id=$3`, [TENANT_TESTE, av, va])).r);

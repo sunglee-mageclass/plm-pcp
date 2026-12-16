@@ -13,7 +13,8 @@
  * `aplicaE1`/`voltaE1SePreciso` pulam o que não existe (o gancho `E1_TXN=1` roda em árvore só com a 130000).
  *
  *   • `e1Viva(c, mig)`         = o sentinela da migration existe E o md5 dele é o DEPOIS registrado em `E1_MD5` (md5 não registrado → false);
- *   • `aplicaE1(c, ate)`       = aplica, NA ORDEM, cada migration com id <= `ate` (padrão "170000") cujo arquivo existe e que ainda não está viva;
+ *   • `aplicaE1(c, ate)`       = aplica, NA ORDEM, cada migration com id <= `ate` (padrão "170000") cujo arquivo existe e que ainda não está viva — a 180000 (a TRAVA) só entra
+ *                                DEPOIS de `e1CoerenteParaTrava`: a ida dela recusa (`correcao_pendente`) enquanto houver linha com total ≠ Σ, e a cópia local ainda tem 119 linhas incoerentes (a BLUSA MARIENE é uma delas);
  *   • `voltaE1SePreciso(c)`    = LIFO (180000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe. O `_down_drop` da 180000
  *                                (DROP TRIGGER, horário calmo) NÃO entra aqui: o teste dele o aplica à mão.
  *
@@ -58,7 +59,8 @@ export const E1_MIGS: E1Mig[] = [
   entrada("160000", "e1_salvar_unico", "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)"),
   // 170000: sentinela = a correção (_e1_correcao_rodar: nenhuma migration posterior da frente a redefine; a 180000 só cria a trava)
   entrada("170000", "e1_correcao", "public._e1_correcao_rodar(jsonb,text,integer)"),
-  entrada("180000", "e1_trava", null),
+  // 180000: sentinela = a função do gatilho da trava (só ela existe depois da 180000; o `_down` a NEUTRALIZA e o md5 deixa de ser o DEPOIS = "não viva"; o gatilho e o índice vão junto).
+  entrada("180000", "e1_trava", "public.fn_modelo_grade_fecha()"),
 ];
 
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */
@@ -71,6 +73,91 @@ const entradaDe = (mig: string | E1Mig): E1Mig => {
   if (!e) throw new Error(`e1-helpers: migration desconhecida (${String(mig)}); ids válidos: ${E1_MIGS.map((m) => m.id).join(", ")}`);
   return e;
 };
+
+/** A BLUSA MARIENE (TPRG0827, Ave Rara, custo FECHADO — D5): a ÚNICA linha que a correção T5 NÃO toca (`custo_fechado`). O certo (pç 74 manda; recon §3): 34|PPP 8 / 36|PP 16 / 38|P 25 / 40|M 25 / 42|G 0 / 44|GG 0. */
+export const E1_MARIENE = {
+  modelo: "187bada1-00bf-462b-8acd-11d745cf0e91",
+  total: 74,
+  grades: { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 } as Record<string, number>,
+};
+
+/**
+ * A MESMA conta do gatilho `fn_modelo_grade_fecha` e da guarda da ida `correcao_pendente` da 180000 (que é a do `_e1_grade_gravar`: por valor — número ou texto numérico —, arredonda, negativo conta 0,
+ * o resto 0; `grades` que não é objeto = 0). `g` = a expressão jsonb (ex.: "g.grades", "NEW.grades"). O teste da 180000 confere que o corpo do gatilho CONTÉM exatamente este texto.
+ */
+export const e1SomaSql = (g: string): string =>
+  String.raw`coalesce((SELECT sum(CASE jsonb_typeof(ce.value) WHEN 'number' THEN greatest(round((ce.value #>> '{}')::numeric), 0) WHEN 'string' THEN (CASE WHEN btrim(ce.value #>> '{}', E' \t\r\n') ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' THEN greatest(round(btrim(ce.value #>> '{}', E' \t\r\n')::numeric), 0) ELSE 0 END) ELSE 0 END) FROM jsonb_each(${g}) AS ce), 0)`;
+/** O predicado "linha incoerente" (alias `g` = modelo_grades): grade_total (NULL = 0) ≠ soma dos tamanhos. */
+export const E1_INCOERENTE_SQL = `coalesce(g.grade_total, 0) <> CASE WHEN jsonb_typeof(g.grades) = 'object' THEN ${e1SomaSql("g.grades")} ELSE 0 END`;
+
+/** `session_replication_role = replica` só durante `fn` (volta ao valor de antes): o remendo do gancho não dispara gatilho de fila de custo/kanban nem sobe `rev` — fica invisível ao resto da suíte. Só na cópia local. */
+async function semGatilhos<R>(c: Client, fn: () => Promise<R>): Promise<R> {
+  const papel = (await c.query("SELECT current_setting('session_replication_role') AS v")).rows[0].v as string;
+  if (!["origin", "replica", "local"].includes(papel)) throw new Error(`semGatilhos: session_replication_role inesperado (${papel})`);
+  await c.query("SET LOCAL session_replication_role = 'replica'");
+  try {
+    return await fn();
+  } finally {
+    // `SET LOCAL` (não `set_config`: o supautils recusa o set_config deste parâmetro com "permission denied")
+    await c.query(`SET LOCAL session_replication_role = '${papel}'`);
+  }
+}
+
+export type E1Coerente = { modo: "rapida" | "cheia"; incoerentesAntes: number; correcao?: { corrigidos: number; pulados: number }; marieneCorrigida: boolean };
+
+/**
+ * Deixa a grade da cópia COERENTE (total = Σ em toda `modelo_grades`) DENTRO da txn, para a 180000 (a trava) poder ser aplicada — a guarda dela recusa com `correcao_pendente` senão. Só na cópia local.
+ *   • modo "cheia"  = o que o kit faz: a correção T5 (`_e1_correcao_rodar`) com a lista inteira de elegíveis da cópia (170000 viva; ~5 s e 185 cards); depois a MARIENE.
+ *   • modo "rapida" = só o que a trava exige, sem mexer em mais nada: `UPDATE grade_total = Σ` nas linhas incoerentes (menos a MARIENE) — ~20 ms. É o padrão do gancho `E1_TRAVA_TXN=1` porque a
+ *                     correção cheia custa ~5 s POR txn e a suíte tem ~3.200 `withTx` (~4 h; e o `hookTimeout`/`testTimeout` de 30 s); `E1_TRAVA_CORRECAO=1` troca o padrão para "cheia".
+ * Em AMBOS, no fim: o que sobrar incoerente FORA da MARIENE = erro (a trava recusaria; o motivo é do dono: NEEDS_CONTEXT); a MARIENE (custo fechado, D5) — se ainda incoerente — recebe a grade certa
+ * (`E1_MARIENE.grades`, simula a correção do dono; se em produção/na cópia nova ela já estiver coerente, não faz nada). Roda como o kit (sem JWT).
+ */
+export async function e1CoerenteParaTrava(c: Client, modo: "rapida" | "cheia" = process.env.E1_TRAVA_CORRECAO === "1" ? "cheia" : "rapida"): Promise<E1Coerente> {
+  exigeBancoLocal();
+  const out: E1Coerente = { modo, incoerentesAntes: 0, marieneCorrigida: false };
+  const prev = (await c.query("SELECT current_setting('request.jwt.claims', true) AS v")).rows[0]?.v ?? "";
+  await c.query("SELECT set_config('request.jwt.claims', '', true)");
+  try {
+    out.incoerentesAntes = Number((await c.query(`SELECT count(*)::int AS n FROM public.modelo_grades g WHERE ${E1_INCOERENTE_SQL}`)).rows[0].n);
+    if (modo === "cheia") {
+      await c.query("SET LOCAL statement_timeout = '240s'");
+      await aplicaE1(c, "170000");
+      await c.query("SET LOCAL app.confirmo_correcao_grade = 'sim'");
+      const linhas = (await c.query("SELECT linha FROM public._e1_correcao_lista() WHERE elegivel ORDER BY linha")).rows.map((r) => r.linha as string);
+      const hash = (await c.query("SELECT public._e1_correcao_hash($1::jsonb) AS h", [JSON.stringify(linhas)])).rows[0].h as string;
+      const r = (await c.query("SELECT public._e1_correcao_rodar($1::jsonb, $2, $3) AS r", [JSON.stringify(linhas), hash, linhas.length])).rows[0].r as { corrigidos: number; pulados: { modelo_id: string; motivo: string }[] };
+      await c.query("SELECT set_config('app.confirmo_correcao_grade', '', true)"); // SET LOCAL vaza para o resto da txn do teste: o `confirmacao_ausente` do e1-correcao passaria calado
+      // `ja_corrigido` = o card já foi corrigido NESTA txn (2ª chamada: o gancho E1_TRAVA_CORRECAO=1 + um aplicaE1 do teste) — não é pulo de verdade
+      const pulos = r.pulados.filter((x) => x.motivo !== "ja_corrigido");
+      out.correcao = { corrigidos: r.corrigidos, pulados: pulos.length };
+      if (pulos.length) throw new Error(`e1CoerenteParaTrava: a correção T5 pulou ${pulos.length} card(s): ${JSON.stringify(pulos).slice(0, 400)}`);
+    } else {
+      await semGatilhos(c, () =>
+        c.query(
+          `UPDATE public.modelo_grades g SET grade_total = CASE WHEN jsonb_typeof(g.grades) = 'object' THEN ${e1SomaSql("g.grades")} ELSE 0 END
+            WHERE g.modelo_id IS DISTINCT FROM $1::uuid AND ${E1_INCOERENTE_SQL}`,
+          [E1_MARIENE.modelo],
+        ),
+      );
+    }
+    const resto = (await c.query(`SELECT g.modelo_id, g.variante_numero FROM public.modelo_grades g WHERE ${E1_INCOERENTE_SQL}`)).rows as { modelo_id: string | null; variante_numero: number }[];
+    const fora = resto.filter((x) => x.modelo_id !== E1_MARIENE.modelo);
+    if (fora.length) {
+      throw new Error(`e1CoerenteParaTrava (${modo}): ${fora.length} linha(s) incoerente(s) FORA da BLUSA MARIENE depois da correção (cards: ${[...new Set(fora.map((x) => x.modelo_id))].join(", ")}) — a trava recusaria (correcao_pendente): NEEDS_CONTEXT, a decisão é do dono (D5)`);
+    }
+    if (resto.length) {
+      // a correção do dono (simulada) — também invisível: só o dado muda
+      await semGatilhos(c, () =>
+        c.query(`UPDATE public.modelo_grades g SET grades = $2::jsonb, grade_total = $3 WHERE g.modelo_id = $1::uuid AND ${E1_INCOERENTE_SQL}`, [E1_MARIENE.modelo, JSON.stringify(E1_MARIENE.grades), E1_MARIENE.total]),
+      );
+      out.marieneCorrigida = true;
+    }
+    return out;
+  } finally {
+    await c.query("SELECT set_config('request.jwt.claims', $1, true)", [prev]);
+  }
+}
 
 /** A migration está viva NESTA txn? (sentinela existe e o md5 dele é o DEPOIS registrado em `E1_MD5`.) */
 export async function e1Viva(c: Client, mig: string | E1Mig): Promise<boolean> {
@@ -102,6 +189,7 @@ export async function aplicaE1(c: Client, ate: string = ate_padrao): Promise<voi
       if (!existsSync(ROOT + m.mig)) continue;
       if (await e1Viva(c, m)) continue;
       mexeu = true;
+      if (m.id === "180000") await e1CoerenteParaTrava(c); // a trava só liga com a grade coerente (a guarda da ida recusa senão)
       await aplicarArquivo(c, m.mig);
     }
   } finally {

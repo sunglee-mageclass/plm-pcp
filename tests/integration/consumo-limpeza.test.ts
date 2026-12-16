@@ -265,6 +265,7 @@ describe.skipIf(!RODA)("consumo CAD zerado - Etapa 1: limpeza dos divergentes (4
     await withTx(async (c) => {
       const lin = await linha(c);
       const s = await semeia(c, lin, { nome: "DUP", plan: 0.8, bom: 1.14, cad: 1.14 });
+      await c.query("DROP INDEX IF EXISTS public.modelo_tecidos_modelo_tipo_numero_uq"); // E1 T6: com a 180000 viva (E1_TRAVA_TXN=1) a duplicata é IMPOSSÍVEL por desenho; o caso simula o legado SEM o índice (no-op sem ele)
       await c.query(`insert into modelo_tecidos (modelo_id, tipo, numero, consumo) values ($1, 'tecido', 1, 7)`, [s.modelo]);
       const msg = await aplicaRecusa(c, null, true);
       expect(msg).toMatch(/consumo_limpeza_duplicata/);

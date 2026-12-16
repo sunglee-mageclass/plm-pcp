@@ -233,19 +233,19 @@ async function semear(c: Client, opts: { versoes?: boolean } = {}): Promise<Ids>
       );
   }
   await c.query(
-    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,'{}',64),($1,2,'{}',64)",
+    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,jsonb_build_object('34|PPP',64),64),($1,2,jsonb_build_object('34|PPP',64),64)",
     [m1],
   );
   await c.query(
-    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,'{}',10)",
+    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,jsonb_build_object('34|PPP',10),10)",
     [m2],
   );
   await c.query(
-    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,'{}',7)",
+    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,jsonb_build_object('34|PPP',7),7)",
     [ids.m3],
   );
   await c.query(
-    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,'{}',5)",
+    "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,jsonb_build_object('34|PPP',5),5)",
     [m4],
   );
   const pa = await id(
@@ -265,7 +265,7 @@ async function semear(c: Client, opts: { versoes?: boolean } = {}): Promise<Ids>
       modelo_base_id: m1,
     });
     await c.query(
-      "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,'{}',20)",
+      "insert into modelo_grades(modelo_id,variante_numero,grades,grade_total) values ($1,1,jsonb_build_object('34|PPP',20),20)",
       [ids.m5],
     );
   }
