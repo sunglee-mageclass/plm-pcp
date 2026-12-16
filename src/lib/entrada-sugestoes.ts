@@ -36,7 +36,7 @@ export type EntradaDado = {
 };
 
 /** Entrada vazia: texto `""`, resto `null`. A MESMA forma de `entradaDeOc` de uma OC sem Entrada (senão o "há mudanças" acende sozinho). */
-export const ENTRADA_VAZIA: EntradaDado = Object.freeze({
+export const ENTRADA_VAZIA: Readonly<EntradaDado> = Object.freeze({
   texto: "",
   colecao_id: null,
   colecao: null,
@@ -153,13 +153,14 @@ type Candidato = { sug: Sugestao; normas: string[] };
 
 /** A coleção das opções a que o dado se refere: pelo `colecao_id`; sem id (texto livre) — ou id que sumiu das opções — pelo nome normalizado. */
 function colecaoDasOpcoes(opcoes: OpcoesEntrada, dado: EntradaDado): OpcoesEntrada["colecoes"][number] | undefined {
+  const colecoes = opcoes.colecoes ?? [];
   if (dado.colecao_id != null) {
-    const porId = opcoes.colecoes.find((c) => c.id === dado.colecao_id);
+    const porId = colecoes.find((c) => c.id === dado.colecao_id);
     if (porId) return porId;
   }
   if (tem(dado.colecao)) {
     const n = norm(dado.colecao);
-    return opcoes.colecoes.find((c) => norm(c.nome) === n);
+    return colecoes.find((c) => norm(c.nome) === n);
   }
   return undefined;
 }
@@ -292,7 +293,7 @@ export function podarDado(dado: EntradaDado, opcoes: OpcoesEntrada | null | unde
   if (mes != null) {
     if (!Number.isInteger(mes) || mes < 1 || mes > 12) mes = null;
     else if (opcoes) {
-      const rotulo = opcoes.meses.find((m) => m.ordem === mes)?.rotulo;
+      const rotulo = (opcoes.meses ?? []).find((m) => m.ordem === mes)?.rotulo;
       if (tem(rotulo) && !escrito(rotulo)) mes = null;
     }
   }
@@ -310,12 +311,12 @@ export function chipsEntrada(
   opcoes: OpcoesEntrada | null | undefined,
 ): { grupo: GrupoEntrada; rotulo: string }[] {
   const chips: { grupo: GrupoEntrada; rotulo: string }[] = [];
-  const nomeAtual = dado.colecao_id != null ? opcoes?.colecoes.find((c) => c.id === dado.colecao_id)?.nome : undefined;
+  const nomeAtual = dado.colecao_id != null ? (opcoes?.colecoes ?? []).find((c) => c.id === dado.colecao_id)?.nome : undefined;
   const colecao = tem(nomeAtual) ? nomeAtual : dado.colecao;
   if (tem(colecao)) chips.push({ grupo: "colecao", rotulo: `Coleção: ${colecao}` });
   if (tem(dado.subcolecao)) chips.push({ grupo: "subcolecao", rotulo: `Subcoleção: ${dado.subcolecao}` });
   if (dado.mes != null) {
-    const daLoja = opcoes?.meses.find((m) => m.ordem === dado.mes)?.rotulo;
+    const daLoja = (opcoes?.meses ?? []).find((m) => m.ordem === dado.mes)?.rotulo;
     const mes = tem(daLoja) ? daLoja : nomeMesPt(dado.mes);
     if (tem(mes)) chips.push({ grupo: "mes", rotulo: `Mês: ${mes}` });
   }
@@ -347,7 +348,7 @@ const aparado = (s: string | null | undefined): string | null => (typeof s === "
 export function payloadEntrada(dado: EntradaDado): PayloadEntrada {
   return {
     entrada: aparado(dado.texto),
-    entrada_colecao_id: dado.colecao_id ?? null,
+    entrada_colecao_id: aparado(dado.colecao_id),
     entrada_colecao: aparado(dado.colecao),
     entrada_subcolecao: aparado(dado.subcolecao),
     entrada_mes: dado.mes ?? null,

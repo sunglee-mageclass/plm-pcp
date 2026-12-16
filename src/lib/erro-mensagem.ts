@@ -887,6 +887,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   const ocAviamento = mensagemOcAviamento(code, msg);
   if (ocAviamento) return ocAviamento;
 
+  // OC de Tecido › Entrada: a coleção escolhida não é desta loja / não existe mais (P0001, ASCII) → texto PT (antes do ramo "P0001 = já em PT").
+  const entradaOc = mensagemEntradaOc(code, msg);
+  if (entradaOc) return entradaOc;
+
   // Contas certas: prefixos ASCII (P0001) e 42501 sem acento das RPCs novas → texto PT.
   const contasCertas = mensagemContasCertas(code, msg);
   if (contasCertas) return contasCertas;
@@ -990,4 +994,13 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   if (fallback) return fallback;
 
   return msg || "Ocorreu um erro inesperado. Tente novamente.";
+}
+
+// OC de Tecido › campo "Entrada" (20261231250000, `_salvar_oc_tecido_core`): `P0001 entrada_colecao_invalida: colecao de outra loja ou inexistente` (ASCII, regra "RAISE só
+// ASCII") → texto PT. Acontece se a coleção escolhida nas sugestões foi apagada/é de outra loja entre a leitura das opções e o Salvar; nada é gravado.
+export const PREFIXO_ENTRADA_COLECAO_INVALIDA = "entrada_colecao_invalida:";
+export const TEXTO_ENTRADA_COLECAO_INVALIDA = "A coleção escolhida na Entrada não existe mais nesta loja. Escolha de novo nas sugestões.";
+export function mensagemEntradaOc(code: string, msg: string): string | null {
+  if (code === "P0001" && msg.startsWith(PREFIXO_ENTRADA_COLECAO_INVALIDA)) return TEXTO_ENTRADA_COLECAO_INVALIDA;
+  return null;
 }

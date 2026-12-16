@@ -498,3 +498,56 @@ describe("resumoEntrada (o `resumir` do banner de conflito)", () => {
     expect(resumoEntrada("texto solto")).toBe("texto solto");
   });
 });
+
+// ---------- T4: pequenos ajustes pedidos pela revisão da T3 (src/lib/entrada-sugestoes.ts) ----------
+describe("ajustes da revisão da T3", () => {
+  it("ENTRADA_VAZIA é Readonly<EntradaDado> (erro de COMPILAÇÃO ao mexer) e está congelada em execução", () => {
+    // tests/ não passa pelo tsc: a tipagem só se prova pelo texto da fonte (como as outras guardas de fonte do repo)
+    const fonte = readFileSync(resolve(__dirname, "../../src/lib/entrada-sugestoes.ts"), "utf8");
+    expect(fonte).toMatch(/export const ENTRADA_VAZIA: Readonly<EntradaDado>/);
+    expect(Object.isFrozen(ENTRADA_VAZIA)).toBe(true);
+    expect(() => {
+      (ENTRADA_VAZIA as EntradaDado).texto = "x";
+    }).toThrow(TypeError);
+    // espalhar continua dando um EntradaDado MUTÁVEL (o rascunho não herda o congelamento)
+    const copia: EntradaDado = { ...ENTRADA_VAZIA };
+    copia.texto = "ok";
+    expect(copia.texto).toBe("ok");
+    expect(ENTRADA_VAZIA.texto).toBe("");
+  });
+
+  it("opções incompletas (cache velho / any) NÃO derrubam podarDado nem chipsEntrada: cai para 'sem opções'", () => {
+    const cheio = dado({ texto: "Resort 27 R1 mês de Novembro 2027", colecao_id: "c-resort", colecao: "Resort 27", subcolecao: "R1", mes: 11, ano: "2027" });
+    const semMeses = { colecoes: OPC.colecoes, anos: OPC.anos } as unknown as OpcoesEntrada;
+    const semColecoes = { meses: OPC.meses, anos: OPC.anos } as unknown as OpcoesEntrada;
+    const vazias = {} as unknown as OpcoesEntrada;
+    // poda: sem a lista de meses não há como conferir o rótulo → o mês FICA (como sem opções); o resto é conferido pelo texto
+    expect(() => podarDado(cheio, semMeses)).not.toThrow();
+    expect(podarDado(cheio, semMeses)).toBe(cheio);
+    expect(() => podarDado(cheio, semColecoes)).not.toThrow();
+    expect(() => podarDado(cheio, vazias)).not.toThrow();
+    expect(podarDado({ ...cheio, texto: "Resort 27 R1 2027" }, semMeses).mes).toBe(11); // texto sem o mês, mas sem rótulos para conferir: fica
+    expect(podarDado({ ...cheio, texto: "R1 2027" }, semMeses).colecao).toBeNull(); // a coleção sumiu do TEXTO: sai
+    // chips: sem a lista de coleções vale o texto guardado; sem a de meses, o nome em português
+    expect(() => chipsEntrada(cheio, semColecoes)).not.toThrow();
+    expect(chipsEntrada(cheio, semColecoes)[0].rotulo).toBe("Coleção: Resort 27");
+    expect(chipsEntrada(cheio, semMeses).find((c) => c.grupo === "mes")!.rotulo).toBe("Mês: Novembro");
+    expect(chipsEntrada(cheio, vazias).map((c) => c.rotulo)).toEqual(["Coleção: Resort 27", "Subcoleção: R1", "Mês: Novembro", "Ano: 2027"]);
+    // sugestões e escolha também não lançam (a coleção do dado não está nas opções incompletas: só não há subcoleções)
+    expect(() => sugestoes("mês de N", 8, semColecoes, cheio)).not.toThrow();
+    expect(sugestoes("mês de N", 8, semColecoes, cheio).map((s) => s.rotulo)).toEqual(["Novembro"]);
+    expect(() => sugestoes("R", 1, vazias, cheio)).not.toThrow();
+    expect(sugestoes("R", 1, vazias, cheio)).toEqual([]);
+  });
+
+  it("payloadEntrada: entrada_colecao_id passa pelo aparado como as outras (''/espaços → null; uuid sem espaço nas pontas)", () => {
+    expect(payloadEntrada(dado({ colecao_id: "" })).entrada_colecao_id).toBeNull();
+    expect(payloadEntrada(dado({ colecao_id: "   " })).entrada_colecao_id).toBeNull();
+    expect(payloadEntrada(dado({ colecao_id: " c-resort " })).entrada_colecao_id).toBe("c-resort");
+    expect(payloadEntrada(dado({ colecao_id: null })).entrada_colecao_id).toBeNull();
+    // as 6 chaves seguem sempre presentes, na ordem
+    expect(Object.keys(payloadEntrada(dado({ colecao_id: "" })))).toEqual([
+      "entrada", "entrada_colecao_id", "entrada_colecao", "entrada_subcolecao", "entrada_mes", "entrada_ano",
+    ]);
+  });
+});

@@ -2,6 +2,7 @@ import { format, parseISO } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { labelVarianteRow } from "@/lib/variante";
 import { brl } from "@/lib/format";
+import { ENTRADA_VAZIA, type EntradaDado } from "@/lib/entrada-sugestoes";
 
 export const BUCKET = "oc-tecido";
 
@@ -71,6 +72,13 @@ export type OC = {
   recebimento_responsavel_nome: string | null;
   // Data da Nota de Entrada (spec 2026-09-24): base do vencimento; vazia em OC recebida = vencimento provisório.
   data_nota_entrada?: string | null;
+  // Entrada (campo de texto + coleção/subcoleção/mês/ano escolhidos nas sugestões; migration 20261231250000). Opcionais: OC de cache antigo não as tem.
+  entrada?: string | null;
+  entrada_colecao_id?: string | null;
+  entrada_colecao?: string | null;
+  entrada_subcolecao?: string | null;
+  entrada_mes?: number | null;
+  entrada_ano?: string | null;
 };
 
 export type ParcelaRecebimento = { data: string; recebido: boolean };
@@ -85,6 +93,9 @@ export type Draft = {
   data_prevista_entrega: string;
   prazo_pagamento: string;
   quantidade_prazos: number;
+  // Entrada: UMA chave-objeto (texto + dado escolhido) — o `touched`/`mergeDraft` a tratam como UM campo: 2 pessoas mexendo = 1 conflito "Entrada".
+  // O payload do Salvar achata nas 6 colunas `entrada*` (`payloadEntrada`).
+  entrada: EntradaDado;
   observacoes_entrega: string;
   observacoes_defeitos: string;
   data_entrega: string;
@@ -149,6 +160,7 @@ export function emptyDraft(): Draft {
     data_prevista_entrega: "",
     prazo_pagamento: "",
     quantidade_prazos: 1,
+    entrada: { ...ENTRADA_VAZIA }, // cópia: a constante é congelada e o rascunho é mutável por cópia
     observacoes_entrega: "",
     observacoes_defeitos: "",
     data_entrega: "",
@@ -192,4 +204,25 @@ export async function uploadFile(file: File, prefix: string) {
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
   if (error) throw error;
   return path;
+}
+
+/**
+ * Quais chaves do rascunho mudaram entre `prev` e `next` — a regra do `setDraftTracked` da tela (referência, `!==`, por chave): o que sai daqui entra em
+ * `touched` do merge colaborativo. A Entrada é UMA chave-objeto, então QUALQUER mudança do texto ou do dado escolhido (objeto novo) dá um só "entrada".
+ */
+export function chavesTocadas(prev: Draft, next: Draft): string[] {
+  return (Object.keys(next) as (keyof Draft)[]).filter((k) => next[k] !== prev[k]).map(String);
+}
+
+/**
+ * O rascunho COMO O SERVIDOR O TERÁ depois do Salvar. Hoje só a Entrada: `aplicarSugestao` termina o texto com um espaço e o payload o apara
+ * (`payloadEntrada`; o servidor ainda faz `btrim`). Sem isto o "há mudanças" acenderia sozinho por causa do espaço final, e depois do Salvar a base do
+ * merge (texto com espaço) divergiria do que o servidor devolve (texto aparado) — o eco do próprio save viraria "Alguém salvou agora". Mesma
+ * referência quando não há o que aparar (sem churn de identidade).
+ */
+export function draftComoSalvo(d: Draft): Draft {
+  const e = d.entrada;
+  if (!e || typeof e.texto !== "string") return d;
+  const texto = e.texto.trim();
+  return texto === e.texto ? d : { ...d, entrada: { ...e, texto } };
 }
