@@ -5,6 +5,9 @@
 // Por que existe: o `splitMaiorResto` antigo comparava frações em ponto flutuante e divergia do banco em ~1% dos casos (72 de 6.000 sorteios; ex.: 1000 em 1-4-7).
 // A T7 o trocou por inteiros (BigInt) para o TS IGUALAR o banco. Vermelho aqui = uma proporção NOVA nos dados (ou um desvio de regra) que o TS não reproduz.
 //
+// REVISÃO FINAL (pré-deploy): `sobraAceita` (TS, o diálogo da sobra) ≡ `_e1_sobra_aceita` (SQL, a trava e o gravador) pela MESMA fixture (CASOS_SOBRA) + os casos de borda (valores texto, chave ausente/extra, T<S, mdc, peso fracionário…):
+// os dois TÊM de concordar — divergência = o diálogo pede confirmação que o banco recusa (ou o contrário) em laço.
+//
 // LIMITE ACEITO (registrado em e1-grade-regra.test.ts): empate de fração de DÍZIMA entre numeradores de lados opostos de Σ (peso fracionário, ou inteiro alto com
 // total pequeno) — o `numeric` do Postgres divide com escala finita e pode decidir o empate antes da chave. Nos dados reais (pesos inteiros pequenos) são 0 divergências.
 //
@@ -14,7 +17,9 @@ import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx } from "./db";
 import { aplicaE1 } from "./e1-helpers";
 import { splitMaiorResto } from "@/lib/produto-acabado";
-import { destrincharGrade, destrincharMaiorResto, sobraDaProporcao } from "@/lib/grade-proporcao";
+import { destrincharGrade, destrincharMaiorResto, sobraAceita, sobraDaProporcao, type Grade } from "@/lib/grade-proporcao";
+import { CASOS_SOBRA } from "../fixtures/grade-sobra-casos";
+import { GRADE_6 } from "../fixtures/grade-unica-casos";
 
 const RODA = hasDb && ehBancoLocal();
 
@@ -169,6 +174,72 @@ describe.skipIf(!RODA)("E1 T7 — o TS iguala o banco: splitMaiorResto ≡ _spli
       expect(exemplos, `${divTs} divergência(s) do TS em ${n}`).toEqual([]);
       expect(divTs).toBe(0);
       expect(divAntigo, "o ponto flutuante antigo tem de divergir em algum sorteio (senão o alarme não prova nada)").toBeGreaterThan(0);
+    });
+  }, 120_000);
+
+  // ───────────────────────────────────────────── sobraAceita (TS) ≡ _e1_sobra_aceita (SQL) ─────────────────────────────────────────────
+  type CasoAceita = { nome: string; grades: unknown; total: number; prop: Grade | null; tams: string[]; tipo: "letra" | "numero" | null };
+  const P1233 = { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3, "42|G": 0, "44|GG": 0 };
+  const G72 = { "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24, "42|G": 0, "44|GG": 0 };
+  const base = { prop: P1233 as Grade | null, tams: GRADE_6, tipo: "letra" as "letra" | "numero" | null };
+  const BORDA: CasoAceita[] = [
+    { nome: "a sobra de verdade: 74 em 1-2-3-3 com 8/16/24/24", grades: G72, total: 74, ...base },
+    { nome: "total menor que S (5 < 9) com tudo 0: aceita", grades: { "34|PPP": 0, "36|PP": 0, "38|P": 0, "40|M": 0, "42|G": 0, "44|GG": 0 }, total: 5, ...base },
+    { nome: "total menor que S com grade VAZIA {}: tamanho ausente = 0, aceita", grades: {}, total: 5, ...base },
+    { nome: "tamanho AUSENTE conta 0 (42|G e 44|GG fora do objeto)", grades: { "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24 }, total: 74, ...base },
+    { nome: "valores TEXTO e decimais (\"8\", 16.2, \"24\", null): leitura de célula = a do foraDaProporcao", grades: { "34|PPP": "8", "36|PP": 16.2, "38|P": "24", "40|M": 24, "42|G": null }, total: 74, ...base },
+    { nome: "texto com espaços/ponto (\" 8 \", \"16.4\"): aparado e arredondado", grades: { "34|PPP": " 8 ", "36|PP": "16.4", "38|P": 24, "40|M": 24 }, total: 74, ...base },
+    { nome: "texto NÃO numérico conta 0 (\"24x\") → deixa de ser a conta", grades: { "34|PPP": 8, "36|PP": 16, "38|P": "24x", "40|M": 24 }, total: 74, ...base },
+    { nome: "valor negativo conta 0", grades: { "34|PPP": -8, "36|PP": 16, "38|P": 24, "40|M": 24 }, total: 74, ...base },
+    { nome: "booleano/objeto na célula conta 0", grades: { "34|PPP": true, "36|PP": 16, "38|P": 24, "40|M": 24 }, total: 74, ...base },
+    { nome: "chave EXTRA fora da loja com valor > 0 → não é a conta", grades: { ...G72, "99|XX": 3 }, total: 74, ...base },
+    { nome: "chave EXTRA fora da loja com 0 → segue a conta", grades: { ...G72, "99|XX": 0 }, total: 74, ...base },
+    { nome: "Σ = total (74 = 8/16/25/25): é o 'não se encaixa', não a sobra", grades: { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 }, total: 74, ...base },
+    { nome: "sem sobra (72 = 8×9)", grades: G72, total: 72, ...base },
+    { nome: "falta = S (81 em 1-2-3-3 com a conta de 72): a sobra não pode ser ≥ S", grades: G72, total: 81, ...base },
+    { nome: "falta = S - 1 (80)", grades: G72, total: 80, ...base },
+    { nome: "mdc: 74 em 2-4-6-6 (w' 1-2-3-3) com 8/16/24/24", grades: G72, total: 74, ...base, prop: { "34|PPP": 2, "36|PP": 4, "38|P": 6, "40|M": 6, "42|G": 0, "44|GG": 0 } },
+    { nome: "mdc: 81 em 2-4-6-6 com 9/18/27/27 (sobra 0)", grades: { "34|PPP": 9, "36|PP": 18, "38|P": 27, "40|M": 27, "42|G": 0, "44|GG": 0 }, total: 81, ...base, prop: { "34|PPP": 2, "36|PP": 4, "38|P": 6, "40|M": 6, "42|G": 0, "44|GG": 0 } },
+    { nome: "peso FRACIONÁRIO: sem w' = false", grades: { "34|PPP": 1, "36|PP": 2, "38|P": 3 }, total: 10, ...base, prop: { "34|PPP": 0.5, "36|PP": 1, "38|P": 1.5 } },
+    { nome: "sem proporção (null)", grades: G72, total: 74, ...base, prop: null },
+    { nome: "proporção {} / só zeros", grades: G72, total: 74, ...base, prop: {} },
+    { nome: "total 0 e negativo", grades: G72, total: 0, ...base },
+    { nome: "total negativo", grades: G72, total: -3, ...base },
+    { nome: "grades null", grades: null, total: 74, ...base },
+    { nome: "grades que não é objeto (array)", grades: [8, 16, 24, 24], total: 74, ...base },
+    { nome: "grades que não é objeto (texto)", grades: "8/16/24/24", total: 74, ...base },
+    { nome: "grade da loja vazia", grades: G72, total: 74, ...base, tams: [] },
+    { nome: "Tamanho em NÚMERO (sem proporção de número: peso só nos tamanhos da letra): tipo muda a conta", grades: G72, total: 74, ...base, tipo: "numero" },
+    { nome: "Tamanho em nulo (legado = letra)", grades: G72, total: 74, ...base, tipo: null },
+  ];
+  // a MESMA fixture da conta nova (CASOS_SOBRA) em 4 variantes de gravado: a conta exata, +1 numa célula positiva, -1 nela, e vazio
+  const DA_FIXTURE: CasoAceita[] = CASOS_SOBRA.flatMap((k) => {
+    const pos = Object.keys(k.esperado).find((t) => Number(k.esperado[t]) > 0);
+    const mexe = (d: number): Grade => (pos ? { ...k.esperado, [pos]: Number(k.esperado[pos]) + d } : { ...k.esperado });
+    const mk = (suf: string, grades: unknown): CasoAceita => ({ nome: `${k.nome} [${suf}]`, grades, total: k.total, prop: k.proporcoes, tams: k.tamanhos, tipo: k.tipo });
+    return [mk("conta exata", k.esperado), mk("+1", mexe(1)), mk("-1", mexe(-1)), mk("vazio", {})];
+  });
+
+  it("anti-drift: sobraAceita (TS) ≡ _e1_sobra_aceita (SQL) — a fixture CASOS_SOBRA (4 variantes de gravado cada) + os casos de borda (texto, ausente/extra, T<S, mdc, fracionário, tipo…)", async () => {
+    await withTx(async (c) => {
+      await aplicaE1(c, "175000"); // `_e1_sobra_aceita` nasce na 175000
+      const todos = [...BORDA, ...DA_FIXTURE];
+      const divergencias: string[] = [];
+      let aceitos = 0;
+      for (const k of todos) {
+        const sql = (
+          await c.query("SELECT public._e1_sobra_aceita($1::jsonb, $2::integer, $3::jsonb, $4::text[], $5::text) AS r", [
+            k.grades === undefined ? null : JSON.stringify(k.grades), k.total, k.prop === null ? null : JSON.stringify(k.prop), k.tams, k.tipo,
+          ])
+        ).rows[0].r as boolean;
+        const ts = sobraAceita(k.grades as Grade | null, k.total, k.prop, k.tams, k.tipo);
+        if (ts) aceitos++;
+        if (ts !== sql) divergencias.push(`${k.nome}: ts=${ts} sql=${sql}`);
+      }
+      expect(divergencias, `${divergencias.length} divergência(s) em ${todos.length}`).toEqual([]);
+      expect(todos.length).toBeGreaterThanOrEqual(BORDA.length + CASOS_SOBRA.length * 4);
+      expect(aceitos, "há casos que a trava ACEITA (senão o alarme só vê 'false')").toBeGreaterThanOrEqual(8);
+      expect(todos.length - aceitos, "e casos que ela RECUSA").toBeGreaterThanOrEqual(8);
     });
   }, 120_000);
 });

@@ -135,7 +135,7 @@ import { numerarSecoes, selosSecoesSheet, type SecaoSheetKey } from "@/component
 import { requisitosUniao } from "@/components/planejamento/planejamento-detail/ficha/selos-bom";
 import { SeloBadge } from "@/components/planejamento/planejamento-detail/ficha/secoes/SeloBadge";
 import { SeloObservacoesBadge, SeloProvaBadge, SeloRelacionadoBadge } from "@/components/planejamento/planejamento-detail/SelosAuxiliares";
-import { BomSecoes } from "@/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes";
+import { BomSecoes, AvisoDistribuicao } from "@/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes";
 import { baseCustoPlanejamento, baseMarkupComMO, estimativaComCustosAdicionais, moEmbutidaDoCusto, previstoDaFicha } from "@/components/planejamento/planejamento-detail/custo-base";
 import { somaCustosAdicionais } from "@/lib/custo";
 import { artigosTecidoPrincipais } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
@@ -2033,6 +2033,9 @@ function PlanejamentoDetailConteudo({
         <fieldset disabled={salvandoNovo} aria-busy={salvandoNovo} className="flex flex-col gap-6 min-w-0 border-0 p-0 m-0">
           {/* Fix visual (prévia R13): o container usa `flex flex-col gap-6` e NÃO `space-y-6` — os grupos A/B abaixo são <fieldset> com `m-0`,
               e no Tailwind v4 o `space-y-*` (`:where(...)`, especificidade 0) perdia para o `m-0` e a Peça Teste colava na seção anterior; o `gap` não é margem. */}
+          {/* Distribuição por loja do plano (Ruling 85 / P-57): "Carregando…" ou o erro com "Tentar de novo". FORA do grupo A de propósito — o grupo A é `fieldset disabled` (e `pointer-events-none`) para quem só
+              edita a Peça Teste, e o botão dentro dele ficava desabilitado justo para quem precisa dele (o Salvar da Peça Teste espera a distribuição). Fica no topo do corpo, sem herdar nenhum fieldset de só leitura. */}
+          {fichaVisivel && <AvisoDistribuicao d={ficha.distribuicao} />}
           {/* R9 — grupo A (do início até "Preço e Custos"): trava por `sheetSomenteLeitura` (a Peça Teste, logo depois, tem a própria permissão).
               `space-y-6` no próprio grupo (um `contents` perderia o espaçamento entre as seções — lição B1). */}
           <ReadOnlyScope value={perm.sheetSomenteLeitura}>

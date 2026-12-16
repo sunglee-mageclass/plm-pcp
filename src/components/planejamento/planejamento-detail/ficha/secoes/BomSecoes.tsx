@@ -132,7 +132,8 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
 
   return (
     <>
-      <AvisoDistribuicao d={ficha.distribuicao} />
+      {/* O aviso da distribuição por loja (com o "Tentar de novo") NÃO mora aqui: estas seções ficam no grupo A do Sheet, que o `fieldset disabled` desabilita para quem só edita a Peça Teste — o botão
+          herdava o disabled. O `PlanejamentoDetail` o renderiza (`AvisoDistribuicao`, exportado acima) FORA desse fieldset (revisão final da E1, pré-deploy). */}
       <SecaoBom id="tecidos" titulo="Tecidos / Forros / Entretelas" numero={numeros?.tecidos} selo={ficha.selos.tecidos && <SeloBadge selo={ficha.selos.tecidos} />} oculta={!vv.tecidos}>
         {!carregando && !ordemEnviada && ficha.podeEditar && (
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">

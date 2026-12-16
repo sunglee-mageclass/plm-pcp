@@ -516,6 +516,21 @@ describe("distribuição por loja ainda não carregada: o Salvar espera e a cor 
     expect(dados).toMatch(/queryKey: chaveDistribuicaoPlano\(modeloId\),\s*enabled: on,\s*retry: 1/);
     expect(ler("src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts")).toContain("const distribuicaoPendente = habilitada && !a.isComprado && !dados.distribuicaoPronta;");
   });
+
+  it("revisão final (pré-deploy): o aviso da distribuição — e o 'Tentar de novo' dele — mora FORA do `fieldset` de somente leitura do grupo A (quem só edita a Peça Teste tem o grupo A desabilitado e `pointer-events-none`, mas precisa tentar de novo)", () => {
+    const ler = (p: string) => readFileSync(process.cwd() + "/" + p, "utf8");
+    const pd = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    const bom = ler("src/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes.tsx");
+    expect(bom).not.toContain("<AvisoDistribuicao d={ficha.distribuicao} />"); // dentro das seções (grupo A) o botão herdava o `disabled`
+    expect(pd).toContain('import { BomSecoes, AvisoDistribuicao } from "@/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes";');
+    expect(pd.split("<AvisoDistribuicao d={ficha.distribuicao} />").length - 1).toBe(1);
+    const i = pd.indexOf("<AvisoDistribuicao d={ficha.distribuicao} />");
+    // dentro do corpo (depois do fieldset do 1º Salvar do card novo) e ANTES do grupo A (`sheet-grupo-antes-peca-teste`) — nunca dentro de um fieldset de somente leitura
+    expect(i).toBeGreaterThan(pd.indexOf("<fieldset disabled={salvandoNovo}"));
+    expect(i).toBeLessThan(pd.indexOf('data-testid="sheet-grupo-antes-peca-teste"'));
+    expect(pd.slice(pd.indexOf("<fieldset disabled={salvandoNovo}"), i)).not.toContain("<fieldset disabled={perm.sheetSomenteLeitura}");
+    expect(pd.slice(i - 400, i)).toContain("fichaVisivel &&");
+  });
 });
 
 // ── §13.4: o CAD/Explosão leem os TAMANHOS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
