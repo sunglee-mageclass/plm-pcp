@@ -48,7 +48,8 @@ import { OcDocumentoPrint, type OcDocModelo, type OcDocItem } from "@/components
 import { useFilterState } from "@/hooks/useFilterState";
 import { useResponsavelFilter, SENTINEL_UUID } from "@/hooks/useResponsavelFilter";
 import { OcTecidoForm } from "@/components/oc-tecido/OcTecidoForm";
-import { entradaDeOc, payloadEntrada, resumoEntrada } from "@/lib/entrada-sugestoes";
+import { EMBED_ENTRADA_COLECAO, blocosObservacoesOc, entradaDeOc, filtrarOcsPorEntrada, payloadEntrada, resumoEntrada } from "@/lib/entrada-sugestoes";
+import { useFiltrosEntradaOc } from "@/components/oc-tecido/useFiltrosEntradaOc";
 import { OcAcoesSalvar, MOTIVO_MODO_DESCONHECIDO } from "@/components/oc-tecido/OcAcoesSalvar";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { textoApagarTodosItensOc } from "@/lib/confirmacoes-textos";
@@ -95,22 +96,31 @@ function OcTecidoPage() {
   const [filterEmpresa, setFilterEmpresa] = useFilterState("oc-tecido", "Fornecedor", []);
   const respF = useResponsavelFilter("oc-tecido");
   const [filterAlerta, setFilterAlerta] = useFilterState("oc-tecido", "Alerta", []);
+  const entradaF = useFiltrosEntradaOc(); // Entrada · Coleção/Subcoleção/Mês/Ano (as opções vêm do hook; o Sheet nunca as lê)
   const [openNew, setOpenNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<OC | null>(null);
 
   const { data: ocs = [] } = useQuery({
-    queryKey: ["ocs_tecido", tab, filterEmpresa.join(","), respF.tipo.join(","), respF.pessoaId.join(","), filterAlerta.join(",")],
+    queryKey: ["ocs_tecido", tab, filterEmpresa.join(","), respF.tipo.join(","), respF.pessoaId.join(","), filterAlerta.join(","), entradaF.colecoes.join(","), entradaF.subcolecoes.join(","), entradaF.meses.join(","), entradaF.anos.join(",")],
     enabled: tab !== "estoque" && tab !== "rolos", // essas abas não listam OCs
     queryFn: async () => {
       // Recebidos trazem o status de alerta dos itens (p/ badge na lista + filtro).
-      const sel = tab === "recebido" ? "*, ocs_tecido_itens!oc_tecido_id(cq_alerta_status, cq_ok, cancelado)" : "*";
+      // + o nome ATUAL da coleção da Entrada (embed), nas 2 abas — o filtro Entrada · Coleção compara por ele.
+      const sel =
+        tab === "recebido"
+          ? `*, ocs_tecido_itens!oc_tecido_id(cq_alerta_status, cq_ok, cancelado), ${EMBED_ENTRADA_COLECAO}`
+          : `*, ${EMBED_ENTRADA_COLECAO}`;
       let q = supabase.from("ocs_tecido").select(sel).eq("status", tab as OCStatus).eq("is_rolo" as never, false as never).order("created_at", { ascending: false });
       if (filterEmpresa.length) q = q.in("empresa_id", filterEmpresa);
       if (respF.idsFiltro) q = q.in("responsavel_id", respF.idsFiltro.length ? respF.idsFiltro : [SENTINEL_UUID]);
+      // Entrada: mês (ordem) e ano filtram no servidor; coleção e subcoleção, no cliente, pelo nome (abaixo).
+      if (entradaF.meses.length) q = q.in("entrada_mes", entradaF.meses.map(Number));
+      if (entradaF.anos.length) q = q.in("entrada_ano", entradaF.anos);
       const { data, error } = await q;
       if (error) throw error;
       let rows = (data ?? []) as any[];
+      rows = filtrarOcsPorEntrada(rows, { colecoes: entradaF.colecoes, subcolecoes: entradaF.subcolecoes });
       if (tab === "recebido" && filterAlerta.length)
         rows = rows.filter((oc) => (oc.ocs_tecido_itens ?? []).some((it: any) => filterAlerta.includes(it.cq_alerta_status ?? "")));
       return rows as unknown as OC[];
@@ -191,7 +201,7 @@ function OcTecidoPage() {
       colunasItem: { nome: "Artigo", variante: "Cor / Variante", qtd: "Qtd pedida", preco: "Preço un.", subtotal: "Subtotal" },
       itens,
       totalPrevisto: fmtMoney(total),
-      observacoes: [{ titulo: "Observações de entrega", texto: (oc as any)?.observacoes_entrega }],
+      observacoes: blocosObservacoesOc((oc as any)?.entrada, (oc as any)?.observacoes_entrega),
     };
   };
 
@@ -336,6 +346,7 @@ function OcTecidoPage() {
                         { id: "cancelado", nome: "Cancelado" },
                       ] }]
                     : []),
+                  ...entradaF.filtros,
                 ]}
               />
             </>
@@ -1170,9 +1181,7 @@ export function OcDialog({
       colunasItem: { nome: "Artigo", variante: "Cor / Variante", qtd: "Qtd pedida", preco: "Preço un.", subtotal: "Subtotal" },
       itens,
       totalPrevisto: fmtMoney(total),
-      observacoes: [
-        { titulo: "Observações de entrega", texto: draft.observacoes_entrega },
-      ],
+      observacoes: blocosObservacoesOc(draft.entrada.texto, draft.observacoes_entrega),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, items, artigoMap, varianteMap, empresas]);

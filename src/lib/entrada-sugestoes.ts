@@ -12,6 +12,7 @@
  */
 import { normNomeImport } from "@/lib/import/nome-norm";
 import { nomeMesPt } from "@/lib/meses-pt";
+import { rotuloColecao } from "@/lib/colecao-rotulo";
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Tipos
@@ -79,6 +80,11 @@ const RE_COMECA_EM_PALAVRA = /^[\p{L}\p{N}\p{M}]/u;
 
 const tem = (s: string | null | undefined): s is string => typeof s === "string" && s.trim() !== "";
 const norm = (s: string): string => normNomeImport(s);
+
+/** O rótulo do mês como a pessoa o vê: o da loja ("Novembro"); se a loja o escreve de outro jeito (numérico: "11"), com o nome em português ("11 (Novembro)"). */
+function rotuloDoMes(m: { ordem: number; rotulo: string }, pt: string): string {
+  return norm(pt) === norm(m.rotulo) ? m.rotulo : `${m.rotulo} (${pt})`;
+}
 
 function inicioDasPalavras(s: string): number[] {
   return Array.from(s.matchAll(RE_PALAVRA), (m) => m.index as number);
@@ -182,8 +188,7 @@ function montarCandidatos(opcoes: OpcoesEntrada, dado: EntradaDado): Candidato[]
   for (const m of [...(opcoes.meses ?? [])].sort((a, b) => a.ordem - b.ordem)) {
     const pt = nomeMesPt(m.ordem);
     if (pt === null || !tem(m.rotulo)) continue; // ordem fora de 1..12 não pode virar dado (CHECK da coluna)
-    const rotulo = norm(pt) === norm(m.rotulo) ? m.rotulo : `${m.rotulo} (${pt})`;
-    add({ grupo: "mes", rotulo, escrever: m.rotulo, valor: { ordem: m.ordem } }, [m.rotulo, pt]);
+    add({ grupo: "mes", rotulo: rotuloDoMes(m, pt), escrever: m.rotulo, valor: { ordem: m.ordem } }, [m.rotulo, pt]);
   }
   // 4) Ano
   for (const ano of opcoes.anos ?? []) {
@@ -382,4 +387,102 @@ export function resumoEntrada(v: unknown): string {
   const s = texto.trim();
   if (s === "") return "—";
   return s.length > 48 ? s.slice(0, 48) + "…" : s;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Lista de OCs (filtros) · impressão da OC
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Embed PostgREST da coleção escolhida na Entrada (`ocs_tecido.entrada_colecao_id` → `colecoes.nome`, da mesma loja pelo RLS), com o alias
+ * `entrada_col`: dá o nome ATUAL do OTB (renomear a coleção acompanha). Entra no `select` da lista das 2 abas, junto das colunas `entrada*`.
+ */
+export const EMBED_ENTRADA_COLECAO = "entrada_col:colecoes!entrada_colecao_id(nome)";
+
+type OcComEntrada = { entrada_colecao?: string | null; entrada_col?: unknown; entrada_subcolecao?: string | null };
+
+/**
+ * A coleção da Entrada de uma OC carregada da lista: o nome ATUAL da coleção do OTB (embed `entrada_col`), senão o texto guardado
+ * (`entrada_colecao`, com trim); vazio = `null`. É a MESMA regra do rótulo da coleção de um card (`rotuloColecao`).
+ */
+export function rotuloEntradaColecao(oc: OcComEntrada | null | undefined): string | null {
+  const c = oc?.entrada_col as { nome?: string | null } | { nome?: string | null }[] | null | undefined;
+  const nome = Array.isArray(c) ? c[0]?.nome : c?.nome;
+  return rotuloColecao({ colecao: oc?.entrada_colecao, colecaoNome: nome });
+}
+
+/**
+ * Filtros Coleção/Subcoleção da lista de OCs (no cliente — mês e ano filtram no servidor). Compara por `normNomeImport` (sem acento/caixa, espaços
+ * juntados) e pelo NOME inteiro: a coleção pelo rótulo atual (`rotuloEntradaColecao`), a subcoleção pelo texto guardado. Vários nomes no mesmo
+ * filtro = OU; coleção E subcoleção = E; lista vazia = não filtra (devolve a própria lista). OC sem o dado some assim que o filtro está ativo.
+ */
+export function filtrarOcsPorEntrada<T extends OcComEntrada>(ocs: T[], f: { colecoes: string[]; subcolecoes: string[] }): T[] {
+  const conjunto = (nomes: readonly string[]) => new Set(nomes.map(norm).filter((n) => n !== ""));
+  const colecoes = conjunto(f.colecoes);
+  const subcolecoes = conjunto(f.subcolecoes);
+  if (colecoes.size === 0 && subcolecoes.size === 0) return ocs;
+  return ocs.filter((oc) => {
+    if (colecoes.size > 0 && !colecoes.has(norm(rotuloEntradaColecao(oc) ?? ""))) return false;
+    if (subcolecoes.size > 0 && !subcolecoes.has(norm(oc.entrada_subcolecao ?? ""))) return false;
+    return true;
+  });
+}
+
+/** Opção de um filtro da lista (o formato `{ id, nome }` do `FilterButton`). */
+export type OpcaoFiltroEntrada = { id: string; nome: string };
+
+const ORDEM_NOMES = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+/** Nomes distintos (sem acento/caixa; vale o 1º escrito), em ordem alfabética ("Semana 2" antes de "Semana 10"); `id` = o próprio nome (o filtro compara por nome). */
+function opcoesPorNome(nomes: Iterable<string>): OpcaoFiltroEntrada[] {
+  const vistos = new Set<string>();
+  const out: OpcaoFiltroEntrada[] = [];
+  for (const bruto of nomes) {
+    const nome = tem(bruto) ? bruto.trim() : "";
+    const n = norm(nome);
+    if (n === "" || vistos.has(n)) continue;
+    vistos.add(n);
+    out.push({ id: nome, nome });
+  }
+  return out.sort((a, b) => ORDEM_NOMES.compare(a.nome, b.nome));
+}
+
+/**
+ * As opções dos 4 filtros da lista de OCs a partir das opções do servidor. Coleção: as do OTB e as de texto livre, sem repetir nome. Subcoleção
+ * (R10): TODAS as subcoleções de todas as coleções, distintas por nome — não depende do filtro de coleção. Mês: `id = String(ordem)` (identidade
+ * do mês; o nome é rótulo da loja), na ordem do ano. Ano: na ordem do servidor. Sem `opcoes` (carregando/erro) = 4 listas vazias.
+ */
+export function opcoesFiltroEntrada(opcoes: OpcoesEntrada | null | undefined): {
+  colecoes: OpcaoFiltroEntrada[];
+  subcolecoes: OpcaoFiltroEntrada[];
+  meses: OpcaoFiltroEntrada[];
+  anos: OpcaoFiltroEntrada[];
+} {
+  if (!opcoes) return { colecoes: [], subcolecoes: [], meses: [], anos: [] };
+  const colecoes = opcoes.colecoes ?? [];
+  const meses: OpcaoFiltroEntrada[] = [];
+  for (const m of [...(opcoes.meses ?? [])].sort((a, b) => a.ordem - b.ordem)) {
+    const pt = nomeMesPt(m.ordem);
+    if (pt === null || !tem(m.rotulo)) continue; // ordem fora de 1..12 não existe como dado (CHECK da coluna)
+    meses.push({ id: String(m.ordem), nome: rotuloDoMes(m, pt) });
+  }
+  return {
+    colecoes: opcoesPorNome(colecoes.map((c) => c.nome)),
+    subcolecoes: opcoesPorNome(colecoes.flatMap((c) => c.subcolecoes ?? [])),
+    meses,
+    anos: (opcoes.anos ?? []).filter((a) => tem(a)).map((a) => a.trim()).filter((a, i, l) => l.indexOf(a) === i).map((a) => ({ id: a, nome: a })),
+  };
+}
+
+/**
+ * Os blocos de observação do documento impresso da OC (`OcDocModelo.observacoes`): a Entrada (texto aparado) ANTES de "Observações de entrega".
+ * Entrada vazia = o bloco nem entra (e o `OcDocumentoPrint` já pula `texto` vazio das observações). Os 2 montadores da OC de Tecido (a lista e o
+ * Sheet) usam esta função.
+ */
+export function blocosObservacoesOc(
+  entradaTexto: string | null | undefined,
+  observacoesEntrega: string | null | undefined,
+): { titulo: string; texto: string | null | undefined }[] {
+  const entrada = aparado(entradaTexto);
+  return [...(entrada != null ? [{ titulo: "Entrada", texto: entrada }] : []), { titulo: "Observações de entrega", texto: observacoesEntrega }];
 }
