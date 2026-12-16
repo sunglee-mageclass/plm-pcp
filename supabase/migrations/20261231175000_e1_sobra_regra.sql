@@ -32,14 +32,14 @@
 --   NOTA (passo 7 da correcao, fora desta migration): o passo 7 de `_e1_correcao_card` copia `grade_total` do card para `cad_grades` (CAD ainda nao cortado); numa linha com SOBRA CONFIRMADA isso grava total (74) com
 --   tamanhos (72). Raro: so um card que esta na lista por OUTRO motivo, tem CAD nao cortado E ganhou uma confirmacao entre o site e a correcao. Quem passa a gravar `cad_grades` nos tamanhos e a 176000 (Explosao/CAD).
 --   A lista (`_e1_correcao_lista_core`) tambem ainda compara a copia do plano e o CAD com `grade_total` - cards com sobra confirmada podem aparecer sob PLANO/CAD ate a 176000 espelhar a marca. Ver o relatorio da D1.
--- DEPLOY: banco ANTES do site, na ordem 130000 -> 140000 -> 150000 -> 160000 -> 170000 -> 175000 -> 176000 -> `_e1_autor_preencher_rodar()` (kit) -> SITE -> correcao (lista aprovada) -> 180000 (a trava).
+-- DEPLOY: o banco INTEIRO antes do site, na ordem 130000 -> 140000 -> 150000 -> 160000 -> 170000 -> 175000 -> 176000 -> `_e1_autor_preencher_rodar()` (kit) -> correcao (lista aprovada, gerada DEPOIS do autor) -> 180000 (a trava) -> Entrada 250000 -> 260000 -> SITE por ULTIMO.
 -- Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- TRAVAS (por isso HORARIO CALMO): ALTER TABLE ... ADD COLUMN (metadado; AccessExclusive por um instante) em plan_tecido_variantes e depois em modelo_grades (a ordem dos gravadores: plano antes do card;
 -- num deadlock quem cai e a migration) e CREATE TRIGGER (SHARE ROW EXCLUSIVE em modelo_grades: bloqueia ESCRITA por um instante, leitura segue). Nada em auth/storage/realtime. lock_timeout 1500ms:
 -- 55P03 ou 40P01 = nada mudou, rodar de novo. Idempotente: a 2a ida nao faz DDL nenhum (colunas e gatilho ja no lugar) e so reescreve as funcoes iguais.
 -- GUARDA (P0001 e1b7_dep, nada muda): dependencias no md5 COMPLETO; cada redefinida no ANTES ou no DEPOIS; as 6 novas todas ausentes ou todas no DEPOIS; as 8 colunas todas ausentes ou todas presentes com o tipo
 -- certo; o gatilho, se existe, na definicao esperada. (A funcao do gatilho NEUTRA - o estado que o _down deixa - conta como ausente: reaplicar a ida depois do _down a religa.) Reaplicar a 175000 DEPOIS da 176000 e recusado (a 176000 redefine `_e1_grade_gravar` e `_e1_plano_derivar`, que esta guarda pina).
--- Volta (LIFO): SITE -> 180000_down -> [_e1_correcao_desfazer] -> 176000_down -> supabase/rollback/20261231175000_e1_sobra_regra_down.sql (devolve os 4 ANTES, DROP das funcoes novas, NEUTRALIZA o gatilho; as colunas
+-- Volta (LIFO): SITE -> Entrada 260000_down -> 250000_down -> 180000_down -> [_e1_correcao_desfazer] -> 176000_down -> supabase/rollback/20261231175000_e1_sobra_regra_down.sql (devolve os 4 ANTES, DROP das funcoes novas, NEUTRALIZA o gatilho; as colunas
 -- FICAM) -> (_down_drop opcional, horario calmo: DROP TRIGGER + DROP FUNCTION + DROP COLUMN das 8) -> 170000_down ... O _down RECUSA se alguma outra funcao de public ainda usa as novas (desfaca a 176000 antes).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._e1_destrinchar(integer,jsonb,text[],text)
