@@ -15,9 +15,18 @@
 // tocar no banco); a fase 1 chama `_integracao_ler_loja` (loja ≠ loja da chave ⇒ 403 loja_nao_autorizada: nada entregue,
 // nada confirmado, registrado no Log de acessos, sem contar no bloqueio de IP nem no limite por minuto); a resposta sai em
 // objetos chave-valor com as variantes aninhadas (resposta.ts). A confirmação (fase 2) não mudou.
+// Pai por cor (dez/2026, T4): a resposta sai com 1 objeto POR COR (resposta.ts). `validarFormato` ganhou o contrato do pai e FALHA FECHADO
+// (500, `confirmar` nunca chamado): `tipo` ∈ {produto, pai, variante}; toda `pai`/`variante` com `variante_key` (texto não vazio); `pai`
+// sem repetição por `variante_key`; toda `variante` com um `pai` da mesma `variante_key` — nunca um "pai = produto" com filhas
+// penduradas (a variante sem pai é o integrado ANTES desta mudança, que o banco ainda não migrou: melhor 500 que um corpo errado).
+// O produto SEM cor×tamanho (zero pais e zero variantes) segue valendo (1 objeto `cor_chave: null`). `cor_chave` é chave reservada.
+// A1 (bug do 53º, pré-voo desta frente): o banco entrega `aviamentos` como posição de `valores` e de `chaves_colunas`; `traduzirAviamentos`
+// (resposta.ts) o move para `linha.aviamentos` ANTES do `validarFormato` — na rota (normal e teste) e no `entregar` (Gerar JSON) —,
+// senão a chave reservada derrubava a API inteira de toda loja com `aviamentos` marcado. A coleta de fotos de `entregar` não mudou: a
+// foto é do PRODUTO (linha `produto`), repetida em cada pai.
 import { lerParametros } from "./parametros";
 import {
-  CAMINHO_FOTO_EXEMPLO, CHAVES_RESERVADAS, caminhosFoto, montarResposta, type RespostaApi, type RespostaLer,
+  CAMINHO_FOTO_EXEMPLO, CHAVES_RESERVADAS, caminhosFoto, montarResposta, traduzirAviamentos, type RespostaApi, type RespostaLer,
 } from "./resposta";
 
 export type Confirmacao = {
@@ -109,7 +118,10 @@ function agendarLimpeza(deps: DepsRota, tenantId: string | null): void {
 // chaves (`chaves_colunas`) são textos simples [a-z0-9_] fora dos nomes reservados da identificação (produto_id, loja_id,
 // loja_nome, integrado_em, variantes) e do protótipo — fora disso, 500 fail-closed.
 // tecav: `aviamentos` também é reservado (campo PRÓPRIO do produto, array aninhado — CHAVES_RESERVADAS) — uma
-// `chaves_colunas` que o traga cai no mesmo 500 fail-closed abaixo (a validação itera CHAVES_RESERVADAS).
+// `chaves_colunas` que o traga cai no mesmo 500 fail-closed abaixo (a validação itera CHAVES_RESERVADAS). Atenção: a posição REAL
+// de `aviamentos` que o banco manda já foi traduzida por `traduzirAviamentos` antes daqui; só chega reservada a que sobrar (repetida).
+// Pai por cor: `cor_chave` também é reservada (5ª chave de identificação). Contrato por modelo: 1 linha `produto`; cada `pai`/`variante`
+// com `variante_key` texto não vazio; nenhum `pai` repetido; toda `variante` com o `pai` da sua cor.
 function validarFormato(r: RespostaLer): void {
   if (r.chaves_colunas !== undefined) {
     if (!Array.isArray(r.chaves_colunas)) throw new Error("formato invalido: chaves");
@@ -122,12 +134,21 @@ function validarFormato(r: RespostaLer): void {
   for (const pr of r.produtos ?? []) {
     if (!Array.isArray(pr.linhas)) throw new Error("formato invalido: linhas");
     let nProduto = 0;
+    const pais = new Set<string>();
+    const filhas: string[] = [];
     for (const l of pr.linhas) {
       if (!Array.isArray(l.valores)) throw new Error("formato invalido: valores");
-      if (l.tipo === "produto") nProduto += 1;
-      else if (l.tipo !== "variante") throw new Error("formato invalido: tipo");
+      if (l.tipo === "produto") { nProduto += 1; continue; }
+      if (l.tipo !== "pai" && l.tipo !== "variante") throw new Error("formato invalido: tipo");
+      if (typeof l.variante_key !== "string" || l.variante_key === "") throw new Error("formato invalido: variante_key");
+      if (l.tipo === "pai") {
+        if (pais.has(l.variante_key)) throw new Error("formato invalido: pai repetido");
+        pais.add(l.variante_key);
+      } else filhas.push(l.variante_key);
     }
     if (nProduto !== 1) throw new Error("formato invalido: linha do produto");
+    // toda variante precisa do pai da sua cor (inclusive o legado com variantes e ZERO pais: nunca "pai = produto" com filhas)
+    if (filhas.some((k) => !pais.has(k))) throw new Error("formato invalido: variante sem pai");
   }
 }
 
@@ -141,8 +162,10 @@ export type DepsEntrega = {
 /** Fase 1½ (fotos SÓ da própria loja + links assinados) + fase 2 (confirmar) + montagem — ÚNICA para a API (modo normal)
  *  e o Gerar JSON (modo manual). `corpo` só existe com conf.status === "ok". Lança em formato inválido. */
 export async function entregar(
-  r: RespostaLer, deps: DepsEntrega, geradoEm: string,
+  entrada: RespostaLer, deps: DepsEntrega, geradoEm: string,
 ): Promise<{ conf: Confirmacao; corpo: RespostaApi | null }> {
+  // A1: `aviamentos` posicional → `linha.aviamentos` ANTES de validar e de achar o índice da foto (idempotente: a rota já traduziu)
+  const r = traduzirAviamentos(entrada);
   validarFormato(r);
   // Fase 1½ — fotos: só caminhos CANÔNICOS da PRÓPRIA loja (inv. #2); o resto é descartado e contado (fail closed).
   const idxFoto = (r.chaves_colunas ?? []).indexOf("foto");
@@ -194,9 +217,12 @@ export async function tratarRequisicao(req: Request, deps: DepsRota): Promise<Re
     const chave = m ? m[1] : "";
     const p = lerParametros(new URL(req.url));
     if (!p) return respostaErro(400, "parametro_invalido");
-    const r = await deps.ler({
+    const lida = await deps.ler({
       hash: await deps.hashChave(chave), loja: p.loja, incluir: p.incluir, cursor: p.cursor, limite: p.limite, modo: p.modo, ip,
     });
+    // A1: o formato REAL de `aviamentos` (posicional) vira `linha.aviamentos` antes de qualquer validação/montagem (só no status ok:
+    // os demais status não trazem produtos). Não muta `lida`.
+    const r = lida.status === "ok" ? traduzirAviamentos(lida) : lida;
     if (r.status !== "ok") {
       agendarLimpeza(deps, r.tenant_id ?? null);
       const { codigo, erro } = httpDe(r.status);

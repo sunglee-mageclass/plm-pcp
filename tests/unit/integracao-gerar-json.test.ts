@@ -8,6 +8,8 @@ import {
 import type { ProdutoLista } from "@/lib/integracao/produtos";
 
 const T = "11111111-1111-4111-8111-111111111111";
+const VK1 = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; // pai por cor (T4): `variante_key` da cor do m1
+const VK2 = "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ENTRADA = { modelo_ids: ["m1", "m2"], loja: T };
 const LER: RespostaLer = {
   status: "ok", modo: "manual", acesso_id: "ac1", tenant_id: T, loja: { id: T, nome: "Loja X" },
@@ -15,8 +17,9 @@ const LER: RespostaLer = {
   pagina: { limite: 2, maximo: 50 },
   produtos: [
     { modelo_id: "m1", estado: "integravel", assinatura: "s1", integrado_em: null, linhas: [
-      { tipo: "produto", loja_nome: "Loja X", valores: ["Saia", "SAI001", [`${T}/fotos_modelo/a.jpg`, `outra-loja/fotos_modelo/x.jpg`, `${T}/../x.jpg`, `${T}/fotos_modelo/sumiu.jpg`]] },
-      { tipo: "variante", loja_nome: "Loja X", valores: ["Saia P", "SAI001-P", []] }] },
+      { tipo: "produto", loja_nome: "Loja X", variante_key: null, tamanho_key: null, valores: ["Saia", "SAI001", [`${T}/fotos_modelo/a.jpg`, `outra-loja/fotos_modelo/x.jpg`, `${T}/../x.jpg`, `${T}/fotos_modelo/sumiu.jpg`]] },
+      { tipo: "pai", loja_nome: "Loja X", variante_key: VK1, tamanho_key: null, valores: ["Saia Preta", "SAI001-PR", []] },
+      { tipo: "variante", loja_nome: "Loja X", variante_key: VK1, tamanho_key: "P", valores: ["Saia Preta P", "SAI001-PR-P", []] }] },
     { modelo_id: "m2", estado: "integravel", assinatura: "s2", integrado_em: null, linhas: [{ tipo: "produto", valores: ["Blusa", "BLU002", []] }] },
   ],
   fora: [{ modelo_id: "m9", nome: "Calça", ref: "CAL9", motivo: "nao_integravel" }],
@@ -59,7 +62,7 @@ describe("gerarJson — orquestração (deps falsas)", () => {
     expect(r.json.versao).toBe(1);
     expect(r.json.modo).toBe("manual");
     expect(r.json.proximo_cursor).toBeNull();
-    expect(r.json.pagina).toEqual({ limite: 2, maximo: 50 });
+    expect(r.json.pagina).toEqual({ limite: 2, maximo: 50, produtos: 2 }); // pai por cor: `produtos` = modelos (m1 + m2), não objetos
     expect(r.json.gerado_em).toBe("2026-10-04T18:32:09.871Z");
     expect(r.json.produtos.map((p) => p.integrado_em)).toEqual(["2026-10-04T18:32:10.214532+00:00", "2026-10-01T10:00:00+00:00"]);
     expect(r.json.produtos[0].variantes).toHaveLength(1);
@@ -138,6 +141,37 @@ describe("gerarJson — orquestração (deps falsas)", () => {
     const ruim: RespostaLer = { ...LER, produtos: [{ modelo_id: "m1", estado: "integravel", assinatura: "s", integrado_em: null, linhas: [
       { tipo: "produto", valores: ["A", "A1", []] }, { tipo: "produto", valores: ["B", "B1", []] }] }] };
     const d = deps({ ler: vi.fn(async () => ruim) });
+    expect(await gerarJson(ENTRADA, d)).toEqual({ ok: false, erro: { code: "ERRO_INTERNO", message: "gerar_json_falhou" } });
+    expect(d.assinarFotos).not.toHaveBeenCalled();
+    expect(d.confirmar).not.toHaveBeenCalled();
+  });
+  it("pai por cor: 2 cores no m1 => 2 objetos no arquivo (cada um com as fotos do produto e as filhas da cor); pagina.produtos continua = 2 modelos", async () => {
+    const duasCores: RespostaLer = { ...LER, produtos: [{ ...LER.produtos![0], linhas: [...LER.produtos![0].linhas,
+      { tipo: "pai", loja_nome: "Loja X", variante_key: VK2, tamanho_key: null, valores: ["Saia Azul", "SAI001-AZ", []] },
+      { tipo: "variante", loja_nome: "Loja X", variante_key: VK2, tamanho_key: "M", valores: ["Saia Azul M", "SAI001-AZ-M", []] }] }, LER.produtos![1]] };
+    const d = deps({ ler: vi.fn(async () => duasCores) });
+    const r = await gerarJson(ENTRADA, d);
+    if (!r.ok || r.vazio) throw new Error("esperava json");
+    expect(r.json.produtos.map((p) => [p.produto_id, p.cor_chave, p.nome, p.variantes.map((v) => v.nome)])).toEqual([
+      ["m1", VK1, "Saia Preta", ["Saia Preta P"]], ["m1", VK2, "Saia Azul", ["Saia Azul M"]], ["m2", null, "Blusa", []]]);
+    expect(r.json.produtos[1].foto).toEqual(r.json.produtos[0].foto); // a foto é do produto: repetida em cada cor
+    expect(r.json.pagina).toEqual({ limite: 2, maximo: 50, produtos: 2 });
+    // confirmar é por MODELO (não por cor): continua 2 entradas
+    expect(vi.mocked(d.confirmar).mock.calls[0][1].produtos).toEqual([{ modelo_id: "m1", assinatura: "s1" }, { modelo_id: "m2", assinatura: "s2" }]);
+  });
+  it("A1: `aviamentos` no formato REAL do banco (posicional, em chaves_colunas e valores) NÃO derruba o Gerar JSON — vai aninhado em cada pai", async () => {
+    const AVI = [{ categoria: "Botão", subcategoria: "Metal" }];
+    const real: RespostaLer = { ...LER, colunas: [...LER.colunas!, "Aviamentos"], chaves_colunas: [...LER.chaves_colunas!, "aviamentos"],
+      produtos: LER.produtos!.map((p) => ({ ...p, linhas: p.linhas.map((l) => ({ ...l, valores: [...l.valores, l.tipo === "produto" ? AVI : []] })) })) };
+    const r = await gerarJson(ENTRADA, deps({ ler: vi.fn(async () => real) }));
+    if (!r.ok || r.vazio) throw new Error("esperava json");
+    expect(r.json.produtos.map((p) => [p.produto_id, p.aviamentos])).toEqual([["m1", AVI], ["m2", AVI]]);
+    expect("aviamentos" in r.json.produtos[0].variantes[0]).toBe(false);
+    expect(Object.keys(r.json.produtos[0])).toEqual(["produto_id", "cor_chave", "loja_id", "loja_nome", "integrado_em", "nome", "ref_sku", "foto", "aviamentos", "variantes"]);
+  });
+  it("variante sem pai (legado: integrado ANTES do pai por cor) falha fechado antes de assinar/confirmar", async () => {
+    const legado: RespostaLer = { ...LER, produtos: [{ ...LER.produtos![0], linhas: LER.produtos![0].linhas.filter((l) => l.tipo !== "pai") }] };
+    const d = deps({ ler: vi.fn(async () => legado) });
     expect(await gerarJson(ENTRADA, d)).toEqual({ ok: false, erro: { code: "ERRO_INTERNO", message: "gerar_json_falhou" } });
     expect(d.assinarFotos).not.toHaveBeenCalled();
     expect(d.confirmar).not.toHaveBeenCalled();

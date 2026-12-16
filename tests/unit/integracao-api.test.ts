@@ -5,14 +5,20 @@ import type { ProdutoLer, RespostaLer } from "@/lib/integracao/api/resposta";
 
 const CHAVE = "wish_live_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";
 const T = "11111111-1111-4111-8111-111111111111";
+// pai por cor (T4): `variante_key` das 2 cores usadas nos fixtures
+const VK1 = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const VK2 = "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const OK: RespostaLer = {
   status: "ok", modo: "normal", acesso_id: "ac1", chave_id: "k1", tenant_id: T, loja: { id: T, nome: "Loja X" },
   colunas: ["Nome", "Foto"], chaves_colunas: ["nome", "foto"], proximo_cursor: null, validade_foto_dias: 7,
   pagina: { limite: 50, maximo: 50 },
   produtos: [
+    // pai por cor: m1 = linha do produto + 1 pai (a cor) + 1 filha (cor × tamanho); m2 = produto sem cor×tamanho (zero pais, zero variantes)
     { modelo_id: "m1", estado: "integravel", assinatura: "s1", integrado_em: null, linhas: [
-      { tipo: "produto", loja_nome: "Loja X", valores: ["Saia", [`${T}/fotos_modelo/a.jpg`, `outra-loja/fotos_modelo/x.jpg`, `${T}/fotos_modelo/sumiu.jpg`]] },
-      { tipo: "variante", loja_nome: "Loja X", valores: ["Saia P", []] }] },
+      { tipo: "produto", loja_nome: "Loja X", variante_key: null, tamanho_key: null,
+        valores: ["Saia", [`${T}/fotos_modelo/a.jpg`, `outra-loja/fotos_modelo/x.jpg`, `${T}/fotos_modelo/sumiu.jpg`]] },
+      { tipo: "pai", loja_nome: "Loja X", variante_key: VK1, tamanho_key: null, valores: ["Saia Preta", []] },
+      { tipo: "variante", loja_nome: "Loja X", variante_key: VK1, tamanho_key: "P", valores: ["Saia Preta P", []] }] },
     { modelo_id: "m2", estado: "integravel", assinatura: "s2", integrado_em: null, linhas: [{ tipo: "produto", valores: ["Blusa", []] }] },
   ],
 };
@@ -435,7 +441,7 @@ describe("Release A2 (P-224 B+): loja obrigatória", () => {
     ] };
     const { d } = deps({ ler: vi.fn(async () => r2) });
     const j = await corpo(await tratarRequisicao(req(), d));
-    expect(j.produtos).toEqual([{ produto_id: "m1", loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z",
+    expect(j.produtos).toEqual([{ produto_id: "m1", cor_chave: null, loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z",
       nome: "Saia", ncm: null, foto: null, variantes: [] }]);
   });
   it("contrato estrito do aninhamento: sem linha 'produto', 2 linhas 'produto' ou tipo desconhecido => 500 sem confirmar", async () => {
@@ -455,9 +461,11 @@ describe("Release A2 (P-224 B+): loja obrigatória", () => {
     }
   });
   it("chaves reservadas/fora do formato/repetidas em chaves_colunas => 500 (nunca sobrescreve a identificação)", async () => {
-    // tecav: `aviamentos` é reservado (campo próprio do produto, array aninhado) — como chave_coluna cai no mesmo 500.
-    for (const chaves of [["produto_id", "foto"], ["nome", "variantes"], ["nome", "aviamentos"], ["__proto__", "foto"], ["constructor", "foto"],
-      ["Nome", "foto"], ["nome", "nome"], ["nome-x", "foto"], [1 as any, "foto"]]) {
+    // tecav: `aviamentos` é reservado (campo próprio do produto, array aninhado) — como chave_coluna cai no mesmo 500. ATENÇÃO (A1): a
+    // posição ÚNICA de `aviamentos` NÃO é mais 500 — é o formato REAL do banco e o site a traduz antes de validar (describe "A1" abaixo);
+    // só a REPETIDA (`["nome","aviamentos","aviamentos"]`) sobra reservada e cai aqui. Pai por cor: `cor_chave` também é reservada.
+    for (const chaves of [["produto_id", "foto"], ["cor_chave", "foto"], ["nome", "cor_chave"], ["nome", "variantes"], ["nome", "aviamentos", "aviamentos"],
+      ["__proto__", "foto"], ["constructor", "foto"], ["Nome", "foto"], ["nome", "nome"], ["nome-x", "foto"], [1 as any, "foto"]]) {
       const { d } = deps({ ler: vi.fn(async () => ({ ...OK, chaves_colunas: chaves }) as RespostaLer) });
       const r = await tratarRequisicao(req(), d);
       expect(r.status, JSON.stringify(chaves)).toBe(500);
@@ -470,16 +478,17 @@ describe("Release A2 (P-224 B+): loja obrigatória", () => {
     const comTecav: RespostaLer = { ...OK, chaves_colunas: ["nome", "subcategoria_tecido"], colunas: ["Nome", "Subcat"], produtos: [
       { modelo_id: "m1", estado: "integravel", assinatura: "s1", integrado_em: null, linhas: [
         { tipo: "produto", loja_nome: "Loja X", valores: ["Saia", "Malha Fina"], aviamentos: bom },
-        { tipo: "variante", loja_nome: "Loja X", valores: ["Saia P", "Malha Fina"] }] },
+        { tipo: "pai", loja_nome: "Loja X", variante_key: VK1, tamanho_key: null, valores: ["Saia Preta", "Malha Fina"] },
+        { tipo: "variante", loja_nome: "Loja X", variante_key: VK1, tamanho_key: "P", valores: ["Saia Preta P", "Malha Fina"] }] },
     ] };
     const { d } = deps({ ler: vi.fn(async () => comTecav) });
     const r = await tratarRequisicao(req(), d);
     expect(r.status).toBe(200);
     const j = await corpo(r);
-    const p = j.produtos[0];
+    const p = j.produtos[0]; // o PAI da cor: leva os aviamentos do produto
     expect(p.subcategoria_tecido).toBe("Malha Fina");
     expect(p.aviamentos).toEqual(bom);
-    expect(Object.keys(p)).toEqual(["produto_id", "loja_id", "loja_nome", "integrado_em", "nome", "subcategoria_tecido", "aviamentos", "variantes"]);
+    expect(Object.keys(p)).toEqual(["produto_id", "cor_chave", "loja_id", "loja_nome", "integrado_em", "nome", "subcategoria_tecido", "aviamentos", "variantes"]);
     expect(p.variantes[0].subcategoria_tecido).toBe("Malha Fina"); // posicional herdada
     expect("aviamentos" in p.variantes[0]).toBe(false); // sublinha nunca tem aviamentos
   });
@@ -491,6 +500,205 @@ describe("Release A2 (P-224 B+): loja obrigatória", () => {
     const { d } = deps({ ler: vi.fn(async () => semAvi) });
     const j = await corpo(await tratarRequisicao(req(), d));
     expect("aviamentos" in j.produtos[0]).toBe(false);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Integração PAI POR COR (T4): 1 objeto por cor + cor_chave + pagina.produtos; validarFormato FALHA FECHADO (500, confirmar NUNCA
+// chamado) para pai repetido, variante sem pai e pai/variante sem variante_key — nunca um "pai = produto" com filhas penduradas.
+// Cada caso NEGATIVO leva um CONTROLE positivo (a mesma estrutura sem o defeito dá 200): o 500 é pelo defeito, não pelo formato novo.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+type LinhaT = ProdutoLer["linhas"][number];
+const linProd = (valores: unknown[], extra: Partial<LinhaT> = {}): LinhaT => ({ tipo: "produto", loja_nome: "Loja X", variante_key: null, tamanho_key: null, valores, ...extra });
+const linPai = (vk: unknown, valores: unknown[]): LinhaT => ({ tipo: "pai", loja_nome: "Loja X", variante_key: vk as string, tamanho_key: null, valores });
+const linFilha = (vk: unknown, tk: string | null, valores: unknown[]): LinhaT => ({ tipo: "variante", loja_nome: "Loja X", variante_key: vk as string, tamanho_key: tk, valores });
+const lerLinhas = (linhas: LinhaT[], extra: Partial<RespostaLer> = {}): RespostaLer => ({ ...OK, chaves_colunas: ["nome", "foto"], colunas: ["Nome", "Foto"],
+  produtos: [{ modelo_id: "m1", estado: "integravel", assinatura: "s1", integrado_em: null, linhas }], ...extra });
+const FOTO_A = `${T}/fotos_modelo/a.jpg`;
+const BOM_OK = (): LinhaT[] => [linProd(["Saia", [FOTO_A]]), linPai(VK1, ["Saia Preta", []]), linFilha(VK1, "P", ["Saia Preta P", []])];
+async function rodar(r: RespostaLer, q = "") {
+  const { d } = deps({ ler: vi.fn(async () => r) });
+  const res = await tratarRequisicao(req(q), d);
+  return { d, res };
+}
+
+describe("pai por cor (T4): validarFormato fail-closed + formato da resposta", () => {
+  it("CONTROLE: produto + 1 pai + 1 filha, tudo coerente => 200 (o formato novo em si é aceito)", async () => {
+    const { d, res } = await rodar(lerLinhas(BOM_OK()));
+    expect(res.status).toBe(200);
+    expect(d.confirmar).toHaveBeenCalledTimes(1);
+  });
+  it("pai repetido → 500 erro_interno, confirmar NUNCA chamado", async () => {
+    const ok = await rodar(lerLinhas([...BOM_OK(), linPai(VK2, ["Saia Azul", []]), linFilha(VK2, "P", ["Saia Azul P", []])]));
+    expect(ok.res.status, "controle: 2 cores diferentes").toBe(200);
+    const { d, res } = await rodar(lerLinhas([...BOM_OK(), linPai(VK1, ["Saia Preta de novo", []])]));
+    expect(res.status).toBe(500);
+    expect(await corpo(res)).toEqual({ erro: "erro_interno" });
+    expect(d.confirmar).not.toHaveBeenCalled();
+    expect(d.assinarFotos).not.toHaveBeenCalled();
+  });
+  it("variante sem pai (legado com variantes) → 500, confirmar NUNCA chamado", async () => {
+    // (a) legado: produto + variantes e NENHUM pai; (b) variante de uma cor cujo pai não existe; (c) variante com a chave de outro pai
+    const casos: LinhaT[][] = [
+      [linProd(["Saia", [FOTO_A]]), linFilha(VK1, "P", ["Saia P", []])],
+      [linProd(["Saia", [FOTO_A]]), linFilha(null, "P", ["Saia P", []])],
+      [...BOM_OK(), linFilha(VK2, "M", ["Saia Azul M", []])],
+    ];
+    for (const linhas of casos) {
+      const { d, res } = await rodar(lerLinhas(linhas));
+      expect(res.status, JSON.stringify(linhas)).toBe(500);
+      expect(d.confirmar).not.toHaveBeenCalled();
+    }
+  });
+  it("pai/variante sem variante_key (ausente, null, vazia ou não-texto) → 500, confirmar NUNCA chamado", async () => {
+    expect((await rodar(lerLinhas(BOM_OK()))).res.status, "controle: com variante_key válida").toBe(200);
+    for (const vk of [undefined, null, "", 0, 123, {}, []]) {
+      for (const linhas of [
+        [linProd(["Saia", []]), linPai(vk, ["Saia Preta", []])],
+        [...BOM_OK(), linFilha(vk, "M", ["Saia Preta M", []])],
+      ]) {
+        const { d, res } = await rodar(lerLinhas(linhas));
+        expect(res.status, `${JSON.stringify(vk)} ${linhas.map((l) => l.tipo)}`).toBe(500);
+        expect(d.confirmar).not.toHaveBeenCalled();
+      }
+    }
+  });
+  it("chaves_colunas com cor_chave → 500 (chave reservada: nunca sobrescreve a identificação)", async () => {
+    const ok = await rodar(lerLinhas(BOM_OK(), { chaves_colunas: ["nome", "foto"] }));
+    expect(ok.res.status, "controle").toBe(200);
+    const { d, res } = await rodar(lerLinhas(BOM_OK().map((l) => ({ ...l, valores: ["x", ...l.valores] })), { chaves_colunas: ["cor_chave", "nome", "foto"] }));
+    expect(res.status).toBe(500);
+    expect(d.confirmar).not.toHaveBeenCalled();
+  });
+  it("produto com zero variantes e zero pais → 200 com 1 objeto cor_chave null", async () => {
+    const { d, res } = await rodar(lerLinhas([linProd(["Saia", [FOTO_A]])]));
+    expect(res.status).toBe(200);
+    expect(d.confirmar).toHaveBeenCalledTimes(1);
+    const j = await corpo(res);
+    expect(j.produtos).toEqual([{ produto_id: "m1", cor_chave: null, loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z",
+      nome: "Saia", foto: [`https://s/${FOTO_A}?t=1`], variantes: [] }]);
+    expect(j.pagina).toEqual({ limite: 50, maximo: 50, produtos: 1 });
+  });
+  it("Acessórios: pai + 1 filha tamanho UN → 200 (1 objeto com cor_chave, a filha com tamanho UN)", async () => {
+    const r = lerLinhas([linProd(["Cinto", null, [FOTO_A]]), linPai(VK1, ["Cinto Preto", null, []]), linFilha(VK1, "UN", ["Cinto Preto UN", "UN", []])],
+      { chaves_colunas: ["nome", "tamanho", "foto"], colunas: ["Nome", "Tamanho", "Foto"] });
+    const { res } = await rodar(r);
+    expect(res.status).toBe(200);
+    const j = await corpo(res);
+    expect(j.produtos).toHaveLength(1);
+    expect(j.produtos[0]).toMatchObject({ cor_chave: VK1, nome: "Cinto Preto", tamanho: null, foto: [`https://s/${FOTO_A}?t=1`] });
+    expect(j.produtos[0].variantes).toEqual([{ produto_id: "m1", cor_chave: VK1, loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z",
+      nome: "Cinto Preto UN", tamanho: "UN", foto: [] }]);
+  });
+  it("2 pais: fotos assinadas UMA vez (a foto é do produto), os 2 pais levam os mesmos links; pagina.produtos = 1 modelo, produtos[] = 2 objetos", async () => {
+    const r = lerLinhas([linProd(["Saia", [FOTO_A]]), linPai(VK1, ["Saia Preta", []]), linFilha(VK1, "P", ["Saia Preta P", []]),
+      linPai(VK2, ["Saia Azul", []]), linFilha(VK2, "P", ["Saia Azul P", []]), linFilha(VK2, "M", ["Saia Azul M", []])]);
+    const { d, res } = await rodar(r);
+    expect(res.status).toBe(200);
+    expect(vi.mocked(d.assinarFotos).mock.calls).toEqual([[[FOTO_A], 7 * 86400]]);
+    const j = await corpo(res);
+    expect(j.pagina).toEqual({ limite: 50, maximo: 50, produtos: 1 });
+    expect(j.produtos.map((p: any) => [p.produto_id, p.cor_chave, p.foto, p.variantes.map((v: any) => v.nome)])).toEqual([
+      ["m1", VK1, [`https://s/${FOTO_A}?t=1`], ["Saia Preta P"]],
+      ["m1", VK2, [`https://s/${FOTO_A}?t=1`], ["Saia Azul P", "Saia Azul M"]]]);
+    expect(Object.keys(j.produtos[0])).toEqual(["produto_id", "cor_chave", "loja_id", "loja_nome", "integrado_em", "nome", "foto", "variantes"]);
+    expect(vi.mocked(d.confirmar).mock.calls[0][2].produtos).toEqual([{ modelo_id: "m1", assinatura: "s1" }]); // confirmar é por MODELO
+  });
+  it("pagina.produtos conta só os modelos CONFIRMADOS (m2 não confirmado sai do corpo e não conta)", async () => {
+    const r: RespostaLer = { ...OK, chaves_colunas: ["nome", "foto"], colunas: ["Nome", "Foto"], produtos: [
+      { modelo_id: "m1", estado: "integravel", assinatura: "s1", integrado_em: null, linhas: BOM_OK() },
+      { modelo_id: "m2", estado: "integravel", assinatura: "s2", integrado_em: null, linhas: [linProd(["Blusa", []])] }] };
+    const j = await corpo((await rodar(r)).res); // o `confirmar` padrão só confirma m1
+    expect(j.produtos.map((p: any) => p.produto_id)).toEqual(["m1"]);
+    expect(j.pagina.produtos).toBe(1);
+  });
+  it("modo teste: a linha produto vem SEM variante_key/tamanho_key (undefined) e o item sai com cor_chave: null EXPLÍCITO no JSON", async () => {
+    const semChaves: LinhaT = { tipo: "produto", valores: ["Produto Exemplo 1", ["exemplo"]] };
+    const { d, res } = await rodar(lerLinhas([semChaves], { modo: "teste" }), "?modo=teste");
+    expect(res.status).toBe(200);
+    expect(d.confirmar).not.toHaveBeenCalled();
+    expect(await res.text()).toContain('"cor_chave":null');
+  });
+  it("cor_chave presente com null no JSON nos 2 casos do produto sem cor: variante_key AUSENTE (modo teste) e variante_key null (modo normal) — o JSON.stringify não a descarta", async () => {
+    const casos: [string, "normal" | "teste", Partial<LinhaT>][] = [
+      ["ausente (modo teste, linha produto do _integracao_exemplo)", "teste", {}],
+      ["null (modo normal)", "normal", { variante_key: null, tamanho_key: null }],
+    ];
+    for (const [nome, modo, chaves] of casos) {
+      const { res } = await rodar(lerLinhas([{ tipo: "produto", loja_nome: "Loja X", valores: ["Produto 1", [FOTO_A]], ...chaves }], { modo }), modo === "teste" ? "?modo=teste" : "");
+      expect(res.status, nome).toBe(200);
+      const texto = await res.text(); // o corpo EXATO que vai ao ERP
+      expect(texto, nome).toContain('"cor_chave":null');
+      const j = JSON.parse(texto);
+      expect(Object.hasOwn(j.produtos[0], "cor_chave"), nome).toBe(true);
+      expect(j.produtos[0].cor_chave, nome).toBeNull();
+      expect(Object.keys(j.produtos[0]).slice(0, 5), nome).toEqual(["produto_id", "cor_chave", "loja_id", "loja_nome", "integrado_em"]);
+    }
+  });
+  it("modo teste com pai + filhas (o _integracao_exemplo da T2): 200, 1 objeto por cor", async () => {
+    const r = lerLinhas([{ tipo: "produto", valores: ["Produto Exemplo 1", ["exemplo"]] }, { tipo: "pai", variante_key: VK1, tamanho_key: null, valores: ["Produto Exemplo 1 Cor Exemplo", []] },
+      { tipo: "variante", variante_key: VK1, tamanho_key: "P", valores: ["Produto Exemplo 1 Cor Exemplo P", []] }], { modo: "teste" });
+    const { res } = await rodar(r, "?modo=teste");
+    expect(res.status).toBe(200);
+    const j = await corpo(res);
+    expect(j.produtos.map((p: any) => [p.cor_chave, p.foto, p.variantes.length])).toEqual([[VK1, ["https://site/integracao/exemplo-produto.svg"], 1]]);
+  });
+});
+
+// A1 (bug do 53º, ruling do coordenador): o banco manda `aviamentos` como a ÚLTIMA posição de `valores` e dentro de `chaves_colunas`
+// (formato fixado em `integracao-12` «formato REAL de aviamentos»), MAS a rota tratava a chave como reservada => 500 sempre que a loja
+// marca `aviamentos`. O site traduz ANTES do validarFormato: a posição sai de chaves_colunas/valores e vira `linha.aviamentos`.
+describe("A1 — `aviamentos` no formato REAL do banco (posicional) não derruba a API", () => {
+  const AVI = [{ categoria: "Botão", subcategoria: "Metal" }, { categoria: "Linha", subcategoria: null }];
+  // posição de `aviamentos`: produto = array jsonb; pai/filha = `[]` (coalesce da coluna)
+  const real = (avi: unknown = AVI, modo: "normal" | "teste" = "normal"): RespostaLer => lerLinhas([
+    { ...linProd(["Saia", [FOTO_A], avi]) }, linPai(VK1, ["Saia Preta", [], []]), linFilha(VK1, "P", ["Saia Preta P", [], []]),
+    linPai(VK2, ["Saia Azul", [], []]), linFilha(VK2, "P", ["Saia Azul P", [], []])],
+  { chaves_colunas: ["nome", "foto", "aviamentos"], colunas: ["Nome", "Foto", "Aviamentos"], modo });
+  it("normal: 200; cada pai leva os aviamentos do produto, as filhas NUNCA; a chave não vira posicional; foto continua certa", async () => {
+    const { d, res } = await rodar(real());
+    expect(res.status).toBe(200);
+    expect(d.confirmar).toHaveBeenCalledTimes(1);
+    const j = await corpo(res);
+    expect(j.produtos).toHaveLength(2);
+    for (const p of j.produtos) {
+      expect(p.aviamentos).toEqual(AVI);
+      expect(Object.keys(p)).toEqual(["produto_id", "cor_chave", "loja_id", "loja_nome", "integrado_em", "nome", "foto", "aviamentos", "variantes"]);
+      expect(p.foto).toEqual([`https://s/${FOTO_A}?t=1`]);
+      for (const v of p.variantes) expect("aviamentos" in v).toBe(false);
+    }
+  });
+  it("aviamentos marcado mas sem aviamento no BOM => [] ; não marcado no produto (null na posição) => o pai não tem a chave", async () => {
+    const vazio = await corpo((await rodar(real([]))).res);
+    for (const p of vazio.produtos) expect(p.aviamentos).toEqual([]);
+    const nulo = await corpo((await rodar(real(null))).res);
+    for (const p of nulo.produtos) expect("aviamentos" in p).toBe(false);
+  });
+  it("`aviamentos` ANTES da foto em chaves_colunas: o índice da foto é recalculado (assina o caminho certo, não o array de aviamentos)", async () => {
+    const r = lerLinhas([linProd(["Saia", AVI, [FOTO_A]]), linPai(VK1, ["Saia Preta", [], []]), linFilha(VK1, "P", ["Saia Preta P", [], []])],
+      { chaves_colunas: ["nome", "aviamentos", "foto"], colunas: ["Nome", "Aviamentos", "Foto"] });
+    const { d, res } = await rodar(r);
+    expect(res.status).toBe(200);
+    expect(vi.mocked(d.assinarFotos).mock.calls).toEqual([[[FOTO_A], 7 * 86400]]);
+    const j = await corpo(res);
+    expect(j.produtos[0]).toMatchObject({ foto: [`https://s/${FOTO_A}?t=1`], aviamentos: AVI });
+  });
+  it("modo teste (o _integracao_exemplo também manda a chave posicional): 200 com aviamentos; nunca confirma", async () => {
+    const { d, res } = await rodar(real(AVI, "teste"), "?modo=teste");
+    expect(res.status).toBe(200);
+    expect(d.confirmar).not.toHaveBeenCalled();
+    const j = await corpo(res);
+    for (const p of j.produtos) expect(p.aviamentos).toEqual(AVI);
+  });
+  it("não muta a resposta do banco (o mesmo objeto pode ser reusado) e a chave REPETIDA continua sendo 500", async () => {
+    const r = real();
+    const antes = JSON.stringify(r);
+    expect((await rodar(r)).res.status, "controle: a chave única é aceita").toBe(200);
+    expect(JSON.stringify(r)).toBe(antes);
+    const dupla = lerLinhas(real().produtos![0].linhas.map((l) => ({ ...l, valores: [...l.valores, []] })), { chaves_colunas: ["nome", "foto", "aviamentos", "aviamentos"] });
+    const { d, res } = await rodar(dupla);
+    expect(res.status).toBe(500);
+    expect(d.confirmar).not.toHaveBeenCalled();
   });
 });
 
@@ -507,16 +715,16 @@ describe("rota — 2 fases (R7): ler → fotos → confirmar → só os confirma
     // Release A2: objetos chave-valor + variantes aninhadas; só m1 (confirmado) sai; sem `colunas`/`linhas`
     expect(j).toEqual({
       versao: 1, modo: "normal", loja: { id: T, nome: "Loja X" }, gerado_em: "2026-09-26T20:48:00.000Z",
-      pagina: { limite: 50, maximo: 50 }, // D39
+      pagina: { limite: 50, maximo: 50, produtos: 1 }, // D39 + pai por cor (nº de MODELOS confirmados)
       produtos: [{
-        produto_id: "m1", loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z",
-        nome: "Saia", foto: [`https://s/${T}/fotos_modelo/a.jpg?t=1`, null, null],
-        variantes: [{ produto_id: "m1", loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z", nome: "Saia P", foto: [] }],
+        produto_id: "m1", cor_chave: VK1, loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z",
+        nome: "Saia Preta", foto: [`https://s/${T}/fotos_modelo/a.jpg?t=1`, null, null],
+        variantes: [{ produto_id: "m1", cor_chave: VK1, loja_id: T, loja_nome: "Loja X", integrado_em: "2026-09-26T17:35:00.000Z", nome: "Saia Preta P", foto: [] }],
       }],
       proximo_cursor: null,
     });
     expect(Object.keys(j)).toEqual(["versao", "modo", "loja", "gerado_em", "pagina", "produtos", "proximo_cursor"]);
-    expect(Object.keys(j.produtos[0])).toEqual(["produto_id", "loja_id", "loja_nome", "integrado_em", "nome", "foto", "variantes"]);
+    expect(Object.keys(j.produtos[0])).toEqual(["produto_id", "cor_chave", "loja_id", "loja_nome", "integrado_em", "nome", "foto", "variantes"]);
     expect(d.depois).toHaveBeenCalledTimes(1);
   });
   it("teste: nunca confirma; foto = endereço público de exemplo", async () => {
