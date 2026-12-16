@@ -38,6 +38,7 @@ import { voltaLancamentoSePreciso } from "./lanc-helpers"; // [lanc] o Lançamen
 import { dropUrgbSePreciso } from "./urgb-helpers"; // [urg r4b] _servicos_da_mo_criar cita _tenant_modulo_ligado: o _down_drop dela vem antes (LIFO)
 import { dropUrgAExtratoSePreciso } from "./urg-a-helpers"; // [urg R3 T14] extrato 177000 cita _exige_modulos (LIFO)
 import { voltaUrgcSePreciso } from "./urgc-helpers"; // [urg R9 T2] o core do quadro da Peca Teste (193000) cita _modelo_colecao_rotulo: o _down dele (texto neutro) vem antes (LIFO)
+import { voltaEntradaSePreciso } from "./entrada-helpers"; // [entrada] a RPC opcoes_entrada_oc_tecido cita _modelo_colecao_rotulo: o _down_drop da T3 recusa com ela viva (LIFO)
 
 const RODA = hasDb && ehBancoLocal();
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -716,6 +717,7 @@ describe.skipIf(!RODA)(
           expect(await md5(c, sig), `${sig} fica`).toBe(m);
         await aplicarArquivo(c, MOD_MIG);
         await confere(c, "depois");
+        await voltaEntradaSePreciso(c); // [entrada] LIFO: a RPC de opções da Entrada cita o helper do rótulo que o _down_drop abaixo varre
         await aplicarArquivo(c, MOD_DOWN);
         await aplicarArquivo(c, MOD_DOWN_DROP);
         for (const sig of Object.keys(MOD3_AUX))
@@ -767,6 +769,7 @@ describe.skipIf(!RODA)(
         await expect(aplicarArquivo(c, MOD1_DOWN_DROP)).rejects.toThrow(
           /mod1_drop: rode o _down antes .*_kanban_cond_na/,
         );
+        await voltaEntradaSePreciso(c); // [entrada] LIFO: idem (a RPC de opções da Entrada cita o helper do rótulo)
         await aplicarArquivo(c, MOD_DOWN);
         await aplicarArquivo(c, MOD_DOWN_DROP);
         await aplicarArquivo(c, MOD1_DOWN_DROP);
