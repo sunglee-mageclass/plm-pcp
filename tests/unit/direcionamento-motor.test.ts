@@ -1379,6 +1379,32 @@ describe("percent_lojas — repartir por % entre várias lojas, tamanho a tamanh
     expect([p.ECOM[0], p.MOEMA[0], p.DIAMOND[0]]).toEqual([4, 4, 3]);
   });
 
+  it("E1 T7 — empate EXATO de fração decidido por inteiros: 70/20/10 com 8 → 6/1/1 e com 2 → 2/0/0 (a loja de maior prioridade leva o extra)", () => {
+    // pesos ×100 = 7000/2000/1000 (Σ 10000). 8 peças: 5,6 / 1,6 / 0,8 → pisos 5/1/0, sobram 2; frações 0,6 / 0,6 / 0,8 → a 3ª (maior fração) e a 1ª
+    // (empate 0,6 × 0,6 → menor chave = maior prioridade) levam: 6/1/1. 2 peças: 1,4 / 0,4 / 0,2 → piso 1/0/0, sobra 1; 0,4 × 0,4 empatam → a 1ª: 2/0/0.
+    // Em ponto flutuante o empate 0,6 × 0,6 (5,6−5 = 0,5999999999999996 × 1,6−1 = 0,6000000000000001) e o 0,4 × 0,4 (1,4−1 = 0,3999999999999999 × 0,4) saíam
+    // errados — 8 dava 5/2/1 e 2 dava 1/1/0. O contrato do motor é "a loja de maior prioridade leva o extra" (empate = ela).
+    const ordem = [ID.ECOM, ID.MOEMA, ID.DIAMOND];
+    const regra = {
+      tipo: "percent_lojas",
+      lojas: ordem,
+      params: {
+        modo: "simples",
+        pesos: [
+          { loja: ID.ECOM, percent: 70 },
+          { loja: ID.MOEMA, percent: 20 },
+          { loja: ID.DIAMOND, percent: 10 },
+        ],
+      },
+    };
+    const g = { 1: [8, 2, 0, 0, 0, 0] };
+    const p = rodar([regra], g);
+    expect(porLoja(p, 1).ECOM).toEqual([6, 2, 0, 0, 0, 0]);
+    expect(porLoja(p, 1).MOEMA).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(porLoja(p, 1).DIAMOND).toEqual([1, 0, 0, 0, 0, 0]);
+    exigirSomaIgualReal(p, g);
+  });
+
   it("loja inativa ou órfã (uuid que não está nas lojas) é ignorada: as outras repartem entre si", () => {
     const ORFA = "e0000000-0000-4000-8000-0000000000ff";
     const regra = {

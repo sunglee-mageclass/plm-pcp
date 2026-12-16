@@ -377,8 +377,10 @@ export const chaveTamanho = (t: string): string => t.trim().toLowerCase();
  * `percent_lojas`: reparte `disp[i]` de cada tamanho entre as lojas de `alvo` (ATIVAS, na ordem de prioridade) pelos pesos da regra, com o
  * MAIOR RESTO de `splitMaiorResto` (Σ = disp[i]). Desempate de fração: `splitMaiorResto` ordena empates pela CHAVE em ordem crescente, então as
  * chaves são o índice de prioridade com zeros à esquerda ("0000", "0001"…): a loja de maior prioridade tem a menor chave e leva o extra.
- * Pesos viram INTEIROS (percent × 100, 2 casas) antes da chamada: com pesos e total inteiros a fração `total×p/Σ − piso` é função exata do
- * racional (divisão arredondada 1x; subtração exata), então empates matemáticos continuam empates em ponto flutuante.
+ * Pesos viram INTEIROS (percent × 100, 2 casas) antes da chamada. Desde a E1 (T7) o `splitMaiorResto` é aritmética INTEIRA EXATA (BigInt): a fração de
+ * cada loja é (total × peso) mod Σpesos sobre o MESMO Σpesos, então um empate matemático entre frações é um empate de verdade (antes, em ponto
+ * flutuante, `5,6−5` saía 0,5999999999999996 e `1,6−1` 0,6000000000000001, e o empate era decidido pelo ruído) e a sobra vai para a loja de MAIOR
+ * PRIORIDADE (a menor chave). Ex.: 70/20/10 com 8 peças = 6/1/1 (antes 5/2/1); com 2 peças = 2/0/0 (antes 1/1/0).
  */
 function repartirPorPercentual(
   params: ParamsPercentLojas,
