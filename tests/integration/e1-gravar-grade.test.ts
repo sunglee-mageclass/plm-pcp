@@ -48,16 +48,22 @@ const viva = async (c: PgClient) => {
   await voltaE1SePreciso(c, "140000");
   await aplicaE1(c, "140000");
 };
+// [D2, correção 1, I3 da revisão] os casos de COMPORTAMENTO rodam com a cadeia VIVA ATÉ O TOPO (176000: a conta nova da sobra, a gravação com confirmação, as marcas): é o texto que vai para produção. SÓ os pinos
+// de texto/guarda DESTA migration usam `viva` (LIFO ao nível dela, acima) — direto ou por `prepara(c, true)`. A trava (180000) sai: os casos semeiam grade incoerente DE PROPÓSITO.
+const vivaTopo = async (c: PgClient) => {
+  await voltaE1SePreciso(c, "176000");
+  await aplicaE1(c, "176000");
+};
 const reg = () => E1_MD5["140000"] ?? {};
 const md5Fn = async (c: PgClient, sig: string): Promise<string | null> => (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 const J = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 const aclDe = async (c: PgClient, sig: string): Promise<string[]> =>
   (await um<{ a: string[] | null }>(c, "SELECT ARRAY(SELECT a::text FROM unnest(p.proacl) a ORDER BY a::text) AS a FROM pg_proc p WHERE p.oid = to_regprocedure($1)", [sig])).a ?? [];
 
-/** Prepara a txn: a ida viva e a grade de tamanhos da loja FIXA (a conta única lê tenant_config.tamanhos_grade). */
-async function prepara(c: PgClient): Promise<void> {
+/** Prepara a txn: a cadeia viva até o topo (`nivel` = LIFO ao nível da 140000, só para os pinos) e a grade de tamanhos da loja FIXA (a conta única lê tenant_config.tamanhos_grade). */
+async function prepara(c: PgClient, nivel = false): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '180s'");
-  await viva(c);
+  await (nivel ? viva(c) : vivaTopo(c));
   await semJwt(c, () => c.query(`UPDATE public.tenant_config SET tamanhos_grade = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(GRADE6)]));
 }
 
@@ -334,11 +340,16 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
       const r = await grava(c, m, [{ variante_numero: 1, grades: grande, grade_total: 74 }], null, "pc_vale");
       expect(await ler(c, m)).toEqual([{ v: 1, g: MARIENE_74, t: 74, p: null }]);
       expect(r.refeitas).toEqual([]); // linha nova: não há "antes"
-      // linha que JÁ existia incoerente (legado) e chega igual: com pc_vale também é corrigida (e aparece em refeitas)
+      // linha que JÁ existia incoerente (legado: total 74, tamanhos de 1044) e chega IGUAL (mesmo pç, mesma proporção).
+      // §13 (13.2; D2 "PÇ: inalterada → mantém tudo"): é linha INALTERADA — não é mais refeita calada (antes da 176000 o pc_vale a corrigia e a listava em refeitas); quem corrige o legado é a correção única (13.5).
       await c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb WHERE modelo_id = $1`, [m, J(grande)]);
       const r2 = await grava(c, m, [{ variante_numero: 1, grades: grande, grade_total: 74 }], null, "pc_vale");
-      expect((await ler(c, m))[0].g).toEqual(MARIENE_74);
-      expect(r2.refeitas[0]).toMatchObject({ variante_numero: 1, fora_antes: true, depois: { grades: MARIENE_74, grade_total: 74 } });
+      expect((await ler(c, m))[0].g).toEqual(grande);
+      expect(r2.refeitas).toEqual([]);
+      // pç MUDADO (90 = 10 × 9, sem sobra) com os mesmos tamanhos de 1044: o pç manda — a linha incoerente é refeita pela conta (10/20/30/30) e aparece em refeitas
+      const r2b = await grava(c, m, [{ variante_numero: 1, grades: grande, grade_total: 90 }], null, "pc_vale");
+      expect(await ler(c, m)).toEqual([{ v: 1, g: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 30, "42|G": 0, "44|GG": 0 }, t: 90, p: null }]);
+      expect(r2b.refeitas[0]).toMatchObject({ variante_numero: 1, fora_antes: true, depois: { grade_total: 90 } });
       // coerente em pc_vale: respeita os tamanhos que vieram (não destrincha)
       await grava(c, m, [{ variante_numero: 1, grades: { "34|PPP": 70, "36|PP": 4 }, grade_total: 74 }], null, "pc_vale");
       expect((await ler(c, m))[0].g).toEqual({ "34|PPP": 70, "36|PP": 4 });
@@ -739,7 +750,7 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
   });
 
   // ───────────────────────────────────────────── _e1_card_ligar_forros ─────────────────────────────────────────────
-  it("ligar forros: sem complementa e com par de cor base → ganha a ligação; sem par → NULL; com lista à mão → intocada e reivindica a cor; só interno; idempotente", async () => {
+  it("ligar forros: sem complementa e com par de cor base → ganha a ligação; sem par → NULL; com lista à mão → intocada e reivindica a cor; entretela intocada (ruling 28); só interno; idempotente", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const fx = await fixture(c, ["x", "y", "z", "w"], [["t1x", "x"], ["t1y", "y"], ["t1z", "z"], ["fx", "x", "forro"], ["fw", "w", "forro"], ["fy3", "y", "forro"], ["fz", "z", "forro"], ["fy5", "y", "forro2"], ["ex", "x", "ent"]]);
@@ -761,7 +772,8 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
         ) as Record<string, string[] | null>;
       await c.query(`SELECT public._e1_card_ligar_forros($1::uuid)`, [m]);
       const v = fx.vt;
-      expect(await compl()).toEqual({ fx: [v.t1x], fw: null, fy3: [v.t1z], fz: null, fy5: [v.t1y], ex: [v.t1x] });
+      // `ex: null`: ruling 28 (E1 T4, 160000) — a ENTRETELA fica INTOCADA (o Plan. Tecido só tem tecido e forro); o texto da 140000 a ligava (`ex: [t1x]`) — com a cadeia viva vale a da 160000, não a 176000
+      expect(await compl()).toEqual({ fx: [v.t1x], fw: null, fy3: [v.t1z], fz: null, fy5: [v.t1y], ex: null });
       // idempotente: a 2ª chamada não escreve (ctid das linhas do BOM igual)
       const xm = async () => (await c.query(`SELECT mtv.id::text AS i, mtv.ctid::text AS x FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id WHERE mt.modelo_id = $1 ORDER BY 1`, [m])).rows;
       const x0 = await xm();

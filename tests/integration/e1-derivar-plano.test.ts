@@ -35,14 +35,20 @@ const viva = async (c: PgClient) => {
   await voltaE1SePreciso(c, "150000");
   await aplicaE1(c, "150000");
 };
+// [D2, correção 1, I3 da revisão] os casos de COMPORTAMENTO rodam com a cadeia VIVA ATÉ O TOPO (176000: a conta nova da sobra, a gravação com confirmação, as marcas): é o texto que vai para produção. SÓ os pinos
+// de texto/guarda DESTA migration usam `viva` (LIFO ao nível dela, acima) — direto ou por `prepara(c, true)`. A trava (180000) sai: os casos semeiam grade incoerente DE PROPÓSITO.
+const vivaTopo = async (c: PgClient) => {
+  await voltaE1SePreciso(c, "176000");
+  await aplicaE1(c, "176000");
+};
 const reg = () => E1_MD5["150000"] ?? {};
 const md5Fn = async (c: PgClient, sig: string): Promise<string | null> => (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 const J = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 
-/** Prepara a txn: a ida viva (130000…150000) e a grade de tamanhos da loja FIXA (a conta única lê tenant_config.tamanhos_grade). */
-async function prepara(c: PgClient): Promise<void> {
+/** Prepara a txn: a cadeia viva até o topo (`nivel` = LIFO ao nível da 150000, só para os pinos) e a grade de tamanhos da loja FIXA (a conta única lê tenant_config.tamanhos_grade). */
+async function prepara(c: PgClient, nivel = false): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '180s'");
-  await viva(c);
+  await (nivel ? viva(c) : vivaTopo(c));
   await semJwt(c, () => c.query(`UPDATE public.tenant_config SET tamanhos_grade = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(GRADE_6)]));
 }
 

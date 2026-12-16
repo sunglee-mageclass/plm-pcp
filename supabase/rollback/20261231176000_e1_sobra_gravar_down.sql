@@ -1,5 +1,5 @@
 -- Inverso de supabase/migrations/20261231176000_e1_sobra_gravar.sql (E1 delta da sobra, D2) - GERADO por .superpowers/sdd/2026-12-15-e1-grade-unica/mig/gen_b8.py (nunca editar a mao).
--- O QUE FAZ: devolve as 13 funcoes redefinidas ao texto de ANTES (o `_e1_grade_gravar` volta a gravar total = soma e a ignorar `confirma_sobra`; as 3 que a 175000 redefine voltam ao texto da 175000) e DROP das 2 funcoes novas
+-- O QUE FAZ: devolve as 14 funcoes redefinidas ao texto de ANTES (o `_e1_grade_gravar` volta a gravar total = soma e a ignorar `confirma_sobra`; as 3 que a 175000 redefine voltam ao texto da 175000) e DROP das 2 funcoes novas
 -- (_e1_audit_sobra, _e1_plano_marcas_aplicar). Nenhum dado e tocado: as marcas ja gravadas (sobra confirmada, autor do total) FICAM nas colunas da 175000.
 -- NENHUMA trava de tabela (so catalogo): instantaneo, qualquer hora. Idempotente: cada funcao no ANTES, no DEPOIS ou ausente -> ANTES/ausente.
 -- Guarda (P0001 e1b8_down, nada muda): cada redefinida no ANTES ou no DEPOIS; as novas ausentes ou no DEPOIS; e NENHUMA outra funcao de public cita as 2 novas (a 180000 regerada e outras, se citarem: desfaca-as ANTES - LIFO).
@@ -21,14 +21,15 @@ BEGIN
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '8aed45445f9898c995809bc3820602d0', '7a44c25fd9c0dbc24f47ba6ac19b4647'),
       ('public._enviar_modelo_para_cad_core(uuid,text,text)', '6fd93864cf71bc4e6c1bda32415b6b90', '8127c96945953e4147af4687c051ddc6'),
       ('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)', '01acde33252b9c3a0d8e770c2bb3ae31', '4c5437efbfb6093d947bffeb45e6e301'),
-      ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '4a754af6dc312728f812c27e409d6070', '4de486b6e1cf8ef28e7e0a4fb9868d30'),
+      ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '4a754af6dc312728f812c27e409d6070', '87a4c6db1c0680e9173a68677cb4e41a'),
       ('public._e1_plano_derivar(uuid)', '51421a57ad568c6a70ff696119523e92', '72688bd82af293ec076255ae41e08e23'),
       ('public._plan_tecido_arvore_core(uuid)', 'b65e0e3a242ba65d7dec4dc75d5288d1', '9c899d3a007e0c277edf5611bb7a670f'),
       ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', 'ff6afba7f35eb10adf35764faac8587e', '58e929b6ddf90969fbc332cf92b2c093'),
       ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '8d000c08a05e8b90ba8c4f8bfcd423ab', '6fd606977d18c38253480fc8dc14080f'),
       ('public._e1_correcao_card(uuid)', '1b1339f8e2f4f2c8eee5140387dfa263', 'ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c'),
       ('public._e1_correcao_lista_core(uuid[])', '2b81cadb4618310c5515933c88a2435f', '582eb660081e67d8409a97a36533dff7'),
-      ('public._e1_autor_preencher_rodar()', 'e1e7e01a38abcd010b142863752ee2e9', '19c097088dc7598c46fef918c33c6651')
+      ('public._e1_autor_preencher_rodar()', 'e1e7e01a38abcd010b142863752ee2e9', '19c097088dc7598c46fef918c33c6651'),
+      ('public.salvar_plan_tecido(uuid,jsonb,integer)', 'aa2d348e246d1f2c22a6605721a5d009', 'a61bc44ba90fe152254e8750e4499786')
     ) AS f(sig, antes, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -38,7 +39,7 @@ BEGIN
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
       ('public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)', '6eebb3053e965e6d4acaec1742bf43e8'),
-      ('public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb)', '49fcc42627249e6ad16c9e9df27c38e9')
+      ('public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)', 'f236d2ac512b87960080a271deb02011')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -47,7 +48,7 @@ BEGIN
     END IF;
   END LOOP;
   SELECT string_agg(p.proname, ', ') INTO v_uso FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace AND p.proname NOT IN ('_e1_audit_sobra', '_e1_autor_preencher_rodar', '_e1_card_gravar_do_plano', '_e1_correcao_card', '_e1_correcao_lista_core', '_e1_grade_gravar', '_e1_plano_derivar', '_e1_plano_marcas_aplicar', '_enviar_modelo_para_cad_core', '_plan_tecido_arvore_core', '_plan_tecido_criar_card_core', '_replicar_cards_plan_tecido_core', '_salvar_cad_completo_core', '_salvar_modelo_bom_core', '_salvar_plan_tecido_cards_core')
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname NOT IN ('_e1_audit_sobra', '_e1_autor_preencher_rodar', '_e1_card_gravar_do_plano', '_e1_correcao_card', '_e1_correcao_lista_core', '_e1_grade_gravar', '_e1_plano_derivar', '_e1_plano_marcas_aplicar', '_enviar_modelo_para_cad_core', '_plan_tecido_arvore_core', '_plan_tecido_criar_card_core', '_replicar_cards_plan_tecido_core', '_salvar_cad_completo_core', '_salvar_modelo_bom_core', '_salvar_plan_tecido_cards_core', 'salvar_plan_tecido')
      AND p.prosrc ~ '\m(_e1_audit_sobra|_e1_plano_marcas_aplicar)\M';
   IF v_uso IS NOT NULL THEN
     RAISE EXCEPTION 'e1b8_down: ainda usam as funcoes da 176000: % - desfaca a 20261231180000 (trava) antes (LIFO)', v_uso USING ERRCODE = 'P0001';
@@ -2980,8 +2981,24 @@ BEGIN
 END
 $function$;
 
+CREATE OR REPLACE FUNCTION public.salvar_plan_tecido(_colecao_id uuid, _arvore jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if not public.tenant_module_enabled('criacao') then
+    raise exception 'Módulo criacao não habilitado para esta loja' using errcode='42501';
+  end if;
+  PERFORM public._exige_modulos('otb');  -- [modularidade P-253 A] Plan. Tecido faz parte do OTB
+  -- [seg s3d] permissao de PAGINA no servidor (Reforco de seguranca S3d, P-231 = D2 A): exige EDITAR criacao_plan_tecido.
+  PERFORM public._seg_exige_pagina('criacao_plan_tecido');
+  return public._salvar_plan_tecido_core(_colecao_id, _arvore, _rev_base);
+end $function$;
+
 DROP FUNCTION IF EXISTS public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb);
-DROP FUNCTION IF EXISTS public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb);
+DROP FUNCTION IF EXISTS public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean);
 
 DO $pos$
 DECLARE
@@ -3000,14 +3017,15 @@ BEGIN
       ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '8d000c08a05e8b90ba8c4f8bfcd423ab'),
       ('public._e1_correcao_card(uuid)', '1b1339f8e2f4f2c8eee5140387dfa263'),
       ('public._e1_correcao_lista_core(uuid[])', '2b81cadb4618310c5515933c88a2435f'),
-      ('public._e1_autor_preencher_rodar()', 'e1e7e01a38abcd010b142863752ee2e9')
+      ('public._e1_autor_preencher_rodar()', 'e1e7e01a38abcd010b142863752ee2e9'),
+      ('public.salvar_plan_tecido(uuid,jsonb,integer)', 'aa2d348e246d1f2c22a6605721a5d009')
     ) AS f(sig, antes)
   LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.antes THEN
       RAISE EXCEPTION 'e1b8_down: pos-condicao falhou (% nao voltou ao ANTES)', r.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  IF to_regprocedure('public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)') IS NOT NULL OR to_regprocedure('public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb)') IS NOT NULL THEN
+  IF to_regprocedure('public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)') IS NOT NULL OR to_regprocedure('public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)') IS NOT NULL THEN
     RAISE EXCEPTION 'e1b8_down: pos-condicao falhou (alguma das 2 funcoes novas ainda existe)' USING ERRCODE = 'P0001';
   END IF;
 END

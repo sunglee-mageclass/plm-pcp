@@ -50,14 +50,20 @@ const viva = async (c: PgClient) => {
   await voltaE1SePreciso(c, "160000");
   await aplicaE1(c, "160000");
 };
+// [D2, correção 1, I3 da revisão] os casos de COMPORTAMENTO rodam com a cadeia VIVA ATÉ O TOPO (176000: a conta nova da sobra, a gravação com confirmação, as marcas): é o texto que vai para produção. SÓ os pinos
+// de texto/guarda DESTA migration usam `viva` (LIFO ao nível dela, acima) — direto ou por `prepara(c, true)`. A trava (180000) sai: os casos semeiam grade incoerente DE PROPÓSITO.
+const vivaTopo = async (c: PgClient) => {
+  await voltaE1SePreciso(c, "176000");
+  await aplicaE1(c, "176000");
+};
 const reg = () => E1_MD5["160000"] ?? {};
 const md5Fn = async (c: PgClient, sig: string): Promise<string | null> => (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 const J = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 
-/** Prepara a txn: a ida viva (130000…160000) e a grade de tamanhos da loja FIXA (a conta única lê tenant_config.tamanhos_grade). */
-async function prepara(c: PgClient): Promise<void> {
+/** Prepara a txn: a cadeia viva até o topo (`nivel` = LIFO ao nível da 160000, só para os pinos) e a grade de tamanhos da loja FIXA (a conta única lê tenant_config.tamanhos_grade). */
+async function prepara(c: PgClient, nivel = false): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '180s'");
-  await viva(c);
+  await (nivel ? viva(c) : vivaTopo(c));
   await semJwt(c, () => c.query(`UPDATE public.tenant_config SET tamanhos_grade = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(GRADE_6)]));
 }
 
@@ -312,7 +318,11 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
       expect(r1.plan_rev - r0.plan_rev).toBe(1);
       expect(r.plan_rev).toBe(r1.plan_rev);
       expect(r.pulados).toEqual([]);
-      expect(r.avisos.filter((a) => a.tipo === "grade_refeita")).toEqual([]);
+      // §13 (conta nova, sobra NÃO repartida): a semente de m2 (10 = 3/3/2/2) é a conta ANTIGA (o maior resto); na conta nova 10 em 1-1-1-1 = 2/2/2/2 + sobra 2, então ela está FORA da proporção e o pç novo (8)
+      // a refaz COM o aviso `grade_refeita`; m1 (20 = 5×4, 40 = 10×4) estava dentro da proporção e não avisa.
+      const avisos = r.avisos.filter((a) => a.tipo === "grade_refeita");
+      expect(avisos).toHaveLength(1);
+      expect(avisos[0]).toMatchObject({ modelo_id: m2, variante_numero: 1, antes: { grades: { "34|PPP": 3, "36|PP": 3, "38|P": 2, "40|M": 2 }, total: 10 }, depois: { grades: Q(2), total: 8 } });
       // a árvore devolvida = a de hoje (com o nome novo, vagas na ordem de slot_index)
       expect(todosSlots(r.arvore).map((s) => [s.id, s.modelo_id, s.usar_estoque])).toEqual([[v1.slot, m1, true], [v2.slot, m2, false]]);
       expect((await c.query(`SELECT usar_estoque FROM public.plan_tecido_slots WHERE id = ANY($1::uuid[]) ORDER BY slot_index`, [[v1.slot, v2.slot]])).rows.map((x) => x.usar_estoque)).toEqual([true, false]);
@@ -956,7 +966,7 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
   // ───────────────────────────────────────────── 6) ACL, portões, idempotência e volta ─────────────────────────────────────────────
   it("ACL e atributos: as 3 internas DEFINER, search_path=public, EXECUTE só service_role (anon/authenticated/PUBLIC sem); o wrapper authenticated + service_role, sem anon/PUBLIC; md5 = E1_MD5; 1 assinatura de cada; as 4 intocadas seguem no md5 de hoje", async () => {
     await withTx(async (c) => {
-      await prepara(c);
+      await prepara(c, true); // pino do texto desta migration (LIFO ao nível da 160000)
       const r = reg();
       for (const s of [...NOVAS, ...CORES]) expect(await md5Fn(c, s), s).toBe(r[s].depois);
       for (const [s, m] of INTOCADAS) expect(await md5Fn(c, s), s).toBe(m);
@@ -1035,7 +1045,7 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
 
   it("idempotente e volta: reaplicar não muda nada; o _down devolve os 4 textos de ANTES e DROPa as 4 novas; reaplicar a ida volta ao DEPOIS; o _down é idempotente", async () => {
     await withTx(async (c) => {
-      await prepara(c);
+      await prepara(c, true); // pino do texto desta migration (LIFO ao nível da 160000)
       const r = reg();
       const snap = async () => {
         const o: Record<string, string | null> = {};

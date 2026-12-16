@@ -1,8 +1,9 @@
 // E1 — DELTA DA SOBRA (16/dez, §13), D2 (BANCO): migration 20261231176000_e1_sobra_gravar (+ inverso em supabase/rollback/) = a GRAVAÇÃO da sobra pela proporção com confirmação nos 2 Salvar
 // (Sheet do Planejamento e Plan. Tecido), as marcas no plano, a derivação/árvore/criar card/replicar levando a marca, e o CAD/Explosão nos TAMANHOS:
-//   NOVAS (só service_role)  _e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb) · _e1_plano_marcas_aplicar(uuid,jsonb,jsonb)
-//   REDEFINIDAS (13)         _e1_grade_gravar · _salvar_modelo_bom_core · _salvar_cad_completo_core · _enviar_modelo_para_cad_core · _e1_card_gravar_do_plano · _salvar_plan_tecido_cards_core ·
-//                            _e1_plano_derivar · _plan_tecido_arvore_core · _plan_tecido_criar_card_core · _replicar_cards_plan_tecido_core · _e1_correcao_card · _e1_correcao_lista_core · _e1_autor_preencher_rodar
+//   NOVAS (só service_role)  _e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb) · _e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)
+//   REDEFINIDAS (14)         _e1_grade_gravar · _salvar_modelo_bom_core · _salvar_cad_completo_core · _enviar_modelo_para_cad_core · _e1_card_gravar_do_plano · _salvar_plan_tecido_cards_core ·
+//                            _e1_plano_derivar · _plan_tecido_arvore_core · _plan_tecido_criar_card_core · _replicar_cards_plan_tecido_core · _e1_correcao_card · _e1_correcao_lista_core · _e1_autor_preencher_rodar · salvar_plan_tecido (o RPC VELHO do plano: fotografa e devolve as marcas — Ruling 74)
+// ROUND DE CORREÇÃO 1: I1 (o `confirma_sobra` do `_arvore` só vale para vaga SEM card) e I2 (o Salvar velho do plano não zera as marcas).
 // SÓ na cópia local (ehBancoLocal), cada caso em txn revertida (withTx); a 175000 + a 176000 são aplicadas DENTRO da txn pelo harness (aplicaE1: sem BEGIN/COMMIT, NUNCA \i). A cópia NÃO recebe a migration de
 // forma permanente. O Sheet (salvar_card_planejamento: BOM + CAD na MESMA chamada) roda como o PAPEL `authenticated` com um usuário COMUM (JWT com uid) — o caminho real do gatilho das marcas; o
 // Plan. Tecido chama o core do Salvar único como postgres com o JWT de um usuário da loja (os gatilhos leem auth.uid()).
@@ -21,10 +22,13 @@ const MIG = M176.mig;
 const DOWN = M176.down;
 
 const SIG_AUDIT = "public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)";
-const SIG_APLICAR = "public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb)";
+const SIG_APLICAR = "public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)";
+const SIG_PT = "public.salvar_plan_tecido(uuid,jsonb,integer)"; // o RPC VELHO do plano: a única redefinida com EXECUTE para `authenticated`
 const NOVAS = [SIG_AUDIT, SIG_APLICAR];
 const REDEF = Object.keys(E1_MD5["176000"] ?? {}).filter((s) => !NOVAS.includes(s));
+const REDEF_INTERNAS = REDEF.filter((s) => s !== SIG_PT);
 const ACL_INTERNA = ["postgres=X/postgres", "service_role=X/postgres"];
+const ACL_RPC = ["authenticated=X/postgres", "postgres=X/postgres", "service_role=X/postgres"];
 const ASCII = /^[\x00-\x7F]*$/;
 
 const A = USER_TESTE; // quem confirma
@@ -699,6 +703,100 @@ describe.skipIf(!RODA)("E1 D2 — a gravação da sobra com confirmação nos 2 
     });
   });
 
+  // ───────────────────────────────────────────── ROUND DE CORREÇÃO 1 (revisão Opus): I1 e I2 ─────────────────────────────────────────────
+  it("I1 (Ruling 75): confirma_sobra no `_arvore` de vaga COM card é IGNORADA — nenhuma marca no plano sem auditoria, e o card NÃO a herda (copia_de) no Salvar seguinte; pelo `_cards` (que audita) a confirmação vale", async () => {
+    await withTx(async (c) => {
+      const { fx, m, v } = await cenarioPlano(c);
+      // 1) o `_arvore` pede a confirmação da vaga COM card (74 = 8/16/24/24, sobra 2) e nenhum card vem em `_cards`
+      await salvaPlano(c, A, v.col, arvoreComVaga(await arvoreDe(c, v.col), v.slot, fx, "vA", 74, G7272, true), []);
+      const [p1] = await variantesDoSlot(c, v.slot);
+      expect(p1).toMatchObject({ t: 74, g: G7272, sp: null, se: null }); // a marca NÃO nasceu (nem sem auditoria)
+      expect(await auditoria(c, v.slot)).toEqual([]);
+      expect(await auditoria(c, m!)).toEqual([]);
+      expect(await lerLinhas(c, m!)).toEqual([]);
+      // 2) o card sobe depois com 74 SEM confirma_sobra: nada a copiar da vaga — maior resto, sem marca e sem auditoria
+      await salvaPlano(c, A, v.col, await arvoreDe(c, v.col), [cardIn(v, m!, [matT1(fx, [["vA", 74]])])]);
+      expect((await lerLinhas(c, m!))[0]).toMatchObject({ t: 74, g: G7274, sp: null, se: null });
+      expect(await auditoria(c, m!)).toEqual([]);
+      expect(await auditoria(c, v.slot)).toEqual([]);
+      expect((await variantesDoSlot(c, v.slot))[0]).toMatchObject({ t: 74, g: G7274, sp: null, se: null }); // o plano espelha o card
+      // 3) o `_arvore` volta a pedir a confirmação junto de um card SEM ela: o card manda (maior resto), a vaga não ganha marca
+      await salvaPlano(c, B, v.col, arvoreComVaga(await arvoreDe(c, v.col), v.slot, fx, "vA", 74, G7272, true), [cardIn(v, m!, [matT1(fx, [["vA", 74]])])]);
+      expect((await lerLinhas(c, m!))[0]).toMatchObject({ t: 74, g: G7274, sp: null, se: null });
+      expect((await variantesDoSlot(c, v.slot))[0]).toMatchObject({ sp: null, se: null });
+      expect(await auditoria(c, m!)).toEqual([]);
+      // controle: a confirmação pelo `_cards` (o gravador do card audita) vale — marca + 1 linha de auditoria, e o plano a espelha (o total muda antes: 74 já gravado e reenviado igual é linha inalterada, sem DML)
+      await salvaPlano(c, A, v.col, await arvoreDe(c, v.col), [cardIn(v, m!, [matT1(fx, [["vA", 72]])])]);
+      await salvaPlano(c, A, v.col, await arvoreDe(c, v.col), [cardIn(v, m!, [matT1(fx, [["vA", 74, undefined, true]])])]);
+      expect((await lerLinhas(c, m!))[0]).toMatchObject({ t: 74, g: G7272, sp: A });
+      expect(await auditoria(c, m!)).toHaveLength(1);
+      expect((await variantesDoSlot(c, v.slot))[0]).toMatchObject({ t: 74, g: G7272, sp: A });
+    });
+  });
+
+  /** O Salvar VELHO do plano (aba antiga/API): `salvar_plan_tecido(uuid, jsonb, integer)` — o wrapper chama o core que apaga e reinsere as variantes. */
+  async function salvaPlanoVelho(c: PgClient, u: string, col: string, arvore: unknown): Promise<string> {
+    await como(c, u);
+    return (await um<{ r: string }>(c, `SELECT public.salvar_plan_tecido($1::uuid, $2::jsonb, null::integer) AS r`, [col, J(arvore)])).r;
+  }
+  it("I2 (Ruling 74): o Salvar VELHO do plano mexendo numa vaga MANTÉM as marcas das outras e as da própria se a grade não mudou; grade mudada perde a sobra (sem recusar); o autor do total segue o total", async () => {
+    await withTx(async (c) => {
+      const { fx, m, v } = await cenarioPlano(c); // vaga COM card
+      const v1 = await vaga(c, null, { col: v.col, slotIndex: 1, prop: PROP_1233 });
+      const v2 = await vaga(c, null, { col: v.col, slotIndex: 2, prop: PROP_1233 });
+      // o caminho novo confirma a sobra (74 = 8/16/24/24) nas 3 vagas: a do card pelo `_cards`, as 2 sem card pelo `_arvore`
+      let arv = arvoreComVaga(await arvoreDe(c, v.col), v1.slot, fx, "vA", 74, G7272, true);
+      arv = arvoreComVaga(arv, v2.slot, fx, "vA", 74, G7272, true);
+      await salvaPlano(c, A, v.col, arv, [cardIn(v, m!, [matT1(fx, [["vA", 74, undefined, true]])])]);
+      const foto = async () => ({ card: (await variantesDoSlot(c, v.slot))[0], v1: (await variantesDoSlot(c, v1.slot))[0], v2: (await variantesDoSlot(c, v2.slot))[0], linha: (await lerLinhas(c, m!))[0] });
+      const f0 = await foto();
+      for (const k of ["card", "v1", "v2"] as const) expect(f0[k], k).toMatchObject({ t: 74, g: G7272, sp: A, tp: A });
+      expect(f0.linha).toMatchObject({ sp: A, tp: A });
+      const naudit = async () => (await auditoria(c, v.slot)).length + (await auditoria(c, v1.slot)).length + (await auditoria(c, v2.slot)).length + (await auditoria(c, m!)).length;
+      expect(await naudit()).toBe(3); // card (Grade), v1 e v2 (Plan. Tecido)
+
+      // 1) o Salvar velho (outra pessoa) mexe SÓ na vaga 2 sem tocar na grade (um campo de plano): as marcas das 3 vagas ficam IGUAIS (quem, quando e o autor do total)
+      const a1 = await arvoreDe(c, v.col);
+      todosSlots(a1).find((x) => x.id === v2.slot)!.usar_estoque = true;
+      await salvaPlanoVelho(c, B, v.col, a1);
+      expect((await um<{ u: boolean }>(c, `SELECT usar_estoque AS u FROM public.plan_tecido_slots WHERE id = $1`, [v2.slot])).u).toBe(true); // o Salvar velho gravou
+      const f1 = await foto();
+      expect(f1).toEqual(f0);
+      expect(await naudit()).toBe(3);
+
+      // 2) o Salvar velho muda o TOTAL da vaga 2 para 72 (Σ, sem sobra): a marca dela some e o autor do total passa a ser quem salvou (B); as outras 2 ficam como estavam
+      await salvaPlanoVelho(c, B, v.col, arvoreComVaga(await arvoreDe(c, v.col), v2.slot, fx, "vA", 72, G7272));
+      const f2 = await foto();
+      expect(f2.v2).toMatchObject({ t: 72, sp: null, se: null, tp: B });
+      expect(f2.v1).toEqual(f0.v1);
+      expect(f2.card).toEqual(f0.card);
+      expect(f2.linha).toEqual(f0.linha);
+
+      // 3) o Salvar velho muda a vaga 2 para uma NOVA sobra (75 → sobram 3) SEM confirmação: NÃO recusa (como antes), grava e fica sem marca; `confirma_sobra` no `_arvore` do Salvar velho não confirma nada
+      await salvaPlanoVelho(c, A, v.col, arvoreComVaga(await arvoreDe(c, v.col), v2.slot, fx, "vA", 75, G7272, true));
+      const f3 = await foto();
+      expect(f3.v2).toMatchObject({ t: 75, g: G7272, sp: null, se: null, tp: A });
+      expect(f3.v1).toEqual(f0.v1);
+      expect(f3.card).toEqual(f0.card);
+
+      // 4) o Salvar velho muda só os TAMANHOS da vaga 1 (mesmo total 74, agora 8/16/25/25 = Σ): a confirmação some (não é mais a forma da sobra), o autor do total (mesmo total) fica
+      await salvaPlanoVelho(c, B, v.col, arvoreComVaga(await arvoreDe(c, v.col), v1.slot, fx, "vA", 74, G7274));
+      const f4 = await foto();
+      expect(f4.v1).toMatchObject({ t: 74, g: G7274, sp: null, se: null, tp: A });
+      expect(f4.v1.te).toEqual(f0.v1.te);
+      expect(f4.card).toEqual(f0.card);
+      expect(f4.linha).toEqual(f0.linha);
+
+      // nenhum dos Salvar velhos auditou nada (a restauração não é confirmação nova)
+      expect(await naudit()).toBe(3);
+      // o Salvar NOVO continua recusando a sobra mudada sem confirmar numa vaga SEM card (`_recusar`): a vaga 2 (75, sem marca) reenviada igual passa; 76 recusa
+      const arv76 = arvoreComVaga(await arvoreDe(c, v.col), v2.slot, fx, "vA", 76, G7272);
+      const e = await tenta(c, () => salvaPlano(c, A, v.col, arv76, [cardIn(v, m!, [matT1(fx, [["vA", 74, undefined, true]])])]));
+      expect(e).toMatchObject({ code: "P0001", msg: `sobra_nao_confirmada: vaga ${v2.slot} v1 total 76 sobra 4` });
+    });
+  });
+
+
   // ───────────────────────────────────────────── CAD / EXPLOSÃO nos TAMANHOS ─────────────────────────────────────────────
   it("Explosão de card 74/8-16-24-24 → cad_grades.grade_total_planejada/real = 72; o consumo de aviamento do CAD = consumo × 72", async () => {
     await withTx(async (c) => {
@@ -758,7 +856,7 @@ describe.skipIf(!RODA)("E1 D2 — a gravação da sobra com confirmação nos 2 
   });
 
   // ───────────────────────────────────────────── a MIGRATION: ACL, só catálogo, idempotente, volta, guarda ─────────────────────────────────────────────
-  it("ida: as 15 funções no md5 'depois' registrado; as 2 novas só service_role; só ASCII nos textos novos; nenhuma trava de tabela nova", async () => {
+  it("ida: as 16 funções no md5 'depois' registrado; as 2 novas e as 13 internas só service_role (o RPC velho do plano mantém authenticated); só ASCII nos textos novos; nenhuma trava de tabela nova", async () => {
     await withTx(async (c) => {
       await c.query("SET LOCAL statement_timeout = '240s'");
       await voltaE1SePreciso(c, "170000");
@@ -774,7 +872,10 @@ describe.skipIf(!RODA)("E1 D2 — a gravação da sobra com confirmação nos 2 
       expect(depois.filter((x) => !antes.includes(x))).toEqual([]); // so funcoes: nenhuma trava de tabela alem da leitura (a validacao do corpo de uma funcao SQL le as tabelas)
       for (const [sig, par] of Object.entries(regs)) expect(await md5Fn(c, sig), sig).toBe(par.depois);
       for (const s of NOVAS) expect(await aclDe(c, s)).toEqual(ACL_INTERNA);
-      for (const s of REDEF) expect(await aclDe(c, s), s).toEqual(ACL_INTERNA);
+      for (const s of REDEF_INTERNAS) expect(await aclDe(c, s), s).toEqual(ACL_INTERNA);
+      expect(REDEF_INTERNAS).toHaveLength(13);
+      expect(await aclDe(c, SIG_PT)).toEqual(ACL_RPC); // a ACL do RPC publico foi PRESERVADA (CREATE OR REPLACE) — nenhum GRANT novo
+      expect(await um<{ a: boolean; b: boolean; d: boolean }>(c, "SELECT has_function_privilege('anon', to_regprocedure($1), 'EXECUTE') AS a, has_function_privilege('authenticated', to_regprocedure($1), 'EXECUTE') AS b, has_function_privilege('service_role', to_regprocedure($1), 'EXECUTE') AS d", [SIG_PT])).toEqual({ a: false, b: true, d: true });
       for (const s of NOVAS) {
         const d = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [s])).d;
         expect(d).toMatch(ASCII);
@@ -806,7 +907,7 @@ describe.skipIf(!RODA)("E1 D2 — a gravação da sobra com confirmação nos 2 
     });
   });
 
-  it("idempotente (a 2ª ida não muda nada) e volta: _down devolve os 13 ANTES e derruba as 2 novas; ida de novo; _down idempotente", async () => {
+  it("idempotente (a 2ª ida não muda nada) e volta: _down devolve os 14 ANTES (inclusive o RPC velho do plano, aa2d348e) e derruba as 2 novas; ida de novo; _down idempotente", async () => {
     await withTx(async (c) => {
       await c.query("SET LOCAL statement_timeout = '240s'");
       await voltaE1SePreciso(c, "170000");
@@ -814,6 +915,7 @@ describe.skipIf(!RODA)("E1 D2 — a gravação da sobra com confirmação nos 2 
       const regs = E1_MD5["176000"];
       const snap = async () => Object.fromEntries(await Promise.all(Object.keys(regs).map(async (s) => [s, await md5Fn(c, s)])));
       const antes = await snap();
+      expect(antes[SIG_PT]).toBe("aa2d348e246d1f2c22a6605721a5d009"); // o RPC velho do plano antes da 176000 = o da Modularidade (o pino do e1-salvar-unico)
       await aplicarArquivo(c, MIG);
       const d1 = await snap();
       await aplicarArquivo(c, MIG); // 2a ida: idempotente
