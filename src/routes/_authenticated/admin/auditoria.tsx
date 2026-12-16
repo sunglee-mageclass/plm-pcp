@@ -177,6 +177,7 @@ function AuditoriaPage() {
                 <SelectItem value="excluir">Excluiu</SelectItem>
                 <SelectItem value="resetar">Resetou</SelectItem>
                 <SelectItem value="regerar_skus_loja">Regerou SKUs</SelectItem>
+                <SelectItem value="confirmar_sobra">Confirmou sobra</SelectItem>
               </SelectContent>
             </Select>
           </div>

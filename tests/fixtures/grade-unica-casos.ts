@@ -17,6 +17,10 @@
 // e1-grade-regra.test.ts; medido: 21 de 11.987 sorteios com pesos 0–12 e total ≤ 40; 0 de 8.800 nas 22 formas de proporção REAIS da cópia × totais 1..400, e os
 // dados reais só têm pesos inteiros — 0 fracionários em 4.169 valores de `modelos.proporcoes` + `plan_tecido_slots.proporcoes` na cópia de 15/dez).
 //
+// DELTA DA SOBRA (D4, §13.1): `CASOS_GRADE_UNICA` abaixo é a fixture do MAIOR RESTO (TS `destrincharMaiorResto` ⇄ SQL `_e1_destrinchar_mr`); a conta NOVA (a sobra não é repartida)
+// tem a fixture própria `tests/fixtures/grade-sobra-casos.ts`. `CASOS_FORA_DA_PROPORCAO` roda sobre a conta NOVA (o "fora" lê `destrincharGrade`): os 3 casos que o sistema tinha
+// repartido (74 = 8/16/25/25, 91 = 10/20/31/30) passam a `esperado: true` — o nome mantém o "dentro" original para o teste do SQL (e1-grade-regra, ESPERADO_COM_A_SOBRA) casar por nome.
+//
 // ORDEM DO EMPATE = a da chave em ordem de bytes (code unit): no SQL ela vem do collation do banco (ICU en_US na cópia/produção); a prova de
 // que as chaves REAIS (grade da loja + chaves de proporções) ordenam igual nos dois está em e1-grade-regra.test.ts ("collation"). Chave
 // sintética com letra minúscula/pontuação rara pode divergir (registrado como limite no mesmo teste) — por isso NENHUM caso daqui as usa.
@@ -278,7 +282,7 @@ export const CASOS_FORA_DA_PROPORCAO: CasoForaDaProporcao[] = [
     proporcoes: P1233,
     tamanhos: GRADE_6,
     tipo: "letra",
-    esperado: false,
+    esperado: true, // DELTA DA SOBRA: a conta de 91 agora é 10/20/30/30 (sobra 1) — o maior resto 10/20/31/30 que o sistema repartia passa a ser "fora"
   },
   {
     nome: "MARIENE corrigida (8/16/25/25/0/0 de 74): dentro",
@@ -287,7 +291,7 @@ export const CASOS_FORA_DA_PROPORCAO: CasoForaDaProporcao[] = [
     proporcoes: P1233,
     tamanhos: GRADE_6,
     tipo: "letra",
-    esperado: false,
+    esperado: true, // DELTA DA SOBRA: a conta de 74 agora é 8/16/24/24 (sobram 2) — 8/16/25/25 (o maior resto de 15/dez) é "fora"; no Sheet vira o aviso "não se encaixa"
   },
   {
     nome: "MARIENE de hoje (261/261/174/174/87/87 com total 74): FORA",
@@ -305,7 +309,7 @@ export const CASOS_FORA_DA_PROPORCAO: CasoForaDaProporcao[] = [
     proporcoes: P1233,
     tamanhos: GRADE_6,
     tipo: "letra",
-    esperado: false,
+    esperado: true, // DELTA DA SOBRA: idem (8/16/25/25 com 42|G e 44|GG ausentes) — o ausente = 0 continua valendo, mas a conta de 74 é 8/16/24/24
   },
   {
     nome: "total 0 → nunca fora (mesmo com grade qualquer gravada)",

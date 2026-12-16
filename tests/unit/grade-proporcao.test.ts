@@ -5,6 +5,7 @@ import {
   redistribuiPorEscala,
   somaGrade,
   somaProporcao,
+  sobraDaProporcao,
 } from "@/lib/grade-proporcao";
 
 const TAM = ["PPP", "PP", "P", "M", "G", "GG"];
@@ -23,20 +24,19 @@ describe("grade-proporcao — fonte única da grade automática", () => {
     });
   });
 
-  describe("distribuiTotal — total → células (Σ === total EXATO; método do MAIOR RESTO = a conta única da E1)", () => {
+  describe("distribuiTotal — total → células: COM proporção a conta NOVA (a sobra não é repartida, Σ pode ficar < total); SEM proporção o maior resto (Σ === total)", () => {
     const props = { PPP: 1, PP: 1, P: 2, M: 2, G: 2, GG: 1 };
     it("distribui na proporção e o Σ bate com o total", () => {
       const g = distribuiTotal(90, TAM, props);
       expect(somaGrade(g)).toBe(90);
       expect(g).toEqual({ PPP: 10, PP: 10, P: 20, M: 20, G: 20, GG: 10 });
     });
-    it("MAIOR RESTO (E1, T7): a diferença do arredondamento vai à maior FRAÇÃO; empate → menor chave", () => {
-      // total 100, Σprop 9: piso 11,11,22,22,22,11 = 99; sobra 1. Frações: peso 1 → 1/9, peso 2 → 2/9 — P, M e G empatam na maior;
-      // desempate pela chave (code unit: G < M < P) → G recebe a peça. (Antes: "resíduo no maior peso" = P:23.)
+    it("A SOBRA NÃO É REPARTIDA (delta da sobra, §13.1): 100 em 1-1-2-2-2-1 (S = 9) → 11/11/22/22/22/11 = 99, sobra 1 — antes o maior resto dava G:23 e Σ = 100", () => {
+      // Era o caso "MAIOR RESTO (E1, T7)": a 1 peça que sobra ia à menor chave entre as maiores frações (G). Agora fica de fora — o total digitado (100) é de quem chama.
       const g = distribuiTotal(100, TAM, props);
-      expect(somaGrade(g)).toBe(100);
-      expect(g.G).toBe(23);
-      expect(g).toEqual({ PPP: 11, PP: 11, P: 22, M: 22, G: 23, GG: 11 });
+      expect(g).toEqual({ PPP: 11, PP: 11, P: 22, M: 22, G: 22, GG: 11 });
+      expect(somaGrade(g)).toBe(99);
+      expect(sobraDaProporcao(100, props, TAM, null)).toBe(1);
     });
     it("sem proporções: divide IGUALMENTE e o resto vai pelas menores CHAVES (E1, T7), Σ === total", () => {
       const g = distribuiTotal(10, TAM, {});
@@ -47,11 +47,15 @@ describe("grade-proporcao — fonte única da grade automática", () => {
     it("total 0 zera todas as células", () => {
       expect(distribuiTotal(0, TAM, props)).toEqual({ PPP: 0, PP: 0, P: 0, M: 0, G: 0, GG: 0 });
     });
-    it("Σ === total para uma varredura de totais (invariante)", () => {
+    it("invariante por uma varredura de totais: SEM proporção Σ === total; COM proporção Σ + sobra === total (a sobra é a do `sobraDaProporcao`)", () => {
       for (const total of [1, 7, 13, 50, 137, 999]) {
-        expect(somaGrade(distribuiTotal(total, TAM, props))).toBe(total);
         expect(somaGrade(distribuiTotal(total, TAM, {}))).toBe(total); // sem proporção também fecha
+        expect(somaGrade(distribuiTotal(total, TAM, props)) + sobraDaProporcao(total, props, TAM, null)).toBe(total);
       }
+    });
+    it("total múltiplo de Σprop (S = 9) fecha sem sobra: 90 → Σ === 90", () => {
+      expect(somaGrade(distribuiTotal(90, TAM, props))).toBe(90);
+      expect(sobraDaProporcao(90, props, TAM, null)).toBe(0);
     });
 
     // Fix I-1 (revisão T3+T7, `.superpowers/sdd/2026-09-29-tamanho-em/review-t3-t7.md`) — 4º parâmetro OPCIONAL

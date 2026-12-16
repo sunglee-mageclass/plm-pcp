@@ -469,11 +469,27 @@ export function parseGradeNaoFecha(msg: string): { cor: number; total: number; s
   const g = RE_GRADE_NAO_FECHA.exec(msg);
   return g ? { cor: Number(g[1]), total: Number(g[2]), soma: Number(g[3]) } : null;
 }
+// - Sobra pela proporção SEM confirmação (E1, delta da sobra §13.2; migration 20261231176000). O banco devolve em ASCII (P0001) e NADA fica gravado:
+//   · `sobra_nao_confirmada: vN total T sobra S` — a cor N do card chegou com total ≠ Σ tamanhos (a forma da sobra) e sem `confirma_sobra`;
+//   · `sobra_nao_confirmada: vaga <slot_id> vN total T sobra S` — o mesmo numa vaga SEM card do Plan. Tecido (`<slot_id>` = a vaga).
+//   O diálogo de confirmação (`ConfirmarSobraDialog`) vem ANTES do Salvar, então este erro é a rede de segurança (aba velha, corrida). O banco diz só o NÚMERO da cor (vN): quem sabe de que
+//   card/cor se trata resolve o nome e usa `textoSobraNaoConfirmada` (o Planejamento por `textoErroSalvarCard`; o Plan. Tecido soma o card/vaga); sem nome a mensagem cai no número.
+export const PREFIXO_SOBRA_NAO_CONFIRMADA = "sobra_nao_confirmada:";
+export const RE_SOBRA_NAO_CONFIRMADA = /^\s*sobra_nao_confirmada:\s*(?:vaga\s+([0-9a-f-]{36})\s+)?v(\d+)\s+total\s+(\d+)\s+sobra\s+(\d+)/;
+/** `sobra_nao_confirmada: [vaga <uuid> ]vN total T sobra S` → `{ vaga, cor: N, total: T, sobra: S }` (`vaga` null = cor de card; null = não é esse erro). */
+export function parseSobraNaoConfirmada(msg: string): { vaga: string | null; cor: number; total: number; sobra: number } | null {
+  const g = RE_SOBRA_NAO_CONFIRMADA.exec(msg);
+  return g ? { vaga: g[1] ?? null, cor: Number(g[2]), total: Number(g[3]), sobra: Number(g[4]) } : null;
+}
+export function textoSobraNaoConfirmada(cor: string, sobra: number): string {
+  return `A cor ${cor} tem ${sobra} peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.`;
+}
 /**
  * Erros do Salvar do CARD no Planejamento que pedem contexto da tela (E1, T10) — devolve o texto final ou null (o chamador cai no `mensagemErro`):
  *  - 40P01 (deadlock, Ruling 30 residual — a mesma coleção salva ao mesmo tempo pelo Plan. Tecido): `TEXTO_SALVOU_AO_MESMO_TEMPO`;
  *  - `grade_nao_fecha: vN …`: no Planejamento o `vN` é o NÚMERO da cor do Tecido 1 do card que está sendo salvo (`variante_numero` da linha), então
  *    `nomeDaCor(N)` resolve o NOME dela ("A grade de Azul não fecha: total 91, tamanhos somam 90"); sem nome cai em "cor N".
+ *  - `sobra_nao_confirmada: vN …` (delta da sobra): idem — "A cor Azul tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar."; sem nome cai no número.
  */
 export function textoErroSalvarCard(e: unknown, nomeDaCor: (numero: number) => string | null | undefined): string | null {
   if (e instanceof RecusaEsperadaError) return null;
@@ -482,6 +498,8 @@ export function textoErroSalvarCard(e: unknown, nomeDaCor: (numero: number) => s
   if (code === "P0001") {
     const g = parseGradeNaoFecha(getMessage(e));
     if (g) return textoGradeNaoFecha(nomeDaCor(g.cor)?.trim() || `cor ${g.cor}`, g.total, g.soma);
+    const s = parseSobraNaoConfirmada(getMessage(e));
+    if (s) return textoSobraNaoConfirmada(nomeDaCor(s.cor)?.trim() || String(s.cor), s.sobra);
   }
   return null;
 }
@@ -489,6 +507,8 @@ export function mensagemBackend(code: string, msg: string): string | null {
   if (code === "P0001") {
     const g = parseGradeNaoFecha(msg);
     if (g) return textoGradeNaoFecha(`cor ${g.cor}`, g.total, g.soma);
+    const sobra = parseSobraNaoConfirmada(msg);
+    if (sobra) return textoSobraNaoConfirmada(String(sobra.cor), sobra.sobra);
     if (msg.startsWith("renumerar_bloqueado:")) return TEXTO_RENUMERAR_BLOQUEADO;
     if (msg.startsWith("payload_invalido:")) return TEXTO_PAYLOAD_INVALIDO;
   }

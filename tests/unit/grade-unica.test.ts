@@ -1,16 +1,18 @@
-// E1 — grade única do card, T7 (TELA): a CONTA ÚNICA em TS. Espelho de `_e1_pesos` / `_e1_destrinchar` / `_e1_fora_da_proporcao` / `_e1_atende_auto`
+// E1 — grade única do card, T7 (TELA): a CONTA ÚNICA em TS. Espelho de `_e1_pesos` / `_e1_destrinchar_mr` / `_e1_fora_da_proporcao` / `_e1_atende_auto`
 // (supabase/migrations/20261231130000_e1_grade_regra.sql). A MESMA fixture roda no SQL (tests/integration/e1-grade-regra.test.ts): TS = SQL caso a caso.
 // Mexeu na regra = mexe nos dois lados E em tests/fixtures/grade-unica-casos.ts.
+// DELTA DA SOBRA (D4, §13.1): `destrincharGrade` virou a conta NOVA (a sobra pela proporção não é repartida; testada em tests/unit/grade-sobra.test.ts com CASOS_SOBRA) e o corpo de
+// antes — o MAIOR RESTO que esta fixture (CASOS_GRADE_UNICA) fixa — passou a se chamar `destrincharMaiorResto` (⇄ `_e1_destrinchar_mr`). Casos movidos/mudados: ver o commit.
 import { describe, it, expect } from "vitest";
-import { destrincharGrade, distribuiTotal, foraDaProporcao, pesosDaGrade, somaGrade } from "@/lib/grade-proporcao";
+import { destrincharGrade, destrincharMaiorResto, distribuiTotal, foraDaProporcao, pesosDaGrade, somaGrade, sobraDaProporcao } from "@/lib/grade-proporcao";
 import { splitMaiorResto } from "@/lib/produto-acabado";
 import { atendimentoDoBloco } from "@/lib/plan-tecido/atendimento";
 import type { PtVariante } from "@/lib/plan-tecido/types";
 import { CASOS_ATENDE, CASOS_FORA_DA_PROPORCAO, CASOS_GRADE_UNICA, GRADE_6, GRADE_ARK, type CorBloco, type CorT1 } from "../fixtures/grade-unica-casos";
 
-describe("destrincharGrade — a conta única (fixture = a mesma do SQL)", () => {
+describe("destrincharMaiorResto — a conta única de ANTES da sobra (o maior resto; fixture = a mesma do SQL `_e1_destrinchar_mr`)", () => {
   it.each(CASOS_GRADE_UNICA)("$nome", (caso) => {
-    const r = destrincharGrade(caso.total, caso.proporcoes, caso.tamanhos, caso.tipo);
+    const r = destrincharMaiorResto(caso.total, caso.proporcoes, caso.tamanhos, caso.tipo);
     expect(r).toEqual(caso.esperado);
     // invariantes: fecha com o total e traz TODOS os tamanhos da loja (os de peso 0 com 0)
     if (caso.total > 0 && caso.tamanhos.length > 0) {
@@ -58,19 +60,20 @@ describe("foraDaProporcao — espelho de _e1_fora_da_proporcao (fixture = a mesm
   });
 
   it("gravado em texto numérico vale como número; lixo = 0; total nulo/negativo = nunca fora", () => {
-    const dentro = { "34|PPP": "8", "36|PP": 16.4, "38|P": 25, "40|M": 25, "42|G": "abc", "44|GG": null } as unknown as Record<string, number>;
+    // delta da sobra: a conta de 74 em 1-2-3-3 agora é 8/16/24/24 (era 8/16/25/25) — "8" = 8, 16.4 → 16, "abc"/null = 0
+    const dentro = { "34|PPP": "8", "36|PP": 16.4, "38|P": 24, "40|M": 24, "42|G": "abc", "44|GG": null } as unknown as Record<string, number>;
     expect(foraDaProporcao(dentro, 74, { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3 }, GRADE_6, "letra")).toBe(false);
     expect(foraDaProporcao({ "34|PPP": 5 }, null as unknown as number, null, GRADE_6, "letra")).toBe(false);
     expect(foraDaProporcao({ "34|PPP": 5 }, -3, null, GRADE_6, "letra")).toBe(false);
   });
 });
 
-describe("distribuiTotal — a régua da tela agora é a conta única", () => {
+describe("distribuiTotal — a régua da tela agora é a conta NOVA (a sobra não é repartida)", () => {
   const TAM = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
-  it("distribuiTotal(74, grade, 1-2-3-3-0-0) = 8/16/25/25/0/0 (BLUSA MARIENE — o exemplo do dono)", () => {
+  it("distribuiTotal(74, grade, 1-2-3-3-0-0) = 8/16/24/24/0/0 (BLUSA MARIENE — o exemplo do dono; antes 8/16/25/25 = 74): Σ 72, sobram 2", () => {
     const g = distribuiTotal(74, TAM, { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3, "42|G": 0, "44|GG": 0 });
-    expect(g).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 });
-    expect(somaGrade(g)).toBe(74);
+    expect(g).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24, "42|G": 0, "44|GG": 0 });
+    expect(somaGrade(g)).toBe(72);
   });
 
   it("com proporção: o mesmo resultado que destrincharGrade (a conta é uma só)", () => {
@@ -100,10 +103,11 @@ describe("distribuiTotal — a régua da tela agora é a conta única", () => {
     expect(distribuiTotal(10, [], { PP: 1 })).toEqual({});
   });
 
-  it("Σ === total e a ordem das chaves é a de `tamanhos`", () => {
+  it("Σ + sobra === total (a sobra é a do `sobraDaProporcao`) e a ordem das chaves é a de `tamanhos`", () => {
+    const prop = { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3 };
     for (const total of [1, 2, 9, 10, 74, 137]) {
-      const g = distribuiTotal(total, TAM, { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3 });
-      expect(somaGrade(g)).toBe(total);
+      const g = distribuiTotal(total, TAM, prop);
+      expect(somaGrade(g) + sobraDaProporcao(total, prop, TAM, null)).toBe(total);
       expect(Object.keys(g)).toEqual(TAM);
     }
   });

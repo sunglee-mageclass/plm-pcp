@@ -148,6 +148,8 @@ describe("constantes e campo oculto", () => {
     expect(ACAO_META.editar).toEqual({ label: "Editou", tone: "warning" });
     expect(ACAO_META.excluir).toEqual({ label: "Excluiu", tone: "danger" });
     expect(ACAO_META.resetar).toEqual({ label: "Resetou", tone: "danger" });
+    // Delta da sobra (D4): a confirmação da sobra pela proporção — 1 linha de audit_log por cor (`_e1_audit_sobra`), achável por pessoa e período na Auditoria.
+    expect(ACAO_META.confirmar_sobra).toEqual({ label: "Confirmou sobra", tone: "info" });
   });
 
   it("CAMPOS_FK e CAMPOS_FOTO são conjuntos não vazios e disjuntos", () => {

@@ -17,6 +17,9 @@ export const ACAO_META: Record<string, { label: string; tone: StatusTone }> = {
   resetar: { label: "Resetou", tone: "danger" },
   // Regerar todos os SKUs da loja (migration 20261201120000): 1 linha por página gravada, `dados` = {"<produto> (<REF>) #<id>": {de: {...}, para: {...}}}.
   regerar_skus_loja: { label: "Regerou SKUs", tone: "warning" },
+  // Confirmar a SOBRA pela proporção (E1, delta da sobra, migration 20261231176000 `_e1_audit_sobra`): 1 linha por COR confirmada — entidade 'Grade' (card) ou 'Plan. Tecido' (vaga sem card),
+  // `dados` = {"Grade v{n} · {cor} · sobra confirmada": {para: "total {T} · sobram {S} · grade a/b/c/…"}}; achável por pessoa e período na Auditoria (ação "Confirmou sobra").
+  confirmar_sobra: { label: "Confirmou sobra", tone: "info" },
 };
 
 // Rótulos PT p/ os campos do diff (nomes crus de coluna são incompreensíveis p/ o leigo).

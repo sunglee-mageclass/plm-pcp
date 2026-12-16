@@ -7,12 +7,12 @@
 // (até 0). `manuais` = tamanhos corrigidos à mão (P-09 = D) — mudar a Base/proporção não os toca (P-23 = A).
 // Linha de loja com Base 0 e sem célula à mão NÃO existe (R8: o NumberInput não distingue vazio de 0).
 // E1 (P1 = A, Ruling 26): a linha ganha `pc?` — o pç da loja FIXADO pela redistribuição do banco (`_e1_dist_refazer`, quando o Planejamento muda o
-// total da cor). Com `pc`, as células não-manuais da loja = a CONTA ÚNICA do pç (`destrincharGrade`), e a Base é só informativa (⌊pc ÷ Σ pesos⌋).
+// total da cor). Com `pc`, as células não-manuais da loja = a CONTA do pç no MAIOR RESTO (`destrincharMaiorResto` ⇄ `_e1_destrinchar_mr`; a conta nova da sobra não vale aqui), e a Base é só informativa (⌊pc ÷ Σ pesos⌋).
 // Digitar a Base apaga o `pc` (volta ao modelo de antes: round(proporção × Base)). Linha sem `pc` = como sempre.
 import { ladoTamanho, parseTamanho, type TamanhoTipo } from "@/lib/tamanho";
 // Import circular de propósito (grade-proporcao.ts importa daqui `proporcaoDoTamanho`/`tamanhosDoTipo`/`tipoDoProduto`): só se usa dentro de
 // funções, nunca no topo do módulo — a ligação é resolvida na hora da chamada nos dois sentidos.
-import { destrincharGrade } from "@/lib/grade-proporcao";
+import { destrincharMaiorResto } from "@/lib/grade-proporcao";
 
 // `ocultas` ("Tamanho em", fix M-2 da revisão T4): células corrigidas À MÃO de tamanhos que o "Tamanho em" atual
 // ESCONDE (loja com tamanhos soltos: trocar Letra→Número tira PP…GG da lista). Guardadas à parte — NÃO entram em
@@ -81,13 +81,14 @@ function linhaLimpa(l: Partial<DistLoja> | null | undefined): DistLoja {
   return { base: inteiro(l?.base), grades, manuais, ...(Object.keys(ocultas).length ? { ocultas } : {}), ...(pc > 0 ? { pc } : {}) };
 }
 
-/** As células CALCULADAS de uma linha, por tamanho da lista: com `pc` = a conta única do pç da loja (o banco gravou assim); sem `pc` =
+/** As células CALCULADAS de uma linha, por tamanho da lista: com `pc` = a conta (maior resto) do pç da loja (o banco gravou assim); sem `pc` =
  *  round(proporção × Base). `grade` = a grade INTEIRA da loja (a conta do banco roda sobre ela; as células de fora de `tamanhos` não aparecem);
  *  `tipo` = o "Tamanho em" (só conta no "sem proporção"). */
 function calculadasDaLinha(x: DistLoja, prop: Proporcoes, tamanhos: string[], grade?: string[], tipo?: TamanhoTipo | null): Record<string, number> {
   const out: Record<string, number> = {};
   if ((x.pc ?? 0) > 0) {
-    const dest = destrincharGrade(x.pc as number, prop, grade ?? tamanhos, tipo ?? null);
+    // Delta da sobra (§13.1): a distribuição por loja segue no MAIOR RESTO — a soma das lojas tem de fechar o pç da cor (a conta nova deixaria sobra e a cor distribuída cairia em `grade_nao_fecha`).
+    const dest = destrincharMaiorResto(x.pc as number, prop, grade ?? tamanhos, tipo ?? null);
     for (const t of tamanhos) out[t] = dest[t] ?? 0;
   } else {
     for (const t of tamanhos) out[t] = celulaCalculada(prop, t, x.base);
