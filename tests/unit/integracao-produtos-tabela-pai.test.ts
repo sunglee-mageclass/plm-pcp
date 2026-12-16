@@ -49,9 +49,9 @@ const linhaPai = (c: Cor, valores: Record<string, string | null | undefined> = {
   for (const k of Object.keys(v)) if (v[k] === undefined) delete v[k];
   return { tipo: "pai", ordem: 0, variante_key: c.chave, tamanho_key: null, fotos: [], valores: v };
 };
-const linhaVar = (c: Cor, t: string) => ({
+const linhaVar = (c: Cor, t: string, sufixoNome = "") => ({
   tipo: "variante", ordem: 0, variante_key: c.chave, tamanho_key: t, fotos: [],
-  valores: { nome: `${c.nomePai} ${t}`, ref_sku: `${c.sku}${t}`, titulo: c.tituloPai, cor_base: c.nome, cor_apelido: c.apelido, tamanho: t },
+  valores: { nome: `${c.nomePai} ${t}${sufixoNome}`, ref_sku: `${c.sku}${t}`, titulo: c.tituloPai, cor_base: c.nome, cor_apelido: c.apelido, tamanho: t },
 });
 const paiDoBanco = (c: Cor, i: number, sku: string | null = c.sku) => ({
   variante_key: c.chave, variante_ordem: i + 1, cor_nome: c.nome, apelido_nome: c.apelido, sku_cor: sku, nome: c.nomePai, titulo: c.tituloPai,
@@ -62,12 +62,12 @@ type Seq = [Cor, string][];
 const SEQ_2X2: Seq = [[PRETO, "P"], [PRETO, "M"], [OFF, "P"], [OFF, "M"]];
 
 /** `linhas` do retrato/vivo: produto · (pai da cor antes da 1ª filha dela, se `comPai`) · filhas — como o banco emite. */
-function linhas(seq: Seq, comPai: boolean, valoresPai: Record<string, string | null | undefined> = {}) {
+function linhas(seq: Seq, comPai: boolean, valoresPai: Record<string, string | null | undefined> = {}, sufixoNomeVar = "") {
   const out: unknown[] = [linhaProduto];
   const vistas = new Set<string>();
   for (const [c, t] of seq) {
     if (comPai && !vistas.has(c.chave)) { vistas.add(c.chave); out.push(linhaPai(c, valoresPai)); }
-    out.push(linhaVar(c, t));
+    out.push(linhaVar(c, t, sufixoNomeVar));
   }
   return out;
 }
@@ -75,6 +75,8 @@ function linhas(seq: Seq, comPai: boolean, valoresPai: Record<string, string | n
 function produtoCru(o: {
   seq?: Seq; comLinhasPai?: boolean; pais?: ReturnType<typeof paiDoBanco>[] | null; estado?: "nao_integravel" | "integravel";
   retratoPai?: Record<string, string | null | undefined>;
+  /** acrescentado ao `nome` de cada VARIANTE do retrato (o vivo não leva) — prova de que as sublinhas vêm do retrato. */
+  sufixoNomeRetrato?: string;
 }) {
   const seq = o.seq ?? SEQ_2X2;
   const cores = [...new Map(seq.map(([c]) => [c.chave, c])).values()];
@@ -88,7 +90,7 @@ function produtoCru(o: {
     vivo: { v: 6, campos: CAMPOS, linhas: linhas(seq, o.comLinhasPai ?? true) },
     // `integravel` mostra o RETRATO (fonte das sublinhas); o dele pode divergir do vivo (`retratoPai` troca valores do pai)
     retrato: estado === "integravel"
-      ? { v: 6, campos: CAMPOS, linhas: linhas(seq, o.comLinhasPai ?? true, o.retratoPai) }
+      ? { v: 6, campos: CAMPOS, linhas: linhas(seq, o.comLinhasPai ?? true, o.retratoPai, o.sufixoNomeRetrato) }
       : null,
     retrato_difere: [], faltas: [], completo: true,
     pais: o.pais === undefined ? cores.map((c, i) => paiDoBanco(c, i)) : o.pais,
@@ -103,9 +105,9 @@ function produtoCru(o: {
 const montados: { unmount: () => void }[] = [];
 afterEach(() => { while (montados.length) montados.pop()!.unmount(); document.body.replaceChildren(); });
 
-async function montar(cru: ReturnType<typeof produtoCru>, abrir = true) {
+async function montar(cru: ReturnType<typeof produtoCru>, abrir = true, colunas: string[] = CAMPOS) {
   const l = lerLista({
-    pagina: 1, por_pagina: 50, total: 1, contagens: { nao_integrados: 1, integrados: 0, todos: 1 }, campos: CAMPOS,
+    pagina: 1, por_pagina: 50, total: 1, contagens: { nao_integrados: 1, integrados: 0, todos: 1 }, campos: colunas,
     opcoes: { colecoes: [], etapas: [] }, pode: { editar: true, ver_custos: true, super: false, keywords: true },
     keywords: null, produtos: [cru],
   });
@@ -294,9 +296,29 @@ describe("cabeçalho por cor — de onde vem cada valor (A6: a MESMA fonte das s
     expect(v.celula(a, "nome").textContent).toBe("Vestido Suelen Preto"); // o resto segue da linha
   });
 
-  it("integrável: as SUBLINHAS também vêm do retrato (cabeçalho e filhas da mesma fonte)", async () => {
-    const v = await montar(produtoCru({ estado: "integravel", retratoPai: { ref_sku: "ANTIGO0012PR" } }));
+  it("integrável: as SUBLINHAS também vêm do retrato (o nome da variante só existe no retrato) e saem sob os 2 cabeçalhos", async () => {
+    const v = await montar(produtoCru({ estado: "integravel", sufixoNomeRetrato: " (retrato)" }));
     expect(v.cabecalhos()).toHaveLength(2);
     expect(v.sublinhas()).toHaveLength(4);
+    expect(v.sublinhas().map((tr) => valorDe(v.celula(tr, "nome")))).toEqual([
+      "Vestido Suelen Preto P (retrato)", "Vestido Suelen Preto M (retrato)",
+      "Vestido Suelen Off White P (retrato)", "Vestido Suelen Off White M (retrato)",
+    ]);
+  });
+
+  it("sem coluna de cor exibida: a cor aparece na célula de tipo, com corApelidoLabel (cor - apelido; sem apelido só a cor)", async () => {
+    // lista só com Nome/REF/Título — as linhas `pai` seguem trazendo cor_base/cor_apelido em `valores`
+    const v = await montar(produtoCru({}), true, ["nome", "ref_sku", "titulo"]);
+    const [a, b] = v.cabecalhos();
+    expect(a.cells[1].textContent).toContain("pai por cor");
+    expect(a.cells[1].textContent).toContain("Preto - Carvão");
+    expect(b.cells[1].textContent).toContain("Off White");
+    expect(b.cells[1].textContent).not.toContain(" - "); // sem apelido: só a cor
+  });
+
+  it("com coluna de cor exibida: a célula de tipo é SÓ 'pai por cor' (a cor já está na coluna)", async () => {
+    const v = await montar(produtoCru({}));
+    const [a] = v.cabecalhos();
+    expect(a.cells[1].textContent).toBe("pai por cor");
   });
 });
