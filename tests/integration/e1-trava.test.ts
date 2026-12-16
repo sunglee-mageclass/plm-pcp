@@ -19,7 +19,7 @@ import { E1_MD5 } from "./e1-dados";
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
 const HOOK = process.env.E1_TRAVA_TXN === "1";
-const M180 = E1_MIGS[5];
+const M180 = E1_MIGS.find((m) => m.id === "180000")!; // por id (a 175000/176000 do delta da sobra entram ANTES dela em E1_MIGS: o índice mudou)
 const MIG = M180.mig;
 const DOWN = M180.down;
 const DOWN_DROP = "supabase/rollback/20261231180000_e1_trava_down_drop.sql";

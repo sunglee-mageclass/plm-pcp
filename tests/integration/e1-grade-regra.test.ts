@@ -12,7 +12,7 @@ import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, dbUrl, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { E1_MIGS, aplicaE1, voltaE1SePreciso, e1Viva } from "./e1-helpers";
+import { E1_MIGS, aplicaE1, voltaE1SePreciso, e1Viva, md5E1Sucessor } from "./e1-helpers";
 import { E1_MD5 } from "./e1-dados";
 import { CASOS_GRADE_UNICA, CASOS_FORA_DA_PROPORCAO, CASOS_ATENDE, GRADE_6, GRADE_ARK } from "../fixtures/grade-unica-casos";
 import { proporcaoDoTamanho, tamanhosDoTipo, tipoDoProduto } from "@/lib/distribuicao-produto";
@@ -53,15 +53,22 @@ const PADRAO = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
 
 /** As 6 funções vivas NESTA txn (a ida roda dentro da txn se a cópia ainda não a tem). */
 const viva = (c: Client) => aplicaE1(c, "130000");
+/**
+ * DELTA DA SOBRA (16/dez, 20261231175000): a `_e1_destrinchar` de HOJE é a CONTA NOVA (74 em 1-2-3-3 = 8/16/24/24, sobram 2); o MAIOR RESTO de 15/dez (o corpo que esta migration
+ * criou) mora em `_e1_destrinchar_mr`. Os testes da "conta única" abaixo (fixture, paridade, limites, dados reais, collation) são do MAIOR RESTO e rodam sobre o `_mr`, com a 175000
+ * viva NESTA txn (a conta nova tem o teste próprio: e1-sobra-regra.test.ts). `_e1_fora_da_proporcao` (texto igual) passa a ler a conta nova: ver `ESPERADO_COM_A_SOBRA`.
+ */
+const viva175 = (c: Client) => aplicaE1(c, "175000");
 
 const J = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 
 const md5Fn = async (c: Client, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 
+/** O MAIOR RESTO (a conta de 15/dez) = `_e1_destrinchar_mr` (a `_e1_destrinchar` é a conta nova desde a 175000). */
 async function destrinchar(c: Client, total: number | null, prop: unknown, tam: string[] | null, tipo: string | null): Promise<Record<string, number>> {
   return (
-    await um<{ r: Record<string, number> }>(c, "SELECT public._e1_destrinchar($1::integer, $2::jsonb, $3::text[], $4::text) AS r", [total, J(prop), tam, tipo])
+    await um<{ r: Record<string, number> }>(c, "SELECT public._e1_destrinchar_mr($1::integer, $2::jsonb, $3::text[], $4::text) AS r", [total, J(prop), tam, tipo])
   ).r;
 }
 async function foraDaProporcao(c: Client, grades: unknown, total: number | null, prop: unknown, tam: string[] | null, tipo: string | null): Promise<boolean | null> {
@@ -150,10 +157,10 @@ function proporcaoAleatoria(r: () => number, tamanhos: string[], inteiros: boole
 
 describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, forro automático (20261231130000)", () => {
   // -------------------------------------------------------------------------------------------------------------------------------
-  // _e1_destrinchar = a fixture (a mesma que o TS roda na T7)
-  it.each(CASOS_GRADE_UNICA)("_e1_destrinchar: $nome", async (caso) => {
+  // _e1_destrinchar_mr (o maior resto de 15/dez) = a fixture (a mesma que o TS roda na T7)
+  it.each(CASOS_GRADE_UNICA)("_e1_destrinchar_mr: $nome", async (caso) => {
     await withTx(async (c) => {
-      await viva(c);
+      await viva175(c);
       const r = await destrinchar(c, caso.total, caso.proporcoes, caso.tamanhos, caso.tipo);
       expect(r).toEqual(caso.esperado);
       // invariantes: a soma fecha com o total e o resultado traz TODOS os tamanhos da loja (os de peso 0 com 0)
@@ -164,9 +171,9 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
     });
   });
 
-  it("_e1_destrinchar: argumentos nulos não quebram (total nulo = {}, grade nula = {}, proporção nula = regra do Tamanho em)", async () => {
+  it("_e1_destrinchar_mr: argumentos nulos não quebram (total nulo = {}, grade nula = {}, proporção nula = regra do Tamanho em)", async () => {
     await withTx(async (c) => {
-      await viva(c);
+      await viva175(c);
       expect(await destrinchar(c, null, null, GRADE_6, "letra")).toEqual({});
       expect(await destrinchar(c, 10, null, null, "letra")).toEqual({});
       expect(await destrinchar(c, 10, null, [], null)).toEqual({});
@@ -261,23 +268,31 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
 
   // -------------------------------------------------------------------------------------------------------------------------------
   // _e1_fora_da_proporcao
+  // DELTA DA SOBRA: o `_e1_fora_da_proporcao` (texto igual) lê a `_e1_destrinchar` = a conta NOVA. A fixture (compartilhada com o TS, que só muda na D4) segue a conta de 15/dez;
+  // os casos cuja resposta MUDA com a sobra (o gravado era o maior resto, que agora é "fora") ficam aqui, pelo nome, com o valor novo — mudança de propósito (§13.5).
+  const ESPERADO_COM_A_SOBRA: Record<string, boolean> = {
+    "10/20/31/30 em 1-2-3-3 (a conta certa de 91): dentro": true, // 91 = 10×9 + 1: a conta nova é 10/20/30/30 (sobra 1); o maior resto 10/20/31/30 passa a ser "fora"
+    "MARIENE corrigida (8/16/25/25/0/0 de 74): dentro": true, // a conta nova de 74 é 8/16/24/24 (sobram 2)
+    "tamanho de peso 0 AUSENTE no gravado = 0: dentro": true, // idem (8/16/25/25 com 42|G e 44|GG ausentes)
+  };
   it.each(CASOS_FORA_DA_PROPORCAO)("_e1_fora_da_proporcao: $nome", async (caso) => {
     await withTx(async (c) => {
-      await viva(c);
-      expect(await foraDaProporcao(c, caso.grades, caso.total, caso.proporcoes, caso.tamanhos, caso.tipo)).toBe(caso.esperado);
+      await viva175(c);
+      expect(await foraDaProporcao(c, caso.grades, caso.total, caso.proporcoes, caso.tamanhos, caso.tipo)).toBe(ESPERADO_COM_A_SOBRA[caso.nome] ?? caso.esperado);
     });
   });
 
-  it("fora da proporção: 10/20/30/31 em 1-2-3-3 → true; MARIENE corrigida → false; total 0 → false (os 3 casos do brief) + defensivos", async () => {
+  it("fora da proporção: 10/20/30/31 em 1-2-3-3 → true; MARIENE 8/16/25/25 em 74 → AGORA true (a conta nova é 8/16/24/24; muda de propósito, §13.5); total 0 → false + defensivos", async () => {
     await withTx(async (c) => {
-      await viva(c);
+      await viva175(c);
       const P = { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3, "42|G": 0, "44|GG": 0 };
       expect(await foraDaProporcao(c, { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 31 }, 91, P, GRADE_6, "letra")).toBe(true);
-      expect(await foraDaProporcao(c, { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 }, 74, P, GRADE_6, "letra")).toBe(false);
+      expect(await foraDaProporcao(c, { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 }, 74, P, GRADE_6, "letra")).toBe(true); // era false (maior resto de 15/dez)
+      expect(await foraDaProporcao(c, { "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24, "42|G": 0, "44|GG": 0 }, 74, P, GRADE_6, "letra")).toBe(false); // a conta nova (72) é "dentro"
       expect(await foraDaProporcao(c, { "34|PPP": 10 }, 0, P, GRADE_6, "letra")).toBe(false);
       // defensivos: nulos, texto numérico igual ao número, valor torto
       expect(await foraDaProporcao(c, { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25 }, null, P, GRADE_6, "letra")).toBe(false);
-      expect(await foraDaProporcao(c, { "34|PPP": "8", "36|PP": 16.2, "38|P": 25, "40|M": "25", "42|G": null }, 74, P, GRADE_6, "letra")).toBe(false); // "8"=8, 16.2→16, null=0
+      expect(await foraDaProporcao(c, { "34|PPP": "8", "36|PP": 16.2, "38|P": 24, "40|M": "24", "42|G": null }, 74, P, GRADE_6, "letra")).toBe(false); // "8"=8, 16.2→16, null=0 (a conta nova: 8/16/24/24)
       expect(await foraDaProporcao(c, [1, 2], 74, P, GRADE_6, "letra")).toBe(true); // gravado que não é objeto = nada gravado
       expect(await foraDaProporcao(c, {}, 10, P, [], "letra")).toBe(false); // sem tamanhos a conta é {} e o gravado é {}
     });
@@ -337,9 +352,9 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
     });
   });
 
-  it("paridade: _e1_destrinchar ≡ maior resto EXATO em inteiros (fração por multiplicação cruzada, desempate = chave asc por code unit); soma fecha com o total", async () => {
+  it("paridade: _e1_destrinchar_mr ≡ maior resto EXATO em inteiros (fração por multiplicação cruzada, desempate = chave asc por code unit); soma fecha com o total", async () => {
     await withTx(async (c) => {
-      await viva(c);
+      await viva175(c);
       const r = prng(1215);
       let comEmpate = 0;
       for (let i = 0; i < 600; i++) {
@@ -360,7 +375,7 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
 
   it("LIMITE REGISTRADO: empate de fração de dízima entre numeradores dos dois lados de Σ (peso fracionário OU inteiro alto com total pequeno) — o numeric do _split_maior_resto pode decidir o empate antes da chave; a soma sempre fecha", async () => {
     await withTx(async (c) => {
-      await viva(c);
+      await viva175(c);
       // (a) fracionário: 10 peças em PP 1,5 · P 2 · G 0,5 · GG 5 (Σ 9): G e GG empatam em 5/9 — pela chave "G" < "GG" G levaria a sobra, mas o quociente de G
       // (5/9) sai numa escala mais fina que o de GG (50/9) e o banco dá a sobra a GG. Pino SÓ o que vale nos dois resultados: soma e 1 peça de diferença.
       const r = await destrinchar(c, 10, { PP: 1.5, P: 2, G: 0.5, GG: 5 }, ["PP", "P", "M", "G", "GG"], "letra");
@@ -378,9 +393,9 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
     });
   });
 
-  it("dados REAIS: toda forma de proporção distinta de modelos/plan_tecido_slots × totais 1..150 = a conta exata (o limite registrado acima NÃO aparece nos dados de hoje; vermelho aqui = proporção nova que o TS não vai reproduzir)", async () => {
+  it("dados REAIS: toda forma de proporção distinta de modelos/plan_tecido_slots × totais 1..150 = a conta exata do MAIOR RESTO (o limite registrado acima NÃO aparece nos dados de hoje; vermelho aqui = proporção nova que o TS não vai reproduzir)", async () => {
     await withTx(async (c) => {
-      await viva(c);
+      await viva175(c);
       const rows = (
         await c.query(
           `SELECT DISTINCT p::text AS p FROM (SELECT proporcoes AS p FROM modelos WHERE jsonb_typeof(proporcoes) = 'object'
@@ -447,7 +462,7 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
 
   it("collation: LIMITE REGISTRADO — chave sintética que o collation do banco ordena diferente de C faz o desempate seguir o BANCO (a chave real nunca diverge)", async () => {
     await withTx(async (c) => {
-      await viva(c);
+      await viva175(c);
       // "a" × "B": em C "B" < "a"; no ICU en_US "a" < "B". Os dois pesam 1 (sem proporção, letra); 3 peças → 1,5 cada → a sobra vai ao menor pela CHAVE.
       const sint = ["a", "B"];
       const o = await um<{ icu: string[]; c: string[] }>(c, `SELECT array_agg(k ORDER BY k) AS icu, array_agg(k ORDER BY k COLLATE "C") AS c FROM unnest($1::text[]) k`, [sint]);
@@ -487,7 +502,8 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
           [sig],
         );
         expect(p, sig).toEqual({ acl: ACL_ESPERADA, sd: false, vol: VOLATIL[sig], cfg: ["search_path=public"], ret: RET[sig], anon: false, auth: false, sr: true, publico: false });
-        expect(await md5Fn(c, sig), sig).toBe(reg[sig].depois);
+        // o md5 vivo é o da 130000 OU o de uma migration POSTERIOR da frente que redefine a mesma assinatura (a 175000 redefine `_e1_destrinchar`: delta da sobra)
+        expect(md5E1Sucessor(sig, reg[sig].depois), sig).toContain(await md5Fn(c, sig));
         expect(reg[sig].antes, sig).toBeNull(); // função NOVA: não há "antes"
       }
       // as 6 `_e1_*` desta migration estao todas presentes e toda `_e1_*` viva e CONHECIDA (as 6 + as das migrations POSTERIORES da frente, E1_MD5): sem sobrecarga nem
@@ -499,7 +515,9 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
       // T3 (20261231150000): com ela viva ha mais 1 (a `_e1_dist_refazer`; a `_e1_plano_derivar` ja contava na 140000, so troca de texto)
       // T4 (20261231160000): com ela viva ha mais 2 (`_e1_card_vinculos_oc` e `_e1_card_gravar_do_plano`; as outras 2 `_e1_*` dela sao `_salvar_plan_tecido_cards_core` e o wrapper, sem o prefixo)
       // T5 (20261231170000): com ela viva ha mais 8 (as `_e1_correcao_*`: foto, prog_foto, lista_core, lista, hash, card, rodar, desfazer)
-      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0) + (await e1Viva(c, E1_MIGS[2]) ? 1 : 0) + (await e1Viva(c, E1_MIGS[3]) ? 2 : 0) + (await e1Viva(c, E1_MIGS[4]) ? 8 : 0));
+      // D1 (20261231175000, delta da sobra): com ela viva ha mais 5 `_e1_*` (_e1_destrinchar_mr, _e1_pesos_reduzidos, _e1_sobra, _e1_sobra_aceita, _e1_autor_preencher_rodar; `fn_e1_grade_marcas` nao tem o prefixo)
+      const m175 = E1_MIGS.find((m) => m.id === "175000")!;
+      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0) + (await e1Viva(c, E1_MIGS[2]) ? 1 : 0) + (await e1Viva(c, E1_MIGS[3]) ? 2 : 0) + (await e1Viva(c, E1_MIGS[4]) ? 8 : 0) + (await e1Viva(c, m175) ? 5 : 0));
     });
   });
 
@@ -570,6 +588,7 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
   it("guarda: texto inesperado numa das 6, estado misto (5 de 6) e dependência mexida → P0001 e1_dep (nada muda); o _down também recusa texto alheio", async () => {
     await withTx(async (c) => {
       await c.query("SET LOCAL statement_timeout = '180s'");
+      await voltaE1SePreciso(c, "170000"); // a 175000 (delta da sobra) redefine `_e1_destrinchar`: aqui a guarda da 130000 tem de ver o texto da 130000
       await viva(c);
       const reg = E1_MD5["130000"];
       const tentar = async (arq: string): Promise<{ code: string; msg: string } | null> => {

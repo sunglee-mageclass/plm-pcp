@@ -761,7 +761,8 @@ describe.skipIf(!RODA)("E1 T3 — a cópia do plano derivada do card (_e1_plano_
           [sig],
         );
         expect(p, sig).toEqual({ acl: ACL, sd, vol, cfg: ["search_path=public"], anon: false, auth: false, sr: true, publico: false, ret: "jsonb" });
-        expect(await md5Fn(c, sig), sig).toBe(r[sig].depois);
+        // o md5 vivo é o da 150000 OU o de uma migration POSTERIOR da frente que redefine a assinatura (delta da sobra: a 175000 redefine `_e1_dist_refazer`, a 176000 a `_e1_plano_derivar`)
+        expect(md5E1Sucessor(sig, r[sig].depois), sig).toContain(await md5Fn(c, sig));
       }
       expect(r[SIG_DER].antes).toBe(E1_MD5["140000"][SIG_DER].depois); // o ANTES da derivação = o stub da T2
       expect(r[SIG_REF].antes).toBeNull();
@@ -998,7 +999,7 @@ describe.skipIf(!RODA)("E1 T3 — trava da `colecoes` na derivação (ruling 23)
       `SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS d, md5(pg_get_functiondef(to_regprocedure($2))) AS r`,
       [SIG_DER, SIG_REF],
     ));
-    if (vivo.d !== reg()[SIG_DER].depois || vivo.r !== reg()[SIG_REF].depois) {
+    if (!md5E1Sucessor(SIG_DER, reg()[SIG_DER].depois).includes(vivo.d ?? "") || !md5E1Sucessor(SIG_REF, reg()[SIG_REF].depois).includes(vivo.r ?? "")) {
       throw new Error(`a 20261231150000 não está aplicada na cópia com o texto do repositório (derivar ${vivo.d}, refazer ${vivo.r}) — aplique-a (o teste nunca aplica migration)`);
     }
     const rep = await md5Fn(admin, SIG_REPLICAR);

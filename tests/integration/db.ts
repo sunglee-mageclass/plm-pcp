@@ -309,10 +309,12 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaHistq(client);
     }
-    // E1 — grade única do card (conta única, gravação única, derivação do plano, Salvar único, correção): com E1_TXN=1 as migrations 20261231130000…170000 que existem no
-    // repositório (e1-helpers: `E1_MIGS`, arquivo ausente = no-op) são aplicadas DENTRO desta txn, na ordem, DEPOIS de tudo (as já vivas na cópia são puladas) — ensaio do
-    // estado "depois" na suíte inteira sem tocar a cópia. A trava total (20261231180000, o ÚLTIMO do kit, horário calmo) fica de FORA: é o gancho seguinte. Cada ida faz SET LOCAL
-    // de 3 configurações (valem para a txn inteira): o helper as normaliza ao sair.
+    // E1 — grade única do card (conta única, gravação única, derivação do plano, Salvar único, correção, e o DELTA DA SOBRA §13: conta nova + colunas/gatilho das marcas na
+    // 175000 e a gravação com confirmação na 176000): com E1_TXN=1 as migrations 20261231130000…176000 que existem no repositório (e1-helpers: `E1_MIGS`, arquivo ausente =
+    // no-op) são aplicadas DENTRO desta txn, na ordem, DEPOIS de tudo (as já vivas na cópia são puladas) — ensaio do estado "depois" na suíte inteira sem tocar a cópia. A 175000
+    // faz ALTER TABLE ADD COLUMN em modelo_grades/plan_tecido_variantes: AccessExclusive nelas até o fim da txn (teste com 2ª conexão nessas tabelas leva 55P03 só neste gancho, como o
+    // MOD_TXN/SLM_TXN). A trava total (20261231180000, o ÚLTIMO do kit, horário calmo) fica de FORA: é o gancho seguinte. Cada ida faz SET LOCAL de 3 configurações (valem para
+    // a txn inteira): o helper as normaliza ao sair.
     if (process.env.E1_TXN === "1") {
       const { aplicaE1 } = await import("./e1-helpers");
       await client.query("SET LOCAL lock_timeout = '3s'");

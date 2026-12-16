@@ -1,8 +1,11 @@
 /**
- * Frente E1 (grade única do card): as 6 migrations `20261231{130000,140000,150000,160000,170000,180000}_e1_*` aplicadas DENTRO da transação do teste
- * (mig-txn: sem BEGIN/COMMIT, nunca \i), SÓ na cópia local. Usado pelos ganchos `E1_TXN=1` (130000…170000) e `E1_TRAVA_TXN=1` (130000…180000, a
+ * Frente E1 (grade única do card): as migrations `20261231{130000,140000,150000,160000,170000,175000,176000,180000}_e1_*` aplicadas DENTRO da transação do teste
+ * (mig-txn: sem BEGIN/COMMIT, nunca \i), SÓ na cópia local. Usado pelos ganchos `E1_TXN=1` (130000…176000) e `E1_TRAVA_TXN=1` (130000…180000, a
  * trava total = soma + unicidade do bloco, o ÚLTIMO do kit) de `db.ts` — ensaio do estado "depois" na suíte inteira sem tocar a cópia — e por
  * quem precisar do estado "depois"/"antes" num teste. Mesmo molde do `tecmes-helpers.ts`/`expobr-helpers.ts`.
+ * DELTA DA SOBRA (16/dez, §13): a 175000 (`e1_sobra_regra`) e a 176000 (`e1_sobra_gravar`) entram ENTRE a 170000 e a 180000 e REDEFINEM funções que migrations
+ * anteriores da frente criaram (`_e1_destrinchar`, `_e1_dist_refazer`, `_e1_correcao_card`, `_e1_correcao_lista_core`, depois `_e1_grade_gravar`…): o sentinela de uma
+ * migration antiga "morre" (o md5 deixa de ser o DEPOIS dela) — `e1Viva` aceita o DEPOIS de qualquer migration POSTERIOR que redefine a mesma assinatura (md5E1Sucessor).
  *
  * COMO UMA TAREFA REGISTRA A MIGRATION DELA: (1) o gerador dela escreve o bloco do próprio id em `e1-dados.ts` (`E1_MD5`: md5 ANTES/DEPOIS de cada
  * função); (2) ela preenche o `sentinela` da entrada dela em `E1_MIGS` — UMA assinatura cujo md5 DEPOIS só ESSA migration dá (função nova, ou
@@ -13,7 +16,7 @@
  * `aplicaE1`/`voltaE1SePreciso` pulam o que não existe (o gancho `E1_TXN=1` roda em árvore só com a 130000).
  *
  *   • `e1Viva(c, mig)`         = o sentinela da migration existe E o md5 dele é o DEPOIS registrado em `E1_MD5` (md5 não registrado → false);
- *   • `aplicaE1(c, ate)`       = aplica, NA ORDEM, cada migration com id <= `ate` (padrão "170000") cujo arquivo existe e que ainda não está viva — a 180000 (a TRAVA) só entra
+ *   • `aplicaE1(c, ate)`       = aplica, NA ORDEM, cada migration com id <= `ate` (padrão "176000") cujo arquivo existe e que ainda não está viva — a 180000 (a TRAVA) só entra
  *                                DEPOIS de `e1CoerenteParaTrava`: a ida dela recusa (`correcao_pendente`) enquanto houver linha com total ≠ Σ, e a cópia local ainda tem 119 linhas incoerentes (a BLUSA MARIENE é uma delas);
  *   • `voltaE1SePreciso(c)`    = LIFO (180000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe. O `_down` da 180000 é só o FREIO (neutraliza a função; gatilho e índice FICAM);
  *                                o `_down_drop` dela (DROP INDEX + DROP TRIGGER + DROP FUNCTION, horário calmo) NÃO entra aqui: o teste dele o aplica à mão.
@@ -34,7 +37,7 @@ import { E1_MD5 } from "./e1-dados";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 export type E1Mig = {
-  /** os 6 dígitos do prefixo `20261231NN0000` ("130000"…"180000"); a ordem de comparação é a ordem de aplicação */
+  /** os 6 dígitos do prefixo `20261231NNN000` ("130000"…"180000"); a ordem de comparação é a ordem de aplicação */
   id: string;
   mig: string;
   down: string;
@@ -49,7 +52,7 @@ const entrada = (id: string, nome: string, sentinela: string | null): E1Mig => (
   sentinela,
 });
 
-/** As 6 migrations da frente, na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
+/** As 8 migrations da frente (130000…180000, com a 175000/176000 do delta da sobra entre a 170000 e a 180000), na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
 export const E1_MIGS: E1Mig[] = [
   entrada("130000", "e1_grade_regra", "public._e1_destrinchar(integer,jsonb,text[],text)"),
   entrada("140000", "e1_gravar_grade", "public._e1_grade_gravar(uuid,jsonb,jsonb,text)"),
@@ -59,6 +62,10 @@ export const E1_MIGS: E1Mig[] = [
   entrada("160000", "e1_salvar_unico", "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)"),
   // 170000: sentinela = a correção (_e1_correcao_rodar: nenhuma migration posterior da frente a redefine; a 180000 só cria a trava)
   entrada("170000", "e1_correcao", "public._e1_correcao_rodar(jsonb,text,integer)"),
+  // 175000 (delta da sobra, D1): sentinela = `_e1_sobra_aceita` (NOVA; nenhuma migration posterior da frente a redefine)
+  entrada("175000", "e1_sobra_regra", "public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)"),
+  // 176000 (delta da sobra, D2): sentinela = `_e1_audit_sobra` (NOVA na 176000; o bloco "176000" de e1-dados.ts o traz quando a D2 gerar a migration; arquivo ausente = no-op)
+  entrada("176000", "e1_sobra_gravar", "public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)"),
   // 180000: sentinela = a função do gatilho da trava (só ela existe depois da 180000; o `_down` a NEUTRALIZA e o md5 deixa de ser o DEPOIS = "não viva"; o gatilho e o índice vão junto).
   entrada("180000", "e1_trava", "public.fn_modelo_grade_fecha()"),
 ];
@@ -66,7 +73,7 @@ export const E1_MIGS: E1Mig[] = [
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */
 export const E1_DOWNS: string[] = E1_MIGS.map((m) => m.down);
 
-const ate_padrao = "170000";
+const ate_padrao = "176000";
 
 const entradaDe = (mig: string | E1Mig): E1Mig => {
   const e = typeof mig === "string" ? E1_MIGS.find((m) => m.id === mig) : mig;
@@ -159,13 +166,16 @@ export async function e1CoerenteParaTrava(c: Client, modo: "rapida" | "cheia" = 
   }
 }
 
-/** A migration está viva NESTA txn? (sentinela existe e o md5 dele é o DEPOIS registrado em `E1_MD5`.) */
+/**
+ * A migration está viva NESTA txn? (sentinela existe e o md5 dele é o DEPOIS registrado em `E1_MD5` — da PRÓPRIA migration OU de uma migration POSTERIOR da frente que redefine a
+ * mesma assinatura, em cadeia: 130000 usa `_e1_destrinchar`, que a 175000 redefine; sem isto a 175000 "mataria" a 130000 e o `aplicaE1` reaplicaria um arquivo cuja guarda recusa.)
+ */
 export async function e1Viva(c: Client, mig: string | E1Mig): Promise<boolean> {
   const e = entradaDe(mig);
   if (!e.sentinela) return false;
   const esperado = E1_MD5[e.id]?.[e.sentinela]?.depois;
   if (!esperado) return false;
-  const r = await c.query("SELECT to_regprocedure($1) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure($1))) = $2 AS ok", [e.sentinela, esperado]);
+  const r = await c.query("SELECT to_regprocedure($1) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure($1))) = ANY($2::text[]) AS ok", [e.sentinela, md5E1Sucessor(e.sentinela, esperado)]);
   return r.rows[0]?.ok === true;
 }
 
@@ -178,7 +188,7 @@ async function zeraTravas(c: Client): Promise<void> {
 
 /**
  * Aplica DENTRO da txn do teste, na ordem, cada migration com id <= `ate` cujo arquivo existe e que ainda não está viva. A guarda md5 de cada arquivo
- * recusa se outra frente mexeu nas dependências. `ate` padrão = "170000" (o `E1_TXN`); "180000" = com a trava (o `E1_TRAVA_TXN`).
+ * recusa se outra frente mexeu nas dependências. `ate` padrão = "176000" (o `E1_TXN`: tudo menos a trava; arquivo ausente = no-op); "180000" = com a trava (o `E1_TRAVA_TXN`).
  */
 export async function aplicaE1(c: Client, ate: string = ate_padrao): Promise<void> {
   exigeBancoLocal();
