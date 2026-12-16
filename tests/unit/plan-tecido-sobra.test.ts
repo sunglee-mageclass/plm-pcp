@@ -16,10 +16,11 @@ import { comPc, comProporcao, estadoDaCorPt } from "@/lib/plan-tecido/grade-cor"
 import { destrincharGrade, destrincharMaiorResto } from "@/lib/grade-proporcao";
 import { slotDeModeloReal, comGradeDoPlano, type ModeloReal } from "@/lib/plan-tecido/engine";
 import {
-  aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, chaveSobra, comMarcasDoServidor, idsDosAutoresDaSobra, materiaisDoSlot, semMarcasDeSobra, SobraPendenteError, sobraPendentes,
+  aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, chaveSobra, comMarcasDoServidor, conduzirCriarCards, idsDosAutoresDaSobra, materiaisDoSlot, semMarcasDeSobra, SobraPendenteError, sobraPendentes,
   textoErroSobraNaoConfirmada, type CardSalvar, type MotivoTravado,
 } from "@/lib/plan-tecido/salvar-cards";
 import type { Distribuicao } from "@/lib/distribuicao-produto";
+import type { ItemSobra } from "@/lib/grade-sobra";
 import { textoSobraNaoConfirmada } from "@/lib/erro-mensagem";
 import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 
@@ -331,6 +332,17 @@ describe("as marcas do servidor entram e saem da árvore", () => {
     expect(comMarcasDoServidor(local, null)).toBe(local);
   });
 
+  it("logo depois do Salvar a cor confirmada NÃO pisca vermelha: a base ganha as marcas que o servidor devolveu (a cópia do plano espelha as do CARD, `_e1_plano_derivar`) e o estado vira 'confirmada' com quem/quando", () => {
+    // antes do Salvar: a cor digitada (74, sem marca); o servidor devolve a árvore já derivada com a confirmação
+    const local = slot([comSobra(74)]);
+    const servidor = arv(slot([confirmada(74)]));
+    const novaBase = comMarcasDoServidor(arv(local), servidor).subcolecoes[0].linhas[0].slots[0];
+    const v = comMarcasDoServidor(arv(local), servidor).subcolecoes[0].linhas[0].slots[0].materiais[0].variantes[0];
+    expect(estadoDaCorPt(v, CTX, GRADE, novaBase)).toEqual({ tipo: "confirmada", sobra: 2, por: "u-ana", em: "2026-12-15T15:30:00Z" });
+    // sem as marcas devolvidas (a base velha) seguiria vermelha — é o que o overlay evita
+    expect(estadoDaCorPt(v, CTX, GRADE, local).tipo).toBe("sobra");
+  });
+
   it("idsDosAutoresDaSobra: os `*_por` do Tecido 1 da árvore, sem vazios (alimentam o `useNomesUsuarios` — 1 consulta só)", () => {
     const a = arv(slot([confirmada(74), cor({ variante_tecido_id: "vt-z", cor_id: "c-z", ordem: 2, grade_total_por: "u-bia" })]), slot([comSobra(10)], { id: "s2" }));
     expect(idsDosAutoresDaSobra(a).sort()).toEqual(["u-ana", "u-ana", "u-bia"]);
@@ -419,6 +431,114 @@ describe("MaterialBlock — uma mensagem por cor (§13.3)", () => {
   });
 });
 
+// ─────────────────────────────────────────── "Criar card(s)" com a pergunta da sobra (I1) ───────────────────────────────────────────
+describe("conduzirCriarCards — o pedido de criação não se perde no diálogo da sobra", () => {
+  /** Uma "tela" mínima que replica o que o Sheet faz: guarda o pedido ANTES do Salvar, o Salvar sem confirmação PARA no diálogo (origem "criar" se há pedido), Confirmar repete o passo, Cancelar solta o pedido. */
+  function tela(opts: { editada: boolean }) {
+    const t = {
+      salvo: !opts.editada, // `dirty` = a vaga editada ainda não foi salva
+      confirmadas: new Set<string>(),
+      selecao: new Set(["v1"]),
+      pedido: null as { elegiveis: string[] } | null,
+      dialogo: null as { itens: ItemSobra[]; origem: "salvar" | "criar" } | null,
+      salvamentos: 0,
+      criados: [] as string[][],
+    };
+    const itensDaVaga = (): ItemSobra[] => {
+      const s = slot([comSobra(74)], { id: "v1", modelo_id: null });
+      return sobraPendentes(arv(s), null, new Set(["v1"]), LIVRE, t.confirmadas, CTX_SOBRA);
+    };
+    const garantirSalvo = async (): Promise<boolean> => {
+      if (t.salvo) return true;
+      const pend = itensDaVaga();
+      if (pend.length > 0) { t.dialogo = { itens: pend, origem: t.pedido ? "criar" : "salvar" }; return false; }
+      t.salvamentos++;
+      t.salvo = true;
+      return true;
+    };
+    const executar = async (elegiveis: string[]) => {
+      t.pedido = { elegiveis };
+      let r = "falhou";
+      try {
+        r = await conduzirCriarCards({
+          garantirSalvo,
+          dialogoDaSobraAberto: () => t.dialogo?.origem === "criar",
+          sobrasDoCriar: () => [], // com o plano salvo e as cores confirmadas não há mais o que perguntar
+          abrirDialogo: (itens) => { t.dialogo = { itens, origem: "criar" }; },
+          criar: async () => { t.criados.push(elegiveis); },
+        });
+      } finally {
+        if (r !== "aguardando_sobra") { t.pedido = null; t.selecao = new Set(); }
+      }
+      return r;
+    };
+    const confirmar = async () => {
+      const origem = t.dialogo?.origem;
+      for (const i of t.dialogo?.itens ?? []) t.confirmadas.add(i.chave);
+      t.dialogo = null;
+      return origem === "criar" && t.pedido ? executar(t.pedido.elegiveis) : "salvou";
+    };
+    const cancelar = () => { if (t.dialogo?.origem === "criar") t.pedido = null; t.dialogo = null; };
+    return { t, executar, confirmar, cancelar };
+  }
+
+  it("Criar cards com vaga EDITADA que tem sobra → o Salvar prévio para no diálogo (origem 'criar'), a seleção fica, nada é criado ainda", async () => {
+    const x = tela({ editada: true });
+    expect(await x.executar(["v1"])).toBe("aguardando_sobra");
+    expect(x.t.dialogo?.origem).toBe("criar");
+    expect(x.t.dialogo?.itens).toHaveLength(1);
+    expect(x.t.selecao.has("v1")).toBe(true);
+    expect(x.t.pedido).toEqual({ elegiveis: ["v1"] });
+    expect(x.t.criados).toEqual([]);
+    expect(x.t.salvamentos).toBe(0);
+  });
+
+  it("…Confirmar → salva E cria os cards selecionados (antes: só salvava e o pedido sumia); o pedido e a seleção são soltos no fim", async () => {
+    const x = tela({ editada: true });
+    await x.executar(["v1"]);
+    expect(await x.confirmar()).toBe("criou");
+    expect(x.t.salvamentos).toBe(1);
+    expect(x.t.criados).toEqual([["v1"]]);
+    expect(x.t.pedido).toBeNull();
+    expect(x.t.selecao.size).toBe(0);
+    expect(x.t.dialogo).toBeNull();
+  });
+
+  it("…Cancelar → nada é salvo nem criado, o pedido é solto e a seleção MANTIDA (a pessoa pode tentar de novo)", async () => {
+    const x = tela({ editada: true });
+    await x.executar(["v1"]);
+    x.cancelar();
+    expect(x.t.dialogo).toBeNull();
+    expect(x.t.pedido).toBeNull();
+    expect(x.t.salvamentos).toBe(0);
+    expect(x.t.criados).toEqual([]);
+    expect(x.t.selecao.has("v1")).toBe(true);
+    expect(await x.executar(["v1"])).toBe("aguardando_sobra"); // tentar de novo recomeça do zero (e pergunta de novo)
+  });
+
+  it("plano já salvo e sem pergunta pendente: cria direto; Salvar prévio que falha por OUTRO motivo (nenhum diálogo) = 'falhou' (a seleção é solta, como sempre)", async () => {
+    const ok = tela({ editada: false });
+    expect(await ok.executar(["v1"])).toBe("criou");
+    expect(ok.t.criados).toEqual([["v1"]]);
+    const falha = await conduzirCriarCards({
+      garantirSalvo: async () => false, dialogoDaSobraAberto: () => false, sobrasDoCriar: () => [], abrirDialogo: () => {}, criar: async () => { throw new Error("não devia criar"); },
+    });
+    expect(falha).toBe("falhou");
+  });
+
+  it("plano salvo mas o card NOVO ainda pede confirmação (linha 'não se encaixa'): abre o diálogo como 'criar' e espera; `criar` que lança propaga o erro", async () => {
+    let aberto: ItemSobra[] | null = null;
+    const r = await conduzirCriarCards({
+      garantirSalvo: async () => true, dialogoDaSobraAberto: () => false, sobrasDoCriar: () => [{ chave: "a|b" } as ItemSobra], abrirDialogo: (i) => { aberto = i; }, criar: async () => { throw new Error("não devia criar"); },
+    });
+    expect(r).toBe("aguardando_sobra");
+    expect(aberto).toHaveLength(1);
+    await expect(conduzirCriarCards({
+      garantirSalvo: async () => true, dialogoDaSobraAberto: () => false, sobrasDoCriar: () => [], abrirDialogo: () => {}, criar: async () => { throw new Error("rpc"); },
+    })).rejects.toThrow("rpc");
+  });
+});
+
 // ─────────────────────────────────────────── a fiação do Sheet (asserções de fonte, como o resto do Plan. Tecido) ───────────────────────────────────────────
 describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar card, e as marcas nunca vão ao banco", () => {
   const sheet = ler("src/components/plan-tecido/PlanTecidoSheet.tsx");
@@ -435,7 +555,8 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
     expect(i).toBeGreaterThan(0);
     expect(i).toBeLessThan(sheet.indexOf('supabase.rpc("salvar_plan_tecido_cards"'));
     expect(sheet).toContain("if (sobras.length > 0) throw new SobraPendenteError(sobras);");
-    expect(sheet).toContain('if (e instanceof SobraPendenteError) { setSobraDialogo({ itens: e.lista, origem: "salvar" }); return; }');
+    // origem = "criar" quando o Salvar foi disparado pelo "Criar card(s)" (o pedido está guardado em `criarPendenteRef`)
+    expect(sheet).toContain('if (e instanceof SobraPendenteError) { abrirSobra(e.lista, criarPendenteRef.current ? "criar" : "salvar"); return; }');
     expect(sheet).toContain("<ConfirmarSobraDialog itens={sobraDialogo?.itens ?? null} onConfirmar={confirmarSobra} onCancelar={cancelarSobra} pendente={salvarMut.isPending} />");
     // confirmar: os totais editados passam pela conta do pç (`aplicarTotaisSobra`), o ESPELHO síncrono é atualizado antes do `mutate` e as cores confirmadas entram DEPOIS do `patch` (que as limpa da vaga editada)
     const c = sheet.slice(sheet.indexOf("const confirmarSobra = "));
@@ -452,14 +573,25 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
     expect(sheet).toContain("const cards = cardsParaSalvar(marca.local, paraCards, motivoTravadoDe, distribOn, confirmadosRef.current, sobraConfirmadasRef.current);");
   });
 
-  it("Criar card(s): a mesma pergunta nas vagas escolhidas ANTES do RPC (`modo: criar`), retomada ao confirmar; o card novo leva `confirma_sobra`", () => {
+  it("Criar card(s): o pedido é guardado ANTES do Salvar prévio (I1); a pergunta nas vagas escolhidas vem ANTES do RPC (`modo: criar`) e Confirmar SEGUE a criação; Cancelar solta o pedido e MANTÉM a seleção", () => {
     const f = sheet.slice(sheet.indexOf("async function executarCriarCards"));
+    // o pedido fica guardado antes de qualquer Salvar (se ele parar no diálogo da sobra, `onError` abre como "criar")
+    expect(f.indexOf("criarPendenteRef.current = conf;")).toBeGreaterThan(0);
+    expect(f.indexOf("criarPendenteRef.current = conf;")).toBeLessThan(f.indexOf("garantirSalvo: ensureSaved"));
+    expect(f).toContain('dialogoDaSobraAberto: () => sobraDialogoRef.current?.origem === "criar"');
     expect(f.indexOf('modo: "criar"')).toBeGreaterThan(0);
     expect(f.indexOf('modo: "criar"')).toBeLessThan(f.indexOf('supabase.rpc("plan_tecido_criar_cards"'));
-    expect(f).toContain('setSobraDialogo({ itens: sobras, origem: "criar" });');
+    expect(f).toContain('abrirDialogo: (lista) => abrirSobra(lista, "criar")');
     expect(f).toContain("materiais: materiaisDoSlot(slot, distribOn, sobraDoCriar)");
-    expect(f).toContain("if (!aguardandoSobra) setSelecao(new Set());");
-    expect(sheet).toContain("if (conf) void executarCriarCards(conf);");
+    // a seleção só é solta quando a criação TERMINA (ou falha de vez), nunca enquanto espera a pergunta
+    expect(f).toContain('if (resultado !== "aguardando_sobra") { criarPendenteRef.current = null; setSelecao(new Set()); }');
+    // confirmar: salva E segue criando; cancelar: solta o pedido, seleção fica
+    const c = sheet.slice(sheet.indexOf("const confirmarSobra = "));
+    expect(c).toContain('const conf = origem === "criar" ? criarPendenteRef.current : null;');
+    expect(c).toContain("if (conf) void executarCriarCards(conf);");
+    const canc = c.slice(c.indexOf("const cancelarSobra"), c.indexOf("const cancelarSobra") + 420);
+    expect(canc).toContain('if (sobraDialogoRef.current?.origem === "criar") criarPendenteRef.current = null;');
+    expect(canc).not.toContain("setSelecao");
   });
 
   it("depois do Salvar: as marcas que o servidor devolveu entram na base e na tela (sem sujar) — senão a cor confirmada apareceria vermelha", () => {

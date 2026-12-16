@@ -17,7 +17,7 @@ import { E1_MD5 } from "./e1-dados";
 import { MOD1_PLAN_TECIDO_CARDS } from "./mod-1-dados";
 import { S3D_PLAN_TECIDO_CARDS } from "./seg-s3d-dados";
 import { GRADE_6 } from "../fixtures/grade-unica-casos";
-import { cardsParaSalvar, materiaisDoSlot } from "@/lib/plan-tecido/salvar-cards";
+import { cardsParaSalvar, chaveSobra, materiaisDoSlot } from "@/lib/plan-tecido/salvar-cards";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -926,7 +926,7 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
     });
   });
 
-  it("T9 — o 'Criar card(s)' da TELA manda `materiaisDoSlot` (T1 sem tamanhos): a grade sai pela conta única da proporção da vaga (8/16/25/25, não por igual) e a cor com 0 pç não entra no card", async () => {
+  it("T9 — o 'Criar card(s)' da TELA manda `materiaisDoSlot` (T1 sem tamanhos): §13 (delta da sobra) — SEM confirmação a sobra pela proporção não é repartida nem gravada (`sobra_nao_confirmada`, nada é criado); COM `confirma_sobra: true` a grade sai pela conta nova (8/16/24/24, total 74) com a marca; a cor com 0 pç não entra no card", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["vV", "verde"]]);
@@ -938,12 +938,26 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
           { variante_tecido_id: fx.vt.vV, cor_id: fx.cor.verde, cor_apelido_id: null, ordem: 2, multiplicador: 1, grades: {} as Record<string, number>, grade_total: 0 },
         ] }],
       };
-      const materiais = materiaisDoSlot(slotTela as never, true);
-      expect(JSON.stringify(materiais)).not.toContain("grades"); // nenhum tamanho vai: o banco destrincha
-      const mid = (await um<{ m: string }>(c, `SELECT public._plan_tecido_criar_card_core($1::uuid, $2::uuid, $3::jsonb) AS m`, [T, v.col, J({ slot_id: v.slot, nome: "ITEST-E1B4 criado pela tela", materiais })])).m;
+      const criar = (materiais: unknown) => um<{ m: string }>(c, `SELECT public._plan_tecido_criar_card_core($1::uuid, $2::uuid, $3::jsonb) AS m`, [T, v.col, J({ slot_id: v.slot, nome: "ITEST-E1B4 criado pela tela", materiais })]);
+      // (a) SEM a confirmação do diálogo: a tela manda `confirma_sobra: false` na cor do Tecido 1 e o servidor RECUSA (74 em 1-2-3-3 = 8/16/24/24 + sobra 2, §13.1/13.2) — não reparte a sobra (antes: 8/16/25/25) e nada é criado
+      const semConfirmar = materiaisDoSlot(slotTela as never, true);
+      expect(JSON.stringify(semConfirmar)).not.toContain("grades"); // nenhum tamanho vai: o banco destrincha
+      expect(semConfirmar[0].variantes.map((x) => x.confirma_sobra)).toEqual([false, false]);
+      const recusa = await tenta(c, () => criar(semConfirmar));
+      expect(recusa).not.toBeNull();
+      expect(recusa!.code).toBe("P0001");
+      expect(recusa!.msg).toContain("sobra_nao_confirmada");
+      expect(Number((await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.modelos WHERE tenant_id = $1 AND nome = 'ITEST-E1B4 criado pela tela'`, [T])).n)).toBe(0);
+      // (b) COM a confirmação (a cor `vA` confirmada no diálogo → `confirma_sobra: true`): a conta nova, o total digitado e a marca de quem confirmou
+      const confirmadas = new Set([chaveSobra(v.slot, slotTela.materiais[0].variantes[0] as never)]);
+      const materiais = materiaisDoSlot(slotTela as never, true, confirmadas);
+      expect(materiais[0].variantes.map((x) => x.confirma_sobra)).toEqual([true, false]); // a verde (0 pç) nunca leva `true`
+      expect(JSON.stringify(materiais)).not.toContain("grades");
+      const mid = (await criar(materiais)).m;
       expect(await propCard(c, mid)).toEqual(PROP_1233);
       expect(await t1Card(c, mid, fx)).toEqual([["vA", 1]]); // a verde (0 pç) NÃO entrou no card (P3 = B)
-      expect(await gradeCard(c, mid)).toEqual({ 1: { t: 74, g: { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25 }, p: null } }); // conta única (um split por igual daria 19/19/18/18)
+      expect(await gradeCard(c, mid)).toEqual({ 1: { t: 74, g: { "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24 }, p: null } }); // conta NOVA (§13.1): 72 nos tamanhos, 74 digitado (um split por igual daria 19/19/18/18; o maior resto, 8/16/25/25)
+      expect((await um<{ ok: boolean }>(c, `SELECT sobra_confirmada_em IS NOT NULL AS ok FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 1`, [mid])).ok).toBe(true); // a confirmação ficou gravada
     });
   });
 

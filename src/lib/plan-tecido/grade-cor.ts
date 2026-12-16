@@ -107,7 +107,7 @@ export function promoverLimpa(v: PtVariante, pc: number, slot: CtxGrade, tamanho
 // ───────────────────────────────────────────── o ESTADO da cor (E1 delta da sobra, §13.3/§13.7) ─────────────────────────────────────────────
 
 /** Igualdade de dois mapas numéricos (tamanho → peças) como o BANCO a lê para decidir se a marca ainda vale (jsonb cru): mesmas chaves e valores, sem olhar a ordem; ausente/nulo = `{}`. */
-function mapaIgual(a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined): boolean {
+export function mapaIgual(a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined): boolean {
   const x = a ?? {};
   const y = b ?? {};
   const ks = Object.keys(x);
@@ -151,7 +151,7 @@ export function estadoDaCorPt(v: PtVariante, slot: CtxGrade, tamanhos: string[],
     distribuida: dist,
     celulaManualDist: dist && Object.values(v.distribuicao ?? {}).some((l) => (l?.manuais?.length ?? 0) > 0),
     marca: igualBase && bv?.sobra_confirmada_em ? { por: bv.sobra_confirmada_por ?? null, em: bv.sobra_confirmada_em } : null,
-    totalPor: bv && (Number(bv.grade_total) || 0) === total ? (bv.grade_total_por ?? null) : (v.grade_total_por ?? null),
+    totalPor: bv && (Number(bv.grade_total) || 0) === total ? (bv.grade_total_por ?? null) : null, // total diferente da base = o autor de agora não é o da marca velha
   });
 }
 

@@ -10,7 +10,7 @@ import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "./types";
 import { atendimentoDoBloco, complementaReal, ehTecido1, igual } from "./atendimento";
 import { varKey } from "./calc";
 import { marcasDe } from "./engine";
-import { comPc, estadoDaCorPt, naoUsada, proporcaoMudouNaBase, tipoDoSlot } from "./grade-cor";
+import { comPc, estadoDaCorPt, mapaIgual, naoUsada, proporcaoMudouNaBase, tipoDoSlot } from "./grade-cor";
 import { slotDaBase } from "./tamanho-tocado";
 import { temDistribuicao } from "@/lib/distribuicao-produto";
 import { sobraDaProporcao } from "@/lib/grade-proporcao";
@@ -333,6 +333,30 @@ export function semMarcasDeSobra(arvore: PtArvore): PtArvore {
   };
 }
 
+/** Como o "Criar card(s)" terminou: `criou` (RPC feita), `aguardando_sobra` (parou no diálogo da sobra — a seleção FICA e o pedido segue guardado até Confirmar/Cancelar), `falhou` (Salvar prévio recusado por outro motivo). */
+export type ResultadoCriarCards = "criou" | "aguardando_sobra" | "falhou";
+
+/** O PASSO A PASSO do "Criar card(s)" com a pergunta da sobra (E1 delta §13.2), sem React: (1) garante o plano salvo (`garantirSalvo` = o Salvar único, que pode PARAR no diálogo da sobra — então
+ *  `dialogoDaSobraAberto()` diz que a pergunta está na tela e o pedido espera: `aguardando_sobra`, nada se perde); (2) com o plano salvo, `sobrasDoCriar()` lista as cores do card NOVO que pedem confirmação (o servidor refaz a
+ *  conta) — se há, abre o diálogo e espera; (3) sem pergunta, `criar()` (o RPC). Confirmar no diálogo repete o passo (já com as confirmações); Cancelar = quem chama solta o pedido, nada foi criado. `criar()` que
+ *  lança propaga o erro (o chamador mostra o toast). */
+export async function conduzirCriarCards(d: {
+  garantirSalvo: () => Promise<boolean>;
+  dialogoDaSobraAberto: () => boolean;
+  sobrasDoCriar: () => ItemSobra[];
+  abrirDialogo: (itens: ItemSobra[]) => void;
+  criar: () => Promise<void>;
+}): Promise<ResultadoCriarCards> {
+  if (!(await d.garantirSalvo())) return d.dialogoDaSobraAberto() ? "aguardando_sobra" : "falhou";
+  const sobras = d.sobrasDoCriar();
+  if (sobras.length > 0) {
+    d.abrirDialogo(sobras);
+    return "aguardando_sobra";
+  }
+  await d.criar();
+  return "criou";
+}
+
 /** Os ids de usuário das marcas (`sobra_confirmada_por`, `grade_total_por`) das cores do Tecido 1 da árvore — alimentam `useNomesUsuarios` (1 consulta para a tela toda: "Confirmado por …", "{nome}, esta cor está com total…"). */
 export function idsDosAutoresDaSobra(arvore: PtArvore | null | undefined): string[] {
   const ids: string[] = [];
@@ -350,11 +374,6 @@ export function comMarcasDoServidor(alvo: PtArvore, servidor: PtArvore | null | 
   if (!servidor) return alvo;
   const doServidor = new Map<string, PtSlot>();
   for (const sub of servidor.subcolecoes) for (const ln of sub.linhas) for (const sl of ln.slots) if (sl.id) doServidor.set(sl.id, sl);
-  const mesmoMapa = (a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined) => {
-    const x = a ?? {}, y = b ?? {};
-    const ks = Object.keys(x);
-    return ks.length === Object.keys(y).length && ks.every((k) => k in y && Number(x[k]) === Number(y[k]));
-  };
   return {
     ...alvo,
     subcolecoes: alvo.subcolecoes.map((sub) => ({
@@ -372,7 +391,7 @@ export function comMarcasDoServidor(alvo: PtArvore, servidor: PtArvore | null | 
               ...m,
               variantes: m.variantes.map((v) => {
                 const sv = t1srv?.variantes.find((x) => varKey(x) === varKey(v));
-                const valida = !!sv && (Number(sv.grade_total) || 0) === (Number(v.grade_total) || 0) && mesmoMapa(sv.grades, v.grades);
+                const valida = !!sv && (Number(sv.grade_total) || 0) === (Number(v.grade_total) || 0) && mapaIgual(sv.grades, v.grades);
                 const { sobra_confirmada_por: _a, sobra_confirmada_em: _b, grade_total_por: _c, grade_total_em: _d, ...resto } = v;
                 const novo: PtVariante = { ...resto, ...(valida ? marcasDe(sv) : {}) };
                 if (igual(novo, v)) return v;
