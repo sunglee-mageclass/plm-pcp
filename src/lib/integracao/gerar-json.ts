@@ -65,6 +65,26 @@ export function resumoResultadoGerarJson(novos: number, relidos: number, fora: n
   const b = relidos === 1 ? "1 reexportado" : `${relidos} reexportados`;
   return `${a} · ${b} · ${fora} fora`;
 }
+/** Pai por cor — linha nova do resultado: quantos PRODUTOS a página do arquivo tem e quantos objetos (1 por cor = os "pais por
+ *  cor") saíram em `produtos[]`. Singular em 1 ("1 produto · 1 pai por cor"). */
+export function resumoPaisGerarJson(produtos: number, pais: number): string {
+  return `${produtos} ${produtos === 1 ? "produto" : "produtos"} · ${pais} ${pais === 1 ? "pai" : "pais"} por cor`;
+}
+/** Conta, no TEXTO do arquivo gerado (a server function devolve `JSON.stringify(json)`, não o objeto), os produtos da página
+ *  (`pagina.produtos`) e os objetos por cor (`produtos.length`). Tolerante: arquivo ilegível ou sem os campos = 0. */
+export function contagemJsonGerado(texto: string): { produtos: number; pais: number } {
+  try {
+    const j: unknown = JSON.parse(texto);
+    const o = j && typeof j === "object" ? (j as { pagina?: unknown; produtos?: unknown }) : {};
+    const pag = o.pagina && typeof o.pagina === "object" ? (o.pagina as { produtos?: unknown }) : {};
+    return {
+      produtos: typeof pag.produtos === "number" && Number.isFinite(pag.produtos) ? pag.produtos : 0,
+      pais: Array.isArray(o.produtos) ? o.produtos.length : 0,
+    };
+  } catch {
+    return { produtos: 0, pais: 0 };
+  }
+}
 export const entramGerarJson = (n: number): string => (n === 1 ? "Entra" : "Entram");
 export const passamAIntegrado = (n: number): string => (n === 1 ? "passa a Integrado" : "passam a Integrado");
 export const reexportacaoGerarJson = (n: number): string => (n === 1 ? "reexportação (já integrado)" : "reexportações (já integrados)");

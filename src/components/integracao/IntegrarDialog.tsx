@@ -86,7 +86,8 @@ export function IntegrarDialog({ ids, onFechar, onFeito }: { ids: string[]; onFe
           <div className="space-y-3 text-sm">
             <div className="flex flex-wrap gap-4">
               <span>Produtos <strong className="tabular-nums">{r.entram.length}</strong></span>
-              <span>Sublinhas (variante × tamanho) <strong className="tabular-nums">{r.sublinhas}</strong></span>
+              {/* pai por cor: 1 pai por cor + as sublinhas (cor × tamanho) — a contagem do dado SALVO (retrato v=6) */}
+              <span>Pais por cor <strong className="tabular-nums">{r.pais}</strong> · Sublinhas <strong className="tabular-nums">{r.sublinhas}</strong></span>
             </div>
             <p className="text-muted-foreground">Valores que vão na API (dado salvo, {r.campos.length} campos marcados)</p>
             <div className="max-w-full overflow-x-auto rounded-md border">

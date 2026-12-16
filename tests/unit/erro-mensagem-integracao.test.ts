@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { TEXTO_INTEGRACAO_PAI_DUPLICADO, TEXTO_INTEGRACAO_PRODUTO_DUPLICADO, mensagemErro } from "@/lib/erro-mensagem";
 
 describe("mensagemErro — recusas da Integração (traduz pelo code + prefixo ASCII)", () => {
   it("trava de campo", () => {
@@ -76,5 +76,26 @@ describe("mensagemErro — Gerar JSON (prefixos ASCII P0001 traduzidos; teto vem
   it("o texto de loja mudou é o MESMO de useIntegracao (anti-drift)", async () => {
     const { TEXTO_LOJA_MUDOU } = await import("@/components/integracao/useIntegracao");
     expect(mensagemErro({ code: "P0001", message: "gerar_json_loja_mudou: x" })).toBe(TEXTO_LOJA_MUDOU);
+  });
+});
+
+// Pai por cor (T5): o índice único parcial `integracao_linhas_pai_unico (modelo_id, variante_key) WHERE tipo = 'pai'` barra
+// o 2º pai da mesma cor no espelho da Integração; nenhum caminho da tela grava isso hoje (rede de segurança, como o do produto).
+describe("mensagemErro — 23505 do índice do pai por cor", () => {
+  it("23505 integracao_linhas_pai_unico → texto PT próprio (e não o do produto nem o genérico)", () => {
+    const m = mensagemErro({ code: "23505", message: 'duplicate key value violates unique constraint "integracao_linhas_pai_unico"' }, "fb");
+    expect(m).toBe(
+      "Este produto já tem a linha de pai desta cor no espelho da Integração (só pode haver 1 por cor). Recarregue a tela e confira o estado do produto.");
+    expect(m).toBe(TEXTO_INTEGRACAO_PAI_DUPLICADO);
+    expect(m).not.toBe(TEXTO_INTEGRACAO_PRODUTO_DUPLICADO);
+  });
+  it("o índice do produto segue com o texto dele; outro 23505 segue o genérico", () => {
+    expect(mensagemErro({ code: "23505", message: 'duplicate key value violates unique constraint "integracao_linhas_produto_unico"' }, "fb"))
+      .toBe(TEXTO_INTEGRACAO_PRODUTO_DUPLICADO);
+    expect(mensagemErro({ code: "23505", message: 'duplicate key value violates unique constraint "outra_key"' }, "fb"))
+      .toBe("Já existe um registro com esses dados (valor duplicado).");
+  });
+  it("o nome do índice só vale no 23505 (outro code com o mesmo texto não vira esta mensagem)", () => {
+    expect(mensagemErro({ code: "23503", message: "integracao_linhas_pai_unico" }, "fb")).not.toBe(TEXTO_INTEGRACAO_PAI_DUPLICADO);
   });
 });

@@ -13,7 +13,7 @@
 import { ordenarCampos, type CampoKey } from "@/lib/integracao/campos";
 import { TEXTO_PRECISA_CUSTO, formatarValor, textoFaltas, textoFotos, type Falta } from "@/lib/integracao/produtos";
 
-export type LinhaPrevia = { tipo: "produto" | "variante"; valores: Partial<Record<string, string | null>>; fotos: string[] };
+export type LinhaPrevia = { tipo: "produto" | "pai" | "variante"; valores: Partial<Record<string, string | null>>; fotos: string[] };
 export type ProdutoPrevia = {
   modeloId: string; nome: string; ref: string | null; estado: string; reprovado: boolean; completo: boolean; faltas: Falta[];
   linhas: LinhaPrevia[]; assinatura: string | null;
@@ -22,7 +22,9 @@ export type ResumoIntegrar = {
   campos: CampoKey[]; precisaVerCustos: boolean; podeVerCustos: boolean; entram: ProdutoPrevia[];
   // Fix round 1 T13 (revisão T13 #7, code-review m7): `modeloId`/`ref` além de `nome` — a UI usa `modeloId` como
   // key do React (nunca `nome`, que colide quando 2 produtos têm o mesmo nome) e mostra a REF ao lado do nome.
-  fora: { modeloId: string; nome: string; ref: string | null; motivo: string }[]; sublinhas: number; bloqueio: string | null;
+  fora: { modeloId: string; nome: string; ref: string | null; motivo: string }[];
+  /** Pai por cor: nº de linhas `pai` (1 por cor) dos produtos que ENTRAM; `sublinhas` = só as `variante` (cor × tamanho). */
+  pais: number; sublinhas: number; bloqueio: string | null;
 };
 export const MOTIVO_MIN = 3;
 
@@ -39,7 +41,8 @@ function produtoDe(v: unknown): ProdutoPrevia {
     reprovado: o.reprovado === true, completo: o.completo === true,
     faltas: arr(o.faltas).map(obj).map((f) => ({ campo: txt(f.campo) ?? "", texto: txt(f.texto) ?? "" })),
     linhas: arr(obj(o.retrato).linhas).map(obj).map((l): LinhaPrevia => ({
-      tipo: l.tipo === "variante" ? "variante" : "produto",
+      // R3 (pai por cor): "pai" NUNCA vira "produto" (o resumo conta pais e sublinhas por esse tipo)
+      tipo: l.tipo === "pai" ? "pai" : l.tipo === "variante" ? "variante" : "produto",
       valores: Object.fromEntries(Object.entries(obj(l.valores)).map(([k, x]) => [k, x === null || x === undefined ? null : String(x)])),
       fotos: arr(l.fotos).filter((f): f is string => typeof f === "string"),
     })),
@@ -54,6 +57,8 @@ function motivoFora(p: ProdutoPrevia): string | null {
   if (!p.assinatura) return "Não foi possível conferir o produto — recarregue a página.";
   return null;
 }
+const contarLinhas = (ps: ProdutoPrevia[], tipo: LinhaPrevia["tipo"]): number =>
+  ps.reduce((s, p) => s + p.linhas.filter((l) => l.tipo === tipo).length, 0);
 export function lerResumo(raw: unknown): ResumoIntegrar {
   const o = obj(raw);
   const produtos = arr(o.produtos).map(produtoDe).filter((p) => p.modeloId !== "");
@@ -66,7 +71,7 @@ export function lerResumo(raw: unknown): ResumoIntegrar {
     : entram.length === 0 ? "Nenhum produto selecionado pode ser integrado." : null;
   return {
     campos: ordenarCampos(arr(o.campos).filter((c): c is string => typeof c === "string")), precisaVerCustos, podeVerCustos,
-    entram, fora, sublinhas: entram.reduce((s, p) => s + p.linhas.filter((l) => l.tipo === "variante").length, 0), bloqueio,
+    entram, fora, pais: contarLinhas(entram, "pai"), sublinhas: contarLinhas(entram, "variante"), bloqueio,
   };
 }
 export const itensMarcar = (r: ResumoIntegrar): { modelo_id: string; assinatura: string }[] =>
