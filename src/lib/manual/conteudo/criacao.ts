@@ -155,8 +155,24 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "tecidos", rotulo: "Tecidos / Forros / Entretelas", ajuda: [p("Os tecidos do produto. Ao escolher um tecido, o card mostra o preço por metro e o estoque (físico e disponível) — disponível negativo (reservado maior que o físico) aparece em vermelho. O Tecido 1 é o principal: é dele que saem as cores do produto.")] },
       { campo: "aviamentos", rotulo: "Aviamentos", ajuda: [p("Os aviamentos do produto (zíperes, botões, linhas…), com o consumo de cada um.")] },
       { campo: "insumos", rotulo: "Insumos", ajuda: [p("Insumos como etiquetas e embalagens. Um insumo pode ser vinculado a um tamanho específico — nesse caso ele conta só nas peças daquele tamanho.")] },
-      { campo: "grade", rotulo: "Grade", ajuda: [p("As quantidades por cor × tamanho. A soma da grade é a quantidade de peças do produto e alimenta o custo e a necessidade de tecido.")] },
-      { campo: "grade_por_fase", rotulo: "Grade por fase (Programada · CAD · PCP · CQ)", ajuda: [p("A Programada é a meta oficial, congelada quando a Ordem de Criação foi enviada — mudar a grade planejada depois não altera a Programada. As outras colunas mostram a grade em cada etapa: CAD (planejada no corte), PCP (cortada) e CQ (real, recebida menos defeito). A fase que diferir da Programada fica em destaque.")] },
+      { campo: "grade", rotulo: "Grade", ajuda: [
+        p("As quantidades por cor × tamanho. Em cada cor, o total é a soma dos tamanhos: o sistema não deixa o total ficar diferente da soma. A soma de todas as cores é a quantidade de peças do produto e alimenta o custo e a necessidade de tecido."),
+        p("Com o “Cálculo automático pela proporção” ligado, ao digitar a Grade Total de uma cor o sistema reparte o total pelos tamanhos pela proporção, pelo “maior resto”: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram vão, uma a uma, para os tamanhos de maior fração; em caso de empate entre frações, a peça vai para o primeiro tamanho. Exemplo: 74 peças na proporção 1-2-3-3-0-0 ficam 8 / 16 / 25 / 25 / 0 / 0, e a soma continua 74. Ao mudar a proporção, a linha da cor é refeita pela mesma conta e o total continua sendo a soma dos tamanhos."),
+        p("É a mesma conta em toda tela que divide um total pela proporção: Planejamento, Plan. Tecido, CAD, Produto Acabado, Produto Importado e a divisão por % do Direcionamento. Por isso o número que você vê aqui é o mesmo que o Plan. Tecido mostra."),
+      ] },
+      { campo: "grade_avisos", rotulo: "Avisos da cor: “fora da proporção” e “não fecha”", ajuda: [
+        p("“Fora da proporção” (âmbar) aparece ao lado do nome da cor quando os tamanhos foram digitados à mão e não seguem a proporção. É só um aviso: pode salvar, e o total é a soma (por exemplo, tamanhos 10 / 20 / 30 / 31 dão total 91 — o Plan. Tecido também mostra 91). Se o Plan. Tecido mudar o pç dessa cor, os tamanhos dela serão refeitos pela proporção."),
+        p("“Não fecha” (vermelho) aparece quando o total da cor é diferente da soma dos tamanhos. O total tem de ser a soma: ajuste a Grade Total ou os tamanhos antes de salvar; se uma cor que não fecha chegar ao Salvar, ele é recusado e diz qual cor e os dois números."),
+        p("Em cor distribuída por loja, o aviso “fora da proporção” só aparece quando alguma célula da distribuição foi corrigida à mão — a soma das lojas arredonda por loja e isso, sozinho, não é erro."),
+      ] },
+      { campo: "grade_cor_nova", rotulo: "Cor nova, cor sem grade e cores depois de um buraco", ajuda: [
+        p("Uma cor que ainda não tem linha de grade abre vazia (0 / 0): o sistema não copia a grade de outra cor para ela. Já a cor que você acrescenta agora, nesta tela, acompanha a grade da 1ª cor enquanto você não editar a linha dela; ao digitar na linha dessa cor, ela passa a ser só sua e para de acompanhar."),
+        p("Todas as cores do Tecido 1 aparecem na grade, mesmo que a numeração pule um número (por exemplo, cores 1 a 7 e 9): nenhuma cor fica escondida."),
+      ] },
+      { campo: "grade_por_fase", rotulo: "Grade por fase (Programada · CAD · PCP · CQ)", ajuda: [
+        p("A Programada é a meta oficial, congelada quando a Ordem de Criação foi enviada — mudar a grade planejada depois não altera a Programada. As outras colunas mostram a grade em cada etapa: CAD (planejada no corte), PCP (cortada) e CQ (real, recebida menos defeito). A fase que diferir da Programada fica em destaque."),
+        p("A Programada nunca some: salvar a grade pelo Planejamento, pelo Plan. Tecido, pelo CAD ou pelo produto de revenda não a apaga. Se o produto só ganha a primeira grade com peças depois de a Ordem de Criação ter sido enviada, a Programada é guardada nesse momento."),
+      ] },
     ],
   },
   {
@@ -292,15 +308,30 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "No card de um produto, abra “Distribuir por loja”.",
           "A grade reparte a quantidade por cor × loja × tamanho pela proporção; corrija à mão onde precisar (a célula vira “manual” até você clicar em “↺ voltar ao calculado”).",
-          "O total por cor preenche a quantidade de peças do card; o resumo também aparece no Direcionamento. Um produto já Enviado à Explosão abre o dialog só para leitura.",
+          "O total por cor preenche a quantidade de peças do card; o resumo também aparece no Direcionamento. Um card lançado, na Explosão ou com o custo fechado abre o dialog só para leitura.",
         ] },
       ] },
       { campo: "replicar-passos", rotulo: "Como replicar cards para outra coleção", ajuda: [
         { tipo: "passos", itens: [
           "No canvas, selecione um ou mais cards internos (já materializados) e clique em “Replicar” na barra de seleção.",
           "Escolha a Coleção e a Subcoleção de destino.",
-          "Confirme em “Replicar (N)”. A cópia leva tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e nasce como nova versão do original; Título e Preço anterior nascem no automático.",
+          "Confirme em “Replicar (N)”. A cópia leva tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e nasce como nova versão do original; Título e Preço anterior nascem no automático. Cor com 0 pç (“não usada”) não vai para o novo card.",
         ] },
+      ] },
+      { campo: "salvar-passos", rotulo: "Como salvar (um Salvar só)", ajuda: [
+        { tipo: "passos", itens: [
+          "Edite à vontade: as peças por cor, a proporção, o forro e o Tecido 2, a distribuição por loja. Nada é gravado até você clicar em “Salvar”.",
+          "Clique em “Salvar”. O Salvar grava o plano e os cards juntos, numa gravação só — tudo ou nada: se algum card der erro (por exemplo, uma grade que não fecha), nada é gravado e o seu rascunho continua na tela. Não existe um segundo passo para gravar nos cards.",
+          "Card lançado, na Explosão ou com o custo fechado fica só leitura (a faixa “Só leitura” no card diz o motivo). O Salvar passa por ele sem dar erro: aparece um aviso neutro (“Só leitura, não gravado no card”) e o plano desse card volta a ser o do card.",
+          "Se todas as cores de um card ficarem com 0 peças, o sistema pergunta antes (“Tirar todas as cores do card?”). Nada foi salvo ainda: “Cancelar” volta para a edição e “Salvar mesmo assim” tira as cores do card.",
+          "Depois de salvar, um aviso lista o que o sistema refez pela proporção, com o nome do card e da cor: “Grade feita à mão no Planejamento refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30)” e “Distribuição por loja refeita: …” — cada distribuição refeita diz o card e a cor.",
+        ] },
+      ] },
+      { campo: "grade-cor", rotulo: "Peças por cor, proporção e cor não usada", ajuda: [
+        p("O Tecido 1 é o tecido de número 1 da ficha de materiais do produto: é dele que saem as cores do card, o pç (peças) e os tamanhos de cada cor."),
+        p("Quando você muda o pç de uma cor, ou muda a proporção do card, o sistema refaz os tamanhos pela proporção na hora, e o total da cor é sempre a soma dos tamanhos. A conta é a do “maior resto”: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram vão para os tamanhos de maior fração (em caso de empate, para o primeiro tamanho); por exemplo, 74 peças na proporção 1-2-3-3-0-0 ficam 8 / 16 / 25 / 25 / 0 / 0. Digitar de novo o mesmo pç não refaz nada."),
+        p("Se os tamanhos de uma cor foram digitados à mão no Planejamento e não seguem a proporção, o card mostra um triângulo âmbar “fora da proporção” ao lado do pç dela. Pode salvar; mas, se você mudar o pç (ou a proporção) dessa cor aqui, os tamanhos são refeitos pela proporção — e o aviso depois do Salvar diz quais."),
+        p("Cor com 0 peças (0 pç) é uma cor “não usada”: fica na vaga, esmaecida e editável, mas não vai para o card — digite um pç maior que 0 para trazê-la de volta. O “x” faz o mesmo e ainda a esconde da lista. Quando uma cor deixa o card, as cores seguintes são renumeradas e a grade acompanha cada cor."),
       ] },
     ],
   },
@@ -352,6 +383,9 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         p("No card do produto, o nome e a REF podem ser selecionados com o mouse e copiados — por exemplo, para colar a REF numa busca ou numa planilha: arraste sobre o texto ou dê duplo clique numa palavra. O clique simples no cabeçalho do card continua abrindo e recolhendo, mas só depois de uma pequena pausa (cerca de 0,2 segundo); o duplo clique só seleciona a palavra, sem abrir nem recolher, e com texto selecionado o clique também não faz nada."),
         p("Para mover o card de categoria no canvas, arraste-o pela alça (o ícone de pontinhos, com a dica “Arraste para outra categoria”), ao lado do “⋯”, no canto do card — não é mais segurando o nome. No Modo Plano o card não se arrasta, então não tem alça."),
       ] },
+      { campo: "cor_do_grupo", rotulo: "Cor “do grupo” que vira cor do card", quando: "no card", ajuda: [
+        p("No Modo Plano, as cores que outros cards do mesmo tecido têm e este não aparecem esmaecidas, com o selo “do grupo”. Ao digitar as peças numa delas, ela vira cor do card — e nasce limpa: só o pç que você digitou, com os tamanhos pela proporção do card. Ela não leva os tamanhos, a distribuição nem o “atende a” do card vizinho."),
+      ] },
     ],
   },
   {
@@ -364,13 +398,22 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
     titulo: "Distribuir por loja",
     intro: [p("No card de um produto, o dialog “Distribuir por loja” reparte a quantidade de peças entre as lojas, por cor e tamanho. A célula é calculada pela proporção, mas você pode corrigir à mão (vira “manual” até você voltar ao calculado). O resumo também aparece no Direcionamento.")],
     campos: [
-      { campo: "distribuir", rotulo: "Distribuir por loja", quando: "só Tecido 1", ajuda: [p("Reparte por cor × loja × tamanho; o total por cor preenche a quantidade de peças do card. Um produto já Enviado à Explosão abre o dialog SÓ para leitura.")] },
+      { campo: "distribuir", rotulo: "Distribuir por loja", quando: "só Tecido 1", ajuda: [p("Reparte por cor × loja × tamanho; o total por cor preenche a quantidade de peças do card. Um card lançado, na Explosão ou com o custo fechado abre o dialog SÓ para leitura — o card mostra “Só leitura” e o motivo.")] },
+      { campo: "distribuir_refeita", rotulo: "Quando o total ou os tamanhos da cor mudam (distribuição refeita)", ajuda: [
+        p("Se o total ou os tamanhos de uma cor que já está distribuída por loja mudam (por exemplo, no Planejamento), o sistema refaz a distribuição dela sozinho, mantendo a parte de cada loja: AZUL 100 pç distribuída 60 / 40 entre duas lojas, mudada para 120 pç, passa a 72 / 48; dentro de cada loja, os tamanhos seguem a proporção. A conta é a do “maior resto”, a mesma do resto do sistema."),
+        p("Depois do Salvar, o aviso “Distribuição por loja refeita” diz o card e a cor — é a distribuição refeita. Uma célula que você tinha corrigido à mão nessa cor se perde. Já digitar a Base de uma loja cancela esse refazer automático para aquela loja: a distribuição dela deixa de acompanhar o total da cor e a Base que você digitou passa a valer, como antes."),
+        p("Na cor distribuída, o triângulo âmbar “fora da proporção” só aparece se alguma célula foi corrigida à mão."),
+      ] },
+      { campo: "atende_a", rotulo: "Forro e Tecido 2: “Atende a”", quando: "com a Distribuição por produto ligada", ajuda: [
+        p("O forro e o Tecido 2 não têm tamanhos próprios: o pç de cada cor deles é a soma das cores do Tecido 1 que ela atende, e acompanha sozinho quando o pç de uma cor do Tecido 1 muda (aqui ou no Planejamento), sem nenhum aviso para salvar de novo. Em “Atende a” você escolhe quais cores do Tecido 1 aquela cor atende; no automático, ela atende as cores de mesma cor base."),
+        p("Se a cor do Tecido 1 que o forro atendia saiu do card (por exemplo, ficou com 0 peças), a lista dele vira manual: escolha à mão em “Atende a” quais cores ele atende. Ele não se liga sozinho a uma cor nova da mesma cor base."),
+      ] },
     ],
   },
   {
     id: "replicar",
     titulo: "Replicar card(s)",
-    intro: [p("A partir da seleção de cards no canvas, replica um ou mais produtos internos para outra coleção/subcoleção: copia tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e cria uma nova versão do original. Título e Preço anterior NÃO são copiados — a cópia nasce com os dois no automático.")],
+    intro: [p("A partir da seleção de cards no canvas, replica um ou mais produtos internos para outra coleção/subcoleção: copia tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e cria uma nova versão do original. Título e Preço anterior NÃO são copiados — a cópia nasce com os dois no automático. Linhas de cor com 0 pç (“não usada”) não vão para o novo card: a cópia leva só as cores com peças.")],
   },
 ];
 
@@ -442,7 +485,7 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
     intro: [p("As cores do produto e a proporção da grade (quantas peças por cor e tamanho). É a base da quantidade e do pedido.")],
     campos: [
       { campo: "variantes", rotulo: "Variantes (cores)", ajuda: [p("As cores do produto comprado. Cada variante pode ter cor base e cor apelido.")] },
-      { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total. O sistema distribui a quantidade pelos tamanhos pela proporção informada.")] },
+      { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total. O sistema distribui a quantidade pelos tamanhos pela proporção informada, pelo “maior resto”: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram vão para os tamanhos de maior fração (em caso de empate, para o primeiro tamanho). A soma dos tamanhos é sempre a quantidade total.")] },
     ],
   },
   {
@@ -533,7 +576,7 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
     intro: [p("As cores e a proporção da grade do produto importado.")],
     campos: [
       { campo: "variantes", rotulo: "Variantes (cores)", ajuda: [p("As cores do produto, cada uma com cor base e cor apelido.")] },
-      { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total; o sistema reparte a quantidade pelos tamanhos.")] },
+      { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total; o sistema reparte a quantidade pelos tamanhos pelo “maior resto”: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram vão para os tamanhos de maior fração (em caso de empate, para o primeiro tamanho). A soma dos tamanhos é sempre a quantidade total.")] },
     ],
   },
   {

@@ -308,7 +308,7 @@ const OC_P_ACABADO: SecaoConteudoManual[] = [
     intro: [p("A lista de produtos comprados, em acordeão. Use “Item avulso” (em OC nova) ou “Adicionar produto” (produtos do fornecedor ainda sem OC).")],
     campos: [
       { campo: "identidade", rotulo: "Nome · Grupo · Categoria · Subcategorias · REF Fornecedor · Composição", ajuda: [p("A identidade de cada produto. No grupo Acessórios, as subcategorias somem (grade única).")] },
-      { campo: "grade_variantes", rotulo: "Proporção de grade · Variantes · Grade pedida", ajuda: [p("A proporção por tamanho (peso), as variantes por cor (cor base, apelido, peso, quantidade) e a grade pedida destrinchada por cor×tamanho. “Redistribuir por peso” reparte a quantidade total pelos pesos.")] },
+      { campo: "grade_variantes", rotulo: "Proporção de grade · Variantes · Grade pedida", ajuda: [p("A proporção por tamanho (peso), as variantes por cor (cor base, apelido, peso, quantidade) e a grade pedida destrinchada por cor×tamanho. “Redistribuir por peso” reparte a quantidade total pelos pesos, pelo “maior resto”: cada cor ou tamanho recebe a parte inteira da sua fatia e as peças que sobram vão para os de maior fração (em caso de empate, para o primeiro). A soma é sempre a quantidade total.")] },
       { campo: "valores", rotulo: "Qtd total · Valor unitário · Desconto (%)", ajuda: [p("Os valores do produto. O sistema deriva o bruto, o desconto, o total com desconto e o valor unitário real.")] },
     ],
   },
