@@ -218,8 +218,8 @@ Nome e forma das funções novas; se a derivação do plano roda por gatilho ou 
 - **Tamanhos (72)**: tudo que é por tamanho — CAD/Explosão (grade planejada), SKU, corte, Direcionamento, insumo vinculado a um tamanho.
 - O plano lista cada leitor com `ferramentas/mapa-impacto.py` e confirma o lado de cada um.
 
-### 13.5 Correção única (§6) — depende da pergunta ao dono
-G1/G3 (≈ 75 linhas) têm de ser refeitas; **13 delas (9 cards) terminariam com sobra**. (A, recomendado) refazer essas 13 pelo maior resto, como hoje — total = soma, sem nada pendente, aparecem com o âmbar; (B) refazer pela conta nova — ficariam vermelhas "sobram X" esperando alguém abrir e confirmar, e a trava teria de aceitar sobra sem confirmação só para elas. As 95 linhas já repartidas não são tocadas (Salvar nunca muda o que ninguém mudou); passam a mostrar o âmbar "fora da proporção".
+### 13.5 Correção única (§6) — DONO respondeu A (16/dez)
+G1/G3 (≈ 75 linhas) têm de ser refeitas; **13 delas (9 cards) terminariam com sobra**. (A, recomendado) refazer essas 13 pelo maior resto, como hoje — total = soma, sem nada pendente, aparecem com o âmbar; (B) refazer pela conta nova — ficariam vermelhas "sobram X" esperando alguém abrir e confirmar, e a trava teria de aceitar sobra sem confirmação só para elas. **Decidido A:** as 13 ficam pelo maior resto (`_split_maior_resto` na correção, só para G1/G3 com sobra), total = soma, nada pendente. As 95 linhas já repartidas não são tocadas (Salvar nunca muda o que ninguém mudou); passam a mostrar o âmbar "fora da proporção".
 
 ### 13.6 Manual e verificação
 Reescrever o Manual da E1 (sai "maior resto"/"total = soma" como regra única) incorporando todos os achados da revisão da T11 (Ruling 61). Debugger: diálogo (confirmar, cancelar, editar total até zerar a sobra, várias cores) nos dois caminhos de Salvar e a marca apagada ao mudar total/proporção. Repetir a T12 depois.
