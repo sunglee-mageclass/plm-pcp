@@ -384,7 +384,7 @@ unit + integração transacional de RPC — ver `tests/README.md`)
 - ⚠️ **O nível `producao` (PCP) foi DIVIDIDO em 2 níveis (jul/2026, ver [[project_pcp_expedicao]]):**
   **PCP** (`/pcp`, hub com **Serviços + Etapas** [Etapas PL, ago/2026, gate opt-in `etapas_pl` —
   ver invariante de módulos]; rotas `pcp.servicos.*`, `pcp.etapas.tsx`, `pcp.cad.*`, `pcp.oficina.*`)
-  + **Expedição & Logística** (`/expedicao`, hub com **CQ + Direcionamento
+  + **Expedição & Logística** (`/expedicao`, hub com **Expedição (rótulo da página CQ desde o 59º; chave `producao_cq` e rotas `expedicao.cq.*` iguais) + Direcionamento
   + Lançamentos**; rotas `expedicao.cq.*`, `expedicao.direcionamento.*`, `expedicao.lancamentos.tsx`).
   `/pcp` renderiza `<SectionHub module="pcp" />` (mesmo padrão dos demais hubs de setor — o antigo
   "PCP é o próprio Serviços, nível de página única" ficou obsoleto quando Etapas entrou como 2º card).
@@ -1259,9 +1259,8 @@ e verifique** — o repo muda rápido.
     faltam dados"/"Não integrável — completo" pelo dono em P-133 A, 29/set — cor/lógica de cada nível
     NÃO mudaram) / Integrável / Integrado — com filtro por esses 4 níveis; paginação de verdade só
     entra em cena acima de 500. **Ordem de aplicação (LIFO, como toda migration da Integração): banco
-    ANTES do site** — o inverso desta migration é o PRIMEIRO passo que
-    `.superpowers/integracao/mig/volta-producao.sh` roda (a volta de emergência da Integração desfaz a
-    mais recente primeiro).
+    ANTES do site** — na volta, o inverso desta migration é o PRIMEIRO passo da Integração (LIFO: desfaz a
+    mais recente primeiro; o antigo `volta-producao.sh` não existe mais — a ordem vai no kit de cada deploy).
     **Release 6 — Preço anterior e Título por versão (P-146..P-159, `20261018100000` + `20261018110000`):** o
     "Preço anterior" e o "Título" automáticos (`NULL`) do RETRATO passam a vir da **versão anterior** (helper
     `_modelo_automaticos`/`_modelo_versao_anterior`; ver parágrafo do Sheet F3.6). Efeito na Integração: v2+ cuja anterior não
@@ -1359,9 +1358,9 @@ e verifique** — o repo muda rápido.
     `supabase/consultas/urg_r8b_passo0.sql`** (1 linha por loja) conta os 3 abortos: **PARE se `total_aborta > 0` ou
     `total_a_reprocessar > 1000`**; anotar os integrados (têm de ser os mesmos depois). Idempotente. **Volta LIFO:** SITE → `191000_down`
     (devolve retrato/assinatura/títulos só de quem SEGUE integrável com a assinatura do reprocesso; integrado/voltado/re-marcado depois FICA
-    e é relatado) → `190000_down` (devolve as 3 funções; o helper e os v=4 já gravados ficam) → inversos da A2/I3. ⚠️ O
-    `volta-producao.sh` da Integração TEM de começar por esses 2 (função `passo0d_urg_r8`: "viva" = o reprocesso ainda tem EFEITO, não "o
-    backup existe"). ⚠️ O `_down` da I3a (`20261030100000_down`) NÃO recusa com a R8 viva (guarda negativa): só a LIFO protege; integrável
+    e é relatado) → `190000_down` (devolve as 3 funções; o helper e os v=4 já gravados ficam) → inversos da A2/I3. ⚠️ A
+    volta da Integração (hoje no kit de cada deploy; o `volta-producao.sh` antigo não existe mais) TEM de começar por esses 2 ("viva" = o
+    reprocesso ainda tem EFEITO, não "o backup existe"). ⚠️ O `_down` da I3a (`20261030100000_down`) NÃO recusa com a R8 viva (guarda negativa): só a LIFO protege; integrável
     marcado DEPOIS da 190000 (nasce v=4, sem backup) não é revertido por nenhum `_down` (mantém "título + cor" até ser re-marcado).
     Banco ANTES do site (site velho + banco novo = ok).
     **Lançamento configurável (dez/2026; Cadastro › Atributos › Lançamentos) — volta LIFO e inversos ANTIGOS que recusam:** a ida
@@ -1373,7 +1372,7 @@ e verifique** — o repo muda rápido.
     ANTES, RPCs neutras, `_relatorio_catalogo` de volta ao rótulo "Semana"; a TABELA e os dados FICAM) → os inversos acima; `_down_drop`
     opcional DEPOIS, horário calmo, e a tabela só cai com `SET LOCAL app.confirmo_apagar_lancamento_opcoes = 'sim'`. O roteiro
     `.superpowers/integracao/mig/volta-producao.sh` não existe mais no repositório: o kit de deploy usa
-    `.superpowers/sdd/2026-12-11-lancamentos-atributo/kit-notas.md`. Harness: gancho `LANC_TXN=1` (`db.ts`) e `voltaLancamentoSePreciso`
+    `savepoints/deploy-lancamento-2026-12-11/kit/` (README, ida, volta, volta-drop, passo0). Harness: gancho `LANC_TXN=1` (`db.ts`) e `voltaLancamentoSePreciso`
     (`tests/integration/lanc-helpers.ts`; chamado antes do inverso 1 em `integracao-helpers.ts`, dos `S3A_DOWN_DROPS` em `voltaS3a(c, true)` e
     dos `_down_drop` da Mod nos testes `mod-1/2/3`). Remover a ÚLTIMA opção da loja é recusado (`lancamento_ultima_opcao`).
     **Status/Lacrado/Molde (dez/2026; `20261230110000_status_lacrado_molde`; desenho `docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md`):**
@@ -1693,7 +1692,7 @@ logo depois de `status_planejamento` (a sequência `subcategoria2_id, status_pla
 
 **Reorganização do Sheet F3.6 (set/2026, migration `20261005100000`, deploy 26/set):** a seção 1
 "Informações Gerais do Produto" (`InfoGeraisSecao.tsx`) ganhou layout novo — L2 Nome do Modelo
-(50%) | Versão (25%) | **NCM do Produto** (25%, `modelos.ncm` texto livre, sem tabela/sugestão) ·
+(50%) | Versão (25%) | **NCM do Produto** (25%, `modelos.ncm`, sem tabela/sugestão; desde o 59º só 8 números — ver "Deploys 50º–61º") ·
 L4 **Título para a página** (`modelos.titulo_pagina`; `NULL` = automático — **v1/órfã**: Nome em "Iniciais
 Maiúsculas" + `" | "` + `tenants.nome`, `_titulo_pagina_calculado`/`src/lib/titulo-pagina.ts`; **v2+**: o título EFETIVO da
 versão anterior, de forma RECURSIVA, selo "herdado da vN" — P-155 B; digitar igual ao automático (o HERDADO na v2+) mantém
