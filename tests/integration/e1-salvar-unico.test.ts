@@ -17,7 +17,7 @@ import { E1_MD5 } from "./e1-dados";
 import { MOD1_PLAN_TECIDO_CARDS } from "./mod-1-dados";
 import { S3D_PLAN_TECIDO_CARDS } from "./seg-s3d-dados";
 import { GRADE_6 } from "../fixtures/grade-unica-casos";
-import { cardsParaSalvar } from "@/lib/plan-tecido/salvar-cards";
+import { cardsParaSalvar, materiaisDoSlot } from "@/lib/plan-tecido/salvar-cards";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -909,6 +909,27 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
       const v2 = await vaga(c, null, { col: v.col, slotIndex: 1 });
       const m2 = (await um<{ m: string }>(c, `SELECT public._plan_tecido_criar_card_core($1::uuid, $2::uuid, $3::jsonb) AS m`, [T, v.col, J({ slot_id: v2.slot, nome: "ITEST-E1B4 criado 2", materiais: [matT1(fx, [["vA", 10]])] })])).m;
       expect(await propCard(c, m2)).toEqual({});
+    });
+  });
+
+  it("T9 — o 'Criar card(s)' da TELA manda `materiaisDoSlot` (T1 sem tamanhos): a grade sai pela conta única da proporção da vaga (8/16/25/25, não por igual) e a cor com 0 pç não entra no card", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde"], [["vA", "azul"], ["vV", "verde"]]);
+      const v = await vaga(c, null, { prop: PROP_1233 }); // vaga SEM card, proporção 1-2-3-3 SÓ na vaga (já salva: o `ensureSaved` da tela antecede o Criar)
+      const slotTela = {
+        id: v.slot, modelo_id: null, nome: "ITEST-E1B4 criado pela tela", proporcoes: PROP_1233 as Record<string, number>, tamanho_tipo: "letra" as const,
+        materiais: [{ tipo: "tecido" as const, numero: 1, artigo_id: fx.art, consumo: 1.4, loss_percent: 5, ordem: 0, variantes: [
+          { variante_tecido_id: fx.vt.vA, cor_id: fx.cor.azul, cor_apelido_id: null, ordem: 1, multiplicador: 1, grades: {} as Record<string, number>, grade_total: 74 },
+          { variante_tecido_id: fx.vt.vV, cor_id: fx.cor.verde, cor_apelido_id: null, ordem: 2, multiplicador: 1, grades: {} as Record<string, number>, grade_total: 0 },
+        ] }],
+      };
+      const materiais = materiaisDoSlot(slotTela as never, true);
+      expect(JSON.stringify(materiais)).not.toContain("grades"); // nenhum tamanho vai: o banco destrincha
+      const mid = (await um<{ m: string }>(c, `SELECT public._plan_tecido_criar_card_core($1::uuid, $2::uuid, $3::jsonb) AS m`, [T, v.col, J({ slot_id: v.slot, nome: "ITEST-E1B4 criado pela tela", materiais })])).m;
+      expect(await propCard(c, mid)).toEqual(PROP_1233);
+      expect(await t1Card(c, mid, fx)).toEqual([["vA", 1]]); // a verde (0 pç) NÃO entrou no card (P3 = B)
+      expect(await gradeCard(c, mid)).toEqual({ 1: { t: 74, g: { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25 }, p: null } }); // conta única (um split por igual daria 19/19/18/18)
     });
   });
 

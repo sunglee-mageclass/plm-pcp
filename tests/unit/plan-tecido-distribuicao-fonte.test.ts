@@ -45,9 +45,13 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(atendimento).not.toContain("materiaisParaAplicar");
   });
   it("E1 T9 (era T5 fix2 · N1): depois do Salvar único a árvore que o banco devolveu vira o `salvo`, o BOM vivo é relido e SÓ ENTÃO re-semeia (modelos novos) — e o plan_rev novo vai ao revRef", () => {
-    expect(sheet).toContain('if (res.arvore) qc.setQueryData(["plan-tecido-arvore", colecaoId], res.arvore);');
     expect(sheet).toContain("if (res.plan_rev != null) revRef.current = res.plan_rev;");
-    expect(sheet).toContain("void atualizarDepoisDoSalvar(res.modeloIds).finally(() => {");
+    expect(sheet).toContain("void atualizarDepoisDoSalvar(res.modeloIds, res.arvore).finally(() => {");
+    // a árvore devolvida só vira o "salvo" DEPOIS de os modelos novos chegarem (senão a tela re-semeia com o BOM velho e o card "reverte" por um instante)
+    const pos = sheet.slice(sheet.indexOf("async function atualizarDepoisDoSalvar"));
+    expect(pos.indexOf("await invalidarBomVivo(modeloIds)")).toBeGreaterThan(0);
+    expect(pos.indexOf('qc.setQueryData(["plan-tecido-arvore", colecaoId], arvoreNova)')).toBeGreaterThan(pos.indexOf("await invalidarBomVivo(modeloIds)"));
+    expect(sheet).not.toContain('if (res.arvore) qc.setQueryData(["plan-tecido-arvore", colecaoId], res.arvore);');
     // invalidarBomVivo continua devolvendo a Promise de ["plan-tecido-modelos", colecaoId] e a pós-gravação a ESPERA
     expect(sheet).toContain('const pModelos = qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });');
     expect(sheet).toContain("return pModelos;");

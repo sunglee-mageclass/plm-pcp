@@ -1072,7 +1072,10 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   //  · "Tamanho em" e Linha gravados pelo Salvar: o seed (modelos vivos) tem de chegar NOVO antes de a tela re-semear, senão a re-semeadura repinta o
   //    valor antigo do modelo (com card, o seed vence no merge). Consome as 2 listas.
   //  · BOM vivo + caches do Dev dos cards gravados (`invalidarBomVivo`), e ESPERA os modelos novos chegarem.
-  async function atualizarDepoisDoSalvar(modeloIds: string[]) {
+  //  · SÓ DEPOIS a árvore que o banco devolveu vira o "salvo" (`setQueryData`): com a árvore nova e o BOM vivo ainda velho a tela re-semearia mostrando o
+  //    pç ANTIGO dos cards por um instante ("digitei, salvei, reverteu"); assim, enquanto os modelos novos não chegam, o rascunho segue na tela e a
+  //    re-semeadura é uma só, com os dois já novos.
+  async function atualizarDepoisDoSalvar(modeloIds: string[], arvoreNova: PtArvore | null) {
     const tamanhoNovo = tamanhoSalvoRef.current;
     tamanhoSalvoRef.current = new Map();
     const linhaNova = linhaSalvaRef.current;
@@ -1081,7 +1084,12 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       tamanhoNovo.size > 0 ? invalidarTamanhoNoModelo(tamanhoNovo) : Promise.resolve(),
       linhaNova.size > 0 ? invalidarLinhaNoModelo(linhaNova) : Promise.resolve(),
     ]).then(() => undefined);
-    if (modeloIds.length > 0) await invalidarBomVivo(modeloIds);
+    try {
+      if (modeloIds.length > 0) await invalidarBomVivo(modeloIds);
+    } finally {
+      if (arvoreNova) qc.setQueryData(["plan-tecido-arvore", colecaoId], arvoreNova);
+      else void qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });
+    }
     await esperarTamanho;
   }
 
@@ -1236,15 +1244,14 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // vaga comum. Avisa (sem bloquear) que os materiais do card que saiu continuam contando.
       const nCardSaiu = contarVagasCardSaiuComMateriais(arvoreSalvaRef.current ?? arvore);
       if (nCardSaiu > 0) toast.warning(textoAvisoCardSaiu(nCardSaiu), { duration: 10000 });
-      // O banco devolveu o `plan_rev` novo e a árvore (a cópia do plano já DERIVADA dos cards): é o que a tela passa a guardar como "salvo" — sem
-      // esperar uma releitura (o "salve para gravar" acabou). O `plan_rev` vai direto ao `revRef` (o próximo Salvar já sai com a base certa).
+      // O banco devolveu o `plan_rev` novo e a árvore (a cópia do plano já DERIVADA dos cards): a árvore vira o "salvo" em `atualizarDepoisDoSalvar`
+      // (sem nova leitura — o "salve para gravar" acabou); o `plan_rev` vai direto ao `revRef` (o próximo Salvar já sai com a base certa).
       if (res.plan_rev != null) revRef.current = res.plan_rev;
-      if (res.arvore) qc.setQueryData(["plan-tecido-arvore", colecaoId], res.arvore);
-      else void qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });
       qc.invalidateQueries({ queryKey: ["plan-tecido-colecao", colecaoId] }); // confere o plan_rev
       qc.invalidateQueries({ queryKey: ["plan-tecido-previa", colecaoId] }); // "a comprar" exato do Resumo
-      // Os cards gravados mudaram no banco: relê o BOM vivo (fonte da EXIBIÇÃO do card). Só depois re-semeia (`srcRef = null`) com os modelos NOVOS.
-      void atualizarDepoisDoSalvar(res.modeloIds).finally(() => {
+      // Os cards gravados mudaram no banco: relê o BOM vivo (fonte da EXIBIÇÃO do card), troca o "salvo" pela árvore devolvida e SÓ depois re-semeia
+      // (`srcRef = null`) com os modelos NOVOS.
+      void atualizarDepoisDoSalvar(res.modeloIds, res.arvore).finally(() => {
         if (ecoGeracaoRef.current !== geracao) return; // N3: um Salvar mais novo já assumiu — não re-semeia por baixo dele
         srcRef.current = null; // força a re-semeadura com os modelos NOVOS na próxima passada do effect
       });

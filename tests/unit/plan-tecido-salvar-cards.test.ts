@@ -266,6 +266,13 @@ describe("textoErroGradeNaoFecha — o chamador resolve a cor pelo vN (a mensage
   it("vN = a N-ésima cor COM peças do Tecido 1 que foi (a não usada não conta: o banco a tira antes de numerar)", () => {
     expect(textoErroGradeNaoFecha("grade_nao_fecha: v2 total 30 soma 29", cards, a)).toBe("A grade de Rosa não fecha: total 30, tamanhos somam 29");
   });
+  it("a cor só PLANEJADA (sem variante real) antes não entra na conta: o banco nem a recebe", () => {
+    const t1p = mat("tecido", 1, [v(null, "preta", 15, { label: "Preta" }), v("vt-azul", "azul", 40, { ordem: 2, label: "Azul" }), v("vt-rosa", "rosa", 30, { ordem: 3, label: "Rosa" })]);
+    const ap = arv(slot([t1p]));
+    const cs = cardsParaSalvar(ap, new Set(["s1"]), LIVRE, false, NADA);
+    expect(textoErroGradeNaoFecha("grade_nao_fecha: v1 total 40 soma 39", cs, ap)).toBe("A grade de Azul não fecha: total 40, tamanhos somam 39");
+    expect(textoErroGradeNaoFecha("grade_nao_fecha: v2 total 30 soma 29", cs, ap)).toBe("A grade de Rosa não fecha: total 30, tamanhos somam 29");
+  });
   it("mais de um card no Salvar ⇒ não dá para saber de qual: null (cai no texto genérico do mensagemBackend)", () => {
     const dois = [...cards, { ...cards[0], slot_id: "s2", modelo_id: "m2" }];
     expect(textoErroGradeNaoFecha("grade_nao_fecha: v1 total 40 soma 39", dois, a)).toBeNull();

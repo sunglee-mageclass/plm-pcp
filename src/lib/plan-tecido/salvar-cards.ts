@@ -224,7 +224,7 @@ export function textoPulados(pulados: readonly PuladoSalvar[], nomeDe: (modeloId
 }
 
 /** `grade_nao_fecha: vN total T soma S` com o NOME da cor: o banco diz só o número (vN = a N-ésima cor COM peças do Tecido 1 que foi no payload — a não
- *  usada o banco tira antes de numerar) e não diz de que card. O chamador resolve: só quando o Salvar levou UM card. null = não deu para saber
+ *  usada o banco tira antes de numerar, e a cor só planejada nem vai) e não diz de que card. O chamador resolve: só quando o Salvar levou UM card. null = não deu para saber
  *  (cai no texto genérico do `mensagemBackend`). */
 export function textoErroGradeNaoFecha(msg: string, cards: readonly CardSalvar[], arvore: PtArvore | null | undefined): string | null {
   const m = /^\s*grade_nao_fecha:\s*v(\d+)\s+total\s+(-?\d+)\s+soma\s+(-?\d+)/.exec(msg);
@@ -235,7 +235,7 @@ export function textoErroGradeNaoFecha(msg: string, cards: readonly CardSalvar[]
       for (const slot of ln.slots) {
         if (slot.id !== cards[0].slot_id) continue;
         const t1 = slot.materiais.find(ehTecido1);
-        const cor = t1?.variantes.filter((v) => !naoUsada(v))[n - 1];
+        const cor = t1?.variantes.filter((v) => !!v.variante_tecido_id && !naoUsada(v))[n - 1]; // a cor planejada (sem variante real) não vai: não é numerada
         const nome = cor?.label ?? cor?.cor_nome ?? null;
         return nome ? textoGradeNaoFecha(nome, Number(m[2]), Number(m[3])) : null;
       }
