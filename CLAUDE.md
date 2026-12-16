@@ -2547,6 +2547,20 @@ estão nos blocos próprios acima.
   REF selecionáveis com o mouse nos cards. Histórico do Planejamento (`HistoricoProdutoSheet.tsx`): `historico_modelo` passa a mostrar QUEM
   moveu o card (o `user_nome` do "Editou Modelo" gêmeo no `audit_log`, mesma transação; retroativo) e omite o gêmeo que só repete a etapa;
   filtros (pessoa, tipo, seção, período) no CLIENTE (`src/lib/historico-filtros.ts`). Volta: `120000_down` (devolve `historico_modelo` 0962a09b).
+- **Ficha Técnica do Sheet = a de PCP › Serviços (58º, só site):** o Sheet imprime pela MESMA rotina do detalhe de Serviços (`PrintFicha` +
+  `printWithImages`; anti-drift `tests/unit/ficha-sheet-igual-servicos.test.ts` — documento/rotina de impressão nova pega); produto comprado
+  rotula a grade por cor + apelido e traz Insumos/Aviamentos do BOM. **Antes da Explosão:** "⋯ › Ficha Técnica" vale para todo card SALVO
+  (sem CAD a ficha sai do BOM salvo; "Qtd a Enviar" = 0 pelo estado `enviado_cad`); com alteração não salva o clique avisa e NÃO imprime;
+  a impressão espera a ficha pronta e sem leitura em andamento. Regras puras `src/lib/ficha-antes-explosao.ts` + `useFichaTecnicaDoSheet`.
+- **NCM só 8 números (59º; `20261229100000..130000`):** gatilho `trg_ncm_digitos` (`fn_ncm_oito_digitos`) em `modelos`/`artigos`/`aviamentos`:
+  tira o que não é número e RECUSA o que não fecha 8 (`P0001 ncm_invalido: precisa ter 8 numeros`, DETAIL `<tabela> <id>`); vazio = NULL;
+  valida SÓ quando o NCM muda (valor antigo inválido não trava o resto do registro nem a trava da Integração). Tela: `src/lib/ncm.ts`
+  (`filtrarNcm`). `110000` = correção única do legado com backup `_bkp_ncm_digitos` (travados na Integração e o que não fecha 8 ficam de
+  fora); `120000` = NCM do exemplo da API; `130000` = Replicar do Plan. Tecido copia o NCM só se válido (nunca aborta o lote). **Volta
+  LIFO:** SITE → `130000_down` → `120000_down` → `110000_down` (devolve só quem segue igual ao "depois"; usa `app.ncm_sistema='on'`) →
+  `100000_down` (FREIO: função vira passa-direto, sem trava) → `100000_down_drop` opcional (DROP dos 3 gatilhos, exige a função neutra).
+- **CQ → "Expedição" (59º, só rótulo):** a página `producao_cq` passou a se chamar "Expedição" (`permissions-catalog.ts`, Home e título da
+  lista); chave de permissão, rotas `expedicao.cq.*` e o grupo "Expedição & Logística" NÃO mudaram.
 
 ## O que NÃO fazer
 
