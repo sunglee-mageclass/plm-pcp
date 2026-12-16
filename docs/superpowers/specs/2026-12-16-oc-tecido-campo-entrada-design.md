@@ -69,6 +69,10 @@ Coleções = OTB (todas, mesmo sem card) ∪ rótulos de texto livre dos cards q
 Subcoleções de cada coleção = `colecao_subcolecoes` (por `ordem`) ∪ `modelos.subcolecao` distintos dos cards com aquele rótulo (mesmo
 casamento do `exportar_subcolecoes`). Meses por `ordem`; anos ordenados. DEFINER, STABLE, EXECUTE só `authenticated`/`service_role`,
 sem portão de módulo (mesma decisão do `opcoes_colecao_modelos`). Uma chamada só, sem o teto de 1000 linhas do PostgREST.
+**O rótulo da coleção dos cards sai CHAMANDO o helper `_modelo_colecao_rotulo(tenant, colecao_id, colecao)`** (DEFINER) — nunca uma 4ª cópia
+da regra (hoje ela existe em 3 textos SQL + TS, com anti-drift `bk-f2-opcoes-colecao`). Consequência de volta: o `_down` desta frente (que apaga
+a RPC) roda ANTES de `supabase/rollback/20261103120000_mod_kanban_colecao_down_drop.sql`, que recusa enquanto alguma função citar o helper.
+Não citar o helper em comentário de função que não o chama (o `_down_drop` varre o `prosrc` com comentários).
 
 ### 3.4 Tela — o campo e as sugestões
 
@@ -93,8 +97,9 @@ sem portão de módulo (mesma decisão do `opcoes_colecao_modelos`). Uma chamada
 ### 3.5 Salvar, rascunho e colaboração
 
 - `Draft` ganha **uma** chave `entrada: { texto, colecao_id, colecao, subcolecao, mes, ano }` (objeto). Assim o `touched` e o `mergeDraft`
-  tratam a Entrada como **um campo só**: 2 pessoas mexendo ao mesmo tempo = 1 conflito "Entrada" (nunca o texto de uma com a coleção da
-  outra). `draftFromOc` monta o objeto; o payload achata nas 6 chaves, **sempre presentes** (`null` limpa). `ROTULO_CONFLITO.entrada = "Entrada"`.
+  tratam a Entrada como **um campo só** (`igual()` de `src/lib/colab/merge.ts:81` compara objetos por estrutura, chave a chave — o mesmo
+  que já vale para `nfs`/`parcelas_recebimento`): 2 pessoas mexendo ao mesmo tempo = 1 conflito "Entrada" (nunca o texto de uma com a coleção da
+  outra). `draftFromOc` monta o objeto e o rascunho vazio de OC nova (`shared.ts:152`) ganha `entrada` com tudo vazio/null; o payload achata nas 6 chaves, **sempre presentes** (`null` limpa). `ROTULO_CONFLITO.entrada = "Entrada"`.
   O retry do P0409 (`retry-p0409.ts`) não muda (já é genérico sobre o `Draft`).
 - Nada grava antes do Salvar (staging); o "há mudanças" do Sheet passa a contar a Entrada.
 
@@ -120,7 +125,7 @@ Só o texto; vazio = o bloco não aparece (como as observações hoje).
 
 Já coberta pelo gatilho `audit_ocs_tecido`: criar a OC ou mudar a Entrada no Salvar grava em `audit_log` quem, quando e `{de, para}` de
 cada coluna que mudou. Só falta legibilidade na tela: `src/lib/audit-legivel.ts` ganha rótulos (`entrada` "Entrada", `entrada_colecao`
-"Entrada · Coleção", `entrada_subcolecao`, `entrada_mes` mostrado pelo nome do mês, `entrada_ano`) e `entrada_colecao_id` vai para os
+"Entrada · Coleção", `entrada_subcolecao`, `entrada_mes` mostrado pelo nome em português da ordem — lista fixa Janeiro..Dezembro, como o Exportar já faz (`v_meses_pt`), sem consulta —, `entrada_ano`) e `entrada_colecao_id` vai para os
 ocultos (o nome já aparece em `entrada_colecao`).
 
 ### 3.10 Manual
@@ -139,7 +144,8 @@ palavra tira o dado, para que serve o filtro). `outros.ts` (Exportar): as 5 colu
   e apaga a RPC de leitura; colunas e dados ficam); `…250000_down_drop.sql` (DROP das 6 colunas — **destrutivo**, apaga as Entradas digitadas;
   só depois do `_down`); `…260000_down.sql` (devolve o core `dd8baaa5…`). Volta LIFO: site → 260000_down → 250000_down → (opcional) _down_drop,
   tudo ANTES de qualquer inverso da E1/Exportar/S6 que guarde estes textos.
-- `src/integrations/supabase/types.ts` regenerado.
+- `src/integrations/supabase/types.ts`: regenerar a partir da cópia local se der; senão (precisa `supabase login`) acrescentar à mão só as 6
+  colunas de `ocs_tecido` (Row/Insert/Update) e a RPC nova — o resto do front que lê RPC nova usa `as any` (padrão do repo).
 
 ## 5. Quem mais lê/grava (mapa de impacto `observacoes_entrega` + `salvar_oc_tecido`)
 
