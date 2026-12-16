@@ -68,7 +68,7 @@ export const modeloDescriptor: EntityImportDescriptor = {
     { id: "colecoes", table: "colecoes" },
     { id: "linhas", table: "linhas" },
     { id: "lancamentos", table: "lancamento_opcoes", lancamentos: true }, // nome OU número → número (`modelos.semana`)
-    { id: "meses", table: "meses" },
+    { id: "meses", table: "meses", nameCol: "mes" }, // a tabela meses tem coluna `mes`, não `nome` (sem isto: "column meses.nome does not exist")
     { id: "anos", table: "anos", nameCol: "ano" },
     { id: "tamanhos", table: "__grade__", gradeTamanhos: true },
     { id: "keywords_padrao", table: "tenant_config", tenantConfigCol: "keywords" }, // Keywords padrão da loja (igual = herda)

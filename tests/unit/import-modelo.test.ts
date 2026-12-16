@@ -85,3 +85,12 @@ describe("modeloDescriptor — só card (cabeçalho + grade)", () => {
     expect(puros).not.toContain("_gradeResumo");
   });
 });
+
+describe("modeloDescriptor — lookup de meses (bug 'column meses.nome does not exist')", () => {
+  it("o lookup de meses lê a coluna `mes` (a tabela não tem `nome`), igual ao tecido", () => {
+    const meses = modeloDescriptor.lookups?.find((l) => l.id === "meses");
+    expect(meses).toBeDefined();
+    expect(meses?.table).toBe("meses");
+    expect(meses?.nameCol).toBe("mes");
+  });
+});
