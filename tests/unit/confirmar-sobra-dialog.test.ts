@@ -203,3 +203,111 @@ describe("ConfirmarSobraDialog — editar o total", () => {
     expect(totalDe("a").value).toBe("74");
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Fix round 1 (I1 + M3 + M4a): o 1º clique em Confirmar não pode se perder quando a linha sai no blur; clique duplo grava 1×; clique fora não grava.
+const apertar = (el: Element, tipo: "mousedown" | "pointerdown") => {
+  const ev = new MouseEvent(tipo, { bubbles: true, cancelable: true });
+  act(() => { el.dispatchEvent(ev); });
+  return ev;
+};
+const soltar = (tipo: "pointerup" | "pointercancel" = "pointerup") => act(() => { window.dispatchEvent(new Event(tipo)); });
+const esperar = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+describe("ConfirmarSobraDialog — editar o total e clicar Confirmar em UM clique (I1)", () => {
+  it("o mousedown no rodapé é CANCELADO (o campo mantém o foco e a linha fica até o clique rodar)", () => {
+    montar({ itens: [item("a", 74)] });
+    foco(totalDe("a"), true);
+    digitar(totalDe("a"), "72");
+    expect(apertar(botao("Confirmar"), "mousedown").defaultPrevented).toBe(true);
+    expect(apertar(botao("Cancelar"), "mousedown").defaultPrevented).toBe(true);
+    expect(q('[data-testid="sobra-item-a"]')).not.toBeNull(); // nada de blur: a linha (e o rodapé) não se mexeu
+  });
+
+  it("74 → 72 e direto no Confirmar (mouse): UM clique confirma, com o 72 e sem a cor na lista de confirmadas", () => {
+    const { onConfirmar } = montar({ itens: [item("a", 74), item("b", 83)] });
+    foco(totalDe("a"), true);
+    digitar(totalDe("a"), "72");
+    apertar(botao("Confirmar"), "mousedown"); // o navegador NÃO tira o foco (preventDefault): sem focusout
+    soltar();
+    clicar(botao("Confirmar"));
+    expect(onConfirmar).toHaveBeenCalledTimes(1);
+    expect(onConfirmar).toHaveBeenCalledWith({ totais: { a: 72 }, confirmadas: ["b"] });
+  });
+
+  it("toque (o blur chega MESMO ASSIM, depois do pointerdown): a linha não sai antes do clique e o 1º toque confirma", () => {
+    const { onConfirmar } = montar({ itens: [item("a", 74), item("b", 83), item("c", 83)] });
+    foco(totalDe("a"), true);
+    digitar(totalDe("a"), "72");
+    apertar(botao("Confirmar"), "pointerdown");
+    foco(totalDe("a"), false); // o blur do toque
+    expect(q('[data-testid="sobra-item-a"]')).not.toBeNull(); // a saída ficou ADIADA: o rodapé não subiu
+    soltar();
+    clicar(botao("Confirmar"));
+    expect(onConfirmar).toHaveBeenCalledTimes(1);
+    expect(onConfirmar).toHaveBeenCalledWith({ totais: { a: 72 }, confirmadas: ["b", "c"] });
+  });
+
+  it("apertou o rodapé, o blur chegou e SOLTOU sem clicar: a linha sai ~300 ms depois de soltar", async () => {
+    montar({ itens: [item("a", 74), item("b", 83)] });
+    foco(totalDe("a"), true);
+    digitar(totalDe("a"), "72");
+    apertar(botao("Confirmar"), "pointerdown");
+    foco(totalDe("a"), false);
+    soltar();
+    expect(q('[data-testid="sobra-item-a"]')).not.toBeNull(); // ainda dentro da janela do clique
+    await esperar(400);
+    expect(q('[data-testid="sobra-item-a"]')).toBeNull();
+    expect(q('[data-testid="sobra-item-b"]')).not.toBeNull();
+  });
+
+  it("voltar o foco ao campo cancela a saída adiada (a linha não some com a pessoa digitando)", async () => {
+    montar({ itens: [item("a", 74)] });
+    foco(totalDe("a"), true);
+    digitar(totalDe("a"), "72");
+    apertar(botao("Confirmar"), "pointerdown");
+    foco(totalDe("a"), false);
+    foco(totalDe("a"), true); // arrastou para fora e voltou ao campo
+    soltar("pointercancel");
+    await esperar(400);
+    expect(q('[data-testid="sobra-item-a"]')).not.toBeNull();
+  });
+});
+
+describe("ConfirmarSobraDialog — clique duplo e clique fora", () => {
+  it("clique duplo em Confirmar (antes de o pai marcar `pendente`) confirma UMA vez; passado 1 s o retry vale", () => {
+    const base = 1_800_000_000_000;
+    const agora = vi.spyOn(Date, "now").mockReturnValue(base);
+    try {
+      const { onConfirmar } = montar({ itens: [item("a", 74)] });
+      clicar(botao("Confirmar"));
+      clicar(botao("Confirmar"));
+      expect(onConfirmar).toHaveBeenCalledTimes(1);
+      agora.mockReturnValue(base + 400);
+      clicar(botao("Confirmar"));
+      expect(onConfirmar).toHaveBeenCalledTimes(1); // ainda dentro da janela
+      agora.mockReturnValue(base + 1200);
+      clicar(botao("Confirmar"));
+      expect(onConfirmar).toHaveBeenCalledTimes(2); // um novo Confirmar depois de 1 s (ex.: o Salvar falhou e a pessoa tenta de novo)
+    } finally {
+      agora.mockRestore();
+    }
+  });
+
+  it("clique FORA do diálogo = Cancelar: onCancelar, nunca onConfirmar", async () => {
+    const { onConfirmar, onCancelar } = montar({ itens: [item("a", 74)] });
+    await esperar(10); // o Radix só escuta o pointerdown de fora depois de montar (setTimeout 0)
+    act(() => { document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true })); });
+    expect(onCancelar).toHaveBeenCalledTimes(1);
+    expect(onConfirmar).not.toHaveBeenCalled();
+  });
+
+  it("os rótulos da cor vêm de TEXTOS_SOBRA (Total / SKU / Cor / Proporção)", () => {
+    montar({ itens: [item("a", 74)] });
+    const li = q('[data-testid="sobra-item-a"]')!;
+    expect(li.textContent).toContain("SKU REF-a");
+    expect(li.textContent).toContain("Cor Azul a");
+    expect(li.textContent).toContain("Proporção 1-2-3-3");
+    expect(li.querySelector("label")?.textContent).toBe("Total");
+  });
+});

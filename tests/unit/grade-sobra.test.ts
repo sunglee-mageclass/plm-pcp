@@ -267,6 +267,9 @@ describe("TEXTOS_SOBRA — os textos do diálogo (vão à aprovação do dono na
     expect(TEXTOS_SOBRA.confirmar).toBe("Confirmar");
     expect(TEXTOS_SOBRA.cancelar).toBe("Cancelar");
   });
+  it("os rótulos de cada cor (um lugar só para o dono aprovar)", () => {
+    expect([TEXTOS_SOBRA.total, TEXTOS_SOBRA.sku, TEXTOS_SOBRA.cor, TEXTOS_SOBRA.proporcao]).toEqual(["Total", "SKU", "Cor", "Proporção"]);
+  });
 });
 
 describe("proporcaoTexto / gradeDoItem / sobraDoItem / resultadoDoDialogo", () => {

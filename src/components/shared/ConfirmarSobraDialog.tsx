@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -25,7 +25,7 @@ import {
  * Lista TODAS as cores com sobra: foto (hierarquia modelo > croqui > desenho técnico > referência — `fotoPrincipal`), nome do modelo, SKU (= REF; vaga sem card "—"), cor, proporção, TOTAL EDITÁVEL
  * (inteiro ≥ 1), a grade (tamanho: qtd) e a mensagem "Sobram X peças pela proporção nesse total". Editar o total refaz a grade ali mesmo (a conta nova); a cor que fica SEM sobra SAI da lista
  * (a edição dela vale) — saindo quando o campo perde o foco, para não sumir no meio da digitação ("72" a caminho de "729").
- *  - Confirmar → `onConfirmar({ totais, confirmadas })` UMA vez: `totais` = só os totais editados, `confirmadas` = as chaves que ainda têm sobra (vão ao servidor com `confirma_sobra: true`).
+ *  - Confirmar → `onConfirmar({ totais, confirmadas })` UMA vez (clique duplo em < 1 s é ignorado): `totais` = só os totais editados, `confirmadas` = as chaves que ainda têm sobra (vão ao servidor com `confirma_sobra: true`).
  *  - Cancelar / Esc / clique fora → `onCancelar()`: NADA é gravado e nada muda na tela. `pendente` (o Salvar em voo) desabilita os botões e o fechar.
  * `itens` null = fechado. Componente NOVO (e não `ConfirmarAcaoDialog`): lista por cor com total editável que recalcula a grade; os textos moram em `TEXTOS_SOBRA` (`grade-sobra.ts`) — vão à
  * aprovação do dono na prévia, por isso NÃO ficam em `confirmacoes-textos.ts`. Renderize FORA de qualquer `<fieldset disabled>`/`ReadOnlyScope` de página (aqui o escopo já é solto por dentro).
@@ -74,6 +74,53 @@ function CorpoSobra({
   // a cor com o campo em foco fica na lista mesmo sem sobra (sai ao perder o foco)
   const visiveis = itens.filter((it) => sobraDoItem(it, totalDoItem(it, editados)) > 0 || emFoco === it.chave);
 
+  // O 1º CLIQUE no rodapé nunca pode se perder porque a linha sumiu: tirar a cor sem sobra encolhe o diálogo e o rodapé SOBE entre o mousedown e o mouseup — o navegador então entrega o
+  // click ao ancestral comum e o botão não recebe nada (quem edita 74 → 72 e vai direto ao Confirmar). Duas camadas: (1) `mousedown` no rodapé é cancelado — o campo MANTÉM o foco (e a
+  // linha na tela) até o clique rodar; (2) se o blur chegar mesmo assim (toque: o pointerdown vem antes de tudo), a saída da linha fica ADIADA enquanto o botão está apertado e só roda
+  // ~300 ms depois de soltar (o clique já aconteceu; sem clique, a linha sai então).
+  const rodapeApertado = useRef(false);
+  const saidaAdiada = useRef<string | null>(null);
+  const limpezas = useRef<(() => void)[]>([]);
+  useEffect(() => () => limpezas.current.forEach((l) => l()), []);
+  const aoMudarFoco = (chave: string, ganhou: boolean) => {
+    if (ganhou) {
+      saidaAdiada.current = null;
+      setEmFoco(chave);
+    } else if (rodapeApertado.current) {
+      saidaAdiada.current = chave;
+    } else {
+      setEmFoco((atual) => (atual === chave ? null : atual));
+    }
+  };
+  const aoApertarRodape = () => {
+    rodapeApertado.current = true;
+    const soltar = () => {
+      window.removeEventListener("pointerup", soltar);
+      window.removeEventListener("pointercancel", soltar);
+      const t = setTimeout(() => {
+        rodapeApertado.current = false;
+        const chave = saidaAdiada.current;
+        saidaAdiada.current = null;
+        if (chave) setEmFoco((atual) => (atual === chave ? null : atual));
+      }, 300);
+      limpezas.current.push(() => clearTimeout(t));
+    };
+    window.addEventListener("pointerup", soltar);
+    window.addEventListener("pointercancel", soltar);
+    limpezas.current.push(() => {
+      window.removeEventListener("pointerup", soltar);
+      window.removeEventListener("pointercancel", soltar);
+    });
+  };
+  // Confirmar UMA vez: o clique duplo (o pai ainda não marcou `pendente`) não grava 2×. Janela de 1 s — o retry depois dela segue valendo.
+  const ultimoConfirmar = useRef(0);
+  const confirmar = () => {
+    const agora = Date.now();
+    if (agora - ultimoConfirmar.current < 1000) return;
+    ultimoConfirmar.current = agora;
+    onConfirmar(resultadoDoDialogo(itens, editados));
+  };
+
   return (
     <>
       <DialogHeader className="space-y-1.5 text-left">
@@ -92,15 +139,19 @@ function CorpoSobra({
                 total={totalDoItem(it, editados)}
                 desabilitado={pendente}
                 onTotal={(n) => setEditados((e) => ({ ...e, [it.chave]: n }))}
-                onFoco={(f) => setEmFoco((atual) => (f ? it.chave : atual === it.chave ? null : atual))}
+                onFoco={(f) => aoMudarFoco(it.chave, f)}
               />
             ))}
           </ul>
         )}
       </div>
-      <DialogFooter className="-mx-4 -mb-4 border-t bg-background px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6">
+      <DialogFooter
+        className="-mx-4 -mb-4 border-t bg-background px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6"
+        onPointerDownCapture={aoApertarRodape}
+        onMouseDown={(e) => e.preventDefault()}
+      >
         <Button variant="outline" disabled={pendente} onClick={onCancelar}>{TEXTOS_SOBRA.cancelar}</Button>
-        <Button className="ml-auto" disabled={pendente} onClick={() => onConfirmar(resultadoDoDialogo(itens, editados))}>{TEXTOS_SOBRA.confirmar}</Button>
+        <Button className="ml-auto" disabled={pendente} onClick={confirmar}>{TEXTOS_SOBRA.confirmar}</Button>
       </DialogFooter>
     </>
   );
@@ -134,14 +185,14 @@ function LinhaSobra({
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="break-words text-sm font-medium">{item.nome}</span>
-          <span className="text-xs text-muted-foreground">SKU {item.sku?.trim() ? item.sku : "—"}</span>
+          <span className="text-xs text-muted-foreground">{TEXTOS_SOBRA.sku} {item.sku?.trim() ? item.sku : "—"}</span>
         </div>
         <p className="text-xs">
-          <span className="text-muted-foreground">Cor </span><span className="font-medium">{item.cor}</span>
-          <span className="text-muted-foreground"> · Proporção </span><span className="font-medium tabular-nums">{proporcaoTexto(item.proporcoes, item.tamanhos)}</span>
+          <span className="text-muted-foreground">{TEXTOS_SOBRA.cor} </span><span className="font-medium">{item.cor}</span>
+          <span className="text-muted-foreground"> · {TEXTOS_SOBRA.proporcao} </span><span className="font-medium tabular-nums">{proporcaoTexto(item.proporcoes, item.tamanhos)}</span>
         </p>
         <div className="flex items-center gap-2">
-          <Label htmlFor={idTotal} className="text-xs">Total</Label>
+          <Label htmlFor={idTotal} className="text-xs">{TEXTOS_SOBRA.total}</Label>
           <NumberInput
             id={idTotal}
             integer

@@ -1,5 +1,5 @@
 // Fixture ÚNICA da CONTA NOVA da grade PLANEJADA (frente E1, delta da sobra, desenho §13.1): o MESMO conjunto de casos roda no SQL
-// (tests/integration/e1-sobra-regra.test.ts → public._e1_destrinchar / public._e1_sobra) e, na D4, no TS (`destrincharGrade` / `sobraDaConta`).
+// (tests/integration/e1-sobra-regra.test.ts → public._e1_destrinchar / public._e1_sobra) e, na D4, no TS (`destrincharGrade` / `sobraDaProporcao`).
 // Mexeu na regra = mexe nos dois lados E aqui.
 //
 // REGRA (§13.1): w' = w / mdc(pesos > 0) (só para a conta; a proporção gravada NUNCA é reduzida); S = Σ w'; k = floor(T / S); tamanho_i = w'_i × k

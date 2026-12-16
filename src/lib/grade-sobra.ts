@@ -143,6 +143,11 @@ export const TEXTOS_SOBRA = {
   vazio: "Nenhuma cor com sobra agora.",
   confirmar: "Confirmar",
   cancelar: "Cancelar",
+  // os rótulos de cada cor (também vão à aprovação do dono — um lugar só)
+  total: "Total",
+  sku: "SKU",
+  cor: "Cor",
+  proporcao: "Proporção",
 } as const;
 
 // ---------------------------------------------------------------------------------------------------------------------------------
