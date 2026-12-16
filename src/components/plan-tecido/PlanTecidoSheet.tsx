@@ -468,7 +468,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // E1 T9 — "tiraria todas as cores": o card TINHA cor com peças e o Salvar deixa o Tecido 1 sem nenhuma (todas a 0 / "x"). A confirmação vem ANTES
   // do Salvar (o banco recusa sem ela e a recusa não diz de que card é): o `mutationFn` lança `SobrescritaPendenteError`, o `onError` abre o diálogo
   // com os cards e "Salvar mesmo assim" marca `confirmadosRef` e salva de novo. `null` = sem pendência.
-  const [sobrescritaPendentes, setSobrescritaPendentes] = useState<{ slotId: string; nome: string }[] | null>(null);
+  const [sobrescritaPendentes, setSobrescritaPendentesEstado] = useState<{ slotId: string; nome: string }[] | null>(null);
+  // I2b: a pergunta aberta também vai para `sobrescritaAbertaRef` (síncrono: `ensureSaved`/`cancelarEsvaziar` leem no mesmo tique) — todo ponto que abre/fecha a pergunta passa por este setter.
+  const setSobrescritaPendentes = (v: { slotId: string; nome: string }[] | null) => { sobrescritaAbertaRef.current = v; setSobrescritaPendentesEstado(v); };
 
   const { data: colecao } = useQuery({
     queryKey: ["plan-tecido-colecao", colecaoId],
@@ -1192,15 +1194,13 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // "Tiraria todas as cores": o dono confirmou → marca as vagas e salva de novo (o banco só deixa passar com `confirmar` no card).
   const confirmarEsvaziar = () => {
     for (const p of sobrescritaPendentes ?? []) confirmadosRef.current.add(p.slotId);
-    sobrescritaAbertaRef.current = null; // a pergunta foi respondida (o `onOpenChange` que o Radix dispara DEPOIS do clique não é um Cancelar)
-    setSobrescritaPendentes(null);
+    setSobrescritaPendentes(null); // a pergunta foi respondida (limpa também o ref: o `onOpenChange` que o Radix dispara DEPOIS do clique não é um Cancelar)
     if (portaoDaPergunta.pendente()) void salvarAposConfirmar({ salvar: () => salvarMut.mutateAsync(), perguntaDoSalvar, portao: portaoDaPergunta }); // há ação esperando (`ensureSaved`): salvou = ela segue
     else salvarMut.mutate();
   };
   // Cancelar/Esc/clique fora do "tirar todas as cores": nada foi gravado; a ação que esperava (Replicar, pedido…) não acontece.
   const cancelarEsvaziar = () => {
-    if (sobrescritaAbertaRef.current === null) { setSobrescritaPendentes(null); return; } // o fechamento que o Radix faz depois do Confirmar
-    sobrescritaAbertaRef.current = null;
+    if (sobrescritaAbertaRef.current === null) return; // o fechamento que o Radix faz depois do Confirmar (a pergunta já foi respondida)
     setSobrescritaPendentes(null);
     portaoDaPergunta.resolver(false);
   };
@@ -1351,7 +1351,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     },
     onError: async (e: any) => {
       // E1 T9: "tiraria todas as cores" — não é erro: abre a pergunta com os cards (nada foi enviado ao banco).
-      if (e instanceof SobrescritaPendenteError) { sobrescritaAbertaRef.current = e.lista; setSobrescritaPendentes(e.lista); return; }
+      if (e instanceof SobrescritaPendenteError) { setSobrescritaPendentes(e.lista); return; }
       // E1 delta da SOBRA: cores com sobra pela proporção sem confirmação — não é erro: abre o diálogo (nada foi enviado ao banco). Confirmar = salva de novo; Cancelar = nada muda.
       // Se o Salvar foi disparado pelo "Criar card(s)" (`salvarDoCriarRef`, só em volta do Salvar prévio), a pergunta é do pedido de criação: confirmar salva E segue criando.
       if (e instanceof SobraPendenteError) { abrirSobra(e.lista, salvarDoCriarRef.current ? "criar" : "salvar"); return; }
@@ -1370,7 +1370,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // de que card é: a MESMA pergunta com os cards que foram sem nenhuma cor com peças (nada foi gravado: o Salvar único é tudo ou nada).
       if (e?.hint === "plan_tecido_sobrescrita") {
         const suspeitos = cardsSemCorComPecas(ultimosCardsRef.current, arvoreLiveRef.current);
-        if (suspeitos.length > 0) { sobrescritaAbertaRef.current = suspeitos; setSobrescritaPendentes(suspeitos); return; }
+        if (suspeitos.length > 0) { setSobrescritaPendentes(suspeitos); return; }
       }
       // Integração (invariante #14): 42501 `integracao_travado:*` = o card foi travado depois que a tela abriu (estado
       // local velho) — invalida o estado para o próximo Salvar já omitir a marca do "Tamanho em" desse card.
@@ -1484,8 +1484,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // onChange do card), então instrumentar aqui cobre toda edição sem mudar a assinatura recebida
   // pelos filhos.
   const patch = (next0: PtArvore) => {
-    editSeqRef.current += 1; // I2a: conta a edição (síncrono) — o `onSuccess` do Salvar compara com o contador do instante do payload
     const next = normalizarArvoreDistribuicao(next0, distOpts); // R6: toda edição re-deriva o pç (idempotente)
+    editSeqRef.current += 1; // I2a: conta a edição (síncrono) — o `onSuccess` do Salvar compara com o contador do instante do payload
     if (arvore) {
       const prevById = new Map<string, PtSlot>();
       for (const sub of arvore.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) if (s.id) prevById.set(s.id, s);

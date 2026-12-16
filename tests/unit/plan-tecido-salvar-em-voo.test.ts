@@ -203,13 +203,14 @@ describe("PlanTecidoSheet — a fiação de (a) e (b)", () => {
     expect(c).toContain("else salvarMut.mutate();");
     expect(c.slice(c.indexOf("const cancelarSobra"))).toContain("portaoDaPergunta.resolver(false);");
     const esv = sheet.slice(sheet.indexOf("const confirmarEsvaziar = () => {"), sheet.indexOf("// Quem trava o card"));
-    expect(esv).toContain("sobrescritaAbertaRef.current = null;");
     expect(esv).toContain("else salvarMut.mutate();");
     expect(esv).toContain("salvarAposConfirmar({ salvar: () => salvarMut.mutateAsync(), perguntaDoSalvar, portao: portaoDaPergunta })");
-    // abrir: a pergunta fica registrada; fechar por Cancelar/Esc (a ref ainda cheia) = desfecho false; um `onOpenChange` depois do Confirmar (ref já limpa) não faz nada
-    expect(sheet).toContain("if (e instanceof SobrescritaPendenteError) { sobrescritaAbertaRef.current = e.lista; setSobrescritaPendentes(e.lista); return; }");
+    // abrir/fechar a pergunta passa por UM setter que espelha o ref (`sobrescritaAbertaRef`); fechar por Cancelar/Esc (ref ainda cheia) = desfecho false; um `onOpenChange` depois do Confirmar (ref já limpa) não faz nada
+    expect(sheet).toContain("const setSobrescritaPendentes = (v: { slotId: string; nome: string }[] | null) => { sobrescritaAbertaRef.current = v; setSobrescritaPendentesEstado(v); };");
+    expect(sheet).toContain("if (e instanceof SobrescritaPendenteError) { setSobrescritaPendentes(e.lista); return; }");
     expect(sheet).toContain("onOpenChange={(o) => { if (!o) cancelarEsvaziar(); }}");
     expect(sheet).toContain("const cancelarEsvaziar = () => {");
+    expect(esv).toContain("if (sobrescritaAbertaRef.current === null) return;");
   });
 
   it("(b) as 4 ações do §I2b seguem chamando `ensureSaved` (um ponto só cobre as 4): Criar vaga vazia, Replicar, assistente de pedido e o SlotOcHint", () => {
