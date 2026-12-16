@@ -223,3 +223,9 @@ G1/G3 (≈ 75 linhas) têm de ser refeitas; **13 delas (9 cards) terminariam com
 
 ### 13.6 Manual e verificação
 Reescrever o Manual da E1 (sai "maior resto"/"total = soma" como regra única) incorporando todos os achados da revisão da T11 (Ruling 61). Debugger: diálogo (confirmar, cancelar, editar total até zerar a sobra, várias cores) nos dois caminhos de Salvar e a marca apagada ao mudar total/proporção. Repetir a T12 depois.
+
+### 13.7 Quem colocou o total (pedido do dono 16/dez, depois da §13.5)
+"Se tiver a auditoria de quem foi que colocou o número fora da proporção, deixe algo como 'pessoa, esta cor está com total que não se encaixa na proporção, sobrando x peças'."
+- Colunas `grade_total_por uuid` / `grade_total_em timestamptz` em `modelo_grades` e `plan_tecido_variantes`, gravadas pelo SERVIDOR sempre que o total da cor muda (qualquer caminho de gravação; quem = auth.uid()). Linhas que já existem: preenchidas UMA vez pela migration a partir do `audit_log` (tabela `modelo_grades`, `registro_id` = card, chave "Grade v{n} …" com "para", o mais recente por cor); sem registro = vazio. Nome lido de `public.users` na tela.
+- Quando o total **não se encaixa** na proporção (`T mod Σw' > 0`) e a cor NÃO tem sobra confirmada (ex.: as 95 cores com a sobra já repartida), o aviso âmbar vira: **"{nome}, esta cor está com total que não se encaixa na proporção, sobrando {x} peças."** (sem nome conhecido: "Esta cor está com total que não se encaixa na proporção, sobrando {x} peças."). Grade à mão cujo total se encaixa mas os tamanhos não seguem a proporção mantém o âmbar "fora da proporção".
+- O vermelho antes de salvar (§13.3) continua "Sobram X peças pela proporção nesse total" (quem está editando é a própria pessoa).
