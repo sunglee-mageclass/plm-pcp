@@ -8,7 +8,7 @@
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro, textoErroSalvarCard } from "@/lib/erro-mensagem";
+import { mensagemErro, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { type Conflito } from "@/lib/colab/merge";
 import { moLinhasEqual, moLinhaParaPayload } from "@/lib/mao-obra";
@@ -1505,7 +1505,7 @@ export function usePlanejamentoSave({
       // só o 2º P0409 (o retry também perdeu a corrida) cai neste ramo, com o texto genérico de conflito.
       if (e?.etapaFalha === "nucleo") {
         // 40P01: o texto já diz que nada se perdeu e que é só salvar de novo — sem o prefixo (diria "nada foi gravado" duas vezes).
-        toast.error(e?.code === "40P01" && textoCard ? textoCard : `Não foi possível salvar o card — nada foi gravado. ${textoCard ?? mensagemErro(e, "Tente de novo.")}`);
+        toast.error(textoCard === TEXTO_SALVOU_AO_MESMO_TEMPO ? textoCard : `Não foi possível salvar o card — nada foi gravado. ${textoCard ?? mensagemErro(e, "Tente de novo.")}`);
         return;
       }
       // Fix round 1 (M-3, review Task 22) — n1 (preço fixo do importado) é o ÚLTIMO passo do mutationFn: quando
