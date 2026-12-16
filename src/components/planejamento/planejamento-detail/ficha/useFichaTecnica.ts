@@ -20,7 +20,7 @@ import { useFichaBom } from "./useFichaBom";
 import { useFichaGuarda } from "./useFichaGuarda";
 import { contadorVoo, deveLimparTocadoAposSalvar } from "../save-ficha";
 import {
-  assinaturaBom, bomDivergeDaReferencia, bomSujoNaCaptura, cadSujoNaCaptura, estadoBomDoServidor,
+  assinaturaBom, assinaturaSobra, bomDivergeDaReferencia, confirmadasVigentes, bomSujoNaCaptura, cadSujoNaCaptura, estadoBomDoServidor, itensSobraDoCard,
   paresComplementares, resumoBom, snapshotBom, tecido1VariantesInfo, tecidosPlanejadosDerivados, totaisBom,
   type AviamentoRowDb, type BomCapturado, type EstadoBom, type EtiquetaRowDb, type GradeExternaCaptura, type GradeRowDb, type OcLinkRowDb,
   type TecidoRowDb, type VarianteRowDb,
@@ -35,6 +35,7 @@ import {
 import { seloCadSecao } from "./selos-secoes";
 import type { PatchCopia } from "@/components/desenvolvimento/importar/importar-copia";
 import type { TamanhoTipo } from "@/lib/tamanho";
+import type { ItemSobra } from "@/lib/grade-sobra";
 
 const SEM_LABELS: Record<string, string> = {};
 // F3.4 — identidades ESTÁVEIS p/ o comprado (sem grade da ficha; sem pré-preenchimento de Tecido 1..N).
@@ -90,8 +91,16 @@ export type FichaSave = {
   marcarSaveEmVoo: (v: boolean) => void;
   /** R5 — recarrega o BOM e diz se ele mudou em relação à referência (true em erro — conservador). */
   bomMudouNoServidor: () => Promise<boolean>;
-  /** Congela o BOM no início do Salvar (lê refs — vale mesmo no retry, fora do ciclo de render). */
-  capturar: (custosAdicionais: unknown, opts?: { retry?: boolean; proporcoes?: Record<string, number>; gradeExterna?: GradeExternaCaptura }) => BomCapturado;
+  /** Congela o BOM no início do Salvar (lê refs — vale mesmo no retry, fora do ciclo de render). `sobraConfirmadas` (E1, delta da sobra) = número da cor → a "foto" da linha quando a pessoa confirmou no diálogo
+   *  (`assinaturaSobra`): `confirma_sobra: true` só nas cores cuja linha de AGORA ainda tem a mesma foto; as demais vão `false`. */
+  capturar: (custosAdicionais: unknown, opts?: { retry?: boolean; proporcoes?: Record<string, number>; gradeExterna?: GradeExternaCaptura; sobraConfirmadas?: ReadonlyMap<number, string> }) => BomCapturado;
+  /** E1 (delta da sobra §13.3) — as cores do Tecido 1 que PEDEM CONFIRMAÇÃO neste Salvar, já como itens do diálogo: estado "sobra" (tamanhos = a conta nova, total > Σ, sem confirmação válida), só quando este
+   *  Salvar GRAVA a grade (`bomPendenteDeGravar`), e menos as que a pessoa já confirmou nesta sessão com a linha igual (`jaConfirmadas`). `card` = foto/nome/REF do card. [] = nada a perguntar. */
+  sobraPendente: (card: { fotoPath: string | null; nome: string; ref: string | null }, jaConfirmadas: ReadonlyMap<number, string>) => ItemSobra[];
+  /** Confirmar no diálogo: aplica os totais EDITADOS lá (número da cor → total), SÍNCRONO (o Salvar seguinte já os lê). */
+  aplicarTotaisSobra: (totais: Record<number, number>) => void;
+  /** A "foto" da linha da cor agora (`assinaturaSobra`) — guardada ao confirmar; null = sem linha. */
+  assinaturaSobra: (numero: number) => string | null;
   /** F3.3 — o CAD foi gravado: a referência do CAD vira o ENVIADO já (mesma ideia do `bomGravado`). */
   cadGravado: (cad: CadCapturado) => void;
   /**
@@ -173,6 +182,8 @@ export function useFichaTecnica(a: {
   /** P-120 A (plano `2026-09-29-tamanho-em`, fix I-1) — `draft.tamanho_tipo`: repassado ao `useFichaBom` p/ a
    *  divisão igual da Grade Total (sem proporção) cair só nos tamanhos visíveis. Omitido = sem filtro (hoje). */
   tamanhoTipo?: TamanhoTipo | null;
+  /** E1 (delta da sobra) — a proporção do card como o SERVIDOR a tem (`baseRef.current?.draft.proporcoes`): a confirmação da sobra só vale com a MESMA proporção. Omitido/nulo = não conferida. */
+  proporcoesBase?: Record<string, number> | null;
 }) {
   const qc = useQueryClient();
   const { canView, canEdit } = useAuth();
@@ -265,7 +276,7 @@ export function useFichaTecnica(a: {
   const bom = useFichaBom({
     modeloId: a.modeloId, habilitada, dados,
     // F3.4 — comprado não pré-preenche Tecido 1..N (não fabrica) e a grade da ficha fica de fora (a do produto manda).
-    tecidosPlanejados: a.isComprado ? SEM_PLANEJADOS : a.tecidosPlanejados, proporcoes: a.proporcoes, setDraftTracked: a.setDraftTracked,
+    tecidosPlanejados: a.isComprado ? SEM_PLANEJADOS : a.tecidosPlanejados, proporcoes: a.proporcoes, proporcoesBase: a.proporcoesBase, setDraftTracked: a.setDraftTracked,
     gradeExterna: a.isComprado,
     aoRecarregarComTocado: (servidor) => aoRecarregarComTocadoRef.current(servidor),
     aoMudarBloco: (tipo, numero, patch) => aoMudarBlocoRef.current(tipo, numero, patch),
@@ -576,7 +587,7 @@ export function useFichaTecnica(a: {
   // urg R1 — catálogo de insumos de AGORA (a captura pode rodar num retry, depois de outro render).
   const etiquetaMapRef = useRef(dados.etiquetaMap);
   etiquetaMapRef.current = dados.etiquetaMap;
-  const capturarCad = (e: EstadoBom, bomGravado: boolean, retry: boolean, proporcoes: Record<string, number>): CadCapturado => {
+  const capturarCad = (e: EstadoBom, bomGravado: boolean, retry: boolean, proporcoes: Record<string, number>, sobraConfirmadas: ReadonlySet<number>): CadCapturado => {
     const c = cadCapturaRef.current;
     const estadoCad = cad.linhasRef.current;
     const linhas = linhasParaGravar(estadoCad, { bomGravado, chavesBomServidor: c.chavesBom });
@@ -590,7 +601,7 @@ export function useFichaTecnica(a: {
     });
     return {
       estado: estadoCad, linhas, snapshot: snapshotCad(estadoCad), gravar,
-      payload: gravar ? montarCadPayload({ cad: linhas, grades: e.grades, aviamentos: e.aviamentos, etiquetas: e.etiquetas, proporcoes, tamanhoPorEtiqueta: tamanhoPorEtiquetaDe(e.etiquetas, etiquetaMapRef.current) }) : null,
+      payload: gravar ? montarCadPayload({ cad: linhas, grades: e.grades, aviamentos: e.aviamentos, etiquetas: e.etiquetas, proporcoes, tamanhoPorEtiqueta: tamanhoPorEtiquetaDe(e.etiquetas, etiquetaMapRef.current), sobraConfirmadas }) : null,
     };
   };
 
@@ -600,6 +611,10 @@ export function useFichaTecnica(a: {
     if (compradoRef.current && podeEditarRef.current) bom.marcarTocado();
   };
 
+  const nomeDaCorDoTecido1 = (numero: number): string | null => {
+    const c = tecido1Info.find((x) => x.numero === numero);
+    return c ? [c.tecido, c.label].filter(Boolean).join(" · ") || null : null;
+  };
   const save: FichaSave = {
     podeGravarColunasDev: podeEditar,
     podeVerCustos,
@@ -624,8 +639,23 @@ export function useFichaTecnica(a: {
     // antes travava à toa; agora não, porque `podeEditarRef.current` é `false` para ele.
     bomPendenteDeGravar: () => podeEditarRef.current && (bom.colecoesTouchadasRef.current || bom.prefillPendenteRef.current),
     bomPrefillPendente: () => podeEditarRef.current && bom.prefillPendenteRef.current,
+    sobraPendente: (card, jaConfirmadas) => {
+      // Só quando ESTE Salvar grava a grade (mesma condição de `bomPendenteDeGravar`): sem toque nada da grade vai ao servidor e não há o que confirmar. Comprado: a grade é a cor × tamanho do produto.
+      if (compradoRef.current || !podeEditarRef.current) return [];
+      if (!(bom.colecoesTouchadasRef.current || bom.prefillPendenteRef.current)) return [];
+      const grades = bom.estadoRef.current.grades;
+      const vigentes = confirmadasVigentes(grades, jaConfirmadas, a.proporcoes, dados.tamanhos);
+      const numeros = bom.coresComSobra().filter((n) => !vigentes.has(n));
+      if (numeros.length === 0) return [];
+      return itensSobraDoCard({ numeros, grades, proporcoes: a.proporcoes, tamanhos: dados.tamanhos, tipo: a.tamanhoTipo ?? null, nomeDaCor: (n) => nomeDaCorDoTecido1(n), card });
+    },
+    aplicarTotaisSobra: (totais) => { if (podeEditarRef.current && !compradoRef.current) bom.aplicarTotaisSobra(totais); },
+    assinaturaSobra: (numero) => assinaturaSobra(bom.estadoRef.current.grades.find((g) => g.variante_numero === numero), a.proporcoes, dados.tamanhos),
     capturar: (custosAdicionais, opts) => {
       const e = projetar(bom.estadoRef.current);
+      // E1 (delta da sobra): `confirma_sobra: true` SÓ nas cores confirmadas no diálogo cuja linha (total + tamanhos + proporção) ainda é a da confirmação — vale também no retry do P0409 (a proporção
+      // pode ter vindo de um merge) e para a tecla digitada em voo. O comprado nunca (a grade dele é outra).
+      const sobraConfirmadas = compradoRef.current ? new Set<number>() : confirmadasVigentes(e.grades, opts?.sobraConfirmadas, opts?.proporcoes ?? a.proporcoes, dados.tamanhos);
       const snap = snapshotBom(e);
       const base = guarda.baselineRef.current;
       // "BOM só grava quando carregado E sujo" — `podeEditar` já exige carregado (e sem trava).
@@ -690,13 +720,14 @@ export function useFichaTecnica(a: {
         // Dev. As demais colunas derivadas (`custo_*` por tipo) continuam gated por `podeGravarColunasDev`
         // em `aplicarColunasFicha` (save-ficha.ts) — não mudou.
         totais: carregadoRef.current ? totaisBom({ blocks: e.blocks, aviamentos: e.aviamentos, etiquetas: e.etiquetas, custosAdicionais, maoObra: 0 }) : null,
-        cad: capturarCad(e, gravar, !!opts?.retry, opts?.proporcoes ?? a.proporcoes),
+        cad: capturarCad(e, gravar, !!opts?.retry, opts?.proporcoes ?? a.proporcoes, sobraConfirmadas),
         // null num comprado só quando NÃO grava (acima, gravar sem a leitura fresca lança) — persistirBom nem roda.
         gradesPayload: compradoRef.current && servidorGrades !== null
           ? gradesParaBomComprado({ editada: !!ge?.editada, rascunho: ge?.rascunho ?? [], servidor: servidorGrades })
           : null,
         gradeExterna: gravaPelaGrade && ge !== null ? { estadoJson: ge.estadoJson } : null,
         gradeConflito,
+        sobraConfirmadas,
         // Item C — `true` só quando a captura viu o card JÁ enviado (a trava ÚNICA em "enviado"). Os outros
         // motivos ("permissao"/"carregando"/null) não são o cenário do bug (envio à Explosão em voo).
         enviadoNaCaptura: motivoSomenteLeituraRef.current === "enviado",
@@ -780,10 +811,7 @@ export function useFichaTecnica(a: {
       // que precisa recarregar/tentar de novo (a mutation inteira reporta "Modelo salvo" com sucesso).
       return { bomMudouEmVoo, edicoesPerdidas };
     },
-    nomeDaCor: (numero) => {
-      const c = tecido1Info.find((x) => x.numero === numero);
-      return c ? [c.tecido, c.label].filter(Boolean).join(" · ") || null : null;
-    },
+    nomeDaCor: nomeDaCorDoTecido1,
     etapas,
   };
 
@@ -793,8 +821,8 @@ export function useFichaTecnica(a: {
     isComprado: a.isComprado,
     dados, estado, handlers, gradeAuto: bom.gradeAuto,
     tecido1Info, totais, selos, seloCad,
-    /** E1 (D2) — a cor N do Tecido 1 está fora da proporção? (aviso âmbar da seção Grade; cor distribuída por loja: Ruling 50). */
-    foraDaProporcao: bom.foraDaProporcao,
+    /** E1 (delta da sobra §13.3) — o ESTADO da cor N do Tecido 1 (não fecha > sobra > confirmada > não encaixa > fora > ok) que a seção Grade mostra (cor distribuída por loja: Ruling 50). */
+    estadoDaCor: bom.estadoDaCor,
     // F3.3 — seção CAD (render em BomSecoes) e as regras dela.
     cad: { linhas: cad.linhas, autoFolhas: cad.autoFolhas, faltas: cad.faltas, handlers: cadHandlers },
     cadGravavel, cadAntesDaOrdem: !dados.cadExiste && !a.ordemEnviada,

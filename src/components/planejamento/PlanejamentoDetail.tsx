@@ -109,6 +109,7 @@ import { FotoPorCorSecao } from "@/components/planejamento/planejamento-detail/F
 import { ShootingPorCorSecao } from "@/components/planejamento/planejamento-detail/ShootingPorCorSecao";
 import { PrecoRevendaBloco, ProdutoAcabadoSecao, GradeRevendaSecao, ProdutoImportadoSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
 import { usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
+import { ConfirmarSobraDialog } from "@/components/shared/ConfirmarSobraDialog";
 import { payloadRevendaParaSalvar, filtrarRevendaPorPermissao, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { PERM_PECA_TESTE, salvarComConfirmacaoEstorno, usePecaTeste } from "@/components/planejamento/planejamento-detail/usePecaTeste";
 import { PecaTesteSecao } from "@/components/planejamento/planejamento-detail/PecaTesteSecao";
@@ -577,6 +578,8 @@ function PlanejamentoDetailConteudo({
     ordemEnviada: !!(modeloData as any)?.ordem_criacao_enviada,
     // Fix I-1 (review T3+T7) — a Grade Total sem proporção reparte só entre os tamanhos visíveis do "Tamanho em".
     tamanhoTipo: draft.tamanho_tipo,
+    // E1 (delta da sobra) — a proporção do card como o SERVIDOR a tem: a confirmação da sobra só vale com a MESMA proporção.
+    proporcoesBase: baseRef.current?.draft.proporcoes ?? null,
   });
   // F3.2 (Task 13) — espelho SÍNCRONO de `ficha` p/ o Duplicar: a `mutationFn` faz um `await` (busca da
   // versão máxima) ANTES de ler `ficha.carregado`/`ficha.estado` — mesma classe de risco que o `fichaRef`
@@ -1191,7 +1194,7 @@ function PlanejamentoDetailConteudo({
 
   // Salvar (+ retry/merge do P0409) — extraído na F3.0 para `planejamento-detail/usePlanejamentoSave.ts`
   // (texto movido; os refs/estados abaixo continuam daqui e vão com os MESMOS nomes).
-  const { save, handleSave, salvarAntes } = usePlanejamentoSave({
+  const { save, handleSave, salvarAntes, dialogoSobra } = usePlanejamentoSave({
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
     draft, setDraft, draftLiveRef,
@@ -2689,6 +2692,8 @@ function PlanejamentoDetailConteudo({
         {dialogConfirmacao}
         {dialogEstorno}
         {dialogRegerarRef}
+        {/* E1 (delta da sobra §13.3) — confirmação da sobra pela proporção, ANTES de salvar (handleSave e o Salvar do Enviar à Explosão): Confirmar grava, Cancelar não faz nada. */}
+        <ConfirmarSobraDialog itens={dialogoSobra.itens} onConfirmar={dialogoSobra.confirmar} onCancelar={dialogoSobra.cancelar} />
         {dialogReabrirCusto}
 
         <AlertDialog open={confirmDel} onOpenChange={setConfirmDel}>

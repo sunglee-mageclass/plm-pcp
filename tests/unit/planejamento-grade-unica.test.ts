@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-// E1 · T10 — o Sheet do Planejamento com a GRADE ÚNICA (desenho 5.1 / 5.2 / 5.3):
-//  · "fora da proporção" (âmbar, D2) e "não fecha" (vermelho) na linha da cor — a MESMA regra do Plan. Tecido (Ruling 50: cor distribuída só acende com célula à mão);
-//  · a conta única na Grade Total e ao mudar a proporção (maior resto, total = soma, sem âmbar falso);
+// E1 · T10 — o Sheet do Planejamento com a GRADE ÚNICA (desenho 5.1 / 5.2 / 5.3) e, desde o delta da SOBRA (16/dez, desenho §13, D5), a conta NOVA:
+//  · o ESTADO da cor na linha ("não fecha"/"fora da proporção"/"não se encaixa"/sobra/confirmada) — o MESMO do Plan. Tecido (Ruling 50: cor distribuída só acende com célula à mão);
+//  · a conta única na Grade Total e ao mudar a proporção: a sobra pela proporção NÃO é repartida (§13.1: 74 em 1-2-3-3 = 8/16/24/24, total 74 gravado) e o total digitado é mantido (Ruling 64);
+//    os casos que pinavam o maior resto (8/16/25/25, total = soma) foram atualizados por esta regra — o maior resto só vale na cor distribuída por loja;
 //  · `distribuiTotal` lê a proporção pela regra de chave do banco (Ruling 47);
 //  · todas as cores depois de um buraco legado (1–7 e 9) aparecem, com o número de slot certo;
 //  · `grade_nao_fecha` traduzida com o NOME da cor e 40P01 ("salvou ao mesmo tempo") no Salvar do card.
@@ -17,10 +18,10 @@ import {
   chaveDistribuicaoPlano, chavesFichaBom, distribuicaoPlanejadaPorVariante, invalidarCachesDaFicha,
 } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
 import {
-  acompanharBase, assinaturaBom, estadoBomDoServidor, foraDaProporcaoDaLinha, herdarGrades, hidratarBlocos, montarGradesPayload, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
+  acompanharBase, assinaturaBom, estadoBomDoServidor, estadoDaCorDaLinha, herdarGrades, hidratarBlocos, montarGradesPayload, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
 } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { ModeloGradeSection, TEXTO_FORA_DA_PROPORCAO, textoNaoFecha, type GradeVarianteInfo } from "@/components/desenvolvimento/modelo-detail/ModeloGradeSection";
-import { destrincharGrade, distribuiTotal, somaGrade, somaProporcao } from "@/lib/grade-proporcao";
+import { destrincharGrade, destrincharMaiorResto, distribuiTotal, somaGrade, somaProporcao } from "@/lib/grade-proporcao";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { mensagemErro, parseGradeNaoFecha, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import type { GradeRow } from "@/components/desenvolvimento/modelo-detail/types";
@@ -97,7 +98,7 @@ function cargaDe(ordens: number[], grades: { variante_numero: number; grades: Re
 const linha = (bom: ReturnType<typeof useFichaBom>, n = 1) => bom.grades.find((g) => g.variante_numero === n)!;
 
 describe("Planejamento — fora da proporção e a conta única na grade (hook de verdade)", () => {
-  it("10/20/30/31 com auto desligado → âmbar, total 91 (a grade à mão é legítima; o total é a soma)", () => {
+  it("10/20/30/31 com auto desligado → total 91 = soma e âmbar 'não se encaixa' (a grade à mão é legítima; §13.1: a conta nova de 91 é 10/20/30/30 e sobra 1)", () => {
     let atual!: ReturnType<typeof useFichaBom>;
     const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
     act(() => { atual.handlers.toggleGradeAuto(false); });
@@ -107,67 +108,70 @@ describe("Planejamento — fora da proporção e a conta única na grade (hook d
     act(() => { atual.handlers.updateGradeCell(1, "40|M", 31); });
     expect(linha(atual).grades).toMatchObject({ "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 31 });
     expect(linha(atual).grade_total).toBe(91);
-    // a conta única de 91 em 1-2-3-3 dá 10/20/31/30 (o resto vai à menor chave entre as maiores frações) → a linha à mão está FORA
-    expect(destrincharGrade(91, PROP_MARIENE, GRADE_6, "letra")["38|P"]).toBe(31);
-    expect(atual.foraDaProporcao(1)).toBe(true);
+    // a conta nova de 91 em 1-2-3-3 é 10/20/30/30 (k = 10) e SOBRA 1 (§13.1) — a linha à mão 10/20/30/31 fecha (Σ = total) mas 91 não se encaixa na proporção: âmbar, sobrando 1 peça
+    expect(destrincharGrade(91, PROP_MARIENE, GRADE_6, "letra")["38|P"]).toBe(30);
+    expect(atual.estadoDaCor(1)).toEqual({ tipo: "nao_encaixa", sobra: 1, por: null });
     unmount();
   });
 
-  it("74 em 1-2-3-3-0-0 → 8/16/25/25/0/0 (o exemplo do dono), total 74 e SEM âmbar", () => {
+  it("74 em 1-2-3-3-0-0 → 8/16/24/24/0/0 (o exemplo do dono, §13.1), total 74 DIGITADO e estado 'sobra' de 2 (vermelho, ainda sem confirmação)", () => {
     let atual!: ReturnType<typeof useFichaBom>;
     const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
     act(() => { atual.handlers.updateGradeTotal(1, 74); });
-    expect(linha(atual).grades).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 });
-    expect(linha(atual).grade_total).toBe(74);
-    expect(atual.foraDaProporcao(1)).toBe(false);
+    expect(linha(atual).grades).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24, "42|G": 0, "44|GG": 0 });
+    expect(linha(atual).grade_total).toBe(74); // o total digitado fica (não a soma 72)
+    expect(atual.estadoDaCor(1)).toEqual({ tipo: "sobra", sobra: 2 });
     unmount();
   });
 
-  it("mudar a proporção com o automático ligado: total = soma, mantém a escala e SEM âmbar", () => {
+  it("mudar a proporção com o automático ligado: MANTÉM o total digitado (Ruling 64, ponto 7), tamanhos pela conta da proporção nova e a sobra vira pendência", () => {
     let atual!: ReturnType<typeof useFichaBom>;
-    const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
+    const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, carga: cargaDe([1], []), onResult: (r) => { atual = r; } }); // com a carga (hidratado) a pendência da sobra é calculada
     act(() => { atual.handlers.updateGradeTotal(1, 74); });
-    // 42|G passa de 0 para 2: a escala (74 ÷ 9 = 8,22 por parte) vira T' = 8+16+25+25+16+0 = 90 e T' é destrinchado pela conta única
+    // 42|G passa de 0 para 2: a proporção vira 1-2-3-3-2 (Σ 11); o total 74 NÃO anda (antes a escala o levava a 90): k = ⌊74 ÷ 11⌋ = 6 → 6/12/18/18/12/0 (Σ 66) e sobram 8
     act(() => { atual.handlers.updateProporcao("42|G", 2); });
     const novaProp = { ...PROP_MARIENE, "42|G": 2 };
-    expect(linha(atual).grade_total).toBe(90);
-    expect(somaGrade(linha(atual).grades)).toBe(90);
-    expect(linha(atual).grades).toEqual(destrincharGrade(90, novaProp, GRADE_6, "letra"));
-    expect(atual.foraDaProporcao(1)).toBe(false);
+    expect(linha(atual).grade_total).toBe(74);
+    expect(linha(atual).grades).toEqual(destrincharGrade(74, novaProp, GRADE_6, "letra"));
+    expect(somaGrade(linha(atual).grades)).toBe(66);
+    expect(atual.estadoDaCor(1)).toEqual({ tipo: "sobra", sobra: 8 });
+    expect(atual.coresComSobra()).toEqual([1]); // pendente: pede confirmação no Salvar
     unmount();
   });
 
-  it("mudar a proporção não perde o resto do arredondamento: total sempre = soma das células (varredura)", () => {
+  it("mudar a proporção mantém o total digitado (varredura): tamanhos = a conta nova da proporção nova; 'sobra' sse total mod Σw' > 0", () => {
     for (const total of [1, 7, 33, 74, 91, 137, 250]) {
       let atual!: ReturnType<typeof useFichaBom>;
       const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
       act(() => { atual.handlers.updateGradeTotal(1, total); });
-      act(() => { atual.handlers.updateProporcao("44|GG", 1); });
+      act(() => { atual.handlers.updateProporcao("44|GG", 1); }); // 1-2-3-3-0-1 → Σw' = 10
       const l = linha(atual);
-      expect(l.grade_total).toBe(somaGrade(l.grades));
-      expect(atual.foraDaProporcao(1)).toBe(false);
+      expect(l.grade_total).toBe(total);
+      expect(l.grades).toEqual(destrincharGrade(total, { ...PROP_MARIENE, "44|GG": 1 }, GRADE_6, "letra"));
+      expect(atual.estadoDaCor(1).tipo).toBe(total % 10 === 0 ? "ok" : "sobra");
       unmount();
     }
   });
 
   it("cor distribuída por loja (Ruling 50): soma das lojas ≠ conta única NÃO acende; célula corrigida à mão acende; Σ ≠ total nunca acende (é o 'não fecha')", () => {
-    // grade do card = Σ das lojas, cada uma pela conta única: 23 pç na loja 1 e 37 na loja 2 = 60, que NÃO é o destrinchar de 60 inteiro (6/13/21/20 × 7/13/20/20)
+    // grade do card = Σ das lojas, cada uma pelo MAIOR RESTO do pç dela (`DistLoja.pc`, §13.1: a distribuição por loja segue no maior resto): 23 pç na loja 1 e 37 na loja 2 = 60, que NÃO é a conta nova de 60 inteiro (6/12/18/18)
     const { soma, distribuicao } = lojasDe(23, 37);
     expect(somaGrade(soma)).toBe(60);
     expect(soma).not.toEqual(destrincharGrade(60, PROP_MARIENE, GRADE_6, "letra")); // senão o caso não prova nada
     const grade: GradeRow = { variante_numero: 1, grades: soma, grade_total: 60 };
-    const base = { grade, proporcoes: PROP_MARIENE, tamanhos: GRADE_6, tamanhoTipo: "letra" as const };
-    // sem a distribuição conhecida seria âmbar falso; com ela (e sem célula à mão) não acende
-    expect(foraDaProporcaoDaLinha({ ...base, distribuicao: undefined })).toBe(true);
-    expect(foraDaProporcaoDaLinha({ ...base, distribuicao })).toBe(false);
-    // com célula corrigida à mão acende
+    const base = { linha: grade, base: undefined, proporcoes: PROP_MARIENE, tamanhos: GRADE_6, tamanhoTipo: "letra" as const, distribuicaoPronta: true };
+    // sem a distribuição conhecida seria um aviso âmbar falso (60 mod 9 = 6: "não se encaixa"); com ela (e sem célula à mão) a cor fica ok — nunca "sobra"/"confirmada"/"não se encaixa"
+    expect(estadoDaCorDaLinha({ ...base, distribuicao: undefined }).tipo).toBe("nao_encaixa");
+    expect(estadoDaCorDaLinha({ ...base, distribuicao })).toEqual({ tipo: "ok" });
+    // com célula corrigida à mão acende o âmbar "fora da proporção"
     const comManual = { ...distribuicao, L1: { ...distribuicao.L1, manuais: ["34|PPP"] } };
-    expect(foraDaProporcaoDaLinha({ ...base, distribuicao: comManual })).toBe(true);
-    // Σ tamanhos ≠ total: nunca âmbar (o vermelho "não fecha" cuida)
-    expect(foraDaProporcaoDaLinha({ ...base, grade: { ...grade, grade_total: 61 }, distribuicao: undefined })).toBe(false);
+    expect(estadoDaCorDaLinha({ ...base, distribuicao: comManual })).toEqual({ tipo: "fora" });
+    // Σ tamanhos ≠ total: o vermelho "não fecha" (a cor distribuída nunca vira "sobra": a soma das lojas fecha o total)
+    expect(estadoDaCorDaLinha({ ...base, linha: { ...grade, grade_total: 61 }, distribuicao })).toEqual({ tipo: "nao_fecha", soma: 60 });
+    expect(estadoDaCorDaLinha({ ...base, linha: { ...grade, grade_total: 61 }, distribuicao: undefined })).toEqual({ tipo: "nao_fecha", soma: 60 });
   });
 
-  it("o hook usa a distribuição do plano: cor distribuída (sem célula à mão) não acende, e a cor ao lado sem distribuição acende", () => {
+  it("o hook usa a distribuição do plano: cor distribuída (sem célula à mão) fica ok, e a cor ao lado sem distribuição acende o âmbar 'não se encaixa'", () => {
     const { soma, distribuicao } = lojasDe(23, 37);
     let atual!: ReturnType<typeof useFichaBom>;
     const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, distribuicaoT1: { "v-azul": distribuicao }, onResult: (r) => { atual = r; } });
@@ -177,29 +181,29 @@ describe("Planejamento — fora da proporção e a conta única na grade (hook d
         { variante_numero: 1, grades: soma, grade_total: 60 }, { variante_numero: 2, grades: soma, grade_total: 60 },
       ] } as any, new Set());
     });
-    expect(atual.foraDaProporcao(1)).toBe(false);
-    expect(atual.foraDaProporcao(2)).toBe(true);
+    expect(atual.estadoDaCor(1)).toEqual({ tipo: "ok" });
+    expect(atual.estadoDaCor(2).tipo).toBe("nao_encaixa");
     unmount();
   });
 
   // I2 — a distribuição do plano ainda carrega ou a query deu erro: DESCONHECIDO não é "fora" (a cor distribuída acenderia o âmbar falso).
   it("distribuição ainda carregando ou com erro (não pronta): NENHUMA cor acende o âmbar — nem a distribuída, nem a feita à mão", () => {
     const { soma, distribuicao } = lojasDe(23, 37);
-    const grades = [{ variante_numero: 1, grades: soma, grade_total: 60 }, { variante_numero: 2, grades: { "34|PPP": 6, "36|PP": 14, "38|P": 20, "40|M": 20, "42|G": 0, "44|GG": 0 }, grade_total: 60 }]; // 60 à mão ≠ 7/13/20/20 (a conta única)
+    const grades = [{ variante_numero: 1, grades: soma, grade_total: 60 }, { variante_numero: 2, grades: { "34|PPP": 6, "36|PP": 14, "38|P": 20, "40|M": 20, "42|G": 0, "44|GG": 0 }, grade_total: 60 }]; // 60 à mão ≠ 6/12/18/18 (a conta nova)
     for (const pronta of [false, undefined]) {
       let atual!: ReturnType<typeof useFichaBom>;
       const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, distribuicaoT1: { "v-azul": distribuicao }, distribuicaoPronta: pronta, onResult: (r) => { atual = r; } });
       act(() => { atual.aplicarImportacao({ blocks: blocosT1(["v-azul", "v-verde"]), grades } as any, new Set()); });
-      expect(atual.foraDaProporcao(1)).toBe(false); // sem a trava, a distribuída (soma das lojas ≠ conta única) acenderia
-      expect(atual.foraDaProporcao(2)).toBe(false); // a grade à mão também espera: desconhecido ≠ fora
+      expect(atual.estadoDaCor(1)).toEqual({ tipo: "ok" }); // sem a trava, a distribuída (soma das lojas ≠ conta única) acenderia o âmbar
+      expect(atual.estadoDaCor(2)).toEqual({ tipo: "ok" }); // a grade à mão também espera: desconhecido ≠ fora
       unmount();
     }
     // e quando a distribuição chega (pronta) o âmbar volta a valer para a cor à mão
     let atual!: ReturnType<typeof useFichaBom>;
     const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, distribuicaoT1: { "v-azul": distribuicao }, distribuicaoPronta: true, onResult: (r) => { atual = r; } });
     act(() => { atual.aplicarImportacao({ blocks: blocosT1(["v-azul", "v-verde"]), grades } as any, new Set()); });
-    expect(atual.foraDaProporcao(1)).toBe(false);
-    expect(atual.foraDaProporcao(2)).toBe(true);
+    expect(atual.estadoDaCor(1)).toEqual({ tipo: "ok" });
+    expect(atual.estadoDaCor(2).tipo).toBe("nao_encaixa"); // Σ = 60 = total, mas 60 mod 9 = 6: o total não se encaixa na proporção
     unmount();
   });
 });
@@ -210,7 +214,7 @@ describe("Ruling 47 — distribuiTotal lê a proporção pela regra de chave do 
     const legada = { PPP: 1, PP: 2, P: 3, M: 3 };
     expect(somaProporcao(TAM, legada)).toBe(9);
     expect(distribuiTotal(74, TAM, legada)).toEqual(destrincharGrade(74, legada, TAM, "letra"));
-    expect(distribuiTotal(74, TAM, legada)).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25 });
+    expect(distribuiTotal(74, TAM, legada)).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24 }); // §13.1: a sobra (2) não é repartida
   });
   it("proporção gravada com a chave SÓ-NÚMERO também vale (cheia → letra → número)", () => {
     const legada = { "34": 1, "36": 2, "38": 3, "40": 3 };
@@ -253,11 +257,11 @@ describe("cores depois de um buraco legado (cores 1–7 e 9) — a grade mostra 
     expect(atual.tecido1VarianteNumeros).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
     expect(atual.grades.map((g) => g.variante_numero)).toEqual([2]); // só a que o banco tem: nenhuma cópia da 2 para a 1, nem para a 9
     expect(atual.grades.find((g) => g.variante_numero === 9)).toBeUndefined();
-    expect(atual.foraDaProporcao(9)).toBe(false);
+    expect(atual.estadoDaCor(9)).toEqual({ tipo: "ok" });
     unmount();
     // a seção mostra a 9 vazia: 0/0, sem "não fecha" e sem âmbar
     const cores: GradeVarianteInfo[] = [{ numero: 9, label: "Cor 9" }];
-    const { container, unmount: u2 } = renderizar(createElement(ModeloGradeSection, props({ tecido1Variantes: cores, grades: [], foraDaProporcao: () => false }) as any));
+    const { container, unmount: u2 } = renderizar(createElement(ModeloGradeSection, props({ tecido1Variantes: cores, grades: [], estadoDaCor: () => ({ tipo: "ok" }) }) as any));
     expect((container.querySelector("input[data-colab-path='grade-total:9']") as HTMLInputElement).value).toBe("");
     expect(container.querySelector("[data-testid='grade-nao-fecha-9']")).toBeNull();
     expect(container.querySelector("[data-testid='grade-fora-proporcao-9']")).toBeNull();
@@ -328,7 +332,7 @@ describe("cores depois de um buraco legado (cores 1–7 e 9) — a grade mostra 
 
 describe("ModeloGradeSection — avisos da linha da cor", () => {
   it("fora da proporção: âmbar com o texto do desenho no InfoHover; não impede digitar", () => {
-    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ foraDaProporcao: (n: number) => n === 1 }) as any));
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ estadoDaCor: (n: number) => (n === 1 ? { tipo: "fora" } : { tipo: "ok" }) }) as any));
     const aviso = container.querySelector("[data-testid='grade-fora-proporcao-1']") as HTMLElement;
     expect(aviso).toBeTruthy();
     expect(aviso.textContent).toContain("fora da proporção");
@@ -345,9 +349,9 @@ describe("ModeloGradeSection — avisos da linha da cor", () => {
     unmount();
   });
 
-  it("linha com total ≠ Σ (legado do banco): 'não fecha' em vermelho, e o âmbar fica de fora mesmo que a regra diga fora", () => {
+  it("linha com total ≠ Σ (legado do banco): 'não fecha' em vermelho — uma mensagem por vez, o âmbar não aparece junto", () => {
     const grades = [{ variante_numero: 1, grades: { "34|PPP": 2, "36|PP": 0, "38|P": 0 }, grade_total: 5 }];
-    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ grades, foraDaProporcao: () => true }) as any));
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ grades, estadoDaCor: () => ({ tipo: "nao_fecha", soma: 2 }) }) as any));
     const aviso = container.querySelector("[data-testid='grade-nao-fecha-1']") as HTMLElement;
     expect(aviso).toBeTruthy();
     expect(aviso.textContent).toContain("não fecha");
@@ -368,7 +372,7 @@ describe("ModeloGradeSection — avisos da linha da cor", () => {
   });
 
   it("linha que fecha e segue a proporção: nenhum aviso", () => {
-    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ foraDaProporcao: () => false }) as any));
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ estadoDaCor: () => ({ tipo: "ok" }) }) as any));
     expect(container.querySelector("[data-testid^='grade-fora-proporcao']")).toBeNull();
     expect(container.querySelector("[data-testid^='grade-nao-fecha']")).toBeNull();
     unmount();
@@ -634,10 +638,10 @@ function props(extra: Record<string, unknown> = {}) {
   };
 }
 
-/** A grade do card de uma cor distribuída por 2 lojas (cada loja pela conta única do pç dela) e a distribuição gravada no plano. */
+/** A grade do card de uma cor distribuída por 2 lojas (cada loja pelo MAIOR RESTO do pç dela — `destrincharMaiorResto`, como `distribuicao-produto.ts`: a soma das lojas fecha o pç) e a distribuição gravada no plano. */
 function lojasDe(pcA: number, pcB: number) {
-  const a = destrincharGrade(pcA, PROP_MARIENE, GRADE_6, "letra");
-  const b = destrincharGrade(pcB, PROP_MARIENE, GRADE_6, "letra");
+  const a = destrincharMaiorResto(pcA, PROP_MARIENE, GRADE_6, "letra");
+  const b = destrincharMaiorResto(pcB, PROP_MARIENE, GRADE_6, "letra");
   const soma: Record<string, number> = {};
   for (const t of GRADE_6) soma[t] = (a[t] ?? 0) + (b[t] ?? 0);
   return { soma, distribuicao: { L1: { base: 0, grades: a, manuais: [] as string[], pc: pcA }, L2: { base: 0, grades: b, manuais: [] as string[], pc: pcB } } };

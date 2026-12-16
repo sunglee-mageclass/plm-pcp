@@ -16,7 +16,9 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { distribuiAncora, distribuiTotal, redistribuiPorEscala, somaGrade, somaProporcao } from "@/lib/grade-proporcao";
+import { destrincharMaiorResto, distribuiAncora, distribuiTotal, somaProporcao } from "@/lib/grade-proporcao";
+import { temDistribuicao } from "@/lib/distribuicao-produto";
+import type { EstadoGrade } from "@/lib/grade-sobra";
 import { tamanhosVisiveis } from "@/lib/tamanho-exibicao";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import {
@@ -27,7 +29,7 @@ import {
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import {
   acompanharBase, deveHidratarCarga, estadoBomDoServidor, hidratarAviamentos, hidratarBlocos, hidratarEtiquetas, hidratarGrades,
-  foraDaProporcaoDaLinha, relevantArtigoIds, tecido1Slots,
+  coresComSobraPendente, estadoDaCorDaLinha, marcasPorCor, relevantArtigoIds, tecido1Slots,
   type EstadoBom, type FlagsBom,
 } from "./ficha-calc";
 import { recomputarEtiquetaComGrade, type PatchBlocoCad } from "./ficha-cad";
@@ -41,12 +43,14 @@ const FLAGS_ZERO: FlagsBom = { grade: false, consumo: false, aviamentos: false }
 
 export type ConfirmGrade = { msg: string; onConfirm: () => void } | null;
 
-export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, proporcoes, setDraftTracked, aoRecarregarComTocado, aoMudarBloco, gradeExterna = false, tamanhoTipo = null }: {
+export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, proporcoes, proporcoesBase, setDraftTracked, aoRecarregarComTocado, aoMudarBloco, gradeExterna = false, tamanhoTipo = null }: {
   modeloId: string | null;
   habilitada: boolean;
   dados: FichaDados;
   tecidosPlanejados: string[];
   proporcoes: Record<string, number>;
+  /** E1 (delta da sobra) — a proporção do card como o SERVIDOR a tem (a base do rascunho): a confirmação da sobra só vale com a MESMA proporção. Omitido/nulo = não conferida (só total + tamanhos contam). */
+  proporcoesBase?: Record<string, number> | null;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
   /** R5a — a carga chegou com o BOM local JÁ tocado: recebe o BOM do SERVIDOR (montado pelas MESMAS funções da carga). */
   aoRecarregarComTocado?: (servidor: EstadoBom) => void;
@@ -455,39 +459,59 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     setEtiquetasState((rows) => rows.filter((_, i) => i !== idx));
   };
 
+  // ── Grade (E1, delta da sobra §13) ──
+  // A cor `n` do Tecido 1 é DISTRIBUÍDA por loja (plano da vaga)? Então os tamanhos dela são a soma das lojas no MAIOR RESTO (Σ = total, nunca sobra — Ruling 50): sem isto o Sheet mandaria 8/16/24/24
+  // sem o estado "sobra" (distribuída nunca pede confirmação) e o servidor recusaria `sobra_nao_confirmada` sem saída.
+  const idDaCor = (n: number): string | undefined => tecido1Cores.find((c) => c.numero === n)?.id;
+  const corDistribuida = (n: number): boolean => { const id = idDaCor(n); return !!id && temDistribuicao(dados.distribuicaoT1?.[id]); };
+  /** Os tamanhos da cor `n` para `total` peças e a proporção `props`: a CONTA NOVA (a sobra pela proporção NÃO é repartida — 74 em 1-2-3-3 = 8/16/24/24, Σ 72) ou, na cor distribuída, o maior resto. */
+  const tamanhosDoTotal = (n: number, total: number, props: Record<string, number>): Record<string, number> =>
+    somaProporcao(tamanhos, props) > 0 && total > 0 && corDistribuida(n)
+      ? destrincharMaiorResto(total, props, tamanhos, tamanhoTipo)
+      : distribuiTotal(total, tamanhos, props, tamanhosVisiveisLista);
+  /** A lista de linhas com a cor `n` refeita para o TOTAL digitado `total` (a regra do campo "Grade Total"). */
+  const gradesComTotal = (gs: GradeRow[], n: number, total: number): GradeRow[] => {
+    const cur = gs.find((g) => g.variante_numero === n) ?? { variante_numero: n, grades: {}, grade_total: 0 };
+    // Fix I-1 — `visiveis` só entra em jogo no ramo "divide igualmente" (Σprop == 0) de `distribuiTotal`;
+    // com proporção definida, a conta é a conta nova (a proporção já decide quem recebe).
+    const distribuido = tamanhosDoTotal(n, total, proporcoes ?? {});
+    // Ruling R-1/R-2 (re-review) — no ramo "divide igualmente" (Σprop == 0), `distribuiTotal` zera TODOS os
+    // `tamanhos` (inclusive os fora de `tamanhosVisiveisLista`, pra cobrir chamadores SEM filtro). Com o
+    // filtro ativo (`tamanhoTipo` presente) e SEM proporção, um tamanho esmaecido (solto do lado NÃO
+    // escolhido, mostrado só porque já tem valor) NÃO pode ser zerado por uma divisão que a pessoa nem vê —
+    // ele mantém o valor que já tinha, intocado (só as chaves de `tamanhosVisiveisLista` — o "alvo" real da
+    // divisão — recebem o resultado). No ramo PROPORCIONAL (Σprop > 0), `visiveis` nunca entra em jogo
+    // (comentário de `distribuiTotal`) — `distribuido` já cobre TODOS os `tamanhos`, esmaecido incluso, com
+    // a proporção real de cada um; aplicar o resultado inteiro aqui é o comportamento certo. Sem `tamanhoTipo`,
+    // `tamanhosVisiveisLista === tamanhos` — os dois ramos aplicam o resultado inteiro. Só protege o esmaecido
+    // no ramo "divide igualmente COM total > 0"; Grade Total zerada/negativa é um "limpar tudo" explícito.
+    const somaProp = somaProporcao(tamanhos, proporcoes ?? {});
+    const chaves = somaProp > 0 || total <= 0 ? tamanhos : tamanhosVisiveisLista;
+    const next = { ...cur.grades };
+    for (const t of chaves) next[t] = distribuido[t] ?? 0;
+    // `grade_total`: COM proporção é o total DIGITADO (pode passar da soma dos tamanhos: a sobra pela proporção, §13.1 — o servidor só a aceita depois de confirmada); SEM proporção segue a regra R-1 de sempre — a SOMA
+    // REAL da linha (mesmo padrão de `updateGradeCell`): com o esmaecido preservado fora da divisão, a soma real pode passar do que foi digitado.
+    const realTotal = tamanhos.reduce((s, t) => s + (Number(next[t]) || 0), 0);
+    const others = gs.filter((g) => g.variante_numero !== n);
+    return [...others, { variante_numero: n, grades: next, grade_total: somaProp > 0 ? total : realTotal }].sort((a, b) => a.variante_numero - b.variante_numero);
+  };
   const updateGradeTotal = (n: number, total: number) => {
     marcarTocado();
     marcarFlag("grade");
     coresEditadasRef.current.add(n); // Ruling 59: editou a PRÓPRIA linha — esta cor deixa de acompanhar a base
-    setGrades((gs) => {
-      const cur = gs.find((g) => g.variante_numero === n) ?? { variante_numero: n, grades: {}, grade_total: 0 };
-      // Fix I-1 — `visiveis` só entra em jogo no ramo "divide igualmente" (Σprop == 0) de `distribuiTotal`;
-      // com proporção definida, a conta é igual a antes (a proporção já decide quem recebe).
-      const distribuido = distribuiTotal(total, tamanhos, proporcoes ?? {}, tamanhosVisiveisLista);
-      // Ruling R-1/R-2 (re-review) — no ramo "divide igualmente" (Σprop == 0), `distribuiTotal` zera TODOS os
-      // `tamanhos` (inclusive os fora de `tamanhosVisiveisLista`, pra cobrir chamadores SEM filtro). Com o
-      // filtro ativo (`tamanhoTipo` presente) e SEM proporção, um tamanho esmaecido (solto do lado NÃO
-      // escolhido, mostrado só porque já tem valor) NÃO pode ser zerado por uma divisão que a pessoa nem vê —
-      // ele mantém o valor que já tinha, intocado (só as chaves de `tamanhosVisiveisLista` — o "alvo" real da
-      // divisão — recebem o resultado). No ramo PROPORCIONAL (Σprop > 0), `visiveis` nunca entra em jogo
-      // (comentário de `distribuiTotal`) — `distribuido` já cobre TODOS os `tamanhos`, esmaecido incluso, com
-      // a proporção real de cada um; aplicar o resultado inteiro aqui é o comportamento certo (a proporção já
-      // decide quem recebe, e ela não distingue esmaecido). Sem `tamanhoTipo`, `tamanhosVisiveisLista ===
-      // tamanhos` — os dois ramos aplicam o resultado inteiro, byte a byte o de antes desta ressalva.
-      // Só protege o esmaecido no ramo "divide igualmente COM total > 0" (o caso do achado); Grade Total
-      // zerada/negativa é um "limpar tudo" explícito e continua zerando a linha inteira, esmaecido incluso.
-      const somaProp = somaProporcao(tamanhos, proporcoes ?? {});
-      const chaves = somaProp > 0 || total <= 0 ? tamanhos : tamanhosVisiveisLista;
-      const next = { ...cur.grades };
-      for (const t of chaves) next[t] = distribuido[t] ?? 0;
-      // R-1 — `grade_total` reflete a SOMA REAL da linha (mesmo padrão de `updateGradeCell`, ~:445), não o
-      // `total` digitado: com o esmaecido preservado fora da divisão, a soma real pode passar do que foi
-      // digitado (ex.: digitou 10 pro lado Letra, "36" esmaecido tinha 3 → soma real 13). Sem `tamanhoTipo`
-      // (ou com proporção, ou "limpar tudo"), `chaves === tamanhos` e a soma real bate com `total` de sempre.
-      const realTotal = tamanhos.reduce((s, t) => s + (Number(next[t]) || 0), 0);
-      const others = gs.filter((g) => g.variante_numero !== n);
-      return [...others, { variante_numero: n, grades: next, grade_total: realTotal }].sort((a, b) => a.variante_numero - b.variante_numero);
-    });
+    setGrades((gs) => gradesComTotal(gs, n, total));
+  };
+  /** Confirmar no diálogo da sobra: aplica os TOTAIS que a pessoa editou lá (cada um pela mesma conta do campo) — e, ao contrário do `updateGradeTotal`, SÍNCRONO no `estadoRef`: o Salvar que vem em
+   *  seguida (`capturar`) lê esse espelho, que só se atualiza no próximo render. */
+  const aplicarTotaisSobra = (totais: Record<number, number>) => {
+    const numeros = Object.keys(totais).map(Number).filter((n) => Number.isFinite(n) && Number(totais[n]) >= 1);
+    if (numeros.length === 0) return;
+    marcarTocado();
+    marcarFlag("grade");
+    let proximo = estadoRef.current.grades;
+    for (const n of numeros) { coresEditadasRef.current.add(n); proximo = gradesComTotal(proximo, n, Math.round(Number(totais[n]))); }
+    estadoRef.current = { ...estadoRef.current, grades: proximo };
+    setGrades(proximo);
   };
   const updateGradeCell = (n: number, tam: string, qty: number) => {
     marcarTocado();
@@ -497,7 +521,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
       const cur = gs.find((g) => g.variante_numero === n) ?? { variante_numero: n, grades: {}, grade_total: 0 };
       const props = proporcoes ?? {};
       const propTam = Number(props[tam]) || 0;
-      // Auto: a célula digitada vira ÂNCORA e distribui pela proporção; senão só grava a célula.
+      // Auto: a célula digitada vira ÂNCORA e distribui pela proporção; senão só grava a célula. À MÃO o total é a soma (§13.2: grade à mão com total ≠ soma é recusada).
       const next = gradeAuto && qty > 0 && propTam > 0 ? distribuiAncora(qty, tam, tamanhos, props) : { ...cur.grades, [tam]: qty };
       const realTotal = tamanhos.reduce((s, t) => s + (Number(next[t]) || 0), 0);
       const others = gs.filter((g) => g.variante_numero !== n);
@@ -517,12 +541,9 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
         setGrades((gs) => gs.map((g) => {
           const total = g.grade_total || 0;
           if (total <= 0) return g;
-          // E1 (desenho 5.1): mudar a proporção com o automático ligado MANTÉM A ESCALA do total (T' = Σ round(unit × prop')) e destrincha T' pela
-          // CONTA ÚNICA (maior resto) — a linha nasce igual ao que o banco daria para T' e a proporção nova (sem âmbar falso), e o total é a soma.
-          // (Antes: a célula era `round(unit × prop')` solta; o resto do arredondamento ficava de fora e a linha já nascia "fora da proporção".)
-          const tNovo = somaGrade(redistribuiPorEscala(total / oldSum, tamanhos, newProp));
-          const next = distribuiTotal(tNovo, tamanhos, newProp);
-          return { ...g, grades: next, grade_total: somaGrade(next) };
+          // E1 (delta da sobra, Ruling 64 ponto 7): mudar a proporção com o automático ligado MANTÉM o total DIGITADO de cada cor e refaz os tamanhos pela conta da proporção nova (a sobra, se
+          // houver, aparece no estado da cor e pede confirmação no Salvar). Antes o total andava junto da escala (T' = Σ round(unit × prop')).
+          return { ...g, grades: tamanhosDoTotal(g.variante_numero, total, newProp), grade_total: total };
         }));
       }
     }
@@ -538,23 +559,28 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     setGrades((gs) => gs.map((g) => {
       const total = g.grade_total || 0;
       if (total <= 0) return g;
-      return { ...g, grades: distribuiTotal(total, tamanhos, props), grade_total: total };
+      return { ...g, grades: tamanhosDoTotal(g.variante_numero, total, props), grade_total: total };
     }));
   };
 
-  /** E1 (D2, Ruling 50) — a cor `numero` do Tecido 1 está "fora da proporção"? A MESMA regra do Plan. Tecido (`foraDaProporcaoDaCor` via `foraDaProporcaoDaLinha`):
-   *  calculado ao vivo sobre a grade e a proporção que estão na tela (nunca gravado); cor distribuída por loja só acende com célula corrigida à mão
-   *  (a distribuição vem do plano da vaga — `dados.distribuicaoT1`, por variante). Card comprado (grade externa) nunca. */
-  const foraDaProporcao = (numero: number): boolean => {
-    if (gradeExterna) return false;
-    // I2: a distribuição ainda carrega (ou a query errou) = DESCONHECIDO, não "fora" — a cor distribuída acenderia o âmbar falso (Ruling 50).
-    if (dados.distribuicaoPronta !== true) return false;
-    const id = tecido1Cores.find((c) => c.numero === numero)?.id;
-    return foraDaProporcaoDaLinha({
-      grade: grades.find((g) => g.variante_numero === numero),
-      distribuicao: id ? dados.distribuicaoT1?.[id] : undefined,
-      proporcoes, tamanhos, tamanhoTipo,
+  // O que o servidor tem por cor (e as 4 marcas) — só leitura: base do estado da cor.
+  const baseDoServidor = useMemo(() => marcasPorCor(dados.gradesData), [dados.gradesData]);
+  /** E1 (delta da sobra §13.3) — o ESTADO da cor `numero` do Tecido 1 (não fecha > sobra > confirmada > não encaixa > fora > ok): `estadoDaGrade` com a marca do servidor SÓ quando total, proporção e tamanhos
+   *  da linha são os da base. Cor distribuída por loja: Ruling 50; a distribuição ainda carregando é DESCONHECIDA (o âmbar espera). Card comprado (grade externa) nunca. */
+  const estadoDaCor = (numero: number): EstadoGrade => {
+    if (gradeExterna) return { tipo: "ok" };
+    const id = idDaCor(numero);
+    return estadoDaCorDaLinha({
+      linha: grades.find((g) => g.variante_numero === numero), base: baseDoServidor.get(numero),
+      proporcoes, proporcoesBase, tamanhos, tamanhoTipo,
+      distribuicao: id ? dados.distribuicaoT1?.[id] : undefined, distribuicaoPronta: dados.distribuicaoPronta === true,
     });
+  };
+  /** As cores que pedem CONFIRMAÇÃO da sobra (estado "sobra") no estado da tela AGORA (o espelho síncrono) — [] no comprado e antes da carga. A decisão de "este Salvar grava a grade?" é de quem chama. */
+  const coresComSobra = (): number[] => {
+    if (gradeExterna || !hidratado) return [];
+    const distribuidas = new Set(tecido1Cores.map((c) => c.numero).filter(corDistribuida));
+    return coresComSobraPendente(estadoRef.current.grades, dados.gradesData, proporcoes, tamanhos, tamanhoTipo, { proporcoesBase, distribuidas });
   };
 
   /** F3.3 — CAD → BOM (Dev :1187-1210): consumo/%loss editados na seção CAD vão ao bloco do mesmo tipo+número. */
@@ -634,7 +660,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   return {
     blocks, aviamentosState, etiquetasState, grades, gradeAuto, hidratado, tocado,
     colecoesTouchadasRef, estadoRef, flagsRef, prefillPendenteRef,
-    varianteArtigoMap, varianteArtigoMapRef, varianteArtigoMapPronto, tecido1VarianteIds, tecido1VarianteNumeros, foraDaProporcao,
+    varianteArtigoMap, varianteArtigoMapRef, varianteArtigoMapPronto, tecido1VarianteIds, tecido1VarianteNumeros, estadoDaCor, coresComSobra, aplicarTotaisSobra,
     confirmGrade, setConfirmGrade,
     camposCopiados, onCampoEditado, marcarCopiados, limparCopiados,
     limparTocado, limparFlags, descartarEdicoes,

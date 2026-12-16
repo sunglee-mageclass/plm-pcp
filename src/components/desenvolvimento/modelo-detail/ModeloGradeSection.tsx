@@ -11,14 +11,19 @@ import type { GradeRow } from "./types";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import { tamanhosVisiveis } from "@/lib/tamanho-exibicao";
-import { somaGrade } from "@/lib/grade-proporcao";
+import { CLASSE_ESTADO, textoEstado, type EstadoGrade } from "@/lib/grade-sobra";
+import { fmtDataHoraFuso } from "@/lib/audit-legivel";
 
-// E1 (desenho 5.1, D2) — os dois avisos da linha da cor. Só aparecem quando quem usa passa `foraDaProporcao` (o Sheet do Planejamento); o Sheet do Dev
+// E1 (desenho 5.1 + delta da sobra §13.3) — os avisos da linha da cor: o ESTADO da cor (`estadoDaCor`, src/lib/grade-sobra.ts), uma mensagem por vez — "não fecha" (vermelho) > "Sobram X peças…" (vermelho)
+// > "Confirmado por …" (cinza) > "… total que não se encaixa na proporção…" (âmbar) > "fora da proporção" (âmbar). Só aparecem quando quem usa passa `estadoDaCor` (o Sheet do Planejamento); o Sheet do Dev
 // (só leitura, F5a) não passa e continua byte a byte o de antes.
 export const TEXTO_FORA_DA_PROPORCAO =
   "Os tamanhos não seguem a proporção. Pode salvar; o total é a soma. Se o Plan. Tecido mudar o pç desta cor, os tamanhos serão refeitos pela proporção.";
 export const textoNaoFecha = (total: number, soma: number): string =>
   `O total desta cor (${total}) é diferente da soma dos tamanhos (${soma}). O total tem de ser a soma: ajuste a Grade Total ou os tamanhos antes de salvar.`;
+
+const semNome = (): string | null => null;
+const dataPadrao = (iso: string): string => fmtDataHoraFuso(iso).slice(0, 10);
 
 // `tecido` só vem preenchido quando o pool do Tecido 1 tem mais de um artigo (substitutos):
 // aí o nome do tecido prefixa a variante p/ desambiguar qual variante é de qual tecido.
@@ -43,7 +48,9 @@ export function ModeloGradeSection({
   camposCopiados = new Set(),
   onCampoEditado,
   tamanhoTipo,
-  foraDaProporcao,
+  estadoDaCor,
+  nomeDe,
+  fmtData,
 }: {
   tamanhos: string[];
   proporcoes: Record<string, number>;
@@ -63,10 +70,13 @@ export function ModeloGradeSection({
    *  de `tamanhos` (ex. "34|PPP"); o filtro é só de EXIBIÇÃO (ressalva #3 do G-plano) — nunca esconde um tamanho
    *  que já tem quantidade lançada (fica esmaecido, não desaparece). */
   tamanhoTipo?: TamanhoTipo | null;
-  /** E1 (D2) — OPCIONAL: a cor `variante_numero` está FORA DA PROPORÇÃO (os tamanhos gravados ≠ o que a conta única daria para o total e a proporção)?
-   *  Acende o aviso âmbar "fora da proporção" na linha da cor (InfoHover; não impede salvar — grade à mão é legítima). Passar esta prop também liga o
-   *  aviso vermelho "não fecha" (total ≠ Σ dos tamanhos — linha legada que veio assim do banco). Sem ela, nenhum aviso (o Sheet do Dev). */
-  foraDaProporcao?: (variante_numero: number) => boolean;
+  /** E1 (delta da sobra §13.3) — OPCIONAL: o ESTADO da cor `variante_numero` (`estadoDaCor` do hook do BOM). Acende, na linha da cor, o aviso do estado: "não fecha" e "fora da proporção" (InfoHover; não impedem
+   *  salvar a grade à mão que fecha), "Sobram X peças pela proporção nesse total", "Confirmado por …" e "… total que não se encaixa na proporção …". Sem ela, nenhum aviso (o Sheet do Dev). */
+  estadoDaCor?: (variante_numero: number) => EstadoGrade;
+  /** nome de quem confirmou a sobra / colocou o total (`useNomesUsuarios`); sem ele (ou sem nome) o texto sai sem o nome. */
+  nomeDe?: (id: string | null) => string | null;
+  /** dd/mm/aaaa da confirmação, NO FUSO DA LOJA (`fmtDataHoraFuso(iso, fuso).slice(0, 10)`); padrão = o fuso padrão do sistema. */
+  fmtData?: (iso: string) => string;
 }) {
   const ensureGrade = (n: number): GradeRow =>
     grades.find((g) => g.variante_numero === n) ?? { variante_numero: n, grades: {}, grade_total: 0 };
@@ -150,11 +160,14 @@ export function ModeloGradeSection({
         <div className="space-y-2">
           {tecido1Variantes.map(({ numero: n, label, tecido, complemento }) => {
             const g = ensureGrade(n);
-            // E1 — "não fecha" (vermelho) tem prioridade sobre "fora da proporção" (âmbar): com Σ ≠ total o âmbar nem faz sentido (Ruling 50).
-            const somaTam = somaGrade(g.grades);
+            // E1 — o estado da cor (uma mensagem por vez, na ordem do desenho): "não fecha"/"fora da proporção" ficam junto do nome (curtos, com InfoHover); as 3 mensagens da sobra (longas) vão numa linha abaixo.
+            const estado = estadoDaCor ? estadoDaCor(n) : null;
             const totalGrade = Number(g.grade_total) || 0;
-            const naoFecha = !!foraDaProporcao && totalGrade !== somaTam;
-            const fora = !!foraDaProporcao && !naoFecha && foraDaProporcao(n);
+            const naoFecha = estado?.tipo === "nao_fecha";
+            const somaTam = estado?.tipo === "nao_fecha" ? estado.soma : 0;
+            const fora = estado?.tipo === "fora";
+            const textoSobra = estado && (estado.tipo === "sobra" || estado.tipo === "confirmada" || estado.tipo === "nao_encaixa")
+              ? textoEstado(estado, nomeDe ?? semNome, fmtData ?? dataPadrao) : null;
             return (
               <Card key={n} className={`p-3 space-y-2 ${classeCopiado(camposCopiados, "grade")}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -200,6 +213,9 @@ export function ModeloGradeSection({
                     />
                   </div>
                 </div>
+                {textoSobra && estado ? (
+                  <p className={`text-xs font-medium ${CLASSE_ESTADO[estado.tipo]}`} data-testid={`grade-${estado.tipo === "nao_encaixa" ? "nao-encaixa" : estado.tipo}-${n}`}>{textoSobra}</p>
+                ) : null}
                 <div
                   className="grid gap-2 overflow-x-auto pb-1"
                   style={{ gridTemplateColumns: `repeat(${colunas.length}, minmax(48px, 1fr))` }}

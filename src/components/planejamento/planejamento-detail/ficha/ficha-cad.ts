@@ -12,7 +12,7 @@ import {
   type TipoTec,
 } from "@/components/producao/cad/types";
 import { recomputeEtiqueta, type AviamentoRow, type EtiquetaInfo, type GradeRow, type ModeloEtiquetaRow, type TecidoBlock } from "@/components/desenvolvimento/modelo-detail/types";
-import { montarAviamentosPayload, montarGradesPayload, roundNumeric, type TecidoRowDb, type VarianteRowDb } from "./ficha-calc";
+import { montarAviamentosPayload, montarGradesPayload, roundNumeric, type GradePayload, type TecidoRowDb, type VarianteRowDb } from "./ficha-calc";
 
 export type { CadTecidoRow, CadVarianteRow, TipoTec };
 
@@ -340,7 +340,7 @@ export type CadPayload = {
     consumo_cad: number; loss_percent_cad: number; custo_cad: number; tamanho_folha: number;
     variantes: { variante_tecido_id: string | null; ordem: number; multiplicador: number; quantidade_folhas: number; metragem_planejada: number; metragem_enviada: number }[];
   }[];
-  _grades: GradeRow[];
+  _grades: GradePayload[];
   _aviamentos: { aviamento_id: string; variante_aviamento_id: string | null; numero: number; consumo: number; quantidade_enviar: number; quantidade_separar: number }[];
   _etiquetas: { etiqueta_id: string; cor_id: string | null; consumo: number; quantidade_planejada: number; quantidade_enviar: number; enviar_por_tamanho: Record<string, number> }[];
   _proporcoes: Record<string, number>;
@@ -399,6 +399,8 @@ export function montarCadPayload(i: {
   cad: CadTecidoRow[]; grades: GradeRow[]; aviamentos: AviamentoRow[]; etiquetas: ModeloEtiquetaRow[]; proporcoes: Record<string, number>;
   /** urg R1 (T7): `etiqueta_id` → tamanho EFETIVO do insumo (`tamanhoEfetivoInsumo`); null/ausente = sem vínculo. */
   tamanhoPorEtiqueta?: Record<string, string | null>;
+  /** E1 (delta da sobra): as cores confirmadas no diálogo — o `salvar_cad_completo` grava a MESMA grade do card pelo gravador único, então leva o mesmo `confirma_sobra` do BOM (ausente = sem a chave). */
+  sobraConfirmadas?: ReadonlySet<number>;
 }): CadPayload {
   const round4 = (n: number) => Math.round(n * 10000) / 10000;
   const gradeTotalGeral = i.grades.reduce((s, g) => s + (g.grade_total || 0), 0);
@@ -419,7 +421,7 @@ export function montarCadPayload(i: {
         quantidade_folhas: v.quantidade_folhas, metragem_planejada: v.metragem_planejada, metragem_enviada: v.metragem_enviada,
       })),
     })),
-    _grades: montarGradesPayload(i.grades).filter(
+    _grades: montarGradesPayload(i.grades, i.sobraConfirmadas).filter(
       (g) => (g.grade_total || 0) > 0 || Object.values(g.grades || {}).some((v) => (Number(v) || 0) > 0),
     ),
     _aviamentos: montarAviamentosPayload(i.aviamentos).map((a, k) => ({

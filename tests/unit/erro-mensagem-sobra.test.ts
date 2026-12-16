@@ -37,32 +37,35 @@ describe("parseSobraNaoConfirmada — o formato ASCII do banco", () => {
 });
 
 describe("textoSobraNaoConfirmada — a frase do plano", () => {
-  it("'A cor {cor} tem {S} peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.'", () => {
-    expect(textoSobraNaoConfirmada("Azul", 2)).toBe("A cor Azul tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.");
-    expect(textoSobraNaoConfirmada("Azul", 1)).toBe("A cor Azul tem 1 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.");
+  // Ruling 78 (a): o plural é calculado (1 peça que sobra / N peças que sobram), não "peça(s)".
+  it("'A cor {cor} tem {S} peças que sobram pela proporção e precisa ser confirmada antes de salvar.' (S = 1: '1 peça que sobra')", () => {
+    expect(textoSobraNaoConfirmada("Azul", 2)).toBe("A cor Azul tem 2 peças que sobram pela proporção e precisa ser confirmada antes de salvar.");
+    expect(textoSobraNaoConfirmada("Azul", 1)).toBe("A cor Azul tem 1 peça que sobra pela proporção e precisa ser confirmada antes de salvar.");
+    expect(textoSobraNaoConfirmada("Azul", 7)).toBe("A cor Azul tem 7 peças que sobram pela proporção e precisa ser confirmada antes de salvar.");
+    expect(textoSobraNaoConfirmada("Azul", 1)).not.toContain("peça(s)");
   });
 });
 
 describe("mensagemBackend / mensagemErro / textoErroSalvarCard — traduzem o erro", () => {
   it("mensagemBackend sem o nome da cor: usa o número ('A cor 1 tem …'); só vale P0001 com o formato do banco", () => {
-    expect(mensagemBackend("P0001", "sobra_nao_confirmada: v1 total 74 sobra 2")).toBe("A cor 1 tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.");
-    expect(mensagemBackend("P0001", `sobra_nao_confirmada: vaga ${SLOT} v3 total 74 sobra 5`)).toBe("A cor 3 tem 5 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.");
+    expect(mensagemBackend("P0001", "sobra_nao_confirmada: v1 total 74 sobra 2")).toBe("A cor 1 tem 2 peças que sobram pela proporção e precisa ser confirmada antes de salvar.");
+    expect(mensagemBackend("P0001", `sobra_nao_confirmada: vaga ${SLOT} v3 total 74 sobra 5`)).toBe("A cor 3 tem 5 peças que sobram pela proporção e precisa ser confirmada antes de salvar.");
     expect(mensagemBackend("42501", "sobra_nao_confirmada: v1 total 74 sobra 2")).toBeNull();
     expect(mensagemBackend("P0001", "sobra_nao_confirmada: lixo")).toBeNull();
   });
   it("mensagemErro (o caminho da tela) devolve o mesmo texto", () => {
     expect(mensagemErro({ code: "P0001", message: "sobra_nao_confirmada: v2 total 83 sobra 2" }, "fb")).toBe(
-      "A cor 2 tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.",
+      "A cor 2 tem 2 peças que sobram pela proporção e precisa ser confirmada antes de salvar.",
     );
   });
   it("textoErroSalvarCard (Planejamento): o vN é o NÚMERO da cor do Tecido 1 do card → o NOME da cor; sem nome cai no número", () => {
     const nomes: Record<number, string> = { 1: "Azul", 2: " " };
     const nomeDaCor = (n: number) => nomes[n];
     expect(textoErroSalvarCard({ code: "P0001", message: "sobra_nao_confirmada: v1 total 74 sobra 2" }, nomeDaCor)).toBe(
-      "A cor Azul tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.",
+      "A cor Azul tem 2 peças que sobram pela proporção e precisa ser confirmada antes de salvar.",
     );
     expect(textoErroSalvarCard({ code: "P0001", message: "sobra_nao_confirmada: v2 total 74 sobra 2" }, nomeDaCor)).toBe(
-      "A cor 2 tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.",
+      "A cor 2 tem 2 peças que sobram pela proporção e precisa ser confirmada antes de salvar.",
     );
     expect(textoErroSalvarCard({ code: "P0001", message: "sobra_nao_confirmada: v9 total 74 sobra 2" }, nomeDaCor)).toContain("A cor 9 tem");
   });

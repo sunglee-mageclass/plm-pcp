@@ -12,7 +12,7 @@ export async function buscarModeloParaCopia(modeloId: string): Promise<ModeloPar
     supabase.from("modelo_tecidos").select("artigo_id, numero, tipo, consumo, loss_percent, custo_previsto, modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, variantes_tecido:variante_tecido_id(artigo_id))").eq("modelo_id", modeloId),
     supabase.from("modelo_aviamentos").select("aviamento_id, variante_aviamento_id, consumo, loss_percent, custo_previsto").eq("modelo_id", modeloId).order("numero"),
     supabase.from("modelo_etiquetas" as any).select("etiqueta_id, cor_id, consumo, loss_percent, custo_previsto").eq("modelo_id", modeloId).order("numero"),
-    supabase.from("modelo_grades").select("variante_numero, grades, grade_total").eq("modelo_id", modeloId),
+    supabase.from("modelo_grades").select("variante_numero, grades, grade_total, sobra_confirmada_em").eq("modelo_id", modeloId),
     supabase.from("modelo_observacoes" as any).select("ordem, descricao, observacao").eq("modelo_id", modeloId).order("ordem"),
   ]);
   const blocks = makeEmptyBlocks();
@@ -47,6 +47,7 @@ export async function buscarModeloParaCopia(modeloId: string): Promise<ModeloPar
     aviamentos: ((avi.data ?? []) as any[]).map((r) => ({ aviamento_id: r.aviamento_id, variante_aviamento_id: r.variante_aviamento_id ?? null, consumo: Number(r.consumo ?? 0), loss_percent: Number(r.loss_percent ?? 0), custo_previsto: Number(r.custo_previsto ?? 0) })),
     etiquetas: ((etq.data ?? []) as any[]).map((r) => ({ etiqueta_id: r.etiqueta_id, cor_id: r.cor_id ?? null, consumo: Number(r.consumo ?? 0), loss_percent: Number(r.loss_percent ?? 0), custo_previsto: Number(r.custo_previsto ?? 0) })),
     grades: ((gra.data ?? []) as any[]).map((g) => ({ variante_numero: g.variante_numero, grades: (g.grades ?? {}) as Record<string, number>, grade_total: Number(g.grade_total ?? 0) })),
+    gradesComSobraConfirmada: ((gra.data ?? []) as any[]).filter((g) => !!g.sobra_confirmada_em).map((g) => g.variante_numero as number),
     obsBlocoLinhas: ((obs.data ?? []) as any[]).map((o) => ({ ordem: o.ordem ?? null, descricao: o.descricao ?? null, observacao: o.observacao ?? null })),
   };
 }

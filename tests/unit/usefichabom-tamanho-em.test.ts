@@ -202,9 +202,14 @@ describe("fiação do tamanhoTipo — PlanejamentoDetail → useFichaTecnica →
   it("useFichaBom usa o tamanhoTipo recebido pra computar tamanhosVisiveisLista (não ignora o parâmetro)", () => {
     const src = ler("src/components/planejamento/planejamento-detail/ficha/useFichaBom.ts");
     expect(src).toMatch(/tamanhosVisiveis\(tamanhos,\s*tamanhoTipo,\s*comValor\)/);
-    // E o resultado realmente entra no `distribuiTotal` de `updateGradeTotal` (não fica órfão/sem uso).
+    // E o resultado realmente entra no `distribuiTotal` do campo "Grade Total" (não fica órfão/sem uso). Delta da sobra (D5): a conta do campo mora em `tamanhosDoTotal`/`gradesComTotal`
+    // (que `updateGradeTotal` e o diálogo da sobra compartilham) — o `distribuiTotal` com `tamanhosVisiveisLista` segue lá, e `updateGradeTotal` chama `gradesComTotal`.
+    const iConta = src.indexOf("const tamanhosDoTotal =");
     const iUpdate = src.indexOf("const updateGradeTotal =");
     const fimUpdate = src.indexOf("const updateGradeCell =", iUpdate);
-    expect(src.slice(iUpdate, fimUpdate)).toContain("tamanhosVisiveisLista");
+    expect(iConta, "tamanhosDoTotal não encontrada — arquivo mudou de forma?").toBeGreaterThanOrEqual(0);
+    expect(src.slice(iConta, iUpdate)).toMatch(/distribuiTotal\(total,\s*tamanhos,\s*props,\s*tamanhosVisiveisLista\)/);
+    expect(src.slice(iConta, iUpdate)).toContain("tamanhosVisiveisLista");
+    expect(src.slice(iUpdate, fimUpdate)).toContain("gradesComTotal(");
   });
 });

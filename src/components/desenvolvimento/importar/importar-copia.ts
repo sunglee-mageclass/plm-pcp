@@ -8,6 +8,8 @@ export type ModeloParaCopia = {
   aviamentos: AviamentoRow[];
   etiquetas: ModeloEtiquetaRow[];
   grades: GradeRow[];
+  /** E1 (delta da sobra, S2) — os números das cores cuja linha tem a sobra CONFIRMADA no servidor (`sobra_confirmada_em`). Só o Duplicar lê (manda `confirma_sobra: true` nelas); as marcas em si nunca viajam. */
+  gradesComSobraConfirmada?: number[];
   obsBlocoLinhas: { ordem: number | null; descricao: string | null; observacao: string | null }[];
 };
 

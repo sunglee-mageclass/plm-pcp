@@ -287,7 +287,8 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelo_grades")
-        .select("variante_numero, grades, grade_total")
+        // E1 (delta da sobra): + as 4 MARCAS do servidor (quem confirmou a sobra / quem colocou o total) — SÓ leitura, para o estado e o nome da cor; nunca entram no snapshot, na assinatura nem no payload.
+        .select("variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em, grade_total_por, grade_total_em")
         .eq("modelo_id", modeloId as string)
         .order("variante_numero");
       if (error) throw error;

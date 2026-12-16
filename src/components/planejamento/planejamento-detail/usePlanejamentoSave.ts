@@ -5,7 +5,7 @@
 // chegam por argumento com os MESMOS nomes (refs como OBJETO — o retry lê `.current` na hora). A F3.2
 // reescreveu aqui a cadeia de gravação (UPDATE → salvar_modelo_bom → etiquetas → MO → marcar_revisao). SALVAR ÚNICO (Task 3, nov/2026): essa cadeia
 // virou UMA chamada atômica — `salvar_card_planejamento` — no card EXISTENTE; o card NOVO continua com o INSERT + passos pós-criação.
-import { useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { mensagemErro, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
@@ -36,8 +36,10 @@ import { type BomCapturado } from "@/components/planejamento/planejamento-detail
 import type { FichaSave } from "@/components/planejamento/planejamento-detail/ficha/useFichaTecnica";
 import {
   aplicarColunasFicha, prepararRetryP0409, tocadosAposSalvar, draftEnviadoEfetivo, draftEnviadoComColunasDev,
-  retryBloqueadoPorEnvio, bomRecarregando, deveBarrarPorBomRecarregando,
+  retryBloqueadoPorEnvio, bomRecarregando, deveBarrarPorBomRecarregando, CanceladoPeloUsuario, portaoDaSobra, type ResultadoSobra,
 } from "@/components/planejamento/planejamento-detail/save-ficha";
+import { fotoPrincipal } from "@/lib/foto-principal";
+import type { ItemSobra } from "@/lib/grade-sobra";
 
 // Integração (F4, Task 21) — RULING carregado da revisão: colunas travadas pela Integração são OMITIDAS do
 // payload do UPDATE `modelos`, nunca só desabilitadas na tela. O Sheet canoniza valores no Salvar (NCM
@@ -266,6 +268,45 @@ export function usePlanejamentoSave({
   // (mesma classe de bug que `draftLiveRef` resolve pro draft) — por isso todo acesso interno usa `fichaRef.current`.
   const fichaRef = useRef(ficha);
   fichaRef.current = ficha;
+  // E1 (delta da sobra §13.3) — o DIÁLOGO da confirmação da sobra pela proporção: estado aqui, render no `PlanejamentoDetail` (`ConfirmarSobraDialog`). `perguntaRef` guarda a Promise aberta do Salvar que
+  // está esperando a pessoa (Confirmar resolve, Cancelar rejeita `CanceladoPeloUsuario`); `confirmadasRef` = número da cor → a "foto" da linha NO MOMENTO de confirmar (`assinaturaSobra`) — o payload só
+  // manda `confirma_sobra: true` se a linha de agora ainda tem a mesma foto (retry do P0409 incluso). Zerada quando o núcleo grava e no Cancelar.
+  const [itensSobra, setItensSobra] = useState<ItemSobra[] | null>(null);
+  const perguntaRef = useRef<{ resolve: (r: ResultadoSobra) => void; reject: (e: unknown) => void } | null>(null);
+  const confirmadasRef = useRef<Map<number, string>>(new Map());
+  const perguntarSobra = (itens: ItemSobra[]) => new Promise<ResultadoSobra>((resolve, reject) => {
+    perguntaRef.current = { resolve, reject };
+    setItensSobra(itens);
+  });
+  const confirmarSobra = (r: ResultadoSobra) => {
+    const p = perguntaRef.current;
+    perguntaRef.current = null;
+    setItensSobra(null);
+    p?.resolve(r);
+  };
+  const cancelarSobra = () => {
+    const p = perguntaRef.current;
+    perguntaRef.current = null;
+    confirmadasRef.current.clear();
+    setItensSobra(null);
+    p?.reject(new CanceladoPeloUsuario());
+  };
+  /** Os itens do diálogo para ESTE Salvar (foto/nome/REF do rascunho vivo; [] = nada a perguntar). Card novo não tem grade ainda. */
+  const sobraPendente = (): ItemSobra[] => {
+    if (!isEdit || !modeloId) return [];
+    const d = draftLiveRef.current;
+    return fichaRef.current.sobraPendente({ fotoPath: fotoPrincipal(d), nome: d.nome ?? "", ref: d.ref ?? null }, confirmadasRef.current);
+  };
+  /** Confirmar: aplica os totais editados no diálogo (pela conta do campo) e guarda a foto da linha de cada cor confirmada. */
+  const aplicarConfirmacaoSobra = (r: ResultadoSobra) => {
+    const totais: Record<number, number> = {};
+    for (const [k, v] of Object.entries(r.totais)) totais[Number(k)] = v;
+    fichaRef.current.aplicarTotaisSobra(totais);
+    for (const k of r.confirmadas) {
+      const assinatura = fichaRef.current.assinaturaSobra(Number(k));
+      if (assinatura) confirmadasRef.current.set(Number(k), assinatura);
+    }
+  };
   // F3.2 — o que ESTE save enviou (draft + MO + BOM), congelado no início do mutationFn. O onSuccess re-baseia
   // NISTO, nunca no estado ao vivo: tecla digitada durante o voo segue "não salva" (receita 2419d0f do Dev).
   // Item C (fix round 3) — `enviadoCadNaCaptura`/`podeGravarColunasDevNaCaptura`: o valor REAL de
@@ -490,6 +531,8 @@ export function usePlanejamentoSave({
         : null;
       const bom = fichaRef.current.capturar(d.custos_adicionais, {
         retry: retryRef.current, proporcoes: d.proporcoes,
+        // E1 (delta da sobra): as cores confirmadas no diálogo (a foto da linha na confirmação) — `confirma_sobra: true` só nelas, e só se a linha de agora ainda é a mesma.
+        sobraConfirmadas: confirmadasRef.current,
         // F3.4 — comprado: a grade cor × tamanho entra no BOM (fonte única — decisão F3 #4). A ficha só a usa num comprado.
         gradeExterna: {
           rascunho: buildLinhasGradeRevenda(),
@@ -677,6 +720,8 @@ export function usePlanejamentoSave({
           throw eNucleo;
         }
         etapasMarcadas = Object.keys(retornoNucleo.revisao_marcada);
+        // E1 (delta da sobra): o núcleo gravou — as confirmações foram usadas (o servidor guardou quem/quando); a próxima edição pergunta de novo.
+        confirmadasRef.current.clear();
         // O núcleo gravou: as referências do "não salvo" avançam JÁ aqui (não esperam o onSuccess, que pode não rodar se um passo de
         // FORA falhar depois) — um retry/2º Salvar não regrava o mesmo BOM/CAD/grade como "editado".
         if (bom.gravar) {
@@ -1534,7 +1579,7 @@ export function usePlanejamentoSave({
   });
 
   const handleSave = () => {
-    if (savingRef.current || save.isPending) return;
+    if (savingRef.current || save.isPending || perguntaRef.current) return;
     // M3 (fix round 1) — card NOVO interno: confere os insumos do rascunho ANTES do INSERT (valor que a RPC recusaria só seria
     // descoberto com o card já criado). Nenhum INSERT sai se algo estiver fora da faixa.
     if (!isEdit && !criadoIdRef.current && !ehOrigemComprada(draftLiveRef.current?.origem)) {
@@ -1544,20 +1589,42 @@ export function usePlanejamentoSave({
         return;
       }
     }
-    savingRef.current = true;
-    save.mutate(undefined, { onSettled: () => { savingRef.current = false; } });
+    const iniciar = () => {
+      savingRef.current = true;
+      save.mutate(undefined, { onSettled: () => { savingRef.current = false; } });
+    };
+    // E1 (delta da sobra): PORTÃO ANTES de capturar/montar o payload. Sem nada a confirmar segue na hora (síncrono, como sempre); com cor em "sobra" abre o diálogo — Confirmar aplica os totais editados e salva,
+    // Cancelar não faz NADA (nenhuma RPC sai, nada muda na tela).
+    const itens = sobraPendente();
+    if (itens.length === 0) { iniciar(); return; }
+    void portaoDaSobra({ pendentes: () => itens, perguntar: perguntarSobra, aplicar: aplicarConfirmacaoSobra }).then(iniciar, (e) => {
+      if (!(e instanceof CanceladoPeloUsuario)) toast.error(mensagemErro(e, "Erro ao salvar"));
+    });
   };
 
   /**
    * F3.3 — Salvar "por dentro" do Enviar à Explosão (Dev :2404-2405 `persistModelo()`): mesma guarda anti-duplo-clique do
    * `handleSave`. Rejeita (marcando `salvarFalhou`) se já há Salvar em voo ou se o Salvar falhar; no P0409 o retry
-   * automático segue sozinho (onError) e quem chamou aborta.
+   * automático segue sozinho (onError) e quem chamou aborta. E1: o mesmo PORTÃO da sobra — Cancelar rejeita com `CanceladoPeloUsuario`
+   * (`salvarFalhou`: o Enviar só aborta, sem erro) e nada é salvo nem enviado.
    */
   const salvarAntes = async (): Promise<void> => {
     // Fix T9 M1 — a mensagem original não tinha acento nem palavra da lista `PARECE_PT` (erro-mensagem.ts) —
     // caía no fallback genérico "Erro ao enviar" em vez de mostrar o motivo real. Mesma classe do Item F
     // (fix round 2, linha ~124 acima: "Conferindo se outra pessoa mudou o BOM...").
-    if (savingRef.current || save.isPending) throw new Error("Há um salvamento em andamento — aguarde terminar e tente de novo.");
+    if (savingRef.current || save.isPending || perguntaRef.current) throw new Error("Há um salvamento em andamento — aguarde terminar e tente de novo.");
+    // Sem nada a confirmar NÃO há `await` antes do `savingRef = true` (a guarda anti-duplo-clique segue síncrona, como sempre).
+    const itens = sobraPendente();
+    if (itens.length > 0) {
+      try {
+        await portaoDaSobra({ pendentes: () => itens, perguntar: perguntarSobra, aplicar: aplicarConfirmacaoSobra });
+      } catch (e) {
+        if (e && typeof e === "object") (e as any).salvarFalhou = true;
+        throw e;
+      }
+      // Durante o diálogo outro Salvar pode ter começado: a mesma guarda de antes.
+      if (savingRef.current || save.isPending) throw new Error("Há um salvamento em andamento — aguarde terminar e tente de novo.");
+    }
     savingRef.current = true;
     try {
       await save.mutateAsync(undefined);
@@ -1570,5 +1637,5 @@ export function usePlanejamentoSave({
     }
   };
 
-  return { save, handleSave, salvarAntes };
+  return { save, handleSave, salvarAntes, dialogoSobra: { itens: itensSobra, confirmar: confirmarSobra, cancelar: cancelarSobra } };
 }

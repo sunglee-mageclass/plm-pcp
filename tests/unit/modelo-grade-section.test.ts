@@ -178,3 +178,55 @@ describe("ModeloGradeSection — fix M-1: célula esmaecida não some no meio da
     unmount();
   });
 });
+
+// E1 · delta da SOBRA (§13.3/§13.7, D5) — as mensagens do ESTADO da cor na linha: uma por vez, texto EXATO e cor por token. Sem `estadoDaCor` nenhuma delas aparece (o Sheet do Dev).
+describe("ModeloGradeSection — as mensagens do estado da cor (sobra pela proporção)", () => {
+  const FULANA = "11111111-1111-4111-8111-111111111111";
+  const nomeDe = (id: string | null) => (id === FULANA ? "Fulana" : null);
+  const fmtData = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  const msg = (container: HTMLElement, testid: string) => container.querySelector(`[data-testid='${testid}']`) as HTMLElement | null;
+  const renderEstado = (estado: unknown) => montar(createElement(ModeloGradeSection, baseProps({ estadoDaCor: () => estado, nomeDe, fmtData }) as any));
+
+  it("sobra: vermelho 'Sobram 2 peças pela proporção nesse total' (1 = 'Sobra 1 peça …')", () => {
+    const a = renderEstado({ tipo: "sobra", sobra: 2 });
+    const el = msg(a.container, "grade-sobra-1")!;
+    expect(el.textContent).toBe("Sobram 2 peças pela proporção nesse total");
+    expect(el.className).toContain("text-destructive");
+    a.unmount();
+    const b = renderEstado({ tipo: "sobra", sobra: 1 });
+    expect(msg(b.container, "grade-sobra-1")!.textContent).toBe("Sobra 1 peça pela proporção nesse total");
+    b.unmount();
+  });
+
+  it("confirmada: cinza 'Confirmado por Fulana em 15/12/2026 · sobram 2' (sem nome: 'Confirmado em …')", () => {
+    const a = renderEstado({ tipo: "confirmada", sobra: 2, por: FULANA, em: "2026-12-15T15:00:00.000Z" });
+    const el = msg(a.container, "grade-confirmada-1")!;
+    expect(el.textContent).toBe("Confirmado por Fulana em 15/12/2026 · sobram 2");
+    expect(el.className).toContain("text-muted-foreground");
+    a.unmount();
+    const b = renderEstado({ tipo: "confirmada", sobra: 1, por: null, em: "2026-12-15T15:00:00.000Z" });
+    expect(msg(b.container, "grade-confirmada-1")!.textContent).toBe("Confirmado em 15/12/2026 · sobra 1");
+    b.unmount();
+  });
+
+  it("não se encaixa: âmbar (com a variante escura) '{nome}, esta cor está com total que não se encaixa na proporção, sobrando 2 peças.' (sem nome: 'Esta cor …')", () => {
+    const a = renderEstado({ tipo: "nao_encaixa", sobra: 2, por: FULANA });
+    const el = msg(a.container, "grade-nao-encaixa-1")!;
+    expect(el.textContent).toBe("Fulana, esta cor está com total que não se encaixa na proporção, sobrando 2 peças.");
+    expect(el.className).toContain("text-amber-600");
+    expect(el.className).toContain("dark:text-amber-400");
+    a.unmount();
+    const b = renderEstado({ tipo: "nao_encaixa", sobra: 1, por: null });
+    expect(msg(b.container, "grade-nao-encaixa-1")!.textContent).toBe("Esta cor está com total que não se encaixa na proporção, sobrando 1 peça.");
+    b.unmount();
+  });
+
+  it("uma mensagem por vez: o estado 'ok' e o Sheet do Dev (sem estadoDaCor) não mostram nenhuma", () => {
+    const a = renderEstado({ tipo: "ok" });
+    expect(a.container.querySelector("[data-testid^='grade-sobra'], [data-testid^='grade-confirmada'], [data-testid^='grade-nao-encaixa'], [data-testid^='grade-nao-fecha'], [data-testid^='grade-fora']")).toBeNull();
+    a.unmount();
+    const b = montar(createElement(ModeloGradeSection, baseProps() as any));
+    expect(b.container.textContent).not.toMatch(/Sobram|Sobra 1|Confirmado|não se encaixa|não fecha|fora da proporção/);
+    b.unmount();
+  });
+});

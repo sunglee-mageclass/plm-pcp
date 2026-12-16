@@ -481,15 +481,17 @@ export function parseSobraNaoConfirmada(msg: string): { vaga: string | null; cor
   const g = RE_SOBRA_NAO_CONFIRMADA.exec(msg);
   return g ? { vaga: g[1] ?? null, cor: Number(g[2]), total: Number(g[3]), sobra: Number(g[4]) } : null;
 }
+/** Ruling 78 (a): o plural é CALCULADO — "1 peça que sobra" / "N peças que sobram" (nada de "peça(s)"). */
 export function textoSobraNaoConfirmada(cor: string, sobra: number): string {
-  return `A cor ${cor} tem ${sobra} peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar.`;
+  const pecas = sobra === 1 ? "1 peça que sobra" : `${sobra} peças que sobram`;
+  return `A cor ${cor} tem ${pecas} pela proporção e precisa ser confirmada antes de salvar.`;
 }
 /**
  * Erros do Salvar do CARD no Planejamento que pedem contexto da tela (E1, T10) — devolve o texto final ou null (o chamador cai no `mensagemErro`):
  *  - 40P01 (deadlock, Ruling 30 residual — a mesma coleção salva ao mesmo tempo pelo Plan. Tecido): `TEXTO_SALVOU_AO_MESMO_TEMPO`;
  *  - `grade_nao_fecha: vN …`: no Planejamento o `vN` é o NÚMERO da cor do Tecido 1 do card que está sendo salvo (`variante_numero` da linha), então
  *    `nomeDaCor(N)` resolve o NOME dela ("A grade de Azul não fecha: total 91, tamanhos somam 90"); sem nome cai em "cor N".
- *  - `sobra_nao_confirmada: vN …` (delta da sobra): idem — "A cor Azul tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar."; sem nome cai no número.
+ *  - `sobra_nao_confirmada: vN …` (delta da sobra): idem — "A cor Azul tem 2 peças que sobram pela proporção e precisa ser confirmada antes de salvar."; sem nome cai no número.
  */
 export function textoErroSalvarCard(e: unknown, nomeDaCor: (numero: number) => string | null | undefined): string | null {
   if (e instanceof RecusaEsperadaError) return null;

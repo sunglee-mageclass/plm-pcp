@@ -12,8 +12,9 @@ import {
   type TecidoBlock,
 } from "@/components/desenvolvimento/modelo-detail/types";
 import type { GradeVarianteInfo } from "@/components/desenvolvimento/modelo-detail/ModeloGradeSection";
-import { foraDaProporcaoDaCor } from "@/lib/plan-tecido/grade-cor";
-import type { Distribuicao } from "@/lib/distribuicao-produto";
+import { proporcaoDoTamanho, temDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
+import { somaGravada } from "@/lib/grade-proporcao";
+import { estadoDaGrade, type EstadoGrade, type ItemSobra } from "@/lib/grade-sobra";
 import type { TamanhoTipo } from "@/lib/tamanho";
 // Só TIPO (apagado no build): ficha-cad importa FUNÇÕES daqui — sem ciclo em tempo de execução.
 import type { CadCapturado } from "./ficha-cad";
@@ -35,7 +36,12 @@ export type VarianteRowDb = { modelo_tecido_id: string; variante_tecido_id: stri
 export type OcLinkRowDb = { tipo: string; numero: number; ordem: number; oc_tecido_item_id: string; quantidade_m: number | null; prioridade: number | null };
 export type AviamentoRowDb = { id: string; aviamento_id: string | null; variante_aviamento_id: string | null; consumo: number | null; loss_percent: number | null; custo_previsto: number | null };
 export type EtiquetaRowDb = { id: string; etiqueta_id: string | null; cor_id: string | null; consumo: number | null; loss_percent: number | null; custo_previsto: number | null };
-export type GradeRowDb = { variante_numero: number; grades: Record<string, number> | null; grade_total: number | null };
+/** E1 (delta da sobra, §13.2/§13.7) — as 4 MARCAS são do SERVIDOR e só de leitura: quem confirmou a sobra (`sobra_confirmada_*`) e quem colocou o total (`grade_total_*`). Moram SÓ aqui (nunca em
+ *  `GradeRow`): não entram no snapshot do "não salvo", na assinatura do BOM nem no payload do Salvar — o banco as grava (auth.uid()/relógio dele) e ignora qualquer valor vindo do cliente. */
+export type GradeRowDb = {
+  variante_numero: number; grades: Record<string, number> | null; grade_total: number | null;
+  sobra_confirmada_por?: string | null; sobra_confirmada_em?: string | null; grade_total_por?: string | null; grade_total_em?: string | null;
+};
 
 // ── "Não salvo" ──────────────────────────────────────────────────────────────────────────────
 /**
@@ -266,24 +272,130 @@ export function acompanharBase(prev: GradeRow[], seguidoras: number[]): GradeRow
   return changed ? next.sort((a, b) => a.variante_numero - b.variante_numero) : prev;
 }
 
-/** O aviso âmbar "fora da proporção" da cor no Planejamento (E1, D2 / desenho 5.1.4): a MESMA regra do Plan. Tecido (`foraDaProporcaoDaCor`, NÃO uma cópia) —
- *  só acende com total > 0, tamanhos gravados e Σ tamanhos = total (se Σ ≠ total o aviso é o vermelho "não fecha"); e, na cor DISTRIBUÍDA por loja
- *  (`distribuicao`, vinda do plano da vaga — Ruling 50), só quando uma célula foi corrigida à mão (a soma das lojas arredonda por loja: não é "fora"). Sem
- *  grade da loja carregada, ou grade/linha ausente = nunca acende. `tamanhos` = a grade da loja inteira e `tamanhoTipo` o "Tamanho em" do card (a conta única
- *  do "sem proporção" depende dele). */
-export function foraDaProporcaoDaLinha(i: {
-  grade: GradeRow | undefined;
-  distribuicao: Distribuicao | null | undefined;
-  proporcoes: Record<string, number> | null | undefined;
-  tamanhos: string[];
-  tamanhoTipo: TamanhoTipo | null | undefined;
-}): boolean {
-  if (!i.grade) return false;
-  return foraDaProporcaoDaCor(
-    { grade_total: i.grade.grade_total, grades: i.grade.grades, ...(i.distribuicao ? { distribuicao: i.distribuicao } : {}) },
-    { proporcoes: i.proporcoes ?? null, tamanho_tipo: i.tamanhoTipo ?? null },
-    i.tamanhos,
-  );
+// ── Estado da cor e SOBRA pela proporção (E1, delta da sobra §13) ───────────────────────────────
+
+/** As 4 marcas do servidor por cor (`variante_numero`) — só leitura, para o estado da cor e o nome de quem confirmou/colocou o total. */
+export function marcasPorCor(rows: GradeRowDb[] | null | undefined): Map<number, GradeRowDb> {
+  return new Map((rows ?? []).map((r) => [r.variante_numero, r]));
+}
+
+/** Os ids dos usuários que aparecem nas marcas (alimenta `useNomesUsuarios`). */
+export function idsDasMarcas(rows: GradeRowDb[] | null | undefined): string[] {
+  const ids: string[] = [];
+  for (const r of rows ?? []) { if (r.sobra_confirmada_por) ids.push(r.sobra_confirmada_por); if (r.grade_total_por) ids.push(r.grade_total_por); }
+  return ids;
+}
+
+const celulaNum = (v: unknown): number => Number(v) || 0;
+const mesmosTamanhos = (a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined): boolean => {
+  const ga = a ?? {}; const gb = b ?? {};
+  for (const k of new Set([...Object.keys(ga), ...Object.keys(gb)])) if (celulaNum(ga[k]) !== celulaNum(gb[k])) return false;
+  return true;
+};
+const mesmaProporcao = (a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined, tamanhos: string[]): boolean =>
+  tamanhos.every((t) => proporcaoDoTamanho(a, t) === proporcaoDoTamanho(b, t));
+
+/** A linha da tela é IGUAL à linha que o servidor tem (total e tamanhos)? */
+function igualABase(linha: GradeRow, base: GradeRowDb): boolean {
+  return Math.round(celulaNum(linha.grade_total)) === Math.round(celulaNum(base.grade_total)) && mesmosTamanhos(linha.grades, base.grades);
+}
+
+/**
+ * A CONFIRMAÇÃO do servidor vale para a linha da tela? SÓ quando total, tamanhos E proporção são iguais aos da base lida do servidor (74 → 75 dá os MESMOS tamanhos 8/16/24/24 e, com a marca do 74,
+ * sairia "confirmada" — errado: o servidor apaga a marca quando o total muda). `proporcoesBase` ausente/nula = a proporção do servidor não é conhecida aqui e só total + tamanhos contam.
+ * Sem marca gravada = null.
+ */
+export function marcaDaLinha(i: {
+  linha: GradeRow; base: GradeRowDb | undefined; proporcoes: Record<string, number> | null | undefined;
+  proporcoesBase?: Record<string, number> | null; tamanhos: string[];
+}): { por: string | null; em: string } | null {
+  const b = i.base;
+  if (!b || !b.sobra_confirmada_em) return null;
+  if (!igualABase(i.linha, b)) return null;
+  if (i.proporcoesBase && !mesmaProporcao(i.proporcoes, i.proporcoesBase, i.tamanhos)) return null;
+  return { por: b.sobra_confirmada_por ?? null, em: b.sobra_confirmada_em };
+}
+
+/**
+ * O ESTADO da cor `linha` do Tecido 1 no Sheet (`estadoDaGrade`, src/lib/grade-sobra.ts — as 5 mensagens em ordem fixa) com a marca do servidor só quando a linha é igual à base (`marcaDaLinha`) e o
+ * autor do total (`grade_total_por`) só quando o TOTAL é o da base (se a pessoa mudou o total, o autor é ela mesma e o texto vai sem nome). Cor DISTRIBUÍDA por loja (`distribuicao`, do plano da vaga —
+ * Ruling 50) fica fora de sobra/confirmada/não encaixa; sem a grade da loja carregada só o "não fecha" vale. `distribuicaoPronta` falso (carregando/erro) = DESCONHECIDO, não "fora": o âmbar espera.
+ * Sem linha = ok (cor vazia).
+ */
+export function estadoDaCorDaLinha(i: {
+  linha: GradeRow | undefined; base: GradeRowDb | undefined;
+  proporcoes: Record<string, number> | null | undefined; proporcoesBase?: Record<string, number> | null;
+  tamanhos: string[]; tamanhoTipo: TamanhoTipo | null | undefined;
+  distribuicao: Distribuicao | null | undefined; distribuicaoPronta: boolean;
+}): EstadoGrade {
+  const linha = i.linha;
+  if (!linha) return { tipo: "ok" };
+  const total = Math.round(celulaNum(linha.grade_total));
+  if (i.tamanhos.length === 0) {
+    const soma = somaGravada(linha.grades);
+    return total !== soma ? { tipo: "nao_fecha", soma } : { tipo: "ok" };
+  }
+  const distribuida = temDistribuicao(i.distribuicao);
+  const e = estadoDaGrade({
+    grades: linha.grades, total, proporcoes: i.proporcoes ?? {}, tamanhos: i.tamanhos, tipo: i.tamanhoTipo ?? null,
+    distribuida,
+    celulaManualDist: distribuida && Object.values(i.distribuicao ?? {}).some((l) => (l?.manuais?.length ?? 0) > 0),
+    marca: marcaDaLinha({ linha, base: i.base, proporcoes: i.proporcoes, proporcoesBase: i.proporcoesBase, tamanhos: i.tamanhos }),
+    totalPor: i.base && Math.round(celulaNum(i.base.grade_total)) === total ? (i.base.grade_total_por ?? null) : null,
+  });
+  if (!i.distribuicaoPronta && (e.tipo === "fora" || e.tipo === "nao_encaixa")) return { tipo: "ok" };
+  return e;
+}
+
+/**
+ * As cores do Tecido 1 que PEDEM CONFIRMAÇÃO neste Salvar = as que estão no estado "sobra" (vermelho "Sobram X peças…": tamanhos = a conta nova, total > Σ, e SEM confirmação válida — linha
+ * editada ≠ base, ou carregada sem marca). A "não encaixa" (âmbar, linhas que o sistema já tinha repartido) NÃO abre diálogo: nunca é refeita sem a pessoa mexer. Cor distribuída por loja
+ * (`distribuidas`) nunca (a soma das lojas fecha o total). Ordem = a da grade.
+ */
+export function coresComSobraPendente(
+  grades: GradeRow[], base: GradeRowDb[] | null | undefined, proporcoes: Record<string, number> | null | undefined,
+  tamanhos: string[], tipo: TamanhoTipo | null | undefined,
+  opcoes?: { proporcoesBase?: Record<string, number> | null; distribuidas?: ReadonlySet<number> },
+): number[] {
+  const marcas = marcasPorCor(base);
+  return [...grades].sort((a, b) => a.variante_numero - b.variante_numero)
+    .filter((g) => !opcoes?.distribuidas?.has(g.variante_numero)
+      && estadoDaCorDaLinha({
+        linha: g, base: marcas.get(g.variante_numero), proporcoes, proporcoesBase: opcoes?.proporcoesBase, tamanhos, tamanhoTipo: tipo,
+        distribuicao: undefined, distribuicaoPronta: true,
+      }).tipo === "sobra")
+    .map((g) => g.variante_numero);
+}
+
+/** Os itens do DIÁLOGO da sobra (`ConfirmarSobraDialog`): foto pela hierarquia do dono (`fotoPrincipal(draft)`), nome, SKU (= REF do card; Ruling 63, o "SKU até a cor", segue como concern), nome da cor,
+ *  proporção, "Tamanho em" e o total digitado. `chave` = o número da cor (texto). */
+export function itensSobraDoCard(i: {
+  numeros: number[]; grades: GradeRow[]; proporcoes: Record<string, number> | null | undefined; tamanhos: string[]; tipo: TamanhoTipo | null | undefined;
+  nomeDaCor: (numero: number) => string | null; card: { fotoPath: string | null; nome: string; ref: string | null };
+}): ItemSobra[] {
+  return i.numeros.map((n) => ({
+    chave: String(n), fotoPath: i.card.fotoPath, nome: i.card.nome, sku: i.card.ref?.trim() ? i.card.ref.trim() : null,
+    cor: i.nomeDaCor(n) ?? `Cor ${n}`, proporcoes: i.proporcoes ?? {}, tamanhos: i.tamanhos, tipo: i.tipo ?? null,
+    total: Math.round(celulaNum(i.grades.find((g) => g.variante_numero === n)?.grade_total)),
+  }));
+}
+
+/** A "foto" da linha da cor no instante da confirmação: total + tamanhos (sem zeros) + a proporção que vale agora. `confirma_sobra: true` só vai se a linha de AGORA ainda tem a MESMA foto — cobre o retry
+ *  do P0409 (a proporção veio de um merge) e a tecla digitada em voo. */
+export function assinaturaSobra(linha: GradeRow | undefined, proporcoes: Record<string, number> | null | undefined, tamanhos: string[]): string | null {
+  if (!linha) return null;
+  const cel = Object.entries(linha.grades ?? {}).map(([k, v]) => [k, celulaNum(v)] as const).filter(([, v]) => v !== 0).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return JSON.stringify([Math.round(celulaNum(linha.grade_total)), cel, tamanhos.map((t) => proporcaoDoTamanho(proporcoes, t))]);
+}
+
+/** As cores confirmadas no diálogo que SEGUEM com a mesma linha (`assinaturaSobra` de agora = a da confirmação): só nelas o Salvar manda `confirma_sobra: true`, e só elas saem da lista do diálogo. */
+export function confirmadasVigentes(
+  grades: GradeRow[], confirmadas: ReadonlyMap<number, string> | null | undefined, proporcoes: Record<string, number> | null | undefined, tamanhos: string[],
+): Set<number> {
+  const vigentes = new Set<number>();
+  if (!confirmadas || confirmadas.size === 0) return vigentes;
+  for (const g of grades) if (confirmadas.get(g.variante_numero) === assinaturaSobra(g, proporcoes, tamanhos)) vigentes.add(g.variante_numero);
+  return vigentes;
 }
 
 // ── Casar variantes (Dev :1488-1564) ─────────────────────────────────────────────────────────
@@ -411,8 +523,17 @@ export function montarAviamentosPayload(rows: AviamentoRow[]): AviamentoPayload[
   }));
 }
 
-export function montarGradesPayload(grades: GradeRow[]): GradeRow[] {
-  return grades.map((g) => ({ variante_numero: g.variante_numero, grades: g.grades, grade_total: g.grade_total }));
+/** Uma linha de grade como o servidor a recebe: as 3 colunas de sempre + `confirma_sobra` (E1, delta da sobra). As MARCAS (`sobra_confirmada_*`, `grade_total_*`) NUNCA vão no payload. */
+export type GradePayload = GradeRow & { confirma_sobra?: boolean };
+
+/** `grade_total` = o total DIGITADO (pode ser maior que a soma dos tamanhos: a sobra pela proporção). Com `confirmadas` (interno), TODA linha leva `confirma_sobra` booleano — `true` só nas cores que a pessoa
+ *  confirmou no diálogo, `false` nas demais (assim o servidor RECUSA sobra calada em vez de cair no "caminho antigo" = maior resto, que é o que a chave ausente significa). Sem `confirmadas` (comprado,
+ *  Duplicar sem marca, comparações) a chave NÃO vai. */
+export function montarGradesPayload(grades: GradeRow[], confirmadas?: ReadonlySet<number>): GradePayload[] {
+  return grades.map((g) => ({
+    variante_numero: g.variante_numero, grades: g.grades, grade_total: g.grade_total,
+    ...(confirmadas ? { confirma_sobra: confirmadas.has(g.variante_numero) } : {}),
+  }));
 }
 
 export type EtiquetaRowPayload = { modelo_id: string; etiqueta_id: string; cor_id: string | null; numero: number; consumo: number; loss_percent: number; custo_previsto: number };
@@ -521,6 +642,8 @@ export type BomCapturado = {
   gradeExterna: { estadoJson: string } | null;
   /** F3.4 — importado: a grade do SERVIDOR mudou desde a abertura (outra pessoa) ⇒ o Salvar não grava (P0409 + recarga). */
   gradeConflito: boolean;
+  /** E1 (delta da sobra) — as cores que a pessoa CONFIRMOU no diálogo e cuja linha segue igual à foto da confirmação: vão com `confirma_sobra: true` (BOM e CAD); as demais, `false`. Vazio no comprado. */
+  sobraConfirmadas: ReadonlySet<number>;
   /**
    * Item C (fix round 2; SUBSTITUÍDO como fonte no fix round 3) — `motivoSomenteLeitura === "enviado"` no
    * INSTANTE da captura. Mantido por compatibilidade (a interface só GANHA campos) mas não é mais a fonte de

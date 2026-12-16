@@ -20,7 +20,8 @@ export function montarBomPayload(bom: BomCapturado): { tecidos: unknown[]; aviam
     aviamentos: montarAviamentosPayload(bom.estado.aviamentos) as unknown[],
     // F3.4 — comprado: a grade cor × tamanho (a RPC apaga TODAS as grades — nunca mandar a da ficha, que é projetada fora).
     // `gradesPayload` null num comprado só existe quando o BOM NÃO grava (a captura LANÇA antes — R1 do G-plano F3.4).
-    grades: (bom.gradesPayload ?? montarGradesPayload(bom.estado.grades)) as unknown[],
+    // E1 (delta da sobra): `confirma_sobra` booleano em TODA linha do interno (true só nas confirmadas no diálogo); o comprado (`gradesPayload`) segue sem a chave. Marcas nunca vão.
+    grades: (bom.gradesPayload ?? montarGradesPayload(bom.estado.grades, bom.sobraConfirmadas)) as unknown[],
   };
 }
 
@@ -201,7 +202,8 @@ export async function gravarBomCompletoDuplicado(
     _bom: {
       tecidos: montarTecidosPayload(origem.blocks),
       aviamentos: montarAviamentosPayload(origem.aviamentos),
-      grades: montarGradesPayload(origem.grades),
+      // S2 (Ruling 64): quem duplica vira o "Confirmado por" das cores cuja ORIGEM tem a sobra confirmada (`confirma_sobra: true`); as demais vão com `false` (o servidor recusa sobra calada).
+      grades: montarGradesPayload(origem.grades, new Set(origem.gradesComSobraConfirmada ?? [])),
     },
     _etiquetas: etiquetas.length > 0 ? etiquetas : null,
     _cad: null,
@@ -243,7 +245,7 @@ export async function substituirObservacoesDoBloco(
  */
 export async function lerGradeServidorComprado(modeloId: string, revDoCard: () => number | null): Promise<GradeRowDb[]> {
   const { data, error } = await (supabase.from("modelos") as any)
-    .select("rev, grades:modelo_grades(variante_numero, grades, grade_total)")
+    .select("rev, grades:modelo_grades(variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em, grade_total_por, grade_total_em)")
     .eq("id", modeloId)
     .single();
   if (error) throw error;

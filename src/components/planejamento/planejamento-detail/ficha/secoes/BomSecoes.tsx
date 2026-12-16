@@ -26,6 +26,10 @@ import type { TamanhoTipo } from "@/lib/tamanho";
 import { gradeMapa, gradeTotal } from "@/lib/insumo-tamanho";
 import { sugestaoConsumo } from "@/lib/consumo-sugestao";
 import { cadPreenchidoParaBloco } from "../ficha-cad";
+import { idsDasMarcas } from "../ficha-calc";
+import { useNomesUsuarios } from "@/hooks/useNomesUsuarios";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
+import { fmtDataHoraFuso } from "@/lib/audit-legivel";
 
 // Avisos da trava ÚNICA (R2), IGUAIS aos da F3.1 (`AvisoCamposDev`): sem a trava interina "tem CAD", o "Editar" destrava
 // BOM e CAD como os demais campos do Dev (F3.3) — "enviado" usa a MESMA frase.
@@ -77,6 +81,10 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
    *  mostra todos os tamanhos (comportamento de hoje, `ModeloGradeSection` sem a prop). */
   tamanhoTipo?: TamanhoTipo | null;
 }) {
+  // E1 (delta da sobra §13.7) — o NOME de quem confirmou a sobra / colocou o total (só leitura, `public.users`) e a data no fuso da loja. Hooks ANTES do retorno antecipado.
+  const nomeDe = useNomesUsuarios(idsDasMarcas(ficha.dados.gradesData));
+  const tzLoja = useStoreTimezone();
+  const fmtData = (iso: string) => fmtDataHoraFuso(iso, tzLoja).slice(0, 10);
   if (!ficha.habilitada) return null;
   const { estado, handlers, dados } = ficha;
   const vv = visiveis ?? SECOES_FICHA_INTERNO;
@@ -175,7 +183,9 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
             onChangeGradeTotal={handlers.updateGradeTotal}
             onChangeGradeCell={handlers.updateGradeCell}
             tecido1Variantes={ficha.tecido1Info}
-            foraDaProporcao={ficha.foraDaProporcao}
+            estadoDaCor={ficha.estadoDaCor}
+            nomeDe={nomeDe}
+            fmtData={fmtData}
             gradeAuto={ficha.gradeAuto}
             onToggleGradeAuto={handlers.toggleGradeAuto}
             camposCopiados={ficha.camposCopiados}

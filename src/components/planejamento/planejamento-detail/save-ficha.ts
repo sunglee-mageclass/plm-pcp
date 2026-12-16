@@ -4,6 +4,34 @@
 import { igual, mergeDraft, type Conflito } from "@/lib/colab/merge";
 import { mergeDraftComEquipe } from "@/lib/equipe/merge-equipe";
 import { type BomCapturado } from "./ficha/ficha-calc";
+import type { ItemSobra } from "@/lib/grade-sobra";
+
+// ── Portão da SOBRA pela proporção (E1, delta da sobra §13.2/§13.3) ───────────────────────────────────────────────────────────────────────────────────────────
+/** O Cancelar do diálogo da sobra: NADA foi gravado e nada muda na tela. `salvarFalhou` = o chamador do `salvarAntes` (Enviar à Explosão) só aborta, sem toast de erro — a pessoa acabou de cancelar. */
+export class CanceladoPeloUsuario extends Error {
+  readonly salvarFalhou = true;
+  constructor() {
+    super("Salvamento cancelado.");
+    this.name = "CanceladoPeloUsuario";
+  }
+}
+
+/** O que o Confirmar do diálogo devolve (`resultadoDoDialogo`): `totais` = só os totais editados (chave = número da cor) e `confirmadas` = as chaves que AINDA têm sobra com o total final. */
+export type ResultadoSobra = { totais: Record<string, number>; confirmadas: string[] };
+
+/**
+ * O PORTÃO do Salvar do card (usado por `handleSave` e `salvarAntes`, ANTES de capturar/montar o payload): se alguma cor pede confirmação da sobra, `perguntar` abre o diálogo e só RESOLVE com o Confirmar —
+ * `aplicar` então aplica os totais editados e guarda as confirmações; o Cancelar REJEITA com `CanceladoPeloUsuario` e o Salvar nem começa (nenhuma RPC sai). Sem nada a perguntar resolve na hora.
+ */
+export async function portaoDaSobra(i: {
+  pendentes: () => ItemSobra[];
+  perguntar: (itens: ItemSobra[]) => Promise<ResultadoSobra>;
+  aplicar: (r: ResultadoSobra) => void;
+}): Promise<void> {
+  const itens = i.pendentes();
+  if (itens.length === 0) return;
+  i.aplicar(await i.perguntar(itens));
+}
 
 export type OpcoesColunasFicha = {
   isEdit: boolean;
