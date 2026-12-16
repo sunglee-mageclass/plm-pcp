@@ -779,6 +779,8 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       // card SEM proporção (nenhum w'): não há conta nova, então nem a marca salva
       const semProp = await novoCard(c, { prop: {} });
       expect((await tenta(c, () => insereMarcada(c, semProp, 1, G7272, 74)))?.msg).toBe("grade_nao_fecha: v1 total 74 soma 72");
+      // linha SEM card (modelo_id nulo: nenhuma proporção/origem a consultar) com a forma e a marca da sobra: nunca é sobra, `grade_nao_fecha`
+      expect((await tenta(c, () => insereMarcada(c, null as unknown as string, 1, G7272, 74)))?.msg).toBe("grade_nao_fecha: v1 total 74 soma 72");
       expect(Number((await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.modelo_grades WHERE modelo_id = ANY($1::uuid[])", [[m, semProp]])).n)).toBe(0);
       // um USUÁRIO que mande a marca na linha: o gatilho das marcas (aabz) a descarta (só o servidor grava marca) e a trava recusa como sem marca
       await comoUsuario(c);
