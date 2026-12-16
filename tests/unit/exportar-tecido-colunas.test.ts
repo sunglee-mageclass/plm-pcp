@@ -64,6 +64,9 @@ const NOVAS_VISIVEIS = NOVAS.filter((k) => k !== "oc_pedido_m");
 // A 13ª coluna de OC/compras (20261231111000, opção A do dono 14/dez): Nº do pedido, no FIM do catálogo, grupo "Compras"; visível nos 2 níveis, sem `niveis`.
 // Total do catálogo = 30 (as 29 de antes + ela); visíveis = 29 (menos a oculta `oc_pedido_m`).
 const PEDIDO = "oc_numero_pedido";
+// As 5 colunas da Entrada da OC (20261231260000, frente "Entrada da OC Tecido"): no FIM do catálogo, grupo "Compras", visíveis nos 2 níveis, sem `niveis`.
+// Total do catálogo = 35 (as 30 + elas); visíveis = 34 (menos a oculta `oc_pedido_m`).
+const ENTRADA = ["oc_entrada", "oc_entrada_colecao", "oc_entrada_subcolecao", "oc_entrada_mes", "oc_entrada_ano"];
 const keys = (cs: readonly { key: string }[]) => cs.map((c) => c.key);
 /** O catálogo do tecido como a tela o oferece (sem as `oculto`). */
 const visiveisTecido = () => CAMPOS_TECIDO.filter((c) => !c.oculto);
@@ -78,17 +81,18 @@ describe("catálogo do tecido: as 12 colunas novas valem nos 2 níveis", () => {
     expect(v, "oc_pedido_m: oculta, nunca visível").not.toContain("oc_pedido_m");
     for (const k of VARIANTE) expect(v, k).not.toContain(k);
     expect(v).toContain(PEDIDO);
-    expect(v).toHaveLength(14 + 11 + 1); // 17 de cadastro (com `tipo`) − 3 de variante + as 11 visíveis + o Nº do pedido
-    for (const k of NOVAS) {
+    for (const k of ENTRADA) expect(v, k).toContain(k);
+    expect(v).toHaveLength(14 + 11 + 1 + 5); // 17 de cadastro (com `tipo`) − 3 de variante + as 11 visíveis + o Nº do pedido + as 5 da Entrada
+    for (const k of [...NOVAS, ...ENTRADA]) {
       const c = CAMPOS_TECIDO.find((x) => x.key === k)!;
       expect(c.soVariante, k).toBe(false);
       expect(c.niveis, k).toBeUndefined();
     }
   });
 
-  it("nível 2 / os dois níveis / nenhum marcado: todas as 29 visíveis (as 30 do catálogo menos a oculta oc_pedido_m)", () => {
-    expect(CAMPOS_TECIDO).toHaveLength(30);
-    for (const sel of [["2"], ["1", "2"], []]) expect(camposVisiveis(CAMPOS_TECIDO, sel, N12)).toHaveLength(29);
+  it("nível 2 / os dois níveis / nenhum marcado: todas as 34 visíveis (as 35 do catálogo menos a oculta oc_pedido_m)", () => {
+    expect(CAMPOS_TECIDO).toHaveLength(35);
+    for (const sel of [["2"], ["1", "2"], []]) expect(camposVisiveis(CAMPOS_TECIDO, sel, N12)).toHaveLength(34);
   });
 
   it("a legenda de variante do driver continua só dependendo das `soVariante`: as 12 não a ligam sozinhas", () => {
@@ -103,13 +107,13 @@ describe("catálogo do tecido: as 12 colunas novas valem nos 2 níveis", () => {
     const nivel2 = agruparPorGrupo(camposVisiveis(CAMPOS_TECIDO, ["1", "2"], N12));
     expect(nivel2.map((g) => g.grupo)).toEqual(["Cadastro", "OC", "Estoque", "CQ", "Compras"]);
     // Cadastro = as 16 de antes + `tipo`; OC = Recebido e A receber (o Pedido saiu da tela)
-    expect(nivel2.map((g) => g.campos.length)).toEqual([17, 2, 3, 3, 4]); // Compras = Nº de OCs, Cancelado, Última entrega + Nº do pedido
-    expect(keys(nivel2[4].campos)).toEqual(["oc_qtd", "oc_cancelado_m", "oc_ultima_entrega", PEDIDO]);
+    expect(nivel2.map((g) => g.campos.length)).toEqual([17, 2, 3, 3, 9]); // Compras = Nº de OCs, Cancelado, Última entrega + Nº do pedido + as 5 da Entrada
+    expect(keys(nivel2[4].campos)).toEqual(["oc_qtd", "oc_cancelado_m", "oc_ultima_entrega", PEDIDO, ...ENTRADA]);
     expect(nivel2.flatMap((g) => keys(g.campos))).toEqual(keys(visiveisTecido()));
     expect(keys(nivel2[1].campos)).toEqual(["oc_recebido_m", "oc_a_receber_m"]);
     // nível 1: o grupo Cadastro perde só as 3 de variante; os 4 grupos novos ficam inteiros
     const nivel1 = agruparPorGrupo(camposVisiveis(CAMPOS_TECIDO, ["1"], N12));
-    expect(nivel1.map((g) => g.campos.length)).toEqual([14, 2, 3, 3, 4]);
+    expect(nivel1.map((g) => g.campos.length)).toEqual([14, 2, 3, 3, 9]);
   });
 });
 
@@ -217,12 +221,12 @@ describe("seletor de colunas do Tecido com as 12 novas", () => {
       .toBe("Com o outro nível também aparecem: Cor base, Cor apelido, Código da variante.");
   });
 
-  it("'Marcar tudo' no nível 1 marca as 26 visíveis (inclui as 11 de OC/estoque/CQ/compras, o Tipo e o Nº do pedido; não o Pedido) e é isso que vai ao servidor; contador acompanha", async () => {
+  it("'Marcar tudo' no nível 1 marca as 31 visíveis (inclui as 11 de OC/estoque/CQ/compras, o Tipo, o Nº do pedido e as 5 da Entrada; não o Pedido) e é isso que vai ao servidor; contador acompanha", async () => {
     semearTecido(["nome"], ["1"]);
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("1 de 26 colunas marcadas");
+    expect(contador(d)).toBe("1 de 31 colunas marcadas");
     await clicar(botaoPorTexto(d, /^marcar tudo$/i));
-    expect(contador(d)).toBe("26 de 26 colunas marcadas");
+    expect(contador(d)).toBe("31 de 31 colunas marcadas");
     const pref = lerPref("tecido", "colunas")!;
     for (const k of NOVAS_VISIVEIS) expect(pref, k).toContain(k);
     expect(pref, "Pedido: oculta, 'Marcar tudo' não a marca").not.toContain("oc_pedido_m");
@@ -231,15 +235,15 @@ describe("seletor de colunas do Tecido com as 12 novas", () => {
     expect(ultimaChamadaTecido()?._niveis).toEqual(["1"]);
   });
 
-  it("'Marcar tudo' com os 2 níveis: as 29 visíveis (30 − a oculta); 'Desmarcar tudo' zera o contador", async () => {
+  it("'Marcar tudo' com os 2 níveis: as 34 visíveis (35 − a oculta); 'Desmarcar tudo' zera o contador", async () => {
     semearTecido(["nome"], ["1", "2"]);
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("1 de 29 colunas marcadas");
+    expect(contador(d)).toBe("1 de 34 colunas marcadas");
     await clicar(botaoPorTexto(d, /^marcar tudo$/i));
-    expect(contador(d)).toBe("29 de 29 colunas marcadas");
+    expect(contador(d)).toBe("34 de 34 colunas marcadas");
     expect(ultimaChamadaTecido()?._campos).toEqual(keys(visiveisTecido()));
     await clicar(botaoPorTexto(d, /^desmarcar tudo$/i));
-    expect(contador(d)).toBe("0 de 29 colunas marcadas");
+    expect(contador(d)).toBe("0 de 34 colunas marcadas");
   });
 
   it("'Marcar grupo' no grupo OC marca só as 2 de OC visíveis (Recebido e A receber; o Pedido saiu) e 'Desmarcar grupo' tira só elas", async () => {
@@ -260,7 +264,7 @@ describe("seletor de colunas do Tecido com as 12 novas", () => {
   it("pref antiga só com colunas de cadastro continua válida (nada novo vira marcado sozinho)", async () => {
     semearTecido(["nome", "preco", "cor_base"], ["1"]);
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("2 de 26 colunas marcadas"); // cor_base é oculta no nível 1: não conta
+    expect(contador(d)).toBe("2 de 31 colunas marcadas"); // cor_base é oculta no nível 1: não conta
     for (const k of NOVAS_VISIVEIS) expect(caixaColuna(d, k)!.getAttribute("aria-checked"), k).toBe("false");
     expect(ultimaChamadaTecido()?._campos).toEqual(["nome", "preco"]);
   });

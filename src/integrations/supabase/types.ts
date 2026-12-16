@@ -4311,6 +4311,12 @@ export type Database = {
           data_pedido: string | null
           data_prevista_entrega: string | null
           empresa_id: string | null
+          entrada: string | null
+          entrada_ano: string | null
+          entrada_colecao: string | null
+          entrada_colecao_id: string | null
+          entrada_mes: number | null
+          entrada_subcolecao: string | null
           etiqueta_lavagem_url_1: string | null
           etiqueta_lavagem_url_2: string | null
           etiqueta_lavagem_urls: string[] | null
@@ -4348,6 +4354,12 @@ export type Database = {
           data_pedido?: string | null
           data_prevista_entrega?: string | null
           empresa_id?: string | null
+          entrada?: string | null
+          entrada_ano?: string | null
+          entrada_colecao?: string | null
+          entrada_colecao_id?: string | null
+          entrada_mes?: number | null
+          entrada_subcolecao?: string | null
           etiqueta_lavagem_url_1?: string | null
           etiqueta_lavagem_url_2?: string | null
           etiqueta_lavagem_urls?: string[] | null
@@ -4385,6 +4397,12 @@ export type Database = {
           data_pedido?: string | null
           data_prevista_entrega?: string | null
           empresa_id?: string | null
+          entrada?: string | null
+          entrada_ano?: string | null
+          entrada_colecao?: string | null
+          entrada_colecao_id?: string | null
+          entrada_mes?: number | null
+          entrada_subcolecao?: string | null
           etiqueta_lavagem_url_1?: string | null
           etiqueta_lavagem_url_2?: string | null
           etiqueta_lavagem_urls?: string[] | null

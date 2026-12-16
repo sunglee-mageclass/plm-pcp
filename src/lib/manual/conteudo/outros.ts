@@ -256,7 +256,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
         p("As 3 são só leitura: aparecem na prévia e no arquivo, mas não dá para editá-las na prévia — para mudar o valor, abra o produto no Planejamento. Valem nos dois níveis (etiqueta “SKU · Cor”): o mesmo valor do produto se repete na linha de cada cor."),
       ] },
       { campo: "colunas_tecido", rotulo: "Colunas do tecido (Tipo, OC, estoque, CQ e compras · por mês e por pedido)", quando: "tipo Tecido", ajuda: [
-        p("No tipo Tecido, além dos campos do cadastro, há 12 colunas de movimentação, em 4 grupos: OC (Recebido e A receber), Estoque (físico, previsto e reservado), CQ (OK, pendente e alerta) e Compras (Nº de OCs, Cancelado, Última entrega e Nº do pedido). Os números são em metros (kg é convertido pelo rendimento do artigo) e saem pelas mesmas contas da tela de Estoque. Uma coluna só é calculada quando está marcada."),
+        p("No tipo Tecido, além dos campos do cadastro, há 17 colunas de movimentação, em 4 grupos: OC (Recebido e A receber), Estoque (físico, previsto e reservado), CQ (OK, pendente e alerta) e Compras (Nº de OCs, Cancelado, Última entrega, Nº do pedido e as 5 colunas da Entrada, descritas mais abaixo). Os números são em metros (kg é convertido pelo rendimento do artigo) e saem pelas mesmas contas da tela de Estoque. Uma coluna só é calculada quando está marcada."),
         p("Valem nos dois níveis: no nível do artigo (o pai) a coluna mostra o TOTAL do artigo; no nível por variante, cada cor mostra o seu valor — e a linha do pai continua trazendo o total do artigo. Por isso, ao somar a coluna no Excel, some só as linhas de variante (ou use o nível do artigo), senão o total entra em dobro. No arquivo Excel (.xlsx, com 2 níveis marcados) as colunas numéricas (metros, estoque, Nº de OCs) saem como número, então o Excel soma direto (o separador decimal segue a configuração regional); no CSV (1 nível) quem decide o tipo é o Excel ao abrir — para somar, use 2 níveis ou importe o CSV como dados. A soma das variantes pode diferir do total do artigo em alguns centésimos de metro, por arredondamento. “Nº de OCs” (OCs distintas) e “Última entrega” (a data mais recente) não são somas: no pai são a contagem e a data do artigo inteiro."),
         { tipo: "passos", itens: [
           "Recebido = o que entrou de OC recebida, já descontada a separação de rolo — é o mesmo “Recebido” da tela de Estoque. A receber = o pedido dos itens ainda em OC encomendada; numa OC já recebida a diferença entre pedido e recebido NÃO vira “a receber”.",
@@ -287,6 +287,14 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
           "OC sem número aparece como “(sem nº)”.",
           "A coluna só tem valor no nível “Até variante” (no nível Cabeçalho ela sai em branco) e só aparece com Recebido e/ou A receber marcados; a prévia avisa quando o Nº do pedido vai sair em branco por um desses motivos — e também quando o nível Cabeçalho está marcado junto, porque então a prévia mostra esse nível, onde a coluna é sempre vazia.",
           "Uma linha de pedido pode mostrar 0,01 m a mais ou a menos do que a OC, por arredondamento: o sistema reparte o arredondamento para que a soma das linhas de pedido sempre feche com a linha do mês (ou da cor).",
+        ] },
+        p("“Entrada” (grupo Compras) são 5 colunas: “Entrada” (o texto digitado na OC de Tecido), “Entrada · Coleção”, “Entrada · Subcoleção”, “Entrada · Mês” e “Entrada · Ano” (o que a pessoa escolheu nas sugestões da OC). Elas ficam no mesmo lugar do Nº do pedido: só têm valor nas linhas de pedido, com a Entrada daquela OC (a OC sem número, “(sem nº)”, também traz a sua):"),
+        { tipo: "lista", itens: [
+          "Para ver os valores, marque o nível “Até variante”, o “Nº do pedido” e “Recebido” e/ou “A receber” (o modo por pedido descrito acima). A prévia avisa quando uma coluna de Entrada está marcada sem isso, porque então ela sairia vazia.",
+          "A linha do artigo, a de cada cor, as de mês, “Sem data” e “Ajuste de rolo” ficam em branco nessas colunas — a Entrada é do pedido, não da cor.",
+          "A coleção sai pelo nome da coleção no OTB: renomear a coleção no OTB acompanha; com a coleção apagada, sai o nome que ficou gravado na OC. O mês sai pelo nome que a loja dá ao mês (na loja que escreve os meses como número, sai o número). Subcoleção e ano saem como foram escolhidos.",
+          "As colunas de Entrada são texto: não entram nos totais e não mudam nenhuma conta das outras colunas. Sem nenhuma delas marcada, o arquivo sai igual ao de antes.",
+          "Para separar o arquivo por Entrada, use as próprias colunas no Excel (por exemplo, filtrando a coluna “Entrada · Coleção”).",
         ] },
       ] },
     ],

@@ -31,7 +31,7 @@ import { aplicarArquivo } from "./mig-txn";
 import {
   TECMES_MIG, TECMES_DOWN, TECMES_MIG_PEDIDO, TECMES_DOWN_PEDIDO, TECAJ_MIG, TECAJ_DOWN, TECMES_SIG_CORE, TECMES_MD5_ANTES, TECMES_MD5_DEPOIS,
   TECMES_MD5_DEPOIS_PEDIDO, TECAJ_MD5_DEPOIS, TECMES_MD5_WRAPPER_PREFIXO, aplicaTecmes, aplicaTecaj, ajustesViva, tecmesViva, voltaAjustesSePreciso,
-  voltaTecmesSePreciso,
+  voltaTecmesSePreciso, md5TecmesSucessor,
 } from "./tecmes-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -143,12 +143,13 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
   it("LIFO e guardas: com a 112000 viva o `111000_down`, o `110000_down` e as idas da 111000/110000 RECUSAM (nada muda); a ida/`_down` da 112000 recusam texto adulterado; a ida recusa o core de antes", async () => {
     await withTx(async (c) => {
       await aplicaTecaj(c);
-      expect(await md5Core(c)).toBe(TECAJ_MD5_DEPOIS);
+      // pino do md5 da 112000 = md5…Sucessor: com ENTRADA_TXN=1 a 260000 (Entrada da OC) fica POR CIMA dela e `aplicaTecaj` não a desfaz
+      expect(md5TecmesSucessor(TECMES_SIG_CORE, TECAJ_MD5_DEPOIS)).toContain(await md5Core(c));
       expect(await tenta(c, TECMES_DOWN_PEDIDO), "111000_down com a 112000 viva").toMatch(/tecped_down: .*texto inesperado/);
       expect(await tenta(c, TECMES_DOWN), "110000_down com a 112000 viva").toMatch(/tecmes_down: .*texto inesperado/);
       expect(await tenta(c, TECMES_MIG_PEDIDO), "111000 (ida) com a 112000 viva").toMatch(/tecped_dep: .*texto inesperado/);
       expect(await tenta(c, TECMES_MIG), "110000 (ida) com a 112000 viva").toMatch(/tecmes_dep: .*texto inesperado/);
-      expect(await md5Core(c), "nada mudou").toBe(TECAJ_MD5_DEPOIS);
+      expect(md5TecmesSucessor(TECMES_SIG_CORE, TECAJ_MD5_DEPOIS), "nada mudou").toContain(await md5Core(c));
       // texto adulterado: a ida e o _down da 112000 recusam
       for (const [arquivo, re] of [[TECAJ_MIG, /tecaj_dep: .*texto inesperado/], [TECAJ_DOWN, /tecaj_down: .*texto inesperado/]] as const) {
         await c.query("SAVEPOINT tj_ext");
@@ -203,7 +204,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
       expect(r.vol).toBe("s");
       expect(r.cfg).toBe("{search_path=public}");
       expect(r.n, "uma só assinatura do core").toBe("1");
-      expect(r.m).toBe(TECAJ_MD5_DEPOIS);
+      expect(md5TecmesSucessor(TECMES_SIG_CORE, TECAJ_MD5_DEPOIS), "md5 no DEPOIS (da 112000, ou o da 260000 por cima dela sob ENTRADA_TXN=1)").toContain(r.m);
       const w = await um<{ d: string; m: string }>(c,
         `select pg_get_functiondef('public.exportar_tecidos(text,text[],text[],integer)'::regprocedure) as d,
                 md5(pg_get_functiondef('public.exportar_tecidos(text,text[],text[],integer)'::regprocedure)) as m`);
@@ -335,7 +336,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
     for (const [rotulo, tenant] of LOJAS_VARREDURA) {
       await withTx(async (c) => {
         await aplicaTecaj(c);
-        expect(await md5Core(c), "a 112000 tem de estar viva (senão a prova seria vácua)").toBe(TECAJ_MD5_DEPOIS);
+        expect(md5TecmesSucessor(TECMES_SIG_CORE, TECAJ_MD5_DEPOIS), "a 112000 (ou a 260000 por cima dela) tem de estar viva (senão a prova seria vácua)").toContain(await md5Core(c));
         const roda = async (cs: Combo[]) => {
           const out: Ret[] = [];
           for (const cb of cs) out.push(await core(c, tenant, cb.campos, cb.niveis));
@@ -359,7 +360,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — ajustes do por mês, R21 
           await c.query("RELEASE SAVEPOINT tj_antes");
           await zeraTravas(c);
         }
-        expect(await ajustesViva(c), "depois do ROLLBACK TO SAVEPOINT o core volta à 112000").toBe(true);
+        expect(md5TecmesSucessor(TECMES_SIG_CORE, TECAJ_MD5_DEPOIS), "depois do ROLLBACK TO SAVEPOINT o core volta à 112000 (ou à 260000 por cima dela, sob ENTRADA_TXN=1)").toContain(await md5Core(c));
         const nArtigos = Number((await um<{ n: string }>(c, `select count(*)::text as n from public.artigos where tenant_id = $1`, [tenant])).n);
         IGUAIS.forEach((cb, i) => {
           expect(iguaisDepois[i], `${rotulo} — ${cb.rotulo}: idêntico ao da 111000`).toEqual(iguaisAntes[i]);

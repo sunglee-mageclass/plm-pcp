@@ -3,6 +3,7 @@
 // e a timeline do Histórico do produto usem a MESMA fonte (não duplicar).
 // Sem React, sem Supabase, sem hooks: só texto/Set/regex. (`import type` some na compilação.)
 import type { StatusTone } from "@/components/shared/StatusBadge";
+import { nomeMesPt } from "@/lib/meses-pt";
 import { rotuloStatusPlanejamento } from "@/lib/status-planejamento";
 import { STORE_TIMEZONE } from "@/lib/timezone";
 
@@ -36,6 +37,10 @@ export const CAMPO_LABEL: Record<string, string> = {
   material_aviamento_id: "Material", categoria_aviamento_id: "Categoria",
   modo_oc_rolo: "Modo OC/Rolo", modo_baixa_estoque: "Modo de baixa", timezone: "Fuso horário",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
+  // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
+  // `entrada_colecao_id` (a FK do OTB) é OCULTO: o nome da coleção já aparece em `entrada_colecao`.
+  entrada: "Entrada", entrada_colecao: "Entrada · Coleção", entrada_subcolecao: "Entrada · Subcoleção",
+  entrada_mes: "Entrada · Mês", entrada_ano: "Entrada · Ano",
   data_vencimento: "Vencimento", data_pagamento: "Pagamento", valor: "Valor", pago: "Pago",
   markup: "Markup", sla_oficina: "SLA (dias)", lancado: "Lançado", foto_url: "Foto",
   // Status/Lacrado/Molde (dez/2026): `lacrado` (peça lacrada, Sim/Não) NÃO é o `lancado` (Lançado) do kanban — não confundir.
@@ -81,8 +86,12 @@ export const CAMPOS_FOTO = new Set([
 export const CAMPOS_OCULTOS = new Set(["tenant_id", "rev", "ref_auto"]);
 // `*_at` é, em regra, carimbo técnico (created_at/updated_at…) e some; MAS o `*_at` que tem rótulo em CAMPO_LABEL é campo de negócio
 // (ex.: ordem_criacao_enviada_at) e aparece — senão o evento que a RPC manteve por causa dele sairia como "Editou Modelo" SEM detalhe.
+// Escondidos SÓ NA EXIBIÇÃO (a FK/o id que a tela já mostra por outro campo). Ficam FORA de `CAMPOS_OCULTOS` DE PROPÓSITO: aquele conjunto é o ruído técnico
+// espelhado no `v_ruido` do SQL `historico_modelo` (anti-drift `tests/unit/historico-ruido-antidrift.test.ts`) — pô-los lá obrigaria a redefinir a RPC.
+//  • `entrada_colecao_id` (OC de Tecido › Entrada): o NOME da coleção já aparece em `entrada_colecao` ("Entrada · Coleção").
+export const CAMPOS_OCULTOS_SO_NA_EXIBICAO = new Set(["entrada_colecao_id"]);
 export const ehCampoOculto = (k: string) =>
-  CAMPOS_OCULTOS.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
+  CAMPOS_OCULTOS.has(k) || CAMPOS_OCULTOS_SO_NA_EXIBICAO.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
 
 /**
  * dd/mm/aaaa hh:mm NO FUSO da loja (formatToParts: independe de como o ICU junta data e hora). `fuso` ausente ou inválido cai no fuso padrão da loja
@@ -151,6 +160,8 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
 
   // Status do Planejamento (dez/2026): o valor gravado vira o nome da tela ("planejado" = "Em desenvolvimento"); valor desconhecido = initcap.
   if (campo === "status_planejamento" && typeof v === "string") return rotuloStatusPlanejamento(v);
+  // Entrada da OC de Tecido: o mês é a ORDEM (1..12) gravada em `ocs_tecido.entrada_mes`; sai pelo nome em português (o nome que a LOJA dá ao mês é só rótulo editável). Fora de 1..12 = o valor como veio.
+  if (campo === "entrada_mes" && (typeof v === "number" || typeof v === "string")) return nomeMesPt(Number(v)) ?? String(v);
   // Lacrado, Mão de obra aprovada e Ordem de Criação enviada: booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
   if (CAMPOS_SIM_NAO.has(campo) && typeof v === "boolean") return v ? "Sim" : "Não";
 

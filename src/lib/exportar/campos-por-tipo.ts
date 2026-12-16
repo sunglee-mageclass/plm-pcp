@@ -5,7 +5,8 @@
 // O produto fica em @/lib/integracao/campos-export (é lá que ele ganhou `niveis`, `recurso` e a coluna "Lançamento"); aqui ficam os 3 tipos novos
 // + um resolvedor por tipo.
 // As chaves TEM de ser as do `v_catalogo` do `_core` de cada tipo (migration 20261212100000; o do TECIDO foi ampliado na 20261226110000, 12 colunas
-// de OC/estoque/CQ/compras, na 20261231110000, a chave `tipo`, e na 20261231111000, a chave `oc_numero_pedido`; 30 chaves, `oc_pedido_m` oculta na tela); anti-drift em
+// de OC/estoque/CQ/compras, na 20261231110000, a chave `tipo`, na 20261231111000, a chave `oc_numero_pedido` e na 20261231260000, as 5 colunas da Entrada da OC; 35 chaves,
+// `oc_pedido_m` oculta na tela); anti-drift em
 // tests/unit/exportar-campos-por-tipo.test.ts, que le a migration MAIS NOVA de cada `_core`
 // (chave fora do catalogo SQL = RPC rejeita com exportar_campo_invalido).
 import {
@@ -66,6 +67,14 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   // Nº do pedido (migration 20261231111000, opção A do dono 14/dez): só ganha valor nas LINHAS DE PEDIDO (uma por OC), que o servidor devolve quando há nível 2 +
   // esta coluna + Recebido e/ou A receber (dentro de cada mês, ou sob a cor sem Mês/Ano); nas linhas de artigo, variante e mês sai vazia. OC sem número = "(sem nº)".
   { key: "oc_numero_pedido", rotulo: "Nº do pedido", soVariante: false, grupo: "Compras" },
+  // Entrada da OC (migration 20261231260000; frente "Entrada da OC Tecido", resposta B do dono: SÓ as 5 colunas, sem filtro por Entrada no Exportar): mesmo lugar do Nº do pedido — só ganham
+  // valor nas LINHAS DE PEDIDO (a Entrada DAQUELA OC; "(sem nº)" também), no modo por pedido (nível 2 + Nº do pedido + Recebido e/ou A receber); nas linhas de artigo, variante, mês e "Ajuste
+  // de rolo" saem vazias. Coleção = o nome do OTB (renomeou = nome novo; apagada = o texto guardado); Mês = o nome que a loja usa ("Novembro" ou "11"). Vão no FIM do catálogo, nesta ordem.
+  { key: "oc_entrada", rotulo: "Entrada", soVariante: false, grupo: "Compras" },
+  { key: "oc_entrada_colecao", rotulo: "Entrada · Coleção", soVariante: false, grupo: "Compras" },
+  { key: "oc_entrada_subcolecao", rotulo: "Entrada · Subcoleção", soVariante: false, grupo: "Compras" },
+  { key: "oc_entrada_mes", rotulo: "Entrada · Mês", soVariante: false, grupo: "Compras" },
+  { key: "oc_entrada_ano", rotulo: "Entrada · Ano", soVariante: false, grupo: "Compras" },
 ]);
 
 // AVIAMENTO ('nome' vem de aviamentos.codigo_nome no SQL; cor_base_cab/cor_apelido_cab = cabeçalho).

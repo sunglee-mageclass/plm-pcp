@@ -6,6 +6,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { mesclarParaRetryP0409 } from "@/components/oc-tecido/retry-p0409";
+import { ENTRADA_VAZIA, type EntradaDado } from "@/lib/entrada-sugestoes";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SRC = readFileSync(ROOT + "src/routes/_authenticated/entrada-saida.oc-tecido.tsx", "utf8");
@@ -48,6 +49,41 @@ describe("mesclarParaRetryP0409 (puro)", () => {
     });
     expect(r2.conflitos.map((c) => c.path)).toEqual(["observacoes_entrega"]);
     expect(r2.estado.draft.observacoes_entrega).toBe("meu texto");
+  });
+
+  // Entrada da OC (frente "campo Entrada"): o Draft guarda UMA chave-objeto `entrada` — texto + coleção/subcoleção/mês/ano escolhidos —, então o
+  // merge a trata como UM campo: nunca o texto de uma pessoa com a coleção da outra. O retry do P0409 é genérico sobre o Draft (não muda).
+  describe("Entrada (chave-objeto do Draft)", () => {
+    type DE = D & { entrada: EntradaDado };
+    const baseE = { draft: { ...base.draft, entrada: { ...ENTRADA_VAZIA } } as DE, items: base.items };
+    const meu: EntradaDado = { texto: "coleção Resort 27 ", colecao_id: "c-resort", colecao: "Resort 27", subcolecao: null, mes: null, ano: null };
+    const dele: EntradaDado = { texto: "mês de Novembro ", colecao_id: null, colecao: null, subcolecao: null, mes: 11, ano: null };
+    const liveE = (entrada: EntradaDado) => ({ draft: { ...baseE.draft, entrada }, items: base.items });
+    const freshE = (entrada: EntradaDado) => ({ draft: { ...baseE.draft, entrada }, items: base.items, status: "encomendado" as const });
+
+    it("Entrada mudada pelos 2 = 1 conflito 'entrada' com os objetos inteiros", () => {
+      const rE = mesclarParaRetryP0409({ base: baseE, live: liveE(meu), fresh: freshE(dele), touched: new Set(["entrada"]), touchedIds: new Set() });
+      // UM conflito (não 2 por campo do objeto), com os dois objetos INTEIROS: o banner resolve a Entrada toda de um lado só
+      expect(rE.conflitos).toEqual([{ path: "entrada", meu, dele }]);
+      // o retry manda a minha Entrada inteira (o texto e a coleção da MESMA pessoa), sem misturar com o mês do outro
+      expect(rE.estado.draft.entrada).toEqual(meu);
+      expect(rE.mudouDraft).toBe(true);
+    });
+
+    it("só o outro mudou a Entrada → chega inteira, sem conflito", () => {
+      // eu mexi só nas observações; a Entrada ficou como a base — o outro a mudou
+      const rE = mesclarParaRetryP0409({
+        base: baseE,
+        live: { draft: { ...baseE.draft, observacoes_entrega: "meu texto" }, items: base.items },
+        fresh: freshE(dele),
+        touched: new Set(["observacoes_entrega"]),
+        touchedIds: new Set(),
+      });
+      expect(rE.conflitos).toEqual([]);
+      expect(rE.estado.draft.entrada).toEqual(dele); // o objeto do outro, inteiro
+      expect(rE.estado.draft.observacoes_entrega).toBe("meu texto");
+      expect(rE.atualizados).toBe(1);
+    });
   });
 });
 

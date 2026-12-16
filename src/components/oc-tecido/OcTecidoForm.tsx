@@ -11,6 +11,7 @@ import { fmtNum } from "@/lib/format";
 import { FileField } from "./FileField";
 import { NfList } from "./NfList";
 import { TecidoGroup } from "./TecidoGroup";
+import { EntradaField } from "./EntradaField";
 import { FornecedorSelect } from "@/components/shared/FornecedorSelect";
 import { ResponsavelSelect } from "@/components/shared/ResponsavelSelect";
 import { fmtMoney, uploadFile, type Artigo, type Draft, type Empresa, type ItemDraft, type ParcelaRecebimento, type Variante } from "./shared";
@@ -111,6 +112,7 @@ export function OcTecidoForm({
   const cPrazo = campo("prazo_pagamento");
   const cDataPedido = campo("data_pedido");
   const cDataEntrega = campo("data_prevista_entrega");
+  const cEntrada = campo("entrada");
 
   // Preview ao vivo do Número do Pedido (T-…): só em CRIAÇÃO (colab: não dispara dirty
   // numa OC existente). materialId = artigo_id do 1º item do Tecido 1 (vazio → null).
@@ -252,6 +254,19 @@ export function OcTecidoForm({
             </div>
           </>
         )}
+
+        {/* Entrada (campo de texto com sugestões): UMA chave-objeto do rascunho — 2 pessoas mexendo = 1 conflito "Entrada". */}
+        <div className="sm:col-span-2 grid gap-1">
+          <EntradaField
+            value={draft.entrada}
+            onChange={(entrada) => setDraft((d) => ({ ...d, entrada }))}
+            colabPath={cEntrada["data-colab-path"]}
+            inputClassName={cEntrada.className}
+          />
+          {cEntrada.conflito && (
+            <ConflitoAviso conflito={cEntrada.conflito} onResolver={(useDele) => colab.onResolverConflito(cEntrada.conflito!, useDele)} />
+          )}
+        </div>
 
         <div className="sm:col-span-2 grid gap-1">
           <Label>Observações de Entrega</Label>

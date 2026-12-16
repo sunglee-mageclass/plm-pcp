@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Scissors, Plus, Minus, ArrowLeft, Trash2, Printer, AlertTriangle } from "lucide-react";
 import { addDays, format as formatDate, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, PREFIXO_ENTRADA_COLECAO_INVALIDA } from "@/lib/erro-mensagem";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { baseVencimento, faltaNotaEntrada, invalidarVencimentos, payloadDataNota, ROTULO_DATA_NOTA } from "@/lib/nota-entrada";
 import { AvisoFaltaNota, useValidarDataNota } from "@/components/shared/NotaEntrada";
@@ -48,6 +48,8 @@ import { OcDocumentoPrint, type OcDocModelo, type OcDocItem } from "@/components
 import { useFilterState } from "@/hooks/useFilterState";
 import { useResponsavelFilter, SENTINEL_UUID } from "@/hooks/useResponsavelFilter";
 import { OcTecidoForm } from "@/components/oc-tecido/OcTecidoForm";
+import { EMBED_ENTRADA_COLECAO, blocosObservacoesOc, entradaDeOc, filtrarOcsPorEntrada, payloadEntrada, resumoEntrada } from "@/lib/entrada-sugestoes";
+import { useFiltrosEntradaOc } from "@/components/oc-tecido/useFiltrosEntradaOc";
 import { OcAcoesSalvar, MOTIVO_MODO_DESCONHECIDO } from "@/components/oc-tecido/OcAcoesSalvar";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { textoApagarTodosItensOc } from "@/lib/confirmacoes-textos";
@@ -61,7 +63,7 @@ import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { useModoOcRoloEstado } from "@/hooks/useModoOcRolo";
 import { useRequerModulo } from "@/hooks/useRequerModulo";
 import {
-  emptyDraft, uploadFile, fmtDate, fmtMoney, labelVariante, metragemPedidaItem, precoItem,
+  emptyDraft, chavesTocadas, draftComoSalvo, uploadFile, fmtDate, fmtMoney, labelVariante, metragemPedidaItem, precoItem,
   type Artigo, type Colab, type Draft, type Empresa, type ItemDraft,
   type OC, type OCItem, type OCStatus, type OcTecidoTab, type RoloEntry, type Variante,
 } from "@/components/oc-tecido/shared";
@@ -94,22 +96,31 @@ function OcTecidoPage() {
   const [filterEmpresa, setFilterEmpresa] = useFilterState("oc-tecido", "Fornecedor", []);
   const respF = useResponsavelFilter("oc-tecido");
   const [filterAlerta, setFilterAlerta] = useFilterState("oc-tecido", "Alerta", []);
+  const entradaF = useFiltrosEntradaOc(); // Entrada · Coleção/Subcoleção/Mês/Ano (as opções vêm do hook; o Sheet nunca as lê)
   const [openNew, setOpenNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<OC | null>(null);
 
   const { data: ocs = [] } = useQuery({
-    queryKey: ["ocs_tecido", tab, filterEmpresa.join(","), respF.tipo.join(","), respF.pessoaId.join(","), filterAlerta.join(",")],
+    queryKey: ["ocs_tecido", tab, filterEmpresa.join(","), respF.tipo.join(","), respF.pessoaId.join(","), filterAlerta.join(","), entradaF.colecoes.join(","), entradaF.subcolecoes.join(","), entradaF.meses.join(","), entradaF.anos.join(",")],
     enabled: tab !== "estoque" && tab !== "rolos", // essas abas não listam OCs
     queryFn: async () => {
       // Recebidos trazem o status de alerta dos itens (p/ badge na lista + filtro).
-      const sel = tab === "recebido" ? "*, ocs_tecido_itens!oc_tecido_id(cq_alerta_status, cq_ok, cancelado)" : "*";
+      // + o nome ATUAL da coleção da Entrada (embed), nas 2 abas — o filtro Entrada · Coleção compara por ele.
+      const sel =
+        tab === "recebido"
+          ? `*, ocs_tecido_itens!oc_tecido_id(cq_alerta_status, cq_ok, cancelado), ${EMBED_ENTRADA_COLECAO}`
+          : `*, ${EMBED_ENTRADA_COLECAO}`;
       let q = supabase.from("ocs_tecido").select(sel).eq("status", tab as OCStatus).eq("is_rolo" as never, false as never).order("created_at", { ascending: false });
       if (filterEmpresa.length) q = q.in("empresa_id", filterEmpresa);
       if (respF.idsFiltro) q = q.in("responsavel_id", respF.idsFiltro.length ? respF.idsFiltro : [SENTINEL_UUID]);
+      // Entrada: mês (ordem) e ano filtram no servidor; coleção e subcoleção, no cliente, pelo nome (abaixo).
+      if (entradaF.meses.length) q = q.in("entrada_mes", entradaF.meses.map(Number));
+      if (entradaF.anos.length) q = q.in("entrada_ano", entradaF.anos);
       const { data, error } = await q;
       if (error) throw error;
       let rows = (data ?? []) as any[];
+      rows = filtrarOcsPorEntrada(rows, { colecoes: entradaF.colecoes, subcolecoes: entradaF.subcolecoes });
       if (tab === "recebido" && filterAlerta.length)
         rows = rows.filter((oc) => (oc.ocs_tecido_itens ?? []).some((it: any) => filterAlerta.includes(it.cq_alerta_status ?? "")));
       return rows as unknown as OC[];
@@ -190,7 +201,7 @@ function OcTecidoPage() {
       colunasItem: { nome: "Artigo", variante: "Cor / Variante", qtd: "Qtd pedida", preco: "Preço un.", subtotal: "Subtotal" },
       itens,
       totalPrevisto: fmtMoney(total),
-      observacoes: [{ titulo: "Observações de entrega", texto: (oc as any)?.observacoes_entrega }],
+      observacoes: blocosObservacoesOc((oc as any)?.entrada, (oc as any)?.observacoes_entrega),
     };
   };
 
@@ -335,6 +346,7 @@ function OcTecidoPage() {
                         { id: "cancelado", nome: "Cancelado" },
                       ] }]
                     : []),
+                  ...entradaF.filtros,
                 ]}
               />
             </>
@@ -452,6 +464,7 @@ function draftFromOc(oc: any): Draft {
     data_prevista_entrega: oc.data_prevista_entrega ?? "",
     prazo_pagamento: oc.prazo_pagamento ?? "",
     quantidade_prazos: oc.quantidade_prazos ?? 1,
+    entrada: entradaDeOc(oc), // as 6 colunas `entrada*` como UMA chave-objeto (merge/conflito de campo único)
     observacoes_entrega: oc.observacoes_entrega ?? "",
     observacoes_defeitos: oc.observacoes_defeitos ?? "",
     data_entrega: oc.data_entrega ?? "",
@@ -480,6 +493,7 @@ const ROTULO_CONFLITO: Record<string, string> = {
   data_prevista_entrega: "Data Prevista de Entrega",
   prazo_pagamento: "Prazo de Pagamento",
   quantidade_prazos: "Qtd. de prazos",
+  entrada: "Entrada",
   observacoes_entrega: "Obs. de entrega",
   observacoes_defeitos: "Obs. de defeitos",
   data_entrega: "Data de entrega",
@@ -709,7 +723,7 @@ export function OcDialog({
   // com um baseline. Re-baseline ao semear a OC (query async) e após salvar (markClean).
   // CQ por ROLO existente (modo rolo): o rascunho mora em `rolosPorItem` (cq_tocado); entra no dirty por este valor estável (só os tocados).
   const rolosCqDirty = useMemo(() => cqRolosDirty(rolosPorItem), [rolosPorItem]);
-  const { dirty: changed, reset: resetBaseline } = useDirtySnapshot({ draft, items, rolosCq: rolosCqDirty });
+  const { dirty: changed, reset: resetBaseline } = useDirtySnapshot({ draft: draftComoSalvo(draft), items, rolosCq: rolosCqDirty });
 
   // Colab (spec 2026-08-03) — piloto: rastreio do que EU editei (touched), o último
   // "fresh" visto do servidor (baseRef) e o rev otimista da OC (revRef), pra fazer
@@ -766,8 +780,7 @@ export function OcDialog({
   const setDraftTracked: typeof setDraft = (upd) =>
     setDraft((prev) => {
       const next = typeof upd === "function" ? (upd as (p: Draft) => Draft)(prev) : upd;
-      for (const k of Object.keys(next) as (keyof Draft)[])
-        if (next[k] !== prev[k]) touchedRef.current.add(String(k));
+      for (const k of chavesTocadas(prev, next)) touchedRef.current.add(k);
       return next;
     });
   const setItemsTracked: typeof setItems = (upd) =>
@@ -1117,7 +1130,7 @@ export function OcDialog({
     // Ao EDITAR, o preenchimento de preço vindo do cadastro é normalização de carga
     // (não edição do usuário): re-baseline p/ a OC não nascer "não salva". Fora do
     // updater do setState (não pode ter efeito colateral dentro do reducer).
-    if (isEdit) resetBaseline({ draft, items: next, rolosCq: rolosCqDirty });
+    if (isEdit) resetBaseline({ draft: draftComoSalvo(draft), items: next, rolosCq: rolosCqDirty });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [varianteMap]);
 
@@ -1168,9 +1181,7 @@ export function OcDialog({
       colunasItem: { nome: "Artigo", variante: "Cor / Variante", qtd: "Qtd pedida", preco: "Preço un.", subtotal: "Subtotal" },
       itens,
       totalPrevisto: fmtMoney(total),
-      observacoes: [
-        { titulo: "Observações de entrega", texto: draft.observacoes_entrega },
-      ],
+      observacoes: blocosObservacoesOc(draft.entrada.texto, draft.observacoes_entrega),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, items, artigoMap, varianteMap, empresas]);
@@ -1317,7 +1328,7 @@ export function OcDialog({
       // [realtime onda 1 · T4] idem para o plano de rolos: no retry do P0409 o merge acabou de gravar o plano MESCLADO no ref (a closure
       // do clique ainda tem o de antes — mandaria `rolos_planejados` velho/null e apagaria o plano que o outro salvou).
       const rolosPorItem = rolosLiveRef.current;
-      enviadoRef.current = { draft, items };
+      enviadoRef.current = { draft: draftComoSalvo(draft), items }; // a Entrada COMO O SERVIDOR a terá (texto aparado): o eco do próprio save não vira "Alguém salvou"
       enviadoRolosRef.current = rolosPorItem;
       const totalPrevisto = items.filter((i) => !i.cancelado).reduce((s, i) => s + valorPrev(i), 0);
       const totalReal = items.filter((i) => !i.cancelado).reduce((s, i) => s + valorReal(i), 0);
@@ -1349,6 +1360,8 @@ export function OcDialog({
         data_prevista_entrega: draft.data_prevista_entrega || null,
         prazo_pagamento: draft.prazo_pagamento || null,
         quantidade_prazos: draft.quantidade_prazos,
+        // Entrada: as 6 chaves SEMPRE presentes (`null` limpa a coluna; chave ausente = o servidor mantém) — achatadas do objeto único do rascunho.
+        ...payloadEntrada(draft.entrada),
         observacoes_entrega: draft.observacoes_entrega || null,
         observacoes_defeitos: draft.observacoes_defeitos || null,
         anexo_pedido_url: draft.anexo_pedido_url,
@@ -1514,7 +1527,7 @@ export function OcDialog({
           return next;
         });
       }
-      resetBaseline({ draft, items, rolosCq: [] });
+      resetBaseline({ draft: draftComoSalvo(draft), items, rolosCq: [] });
       invalidarVencimentos(qc); // Data da Nota de Entrada: vencimentos podem ter mudado (Financeiro, dashboard, visão da OC)
       qc.invalidateQueries({ queryKey: ["ocs_tecido"] });
       qc.invalidateQueries({ queryKey: ["ocs_tecido_qtd_recebida"] });
@@ -1617,6 +1630,8 @@ export function OcDialog({
       invalidarVencimentos(qc);
       // [seg s6] OC recebida por outra pessoa no meio: relê (o status passa a "recebida" na tela)
       if (String(e?.message ?? "").startsWith("oc_recebida_so_desmarcar:")) qc.invalidateQueries({ queryKey: ["oc-tecido", ocId] });
+      // [Entrada] a coleção escolhida sumiu/é de outra loja: as sugestões em cache (staleTime 5 min) ainda a oferecem — relê para a pessoa escolher de novo
+      if (String(e?.message ?? "").startsWith(PREFIXO_ENTRADA_COLECAO_INVALIDA)) qc.invalidateQueries({ queryKey: ["opcoes-entrada-oc-tecido"] });
       toast.error(mensagemErro(e, "Erro ao salvar"));
     },
   });
@@ -1901,6 +1916,7 @@ export function OcDialog({
             conflitos={conflitos}
             onResolver={resolverPorPath}
             rotulo={rotuloConflito}
+            resumir={(p, v) => (p === "entrada" ? resumoEntrada(v) : undefined)}
           />
         </div>
         {/* Ring de presença por campo AUTO-instrumentado: cobre todos os campos do form abaixo. */}
