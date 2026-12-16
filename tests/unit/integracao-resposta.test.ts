@@ -380,19 +380,21 @@ describe("Manual da API (P-81 A) — 9 tópicos e exemplos no formato real", () 
     expect(tudo, "I8 limite por chave por minuto, teste conta").toContain(TEXTO_LIMITE_POR_CHAVE);
     expect(tudo, "I9 P-126: nome da sublinha leva a cor").toContain(TEXTO_NOME_SUBLINHA);
   });
-  it("exemplo NORMAL: o nome da variante leva Nome do produto + cor + tamanho (P-126); variante DENTRO do produto", () => {
+  it("exemplo NORMAL: o item é o PAI da cor (nome + cor, SKU sem tamanho); a variante leva Nome + cor + tamanho (P-126) e o SKU completo, DENTRO do pai", () => {
     const n = respostaExemplo("normal", "https://site");
     expect(n.produtos).toHaveLength(1);
-    expect(n.produtos[0].nome).toBe("Saia Marola");
-    expect(n.produtos[0].variantes[0].nome).toBe("Saia Marola Preto P");
-    expect(n.produtos[0].variantes[0].ref_sku).toBe("SAMA0019-PRT-P");
+    expect(n.produtos[0].nome).toBe("Saia Marola Preto");
+    expect(n.produtos[0].ref_sku).toBe("SAMA0019PR");
+    expect(n.produtos[0].tamanho).toBeNull();
+    expect(n.produtos[0].variantes.map((v) => v.nome)).toEqual(["Saia Marola Preto P", "Saia Marola Preto M"]);
+    expect(n.produtos[0].variantes.map((v) => v.ref_sku)).toEqual(["SAMA0019PRP", "SAMA0019PRM"]);
   });
   it("exemplo TESTE: produtos fictícios, 21 chaves, foto pública de exemplo, cursor da 2ª página, nome com a cor (P-126)", () => {
     const t = respostaExemplo("teste", "https://site");
     expect(t.modo).toBe("teste");
     const p = t.produtos[0];
     // identificação(5: + cor_chave, pai por cor) + 22 chaves posicionais (21 do layout + subcategoria_tecido; aviamentos NÃO é posicional) + aviamentos(1, array aninhado) + variantes(1)
-    // (T7 reescreve `respostaExemplo` com pai por cor; aqui só a identificação nova — o exemplo ainda sai pelo fallback "produto sem cor")
+    // (pai por cor: o item é o PAI da cor "Cor Exemplo" — espelho do `_integracao_exemplo` do banco — e as filhas P/M ficam dentro dele)
     expect(Object.keys(p)).toHaveLength(5 + 22 + 1 + 1);
     expect([p.colecao, p.categoria_tecido, p.linha]).toEqual(["Coleção Exemplo", "Malha", "Casual"]);
     // tecav: subcategoria_tecido posicional (herda na sublinha) + aviamentos array aninhado SÓ no produto (igual ao _integracao_exemplo do banco)
@@ -406,7 +408,73 @@ describe("Manual da API (P-81 A) — 9 tópicos e exemplos no formato real", () 
     expect([p.integrado_em, ...p.variantes.map((v) => v.integrado_em)].every((x) => x === null)).toBe(true);
     expect(t.proximo_cursor).toBe("eyJleGVtcGxvIjogMn0=");
     expect(t.pagina).toEqual({ limite: 2, maximo: 50, produtos: 1 });
+    expect(p.nome).toBe("Produto Exemplo 1 Cor Exemplo");
+    expect(p.ref_sku).toBe("EXPL0001-COR");
     expect(p.variantes[0].nome).toBe("Produto Exemplo 1 Cor Exemplo P");
+    expect(p.variantes[0].ref_sku).toBe("EXPL0001-COR-P");
+  });
+  it("textos novos (pai por cor): TEXTO_IDENTIFICACAO cita cor_chave; TEXTO_FORMATO_OBJETOS cita 'UMA COR'; tabela tem a linha cor_chave e pagina com produtos; FAQ 'mais itens'; checklist cor_chave", () => {
+    expect(TEXTO_IDENTIFICACAO).toContain("PAI (uma cor do produto) por produto_id + cor_chave");
+    expect(TEXTO_IDENTIFICACAO).toContain("a cor_chave é a mesma em todos os tamanhos daquela cor");
+    expect(TEXTO_IDENTIFICACAO).toContain("a chave de ligação é sempre produto_id + cor_chave no pai e produto_id + SKU na variante");
+    expect(TEXTO_FORMATO_OBJETOS).toContain("UMA COR de um produto (o pai)");
+    expect(TEXTO_FORMATO_OBJETOS).toContain("ref_sku → SAMA0019PR, que é o SKU da loja sem a parte do tamanho");
+    expect(TEXTO_FORMATO_OBJETOS).toContain("um produto nunca é dividido entre páginas");
+    expect(TEXTO_FORMATO_OBJETOS).toContain("cor_chave vazio (null) e variantes vazio ([])");
+    const m = montarManual("https://site");
+    const tudo = JSON.stringify(m);
+    expect(tudo, "I1 identificação por cor").toContain(TEXTO_IDENTIFICACAO);
+    expect(tudo, "formato por cor").toContain(TEXTO_FORMATO_OBJETOS);
+    // tabela "A resposta explicada" (s5): pagina com produtos, produtos[] por cor, variantes[] = tamanhos da cor, linha NOVA cor_chave
+    const tabela = m[4].blocos.find((b) => b.tipo === "tabela" && b.cabecalho[0] === "Campo");
+    expect(tabela && tabela.tipo === "tabela").toBe(true);
+    const linhas = (tabela as { linhas: string[][] }).linhas;
+    const porCampo = (c: string) => linhas.find((l) => l[0] === c)?.[1] ?? "";
+    expect(porCampo("pagina")).toContain("{limite, maximo, produtos}");
+    expect(porCampo("pagina")).toContain("produtos[] pode trazer MAIS itens que limite: é um item por COR de cada produto");
+    expect(porCampo("produtos[]")).toContain("UM objeto por COR de cada produto (o pai)");
+    expect(porCampo("produtos[]")).toContain("produto_id, cor_chave, loja_id, loja_nome, integrado_em");
+    expect(porCampo("produtos[].variantes[]")).toContain("os tamanhos daquela cor (um por tamanho)");
+    expect(porCampo("cor_chave")).toContain("código FIXO da cor do produto");
+    expect(porCampo("cor_chave")).toContain("com produto_id, é a chave de ligação do pai");
+    // FAQ (2 novas) — pergunta e resposta verbatim do brief
+    const faq = m[7].blocos.flatMap((b) => (b.tipo === "faq" ? b.itens : []));
+    expect(faq.find((i) => i.p === "Por que vieram mais itens em produtos[] do que o limite?")?.r)
+      .toBe("Porque cada COR de um produto é um item (o pai). limite e pagina.produtos contam PRODUTOS; um produto com 3 cores vem como 3 itens, sempre na mesma página (um produto nunca é dividido entre páginas).");
+    expect(faq.find((i) => i.p === "E um produto sem cor nem tamanho?")?.r)
+      .toBe("Vem como 1 item com cor_chave null, tamanho null, ref_sku igual à REF e variantes vazio ([]).");
+    // checklist (+2)
+    const check = m[8].blocos.flatMap((b) => (b.tipo === "lista" ? b.itens : []));
+    expect(check).toContain("Guardo o produto_id e a cor_chave de cada pai no meu sistema.");
+    expect(check).toContain("Sei que produtos[] pode ter mais itens que limite (um por cor).");
+    // exemplos JS/Python leem a cor_chave
+    const cmds = JSON.stringify(m[2]);
+    expect(cmds).toContain("console.log(produto.produto_id, produto.cor_chave, produto.nome);");
+    expect(cmds).toContain('print(produto[\\"produto_id\\"], produto[\\"cor_chave\\"], produto.get(\\"nome\\"))');
+  });
+  it("respostaExemplo: o 1º item é o PAI (cor_chave string, tamanho null, SKU sem tamanho), variantes[0].cor_chave igual, pagina.produtos = 1 — normal e teste", () => {
+    for (const modo of ["normal", "teste"] as const) {
+      const r = respostaExemplo(modo, "https://site");
+      const p = r.produtos[0];
+      expect(typeof p.cor_chave, modo).toBe("string");
+      expect(p.cor_chave as string, modo).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      expect(p.variantes.length, modo).toBeGreaterThan(0);
+      expect(p.variantes[0].cor_chave, modo).toBe(p.cor_chave);
+      expect(p.tamanho, modo).toBeNull();
+      for (const v of p.variantes) {
+        expect(v.cor_chave, modo).toBe(p.cor_chave);
+        expect(v.produto_id, modo).toBe(p.produto_id);
+        expect(typeof v.tamanho, modo).toBe("string");
+        expect(v.cor_base, modo).toBe(p.cor_base);
+        // o SKU do pai = o SKU completo MENOS só o tamanho (a variante começa pelo SKU do pai)
+        expect((v.ref_sku as string).startsWith(p.ref_sku as string), modo).toBe(true);
+        expect("aviamentos" in v, modo).toBe(false);
+      }
+      expect(r.pagina?.produtos, modo).toBe(1);
+      expect(r.produtos).toHaveLength(1);
+    }
+    // o teste espelha o `_integracao_exemplo` do banco (mesmo variante_key = md5('exemplo-pai-1')::uuid)
+    expect(respostaExemplo("teste", "https://site").produtos[0].cor_chave).toBe("f632ad59-8811-c54f-0e4c-c9e9b02b1e77");
   });
   it("Release A2: comandos com o código da loja ativa; loja obrigatória e formato em objetos no texto do Manual", () => {
     const m = montarManual("https://site", "37889b78-fffb-404b-8c75-18b7e50a1d9b");
@@ -484,6 +552,22 @@ describe("ManualAba — os 9 tópicos, índice e 'Ver resposta de exemplo' (rend
     expect(linksIndice).toHaveLength(9);
     expect(view.container.textContent).toContain("Esta aba é só do super admin.");
     await view.desmontar();
+  });
+  it("ManualAba renderiza (happy-dom) sem erro com os textos novos do pai por cor", async () => {
+    const view = await montarManualAba();
+    try {
+      const texto = view.container.textContent ?? "";
+      expect(texto).toContain("UMA COR de um produto (o pai)");
+      expect(texto).toContain("produto_id + cor_chave");
+      expect(texto).toContain("Por que vieram mais itens em produtos[] do que o limite?");
+      expect(texto).toContain("E um produto sem cor nem tamanho?");
+      expect(texto).toContain("Guardo o produto_id e a cor_chave de cada pai no meu sistema.");
+      // o exemplo (JSON) mostra o pai com a cor_chave e a página com `produtos`
+      expect(texto).toContain('"cor_chave"');
+      expect(texto).toContain('"produtos": 1');
+    } finally {
+      await view.desmontar(); // sempre desmonta: um vermelho aqui não pode deixar o <pre> no body para os testes do ExemploDialog
+    }
   });
   it("botão 'Ver resposta de exemplo' abre o dialog e chama a RPC integracao_exemplo (N12)", async () => {
     const view = await montarManualAba();

@@ -22,18 +22,22 @@ const ler = (p: string) => readFileSync(process.cwd() + "/" + p, "utf8");
 const c = (k: string) => CAMPO_BY_KEY.get(k as never)!;
 const g = (ok: boolean) => ({ ok, motivo: null });
 
-describe("M1 — exemplo do Manual: o título da variante vem do espelho TS (não é hard-coded)", () => {
-  it("TESTE: variante = título do produto + cor base (mesmo literal da fixture de _integracao_exemplo)", () => {
+describe("M1 — exemplo do Manual: o título do pai e da variante vêm do espelho TS (não é hard-coded)", () => {
+  // Pai por cor (T7): produtos[0] é o PAI da cor; o título dele e o das filhas são o do produto com a cor (D2: filha = igual ao pai).
+  it("TESTE: pai e variante = título do produto + cor base (mesmo literal da fixture de _integracao_exemplo)", () => {
     const p = respostaExemplo("teste", "https://site").produtos[0];
-    expect(p.titulo).toBe("Produto Exemplo 1 - exemplo");
-    expect(p.variantes[0].titulo).toBe(tituloSublinha(p.titulo as string, p.variantes[0].cor_base as string, p.variantes[0].cor_apelido as string, "cor_base"));
-    expect(p.variantes[0].titulo).toBe("Produto Exemplo 1 - exemplo Cor Exemplo");
+    const v = p.variantes[0];
+    expect(p.titulo).toBe(tituloSublinha("Produto Exemplo 1 - exemplo", v.cor_base as string, v.cor_apelido as string, "cor_base"));
+    expect(v.titulo).toBe(p.titulo);
+    expect(v.titulo).toBe("Produto Exemplo 1 - exemplo Cor Exemplo");
   });
-  it("NORMAL: variante = título do produto + cor base, e nunca igual ao do produto", () => {
+  it("NORMAL: pai e variante = título do produto + cor base, e nunca o título do produto sem a cor", () => {
     const p = respostaExemplo("normal", "https://site").produtos[0];
-    expect(p.variantes[0].titulo).toBe(tituloSublinha(p.titulo as string, p.variantes[0].cor_base as string, null, "cor_base"));
-    expect(p.variantes[0].titulo).toBe("Saia Marola Godê Preto");
-    expect(p.variantes[0].titulo).not.toBe(p.titulo);
+    const v = p.variantes[0];
+    expect(v.titulo).toBe(tituloSublinha("Saia Marola Godê", v.cor_base as string, null, "cor_base"));
+    expect(v.titulo).toBe("Saia Marola Godê Preto");
+    expect(v.titulo).not.toBe("Saia Marola Godê");
+    expect(p.titulo).toBe(v.titulo);
   });
   it("o Manual não carrega o título da variante escrito à mão: usa tituloSublinha", () => {
     expect(ler("src/components/integracao/manual-conteudo.ts")).toMatch(/tituloSublinha\(/);

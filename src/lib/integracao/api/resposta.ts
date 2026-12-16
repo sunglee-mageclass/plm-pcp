@@ -19,15 +19,16 @@
 //  • subcategoria_tecido = chave POSICIONAL simples (string|null), igual a categoria_tecido/linha: entra em `chaves_colunas`
 //    (layout nº 22), sai pelo loop normal de chaves (produto pela posição; sublinha HERDA, como as outras informativas).
 //    Nenhum tratamento especial aqui — o loop já a emite.
-//  • aviamentos = NÃO é chave posicional de texto. É um ARRAY ANINHADO no PRODUTO (como `variantes`), lido da coluna
-//    `integracao_linhas.aviamentos` que o banco (`_integracao_valores`) entrega já pronta na LINHA DO PRODUTO (jsonb;
-//    `coalesce(_l.aviamentos,'[]')` quando o campo está marcado, `null` quando NÃO está marcado). Regra (decidida — ver
-//    abaixo): marcado ⇒ o objeto-produto ganha `aviamentos: [{categoria, subcategoria}, …]` (array, possivelmente `[]`
-//    p/ comprado/produto sem aviamento); NÃO marcado ⇒ a coluna vem `null`/ausente e o objeto-produto NÃO ganha a chave
-//    `aviamentos`. A variante (sublinha) NUNCA tem aviamentos (só o produto).
+//  • aviamentos = NÃO é chave posicional de texto. É um ARRAY ANINHADO no PRODUTO (como `variantes`). O banco (`_integracao_valores`)
+//    o entrega POSICIONAL — 23ª chave do layout: último de `chaves_colunas` e de `valores` (array na linha `produto`, `[]` nas demais) —
+//    e `traduzirAviamentos` (A1, abaixo) o converte em `linha.aviamentos` na linha do PRODUTO ANTES da montagem (`[]` quando o campo
+//    está marcado, `null` quando NÃO está marcado). Regra (decidida — ver abaixo): marcado ⇒ o objeto-produto ganha
+//    `aviamentos: [{categoria, subcategoria}, …]` (array, possivelmente `[]` p/ comprado/produto sem aviamento); NÃO marcado ⇒
+//    a linha vem `null`/ausente e o objeto-produto NÃO ganha a chave `aviamentos`. A variante (sublinha) NUNCA tem aviamentos
+//    (só o produto).
 //    ⚠️ Por que DIFERE da Foto (que, quando `null`, mantém a chave com valor `null`): `foto` é chave POSICIONAL do layout,
 //    sempre presente na UNIÃO das chaves da página (P-93 A) — por isso a chave existe sempre, só o valor é `null`.
-//    `aviamentos` NÃO é chave do layout entregue em `chaves_colunas`; é um bloco opcional que só aparece quando a loja o
+//    Depois da tradução `aviamentos` NÃO fica em `chaves_colunas`; é um bloco opcional que só aparece quando a loja o
 //    marcou. Sem marcação, a chave simplesmente não entra no objeto (o ERP distingue "loja não pediu aviamentos" de
 //    "pediu e o produto não tem nenhum" = `[]`).
 // PAI POR COR (dez/2026, spec `2026-12-16-integracao-pai-por-cor-design`; mesmo endereço, `versao` segue 1): o produto deixa de ser
