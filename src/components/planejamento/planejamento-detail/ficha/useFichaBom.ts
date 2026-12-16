@@ -26,7 +26,7 @@ import {
 } from "@/components/desenvolvimento/modelo-detail/types";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import {
-  deveHidratarCarga, estadoBomDoServidor, herdarGrades, hidratarAviamentos, hidratarBlocos, hidratarEtiquetas, hidratarGrades,
+  acompanharBase, deveHidratarCarga, estadoBomDoServidor, hidratarAviamentos, hidratarBlocos, hidratarEtiquetas, hidratarGrades,
   foraDaProporcaoDaLinha, relevantArtigoIds, tecido1Slots,
   type EstadoBom, type FlagsBom,
 } from "./ficha-calc";
@@ -109,6 +109,9 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const cargaVistaRef = useRef(-1);
   // Os números das cores que o USUÁRIO acrescentou nesta sessão (zerado a cada carga e na troca de card): só elas podem herdar a grade da 1ª linha com quantidade.
   const coresAcrescentadasRef = useRef<Set<number>>(new Set());
+  // Rodada 3 (Ruling 59): as acrescentadas cuja PRÓPRIA linha o usuário já editou (total/célula/import) — essas deixam de acompanhar a linha-base. Acrescentadas MENOS editadas =
+  // as "herdadas não tocadas", cuja linha é sempre a cópia atual da base.
+  const coresEditadasRef = useRef<Set<number>>(new Set());
   // Trocar de card na MESMA instância (ex.: Dialog → Sheet do card recém-criado) zera tudo (Dev :674-690).
   useEffect(() => {
     setBlocks(makeEmptyBlocks());
@@ -126,6 +129,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     coresVistasRef.current = null; // Ruling 56: o card novo recomeça a lista de cores "já vistas" na próxima carga
     cargaVistaRef.current = -1;
     coresAcrescentadasRef.current = new Set();
+    coresEditadasRef.current = new Set();
   }, [modeloId]);
 
   // Variante → artigo dos pools (Dev :776-803): alimenta substitutos órfãos e o custo pelo maior preço.
@@ -260,10 +264,12 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const tecido1VarianteNumeros = useMemo(() => tecido1Cores.map((c) => c.numero), [tecido1Cores]);
   // Ruling 56 (E1, D4): AO CARREGAR o card a herança NUNCA roda — cor do Tecido 1 sem linha de grade aparece VAZIA (0/0) e o Salvar não cria linha para ela (a herança
   // copiava a 1ª linha e o Salvar a gravava: dado fabricado, e o kit da correção pulava o card). Só a cor ACRESCENTADA pelo usuário na sessão herda (como sempre).
-  // Como saber qual é "acrescentada": `coresVistasRef` guarda os números de cor já vistos; a carga (`cargaSeq` novo) REAPRENDE esse conjunto e zera as acrescentadas
-  // SEM herdar; depois, todo número que aparece fora do conjunto entra em `coresAcrescentadasRef` e PERMANECE lá até a cor sair do Tecido 1 / a próxima carga. Herda
-  // `acrescentadas ∩ cores atuais` que ainda NÃO têm linha (`herdarGrades` já pula número com linha, inclusive zerada — não recopia o que o usuário zerou). `grades`
-  // nas dependências: a cor pode ser posta ANTES de existir uma linha com quantidade (card novo: cores 1, 2, 3 e só depois a grade da 1ª) e herda quando ela aparece.
+  // Como saber qual é "acrescentada": `coresVistasRef` guarda os números de cor já vistos; a carga (`cargaSeq` novo) REAPRENDE esse conjunto e zera acrescentadas/editadas
+  // SEM herdar; depois, todo número que aparece fora do conjunto entra em `coresAcrescentadasRef` e PERMANECE lá até a cor sair do Tecido 1 / a próxima carga.
+  // Ruling 59: a cor acrescentada e ainda NÃO editada ("seguidora") ACOMPANHA a linha-base (`acompanharBase`) — o `NumberInput` chama `onChange` a cada TECLA, e digitar "90" no
+  // total da cor 1 passa por 9 → 90: com cópia única, as outras ficariam em 9. Editar a própria linha (`updateGradeTotal`/`updateGradeCell`/import) tira a cor das seguidoras.
+  // `grades` nas dependências: a cor pode ser posta ANTES de existir uma linha com quantidade (card novo: cores 1, 2, 3 e só depois a grade da 1ª). Só chama `setGrades`
+  // quando algo de fato muda (`acompanharBase` devolve a mesma referência senão).
   useEffect(() => {
     if (gradeExterna || !hidratado) return;
     const vistas = coresVistasRef.current;
@@ -271,16 +277,19 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
       cargaVistaRef.current = cargaSeq;
       coresVistasRef.current = new Set(tecido1VarianteNumeros);
       coresAcrescentadasRef.current = new Set();
+      coresEditadasRef.current = new Set();
       return;
     }
     const acrescentadas = coresAcrescentadasRef.current;
+    const editadas = coresEditadasRef.current;
     for (const n of tecido1VarianteNumeros) if (!vistas.has(n)) acrescentadas.add(n);
     coresVistasRef.current = new Set(tecido1VarianteNumeros);
     const presentes = new Set(tecido1VarianteNumeros);
     for (const n of Array.from(acrescentadas)) if (!presentes.has(n)) acrescentadas.delete(n); // a cor saiu do Tecido 1 (remover / trocar o tecido)
-    const alvo = tecido1VarianteNumeros.filter((n) => acrescentadas.has(n));
-    if (alvo.length === 0) return;
-    setGrades((prev) => herdarGrades(prev, alvo));
+    for (const n of Array.from(editadas)) if (!presentes.has(n)) editadas.delete(n);
+    const seguidoras = tecido1VarianteNumeros.filter((n) => acrescentadas.has(n) && !editadas.has(n));
+    if (seguidoras.length === 0 || acompanharBase(grades, seguidoras) === grades) return;
+    setGrades((prev) => acompanharBase(prev, seguidoras));
   }, [tecido1VarianteNumeros, hidratado, cargaSeq, grades, gradeExterna]);
 
   const tamanhos = dados.tamanhos;
@@ -383,6 +392,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
         // Ruling 56: remover a cor `numeroRemovido` renumera as seguintes (v3 vira v2) — o conjunto das acrescentadas (e o das já vistas) acompanha.
         const desloca = (conj: Set<number>) => new Set(Array.from(conj).filter((n) => n !== numeroRemovido).map((n) => (n > numeroRemovido ? n - 1 : n)));
         coresAcrescentadasRef.current = desloca(coresAcrescentadasRef.current);
+        coresEditadasRef.current = desloca(coresEditadasRef.current);
         if (coresVistasRef.current) coresVistasRef.current = desloca(coresVistasRef.current);
         setGrades((gs) => remapGradesAposRemocao(gs, numeroRemovido));
         marcarFlag("grade");
@@ -448,6 +458,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const updateGradeTotal = (n: number, total: number) => {
     marcarTocado();
     marcarFlag("grade");
+    coresEditadasRef.current.add(n); // Ruling 59: editou a PRÓPRIA linha — esta cor deixa de acompanhar a base
     setGrades((gs) => {
       const cur = gs.find((g) => g.variante_numero === n) ?? { variante_numero: n, grades: {}, grade_total: 0 };
       // Fix I-1 — `visiveis` só entra em jogo no ramo "divide igualmente" (Σprop == 0) de `distribuiTotal`;
@@ -481,6 +492,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const updateGradeCell = (n: number, tam: string, qty: number) => {
     marcarTocado();
     marcarFlag("grade");
+    coresEditadasRef.current.add(n); // Ruling 59: editou a PRÓPRIA linha — esta cor deixa de acompanhar a base
     setGrades((gs) => {
       const cur = gs.find((g) => g.variante_numero === n) ?? { variante_numero: n, grades: {}, grade_total: 0 };
       const props = proporcoes ?? {};
@@ -596,6 +608,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
       setEtiquetasState(patch.etiquetas.map((r) => recomputarEtiquetaComGrade(r, dados.etiquetaMap, gradesDoImport, gradeExterna)));
     }
     if (patch.grades !== undefined) {
+      for (const g of patch.grades) coresEditadasRef.current.add(g.variante_numero); // linhas que vieram da cópia são dados reais, não seguidoras
       setGrades(patch.grades);
       marcarFlag("grade");
     }

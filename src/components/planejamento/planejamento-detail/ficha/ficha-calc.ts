@@ -214,12 +214,52 @@ export function tecido1VarianteNumeros(blocks: TecidoBlock[]): number[] {
 export function herdarGrades(prev: GradeRow[], cores: number | number[]): GradeRow[] {
   const numeros = Array.isArray(cores) ? cores : Array.from({ length: Math.max(0, cores) }, (_, i) => i + 1);
   if (numeros.length === 0 || prev.length === 0) return prev;
-  const base = prev.find((g) => (g.grade_total || 0) > 0) ?? prev[0];
+  // Rodada 3: só uma linha COM quantidade é base (sem o antigo `?? prev[0]`: uma linha de total 0 virava "base" e a cor ficava vazia para sempre).
+  const base = prev.find((g) => (g.grade_total || 0) > 0);
+  if (!base) return prev;
   let changed = false;
   const next = [...prev];
   for (const n of numeros) {
     if (!next.some((g) => g.variante_numero === n)) {
       next.push({ variante_numero: n, grades: { ...base.grades }, grade_total: base.grade_total });
+      changed = true;
+    }
+  }
+  return changed ? next.sort((a, b) => a.variante_numero - b.variante_numero) : prev;
+}
+
+const mesmaLinha = (a: GradeRow, b: GradeRow): boolean => {
+  if ((a.grade_total || 0) !== (b.grade_total || 0)) return false;
+  const ga = a.grades ?? {};
+  const gb = b.grades ?? {};
+  const ka = Object.keys(ga);
+  return ka.length === Object.keys(gb).length && ka.every((k) => k in gb && (ga[k] ?? 0) === (gb[k] ?? 0));
+};
+
+/** E1 (Ruling 56 + 59) — as cores ACRESCENTADAS pelo usuário e AINDA NÃO EDITADAS (`seguidoras`) ACOMPANHAM a linha-base: a linha de cada uma é sempre a CÓPIA ATUAL
+ *  da base, enquanto o usuário não editar a própria linha. Base = a 1ª linha (por número) COM quantidade (`grade_total > 0`) que NÃO é seguidora — a tecla "9" de "90" no total
+ *  da cor 1 não deixa o resto para trás, e uma linha de total 0 nunca é base (sem o antigo fallback `prev[0]`). Sem base (ainda não existe ou voltou a 0) as seguidoras
+ *  voltam a "sem linha" (vazias). Devolve `prev` (a MESMA referência) quando nada muda — idempotente, sem render extra. */
+export function acompanharBase(prev: GradeRow[], seguidoras: number[]): GradeRow[] {
+  if (seguidoras.length === 0) return prev;
+  const seg = new Set(seguidoras);
+  const base = [...prev]
+    .sort((a, b) => a.variante_numero - b.variante_numero)
+    .find((g) => !seg.has(g.variante_numero) && (g.grade_total || 0) > 0);
+  const copia = (n: number): GradeRow => ({ variante_numero: n, grades: { ...base!.grades }, grade_total: base!.grade_total });
+  let changed = false;
+  const next: GradeRow[] = [];
+  for (const g of prev) {
+    if (!seg.has(g.variante_numero)) { next.push(g); continue; }
+    if (!base) { changed = true; continue; } // a base sumiu: a seguidora volta a "sem linha"
+    if (mesmaLinha(g, base)) { next.push(g); continue; }
+    next.push(copia(g.variante_numero));
+    changed = true;
+  }
+  if (base) {
+    for (const n of seguidoras) {
+      if (prev.some((g) => g.variante_numero === n)) continue;
+      next.push(copia(n));
       changed = true;
     }
   }

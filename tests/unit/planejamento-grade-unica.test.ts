@@ -17,7 +17,7 @@ import {
   chaveDistribuicaoPlano, chavesFichaBom, distribuicaoPlanejadaPorVariante, invalidarCachesDaFicha,
 } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
 import {
-  assinaturaBom, estadoBomDoServidor, foraDaProporcaoDaLinha, herdarGrades, hidratarBlocos, montarGradesPayload, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
+  acompanharBase, assinaturaBom, estadoBomDoServidor, foraDaProporcaoDaLinha, herdarGrades, hidratarBlocos, montarGradesPayload, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
 } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { ModeloGradeSection, TEXTO_FORA_DA_PROPORCAO, textoNaoFecha, type GradeVarianteInfo } from "@/components/desenvolvimento/modelo-detail/ModeloGradeSection";
 import { destrincharGrade, distribuiTotal, somaGrade, somaProporcao } from "@/lib/grade-proporcao";
@@ -507,6 +507,84 @@ describe("herança de grade só para a cor acrescentada na sessão (Ruling 56, r
     expect(numeros(atual)).toEqual([1, 2]);
     expect(linha(atual, 1).grade_total).toBe(90);
     unmount();
+  });
+});
+
+// Rodada 3 (Ruling 59) — o `NumberInput` chama `onChange` a CADA TECLA: digitar "90" no total da cor 1 passa por 9 → 90, e célula por célula a linha vai se formando. A cor acrescentada e ainda
+// não editada ACOMPANHA a linha-base; editar a própria linha a solta; base que volta a 0 esvazia as seguidoras (não existe base de total 0).
+describe("herança que ACOMPANHA a base (Ruling 59, rodada 3)", () => {
+  const idxT1 = (b: ReturnType<typeof useFichaBom>) => b.blocks.findIndex((x) => x.tipo === "tecido" && x.numero === 1);
+  const numeros = (b: ReturnType<typeof useFichaBom>) => b.grades.map((g) => g.variante_numero);
+  /** Card novo com as cores 1, 2 e 3 acrescentadas pelo usuário e nenhuma linha de grade ainda. */
+  function cardComTresCores(onResult: (r: ReturnType<typeof useFichaBom>) => void) {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const m = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, carga: cargaDe([], []), onResult: (r) => { atual = r; onResult(r); } });
+    for (const [i, v] of ["var-1", "var-2", "var-3"].entries()) act(() => { atual.handlers.updateBlockVariante(idxT1(atual), i, v); });
+    return { ...m, get bom() { return atual; } };
+  }
+
+  it("digitar '90' no total da cor 1 (tecla '9' e depois '0'): as cores 2 e 3 terminam em 90, não em 9", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const card = cardComTresCores((r) => { atual = r; });
+    act(() => { atual.handlers.updateGradeTotal(1, 9); });
+    expect([2, 3].map((n) => linha(atual, n).grade_total)).toEqual([9, 9]); // acompanharam a 1ª tecla...
+    act(() => { atual.handlers.updateGradeTotal(1, 90); });
+    expect([1, 2, 3].map((n) => linha(atual, n).grade_total)).toEqual([90, 90, 90]); // ...e a 2ª: as três iguais
+    expect(linha(atual, 2).grades).toEqual(linha(atual, 1).grades);
+    expect(linha(atual, 3).grades).toEqual(linha(atual, 1).grades);
+    card.unmount();
+  });
+
+  it("célula por célula na cor 1: as cores 2 e 3 acompanham a linha final (não só a 1ª célula)", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const card = cardComTresCores((r) => { atual = r; });
+    act(() => { atual.handlers.toggleGradeAuto(false); });
+    for (const [t, q] of [["34|PPP", 10], ["36|PP", 20], ["38|P", 30], ["40|M", 31]] as const) act(() => { atual.handlers.updateGradeCell(1, t, q); });
+    expect(linha(atual, 1).grade_total).toBe(91);
+    for (const n of [2, 3]) {
+      expect(linha(atual, n).grades).toEqual(linha(atual, 1).grades);
+      expect(linha(atual, n).grade_total).toBe(91);
+    }
+    card.unmount();
+  });
+
+  it("editar a cor 2 depois: ela para de acompanhar e a 3 segue a base", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const card = cardComTresCores((r) => { atual = r; });
+    act(() => { atual.handlers.updateGradeTotal(1, 90); });
+    act(() => { atual.handlers.updateGradeTotal(2, 50); }); // a pessoa mexe na própria linha da cor 2
+    act(() => { atual.handlers.updateGradeTotal(1, 120); });
+    expect([1, 2, 3].map((n) => linha(atual, n).grade_total)).toEqual([120, 50, 120]);
+    card.unmount();
+  });
+
+  it("base digitada e apagada (0): as cores 2 e 3 voltam a vazias; ao digitar de novo voltam a acompanhar", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const card = cardComTresCores((r) => { atual = r; });
+    act(() => { atual.handlers.updateGradeTotal(1, 90); });
+    expect(numeros(atual)).toEqual([1, 2, 3]);
+    act(() => { atual.handlers.updateGradeTotal(1, 0); }); // apaga a base
+    expect(numeros(atual)).toEqual([1]); // 2 e 3 sem linha (vazias); a 1 é a linha do usuário, zerada
+    expect(linha(atual, 1).grade_total).toBe(0);
+    act(() => { atual.handlers.updateGradeTotal(1, 60); });
+    expect(numeros(atual)).toEqual([1, 2, 3]);
+    expect([2, 3].map((n) => linha(atual, n).grade_total)).toEqual([60, 60]);
+    card.unmount();
+  });
+
+  it("acompanharBase (puro): base = 1ª linha COM quantidade que não é seguidora; sem base as seguidoras somem; idempotente e devolve a MESMA referência sem mudança", () => {
+    const l = (n: number, total: number, g: Record<string, number> = { P: total }): GradeRow => ({ variante_numero: n, grades: g, grade_total: total });
+    const prev = [l(1, 90, { P: 90 })];
+    const a = acompanharBase(prev, [2, 3]);
+    expect(a.map((g) => [g.variante_numero, g.grade_total])).toEqual([[1, 90], [2, 90], [3, 90]]);
+    expect(acompanharBase(a, [2, 3])).toBe(a); // já iguais à base: nada muda
+    expect(acompanharBase(prev, [])).toBe(prev);
+    // a base muda → as seguidoras vão atrás; uma linha de total 0 NUNCA é base (sem o fallback `prev[0]`)
+    expect(acompanharBase([l(1, 120, { P: 120 }), l(2, 90, { P: 90 })], [2]).find((g) => g.variante_numero === 2)!.grade_total).toBe(120);
+    expect(acompanharBase([l(1, 0, { P: 0 })], [2])).toEqual([l(1, 0, { P: 0 })]); // sem base com quantidade: nada nasce
+    expect(acompanharBase([l(1, 0, { P: 0 }), l(2, 90, { P: 90 })], [2])).toEqual([l(1, 0, { P: 0 })]); // base voltou a 0: a seguidora some
+    // a seguidora nunca é a própria base (mesmo sendo a única com quantidade)
+    expect(acompanharBase([l(2, 90, { P: 90 })], [2])).toEqual([]);
   });
 });
 
