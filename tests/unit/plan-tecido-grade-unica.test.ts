@@ -13,9 +13,9 @@ import { GRADE_6, CASOS_DIST_REFAZER } from "../fixtures/grade-unica-casos";
 import { comPc, comProporcao, promoverLimpa, naoUsada, foraDaProporcaoDaCor } from "@/lib/plan-tecido/grade-cor";
 import { ocultarNoMaterial } from "@/lib/plan-tecido/oculta";
 import { destrincharGrade } from "@/lib/grade-proporcao";
-import { somaTamanhosDivergente } from "@/lib/plan-tecido/calc";
+import { somaTamanhosDivergente, tecido1Do, artigosTec1DoGrupo } from "@/lib/plan-tecido/calc";
 import { slotDeModeloReal, type ModeloReal } from "@/lib/plan-tecido/engine";
-import { normalizarSlotDistribuicao, tecido1Do } from "@/lib/plan-tecido/atendimento";
+import { normalizarSlotDistribuicao } from "@/lib/plan-tecido/atendimento";
 import {
   definirBase, definirCelula, linhaVista, normalizarDistribuicao, recalcularLinha, tamanhosDoTipo, totaisDaDistribuicao,
   type Distribuicao,
@@ -266,12 +266,18 @@ describe("Tecido 1 = o bloco `tecido` nº 1 (Ruling 25)", () => {
     expect(s.materiais.map((m) => [m.tipo, m.numero, m.artigo_id])).toEqual([["tecido", 1, "art-A"]]);
   });
 
-  it("tecido1Do: o nº 1 vence; sem ele, o 1º tecido com artigo (e depois o 1º tecido) — o mesmo critério do Modo Plano e do card", () => {
+  it("tecido1Do: o tecido com artigo de MENOR numero (o nº 1 do BOM, não o que chegou antes); sem artigo nenhum, o nº 1 e depois o 1º tecido", () => {
     const m = (tipo: "tecido" | "forro", numero: number, artigo_id: string | null): PtMaterial => ({ artigo_id, tipo, numero, consumo: 0, loss_percent: 0, ordem: 0, variantes: [] });
-    expect(tecido1Do([m("tecido", 2, "B"), m("tecido", 1, "A")])?.artigo_id).toBe("A");
-    expect(tecido1Do([m("tecido", 1, null), m("tecido", 2, "B")])?.numero).toBe(1);
+    expect(tecido1Do([m("tecido", 2, "B"), m("tecido", 1, "A")])?.artigo_id).toBe("A"); // o nº 2 chegou antes (VESTIDO CLEO)
+    expect(tecido1Do([m("tecido", 1, null), m("tecido", 2, "B")])?.numero).toBe(2); // nº 1 sem artigo: o nome/união seguem o tecido que tem artigo (como sempre)
+    expect(tecido1Do([m("tecido", 3, null), m("tecido", 2, null)])?.numero).toBe(3); // nenhum com artigo e sem nº 1: o 1º tecido
+    expect(tecido1Do([m("tecido", 2, null), m("tecido", 1, null)])?.numero).toBe(1); // nenhum com artigo: o nº 1
     expect(tecido1Do([m("forro", 1, "F"), m("tecido", 3, "C")])?.numero).toBe(3);
     expect(tecido1Do([m("forro", 1, "F")])).toBeUndefined();
+    // os artigos do resumo do grupo seguem o mesmo critério (substitutos entram junto)
+    const slot = (materiais: PtMaterial[]): PtSlot => ({ id: "s", modelo_id: "m", materiais });
+    const t1 = { ...m("tecido", 1, "A"), artigo_ids_extra: ["A2"] };
+    expect(artigosTec1DoGrupo([{ slot: slot([m("tecido", 2, "B"), t1]) }])).toEqual(["A", "A2"]);
   });
 });
 

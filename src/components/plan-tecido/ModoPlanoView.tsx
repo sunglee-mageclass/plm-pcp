@@ -11,13 +11,12 @@ import type { PtArvore, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 import type { PreviaRpc, PreviaCoberturaRpc } from "@/components/plan-tecido/FazerPedidoWizard";
 import { InfoHover } from "@/components/shared/InfoHover";
 import { useArtigosTecido } from "@/lib/plan-tecido/useArtigosTecido";
-import { fmtMetros, artigosTec1DoGrupo, rotuloGrupoTecido, achatarSlotsVisiveis, linhaResumoAoVivo, planVivoDaLinha, necessidadePorVarianteDaArvore, coberturaComCorNova, outrasColecoesDoTecido, textoOutrasColecoes } from "@/lib/plan-tecido/calc";
+import { fmtMetros, tecido1Do, artigosTec1DoGrupo, rotuloGrupoTecido, achatarSlotsVisiveis, linhaResumoAoVivo, planVivoDaLinha, necessidadePorVarianteDaArvore, coberturaComCorNova, outrasColecoesDoTecido, textoOutrasColecoes } from "@/lib/plan-tecido/calc";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FotoCarrossel } from "./FotoCarrossel";
 import { usePedidoFotos } from "./usePedidoFotos";
 import { chaveFocoSlot } from "@/lib/plan-tecido/foco";
-import { tecido1Do } from "@/lib/plan-tecido/atendimento";
 
 // "Modo Plano" (set/2026) — view alternativa do Plan. Tecido: uma FAIXA horizontal por NOME de
 // tecido (Tecido 1), com resumo alinhado por variante à esquerda + a trilha de cards à direita.
@@ -28,10 +27,10 @@ import { tecido1Do } from "@/lib/plan-tecido/atendimento";
 // PlanTecidoSheet) é o PAI, via `renderCard` — este componente só AGRUPA os slots por nome de tecido
 // e organiza o layout (faixa/coluna-resumo/trilha).
 
-// Nome do tecido (Tecido 1) de um slot — mesma regra de PlanTecidoSheet.tsx:1445/1667 (1º material
-// tipo "tecido"; fallback "Sem tecido" quando não há artigo definido).
+// Nome do tecido (Tecido 1) de um slot — a regra de PlanTecidoSheet.tsx:1445/1667 (o tecido com artigo; E1: o de menor numero, `tecido1Do`);
+// fallback "Sem tecido" quando não há artigo definido.
 function tecidoNomeDoSlot(slot: PtSlot, artigoMap: Map<string, { nome: string }>): string {
-  const t = slot.materiais.find((m) => m.tipo === "tecido" && m.artigo_id);
+  const t = tecido1Do(slot.materiais);
   return (t?.artigo_nome ?? (t?.artigo_id ? artigoMap.get(t.artigo_id)?.nome ?? null : null)) ?? "Sem tecido";
 }
 
@@ -279,8 +278,8 @@ function FaixaModoPlano({
   // do grupo tem no seu Tecido 1. Passada aos cards p/ exibirem as faltantes com qtd 0 (fantasma,
   // editável — digitar promove). NÃO grava; é só apresentação (o card real só ganha a cor ao
   // digitar). Ordem canônica = 1ª aparição (mesma ordem em todos → linhas batem com o resumo).
-  // "Tecido 1" POR CARD = o bloco `tecido` nº 1 (E1, Ruling 25; sem nº 1: o 1º tecido COM artigo, depois o 1º tecido) — MESMO critério
-  // do `tec1Idx` do ModelCard (`tecido1Do`), p/ a união casar o bloco que a exibe (não um material de outro numero).
+  // "Tecido 1" POR CARD = `tecido1Do` (calc.ts: o tecido COM artigo de menor numero = o nº 1 do BOM, E1 Ruling 25) — MESMO critério do
+  // `tec1Idx` do ModelCard e do nome do grupo (`tecidoNomeDoSlot`), p/ a união casar o bloco que a exibe (não um material de outro numero).
   const tec1DoSlot = (slot: PtSlot) => tecido1Do(slot.materiais);
   const uniaoVariantesT1: PtVariante[] = [];
   const vistas = new Set<string>();

@@ -1,4 +1,4 @@
-import type { PtArvore, PtSlot, PtVariante } from "./types";
+import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "./types";
 import { ehReprovadoStatus } from "@/lib/reprovado";
 import { destrincharGrade } from "@/lib/grade-proporcao";
 
@@ -859,6 +859,16 @@ export function buildMateriaisAplicar(slot: PtSlot, tamanhos: string[]) {
   }));
 }
 
+/** O "Tecido 1" de um slot para quem o MOSTRA (nome do grupo no Modo Plano, união das cores do grupo, o bloco que recebe os fantasmas, os artigos do
+ *  resumo): o bloco `tecido` COM artigo de MENOR `numero` — o nº 1 do BOM quando ele tem artigo (E1, Ruling 25: não o que chegou primeiro no array).
+ *  Nenhum tecido com artigo: o nº 1 e, sem ele, o 1º tecido (a vaga não esconde o único tecido que tem; o servidor, sem nº 1, não deriva Tecido 1).
+ *  Para quem DECIDE (grade do card, atendimento, distribuição) o Tecido 1 é só `tecido` nº 1 (`ehTecido1`, atendimento.ts). */
+export function tecido1Do<T extends Pick<PtMaterial, "tipo" | "numero" | "artigo_id">>(materiais: readonly T[]): T | undefined {
+  const tecidos = materiais.filter((m) => m.tipo === "tecido");
+  const e1 = (m: T) => Number(m.numero) === 1;
+  return tecidos.find((m) => e1(m) && m.artigo_id) ?? tecidos.find((m) => m.artigo_id) ?? tecidos.find(e1) ?? tecidos[0];
+}
+
 /** F1 B2: artigos do Tecido 1 do grupo = principal + substitutos (`artigo_ids_extra`) de cada card.
  *  O resumo lateral passa a cobrir o tecido substituto (nao so o principal). Dedup por id.
  *  Substituto e ALTERNATIVA: entra como artigo adicional de COBERTURA (linhas proprias por
@@ -866,7 +876,7 @@ export function buildMateriaisAplicar(slot: PtSlot, tamanhos: string[]) {
 export function artigosTec1DoGrupo(itens: { slot: PtSlot }[]): string[] {
   const ids = new Set<string>();
   for (const { slot } of itens) {
-    const m = slot.materiais.find((x) => x.tipo === "tecido" && x.artigo_id);
+    const m = tecido1Do(slot.materiais);
     if (!m?.artigo_id) continue;
     ids.add(m.artigo_id);
     for (const e of m.artigo_ids_extra ?? []) if (e) ids.add(e);

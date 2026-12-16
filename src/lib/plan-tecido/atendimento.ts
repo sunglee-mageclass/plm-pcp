@@ -8,13 +8,6 @@ import { normalizarDistribuicao, tamanhosDoTipo, temDistribuicao, tipoDoProduto,
 /** Tecido 1 = `tipo='tecido' AND numero=1` (o mesmo critério do servidor e do `_plan_tecido_gravar_bom_core`). */
 export const ehTecido1 = (m: Pick<PtMaterial, "tipo" | "numero">): boolean => m.tipo === "tecido" && Number(m.numero) === 1;
 
-/** O "Tecido 1" de um slot para quem o MOSTRA (cabeçalho do Modo Plano, união das cores do grupo, o bloco que recebe os fantasmas): o bloco
- *  `tecido` nº 1 do BOM — não o que chegou primeiro (E1, Ruling 25). Sem nº 1 (BOM com buraco), o 1º tecido COM artigo e, por último, o 1º
- *  tecido: a vaga não esconde o único tecido que tem (o servidor, nesse caso, não deriva Tecido 1). */
-export function tecido1Do<T extends Pick<PtMaterial, "tipo" | "numero" | "artigo_id">>(materiais: readonly T[]): T | undefined {
-  return materiais.find(ehTecido1) ?? materiais.find((m) => m.tipo === "tecido" && m.artigo_id) ?? materiais.find((m) => m.tipo === "tecido");
-}
-
 /** Chave salva no "atende a" → chave ATUAL de uma cor do T1. A cor planejada (`plan:cor|apelido`) que virou variante
  *  real é re-casada por cor + apelido (R16). */
 export function resolverChaveT1(k: string, t1: PtVariante[]): string | null {
