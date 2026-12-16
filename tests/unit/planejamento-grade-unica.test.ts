@@ -26,6 +26,11 @@ import { mensagemErro, parseGradeNaoFecha, textoErroSalvarCard, TEXTO_SALVOU_AO_
 import type { GradeRow } from "@/components/desenvolvimento/modelo-detail/types";
 import { GRADE_6 } from "../fixtures/grade-unica-casos";
 
+// A query de artigo↔variante do `useFichaBom` liga quando o Tecido 1 tem artigo (teste da troca do tecido): sem rede — devolve vazio.
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { from: () => ({ select: () => ({ in: () => Promise.resolve({ data: [], error: null }) }) }) },
+}));
+
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PROP_MARIENE = { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3, "42|G": 0, "44|GG": 0 };
@@ -421,6 +426,87 @@ describe("Salvar do card — grade_nao_fecha com o nome da cor e 40P01", () => {
   it("parseGradeNaoFecha só entende o formato do banco", () => {
     expect(parseGradeNaoFecha("grade_nao_fecha: v3 total 10 soma 8")).toEqual({ cor: 3, total: 10, soma: 8 });
     expect(parseGradeNaoFecha("grade_linha_invalida: v3")).toBeNull();
+  });
+});
+
+// Rodada 2 — a herança vale para a cor ACRESCENTADA na sessão mesmo quando ela entra ANTES de existir uma linha com quantidade (card novo: cores 1, 2, 3 e SÓ DEPOIS a
+// grade da 1ª); a cor que veio da CARGA nunca herda (Ruling 56); linha zerada pelo usuário não é recopiada.
+describe("herança de grade só para a cor acrescentada na sessão (Ruling 56, rodada 2)", () => {
+  const idxT1 = (b: ReturnType<typeof useFichaBom>) => b.blocks.findIndex((x) => x.tipo === "tecido" && x.numero === 1);
+  const numeros = (b: ReturnType<typeof useFichaBom>) => b.grades.map((g) => g.variante_numero);
+  const montarCard = (carga: ReturnType<typeof cargaDe>, onResult: (r: ReturnType<typeof useFichaBom>) => void) =>
+    montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, carga, onResult });
+
+  it("cores primeiro, grade da 1ª depois → 2 e 3 herdam", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montarCard(cargaDe([], []), (r) => { atual = r; }); // card novo: BOM vazio
+    expect(atual.hidratado).toBe(true);
+    for (const [i, v] of ["var-1", "var-2", "var-3"].entries()) act(() => { atual.handlers.updateBlockVariante(idxT1(atual), i, v); });
+    expect(atual.tecido1VarianteNumeros).toEqual([1, 2, 3]);
+    expect(atual.grades).toEqual([]); // ainda não há linha com quantidade: nada a herdar
+    act(() => { atual.handlers.updateGradeTotal(1, 90); }); // agora a 1ª ganha a grade...
+    expect(numeros(atual)).toEqual([1, 2, 3]); // ...e as cores 2 e 3 (acrescentadas antes) herdam a cópia
+    expect(linha(atual, 2)).toEqual({ variante_numero: 2, grades: linha(atual, 1).grades, grade_total: 90 });
+    expect(linha(atual, 3).grade_total).toBe(90);
+    unmount();
+  });
+
+  it("após trocar o Tecido 1 (apaga a grade) e escolher as cores de novo, herdam ao preencher a 1ª", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montarCard(cargaDe([1, 2], [{ variante_numero: 1, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 30 }, grade_total: 90 }]), (r) => { atual = r; });
+    expect(numeros(atual)).toEqual([1]);
+    // troca o artigo do Tecido 1: a UI zera as variantes; com grade preenchida pede confirmação, e confirmar apaga TODA a grade
+    act(() => { atual.handlers.updateBlock(idxT1(atual), { artigo_id: "art-2", variantes: Array(10).fill(null) }); });
+    expect(atual.confirmGrade).not.toBeNull();
+    act(() => { atual.confirmGrade!.onConfirm(); });
+    expect(atual.grades).toEqual([]);
+    expect(atual.tecido1VarianteNumeros).toEqual([]);
+    for (const [i, v] of ["var-7", "var-8"].entries()) act(() => { atual.handlers.updateBlockVariante(idxT1(atual), i, v); });
+    expect(atual.tecido1VarianteNumeros).toEqual([1, 2]);
+    expect(atual.grades).toEqual([]);
+    act(() => { atual.handlers.updateGradeTotal(1, 60); });
+    expect(numeros(atual)).toEqual([1, 2]); // a 2ª, escolhida DEPOIS da troca, herda
+    expect(linha(atual, 2).grade_total).toBe(60);
+    unmount();
+  });
+
+  it("cor da carga sem linha continua vazia mesmo depois de preencher outra", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montarCard(cargaDe([1, 2, 3], [{ variante_numero: 1, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 30 }, grade_total: 90 }]), (r) => { atual = r; });
+    act(() => { atual.handlers.updateGradeTotal(1, 45); }); // mexe na linha que existe
+    act(() => { atual.handlers.updateGradeTotal(2, 30); }); // e PREENCHE outra cor da carga
+    expect(numeros(atual)).toEqual([1, 2]); // a 3 (da carga, sem linha) segue sem linha
+    expect(atual.grades.find((g) => g.variante_numero === 3)).toBeUndefined();
+    // e uma cor acrescentada agora herda, sem arrastar a 3 junto
+    act(() => { atual.handlers.updateBlockVariante(idxT1(atual), 3, "var-4"); });
+    expect(numeros(atual)).toEqual([1, 2, 4]);
+    unmount();
+  });
+
+  it("linha zerada pelo usuário não é recopiada", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montarCard(cargaDe([], []), (r) => { atual = r; });
+    for (const [i, v] of ["var-1", "var-2", "var-3"].entries()) act(() => { atual.handlers.updateBlockVariante(idxT1(atual), i, v); });
+    act(() => { atual.handlers.updateGradeTotal(1, 90); });
+    expect(linha(atual, 2).grade_total).toBe(90);
+    act(() => { atual.handlers.updateGradeTotal(2, 0); }); // o usuário zera a 2ª
+    expect(linha(atual, 2).grade_total).toBe(0);
+    expect(Object.values(linha(atual, 2).grades).every((v) => v === 0)).toBe(true); // continua zerada: o efeito não a recopia da 1ª
+    expect(linha(atual, 3).grade_total).toBe(90);
+    unmount();
+  });
+
+  it("remover uma cor renumera as seguintes: as acrescentadas continuam acrescentadas no número novo", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montarCard(cargaDe([1], []), (r) => { atual = r; }); // a cor 1 vem da CARGA (sem linha); a 2 e a 3 o usuário acrescenta
+    for (const [i, v] of ["var-2", "var-3"].entries()) act(() => { atual.handlers.updateBlockVariante(idxT1(atual), i + 1, v); });
+    expect(atual.tecido1VarianteNumeros).toEqual([1, 2, 3]);
+    act(() => { atual.handlers.updateBlockVariante(idxT1(atual), 0, null); }); // tira a cor da carga: a antiga 2 vira 1 e a antiga 3 vira 2 (as duas acrescentadas)
+    expect(atual.tecido1VarianteNumeros).toEqual([1, 2]);
+    act(() => { atual.handlers.updateGradeTotal(2, 90); }); // a grade vai na ÚLTIMA; a cor 1 (antiga 2, acrescentada) herda — só se o conjunto acompanhou a renumeração
+    expect(numeros(atual)).toEqual([1, 2]);
+    expect(linha(atual, 1).grade_total).toBe(90);
+    unmount();
   });
 });
 

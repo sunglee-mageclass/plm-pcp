@@ -107,6 +107,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   // `cargaSeq` em que esse conjunto foi aprendido.
   const coresVistasRef = useRef<Set<number> | null>(null);
   const cargaVistaRef = useRef(-1);
+  // Os números das cores que o USUÁRIO acrescentou nesta sessão (zerado a cada carga e na troca de card): só elas podem herdar a grade da 1ª linha com quantidade.
+  const coresAcrescentadasRef = useRef<Set<number>>(new Set());
   // Trocar de card na MESMA instância (ex.: Dialog → Sheet do card recém-criado) zera tudo (Dev :674-690).
   useEffect(() => {
     setBlocks(makeEmptyBlocks());
@@ -123,6 +125,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     setCargaSeq(0);
     coresVistasRef.current = null; // Ruling 56: o card novo recomeça a lista de cores "já vistas" na próxima carga
     cargaVistaRef.current = -1;
+    coresAcrescentadasRef.current = new Set();
   }, [modeloId]);
 
   // Variante → artigo dos pools (Dev :776-803): alimenta substitutos órfãos e o custo pelo maior preço.
@@ -256,22 +259,29 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const tecido1VarianteIds = useMemo(() => tecido1Cores.map((c) => c.id), [tecido1Cores]);
   const tecido1VarianteNumeros = useMemo(() => tecido1Cores.map((c) => c.numero), [tecido1Cores]);
   // Ruling 56 (E1, D4): AO CARREGAR o card a herança NUNCA roda — cor do Tecido 1 sem linha de grade aparece VAZIA (0/0) e o Salvar não cria linha para ela (a herança
-  // copiava a 1ª linha e o Salvar a gravava: dado fabricado, e o kit da correção pulava o card). Só a cor ACRESCENTADA pelo usuário na sessão herda (como sempre). Para
-  // saber qual é "acrescentada", guarda o conjunto de números de cor já vistos: a carga (`cargaSeq` novo) REAPRENDE o conjunto sem herdar; depois, o que aparecer
-  // fora dele é cor nova (e o conjunto avança, então tirar uma cor e pôr outra no mesmo número volta a ser "nova").
+  // copiava a 1ª linha e o Salvar a gravava: dado fabricado, e o kit da correção pulava o card). Só a cor ACRESCENTADA pelo usuário na sessão herda (como sempre).
+  // Como saber qual é "acrescentada": `coresVistasRef` guarda os números de cor já vistos; a carga (`cargaSeq` novo) REAPRENDE esse conjunto e zera as acrescentadas
+  // SEM herdar; depois, todo número que aparece fora do conjunto entra em `coresAcrescentadasRef` e PERMANECE lá até a cor sair do Tecido 1 / a próxima carga. Herda
+  // `acrescentadas ∩ cores atuais` que ainda NÃO têm linha (`herdarGrades` já pula número com linha, inclusive zerada — não recopia o que o usuário zerou). `grades`
+  // nas dependências: a cor pode ser posta ANTES de existir uma linha com quantidade (card novo: cores 1, 2, 3 e só depois a grade da 1ª) e herda quando ela aparece.
   useEffect(() => {
     if (gradeExterna || !hidratado) return;
     const vistas = coresVistasRef.current;
     if (vistas === null || cargaVistaRef.current !== cargaSeq) {
       cargaVistaRef.current = cargaSeq;
       coresVistasRef.current = new Set(tecido1VarianteNumeros);
+      coresAcrescentadasRef.current = new Set();
       return;
     }
-    const novas = tecido1VarianteNumeros.filter((n) => !vistas.has(n));
+    const acrescentadas = coresAcrescentadasRef.current;
+    for (const n of tecido1VarianteNumeros) if (!vistas.has(n)) acrescentadas.add(n);
     coresVistasRef.current = new Set(tecido1VarianteNumeros);
-    if (novas.length === 0) return;
-    setGrades((prev) => herdarGrades(prev, novas));
-  }, [tecido1VarianteNumeros, hidratado, cargaSeq, gradeExterna]);
+    const presentes = new Set(tecido1VarianteNumeros);
+    for (const n of Array.from(acrescentadas)) if (!presentes.has(n)) acrescentadas.delete(n); // a cor saiu do Tecido 1 (remover / trocar o tecido)
+    const alvo = tecido1VarianteNumeros.filter((n) => acrescentadas.has(n));
+    if (alvo.length === 0) return;
+    setGrades((prev) => herdarGrades(prev, alvo));
+  }, [tecido1VarianteNumeros, hidratado, cargaSeq, grades, gradeExterna]);
 
   const tamanhos = dados.tamanhos;
   const frozen = dados.frozenPrecos;
@@ -370,6 +380,10 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
       const remapEAplicar = () => {
         // m2 (fix round 1): reforça o tocado — mesmo motivo do updateBlock acima.
         marcarTocado();
+        // Ruling 56: remover a cor `numeroRemovido` renumera as seguintes (v3 vira v2) — o conjunto das acrescentadas (e o das já vistas) acompanha.
+        const desloca = (conj: Set<number>) => new Set(Array.from(conj).filter((n) => n !== numeroRemovido).map((n) => (n > numeroRemovido ? n - 1 : n)));
+        coresAcrescentadasRef.current = desloca(coresAcrescentadasRef.current);
+        if (coresVistasRef.current) coresVistasRef.current = desloca(coresVistasRef.current);
         setGrades((gs) => remapGradesAposRemocao(gs, numeroRemovido));
         marcarFlag("grade");
         applyChange();
