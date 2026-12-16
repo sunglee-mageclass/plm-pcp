@@ -83,6 +83,15 @@ describe("Manual — OC de Tecido › 1. Pedido: o campo Entrada", () => {
     expect(entrada()).toMatch(/linhas de pedido/);
   });
 
+  it("os filtros de coleção/subcoleção guardam o NOME: coleção renomeada ou apagada no OTB = o filtro segue valendo, o menu mostra 'Todos' e a lista pode vir vazia (é só limpar)", () => {
+    expect(entrada()).toMatch(/guardam o NOME/);
+    expect(entrada()).toMatch(/renomeada ou apagada no OTB/);
+    expect(entrada()).toMatch(/o filtro continua valendo/);
+    expect(entrada()).toMatch(/“Todos”/);
+    expect(entrada()).toMatch(/lista pode vir vazia/);
+    expect(entrada()).toMatch(/limpar o filtro/);
+  });
+
   it("a Auditoria guarda quem mudou a Entrada e quando", () => {
     expect(entrada()).toMatch(/Auditoria/);
     expect(entrada()).toMatch(/quem[^.]*quando/i);
@@ -119,6 +128,13 @@ describe("Manual — Exportar › Tecido: as 5 colunas da Entrada", () => {
       expect(t(), c.rotulo).toContain(`“${c.rotulo}”`);
     }
     expect(t()).toMatch(/grupo Compras/);
+  });
+
+  it("a contagem de colunas de movimentação do Manual = as colunas visíveis do catálogo fora do grupo Cadastro (12 de antes + as 5 da Entrada = 17) — anti-drift", () => {
+    const n = CAMPOS_TECIDO.filter((c) => c.grupo && c.grupo !== "Cadastro" && !c.oculto).length;
+    expect(n).toBe(17);
+    expect(t()).toContain(`há ${n} colunas de movimentação`);
+    expect(t()).not.toMatch(/há 12 colunas/);
   });
 
   it("só têm valor nas LINHAS DE PEDIDO (a Entrada daquela OC; '(sem nº)' também); artigo, cor, mês e 'Ajuste de rolo' ficam em branco", () => {

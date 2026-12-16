@@ -146,6 +146,7 @@ const OC_TECIDO: SecaoConteudoManual[] = [
           "Na impressão da OC, o texto da Entrada sai antes das Observações de entrega (sem Entrada, o bloco nem aparece).",
           "No Exportar › Tecido a Entrada ganha 5 colunas, só nas linhas de pedido (veja a tela Exportar dados); para separar por Entrada, use as colunas no Excel.",
         ] },
+        p("Os filtros “Entrada · Coleção” e “Entrada · Subcoleção” guardam o NOME que você escolheu: se a coleção for renomeada ou apagada no OTB, o filtro continua valendo, o menu passa a mostrar “Todos” e a lista pode vir vazia — é só limpar o filtro."),
         p("Quem mudou a Entrada, e quando, fica registrado na Auditoria (com os nomes “Entrada”, “Entrada · Coleção”, “Entrada · Subcoleção”, “Entrada · Mês” e “Entrada · Ano”; o mês aparece pelo nome, como Novembro)."),
       ] },
     ],
