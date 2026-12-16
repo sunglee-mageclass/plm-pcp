@@ -16,7 +16,7 @@ lista de OCs de Tecido e no Exportar › Tecido; (2) subcoleções sugeridas = *
 
 - Sheet da OC: `src/components/oc-tecido/OcTecidoForm.tsx:256-259` — "Observações de Entrega" (`Textarea`, `draft.observacoes_entrega`), último
   campo da seção 1 (Pedido). Rascunho `Draft` em `src/components/oc-tecido/shared.ts:78-99`; semeado por `draftFromOc`
-  (`src/routes/_authenticated/entrada-saida.oc-tecido.tsx:446`); payload do Salvar em `:1344-1365`; nada grava antes do Salvar.
+  (`src/routes/_authenticated/entrada-saida.oc-tecido.tsx:444`); payload do Salvar em `:1342-1365`; nada grava antes do Salvar.
 - Gravação: só pela RPC `salvar_oc_tecido(uuid,jsonb,jsonb,integer,jsonb)` → `_salvar_oc_tecido_core(5)` (vivo na cópia: md5
   `c2235ef685c27dfa21aea5dd0de8684a`, wrapper `7febb57d57abb6b48f2d779af7050cb8` = o DEPOIS da `20261107100000`). S3a: o cliente só tem
   `UPDATE` em 7 colunas de `ocs_tecido` (nfs, recebimento_responsavel_*, rolo_*, numero_pedido); `SELECT` é da tabela inteira.
