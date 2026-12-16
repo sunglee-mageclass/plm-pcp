@@ -56,3 +56,7 @@ playwright-report/
 
 # Companion visual de brainstorm (mockups efêmeros; NÃO afeta docs/superpowers/)
 .superpowers/
+
+# URL do banco de PRODUCAO (fica fora do projeto em ~/.sistrama/; nunca versionar)
+producao-db-url
+.sistrama/
