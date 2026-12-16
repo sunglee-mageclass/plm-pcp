@@ -208,8 +208,9 @@ export function tecido1VarianteNumeros(blocks: TecidoBlock[]): number[] {
   return tecido1Slots(blocks).map((s) => s.numero);
 }
 
-/** Variante nova HERDA a grade da 1ª com quantidade; monotônica (devolve `prev` se nada muda). `cores` = quantas cores (1..N) OU a lista dos números
- *  que existem (com buraco legado: [1..7, 9] — não fabrica linha para o número 8, que não é cor). */
+/** Variante ACRESCENTADA pelo usuário na sessão HERDA a grade da 1ª com quantidade; monotônica (devolve `prev` se nada muda). `cores` = quantas cores
+ *  (1..N) OU a lista dos números a herdar (nunca o buraco). E1 (Ruling 56): isto vale SÓ para a cor que o usuário acabou de pôr — AO CARREGAR o card a
+ *  cor sem linha de grade fica VAZIA (D4: sem linha = sem peças; copiar a 1ª linha fabricaria dado que o Salvar gravaria). */
 export function herdarGrades(prev: GradeRow[], cores: number | number[]): GradeRow[] {
   const numeros = Array.isArray(cores) ? cores : Array.from({ length: Math.max(0, cores) }, (_, i) => i + 1);
   if (numeros.length === 0 || prev.length === 0) return prev;
@@ -506,7 +507,8 @@ export function estadoBomDoServidor(i: {
     blocks,
     aviamentos: hidratarAviamentos(i.aviamentos),
     etiquetas: hidratarEtiquetas(i.etiquetas),
-    grades: herdarGrades(hidratarGrades(i.grades), tecido1VarianteNumeros(blocks)),
+    // Ruling 56 (E1): a carga NÃO herda grade — cor do Tecido 1 sem linha fica sem linha (a herança é só da cor que o usuário acrescenta na sessão).
+    grades: hidratarGrades(i.grades),
   };
 }
 
@@ -603,8 +605,8 @@ function slotsDoBloco(t: TecidoPayload): { ordem: number; variante: string; mult
  * esse slot, então a assinatura só considera slots com variante (`slotsDoBloco`).
  */
 export function assinaturaBom(e: EstadoBom): string {
-  const coresT1 = tecido1VarianteNumeros(e.blocks);
-  const gradesComValor = herdarGrades(e.grades.filter(gradeTemValor), coresT1);
+  // Ruling 56 (E1): sem herança aqui — o mesmo critério da carga (`estadoBomDoServidor`): linha sem peças é descartada pelo Salvar e NÃO volta copiada da 1ª.
+  const gradesComValor = e.grades.filter(gradeTemValor);
   return JSON.stringify({
     tecidos: montarTecidosPayload(e.blocks).map((t) => ({
       artigo_id: t.artigo_id, numero: t.numero, tipo: t.tipo,

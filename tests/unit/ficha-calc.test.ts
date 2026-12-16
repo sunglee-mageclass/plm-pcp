@@ -261,8 +261,9 @@ describe("R5 — o BOM do servidor mudou de verdade?", () => {
     });
     expect(bomDivergeDaReferencia(referencia, eco)).toBe(false);
   });
-  it("a herança de grade entra (a 2ª variante do Tecido 1 herda a da 1ª), como na carga", () => {
-    expect(servidor.grades.map((g) => g.variante_numero)).toEqual([1, 2]);
+  // E1 (Ruling 56): a carga NÃO herda — a 2ª cor do Tecido 1 sem linha de grade continua sem linha (herança só vale para cor acrescentada na sessão).
+  it("a carga NÃO herda grade: a 2ª variante do Tecido 1 sem linha segue sem linha", () => {
+    expect(servidor.grades.map((g) => g.variante_numero)).toEqual([1]);
   });
   it("outra pessoa mudou o consumo ⇒ diverge", () => {
     const outro = estadoBomDoServidor({ ...linhas, tecidos: [{ ...linhas.tecidos[0], consumo: 2 }] });
@@ -321,7 +322,7 @@ describe("M1 — falso positivo pós-Salvar (referência = ENVIADO × eco normal
     expect(bomDivergeDaReferencia(assinaturaBom(enviado), ecoDoServidor(enviado))).toBe(false);
   });
 
-  it("(a) grade de uma variante ZERADA: o RPC descarta a linha e a herança a recria copiando a 1ª ⇒ NÃO diverge", () => {
+  it("(a) grade de uma variante ZERADA: o RPC descarta a linha e a carga NÃO a recria (sem herança, Ruling 56) ⇒ NÃO diverge", () => {
     const enviado: EstadoBom = {
       blocks: [blocoT1([V1, V2])], aviamentos: [], etiquetas: [],
       grades: [{ variante_numero: 1, grades: { P: 4 }, grade_total: 4 }, { variante_numero: 2, grades: { P: 0 }, grade_total: 0 }],

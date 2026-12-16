@@ -15,7 +15,7 @@ import { useEtapasAfetadas } from "@/components/desenvolvimento/DownstreamImpact
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import type { CustoAdicional } from "@/components/desenvolvimento/modelo-detail/ModeloCustosSection";
 import type { MotivoTravaDev } from "./secoes/AvisoCamposDev";
-import { chavesBomServidor, chavesFichaBom, useFichaDados } from "./useFichaDados";
+import { chavesBomServidor, invalidarCachesDaFicha, useFichaDados } from "./useFichaDados";
 import { useFichaBom } from "./useFichaBom";
 import { useFichaGuarda } from "./useFichaGuarda";
 import { contadorVoo, deveLimparTocadoAposSalvar } from "../save-ficha";
@@ -471,7 +471,8 @@ export function useFichaTecnica(a: {
   useEffect(() => {
     if (bom.hidratado && !bom.tocado) referenciaRef.current = assinaturaBom(estado);
   }, [estado, bom.hidratado, bom.tocado]);
-  const invalidarBom = () => { for (const k of chavesFichaBom(a.modeloId)) qc.invalidateQueries({ queryKey: k }); };
+  // E1 (Ruling 57): também a distribuição do plano (`invalidarCachesDaFicha`) — o Salvar do card pode refazê-la no banco.
+  const invalidarBom = () => invalidarCachesDaFicha(qc, a.modeloId);
 
   /** R5 — recarrega as 5 queries do BOM e compara o do servidor com a referência. Erro ⇒ true (na dúvida, avisa). */
   const bomMudouNoServidor = async (): Promise<boolean> => {

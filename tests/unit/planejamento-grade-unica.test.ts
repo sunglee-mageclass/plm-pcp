@@ -8,13 +8,16 @@
 // O hook roda de verdade (mesmo harness do usefichabom-tamanho-em.test.ts, com a proporção como ESTADO para a tela reagir à mudança).
 import { describe, it, expect, vi } from "vitest";
 import { createElement, useState, act } from "react";
+import { readFileSync } from "node:fs";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useFichaBom } from "@/components/planejamento/planejamento-detail/ficha/useFichaBom";
 import type { FichaDados } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
-import { distribuicaoPlanejadaPorVariante } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
 import {
-  assinaturaBom, estadoBomDoServidor, foraDaProporcaoDaLinha, herdarGrades, hidratarBlocos, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
+  chaveDistribuicaoPlano, chavesFichaBom, distribuicaoPlanejadaPorVariante, invalidarCachesDaFicha,
+} from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
+import {
+  assinaturaBom, estadoBomDoServidor, foraDaProporcaoDaLinha, herdarGrades, hidratarBlocos, montarGradesPayload, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
 } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { ModeloGradeSection, TEXTO_FORA_DA_PROPORCAO, textoNaoFecha, type GradeVarianteInfo } from "@/components/desenvolvimento/modelo-detail/ModeloGradeSection";
 import { destrincharGrade, distribuiTotal, somaGrade, somaProporcao } from "@/lib/grade-proporcao";
@@ -39,17 +42,30 @@ function dadosMinimos(tamanhos: string[]): FichaDados {
   } as unknown as FichaDados;
 }
 
-/** Monta `useFichaBom` de verdade; a PROPORÇÃO é estado do harness (como o `Draft` da tela): `setDraftTracked` a atualiza e o hook re-renderiza com ela. */
+/** Monta `useFichaBom` de verdade; a PROPORÇÃO é estado do harness (como o `Draft` da tela): `setDraftTracked` a atualiza e o hook re-renderiza com ela.
+ *  `distribuicaoPronta` = a query da distribuição do plano já chegou (padrão `true`; `false`/`undefined` = carregando ou com erro). `carga` = o que as 6 queries do BOM
+ *  devolvem: com ela o hook HIDRATA de verdade (habilitada) como numa abertura de card. */
 function montar(params: {
   tamanhos: string[]; proporcoes: Record<string, number>; tamanhoTipo?: "letra" | "numero" | null;
-  distribuicaoT1?: Record<string, unknown>; onResult: (r: ReturnType<typeof useFichaBom>) => void;
+  distribuicaoT1?: Record<string, unknown>; distribuicaoPronta?: boolean | undefined;
+  carga?: { tecidos: any[]; variantes: any[]; grades: any[] };
+  onResult: (r: ReturnType<typeof useFichaBom>) => void;
 }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const dados = { ...dadosMinimos(params.tamanhos), ...(params.distribuicaoT1 ? { distribuicaoT1: params.distribuicaoT1 } : {}) } as unknown as FichaDados;
+  const pronta = "distribuicaoPronta" in params ? params.distribuicaoPronta : true;
+  const dados = {
+    ...dadosMinimos(params.tamanhos),
+    ...(params.distribuicaoT1 ? { distribuicaoT1: params.distribuicaoT1 } : {}),
+    distribuicaoPronta: pronta,
+    ...(params.carga ? {
+      tecidosData: { tecidos: params.carga.tecidos, variantes: params.carga.variantes }, ocLinksData: [], aviamentosData: [], etiquetasData: [],
+      gradesData: params.carga.grades, cadData: null,
+    } : {}),
+  } as unknown as FichaDados;
   function Harness() {
     const [prop, setProp] = useState<Record<string, number>>(params.proporcoes);
     const bom = useFichaBom({
-      modeloId: null, habilitada: false, dados, tecidosPlanejados: [],
+      modeloId: params.carga ? "m1" : null, habilitada: !!params.carga, dados, tecidosPlanejados: [],
       proporcoes: prop,
       setDraftTracked: ((fn: (d: any) => any) => { setProp((fn({ proporcoes: prop }) as any).proporcoes); }) as any,
       tamanhoTipo: params.tamanhoTipo ?? "letra",
@@ -62,6 +78,15 @@ function montar(params: {
   const root: Root = createRoot(container);
   act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Harness))); });
   return { unmount: () => { act(() => { root.unmount(); }); container.remove(); } };
+}
+
+/** Uma carga de card como o servidor devolve: Tecido 1 com as cores `ordens` (slot = ordem) e as linhas de grade dadas (artigo nulo = a query de artigo fica desligada). */
+function cargaDe(ordens: number[], grades: { variante_numero: number; grades: Record<string, number>; grade_total: number }[]) {
+  return {
+    tecidos: [{ id: "mt1", tipo: "tecido", numero: 1, artigo_id: null, consumo: 1, loss_percent: 0, custo_previsto: 0 }],
+    variantes: ordens.map((o) => ({ modelo_tecido_id: "mt1", variante_tecido_id: `var-${o}`, ordem: o, multiplicador: 1, complementa_variante_ids: null, variantes_tecido: { artigo_id: null } })),
+    grades,
+  };
 }
 
 const linha = (bom: ReturnType<typeof useFichaBom>, n = 1) => bom.grades.find((g) => g.variante_numero === n)!;
@@ -151,6 +176,27 @@ describe("Planejamento — fora da proporção e a conta única na grade (hook d
     expect(atual.foraDaProporcao(2)).toBe(true);
     unmount();
   });
+
+  // I2 — a distribuição do plano ainda carrega ou a query deu erro: DESCONHECIDO não é "fora" (a cor distribuída acenderia o âmbar falso).
+  it("distribuição ainda carregando ou com erro (não pronta): NENHUMA cor acende o âmbar — nem a distribuída, nem a feita à mão", () => {
+    const { soma, distribuicao } = lojasDe(23, 37);
+    const grades = [{ variante_numero: 1, grades: soma, grade_total: 60 }, { variante_numero: 2, grades: { "34|PPP": 6, "36|PP": 14, "38|P": 20, "40|M": 20, "42|G": 0, "44|GG": 0 }, grade_total: 60 }]; // 60 à mão ≠ 7/13/20/20 (a conta única)
+    for (const pronta of [false, undefined]) {
+      let atual!: ReturnType<typeof useFichaBom>;
+      const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, distribuicaoT1: { "v-azul": distribuicao }, distribuicaoPronta: pronta, onResult: (r) => { atual = r; } });
+      act(() => { atual.aplicarImportacao({ blocks: blocosT1(["v-azul", "v-verde"]), grades } as any, new Set()); });
+      expect(atual.foraDaProporcao(1)).toBe(false); // sem a trava, a distribuída (soma das lojas ≠ conta única) acenderia
+      expect(atual.foraDaProporcao(2)).toBe(false); // a grade à mão também espera: desconhecido ≠ fora
+      unmount();
+    }
+    // e quando a distribuição chega (pronta) o âmbar volta a valer para a cor à mão
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, distribuicaoT1: { "v-azul": distribuicao }, distribuicaoPronta: true, onResult: (r) => { atual = r; } });
+    act(() => { atual.aplicarImportacao({ blocks: blocosT1(["v-azul", "v-verde"]), grades } as any, new Set()); });
+    expect(atual.foraDaProporcao(1)).toBe(false);
+    expect(atual.foraDaProporcao(2)).toBe(true);
+    unmount();
+  });
 });
 
 describe("Ruling 47 — distribuiTotal lê a proporção pela regra de chave do banco", () => {
@@ -191,23 +237,78 @@ describe("cores depois de um buraco legado (cores 1–7 e 9) — a grade mostra 
     expect(info.map((i) => i.numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
   });
 
-  it("a herança de grade NÃO fabrica linha para o número que é buraco (8) e preenche a 9", () => {
-    const prev: GradeRow[] = [{ variante_numero: 2, grades: { P: 4 }, grade_total: 4 }];
-    const out = herdarGrades(prev, tecido1VarianteNumeros(blocos));
-    expect(out.map((g) => g.variante_numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
-    // por contagem (1..N) continua como sempre
-    expect(herdarGrades(prev, 3).map((g) => g.variante_numero)).toEqual([1, 2, 3]);
+  // Ruling 56 (I1): AO CARREGAR o card a herança NUNCA roda — a cor sem linha de grade aparece VAZIA (0/0), não vira cópia da 1ª e o Salvar não grava linha para ela.
+  it("a cor 9 depois do buraco aparece vazia e não herda (carga real do hook)", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({
+      tamanhos: GRADE_6, proporcoes: PROP_MARIENE, carga: cargaDe([1, 2, 3, 4, 5, 6, 7, 9], [{ variante_numero: 2, grades: { "34|PPP": 4 }, grade_total: 4 }]),
+      onResult: (r) => { atual = r; },
+    });
+    expect(atual.hidratado).toBe(true);
+    expect(atual.tecido1VarianteNumeros).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+    expect(atual.grades.map((g) => g.variante_numero)).toEqual([2]); // só a que o banco tem: nenhuma cópia da 2 para a 1, nem para a 9
+    expect(atual.grades.find((g) => g.variante_numero === 9)).toBeUndefined();
+    expect(atual.foraDaProporcao(9)).toBe(false);
+    unmount();
+    // a seção mostra a 9 vazia: 0/0, sem "não fecha" e sem âmbar
+    const cores: GradeVarianteInfo[] = [{ numero: 9, label: "Cor 9" }];
+    const { container, unmount: u2 } = renderizar(createElement(ModeloGradeSection, props({ tecido1Variantes: cores, grades: [], foraDaProporcao: () => false }) as any));
+    expect((container.querySelector("input[data-colab-path='grade-total:9']") as HTMLInputElement).value).toBe("");
+    expect(container.querySelector("[data-testid='grade-nao-fecha-9']")).toBeNull();
+    expect(container.querySelector("[data-testid='grade-fora-proporcao-9']")).toBeNull();
+    u2();
   });
 
-  it("estadoBomDoServidor e assinaturaBom usam as MESMAS cores (nenhuma linha a mais no card com buraco)", () => {
+  it("cor sem linha ao carregar não herda e um Salvar não cria linha para ela", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({
+      tamanhos: GRADE_6, proporcoes: PROP_MARIENE, carga: cargaDe([1, 2, 3], [{ variante_numero: 1, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 30 }, grade_total: 90 }]),
+      onResult: (r) => { atual = r; },
+    });
+    expect(atual.grades.map((g) => g.variante_numero)).toEqual([1]);
+    // o que o Salvar manda para o banco (`montarGradesPayload` do estado da tela, filtrado como o RPC) só tem a linha 1
+    const enviado = montarGradesPayload(atual.estadoRef.current.grades).filter((g) => g.grade_total > 0 || Object.values(g.grades).some((v) => v > 0));
+    expect(enviado.map((g) => g.variante_numero)).toEqual([1]);
+    // e a conferência "alterado à toa" (R5): estado carregado × estado que o servidor devolve = a MESMA assinatura
+    const doServidor = estadoBomDoServidor({ ...cargaDe([1, 2, 3], [{ variante_numero: 1, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 30 }, grade_total: 90 }]), ocLinks: [], aviamentos: [], etiquetas: [], planejados: [] });
+    expect(assinaturaBom(atual.estadoRef.current)).toBe(assinaturaBom(doServidor));
+    unmount();
+  });
+
+  it("cor acrescentada na sessão ainda herda a grade da 1ª com quantidade (só ela; as que já vieram sem linha seguem sem)", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({
+      tamanhos: GRADE_6, proporcoes: PROP_MARIENE, carga: cargaDe([1, 2, 3], [{ variante_numero: 1, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 30 }, grade_total: 90 }]),
+      onResult: (r) => { atual = r; },
+    });
+    expect(atual.grades.map((g) => g.variante_numero)).toEqual([1]);
+    const idxT1 = atual.blocks.findIndex((b) => b.tipo === "tecido" && b.numero === 1);
+    act(() => { atual.handlers.updateBlockVariante(idxT1, 3, "var-4"); }); // o usuário põe a 4ª cor (slot 4)
+    expect(atual.tecido1VarianteNumeros).toEqual([1, 2, 3, 4]);
+    expect(atual.grades.map((g) => g.variante_numero)).toEqual([1, 4]);
+    expect(linha(atual, 4)).toEqual({ variante_numero: 4, grades: linha(atual, 1).grades, grade_total: 90 });
+    expect(atual.grades.find((g) => g.variante_numero === 2)).toBeUndefined(); // as cores 2 e 3 vieram sem linha e continuam sem
+    unmount();
+  });
+
+  it("herdarGrades por lista de números (a cor acrescentada) não fabrica linha para o buraco", () => {
+    const prev: GradeRow[] = [{ variante_numero: 2, grades: { P: 4 }, grade_total: 4 }];
+    expect(herdarGrades(prev, [9]).map((g) => g.variante_numero)).toEqual([2, 9]);
+    expect(herdarGrades(prev, [2]) === prev).toBe(true);
+  });
+
+  it("estadoBomDoServidor e assinaturaBom usam o MESMO critério da carga: nenhuma linha fabricada no card com buraco", () => {
     const estado = estadoBomDoServidor({
       tecidos: [{ id: "mt1", tipo: "tecido", numero: 1, artigo_id: "art", consumo: 1, loss_percent: 0, custo_previsto: 0 }],
       variantes: [1, 2, 3, 4, 5, 6, 7, 9].map((o) => ({ modelo_tecido_id: "mt1", variante_tecido_id: V(o), ordem: o, multiplicador: 1, complementa_variante_ids: null, variantes_tecido: { artigo_id: "art" } })),
       ocLinks: [], aviamentos: [], etiquetas: [],
       grades: [{ variante_numero: 2, grades: { P: 4 }, grade_total: 4 }], planejados: [],
     });
-    expect(estado.grades.map((g) => g.variante_numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
-    expect(JSON.parse(assinaturaBom(estado)).grades.map((g: GradeRow) => g.variante_numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+    expect(estado.grades.map((g) => g.variante_numero)).toEqual([2]);
+    expect(JSON.parse(assinaturaBom(estado)).grades.map((g: GradeRow) => g.variante_numero)).toEqual([2]);
+    // linha zerada que o RPC descarta também não volta copiada da 1ª na assinatura
+    const comZerada = { ...estado, grades: [...estado.grades, { variante_numero: 9, grades: {}, grade_total: 0 }] };
+    expect(assinaturaBom(comZerada)).toBe(assinaturaBom(estado));
   });
 
   it("a seção renderiza as 8 cores", () => {
@@ -320,6 +421,28 @@ describe("Salvar do card — grade_nao_fecha com o nome da cor e 40P01", () => {
   it("parseGradeNaoFecha só entende o formato do banco", () => {
     expect(parseGradeNaoFecha("grade_nao_fecha: v3 total 10 soma 8")).toEqual({ cor: 3, total: 10, soma: 8 });
     expect(parseGradeNaoFecha("grade_linha_invalida: v3")).toBeNull();
+  });
+});
+
+describe("I3 (Ruling 57) — o Salvar do card invalida a distribuição do plano", () => {
+  it("invalidarCachesDaFicha invalida a key da distribuição E as keys do BOM", () => {
+    const qc = new QueryClient();
+    const chaves = [chaveDistribuicaoPlano("m1"), ...chavesFichaBom("m1")];
+    for (const k of chaves) qc.setQueryData(k, { x: 1 });
+    for (const k of chaves) expect(qc.getQueryState(k)?.isInvalidated).toBe(false);
+    invalidarCachesDaFicha(qc, "m1");
+    for (const k of chaves) expect(qc.getQueryState(k)?.isInvalidated).toBe(true);
+    // não mexe na distribuição de OUTRO card
+    qc.setQueryData(chaveDistribuicaoPlano("m2"), { x: 1 });
+    invalidarCachesDaFicha(qc, "m1");
+    expect(qc.getQueryState(chaveDistribuicaoPlano("m2"))?.isInvalidated).toBe(false);
+  });
+
+  it("a key da query é a MESMA da invalidação e o pós-Salvar (`invalidarBom`) chama a invalidação completa", () => {
+    const ler = (p: string) => readFileSync(process.cwd() + "/" + p, "utf8");
+    expect(chaveDistribuicaoPlano("m1")).toEqual(["plan-ficha-plan-tecido-dist", "m1"]);
+    expect(ler("src/components/planejamento/planejamento-detail/ficha/useFichaDados.ts")).toMatch(/queryKey:\s*chaveDistribuicaoPlano\(modeloId\)/);
+    expect(ler("src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts")).toMatch(/const invalidarBom = \(\) => invalidarCachesDaFicha\(qc, a\.modeloId\)/);
   });
 });
 

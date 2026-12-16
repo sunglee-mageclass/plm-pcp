@@ -3,7 +3,7 @@
 // (ModeloDetailPanel.tsx:262-514), que fica intocado. A de tenant_config contém "tenant" no nome para o
 // predicate da Config da Loja/Realtime (`matchTenantConfig`) invalidá-la.
 import { useMemo, useRef } from "react";
-import { useQuery, type QueryKey } from "@tanstack/react-query";
+import { useQuery, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { lerRevendaConfig } from "@/lib/revenda-config";
@@ -102,6 +102,17 @@ export function chavesFichaBom(modeloId: string | null): QueryKey[] {
     ["plan-ficha-condicoes", modeloId],
     ["plan-ficha-cad", modeloId],
   ];
+}
+
+/** E1 (Ruling 57) — a key da distribuição por loja das cores do Tecido 1 no plano da vaga (`qPlanDist`). Uma fonte só: a query e a invalidação pós-Salvar. */
+export function chaveDistribuicaoPlano(modeloId: string | null): QueryKey {
+  return ["plan-ficha-plan-tecido-dist", modeloId];
+}
+
+/** Invalida TUDO que o Salvar do card pode ter mudado no que a ficha lê: as keys do BOM (`chavesFichaBom`) E a distribuição do plano — quando o total/os tamanhos de
+ *  uma cor distribuída mudam, o banco refaz a distribuição (`_e1_dist_refazer`, `manuais: []`); sem isto o âmbar "fora da proporção" ficava velho até reabrir o card. */
+export function invalidarCachesDaFicha(qc: QueryClient, modeloId: string | null): void {
+  for (const k of [...chavesFichaBom(modeloId), chaveDistribuicaoPlano(modeloId)]) qc.invalidateQueries({ queryKey: k });
 }
 
 export function useFichaDados({ modeloId, habilitada }: { modeloId: string | null; habilitada: boolean }) {
@@ -328,7 +339,7 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
   // E1 (Ruling 50) — a distribuição por loja das cores do Tecido 1 no plano da vaga, só p/ o aviso "fora da proporção" (cor distribuída só acende com célula à
   // mão). Leitura de APOIO como a do consumo acima: fora do `bomFetching`/`chavesFichaBom`; erro/ausência = sem distribuição (nunca quebra o Sheet).
   const qPlanDist = useQuery({
-    queryKey: ["plan-ficha-plan-tecido-dist", modeloId],
+    queryKey: chaveDistribuicaoPlano(modeloId),
     enabled: on,
     queryFn: async () => {
       const { data, error } = await (supabase as any)
@@ -407,6 +418,8 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
     planTecidoConsumo: qPlanConsumo.data ?? SEM_PLAN_CONSUMO,
     /** E1 (Ruling 50) — `variante_tecido_id` → distribuição por loja (só as cores do Tecido 1 que têm). Vazio = nenhuma cor distribuída. */
     distribuicaoT1: qPlanDist.data ?? SEM_DISTRIBUICAO,
+    /** E1 (I2) — a distribuição JÁ chegou (sucesso). Sem isto (carregando/erro) o "fora da proporção" NÃO acende: desconhecido ≠ fora (senão a cor distribuída acendia o âmbar falso). */
+    distribuicaoPronta: qPlanDist.isSuccess,
     cadExiste: !!qCad.data?.id,
     cadFetched: qCad.isSuccess,
     /** T9 m3 — a trava "carregando" não pode ficar muda pra sempre se a query de CAD der erro. */

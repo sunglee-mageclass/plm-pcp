@@ -103,6 +103,10 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const marcarFlag = (k: keyof FlagsBom) => { flagsRef.current = { ...flagsRef.current, [k]: true }; };
   const limparFlags = () => { flagsRef.current = FLAGS_ZERO; };
 
+  // Ruling 56 (E1): números das cores do Tecido 1 "já vistas" (a herança de grade só vale para a cor ACRESCENTADA na sessão — ver o efeito de herança abaixo) e a
+  // `cargaSeq` em que esse conjunto foi aprendido.
+  const coresVistasRef = useRef<Set<number> | null>(null);
+  const cargaVistaRef = useRef(-1);
   // Trocar de card na MESMA instância (ex.: Dialog → Sheet do card recém-criado) zera tudo (Dev :674-690).
   useEffect(() => {
     setBlocks(makeEmptyBlocks());
@@ -117,6 +121,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     prefillPendenteRef.current = false;
     flagsRef.current = FLAGS_ZERO;
     setCargaSeq(0);
+    coresVistasRef.current = null; // Ruling 56: o card novo recomeça a lista de cores "já vistas" na próxima carga
+    cargaVistaRef.current = -1;
   }, [modeloId]);
 
   // Variante → artigo dos pools (Dev :776-803): alimenta substitutos órfãos e o custo pelo maior preço.
@@ -249,10 +255,23 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const tecido1Cores = useMemo(() => tecido1Slots(blocks), [blocks]);
   const tecido1VarianteIds = useMemo(() => tecido1Cores.map((c) => c.id), [tecido1Cores]);
   const tecido1VarianteNumeros = useMemo(() => tecido1Cores.map((c) => c.numero), [tecido1Cores]);
+  // Ruling 56 (E1, D4): AO CARREGAR o card a herança NUNCA roda — cor do Tecido 1 sem linha de grade aparece VAZIA (0/0) e o Salvar não cria linha para ela (a herança
+  // copiava a 1ª linha e o Salvar a gravava: dado fabricado, e o kit da correção pulava o card). Só a cor ACRESCENTADA pelo usuário na sessão herda (como sempre). Para
+  // saber qual é "acrescentada", guarda o conjunto de números de cor já vistos: a carga (`cargaSeq` novo) REAPRENDE o conjunto sem herdar; depois, o que aparecer
+  // fora dele é cor nova (e o conjunto avança, então tirar uma cor e pôr outra no mesmo número volta a ser "nova").
   useEffect(() => {
-    if (gradeExterna || !hidratado || tecido1VarianteNumeros.length === 0) return;
-    setGrades((prev) => herdarGrades(prev, tecido1VarianteNumeros));
-  }, [tecido1VarianteNumeros, hidratado, grades, gradeExterna]);
+    if (gradeExterna || !hidratado) return;
+    const vistas = coresVistasRef.current;
+    if (vistas === null || cargaVistaRef.current !== cargaSeq) {
+      cargaVistaRef.current = cargaSeq;
+      coresVistasRef.current = new Set(tecido1VarianteNumeros);
+      return;
+    }
+    const novas = tecido1VarianteNumeros.filter((n) => !vistas.has(n));
+    coresVistasRef.current = new Set(tecido1VarianteNumeros);
+    if (novas.length === 0) return;
+    setGrades((prev) => herdarGrades(prev, novas));
+  }, [tecido1VarianteNumeros, hidratado, cargaSeq, gradeExterna]);
 
   const tamanhos = dados.tamanhos;
   const frozen = dados.frozenPrecos;
@@ -502,6 +521,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
    *  (a distribuição vem do plano da vaga — `dados.distribuicaoT1`, por variante). Card comprado (grade externa) nunca. */
   const foraDaProporcao = (numero: number): boolean => {
     if (gradeExterna) return false;
+    // I2: a distribuição ainda carrega (ou a query errou) = DESCONHECIDO, não "fora" — a cor distribuída acenderia o âmbar falso (Ruling 50).
+    if (dados.distribuicaoPronta !== true) return false;
     const id = tecido1Cores.find((c) => c.numero === numero)?.id;
     return foraDaProporcaoDaLinha({
       grade: grades.find((g) => g.variante_numero === numero),
