@@ -21,25 +21,31 @@ import type { PtMaterial, PtVariante } from "@/lib/plan-tecido/types";
 import { AtendeAPopover } from "./AtendeAPopover";
 import { atendimentoDoBloco } from "@/lib/plan-tecido/atendimento";
 import { ocultarNoMaterial, acharOculta, desocultarNoMaterial } from "@/lib/plan-tecido/oculta";
+import { comPc, foraDaProporcaoDaCor, naoUsada, promoverLimpa } from "@/lib/plan-tecido/grade-cor";
 import { temDistribuicao } from "@/lib/distribuicao-produto";
 
 type VarRow = { id: string; artigo_id: string; nome_variante: string | null; codigo_variante: string | null; cor_id: string | null; cor_apelido_id: string | null; cor: { nome: string | null } | null; apelido: { nome: string | null } | null };
 
 const comboKey = (cid?: string | null, aid?: string | null) => `${cid ?? ""}|${aid ?? ""}`;
 
-export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, readOnly = false, variantesGrupo, dist, acaoExtra, comCard = true }: { material: PtMaterial; onChange: (m: PtMaterial) => void; onRemove: () => void; laneCategoriaId?: string | null; paleta?: { artigo_id: string; papel: string }[]; readOnly?: boolean; variantesGrupo?: PtVariante[];
+export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, readOnly = false, variantesGrupo, dist, acaoExtra, comCard = true, grade }: { material: PtMaterial; onChange: (m: PtMaterial) => void; onRemove: () => void; laneCategoriaId?: string | null; paleta?: { artigo_id: string; papel: string }[]; readOnly?: boolean; variantesGrupo?: PtVariante[];
   /** Distribuição por produto (só com o módulo): `t1` = cores do Tecido 1 do card (p/ o "atende a" dos demais blocos). */
   dist?: { ligado: boolean; t1?: PtVariante[] };
   /** Ação extra na linha de ações (o "Distribuir por loja" do Tecido 1) — aparece também com o bloco travado. */
   acaoExtra?: ReactNode;
   /** A vaga tem card (modelo)? Só então o aviso do prod #9 manda "ajuste no Planejamento" (vaga sem card não tem card lá). */
-  comCard?: boolean }) {
+  comCard?: boolean;
+  /** E1 (conta única): o que a grade precisa do slot — proporção do card, "Tamanho em" e a grade da loja. Mudar o pç de uma cor refaz os
+   *  tamanhos por ela (`comPc`); sem isto (grade da loja ainda não chegou) o pç muda e os tamanhos ficam vazios. */
+  grade?: { proporcoes: Record<string, number> | null | undefined; tamanho_tipo: "letra" | "numero" | null | undefined; tamanhos: string[] } }) {
   const { tecidoArtigos, forroArtigos, categoriaNomeDe, fornecedorDe, artigoTemCategoria, artigoMap } = useArtigosTecido();
   const { data: coresCombos = [] } = useCoresCombos();
   const rotulo = material.tipo === "forro" ? "forro" : "tecido";
   // Distribuição por produto (spec R4/R14): só com o módulo. Tecido 1 = pç só leitura quando distribuído; demais blocos
   // (forro/Tecido 2…) = "atende a", com o pç = soma das cores atendidas (derivado pela normalização do PlanTecidoSheet).
   const ehT1 = material.tipo === "tecido" && Number(material.numero) === 1;
+  const gradeCtx = { proporcoes: grade?.proporcoes ?? null, tamanho_tipo: grade?.tamanho_tipo ?? null };
+  const tamanhosGrade = grade?.tamanhos ?? [];
   const distLigado = !!dist?.ligado;
   const atendimento = useMemo(
     () => (distLigado && !ehT1 && dist?.t1 ? atendimentoDoBloco(dist.t1, material.variantes) : null),
@@ -140,8 +146,9 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
   // pros outros cards do mesmo tecido. Oculta ⇒ peças zeradas (a cor sai da lista e da demanda; "+ adicionar cor" a re-lista).
   const ocultarVariante = (v: PtVariante) => onChange(ocultarNoMaterial(material, v));
   const removerDivergentes = () => onChange({ ...material, variantes: renum(material.variantes.filter((v) => !divergente(v))) });
+  // E1: o pç novo REFAZ os tamanhos pela conta única (fim do "104 × 1044"); 0 = cor "não usada" (a cor fica na vaga, sem tamanhos).
   const setGrade = (v: PtVariante, val: number) =>
-    onChange({ ...material, variantes: material.variantes.map((x) => (varKey(x) === varKey(v) ? { ...x, grade_total: val } : x)) });
+    onChange({ ...material, variantes: material.variantes.map((x) => (varKey(x) === varKey(v) ? comPc(x, val, gradeCtx, tamanhosGrade) : x)) });
 
   // UNIÃO VISUAL das variantes do grupo (Modo Plano, set/2026): as cores que OUTROS cards do mesmo
   // nome de tecido têm neste Tecido 1 mas ESTE não. Aparecem como linhas FANTASMA (esmaecidas, qtd 0
@@ -162,13 +169,12 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
     return out;
   }, [variantesGrupo, material.variantes]);
 
-  // Promover uma fantasma para variante real do material ao digitar peças (>0). Reusa o mesmo shape
-  // de `addDoArtigo`/`addPlanejada` (grade zerada), já com o grade_total digitado; o useEffect de
-  // auto-upgrade reconcilia a variante_tecido_id com o pool depois.
+  // Promover uma fantasma para variante real do material ao digitar peças (>0). E1 (desenho 5.3): a cor nasce LIMPA — só a identidade
+  // da cor + o pç digitado, com os tamanhos pela conta única; NÃO leva `id`/grades/distribuição/amarração do card vizinho de onde veio
+  // (levava, e duplicava). O useEffect de auto-upgrade reconcilia a variante_tecido_id com o pool depois.
   const promoverFantasma = (v: PtVariante, val: number) => {
     if (val <= 0) return; // 0 não promove: continua fantasma
-    const nova: PtVariante = { ...v, ordem: 0, grade_total: val, grades: v.grades ?? {}, oculta: false };
-    onChange({ ...material, variantes: renum([...material.variantes, nova]) });
+    onChange({ ...material, variantes: renum([...material.variantes, promoverLimpa(v, val, gradeCtx, tamanhosGrade)]) });
   };
 
   // nome completo "cor base - apelido": da variante real do artigo quando existir (o seed do Dev
@@ -399,16 +405,21 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             // Distribuição por produto: cor do T1 distribuída OU cor de bloco amarrada = pç SÓ LEITURA (derivado).
             // Levantado do antigo IIFE p/ alimentar tanto a 3ª linha de selos quanto os inputs à direita.
             const distribuida = !fantasma && distLigado && ehT1 && temDistribuicao(v.distribuicao);
+            // E1 (D3/D4/P3 = B): 0 pç = cor "não usada" — fica na vaga, apagadinha e editável (digitar pç > 0 a devolve).
+            const apagada = !fantasma && naoUsada(v);
+            // E1 (D2): tamanhos gravados fora do que a conta única daria para o pç — só aviso âmbar no pç (só Tecido 1: é a grade do card).
+            const foraProp = !fantasma && ehT1 && foraDaProporcaoDaCor(v, gradeCtx, tamanhosGrade);
             const servidas = !fantasma && atendimento ? (atendimento.porCor.get(varKey(v)) ?? []) : [];
             const temAtendeInterativo = !fantasma && !!atendimento && !!dist?.t1;
             // 3 LINHAS NA COLUNA DA COR (dono dez/2026): cor base · apelido · SELO PRINCIPAL [+ ícone de alerta "+N"].
             // Os MESMOS condicionais de antes (fantasma/divergente/planejada/multiFornecedor/distribuída/atende a);
             // só muda ONDE aparecem. Selos informativos listados por PRIORIDADE; o 1º aplicável vira o principal.
             // "divergente" e o aviso de soma de tamanhos NUNCA entram como texto na 3ª linha — sempre no ícone.
-            type Selo = { texto: string; className: string };
+            type Selo = { texto: string; className: string; dica?: string };
             const selos: Selo[] = [];
             if (distribuida) selos.push({ texto: "distribuído", className: "rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" });
             if (fantasma) selos.push({ texto: "do grupo", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground" });
+            if (apagada) selos.push({ texto: "não usada", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground", dica: "Cor sem peças: não vai para o card. Digite as peças para usar." });
             if (planejada) selos.push({ texto: "planejada", className: "rounded bg-amber-100 px-1 text-[9px] font-medium text-amber-700" });
             if (!fantasma && multiFornecedor) selos.push({ texto: nomeTecidoDaVariante(v), className: "max-w-[120px] truncate rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" });
             // Selo "atende a N" removido (dono dez/2026): o dropdown/popover "atende a" (AtendeAPopover,
@@ -431,7 +442,7 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
               // existe → cai em `auto` (altura natural pelas 3 linhas), comportamento idêntico ao de antes.
               // data-pt-primeira-var na 1ª linha (só Modo Plano, sinalizado por `variantesGrupo`): âncora
               // que o ModoPlanoView mede p/ empurrar o topo do resumo e alinhar a 1ª variante (encaixe do topo).
-              <div key={`${varKey(v)}-${vi}`} data-pt-primeira-var={variantesGrupo && vi === 0 ? "" : undefined} className={`flex h-[var(--h-var,auto)] items-center gap-2 border-t border-dashed py-1 text-xs first:border-t-0 ${div ? "rounded bg-red-50" : ""} ${fantasma ? "opacity-55" : ""}`}>
+              <div key={`${varKey(v)}-${vi}`} data-pt-primeira-var={variantesGrupo && vi === 0 ? "" : undefined} className={`flex h-[var(--h-var,auto)] items-center gap-2 border-t border-dashed py-1 text-xs first:border-t-0 ${div ? "rounded bg-red-50" : ""} ${fantasma || apagada ? "opacity-55" : ""}`}>
                 <VarianteSwatch nome={v.cor_nome ?? v.label ?? undefined} />
                 {/* Coluna da cor em 3 LINHAS FIXAS: cor base · apelido · selo principal (o ícone de alerta é coluna própria ao lado).
                     As 3 linhas existem sempre (apelido/selo vazios ocupam a altura) → toda variante tem a
@@ -440,7 +451,7 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                   <span className="block truncate">{cor}</span>
                   <span className="block min-h-[14px] truncate text-[10px] leading-tight text-muted-foreground">{apelido || " "}</span>
                   <span className="flex min-h-[14px] items-center">
-                    {seloPrincipal ? <span className={seloPrincipal.className}>{seloPrincipal.texto}</span> : <span className="text-[9px]">{" "}</span>}
+                    {seloPrincipal ? <span className={seloPrincipal.className} title={seloPrincipal.dica}>{seloPrincipal.texto}</span> : <span className="text-[9px]">{" "}</span>}
                   </span>
                 </span>
                 {/* COLUNA PRÓPRIA do ícone de alerta vermelho (dono dez/2026), alinhada na ALTURA DO CAMPO pç
@@ -473,6 +484,22 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                     O AtendeAPopover interativo fica junto do campo pç (linha de cima). */}
                 <span className="flex shrink-0 flex-col items-end justify-center gap-0.5">
                   <span className="flex items-center justify-end gap-1">
+                    {foraProp && (
+                      // E1 (D2, sinal "discreto" do desenho 5.1.4): âmbar, só um ícone junto do pç — o texto mora na dica (hover/foco). Não impede salvar.
+                      <TooltipProvider delayDuration={0}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button type="button" aria-label="fora da proporção" onClick={(e) => e.stopPropagation()}
+                              className="flex h-5 shrink-0 items-center text-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              <AlertTriangle className="h-3 w-3" aria-hidden />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent className="max-w-[260px] text-xs leading-snug">
+                            fora da proporção — os tamanhos do card não seguem a proporção. Mudar o pç ou a proporção os refaz.
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    )}
                     {temAtendeInterativo && (
                       <AtendeAPopover materialKey={materialKey} cor={v} bloco={material.variantes} t1={dist!.t1!} at={atendimento!}
                         consumo={material.consumo} rotulo={rotulo} nomeCor={nomeCorCurto} readOnly={readOnly}

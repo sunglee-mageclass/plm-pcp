@@ -335,7 +335,7 @@ describe("plan-tecido/engine", () => {
       expect(vPri?.variante_artigo_id).toBe("d30bac25");
     });
 
-    it("renumera por tipo e preserva Tecido 1 = numero 1; blocos distintos NÃO fundem", () => {
+    it("ordena por (tipo, numero) e numera pelo BOM (E1, Ruling 25): Tecido 1 = numero 1; blocos distintos NÃO fundem", () => {
       const mr: ModeloReal = {
         id: "M", ref: null, nome: null, subcolecao: null, subcolecao_id: null,
         linha_id: null, categoria_id: null, proporcoes: null, grade: {},
@@ -348,11 +348,12 @@ describe("plan-tecido/engine", () => {
         ],
       };
       const slot = slotDeModeloReal(mr, 0);
+      // E1 (T8): a ordem NÃO é a de chegada — é (tipo, numero) do BOM, tecido antes de forro (a mesma da derivação do banco)
       expect(slot.materiais.map((m) => [m.tipo, m.numero])).toEqual([
-        ["tecido", 1], ["forro", 1], ["tecido", 2], ["forro", 2],
+        ["tecido", 1], ["tecido", 2], ["forro", 1], ["forro", 2],
       ]);
       const tec1 = slot.materiais.find((m) => m.tipo === "tecido" && m.numero === 1);
-      expect(tec1?.artigo_id).toBe("A"); // 1º tecido na ordem estável continua sendo o Tecido 1
+      expect(tec1?.artigo_id).toBe("A"); // o bloco de numero 1 do BOM é o Tecido 1
       expect(tec1?.artigo_ids_extra).toBeUndefined(); // blocos distintos não geram substituto
     });
 

@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { NumberInput } from "@/components/shared/NumberInput";
 import type { PtSlot } from "@/lib/plan-tecido/types";
 import { proporcaoDoTamanho } from "@/lib/distribuicao-produto";
+import { comProporcao } from "@/lib/plan-tecido/grade-cor";
 import { tamanhosVisiveis, tipoEfetivo } from "@/lib/tamanho-exibicao";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,10 @@ export function GradeSection({ slot, onChange, tamanhos, readOnly = false }: { s
     // Congela os valores atuais sobre TODAS as chaves cadastradas — inclusive as escondidas pelo "Tamanho em"
     // (o filtro abaixo é só de EXIBIÇÃO; nunca reduz o que é gravado — G-plano ressalva #3).
     for (const k of keys) base[k] = valorDe(k);
-    onChange({ ...slot, proporcoes: { ...base, [t]: val } });
+    // E1 (conta única, desenho 5.3): a proporção nova REFAZ os tamanhos das cores do Tecido 1 do card (as não distribuídas e com peças) pela
+    // mesma conta do banco. O "antes" da comparação é a proporção EFETIVA que a tela mostrava (`base`, com o fallback do modelo) — digitar o mesmo
+    // valor não refaz nada (a grade à mão continua). A grade da loja é a REAL (`tamanhos`), nunca o FALLBACK de exibição.
+    onChange(comProporcao({ ...slot, proporcoes: base }, { ...base, [t]: val }, tamanhos ?? []));
   };
   // "Tamanho em" (frente Tamanho em, Tarefa 4): mostra só o lado escolhido (par sempre; solto do outro lado só se já
   // tiver valor — aí esmaecido, nunca some). O rascunho do slot manda (card: o do modelo; vaga: o da vaga).

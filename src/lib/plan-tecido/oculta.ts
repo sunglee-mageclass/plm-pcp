@@ -3,15 +3,16 @@
 // re-lista e DESOCULTA (nunca duplica). Usadas pelo MaterialBlock; testadas sem React.
 import type { PtMaterial, PtVariante } from "./types";
 import { varKey } from "./calc";
+import { comPc } from "./grade-cor";
 
 const comboKey = (cid?: string | null, aid?: string | null) => `${cid ?? ""}|${aid ?? ""}`;
 
-/** Oculta a cor `alvo` (por varKey) neste material: flag + peças e distribuição zeradas. */
+/** Oculta a cor `alvo` (por varKey) neste material: flag + peças e distribuição zeradas. O "x" e o 0 pç são o MESMO efeito sobre as peças
+ *  (E1, desenho 5.2/D4): é a conta do `comPc` com pç 0 ("não usada"), mais a marca `oculta` que esconde a cor da lista do grupo. */
 export function ocultarNoMaterial(m: PtMaterial, alvo: PtVariante): PtMaterial {
   return { ...m, variantes: m.variantes.map((x) => {
     if (varKey(x) !== varKey(alvo)) return x;
-    const { distribuicao: _d, ...resto } = x;
-    return { ...resto, oculta: true, grades: {}, grade_total: 0 };
+    return { ...comPc(x, 0, { proporcoes: null, tamanho_tipo: null }, []), oculta: true };
   }) };
 }
 

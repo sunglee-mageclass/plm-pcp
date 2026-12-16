@@ -62,6 +62,10 @@ export type ModeloReal = {
   created_at?: string | null;
 };
 
+/** Os tipos de bloco que o Plan. Tecido monta (P2 = A, 15/dez: a entretela fica no card e na reserva, fora do plano), na ordem em que aparecem
+ *  na tela — tecido antes de forro, como a derivação do banco. */
+const TIPOS_DO_PLANO: readonly PtMaterial["tipo"][] = ["tecido", "forro"];
+
 // id client-side estável desde a criação: o save PRESERVA esse id (não regenera), então o slot.id em
 // memória bate com o do banco após salvar → aplicar_ao_modelo/set_slot_oc não recebem id defasado.
 const slotVazio = (i: number): PtSlot => ({ id: crypto.randomUUID(), modelo_id: null, slot_index: i, nome: null, custos_adicionais: [], materiais: [] });
@@ -103,19 +107,25 @@ export function slotDeModeloReal(mr: ModeloReal, slotIndex: number): PtSlot {
   // de TODOS os artigos do grupo convivem no material, cada uma marcada com `variante_artigo_id` (=
   // artigo real da variante) — o `MaterialBlock` agrupa por fornecedor e reconstrói os badges. Assim
   // o substituto aparece como alternativa DO MESMO Tecido N (não como "Tecido 2"/"Forro 2" separado).
-  // A grade do Dev (`mr.grade`, por variante_numero do TECIDO 1) só vale p/ o Tecido 1; o grupo do
-  // Tecido 1 é o de menor `numero` de bloco entre os tecidos. numero exibido = sequencial por tipo
-  // (Tecido 1..n / Forro 1..n) na ordem de aparição dos GRUPOS.
-  const grupos = new Map<string, { tipo: PtMaterial["tipo"]; mats: typeof mr.materiais }>();
+  // A grade do Dev (`mr.grade`, por variante_numero do TECIDO 1) só vale p/ o Tecido 1 = o bloco `tecido` de `numero` 1 DO BOM.
+  // E1 (Ruling 25, desenho 5.3): os grupos são ordenados por (tipo, numero) e levam o `numero` do BOM — NÃO a ordem de chegada
+  // (a consulta do BOM não tem ORDER BY: o bloco nº 2 podia chegar antes e virar "Tecido 1", o caso do VESTIDO CLEO). É o mesmo
+  // que a derivação do banco faz (`_e1_plano_derivar`: blocos na ordem tipo, numero). P2 = A (dono, 15/dez): o Plan. Tecido é só
+  // tecido e forro — qualquer outro tipo que chegue aqui (entretela) é ignorado, nunca derruba a tela.
+  const grupos = new Map<string, { tipo: PtMaterial["tipo"]; numero: number; mats: typeof mr.materiais }>();
   for (const mat of mr.materiais) {
-    const k = `${mat.tipo}|${mat.numero}`;
+    if (!(TIPOS_DO_PLANO as readonly string[]).includes(mat.tipo)) continue;
+    const numero = Number(mat.numero) || 1;
+    const k = `${mat.tipo}|${numero}`;
     const g = grupos.get(k);
     if (g) g.mats.push(mat);
-    else grupos.set(k, { tipo: mat.tipo, mats: [mat] });
+    else grupos.set(k, { tipo: mat.tipo, numero, mats: [mat] });
   }
-  // PR11: cor base de cada variante do Tecido 1 do BOM — o 1º grupo de tecido (o mesmo que puxa a grade do Dev), com os
+  const gruposOrdenados = Array.from(grupos.values())
+    .sort((a, b) => TIPOS_DO_PLANO.indexOf(a.tipo) - TIPOS_DO_PLANO.indexOf(b.tipo) || a.numero - b.numero);
+  // PR11: cor base de cada variante do Tecido 1 do BOM — o grupo `tecido` nº 1 (o mesmo que puxa a grade do Dev), com os
   // substitutos — p/ reconhecer o casamento igual ao automático.
-  const gT1 = Array.from(grupos.values()).find((x) => x.tipo === "tecido");
+  const gT1 = gruposOrdenados.find((x) => x.tipo === "tecido" && x.numero === 1);
   const t1Mats = gT1?.mats ?? [];
   const corDoT1 = new Map(
     t1Mats.flatMap((m) => m.variantes.map((x) => [x.variante_tecido_id, x.cor_id ?? null] as const)),
@@ -126,13 +136,11 @@ export function slotDeModeloReal(mr: ModeloReal, slotIndex: number): PtSlot {
     variante_tecido_id: v.variante_tecido_id, cor_id: v.cor_id ?? null, cor_apelido_id: null,
     ordem: v.ordem, multiplicador: 1, grades: {}, grade_total: 0,
   }));
-  const seqPorTipo: Partial<Record<PtMaterial["tipo"], number>> = {};
-  const materiais: PtMaterial[] = Array.from(grupos.values()).map((g, mi) => {
-    const numero = (seqPorTipo[g.tipo] = (seqPorTipo[g.tipo] ?? 0) + 1);
+  const materiais: PtMaterial[] = gruposOrdenados.map((g, mi) => {
+    const numero = g.numero; // o do BOM (Ruling 25) — não uma sequência pela ordem de chegada
     const principal = g.mats[0]; // 1º artigo do grupo = principal (ordem estável da partição)
     const extras = g.mats.slice(1).map((m) => m.artigo_id).filter((id): id is string => !!id);
-    // Só o TECIDO 1 (1º grupo de tecido na ordem de aparição = numero exibido 1) puxa a grade do Dev
-    // (chaveada por variante_numero do bloco do Tecido 1; o grupo do Tecido 1 sempre é o 1º tecido).
+    // Só o TECIDO 1 (`tecido` nº 1 do BOM) puxa a grade do Dev (chaveada por variante_numero do bloco do Tecido 1).
     const puxaGradeDev = g.tipo === "tecido" && numero === 1;
     const ehT1 = g.tipo === "tecido" && numero === 1;
     // Lote A fix2 · N1: a lista ordenada por `ordem` (a MESMA que produz `variantes` abaixo) — o `blocoStub` do

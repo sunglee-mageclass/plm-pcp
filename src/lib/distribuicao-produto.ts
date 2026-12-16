@@ -6,13 +6,19 @@
 // `grades` guarda as células RESOLVIDAS: a calculada (round(proporção × Base)) quando > 0 e a corrigida à mão SEMPRE
 // (até 0). `manuais` = tamanhos corrigidos à mão (P-09 = D) — mudar a Base/proporção não os toca (P-23 = A).
 // Linha de loja com Base 0 e sem célula à mão NÃO existe (R8: o NumberInput não distingue vazio de 0).
+// E1 (P1 = A, Ruling 26): a linha ganha `pc?` — o pç da loja FIXADO pela redistribuição do banco (`_e1_dist_refazer`, quando o Planejamento muda o
+// total da cor). Com `pc`, as células não-manuais da loja = a CONTA ÚNICA do pç (`destrincharGrade`), e a Base é só informativa (⌊pc ÷ Σ pesos⌋).
+// Digitar a Base apaga o `pc` (volta ao modelo de antes: round(proporção × Base)). Linha sem `pc` = como sempre.
 import { ladoTamanho, parseTamanho, type TamanhoTipo } from "@/lib/tamanho";
+// Import circular de propósito (grade-proporcao.ts importa daqui `proporcaoDoTamanho`/`tamanhosDoTipo`/`tipoDoProduto`): só se usa dentro de
+// funções, nunca no topo do módulo — a ligação é resolvida na hora da chamada nos dois sentidos.
+import { destrincharGrade } from "@/lib/grade-proporcao";
 
 // `ocultas` ("Tamanho em", fix M-2 da revisão T4): células corrigidas À MÃO de tamanhos que o "Tamanho em" atual
 // ESCONDE (loja com tamanhos soltos: trocar Letra→Número tira PP…GG da lista). Guardadas à parte — NÃO entram em
 // `grades` (logo não contam no pç/totais nem no Direcionamento, que só lê `grades`) — e voltam como manuais quando o
 // lado volta. Ausente quando vazia (a linha fica byte a byte igual à de antes para quem não troca de lado).
-export type DistLoja = { base: number; grades: Record<string, number>; manuais: string[]; ocultas?: Record<string, number> };
+export type DistLoja = { base: number; grades: Record<string, number>; manuais: string[]; ocultas?: Record<string, number>; pc?: number };
 export type Distribuicao = Record<string, DistLoja>;
 export type Proporcoes = Record<string, number> | null | undefined;
 export type CelulaVista = { valor: number; calculado: number; manual: boolean };
@@ -71,7 +77,22 @@ function linhaLimpa(l: Partial<DistLoja> | null | undefined): DistLoja {
   const ocultasRaw = l?.ocultas && typeof l.ocultas === "object" && !Array.isArray(l.ocultas) ? l.ocultas : {};
   const ocultas: Record<string, number> = {};
   for (const [k, v] of Object.entries(ocultasRaw)) if (!manuais.includes(k)) ocultas[k] = inteiro(v);
-  return Object.keys(ocultas).length ? { base: inteiro(l?.base), grades, manuais, ocultas } : { base: inteiro(l?.base), grades, manuais };
+  const pc = inteiro(l?.pc);
+  return { base: inteiro(l?.base), grades, manuais, ...(Object.keys(ocultas).length ? { ocultas } : {}), ...(pc > 0 ? { pc } : {}) };
+}
+
+/** As células CALCULADAS de uma linha, por tamanho da lista: com `pc` = a conta única do pç da loja (o banco gravou assim); sem `pc` =
+ *  round(proporção × Base). `grade` = a grade INTEIRA da loja (a conta do banco roda sobre ela; as células de fora de `tamanhos` não aparecem);
+ *  `tipo` = o "Tamanho em" (só conta no "sem proporção"). */
+function calculadasDaLinha(x: DistLoja, prop: Proporcoes, tamanhos: string[], grade?: string[], tipo?: TamanhoTipo | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  if ((x.pc ?? 0) > 0) {
+    const dest = destrincharGrade(x.pc as number, prop, grade ?? tamanhos, tipo ?? null);
+    for (const t of tamanhos) out[t] = dest[t] ?? 0;
+  } else {
+    for (const t of tamanhos) out[t] = celulaCalculada(prop, t, x.base);
+  }
+  return out;
 }
 
 /** Recalcula UMA linha: não-manuais = calculado (> 0 guardado); manuais ficam. Só os tamanhos da lista (R11).
@@ -80,8 +101,9 @@ function linhaLimpa(l: Partial<DistLoja> | null | undefined): DistLoja {
  *  manual quando o tamanho reaparece. Tamanho fora da grade inteira segue descartado (saiu do cadastro). Sem `grade`:
  *  EXATAMENTE o comportamento de antes (as `ocultas` recebidas só passam adiante, intocadas). Para os tamanhos da
  *  lista o resultado é sempre o mesmo de antes. */
-export function recalcularLinha(l: Partial<DistLoja> | null | undefined, prop: Proporcoes, tamanhos: string[], grade?: string[]): DistLoja {
+export function recalcularLinha(l: Partial<DistLoja> | null | undefined, prop: Proporcoes, tamanhos: string[], grade?: string[], tipo?: TamanhoTipo | null): DistLoja {
   const x = linhaLimpa(l);
+  const calc = calculadasDaLinha(x, prop, tamanhos, grade, tipo);
   const valorManual = new Map<string, number>();
   for (const t of x.manuais) valorManual.set(t, x.grades[t] ?? 0);
   // com a grade inteira, a oculta que voltou para a lista vira manual de novo (depois das manuais já visíveis)
@@ -91,7 +113,7 @@ export function recalcularLinha(l: Partial<DistLoja> | null | undefined, prop: P
   for (const t of tamanhos) {
     if (manuais.includes(t)) grades[t] = valorManual.get(t) ?? 0;
     else {
-      const c = celulaCalculada(prop, t, x.base);
+      const c = calc[t];
       if (c > 0) grades[t] = c;
     }
   }
@@ -99,17 +121,17 @@ export function recalcularLinha(l: Partial<DistLoja> | null | undefined, prop: P
   if (grade) {
     for (const [t, q] of valorManual) if (!tamanhos.includes(t) && grade.includes(t)) ocultas[t] = q;
   } else ocultas = { ...(x.ocultas ?? {}) };
-  return Object.keys(ocultas).length ? { base: x.base, grades, manuais, ocultas } : { base: x.base, grades, manuais };
+  return { base: x.base, grades, manuais, ...(Object.keys(ocultas).length ? { ocultas } : {}), ...(x.pc ? { pc: x.pc } : {}) };
 }
 
-const existe = (l: DistLoja) => l.base > 0 || l.manuais.length > 0 || Object.keys(l.ocultas ?? {}).length > 0;
+const existe = (l: DistLoja) => l.base > 0 || (l.pc ?? 0) > 0 || l.manuais.length > 0 || Object.keys(l.ocultas ?? {}).length > 0;
 
 /** Normaliza a distribuição de UMA cor (R6/R8): recalcula as não-manuais e tira a linha vazia. Sem `tamanhos` (grade
  *  ainda não carregou) só limpa os tipos — mantém as células gravadas. Idempotente. */
-export function normalizarDistribuicao(d: Distribuicao | null | undefined, prop: Proporcoes, tamanhos: string[], grade?: string[]): Distribuicao {
+export function normalizarDistribuicao(d: Distribuicao | null | undefined, prop: Proporcoes, tamanhos: string[], grade?: string[], tipo?: TamanhoTipo | null): Distribuicao {
   const out: Distribuicao = {};
   for (const [loja, l] of Object.entries(d ?? {})) {
-    const x = tamanhos.length ? recalcularLinha(l, prop, tamanhos, grade) : linhaLimpa(l);
+    const x = tamanhos.length ? recalcularLinha(l, prop, tamanhos, grade, tipo) : linhaLimpa(l);
     if (existe(x)) out[loja] = x;
   }
   return out;
@@ -135,13 +157,14 @@ export function totaisDaDistribuicao(d: Distribuicao | null | undefined): { grad
 }
 
 /** Vista de UMA linha (loja × cor) p/ a tabela: valor (manual ou calculado), calculado e se é manual, por tamanho. */
-export function linhaVista(l: DistLoja | null | undefined, prop: Proporcoes, tamanhos: string[]): { base: number; celulas: Record<string, CelulaVista>; total: number } {
+export function linhaVista(l: DistLoja | null | undefined, prop: Proporcoes, tamanhos: string[], grade?: string[], tipo?: TamanhoTipo | null): { base: number; celulas: Record<string, CelulaVista>; total: number } {
   const base = inteiro(l?.base);
   const manuais = new Set(l?.manuais ?? []);
+  const calc = calculadasDaLinha(linhaLimpa(l), prop, tamanhos, grade, tipo);
   const celulas: Record<string, CelulaVista> = {};
   let total = 0;
   for (const t of tamanhos) {
-    const calculado = celulaCalculada(prop, t, base);
+    const calculado = calc[t];
     const manual = manuais.has(t);
     const valor = manual ? inteiro(l?.grades?.[t]) : calculado;
     celulas[t] = { valor, calculado, manual };
@@ -172,7 +195,8 @@ function comLinha(d: Distribuicao, loja: string, l: DistLoja): Distribuicao {
 
 /** Base da loja × cor: recalcula as não-manuais dessa linha (P-23). */
 export function definirBase(d: Distribuicao, loja: string, base: number, prop: Proporcoes, tamanhos: string[], grade?: string[]): Distribuicao {
-  const a = linhaLimpa(d[loja]);
+  // E1 (Ruling 26): digitar a Base APAGA o `pc` da loja — a linha volta ao modelo de antes (round(proporção × Base)).
+  const { pc: _pc, ...a } = linhaLimpa(d[loja]);
   return comLinha(d, loja, recalcularLinha({ ...a, base: inteiro(base) }, prop, tamanhos, grade));
 }
 
@@ -263,22 +287,22 @@ export function aplicarConfigPorCor(
 export const devePrePreencher = (d: Distribuicao | null | undefined): boolean => !temDistribuicao(d);
 
 /** Quadradinho digitado: vira "à mão" se ≠ calculado; igual ao calculado = volta a calculado (R9). */
-export function definirCelula(d: Distribuicao, loja: string, t: string, valor: number, prop: Proporcoes, tamanhos: string[], grade?: string[]): Distribuicao {
+export function definirCelula(d: Distribuicao, loja: string, t: string, valor: number, prop: Proporcoes, tamanhos: string[], grade?: string[], tipo?: TamanhoTipo | null): Distribuicao {
   const a = linhaLimpa(d[loja]);
   const v = inteiro(valor);
   const manuais = a.manuais.filter((x) => x !== t);
   const grades = { ...a.grades };
-  if (v !== celulaCalculada(prop, t, a.base)) {
+  if (v !== (calculadasDaLinha(a, prop, tamanhos, grade, tipo)[t] ?? celulaCalculada(prop, t, a.base))) {
     manuais.push(t);
     grades[t] = v;
   }
-  return comLinha(d, loja, recalcularLinha({ base: a.base, grades, manuais, ...(a.ocultas ? { ocultas: a.ocultas } : {}) }, prop, tamanhos, grade));
+  return comLinha(d, loja, recalcularLinha({ base: a.base, grades, manuais, ...(a.ocultas ? { ocultas: a.ocultas } : {}), ...(a.pc ? { pc: a.pc } : {}) }, prop, tamanhos, grade, tipo));
 }
 
 /** "↺ voltar ao calculado". */
-export function voltarAoCalculado(d: Distribuicao, loja: string, t: string, prop: Proporcoes, tamanhos: string[], grade?: string[]): Distribuicao {
+export function voltarAoCalculado(d: Distribuicao, loja: string, t: string, prop: Proporcoes, tamanhos: string[], grade?: string[], tipo?: TamanhoTipo | null): Distribuicao {
   const a = linhaLimpa(d[loja]);
-  return comLinha(d, loja, recalcularLinha({ ...a, manuais: a.manuais.filter((x) => x !== t) }, prop, tamanhos, grade));
+  return comLinha(d, loja, recalcularLinha({ ...a, manuais: a.manuais.filter((x) => x !== t) }, prop, tamanhos, grade, tipo));
 }
 
 /** Proporção digitada na linha "Proporção por tamanho" do dialog: congela os tamanhos exibidos nas chaves cheias

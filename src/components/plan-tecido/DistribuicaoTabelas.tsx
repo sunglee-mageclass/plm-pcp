@@ -126,6 +126,8 @@ export function DistribuicaoTabelas(p: {
   modo: "edicao" | "impressao";
   slotKey: string;
   tamanhos: string[];
+  /** A grade INTEIRA da loja (a conta única do pç da loja roda sobre ela — E1/P1 = A). Ausente = só `tamanhos`. */
+  grade?: string[];
   tipo: TamanhoTipo;
   prop: Record<string, number>;
   cores: CorDist[];
@@ -144,7 +146,7 @@ export function DistribuicaoTabelas(p: {
   const bloqueado = imp || !!p.readOnly;
   const esmaecido = (t: string) => ((p.prop[t] ?? 0) > 0 ? "" : "opacity-50");
   const somaProp = p.tamanhos.reduce((s, t) => s + (p.prop[t] ?? 0), 0);
-  const vista = (corKey: string, loja: string) => linhaVista(p.dists[corKey]?.[loja], p.prop, p.tamanhos);
+  const vista = (corKey: string, loja: string) => linhaVista(p.dists[corKey]?.[loja], p.prop, p.tamanhos, p.grade, p.tipo);
   // T6 fix1 · m8: em modo só-leitura (sem permissão de editar) a célula mostra TEXTO, igual à impressão — não
   // um NumberInput desabilitado esmaecido. O pedido é "ver e imprimir", não "ver um formulário travado".
   // Pedido do dono 26/set: todo campo numérico CENTRALIZADO (estavam deslocados p/ a esquerda) — `text-center`

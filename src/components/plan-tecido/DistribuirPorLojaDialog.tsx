@@ -117,7 +117,7 @@ export function DistribuirPorLojaDialog({ fonte, readOnly, motivoSoLeitura, pres
     return {
       prop: Object.fromEntries(tamanhos.map((t) => [t, proporcaoDoTamanho(fonte.proporcoes, t)])) as Record<string, number>,
       dists: Object.fromEntries(
-        [...chaves].map((k) => [k, normalizarDistribuicao(fonte.distInicial[k], fonte.proporcoes, tamanhos, tamanhosGrade)]),
+        [...chaves].map((k) => [k, normalizarDistribuicao(fonte.distInicial[k], fonte.proporcoes, tamanhos, tamanhosGrade, tipo)]),
       ) as Record<string, Distribuicao>,
     };
   });
@@ -188,13 +188,15 @@ export function DistribuirPorLojaDialog({ fonte, readOnly, motivoSoLeitura, pres
   }, [slotKey]);
   const presentesAqui = presentes.filter((p) => pathEhDoProduto(p.campoFocado, slotKey));
 
+  // E1 (P1 = A, Ruling 26): a linha com `pc` (o pç da loja que o banco refez) tem as células da CONTA ÚNICA — por isso `tipo` e a grade INTEIRA
+  // (`tamanhosGrade`) seguem até `recalcularLinha`/`linhaVista`. Digitar a Base apaga o `pc` (`definirBase`).
   const setBase = (k: string, loja: string, v: number) => setDists((d) => ({ ...d, [k]: definirBase(d[k] ?? {}, loja, v, prop, tamanhos, tamanhosGrade) }));
-  const setCel = (k: string, loja: string, t: string, v: number) => setDists((d) => ({ ...d, [k]: definirCelula(d[k] ?? {}, loja, t, v, prop, tamanhos, tamanhosGrade) }));
-  const voltar = (k: string, loja: string, t: string) => setDists((d) => ({ ...d, [k]: voltarAoCalculado(d[k] ?? {}, loja, t, prop, tamanhos, tamanhosGrade) }));
+  const setCel = (k: string, loja: string, t: string, v: number) => setDists((d) => ({ ...d, [k]: definirCelula(d[k] ?? {}, loja, t, v, prop, tamanhos, tamanhosGrade, tipo) }));
+  const voltar = (k: string, loja: string, t: string) => setDists((d) => ({ ...d, [k]: voltarAoCalculado(d[k] ?? {}, loja, t, prop, tamanhos, tamanhosGrade, tipo) }));
   const setPropT = (t: string, v: number) => {
     const np = definirProporcao(prop, tamanhos, t, v);
     setProp(np);
-    setDists((d) => Object.fromEntries(Object.entries(d).map(([k, x]) => [k, normalizarDistribuicao(x, np, tamanhos, tamanhosGrade)])));
+    setDists((d) => Object.fromEntries(Object.entries(d).map(([k, x]) => [k, normalizarDistribuicao(x, np, tamanhos, tamanhosGrade, tipo)])));
   };
   const pedirFechar = () => (dirty && !readOnly ? setConfirmarDescarte(true) : onClose());
 
@@ -267,7 +269,7 @@ export function DistribuirPorLojaDialog({ fonte, readOnly, motivoSoLeitura, pres
     </div>
   );
   const tabelas = (modo: "edicao" | "impressao") => (
-    <DistribuicaoTabelas modo={modo} slotKey={slotKey} tamanhos={tamanhos} tipo={tipo} prop={prop} cores={cores} dists={dists}
+    <DistribuicaoTabelas modo={modo} slotKey={slotKey} tamanhos={tamanhos} grade={tamanhosGrade} tipo={tipo} prop={prop} cores={cores} dists={dists}
       lojas={lojas} readOnly={readOnly} onProp={setPropT} onBase={setBase} onCel={setCel} onVoltar={voltar}
       onRecalcularConfig={modo === "edicao" && !readOnly && !!fonte.linhaId ? recalcularPelaConfig : undefined} />
   );

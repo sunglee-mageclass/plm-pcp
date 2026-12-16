@@ -10,7 +10,7 @@ import { OcHoverResumo } from "./OcHoverResumo";
 import type { SituacaoOcRow } from "@/lib/plan-tecido/useSituacaoOcs";
 import type { DragHandle } from "./dnd";
 import { necessidadePorTecido, fmtMetros } from "@/lib/plan-tecido/calc";
-import { ehTecido1, materiaisParaAplicar } from "@/lib/plan-tecido/atendimento";
+import { ehTecido1, materiaisParaAplicar, tecido1Do } from "@/lib/plan-tecido/atendimento";
 import { varKey } from "@/lib/plan-tecido/calc";
 import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
 import type { CorDist } from "./DistribuicaoTabelas";
@@ -289,15 +289,11 @@ export function ModelCard({
   const open = openProp ?? openLocal;
   const toggleOpen = onToggleOpen ?? (() => setOpenLocal((o) => !o));
   // Índice (no array original `slot.materiais`) do "Tecido 1" — o que dá nome à faixa no Modo Plano.
-  // MESMO critério do ModoPlanoView (`tec1 = materiais.find(tipo tecido && artigo_id)`): o 1º tecido
-  // COM artigo escolhido; fallback p/ o 1º tecido (sem artigo) se nenhum tiver. Só esse bloco recebe
-  // a união de variantes do grupo (`variantesGrupoT1`) — casar o critério evita aplicar a união de um
-  // material a outro (desalinhamento). -1 se não houver material de tecido → nenhuma fantasma.
-  const tec1Idx = (() => {
-    const comArtigo = slot.materiais.findIndex((m) => m.tipo === "tecido" && m.artigo_id);
-    if (comArtigo >= 0) return comArtigo;
-    return slot.materiais.findIndex((m) => m.tipo === "tecido");
-  })();
+  // MESMO critério do ModoPlanoView (`tecido1Do`): o bloco `tecido` nº 1 (E1, Ruling 25); sem nº 1, o 1º tecido COM
+  // artigo escolhido e, por último, o 1º tecido (sem artigo). Só esse bloco recebe a união de variantes do grupo
+  // (`variantesGrupoT1`) — casar o critério evita aplicar a união de um material a outro (desalinhamento).
+  // -1 se não houver material de tecido → nenhuma fantasma.
+  const tec1Idx = slot.materiais.indexOf(tecido1Do(slot.materiais) as PtMaterial);
   const [confirmGrade, setConfirmGrade] = useState(false);
   const [aplicandoGrade, setAplicandoGrade] = useState(false);
   // Guarda vazio-sobre-preenchido (backend RAISE P0001, hint 'plan_tecido_sobrescrita'):
@@ -1022,6 +1018,7 @@ export function ModelCard({
                         key={m.id ?? i}
                         material={m}
                         comCard={!!slot.modelo_id}
+                        grade={{ proporcoes: slot.proporcoes, tamanho_tipo: slot.tamanho_tipo, tamanhos: tamanhos ?? [] }}
                         readOnly={!!travado}
                         laneCategoriaId={slot.categoria_tecido_id ?? null}
                         paleta={paleta}

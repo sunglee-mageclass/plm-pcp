@@ -17,6 +17,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FotoCarrossel } from "./FotoCarrossel";
 import { usePedidoFotos } from "./usePedidoFotos";
 import { chaveFocoSlot } from "@/lib/plan-tecido/foco";
+import { tecido1Do } from "@/lib/plan-tecido/atendimento";
 
 // "Modo Plano" (set/2026) — view alternativa do Plan. Tecido: uma FAIXA horizontal por NOME de
 // tecido (Tecido 1), com resumo alinhado por variante à esquerda + a trilha de cards à direita.
@@ -278,11 +279,9 @@ function FaixaModoPlano({
   // do grupo tem no seu Tecido 1. Passada aos cards p/ exibirem as faltantes com qtd 0 (fantasma,
   // editável — digitar promove). NÃO grava; é só apresentação (o card real só ganha a cor ao
   // digitar). Ordem canônica = 1ª aparição (mesma ordem em todos → linhas batem com o resumo).
-  // "Tecido 1" POR CARD = o 1º tecido COM artigo (fallback 1º tecido) — MESMO critério do
-  // `tec1Idx` do ModelCard, p/ a união casar o bloco que a exibe (não um material de outro numero).
-  const tec1DoSlot = (slot: PtSlot) =>
-    slot.materiais.find((m) => m.tipo === "tecido" && m.artigo_id) ??
-    slot.materiais.find((m) => m.tipo === "tecido");
+  // "Tecido 1" POR CARD = o bloco `tecido` nº 1 (E1, Ruling 25; sem nº 1: o 1º tecido COM artigo, depois o 1º tecido) — MESMO critério
+  // do `tec1Idx` do ModelCard (`tecido1Do`), p/ a união casar o bloco que a exibe (não um material de outro numero).
+  const tec1DoSlot = (slot: PtSlot) => tecido1Do(slot.materiais);
   const uniaoVariantesT1: PtVariante[] = [];
   const vistas = new Set<string>();
   for (const { slot } of itens) {

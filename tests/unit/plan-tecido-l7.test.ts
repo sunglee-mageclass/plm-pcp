@@ -478,7 +478,7 @@ describe("prod #9 — pç ≠ soma dos tamanhos: aviso, sem redistribuir", () =>
     expect(somaTamanhosDivergente({ grade_total: 0, grades: { "38|P": 3 } })).toBe(3);
   });
 
-  it("MaterialBlock mostra o aviso âmbar e o pç continua sendo gravado sozinho (sem redistribuir)", () => {
+  it("MaterialBlock mostra o aviso âmbar; o pç novo REFAZ os tamanhos pela conta única (E1 T8 — antes só trocava o grade_total)", () => {
     const mb = ler("src/components/plan-tecido/MaterialBlock.tsx");
     expect(mb).toContain("somaTamanhosDivergente(v)");
     expect(mb).toContain("os tamanhos somam {soma} — {ondeAjustarTamanhos}");
@@ -490,9 +490,10 @@ describe("prod #9 — pç ≠ soma dos tamanhos: aviso, sem redistribuir", () =>
     // B1: key com o índice (cor duplicada no material não colide)
     expect(mb).toContain("key={`${varKey(v)}-${i}`}");
     expect(mb).toContain("text-amber-700");
-    // setGrade intocado: só troca o grade_total (o mapa por tamanho não é recalculado aqui)
+    // E1 (T8): o setGrade passa pela conta única (`comPc`) — o pç novo refaz o mapa por tamanho (fim do "104 × 1044"); o aviso fica p/ o que
+    // já veio do banco com pç ≠ soma. O comportamento fino está em tests/unit/plan-tecido-grade-unica.test.ts.
     expect(mb).toContain(
-      "const setGrade = (v: PtVariante, val: number) =>\n    onChange({ ...material, variantes: material.variantes.map((x) => (varKey(x) === varKey(v) ? { ...x, grade_total: val } : x)) });",
+      "const setGrade = (v: PtVariante, val: number) =>\n    onChange({ ...material, variantes: material.variantes.map((x) => (varKey(x) === varKey(v) ? comPc(x, val, gradeCtx, tamanhosGrade) : x)) });",
     );
   });
 });
