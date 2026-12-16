@@ -72,6 +72,12 @@ describe("Manual — Planejamento › Grade: a conta sem repartir a sobra", () =
     expect(t).toMatch(/menor forma/);
     expect(t).toMatch(/2-4-6-6 vale como 1-2-3-3/);
     expect(t).toMatch(/5 peças em 1-2-3-3/);
+    // a conta é por LOTES inteiros da proporção (1-2-3-3 = lote de 9): 74 = 8 lotes + 2; 80 = 8 lotes + 8 (NÃO o piso de cada fatia, que daria 8/17/26/26)
+    expect(t).toMatch(/lotes inteiros/);
+    expect(t).toMatch(/lote de 9 peças/);
+    expect(t).toMatch(/80 peças também são 8 lotes \(8\/16\/24\/24\) e sobram 8/);
+    expect(t).toMatch(/sobra é sempre menor que um lote/);
+    expect(t).not.toMatch(/parte inteira que cabe no total/);
     expect(t).toMatch(/Sem proporção[^"]*por igual/);
     expect(t).toMatch(/mudar a proporção[^"]*mantém o total/i);
   });
@@ -95,6 +101,9 @@ describe("Manual — a sobra pela proporção: aviso vermelho, diálogo de confi
     expect(t()).toMatch(/Sobram 2 peças pela proporção nesse total/);
     expect(t()).toMatch(/Confirmar a sobra pela proporção\?/);
     for (const parte of ["foto", "nome do modelo", "SKU", "proporção", "total", "grade"]) expect(t(), parte).toContain(parte);
+    // Ruling 83: o campo SKU do diálogo mostra a REF do produto por enquanto — o Manual não promete mais do que a tela entrega
+    expect(t()).toMatch(/o SKU \(por enquanto, a REF do produto\)/);
+    expect(ajuda(PT, "como-usar", "salvar-passos")).toMatch(/SKU \(por enquanto, a REF do produto\)/);
     expect(t()).toMatch(/croqui[^"]*desenho técnico[^"]*referência/); // a hierarquia da foto
     expect(t()).toMatch(/editar ali mesmo/);
     expect(t()).toMatch(/sai da lista/);
@@ -138,6 +147,8 @@ describe("Manual — as 5 mensagens da cor, com o texto exato e na ordem", () =>
     expect(itens[0]).toMatch(/^“não fecha” \(vermelho\)/);
     expect(itens[0]).toMatch(/A grade de Azul não fecha: total 91, tamanhos somam 90/);
     expect(itens[0]).toMatch(/não é a sobra pela proporção/);
+    expect(itens[0]).toMatch(/com o cálculo automático desligado — a proporção que mudou depois de uma confirmação/); // ligado, mudar a proporção refaz os tamanhos
+    expect(itens[0]).toMatch(/com ele ligado, mudar a proporção refaz os tamanhos e a sobra volta a aparecer em vermelho/);
     expect(itens[1]).toMatch(/^“Sobram 2 peças pela proporção nesse total” \(vermelho\)/);
     expect(itens[2]).toMatch(/^“Confirmado por NOME em dd\/mm\/aaaa · sobram 2” \(cinza\)/);
     expect(itens[3]).toMatch(/^“NOME, esta cor está com total que não se encaixa na proporção, sobrando 2 peças\.” \(âmbar\)/);
@@ -212,10 +223,13 @@ describe("Manual — Plan. Tecido: Salvar único, diálogo da sobra, Criar cards
     expect(t).toMatch(/Salvar grava o plano e os cards juntos/);
     expect(t).toMatch(/tudo ou nada/);
     expect(t).toMatch(/Tirar todas as cores do card\?/);
-    // o aviso depois do Salvar: o texto REAL ("feita à mão no Planejamento" saiu) e só para cor que estava fora da proporção
+    // o aviso depois do Salvar: o texto REAL ("feita à mão no Planejamento" saiu); vale para a cor fora da proporção E para a que o sistema já tinha repartido (o âmbar "não se encaixa" — o
+    // próprio exemplo, 10/20/30/31 = 91, é dessa classe; `salvar-cards.ts` `textoAvisos` e `_e1_fora_da_proporcao` na conta nova)
     expect(t).toMatch(/Grade refeita pela proporção: VESTIDO X · AZUL \(era 10\/20\/30\/31, agora 10\/20\/30\/30\)/);
     expect(t).not.toMatch(/feita à mão no Planejamento/);
     expect(t).toMatch(/fora da proporção/);
+    expect(t).toMatch(/também para a que o sistema já tinha repartido antes, a do aviso âmbar “não se encaixa na proporção”, como esta de 10\/20\/30\/31/);
+    expect(t).not.toMatch(/só para a cor cujos tamanhos estavam fora da proporção/);
     expect(t).toMatch(/Distribuição por loja refeita/);
     expect(passos.length).toBeGreaterThanOrEqual(5);
   });
@@ -249,6 +263,10 @@ describe("Manual — Plan. Tecido: Salvar único, diálogo da sobra, Criar cards
     expect(t).toMatch(/“Cancelar” não grava nem cria nada/);
     expect(t).toMatch(/a seleção continua/);
     expect(t).toMatch(/âmbar/); // a cor repartida antes também entra, porque o card novo é calculado pela regra nova
+    // 2 casos de verdade (`conduzirCriarCards`): o Salvar prévio para no diálogo (nada gravado) OU o plano já estava salvo e o diálogo vem antes de criar (Cancelar não cria; o plano salvo continua salvo)
+    expect(t).toMatch(/ainda nada foi gravado/);
+    expect(t).toMatch(/aí o plano já está salvo/);
+    expect(t).toMatch(/“Cancelar” não cria nenhum \(o plano salvo continua salvo\)/);
   });
 
   it("'grade-cor': pç = total digitado; tamanhos refeitos sem repartir a sobra; o estado de cada cor; 0 pç = não usada; cor com CQ/Direcionamento não sai pelo Plan. Tecido", () => {
