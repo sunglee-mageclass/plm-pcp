@@ -23,7 +23,7 @@ import { hasDb, ehBancoLocal, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
 
 const URL = dbUrl();
 // So roda quando pedido explicitamente E a R13 esta COMMITada (checado no beforeAll).
-const ligado = hasDb && ehBancoLocal && process.env.URG_R13_REAL === "1";
+const ligado = hasDb && ehBancoLocal() && process.env.URG_R13_REAL === "1";
 
 let r13Commitada = false;
 

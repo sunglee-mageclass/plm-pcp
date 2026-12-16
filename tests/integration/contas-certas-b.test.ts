@@ -6,8 +6,8 @@ import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, USER_TESTE, ehBancoLocal 
 import type { Client } from "pg";
 import { md5CamadaSucessor } from "./camada-helpers";
 
-// L3 (revisão G-migration): SÓ na cópia local. Sem DATABASE_URL o db.ts cai em /tmp/dburl.txt (PRODUÇÃO) — este arquivo
-// faz DML (tenant_config, ref_sequencia, auth.users) em transação revertida e nunca deve rodar lá.
+// L3 (revisão G-migration): SÓ na cópia local. Sem DATABASE_URL o db.ts usa a cópia local (127.0.0.1:54422); banco remoto só com
+// ALLOW_REMOTE_DB=1 (decisão do dono) — este arquivo faz DML (tenant_config, ref_sequencia, auth.users) em transação revertida e nunca deve rodar fora da cópia.
 const RODA = hasDb && ehBancoLocal();
 
 const MD5 = {

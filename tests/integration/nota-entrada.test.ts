@@ -2,9 +2,9 @@
  * DATA DA NOTA DE ENTRADA nas 5 OCs — integração em BEGIN…ROLLBACK: NADA é gravado.
  * Spec: docs/superpowers/specs/2026-09-24-data-nota-entrada-design.md · Plano: docs/superpowers/plans/2026-09-24-data-nota-entrada.md
  *
- * ⚠️ SÓ NA CÓPIA LOCAL (DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres). Fora dela a suíte INTEIRA se
- * pula (nunca roda contra produção / `/tmp/dburl.txt`): DDL em transação contra produção trava o app de todas as lojas mesmo
- * com ROLLBACK (incidente 23/set).
+ * ⚠️ SÓ NA CÓPIA LOCAL (DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres; sem DATABASE_URL o db.ts já usa a
+ * cópia local, e banco remoto só com ALLOW_REMOTE_DB=1). Fora dela a suíte INTEIRA se pula (nunca roda contra produção): DDL em
+ * transação contra produção trava o app de todas as lojas mesmo com ROLLBACK (incidente 23/set).
  *
  * Dois modos:
  *  • NOTA_MIG_TXN=1 — a cópia está SEM a migration; `prepara` aplica o arquivo DENTRO da txn (tira só as linhas `BEGIN;` e

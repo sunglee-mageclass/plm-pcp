@@ -16,7 +16,7 @@ import { describe, it, expect } from "vitest";
 import { withTx, comoUsuario, hasDb, ehBancoLocal } from "./db";
 import { aplicaR13 } from "./urg-r13-helpers";
 
-const rodar = hasDb && ehBancoLocal;
+const rodar = hasDb && ehBancoLocal();
 
 // lojas com usuario ativo (necessario para as RPCs com get_user_tenant_id)
 const LOJAS = [

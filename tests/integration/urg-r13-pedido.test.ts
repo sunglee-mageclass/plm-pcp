@@ -11,7 +11,7 @@ import { describe, it, expect } from "vitest";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, um, TENANT_TESTE } from "./db";
 import { CASOS_SIGLA, previewSiglaOcLote } from "../fixtures/oc-lote-casos";
 
-const rodar = hasDb && ehBancoLocal && process.env.URG_R13_TXN === "1";
+const rodar = hasDb && ehBancoLocal() && process.env.URG_R13_TXN === "1";
 
 // cria um produto acabado ELEGIVEL (nome, grupo, categoria, fornecedor, qtd>0, 1 variante com qtd=qtd, grade nao-vazia, valor>0)
 async function criarProduto(

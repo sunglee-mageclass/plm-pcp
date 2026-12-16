@@ -6,7 +6,7 @@
 //
 // Roda SÓ na cópia local (txn revertida). Rode com:
 //   DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/integration/fotos-cor-catalogo-antidrift.test.ts
-// (sem a DATABASE_URL, o `db.ts` cai em /tmp/dburl.txt, que é PRODUÇÃO — por isso o teste também exige `ehBancoLocal()`.)
+// (sem a DATABASE_URL, o `db.ts` usa a cópia local; banco remoto só com ALLOW_REMOTE_DB=1 — o teste também exige `ehBancoLocal()`.)
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { ehBancoLocal, hasDb, TENANT_TESTE, withTx } from "./db";

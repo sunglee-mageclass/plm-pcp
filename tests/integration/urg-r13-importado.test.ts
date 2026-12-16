@@ -14,7 +14,7 @@
 import { describe, it, expect } from "vitest";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, um, TENANT_TESTE } from "./db";
 
-const rodar = hasDb && ehBancoLocal && process.env.URG_R13_TXN === "1";
+const rodar = hasDb && ehBancoLocal() && process.env.URG_R13_TXN === "1";
 
 let seq = 0;
 const uq = (s: string) => `${s} #${TENANT_TESTE.slice(0, 4)}${seq++}`;
