@@ -43,6 +43,8 @@ export type GradeRow = {
   // Grade única, compartilhada com o Desenvolvimento (modelo_grades). O que se
   // edita no CAD é a grade final do modelo.
   grades: Record<string, number>;
+  // E1 (delta da sobra, §13.4): no CAD/fichas de corte e produção o total da cor é a SOMA DOS TAMANHOS
+  // (74 digitado com sobra 2 = 72) — o total digitado do card é de custo/pedido/tecido, não daqui.
   grade_total: number;
 };
 

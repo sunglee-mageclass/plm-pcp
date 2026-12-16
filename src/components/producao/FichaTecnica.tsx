@@ -4,6 +4,7 @@ import { ModeloPhotoPrint } from "@/components/producao/cad/shared";
 import { MaterialTable, Etiquetas, Assinatura } from "@/components/producao/cad/CadFichaCorte";
 import { cell, cellH } from "@/components/producao/cad/types";
 import { fmtNum } from "@/lib/format";
+import { somaGravada } from "@/lib/grade-proporcao";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
 import { tamanhosComPecas } from "@/lib/ficha-comprado";
 import { useFichaData } from "@/components/producao/cad/useFichaData";
@@ -61,7 +62,8 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
               <tr key={g.variante_numero}>
                 <td style={cell}>{d.labelByNumero[g.variante_numero] ?? `Variante ${g.variante_numero}`}</td>
                 {d.tamanhosAll.map((t) => <td key={t} style={cell}>{(g.grades as any)[t] ?? 0}</td>)}
-                <td style={cell}>{g.grade_total}</td>
+                {/* E1 (delta da sobra, §13.4): o total da cor na ficha é a SOMA DOS TAMANHOS (a grade que se corta), não o total digitado do card. */}
+                <td style={cell}>{somaGravada(g.grades)}</td>
               </tr>
             ))}
           </tbody>

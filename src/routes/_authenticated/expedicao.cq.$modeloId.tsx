@@ -10,6 +10,7 @@ import { varianteLabel } from "@/lib/variante";
 import { resolverFonteConfeccao } from "@/lib/confeccao-fonte";
 import { celulasRecebidaAcimaCortada, completarGradeFonte, type GradeDetalhe } from "@/lib/grade-cortada";
 import { comRotuloColecao } from "@/lib/colecao-rotulo";
+import { somaGravada } from "@/lib/grade-proporcao";
 import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -838,7 +839,9 @@ export function CqDetail({ modeloId, onClose, onForceClose, onDirtyChange }: { m
         m[num] = { grades, total };
       });
     } else {
-      (modeloGrades as any[]).forEach((g) => { m[Number(g.variante_numero)] = { grades: g.grades ?? {}, total: Number(g.grade_total ?? 0) }; });
+      // E1 (delta da sobra, §13.4): a referência é "Grade planejada no CAD" — o CQ lê os TAMANHOS, então o total da cor é a SOMA DOS TAMANHOS (74 digitado com sobra 2 = 72),
+      // o mesmo número do `cad_grades` e das células comparadas abaixo (`recebDivergente`/`realDivergente`); nunca o `grade_total` digitado do card.
+      (modeloGrades as any[]).forEach((g) => { m[Number(g.variante_numero)] = { grades: g.grades ?? {}, total: somaGravada(g.grades) }; });
     }
     return m;
   }, [temFonte, fonteGrade, vidByNum, tamanhos, variantList, modeloGrades]);

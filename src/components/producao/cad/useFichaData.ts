@@ -4,6 +4,7 @@ import { comRotuloColecao } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
 import { varianteLabel, corApelidoLabel } from "@/lib/variante";
 import { roundTo } from "@/lib/num";
+import { somaGravada } from "@/lib/grade-proporcao";
 import { ehOrigemComprada } from "@/lib/origem";
 import { aEnviarDoCadEhZero, tecidosDoBomComoCad, zerarAEnviarAviamentos, zerarAEnviarEtiquetas } from "@/lib/ficha-antes-explosao";
 import {
@@ -339,8 +340,14 @@ export function useFichaData(modeloId: string): FichaData {
     [cadTecidos, catsTecidoPorArtigo],
   );
 
+  // E1 (delta da sobra, §13.4): a ficha de corte/produção é CAD — lê os TAMANHOS. O total da cor aqui é a SOMA DOS TAMANHOS (74 digitado com sobra 2 = 72), o mesmo número que o
+  // `salvar_cad_completo`/`_enviar_modelo_para_cad_core` gravam em `cad_grades` e que `montarCadPayload` usa p/ aviamento/insumo sem tamanho (a ficha de antes = a de depois).
+  // O total digitado (`modelo_grades.grade_total`) segue sendo o do custo, do pedido e do tecido — NÃO passa por aqui. Card sem sobra: soma = total (nada muda).
   const grades: GradeRow[] = useMemo(
-    () => (modeloGrades as any[]).map((g) => ({ variante_numero: g.variante_numero, grades: (g.grades ?? {}) as Record<string, number>, grade_total: num(g.grade_total) })),
+    () => (modeloGrades as any[]).map((g) => {
+      const celulas = (g.grades ?? {}) as Record<string, number>;
+      return { variante_numero: g.variante_numero, grades: celulas, grade_total: somaGravada(celulas) };
+    }),
     [modeloGrades],
   );
 

@@ -6,6 +6,7 @@ import { FichaHeader } from "@/components/producao/FichaHeader";
 import { useTenantLogo } from "@/hooks/useTenantLogo";
 import { useFichaData } from "./useFichaData";
 import { fmtNum } from "@/lib/format";
+import { somaGravada } from "@/lib/grade-proporcao";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
 import { PrintArea } from "@/components/shared/PrintArea";
 
@@ -19,6 +20,7 @@ type Props = {
   tamanhosAll: string[];
   aviamentos: AviamentoRow[];
   etiquetas?: EtiquetaRow[];
+  /** Inerte desde a sobra (§13.4): o total geral sai das células de `grades` (a soma dos tamanhos), não do chamador. Mantida só p/ não quebrar quem ainda a passa. */
   gradeTotalGeral?: number;
   labelByNumero?: Record<number, string>;
   ocLinksByKey?: Record<string, string[]>;
@@ -141,10 +143,13 @@ export function Etiquetas({ blocks }: { blocks: TecidoRow[] }) {
   );
 }
 
-export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos, etiquetas, gradeTotalGeral, previsaoEntrega, labelByNumero, ocLinksByKey, observacoesMolde, tecido1LabelById }: Props) {
+export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos, etiquetas, previsaoEntrega, labelByNumero, ocLinksByKey, observacoesMolde, tecido1LabelById }: Props) {
   const tenantLogo = useTenantLogo();
 
-  const totalGeral = gradeTotalGeral ?? grades.reduce((s, g) => s + (Number(g.grade_total) || 0), 0);
+  // E1 (delta da sobra, §13.4): a Ficha de Corte é do CAD — o total da cor e o total geral são a SOMA DOS TAMANHOS (74 digitado com sobra 2 = 72), nunca o `grade_total` do card.
+  // Autossuficiente de verdade: o total geral sai SEMPRE das células de `grades`, qualquer que seja o chamador — a prop `gradeTotalGeral` (o card, via `useFichaData`, ou o `cad_grades`
+  // da Explosão, que num CAD anterior à sobra pode trazer total ≠ células) NÃO é lida; assim a linha da grade e o "Geral" do insumo nunca discordam na mesma folha.
+  const totalGeral = grades.reduce((s, g) => s + somaGravada(g.grades), 0);
   const gradeSumT = (t: string) => grades.reduce((s, g) => s + (Number((g.grades as any)?.[t]) || 0), 0);
   const gradeTams = Array.from(new Set(grades.flatMap((g) => Object.keys((g.grades as any) ?? {}).filter((t) => (Number((g.grades as any)[t]) || 0) > 0)))).sort();
   const fmtTam = (t: string | null) => {
@@ -296,7 +301,7 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                 <tr key={g.variante_numero}>
                   <td style={cell}>{labelByNumero?.[g.variante_numero] ?? `Variante ${g.variante_numero}`}</td>
                   {tamanhosAll.map((t) => <td key={t} style={cell}>{g.grades[t] ?? 0}</td>)}
-                  <td style={cell}>{g.grade_total}</td>
+                  <td style={cell}>{somaGravada(g.grades)}</td>
                 </tr>
               ))}
             </tbody>

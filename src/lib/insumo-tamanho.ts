@@ -57,7 +57,11 @@ export function gradeMapa(linhas: GradeLinha[]): Record<string, number> {
   return mapa;
 }
 
-/** Soma de `grade_total` (o "total" que a Explosao usa hoje). */
+/**
+ * Soma de `grade_total` do que o CHAMADOR entrega — a função é neutra quanto ao lado (E1, delta da sobra, §13.4): o custo (`ficha-cad.ts`, espelho do `_custo_calcular`) passa as
+ * linhas do card (`modelo_grades`, total DIGITADO: 74) e rateia o tamanho sobre o total do card; a Explosão e as fichas de corte/produção passam as linhas do CAD
+ * (`cad_grades`, ou o `useFichaData`, que já traz a SOMA DOS TAMANHOS: 72). Quem chama escolhe o lado; aqui nada muda.
+ */
 export function gradeTotal(linhas: GradeLinha[]): number {
   return linhas.reduce((acc, l) => acc + (l.grade_total ?? 0), 0);
 }
