@@ -55,51 +55,79 @@ export function ehGrupoAcessorio(nomeGrupo: string | null | undefined): boolean 
 }
 
 /**
- * Método do maior resto (Hamilton) — espelha `_split_maior_resto(_total int, _pesos jsonb)`.
+ * Número JS (finito, > 0) → o decimal que ele IMPRIME, como inteiro × 10^-escala (BigInt, sem ponto flutuante):
+ * 1.5 → { m: 15n, escala: 1 }; 7 → { m: 7n, escala: 0 }. É o que o `numeric` do Postgres lê do jsonb.
+ */
+function decimalExato(n: number): { m: bigint; escala: number } {
+  // `toExponential()` sem argumento imprime só os dígitos que identificam o número: "1.5e+0", "5e-1", "1.234e+21".
+  const [mant, exp] = n.toExponential().split("e");
+  const [inteira, frac = ""] = mant.split(".");
+  const digitos = BigInt(inteira + frac);
+  const e10 = Number(exp) - frac.length; // valor = digitos × 10^e10
+  return e10 >= 0 ? { m: digitos * BigInt(10) ** BigInt(e10), escala: 0 } : { m: digitos, escala: -e10 };
+}
+
+/**
+ * Método do maior resto (Hamilton) — espelha `_split_maior_resto(_total int, _pesos jsonb)` do banco, em ARITMÉTICA EXATA.
+ *
+ * E1 (T7): a conta era em ponto flutuante e errava o desempate de frações IGUAIS em ~1% dos casos (ex.: 1000 em 1-4-7: as três
+ * frações valem 1/3 e o `exato - floor` em double não empata). Agora o numerador de cada fração é inteiro — (total × peso) mod Σpesos,
+ * todos sobre o MESMO denominador Σpesos, então comparar numeradores é comparar frações — e os pesos decimais (0,5; 1,5) entram numa
+ * escala comum de 10^k (BigInt). Mesmo desempate do banco: maior fração primeiro; empate → menor CHAVE (code unit).
+ * Limite aceito (registrado em tests/integration/e1-grade-regra.test.ts): o `numeric` do Postgres divide com escala finita; empate de
+ * fração de DÍZIMA entre numeradores de lados opostos de Σ (peso fracionário, ou inteiro alto com total pequeno) pode ser decidido por
+ * ela antes da chave — nos dados reais (22 formas de proporção × totais 1..400) são 0 divergências.
  *
  * Caso degenerado (Σ dos pesos POSITIVOS = 0 — todos os pesos são 0 ou negativos):
  * TODAS as chaves passam a valer peso 1 (split igualitário por maior resto), o que
  * preserva Σ resultado = total. Caso normal (Σ > 0): pesos originais mantidos —
- * chave com peso ≤ 0 entre pesos positivos continua recebendo 0. Desempate do maior
- * resto: fração desc, depois chave asc (mesma ordem do `row_number() over (order by
- * frac desc, key asc)` do banco).
+ * chave com peso ≤ 0 (ou inválido: NaN) entre pesos positivos continua recebendo 0. `total` é arredondado (o SQL recebe integer);
+ * não finito = 0.
  */
 export function splitMaiorResto(total: number, pesos: Record<string, number>): Record<string, number> {
   const chaves = Object.keys(pesos);
   if (chaves.length === 0) return {};
+  const n = BigInt(Number.isFinite(total) ? Math.round(total) : 0);
+  const zero = BigInt(0);
+  const um = BigInt(1);
 
-  const somaPositiva = chaves.reduce((s, k) => s + (pesos[k] > 0 ? pesos[k] : 0), 0);
-  const pesosEfetivos: Record<string, number> = {};
-  for (const k of chaves) pesosEfetivos[k] = somaPositiva > 0 ? pesos[k] : 1;
+  // peso positivo e finito → decimal exato; ≤ 0, NaN e ±Infinity valem 0 (o SQL só olha `peso > 0`)
+  const dec = chaves.map((k) => {
+    const p = pesos[k];
+    return p > 0 && Number.isFinite(p) ? decimalExato(p) : null;
+  });
+  const temPositivo = dec.some((d) => d !== null);
+  const escala = dec.reduce((m, d) => Math.max(m, d?.escala ?? 0), 0);
+  const w: bigint[] = dec.map((d) => (temPositivo ? (d ? d.m * BigInt(10) ** BigInt(escala - d.escala) : zero) : um));
+  const soma = w.reduce((s, x) => s + x, zero); // > 0: há peso positivo, ou (degenerado) todas as chaves valem 1
 
-  const somaEfetiva = chaves.reduce((s, k) => s + (pesosEfetivos[k] > 0 ? pesosEfetivos[k] : 0), 0);
-
-  const base: Record<string, number> = {};
-  const frac: Record<string, number> = {};
-  let somaBase = 0;
-  for (const k of chaves) {
-    const p = pesosEfetivos[k];
-    if (somaEfetiva > 0 && p > 0) {
-      const exato = (total * p) / somaEfetiva;
-      const b = Math.floor(exato);
-      base[k] = b;
-      frac[k] = exato - b;
+  const base: bigint[] = [];
+  const resto: bigint[] = []; // numerador da fração (denominador comum = soma)
+  let somaBase = zero;
+  w.forEach((x, i) => {
+    if (x > zero) {
+      const num = n * x;
+      let q = num / soma;
+      let r = num % soma;
+      if (r < zero) { q -= um; r += soma; } // piso de verdade também para total negativo (BigInt trunca para zero)
+      base[i] = q;
+      resto[i] = r;
     } else {
-      base[k] = 0;
-      frac[k] = 0;
+      base[i] = zero;
+      resto[i] = zero;
     }
-    somaBase += base[k];
-  }
-  const resto = total - somaBase;
+    somaBase += base[i];
+  });
+  const sobra = n - somaBase;
 
-  const ranqueado = [...chaves].sort((a, b) => {
-    if (frac[b] !== frac[a]) return frac[b] - frac[a]; // maior fração primeiro
-    return a < b ? -1 : a > b ? 1 : 0; // desempate: chave asc
+  const ranqueado = chaves.map((_, i) => i).sort((a, b) => {
+    if (resto[a] !== resto[b]) return resto[a] > resto[b] ? -1 : 1; // maior fração primeiro
+    return chaves[a] < chaves[b] ? -1 : chaves[a] > chaves[b] ? 1 : 0; // desempate: chave asc
   });
 
   const resultado: Record<string, number> = {};
-  ranqueado.forEach((k, idx) => {
-    resultado[k] = base[k] + (idx < resto ? 1 : 0);
+  ranqueado.forEach((i, idx) => {
+    resultado[chaves[i]] = Number(base[i]) + (BigInt(idx) < sobra ? 1 : 0);
   });
   return resultado;
 }

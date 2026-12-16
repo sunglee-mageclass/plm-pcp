@@ -978,7 +978,7 @@ describe("plan-tecido/engine — Lote A rodada de correção 2 (N1, N2, N4)", ()
     // o automático puro daria vtP à fr-a (1ª do stub errado) e a amarração bateria por acidente, virando null.
     expect(porId["fr-a"]).toEqual(["vtP"]);
     expect(porId["fr-b"]).toBeNull();
-    const payload = materiaisParaAplicar(s, true);
+    const payload = materiaisParaAplicar(s, true, ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"]);
     const forroPayload = payload[1];
     const porIdPayload = Object.fromEntries(forroPayload.variantes.map((v: any, i: number) => [forro.variantes[i].variante_tecido_id, v.complementa_variante_ids]));
     expect(porIdPayload["fr-a"]).toEqual(["vtP"]);
@@ -1499,7 +1499,7 @@ describe("plan-tecido/engine — cor OCULTA persiste em card materializado (F1 A
     const salvo: PtArvore = { ...s, subcolecoes: [{ ...s.subcolecoes[0], linhas: [{ ...s.subcolecoes[0].linhas[0], slots: [slotSalvo] }] }] };
     const rec = mats(mergeArvore(seed(), salvo))[0];
     expect(rec.variantes.find((v) => v.variante_tecido_id === "vt2")!.oculta).toBe(true);
-    const bom = buildMateriaisAplicar({ ...slotSalvo, materiais: [rec] })[0].variantes.map((v) => v.variante_tecido_id);
+    const bom = buildMateriaisAplicar({ ...slotSalvo, materiais: [rec] }, ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"])[0].variantes.map((v) => v.variante_tecido_id);
     expect(bom).toEqual(["vt1"]);
   });
 

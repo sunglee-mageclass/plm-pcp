@@ -1155,7 +1155,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
           // IDÊNTICO à base (nem "Tamanho em" nem tecido/cor/pç mudaram) — nenhum slot com edição real deixa
           // de ser aplicado.
           if (baseDoSlot && igual(slot, baseDoSlot)) continue;
-          alvos.push({ slotId: slot.id, modeloId: slot.modelo_id, nome: slot.nome ?? slot.ref ?? "Modelo", materiais: materiaisParaAplicar(slot, distribOn) });
+          alvos.push({ slotId: slot.id, modeloId: slot.modelo_id, nome: slot.nome ?? slot.ref ?? "Modelo", materiais: materiaisParaAplicar(slot, distribOn, tamanhos) });
         }
     if (alvos.length === 0) { await esperarTamanho; return; }
     const pendentes: { slotId: string; nome: string; materiais: unknown }[] = [];
@@ -1658,7 +1658,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         custo_terceirizados_previsto: 0, // inerte: a MO nasce por-serviço no Planejamento (modelo_servico_mo)
         custo_simulado: slot.custo_simulado ?? {},
         referencia_paths: slot.referencia_paths ?? [],
-        materiais: materiaisParaAplicar(slot, distribOn),
+        materiais: materiaisParaAplicar(slot, distribOn, tamanhos),
         // "Tamanho em" da vaga (P-119 A): o servidor usa primeiro o valor SALVO da vaga (o ensureSaved acima já gravou);
         // este é o fallback validado.
         tamanho_tipo: slot.tamanho_tipo ?? null,

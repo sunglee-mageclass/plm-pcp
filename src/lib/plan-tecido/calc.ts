@@ -1,5 +1,6 @@
 import type { PtArvore, PtSlot, PtVariante } from "./types";
 import { ehReprovadoStatus } from "@/lib/reprovado";
+import { destrincharGrade } from "@/lib/grade-proporcao";
 
 /** Tecidos/forros já usados pelos cards da coleção (distinct artigo_id + papel), p/ a paleta. */
 export function tecidosDaArvore(arvore: PtArvore): { artigo_id: string; papel: string }[] {
@@ -836,10 +837,11 @@ export function rateioDeficitSub(deficitColecao: number, necSub: number, necCole
 
 /** Monta o payload `_materiais` das RPCs que gravam o BOM do modelo a partir de um slot do plano
  *  (`plan_tecido_aplicar_ao_modelo` / `plan_tecido_criar_card`): tecido/forro + variantes +
- *  consumo + grade, com a grade distribuída por PROPORÇÃO quando a variante não tem grade própria
- *  (mesma regra do `distribuirGrade`). FONTE ÚNICA usada pelo card ("Aplicar ao modelo"/"Criar
- *  card") e pelo AUTO-APLICAR do save da coleção no Plan. Tecido — não duplicar a montagem. */
-export function buildMateriaisAplicar(slot: PtSlot) {
+ *  consumo + grade, com a grade destrinchada pela CONTA ÚNICA (`destrincharGrade`, maior resto sobre os
+ *  `tamanhos` da loja e o "Tamanho em" do slot) quando a variante não tem grade própria. FONTE ÚNICA usada pelo
+ *  card ("Aplicar ao modelo"/"Criar card") e pelo AUTO-APLICAR do save da coleção no Plan. Tecido — não
+ *  duplicar a montagem. `tamanhos` = a grade da loja (`tenant_config.tamanhos_grade`, a que a tela já carrega). */
+export function buildMateriaisAplicar(slot: PtSlot, tamanhos: string[]) {
   return (slot.materiais ?? []).map((m) => ({
     tipo: m.tipo,
     numero: m.numero,
@@ -851,45 +853,10 @@ export function buildMateriaisAplicar(slot: PtSlot) {
       variante_tecido_id: v.variante_tecido_id,
       ordem: v.ordem,
       multiplicador: v.multiplicador,
-      grades: v.grades && Object.keys(v.grades).length ? v.grades : distribuirGrade(v.grade_total, slot.proporcoes),
+      grades: v.grades && Object.keys(v.grades).length ? v.grades : destrincharGrade(v.grade_total, slot.proporcoes, tamanhos, slot.tamanho_tipo ?? null),
       grade_total: v.grade_total,
     })),
   }));
-}
-
-/**
- * Distribui gradeTotal pelos tamanhos de proporcoes, proporcional ao peso.
- * Resto de arredondamento vai pro tamanho de maior peso.
- * proporcoes null/undefined/vazio → retorna {}.
- */
-export function distribuirGrade(
-  gradeTotal: number,
-  proporcoes: Record<string, number> | null | undefined,
-): Record<string, number> {
-  if (!proporcoes) return {};
-  const entradas = Object.entries(proporcoes);
-  if (entradas.length === 0) return {};
-  const soma = entradas.reduce((s, [, p]) => s + (Number(p) || 0), 0);
-  if (soma <= 0 || gradeTotal <= 0) {
-    return Object.fromEntries(entradas.map(([tam]) => [tam, 0]));
-  }
-  // distribuição base (floor)
-  const resultado: Record<string, number> = {};
-  let distribuido = 0;
-  for (const [tam, peso] of entradas) {
-    const val = Math.floor((gradeTotal * (Number(peso) || 0)) / soma);
-    resultado[tam] = val;
-    distribuido += val;
-  }
-  // resto vai pro maior peso
-  const resto = gradeTotal - distribuido;
-  if (resto > 0) {
-    const [tamMaior] = entradas.reduce(([bestTam, bestP], [tam, p]) =>
-      (Number(p) || 0) > (Number(bestP) || 0) ? [tam, p] : [bestTam, bestP],
-    );
-    resultado[tamMaior] = (resultado[tamMaior] ?? 0) + resto;
-  }
-  return resultado;
 }
 
 /** F1 B2: artigos do Tecido 1 do grupo = principal + substitutos (`artigo_ids_extra`) de cada card.

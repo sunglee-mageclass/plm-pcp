@@ -724,7 +724,7 @@ function mesclarSlot(slot: PtSlot, saved: PtSlot, liveByModelo: Map<string, PtSl
     // MODELO (`slot` = seed = modelos.proporcoes) vence quando tem tamanhos; senão cai no
     // plano salvo. Sem isso, um plano salvo com proporção VAZIA ({}) apagava a proporção do
     // modelo no dado do slot — o display se salvava pela busca própria do GradeSection, mas o
-    // cálculo de distribuição por tamanho (distribuirGrade) ficava sem proporção (grade por
+    // cálculo de distribuição por tamanho (`destrincharGrade`, a conta única) ficava sem proporção (grade por
     // tamanho vazia na hora de gerar a OC).
     proporcoes: (slot.proporcoes && Object.keys(slot.proporcoes).length)
       ? slot.proporcoes

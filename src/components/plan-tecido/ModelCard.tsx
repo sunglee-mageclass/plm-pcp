@@ -329,7 +329,7 @@ export function ModelCard({
 
   // BOM do slot com a grade distribuída por proporção (compartilhado por aplicar + auto-aplicar
   // do save — fonte única em `buildMateriaisAplicar`, @/lib/plan-tecido/calc).
-  const buildMateriais = () => materiaisParaAplicar(slot, !!distribuicaoLigada);
+  const buildMateriais = () => materiaisParaAplicar(slot, !!distribuicaoLigada, tamanhos ?? []);
 
   const invalidarModelo = () => {
     void qc.invalidateQueries({ queryKey: ["modelo"] });

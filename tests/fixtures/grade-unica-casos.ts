@@ -8,9 +8,10 @@
 // (`tamanhosDoTipo(grade, tipoDoProduto(tipo))` — o `tamanhosVisiveisLista` do Planejamento) e 0 nos demais. O resultado SEMPRE traz TODOS
 // os tamanhos da loja (os de peso 0 aparecem com 0). total <= 0 → {}.
 //
-// ARITMÉTICA = EXATA (inteiros): a fração de cada tamanho é (total × peso) mod Σpesos sobre Σpesos. O `splitMaiorResto` de src/lib/produto-acabado.ts compara
-// frações em ponto flutuante e erra o desempate em ~1% dos casos de peso inteiro (medido em 6.000 casos aleatórios: 72 divergem do banco; o banco concorda
-// com a conta exata em 6.000/6.000) — o espelho TS da T7 NÃO pode reusá-lo; o caso "1000 em 1-4-7" abaixo pega isso. Fica FORA da fixture o empate de fração de dízima
+// ARITMÉTICA = EXATA (inteiros): a fração de cada tamanho é (total × peso) mod Σpesos sobre Σpesos. HISTÓRICO: até a T7 o `splitMaiorResto` de src/lib/produto-acabado.ts
+// comparava frações em ponto flutuante e errava o desempate em ~1% dos casos de peso inteiro (medido em 6.000 casos aleatórios: 72 divergiam do banco; o banco
+// concorda com a conta exata em 6.000/6.000). A T7 o trocou por aritmética exata (BigInt) e o TS agora o REUSA (`destrincharGrade` → `splitMaiorResto`); o caso
+// "1000 em 1-4-7" abaixo é a trava dessa troca (em ponto flutuante daria 83/333/584). Fica FORA da fixture o empate de fração de dízima
 // (não-terminante) entre numeradores de um lado e do outro de Σ — peso fracionário (0,5 e 5 sobre Σ 9) ou peso inteiro alto com total pequeno (4 em 0-7-1-4):
 // o numeric do Postgres arredonda cada quociente numa escala que depende do 1º dígito e pode decidir o empate antes da chave (registrado como limite em
 // e1-grade-regra.test.ts; medido: 21 de 11.987 sorteios com pesos 0–12 e total ≤ 40; 0 de 8.800 nas 22 formas de proporção REAIS da cópia × totais 1..400, e os

@@ -83,9 +83,10 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(sheet).toContain("if (dirty) setDirty(false);");
   });
   it("payload do aplicar/criar card com casamento só com o módulo (R3/R4); nada de buildMateriaisAplicar cru", () => {
-    expect(conta(sheet, "materiaisParaAplicar(slot, distribOn)")).toBe(2);
-    expect(sheet).not.toMatch(/buildMateriaisAplicar\(slot\)/);
-    expect(card).toContain("materiaisParaAplicar(slot, !!distribuicaoLigada)");
+    // E1 (T7): o payload destrincha pelos tamanhos da loja (a grade que a tela já carrega) — 3º argumento.
+    expect(conta(sheet, "materiaisParaAplicar(slot, distribOn, tamanhos)")).toBe(2);
+    expect(sheet).not.toMatch(/buildMateriaisAplicar\(slot[,)]/);
+    expect(card).toContain("materiaisParaAplicar(slot, !!distribuicaoLigada, tamanhos ?? [])");
   });
   it("a query dos modelos traz cor, casamento e 'Tamanho em' (R17)", () => {
     expect(sheet).toContain("modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, ");

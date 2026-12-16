@@ -205,20 +205,21 @@ describe("efeitoDaCarga (G-plano R3 — PR12: card = Resumo depois do 1º Salvar
 });
 
 describe("materiaisParaAplicar (R3/R4)", () => {
+  const TAMANHOS_LOJA = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"]; // E1 (T7): o payload destrincha pelos tamanhos da loja
   const s = slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71), v(null, PRETO, 90)]), mat("forro", 1, [v("fr-marrom", MARROM, 71), v("fr-preto", PRETO, 90)])]);
   it("com o módulo: o forro leva complementa_variante_ids (só ids REAIS do T1); o T1 NÃO leva a chave", () => {
-    const m = materiaisParaAplicar(s, true);
+    const m = materiaisParaAplicar(s, true, TAMANHOS_LOJA);
     expect(m[0].variantes[0]).not.toHaveProperty("complementa_variante_ids");
     expect(m[1].variantes.map((x: any) => x.complementa_variante_ids)).toEqual([["vt-marrom"], []]);
   });
   it("sem o módulo: NENHUMA variante leva a chave (o servidor preserva o casamento do BOM)", () => {
-    const m = materiaisParaAplicar(s, false);
+    const m = materiaisParaAplicar(s, false, TAMANHOS_LOJA);
     expect(m.flatMap((x) => x.variantes).some((x: any) => "complementa_variante_ids" in x)).toBe(false);
   });
   it("F1 A2: forro com cor OCULTA no meio — o payload pula a oculta e o casamento segue alinhado", () => {
     const so = slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71), v(null, PRETO, 90)]),
       mat("forro", 1, [v("fr-marrom", MARROM, 71), { ...v("fr-x", MARROM, 0), oculta: true }, v("fr-preto", PRETO, 90)])]);
-    const m = materiaisParaAplicar(so, true);
+    const m = materiaisParaAplicar(so, true, TAMANHOS_LOJA);
     expect(m[1].variantes.map((x: any) => x.variante_tecido_id)).toEqual(["fr-marrom", "fr-preto"]);
     expect(m[1].variantes.map((x: any) => x.complementa_variante_ids)).toEqual([["vt-marrom"], []]);
   });

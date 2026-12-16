@@ -226,9 +226,9 @@ export function efeitoDaCarga(
 
 /** Payload de `plan_tecido_aplicar_ao_modelo`/`plan_tecido_criar_card(s)` = o de sempre (`buildMateriaisAplicar`, fonte
  *  única) + `complementa_variante_ids` em cada cor de bloco que NÃO é o T1, SÓ com o módulo ligado (R3/R4). Sem o módulo a
- *  chave não vai e o servidor PRESERVA o casamento que o BOM já tinha. */
-export function materiaisParaAplicar(slot: PtSlot, ligado: boolean) {
-  const base = buildMateriaisAplicar(slot);
+ *  chave não vai e o servidor PRESERVA o casamento que o BOM já tinha. `tamanhos` = a grade da loja (a conta única destrincha por ela). */
+export function materiaisParaAplicar(slot: PtSlot, ligado: boolean, tamanhos: string[]) {
+  const base = buildMateriaisAplicar(slot, tamanhos);
   if (!ligado) return base;
   const t1 = slot.materiais.find(ehTecido1);
   if (!t1) return base;

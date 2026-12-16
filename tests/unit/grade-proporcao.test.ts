@@ -23,25 +23,26 @@ describe("grade-proporcao — fonte única da grade automática", () => {
     });
   });
 
-  describe("distribuiTotal — total → células (Σ === total EXATO)", () => {
+  describe("distribuiTotal — total → células (Σ === total EXATO; método do MAIOR RESTO = a conta única da E1)", () => {
     const props = { PPP: 1, PP: 1, P: 2, M: 2, G: 2, GG: 1 };
     it("distribui na proporção e o Σ bate com o total", () => {
       const g = distribuiTotal(90, TAM, props);
       expect(somaGrade(g)).toBe(90);
       expect(g).toEqual({ PPP: 10, PP: 10, P: 20, M: 20, G: 20, GG: 10 });
     });
-    it("joga a diferença do arredondamento no tamanho de MAIOR proporção", () => {
-      // total 100, Σprop 9 → 11.1.. por unidade; round dá 11,11,22,22,22,11 = 99; +1 no maior peso (P, 1º de prop 2)
+    it("MAIOR RESTO (E1, T7): a diferença do arredondamento vai à maior FRAÇÃO; empate → menor chave", () => {
+      // total 100, Σprop 9: piso 11,11,22,22,22,11 = 99; sobra 1. Frações: peso 1 → 1/9, peso 2 → 2/9 — P, M e G empatam na maior;
+      // desempate pela chave (code unit: G < M < P) → G recebe a peça. (Antes: "resíduo no maior peso" = P:23.)
       const g = distribuiTotal(100, TAM, props);
       expect(somaGrade(g)).toBe(100);
-      expect(g.P).toBe(23); // P é o 1º tamanho com a maior proporção (2) → recebe o resíduo
-      expect(g).toEqual({ PPP: 11, PP: 11, P: 23, M: 22, G: 22, GG: 11 });
+      expect(g.G).toBe(23);
+      expect(g).toEqual({ PPP: 11, PP: 11, P: 22, M: 22, G: 23, GG: 11 });
     });
-    it("sem proporções: divide IGUALMENTE (floor + resto nos primeiros), Σ === total", () => {
+    it("sem proporções: divide IGUALMENTE e o resto vai pelas menores CHAVES (E1, T7), Σ === total", () => {
       const g = distribuiTotal(10, TAM, {});
       expect(somaGrade(g)).toBe(10);
-      // 10/6 = 1 base, resto 4 → primeiros 4 tamanhos ganham +1
-      expect(g).toEqual({ PPP: 2, PP: 2, P: 2, M: 2, G: 1, GG: 1 });
+      // 10/6 = 1 base, resto 4 → as 4 menores chaves (code unit: G < GG < M < P < PP < PPP) ganham +1. (Antes: "resto nos primeiros" = PPP, PP, P, M.)
+      expect(g).toEqual({ PPP: 1, PP: 1, P: 2, M: 2, G: 2, GG: 2 });
     });
     it("total 0 zera todas as células", () => {
       expect(distribuiTotal(0, TAM, props)).toEqual({ PPP: 0, PP: 0, P: 0, M: 0, G: 0, GG: 0 });
@@ -91,11 +92,11 @@ describe("grade-proporcao — fonte única da grade automática", () => {
         expect(somaGrade(comFiltro)).toBe(50);
       });
 
-      it("resto do arredondamento cai nos PRIMEIROS `visiveis` (não nos primeiros de `tamanhos`)", () => {
-        // 11 ÷ 5 = 2 base, resto 1 → só o 1º de `visiveis` (PP) ganha o +1, nunca um tamanho fora da lista.
+      it("resto do arredondamento cai pela menor CHAVE entre os `visiveis` (E1, T7), nunca num tamanho fora da lista", () => {
+        // 11 ÷ 5 = 2 base, resto 1 → a menor chave dos visíveis (code unit: G < GG < M < P < PP) ganha o +1. (Antes: o 1º de `visiveis` = PP.)
         const g = distribuiTotal(11, ARK, {}, LADO_LETRA);
         expect(somaGrade(g)).toBe(11);
-        expect(g).toEqual({ "36": 0, "38": 0, "40": 0, "42": 0, "44": 0, PP: 3, P: 2, M: 2, G: 2, GG: 2 });
+        expect(g).toEqual({ "36": 0, "38": 0, "40": 0, "42": 0, "44": 0, PP: 2, P: 2, M: 2, G: 3, GG: 2 });
       });
     });
   });
