@@ -2501,6 +2501,30 @@ estão nos blocos próprios acima.
   da API → avisar o ERP.** A `110000` é correção única (config ganha `subcategoria_tecido`; integráveis v=4 reprocessados com assinatura
   refeita; INTEGRADOS intocados; backup `_bkp_integracao_tecav_reprocesso`). **Volta LIFO:** SITE → `110000_down` (só quem segue integrável
   com a assinatura do reprocesso) → `100000_down` (9 funções de volta; colunas ficam inertes) → inversos da R8/I3.
+- **Distribuir por loja no comprado PA/PI (`20261223100000_dist_pa_pi`, aplicada em hotfix antes do 54º):** `produto_acabado_variantes`/
+  `produto_importado_variantes` ganham `distribuicao jsonb` (CHECK objeto; mesma forma do interno), gravada pelos `_salvar_produto_*_core`
+  POR VARIANTE (chave ausente no item = PRESERVA o que a variante já tinha); dialog no card PA/PI (`ProdutoCard`/`ProdutoImportadoCard`).
+  Volta: `_down` devolve os 2 `_core` (colunas ficam inertes).
+- **Reforma do Direcionamento (54º/55º; spec `docs/superpowers/specs/2026-12-07-direcionamento-reforma-design.md`; `20261224100000..140000` +
+  `20261225100000`):** distribuição automática por REGRAS configuráveis por loja em `tenant_config.direcionamento_regras` (lista ordenada =
+  prioridade; 17 tipos + composto `blocos`, inclusive `percent_lojas`; condição `eh_repeticao` = `modelos.versao > 1`) e
+  `direcionamento_leitura` (margem/limiar/opcao4x), gravadas SÓ por `salvar_config_loja` (validação `_dir_*_motivo`; catálogo canônico em
+  `src/lib/direcionamento/tipos.ts` — mexeu num lado, mexe no outro). Motor puro `src/lib/direcionamento/` (`motor.ts`) preenche SÓ o
+  RASCUNHO (`preencherComPlano` em `expedicao.direcionamento.$modeloId.tsx`); Salvar/Confirmar do servidor INTOCADOS (inv. 10: Σ = real).
+  Sem regras = plano da RPC `direcionamento_plano_modelo` (como antes); desde a `20261225100000` ela devolve plano também do COMPRADO (lê a
+  `distribuicao` do PA/PI). Drawer "Regras de distribuição" (`RegrasDrawer.tsx`) no índice; Imprimir Romaneio na tela do item. `reset_loja`
+  zera as 2 colunas (`110000`); seed só da Ave Rara (`140000`, idempotente por coluna vazia). **Volta LIFO:** SITE → `20261225100000_down` →
+  `140000_down` (só desfaz se as colunas ainda forem o seed) → `130000_down` → `120000_down` → `110000_down` → `100000_down` (devolve
+  `salvar_config_loja` md5 ecf40291; colunas FICAM) → `100000_down_drop` opcional (apaga regras: `app.confirmo_apagar_direcionamento_regras='sim'`;
+  AccessExclusive em `tenant_config`, horário calmo).
+- **PDF → imagem nos imprimíveis (55º, só site):** ao subir um PDF o navegador gera a "imagem-irmã" `<path>.jpg` da 1ª página
+  (`src/lib/pdf-para-imagem.ts`, pdf.js por import dinâmico, chunk separado; TOLERANTE: falha devolve `null` e nunca bloqueia o upload);
+  as impressões usam a irmã. Backfill dos PDFs antigos em `/admin/manutencao-pdf` (só super admin; só mexe no Storage; `src/lib/pdf-backfill.ts`).
+- **CQ do tecido em 3 estados (55º; `20261224200000_cq_tecido_estoque_buckets`):** por item recebido: Alerta (alerta em aberto) > OK
+  (`cq_ok`) > Pendente — regra pura `src/lib/cq-tecido-estado.ts` ⇄ SQL (anti-drift pela fixture `tests/fixtures/cq-tecido-estado-casos.ts`);
+  selo na lista de OC Tecido e 3 colunas na aba Estoque (`recebido_cq_ok_m/_pendente_m/_alerta_m` de `_estoque_tecido_core`/`estoque_tecido`;
+  soma = `recebido_m`; físico/previsto intocados). DROP + CREATE (o RETURNS TABLE mudou; md5 do core 9140c253 → f0090afb). **Volta:**
+  `_down` recusa enquanto outra função citar `recebido_cq_*` (desfazer antes quem consome as colunas).
 
 ## O que NÃO fazer
 
