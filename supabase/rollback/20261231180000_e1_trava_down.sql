@@ -1,11 +1,11 @@
--- Inverso de supabase/migrations/20261231180000_e1_trava.sql (E1 T6: a trava total = soma + unicidade do bloco) - GERADO por .superpowers/sdd/2026-12-15-e1-grade-unica/mig/gen_b6.py (nunca editar a mao).
+-- Inverso de supabase/migrations/20261231180000_e1_trava.sql (E1 T6, v2 do delta da sobra: a trava total = soma, ou a sobra confirmada, + unicidade do bloco) - GERADO por .superpowers/sdd/2026-12-15-e1-grade-unica/mig/gen_b6.py (nunca editar a mao).
 -- O QUE FAZ (o FREIO, Ruling 46): SO NEUTRALIZA a funcao do gatilho (fn_modelo_grade_fecha passa a so `RETURN NEW`). O gatilho trg_aac_grade_fecha e o indice UNIQUE modelo_tecidos_modelo_tipo_numero_uq FICAM
 -- (o indice continua recusando bloco repetido com 23505). NENHUMA trava de tabela (CREATE OR REPLACE FUNCTION so mexe no catalogo): instantaneo, qualquer hora, nao prende nem leitura nem escrita.
 -- NUNCA DROP TRIGGER / DROP INDEX aqui: DROP TRIGGER toma AccessExclusive em modelo_grades e DROP INDEX em modelo_tecidos (lido o tempo todo pelos embeds) - com 55P03 a neutralizacao voltaria junto e a trava seguiria
 -- ligada. O gatilho, o indice e a funcao somem no 20261231180000_e1_trava_down_drop.sql (horario calmo). NADA a perder (nenhum dado, tabela ou coluna de negocio e tocado).
 -- Idempotente: funcao ausente, neutra ou no DEPOIS -> neutra.
 -- Guarda: a funcao tem de estar ausente, NEUTRA ou no DEPOIS da ida; qualquer outro texto = P0001 e1b6_down, nada muda. Pos-condicao: funcao NEUTRA com a ACL/atributos da ida e o indice (se existia) SEGUE vivo.
--- ORDEM (LIFO): este vem ANTES do _e1_correcao_desfazer (que so roda com a trava neutralizada) e do _down da 170000; depois dele o _down_drop. Nao toca nada de auth/storage/realtime.
+-- ORDEM (LIFO): este vem ANTES do _e1_correcao_desfazer (que so roda com a trava neutralizada) e dos _down da 176000, 175000 e 170000; depois dele o _down_drop. Nao toca nada de auth/storage/realtime.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -17,7 +17,7 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public.fn_modelo_grade_fecha()')));
-  IF v IS NOT NULL AND v NOT IN ('3b64824284612476f0666f186fbca320', '722e9a3f129aec2d6ecdf2b2c45bc8b0') THEN
+  IF v IS NOT NULL AND v NOT IN ('8397351af4e47187bfabe6f19ffd6554', '722e9a3f129aec2d6ecdf2b2c45bc8b0') THEN
     RAISE EXCEPTION 'e1b6_down: public.fn_modelo_grade_fecha() com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', v USING ERRCODE = 'P0001';
   END IF;
   -- o indice NAO e tocado aqui: so anota se existia, para a pos-condicao provar que segue vivo

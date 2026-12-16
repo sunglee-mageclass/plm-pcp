@@ -1,20 +1,25 @@
-// E1 — grade única do card, T6 (BANCO, o ÚLTIMO do kit): migration 20261231180000_e1_trava (+ `_down` e `_down_drop` em supabase/rollback/) = a TRAVA:
-//   • FUNÇÃO public.fn_modelo_grade_fecha() (gatilho; DEFINER, search_path=public, EXECUTE só service_role) — grade_total (NULL = 0) ≠ Σ dos tamanhos de `grades` → P0001 `grade_nao_fecha: v% total % soma %`;
-//   • GATILHO trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total em modelo_grades (aac = depois do trg_aab_custo_fechado);
+// E1 — grade única do card, T6 (BANCO, o ÚLTIMO do kit): migration 20261231180000_e1_trava (+ `_down` e `_down_drop` em supabase/rollback/) = a TRAVA, REGERADA no DELTA DA SOBRA (16/dez, D3, §13.2) por cima da 175000 + 176000:
+//   • FUNÇÃO public.fn_modelo_grade_fecha() (gatilho; DEFINER, search_path=public, EXECUTE só service_role) — grade_total (NULL = 0) = Σ dos tamanhos de `grades` passa; senão SÓ passa a sobra pela proporção CONFIRMADA
+//     (card interno + sobra_confirmada_em + tamanhos = a conta nova e 0 < total − Σ < S: `_e1_sobra_aceita`); forma de sobra SEM a marca → P0001 `sobra_nao_confirmada: v% total % sobra %`; o resto → P0001 `grade_nao_fecha: v% total % soma %`;
+//   • GATILHO trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total, sobra_confirmada_em em modelo_grades (aac = depois do trg_aab_custo_fechado e do trg_aabz_grade_marcas, o das marcas da 175000);
 //   • ÍNDICE UNIQUE modelo_tecidos_modelo_tipo_numero_uq (modelo_id, tipo, numero) em modelo_tecidos.
-// A guarda da ida recusa (`correcao_pendente: N linhas` / `bloco_duplicado: N grupos`) se a grade ainda está incoerente ou há bloco repetido; a volta (`_down`, o FREIO) SÓ NEUTRALIZA a função — nenhuma trava de tabela; o gatilho e o índice FICAM (Ruling 46: nunca DROP TRIGGER/DROP INDEX no `_down`);
-// o `_down_drop` (horário calmo) apaga o índice, o gatilho e a função. A ida é aplicada DENTRO da txn pelo harness (aplicaE1/aplicarArquivo: sem BEGIN/COMMIT, NUNCA \\i), SÓ na cópia local.
+// A guarda da ida recusa (`correcao_pendente: N linhas` — a sobra confirmada VÁLIDA não conta — / `bloco_duplicado: N grupos`) se a grade ainda está incoerente ou há bloco repetido; a volta (`_down`, o FREIO) SÓ NEUTRALIZA a função — nenhuma trava de tabela;
+// o gatilho e o índice FICAM (Ruling 46: nunca DROP TRIGGER/DROP INDEX no `_down`); o `_down_drop` (horário calmo) apaga o índice, o gatilho e a função. A ida é aplicada DENTRO da txn pelo harness (aplicaE1/aplicarArquivo: sem BEGIN/COMMIT, NUNCA \\i), SÓ na cópia local.
 //
-// ESTADO CONTROLADO: cada caso começa por `prepara` (voltaE1SePreciso(c,"170000") tira a 180000 se o gancho E1_TRAVA_TXN=1 a ligou — função neutra, gatilho e índice ficam; o `prepara` solta o índice na txn — e aplicaE1(c,"170000") deixa a 130000…170000 vivas),
-// então vale ligado ou desligado o gancho. `ligaTrava` faz o que o kit faz: a correção T5 com a lista INTEIRA de elegíveis da cópia + a MARIENE (simula a correção do dono, D5) + a 180000 (com o gancho ligado a cópia já vem
-// coerente e a "rápida" basta). Os casos que dependem do retrato CRU da cópia (119 linhas incoerentes + a MARIENE) pulam com o gancho (`skipIf(HOOK)`).
+// ESTADO CONTROLADO: cada caso começa por `prepara` (voltaE1SePreciso(c,"176000") tira SÓ a 180000 se o gancho E1_TRAVA_TXN=1 a ligou — função neutra, gatilho e índice ficam; o `prepara` solta o índice na txn — e aplicaE1(c,"176000") deixa a
+// 130000…176000 vivas: a 175000 (colunas de marca, `_e1_sobra_aceita`, gatilho das marcas) e a 176000 (o gravador com confirmação) são o que a trava lê), então vale ligado ou desligado o gancho. `ligaTrava` faz o que o kit faz: a correção T5
+// com a lista INTEIRA de elegíveis da cópia + a MARIENE (simula a correção do dono, D5) + a 180000 (com o gancho ligado a cópia já vem coerente e a "rápida" basta). Os casos que dependem do retrato CRU da cópia (119 linhas incoerentes + a MARIENE) pulam com o gancho (`skipIf(HOOK)`).
+// SOBRA CONFIRMADA: os casos de INSERT/UPDATE direto rodam SEM JWT (o caminho do kit/psql): com `auth.uid()` o gatilho das marcas (aabz) IGNORA marca vinda na linha (só o servidor grava marca), então o aac nunca a veria; a semente de linha com sobra vem DEPOIS de
+// `e1CoerenteParaTrava` (ele conserta TODA linha total ≠ Σ — também a sobra — sob session_replication_role = replica).
 import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import type { Client as PgClient } from "pg";
-import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, dbUrl, TENANT_TESTE } from "./db";
+import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { E1_MIGS, aplicaE1, voltaE1SePreciso, e1Viva, e1CoerenteParaTrava, e1SomaSql, E1_INCOERENTE_SQL, E1_MARIENE } from "./e1-helpers";
 import { E1_MD5 } from "./e1-dados";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -66,12 +71,12 @@ async function noSavepoint<R>(c: PgClient, fn: () => Promise<R>): Promise<R> {
   }
 }
 
-/** Estado de ANTES da trava, controlado: a 180000 fora (se o gancho a ligou, a volta a deixa a função NEUTRA com o gatilho e o ÍNDICE vivos — o `_down` não os toca) e a 130000…170000 vivas; o índice é solto NESTA txn
- *  (no-op sem o gancho) para os casos poderem semear bloco repetido como o legado de antes da trava. */
+/** Estado de ANTES da trava, controlado: a 180000 fora (se o gancho a ligou, a volta a deixa a função NEUTRA com o gatilho e o ÍNDICE vivos — o `_down` não os toca) e a 130000…176000 vivas (a 175000 + a 176000 NÃO saem: são
+ *  o que a trava lê); o índice é solto NESTA txn (no-op sem o gancho) para os casos poderem semear bloco repetido como o legado de antes da trava. */
 async function prepara(c: PgClient): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '240s'");
-  await voltaE1SePreciso(c, "170000");
-  await aplicaE1(c, "170000");
+  await voltaE1SePreciso(c, "176000");
+  await aplicaE1(c, "176000");
   await c.query(`DROP INDEX IF EXISTS public.${IDX}`);
 }
 /** O que o kit faz: correção T5 (lista inteira) + a MARIENE + a 180000. Com o gancho ligado a cópia já vem coerente: a "rápida" basta (e a T5 cheia sobre dado já remendado é outro assunto). */
@@ -81,7 +86,7 @@ async function ligaTrava(c: PgClient, modo: "rapida" | "cheia" = HOOK ? "rapida"
 }
 
 // ───────────────────────────────────────────── card sintético (Loja Teste) ─────────────────────────────────────────────
-type CardOpts = { fechado?: boolean; enviadoCad?: boolean; oc?: boolean; prop?: unknown };
+type CardOpts = { fechado?: boolean; enviadoCad?: boolean; oc?: boolean; prop?: unknown; origem?: "interno" | "revenda" | "importado" };
 async function novoCard(c: PgClient, o: CardOpts = {}): Promise<string> {
   return semJwt(c, async () => {
     await c.query("SAVEPOINT e1b6_card");
@@ -89,8 +94,8 @@ async function novoCard(c: PgClient, o: CardOpts = {}): Promise<string> {
       await um<{ id: string }>(
         c,
         `INSERT INTO public.modelos (tenant_id, nome, origem, ordem_criacao_enviada, proporcoes, tamanho_tipo, enviado_cad, custo_fechado_em, custo_fechado_por_nome)
-         VALUES ($1, $2, 'interno', $6, $7::jsonb, 'letra', $3, $4, $5) RETURNING id`,
-        [T, `ITEST-E1B6 ${Math.random().toString(36).slice(2, 8)}`, o.enviadoCad ?? false, o.fechado ? new Date().toISOString() : null, o.fechado ? "teste" : null, o.oc ?? false, J(o.prop ?? {})],
+         VALUES ($1, $2, $8, $6, $7::jsonb, 'letra', $3, $4, $5) RETURNING id`,
+        [T, `ITEST-E1B6 ${Math.random().toString(36).slice(2, 8)}`, o.enviadoCad ?? false, o.fechado ? new Date().toISOString() : null, o.fechado ? "teste" : null, o.oc ?? false, J(o.prop ?? {}), o.origem ?? "interno"],
       )
     ).id;
     await c.query("RELEASE SAVEPOINT e1b6_card");
@@ -99,6 +104,9 @@ async function novoCard(c: PgClient, o: CardOpts = {}): Promise<string> {
 }
 const GRADE_6 = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
 const PROP_1111 = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
+const PROP_1233 = { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3, "42|G": 0, "44|GG": 0 }; // S = 9
+const G7272 = { "34|PPP": 8, "36|PP": 16, "38|P": 24, "40|M": 24, "42|G": 0, "44|GG": 0 }; // a conta nova de 74 (ou 75…80) em 1-2-3-3: k = 8, Σ 72, sobra de 2 a 8
+const G7274 = { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 }; // o maior resto de 74 (Σ 74)
 /** a grade de tamanhos da Loja Teste FIXA (a conta única lê tenant_config.tamanhos_grade) */
 const fixaTamanhos = (c: PgClient) => semJwt(c, () => c.query(`UPDATE public.tenant_config SET tamanhos_grade = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(GRADE_6)]));
 /** artigo + cores + variantes de tecido ("vA", "vB"...) — como postgres, sem JWT */
@@ -151,7 +159,7 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       expect((await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'fn_modelo_grade_fecha'")).n).toBe(1);
       // a MESMA conta nos dois lados (helper de teste × corpo do gatilho)
       expect((await prosrc(c))!.includes(`v_soma := CASE WHEN jsonb_typeof(NEW.grades) = 'object' THEN ${e1SomaSql("NEW.grades")} ELSE 0 END;`)).toBe(true);
-      // o gatilho: BEFORE, FOR EACH ROW, INSERT OR UPDATE OF grades, grade_total; habilitado
+      // o gatilho: BEFORE, FOR EACH ROW, INSERT OR UPDATE OF grades, grade_total, sobra_confirmada_em (a coluna da confirmação: tirar a marca de uma linha com sobra é recusado); habilitado
       const g = await um<{ def: string; en: string; tipo: number; cols: string[] }>(
         c,
         `SELECT replace(pg_get_triggerdef(t.oid), 'public.', '') AS def, t.tgenabled AS en, t.tgtype::int AS tipo,
@@ -159,15 +167,16 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
            FROM pg_trigger t WHERE t.tgname = $1 AND t.tgrelid = 'public.modelo_grades'::regclass`,
         [TRG],
       );
-      expect(g.def).toBe("CREATE TRIGGER trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_modelo_grade_fecha()");
+      expect(g.def).toBe("CREATE TRIGGER trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total, sobra_confirmada_em ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_modelo_grade_fecha()");
       expect(g.en).toBe("O");
       expect(g.tipo & 1, "ROW").toBe(1);
       expect(g.tipo & 2, "BEFORE").toBe(2);
-      expect(g.cols).toEqual(["grade_total", "grades"]);
-      // aac vem DEPOIS do aab entre os BEFORE ROW (a ordem dos gatilhos é a alfabética)
+      expect(g.cols).toEqual(["grade_total", "grades", "sobra_confirmada_em"]);
+      // aac vem DEPOIS do aab (custo fechado: 42501 antes de qualquer P0001) e do aabz (as marcas da 175000: limpa a confirmação ANTES de a trava conferir) entre os BEFORE ROW (a ordem dos gatilhos é a alfabética)
       const antes = (await c.query(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.modelo_grades'::regclass AND NOT tgisinternal AND (tgtype & 3) = 3 ORDER BY tgname`)).rows.map((r) => r.tgname);
-      expect(antes).toEqual(expect.arrayContaining(["trg_aab_custo_fechado", TRG]));
-      expect(antes.indexOf("trg_aab_custo_fechado")).toBeLessThan(antes.indexOf(TRG));
+      expect(antes).toEqual(expect.arrayContaining(["trg_aab_custo_fechado", "trg_aabz_grade_marcas", TRG]));
+      expect(antes.indexOf("trg_aab_custo_fechado")).toBeLessThan(antes.indexOf("trg_aabz_grade_marcas"));
+      expect(antes.indexOf("trg_aabz_grade_marcas")).toBeLessThan(antes.indexOf(TRG));
       // o índice: único, válido, (modelo_id, tipo, numero) nesta ordem, em modelo_tecidos
       const i = await um<{ oid: string; unq: boolean; val: boolean; tab: string; cols: string[] }>(
         c,
@@ -184,6 +193,11 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       expect((await um<{ o: string }>(c, "SELECT oid::int::text AS o FROM pg_trigger WHERE tgname = $1 AND tgrelid = 'public.modelo_grades'::regclass", [TRG])).o).toBe(oidGatilho);
       expect((await um<{ o: string }>(c, "SELECT to_regclass('public.' || $1)::oid::int::text AS o", [IDX])).o).toBe(i.oid);
       expect(await nIncoerentes(c)).toBe(0);
+      // a v1 (só total = soma, md5 3b648242…) NUNCA saiu de uma txn de teste: o arquivo só aceita ausente | NEUTRA | DEPOIS v2, e todo o texto é ASCII
+      const sql = readFileSync(fileURLToPath(new URL("../../" + MIG, import.meta.url)), "utf8");
+      expect(sql).not.toContain("3b64824284612476f0666f186fbca320");
+      expect(sql).toContain(`v NOT IN ('${depois()}', '722e9a3f129aec2d6ecdf2b2c45bc8b0')`);
+      expect(ASCII.test(sql)).toBe(true);
     });
   });
 
@@ -320,7 +334,7 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
     });
   });
 
-  it("dependências pinadas: outro texto em _e1_grade_gravar / fn_kanban_regredir_cad_grades / _kanban_regredir_modelo, outra definição do gatilho do kanban, ou função/gatilho/índice nossos com outro texto → e1b6_dep, nada muda", async () => {
+  it("dependências pinadas: outro texto em _e1_grade_gravar (176000) / _e1_sobra_aceita / _e1_tamanhos_loja / fn_e1_grade_marcas (175000) / fn_kanban_regredir_cad_grades / _kanban_regredir_modelo, outra definição do gatilho do kanban ou do gatilho das marcas (aabz), ou função/gatilho/índice nossos com outro texto → e1b6_dep, nada muda", async () => {
     await withTx(async (c) => {
       await prepara(c);
       await e1CoerenteParaTrava(c, "rapida");
@@ -330,7 +344,15 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
           expect(def).toMatch(/\n\$function\$\s*$/);
           await c.query(def.replace(/\n\$function\$\s*$/, "\n-- e1b6 teste\n$function$"));
         });
-      for (const sig of ["public._e1_grade_gravar(uuid,jsonb,jsonb,text)", "public.fn_kanban_regredir_cad_grades()", "public._kanban_regredir_modelo(uuid)", "public._e1_correcao_rodar(jsonb,text,integer)"]) {
+      for (const sig of [
+        "public._e1_grade_gravar(uuid,jsonb,jsonb,text)",
+        "public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)",
+        "public._e1_tamanhos_loja(uuid)",
+        "public.fn_e1_grade_marcas()",
+        "public.fn_kanban_regredir_cad_grades()",
+        "public._kanban_regredir_modelo(uuid)",
+        "public._e1_correcao_rodar(jsonb,text,integer)",
+      ]) {
         const f = await noSavepoint(c, async () => {
           await mexe(sig);
           return tenta(c, () => aplicarArquivo(c, MIG));
@@ -347,6 +369,20 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
         return tenta(c, () => aplicarArquivo(c, MIG));
       });
       expect(fg?.msg).toMatch(/^e1b6_dep: gatilho trg_kanban_regredir_cad_grades com definicao inesperada/);
+      // o gatilho das marcas (aabz): outra definição, ou ausente — sem ele uma marca velha seguiria "válida" aos olhos da trava
+      const fm = await noSavepoint(c, async () => {
+        await semJwt(c, async () => {
+          await c.query("DROP TRIGGER trg_aabz_grade_marcas ON public.modelo_grades");
+          await c.query("CREATE TRIGGER trg_aabz_grade_marcas BEFORE INSERT OR UPDATE OF grades, grade_total ON public.modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_e1_grade_marcas()");
+        });
+        return tenta(c, () => aplicarArquivo(c, MIG));
+      });
+      expect(fm?.msg).toMatch(/^e1b6_dep: gatilho trg_aabz_grade_marcas \(as marcas, 175000\) ausente ou com definicao inesperada/);
+      const fm2 = await noSavepoint(c, async () => {
+        await semJwt(c, () => c.query("DROP TRIGGER trg_aabz_grade_marcas ON public.modelo_grades"));
+        return tenta(c, () => aplicarArquivo(c, MIG));
+      });
+      expect(fm2?.msg).toMatch(/^e1b6_dep: gatilho trg_aabz_grade_marcas \(as marcas, 175000\) ausente ou com definicao inesperada \(ausente\)/);
       const fn = await noSavepoint(c, async () => {
         await semJwt(c, () =>
           c.query(`CREATE OR REPLACE FUNCTION public.fn_modelo_grade_fecha() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN RETURN NEW; /* outro */ END $f$`),
@@ -462,8 +498,8 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
   it("_down é instantâneo: a diferença de pg_locks do _down é ZERO em modelo_grades/modelo_tecidos (nenhuma trava de tabela nova, nem AccessExclusive); o _down_drop é que pega as travas de DDL", async () => {
     await withTx(async (c) => {
       await c.query("SET LOCAL statement_timeout = '240s'");
-      await voltaE1SePreciso(c, "170000"); // sem o `prepara`: ele solta o índice (AccessExclusive) e esconderia a medida
-      await aplicaE1(c, "170000");
+      await voltaE1SePreciso(c, "176000"); // sem o `prepara`: ele solta o índice (AccessExclusive) e esconderia a medida
+      await aplicaE1(c, "176000");
       await e1CoerenteParaTrava(c, "rapida");
       await aplicarArquivo(c, MIG);
       expect(await md5Fn(c, SIG_FN)).toBe(depois());
@@ -482,6 +518,7 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       const chave = (t: Trava) => `${t.nsp}.${t.rel}|${t.mode}`;
       let novasDown: Trava[] = [];
       let novasDrop: Trava[] = [];
+      let seguraDrop: string[] = [];
       try {
         const a0 = new Set((await travas()).map(chave));
         await aplicarArquivo(c, DOWN);
@@ -489,6 +526,7 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
         const a1 = new Set((await travas()).map(chave));
         await aplicarArquivo(c, DOWN_DROP);
         novasDrop = (await travas()).filter((t) => !a1.has(chave(t)));
+        seguraDrop = (await travas()).map(chave);
       } finally {
         await b.end();
       }
@@ -499,7 +537,16 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       expect(novasDown.filter((t) => t.nsp === "public" && t.mode !== "AccessShareLock")).toEqual([]);
       // o _down_drop (horário calmo): AccessExclusive nas duas tabelas (DROP INDEX em modelo_tecidos, DROP TRIGGER em modelo_grades)
       // (e o DROP TRIGGER, no Supabase com supautils, prende ainda ~23 tabelas de auth/storage/realtime até o COMMIT — documentado no cabeçalho do _down_drop; por isso horário calmo)
-      expect(tabelas(novasDrop)).toEqual(["public.modelo_grades|AccessExclusiveLock", "public.modelo_tecidos|AccessExclusiveLock"]);
+      // DELTA DA SOBRA: a 175000 aplicada NESTA txn (ADD COLUMN) já segura AccessExclusive em modelo_grades — sem a 175000 viva nada a medir por diferença ali —, então a medida de modelo_grades é "a txn SEGURA", a de modelo_tecidos segue "nova"
+      expect(tabelas(novasDrop)).toContain("public.modelo_tecidos|AccessExclusiveLock");
+      expect(seguraDrop).toContain("public.modelo_grades|AccessExclusiveLock");
+      // e o texto do _down NÃO tem DDL de tabela (só CREATE OR REPLACE FUNCTION/REVOKE/GRANT/DO): nada de DROP/ALTER/LOCK/CREATE INDEX fora de comentário e de corpo $…$ — vale com ou sem a 175000 na txn
+      const semCorpos = (rel: string) =>
+        readFileSync(fileURLToPath(new URL("../../" + rel, import.meta.url)), "utf8")
+          .replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, "")
+          .replace(/--[^\n]*/g, "");
+      expect(semCorpos(DOWN)).not.toMatch(/\b(DROP|ALTER|LOCK|TRUNCATE|CREATE\s+(UNIQUE\s+)?INDEX|CREATE\s+TRIGGER)\b/i);
+      expect(semCorpos(DOWN_DROP)).toMatch(/\bDROP\s+INDEX\b/i);
     });
   });
 
@@ -508,12 +555,14 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       await prepara(c);
       await ligaTrava(c, "rapida");
       expect(await e1Viva(c, M180)).toBe(true);
-      await voltaE1SePreciso(c); // LIFO: 180000_down → 170000_down → … → 130000_down
+      await voltaE1SePreciso(c); // LIFO: 180000_down → 176000_down → 175000_down → 170000_down → … → 130000_down (a 180000 v2 cita `_e1_sobra_aceita`: neutra ANTES de a 175000 sair)
       expect(await e1Viva(c, M180)).toBe(false);
       expect(await temGatilho(c)).toBe(true); // neutra, não apagada
       expect(await temIndice(c)).toBe(true); // o `_down` não solta o índice (só o `_down_drop`)
       expect(await md5Fn(c, "public._e1_correcao_rodar(jsonb,text,integer)")).toBeNull();
       expect(await md5Fn(c, "public._e1_destrinchar(integer,jsonb,text[],text)")).toBeNull();
+      expect(await md5Fn(c, "public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)")).toBeNull(); // a 175000 saiu
+      expect(await md5Fn(c, "public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)")).toBeNull(); // a 176000 saiu
       await aplicaE1(c, "180000");
       expect(await e1Viva(c, M180)).toBe(true);
       expect(await nIncoerentes(c)).toBe(0);
@@ -569,13 +618,20 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       expect(await md5Fn(c, SIG_FN)).toBe(depois());
       expect(novas.filter((t) => /^(auth|storage|realtime|supabase_functions|graphql|vault)$/.test(t.nsp ?? ""))).toEqual([]);
       const publicas = novas.filter((t) => t.nsp === "public");
-      // o que NÃO é AccessShare em public: SÓ as duas tabelas (nem AccessExclusive: nenhuma leitura espera)
+      // o que NÃO é AccessShare em public: SÓ as duas tabelas (nem AccessExclusive: nenhuma leitura espera). A guarda de dados só LÊ modelos/tenant_config (AccessShare)
       const fortes = publicas.filter((t) => t.mode !== "AccessShareLock").map(chave).sort();
       const permitidas = ["public.modelo_grades|ShareRowExclusiveLock", "public.modelo_tecidos|ShareLock"];
       // (com o gancho E1_TRAVA_TXN=1 a txn JÁ segura as duas desde a ida do gancho: a diferença é vazia — então vale "nada além delas")
-      if (HOOK) expect(fortes.filter((x) => !permitidas.includes(x))).toEqual([]);
-      else expect(fortes).toEqual(permitidas);
-      expect(segura).toEqual(expect.arrayContaining(permitidas));
+      // DELTA DA SOBRA: a 175000 aplicada NESTA txn (ADD COLUMN) já segura AccessExclusive em modelo_grades, então o ShareRowExclusive da ida não aparece como trava NOVA ali; modelo_tecidos segue medido por diferença.
+      expect(fortes.filter((x) => !permitidas.includes(x))).toEqual([]);
+      if (!HOOK) expect(fortes).toContain("public.modelo_tecidos|ShareLock"); // (com o gancho a diferença é vazia: a txn já segurava as duas)
+      expect(segura).toContain("public.modelo_tecidos|ShareLock");
+      expect(segura.some((x) => x === "public.modelo_grades|ShareRowExclusiveLock" || x === "public.modelo_grades|AccessExclusiveLock")).toBe(true);
+      // o que a ida PEDE em modelo_grades é SÓ ShareRowExclusive (o texto do arquivo; a medida acima não separa isto da 175000 viva na txn): nunca ACCESS EXCLUSIVE
+      const textoIda = readFileSync(fileURLToPath(new URL("../../" + MIG, import.meta.url)), "utf8");
+      expect(textoIda).toContain("LOCK TABLE public.modelo_grades IN SHARE ROW EXCLUSIVE MODE;");
+      expect(textoIda).toContain("LOCK TABLE public.modelo_tecidos IN SHARE MODE;");
+      expect(textoIda).not.toMatch(/ACCESS\s+EXCLUSIVE/i);
       expect(esperaGrades).toBe("55P03");
       expect(esperaBlocos).toBe("55P03");
     });
@@ -660,6 +716,293 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       expect(await nIncoerentes(c)).toBe(0);
       const gl = await gradesDe(c, l);
       expect(gl.map((x) => [x.v, x.t, x.s])).toEqual([[1, 10, 10], [2, 8, 8]]); // pç vale (G1) + o Tecido 1 compactado 1,3 → 1,2 com a grade acompanhando a cor
+    });
+  });
+
+  // ───────────────────────────────────────────── 8) DELTA DA SOBRA (§13.2): a sobra pela proporção CONFIRMADA passa; o resto continua recusado ─────────────────────────────────────────────
+  /** A trava LIGADA, a grade de tamanhos da Loja Teste FIXA e um card de proporção 1-2-3-3 (S = 9): 74 = 8/16/24/24 (Σ 72, sobram 2). A semente de sobra vem DEPOIS de `ligaTrava` (a "rápida" conserta toda linha total ≠ Σ, sobra inclusive). */
+  async function cenarioSobra(c: PgClient, o: CardOpts = {}): Promise<string> {
+    await prepara(c);
+    await fixaTamanhos(c);
+    const m = await novoCard(c, { prop: PROP_1233, ...o });
+    await ligaTrava(c, "rapida");
+    return m;
+  }
+  /** INSERT direto, SEM JWT (o caminho do kit/psql), de uma linha com a MARCA da confirmação (`clock_timestamp()`: sempre diferente da anterior). */
+  const insereMarcada = (c: PgClient, m: string, v: number, g: unknown, total: number) =>
+    c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em) VALUES ($1, $2, $3::jsonb, $4, $5, clock_timestamp())`, [m, v, J(g), total, USER_TESTE]);
+  type LinhaG = { t: number; s: number; sp: string | null; se: Date | null };
+  const lerLinha = async (c: PgClient, m: string, v = 1): Promise<LinhaG | null> => {
+    const r = (
+      await c.query(
+        `SELECT grade_total AS t, (SELECT coalesce(sum(value::int), 0) FROM jsonb_each_text(grades)) AS s, sobra_confirmada_por AS sp, sobra_confirmada_em AS se FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = $2`,
+        [m, v],
+      )
+    ).rows[0];
+    return r ? { t: r.t as number, s: Number(r.s), sp: r.sp as string | null, se: r.se as Date | null } : null;
+  };
+
+  it("sobra aceita com marca → passa: 74 com 8/16/24/24 e sobra_confirmada_em (INSERT direto) é gravada; vale toda a faixa 0 < sobra < S (73…80 em S = 9)", async () => {
+    await withTx(async (c) => {
+      const m = await cenarioSobra(c);
+      expect(await tenta(c, () => insereMarcada(c, m, 1, G7272, 74))).toBeNull();
+      const l = await lerLinha(c, m, 1);
+      expect(l).toMatchObject({ t: 74, s: 72, sp: USER_TESTE });
+      expect(l!.se).toBeInstanceOf(Date);
+      for (const [v, t] of [[2, 73], [3, 80]] as const) {
+        expect(await tenta(c, () => insereMarcada(c, m, v, G7272, t)), `v${v} total ${t}`).toBeNull(); // sobra 1 e sobra 8 (a maior: S − 1)
+        expect((await lerLinha(c, m, v))!.t).toBe(t);
+      }
+      // o gatilho confere de novo quando a linha é mexida: o UPDATE do total DENTRO da faixa, REGRAVANDO a marca (como o servidor faz), passa
+      expect(await tenta(c, () => c.query(`UPDATE public.modelo_grades SET grade_total = 76, sobra_confirmada_em = clock_timestamp() WHERE modelo_id = $1 AND variante_numero = 1`, [m]))).toBeNull();
+      expect((await lerLinha(c, m, 1))).toMatchObject({ t: 76, s: 72 });
+      // total = Σ continua o caminho normal (com ou sem marca)
+      expect(await tenta(c, () => insereMarcada(c, m, 4, G7272, 72))).toBeNull();
+      expect(await tenta(c, () => insereGrade(c, m, 5, G7272, 72))).toBeNull();
+    });
+  });
+
+  it("sobra aceita SEM marca (INSERT direto) → P0001 sobra_nao_confirmada: v% total % sobra %; marca vinda de um USUÁRIO é ignorada pelo gatilho das marcas (só o servidor grava); forma errada com marca = grade_nao_fecha; nada fica gravado", async () => {
+    await withTx(async (c) => {
+      const m = await cenarioSobra(c);
+      const f = await tenta(c, () => insereGrade(c, m, 1, G7272, 74));
+      expect(f?.code).toBe("P0001");
+      expect(f?.msg).toBe("sobra_nao_confirmada: v1 total 74 sobra 2");
+      expect(ASCII.test(f!.msg)).toBe(true);
+      expect((await tenta(c, () => insereGrade(c, m, 2, G7272, 80)))?.msg).toBe("sobra_nao_confirmada: v2 total 80 sobra 8");
+      // a forma errada NUNCA vira sobra, nem com a marca: tamanhos que não são a conta nova, total fora da faixa (sobra = S, total < Σ), grade à mão
+      const errada = { ...G7272, "40|M": 23 }; // Σ 71
+      expect((await tenta(c, () => insereMarcada(c, m, 3, errada, 74)))?.msg).toBe("grade_nao_fecha: v3 total 74 soma 71");
+      expect((await tenta(c, () => insereMarcada(c, m, 4, G7274, 75)))?.msg).toBe("grade_nao_fecha: v4 total 75 soma 74"); // os tamanhos de 74 pelo maior resto não são a conta nova de 75
+      expect((await tenta(c, () => insereMarcada(c, m, 5, G7272, 81)))?.msg).toBe("grade_nao_fecha: v5 total 81 soma 72"); // sobra 9 = S: a conta nova de 81 é 9/18/27/27
+      expect((await tenta(c, () => insereMarcada(c, m, 6, G7272, 70)))?.msg).toBe("grade_nao_fecha: v6 total 70 soma 72"); // total < Σ
+      // card SEM proporção (nenhum w'): não há conta nova, então nem a marca salva
+      const semProp = await novoCard(c, { prop: {} });
+      expect((await tenta(c, () => insereMarcada(c, semProp, 1, G7272, 74)))?.msg).toBe("grade_nao_fecha: v1 total 74 soma 72");
+      expect(Number((await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.modelo_grades WHERE modelo_id = ANY($1::uuid[])", [[m, semProp]])).n)).toBe(0);
+      // um USUÁRIO que mande a marca na linha: o gatilho das marcas (aabz) a descarta (só o servidor grava marca) e a trava recusa como sem marca
+      await comoUsuario(c);
+      const fu = await tenta(c, () => insereMarcada(c, m, 7, G7272, 74));
+      expect(fu?.msg).toBe("sobra_nao_confirmada: v7 total 74 sobra 2");
+      expect(await lerLinha(c, m, 7)).toBeNull();
+    });
+  });
+
+  it("UPDATE que só tira a marca de linha com sobra → recusado (sobra_nao_confirmada; a linha não muda); sem sobra a marca sai sem problema; um USUÁRIO não consegue tirá-la (o aabz a mantém)", async () => {
+    await withTx(async (c) => {
+      const m = await cenarioSobra(c);
+      await insereMarcada(c, m, 1, G7272, 74);
+      await insereMarcada(c, m, 2, G7272, 72); // sem sobra: a marca é inócua
+      const antes = await lerLinha(c, m, 1);
+      // `sobra_confirmada_em` está na lista de colunas do gatilho (senão este UPDATE passaria calado): o gatilho dispara e vê a forma de sobra SEM a marca
+      const f = await tenta(c, () => c.query(`UPDATE public.modelo_grades SET sobra_confirmada_em = NULL WHERE modelo_id = $1 AND variante_numero = 1`, [m]));
+      expect(f?.code).toBe("P0001");
+      expect(f?.msg).toBe("sobra_nao_confirmada: v1 total 74 sobra 2");
+      expect((await tenta(c, () => c.query(`UPDATE public.modelo_grades SET sobra_confirmada_em = NULL, sobra_confirmada_por = NULL WHERE modelo_id = $1 AND variante_numero = 1`, [m])))?.code).toBe("P0001");
+      expect(await lerLinha(c, m, 1)).toEqual(antes); // nenhuma das 2 gravou
+      // sem sobra (total = Σ) tirar a marca é livre: não há nada a proteger
+      expect(await tenta(c, () => c.query(`UPDATE public.modelo_grades SET sobra_confirmada_em = NULL, sobra_confirmada_por = NULL WHERE modelo_id = $1 AND variante_numero = 2`, [m]))).toBeNull();
+      expect((await lerLinha(c, m, 2))!.se).toBeNull();
+      // com JWT o aabz REVERTE a tentativa de tirar a marca (usuário não cria nem troca confirmação): o UPDATE não dá erro e a marca segue
+      await comoUsuario(c);
+      expect(await tenta(c, () => c.query(`UPDATE public.modelo_grades SET sobra_confirmada_em = NULL, sobra_confirmada_por = NULL WHERE modelo_id = $1 AND variante_numero = 1`, [m]))).toBeNull();
+      expect(await lerLinha(c, m, 1)).toEqual(antes);
+    });
+  });
+
+  it("UPDATE das grades/total de linha marcada SEM regravar a marca → o aabz limpa a marca e o aac recusa (sobra_nao_confirmada / grade_nao_fecha); coerente passa e a marca SAI; regravando a marca junto, passa", async () => {
+    await withTx(async (c) => {
+      const m = await cenarioSobra(c);
+      await insereMarcada(c, m, 1, G7272, 74);
+      const antes = await lerLinha(c, m, 1);
+      // o total muda para outra sobra válida (75 → 8/16/24/24 + 3), a marca era do 74: o aabz a limpa, o aac vê a forma de sobra sem marca
+      const f1 = await tenta(c, () => c.query(`UPDATE public.modelo_grades SET grade_total = 75 WHERE modelo_id = $1 AND variante_numero = 1`, [m]));
+      expect(f1?.msg).toBe("sobra_nao_confirmada: v1 total 75 sobra 3");
+      // os tamanhos mudam (a mão) e o total fica: forma errada, grade_nao_fecha (a marca nem chega a valer)
+      const f2 = await tenta(c, () => c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb WHERE modelo_id = $1 AND variante_numero = 1`, [m, J({ ...G7272, "40|M": 23 })]));
+      expect(f2?.msg).toBe("grade_nao_fecha: v1 total 74 soma 71");
+      expect(await lerLinha(c, m, 1)).toEqual(antes); // as 2 recusadas não gravaram
+      // regravando a marca JUNTO (como o servidor faz ao confirmar de novo), o novo total passa
+      expect(await tenta(c, () => c.query(`UPDATE public.modelo_grades SET grade_total = 75, sobra_confirmada_em = clock_timestamp() WHERE modelo_id = $1 AND variante_numero = 1`, [m]))).toBeNull();
+      expect(await lerLinha(c, m, 1)).toMatchObject({ t: 75, s: 72 });
+      expect((await lerLinha(c, m, 1))!.se).not.toBeNull();
+      // grade coerente (Σ = total, o maior resto de 75): passa e a marca SAI — prova de que foi o aabz que limpou (senão a marca seguiria na linha)
+      expect(await tenta(c, () => c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb, grade_total = 75 WHERE modelo_id = $1 AND variante_numero = 1`, [m, J({ ...G7274, "38|P": 26 })]))).toBeNull();
+      expect(await lerLinha(c, m, 1)).toMatchObject({ t: 75, s: 75, sp: null, se: null });
+    });
+  });
+
+  it("card PA/PI com total ≠ Σ → grade_nao_fecha mesmo com marca (INSERT e UPDATE); o card interno com a mesma linha passa", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await fixaTamanhos(c);
+      const interno = await novoCard(c, { prop: PROP_1233 });
+      const revenda = await novoCard(c, { prop: PROP_1233, origem: "revenda" });
+      const importado = await novoCard(c, { prop: PROP_1233, origem: "importado" });
+      await ligaTrava(c, "rapida");
+      expect(await tenta(c, () => insereMarcada(c, interno, 1, G7272, 74))).toBeNull();
+      for (const [nome, card] of [["revenda", revenda], ["importado", importado]] as const) {
+        const f = await tenta(c, () => insereMarcada(c, card, 1, G7272, 74));
+        expect(f?.code, nome).toBe("P0001");
+        expect(f?.msg, nome).toBe("grade_nao_fecha: v1 total 74 soma 72");
+        // a linha coerente do comprado nasce normal; empurrar o total para a forma de sobra, mesmo regravando a marca, é recusado
+        await insereGrade(c, card, 1, G7272, 72);
+        const fu = await tenta(c, () => c.query(`UPDATE public.modelo_grades SET grade_total = 74, sobra_confirmada_em = clock_timestamp(), sobra_confirmada_por = $2 WHERE modelo_id = $1 AND variante_numero = 1`, [card, USER_TESTE]));
+        expect(fu?.msg, nome).toBe("grade_nao_fecha: v1 total 74 soma 72");
+      }
+    });
+  });
+
+  it("ida com a sobra confirmada: 1 linha confirmada VÁLIDA não conta em correcao_pendente (e a ida passa); sem marca, PA/PI com marca e forma errada com marca CONTAM; só `nIncoerentes` (total ≠ Σ cru) segue vendo a sobra", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await fixaTamanhos(c);
+      await e1CoerenteParaTrava(c, "rapida"); // a cópia coerente: o que sobra é só o que o teste planta (contagem exata); a semente de sobra vem DEPOIS
+      const ok = await novoCard(c, { prop: PROP_1233 });
+      const outro = await novoCard(c, { prop: PROP_1233 });
+      const pa = await novoCard(c, { prop: PROP_1233, origem: "revenda" });
+      await insereMarcada(c, ok, 1, G7272, 74); // válida (a trava ainda está desligada: nada recusa a semente)
+      // (1) só a confirmada válida: a ida passa e liga a trava
+      await noSavepoint(c, async () => {
+        await aplicarArquivo(c, MIG);
+        expect(await md5Fn(c, SIG_FN)).toBe(depois());
+        expect(await e1Viva(c, M180)).toBe(true);
+        expect(await nIncoerentes(c)).toBe(1); // o total ≠ Σ cru (74 × 72) segue visível ao predicado simples do harness; a guarda da ida a trata como válida
+      });
+      // (2) cada tipo de linha que NÃO é sobra confirmada válida conta, uma a uma
+      await insereGrade(c, outro, 1, G7272, 74); // forma de sobra SEM a marca
+      expect((await tenta(c, () => aplicarArquivo(c, MIG)))?.msg).toBe("correcao_pendente: 1 linhas");
+      await insereMarcada(c, pa, 1, G7272, 74); // PA/PI: a marca não vale
+      expect((await tenta(c, () => aplicarArquivo(c, MIG)))?.msg).toBe("correcao_pendente: 2 linhas");
+      await insereMarcada(c, ok, 2, { ...G7272, "40|M": 23 }, 74); // forma errada, com marca
+      expect((await tenta(c, () => aplicarArquivo(c, MIG)))?.msg).toBe("correcao_pendente: 3 linhas");
+      expect(await md5Fn(c, SIG_FN)).not.toBe(depois()); // nada mudou: ausente (cópia crua) ou neutra (gancho)
+      // (3) arrumadas as 3, só resta a confirmada válida: a ida passa, e a MESMA linha segue valendo sob a trava ligada (um UPDATE que não muda nada nela passa)
+      await semJwt(c, async () => {
+        await c.query("DELETE FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2", [ok]);
+        await c.query("DELETE FROM public.modelo_grades WHERE modelo_id = ANY($1::uuid[])", [[outro, pa]]);
+      });
+      await aplicarArquivo(c, MIG);
+      expect(await md5Fn(c, SIG_FN)).toBe(depois());
+      expect(await tenta(c, () => c.query("UPDATE public.modelo_grades SET grade_total = grade_total WHERE modelo_id = $1 AND variante_numero = 1", [ok]))).toBeNull();
+      expect(await lerLinha(c, ok, 1)).toMatchObject({ t: 74, s: 72, sp: USER_TESTE });
+    });
+  });
+
+  // ───────────────────────────────────────────── 9) os 2 Salvar (Sheet e Plan. Tecido) com a confirmação, sob a trava VIVA ─────────────────────────────────────────────
+  const A = USER_TESTE;
+  /** Usuário COMUM da loja com Planejamento + Desenvolvimento + Plan. Tecido (e os módulos ligados): quem chama o Sheet como `authenticated`. */
+  async function usuario(c: PgClient, id: string, nome: string): Promise<void> {
+    await semJwt(c, async () => {
+      await c.query(`INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [id, `${id}@teste`]);
+      await c.query(`INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, $4, 'user') ON CONFLICT (id) DO UPDATE SET tenant_id = excluded.tenant_id, nome = excluded.nome`, [id, T, `${id}@teste`, nome]);
+      for (const mod of ["criacao", "entrada_saida", "otb"]) await c.query(`UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || jsonb_build_object($2::text, true) WHERE tenant_id = $1`, [T, mod]);
+      await c.query(`DELETE FROM public.user_permissions WHERE user_id = $1`, [id]);
+      for (const pg of ["criacao_planejamento", "criacao_desenvolvimento", "criacao_plan_tecido"]) await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [id, T, pg]);
+    });
+  }
+  type Saida = { ok: true } | { ok: false; code: string; msg: string };
+  /** O SHEET: `salvar_card_planejamento` como o papel `authenticated` de um usuário comum (o caminho real do gatilho das marcas). */
+  async function salvaCard(c: PgClient, u: string, m: string, bom: unknown): Promise<Saida> {
+    await c.query("SAVEPOINT e1b6_scp");
+    try {
+      await c.query("SET LOCAL ROLE authenticated");
+      await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: u, role: "authenticated" })]);
+      await c.query(`select public.salvar_card_planejamento($1::uuid, null::jsonb, null::int, $2::jsonb, null::jsonb, null::jsonb, null::jsonb, null::jsonb, null::jsonb, null::jsonb)`, [m, J(bom)]);
+      await c.query("RESET ROLE");
+      await c.query("RELEASE SAVEPOINT e1b6_scp");
+      return { ok: true };
+    } catch (e) {
+      await c.query("ROLLBACK TO SAVEPOINT e1b6_scp");
+      await c.query("RELEASE SAVEPOINT e1b6_scp");
+      const er = e as { code?: string; message?: string };
+      return { ok: false, code: String(er.code ?? ""), msg: String(er.message ?? "") };
+    }
+  }
+  const linhaBom = (v: number, t: number, g: Record<string, number>, confirma?: boolean) => ({ variante_numero: v, grade_total: t, grades: g, ...(confirma === undefined ? {} : { confirma_sobra: confirma }) });
+
+  it("o Salvar do Sheet com a confirmação passa com a trava LIGADA (marca = usuário, 74 gravado com 8/16/24/24); sem a confirmação o gravador recusa antes (sobra_nao_confirmada) e nada fica", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await fixaTamanhos(c);
+      await usuario(c, A, "E1B6 Ana");
+      const fx = await fixtureTecido(c, ["v1a"]);
+      const m = await novoCard(c, { prop: PROP_1233, oc: true });
+      await ligaTrava(c, "rapida");
+      expect(await e1Viva(c, M180)).toBe(true);
+      const bom = (g: unknown[]) => ({ tecidos: [{ artigo_id: fx.art, numero: 1, tipo: "tecido", consumo: 1, loss_percent: 0, variantes: [fx.vt.v1a] }], aviamentos: [], grades: g });
+      for (const conf of [undefined, false]) {
+        const r = await salvaCard(c, A, m, bom([linhaBom(1, 74, G7272, conf)]));
+        expect(r, `confirma_sobra ${String(conf)}`).toMatchObject({ ok: false, code: "P0001", msg: "sobra_nao_confirmada: v1 total 74 sobra 2" });
+      }
+      expect(await lerLinha(c, m, 1)).toBeNull();
+      const r = await salvaCard(c, A, m, bom([linhaBom(1, 74, G7272, true)]));
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+      expect(await lerLinha(c, m, 1)).toMatchObject({ t: 74, s: 72, sp: A });
+      expect((await lerLinha(c, m, 1))!.se).toBeInstanceOf(Date);
+      // o mesmo Salvar de novo (a linha IGUAL e marcada: nenhuma DML) e uma troca para 75 CONFIRMADA passam; a troca para 75 SEM confirmar é recusada e a linha de 74 fica
+      expect((await salvaCard(c, A, m, bom([linhaBom(1, 74, G7272, true)]))).ok).toBe(true);
+      expect(await salvaCard(c, A, m, bom([linhaBom(1, 75, G7272)]))).toMatchObject({ ok: false, msg: "sobra_nao_confirmada: v1 total 75 sobra 3" });
+      expect((await salvaCard(c, A, m, bom([linhaBom(1, 75, G7272, true)]))).ok).toBe(true);
+      expect(await lerLinha(c, m, 1)).toMatchObject({ t: 75, s: 72, sp: A });
+    });
+  });
+
+  // o PLAN. TECIDO (o Salvar único: `_salvar_plan_tecido_cards_core`, como o servidor, com o JWT de um usuário da loja — os gatilhos leem auth.uid())
+  async function vaga(c: PgClient, m: string): Promise<{ col: string; slot: string }> {
+    return semJwt(c, async () => {
+      const col = (await um<{ id: string }>(c, `INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `ITEST E1B6 col ${Math.random().toString(36).slice(2, 8)}`])).id;
+      const plan = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido (tenant_id, colecao_id) VALUES ($1, $2) RETURNING id`, [T, col])).id;
+      const sub = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, plan])).id;
+      const lin = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, sub])).id;
+      const slot = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome, modelo_id, proporcoes) VALUES ($1, $2, 0, 'vaga E1B6', $3, $4::jsonb) RETURNING id`, [T, lin, m, J(PROP_1233)])).id;
+      await c.query(`UPDATE public.modelos SET colecao_id = $2 WHERE id = $1`, [m, col]);
+      await c.query(`SELECT public._e1_plano_derivar($1::uuid)`, [m]);
+      return { col, slot };
+    });
+  }
+  async function salvaPlano(c: PgClient, u: string, v: { col: string; slot: string }, m: string, fx: { art: string; vt: Record<string, string> }, pc: number, confirma?: boolean): Promise<Saida> {
+    await c.query("SAVEPOINT e1b6_plano");
+    try {
+      await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: u, role: "authenticated" })]);
+      const arvore = (await um<{ a: unknown }>(c, `SELECT public._plan_tecido_arvore_core($1::uuid) AS a`, [v.col])).a;
+      const mat = { tipo: "tecido", numero: 1, artigo_id: fx.art, consumo: 1, loss_percent: 0, variantes: [{ variante_tecido_id: fx.vt.vA, multiplicador: 1, grade_total: pc, ...(confirma === undefined ? {} : { confirma_sobra: confirma }) }] };
+      const card = { slot_id: v.slot, modelo_id: m, proporcoes: null, confirmar: false, materiais: [mat] };
+      await c.query(`SELECT public._salvar_plan_tecido_cards_core($1::uuid, $2::jsonb, null::int, $3::jsonb)`, [v.col, J(arvore), J([card])]);
+      await c.query("RELEASE SAVEPOINT e1b6_plano");
+      return { ok: true };
+    } catch (e) {
+      await c.query("ROLLBACK TO SAVEPOINT e1b6_plano");
+      await c.query("RELEASE SAVEPOINT e1b6_plano");
+      const er = e as { code?: string; message?: string };
+      return { ok: false, code: String(er.code ?? ""), msg: String(er.message ?? "") };
+    }
+  }
+
+  it("o Salvar do Plan. Tecido com a confirmação passa com a trava LIGADA (card 74 = 8/16/24/24 marcado; a variante do plano espelha); sem confirmar o gravador recusa e nada fica; a aba velha (sem a chave) cai no maior resto sem sobra", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await fixaTamanhos(c);
+      await usuario(c, A, "E1B6 Ana");
+      const fx = await fixtureTecido(c, ["vA"]);
+      const m = await novoCard(c, { prop: PROP_1233 });
+      await tecido1(c, m, fx, [["vA", 1]]);
+      const v = await vaga(c, m);
+      await ligaTrava(c, "rapida");
+      expect(await e1Viva(c, M180)).toBe(true);
+      // pç 74 com confirma_sobra:false → recusado e NADA gravado (nem o card, nem o plano)
+      expect(await salvaPlano(c, A, v, m, fx, 74, false)).toMatchObject({ ok: false, code: "P0001", msg: "sobra_nao_confirmada: v1 total 74 sobra 2" });
+      expect(await lerLinha(c, m, 1)).toBeNull();
+      // com a confirmação: o card grava 74 com os tamanhos da conta nova e a marca; a trava (viva) deixa passar
+      const r = await salvaPlano(c, A, v, m, fx, 74, true);
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+      expect(await lerLinha(c, m, 1)).toMatchObject({ t: 74, s: 72, sp: A });
+      const pv = (await c.query(`SELECT pv.grade_total AS t, pv.sobra_confirmada_por AS sp FROM public.plan_tecido_variantes pv JOIN public.plan_tecido_materiais pm ON pm.id = pv.material_id WHERE pm.slot_id = $1 AND pm.tipo = 'tecido' AND pm.numero = 1`, [v.slot])).rows;
+      expect(pv).toEqual([{ t: 74, sp: A }]);
+      // a aba VELHA do Plan. Tecido (sem a chave `confirma_sobra`) com um pç que deixa sobra: o caminho antigo vai pelo MAIOR RESTO (Σ = pç, sem marca) — a trava passa por ser total = Σ
+      const r2 = await salvaPlano(c, A, v, m, fx, 80);
+      expect(r2.ok, JSON.stringify(r2)).toBe(true);
+      expect(await lerLinha(c, m, 1)).toMatchObject({ t: 80, s: 80, sp: null, se: null });
     });
   });
 });

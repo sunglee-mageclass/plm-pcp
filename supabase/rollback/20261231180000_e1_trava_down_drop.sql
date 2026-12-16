@@ -21,7 +21,7 @@ BEGIN
   END IF;
   SELECT replace(pg_get_triggerdef(t.oid), 'public.', '') INTO v FROM pg_trigger t
    WHERE t.tgname = 'trg_aac_grade_fecha' AND t.tgrelid = to_regclass('public.modelo_grades') AND NOT t.tgisinternal;
-  IF v IS NOT NULL AND v <> 'CREATE TRIGGER trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_modelo_grade_fecha()' THEN
+  IF v IS NOT NULL AND v <> 'CREATE TRIGGER trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total, sobra_confirmada_em ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_modelo_grade_fecha()' THEN
     RAISE EXCEPTION 'e1b6_down_drop: gatilho trg_aac_grade_fecha com definicao inesperada (%) - nao apago', v USING ERRCODE = 'P0001';
   END IF;
   SELECT replace(pg_get_indexdef(i.indexrelid), 'public.', '') INTO v FROM pg_index i WHERE i.indexrelid = to_regclass('public.modelo_tecidos_modelo_tipo_numero_uq');
