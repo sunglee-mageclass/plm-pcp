@@ -1798,6 +1798,8 @@ function PlanejamentoDetailConteudo({
     : custoFechado ? "Custo fechado — reabra o custo (em Preço e Custos) para enviar à Explosão."
     : gradeComprado.gradeModeloError ? "Não foi possível carregar a grade — recarregue a página."
       : !ficha.carregado || !gradeCompradoPronta ? "Carregando a ficha…"
+        // Ruling 85 / P-57 — o Salvar por dentro do Enviar espera a distribuição por loja do plano.
+        : ficha.distribuicao.pendente ? (ficha.distribuicao.erro ? "Não foi possível carregar a distribuição por loja — use “Tentar de novo”." : "Carregando a distribuição por loja…")
         // F6 Fluxo 2 — com requisitos configurados, não destrava o botão antes de as condições do card
         // carregarem (senão, no kanban manual, o Enviar apareceria liberado na janela de carga).
         : !requisitosExplosaoProntos ? "Conferindo os requisitos…"
@@ -2683,7 +2685,7 @@ function PlanejamentoDetailConteudo({
           {/* P-53 A: Salvar habilitado com !perm.sheetSomenteLeitura (antes dependia só da trava da página).
               Fix hidratação (P-57 A): + trava até o seed (isEdit && !semeado) — sem isso o Salvar fica
               habilitado em cima do emptyDraft() e grava vazio por cima do servidor. */}
-          <Button className={`shrink-0 max-sm:aspect-square max-sm:px-0${!isEdit ? " ml-auto" : ""}`} aria-label="Salvar" onClick={salvarComConfirmacaoRegerar} disabled={(perm.sheetSomenteLeitura && !(podeEditarPT && pt.dirty)) || save.isPending || enviarExplosao.isPending || (isEdit && !semeado) || secaoInsumosNovo.bloqueiaSalvar}>
+          <Button className={`shrink-0 max-sm:aspect-square max-sm:px-0${!isEdit ? " ml-auto" : ""}`} aria-label="Salvar" onClick={salvarComConfirmacaoRegerar} disabled={(perm.sheetSomenteLeitura && !(podeEditarPT && pt.dirty)) || save.isPending || enviarExplosao.isPending || (isEdit && !semeado) || secaoInsumosNovo.bloqueiaSalvar || ficha.distribuicao.pendente}>
             <Save className="h-4 w-4 sm:mr-1" />
             <span className="max-sm:sr-only">Salvar</span>
           </Button>

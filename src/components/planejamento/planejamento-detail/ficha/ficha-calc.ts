@@ -350,13 +350,15 @@ export function estadoDaCorDaLinha(i: {
 /**
  * As cores do Tecido 1 que PEDEM CONFIRMAÇÃO neste Salvar = as que estão no estado "sobra" (vermelho "Sobram X peças…": tamanhos = a conta nova, total > Σ, e SEM confirmação válida — linha
  * editada ≠ base, ou carregada sem marca). A "não encaixa" (âmbar, linhas que o sistema já tinha repartido) NÃO abre diálogo: nunca é refeita sem a pessoa mexer. Cor distribuída por loja
- * (`distribuidas`) nunca (a soma das lojas fecha o total). Ordem = a da grade.
+ * (`distribuidas`) nunca (a soma das lojas fecha o total) e, com `distribuicaoPronta: false`, nada se pergunta (desconhecido). Ordem = a da grade.
  */
 export function coresComSobraPendente(
   grades: GradeRow[], base: GradeRowDb[] | null | undefined, proporcoes: Record<string, number> | null | undefined,
   tamanhos: string[], tipo: TamanhoTipo | null | undefined,
-  opcoes?: { proporcoesBase?: Record<string, number> | null; distribuidas?: ReadonlySet<number> },
+  opcoes?: { proporcoesBase?: Record<string, number> | null; distribuidas?: ReadonlySet<number>; distribuicaoPronta?: boolean },
 ): number[] {
+  // Ruling 85 (P-57): com a distribuição por loja AINDA não carregada não se sabe quais cores são distribuídas — nenhuma pergunta (o Salvar espera a distribuição chegar).
+  if (opcoes?.distribuicaoPronta === false) return [];
   const marcas = marcasPorCor(base);
   return [...grades].sort((a, b) => a.variante_numero - b.variante_numero)
     .filter((g) => !opcoes?.distribuidas?.has(g.variante_numero)
@@ -386,6 +388,17 @@ export function assinaturaSobra(linha: GradeRow | undefined, proporcoes: Record<
   if (!linha) return null;
   const cel = Object.entries(linha.grades ?? {}).map(([k, v]) => [k, celulaNum(v)] as const).filter(([, v]) => v !== 0).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return JSON.stringify([Math.round(celulaNum(linha.grade_total)), cel, tamanhos.map((t) => proporcaoDoTamanho(proporcoes, t))]);
+}
+
+/**
+ * O estado da leitura da DISTRIBUIÇÃO por loja do plano (Ruling 85 / P-57, padrão do sistema): `pronta` = chegou ALGUMA vez (`data !== undefined`) — um refetch que falha DEPOIS de carregar mantém o último
+ * dado bom e NÃO trava de novo; `erro` = a 1ª carga falhou (depois do retry) E continua sem dado, inclusive durante o "Tentar de novo" (o RQ zera `isError` ao começar a releitura de uma query sem dado — o
+ * `errorUpdateCount` guarda que já errou); `tentando` = a releitura da 1ª carga em curso. Sem dado o Salvar espera e a seção Grade fica travada.
+ */
+export function estadoDaDistribuicao(q: { data: unknown; isError: boolean; isFetching: boolean; errorUpdateCount?: number }): { pronta: boolean; erro: boolean; tentando: boolean } {
+  const pronta = q.data !== undefined;
+  const jaErrou = q.isError || (q.errorUpdateCount ?? 0) > 0;
+  return { pronta, erro: !pronta && jaErrou, tentando: !pronta && jaErrou && q.isFetching };
 }
 
 /** As cores confirmadas no diálogo que SEGUEM com a mesma linha (`assinaturaSobra` de agora = a da confirmação): só nelas o Salvar manda `confirma_sobra: true`, e só elas saem da lista do diálogo. */

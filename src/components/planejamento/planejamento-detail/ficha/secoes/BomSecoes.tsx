@@ -5,6 +5,7 @@
 // "Apagar grade preenchida?" portado do Dev (:3221-3237).
 import type { ReactNode } from "react";
 import { AlertTriangle, Info, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -45,6 +46,24 @@ function AvisoSomenteLeitura({ motivo }: { motivo: FichaTecnica["motivoSomenteLe
     );
   }
   return null;
+}
+
+// Ruling 85 / P-57 (delta da sobra) — a distribuição por loja do plano: carregando ("o Salvar espera") ou com ERRO ("Tentar de novo"; Salvar travado até uma leitura bem-sucedida).
+export function AvisoDistribuicao({ d }: { d: FichaTecnica["distribuicao"] }) {
+  if (!d.pendente) return null;
+  if (!d.erro) {
+    return (
+      <p className="flex items-center gap-2 py-1 text-xs text-muted-foreground" data-testid="aviso-distribuicao-carregando">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />Carregando a distribuição por loja… A grade e o Salvar esperam.
+      </p>
+    );
+  }
+  return (
+    <div role="alert" data-testid="aviso-distribuicao-erro" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">
+      <span>Não foi possível carregar os dados. O Salvar fica travado até carregar.</span>
+      <Button type="button" variant="outline" size="sm" disabled={d.tentando} onClick={d.tentarDeNovo}>{d.tentando ? "Tentando…" : "Tentar de novo"}</Button>
+    </div>
+  );
 }
 
 // Ficha ainda não carregada; se a query do CAD falhou, diz (a carga espera o CAD — Task 4 — e não pode ficar muda).
@@ -113,6 +132,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
 
   return (
     <>
+      <AvisoDistribuicao d={ficha.distribuicao} />
       <SecaoBom id="tecidos" titulo="Tecidos / Forros / Entretelas" numero={numeros?.tecidos} selo={ficha.selos.tecidos && <SeloBadge selo={ficha.selos.tecidos} />} oculta={!vv.tecidos}>
         {!carregando && !ordemEnviada && ficha.podeEditar && (
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
@@ -175,6 +195,8 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
 
       <SecaoBom id="grade" titulo="Grade" numero={numeros?.grade} selo={ficha.selos.grade && <SeloBadge selo={ficha.selos.grade} />} oculta={!vv.gradeTecido}>
         {corpo(
+          // Ruling 85: enquanto a distribuição por loja não chegou, a Grade fica TRAVADA (digitar o total/a proporção daria a conta nova numa cor que é distribuída).
+          <fieldset disabled={ficha.distribuicao.pendente} className="contents">
           <ModeloGradeSection
             tamanhos={dados.tamanhos}
             proporcoes={proporcoes}
@@ -191,7 +213,8 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
             camposCopiados={ficha.camposCopiados}
             onCampoEditado={ficha.onCampoEditado}
             tamanhoTipo={tamanhoTipo}
-          />,
+          />
+          </fieldset>,
         )}
         {/* F5-2 (Task 5) — comparativo Programada | CAD | PCP | CQ. FORA do `corpo()`: a trava do BOM (`ficha.podeEditar`, que cai
             após a Explosão) não vale aqui — a Programada tem permissão própria (Planejamento OU Desenvolvimento, no servidor). Só

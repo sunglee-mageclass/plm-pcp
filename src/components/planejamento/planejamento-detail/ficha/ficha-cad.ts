@@ -5,6 +5,7 @@
 // `calcCusto` vêm de src/components/producao/cad/types.ts (só importados).
 import { fatorCustoInsumo, gradeMapa, gradeTotal, pecasDoInsumo, tamanhoEfetivoInsumo } from "@/lib/insumo-tamanho";
 import { gradeEfetivaPar } from "@/lib/casar-variantes-grade";
+import { somaGravada } from "@/lib/grade-proporcao";
 import {
   calcCusto,
   type TecidoRow as CadTecidoRow,
@@ -403,10 +404,12 @@ export function montarCadPayload(i: {
   sobraConfirmadas?: ReadonlySet<number>;
 }): CadPayload {
   const round4 = (n: number) => Math.round(n * 10000) / 10000;
-  const gradeTotalGeral = i.grades.reduce((s, g) => s + (g.grade_total || 0), 0);
+  // E1 (delta da sobra §13.4): o CAD/Explosão leem os TAMANHOS — a base do aviamento e do insumo SEM tamanho é a SOMA DOS TAMANHOS (74 digitado com sobra 2 = 72), igual ao `_enviar_modelo_para_cad_core`
+  // (176000: "consumo × Σ tamanhos"). O total digitado (`grade_total`) segue sendo o do custo/pedido/tecido (`recomputarEtiquetaComGrade`/`totaisBom`).
+  const gradeTotalGeral = i.grades.reduce((s, g) => s + somaGravada(g.grades), 0);
   // Insumo vinculado a um tamanho conta só as peças daquele tamanho (urg R1; espelho do `_enviar_modelo_para_cad_core`).
   const mapaGrade = gradeMapa(i.grades);
-  const totalGrade = gradeTotal(i.grades);
+  const totalGrade = gradeTotalGeral;
   const porTam = i.tamanhoPorEtiqueta ?? {};
   const pecasEtiqueta = (etiquetaId: string): number => {
     const tam = Object.prototype.hasOwnProperty.call(porTam, etiquetaId) ? porTam[etiquetaId] : null;

@@ -14,12 +14,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useFichaBom } from "@/components/planejamento/planejamento-detail/ficha/useFichaBom";
 import type { FichaDados } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
 import {
-  assinaturaBom, assinaturaSobra, confirmadasVigentes, coresComSobraPendente, estadoDaCorDaLinha, itensSobraDoCard, marcaDaLinha, montarGradesPayload,
+  assinaturaBom, assinaturaSobra, confirmadasVigentes, coresComSobraPendente, estadoDaCorDaLinha, estadoDaDistribuicao, itensSobraDoCard, marcaDaLinha, montarGradesPayload,
 } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { gravarBomCompletoDuplicado, montarBomPayload } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { montarCadPayload } from "@/components/planejamento/planejamento-detail/ficha/ficha-cad";
 import { CanceladoPeloUsuario, portaoDaSobra, type ResultadoSobra } from "@/components/planejamento/planejamento-detail/save-ficha";
-import { usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
+import { TEXTO_DISTRIBUICAO_PENDENTE, usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
+import { AvisoDistribuicao } from "@/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes";
 import { emptyDraft } from "@/components/planejamento/modelo-shared";
 import { textoEstado, type ItemSobra } from "@/lib/grade-sobra";
 import { destrincharGrade, destrincharMaiorResto } from "@/lib/grade-proporcao";
@@ -69,14 +70,14 @@ function dadosMinimos(tamanhos: string[]): FichaDados {
 /** Monta `useFichaBom` de verdade com a CARGA do card (hidrata) — `grades` = o que o servidor devolve (com as marcas, se houver). */
 function montar(params: {
   proporcoes?: Record<string, number>; proporcoesBase?: Record<string, number> | null; cores?: number[]; grades?: Linha[];
-  distribuicaoT1?: Record<string, unknown>; onResult: (r: ReturnType<typeof useFichaBom>) => void;
+  distribuicaoT1?: Record<string, unknown>; distribuicaoPronta?: boolean; onResult: (r: ReturnType<typeof useFichaBom>) => void;
 }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const cores = params.cores ?? [1];
   const dados = {
     ...dadosMinimos(GRADE_6),
     ...(params.distribuicaoT1 ? { distribuicaoT1: params.distribuicaoT1 } : {}),
-    distribuicaoPronta: true,
+    distribuicaoPronta: params.distribuicaoPronta ?? true,
     tecidosData: {
       tecidos: [{ id: "mt1", tipo: "tecido", numero: 1, artigo_id: null, consumo: 1, loss_percent: 0, custo_previsto: 0 }],
       variantes: cores.map((o) => ({ modelo_tecido_id: "mt1", variante_tecido_id: `var-${o}`, ordem: o, multiplicador: 1, complementa_variante_ids: null, variantes_tecido: { artigo_id: null } })),
@@ -104,6 +105,42 @@ function montar(params: {
 const linha = (bom: ReturnType<typeof useFichaBom>, n = 1) => bom.grades.find((g) => g.variante_numero === n)!;
 const nomeDe = (id: string | null) => (id === FULANA ? "Fulana" : null);
 const fmtData = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+/** Monta `usePlanejamentoSave` de verdade com uma ficha de mentira: `sobraPendente` devolve o item e `capturar` PARA o Salvar logo ali (registrando o que recebeu). */
+function montarSalvar(itens: ItemSobra[], distribuicaoPendente = false) {
+  salvarCardPlanejamentoMock.mockReset();
+  const ficha: any = {
+    podeGravarColunasDev: true, podeVerCustos: false,
+    conflitoBomRef: { current: false }, verificandoBomRef: { current: false }, colecoesTouchadasRef: { current: true },
+    setConflitoBom: vi.fn(), marcarSaveEmVoo: vi.fn(), bomMudouNoServidor: vi.fn(), invalidarBom: vi.fn(),
+    bomPendenteDeGravar: () => true, bomPrefillPendente: () => false, nomeDaCor: () => "Azul", etapas: {}, distribuicaoPendente: () => distribuicaoPendente,
+    sobraPendente: vi.fn(() => itens), aplicarTotaisSobra: vi.fn(), assinaturaSobra: vi.fn(() => "foto-da-linha"),
+    capturar: vi.fn(() => { throw new Error("A captura parou aqui (teste)."); }),
+  };
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  qc.setQueryData(["modelo", "m1"], { id: "m1", enviado_cad: false });
+  const draft = { ...emptyDraft(), nome: "Vestido Mariene", ref: "VE123", croqui_url: "croqui.jpg", fotos_modelo: ["foto1.jpg"] };
+  const ref = <T,>(v: T) => ({ current: v });
+  let api!: ReturnType<typeof usePlanejamentoSave>;
+  function Harness() {
+    api = usePlanejamentoSave({
+      modeloId: "m1", isEdit: true, isRevenda: false, paOn: false, piOn: false, podeEditarPreco: false, podeEditarPrecoAtacado: false, podeVerCustos: false, podeEditarMO: false,
+      podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
+      draft, setDraft: vi.fn(), draftLiveRef: ref(draft), touchedRef: ref(new Set<string>()), baseRef: ref({ draft }), revRef: ref(1), retryRef: ref(false), savingRef: ref(false),
+      conflitosRef: ref([]), setConflitos: vi.fn(), setUltimoMerge: vi.fn(), setEnviada: vi.fn(), setLancado: vi.fn(),
+      moLinhasRef: ref([]), moBaseRef: ref([]), setMoLinhasBase: vi.fn(),
+      gradeRevenda: {}, setGradeRevenda: vi.fn(), gradeRevendaDirty: false, gradeRevendaBaseRef: ref(""), gradeRevendaRevRef: ref(null), buildLinhasGradeRevenda: () => [],
+      gradeCompradoPeloBom: false, qc, onSaved: vi.fn(), ficha, resetDraftBaseline: vi.fn(),
+    } as any);
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root: Root = createRoot(container);
+  act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Harness))); });
+  return { ficha, get api() { return api; }, unmount: () => { act(() => { root.unmount(); }); container.remove(); } };
+}
+const itemDoDialogo: ItemSobra = { chave: "1", fotoPath: "foto1.jpg", nome: "Vestido Mariene", sku: "VE123", cor: "Azul", proporcoes: PROP, tamanhos: GRADE_6, tipo: "letra", total: 74 };
 
 describe("a conta nova no Sheet (§13.1) — o total DIGITADO fica e a sobra aparece", () => {
   it("digitar 74 em 1-2-3-3 → 8/16/24/24 com total 74 e estado sobra 2", () => {
@@ -346,41 +383,6 @@ describe("o diálogo no Salvar: total editado vai ao estado e ao payload; Cancel
     expect(aplicar).not.toHaveBeenCalled();
   });
 
-  /** Monta `usePlanejamentoSave` de verdade com uma ficha de mentira: `sobraPendente` devolve o item e `capturar` PARA o Salvar logo ali (registrando o que recebeu). */
-  function montarSalvar(itens: ItemSobra[]) {
-    salvarCardPlanejamentoMock.mockReset();
-    const ficha: any = {
-      podeGravarColunasDev: true, podeVerCustos: false,
-      conflitoBomRef: { current: false }, verificandoBomRef: { current: false }, colecoesTouchadasRef: { current: true },
-      setConflitoBom: vi.fn(), marcarSaveEmVoo: vi.fn(), bomMudouNoServidor: vi.fn(), invalidarBom: vi.fn(),
-      bomPendenteDeGravar: () => true, bomPrefillPendente: () => false, nomeDaCor: () => "Azul", etapas: {},
-      sobraPendente: vi.fn(() => itens), aplicarTotaisSobra: vi.fn(), assinaturaSobra: vi.fn(() => "foto-da-linha"),
-      capturar: vi.fn(() => { throw new Error("A captura parou aqui (teste)."); }),
-    };
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    qc.setQueryData(["modelo", "m1"], { id: "m1", enviado_cad: false });
-    const draft = { ...emptyDraft(), nome: "Vestido Mariene", ref: "VE123", croqui_url: "croqui.jpg", fotos_modelo: ["foto1.jpg"] };
-    const ref = <T,>(v: T) => ({ current: v });
-    let api!: ReturnType<typeof usePlanejamentoSave>;
-    function Harness() {
-      api = usePlanejamentoSave({
-        modeloId: "m1", isEdit: true, isRevenda: false, paOn: false, piOn: false, podeEditarPreco: false, podeEditarPrecoAtacado: false, podeVerCustos: false, podeEditarMO: false,
-        podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
-        draft, setDraft: vi.fn(), draftLiveRef: ref(draft), touchedRef: ref(new Set<string>()), baseRef: ref({ draft }), revRef: ref(1), retryRef: ref(false), savingRef: ref(false),
-        conflitosRef: ref([]), setConflitos: vi.fn(), setUltimoMerge: vi.fn(), setEnviada: vi.fn(), setLancado: vi.fn(),
-        moLinhasRef: ref([]), moBaseRef: ref([]), setMoLinhasBase: vi.fn(),
-        gradeRevenda: {}, setGradeRevenda: vi.fn(), gradeRevendaDirty: false, gradeRevendaBaseRef: ref(""), gradeRevendaRevRef: ref(null), buildLinhasGradeRevenda: () => [],
-        gradeCompradoPeloBom: false, qc, onSaved: vi.fn(), ficha, resetDraftBaseline: vi.fn(),
-      } as any);
-      return null;
-    }
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root: Root = createRoot(container);
-    act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Harness))); });
-    return { ficha, get api() { return api; }, unmount: () => { act(() => { root.unmount(); }); container.remove(); } };
-  }
-  const itemDoDialogo: ItemSobra = { chave: "1", fotoPath: "foto1.jpg", nome: "Vestido Mariene", sku: "VE123", cor: "Azul", proporcoes: PROP, tamanhos: GRADE_6, tipo: "letra", total: 74 };
 
   it("Cancelar não chama salvarCardPlanejamento (nem captura): o diálogo abre no handleSave e o Cancelar não deixa nada para trás", async () => {
     const s = montarSalvar([itemDoDialogo]);
@@ -431,6 +433,114 @@ describe("o diálogo no Salvar: total editado vai ao estado e ao payload; Cancel
     expect(s.api.dialogoSobra.itens).toBeNull();
     await vi.waitFor(() => expect(s.ficha.capturar).toHaveBeenCalledTimes(1));
     s.unmount();
+  });
+});
+
+// ── Ruling 85 / P-57 — a janela da DISTRIBUIÇÃO por loja não carregada ─────────────────────────────────────────────────────────────────────────────────────────
+describe("distribuição por loja ainda não carregada: o Salvar espera e a cor distribuída nunca vira sobra confirmada", () => {
+  it("estadoDaDistribuicao (P-57): carregando → pendente; 1ª carga com erro → erro + 'Tentando…' na releitura; chegou uma vez → pronta, e refetch que falha DEPOIS mantém o último dado", () => {
+    expect(estadoDaDistribuicao({ data: undefined, isError: false, isFetching: true })).toEqual({ pronta: false, erro: false, tentando: false }); // 1ª carga em curso
+    expect(estadoDaDistribuicao({ data: undefined, isError: true, isFetching: false, errorUpdateCount: 1 })).toEqual({ pronta: false, erro: true, tentando: false }); // errou (depois do retry)
+    // "Tentar de novo": o RQ zera `isError` ao começar a releitura de query sem dado — o `errorUpdateCount` guarda que já errou
+    expect(estadoDaDistribuicao({ data: undefined, isError: false, isFetching: true, errorUpdateCount: 1 })).toEqual({ pronta: false, erro: true, tentando: true });
+    expect(estadoDaDistribuicao({ data: {}, isError: false, isFetching: false })).toEqual({ pronta: true, erro: false, tentando: false });
+    // sem nenhuma cor distribuída o plano devolve `{}` (DEFINIDO): pronta, não pendente
+    expect(estadoDaDistribuicao({ data: {}, isError: true, isFetching: false, errorUpdateCount: 2 })).toEqual({ pronta: true, erro: false, tentando: false }); // refetch com erro DEPOIS de carregado: mantém o último dado bom
+  });
+
+  it("coresComSobraPendente com a distribuição NÃO pronta: nada se pergunta (a cor distribuída viraria 'sobra confirmada'); pronta volta a perguntar, e distribuída nunca", () => {
+    const grades = [{ variante_numero: 1, grades: GRADE_74, grade_total: 74 }];
+    expect(coresComSobraPendente(grades, [], PROP, GRADE_6, "letra", { distribuicaoPronta: false })).toEqual([]);
+    expect(coresComSobraPendente(grades, [], PROP, GRADE_6, "letra", { distribuicaoPronta: true })).toEqual([1]);
+    expect(coresComSobraPendente(grades, [], PROP, GRADE_6, "letra", { distribuicaoPronta: true, distribuidas: new Set([1]) })).toEqual([]);
+  });
+
+  it("o hook: com a distribuição não pronta `coresComSobra()` é [] (mesmo com a linha na forma da sobra); ao chegar, a cor sem distribuição volta a pedir confirmação", () => {
+    let a!: ReturnType<typeof useFichaBom>;
+    const m1 = montar({ distribuicaoPronta: false, grades: [{ variante_numero: 1, grades: GRADE_74, grade_total: 74 }], onResult: (r) => { a = r; } });
+    expect(a.coresComSobra()).toEqual([]);
+    m1.unmount();
+    let b!: ReturnType<typeof useFichaBom>;
+    const m2 = montar({ distribuicaoPronta: true, grades: [{ variante_numero: 1, grades: GRADE_74, grade_total: 74 }], onResult: (r) => { b = r; } });
+    expect(b.coresComSobra()).toEqual([1]);
+    m2.unmount();
+  });
+
+  it("Salvar travado antes da distribuição chegar: handleSave não abre diálogo nem captura; salvarAntes (Enviar à Explosão) recusa com o texto PT; nada é gravado", async () => {
+    const s = montarSalvar([itemDoDialogo], true);
+    act(() => { s.api.handleSave(); });
+    expect(s.api.dialogoSobra.itens).toBeNull();
+    expect(s.ficha.sobraPendente).not.toHaveBeenCalled();
+    expect(s.ficha.capturar).not.toHaveBeenCalled();
+    expect(s.api.save.isPending).toBe(false);
+    const erro = await s.api.salvarAntes().catch((e) => e);
+    expect(erro).toBeInstanceOf(Error);
+    expect(erro.message).toBe(TEXTO_DISTRIBUICAO_PENDENTE);
+    expect(s.ficha.capturar).not.toHaveBeenCalled();
+    expect(salvarCardPlanejamentoMock).not.toHaveBeenCalled();
+    s.unmount();
+  });
+
+  it("o aviso: erro → 'Não foi possível carregar os dados.' + 'Tentar de novo' (clica = tenta); durante a releitura 'Tentando…' desabilitado; carregando só avisa; carregada não mostra nada", () => {
+    const tentar = vi.fn();
+    const render = (d: any) => { const c = document.createElement("div"); document.body.appendChild(c); const root = createRoot(c); act(() => { root.render(createElement(AvisoDistribuicao, { d })); }); return { c, fim: () => { act(() => root.unmount()); c.remove(); } }; };
+    const erro = render({ pendente: true, erro: true, tentando: false, tentarDeNovo: tentar });
+    expect(erro.c.textContent).toContain("Não foi possível carregar os dados.");
+    const botao = erro.c.querySelector("button") as HTMLButtonElement;
+    expect(botao.textContent).toBe("Tentar de novo");
+    act(() => { botao.click(); });
+    expect(tentar).toHaveBeenCalledTimes(1);
+    erro.fim();
+    const tentando = render({ pendente: true, erro: true, tentando: true, tentarDeNovo: tentar });
+    const b2 = tentando.c.querySelector("button") as HTMLButtonElement;
+    expect(b2.textContent).toBe("Tentando…");
+    expect(b2.disabled).toBe(true);
+    tentando.fim();
+    const carregando = render({ pendente: true, erro: false, tentando: false, tentarDeNovo: tentar });
+    expect(carregando.c.querySelector("[data-testid='aviso-distribuicao-carregando']")).not.toBeNull();
+    expect(carregando.c.querySelector("button")).toBeNull();
+    carregando.fim();
+    const pronta = render({ pendente: false, erro: false, tentando: false, tentarDeNovo: tentar });
+    expect(pronta.c.textContent).toBe("");
+    pronta.fim();
+  });
+
+  it("fiação: o botão Salvar, o 'por dentro' do Enviar e a seção Grade respeitam `ficha.distribuicao.pendente`; a query mantém `retry: 1` e o pronto vem de `estadoDaDistribuicao`", () => {
+    const ler = (p: string) => readFileSync(process.cwd() + "/" + p, "utf8");
+    const pd = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    expect(pd).toMatch(/aria-label="Salvar"[^>]*\|\| ficha\.distribuicao\.pendente\}/);
+    expect(pd).toContain("ficha.distribuicao.pendente ? (ficha.distribuicao.erro");
+    expect(ler("src/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes.tsx")).toContain("<fieldset disabled={ficha.distribuicao.pendente}");
+    const dados = ler("src/components/planejamento/planejamento-detail/ficha/useFichaDados.ts");
+    expect(dados).toContain("estadoDaDistribuicao(qPlanDist)");
+    expect(dados).toMatch(/queryKey: chaveDistribuicaoPlano\(modeloId\),\s*enabled: on,\s*retry: 1/);
+    expect(ler("src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts")).toContain("const distribuicaoPendente = habilitada && !a.isComprado && !dados.distribuicaoPronta;");
+  });
+});
+
+// ── §13.4: o CAD/Explosão leem os TAMANHOS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe("CAD do Sheet (§13.4): aviamento e insumo sem tamanho pela SOMA DOS TAMANHOS (72), nunca pelo total digitado (74)", () => {
+  const grades = [{ variante_numero: 1, grades: GRADE_74, grade_total: 74 }]; // 74 digitado, tamanhos 8/16/24/24 (Σ 72)
+  const aviamentos = [{ aviamento_id: "av1", variante_aviamento_id: null, consumo: 2, loss_percent: 0, custo_previsto: 0 }];
+  const etiquetas = [
+    { etiqueta_id: "e1", cor_id: null, consumo: 1, loss_percent: 0, custo_previsto: 0 }, // sem tamanho: a grade toda
+    { etiqueta_id: "e2", cor_id: null, consumo: 1, loss_percent: 0, custo_previsto: 0 }, // vinculado ao 38|P
+  ];
+
+  it("74 em 1-2-3-3 → aviamento × 72 (enviar e separar) e insumo sem tamanho × 72; o vinculado a um tamanho segue as peças daquele tamanho", () => {
+    const p = montarCadPayload({ cad: [], grades, aviamentos, etiquetas, proporcoes: PROP, tamanhoPorEtiqueta: { e1: null, e2: "38|P" }, sobraConfirmadas: new Set([1]) });
+    expect(p._aviamentos[0].quantidade_enviar).toBe(144); // 2 × 72 (era 148 = 2 × 74)
+    expect(p._aviamentos[0].quantidade_separar).toBe(144);
+    expect(p._etiquetas.map((e) => [e.etiqueta_id, e.quantidade_planejada, e.quantidade_enviar])).toEqual([["e1", 72, 72], ["e2", 24, 24]]);
+    // a grade do CAD leva o total DIGITADO (o gravador único guarda 74 no card) e a confirmação
+    expect(p._grades[0]).toMatchObject({ variante_numero: 1, grade_total: 74, confirma_sobra: true });
+  });
+
+  it("card sem sobra (total = soma): nada muda (90 = 10/20/30/30); com 2 linhas soma os tamanhos de cada uma", () => {
+    const g90 = { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 30, "42|G": 0, "44|GG": 0 };
+    const p = montarCadPayload({ cad: [], grades: [{ variante_numero: 1, grades: g90, grade_total: 90 }, { variante_numero: 2, grades: GRADE_74, grade_total: 74 }], aviamentos, etiquetas: [etiquetas[0]], proporcoes: PROP, tamanhoPorEtiqueta: { e1: null } });
+    expect(p._aviamentos[0].quantidade_enviar).toBe(324); // 2 × (90 + 72)
+    expect(p._etiquetas[0].quantidade_planejada).toBe(162);
   });
 });
 

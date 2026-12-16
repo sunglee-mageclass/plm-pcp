@@ -465,6 +465,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const idDaCor = (n: number): string | undefined => tecido1Cores.find((c) => c.numero === n)?.id;
   const corDistribuida = (n: number): boolean => { const id = idDaCor(n); return !!id && temDistribuicao(dados.distribuicaoT1?.[id]); };
   /** Os tamanhos da cor `n` para `total` peças e a proporção `props`: a CONTA NOVA (a sobra pela proporção NÃO é repartida — 74 em 1-2-3-3 = 8/16/24/24, Σ 72) ou, na cor distribuída, o maior resto. */
+  // (A distribuição ainda não carregada = `distribuicaoT1` vazia: a seção Grade fica TRAVADA e o Salvar espera — `distribuicao.pendente` em `useFichaTecnica` —, então nenhum caminho daqui roda nessa janela.)
   const tamanhosDoTotal = (n: number, total: number, props: Record<string, number>): Record<string, number> =>
     somaProporcao(tamanhos, props) > 0 && total > 0 && corDistribuida(n)
       ? destrincharMaiorResto(total, props, tamanhos, tamanhoTipo)
@@ -580,7 +581,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const coresComSobra = (): number[] => {
     if (gradeExterna || !hidratado) return [];
     const distribuidas = new Set(tecido1Cores.map((c) => c.numero).filter(corDistribuida));
-    return coresComSobraPendente(estadoRef.current.grades, dados.gradesData, proporcoes, tamanhos, tamanhoTipo, { proporcoesBase, distribuidas });
+    return coresComSobraPendente(estadoRef.current.grades, dados.gradesData, proporcoes, tamanhos, tamanhoTipo, { proporcoesBase, distribuidas, distribuicaoPronta: dados.distribuicaoPronta === true });
   };
 
   /** F3.3 — CAD → BOM (Dev :1187-1210): consumo/%loss editados na seção CAD vão ao bloco do mesmo tipo+número. */

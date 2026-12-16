@@ -144,6 +144,9 @@ export function toastDescartadasPelaIntegracao(descartadas: readonly ColunaDesca
   return `${lista} ${verbo} pela Integração enquanto você editava — essa alteração não foi salva.`;
 }
 
+/** Ruling 85 / P-57 — o Salvar espera a distribuição por loja do plano (com PT acentuado: passa pelo `mensagemErro`). */
+export const TEXTO_DISTRIBUICAO_PENDENTE = "A distribuição por loja ainda não carregou — aguarde um instante (ou use “Tentar de novo” no aviso) e salve de novo.";
+
 export type UsePlanejamentoSaveArgs = {
   modeloId: string | null;
   isEdit: boolean;
@@ -1580,6 +1583,8 @@ export function usePlanejamentoSave({
 
   const handleSave = () => {
     if (savingRef.current || save.isPending || perguntaRef.current) return;
+    // Ruling 85 / P-57: a distribuição por loja do plano ainda não chegou — o botão já está travado; aqui é a rede de segurança (atalho/duplo disparo).
+    if (fichaRef.current.distribuicaoPendente()) { toast.info(TEXTO_DISTRIBUICAO_PENDENTE); return; }
     // M3 (fix round 1) — card NOVO interno: confere os insumos do rascunho ANTES do INSERT (valor que a RPC recusaria só seria
     // descoberto com o card já criado). Nenhum INSERT sai se algo estiver fora da faixa.
     if (!isEdit && !criadoIdRef.current && !ehOrigemComprada(draftLiveRef.current?.origem)) {
@@ -1613,6 +1618,7 @@ export function usePlanejamentoSave({
     // caía no fallback genérico "Erro ao enviar" em vez de mostrar o motivo real. Mesma classe do Item F
     // (fix round 2, linha ~124 acima: "Conferindo se outra pessoa mudou o BOM...").
     if (savingRef.current || save.isPending || perguntaRef.current) throw new Error("Há um salvamento em andamento — aguarde terminar e tente de novo.");
+    if (fichaRef.current.distribuicaoPendente()) throw new Error(TEXTO_DISTRIBUICAO_PENDENTE);
     // Sem nada a confirmar NÃO há `await` antes do `savingRef = true` (a guarda anti-duplo-clique segue síncrona, como sempre).
     const itens = sobraPendente();
     if (itens.length > 0) {

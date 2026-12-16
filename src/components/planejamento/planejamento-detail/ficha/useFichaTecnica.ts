@@ -97,6 +97,8 @@ export type FichaSave = {
   /** E1 (delta da sobra §13.3) — as cores do Tecido 1 que PEDEM CONFIRMAÇÃO neste Salvar, já como itens do diálogo: estado "sobra" (tamanhos = a conta nova, total > Σ, sem confirmação válida), só quando este
    *  Salvar GRAVA a grade (`bomPendenteDeGravar`), e menos as que a pessoa já confirmou nesta sessão com a linha igual (`jaConfirmadas`). `card` = foto/nome/REF do card. [] = nada a perguntar. */
   sobraPendente: (card: { fotoPath: string | null; nome: string; ref: string | null }, jaConfirmadas: ReadonlyMap<number, string>) => ItemSobra[];
+  /** Ruling 85 / P-57 — a distribuição por loja do plano ainda não chegou (ficha ligada, card interno): o Salvar ESPERA (sem ela não se sabe quais cores são distribuídas — uma delas viraria "sobra confirmada"). Falso depois da 1ª leitura bem-sucedida. */
+  distribuicaoPendente: () => boolean;
   /** Confirmar no diálogo: aplica os totais EDITADOS lá (número da cor → total), SÍNCRONO (o Salvar seguinte já os lê). */
   aplicarTotaisSobra: (totais: Record<number, number>) => void;
   /** A "foto" da linha da cor agora (`assinaturaSobra`) — guardada ao confirmar; null = sem linha. */
@@ -611,6 +613,9 @@ export function useFichaTecnica(a: {
     if (compradoRef.current && podeEditarRef.current) bom.marcarTocado();
   };
 
+  // Ruling 85 / P-57 (delta da sobra) — a distribuição por loja do plano (`qPlanDist`) ainda não chegou: só vale com a ficha ligada num card INTERNO (o comprado não tem a grade do Tecido 1 aqui).
+  // Erro da 1ª carga = aviso "Tentar de novo" e Salvar travado até uma leitura bem-sucedida; refetch que falha DEPOIS de carregar mantém o último dado bom (`distribuicaoPronta` = `data !== undefined`).
+  const distribuicaoPendente = habilitada && !a.isComprado && !dados.distribuicaoPronta;
   const nomeDaCorDoTecido1 = (numero: number): string | null => {
     const c = tecido1Info.find((x) => x.numero === numero);
     return c ? [c.tecido, c.label].filter(Boolean).join(" · ") || null : null;
@@ -639,6 +644,7 @@ export function useFichaTecnica(a: {
     // antes travava à toa; agora não, porque `podeEditarRef.current` é `false` para ele.
     bomPendenteDeGravar: () => podeEditarRef.current && (bom.colecoesTouchadasRef.current || bom.prefillPendenteRef.current),
     bomPrefillPendente: () => podeEditarRef.current && bom.prefillPendenteRef.current,
+    distribuicaoPendente: () => distribuicaoPendente,
     sobraPendente: (card, jaConfirmadas) => {
       // Só quando ESTE Salvar grava a grade (mesma condição de `bomPendenteDeGravar`): sem toque nada da grade vai ao servidor e não há o que confirmar. Comprado: a grade é a cor × tamanho do produto.
       if (compradoRef.current || !podeEditarRef.current) return [];
@@ -823,6 +829,8 @@ export function useFichaTecnica(a: {
     tecido1Info, totais, selos, seloCad,
     /** E1 (delta da sobra §13.3) — o ESTADO da cor N do Tecido 1 (não fecha > sobra > confirmada > não encaixa > fora > ok) que a seção Grade mostra (cor distribuída por loja: Ruling 50). */
     estadoDaCor: bom.estadoDaCor,
+    /** Ruling 85 — a distribuição por loja: `pendente` (Salvar e a seção Grade esperam), `erro` (aviso + "Tentar de novo"), `tentando` ("Tentando…"). */
+    distribuicao: { pendente: distribuicaoPendente, erro: distribuicaoPendente && dados.distribuicaoErro, tentando: dados.distribuicaoTentando, tentarDeNovo: dados.tentarDistribuicaoDeNovo },
     // F3.3 — seção CAD (render em BomSecoes) e as regras dela.
     cad: { linhas: cad.linhas, autoFolhas: cad.autoFolhas, faltas: cad.faltas, handlers: cadHandlers },
     cadGravavel, cadAntesDaOrdem: !dados.cadExiste && !a.ordemEnviada,

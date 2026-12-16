@@ -9,7 +9,7 @@ import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { lerRevendaConfig } from "@/lib/revenda-config";
 import type { EtiquetaInfo, Opt } from "@/components/desenvolvimento/modelo-detail/types";
 import type { AviamentoVarOpt } from "@/components/desenvolvimento/modelo-detail/ModeloAviamentosSection";
-import type { AviamentoRowDb, EtiquetaRowDb, GradeRowDb, OcLinkRowDb, TecidoRowDb, VarianteRowDb } from "./ficha-calc";
+import { estadoDaDistribuicao, type AviamentoRowDb, type EtiquetaRowDb, type GradeRowDb, type OcLinkRowDb, type TecidoRowDb, type VarianteRowDb } from "./ficha-calc";
 import type { CadRowDb } from "./ficha-cad";
 import { montarParesPorArtigo, rotulosPorArtigo } from "@/lib/tecido-categoria-label";
 import { temDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
@@ -342,6 +342,7 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
   const qPlanDist = useQuery({
     queryKey: chaveDistribuicaoPlano(modeloId),
     enabled: on,
+    retry: 1, // ~1 s até o aviso "Tentar de novo" (P-57), em vez dos 3 retries padrão (~7 s)
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("plan_tecido_slots")
@@ -351,6 +352,7 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
       return distribuicaoPlanejadaPorVariante((data ?? []) as Parameters<typeof distribuicaoPlanejadaPorVariante>[0]);
     },
   });
+  const estadoDist = estadoDaDistribuicao(qPlanDist);
   // I2 (F3.2) + F3.3 — a carga só mexe no estado com as 6 queries ESTÁVEIS: as 5 do BOM e a do CAD.
   const bomFetching = qTecidos.isFetching || qOcLinks.isFetching || qAviamentosModelo.isFetching
     || qEtiquetasModelo.isFetching || qGrades.isFetching || qCad.isFetching;
@@ -419,8 +421,14 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
     planTecidoConsumo: qPlanConsumo.data ?? SEM_PLAN_CONSUMO,
     /** E1 (Ruling 50) — `variante_tecido_id` → distribuição por loja (só as cores do Tecido 1 que têm). Vazio = nenhuma cor distribuída. */
     distribuicaoT1: qPlanDist.data ?? SEM_DISTRIBUICAO,
-    /** E1 (I2) — a distribuição JÁ chegou (sucesso). Sem isto (carregando/erro) o "fora da proporção" NÃO acende: desconhecido ≠ fora (senão a cor distribuída acendia o âmbar falso). */
-    distribuicaoPronta: qPlanDist.isSuccess,
+    /** E1 (I2; delta da sobra, Ruling 85 / P-57) — a distribuição JÁ chegou ALGUMA vez (`estadoDaDistribuicao`: `data !== undefined`, não `isSuccess` — um refetch que falha DEPOIS de carregar mantém o último dado bom
+     *  e NÃO trava de novo). Sem isto (carregando/erro) o estado da cor não acende o âmbar (desconhecido ≠ fora) E o Salvar espera: uma cor distribuída por loja nunca pode virar "sobra confirmada" nem receber a conta nova. */
+    distribuicaoPronta: estadoDist.pronta,
+    /** 1ª carga da distribuição com ERRO (depois do retry): aviso "Não foi possível carregar os dados." + "Tentar de novo", Salvar travado até uma leitura bem-sucedida. */
+    distribuicaoErro: estadoDist.erro,
+    /** "Tentando…" no botão enquanto a releitura da 1ª carga roda. */
+    distribuicaoTentando: estadoDist.tentando,
+    tentarDistribuicaoDeNovo: () => { void qPlanDist.refetch(); },
     cadExiste: !!qCad.data?.id,
     cadFetched: qCad.isSuccess,
     /** T9 m3 — a trava "carregando" não pode ficar muda pra sempre se a query de CAD der erro. */
