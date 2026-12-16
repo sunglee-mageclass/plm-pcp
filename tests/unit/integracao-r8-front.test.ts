@@ -53,6 +53,11 @@ describe("Fix round 1 — o Manual publica o texto do título da sublinha (B1/B2
     expect(TEXTO_TITULO_SUBLINHA).toMatch(/Apelido/);
     expect(TEXTO_TITULO_SUBLINHA).toMatch(/mesma cor do nome da variante/);
   });
+  // T7 m6 (Ruling P20): o `titulo` do PAI também leva a cor (D2) e nunca o tamanho — antes o Manual só explicava o título da variante
+  it("o texto explica o título do PAI: o mesmo da sua cor, com a cor e sem o tamanho", () => {
+    expect(TEXTO_TITULO_SUBLINHA).toMatch(/O PAI \(a cor\) leva o mesmo título que as variantes daquela cor/);
+    expect(TEXTO_TITULO_SUBLINHA).toMatch(/sem o tamanho/);
+  });
 });
 
 describe("B3 — texto do aviso de sublinhas cita o título", () => {

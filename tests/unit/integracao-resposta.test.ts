@@ -421,6 +421,10 @@ describe("Manual da API (P-81 A) — 9 tópicos e exemplos no formato real", () 
     expect(TEXTO_FORMATO_OBJETOS).toContain("ref_sku → SAMA0019PR, que é o SKU da loja sem a parte do tamanho");
     expect(TEXTO_FORMATO_OBJETOS).toContain("um produto nunca é dividido entre páginas");
     expect(TEXTO_FORMATO_OBJETOS).toContain("cor_chave vazio (null) e variantes vazio ([])");
+    // T7 m7 (Ruling P20): cor_chave null vale SÓ para produto SEM variantes — produto com tamanho e sem cor tem pai com cor_chave preenchida
+    expect(TEXTO_FORMATO_OBJETOS).toContain("produto sem variantes vem como 1 item com cor_chave vazio (null)");
+    expect(TEXTO_FORMATO_OBJETOS).toContain("com variantes, a cor_chave sempre vem preenchida");
+    expect(TEXTO_FORMATO_OBJETOS).not.toContain("produto sem cor e sem tamanho vem como 1 item");
     const m = montarManual("https://site");
     const tudo = JSON.stringify(m);
     expect(tudo, "I1 identificação por cor").toContain(TEXTO_IDENTIFICACAO);
@@ -434,8 +438,12 @@ describe("Manual da API (P-81 A) — 9 tópicos e exemplos no formato real", () 
     expect(porCampo("pagina")).toContain("produtos[] pode trazer MAIS itens que limite: é um item por COR de cada produto");
     expect(porCampo("produtos[]")).toContain("UM objeto por COR de cada produto (o pai)");
     expect(porCampo("produtos[]")).toContain("produto_id, cor_chave, loja_id, loja_nome, integrado_em");
+    expect(porCampo("produtos[]")).toContain("Produto sem variantes = 1 objeto com cor_chave null");
+    expect(porCampo("produtos[]")).not.toContain("Produto sem cor × tamanho");
     expect(porCampo("produtos[].variantes[]")).toContain("os tamanhos daquela cor (um por tamanho)");
     expect(porCampo("cor_chave")).toContain("código FIXO da cor do produto");
+    expect(porCampo("cor_chave")).toContain("null só no produto sem variantes");
+    expect(porCampo("cor_chave")).not.toContain("null no produto sem cor");
     expect(porCampo("cor_chave")).toContain("com produto_id, é a chave de ligação do pai");
     // FAQ (2 novas) — pergunta e resposta verbatim do brief
     const faq = m[7].blocos.flatMap((b) => (b.tipo === "faq" ? b.itens : []));

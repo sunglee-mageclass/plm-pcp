@@ -62,7 +62,7 @@ export const TEXTO_NOME_SUBLINHA =
 /** R8 (P-301 B): o título de cada sublinha é o do produto com a cor inserida antes do último " | ". Sem aspas retas (mesma razão do
  *  TEXTO_NOME_SUBLINHA: o teste busca a constante dentro do JSON.stringify do Manual). */
 export const TEXTO_TITULO_SUBLINHA =
-  "O título de cada variante (campo titulo) é o título do produto com a cor inserida antes do último separador de barra vertical (a mesma cor do nome da variante: a Cor base ou o Apelido, conforme Config da Loja › Formato do SKU › Cor no nome da sublinha; ex.: Vestido Suelen | Ave Rara vira Vestido Suelen Preto | Ave Rara); título sem barra vertical recebe a cor no fim, e variante sem cor traz o mesmo título do produto. É calculado pelo sistema — não se edita na variante.";
+  "O título de cada variante (campo titulo) é o título do produto com a cor inserida antes do último separador de barra vertical (a mesma cor do nome da variante: a Cor base ou o Apelido, conforme Config da Loja › Formato do SKU › Cor no nome da sublinha; ex.: Vestido Suelen | Ave Rara vira Vestido Suelen Preto | Ave Rara); título sem barra vertical recebe a cor no fim, e variante sem cor traz o mesmo título do produto. O PAI (a cor) leva o mesmo título que as variantes daquela cor: o título do produto com a cor, sem o tamanho. É calculado pelo sistema — não se edita na variante.";
 
 /** Release I3: Coleção, Categoria do Tecido Principal e Linha (colunas 19–21) são informativas e NÃO obrigatórias. */
 export const TEXTO_COLUNAS_INFORMATIVAS =
@@ -83,7 +83,7 @@ export const TEXTO_LOJA_OBRIGATORIA =
 /** Release A2 (P-222 B/P-223 A) + pai por cor: o formato em objetos chave-valor, UM item por COR (o pai) e os tamanhos em variantes. Sem aspas retas de propósito
  *  (mesma razão do TEXTO_NOME_SUBLINHA: o teste busca a constante dentro do JSON.stringify do Manual). */
 export const TEXTO_FORMATO_OBJETOS =
-  "Cada item de produtos é UMA COR de um produto (o pai), com os campos em chave-valor (ex.: nome → Saia Marola Preto, ref_sku → SAMA0019PR, que é o SKU da loja sem a parte do tamanho) e os tamanhos daquela cor dentro de variantes (um por tamanho, no mesmo formato chave-valor, com o SKU completo). Um produto com 3 cores vem como 3 itens, sempre na mesma página (um produto nunca é dividido entre páginas); produto sem cor e sem tamanho vem como 1 item com cor_chave vazio (null) e variantes vazio ([]). As chaves são fixas do sistema (minúsculas, sem acento) — veja a tabela de chaves abaixo.";
+  "Cada item de produtos é UMA COR de um produto (o pai), com os campos em chave-valor (ex.: nome → Saia Marola Preto, ref_sku → SAMA0019PR, que é o SKU da loja sem a parte do tamanho) e os tamanhos daquela cor dentro de variantes (um por tamanho, no mesmo formato chave-valor, com o SKU completo). Um produto com 3 cores vem como 3 itens, sempre na mesma página (um produto nunca é dividido entre páginas); produto sem variantes vem como 1 item com cor_chave vazio (null) e variantes vazio ([]); com variantes, a cor_chave sempre vem preenchida. As chaves são fixas do sistema (minúsculas, sem acento) — veja a tabela de chaves abaixo.";
 /** Release A2: marcador do código da loja nos comandos quando a tela não tem a loja ativa. */
 export const LOJA_FICTICIA = "<codigo-da-loja>";
 
@@ -205,11 +205,11 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
         ["loja", "{id, nome} — a EMPRESA (não as lojas do Direcionamento)"],
         ["gerado_em", "data/hora em que esta resposta foi gerada"],
         ["pagina", "{limite, maximo, produtos} — limite = quantos PRODUTOS por página ESTA resposta usou; maximo = o máximo que a loja permite HOJE (pode mudar); produtos = quantos produtos (modelos) vieram nesta página. produtos[] pode trazer MAIS itens que limite: é um item por COR de cada produto. Para páginas maiores, peça limite até pagina.maximo"],
-        ["produtos[]", "UM objeto por COR de cada produto (o pai): produto_id, cor_chave, loja_id, loja_nome, integrado_em + os campos em chave-valor (nome com a cor; ref_sku = o SKU da loja sem a parte do tamanho) + variantes. Produto sem cor × tamanho = 1 objeto com cor_chave null"],
+        ["produtos[]", "UM objeto por COR de cada produto (o pai): produto_id, cor_chave, loja_id, loja_nome, integrado_em + os campos em chave-valor (nome com a cor; ref_sku = o SKU da loja sem a parte do tamanho) + variantes. Produto sem variantes = 1 objeto com cor_chave null"],
         ["produtos[].variantes[]", "os tamanhos daquela cor (um por tamanho), no MESMO formato: produto_id, cor_chave, loja_id, loja_nome, integrado_em + os campos em chave-valor (ref_sku = o SKU completo); [] quando o produto não tem variantes"],
         ["produtos[].aviamentos[]", "só quando o campo Aviamentos está marcado em Campos da API: lista de {categoria, subcategoria}, um item por aviamento da ficha (PODE repetir) — só no pai (a mesma lista em cada cor do produto), nunca na variante; vazia ([]) em comprados. Campo não marcado = a chave nem aparece"],
         ["produto_id", "id FIXO do produto (nunca muda; o mesmo em todas as cores e em todas as variantes dele) — com cor_chave, é a chave de ligação do pai"],
-        ["cor_chave", "código FIXO da cor do produto (o mesmo no pai e em todas as variantes daquela cor; null no produto sem cor) — com produto_id, é a chave de ligação do pai"],
+        ["cor_chave", "código FIXO da cor do produto (o mesmo no pai e em todas as variantes daquela cor; null só no produto sem variantes) — com produto_id, é a chave de ligação do pai"],
         ["loja_id / loja_nome", "a EMPRESA (não as lojas do Direcionamento) — todo produto e toda variante trazem os dois; loja_nome é o retrato de quando o produto foi marcado (pode divergir do nome atual, se a loja for renomeada depois)"],
         ["integrado_em", "data/hora em que a API confirmou a entrega (vazio em modo teste — nada é integrado nesse modo)"],
         ["foto", "no pai, a LISTA de links (Foto 1..N) do produto — a mesma em cada cor; os links expiram; nas variantes, [] (null quando o campo Foto não estava no retrato daquele produto)"],
