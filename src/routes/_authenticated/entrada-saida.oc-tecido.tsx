@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Scissors, Plus, Minus, ArrowLeft, Trash2, Printer, AlertTriangle } from "lucide-react";
 import { addDays, format as formatDate, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, PREFIXO_ENTRADA_COLECAO_INVALIDA } from "@/lib/erro-mensagem";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { baseVencimento, faltaNotaEntrada, invalidarVencimentos, payloadDataNota, ROTULO_DATA_NOTA } from "@/lib/nota-entrada";
 import { AvisoFaltaNota, useValidarDataNota } from "@/components/shared/NotaEntrada";
@@ -1621,6 +1621,8 @@ export function OcDialog({
       invalidarVencimentos(qc);
       // [seg s6] OC recebida por outra pessoa no meio: relê (o status passa a "recebida" na tela)
       if (String(e?.message ?? "").startsWith("oc_recebida_so_desmarcar:")) qc.invalidateQueries({ queryKey: ["oc-tecido", ocId] });
+      // [Entrada] a coleção escolhida sumiu/é de outra loja: as sugestões em cache (staleTime 5 min) ainda a oferecem — relê para a pessoa escolher de novo
+      if (String(e?.message ?? "").startsWith(PREFIXO_ENTRADA_COLECAO_INVALIDA)) qc.invalidateQueries({ queryKey: ["opcoes-entrada-oc-tecido"] });
       toast.error(mensagemErro(e, "Erro ao salvar"));
     },
   });

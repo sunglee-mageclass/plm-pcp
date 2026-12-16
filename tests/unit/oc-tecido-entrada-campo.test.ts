@@ -528,6 +528,12 @@ describe("rascunho, payload e merge da Entrada", () => {
     expect(readFileSync(resolve(__dirname, "../../src/components/oc-tecido/EntradaField.tsx"), "utf8")).toContain("useOpcoesEntradaOc()");
   });
 
+  it("entrada_colecao_invalida relê as sugestões (a coleção apagada não pode ser oferecida de novo pelo cache de 5 min)", () => {
+    const rota = readFileSync(resolve(__dirname, "../../src/routes/_authenticated/entrada-saida.oc-tecido.tsx"), "utf8");
+    expect(rota).toMatch(/startsWith\(PREFIXO_ENTRADA_COLECAO_INVALIDA\)\) qc\.invalidateQueries\(\{ queryKey: \["opcoes-entrada-oc-tecido"\] \}\)/);
+    expect(readFileSync(resolve(__dirname, "../../src/components/oc-tecido/useOpcoesEntradaOc.ts"), "utf8")).toContain('queryKey: ["opcoes-entrada-oc-tecido", tenantId]');
+  });
+
   it("o 'há mudanças' e o baseline da tela passam pelo draftComoSalvo (espaço final não acende o selo, nem depois do Salvar)", () => {
     const rota = readFileSync(resolve(__dirname, "../../src/routes/_authenticated/entrada-saida.oc-tecido.tsx"), "utf8");
     expect(rota).toContain("useDirtySnapshot({ draft: draftComoSalvo(draft), items, rolosCq: rolosCqDirty })");
