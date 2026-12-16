@@ -11,9 +11,11 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { hasDb, withTx, comoUsuario, um } from "./db";
-import { aplicarArquivo } from "./mig-txn";
-import { aplicaPaiCor, paiCorViva, PAICOR_MD5, voltaPaiCorSePreciso } from "./paicor-helpers";
+import { aplicarArquivo, aplicarSql } from "./mig-txn";
+import { aplicaPaiCor, paiCorViva, PAICOR_DOWN_DROP_300000, PAICOR_MD5, voltaPaiCorSePreciso } from "./paicor-helpers";
 import { LOCAL, T, U, camposLoja, importado, keywordsLoja, modeloInterno, prepara, revenda, vRetratoVivo, type Fixture } from "./integracao-helpers";
 import { CASOS_NOME_SUBLINHA } from "../fixtures/nome-sublinha-casos";
 
@@ -41,9 +43,11 @@ type Ret = {
 };
 
 // ───────────────────────── harness ─────────────────────────
-/** A ida da T2 (e a da T1 que ela exige) DENTRO da txn; as suítes antigas de integração usam `prepara(c, 3)` (só confere as marcas). */
+/** A ida da T2 (e a da T1 que ela exige) DENTRO da txn; as suítes antigas de integração usam `prepara(c, 3)` (só confere as marcas). Estado de partida = "só até a T2": sob `PAICOR_TXN=1` o
+ *  gancho do db.ts traz as 3, e o `_down` da 310000 RECUSA com a 320000 viva (Ruling P7) — então a 320000 sai antes (LIFO; no-op sem o gancho). */
 async function ida(c: Client): Promise<void> {
   await prepara(c, 3);
+  await voltaPaiCorSePreciso(c, "310000");
   await aplicaPaiCor(c, "310000");
   await comoUsuario(c, U);
   await keywordsLoja(c, "k");
@@ -53,6 +57,20 @@ async function ida(c: Client): Promise<void> {
 async function aplica(c: Client, rel: string): Promise<string> {
   try {
     await aplicarArquivo(c, rel);
+    return "PASSOU";
+  } catch (e) {
+    const er = e as { code?: string; message?: string };
+    return `${er.code} ${er.message}`;
+  } finally {
+    await c.query("SET LOCAL transaction_timeout = 0");
+    await c.query("SET LOCAL lock_timeout = '3s'");
+    await c.query("SET LOCAL check_function_bodies = on");
+  }
+}
+/** Igual a `aplica`, mas com o SQL em TEXTO (cenário que adultera o arquivo do inverso, só para montar um estado que a guarda nova já impede de alcançar). */
+async function aplicaTexto(c: Client, sql: string, nome: string): Promise<string> {
+  try {
+    await aplicarSql(c, sql, nome);
     return "PASSOU";
   } catch (e) {
     const er = e as { code?: string; message?: string };
@@ -880,19 +898,60 @@ describe.skipIf(!RODA)("integracao pai por cor — T3: leitura (_integracao_ler,
     });
   });
 
-  it("fora de ordem: o _down da 310000 com a 320000 VIVA passa (a guarda dele só confere as 3 funções dele) e apaga os pais — a ordem LIFO é de quem roda; reaplicar a 320000 depois recusa paicor3_t2", async () => {
+  // Ruling P7 (revisão T3 / T8a): ANTES o `_down` da 310000 com a 320000 por cima PASSAVA e apagava os pais que a leitura da 320000 espera (aviso falso em `sublinhas`); agora RECUSA.
+  it("LIFO guardado (P7): o _down da 310000 com a 320000 VIVA recusa (P0001 paicor2_down, ASCII) e NADA muda; desfeita a 320000 antes, ele passa", async () => {
     await withTx(async (c) => {
       await idaLer(c);
       const m = await modeloInterno(c);
       await marcar(c, m.id);
       const pais = async () => (await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.integracao_linhas WHERE modelo_id = $1 AND tipo = 'pai'", [m.id])).n;
+      const md5s = async () => Promise.all([SIG_RETRATO, SIG_MARCAR, SIG_EXEMPLO, ...SIGS3].map((s) => md5De(c, s)));
       expect(await pais()).toBe(1);
-      expect(await aplica(c, DOWN)).toBe("PASSOU"); // 310000_down direto, com a 320000 por cima
-      expect(await pais()).toBe(0);
-      expect(await paiCorViva(c, "320000")).toBe(true); // as 3 funções da T3 seguem de pé (inofensivas sem pai)
-      const e = await aplica(c, MIG3);
-      expect(e).toMatch(/^P0001 paicor3_t2: /); // com o retrato de volta ao ANTES a ida da T3 recusa
+      const antes = await md5s();
+      expect(antes[3]).toBe(PAICOR_MD5["320000"]?.[SIG_LER]?.depois); // a 320000 está viva (o sentinela dela)
+      const e = await aplica(c, DOWN); // 310000_down direto, com a 320000 por cima
+      expect(e).toMatch(/^P0001 paicor2_down: a 20261231320000 \(leitura\) ainda esta viva \(_integracao_ler com md5 adfa6a2b/);
       expect(/^[\x20-\x7E]*$/.test(e)).toBe(true);
+      expect(await pais()).toBe(1); // nada apagado
+      expect(await md5s()).toEqual(antes); // nenhuma função mexida
+      expect(await paiCorViva(c, "310000")).toBe(true);
+      expect(await paiCorViva(c, "320000")).toBe(true);
+      // a ordem LIFO certa: 320000 → 310000
+      expect(await aplica(c, DOWN3)).toBe("PASSOU");
+      expect(await aplica(c, DOWN)).toBe("PASSOU");
+      expect(await pais()).toBe(0);
+      const esperados = { ...ANTES, ...ANTES3 } as Record<string, string>;
+      for (const sig of [SIG_RETRATO, SIG_MARCAR, SIG_EXEMPLO, ...SIGS3]) expect(await md5De(c, sig), sig).toBe(esperados[sig]);
+    });
+  });
+
+  // O buraco que a guarda do `_down` da 310000 fecha, visto do outro lado: a 310000 desfeita FORA DE ORDEM (aqui montada com o arquivo adulterado, só neste teste — a guarda nova já impede de chegar
+  // lá pelo caminho normal) + o `_down` da 300000 (CHECK de 2 valores) com a 320000 por cima. Sem a guarda própria, o `_down_drop` apagaria as colunas que o `_integracao_ler` da 320000 lê
+  // (42703 na API e no Gerar JSON). Cada recusa tem de ser a PRÓPRIA guarda nova (não a do CHECK nem a da citação do helper, que aqui já estão satisfeitas).
+  it("LIFO guardado (P7): o 300000_down_drop com a 320000 VIVA recusa (P0001 paicor_down_drop, ASCII) e as colunas FICAM; desfeita a 320000, ele passa e as colunas somem", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      const raiz = fileURLToPath(new URL("../../", import.meta.url));
+      const ler320 = PAICOR_MD5["320000"]?.[SIG_LER]?.depois as string;
+      const texto = readFileSync(raiz + DOWN, "utf8");
+      expect(texto.split(ler320)).toHaveLength(2); // o md5 da 320000 aparece 1× (na guarda LIFO nova)
+      expect(await aplicaTexto(c, texto.replace(ler320, "0".repeat(32)), "310000_down sem a guarda LIFO (so teste)")).toBe("PASSOU");
+      expect(await paiCorViva(c, "310000")).toBe(false); // a 310000 foi desfeita...
+      expect(await paiCorViva(c, "320000")).toBe(true); // ...e a 320000 segue de pé por cima dela
+      expect(await aplica(c, "supabase/rollback/20261231300000_integracao_pai_cor_schema_down.sql")).toBe("PASSOU"); // CHECK de 2 valores (sem pai)
+      const colunas = async () => (await um<{ n: number }>(c,
+        "SELECT count(*)::int AS n FROM pg_attribute WHERE attrelid = 'public.integracao_linhas'::regclass AND attname IN ('variante_key','tamanho_key') AND NOT attisdropped")).n;
+      const ler = await md5De(c, SIG_LER);
+      expect(await colunas()).toBe(2);
+      const e = await aplica(c, PAICOR_DOWN_DROP_300000);
+      expect(e).toMatch(/^P0001 paicor_down_drop: a 20261231320000 \(leitura\) ainda esta viva \(_integracao_ler com md5 adfa6a2b/);
+      expect(/^[\x20-\x7E]*$/.test(e)).toBe(true);
+      expect(await colunas()).toBe(2); // nada mudou
+      expect(await md5De(c, SIG_LER)).toBe(ler);
+      // desfeita a 320000, o drop passa
+      expect(await aplica(c, DOWN3)).toBe("PASSOU");
+      expect(await aplica(c, PAICOR_DOWN_DROP_300000)).toBe("PASSOU");
+      expect(await colunas()).toBe(0);
     });
   });
 

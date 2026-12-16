@@ -3,7 +3,8 @@
 -- Rodar SO depois do 20261231300000_integracao_pai_cor_schema_down (CHECK de 2 valores) e dos inversos da 310000/320000 (que citam o helper), em HORARIO CALMO: DROP INDEX + DROP COLUMN x2 tomam
 -- AccessExclusive em public.integracao_linhas (lock_timeout 1500ms: 55P03 = nada mudou, rodar de novo). Apaga o indice integracao_linhas_pai_unico, as colunas variante_key/tamanho_key e a funcao
 -- _sku_config_sem_tamanho(jsonb). Idempotente (IF EXISTS).
--- Guarda (nesta ordem; qualquer uma = P0001 `paicor_down_drop: ...` e nada muda): o helper ausente ou no DEPOIS; o indice ausente ou na definicao da ida; (sob trava) ZERO linhas tipo = 'pai';
+-- Guarda (nesta ordem; qualquer uma = P0001 `paicor_down_drop: ...` e nada muda): o helper ausente ou no DEPOIS; o indice ausente ou na definicao da ida; a 20261231320000 (leitura) NAO viva (LIFO, Ruling P7:
+--   `_integracao_ler` no texto dela, md5 adfa6a2b, le variante_key/tamanho_key - com ela viva o DROP COLUMN deixaria a API e o Gerar JSON com 42703; rode o 320000_down e o 310000_down antes); (sob trava) ZERO linhas tipo = 'pai';
 --   o CHECK com 2 valores (senao: rode o _down antes); NENHUMA funcao de public cita o helper (o retrato da 310000 cita; o prosrc e varrido INCLUSIVE comentarios - nao cite o nome do helper em
 --   comentario de outra funcao); e, se alguma coluna tem dado (as linhas filhas gravam variante_key/tamanho_key), exige SET LOCAL app.confirmo_apagar_pai_cor = 'sim' (esses valores NAO voltam:
 --   o espelho da Integracao os refaz so no proximo Marcar).
@@ -27,6 +28,11 @@ BEGIN
   SELECT pg_get_indexdef(i.indexrelid) INTO v FROM pg_index i WHERE i.indexrelid = to_regclass('public.integracao_linhas_pai_unico');
   IF v IS NOT NULL AND v <> 'CREATE UNIQUE INDEX integracao_linhas_pai_unico ON public.integracao_linhas USING btree (modelo_id, variante_key) WHERE (tipo = ''pai''::text)' THEN
     RAISE EXCEPTION 'paicor_down_drop: indice integracao_linhas_pai_unico com definicao inesperada (%) - nao apago', v USING ERRCODE = 'P0001';
+  END IF;
+  -- LIFO (Ruling P7): a 20261231320000 (leitura) viva = `_integracao_ler` no texto dela, que le as colunas que este arquivo apaga. Recusa ANTES de pedir a trava.
+  v := md5(pg_get_functiondef(to_regprocedure('public._integracao_ler(text,boolean,text,integer,text,text)')));
+  IF v = 'adfa6a2b479043fb3084439a30c90571' THEN
+    RAISE EXCEPTION 'paicor_down_drop: a 20261231320000 (leitura) ainda esta viva (_integracao_ler com md5 %) - ela le variante_key/tamanho_key (a API e o Gerar JSON dariam erro 42703); rode o 20261231320000_integracao_pai_cor_ler_down e o 20261231310000_integracao_pai_cor_retrato_down antes (LIFO)', v USING ERRCODE = 'P0001';
   END IF;
   -- a partir daqui sob trava: ninguem insere/atualiza linha entre a conferencia e o DROP
   LOCK TABLE public.integracao_linhas IN ACCESS EXCLUSIVE MODE;

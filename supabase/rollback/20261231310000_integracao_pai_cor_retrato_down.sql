@@ -2,7 +2,9 @@
 -- O QUE FAZ: (1) APAGA as linhas tipo 'pai' de public.integracao_linhas (DELETE; o NOTICE `paicor2_down: N linhas pai apagadas` conta; o 20261231300000_..._schema_down recusa enquanto houver pai) e
 -- (2) devolve os 3 textos de ANTES: _integracao_retrato_core (md5 6727ce08: v=5, sem pai nem `pais`), integracao_marcar (da016da4: sem variante_key/tamanho_key, Log sem `pais`) e
 -- _integracao_exemplo (31cfcae7: sem a linha pai). A variante_key/tamanho_key ja gravadas nas filhas FICAM (a coluna e da 300000 e segue inerte). NADA mais e tocado.
--- LIFO: roda DEPOIS do 20261231320000_integracao_pai_cor_ler_down (a leitura nova exige pai) e ANTES do 20261231300000_integracao_pai_cor_schema_down.
+-- LIFO: roda DEPOIS do 20261231320000_integracao_pai_cor_ler_down (a leitura nova exige pai) e ANTES do 20261231300000_integracao_pai_cor_schema_down. A ORDEM E GUARDADA (Ruling P7): se
+-- `_integracao_ler` esta no texto da 320000 (md5 adfa6a2b) este inverso RECUSA (P0001 `paicor2_down: ... 320000 ainda viva ...`) e nada muda - sem a guarda, apagar os pais com a 320000 por cima deixa a
+-- tela com aviso falso em `sublinhas` e a leitura montada sobre linhas que nao existem mais. Desfaca a 320000 antes.
 -- Guarda: as 3 funcoes no DEPOIS desta ida OU no ANTES (idempotente); qualquer outro texto = P0001 `paicor2_down: ...` e nada muda (outra frente mexeu; desfaca-a antes). Pos-condicao: md5 ANTES das 3,
 -- ACL/atributos iguais aos de antes e ZERO linhas pai.
 -- Trava: SHARE ROW EXCLUSIVE em public.integracao_linhas (ninguem escreve nela entre o DELETE e a troca das funcoes; leituras passam) por milissegundos (lock_timeout 1500ms: 55P03 = nada mudou,
@@ -18,6 +20,11 @@ DECLARE
   v text;
   r record;
 BEGIN
+  -- LIFO (Ruling P7): a 20261231320000 (leitura) viva = `_integracao_ler` no texto dela. Desfazer a 310000 por cima dela apaga os pais que ela le: recusa, nada muda.
+  v := md5(pg_get_functiondef(to_regprocedure('public._integracao_ler(text,boolean,text,integer,text,text)')));
+  IF v = 'adfa6a2b479043fb3084439a30c90571' THEN
+    RAISE EXCEPTION 'paicor2_down: a 20261231320000 (leitura) ainda esta viva (_integracao_ler com md5 %) - rode o 20261231320000_integracao_pai_cor_ler_down antes (LIFO: 320000, 310000, 300000)', v USING ERRCODE = 'P0001';
+  END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public._integracao_retrato_core(uuid,text[],jsonb)', '6727ce082fb10711c43c146589c19b47', '73cc7ed78c9d31b691cda8d46c58281b'),
       ('public.integracao_marcar(jsonb)', 'da016da49706117fce6e5fdfa715a293', 'cef15b541c4ebc10055911f4b9bfd079'),
