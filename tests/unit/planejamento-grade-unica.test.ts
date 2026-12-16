@@ -1,0 +1,363 @@
+// @vitest-environment happy-dom
+// E1 · T10 — o Sheet do Planejamento com a GRADE ÚNICA (desenho 5.1 / 5.2 / 5.3):
+//  · "fora da proporção" (âmbar, D2) e "não fecha" (vermelho) na linha da cor — a MESMA regra do Plan. Tecido (Ruling 50: cor distribuída só acende com célula à mão);
+//  · a conta única na Grade Total e ao mudar a proporção (maior resto, total = soma, sem âmbar falso);
+//  · `distribuiTotal` lê a proporção pela regra de chave do banco (Ruling 47);
+//  · todas as cores depois de um buraco legado (1–7 e 9) aparecem, com o número de slot certo;
+//  · `grade_nao_fecha` traduzida com o NOME da cor e 40P01 ("salvou ao mesmo tempo") no Salvar do card.
+// O hook roda de verdade (mesmo harness do usefichabom-tamanho-em.test.ts, com a proporção como ESTADO para a tela reagir à mudança).
+import { describe, it, expect, vi } from "vitest";
+import { createElement, useState, act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useFichaBom } from "@/components/planejamento/planejamento-detail/ficha/useFichaBom";
+import type { FichaDados } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
+import { distribuicaoPlanejadaPorVariante } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
+import {
+  assinaturaBom, estadoBomDoServidor, foraDaProporcaoDaLinha, herdarGrades, hidratarBlocos, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
+} from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
+import { ModeloGradeSection, TEXTO_FORA_DA_PROPORCAO, textoNaoFecha, type GradeVarianteInfo } from "@/components/desenvolvimento/modelo-detail/ModeloGradeSection";
+import { destrincharGrade, distribuiTotal, somaGrade, somaProporcao } from "@/lib/grade-proporcao";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
+import { mensagemErro, parseGradeNaoFecha, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
+import type { GradeRow } from "@/components/desenvolvimento/modelo-detail/types";
+import { GRADE_6 } from "../fixtures/grade-unica-casos";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const PROP_MARIENE = { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3, "42|G": 0, "44|GG": 0 };
+
+function dadosMinimos(tamanhos: string[]): FichaDados {
+  return {
+    artigos: [], artigoMap: {}, artigosForro: [], artigosEntretela: [],
+    aviamentos: [], aviamentoMap: {}, etiquetaOpts: [], etiquetaMap: {},
+    tamanhos, tenantCfg: null, revendaCfg: {} as any,
+    tecidosData: undefined, ocLinksData: undefined, frozenPrecos: {},
+    aviamentosData: undefined, etiquetasData: undefined, etiquetasDataRef: { current: undefined } as any,
+    gradesData: undefined, bomFetching: false, condicoes: {},
+    cadExiste: false, cadFetched: false, cadErro: false, cadData: undefined, condicoesProntas: false, catalogosProntos: false,
+  } as unknown as FichaDados;
+}
+
+/** Monta `useFichaBom` de verdade; a PROPORÇÃO é estado do harness (como o `Draft` da tela): `setDraftTracked` a atualiza e o hook re-renderiza com ela. */
+function montar(params: {
+  tamanhos: string[]; proporcoes: Record<string, number>; tamanhoTipo?: "letra" | "numero" | null;
+  distribuicaoT1?: Record<string, unknown>; onResult: (r: ReturnType<typeof useFichaBom>) => void;
+}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const dados = { ...dadosMinimos(params.tamanhos), ...(params.distribuicaoT1 ? { distribuicaoT1: params.distribuicaoT1 } : {}) } as unknown as FichaDados;
+  function Harness() {
+    const [prop, setProp] = useState<Record<string, number>>(params.proporcoes);
+    const bom = useFichaBom({
+      modeloId: null, habilitada: false, dados, tecidosPlanejados: [],
+      proporcoes: prop,
+      setDraftTracked: ((fn: (d: any) => any) => { setProp((fn({ proporcoes: prop }) as any).proporcoes); }) as any,
+      tamanhoTipo: params.tamanhoTipo ?? "letra",
+    });
+    params.onResult(bom);
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root: Root = createRoot(container);
+  act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Harness))); });
+  return { unmount: () => { act(() => { root.unmount(); }); container.remove(); } };
+}
+
+const linha = (bom: ReturnType<typeof useFichaBom>, n = 1) => bom.grades.find((g) => g.variante_numero === n)!;
+
+describe("Planejamento — fora da proporção e a conta única na grade (hook de verdade)", () => {
+  it("10/20/30/31 com auto desligado → âmbar, total 91 (a grade à mão é legítima; o total é a soma)", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
+    act(() => { atual.handlers.toggleGradeAuto(false); });
+    act(() => { atual.handlers.updateGradeCell(1, "34|PPP", 10); });
+    act(() => { atual.handlers.updateGradeCell(1, "36|PP", 20); });
+    act(() => { atual.handlers.updateGradeCell(1, "38|P", 30); });
+    act(() => { atual.handlers.updateGradeCell(1, "40|M", 31); });
+    expect(linha(atual).grades).toMatchObject({ "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 31 });
+    expect(linha(atual).grade_total).toBe(91);
+    // a conta única de 91 em 1-2-3-3 dá 10/20/31/30 (o resto vai à menor chave entre as maiores frações) → a linha à mão está FORA
+    expect(destrincharGrade(91, PROP_MARIENE, GRADE_6, "letra")["38|P"]).toBe(31);
+    expect(atual.foraDaProporcao(1)).toBe(true);
+    unmount();
+  });
+
+  it("74 em 1-2-3-3-0-0 → 8/16/25/25/0/0 (o exemplo do dono), total 74 e SEM âmbar", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
+    act(() => { atual.handlers.updateGradeTotal(1, 74); });
+    expect(linha(atual).grades).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 });
+    expect(linha(atual).grade_total).toBe(74);
+    expect(atual.foraDaProporcao(1)).toBe(false);
+    unmount();
+  });
+
+  it("mudar a proporção com o automático ligado: total = soma, mantém a escala e SEM âmbar", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
+    act(() => { atual.handlers.updateGradeTotal(1, 74); });
+    // 42|G passa de 0 para 2: a escala (74 ÷ 9 = 8,22 por parte) vira T' = 8+16+25+25+16+0 = 90 e T' é destrinchado pela conta única
+    act(() => { atual.handlers.updateProporcao("42|G", 2); });
+    const novaProp = { ...PROP_MARIENE, "42|G": 2 };
+    expect(linha(atual).grade_total).toBe(90);
+    expect(somaGrade(linha(atual).grades)).toBe(90);
+    expect(linha(atual).grades).toEqual(destrincharGrade(90, novaProp, GRADE_6, "letra"));
+    expect(atual.foraDaProporcao(1)).toBe(false);
+    unmount();
+  });
+
+  it("mudar a proporção não perde o resto do arredondamento: total sempre = soma das células (varredura)", () => {
+    for (const total of [1, 7, 33, 74, 91, 137, 250]) {
+      let atual!: ReturnType<typeof useFichaBom>;
+      const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, onResult: (r) => { atual = r; } });
+      act(() => { atual.handlers.updateGradeTotal(1, total); });
+      act(() => { atual.handlers.updateProporcao("44|GG", 1); });
+      const l = linha(atual);
+      expect(l.grade_total).toBe(somaGrade(l.grades));
+      expect(atual.foraDaProporcao(1)).toBe(false);
+      unmount();
+    }
+  });
+
+  it("cor distribuída por loja (Ruling 50): soma das lojas ≠ conta única NÃO acende; célula corrigida à mão acende; Σ ≠ total nunca acende (é o 'não fecha')", () => {
+    // grade do card = Σ das lojas, cada uma pela conta única: 23 pç na loja 1 e 37 na loja 2 = 60, que NÃO é o destrinchar de 60 inteiro (6/13/21/20 × 7/13/20/20)
+    const { soma, distribuicao } = lojasDe(23, 37);
+    expect(somaGrade(soma)).toBe(60);
+    expect(soma).not.toEqual(destrincharGrade(60, PROP_MARIENE, GRADE_6, "letra")); // senão o caso não prova nada
+    const grade: GradeRow = { variante_numero: 1, grades: soma, grade_total: 60 };
+    const base = { grade, proporcoes: PROP_MARIENE, tamanhos: GRADE_6, tamanhoTipo: "letra" as const };
+    // sem a distribuição conhecida seria âmbar falso; com ela (e sem célula à mão) não acende
+    expect(foraDaProporcaoDaLinha({ ...base, distribuicao: undefined })).toBe(true);
+    expect(foraDaProporcaoDaLinha({ ...base, distribuicao })).toBe(false);
+    // com célula corrigida à mão acende
+    const comManual = { ...distribuicao, L1: { ...distribuicao.L1, manuais: ["34|PPP"] } };
+    expect(foraDaProporcaoDaLinha({ ...base, distribuicao: comManual })).toBe(true);
+    // Σ tamanhos ≠ total: nunca âmbar (o vermelho "não fecha" cuida)
+    expect(foraDaProporcaoDaLinha({ ...base, grade: { ...grade, grade_total: 61 }, distribuicao: undefined })).toBe(false);
+  });
+
+  it("o hook usa a distribuição do plano: cor distribuída (sem célula à mão) não acende, e a cor ao lado sem distribuição acende", () => {
+    const { soma, distribuicao } = lojasDe(23, 37);
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ tamanhos: GRADE_6, proporcoes: PROP_MARIENE, distribuicaoT1: { "v-azul": distribuicao }, onResult: (r) => { atual = r; } });
+    // dois slots do Tecido 1: a cor 1 (v-azul, distribuída) e a cor 2 (v-verde, sem distribuição), as duas com a grade "soma das lojas"
+    act(() => {
+      atual.aplicarImportacao({ blocks: blocosT1(["v-azul", "v-verde"]), grades: [
+        { variante_numero: 1, grades: soma, grade_total: 60 }, { variante_numero: 2, grades: soma, grade_total: 60 },
+      ] } as any, new Set());
+    });
+    expect(atual.foraDaProporcao(1)).toBe(false);
+    expect(atual.foraDaProporcao(2)).toBe(true);
+    unmount();
+  });
+});
+
+describe("Ruling 47 — distribuiTotal lê a proporção pela regra de chave do banco", () => {
+  const TAM = ["34|PPP", "36|PP", "38|P", "40|M"];
+  it("proporção gravada com a chave SÓ-LETRA (legada) vale como a cheia: igual à conta única do banco", () => {
+    const legada = { PPP: 1, PP: 2, P: 3, M: 3 };
+    expect(somaProporcao(TAM, legada)).toBe(9);
+    expect(distribuiTotal(74, TAM, legada)).toEqual(destrincharGrade(74, legada, TAM, "letra"));
+    expect(distribuiTotal(74, TAM, legada)).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25 });
+  });
+  it("proporção gravada com a chave SÓ-NÚMERO também vale (cheia → letra → número)", () => {
+    const legada = { "34": 1, "36": 2, "38": 3, "40": 3 };
+    expect(distribuiTotal(74, TAM, legada)).toEqual(destrincharGrade(74, legada, TAM, "letra"));
+  });
+  it("a chave cheia continua vencendo; sem proporção nenhuma o 'divide igual' segue de antes (visiveis)", () => {
+    expect(distribuiTotal(10, TAM, { "34|PPP": 1, "36|PP": 1, PPP: 9 })).toEqual({ "34|PPP": 5, "36|PP": 5, "38|P": 0, "40|M": 0 });
+    expect(distribuiTotal(10, ["36", "PP", "P"], {}, ["PP", "P"])).toEqual({ "36": 0, PP: 5, P: 5 });
+  });
+});
+
+describe("cores depois de um buraco legado (cores 1–7 e 9) — a grade mostra as 8", () => {
+  const V = (n: number) => `var-${n}`;
+  const blocos = hidratarBlocos({
+    tecidos: [{ id: "mt1", tipo: "tecido", numero: 1, artigo_id: "art", consumo: 1, loss_percent: 0, custo_previsto: 0 }],
+    variantes: [1, 2, 3, 4, 5, 6, 7, 9].map((o) => ({ modelo_tecido_id: "mt1", variante_tecido_id: V(o), ordem: o, multiplicador: 1, complementa_variante_ids: null, variantes_tecido: { artigo_id: "art" } })),
+    ocLinks: [], planejados: [],
+  });
+
+  it("tecido1VarianteIds traz as 8 cores e tecido1VarianteNumeros o slot de cada uma (a última é a 9)", () => {
+    expect(tecido1VarianteIds(blocos)).toEqual([1, 2, 3, 4, 5, 6, 7, 9].map(V));
+    expect(tecido1VarianteNumeros(blocos)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+  });
+
+  it("a lista de cores da seção Grade numera pelo slot (a 8ª cor é a Variante 9, onde está a grade dela)", () => {
+    const info = tecido1VariantesInfo({
+      ids: tecido1VarianteIds(blocos), numeros: tecido1VarianteNumeros(blocos), labels: {}, varianteArtigoMap: {}, nomeArtigo: () => undefined, pares: [], compLabels: {},
+    });
+    expect(info.map((i) => i.numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+  });
+
+  it("a herança de grade NÃO fabrica linha para o número que é buraco (8) e preenche a 9", () => {
+    const prev: GradeRow[] = [{ variante_numero: 2, grades: { P: 4 }, grade_total: 4 }];
+    const out = herdarGrades(prev, tecido1VarianteNumeros(blocos));
+    expect(out.map((g) => g.variante_numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+    // por contagem (1..N) continua como sempre
+    expect(herdarGrades(prev, 3).map((g) => g.variante_numero)).toEqual([1, 2, 3]);
+  });
+
+  it("estadoBomDoServidor e assinaturaBom usam as MESMAS cores (nenhuma linha a mais no card com buraco)", () => {
+    const estado = estadoBomDoServidor({
+      tecidos: [{ id: "mt1", tipo: "tecido", numero: 1, artigo_id: "art", consumo: 1, loss_percent: 0, custo_previsto: 0 }],
+      variantes: [1, 2, 3, 4, 5, 6, 7, 9].map((o) => ({ modelo_tecido_id: "mt1", variante_tecido_id: V(o), ordem: o, multiplicador: 1, complementa_variante_ids: null, variantes_tecido: { artigo_id: "art" } })),
+      ocLinks: [], aviamentos: [], etiquetas: [],
+      grades: [{ variante_numero: 2, grades: { P: 4 }, grade_total: 4 }], planejados: [],
+    });
+    expect(estado.grades.map((g) => g.variante_numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+    expect(JSON.parse(assinaturaBom(estado)).grades.map((g: GradeRow) => g.variante_numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
+  });
+
+  it("a seção renderiza as 8 cores", () => {
+    const cores: GradeVarianteInfo[] = [1, 2, 3, 4, 5, 6, 7, 9].map((n) => ({ numero: n, label: `Cor ${n}` }));
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ tecido1Variantes: cores, grades: [] }) as any));
+    expect(container.querySelectorAll("input[data-colab-path^='grade-total:']").length).toBe(8);
+    expect(container.querySelector("input[data-colab-path='grade-total:9']")).toBeTruthy();
+    expect(container.querySelector("input[data-colab-path='grade-total:8']")).toBeNull();
+    unmount();
+  });
+});
+
+describe("ModeloGradeSection — avisos da linha da cor", () => {
+  it("fora da proporção: âmbar com o texto do desenho no InfoHover; não impede digitar", () => {
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ foraDaProporcao: (n: number) => n === 1 }) as any));
+    const aviso = container.querySelector("[data-testid='grade-fora-proporcao-1']") as HTMLElement;
+    expect(aviso).toBeTruthy();
+    expect(aviso.textContent).toContain("fora da proporção");
+    expect(aviso.className).toContain("text-amber-600");
+    expect(aviso.className).toContain("dark:text-amber-400"); // variante escura (ui-padroes)
+    // a explicação mora no InfoHover (nada de texto fixo debaixo do campo): abre ao clique e traz o texto verbatim
+    expect(container.textContent).not.toContain(TEXTO_FORA_DA_PROPORCAO);
+    const botao = aviso.querySelector("button[aria-label='Sobre fora da proporção']") as HTMLButtonElement;
+    act(() => { botao.click(); });
+    expect(document.body.textContent).toContain(
+      "Os tamanhos não seguem a proporção. Pode salvar; o total é a soma. Se o Plan. Tecido mudar o pç desta cor, os tamanhos serão refeitos pela proporção.",
+    );
+    expect(container.querySelector("[data-testid='grade-nao-fecha-1']")).toBeNull();
+    unmount();
+  });
+
+  it("linha com total ≠ Σ (legado do banco): 'não fecha' em vermelho, e o âmbar fica de fora mesmo que a regra diga fora", () => {
+    const grades = [{ variante_numero: 1, grades: { "34|PPP": 2, "36|PP": 0, "38|P": 0 }, grade_total: 5 }];
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ grades, foraDaProporcao: () => true }) as any));
+    const aviso = container.querySelector("[data-testid='grade-nao-fecha-1']") as HTMLElement;
+    expect(aviso).toBeTruthy();
+    expect(aviso.textContent).toContain("não fecha");
+    expect(aviso.className).toContain("text-destructive");
+    expect(container.querySelector("[data-testid='grade-fora-proporcao-1']")).toBeNull();
+    act(() => { (aviso.querySelector("button") as HTMLButtonElement).click(); });
+    expect(document.body.textContent).toContain(textoNaoFecha(5, 2));
+    unmount();
+  });
+
+  it("sem a prop (o Sheet do Dev só leitura): nenhum aviso, nem para linha que não fecha — byte a byte o de antes", () => {
+    const grades = [{ variante_numero: 1, grades: { "34|PPP": 2, "36|PP": 0, "38|P": 0 }, grade_total: 5 }];
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ grades }) as any));
+    expect(container.querySelector("[data-testid^='grade-fora-proporcao']")).toBeNull();
+    expect(container.querySelector("[data-testid^='grade-nao-fecha']")).toBeNull();
+    expect(container.textContent).not.toContain("não fecha");
+    unmount();
+  });
+
+  it("linha que fecha e segue a proporção: nenhum aviso", () => {
+    const { container, unmount } = renderizar(createElement(ModeloGradeSection, props({ foraDaProporcao: () => false }) as any));
+    expect(container.querySelector("[data-testid^='grade-fora-proporcao']")).toBeNull();
+    expect(container.querySelector("[data-testid^='grade-nao-fecha']")).toBeNull();
+    unmount();
+  });
+});
+
+describe("distribuicaoPlanejadaPorVariante — a distribuição por loja das cores do Tecido 1 no plano", () => {
+  const dist = { L1: { base: 3, grades: { P: 3 }, manuais: [] as string[] } };
+  it("só o Tecido 1, só cor que tem distribuição", () => {
+    const out = distribuicaoPlanejadaPorVariante([{
+      plan_tecido_materiais: [
+        { tipo: "tecido", numero: 1, plan_tecido_variantes: [
+          { variante_tecido_id: "v1", distribuicao: dist }, { variante_tecido_id: "v2", distribuicao: {} }, { variante_tecido_id: "v3", distribuicao: null },
+          { variante_tecido_id: null, distribuicao: dist },
+        ] },
+        { tipo: "forro", numero: 1, plan_tecido_variantes: [{ variante_tecido_id: "vf", distribuicao: dist }] },
+        { tipo: "tecido", numero: 2, plan_tecido_variantes: [{ variante_tecido_id: "vt2", distribuicao: dist }] },
+      ],
+    }]);
+    expect(Object.keys(out)).toEqual(["v1"]);
+  });
+  it("sem vaga / sem materiais = vazio", () => {
+    expect(distribuicaoPlanejadaPorVariante([])).toEqual({});
+    expect(distribuicaoPlanejadaPorVariante([{ plan_tecido_materiais: null }])).toEqual({});
+  });
+});
+
+describe("Salvar do card — grade_nao_fecha com o nome da cor e 40P01", () => {
+  const nomes: Record<number, string> = { 1: "Azul", 2: "Linho · Verde" };
+  const nomeDaCor = (n: number) => nomes[n] ?? null;
+
+  it("grade_nao_fecha traduzida com o nome da cor (o vN é o número da cor deste card)", () => {
+    const e = { code: "P0001", message: "grade_nao_fecha: v2 total 91 soma 90" };
+    expect(textoErroSalvarCard(e, nomeDaCor)).toBe("A grade de Linho · Verde não fecha: total 91, tamanhos somam 90");
+    // o texto do banco SEM o nome (outras telas) continua sendo o "cor N" do mensagemBackend
+    expect(mensagemErro(e, "x")).toBe("A grade de cor 2 não fecha: total 91, tamanhos somam 90");
+  });
+
+  it("sem nome para a cor (rótulo ainda não chegou) cai em 'cor N'", () => {
+    expect(textoErroSalvarCard({ code: "P0001", message: "grade_nao_fecha: v7 total 10 soma 9" }, nomeDaCor)).toBe("A grade de cor 7 não fecha: total 10, tamanhos somam 9");
+  });
+
+  it("40P01 (Ruling 30): 'Outra pessoa salvou ao mesmo tempo — tente de novo'", () => {
+    expect(textoErroSalvarCard({ code: "40P01", message: "deadlock detected" }, nomeDaCor)).toBe(TEXTO_SALVOU_AO_MESMO_TEMPO);
+    expect(TEXTO_SALVOU_AO_MESMO_TEMPO.startsWith("Outra pessoa salvou ao mesmo tempo — tente de novo.")).toBe(true);
+  });
+
+  it("outros erros (P0409, 42501, RecusaEsperada, texto livre) seguem para o mensagemErro (null)", () => {
+    expect(textoErroSalvarCard({ code: "P0409", message: "conflito_versao: card" }, nomeDaCor)).toBeNull();
+    expect(textoErroSalvarCard({ code: "42501", message: "x" }, nomeDaCor)).toBeNull();
+    expect(textoErroSalvarCard(new RecusaEsperadaError("já em PT"), nomeDaCor)).toBeNull();
+    expect(textoErroSalvarCard(new Error("falha"), nomeDaCor)).toBeNull();
+  });
+
+  it("parseGradeNaoFecha só entende o formato do banco", () => {
+    expect(parseGradeNaoFecha("grade_nao_fecha: v3 total 10 soma 8")).toEqual({ cor: 3, total: 10, soma: 8 });
+    expect(parseGradeNaoFecha("grade_linha_invalida: v3")).toBeNull();
+  });
+});
+
+// ── apoio ────────────────────────────────────────────────────────────────────────────────────────
+function renderizar(el: ReturnType<typeof createElement>): { container: HTMLElement; unmount: () => void } {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root: Root = createRoot(container);
+  act(() => { root.render(el); });
+  return { container, unmount: () => { act(() => { root.unmount(); }); container.remove(); } };
+}
+
+function props(extra: Record<string, unknown> = {}) {
+  return {
+    tamanhos: ["34|PPP", "36|PP", "38|P"],
+    proporcoes: { "34|PPP": 1, "36|PP": 1, "38|P": 1 },
+    onChangeProporcao: vi.fn(),
+    grades: [{ variante_numero: 1, grades: { "34|PPP": 2, "36|PP": 0, "38|P": 0 }, grade_total: 2 }],
+    onChangeGradeTotal: vi.fn(),
+    onChangeGradeCell: vi.fn(),
+    tecido1Variantes: [{ numero: 1, label: "Marrom" }],
+    gradeAuto: false,
+    onToggleGradeAuto: vi.fn(),
+    ...extra,
+  };
+}
+
+/** A grade do card de uma cor distribuída por 2 lojas (cada loja pela conta única do pç dela) e a distribuição gravada no plano. */
+function lojasDe(pcA: number, pcB: number) {
+  const a = destrincharGrade(pcA, PROP_MARIENE, GRADE_6, "letra");
+  const b = destrincharGrade(pcB, PROP_MARIENE, GRADE_6, "letra");
+  const soma: Record<string, number> = {};
+  for (const t of GRADE_6) soma[t] = (a[t] ?? 0) + (b[t] ?? 0);
+  return { soma, distribuicao: { L1: { base: 0, grades: a, manuais: [] as string[], pc: pcA }, L2: { base: 0, grades: b, manuais: [] as string[], pc: pcB } } };
+}
+
+/** Os 9 blocos fixos com o Tecido 1 nas variantes dadas (slots 1..N). */
+function blocosT1(variantes: string[]) {
+  const vazio = hidratarBlocos({ tecidos: [], variantes: [], ocLinks: [], planejados: [] });
+  return vazio.map((b) => (b.tipo === "tecido" && b.numero === 1 ? { ...b, artigo_id: "art", variantes: [...variantes, ...Array(10 - variantes.length).fill(null)] } : b));
+}

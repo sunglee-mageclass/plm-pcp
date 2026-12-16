@@ -175,6 +175,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
             onChangeGradeTotal={handlers.updateGradeTotal}
             onChangeGradeCell={handlers.updateGradeCell}
             tecido1Variantes={ficha.tecido1Info}
+            foraDaProporcao={ficha.foraDaProporcao}
             gradeAuto={ficha.gradeAuto}
             onToggleGradeAuto={handlers.toggleGradeAuto}
             camposCopiados={ficha.camposCopiados}

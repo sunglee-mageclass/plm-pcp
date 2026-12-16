@@ -27,7 +27,7 @@ import {
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import {
   deveHidratarCarga, estadoBomDoServidor, herdarGrades, hidratarAviamentos, hidratarBlocos, hidratarEtiquetas, hidratarGrades,
-  relevantArtigoIds, tecido1VarianteIds as calcTecido1VarianteIds,
+  foraDaProporcaoDaLinha, relevantArtigoIds, tecido1Slots,
   type EstadoBom, type FlagsBom,
 } from "./ficha-calc";
 import { recomputarEtiquetaComGrade, type PatchBlocoCad } from "./ficha-cad";
@@ -244,11 +244,15 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   }, [dados.artigoMap, varianteArtigoMap, dados.frozenPrecos, dados.tecidosData, cargaSeq, hidratarTick]);
 
   // Herança de grade (Dev :1441-1468): variante nova do Tecido 1 herda a grade da 1ª. Monotônica.
-  const tecido1VarianteIds = useMemo(() => calcTecido1VarianteIds(blocks), [blocks]);
+  // E1 (desenho 5.2): as cores do Tecido 1 NÃO param no 1º buraco — `tecido1VarianteIds` traz todas e `tecido1VarianteNumeros` o número de cada uma
+  // (= o slot; num card legado com as cores 1–7 e 9, a última é a 9 e a herança não fabrica a 8).
+  const tecido1Cores = useMemo(() => tecido1Slots(blocks), [blocks]);
+  const tecido1VarianteIds = useMemo(() => tecido1Cores.map((c) => c.id), [tecido1Cores]);
+  const tecido1VarianteNumeros = useMemo(() => tecido1Cores.map((c) => c.numero), [tecido1Cores]);
   useEffect(() => {
-    if (gradeExterna || !hidratado || tecido1VarianteIds.length === 0) return;
-    setGrades((prev) => herdarGrades(prev, tecido1VarianteIds.length));
-  }, [tecido1VarianteIds, hidratado, grades, gradeExterna]);
+    if (gradeExterna || !hidratado || tecido1VarianteNumeros.length === 0) return;
+    setGrades((prev) => herdarGrades(prev, tecido1VarianteNumeros));
+  }, [tecido1VarianteNumeros, hidratado, grades, gradeExterna]);
 
   const tamanhos = dados.tamanhos;
   const frozen = dados.frozenPrecos;
@@ -463,12 +467,16 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     setDraftTracked((d) => ({ ...d, proporcoes: newProp }));
     if (gradeAuto) {
       marcarTocado();
-      const oldSum = tamanhos.reduce((s, t) => s + (Number(oldProp[t]) || 0), 0);
+      const oldSum = somaProporcao(tamanhos, oldProp);
       if (oldSum > 0) {
         setGrades((gs) => gs.map((g) => {
           const total = g.grade_total || 0;
           if (total <= 0) return g;
-          const next = redistribuiPorEscala(total / oldSum, tamanhos, newProp);
+          // E1 (desenho 5.1): mudar a proporção com o automático ligado MANTÉM A ESCALA do total (T' = Σ round(unit × prop')) e destrincha T' pela
+          // CONTA ÚNICA (maior resto) — a linha nasce igual ao que o banco daria para T' e a proporção nova (sem âmbar falso), e o total é a soma.
+          // (Antes: a célula era `round(unit × prop')` solta; o resto do arredondamento ficava de fora e a linha já nascia "fora da proporção".)
+          const tNovo = somaGrade(redistribuiPorEscala(total / oldSum, tamanhos, newProp));
+          const next = distribuiTotal(tNovo, tamanhos, newProp);
           return { ...g, grades: next, grade_total: somaGrade(next) };
         }));
       }
@@ -478,7 +486,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     setGradeAuto(v);
     if (!v) return;
     const props = proporcoes ?? {};
-    const sum = tamanhos.reduce((s, t) => s + (Number(props[t]) || 0), 0);
+    const sum = somaProporcao(tamanhos, props);
     if (sum <= 0) return;
     marcarTocado();
     marcarFlag("grade");
@@ -487,6 +495,19 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
       if (total <= 0) return g;
       return { ...g, grades: distribuiTotal(total, tamanhos, props), grade_total: total };
     }));
+  };
+
+  /** E1 (D2, Ruling 50) — a cor `numero` do Tecido 1 está "fora da proporção"? A MESMA regra do Plan. Tecido (`foraDaProporcaoDaCor` via `foraDaProporcaoDaLinha`):
+   *  calculado ao vivo sobre a grade e a proporção que estão na tela (nunca gravado); cor distribuída por loja só acende com célula corrigida à mão
+   *  (a distribuição vem do plano da vaga — `dados.distribuicaoT1`, por variante). Card comprado (grade externa) nunca. */
+  const foraDaProporcao = (numero: number): boolean => {
+    if (gradeExterna) return false;
+    const id = tecido1Cores.find((c) => c.numero === numero)?.id;
+    return foraDaProporcaoDaLinha({
+      grade: grades.find((g) => g.variante_numero === numero),
+      distribuicao: id ? dados.distribuicaoT1?.[id] : undefined,
+      proporcoes, tamanhos, tamanhoTipo,
+    });
   };
 
   /** F3.3 — CAD → BOM (Dev :1187-1210): consumo/%loss editados na seção CAD vão ao bloco do mesmo tipo+número. */
@@ -565,7 +586,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   return {
     blocks, aviamentosState, etiquetasState, grades, gradeAuto, hidratado, tocado,
     colecoesTouchadasRef, estadoRef, flagsRef, prefillPendenteRef,
-    varianteArtigoMap, varianteArtigoMapRef, varianteArtigoMapPronto, tecido1VarianteIds,
+    varianteArtigoMap, varianteArtigoMapRef, varianteArtigoMapPronto, tecido1VarianteIds, tecido1VarianteNumeros, foraDaProporcao,
     confirmGrade, setConfirmGrade,
     camposCopiados, onCampoEditado, marcarCopiados, limparCopiados,
     limparTocado, limparFlags, descartarEdicoes,

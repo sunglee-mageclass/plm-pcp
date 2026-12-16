@@ -4,7 +4,7 @@ import {
   artigosTecidoPrincipais, assinaturaBom, blocosTecidosIniciais, bomDivergeDaReferencia, bomSujoNaCaptura, cadSujoNaCaptura, deveHidratarCarga, estadoBomDoServidor,
   herdarGrades, hidratarBlocos, hidratarGrades,
   montarAviamentosPayload, montarGradesPayload, montarTecidosPayload, paresComplementares, pecaCom, planoEtiquetas,
-  relevantArtigoIds, resumoBom, roundNumeric, snapshotBom, tecido1VarianteIds, tecido1VariantesInfo,
+  relevantArtigoIds, resumoBom, roundNumeric, snapshotBom, tecido1VarianteIds, tecido1VarianteNumeros, tecido1VariantesInfo,
   tecidosPlanejadosDerivados, totaisBom, type EstadoBom,
 } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { chavesBomServidor, chavesFichaBom } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
@@ -86,8 +86,12 @@ describe("snapshotBom — 'não salvo' ignora id e custo derivado", () => {
 });
 
 describe("grade — herança e Tecido 1 (Dev :1430-1468)", () => {
-  it("tecido1VarianteIds para no 1º buraco", () => {
-    expect(tecido1VarianteIds([bloco("tecido", 1, { variantes: slots([V1, null, V2], null) })])).toEqual([V1]);
+  // E1 (T10, desenho 5.2): o legado com buraco (cores 1–7 e 9, a "VESTIDO DREAMS") deixava parte das cores sumida da grade — a lista não para mais no 1º buraco.
+  // O NÚMERO da cor continua sendo o slot (= `ordem` = `variante_numero`): a cor depois do buraco é a 3, não a 2.
+  it("tecido1VarianteIds NÃO para no 1º buraco (E1) e tecido1VarianteNumeros guarda o slot de cada cor", () => {
+    const blocks = [bloco("tecido", 1, { variantes: slots([V1, null, V2], null) })];
+    expect(tecido1VarianteIds(blocks)).toEqual([V1, V2]);
+    expect(tecido1VarianteNumeros(blocks)).toEqual([1, 3]);
   });
   it("herdarGrades acrescenta as linhas que faltam copiando a 1ª com quantidade", () => {
     const prev = [{ variante_numero: 1, grades: { P: 0 }, grade_total: 0 }, { variante_numero: 2, grades: { P: 4, M: 8 }, grade_total: 12 }];

@@ -1,7 +1,9 @@
 import { useMemo, useRef } from "react";
+import { AlertTriangle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/shared/NumberInput";
+import { InfoHover } from "@/components/shared/InfoHover";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Field } from "./shared";
@@ -9,6 +11,14 @@ import type { GradeRow } from "./types";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import { tamanhosVisiveis } from "@/lib/tamanho-exibicao";
+import { somaGrade } from "@/lib/grade-proporcao";
+
+// E1 (desenho 5.1, D2) — os dois avisos da linha da cor. Só aparecem quando quem usa passa `foraDaProporcao` (o Sheet do Planejamento); o Sheet do Dev
+// (só leitura, F5a) não passa e continua byte a byte o de antes.
+export const TEXTO_FORA_DA_PROPORCAO =
+  "Os tamanhos não seguem a proporção. Pode salvar; o total é a soma. Se o Plan. Tecido mudar o pç desta cor, os tamanhos serão refeitos pela proporção.";
+export const textoNaoFecha = (total: number, soma: number): string =>
+  `O total desta cor (${total}) é diferente da soma dos tamanhos (${soma}). O total tem de ser a soma: ajuste a Grade Total ou os tamanhos antes de salvar.`;
 
 // `tecido` só vem preenchido quando o pool do Tecido 1 tem mais de um artigo (substitutos):
 // aí o nome do tecido prefixa a variante p/ desambiguar qual variante é de qual tecido.
@@ -33,6 +43,7 @@ export function ModeloGradeSection({
   camposCopiados = new Set(),
   onCampoEditado,
   tamanhoTipo,
+  foraDaProporcao,
 }: {
   tamanhos: string[];
   proporcoes: Record<string, number>;
@@ -52,6 +63,10 @@ export function ModeloGradeSection({
    *  de `tamanhos` (ex. "34|PPP"); o filtro é só de EXIBIÇÃO (ressalva #3 do G-plano) — nunca esconde um tamanho
    *  que já tem quantidade lançada (fica esmaecido, não desaparece). */
   tamanhoTipo?: TamanhoTipo | null;
+  /** E1 (D2) — OPCIONAL: a cor `variante_numero` está FORA DA PROPORÇÃO (os tamanhos gravados ≠ o que a conta única daria para o total e a proporção)?
+   *  Acende o aviso âmbar "fora da proporção" na linha da cor (InfoHover; não impede salvar — grade à mão é legítima). Passar esta prop também liga o
+   *  aviso vermelho "não fecha" (total ≠ Σ dos tamanhos — linha legada que veio assim do banco). Sem ela, nenhum aviso (o Sheet do Dev). */
+  foraDaProporcao?: (variante_numero: number) => boolean;
 }) {
   const ensureGrade = (n: number): GradeRow =>
     grades.find((g) => g.variante_numero === n) ?? { variante_numero: n, grades: {}, grade_total: 0 };
@@ -135,6 +150,11 @@ export function ModeloGradeSection({
         <div className="space-y-2">
           {tecido1Variantes.map(({ numero: n, label, tecido, complemento }) => {
             const g = ensureGrade(n);
+            // E1 — "não fecha" (vermelho) tem prioridade sobre "fora da proporção" (âmbar): com Σ ≠ total o âmbar nem faz sentido (Ruling 50).
+            const somaTam = somaGrade(g.grades);
+            const totalGrade = Number(g.grade_total) || 0;
+            const naoFecha = !!foraDaProporcao && totalGrade !== somaTam;
+            const fora = !!foraDaProporcao && !naoFecha && foraDaProporcao(n);
             return (
               <Card key={n} className={`p-3 space-y-2 ${classeCopiado(camposCopiados, "grade")}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -150,6 +170,20 @@ export function ModeloGradeSection({
                     ) : null}
                     {complemento ? (
                       <span className="text-muted-foreground font-normal"> · casada com {complemento}</span>
+                    ) : null}
+                    {fora ? (
+                      <span className="ml-2 inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400" data-testid={`grade-fora-proporcao-${n}`}>
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                        fora da proporção
+                        <InfoHover ariaLabel="Sobre fora da proporção">{TEXTO_FORA_DA_PROPORCAO}</InfoHover>
+                      </span>
+                    ) : null}
+                    {naoFecha ? (
+                      <span className="ml-2 inline-flex items-center gap-1 font-medium text-destructive" data-testid={`grade-nao-fecha-${n}`}>
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                        não fecha
+                        <InfoHover ariaLabel="Sobre não fecha">{textoNaoFecha(totalGrade, somaTam)}</InfoHover>
+                      </span>
                     ) : null}
                   </span>
                   <div className="flex items-center gap-2">

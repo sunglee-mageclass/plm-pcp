@@ -8,7 +8,7 @@
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, textoErroSalvarCard } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { type Conflito } from "@/lib/colab/merge";
 import { moLinhasEqual, moLinhaParaPayload } from "@/lib/mao-obra";
@@ -1496,12 +1496,16 @@ export function usePlanejamentoSave({
       // avançar o `rev`, então nada dispara essa conferência sozinho). Mesmo padrão do item H (m2) acima,
       // que já cobre o ramo do P0409 sem retry.
       fichaRef.current.invalidarBom();
+      // E1 (T10) — dois erros do banco que pedem contexto da tela: `grade_nao_fecha: vN …` (o `vN` é o NÚMERO da cor do Tecido 1 DESTE card → o texto leva o NOME
+      // dela, tirado da seção Grade) e 40P01 (Ruling 30: a mesma coleção salva ao mesmo tempo pelo Plan. Tecido — o banco desfez tudo, nada se perde, é só salvar de novo).
+      const textoCard = textoErroSalvarCard(e, (n) => fichaRef.current.nomeDaCor(n));
       // Salvar único (Task 3): o núcleo (cabeçalho, BOM, insumos, CAD, M.O., grade da revenda, #Erro) é UMA transação — falhou, NADA foi
       // gravado (não existem mais os estados "os tecidos foram salvos, mas o CAD não" / "M.O. não"). O selo "não salvo" segue aceso (o
       // onSuccess não rodou) e o próximo Salvar manda tudo de novo. P0409 de card NÃO chega aqui no 1º ciclo (vai pro merge/retry acima);
       // só o 2º P0409 (o retry também perdeu a corrida) cai neste ramo, com o texto genérico de conflito.
       if (e?.etapaFalha === "nucleo") {
-        toast.error(`Não foi possível salvar o card — nada foi gravado. ${mensagemErro(e, "Tente de novo.")}`);
+        // 40P01: o texto já diz que nada se perdeu e que é só salvar de novo — sem o prefixo (diria "nada foi gravado" duas vezes).
+        toast.error(e?.code === "40P01" && textoCard ? textoCard : `Não foi possível salvar o card — nada foi gravado. ${textoCard ?? mensagemErro(e, "Tente de novo.")}`);
         return;
       }
       // Fix round 1 (M-3, review Task 22) — n1 (preço fixo do importado) é o ÚLTIMO passo do mutationFn: quando
@@ -1521,7 +1525,7 @@ export function usePlanejamentoSave({
         toast.error("O preço foi salvo, mas não consegui reler o valor — recarregue para conferir.");
         return;
       }
-      toast.error(mensagemErro(e, "Erro"));
+      toast.error(textoCard ?? mensagemErro(e, "Erro"));
     },
     // Item G (CONTADOR — fix round 3) — desmarca "save em voo" (−1) ao fim de QUALQUER ciclo (sucesso, erro,
     // ou o ciclo intermediário do P0409 antes de um retry — que remarca +1 de novo ao reentrar no

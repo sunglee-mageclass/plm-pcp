@@ -104,7 +104,7 @@ export function promoverLimpa(v: PtVariante, pc: number, slot: CtxGrade, tamanho
  *  sem tamanhos gravados, sem a grade da loja carregada, nem quando os tamanhos não somam o pç (esse caso tem o aviso vermelho "os tamanhos
  *  somam …"). Cor DISTRIBUÍDA por loja: cada loja já usa a conta única dentro dela e a soma das lojas arredonda por loja — não é "fora"; só
  *  acende com célula corrigida à mão (desenho 5.3, "cor distribuída por loja"). */
-export function foraDaProporcaoDaCor(v: PtVariante, slot: CtxGrade, tamanhos: string[]): boolean {
+export function foraDaProporcaoDaCor(v: Pick<PtVariante, "grade_total" | "grades" | "oculta" | "distribuicao">, slot: CtxGrade, tamanhos: string[]): boolean {
   if (v.oculta) return false;
   const total = Number(v.grade_total) || 0;
   if (total <= 0 || tamanhos.length === 0) return false;

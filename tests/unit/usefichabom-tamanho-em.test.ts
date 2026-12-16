@@ -104,6 +104,24 @@ describe("useFichaBom — R-1: esmaecido não recebe cota na divisão igual (hoo
     unmount();
   });
 
+  // E1 (T10, desenho 5.1.2): a divisão IGUAL deixou de pôr o resto "nos primeiros" — vai pela conta única (maior resto; sem proporção todas as frações
+  // empatam, então o desempate é a MENOR CHAVE, em ordem de bytes: G < GG < M < P < PP). Não depende da ordem dos tamanhos na grade da loja.
+  it("resto da divisão igual vai pela menor CHAVE (E1): 11 em PP…GG = 2 cada + 1 no 'G', e não no 1º da lista", () => {
+    let atual: ReturnType<typeof useFichaBom> | null = null;
+    const { unmount } = montarFichaBom({
+      tamanhos: ARK_TAMANHOS,
+      proporcoes: {},
+      tamanhoTipo: "letra",
+      onResult: (r) => { atual = r; },
+    });
+    act2(() => { atual!.handlers.updateGradeTotal(1, 11); });
+    const linha = atual!.grades.find((g) => g.variante_numero === 1)!;
+    expect(linha.grades).toMatchObject({ PP: 2, P: 2, M: 2, G: 3, GG: 2 });
+    for (const t of ["36", "38", "40", "42", "44"]) expect(linha.grades[t] ?? 0).toBe(0);
+    expect(linha.grade_total).toBe(11); // total = soma
+    unmount();
+  });
+
   it("sem tamanhoTipo (comportamento de sempre): a divisão igual cai em TODOS os tamanhos, sem proteger nada", () => {
     let atual: ReturnType<typeof useFichaBom> | null = null;
     const { unmount } = montarFichaBom({

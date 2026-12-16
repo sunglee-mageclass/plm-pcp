@@ -140,6 +140,9 @@ export type FichaSave = {
    * `bomPendenteDeGravar` (quem só vê nunca grava o BOM).
    */
   bomPrefillPendente: () => boolean;
+  /** E1 (T10) — o NOME da cor N do Tecido 1 como a seção Grade a mostra ("Tecido · Cor" quando o pool tem mais de um tecido); null = sem nome (a cor não existe ou o
+   *  rótulo ainda não chegou). Só p/ o texto do `grade_nao_fecha`, que o banco devolve com o número (`vN`). */
+  nomeDaCor: (numero: number) => string | null;
   etapas: { corte?: boolean; baixa_total?: number };
 };
 
@@ -418,14 +421,16 @@ export function useFichaTecnica(a: {
       return map;
     },
   });
+  const t1Numeros = bom.tecido1VarianteNumeros;
   const tecido1Info = useMemo(() => tecido1VariantesInfo({
     ids: t1Ids,
+    numeros: t1Numeros,
     labels: qLabelsT1.data ?? SEM_LABELS,
     varianteArtigoMap: bom.varianteArtigoMap,
     nomeArtigo: (id) => (id ? dados.artigoMap[id]?.nome : undefined),
     pares,
     compLabels: qLabelsComp.data ?? SEM_LABELS,
-  }), [t1Ids, qLabelsT1.data, bom.varianteArtigoMap, dados.artigoMap, pares, qLabelsComp.data]);
+  }), [t1Ids, t1Numeros, qLabelsT1.data, bom.varianteArtigoMap, dados.artigoMap, pares, qLabelsComp.data]);
 
   // Custo de 1 Peça AO VIVO (MO do rascunho) — Dev :1388-1401.
   const totais = useMemo(
@@ -774,6 +779,10 @@ export function useFichaTecnica(a: {
       // que precisa recarregar/tentar de novo (a mutation inteira reporta "Modelo salvo" com sucesso).
       return { bomMudouEmVoo, edicoesPerdidas };
     },
+    nomeDaCor: (numero) => {
+      const c = tecido1Info.find((x) => x.numero === numero);
+      return c ? [c.tecido, c.label].filter(Boolean).join(" · ") || null : null;
+    },
     etapas,
   };
 
@@ -783,6 +792,8 @@ export function useFichaTecnica(a: {
     isComprado: a.isComprado,
     dados, estado, handlers, gradeAuto: bom.gradeAuto,
     tecido1Info, totais, selos, seloCad,
+    /** E1 (D2) — a cor N do Tecido 1 está fora da proporção? (aviso âmbar da seção Grade; cor distribuída por loja: Ruling 50). */
+    foraDaProporcao: bom.foraDaProporcao,
     // F3.3 — seção CAD (render em BomSecoes) e as regras dela.
     cad: { linhas: cad.linhas, autoFolhas: cad.autoFolhas, faltas: cad.faltas, handlers: cadHandlers },
     cadGravavel, cadAntesDaOrdem: !dados.cadExiste && !a.ordemEnviada,

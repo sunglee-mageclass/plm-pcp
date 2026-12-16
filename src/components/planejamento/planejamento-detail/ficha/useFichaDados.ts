@@ -12,6 +12,7 @@ import type { AviamentoVarOpt } from "@/components/desenvolvimento/modelo-detail
 import type { AviamentoRowDb, EtiquetaRowDb, GradeRowDb, OcLinkRowDb, TecidoRowDb, VarianteRowDb } from "./ficha-calc";
 import type { CadRowDb } from "./ficha-cad";
 import { montarParesPorArtigo, rotulosPorArtigo } from "@/lib/tecido-categoria-label";
+import { temDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
 
 export type ArtigoFicha = {
   id: string; nome: string; preco: number | null; preco_por_metro: number | null; unidade_medida: string | null;
@@ -30,6 +31,7 @@ const SEM_ETIQUETAS: EtiquetaInfo[] = [];
 const SEM_PRECOS: Record<string, number> = {};
 const SEM_CONDICOES: Record<string, boolean> = {};
 const SEM_PLAN_CONSUMO: Record<string, number> = {};
+const SEM_DISTRIBUICAO: Record<string, Distribuicao> = {};
 const TAMANHOS_PADRAO = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
 
 /** F3.3 — `cad` + `cad_tecidos` (com o artigo) + `cad_tecido_variantes` (com os rótulos): os MESMOS campos do Dev
@@ -54,6 +56,28 @@ export function consumoPlanejadoPorBloco(
       if (!Number.isFinite(c) || c <= 0) continue;
       const k = `${m.tipo}|${m.numero}`;
       if (c > (out[k] ?? 0)) out[k] = c;
+    }
+  }
+  return out;
+}
+
+/**
+ * E1 (Ruling 50) — a DISTRIBUIÇÃO por loja de cada cor do Tecido 1 do modelo, vinda do plano da vaga (`plan_tecido_variantes.distribuicao`): `variante_tecido_id` →
+ * distribuição, SÓ das cores que de fato têm (`temDistribuicao`). O "fora da proporção" do Planejamento usa isto para tratar a cor distribuída como o Plan. Tecido
+ * (só acende com célula corrigida à mão). Normalmente 1 vaga por modelo; se vierem mais, a 1ª cor com distribuição vence (determinístico pela ordem de chegada). Puro.
+ */
+export function distribuicaoPlanejadaPorVariante(
+  slots: { plan_tecido_materiais?: { tipo: string; numero: number; plan_tecido_variantes?: { variante_tecido_id: string | null; distribuicao: unknown }[] | null }[] | null }[],
+): Record<string, Distribuicao> {
+  const out: Record<string, Distribuicao> = {};
+  for (const s of slots) {
+    for (const m of s.plan_tecido_materiais ?? []) {
+      if (m.tipo !== "tecido" || m.numero !== 1) continue; // distribuição só existe no Tecido 1
+      for (const v of m.plan_tecido_variantes ?? []) {
+        if (!v.variante_tecido_id || out[v.variante_tecido_id]) continue;
+        const d = v.distribuicao as Distribuicao | null | undefined;
+        if (d && typeof d === "object" && temDistribuicao(d)) out[v.variante_tecido_id] = d;
+      }
     }
   }
   return out;
@@ -301,6 +325,20 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
       return consumoPlanejadoPorBloco((data ?? []) as { plan_tecido_materiais?: { tipo: string; numero: number; consumo: number | string | null }[] | null }[]);
     },
   });
+  // E1 (Ruling 50) — a distribuição por loja das cores do Tecido 1 no plano da vaga, só p/ o aviso "fora da proporção" (cor distribuída só acende com célula à
+  // mão). Leitura de APOIO como a do consumo acima: fora do `bomFetching`/`chavesFichaBom`; erro/ausência = sem distribuição (nunca quebra o Sheet).
+  const qPlanDist = useQuery({
+    queryKey: ["plan-ficha-plan-tecido-dist", modeloId],
+    enabled: on,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("plan_tecido_slots")
+        .select("id, plan_tecido_materiais(tipo, numero, plan_tecido_variantes(variante_tecido_id, distribuicao))")
+        .eq("modelo_id", modeloId);
+      if (error) throw error;
+      return distribuicaoPlanejadaPorVariante((data ?? []) as Parameters<typeof distribuicaoPlanejadaPorVariante>[0]);
+    },
+  });
   // I2 (F3.2) + F3.3 — a carga só mexe no estado com as 6 queries ESTÁVEIS: as 5 do BOM e a do CAD.
   const bomFetching = qTecidos.isFetching || qOcLinks.isFetching || qAviamentosModelo.isFetching
     || qEtiquetasModelo.isFetching || qGrades.isFetching || qCad.isFetching;
@@ -367,6 +405,8 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
     condicoes: qCondicoes.data ?? SEM_CONDICOES,
     /** Consumo zerado — `tipo|numero` → consumo planejado no Plan. Tecido (só > 0). Vazio = sem sugestão. */
     planTecidoConsumo: qPlanConsumo.data ?? SEM_PLAN_CONSUMO,
+    /** E1 (Ruling 50) — `variante_tecido_id` → distribuição por loja (só as cores do Tecido 1 que têm). Vazio = nenhuma cor distribuída. */
+    distribuicaoT1: qPlanDist.data ?? SEM_DISTRIBUICAO,
     cadExiste: !!qCad.data?.id,
     cadFetched: qCad.isSuccess,
     /** T9 m3 — a trava "carregando" não pode ficar muda pra sempre se a query de CAD der erro. */

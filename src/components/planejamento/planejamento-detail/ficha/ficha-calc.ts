@@ -12,6 +12,9 @@ import {
   type TecidoBlock,
 } from "@/components/desenvolvimento/modelo-detail/types";
 import type { GradeVarianteInfo } from "@/components/desenvolvimento/modelo-detail/ModeloGradeSection";
+import { foraDaProporcaoDaCor } from "@/lib/plan-tecido/grade-cor";
+import type { Distribuicao } from "@/lib/distribuicao-produto";
+import type { TamanhoTipo } from "@/lib/tamanho";
 // Só TIPO (apagado no build): ficha-cad importa FUNÇÕES daqui — sem ciclo em tempo de execução.
 import type { CadCapturado } from "./ficha-cad";
 
@@ -184,31 +187,62 @@ export function hidratarGrades(rows: GradeRowDb[]): GradeRow[] {
 }
 
 // ── Grade (Dev :1430-1468) ───────────────────────────────────────────────────────────────────
-/** Variantes do Tecido 1 em ordem, parando no 1º buraco (Dev :1430-1439). */
-export function tecido1VarianteIds(blocks: TecidoBlock[]): string[] {
+/** As cores do Tecido 1 em ordem de SLOT, com o NÚMERO da cor = posição do slot (1..10) = `modelo_tecido_variantes.ordem` = `modelo_grades.variante_numero`.
+ *  E1 (desenho 5.2, "buraco na numeração"): NÃO para no 1º buraco — um card legado com as cores 1–7 e 9 mostra as 8 (a cor 9 continua sendo o número 9, que é
+ *  onde está a grade dela). A renumeração da E1 (e o "— Remover —" da tela, que desloca as seguintes) não deixa buraco novo; os legados saem na correção única. */
+export function tecido1Slots(blocks: TecidoBlock[]): { numero: number; id: string }[] {
   const t1 = blocks.find((b) => b.tipo === "tecido" && b.numero === 1);
   if (!t1) return [];
-  const out: string[] = [];
-  for (const v of t1.variantes) {
-    if (!v) break;
-    out.push(v);
-  }
+  const out: { numero: number; id: string }[] = [];
+  t1.variantes.forEach((v, i) => { if (v) out.push({ numero: i + 1, id: v }); });
   return out;
 }
 
-/** Variante nova HERDA a grade da 1ª com quantidade; monotônica (devolve `prev` se nada muda). */
-export function herdarGrades(prev: GradeRow[], nVariantesTecido1: number): GradeRow[] {
-  if (nVariantesTecido1 === 0 || prev.length === 0) return prev;
+/** Variantes do Tecido 1 em ordem (as colunas da grade) — sem parar no buraco: ver `tecido1Slots`. */
+export function tecido1VarianteIds(blocks: TecidoBlock[]): string[] {
+  return tecido1Slots(blocks).map((s) => s.id);
+}
+
+/** O número de cada cor de `tecido1VarianteIds` (mesma ordem): 1..N sem buraco; com buraco legado pula o número que falta. */
+export function tecido1VarianteNumeros(blocks: TecidoBlock[]): number[] {
+  return tecido1Slots(blocks).map((s) => s.numero);
+}
+
+/** Variante nova HERDA a grade da 1ª com quantidade; monotônica (devolve `prev` se nada muda). `cores` = quantas cores (1..N) OU a lista dos números
+ *  que existem (com buraco legado: [1..7, 9] — não fabrica linha para o número 8, que não é cor). */
+export function herdarGrades(prev: GradeRow[], cores: number | number[]): GradeRow[] {
+  const numeros = Array.isArray(cores) ? cores : Array.from({ length: Math.max(0, cores) }, (_, i) => i + 1);
+  if (numeros.length === 0 || prev.length === 0) return prev;
   const base = prev.find((g) => (g.grade_total || 0) > 0) ?? prev[0];
   let changed = false;
   const next = [...prev];
-  for (let n = 1; n <= nVariantesTecido1; n++) {
+  for (const n of numeros) {
     if (!next.some((g) => g.variante_numero === n)) {
       next.push({ variante_numero: n, grades: { ...base.grades }, grade_total: base.grade_total });
       changed = true;
     }
   }
   return changed ? next.sort((a, b) => a.variante_numero - b.variante_numero) : prev;
+}
+
+/** O aviso âmbar "fora da proporção" da cor no Planejamento (E1, D2 / desenho 5.1.4): a MESMA regra do Plan. Tecido (`foraDaProporcaoDaCor`, NÃO uma cópia) —
+ *  só acende com total > 0, tamanhos gravados e Σ tamanhos = total (se Σ ≠ total o aviso é o vermelho "não fecha"); e, na cor DISTRIBUÍDA por loja
+ *  (`distribuicao`, vinda do plano da vaga — Ruling 50), só quando uma célula foi corrigida à mão (a soma das lojas arredonda por loja: não é "fora"). Sem
+ *  grade da loja carregada, ou grade/linha ausente = nunca acende. `tamanhos` = a grade da loja inteira e `tamanhoTipo` o "Tamanho em" do card (a conta única
+ *  do "sem proporção" depende dele). */
+export function foraDaProporcaoDaLinha(i: {
+  grade: GradeRow | undefined;
+  distribuicao: Distribuicao | null | undefined;
+  proporcoes: Record<string, number> | null | undefined;
+  tamanhos: string[];
+  tamanhoTipo: TamanhoTipo | null | undefined;
+}): boolean {
+  if (!i.grade) return false;
+  return foraDaProporcaoDaCor(
+    { grade_total: i.grade.grade_total, grades: i.grade.grades, ...(i.distribuicao ? { distribuicao: i.distribuicao } : {}) },
+    { proporcoes: i.proporcoes ?? null, tamanho_tipo: i.tamanhoTipo ?? null },
+    i.tamanhos,
+  );
 }
 
 // ── Casar variantes (Dev :1488-1564) ─────────────────────────────────────────────────────────
@@ -227,6 +261,8 @@ export function paresComplementares(blocks: TecidoBlock[]): { t1id: string; comp
 
 export function tecido1VariantesInfo(i: {
   ids: string[];
+  /** O número de cada cor de `ids` (mesma ordem; `tecido1VarianteNumeros`). Omitido = 1..N (sem buraco). */
+  numeros?: number[];
   labels: Record<string, string>;
   varianteArtigoMap: Record<string, string>;
   nomeArtigo: (artigoId: string | undefined) => string | undefined;
@@ -243,7 +279,7 @@ export function tecido1VariantesInfo(i: {
         .filter(Boolean),
     ));
     return {
-      numero: k + 1,
+      numero: i.numeros?.[k] ?? k + 1,
       label: i.labels[id] ?? "",
       tecido: multiTecido ? (i.nomeArtigo(i.varianteArtigoMap[id]) ?? undefined) : undefined,
       complemento: partes.length > 0 ? partes.join(", ") : undefined,
@@ -470,7 +506,7 @@ export function estadoBomDoServidor(i: {
     blocks,
     aviamentos: hidratarAviamentos(i.aviamentos),
     etiquetas: hidratarEtiquetas(i.etiquetas),
-    grades: herdarGrades(hidratarGrades(i.grades), tecido1VarianteIds(blocks).length),
+    grades: herdarGrades(hidratarGrades(i.grades), tecido1VarianteNumeros(blocks)),
   };
 }
 
@@ -567,8 +603,8 @@ function slotsDoBloco(t: TecidoPayload): { ordem: number; variante: string; mult
  * esse slot, então a assinatura só considera slots com variante (`slotsDoBloco`).
  */
 export function assinaturaBom(e: EstadoBom): string {
-  const nVariantesT1 = tecido1VarianteIds(e.blocks).length;
-  const gradesComValor = herdarGrades(e.grades.filter(gradeTemValor), nVariantesT1);
+  const coresT1 = tecido1VarianteNumeros(e.blocks);
+  const gradesComValor = herdarGrades(e.grades.filter(gradeTemValor), coresT1);
   return JSON.stringify({
     tecidos: montarTecidosPayload(e.blocks).map((t) => ({
       artigo_id: t.artigo_id, numero: t.numero, tipo: t.tipo,

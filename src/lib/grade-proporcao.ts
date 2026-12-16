@@ -12,6 +12,7 @@
  * Os sentidos:
  *  - destrincharGrade: total → TODOS os tamanhos da loja (peso 0 também), Σ === total, maior resto; total <= 0 = {}.   [a conta do banco]
  *  - distribuiTotal:   total → células dos `tamanhos` recebidos (a régua da tela: Σ === total EXATO; total 0 zera). [editar a Grade Total]
+ *                      Lê a proporção pela MESMA regra de chave do banco (`proporcaoDoTamanho`: cheia → só-letra → só-número), como `pesosDaGrade`.
  *  - distribuiAncora:  célula digitada vira ÂNCORA (unit = qty / prop da célula), demais por proporção. [editar uma célula, modo auto]
  *  - redistribuiPorEscala: round(unit * prop) por tamanho, Σ recomputado. [mudar a proporção]
  *  - foraDaProporcao:  os tamanhos gravados ≠ o que a conta única dá para aquele total e proporção (aviso âmbar, D2).
@@ -30,9 +31,10 @@ export function somaGrade(g: Grade | null | undefined): number {
   return Object.values(g).reduce((s, v) => s + num(v), 0);
 }
 
-/** Σ das proporções nos tamanhos ativos. */
+/** Σ das proporções nos tamanhos ativos — lidas pela regra de chave do banco (`proporcaoDoTamanho`: chave cheia → só-letra → só-número; E1, Ruling 47),
+ *  a MESMA de `pesosDaGrade`/`destrincharGrade`: a tela e o banco nunca discordam de qual tamanho tem peso. */
 export function somaProporcao(tamanhos: string[], proporcoes: Grade | null | undefined): number {
-  return tamanhos.reduce((s, t) => s + num(proporcoes?.[t]), 0);
+  return tamanhos.reduce((s, t) => s + proporcaoDoTamanho(proporcoes, t), 0);
 }
 
 /**
@@ -56,7 +58,9 @@ export function distribuiTotal(total: number, tamanhos: string[], proporcoes: Gr
   }
   const pesos: Grade = {};
   if (somaProporcao(tamanhos, props) > 0) {
-    tamanhos.forEach((t) => { pesos[t] = Math.max(0, num(props[t])); });
+    // Ruling 47 (E1): o peso é lido pela regra de chave do banco (`proporcaoDoTamanho`, a de `pesosDaGrade`) — proporção gravada só com a chave
+    // legada ("PP" / "36") conta igual aqui, no Planejamento, e no banco/Plan. Tecido.
+    tamanhos.forEach((t) => { pesos[t] = proporcaoDoTamanho(props, t); });
   } else {
     const alvo = visiveis && visiveis.length > 0 ? visiveis : tamanhos;
     tamanhos.forEach((t) => { pesos[t] = alvo.includes(t) ? 1 : 0; });
@@ -149,8 +153,9 @@ export function distribuiAncora(qty: number, tamAncora: string, tamanhos: string
  * com o modo automático ligado.
  */
 export function redistribuiPorEscala(unit: number, tamanhos: string[], proporcoes: Grade | null | undefined): Grade {
-  const props = proporcoes ?? {};
   const next: Grade = {};
-  tamanhos.forEach((t) => { next[t] = Math.round(unit * num(props[t])); });
+  // Mesma leitura de proporção da conta única (`proporcaoDoTamanho`, Ruling 47): quem usa isto para achar o novo total (T') e depois destrincha
+  // com `distribuiTotal` não pode ler um peso aqui e outro lá.
+  tamanhos.forEach((t) => { next[t] = Math.round(unit * proporcaoDoTamanho(proporcoes, t)); });
   return next;
 }

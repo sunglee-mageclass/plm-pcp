@@ -464,10 +464,31 @@ export function textoGradeNaoFecha(cor: string, total: number, soma: number): st
   return `A grade de ${cor} não fecha: total ${total}, tamanhos somam ${soma}`;
 }
 const RE_GRADE_NAO_FECHA = /^\s*grade_nao_fecha:\s*v(\d+)\s+total\s+(-?\d+)\s+soma\s+(-?\d+)/;
+/** `grade_nao_fecha: vN total T soma S` → `{ cor: N, total: T, soma: S }` (null = não é esse erro). */
+export function parseGradeNaoFecha(msg: string): { cor: number; total: number; soma: number } | null {
+  const g = RE_GRADE_NAO_FECHA.exec(msg);
+  return g ? { cor: Number(g[1]), total: Number(g[2]), soma: Number(g[3]) } : null;
+}
+/**
+ * Erros do Salvar do CARD no Planejamento que pedem contexto da tela (E1, T10) — devolve o texto final ou null (o chamador cai no `mensagemErro`):
+ *  - 40P01 (deadlock, Ruling 30 residual — a mesma coleção salva ao mesmo tempo pelo Plan. Tecido): `TEXTO_SALVOU_AO_MESMO_TEMPO`;
+ *  - `grade_nao_fecha: vN …`: no Planejamento o `vN` é o NÚMERO da cor do Tecido 1 do card que está sendo salvo (`variante_numero` da linha), então
+ *    `nomeDaCor(N)` resolve o NOME dela ("A grade de Azul não fecha: total 91, tamanhos somam 90"); sem nome cai em "cor N".
+ */
+export function textoErroSalvarCard(e: unknown, nomeDaCor: (numero: number) => string | null | undefined): string | null {
+  if (e instanceof RecusaEsperadaError) return null;
+  const code = getCode(e);
+  if (code === "40P01") return TEXTO_SALVOU_AO_MESMO_TEMPO;
+  if (code === "P0001") {
+    const g = parseGradeNaoFecha(getMessage(e));
+    if (g) return textoGradeNaoFecha(nomeDaCor(g.cor)?.trim() || `cor ${g.cor}`, g.total, g.soma);
+  }
+  return null;
+}
 export function mensagemBackend(code: string, msg: string): string | null {
   if (code === "P0001") {
-    const g = RE_GRADE_NAO_FECHA.exec(msg);
-    if (g) return textoGradeNaoFecha(`cor ${g[1]}`, Number(g[2]), Number(g[3]));
+    const g = parseGradeNaoFecha(msg);
+    if (g) return textoGradeNaoFecha(`cor ${g.cor}`, g.total, g.soma);
     if (msg.startsWith("renumerar_bloqueado:")) return TEXTO_RENUMERAR_BLOQUEADO;
     if (msg.startsWith("payload_invalido:")) return TEXTO_PAYLOAD_INVALIDO;
   }
