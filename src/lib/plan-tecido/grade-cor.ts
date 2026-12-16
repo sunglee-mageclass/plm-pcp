@@ -6,15 +6,19 @@
 // Cor "não usada" (D3/D4/P3 = B): 0 pç tem o MESMO efeito do "x" — pç 0 e tamanhos vazios. A cor FICA na vaga (apagadinha, editável);
 // quem a tira do card é o Salvar (T4/T9, banco); digitar pç > 0 a devolve.
 import type { PtSlot, PtVariante } from "./types";
-import { destrincharGrade, foraDaProporcao, pesosDaGrade, somaGrade, type Grade } from "@/lib/grade-proporcao";
+import { destrincharGrade, foraDaProporcao, pesosDaGrade, sobraAceita, somaGrade, type Grade } from "@/lib/grade-proporcao";
+import { estadoDaGrade, type EstadoGrade } from "@/lib/grade-sobra";
 import { temDistribuicao } from "@/lib/distribuicao-produto";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import { ehTecido1 } from "./atendimento";
+import { varKey } from "./calc";
 
 /** O que a conta única precisa do slot: a proporção do card (ou da vaga, se sem card) e o "Tamanho em". */
 export type CtxGrade = Pick<PtSlot, "proporcoes" | "tamanho_tipo">;
 
 const tipoDe = (s: CtxGrade): TamanhoTipo | null => (s.tamanho_tipo === "numero" || s.tamanho_tipo === "letra" ? s.tamanho_tipo : null);
+/** O "Tamanho em" do slot como a conta o lê (nulo = letra). */
+export const tipoDoSlot = tipoDe;
 
 /** pç inteiro >= 0 (o banco recebe `integer`; lixo, NaN e negativo = 0 = cor não usada). */
 function pcInteiro(pc: unknown): number {
@@ -32,7 +36,8 @@ function refazerTamanhos(v: PtVariante, n: number, slot: CtxGrade, tamanhos: str
   return { ...base, grade_total: n, grades: destrincharGrade(n, slot.proporcoes, tamanhos, tipoDe(slot)) };
 }
 
-/** pç novo da cor → tamanhos pela conta única (maior resto sobre os `tamanhos` da loja e o "Tamanho em" do slot). `pc <= 0` = cor
+/** pç novo da cor → tamanhos pela CONTA NOVA da sobra (`destrincharGrade`, §13.1: w' = w ÷ mdc, tamanho = w'×⌊pç ÷ Σw'⌋ — a sobra NÃO é repartida: 74 em 1-2-3-3 = 8/16/24/24, sobram 2; sem proporção inteira
+ *  cai no maior resto) sobre os `tamanhos` da loja e o "Tamanho em" do slot; o `grade_total` fica o pç DIGITADO (74). `pc <= 0` = cor
  *  NÃO USADA: `{ grade_total: 0, grades: {} }` (e sem distribuição por loja — uma cor sem peças não distribui nada). `pc > 0` devolve a cor
  *  à vida: a marca `oculta` sai. Nunca mexe na identidade da cor, no `id`, no `atende` nem na distribuição de quem segue com peças.
  *  Só refaz os tamanhos quando chega um pç DIFERENTE do gravado (desenho 5.1.3): pç igual ao da cor e tamanhos que somam esse pç = a grade
@@ -44,7 +49,7 @@ export function comPc(v: PtVariante, pc: number, slot: CtxGrade, tamanhos: strin
     const { distribuicao: _d, ...resto } = v;
     return { ...resto, grade_total: 0, grades: {} };
   }
-  if (n === (Number(v.grade_total) || 0) && somaGrade(v.grades) === n) return v.oculta ? { ...v, oculta: false } : v;
+  if (n === (Number(v.grade_total) || 0) && (somaGrade(v.grades) === n || sobraAceita(v.grades, n, slot.proporcoes, tamanhos, tipoDe(slot)))) return v.oculta ? { ...v, oculta: false } : v;
   return refazerTamanhos(v, n, slot, tamanhos);
 }
 
@@ -97,6 +102,50 @@ export function promoverLimpa(v: PtVariante, pc: number, slot: CtxGrade, tamanho
     grade_total: 0,
   };
   return comPc(nova, pc, slot, tamanhos);
+}
+
+// ───────────────────────────────────────────── o ESTADO da cor (E1 delta da sobra, §13.3/§13.7) ─────────────────────────────────────────────
+
+/** Igualdade de dois mapas numéricos (tamanho → peças) como o BANCO a lê para decidir se a marca ainda vale (jsonb cru): mesmas chaves e valores, sem olhar a ordem; ausente/nulo = `{}`. */
+function mapaIgual(a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined): boolean {
+  const x = a ?? {};
+  const y = b ?? {};
+  const ks = Object.keys(x);
+  return ks.length === Object.keys(y).length && ks.every((k) => k in y && Number(x[k]) === Number(y[k]));
+}
+
+/** A variante da BASE (o que o servidor tinha na última carga) casada com `v` pela chave de cor (`variante_tecido_id`, ou cor+apelido da planejada), no Tecido 1 do slot da base. */
+export function varianteDaBase(base: Pick<PtSlot, "materiais"> | null | undefined, v: PtVariante): PtVariante | undefined {
+  const t1 = base?.materiais?.find(ehTecido1);
+  if (!t1) return undefined;
+  const alvo = varKey(v);
+  return t1.variantes.find((x) => varKey(x) === alvo);
+}
+
+/** O ESTADO da cor do Tecido 1 no Plan. Tecido (`estadoDaGrade`, `src/lib/grade-sobra.ts`) — as 5 mensagens em ordem fixa (não fecha > sobra > confirmada > não encaixa > fora). O pç da cor é o TOTAL digitado
+ *  (`grade_total`); os tamanhos são os gravados. Cor DISTRIBUÍDA por loja: os tamanhos são a soma das lojas pelo maior resto — nunca vira sobra/confirmada (Ruling 50: só acende "fora" com célula corrigida à mão).
+ *
+ *  ⚠️ A MARCA (`sobra_confirmada_*`, lida do servidor) só vale enquanto a linha é IGUAL à `base` (a variante que o servidor tinha): mesmo total, mesmos tamanhos e a MESMA proporção em JSON (o servidor apaga a marca quando
+ *  total/proporção mudam, e a restaura só com igualdade crua — "mesmos pesos" não basta: 1-2-3-3 → 2-4-6-6 refaria a conta e o servidor recusaria). Sem `base` (vaga nova, sem leitura) = sem marca. Cor sem peças, oculta ("x")
+ *  ou grade da loja ainda não carregada = "ok" (nada a dizer). `baseSlot` = o slot da base (`slotDaBase`); o quem-colocou-o-total vem da base quando o total não mudou. */
+export function estadoDaCorPt(v: PtVariante, slot: CtxGrade, tamanhos: string[], baseSlot?: Pick<PtSlot, "proporcoes" | "materiais"> | null): EstadoGrade {
+  if (v.oculta || tamanhos.length === 0) return { tipo: "ok" };
+  const total = Number(v.grade_total) || 0;
+  if (total <= 0) return { tipo: "ok" };
+  const bv = baseSlot ? varianteDaBase(baseSlot, v) : undefined;
+  const igualBase = !!bv && (Number(bv.grade_total) || 0) === total && mapaIgual(bv.grades, v.grades) && mapaIgual(baseSlot?.proporcoes, slot.proporcoes);
+  const dist = temDistribuicao(v.distribuicao);
+  return estadoDaGrade({
+    grades: v.grades,
+    total,
+    proporcoes: slot.proporcoes,
+    tamanhos,
+    tipo: tipoDe(slot),
+    distribuida: dist,
+    celulaManualDist: dist && Object.values(v.distribuicao ?? {}).some((l) => (l?.manuais?.length ?? 0) > 0),
+    marca: igualBase && bv?.sobra_confirmada_em ? { por: bv.sobra_confirmada_por ?? null, em: bv.sobra_confirmada_em } : null,
+    totalPor: bv && (Number(bv.grade_total) || 0) === total ? (bv.grade_total_por ?? null) : (v.grade_total_por ?? null),
+  });
 }
 
 /** O sinal âmbar "fora da proporção" no pç da cor (D2, 5.1.4): os tamanhos gravados diferem do que a conta única daria para o pç e a

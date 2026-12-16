@@ -10,7 +10,7 @@ import { createElement, act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GRADE_6, CASOS_DIST_REFAZER } from "../fixtures/grade-unica-casos";
-import { comPc, comProporcao, promoverLimpa, naoUsada, foraDaProporcaoDaCor } from "@/lib/plan-tecido/grade-cor";
+import { comPc, comProporcao, promoverLimpa, naoUsada, foraDaProporcaoDaCor, estadoDaCorPt } from "@/lib/plan-tecido/grade-cor";
 import { ocultarNoMaterial } from "@/lib/plan-tecido/oculta";
 import { destrincharGrade } from "@/lib/grade-proporcao";
 import { somaTamanhosDivergente, tecido1Do, artigosTec1DoGrupo } from "@/lib/plan-tecido/calc";
@@ -51,15 +51,20 @@ describe("comPc — o pç novo refaz os tamanhos pela conta única", () => {
     expect(soma(antes.grades)).toBe(1044);
     const depois = comPc(antes, 104, CTX, GRADE);
     expect(depois.grade_total).toBe(104);
-    expect(soma(depois.grades)).toBe(104); // o bug: o total mudava e os tamanhos ficavam somando 1044
+    // §13.1 (delta da sobra, 16/dez): a sobra pela proporção NÃO é repartida — 104 em 1-2-3-3 (Σ 9) = 11×(1,2,3,3) = 99 e sobram 5 (104 mod 9); o total digitado fica 104. O bug do "104 × 1044" era os tamanhos
+    // ficarem somando 1044 (a grade do pç ANTIGO): agora eles seguem o pç novo e a diferença para o total é a SOBRA, dita em vermelho (`estadoDaCorPt`), não um aviso de "tamanhos somam".
+    expect(emOrdem(depois.grades)).toEqual([11, 22, 33, 33, 0, 0]);
+    expect(soma(depois.grades)).toBe(99);
     expect(depois.grades).toEqual(destrincharGrade(104, P1233, GRADE, "letra"));
-    expect(somaTamanhosDivergente(depois)).toBeNull(); // nenhum aviso de "os tamanhos somam …"
+    expect(estadoDaCorPt(depois, CTX, GRADE)).toEqual({ tipo: "sobra", sobra: 5 });
   });
 
-  it("proporção 1-2-3-3-0-0 + pç 74 → 8/16/25/25/0/0 (o exemplo do dono)", () => {
+  it("proporção 1-2-3-3-0-0 + pç 74 → 8/16/24/24/0/0, total 74, sobram 2 (o exemplo do dono, §13.1)", () => {
     const r = comPc(cor(), 74, CTX, GRADE);
-    expect(emOrdem(r.grades)).toEqual([8, 16, 25, 25, 0, 0]);
+    expect(emOrdem(r.grades)).toEqual([8, 16, 24, 24, 0, 0]); // era 8/16/25/25 (maior resto) até 15/dez: a sobra NÃO é repartida
     expect(r.grade_total).toBe(74);
+    expect(soma(r.grades)).toBe(72);
+    expect(estadoDaCorPt(r, CTX, GRADE)).toEqual({ tipo: "sobra", sobra: 2 });
   });
 
   it("sem proporção divide igual no lado do 'Tamanho em'; Número usa o lado número", () => {
@@ -417,16 +422,27 @@ describe("MaterialBlock — a tela usa a conta única", () => {
     b.unmount();
   });
 
-  it("sinal âmbar 'fora da proporção' no pç só quando os tamanhos gravados fogem da conta única", async () => {
-    const fora = await montarBloco(t1([cor({ grade_total: 91, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 31 } })]));
+  it("sinal âmbar 'fora da proporção' no pç só quando os tamanhos gravados fogem da conta única (total que SE ENCAIXA: 90 = 9 × 10)", async () => {
+    const fora = await montarBloco(t1([cor({ grade_total: 90, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 27, "40|M": 33 } })]));
     const sinal = fora.container.querySelector("[aria-label='fora da proporção']");
     expect(sinal).not.toBeNull();
     expect(sinal!.className).toMatch(/amber/);
     expect(linhaDe(camposPc(fora.container)[0]).contains(sinal)).toBe(true); // junto do pç da própria cor
     fora.unmount();
-    const ok = await montarBloco(t1([comPc(cor(), 91, CTX, GRADE)]));
+    const ok = await montarBloco(t1([comPc(cor(), 90, CTX, GRADE)]));
     expect(ok.container.querySelector("[aria-label='fora da proporção']")).toBeNull();
+    expect(ok.container.querySelector("[data-estado-grade]")).toBeNull(); // 90 = 10/20/30/30 exato: nenhuma mensagem
     ok.unmount();
+  });
+
+  it("§13.7: 91 = 10/20/30/31 (as linhas que o sistema já tinha repartido) NÃO é 'fora da proporção': o total não se encaixa (sobra 1) — âmbar com o texto, sem nome quando ninguém é conhecido", async () => {
+    const b = await montarBloco(t1([cor({ grade_total: 91, grades: { "34|PPP": 10, "36|PP": 20, "38|P": 30, "40|M": 31 } })]));
+    expect(b.container.querySelector("[aria-label='fora da proporção']")).toBeNull();
+    const sinal = b.container.querySelector("button[data-estado-grade='nao_encaixa']");
+    expect(sinal).not.toBeNull();
+    expect(sinal!.className).toMatch(/amber/);
+    expect(b.container.textContent).toContain("Esta cor está com total que não se encaixa na proporção, sobrando 1 peça.");
+    b.unmount();
   });
 
   it("o forro (fora do Tecido 1) nunca acende o sinal de 'fora da proporção'", async () => {
@@ -476,7 +492,13 @@ describe("I1 — comPc só refaz os tamanhos quando chega um pç DIFERENTE (dese
     const quebrada = cor({ grade_total: 104, grades: destrincharGrade(1044, P1233, GRADE, "letra") });
     const r = comPc(quebrada, 104, CTX, GRADE);
     expect(r.grades).toEqual(destrincharGrade(104, P1233, GRADE, "letra"));
-    expect(somaTamanhosDivergente(r)).toBeNull();
+    expect(emOrdem(r.grades)).toEqual([11, 22, 33, 33, 0, 0]); // §13.1: 99 + sobra 5 (a conta nova não reparte a sobra)
+    expect(estadoDaCorPt(r, CTX, GRADE)).toEqual({ tipo: "sobra", sobra: 5 }); // e não "os tamanhos somam 1044": o estado de agora é o da SOBRA
+  });
+
+  it("pç igual + tamanhos JÁ na forma da sobra (74 = 8/16/24/24) = nada muda (a MESMA cor volta: sair do campo não suja a linha)", () => {
+    const v = cor({ grade_total: 74, grades: destrincharGrade(74, P1233, GRADE, "letra") });
+    expect(comPc(v, 74, CTX, GRADE)).toBe(v);
   });
 
   it("pç igual mas sem tamanhos gravados = refaz pela conta única", () => {

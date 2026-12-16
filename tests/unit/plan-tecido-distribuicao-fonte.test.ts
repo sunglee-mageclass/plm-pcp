@@ -71,7 +71,8 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(reseedIdx).toBeGreaterThan(geracaoCheckIdx);
   });
   it("E1 T9: o card TRAVADO (lançado / na Explosão / custo fechado) não vai ao banco — o Salvar passa o `motivoTravadoDe` a `cardsParaSalvar`; o ModelCard fica só leitura com o motivo", () => {
-    expect(sheet).toContain("const cards = cardsParaSalvar(marca.local, paraCards, motivoTravadoDe, distribOn, confirmadosRef.current);");
+    // E1 delta da sobra: o 6º argumento leva as cores confirmadas no diálogo (`confirma_sobra` por cor)
+    expect(sheet).toContain("const cards = cardsParaSalvar(marca.local, paraCards, motivoTravadoDe, distribOn, confirmadosRef.current, sobraConfirmadasRef.current);");
     expect(sheet).toContain("const motivoTravadoDe = (modeloId: string) =>");
     expect(sheet).toContain("motivoTravado({ lancado: lancadoSet.has(modeloId), enviado_cad: enviadoCadSet.has(modeloId), custo_fechado_em: custoFechadoSet.has(modeloId) ? \"sim\" : null })");
     expect(card).toContain("const motivo = motivoTravado({ lancado, enviado_cad: travado, custo_fechado_em: custoFechado ? \"sim\" : null });");
@@ -102,7 +103,8 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(sheet.indexOf('e?.code === "40P01"')).toBeLessThan(sheet.indexOf('e?.code === "P0409"'));
   });
   it("E1 T9: o payload do Criar card é o do Salvar único (`materiaisDoSlot`: pç por cor, sem tamanhos); nada de buildMateriaisAplicar/materiaisParaAplicar", () => {
-    expect(conta(sheet, "materiaisDoSlot(slot, distribOn)")).toBe(1);
+    // E1 delta da sobra: o 3º argumento = as cores confirmadas no diálogo (o card novo leva `confirma_sobra`)
+    expect(conta(sheet, "materiaisDoSlot(slot, distribOn, sobraDoCriar)")).toBe(1);
     expect(sheet).not.toMatch(/buildMateriaisAplicar|materiaisParaAplicar/);
     expect(card).not.toMatch(/buildMateriaisAplicar|materiaisParaAplicar/);
   });

@@ -11,6 +11,20 @@ export type SeedInput = {
   subcolecoes?: { subcolecao_id: string | null; ordem: number }[];
 };
 
+/** As 4 colunas de marca de uma linha de grade (`modelo_grades`/`plan_tecido_variantes`) — SÓ de tela, o servidor as grava (ver `PtVariante`). */
+export type MarcasDaGrade = Pick<PtVariante, "sobra_confirmada_por" | "sobra_confirmada_em" | "grade_total_por" | "grade_total_em">;
+
+/** Só as chaves de marca PRESENTES na origem (a variante não ganha `undefined` à toa: `igual()`/JSON da árvore seguem iguais quando não há marca). */
+export function marcasDe(o: Partial<MarcasDaGrade> | null | undefined): MarcasDaGrade {
+  const out: MarcasDaGrade = {};
+  if (!o) return out;
+  if (o.sobra_confirmada_por != null) out.sobra_confirmada_por = o.sobra_confirmada_por;
+  if (o.sobra_confirmada_em != null) out.sobra_confirmada_em = o.sobra_confirmada_em;
+  if (o.grade_total_por != null) out.grade_total_por = o.grade_total_por;
+  if (o.grade_total_em != null) out.grade_total_em = o.grade_total_em;
+  return out;
+}
+
 // Modelo real mapeado do banco (BOM + grade + classificação), pronto p/ virar slot.
 export type ModeloRealMaterial = {
   tipo: "tecido" | "forro";
@@ -56,8 +70,9 @@ export type ModeloReal = {
   materiais_custo?: number;
   // "Tamanho em" do modelo (modelos.tamanho_tipo) — semeado no slot com card; editável no card (frente Tamanho em).
   tamanho_tipo?: "letra" | "numero" | null;
-  // grade por variante_numero (=ordem da variante): { grades, grade_total }
-  grade: Record<number, { grades: Record<string, number>; grade_total: number }>;
+  // grade por variante_numero (=ordem da variante): { grades, grade_total } + as 4 MARCAS do `modelo_grades` (E1 delta da sobra: quem confirmou a sobra / quem colocou o total — o
+  // CARD é a fonte do estado da cor numa vaga com card, mesmo que a cópia dela no plano ainda não tenha a marca)
+  grade: Record<number, { grades: Record<string, number>; grade_total: number } & MarcasDaGrade>;
   // modelos.created_at — desempate da D5 (`ordemD5`, D-3 L7); a consulta já vem nessa ordem.
   created_at?: string | null;
 };
@@ -177,6 +192,7 @@ export function slotDeModeloReal(mr: ModeloReal, slotIndex: number): PtSlot {
           multiplicador: Number(v.multiplicador) || 1,
           grades: g2?.grades ?? {},
           grade_total: Number(g2?.grade_total) || 0,
+          ...marcasDe(g2),
           cor_nome: v.cor_nome ?? null,
           label: v.label ?? undefined,
           cor_id: v.cor_id ?? null,
@@ -405,7 +421,7 @@ export function comGradeDoPlano(vivos: PtMaterial[], salvos?: PtMaterial[] | nul
       const sv = salvaPorKey.get(keyV(v));
       if (!sv || !temGrade(sv)) return v;
       mudou = true;
-      return { ...v, grades: sv.grades ?? {}, grade_total: Number(sv.grade_total) || 0 };
+      return { ...v, grades: sv.grades ?? {}, grade_total: Number(sv.grade_total) || 0, ...marcasDe(sv) };
     });
     return mudou ? { ...m, variantes } : m;
   });

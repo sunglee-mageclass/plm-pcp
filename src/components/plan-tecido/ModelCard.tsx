@@ -31,7 +31,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { MaterialBlock } from "./MaterialBlock";
+import { MaterialBlock, type EstadoCorUi } from "./MaterialBlock";
 import { GradeSection } from "./GradeSection";
 import { CustoSection } from "./CustoSection";
 import type { CustoCardDetalhe } from "@/lib/plan-tecido/preco-vaga";
@@ -224,6 +224,7 @@ export function ModelCard({
   avisoSkuTamanho,
   statusEfetivo,
   onStatus,
+  estadoUi,
 }: {
   slot: PtSlot;
   onChange: (s: PtSlot) => void;
@@ -291,6 +292,9 @@ export function ModelCard({
   /** F2 C — editar o status na vaga. Sem card: grava na vaga (via onChange do slot). Com card: grava no
    *  `modelos.status_planejamento` (mesmo caminho do BulkEditDialog). undefined = controle não aparece. */
   onStatus?: (s: "pendente" | "reprovado") => void;
+  /** E1 delta da sobra (§13.3/§13.7): a base do servidor + os nomes de quem confirmou a sobra / colocou o total (`useNomesUsuarios` sobre todos os `*_por` da árvore, 1 consulta no Sheet) + a data no fuso da loja — as mensagens
+   *  da cor ("Sobram X peças…", "Confirmado por …", "… não se encaixa …") nascem daqui. Ausente = sem base nem nomes. */
+  estadoUi?: EstadoCorUi;
 }) {
   const qc = useQueryClient();
   const [openLocal, setOpenLocal] = useState(defaultOpen ?? false);
@@ -964,6 +968,7 @@ export function ModelCard({
                         material={m}
                         comCard={!!slot.modelo_id}
                         grade={{ proporcoes: slot.proporcoes, tamanho_tipo: slot.tamanho_tipo, tamanhos: tamanhos ?? [] }}
+                        estadoUi={estadoUi}
                         readOnly={soLeitura}
                         laneCategoriaId={slot.categoria_tecido_id ?? null}
                         paleta={paleta}

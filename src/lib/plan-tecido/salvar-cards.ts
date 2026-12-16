@@ -7,13 +7,16 @@
 // (o banco destrincha pela conta única só se o pç ou a proporção mudaram); a cor DISTRIBUÍDA por loja leva `grades` (= Σ das lojas) e o banco só
 // confere total = soma; cor do Tecido 1 com 0 pç SAI do card e as seguintes são renumeradas ("0 = x", sem exceção, só card interno).
 import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "./types";
-import { atendimentoDoBloco, complementaReal, ehTecido1 } from "./atendimento";
+import { atendimentoDoBloco, complementaReal, ehTecido1, igual } from "./atendimento";
 import { varKey } from "./calc";
-import { naoUsada } from "./grade-cor";
+import { marcasDe } from "./engine";
+import { comPc, estadoDaCorPt, naoUsada, tipoDoSlot } from "./grade-cor";
 import { slotDaBase } from "./tamanho-tocado";
 import { temDistribuicao } from "@/lib/distribuicao-produto";
+import { sobraDaProporcao } from "@/lib/grade-proporcao";
+import type { ItemSobra } from "@/lib/grade-sobra";
 import { parseTamanho } from "@/lib/tamanho";
-import { textoGradeNaoFecha } from "@/lib/erro-mensagem";
+import { parseSobraNaoConfirmada, textoGradeNaoFecha, textoSobraNaoConfirmada } from "@/lib/erro-mensagem";
 
 // ───────────────────────────────────────────── card travado (só leitura com o motivo) ─────────────────────────────────────────────
 
@@ -45,6 +48,9 @@ export type VarianteSalvar = {
   grades?: Record<string, number>;
   /** SÓ cor de forro/Tecido 2, SÓ com o módulo da distribuição ligado (sem o módulo a chave nem vai: o servidor preserva o casamento do BOM). */
   complementa_variante_ids?: string[];
+  /** SÓ cor do Tecido 1 (E1 delta da sobra §13.2): `true` = a sobra pela proporção desta cor foi CONFIRMADA no diálogo deste Salvar (o servidor grava quem/quando por `auth.uid()`); `false` = não confirmada
+   *  (o servidor recusa `sobra_nao_confirmada` se a cor terminar com sobra — a rede de segurança do diálogo). Forro/Tecido 2 não levam a chave. As marcas `sobra_confirmada_*`/`grade_total_*` NUNCA vão no payload. */
+  confirma_sobra?: boolean;
 };
 export type MaterialSalvar = { tipo: "tecido" | "forro"; numero: number; artigo_id: string | null; consumo: number; loss_percent: number; variantes: VarianteSalvar[] };
 export type CardSalvar = {
@@ -63,8 +69,9 @@ export type CardSalvar = {
  *  `grade_total: 0` e sem tamanhos — é o gesto que o banco lê como "0 = x" (a cor sai do card, as seguintes são renumeradas) e, de quebra, é o que o
  *  mantém ciente da cor que saiu para o forro que SÓ a atendia continuar ligado a ela (sem isso a ligação cairia e a reserva ligaria o forro "pela posição"
  *  a outra cor do Tecido 1 — T4, `v_t1_ids`). Cor planejada sem variante real não vai (nada a gravar).
- *  Forro/Tecido 2: a cor OCULTA não vai (o banco a ressuscitaria); a de 0 pç vai (é a amarração que a leva a 0). */
-export function materiaisDoSlot(slot: PtSlot, ligado: boolean): MaterialSalvar[] {
+ *  Forro/Tecido 2: a cor OCULTA não vai (o banco a ressuscitaria); a de 0 pç vai (é a amarração que a leva a 0).
+ *  `sobraConfirmadas` (E1 delta da sobra): chaves `slotId|varKey` das cores cuja sobra pela proporção foi confirmada no diálogo — cada cor do Tecido 1 leva `confirma_sobra` true nelas e false nas demais. */
+export function materiaisDoSlot(slot: PtSlot, ligado: boolean, sobraConfirmadas: ReadonlySet<string> = new Set()): MaterialSalvar[] {
   const t1 = (slot.materiais ?? []).find(ehTecido1);
   return (slot.materiais ?? [])
     .filter((m) => m.tipo === "tecido" || m.tipo === "forro")
@@ -82,6 +89,7 @@ export function materiaisDoSlot(slot: PtSlot, ligado: boolean): MaterialSalvar[]
             grade_total: naoUsadaT1 ? 0 : v.grade_total,
           };
           if (doT1 && !naoUsadaT1 && temDistribuicao(v.distribuicao)) out.grades = v.grades;
+          if (doT1) out.confirma_sobra = !naoUsadaT1 && !!slot.id && sobraConfirmadas.has(chaveSobra(slot.id, v)); // true só nas confirmadas no diálogo; as demais `false` (o servidor recusa sobra sem confirmar)
           if (at) out.complementa_variante_ids = complementaReal(at.porCor.get(varKey(v)) ?? []);
           return out;
         });
@@ -110,13 +118,14 @@ export function cardsParaSalvar(
   travado: (modeloId: string) => MotivoTravado | null,
   ligado: boolean,
   confirmados: ReadonlySet<string>,
+  sobraConfirmadas: ReadonlySet<string> = new Set(),
 ): CardSalvar[] {
   return vagasDoSalvar(arvore, tocados, travado).map((slot) => ({
     slot_id: slot.id as string,
     modelo_id: slot.modelo_id as string,
     proporcoes: slot.proporcoes && Object.keys(slot.proporcoes).length > 0 ? slot.proporcoes : null,
     confirmar: confirmados.has(slot.id as string),
-    materiais: materiaisDoSlot(slot, ligado),
+    materiais: materiaisDoSlot(slot, ligado, sobraConfirmadas),
   }));
 }
 
@@ -157,6 +166,247 @@ export function cardsSemCorComPecas(cards: readonly CardSalvar[], arvore: PtArvo
   return cards
     .filter((c) => !c.confirmar && !c.materiais.some((m) => m.tipo === "tecido" && m.numero === 1 && m.variantes.some((v) => v.grade_total > 0)))
     .map((c) => ({ slotId: c.slot_id, nome: nomes.get(c.slot_id) ?? "Modelo" }));
+}
+
+// ───────────────────────────────────────────── a SOBRA pela proporção (E1 delta §13) ─────────────────────────────────────────────
+//
+// A sobra NÃO é repartida: 74 em 1-2-3-3 = 8/16/24/24 (72), o total digitado (74) fica gravado e só vale CONFIRMADO no diálogo (`ConfirmarSobraDialog`), que vem ANTES do Salvar (e do "Criar card").
+// Quem confirma o quê: vaga COM card pelo `_cards[].materiais[].variantes[].confirma_sobra` (o gravador do card audita); vaga SEM card pelo `_arvore` (`arvoreComConfirmacoes`); a vaga com card
+// NUNCA confirma pelo `_arvore` (o servidor ignora). As marcas (`sobra_confirmada_*`, `grade_total_*`) são do servidor — `semMarcasDeSobra` as tira do payload.
+
+/** A chave de uma cor do Tecido 1 de uma vaga/card nas confirmações e no diálogo (`ItemSobra.chave`): `slotId|varKey`. */
+export const chaveSobra = (slotId: string, v: PtVariante): string => `${slotId}|${varKey(v)}`;
+
+/** O Salvar (ou o "Criar card") parou ANTES de gravar para pedir a confirmação da sobra: as cores (`ItemSobra`) com sobra pela proporção sem confirmação. Não é erro — a tela abre o diálogo e, confirmado, repete
+ *  com `confirma_sobra: true` nelas (mesmo padrão do `SobrescritaPendenteError`). */
+export class SobraPendenteError extends Error {
+  constructor(public readonly lista: ItemSobra[]) {
+    super("sobra_pendente");
+    this.name = "SobraPendenteError";
+  }
+}
+
+export type CtxSobra = {
+  /** a grade da loja (`tenant_config.tamanhos_grade`) */
+  tamanhos: string[];
+  /** o caminho da foto pela hierarquia modelo > croqui > desenho técnico > referência (`fotoPrincipal`): quem chama lê as 4 colunas CRUAS do card (vaga sem card: `{ fotos_referencia: slot.referencia_paths }`) */
+  fotoDe: (slot: PtSlot) => string | null;
+  /** `salvar` (padrão) = a cor está em "sobra" (vermelho: total digitado agora, sem marca válida). `criar` = o "Criar card": o card NOVO refaz a conta pelo servidor, então toda cor com sobra
+   *  que não tem a confirmação VÁLIDA da vaga (a que o card herdaria) pergunta — inclusive a que hoje é "não se encaixa" (total = soma repartida, sem marca). `revalidar` = a rede de segurança depois do
+   *  `sobra_nao_confirmada` do servidor: TODA cor na forma da sobra (vermelha ou confirmada), ignorando as confirmações já dadas. */
+  modo?: "salvar" | "criar" | "revalidar";
+  /** as vagas COM card que realmente vão ao banco neste Salvar (`vagasParaCards`); as outras com card não perguntam (o servidor nem as recebe). Ausente = sem esse filtro. */
+  comCardQueVao?: ReadonlySet<string>;
+};
+
+/** As cores do Tecido 1 que PRECISAM de confirmação para gravar (vagas `tocados`, com e sem card, não travadas): cada uma vira um `ItemSobra` (chave `slotId|varKey`) que o diálogo lista. Pula cor sem peças/oculta,
+ *  cor DISTRIBUÍDA por loja (os tamanhos são a soma das lojas no maior resto: nunca vira sobra) e a já confirmada neste Salvar (`confirmadas`). Vaga COM card só entra com variante real (a planejada não vai ao card). */
+export function sobraPendentes(
+  arvore: PtArvore,
+  base: PtArvore | null | undefined,
+  tocados: ReadonlySet<string>,
+  travado: (modeloId: string) => MotivoTravado | null,
+  confirmadas: ReadonlySet<string>,
+  ctx: CtxSobra,
+): ItemSobra[] {
+  const modo = ctx.modo ?? "salvar";
+  const out: ItemSobra[] = [];
+  for (const sub of arvore.subcolecoes)
+    for (const ln of sub.linhas)
+      for (const slot of ln.slots) {
+        if (!slot.id || !tocados.has(slot.id)) continue;
+        const comCard = !!slot.modelo_id;
+        if (comCard && (travado(slot.modelo_id as string) || (ctx.comCardQueVao && !ctx.comCardQueVao.has(slot.id)))) continue;
+        const t1 = (slot.materiais ?? []).find(ehTecido1);
+        if (!t1) continue;
+        const baseSlot = slotDaBase(base, slot);
+        for (const v of t1.variantes) {
+          if (naoUsada(v) || temDistribuicao(v.distribuicao)) continue;
+          if (comCard && !v.variante_tecido_id) continue;
+          const chave = chaveSobra(slot.id, v);
+          if (modo !== "revalidar" && confirmadas.has(chave)) continue;
+          const estado = estadoDaCorPt(v, slot, ctx.tamanhos, baseSlot);
+          const total = Number(v.grade_total) || 0;
+          const tipo = tipoDoSlot(slot);
+          const pergunta =
+            modo === "salvar" ? estado.tipo === "sobra"
+            : modo === "criar" ? estado.tipo !== "confirmada" && sobraDaProporcao(total, slot.proporcoes, ctx.tamanhos, tipo) > 0
+            : estado.tipo === "sobra" || estado.tipo === "confirmada";
+          if (!pergunta) continue;
+          out.push({
+            chave,
+            fotoPath: ctx.fotoDe(slot),
+            nome: slot.nome ?? slot.ref ?? "Modelo",
+            sku: comCard ? (slot.ref ?? null) : null,
+            cor: v.label ?? v.cor_nome ?? "cor",
+            proporcoes: slot.proporcoes ?? {},
+            tamanhos: ctx.tamanhos,
+            tipo,
+            total,
+          });
+        }
+      }
+  return out;
+}
+
+/** Aplica na árvore os TOTAIS editados no diálogo (chave `slotId|varKey` → total novo): cada um pela MESMA conta do campo pç (`comPc`: tamanhos pela conta nova, `grade_total` = o total digitado). Cor que não existe mais = ignorada. */
+export function aplicarTotaisSobra(arvore: PtArvore, totais: Readonly<Record<string, number>>, tamanhos: string[]): PtArvore {
+  if (Object.keys(totais).length === 0) return arvore;
+  return {
+    ...arvore,
+    subcolecoes: arvore.subcolecoes.map((sub) => ({
+      ...sub,
+      linhas: sub.linhas.map((ln) => ({
+        ...ln,
+        slots: ln.slots.map((slot) => {
+          if (!slot.id) return slot;
+          let mudou = false;
+          const materiais = slot.materiais.map((m) => {
+            if (!ehTecido1(m)) return m;
+            return {
+              ...m,
+              variantes: m.variantes.map((v) => {
+                const novo = totais[chaveSobra(slot.id as string, v)];
+                if (novo === undefined) return v;
+                mudou = true;
+                return comPc(v, novo, slot, tamanhos);
+              }),
+            };
+          });
+          return mudou ? { ...slot, materiais } : slot;
+        }),
+      })),
+    })),
+  };
+}
+
+/** O `_arvore` do Salvar com a confirmação da sobra nas cores do Tecido 1 das vagas SEM card (`confirma_sobra: true` nas chaves `slotId|varKey` de `sobraConfirmadas`). A vaga COM card NÃO é marcada aqui — ela confirma pelo
+ *  `_cards` (o servidor ignora a chave no `_arvore` dela). Só para o PAYLOAD: nunca volta ao estado local. */
+export function arvoreComConfirmacoes(arvore: PtArvore, sobraConfirmadas: ReadonlySet<string>): PtArvore {
+  if (sobraConfirmadas.size === 0) return arvore;
+  return {
+    ...arvore,
+    subcolecoes: arvore.subcolecoes.map((sub) => ({
+      ...sub,
+      linhas: sub.linhas.map((ln) => ({
+        ...ln,
+        slots: ln.slots.map((slot) => {
+          if (slot.modelo_id || !slot.id) return slot;
+          let mudou = false;
+          const materiais = slot.materiais.map((m) => {
+            if (!ehTecido1(m)) return m;
+            return {
+              ...m,
+              variantes: m.variantes.map((v) => {
+                if (!sobraConfirmadas.has(chaveSobra(slot.id as string, v))) return v;
+                mudou = true;
+                return { ...v, confirma_sobra: true } as PtVariante;
+              }),
+            };
+          });
+          return mudou ? { ...slot, materiais } : slot;
+        }),
+      })),
+    })),
+  };
+}
+
+/** Tira do payload as 4 colunas de MARCA (`sobra_confirmada_por/_em`, `grade_total_por/_em`) de toda variante: elas chegam pela árvore lida, mas são do servidor (grava por `auth.uid()`) e NUNCA vão ao banco. */
+export function semMarcasDeSobra(arvore: PtArvore): PtArvore {
+  const limpa = (v: PtVariante): PtVariante => {
+    if (v.sobra_confirmada_por === undefined && v.sobra_confirmada_em === undefined && v.grade_total_por === undefined && v.grade_total_em === undefined) return v;
+    const { sobra_confirmada_por: _a, sobra_confirmada_em: _b, grade_total_por: _c, grade_total_em: _d, ...resto } = v;
+    return resto;
+  };
+  return {
+    ...arvore,
+    subcolecoes: arvore.subcolecoes.map((sub) => ({
+      ...sub,
+      linhas: sub.linhas.map((ln) => ({
+        ...ln,
+        slots: ln.slots.map((slot) => ({ ...slot, materiais: (slot.materiais ?? []).map((m) => ({ ...m, variantes: (m.variantes ?? []).map(limpa) })) })),
+      })),
+    })),
+  };
+}
+
+/** Os ids de usuário das marcas (`sobra_confirmada_por`, `grade_total_por`) das cores do Tecido 1 da árvore — alimentam `useNomesUsuarios` (1 consulta para a tela toda: "Confirmado por …", "{nome}, esta cor está com total…"). */
+export function idsDosAutoresDaSobra(arvore: PtArvore | null | undefined): string[] {
+  const ids: string[] = [];
+  for (const sub of arvore?.subcolecoes ?? [])
+    for (const ln of sub.linhas)
+      for (const slot of ln.slots)
+        for (const m of slot.materiais ?? [])
+          if (ehTecido1(m)) for (const v of m.variantes) ids.push(v.sobra_confirmada_por ?? "", v.grade_total_por ?? "");
+  return ids.filter(Boolean);
+}
+
+/** Depois do Salvar: leva para `alvo` (a árvore local / a nova base) as MARCAS que o servidor devolveu na `servidor` (a árvore do plano já derivada). A marca só passa para a cor cujo total e tamanhos são IGUAIS aos do servidor
+ *  (a pessoa pode ter seguido digitando durante o Salvar); a cor cuja linha difere perde a marca velha — nunca mostra "Confirmado por <outra pessoa> em <outra data>" para o total novo. Casa o slot por `id` e a cor por `varKey`. */
+export function comMarcasDoServidor(alvo: PtArvore, servidor: PtArvore | null | undefined): PtArvore {
+  if (!servidor) return alvo;
+  const doServidor = new Map<string, PtSlot>();
+  for (const sub of servidor.subcolecoes) for (const ln of sub.linhas) for (const sl of ln.slots) if (sl.id) doServidor.set(sl.id, sl);
+  const mesmoMapa = (a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined) => {
+    const x = a ?? {}, y = b ?? {};
+    const ks = Object.keys(x);
+    return ks.length === Object.keys(y).length && ks.every((k) => k in y && Number(x[k]) === Number(y[k]));
+  };
+  return {
+    ...alvo,
+    subcolecoes: alvo.subcolecoes.map((sub) => ({
+      ...sub,
+      linhas: sub.linhas.map((ln) => ({
+        ...ln,
+        slots: ln.slots.map((slot) => {
+          const srv = slot.id ? doServidor.get(slot.id) : undefined;
+          if (!srv) return slot;
+          const t1srv = srv.materiais.find(ehTecido1);
+          let mudou = false;
+          const materiais = slot.materiais.map((m) => {
+            if (!ehTecido1(m)) return m;
+            return {
+              ...m,
+              variantes: m.variantes.map((v) => {
+                const sv = t1srv?.variantes.find((x) => varKey(x) === varKey(v));
+                const valida = !!sv && (Number(sv.grade_total) || 0) === (Number(v.grade_total) || 0) && mesmoMapa(sv.grades, v.grades);
+                const { sobra_confirmada_por: _a, sobra_confirmada_em: _b, grade_total_por: _c, grade_total_em: _d, ...resto } = v;
+                const novo: PtVariante = { ...resto, ...(valida ? marcasDe(sv) : {}) };
+                if (igual(novo, v)) return v;
+                mudou = true;
+                return novo;
+              }),
+            };
+          });
+          return mudou ? { ...slot, materiais } : slot;
+        }),
+      })),
+    })),
+  };
+}
+
+/** `sobra_nao_confirmada` (a rede de segurança — o diálogo vem antes) com o NOME do card/vaga e da cor: "<card>: A cor Azul tem 2 peça(s) que sobram pela proporção e precisa ser confirmada antes de salvar."
+ *  Com `vaga <id>` o banco diz a vaga e a ordem da cor; sem ela (card) diz só vN = a N-ésima cor COM peças do Tecido 1 que foi no payload — só dá para saber quando o Salvar levou UM card (como `textoErroGradeNaoFecha`).
+ *  null = não deu para saber (cai no texto genérico do `mensagemBackend`). */
+export function textoErroSobraNaoConfirmada(msg: string, cards: readonly CardSalvar[], arvore: PtArvore | null | undefined): string | null {
+  const p = parseSobraNaoConfirmada(msg);
+  if (!p || !arvore) return null;
+  const alvoId = p.vaga ?? (cards.length === 1 ? cards[0].slot_id : null);
+  if (!alvoId) return null;
+  for (const sub of arvore.subcolecoes)
+    for (const ln of sub.linhas)
+      for (const slot of ln.slots) {
+        if (slot.id !== alvoId) continue;
+        const t1 = slot.materiais.find(ehTecido1);
+        const cores = t1?.variantes ?? [];
+        // vaga: `vN` = a `ordem` da cor no plano; card: a N-ésima cor com peças que foi (a planejada sem variante real não vai)
+        const cor = p.vaga ? (cores.find((v) => v.ordem === p.cor) ?? cores[p.cor - 1]) : cores.filter((v) => !!v.variante_tecido_id && !naoUsada(v))[p.cor - 1];
+        const nomeCor = cor?.label ?? cor?.cor_nome ?? null;
+        if (!nomeCor) return null;
+        const quem = slot.nome ?? slot.ref ?? null;
+        return `${quem ? `${quem}: ` : ""}${textoSobraNaoConfirmada(nomeCor, p.sobra)}`;
+      }
+  return null;
 }
 
 // ───────────────────────────────────────────── o que o Salvar devolve (R8) ─────────────────────────────────────────────
@@ -207,7 +457,8 @@ export function textoAvisos(avisos: readonly AvisoSalvar[], tamanhos: readonly s
       );
       return `${rotuloCardCor(a.nome, a.cor)} (era ${tamanhosEmTexto(a.antes.grades ?? {}, chaves)}, agora ${tamanhosEmTexto(a.depois.grades ?? {}, chaves)})`;
     });
-    partes.push(`Grade feita à mão no Planejamento refeita pela proporção: ${itens.join("; ")}`);
+    // §13: o aviso vale também para as linhas que o sistema repartiu antes (a conta nova refaz a grade): "refeita pela proporção", sem "feita à mão". O D8 (Manual) usa o MESMO texto.
+    partes.push(`Grade refeita pela proporção: ${itens.join("; ")}`);
   }
   if (dists.length > 0) partes.push(`Distribuição por loja refeita: ${dists.map((a) => rotuloCardCor(a.nome, a.cor)).join("; ")}`);
   return partes.length > 0 ? partes.join(". ") : null;

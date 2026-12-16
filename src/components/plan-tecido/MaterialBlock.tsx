@@ -10,25 +10,37 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { X, Plus, AlertTriangle, Lock } from "lucide-react";
+import { X, Plus, AlertTriangle, Lock, Info } from "lucide-react";
 import { corApelidoLabel } from "@/lib/variante";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useArtigosTecido } from "@/lib/plan-tecido/useArtigosTecido";
 import { useCoresCombos } from "@/lib/plan-tecido/useCoresCombos";
 import { varKey, fmtMetros, dedupVariantes, somaTamanhosDivergente, rotuloGrupoTecido } from "@/lib/plan-tecido/calc";
-import type { PtMaterial, PtVariante } from "@/lib/plan-tecido/types";
+import type { PtMaterial, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 import { AtendeAPopover } from "./AtendeAPopover";
 import { atendimentoDoBloco } from "@/lib/plan-tecido/atendimento";
 import { ocultarNoMaterial, acharOculta, desocultarNoMaterial } from "@/lib/plan-tecido/oculta";
-import { comPc, foraDaProporcaoDaCor, naoUsada, promoverLimpa } from "@/lib/plan-tecido/grade-cor";
+import { comPc, estadoDaCorPt, naoUsada, promoverLimpa } from "@/lib/plan-tecido/grade-cor";
+import { CLASSE_ESTADO, textoEstado, type EstadoGrade } from "@/lib/grade-sobra";
 import { temDistribuicao } from "@/lib/distribuicao-produto";
 
 type VarRow = { id: string; artigo_id: string; nome_variante: string | null; codigo_variante: string | null; cor_id: string | null; cor_apelido_id: string | null; cor: { nome: string | null } | null; apelido: { nome: string | null } | null };
 
 const comboKey = (cid?: string | null, aid?: string | null) => `${cid ?? ""}|${aid ?? ""}`;
 
-export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, readOnly = false, variantesGrupo, dist, acaoExtra, comCard = true, grade }: { material: PtMaterial; onChange: (m: PtMaterial) => void; onRemove: () => void; laneCategoriaId?: string | null; paleta?: { artigo_id: string; papel: string }[]; readOnly?: boolean; variantesGrupo?: PtVariante[];
+/** O que o ESTADO da cor precisa de fora (E1 delta da sobra §13.3/§13.7): `baseSlot` = o slot como o servidor o tinha na última carga (a marca de "Confirmado" só vale se a linha é igual à da base — `estadoDaCorPt`), `nomeDe` = o nome de
+ *  quem confirmou/colocou o total (`useNomesUsuarios`, no Sheet) e `fmtData` = dd/mm/aaaa no fuso da loja. Ausente (uso sem Sheet) = sem base (nunca "confirmada"), sem nomes. */
+export type EstadoCorUi = {
+  baseSlot?: PtSlot | null;
+  nomeDe: (id: string | null | undefined) => string | null;
+  fmtData: (iso: string) => string;
+};
+const SEM_NOME = () => null;
+const DATA_CRUA = (iso: string) => iso.slice(0, 10);
+const OK_ESTADO: EstadoGrade = { tipo: "ok" };
+
+export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, readOnly = false, variantesGrupo, dist, acaoExtra, comCard = true, grade, estadoUi }: { material: PtMaterial; onChange: (m: PtMaterial) => void; onRemove: () => void; laneCategoriaId?: string | null; paleta?: { artigo_id: string; papel: string }[]; readOnly?: boolean; variantesGrupo?: PtVariante[];
   /** Distribuição por produto (só com o módulo): `t1` = cores do Tecido 1 do card (p/ o "atende a" dos demais blocos). */
   dist?: { ligado: boolean; t1?: PtVariante[] };
   /** Ação extra na linha de ações (o "Distribuir por loja" do Tecido 1) — aparece também com o bloco travado. */
@@ -37,7 +49,9 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
   comCard?: boolean;
   /** E1 (conta única): o que a grade precisa do slot — proporção do card, "Tamanho em" e a grade da loja. Mudar o pç de uma cor refaz os
    *  tamanhos por ela (`comPc`); sem isto (grade da loja ainda não chegou) o pç muda e os tamanhos ficam vazios. */
-  grade?: { proporcoes: Record<string, number> | null | undefined; tamanho_tipo: "letra" | "numero" | null | undefined; tamanhos: string[] } }) {
+  grade?: { proporcoes: Record<string, number> | null | undefined; tamanho_tipo: "letra" | "numero" | null | undefined; tamanhos: string[] };
+  /** E1 delta da sobra: base/nomes/data para as mensagens da cor (vermelho "Sobram X", cinza "Confirmado por …", âmbar "não se encaixa" / "fora da proporção"). */
+  estadoUi?: EstadoCorUi }) {
   const { tecidoArtigos, forroArtigos, categoriaNomeDe, fornecedorDe, artigoTemCategoria, artigoMap } = useArtigosTecido();
   const { data: coresCombos = [] } = useCoresCombos();
   const rotulo = material.tipo === "forro" ? "forro" : "tecido";
@@ -46,6 +60,11 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
   const ehT1 = material.tipo === "tecido" && Number(material.numero) === 1;
   const gradeCtx = { proporcoes: grade?.proporcoes ?? null, tamanho_tipo: grade?.tamanho_tipo ?? null };
   const tamanhosGrade = grade?.tamanhos ?? [];
+  // E1 delta da sobra: o ESTADO da cor do Tecido 1 (`estadoDaCorPt`: 5 mensagens em ordem fixa) e o texto dele. Só o Tecido 1 tem grade própria; fantasma/forro = "ok".
+  const estadoDe = (v: PtVariante): EstadoGrade => (ehT1 ? estadoDaCorPt(v, gradeCtx, tamanhosGrade, estadoUi?.baseSlot) : OK_ESTADO);
+  const textoDoEstado = (e: EstadoGrade): string | null => textoEstado(e, estadoUi?.nomeDe ?? SEM_NOME, estadoUi?.fmtData ?? DATA_CRUA);
+  // sobra / confirmada / não se encaixa: total ≠ Σ (ou T mod S > 0) POR DESENHO — o aviso "os tamanhos somam …" (L7) não vale para essas cores
+  const explicadoPelaSobra = (e: EstadoGrade): boolean => e.tipo === "sobra" || e.tipo === "confirmada" || e.tipo === "nao_encaixa";
   const distLigado = !!dist?.ligado;
   const atendimento = useMemo(
     () => (distLigado && !ehT1 && dist?.t1 ? atendimentoDoBloco(dist.t1, material.variantes) : null),
@@ -407,8 +426,11 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             const distribuida = !fantasma && distLigado && ehT1 && temDistribuicao(v.distribuicao);
             // E1 (D3/D4/P3 = B): 0 pç = cor "não usada" — fica na vaga, apagadinha e editável (digitar pç > 0 a devolve).
             const apagada = !fantasma && naoUsada(v);
-            // E1 (D2): tamanhos gravados fora do que a conta única daria para o pç — só aviso âmbar no pç (só Tecido 1: é a grade do card).
-            const foraProp = !fantasma && ehT1 && foraDaProporcaoDaCor(v, gradeCtx, tamanhosGrade);
+            // E1 delta da sobra (§13.3/§13.7): o ESTADO da cor no mesmo lugar do âmbar de antes (ao lado do pç; só Tecido 1: é a grade do card) — vermelho "Sobram X peças…", cinza "Confirmado por …",
+            // âmbar "… esta cor está com total que não se encaixa …" e o âmbar "fora da proporção" de sempre. "Não fecha" segue no triângulo vermelho "+N" e no texto abaixo da lista.
+            const estado = fantasma ? OK_ESTADO : estadoDe(v);
+            const textoSinal = estado.tipo === "fora" ? null : textoDoEstado(estado);
+            const comSinal = estado.tipo !== "ok" && estado.tipo !== "nao_fecha";
             const servidas = !fantasma && atendimento ? (atendimento.porCor.get(varKey(v)) ?? []) : [];
             const temAtendeInterativo = !fantasma && !!atendimento && !!dist?.t1;
             // 3 LINHAS NA COLUNA DA COR (dono dez/2026): cor base · apelido · SELO PRINCIPAL [+ ícone de alerta "+N"].
@@ -426,7 +448,7 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             // Avisos (alerta vermelho): divergente, soma de tamanhos, não atende nenhuma cor.
             const avisos: string[] = [];
             if (div) avisos.push("Cor nao existe nas variantes do tecido (divergente)");
-            if (somaTam !== null) avisos.push(`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`);
+            if (somaTam !== null && !explicadoPelaSobra(estado)) avisos.push(`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`);
             if (!fantasma && atendimento && servidas.length === 0) avisos.push("Nao atende nenhuma cor do Tecido 1");
             // E1 (rodada 1, I3): "não usada" é só a DICA de uma cor sem peças — ocupa o selo principal SOMENTE quando nenhum outro selo se aplica
             // (a linha já está apagadinha). Nunca entra nos extras: cor recém-adicionada (0 pç, "planejada") ou 0 pç de bloco com mais de um tecido não
@@ -489,18 +511,19 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                     O AtendeAPopover interativo fica junto do campo pç (linha de cima). */}
                 <span className="flex shrink-0 flex-col items-end justify-center gap-0.5">
                   <span className="flex items-center justify-end gap-1">
-                    {foraProp && (
-                      // E1 (D2, sinal "discreto" do desenho 5.1.4): âmbar, só um ícone junto do pç — o texto mora na dica (hover/foco). Não impede salvar.
+                    {comSinal && (
+                      // E1 (D2, sinal "discreto" do desenho 5.1.4; delta da sobra §13.3): só um ícone junto do pç, na cor do estado (`CLASSE_ESTADO`) — o texto mora na dica (hover/foco) e, para sobra/confirmada/não se encaixa, também
+                      // abaixo da lista. "Fora da proporção" segue âmbar e só na dica. Não impede salvar (a sobra pede a confirmação no Salvar).
                       <TooltipProvider delayDuration={0}>
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <button type="button" aria-label="fora da proporção" onClick={(e) => e.stopPropagation()}
-                              className="flex h-5 shrink-0 items-center text-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                              <AlertTriangle className="h-3 w-3" aria-hidden />
+                            <button type="button" aria-label={textoSinal ?? "fora da proporção"} data-estado-grade={estado.tipo} onClick={(e) => e.stopPropagation()}
+                              className={`flex h-5 shrink-0 items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${CLASSE_ESTADO[estado.tipo]}`}>
+                              {estado.tipo === "confirmada" ? <Info className="h-3 w-3" aria-hidden /> : <AlertTriangle className="h-3 w-3" aria-hidden />}
                             </button>
                           </TooltipTrigger>
                           <TooltipContent className="max-w-[260px] text-xs leading-snug">
-                            fora da proporção — os tamanhos do card não seguem a proporção. Mudar o pç ou a proporção os refaz.
+                            {textoSinal ?? "fora da proporção — os tamanhos do card não seguem a proporção. Mudar o pç ou a proporção os refaz."}
                           </TooltipContent>
                         </Tooltip>
                       </TooltipProvider>
@@ -563,15 +586,27 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             Planejamento (a grade por tamanho do card). Texto fora da linha p/ não mudar a altura (Modo Plano). */}
         {(() => {
           const dif = material.variantes
-            .map((v, i) => ({ v, i, soma: somaTamanhosDivergente(v) }))
-            .filter((x): x is { v: PtVariante; i: number; soma: number } => x.soma !== null);
-          return dif.length > 0 ? (
+            .map((v, i) => ({ v, i, soma: somaTamanhosDivergente(v), estado: estadoDe(v) }))
+            .filter((x): x is { v: PtVariante; i: number; soma: number; estado: EstadoGrade } => x.soma !== null && !explicadoPelaSobra(x.estado));
+          // E1 delta da sobra: as mensagens das cores com sobra pela proporção (uma por cor, na ordem fixa do estado) — vermelho / cinza / âmbar, com o nome da cor
+          const sobras = material.variantes
+            .map((v, i) => ({ v, i, estado: estadoDe(v) }))
+            .filter((x) => explicadoPelaSobra(x.estado))
+            .map((x) => ({ ...x, texto: textoDoEstado(x.estado) }))
+            .filter((x): x is { v: PtVariante; i: number; estado: EstadoGrade; texto: string } => x.texto !== null);
+          return dif.length > 0 || sobras.length > 0 ? (
             <div className="mt-1 space-y-0.5">
               {dif.map(({ v, i, soma }) => (
                 // key com o índice (fix round 1, B1): a mesma cor pode vir duplicada no material e `varKey` colide
                 <p key={`${varKey(v)}-${i}`} className="flex items-start gap-1 text-[10px] font-medium text-amber-700">
                   <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
                   <span>{nomeCorCurto(v)}: {v.grade_total ?? 0} pç, mas os tamanhos somam {soma} — {ondeAjustarTamanhos}</span>
+                </p>
+              ))}
+              {sobras.map(({ v, i, estado, texto }) => (
+                <p key={`sobra-${varKey(v)}-${i}`} data-estado-grade={estado.tipo} className={`flex items-start gap-1 text-[10px] font-medium ${CLASSE_ESTADO[estado.tipo]}`}>
+                  {estado.tipo === "confirmada" ? <Info className="mt-px h-3 w-3 shrink-0" aria-hidden /> : <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />}
+                  <span>{nomeCorCurto(v)}: {texto}</span>
                 </p>
               ))}
             </div>

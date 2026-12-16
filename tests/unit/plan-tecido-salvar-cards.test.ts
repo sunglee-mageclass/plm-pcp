@@ -62,8 +62,9 @@ describe("cardsParaSalvar — o que vai ao banco por card", () => {
       materiais: [{
         tipo: "tecido", numero: 1, artigo_id: "art-tecido1", consumo: 1.4, loss_percent: 5,
         variantes: [
-          { variante_tecido_id: "vt-azul", ordem: 1, multiplicador: 1, grade_total: 40 },
-          { variante_tecido_id: "vt-verde", ordem: 2, multiplicador: 1, grade_total: 60 },
+          // E1 delta da sobra (§13.2): toda cor do Tecido 1 leva `confirma_sobra` — `false` quando a sobra não foi confirmada no diálogo (o servidor recusa se a cor terminar com sobra)
+          { variante_tecido_id: "vt-azul", ordem: 1, multiplicador: 1, grade_total: 40, confirma_sobra: false },
+          { variante_tecido_id: "vt-verde", ordem: 2, multiplicador: 1, grade_total: 60, confirma_sobra: false },
         ],
       }],
     });
@@ -102,9 +103,9 @@ describe("cardsParaSalvar — o que vai ao banco por card", () => {
     ]);
     const [c] = cardsParaSalvar(arv(slot([t1])), new Set(["s1"]), LIVRE, false, NADA);
     expect(c.materiais[0].variantes).toEqual([
-      { variante_tecido_id: "vt-azul", ordem: 1, multiplicador: 1, grade_total: 40 },
-      { variante_tecido_id: "vt-verde", ordem: 2, multiplicador: 1, grade_total: 0 },
-      { variante_tecido_id: "vt-rosa", ordem: 3, multiplicador: 1, grade_total: 0 },
+      { variante_tecido_id: "vt-azul", ordem: 1, multiplicador: 1, grade_total: 40, confirma_sobra: false },
+      { variante_tecido_id: "vt-verde", ordem: 2, multiplicador: 1, grade_total: 0, confirma_sobra: false },
+      { variante_tecido_id: "vt-rosa", ordem: 3, multiplicador: 1, grade_total: 0, confirma_sobra: false },
     ]);
   });
 
@@ -220,16 +221,21 @@ describe("textoAvisos — o que o Salvar conta ao dono (R8)", () => {
   it("nada a avisar ⇒ null", () => {
     expect(textoAvisos([])).toBeNull();
   });
+  it("§13 (delta da sobra): o aviso vale também para as linhas que o sistema repartiu antes — 'Grade refeita pela proporção', SEM 'feita à mão' (o D8 usa o mesmo texto)", () => {
+    const t = textoAvisos([g1], GRADE)!;
+    expect(t).toMatch(/^Grade refeita pela proporção: VESTIDO X · AZUL \(era /);
+    expect(t).not.toMatch(/feita à mão/);
+  });
   it("1 aviso de grade: card · cor (era …, agora …) — só os tamanhos com peças, na ordem da grade da loja", () => {
-    expect(textoAvisos([g1], GRADE)).toBe("Grade feita à mão no Planejamento refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30)");
+    expect(textoAvisos([g1], GRADE)).toBe("Grade refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30)");
   });
   it("sem a grade da loja ordena pelo número do tamanho (jsonb devolve as chaves fora de ordem)", () => {
     const fora = { ...g1, antes: { ...g1.antes, grades: { "40|M": 31, "34|PPP": 10, "38|P": 30, "36|PP": 20 } } } as AvisoSalvar;
-    expect(textoAvisos([fora])).toBe("Grade feita à mão no Planejamento refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30)");
+    expect(textoAvisos([fora])).toBe("Grade refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30)");
   });
   it("2 avisos da mesma natureza: lista separada por ponto e vírgula", () => {
     expect(textoAvisos([g1, g2], GRADE)).toBe(
-      "Grade feita à mão no Planejamento refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30); SAIA Y · ROSA (era 1/2/3/4, agora 1/2/3/3)",
+      "Grade refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30); SAIA Y · ROSA (era 1/2/3/4, agora 1/2/3/3)",
     );
   });
   it("aviso de distribuição por loja refeita", () => {
@@ -237,7 +243,7 @@ describe("textoAvisos — o que o Salvar conta ao dono (R8)", () => {
   });
   it("2 avisos de naturezas diferentes: grade primeiro, depois a distribuição", () => {
     expect(textoAvisos([d1, g1], GRADE)).toBe(
-      "Grade feita à mão no Planejamento refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30). Distribuição por loja refeita: VESTIDO X · AZUL",
+      "Grade refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30). Distribuição por loja refeita: VESTIDO X · AZUL",
     );
   });
   it("cor sem nome não quebra o texto", () => {

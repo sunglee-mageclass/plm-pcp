@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
+import { mensagemErro, parseSobraNaoConfirmada, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { corApelidoLabel } from "@/lib/variante";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -30,14 +30,21 @@ import { ArrowLeft, ShoppingCart, Plus, X, Tag, PanelLeft, Ruler, ChevronDown, C
 import { EditarMixDialog } from "@/components/plan-tecido/EditarMixDialog";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
-  semearComModelos, mergeArvore, moverParaFamiliaDoTecido, moverParaLinha, linhasGravadasPeloSave, normalizarCategoriasAuto, semPrecoNasVagasComCard, limparSlotsOrfaos, comOrdemDasVagas, contarVagasCardSaiuComMateriais, textoAvisoCardSaiu, slotOrfaoTemDados, type SeedInput, type ModeloReal, type ModeloRealMaterial,
+  semearComModelos, mergeArvore, moverParaFamiliaDoTecido, moverParaLinha, linhasGravadasPeloSave, normalizarCategoriasAuto, semPrecoNasVagasComCard, limparSlotsOrfaos, comOrdemDasVagas, contarVagasCardSaiuComMateriais, textoAvisoCardSaiu, slotOrfaoTemDados, marcasDe, type SeedInput, type ModeloReal, type ModeloRealMaterial,
 } from "@/lib/plan-tecido/engine";
 import type { PtArvore, PtMaterial, PtVariante, PtSlot, PtSub } from "@/lib/plan-tecido/types";
 import { ModelCard } from "@/components/plan-tecido/ModelCard";
 import {
-  SobrescritaPendenteError, cardsParaSalvar, cardsSemCorComPecas, materiaisDoSlot, motivoTravado, slotsParaConfirmar, textoAvisos, textoErroGradeNaoFecha, textoPulados,
+  SobrescritaPendenteError, SobraPendenteError, aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, cardsSemCorComPecas, comMarcasDoServidor, idsDosAutoresDaSobra, materiaisDoSlot, motivoTravado,
+  semMarcasDeSobra, slotsParaConfirmar, sobraPendentes, textoAvisos, textoErroGradeNaoFecha, textoErroSobraNaoConfirmada, textoPulados,
   type AvisoSalvar, type CardSalvar, type PuladoSalvar,
 } from "@/lib/plan-tecido/salvar-cards";
+import { ConfirmarSobraDialog } from "@/components/shared/ConfirmarSobraDialog";
+import type { ItemSobra } from "@/lib/grade-sobra";
+import { fotoPrincipal } from "@/lib/foto-principal";
+import { useNomesUsuarios } from "@/hooks/useNomesUsuarios";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
+import { fmtDataHoraFuso } from "@/lib/audit-legivel";
 import { RecolherMenu } from "@/components/plan-tecido/RecolherMenu";
 import { montarFiltrosPlanTecido } from "@/lib/plan-tecido/filtro-painel";
 import { ResumoPanel } from "@/components/plan-tecido/ResumoPanel";
@@ -270,6 +277,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   const qc = useQueryClient();
   const [arvore, setArvore] = useState<PtArvore | null>(null);
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
   // Colab (Task 3, spec 2026-08-04) — piloto: mesmo padrão do OC Tecido/Plan. Produto, adaptado
   // pra árvore aninhada (merge POR SLOT, ver @/lib/plan-tecido/colab-merge-arvore). `planBaseRef` = última
   // árvore fresca conhecida (base do 3-vias); `touchedSlotIdsRef` = ids de slot que EU editei
@@ -305,6 +314,13 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // P0409) e os cards que o último Salvar mandou (o texto do `grade_nao_fecha` resolve a cor por eles).
   const confirmadosRef = useRef<Set<string>>(new Set());
   const ultimosCardsRef = useRef<CardSalvar[]>([]);
+  // E1 delta da SOBRA (§13): as cores (chave `slotId|varKey`) cuja sobra pela proporção a pessoa CONFIRMOU no diálogo — vão ao servidor com `confirma_sobra: true` (vaga com card pelo `_cards`, vaga sem card pelo `_arvore`).
+  // Valem para o Salvar seguinte (e o retry do P0409); a chave sai quando a vaga é editada de novo (`patch`: o total pode ter mudado), no Salvar com sucesso e no descartar. Nunca é estado de tela: só o payload.
+  const sobraConfirmadasRef = useRef<Set<string>>(new Set());
+  // O diálogo da sobra: `origem` diz quem o pediu — o Salvar (confirmado: salva de novo) ou o "Criar card(s)" (confirmado: segue a criação). null = fechado.
+  const [sobraDialogo, setSobraDialogo] = useState<{ itens: ItemSobra[]; origem: "salvar" | "criar" } | null>(null);
+  // O "Criar card(s)" que parou para perguntar da sobra (a seleção e o que ia ser criado) — retomado quando o diálogo é confirmado.
+  const criarPendenteRef = useRef<{ elegiveis: string[]; pulados: string[]; semDados: number } | null>(null);
   const [conflitosSlot, setConflitosSlot] = useState<Conflito[]>([]);
   const conflitosSlotRef = useRef<Conflito[]>([]);
   const [ultimoMergeSlot, setUltimoMergeSlot] = useState<{ atualizados: number; conflitos: Conflito[] } | null>(null);
@@ -512,7 +528,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
           // cad(cad_tecidos(consumo_cad)) — consumo confirmado no CAD (item 3c): fonte MAIS adiantada
           // do consumo. `cad` é to-many (1:1 por trigger, sem UNIQUE — CLAUDE.md invariante #7), lido
           // como m.cad?.[0]. Casa com o material por (tipo, numero), o mesmo par do sync CAD→BOM.
-          "id, created_at, ref, nome, versao, origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, subcolecao, linha_id, markup_editado, preco_venda, categoria_principal_id, proporcoes, tamanho_tipo, lancado, enviado_cad, custo_fechado_em, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(id, tipo, numero, artigo_id, consumo, loss_percent, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro, categoria_tecido_id), modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, cor_apelido_id, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro), nome_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))), modelo_aviamentos(custo_previsto), modelo_grades(variante_numero, grades, grade_total), custo_tecido_total, custo_forro_total, custo_entretela_total, custo_aviamento_total, cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad)), modelo_skus(count)",
+          "id, created_at, ref, nome, versao, origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, subcolecao, linha_id, markup_editado, preco_venda, categoria_principal_id, proporcoes, tamanho_tipo, lancado, enviado_cad, custo_fechado_em, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(id, tipo, numero, artigo_id, consumo, loss_percent, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro, categoria_tecido_id), modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, cor_apelido_id, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro), nome_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))), modelo_aviamentos(custo_previsto), modelo_grades(variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em, grade_total_por, grade_total_em), custo_tecido_total, custo_forro_total, custo_entretela_total, custo_aviamento_total, cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad)), modelo_skus(count)",
         )
         .eq("colecao_id", colecaoId)
         // Revenda/importado são COMPRADOS (peça pronta) — não consomem tecido, então não pertencem ao
@@ -695,7 +711,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     return modelosDb.map((m: any): ModeloReal => {
       const grade: ModeloReal["grade"] = {};
       for (const g of m.modelo_grades ?? []) {
-        grade[Number(g.variante_numero)] = { grades: (g.grades ?? {}) as Record<string, number>, grade_total: Number(g.grade_total) || 0 };
+        // E1 delta da sobra: o CARD é a fonte do estado da cor (vivo vence) — as 4 marcas do `modelo_grades` vêm junto (a cópia dela no plano pode estar sem a marca até a próxima derivação, O4).
+        grade[Number(g.variante_numero)] = { grades: (g.grades ?? {}) as Record<string, number>, grade_total: Number(g.grade_total) || 0, ...marcasDe(g) };
       }
       // PARTICIONA por artigo REAL de cada variante: no BOM do Dev, variantes de OUTRO tecido podem
       // vir penduradas num bloco (mecanismo de "substitutos"). Aqui cada variante vai pro material do
@@ -793,6 +810,31 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       };
     });
   }, [modelosDb, subNomes]);
+
+  // E1 delta da SOBRA (§13.3/§13.7) — o que a tela precisa para dizer "Confirmado por <nome> em <data> · sobram X" e "<nome>, esta cor está com total que não se encaixa…": os NOMES de todos os `*_por` da árvore (1 consulta só — a
+  // chave é a lista ordenada de ids; sem nome o texto cai na forma sem nome), a data no FUSO da loja e a BASE do servidor (a marca só vale para a linha igual à base — `estadoDaCorPt`). A base é um ref (não re-renderiza sozinha), mas
+  // só muda junto de `setArvore`/`setDirty`/`setUltimoMergeSlot` (carga, Salvar, merge): o card sempre re-renderiza em seguida. O índice da base é refeito só quando a base troca (não 1× por card).
+  const nomeDeUsuario = useNomesUsuarios(useMemo(() => idsDosAutoresDaSobra(arvore), [arvore]));
+  const fusoDaLoja = useStoreTimezone();
+  const fmtDataSobra = useCallback((iso: string) => fmtDataHoraFuso(iso, fusoDaLoja).slice(0, 10), [fusoDaLoja]);
+  const baseIdxRef = useRef<{ base: PtArvore | null; porId: Map<string, PtSlot>; porModelo: Map<string, PtSlot> } | null>(null);
+  const baseDoSlotMemo = (slot: PtSlot): PtSlot | undefined => {
+    const base = planBaseRef.current;
+    if (!base) return undefined;
+    if (baseIdxRef.current?.base !== base) {
+      const porId = new Map<string, PtSlot>(), porModelo = new Map<string, PtSlot>();
+      for (const sub of base.subcolecoes) for (const ln of sub.linhas) for (const sl of ln.slots) { if (sl.id) porId.set(sl.id, sl); if (sl.modelo_id) porModelo.set(sl.modelo_id, sl); }
+      baseIdxRef.current = { base, porId, porModelo };
+    }
+    return (slot.id ? baseIdxRef.current.porId.get(slot.id) : undefined) ?? (slot.modelo_id ? baseIdxRef.current.porModelo.get(slot.modelo_id) : undefined);
+  };
+  // A foto do diálogo pela hierarquia do dono (modelo > croqui > desenho técnico > referência), das 4 colunas CRUAS do card (`modelosDb`; o `thumb_path` do slot usa a ordem antiga); vaga SEM card: a referência da vaga.
+  const fotoDoSlotSobra = (slot: PtSlot): string | null => {
+    const m = slot.modelo_id ? ((modelosDb ?? []) as any[]).find((x) => x.id === slot.modelo_id) : null;
+    return m
+      ? fotoPrincipal({ fotos_modelo: m.fotos_modelo, croqui_url: m.croqui_url, desenho_tecnico_url: m.desenho_tecnico_url, fotos_referencia: m.fotos_referencia })
+      : fotoPrincipal({ fotos_referencia: slot.referencia_paths });
+  };
 
   // Os 3 motivos de TRAVA do card (E1 T9): lançado, enviado à Explosão e custo fechado = o card fica SÓ LEITURA no Plan. Tecido (com o motivo) e o
   // Salvar único não o manda ao banco (que o PULA e devolve o plano dele já como o card — `motivoTravadoDe`, mais abaixo).
@@ -1188,15 +1230,21 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // D-3 (L7): `slot_index` = a posição na tela (a ordem do cliente, sem renumerar por outra regra). Ruling 34 (T4): a árvore que o banco devolve
       // não garante `slot_index` — por isso o Salvar SEMPRE o regrava pela posição (`comOrdemDasVagas`).
       const arvorePayload = comOrdemDasVagas(semPrecoNasVagasComCard(normalizarCategoriasAuto(marca.arvore, (id) => artigoMap.get(id)?.categoria_tecido_id ?? null)));
+      // E1 delta da SOBRA: o `_arvore` enviado leva a confirmação (`confirma_sobra: true`) nas cores das vagas SEM card (a vaga com card confirma pelo `_cards`) e NUNCA as 4 marcas lidas do servidor (`semMarcasDeSobra`).
+      const arvoreEnviada = arvoreComConfirmacoes(semMarcasDeSobra(arvorePayload), sobraConfirmadasRef.current);
       // E1 T9 — SALVAR ÚNICO: o plano E os cards mexidos numa chamada só (tudo ou nada). Os cards = as vagas que EU editei, com card, NÃO travadas
       // (lançado / na Explosão / custo fechado: o banco os PULA e o plano deles volta a ser o do card); pç por cor + proporção, sem tamanhos.
       const paraCards = vagasParaCards(marca.local);
       const esvaziam = slotsParaConfirmar(marca.local, planBaseRef.current, paraCards, motivoTravadoDe, confirmadosRef.current);
       if (esvaziam.length > 0) throw new SobrescritaPendenteError(esvaziam); // a pergunta vem ANTES do Salvar; nada foi enviado
-      const cards = cardsParaSalvar(marca.local, paraCards, motivoTravadoDe, distribOn, confirmadosRef.current);
+      // E1 delta da SOBRA (§13.2): cor com total que NÃO se encaixa na proporção (sobra pela proporção, ex. 74 em 1-2-3-3) só grava com a confirmação do diálogo — vagas tocadas COM card (as que vão ao banco) e SEM card, não travadas.
+      // Nada é enviado antes da pergunta; Cancelar = nada é gravado.
+      const sobras = sobraPendentes(marca.local, planBaseRef.current, touchedSlotIdsRef.current, motivoTravadoDe, sobraConfirmadasRef.current, { tamanhos, fotoDe: fotoDoSlotSobra, comCardQueVao: paraCards });
+      if (sobras.length > 0) throw new SobraPendenteError(sobras);
+      const cards = cardsParaSalvar(marca.local, paraCards, motivoTravadoDe, distribOn, confirmadosRef.current, sobraConfirmadasRef.current);
       ultimosCardsRef.current = cards;
       const { data, error } = await supabase.rpc("salvar_plan_tecido_cards" as any, {
-        _colecao_id: colecaoId, _arvore: arvorePayload, _rev_base: revRef.current, _cards: cards,
+        _colecao_id: colecaoId, _arvore: arvoreEnviada, _rev_base: revRef.current, _cards: cards,
       });
       if (error) throw error;
       const res = (data ?? {}) as { plan_rev?: number | null; arvore?: PtArvore | null; pulados?: PuladoSalvar[]; avisos?: AvisoSalvar[] };
@@ -1220,10 +1268,15 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       const geracao = ++ecoGeracaoRef.current;
       setDirty(false);
       confirmadosRef.current = new Set(); // as confirmações de "tirar todas as cores" valem para ESTE Salvar
+      sobraConfirmadasRef.current = new Set(); // idem as da sobra pela proporção: a marca agora está no servidor
       // O que acabei de salvar já É a base "servidor" — evita que o eco do Realtime (meu próprio
       // UPDATE) apareça como conflito ou "alguém atualizou N slots" no banner.
       // "Tamanho em": a árvore efetivamente salva (com o de card travado revertido) — cai na `arvore` se não houver.
+      // E1 delta da SOBRA: a árvore que o banco devolveu traz as MARCAS novas (quem confirmou/colocou o total, agora): elas vão para a base e para a tela já (sem sujar), senão a cor confirmada aparece em
+      // vermelho — ou com a marca de OUTRA pessoa — até a re-semeadura chegar. A marca só passa para a cor cuja linha é igual à do servidor.
       planBaseRef.current = arvoreSalvaRef.current ?? arvore;
+      if (planBaseRef.current) planBaseRef.current = comMarcasDoServidor(planBaseRef.current, res.arvore);
+      setArvore((prev) => (prev ? comMarcasDoServidor(prev, res.arvore) : prev));
       touchedSlotIdsRef.current = new Set();
       removidasSlotIdsRef.current = new Set();
       conflitosSlotRef.current = [];
@@ -1259,6 +1312,19 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     onError: async (e: any) => {
       // E1 T9: "tiraria todas as cores" — não é erro: abre a pergunta com os cards (nada foi enviado ao banco).
       if (e instanceof SobrescritaPendenteError) { setSobrescritaPendentes(e.lista); return; }
+      // E1 delta da SOBRA: cores com sobra pela proporção sem confirmação — não é erro: abre o diálogo (nada foi enviado ao banco). Confirmar = salva de novo; Cancelar = nada muda.
+      if (e instanceof SobraPendenteError) { setSobraDialogo({ itens: e.lista, origem: "salvar" }); return; }
+      // Rede de segurança: o BANCO recusou `sobra_nao_confirmada` (o front não previu — a marca que a tela deu por válida o servidor não aceitou, base velha). A MESMA pergunta com todas as cores na forma da sobra
+      // das vagas que foram (ignorando as confirmações já dadas); sem nenhuma, o texto com o nome do card/cor.
+      if (parseSobraNaoConfirmada(String(e?.message ?? ""))) {
+        const arv = arvoreLiveRef.current;
+        const revalidar = arv
+          ? sobraPendentes(arv, planBaseRef.current, touchedSlotIdsRef.current, motivoTravadoDe, new Set(), { tamanhos, fotoDe: fotoDoSlotSobra, modo: "revalidar" })
+          : [];
+        if (revalidar.length > 0) { sobraConfirmadasRef.current = new Set(); setSobraDialogo({ itens: revalidar, origem: "salvar" }); return; }
+        toast.error(textoErroSobraNaoConfirmada(String(e?.message ?? ""), ultimosCardsRef.current, arv) ?? mensagemErro(e, "Não foi possível salvar."));
+        return;
+      }
       // Rede de segurança: o BANCO recusou com a guarda "tiraria cores/zeraria a grade" (o front não previu — base velha, cor só com 0 pç). A recusa não diz
       // de que card é: a MESMA pergunta com os cards que foram sem nenhuma cor com peças (nada foi gravado: o Salvar único é tudo ou nada).
       if (e?.hint === "plan_tecido_sobrescrita") {
@@ -1338,7 +1404,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
 
   // garante o plano salvo antes de uma ação de servidor (auto-salva se houver mudança pendente)
   const ensureSaved = async (): Promise<boolean> => {
-    if (!dirty) return true;
+    if (!dirtyRef.current) return true; // espelho SÍNCRONO do `dirty`: o diálogo da sobra edita totais e segue na MESMA tacada (o state ainda não re-renderizou)
     try { await salvarMut.mutateAsync(); return true; }
     catch { return false; }
   };
@@ -1360,6 +1426,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     setDirty(false);
     srcRef.current = null; // PR12: re-deriva na próxima passada (a base é a árvore crua)
     confirmadosRef.current = new Set(); // descartou: as confirmações de "tirar todas as cores" não valem mais
+    sobraConfirmadasRef.current = new Set(); // idem as da sobra pela proporção
     touchedSlotIdsRef.current = new Set();
     removidasSlotIdsRef.current = new Set();
     conflitosSlotRef.current = [];
@@ -1379,7 +1446,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       for (const sub of next.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) {
         if (!s.id) continue;
         const p = prevById.get(s.id);
-        if (!p || JSON.stringify(p) !== JSON.stringify(s)) touchedSlotIdsRef.current.add(s.id);
+        if (!p || JSON.stringify(p) !== JSON.stringify(s)) {
+          touchedSlotIdsRef.current.add(s.id);
+          // E1 delta da SOBRA: a confirmação vale para o total que a pessoa viu no diálogo — editou a vaga de novo, o total pode ter mudado: pergunta de novo no próximo Salvar.
+          for (const k of [...sobraConfirmadasRef.current]) if (k.startsWith(`${s.id}|`)) sobraConfirmadasRef.current.delete(k);
+        }
       }
       // Realtime Onda 1 (Task 3): slot que estava e SUMIU nesta edição = removido por mim (id que volta deixa de contar).
       const idsNext = new Set<string>();
@@ -1389,6 +1460,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     }
     setArvore(next);
     setDirty(true);
+    dirtyRef.current = true; // sem esperar o re-render (`ensureSaved` lê o ref)
   };
 
   // solta o card numa lane → muda a categoria de tecido (lane:) OU o mix (mixlane:) do slot.
@@ -1555,11 +1627,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
 
   // Traduz a seleção (chaves) → slots da árvore inteira (mesmo padrão de aplicarCategoriaEmMassa),
   // pareado com subcolecao_id de cada slot (necessário no payload de criação do card).
-  const slotsDaSelecao = (): { slot: PtSlot; subcolecaoId: string | null }[] => {
-    if (!arvore) return [];
+  const slotsDaSelecao = (arv: PtArvore | null = arvore): { slot: PtSlot; subcolecaoId: string | null }[] => {
+    if (!arv) return [];
     const out: { slot: PtSlot; subcolecaoId: string | null }[] = [];
-    for (let si = 0; si < arvore.subcolecoes.length; si++) {
-      const sub = arvore.subcolecoes[si];
+    for (let si = 0; si < arv.subcolecoes.length; si++) {
+      const sub = arv.subcolecoes[si];
       for (let li = 0; li < sub.linhas.length; li++)
         for (let sli = 0; sli < sub.linhas[li].slots.length; sli++) {
           const slot = sub.linhas[li].slots[sli];
@@ -1592,10 +1664,30 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     const conf = criarCardsConfirm;
     setCriarCardsConfirm(null);
     if (!conf || conf.elegiveis.length === 0 || !arvore) { setSelecao(new Set()); return; }
+    await executarCriarCards(conf);
+  }
+
+  // O "Criar card(s)" de fato (E1 delta da SOBRA: pergunta ANTES do RPC, como o Salvar). `conf` = o que o diálogo "Criar N card(s)?" confirmou. Pode parar no meio para a pergunta da sobra (`criarPendenteRef` guarda o
+  // que ia ser criado) e é retomado por `confirmarSobra`; a seleção só é limpa quando termina (ou falha) de vez.
+  async function executarCriarCards(conf: { elegiveis: string[]; pulados: string[]; semDados: number }) {
+    let aguardandoSobra = false;
     setCriandoCards(true);
     try {
+      // as confirmações da sobra dadas ATÉ AQUI valem para os cards novos (o `ensureSaved` abaixo as zera ao salvar)
+      const sobraDoCriar = new Set(sobraConfirmadasRef.current);
       if (!(await ensureSaved())) return;
-      const itens = slotsDaSelecao().filter((it) => it.slot.id && conf.elegiveis.includes(it.slot.id));
+      const arvAtual = arvoreLiveRef.current ?? arvore;
+      if (!arvAtual) { setSelecao(new Set()); return; }
+      const itens = slotsDaSelecao(arvAtual).filter((it) => it.slot.id && conf.elegiveis.includes(it.slot.id));
+      // E1 delta da SOBRA (§13.2): o card NOVO refaz a conta no servidor — toda cor com sobra pela proporção que a vaga não tem CONFIRMADA (a que o card herdaria) pergunta ANTES do RPC. Nada foi criado ainda.
+      const sobras = sobraPendentes(arvAtual, planBaseRef.current, new Set(itens.map((it) => it.slot.id as string)), motivoTravadoDe, sobraDoCriar, { tamanhos, fotoDe: fotoDoSlotSobra, modo: "criar" });
+      if (sobras.length > 0) {
+        criarPendenteRef.current = conf;
+        aguardandoSobra = true;
+        setSobraDialogo({ itens: sobras, origem: "criar" });
+        return;
+      }
+      criarPendenteRef.current = null;
       const _slots = itens.map(({ slot, subcolecaoId }) => ({
         nome: slot.nome ?? null, ref: slot.ref ?? null, slot_id: slot.id ?? null,
         linha_id: slot.linha_id ?? null, categoria_id: slot.categoria_id ?? null,
@@ -1604,7 +1696,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         custo_terceirizados_previsto: 0, // inerte: a MO nasce por-serviço no Planejamento (modelo_servico_mo)
         custo_simulado: slot.custo_simulado ?? {},
         referencia_paths: slot.referencia_paths ?? [],
-        materiais: materiaisDoSlot(slot, distribOn), // P3 = B: a cor sem peças não entra no card (o banco a tira); sem tamanhos (a conta única é do banco)
+        materiais: materiaisDoSlot(slot, distribOn, sobraDoCriar), // P3 = B: a cor sem peças não entra no card (o banco a tira); sem tamanhos (a conta única é do banco); `confirma_sobra` nas cores confirmadas no diálogo (E1 delta da sobra)
         // "Tamanho em" da vaga (P-119 A): o servidor usa primeiro o valor SALVO da vaga (o ensureSaved acima já gravou);
         // este é o fallback validado.
         tamanho_tipo: slot.tamanho_tipo ?? null,
@@ -1639,12 +1731,36 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       invalidarModeloLote(criados.map((c) => c.modelo_id));
       toast.success(`${criados.length} criado(s)${conf.pulados.length > 0 ? ` · ${conf.pulados.length} pulado(s) (já materializado)` : ""}${conf.semDados > 0 ? ` · ${conf.semDados} sem dados (fora)` : ""}.`);
     } catch (e) {
-      toast.error(mensagemErro(e, "Não foi possível criar os cards."));
+      toast.error(textoErroSobraNaoConfirmada(String((e as any)?.message ?? ""), [], arvoreLiveRef.current) ?? mensagemErro(e, "Não foi possível criar os cards."));
     } finally {
       setCriandoCards(false);
-      setSelecao(new Set());
+      if (!aguardandoSobra) setSelecao(new Set());
     }
   }
+
+  // O diálogo da SOBRA: Confirmar aplica os totais editados (a MESMA conta do campo pç) na árvore — e no espelho SÍNCRONO que o Salvar lê —, marca as cores que ainda têm sobra e segue (salva de novo / segue a criação). Cancelar = nada é gravado,
+  // nada muda na tela (o "Criar card(s)" fica pendente só na seleção).
+  const confirmarSobra = (r: { totais: Record<string, number>; confirmadas: string[] }) => {
+    const origem = sobraDialogo?.origem ?? "salvar";
+    setSobraDialogo(null);
+    const atual = arvoreLiveRef.current;
+    if (atual && Object.keys(r.totais).length > 0) {
+      const next = aplicarTotaisSobra(atual, r.totais, tamanhos);
+      patch(next); // marca a vaga como tocada (e tira as confirmações antigas dela — as novas entram logo abaixo)
+      arvoreLiveRef.current = normalizarArvoreDistribuicao(next, distOpts); // o `mutationFn` lê o espelho: o `setArvore` só chega no próximo render
+    }
+    for (const k of r.confirmadas) sobraConfirmadasRef.current.add(k);
+    if (origem === "criar") {
+      const conf = criarPendenteRef.current;
+      if (conf) void executarCriarCards(conf);
+    } else {
+      salvarMut.mutate();
+    }
+  };
+  const cancelarSobra = () => {
+    if (sobraDialogo?.origem === "criar") criarPendenteRef.current = null;
+    setSobraDialogo(null);
+  };
 
   // F8: "vaga vazia PURA" = slot sem card E sem NENHUM dado do usuário (o inverso de
   // `slotOrfaoTemDados`, o predicado canônico de "este slot tem dado"). Essas vagas saem do canvas
@@ -2293,6 +2409,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
               presentesColab={presentes}
               onFocoDistribuicao={setFocoDistribuicao}
               avisoSkuTamanho={avisoSkuTamanhoDe(slot)}
+              estadoUi={{ baseSlot: baseDoSlotMemo(slot), nomeDe: nomeDeUsuario, fmtData: fmtDataSobra }}
               paleta={paleta} tamanhos={tamanhos} ocsAplicadas={ocsAplicadas}
               slotOcIds={slot.id ? (slotOcMap[slot.id] ?? []) : []}
               vinculos={slot.modelo_id ? (vinculosMap[slot.modelo_id] ?? []) : []}
@@ -2921,6 +3038,10 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {/* E1 delta da SOBRA (§13.3): o diálogo ÚNICO por Salvar (e por "Criar card(s)") com todas as cores cujo total não se encaixa na proporção — foto, nome, SKU, proporção, total editável, grade e a mensagem.
+            Confirmar grava (ou segue a criação); Cancelar não grava nada. `pendente` trava os botões enquanto o Salvar está em voo. */}
+        <ConfirmarSobraDialog itens={sobraDialogo?.itens ?? null} onConfirmar={confirmarSobra} onCancelar={cancelarSobra} pendente={salvarMut.isPending} />
       </SheetContent>
     </Sheet>
   );
