@@ -35,7 +35,7 @@ import {
 import type { PtArvore, PtMaterial, PtVariante, PtSlot, PtSub } from "@/lib/plan-tecido/types";
 import { ModelCard } from "@/components/plan-tecido/ModelCard";
 import {
-  SobrescritaPendenteError, SobraPendenteError, aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, cardsSemCorComPecas, comMarcasDoServidor, conduzirCriarCards, idsDosAutoresDaSobra, materiaisDoSlot, motivoTravado,
+  SobrescritaPendenteError, SobraPendenteError, aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, cardsSemCorComPecas, comMarcasDoServidor, conduzirCriarCards, criarCardsSeLivre, idsDosAutoresDaSobra, materiaisDoSlot, motivoTravado,
   semMarcasDeSobra, slotsParaConfirmar, sobraPendentes, textoAvisos, textoErroGradeNaoFecha, textoErroSobraNaoConfirmada, textoPulados,
   type AvisoSalvar, type CardSalvar, type PuladoSalvar, type ResultadoCriarCards,
 } from "@/lib/plan-tecido/salvar-cards";
@@ -326,6 +326,10 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // O PEDIDO de "Criar card(s)" em andamento (o que ia ser criado; a seleção fica na tela): guardado ANTES do Salvar prévio — se ele parar no diálogo da sobra (a vaga editada tem sobra), o diálogo abre como "criar" e
   // Confirmar SEGUE a criação; Cancelar solta o pedido (nada criado, seleção mantida). Zerado quando a criação termina ou falha de vez.
   const criarPendenteRef = useRef<{ elegiveis: string[]; pulados: string[]; semDados: number } | null>(null);
+  // O Salvar que o "Criar card(s)" dispara ANTES de criar está no ar (SÓ essa janela — não a chamada `plan_tecido_criar_cards`): o `onError` lê ESTE marcador para abrir o diálogo da sobra como "criar". Um Salvar da pessoa durante
+  // o RPC do Criar abre como "salvar" (Confirmar só salva) — nunca cria de novo. E `criandoRef` = trava síncrona de execução única do Criar (uma 2ª entrada sai sem efeito).
+  const salvarDoCriarRef = useRef(false);
+  const criandoRef = useRef(false);
   const [conflitosSlot, setConflitosSlot] = useState<Conflito[]>([]);
   const conflitosSlotRef = useRef<Conflito[]>([]);
   const [ultimoMergeSlot, setUltimoMergeSlot] = useState<{ atualizados: number; conflitos: Conflito[] } | null>(null);
@@ -1318,8 +1322,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // E1 T9: "tiraria todas as cores" — não é erro: abre a pergunta com os cards (nada foi enviado ao banco).
       if (e instanceof SobrescritaPendenteError) { setSobrescritaPendentes(e.lista); return; }
       // E1 delta da SOBRA: cores com sobra pela proporção sem confirmação — não é erro: abre o diálogo (nada foi enviado ao banco). Confirmar = salva de novo; Cancelar = nada muda.
-      // Se o Salvar foi disparado pelo "Criar card(s)" (`criarPendenteRef`), a pergunta é do pedido de criação: confirmar salva E segue criando.
-      if (e instanceof SobraPendenteError) { abrirSobra(e.lista, criarPendenteRef.current ? "criar" : "salvar"); return; }
+      // Se o Salvar foi disparado pelo "Criar card(s)" (`salvarDoCriarRef`, só em volta do Salvar prévio), a pergunta é do pedido de criação: confirmar salva E segue criando.
+      if (e instanceof SobraPendenteError) { abrirSobra(e.lista, salvarDoCriarRef.current ? "criar" : "salvar"); return; }
       // Rede de segurança: o BANCO recusou `sobra_nao_confirmada` (o front não previu — a marca que a tela deu por válida o servidor não aceitou, base velha). A MESMA pergunta com todas as cores na forma da sobra
       // das vagas que foram (ignorando as confirmações já dadas); sem nenhuma, o texto com o nome do card/cor.
       if (parseSobraNaoConfirmada(String(e?.message ?? ""))) {
@@ -1327,7 +1331,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         const revalidar = arv
           ? sobraPendentes(arv, planBaseRef.current, touchedSlotIdsRef.current, motivoTravadoDe, new Set(), { tamanhos, fotoDe: fotoDoSlotSobra, modo: "revalidar", comCardQueVao: vagasParaCards(arv) })
           : [];
-        if (revalidar.length > 0) { sobraConfirmadasRef.current = new Set(); abrirSobra(revalidar, criarPendenteRef.current ? "criar" : "salvar"); return; }
+        if (revalidar.length > 0) { sobraConfirmadasRef.current = new Set(); abrirSobra(revalidar, salvarDoCriarRef.current ? "criar" : "salvar"); return; }
         toast.error(textoErroSobraNaoConfirmada(String(e?.message ?? ""), ultimosCardsRef.current, arv) ?? mensagemErro(e, "Não foi possível salvar."));
         return;
       }
@@ -1676,6 +1680,10 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // O "Criar card(s)" de fato (E1 delta da SOBRA: pergunta ANTES do RPC, como o Salvar). `conf` = o que o diálogo "Criar N card(s)?" confirmou. O pedido (`criarPendenteRef`) é guardado ANTES do Salvar prévio: se o plano editado
   // tem sobra, o Salvar PARA no diálogo da sobra (aberto como "criar"), a seleção FICA e Confirmar chama esta função de novo (já com as confirmações) — salva e cria; Cancelar solta o pedido. `conduzirCriarCards` (puro, testado) decide o passo.
   async function executarCriarCards(conf: { elegiveis: string[]; pulados: string[]; semDados: number }) {
+    // execução ÚNICA: se já há uma passada em andamento (RPC ainda não voltou, Salvar prévio no ar), esta sai SEM efeito — senão o mesmo card seria criado 2× (o core não recusa vaga que já tem card)
+    await criarCardsSeLivre(criandoRef, () => passadaDoCriarCards(conf));
+  }
+  async function passadaDoCriarCards(conf: { elegiveis: string[]; pulados: string[]; semDados: number }) {
     let resultado: ResultadoCriarCards = "falhou";
     criarPendenteRef.current = conf;
     setCriandoCards(true);
@@ -1684,7 +1692,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       const sobraDoCriar = new Set(sobraConfirmadasRef.current);
       let itens: { slot: PtSlot; subcolecaoId: string | null }[] = [];
       resultado = await conduzirCriarCards({
-        garantirSalvo: ensureSaved,
+        // o marcador "este Salvar é do Criar" vale SÓ em volta do Salvar prévio (o `onError` o lê para abrir o diálogo como "criar")
+        garantirSalvo: async () => {
+          salvarDoCriarRef.current = true;
+          try { return await ensureSaved(); } finally { salvarDoCriarRef.current = false; }
+        },
         dialogoDaSobraAberto: () => sobraDialogoRef.current?.origem === "criar",
         // E1 delta da SOBRA (§13.2): o card NOVO refaz a conta no servidor — toda cor com sobra pela proporção que a vaga não tem CONFIRMADA (a que o card herdaria) pergunta ANTES do RPC. Nada foi criado ainda.
         sobrasDoCriar: () => {
@@ -1752,7 +1764,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // O diálogo da SOBRA: Confirmar aplica os totais editados (a MESMA conta do campo pç) na árvore — e no espelho SÍNCRONO que o Salvar lê —, marca as cores que ainda têm sobra e segue (salva de novo / segue a criação). Cancelar = nada é gravado,
   // nada muda na tela (o "Criar card(s)" fica pendente só na seleção).
   const confirmarSobra = (r: { totais: Record<string, number>; confirmadas: string[] }) => {
-    const origem = sobraDialogoRef.current?.origem ?? "salvar";
+    if (!sobraDialogoRef.current) return; // clique duplo em Confirmar: o 1º já fechou o diálogo — o 2º não dispara outro Salvar em paralelo
+    const origem = sobraDialogoRef.current.origem;
     fecharSobra();
     const atual = arvoreLiveRef.current;
     if (atual && Object.keys(r.totais).length > 0) {

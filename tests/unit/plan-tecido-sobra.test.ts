@@ -16,7 +16,7 @@ import { comPc, comProporcao, estadoDaCorPt } from "@/lib/plan-tecido/grade-cor"
 import { destrincharGrade, destrincharMaiorResto } from "@/lib/grade-proporcao";
 import { slotDeModeloReal, comGradeDoPlano, type ModeloReal } from "@/lib/plan-tecido/engine";
 import {
-  aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, chaveSobra, comMarcasDoServidor, conduzirCriarCards, idsDosAutoresDaSobra, materiaisDoSlot, semMarcasDeSobra, SobraPendenteError, sobraPendentes,
+  aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, chaveSobra, comMarcasDoServidor, conduzirCriarCards, criarCardsSeLivre, idsDosAutoresDaSobra, materiaisDoSlot, semMarcasDeSobra, SobraPendenteError, sobraPendentes,
   textoErroSobraNaoConfirmada, type CardSalvar, type MotivoTravado,
 } from "@/lib/plan-tecido/salvar-cards";
 import type { Distribuicao } from "@/lib/distribuicao-produto";
@@ -539,6 +539,108 @@ describe("conduzirCriarCards — o pedido de criação não se perde no diálogo
   });
 });
 
+describe("criarCardsSeLivre — o mesmo card não é criado 2× (fix round 2)", () => {
+  /** A "tela" do fix round 2: o marcador "este Salvar é do Criar" só vale em volta do Salvar prévio; a trava é síncrona; o `criar()` pode demorar (RPC em voo). */
+  function tela() {
+    const t = {
+      trava: { current: false },
+      salvarDoCriar: false,
+      pedido: null as { elegiveis: string[] } | null,
+      dialogo: null as { origem: "salvar" | "criar" } | null,
+      confirmadas: false,
+      criados: [] as string[][],
+      salvamentos: 0,
+      liberarRpc: null as null | (() => void),
+    };
+    /** o Salvar do plano (`onError` abre o diálogo da sobra: origem "criar" SÓ se o marcador do Criar está ligado) */
+    const salvar = async (): Promise<boolean> => {
+      if (!t.confirmadas) { t.dialogo = { origem: t.salvarDoCriar ? "criar" : "salvar" }; return false; }
+      t.salvamentos++;
+      return true;
+    };
+    const executar = async (elegiveis: string[]) =>
+      criarCardsSeLivre(t.trava, async () => {
+        t.pedido = { elegiveis };
+        let r = "falhou";
+        try {
+          r = await conduzirCriarCards({
+            garantirSalvo: async () => { t.salvarDoCriar = true; try { return await salvar(); } finally { t.salvarDoCriar = false; } },
+            dialogoDaSobraAberto: () => t.dialogo?.origem === "criar",
+            sobrasDoCriar: () => [],
+            abrirDialogo: () => { t.dialogo = { origem: "criar" }; },
+            criar: () => new Promise<void>((ok) => { t.liberarRpc = () => { t.criados.push(elegiveis); ok(); }; }), // o RPC fica "em voo" até o teste liberar
+          });
+        } finally {
+          if (r !== "aguardando_sobra") t.pedido = null;
+        }
+        return r;
+      });
+    /** `confirmarSobra`: ignora se não há diálogo (clique duplo); origem "criar" retoma o pedido, "salvar" só salva */
+    const confirmar = (): Promise<unknown> => {
+      const d = t.dialogo;
+      if (!d) return Promise.resolve("ignorado");
+      t.dialogo = null;
+      t.confirmadas = true;
+      return d.origem === "criar" && t.pedido ? executar(t.pedido.elegiveis) : salvar();
+    };
+    return { t, executar, confirmar };
+  }
+
+  it("um 2º Confirmar DURANTE uma criação em andamento termina com 1 card criado (a 2ª passada sai sem efeito)", async () => {
+    const x = tela();
+    x.t.confirmadas = true; // plano já salvo: a 1ª passada vai direto ao RPC e fica em voo
+    const primeira = x.executar(["v1"]);
+    await Promise.resolve();
+    expect(x.t.trava.current).toBe(true);
+    // a pessoa abre outro diálogo "criar" e confirma ANTES de o RPC voltar: simulamos a 2ª entrada do Criar
+    x.t.pedido = { elegiveis: ["v1"] };
+    expect(await x.executar(["v1"])).toBe("ocupado");
+    x.t.liberarRpc!();
+    expect(await primeira).toBe("criou");
+    expect(x.t.criados).toEqual([["v1"]]); // 1 card, não 2
+    expect(x.t.trava.current).toBe(false);
+  });
+
+  it("um Salvar da PESSOA durante o RPC do Criar abre o diálogo como 'salvar' (o marcador já foi solto): Confirmar só salva e NÃO cria de novo", async () => {
+    const x = tela();
+    x.t.confirmadas = true;
+    const primeira = x.executar(["v1"]); // RPC em voo; `salvarDoCriar` já é false
+    await Promise.resolve();
+    expect(x.t.salvarDoCriar).toBe(false);
+    x.t.salvamentos = 0; // (o Salvar prévio do Criar já aconteceu: conta só o da pessoa)
+    x.t.confirmadas = false; // a pessoa editou uma vaga com sobra e clicou Salvar
+    x.t.dialogo = { origem: x.t.salvarDoCriar ? "criar" : "salvar" }; // o que o `onError` faz: lê o marcador, que só vale em volta do Salvar prévio
+    expect(x.t.dialogo.origem).toBe("salvar");
+    await x.confirmar(); // só salva — não retoma o pedido de criação
+    expect(x.t.salvamentos).toBe(1);
+    x.t.liberarRpc!();
+    expect(await primeira).toBe("criou");
+    expect(x.t.criados).toEqual([["v1"]]); // continua 1
+  });
+
+  it("fluxo normal: Salvar prévio com sobra → diálogo 'criar' → Confirmar → salva e cria UMA vez; clique duplo em Confirmar é ignorado", async () => {
+    const x = tela();
+    expect(await x.executar(["v1"])).toBe("aguardando_sobra");
+    expect(x.t.dialogo?.origem).toBe("criar");
+    expect(x.t.trava.current).toBe(false); // parou no diálogo: a trava foi solta (Confirmar entra de novo)
+    const c1 = x.confirmar();
+    const c2 = x.confirmar(); // o 2º clique: diálogo já fechado
+    expect(await c2).toBe("ignorado");
+    await Promise.resolve();
+    x.t.liberarRpc!();
+    expect(await c1).toBe("criou");
+    expect(x.t.criados).toEqual([["v1"]]);
+    expect(x.t.salvamentos).toBe(1);
+  });
+
+  it("a trava é solta mesmo quando a passada falha (o RPC lança) — a pessoa pode tentar de novo", async () => {
+    const trava = { current: false };
+    await expect(criarCardsSeLivre(trava, async () => { throw new Error("rpc"); })).rejects.toThrow("rpc");
+    expect(trava.current).toBe(false);
+    expect(await criarCardsSeLivre(trava, async () => "ok")).toBe("ok");
+  });
+});
+
 // ─────────────────────────────────────────── a fiação do Sheet (asserções de fonte, como o resto do Plan. Tecido) ───────────────────────────────────────────
 describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar card, e as marcas nunca vão ao banco", () => {
   const sheet = ler("src/components/plan-tecido/PlanTecidoSheet.tsx");
@@ -555,8 +657,10 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
     expect(i).toBeGreaterThan(0);
     expect(i).toBeLessThan(sheet.indexOf('supabase.rpc("salvar_plan_tecido_cards"'));
     expect(sheet).toContain("if (sobras.length > 0) throw new SobraPendenteError(sobras);");
-    // origem = "criar" quando o Salvar foi disparado pelo "Criar card(s)" (o pedido está guardado em `criarPendenteRef`)
-    expect(sheet).toContain('if (e instanceof SobraPendenteError) { abrirSobra(e.lista, criarPendenteRef.current ? "criar" : "salvar"); return; }');
+    // origem = "criar" SÓ quando o Salvar foi disparado pelo "Criar card(s)" — o marcador `salvarDoCriarRef` vale em volta do Salvar prévio, não durante a chamada `plan_tecido_criar_cards` (fix round 2)
+    expect(sheet).toContain('if (e instanceof SobraPendenteError) { abrirSobra(e.lista, salvarDoCriarRef.current ? "criar" : "salvar"); return; }');
+    expect(sheet).toContain('abrirSobra(revalidar, salvarDoCriarRef.current ? "criar" : "salvar")');
+    expect(sheet).not.toContain('criarPendenteRef.current ? "criar" : "salvar"');
     expect(sheet).toContain("<ConfirmarSobraDialog itens={sobraDialogo?.itens ?? null} onConfirmar={confirmarSobra} onCancelar={cancelarSobra} pendente={salvarMut.isPending} />");
     // confirmar: os totais editados passam pela conta do pç (`aplicarTotaisSobra`), o ESPELHO síncrono é atualizado antes do `mutate` e as cores confirmadas entram DEPOIS do `patch` (que as limpa da vaga editada)
     const c = sheet.slice(sheet.indexOf("const confirmarSobra = "));
@@ -575,9 +679,13 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
 
   it("Criar card(s): o pedido é guardado ANTES do Salvar prévio (I1); a pergunta nas vagas escolhidas vem ANTES do RPC (`modo: criar`) e Confirmar SEGUE a criação; Cancelar solta o pedido e MANTÉM a seleção", () => {
     const f = sheet.slice(sheet.indexOf("async function executarCriarCards"));
-    // o pedido fica guardado antes de qualquer Salvar (se ele parar no diálogo da sobra, `onError` abre como "criar")
+    // execução ÚNICA (fix round 2): uma 2ª entrada durante a passada sai sem efeito
+    expect(f).toContain("await criarCardsSeLivre(criandoRef, () => passadaDoCriarCards(conf));");
+    // o pedido fica guardado antes de qualquer Salvar e o marcador "Salvar do Criar" vale SÓ em volta do Salvar prévio
     expect(f.indexOf("criarPendenteRef.current = conf;")).toBeGreaterThan(0);
-    expect(f.indexOf("criarPendenteRef.current = conf;")).toBeLessThan(f.indexOf("garantirSalvo: ensureSaved"));
+    expect(f.indexOf("criarPendenteRef.current = conf;")).toBeLessThan(f.indexOf("salvarDoCriarRef.current = true;"));
+    expect(f.indexOf("salvarDoCriarRef.current = true;")).toBeLessThan(f.indexOf("try { return await ensureSaved(); } finally { salvarDoCriarRef.current = false; }"));
+    expect(f.indexOf("salvarDoCriarRef.current = false;")).toBeLessThan(f.indexOf('supabase.rpc("plan_tecido_criar_cards"')); // solto ANTES da chamada do RPC
     expect(f).toContain('dialogoDaSobraAberto: () => sobraDialogoRef.current?.origem === "criar"');
     expect(f.indexOf('modo: "criar"')).toBeGreaterThan(0);
     expect(f.indexOf('modo: "criar"')).toBeLessThan(f.indexOf('supabase.rpc("plan_tecido_criar_cards"'));
@@ -585,8 +693,9 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
     expect(f).toContain("materiais: materiaisDoSlot(slot, distribOn, sobraDoCriar)");
     // a seleção só é solta quando a criação TERMINA (ou falha de vez), nunca enquanto espera a pergunta
     expect(f).toContain('if (resultado !== "aguardando_sobra") { criarPendenteRef.current = null; setSelecao(new Set()); }');
-    // confirmar: salva E segue criando; cancelar: solta o pedido, seleção fica
+    // confirmar: salva E segue criando; cancelar: solta o pedido, seleção fica; clique duplo em Confirmar não dispara um 2º Salvar em paralelo
     const c = sheet.slice(sheet.indexOf("const confirmarSobra = "));
+    expect(c).toContain("if (!sobraDialogoRef.current) return;");
     expect(c).toContain('const conf = origem === "criar" ? criarPendenteRef.current : null;');
     expect(c).toContain("if (conf) void executarCriarCards(conf);");
     const canc = c.slice(c.indexOf("const cancelarSobra"), c.indexOf("const cancelarSobra") + 420);
