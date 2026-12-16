@@ -30,7 +30,11 @@ const SIG_REPLICAR = "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uui
 const ACL = ["postgres=X/postgres", "service_role=X/postgres"];
 const PROP_1111 = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
 
-const viva = (c: PgClient) => aplicaE1(c, "150000");
+// LIFO (delta da sobra): com o ensaio `E1_TXN=1` (ou a cópia com as migrations seguintes) vivas, o que vem DEPOIS da 150000 sai antes de aplicá-la — estes casos pinam o texto da 150000.
+const viva = async (c: PgClient) => {
+  await voltaE1SePreciso(c, "150000");
+  await aplicaE1(c, "150000");
+};
 const reg = () => E1_MD5["150000"] ?? {};
 const md5Fn = async (c: PgClient, sig: string): Promise<string | null> => (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 const J = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));

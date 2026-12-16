@@ -75,6 +75,25 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public._e1_autor_preencher_rodar()": { antes: null, depois: "e1e7e01a38abcd010b142863752ee2e9" },
   },
   // @@E1_BLOCO 175000 FIM@@
+  // @@E1_BLOCO 176000 INICIO@@
+  "176000": {
+    "public._e1_grade_gravar(uuid,jsonb,jsonb,text)": { antes: "21dd300904ed81742bc010efbcac2e79", depois: "10a026655a8e2319e4c4480acb7fc0d8" },
+    "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "d166aa65a0e997a852dc7e5c855a3b86", depois: "75c452b668becb51a3e873c831ac8478" },
+    "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "8aed45445f9898c995809bc3820602d0", depois: "7a44c25fd9c0dbc24f47ba6ac19b4647" },
+    "public._enviar_modelo_para_cad_core(uuid,text,text)": { antes: "6fd93864cf71bc4e6c1bda32415b6b90", depois: "8127c96945953e4147af4687c051ddc6" },
+    "public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)": { antes: "01acde33252b9c3a0d8e770c2bb3ae31", depois: "4c5437efbfb6093d947bffeb45e6e301" },
+    "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)": { antes: "4a754af6dc312728f812c27e409d6070", depois: "4de486b6e1cf8ef28e7e0a4fb9868d30" },
+    "public._e1_plano_derivar(uuid)": { antes: "51421a57ad568c6a70ff696119523e92", depois: "72688bd82af293ec076255ae41e08e23" },
+    "public._plan_tecido_arvore_core(uuid)": { antes: "b65e0e3a242ba65d7dec4dc75d5288d1", depois: "9c899d3a007e0c277edf5611bb7a670f" },
+    "public._plan_tecido_criar_card_core(uuid,uuid,jsonb)": { antes: "ff6afba7f35eb10adf35764faac8587e", depois: "58e929b6ddf90969fbc332cf92b2c093" },
+    "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)": { antes: "8d000c08a05e8b90ba8c4f8bfcd423ab", depois: "6fd606977d18c38253480fc8dc14080f" },
+    "public._e1_correcao_card(uuid)": { antes: "1b1339f8e2f4f2c8eee5140387dfa263", depois: "ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c" },
+    "public._e1_correcao_lista_core(uuid[])": { antes: "2b81cadb4618310c5515933c88a2435f", depois: "582eb660081e67d8409a97a36533dff7" },
+    "public._e1_autor_preencher_rodar()": { antes: "e1e7e01a38abcd010b142863752ee2e9", depois: "19c097088dc7598c46fef918c33c6651" },
+    "public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)": { antes: null, depois: "6eebb3053e965e6d4acaec1742bf43e8" },
+    "public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb)": { antes: null, depois: "49fcc42627249e6ad16c9e9df27c38e9" },
+  },
+  // @@E1_BLOCO 176000 FIM@@
   // @@E1_BLOCO 180000 INICIO@@
   "180000": {
     "public.fn_modelo_grade_fecha()": { antes: null, depois: "3b64824284612476f0666f186fbca320" },

@@ -806,7 +806,8 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
       expect(await e1Viva(c, E1_MIGS[0])).toBe(true); // o md5 de `_e1_destrinchar` agora é o da 175000: aceito como sucessor
       expect(await e1Viva(c, E1_MIGS[4])).toBe(true); // 170000 (sentinela `_e1_correcao_rodar`, não redefinida)
       expect(md5E1Sucessor(SIG_DESTR, ANTES[SIG_DESTR])).toEqual([ANTES[SIG_DESTR], E1_MD5["175000"][SIG_DESTR].depois]);
-      expect(md5E1Sucessor(SIG_CARD, ANTES[SIG_CARD])).toEqual([ANTES[SIG_CARD], E1_MD5["175000"][SIG_CARD].depois]);
+      // a cadeia segue: a 176000 (D2) redefine a `_e1_correcao_card` de novo (passo 7 nos tamanhos) = mais um degrau
+      expect(md5E1Sucessor(SIG_CARD, ANTES[SIG_CARD])).toEqual([ANTES[SIG_CARD], E1_MD5["175000"][SIG_CARD].depois, ...(E1_MD5["176000"]?.[SIG_CARD] ? [E1_MD5["176000"][SIG_CARD].depois] : [])]);
       await aplicarArquivo(c, DOWN);
       expect(await e1Viva(c, M175)).toBe(false);
       expect(await e1Viva(c, E1_MIGS[0])).toBe(true);

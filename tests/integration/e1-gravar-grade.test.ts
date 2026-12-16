@@ -1067,8 +1067,15 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
 
   it("md5E1Sucessor: pino do ANTES de um core aceita o DEPOIS desta migration; outro md5 ou outra função = só o pinado", () => {
     const r = reg();
-    for (const s of CORES) expect(md5E1Sucessor(s, r[s].antes as string)).toEqual([r[s].antes, r[s].depois]);
-    expect(md5E1Sucessor(CORES[0].replace("public.", ""), r[CORES[0]].antes as string)).toEqual([r[CORES[0]].antes, r[CORES[0]].depois]);
+    // a cadeia segue em frente (delta da sobra: a 176000 redefine 3 destes cores de novo): os 2 primeiros degraus são o ANTES e o DEPOIS desta migration; o resto é o dos sucessores
+    for (const s of CORES) {
+      const cadeia = md5E1Sucessor(s, r[s].antes as string);
+      expect(cadeia.slice(0, 2)).toEqual([r[s].antes, r[s].depois]);
+      const sucessor = E1_MD5["176000"]?.[s];
+      if (sucessor) expect(cadeia).toEqual([r[s].antes, r[s].depois, sucessor.depois]);
+      else expect(cadeia).toEqual([r[s].antes, r[s].depois]);
+    }
+    expect(md5E1Sucessor(CORES[0].replace("public.", ""), r[CORES[0]].antes as string).slice(0, 2)).toEqual([r[CORES[0]].antes, r[CORES[0]].depois]);
     expect(md5E1Sucessor(CORES[0], "0".repeat(32))).toEqual(["0".repeat(32)]);
     expect(md5E1Sucessor("public._split_maior_resto(integer,jsonb)", r[CORES[0]].antes as string)).toEqual([r[CORES[0]].antes]);
   });
