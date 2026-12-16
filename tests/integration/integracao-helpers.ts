@@ -22,6 +22,9 @@ import { voltaNcmReplicarSePreciso } from "./ncm-helpers";
 // Lançamento configurável (20261230100000): redefine `_seed_tenant_defaults` POR CIMA da Integração 1 — o inverso 1 (e a reaplicação da ida 1) só
 // rodam sobre o seed de ANTES; com a ida do Lançamento viva (gancho LANC_TXN) ela volta antes, DENTRO da txn (LIFO: a frente mais nova sai primeiro).
 import { voltaLancamentoSePreciso } from "./lanc-helpers";
+// Integração pai por cor (20261231300000/310000/320000): `vRetratoVivo` conhece o marcador 6 (pai por cor) e o 5 (tecav).
+import { PAICOR_MD5, paiCorViva } from "./paicor-helpers";
+const RETRATO_SIG = "public._integracao_retrato_core(uuid,text[],jsonb)";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const MIG_TXN = process.env.INTEGRACAO_MIG_TXN === "1";
@@ -269,10 +272,14 @@ export async function i3bViva(c: Client): Promise<boolean> {
   return m !== null && md5OuSucessorI3("_integracao_retrato_core(uuid,text[],jsonb)", I3B_RETRATO_DEPOIS).includes(m);
 }
 /**
- * Marcador `v` do retrato VIVO: 4 com a urg R8a (20261103190000: título próprio nas sublinhas) viva, senão 3 (Release I3).
- * As suítes antigas que conferiam `retrato.v` = 3 com a I3b viva usam isto (nunca trocar o número à mão).
+ * Marcador `v` do retrato VIVO: 6 com o pai por cor (310000: linha `pai` por cor) viva; 5 com a tecav (20261220100000, 53º: `subcategoria_tecido`/`aviamentos`; o retrato dela é o "antes" da 310000);
+ * 4 com a urg R8a (20261103190000: título próprio nas sublinhas) viva; senão 3 (Release I3). As suítes antigas que conferiam `retrato.v` = 3 com a I3b viva usam isto (nunca trocar o número à mão).
  */
 export async function vRetratoVivo(c: Client): Promise<number> {
+  if (await paiCorViva(c, "310000")) return 6;
+  const atual = await md5De(c, RETRATO_SIG);
+  const tecav = PAICOR_MD5["310000"]?.[RETRATO_SIG]?.antes; // o retrato da tecav (53º) = o ANTES do pai por cor
+  if (tecav && atual === tecav) return 5;
   return (await urgbViva(c, "r8a")) ? 4 : 3;
 }
 /** Layout / padrão VIVOS (com ou sem a I3b na cópia). */

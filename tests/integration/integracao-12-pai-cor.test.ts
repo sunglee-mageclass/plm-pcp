@@ -4,13 +4,17 @@
 //   • `integracao_marcar`: grava `variante_key`/`tamanho_key` (pai e variante), o Log `integrar` conta `pais` e `sublinhas` (só variantes).
 //   • `_integracao_exemplo` (IMMUTABLE): por produto, pai + P + M com a MESMA `variante_key` (md5 estável).
 //   • `_down`: apaga os pais, devolve os 3 textos ANTES; guarda md5 da ida.
+// Integração pai por cor — T3 (banco, bloco "leitura" no fim do arquivo): migration `20261231320000_integracao_pai_cor_ler`.
+//   • `_integracao_ler` e `integracao_gerar_json_ler`: cada linha ganha `variante_key`/`tamanho_key` (ESPELHO byte a byte das 2 CTEs); `integracao_listar`: `sublinhas` também pelo pai (retrato gravado v>=6)
+//     e o objeto do produto ganha `pais`; `_down` devolve os 3 textos de ANTES. Nenhuma função nova, só catálogo.
 // Tudo em transação revertida (withTx), SÓ na cópia local: a ida/inversos entram DENTRO da txn (mig-txn/paicor-helpers, nunca \i). Roda com ou sem `PAICOR_TXN=1` (a ida é idempotente).
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
+import { createHash } from "node:crypto";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { aplicaPaiCor, PAICOR_MD5 } from "./paicor-helpers";
-import { LOCAL, T, U, camposLoja, importado, keywordsLoja, modeloInterno, prepara, revenda, type Fixture } from "./integracao-helpers";
+import { aplicaPaiCor, paiCorViva, PAICOR_MD5, voltaPaiCorSePreciso } from "./paicor-helpers";
+import { LOCAL, T, U, camposLoja, importado, keywordsLoja, modeloInterno, prepara, revenda, vRetratoVivo, type Fixture } from "./integracao-helpers";
 import { CASOS_NOME_SUBLINHA } from "../fixtures/nome-sublinha-casos";
 
 const MIG = "supabase/migrations/20261231310000_integracao_pai_cor_retrato.sql";
@@ -556,6 +560,367 @@ describe.skipIf(!RODA)("integracao pai por cor — T2: retrato v=6, marcar, exem
       // idempotente
       expect(await aplica(c, DOWN)).toBe("PASSOU");
       for (const [s, md5] of Object.entries(ANTES)) expect(await md5De(c, s), s).toBe(md5);
+    });
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// T3 (banco) — LEITURA: `_integracao_ler`, `integracao_gerar_json_ler`, `integracao_listar` (migration `20261231320000_integracao_pai_cor_ler`)
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+const MIG3 = "supabase/migrations/20261231320000_integracao_pai_cor_ler.sql";
+const DOWN3 = "supabase/rollback/20261231320000_integracao_pai_cor_ler_down.sql";
+const SIG_LER = "public._integracao_ler(text,boolean,text,integer,text,text)";
+const SIG_GERAR = "public.integracao_gerar_json_ler(uuid[],uuid)";
+const SIG_LISTAR = "public.integracao_listar(text,jsonb,integer,integer)";
+const ANTES3 = {
+  [SIG_LER]: "1ac58b343e992fefe0062dac512e11eb",
+  [SIG_GERAR]: "5ba46a17792ddaba7a6e13e1cb1a101d",
+  [SIG_LISTAR]: "5fd15e4b95fc5555e055935a67af62e8",
+} as const;
+const SIGS3 = [SIG_LER, SIG_GERAR, SIG_LISTAR];
+const SIG_VALORES = "public._integracao_valores(integracao_linhas,text[],text[])";
+
+const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
+let seqIp = 0;
+const ipNovo = (): string => `198.51.100.${(Date.now() + seqIp++) % 250}-pc3-${seqIp}`; // único por chamada (o bloqueio por IP só vale para chave errada)
+
+/** A ida da T3 (e a da T2/T1 que ela exige) DENTRO da txn; Loja Teste com o padrão vivo de campos. */
+async function idaLer(c: Client): Promise<void> {
+  await prepara(c, 6);
+  await aplicaPaiCor(c, "320000");
+  await comoUsuario(c, U);
+  await keywordsLoja(c, "k");
+  await camposLoja(c, await padraoCampos(c));
+}
+/** Estado "só até a T2" (a 310000 viva, a 320000 NÃO): tira a 320000 se o gancho PAICOR_TXN a trouxe; é o ponto de partida dos testes da ida/volta da T3. */
+async function soAteT2(c: Client): Promise<void> {
+  await prepara(c, 6);
+  await voltaPaiCorSePreciso(c, "310000");
+  await aplicaPaiCor(c, "310000");
+  await comoUsuario(c, U);
+  await keywordsLoja(c, "k");
+  await camposLoja(c, await padraoCampos(c));
+}
+/** Isola a Loja Teste: nenhum produto integrável/integrado além dos do teste (a página da API e o `n_total` contam os da loja inteira). */
+async function isolaLoja(c: Client): Promise<void> {
+  await c.query("UPDATE public.integracao_produtos SET estado = 'nao_integravel' WHERE tenant_id = $1", [T]);
+}
+async function chaveApi(c: Client): Promise<{ id: string; chave: string }> {
+  return (await um<{ r: { id: string; chave: string } }>(c, "SELECT public.integracao_chave_criar($1) AS r", ["ERP pai-cor"])).r;
+}
+type LinhaLer = { tipo: string; loja_nome: string | null; variante_key: string | null; tamanho_key: string | null; valores: unknown[] };
+type ProdLer = { modelo_id: string; estado: string; assinatura: string; integrado_em: string | null; linhas: LinhaLer[] };
+type RespLer = { status: string; modo: string; chaves_colunas: string[]; produtos: ProdLer[]; proximo_cursor: string | null; pagina: { limite: number; maximo: number }; chave_id: string; acesso_id: string };
+async function lerLoja(c: Client, k: string, o: { modo?: string; limite?: number | null; cursor?: string | null; incluir?: boolean } = {}): Promise<RespLer> {
+  return (await um<{ r: RespLer }>(c, "SELECT public._integracao_ler_loja($1, $2::uuid, $3, $4, $5, $6, $7) AS r",
+    [sha(k), T, o.incluir ?? false, o.cursor ?? null, o.limite === undefined ? 500 : o.limite, o.modo ?? "normal", ipNovo()])).r;
+}
+type ProdListar = {
+  modelo_id: string; pais: Pai[]; sublinhas: unknown[]; retrato: { v: number } | null; retrato_difere: string[]; vivo: { v: number; linhas: Linha[] };
+};
+async function listar(c: Client, busca: string): Promise<ProdListar[]> {
+  return (await um<{ r: { produtos: ProdListar[] } }>(c,
+    "SELECT public.integracao_listar('todos', jsonb_build_object('busca', $1::text), 1, 50) AS r", [busca])).r.produtos;
+}
+const attrs = async (c: Client, s: string): Promise<string> =>
+  (await um<{ a: string }>(c, "SELECT concat_ws('|', prosecdef, provolatile, proconfig::text, prorettype::regtype::text, proowner::regrole::text) AS a FROM pg_proc WHERE oid = to_regprocedure($1)", [s])).a;
+
+describe.skipIf(!RODA)("integracao pai por cor — T3: leitura (_integracao_ler, gerar_json_ler, listar), ida/_down, LIFO", () => {
+  it("_integracao_ler (normal, via _integracao_ler_loja): cada linha traz tipo/variante_key/tamanho_key; pai tamanho_key null; produto null/null; a página conta PRODUTOS (limite 1, produto de 2 cores = 7 linhas, proximo_cursor)", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      await isolaLoja(c);
+      const m = await modeloInterno(c);
+      const b = await corExtra(c, m); // m = 2 cores → 7 linhas
+      const q = await modeloInterno(c); // q = 1 cor → 4 linhas
+      expect(await marcar(c, m.id)).toEqual({ marcados: 1 });
+      expect(await marcar(c, q.id)).toEqual({ marcados: 1 });
+      const k = await chaveApi(c);
+      const kA = await chave(c, m.corId, m.apelidoId);
+      const kB = await chave(c, b.corId, null);
+      const kQ = await chave(c, q.corId, q.apelidoId);
+      const p1 = await lerLoja(c, k.chave, { limite: 1 });
+      expect(p1.status).toBe("ok");
+      expect(p1.produtos).toHaveLength(1); // a página conta PRODUTOS, não linhas
+      expect(p1.pagina.limite).toBe(1);
+      expect(p1.proximo_cursor).toEqual(expect.any(String));
+      const p2 = await lerLoja(c, k.chave, { limite: 1, cursor: p1.proximo_cursor });
+      expect(p2.status).toBe("ok");
+      expect(p2.produtos).toHaveLength(1);
+      expect(p2.proximo_cursor).toBeNull();
+      const todos = [...p1.produtos, ...p2.produtos];
+      expect(todos.map((p) => p.modelo_id).sort()).toEqual([m.id, q.id].sort());
+      for (const [pg, prod] of [[p1, p1.produtos[0]], [p2, p2.produtos[0]]] as const) {
+        expect(prod.linhas, `${pg === p1 ? "pág. 1" : "pág. 2"} ${prod.modelo_id}`).toHaveLength(prod.modelo_id === m.id ? 7 : 4);
+        for (const l of prod.linhas) expect(Object.keys(l).sort(), l.tipo).toEqual(["loja_nome", "tamanho_key", "tipo", "valores", "variante_key"]);
+      }
+      const pm = todos.find((p) => p.modelo_id === m.id)!;
+      const pq = todos.find((p) => p.modelo_id === q.id)!;
+      expect(pm.linhas.map((l) => [l.tipo, l.variante_key, l.tamanho_key])).toEqual([
+        ["produto", null, null],
+        ["pai", kA, null], ["variante", kA, "38|P"], ["variante", kA, "40|M"],
+        ["pai", kB, null], ["variante", kB, "38|P"], ["variante", kB, "40|M"],
+      ]);
+      expect(pq.linhas.map((l) => [l.tipo, l.variante_key, l.tamanho_key])).toEqual([
+        ["produto", null, null], ["pai", kQ, null], ["variante", kQ, "38|P"], ["variante", kQ, "40|M"],
+      ]);
+      // os valores continuam POSICIONAIS (chaves_colunas); o pai não tem tamanho, as filhas P/M
+      const idxTam = p1.chaves_colunas.indexOf("tamanho");
+      expect(idxTam).toBeGreaterThanOrEqual(0);
+      expect(pm.linhas.map((l) => l.valores[idxTam])).toEqual([null, null, "P", "M", null, "P", "M"]);
+      for (const l of pm.linhas) expect(l.valores).toHaveLength(p1.chaves_colunas.length);
+    });
+  });
+
+  it("modo teste: o exemplo chega com pai + 2 variantes, as 3 com a mesma variante_key (md5 estável) e tamanho_key null/P/M", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      const k = await chaveApi(c);
+      const r = await lerLoja(c, k.chave, { modo: "teste", limite: null });
+      expect(r.status).toBe("ok");
+      expect(r.modo).toBe("teste");
+      expect(r.produtos).toHaveLength(2);
+      for (const [i, p] of r.produtos.entries()) {
+        const esperada = (await um<{ k: string }>(c, "SELECT md5('exemplo-pai-' || $1::int)::uuid::text AS k", [i + 1])).k;
+        // a linha `produto` do exemplo NÃO traz as 2 chaves (undefined; no modo normal vêm null explícito) — o site trata ausente como null
+        expect(p.linhas.map((l) => [l.tipo, l.variante_key ?? null, l.tamanho_key ?? null])).toEqual([
+          ["produto", null, null], ["pai", esperada, null], ["variante", esperada, "P"], ["variante", esperada, "M"],
+        ]);
+      }
+    });
+  });
+
+  it("integracao_gerar_json_ler: mesmas linhas/chaves que _integracao_ler para os mesmos produtos; o trecho da CTE (com_linhas) é IDÊNTICO nas 2 funções", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      await isolaLoja(c);
+      const m = await modeloInterno(c);
+      await corExtra(c, m);
+      const q = await modeloInterno(c);
+      await marcar(c, m.id);
+      await marcar(c, q.id);
+      const k = await chaveApi(c);
+      const api = await lerLoja(c, k.chave);
+      const g = (await um<{ r: RespLer & { fora: unknown[] } }>(c, "SELECT public.integracao_gerar_json_ler($1::uuid[], $2::uuid) AS r", [[m.id, q.id], T])).r;
+      expect(g.status).toBe("ok");
+      expect(g.fora).toEqual([]);
+      expect(g.chaves_colunas).toEqual(api.chaves_colunas);
+      expect(g.produtos).toEqual(api.produtos); // modelo_id, estado, assinatura, integrado_em e as linhas (inclusive variante_key/tamanho_key), na mesma ordem
+      const pm = g.produtos.find((p) => p.modelo_id === m.id)!;
+      expect(pm.linhas.map((l) => l.tipo)).toEqual(["produto", "pai", "variante", "variante", "pai", "variante", "variante"]);
+      for (const p of g.produtos) for (const l of p.linhas) expect(Object.keys(l).sort(), l.tipo).toEqual(["loja_nome", "tamanho_key", "tipo", "valores", "variante_key"]);
+      // anti-drift de TEXTO: o trecho que monta a linha é o mesmo nas 2 funções (mudou numa => muda na outra)
+      const trecho = async (sig: string): Promise<string> => {
+        const d = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [sig])).d;
+        const i = d.indexOf("SELECT jsonb_agg(jsonb_build_object('tipo', l.tipo");
+        const j = d.indexOf("AS linhas", i);
+        expect(i, sig).toBeGreaterThan(0);
+        expect(j, sig).toBeGreaterThan(i);
+        return d.slice(i, j + "AS linhas".length);
+      };
+      const tLer = await trecho(SIG_LER);
+      expect(await trecho(SIG_GERAR)).toBe(tLer);
+      expect(tLer).toContain("'variante_key', l.variante_key, 'tamanho_key', l.tamanho_key");
+    });
+  });
+
+  it("formato REAL de `aviamentos` (A1, doc para a T4): fora de `linhas[]`; vai posicional em `valores` e em `chaves_colunas` — a correção é do SITE", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      await isolaLoja(c);
+      await camposLoja(c, [...(await padraoCampos(c)), "aviamentos"]);
+      const m = await modeloInterno(c);
+      await marcar(c, m.id);
+      const k = await chaveApi(c);
+      const r = await lerLoja(c, k.chave);
+      const p = r.produtos.find((x) => x.modelo_id === m.id)!;
+      const idx = r.chaves_colunas.indexOf("aviamentos");
+      expect(idx).toBe(r.chaves_colunas.length - 1); // é a 23ª chave do layout, no fim da união
+      for (const l of p.linhas) expect(Object.keys(l), `${l.tipo}: nenhuma chave 'aviamentos' na linha`).not.toContain("aviamentos");
+      expect(Array.isArray(p.linhas[0].valores[idx])).toBe(true); // linha produto: o array jsonb na posição
+      for (const l of p.linhas.slice(1)) expect(l.valores[idx], `${l.tipo} ${l.tamanho_key}`).toEqual([]); // pai/variante: coalesce(coluna, '[]')
+    });
+  });
+
+  it("listar: pais[] = os 7 campos por cor ({variante_key, variante_ordem, cor_nome, apelido_nome, sku_cor, nome, titulo}), iguais aos do retrato vivo; sublinhas segue = meta", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      const m = await modeloInterno(c);
+      await corExtra(c, m);
+      const ret = await retrato(c, m.id);
+      const lista = await listar(c, m.ref);
+      expect(lista).toHaveLength(1);
+      const p = lista[0];
+      expect(p.modelo_id).toBe(m.id);
+      expect(p.pais).toHaveLength(2);
+      for (const x of p.pais) expect(Object.keys(x).sort()).toEqual(["apelido_nome", "cor_nome", "nome", "sku_cor", "titulo", "variante_key", "variante_ordem"]);
+      expect(p.pais).toEqual(ret.pais);
+      expect(p.sublinhas).toEqual(ret.meta); // 'sublinhas' = meta (só as variantes), como hoje
+      expect(p.sublinhas).toHaveLength(4);
+      expect(p.vivo.v).toBe(6);
+      expect(p.vivo.linhas.map((l) => l.tipo)).toEqual(["produto", "pai", "variante", "variante", "pai", "variante", "variante"]);
+    });
+  });
+
+  it("listar: integrável v=6 + mudar sigla_sku da cor → retrato_difere contém 'sublinhas' (só o PAI muda: as filhas têm SKU manual); sem mudar nada, não contém", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      const m = await modeloInterno(c);
+      expect(await marcar(c, m.id)).toEqual({ marcados: 1 });
+      const difere = async () => (await listar(c, m.ref))[0].retrato_difere;
+      expect((await listar(c, m.ref))[0].retrato?.v).toBe(6);
+      expect(await difere()).not.toContain("sublinhas");
+      await c.query("UPDATE public.cores SET sigla_sku = 'QQ' WHERE id = $1", [m.corId]);
+      expect(await difere()).toContain("sublinhas");
+    });
+  });
+
+  it("listar: retrato GRAVADO v=5 (à mão, sem pais) contra o vivo v=6 → NÃO acende 'sublinhas' por causa do pai (guarda v>=6 nas 2 CTEs); v=6 gravado sem o pai → acende (o pai conta)", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      const m5 = await modeloInterno(c);
+      const m6 = await modeloInterno(c);
+      await marcar(c, m5.id);
+      await marcar(c, m6.id);
+      // m5: retrato gravado como o de ANTES desta frente (v=5, nenhuma linha pai)
+      await c.query(
+        `UPDATE public.integracao_produtos
+            SET retrato = jsonb_set(jsonb_set(retrato, '{v}', '5'::jsonb), '{linhas}',
+                  (SELECT jsonb_agg(l.x ORDER BY l.n) FROM jsonb_array_elements(retrato -> 'linhas') WITH ORDINALITY AS l(x, n) WHERE l.x ->> 'tipo' <> 'pai'))
+          WHERE modelo_id = $1`, [m5.id]);
+      // m6: retrato v=6 do qual alguém tirou a linha pai (a v=6 compara o pai)
+      await c.query(
+        `UPDATE public.integracao_produtos
+            SET retrato = jsonb_set(retrato, '{linhas}',
+                  (SELECT jsonb_agg(l.x ORDER BY l.n) FROM jsonb_array_elements(retrato -> 'linhas') WITH ORDINALITY AS l(x, n) WHERE l.x ->> 'tipo' <> 'pai'))
+          WHERE modelo_id = $1`, [m6.id]);
+      const v5 = (await listar(c, m5.ref))[0];
+      expect(v5.retrato?.v).toBe(5);
+      expect(v5.vivo.v).toBe(6);
+      expect(v5.retrato_difere).not.toContain("sublinhas"); // vivo tem o pai, o gravado v=5 não: NÃO é diferença
+      await c.query("UPDATE public.cores SET sigla_sku = 'QQ' WHERE id = $1", [m5.corId]);
+      expect((await listar(c, m5.ref))[0].retrato_difere).not.toContain("sublinhas"); // só o pai mudou, e o v=5 não o compara
+      const v6 = (await listar(c, m6.ref))[0];
+      expect(v6.retrato?.v).toBe(6);
+      expect(v6.retrato_difere).toContain("sublinhas");
+    });
+  });
+
+  it("ida: md5 DEPOIS das 3 = PAICOR_MD5; ACL/atributos iguais aos de antes; idempotente (2×); _down devolve os 3 md5 ANTES (e é idempotente)", async () => {
+    await withTx(async (c) => {
+      await soAteT2(c);
+      const snap = async () => Promise.all(SIGS3.map(async (s) => [await md5De(c, s), await aclDe(c, s), await attrs(c, s)]));
+      const antes = await snap();
+      expect(antes.map((a) => a[0])).toEqual(SIGS3.map((s) => ANTES3[s as keyof typeof ANTES3]));
+      expect(await aplica(c, MIG3)).toBe("PASSOU");
+      const depois = await snap();
+      for (const [i, s] of SIGS3.entries()) {
+        expect(depois[i][0], s).toBe(PAICOR_MD5["320000"]?.[s]?.depois);
+        expect(depois[i][0], s).not.toBe(antes[i][0]);
+        expect([depois[i][1], depois[i][2]], `${s} ACL/atributos`).toEqual([antes[i][1], antes[i][2]]);
+      }
+      expect(await paiCorViva(c, "320000")).toBe(true);
+      expect(await aplica(c, MIG3)).toBe("PASSOU"); // idempotente
+      expect(await snap()).toEqual(depois);
+      expect(await aplica(c, DOWN3)).toBe("PASSOU");
+      expect(await snap()).toEqual(antes);
+      expect(await paiCorViva(c, "320000")).toBe(false);
+      expect(await aplica(c, DOWN3)).toBe("PASSOU"); // idempotente
+      expect(await snap()).toEqual(antes);
+      expect(await aplica(c, MIG3)).toBe("PASSOU");
+      expect(await snap()).toEqual(depois);
+    });
+  });
+
+  it("guardas: sem a T2 (retrato v=5) a ida recusa paicor3_t2; dependência mudada (_integracao_valores) recusa paicor3_dep; função com texto de outra frente recusa paicor3_fn; tudo ASCII e nada muda", async () => {
+    await withTx(async (c) => {
+      await soAteT2(c);
+      // dependência com 1 comentário a mais
+      const def = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG_VALORES])).d;
+      expect(def).toContain("[tecav v1]");
+      await c.query(def.replace("[tecav v1]", "(mexido) [tecav v1]"));
+      const e1 = await aplica(c, MIG3);
+      expect(e1).toMatch(/^P0001 paicor3_dep: /);
+      expect(/^[\x20-\x7E]*$/.test(e1)).toBe(true);
+      await c.query(def);
+      // texto de outra frente numa das 3
+      const defLer = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG_LER])).d;
+      await c.query(defLer.replace("-- P-82 A", "-- (outra frente) P-82 A"));
+      const e2 = await aplica(c, MIG3);
+      expect(e2).toMatch(/^P0001 paicor3_fn: /);
+      expect(/^[\x20-\x7E]*$/.test(e2)).toBe(true);
+      await c.query(defLer);
+      expect(await md5De(c, SIG_LER)).toBe(ANTES3[SIG_LER]);
+      // sem a T2: a 310000 volta (o retrato v=5) e a ida da T3 recusa
+      expect(await aplica(c, DOWN)).toBe("PASSOU");
+      const e3 = await aplica(c, MIG3);
+      expect(e3).toMatch(/^P0001 paicor3_t2: /);
+      expect(/^[\x20-\x7E]*$/.test(e3)).toBe(true);
+      for (const s of SIGS3) expect(await md5De(c, s), s).toBe(ANTES3[s as keyof typeof ANTES3]);
+      // e a T2 de volta: a ida da T3 passa
+      expect(await aplica(c, MIG)).toBe("PASSOU");
+      expect(await aplica(c, MIG3)).toBe("PASSOU");
+    });
+  });
+
+  it("travas (pg_locks por DIFERENÇA): ida e _down são só catálogo — nenhuma trava de tabela pesada", async () => {
+    await withTx(async (c) => {
+      await soAteT2(c);
+      const PESADAS = new Set(["ShareLock", "ShareRowExclusiveLock", "ExclusiveLock", "AccessExclusiveLock"]);
+      const travas = async () =>
+        new Map((await c.query(`SELECT l.relation::oid::text AS oid, l.relation::regclass::text AS rel, l.mode FROM pg_locks l WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation'`)).rows
+          .map((x: { oid: string; rel: string; mode: string }) => [`${x.oid}|${x.mode}`, x]));
+      const novas = async (fn: () => Promise<unknown>) => {
+        const antes = await travas();
+        await fn();
+        return [...(await travas()).entries()].filter(([k, v]) => !antes.has(k) && PESADAS.has(v.mode)).map(([, v]) => `${v.rel.replace(/^public\./, "")} ${v.mode}`).sort();
+      };
+      expect(await novas(async () => expect(await aplica(c, MIG3)).toBe("PASSOU"))).toEqual([]);
+      expect(await novas(async () => expect(await aplica(c, DOWN3)).toBe("PASSOU"))).toEqual([]);
+    });
+  });
+
+  it("fora de ordem: o _down da 310000 com a 320000 VIVA passa (a guarda dele só confere as 3 funções dele) e apaga os pais — a ordem LIFO é de quem roda; reaplicar a 320000 depois recusa paicor3_t2", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      const m = await modeloInterno(c);
+      await marcar(c, m.id);
+      const pais = async () => (await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.integracao_linhas WHERE modelo_id = $1 AND tipo = 'pai'", [m.id])).n;
+      expect(await pais()).toBe(1);
+      expect(await aplica(c, DOWN)).toBe("PASSOU"); // 310000_down direto, com a 320000 por cima
+      expect(await pais()).toBe(0);
+      expect(await paiCorViva(c, "320000")).toBe(true); // as 3 funções da T3 seguem de pé (inofensivas sem pai)
+      const e = await aplica(c, MIG3);
+      expect(e).toMatch(/^P0001 paicor3_t2: /); // com o retrato de volta ao ANTES a ida da T3 recusa
+      expect(/^[\x20-\x7E]*$/.test(e)).toBe(true);
+    });
+  });
+
+  it("volta inteira LIFO (voltaPaiCorSePreciso): 320000 → 310000 → 300000 devolvem os 6 md5 ANTES e o CHECK de 2 valores; reaplicar tudo volta ao DEPOIS", async () => {
+    await withTx(async (c) => {
+      await idaLer(c);
+      const todas = [SIG_RETRATO, SIG_MARCAR, SIG_EXEMPLO, ...SIGS3];
+      const vivos = await Promise.all(todas.map((s) => md5De(c, s)));
+      expect(await paiCorViva(c, "300000")).toBe(true);
+      expect(await paiCorViva(c, "310000")).toBe(true);
+      expect(await paiCorViva(c, "320000")).toBe(true);
+      expect(await vRetratoVivo(c)).toBe(6); // o helper das suítes antigas conhece o marcador do pai por cor
+      await voltaPaiCorSePreciso(c);
+      expect(await vRetratoVivo(c)).toBe(5); // o retrato de volta é o da tecav (53º), marcador 5
+      expect(await paiCorViva(c, "320000")).toBe(false);
+      expect(await paiCorViva(c, "310000")).toBe(false);
+      expect(await paiCorViva(c, "300000")).toBe(false);
+      const esperados = { ...ANTES, ...ANTES3 } as Record<string, string>;
+      for (const s of todas) expect(await md5De(c, s), s).toBe(esperados[s]);
+      expect((await um<{ d: string }>(c, "SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'public.integracao_linhas'::regclass AND conname = 'integracao_linhas_tipo_chk'")).d)
+        .toBe("CHECK ((tipo = ANY (ARRAY['produto'::text, 'variante'::text])))");
+      // a volta parcial tira só o que vem depois: "310000" deixa a 300000 (schema) de pé
+      await aplicaPaiCor(c);
+      expect(await Promise.all(todas.map((s) => md5De(c, s)))).toEqual(vivos);
+      await voltaPaiCorSePreciso(c, "310000");
+      expect(await paiCorViva(c, "320000")).toBe(false);
+      expect(await paiCorViva(c, "310000")).toBe(true);
+      expect(await md5De(c, SIG_LER)).toBe(ANTES3[SIG_LER]);
     });
   });
 });

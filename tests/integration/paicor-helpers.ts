@@ -7,7 +7,7 @@
  *   • 310000 `_retrato` : `_integracao_retrato_core` v=6 (linhas `pai`), `integracao_marcar`, `_integracao_exemplo` (tarefa T2);
  *   • 320000 `_ler`     : `_integracao_ler`, `integracao_gerar_json_ler`, `integracao_listar` (tarefa T3).
  *
- * ARQUIVO AUSENTE = NO-OP: as 3 entradas já estão listadas na ordem do desenho, mas só existem no repositório as das tarefas já feitas (T1 = 300000).
+ * ARQUIVO AUSENTE = NO-OP: as 3 entradas já estão listadas na ordem do desenho, mas só existem no repositório as das tarefas já feitas (T1 = 300000, T2 = 310000, T3 = 320000).
  *
  * "VIVA" (a migration está aplicada NESTA txn?):
  *   • 300000 = o CHECK do tipo aceita 'pai' E o helper está no DEPOIS. NÃO basta o helper: o `_down` da 300000 deixa helper/colunas/índice (inertes) e só devolve o
@@ -62,7 +62,7 @@ const arquivoDown = (id: PaiCorId) => PAICOR_DOWNS[PAICOR_DOWNS.length - 1 - IDS
 /** Sentinela da 310000/320000 (assinatura cujo md5 DEPOIS só a migration dona deixa); `null` = a tarefa dona ainda não registrou. */
 export const PAICOR_SENTINELAS: Record<"310000" | "320000", string | null> = {
   "310000": "public._integracao_retrato_core(uuid,text[],jsonb)",
-  "320000": null,
+  "320000": "public._integracao_ler(text,boolean,text,integer,text,text)",
 };
 
 export type PaiCorMd5 = { antes: string | null; depois: string };
@@ -81,8 +81,34 @@ export const PAICOR_MD5: Record<string, Record<string, PaiCorMd5>> = {
     "public._integracao_exemplo(text[],integer)": { antes: "31cfcae703023ea37125fec08a712280", depois: "07f7da73cd4286fad428948fba3a6399" },
   },
   // @@PAICOR_BLOCO 310000 FIM@@
+  // @@PAICOR_BLOCO 320000 INICIO@@
+  "320000": {
+    "public._integracao_ler(text,boolean,text,integer,text,text)": { antes: "1ac58b343e992fefe0062dac512e11eb", depois: "adfa6a2b479043fb3084439a30c90571" },
+    "public.integracao_gerar_json_ler(uuid[],uuid)": { antes: "5ba46a17792ddaba7a6e13e1cb1a101d", depois: "afd57bd3ad166f6203fe4c2f520d864f" },
+    "public.integracao_listar(text,jsonb,integer,integer)": { antes: "5fd15e4b95fc5555e055935a67af62e8", depois: "de5de4e2b65950768a4f82e0a57de4ee" },
+  },
+  // @@PAICOR_BLOCO 320000 FIM@@
   // @@PAICOR_BLOCOS_FIM@@
 };
+
+/**
+ * Pino ANTIGO aceita o SUCESSOR (padrão `md5…Sucessor` da casa): dado o md5 que uma suíte antiga pinava (`pinados`: um md5 ou a lista já acumulada por outras cadeias), devolve os "depois" desta
+ * frente (310000, 320000, nesta ordem) cujo "antes" já está na lista — só os NOVOS (quem chama junta: `[pinado, ...md5PaiCorSucessor(sig, pinado)]`). Sem o arquivo da migration (bloco ausente
+ * em `PAICOR_MD5`) ou com o pino em outro ponto da cadeia: `[]`. `sig` com ou sem o prefixo `public.`.
+ */
+export function md5PaiCorSucessor(sig: string, pinados: string | readonly string[]): string[] {
+  const k = sig.startsWith("public.") ? sig : `public.${sig}`;
+  const vistos = Array.isArray(pinados) ? [...pinados] : [pinados as string];
+  const novos: string[] = [];
+  for (const id of ["310000", "320000"] as const) {
+    const e = PAICOR_MD5[id]?.[k];
+    if (e?.antes && vistos.includes(e.antes) && !vistos.includes(e.depois)) {
+      vistos.push(e.depois);
+      novos.push(e.depois);
+    }
+  }
+  return novos;
+}
 
 /** O CHECK do tipo (`integracao_linhas_tipo_chk`) aceita 'pai'? */
 async function checkAceitaPai(c: Client): Promise<boolean> {

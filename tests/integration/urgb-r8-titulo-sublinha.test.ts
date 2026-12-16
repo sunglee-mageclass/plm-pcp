@@ -8,6 +8,8 @@ import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, um, TENANT_TESTE } from "./db";
 import { aplicaUrgb, urgbViva, URGB_MIGS, md5UrgbSucessor } from "./urgb-helpers";
 import { aplicarArquivo } from "./mig-txn";
+// Integração pai por cor (310000): o exemplo do modo teste ganha a linha pai (produto, pai, P, M) — o (f) sabe os 2 estados.
+import { paiCorViva } from "./paicor-helpers";
 import {
   camposLoja,
   keywordsLoja,
@@ -336,16 +338,24 @@ describe.skipIf(!RODA)(
         ).r;
         const iT = campos.indexOf("titulo");
         const iN = campos.indexOf("nome");
+        const pai = await paiCorViva(c, "310000");
         expect(r.produtos.length).toBe(2);
         r.produtos.forEach((p, i) => {
           const n = i + 1;
           expect(p.linhas[0].tipo).toBe("produto");
           expect(p.linhas[0].valores[iT]).toBe(`Produto Exemplo ${n} - exemplo`);
-          expect(p.linhas.slice(1).map((l) => l.valores[iT])).toEqual([
-            `Produto Exemplo ${n} - exemplo Cor Exemplo`,
-            `Produto Exemplo ${n} - exemplo Cor Exemplo`,
-          ]);
-          expect(p.linhas.slice(1).map((l) => l.valores[iN])).toEqual([
+          // com o pai por cor (310000) o exemplo é produto, PAI (nome da cor sem tamanho; título = o das filhas), P, M; sem ele, produto, P, M
+          const filhas = pai ? p.linhas.slice(2) : p.linhas.slice(1);
+          expect(p.linhas.slice(1).map((l) => l.valores[iT])).toEqual(
+            pai
+              ? [`Produto Exemplo ${n} - exemplo Cor Exemplo`, `Produto Exemplo ${n} - exemplo Cor Exemplo`, `Produto Exemplo ${n} - exemplo Cor Exemplo`]
+              : [`Produto Exemplo ${n} - exemplo Cor Exemplo`, `Produto Exemplo ${n} - exemplo Cor Exemplo`],
+          );
+          if (pai) {
+            expect(p.linhas[1].tipo).toBe("pai");
+            expect(p.linhas[1].valores[iN]).toBe(`Produto Exemplo ${n} Cor Exemplo`);
+          }
+          expect(filhas.map((l) => l.valores[iN])).toEqual([
             `Produto Exemplo ${n} Cor Exemplo P`,
             `Produto Exemplo ${n} Cor Exemplo M`,
           ]);
