@@ -22,8 +22,8 @@ import { baixarExport } from "@/lib/integracao/export";
 import { CAMPOS_TECIDO, keysValidasDoTipo, rotulosDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { COR_LINHA_TOTAL, COR_VARIANTE_COM_MESES, type EstiloAplicado } from "@/lib/integracao/export-estilo";
 import {
-  AVISO_MES_PREVIA_CABECALHO, AVISO_MES_SO_EXCEL, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2,
-  COLUNAS_SOMAVEIS_TECIDO, ROTULO_TOTAL_GERAL, avisoPreviaTecido, avisoTotaisParciaisPrevia, comTotaisTecido, ehLinhaDeTotal, estilosTecidoPorMes,
+  AVISO_ENTRADA_SO_PEDIDO, AVISO_MES_PREVIA_CABECALHO, AVISO_MES_SO_EXCEL, AVISO_PEDIDO_SEM_MEDIDA, AVISO_PEDIDO_SO_NIVEL_2,
+  COLUNAS_ENTRADA_TECIDO, COLUNAS_SOMAVEIS_TECIDO, ROTULO_TOTAL_GERAL, avisoPreviaTecido, avisoTotaisParciaisPrevia, comTotaisTecido, ehLinhaDeTotal, estilosTecidoPorMes,
   linhasDaPreviaTecido, modoPorMes, modoPorPedido, rotuloSubtotal,
 } from "@/lib/exportar/tecido-por-mes";
 
@@ -108,6 +108,7 @@ describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
     expect(AVISO_MES_PREVIA_CABECALHO).toBe("A prévia mostra o nível “Cabeçalho”; as linhas de mês estão no nível “Até variante”.");
     expect(AVISO_PEDIDO_SO_NIVEL_2).toBe("O Nº do pedido aparece só no nível “Até variante”.");
     expect(AVISO_PEDIDO_SEM_MEDIDA).toBe("O Nº do pedido só aparece com Recebido e/ou A receber marcados.");
+    expect(AVISO_ENTRADA_SO_PEDIDO).toBe("As colunas de Entrada só têm valor nas linhas de pedido: marque também o Nº do pedido, Recebido e/ou A receber, no nível “Até variante”.");
   });
 
   it("(a) por mês com SÓ “Até variante”: só o aviso de que a cor do arquivo (e o negrito) só existe no Excel (1 nível = CSV, sem cor) — e NADA de “totais só no arquivo”", () => {
@@ -153,6 +154,43 @@ describe("avisoPreviaTecido — o que a prévia diz em cada montagem", () => {
     expect(avisoPreviaTecido(MES_PED, ["1", "2"])).toBe(juntar(AVISO_MES_PREVIA_CABECALHO, AVISO_PEDIDO_SO_NIVEL_2));
   });
 
+  // As 5 colunas da Entrada da OC só têm valor nas linhas de pedido (20261231260000): marcadas fora do modo por pedido, a prévia avisaria de coluna vazia.
+  it("Entrada (qualquer das 5) FORA do modo por pedido: avisa que só tem valor nas linhas de pedido — em qualquer nível marcado, com ou sem Recebido", () => {
+    for (const k of COLUNAS_ENTRADA_TECIDO) {
+      for (const niveis of [["1"], ["2"], ["1", "2"]]) {
+        expect(avisoPreviaTecido(["nome", k], niveis), `${k} @ ${niveis.join("+")}`).toBe(AVISO_ENTRADA_SO_PEDIDO);
+      }
+      expect(avisoPreviaTecido(["nome", k, "oc_recebido_m"], ["2"]), `${k} + Recebido (sem Nº do pedido)`).toBe(AVISO_ENTRADA_SO_PEDIDO);
+      expect(avisoPreviaTecido(["nome", k, "oc_numero_pedido"], ["2"]), `${k} + Nº do pedido (sem medida)`).toBe(juntar(AVISO_PEDIDO_SEM_MEDIDA, AVISO_ENTRADA_SO_PEDIDO));
+    }
+    // sem o nível 2 não há modo por pedido, mesmo com o Nº do pedido e a medida marcados
+    expect(avisoPreviaTecido(["nome", "oc_entrada", "oc_numero_pedido", "oc_recebido_m"], ["1"])).toBe(juntar(AVISO_PEDIDO_SO_NIVEL_2, AVISO_ENTRADA_SO_PEDIDO));
+  });
+
+  it("Entrada DENTRO do modo por pedido (nível 2 + Nº do pedido + Recebido e/ou A receber): sem o aviso da Entrada", () => {
+    for (const k of COLUNAS_ENTRADA_TECIDO) {
+      expect(avisoPreviaTecido(["nome", k, "oc_numero_pedido", "oc_recebido_m"], ["2"]), `${k} + Recebido`).toBeNull();
+      expect(avisoPreviaTecido(["nome", k, "oc_numero_pedido", "oc_a_receber_m"], ["2"]), `${k} + A receber`).toBeNull();
+    }
+    expect(avisoPreviaTecido(["nome", "oc_entrada_mes", "oc_numero_pedido", "oc_recebido_m"], ["2"])).toBeNull();
+    // com o “Cabeçalho” também marcado só sobra o aviso do pedido de sempre (a Entrada não repete)
+    expect(avisoPreviaTecido(["nome", "oc_entrada_mes", "oc_numero_pedido", "oc_recebido_m"], ["1", "2"])).toBe(AVISO_PEDIDO_SO_NIVEL_2);
+  });
+
+  it("a Entrada entra por ÚLTIMO e os avisos de antes seguem iguais e na mesma ordem (mês → pedido → Entrada)", () => {
+    // mês sem pedido
+    expect(avisoPreviaTecido([...MES, "oc_entrada_ano"], ["2"])).toBe(juntar(AVISO_MES_SO_EXCEL, AVISO_ENTRADA_SO_PEDIDO));
+    expect(avisoPreviaTecido([...MES, "oc_entrada_ano"], ["1", "2"])).toBe(juntar(AVISO_MES_PREVIA_CABECALHO, AVISO_ENTRADA_SO_PEDIDO));
+    // prévia cortada: os totais parciais continuam abrindo o texto
+    expect(avisoPreviaTecido([...MES, "oc_entrada"], ["2"], { total: 80, limite: 50 }))
+      .toBe(juntar(avisoTotaisParciaisPrevia(50, 80), AVISO_MES_SO_EXCEL, AVISO_ENTRADA_SO_PEDIDO));
+    // só o “Cabeçalho” marcado (sem o nível 2): o mês nem dispara, o pedido avisa que só vale em “Até variante” e a Entrada fecha o texto
+    expect(avisoPreviaTecido(["nome", "mes", "ano", "oc_recebido_m", "oc_numero_pedido", "oc_entrada"], ["1"])).toBe(juntar(AVISO_PEDIDO_SO_NIVEL_2, AVISO_ENTRADA_SO_PEDIDO));
+    // mês + pedido DENTRO do modo por pedido com os 2 níveis: mês + pedido de sempre, sem a Entrada
+    expect(avisoPreviaTecido([...MES, "oc_numero_pedido", "oc_entrada_colecao"], ["1", "2"])).toBe(juntar(AVISO_MES_PREVIA_CABECALHO, AVISO_PEDIDO_SO_NIVEL_2));
+    expect(avisoPreviaTecido([...MES, "oc_numero_pedido", "oc_entrada_colecao"], ["2"])).toBe(AVISO_MES_SO_EXCEL);
+  });
+
   it("sem nenhum dos gatilhos: nenhum aviso (sem Recebido/A receber, só o nível 1, sem Mês ou sem Ano, nada marcado)", () => {
     expect(avisoPreviaTecido(["nome", "mes", "ano"], ["2"])).toBeNull();
     expect(avisoPreviaTecido(MES, ["1"])).toBeNull();
@@ -170,6 +208,16 @@ describe("constantes", () => {
     // cada uma existe no catálogo (se uma chave for renomeada lá, o total some em silêncio: este teste pega)
     const catalogo = new Set(CAMPOS_TECIDO.map((c) => c.key));
     for (const k of COLUNAS_SOMAVEIS_TECIDO) expect(catalogo.has(k), k).toBe(true);
+  });
+
+  it("as colunas da Entrada são as 5 do catálogo (a lista do aviso não pode derivar do catálogo: se uma chave for renomeada lá, este teste pega)", () => {
+    expect([...COLUNAS_ENTRADA_TECIDO]).toEqual(["oc_entrada", "oc_entrada_colecao", "oc_entrada_subcolecao", "oc_entrada_mes", "oc_entrada_ano"]);
+    const catalogo = new Set(CAMPOS_TECIDO.map((c) => c.key));
+    for (const k of COLUNAS_ENTRADA_TECIDO) expect(catalogo.has(k), k).toBe(true);
+    // e são TODAS as que começam com `oc_entrada`: coluna nova da Entrada no catálogo sem entrar na lista do aviso = aviso calado
+    expect(CAMPOS_TECIDO.map((c) => c.key).filter((k) => k.startsWith("oc_entrada"))).toEqual([...COLUNAS_ENTRADA_TECIDO]);
+    // fora das somáveis (texto/data não soma) e fora do modo por mês/pedido como gatilho
+    for (const k of COLUNAS_ENTRADA_TECIDO) expect((COLUNAS_SOMAVEIS_TECIDO as readonly string[]).includes(k), k).toBe(false);
   });
 
   it("a cor das linhas de total: RGB de 6 dígitos hexadecimais SEM `#` (string do arquivo), cinza (R = G = B) e diferente do azul da variante", () => {

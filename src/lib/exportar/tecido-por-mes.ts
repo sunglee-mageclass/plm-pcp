@@ -19,6 +19,12 @@ export const COLUNAS_SOMAVEIS_TECIDO = [
   "oc_recebido_m", "oc_a_receber_m", "est_fisico_m", "est_previsto_m", "est_reservado_m", "cq_ok_m", "cq_pendente_m", "cq_alerta_m", "oc_cancelado_m",
 ] as const;
 
+/**
+ * As 5 colunas da ENTRADA da OC (20261231260000): texto/mês/ano da OC, só com valor nas linhas de PEDIDO (o servidor as devolve `null` nas de artigo, variante e mês).
+ * Lista explícita (não derivada do catálogo) e conferida contra ele no teste; nenhuma soma, nenhuma é gatilho de modo.
+ */
+export const COLUNAS_ENTRADA_TECIDO = ["oc_entrada", "oc_entrada_colecao", "oc_entrada_subcolecao", "oc_entrada_mes", "oc_entrada_ano"] as const;
+
 /** Rótulo da última linha do arquivo (vai na coluna Nome). */
 export const ROTULO_TOTAL_GERAL = "Total geral";
 /** Rótulo do subtotal de um Tipo (vai na coluna Nome): "Total Forro". */
@@ -26,6 +32,7 @@ export const rotuloSubtotal = (tipo: string): string => `Total ${tipo}`;
 
 const marcou = (colunas: readonly string[], chave: string) => colunas.includes(chave);
 const marcouMedida = (colunas: readonly string[]) => marcou(colunas, "oc_recebido_m") || marcou(colunas, "oc_a_receber_m");
+const marcouEntrada = (colunas: readonly string[]) => COLUNAS_ENTRADA_TECIDO.some((k) => marcou(colunas, k));
 
 /**
  * MODO POR MÊS — espelho EXATO do gatilho `v_mes` do servidor: nível 2 marcado + Mês + Ano + (Recebido e/ou A receber). Só nele o servidor devolve as linhas de
@@ -48,6 +55,8 @@ export const AVISO_MES_PREVIA_CABECALHO = "A prévia mostra o nível “Cabeçal
 export const AVISO_PEDIDO_SO_NIVEL_2 = "O Nº do pedido aparece só no nível “Até variante”.";
 /** Nº do pedido marcado com o nível “Até variante”, mas sem Recebido nem A receber: a coluna sairia vazia. */
 export const AVISO_PEDIDO_SEM_MEDIDA = "O Nº do pedido só aparece com Recebido e/ou A receber marcados.";
+/** Alguma coluna da Entrada marcada FORA do modo por pedido (nível “Até variante” + Nº do pedido + Recebido e/ou A receber): ela só tem valor nas linhas de pedido, então a prévia mostraria a coluna vazia. */
+export const AVISO_ENTRADA_SO_PEDIDO = "As colunas de Entrada só têm valor nas linhas de pedido: marque também o Nº do pedido, Recebido e/ou A receber, no nível “Até variante”.";
 /**
  * A prévia traz só os primeiros `limite` tecidos do recorte de `total` (ordenados por Tipo): os totais que ela mostra somam só esses e os subtotais por Tipo podem não
  * aparecer (um Tipo que fica depois do corte nem chega à prévia); o arquivo traz o total e os subtotais de todos.
@@ -62,6 +71,8 @@ export const avisoTotaisParciaisPrevia = (limite: number, total: number): string
  *   mais avisados como “só no arquivo”: a prévia os mostra.)
  * - Nº DO PEDIDO marcado: fora do modo por pedido, por que a coluna sairia vazia; DENTRO dele, com o “Cabeçalho” marcado (c) a prévia mostra o menor nível — e
  *   nele a coluna é sempre vazia.
+ * - ENTRADA (qualquer das 5 colunas `oc_entrada*`) marcada FORA do modo por pedido: elas só têm valor nas linhas de pedido, então a coluna sairia vazia. Entra POR
+ *   ÚLTIMO (depois dos avisos de mês e de pedido, que seguem iguais). Dentro do modo por pedido não avisa (com o “Cabeçalho” marcado, o aviso do Nº do pedido já cobre).
  */
 export function avisoPreviaTecido(colunas: readonly string[], niveis: readonly string[], previa?: { total: number; limite: number }): string | null {
   const partes: string[] = [];
@@ -73,6 +84,7 @@ export function avisoPreviaTecido(colunas: readonly string[], niveis: readonly s
     if (!modoPorPedido(colunas, niveis)) partes.push(niveis.includes("2") ? AVISO_PEDIDO_SEM_MEDIDA : AVISO_PEDIDO_SO_NIVEL_2);
     else if (niveis.includes("1")) partes.push(AVISO_PEDIDO_SO_NIVEL_2);
   }
+  if (marcouEntrada(colunas) && !modoPorPedido(colunas, niveis)) partes.push(AVISO_ENTRADA_SO_PEDIDO);
   return partes.length > 0 ? partes.join(" ") : null;
 }
 
