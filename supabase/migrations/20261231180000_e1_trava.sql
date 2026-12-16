@@ -27,8 +27,9 @@
 --   (_salvar_modelo_bom_core grava modelo_tecidos e depois modelo_grades): travar na mesma ordem evita ciclo de espera com quem esta salvando. Nada em auth/storage/realtime. Idempotente (2a vez = nenhuma DML).
 --
 -- DEPLOY: depois do SITE da E1, depois da CORRECAO (170000: lista aprovada, rodada pelo kit) e em horario calmo; o ULTIMO do kit. Aplicar com psql -v ON_ERROR_STOP=1 -f <arquivo> (nunca \i dentro de BEGIN...ROLLBACK).
--- VOLTA (LIFO): 180000_down (NEUTRALIZA a funcao: o gatilho segue ligado chamando `RETURN NEW`; + DROP INDEX) -> 180000_down_drop (DROP TRIGGER + DROP FUNCTION, horario calmo: DROP TRIGGER toma AccessExclusive em
---   modelo_grades) -> [_e1_correcao_desfazer, se o dono mandar: so com a trava neutralizada] -> 170000_down -> SITE -> 160000_down -> ... Nunca DROP TRIGGER no _down: ele prende gravacao da grade na hora.
+-- VOLTA (LIFO): 180000_down = o FREIO: SO `CREATE OR REPLACE FUNCTION` neutro (`RETURN NEW`; o gatilho e o indice FICAM) - nenhuma trava de tabela, instantaneo, qualquer hora (Ruling 46) ->
+--   180000_down_drop (HORARIO CALMO: DROP INDEX toma AccessExclusive em modelo_tecidos, DROP TRIGGER em modelo_grades + ~23 tabelas de auth/storage/realtime via supautils, + DROP FUNCTION) -> [_e1_correcao_desfazer, se o dono mandar: so com a trava neutralizada]
+--   -> 170000_down -> SITE -> 160000_down -> ... Nunca DROP TRIGGER/DROP INDEX no _down: eles prendem gravacao/leitura na hora. Depois do _down o indice UNIQUE segue vivo (bloco repetido continua recusado: 23505).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public.fn_modelo_grade_fecha()
 --     ANTES  (ausente: funcao NOVA) | NEUTRA 722e9a3f129aec2d6ecdf2b2c45bc8b0 (so depois do _down)

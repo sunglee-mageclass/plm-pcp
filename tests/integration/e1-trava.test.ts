@@ -2,10 +2,10 @@
 //   • FUNÇÃO public.fn_modelo_grade_fecha() (gatilho; DEFINER, search_path=public, EXECUTE só service_role) — grade_total (NULL = 0) ≠ Σ dos tamanhos de `grades` → P0001 `grade_nao_fecha: v% total % soma %`;
 //   • GATILHO trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total em modelo_grades (aac = depois do trg_aab_custo_fechado);
 //   • ÍNDICE UNIQUE modelo_tecidos_modelo_tipo_numero_uq (modelo_id, tipo, numero) em modelo_tecidos.
-// A guarda da ida recusa (`correcao_pendente: N linhas` / `bloco_duplicado: N grupos`) se a grade ainda está incoerente ou há bloco repetido; a volta NEUTRALIZA a função (nunca DROP TRIGGER no `_down`) e tira o índice;
-// o `_down_drop` (horário calmo) apaga o gatilho e a função. A ida é aplicada DENTRO da txn pelo harness (aplicaE1/aplicarArquivo: sem BEGIN/COMMIT, NUNCA \\i), SÓ na cópia local.
+// A guarda da ida recusa (`correcao_pendente: N linhas` / `bloco_duplicado: N grupos`) se a grade ainda está incoerente ou há bloco repetido; a volta (`_down`, o FREIO) SÓ NEUTRALIZA a função — nenhuma trava de tabela; o gatilho e o índice FICAM (Ruling 46: nunca DROP TRIGGER/DROP INDEX no `_down`);
+// o `_down_drop` (horário calmo) apaga o índice, o gatilho e a função. A ida é aplicada DENTRO da txn pelo harness (aplicaE1/aplicarArquivo: sem BEGIN/COMMIT, NUNCA \\i), SÓ na cópia local.
 //
-// ESTADO CONTROLADO: cada caso começa por `prepara` (voltaE1SePreciso(c,"170000") tira a 180000 se o gancho E1_TRAVA_TXN=1 a ligou — função neutra, índice some, gatilho fica — e aplicaE1(c,"170000") deixa a 130000…170000 vivas),
+// ESTADO CONTROLADO: cada caso começa por `prepara` (voltaE1SePreciso(c,"170000") tira a 180000 se o gancho E1_TRAVA_TXN=1 a ligou — função neutra, gatilho e índice ficam; o `prepara` solta o índice na txn — e aplicaE1(c,"170000") deixa a 130000…170000 vivas),
 // então vale ligado ou desligado o gancho. `ligaTrava` faz o que o kit faz: a correção T5 com a lista INTEIRA de elegíveis da cópia + a MARIENE (simula a correção do dono, D5) + a 180000 (com o gancho ligado a cópia já vem
 // coerente e a "rápida" basta). Os casos que dependem do retrato CRU da cópia (119 linhas incoerentes + a MARIENE) pulam com o gancho (`skipIf(HOOK)`).
 import { describe, it, expect } from "vitest";
@@ -66,11 +66,13 @@ async function noSavepoint<R>(c: PgClient, fn: () => Promise<R>): Promise<R> {
   }
 }
 
-/** Estado de ANTES da trava, controlado: a 180000 fora (se o gancho a ligou, a volta a deixa NEUTRA e sem índice) e a 130000…170000 vivas. */
+/** Estado de ANTES da trava, controlado: a 180000 fora (se o gancho a ligou, a volta a deixa a função NEUTRA com o gatilho e o ÍNDICE vivos — o `_down` não os toca) e a 130000…170000 vivas; o índice é solto NESTA txn
+ *  (no-op sem o gancho) para os casos poderem semear bloco repetido como o legado de antes da trava. */
 async function prepara(c: PgClient): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '240s'");
   await voltaE1SePreciso(c, "170000");
   await aplicaE1(c, "170000");
+  await c.query(`DROP INDEX IF EXISTS public.${IDX}`);
 }
 /** O que o kit faz: correção T5 (lista inteira) + a MARIENE + a 180000. Com o gancho ligado a cópia já vem coerente: a "rápida" basta (e a T5 cheia sobre dado já remendado é outro assunto). */
 async function ligaTrava(c: PgClient, modo: "rapida" | "cheia" = HOOK ? "rapida" : "cheia"): Promise<void> {
@@ -388,7 +390,7 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
   });
 
   // ───────────────────────────────────────────── 5) a volta ─────────────────────────────────────────────
-  it("_down neutraliza: incoerente passa; índice some; o gatilho FICA (sem DROP TRIGGER); 2×; a ida seguinte confere a grade; _down_drop só depois do _down e apaga gatilho + função", async () => {
+  it("_down é só o FREIO: neutraliza a função; incoerente passa; o gatilho e o ÍNDICE FICAM (bloco repetido segue 23505); 2×; a ida seguinte confere a grade. _down_drop só depois do _down e apaga índice + gatilho + função", async () => {
     await withTx(async (c) => {
       await prepara(c);
       const m = await novoCard(c);
@@ -401,6 +403,7 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       expect(fd0?.code).toBe("P0001");
       expect(fd0?.msg).toMatch(/^e1b6_down_drop: rode o 20261231180000_e1_trava_down antes/);
       expect(await temGatilho(c)).toBe(true);
+      expect(await temIndice(c)).toBe(true);
 
       await aplicarArquivo(c, DOWN);
       expect(await md5Fn(c, SIG_FN)).not.toBe(depois());
@@ -409,39 +412,94 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       expect(src).toContain("RETURN NEW");
       expect(src).not.toContain("grade_nao_fecha");
       expect(await temGatilho(c)).toBe(true); // nunca DROP TRIGGER no _down
-      expect(await temIndice(c)).toBe(false);
+      expect(await temIndice(c)).toBe(true); // nem DROP INDEX: o índice FICA (Ruling 46)
       const acl = await um<{ a: string[] }>(c, "SELECT ARRAY(SELECT a::text FROM unnest(p.proacl) a ORDER BY a::text) AS a FROM pg_proc p WHERE p.oid = to_regprocedure($1)", [SIG_FN]);
       expect(acl.a).toEqual(ACL_INTERNA);
-      // sem a trava: a grade incoerente passa e o bloco repetido também
+      // sem a trava de grade: a grade incoerente passa; o bloco repetido CONTINUA recusado (o índice vive)
       expect(await tenta(c, () => insereGrade(c, m, 1, { "34|PPP": 5 }, 9))).toBeNull();
-      expect(await tenta(c, () => insereBloco(c, m, "tecido", 1))).toBeNull();
+      expect((await tenta(c, () => insereBloco(c, m, "tecido", 1)))?.code).toBe("23505");
       // 2× (idempotente)
       await aplicarArquivo(c, DOWN);
       expect(await temGatilho(c)).toBe(true);
-      expect(await temIndice(c)).toBe(false);
-      // a ida seguinte (função neutra → o gatilho já existe) CONFERE a grade e o bloco antes de religar
+      expect(await temIndice(c)).toBe(true);
+      // a ida seguinte (função neutra → o gatilho e o índice já existem) CONFERE a grade antes de religar
       expect((await tenta(c, () => aplicarArquivo(c, MIG)))?.msg).toBe("correcao_pendente: 1 linhas");
       await semJwt(c, () => c.query("UPDATE public.modelo_grades SET grade_total = 5 WHERE modelo_id = $1", [m]));
-      expect((await tenta(c, () => aplicarArquivo(c, MIG)))?.msg).toBe("bloco_duplicado: 1 grupos");
-      await semJwt(c, () => c.query("DELETE FROM public.modelo_tecidos WHERE id = (SELECT id FROM public.modelo_tecidos WHERE modelo_id = $1 ORDER BY id DESC LIMIT 1)", [m]));
       await aplicarArquivo(c, MIG);
       expect(await md5Fn(c, SIG_FN)).toBe(depois());
       expect(await temIndice(c)).toBe(true);
       expect((await tenta(c, () => insereGrade(c, m, 2, { "34|PPP": 5 }, 9)))?.code).toBe("P0001");
 
-      // _down_drop: depois do _down apaga o gatilho e a função; 2×; a ida volta a criar tudo
+      // _down_drop: com índice de OUTRA definição no nome = recusa (e1b6_down_drop), nada muda
       await aplicarArquivo(c, DOWN);
+      const fi = await noSavepoint(c, async () => {
+        await c.query(`DROP INDEX public.${IDX}`);
+        await c.query(`CREATE INDEX ${IDX} ON public.modelo_tecidos (modelo_id)`);
+        return tenta(c, () => aplicarArquivo(c, DOWN_DROP));
+      });
+      expect(fi?.msg).toMatch(/^e1b6_down_drop: indice modelo_tecidos_modelo_tipo_numero_uq com definicao inesperada/);
+      // _down_drop depois do _down: índice, gatilho e função SOMEM; 2×
       await aplicarArquivo(c, DOWN_DROP);
+      expect(await temIndice(c)).toBe(false);
       expect(await temGatilho(c)).toBe(false);
       expect(await md5Fn(c, SIG_FN)).toBeNull();
       await aplicarArquivo(c, DOWN_DROP);
+      expect(await temIndice(c)).toBe(false);
       expect(await temGatilho(c)).toBe(false);
-      await aplicarArquivo(c, DOWN); // _down depois do _down_drop = neutraliza de novo (função neutra sem gatilho: inofensiva)
+      // sem índice o bloco repetido volta a passar — e a ida confere o bloco repetido (bloco_duplicado) antes de recriar tudo
+      expect(await tenta(c, () => insereBloco(c, m, "tecido", 1))).toBeNull();
+      expect((await tenta(c, () => aplicarArquivo(c, MIG)))?.msg).toBe("bloco_duplicado: 1 grupos");
+      await semJwt(c, () => c.query("DELETE FROM public.modelo_tecidos WHERE id = (SELECT id FROM public.modelo_tecidos WHERE modelo_id = $1 ORDER BY id DESC LIMIT 1)", [m]));
+      await aplicarArquivo(c, DOWN); // _down depois do _down_drop = função neutra sem gatilho (inofensiva)
       await aplicarArquivo(c, DOWN_DROP);
       await aplicarArquivo(c, MIG);
       expect(await md5Fn(c, SIG_FN)).toBe(depois());
       expect(await temGatilho(c)).toBe(true);
       expect(await temIndice(c)).toBe(true);
+    });
+  });
+
+  it("_down é instantâneo: a diferença de pg_locks do _down é ZERO em modelo_grades/modelo_tecidos (nenhuma trava de tabela nova, nem AccessExclusive); o _down_drop é que pega as travas de DDL", async () => {
+    await withTx(async (c) => {
+      await c.query("SET LOCAL statement_timeout = '240s'");
+      await voltaE1SePreciso(c, "170000"); // sem o `prepara`: ele solta o índice (AccessExclusive) e esconderia a medida
+      await aplicaE1(c, "170000");
+      await e1CoerenteParaTrava(c, "rapida");
+      await aplicarArquivo(c, MIG);
+      expect(await md5Fn(c, SIG_FN)).toBe(depois());
+      const pid = (await um<{ p: number }>(c, "SELECT pg_backend_pid() AS p")).p;
+      type Trava = { rel: string | null; nsp: string | null; mode: string };
+      const b = new Client({ connectionString: dbUrl()!, ssl: false });
+      await b.connect();
+      const travas = async (): Promise<Trava[]> =>
+        (
+          await b.query(
+            `SELECT c.relname AS rel, n.nspname AS nsp, l.mode FROM pg_locks l LEFT JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE l.pid = $1 AND l.granted AND l.locktype = 'relation'`,
+            [pid],
+          )
+        ).rows;
+      const chave = (t: Trava) => `${t.nsp}.${t.rel}|${t.mode}`;
+      let novasDown: Trava[] = [];
+      let novasDrop: Trava[] = [];
+      try {
+        const a0 = new Set((await travas()).map(chave));
+        await aplicarArquivo(c, DOWN);
+        novasDown = (await travas()).filter((t) => !a0.has(chave(t)));
+        const a1 = new Set((await travas()).map(chave));
+        await aplicarArquivo(c, DOWN_DROP);
+        novasDrop = (await travas()).filter((t) => !a1.has(chave(t)));
+      } finally {
+        await b.end();
+      }
+      const tabelas = (l: Trava[]) => l.filter((t) => t.nsp === "public" && (t.rel === "modelo_grades" || t.rel === "modelo_tecidos")).map(chave).sort();
+      // o _down: NENHUMA trava nova nas duas tabelas (o CREATE OR REPLACE só mexe no catálogo), nada em auth/storage/realtime, nenhuma AccessExclusive em lugar nenhum de public
+      expect(tabelas(novasDown)).toEqual([]);
+      expect(novasDown.filter((t) => /^(auth|storage|realtime|supabase_functions|graphql|vault)$/.test(t.nsp ?? ""))).toEqual([]);
+      expect(novasDown.filter((t) => t.nsp === "public" && t.mode !== "AccessShareLock")).toEqual([]);
+      // o _down_drop (horário calmo): AccessExclusive nas duas tabelas (DROP INDEX em modelo_tecidos, DROP TRIGGER em modelo_grades)
+      // (e o DROP TRIGGER, no Supabase com supautils, prende ainda ~23 tabelas de auth/storage/realtime até o COMMIT — documentado no cabeçalho do _down_drop; por isso horário calmo)
+      expect(tabelas(novasDrop)).toEqual(["public.modelo_grades|AccessExclusiveLock", "public.modelo_tecidos|AccessExclusiveLock"]);
     });
   });
 
@@ -453,7 +511,7 @@ describe.skipIf(!RODA)("E1 T6 — trava total = soma em modelo_grades + unicidad
       await voltaE1SePreciso(c); // LIFO: 180000_down → 170000_down → … → 130000_down
       expect(await e1Viva(c, M180)).toBe(false);
       expect(await temGatilho(c)).toBe(true); // neutra, não apagada
-      expect(await temIndice(c)).toBe(false);
+      expect(await temIndice(c)).toBe(true); // o `_down` não solta o índice (só o `_down_drop`)
       expect(await md5Fn(c, "public._e1_correcao_rodar(jsonb,text,integer)")).toBeNull();
       expect(await md5Fn(c, "public._e1_destrinchar(integer,jsonb,text[],text)")).toBeNull();
       await aplicaE1(c, "180000");

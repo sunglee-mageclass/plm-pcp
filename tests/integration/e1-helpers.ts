@@ -15,8 +15,8 @@
  *   • `e1Viva(c, mig)`         = o sentinela da migration existe E o md5 dele é o DEPOIS registrado em `E1_MD5` (md5 não registrado → false);
  *   • `aplicaE1(c, ate)`       = aplica, NA ORDEM, cada migration com id <= `ate` (padrão "170000") cujo arquivo existe e que ainda não está viva — a 180000 (a TRAVA) só entra
  *                                DEPOIS de `e1CoerenteParaTrava`: a ida dela recusa (`correcao_pendente`) enquanto houver linha com total ≠ Σ, e a cópia local ainda tem 119 linhas incoerentes (a BLUSA MARIENE é uma delas);
- *   • `voltaE1SePreciso(c)`    = LIFO (180000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe. O `_down_drop` da 180000
- *                                (DROP TRIGGER, horário calmo) NÃO entra aqui: o teste dele o aplica à mão.
+ *   • `voltaE1SePreciso(c)`    = LIFO (180000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe. O `_down` da 180000 é só o FREIO (neutraliza a função; gatilho e índice FICAM);
+ *                                o `_down_drop` dela (DROP INDEX + DROP TRIGGER + DROP FUNCTION, horário calmo) NÃO entra aqui: o teste dele o aplica à mão.
  *
  * TRAVAS DOS ARQUIVOS: cada ida/`_down` faz `SET LOCAL transaction_timeout`/`lock_timeout` (e, se quiser, `check_function_bodies`), que valem para a txn
  * INTEIRA do teste e vazariam para o resto dele. Por isso `aplicaE1`/`voltaE1SePreciso` terminam (só se aplicaram algo) zerando o timeout de

@@ -1,9 +1,10 @@
 -- Inverso de supabase/migrations/20261231180000_e1_trava.sql (E1 T6: a trava total = soma + unicidade do bloco) - GERADO por .superpowers/sdd/2026-12-15-e1-grade-unica/mig/gen_b6.py (nunca editar a mao).
--- O que faz: NEUTRALIZA a funcao do gatilho (fn_modelo_grade_fecha passa a so `RETURN NEW`; o gatilho trg_aac_grade_fecha FICA ligado, chamando isto - NUNCA DROP TRIGGER aqui: ele toma AccessExclusive em
--- modelo_grades e prende a gravacao da grade) e faz DROP do indice modelo_tecidos_modelo_tipo_numero_uq. NADA a perder (nenhum dado, tabela ou coluna de negocio e tocado). O gatilho e a funcao somem no
--- 20261231180000_e1_trava_down_drop.sql (horario calmo). Idempotente: funcao ausente, neutra ou no DEPOIS -> neutra; indice ausente -> nada.
--- Guarda: a funcao tem de estar ausente, NEUTRA ou no DEPOIS da ida e o indice (se existe) na definicao da ida; qualquer outro texto = P0001 e1b6_down, nada muda.
--- Trava: CREATE OR REPLACE FUNCTION nao toma trava de tabela; DROP INDEX toma AccessExclusive em public.modelo_tecidos por um instante (lock_timeout 1500ms: 55P03 = nada mudou, rodar de novo; calmo).
+-- O QUE FAZ (o FREIO, Ruling 46): SO NEUTRALIZA a funcao do gatilho (fn_modelo_grade_fecha passa a so `RETURN NEW`). O gatilho trg_aac_grade_fecha e o indice UNIQUE modelo_tecidos_modelo_tipo_numero_uq FICAM
+-- (o indice continua recusando bloco repetido com 23505). NENHUMA trava de tabela (CREATE OR REPLACE FUNCTION so mexe no catalogo): instantaneo, qualquer hora, nao prende nem leitura nem escrita.
+-- NUNCA DROP TRIGGER / DROP INDEX aqui: DROP TRIGGER toma AccessExclusive em modelo_grades e DROP INDEX em modelo_tecidos (lido o tempo todo pelos embeds) - com 55P03 a neutralizacao voltaria junto e a trava seguiria
+-- ligada. O gatilho, o indice e a funcao somem no 20261231180000_e1_trava_down_drop.sql (horario calmo). NADA a perder (nenhum dado, tabela ou coluna de negocio e tocado).
+-- Idempotente: funcao ausente, neutra ou no DEPOIS -> neutra.
+-- Guarda: a funcao tem de estar ausente, NEUTRA ou no DEPOIS da ida; qualquer outro texto = P0001 e1b6_down, nada muda. Pos-condicao: funcao NEUTRA com a ACL/atributos da ida e o indice (se existia) SEGUE vivo.
 -- ORDEM (LIFO): este vem ANTES do _e1_correcao_desfazer (que so roda com a trava neutralizada) e do _down da 170000; depois dele o _down_drop. Nao toca nada de auth/storage/realtime.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
@@ -19,10 +20,8 @@ BEGIN
   IF v IS NOT NULL AND v NOT IN ('3b64824284612476f0666f186fbca320', '722e9a3f129aec2d6ecdf2b2c45bc8b0') THEN
     RAISE EXCEPTION 'e1b6_down: public.fn_modelo_grade_fecha() com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', v USING ERRCODE = 'P0001';
   END IF;
-  SELECT replace(pg_get_indexdef(i.indexrelid), 'public.', '') INTO v FROM pg_index i WHERE i.indexrelid = to_regclass('public.modelo_tecidos_modelo_tipo_numero_uq');
-  IF v IS NOT NULL AND v <> 'CREATE UNIQUE INDEX modelo_tecidos_modelo_tipo_numero_uq ON modelo_tecidos USING btree (modelo_id, tipo, numero)' THEN
-    RAISE EXCEPTION 'e1b6_down: indice modelo_tecidos_modelo_tipo_numero_uq com definicao inesperada (%) - nao apago', v USING ERRCODE = 'P0001';
-  END IF;
+  -- o indice NAO e tocado aqui: so anota se existia, para a pos-condicao provar que segue vivo
+  PERFORM set_config('app.e1b6_indice_antes', (to_regclass('public.modelo_tecidos_modelo_tipo_numero_uq') IS NOT NULL)::text, true);
 END
 $guarda$;
 
@@ -42,8 +41,6 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_modelo_grade_fecha() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_modelo_grade_fecha() TO service_role;
 
-DROP INDEX IF EXISTS public.modelo_tecidos_modelo_tipo_numero_uq;
-
 DO $pos$
 BEGIN
   IF md5(pg_get_functiondef(to_regprocedure('public.fn_modelo_grade_fecha()'))) IS DISTINCT FROM '722e9a3f129aec2d6ecdf2b2c45bc8b0' THEN
@@ -57,8 +54,8 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'e1b6_down: pos-condicao falhou (ACL/atributos de public.fn_modelo_grade_fecha())' USING ERRCODE = 'P0001';
   END IF;
-  IF to_regclass('public.modelo_tecidos_modelo_tipo_numero_uq') IS NOT NULL THEN
-    RAISE EXCEPTION 'e1b6_down: pos-condicao falhou (o indice modelo_tecidos_modelo_tipo_numero_uq ainda existe)' USING ERRCODE = 'P0001';
+  IF current_setting('app.e1b6_indice_antes', true) = 'true' AND to_regclass('public.modelo_tecidos_modelo_tipo_numero_uq') IS NULL THEN
+    RAISE EXCEPTION 'e1b6_down: pos-condicao falhou (o indice modelo_tecidos_modelo_tipo_numero_uq tinha de seguir vivo)' USING ERRCODE = 'P0001';
   END IF;
 END
 $pos$;
