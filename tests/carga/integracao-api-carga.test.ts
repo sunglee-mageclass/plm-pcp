@@ -9,7 +9,12 @@ import type { RespostaLer } from "@/lib/integracao/api/resposta";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const COLS = 18; // todas as colunas do catálogo marcadas; a última é a Foto
-const VARIANTES = 6; // + 1 linha de produto = 7 linhas por produto
+// Pai por cor (retrato v=6): 1 linha `produto` + 1 linha `pai` POR COR + as `variante` (cor × tamanho), todas com `variante_key`. Variante sem o pai da
+// cor dela é 500 (validarFormato fail-closed), então a fixture traz o pai: 2 cores × 3 tamanhos = 2 pais + 6 variantes (+ o produto = 9 linhas por produto).
+const CORES = 2;
+const TAMANHOS = 3;
+const VARIANTES = CORES * TAMANHOS;
+const ITENS_POR_PRODUTO = CORES + VARIANTES; // a resposta tem 1 objeto por COR (o pai) com as variantes aninhadas: conta pai + variantes
 
 function pagina(n: number): { banco: string; assinadas: string } {
   const chaves = Array.from({ length: COLS }, (_, i) => (i === COLS - 1 ? "foto" : `c${i}`));
@@ -22,8 +27,12 @@ function pagina(n: number): { banco: string; assinadas: string } {
       linhas: [
         { tipo: "produto", loja_nome: "Loja X",
           valores: [...Array.from({ length: COLS - 1 }, (_, i) => `Produto ${p} — campo ${i} com um texto de tamanho médio`), f] },
-        ...Array.from({ length: VARIANTES }, (_, v) => ({ tipo: "variante", loja_nome: "Loja X",
-          valores: [...Array.from({ length: COLS - 1 }, (_, i) => `Variante ${p}.${v} — campo ${i}`), []] })),
+        ...Array.from({ length: CORES }, (_, c) => [
+          { tipo: "pai", loja_nome: "Loja X", variante_key: `vk-${p}-${c}`, tamanho_key: null,
+            valores: [...Array.from({ length: COLS - 1 }, (_, i) => `Pai ${p}.${c} — campo ${i}`), []] },
+          ...Array.from({ length: TAMANHOS }, (_, t) => ({ tipo: "variante", loja_nome: "Loja X", variante_key: `vk-${p}-${c}`, tamanho_key: `t${t}`,
+            valores: [...Array.from({ length: COLS - 1 }, (_, i) => `Variante ${p}.${c}.${t} — campo ${i}`), []] })),
+        ]).flat(),
       ],
     };
   });
@@ -72,14 +81,14 @@ async function medir(n: number) {
     ms.push(performance.now() - t0);
     expect(r.status).toBe(200);
     bytes = corpo.length;
-    // Release A2: produtos com variantes aninhadas — conta produto + variantes (= as linhas de antes)
+    // Release A2 + pai por cor: 1 objeto por COR (o pai) com as variantes dela aninhadas — conta cada pai (1) + as variantes
     const prods = (JSON.parse(corpo) as { produtos: { variantes: unknown[] }[] }).produtos;
     linhas = prods.reduce((n, p) => n + 1 + p.variantes.length, 0);
   }
   ms.sort((a, b) => a - b);
   const p50 = ms[9];
   const p95 = ms[18];
-  console.log(`[carga-api] ${n} produtos (${linhas} linhas, ${Math.round(bytes / 1024)} KB): p50 ${p50.toFixed(2)} ms · p95 ${p95.toFixed(2)} ms`);
+  console.log(`[carga-api] ${n} produtos (${linhas} itens = pais por cor + variantes, ${Math.round(bytes / 1024)} KB): p50 ${p50.toFixed(2)} ms · p95 ${p95.toFixed(2)} ms`);
   return { p50, p95, linhas };
 }
 
@@ -88,7 +97,7 @@ describe("Integração — CPU da rota por tamanho de página (R4/D38; só impri
   for (const n of [50, 100, 200, 500]) {
     it(`${n} produtos`, async () => {
       const r = await medir(n);
-      expect(r.linhas).toBe(n * (VARIANTES + 1)); // correção da montagem — tempo NÃO é conferido aqui (R10)
+      expect(r.linhas).toBe(n * ITENS_POR_PRODUTO); // correção da montagem — tempo NÃO é conferido aqui (R10)
     });
   }
 });
