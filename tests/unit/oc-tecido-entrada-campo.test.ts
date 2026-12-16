@@ -137,7 +137,7 @@ describe("EntradaField — rótulo, placeholder e informação", () => {
     await act(async () => { info!.click(); });
     await tick(10);
     expect(document.body.textContent).toContain(
-      "Digite livremente. Ao escrever o começo de um mês, coleção, subcoleção ou ano, o sistema sugere; o que você escolher na lista vira dado (aparece embaixo) e serve de filtro na lista de OCs e no Exportar.",
+      "Digite livremente. Ao escrever o começo de um mês, coleção, subcoleção ou ano, o sistema sugere; o que você escolher na lista vira dado (aparece embaixo) e serve de filtro na lista de OCs; no Exportar › Tecido, aparece nas colunas de Entrada.",
     );
   });
 });
