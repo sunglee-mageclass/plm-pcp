@@ -205,7 +205,7 @@ const num = (v: unknown): number | null => {
 const strs = (v: unknown): string[] => arr(v).filter((x): x is string => typeof x === "string");
 /** tecav — leitura TOLERANTE do array jsonb `aviamentos` (1 item por linha do BOM; só na linha do produto). Item não
  *  objeto é descartado; `categoria`/`subcategoria` string ou null. Vazio/ausente = []. */
-const aviamentosDe = (v: unknown): AviamentoRetrato[] =>
+export const aviamentosDe = (v: unknown): AviamentoRetrato[] =>
   arr(v)
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
     .map((x) => ({ categoria: txt(x.categoria), subcategoria: txt(x.subcategoria) }));

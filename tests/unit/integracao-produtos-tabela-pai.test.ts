@@ -105,7 +105,9 @@ function produtoCru(o: {
 const montados: { unmount: () => void }[] = [];
 afterEach(() => { while (montados.length) montados.pop()!.unmount(); document.body.replaceChildren(); });
 
-async function montar(cru: ReturnType<typeof produtoCru>, abrir = true, colunas: string[] = CAMPOS) {
+/** `selecao` liga a coluna do checkbox (`onMarcar`) e `integravel` a coluna "Integrável" (`integravelCelula`) — como a ProdutosAba real quando `pode.editar`. */
+type Extras = { selecao?: boolean; integravel?: boolean };
+async function montar(cru: ReturnType<typeof produtoCru>, abrir = true, colunas: string[] = CAMPOS, extras: Extras = {}) {
   const l = lerLista({
     pagina: 1, por_pagina: 50, total: 1, contagens: { nao_integrados: 1, integrados: 0, todos: 1 }, campos: colunas,
     opcoes: { colecoes: [], etapas: [] }, pode: { editar: true, ver_custos: true, super: false, keywords: true },
@@ -119,6 +121,8 @@ async function montar(cru: ReturnType<typeof produtoCru>, abrir = true, colunas:
     root.render(createElement(ProdutosTabela, {
       lista: l, rascunhoDe, previas: {}, salvando: false, onAtualizar: () => {}, onKeywords: () => {}, onFotos: () => {},
       estadoCelula: () => createElement("span", null, "estado"),
+      ...(extras.integravel ? { integravelCelula: () => createElement("span", null, "integravel") } : {}),
+      ...(extras.selecao ? { selecao: { todos: false, alguns: false, onTodos: () => {}, marcado: () => false, onMarcar: () => {} } } : {}),
     }));
   });
   montados.push({ unmount: () => act(() => { root.unmount(); }) });
@@ -175,6 +179,33 @@ describe("ProdutosTabela — cabeçalho por cor sobre as sublinhas", () => {
     }
   });
 
+  // Ruling P19 (M5 da revisão T6): a tela real passa `selecao` (coluna do checkbox) e `integravelCelula` (coluna "Integrável") quando a pessoa pode editar; o cabeçalho
+  // precisa ter EXATAMENTE as mesmas células que a linha do produto nos 4 casos, e cada texto cai na coluna certa (nome do pai sob "Nome", tipo sob "Estado").
+  for (const [rotulo, extras] of [["sem as colunas extras", {}], ["com a coluna do checkbox (onMarcar)", { selecao: true }], ["com a coluna Integrável (integravelCelula)", { integravel: true }],
+    ["com as duas", { selecao: true, integravel: true }]] as [string, Extras][]) {
+    it(`o cabeçalho acompanha as colunas da linha do produto — ${rotulo}`, async () => {
+      const v = await montar(produtoCru({}), true, CAMPOS, extras);
+      const off = (extras.selecao ? 1 : 0) + (extras.integravel ? 1 : 0);
+      const produto = v.trs()[0];
+      expect(v.cabecalhos()).toHaveLength(2);
+      for (const tr of v.cabecalhos()) {
+        expect(tr.cells.length).toBe(produto.cells.length);
+        expect(tr.querySelector("input, button, select, textarea")).toBeNull();
+      }
+      const [a, b] = v.cabecalhos();
+      const sel = extras.selecao ? 1 : 0;
+      expect(a.cells[1 + sel].textContent).toBe("pai por cor"); // o tipo fica logo depois da seta, sob "Estado"
+      expect(a.cells[2 + off + CAMPOS.indexOf("nome")].textContent).toBe("Vestido Suelen Preto"); // sob "Nome"
+      expect(a.cells[2 + off + CAMPOS.indexOf("ref_sku")].textContent).toBe("VESU0012PR"); // sob "REF/SKU"
+      expect(b.cells[2 + off + CAMPOS.indexOf("ref_sku")].textContent).toBe("VESU0012OW");
+      // as sublinhas seguem alinhadas: mesma largura que o produto e o tamanho sob "Tamanho"
+      const subs = v.trs().filter((tr) => tr.cells[1 + sel]?.textContent === "sublinha");
+      expect(subs).toHaveLength(4);
+      for (const tr of subs) expect(tr.cells.length).toBe(produto.cells.length);
+      expect(subs.map((tr) => valorDe(tr.cells[2 + off + CAMPOS.indexOf("tamanho")]))).toEqual(["P", "M", "P", "M"]);
+    });
+  }
+
   it("cada coluna mostra o do PAI: nome, REF/SKU, cor base, cor apelido, título; tamanho (e o resto) fica vazio", async () => {
     const v = await montar(produtoCru({}));
     const [a, b] = v.cabecalhos();
@@ -210,7 +241,22 @@ describe("ProdutosTabela — cabeçalho por cor sobre as sublinhas", () => {
     expect(dentro(cabA, cabB).map((tr) => valorDe(v.celula(tr, "nome")))).toEqual(["Vestido Suelen Preto P", "Vestido Suelen Preto M"]);
   });
 
-  it("chaves das linhas únicas e fundo do cabeçalho DISTINTO do das sublinhas (só por token do tema)", async () => {
+  // Ruling P19 (M4 da revisão T6): o teste antigo "chaves únicas" só comparava `className`. Chave React duplicada ou ausente não quebra o render: o React só
+  // AVISA (`console.error`) — então o teste olha os avisos de verdade ao abrir o produto (2×2, cores não contíguas, integrável) e exige zero.
+  it("chaves React únicas: abrir o produto não gera nenhum aviso de chave duplicada/ausente (2×2, cores não contíguas, integrável)", async () => {
+    const erro = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await montar(produtoCru({}));
+      await montar(produtoCru({ seq: [[PRETO, "P"], [OFF, "P"], [PRETO, "M"]] }));
+      await montar(produtoCru({ estado: "integravel" }));
+      const avisos = erro.mock.calls.map((c) => c.map(String).join(" ")).filter((m) => /same key|unique "key"|key prop/i.test(m));
+      expect(avisos).toEqual([]);
+    } finally {
+      erro.mockRestore();
+    }
+  });
+
+  it("fundo do cabeçalho DISTINTO do das sublinhas (só por token do tema)", async () => {
     const v = await montar(produtoCru({}));
     const [cab] = v.cabecalhos();
     const [sub] = v.sublinhas();
@@ -314,6 +360,27 @@ describe("cabeçalho por cor — de onde vem cada valor (A6: a MESMA fonte das s
     expect(a.cells[1].textContent).toContain("Preto - Carvão");
     expect(b.cells[1].textContent).toContain("Off White");
     expect(b.cells[1].textContent).not.toContain(" - "); // sem apelido: só a cor
+    // N1 (revisão T6): um espaço entre "pai por cor" e a cor — sem ele, leitor de tela/cópia que ignora o `display:block` cola "pai por corPreto"
+    expect(a.cells[1].textContent).toBe("pai por cor Preto - Carvão");
+    expect(b.cells[1].textContent).toBe("pai por cor Off White");
+  });
+
+  // Ruling P19 (M6 da revisão T6): o gatilho é "falta a coluna COR BASE", não "falta qualquer coluna de cor" — com só o Apelido na tela, a cor sem apelido saía "pai por cor … —"
+  // sem dizer qual era a cor (o `corApelidoLabel` já junta cor + apelido).
+  it("só a coluna Cor apelido exibida (sem Cor base): a cor vai na célula de tipo, inclusive a cor SEM apelido", async () => {
+    const colunas = ["nome", "ref_sku", "cor_apelido", "titulo"];
+    const v = await montar(produtoCru({}), true, colunas);
+    const [a, b] = v.cabecalhos();
+    expect(a.cells[1].textContent).toBe("pai por cor Preto - Carvão");
+    expect(b.cells[1].textContent).toBe("pai por cor Off White");
+    expect(b.cells[2 + colunas.indexOf("cor_apelido")].textContent).toBe("—"); // a coluna do apelido segue dizendo "—" (a cor está no tipo)
+  });
+
+  it("só a coluna Cor base exibida (sem Cor apelido): a cor já está na coluna — o tipo fica só 'pai por cor'", async () => {
+    const v = await montar(produtoCru({}), true, ["nome", "ref_sku", "cor_base", "titulo"]);
+    const [a] = v.cabecalhos();
+    expect(a.cells[1].textContent).toBe("pai por cor");
+    expect(a.cells[2 + 2].textContent).toBe("Preto");
   });
 
   it("com coluna de cor exibida: a célula de tipo é SÓ 'pai por cor' (a cor já está na coluna)", async () => {

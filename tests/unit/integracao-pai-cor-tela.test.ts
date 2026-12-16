@@ -3,7 +3,7 @@
 //   • `resumoPaisGerarJson`/`contagemJsonGerado` (gerar-json.ts, puros): a linha nova do resultado do Gerar JSON;
 //   • IntegrarDialog: "Pais por cor N · Sublinhas M" (o dado SALVO do `integracao_previa`);
 //   • GerarJsonDialog (resultado): "N produtos · M pais por cor" (contados do JSON que a API entregou);
-//   • ApiAba › Acessos recentes: o cabeçalho "Linhas (pais + sublinhas)".
+//   • ApiAba › Acessos recentes: o cabeçalho "Linhas (produto + pais + sublinhas)" (Ruling P12: a contagem é o `count(*)` de integracao_linhas — inclui a linha do produto).
 // Fica num arquivo PRÓPRIO (e não em integracao-gerar-json.test.ts) porque aquele arquivo é da T4 (revisada em paralelo).
 // Componente = `createRoot` + `act` (mesmo molde de integracao-trava-tela.test.ts); Testing Library NÃO está instalada.
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -142,8 +142,8 @@ describe("GerarJsonDialog — o resultado mostra 'N produtos · M pais por cor'"
   });
 });
 
-describe("ApiAba › Acessos recentes — cabeçalho 'Linhas (pais + sublinhas)'", () => {
-  it("a coluna de linhas entregues diz que conta pais + sublinhas", async () => {
+describe("ApiAba › Acessos recentes — cabeçalho 'Linhas (produto + pais + sublinhas)'", () => {
+  it("a coluna de linhas entregues diz o que conta de verdade: produto + pais + sublinhas (o rótulo anterior omitia a linha do produto)", async () => {
     rpcSpy.mockImplementation(async (nome: string) => ({ data: nome === "integracao_acessos_listar" ? [] : null, error: null }));
     const { ApiAba } = await import("@/components/integracao/ApiAba");
     const v = await montar(h(ApiAba));
@@ -153,8 +153,9 @@ describe("ApiAba › Acessos recentes — cabeçalho 'Linhas (pais + sublinhas)'
     await act(async () => { aba!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, ctrlKey: false })); });
     await v.esperar();
     const cabecalhos = Array.from(document.body.querySelectorAll("th")).map((th) => th.textContent);
-    expect(cabecalhos).toContain("Linhas (pais + sublinhas)");
+    expect(cabecalhos).toContain("Linhas (produto + pais + sublinhas)");
     expect(cabecalhos).not.toContain("Linhas");
+    expect(cabecalhos).not.toContain("Linhas (pais + sublinhas)"); // o rótulo que mentia (não contava o produto)
     v.unmount();
   });
 });

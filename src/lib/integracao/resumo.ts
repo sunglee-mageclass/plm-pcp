@@ -11,9 +11,13 @@
 //   `l.valores`/`l.fotos` da mesma forma que `produtos.ts` já faz para `Retrato`/`LinhaRetrato` (mesmo padrão de leitura
 //   tolerante, `obj`/`arr`/`txt`).
 import { ordenarCampos, type CampoKey } from "@/lib/integracao/campos";
-import { TEXTO_PRECISA_CUSTO, formatarValor, textoFaltas, textoFotos, type Falta } from "@/lib/integracao/produtos";
+import {
+  TEXTO_PRECISA_CUSTO, aviamentosDe, formatarValor, textoAviamentos, textoFaltas, textoFotos, type AviamentoRetrato, type Falta,
+} from "@/lib/integracao/produtos";
 
-export type LinhaPrevia = { tipo: "produto" | "pai" | "variante"; valores: Partial<Record<string, string | null>>; fotos: string[] };
+/** `aviamentos` (tecav) é um ARRAY de objetos que o servidor manda DENTRO de `valores` só na linha do produto: sai de `valores` (que fica só com escalares) e vai para
+ *  o campo próprio — o mesmo tratamento do `retratoDe` da tabela (senão `String(array de objetos)` = "[object Object],[object Object]"). */
+export type LinhaPrevia = { tipo: "produto" | "pai" | "variante"; valores: Partial<Record<string, string | null>>; fotos: string[]; aviamentos: AviamentoRetrato[] };
 export type ProdutoPrevia = {
   modeloId: string; nome: string; ref: string | null; estado: string; reprovado: boolean; completo: boolean; faltas: Falta[];
   linhas: LinhaPrevia[]; assinatura: string | null;
@@ -43,8 +47,11 @@ function produtoDe(v: unknown): ProdutoPrevia {
     linhas: arr(obj(o.retrato).linhas).map(obj).map((l): LinhaPrevia => ({
       // R3 (pai por cor): "pai" NUNCA vira "produto" (o resumo conta pais e sublinhas por esse tipo)
       tipo: l.tipo === "pai" ? "pai" : l.tipo === "variante" ? "variante" : "produto",
-      valores: Object.fromEntries(Object.entries(obj(l.valores)).map(([k, x]) => [k, x === null || x === undefined ? null : String(x)])),
+      valores: Object.fromEntries(
+        Object.entries(obj(l.valores)).filter(([k]) => k !== "aviamentos").map(([k, x]) => [k, x === null || x === undefined ? null : String(x)]),
+      ),
       fotos: arr(l.fotos).filter((f): f is string => typeof f === "string"),
+      aviamentos: aviamentosDe(obj(l.valores).aviamentos),
     })),
     assinatura: ass && /^[0-9a-f]{64}$/.test(ass) ? ass : null,
   };
@@ -78,6 +85,7 @@ export const itensMarcar = (r: ResumoIntegrar): { modelo_id: string; assinatura:
   r.entram.map((p) => ({ modelo_id: p.modeloId, assinatura: p.assinatura as string }));
 export function celulaResumo(campo: CampoKey, linha: LinhaPrevia, produto: boolean): string {
   if (campo === "foto") return produto ? textoFotos(linha.fotos.length) : "—";
+  if (campo === "aviamentos") return produto ? textoAviamentos(linha.aviamentos) : "—";
   return formatarValor(campo, linha.valores[campo] ?? null);
 }
 export function listaNomes(nomes: string[]): string {

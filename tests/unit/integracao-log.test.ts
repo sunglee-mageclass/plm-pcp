@@ -29,6 +29,8 @@ describe("Log — detalhe legível (mockup 8)", () => {
     expect(textoDetalhe(l("integrar", { campos: 18, pais: 2, sublinhas: 6 }))).toBe("Retrato com 18 campos + 2 pais por cor + 6 sublinhas");
     // `pais: 0` é um dado de verdade (produto sem cor×tamanho no retrato novo): aparece, não cai no texto antigo
     expect(textoDetalhe(l("integrar", { campos: 18, pais: 0, sublinhas: 0 }))).toBe("Retrato com 18 campos + 0 pais por cor + 0 sublinhas");
+    // Ruling P12 (= P9 do Gerar JSON): singular certo — "1 pai por cor", nunca "1 pais por cor" (as sublinhas seguem como o texto de hoje)
+    expect(textoDetalhe(l("integrar", { campos: 18, pais: 1, sublinhas: 3 }))).toBe("Retrato com 18 campos + 1 pai por cor + 3 sublinhas");
     // log gravado ANTES do pai por cor: sem a chave `pais` = o texto de hoje, byte a byte
     expect(textoDetalhe(l("integrar", { campos: 18, sublinhas: 6 }))).toBe("Retrato com 18 campos + 6 sublinhas");
     expect(textoDetalhe(l("integrar", {}))).toBe("Retrato com 0 campos + 0 sublinhas");

@@ -128,7 +128,6 @@ function SeloReprovado({ p }: { p: ProdutoLista }) {
 const CAMPOS_DO_PAI = ["nome", "ref_sku", "titulo", "cor_base", "cor_apelido"] as const;
 type CampoDoPai = (typeof CAMPOS_DO_PAI)[number];
 const ehCampoDoPai = (k: string): k is CampoDoPai => (CAMPOS_DO_PAI as readonly string[]).includes(k);
-const COLUNAS_DE_COR: readonly string[] = ["cor_base", "cor_apelido"];
 
 /** Valores do cabeçalho da cor `varianteKey`. A6: a linha `pai` da MESMA fonte das sublinhas (retrato quando integrável) tem a
  *  palavra; `pais` (vivo) só entra no que a linha NÃO tem (chave ausente em `valores`). `null` gravado na linha fica `null` —
@@ -197,8 +196,9 @@ const LinhaProduto = memo(function LinhaProduto({
   // Pai por cor (T6): sem `pais` (banco antigo / fixture à mão) = sem cabeçalho, sublinhas soltas como sempre.
   const comCabecalho = (p.pais ?? []).length > 0;
   const grupos = aberto ? agruparPorCor(subs, comCabecalho) : [];
-  // Só mostra a cor no tipo se nenhuma coluna de cor está exibida (senão o cabeçalho já a mostra nas colunas de cor).
-  const corNoTipo = !campos.some((c) => COLUNAS_DE_COR.includes(c.key));
+  // A cor vai na célula de tipo quando a coluna COR BASE não está na tela (M6): com ela, o cabeçalho já a mostra na coluna; só com o Apelido, uma cor sem
+  // apelido ficaria "pai por cor … —" sem dizer qual é (o `corApelidoLabel` junta cor + apelido).
+  const corNoTipo = !campos.some((c) => c.key === "cor_base");
   const cabecalhoDaCor = (varianteKey: string) => {
     const d = dadosDoPai(p, varianteKey);
     return (
@@ -207,7 +207,7 @@ const LinhaProduto = memo(function LinhaProduto({
         <td />
         <td className="px-2 py-2">
           pai por cor
-          {corNoTipo && <span className="block font-normal text-muted-foreground">{corApelidoLabel(d.cor_base, d.cor_apelido)}</span>}
+          {corNoTipo && <>{" "}<span className="block font-normal text-muted-foreground">{corApelidoLabel(d.cor_base, d.cor_apelido)}</span></>}
         </td>
         {integravelCelula && <td />}
         {campos.map((c) => {

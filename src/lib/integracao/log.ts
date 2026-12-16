@@ -51,7 +51,7 @@ export function textoDetalhe(l: LinhaLog): string {
     // (sem a chave `pais`) = o texto de sempre.
     case "integrar":
       return d.pais !== undefined && d.pais !== null
-        ? `Retrato com ${Number(d.campos ?? 0)} campos + ${Number(d.pais)} pais por cor + ${Number(d.sublinhas ?? 0)} sublinhas`
+        ? `Retrato com ${Number(d.campos ?? 0)} campos + ${Number(d.pais)} ${Number(d.pais) === 1 ? "pai" : "pais"} por cor + ${Number(d.sublinhas ?? 0)} sublinhas`
         : `Retrato com ${Number(d.campos ?? 0)} campos + ${Number(d.sublinhas ?? 0)} sublinhas`;
     // Gerar JSON (entrega manual): `manual: true` no detalhe; `reexportacao: true` = já estava integrado (nada mudou)
     case "integrado":

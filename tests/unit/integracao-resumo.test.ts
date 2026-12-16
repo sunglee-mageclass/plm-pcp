@@ -53,6 +53,28 @@ describe("resumo do Integrar (integracao_previa — sempre o dado SALVO)", () =>
     expect(r.sublinhas).toBe(3 + 2);
     expect(lerResumo({ campos: ["nome"], produtos: [] }).pais).toBe(0);
   });
+  // Ruling P11 (bug do 53º, tecav): `aviamentos` vem como ARRAY de objetos dentro de `valores` da linha do produto — `String(array)` mostrava "[object Object],[object Object]" no resumo
+  // do Integrar. A célula passa pelo MESMO leitor tolerante da tabela (`aviamentosDe`) e pelo MESMO texto (`textoAviamentos`); a sublinha e o pai mostram "—".
+  it("aviamentos (array de objetos na linha do produto) vira texto legível — nunca '[object Object]'; pai e sublinha = '—'", () => {
+    const avi = [{ categoria: "Botão", subcategoria: "Madrepérola" }, { categoria: "Zíper", subcategoria: null }, { categoria: null, subcategoria: "Invisível" }];
+    const retrato = { v: 6, campos: ["nome", "aviamentos"], linhas: [
+      { tipo: "produto", ordem: 0, valores: { nome: "Blusa Brisa", aviamentos: avi }, fotos: [] },
+      { tipo: "pai", ordem: 1, variante_key: "kA", tamanho_key: null, valores: { nome: "Blusa Brisa Branco" }, fotos: [] },
+      { tipo: "variante", ordem: 2, variante_key: "kA", tamanho_key: "P", valores: { nome: "Blusa Brisa Branco P" }, fotos: [] }] };
+    const r = lerResumo({ campos: ["nome", "aviamentos"], produtos: [prod({ retrato })] });
+    const [produto, pai, variante] = r.entram[0].linhas;
+    expect(celulaResumo("aviamentos", produto, true)).toBe("Botão/Madrepérola, Zíper, Invisível");
+    expect(celulaResumo("aviamentos", pai, false)).toBe("—");
+    expect(celulaResumo("aviamentos", variante, false)).toBe("—");
+    // a linha do produto sem aviamentos (comprado) ou com lixo no lugar do array = "—"
+    const vazio = lerResumo({ campos: ["aviamentos"], produtos: [prod({ retrato: { v: 6, campos: ["aviamentos"], linhas: [
+      { tipo: "produto", ordem: 0, valores: { aviamentos: [] }, fotos: [] }] } }), prod({ modelo_id: "m2", retrato: { v: 6, campos: ["aviamentos"], linhas: [
+      { tipo: "produto", ordem: 0, valores: { aviamentos: "x" }, fotos: [] }] } })] });
+    expect(vazio.entram.map((p) => celulaResumo("aviamentos", p.linhas[0], true))).toEqual(["—", "—"]);
+    // nenhum valor escalar da linha carrega o array (mesmo cuidado do `retratoDe` da tabela)
+    for (const l of r.entram[0].linhas) for (const v of Object.values(l.valores)) expect(String(v)).not.toContain("[object Object]");
+    expect(Object.keys(produto.valores)).toEqual(["nome"]);
+  });
   it("Preço de custo marcado e sem ver custos = bloqueio (P-75 A); ninguém entra = bloqueio", () => {
     expect(lerResumo({ campos: ["preco_custo"], precisa_ver_custos: true, pode_ver_custos: false, produtos: [prod({})] }).bloqueio)
       .toBe(TEXTO_PRECISA_CUSTO);
