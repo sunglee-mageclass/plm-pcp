@@ -6,6 +6,7 @@
 //  - a tela (MaterialBlock): uma mensagem por cor, sem o aviso de "tamanhos somam" para a sobra.
 // Funções puras + 1 render do MaterialBlock; o diálogo em si (`ConfirmarSobraDialog`) tem teste próprio.
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { createElement, act } from "react";
 import { createRoot } from "react-dom/client";
@@ -191,12 +192,29 @@ describe("sobraPendentes — quem precisa de confirmação", () => {
     expect(sobraPendentes(a, a, new Set(["v1", "v2"]), LIVRE, NADA, CTX_SOBRA)).toEqual([]);
   });
 
-  it("rede de segurança (`revalidar`): toda cor na forma da sobra — vermelha OU 'confirmada' — ignorando as confirmações já dadas", () => {
-    const base = slot([confirmada(74), comSobra(75, { variante_tecido_id: "vt-v", cor_id: "c-v", label: "Verde", ordem: 2 })]);
+  it("rede de segurança (`revalidar`): toda cor tocada cujo total não se encaixa — vermelha, 'confirmada' OU 'não se encaixa' (linha repartida) — ignorando as confirmações já dadas", () => {
+    const antiga = cor({ variante_tecido_id: "vt-r", cor_id: "c-r", label: "Rosa", ordem: 3, grade_total: 74, grades: { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 } });
+    const base = slot([confirmada(74), comSobra(75, { variante_tecido_id: "vt-v", cor_id: "c-v", label: "Verde", ordem: 2 }), antiga, comPc(cor({ variante_tecido_id: "vt-e", cor_id: "c-e", label: "Exata", ordem: 4 }), 72, CTX, GRADE)]);
     const a = arv(base);
     const chaves = new Set(base.materiais[0].variantes.map((v) => chaveSobra("s1", v)));
     const r = sobraPendentes(a, a, new Set(["s1"]), LIVRE, chaves, { ...CTX_SOBRA, modo: "revalidar" });
-    expect(r.map((i) => i.cor)).toEqual(["Azul", "Verde"]);
+    expect(r.map((i) => i.cor)).toEqual(["Azul", "Verde", "Rosa"]); // a "Exata" (72 = 8 × 9) não tem sobra: fora
+  });
+
+  it("proporção do card MUDOU em jsonb cru com os MESMOS pesos (ex.: entrou a chave 42|G: 0): `comProporcao` não refaz nada, mas o servidor refaz toda linha do card — a linha repartida (74 = 8/16/25/25) já pergunta ANTES", () => {
+    const antiga = cor({ grade_total: 74, grades: { "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 } });
+    const { "42|G": _g, ...semChave } = P1233;
+    const base = slot([antiga], { proporcoes: semChave });
+    const mesmosPesosOutroJson = comProporcao(base, { ...semChave, "42|G": 0 }, GRADE);
+    expect(mesmosPesosOutroJson.materiais[0].variantes[0].grades).toEqual(antiga.grades); // a tela não refez (os pesos são os mesmos)…
+    const r = sobraPendentes(arv(mesmosPesosOutroJson), arv(base), new Set(["s1"]), LIVRE, NADA, CTX_SOBRA);
+    expect(r.map((i) => [i.cor, i.total])).toEqual([["Azul", 74]]); // …e o servidor refaria a conta: sobra 2 sem confirmação
+    // a mesma linha com a proporção IGUAL à da base não pergunta (o servidor a mantém como está)
+    expect(sobraPendentes(arv(base), arv(base), new Set(["s1"]), LIVRE, NADA, CTX_SOBRA)).toEqual([]);
+    // vaga SEM card não tem essa regra (o `_arvore` leva os tamanhos como estão)
+    const semCard = slot([antiga], { id: "sv", modelo_id: null, proporcoes: semChave });
+    const semCardMudou = { ...semCard, proporcoes: { ...semChave, "42|G": 0 } };
+    expect(sobraPendentes(arv(semCardMudou), arv(semCard), new Set(["sv"]), LIVRE, NADA, CTX_SOBRA)).toEqual([]);
   });
 
   it("SobraPendenteError leva a lista", () => {
@@ -403,9 +421,9 @@ describe("MaterialBlock — uma mensagem por cor (§13.3)", () => {
 
 // ─────────────────────────────────────────── a fiação do Sheet (asserções de fonte, como o resto do Plan. Tecido) ───────────────────────────────────────────
 describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar card, e as marcas nunca vão ao banco", () => {
-  const sheet = readFileSync("src/components/plan-tecido/PlanTecidoSheet.tsx", "utf8");
-  const card = readFileSync("src/components/plan-tecido/ModelCard.tsx", "utf8");
-  const bloco = readFileSync("src/components/plan-tecido/MaterialBlock.tsx", "utf8");
+  const sheet = ler("src/components/plan-tecido/PlanTecidoSheet.tsx");
+  const card = ler("src/components/plan-tecido/ModelCard.tsx");
+  const bloco = ler("src/components/plan-tecido/MaterialBlock.tsx");
 
   it("o `modelo_grades` vivo traz as 4 marcas (o CARD manda no estado da cor — O4) e entram na grade do ModeloReal", () => {
     expect(sheet).toContain("modelo_grades(variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em, grade_total_por, grade_total_em)");
@@ -473,3 +491,4 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
 });
 
 const conta = (texto: string, trecho: string) => texto.split(trecho).length - 1;
+const ler = (r: string) => readFileSync(resolve(__dirname, "../..", r), "utf8");

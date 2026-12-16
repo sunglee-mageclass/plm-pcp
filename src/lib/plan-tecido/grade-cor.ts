@@ -114,6 +114,13 @@ function mapaIgual(a: Record<string, number> | null | undefined, b: Record<strin
   return ks.length === Object.keys(y).length && ks.every((k) => k in y && Number(x[k]) === Number(y[k]));
 }
 
+/** A proporção do slot (não vazia) é DIFERENTE da que a base tinha, em jsonb cru? É exatamente o `v_prop_mudou` do gravador do servidor (`_proporcoes IS DISTINCT FROM` a gravada): ele refaz TODA linha do card pela conta nova —
+ *  mesmo quando os PESOS são os mesmos (`comProporcao` não refaz nesse caso: adicionar uma chave de peso 0, por exemplo). Sem base = false (não dá para afirmar). */
+export function proporcaoMudouNaBase(baseSlot: Pick<PtSlot, "proporcoes"> | null | undefined, slot: Pick<PtSlot, "proporcoes">): boolean {
+  if (!baseSlot || Object.keys(slot.proporcoes ?? {}).length === 0) return false;
+  return !mapaIgual(baseSlot.proporcoes, slot.proporcoes);
+}
+
 /** A variante da BASE (o que o servidor tinha na última carga) casada com `v` pela chave de cor (`variante_tecido_id`, ou cor+apelido da planejada), no Tecido 1 do slot da base. */
 export function varianteDaBase(base: Pick<PtSlot, "materiais"> | null | undefined, v: PtVariante): PtVariante | undefined {
   const t1 = base?.materiais?.find(ehTecido1);

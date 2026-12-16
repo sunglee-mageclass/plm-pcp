@@ -10,7 +10,7 @@ import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "./types";
 import { atendimentoDoBloco, complementaReal, ehTecido1, igual } from "./atendimento";
 import { varKey } from "./calc";
 import { marcasDe } from "./engine";
-import { comPc, estadoDaCorPt, naoUsada, tipoDoSlot } from "./grade-cor";
+import { comPc, estadoDaCorPt, naoUsada, proporcaoMudouNaBase, tipoDoSlot } from "./grade-cor";
 import { slotDaBase } from "./tamanho-tocado";
 import { temDistribuicao } from "@/lib/distribuicao-produto";
 import { sobraDaProporcao } from "@/lib/grade-proporcao";
@@ -191,9 +191,10 @@ export type CtxSobra = {
   tamanhos: string[];
   /** o caminho da foto pela hierarquia modelo > croqui > desenho técnico > referência (`fotoPrincipal`): quem chama lê as 4 colunas CRUAS do card (vaga sem card: `{ fotos_referencia: slot.referencia_paths }`) */
   fotoDe: (slot: PtSlot) => string | null;
-  /** `salvar` (padrão) = a cor está em "sobra" (vermelho: total digitado agora, sem marca válida). `criar` = o "Criar card": o card NOVO refaz a conta pelo servidor, então toda cor com sobra
-   *  que não tem a confirmação VÁLIDA da vaga (a que o card herdaria) pergunta — inclusive a que hoje é "não se encaixa" (total = soma repartida, sem marca). `revalidar` = a rede de segurança depois do
-   *  `sobra_nao_confirmada` do servidor: TODA cor na forma da sobra (vermelha ou confirmada), ignorando as confirmações já dadas. */
+  /** `salvar` (padrão) = a cor está em "sobra" (vermelho: total digitado agora, sem marca válida) — e, na vaga COM card, também a cor com total que não se encaixa quando a proporção do card mudou em jsonb cru (o
+   *  servidor refaz TODA linha do card pela conta nova nesse caso, mesmo com os mesmos pesos, e recusa a sobra sem confirmação). `criar` = o "Criar card": o card NOVO refaz a conta pelo servidor, então toda cor com
+   *  sobra que não tem a confirmação VÁLIDA da vaga (a que o card herdaria) pergunta — inclusive a que hoje é "não se encaixa" (total = soma repartida, sem marca). `revalidar` = a rede de segurança depois do
+   *  `sobra_nao_confirmada` do servidor: TODA cor tocada cujo total não se encaixa na proporção (vermelha, confirmada, "não se encaixa" ou "não fecha"), ignorando as confirmações já dadas. */
   modo?: "salvar" | "criar" | "revalidar";
   /** as vagas COM card que realmente vão ao banco neste Salvar (`vagasParaCards`); as outras com card não perguntam (o servidor nem as recebe). Ausente = sem esse filtro. */
   comCardQueVao?: ReadonlySet<string>;
@@ -220,6 +221,7 @@ export function sobraPendentes(
         const t1 = (slot.materiais ?? []).find(ehTecido1);
         if (!t1) continue;
         const baseSlot = slotDaBase(base, slot);
+        const propMudou = comCard && proporcaoMudouNaBase(baseSlot, slot);
         for (const v of t1.variantes) {
           if (naoUsada(v) || temDistribuicao(v.distribuicao)) continue;
           if (comCard && !v.variante_tecido_id) continue;
@@ -228,10 +230,11 @@ export function sobraPendentes(
           const estado = estadoDaCorPt(v, slot, ctx.tamanhos, baseSlot);
           const total = Number(v.grade_total) || 0;
           const tipo = tipoDoSlot(slot);
+          const sobra = sobraDaProporcao(total, slot.proporcoes, ctx.tamanhos, tipo);
           const pergunta =
-            modo === "salvar" ? estado.tipo === "sobra"
-            : modo === "criar" ? estado.tipo !== "confirmada" && sobraDaProporcao(total, slot.proporcoes, ctx.tamanhos, tipo) > 0
-            : estado.tipo === "sobra" || estado.tipo === "confirmada";
+            modo === "salvar" ? estado.tipo === "sobra" || (propMudou && sobra > 0)
+            : modo === "criar" ? estado.tipo !== "confirmada" && sobra > 0
+            : sobra > 0;
           if (!pergunta) continue;
           out.push({
             chave,
