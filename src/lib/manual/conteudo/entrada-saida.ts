@@ -80,7 +80,7 @@ const OC_TECIDO: SecaoConteudoManual[] = [
       { campo: "fazer-pedido", rotulo: "Como fazer um pedido de tecido", ajuda: [
         { tipo: "passos", itens: [
           "Clique em “Nova OC de Tecido”.",
-          "Preencha o cabeçalho (seção 1): o Fornecedor, o Responsável, a Data do Pedido e a Data Prevista de Entrega. Deixe o Número do Pedido em branco para o sistema sugerir o próximo.",
+          "Preencha o cabeçalho (seção 1): o Fornecedor, o Responsável, a Data do Pedido e a Data Prevista de Entrega. Deixe o Número do Pedido em branco para o sistema sugerir o próximo. A Entrada (opcional) diz a que coleção, mês e ano a compra pertence: comece a digitar e escolha nas sugestões.",
           "Informe o Prazo de Pagamento em dias corridos separados por barra (ex.: “30/60/90” = 3 parcelas a pagar) e, se o tecido vier em etapas, quantas entregas parceladas.",
           "Nos Itens (seção 2), escolha o tecido e marque as variantes (cores). Para cada variante, informe a quantidade pedida e o preço; quando o tecido é comprado por quilo, informe o rendimento (m/kg).",
           "Se tiver, anexe o PDF do pedido (seção 3). Salve: a OC nasce como “Encomendada”.",
@@ -132,6 +132,22 @@ const OC_TECIDO: SecaoConteudoManual[] = [
       ] },
       { campo: "parcelas_pagar", rotulo: "Parcelas a pagar (derivado)", ajuda: [p("Quantas parcelas a pagar saem do prazo. É só leitura — vem do campo Prazo de Pagamento.")] },
       { campo: "entregas_parceladas", rotulo: "Entregas parceladas (qtd)", ajuda: [p("Em quantas entregas o tecido vai chegar. Cada entrega vira uma linha de parcela de recebimento, com data prevista.")] },
+      { campo: "entrada", rotulo: "Entrada", quando: "opcional", ajuda: [
+        p("Um campo de texto livre, logo acima das Observações de Entrega, para dizer a que entrada esta compra pertence — por exemplo “entrada de Novembro, coleção Resort 27, R1”. Escreva do jeito que quiser."),
+        p("Enquanto você digita, o sistema sugere: ao escrever o começo do nome de uma coleção, de uma subcoleção, de um mês ou de um ano, abre uma lista logo abaixo do campo (digite “N” para achar Novembro, ou “R” para as coleções que começam com R). Escolha com um clique, ou use as setas e Enter (ou Tab): o nome completo entra no texto no lugar do pedaço que você digitou. Esc fecha a lista, e Enter com a lista fechada não faz nada — não salva a OC."),
+        p("Nas lojas que escrevem os meses como número (01, 02…), a sugestão aparece como “11 (Novembro)” e digitar “N” continua achando o mês."),
+        p("Só vira dado o que você escolhe na lista. Cada escolha aparece embaixo do campo como um chip — “Coleção: Resort 27”, “Subcoleção: R1”, “Mês: Novembro”, “Ano: 2027” — e é isso que a OC guarda como informação de verdade (e que serve de filtro). Se você digita “Novembro” inteiro sem escolher da lista, fica só texto, sem chip. Cada Entrada guarda uma coleção, uma subcoleção, um mês e um ano: vale a última que você escolher."),
+        p("A subcoleção só é sugerida depois de escolher a coleção, e só as dessa coleção (escolhendo Resort 27, aparecem as subcoleções dela, como R1 e R2)."),
+        p("Apagar do texto a palavra que veio da sugestão tira o dado dela: o chip some junto (e, se você apaga a coleção, a subcoleção vai junto). O × do chip faz o contrário: tira só o dado e deixa o texto como está."),
+        p("Nada é gravado até o Salvar, como no resto da OC. Se as sugestões não carregarem, aparece “Sugestões indisponíveis.” com o botão “Tentar de novo”: o campo continua aceitando texto livre e isso não trava o Salvar — só não nasce dado, porque ele só nasce de uma escolha. Quem só pode ver a OC vê o texto e os chips, sem o ×."),
+        p("Para que serve o que você escolhe:"),
+        { tipo: "lista", itens: [
+          "Na lista de OCs (abas Encomendadas e Recebidas), o botão Filtros ganha 4 filtros: “Entrada · Coleção”, “Entrada · Subcoleção”, “Entrada · Mês” e “Entrada · Ano”. Eles valem pelo dado que você escolheu (os chips), não pelo texto livre.",
+          "Na impressão da OC, o texto da Entrada sai antes das Observações de entrega (sem Entrada, o bloco nem aparece).",
+          "No Exportar › Tecido a Entrada ganha 5 colunas, só nas linhas de pedido (veja a tela Exportar dados); para separar por Entrada, use as colunas no Excel.",
+        ] },
+        p("Quem mudou a Entrada, e quando, fica registrado na Auditoria (com os nomes “Entrada”, “Entrada · Coleção”, “Entrada · Subcoleção”, “Entrada · Mês” e “Entrada · Ano”; o mês aparece pelo nome, como Novembro)."),
+      ] },
     ],
   },
   {
