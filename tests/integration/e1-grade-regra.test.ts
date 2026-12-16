@@ -516,8 +516,10 @@ describe.skipIf(!RODA)("E1 T1 — conta única da grade, fora da proporção, fo
       // T4 (20261231160000): com ela viva ha mais 2 (`_e1_card_vinculos_oc` e `_e1_card_gravar_do_plano`; as outras 2 `_e1_*` dela sao `_salvar_plan_tecido_cards_core` e o wrapper, sem o prefixo)
       // T5 (20261231170000): com ela viva ha mais 8 (as `_e1_correcao_*`: foto, prog_foto, lista_core, lista, hash, card, rodar, desfazer)
       // D1 (20261231175000, delta da sobra): com ela viva ha mais 5 `_e1_*` (_e1_destrinchar_mr, _e1_pesos_reduzidos, _e1_sobra, _e1_sobra_aceita, _e1_autor_preencher_rodar; `fn_e1_grade_marcas` nao tem o prefixo)
+      // D2 (20261231176000, gravação da sobra): com ela viva ha mais 2 `_e1_*` (_e1_audit_sobra e _e1_plano_marcas_aplicar) — Ruling 91: sob os ganchos E1_TXN/E1_TRAVA_TXN ela ja esta viva e a conta certa e 28 (6+4+1+2+8+5+2)
       const m175 = E1_MIGS.find((m) => m.id === "175000")!;
-      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0) + (await e1Viva(c, E1_MIGS[2]) ? 1 : 0) + (await e1Viva(c, E1_MIGS[3]) ? 2 : 0) + (await e1Viva(c, E1_MIGS[4]) ? 8 : 0) + (await e1Viva(c, m175) ? 5 : 0));
+      const m176 = E1_MIGS.find((m) => m.id === "176000")!;
+      expect(todas.length).toBe(6 + (await e1Viva(c, E1_MIGS[1]) ? 4 : 0) + (await e1Viva(c, E1_MIGS[2]) ? 1 : 0) + (await e1Viva(c, E1_MIGS[3]) ? 2 : 0) + (await e1Viva(c, E1_MIGS[4]) ? 8 : 0) + (await e1Viva(c, m175) ? 5 : 0) + (await e1Viva(c, m176) ? 2 : 0));
     });
   });
 

@@ -173,7 +173,7 @@ async function imprimir(modelo: OcDocModelo) {
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => { root!.render(createElement(OcDocumentoPrint, { modelo })); });
-  return (document.querySelector(".print-area")?.textContent ?? "").replace(/ /g, " ");
+  return (document.querySelector(".print-area")?.textContent ?? "").replace(/\u00a0/g, " ");
 }
 afterEach(async () => {
   await act(async () => { root?.unmount(); });

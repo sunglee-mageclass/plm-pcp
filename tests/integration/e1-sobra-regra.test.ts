@@ -21,6 +21,11 @@ import { proporcaoDoTamanho } from "@/lib/distribuicao-produto";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const RODA = hasDb && ehBancoLocal();
+// Ruling 91 (revisão final da E1): sob os ganchos de ENSAIO da frente (E1_TXN=1 = 130000…176000; E1_TRAVA_TXN=1 = até a 180000) a 175000 JÁ está viva em toda txn. Os 6 casos marcados com `semEnsaio` aplicam a PRÓPRIA
+// 175000 (colunas ausentes → ida → DEPOIS, `_down`, `_down_drop`, guarda) e só têm sentido partindo do banco SEM ela — sob o gancho dariam falso vermelho (colunas já existem; o gatilho da 180000 depende da coluna) — então PULAM
+// (o motivo aparece no skip). Sem gancho (o modo normal e o do kit) rodam como sempre.
+const ENSAIO = process.env.E1_TXN === "1" || process.env.E1_TRAVA_TXN === "1";
+const MOTIVO_ENSAIO = "gancho E1_TXN/E1_TRAVA_TXN: a 175000 já está viva na txn e este caso aplica a própria migration (Ruling 91) — rode sem o gancho";
 const T = TENANT_TESTE;
 const M175 = E1_MIGS.find((m) => m.id === "175000")!;
 const MIG = M175.mig;
@@ -538,7 +543,8 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
     });
   });
 
-  it("colunas: as 4 em modelo_grades e as 4 em plan_tecido_variantes (uuid / timestamptz, nulas, sem default, sem FK)", async () => {
+  it("colunas: as 4 em modelo_grades e as 4 em plan_tecido_variantes (uuid / timestamptz, nulas, sem default, sem FK)", async (ctx) => {
+    if (ENSAIO) ctx.skip(MOTIVO_ENSAIO);
     await withTx(async (c) => {
       await antes(c);
       for (const t of TABELAS) expect(await colunas(c, t), t).toEqual([]);
@@ -814,7 +820,8 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
     });
   });
 
-  it("trava: a ida toma AccessExclusive só em modelo_grades e plan_tecido_variantes (ADD COLUMN) e ShareRowExclusive (CREATE TRIGGER); nada em auth/storage/realtime; a 2ª ida não toma trava de tabela nenhuma", async () => {
+  it("trava: a ida toma AccessExclusive só em modelo_grades e plan_tecido_variantes (ADD COLUMN) e ShareRowExclusive (CREATE TRIGGER); nada em auth/storage/realtime; a 2ª ida não toma trava de tabela nenhuma", async (ctx) => {
+    if (ENSAIO) ctx.skip(MOTIVO_ENSAIO);
     await withTx(async (c) => {
       await antes(c);
       const pid = (await um<{ p: number }>(c, "SELECT pg_backend_pid() AS p")).p;
@@ -850,7 +857,8 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
     });
   });
 
-  it("idempotente: 2ª ida = mesmos md5, mesmas colunas, 1 gatilho, 1 assinatura por nome; a ida é ASCII e a pós-condição confere o DEPOIS", async () => {
+  it("idempotente: 2ª ida = mesmos md5, mesmas colunas, 1 gatilho, 1 assinatura por nome; a ida é ASCII e a pós-condição confere o DEPOIS", async (ctx) => {
+    if (ENSAIO) ctx.skip(MOTIVO_ENSAIO);
     await withTx(async (c) => {
       await antes(c);
       for (const f of [MIG, DOWN, DOWN_DROP]) expect(ASCII.test(readFileSync(ROOT + f, "utf8")), f).toBe(true);
@@ -867,7 +875,8 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
     });
   });
 
-  it("guarda da ida (e1b7_dep): dependência com outro texto, redefinida com texto alheio, estado misto (5 de 6 novas) e colunas pela metade → P0001 e NADA muda", async () => {
+  it("guarda da ida (e1b7_dep): dependência com outro texto, redefinida com texto alheio, estado misto (5 de 6 novas) e colunas pela metade → P0001 e NADA muda", async (ctx) => {
+    if (ENSAIO) ctx.skip(MOTIVO_ENSAIO);
     await withTx(async (c) => {
       await antes(c);
       const defDe = async (sig: string) => (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [sig])).d;
@@ -912,7 +921,8 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
     });
   });
 
-  it("_down: devolve os 4 ANTES, DROPa as 5 novas, NEUTRALIZA o gatilho (liga/segue, colunas ficam); idempotente; o gatilho neutro não carimba nem limpa", async () => {
+  it("_down: devolve os 4 ANTES, DROPa as 5 novas, NEUTRALIZA o gatilho (liga/segue, colunas ficam); idempotente; o gatilho neutro não carimba nem limpa", async (ctx) => {
+    if (ENSAIO) ctx.skip(MOTIVO_ENSAIO);
     await withTx(async (c) => {
       await antes(c);
       const base = await qtdFuncoesPublic(c);
@@ -964,7 +974,8 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
     });
   });
 
-  it("_down_drop: remove gatilho, função e as 8 colunas; recusa sem o _down antes, com função que ainda cita as colunas, e com dado nas colunas sem a GUC de confirmação", async () => {
+  it("_down_drop: remove gatilho, função e as 8 colunas; recusa sem o _down antes, com função que ainda cita as colunas, e com dado nas colunas sem a GUC de confirmação", async (ctx) => {
+    if (ENSAIO) ctx.skip(MOTIVO_ENSAIO);
     await withTx(async (c) => {
       await antes(c);
       await aplicarArquivo(c, MIG);
