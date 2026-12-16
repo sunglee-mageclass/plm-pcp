@@ -158,7 +158,7 @@ dia da geração). Inverso `supabase/rollback/…_down.sql` (neutro) + `…_down
 |---|---|---|
 | `integracao_linhas` | `ADD COLUMN variante_key uuid`, `ADD COLUMN tamanho_key text` (nullable; AccessExclusive por um instante); CHECK `integracao_linhas_tipo_chk` → `IN ('produto','pai','variante')` (DROP + ADD; horário calmo); índice único parcial `integracao_linhas_pai_unico (modelo_id, variante_key) WHERE tipo='pai'` (recusa 23505 traduzida em `erro-mensagem.ts`, como o B4) | — |
 | `_sku_config_sem_tamanho(jsonb)` | NOVA (D3) | não existe |
-| `_integracao_retrato_core` | linhas `pai` (D1/D2), falta "sem SKU até a cor" (D3), peso do comprado por cor, `v=6` | `6727ce08` |
+| `_integracao_retrato_core` | linhas `pai` (D1/D2), falta "sem SKU até a cor" (D3), `v=6` (o peso por cor do comprado NÃO entra: D2/R5) | `6727ce08` |
 | `integracao_marcar` | INSERT grava `variante_key`/`tamanho_key` das linhas do retrato (pai e variante); Log `integrar` ganha `pais: N` (hoje `sublinhas = linhas − 1`, passa a contar só `variante`) | `da016da4` |
 | `_integracao_ler` | o `jsonb_build_object` da linha ganha `variante_key`, `tamanho_key` (o `tipo` já vai); resto IGUAL (página, cursor, reprovado) — 1ª redefinição desde a A2 (`1ac58b34` deixa de valer no CLAUDE.md) | `1ac58b34` |
 | `integracao_gerar_json_ler` | ESPELHO da mesma CTE (anti-drift `integracao-11-gerar-json.test.ts` muda junto) | `5ba46a17` |
@@ -220,7 +220,7 @@ linhas `pai` em `integracao_linhas` — a API velha o entrega como hoje (fallbac
   devolve tipo/keys; `gerar_json_ler` espelho (anti-drift do texto da CTE atualizado); exemplo modo teste; `listar` acende
   `sublinhas` ao trocar Formato do SKU; falta "sem SKU até a cor"; helper SQL × fixture; `_down` apaga pais e restaura CHECK.
 
-## Kit de deploy (banco ANTES do site; site novo + banco velho = fallback D5 funciona, mas sem pais → publicar o site logo após)
+## Kit de deploy (banco ANTES do site; site novo + banco velho: o fallback D5 só vale para produto SEM variantes — produto COM variantes e sem linha `pai` dá 500 (fail-closed), por isso o banco vai antes e o Passo 0 exige 0 integrável → publicar o site logo após)
 
 **Passo 0 (produção, READ ONLY — PARE se diferente):** `SELECT count(*) FROM integracao_produtos WHERE estado IN
 ('integravel','integrado')` = **0** (decisão 3; ≠ 0 ⇒ PARAR e perguntar ao dono: reprocesso ou voltar+marcar) ·

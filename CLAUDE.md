@@ -1200,7 +1200,7 @@ e verifique** — o repo muda rápido.
     A2; 2 fases: `_integracao_ler_loja` (→ `_integracao_ler`) → links assinados das fotos → `_integracao_confirmar`; só as
     `_integracao_*` da rota (`_ler_loja`, `_ler`, `_confirmar`, `_limpar`) têm EXECUTE p/ `service_role`; teto
     por IP no binding `ratelimits` `INTEGRACAO_TETO_IP`; página padrão 50 produtos — P-89 A, faixa 1–500, acima de 100 só com
-    Workers Paid; a resposta traz `pagina: {limite, maximo}`). Estados `nao_integravel → integravel` (marcar, com a assinatura
+    Workers Paid; a resposta traz `pagina: {limite, maximo}` — ganha `produtos` na Release PC, abaixo). Estados `nao_integravel → integravel` (marcar, com a assinatura
     HMAC do retrato do resumo) `→ integrado` (a API confirmou a entrega) `→ nao_integravel` (voltar SÓ de integrável;
     desfazer SÓ super admin, com motivo). **Trava no BANCO** (`trg_zz_integracao_trava*`, últimos na ordem alfabética; CONSTRAINT
     TRIGGER adiado nas variantes do espelho): produto integrável/integrado não muda os campos marcados + SEMPRE `tamanho_tipo`,
@@ -1304,7 +1304,7 @@ e verifique** — o repo muda rápido.
     **Release A2 — resposta em OBJETOS + `loja` obrigatório (out/2026, P-222 B/P-223 A/P-224 B+/P-225 A; `20261030130000`;
     plano `.superpowers/sdd/2026-10-03-api-objetos/plan.md`):** a v1 (MESMO endereço, `versao` segue 1) TROCOU de formato: saem
     `colunas`/`linhas`; a resposta é `{versao, modo, loja{id,nome}, gerado_em, pagina{limite,maximo}, produtos[…],
-    proximo_cursor}` e cada produto é UM objeto `{produto_id, loja_id, loja_nome, integrado_em, <chave>: valor…, variantes[…]}`
+    proximo_cursor}` e cada produto é UM objeto (vira UM objeto por COR na Release PC, abaixo) `{produto_id, loja_id, loja_nome, integrado_em, <chave>: valor…, variantes[…]}`
     com TODAS as variantes aninhadas no mesmo formato (a variante não tem `variantes`; produto sem variantes ⇒ `[]`). Chaves = as
     chaves FIXAS do layout (`_integracao_layout`, minúsculas sem acento: nome, ref_sku, preco_anterior, preco_venda, peso, ncm,
     preco_custo, cor_base, cor_apelido, tamanho, titulo, descricao, keywords, metatag, comprimento, largura, altura, foto,
@@ -1414,7 +1414,7 @@ e verifique** — o repo muda rápido.
     `integracao_linhas` ≠ 0 (legado com variantes e sem linha `pai` = 500 fail-closed); **P1 = A:** loja sem Formato do SKU (`partes` NULL/`[]`) ou cor sem sigla =
     FALTA `N cor(es) sem SKU até a cor (ex.: <cor>)` (só com `ref_sku` marcado; hoje atinge 1 produto na French e 2 na Delight — avisar o dono no deploy) e o produto
     não fica integrável (produto sem REF já era falta `REF`, sem ramo especial). **SKU do pai = o SKU completo MENOS SÓ o tamanho** (Formato do SKU da loja sem a parte
-    `tamanho`; o separador `tamanho|próx` vira `ant|próx`); no futuro o código do fornecedor entra no SKU ANTES do tamanho e o pai o herda sem mudar esta regra.
+    `tamanho`; o separador `tamanho|próx` vira `ant|próx`); no futuro o código do fornecedor entra no SKU (posição ainda não fixada pelo dono) e o pai o herda sem mudar esta regra.
     **`300000` (schema):** `integracao_linhas` ganha `variante_key uuid` e `tamanho_key text` (nullable); o CHECK `integracao_linhas_tipo_chk` passa a 3 valores
     (`produto|pai|variante`); índice único parcial `integracao_linhas_pai_unico (modelo_id, variante_key) WHERE tipo = 'pai'` (23505 traduzido em `erro-mensagem.ts`,
     como o B4); helper NOVO `_sku_config_sem_tamanho(jsonb)` (IMMUTABLE STRICT, REVOKE dos 3) ⇄ espelho TS `formatoAteCor` (anti-drift
@@ -1431,29 +1431,36 @@ e verifique** — o repo muda rápido.
     e anti-drift `integracao-11-gerar-json`) · `integracao_gerar_json_ler` 5ba46a17 → afd57bd3 · `integracao_listar` 5fd15e4b → de5de4e2 (+ helper 4646501a;
     ACL/atributos iguais aos de antes; `_exportar_produtos_core` 894a1594 NÃO foi tocado). **Site:** `montarResposta` (`resposta.ts`) monta 1 objeto por pai
     (`variantes` = as linhas `variante` do mesmo `variante_key`); **`cor_chave`** = 5ª chave de IDENTIFICAÇÃO (`produto_id, cor_chave, loja_id, loja_nome,
-    integrado_em`) = o `variante_key` (uuid estável de cor+apelido), RESERVADA (`CHAVES_RESERVADAS`), em todo item (pai E filha) e SEMPRE presente (`null` no produto
-    sem cor × tamanho: sem linha `pai`, 1 objeto com `cor_chave: null` e `variantes: []`); **`pagina.produtos`** = nº de MODELOS da resposta —
+    integrado_em`) = o `variante_key` (uuid estável de cor+apelido), RESERVADA (`CHAVES_RESERVADAS`), em todo item (pai E filha) e SEMPRE presente (`null` SÓ no produto
+    SEM variantes: sem linha `pai`, 1 objeto com `cor_chave: null` e `variantes: []`; produto com tamanho e sem cor tem pai com `cor_chave` preenchida — a de
+    `_sku_variante_key(NULL,NULL)`); **`pagina.produtos`** = nº de MODELOS da resposta —
     `limite`/`maximo`/cursor/confirmar seguem contando PRODUTOS (D21 "a família nunca se divide"), então `produtos[]` pode ter MAIS itens que `limite`
     (`RespostaLer.pagina` de entrada segue `{limite, maximo}`); ligação no ERP: pai = `produto_id` + `cor_chave`, variante = `produto_id` + `ref_sku`. `validarFormato`
     falha fechado (500) com pai repetido, `variante_key` vazia ou variante sem pai. **A1 (bug do 53º/tecav, corrigido junto):** o banco entrega `aviamentos` POSICIONAL
     e o site o tratava como chave reservada (500 em toda chamada de loja com o campo marcado); `traduzirAviamentos` converte antes de validar (rota, modo teste, Gerar
     JSON e `montarResposta`). Telas: `produtos.ts` (`retratoDe` com 3 tipos), `IntegrarDialog` "Pais por cor N · Sublinhas M", Gerar JSON "N produtos · M pais por cor",
-    Log, aba API ("Linhas (pais + sublinhas)") e Integração › Produtos com as sublinhas sob 1 cabeçalho por cor (só leitura); **Manual da API** (identificação por cor,
-    `cor_chave`, `pagina.produtos`, exemplos, FAQ, checklist) + 1 frase no Exportar ("SKU · Até cor") e no Importar fotos por cor. **Impacto cruzado (mapa-impacto):**
+    Log ("1 pai por cor"/"N pais por cor"), aba API ("Linhas (produto + pais + sublinhas)": o número é o `count(*)` de `integracao_linhas`, que inclui a linha do
+    produto) e Integração › Produtos com as sublinhas sob 1 cabeçalho por cor (só leitura); o resumo do `IntegrarDialog` também mostrava "[object Object]" na célula de
+    aviamentos (mesmo bug do 53º; `LinhaPrevia.aviamentos` + `textoAviamentos`);
+    **Manual da API** (identificação por cor, `cor_chave`, `pagina.produtos`, exemplos, FAQ, checklist; o `titulo` do pai leva a cor; `cor_chave: null` só sem variantes) + 1 frase no
+    Exportar ("SKU · Até cor") e no Importar fotos por cor. **Impacto cruzado (mapa-impacto):**
     Exportar dados lê só `integracao_produtos.estado` (selo travado) — o nível "Até cor" é a REFERÊNCIA do SKU do pai (mesma regra; o inline do
     `_exportar_produtos_core` e o do `_exportar_armario_core`, "SKU PAI" do Armário, ficam: trocar pelo helper = débito); Importar fotos por cor usa a mesma regra
     (`formatoAteCor` = espelho oficial); Dashboard/Relatório/OTB/Custo (`_custo_previa_lista`, `_e1_correcao_*`, `fn_modelo_versao_congelar_aplicar`) leem só `estado` —
     sem mudança; Regerar SKU (`_regerar_pulo_integracao`: `EXISTS integracao_linhas`) pula igual; `_integracao_confirmar`, `integracao_gerar_json_confirmar` e
     `integracao_desfazer` agem por `modelo_id` (a linha `pai` entra junto, sem mudança); a trava é por produto, igual (nenhum gatilho novo) — o SKU do pai depende de
     `sku_config`/`cores.sigla_sku`, NÃO travados; foto por cor (`modelo_variante_fotos`) e peso por cor do comprado NÃO entram (card separado, com trava). **Ida:**
-    banco ANTES do site (site novo + banco velho só tem o fallback do produto sem pai — publicar o site logo depois); a `300000` toma AccessExclusive em
+    banco ANTES do site (site novo + banco velho: produto SEM variantes sai pelo fallback do produto sem pai, mas produto COM variantes e sem linha `pai` dá 500 —
+    `validarFormato` falha fechado —, por isso o banco vai antes e o Passo 0 exige 0 integrável; publicar o site logo depois); a `300000` toma AccessExclusive em
     `integracao_linhas` por ms (HORÁRIO CALMO; `lock_timeout 1500ms`, 55P03 = nada mudou, rodar de novo), `310000`/`320000` só catálogo; o retrato custa ≈ +29% (≈ +0,7
     ms/produto; só `listar`/`previa`/`marcar` o chamam). **Volta LIFO:** SITE → `320000_down` → `310000_down` (apaga as linhas `pai` e devolve os 3 textos) →
     `300000_down` (recusa com pai vivo; CHECK volta a 2 valores; colunas/índice/helper FICAM) → `300000_down_drop` opcional (AccessExclusive, horário calmo; com
     `variante_key`/`tamanho_key` gravados exige `SET LOCAL app.confirmo_apagar_pai_cor='sim'`) — só então os inversos da tecav (`20261220110000_down`/`100000_down`,
-    cuja guarda exige o retrato 6727ce08). ⚠️ O `310000_down` NÃO recusa com a `320000` viva: só a ordem protege hoje (guarda LIFO = Ruling P7, a entrar no kit).
+    cuja guarda exige o retrato 6727ce08). **Guardas LIFO (Ruling P7):** o `310000_down` e o `300000_down_drop` RECUSAM (P0001, ASCII,
+    nada muda) enquanto a `320000` estiver viva — `_integracao_ler` no texto dela (md5 adfa6a2b); a ordem certa é `320000_down` → `310000_down` → `300000_down` →
+    `300000_down_drop`.
     **Inversos/idas ANTIGOS que recusam (md5) com a `320000` viva:** Gerar JSON `20261102100000` (ida e `_down`), A2 `20261030130000`, tecav `20261220100000`, I3b
-    `20261030110000`, r8a `20261103190000` (`_down`/`_down_drop`) e a ida da r8b `20261103191000`; `20261007150000_integracao_6_api_down` apaga `_integracao_ler` SEM
+    `20261030110000`, r8a `20261103190000` (a ida, o `_down` e o `_down_drop`) e a ida da r8b `20261103191000`; `20261007150000_integracao_6_api_down` apaga `_integracao_ler` SEM
     conferir. Integrável marcado DEPOIS da ida (nasce `v=6`) e voltado pelo `_down` fica com retrato `v=6` sem linhas `pai`: a API velha o entrega como antes; re-marcar
     refaz. Harness: gancho `PAICOR_TXN=1` (`db.ts`, no fim da cadeia), `tests/integration/paicor-helpers.ts` (`aplicaPaiCor`, `voltaPaiCorSePreciso`,
     `md5PaiCorSucessor`) e `integracao-12-pai-cor.test.ts`; ⚠️ o gancho segura AccessExclusive em `integracao_linhas` até o fim da txn (teste de OUTRA frente com 2ª
