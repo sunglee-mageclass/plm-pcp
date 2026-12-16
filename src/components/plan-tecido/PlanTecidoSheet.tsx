@@ -39,6 +39,7 @@ import {
   semMarcasDeSobra, slotsParaConfirmar, sobraPendentes, textoAvisos, textoErroGradeNaoFecha, textoErroSobraNaoConfirmada, textoPulados,
   type AvisoSalvar, type CardSalvar, type PuladoSalvar, type ResultadoCriarCards,
 } from "@/lib/plan-tecido/salvar-cards";
+import { criarPortaoDoDialogo, desfechoDoSalvar, garantirSalvoComPortao, novoSalvarEmVoo, registrarEdicaoEmVoo, salvarAposConfirmar, type SalvarEmVoo } from "@/lib/plan-tecido/salvar-em-voo";
 import { ConfirmarSobraDialog } from "@/components/shared/ConfirmarSobraDialog";
 import type { ItemSobra } from "@/lib/grade-sobra";
 import { fotoPrincipal } from "@/lib/foto-principal";
@@ -330,6 +331,15 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // o RPC do Criar abre como "salvar" (Confirmar só salva) — nunca cria de novo. E `criandoRef` = trava síncrona de execução única do Criar (uma 2ª entrada sai sem efeito).
   const salvarDoCriarRef = useRef(false);
   const criandoRef = useRef(false);
+  // E1 revisão final, I2a (T9-M2): a edição feita DURANTE o Salvar não pode sumir. `editSeqRef` = o contador de edições (só o `patch` o sobe, síncrono); `emVooRef` = o Salvar no ar (o contador no instante em que o
+  // payload foi montado + os slots que a pessoa mexeu/removeu DEPOIS). O `onSuccess` pergunta `desfechoDoSalvar`: nada mexido = limpo; senão `dirty` fica e só esses slots seguem tocados (o merge colab os protege).
+  const editSeqRef = useRef(0);
+  const emVooRef = useRef<SalvarEmVoo | null>(null);
+  // E1 revisão final, I2b (T9-M3): quem chama `ensureSaved` (Criar vaga vazia, Replicar, assistente de pedido, SlotOcHint) ESPERA o desfecho da pergunta em que o Salvar prévio parou — o diálogo da sobra (origem "salvar") ou o
+  // "tirar todas as cores" (`sobrescritaAbertaRef` = as vagas da pergunta aberta; null = fechada). Confirmar salva de novo e libera a ação; Cancelar a descarta. A pergunta do "Criar card(s)" (origem "criar") é do `conduzirCriarCards`.
+  const sobrescritaAbertaRef = useRef<{ slotId: string; nome: string }[] | null>(null);
+  const [portaoDaPergunta] = useState(criarPortaoDoDialogo);
+  useEffect(() => () => portaoDaPergunta.resolver(false), [portaoDaPergunta]); // desmontou com ação esperando: solta (sem efeito) em vez de pendurar
   const [conflitosSlot, setConflitosSlot] = useState<Conflito[]>([]);
   const conflitosSlotRef = useRef<Conflito[]>([]);
   const [ultimoMergeSlot, setUltimoMergeSlot] = useState<{ atualizados: number; conflitos: Conflito[] } | null>(null);
@@ -1182,9 +1192,20 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // "Tiraria todas as cores": o dono confirmou → marca as vagas e salva de novo (o banco só deixa passar com `confirmar` no card).
   const confirmarEsvaziar = () => {
     for (const p of sobrescritaPendentes ?? []) confirmadosRef.current.add(p.slotId);
+    sobrescritaAbertaRef.current = null; // a pergunta foi respondida (o `onOpenChange` que o Radix dispara DEPOIS do clique não é um Cancelar)
     setSobrescritaPendentes(null);
-    salvarMut.mutate();
+    if (portaoDaPergunta.pendente()) void salvarAposConfirmar({ salvar: () => salvarMut.mutateAsync(), perguntaDoSalvar, portao: portaoDaPergunta }); // há ação esperando (`ensureSaved`): salvou = ela segue
+    else salvarMut.mutate();
   };
+  // Cancelar/Esc/clique fora do "tirar todas as cores": nada foi gravado; a ação que esperava (Replicar, pedido…) não acontece.
+  const cancelarEsvaziar = () => {
+    if (sobrescritaAbertaRef.current === null) { setSobrescritaPendentes(null); return; } // o fechamento que o Radix faz depois do Confirmar
+    sobrescritaAbertaRef.current = null;
+    setSobrescritaPendentes(null);
+    portaoDaPergunta.resolver(false);
+  };
+  // O Salvar prévio de uma ação parou numa pergunta que o Confirmar/Cancelar resolvem? (a do "Criar card(s)" não conta: tem o fluxo próprio.)
+  const perguntaDoSalvar = () => sobraDialogoRef.current?.origem === "salvar" || sobrescritaAbertaRef.current !== null;
 
   // Quem trava o card (só leitura no Plan. Tecido): lançado > na Explosão > custo fechado — a MESMA precedência do banco.
   const motivoTravadoDe = (modeloId: string) =>
@@ -1217,6 +1238,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // em cada slot destacado no banner antes de salvar de novo (mesmo padrão do OC Tecido).
       if (conflitosSlotRef.current.length > 0)
         throw new Error("Resolva os conflitos de slot listados no aviso no topo antes de salvar.");
+      // I2a: o Salvar entra "em voo" ANTES de ler a árvore do payload — tudo que o `patch` registrar daqui em diante foi mexido DEPOIS do que vai ao banco.
+      const voo = novoSalvarEmVoo(editSeqRef.current);
+      emVooRef.current = voo;
       // Fix "lane congelada" (ago/2026): normaliza categoria_tecido_id=NULL no PAYLOAD (nunca no
       // estado local — a tela não deve "piscar" a lane) quando ela bate com a auto do Tecido 1. Um
       // slot salvo com NULL auto-preenche do vivo no próximo merge (comportamento já existente) →
@@ -1269,13 +1293,20 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // F2 fix-linha-orcamento: a linha gravada = a da LANE (poder-de-venda) ou, sem linha na lane (orçamento: lane por
       // categoria), a do SLOT — mesma regra do servidor (`linhasGravadasPeloSave`).
       linhaSalvaRef.current = linhasGravadasPeloSave(marca.local, linhaDoCache);
-      return { plan_rev: res.plan_rev ?? null, arvore: res.arvore ?? null, pulados: res.pulados ?? [], avisos: res.avisos ?? [], modeloIds: cards.map((c) => c.modelo_id) };
+      return { plan_rev: res.plan_rev ?? null, arvore: res.arvore ?? null, pulados: res.pulados ?? [], avisos: res.avisos ?? [], modeloIds: cards.map((c) => c.modelo_id), voo };
     },
     onSuccess: (res) => {
       // N3 (T5 fix2): CONTADOR de gerações — cada Salvar incrementa; o `finally` só re-semeia (`srcRef = null`) se a SUA geração ainda for a atual
       // (2 Salvares seguidos não se atrapalham: o 1º `finally` que chegar tarde não re-semeia por baixo do 2º).
       const geracao = ++ecoGeracaoRef.current;
-      setDirty(false);
+      // I2a: a pessoa mexeu na tela ENQUANTO o Salvar corria? Então `dirty` FICA (o botão Salvar segue ligado, o "não salvo" segue aceso) e só o que ela mexeu em voo segue tocado/removido — o merge colab por slot os protege
+      // da re-semeadura. Nada mexido = o de sempre (limpo).
+      const desfecho = desfechoDoSalvar(res.voo, editSeqRef.current);
+      if (emVooRef.current === res.voo) emVooRef.current = null;
+      if (desfecho.limpo) {
+        setDirty(false);
+        dirtyRef.current = false; // sem esperar o re-render (`ensureSaved` lê o ref)
+      }
       confirmadosRef.current = new Set(); // as confirmações de "tirar todas as cores" valem para ESTE Salvar
       sobraConfirmadasRef.current = new Set(); // idem as da sobra pela proporção: a marca agora está no servidor
       // O que acabei de salvar já É a base "servidor" — evita que o eco do Realtime (meu próprio
@@ -1286,8 +1317,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       planBaseRef.current = arvoreSalvaRef.current ?? arvore;
       if (planBaseRef.current) planBaseRef.current = comMarcasDoServidor(planBaseRef.current, res.arvore);
       setArvore((prev) => (prev ? comMarcasDoServidor(prev, res.arvore) : prev));
-      touchedSlotIdsRef.current = new Set();
-      removidasSlotIdsRef.current = new Set();
+      touchedSlotIdsRef.current = desfecho.tocados;
+      removidasSlotIdsRef.current = desfecho.removidos;
       conflitosSlotRef.current = [];
       setConflitosSlot([]);
       setUltimoMergeSlot(null);
@@ -1320,7 +1351,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     },
     onError: async (e: any) => {
       // E1 T9: "tiraria todas as cores" — não é erro: abre a pergunta com os cards (nada foi enviado ao banco).
-      if (e instanceof SobrescritaPendenteError) { setSobrescritaPendentes(e.lista); return; }
+      if (e instanceof SobrescritaPendenteError) { sobrescritaAbertaRef.current = e.lista; setSobrescritaPendentes(e.lista); return; }
       // E1 delta da SOBRA: cores com sobra pela proporção sem confirmação — não é erro: abre o diálogo (nada foi enviado ao banco). Confirmar = salva de novo; Cancelar = nada muda.
       // Se o Salvar foi disparado pelo "Criar card(s)" (`salvarDoCriarRef`, só em volta do Salvar prévio), a pergunta é do pedido de criação: confirmar salva E segue criando.
       if (e instanceof SobraPendenteError) { abrirSobra(e.lista, salvarDoCriarRef.current ? "criar" : "salvar"); return; }
@@ -1339,7 +1370,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // de que card é: a MESMA pergunta com os cards que foram sem nenhuma cor com peças (nada foi gravado: o Salvar único é tudo ou nada).
       if (e?.hint === "plan_tecido_sobrescrita") {
         const suspeitos = cardsSemCorComPecas(ultimosCardsRef.current, arvoreLiveRef.current);
-        if (suspeitos.length > 0) { setSobrescritaPendentes(suspeitos); return; }
+        if (suspeitos.length > 0) { sobrescritaAbertaRef.current = suspeitos; setSobrescritaPendentes(suspeitos); return; }
       }
       // Integração (invariante #14): 42501 `integracao_travado:*` = o card foi travado depois que a tela abriu (estado
       // local velho) — invalida o estado para o próximo Salvar já omitir a marca do "Tamanho em" desse card.
@@ -1413,11 +1444,15 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   });
 
   // garante o plano salvo antes de uma ação de servidor (auto-salva se houver mudança pendente)
-  const ensureSaved = async (): Promise<boolean> => {
-    if (!dirtyRef.current) return true; // espelho SÍNCRONO do `dirty`: o diálogo da sobra edita totais e segue na MESMA tacada (o state ainda não re-renderizou)
-    try { await salvarMut.mutateAsync(); return true; }
-    catch { return false; }
-  };
+  // E1 revisão final, I2b: se o Salvar prévio PARA numa pergunta (sobra / "tirar todas as cores"), espera o desfecho dela — Confirmar salva e a ação SEGUE (true); Cancelar = false. Antes devolvia false na hora e a
+  // ação (Criar vaga vazia, Replicar, pedido, SlotOcHint) morria calada depois do Confirmar.
+  const ensureSaved = (): Promise<boolean> =>
+    garantirSalvoComPortao({
+      sujo: () => dirtyRef.current, // espelho SÍNCRONO do `dirty`: o diálogo da sobra edita totais e segue na MESMA tacada (o state ainda não re-renderizou)
+      salvar: () => salvarMut.mutateAsync(),
+      perguntaDoSalvar,
+      portao: portaoDaPergunta,
+    });
 
   // Guarda por-subcoleção (ago/2026): "Descartar" ao trocar/sair de subcoleção precisa REVERTER
   // a árvore ao último SALVO antes de navegar. Diferente do Produto Acabado (sem colab), aqui NÃO
@@ -1449,6 +1484,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // onChange do card), então instrumentar aqui cobre toda edição sem mudar a assinatura recebida
   // pelos filhos.
   const patch = (next0: PtArvore) => {
+    editSeqRef.current += 1; // I2a: conta a edição (síncrono) — o `onSuccess` do Salvar compara com o contador do instante do payload
     const next = normalizarArvoreDistribuicao(next0, distOpts); // R6: toda edição re-deriva o pç (idempotente)
     if (arvore) {
       const prevById = new Map<string, PtSlot>();
@@ -1458,6 +1494,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         const p = prevById.get(s.id);
         if (!p || JSON.stringify(p) !== JSON.stringify(s)) {
           touchedSlotIdsRef.current.add(s.id);
+          registrarEdicaoEmVoo(emVooRef.current, { tocou: s.id });
           // E1 delta da SOBRA: a confirmação vale para o total que a pessoa viu no diálogo — editou a vaga de novo, o total pode ter mudado: pergunta de novo no próximo Salvar.
           for (const k of [...sobraConfirmadasRef.current]) if (k.startsWith(`${s.id}|`)) sobraConfirmadasRef.current.delete(k);
         }
@@ -1465,8 +1502,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // Realtime Onda 1 (Task 3): slot que estava e SUMIU nesta edição = removido por mim (id que volta deixa de contar).
       const idsNext = new Set<string>();
       for (const sub of next.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) if (s.id) idsNext.add(s.id);
-      for (const id of idsNext) removidasSlotIdsRef.current.delete(id);
-      for (const id of prevById.keys()) if (!idsNext.has(id)) removidasSlotIdsRef.current.add(id);
+      for (const id of idsNext) { removidasSlotIdsRef.current.delete(id); registrarEdicaoEmVoo(emVooRef.current, { voltou: id }); }
+      for (const id of prevById.keys()) if (!idsNext.has(id)) { removidasSlotIdsRef.current.add(id); registrarEdicaoEmVoo(emVooRef.current, { removeu: id }); }
     }
     setArvore(next);
     setDirty(true);
@@ -1776,11 +1813,13 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     for (const k of r.confirmadas) sobraConfirmadasRef.current.add(k);
     const conf = origem === "criar" ? criarPendenteRef.current : null;
     if (conf) void executarCriarCards(conf); // salva (com as confirmações) E segue criando os cards selecionados
+    else if (portaoDaPergunta.pendente()) void salvarAposConfirmar({ salvar: () => salvarMut.mutateAsync(), perguntaDoSalvar, portao: portaoDaPergunta }); // I2b: há ação esperando (`ensureSaved`): salvou = ela segue
     else salvarMut.mutate();
   };
   const cancelarSobra = () => {
     if (sobraDialogoRef.current?.origem === "criar") criarPendenteRef.current = null; // nada foi gravado nem criado; a seleção fica para tentar de novo
     fecharSobra();
+    portaoDaPergunta.resolver(false); // I2b: a ação que esperava (Criar vaga vazia, Replicar, pedido…) não acontece
   };
 
   // F8: "vaga vazia PURA" = slot sem card E sem NENHUM dado do usuário (o inverso de
@@ -3041,7 +3080,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
 
         {/* "Tiraria todas as cores" (E1 T9): o card TINHA cor com peças e o Salvar deixa o Tecido 1 dele sem nenhuma (todas a 0 / "x"). A pergunta vem
             ANTES do Salvar — nada foi gravado; Cancelar volta para a edição, "Salvar mesmo assim" grava o plano e tira as cores do card. */}
-        <AlertDialog open={!!sobrescritaPendentes} onOpenChange={(o) => { if (!o) setSobrescritaPendentes(null); }}>
+        <AlertDialog open={!!sobrescritaPendentes} onOpenChange={(o) => { if (!o) cancelarEsvaziar(); }}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Tirar todas as cores do card?</AlertDialogTitle>
