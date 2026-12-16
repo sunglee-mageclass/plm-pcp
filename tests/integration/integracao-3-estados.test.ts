@@ -4,6 +4,7 @@ import { Client } from "pg";
 import type { Client as ClientType } from "pg";
 import { hasDb, withTx, comoUsuario, um, dbUrl, semJwt } from "./db";
 import { aplicarSql } from "./mig-txn";
+import { paiCorViva } from "./paicor-helpers";
 import { CAMPOS_PADRAO, INVERSOS, LOCAL, MIG_TXN, T, U, aplica, camposLoja, comoUsuarioCom, keywordsLoja, ler, modeloInterno, prepara, revenda, semTravas, padraoVivo } from "./integracao-helpers";
 
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979"; // loja com mais modelos na cópia (mesmo id da suíte 2)
@@ -40,12 +41,16 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 3: estados", () => {
         `SELECT estado, campos, assinatura AS ass, marcado_em IS NOT NULL AS marcado FROM public.integracao_produtos WHERE modelo_id = $1`, [m.id]);
       expect(ip).toMatchObject({ estado: "integravel", campos: [...padrao], marcado: true });
       const esp = await c.query(`SELECT tipo, ordem, ref_sku, tamanho, preco_venda, integrado_em FROM public.integracao_linhas WHERE modelo_id = $1 ORDER BY ordem`, [m.id]);
-      expect(esp.rows.map((r) => [r.tipo, r.ordem, r.tamanho])).toEqual([["produto", 0, null], ["variante", 1, "P"], ["variante", 2, "M"]]);
-      expect(esp.rows[1].ref_sku).toBe(`${m.ref}-P`);
+      // Integracao pai por cor (20261231310000): com ela viva o espelho leva 1 linha `pai` por cor antes das filhas (ordem continua)
+      const pai = await paiCorViva(c, "310000");
+      expect(esp.rows.map((r) => [r.tipo, r.ordem, r.tamanho])).toEqual(pai
+        ? [["produto", 0, null], ["pai", 1, null], ["variante", 2, "P"], ["variante", 3, "M"]]
+        : [["produto", 0, null], ["variante", 1, "P"], ["variante", 2, "M"]]);
+      expect(esp.rows[pai ? 2 : 1].ref_sku).toBe(`${m.ref}-P`);
       expect(esp.rows[0].preco_venda).toBe("159.90");
       const log = await um<{ acao: string; quem: string; d: any }>(c,
         `SELECT acao, quem, detalhe AS d FROM public.integracao_log WHERE modelo_id = $1`, [m.id]);
-      expect(log).toMatchObject({ acao: "integrar", d: { campos: padrao.length, sublinhas: 2 } });
+      expect(log).toMatchObject({ acao: "integrar", d: pai ? { campos: padrao.length, sublinhas: 2, pais: 1 } : { campos: padrao.length, sublinhas: 2 } });
       expect(log.quem).toMatch(/\(super admin\)$/);
       const est = (await um<{ r: any }>(c, `SELECT public.integracao_estado_modelos(ARRAY[$1::uuid]) AS r`, [m.id])).r;
       expect(est[m.id]).toMatchObject({ estado: "integravel", campos: [...padrao] });
@@ -281,7 +286,8 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 3: estados", () => {
                   coalesce((SELECT estado FROM public.integracao_produtos WHERE modelo_id = $2), 'nao_integravel') AS ruim,
                   (SELECT count(*)::text FROM public.integracao_linhas WHERE modelo_id = $1) AS linhas`,
           [bom.id, ruim.id]);
-        expect(estados).toEqual({ bom: "integravel", ruim: "nao_integravel", linhas: "3" });
+        // + a linha `pai` da cor quando a Integracao pai por cor (20261231310000) esta viva
+        expect(estados).toEqual({ bom: "integravel", ruim: "nao_integravel", linhas: (await paiCorViva(c, "310000")) ? "4" : "3" });
       });
     }
   });

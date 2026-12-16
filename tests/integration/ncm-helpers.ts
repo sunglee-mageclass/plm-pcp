@@ -22,6 +22,9 @@
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { md5E1Sucessor, voltaE1SePreciso } from "./e1-helpers";
+// Integracao pai por cor (20261231310000): redefine `_integracao_exemplo` POR CIMA da 120000 (parte do 31cfcae7 e acrescenta a linha pai). Pino antigo aceita o SUCESSOR; os inversos/idas
+// do NCM so rodam sobre o 31cfcae7 - com a 310000 viva ela volta ANTES (LIFO), DENTRO da txn. Sem o arquivo da 310000 / sem ela viva: no-op.
+import { PAICOR_MD5, voltaPaiCorSePreciso } from "./paicor-helpers";
 
 export const NCM_MIG_GATILHO = "supabase/migrations/20261229100000_ncm_oito_digitos.sql";
 export const NCM_MIG_LIMPEZA = "supabase/migrations/20261229110000_ncm_oito_digitos_limpeza.sql";
@@ -33,6 +36,10 @@ export const NCM_MIG_REPLICAR = "supabase/migrations/20261229130000_ncm_replicar
 export const NCM_DOWN_REPLICAR = "supabase/rollback/20261229130000_ncm_replicar_so_valido_down.sql";
 /** md5(pg_get_functiondef) de `_integracao_exemplo` com 'ncm', '61091000' (o DEPOIS da 120000). */
 export const NCM_EXEMPLO_DEPOIS = "31cfcae703023ea37125fec08a712280";
+/** O "depois" da Integracao pai por cor (310000) para `_integracao_exemplo` (gerado em paicor-helpers; `null` = a migration ainda nao existe). */
+export const NCM_EXEMPLO_SUCESSOR: string | null = PAICOR_MD5["310000"]?.["public._integracao_exemplo(text[],integer)"]?.depois ?? null;
+/** Os md5 que contam como "a 120000 do NCM esta viva": o DEPOIS dela e o do sucessor (pai por cor). */
+export const NCM_EXEMPLO_DEPOIS_OU_SUCESSOR: string[] = NCM_EXEMPLO_SUCESSOR ? [NCM_EXEMPLO_DEPOIS, NCM_EXEMPLO_SUCESSOR] : [NCM_EXEMPLO_DEPOIS];
 /** md5(pg_get_functiondef) de `_replicar_cards_plan_tecido_core`: ANTES (o da 20261018100000) e DEPOIS da 130000. */
 export const NCM_REPLICAR_ANTES = "2f2669cf7136c15038950ac1c1161637";
 export const NCM_REPLICAR_DEPOIS = "243e4d913b2908d95159b509c88b6f84";
@@ -44,7 +51,10 @@ async function umBool(c: Client, sql: string): Promise<boolean> {
 export const ncmGatilhoVivo = (c: Client) => umBool(c, "SELECT to_regprocedure('public.fn_ncm_oito_digitos()') IS NOT NULL AS ok");
 export const ncmLimpezaViva = (c: Client) => umBool(c, "SELECT to_regclass('public._bkp_ncm_digitos') IS NOT NULL AS ok");
 export const ncmExemploVivo = (c: Client) =>
-  umBool(c, `SELECT md5(pg_get_functiondef(to_regprocedure('public._integracao_exemplo(text[],integer)'))) = '${NCM_EXEMPLO_DEPOIS}' AS ok`);
+  umBool(
+    c,
+    `SELECT md5(pg_get_functiondef(to_regprocedure('public._integracao_exemplo(text[],integer)'))) = ANY (ARRAY[${NCM_EXEMPLO_DEPOIS_OU_SUCESSOR.map((m) => `'${m}'`).join(",")}]) AS ok`,
+  );
 
 /** A 130000 do NCM esta viva = o md5 e o DEPOIS dela OU o de uma frente POSTERIOR que parte dele (E1 T2, 20261231140000: `md5E1Sucessor`). */
 export const ncmReplicarVivo = (c: Client) =>
@@ -83,6 +93,7 @@ export async function voltaNcmReplicarSePreciso(c: Client): Promise<void> {
 
 /** LIFO: se a 120000 esta viva, devolve o ANTES (cc50096b) de `_integracao_exemplo` (inversos antigos, p.ex. 20261220100000_down, fixam esse md5). */
 export async function voltaNcmExemploSePreciso(c: Client): Promise<void> {
+  await voltaPaiCorSePreciso(c, "300000"); // LIFO: a 310000 (pai por cor) redefine o exemplo por cima do NCM; o inverso do NCM so aceita o 31cfcae7
   if (!(await ncmExemploVivo(c))) return;
   exigeBancoLocal();
   await aplicarArquivo(c, NCM_DOWN_EXEMPLO);

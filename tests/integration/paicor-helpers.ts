@@ -61,7 +61,7 @@ const arquivoDown = (id: PaiCorId) => PAICOR_DOWNS[PAICOR_DOWNS.length - 1 - IDS
 
 /** Sentinela da 310000/320000 (assinatura cujo md5 DEPOIS só a migration dona deixa); `null` = a tarefa dona ainda não registrou. */
 export const PAICOR_SENTINELAS: Record<"310000" | "320000", string | null> = {
-  "310000": null,
+  "310000": "public._integracao_retrato_core(uuid,text[],jsonb)",
   "320000": null,
 };
 
@@ -74,6 +74,13 @@ export const PAICOR_MD5: Record<string, Record<string, PaiCorMd5>> = {
     "public._sku_config_sem_tamanho(jsonb)": { antes: null, depois: "4646501ad93c70b32e4d91c20fdabe7b" },
   },
   // @@PAICOR_BLOCO 300000 FIM@@
+  // @@PAICOR_BLOCO 310000 INICIO@@
+  "310000": {
+    "public._integracao_retrato_core(uuid,text[],jsonb)": { antes: "6727ce082fb10711c43c146589c19b47", depois: "73cc7ed78c9d31b691cda8d46c58281b" },
+    "public.integracao_marcar(jsonb)": { antes: "da016da49706117fce6e5fdfa715a293", depois: "cef15b541c4ebc10055911f4b9bfd079" },
+    "public._integracao_exemplo(text[],integer)": { antes: "31cfcae703023ea37125fec08a712280", depois: "07f7da73cd4286fad428948fba3a6399" },
+  },
+  // @@PAICOR_BLOCO 310000 FIM@@
   // @@PAICOR_BLOCOS_FIM@@
 };
 

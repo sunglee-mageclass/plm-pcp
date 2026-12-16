@@ -14,6 +14,7 @@ import { hasDb, withTx, comoUsuario, um } from "./db";
 import { LOCAL, T, U, modeloInterno, revenda, keywordsLoja, aplica } from "./integracao-helpers";
 import { exigeBancoLocal } from "./mig-txn";
 import { ncmExemploVivo } from "./ncm-helpers";
+import { paiCorViva } from "./paicor-helpers";
 
 const MIG = "supabase/migrations/20261220100000_integracao_tecav.sql";
 /** Aplica a migration tecav DENTRO da txn do teste (idempotente) e prepara timeouts. */
@@ -163,7 +164,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao tecav — subcategoria_tecido + av
         [m.id, await aviamento(c, `Botão ${s}`, cav, sav)]);
       const campos = ["nome", "ref_sku", "cor_base", "cor_apelido", "tamanho", SUB, AVI];
       const r = await retrato(c, m.id, campos);
-      expect(r.retrato.v).toBe(5);
+      expect(r.retrato.v).toBe((await paiCorViva(c, "310000")) ? 6 : 5); // 20261231310000 (pai por cor): o marcador do retrato vai a 6
       const prod = r.retrato.linhas.find((l) => l.tipo === "produto")!;
       const vars = r.retrato.linhas.filter((l) => l.tipo === "variante");
       // sub: no produto E herdada em TODA sublinha
@@ -219,7 +220,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao tecav — subcategoria_tecido + av
         expect(v.subcategoria_tecido).toBe(`Malha Fina ${s}`); // herdado
         expect(v.aviamentos).toBeNull(); // array só no produto
       }
-      expect((await um<{ v: number }>(c, "SELECT (retrato ->> 'v')::int AS v FROM public.integracao_produtos WHERE modelo_id = $1", [m.id])).v).toBe(5);
+      expect((await um<{ v: number }>(c, "SELECT (retrato ->> 'v')::int AS v FROM public.integracao_produtos WHERE modelo_id = $1", [m.id])).v).toBe((await paiCorViva(c, "310000")) ? 6 : 5);
     });
   });
 

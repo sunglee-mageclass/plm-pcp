@@ -13,7 +13,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { withTx, um, ehBancoLocal, comoUsuario, TENANT_TESTE as T } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
-import { aplicaNcm, ncmExemploVivo, ncmReplicarVivo, voltaNcmExemploSePreciso, voltaNcmReplicarSePreciso } from "./ncm-helpers";
+import { aplicaNcm, ncmExemploVivo, ncmReplicarVivo, voltaNcmExemploSePreciso, voltaNcmReplicarSePreciso, NCM_EXEMPLO_DEPOIS_OU_SUCESSOR } from "./ncm-helpers";
+import { voltaPaiCorSePreciso } from "./paicor-helpers";
 import { voltaE1SePreciso } from "./e1-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -32,6 +33,7 @@ const EXEMPLO = "public._integracao_exemplo(text[],integer)";
 // md5(pg_get_functiondef) de _integracao_exemplo: ANTES = o publicado pela 20261220100000 (tecav); DEPOIS = com 'ncm','61091000'
 const EXEMPLO_ANTES = "cc50096bc74e356b18d901315ffbf288";
 const EXEMPLO_DEPOIS = "31cfcae703023ea37125fec08a712280";
+// pino antigo aceita o SUCESSOR (Integracao pai por cor, 20261231310000, parte do EXEMPLO_DEPOIS): `NCM_EXEMPLO_DEPOIS_OU_SUCESSOR` = [EXEMPLO_DEPOIS, <novo>]
 const ACL_EXEMPLO = "{postgres=X/postgres,service_role=X/postgres}";
 // _replicar_cards_plan_tecido_core: ANTES = o publicado pela 20261018100000 (preco/titulo por versao); DEPOIS = NCM copiado so se fechar 8 numeros
 const REPLICAR = "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)";
@@ -662,7 +664,7 @@ D("NCM so 8 numeros (T1): exemplo da API (modo teste) 120000", () => {
       await aplicarArquivo(c, MIG3);
       const f1 = await um<{ md5: string; acl: string; secdef: boolean; cfg: string[] }>(c,
         `SELECT md5(pg_get_functiondef(oid)) AS md5, proacl::text AS acl, prosecdef AS secdef, proconfig AS cfg FROM pg_proc WHERE oid = $1::regprocedure`, [EXEMPLO]);
-      expect(f1.md5).toBe(EXEMPLO_DEPOIS);
+      expect(NCM_EXEMPLO_DEPOIS_OU_SUCESSOR).toContain(f1.md5);
       expect(f1.acl).toBe(f0.acl);
       expect(f1.acl).toBe(ACL_EXEMPLO);
       expect(f1.secdef).toBe(f0.secdef);
@@ -678,6 +680,7 @@ D("NCM so 8 numeros (T1): exemplo da API (modo teste) 120000", () => {
 
   it("(b) idempotente (2a aplicacao = no-op) e _down devolve o texto de ANTES; _down tambem idempotente", async () => {
     await withTx(async (c) => {
+      await voltaPaiCorSePreciso(c, "300000"); // LIFO: a 310000 (pai por cor) redefine o exemplo por cima; a guarda da 120000 so aceita ANTES/DEPOIS dela
       await aplicarArquivo(c, MIG3);
       await aplicarArquivo(c, MIG3);
       expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [EXEMPLO])).m).toBe(EXEMPLO_DEPOIS);
@@ -704,6 +707,7 @@ D("NCM so 8 numeros (T1): exemplo da API (modo teste) 120000", () => {
 
   it("(d) TRAVAS (pg_locks por DIFERENCA): so catalogo (CREATE OR REPLACE de funcao) - nenhuma trava de tabela pesada", async () => {
     await withTx(async (c) => {
+      await voltaPaiCorSePreciso(c, "300000"); // LIFO (ver (b))
       expect(await travasPesadasNovas(c, () => aplicarArquivo(c, MIG3))).toEqual([]);
     });
   });
