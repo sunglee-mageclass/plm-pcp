@@ -10,6 +10,7 @@ import { OcHoverResumo } from "./OcHoverResumo";
 import type { SituacaoOcRow } from "@/lib/plan-tecido/useSituacaoOcs";
 import type { DragHandle } from "./dnd";
 import { necessidadePorTecido, fmtMetros, tecido1Do } from "@/lib/plan-tecido/calc";
+import { comProporcao } from "@/lib/plan-tecido/grade-cor";
 import { ehTecido1, materiaisParaAplicar } from "@/lib/plan-tecido/atendimento";
 import { varKey } from "@/lib/plan-tecido/calc";
 import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
@@ -133,8 +134,11 @@ function fonteDoSlot(slot: PtSlot, tamanhosGrade: string[]): FonteDistribuicao {
 }
 
 /** Reconstrói o PtSlot a partir do resultado do dialog (PR5/R10: só o Tecido 1 do rascunho e a proporção, se mudou).
- *  É o INVERSO do `fonteDoSlot` — mantém o comportamento byte-a-byte do Salvar antigo (que ficava dentro do dialog). */
-function aplicarDistribuicaoNoSlot(slot: PtSlot, { distPorCor, proporcoes, propMudou }: ResultadoDistribuicao): PtSlot {
+ *  É o INVERSO do `fonteDoSlot` — mantém o comportamento byte-a-byte do Salvar antigo (que ficava dentro do dialog).
+ *  E1 (rodada 1, I2): o dialog é a 2ª via de mudar a proporção do card (linha "Proporção por tamanho"); as cores distribuídas já acompanham pela
+ *  normalização da distribuição, e as NÃO distribuídas do Tecido 1 passam por `comProporcao` (a mesma da `GradeSection`: refaz os tamanhos pela
+ *  conta única; proporção com os mesmos pesos não refaz nada). `tamanhos` = a grade da loja. Exportada para o teste. */
+export function aplicarDistribuicaoNoSlot(slot: PtSlot, { distPorCor, proporcoes, propMudou }: ResultadoDistribuicao, tamanhos: string[]): PtSlot {
   const materiais = slot.materiais.map((m) => {
     if (!ehTecido1(m)) return m;
     return {
@@ -152,7 +156,10 @@ function aplicarDistribuicaoNoSlot(slot: PtSlot, { distPorCor, proporcoes, propM
       }),
     };
   });
-  return { ...slot, ...(propMudou ? { proporcoes: { ...(slot.proporcoes ?? {}), ...proporcoes } } : {}), materiais };
+  const proporcaoNova = { ...(slot.proporcoes ?? {}), ...proporcoes };
+  if (!propMudou) return { ...slot, materiais };
+  // o "antes" da comparação é a proporção que o card tinha ao abrir o dialog (`slot.proporcoes`): só refaz se os pesos da conta mudaram
+  return comProporcao({ ...slot, proporcoes: slot.proporcoes, materiais }, proporcaoNova, tamanhos);
 }
 
 /** F4a T6 — o que o Sheet entrega ao card p/ montar o selo do kanban + "Mover para…" na vaga COM card (config e condições
@@ -1228,7 +1235,7 @@ export function ModelCard({
           motivoSoLeitura={travado ? "Enviado à Explosão — só leitura (ver e imprimir)." : "Só leitura (ver e imprimir)."}
           presentes={presentesColab ?? []}
           onFoco={onFocoDistribuicao}
-          onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado)); setDistOpen(false); }}
+          onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado, tamanhos ?? [])); setDistOpen(false); }}
           onClose={() => setDistOpen(false)}
         />
       )}

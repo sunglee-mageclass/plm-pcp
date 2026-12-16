@@ -25,17 +25,27 @@ function pcInteiro(pc: unknown): number {
 /** Cor "não usada": 0 pç (ou ocultada pelo "x"). Mesma regra do desenho 5.2 — o "x" e o 0 não se distinguem no efeito. */
 export const naoUsada = (v: Pick<PtVariante, "grade_total" | "oculta">): boolean => (Number(v.grade_total) || 0) <= 0 || !!v.oculta;
 
+/** Refaz os tamanhos de uma cor COM peças pela conta única, sempre (sem olhar o que estava gravado). `comPc` decide SE refaz; `comProporcao`
+ *  refaz sempre (a proporção mudou, o pç é o mesmo). */
+function refazerTamanhos(v: PtVariante, n: number, slot: CtxGrade, tamanhos: string[]): PtVariante {
+  const base = v.oculta ? { ...v, oculta: false } : v;
+  return { ...base, grade_total: n, grades: destrincharGrade(n, slot.proporcoes, tamanhos, tipoDe(slot)) };
+}
+
 /** pç novo da cor → tamanhos pela conta única (maior resto sobre os `tamanhos` da loja e o "Tamanho em" do slot). `pc <= 0` = cor
  *  NÃO USADA: `{ grade_total: 0, grades: {} }` (e sem distribuição por loja — uma cor sem peças não distribui nada). `pc > 0` devolve a cor
- *  à vida: a marca `oculta` sai. Nunca mexe na identidade da cor, no `id`, no `atende` nem na distribuição de quem segue com peças. */
+ *  à vida: a marca `oculta` sai. Nunca mexe na identidade da cor, no `id`, no `atende` nem na distribuição de quem segue com peças.
+ *  Só refaz os tamanhos quando chega um pç DIFERENTE do gravado (desenho 5.1.3): pç igual ao da cor e tamanhos que somam esse pç = a grade
+ *  feita à mão continua (a pessoa digitou o mesmo valor, ou saiu do campo sem mexer). Tamanhos vazios ou que não somam o pç são REFEITOS
+ *  (é o reparo do "104 × 1044"). */
 export function comPc(v: PtVariante, pc: number, slot: CtxGrade, tamanhos: string[]): PtVariante {
   const n = pcInteiro(pc);
   if (n <= 0) {
     const { distribuicao: _d, ...resto } = v;
     return { ...resto, grade_total: 0, grades: {} };
   }
-  const base = v.oculta ? { ...v, oculta: false } : v;
-  return { ...base, grade_total: n, grades: destrincharGrade(n, slot.proporcoes, tamanhos, tipoDe(slot)) };
+  if (n === (Number(v.grade_total) || 0) && somaGrade(v.grades) === n) return v.oculta ? { ...v, oculta: false } : v;
+  return refazerTamanhos(v, n, slot, tamanhos);
 }
 
 /** Os pesos da conta (por tamanho da loja) de duas proporções são os mesmos? Só então os tamanhos gravados continuam valendo
@@ -61,7 +71,7 @@ export function comProporcao(slot: PtSlot, prop: Grade, tamanhos: string[]): PtS
     const variantes = m.variantes.map((v) => {
       if (naoUsada(v) || temDistribuicao(v.distribuicao)) return v;
       mMudou = true;
-      return comPc(v, v.grade_total, novo, tamanhos);
+      return refazerTamanhos(v, pcInteiro(v.grade_total), novo, tamanhos);
     });
     if (!mMudou) return m;
     mudou = true;

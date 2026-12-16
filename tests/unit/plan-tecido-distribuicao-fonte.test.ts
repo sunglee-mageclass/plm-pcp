@@ -463,7 +463,7 @@ describe("T2 — dialog desacoplado da fonte (Plan. Tecido = adaptador fino)", (
 
   it("o ModelCard é o ADAPTADOR: monta a fonte do slot e reconstrói o PtSlot no onSalvar", () => {
     expect(card).toContain("function fonteDoSlot(slot: PtSlot, tamanhosGrade: string[]): FonteDistribuicao {");
-    expect(card).toContain("function aplicarDistribuicaoNoSlot(slot: PtSlot, { distPorCor, proporcoes, propMudou }: ResultadoDistribuicao): PtSlot {");
+    expect(card).toContain("function aplicarDistribuicaoNoSlot(slot: PtSlot, { distPorCor, proporcoes, propMudou }: ResultadoDistribuicao, tamanhos: string[]): PtSlot {");
     // montagem da fonte: t1.variantes → CorDist, só não-oculto na TABELA
     expect(card).toContain("const t1 = slot.materiais.find(ehTecido1);");
     expect(card).toContain("todas.filter((v) => !v.oculta).map((v) => {");
@@ -474,7 +474,7 @@ describe("T2 — dialog desacoplado da fonte (Plan. Tecido = adaptador fino)", (
     expect(card).toContain("if (temDistribuicao(v.distribuicao)) return { ...v, distribuicao: {}, grades: {}, grade_total: 0 };");
     // a montagem/aplicação entram no mount do dialog
     expect(card).toContain("fonte={fonteDoSlot(slot, tamanhos ?? [])}");
-    expect(card).toContain("onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado)); setDistOpen(false); }}");
+    expect(card).toContain("onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado, tamanhos ?? [])); setDistOpen(false); }}");
   });
 
   it("a lib e as tabelas (agnósticas) continuam INTOCADAS — a fonte só reusa seus tipos/funções", () => {

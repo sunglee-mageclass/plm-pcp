@@ -454,3 +454,130 @@ describe("MaterialBlock — a tela usa a conta única", () => {
     b.unmount();
   });
 });
+
+// ─────────────────────────────────────── Rodada de ajuste 1 (revisão = Needs fixes) ───────────────────────────────────────
+describe("I1 — comPc só refaz os tamanhos quando chega um pç DIFERENTE (desenho 5.1.3)", () => {
+  const aMao = { "34|PPP": 10, "36|PP": 10, "38|P": 27, "40|M": 27 }; // 74, fora da proporção (feita à mão no Planejamento)
+
+  it("pç igual ao da cor e tamanhos que somam esse pç = a grade feita à mão continua (devolve a MESMA cor)", () => {
+    const v = cor({ grade_total: 74, grades: aMao });
+    const r = comPc(v, 74, CTX, GRADE);
+    expect(r).toBe(v);
+    expect(r.grades).toEqual(aMao);
+  });
+
+  it("pç igual + cor marcada oculta: a marca sai, os tamanhos ficam", () => {
+    const r = comPc(cor({ grade_total: 74, grades: aMao, oculta: true }), 74, CTX, GRADE);
+    expect(r.oculta).toBe(false);
+    expect(r.grades).toEqual(aMao);
+  });
+
+  it("pç igual mas tamanhos que NÃO somam o pç = refaz (o reparo do 104 × 1044)", () => {
+    const quebrada = cor({ grade_total: 104, grades: destrincharGrade(1044, P1233, GRADE, "letra") });
+    const r = comPc(quebrada, 104, CTX, GRADE);
+    expect(r.grades).toEqual(destrincharGrade(104, P1233, GRADE, "letra"));
+    expect(somaTamanhosDivergente(r)).toBeNull();
+  });
+
+  it("pç igual mas sem tamanhos gravados = refaz pela conta única", () => {
+    const r = comPc(cor({ grade_total: 74, grades: {} }), 74, CTX, GRADE);
+    expect(r.grades).toEqual(destrincharGrade(74, P1233, GRADE, "letra"));
+  });
+
+  it("pç DIFERENTE continua refazendo a grade feita à mão (5.1.5)", () => {
+    const r = comPc(cor({ grade_total: 74, grades: aMao }), 75, CTX, GRADE);
+    expect(r.grades).toEqual(destrincharGrade(75, P1233, GRADE, "letra"));
+  });
+
+  it("a proporção que mudou refaz MESMO com o pç igual (comProporcao não passa pela regra do pç igual)", () => {
+    const slot: PtSlot = { id: "s", modelo_id: "m", proporcoes: P1233, tamanho_tipo: "letra", materiais: [{ artigo_id: null, tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, ordem: 0, variantes: [cor({ grade_total: 74, grades: aMao })] }] };
+    const nova = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
+    expect(comProporcao(slot, nova, GRADE).materiais[0].variantes[0].grades).toEqual(destrincharGrade(74, nova, GRADE, "letra"));
+  });
+});
+
+describe("I2 — o dialog 'Distribuir por loja' é a 2ª via de mudar a proporção: refaz as cores NÃO distribuídas do Tecido 1", () => {
+  const NOVA = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
+  const dist: Distribuicao = { L1: { base: 10, grades: { "34|PPP": 10, "36|PP": 10, "38|P": 10, "40|M": 10 }, manuais: [] } };
+  const montar = (): PtSlot => ({
+    id: "s1", modelo_id: "m1", proporcoes: P1233, tamanho_tipo: "letra",
+    materiais: [{ artigo_id: null, tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, ordem: 0, variantes: [
+      cor({ grade_total: 74, grades: destrincharGrade(74, P1233, GRADE, "letra") }), // normal, com peças
+      cor({ variante_tecido_id: "vt-d", cor_id: "c-d", label: "Rosa", cor_nome: "Rosa", ordem: 2, grade_total: 40, grades: dist.L1.grades, distribuicao: dist }), // distribuída
+      cor({ variante_tecido_id: "vt-v", cor_id: "c-v", label: "Verde", cor_nome: "Verde", ordem: 3, grade_total: 0, grades: {} }), // não usada
+    ] }],
+  });
+  const resultado = (o: Partial<{ distPorCor: Record<string, Distribuicao>; propMudou: boolean; proporcoes: Record<string, number> }> = {}) => ({
+    distPorCor: { "vt-d": dist }, proporcoes: NOVA, propMudou: true, ...o,
+  });
+
+  it("mudar a proporção pelo dialog refaz uma cor não distribuída (e deixa a distribuída e a não usada como o dialog devolveu)", async () => {
+    const { aplicarDistribuicaoNoSlot } = await import("@/components/plan-tecido/ModelCard");
+    const antes = montar();
+    const r = aplicarDistribuicaoNoSlot(antes, resultado(), GRADE);
+    expect(r.proporcoes).toEqual({ ...P1233, ...NOVA });
+    const [normal, rosa, verde] = r.materiais[0].variantes;
+    expect(normal.grade_total).toBe(74);
+    expect(normal.grades).toEqual(destrincharGrade(74, { ...P1233, ...NOVA }, GRADE, "letra"));
+    expect(rosa).toMatchObject({ grade_total: 40, distribuicao: dist });
+    expect(verde).toMatchObject({ grade_total: 0, grades: {} });
+  });
+
+  it("proporção que não mudou (propMudou false) ou com os mesmos pesos NÃO refaz a grade feita à mão", async () => {
+    const { aplicarDistribuicaoNoSlot } = await import("@/components/plan-tecido/ModelCard");
+    const aMao = montar();
+    aMao.materiais[0].variantes[0] = cor({ grade_total: 74, grades: { "34|PPP": 10, "36|PP": 10, "38|P": 27, "40|M": 27 } });
+    expect(aplicarDistribuicaoNoSlot(aMao, resultado({ propMudou: false }), GRADE).materiais[0].variantes[0].grades).toEqual({ "34|PPP": 10, "36|PP": 10, "38|P": 27, "40|M": 27 });
+    expect(aplicarDistribuicaoNoSlot(aMao, resultado({ proporcoes: { ...P1233 } }), GRADE).materiais[0].variantes[0].grades).toEqual({ "34|PPP": 10, "36|PP": 10, "38|P": 27, "40|M": 27 });
+  });
+
+  it("cor distribuída que PERDEU todas as linhas no dialog vira 0 pç (R10) e não derruba a conta", async () => {
+    const { aplicarDistribuicaoNoSlot } = await import("@/components/plan-tecido/ModelCard");
+    const r = aplicarDistribuicaoNoSlot(montar(), resultado({ distPorCor: { "vt-d": {} } }), GRADE);
+    expect(r.materiais[0].variantes[1]).toMatchObject({ grade_total: 0, grades: {}, distribuicao: {} });
+    expect(r.materiais[0].variantes[0].grades).toEqual(destrincharGrade(74, { ...P1233, ...NOVA }, GRADE, "letra"));
+  });
+});
+
+describe("I3 — o selo 'não usada' nunca gera o triângulo vermelho '+N'", () => {
+  const triangulo = (c: HTMLElement) => c.querySelector("[aria-label='Mais avisos desta cor']");
+  const planejada = (): PtVariante => cor({ variante_tecido_id: null, cor_id: "c-x", cor_apelido_id: "ap-x", label: "Preto - Fosco", cor_nome: "Preto", grade_total: 0, grades: {} });
+
+  it("cor nova (planejada, 0 pç): fica o selo 'planejada', sem 'não usada' e sem triângulo vermelho", async () => {
+    const b = await montarBloco(t1([planejada()]));
+    expect(b.container.textContent).toContain("planejada");
+    expect(b.container.textContent).not.toContain("não usada");
+    expect(triangulo(b.container)).toBeNull();
+    expect(linhaDe(camposPc(b.container)[0]).className).toContain("opacity-55"); // continua apagadinha
+    b.unmount();
+  });
+
+  it("0 pç em bloco com mais de um tecido (selo do fornecedor): o fornecedor é o selo e não há triângulo", async () => {
+    const m = { ...t1([cor({ grade_total: 0, grades: {} })]), artigo_id: "art-A", artigo_ids_extra: ["art-B"] };
+    const b = await montarBloco(m);
+    expect(b.container.textContent).not.toContain("não usada");
+    expect(triangulo(b.container)).toBeNull();
+    b.unmount();
+  });
+
+  it("sem nenhum outro selo, 'não usada' é o selo principal (sem triângulo); 'Digite as peças' só no Tecido 1", async () => {
+    const tec = await montarBloco(t1([cor({ grade_total: 0, grades: {} })]));
+    const selo = tec.container.querySelector("span[title^='Cor sem peças']") as HTMLElement;
+    expect(selo.textContent).toBe("não usada");
+    expect(selo.title).toContain("Digite as peças");
+    expect(triangulo(tec.container)).toBeNull();
+    tec.unmount();
+    const forro = await montarBloco({ ...t1([cor({ grade_total: 0, grades: {} })]), tipo: "forro" });
+    const seloF = forro.container.querySelector("span[title^='Cor sem peças']") as HTMLElement;
+    expect(seloF.textContent).toBe("não usada");
+    expect(seloF.title).not.toContain("Digite");
+    expect(triangulo(forro.container)).toBeNull();
+    forro.unmount();
+  });
+
+  it("o aviso vermelho de verdade (tamanhos que não somam o pç) segue acendendo o triângulo", async () => {
+    const b = await montarBloco(t1([cor({ grade_total: 50, grades: { "34|PPP": 10 } })]));
+    expect(triangulo(b.container)).not.toBeNull();
+    b.unmount();
+  });
+});

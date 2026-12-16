@@ -419,7 +419,6 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             const selos: Selo[] = [];
             if (distribuida) selos.push({ texto: "distribuído", className: "rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" });
             if (fantasma) selos.push({ texto: "do grupo", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground" });
-            if (apagada) selos.push({ texto: "não usada", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground", dica: "Cor sem peças: não vai para o card. Digite as peças para usar." });
             if (planejada) selos.push({ texto: "planejada", className: "rounded bg-amber-100 px-1 text-[9px] font-medium text-amber-700" });
             if (!fantasma && multiFornecedor) selos.push({ texto: nomeTecidoDaVariante(v), className: "max-w-[120px] truncate rounded bg-primary/10 px-1 text-[9px] font-medium text-primary" });
             // Selo "atende a N" removido (dono dez/2026): o dropdown/popover "atende a" (AtendeAPopover,
@@ -429,7 +428,13 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             if (div) avisos.push("Cor nao existe nas variantes do tecido (divergente)");
             if (somaTam !== null) avisos.push(`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`);
             if (!fantasma && atendimento && servidas.length === 0) avisos.push("Nao atende nenhuma cor do Tecido 1");
-            const seloPrincipal = selos[0] ?? null;
+            // E1 (rodada 1, I3): "não usada" é só a DICA de uma cor sem peças — ocupa o selo principal SOMENTE quando nenhum outro selo se aplica
+            // (a linha já está apagadinha). Nunca entra nos extras: cor recém-adicionada (0 pç, "planejada") ou 0 pç de bloco com mais de um tecido não
+            // ganha o triângulo VERMELHO "+N" por isso. "Digite as peças" só no Tecido 1: no forro/Tecido 2 o pç é derivado das cores que ele atende.
+            const seloNaoUsada: Selo | null = apagada && selos.length === 0
+              ? { texto: "não usada", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground", dica: ehT1 ? "Cor sem peças: não vai para o card. Digite as peças para usar." : "Cor sem peças: não vai para o card." }
+              : null;
+            const seloPrincipal = selos[0] ?? seloNaoUsada;
             // "+N" = selos informativos restantes + todos os avisos (os extras só aparecem no hover do ícone).
             const extras = [...selos.slice(1).map((s) => s.texto), ...avisos];
             return (
