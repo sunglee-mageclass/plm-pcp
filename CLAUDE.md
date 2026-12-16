@@ -23,8 +23,8 @@ deste doc (é o nome do sistema por baixo); só a marca vista pelo usuário é W
 - **Vite** + **React** + **TypeScript**
 - **TanStack Router** (file-based em `src/routes/`) + **TanStack Query**
 - **Supabase próprio** (Postgres + RLS + Storage + Auth) — ref `ruinwcuabilumcspeyjk`
-  (o app NÃO usa mais nem o banco nem a auth do Lovable; login Google via OAuth do
-  próprio Supabase — ver regra 2)
+  (o app NÃO usa mais nem o banco nem a auth do Lovable; login só e-mail/senha por
+  convite — ver regra 2)
 - **Tailwind** + **Radix UI** (componentes shadcn em `src/components/ui/`)
 - **zod** · **date-fns** · **recharts** · **lucide-react**
 
@@ -37,18 +37,36 @@ unit + integração transacional de RPC — ver `tests/README.md`)
 ## ⚠️ Regras críticas de ambiente
 
 1. **O banco é um Supabase próprio** (ref `ruinwcuabilumcspeyjk`), não mais o
-   Lovable Cloud (migração feita em 06/2026). Mudança de schema/RPC/policy:
-   **eu escrevo a migration em `supabase/migrations/` e aplico DIRETO** com
-   `supabase db push --db-url "..."` ou, mais simples, `psql "$(cat /tmp/dburl.txt)" -f <migration>`.
-   `supabase/config.toml` já aponta pro ref **CORRETO** (`ruinwcuabilumcspeyjk`,
-   corrigido em 26/06/2026 — antes apontava pro antigo `wccapbvbbejjzpvlvyuf`).
-   Mesmo assim, aplique migration por `psql "$(cat /tmp/dburl.txt)" -f <arq>` (Session
-   pooler/IPv4; senha dentro da URL — `/tmp/dburl.txt`, senha em `/tmp/dbpass.txt`):
-   é o caminho usado/testado aqui. Não há projeto `supabase link`ado nem CLI em CI.
-   `psql "$(cat /tmp/dburl.txt)"` serve p/ inspeção e p/ **teste transacional revertido**
-   de RPC (`BEGIN; SELECT set_config('request.jwt.claims', json_build_object('sub','…')::text, true); …; ROLLBACK;`).
-   Ao alterar função existente, **diff-validar**: `pg_get_functiondef` antes/depois.
-   Não é mais necessário entregar SQL pro Lovable. Frontend flui via `git push`.
+   Lovable Cloud (migração feita em 06/2026). Mudança de schema/RPC/policy: **eu escrevo a
+   migration em `supabase/migrations/` + o inverso em `supabase/rollback/`** e testo SÓ na
+   **CÓPIA LOCAL** do banco (Docker, `postgresql://postgres:postgres@127.0.0.1:54422/postgres`,
+   pasta `PLM + Criação/banco-local/`). `supabase/config.toml` já aponta pro ref **CORRETO**
+   (`ruinwcuabilumcspeyjk`, corrigido em 26/06/2026 — antes `wccapbvbbejjzpvlvyuf`). Não há
+   projeto `supabase link`ado nem CLI em CI.
+   - **`/tmp/dburl.txt` é PROIBIDO** (aponta para PRODUÇÃO; dois incidentes de teste caíram lá —
+     o último em 16/dez). Inspeção e **teste transacional revertido** de RPC (`BEGIN; SELECT
+     set_config('request.jwt.claims', json_build_object('sub','…')::text, true); …; ROLLBACK;`)
+     rodam na cópia local. Ao alterar função existente, **diff-validar**: `pg_get_functiondef`
+     antes/depois.
+   - **Testes (harness fail-closed, `tests/integration/db.ts`, ver `tests/README.md`):** nunca
+     leem `/tmp/dburl.txt`; sem `DATABASE_URL` usam a cópia local; `DATABASE_URL` remota faz os
+     testes de integração PULAREM, salvo `ALLOW_REMOTE_DB=1` (decisão SÓ do dono, nunca agente/CI);
+     DDL/migration de teste só na cópia (`ehBancoLocal`). Agente que roda vitest fixa
+     `DATABASE_URL` local e passa caminhos LITERAIS (`tests/unit/...`) — filtro solto casa
+     arquivos de integração.
+   - **Produção só pelo KIT DE DEPLOY** (`savepoints/deploy-*/kit/`: Passo 0 só leitura → backup →
+     ida do banco → portão do site numa cópia limpa separada → `npx wrangler deploy` na Cloudflare →
+     conferências; volta pronta em `volta.sh`). **Banco ANTES do site**; roteiro no painel do dono.
+     Desde 16/dez o Claude RODA o kit **só com liberação explícita do dono PARA AQUELE deploy**,
+     na hora que ele mandar ou no dia/hora que ele marcar. A URL de produção fica em
+     `~/.sistrama/producao-db-url` (fora do projeto, ignorada no git; **nunca no `.env`**, que
+     testes/build leem). ⚠️ Os kits até o 61º ainda liam `/tmp/dburl.txt` (`lib-kit.sh`): kit
+     NOVO lê o arquivo de `~/.sistrama`. Erro antes de gravar = parar e explicar; depois de
+     gravar = a VOLTA do kit primeiro, correção só testada na cópia e com nova liberação.
+   - **Portas:** **5190 = PRÉVIA** (cópia local, `banco-local/app-teste/subir-previa-*-5190.sh`,
+     guarda `guarda-copia-local`; fica no ar ao vivo; é o PORTÃO antes do deploy — o dono aprova a
+     prévia, só então kit + horário); **5173 = dev do dono, nunca derrubar**; **5199 = Debugger**
+     (loja descartável na cópia). Nunca `vite` cru com o `.env` do repo (aponta para produção).
    ⚠️ **Migration DESTRUTIVA** (`DROP COLUMN`/`DELETE`/`DROP TABLE`/consolidação de dados):
    envolva o arquivo em `BEGIN; … COMMIT;` — `psql -f` roda em autocommit por statement, então
    uma falha no meio (ex.: trigger citando a coluna dropada) deixa o schema pela metade e comita a
@@ -64,8 +82,12 @@ unit + integração transacional de RPC — ver `tests/README.md`)
    telemetria opcional no-op (`lovable-error-reporting.ts`). (Strings/banners herdados
    "Connect Supabase in Lovable Cloud"/"automatically generated" foram limpos em 29/06/2026.)
 
-3. **Um piloto por vez.** Não editar no Lovable e no VS Code ao mesmo tempo.
-   Sempre `git pull` antes; `git push origin main` ao terminar.
+3. **Um piloto por vez; commit na branch ATIVA.** Cada frente vive numa worktree própria
+   (`.claude/worktrees/<frente>`, branch da frente) e os deploys publicam DA worktree — as
+   branches nem sempre são mescladas na `main`. Confira a branch (`git rev-parse --abbrev-ref
+   HEAD`) antes de commitar/dar push; nunca `push origin main` às cegas. `git push` NÃO publica
+   o site (quem publica é o `wrangler deploy` do kit, regra 1). Várias frentes na mesma worktree:
+   `git commit --only <arquivos>`, nunca `git stash`.
 
 4. **Antes de cada commit, rode `npm run build`.** ⚠️ `vite build` **não roda tsc** —
    depois de mexer em imports/identificadores, `npx tsc --noEmit 2>&1 | grep TS2304`
@@ -277,8 +299,8 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   = `otb_confirmar_pv`**: bucket=(**subcoleção×linha×semana**), target=SOMA das qtd/semana, mesma reconciliação de cards
   em branco/órfãos (sem trava GUC — removida); cada card nasce com linha/subcoleção/semana + **a data da SUA semana**
   (datas_semanas->>semana), **preço E categoria em branco** (categoria vira decisão do Planejamento).
-  Trigger `enforce_pv_itens_tenant` NÃO referencia mais cat/sub. Telas em `/otb-beta` (Padrão do mix) e
-  `/otb-beta-colecao` (editor PV) — ainda rotuladas "beta".
+  Trigger `enforce_pv_itens_tenant` NÃO referencia mais cat/sub. Padrão do mix e editor PV abrem como Sheet
+  dentro do `otb.index` (`PadraoMixSheet`/`ColecaoPVSheet`; as rotas `/otb-beta*` foram removidas em jul/2026).
   **Simulador de Uso de OC (`SimulacaoSheet`) — REMOVIDO da UI (jul/2026, Fase C do Plan. Tecido).**
   A capacidade migrou p/ **Plan. Tecido** (`/criacao/plan-tecido`, ver [[project_plan_tecido]] na memória): o Resumo
   já mostra necessidade × estoque × a receber × **coberto por OC** × falta. Removidos: `SimulacaoSheet.tsx`,
@@ -335,16 +357,14 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   tamanho da loja; cauda colada que não é tamanho = "sem SKU"; SKU repetido em 2+ produtos e produto reprovado não recebem. **Grava** foto a foto (`gravar.ts`): `comprimirImagem` + `uploadFile` + RPC
   `modelo_variante_foto_preencher` (SÓ cor vazia → `gravado|ja_tinha`, nunca sobrescreve; a ida confere o md5 `92ac7a0c` do `_modelo_variante_foto_salvar_core`); falha de rede (sem `code`) e resposta 2xx inesperada NÃO apagam o arquivo
   enviado (R21); arquivo que a compressão devolve como veio só sobe com assinatura JPEG/PNG/WEBP (HEIC renomeado não sobe); 0 bytes = "Não é uma imagem". **Arrastar e soltar** (fotos ou PASTA em qualquer ponto da tela): listeners no `window` (`dragenter/over/leave/drop/end`, registrados 1×, fase/`readOnly` lidos por ref), SÓ na fase `vazio` e sem somente leitura — nas outras fases o drop é ignorado mas cancelado (`preventDefault`: o navegador não abre a foto) e arrasto que não é de arquivos nem é tocado; pasta lida recursivamente por `webkitGetAsEntry` em `src/lib/import/fotos-cor/soltar.ts` (`arquivosDoDrop`: captura SÍNCRONA da lista antes do 1º `await`, ignora lixo de sistema, para ao passar de 500) e entra por `receberArquivos`, o MESMO caminho do seletor. Testes: `tests/unit/fotos-cor-*`, `tests/fixtures/fotos-cor-casos.ts`, `tests/integration/modelo-variante-foto-preencher.test.ts`. **Deploy SEPARADO, banco ANTES do site** (2 funções novas, sem
-  trava de tabela; site novo + banco velho = o Confirmar falha por função inexistente); volta SITE → o `_down` (só apaga as 2 funções; LIFO: ANTES do `20261206100000_down`, que derruba a tabela). ⚠️ **Portão:** a branch já contém o Exportar — conferir `git merge-base --is-ancestor 01286db5 HEAD`
-  e que a versão ativa no Cloudflare é o 56º (`b54b1962…`), senão publicar desfaz o Exportar.
+  trava de tabela; site novo + banco velho = o Confirmar falha por função inexistente); volta SITE → o `_down` (só apaga as 2 funções; LIFO: ANTES do `20261206100000_down`, que derruba a tabela). No ar desde o 57º deploy (10/dez).
 - **criacao**: **plan-tecido** (Plan. Tecido — planejamento de TECIDO por coleção, acima de Plan. Produto;
-  ver [[project_plan_tecido]] e docs/mapeamento §2C. NÃO mesclado — branch `feature/plan-tecido-a1`;
+  ver [[project_plan_tecido]] e docs/mapeamento §2C (no ar — a antiga branch `feature/plan-tecido-a1` já foi publicada, 49º/50º);
   ganhou o dialog **"Distribuir por loja"** por produto, set/2026 — ver seção "Sheet unificado do
   Planejamento" abaixo e docs/mapeamento §17.5),
   **produto-acabado** (Produto Acabado/Revenda — planejador por coleção→subcoleção, canvas de
   cards com espelho `modelos.origem='revenda'`; página `criacao_produto_acabado`, exige
-  módulos `produto_acabado` E `otb`; ver docs/mapeamento §2D e invariante 13. NÃO mesclado —
-  branch `feature/plan-tecido-a1`),
+  módulos `produto_acabado` E `otb`; ver docs/mapeamento §2D e invariante 13; no ar),
   planejamento, desenvolvimento (kanban dinâmico, ficha técnica, observações). **R7 (05/out): o card do kanban do
   Desenvolvimento abre o `PlanejamentoDetail` (`SHEET_DEV_SOMENTE_LEITURA = false`); o `ModeloDetailPanel` só leitura descrito abaixo
   fica oculto (não apagado) até a faxina.**
@@ -360,8 +380,7 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   `ModeloObservacoes` ser auto-save. `src/components/desenvolvimento/importar/` (`construirCopia` pura + testes).
 - **entrada-saida**: oc-tecido, oc-aviamento, rolos, estoque, **oc-p-acabado** (OC Produto
   Acabado/Revenda — abas Encomendadas · Recebidas · Estoque; página `entrada_oc_p_acabado`,
-  gate `produto_acabado`; ver docs/mapeamento §2D e invariante 13. NÃO mesclado — branch
-  `feature/plan-tecido-a1`)
+  gate `produto_acabado`; ver docs/mapeamento §2D e invariante 13; no ar)
 - ⚠️ **O nível `producao` (PCP) foi DIVIDIDO em 2 níveis (jul/2026, ver [[project_pcp_expedicao]]):**
   **PCP** (`/pcp`, hub com **Serviços + Etapas** [Etapas PL, ago/2026, gate opt-in `etapas_pl` —
   ver invariante de módulos]; rotas `pcp.servicos.*`, `pcp.etapas.tsx`, `pcp.cad.*`, `pcp.oficina.*`)
@@ -1196,8 +1215,8 @@ e verifique** — o repo muda rápido.
     Importado grava no SALVAR (`_salvar_produto_importado_core` aceita `preco_*_fixo`, na transação do `_rev_base`); Sheet,
     card do Plan. Produto e `integracao_salvar` usam `salvar_precos_fixo_produto_importado` (espelho do da revenda); editar o
     markup limpa o fixo. 7 tabelas `integracao_*` com RLS SEM policy + `REVOKE ALL` (só RPC DEFINER lê). `reset_loja` apaga a integração
-    da loja (o segredo HMAC é global). Volta de emergência: `.superpowers/integracao/mig/volta-producao.sh` (APAGA config, chaves,
-    acessos, log e espelho). ⚠️ **LIFO com o Lançamento configurável (`20261230100000_lancamento_opcoes`, dez/2026):**
+    da loja (o segredo HMAC é global). Volta de emergência: o antigo `.superpowers/integracao/mig/volta-producao.sh` (APAGA config, chaves,
+    acessos, log e espelho; o arquivo NÃO existe mais no repositório — refazer a partir dos `_down` LIFO). ⚠️ **LIFO com o Lançamento configurável (`20261230100000_lancamento_opcoes`, dez/2026):**
     `20261230100000_lancamento_opcoes_down` roda ANTES de `20261007100000_integracao_1_tabelas_down` (a volta de emergência da
     Integração / `volta-producao.sh`) e ANTES dos `_down_drop` da S3a (`20261101100000`) e da Modularidade (`20261103100000`) — detalhe no
     fim desta invariante.
@@ -2449,7 +2468,8 @@ R6/R7 → mapa de rotas + "Sheet do Dev"; R8 → inv. 14); aqui só o mapa de id
 
 ## O que NÃO fazer
 
-- Não esquecer de aplicar a migration com `psql -f`/`db push --db-url` no banco novo (regra 1).
+- Não esquecer de aplicar a migration na cópia local (teste) e de colocá-la no kit de deploy
+  (produção só pelo kit, com liberação do dono — regra 1). Nunca usar `/tmp/dburl.txt`.
 - Login é só e-mail/senha por convite (sem Google, sem "Criar conta" — regra 2). Não
   reintroduzir `signInWithOAuth`/`signUp` no `auth.tsx` sem o dono pedir.
 - Não atualizar recharts para v3 agora (breaking changes).
@@ -2489,7 +2509,7 @@ devolve achados com `arquivo:linha` + severidade. Módulo bom = "sem achados" �
   horizontal e drift de padrão com número + screenshot + `arquivo:linha`; ficha no nível PAI
   do workspace, `PLM + Criação/.claude/agents/`, invocável por nome; **report-only**)
 - **Segurança & Infra**: `security-auditor` (RLS, RPCs DEFINER, storage, escalonamento,
-  RPCs destrutivas), `devops-specialist` (db push --db-url, git, build, migrations)
+  RPCs destrutivas), `devops-specialist` (git, build, migrations na cópia local, kit de deploy)
 - **Processos** (conduzem o ciclo de trabalho, não auditam): `release-shipper` (leva UMA
   mudança de ponta a ponta: classifica → build/tsc → migration+teste txn+diff → push),
   `docs-keeper` (mantém os 3 docs locais + memória em dia após mudança de regra de negócio)
