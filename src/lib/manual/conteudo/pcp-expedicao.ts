@@ -292,7 +292,7 @@ const DIRECIONAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "confirmar", rotulo: "Confirmar e imprimir o romaneio", ajuda: [
         { tipo: "passos", itens: [
-          "Clique em “Confirmar Direcionamento”. Ele só confirma com a soma por tamanho igual à Grade Real e com o CQ liberado — senão o botão fica desabilitado, com aviso do tamanho que não fecha.",
+          "Clique em “Confirmar Direcionamento”. Ele só confirma com a soma por tamanho igual à Grade Real e com o CQ liberado — senão o botão fica desabilitado, com aviso do tamanho que não bate com a Grade Real.",
           "Confirmado, o produto fica “Separado”. Para reabrir, use “Editar” / “Desmarcar” (pede confirmação).",
           "O botão “Imprimir Romaneio” gera o documento com o que vai para cada loja.",
         ] },
@@ -309,8 +309,8 @@ const DIRECIONAMENTO: SecaoConteudoManual[] = [
       { campo: "preencher", rotulo: "Preencher pelo plano", ajuda: [p("Preenche o rascunho pela distribuição planejada onde ela bate com a Grade Real. É só um rascunho — nada é salvo até você Salvar. Sem regras de distribuição na loja, o plano vem da distribuição por loja do Plan. Tecido; se o total ou os tamanhos da cor mudaram no Planejamento, essa distribuição é refeita mantendo a parte de cada loja.")] },
       { campo: "romaneio", rotulo: "Imprimir Romaneio", ajuda: [p("Gera o romaneio da distribuição — o documento com o que vai para cada loja.")] },
       { campo: "regras_percentual", rotulo: "Regras de distribuição · Repartir por % entre lojas", quando: "se a loja usa regras", ajuda: [
-        p("Quando a loja monta regras em “Regras de distribuição”, uma regra do tipo “Repartir por % entre lojas” reparte o que foi recebido entre as lojas pelo percentual de cada uma (um % por loja, ou por tamanho). A divisão é pelo “maior resto”: cada loja recebe a parte inteira da sua fatia e as peças que sobram vão, uma a uma, para as lojas de maior fração. A soma das lojas é sempre igual ao que foi recebido."),
-        p("Se duas lojas empatam na fração, a peça extra vai para a loja de maior prioridade (a que vem primeiro na lista de lojas da regra). Exemplo: 70 / 20 / 10 com 8 peças dão 6 / 1 / 1 — sobram 2 peças: uma vai para a loja de 10%, que tem a maior fração, e a outra, num empate de frações, para a loja de 70%, que tem a maior prioridade; com 2 peças, o resultado é 2 / 0 / 0. É a mesma conta que o resto do sistema usa para dividir um total pela proporção."),
+        p("Quando a loja monta regras em “Regras de distribuição”, uma regra do tipo “Repartir por % entre lojas” reparte entre as lojas o que ainda falta distribuir naquele ponto da lista — o que as regras anteriores ainda não mandaram — pelo percentual de cada uma (um % por loja, ou por tamanho). Cada loja recebe a parte inteira da sua fatia e as peças que sobram vão, uma a uma, para as lojas de maior fração, então a soma das lojas é sempre igual ao que ainda faltava distribuir."),
+        p("Se duas lojas empatam na fração, a peça extra vai para a loja de maior prioridade (a que vem primeiro na lista de lojas da regra). Exemplo: 70 / 20 / 10 com 8 peças dão 6 / 1 / 1 — sobram 2 peças: uma vai para a loja de 10%, que tem a maior fração, e a outra, num empate de frações, para a loja de 70%, que tem a maior prioridade; com 2 peças, o resultado é 2 / 0 / 0."),
       ] },
     ],
   },
