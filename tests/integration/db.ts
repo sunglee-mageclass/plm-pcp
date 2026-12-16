@@ -2,33 +2,47 @@
 //
 // Cada teste roda numa transação (BEGIN…ROLLBACK): NADA é gravado no banco — mesmo
 // os testes que escrevem (corromper parcela, inserir baixa) são desfeitos no fim.
-// As credenciais vêm de DATABASE_URL ou, se ausente, de /tmp/dburl.txt (Session
-// pooler). Sem credencial, os testes de integração se auto-pulam (ver hasDb).
 //
-// ⚠️ Roda contra o banco de PRODUÇÃO em transação revertida — seguro para dados,
-// mas é local/manual. NÃO ligar num CI contra produção; para CI, usar um banco
-// dedicado (branch do Supabase) e apontar DATABASE_URL pra ele.
+// ⚠️ SÓ NA CÓPIA LOCAL — fail-closed (Ruling 58; incidente 16/dez: um `npx vitest run <filtro>` casou arquivos de
+// integração e um deles rodou contra PRODUÇÃO, só dentro de BEGIN…ROLLBACK):
+//   • A URL vem de DATABASE_URL. SEM DATABASE_URL o padrão é a CÓPIA LOCAL
+//     (postgresql://postgres:postgres@127.0.0.1:54422/postgres, Docker — ver `PLM + Criação/banco-local/`).
+//   • Este arquivo NUNCA lê /tmp/dburl.txt (aquele arquivo é do dono, p/ psql/migration manual — não é dos testes).
+//   • `hasDb` só é true quando o host do banco é local (`ehBancoLocal`: localhost/127.0.0.1/::1 na porta 54422).
+//     DATABASE_URL de banco remoto ⇒ os testes de integração PULAM (aviso no console, só o host — nunca a senha) e
+//     `withTx` recusa abrir conexão.
+//   • Exceção explícita: `ALLOW_REMOTE_DB=1` libera um banco remoto (continua BEGIN…ROLLBACK). Quem decide é SÓ o
+//     dono — nunca em CI/automação/agente. Mesmo com ela, DDL/migration segue exigindo a cópia local (`ehBancoLocal`).
+//   • CI: usar um banco dedicado local (ou branch do Supabase + ALLOW_REMOTE_DB=1 por decisão do dono); nunca produção.
 import { Client } from "pg";
-import { readFileSync, existsSync } from "node:fs";
 import { parse as parseConnectionString } from "pg-connection-string";
 
 export const TENANT_TESTE = "37889b78-fffb-404b-8c75-18b7e50a1d9b"; // "Loja Teste"
 export const USER_TESTE = "f1378ea4-5f6a-47ed-8ac4-95accd03326e"; // usuário da Loja Teste
 
-export function dbUrl(): string | null {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL.trim();
-  try {
-    if (existsSync("/tmp/dburl.txt")) return readFileSync("/tmp/dburl.txt", "utf8").trim();
-  } catch {
-    /* ignore */
-  }
-  return null;
-}
+/** A cópia local do banco (Docker, porta 54422): o ÚNICO destino padrão dos testes. */
+export const URL_COPIA_LOCAL = "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
+// "[::1]" = como o pg-connection-string devolve o IPv6 de URL (com colchetes); "::1" por garantia (outras versões).
+const HOSTS_LOCAIS = ["localhost", "127.0.0.1", "::1", "[::1]"];
+const PORTA_COPIA_LOCAL = "54422";
 
-export const hasDb = !!dbUrl();
+type EnvBanco = { DATABASE_URL?: string; ALLOW_REMOTE_DB?: string };
 
 /**
- * true quando o banco em uso é a CÓPIA LOCAL (Docker em localhost:54422/127.0.0.1:54422 — ver
+ * URL que os testes usam: `DATABASE_URL` (aparada) ou, se ausente/vazia, a CÓPIA LOCAL. Pura (recebe o env) — nunca lê
+ * arquivo nenhum (o /tmp/dburl.txt é produção e é só do dono).
+ */
+export function urlDeTeste(env: EnvBanco = process.env): string {
+  const u = env.DATABASE_URL?.trim();
+  return u ? u : URL_COPIA_LOCAL;
+}
+
+export function dbUrl(): string {
+  return urlDeTeste(process.env);
+}
+
+/**
+ * true quando a URL aponta para a CÓPIA LOCAL (Docker em localhost:54422/127.0.0.1:54422 — ver
  * `PLM + Criação/banco-local/`). Testes que aplicam DDL/migration SÓ podem rodar nela:
  * DDL em transação contra produção trava o app de todas as lojas mesmo com ROLLBACK
  * (incidente 23/set/2026 — AccessExclusive em tenant_config).
@@ -39,17 +53,70 @@ export const hasDb = !!dbUrl();
  * DATABASE_URL como `postgresql://postgres:postgres@127.0.0.1:54422/postgres?host=db.pooler...`
  * teria hostname da URL = "127.0.0.1" (local) mas a conexão REAL iria pro host da query — `new URL`
  * daria falso positivo de "é a cópia local". Exige host ∈ {localhost,127.0.0.1,::1} E porta==="54422"
- * (a porta da cópia local no Docker) — sem porta explícita ou porta diferente não conta.
+ * (a porta da cópia local no Docker) — sem porta explícita ou porta diferente não conta. URL ilegível = false.
  */
-export function ehBancoLocal(): boolean {
-  const url = dbUrl();
-  if (!url) return false;
+export function ehUrlLocal(url: string): boolean {
   try {
     const { host, port } = parseConnectionString(url);
-    return !!host && ["localhost", "127.0.0.1", "::1"].includes(host) && port === "54422";
+    return !!host && HOSTS_LOCAIS.includes(host) && port === PORTA_COPIA_LOCAL;
   } catch {
     return false;
   }
+}
+
+/** A regra ÚNICA de "é a cópia local" sobre a URL em uso (a mesma que gateia hasDb e o DDL). */
+export function ehBancoLocal(): boolean {
+  return ehUrlLocal(dbUrl());
+}
+
+export type DecisaoBanco = {
+  url: string;
+  /** host:porta EFETIVOS (como o `pg` os resolve) — só para mensagens; nunca usuário/senha. */
+  destino: string;
+  local: boolean;
+  remotoLiberado: boolean;
+  /** true = os testes de integração podem conectar. */
+  roda: boolean;
+  motivo: string;
+};
+
+/**
+ * Decide, de forma pura e fail-closed, se os testes de integração podem usar o banco do env:
+ * `roda = local || ALLOW_REMOTE_DB==="1"`. URL ilegível ⇒ não local ⇒ só roda com a liberação explícita.
+ */
+export function decidirBanco(env: EnvBanco = process.env): DecisaoBanco {
+  const url = urlDeTeste(env);
+  const temEnv = !!env.DATABASE_URL?.trim();
+  const local = ehUrlLocal(url);
+  const remotoLiberado = !local && env.ALLOW_REMOTE_DB === "1";
+  let destino = "(ilegível)";
+  try {
+    const { host, port } = parseConnectionString(url);
+    destino = `${host || "(sem host)"}${port ? `:${port}` : ""}`;
+  } catch {
+    /* URL ilegível: destino fica "(ilegível)" */
+  }
+  const roda = local || remotoLiberado;
+  const motivo = local
+    ? `banco de teste = cópia local (${destino})${temEnv ? "" : " [sem DATABASE_URL: padrão]"}`
+    : remotoLiberado
+      ? `ALLOW_REMOTE_DB=1: banco REMOTO liberado pelo dono (${destino}); DDL/migration continua só na cópia local`
+      : `DATABASE_URL aponta para banco NÃO local (${destino}) — testes de integração PULADOS. ` +
+        `Use a cópia local (127.0.0.1:54422; tire a DATABASE_URL do shell) ou, SÓ por decisão do dono, ALLOW_REMOTE_DB=1.`;
+  return { url, destino, local, remotoLiberado, roda, motivo };
+}
+
+/** true quando os testes de integração podem conectar (avaliado AGORA, no env atual). */
+export function bancoLiberado(): boolean {
+  return decidirBanco(process.env).roda;
+}
+
+/** Gate dos testes de integração (`describe.skipIf(!hasDb)`): só a cópia local, ou remoto com ALLOW_REMOTE_DB=1. */
+export const hasDb = bancoLiberado();
+
+if (!hasDb) {
+  // Mensagem clara do porquê do skip (o skipIf não tem campo de motivo). Só host:porta — nunca credenciais.
+  console.warn(`[tests/integration] ${decidirBanco(process.env).motivo}`);
 }
 
 /** A cópia local (Docker) não tem SSL; produção (pooler do Supabase) exige. */
@@ -61,7 +128,10 @@ type TxFn = (c: Client) => Promise<void>;
 
 /** Abre conexão, BEGIN, roda fn, e SEMPRE faz ROLLBACK + fecha. */
 export async function withTx(fn: TxFn): Promise<void> {
-  const client = new Client({ connectionString: dbUrl()!, ssl: sslDoBanco() });
+  // Fail-closed (Ruling 58): teste que chega aqui SEM o gate `hasDb` não consegue abrir conexão com banco não liberado.
+  const decisao = decidirBanco(process.env);
+  if (!decisao.roda) throw new Error(`withTx recusado: ${decisao.motivo}`);
+  const client = new Client({ connectionString: decisao.url, ssl: sslDoBanco() });
   await client.connect();
   try {
     await client.query("BEGIN");
