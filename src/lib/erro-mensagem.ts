@@ -455,6 +455,9 @@ const RE_IMPORT_ALVO_NAO_ENCONTRADO = /^(Tecido|Aviamento|Insumo) alvo não enco
 //   · `payload_invalido: …` — o Salvar único recebeu id de outra loja (artigo/variante): aba velha ou dado adulterado.
 //   · 23505 `modelo_tecidos_modelo_tipo_numero_uq` (T6) — o card já tem um bloco com esse tipo e número.
 export const TEXTO_RENUMERAR_BLOQUEADO = "Esta cor já tem CQ/Direcionamento — tire-a pelo Planejamento";
+//     `renumerar_bloqueado: cad_enviado_corte` (revisão final, T9-M7) NÃO é CQ/Direcionamento: o card já foi enviado ao corte (Explosão) — texto próprio; as demais tabelas seguem com o de CQ/Direcionamento.
+export const TEXTO_RENUMERAR_CAD_ENVIADO = "Este card já foi enviado ao corte — as cores dele não podem ser tiradas nem trocadas de lugar";
+const RE_RENUMERAR_CAD_ENVIADO = /^\s*renumerar_bloqueado:\s*cad_enviado_corte\b/;
 export const TEXTO_PAYLOAD_INVALIDO = "Os dados enviados não são válidos para esta loja — recarregue a tela";
 //   · `vaga_ja_tem_card: a vaga ja tem um card` (P0001, `_plan_tecido_criar_card_core`; revisão final da E1): "Criar card" numa vaga que JÁ tem card (a outra pessoa/aba criou antes, ou o clique duplo) — nada foi criado e
 //     o vínculo da vaga segue no card que já existia.
@@ -515,6 +518,7 @@ export function mensagemBackend(code: string, msg: string): string | null {
     if (g) return textoGradeNaoFecha(`cor ${g.cor}`, g.total, g.soma);
     const sobra = parseSobraNaoConfirmada(msg);
     if (sobra) return textoSobraNaoConfirmada(String(sobra.cor), sobra.sobra);
+    if (RE_RENUMERAR_CAD_ENVIADO.test(msg)) return TEXTO_RENUMERAR_CAD_ENVIADO;
     if (msg.startsWith("renumerar_bloqueado:")) return TEXTO_RENUMERAR_BLOQUEADO;
     if (msg.startsWith("payload_invalido:")) return TEXTO_PAYLOAD_INVALIDO;
     if (msg.startsWith(PREFIXO_VAGA_JA_TEM_CARD)) return TEXTO_VAGA_JA_TEM_CARD;

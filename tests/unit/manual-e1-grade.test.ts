@@ -289,6 +289,7 @@ describe("Manual — Plan. Tecido: Salvar único, diálogo da sobra, Criar cards
     expect(t).toMatch(/não vai para o card/);
     expect(t).toMatch(/renumeradas/);
     expect(t).toMatch(/Esta cor já tem CQ\/Direcionamento — tire-a pelo Planejamento/); // `renumerar_bloqueado` em português
+    expect(t).toMatch(/Este card já foi enviado ao corte — as cores dele não podem ser tiradas nem trocadas de lugar/); // `renumerar_bloqueado: cad_enviado_corte` (T9-M7: texto próprio)
   });
 
   it("Modo Plano: a cor 'do grupo' que vira cor do card nasce limpa", () => {

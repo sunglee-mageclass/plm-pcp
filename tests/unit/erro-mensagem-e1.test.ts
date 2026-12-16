@@ -7,7 +7,7 @@
 //  - 40P01 residual (Ruling 30): só o Plan. Tecido usa o texto dele.
 import { describe, it, expect } from "vitest";
 import {
-  mensagemBackend, mensagemErro, textoGradeNaoFecha, TEXTO_SALVOU_AO_MESMO_TEMPO, TEXTO_RENUMERAR_BLOQUEADO, TEXTO_PAYLOAD_INVALIDO, TEXTO_BLOCO_TECIDO_DUPLICADO, TEXTO_VAGA_JA_TEM_CARD,
+  mensagemBackend, mensagemErro, textoGradeNaoFecha, TEXTO_SALVOU_AO_MESMO_TEMPO, TEXTO_RENUMERAR_BLOQUEADO, TEXTO_RENUMERAR_CAD_ENVIADO, TEXTO_PAYLOAD_INVALIDO, TEXTO_BLOCO_TECIDO_DUPLICADO, TEXTO_VAGA_JA_TEM_CARD,
 } from "@/lib/erro-mensagem";
 
 describe("mensagemBackend — grade única (E1)", () => {
@@ -24,10 +24,20 @@ describe("mensagemBackend — grade única (E1)", () => {
   });
   it("renumerar_bloqueado: a cor já tem CQ/Direcionamento — 'tire-a pelo Planejamento'", () => {
     expect(TEXTO_RENUMERAR_BLOQUEADO).toBe("Esta cor já tem CQ/Direcionamento — tire-a pelo Planejamento");
-    for (const tabela of ["cad_enviado_corte", "cq_variantes", "cq_pos_variantes", "direcionamento", "direcionamento_lojas"]) {
+    for (const tabela of ["cq_variantes", "cq_pos_variantes", "direcionamento", "direcionamento_lojas"]) {
       expect(mensagemBackend("P0001", `renumerar_bloqueado: ${tabela}`)).toBe(TEXTO_RENUMERAR_BLOQUEADO);
     }
     expect(mensagemErro({ code: "P0001", message: "renumerar_bloqueado: direcionamento" }, "fb")).toBe(TEXTO_RENUMERAR_BLOQUEADO);
+  });
+  it("renumerar_bloqueado: cad_enviado_corte (T9-M7) tem texto PRÓPRIO — o card foi enviado ao corte, não tem CQ/Direcionamento", () => {
+    expect(TEXTO_RENUMERAR_CAD_ENVIADO).toBe("Este card já foi enviado ao corte — as cores dele não podem ser tiradas nem trocadas de lugar");
+    expect(TEXTO_RENUMERAR_CAD_ENVIADO).not.toMatch(/CQ|Direcionamento/);
+    expect(mensagemBackend("P0001", "renumerar_bloqueado: cad_enviado_corte")).toBe(TEXTO_RENUMERAR_CAD_ENVIADO);
+    expect(mensagemErro({ code: "P0001", message: "renumerar_bloqueado: cad_enviado_corte" }, "fb")).toBe(TEXTO_RENUMERAR_CAD_ENVIADO);
+    // não confunde com outro motivo que só comece parecido, nem com outro código
+    expect(mensagemBackend("P0001", "renumerar_bloqueado: cad_enviado_corte_x")).toBe(TEXTO_RENUMERAR_BLOQUEADO);
+    expect(mensagemBackend("P0001", "renumerar_bloqueado: cad_diverge")).toBe(TEXTO_RENUMERAR_BLOQUEADO);
+    expect(mensagemBackend("42501", "renumerar_bloqueado: cad_enviado_corte")).toBeNull();
   });
   it("payload_invalido (id de outra loja no Salvar): manda recarregar a tela", () => {
     for (const m of ["payload_invalido: artigo de outra loja", "payload_invalido: variante de outra loja", "payload_invalido: variante de outro artigo"]) {
