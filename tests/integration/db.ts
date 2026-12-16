@@ -302,8 +302,9 @@ export async function withTx(fn: TxFn): Promise<void> {
       await aplicaTecaj(client);
     }
     // OC Tecido › campo Entrada (frente "Entrada da OC Tecido"): com ENTRADA_TXN=1 a migration 20261231250000 (6 colunas em `ocs_tecido` + FK + índice, `_salvar_oc_tecido_core` que grava a
-    // Entrada e a RPC de leitura `opcoes_entrada_oc_tecido()`) é aplicada DENTRO desta txn — e a 20261231260000 (5 colunas de Entrada no Exportar › Tecido), se o arquivo existir — DEPOIS
-    // do `TECAJ_TXN` (a 260000 parte do core do Exportar na 112000) — ensaio do estado "depois" na suíte inteira sem tocar a cópia. ⚠️ A ida segura AccessExclusive em `ocs_tecido` e
+    // Entrada e a RPC de leitura `opcoes_entrada_oc_tecido()`) é aplicada DENTRO desta txn — e, DEPOIS dela, a 20261231260000 (`_exportar_tecidos_core` com as 5 colunas de Entrada nas linhas de pedido; só
+    // catálogo; o gancho chega até ela) — DEPOIS do `TECAJ_TXN` (a 260000 parte do core do Exportar na 112000; `tecmes-helpers` a reconhece como "cadeia viva" e não a desfaz) — ensaio do estado "depois"
+    // na suíte inteira sem tocar a cópia. ⚠️ A ida segura AccessExclusive em `ocs_tecido` e
     // ShareRowExclusive em `colecoes` até o fim da txn: teste com 2ª conexão nelas leva 55P03 FALSO só neste modo (mesma classe do `SLM_TXN`/`MOD_TXN`). A ida faz SET LOCAL de
     // 3 configurações (valem para a txn inteira): o helper as normaliza ao sair (entrada-helpers).
     if (process.env.ENTRADA_TXN === "1") {

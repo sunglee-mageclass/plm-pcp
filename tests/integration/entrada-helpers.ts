@@ -7,7 +7,8 @@
  * SENTINELA "viva" = o md5 do `_salvar_oc_tecido_core` (e, para a 260000, o do `_exportar_tecidos_core`) é o DEPOIS — NÃO "as colunas existem": o `_down` NEUTRO
  * deixa as 6 colunas, o índice, a FK e os dados, então "a coluna existe" seguiria verdadeiro depois dele.
  *
- * ARQUIVO AUSENTE = NO-OP: a 260000 (T2) é opcional por `existsSync` (e `ENTRADA_MD5.exp.depois` fica `null` até a T2 preenchê-lo): sem ela `aplicaEntrada(c, "260000")` aplica só a 250000.
+ * ARQUIVO AUSENTE = NO-OP: a 260000 é opcional por `existsSync` (árvore sem o arquivo): sem ela `aplicaEntrada(c, "260000")` aplica só a 250000. Com o arquivo (T2), `ENTRADA_EXP_MD5_DEPOIS` é o md5 do
+ * core do Exportar que ela deixa vivo (importado também por `tecmes-helpers.ts`, que passa a reconhecer esse texto como "cadeia viva" e a desfazê-lo ANTES de tudo, LIFO).
  * NÃO importa `tecmes-helpers.ts` (R13): `aplicaEntrada(c, "260000")` PRESUME o core do Exportar em `dd8baaa5` (= a 20261231112000 viva, o estado da cópia hoje; no `db.ts` o gancho
  * `TECAJ_TXN` roda ANTES do `ENTRADA_TXN`) e a guarda da 260000 recusa (`entrada_exp_dep:`) se não estiver. O `tecmes-helpers.ts` é que importa daqui.
  *
@@ -30,7 +31,7 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const ENTRADA_MIG = "supabase/migrations/20261231250000_oc_tecido_entrada.sql";
 export const ENTRADA_DOWN = "supabase/rollback/20261231250000_oc_tecido_entrada_down.sql";
 export const ENTRADA_DOWN_DROP = "supabase/rollback/20261231250000_oc_tecido_entrada_down_drop.sql";
-/** A 260000 (Exportar › Tecido: 5 colunas de Entrada; T2): opcional por `existsSync`. */
+/** A 260000 (Exportar › Tecido: 5 colunas de Entrada nas linhas de pedido; T2): opcional por `existsSync` (árvore sem o arquivo). */
 export const ENTRADA_EXP_MIG = "supabase/migrations/20261231260000_exportar_tecido_entrada.sql";
 export const ENTRADA_EXP_DOWN = "supabase/rollback/20261231260000_exportar_tecido_entrada_down.sql";
 
@@ -57,13 +58,15 @@ export const ENTRADA_IDX = "idx_ocs_tecido_entrada_colecao";
 
 /**
  * md5(pg_get_functiondef): `core` = `_salvar_oc_tecido_core` ANTES (= produção pós-61º = DEPOIS da `20261107100000`; o `_down` o devolve) e DEPOIS da 250000; `opcoes` = a RPC nova;
- * `exp` = `_exportar_tecidos_core` ANTES (= DEPOIS da `20261231112000`) e DEPOIS da 260000 (a T2 preenche; `null` enquanto a migration não foi gerada). Gerados por
- * `.superpowers/sdd/2026-12-16-oc-tecido-entrada/mig/gen_entrada.py` (`md5_entrada.json`); conferidos em `entrada-oc.test.ts`.
+ * `exp` = `_exportar_tecidos_core` ANTES (= DEPOIS da `20261231112000`) e DEPOIS da 260000. Gerados por `.superpowers/sdd/2026-12-16-oc-tecido-entrada/mig/gen_entrada.py` (`core`/`opcoes`) e
+ * `gen_entrada_exp.py` (`exp`) em `md5_entrada.json`; conferidos em `entrada-oc.test.ts` / `entrada-exportar.test.ts`.
  */
+export const ENTRADA_EXP_MD5_ANTES = "dd8baaa59a0e160195372b1447d6e2f4";
+export const ENTRADA_EXP_MD5_DEPOIS = "0d5b68e68c586590ec1500196d2117f4";
 export const ENTRADA_MD5 = {
   core: { antes: "c2235ef685c27dfa21aea5dd0de8684a", depois: "f16794002460b3229e41bbb47c9e765a" },
   opcoes: { depois: "b3636c3f6a6c4e365f5d5ecf015e430e" },
-  exp: { antes: "dd8baaa59a0e160195372b1447d6e2f4", depois: null as string | null },
+  exp: { antes: ENTRADA_EXP_MD5_ANTES, depois: ENTRADA_EXP_MD5_DEPOIS },
 } as const;
 
 /** As 5 dependências (md5 completo) que a guarda da 250000 confere e nenhuma função desta frente toca. */
@@ -87,10 +90,9 @@ export async function entradaViva(c: Client): Promise<boolean> {
   return (await md5De(c, ENTRADA_SIG_CORE)) === ENTRADA_MD5.core.depois;
 }
 
-/** A 260000 está viva NESTA txn? (md5 do core do Exportar no DEPOIS; sempre `false` enquanto a T2 não preencheu o md5.) */
+/** A 260000 está viva NESTA txn? (md5 do core do Exportar no DEPOIS.) */
 export async function entradaExpViva(c: Client): Promise<boolean> {
-  const depois = ENTRADA_MD5.exp.depois;
-  return depois !== null && (await md5De(c, ENTRADA_SIG_EXP)) === depois;
+  return (await md5De(c, ENTRADA_SIG_EXP)) === ENTRADA_MD5.exp.depois;
 }
 
 /**
@@ -100,7 +102,7 @@ export async function entradaExpViva(c: Client): Promise<boolean> {
 export function md5EntradaSucessor(sig: string, pinado: string): string[] {
   const chave = sig.startsWith("public.") ? sig : "public." + sig;
   if (chave === ENTRADA_SIG_CORE && pinado === ENTRADA_MD5.core.antes) return [pinado, ENTRADA_MD5.core.depois];
-  if (chave === ENTRADA_SIG_EXP && pinado === ENTRADA_MD5.exp.antes && ENTRADA_MD5.exp.depois !== null) return [pinado, ENTRADA_MD5.exp.depois];
+  if (chave === ENTRADA_SIG_EXP && pinado === ENTRADA_MD5.exp.antes) return [pinado, ENTRADA_MD5.exp.depois];
   return [pinado];
 }
 
@@ -119,7 +121,7 @@ export async function aplicaEntrada(c: Client, ate: "250000" | "260000" = "26000
   exigeBancoLocal();
   try {
     if (!(await entradaViva(c))) await aplicarArquivo(c, ENTRADA_MIG);
-    if (ate === "260000" && temExp() && ENTRADA_MD5.exp.depois !== null && !(await entradaExpViva(c))) await aplicarArquivo(c, ENTRADA_EXP_MIG);
+    if (ate === "260000" && temExp() && !(await entradaExpViva(c))) await aplicarArquivo(c, ENTRADA_EXP_MIG);
   } finally {
     await zeraTravas(c);
   }

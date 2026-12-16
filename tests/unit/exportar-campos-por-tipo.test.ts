@@ -8,7 +8,7 @@ type TipoSql = "tecidos" | "aviamentos" | "insumos";
 // A migration MAIS NOVA que define o `_exportar_<tipo>_core` (CREATE OR REPLACE FUNCTION public._exportar_<tipo>_core): o `_core` de cada tipo nasceu em
 // 20261212100000_exportar_por_tipo e o do TECIDO foi redefinido em 20261226110000_export_tecido_colunas (as 12 colunas de OC/estoque/CQ/compras) e em
 // 20261231110000_exportar_tecido_por_mes (a chave `tipo`; `oc_pedido_m` segue no catálogo SQL mas oculta no TS) e em 20261231111000_exportar_tecido_por_pedido
-// (a chave `oc_numero_pedido`, no fim).
+// (a chave `oc_numero_pedido`, no fim) e em 20261231260000_exportar_tecido_entrada (as 5 colunas da Entrada da OC, no fim, depois dela).
 // A escolha é SÓ por esse CREATE OR REPLACE (mesmo critério do anti-drift do produto em campos-export.test.ts): se uma migration mais nova escrever o
 // `v_catalogo` de outro jeito, `vCatalogo` FALHA ALTO em vez de este teste ignorá-la em silêncio e comparar com uma migration velha.
 // Candidata nova = regerar o `_core` sobre o vivo com timestamp maior; o teste passa a ler a nova sozinho. As `_down` ficam em supabase/rollback (fora daqui).
@@ -66,32 +66,44 @@ const TECIDO_NOVAS: [string, string, string][] = [
 ];
 /** A 30ª chave (migration 20261231111000, opção A do dono 14/dez): Nº do pedido, no FIM do catálogo, grupo "Compras". */
 const TECIDO_PEDIDO: [string, string, string] = ["oc_numero_pedido", "Nº do pedido", "Compras"];
+/** As chaves 31ª a 35ª (migration 20261231260000, frente "Entrada da OC Tecido", resposta B do dono): as 5 colunas da Entrada, no FIM do catálogo (depois do Nº do pedido), grupo "Compras". */
+const TECIDO_ENTRADA: [string, string, string][] = [
+  ["oc_entrada", "Entrada", "Compras"],
+  ["oc_entrada_colecao", "Entrada · Coleção", "Compras"],
+  ["oc_entrada_subcolecao", "Entrada · Subcoleção", "Compras"],
+  ["oc_entrada_mes", "Entrada · Mês", "Compras"],
+  ["oc_entrada_ano", "Entrada · Ano", "Compras"],
+];
 
 describe("catalogos de export por tipo", () => {
-  it("TECIDO: chaves exatas (as 16 de antes + `tipo` na posição 13 + as 12 de OC/estoque/CQ/compras + `oc_numero_pedido` no fim, nessa ordem) e soVariante", () => {
+  it("TECIDO: chaves exatas (as 16 de antes + `tipo` na posição 13 + as 12 de OC/estoque/CQ/compras + `oc_numero_pedido` + as 5 da Entrada no fim, nessa ordem) e soVariante", () => {
     expect(CAMPOS_TECIDO.map((c) => c.key)).toEqual([
       "nome","unidade","composicao","rendimento","ncm","preco","preco_por_metro","largura","fornecedor","mes","ano",
       "categorias","subcategoria_tecido","tipo","cor_base","cor_apelido","codigo_variante",
       "oc_pedido_m","oc_recebido_m","oc_a_receber_m","est_fisico_m","est_previsto_m","est_reservado_m",
       "cq_ok_m","cq_pendente_m","cq_alerta_m","oc_qtd","oc_cancelado_m","oc_ultima_entrega","oc_numero_pedido",
+      "oc_entrada","oc_entrada_colecao","oc_entrada_subcolecao","oc_entrada_mes","oc_entrada_ano",
     ]);
-    expect(CAMPOS_TECIDO).toHaveLength(30);
-    expect(CAMPOS_TECIDO.at(-1)!.key).toBe("oc_numero_pedido"); // no FIM (a 30ª): o mesmo lugar do v_catalogo da 20261231111000
+    expect(CAMPOS_TECIDO).toHaveLength(35);
+    expect(CAMPOS_TECIDO.at(-1)!.key).toBe("oc_entrada_ano"); // no FIM (a 35ª): o mesmo lugar do v_catalogo da 20261231260000
+    expect(CAMPOS_TECIDO.at(-6)!.key).toBe("oc_numero_pedido"); // o Nº do pedido (a 30ª) vem logo antes das 5 da Entrada
     expect(CAMPOS_TECIDO.map((c) => c.key).indexOf("tipo")).toBe(13); // logo depois de subcategoria_tecido (D2 do plano)
     // `oc_pedido_m` fica no catálogo (o servidor a aceita e o anti-drift compara todas as chaves) mas é OCULTA na tela: a única com `oculto`
     expect(CAMPOS_TECIDO.filter((c) => c.oculto).map((c) => c.key)).toEqual(["oc_pedido_m"]);
     // as 12 valem nos DOIS niveis (nivel 1 = total do artigo; nivel 2 = por variante, e a linha-pai tambem e o total): nenhuma e soVariante nem tem `niveis`
     expect(CAMPOS_TECIDO.filter((c) => c.soVariante).map((c) => c.key)).toEqual(["cor_base","cor_apelido","codigo_variante"]);
-    for (const [key] of [...TECIDO_NOVAS, TECIDO_PEDIDO]) {
+    for (const [key] of [...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA]) {
       const c = CAMPOS_TECIDO.find((x) => x.key === key)!;
       expect(c.soVariante, key).toBe(false);
       expect(c.niveis, key).toBeUndefined();
     }
   });
-  it("TECIDO: rotulo e grupo (OC / Estoque / CQ / Compras) das 12 novas, exatos; as 16 de antes + `tipo` ficam no grupo 'Cadastro'", () => {
+  it("TECIDO: rotulo e grupo (OC / Estoque / CQ / Compras) das 12 novas + Nº do pedido + as 5 da Entrada, exatos; as 16 de antes + `tipo` ficam no grupo 'Cadastro'", () => {
     const novas = CAMPOS_TECIDO.slice(17);
-    expect(novas.map((c) => [c.key, c.rotulo, c.grupo])).toEqual([...TECIDO_NOVAS, TECIDO_PEDIDO]);
-    expect(CAMPOS_TECIDO.filter((c) => c.grupo === "Compras").map((c) => c.key)).toEqual(["oc_qtd", "oc_cancelado_m", "oc_ultima_entrega", "oc_numero_pedido"]);
+    expect(novas.map((c) => [c.key, c.rotulo, c.grupo])).toEqual([...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA]);
+    expect(CAMPOS_TECIDO.filter((c) => c.grupo === "Compras").map((c) => c.key)).toEqual([
+      "oc_qtd", "oc_cancelado_m", "oc_ultima_entrega", "oc_numero_pedido", "oc_entrada", "oc_entrada_colecao", "oc_entrada_subcolecao", "oc_entrada_mes", "oc_entrada_ano",
+    ]);
     for (const c of CAMPOS_TECIDO.slice(0, 17)) expect(c.grupo, c.key).toBe("Cadastro");
     const tipo = CAMPOS_TECIDO.find((c) => c.key === "tipo")!;
     expect([tipo.rotulo, tipo.soVariante, tipo.niveis, tipo.oculto]).toEqual(["Tipo", false, undefined, undefined]); // vale nos 2 níveis
@@ -124,15 +136,16 @@ describe("catalogos de export por tipo", () => {
     }
   });
 
-  it("anti-drift do TECIDO le a migration do Nº do pedido (20261231111000) ou mais nova; 30 chaves (inclusive a `oc_pedido_m`, oculta no TS); sem repeticao; as 16 de antes + tipo primeiro; `oc_numero_pedido` por ultimo", () => {
+  it("anti-drift do TECIDO le a migration da Entrada da OC (20261231260000) ou mais nova; 35 chaves (inclusive a `oc_pedido_m`, oculta no TS); sem repeticao; as 16 de antes + tipo primeiro; as 5 da Entrada por ultimo", () => {
     const { arquivo, chaves } = vCatalogo("tecidos");
-    expect(arquivo >= "20261231111000_exportar_tecido_por_pedido.sql", `migration mais nova lida: ${arquivo}`).toBe(true);
-    expect(chaves).toHaveLength(30);
-    expect(new Set(chaves).size).toBe(30);
+    expect(arquivo >= "20261231260000_exportar_tecido_entrada.sql", `migration mais nova lida: ${arquivo}`).toBe(true);
+    expect(chaves).toHaveLength(35);
+    expect(new Set(chaves).size).toBe(35);
     expect(chaves.slice(0, 17)).toEqual(CAMPOS_TECIDO.slice(0, 17).map((c) => c.key));
     expect(chaves[13]).toBe("tipo");
-    expect(chaves.slice(17)).toEqual([...TECIDO_NOVAS, TECIDO_PEDIDO].map(([k]) => k));
-    expect(chaves.at(-1)).toBe("oc_numero_pedido");
+    expect(chaves.slice(17)).toEqual([...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA].map(([k]) => k));
+    expect(chaves.at(-1)).toBe("oc_entrada_ano");
+    expect(chaves.at(-6)).toBe("oc_numero_pedido");
     // a oculta continua NO catalogo SQL (o servidor a aceita): o anti-drift acima compara todas as chaves, inclusive ela
     expect(chaves).toContain("oc_pedido_m");
   });

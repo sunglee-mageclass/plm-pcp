@@ -30,6 +30,7 @@ import {
   TECMES_MIG, TECMES_DOWN, TECMES_MIG_PEDIDO, TECMES_DOWN_PEDIDO, TECMES_SIG_CORE, TECMES_MD5_ANTES, TECMES_MD5_DEPOIS, TECMES_MD5_DEPOIS_PEDIDO,
   TECMES_MD5_WRAPPER_PREFIXO, aplicaTecmes, aplicaTecaj, tecmesViva, voltaAjustesSePreciso, voltaTecmesSePreciso,
 } from "./tecmes-helpers";
+import { voltaEntradaExportSePreciso } from "./entrada-helpers"; // LIFO: com ENTRADA_TXN=1 a 260000 (Entrada da OC) fica por cima da 112000 — os casos que leem o catálogo/texto de antes a tiram
 
 const T = TENANT_TESTE;
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
@@ -528,6 +529,7 @@ describe.skipIf(!ehBancoLocal())("exportar_tecidos — por Nº do pedido, opçã
   it("catálogo: `oc_numero_pedido` é a ÚLTIMA das 30 chaves (sem comentário dentro do array); as 29 de antes na mesma ordem", async () => {
     await withTx(async (c) => {
       await aplicaTecmes(c);
+      await voltaEntradaExportSePreciso(c); // sob ENTRADA_TXN=1 a 260000 (+5 chaves da Entrada, por cima) sai antes: este caso lê o catálogo da 111000
       const def = (await um<{ d: string }>(c, `select pg_get_functiondef('${TECMES_SIG_CORE}'::regprocedure) as d`)).d;
       const m = def.match(/v_catalogo constant text\[\] := ARRAY\[([^\]]*)\];/);
       expect(m, "v_catalogo nao encontrado no corpo vivo").toBeTruthy();

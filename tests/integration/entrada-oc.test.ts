@@ -9,6 +9,7 @@ import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, um, dbUrl, TENANT
 import { aplicarArquivo } from "./mig-txn";
 import {
   aplicaEntrada,
+  voltaEntradaExportSePreciso,
   entradaViva,
   ENTRADA_MIG,
   ENTRADA_DOWN,
@@ -65,9 +66,10 @@ async function aplica(c: Client, rel: string): Promise<string> {
 async function md5De(c: Client, sig: string): Promise<string | null> {
   return (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 }
-/** A 250000 viva NESTA txn (aplica dentro da txn se a cópia ainda não a tem). */
+/** A 250000 viva NESTA txn (aplica dentro da txn se a cópia ainda não a tem). Este arquivo é da 250000: sob `ENTRADA_TXN=1` a 260000 (core do Exportar, T2) já vem POR CIMA e tira-se ANTES (o `_down_drop` da 250000 recusa enquanto ela cita as colunas). */
 async function viva(c: Client): Promise<void> {
   await aplicaEntrada(c, "250000");
+  await voltaEntradaExportSePreciso(c);
   expect(await entradaViva(c)).toBe(true);
   expect(await md5De(c, ENTRADA_SIG_CORE)).toBe(ENTRADA_MD5.core.depois);
   expect(await md5De(c, ENTRADA_SIG_OPCOES)).toBe(ENTRADA_MD5.opcoes.depois);
