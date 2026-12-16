@@ -188,3 +188,38 @@ Texto original da pergunta: **Distribuição por loja quando o Planejamento muda
 ## 12. O que fica para quem constrói
 
 Nome e forma das funções novas; se a derivação do plano roda por gatilho ou chamada explícita (desde que cubra todos os gravadores da lista da recontagem); formato do aviso de "grade refeita"; como a tela recebe a árvore derivada após o Salvar; o conjunto exato de tamanhos no "sem proporção" (o mesmo do Planejamento hoje); fixture TS × SQL da conta única com empates e chaves soltas (Ark) para garantir que as duas dão o mesmo resultado no banco de produção.
+
+## 13. Mudança de 16/dez — a sobra pela proporção NÃO é repartida (substitui §5.1 itens 1, 2 e 6 e §11.1)
+
+**Decisões do dono (16/dez, não reabrir):** (C) a sobra não é repartida — 74 na proporção 1-2-3-3 dá **8 / 16 / 24 / 24 = 72** e aparece em vermelho "sobram 2 peças pela proporção nesse total"; o **total digitado fica gravado**; ao Salvar abre um diálogo para reconferir, com **foto, nome do modelo, SKU, proporção, total (editável), grade e a mensagem**; confirmado, o card mostra **"Confirmado por <nome>"** e o pedido/tecido conta com o total digitado (74). A proporção é a que foi estabelecida. A grade real não volta para trás (fechado).
+
+**Dados da cópia (16/dez, antes da correção):** pesos todos inteiros; nenhum com divisor comum. Tecido 1, cards internos: 994 cores com proporção — 899 sem sobra, **95 com sobra** (43 cards: Ave Rara 39, Delight 2, Loja Teste 2); 350 peças de 77.353 (0,45%); sobra mediana 4% do total, máx. 20%; nenhum total menor que a soma dos pesos. Das 95: 28 são o maior resto, 48 a conta antiga do sistema (resíduo no maior peso), 10 à mão, 9 incompletas. Plan. Tecido: 87 de 980 (41 vagas), nenhuma em revenda. PA/PI não passam por `distribuiTotal`/`useFichaBom` (usam `splitMaiorResto` direto) — confirmado.
+
+### 13.1 A conta (só grade PLANEJADA de card interno + Plan. Tecido + banco E1)
+- `w' = w / mdc(pesos)` (só para a conta; a proporção gravada não muda). `k = floor(T / Σw')`; tamanho_i = `w'_i × k`; **sobra = T − k·Σw' = T mod Σw'**. Exemplo do dono: 74, 1-2-3-3 → k = 8 → 8/16/24/24, sobra 2. ✔ Com 2-4-6-6 e 81: w' = 1-2-3-3, k = 9, sobra 0 (sem o mdc daria sobra 9 — por isso o mdc).
+- Sem proporção (todos 0): segue a divisão por igual de hoje (sem sobra).
+- Muda SÓ `_e1_destrinchar` (banco) ⇄ `destrincharGrade`/`distribuiTotal` (tela; `distribuiTotal` também é chamado por `ModeloDetailPanel.tsx` oculto — acompanha). **`_split_maior_resto`/`splitMaiorResto` ficam byte a byte iguais** (PA/PI, estoque, Direcionamento, `_e1_dist_refazer`, motor do Direcionamento seguem no maior resto).
+- Quando derivar: igual ao §5.1.3 — só quando chega pç ou proporção DIFERENTE do gravado. Linha não tocada nunca é refeita (as 95 de hoje ficam como estão).
+
+### 13.2 Confirmação e trava
+- Colunas novas `sobra_confirmada_por uuid` / `sobra_confirmada_em timestamptz` em `modelo_grades` E `plan_tecido_variantes` (vaga sem card não tem `modelo_grades`); espelhadas pelo Salvar único como a grade. Criar card leva a confirmação da vaga.
+- O RPC recebe a marca `_confirma_sobra` por cor; o servidor grava quem (auth.uid) e quando, e 1 linha em `audit_log` com ação própria **"confirmar sobra"** (cor, total, sobra) — achável por pessoa e período (demanda da Auditoria global).
+- A confirmação vale só para aquele (total, proporção): mudou um dos dois, o servidor apaga a marca.
+- **Trava** (substitui §5.1.6): aceita `total = Σ tamanhos` OU (`tamanhos = conta 13.1 (total, proporção)` E `0 < total − Σ < Σw'` E confirmação gravada). Grade à mão com total ≠ soma continua recusada ("não fecha").
+- Nunca fica gravada sobra sem confirmação: o diálogo vem antes; Cancelar = nada é gravado.
+
+### 13.3 Telas
+- Mensagens por cor, uma por vez, nesta ordem: vermelho "não fecha" (à mão, total ≠ soma) > vermelho **"Sobram X peças pela proporção nesse total"** (antes de salvar) > cinza "Confirmado por <nome> em <data> · sobram X" (depois de salvar) > âmbar "fora da proporção". Grade confirmada é exatamente a proporção, então o âmbar nunca aparece junto.
+- **Diálogo único por Salvar**, listando todas as cores com sobra (foto pela hierarquia modelo > croqui > desenho técnico > referência, nome, SKU, proporção, **total editável**, grade, mensagem). Editar o total refaz a grade ali mesmo; a cor que deixa de ter sobra sai da lista. Confirmar grava tudo; Cancelar não grava nada. Vale nos DOIS caminhos de Salvar: Sheet do Planejamento e Plan. Tecido (que também grava o card).
+- Plan. Tecido: o pç continua sendo o total digitado; vermelho/confirmado no mesmo lugar do âmbar de hoje.
+
+### 13.4 Quem lê 72 e quem lê 74 (decisão minha, para o dono conferir — §11)
+- **Total da cor (74)**: necessidade/reserva de tecido, pedido (OC), custo previsto, kanban (grade preenchida), Exportar/Integração quando leem o total.
+- **Tamanhos (72)**: tudo que é por tamanho — CAD/Explosão (grade planejada), SKU, corte, Direcionamento, insumo vinculado a um tamanho.
+- O plano lista cada leitor com `ferramentas/mapa-impacto.py` e confirma o lado de cada um.
+
+### 13.5 Correção única (§6) — depende da pergunta ao dono
+G1/G3 (≈ 75 linhas) têm de ser refeitas; **13 delas (9 cards) terminariam com sobra**. (A, recomendado) refazer essas 13 pelo maior resto, como hoje — total = soma, sem nada pendente, aparecem com o âmbar; (B) refazer pela conta nova — ficariam vermelhas "sobram X" esperando alguém abrir e confirmar, e a trava teria de aceitar sobra sem confirmação só para elas. As 95 linhas já repartidas não são tocadas (Salvar nunca muda o que ninguém mudou); passam a mostrar o âmbar "fora da proporção".
+
+### 13.6 Manual e verificação
+Reescrever o Manual da E1 (sai "maior resto"/"total = soma" como regra única) incorporando todos os achados da revisão da T11 (Ruling 61). Debugger: diálogo (confirmar, cancelar, editar total até zerar a sobra, várias cores) nos dois caminhos de Salvar e a marca apagada ao mudar total/proporção. Repetir a T12 depois.
