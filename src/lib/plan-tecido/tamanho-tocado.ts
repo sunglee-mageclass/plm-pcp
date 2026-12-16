@@ -107,7 +107,7 @@ export function marcarTamanhoTocado(
   return { arvore: payload, local, tocados, revertidos };
 }
 
-/** Fix M-3 da revisão T4: o slot difere da base SÓ no "Tamanho em" (troca de rótulo). O auto-aplicar do Salvar pula esse
+/** Fix M-3 da revisão T4: o slot difere da base SÓ no "Tamanho em" (troca de rótulo). O Salvar único não manda ao banco o card desse
  *  slot — reenviar o BOM do card por uma troca que não mexe em tecido/cor/pç reescreveria o BOM e bumparia o `rev` do
  *  modelo à toa (e podia abrir o diálogo de sobrescrita). Sem base correspondente ⇒ false (aplica como antes). */
 export function soTamanhoMudou(slot: PtSlot, baseSlot: PtSlot | undefined): boolean {

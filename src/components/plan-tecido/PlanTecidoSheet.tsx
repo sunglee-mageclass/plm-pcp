@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { corApelidoLabel } from "@/lib/variante";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -34,7 +34,10 @@ import {
 } from "@/lib/plan-tecido/engine";
 import type { PtArvore, PtMaterial, PtVariante, PtSlot, PtSub } from "@/lib/plan-tecido/types";
 import { ModelCard } from "@/components/plan-tecido/ModelCard";
-import { motivoPuloAutoAplicar, ehCustoFechadoPulado } from "@/lib/plan-tecido/auto-aplicar";
+import {
+  SobrescritaPendenteError, cardsParaSalvar, cardsSemCorComPecas, materiaisDoSlot, motivoTravado, slotsParaConfirmar, textoAvisos, textoErroGradeNaoFecha, textoPulados,
+  type AvisoSalvar, type CardSalvar, type PuladoSalvar,
+} from "@/lib/plan-tecido/salvar-cards";
 import { RecolherMenu } from "@/components/plan-tecido/RecolherMenu";
 import { montarFiltrosPlanTecido } from "@/lib/plan-tecido/filtro-painel";
 import { ResumoPanel } from "@/components/plan-tecido/ResumoPanel";
@@ -44,12 +47,11 @@ import { precoDoCard } from "@/lib/preco";
 import { precoCardDoPlano, custoDetalheDoCard, type PrecoCardFn } from "@/lib/plan-tecido/preco-vaga";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useArtigosTecido } from "@/lib/plan-tecido/useArtigosTecido";
-import { tecidosDaArvore, slotMetros, fmtMetros, type VinculoDetalhe, ehReprovado, reprovadoSaiDaDemanda, slotContaNaDemanda, cadEnviadoCorte, statusEfetivoDaVaga, modelosReprovadosDeVagas, slotPassaFiltroStatus, slotPassaFiltroLinha } from "@/lib/plan-tecido/calc";
+import { tecidosDaArvore, tecido1Do, slotMetros, fmtMetros, type VinculoDetalhe, ehReprovado, reprovadoSaiDaDemanda, slotContaNaDemanda, cadEnviadoCorte, statusEfetivoDaVaga, modelosReprovadosDeVagas, slotPassaFiltroStatus, slotPassaFiltroLinha } from "@/lib/plan-tecido/calc";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useRequerModulo } from "@/hooks/useRequerModulo";
 import { InfoHover } from "@/components/shared/InfoHover";
-import { efeitoDaCarga, igual, materiaisParaAplicar, normalizarArvoreDistribuicao, type OpcoesDist } from "@/lib/plan-tecido/atendimento";
-import { useReadOnly } from "@/components/RequirePermission";
+import { efeitoDaCarga, igual, normalizarArvoreDistribuicao, type OpcoesDist } from "@/lib/plan-tecido/atendimento";
 import { replicarAdicaoNosSlots } from "@/lib/plan-tecido/replicar-variantes";
 import { ehOrigemComprada } from "@/lib/origem";
 import { lerKanbanAutoConfig, type ModeloKanban } from "@/lib/kanban-auto";
@@ -292,16 +294,17 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // "Tamanho em" (frente Tamanho em, Tarefa 4): `arvoreSalvaRef` = a árvore LOCAL efetivamente salva (com o "Tamanho em"
   // de card travado já revertido — `marcarTamanhoTocado`), que vira a nova base no `onSuccess`; `tamanhoSalvoRef` =
   // modelo_ids cujo "Tamanho em" foi gravado no modelo neste Salvar (o eco do save espera os modelos novos chegarem —
-  // senão o seed velho repintava o valor antigo por um instante; ver `autoAplicarDirty`).
+  // senão o seed velho repintava o valor antigo por um instante; ver `atualizarDepoisDoSalvar`).
   const arvoreSalvaRef = useRef<PtArvore | null>(null);
   const tamanhoSalvoRef = useRef<Map<string, "letra" | "numero">>(new Map());
   // F2 fix-linha-persist: `modelos.linha_id` gravado pelo Salvar (card real cuja LANE tem linha e difere do cache dos modelos).
   // O seed coloca o card pela `modelos.linha_id` — sem refrescar o cache dos modelos antes de o eco desligar, a re-semeadura
-  // devolveria o card à lane antiga por um instante. Consome em `autoAplicarDirty` (mesmo mecanismo do `tamanhoSalvoRef`).
+  // devolveria o card à lane antiga por um instante. Consome em `atualizarDepoisDoSalvar` (mesmo mecanismo do `tamanhoSalvoRef`).
   const linhaSalvaRef = useRef<Map<string, string>>(new Map());
-  // Fix M-3 (revisão T4): a base ANTES do Salvar (o `onSuccess` troca `planBaseRef` pela árvore salva) — o auto-aplicar
-  // compara com ela para pular o slot cuja ÚNICA mudança foi o "Tamanho em".
-  const baseAntesDoSaveRef = useRef<PtArvore | null>(null);
+  // E1 T9 — Salvar ÚNICO: vagas cujo "tiraria todas as cores" o dono já confirmou (ids de VAGA; valem para o Salvar seguinte e para o retry do
+  // P0409) e os cards que o último Salvar mandou (o texto do `grade_nao_fecha` resolve a cor por eles).
+  const confirmadosRef = useRef<Set<string>>(new Set());
+  const ultimosCardsRef = useRef<CardSalvar[]>([]);
   const [conflitosSlot, setConflitosSlot] = useState<Conflito[]>([]);
   const conflitosSlotRef = useRef<Conflito[]>([]);
   const [ultimoMergeSlot, setUltimoMergeSlot] = useState<{ atualizados: number; conflitos: Conflito[] } | null>(null);
@@ -427,10 +430,10 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   const [formTipo, setFormTipo] = useState<"tecido" | "forro" | null>(null);
   const [previaOpen, setPreviaOpen] = useState(false);
   const [previaData, setPreviaData] = useState<PreviaRpc | null>(null);
-  // Auto-aplicar (bug #9): slots pré-explosão cujo "Aplicar ao modelo" bateu na guarda vazio-sobre-
-  // preenchido (esvaziar cores/zerar grade) — o save já gravou o plano; aqui pedimos confirmação p/
-  // espelhar no BOM. `null` = sem pendência; array = diálogo aberto listando os modelos.
-  const [sobrescritaPendentes, setSobrescritaPendentes] = useState<{ slotId: string; nome: string; materiais: unknown }[] | null>(null);
+  // E1 T9 — "tiraria todas as cores": o card TINHA cor com peças e o Salvar deixa o Tecido 1 sem nenhuma (todas a 0 / "x"). A confirmação vem ANTES
+  // do Salvar (o banco recusa sem ela e a recusa não diz de que card é): o `mutationFn` lança `SobrescritaPendenteError`, o `onError` abre o diálogo
+  // com os cards e "Salvar mesmo assim" marca `confirmadosRef` e salva de novo. `null` = sem pendência.
+  const [sobrescritaPendentes, setSobrescritaPendentes] = useState<{ slotId: string; nome: string }[] | null>(null);
 
   const { data: colecao } = useQuery({
     queryKey: ["plan-tecido-colecao", colecaoId],
@@ -542,15 +545,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // [modularidade F2, F4b] "Fazer pedido" cria OC de tecido = Entrada e Saída (o servidor recusa sem ela): avisa ANTES.
   const requerEsPedido = useRequerModulo("entrada_saida");
   const distOpts = useMemo<OpcoesDist>(() => ({ ligado: distribOn, tamanhos }), [distribOn, tamanhos]);
-  // PR12: sem permissão de editar, a carga que recalcula só AVISA (não suja — não dá para salvar).
-  const paginaSoLeitura = useReadOnly();
   // Integração (invariante #14): card integrável/integrado trava SEMPRE o "Tamanho em" — o Salvar não marca o slot dele
   // como tocado e devolve o rascunho ao valor do modelo (o banco recusaria com 42501). Mesma consulta por loja do selo.
   const estadosIntegracao = useIntegracaoEstados();
-  const [recalculadas, setRecalculadas] = useState(0);
-  // M5 (Lote A fix1): quando a carga recalcula SÓ o Tecido 1 (nenhuma cor de forro/Tecido 2 afetada),
-  // mostra um aviso PRÓPRIO no mesmo lugar do PR12 — `recalculadasForaT1===0 && recalculadasT1>0`.
-  const [recalculadasT1, setRecalculadasT1] = useState(0);
 
   // OCs aplicadas (nº + tecidos que contém) — oferecidas como hint de OC por card (#5)
   const { data: ocsAplicadas = [] } = useQuery({
@@ -797,13 +794,14 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     });
   }, [modelosDb, subNomes]);
 
-  // modelos lançados (não podem receber "Aplicar ao modelo")
+  // Os 3 motivos de TRAVA do card (E1 T9): lançado, enviado à Explosão e custo fechado = o card fica SÓ LEITURA no Plan. Tecido (com o motivo) e o
+  // Salvar único não o manda ao banco (que o PULA e devolve o plano dele já como o card — `motivoTravadoDe`, mais abaixo).
+  // modelos lançados (BOM imutável)
   const lancadoSet = useMemo(() => new Set(((modelosDb ?? []) as any[]).filter((m) => m.lancado).map((m) => m.id as string)), [modelosDb]);
-  // modelos já enviados ao CAD (Explosão) = TRAVADOS p/ edição no Dev → "Aplicar ao modelo" não deve
-  // alterar o BOM (o CAD já explodiu o BOM antigo); o card avisa e desabilita (pedido do dono).
+  // modelos já enviados ao CAD (Explosão) = TRAVADOS p/ edição: o CAD já explodiu o BOM antigo (pedido do dono).
   const enviadoCadSet = useMemo(() => new Set(((modelosDb ?? []) as any[]).filter((m) => m.enviado_cad).map((m) => m.id as string)), [modelosDb]);
   // Custo FECHADO (Task 11.6): a trava estrutural do banco recusa (42501 `custo_fechado`) qualquer escrita de composição do card —
-  // inclusive o auto-aplicar e "Aplicar ao modelo"/vínculo de OC. O card fechado é PULADO no front (sem chamar a RPC).
+  // inclusive o vínculo de OC. O Salvar único o PULA (nem chama a escrita do card) e o card fica só leitura.
   const custoFechadoSet = useMemo(() => new Set(((modelosDb ?? []) as any[]).filter((m) => m.custo_fechado_em).map((m) => m.id as string)), [modelosDb]);
   // P-198 A + P-213 A (R15b): cards reprovados (no Dev OU no Planejamento) — ficam na vaga com o selo "Reprovado" (`reprovadoStatusSet`), mas SAEM da
   // necessidade e da Demanda/Sobra das OCs (`reprovadoSet`: Resumo, Drawer, lanes; o servidor faz o mesmo na prévia/
@@ -938,20 +936,10 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // auto-upgrade de cor re-sujaria = loop de "alterações não salvas"; item 12).
   const srcRef = useRef<{ seed: unknown; models: unknown; dist?: unknown } | null>(null);
 
-  // C1 (T5 fix1, Critical): liga no `onSuccess` do Salvar ANTES de invalidar a árvore, desliga só DEPOIS
-  // que a refetch da ÁRVORE e o auto-aplicar (que já espera `invalidarBomVivo`) TERMINAM AS DUAS — N1 (T5
-  // fix2): esperar só o auto-aplicar (que sai cedo sem alvo) desligava o eco antes da árvore chegar, e o
-  // effect re-semeava com o `salvo` AINDA VELHO. Enquanto ligada, a carga que roda nesse intervalo é o ECO
-  // do próprio save — sem isto ela sujava/tocava o slot com o valor VELHO e um 2º Salvar gravava esse valor
-  // velho de volta no BOM.
-  const ecoDoSaveRef = useRef(false);
-  // N3 (T5 fix2, Minor): contador de gerações — cada Salvar incrementa; o `.finally()` do save só desliga o
-  // eco/zera `srcRef` se a SUA geração ainda for a atual (2 Salvares seguidos não se atrapalham).
+  // N3 (T5 fix2): CONTADOR de gerações — cada Salvar incrementa; o `.finally()` do Salvar só zera `srcRef` (força a re-semeadura com os modelos NOVOS)
+  // se a SUA geração ainda for a atual (2 Salvares seguidos não se atrapalham). E1 T9: o "eco do próprio Salvar" (que impedia a carga de sujar a tela
+  // com o BOM ainda velho) saiu — a carga NUNCA suja mais (`efeitoDaCarga`): o banco devolve a cópia do plano já derivada do card.
   const ecoGeracaoRef = useRef(0);
-  // C1(b): true quando o `dirty` atual veio SÓ da carga (efeitoDaCarga), nunca de uma edição do usuário.
-  // `patch` (funil de edição do usuário) zera esta ref; com ela ligada, o ramo `dirty` do effect abaixo
-  // PODE re-semear quando a fonte mudar — não há edição de verdade a perder.
-  const sujoSoDaCargaRef = useRef(false);
 
   // Colab: `colecoes.plan_rev` espelhado num ref (lido de forma síncrona no save/retry).
   useEffect(() => { if (colecao) revRef.current = (colecao as any).plan_rev ?? null; }, [colecao]);
@@ -962,13 +950,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     const fonteMudou = !srcRef.current || srcRef.current.seed !== seed || srcRef.current.models !== modelosReais || srcRef.current.dist !== distOpts; // PR15: grade/módulos que chegam ou mudam RE-SEMEIAM
     const salvoNovo = salvo !== salvoConsumidoRef.current;
 
-    // C1(b) (T5 fix1): `dirty` só por causa da carga anterior (`sujoSoDaCargaRef`, nenhuma edição do
-    // usuário a perder) + a fonte mudou (ex.: os modelos chegaram depois do eco do save) → trata como
-    // limpo nesta passada, para o ramo de baixo poder re-semear em vez de ficar preso no ramo `dirty`
-    // (que pausa a reseed enquanto há edição de verdade — comportamento certo quando HÁ edição).
-    const tratarComoLimpo = !dirty || (sujoSoDaCargaRef.current && fonteMudou);
-
-    if (dirty && !tratarComoLimpo) {
+    if (dirty) {
       // Não sobrescreve a edição em andamento. OTB/BOM mudando enquanto edito segue FORA do
       // escopo do colab (como antes — a reseed correspondente fica pausada até `dirty` cair).
       if (fonteMudou) return;
@@ -988,43 +970,24 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       return;
     }
 
-    // Tratado como limpo: recarrega sempre que a fonte (OTB/BOM) OU o `salvo` mudou — inclui agora o
+    // Limpo: recarrega sempre que a fonte (OTB/BOM) OU o `salvo` mudou — inclui agora o
     // salvo-só-mudou (alguém salvou enquanto eu olhava sem editar; antes do colab isso era
     // ignorado). Reprocessar o eco do MEU PRÓPRIO save aqui é seguro/idempotente (dirty já caiu
     // antes do refetch resolver) e mantém `planBaseRef`/conflitos em dia.
-    if (arvore !== null && !fonteMudou && !salvoNovo && !(dirty && tratarComoLimpo)) return;
+    if (arvore !== null && !fonteMudou && !salvoNovo) return;
     salvoConsumidoRef.current = salvo;
     srcRef.current = { seed, models: modelosReais, dist: distOpts };
-    // C1 (T5 fix1): enquanto durar o eco do PRÓPRIO save (ver `ecoDoSaveRef`/`salvarMut.onSuccess`) OU
-    // pra slot travado/lançado (I2 — o card só EXIBE o derivado, não pode escrever no BOM), a carga NÃO
-    // suja nem toca nem mostra o aviso PR12/M5 — `decidirEfeitoDaCarga` (dentro de `efeitoDaCarga`).
-    // PR12: a base do merge colab = o que o BANCO tem; se a normalização MUDOU algum slot (pç derivado ≠ gravado), ele entra
-    // "não salvo" (tocado) + aviso no topo — depois do 1º Salvar o número do card = o do Resumo/Modo Plano/Fazer pedido.
-    const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR), distOpts, !paginaSoLeitura, {
-      ecoDoSave: ecoDoSaveRef.current,
-      travado: (s) => !!s.modelo_id && (lancadoSet.has(s.modelo_id) || enviadoCadSet.has(s.modelo_id)),
-    });
-    const merged = carga.arvore;
+    // E1 T9: a carga NUNCA suja nem toca slot nem avisa "salve para gravar" (`efeitoDaCarga`): o que chega do banco já vem derivado do card; a
+    // normalização aqui é só para MOSTRAR (e, ao vivo, no `patch`). A base do merge colab = o que o BANCO tem (a árvore crua).
+    const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR), distOpts);
     planBaseRef.current = carga.base;
     touchedSlotIdsRef.current = new Set(carga.tocados);
     removidasSlotIdsRef.current = new Set();
-    setRecalculadas(carga.recalculadasForaT1);
-    setRecalculadasT1(carga.recalculadasT1);
     conflitosSlotRef.current = [];
     setConflitosSlot([]);
     setUltimoMergeSlot(null);
-    setArvore(merged);
-    if (carga.sujo) {
-      sujoSoDaCargaRef.current = true; // C1(b): esta sujeira é SÓ da carga — patch() zera ao 1º toque do usuário
-      setDirty(true);
-    } else if (tratarComoLimpo) {
-      sujoSoDaCargaRef.current = false;
-      // N2 (T5 fix2): zero slots tocados nesta passada (ex.: o eco do save terminou sem sobrar
-      // sujeira nenhuma) — sem isto o Sheet ficava "não salvo" à toa (dirty!==false de uma passada
-      // anterior que nunca foi limpa por aqui).
-      if (dirty) setDirty(false);
-    }
-  }, [seed, salvo, modelosReais, modelosDb, dirty, arvore, tamanhosProntos, modulosProntos, distOpts, paginaSoLeitura, lancadoSet, enviadoCadSet]);
+    setArvore(carga.arvore);
+  }, [seed, salvo, modelosReais, modelosDb, dirty, arvore, tamanhosProntos, modulosProntos, distOpts]);
 
   // Presença + reage ao UPDATE em `colecoes` (QUALQUER save da árvore bumpa plan_rev — Task 1).
   // Ring por campo (set/2026): o foco é derivado no container (pathDoElemento); as células da árvore
@@ -1084,19 +1047,17 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   const rotuloDoConflitoSlot = (path: string): string => rotuloConflitoSlot(conflitosSlot.find((x) => x.path === path));
 
   // Invalida o BOM VIVO da coleção (é a fonte da EXIBIÇÃO do card via merge) + caches do Dev, p/ o
-  // resultado do auto-aplicar aparecer na hora (senão o card seguiria mostrando o BOM antigo).
-  // C1 (T5 fix1): devolve a Promise de `["plan-tecido-modelos", colecaoId]` — o `onSuccess` do Salvar
-  // ESPERA por ela antes de desligar `ecoDoSaveRef` (só então os modelos novos chegaram de verdade).
+  // resultado do Salvar único aparecer na hora (senão o card seguiria mostrando o BOM antigo).
+  // Devolve a Promise de `["plan-tecido-modelos", colecaoId]` — o `onSuccess` do Salvar ESPERA por ela antes de
+  // re-semear (`srcRef = null`): só então os modelos novos chegaram de verdade.
   const invalidarBomVivo = (modeloIds: string[]) => {
     const pModelos = qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
     void qc.invalidateQueries({ queryKey: ["plan-tecido-vinculos", colecaoId] });
     void qc.invalidateQueries({ queryKey: ["plan-tecido-custo-cards", colecaoId] });
     void qc.invalidateQueries({ queryKey: ["plan-tecido-vinculos-detalhe", colecaoId] });
-    // O auto-aplicar (aplicar_ao_modelo) SINCRONIZA os hints de slot em modelo_tecido_oc_links, que
-    // É fonte de COBERTURA da prévia (has_card=true). Como esse write acontece DEPOIS da invalidação
-    // da prévia no salvarMut.onSuccess (fire-and-forget), a prévia precisa ser re-invalidada AQUI —
-    // ao fim dos applies — senão o "a comprar" fica defasado até o refoco da janela (suspeita "a" do
-    // bug #2: a invalidação da prévia dispara ANTES dos aplicar_ao_modelo terminarem).
+    // O Salvar único SINCRONIZA os hints de slot em modelo_tecido_oc_links (o vínculo de OC do card), que
+    // É fonte de COBERTURA da prévia (has_card=true): a prévia precisa ser re-invalidada AQUI, junto dos
+    // cards relidos, senão o "a comprar" fica defasado até o refoco da janela (suspeita "a" do bug #2).
     void qc.invalidateQueries({ queryKey: ["plan-tecido-previa", colecaoId] });
     for (const mid of new Set(modeloIds)) {
       void qc.invalidateQueries({ queryKey: ["modelo-detail", mid] });
@@ -1106,23 +1067,12 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     return pModelos;
   };
 
-  // Espelha 1 slot pré-explosão no BOM do modelo — MESMA RPC do botão "Aplicar ao modelo".
-  const aplicarSlotNoModelo = async (slotId: string, materiais: unknown, confirmar = false) => {
-    const { error } = await supabase.rpc("plan_tecido_aplicar_ao_modelo" as any, {
-      _slot_id: slotId, _materiais: materiais, ...(confirmar ? { _confirmar_sobrescrita: true } : {}),
-    });
-    return (error as any) ?? null;
-  };
-
-  // AUTO-APLICAR (regra do dono, bug #9): logo após um save bem-sucedido, espelha no BOM os slots que
-  // EU editei nesta sessão (`touchedIds`) cujo modelo NÃO está enviado à Explosão (nem lançado/revenda).
-  // Assim o BOM vivo — fonte da EXIBIÇÃO do card (mergeArvore) — passa a conter a cor/pç/consumo salvos
-  // e o reload deixa de "reverter". Pós-explosão fica de fora (trava, item 2). Esvaziar cores/zerar grade
-  // dispara a guarda vazio-sobre-preenchido (P0001) → junta em `pendentes` → diálogo de confirmação.
-  // Fonte única preservada: o BOM do Dev continua sendo a fonte; o card só passa a ESCREVER nele.
-  async function autoAplicarDirty(touchedIds: Set<string>) {
-    // "Tamanho em" gravado no modelo neste Salvar: o seed (modelos vivos) tem de chegar NOVO antes de o eco desligar,
-    // senão a re-semeadura repinta o valor antigo do modelo (com card, o seed vence no merge). Consome a lista.
+  // Depois do Salvar ÚNICO (E1 T9): o plano E os cards mexidos já estão gravados (`salvar_plan_tecido_cards`) — esta função só RELÊ o que a tela
+  // mostra do card. Substitui o auto-aplicar (que gravava card a card em chamadas soltas): o Salvar já faz.
+  //  · "Tamanho em" e Linha gravados pelo Salvar: o seed (modelos vivos) tem de chegar NOVO antes de a tela re-semear, senão a re-semeadura repinta o
+  //    valor antigo do modelo (com card, o seed vence no merge). Consome as 2 listas.
+  //  · BOM vivo + caches do Dev dos cards gravados (`invalidarBomVivo`), e ESPERA os modelos novos chegarem.
+  async function atualizarDepoisDoSalvar(modeloIds: string[]) {
     const tamanhoNovo = tamanhoSalvoRef.current;
     tamanhoSalvoRef.current = new Map();
     const linhaNova = linhaSalvaRef.current;
@@ -1131,48 +1081,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       tamanhoNovo.size > 0 ? invalidarTamanhoNoModelo(tamanhoNovo) : Promise.resolve(),
       linhaNova.size > 0 ? invalidarLinhaNoModelo(linhaNova) : Promise.resolve(),
     ]).then(() => undefined);
-    const arv = arvoreLiveRef.current;
-    if (!arv || touchedIds.size === 0) { await esperarTamanho; return; }
-    const alvos: { slotId: string; modeloId: string; nome: string; materiais: unknown }[] = [];
-    for (const sub of arv.subcolecoes)
-      for (const ln of sub.linhas)
-        for (const slot of ln.slots) {
-          if (!slot.id || !slot.modelo_id || !touchedIds.has(slot.id)) continue;
-          // lançado (BOM imutável) / pós-explosão (card NÃO toca o BOM) / custo fechado (trava do banco: 42501 custo_fechado)
-          if (motivoPuloAutoAplicar(slot.modelo_id, { lancadoSet, enviadoCadSet, custoFechadoSet })) continue;
-          if (ehOrigemComprada(origemMap[slot.modelo_id])) continue;        // comprado (revenda/importado): sem BOM de tecido
-          if (!slot.materiais.some((m) => m.artigo_id)) continue;          // sem tecido escolhido: nada a gravar
-          const baseDoSlot = slotDaBase(baseAntesDoSaveRef.current, slot);
-          if (soTamanhoMudou(slot, baseDoSlot)) continue; // M-3: só o "Tamanho em" mudou — não reescreve o BOM
-          // Fix round 1 (L-5, review) — depois do revert automático de F3 (o "Tamanho em" de um card travado
-          // volta ao valor da base), `soTamanhoMudou` devolve `false` (linha 115: `tamanho_tipo` já bate,
-          // sai ANTES de checar o resto) mesmo quando o slot ficou byte-a-byte IGUAL à base — não passa pelo
-          // ramo "só o Tamanho em mudou", passa direto pro `alvos.push` de baixo, reaplicando um BOM que não
-          // mudou NADA (bumpa `modelos.rev` à toa — exatamente o caso que a M-3 original tentou evitar). Esse
-          // slot também nunca deveria ter continuado marcado como "tocado" depois do revert, mas o guard aqui,
-          // no ponto de uso, é mais seguro/local que tentar podar `touchedSlotIdsRef` no meio do retry (o
-          // mesmo Set alimenta outras decisões do save). Guard puramente ADITIVO: só pula quando o slot é
-          // IDÊNTICO à base (nem "Tamanho em" nem tecido/cor/pç mudaram) — nenhum slot com edição real deixa
-          // de ser aplicado.
-          if (baseDoSlot && igual(slot, baseDoSlot)) continue;
-          alvos.push({ slotId: slot.id, modeloId: slot.modelo_id, nome: slot.nome ?? slot.ref ?? "Modelo", materiais: materiaisParaAplicar(slot, distribOn, tamanhos) });
-        }
-    if (alvos.length === 0) { await esperarTamanho; return; }
-    const pendentes: { slotId: string; nome: string; materiais: unknown }[] = [];
-    for (const a of alvos) {
-      const err = await aplicarSlotNoModelo(a.slotId, a.materiais);
-      if (err) {
-        // `custo_fechado` do servidor (fechou no meio da edição / aba velha) = card PULADO, não erro; recarrega p/ o Set pegar o fechamento.
-        if (ehCustoFechadoPulado(err)) { void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }); continue; }
-        if (err.hint === "plan_tecido_sobrescrita") pendentes.push({ slotId: a.slotId, nome: a.nome, materiais: a.materiais });
-        else toast.error(mensagemErro(err, `Não foi possível espelhar "${a.nome}" no modelo.`));
-      }
-    }
-    // C1 (T5 fix1): ESPERA os modelos novos chegarem antes de devolver — o `onSuccess` do Salvar
-    // encadeia essa espera para só então desligar o eco (ver `ecoDoSaveRef`).
-    await invalidarBomVivo(alvos.map((a) => a.modeloId));
+    if (modeloIds.length > 0) await invalidarBomVivo(modeloIds);
     await esperarTamanho;
-    if (pendentes.length > 0) setSobrescritaPendentes(pendentes);
   }
 
   // "Tamanho em" gravado no modelo pelo Salvar do Plan. Tecido (frente Tamanho em, Tarefa 4): os modelos vivos desta
@@ -1210,16 +1120,34 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     await qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
   };
 
-  // Confirma a sobrescrita (esvaziar/zerar) dos slots pendentes → re-aplica com _confirmar_sobrescrita.
-  const confirmarSobrescrita = async () => {
-    const pend = sobrescritaPendentes ?? [];
+  // "Tiraria todas as cores": o dono confirmou → marca as vagas e salva de novo (o banco só deixa passar com `confirmar` no card).
+  const confirmarEsvaziar = () => {
+    for (const p of sobrescritaPendentes ?? []) confirmadosRef.current.add(p.slotId);
     setSobrescritaPendentes(null);
-    for (const p of pend) {
-      const err = await aplicarSlotNoModelo(p.slotId, p.materiais, true);
-      if (err && ehCustoFechadoPulado(err)) { void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }); continue; }
-      if (err) toast.error(mensagemErro(err, `Não foi possível aplicar "${p.nome}".`));
-    }
-    invalidarBomVivo([]);
+    salvarMut.mutate();
+  };
+
+  // Quem trava o card (só leitura no Plan. Tecido): lançado > na Explosão > custo fechado — a MESMA precedência do banco.
+  const motivoTravadoDe = (modeloId: string) =>
+    motivoTravado({ lancado: lancadoSet.has(modeloId), enviado_cad: enviadoCadSet.has(modeloId), custo_fechado_em: custoFechadoSet.has(modeloId) ? "sim" : null });
+
+  // As vagas que vão aos CARDS neste Salvar: as que EU editei (`touched`), com card interno e tecido escolhido, e só se o card tem o que gravar:
+  // M-3 — só o "Tamanho em" mudou ⇒ não reescreve o BOM do card (bumparia `rev`/custo/foto do BOM à toa); L-5 — slot BYTE-IDÊNTICO à base (ex.: depois do
+  // revert do "Tamanho em" de card travado pela Integração) idem. O banco ainda reescreve o BOM de todo card que recebe, por isso o filtro é aqui.
+  const vagasParaCards = (arv: PtArvore): Set<string> => {
+    const out = new Set<string>();
+    for (const sub of arv.subcolecoes)
+      for (const ln of sub.linhas)
+        for (const slot of ln.slots) {
+          if (!slot.id || !slot.modelo_id || !touchedSlotIdsRef.current.has(slot.id)) continue;
+          if (ehOrigemComprada(origemMap[slot.modelo_id])) continue;        // comprado (revenda/importado): sem BOM de tecido
+          if (!slot.materiais.some((m) => m.artigo_id)) continue;           // sem tecido escolhido: nada a gravar
+          const baseDoSlot = slotDaBase(planBaseRef.current, slot);
+          if (soTamanhoMudou(slot, baseDoSlot)) continue;
+          if (baseDoSlot && igual(slot, baseDoSlot)) continue;
+          out.add(slot.id);
+        }
+    return out;
   };
 
   const salvarMut = useMutation({
@@ -1240,7 +1168,6 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // Fix I-2 (revisão T4, receita 2419d0f): o rascunho vem do espelho SÍNCRONO `arvoreLiveRef` (no retry do P0409 a
       // closure `arvore` ainda é a de ANTES do merge — mandaria o rascunho velho); e só slots que EU toquei são marcados.
       const arvoreAtual = arvoreLiveRef.current ?? arvore!;
-      baseAntesDoSaveRef.current = planBaseRef.current;
       const marca = marcarTamanhoTocado(arvoreAtual, planBaseRef.current, {
         travado: (mid) => colunasTravadas(estadosIntegracao[mid]).has("tamanho_tipo"),
         touchedIds: touchedSlotIdsRef.current,
@@ -1250,12 +1177,21 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         toast.warning(textoTamanhoRevertido(marca.revertidos));
       }
       arvoreSalvaRef.current = semPrecoNasVagasComCard(marca.local);
-      // D-3 (L7): `slot_index` = a posição na tela (a ordem do cliente, sem renumerar por outra regra).
+      // D-3 (L7): `slot_index` = a posição na tela (a ordem do cliente, sem renumerar por outra regra). Ruling 34 (T4): a árvore que o banco devolve
+      // não garante `slot_index` — por isso o Salvar SEMPRE o regrava pela posição (`comOrdemDasVagas`).
       const arvorePayload = comOrdemDasVagas(semPrecoNasVagasComCard(normalizarCategoriasAuto(marca.arvore, (id) => artigoMap.get(id)?.categoria_tecido_id ?? null)));
-      const { error } = await supabase.rpc("salvar_plan_tecido" as any, {
-        _colecao_id: colecaoId, _arvore: arvorePayload, _rev_base: revRef.current,
+      // E1 T9 — SALVAR ÚNICO: o plano E os cards mexidos numa chamada só (tudo ou nada). Os cards = as vagas que EU editei, com card, NÃO travadas
+      // (lançado / na Explosão / custo fechado: o banco os PULA e o plano deles volta a ser o do card); pç por cor + proporção, sem tamanhos.
+      const paraCards = vagasParaCards(marca.local);
+      const esvaziam = slotsParaConfirmar(marca.local, planBaseRef.current, paraCards, motivoTravadoDe, confirmadosRef.current);
+      if (esvaziam.length > 0) throw new SobrescritaPendenteError(esvaziam); // a pergunta vem ANTES do Salvar; nada foi enviado
+      const cards = cardsParaSalvar(marca.local, paraCards, motivoTravadoDe, distribOn, confirmadosRef.current);
+      ultimosCardsRef.current = cards;
+      const { data, error } = await supabase.rpc("salvar_plan_tecido_cards" as any, {
+        _colecao_id: colecaoId, _arvore: arvorePayload, _rev_base: revRef.current, _cards: cards,
       });
       if (error) throw error;
+      const res = (data ?? {}) as { plan_rev?: number | null; arvore?: PtArvore | null; pulados?: PuladoSalvar[]; avisos?: AvisoSalvar[] };
       const tocados = new Set(marca.tocados);
       const novo = new Map<string, "letra" | "numero">();
       for (const sub of marca.local.subcolecoes) for (const ln of sub.linhas) for (const sl of ln.slots)
@@ -1268,30 +1204,14 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // F2 fix-linha-orcamento: a linha gravada = a da LANE (poder-de-venda) ou, sem linha na lane (orçamento: lane por
       // categoria), a do SLOT — mesma regra do servidor (`linhasGravadasPeloSave`).
       linhaSalvaRef.current = linhasGravadasPeloSave(marca.local, linhaDoCache);
+      return { plan_rev: res.plan_rev ?? null, arvore: res.arvore ?? null, pulados: res.pulados ?? [], avisos: res.avisos ?? [], modeloIds: cards.map((c) => c.modelo_id) };
     },
-    onSuccess: () => {
-      // CAPTURA os slots que editei ANTES de zerar o touched — o auto-aplicar (regra do dono, bug #9)
-      // usa exatamente esse conjunto (dirty por card; NUNCA a coleção inteira em massa).
-      const touched = new Set(touchedSlotIdsRef.current);
-      // C1 (T5 fix1/fix2, Critical): liga o eco ANTES de qualquer invalidação. Sequência real: invalida a
-      // árvore → auto-aplicar (grava no BOM) → invalidarBomVivo → os modelos novos chegam. Entre o 1º
-      // passo e o último, um refetch da árvore roda `efeitoDaCarga` com os modelos AINDA VELHOS (o
-      // auto-aplicar não terminou) — sem a ref, isso sujava/tocava o slot com o valor velho, e um 2º
-      // Salvar gravava esse valor velho de volta no BOM.
-      // N1 (T5 fix2 — REGRESSÃO do fix1): desligar cedo demais (só esperando `autoAplicarDirty`, que sai
-      // CEDO quando não há alvo — rascunho sem modelo, travado, lançado, comprado, ou módulo desligado)
-      // fazia o effect re-semear com a ÁRVORE (`salvo`) AINDA VELHA — a refetch de
-      // `["plan-tecido-arvore", colecaoId]` roda em paralelo e pode não ter chegado ainda quando o
-      // `.finally` dispara (é só uma invalidação FIRE-AND-FORGET, não awaited). As edições recém-salvas
-      // sumiam da tela. Corrigido: o eco só desliga depois que a REFETCH DA ÁRVORE e `autoAplicarDirty`
-      // (que já espera `invalidarBomVivo`) TERMINAM AS DUAS — `Promise.all`.
-      ecoDoSaveRef.current = true;
-      // N3 (T5 fix2, Minor — mesmo mecanismo): CONTADOR de gerações em vez de booleano. Cada Salvar
-      // incrementa; o `finally` só desliga o eco/zera `srcRef` se a SUA geração ainda for a atual —
-      // 2 Salvares seguidos não se atrapalham (o 1º `finally` que chegar tarde não desliga por baixo do 2º).
+    onSuccess: (res) => {
+      // N3 (T5 fix2): CONTADOR de gerações — cada Salvar incrementa; o `finally` só re-semeia (`srcRef = null`) se a SUA geração ainda for a atual
+      // (2 Salvares seguidos não se atrapalham: o 1º `finally` que chegar tarde não re-semeia por baixo do 2º).
       const geracao = ++ecoGeracaoRef.current;
       setDirty(false);
-      sujoSoDaCargaRef.current = false; // salvou: a sujeira anterior (se só da carga) já foi persistida
+      confirmadosRef.current = new Set(); // as confirmações de "tirar todas as cores" valem para ESTE Salvar
       // O que acabei de salvar já É a base "servidor" — evita que o eco do Realtime (meu próprio
       // UPDATE) apareça como conflito ou "alguém atualizou N slots" no banner.
       // "Tamanho em": a árvore efetivamente salva (com o de card travado revertido) — cai na `arvore` se não houver.
@@ -1301,27 +1221,43 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       conflitosSlotRef.current = [];
       setConflitosSlot([]);
       setUltimoMergeSlot(null);
-      setRecalculadas(0);
-      setRecalculadasT1(0);
       toast.success("Planejamento de tecido salvo.");
+      // R8: o que o banco refez por conta própria — grade feita à mão refeita pela proporção e distribuição por loja refeita (card · cor, era → agora).
+      const avisoTxt = textoAvisos(res.avisos, tamanhos);
+      if (avisoTxt) toast.info(avisoTxt, { duration: 15000 });
+      // Card que o banco NÃO gravou por estar travado (aba velha/corrida): aviso NEUTRO, não erro — o plano dele volta a ser o do card.
+      const nomeDoModelo = (mid: string) => {
+        for (const sub of (arvoreLiveRef.current ?? arvore)?.subcolecoes ?? []) for (const ln of sub.linhas) for (const sl of ln.slots) if (sl.modelo_id === mid) return sl.nome ?? sl.ref ?? "Modelo";
+        return "Modelo";
+      };
+      const puladosTxt = textoPulados(res.pulados, nomeDoModelo);
+      if (puladosTxt) toast.info(puladosTxt, { duration: 12000 });
       // est #14 (L7, fix round 1, M2 opção b): a marca `card_saiu` é só desta sessão — depois deste Salvar a vaga vira uma
       // vaga comum. Avisa (sem bloquear) que os materiais do card que saiu continuam contando.
       const nCardSaiu = contarVagasCardSaiuComMateriais(arvoreSalvaRef.current ?? arvore);
       if (nCardSaiu > 0) toast.warning(textoAvisoCardSaiu(nCardSaiu), { duration: 10000 });
-      const refetchArvore = qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });
-      qc.invalidateQueries({ queryKey: ["plan-tecido-colecao", colecaoId] }); // plan_rev novo p/ o próximo save
+      // O banco devolveu o `plan_rev` novo e a árvore (a cópia do plano já DERIVADA dos cards): é o que a tela passa a guardar como "salvo" — sem
+      // esperar uma releitura (o "salve para gravar" acabou). O `plan_rev` vai direto ao `revRef` (o próximo Salvar já sai com a base certa).
+      if (res.plan_rev != null) revRef.current = res.plan_rev;
+      if (res.arvore) qc.setQueryData(["plan-tecido-arvore", colecaoId], res.arvore);
+      else void qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });
+      qc.invalidateQueries({ queryKey: ["plan-tecido-colecao", colecaoId] }); // confere o plan_rev
       qc.invalidateQueries({ queryKey: ["plan-tecido-previa", colecaoId] }); // "a comprar" exato do Resumo
-      // Espelha as edições pré-explosão no BOM vivo (fim do "reverteu"). O save já committou; o
-      // auto-aplicar refaz o BOM vivo e invalida a query que alimenta a exibição do card. N1: SÓ desliga
-      // o eco (e re-semeia com dado limpo, `srcRef.current = null`) depois que AMBAS terminam — a árvore
-      // (`salvo`) NÃO pode ser re-semeada com dado anterior ao save.
-      void Promise.all([refetchArvore, autoAplicarDirty(touched)]).finally(() => {
-        if (ecoGeracaoRef.current !== geracao) return; // N3: um Salvar mais novo já assumiu — não desliga por baixo dele
-        ecoDoSaveRef.current = false;
+      // Os cards gravados mudaram no banco: relê o BOM vivo (fonte da EXIBIÇÃO do card). Só depois re-semeia (`srcRef = null`) com os modelos NOVOS.
+      void atualizarDepoisDoSalvar(res.modeloIds).finally(() => {
+        if (ecoGeracaoRef.current !== geracao) return; // N3: um Salvar mais novo já assumiu — não re-semeia por baixo dele
         srcRef.current = null; // força a re-semeadura com os modelos NOVOS na próxima passada do effect
       });
     },
     onError: async (e: any) => {
+      // E1 T9: "tiraria todas as cores" — não é erro: abre a pergunta com os cards (nada foi enviado ao banco).
+      if (e instanceof SobrescritaPendenteError) { setSobrescritaPendentes(e.lista); return; }
+      // Rede de segurança: o BANCO recusou com a guarda "tiraria cores/zeraria a grade" (o front não previu — base velha, cor só com 0 pç). A recusa não diz
+      // de que card é: a MESMA pergunta com os cards que foram sem nenhuma cor com peças (nada foi gravado: o Salvar único é tudo ou nada).
+      if (e?.hint === "plan_tecido_sobrescrita") {
+        const suspeitos = cardsSemCorComPecas(ultimosCardsRef.current, arvoreLiveRef.current);
+        if (suspeitos.length > 0) { setSobrescritaPendentes(suspeitos); return; }
+      }
       // Integração (invariante #14): 42501 `integracao_travado:*` = o card foi travado depois que a tela abriu (estado
       // local velho) — invalida o estado para o próximo Salvar já omitir a marca do "Tamanho em" desse card.
       invalidarEstadoSeTravado(qc, e);
@@ -1351,6 +1287,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         }
         retryIntegracaoRef.current = false;
       }
+      // 40P01 (deadlock detectado — Ruling 30): a MESMA coleção foi salva pelo Planejamento no mesmo instante. O banco desfaz tudo (nada se perde) e o
+      // rascunho continua na tela: só dizer para tentar de novo (sem merge, sem retry automático).
+      if (e?.code === "40P01") { toast.error(TEXTO_SALVOU_AO_MESMO_TEMPO); return; }
       // Colab: conflito de versão (P0409) — outra pessoa salvou entre a última carga e agora.
       // Busca o estado novo, faz o merge 3-vias por slot AQUI MESMO (síncrono, ver precedente do
       // piloto OC Tecido) e, se não sobrou conflito de verdade, retenta salvar 1 vez com o rev
@@ -1385,7 +1324,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         toast.error(mensagemErro(e, "Não foi possível salvar."));
         return;
       }
-      toast.error(mensagemErro(e, "Não foi possível salvar."));
+      // `grade_nao_fecha: vN …`: o banco diz só o NÚMERO da cor — quando o Salvar levou UM card, o texto traz o NOME dela.
+      toast.error(textoErroGradeNaoFecha(String(e?.message ?? ""), ultimosCardsRef.current, arvoreLiveRef.current) ?? mensagemErro(e, "Não foi possível salvar."));
     },
   });
 
@@ -1411,8 +1351,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     if (!planBaseRef.current) return;
     setArvore(planBaseRef.current);
     setDirty(false);
-    sujoSoDaCargaRef.current = false; // C1(b): "Descartar" some com qualquer sujeira (da carga ou do usuário)
     srcRef.current = null; // PR12: re-deriva na próxima passada (a base é a árvore crua)
+    confirmadosRef.current = new Set(); // descartou: as confirmações de "tirar todas as cores" não valem mais
     touchedSlotIdsRef.current = new Set();
     removidasSlotIdsRef.current = new Set();
     conflitosSlotRef.current = [];
@@ -1442,7 +1382,6 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     }
     setArvore(next);
     setDirty(true);
-    sujoSoDaCargaRef.current = false; // C1(b): a partir daqui há edição REAL do usuário a preservar
   };
 
   // solta o card numa lane → muda a categoria de tecido (lane:) OU o mix (mixlane:) do slot.
@@ -1658,7 +1597,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         custo_terceirizados_previsto: 0, // inerte: a MO nasce por-serviço no Planejamento (modelo_servico_mo)
         custo_simulado: slot.custo_simulado ?? {},
         referencia_paths: slot.referencia_paths ?? [],
-        materiais: materiaisParaAplicar(slot, distribOn, tamanhos),
+        materiais: materiaisDoSlot(slot, distribOn), // P3 = B: a cor sem peças não entra no card (o banco a tira); sem tamanhos (a conta única é do banco)
         // "Tamanho em" da vaga (P-119 A): o servidor usa primeiro o valor SALVO da vaga (o ensureSaved acima já gravou);
         // este é o fallback validado.
         tamanho_tipo: slot.tamanho_tipo ?? null,
@@ -1962,7 +1901,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
 
   // Nome do tecido (Tecido 1) de um slot — SSOT usado no seed de recolhimento E no agrupamento por nome.
   const tecidoNomeDoSlot = (slot: PtSlot): string => {
-    const t = slot.materiais.find((m) => m.tipo === "tecido" && m.artigo_id);
+    const t = tecido1Do(slot.materiais); // E1: Tecido 1 = o nº 1 do BOM (não o 1º que chegou)
     return (t?.artigo_nome ?? (t?.artigo_id ? artigoMap.get(t.artigo_id)?.nome ?? null : null)) ?? "Sem tecido";
   };
 
@@ -2137,16 +2076,6 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
             onResolver={resolverSlotPorPath}
             rotulo={rotuloDoConflitoSlot}
           />
-          {recalculadas > 0 && (
-            <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              {recalculadas} cor(es) de forro/Tecido 2 recalculada(s) pela amarração — salve para gravar
-            </p>
-          )}
-          {recalculadas === 0 && recalculadasT1 > 0 && (
-            <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              Distribuição recalculada — salve para gravar
-            </p>
-          )}
         </div>
 
 
@@ -2295,7 +2224,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
           // 2º nível de agrupamento: nome do tecido (Tecido 1). `porNome` ordena ALFABÉTICO (dono),
           // com "Sem tecido" sempre por último; usado no modo por nome e como sub-grupo nas lanes.
           const tecidoNomeDoSlot = (slot: PtSlot): string => {
-            const t = slot.materiais.find((m) => m.tipo === "tecido" && m.artigo_id);
+            const t = tecido1Do(slot.materiais); // E1: Tecido 1 = o nº 1 do BOM (não o 1º que chegou)
             return (t?.artigo_nome ?? (t?.artigo_id ? artigoMap.get(t.artigo_id)?.nome ?? null : null)) ?? "Sem tecido";
           };
           const porNome = (items: typeof flat): [string, typeof flat][] => {
@@ -2830,7 +2759,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
                 ref: sl.ref ?? null,
                 mixId: sl.mix_id ?? null,
                 catTecidoNome: sl.categoria_tecido_id ? (catTecidoNome(sl.categoria_tecido_id) ?? null) : null,
-                tecidoNome: (() => { const a = sl.materiais.find((m) => m.tipo === "tecido" && m.artigo_id)?.artigo_id; return a ? (artigoMap.get(a)?.nome ?? null) : null; })(),
+                tecidoNome: (() => { const a = tecido1Do(sl.materiais)?.artigo_id; return a ? (artigoMap.get(a)?.nome ?? null) : null; })(),
               }))
             )}
             onMoverVagas={(slotIds, mixId) => { void aplicarMixEmSlots(slotIds, mixId); }}
@@ -2965,23 +2894,23 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
           />
         )}
 
-        {/* Auto-aplicar (bug #9): o save já gravou o plano, mas espelhar no BOM ESVAZIARIA cores/grade
-            já cadastradas (guarda vazio-sobre-preenchido). Confirma antes de sobrescrever o BOM. */}
+        {/* "Tiraria todas as cores" (E1 T9): o card TINHA cor com peças e o Salvar deixa o Tecido 1 dele sem nenhuma (todas a 0 / "x"). A pergunta vem
+            ANTES do Salvar — nada foi gravado; Cancelar volta para a edição, "Salvar mesmo assim" grava o plano e tira as cores do card. */}
         <AlertDialog open={!!sobrescritaPendentes} onOpenChange={(o) => { if (!o) setSobrescritaPendentes(null); }}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Sobrescrever o BOM do modelo?</AlertDialogTitle>
+              <AlertDialogTitle>Tirar todas as cores do card?</AlertDialogTitle>
               <AlertDialogDescription>
-                Aplicar as edições do card apagaria cores/grade já cadastradas em{" "}
+                Salvar deixaria{" "}
                 {(sobrescritaPendentes?.length ?? 0) === 1
                   ? <b>{sobrescritaPendentes?.[0]?.nome}</b>
-                  : <><b>{sobrescritaPendentes?.length}</b> modelo(s) ({sobrescritaPendentes?.map((p) => p.nome).join(", ")})</>}.
-                O plano já foi salvo. Cancelar mantém o BOM atual (o card volta a exibi-lo). Aplicar substitui o BOM de tecido pelo do card.
+                  : <><b>{sobrescritaPendentes?.length}</b> modelo(s) ({sobrescritaPendentes?.map((p) => p.nome).join(", ")})</>}{" "}
+                sem nenhuma cor com peças: as cores e a grade já cadastradas no card sairiam dele. Nada foi salvo ainda — Cancelar volta para a edição.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={() => { void confirmarSobrescrita(); }}>Aplicar mesmo assim</AlertDialogAction>
+              <AlertDialogAction variant="destructive" onClick={confirmarEsvaziar}>Salvar mesmo assim</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

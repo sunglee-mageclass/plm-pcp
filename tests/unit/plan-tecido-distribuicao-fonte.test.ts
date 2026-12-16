@@ -23,70 +23,84 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     // [backend F1] `isFetched` só conta com DADO (1ª carga com erro não libera a normalização com os DEFAULTS).
     expect(ler("src/hooks/useTenantModules.ts")).toContain("isFetched: isFetched && data !== undefined");
   });
-  it("PR12 (G-plano R3 + P-31): carga que recalcula ⇒ 'não salvo' + aviso no topo; base = árvore CRUA; descartar re-deriva", () => {
-    expect(sheet).toContain("const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR), distOpts, !paginaSoLeitura, {");
+  it("E1 T9 (era PR12): a carga NUNCA suja — o banco devolve a cópia do plano derivada do card; base = árvore CRUA; descartar re-deriva; os banners 'salve para gravar' saíram", () => {
+    expect(sheet).toContain("const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR), distOpts);");
     expect(sheet).toContain("planBaseRef.current = carga.base;");
     expect(sheet).toContain("touchedSlotIdsRef.current = new Set(carga.tocados);");
-    expect(sheet).toContain("cor(es) de forro/Tecido 2 recalculada(s) pela amarração — salve para gravar");
+    expect(sheet).toContain("setArvore(carga.arvore);");
     expect(sheet).toContain("srcRef.current = null; // PR12");
-    expect(sheet).toContain("if (carga.sujo) {");
+    // nada de sujar na carga, nem aviso de amarração/distribuição "salve para gravar", nem refs/estados do eco
+    expect(sheet).not.toContain("carga.sujo");
+    expect(sheet).not.toContain("recalculada(s) pela amarração");
+    expect(sheet).not.toContain("Distribuição recalculada — salve para gravar");
+    expect(sheet).not.toMatch(/recalculadas(T1)?\b/);
+    expect(sheet).not.toContain("sujoSoDaCargaRef");
+    expect(sheet).not.toContain("ecoDoSaveRef");
     expect(conta(sheet, ", distOpts)")).toBeGreaterThanOrEqual(2); // os 2 merges (dirty e retry P0409) seguem normalizando
   });
-  it("T5 fix1 · C1 (Critical): eco do próprio Salvar não suja/toca/avisa; liga ANTES de invalidar", () => {
-    expect(sheet).toContain("const ecoDoSaveRef = useRef(false);");
-    expect(sheet).toContain("const sujoSoDaCargaRef = useRef(false);");
-    // liga ANTES de qualquer invalidação de query no onSuccess
-    const onSuccessIdx = sheet.indexOf("onSuccess: () => {");
-    const ecoLigaIdx = sheet.indexOf("ecoDoSaveRef.current = true;", onSuccessIdx);
-    const primeiraInvalidacaoIdx = sheet.indexOf('qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });', onSuccessIdx);
-    expect(ecoLigaIdx).toBeGreaterThan(onSuccessIdx);
-    expect(ecoLigaIdx).toBeLessThan(primeiraInvalidacaoIdx);
-    // ecoDoSave entra no efeitoDaCarga
-    expect(sheet).toContain("ecoDoSave: ecoDoSaveRef.current,");
-    // C1(b): patch() (edição do usuário) e reverterArvore() (Descartar) zeram a ref de "sujo só da carga"
-    expect(sheet).toContain("sujoSoDaCargaRef.current = false; // C1(b): a partir daqui há edição REAL do usuário a preservar");
-    expect(sheet).toContain('sujoSoDaCargaRef.current = false; // C1(b): "Descartar" some com qualquer sujeira (da carga ou do usuário)');
+  it("E1 T9: o efeitoDaCarga só tem (cru, o) — sem eco, sem travado, sem podeEditar (a carga não suja nada)", () => {
+    const atendimento = ler("src/lib/plan-tecido/atendimento.ts");
+    expect(atendimento).toContain("export function efeitoDaCarga(cru: PtArvore, o: OpcoesDist): EfeitoCarga {");
+    expect(atendimento).not.toContain("decidirEfeitoDaCarga");
+    expect(atendimento).not.toContain("materiaisParaAplicar");
   });
-  it("T5 fix2 · N1 (Important, obrigatório): o eco só desliga depois que a REFETCH DA ÁRVORE e o auto-aplicar terminam AS DUAS (Promise.all) — não só o auto-aplicar (regressão do fix1)", () => {
-    // a árvore refetcha via invalidateQueries CAPTURADO numa variável (não fire-and-forget solto)
-    expect(sheet).toContain('const refetchArvore = qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });');
-    // o finally só roda depois que AMBAS terminam
-    expect(sheet).toContain("void Promise.all([refetchArvore, autoAplicarDirty(touched)]).finally(() => {");
-    // não sobrou nenhum `.finally` preso só no autoAplicarDirty (a regressão do fix1)
-    expect(sheet).not.toMatch(/autoAplicarDirty\(touched\)\.finally\(/);
-    // invalidarBomVivo continua devolvendo a Promise de ["plan-tecido-modelos", colecaoId] e autoAplicarDirty a ESPERA
+  it("E1 T9 (era T5 fix2 · N1): depois do Salvar único a árvore que o banco devolveu vira o `salvo`, o BOM vivo é relido e SÓ ENTÃO re-semeia (modelos novos) — e o plan_rev novo vai ao revRef", () => {
+    expect(sheet).toContain('if (res.arvore) qc.setQueryData(["plan-tecido-arvore", colecaoId], res.arvore);');
+    expect(sheet).toContain("if (res.plan_rev != null) revRef.current = res.plan_rev;");
+    expect(sheet).toContain("void atualizarDepoisDoSalvar(res.modeloIds).finally(() => {");
+    // invalidarBomVivo continua devolvendo a Promise de ["plan-tecido-modelos", colecaoId] e a pós-gravação a ESPERA
     expect(sheet).toContain('const pModelos = qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });');
     expect(sheet).toContain("return pModelos;");
-    expect(sheet).toContain("await invalidarBomVivo(alvos.map((a) => a.modeloId));");
+    expect(sheet).toContain("if (modeloIds.length > 0) await invalidarBomVivo(modeloIds);");
+    // o consumo de "Tamanho em"/Linha gravados pelo Salvar sobrevive (regressão se sumir: a re-semeadura repinta o valor antigo do modelo)
+    expect(sheet).toContain("const tamanhoNovo = tamanhoSalvoRef.current;");
+    expect(sheet).toContain("const linhaNova = linhaSalvaRef.current;");
+    expect(sheet).toContain("await esperarTamanho;");
   });
-  it("T5 fix2 · N3 (Minor, mesmo mecanismo): contador de gerações — 2 Salvares seguidos não se atrapalham", () => {
+  it("T5 fix2 · N3 (Minor): contador de gerações — 2 Salvares seguidos não se atrapalham", () => {
     expect(sheet).toContain("const ecoGeracaoRef = useRef(0);");
-    // incrementa ANTES do finally ser armado, dentro do onSuccess
     expect(sheet).toContain("const geracao = ++ecoGeracaoRef.current;");
-    // o finally só desliga se a geração dele ainda for a atual
-    expect(sheet).toContain("if (ecoGeracaoRef.current !== geracao) return;");
-    // a checagem de geração vem ANTES de desligar o eco (senão um save velho desligaria por baixo do novo)
+    // o finally só re-semeia se a geração dele ainda for a atual (senão um save velho re-semearia por baixo do novo)
     const geracaoCheckIdx = sheet.indexOf("if (ecoGeracaoRef.current !== geracao) return;");
-    const desligaEcoIdx = sheet.indexOf("ecoDoSaveRef.current = false;", geracaoCheckIdx);
-    expect(desligaEcoIdx).toBeGreaterThan(geracaoCheckIdx);
+    const reseedIdx = sheet.indexOf("srcRef.current = null; // força a re-semeadura", geracaoCheckIdx);
+    expect(geracaoCheckIdx).toBeGreaterThan(-1);
+    expect(reseedIdx).toBeGreaterThan(geracaoCheckIdx);
   });
-  it("T5 fix1 · I2 (Important): slot travado (enviado à Explosão) ou lançado não suja/toca/avisa na carga — só exibe o derivado", () => {
-    expect(sheet).toContain("travado: (s) => !!s.modelo_id && (lancadoSet.has(s.modelo_id) || enviadoCadSet.has(s.modelo_id)),");
+  it("E1 T9: o card TRAVADO (lançado / na Explosão / custo fechado) não vai ao banco — o Salvar passa o `motivoTravadoDe` a `cardsParaSalvar`; o ModelCard fica só leitura com o motivo", () => {
+    expect(sheet).toContain("const cards = cardsParaSalvar(marca.local, paraCards, motivoTravadoDe, distribOn, confirmadosRef.current);");
+    expect(sheet).toContain("const motivoTravadoDe = (modeloId: string) =>");
+    expect(sheet).toContain("motivoTravado({ lancado: lancadoSet.has(modeloId), enviado_cad: enviadoCadSet.has(modeloId), custo_fechado_em: custoFechadoSet.has(modeloId) ? \"sim\" : null })");
+    expect(card).toContain("const motivo = motivoTravado({ lancado, enviado_cad: travado, custo_fechado_em: custoFechado ? \"sim\" : null });");
+    expect(card).toContain("rotuloTravado(motivo)");
   });
-  it("T5 fix2 · item 2 (Important): opts de efeitoDaCarga é OBRIGATÓRIO — sem caminho retrocompat que caia em silêncio", () => {
-    const atendimento = ler("src/lib/plan-tecido/atendimento.ts");
-    expect(atendimento).toContain("opts: { ecoDoSave: boolean; travado: (slot: PtSlot) => boolean },");
-    expect(atendimento).not.toMatch(/opts\?:/);
+  it("E1 T9: 'tiraria todas as cores' é perguntado ANTES do Salvar (SobrescritaPendenteError → diálogo → `confirmadosRef`), nunca depois", () => {
+    expect(sheet).toContain("if (esvaziam.length > 0) throw new SobrescritaPendenteError(esvaziam);");
+    expect(sheet).toContain("if (e instanceof SobrescritaPendenteError) { setSobrescritaPendentes(e.lista); return; }");
+    expect(sheet).toContain("for (const p of sobrescritaPendentes ?? []) confirmadosRef.current.add(p.slotId);");
+    expect(sheet).toContain("Salvar mesmo assim");
+    // a pergunta vem ANTES da chamada ao banco
+    expect(sheet.indexOf("throw new SobrescritaPendenteError(esvaziam)")).toBeLessThan(sheet.indexOf('supabase.rpc("salvar_plan_tecido_cards"'));
   });
-  it("T5 fix2 · N2 (Minor): ramo tratarComoLimpo zera o dirty quando não sobrou slot tocado (0 tocados)", () => {
-    expect(sheet).toContain("} else if (tratarComoLimpo) {\n      sujoSoDaCargaRef.current = false;");
-    expect(sheet).toContain("if (dirty) setDirty(false);");
+  it("E1 T9: o Salvar é UM só (salvar_plan_tecido_cards) — saem o Salvar velho, o auto-aplicar, o 'Aplicar ao modelo' e os buildMateriais; avisos/pulados/40P01 tratados", () => {
+    expect(sheet).toContain('supabase.rpc("salvar_plan_tecido_cards" as any, {');
+    expect(sheet).not.toContain('"salvar_plan_tecido" as any');
+    expect(sheet).not.toContain("plan_tecido_aplicar_ao_modelo");
+    expect(sheet).not.toContain("autoAplicarDirty");
+    expect(sheet).not.toContain("aplicarSlotNoModelo");
+    expect(card).not.toContain("plan_tecido_aplicar_ao_modelo");
+    expect(card).not.toContain("Aplicar ao modelo?");
+    expect(card).not.toContain("buildMateriais");
+    expect(sheet).toContain("const avisoTxt = textoAvisos(res.avisos, tamanhos);");
+    expect(sheet).toContain("const puladosTxt = textoPulados(res.pulados, nomeDoModelo);");
+    expect(sheet).toContain("if (puladosTxt) toast.info(puladosTxt");
+    // Ruling 30: 40P01 residual = "Outra pessoa salvou ao mesmo tempo" (rascunho fica); ANTES do ramo do P0409
+    expect(sheet).toContain('if (e?.code === "40P01") { toast.error(TEXTO_SALVOU_AO_MESMO_TEMPO); return; }');
+    expect(sheet.indexOf('e?.code === "40P01"')).toBeLessThan(sheet.indexOf('e?.code === "P0409"'));
   });
-  it("payload do aplicar/criar card com casamento só com o módulo (R3/R4); nada de buildMateriaisAplicar cru", () => {
-    // E1 (T7): o payload destrincha pelos tamanhos da loja (a grade que a tela já carrega) — 3º argumento.
-    expect(conta(sheet, "materiaisParaAplicar(slot, distribOn, tamanhos)")).toBe(2);
-    expect(sheet).not.toMatch(/buildMateriaisAplicar\(slot[,)]/);
-    expect(card).toContain("materiaisParaAplicar(slot, !!distribuicaoLigada, tamanhos ?? [])");
+  it("E1 T9: o payload do Criar card é o do Salvar único (`materiaisDoSlot`: pç por cor, sem tamanhos); nada de buildMateriaisAplicar/materiaisParaAplicar", () => {
+    expect(conta(sheet, "materiaisDoSlot(slot, distribOn)")).toBe(1);
+    expect(sheet).not.toMatch(/buildMateriaisAplicar|materiaisParaAplicar/);
+    expect(card).not.toMatch(/buildMateriaisAplicar|materiaisParaAplicar/);
   });
   it("a query dos modelos traz cor, casamento e 'Tamanho em' (R17)", () => {
     expect(sheet).toContain("modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, ");
@@ -94,11 +108,6 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
   });
   it("I3 (Lote A fix1): a query também pede cor_apelido_id — sem ele a chave da variante viva não casa com a salva (cor|apelido)", () => {
     expect(sheet).toContain("cor_id, cor_apelido_id,");
-  });
-  it("M5 (Lote A fix1): efeitoDaCarga com só o Tecido 1 recalculado mostra o aviso próprio; com forro/T2 mostra o do PR12", () => {
-    expect(sheet).toContain("recalculadas === 0 && recalculadasT1 > 0");
-    expect(sheet).toContain("Distribuição recalculada — salve para gravar");
-    expect(sheet).toContain("cor(es) de forro/Tecido 2 recalculada(s) pela amarração — salve para gravar");
   });
   it("presença: o marcador do dialog entra no campoFocado do canal do Plan. Tecido (R19)", () => {
     expect(sheet).toContain("campoFocado: campoFocadoColab ?? focoDistribuicao,");
@@ -133,9 +142,6 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
   it("T5 fix1 · M2: default de `tamanhos` é uma constante de MÓDULO (não um [] literal a cada render)", () => {
     expect(sheet).toContain("const TAMANHOS_VAZIO: string[] = [];");
     expect(sheet).toContain("data: tamanhos = TAMANHOS_VAZIO");
-  });
-  it("T5 fix1 · M4: banner âmbar do PR12/M5 usa a variante escura (mesmos tokens do banner de RequirePermission)", () => {
-    expect(conta(sheet, "dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200")).toBe(2);
   });
   it("T5 fix1 · M5: ícone âmbar de 'não atende' tem role=img junto do aria-label", () => {
     expect(bloco).toContain('role="img"');

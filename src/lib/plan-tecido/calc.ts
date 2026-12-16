@@ -1,6 +1,5 @@
 import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "./types";
 import { ehReprovadoStatus } from "@/lib/reprovado";
-import { destrincharGrade } from "@/lib/grade-proporcao";
 
 /** Tecidos/forros já usados pelos cards da coleção (distinct artigo_id + papel), p/ a paleta. */
 export function tecidosDaArvore(arvore: PtArvore): { artigo_id: string; papel: string }[] {
@@ -179,7 +178,7 @@ export const cadEnviadoCorte = (cad: readonly { enviado_corte: boolean | null }[
 /** Bolinha de fornecedor de uma categoria no Resumo ("g" todos com fornecedor, "a" parte, "n" nenhum). P-212 A (fix
  *  round 3): o chamador passa só as vagas da VENDA (sem card reprovado, cortado ou não). */
 export function statusFornecedorCategoria(slots: readonly PtSlot[], comFornecedor: (artigoId: string) => boolean): "g" | "a" | "n" {
-  const comF = slots.filter((s) => { const t = s.materiais.find((m) => m.tipo === "tecido"); return !!t?.artigo_id && comFornecedor(t.artigo_id); });
+  const comF = slots.filter((s) => { const t = tecido1Do(s.materiais); return !!t?.artigo_id && comFornecedor(t.artigo_id); });
   return comF.length === 0 ? "n" : comF.length === slots.length ? "g" : "a";
 }
 
@@ -188,7 +187,7 @@ export function pendenciasResumo(
   slots: readonly PtSlot[],
   comFornecedor: (artigoId: string) => boolean,
 ): { semCategoria: number; semTecFornec: number; semCard: number } {
-  const firstTec = (s: PtSlot) => s.materiais.find((m) => m.tipo === "tecido");
+  const firstTec = (s: PtSlot) => tecido1Do(s.materiais);
   return {
     semCategoria: slots.filter((s) => !s.categoria_tecido_id).length,
     semTecFornec: slots.filter((s) => { const t = firstTec(s); return !t?.artigo_id || !comFornecedor(t.artigo_id); }).length,
@@ -833,30 +832,6 @@ export function rateioDeficitSub(deficitColecao: number, necSub: number, necCole
   if (d <= 0 || ns <= 0) return 0;
   if (nc <= 0) return Math.min(ns, d);
   return Math.min(ns, (d * ns) / nc);
-}
-
-/** Monta o payload `_materiais` das RPCs que gravam o BOM do modelo a partir de um slot do plano
- *  (`plan_tecido_aplicar_ao_modelo` / `plan_tecido_criar_card`): tecido/forro + variantes +
- *  consumo + grade, com a grade destrinchada pela CONTA ÚNICA (`destrincharGrade`, maior resto sobre os
- *  `tamanhos` da loja e o "Tamanho em" do slot) quando a variante não tem grade própria. FONTE ÚNICA usada pelo
- *  card ("Aplicar ao modelo"/"Criar card") e pelo AUTO-APLICAR do save da coleção no Plan. Tecido — não
- *  duplicar a montagem. `tamanhos` = a grade da loja (`tenant_config.tamanhos_grade`, a que a tela já carrega). */
-export function buildMateriaisAplicar(slot: PtSlot, tamanhos: string[]) {
-  return (slot.materiais ?? []).map((m) => ({
-    tipo: m.tipo,
-    numero: m.numero,
-    artigo_id: m.artigo_id,
-    consumo: m.consumo,
-    loss_percent: m.loss_percent,
-    // F1 A2: cor OCULTA neste card NÃO vai pro BOM do modelo (senão o BOM vivo a ressuscitaria visível ao recarregar).
-    variantes: (m.variantes ?? []).filter((v) => !v.oculta).map((v) => ({
-      variante_tecido_id: v.variante_tecido_id,
-      ordem: v.ordem,
-      multiplicador: v.multiplicador,
-      grades: v.grades && Object.keys(v.grades).length ? v.grades : destrincharGrade(v.grade_total, slot.proporcoes, tamanhos, slot.tamanho_tipo ?? null),
-      grade_total: v.grade_total,
-    })),
-  }));
 }
 
 /** O "Tecido 1" de um slot para quem o MOSTRA (nome do grupo no Modo Plano, união das cores do grupo, o bloco que recebe os fantasmas, os artigos do

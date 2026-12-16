@@ -447,7 +447,31 @@ export const PREFIXO_IMPORT_ALVO_INVALIDO = "import_alvo_invalido:";
 export const TEXTO_IMPORT_ALVO_INVALIDO =
   "O item escolhido para complementar não é válido (outra loja ou tipo diferente). Recarregue e tente de novo.";
 const RE_IMPORT_ALVO_NAO_ENCONTRADO = /^(Tecido|Aviamento|Insumo) alvo não encontrado na loja\.?$/;
+// - Grade única do card (E1, T9; migrations 20261231130000..180000). O banco devolve em ASCII (P0001):
+//   · `grade_nao_fecha: vN total T soma S` — o total da cor não bate com a soma dos tamanhos (gravação única/gatilho; o Salvar único a levanta na cor
+//     distribuída por loja). O banco diz só o NÚMERO da cor (vN): o texto leva "cor N"; quem sabe de que card/cor se trata (o Salvar do Plan. Tecido,
+//     `textoErroGradeNaoFecha`) monta o mesmo texto com o NOME da cor por `textoGradeNaoFecha`.
+//   · `renumerar_bloqueado: <tabela>` — tirar/mover a cor mexeria no número dela, que já tem CQ/Direcionamento/CAD cortado.
+//   · `payload_invalido: …` — o Salvar único recebeu id de outra loja (artigo/variante): aba velha ou dado adulterado.
+//   · 23505 `modelo_tecidos_modelo_tipo_numero_uq` (T6) — o card já tem um bloco com esse tipo e número.
+export const TEXTO_RENUMERAR_BLOQUEADO = "Esta cor já tem CQ/Direcionamento — tire-a pelo Planejamento";
+export const TEXTO_PAYLOAD_INVALIDO = "Os dados enviados não são válidos para esta loja — recarregue a tela";
+export const TEXTO_BLOCO_TECIDO_DUPLICADO = "Este card já tem esse bloco de tecido — recarregue a tela";
+// 40P01 (deadlock detectado) RESIDUAL do Salvar do Plan. Tecido (Ruling 30): a mesma coleção salva ao mesmo tempo pelo Planejamento (que trava o card antes).
+// O banco desfaz a transação inteira (nada se perde) e o rascunho continua na tela — só tentar de novo. O texto genérico de 40P01 (POR_CODIGO) fala em "produto".
+export const TEXTO_SALVOU_AO_MESMO_TEMPO = "Outra pessoa salvou ao mesmo tempo — tente de novo. Nada foi perdido: as suas alterações continuam na tela.";
+export function textoGradeNaoFecha(cor: string, total: number, soma: number): string {
+  return `A grade de ${cor} não fecha: total ${total}, tamanhos somam ${soma}`;
+}
+const RE_GRADE_NAO_FECHA = /^\s*grade_nao_fecha:\s*v(\d+)\s+total\s+(-?\d+)\s+soma\s+(-?\d+)/;
 export function mensagemBackend(code: string, msg: string): string | null {
+  if (code === "P0001") {
+    const g = RE_GRADE_NAO_FECHA.exec(msg);
+    if (g) return textoGradeNaoFecha(`cor ${g[1]}`, Number(g[2]), Number(g[3]));
+    if (msg.startsWith("renumerar_bloqueado:")) return TEXTO_RENUMERAR_BLOQUEADO;
+    if (msg.startsWith("payload_invalido:")) return TEXTO_PAYLOAD_INVALIDO;
+  }
+  if (code === "23505" && msg.includes("modelo_tecidos_modelo_tipo_numero_uq")) return TEXTO_BLOCO_TECIDO_DUPLICADO;
   if (code === "P0001" && (msg.startsWith(PREFIXO_IMPORT_ALVO_INVALIDO) || RE_IMPORT_ALVO_NAO_ENCONTRADO.test(msg.trim()))) {
     return TEXTO_IMPORT_ALVO_INVALIDO;
   }

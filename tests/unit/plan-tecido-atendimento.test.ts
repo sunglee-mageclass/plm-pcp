@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  alternarAtende, atendimentoDoBloco, complementaReal, decidirEfeitoDaCarga, efeitoDaCarga, materiaisParaAplicar,
+  alternarAtende, atendimentoDoBloco, complementaReal, efeitoDaCarga,
   normalizarArvoreDistribuicao, normalizarSlotDistribuicao, pcAtendido, resolverChaveT1,
 } from "@/lib/plan-tecido/atendimento";
 import { definirBase, definirCelula, type Distribuicao } from "@/lib/distribuicao-produto";
@@ -112,35 +112,37 @@ describe("normalizarSlotDistribuicao (R6)", () => {
   });
 });
 
-describe("efeitoDaCarga (G-plano R3 — PR12: card = Resumo depois do 1º Salvar)", () => {
+describe("efeitoDaCarga (E1 T9 — a carga NUNCA suja: o banco já devolve a cópia do plano derivada do card)", () => {
   const LIG = { ligado: true, tamanhos: GRADE };
   const arvDe = (s: PtSlot): PtArvore => ({ colecao_id: "c", subcolecoes: [{ subcolecao_id: null, ordem: 0, linhas: [{ linha_id: null, categoria_id: null, ordem: 0, slots: [s] }] }] });
-  // T5 fix2 (item 2): `opts` de `efeitoDaCarga` é OBRIGATÓRIO — sem caminho "retrocompat" que caia em silêncio no
-  // comportamento antigo. Todo teste manda o objeto explícito; este é o caso NEUTRO (nem eco, nem travado).
-  const SEM_EFEITO = { ecoDoSave: false, travado: () => false };
-  it("normalização sem mudança ⇒ NÃO fica sujo, sem aviso; base = a própria árvore", () => {
+  const ZERO = { tocados: [], recalculadasForaT1: 0, recalculadasT1: 0, sujo: false };
+  it("normalização sem mudança ⇒ nada sujo, nada tocado; base = a própria árvore", () => {
     const n = normalizarSlotDistribuicao(slot([mat("tecido", 1, T1), mat("forro", 1, [v("fr-marrom", MARROM, 7)])]), LIG);
-    const e = efeitoDaCarga(arvDe(n), LIG, true, SEM_EFEITO);
-    expect(e).toMatchObject({ tocados: [], recalculadasForaT1: 0, sujo: false });
+    const e = efeitoDaCarga(arvDe(n), LIG);
+    expect(e).toMatchObject(ZERO);
     expect(e.arvore).toBe(e.base);
   });
-  it("forro gravado com pç ≠ soma das cores atendidas ⇒ FICA SUJO, aviso com N cores e o slot tocado; a base é a árvore CRUA", () => {
+  it("Review Focus 3: forro com pç ≠ soma das cores atendidas (dado anterior ao banco derivar) ⇒ a tela MOSTRA o derivado, mas NÃO suja, NÃO toca, NÃO conta (sem o aviso 'salve para gravar')", () => {
     const cru = arvDe(slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71)]), mat("forro", 1, [v("fr-marrom", MARROM, 7), v("fr-bege", "cor-bege", 12)])]));
-    const e = efeitoDaCarga(cru, LIG, true, SEM_EFEITO);
-    expect(e).toMatchObject({ tocados: ["s1"], recalculadasForaT1: 1, sujo: true });
+    const e = efeitoDaCarga(cru, LIG);
+    expect(e).toMatchObject(ZERO);
     expect(e.base).toBe(cru);
-    expect(e.arvore.subcolecoes[0].linhas[0].slots[0].materiais[1].variantes.map((x) => x.grade_total)).toEqual([71, 12]);
+    expect(e.arvore.subcolecoes[0].linhas[0].slots[0].materiais[1].variantes.map((x) => x.grade_total)).toEqual([71, 12]); // o derivado aparece
   });
-  it("sem permissão de editar ⇒ o aviso aparece mas NÃO suja (não dá para salvar)", () => {
-    const cru = arvDe(slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71)]), mat("forro", 1, [v("fr-marrom", MARROM, 7)])]));
-    expect(efeitoDaCarga(cru, LIG, false, SEM_EFEITO)).toMatchObject({ recalculadasForaT1: 1, sujo: false });
+  it("Distribuição do Tecido 1 recalculada na carga também não suja nem conta", () => {
+    const cru = arvDe(slot([mat("tecido", 1, T1)]));
+    const e = efeitoDaCarga(cru, LIG);
+    expect(e.arvore).not.toBe(cru); // a distribuição derivou o pç do T1…
+    expect(e).toMatchObject(ZERO);  // …e mesmo assim não há nada "não salvo"
   });
   it("módulo desligado ⇒ nada muda (R4)", () => {
     const cru = arvDe(slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71)]), mat("forro", 1, [v("fr-marrom", MARROM, 7)])]));
-    expect(efeitoDaCarga(cru, { ligado: false, tamanhos: GRADE }, true, SEM_EFEITO)).toMatchObject({ tocados: [], recalculadasForaT1: 0, sujo: false });
+    const e = efeitoDaCarga(cru, { ligado: false, tamanhos: GRADE });
+    expect(e).toMatchObject(ZERO);
+    expect(e.arvore).toBe(cru);
   });
   it("Lote A fix1 · C1: chaves de `grades`/`distribuicao` REORDENADAS (como o jsonb do Postgres devolve — por tamanho da\n" +
-     "     chave, depois por bytes) NÃO deixam o slot sujo; a normalização segue idempotente", () => {
+     "     chave, depois por bytes) NÃO mudam a árvore; a normalização segue idempotente", () => {
     // já normalizado (grade_total/grades derivados da distribuição do mockup Número)
     const normalizado = normalizarSlotDistribuicao(slot([mat("tecido", 1, T1), mat("forro", 1, [v("fr-marrom", MARROM, 7)])]), LIG);
     const reordenarChaves = <T extends Record<string, unknown>>(o: T): T =>
@@ -156,71 +158,11 @@ describe("efeitoDaCarga (G-plano R3 — PR12: card = Resumo depois do 1º Salvar
         })),
       })),
     });
-    const e = efeitoDaCarga(reordenado, LIG, true, SEM_EFEITO);
-    expect(e).toMatchObject({ tocados: [], recalculadasForaT1: 0, recalculadasT1: 0, sujo: false });
+    const e = efeitoDaCarga(reordenado, LIG);
+    expect(e).toMatchObject(ZERO);
     expect(e.arvore).toBe(e.base);
     // idempotência (normalizar o já-reordenado devolve o MESMO objeto)
     const s2 = reordenado.subcolecoes[0].linhas[0].slots[0];
     expect(normalizarSlotDistribuicao(s2, LIG)).toBe(s2);
-  });
-
-  describe("decidirEfeitoDaCarga (T5 fix1 · C1 Critical + I2 Important — decisão PURA por slot)", () => {
-    it("caso normal (sem eco, sem travado, pode editar) ⇒ suja + toca + conta", () => {
-      expect(decidirEfeitoDaCarga({ ecoDoSave: false, travado: false, podeEditar: true })).toEqual({ suja: true, toca: true, conta: true });
-    });
-    it("sem permissão de editar ⇒ toca + conta (mostra o aviso) mas NÃO suja", () => {
-      expect(decidirEfeitoDaCarga({ ecoDoSave: false, travado: false, podeEditar: false })).toEqual({ suja: false, toca: true, conta: true });
-    });
-    it("C1: eco do próprio Salvar ⇒ NÃO suja, NÃO toca, NÃO conta — mesmo podendo editar", () => {
-      expect(decidirEfeitoDaCarga({ ecoDoSave: true, travado: false, podeEditar: true })).toEqual({ suja: false, toca: false, conta: false });
-    });
-    it("I2: slot travado (enviado à Explosão/lançado) ⇒ NÃO suja, NÃO toca, NÃO conta — mesmo podendo editar", () => {
-      expect(decidirEfeitoDaCarga({ ecoDoSave: false, travado: true, podeEditar: true })).toEqual({ suja: false, toca: false, conta: false });
-    });
-    it("eco E travado juntos ⇒ mesmo resultado (não soma efeito, o slot simplesmente não entra)", () => {
-      expect(decidirEfeitoDaCarga({ ecoDoSave: true, travado: true, podeEditar: true })).toEqual({ suja: false, toca: false, conta: false });
-    });
-  });
-
-  describe("efeitoDaCarga com opts (T5 fix1 · C1 + I2; T5 fix2 · item 2 — opts obrigatório)", () => {
-    it("C1: com opts.ecoDoSave=true, um slot que a normalização mudou NÃO fica sujo/tocado e NÃO conta pro aviso", () => {
-      const cru = arvDe(slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71)]), mat("forro", 1, [v("fr-marrom", MARROM, 7)])]));
-      const e = efeitoDaCarga(cru, LIG, true, { ecoDoSave: true, travado: () => false });
-      expect(e).toMatchObject({ tocados: [], recalculadasForaT1: 0, recalculadasT1: 0, sujo: false });
-      // a árvore exibida SEGUE derivada (o usuário vê o pç certo, só não suja/toca)
-      expect(e.arvore.subcolecoes[0].linhas[0].slots[0].materiais[1].variantes[0].grade_total).toBe(71);
-    });
-    it("I2: com opts.travado marcando o slot, ele NÃO fica sujo/tocado e NÃO conta — mas o derivado aparece igual", () => {
-      const s = slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71)]), mat("forro", 1, [v("fr-marrom", MARROM, 7)])]);
-      const cru = arvDe(s);
-      const e = efeitoDaCarga(cru, LIG, true, { ecoDoSave: false, travado: (slotArg) => slotArg.id === s.id });
-      expect(e).toMatchObject({ tocados: [], recalculadasForaT1: 0, recalculadasT1: 0, sujo: false });
-      expect(e.arvore.subcolecoes[0].linhas[0].slots[0].materiais[1].variantes[0].grade_total).toBe(71);
-    });
-    it("item 2: opts explícito {ecoDoSave:false, travado:()=>false} reproduz o comportamento normal de sempre (nenhum caminho oculto)", () => {
-      const cru = arvDe(slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71)]), mat("forro", 1, [v("fr-marrom", MARROM, 7)])]));
-      expect(efeitoDaCarga(cru, LIG, true, SEM_EFEITO)).toMatchObject({ tocados: ["s1"], recalculadasForaT1: 1, sujo: true });
-    });
-  });
-});
-
-describe("materiaisParaAplicar (R3/R4)", () => {
-  const TAMANHOS_LOJA = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"]; // E1 (T7): o payload destrincha pelos tamanhos da loja
-  const s = slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71), v(null, PRETO, 90)]), mat("forro", 1, [v("fr-marrom", MARROM, 71), v("fr-preto", PRETO, 90)])]);
-  it("com o módulo: o forro leva complementa_variante_ids (só ids REAIS do T1); o T1 NÃO leva a chave", () => {
-    const m = materiaisParaAplicar(s, true, TAMANHOS_LOJA);
-    expect(m[0].variantes[0]).not.toHaveProperty("complementa_variante_ids");
-    expect(m[1].variantes.map((x: any) => x.complementa_variante_ids)).toEqual([["vt-marrom"], []]);
-  });
-  it("sem o módulo: NENHUMA variante leva a chave (o servidor preserva o casamento do BOM)", () => {
-    const m = materiaisParaAplicar(s, false, TAMANHOS_LOJA);
-    expect(m.flatMap((x) => x.variantes).some((x: any) => "complementa_variante_ids" in x)).toBe(false);
-  });
-  it("F1 A2: forro com cor OCULTA no meio — o payload pula a oculta e o casamento segue alinhado", () => {
-    const so = slot([mat("tecido", 1, [v("vt-marrom", MARROM, 71), v(null, PRETO, 90)]),
-      mat("forro", 1, [v("fr-marrom", MARROM, 71), { ...v("fr-x", MARROM, 0), oculta: true }, v("fr-preto", PRETO, 90)])]);
-    const m = materiaisParaAplicar(so, true, TAMANHOS_LOJA);
-    expect(m[1].variantes.map((x: any) => x.variante_tecido_id)).toEqual(["fr-marrom", "fr-preto"]);
-    expect(m[1].variantes.map((x: any) => x.complementa_variante_ids)).toEqual([["vt-marrom"], []]);
   });
 });

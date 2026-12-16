@@ -11,7 +11,8 @@ import type { SituacaoOcRow } from "@/lib/plan-tecido/useSituacaoOcs";
 import type { DragHandle } from "./dnd";
 import { necessidadePorTecido, fmtMetros, tecido1Do } from "@/lib/plan-tecido/calc";
 import { comProporcao } from "@/lib/plan-tecido/grade-cor";
-import { ehTecido1, materiaisParaAplicar } from "@/lib/plan-tecido/atendimento";
+import { ehTecido1 } from "@/lib/plan-tecido/atendimento";
+import { motivoTravado, rotuloTravado } from "@/lib/plan-tecido/salvar-cards";
 import { varKey } from "@/lib/plan-tecido/calc";
 import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
 import type { CorDist } from "./DistribuicaoTabelas";
@@ -236,9 +237,9 @@ export function ModelCard({
   slotOcIds?: string[];
   vinculos?: { oc_id: string; numero_pedido: string | null; tecidos: string | null }[];
   lancado?: boolean;
-  /** Modelo já enviado ao CAD (travado p/ edição no Dev): "Aplicar ao modelo" fica desabilitado. */
+  /** Modelo já enviado ao CAD (Explosão). Com `lancado` e `custoFechado` é um dos 3 motivos de TRAVA (E1 T9): o card fica SÓ LEITURA aqui, com o motivo. */
   travado?: boolean;
-  /** Custo do modelo FECHADO (`custo_fechado_em`): a trava do banco recusa escrita de composição — "Aplicar ao modelo" e o vínculo de OC ficam desabilitados. */
+  /** Custo do modelo FECHADO (`custo_fechado_em`): a trava do banco recusa escrita de composição — o card fica só leitura e o vínculo de OC fica desabilitado. */
   custoFechado?: boolean;
   /** P-198 A: card em `reprovado` — fica na vaga com o selo "Reprovado", mas NÃO entra na necessidade da coleção
    *  nem na Demanda/Sobra das OCs (os metros do card aparecem riscados). Saindo de Reprovado volta a contar. */
@@ -301,12 +302,11 @@ export function ModelCard({
   // (`variantesGrupoT1`) — casar o critério evita aplicar a união de um material a outro (desalinhamento).
   // -1 se não houver material de tecido → nenhuma fantasma.
   const tec1Idx = slot.materiais.indexOf(tecido1Do(slot.materiais) as PtMaterial);
-  const [confirmGrade, setConfirmGrade] = useState(false);
-  const [aplicandoGrade, setAplicandoGrade] = useState(false);
-  // Guarda vazio-sobre-preenchido (backend RAISE P0001, hint 'plan_tecido_sobrescrita'):
-  // guarda a mensagem PT do banco p/ o 2º AlertDialog de confirmação.
-  const [sobrescritaMsg, setSobrescritaMsg] = useState<string | null>(null);
   const [confirmLimpar, setConfirmLimpar] = useState(false);
+  // E1 T9 — card TRAVADO = só leitura aqui, com o motivo (lançado > na Explosão > custo fechado, a precedência do banco). O Salvar único não manda o
+  // card travado ao banco (que o pularia); a tela já não deixa editar. Não trava o "Tamanho em", o vínculo de OC, o status nem o preço — cada um tem a regra dele.
+  const motivo = motivoTravado({ lancado, enviado_cad: travado, custo_fechado_em: custoFechado ? "sim" : null });
+  const soLeitura = motivo !== null;
 
   // "Limpar slot" (#4c): zera o rascunho do slot MANTENDO a vaga (id/slot_index). Só p/ slot SEM
   // modelo (vaga). É estado LOCAL da árvore (persiste no Save do Plan.Tecido — delete+reinsert),
@@ -330,18 +330,13 @@ export function ModelCard({
   // componente; o predicado equivalente (`podeCriarCard`) foi replicado em PlanTecidoSheet.tsx
   // pra uso da ação em massa — ver comentário lá.
 
-  // BOM do slot com a grade distribuída por proporção (compartilhado por aplicar + auto-aplicar
-  // do save — fonte única em `buildMateriaisAplicar`, @/lib/plan-tecido/calc).
-  const buildMateriais = () => materiaisParaAplicar(slot, !!distribuicaoLigada, tamanhos ?? []);
-
   const invalidarModelo = () => {
     void qc.invalidateQueries({ queryKey: ["modelo"] });
     void qc.invalidateQueries({ queryKey: ["modelos-desenvolvimento"] });
     void qc.invalidateQueries({ queryKey: ["otb-orcamento"] });
     void qc.invalidateQueries({ queryKey: ["dash-estoque"] });
-    // Chaves do DESENVOLVIMENTO afetadas por criar/aplicar (BOM, grade, proporção e VÍNCULO de OC):
-    // sem isto, o card do Dev, se já montado/cacheado, mostra dado velho e a OC propagada pelo
-    // "aplicar" não aparece selecionada. (["cad-grades"] era alvo errado — aplicar mexe em
+    // Chaves do DESENVOLVIMENTO afetadas por criar card / vínculo de OC (BOM, grade, proporção e VÍNCULO de OC):
+    // sem isto, o card do Dev, se já montado/cacheado, mostra dado velho e a OC vinculada não aparece selecionada. (["cad-grades"] era alvo errado — aplicar mexe em
     // modelo_grades, não cad_grades — e ["modelo"] casa só o Planejamento, não o Dev.)
     const mid = slot.modelo_id;
     if (mid) {
@@ -366,7 +361,7 @@ export function ModelCard({
   // F1 C (dono 06/nov): o vínculo de OC do Desenvolvimento deixa de ser só-leitura — dá pra TROCAR/ADICIONAR (seletor
   // "OC +") e REMOVER (X por OC, uma de cada vez) direto no card, inclusive após o corte (aviso, sem bloquear). A RPC recebe o
   // CONJUNTO DESEJADO de OCs; remover uma = a lista atual sem ela (vazio só quando era a última). Recalcula custo congelado
-  // (inv. 15) e reserva; sincroniza o hint de OC do card (senão o próximo auto-aplicar do save re-vincularia a removida).
+  // (inv. 15) e reserva; sincroniza o hint de OC do card (senão o próximo Salvar re-vincularia a removida).
   const [vinculoPend, setVinculoPend] = useState<{ ocIds: string[]; acao: "remover" | "adicionar"; rotulo: string } | null>(null);
   const reescreverVinculo = useMutation({
     mutationFn: async (ocIds: string[]) => {
@@ -432,7 +427,7 @@ export function ModelCard({
   // Dialog "Distribuir por loja" (montado só aberto — nasce limpo). Só leitura: enviado à Explosão (P-22) ou sem permissão.
   const [distOpen, setDistOpen] = useState(false);
   const paginaSoLeitura = useReadOnly();
-  const distSoLeitura = !!travado || paginaSoLeitura;
+  const distSoLeitura = soLeitura || paginaSoLeitura;
   // F4a T6 — selo do kanban + "Mover para…" (só vaga COM card; mover vai por RPC, FORA do Salvar). Hook SEMPRE chamado (regra
   // dos hooks): vaga sem card/uso sem Sheet roda com entradas vazias estáveis e o resultado nem é renderizado.
   const kn = kanban ?? KANBAN_SEM_TELA;
@@ -513,51 +508,6 @@ export function ModelCard({
   // mostra a faixa). Trava SÓ por página só-leitura ou pela Integração (invariante #14: a trava cobre SEMPRE
   // `tamanho_tipo`); Explosão/Lançado NÃO travam (é dado do produto, não do BOM — R29).
   const tamanhoTravado = travaIntegracao.has("tamanho_tipo");
-
-  // Estado do botão "Aplicar ao modelo" (empurra o BOM completo). Bloqueia só se lançado.
-  const gradeDisabled = !slot.id || !slot.modelo_id || !!lancado || !!travado || !!custoFechado || aplicandoGrade;
-  // Mensagem do botão "Aplicar ao modelo" (tooltip ao passar o mouse). Os avisos de lançado/travado
-  // ficam AQUI (antes eram um <p> abaixo do botão que ocupava espaço vertical e desalinhava as
-  // variantes do resumo — pedido do dono set/2026): o botão desabilitado explica no hover.
-  const gradeTitle = !slot.id
-    ? "Salve o plano primeiro"
-    : !slot.modelo_id
-      ? "Este item não está ligado a um card de modelo"
-      : lancado
-        ? "Modelo lançado — aplicar não altera o BOM."
-        : travado
-          ? "Modelo enviado ao CAD (travado). Destrave no Desenvolvimento para alterar; aplicar aqui não terá efeito."
-          : custoFechado
-            ? TITULO_CUSTO_FECHADO
-            : undefined;
-
-  async function aplicarAoModelo(confirmarSobrescrita = false) {
-    if (!slot.id) { setConfirmGrade(false); return; }
-    setAplicandoGrade(true);
-    try {
-      if (onEnsureSaved) { const ok = await onEnsureSaved(); if (!ok) return; }
-      const { error } = await supabase.rpc("plan_tecido_aplicar_ao_modelo" as any, {
-        _slot_id: slot.id,
-        _materiais: buildMateriais(),
-        ...(confirmarSobrescrita ? { _confirmar_sobrescrita: true } : {}),
-      });
-      if (error) throw error;
-      toast.success("Aplicado ao modelo (tecidos, variantes, consumo e grade).");
-      setSobrescritaMsg(null);
-      invalidarModelo();
-    } catch (e: any) {
-      // Guarda vazio-sobre-preenchido: em vez de toastar o erro, abre confirmação e re-chama
-      // com _confirmar_sobrescrita=true. hint estável evita casar por texto (i18n-safe).
-      if (e?.hint === "plan_tecido_sobrescrita") {
-        setSobrescritaMsg(mensagemErro(e, "Aplicar sobrescreveria dados já cadastrados no modelo."));
-      } else {
-        toast.error(mensagemErro(e, "Não foi possível aplicar ao modelo."));
-      }
-    } finally {
-      setAplicandoGrade(false);
-      setConfirmGrade(false);
-    }
-  }
 
   // G5: carrinho — o card já foi COMPRADO (pedido feito) quando tem hint de OC do plano
   // (plan_tecido_slot_oc, gravado pelo "Fazer pedido" da seleção) OU vínculo real do Dev
@@ -822,13 +772,16 @@ export function ModelCard({
         )}
         {open && (
           <>
-            {/* Pós-explosão (enviado_cad): o BOM já foi explodido pelo CAD — o card TRAVA a edição de
-                tecido (cor/pç/consumo/tecido). A régua do dono: até a Explosão, o card manda; a partir
-                dela, ajuste no PCP/CAD. (O gate real está no servidor — aqui é só o aviso + inputs off.) */}
-            {!isComprado && travado && (
-              <div className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
+            {/* Card TRAVADO (E1 T9): lançado, na Explosão (o CAD já explodiu o BOM) ou custo fechado — o card fica SÓ LEITURA aqui, com o motivo.
+                A régua do dono: até a Explosão o card manda; depois, ajuste no Planejamento/PCP/CAD. O banco também PULA o card travado no Salvar
+                único (aqui é o aviso + inputs off). */}
+            {!isComprado && motivo && (
+              <div
+                className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800"
+                title="Este card não recebe mais mudanças do Plan. Tecido — o plano acompanha o que está no card."
+              >
                 <Lock className="mt-0.5 h-3 w-3 shrink-0" />
-                <span><b>Enviado à Explosão</b></span>
+                <span><b>Só leitura</b> — {rotuloTravado(motivo)}</span>
               </div>
             )}
             {/* Proporção por tamanho (fixa no topo, não colapsável) — só a DISTRIBUIÇÃO; a quantidade
@@ -858,36 +811,21 @@ export function ModelCard({
                     </p>
                   )}
                 </div>
-                <GradeSection slot={slot} onChange={onChange} tamanhos={tamanhos} readOnly={!!travado} />
+                <GradeSection slot={slot} onChange={onChange} tamanhos={tamanhos} readOnly={soLeitura} />
               </div>
             )}
             {/* Categoria MOVIDA para o header (abaixo da REF/badges) — dono set/2026. */}
             {/* Flag "Usar estoque existente" APOSENTADO (dono 17/ago/2026) — checkbox removido. A régua
                 única agora é por VÍNCULO (OC/rolo abaixo, no hint), não por um flag de card. */}
-            {/* "Aplicar ao modelo"/"Criar card" empurram BOM de TECIDO + o hint de OC de tecido —
-                nenhum dos dois se aplica a um espelho de revenda (sem BOM de tecido). */}
+            {/* O "Aplicar ao modelo" SAIU (E1 T9): o Salvar do Plan. Tecido já grava o plano E o card numa gravação só. O hint de OC de tecido
+                não se aplica a um espelho de revenda (sem BOM de tecido). */}
             {colecaoId && !isComprado && (
               <div className="border-t px-2 py-1">
-                {slot.modelo_id ? (
-                  // card existe → aplicar grade nele
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full text-xs"
-                    disabled={gradeDisabled}
-                    title={gradeTitle}
-                    onClick={() => setConfirmGrade(true)}
-                  >
-                    {aplicandoGrade ? "Aplicando…" : "Aplicar ao modelo"}
-                  </Button>
-                ) : null}
-                {/* Aviso de lançado/travado saiu daqui (era um <p> que ocupava espaço e desalinhava as
-                    variantes) — virou o `title`/tooltip do botão "Aplicar ao modelo" acima. */}
                 {/* "Criar card no Planejamento" saiu do card — agora é ação em massa na barra de
                     seleção do PlanTecidoSheet (G6). */}
                 {/* OC vinculada no Desenvolvimento (read-only, congela custo) — ou hint do plano */}
                 {colecaoId && (
-                  <div className="mt-2">
+                  <div>
                     {(vinculos?.length ?? 0) > 0 ? (
                       <div>
                         <div className="mb-1 flex items-center gap-1 text-[10px] text-muted-foreground">
@@ -1026,7 +964,7 @@ export function ModelCard({
                         material={m}
                         comCard={!!slot.modelo_id}
                         grade={{ proporcoes: slot.proporcoes, tamanho_tipo: slot.tamanho_tipo, tamanhos: tamanhos ?? [] }}
-                        readOnly={!!travado}
+                        readOnly={soLeitura}
                         laneCategoriaId={slot.categoria_tecido_id ?? null}
                         paleta={paleta}
                         variantesGrupo={i === tec1Idx ? variantesGrupoT1 : undefined}
@@ -1071,9 +1009,9 @@ export function ModelCard({
                         }
                       />
                     ))}
-                    {/* Adicionar tecido/forro some quando travado (enviado à Explosão) — o BOM já foi
-                        explodido; qualquer novo material teria que ir pelo PCP/CAD. */}
-                    {!travado && (
+                    {/* Adicionar tecido/forro some quando travado (lançado / na Explosão / custo fechado) — o card não recebe mais
+                        o BOM do plano; qualquer novo material teria que ir pelo Planejamento/PCP/CAD. */}
+                    {!soLeitura && (
                       <div className="mt-2 flex gap-2">
                         <Button
                           variant="outline"
@@ -1133,43 +1071,6 @@ export function ModelCard({
           </div>
         )}
       </div>
-
-      <AlertDialog open={confirmGrade} onOpenChange={setConfirmGrade}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Aplicar ao modelo?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Grava no card do modelo os <b>tecidos/forros, variantes, consumo e grade</b> deste item
-              (substitui o BOM de tecido do modelo). Não mexe em entretela/aviamentos. Permitido em
-              etapa avançada; bloqueado se o modelo já foi lançado. Continuar?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={aplicandoGrade}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction disabled={aplicandoGrade} onClick={() => aplicarAoModelo()}>
-              Aplicar
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* 2º passo: o backend barrou (apagaria cores/grade já cadastradas). Confirma a sobrescrita. */}
-      <AlertDialog open={!!sobrescritaMsg} onOpenChange={(o) => { if (!o) setSobrescritaMsg(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Sobrescrever dados do modelo?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {sobrescritaMsg} Isso substitui o BOM de tecido do modelo pelo deste item.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={aplicandoGrade}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={aplicandoGrade} onClick={() => aplicarAoModelo(true)}>
-              Aplicar mesmo assim
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       {/* F1 C — trocar/remover o vínculo de OC do Desenvolvimento. Recalcula custo congelado (inv. 15) e reserva; após o corte
           (enviado_cad = `travado`) o aviso é explícito — o dono liberou, então só avisa (não bloqueia). */}
@@ -1232,7 +1133,7 @@ export function ModelCard({
         <DistribuirPorLojaDialog
           fonte={fonteDoSlot(slot, tamanhos ?? [])}
           readOnly={distSoLeitura}
-          motivoSoLeitura={travado ? "Enviado à Explosão — só leitura (ver e imprimir)." : "Só leitura (ver e imprimir)."}
+          motivoSoLeitura={motivo ? `Card ${rotuloTravado(motivo)} — só leitura (ver e imprimir).` : "Só leitura (ver e imprimir)."}
           presentes={presentesColab ?? []}
           onFoco={onFocoDistribuicao}
           onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado, tamanhos ?? [])); setDistOpen(false); }}

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { PtArvore, PtSlot } from "./types";
-import { custoMateriaisPrevisto, slotContaNaDemanda } from "./calc";
+import { custoMateriaisPrevisto, slotContaNaDemanda, tecido1Do } from "./calc";
 import { resumoVendaSubcolecao, type PrecoCardFn } from "./preco-vaga";
 
 /**
@@ -21,7 +21,7 @@ export function usePlanTecidoResumoVenda(
   slotVisivel?: (slot: PtSlot) => boolean,
 ): { poder: number; markupMedio: number; qtd: number } {
   const slots = arvore ? arvore.subcolecoes.flatMap((sub) => sub.linhas.flatMap((ln) => ln.slots)) : [];
-  const firstTec = (slot: PtSlot) => slot.materiais.find((m) => m.tipo === "tecido");
+  const firstTec = (slot: PtSlot) => tecido1Do(slot.materiais); // E1: Tecido 1 = o nº 1 do BOM em todo lugar
 
   const artigoIds = [...new Set(slots.flatMap((s) => s.materiais).map((m) => m.artigo_id).filter((x): x is string => !!x))].sort();
   const { data: fornecSet = new Set<string>() } = useQuery({

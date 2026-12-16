@@ -765,7 +765,7 @@ describe.skipIf(!PRONTO)("Distribuição A — banco (cópia local, txn revertid
       // ordem 5 × mult 4) — se o INSERT trocasse `ordem`↔`multiplicador` (ou entre as 2 linhas), a reserva e o
       // BOM comparado mudariam; com os dois em 1 (valor da versão anterior deste teste) essa troca era invisível.
       // ANTES da migration: grava um payload SEM casamento com o gravar_bom VIVO (sem as colunas novas, sem
-      // distribuição) — é o caso mais comum: modelo novo ou loja sem o módulo (materiaisParaAplicar(slot,false)
+      // distribuição) — é o caso mais comum: modelo novo ou loja sem o módulo (materiaisDoSlot(slot,false)
       // nunca manda 'complementa_variante_ids').
       const payloadSemCasamento = () => JSON.stringify([
         { tipo: "tecido", numero: 1, artigo_id: k.artigo, consumo: 1, loss_percent: 0, variantes: [

@@ -17,6 +17,7 @@ import { E1_MD5 } from "./e1-dados";
 import { MOD1_PLAN_TECIDO_CARDS } from "./mod-1-dados";
 import { S3D_PLAN_TECIDO_CARDS } from "./seg-s3d-dados";
 import { GRADE_6 } from "../fixtures/grade-unica-casos";
+import { cardsParaSalvar } from "@/lib/plan-tecido/salvar-cards";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -493,6 +494,57 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
       expect(await t1Card(c, m, fx)).toEqual([["vA", 1], ["vR", 2], ["vV", 3]]);
       expect(await gradeCard(c, m)).toEqual({ 1: { t: 20, g: Q(5), p: null }, 2: { t: 60, g: Q(15), p: prog3 }, 3: { t: 30, g: { "34|PPP": 8, "36|PP": 8, "38|P": 7, "40|M": 7 }, p: null } });
       expect(pcs(await plano(c, fx, v.slot))).toEqual({ tecido1: [["vA", 20], ["vR", 60], ["vV", 30]], forro1: [["fB", 30], ["fA", 80]] });
+    });
+  });
+
+  // ───────────────────────────────────────────── 3a') T9: o payload que a TELA monta é o que o banco espera ─────────────────────────────────────────────
+  it("T9 — `cardsParaSalvar` (a TELA) manda a cor não usada com 0 pç e SEM tamanhos: ela sai do card, as seguintes renumeram e o forro que só a atendia segue ligado; SEM a cor no payload a ligação cai", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const fx = await fixture(c, ["azul", "verde", "rosa", "branco"], [["vA", "azul"], ["vV", "verde"], ["vR", "rosa"], ["fB", "branco", "forro"], ["fA", "azul", "forro"]]);
+      const m = await novoCard(c);
+      await bloco(c, m, fx, "tecido", 1, [["vA", 1, null], ["vV", 2, null], ["vR", 3, null]]);
+      await bloco(c, m, fx, "forro", 1, [["fB", 1, ["vV"]], ["fA", 2, ["vA", "vR"]]], fx.artF, 0.5);
+      await semeia(c, m, [{ v: 1, g: Q(5), t: 20 }, { v: 2, g: Q(10), t: 40 }, { v: 3, g: Q(15), t: 60 }]);
+      const v = await vaga(c, m);
+      await derivaSub(c, m);
+      // a vaga COMO A TELA a tem depois de digitar 0 na verde (a cor FICA na vaga, "não usada"); o forro tem o "atende a" à mão como no BOM
+      const cor = (n: string, ordem: number, pc: number) => ({ variante_tecido_id: fx.vt[n], cor_id: fx.cor[n === "vV" ? "verde" : n === "vA" ? "azul" : "rosa"], cor_apelido_id: null, ordem, multiplicador: 1, grades: {} as Record<string, number>, grade_total: pc });
+      const slotTela = {
+        id: v.slot, modelo_id: m, nome: "vaga E1B4", proporcoes: PROP_1111 as Record<string, number>, tamanho_tipo: "letra" as const,
+        materiais: [
+          { tipo: "tecido" as const, numero: 1, artigo_id: fx.art, consumo: 1, loss_percent: 0, ordem: 0, variantes: [cor("vA", 1, 20), cor("vV", 2, 0), cor("vR", 3, 60)] },
+          { tipo: "forro" as const, numero: 1, artigo_id: fx.artF, consumo: 0.5, loss_percent: 0, ordem: 1, variantes: [
+            { variante_tecido_id: fx.vt.fB, cor_id: null, cor_apelido_id: null, ordem: 1, multiplicador: 1, grades: {}, grade_total: 0, atende: [fx.vt.vV] },
+            { variante_tecido_id: fx.vt.fA, cor_id: null, cor_apelido_id: null, ordem: 2, multiplicador: 1, grades: {}, grade_total: 80, atende: [fx.vt.vA, fx.vt.vR] },
+          ] },
+        ],
+      };
+      const arvTela = { colecao_id: v.col, subcolecoes: [{ subcolecao_id: null, ordem: 0, linhas: [{ linha_id: null, categoria_id: null, ordem: 0, slots: [slotTela] }] }] };
+      const cards = cardsParaSalvar(arvTela as never, new Set([v.slot]), () => null, true, new Set());
+      expect(cards).toHaveLength(1);
+      // o que o banco recebe: nenhum tamanho (ele destrincha), a verde com 0
+      expect(cards[0].materiais[0].variantes.map((x) => [x.variante_tecido_id === fx.vt.vV ? "vV" : x.variante_tecido_id === fx.vt.vA ? "vA" : "vR", x.grade_total, "grades" in x])).toEqual([["vA", 20, false], ["vV", 0, false], ["vR", 60, false]]);
+      await c.query("SAVEPOINT e1t9_salva");
+      const arvG = await arvoreDe(c, v.col);
+      zeraNaArvore(arvG, v.slot, fx.vt.vV);
+      const r = await salva(c, v.col, arvG, null, cards);
+      expect(r.pulados).toEqual([]);
+      expect(await t1Card(c, m, fx)).toEqual([["vA", 1], ["vR", 2]]); // a verde SAIU e a rosa renumerou
+      expect(await gradeCard(c, m)).toEqual({ 1: { t: 20, g: Q(5), p: null }, 2: { t: 60, g: Q(15), p: null } }); // os tamanhos seguiram a COR (o banco não recebeu tamanho nenhum)
+      const lig = (await c.query(`SELECT mtv.variante_tecido_id AS vt, mtv.complementa_variante_ids AS c FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id WHERE mt.modelo_id = $1 AND mt.tipo = 'forro' ORDER BY mtv.ordem`, [m])).rows;
+      expect(lig.map((x) => [fx.nome[x.vt], ((x.c ?? []) as string[]).map((i) => fx.nome[i]).sort()])).toEqual([["fB", ["vV"]], ["fA", ["vA", "vR"]]]); // o forro que só atendia a verde SEGUE ligado a ela (reserva 0), não cai em outra cor
+      await c.query("ROLLBACK TO SAVEPOINT e1t9_salva");
+      // contraprova: SE a verde não fosse no payload, o forro fB perderia a ligação (e a reserva o ligaria "pela posição" a outra cor)
+      const semVerde = JSON.parse(JSON.stringify(cards));
+      semVerde[0].materiais[0].variantes = semVerde[0].materiais[0].variantes.filter((x: { variante_tecido_id: string }) => x.variante_tecido_id !== fx.vt.vV);
+      const arvG2 = await arvoreDe(c, v.col);
+      zeraNaArvore(arvG2, v.slot, fx.vt.vV);
+      await salva(c, v.col, arvG2, null, semVerde);
+      const lig2 = (await c.query(`SELECT mtv.variante_tecido_id AS vt, mtv.complementa_variante_ids AS c FROM public.modelo_tecidos mt JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id WHERE mt.modelo_id = $1 AND mt.tipo = 'forro' ORDER BY mtv.ordem`, [m])).rows;
+      const fB2 = lig2.find((x) => fx.nome[x.vt] === "fB");
+      expect(fB2).toBeTruthy();
+      expect(fB2?.c).toBeNull(); // a ligação do fB à verde caiu: sem ela a reserva do forro seguiria a posição, noutra cor do Tecido 1
     });
   });
 

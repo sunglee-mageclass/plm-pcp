@@ -120,7 +120,7 @@ describe("marcarTamanhoTocado (payload do Salvar do Plan. Tecido)", () => {
     expect(marcarTamanhoTocado(rascunho, fresca, { touchedIds: new Set(), travado: () => true }).revertidos).toEqual([]);
   });
 
-  it("M-3: soTamanhoMudou só quando a ÚNICA diferença é o 'Tamanho em' (o auto-aplicar pula o BOM)", () => {
+  it("M-3: soTamanhoMudou só quando a ÚNICA diferença é o 'Tamanho em' (o Salvar único não manda o card ao banco)", () => {
     const mats = [{ artigo_id: "A", tipo: "tecido" as const, numero: 1, consumo: 1, loss_percent: 0, ordem: 0, variantes: [] }];
     const b = slot({ id: "s1", modelo_id: "m1", tamanho_tipo: "letra", materiais: mats });
     expect(soTamanhoMudou({ ...b, tamanho_tipo: "numero" }, b)).toBe(true);
@@ -142,7 +142,7 @@ describe("marcarTamanhoTocado (payload do Salvar do Plan. Tecido)", () => {
     // continuar false também (nunca pode pular um slot com mudança de verdade).
     const slotEditado = { ...b, materiais: [{ ...mats[0], consumo: 2 }] };
     expect(soTamanhoMudou(slotEditado, b)).toBe(false);
-    expect(igual(slotEditado, b)).toBe(false); // o guard NÃO pula — o BOM precisa ir pro auto-aplicar
+    expect(igual(slotEditado, b)).toBe(false); // o guard NÃO pula — o card precisa ir ao Salvar único
     // Contraste 2: só o "Tamanho em" mudou de verdade (M-3 original) — soTamanhoMudou já pulava (true), e o
     // guard novo `igual` teria de dar false aqui (tamanho_tipo difere) — mas o `if` de M-3 (linha acima) já
     // capturou este caso com `continue` ANTES de chegar no guard novo, então a ordem no código importa: M-3
@@ -273,11 +273,11 @@ describe("fonte: fiação do Plan. Tecido", () => {
     expect(retry.indexOf("arvoreLiveRef.current = result.arvore;")).toBeLessThan(retry.indexOf("salvarMut.mutate(undefined"));
     // revert + toast (card travado pela Integração enquanto editava)
     expect(sheet).toMatch(/if \(marca\.revertidos\.length > 0\) \{\n\s+setArvore\(marca\.local\);\n\s+toast\.warning\(textoTamanhoRevertido\(marca\.revertidos\)\);/);
-    // M-3: o auto-aplicar pula o slot que só trocou o "Tamanho em", comparando com a base ANTES do Salvar
-    expect(sheet).toContain("baseAntesDoSaveRef.current = planBaseRef.current;");
+    // M-3 (E1 T9: agora em `vagasParaCards`): o Salvar único NÃO manda ao banco o card cujo slot só trocou o "Tamanho em", comparando com a base (a
+    // árvore salva ANTES deste Salvar — `planBaseRef` só é trocada no `onSuccess`).
     // Fix round 1 (L-5, review) — `baseDoSlot` extraído numa variável (reusado pelo guard novo abaixo, na
     // mesma linha de código); a chamada de `soTamanhoMudou` continua a MESMA, só lendo da variável.
-    expect(sheet).toContain("const baseDoSlot = slotDaBase(baseAntesDoSaveRef.current, slot);");
+    expect(sheet).toContain("const baseDoSlot = slotDaBase(planBaseRef.current, slot);");
     expect(sheet).toContain("if (soTamanhoMudou(slot, baseDoSlot)) continue;");
     // N-2: nº de SKUs na mesma consulta dos modelos vivos + aviso no card
     expect(sheet).toContain("modelo_skus(count)");
@@ -309,14 +309,14 @@ describe("fonte: fiação do Plan. Tecido", () => {
     const faixa = card.slice(card.indexOf("Proporção por tamanho</div>"), card.indexOf("<GradeSection"));
     expect(faixa).toContain('colabPath={`pt-tamtipo:${slot.id ?? slot.modelo_id ?? "x"}`}');
   });
-  it("Fix round 1 (L-5, review) — autoAplicarDirty pula o slot BYTE-IDÊNTICO à base (guard novo com 'igual', DEPOIS do continue de M-3/soTamanhoMudou — a ordem importa)", () => {
+  it("Fix round 1 (L-5, review) — `vagasParaCards` (o Salvar único) pula o slot BYTE-IDÊNTICO à base (guard novo com 'igual', DEPOIS do continue de M-3/soTamanhoMudou — a ordem importa)", () => {
     const sheet = ler("src/components/plan-tecido/PlanTecidoSheet.tsx");
-    expect(sheet).toContain('import { efeitoDaCarga, igual, materiaisParaAplicar, normalizarArvoreDistribuicao, type OpcoesDist } from "@/lib/plan-tecido/atendimento";');
+    expect(sheet).toContain('import { efeitoDaCarga, igual, normalizarArvoreDistribuicao, type OpcoesDist } from "@/lib/plan-tecido/atendimento";');
     const idxM3 = sheet.indexOf("if (soTamanhoMudou(slot, baseDoSlot)) continue;");
     const idxL5 = sheet.indexOf("if (baseDoSlot && igual(slot, baseDoSlot)) continue;");
     expect(idxM3).toBeGreaterThan(-1);
     expect(idxL5).toBeGreaterThan(idxM3); // L-5 DEPOIS de M-3 — ver o comentário no teste puro acima (a ordem é obrigatória)
-    expect(sheet).toContain("const baseDoSlot = slotDaBase(baseAntesDoSaveRef.current, slot);");
+    expect(sheet).toContain("const baseDoSlot = slotDaBase(planBaseRef.current, slot);");
   });
 });
 

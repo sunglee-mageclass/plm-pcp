@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { necessidadeVariante, necessidadePorTecido, metrosParaKg, abaterEstoque, custoMateriaisPrevisto, detalheOc, contabilizarOc, rateioDeficitSub, repartirDemanda, type VinculoDetalhe, dedupVariantes, buildMateriaisAplicar, coberturaVar, aComprarVivoVar, aComprarVivoPorArtigo, necVivoPorVariante, type CoberturaVarRow } from "@/lib/plan-tecido/calc";
+import { necessidadeVariante, necessidadePorTecido, metrosParaKg, abaterEstoque, custoMateriaisPrevisto, detalheOc, contabilizarOc, rateioDeficitSub, repartirDemanda, type VinculoDetalhe, dedupVariantes, coberturaVar, aComprarVivoVar, aComprarVivoPorArtigo, necVivoPorVariante, type CoberturaVarRow } from "@/lib/plan-tecido/calc";
 import type { PtArvore, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 
 describe("plan-tecido/calc", () => {
@@ -384,68 +384,9 @@ describe("plan-tecido/calc dedupVariantes (espelho do dedup do servidor)", () =>
   });
 });
 
-describe("buildMateriaisAplicar (payload do 'Aplicar ao modelo' / auto-aplicar do save)", () => {
-  const slot = (over: Partial<PtSlot>): PtSlot => ({ modelo_id: "m", materiais: [], ...over } as PtSlot);
-  const GRADE_LOJA = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
-
-  it("variante COM grades próprias mantém as grades (não redistribui)", () => {
-    const s = slot({ proporcoes: { "40|M": 1 }, materiais: [
-      { artigo_id: "A", tipo: "tecido", numero: 1, consumo: 1.4, loss_percent: 0, ordem: 0,
-        variantes: [{ variante_tecido_id: "v1", ordem: 1, multiplicador: 1, grades: { "40|M": 7 }, grade_total: 7 }] }] });
-    const out = buildMateriaisAplicar(s, GRADE_LOJA);
-    expect(out[0].variantes[0].grades).toEqual({ "40|M": 7 });
-    expect(out[0].variantes[0].grade_total).toBe(7);
-  });
-
-  it("variante SEM grades distribui grade_total pela proporção do slot", () => {
-    const s = slot({ proporcoes: { PP: 1, M: 2, G: 1 }, materiais: [
-      { artigo_id: "A", tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, ordem: 0,
-        variantes: [{ variante_tecido_id: "v1", ordem: 1, multiplicador: 1, grades: {}, grade_total: 100 }] }] });
-    const out = buildMateriaisAplicar(s, ["PP", "M", "G"]);
-    // 100 distribuído: PP=25, M=50, G=25 (soma = grade_total)
-    expect(Object.values(out[0].variantes[0].grades).reduce((a, b) => a + b, 0)).toBe(100);
-    expect(out[0].variantes[0].grades["M"]).toBe(50);
-  });
-
-  it("E1: a distribuição é a CONTA ÚNICA (maior resto, todos os tamanhos da loja): BLUSA MARIENE 74 em 1-2-3-3-0-0 → 8/16/25/25/0/0", () => {
-    const s = slot({ tamanho_tipo: "letra", proporcoes: { "34|PPP": 1, "36|PP": 2, "38|P": 3, "40|M": 3, "42|G": 0, "44|GG": 0 }, materiais: [
-      { artigo_id: "A", tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, ordem: 0,
-        variantes: [{ variante_tecido_id: "v1", ordem: 1, multiplicador: 1, grades: {}, grade_total: 74 }] }] });
-    const out = buildMateriaisAplicar(s, GRADE_LOJA);
-    expect(out[0].variantes[0].grades).toEqual({ "34|PPP": 8, "36|PP": 16, "38|P": 25, "40|M": 25, "42|G": 0, "44|GG": 0 });
-  });
-
-  it("E1: vaga SEM proporção e SEM grades — vale a regra do 'Tamanho em' do slot (peso 1 nos tamanhos do lado)", () => {
-    const mk = (tipo: "letra" | "numero" | null) => slot({ tamanho_tipo: tipo, proporcoes: null, materiais: [
-      { artigo_id: "A", tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, ordem: 0,
-        variantes: [{ variante_tecido_id: "v1", ordem: 1, multiplicador: 1, grades: {}, grade_total: 7 }] }] });
-    const ARK = ["36", "38", "40", "42", "44", "PP", "P", "M", "G", "GG"];
-    expect(buildMateriaisAplicar(mk("letra"), ARK)[0].variantes[0].grades).toEqual({ "36": 0, "38": 0, "40": 0, "42": 0, "44": 0, PP: 1, P: 1, M: 1, G: 2, GG: 2 });
-    expect(buildMateriaisAplicar(mk("numero"), ARK)[0].variantes[0].grades).toEqual({ "36": 2, "38": 2, "40": 1, "42": 1, "44": 1, PP: 0, P: 0, M: 0, G: 0, GG: 0 });
-    expect(buildMateriaisAplicar(mk(null), ARK)[0].variantes[0].grades).toEqual({ "36": 0, "38": 0, "40": 0, "42": 0, "44": 0, PP: 1, P: 1, M: 1, G: 2, GG: 2 });
-  });
-
-  it("preserva tipo/numero/artigo/consumo/loss e a identidade da variante", () => {
-    const s = slot({ materiais: [
-      { artigo_id: "A", tipo: "forro", numero: 2, consumo: 0.8, loss_percent: 5, ordem: 0,
-        variantes: [{ variante_tecido_id: "vX", ordem: 3, multiplicador: 2, grades: { M: 4 }, grade_total: 4 }] }] });
-    const [m] = buildMateriaisAplicar(s, GRADE_LOJA);
-    expect({ tipo: m.tipo, numero: m.numero, artigo_id: m.artigo_id, consumo: m.consumo, loss_percent: m.loss_percent })
-      .toEqual({ tipo: "forro", numero: 2, artigo_id: "A", consumo: 0.8, loss_percent: 5 });
-    expect(m.variantes[0]).toMatchObject({ variante_tecido_id: "vX", ordem: 3, multiplicador: 2, grade_total: 4 });
-  });
-
-  it("F1 A2: cor OCULTA no card NÃO vai pro BOM do modelo", () => {
-    const s = slot({ materiais: [
-      { artigo_id: "A", tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, ordem: 0,
-        variantes: [
-          { variante_tecido_id: "v1", ordem: 1, multiplicador: 1, grades: {}, grade_total: 5 },
-          { variante_tecido_id: "v2", ordem: 2, multiplicador: 1, grades: {}, grade_total: 0, oculta: true },
-        ] }] });
-    const [m] = buildMateriaisAplicar(s, GRADE_LOJA);
-    expect(m.variantes.map((x) => x.variante_tecido_id)).toEqual(["v1"]);
-  });
-});
+// E1 T9: o `buildMateriaisAplicar` (payload do "Aplicar ao modelo"/auto-aplicar, que destrinchava os tamanhos NA TELA) saiu — o Salvar único manda pç por cor +
+// proporção e o BANCO destrincha pela conta única (`_e1_destrinchar`). O payload que sobrou (`materiaisDoSlot`/`cardsParaSalvar`) é testado em
+// tests/unit/plan-tecido-salvar-cards.test.ts; a conta única TS ⇄ SQL em tests/unit/grade-unica.test.ts.
 
 // ─── "A comprar" AO VIVO (item 2) ─────────────────────────────────────────────────────────────────
 describe('plan-tecido/calc — "a comprar" AO VIVO', () => {

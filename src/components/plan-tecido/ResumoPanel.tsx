@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import type { PtArvore, PtSlot } from "@/lib/plan-tecido/types";
-import { type VinculoDetalhe, custoMateriaisPrevisto, slotMetros, detalheOcColecao, resumoOcsColecao, fmtMetros, necessidadePorTecido, rateioDeficitSub, aComprarVivoPorArtigo, necVivoPorVariante, arvoreDaDemanda, slotContaNaDemanda, pendenciasResumo, statusFornecedorCategoria, estoqueDoArtigo, coberturaComCorNova, outrasColecoesDoTecido, textoOutrasColecoes } from "@/lib/plan-tecido/calc";
+import { type VinculoDetalhe, tecido1Do, custoMateriaisPrevisto, slotMetros, detalheOcColecao, resumoOcsColecao, fmtMetros, necessidadePorTecido, rateioDeficitSub, aComprarVivoPorArtigo, necVivoPorVariante, arvoreDaDemanda, slotContaNaDemanda, pendenciasResumo, statusFornecedorCategoria, estoqueDoArtigo, coberturaComCorNova, outrasColecoesDoTecido, textoOutrasColecoes } from "@/lib/plan-tecido/calc";
 import { useEstoqueCorNova } from "@/lib/plan-tecido/useEstoqueCorNova";
 import { InfoHover } from "@/components/shared/InfoHover";
 import { useSituacaoOcs, agruparPorOc } from "@/lib/plan-tecido/useSituacaoOcs";
@@ -110,7 +110,7 @@ export function ResumoPanel({
   slotVisivel?: (slot: PtSlot) => boolean;
 }) {
   const slots = arvore.subcolecoes.flatMap((sub) => sub.linhas.flatMap((ln) => ln.slots));
-  const firstTec = (slot: PtSlot) => slot.materiais.find((m) => m.tipo === "tecido");
+  const firstTec = (slot: PtSlot) => tecido1Do(slot.materiais); // E1: Tecido 1 = o nº 1 do BOM em todo lugar
   // categorias = declaradas + as AUTO presentes nos slots (categorização automática) — senão a
   // "A comprar" por categoria some com card auto-categorizado fora de categorias_tecido.
   const catsSub = [...new Set<string>([

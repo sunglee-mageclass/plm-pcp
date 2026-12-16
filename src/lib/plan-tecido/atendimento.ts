@@ -2,7 +2,7 @@
 // (spec R2, R3, R4, R6, R14–R16). PURO. A normalização é a ÚNICA porta que deriva o pç: roda no carregamento
 // (computeFreshArvore) e em todo `patch` do PlanTecidoSheet; é idempotente (devolve o MESMO objeto quando nada muda).
 import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "./types";
-import { buildMateriaisAplicar, varKey } from "./calc";
+import { varKey } from "./calc";
 import { normalizarDistribuicao, tamanhosDoTipo, temDistribuicao, tipoDoProduto, totaisDaDistribuicao } from "@/lib/distribuicao-produto";
 
 /** Tecido 1 = `tipo='tecido' AND numero=1` (o mesmo critério do servidor e do `_plan_tecido_gravar_bom_core`). */
@@ -159,91 +159,13 @@ export function normalizarArvoreDistribuicao(arv: PtArvore, o: OpcoesDist): PtAr
   return mudou ? { ...arv, subcolecoes } : arv;
 }
 
-// recalculadasT1 (Lote A fix1 · M5): quantos SLOTS tiveram o Tecido 1 recalculado (a distribuição mudou o pç do
-// próprio bloco T1) — permite a T5 mostrar um aviso próprio ("Distribuição recalculada — salve para gravar")
-// quando só o T1 mudou (sem nenhuma cor de forro/Tecido 2 afetada).
-export type EfeitoCarga = { arvore: PtArvore; base: PtArvore; tocados: string[]; recalculadasForaT1: number; recalculadasT1: number; sujo: boolean };
+// E1 T9: a CARGA do Plan. Tecido NUNCA suja. Antes, abrir a coleção podia "sujar" slots (pç do forro/Tecido 2 ou da distribuição ≠ o gravado) e a
+// tela pedia "salve para gravar"; agora o banco DERIVA a cópia do plano a partir do card em toda gravação (desenho 5.4, `_e1_plano_derivar`) e o que
+// chega já vem certo. A normalização segue só como EXIBIÇÃO (e no `patch`, ao vivo, enquanto se digita): o banco confere tudo ao salvar. Sem "não
+// salvo", sem slot tocado, sem aviso na carga. (Os contadores ficam no tipo para quem ainda os lê; valem sempre 0.)
+export type EfeitoCarga = { arvore: PtArvore; base: PtArvore; tocados: string[]; recalculadasForaT1: number; recalculadasT1: number; sujo: false };
 
-// T5 fix1 (revisão Opus — C1 Critical + I2 Important): decisão PURA por slot de "o que a carga faz" com o slot que a
-// normalização mudou. 3 casos, cada um com sua própria razão:
-//   · ecoDoSave — a carga corre logo após o MEU PRÓPRIO Salvar (o refetch da árvore chegou ANTES do auto-aplicar/
-//     invalidarBomVivo terem espelhado o valor novo no BOM vivo — ver `efeitoDaCarga`/PlanTecidoSheet). O slot que
-//     a normalização "mudou" aqui é só o ECO do save (os modelos ainda estão com o BOM velho) — sujar de novo faria
-//     um 2º Salvar gravar esse valor velho. NÃO suja, NÃO toca, NÃO conta pro aviso.
-//   · travado — card enviado à Explosão (BOM travado) ou lançado: o card só EXIBE o derivado (o pç mostrado na tela
-//     já é o certo), mas o BOM não pode ser tocado por aqui (mesma trava do "Aplicar ao modelo"/auto-aplicar) — então
-//     marcar como "não salvo" seria um aviso de divergência falso (P-10 revista: "sem aviso de divergência" pra esses).
-//     NÃO suja, NÃO toca, NÃO conta pro aviso.
-//   · caso normal — sujar/tocar/contar como sempre (sujeira real: o servidor tem um pç desatualizado).
-export type DecisaoCarga = { suja: boolean; toca: boolean; conta: boolean };
-export function decidirEfeitoDaCarga({ ecoDoSave, travado, podeEditar }: { ecoDoSave: boolean; travado: boolean; podeEditar: boolean }): DecisaoCarga {
-  if (ecoDoSave || travado) return { suja: false, toca: false, conta: false };
-  return { suja: podeEditar, toca: true, conta: true };
-}
-
-/** Carga do Plan. Tecido (G-plano R3 — PR12; T5 fix1/fix2 — C1/I2). Normaliza a árvore CRUA (o que o banco tem). Se a
- *  normalização MUDOU algum slot (pç derivado da distribuição ou do "atende a" ≠ o gravado), o slot fica "não salvo":
- *  a base do merge colab segue a CRUA, os slots mudados entram como tocados e o Sheet mostra o aviso — assim, depois
- *  do 1º Salvar, o número do card é o mesmo que o Resumo/Modo Plano/Fazer pedido (servidor) leem. Sem mudança ⇒ nada
- *  sujo. Sem permissão ⇒ só o aviso. `opts.ecoDoSave` (C1) e `opts.travado` (I2, por slot — enviado à Explosão OU
- *  lançado) suprimem sujo/tocado/aviso desse slot (via `decidirEfeitoDaCarga`) — o card segue exibindo o derivado.
- *  T5 fix2 (item 2): `opts` é OBRIGATÓRIO — sem retrocompat implícito (mesma classe do N3 do Lote A): todo chamador
- *  precisa decidir explicitamente o eco e o travado, nunca cair em silêncio no comportamento antigo. */
-export function efeitoDaCarga(
-  cru: PtArvore,
-  o: OpcoesDist,
-  podeEditar: boolean,
-  opts: { ecoDoSave: boolean; travado: (slot: PtSlot) => boolean },
-): EfeitoCarga {
-  const arvore = normalizarArvoreDistribuicao(cru, o);
-  if (arvore === cru) return { arvore, base: cru, tocados: [], recalculadasForaT1: 0, recalculadasT1: 0, sujo: false };
-  const { ecoDoSave, travado } = opts;
-  const tocados: string[] = [];
-  let algumSujo = false;
-  let foraT1 = 0;
-  let t1Mudou = 0;
-  cru.subcolecoes.forEach((sub, i) => sub.linhas.forEach((ln, j) => ln.slots.forEach((s, k) => {
-    const n = arvore.subcolecoes[i].linhas[j].slots[k];
-    if (n === s) return;
-    const decisao = decidirEfeitoDaCarga({ ecoDoSave, travado: travado(s), podeEditar });
-    if (decisao.suja) algumSujo = true;
-    if (decisao.toca && s.id) tocados.push(s.id);
-    if (!decisao.conta) return;
-    s.materiais.forEach((m, mi) => {
-      if (ehTecido1(m)) {
-        const nm = n.materiais[mi];
-        if (nm && !igual(nm.variantes, m.variantes)) t1Mudou++;
-        return;
-      }
-      m.variantes.forEach((v, vi) => {
-        const nv = n.materiais[mi]?.variantes[vi];
-        if (nv && (Number(nv.grade_total) !== Number(v.grade_total) || !igual(nv.grades ?? {}, v.grades ?? {}))) foraT1++;
-      });
-    });
-  })));
-  return { arvore, base: cru, tocados, recalculadasForaT1: foraT1, recalculadasT1: t1Mudou, sujo: algumSujo };
-}
-
-/** Payload de `plan_tecido_aplicar_ao_modelo`/`plan_tecido_criar_card(s)` = o de sempre (`buildMateriaisAplicar`, fonte
- *  única) + `complementa_variante_ids` em cada cor de bloco que NÃO é o T1, SÓ com o módulo ligado (R3/R4). Sem o módulo a
- *  chave não vai e o servidor PRESERVA o casamento que o BOM já tinha. `tamanhos` = a grade da loja (a conta única destrincha por ela). */
-export function materiaisParaAplicar(slot: PtSlot, ligado: boolean, tamanhos: string[]) {
-  const base = buildMateriaisAplicar(slot, tamanhos);
-  if (!ligado) return base;
-  const t1 = slot.materiais.find(ehTecido1);
-  if (!t1) return base;
-  return base.map((m, i) => {
-    const orig = slot.materiais[i];
-    if (!orig || ehTecido1(orig)) return m;
-    const at = atendimentoDoBloco(t1.variantes, orig.variantes);
-    // `m.variantes` (buildMateriaisAplicar) já exclui as OCULTAS (F1 A2): casa pelo mesmo filtro em `orig` p/ o índice j bater.
-    const origVisiveis = orig.variantes.filter((v) => !v.oculta);
-    return {
-      ...m,
-      variantes: m.variantes.map((pv, j) => ({
-        ...pv,
-        complementa_variante_ids: complementaReal(at.porCor.get(varKey(origVisiveis[j])) ?? []),
-      })),
-    };
-  });
+/** Carga do Plan. Tecido: normaliza a árvore CRUA (o que o banco tem) só para MOSTRAR; `base` = a árvore crua (base do merge colab). Nunca suja. */
+export function efeitoDaCarga(cru: PtArvore, o: OpcoesDist): EfeitoCarga {
+  return { arvore: normalizarArvoreDistribuicao(cru, o), base: cru, tocados: [], recalculadasForaT1: 0, recalculadasT1: 0, sujo: false };
 }

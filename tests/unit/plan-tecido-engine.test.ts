@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { semearArvore, mergeArvore, semearComModelos, comConsumoDoPlano, comVariantesDoPlano, comGradeDoPlano, slotDeModeloReal, moverParaFamiliaDoTecido, normalizarCategoriasAuto, comDistribuicaoDoPlano, comAtendeDoPlano, comOcultaDoPlano, atendeDoBom, type ModeloReal } from "@/lib/plan-tecido/engine";
 import type { PtArvore, PtSlot } from "@/lib/plan-tecido/types";
-import { atendimentoDoBloco, materiaisParaAplicar } from "@/lib/plan-tecido/atendimento";
+import { atendimentoDoBloco } from "@/lib/plan-tecido/atendimento";
 import { ocultarNoMaterial, acharOculta, desocultarNoMaterial } from "@/lib/plan-tecido/oculta";
-import { buildMateriaisAplicar } from "@/lib/plan-tecido/calc";
+import { materiaisDoSlot } from "@/lib/plan-tecido/salvar-cards";
 
 describe("plan-tecido/engine", () => {
   it("semeia N slots por bucket", () => {
@@ -421,7 +421,7 @@ describe("plan-tecido/engine", () => {
   // faz o BOM vencer — uma cor NOVA digitada no card e salva SÓ no plano NÃO aparece no reload (o merge
   // re-deriva do BOM vivo, que não a tem). É por isso que editar pelo card "revertia". O fix é o
   // AUTO-APLICAR no save (Sheet): espelha a edição no BOM vivo, aí o merge passa a exibi-la. Este teste
-  // DOCUMENTA o mecanismo do merge (que é correto — o BOM é a fonte da exibição — desde que o auto-aplicar
+  // DOCUMENTA o mecanismo do merge (que é correto — o BOM é a fonte da exibição — desde que o Salvar único
   // mantenha o BOM em dia).
   it("mergeArvore: cor NOVA só-no-plano é DROPADA quando o BOM vivo já tem cor (mecanismo do 'reverteu')", () => {
     const modelo: ModeloReal = {
@@ -443,7 +443,7 @@ describe("plan-tecido/engine", () => {
     const merged = mergeArvore(seed, salvo as never);
     const mm = merged.subcolecoes[0].linhas[0].slots[0].materiais[0];
     // a cor NOVA some no reload (BOM vivo só tem corA) → é o que o dono via como "reverteu".
-    // (O auto-aplicar do save conserta ISSO gravando corB no BOM vivo — coberto na integração.)
+    // (O Salvar único do Plan. Tecido conserta ISSO gravando corB no BOM vivo — coberto na integração.)
     expect(mm.variantes.map((v) => v.variante_tecido_id)).toEqual(["corA"]);
   });
 
@@ -979,7 +979,7 @@ describe("plan-tecido/engine — Lote A rodada de correção 2 (N1, N2, N4)", ()
     // o automático puro daria vtP à fr-a (1ª do stub errado) e a amarração bateria por acidente, virando null.
     expect(porId["fr-a"]).toEqual(["vtP"]);
     expect(porId["fr-b"]).toBeNull();
-    const payload = materiaisParaAplicar(s, true, ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"]);
+    const payload = materiaisDoSlot(s, true);
     const forroPayload = payload[1];
     const porIdPayload = Object.fromEntries(forroPayload.variantes.map((v: any, i: number) => [forro.variantes[i].variante_tecido_id, v.complementa_variante_ids]));
     expect(porIdPayload["fr-a"]).toEqual(["vtP"]);
@@ -1492,7 +1492,7 @@ describe("plan-tecido/engine — cor OCULTA persiste em card materializado (F1 A
     expect(acharOculta(depois, "vt2", "c2", null)).toBeUndefined();
   });
 
-  it("ocultar → salvar → recarregar: ciclo completo mantém oculta; a oculta NÃO vai ao BOM (buildMateriaisAplicar)", () => {
+  it("ocultar → salvar → recarregar: ciclo completo mantém oculta; a oculta NÃO fica no card: vai com 0 pç e sem tamanhos (o banco a tira — '0 = x')", () => {
     const s = seed();
     const vivo = mats(s)[0];
     const ocultado = ocultarNoMaterial(vivo, vivo.variantes.find((v) => v.variante_tecido_id === "vt2")!);
@@ -1500,8 +1500,9 @@ describe("plan-tecido/engine — cor OCULTA persiste em card materializado (F1 A
     const salvo: PtArvore = { ...s, subcolecoes: [{ ...s.subcolecoes[0], linhas: [{ ...s.subcolecoes[0].linhas[0], slots: [slotSalvo] }] }] };
     const rec = mats(mergeArvore(seed(), salvo))[0];
     expect(rec.variantes.find((v) => v.variante_tecido_id === "vt2")!.oculta).toBe(true);
-    const bom = buildMateriaisAplicar({ ...slotSalvo, materiais: [rec] }, ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"])[0].variantes.map((v) => v.variante_tecido_id);
-    expect(bom).toEqual(["vt1"]);
+    const [t1] = materiaisDoSlot({ ...slotSalvo, materiais: [rec] }, true);
+    expect(t1.variantes.map((v) => [v.variante_tecido_id, v.grade_total])).toEqual([["vt1", 3], ["vt2", 0]]);
+    expect(t1.variantes[1]).not.toHaveProperty("grades");
   });
 
   it("comOcultaDoPlano: oculta salva que NÃO existe no BOM vivo não é recriada; sem salvas ⇒ o MESMO array", () => {
