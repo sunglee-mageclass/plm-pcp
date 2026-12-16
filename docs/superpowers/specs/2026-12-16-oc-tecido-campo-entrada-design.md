@@ -192,3 +192,6 @@ A "base plana" (decidida B hoje) já vai refazer o Exportar › Tecido com uma l
 Banco (colunas, core regenerado com guarda, RPC de opções, inversos, testes de integração) ≈ 4 h · Tela (campo + sugestões + chips + merge
 + impressão + filtros da lista + auditoria + Manual + testes unitários) ≈ 6 h · Exportar colunas ≈ 3 h → **≈ 13 h (B)**; **≈ 19 h (A)**.
 Revisão Opus do banco e da tela à parte.
+
+## Resposta do dono (16/dez 17h35, pelo painel)
+**B** — agora só as 5 colunas da Entrada nas linhas por pedido do Exportar › Tecido; o FILTRO por Entrada dentro do Exportar fica para a frente da "base plana" (pedido já anotado). Nenhuma pergunta aberta.
