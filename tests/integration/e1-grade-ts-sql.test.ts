@@ -1,5 +1,6 @@
-// E1 — grade única do card, T7 (TELA) × T1 (BANCO): o ALARME de paridade entre a conta em TS (`splitMaiorResto` / `destrincharGrade`, aritmética EXATA em inteiros)
-// e a do banco (`_split_maior_resto` / `_e1_destrinchar`), em DADOS REAIS da cópia local. Os casos "de mesa" (a fixture) estão em tests/unit/grade-unica.test.ts.
+// E1 — grade única do card, T7 (TELA) × T1 (BANCO): o ALARME de paridade entre a conta em TS (`splitMaiorResto` / `destrincharGrade` / `destrincharMaiorResto` / `sobraDaProporcao`,
+// aritmética EXATA em inteiros) e a do banco (`_split_maior_resto` / `_e1_destrinchar` / `_e1_destrinchar_mr` / `_e1_sobra`), em DADOS REAIS da cópia local. Os casos "de mesa" (as fixtures)
+// estão em tests/unit/grade-unica.test.ts (o maior resto) e tests/unit/grade-sobra.test.ts (a conta NOVA da sobra, delta §13.1, D4).
 //
 // Por que existe: o `splitMaiorResto` antigo comparava frações em ponto flutuante e divergia do banco em ~1% dos casos (72 de 6.000 sorteios; ex.: 1000 em 1-4-7).
 // A T7 o trocou por inteiros (BigInt) para o TS IGUALAR o banco. Vermelho aqui = uma proporção NOVA nos dados (ou um desvio de regra) que o TS não reproduz.
@@ -13,7 +14,7 @@ import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx } from "./db";
 import { aplicaE1 } from "./e1-helpers";
 import { splitMaiorResto } from "@/lib/produto-acabado";
-import { destrincharGrade } from "@/lib/grade-proporcao";
+import { destrincharGrade, destrincharMaiorResto, sobraDaProporcao } from "@/lib/grade-proporcao";
 
 const RODA = hasDb && ehBancoLocal();
 
@@ -79,7 +80,7 @@ async function formasReais(c: Client): Promise<{ plan: Record<string, number>[];
 
 const pesosDe = (prop: Record<string, number>): Record<string, number> => Object.fromEntries(Object.keys(prop).map((k) => [k, Number(prop[k]) || 0]));
 
-describe.skipIf(!RODA)("E1 T7 — o TS iguala o banco: splitMaiorResto ≡ _split_maior_resto, destrincharGrade ≡ _e1_destrinchar (dados reais, txn revertida)", () => {
+describe.skipIf(!RODA)("E1 T7 — o TS iguala o banco: splitMaiorResto ≡ _split_maior_resto, destrincharGrade ≡ _e1_destrinchar (conta nova), destrincharMaiorResto ≡ _e1_destrinchar_mr, sobraDaProporcao ≡ _e1_sobra (dados reais, txn revertida)", () => {
   it("ALARME dados REAIS: toda forma de proporção distinta (Plan. Tecido/modelos + PA/PI) × totais 1..400 = 0 divergências entre o TS e o banco", async () => {
     await withTx(async (c) => {
       const { plan, paPi } = await formasReais(c);
@@ -103,37 +104,46 @@ describe.skipIf(!RODA)("E1 T7 — o TS iguala o banco: splitMaiorResto ≡ _spli
     });
   }, 120_000);
 
-  it("ALARME dados REAIS: destrincharGrade (TS) ≡ _e1_destrinchar (banco) — cada forma real × cada grade de loja real × Tamanho em (nulo/letra/número) × totais 1..400", async () => {
+  it("ALARME dados REAIS: destrincharGrade ≡ _e1_destrinchar (a conta NOVA da sobra), destrincharMaiorResto ≡ _e1_destrinchar_mr e sobraDaProporcao ≡ _e1_sobra — cada forma real × cada grade de loja real × Tamanho em (nulo/letra/número) × totais 1..400", async () => {
     await withTx(async (c) => {
-      await aplicaE1(c, "130000");
+      // a conta nova (`_e1_destrinchar`), o maior resto (`_e1_destrinchar_mr`) e `_e1_sobra` nascem na 175000 (delta da sobra): sem ela o `_e1_destrinchar` do banco ainda é o maior resto.
+      await aplicaE1(c, "175000");
       const { plan, paPi } = await formasReais(c);
       const formas: (Record<string, number> | null)[] = [null, ...[...plan, ...paPi].map(pesosDe)];
       const grades = (await c.query("SELECT DISTINCT public._e1_tamanhos_loja(tenant_id) AS g FROM tenant_config")).rows.map((r) => r.g as string[]);
       expect(grades.length).toBeGreaterThanOrEqual(2);
       let comparados = 0;
+      let comSobra = 0;
       const divergencias: string[] = [];
       for (const prop of formas) {
         for (const tam of grades) {
           for (const tipo of [null, "letra", "numero"] as const) {
             const sql = (
-              await c.query("SELECT t AS total, public._e1_destrinchar(t, $1::jsonb, $2::text[], $3::text) AS r FROM generate_series(1, 400) t ORDER BY t", [
-                prop === null ? null : JSON.stringify(prop),
-                tam,
-                tipo,
-              ])
-            ).rows as { total: number; r: Record<string, number> }[];
+              await c.query(
+                `SELECT t AS total, public._e1_destrinchar(t, $1::jsonb, $2::text[], $3::text) AS nova, public._e1_destrinchar_mr(t, $1::jsonb, $2::text[], $3::text) AS mr,
+                        public._e1_sobra(t, $1::jsonb, $2::text[], $3::text) AS sobra
+                   FROM generate_series(1, 400) t ORDER BY t`,
+                [prop === null ? null : JSON.stringify(prop), tam, tipo],
+              )
+            ).rows as { total: number; nova: Record<string, number>; mr: Record<string, number>; sobra: number }[];
             for (const row of sql) {
               comparados++;
-              const ts = destrincharGrade(row.total, prop, tam, tipo);
-              if (ordenado(ts) !== ordenado(row.r)) divergencias.push(JSON.stringify({ total: row.total, prop, tam, tipo, ts, sql: row.r }));
+              if (row.sobra > 0) comSobra++;
+              const nova = destrincharGrade(row.total, prop, tam, tipo);
+              const mr = destrincharMaiorResto(row.total, prop, tam, tipo);
+              const sobra = sobraDaProporcao(row.total, prop, tam, tipo);
+              if (ordenado(nova) !== ordenado(row.nova) || ordenado(mr) !== ordenado(row.mr) || sobra !== row.sobra) {
+                divergencias.push(JSON.stringify({ total: row.total, prop, tam, tipo, nova, sqlNova: row.nova, mr, sqlMr: row.mr, sobra, sqlSobra: row.sobra }));
+              }
             }
           }
         }
       }
       expect(divergencias.slice(0, 3), `${divergencias.length} divergência(s) em ${comparados}`).toEqual([]);
       expect(comparados).toBeGreaterThanOrEqual(formas.length * grades.length * 3 * 400);
+      expect(comSobra, "os dados reais têm proporção inteira com sobra (senão o alarme da conta nova não prova nada)").toBeGreaterThan(0);
     });
-  }, 300_000);
+  }, 600_000);
 
   it("sorteio (semente fixa, pesos inteiros 0-7, totais 1-2000): TS = banco em TODOS; o método antigo (ponto flutuante) divergia nos MESMOS sorteios", async () => {
     await withTx(async (c) => {
