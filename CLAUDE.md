@@ -2466,6 +2466,42 @@ R6/R7 → mapa de rotas + "Sheet do Dev"; R8 → inv. 14); aqui só o mapa de id
 - **A — "Regerar todos os SKUs da loja"** (Config da Loja, abaixo do Formato do SKU, admin): `regerar_skus_loja_previa(tenant, apos, limite)` (cursor por `modelos.id`, 25 por página, teto 50) e `regerar_skus_loja_aplicar(tenant, itens)` (máx. 50, sub-bloco `EXCEPTION` por produto, idempotente por página, 1 linha de `audit_log` `acao='regerar_skus_loja'` por página com de/para) — o `statement_timeout` de 8 s não aceita a loja inteira de uma vez: o front (`src/lib/regerar-skus-loja.ts`) recua a página ÷2 (mín. 5) no timeout e permite continuar de onde parou. Só os produtos `muda` são gravados; SKU manual nunca muda; conflito não grava nem derruba. Botão desabilitado com a página suja ou o Formato do SKU em rascunho (`FormatoSkuCard.onDirtyChange`).
 - **Volta (LIFO, SITE antes):** `20261201120000_down` → `110000_down` → `100000_down` (só `DROP FUNCTION`, guardados por md5; o `100000_down` recusa enquanto as outras o chamarem). Dados que NÃO voltam sozinhos: REFs/SKUs já regerados (trilha: `audit_log` "Editou Modelo" `ref` de/para; `acao='regerar_skus_loja'` de/para por produto). Banco ANTES do site (site novo + banco velho: os 2 botões dão erro de função inexistente; site velho + banco novo: inofensivo). Entra no DEPLOY ÚNICO junto da reforma da Peça Teste (`20261129*` antes, `20261201*` depois; volta LIFO: Regerar sai antes da Peça Teste).
 
+## Deploys 50º–61º (dez/2026) — mapa curto (detalhe nos cabeçalhos das migrations e dos inversos)
+
+Todos no ar. Regra comum: banco ANTES do site (site novo + banco velho quebra); volta = SITE primeiro, depois os `_down` em LIFO;
+`_down_drop` só opcional, depois, em horário calmo. Lançamento configurável/Status/Lacrado/Molde (60º) e Importar fotos por cor (57º)
+estão nos blocos próprios acima.
+
+- **Fechamento de custo/preço + trava estrutural (50º; spec `docs/superpowers/specs/2026-12-03-fechamento-custo-preco-design.md`;
+  `20261221100000..170500`):** 3 selos no Sheet do Planejamento (`FechamentoBarra.tsx`, lógica pura `src/lib/fechamento.ts`): Custo ·
+  Preço varejo · Preço atacado, com Fechar/Reabrir. Colunas `modelos.{custo,preco_varejo,preco_atacado}_fechado_{em,por_nome}` (nome em
+  texto, SEM FK; "fechado" = `*_em IS NOT NULL`; CHECK de par). RPCs `fechar_custo`/`reabrir_custo`/`fechar_preco`/`reabrir_preco`
+  (permissões `criacao_planejamento:fechar_custo`/`:fechar_preco`; admin NÃO fura, super sim); custo antes do preço (`custo_nao_fechado`),
+  reabrir custo reabre os 2 preços, fechar com o card na fila de custo = `custo_pendente`. Trava À PROVA DE API: gatilho
+  `trg_aab_custo_fechado` nas 7 tabelas de composição (critério `auth.uid()`, atravessa DEFINER; passa sem JWT e com
+  `app.custo_sistema='on'`), `trg_aab_seg_fechamento` (colunas `*_fechado_*` só pelas RPCs: `fechamento_so_por_rpc`), `preco_fechado`
+  no gate de preço e nas RPCs de preço do comprado; card de custo fechado não é recalculado por preço de catálogo (congela).
+  **Volta LIFO:** SITE → `170500_down` → `170000_down` → (`161000_down_drop` opcional) `160000_down` → `150000_down` → `140000_down`
+  (freio sem trava; neutraliza os gatilhos) → `130000_down` → `120000_down` → `110000_down` → `100000_down` (DESTRUTIVO: recusa com card
+  fechado salvo `SET LOCAL app.confirmo_apagar_fechamento='sim'`); `_down_drop` de `141000`/`120000` separados (DROP TRIGGER prende
+  auth/storage).
+- **Markup avançado (51º; spec `docs/superpowers/specs/2026-12-04-markup-avancado.md`; `20261222100000..120000`):** modo por loja
+  `tenant_config.markup_modo` (`simples` padrão = markup da Linha, como antes | `avancado`), gravado por `salvar_config_loja`. Tela própria
+  `/cadastro/markup` (página `cadastro_markup`, `MarkupMatrizPage.tsx`): arquitetura por escopo (coleção | coleção+subcoleção | mês/ano)
+  × combinação de 6 dims, tabelas `markup_arquitetura`/`markup_faixas` (cliente só lê; grava `markup_arquitetura_salvar`, estado
+  completo por escopo) e leitura `markup_matriz`. No avançado o Sheet troca a sugestão ,90 pela sugestão da combinação
+  (`useSugestaoMarkup.ts`; sem arquitetura = markup da Linha). **Volta LIFO:** SITE → `120000_down` → `110000_down` (DROP TABLE: perde as
+  arquiteturas, exige `app.confirmo_apagar_markup_arquitetura='sim'`, horário calmo) → `100000_down` (devolve `salvar_config_loja` md5
+  08382539; a coluna fica) → `100000_down_drop` opcional.
+- **Integração/API + tecido e aviamento (53º; `20261220100000_integracao_tecav` + `20261220110000_integracao_tecav_reprocesso`;
+  ⚠️ prefixo `20261220*` compartilhado com o 49º — aplicar por NOME EXATO):** 2 campos opcionais novos (vazio não é falta nem trava):
+  `subcategoria_tecido` (texto, só do Tecido 1, MARCADO por padrão) e `aviamentos` (array `{categoria, subcategoria}` 1 por linha do BOM,
+  sem deduplicar, SÓ no produto, DESMARCADO por padrão); comprados = null/`[]`. Layout 21 → 23, retrato `v` 4 → 5,
+  colunas novas em `integracao_linhas`; a API aninha `aviamentos` no objeto do produto (`src/lib/integracao/campos.ts`). **MUDA o contrato
+  da API → avisar o ERP.** A `110000` é correção única (config ganha `subcategoria_tecido`; integráveis v=4 reprocessados com assinatura
+  refeita; INTEGRADOS intocados; backup `_bkp_integracao_tecav_reprocesso`). **Volta LIFO:** SITE → `110000_down` (só quem segue integrável
+  com a assinatura do reprocesso) → `100000_down` (9 funções de volta; colunas ficam inertes) → inversos da R8/I3.
+
 ## O que NÃO fazer
 
 - Não esquecer de aplicar a migration na cópia local (teste) e de colocá-la no kit de deploy
