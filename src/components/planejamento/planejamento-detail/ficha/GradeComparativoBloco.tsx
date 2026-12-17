@@ -5,8 +5,8 @@
 // CQ são só leitura. Este bloco NÃO toca o editor da grade planejada normal (ModeloGradeSection).
 // ⚠️ Colunas SEMPRE por `tamanhosDaResp(resp)` indexando `linha.celulas[t]` — nunca `Object.keys(celulas)` (o JS reordena chaves
 // numéricas: "10" antes de "2"; a grade por NÚMERO perderia a ordem do servidor).
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
@@ -35,6 +35,21 @@ function somar(valores: (number | null)[]): number | null {
 }
 
 const chaveCel = (num: number, tam: string) => `${num}|${tam}`;
+
+/**
+ * O `rev` do card, LIDO do cache `["modelo", id]` que o Sheet (`PlanejamentoDetail`, onde este bloco vive) já populou — reativo (muda quando o Salvar/o Realtime invalida/atualiza o cache) e SEM criar
+ * observer. Debugger (Deploy A, pré-existente desde a F5-2): o jeito de antes, `useQuery({ queryKey: ["modelo", id], enabled: false })` sem `queryFn`, fazia o TanStack Query (build de DESENVOLVIMENTO)
+ * logar `console.error "No queryFn was passed…"` a CADA render do bloco — dezenas por abertura de card por link direto; só ruído de console (no build de produção a checagem não existe), mas
+ * escondia erro de verdade. Aqui não há `useQuery`: a inscrição é no cache e o valor é um número (snapshot estável, sem render a mais). Sem o card no cache = `undefined` (o Salvar fica sem rev).
+ */
+export function useRevDoCache(modeloId: string): number | null | undefined {
+  const qc = useQueryClient();
+  return useSyncExternalStore(
+    (aoMudar) => qc.getQueryCache().subscribe(aoMudar),
+    () => (qc.getQueryData<{ rev?: number | null }>(["modelo", modeloId]))?.rev,
+    () => undefined,
+  );
+}
 const DIFERE = "font-semibold text-[var(--tone-warning-fg)]";
 
 function Linha({ rot, title, children }: { rot: string; title?: string; children: React.ReactNode }) {
@@ -59,14 +74,10 @@ export function GradeComparativoBloco({ modeloId, ordemEnviada, tamanhoTipo }: {
 
   const { data: resp, isLoading, isError, refetch, isFetching } = useGradeComparativo(modeloId, ordemEnviada);
   // rev do card: LÊ do cache que o Sheet (`PlanejamentoDetail`, dentro do qual este bloco vive) já populou na
-  // MESMA queryKey `["modelo", id]`. SEM queryFn próprio (enabled:false) — não dispara um `select("*")` duplicado
-  // (que, além de redundante, fura o anti-drift de rótulo de coleção `colecao-rotulo-antidrift`). Reativo: ao
-  // invalidar `["modelo", id]` (o Salvar da Programada faz), o cache muda e este bloco re-renderiza com o rev novo.
-  const { data: modelo } = useQuery<any>({
-    queryKey: ["modelo", modeloId],
-    enabled: false,
-  });
-  const revBase = (modelo as any)?.rev as number | null | undefined;
+  // MESMA queryKey `["modelo", id]` — sem query própria (não dispara um `select("*")` duplicado, que além de redundante
+  // fura o anti-drift de rótulo de coleção `colecao-rotulo-antidrift`) e sem observer sem `queryFn` (ver `useRevDoCache`).
+  // Reativo: ao invalidar/atualizar `["modelo", id]` (o Salvar da Programada faz), o cache muda e este bloco re-renderiza com o rev novo.
+  const revBase = useRevDoCache(modeloId);
   const salvar = useSalvarGradeProgramada(modeloId);
 
   // Rascunho da Programada: só as células que a pessoa mexeu ("<variante>|<tamanho>" → quantidade). Vazio = nada a salvar.
