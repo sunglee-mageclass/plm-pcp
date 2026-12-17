@@ -547,6 +547,11 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
           return { ...g, grades: tamanhosDoTotal(g.variante_numero, total, newProp), grade_total: total };
         }));
       }
+    } else if (!gradeExterna) {
+      // Debugger C-009/C-015: com o "Cálculo automático" DESLIGADO as células ficam como estão, mas a proporção nova pode invalidar a sobra já CONFIRMADA (a marca só vale com a proporção em que foi dada).
+      // A proporção mudada conta como mudança da ficha: marca tocado (o diálogo da sobra volta a olhar a cor) e o Salvar leva o BOM junto (`proporcaoMudouComMarca`, useFichaTecnica) — o servidor confere a marca
+      // e recusa com a cor e os dois números. Antes o BOM nem ia (snapshot igual) e a proporção gravava calada.
+      marcarTocado();
     }
   };
   const toggleGradeAuto = (v: boolean) => {

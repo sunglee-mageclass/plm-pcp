@@ -20,7 +20,7 @@ import { useFichaBom } from "./useFichaBom";
 import { useFichaGuarda } from "./useFichaGuarda";
 import { contadorVoo, deveLimparTocadoAposSalvar } from "../save-ficha";
 import {
-  assinaturaBom, assinaturaSobra, bomDivergeDaReferencia, confirmadasVigentes, bomSujoNaCaptura, cadSujoNaCaptura, estadoBomDoServidor, itensSobraDoCard,
+  assinaturaBom, assinaturaSobra, bomDivergeDaReferencia, confirmadasVigentes, bomSujoNaCaptura, cadSujoNaCaptura, proporcaoMudouComMarca, estadoBomDoServidor, itensSobraDoCard,
   paresComplementares, resumoBom, snapshotBom, tecido1VariantesInfo, tecidosPlanejadosDerivados, totaisBom,
   type AviamentoRowDb, type BomCapturado, type EstadoBom, type EtiquetaRowDb, type GradeExternaCaptura, type GradeRowDb, type OcLinkRowDb,
   type TecidoRowDb, type VarianteRowDb,
@@ -682,8 +682,12 @@ export function useFichaTecnica(a: {
       const ge = compradoRef.current ? opts?.gradeExterna ?? null : null;
       const servidorGrades = ge?.servidor ?? null;
       const gravaPelaGrade = ge !== null && ge.gravaPeloBom && ge.editada;
+      // Debugger C-009/C-015: proporção mudada com cor de sobra CONFIRMADA no servidor = o BOM vai junto (mesmo com as células intactas — o "Cálculo automático" desligado), para o servidor conferir a marca contra a
+      // proporção nova e recusar com a cor e os dois números (`grade_nao_fecha`). Sem isto a proporção ia sozinha pelo cabeçalho (`_bom: null`) e deixava uma linha que a trava do banco já recusa. Só o card interno.
+      const gravaPelaProporcao = !compradoRef.current
+        && proporcaoMudouComMarca({ proporcoes: opts?.proporcoes ?? a.proporcoes, proporcoesBase: a.proporcoesBase, tamanhos: dados.tamanhos, marcas: dados.gradesData });
       const gravar = podeEditarRef.current
-        && ((bomSujo || bom.prefillPendenteRef.current) || gravaPelaGrade);
+        && ((bomSujo || bom.prefillPendenteRef.current) || gravaPelaGrade || gravaPelaProporcao);
       // R1 — falha FECHADA: comprado que grava o BOM sem a grade do servidor lida AGORA não grava nada (sem `?? []`: lista
       // vazia apagaria a grade inteira; o cache poderia regravar uma grade velha por cima da de outra pessoa).
       if (compradoRef.current && gravar && servidorGrades === null) {

@@ -295,6 +295,21 @@ const mesmosTamanhos = (a: Record<string, number> | null | undefined, b: Record<
 const mesmaProporcao = (a: Record<string, number> | null | undefined, b: Record<string, number> | null | undefined, tamanhos: string[]): boolean =>
   tamanhos.every((t) => proporcaoDoTamanho(a, t) === proporcaoDoTamanho(b, t));
 
+/**
+ * Debugger C-009/C-015 (Deploy A): mudar a PROPORÇÃO do card com uma cor de sobra CONFIRMADA no servidor torna a marca incoerente (a marca só vale com a proporção em que foi dada) — mas a proporção é coluna do
+ * cabeçalho e fica FORA do snapshot do BOM, então com o "Cálculo automático" desligado (as células não se mexem) o BOM não ficava "sujo": o Salvar ia com `_bom: null`, gravava a proporção calado e a linha
+ * ficava com uma marca que a trava do banco já recusa. Esta é a condição para o BOM IR JUNTO nesse Salvar — o servidor (`_e1_grade_gravar`) confere a marca contra a proporção do card e recusa com
+ * `grade_nao_fecha` (cor + os dois números). `proporcoesBase` ausente/nula = a proporção do servidor não é conhecida aqui: não decide (false). Sem nenhuma marca no servidor, a proporção sozinha nunca
+ * deixa uma linha incoerente (total = soma não depende dela), então o BOM não precisa ir.
+ */
+export function proporcaoMudouComMarca(i: {
+  proporcoes: Record<string, number> | null | undefined; proporcoesBase: Record<string, number> | null | undefined; tamanhos: string[]; marcas: GradeRowDb[] | null | undefined;
+}): boolean {
+  if (!i.proporcoesBase) return false;
+  if (mesmaProporcao(i.proporcoes, i.proporcoesBase, i.tamanhos)) return false;
+  return (i.marcas ?? []).some((r) => !!r.sobra_confirmada_em);
+}
+
 /** A linha da tela é IGUAL à linha que o servidor tem (total e tamanhos)? */
 function igualABase(linha: GradeRow, base: GradeRowDb): boolean {
   return Math.round(celulaNum(linha.grade_total)) === Math.round(celulaNum(base.grade_total)) && mesmosTamanhos(linha.grades, base.grades);

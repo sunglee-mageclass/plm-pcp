@@ -372,6 +372,43 @@ describe.skipIf(!RODA)("E1 D2 — a gravação da sobra com confirmação nos 2 
     });
   });
 
+  it("Debugger C-009/C-015 (os passos do verificacao-C009): 74 confirmado em 1-2-3-3 + proporção 1-1-1-1 com o automático DESLIGADO → o Salvar do cliente (que agora leva o BOM junto, células e `confirma_sobra: false` de antes) é RECUSADO com a cor e os dois números; proporção, linha e marca ficam como estavam", async () => {
+    await withTx(async (c) => {
+      const { fx, m } = await cenarioSheet(c);
+      expect((await salvaCard(c, A, m, { bom: { tecidos: [tec(fx)], aviamentos: [], grades: [linha(1, 74, G7272, true)] } })).ok).toBe(true);
+      const antes = await lerLinhas(c, m);
+      expect(antes[0]).toMatchObject({ t: 74, g: G7272, sp: A });
+      // o payload do cliente corrigido: cabeçalho com a proporção NOVA e o BOM inteiro (a proporção mudada com marca no servidor força o `gravar`); ninguém confirmou NESTA sessão → `confirma_sobra: false`
+      const r = await salvaCard(c, A, m, { header: { proporcoes: PROP_1111 }, bom: { tecidos: [tec(fx)], aviamentos: [], grades: [linha(1, 74, G7272, false)] } });
+      expect(r).toMatchObject({ ok: false, code: "P0001", msg: "grade_nao_fecha: v1 total 74 soma 72" });
+      // …com o CAD na mesma chamada (a ficha grava o CAD junto do BOM): o mesmo resultado, nada gravado
+      const g = [linha(1, 74, G7272, false)];
+      const r2 = await salvaCard(c, A, m, { header: { proporcoes: PROP_1111 }, bom: { tecidos: [tec(fx)], aviamentos: [], grades: g }, cad: { ...cadPayload(fx, g), proporcoes: PROP_1111 } });
+      expect(r2).toMatchObject({ ok: false, code: "P0001", msg: "grade_nao_fecha: v1 total 74 soma 72" });
+      expect(await lerLinhas(c, m)).toEqual(antes); // a mesma linha (ctid inclusive), com a marca
+      expect((await um<{ p: unknown }>(c, `SELECT proporcoes AS p FROM public.modelos WHERE id = $1`, [m])).p).toEqual(PROP_1233); // a proporção NÃO gravou (tudo ou nada)
+      expect(await auditoria(c, m)).toHaveLength(1); // só a confirmação original
+      // a mensagem tem de ser ASCII (P0001 é 400, mas o prefixo é o contrato com a tela)
+      expect(ASCII.test((r as { msg: string }).msg)).toBe(true);
+    });
+  });
+
+  it("Debugger C-009/C-015: com o automático LIGADO (o cliente refaz os tamanhos pela proporção nova, 18/18/18/18) a marca antiga some e o Salvar pede a confirmação DE NOVO; confirmada, grava marca nova", async () => {
+    await withTx(async (c) => {
+      const { fx, m } = await cenarioSheet(c);
+      expect((await salvaCard(c, A, m, { bom: { tecidos: [tec(fx)], aviamentos: [], grades: [linha(1, 74, G7272, true)] } })).ok).toBe(true);
+      const antes = await lerLinhas(c, m);
+      const G18 = { "34|PPP": 18, "36|PP": 18, "38|P": 18, "40|M": 18, "42|G": 0, "44|GG": 0 };
+      const sem = await salvaCard(c, A, m, { header: { proporcoes: PROP_1111 }, bom: { tecidos: [tec(fx)], aviamentos: [], grades: [linha(1, 74, G18, false)] } });
+      expect(sem).toMatchObject({ ok: false, code: "P0001", msg: "sobra_nao_confirmada: v1 total 74 sobra 2" });
+      expect(await lerLinhas(c, m)).toEqual(antes);
+      const com = await salvaCard(c, A, m, { header: { proporcoes: PROP_1111 }, bom: { tecidos: [tec(fx)], aviamentos: [], grades: [linha(1, 74, G18, true)] } });
+      expect(com.ok, JSON.stringify(com)).toBe(true);
+      expect((await lerLinhas(c, m))[0]).toMatchObject({ t: 74, g: G18, sp: A });
+      expect((await um<{ p: unknown }>(c, `SELECT proporcoes AS p FROM public.modelos WHERE id = $1`, [m])).p).toEqual(PROP_1111);
+    });
+  });
+
   it("Sheet: a proporção do cabeçalho entra ANTES das linhas (a nova conta vale na mesma chamada)", async () => {
     await withTx(async (c) => {
       const { fx, m } = await cenarioSheet(c);

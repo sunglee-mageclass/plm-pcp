@@ -14,7 +14,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useFichaBom } from "@/components/planejamento/planejamento-detail/ficha/useFichaBom";
 import type { FichaDados } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
 import {
-  assinaturaBom, assinaturaSobra, confirmadasVigentes, coresComSobraPendente, estadoDaCorDaLinha, estadoDaDistribuicao, itensSobraDoCard, marcaDaLinha, montarGradesPayload,
+  assinaturaBom, assinaturaSobra, bomSujoNaCaptura, confirmadasVigentes, coresComSobraPendente, estadoDaCorDaLinha, estadoDaDistribuicao, itensSobraDoCard, marcaDaLinha, montarGradesPayload, proporcaoMudouComMarca, snapshotBom,
 } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { gravarBomCompletoDuplicado, montarBomPayload } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { montarCadPayload } from "@/components/planejamento/planejamento-detail/ficha/ficha-cad";
@@ -69,7 +69,7 @@ function dadosMinimos(tamanhos: string[]): FichaDados {
 
 /** Monta `useFichaBom` de verdade com a CARGA do card (hidrata) — `grades` = o que o servidor devolve (com as marcas, se houver). */
 function montar(params: {
-  proporcoes?: Record<string, number>; proporcoesBase?: Record<string, number> | null; cores?: number[]; grades?: Linha[];
+  proporcoes?: Record<string, number>; proporcoesBase?: Record<string, number> | null; cores?: number[]; grades?: Linha[]; gradeExterna?: boolean;
   distribuicaoT1?: Record<string, unknown>; distribuicaoPronta?: boolean; onResult: (r: ReturnType<typeof useFichaBom>) => void;
 }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -90,7 +90,7 @@ function montar(params: {
       modeloId: "m1", habilitada: true, dados, tecidosPlanejados: [], proporcoes: prop,
       proporcoesBase: "proporcoesBase" in params ? params.proporcoesBase : undefined,
       setDraftTracked: ((fn: (d: any) => any) => { setProp((fn({ proporcoes: prop }) as any).proporcoes); }) as any,
-      tamanhoTipo: "letra",
+      tamanhoTipo: "letra", gradeExterna: params.gradeExterna,
     });
     params.onResult(bom);
     return null;
@@ -207,6 +207,85 @@ describe("a conta nova no Sheet (§13.1) — o total DIGITADO fica e a sobra apa
     expect(textoEstado(atual.estadoDaCor(1), nomeDe, fmtData)).toBe("não fecha");
     expect(atual.coresComSobra()).toEqual([]); // "não fecha" não é a sobra aceita: o servidor recusa (grade_nao_fecha) e a tela já avisa
     unmount();
+  });
+});
+
+describe("Debugger C-009/C-015: proporção mudada com o automático desligado e cor com sobra CONFIRMADA — o BOM vai junto para o servidor recusar", () => {
+  const PROP_1111 = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
+  const marcaNoServidor = linhaConfirmada() as any;
+  const ler = (p: string) => readFileSync(process.cwd() + "/" + p, "utf8");
+
+  it("os passos do verificacao-C009: 74 confirmado em 1-2-3-3 → desliga o automático → proporção 1-1-1-1: as células NÃO mexem (o snapshot do BOM é o mesmo = 'não sujo'), mas a ficha fica tocada e o BOM tem de ir", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ grades: [linhaConfirmada()], proporcoesBase: PROP, onResult: (r) => { atual = r; } });
+    act(() => { atual.handlers.toggleGradeAuto(false); });
+    const antes = snapshotBom(atual.estadoRef.current);
+    expect(atual.colecoesTouchadasRef.current).toBe(false); // nada tocado ainda: desligar o automático não toca a grade
+    act(() => { atual.handlers.updateProporcao("36|PP", 1); });
+    act(() => { atual.handlers.updateProporcao("38|P", 1); });
+    act(() => { atual.handlers.updateProporcao("40|M", 1); });
+    expect(linha(atual).grades).toEqual(GRADE_74); // auto desligado: a grade fica como está (8/16/24/24, total 74)
+    expect(linha(atual).grade_total).toBe(74);
+    expect(atual.estadoDaCor(1)).toEqual({ tipo: "nao_fecha", soma: 72 }); // o vermelho que a tela já mostra
+    const depois = snapshotBom(atual.estadoRef.current);
+    expect(depois).toBe(antes); // a proporção está fora do snapshot do BOM
+    expect(bomSujoNaCaptura(atual.colecoesTouchadasRef.current, depois, antes)).toBe(false); // por isso o `gravar` antigo era false e o Salvar ia com `_bom: null`
+    expect(atual.colecoesTouchadasRef.current).toBe(true); // o conserto: a proporção mudada conta como mudança da ficha
+    // …e a condição que força o BOM junto é verdadeira com a proporção NOVA contra a base do servidor
+    expect(proporcaoMudouComMarca({ proporcoes: PROP_1111, proporcoesBase: PROP, tamanhos: GRADE_6, marcas: [linhaConfirmada() as any] })).toBe(true);
+    unmount();
+  });
+
+  it("com o automático LIGADO nada muda: a proporção refaz os tamanhos (o BOM já ia) e o diálogo pede de novo; sem a marca antiga na tela", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ grades: [linhaConfirmada()], proporcoesBase: PROP, onResult: (r) => { atual = r; } });
+    act(() => { atual.handlers.updateProporcao("42|G", 2); });
+    expect(atual.colecoesTouchadasRef.current).toBe(true);
+    expect(linha(atual).grades).toEqual(destrincharGrade(74, { ...PROP, "42|G": 2 }, GRADE_6, "letra"));
+    expect(atual.coresComSobra()).toEqual([1]);
+    unmount();
+  });
+
+  it("mudar a proporção com o automático desligado e NADA confirmado (sem marca): ainda marca tocado, e a condição do BOM junto é falsa (total = soma não depende da proporção)", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const semMarca: Linha = { variante_numero: 1, grades: { ...GRADE_74, "38|P": 25, "40|M": 25 }, grade_total: 74 };
+    const { unmount } = montar({ grades: [semMarca], proporcoesBase: PROP, onResult: (r) => { atual = r; } });
+    act(() => { atual.handlers.toggleGradeAuto(false); });
+    act(() => { atual.handlers.updateProporcao("34|PPP", 3); });
+    expect(atual.colecoesTouchadasRef.current).toBe(true);
+    expect(proporcaoMudouComMarca({ proporcoes: { ...PROP, "34|PPP": 3 }, proporcoesBase: PROP, tamanhos: GRADE_6, marcas: [semMarca as any] })).toBe(false);
+    unmount();
+  });
+
+  it("card COMPRADO (grade externa): a proporção com o automático desligado NÃO marca tocado (a grade dele é outra; o BOM dele só grava pela grade)", () => {
+    let atual!: ReturnType<typeof useFichaBom>;
+    const { unmount } = montar({ grades: [linhaConfirmada()], proporcoesBase: PROP, gradeExterna: true, onResult: (r) => { atual = r; } });
+    act(() => { atual.handlers.toggleGradeAuto(false); });
+    act(() => { atual.handlers.updateProporcao("34|PPP", 3); });
+    expect(atual.colecoesTouchadasRef.current).toBe(false);
+    unmount();
+  });
+
+  it("proporcaoMudouComMarca (puro): só com proporção DIFERENTE da base E marca no servidor; base desconhecida, mesma proporção (inclusive reduzida escrita igual) ou lista sem marca = false", () => {
+    const base = { proporcoes: PROP, proporcoesBase: PROP, tamanhos: GRADE_6, marcas: [marcaNoServidor] };
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: PROP_1111 })).toBe(true);
+    expect(proporcaoMudouComMarca(base)).toBe(false); // igual à base
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: { ...PROP, "42|G": 0 } })).toBe(false); // 0 explícito = ausente
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: PROP_1111, proporcoesBase: null })).toBe(false); // a proporção do servidor não é conhecida: não decide
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: PROP_1111, proporcoesBase: undefined })).toBe(false);
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: PROP_1111, marcas: [] })).toBe(false);
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: PROP_1111, marcas: undefined })).toBe(false);
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: PROP_1111, marcas: [{ ...(marcaNoServidor as any), sobra_confirmada_em: null }] })).toBe(false); // linha sem marca
+    // uma das 2 cores com marca basta
+    expect(proporcaoMudouComMarca({ ...base, proporcoes: PROP_1111, marcas: [{ ...(marcaNoServidor as any), sobra_confirmada_em: null }, marcaNoServidor] })).toBe(true);
+  });
+
+  it("fiação: o `gravar` do `capturar` soma `gravaPelaProporcao` (só card interno, com a proporção do retry/rascunho contra a base) e o BOM só vai com `podeEditar`", () => {
+    const fonte = ler("src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts");
+    expect(fonte).toMatch(/const gravaPelaProporcao = !compradoRef\.current\s*&& proporcaoMudouComMarca\(\{ proporcoes: opts\?\.proporcoes \?\? a\.proporcoes, proporcoesBase: a\.proporcoesBase, tamanhos: dados\.tamanhos, marcas: dados\.gradesData \}\);/);
+    expect(fonte).toMatch(/const gravar = podeEditarRef\.current\s*&& \(\(bomSujo \|\| bom\.prefillPendenteRef\.current\) \|\| gravaPelaGrade \|\| gravaPelaProporcao\);/);
+    // o `_bom` do payload só vai com `gravar` (persistir-bom): é por ISSO que o `gravar` tem de ser verdadeiro
+    expect(ler("src/components/planejamento/planejamento-detail/ficha/persistir-bom.ts")).toContain("_bom: i.bom.gravar ? montarBomPayload(i.bom) : null,");
   });
 });
 
