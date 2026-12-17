@@ -2646,7 +2646,8 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   `320000` (… 300000 → 310000 → 320000 → 330000 → SITE); volta LIFO: `330000_down` ANTES do `320000_down`.** O `20261231176000_e1_sobra_gravar_down` RECUSA
   (guarda md5: só aceita 8d000c08/6fd60697) com a 330000 viva — desfazer esta antes; os inversos mais antigos do replicar (`140000`, `20261229130000`, `20261018100000`,
   `20261014100000`, `20261005100000`) já recusavam com a 176000 viva. Harness: `E1_MIGS["330000"]` (o padrão `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam; `voltaE1SePreciso`
-  a desfaz primeiro) e `md5E1Sucessor` aceita o texto novo nos pinos antigos do replicar. Teste: `tests/integration/e1-replicar-vaga-com-dados.test.ts`.
+  a desfaz primeiro) e `md5E1Sucessor` aceita o texto novo nos pinos antigos do replicar; **gancho `E1_REPLICAR_TXN=1`** (`db.ts`, `aplicaE1Replicar`) ensaia a suíte no estado "depois"
+  da 330000 (o caso "12º objeto" do `tamanho-em-cards` confere os dois estados). Teste: `tests/integration/e1-replicar-vaga-com-dados.test.ts`.
 
 ## O que NÃO fazer
 
