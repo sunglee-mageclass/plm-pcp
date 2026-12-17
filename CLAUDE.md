@@ -60,9 +60,11 @@ unit + integração transacional de RPC — ver `tests/README.md`)
      Desde 16/dez o Claude RODA o kit **só com liberação explícita do dono PARA AQUELE deploy**,
      na hora que ele mandar ou no dia/hora que ele marcar. A URL de produção fica em
      `~/.sistrama/producao-db-url` (fora do projeto, ignorada no git; **nunca no `.env`**, que
-     testes/build leem). ⚠️ Os kits até o 61º ainda liam `/tmp/dburl.txt` (`lib-kit.sh`): kit
-     NOVO lê o arquivo de `~/.sistrama`. Erro antes de gravar = parar e explicar; depois de
-     gravar = a VOLTA do kit primeiro, correção só testada na cópia e com nova liberação.
+     testes/build leem). ⚠️ Os kits até o 61º ainda liam `/tmp/dburl.txt` (`lib-kit.sh`): o kit NOVO
+     (`savepoints/deploy-a-2026-12/kit/`, Deploy A) JÁ lê SÓ `$HOME/.sistrama/producao-db-url` (arquivo ausente
+     ou com permissão aberta = PARE; recusa `/tmp/dburl.txt`); kit futuro herda o `lib-kit.sh` DELE, nunca o do 61º.
+     Erro antes de gravar = parar e explicar; depois de gravar = a VOLTA do kit primeiro, correção só testada
+     na cópia e com nova liberação.
    - **Portas:** **5190 = PRÉVIA** (cópia local, `banco-local/app-teste/subir-previa-*-5190.sh`,
      guarda `guarda-copia-local`; fica no ar ao vivo; é o PORTÃO antes do deploy — o dono aprova a
      prévia, só então kit + horário); **5173 = dev do dono, nunca derrubar**; **5199 = Debugger**
@@ -2668,7 +2670,7 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   Harness: `E1_MIGS["340000"]` (o padrão `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam; `voltaE1SePreciso` a desfaz primeiro), `E1_MD5["340000"]` e o gancho **`E1_PROPORCAO_TXN=1`**
   (`db.ts` → `aplicaE1Proporcao`: E1 até a trava + a 340000; a 330000 não é trazida). ⚠️ Nenhum `withTx` dá COMMIT: o gatilho adiado só dispara com `SET CONSTRAINTS trg_e1_proporcao_marca IMMEDIATE`
   (feito no MESMO savepoint da ação, e de volta a `DEFERRED`). Impacto cruzado: quem grava `modelos.proporcoes` — `_e1_grade_gravar`, `salvar_card_planejamento` (cabeçalho), `_salvar_cad_completo_core`
-  (NULL vira `{}`) e UPDATE direto pela API — sai do COMMIT com a marca válida, sem marca ou recusado. Teste: `tests/integration/e1-proporcao-marca.test.ts`; kit: `README-paicor.md`.
+  (NULL vira `{}`) e UPDATE direto pela API — sai do COMMIT com a marca válida, sem marca ou recusado. Teste: `tests/integration/e1-proporcao-marca.test.ts`; kit: `savepoints/deploy-a-2026-12/kit/README.md`.
   **O Salvar do Plan. Tecido deriva o plano de TODO card da coleção e a aba não carimba autor falso (Debugger 2ª rodada, C-054/C-050/C-051, 17/dez):** (SERVIDOR) **migration
   `20261231350000_e1_plano_deriva_todos`** (+ `_down`; **2 `CREATE OR REPLACE`, só catálogo, QUALQUER hora** — nenhuma trava de tabela, medida por diferença de `pg_locks`; assinaturas/ACL/atributos iguais).
   O Salvar único apaga e reinsere TODAS as variantes do plano como a aba mandou e só derivava (card → plano, `_e1_plano_derivar`) os cards de `_cards` (os que a aba tocou): uma aba com a lista de cards VELHA
@@ -2688,7 +2690,7 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   — desfazer a 350000 antes (a LIFO já manda). Dados que NÃO voltam sozinhos: os planos que a derivação já reescreveu seguem derivados. Harness: `E1_MIGS["350000"]` (sentinela `_e1_plano_marcas_aplicar`; o padrão
   `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam; `voltaE1SePreciso` a desfaz primeiro; `_salvar_plan_tecido_cards_core` segue "vivo" para a 160000 pela cadeia `md5E1Sucessor` 160000 → 176000 → 350000),
   `E1_MD5["350000"]` e o gancho **`E1_DERIVA_TXN=1`** (`db.ts` → `aplicaE1Deriva`: E1 até a 176000 + a 350000). Teste: `tests/integration/e1-plano-deriva-todos.test.ts` (RED→GREEN dos passos do
-  Debugger, controles, ida/volta/LIFO/guardas/registro); `e1-sobra-gravar` (I1) aceita o plano = card sem linha de grade quando a 350000 está viva; kit: `README-paicor.md`. (TELA, só site, sem migration)
+  Debugger, controles, ida/volta/LIFO/guardas/registro); `e1-sobra-gravar` (I1) aceita o plano = card sem linha de grade quando a 350000 está viva; kit: `savepoints/deploy-a-2026-12/kit/README.md`. (TELA, só site, sem migration)
   **C-050/C-051 — o aviso do Realtime do Plan. Tecido recarrega a lista de cards e a vaga do card criado por outra pessoa não é desligada:** o `onMudancaServidor` do `useColabRegistro` também relê
   `["plan-tecido-modelos", colecaoId]`, DEPOIS de a árvore chegar (a lição do N1 do eco); a lista de cards só decide "o card SAIU" (`limparSlotsOrfaos`, est #14) se foi lida DEPOIS da árvore salva
   (`dataUpdatedAt` das 2 queries: `listaDeCardsEmDia`, `idsDeCardsVivos`, `cardsForaDaLista` em `engine.ts`) — com a árvore mais nova que a lista todo `modelo_id` que a árvore liga fica LIGADO, a lista é relida
@@ -2703,6 +2705,26 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   na cópia), a tela põe a cor no bloco do ARTIGO (T2) e a derivação no bloco da VARIANTE (T1, o BOM): o 1º Salvar com a 350000 move a cor de bloco (nenhuma se perde) e todo Salvar seguinte refaz a troca (DML); a tela pode mostrar pç diferente da prévia do pedido para
   essas cores — backlog: casar a substituta pelo bloco da variante também na tela. **Eco do próprio Salvar:** a lista de cards agora é
   relida também a cada aviso do Realtime (inclusive o eco do próprio Salvar) — 1 leitura grande a mais por Salvar.
+  **Kit CONJUNTO do Deploy A (17/dez; `savepoints/deploy-a-2026-12/kit/`, absorve o kit do pai-cor `savepoints/deploy-a-paicor-2026-12/kit/`, que fica como histórico):** `lib-kit.sh` (lê a URL SÓ de
+  `~/.sistrama/producao-db-url`; molde do 61º), `passo0.sh`+`passo0.sql` (SÓ leitura, `BEGIN READ ONLY`: o md5 vivo de TODAS as funções das 16 migrations contra a CADEIA `ANTES → DEPOIS(1) → DEPOIS(2)` lida do texto dos
+  cabeçalhos ACCEPTED-MD5 por `deriva-pins.pl`; objetos/gatilhos/índices/CHECK; dependências que a entrega não toca; ACL; contagens: linhas incoerentes, internas sem célula, **cards de custo fechado com linha incoerente**,
+  blocos duplicados, integráveis/integrados = 0, `integracao_linhas` = 0, falta nova por loja, "substitutos" O-1, proporção × marca pendente; `git log` das migrations entre o 61º e o HEAD = exatamente as 16 — situação
+  `PRE-IDA | MEIO | POS-IDA | NEUTRA | INESPERADO | DECIDIR`), `backup.sh` (pg_dump do CONTAINER), `ida.sh` (um passo por vez, com SIM, cronometrado, 55P03/40P01 = repete o MESMO arquivo; retomável), `lista-correcao.sh` +
+  `pendentes-180000.sql` (a lista da correção única e o que a 180000 recusaria), `volta.sh` (decide pelo md5 vivo, LIFO, `--freio`, `--desfazer-correcao`, `--drop`), `pins.txt`+`repin.sh`, `portao-site.sh` (build em cópia
+  separada, Worker < 2900 KiB; medido 2420 KiB), `README.md` (roteiro para o painel). **Ordem ÚNICA da ida:** `130000 → 140000 → 150000 → 160000 → 170000 → 175000+176000 (sempre juntas) → autor
+  (_e1_autor_preencher_rodar) → correção única (lista APROVADA pelo dono, gerada DEPOIS do autor; o kit só roda com o hash que ele aprovou) → 180000 → 250000 → 260000 → 300000 → 310000 → 320000 → 330000 → 340000 → 350000 → SITE`.
+  **Volta LIFO:** `SITE → 350000_down → 340000_down → 330000_down → 320000_down → 310000_down → 300000_down → 260000_down → 250000_down → 180000_down (FREIO) → [_e1_correcao_desfazer só se o dono mandar] →
+  176000_down → 175000_down → 170000_down … 130000_down`; `_down_drop` opcionais DEPOIS, LIFO: `340000 → 300000 → 250000 → 180000 → 175000`. **Decisão do dono ANTES da lista:** card de CUSTO FECHADO com linha de grade
+  incoerente (a correção não o toca; a 180000 recusaria `correcao_pendente`; reabrir o custo reabre TAMBÉM os 2 preços e muda o hash da lista — o Passo 0 conta por CARD, não pelo nome; a cópia tinha a BLUSA MARIENE).
+  O Version ID do 61º (a volta do site) NUNCA foi registrado no projeto: o portão manda anotá-lo em `~/backup-deploy-a/versao-site-antes.txt` ANTES de publicar. O Claude só RODA este kit com liberação explícita do dono PARA ESTE deploy.
+  **Concorrência conhecida (residual, medida pelo BANCO-1 e triada em 17/dez — NÃO é da 350000):** o **Salvar do card no Planejamento (Sheet) × o Salvar do Plan. Tecido na MESMA coleção** pode dar `40P01` — qualquer card
+  que tenha vaga nessa coleção (não só os de `_cards`), quando o Salvar do card MUDA a cópia do plano (pç, grade ou cor do tecido): o Sheet segura `modelos X` e pede `colecoes` (R5c da derivação) enquanto o Salvar do Plan. Tecido segura
+  `colecoes` e, ao reinserir as vagas (FK `plan_tecido_slots_modelo_id_fkey`), pede `FOR KEY SHARE` em `modelos X` (núcleo `_salvar_plan_tecido_core` de 14/nov, já em produção). Raro (janela de ~100 a 300 ms por Salvar do Plan. Tecido), traduzido
+  ("Outra pessoa salvou ao mesmo tempo — tente de novo. Nada foi perdido") e SEM perda (a transação inteira é desfeita; repetir passa). **Backlog = pacote 360000 "concorrência" (logo depois do Deploy A; NÃO reabrir a cadeia antes):** (1)
+  `FOR UPDATE` → `FOR NO KEY UPDATE` em `salvar_card_planejamento` (:160) e `_salvar_modelo_bom_core` (:31) — provado (T2c): o PT não bloqueia mais e some o 40P01 (volta o residual só do card em `_cards`, o ciclo do advisory); (2)
+  o cabeçalho do Sheet com `proporcoes` e SEM `_bom` passa a chamar `_e1_plano_derivar(card)` (o `plan_rev` sobe e a aba velha do Plan. Tecido leva P0409 em vez de desfazer a proporção calada — achado 5, pré-existente do 61º); (3)
+  a defesa de servidor "o Salvar preserva o `modelo_id` que a vaga tem no banco quando o card existe e o payload manda NULL" (C-051/Ruling 112, com o aviso `vinculo_preservado`); (4) o merge EM ÁRVORE do Plan. Tecido (conflito que some no 2º aviso;
+  "Manter meu" que solta o card criado pela outra pessoa; conflito falso em vaga não tocada). Mexem em funções pinadas por vários inversos antigos (md5): migration única, com gerador e guardas, depois do Deploy A.
 
 ## O que NÃO fazer
 
