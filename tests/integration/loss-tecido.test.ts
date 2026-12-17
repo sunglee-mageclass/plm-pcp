@@ -2,7 +2,7 @@
 // docs/superpowers/specs/2026-12-17-loss-tecido-design.md. Este arquivo NASCE na T1 com o bloco "helper" (a fonte ÚNICA da conta de metros
 // em SQL, `public._plan_tecido_metros_variante`, contra a MESMA fixture do TS: tests/fixtures/loss-tecido-casos.ts); a T2 acrescenta o bloco da
 // necessidade (`_plan_tecido_nec_variante_core`, 2 ramos: perda no plano / metragem ENVIADA no card cortado) e a T3 o da prévia do pedido (`_plan_tecido_previa_pedido_core`:
-// CTEs `cortado`/`cortado_nonsel`, `outras_col` em 2 ramos, chaves `cortado_*` na cobertura) + a migration inteira (ida/volta/LIFO/registro) + a paridade ao vivo (it.todo até a T4).
+// CTEs `cortado`/`cortado_nonsel`, `outras_col` em 2 ramos, chaves `cortado_*` na cobertura) + a migration inteira (ida/volta/LIFO/registro) + a paridade ao vivo (8.f, ativada na T4).
 // DOIS MODOS (T1-M1): padrão (a cópia ainda NÃO recebeu a 370000 de forma permanente) e `LOSS_TXN=1` (db.ts aplica a 370000 DENTRO de cada txn). Os testes que afirmam o estado "antes" (helper ausente,
 // nec 825a4b1b, `CREATE FUNCTION` do helper estranho…) rodam em `txAntes` = `withTx` + `voltaLossSePreciso` (no-op no modo padrão) — o MESMO teste vale nos dois modos e depois do deploy.
 // SÓ na cópia local (ehBancoLocal), cada caso em txn revertida (withTx); a migration é aplicada DENTRO da txn pelo harness (aplicarArquivo: sem
@@ -14,7 +14,9 @@ import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { CASOS_METROS, CASOS_CUSTO } from "../fixtures/loss-tecido-casos";
-import { voltaLossSePreciso, lossViva, aplicaLoss, LOSS_MIG, LOSS_DOWN, LOSS_MD5, LOSS_SENTINELA, md5LossSucessor } from "./loss-helpers";
+import { voltaLossSePreciso, lossViva, aplicaLoss, LOSS_MIG, LOSS_DOWN, LOSS_MD5, LOSS_SENTINELA, md5LossSucessor, marcadoresCortadoDo } from "./loss-helpers";
+import { arvoreDaDemanda, necVivoPorVariante, aComprarVivoPorArtigo, reprovadoSaiDaDemanda, type CoberturaVarRow } from "@/lib/plan-tecido/calc";
+import type { PtArvore } from "@/lib/plan-tecido/types";
 
 const RODA = hasDb && ehBancoLocal();
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -1315,9 +1317,155 @@ describe.skipIf(!RODA)("loss-tecido T3 — migration das 3 funções: ida/volta/
 });
 
 // ======================================================================================================================================
-// T3 — paridade ao vivo (8.f): `aComprarVivoPorArtigo(cobertura, necVivoPorVariante(árvore com metragem_enviada)) == Σ deficit_m por artigo`. Depende de `metrosDaVariante` (T4):
-// o TS de hoje ainda NÃO soma a perda nem lê a metragem enviada. Marcado `todo` aqui; a T4 (Step 7) o ativa. A árvore com os marcadores vem de `marcadoresCortadoDo` (loss-helpers).
+// T4 — paridade ao vivo (8.f): `aComprarVivoPorArtigo(cobertura, necVivoPorVariante(árvore com metragem_enviada)) == Σ deficit_m por artigo` em RESORT 27 (coleção COM corte).
+// A árvore sai do `_plan_tecido_arvore_core` e recebe os marcadores da tela por `marcadoresCortadoDo` (loss-helpers: a MESMA regra do Sheet na T5 — todas as variantes de card com alguma
+// enviada > 0 recebem o número, 0 quando sem linha; null nos demais); o `metrosDaVariante` do TS (calc.ts) faz o resto. Ativado na T4 (era `it.todo` da T3).
 // ======================================================================================================================================
-describe.skipIf(!RODA)("loss-tecido T3 — paridade ao vivo (8.f) [ativada na T4]", () => {
-  it.todo("aComprarVivoPorArtigo(cobertura, necVivoPorVariante(marcadoresCortadoDo(árvore))) == Σ deficit_m por artigo em RESORT 27 (coleção COM corte); só as variantes presentes nos 2 lados [RF-1]; a cor só-do-CAD aparece na cobertura do servidor");
+const variantesDaArvoreP = (arv: PtArvore): Set<string> => {
+  const out = new Set<string>();
+  for (const sub of arv.subcolecoes ?? []) for (const ln of sub.linhas ?? []) for (const sl of ln.slots ?? []) for (const m of sl.materiais ?? []) for (const v of m.variantes ?? []) if (v.variante_tecido_id) out.add(v.variante_tecido_id);
+  return out;
+};
+
+type ParidadeRes = { comEnviada: number; comZero: number; foraDaArvore: string[]; soCadComEnviada: string[]; comparadas: number; cobertura: CobL[] };
+
+/**
+ * O núcleo da paridade 8.f na txn corrente (a 370000 JÁ viva): árvore do servidor + marcadores da tela → `necVivoPorVariante` (TS) × prévia (SQL). Afirma TUDO o que vale em qualquer cenário (nec viva ≈ nec_m
+ * por variante presente nos 2 lados; "a comprar" vivo == Σ deficit_m por artigo; a cor só-do-CAD [RF-1] fica de fora da comparação mas está na cobertura com nec > 0) e devolve os contadores para
+ * cada teste afirmar o que é seu (o real: há card cortado com enviada; o sintético: cor só-do-CAD e cor zerada [RF-2]).
+ */
+async function paridadeAoVivo(cx: PgClient, a: Resort): Promise<ParidadeRes> {
+  let arv = (await um<{ a: PtArvore }>(cx, `SELECT public._plan_tecido_arvore_core($1) AS a`, [a.col])).a;
+  arv = await marcadoresCortadoDo(cx, a.col, arv);
+  let comEnviada = 0, comZero = 0;
+  for (const sub of arv.subcolecoes ?? []) for (const ln of sub.linhas ?? []) for (const sl of ln.slots ?? []) for (const m of sl.materiais ?? []) for (const v of m.variantes ?? []) {
+    if ((v.metragem_enviada ?? 0) > 0) comEnviada++;
+    else if (v.metragem_enviada === 0) comZero++;
+  }
+
+  // reprovados que saem da demanda (a MESMA regra do servidor: reprovado e NÃO cortado)
+  const { rows } = await cx.query(
+    `SELECT m.id, m.status_desenvolvimento AS st, m.status_planejamento AS sp, EXISTS (SELECT 1 FROM cad cc WHERE cc.modelo_id = m.id AND cc.enviado_corte) AS cortado
+       FROM modelos m WHERE m.colecao_id = $1 AND m.tenant_id = $2`,
+    [a.col, a.tenant],
+  );
+  const reprovados = new Set(rows.filter((r) => reprovadoSaiDaDemanda(r.st, r.sp, r.cortado)).map((r) => r.id as string));
+  const vivo = necVivoPorVariante(arvoreDaDemanda(arv, reprovados));
+
+  const prev = await previaDe(cx, a, null);
+  const cobTodas: CoberturaVarRow[] = prev.cobertura.map((r) => ({ artigo_id: r.artigo_id, variante_tecido_id: r.variante_tecido_id, nec_m: Number(r.nec_m), deficit_m: Number(r.deficit_m) }));
+
+  // [RF-1]: cor que não está em NENHUMA vaga da árvore (cor só do CAD de card cortado) existe na cobertura do servidor, mas o TS não a enxerga — fica fora da comparação...
+  const naArvore = variantesDaArvoreP(arv);
+  const foraDaArvore = cobTodas.filter((r) => !naArvore.has(r.variante_tecido_id!)).map((r) => r.variante_tecido_id!);
+  // ...e TODA uma dessas pertence a `cad_tecido_variantes` de card cortado da coleção (nada some sem dono)
+  const doCad = new Set(
+    (await cx.query(
+      `SELECT DISTINCT ctv.variante_tecido_id AS v FROM cad cc JOIN modelos m ON m.id = cc.modelo_id AND m.colecao_id = $1 AND m.tenant_id = $2
+         JOIN cad_tecidos ct ON ct.cad_id = cc.id JOIN cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id
+        WHERE cc.enviado_corte AND ctv.variante_tecido_id IS NOT NULL`,
+      [a.col, a.tenant],
+    )).rows.map((r) => r.v as string),
+  );
+  for (const v of foraDaArvore) expect(doCad.has(v), `variante ${v} fora da árvore sem dono no CAD cortado`).toBe(true);
+  // a cor só-do-CAD com enviada > 0 aparece na cobertura do servidor com necessidade > 0 (a prévia a conta, não a perde)
+  const soCadComEnviada = (await cx.query(
+    `SELECT DISTINCT ctv.variante_tecido_id AS v FROM cad cc JOIN modelos m ON m.id = cc.modelo_id AND m.colecao_id = $1 AND m.tenant_id = $2
+       JOIN cad_tecidos ct ON ct.cad_id = cc.id JOIN cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id
+      WHERE cc.enviado_corte AND ctv.metragem_enviada > 0 AND ctv.variante_tecido_id IS NOT NULL`,
+    [a.col, a.tenant],
+  )).rows.map((r) => r.v as string).filter((v) => !naArvore.has(v));
+  for (const v of soCadComEnviada) {
+    const l = prev.cobertura.find((x) => x.variante_tecido_id === v);
+    expect(l, `cor só-do-CAD ${v} na cobertura`).toBeTruthy();
+    expect(Number(l!.nec_m), `cor só-do-CAD ${v}: nec_m`).toBeGreaterThan(0);
+  }
+
+  // paridade nas variantes presentes nos 2 lados: nec viva ≈ nec_m (round(,4) na saída da prévia → 3 casas) e "a comprar" vivo == Σ deficit_m por artigo
+  const cob = cobTodas.filter((r) => naArvore.has(r.variante_tecido_id!));
+  for (const r of cob) expect(vivo.get(r.variante_tecido_id!) ?? 0, `nec viva ${r.variante_tecido_id}`).toBeCloseTo(r.nec_m, 3);
+  const defPorArtigo = new Map<string, number>();
+  const nPorArtigo = new Map<string, number>();
+  for (const r of cob) {
+    nPorArtigo.set(r.artigo_id, (nPorArtigo.get(r.artigo_id) ?? 0) + 1);
+    if (r.deficit_m > 0) defPorArtigo.set(r.artigo_id, (defPorArtigo.get(r.artigo_id) ?? 0) + r.deficit_m);
+  }
+  const aComprar = aComprarVivoPorArtigo(cob, vivo);
+  for (const [artigo, n] of nPorArtigo) {
+    // cada linha tem erro ≤ 5e-5 (nec_m e deficit_m saem com round(,4)); a soma de n linhas ≤ n × 1e-4 (artigo que o vivo mostra com ≤ isso e o servidor com 0 é só o resíduo do round)
+    expect(Math.abs((aComprar.get(artigo) ?? 0) - (defPorArtigo.get(artigo) ?? 0)), `a comprar vivo × déficit do servidor — artigo ${artigo}`).toBeLessThanOrEqual(n * 1e-4 + 1e-6);
+  }
+  // o total da coleção: a mesma conta em um número só
+  expect([...aComprar.values()].reduce((x, y) => x + y, 0)).toBeCloseTo(cob.reduce((x, r) => x + r.deficit_m, 0), 1);
+  // toda variante com necessidade viva aparece na cobertura do servidor (nada some de um lado só)
+  const noServidor = new Set(prev.cobertura.map((r) => r.variante_tecido_id));
+  for (const [vid, m] of vivo) if (m > 0) expect(noServidor.has(vid), `variante viva ${vid} ausente da cobertura do servidor`).toBe(true);
+  return { comEnviada, comZero, foraDaArvore, soCadComEnviada, comparadas: cob.length, cobertura: prev.cobertura };
+}
+
+describe.skipIf(!RODA)("loss-tecido T4 — paridade ao vivo (8.f): TS (metrosDaVariante) × servidor (370000) em RESORT 27", () => {
+  it("aComprarVivoPorArtigo(cobertura, necVivoPorVariante(marcadoresCortadoDo(árvore))) == Σ deficit_m por artigo; vivo ≈ nec_m nas variantes presentes nos 2 lados (RESORT 27 real: 17 cards cortados, 73 cores enviadas)", async (ctx) => {
+    await withTx(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return ctx.skip("sem Ave Rara/RESORT 27 na cópia");
+      if (!(await resortIntacta(cx, a))) return ctx.skip("RESORT 27 mudou desde a T0 (impressão digital) — os números pinados não valem");
+      await aplicaLoss(cx); // o servidor na 370000 (no-op se já viva: gancho LOSS_TXN=1 ou depois do deploy)
+      expect(await lossViva(cx)).toBe(true);
+      const r = await paridadeAoVivo(cx, a);
+      expect(r.cobertura).toHaveLength(202);
+      // pré-condição: a coleção TEM card cortado com enviada (senão a paridade "com corte" não prova nada) e as variantes comparadas são quase todas
+      expect(r.comEnviada, "variantes da árvore com enviada > 0 (cards cortados)").toBe(73);
+      expect(r.comparadas, "variantes comparadas").toBeGreaterThan(150);
+    });
+  });
+
+  it("[RF-1] + [RF-2] SINTÉTICO na txn: cor só-do-CAD (enviada 7) fora da árvore fica na cobertura do servidor e fora da comparação; cor de card cortado ZERADA na Explosão é marcada 0 (não null) e a paridade segue", async (ctx) => {
+    await withTx(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return ctx.skip("sem Ave Rara/RESORT 27 na cópia");
+      if (!(await resortIntacta(cx, a))) return ctx.skip("RESORT 27 mudou desde a T0 (impressão digital) — os números pinados não valem");
+      await aplicaLoss(cx);
+      const slot = await slotDe(cx, a, "OPVC1596"); // cortado, enviada em 3 cores (541,8)
+      // [RF-2] enviada 0 em 2 das 3 cores (a Explosão "perdeu" a linha dessas cores): o servidor conta 0 (ramo b); a tela tem de marcar 0, não null
+      const zeradas = (await cx.query(
+        `UPDATE cad_tecido_variantes SET metragem_enviada = 0
+          WHERE id IN (SELECT ctv.id FROM plan_tecido_slots sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN cad_tecidos ct ON ct.cad_id = c.id
+                         JOIN cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id WHERE sl.id = $1 AND ctv.metragem_enviada > 0 ORDER BY ctv.ordem, ctv.id LIMIT 2)
+        RETURNING variante_tecido_id AS v`,
+        [slot],
+      )).rows.map((r) => r.v as string);
+      expect(zeradas).toHaveLength(2);
+      // [RF-1] uma cor do tenant que NÃO está em nenhuma vaga da árvore, na Explosão do card cortado, enviada 7 (receita do teste sintético da T2)
+      const antes = await necDe(cx, a, null);
+      const nova = await um<{ id: string }>(
+        cx,
+        `SELECT vt.id FROM variantes_tecido vt WHERE vt.tenant_id = $1 AND vt.artigo_id IS NOT NULL
+            AND vt.id NOT IN (SELECT vv.variante_tecido_id FROM plan_tecido p JOIN plan_tecido_subcolecoes s ON s.plan_id = p.id JOIN plan_tecido_linhas l ON l.sub_id = s.id
+                                JOIN plan_tecido_slots sl ON sl.linha_ref_id = l.id JOIN plan_tecido_materiais mt ON mt.slot_id = sl.id JOIN plan_tecido_variantes vv ON vv.material_id = mt.id
+                               WHERE p.colecao_id = $2 AND vv.variante_tecido_id IS NOT NULL)
+            AND vt.id <> ALL ($3::uuid[])
+          ORDER BY vt.id LIMIT 1`,
+        [a.tenant, a.col, antes.map((l) => l.v)],
+      );
+      const ct = await um<{ id: string; ordem: number }>(
+        cx,
+        `SELECT ct.id, coalesce((SELECT max(ordem) FROM cad_tecido_variantes WHERE cad_tecido_id = ct.id), 0) + 1 AS ordem
+           FROM plan_tecido_slots sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN cad_tecidos ct ON ct.cad_id = c.id
+          WHERE sl.id = $1 ORDER BY ct.numero, ct.id LIMIT 1`,
+        [slot],
+      );
+      await cx.query(`INSERT INTO cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem, metragem_enviada) VALUES ($1, $2, $3, 7)`, [ct.id, nova.id, ct.ordem]);
+
+      const r = await paridadeAoVivo(cx, a);
+      expect(r.comZero, "[RF-2] as 2 cores zeradas da Explosão marcadas com 0 (NÃO null)").toBeGreaterThanOrEqual(2);
+      expect(r.foraDaArvore, "[RF-1] a cor só-do-CAD está na cobertura do servidor e fora da árvore").toContain(nova.id);
+      expect(r.soCadComEnviada).toContain(nova.id);
+      expect(Number(r.cobertura.find((l) => l.variante_tecido_id === nova.id)!.nec_m)).toBeCloseTo(7, 4);
+      // o outro lado da moeda ([RF-2]): se a tela marcasse `null` em vez de 0, o TS cairia na conta do plano e a paridade quebraria — prova de que o teste enxerga isso
+      const arvNull = (await um<{ a: PtArvore }>(cx, `SELECT public._plan_tecido_arvore_core($1) AS a`, [a.col])).a; // sem marcadores = todas null
+      const necSemMarcadores = necVivoPorVariante(arvoreDaDemanda(arvNull, new Set()));
+      const necComMarcadores = necVivoPorVariante(arvoreDaDemanda(await marcadoresCortadoDo(cx, a.col, arvNull), new Set()));
+      for (const v of zeradas) expect(necSemMarcadores.get(v) ?? 0, `sem marcador a cor ${v} cairia no plano`).toBeGreaterThan(necComMarcadores.get(v) ?? 0);
+    });
+  });
 });

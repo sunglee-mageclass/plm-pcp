@@ -15,7 +15,9 @@ const cmpPt = (a: string, b: string) => a.localeCompare(b, "pt-BR", { sensitivit
 const sobraCls = (s: number) => (s < 0 ? "text-red-600" : "text-emerald-700");
 
 /** `conta` (só na visão "oc"): a conta da cor JÁ somada OC a OC (`contaOcColecao`) — vence o `contabilizarOc` da linha. */
-type Linha = { key: string; label: string; cor_nome: string | null; reservada: number; pedida: number; entregue: number; usada: number; comprometida: number; aComprar: number; conta?: ContaCorColecao };
+type Linha = { key: string; label: string; cor_nome: string | null; reservada: number; pedida: number; entregue: number; usada: number; comprometida: number; aComprar: number; conta?: ContaCorColecao;
+  /** LOSS (17/dez): o que os cards CORTADOS desta cor já baixaram (da `cobertura`; só 'comprar') — hover do "A comprar". */
+  cortadoBaixado?: number };
 type Grupo = { artigo_id: string; artigo: string; variantes: Linha[] };
 
 export function PlanTecidoDrawer({
@@ -96,7 +98,7 @@ export function PlanTecidoDrawer({
     enabled: kind === "comprar",
     queryFn: async () => ((await supabase.rpc("plan_tecido_previa_pedido" as any, { _colecao_id: colecaoArvore.colecao_id })).data ?? null) as any,
   });
-  type CobRow = { artigo_id: string; artigo_nome: string; variante_tecido_id: string | null; label: string | null; nec_m: number; estoque_m: number; deficit_m: number };
+  type CobRow = { artigo_id: string; artigo_nome: string; variante_tecido_id: string | null; label: string | null; nec_m: number; estoque_m: number; deficit_m: number; cortado_baixado_m?: number };
   const cobertura = ((previaDrawer as any)?.cobertura ?? []) as CobRow[];
   // nec VIVA do rascunho por variante (coleção) — casa com a cobertura por variante_tecido_id.
   const necVivoColByVar = kind === "comprar" ? necVivoPorVariante(colecaoDem) : new Map<string, number>();
@@ -124,7 +126,7 @@ export function PlanTecidoDrawer({
         const aComprar = aComprarVivoVar(nec, r.nec_m, r.deficit_m); // = max(0, nec_viva − coberto) (clamp por variante)
         total += aComprar;
         return { key: r.variante_tecido_id ?? `${artigo_id}|${r.label}`, label: r.label ?? "", cor_nome: null,
-          reservada: nec, pedida: coberto, entregue: Number(r.estoque_m) || 0, usada: aComprar, comprometida: 0, aComprar: 0 };
+          reservada: nec, pedida: coberto, entregue: Number(r.estoque_m) || 0, usada: aComprar, comprometida: 0, aComprar: 0, cortadoBaixado: Number(r.cortado_baixado_m) || 0 };
       }),
     }));
   } else {
@@ -284,7 +286,8 @@ export function PlanTecidoDrawer({
                               title={v.entregue > 0 ? `Estoque previsto: ${nMet(v.entregue)} m (não abate o déficit)` : undefined}>
                             {nMet(v.pedida)}
                           </td>
-                          <td className={`whitespace-nowrap p-1.5 text-right align-top font-medium ${v.usada > 0 ? "text-red-700" : "text-emerald-700"}`}>{nMet(v.usada)}</td>
+                          <td className={`whitespace-nowrap p-1.5 text-right align-top font-medium ${v.usada > 0 ? "text-red-700" : "text-emerald-700"}`}
+                              title={(v.cortadoBaixado ?? 0) > 0 ? `já cortado (baixado) ${nMet(v.cortadoBaixado ?? 0)} m — já saiu do estoque; não entra de novo no a comprar` : undefined}>{nMet(v.usada)}</td>
                         </>
                       ) : (
                         <>

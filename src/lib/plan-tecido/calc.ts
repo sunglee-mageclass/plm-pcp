@@ -19,11 +19,15 @@ export function tecidosDaArvore(arvore: PtArvore): { artigo_id: string; papel: s
   return out;
 }
 
+/** Custo previsto de materiais da vaga = Σ por material COM preço de `round2(preço/m × consumo × (1 + perda/100))` — espelho de `recomputeBlock`
+ *  (`desenvolvimento/modelo-detail/types.ts`) e de `_custo_linha` (SQL, tolerância R-CD4 0,01): o custo da vaga SEM card e o do card batem
+ *  (LOSS 17/dez). O servidor segue dono do custo gravado; esta conta só alimenta a tela (Resumo/poder de venda). Mesma ordem de multiplicação e
+ *  mesmo arredondamento do `recomputeBlock` (não "simplifique": o teste compara bit a bit). */
 export function custoMateriaisPrevisto(slot: PtSlot): number {
-  // Σ (material.consumo × material.preco_por_metro) — ignores material without preco
   return (slot.materiais ?? []).reduce((sum, mat) => {
     if (!mat.preco_por_metro) return sum;
-    return sum + (Number(mat.consumo) || 0) * Number(mat.preco_por_metro);
+    const custo = Number(mat.preco_por_metro) * (Number(mat.consumo) || 0) * (1 + (Number(mat.loss_percent) || 0) / 100);
+    return sum + Math.round(custo * 100) / 100;
   }, 0);
 }
 
@@ -46,13 +50,23 @@ export const necessidadeVariante = (consumo: number, gradeTotal: number, mult: n
 /** Perda (%) válida: 0..100; vazio/NaN/texto inválido = 0. A tela clampa ao digitar (o servidor não valida — paridade com o card). */
 export const clampLoss = (n: unknown): number => Math.min(100, Math.max(0, Number(n) || 0));
 
-/** Metros de necessidade de UM slot, filtrando os materiais por papel (tecido/forro/qualquer). */
+/** Metros de UMA variante NA TELA (a fonte única da necessidade ao vivo — LOSS no Plan. Tecido): card CORTADO conta pela metragem ENVIADA à Explosão
+ *  (`metragem_enviada`, marcador SÓ de tela como `consumo_cad`: o Salvar não a manda; inclusive 0 = cor sem linha na Explosão, que o servidor conta como 0);
+ *  sem ela (null/ausente) vale `consumo × (1 + perda/100) × grade × mult` (`metrosVariante`). Espelha o ramo (a)/(b) do `_plan_tecido_nec_variante_core`:
+ *  é o que mantém `aComprarVivoVar(nec_viva == nec_servidor) == deficit_m` com card cortado. */
+export const metrosDaVariante = (
+  mat: Pick<PtMaterial, "consumo" | "loss_percent">,
+  v: Pick<PtVariante, "grade_total" | "multiplicador" | "metragem_enviada">,
+): number =>
+  v.metragem_enviada != null ? Number(v.metragem_enviada) || 0 : metrosVariante(mat.consumo, mat.loss_percent, v.grade_total, v.multiplicador);
+
+/** Metros de necessidade de UM slot, filtrando os materiais por papel (tecido/forro/qualquer). Com perda do material e, no card cortado, pela enviada (`metrosDaVariante`). */
 export function slotMetros(slot: PtSlot, papel?: "tecido" | "forro"): number {
   let m = 0;
   for (const mat of slot.materiais ?? []) {
     if (papel === "tecido" && mat.tipo === "forro") continue;
     if (papel === "forro" && mat.tipo !== "forro") continue;
-    for (const v of mat.variantes ?? []) m += necessidadeVariante(mat.consumo, v.grade_total, v.multiplicador);
+    for (const v of mat.variantes ?? []) m += metrosDaVariante(mat, v);
   }
   return m;
 }
@@ -211,7 +225,7 @@ export function pendenciasResumo(
 export const slotContaNaDemanda = (slot: PtSlot, reprovados?: ReadonlySet<string>): boolean =>
   !slot.modelo_id || !reprovados?.has(slot.modelo_id);
 
-/** Necessidade por variante do RASCUNHO, no cliente — soma consumo×grade×mult por variante real,
+/** Necessidade por variante do RASCUNHO, no cliente — soma `metrosDaVariante` (consumo×(1+perda)×grade×mult, ou a enviada no card cortado) por variante real,
  *  pulando reprovado/oculto via slotContaNaDemanda. Retorna Map<variante_tecido_id, metros>. */
 export function necessidadePorVarianteDaArvore(
   arvore: PtArvore,
@@ -225,7 +239,7 @@ export function necessidadePorVarianteDaArvore(
         for (const mat of slot.materiais ?? [])
           for (const v of mat.variantes ?? []) {
             if (v.oculta || !v.variante_tecido_id) continue;
-            const m = necessidadeVariante(mat.consumo, v.grade_total, v.multiplicador);
+            const m = metrosDaVariante(mat, v);
             if (m > 0) out.set(v.variante_tecido_id, (out.get(v.variante_tecido_id) ?? 0) + m);
           }
       }
@@ -286,8 +300,8 @@ export function necessidadePorTecido(arvore: PtArvore, filtroSlot?: (slot: PtSlo
             byArtigo.set(mat.artigo_id, t);
           }
           for (const v of mat.variantes ?? []) {
-            const gradeBase = v.grade_total; // forro tem grade PRÓPRIA por variante (não mais multiplicador do Tecido 1)
-            const metros = necessidadeVariante(mat.consumo, gradeBase, v.multiplicador);
+            // forro tem grade PRÓPRIA por variante (não mais multiplicador do Tecido 1); com perda e, no card cortado, pela enviada
+            const metros = metrosDaVariante(mat, v);
             if (metros <= 0) continue;
             const k = varKey(v);
             let vr = t.variantes.find((x) => x.key === k);
@@ -592,7 +606,7 @@ export function detalheOc(
     type Parcela = { vid: string | null; artigoId: string | null; tipo: string; numero: number; metros: number };
     const parcelas = new Map<string, Parcela>();
     for (const mat of slot.materiais ?? []) for (const v of mat.variantes ?? []) {
-      const metros = necessidadeVariante(mat.consumo, v.grade_total, v.multiplicador);
+      const metros = metrosDaVariante(mat, v);
       if (metros <= 0) continue;
       const tipo = mat.tipo ?? "tecido", numero = Number(mat.numero) || 1;
       if (v.variante_tecido_id) {
@@ -753,6 +767,10 @@ export type CoberturaVarRow = {
   fisico_m?: number;
   /** Reservado por OUTRAS coleções (só exibição do EST; a compra/`deficit_m` não usa). */
   reserva_outras_m?: number;
+  /** LOSS (17/dez): tudo que os cards CORTADOS da seleção já baixaram desta variante (só EXIBIÇÃO e a conta do Resumo ao vivo) e a parte disso que o servidor já
+   *  creditou no déficit (a baixa que a pedida bruta não cobre: rolo, OC fora do vínculo). Aditivas: prévia de servidor antigo não traz — conta 0. */
+  cortado_baixado_m?: number;
+  cortado_credito_m?: number;
 };
 
 /** Cobertura ESTÁVEL de UMA variante, derivada da prévia do servidor: `max(0, nec_servidor −
@@ -803,18 +821,19 @@ export function aComprarVivoPorArtigo(
 export function estoqueDoArtigo(
   cobertura: CoberturaVarRow[] | null | undefined,
   artigoId: string,
-): { recebido: number; prevReceb: number; fisico: number; reservaOutras: number; estLivre: number } {
-  let recebido = 0, prevReceb = 0, fisico = 0, reservaOutras = 0, livre = 0;
+): { recebido: number; prevReceb: number; fisico: number; reservaOutras: number; estLivre: number; cortadoBaixado: number } {
+  let recebido = 0, prevReceb = 0, fisico = 0, reservaOutras = 0, livre = 0, cortadoBaixado = 0;
   for (const c of cobertura ?? []) {
     if (c.artigo_id !== artigoId) continue;
     recebido += Number(c.recebido_m) || 0;
     prevReceb += Number(c.prev_receb_m) || 0;
     fisico += Number(c.fisico_m) || 0;
     reservaOutras += Number(c.reserva_outras_m) || 0;
+    cortadoBaixado += Number(c.cortado_baixado_m) || 0; // LOSS: só exibição (hover); linha sem a chave conta 0
     // EST do artigo = soma do `estLivre` POR VARIANTE (clampa cada uma em 0) — igual ao total do Modo Plano.
     livre += estLivre({ fisico_m: Number(c.fisico_m) || 0, prev_receb_m: Number(c.prev_receb_m) || 0, reserva_outras_m: Number(c.reserva_outras_m) || 0 });
   }
-  return { recebido, prevReceb, fisico, reservaOutras, estLivre: livre };
+  return { recebido, prevReceb, fisico, reservaOutras, estLivre: livre, cortadoBaixado };
 }
 
 /** Outras coleções (mesma loja) que usam o artigo — da chave `outras_colecoes` da prévia. Sem entrada ⇒ [].
@@ -885,13 +904,19 @@ export const estLivre = (v: { fisico_m: number; prev_receb_m: number; reserva_ou
 
 /** Linha do Resumo AO VIVO: PLAN = necessidade do RASCUNHO (cliente); EST = `estLivre` do SERVIDOR (físico/a chegar/reserva
  *  de outras coleções — não mudam com o rascunho). SOB/COMPR recalculam só para EXIBIÇÃO; a COMPRA real (wizard) segue o
- *  `deficit_m` do servidor, salvo. */
+ *  `deficit_m` do servidor, salvo.
+ *  LOSS (17/dez): `cortado_baixado_m` = o que os cards CORTADOS desta cor já baixaram do estoque — esse metro já saiu do EST (o `fisico` já o descontou) e
+ *  AINDA está no PLAN bruto (a enviada); contar os dois cobraria 2×. Então o que falta cobrir é o PLAN em ABERTO: `planAberto = max(0, plan − cortado)`;
+ *  `sob`/`compr` saem dele. O `plan` exibido continua o BRUTO (a enviada) e o `cortado` volta para o hover ("já cortado (baixado)").
+ *  Sem a chave (prévia de servidor antigo / cor nova do rascunho) = a conta de antes. */
 export function linhaResumoAoVivo(x: {
-  planRascunho: number; fisico_m: number; prev_receb_m: number; reserva_outras_m: number;
-}): { plan: number; est: number; sob: number; compr: number } {
+  planRascunho: number; fisico_m: number; prev_receb_m: number; reserva_outras_m: number; cortado_baixado_m?: number;
+}): { plan: number; est: number; sob: number; compr: number; cortado: number } {
   const plan = Number(x.planRascunho) || 0;
   const est = estLivre(x);
-  return { plan, est, sob: Math.max(0, est - plan), compr: Math.max(0, plan - est) };
+  const cortado = Math.max(0, Number(x.cortado_baixado_m) || 0);
+  const planAberto = Math.max(0, plan - cortado);
+  return { plan, est, sob: Math.max(0, est - planAberto), compr: Math.max(0, planAberto - est), cortado };
 }
 
 /** Cor NOVA do rascunho (ainda não salva ⇒ fora da `cobertura` do servidor). */

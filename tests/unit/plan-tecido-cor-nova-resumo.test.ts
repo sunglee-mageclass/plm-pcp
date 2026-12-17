@@ -55,7 +55,7 @@ describe("linhasCorNova", () => {
     const necViva = necessidadePorVarianteDaArvore(arv);
     const [l] = linhasCorNova(variantesNovasDoRascunho(arv, undefined, new Set()), [{ variante_tecido_id: "vNova", fisico: 20, a_receber: 10, reservado: 5 }], new Set());
     const r = linhaResumoAoVivo({ planRascunho: planVivoDaLinha(l.variante_tecido_id, necViva, true, l.nec_m), fisico_m: l.fisico_m, prev_receb_m: l.prev_receb_m, reserva_outras_m: l.reserva_outras_m });
-    expect(r).toEqual({ plan: 50, est: 25, sob: 0, compr: 25 });
+    expect(r).toEqual({ plan: 50, est: 25, sob: 0, compr: 25, cortado: 0 }); // LOSS (T4): `cortado` = 0 sem a chave `cortado_baixado_m` (cor nova do rascunho não tem baixa)
   });
 });
 

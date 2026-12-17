@@ -362,7 +362,7 @@ export function ResumoPanel({
               const nec = catTecMetros(cid); const comprar = aComprarCat(cid);
               // F3: estoque (real + a chegar) e "Também usado em" — só leitura da prévia; não altera nec./a comprar.
               const arts = artigosDaCategoria(cid);
-              const est = arts.reduce((a, aid) => { const e = estoqueDoArtigo(coberturaEstoque, aid); return { fisico: a.fisico + e.fisico, prevReceb: a.prevReceb + e.prevReceb, reservaOutras: a.reservaOutras + e.reservaOutras, livre: a.livre + e.estLivre }; }, { fisico: 0, prevReceb: 0, reservaOutras: 0, livre: 0 });
+              const est = arts.reduce((a, aid) => { const e = estoqueDoArtigo(coberturaEstoque, aid); return { fisico: a.fisico + e.fisico, prevReceb: a.prevReceb + e.prevReceb, reservaOutras: a.reservaOutras + e.reservaOutras, livre: a.livre + e.estLivre, cortadoBaixado: a.cortadoBaixado + e.cortadoBaixado }; }, { fisico: 0, prevReceb: 0, reservaOutras: 0, livre: 0, cortadoBaixado: 0 });
               const textoOutras = textoOutrasColecoes(arts.flatMap((aid) => outrasColecoesDoTecido(previa?.outras_colecoes, aid)), nMet);
               return (
                 <div key={cid} className="border-b px-2 py-1 text-xs">
@@ -378,6 +378,7 @@ export function ResumoPanel({
                           <div>Disponível (real): {nMet(est.fisico)} m</div>
                           <div>A chegar (pedido): {nMet(est.prevReceb)} m</div>
                           <div>Reservado por outras coleções: {nMet(est.reservaOutras)} m</div>
+                          {est.cortadoBaixado > 0 && <div>{`já cortado (baixado) ${nMet(est.cortadoBaixado)} m`} — já saiu do estoque e não entra de novo no a comprar</div>}
                         </InfoHover>
                       </span>
                     )}

@@ -55,6 +55,8 @@ type LinhaVariante = {
   fisico: number;
   prevReceb: number;
   reservaOutras: number;
+  /** LOSS (17/dez): o que os cards CORTADOS desta cor já baixaram — só hover ("já cortado (baixado)"); o `sob`/`compr` já saem do plano EM ABERTO (`linhaResumoAoVivo`). */
+  cortado: number;
   artigo_id: string;
 };
 
@@ -62,7 +64,7 @@ type LinhaVariante = {
 // ALFABÉTICO — a MESMA ordem do card (MaterialBlock: fornecedores por localeCompare, variantes por
 // cmpVar cor→apelido). Sem isso, no multi-fornecedor o resumo (ordem de chegada da RPC) desalinhava
 // linha-a-linha com o card (achado da revisão set/2026); alinhar só a 1ª variante não bastava.
-function agruparPorFornecedor(
+export function agruparPorFornecedor(
   linhas: (PreviaCoberturaRpc & { fornecedor: string })[],
   // Resumo AO VIVO: necessidade do RASCUNHO por variante_tecido_id. Variante fora do rascunho (ou cor só planejada, sem id) cai no `nec_m` do servidor.
   necViva?: ReadonlyMap<string, number>,
@@ -73,14 +75,15 @@ function agruparPorFornecedor(
   for (const c of linhas) {
     const { cor, apelido } = splitCorApelido(c.label);
     const planRascunho = planVivoDaLinha(c.variante_tecido_id, necViva, rascunhoCompleto, c.nec_m);
-    const { plan, est, sob, compr } = linhaResumoAoVivo({
+    const { plan, est, sob, compr, cortado } = linhaResumoAoVivo({
       planRascunho,
       fisico_m: Number(c.fisico_m) || 0,
       prev_receb_m: Number(c.prev_receb_m) || 0,
       reserva_outras_m: Number(c.reserva_outras_m) || 0,
+      cortado_baixado_m: Number(c.cortado_baixado_m) || 0, // LOSS: o que o card cortado já baixou não conta 2× (já saiu do EST e ainda está no PLAN bruto)
     });
     const arr = map.get(c.fornecedor) ?? map.set(c.fornecedor, []).get(c.fornecedor)!;
-    arr.push({ key: c.variante_tecido_id ?? `${c.artigo_id}-${c.label}`, cor, apelido, plan, est, sob, compr, fisico: Number(c.fisico_m) || 0, prevReceb: Number(c.prev_receb_m) || 0, reservaOutras: Number(c.reserva_outras_m) || 0, artigo_id: c.artigo_id });
+    arr.push({ key: c.variante_tecido_id ?? `${c.artigo_id}-${c.label}`, cor, apelido, plan, est, sob, compr, fisico: Number(c.fisico_m) || 0, prevReceb: Number(c.prev_receb_m) || 0, reservaOutras: Number(c.reserva_outras_m) || 0, cortado, artigo_id: c.artigo_id });
   }
   const cmp = (a: string, b: string) => a.localeCompare(b, "pt-BR", { sensitivity: "base" });
   return [...map.entries()]
@@ -96,7 +99,7 @@ function agruparPorFornecedor(
 // `marcarPrimeira` (só o resumo do TEC1 passa): põe `data-pt-resumo-var` na 1ª LINHA DE VARIANTE —
 // a âncora que o encaixe do topo mede (a linha real, NÃO o wrapper — o wrapper inclui o cabeçalho
 // "Variante·Plan·…" e mediria o lugar errado).
-function TabelaVariantes({ grupos, compact, marcarPrimeira }: { grupos: { fornecedor: string; itens: LinhaVariante[] }[]; compact?: boolean; marcarPrimeira?: boolean }) {
+export function TabelaVariantes({ grupos, compact, marcarPrimeira }: { grupos: { fornecedor: string; itens: LinhaVariante[] }[]; compact?: boolean; marcarPrimeira?: boolean }) {
   const totais = grupos.flatMap((g) => g.itens).reduce(
     (acc, v) => ({ plan: acc.plan + v.plan, est: acc.est + v.est, sob: acc.sob + v.sob, compr: acc.compr + v.compr }),
     { plan: 0, est: 0, sob: 0, compr: 0 },
@@ -143,11 +146,12 @@ function TabelaVariantes({ grupos, compact, marcarPrimeira }: { grupos: { fornec
                   <div>Disponível (real): {fmtMetros(v.fisico)} m</div>
                   <div>A chegar (pedido): {fmtMetros(v.prevReceb)} m</div>
                   <div>Reservado por outras coleções: {fmtMetros(v.reservaOutras)} m</div>
+                  {v.cortado > 0 && <div>{`já cortado (baixado) ${fmtMetros(v.cortado)} m`} — já saiu do estoque; o Plan está bruto e o Sob/Compr só contam o que falta cortar</div>}
                 </InfoHover>
               </span>
               <span className="text-right tabular-nums">{fmtMetros(v.plan)}</span>
               <span className="text-right tabular-nums text-emerald-700">{v.sob > 0 ? fmtMetros(v.sob) : "—"}</span>
-              <span className={`text-right tabular-nums ${v.compr > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{v.compr > 0 ? fmtMetros(v.compr) : "0"}</span>
+              <span className={`text-right tabular-nums ${v.compr > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}`} title={v.cortado > 0 ? `já cortado (baixado) ${fmtMetros(v.cortado)} m — não entra de novo no que falta comprar` : undefined}>{v.compr > 0 ? fmtMetros(v.compr) : "0"}</span>
             </div>
           ))}
         </div>

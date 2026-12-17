@@ -17,7 +17,11 @@ export type PtVariante = { id?: string; variante_tecido_id: string | null; varia
   // E1 delta da SOBRA (§13.2/§13.7): as 4 colunas de MARCA que o SERVIDOR grava (`plan_tecido_variantes`/`modelo_grades`; vêm da árvore e, no card, do `modelo_grades`):
   // `sobra_confirmada_por/_em` = quem/quando confirmou a sobra pela proporção desta cor; `grade_total_por/_em` = quem/quando colocou o TOTAL. SÓ de TELA: nunca vão ao banco (o servidor
   // as grava por `auth.uid()`; o Salvar as tira do payload — `semMarcasDeSobra`). A marca só vale enquanto total/tamanhos/proporção forem os da BASE lida (`estadoDaCorPt`).
-  sobra_confirmada_por?: string | null; sobra_confirmada_em?: string | null; grade_total_por?: string | null; grade_total_em?: string | null };
+  sobra_confirmada_por?: string | null; sobra_confirmada_em?: string | null; grade_total_por?: string | null; grade_total_em?: string | null;
+  // LOSS do tecido (17/dez): metragem ENVIADA à Explosão desta cor quando o card da vaga JÁ foi cortado (`cad_tecido_variantes.metragem_enviada`); NULL/ausente = card não cortado
+  // (a necessidade é a do plano, com perda). Inclusive 0 = cor sem linha na Explosão de card cortado (conta 0 — o servidor também). SÓ de tela, como `consumo_cad`: o Salvar não a manda
+  // (quem preenche é o Sheet, T5) e a conta é `metrosDaVariante` (calc.ts).
+  metragem_enviada?: number | null };
 // consumo_cad: MARCADOR de exibição (item 3c) — consumo confirmado no CAD (cad_tecidos.consumo_cad)
 // quando venceu; NÃO é gravado no plano (igual aos outros campos só-exibição artigo_nome/unidade…).
 // artigo_ids_extra: SUBSTITUTOS do material (set/2026, portado do Desenvolvimento — mesmo tecido de

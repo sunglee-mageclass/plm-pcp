@@ -32,6 +32,9 @@ export type PreviaCoberturaRpc = {
   recebido_m: number; prev_receb_m: number; fisico_m: number;
   // Reservado por OUTRAS coleções (core − reserva desta); só exibição do EST (compra/deficit_m não usa). Vem com muitas casas: exibir via fmtMetros.
   reserva_outras_m: number;
+  // LOSS (17/dez, aditivas — prévia de servidor antigo não traz): o que os cards CORTADOS da seleção já baixaram desta variante (só exibição: hover "já cortado (baixado)" e a conta do Resumo ao vivo)
+  // e a parte disso que o servidor já creditou no déficit (baixa que a pedida bruta não cobre — rolo, OC fora do vínculo).
+  cortado_baixado_m?: number; cortado_credito_m?: number;
 };
 // F3: outras coleções (mesma loja) que usam o MESMO artigo — alimenta o "i" "Também usado em" do Resumo.
 export type PreviaOutraColecaoRpc = {

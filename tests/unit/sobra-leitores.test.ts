@@ -175,7 +175,8 @@ describe("âncoras de fonte do veredito 72 × 74 (sobra-72x74.md)", () => {
 
   it("os leitores do lado 74 seguem no `modelo_grades.grade_total` (necessidade de tecido, pedido, kanban, planejado dos dashboards/OTB)", () => {
     const lado74: Array<[string, RegExp]> = [
-      ["src/lib/plan-tecido/calc.ts", /necessidadeVariante\(mat\.consumo, v\.grade_total, v\.multiplicador\)/],
+      // LOSS (T4): a leitura do `grade_total` da necessidade passou a ser a de `metrosDaVariante` (enviada vence; senão a conta com perda) — as 3 funções de necessidade a chamam
+      ["src/lib/plan-tecido/calc.ts", /metrosVariante\(mat\.consumo, mat\.loss_percent, v\.grade_total, v\.multiplicador\)/],
       ["src/components/planejamento/planejamento-detail/ficha/ficha-calc.ts", /gradeTotalGeral: e\.grades\.reduce\(\(s, g\) => s \+ \(g\.grade_total \|\| 0\), 0\)/],
       ["src/components/planejamento/planejamento-detail/ficha/envio-explosao.ts", /i\.grades\.reduce\(\(s, g\) => s \+ \(g\.grade_total \|\| 0\), 0\) <= 0/],
       ["src/lib/dashboard-comercial.ts", /num\(r\.grade_total\)/],
