@@ -358,16 +358,25 @@ SELECT coalesce(m.origem, '(sem card)') AS origem, count(*) AS linhas_incoerente
  WHERE coalesce(g.grade_total, 0) <> :somag GROUP BY ROLLUP(1) ORDER BY 1;
 SELECT count(*) AS blocos_duplicados FROM (SELECT 1 FROM public.modelo_tecidos WHERE modelo_id IS NOT NULL GROUP BY modelo_id, tipo, numero HAVING count(*) > 1) d
 \gset
+-- "linha incoerente" como a trava 180000 a entende: total <> soma E NÃO é uma sobra confirmada válida (depois da 175000 a marca existe; antes, a conta é a crua). Evita falso "decisão do dono" numa re-ida com o site já no ar.
+SELECT (to_regprocedure('public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)') IS NOT NULL AND to_regprocedure('public._e1_tamanhos_loja(uuid)') IS NOT NULL
+        AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.modelo_grades') AND a.attname = 'sobra_confirmada_em' AND NOT a.attisdropped)) AS tem_sobra
+\gset
+\if :tem_sobra
+  \set incoer 'coalesce(g.grade_total, 0) <> ' :somag ' AND NOT (g.sobra_confirmada_em IS NOT NULL AND EXISTS (SELECT 1 FROM public.modelos mm WHERE mm.id = g.modelo_id AND coalesce(mm.origem, ''interno'') = ''interno'' AND public._e1_sobra_aceita(g.grades, coalesce(g.grade_total, 0), coalesce(mm.proporcoes, ''{}''::jsonb), public._e1_tamanhos_loja(mm.tenant_id), mm.tamanho_tipo)))'
+\else
+  \set incoer 'coalesce(g.grade_total, 0) <> ' :somag
+\endif
 \echo '   E1b. Cards com CUSTO FECHADO e linha de grade incoerente (Ruling 95/101: a correção não os toca e a 180000 recusaria `correcao_pendente`; reabrir o custo REABRE TAMBÉM os 2 preços; decisão do DONO pelo painel — e ANTES de gerar a lista da correção, porque muda o hash):'
 SELECT t.nome AS loja, coalesce(nullif(m.ref, ''), '(sem REF)') AS ref, m.nome AS card, m.custo_fechado_em::date AS custo_fechado_em, m.custo_fechado_por_nome AS fechado_por,
        (m.preco_varejo_fechado_em IS NOT NULL) AS preco_varejo_fechado, (m.preco_atacado_fechado_em IS NOT NULL) AS preco_atacado_fechado,
-       (SELECT count(*) FROM public.modelo_grades g WHERE g.modelo_id = m.id AND coalesce(g.grade_total, 0) <> :somag) AS linhas_incoerentes
+       (SELECT count(*) FROM public.modelo_grades g WHERE g.modelo_id = m.id AND :incoer) AS linhas_incoerentes
   FROM public.modelos m JOIN public.tenants t ON t.id = m.tenant_id
  WHERE m.custo_fechado_em IS NOT NULL
-   AND EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = m.id AND coalesce(g.grade_total, 0) <> :somag)
+   AND EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = m.id AND :incoer)
  ORDER BY 1, 3;
 SELECT count(*) AS custo_fechado_total,
-       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = m.id AND coalesce(g.grade_total, 0) <> :somag)) AS custo_fechado_incoerente
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = m.id AND :incoer)) AS custo_fechado_incoerente
   FROM public.modelos m WHERE m.custo_fechado_em IS NOT NULL
 \gset
 -- (1) card com sobra confirmada cuja marca JÁ não vale com a proporção de hoje (a 340000 recusaria `proporcao_marca_pendente`); só existe depois da 175000
