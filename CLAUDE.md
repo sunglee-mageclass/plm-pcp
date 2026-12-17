@@ -2653,7 +2653,7 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   SOZINHO (PostgREST, aba velha no dia do deploy, `salvar_card_planejamento` só com o cabeçalho, `_salvar_cad_completo_core` com `_grades` vazio) deixava a cor com uma marca
   que só valia para a proporção de antes. Cria `fn_e1_proporcao_marca()` (DEFINER, `search_path=public`, REVOKE de PUBLIC/anon/authenticated, EXECUTE só `service_role`) e o
   **CONSTRAINT TRIGGER ADIADO** `trg_e1_proporcao_marca` (`AFTER UPDATE OF proporcoes ON modelos DEFERRABLE INITIALLY DEFERRED`, `WHEN OLD.proporcoes IS DISTINCT FROM NEW.proporcoes`).
-  **No COMMIT** relê a linha viva e recusa (`P0001`, ASCII, `grade_nao_fecha: v<n> total <t> soma <s>` — o texto que a tela já traduz) SÓ quando uma cor do card interno tem
+  **No COMMIT** relê a linha viva e recusa (`P0001`, ASCII, `grade_nao_fecha: v<n> total <t> soma <s>` — o texto que a tela NOVA traduz; a aba velha mostra o texto cru até recarregar, como na trava 180000) SÓ quando uma cor do card interno tem
   marca (`sobra_confirmada_em`), total ≠ soma e `_e1_sobra_aceita` já não aceita a forma com a proporção final; **não apaga a marca** (recusa a transação). Passa: proporção equivalente
   (2-4-6-6 de 1-2-3-3), cor sem marca, marca com total = soma, card não interno, INSERT. ⚠️ **ADIADO de propósito:** o Salvar do Sheet grava o cabeçalho ANTES do BOM e o
   `_e1_grade_gravar` grava a proporção ANTES das linhas — um gatilho imediato recusaria um Salvar correto (teste "contra-prova do ADIADO"). `tamanho_tipo` fora do `OF`

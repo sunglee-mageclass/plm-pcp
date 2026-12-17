@@ -8,7 +8,7 @@
 --      anon e authenticated; EXECUTE so service_role = o mesmo ACL de fn_modelo_grade_fecha). RELE a linha viva de modelos (o NEW de um evento adiado pode estar velho). Card apagado ou nao interno (PA/PI/revenda/
 --      importado: nao ha sobra pela proporcao) = nada a conferir. Para cada cor do card COM a marca (sobra_confirmada_em) e total (NULL conta 0) <> soma dos tamanhos (a MESMA soma por valor da trava e do gravador
 --      unico): se `_e1_sobra_aceita(grades, total, proporcao de agora, _e1_tamanhos_loja(loja), tamanho_tipo)` for falso, a marca deixou de valer = RAISE 'grade_nao_fecha: v% total % soma %' USING ERRCODE = 'P0001'
---      (ASCII; o texto que a trava e o gravador unico ja usam e que a tela ja traduz com a cor e os dois numeros: mensagemBackend, src/lib/erro-mensagem.ts). RECUSA a transacao; NAO apaga a marca (apagar
+--      (ASCII; o texto que a trava e o gravador unico ja usam e que a tela NOVA ja traduz com a cor e os dois numeros: mensagemBackend, src/lib/erro-mensagem.ts; a aba VELHA mostra o texto cru ate recarregar, como na trava 180000). RECUSA a transacao; NAO apaga a marca (apagar
 --      deixaria "sobra sem confirmacao", que a trava recusa). Passa: proporcao equivalente (2-4-6-6 de 1-2-3-3: os pesos reduzidos sao os mesmos), cor SEM marca, marca com total = soma, card nao interno.
 --      tamanho_tipo NAO entra no gatilho: `_e1_sobra_aceita` chama `_e1_pesos_reduzidos`/`_e1_destrinchar`, que so usam o tipo no ramo sem proporcao inteira (o maior resto), onde `_e1_sobra_aceita` ja devolveu falso.
 --   2) CONSTRAINT TRIGGER trg_e1_proporcao_marca AFTER UPDATE OF proporcoes ON public.modelos DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.proporcoes IS DISTINCT FROM NEW.proporcoes). ADIADO (roda no COMMIT)
@@ -26,7 +26,7 @@
 --   ESCRITA em modelos por uns milissegundos, a leitura segue. LOCK TABLE public.modelos IN SHARE ROW EXCLUSIVE MODE explicito antes da contagem (a mesma trava, na ordem certa). CREATE TRIGGER NAO pega as tabelas
 --   de auth/storage/realtime (so o DROP TRIGGER pega, via supautils: ver o _down_drop). A funcao (CREATE OR REPLACE) so mexe no catalogo. Nada mais.
 -- DEPLOY: banco ANTES do SITE, no kit conjunto do Deploy A, DEPOIS da 330000 e em horario calmo (... 300000 -> 310000 -> 320000 -> 330000 -> 340000 -> SITE); exige a trava (180000) viva. Site velho + banco novo: a
---   proporcao mudada por aba velha numa cor com marca que deixa de valer e RECUSADA no Salvar (era o defeito). Site novo + banco velho: so a tela protege (a API direta segue sem guarda).
+--   proporcao mudada por aba velha numa cor com marca que deixa de valer e RECUSADA no Salvar (era o defeito) - a aba velha mostra a mensagem crua `grade_nao_fecha: ...` ate recarregar a pagina (igual a trava 180000). Site novo + banco velho: so a tela protege (a API direta segue sem guarda).
 -- VOLTA (LIFO; o SITE volta PRIMEIRO): SITE -> 20261231340000_e1_proporcao_marca_down (o FREIO: SO `CREATE OR REPLACE FUNCTION` neutro - `RETURN NULL`; o gatilho FICA; nenhuma trava de tabela, qualquer hora) ANTES
 --   do 20261231330000_e1_replicar_vaga_com_dados_down e do 180000_down. O 20261231340000_e1_proporcao_marca_down_drop (DROP TRIGGER + DROP FUNCTION) e opcional, DEPOIS de todos os _down e em HORARIO CALMO.
 --   COM A 340000 VIVA RECUSAM (guarda deles; desfazer a 340000 antes): 20261231175000_e1_sobra_regra_down (e1b7_down: "ainda usam as funcoes da 175000" - a funcao cita `_e1_sobra_aceita`).
