@@ -63,6 +63,32 @@ export type CardSalvar = {
   materiais: MaterialSalvar[];
 };
 
+/**
+ * O `_slots[i]` do RPC `plan_tecido_criar_cards` (UM lugar só: o "Criar cards" em lote e o "Criar vaga vazia" montam a MESMA forma). Debugger O-6: o servidor só HERDA a família (o mix reservado pela
+ * vaga, decisão 9) se o `mix_id` VIER no payload — `_plan_tecido_criar_card_core` lê `_slot->>'mix_id'` —, e a tela nunca o mandava: o card nascia com `modelos.mix_id` NULL, fora da família que a vaga
+ * já tinha (a vaga seguia "na família", o card não). Pré-existente ao Deploy A (o 61º já era assim). `materiais` = o `materiaisDoSlot` do lote (a vaga vazia vai sem materiais).
+ */
+export function slotParaCriarCard(
+  slot: PtSlot, subcolecaoId: string | null,
+  o: { materiais: MaterialSalvar[]; vazio?: boolean },
+) {
+  const vazio = o.vazio === true;
+  return {
+    nome: vazio ? null : slot.nome ?? null, ref: vazio ? null : slot.ref ?? null, slot_id: slot.id ?? null,
+    linha_id: slot.linha_id ?? null, categoria_id: vazio ? null : slot.categoria_id ?? null,
+    subcolecao_id: subcolecaoId,
+    // a família (mix) reservada pela vaga: o card nasce nela (null = a vaga não tem família)
+    mix_id: slot.mix_id ?? null,
+    preco_venda: vazio ? null : slot.preco_venda ?? null,
+    custo_terceirizados_previsto: 0, // inerte: a MO nasce por-serviço no Planejamento (modelo_servico_mo)
+    custo_simulado: vazio ? {} : slot.custo_simulado ?? {},
+    referencia_paths: vazio ? [] : slot.referencia_paths ?? [],
+    materiais: o.materiais,
+    // "Tamanho em" da vaga (P-119 A): o servidor usa primeiro o valor SALVO da vaga (o ensureSaved já gravou); este é o fallback validado.
+    tamanho_tipo: slot.tamanho_tipo ?? null,
+  };
+}
+
 /** O payload `materiais` de UM card (Salvar único e "Criar card" — a mesma conta). Só tecido e forro (a entretela nunca é do Plan. Tecido, P2 = A).
  *
  *  Tecido 1: a cor com peças vai com `grade_total` e SEM tamanhos (o banco destrincha). A cor NÃO USADA (0 pç ou "x") NÃO ENTRA NO CARD (P3 = B): vai com

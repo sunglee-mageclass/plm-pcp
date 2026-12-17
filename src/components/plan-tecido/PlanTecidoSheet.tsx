@@ -36,7 +36,7 @@ import type { PtArvore, PtMaterial, PtVariante, PtSlot, PtSub } from "@/lib/plan
 import { ModelCard } from "@/components/plan-tecido/ModelCard";
 import {
   SobrescritaPendenteError, SobraPendenteError, aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, cardsSemCorComPecas, comMarcasDoServidor, conduzirCriarCards, criarCardsSeLivre, idsDosAutoresDaSobra, materiaisDoSlot, motivoTravado,
-  semMarcasDeSobra, slotsParaConfirmar, sobraPendentes, textoAvisos, textoErroGradeNaoFecha, textoErroSobraNaoConfirmada, textoPulados,
+  semMarcasDeSobra, slotParaCriarCard, slotsParaConfirmar, sobraPendentes, textoAvisos, textoErroGradeNaoFecha, textoErroSobraNaoConfirmada, textoPulados,
   type AvisoSalvar, type CardSalvar, type PuladoSalvar, type ResultadoCriarCards,
 } from "@/lib/plan-tecido/salvar-cards";
 import { criarPortaoDoDialogo, desfechoDoSalvar, garantirSalvoComPortao, novoSalvarEmVoo, registrarEdicaoEmVoo, salvarAposConfirmar, type SalvarEmVoo } from "@/lib/plan-tecido/salvar-em-voo";
@@ -1745,19 +1745,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
         abrirDialogo: (lista) => abrirSobra(lista, "criar"),
         criar: async () => {
           if (itens.length === 0) return;
-          const _slots = itens.map(({ slot, subcolecaoId }) => ({
-            nome: slot.nome ?? null, ref: slot.ref ?? null, slot_id: slot.id ?? null,
-            linha_id: slot.linha_id ?? null, categoria_id: slot.categoria_id ?? null,
-            subcolecao_id: subcolecaoId,
-            preco_venda: slot.preco_venda ?? null,
-            custo_terceirizados_previsto: 0, // inerte: a MO nasce por-serviço no Planejamento (modelo_servico_mo)
-            custo_simulado: slot.custo_simulado ?? {},
-            referencia_paths: slot.referencia_paths ?? [],
-            materiais: materiaisDoSlot(slot, distribOn, sobraDoCriar), // P3 = B: a cor sem peças não entra no card (o banco a tira); sem tamanhos (a conta única é do banco); `confirma_sobra` nas cores confirmadas no diálogo (E1 delta da sobra)
-            // "Tamanho em" da vaga (P-119 A): o servidor usa primeiro o valor SALVO da vaga (o ensureSaved acima já gravou);
-            // este é o fallback validado.
-            tamanho_tipo: slot.tamanho_tipo ?? null,
-          }));
+          // Debugger O-6: o payload sai de `slotParaCriarCard` (leva o `mix_id` da vaga: o card nasce na família que ela já tinha). `materiais`: P3 = B (a cor sem peças não entra no card; o banco a tira), sem tamanhos
+          // (a conta única é do banco), `confirma_sobra` nas cores confirmadas no diálogo (E1 delta da sobra).
+          const _slots = itens.map(({ slot, subcolecaoId }) => slotParaCriarCard(slot, subcolecaoId, { materiais: materiaisDoSlot(slot, distribOn, sobraDoCriar) }));
           const { data, error } = await supabase.rpc("plan_tecido_criar_cards" as any, { _colecao_id: colecaoId, _slots });
           if (error) throw error;
           const criados = (data ?? []) as { slot_id: string; modelo_id: string }[];
@@ -1841,13 +1831,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     setCriandoCards(true);
     try {
       if (!(await ensureSaved())) return;
-      const _slots = [{
-        nome: null, ref: null, slot_id: slot.id,
-        linha_id: slot.linha_id ?? null, categoria_id: null,
-        subcolecao_id: subcolecaoId,
-        preco_venda: null, custo_terceirizados_previsto: 0, custo_simulado: {},
-        referencia_paths: [], materiais: [], tamanho_tipo: slot.tamanho_tipo ?? null,
-      }];
+      const _slots = [slotParaCriarCard(slot, subcolecaoId, { materiais: [], vazio: true })]; // Debugger O-6: leva o `mix_id` da vaga
       const { data, error } = await supabase.rpc("plan_tecido_criar_cards" as any, { _colecao_id: colecaoId, _slots });
       if (error) throw error;
       const criados = (data ?? []) as { slot_id: string; modelo_id: string }[];
