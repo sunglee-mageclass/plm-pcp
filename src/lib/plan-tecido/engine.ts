@@ -26,8 +26,9 @@ export function marcasDe(o: Partial<MarcasDaGrade> | null | undefined): MarcasDa
 }
 
 /** Uma cor (variante) do BOM de um card real, como `modelosReaisDe` a monta. `metragem_enviada` (LOSS do tecido, 17/dez) = a metragem que a EXPLOSÃO enviou ao corte para esta cor, quando o card
- *  da vaga JÁ foi cortado (`cad.enviado_corte` com alguma enviada > 0): então TODA cor do material recebe um número (0 = cor sem linha na Explosão — o servidor também conta 0 nela) e a tela
- *  conta por ele (`metrosDaVariante`). `null` = card não cortado (ou cortado sem nenhuma enviada > 0): vale o plano, com a perda. Marcador SÓ de tela — o Salvar não o grava. */
+ *  da vaga JÁ foi cortado (`cad.enviado_corte` com alguma enviada > 0): então TODA cor do card recebe um número — o Σ da Explosão POR VARIANTE (qualquer bloco, como o servidor) na 1ª ocorrência da cor e 0
+ *  nas repetidas e nas cores sem linha na Explosão (o servidor também conta 0 nelas) — e a tela conta por ele (`metrosDaVariante`). `null` = card não cortado (ou cortado sem nenhuma enviada > 0):
+ *  vale o plano, com a perda. Marcador SÓ de tela — o Salvar de CARDS (`_cards`) não o grava (o `_arvore` o leva no jsonb e o servidor o ignora, como `consumo_cad`). */
 export type ModeloRealVariante = {
   variante_tecido_id: string; ordem: number; multiplicador: number; cor_nome?: string | null; label?: string | null; cor_id?: string | null; cor_apelido_id?: string | null;
   complementa_variante_ids?: string[] | null; metragem_enviada?: number | null;

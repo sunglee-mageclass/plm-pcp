@@ -27,21 +27,27 @@ export function modelosReaisDe(modelosDb: ReadonlyArray<any> | null | undefined,
       const c = Number(ct?.consumo_cad) || 0;
       if (c > 0) cadConsumo.set(`${ct.tipo ?? "tecido"}|${Number(ct.numero) || 1}`, c);
     }
-    // LOSS do tecido (17/dez) — [RF-2]: card JÁ cortado (`cad.enviado_corte`) com ALGUMA metragem enviada à Explosão > 0 conta por ela, não pelo plano. `enviadas` = `${tipo}|${numero}|${variante}` → Σ da
-    // `cad_tecido_variantes.metragem_enviada` (só > 0; a duplicata soma, como o `group by` do ramo (b) do servidor). Cortado: TODA cor de cada material recebe o número da Explosão (`?? 0` = a cor
-    // não tem linha lá: o servidor também conta 0 para ela). Não cortado — ou cortado SEM nenhuma enviada > 0 (§9: segue pelo plano) — recebe `null` e a tela conta consumo × (1 + perda) × grade.
+    // LOSS do tecido (17/dez) — [RF-2]/I1: card JÁ cortado (`cad.enviado_corte`) com ALGUMA metragem enviada à Explosão > 0 conta por ela, não pelo plano. A regra é a do ramo (b) do SERVIDOR
+    // (`_plan_tecido_nec_variante_core`, migration 370000): a enviada é SOMADA POR VARIANTE (`group by artigo, variante`) sobre TODAS as linhas da Explosão do card — o tipo/número do bloco
+    // da Explosão NÃO entra (mesmo artigo em 2 blocos, ou a mesma cor em 2 blocos, conta junto). `enviadas` = `variante_tecido_id` → Σ da `cad_tecido_variantes.metragem_enviada` (só > 0 e só com variante).
+    // Cortado: o total da cor vai para a 1ª ocorrência dela nos materiais do card (as repetidas levam 0 — `necVivoPorVariante` soma as ocorrências, então o total não conta 2×) e TODA cor sem linha
+    // na Explosão recebe 0 (o servidor também conta 0 nela). Não cortado — ou cortado SEM nenhuma enviada > 0 (§9: segue pelo plano) — recebe `null` e a tela conta consumo × (1 + perda) × grade.
     // MESMA regra de `marcadoresCortadoDo` (tests/integration/loss-helpers.ts), que prova a paridade tela × servidor (8.f).
     const enviadas = new Map<string, number>();
     for (const ct of (m.cad?.[0]?.cad_tecidos ?? []) as any[]) {
       for (const cv of (ct?.cad_tecido_variantes ?? []) as any[]) {
         const env = Number(cv?.metragem_enviada) || 0;
-        if (env > 0 && cv?.variante_tecido_id) {
-          const k = `${ct.tipo ?? "tecido"}|${Number(ct.numero) || 1}|${cv.variante_tecido_id}`;
-          enviadas.set(k, (enviadas.get(k) ?? 0) + env);
-        }
+        if (env > 0 && cv?.variante_tecido_id) enviadas.set(cv.variante_tecido_id, (enviadas.get(cv.variante_tecido_id) ?? 0) + env);
       }
     }
     const cortado = !!m.cad?.[0]?.enviado_corte && enviadas.size > 0;
+    const jaEntregues = new Set<string>(); // variantes cujo total já foi para a 1ª ocorrência
+    const enviadaDaOcorrencia = (vid: string): number | null => {
+      if (!cortado) return null;
+      if (jaEntregues.has(vid)) return 0;
+      jaEntregues.add(vid);
+      return enviadas.get(vid) ?? 0;
+    };
     const matByArtigo = new Map<string, ModeloRealMaterial>();
     const materialFor = (artigoId: string | null, artigoDet: any, refBlock: any): ModeloRealMaterial => {
       const key = artigoId ?? `__null_${refBlock?.numero ?? "x"}`;
@@ -89,7 +95,7 @@ export function modelosReaisDe(modelosDb: ReadonlyArray<any> | null | undefined,
           cor_id: (v.variante?.cor_id ?? null) as string | null,
           cor_apelido_id: (v.variante?.cor_apelido_id ?? null) as string | null,
           complementa_variante_ids: Array.isArray(v.complementa_variante_ids) ? (v.complementa_variante_ids as string[]) : null,
-          metragem_enviada: cortado ? (enviadas.get(`${mat.tipo}|${mat.numero}|${v.variante_tecido_id}`) ?? 0) : null,
+          metragem_enviada: enviadaDaOcorrencia(v.variante_tecido_id),
         });
       }
     }

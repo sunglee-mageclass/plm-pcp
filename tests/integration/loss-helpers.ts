@@ -86,14 +86,15 @@ export function md5LossSucessor(sig: string, pinado: string): string[] {
 type VarianteComEnviada = PtVariante & { metragem_enviada?: number | null };
 
 /**
- * Carimba `metragem_enviada` na árvore do `_plan_tecido_arvore_core` com a MESMA regra do Sheet (T5, [RF-2]): card (modelo) cujo CAD `enviado_corte` tem ALGUMA
- * `cad_tecido_variantes.metragem_enviada > 0` (com variante) → TODA variante de cada material da vaga recebe o número da Explosão para (tipo, número, variante) — 0 se a Explosão não
- * tem linha dessa cor (a necessidade do servidor conta 0 para ela: ramo b) —; demais vagas (sem card, card não cortado, cortado SEM nenhuma enviada: §9 segue pelo plano) → `null`.
+ * Carimba `metragem_enviada` na árvore do `_plan_tecido_arvore_core` com a MESMA regra do Sheet (T5, [RF-2] + I1): card (modelo) cujo CAD `enviado_corte` tem ALGUMA
+ * `cad_tecido_variantes.metragem_enviada > 0` (com variante) → a enviada é SOMADA POR VARIANTE sobre TODAS as linhas da Explosão do card — como o `group by (artigo, variante)` do ramo (b) do servidor
+ * (370000), que NÃO olha o tipo/número do bloco da Explosão — e o total vai para a 1ª ocorrência da cor nos materiais da vaga (as repetidas levam 0: o `necVivoPorVariante` soma as ocorrências); TODA outra
+ * variante da vaga recebe 0 (a necessidade do servidor conta 0 para ela); demais vagas (sem card, card não cortado, cortado SEM nenhuma enviada: §9 segue pelo plano) → `null`.
  * Devolve uma árvore NOVA (não muta a de entrada). A cor que só existe na Explosão (RF-1) não está na árvore e continua de fora: a paridade ao vivo só vale nas variantes presentes nos 2 lados.
  */
 export async function marcadoresCortadoDo(c: Client, colecaoId: string, arv: PtArvore): Promise<PtArvore> {
   const { rows } = await c.query(
-    `SELECT cd.modelo_id AS modelo, ct.tipo AS tipo, ct.numero AS numero, ctv.variante_tecido_id AS v, ctv.metragem_enviada::float8 AS env
+    `SELECT cd.modelo_id AS modelo, ctv.variante_tecido_id AS v, ctv.metragem_enviada::float8 AS env
        FROM cad cd
        JOIN modelos mo ON mo.id = cd.modelo_id AND mo.colecao_id = $1
        JOIN cad_tecidos ct ON ct.cad_id = cd.id
@@ -102,12 +103,14 @@ export async function marcadoresCortadoDo(c: Client, colecaoId: string, arv: PtA
     [colecaoId],
   );
   const algumaEnviada = new Set<string>();
-  const enviada = new Map<string, number>(); // `${modelo}|${tipo}|${numero}|${variante}`
-  for (const r of rows as { modelo: string; tipo: string; numero: number; v: string | null; env: number | null }[]) {
+  const enviada = new Map<string, number>(); // `${modelo}|${variante}` → Σ (qualquer bloco da Explosão)
+  for (const r of rows as { modelo: string; v: string | null; env: number | null }[]) {
     if (r.v == null) continue;
-    if ((r.env ?? 0) > 0) algumaEnviada.add(r.modelo);
-    const k = `${r.modelo}|${r.tipo}|${r.numero}|${r.v}`;
-    enviada.set(k, (enviada.get(k) ?? 0) + (r.env ?? 0));
+    if ((r.env ?? 0) > 0) {
+      algumaEnviada.add(r.modelo);
+      const k = `${r.modelo}|${r.v}`;
+      enviada.set(k, (enviada.get(k) ?? 0) + (r.env ?? 0));
+    }
   }
   return {
     ...arv,
@@ -115,17 +118,23 @@ export async function marcadoresCortadoDo(c: Client, colecaoId: string, arv: PtA
       ...sub,
       linhas: (sub.linhas ?? []).map((ln) => ({
         ...ln,
-        slots: (ln.slots ?? []).map((sl) => ({
-          ...sl,
-          materiais: (sl.materiais ?? []).map((mat) => ({
-            ...mat,
-            variantes: (mat.variantes ?? []).map((v): VarianteComEnviada => {
-              const cortadoComEnviada = sl.modelo_id != null && algumaEnviada.has(sl.modelo_id);
-              if (!cortadoComEnviada) return { ...v, metragem_enviada: null };
-              return { ...v, metragem_enviada: enviada.get(`${sl.modelo_id}|${mat.tipo}|${mat.numero}|${v.variante_tecido_id}`) ?? 0 };
-            }),
-          })),
-        })),
+        slots: (ln.slots ?? []).map((sl) => {
+          const cortadoComEnviada = sl.modelo_id != null && algumaEnviada.has(sl.modelo_id);
+          const jaEntregues = new Set<string>(); // por vaga: o total da cor vai para a 1ª ocorrência
+          return {
+            ...sl,
+            materiais: (sl.materiais ?? []).map((mat) => ({
+              ...mat,
+              variantes: (mat.variantes ?? []).map((v): VarianteComEnviada => {
+                if (!cortadoComEnviada) return { ...v, metragem_enviada: null };
+                const vid = v.variante_tecido_id;
+                if (!vid || jaEntregues.has(vid)) return { ...v, metragem_enviada: 0 };
+                jaEntregues.add(vid);
+                return { ...v, metragem_enviada: enviada.get(`${sl.modelo_id}|${vid}`) ?? 0 };
+              }),
+            })),
+          };
+        }),
       })),
     })),
   };

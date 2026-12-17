@@ -10,7 +10,6 @@ import {
   arvoreComConfirmacoes, cardsParaSalvar, cardsSemCorComPecas, materiaisDoSlot, motivoTravado, rotuloTravado, semMarcasDeSobra, slotsParaConfirmar, textoAvisos, textoErroGradeNaoFecha, textoPulados,
   type AvisoSalvar, type MotivoTravado,
 } from "@/lib/plan-tecido/salvar-cards";
-import { clampLoss } from "@/lib/plan-tecido/calc";
 import { definirBase, type Distribuicao } from "@/lib/distribuicao-produto";
 import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 
@@ -290,30 +289,27 @@ describe("textoErroGradeNaoFecha — o chamador resolve a cor pelo vN (a mensage
 });
 
 
-// LOSS do tecido (T5): a perda % vai ao banco, a metragem ENVIADA (marcador de tela do card cortado) não.
-describe("LOSS T5 — `_cards`: leva `loss_percent` (clampado) e NÃO leva `metragem_enviada`", () => {
+// LOSS do tecido (T5): a perda % vai ao banco, a metragem ENVIADA (marcador de tela do card cortado) não. O CLAMP 0..100 (2 casas) NÃO mora aqui: o Salvar manda o `loss_percent` do material como
+// está e a barreira é o campo da tela (`clampLoss` no `onChange` do MaterialBlock) — a prova "digitei 150 → o payload leva 100" é o teste de render `plan-tecido-loss-render` (campo → estado → `materiaisDoSlot`).
+describe("LOSS T5 — `_cards`: leva o `loss_percent` do material e NÃO leva `metragem_enviada`", () => {
   const CORTADO = mat("tecido", 1, [
     v("vt-azul", "azul", 40, { metragem_enviada: 127.8 }),
     v("vt-verde", "verde", 60, { ordem: 2, metragem_enviada: 0 }),
     v("vt-preto", "preto", 20, { ordem: 3, metragem_enviada: null }),
-  ], { loss_percent: clampLoss(150) });
+  ], { loss_percent: 7.5 });
 
-  it("o material do card vai com a perda já clampada (150 digitado → 100) e nenhuma variante leva `metragem_enviada` (VarianteSalvar é um objeto explícito)", () => {
+  it("o material do card vai com a perda que tem (7,5) e nenhuma variante leva `metragem_enviada` (VarianteSalvar é um objeto explícito)", () => {
     const [c] = cardsParaSalvar(arv(slot([CORTADO])), new Set(["s1"]), LIVRE, false, NADA);
-    expect(c.materiais[0].loss_percent).toBe(100);
+    expect(c.materiais[0].loss_percent).toBe(7.5);
     expect(c.materiais[0].variantes).toHaveLength(3);
     for (const vr of c.materiais[0].variantes) expect(Object.keys(vr), vr.variante_tecido_id).not.toContain("metragem_enviada");
     expect(JSON.stringify(c)).not.toContain("metragem_enviada");
   });
 
-  it("`materiaisDoSlot` (o mesmo payload do Criar card) idem; perda vazia/negativa digitada já chega 0 (clampLoss) — nunca NaN/negativo ao banco", () => {
+  it("`materiaisDoSlot` (o mesmo payload do Criar card) idem: perda 7,5 e nenhuma `metragem_enviada`", () => {
     const [m] = materiaisDoSlot(slot([CORTADO]), false);
-    expect(m.loss_percent).toBe(100);
+    expect(m.loss_percent).toBe(7.5);
     expect(JSON.stringify(m)).not.toContain("metragem_enviada");
-    for (const digitado of ["", "-3", "abc", undefined, null]) {
-      const [x] = materiaisDoSlot(slot([mat("tecido", 1, [v("vt-azul", "azul", 40)], { loss_percent: clampLoss(digitado) })]), false);
-      expect(x.loss_percent, String(digitado)).toBe(0);
-    }
   });
 
   it("vaga SEM card: a perda vai pelo `_arvore` (o plano a grava) — `semMarcasDeSobra`/`arvoreComConfirmacoes` não a mexem", () => {

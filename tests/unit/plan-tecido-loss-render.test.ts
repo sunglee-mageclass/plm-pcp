@@ -14,7 +14,8 @@ import { resolve } from "node:path";
 import { modelosReaisDe } from "@/lib/plan-tecido/modelos-reais";
 import { semearComModelos } from "@/lib/plan-tecido/engine";
 import { necVivoPorVariante } from "@/lib/plan-tecido/calc";
-import type { PtMaterial, PtVariante } from "@/lib/plan-tecido/types";
+import { materiaisDoSlot, cardsParaSalvar } from "@/lib/plan-tecido/salvar-cards";
+import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 import { OPVC1596_CORES, OPVC1596_ENVIADA_TOTAL, OPVC1596_PLANO_COM_PERDA_TOTAL, cadOpvc, linhaModeloOpvc1596 } from "../fixtures/loss-opvc1596";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -183,6 +184,38 @@ describe("MaterialBlock — campo 'perda %' da vaga (LOSS T5) [RF-4]", () => {
     expect(ultimo()).toMatchObject({ id: "mat-1", consumo: 2.5, artigo_id: "art1" });
   });
 
+  it("[RF-4] 2 casas como o `numeric(5,2)` do banco: digitar 5,555 → o material sai com 5.56 (e 5,554 → 5.55)", async () => {
+    const { host, onChange } = await montarBloco(material([cor("v1", "Azul", 80)]), { comCard: false });
+    const el = campoPerda(host)!;
+    await digitar(el, "5,555");
+    expect((onChange.mock.calls.at(-1)![0] as PtMaterial).loss_percent).toBe(5.56);
+    await digitar(el, "5,554");
+    expect((onChange.mock.calls.at(-1)![0] as PtMaterial).loss_percent).toBe(5.55);
+  });
+
+  it("[RF-4] do campo ao payload do Salvar: o que o campo entrega ao estado é o que `materiaisDoSlot`/`cardsParaSalvar` mandam (150 → 100; -3 → 0; 5,555 → 5.56) — se o clamp sair do campo, este teste cai", async () => {
+    let atual: PtMaterial = material([cor("v1", "Azul", 80)], { loss_percent: 5 });
+    const onChange = (n: PtMaterial) => { atual = n; };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    bloco = { root, host };
+    await act(async () => {
+      root.render(createElement(QueryClientProvider, { client: qc }, createElement(MaterialBlock, { material: atual, onChange, onRemove: () => {}, comCard: false } as any)));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const el = campoPerda(host)!;
+    const slotCom = (m: PtMaterial): PtSlot => ({ id: "s1", modelo_id: "m1", materiais: [m] }) as PtSlot;
+    const arvoreDe1 = (sl: PtSlot): PtArvore => ({ colecao_id: "c", subcolecoes: [{ subcolecao_id: null, ordem: 0, linhas: [{ linha_id: null, categoria_id: null, ordem: 0, slots: [sl] }] }] });
+    for (const [digitado, esperado] of [["150", 100], ["-3", 0], ["5,555", 5.56]] as const) {
+      await digitar(el, digitado);
+      expect(materiaisDoSlot(slotCom(atual), false)[0].loss_percent, `materiaisDoSlot ← ${digitado}`).toBe(esperado);
+      const [c] = cardsParaSalvar(arvoreDe1(slotCom(atual)), new Set(["s1"]), () => null, false, new Set());
+      expect(c.materiais[0].loss_percent, `_cards ← ${digitado}`).toBe(esperado);
+    }
+  });
+
   it("vaga COM card: campo travado (disabled) com o aviso 'a perda vem do card — edite no Planejamento' (no campo e no hover do desabilitado)", async () => {
     const { host, onChange } = await montarBloco(material([cor("v1", "Azul", 80)]), { comCard: true });
     const el = campoPerda(host)!;
@@ -283,5 +316,19 @@ describe("O1 — a metragem enviada chega ao Modo Plano (OPVC1596)", () => {
     const itens = await montarModoPlano(necViva(semExplosao));
     expect(itens.reduce((a, i) => a + i.plan, 0)).toBeCloseTo(OPVC1596_PLANO_COM_PERDA_TOTAL, 9);
     expect(itens.reduce((a, i) => a + i.compr, 0)).toBeCloseTo(88.2, 9);
+  });
+});
+
+
+// ─────────────────────────────────────────── I2: o select do Sheet que traz a enviada (a garantia do O1 mora nesta string) ───────────────────────────────────────────
+describe("O1 — o select `plan-tecido-modelos` do Sheet traz a metragem enviada da Explosão (sem o embed, o 'em aberto' fantasma de 88,2 m volta calado)", () => {
+  const sheet = lerFonte("src/components/plan-tecido/PlanTecidoSheet.tsx");
+  // o corpo da query `plan-tecido-modelos`: da queryKey até o fim do `.select(...)` (a próxima query, `plan-tecido-tamanhos`, começa depois)
+  const corpoDaQuery = sheet.slice(sheet.indexOf('queryKey: ["plan-tecido-modelos", colecaoId]'), sheet.indexOf('queryKey: ["plan-tecido-tamanhos"]'));
+
+  it("a query de `modelos` pede `cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad, cad_tecido_variantes(variante_tecido_id, metragem_enviada)))`", () => {
+    expect(corpoDaQuery.length).toBeGreaterThan(500);
+    expect(corpoDaQuery).toContain('.from("modelos")');
+    expect(corpoDaQuery).toContain("cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad, cad_tecido_variantes(variante_tecido_id, metragem_enviada)))");
   });
 });

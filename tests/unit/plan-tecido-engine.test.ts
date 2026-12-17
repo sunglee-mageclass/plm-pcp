@@ -1560,14 +1560,53 @@ describe("plan-tecido/modelos-reais — LOSS: `metragem_enviada` por cor ([RF-2]
     expect(enviadasDe(modelosReaisDe([linhaModelo({ cad: undefined })], [])[0])).toEqual({ v1: null, v2: null, v3: null });
   });
 
-  it("a chave é (tipo, número, cor): enviada de OUTRO bloco da Explosão não vaza para o Tecido 1; linha sem variante é ignorada; duplicata da mesma cor SOMA (group by do servidor)", () => {
+  it("a regra é a do SERVIDOR (ramo b: `group by artigo, variante`): o tipo/número do bloco da Explosão NÃO entra — a enviada de qualquer bloco conta na cor; linha sem variante é ignorada; duplicata da mesma cor SOMA", () => {
     const forro = { tipo: "forro", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v1", metragem_enviada: 999 }] };
     const outroBloco = linhaModelo({ cad: [{ enviado_corte: true, cad_tecidos: [forro, { tipo: "tecido", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v2", metragem_enviada: 50 }, { variante_tecido_id: null, metragem_enviada: 70 }] }] }] });
-    expect(enviadasDe(modelosReaisDe([outroBloco], [])[0])).toEqual({ v1: 0, v2: 50, v3: 0 }); // o 999 é do forro; o 70 sem variante não conta
+    // v1 só tem linha no bloco `forro|1` da Explosão e mesmo assim conta: o servidor junta pela cor (a Explosão pode ter a cor do tecido sob outro bloco); o 70 sem variante não conta
+    expect(enviadasDe(modelosReaisDe([outroBloco], [])[0])).toEqual({ v1: 999, v2: 50, v3: 0 });
     const dupla = linhaModelo({ cad: [{ enviado_corte: true, cad_tecidos: [
       { tipo: "tecido", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v1", metragem_enviada: 10 }] },
       { tipo: "tecido", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v1", metragem_enviada: 5.5 }] }] }] });
     expect(enviadasDe(modelosReaisDe([dupla], [])[0]).v1).toBeCloseTo(15.5, 9);
+  });
+
+  // ── I1 (revisão da T5): o mesmo ARTIGO em 2 blocos (tecido 2 e tecido 3 — a forma dos "substitutos") vira UM material da tela (o tipo/número é o do 1º bloco), mas a Explosão guarda cada cor sob o bloco
+  //    dela. A chave antiga (tipo|número|cor do MATERIAL) não achava a cor do tecido 3 e a marcava 0 onde o servidor conta a enviada. ──
+  const cadDosBlocos = (linhas: { numero: number; v: string; m: number }[]) => [{ enviado_corte: true, cad_tecidos: linhas.map((l) => ({ tipo: "tecido", numero: l.numero, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: l.v, metragem_enviada: l.m }] })) }];
+  /** O card do I1: tecido 2 = {v1} e tecido 3 = {v2}, o MESMO artigo (art1) nos 2 blocos. `repetida` = as 2 cores são a MESMA (v1 em ambos). */
+  const cardDoisBlocosMesmoArtigo = (cad: any[], repetida = false) => {
+    const bloco = linhaModelo().modelo_tecidos[0];
+    const [v1, v2] = bloco.modelo_tecido_variantes;
+    return linhaModelo({
+      modelo_tecidos: [
+        { ...bloco, id: "b2", numero: 2, modelo_tecido_variantes: [v1] },
+        { ...bloco, id: "b3", numero: 3, modelo_tecido_variantes: [repetida ? { ...v1, ordem: 2 } : v2] },
+      ],
+      cad,
+    });
+  };
+
+  it("[I1] tecido 2 e tecido 3 do mesmo artigo, Explosão 10 m (tecido 2, cor v1) e 35 m (tecido 3, cor v2): a tela conta 10 e 35 — como o servidor (a chave antiga dava v2 = 0)", () => {
+    const mr = modelosReaisDe([cardDoisBlocosMesmoArtigo(cadDosBlocos([{ numero: 2, v: "v1", m: 10 }, { numero: 3, v: "v2", m: 35 }]))], [])[0];
+    expect(mr.materiais).toHaveLength(1); // o mesmo artigo vira UM material (tipo/número do 1º bloco)
+    expect(mr.materiais[0]).toMatchObject({ tipo: "tecido", numero: 2 });
+    expect(enviadasDe(mr)).toEqual({ v1: 10, v2: 35 });
+    expect(soma([...necVivoPorVariante(semearComModelos({ colecao_id: "c", tipo: "orcamento", buckets: [], modelos: [mr] })).values()])).toBeCloseTo(45, 9);
+  });
+
+  it("[I1] a MESMA cor nos 2 blocos (v1 no tecido 2 e no tecido 3), Explosão 10 + 35: o servidor soma 45 por cor; a tela entrega os 45 à 1ª ocorrência e 0 à repetida — a necessidade ao vivo é 45, nunca 20 nem 90", () => {
+    const cad = cadDosBlocos([{ numero: 2, v: "v1", m: 10 }, { numero: 3, v: "v1", m: 35 }]);
+    const mr = modelosReaisDe([cardDoisBlocosMesmoArtigo(cad, true)], [])[0];
+    expect(mr.materiais[0].variantes.map((v) => [v.variante_tecido_id, v.metragem_enviada])).toEqual([["v1", 45], ["v1", 0]]);
+    const arv = semearComModelos({ colecao_id: "c", tipo: "orcamento", buckets: [], modelos: [mr] });
+    expect(necVivoPorVariante(arv).get("v1")).toBeCloseTo(45, 9);
+  });
+
+  it("[I1] cor da Explosão que NÃO está em nenhum bloco do BOM do card segue de fora da árvore ([RF-1]) e não desloca o número das outras", () => {
+    const cad = cadDosBlocos([{ numero: 2, v: "v1", m: 10 }, { numero: 3, v: "v-so-do-cad", m: 80 }]);
+    const mr = modelosReaisDe([cardDoisBlocosMesmoArtigo(cad)], [])[0];
+    expect(enviadasDe(mr)).toEqual({ v1: 10, v2: 0 });
   });
 
   it("`slotDeModeloReal`: o card cortado leva o número (0 inclusive) para a variante; o não cortado NÃO ganha a chave (a árvore segue idêntica à de antes)", () => {

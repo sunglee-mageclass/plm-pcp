@@ -47,8 +47,14 @@ export const metrosVariante = (consumo: number, loss: number, grade: number, mul
 export const necessidadeVariante = (consumo: number, gradeTotal: number, mult: number, loss = 0): number =>
   metrosVariante(consumo, loss, gradeTotal, mult);
 
-/** Perda (%) válida: 0..100; vazio/NaN/texto inválido = 0. A tela clampa ao digitar (o servidor não valida — paridade com o card). */
-export const clampLoss = (n: unknown): number => Math.min(100, Math.max(0, Number(n) || 0));
+/** Arredonda a 2 casas DECIMAIS como o `numeric(5,2)` do banco (meio para cima, pela representação decimal digitada: 5,555 → 5,56; `Math.round(x * 100)` daria 5,55 por causa do ponto flutuante). */
+const arredonda2 = (n: number): number => {
+  const s = String(n);
+  return s.includes("e") ? Math.round(n * 100) / 100 : Number(`${Math.round(Number(`${s}e2`))}e-2`);
+};
+
+/** Perda (%) válida: 0..100 com 2 casas (a coluna `loss_percent` é `numeric(5,2)`: a tela mostra o que o banco vai guardar); vazio/NaN/texto inválido = 0. A tela clampa ao digitar (o servidor não valida — paridade com o card). */
+export const clampLoss = (n: unknown): number => arredonda2(Math.min(100, Math.max(0, Number(n) || 0)));
 
 /** Metros de UMA variante NA TELA (a fonte única da necessidade ao vivo — LOSS no Plan. Tecido): card CORTADO conta pela metragem ENVIADA à Explosão
  *  (`metragem_enviada`, marcador SÓ de tela como `consumo_cad`: o Salvar não a manda; inclusive 0 = cor sem linha na Explosão, que o servidor conta como 0);

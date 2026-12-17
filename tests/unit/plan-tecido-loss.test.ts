@@ -50,6 +50,18 @@ describe("loss-tecido T1 — metrosVariante / necessidadeVariante / clampLoss", 
     [undefined, 0],
     [100, 100],
     [0, 0],
+    // 2 casas como o `numeric(5,2)` do banco (meio para cima, pela representação decimal — `Math.round(x * 100)` erraria 5,555 e 1,005 por ponto flutuante)
+    [5.555, 5.56],
+    [5.554, 5.55],
+    [1.005, 1.01],
+    [12.345, 12.35],
+    [0.004, 0],
+    [0.005, 0.01],
+    [99.999, 100],
+    [100.004, 100],
+    [7.5, 7.5],
+    [1e-7, 0],
+    ["5.555", 5.56],
   ])("clampLoss(%p) = %p", (i, o) => expect(clampLoss(i)).toBe(o));
 });
 

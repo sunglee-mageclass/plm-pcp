@@ -1468,4 +1468,37 @@ describe.skipIf(!RODA)("loss-tecido T4 — paridade ao vivo (8.f): TS (metrosDaV
       for (const v of zeradas) expect(necSemMarcadores.get(v) ?? 0, `sem marcador a cor ${v} cairia no plano`).toBeGreaterThan(necComMarcadores.get(v) ?? 0);
     });
   });
+
+  it("[I1] SINTÉTICO na txn: a MESMA cor na Explosão sob DOIS blocos (10 + 35 m, tipo/número diferentes): o servidor soma POR VARIANTE (ramo b, `group by artigo, variante`) e a tela (`marcadoresCortadoDo` = a regra do Sheet) entrega o total — a chave `tipo|número|cor` antiga quebrava a paridade", async (ctx) => {
+    await withTx(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return ctx.skip("sem Ave Rara/RESORT 27 na cópia");
+      if (!(await resortIntacta(cx, a))) return ctx.skip("RESORT 27 mudou desde a T0 (impressão digital) — os números pinados não valem");
+      await aplicaLoss(cx);
+      const slot = await slotDe(cx, a, "OPVC1596"); // cortado, enviada em 3 cores (541,8)
+      // a 1ª cor com enviada do card (a variante `v` está no BOM/plano do card)
+      const ref = await um<{ cad: string; v: string; m: string }>(
+        cx,
+        `SELECT ct.cad_id AS cad, ctv.variante_tecido_id AS v, ctv.metragem_enviada::text AS m
+           FROM plan_tecido_slots sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN cad_tecidos ct ON ct.cad_id = c.id
+           JOIN cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id
+          WHERE sl.id = $1 AND ctv.metragem_enviada > 0 ORDER BY ct.numero, ctv.ordem, ctv.id LIMIT 1`,
+        [slot],
+      );
+      const antes = porVariante(await necDe(cx, a, [slot])).get(ref.v) ?? 0;
+      expect(antes).toBeCloseTo(Number(ref.m), 4);
+      // a MESMA cor, agora também num 2º bloco da Explosão (um número que o plano do card não tem) com 35 m
+      const ct2 = await um<{ id: string }>(cx, `INSERT INTO cad_tecidos (cad_id, tipo, numero) VALUES ($1, 'forro', 9) RETURNING id`, [ref.cad]);
+      await cx.query(`INSERT INTO cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem, metragem_enviada) VALUES ($1, $2, 1, 35)`, [ct2.id, ref.v]);
+      // o servidor soma por variante: 10-e-tantos + 35
+      const depois = porVariante(await necDe(cx, a, [slot])).get(ref.v) ?? 0;
+      expect(depois, "servidor: Σ da enviada da cor nos 2 blocos").toBeCloseTo(Number(ref.m) + 35, 4);
+      // a tela: o total da cor nos 2 blocos vai para a 1ª ocorrência (a chave antiga procurava `forro|9|cor` num material que não existe e perdia os 35)
+      const arv = await marcadoresCortadoDo(cx, a.col, (await um<{ a: PtArvore }>(cx, `SELECT public._plan_tecido_arvore_core($1) AS a`, [a.col])).a);
+      const vivoDoCard = necVivoPorVariante({ ...arv, subcolecoes: arv.subcolecoes.map((sb) => ({ ...sb, linhas: sb.linhas.map((ln) => ({ ...ln, slots: ln.slots.filter((sl) => sl.id === slot) })) })) });
+      expect(vivoDoCard.get(ref.v), "tela: nec viva da cor no card").toBeCloseTo(Number(ref.m) + 35, 4);
+      // e a paridade completa da coleção segue (nec viva ≈ nec_m por variante; "a comprar" vivo == Σ déficit por artigo)
+      await paridadeAoVivo(cx, a);
+    });
+  });
 });
