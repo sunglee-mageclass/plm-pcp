@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy A: commit do código revisado (SITE_REF) + md5 dos 38 SQL (16 migrations, 16 _down, 5 _down_drop, a consulta da correção) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 61º) + pinos de função/objeto (FN antes->depois por migration, NEU, DEP, TRG, IDX, CHK, COL, NOAR), tudo lido do TEXTO das migrations.
-SITE_REF d79feed7
+SITE_REF 200626ff
 FILE supabase/migrations/20261231130000_e1_grade_regra.sql 54028cfa1ead12ca7d91d9cb0a9e5fb3
 FILE supabase/migrations/20261231140000_e1_gravar_grade.sql e6e5cbcd1f9ecaf8effac440ec037b46
 FILE supabase/migrations/20261231150000_e1_derivar_plano.sql 33d94644498ab103b8ad9bbdc51e87ad
@@ -64,11 +64,20 @@ EXPECT src/components/plan-tecido/ModoPlanoView.tsx
 EXPECT src/components/plan-tecido/PlanTecidoSheet.tsx
 EXPECT src/components/plan-tecido/ResumoPanel.tsx
 EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/ProdutoRelacionadoSetor.tsx
+EXPECT src/components/planejamento/planejamento-detail/CabecalhoSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ColecaoCampos.tsx
+EXPECT src/components/planejamento/planejamento-detail/FotoPorCorSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/MiniExplosaoBloco.tsx
+EXPECT src/components/planejamento/planejamento-detail/PecaTesteSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ShootingPorCorSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/campos.tsx
 EXPECT src/components/planejamento/planejamento-detail/ficha/GradeComparativoBloco.tsx
 EXPECT src/components/planejamento/planejamento-detail/ficha/ficha-cad.ts
 EXPECT src/components/planejamento/planejamento-detail/ficha/ficha-calc.ts
 EXPECT src/components/planejamento/planejamento-detail/ficha/persistir-bom.ts
 EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/SecaoBom.tsx
 EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaBom.ts
 EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaDados.ts
 EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts
@@ -78,8 +87,14 @@ EXPECT src/components/producao/FichaTecnica.tsx
 EXPECT src/components/producao/cad/CadFichaCorte.tsx
 EXPECT src/components/producao/cad/types.ts
 EXPECT src/components/producao/cad/useFichaData.ts
+EXPECT src/components/shared/CondicaoInfo.tsx
 EXPECT src/components/shared/ConfirmarSobraDialog.tsx
+EXPECT src/components/shared/FalhaVersaoAnterior.tsx
+EXPECT src/components/shared/ImagePreview.tsx
+EXPECT src/components/shared/InfoHover.tsx
 EXPECT src/components/shared/OcModalShell.tsx
+EXPECT src/components/shared/leitura-navegavel.tsx
+EXPECT src/components/shared/manual/AjudaContextual.tsx
 EXPECT src/hooks/useNomesUsuarios.ts
 EXPECT src/integrations/supabase/types.ts
 EXPECT src/lib/audit-legivel.ts
@@ -248,8 +263,10 @@ EXPECT tests/integration/urg-r13-travas.test.ts
 EXPECT tests/integration/urgb-helpers.ts
 EXPECT tests/integration/urgb-r8-titulo-sublinha.test.ts
 EXPECT tests/unit/_fix_hidratacao/debugger-c032-voltar-oc.test.ts
+EXPECT tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts
 EXPECT tests/unit/audit-legivel-entrada.test.ts
 EXPECT tests/unit/audit-legivel.test.ts
+EXPECT tests/unit/colecao-na-info-gerais.test.ts
 EXPECT tests/unit/confirmar-sobra-dialog.test.ts
 EXPECT tests/unit/db-decidir-banco.test.ts
 EXPECT tests/unit/direcionamento-motor.test.ts
@@ -269,6 +286,7 @@ EXPECT tests/unit/grade-comparativo-bloco.test.ts
 EXPECT tests/unit/grade-proporcao.test.ts
 EXPECT tests/unit/grade-sobra.test.ts
 EXPECT tests/unit/grade-unica.test.ts
+EXPECT tests/unit/import-analise-identificacao.test.ts
 EXPECT tests/unit/import-modelo.test.ts
 EXPECT tests/unit/integracao-api.test.ts
 EXPECT tests/unit/integracao-gerar-json.test.ts
@@ -279,6 +297,7 @@ EXPECT tests/unit/integracao-produtos.test.ts
 EXPECT tests/unit/integracao-r8-front.test.ts
 EXPECT tests/unit/integracao-resposta.test.ts
 EXPECT tests/unit/integracao-resumo.test.ts
+EXPECT tests/unit/leitura-navegavel.test.ts
 EXPECT tests/unit/manual-e1-grade.test.ts
 EXPECT tests/unit/manual-entrada-oc.test.ts
 EXPECT tests/unit/modelo-grade-section.test.ts
@@ -286,6 +305,9 @@ EXPECT tests/unit/oc-tecido-entrada-campo.test.ts
 EXPECT tests/unit/oc-tecido-entrada-lista.test.ts
 EXPECT tests/unit/oc-tecido-entrada-opcoes.test.ts
 EXPECT tests/unit/oc-tecido-retry-p0409.test.ts
+EXPECT tests/unit/peca-teste-mini-bloco.test.ts
+EXPECT tests/unit/peca-teste-secao.test.ts
+EXPECT tests/unit/permissoes-dash-fin.test.ts
 EXPECT tests/unit/plan-tecido-atendimento.test.ts
 EXPECT tests/unit/plan-tecido-auto-aplicar-custo-fechado.test.ts
 EXPECT tests/unit/plan-tecido-calc.test.ts
@@ -302,12 +324,16 @@ EXPECT tests/unit/plan-tecido-salvar-em-voo.test.ts
 EXPECT tests/unit/plan-tecido-sobra.test.ts
 EXPECT tests/unit/plan-tecido-tamanho-em.test.ts
 EXPECT tests/unit/planejamento-grade-unica.test.ts
+EXPECT tests/unit/planejamento-keywords-secao.test.ts
 EXPECT tests/unit/planejamento-sobra.test.ts
+EXPECT tests/unit/produto-importado-shared.test.ts
 EXPECT tests/unit/sku-ate-cor-formato.test.ts
 EXPECT tests/unit/sobra-leitores.test.ts
 EXPECT tests/unit/split-maior-resto-pino.test.ts
+EXPECT tests/unit/tamanho-exibicao.test.ts
 EXPECT tests/unit/use-nomes-usuarios.test.ts
 EXPECT tests/unit/usefichabom-tamanho-em.test.ts
+EXPECT tests/unit/versao-anterior-hook.test.ts
 EXPECT vitest.config.ts
 FN|130000|public._e1_tamanhos_loja(uuid)|-|632c4eccc4624e3ab65946b70110f16e
 FN|130000|public._e1_peso_tamanho(jsonb,text)|-|f2dece7f4e6ba9a7210c6e27e5f09433
