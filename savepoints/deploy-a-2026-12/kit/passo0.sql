@@ -261,15 +261,16 @@ SELECT CASE WHEN :'n_inesperado'::int > 0 OR :'est_ordem' = 'INESPERADO' THEN 'I
 WITH p AS (
   SELECT split_part(l, '|', 1) AS tag, split_part(l, '|', 2) AS k, split_part(l, '|', 3) AS c3, split_part(l, '|', 4) AS c4, split_part(l, '|', 5) AS c5
     FROM unnest(string_to_array(:'pins', E'\n')) AS l WHERE btrim(l) <> ''
-), externas AS (
-  SELECT DISTINCT d.c3 AS sig, d.c4 AS esperado FROM p d WHERE d.tag = 'DEP' AND NOT EXISTS (SELECT 1 FROM p f WHERE f.tag = 'FN' AND f.c3 = d.c3)
-  UNION
-  SELECT k, c3 FROM p WHERE tag = 'NOAR'
+), externas AS (  -- uma linha por (migration, função): `esperados` = TODOS os md5 que ESSA migration aceita para a função (1 normalmente; 2 quando o cabeçalho lista 2 linhas DEP da mesma função,
+                   -- ex.: _modelo_eh_reprovado = texto da cópia 9e0f976a OU o texto oficial de produção aa2a5c16). Vale se o md5 vivo é UM dos aceitos.
+  SELECT d.k AS mig, d.c3 AS sig, array_agg(DISTINCT d.c4) AS esperados FROM p d WHERE d.tag = 'DEP' AND NOT EXISTS (SELECT 1 FROM p f WHERE f.tag = 'FN' AND f.c3 = d.c3) GROUP BY d.k, d.c3
+  UNION ALL
+  SELECT 'NOAR', k, ARRAY[c3] FROM p WHERE tag = 'NOAR'
 ), ext AS (
-  SELECT e.sig, e.esperado, md5(pg_get_functiondef(to_regprocedure(e.sig))) AS vivo FROM externas e
+  SELECT e.mig, e.sig, e.esperados, md5(pg_get_functiondef(to_regprocedure(e.sig))) AS vivo FROM externas e
 )
-SELECT count(*) AS dependencias_externas, count(*) FILTER (WHERE vivo IS DISTINCT FROM esperado) AS fora_do_esperado,
-       count(DISTINCT sig) FILTER (WHERE vivo IS DISTINCT FROM esperado) AS funcoes_fora_do_esperado
+SELECT count(DISTINCT sig) AS dependencias_externas, count(*) FILTER (WHERE vivo IS NULL OR NOT (vivo = ANY (esperados))) AS fora_do_esperado,
+       count(DISTINCT sig) FILTER (WHERE vivo IS NULL OR NOT (vivo = ANY (esperados))) AS funcoes_fora_do_esperado
   FROM ext
 \gset
 \echo '   Dependências fora do esperado (vazio = tudo igual ao cabeçalho das migrations):'
@@ -277,12 +278,14 @@ WITH p AS (
   SELECT split_part(l, '|', 1) AS tag, split_part(l, '|', 2) AS k, split_part(l, '|', 3) AS c3, split_part(l, '|', 4) AS c4, split_part(l, '|', 5) AS c5
     FROM unnest(string_to_array(:'pins', E'\n')) AS l WHERE btrim(l) <> ''
 ), externas AS (
-  SELECT DISTINCT d.c3 AS sig, d.c4 AS esperado FROM p d WHERE d.tag = 'DEP' AND NOT EXISTS (SELECT 1 FROM p f WHERE f.tag = 'FN' AND f.c3 = d.c3)
-  UNION
-  SELECT k, c3 FROM p WHERE tag = 'NOAR'
+  SELECT d.k AS mig, d.c3 AS sig, array_agg(DISTINCT d.c4) AS esperados FROM p d WHERE d.tag = 'DEP' AND NOT EXISTS (SELECT 1 FROM p f WHERE f.tag = 'FN' AND f.c3 = d.c3) GROUP BY d.k, d.c3
+  UNION ALL
+  SELECT 'NOAR', k, ARRAY[c3] FROM p WHERE tag = 'NOAR'
 )
-SELECT e.sig AS funcao, coalesce(left(md5(pg_get_functiondef(to_regprocedure(e.sig))), 8), 'ausente') AS achado, left(e.esperado, 8) AS esperado
-  FROM externas e WHERE md5(pg_get_functiondef(to_regprocedure(e.sig))) IS DISTINCT FROM e.esperado ORDER BY 1;
+SELECT e.mig AS migration, e.sig AS funcao, coalesce(left(md5(pg_get_functiondef(to_regprocedure(e.sig))), 8), 'ausente') AS achado,
+       (SELECT string_agg(left(x, 8), ' ou ' ORDER BY x) FROM unnest(e.esperados) AS x) AS esperado
+  FROM externas e
+ WHERE md5(pg_get_functiondef(to_regprocedure(e.sig))) IS NULL OR NOT (md5(pg_get_functiondef(to_regprocedure(e.sig))) = ANY (e.esperados)) ORDER BY 1, 2;
 -- gatilhos PINADOS que não são de nenhuma migration da entrega (o do kanban): definição + ligado
 WITH p AS (
   SELECT split_part(l, '|', 1) AS tag, split_part(l, '|', 2) AS k, split_part(l, '|', 3) AS c3, split_part(l, '|', 4) AS c4, split_part(l, '|', 5) AS c5

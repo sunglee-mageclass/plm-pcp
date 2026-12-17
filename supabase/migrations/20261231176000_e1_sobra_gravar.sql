@@ -94,6 +94,7 @@
 --     public._e1_correcao_foto(uuid)   20fd422cca24ca9067c734eda583b735   - foto do card (antes_md5 da lista)
 --     public._e1_correcao_prog_foto(uuid)   377199850f70cef655ccaa0833dfe58e   - Programada por cor (lista e correcao)
 --     public._modelo_eh_reprovado(text,text)   9e0f976a4b8c00d0102516f1c3e4b4de   - predicado do Reprovado (lista)
+--     public._modelo_eh_reprovado(text,text)   aa2a5c1672a70f0316660cb3c5f86f23   - o MESMO predicado COM as 4 linhas de comentario da migration oficial 20261103130000 = o texto de PRODUCAO (aceito tambem: a copia local tem o texto sem os comentarios, 9e0f976a; mesma semantica)
 --     public._salvar_plan_tecido_core(uuid,jsonb,integer)   36c7e23f13c63474d32177d2226b9694   - o Salvar do plano (apaga e reinsere as variantes: o Salvar unico fotografa e devolve as marcas em volta dele)
 --     public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)   a0a165eb97f9503422ccc209778f6c7a   - o Salvar do Sheet (cabecalho antes do BOM e do CAD; a proporcao entra antes das linhas)
 --     public._e1_destrinchar(integer,jsonb,text[],text)   f963489c911634e3b316e1097ac06ace   - a conta nova (175000)
@@ -145,7 +146,7 @@ BEGIN
     ) AS f(sig, esperado)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.esperado THEN
+    IF v IS DISTINCT FROM r.esperado AND NOT (r.sig = 'public._modelo_eh_reprovado(text,text)' AND coalesce(v = 'aa2a5c1672a70f0316660cb3c5f86f23', false)) THEN
       RAISE EXCEPTION 'e1b8_dep: % com texto inesperado (md5 %) - aplique a 20261231175000 antes (e so na ordem do kit) / outra frente mexeu; gere de novo', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;

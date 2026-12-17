@@ -100,6 +100,7 @@ Se o Passo 1 disser "difere da versão aprovada em pins.txt", **PARE** (o contro
 **PASSO 1 — Passo 0 do banco e do git (SÓ LEITURA).** `cd savepoints/deploy-a-2026-12/kit && ./passo0.sh` — **cole a saída inteira**. Tem de terminar em `VEREDITO ok` e `situacao=PRE-IDA`. O que prova:
 branch/árvore/SITE_REF/EXPECT; as migrations do `git log` (= exatamente estas, nenhuma outra); md5 de TODAS as funções delas = o ANTES de produção (a cadeia lida dos cabeçalhos); dependências que a entrega não toca; default ACL;
 contagens (linhas incoerentes, internas sem célula, custo fechado × incoerente, blocos duplicados, integráveis/integrados = 0, `integracao_linhas` = 0, falta nova por loja, substitutos, marca pendente). Qualquer `INESPERADO` ou **DECISÃO DO DONO** = **PARE e avise**.
+**Dependência com 2 textos aceitos (17/dez, Passo 0 real em produção):** `public._modelo_eh_reprovado(text,text)` existe em produção com o texto OFICIAL da migration `20261103130000` (md5 `aa2a5c16…`, com 4 linhas de comentário) e na cópia local sem os comentários (`9e0f976a…`), mesma semântica; as guardas da 170000/175000/176000 e o Passo 0 aceitam os DOIS (cabeçalho: 2 linhas `DEP` da mesma função; `passo0.sql` seção C compara com o conjunto aceito por migration). Qualquer outro texto continua PARE.
 
 **PASSO 2 — decisão do dono** (só se o Passo 1 listou "DECISÕES DO DONO"): custo fechado × linha incoerente (item 2 acima), bloco duplicado, integrável/integrado ≠ 0. Depois da resposta, rode o Passo 1 de novo.
 

@@ -98,6 +98,7 @@
 --     public._e1_correcao_foto(uuid)   20fd422cca24ca9067c734eda583b735   - foto do card (antes_md5 da lista; `to_jsonb(g)` passa a levar as 4 colunas novas)
 --     public._e1_correcao_prog_foto(uuid)   377199850f70cef655ccaa0833dfe58e   - Programada por cor (lista e correcao)
 --     public._modelo_eh_reprovado(text,text)   9e0f976a4b8c00d0102516f1c3e4b4de   - predicado do Reprovado (lista)
+--     public._modelo_eh_reprovado(text,text)   aa2a5c1672a70f0316660cb3c5f86f23   - o MESMO predicado COM as 4 linhas de comentario da migration oficial 20261103130000 = o texto de PRODUCAO (aceito tambem: a copia local tem o texto sem os comentarios, 9e0f976a; mesma semantica)
 -- ====================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -133,7 +134,7 @@ BEGIN
     ) AS f(sig, esperado)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.esperado THEN
+    IF v IS DISTINCT FROM r.esperado AND NOT (r.sig = 'public._modelo_eh_reprovado(text,text)' AND coalesce(v = 'aa2a5c1672a70f0316660cb3c5f86f23', false)) THEN
       RAISE EXCEPTION 'e1b7_dep: % com texto inesperado (md5 %) - aplique a 20261231130000..170000 (e nao a 176000 antes desta) / outra frente mexeu; gere de novo', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
