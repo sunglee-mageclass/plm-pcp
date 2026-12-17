@@ -649,7 +649,7 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
 
   it("o `modelo_grades` vivo traz as 4 marcas (o CARD manda no estado da cor — O4) e entram na grade do ModeloReal", () => {
     expect(sheet).toContain("modelo_grades(variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em, grade_total_por, grade_total_em)");
-    expect(sheet).toContain("grade_total: Number(g.grade_total) || 0, ...marcasDe(g) }");
+    expect(ler("src/lib/plan-tecido/modelos-reais.ts")).toContain("grade_total: Number(g.grade_total) || 0, ...marcasDe(g) }"); // o mapeamento mora em `modelosReaisDe` (C-051)
   });
 
   it("Salvar: `sobraPendentes` ANTES do RPC → `SobraPendenteError` → diálogo (`origem: salvar`); Confirmar salva de novo; Cancelar não grava", () => {

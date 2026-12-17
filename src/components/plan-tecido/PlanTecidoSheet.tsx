@@ -30,10 +30,12 @@ import { ArrowLeft, ShoppingCart, Plus, X, Tag, PanelLeft, Ruler, ChevronDown, C
 import { EditarMixDialog } from "@/components/plan-tecido/EditarMixDialog";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
-  semearComModelos, mergeArvore, moverParaFamiliaDoTecido, moverParaLinha, linhasGravadasPeloSave, normalizarCategoriasAuto, semPrecoNasVagasComCard, limparSlotsOrfaos, comOrdemDasVagas, contarVagasCardSaiuComMateriais, textoAvisoCardSaiu, slotOrfaoTemDados, marcasDe, type SeedInput, type ModeloReal, type ModeloRealMaterial,
+  semearComModelos, mergeArvore, moverParaFamiliaDoTecido, moverParaLinha, linhasGravadasPeloSave, normalizarCategoriasAuto, semPrecoNasVagasComCard, limparSlotsOrfaos, comOrdemDasVagas, contarVagasCardSaiuComMateriais, textoAvisoCardSaiu, slotOrfaoTemDados, idsDeCardsVivos, cardsForaDaLista, listaDeCardsEmDia, type SeedInput, type ModeloReal,
 } from "@/lib/plan-tecido/engine";
 import type { PtArvore, PtMaterial, PtVariante, PtSlot, PtSub } from "@/lib/plan-tecido/types";
 import { ModelCard } from "@/components/plan-tecido/ModelCard";
+import { modelosReaisDe } from "@/lib/plan-tecido/modelos-reais";
+import { refazerAteFresco, esperarOciosas } from "@/lib/plan-tecido/buscas-frescas";
 import {
   SobrescritaPendenteError, SobraPendenteError, aplicarTotaisSobra, arvoreComConfirmacoes, cardsParaSalvar, cardsSemCorComPecas, comMarcasDoServidor, conduzirCriarCards, criarCardsSeLivre, idsDosAutoresDaSobra, materiaisDoSlot, motivoTravado,
   semMarcasDeSobra, slotParaCriarCard, slotsParaConfirmar, sobraPendentes, textoAvisos, textoErroGradeNaoFecha, textoErroSobraNaoConfirmada, textoPulados,
@@ -105,8 +107,10 @@ const dndCollision: CollisionDetection = (args) => {
 
 // Árvore "fresca" = a semeadura (OTB/BOM vivos) mesclada com o que está salvo no servidor —
 // MESMO pipeline usado pelo carregamento normal (engine intocado, só consumido).
-function computeFreshArvore(seed: SeedInput, modelos: ModeloReal[], salvo: PtArvore | null, modelosDb: any[], dist: OpcoesDist): PtArvore {
-  const validIds = new Set(modelosDb.map((m) => m.id as string));
+// C-050/C-051 (Debugger 2ª rodada): `listaEmDia` = a lista de cards (`modelosDb`) foi lida DEPOIS da árvore salva. Fora de dia, um `modelo_id` da árvore que a lista não conhece pode ser um card CRIADO AGORA por outra pessoa
+// — não se conclui "o card saiu" (`limparSlotsOrfaos` o desligaria da vaga e o Salvar gravaria o NULL): `idsDeCardsVivos` mantém ligado todo card que a árvore salva liga. Padrão `true` = o de sempre (o retry do P0409 acabou de reler tudo).
+function computeFreshArvore(seed: SeedInput, modelos: ModeloReal[], salvo: PtArvore | null, modelosDb: any[], dist: OpcoesDist, listaEmDia = true): PtArvore {
+  const validIds = idsDeCardsVivos(modelosDb, salvo, listaEmDia);
   // Distribuição por produto (R6): o pç derivado (distribuição do T1 e forro/T2 amarrado) é re-derivado aqui. Com
   // `SEM_DERIVAR` devolve a árvore CRUA (o que o banco tem) — a carga normal passa por `efeitoDaCarga` (PR12, item f2).
   return normalizarArvoreDistribuicao(limparSlotsOrfaos(mergeArvore(semearComModelos({ ...seed, modelos }), salvo), validIds), dist);
@@ -516,7 +520,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     },
   });
 
-  const { data: salvo } = useQuery({
+  const { data: salvo, dataUpdatedAt: salvoEm } = useQuery({
     queryKey: ["plan-tecido-arvore", colecaoId],
     queryFn: async () =>
       ((await supabase.rpc("plan_tecido_arvore" as any, { _colecao_id: colecaoId })).data ?? null) as PtArvore | null,
@@ -537,7 +541,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   const nameOf = (arr: Nome[], id: string | null | undefined) =>
     id ? arr.find((x) => x.id === id)?.nome ?? null : null;
 
-  const { data: modelosDb } = useQuery({
+  const { data: modelosDb, dataUpdatedAt: modelosEm } = useQuery({
     queryKey: ["plan-tecido-modelos", colecaoId],
     // enviado_cad/lancado/BOM mudam FORA do plano (Dev/CAD/produção) → refetcha ao voltar o foco,
     // senão a "Usada" comprometida (laranja) e o BOM ficam defasados.
@@ -726,111 +730,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     return out;
   }, [paletaManual, paletaEmUso]);
 
-  const modelosReais = useMemo<ModeloReal[]>(() => {
-    if (!modelosDb) return [];
-    const subIdPorNome = new Map<string, string>((subNomes as Nome[]).map((s) => [s.nome, s.id]));
-    return modelosDb.map((m: any): ModeloReal => {
-      const grade: ModeloReal["grade"] = {};
-      for (const g of m.modelo_grades ?? []) {
-        // E1 delta da sobra: o CARD é a fonte do estado da cor (vivo vence) — as 4 marcas do `modelo_grades` vêm junto (a cópia dela no plano pode estar sem a marca até a próxima derivação, O4).
-        grade[Number(g.variante_numero)] = { grades: (g.grades ?? {}) as Record<string, number>, grade_total: Number(g.grade_total) || 0, ...marcasDe(g) };
-      }
-      // PARTICIONA por artigo REAL de cada variante: no BOM do Dev, variantes de OUTRO tecido podem
-      // vir penduradas num bloco (mecanismo de "substitutos"). Aqui cada variante vai pro material do
-      // SEU artigo (Malha Tessa com as dela, Fiore num material próprio) — sem lumpar/duplicar cor.
-      const blocks = (m.modelo_tecidos ?? []).filter((t: any) => t.tipo === "tecido" || t.tipo === "forro");
-      // Consumo confirmado no CAD por (tipo, numero) — fonte MAIS adiantada (item 3c). `cad` é to-many
-      // (1:1 por trigger): pega o 1º. Só entra se > 0 ("vence se preenchido"), casado por tipo+numero.
-      const cadConsumo = new Map<string, number>();
-      for (const ct of (m.cad?.[0]?.cad_tecidos ?? []) as any[]) {
-        const c = Number(ct?.consumo_cad) || 0;
-        if (c > 0) cadConsumo.set(`${ct.tipo ?? "tecido"}|${Number(ct.numero) || 1}`, c);
-      }
-      const matByArtigo = new Map<string, ModeloRealMaterial>();
-      const materialFor = (artigoId: string | null, artigoDet: any, refBlock: any): ModeloRealMaterial => {
-        const key = artigoId ?? `__null_${refBlock?.numero ?? "x"}`;
-        let mat = matByArtigo.get(key);
-        if (!mat) {
-          const ownBlock = blocks.find((b: any) => (b.artigo_id ?? null) === artigoId); // bloco do próprio artigo (consumo/tipo/numero)
-          const block = ownBlock ?? refBlock;
-          const det = ownBlock?.artigo ?? artigoDet ?? refBlock?.artigo ?? null;
-          const tipo = (block?.tipo ?? "tecido") as "tecido" | "forro";
-          const numero = Number(block?.numero) || 1;
-          // Hierarquia do consumo (item 3c): CAD preenchido (>0) VENCE o BOM Dev; senão o BOM; o
-          // fallback p/ o plano salvo (0 aqui) segue no merge (comConsumoDoPlano). `consumo_cad` é só
-          // marcador de EXIBIÇÃO (tooltip "consumo do CAD") — não é gravado no plano.
-          const consumoBom = Number(block?.consumo) || 0;
-          const consumoCad = cadConsumo.get(`${tipo}|${numero}`) ?? 0;
-          mat = {
-            tipo,
-            numero,
-            artigo_id: artigoId,
-            artigo_nome: (det?.nome ?? null) as string | null,
-            artigo_unidade_medida: (det?.unidade_medida ?? null) as string | null,
-            artigo_rendimento: det?.rendimento != null ? Number(det.rendimento) : null,
-            preco_por_metro: det?.preco_por_metro != null ? Number(det.preco_por_metro) : null,
-            consumo: consumoCad > 0 ? consumoCad : consumoBom,
-            consumo_cad: consumoCad > 0 ? consumoCad : null,
-            loss_percent: Number(block?.loss_percent) || 0,
-            variantes: [],
-          };
-          matByArtigo.set(key, mat);
-        }
-        return mat;
-      };
-      for (const block of blocks) {
-        const vs = (block.modelo_tecido_variantes ?? []) as any[];
-        if (vs.length === 0) { materialFor(block.artigo_id ?? null, block.artigo, block); continue; }
-        for (const v of vs) {
-          const artigoReal = (v.variante?.artigo_id ?? block.artigo_id ?? null) as string | null;
-          materialFor(artigoReal, v.variante?.artigo, block).variantes.push({
-            variante_tecido_id: v.variante_tecido_id,
-            ordem: Number(v.ordem) || 0,
-            multiplicador: Number(v.multiplicador) || 1,
-            cor_nome: (v.variante?.cor?.nome ?? null) as string | null,
-            label: corApelidoLabel(v.variante?.cor?.nome ?? null, v.variante?.apelido?.nome ?? null),
-            cor_id: (v.variante?.cor_id ?? null) as string | null,
-            cor_apelido_id: (v.variante?.cor_apelido_id ?? null) as string | null,
-            complementa_variante_ids: Array.isArray(v.complementa_variante_ids) ? (v.complementa_variante_ids as string[]) : null,
-          });
-        }
-      }
-      const materiais: ModeloRealMaterial[] = [...matByArtigo.values()];
-      // categoria de TECIDO do card = categoria do Tecido 1 (artigo.categoria_tecido_id) → categoriza
-      // o card AUTOMATICAMENTE no canvas (mesma leitura que o botão "Agrupar por tecido" fazia manual).
-      const tec1 = (blocks as any[]).find((b) => b.tipo === "tecido" && Number(b.numero) === 1) ?? (blocks as any[]).find((b) => b.tipo === "tecido");
-      const categoria_tecido_id = (tec1?.artigo?.categoria_tecido_id ?? null) as string | null;
-      return {
-        id: m.id,
-        created_at: (m.created_at ?? null) as string | null,
-        ref: m.ref ?? null,
-        nome: m.nome ?? null,
-        categoria_tecido_id,
-        // hierarquia de imagem (decisão do dono, G4): foto de modelo → desenho técnico →
-        // croqui → foto de REFERÊNCIA → vazio. A referência só entra quando o modelo não tem
-        // foto própria — a foto do modelo sempre vence.
-        thumb_path:
-          (Array.isArray(m.fotos_modelo) ? m.fotos_modelo[0] : null) ||
-          m.desenho_tecnico_url ||
-          m.croqui_url ||
-          (Array.isArray(m.fotos_referencia) ? m.fotos_referencia[0] : null) ||
-          null,
-        subcolecao: m.subcolecao ?? null,
-        subcolecao_id: m.subcolecao ? (subIdPorNome.get(m.subcolecao) ?? null) : null,
-        linha_id: m.linha_id ?? null,
-        markup_editado: m.markup_editado ?? null,
-        categoria_id: m.categoria_principal_id ?? null,
-        // fotos de referência do modelo (G4) — mesma coluna do Plan. Produto/Dev (interop)
-        fotos_referencia: (m.fotos_referencia ?? []) as string[],
-        proporcoes: (m.proporcoes ?? null) as Record<string, number> | null,
-        tamanho_tipo: (m.tamanho_tipo ?? null) as "letra" | "numero" | null,
-        materiais,
-        // custo de materiais = Σ aviamentos/insumos do desenvolvimento (custo_previsto)
-        materiais_custo: (m.modelo_aviamentos ?? []).reduce((s: number, a: any) => s + (Number(a.custo_previsto) || 0), 0),
-        grade,
-      };
-    });
-  }, [modelosDb, subNomes]);
+  const modelosReais = useMemo<ModeloReal[]>(() => modelosReaisDe(modelosDb, subNomes as Nome[]), [modelosDb, subNomes]);
 
   // E1 delta da SOBRA (§13.3/§13.7) — o que a tela precisa para dizer "Confirmado por <nome> em <data> · sobram X" e "<nome>, esta cor está com total que não se encaixa…": os NOMES de todos os `*_por` da árvore (1 consulta só — a
   // chave é a lista ordenada de ids; sem nome o texto cai na forma sem nome), a data no FUSO da loja e a BASE do servidor (a marca só vale para a linha igual à base — `estadoDaCorPt`). A base é um ref (não re-renderiza sozinha), mas
@@ -998,6 +898,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // `salvo` refetcha, seed/modelosReais iguais → NÃO re-mergeia, senão reverteria p/ o seed e o
   // auto-upgrade de cor re-sujaria = loop de "alterações não salvas"; item 12).
   const srcRef = useRef<{ seed: unknown; models: unknown; dist?: unknown } | null>(null);
+  // C-050/C-051: com que "frescor" da lista de cards a última carga limpa foi calculada (a lista só decide "o card saiu" se foi lida depois da árvore salva)
+  const listaEmDiaDaCargaRef = useRef<boolean>(true);
 
   // N3 (T5 fix2): CONTADOR de gerações — cada Salvar incrementa; o `.finally()` do Salvar só zera `srcRef` (força a re-semeadura com os modelos NOVOS)
   // se a SUA geração ainda for a atual (2 Salvares seguidos não se atrapalham). E1 T9: o "eco do próprio Salvar" (que impedia a carga de sujar a tela
@@ -1010,6 +912,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   useEffect(() => {
     if (!seed || salvo === undefined || modelosDb === undefined) return;
     if (!tamanhosProntos || !modulosProntos) return; // PR3/PR15: normalizar sem a grade/sem o gate daria outro pç
+    const listaEmDia = listaDeCardsEmDia(modelosEm, salvoEm); // C-050/C-051: a lista de cards só decide "o card saiu" se foi lida depois da árvore salva
     const fonteMudou = !srcRef.current || srcRef.current.seed !== seed || srcRef.current.models !== modelosReais || srcRef.current.dist !== distOpts; // PR15: grade/módulos que chegam ou mudam RE-SEMEIAM
     const salvoNovo = salvo !== salvoConsumidoRef.current;
 
@@ -1023,7 +926,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // simplesmente ignorar (era o comportamento pré-colab: qualquer refetch com dirty=true
       // era descartado em silêncio).
       if (!planBaseRef.current || !arvore) return; // segurança: não deveria ficar dirty sem base
-      const fresh = computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], distOpts);
+      const fresh = computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], distOpts, listaEmDia);
       const result = mergeArvorePorSlot({ base: planBaseRef.current, draft: arvore, fresh, touchedIds: touchedSlotIdsRef.current, removidasIds: removidasSlotIdsRef.current });
       planBaseRef.current = fresh;
       if (result.atualizados > 0 || result.conflitos.length > 0) setArvore(result.arvore);
@@ -1037,12 +940,15 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     // salvo-só-mudou (alguém salvou enquanto eu olhava sem editar; antes do colab isso era
     // ignorado). Reprocessar o eco do MEU PRÓPRIO save aqui é seguro/idempotente (dirty já caiu
     // antes do refetch resolver) e mantém `planBaseRef`/conflitos em dia.
-    if (arvore !== null && !fonteMudou && !salvoNovo) return;
+    // C-050/C-051: a lista de cards passar de "fora de dia" para "em dia" (ou o contrário) também refaz a carga — com a lista em dia o card que SAIU da coleção vira vaga sem card (est #14), que a carga protegida deixou ligada
+    const listaMudou = listaEmDia !== listaEmDiaDaCargaRef.current;
+    if (arvore !== null && !fonteMudou && !salvoNovo && !listaMudou) return;
+    listaEmDiaDaCargaRef.current = listaEmDia;
     salvoConsumidoRef.current = salvo;
     srcRef.current = { seed, models: modelosReais, dist: distOpts };
     // E1 T9: a carga NUNCA suja nem toca slot nem avisa "salve para gravar" (`efeitoDaCarga`): o que chega do banco já vem derivado do card; a
     // normalização aqui é só para MOSTRAR (e, ao vivo, no `patch`). A base do merge colab = o que o BANCO tem (a árvore crua).
-    const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR), distOpts);
+    const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR, listaEmDia), distOpts);
     planBaseRef.current = carga.base;
     touchedSlotIdsRef.current = new Set(carga.tocados);
     removidasSlotIdsRef.current = new Set();
@@ -1050,7 +956,18 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     setConflitosSlot([]);
     setUltimoMergeSlot(null);
     setArvore(carga.arvore);
-  }, [seed, salvo, modelosReais, modelosDb, dirty, arvore, tamanhosProntos, modulosProntos, distOpts]);
+  }, [seed, salvo, salvoEm, modelosReais, modelosDb, modelosEm, dirty, arvore, tamanhosProntos, modulosProntos, distOpts]);
+
+  // C-051 (Debugger 2ª rodada): árvore salva MAIS NOVA que a lista de cards e ligando um card que a lista não conhece = a lista está velha (alguém criou o card) — relê a lista, 1× por versão da árvore.
+  // Enquanto isso o card segue LIGADO na vaga (`computeFreshArvore` não conclui "o card saiu"); com a lista nova (em dia) o card que de fato saiu da coleção vira vaga sem card, como sempre (est #14).
+  const listaRelidaParaRef = useRef<number>(-1);
+  useEffect(() => {
+    if (!salvo || modelosDb === undefined || listaDeCardsEmDia(modelosEm, salvoEm)) return;
+    if (cardsForaDaLista(modelosDb as any[], salvo).length === 0) return;
+    if (listaRelidaParaRef.current === salvoEm) return;
+    listaRelidaParaRef.current = salvoEm;
+    void qc.refetchQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }, { cancelRefetch: false });
+  }, [salvo, salvoEm, modelosDb, modelosEm, colecaoId, qc]);
 
   // Presença + reage ao UPDATE em `colecoes` (QUALQUER save da árvore bumpa plan_rev — Task 1).
   // Ring por campo (set/2026): o foco é derivado no container (pathDoElemento); as células da árvore
@@ -1067,6 +984,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     onMudancaServidor: () => {
       qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });
       qc.invalidateQueries({ queryKey: ["plan-tecido-colecao", colecaoId] });
+      // C-050/C-051 (Debugger 2ª rodada): outra pessoa pode ter CRIADO/mudado um card — a lista de cards (`plan-tecido-modelos`) também é relida, DEPOIS de a árvore chegar (a lição do N1 do eco, como em
+      // `invalidarTamanhoNoModelo`: lista nova com a árvore velha re-semearia a tela sem o que acabou de ser salvo). Sem isto a aba só recarregava a lista ao voltar o foco da janela: o card novo aparecia como
+      // "o card saiu desta coleção" e o próximo Salvar desligava a vaga.
+      void qc.refetchQueries({ queryKey: ["plan-tecido-arvore", colecaoId] }, { cancelRefetch: false })
+        .then(() => qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }));
     },
   });
 
@@ -1149,6 +1071,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     ]).then(() => undefined);
     try {
       if (modeloIds.length > 0) await invalidarBomVivo(modeloIds);
+      // o aviso do Realtime (eco do próprio Salvar) invalida a lista e CANCELA a busca em andamento: o `await` acima termina com a lista velha — espera a substituta (C-050)
+      await esperarOciosas(qc, [["plan-tecido-modelos", colecaoId]]);
     } finally {
       if (arvoreNova) qc.setQueryData(["plan-tecido-arvore", colecaoId], arvoreNova);
       else void qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });
@@ -1410,13 +1334,20 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // atualizado. Se sobrou, para e deixa o usuário resolver no banner.
       if (e?.code === "P0409" && !retryRef.current && seed && modelosDb) {
         retryRef.current = true;
-        await qc.refetchQueries({ queryKey: ["plan-tecido-arvore", colecaoId] });
-        await qc.refetchQueries({ queryKey: ["plan-tecido-colecao", colecaoId] });
-        const freshSalvo = qc.getQueryData<PtArvore | null>(["plan-tecido-arvore", colecaoId]);
-        const freshColecao = qc.getQueryData<any>(["plan-tecido-colecao", colecaoId]);
+        // C-050/C-051 (Debugger 2ª rodada): a árvore, o `plan_rev` E a lista de cards são relidos de verdade antes de decidir qualquer coisa — o retry usava a lista de cards (e o `limparSlotsOrfaos`) do render do clique, e uma leitura
+        // que falhava deixava o cache com o dado de antes (o `refetchQueries` engole o erro). `refazerAteFresco` só devolve true com as 3 leituras feitas DEPOIS desta chamada; senão NADA é mesclado com dado velho: cai no
+        // "salve de novo" (rascunho intacto).
+        const chaveArvore = ["plan-tecido-arvore", colecaoId] as const;
+        const chaveColecao = ["plan-tecido-colecao", colecaoId] as const;
+        const chaveModelos = ["plan-tecido-modelos", colecaoId] as const;
+        const leituraFresca = await refazerAteFresco(qc, [chaveArvore, chaveColecao, chaveModelos]);
+        const freshSalvo = leituraFresca ? qc.getQueryData<PtArvore | null>(chaveArvore) : undefined;
+        const freshColecao = qc.getQueryData<any>(chaveColecao);
+        const freshModelos = leituraFresca ? qc.getQueryData<any[]>(chaveModelos) : undefined;
         const draft = arvoreLiveRef.current; // espelho síncrono: nada editado durante o await se perde
-        if (freshSalvo !== undefined && draft) {
-          const fresh = computeFreshArvore(seed, modelosReais, freshSalvo ?? null, modelosDb as any[], distOpts);
+        if (freshSalvo !== undefined && freshModelos !== undefined && draft) {
+          const freshSubNomes = qc.getQueryData<Nome[]>(["plan-tecido-subnomes", colecaoId]) ?? (subNomes as Nome[]);
+          const fresh = computeFreshArvore(seed, modelosReaisDe(freshModelos, freshSubNomes), freshSalvo ?? null, freshModelos, distOpts);
           const base = planBaseRef.current ?? fresh;
           const result = mergeArvorePorSlot({ base, draft, fresh, touchedIds: touchedSlotIdsRef.current, removidasIds: removidasSlotIdsRef.current });
           planBaseRef.current = fresh;

@@ -447,7 +447,7 @@ describe("D-3 — o desempate da D5 não depende da posição da vaga", () => {
     );
     // B3: a consulta traz o created_at e a semeadura leva p/ o slot (criado_em) — mesma ordem da consulta
     expect(q).toContain('"id, created_at, ref,');
-    expect(sheet).toContain("created_at: (m.created_at ?? null) as string | null,");
+    expect(ler("src/lib/plan-tecido/modelos-reais.ts")).toContain("created_at: (m.created_at ?? null) as string | null,"); // o mapeamento mora em `modelosReaisDe` (C-051)
     const engine = ler("src/lib/plan-tecido/engine.ts");
     expect(engine).toContain("criado_em: mr.created_at ?? null,");
   });

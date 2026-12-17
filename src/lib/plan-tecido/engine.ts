@@ -934,6 +934,39 @@ export function limparSlotsOrfaos(arv: PtArvore, validIds: Set<string>): PtArvor
   };
 }
 
+/**
+ * C-050/C-051 (Debugger 2ª rodada, 17/dez): a lista de cards (`plan-tecido-modelos`) só pode decidir "o card SAIU" (`limparSlotsOrfaos`) se foi lida DEPOIS da árvore salva
+ * (`plan-tecido-arvore`). Quando a árvore é mais nova que a lista (outra pessoa CRIOU o card numa vaga e a aba só recarregou a árvore), um `modelo_id` que a lista ainda não conhece
+ * NÃO quer dizer que o card saiu: a vaga seria desligada do card calada, o Salvar mandaria `modelo_id: null` e o servidor gravaria isso (o card voltaria depois numa vaga nova = peça 2×).
+ * `dataUpdatedAt` de cada query (`useQuery`) decide: lista tão nova quanto a árvore (>=) = "em dia" = conclusivo.
+ */
+export const listaDeCardsEmDia = (listaEm: number, arvoreEm: number): boolean => listaEm >= arvoreEm;
+
+/** Os `modelo_id` que a árvore SALVA liga a alguma vaga (o que o servidor sabe; `modelo_id` nulo/vazio não conta). */
+export function idsDeCardsLigados(arv: PtArvore | null | undefined): string[] {
+  const out = new Set<string>();
+  for (const s of arv?.subcolecoes ?? []) for (const l of s.linhas ?? []) for (const sl of l.slots ?? []) if (sl.modelo_id) out.add(sl.modelo_id);
+  return [...out];
+}
+
+/** Os cards que a árvore salva liga e a lista de cards NÃO traz — com a lista fora de dia são "talvez criados agora", com a lista em dia são "saíram da coleção". */
+export function cardsForaDaLista(lista: ReadonlyArray<{ id?: string | null }> | null | undefined, salvo: PtArvore | null | undefined): string[] {
+  const na = new Set<string>();
+  for (const m of lista ?? []) if (m.id) na.add(m.id);
+  return idsDeCardsLigados(salvo).filter((id) => !na.has(id));
+}
+
+/**
+ * O `validIds` do `limparSlotsOrfaos`: os ids da lista de cards e, SE a lista não está em dia em relação à árvore salva, também todo card que a árvore liga (não conclui "saiu" sem a lista fresca).
+ * Lista em dia = só os da lista (o comportamento de sempre, est #14: o card que saiu da coleção ou foi excluído vira vaga sem card com o selo âmbar).
+ */
+export function idsDeCardsVivos(lista: ReadonlyArray<{ id?: string | null }> | null | undefined, salvo: PtArvore | null | undefined, listaEmDia: boolean): Set<string> {
+  const ids = new Set<string>();
+  for (const m of lista ?? []) if (m.id) ids.add(m.id);
+  if (!listaEmDia) for (const id of idsDeCardsLigados(salvo)) ids.add(id);
+  return ids;
+}
+
 /** est #14: a vaga cujo card saiu ainda guarda materiais (o selo âmbar aparece). */
 export const vagaComMateriaisDeCardQueSaiu = (s: PtSlot): boolean => !!s.card_saiu && !s.modelo_id && (s.materiais?.length ?? 0) > 0;
 

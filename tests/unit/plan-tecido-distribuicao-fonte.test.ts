@@ -24,7 +24,7 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(ler("src/hooks/useTenantModules.ts")).toContain("isFetched: isFetched && data !== undefined");
   });
   it("E1 T9 (era PR12): a carga NUNCA suja — o banco devolve a cópia do plano derivada do card; base = árvore CRUA; descartar re-deriva; os banners 'salve para gravar' saíram", () => {
-    expect(sheet).toContain("const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR), distOpts);");
+    expect(sheet).toContain("const carga = efeitoDaCarga(computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], SEM_DERIVAR, listaEmDia), distOpts);"); // C-050/C-051: + `listaEmDia` (a lista de cards só decide "o card saiu" se foi lida depois da árvore)
     expect(sheet).toContain("planBaseRef.current = carga.base;");
     expect(sheet).toContain("touchedSlotIdsRef.current = new Set(carga.tocados);");
     expect(sheet).toContain("setArvore(carga.arvore);");
@@ -154,7 +154,7 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(bloco).toContain('aria-label="Não atende nenhuma cor do Tecido 1"');
   });
   it("I1: o mapeamento do ModeloReal preenche cor_apelido_id na variante do BOM (não só o texto do select)", () => {
-    expect(sheet).toContain("cor_apelido_id: (v.variante?.cor_apelido_id ?? null) as string | null,");
+    expect(ler("src/lib/plan-tecido/modelos-reais.ts")).toContain("cor_apelido_id: (v.variante?.cor_apelido_id ?? null) as string | null,"); // o mapeamento mora em `modelosReaisDe` (C-051: o retry do P0409 monta a árvore com a lista recém-lida)
   });
 });
 
