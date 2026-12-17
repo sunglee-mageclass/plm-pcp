@@ -28,7 +28,7 @@ Worktree `grade/e1-grade-unica`. Leitura conferida: `.superpowers/sdd/2026-12-17
 Mesma assinatura/retorno/ACL. Corpo = UNION ALL de 2 ramos, agregado por `(artigo_id, variante_tecido_id)`:
 - **(a) vaga NÃO cortada** (mesmos joins/filtros de hoje — reprovado sai salvo se cortado; vaga sem card conta; `_slot_ids`): `_plan_tecido_metros_variante(mt.consumo, mt.loss_percent, vv.grade_total, vv.multiplicador)`, artigo = `coalesce(vt.artigo_id, mt.artigo_id)`.
 - **(b) vaga CORTADA** (`exists cad enviado_corte` do `sl.modelo_id`): ignora o plano; `sl` → `cad c (enviado_corte)` → `cad_tecidos ct` → `cad_tecido_variantes ctv` (`metragem_enviada > 0`, `variante_tecido_id not null`) → `variantes_tecido vt`; metros = `ctv.metragem_enviada`, artigo = `vt.artigo_id` (real). Sem loss, sem multiplicador (a enviada já é total). Filtro `_slot_ids` em `sl.id` nos 2 ramos.
-- Pergunta ao dono (§9): card cortado com TODAS as cores sem enviada (> 0) — regra literal = 0; alternativa recomendada = cair no ramo (a) enquanto `not exists ctv com enviada > 0`.
+- Decisão do dono (§9, A): card cortado com TODAS as cores sem enviada (> 0) cai no ramo (a) enquanto `not exists ctv com enviada > 0`.
 - Efeito: nec do cortado = exatamente o que a baixa usou; cor da Explosão fora do BOM conta; `cad.deficit_corte` (enviada − baixado) fica na nec e sem crédito → continua "a comprar" (coerente: `_completar_deficit_corte_variante` baixa quando chega).
 
 ### 3.3 `_plan_tecido_previa_pedido_core` (ANTES 149ccb37cd945baa9665fcb2217ecc51)
@@ -94,8 +94,8 @@ h. Números do §5 (BTCC0541 187,82; RESORT 27 100.599,83 / 30.289,15).
 i. Unit: fixture (§3.1), `slotMetros`/`necessidadePorTecido` com loss e cortado, `custoMateriaisPrevisto` = `recomputeBlock`, `linhaResumoAoVivo` com `cortado_baixado_m`, render do `MaterialBlock` (campo travado com card; clamp 0..100; `pt-loss`).
 j. Pinos a atualizar: `plan-tecido-reprovado.test.ts` (MD5_DEPOIS NEC/PREVIA → sucessor), `plan-tecido-f3-transparencia` (MD5_EST), `saldo-item-regra-core.test.ts:404` (lista), `plan-tecido-reserva-outras.test.ts` (a asserção "déficit idêntico ao F3.1" só roda sem a 370000 viva; `reserva_outras_m` segue testada).
 
-## 9. Perguntas ao dono
-1. Card cortado sem nenhuma metragem enviada (ACBR0334, OPVL1520): conta 0 (literal) ou grade × (1 + perda) até a enviada existir (recomendado)?
+## 9. Decisão do dono sobre o desenho (17/dez 06h12 local, painel: A)
+Desenho APROVADO. Card cortado SEM nenhuma metragem enviada (> 0) em nenhuma cor (ex.: ACBR0334, OPVL1520) continua no ramo (a) — grade × (1 + perda) — até a enviada existir; assim que alguma cor tiver enviada > 0, o card passa ao ramo (b) (pela enviada).
 
 ## 10. Riscos e fora do escopo
 - Riscos: cascata de pinos de md5 (lista em 8.j); janela site/banco (§4); 88 linhas sobem de 0 → mais itens no wizard; `outras_col` com 2 ramos por coleção (medir a prévia na cópia; hoje ~ms); cor da Explosão fora do BOM aparece só no servidor até o Sheet recarregar (marcador vem do `cad`).
