@@ -108,10 +108,6 @@ export function EditarMixDialog({
     const a = (m.tecidos_planejados ?? []).find(Boolean);
     return a ? (artigoMap[a] ?? null) : null;
   };
-  // Imagem do modelo por disponibilidade (hierarquia pedida pelo dono):
-  // foto do modelo → desenho técnico → desenho croqui → referência. O ModeloResumoFoto pega
-  // a 1ª fonte truthy e trata PDF/placeholder (croqui/desenho podem ser PDF).
-  const fotoFontes = (m: ModeloLite) => [m.fotos_modelo?.[0], m.desenho_tecnico_url, m.croqui_url, m.fotos_referencia?.[0]];
   const refDe = (m: ModeloLite) => m.ref ?? m.ref_auto ?? null;
 
   // Nomes já usados no tenant (autocomplete).
@@ -265,7 +261,7 @@ export function EditarMixDialog({
                       {mods.map((m) => (
                         <div key={m.id} className="w-16">
                           <div className="relative">
-                            <ModeloResumoFoto fontes={fotoFontes(m)} className="aspect-[3/4] w-16" nome={m.nome ?? ""} zoom />
+                            <ModeloResumoFoto fonte={m} className="aspect-[3/4] w-16" nome={m.nome ?? ""} zoom />
                             <button
                               className="absolute -right-1.5 -top-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm"
                               aria-label="Tirar da família"
@@ -388,7 +384,7 @@ export function EditarMixDialog({
                       onClick={() => setPickSel((prev) => { const n = new Set(prev); n.has(m.id) ? n.delete(m.id) : n.add(m.id); return n; })}
                       className={`flex w-full items-center gap-2.5 rounded-md border px-2 py-1.5 text-left ${sel ? "border-primary bg-primary/5" : "hover:bg-muted"}`}
                     >
-                      <ModeloResumoFoto fontes={fotoFontes(m)} className="h-12 w-9" nome={m.nome ?? ""} />
+                      <ModeloResumoFoto fonte={m} className="h-12 w-9" nome={m.nome ?? ""} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">{m.nome ?? "Sem nome"}</span>
                         <span className="block truncate text-[11px] text-muted-foreground tabular-nums">{refDe(m) ?? "s/ ref"}</span>

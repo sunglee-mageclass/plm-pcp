@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useOpts } from "@/components/planejamento/modelo-shared";
+import { fotoPrincipal } from "@/lib/foto-principal";
 
 export type NivelEscopo = "colecao" | "colsub" | "mesano";
 
@@ -165,10 +166,12 @@ export function useMatriz(e: EscopoSel, micro: boolean) {
   });
 }
 
-/** O caminho de foto preferido (ordem do dono): fotos_modelo[0] ‖ croqui_url → desenho_tecnico_url. */
+/**
+ * O caminho de foto do modelo pela hierarquia do dono (fonte única `foto-principal.ts`): modelo > croqui > desenho técnico > referência.
+ * Residual documentado (desenho §3.2, sem SQL): a RPC `_markup_matriz_core` NÃO devolve `fotos_referencia`, então aqui a referência não entra (modelo sem as 3 fotos = sem foto).
+ */
 export function fotoDoModelo(m: ModeloCombo): string | null {
-  const primeira = Array.isArray(m.fotos_modelo) && m.fotos_modelo.length ? m.fotos_modelo[0] : null;
-  return primeira || m.croqui_url || m.desenho_tecnico_url || null;
+  return fotoPrincipal(m);
 }
 
 /**

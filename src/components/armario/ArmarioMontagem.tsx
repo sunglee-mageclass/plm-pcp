@@ -39,6 +39,7 @@ import { corNoNomeEfetiva } from "@/lib/sku-montar";
 import { armarioTravado, type ArmarioStatus } from "@/lib/armario/status";
 import { mensagemArmario } from "@/lib/armario/mensagem";
 import { chaveVariante, rotuloVariante, type ArmarioOrigem } from "@/lib/armario/variante-chave";
+import { fotoDoItemArmario } from "@/lib/armario/capa";
 import {
   GRADE_DROP_ID, chaveDoIdGrade, idItemGrade, inserirItem, itensParaSalvar, removerItem, resolverDragEnd, type MotivoSemMudanca,
 } from "@/lib/armario/montagem";
@@ -68,7 +69,7 @@ const naoVazio = (s: string | null | undefined) => (s && s.trim() ? s : null);
 /** Itens salvos do armário na ordem, com foto/nome/REF do modelo e nomes VIVOS das cores (cor sumida do cadastro = `cor_removida`). */
 async function carregarItens(armarioId: string): Promise<GradeItem[]> {
   const { data, error } = await (supabase.from("armario_itens" as any) as any)
-    .select("modelo_id, origem, variante_tecido_id, produto_variante_id, cor_id, cor_apelido_id, ordem, modelos(nome, ref, ref_auto, fotos_modelo, desenho_tecnico_url, croqui_url)")
+    .select("modelo_id, origem, variante_tecido_id, produto_variante_id, cor_id, cor_apelido_id, ordem, modelos(nome, ref, ref_auto, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia)")
     .eq("armario_id", armarioId)
     .order("ordem");
   if (error) throw error;
@@ -104,12 +105,11 @@ async function carregarItens(armarioId: string): Promise<GradeItem[]> {
     const mo = r.modelos ?? {};
     const corNome = r.cor_id ? cores.get(r.cor_id) ?? null : null;
     const apNome = r.cor_apelido_id ? apelidos.get(r.cor_apelido_id) ?? null : null;
-    const capa = naoVazio(mo.fotos_modelo?.[0]) ?? naoVazio(mo.desenho_tecnico_url) ?? naoVazio(mo.croqui_url);
     const item: GradeItem = {
       chave: "",
       modelo_id: r.modelo_id, nome: mo.nome ?? "(produto removido)", ref: naoVazio(mo.ref) ?? naoVazio(mo.ref_auto),
-      // coalesce(foto da variante, capa do modelo)
-      foto_path: fotosVariante.get(chaveVariante(r)) ?? capa,
+      // coalesce(foto da variante, capa do modelo pela hierarquia do dono) — a foto da COR segue vencendo
+      foto_path: fotoDoItemArmario(fotosVariante.get(chaveVariante(r)), mo),
       origem: (r.origem ?? "interno") as ArmarioOrigem,
       variante_tecido_id: r.variante_tecido_id ?? null, produto_variante_id: r.produto_variante_id ?? null,
       cor_id: r.cor_id ?? null, cor_apelido_id: r.cor_apelido_id ?? null,

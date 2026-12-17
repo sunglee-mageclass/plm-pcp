@@ -37,6 +37,7 @@ import { CustoSection } from "./CustoSection";
 import type { CustoCardDetalhe } from "@/lib/plan-tecido/preco-vaga";
 import type { PrecoInfo } from "@/lib/preco";
 import { ModeloThumb } from "./ModeloThumb";
+import { fontesDaVaga } from "@/lib/foto-principal";
 import { SlotOcHint } from "./SlotOcHint";
 import { OcRoloCombobox } from "./OcRoloCombobox";
 import { ReferenciaDialog } from "./ReferenciaDialog";
@@ -122,7 +123,7 @@ function fonteDoSlot(slot: PtSlot, tamanhosGrade: string[]): FonteDistribuicao {
     chave: slot.id ?? slot.modelo_id ?? "x",
     nome: slot.nome ?? null,
     ref: slot.ref ?? null,
-    thumbPath: slot.thumb_path ?? slot.referencia_paths?.[0] ?? null,
+    thumbPath: slot.thumb_path ?? fontesDaVaga(slot, null),
     tecido1Nome: t1?.artigo_nome ?? null,
     cores,
     distInicial,
@@ -540,8 +541,8 @@ export function ModelCard({
             meio (nome+v, REF, pç·m, badges numa linha própria) · ações à direita no topo (anexar
             foto + recolher/expandir). O clique no MIOLO (info) recolhe/expande; o ARRASTE é o botão "Arrastar" (à direita, T8). */}
         <div className="flex w-full gap-2 p-2">
-          {/* Hierarquia da imagem do card (G4): foto do modelo (thumb_path) vence; senão a 1ª de referência. */}
-          <ModeloThumb path={slot.thumb_path ?? slot.referencia_paths?.[0] ?? null} className="h-24 w-[72px] shrink-0" zoom alt={slot.nome ?? "Modelo"} />
+          {/* Hierarquia da imagem do card (fonte única `foto-principal.ts`): o `thumb_path` (já pela hierarquia do dono) vence; sem ele, a 1ª foto de referência da vaga. */}
+          <ModeloThumb path={slot.thumb_path ?? fontesDaVaga(slot, null)} className="h-24 w-[72px] shrink-0" zoom alt={slot.nome ?? "Modelo"} />
           {/* Coluna de INFO: dois toggles (recolher/expandir) — o `div role="button"` do nome/REF e o <button> de pç·m/badges; a
               Categoria fica FORA do button (select é inválido dentro de button e o clique conflitaria
               com o toggle) mas na MESMA coluna — no header, logo abaixo da REF/badges (dono set/2026). */}

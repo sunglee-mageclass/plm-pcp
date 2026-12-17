@@ -6,8 +6,8 @@
 //
 //  • Comentário é IGNORADO, LINHA a LINHA e SEM estado entre linhas (um `/*` perdido nunca engole as seguintes): linha que começa com `//`; miolo de JSDoc (linha que
 //    começa com `*`); `/* … */` no meio da linha (inclusive no começo, com código depois); e o fim de linha depois de ` //` — mas `//` DENTRO de aspas/crase fica (URL em
-//    string não corta o código depois). Comentário que descreve a ordem ANTIGA também é drift: cada tarefa reescreve os que toca (engine.ts:53, markup-data.ts:168,
-//    ProdutoAcabadoPicker.tsx:19, FotoPorCorSecao.tsx:57 ficam como lembrete de T3/T4/T5; os de ModeloFotoHover.tsx/foto-principal.ts já foram reescritos na T1).
+//    string não corta o código depois). Comentário que descreve a ordem ANTIGA também é drift: cada tarefa reescreve os que toca (ProdutoAcabadoPicker.tsx:19, FotoPorCorSecao.tsx:57
+//    ficam como lembrete de T4/T5; os de ModeloFotoHover.tsx/foto-principal.ts já foram reescritos na T1 e os de engine.ts/markup-data.ts/modelos-reais.ts na T3).
 //    LIMITES CONHECIDOS (o scanner pode ERRAR nos dois sentidos, raro): (a) linha de CÓDIGO que começa com `*` (continuação de multiplicação) é ignorada = falso negativo;
 //    (b) aspas dentro de regex literal podem desalinhar o rastreio de string; (c) miolo de bloco que NÃO começa com `*` é lido como código = falso positivo (visível, e a
 //    correção é reescrever o comentário). A guarda de cobertura (arquivos varridos) e os casos sintéticos abaixo fixam o que o scanner promete.
@@ -82,12 +82,6 @@ const LISTA_BRANCA_TRECHOS: Record<string, { trecho: string; porque: string }[]>
  * COMENTÁRIO: engine.ts, FotoPorCorSecao.tsx.) VAZIA ao fim da T5.
  */
 const PENDENTES: ReadonlyArray<readonly [arquivo: string, tarefa: string]> = [
-  // T3 — Plan. Tecido (vaga/mix), Markup, Armário
-  ["src/lib/plan-tecido/modelos-reais.ts", "T3"],
-  ["src/components/plan-tecido/EditarMixDialog.tsx", "T3"],
-  ["src/components/plan-tecido/ModelCard.tsx", "T3"],
-  ["src/components/cadastro/markup/markup-data.ts", "T3"],
-  ["src/components/armario/ArmarioMontagem.tsx", "T3"],
   // T4 — Produto Acabado/Importado (card, picker e OC) + bucket da OC de PI
   ["src/components/produto-acabado/ProdutoCard.tsx", "T4"],
   ["src/components/produto-acabado/ProdutoAcabadoSheet.tsx", "T4"],

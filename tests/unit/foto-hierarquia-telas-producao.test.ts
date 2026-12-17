@@ -17,21 +17,28 @@ const LISTAS = [
 /** Detalhes (cabeçalho do Sheet): select → `<ModeloResumoFoto fonte={modelo}>`. */
 const DETALHES = [`${R}expedicao.cq.$modeloId.tsx`, `${R}pcp.servicos.$modeloId.tsx`, `${R}expedicao.direcionamento.$modeloId.tsx`];
 
-/** `croqui_url, fotos_referencia` = `fotos_referencia` logo DEPOIS de `croqui_url` (o brief); `desenho_tecnico_url` e `fotos_modelo` ficam no mesmo select. */
-const temAs4ColunasNoSelect = (src: string) =>
-  /fotos_modelo/.test(src) && /desenho_tecnico_url/.test(src) && /croqui_url, fotos_referencia[,"`)]/.test(src);
+/**
+ * O LITERAL do `.select()` do modelo (a 1ª string `"id, ref, …"` do arquivo). As colunas se conferem NELE — não no arquivo inteiro, onde `fotos_modelo: m.fotos_modelo` (a linha
+ * montada) esconderia um select que perdeu a coluna.
+ */
+const selectDoModelo = (src: string): string => src.match(/"(id, ref,[^"\n]*)"/)?.[1] ?? "";
+
+/** `croqui_url, fotos_referencia` = `fotos_referencia` logo DEPOIS de `croqui_url` (o brief); `desenho_tecnico_url` e `fotos_modelo` ficam no MESMO select (`select` = o literal). */
+const temAs4ColunasNoSelect = (select: string) =>
+  /\bfotos_modelo\b/.test(select) && /\bdesenho_tecnico_url\b/.test(select) && /\bcroqui_url, fotos_referencia(,|$)/.test(select);
 
 describe("hierarquia de foto · T2 — listas de produção/expedição", () => {
   for (const arq of LISTAS) {
     const nome = arq.replace(R, "");
     const src = ler(arq);
     it(`${nome}: o select pede as 4 colunas (fotos_referencia após croqui_url), a linha as repassa e o rótulo da coleção segue pelo embed`, () => {
-      expect(temAs4ColunasNoSelect(src), "select sem as 4 colunas").toBe(true);
+      expect(selectDoModelo(src), "o literal do select do modelo (`\"id, ref, …\"`) não foi achado").not.toBe("");
+      expect(temAs4ColunasNoSelect(selectDoModelo(src)), "select sem as 4 colunas").toBe(true);
       expect(src).toContain("fotos_referencia: m.fotos_referencia");
       expect(src).toMatch(/fotos_modelo: m\.fotos_modelo/);
       expect(src).toMatch(/desenho_tecnico_url: m\.desenho_tecnico_url/);
       expect(src).toMatch(/croqui_url: m\.croqui_url/);
-      expect(src).toContain("colecoes(nome)"); // [RF-6]
+      expect(selectDoModelo(src)).toContain("colecoes(nome)"); // [RF-6]
       expect(src).not.toContain("fontes=");
     });
   }
@@ -55,10 +62,11 @@ describe("hierarquia de foto · T2 — detalhes (cabeçalho do Sheet)", () => {
     const nome = arq.replace(R, "");
     it(`${nome}: o select pede as 4 colunas, <ModeloResumoFoto fonte={modelo}> e a coleção pelo embed`, () => {
       const src = ler(arq);
-      expect(temAs4ColunasNoSelect(src), "select sem as 4 colunas").toBe(true);
+      expect(selectDoModelo(src), "o literal do select do modelo (`\"id, ref, …\"`) não foi achado").not.toBe("");
+      expect(temAs4ColunasNoSelect(selectDoModelo(src)), "select sem as 4 colunas").toBe(true);
       expect(src).toMatch(/<ModeloResumoFoto\s+fonte=\{modelo\}/);
       expect(src).not.toContain("fontes=");
-      expect(src).toContain("colecoes(nome)"); // [RF-6]
+      expect(selectDoModelo(src)).toContain("colecoes(nome)"); // [RF-6]
     });
   }
 });
