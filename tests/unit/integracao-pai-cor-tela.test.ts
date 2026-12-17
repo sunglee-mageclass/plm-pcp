@@ -105,6 +105,25 @@ describe("IntegrarDialog — 'Pais por cor N · Sublinhas M'", () => {
     expect(t).toContain("Blusa Brisa Branco"); // a linha do pai aparece na tabela do resumo
     v.unmount();
   });
+  it("a linha do PAI tem visual PRÓPRIO: nem o tracejado/cinza da sublinha nem o do produto (revisão final M4; só tokens de tema)", async () => {
+    rpcSpy.mockResolvedValue({ data: previa([
+      L("produto", "Blusa Brisa"), L("pai", "Blusa Brisa Branco"), L("variante", "Blusa Brisa Branco P")]), error: null });
+    const { IntegrarDialog } = await import("@/components/integracao/IntegrarDialog");
+    const v = await montar(h(IntegrarDialog, { ids: ["m1"], onFechar: () => {}, onFeito: () => {} }));
+    const linhas = Array.from(document.body.querySelectorAll<HTMLElement>("table tbody tr"));
+    expect(linhas).toHaveLength(3); // produto · pai · sublinha, nessa ordem (ordem do retrato)
+    const [produto, pai, sub] = linhas.map((tr) => tr.className);
+    expect(sub).toContain("border-dashed");           // a sublinha segue tracejada e cinza
+    expect(sub).toContain("text-muted-foreground");
+    expect(pai).not.toContain("border-dashed");       // o pai NÃO é mais igual à sublinha (T5 m4)
+    expect(pai).not.toContain("text-muted-foreground");
+    expect(pai).toContain("bg-muted");                // faixa de tema = "cabeçalho da cor"
+    expect(pai).toContain("font-medium");
+    expect(pai).not.toBe(produto);                    // e também não é igual à linha do produto
+    // só tokens de tema (sem cor solta): nenhuma classe de cor literal/arbitrária no pai
+    expect(pai).not.toMatch(/#[0-9a-f]{3,8}|\[(?:#|rgb|hsl|oklch)|(?:bg|text|border)-(?:red|green|blue|amber|yellow|gray|slate|zinc|neutral|stone|orange|purple|pink)-\d/i);
+    v.unmount();
+  });
   it("retrato sem linha pai (produto antigo/sem cor×tamanho): 'Pais por cor 0 · Sublinhas N'", async () => {
     rpcSpy.mockResolvedValue({ data: previa([L("produto", "Blusa Brisa"), L("variante", "Blusa Brisa P")]), error: null });
     const { IntegrarDialog } = await import("@/components/integracao/IntegrarDialog");

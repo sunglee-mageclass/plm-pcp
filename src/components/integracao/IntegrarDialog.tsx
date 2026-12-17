@@ -99,7 +99,7 @@ export function IntegrarDialog({ ids, onFechar, onFeito }: { ids: string[]; onFe
                   {r.entram.map((p) => (
                     <Fragment key={p.modeloId}>
                       {p.linhas.map((l, i) => (
-                        <tr key={`${p.modeloId}:${i}`} className={l.tipo === "produto" ? "border-t font-medium" : "border-t border-dashed text-muted-foreground"}>
+                        <tr key={`${p.modeloId}:${i}`} className={l.tipo === "produto" ? "border-t font-medium" : l.tipo === "pai" ? "border-t bg-muted/40 font-medium" : "border-t border-dashed text-muted-foreground"}>
                           {campos.map((c) => <td key={c.key} className="whitespace-nowrap px-2 py-2">{celulaResumo(c.key, l, l.tipo === "produto")}</td>)}
                         </tr>
                       ))}
