@@ -365,6 +365,13 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaE1Proporcao(client);
     }
+    // E1 / Debugger 2ª rodada (C-054): com E1_DERIVA_TXN=1 vale a E1 padrão (130000…176000) E a 20261231350000 (o Salvar do Plan. Tecido deriva o plano de TODO card da coleção e não carimba autor falso nas vagas que a aba não
+    // tocou), DENTRO desta txn — ensaio do estado "depois" da 350000 na suíte inteira (e1-helpers: `aplicaE1Deriva`; só catálogo, sem trava de tabela). No kit ela vem DEPOIS da 340000; nenhuma redefine a função da outra.
+    if (process.env.E1_DERIVA_TXN === "1") {
+      const { aplicaE1Deriva } = await import("./e1-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaE1Deriva(client);
+    }
     await fn(client);
   } finally {
     try {

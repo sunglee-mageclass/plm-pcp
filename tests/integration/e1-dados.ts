@@ -110,5 +110,11 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public.fn_e1_proporcao_marca()": { antes: null, depois: "a7cce61d564136d48b088889004cd8f9" },
   },
   // @@E1_BLOCO 340000 FIM@@
+  // @@E1_BLOCO 350000 INICIO@@
+  "350000": {
+    "public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)": { antes: "f236d2ac512b87960080a271deb02011", depois: "defbeb0622777f2ba69b49590116074d" },
+    "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)": { antes: "87a4c6db1c0680e9173a68677cb4e41a", depois: "21f514d8aac690c1ca460e76a6f6adf7" },
+  },
+  // @@E1_BLOCO 350000 FIM@@
   // @@E1_BLOCOS_FIM@@
 };

@@ -747,7 +747,9 @@ describe.skipIf(!RODA)("E1 D2 — a gravação da sobra com confirmação nos 2 
       // 1) o `_arvore` pede a confirmação da vaga COM card (74 = 8/16/24/24, sobra 2) e nenhum card vem em `_cards`
       await salvaPlano(c, A, v.col, arvoreComVaga(await arvoreDe(c, v.col), v.slot, fx, "vA", 74, G7272, true), []);
       const [p1] = await variantesDoSlot(c, v.slot);
-      expect(p1).toMatchObject({ t: 74, g: G7272, sp: null, se: null }); // a marca NÃO nasceu (nem sem auditoria)
+      // a marca NÃO nasceu (nem sem auditoria). Com a 350000 (C-054, o Salvar deriva o plano de TODO card da coleção) o plano dessa vaga COM card que a aba não tocou volta a ser o card — que ainda não tem linha de grade (0, sem tamanhos); sem ela fica o que o `_arvore` mandou
+      const com350 = await e1Viva(c, E1_MIGS.find((x) => x.id === "350000")!);
+      expect(p1).toMatchObject(com350 ? { t: 0, g: {}, sp: null, se: null } : { t: 74, g: G7272, sp: null, se: null });
       expect(await auditoria(c, v.slot)).toEqual([]);
       expect(await auditoria(c, m!)).toEqual([]);
       expect(await lerLinhas(c, m!)).toEqual([]);

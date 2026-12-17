@@ -52,7 +52,7 @@ const entrada = (id: string, nome: string, sentinela: string | null): E1Mig => (
   sentinela,
 });
 
-/** As 10 migrations da frente (130000…180000, com a 175000/176000 do delta da sobra entre a 170000 e a 180000, a 330000 do Debugger O-1 e a 340000 da guarda da proporção no fim), na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
+/** As 11 migrations da frente (130000…180000, com a 175000/176000 do delta da sobra entre a 170000 e a 180000, a 330000 do Debugger O-1, a 340000 da guarda da proporção e a 350000 do plano derivado de todos os cards no fim), na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
 export const E1_MIGS: E1Mig[] = [
   entrada("130000", "e1_grade_regra", "public._e1_destrinchar(integer,jsonb,text[],text)"),
   entrada("140000", "e1_gravar_grade", "public._e1_grade_gravar(uuid,jsonb,jsonb,text)"),
@@ -75,6 +75,10 @@ export const E1_MIGS: E1Mig[] = [
   // "não viva"; o gatilho fica). Exige a TRAVA (180000) viva: o gancho `E1_PROPORCAO_TXN` (db.ts → `aplicaE1Proporcao`) aplica a E1 até a 180000 e depois ela; o padrão `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam;
   // `voltaE1SePreciso` a desfaz primeiro (LIFO, antes da 330000: a 175000_down recusa com a função ativa).
   entrada("340000", "e1_proporcao_marca", "public.fn_e1_proporcao_marca()"),
+  // 350000 (Debugger 2a rodada, C-054, DEPOIS da 340000 no kit; 2 `CREATE OR REPLACE` - `_e1_plano_marcas_aplicar` e `_salvar_plan_tecido_cards_core`, so catalogo, qualquer hora): sentinela = `_e1_plano_marcas_aplicar` (o md5
+  // DEPOIS so a 350000 da; o `_down` devolve o da 176000 e ela deixa de estar "viva"). `_salvar_plan_tecido_cards_core` e o sentinela da 160000 e continua "viva" para ela (md5E1Sucessor: 160000 -> 176000 -> 350000). Nao exige a trava:
+  // o gancho `E1_DERIVA_TXN` (db.ts -> `aplicaE1Deriva`) aplica a E1 padrao (130000..176000) e depois ela; o padrao `aplicaE1` e o `E1_TRAVA_TXN` NAO a aplicam; `voltaE1SePreciso` a desfaz primeiro (LIFO) quando viva.
+  entrada("350000", "e1_plano_deriva_todos", "public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)"),
 ];
 
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */
@@ -248,7 +252,23 @@ export async function aplicaE1Proporcao(c: Client): Promise<void> {
 }
 
 /**
- * LIFO (340000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe — as funções voltam ao ANTES (as novas somem).
+ * Gancho `E1_DERIVA_TXN=1` (db.ts): a E1 padrão (130000…176000; sem a trava) E a 350000 (Debugger 2ª rodada, C-054: o Salvar do Plan. Tecido deriva o plano de TODO card da coleção e não carimba autor falso) vivas NESTA txn —
+ * ensaio da suíte inteira no estado "depois" da 350000, sem tocar a cópia. Só catálogo (2 `CREATE OR REPLACE`), sem trava de tabela. Arquivo ausente/viva = no-op.
+ */
+export async function aplicaE1Deriva(c: Client): Promise<void> {
+  exigeBancoLocal();
+  await aplicaE1(c);
+  const m = entradaDe("350000");
+  if (!existsSync(ROOT + m.mig) || (await e1Viva(c, m))) return;
+  try {
+    await aplicarArquivo(c, m.mig);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
+/**
+ * LIFO (350000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe — as funções voltam ao ANTES (as novas somem).
  * Chamar ANTES de aplicar/voltar frentes antigas que pinam o md5 de função que esta frente redefine. Sem nenhuma viva é no-op.
  * `ate` (opcional): só volta as migrations com id MAIOR que ele (`voltaE1SePreciso(c, "130000")` tira a 140000 em diante e deixa a conta única da T1 de pé).
  */
