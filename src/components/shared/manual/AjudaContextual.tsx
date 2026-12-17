@@ -30,10 +30,12 @@ export function AjudaContextual({ pageKey, secao, titulo, className }: AjudaCont
   // pageKey ausente/inexistente no Manual → cai no topo do Manual (a tela decide).
   const hash = secao ? `secao-${secao}` : `manual-${pageKey}`;
 
-  // `BotaoLeitura` (div role="button"), NÃO <button>: o "?" mora no cabeçalho do Sheet do Planejamento, dentro de um `fieldset disabled` de somente leitura — um <button>
+  // `BotaoLeitura` (span role="button"), NÃO <button>: o "?" mora no cabeçalho do Sheet do Planejamento, dentro de um `fieldset disabled` de somente leitura — um <button>
   // ali fica desabilitado para quem só VÊ o card (C-056). Navegar para o Manual é leitura; nada grava.
   return (
     <BotaoLeitura
+      // `como="span"`: o "?" mora dentro do <h2> do `DialogTitle` do Sheet (conteúdo de frase) — um `div` ali é bloco em título (M-5, re-revisão da rodada 3).
+      como="span"
       variant="ghost"
       size="iconSm"
       // Alvo ≥44px no mobile (§Q) sem inflar o visual no desktop: área de toque maior via min-h/min-w.

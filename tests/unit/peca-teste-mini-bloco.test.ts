@@ -346,9 +346,11 @@ describe("limites dos campos numéricos (espelho dos CHECKs do servidor)", () =>
 });
 
 describe("a11y do cabeçalho do colapsável", () => {
-  it("o 'botão' do cabeçalho abre/fecha também com Enter e Espaço (onKeyDown)", () => {
+  it("o 'botão' do cabeçalho é BotaoNavegacao dentro do CollapsibleTrigger asChild (m-4): abre/fecha também com Enter e Espaço — o teclado vem do BotaoNavegacao (Enter no keydown, Espaço no keyup, sem repetição; ver leitura-navegavel.test.ts)", () => {
     const src = ler("src/components/planejamento/planejamento-detail/MiniExplosaoBloco.tsx");
-    expect(src).toMatch(/onKeyDown=\{\(e\) => \{ if \(e\.target === e\.currentTarget && \(e\.key === "Enter" \|\| e\.key === " "\)\) \{ e\.preventDefault\(\); setAberto\(\(v\) => !v\); \} \}\}/);
+    expect(src).toMatch(/<CollapsibleTrigger asChild>\s*<BotaoNavegacao\s+className=/);
+    expect(src).not.toMatch(/<CollapsibleTrigger asChild>\s*<BotaoNavegacao[^>]*onAtivar/); // o Slot já alterna no clique: com `onAtivar` o mouse alternaria DUAS vezes
+    expect(src).not.toMatch(/role="button"/); // sem o `div role=button` artesanal (Espaço no keydown, sem guarda de repetição)
   });
 });
 

@@ -124,12 +124,9 @@ export function PecaTesteSecao({
           ) : erro && !estado ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-destructive">Não foi possível carregar a peça teste.</span>
-              {/* NÃO é <button>: quem só LÊ o Sheet tem um `fieldset disabled` (SheetContent) acima da seção, que desabilita todo <button> descendente */}
-              <span
-                role="button" tabIndex={0} className="cursor-pointer underline underline-offset-2"
-                onClick={onTentarDeNovo}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onTentarDeNovo?.(); } }}
-              >Tentar de novo</span>
+              {/* NÃO é <button> (BotaoNavegacao): quem só LÊ o Sheet tem um `fieldset disabled` (SheetContent) acima da seção, que desabilita todo <button> descendente. Só RELÊ (refetch) —
+                  nenhuma gravação. Teclado como o <button> (Enter no keydown, Espaço no keyup, sem repetição) — antes era um `span role=button` artesanal com Espaço no keydown (m-4). */}
+              <BotaoNavegacao como="span" className="underline underline-offset-2" onAtivar={() => onTentarDeNovo?.()}>Tentar de novo</BotaoNavegacao>
             </div>
           ) : (
             <>

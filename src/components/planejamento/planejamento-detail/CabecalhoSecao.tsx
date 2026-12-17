@@ -19,6 +19,7 @@ export function CabecalhoSecao({ aberto, onAlternar, titulo, numero, selo }: {
       <BotaoNavegacao
         onAtivar={onAlternar}
         aria-expanded={aberto}
+        data-testid="cabecalho-secao" // identidade do cabeçalho para a varredura de somente-leitura (tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts, m-2)
         className="flex min-w-0 flex-1 select-none items-center gap-1.5 text-left text-sm font-semibold text-foreground"
       >
         {aberto ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}

@@ -9,6 +9,8 @@
 //   · asserções de FONTE na fiação (o ⋯ fora dos fieldsets das ações, o cabeçalho único, o cabeçalho sem <button>);
 //   · RODADA 3 (revisão do Sonnet): I-1 (nenhum `div` dentro de `<p>`: `BotaoLeitura como="span"`), M-3 (teclado como o <button>: `e.repeat` ignorado, Espaço ativa no
 //     keyup, Enter no keydown), M-4 (`BotaoLeitura` desabilitado não mostra cursor de clique nem hover).
+//   · RODADA 4 (re-revisão da rodada 3): M-5 (a Ajuda não põe <div> no <h2>: fonte `como="span"`), m-4 (os 3 `span role=button` que eram feitos à mão — toggle da mini explosão,
+//     "Tentar de novo" da mini e da seção Peça Teste — agora são `BotaoNavegacao`: mesmo teclado do <button>).
 import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,6 +28,8 @@ import { ImagePreview } from "@/components/shared/ImagePreview";
 import { ReadOnlyScope, useReadOnly } from "@/components/RequirePermission";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { PecaTesteSecao } from "@/components/planejamento/planejamento-detail/PecaTesteSecao";
+import { MiniExplosaoBloco } from "@/components/planejamento/planejamento-detail/MiniExplosaoBloco";
+import type { MiniApi } from "@/components/planejamento/planejamento-detail/useMiniExplosao";
 import { tentativaVirtual, type EstadoPT, type TentativaPT, type TrilhaPT } from "@/lib/peca-teste";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -451,6 +455,116 @@ describe("I-1 — nenhum <div> dentro de <p>: BotaoLeitura aceita `como=\"span\"
   });
 });
 
+describe("m-4 — os `span role=button` que eram feitos à mão agora são BotaoNavegacao: mesmo teclado do <button> (Enter no keydown, Espaço no keyup, sem repetição)", () => {
+  // só NAVEGAÇÃO/leitura: o toggle da mini explosão só abre/fecha; os dois "Tentar de novo" só relêem (refetch). Nenhum grava nada.
+  const apiMini = (over: Record<string, unknown> = {}) => ({
+    ativo: true, carregando: false, erro: false, tentando: false, tentarDeNovo: vi.fn(), fichaIndisponivel: false, pronta: false, semTecido1: false,
+    tamanhos: [], cores: [], calcular: () => null, fontesTecido: () => ({ vinculadas: [], todas: [] }), variantesAviamento: () => [], emEstoque: () => null, ...over,
+  }) as unknown as MiniApi;
+  const miniBloco = (api: MiniApi, extra: Record<string, unknown> = {}) => createElement(MiniExplosaoBloco, {
+    categoriaId: CAT, pathNumero: null, tentativa: tent(2), base: null, historico: false, podeEditar: true, api, onChange: noop, ...extra,
+  } as any);
+  const botaoComTexto = (c: HTMLElement, texto: string) => Array.from(c.querySelectorAll<HTMLElement>('[role="button"]')).find((e) => (e.textContent ?? "").trim() === texto)!;
+
+  it("toggle da mini explosão: <div role=button> vivo sob `fieldset disabled`; o clique alterna UMA vez; Enter alterna; Espaço só ao SOLTAR; Enter segurado (repeat) não repete", async () => {
+    const c = await montar(dentroDeLeitura(miniBloco(apiMini())));
+    const cab = () => c.querySelector<HTMLElement>('[data-testid="peca-teste-mini"] > [role="button"]')!;
+    expect(cab().tagName).toBe("DIV");
+    expect(travado(cab())).toBe(false);
+    expect(cab().closest("fieldset[disabled]")).not.toBeNull();
+    const aberto = () => cab().getAttribute("aria-expanded");
+    expect(aberto()).toBe("false");
+    await act(async () => { cab().click(); });
+    expect(aberto(), "o clique abre").toBe("true");
+    await act(async () => { cab().click(); });
+    expect(aberto(), "o clique de novo fecha (UMA alternância por clique)").toBe("false");
+    await teclar(cab(), "Enter");
+    expect(aberto()).toBe("true");
+    await apertar(cab(), " ");
+    expect(aberto(), "Espaço apertado ainda não age").toBe("true");
+    await soltar(cab(), " ");
+    expect(aberto(), "Espaço age ao soltar").toBe("false");
+    await apertar(cab(), "Enter", { repeat: true });
+    expect(aberto(), "repetição do Enter segurado não faz nada").toBe("false");
+    await apertar(cab(), "Enter");
+    await apertar(cab(), "Enter", { repeat: true });
+    await apertar(cab(), "Enter", { repeat: true });
+    expect(aberto(), "segurar o Enter alterna UMA vez").toBe("true");
+  });
+
+  it("'Tentar de novo' da mini explosão: span role=button; clique, Enter e Espaço-ao-soltar relêem UMA vez cada; repetição não; `onTentarDeNovo` do pai tem precedência", async () => {
+    const tentarDeNovo = vi.fn();
+    let c = await montar(dentroDeLeitura(miniBloco(apiMini({ erro: true, tentarDeNovo }), { abertoInicial: true })));
+    const b = () => botaoComTexto(c, "Tentar de novo");
+    expect(b().tagName).toBe("SPAN");
+    expect(travado(b())).toBe(false);
+    expect(b().getAttribute("aria-disabled")).toBeNull();
+    await act(async () => { b().click(); });
+    expect(tentarDeNovo).toHaveBeenCalledTimes(1);
+    await teclar(b(), "Enter");
+    expect(tentarDeNovo).toHaveBeenCalledTimes(2);
+    await apertar(b(), " ");
+    expect(tentarDeNovo, "Espaço apertado ainda não age").toHaveBeenCalledTimes(2);
+    await soltar(b(), " ");
+    expect(tentarDeNovo, "Espaço age ao soltar").toHaveBeenCalledTimes(3);
+    await apertar(b(), "Enter", { repeat: true });
+    expect(tentarDeNovo, "repetição não relê").toHaveBeenCalledTimes(3);
+    await act(async () => root!.unmount());
+    root = null; el!.remove(); el = null;
+    // o pai (Peça Teste) passa o próprio `onTentarDeNovo`: é ele que roda, não o do `api`
+    const doPai = vi.fn();
+    const outro = vi.fn();
+    c = await montar(dentroDeLeitura(miniBloco(apiMini({ erro: true, tentarDeNovo: outro }), { abertoInicial: true, onTentarDeNovo: doPai })));
+    await teclar(b(), "Enter");
+    expect(doPai).toHaveBeenCalledTimes(1);
+    expect(outro).not.toHaveBeenCalled();
+  });
+
+  it("'Tentando…' da mini explosão (releitura em andamento): aria-disabled, fora da tabulação, e nem o clique nem as teclas chamam nada", async () => {
+    const tentarDeNovo = vi.fn();
+    const c = await montar(dentroDeLeitura(miniBloco(apiMini({ erro: true, tentando: true, tentarDeNovo }), { abertoInicial: true })));
+    const b = botaoComTexto(c, "Tentando…");
+    expect(b.getAttribute("aria-disabled")).toBe("true");
+    expect(b.tabIndex).toBe(-1);
+    expect(b.className).toContain("pointer-events-none");
+    await act(async () => { b.click(); });
+    await teclar(b, "Enter");
+    await teclar(b, " ");
+    expect(tentarDeNovo).not.toHaveBeenCalled();
+  });
+
+  it("'Tentar de novo' da seção Peça Teste (1ª carga falhou): span role=button vivo sob `fieldset disabled`; clique, Enter e Espaço-ao-soltar relêem UMA vez cada; repetição não", async () => {
+    const onTentarDeNovo = vi.fn();
+    const c = await montar(dentroDeLeitura(createElement(PecaTesteSecao, {
+      numero: 12, estado: null, base: null, somenteLeitura: true, erro: true, onTentarDeNovo,
+      onEditarAtual: noop, onAprovar: noop, onDesfazer: noop, onReprovar: noop, onTrocarFornecedor: noop, onAdicionarTrilha: noop,
+      onCorrigir: noop, onExcluir: noop, onMudarDecisao: noop, onEditarMini: noop, onEditarMiniTentativa: noop,
+    } as any)));
+    await act(async () => { c.querySelector<HTMLElement>('[data-secao="peca_teste"] [aria-expanded]')!.click(); });
+    const b = () => botaoComTexto(c, "Tentar de novo");
+    expect(b().tagName).toBe("SPAN");
+    expect(travado(b())).toBe(false);
+    expect(b().closest("fieldset[disabled]")).not.toBeNull();
+    await act(async () => { b().click(); });
+    expect(onTentarDeNovo).toHaveBeenCalledTimes(1);
+    await teclar(b(), "Enter");
+    expect(onTentarDeNovo).toHaveBeenCalledTimes(2);
+    await apertar(b(), " ");
+    expect(onTentarDeNovo, "Espaço apertado ainda não age").toHaveBeenCalledTimes(2);
+    await soltar(b(), " ");
+    expect(onTentarDeNovo, "Espaço age ao soltar").toHaveBeenCalledTimes(3);
+    await apertar(b(), "Enter", { repeat: true });
+    expect(onTentarDeNovo, "repetição não relê").toHaveBeenCalledTimes(3);
+  });
+
+  it("fonte: nenhum `role=\"button\"` artesanal sobrou na mini explosão nem na seção Peça Teste (todos passam por BotaoNavegacao)", () => {
+    for (const rel of ["src/components/planejamento/planejamento-detail/MiniExplosaoBloco.tsx", "src/components/planejamento/planejamento-detail/PecaTesteSecao.tsx"]) {
+      expect(semComentarios(ler(rel)), rel).not.toMatch(/role="button"/);
+    }
+    expect(semComentarios(ler("src/components/planejamento/planejamento-detail/MiniExplosaoBloco.tsx"))).toMatch(/import \{ BotaoNavegacao \} from "@\/components\/shared\/leitura-navegavel";/);
+  });
+});
+
 // ── fiação (fonte) ───────────────────────────────────────────────────────────────────────────────────────────────
 describe("fiação no Sheet do Planejamento (fonte)", () => {
   const PD = ler("src/components/planejamento/PlanejamentoDetail.tsx");
@@ -491,9 +605,10 @@ describe("fiação no Sheet do Planejamento (fonte)", () => {
     expect(PD).toMatch(/<fieldset disabled=\{perm\.sheetSomenteLeitura\} className=\{cn\("contents", barraPonteiroFora\)\} data-testid="sheet-rodape-acoes-enviar">/);
   });
 
-  it("RODADA 2: Ajuda, \"i\", \"Tentar de novo\" e histórico da PT usam BotaoNavegacao/BotaoLeitura (nenhum <button>); o fieldset no-op da Ajuda saiu; a mini explosão já era div role=button", () => {
+  it("RODADA 2: Ajuda, \"i\", \"Tentar de novo\" e histórico da PT usam BotaoNavegacao/BotaoLeitura (nenhum <button>); o fieldset no-op da Ajuda saiu; a mini explosão também (m-4)", () => {
     const sem = (rel: string) => semComentarios(ler(rel));
     expect(sem("src/components/shared/manual/AjudaContextual.tsx")).toContain("<BotaoLeitura");
+    expect(sem("src/components/shared/manual/AjudaContextual.tsx")).toMatch(/<BotaoLeitura\s+como="span"/); // M-5: mora no <h2> do DialogTitle — `div` ali é bloco em título
     expect(sem("src/components/shared/manual/AjudaContextual.tsx")).not.toMatch(/<Button[\s>]/);
     for (const rel of ["src/components/shared/InfoHover.tsx", "src/components/shared/CondicaoInfo.tsx"]) {
       expect(sem(rel), rel).toContain("<BotaoNavegacao");
@@ -512,9 +627,10 @@ describe("fiação no Sheet do Planejamento (fonte)", () => {
     // o wrapper no-op `<fieldset disabled={false}>` em volta da Ajuda saiu do cabeçalho do Sheet
     expect(PD).not.toMatch(/<fieldset disabled=\{false\}[^>]*>\s*<AjudaContextual/);
     expect(PD).toContain('<AjudaContextual pageKey="criacao_planejamento" />');
-    // a mini explosão (toggle só de VER) já nasceu como div role=button — não é <button>
+    // a mini explosão (toggle só de VER): BotaoNavegacao desde o m-4 (antes um div role=button feito à mão, com o Espaço no keydown) — e sem `onAtivar` (o Slot já alterna no clique)
     const mini = sem("src/components/planejamento/planejamento-detail/MiniExplosaoBloco.tsx");
-    expect(mini).toMatch(/<CollapsibleTrigger asChild>\s*<div\s+role="button"/);
+    expect(mini).toMatch(/<CollapsibleTrigger asChild>\s*<BotaoNavegacao\s+className=/);
+    expect(mini).not.toMatch(/<CollapsibleTrigger asChild>\s*<BotaoNavegacao[^>]*onAtivar/);
   });
 
   it("RODADA 3 — M-7: os links do 'Para enviar, falta…' (mobile no corpo e desktop no rodapé) são `BotaoNavegacao como=\"span\"` — nenhum <button> morto para quem só VÊ; o bloco do mobile ganhou o data-testid da varredura", () => {

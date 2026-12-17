@@ -40,6 +40,7 @@ export function ImagePreview({ src, alt, children, className }: {
       <div
         role="button"
         tabIndex={0}
+        data-testid="zoom-abrir" // identidade do zoom para a varredura de somente-leitura (tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts, m-2)
         onClick={abrir}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") abrir(e); }}
         className={cn("cursor-zoom-in inline-flex pointer-events-auto", className)}
@@ -97,6 +98,7 @@ export function AnexoThumbZoom({ url, isPdf, onRemove }: {
       <div
         role="button"
         tabIndex={0}
+        data-testid="zoom-abrir"
         onClick={() => url && setZoom(true)}
         onKeyDown={(e) => { if (url && (e.key === "Enter" || e.key === " ")) setZoom(true); }}
         className="h-full w-full cursor-zoom-in flex items-center justify-center pointer-events-auto"

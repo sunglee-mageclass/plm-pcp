@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { InfoHover } from "@/components/shared/InfoHover";
+import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { cn } from "@/lib/utils";
 import {
@@ -130,13 +131,10 @@ export function MiniExplosaoBloco({ categoriaId, pathNumero, tentativa, base, hi
 
   return (
     <Collapsible open={aberto} onOpenChange={setAberto} className="overflow-hidden rounded-md border bg-background" data-colab-path={pathPT(categoriaId, "mini", pathNumero)} data-testid="peca-teste-mini">
-      {/* NÃO é <button>: quem só LÊ o Sheet tem um `fieldset disabled` (SheetContent) acima, que desabilita todo <button> descendente */}
+      {/* NÃO é <button> (BotaoNavegacao): quem só LÊ o Sheet tem um `fieldset disabled` (SheetContent) acima, que desabilita todo <button> descendente. Só abre/fecha o que já está na tela.
+          SEM `onAtivar`: o Slot do `CollapsibleTrigger` já injeta o `onClick` que alterna (com `onAtivar` o mouse alternaria DUAS vezes); Enter/Espaço disparam esse clique, como o <button> (m-4). */}
       <CollapsibleTrigger asChild>
-        <div
-          role="button" tabIndex={0}
-          onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setAberto((v) => !v); } }}
-          className="flex min-h-10 w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-left"
-        >
+        <BotaoNavegacao className="flex min-h-10 w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-left">
           <ChevronRight className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", aberto && "rotate-90")} />
           <span className="flex items-center gap-1.5 text-sm font-semibold">
             <Scissors className="h-3.5 w-3.5 text-muted-foreground" />Mini explosão (1 peça){somenteLeituraHist ? " · somente leitura" : historico ? " · editando a reprovada" : ""}
@@ -148,7 +146,7 @@ export function MiniExplosaoBloco({ categoriaId, pathNumero, tentativa, base, hi
               <StatusBadge key={s.txt} tone={s.tom} className="gap-1 normal-case tracking-normal">{s.icone}{s.txt}</StatusBadge>
             ))}
           </span>
-        </div>
+        </BotaoNavegacao>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="flex flex-col gap-3 border-t px-3 py-3">
@@ -167,11 +165,11 @@ export function MiniExplosaoBloco({ categoriaId, pathNumero, tentativa, base, hi
           {api.erro && !api.pronta && !mostraFoto ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-destructive">Não foi possível carregar os dados.</span>
-              <span
-                role="button" tabIndex={0} aria-disabled={api.tentando || undefined} className={cn("underline underline-offset-2", api.tentando ? "pointer-events-none opacity-60" : "cursor-pointer")}
-                onClick={onTentarDeNovo ?? api.tentarDeNovo}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); (onTentarDeNovo ?? api.tentarDeNovo)(); } }}
-              >{api.tentando ? "Tentando…" : "Tentar de novo"}</span>
+              {/* BotaoNavegacao (só RELÊ; nenhuma gravação): releitura em andamento = `desabilitado` (aria-disabled, fora da tabulação, sem clique nem tecla) — m-4 */}
+              <BotaoNavegacao
+                como="span" desabilitado={api.tentando} className={cn("underline underline-offset-2", api.tentando && "pointer-events-none opacity-60")}
+                onAtivar={() => (onTentarDeNovo ?? api.tentarDeNovo)()}
+              >{api.tentando ? "Tentando…" : "Tentar de novo"}</BotaoNavegacao>
             </div>
           ) : !mostraFoto && api.fichaIndisponivel ? (
             <p className="text-xs text-muted-foreground">A mini explosão usa o BOM do card, que o seu perfil não pode ver.</p>

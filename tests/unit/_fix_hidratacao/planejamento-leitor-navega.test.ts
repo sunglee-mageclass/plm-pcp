@@ -145,25 +145,43 @@ const porRotulo = (rotulo: string) => document.querySelector<HTMLElement>(`[aria
 const itemDoMenu = (texto: string) => Array.from(document.querySelectorAll<HTMLElement>("[data-radix-popper-content-wrapper] button")).find((b) => (b.textContent ?? "").trim() === texto) ?? null;
 const nomeDe = (el: Element) => el.getAttribute("aria-label") ?? (el.textContent ?? "").trim();
 
-// ── a varredura (M-1, revisão da rodada 2) ────────────────────────────────────────────────────────────────────────────────────────────────
+// ── a varredura (M-1, revisão da rodada 2; m-2, re-revisão da rodada 3) ───────────────────────────────────────────────────────────────────────────────
 // Um controle de escrita pode ser um form-control nativo OU, desde o C-056, um `[role="button"]` (BotaoNavegacao/BotaoLeitura: `div`/`span` que nenhum fieldset desabilita). A varredura
 // enxerga os dois: (1) `button, input, select, textarea` não travados (`disabled`/`fieldset[disabled]`); (2) `[role="button"]:not([aria-disabled="true"])`. Os do tipo (2) que são
-// NAVEGAÇÃO CONHECIDA (lista explícita abaixo — só abrem/fecham, explicam, releem ou navegam; nenhum grava) ficam de fora de `habilitados()`; QUALQUER outro `[role="button"]` habilitado
-// aparece nele e derruba as asserções exatas — é a propriedade que o M-1 quer proteger (um novo controle de escrita feito como BotaoNavegacao não passa calado).
-/** É navegação/leitura conhecida? (cada ramo = um tipo de controle que o C-056/C-057 converteu e que só navega, relê ou explica.) */
+// NAVEGAÇÃO CONHECIDA ficam de fora de `habilitados()`; QUALQUER outro `[role="button"]` habilitado aparece nele e derruba as asserções exatas — é a propriedade que o M-1 quer proteger
+// (um novo controle de escrita feito como BotaoNavegacao não passa calado).
+// m-2: a lista casa por IDENTIDADE do controle esperado — `data-testid`, rótulo EXATO (`aria-label`/texto) e o lugar exato onde ele mora —, NUNCA por uma propriedade que um controle
+// novo possa ter por acaso (antes: qualquer `aria-expanded` dentro de uma seção, `title="Abrir"`, `cursor-zoom-in`, qualquer `role=button` dentro do "Para enviar, falta" passava como
+// "navegação": um `BotaoNavegacao` "Apagar tudo" com `aria-expanded` numa seção deixava os 55 testes verdes). Navegação nova entra aqui, com a justificativa de que só abre/fecha/explica/relê.
+const rotuloDe = (el: Element) => (el.textContent ?? "").trim();
+/** Rótulos EXATOS (`aria-label`) dos "i" (InfoHover/CondicaoInfo) que só EXPLICAM um campo/selo. Um "i" novo, com outro rótulo, cai como "desconhecido" (falha ruidosa: o lado seguro). */
+const ROTULOS_DO_I = new Set([
+  "Por que algumas origens estão travadas?", "Como funciona o Título para a página?", "Como funcionam as Keywords?", "Sobre o Tamanho em", "Preço e estoque — Tecido 1",
+]);
+/** Os itens EXATOS do "Para enviar, falta: …" (cada um só ABRE a seção onde se resolve) no card semeado da RODADA 3. */
+const ITENS_PARA_ENVIAR_FALTA = new Set(["REF", "Estilista", "Categoria", "Data Desenho Técnico", "ao menos 1 piloteiro com data"]);
+/** É navegação/leitura conhecida? (cada ramo = UM controle que o C-056/C-057 converteu e que só navega, relê ou explica; tudo o que o ramo exige tem de valer ao mesmo tempo.) */
 function ehNavegacaoConhecida(el: HTMLElement): boolean {
-  // cabeçalho de seção do acordeão, "Tentativas anteriores" e o toggle da mini explosão: abrem/fecham o que já está na tela
-  if (el.hasAttribute("aria-expanded") && el.closest("[data-secao]")) return true;
-  // Ajuda "?" do título: só leva ao Manual
-  if (el.getAttribute("aria-label") === "Ajuda desta tela") return true;
-  // "i" dos campos e dos selos (InfoHover/CondicaoInfo): um `span` com aria-label e SÓ o ícone `Info` dentro (sem texto) — abre/explica
-  if (el.tagName === "SPAN" && el.hasAttribute("aria-label") && el.querySelector(":scope > svg.lucide-info") && (el.textContent ?? "").trim() === "") return true;
-  // "Tentar de novo"/"Tentando…" (BotaoLeitura/BotaoNavegacao): só relêem
-  if (/^(Tentar de novo|Tentando…)$/.test((el.textContent ?? "").trim())) return true;
-  // zoom da miniatura/foto: abre o lightbox
-  if (el.classList.contains("cursor-zoom-in") || el.getAttribute("title") === "Abrir") return true;
-  // "Para enviar, falta: …": cada item só ABRE a seção onde se resolve (desktop no rodapé, mobile no corpo)
-  if (el.closest('[data-testid="para-enviar-falta"], [data-testid="para-enviar-falta-mobile"]')) return true;
+  const texto = rotuloDe(el);
+  const rotulo = el.getAttribute("aria-label");
+  const aberturaFechamento = el.hasAttribute("aria-expanded");
+  // cabeçalho do acordeão de uma seção (CabecalhoSecao): o `data-testid` dele, 1º FILHO da linha do cabeçalho, dentro de uma seção. O controle que um futuro
+  // `BotaoNavegacao` pusesse DEPOIS dele na mesma linha (ou em qualquer lugar da seção) não tem o testid e não é o 1º filho.
+  if (el.getAttribute("data-testid") === "cabecalho-secao") return aberturaFechamento && el.parentElement?.firstElementChild === el && el.closest("[data-secao]") !== null;
+  // "Tentativas anteriores (N)": o colapsável do histórico, dentro da seção Peça Teste
+  if (/^Tentativas anteriores \(\d+\)$/.test(texto)) return aberturaFechamento && el.closest(PECA_TESTE_SECAO) !== null;
+  // toggle da mini explosão: filho direto do bloco `peca-teste-mini`
+  if (texto.startsWith("Mini explosão (1 peça)")) return aberturaFechamento && el.parentElement?.getAttribute("data-testid") === "peca-teste-mini";
+  // Ajuda "?" do título (só leva ao Manual): o rótulo exato, dentro do <h2> do título do Sheet
+  if (rotulo === "Ajuda desta tela") return el.parentElement?.tagName === "H2";
+  // "i" dos campos e dos selos (InfoHover/CondicaoInfo): rótulo da lista, `span`, SÓ o ícone `Info` dentro (sem texto) — abre/explica
+  if (rotulo !== null && ROTULOS_DO_I.has(rotulo)) return el.tagName === "SPAN" && texto === "" && !aberturaFechamento && el.children.length === 1 && el.querySelector(":scope > svg.lucide-info") !== null;
+  // "Tentar de novo"/"Tentando…" (BotaoLeitura/BotaoNavegacao): o texto EXATO; só relêem
+  if (texto === "Tentar de novo" || texto === "Tentando…") return !aberturaFechamento;
+  // zoom da miniatura/foto (ImagePreview, AnexoThumbZoom): o `data-testid` do zoom, num `div` — abre o lightbox (a classe `cursor-zoom-in`/o `title` NÃO bastam: um controle novo com o ícone de lixeira e essa classe aparece)
+  if (el.getAttribute("data-testid") === "zoom-abrir") return el.tagName === "DIV" && !aberturaFechamento;
+  // "Para enviar, falta: …": o item da lista exata, dentro do bloco do desktop (rodapé) ou do mobile (corpo) — só ABRE a seção onde se resolve
+  if (ITENS_PARA_ENVIAR_FALTA.has(texto)) return el.tagName === "SPAN" && el.closest('[data-testid="para-enviar-falta"], [data-testid="para-enviar-falta-mobile"]') !== null;
   return false;
 }
 const roleButtonsHabilitados = (escopo: ParentNode = document) => Array.from(escopo.querySelectorAll<HTMLElement>('[role="button"]:not([aria-disabled="true"])'));
@@ -470,10 +488,16 @@ describe("RODADA 2 — LEITOR: Ajuda, \"i\", zoom e \"Tentar de novo\" dos grupo
     expect(document.body.textContent).toContain("Não foi possível carregar os lançamentos.");
     const antes = consultas("lancamento_opcoes");
     await clicarComoMouse(botoes[0]);
-    await aguardar(() => consultas("lancamento_opcoes") > antes, "nova leitura de lancamento_opcoes");
+    // m-1 (re-revisão da rodada 3): UMA releitura = DUAS leituras da tabela — a tentativa e a re-tentativa do próprio hook (`retry: 1` de `useLancamentoOpcoes`, que vale mais que o
+    // `retry: false` do QueryClient do teste; `retryDelay: 0` = um `setTimeout(0)`). Antes, o teste soltava as falhas (`falhar(…, 0)`) assim que a 1ª leitura aparecia: se a re-tentativa ainda
+    // não tinha rodado, ELA dava certo, o aviso sumia sozinho e o 2º clique não achava o botão (TypeError, ~4 em 20). Agora espera as duas falharem e o aviso VOLTAR antes de soltar as falhas.
+    await aguardar(() => consultas("lancamento_opcoes") >= antes + 2, "a releitura e a re-tentativa (retry: 1) de lancamento_opcoes");
+    await aguardar(() => textoBotaoRole("Tentar de novo").length > 0, "o aviso dos lançamentos de volta (a releitura falhou de verdade)");
     FAKE.falhar("lancamento_opcoes", 0);
+    const lidasAntesDoSegundoClique = consultas("lancamento_opcoes");
     await clicarComoMouse(textoBotaoRole("Tentar de novo")[0]);
     await aguardar(() => !document.body.textContent!.includes("Não foi possível carregar os lançamentos."), "aviso dos lançamentos some");
+    expect(consultas("lancamento_opcoes"), "o 2º clique releu de verdade (o aviso não sumiu sozinho)").toBeGreaterThan(lidasAntesDoSegundoClique);
     expect(escritasFeitas()).toEqual([]);
   });
 
@@ -641,6 +665,81 @@ describe("RODADA 3 — LEITOR de um card com a Ordem enviada: \"Para enviar, fal
       expect(avisosDeNesting(spy)).toEqual([]);
       expect(escritasFeitas()).toEqual([]);
     } finally { spy.mockRestore(); }
+  });
+});
+
+// ── RODADA 4 (acabamento da rodada 3): m-2 e M-5 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe("RODADA 4 — LEITOR (Ordem enviada): a lista de navegação conhecida casa por IDENTIDADE (m-2) e a Ajuda não põe <div> no <h2> (M-5)", () => {
+  beforeEach(() => { semearCardComSobraConfirmada(); semearPecaTeste(); semearOrdemEnviada(); });
+
+  it("M-5: a Ajuda \"?\" mora no <h2> do DialogTitle como <span> — nenhum <div> dentro de nenhum título (h1…h6) do Sheet — e continua navegando", async () => {
+    await abrirSheet();
+    const ajuda = porAria("Ajuda desta tela")!;
+    const h2 = ajuda.closest("h2");
+    expect(h2, "a Ajuda mora no <h2> do DialogTitle").not.toBeNull();
+    expect(ajuda.tagName).toBe("SPAN");
+    expect(ajuda.getAttribute("role")).toBe("button");
+    expect(ehForm(ajuda)).toBe(false);
+    expect(h2!.querySelector("div"), "nenhum <div> dentro do <h2> do título").toBeNull();
+    for (const h of Array.from(document.querySelectorAll("h1, h2, h3, h4, h5, h6"))) expect(h.querySelector("div"), `<${h.tagName.toLowerCase()}> "${rotuloDe(h).slice(0, 30)}"`).toBeNull();
+    await clicarComoMouse(ajuda);
+    expect(navegar).toHaveBeenCalledWith({ to: "/manual", hash: "manual-criacao_planejamento" });
+    await teclarEnter(ajuda);
+    expect(navegar).toHaveBeenCalledTimes(2);
+  });
+
+  it("m-2: controle NOVO que IMITA a navegação conhecida (aria-expanded numa seção, zoom, rótulo de \"i\", item do \"Para enviar, falta\", \"Tentativas anteriores\", toggle da mini, Ajuda) continua APARECENDO em habilitados()", async () => {
+    await abrirSheet();
+    for (const id of secoes()) if (cabecalho(id)!.getAttribute("aria-expanded") === "false") await clicarComoMouse(cabecalho(id)!);
+    await aguardar(() => !!falta("para-enviar-falta") && !!falta("para-enviar-falta-mobile"), "'Para enviar, falta'");
+    await esperar(100);
+    const BASE = ["Close", "Mais ações", "Voltar"];
+    expect(habilitados().sort()).toEqual(BASE); // a navegação REAL segue fora de habilitados() (a identidade confere)
+    const secao = (id: string) => document.querySelector<HTMLElement>(`[data-secao="${id}"]`)!;
+    // `html` = o conteúdo (um ícone, sem texto) e então o NOME vem do aria-label; `tag` = o elemento (padrão div)
+    const imitadores: { nome: string; host: Element; attrs?: Record<string, string>; classe?: string; html?: string; tag?: string }[] = [
+      // o caso do `intruso2` da re-revisão: aria-expanded numa seção
+      { nome: "Apagar tudo (aria-expanded na seção)", host: secao("info"), attrs: { "aria-expanded": "false" } },
+      // ... na própria linha do cabeçalho, DEPOIS do verdadeiro (sem o testid)
+      { nome: "Apagar tudo (na linha do cabeçalho)", host: cabecalho("info")!.parentElement!, attrs: { "aria-expanded": "false" } },
+      // ... com o testid COPIADO, mas não é o 1º filho da linha
+      { nome: "Apagar tudo (testid copiado)", host: cabecalho("info")!.parentElement!, attrs: { "aria-expanded": "false", "data-testid": "cabecalho-secao" } },
+      // zoom: classe/título do zoom (texto, sem mídia, ou SÓ um ícone de lixeira/mídia) — sem o `data-testid` do zoom não é o zoom
+      { nome: "Apagar foto (title Abrir)", host: secao("info"), attrs: { title: "Abrir" }, classe: "cursor-zoom-in" },
+      { nome: "Zoom vazio sem mídia", host: secao("info"), classe: "cursor-zoom-in" },
+      { nome: "Apagar foto (só o ícone)", host: secao("info"), classe: "cursor-zoom-in", html: '<svg class="lucide lucide-trash-2"></svg>' },
+      { nome: "Apagar foto (com <img>)", host: secao("info"), attrs: { title: "Abrir" }, classe: "cursor-zoom-in", html: '<img alt="" src="data:," />' },
+      // ... e com o testid COPIADO mas aberto/fechado (`aria-expanded`) ou em elemento que não é o `div` do zoom
+      { nome: "Apagar foto (testid copiado em span)", host: secao("info"), tag: "span", attrs: { "data-testid": "zoom-abrir" }, classe: "cursor-zoom-in", html: '<svg class="lucide lucide-trash-2"></svg>' },
+      // "i": cara de "i" (ícone Info, sem texto), mas rótulo que não é de nenhum "i" conhecido
+      { nome: "Apagar tudo (i)", host: secao("info"), tag: "span", html: '<svg class="lucide lucide-info"></svg>' },
+      // "Para enviar, falta": QUALQUER role=button dentro do bloco, do desktop e do mobile
+      { nome: "Apagar tudo (falta desktop)", host: falta("para-enviar-falta")! },
+      { nome: "Apagar tudo (falta mobile)", host: falta("para-enviar-falta-mobile")! },
+      // "Tentativas anteriores (N)" fora da Peça Teste; e na Peça Teste, mas com outro texto
+      { nome: "Tentativas anteriores (9)", host: secao("info"), attrs: { "aria-expanded": "false" } },
+      { nome: "Apagar tentativa", host: secao("peca_teste"), attrs: { "aria-expanded": "false" } },
+      // toggle da mini explosão que não é filho direto do bloco `peca-teste-mini`
+      { nome: "Mini explosão (1 peça) Apagar", host: secao("peca_teste"), attrs: { "aria-expanded": "false" } },
+      // Ajuda "?" fora do <h2>
+      { nome: "Ajuda desta tela", host: secao("info"), attrs: { "aria-label": "Ajuda desta tela" } },
+    ];
+    const criados: HTMLElement[] = [];
+    for (const im of imitadores) {
+      const el = document.createElement(im.tag ?? "div");
+      el.setAttribute("role", "button"); el.tabIndex = 0;
+      if (im.classe) el.className = im.classe;
+      for (const [k, v] of Object.entries(im.attrs ?? {})) el.setAttribute(k, v);
+      if (im.html) { el.setAttribute("aria-label", im.nome); el.innerHTML = im.html; } // só ícone/mídia (sem texto): o NOME vem do aria-label
+      else if (!im.attrs?.["aria-label"]) el.textContent = im.nome;
+      im.host.append(el);
+      criados.push(el);
+      expect(habilitados(), `imitador "${im.nome}" tem de aparecer em habilitados()`).toContain(im.nome);
+    }
+    expect(habilitados().sort()).toEqual([...BASE, ...imitadores.map((im) => im.nome)].sort());
+    for (const el of criados) el.remove();
+    expect(habilitados().sort()).toEqual(BASE);
+    expect(navegacaoHabilitada().length).toBeGreaterThanOrEqual(18);
   });
 });
 
