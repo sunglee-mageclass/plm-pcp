@@ -2631,6 +2631,14 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   `_integracao_ler`/`gerar_json_ler`/`listar`) e site (`cor_chave`, `pagina.produtos`, `traduzirAviamentos`, Manual da API); a API v1 muda de formato
   no mesmo endereço e a chave existente continua valendo — **MUDA o contrato da API → avisar o ERP**. Passo 0 = 0 integrável/integrado e
   `integracao_linhas` vazia (PARE se não); volta LIFO `320000` → `310000` → `300000`. Detalhe e md5 na invariante 14 › "Release PC — pai por cor".
+  **Correção pós-Debugger O-1 (16/dez):** **migration `20261231330000_e1_replicar_vaga_com_dados`** (1 `CREATE OR REPLACE`
+  de `_replicar_cards_plan_tecido_core`, md5 `6fd60697` → `bda14949`; só catálogo, qualquer hora): o Replicar NÃO reaproveita mais a vaga SEM card que tem dados
+  da pessoa (material do plano, vínculo de OC, nome, preço, categoria, proporção, custo, referências, família, "Tamanho em" ou reprovada) — vai à próxima vazia
+  e, sem nenhuma, a uma vaga NOVA (o "sem vaga livre" de sempre; o plano da vaga e a confirmação da sobra deixam de ser apagados em silêncio). **Ida: DEPOIS da
+  `320000` (… 300000 → 310000 → 320000 → 330000 → SITE); volta LIFO: `330000_down` ANTES do `320000_down`.** O `20261231176000_e1_sobra_gravar_down` RECUSA
+  (guarda md5: só aceita 8d000c08/6fd60697) com a 330000 viva — desfazer esta antes; os inversos mais antigos do replicar (`140000`, `20261229130000`, `20261018100000`,
+  `20261014100000`, `20261005100000`) já recusavam com a 176000 viva. Harness: `E1_MIGS["330000"]` (o padrão `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam; `voltaE1SePreciso`
+  a desfaz primeiro) e `md5E1Sucessor` aceita o texto novo nos pinos antigos do replicar. Teste: `tests/integration/e1-replicar-vaga-com-dados.test.ts`.
 
 ## O que NÃO fazer
 

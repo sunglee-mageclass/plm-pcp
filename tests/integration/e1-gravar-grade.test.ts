@@ -1083,9 +1083,9 @@ describe.skipIf(!RODA)("E1 T2 — gravação única da grade do card (_e1_grade_
     for (const s of CORES) {
       const cadeia = md5E1Sucessor(s, r[s].antes as string);
       expect(cadeia.slice(0, 2)).toEqual([r[s].antes, r[s].depois]);
-      const sucessor = E1_MD5["176000"]?.[s];
-      if (sucessor) expect(cadeia).toEqual([r[s].antes, r[s].depois, sucessor.depois]);
-      else expect(cadeia).toEqual([r[s].antes, r[s].depois]);
+      // sucessores em ordem de E1_MIGS: a 176000 e, só no replicar, a 330000 (Debugger O-1) — cada uma encadeia pelo ANTES = o DEPOIS da anterior
+      const sucessores = ["176000", "330000"].map((id) => E1_MD5[id]?.[s]).filter((x): x is NonNullable<typeof x> => !!x);
+      expect(cadeia).toEqual([r[s].antes, r[s].depois, ...sucessores.map((x) => x.depois)]);
     }
     expect(md5E1Sucessor(CORES[0].replace("public.", ""), r[CORES[0]].antes as string).slice(0, 2)).toEqual([r[CORES[0]].antes, r[CORES[0]].depois]);
     expect(md5E1Sucessor(CORES[0], "0".repeat(32))).toEqual(["0".repeat(32)]);

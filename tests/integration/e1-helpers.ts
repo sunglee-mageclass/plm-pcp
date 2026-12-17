@@ -52,7 +52,7 @@ const entrada = (id: string, nome: string, sentinela: string | null): E1Mig => (
   sentinela,
 });
 
-/** As 8 migrations da frente (130000…180000, com a 175000/176000 do delta da sobra entre a 170000 e a 180000), na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
+/** As 9 migrations da frente (130000…180000, com a 175000/176000 do delta da sobra entre a 170000 e a 180000, e a 330000 do Debugger O-1 no fim), na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
 export const E1_MIGS: E1Mig[] = [
   entrada("130000", "e1_grade_regra", "public._e1_destrinchar(integer,jsonb,text[],text)"),
   entrada("140000", "e1_gravar_grade", "public._e1_grade_gravar(uuid,jsonb,jsonb,text)"),
@@ -68,6 +68,9 @@ export const E1_MIGS: E1Mig[] = [
   entrada("176000", "e1_sobra_gravar", "public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)"),
   // 180000: sentinela = a função do gatilho da trava (só ela existe depois da 180000; o `_down` a NEUTRALIZA e o md5 deixa de ser o DEPOIS = "não viva"; o gatilho e o índice vão junto).
   entrada("180000", "e1_trava", "public.fn_modelo_grade_fecha()"),
+  // 330000 (Debugger O-1, DEPOIS do pai-cor 320000 no kit; só `CREATE OR REPLACE` do replicar): sentinela = o próprio `_replicar_cards_plan_tecido_core` (nenhuma migration posterior o redefine). O padrão `aplicaE1` (<= "176000")
+  // e o do `E1_TRAVA_TXN` (<= "180000") NÃO a aplicam; `voltaE1SePreciso` a desfaz primeiro (LIFO) quando viva — e `md5E1Sucessor` passa a aceitar o texto novo nos pinos antigos do replicar.
+  entrada("330000", "e1_replicar_vaga_com_dados", "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)"),
 ];
 
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */

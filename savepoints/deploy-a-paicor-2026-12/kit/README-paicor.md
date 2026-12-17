@@ -47,6 +47,7 @@ E1 130000 → 140000 → 150000 → 160000 → 170000 → 175000 → 176000
   → E1 180000 (trava; horário calmo)
   → Entrada 250000 → 260000
   → pai-cor 300000 → 310000 → 320000      (a 300000 em horário calmo)
+  → E1-replicar 330000                    (Debugger O-1; só catálogo, qualquer hora; ver "Acréscimo pós-Debugger" abaixo)
   → SITE   (por ÚLTIMO: o banco INTEIRO vai antes do site)
 ```
 A ordem antiga do plano ("… pai-cor → SITE → E1 170000 → E1 180000") está **SUPERADA** — o site publicado antes da correção/trava da E1 é exatamente o que a ordem canônica evita.
@@ -54,6 +55,7 @@ A ordem antiga do plano ("… pai-cor → SITE → E1 170000 → E1 180000") est
 **Volta (LIFO = a inversa):**
 ```
 SITE
+  → E1-replicar 330000_down                          (PRIMEIRO do banco: a 330000 é a última da ida)
   → pai-cor 320000_down → 310000_down → 300000_down  (→ 300000_down_drop, opcional)
   → Entrada 260000_down → 250000_down
   → E1 180000_down → … (o resto da volta da E1, no kit dela)
@@ -134,3 +136,15 @@ Se uma migration/inverso for regerado, o md5 muda e este arquivo tem de ser refe
 
 ## O que o Claude NÃO faz sozinho
 Aplicar qualquer migration em produção; rodar `wrangler deploy`; decidir "integrável ≠ 0" pelo dono; usar `/tmp/dburl.txt`; regerar as 3 migrations / 4 inversos (muda o pino).
+
+## Acréscimo pós-Debugger (16/dez): migration `20261231330000_e1_replicar_vaga_com_dados` (E1, Debugger O-1)
+
+**O que é:** 1 `CREATE OR REPLACE` de `_replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)` — o "Replicar card(s)" do Plan. Tecido deixa de reaproveitar a vaga SEM card que tem dados da pessoa (material do plano,
+vínculo de OC, nome, preço, categoria, proporção, custo, referências, família, "Tamanho em", reprovada): vai à próxima vaga vazia e, sem nenhuma, a uma vaga NOVA. Só catálogo; nenhum dado muda; **qualquer hora**; sem trava de tabela.
+**md5:** ANTES `6fd606977d18c38253480fc8dc14080f` (= o DEPOIS da `20261231176000`) → DEPOIS `bda1494967535785ff5ee2e07ce09ad4`. Arquivos: `supabase/migrations/20261231330000_e1_replicar_vaga_com_dados.sql` e
+`supabase/rollback/20261231330000_e1_replicar_vaga_com_dados_down.sql` (md5 dos 2 arquivos: `md5 -q <arquivo>`; **os dois entram no repin conjunto**, não estão no `pins-paicor.txt`).
+**Passo 0 (só leitura, 1 linha):** `psql "$DB" -X -tA -c "select md5(pg_get_functiondef(to_regprocedure('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)')))"` — **ANTES da ida tem de dar `6fd60697…`**
+(o DEPOIS da 176000; senão PARE: outra frente mexeu na função — a guarda do arquivo também recusa com `P0001 replicar330_fn`). Depois da ida: `bda14949…`.
+**Ida:** DEPOIS da `320000` (e depois de toda a E1/Entrada), `psql -v ON_ERROR_STOP=1 -f` (nunca `-1`, nunca `\i`). **Volta:** `330000_down` PRIMEIRO do banco (depois do SITE), ANTES do `320000_down`; nenhum dado volta sozinho
+(as réplicas feitas com a regra nova ficam onde estão). **Inversos antigos que recusam com a 330000 viva:** `20261231176000_e1_sobra_gravar_down` (só aceita 8d000c08/6fd60697) — desfazer a 330000 antes.
+**Aviso ao dono:** com a regra nova, replicar num bucket cujas vagas livres têm dados acrescenta uma vaga (o bucket passa do alvo do OTB) — é o "sem vaga livre" de sempre, agora também para vaga que tem plano.

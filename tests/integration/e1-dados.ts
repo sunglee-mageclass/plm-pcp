@@ -100,5 +100,10 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public.fn_modelo_grade_fecha()": { antes: null, depois: "8397351af4e47187bfabe6f19ffd6554" },
   },
   // @@E1_BLOCO 180000 FIM@@
+  // @@E1_BLOCO 330000 INICIO@@
+  "330000": {
+    "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)": { antes: "6fd606977d18c38253480fc8dc14080f", depois: "bda1494967535785ff5ee2e07ce09ad4" },
+  },
+  // @@E1_BLOCO 330000 FIM@@
   // @@E1_BLOCOS_FIM@@
 };
