@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
+import { fotoPrincipal, type FontesFoto } from "@/lib/foto-principal";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,8 @@ import { brl } from "@/lib/format";
 import { palavrasSignificativas, sugerirParecidos } from "@/lib/conjunto/sugestao";
 import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 
-type Membro = { id: string; ref: string | null; nome: string; fotos_modelo: string[] | null };
+// As 4 colunas de foto (`FontesFoto`): a miniatura é a 1ª pela hierarquia do dono (modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`).
+type Membro = { id: string; ref: string | null; nome: string } & FontesFoto;
 type Resultado = Membro & { conjunto_id: string | null };
 // RPC `conjunto_preco` (jsonb): NULL com < 2 membros. `membros_sem_preco` inclui o modelo atual.
 type PrecoConjunto = { preco_efetivo: number; soma: number; editado: boolean; membros_sem_preco: string[] };
@@ -31,7 +33,7 @@ const TETO_CANDIDATOS = 500; // coerente com o teto do Exportar dados; ver a que
 // `zoom` (opt-in): clicar amplia (padrão do sistema). NÃO ligar dentro do picker (competiria com o
 // clique de selecionar) — só na lista de membros do conjunto.
 function Thumb({ path, alt, zoom = false }: { path: string | null; alt: string; zoom?: boolean }) {
-  const url = useSignedUrl(path, "modelos");
+  const { url } = useFotoUrl(path); // `path` já vem escolhido por `fotoPrincipal`; PDF = imagem-irmã
   // Foto de produto = retrato 4:5 (padrão das fotos do sistema); object-cover corta sem distorcer.
   const box = "flex aspect-[4/5] w-12 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted/40";
   if (!url) return <div className={box}><ImageOff className="h-4 w-4 text-muted-foreground" /></div>;
@@ -65,7 +67,7 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
     enabled: !!conjuntoId,
     queryFn: async () => {
       const { data, error } = await (supabase
-        .from("modelos").select("id, ref, nome, fotos_modelo") as any)
+        .from("modelos").select("id, ref, nome, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia") as any)
         .eq("conjunto_id", conjuntoId as string).neq("id", modeloId);
       if (error) throw error;
       return (data ?? []) as unknown as Membro[];
@@ -102,7 +104,7 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
     queryFn: async () => {
       const q = busca.trim().replace(/[%,]/g, "");
       const { data, error } = await supabase
-        .from("modelos").select("id, ref, nome, fotos_modelo, conjunto_id")
+        .from("modelos").select("id, ref, nome, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, conjunto_id")
         .or(`ref.ilike.%${q}%,nome.ilike.%${q}%`).limit(20);
       if (error) throw error;
       return (data ?? []) as unknown as Resultado[];
@@ -121,7 +123,7 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
     queryFn: async () => {
       const filtro = palavrasNome.map((w) => `nome.ilike.%${w}%`).join(",");
       const { data, error } = await supabase
-        .from("modelos").select("id, ref, nome, fotos_modelo, conjunto_id")
+        .from("modelos").select("id, ref, nome, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, conjunto_id")
         .neq("id", modeloId).or(filtro).order("nome").limit(TETO_CANDIDATOS);
       if (error) throw error;
       return (data ?? []) as unknown as Resultado[];
@@ -197,7 +199,7 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
   const itemPicker = (r: Resultado) => (
     <li key={r.id}>
       <button type="button" onClick={() => escolher(r)} className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-muted">
-        <Thumb path={r.fotos_modelo?.[0] ?? null} alt={r.ref ?? r.nome} />
+        <Thumb path={fotoPrincipal(r)} alt={r.ref ?? r.nome} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-mono text-xs text-primary">{r.ref ?? "—"}</p>
           <p className="truncate text-sm">{r.nome}</p>
@@ -215,7 +217,7 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
         <ul className="space-y-2">
           {membros.map((m) => (
             <li key={m.id} className="flex items-center gap-3 rounded-md border p-2">
-              <Thumb path={m.fotos_modelo?.[0] ?? null} alt={m.ref ?? m.nome} zoom />
+              <Thumb path={fotoPrincipal(m)} alt={m.ref ?? m.nome} zoom />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-mono text-xs text-primary">{m.ref ?? "—"}</p>
                 <p className="truncate text-sm">{m.nome}</p>

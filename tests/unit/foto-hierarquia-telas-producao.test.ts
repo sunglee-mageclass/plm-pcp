@@ -1,6 +1,6 @@
 // Hierarquia de foto · T2 — listas e detalhes de CQ / Serviços / Explosão / Direcionamento / Etapas PL passam as 4 colunas da foto à fonte única.
 // O anti-drift (`foto-hierarquia-antidrift.test.ts`) pega a escolha à mão; ESTE arquivo pega o oposto: o select que PERDE `fotos_referencia` (a referência some em silêncio),
-// a linha que não repassa a coluna, e a tela que volta a passar a lista legada `fontes`. Asserção de FONTE (as telas têm hidratação própria e testes de render próprios).
+// a linha que não repassa a coluna. Asserção de FONTE (as telas têm hidratação própria e testes de render próprios).
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
@@ -39,7 +39,6 @@ describe("hierarquia de foto · T2 — listas de produção/expedição", () => 
       expect(src).toMatch(/desenho_tecnico_url: m\.desenho_tecnico_url/);
       expect(src).toMatch(/croqui_url: m\.croqui_url/);
       expect(selectDoModelo(src)).toContain("colecoes(nome)"); // [RF-6]
-      expect(src).not.toContain("fontes=");
     });
   }
   for (const arq of LISTAS.filter((a) => !a.includes("direcionamento"))) {
@@ -53,7 +52,6 @@ describe("hierarquia de foto · T2 — listas de produção/expedição", () => 
   it("DirecionamentoLupa: <ModeloResumoFoto fonte={p}> (a linha do índice carrega as 4 colunas) — nunca array", () => {
     const lupa = ler("src/components/direcionamento/DirecionamentoLupa.tsx");
     expect(lupa).toMatch(/<ModeloResumoFoto\s+fonte=\{p\}/);
-    expect(lupa).not.toContain("fontes=");
   });
 });
 
@@ -65,7 +63,6 @@ describe("hierarquia de foto · T2 — detalhes (cabeçalho do Sheet)", () => {
       expect(selectDoModelo(src), "o literal do select do modelo (`\"id, ref, …\"`) não foi achado").not.toBe("");
       expect(temAs4ColunasNoSelect(selectDoModelo(src)), "select sem as 4 colunas").toBe(true);
       expect(src).toMatch(/<ModeloResumoFoto\s+fonte=\{modelo\}/);
-      expect(src).not.toContain("fontes=");
       expect(selectDoModelo(src)).toContain("colecoes(nome)"); // [RF-6]
     });
   }

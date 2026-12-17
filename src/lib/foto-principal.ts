@@ -26,6 +26,13 @@ export function fotoPrincipal(m: FontesFoto): string | null {
   return primeiraDaLista(m.fotos_modelo) ?? caminho(m.croqui_url) ?? caminho(m.desenho_tecnico_url) ?? primeiraDaLista(m.fotos_referencia);
 }
 
+/**
+ * TODAS as fotos do modelo (`fotos_modelo`, na ordem, sem as vazias) — só para quem IMPRIME todas lado a lado (Ficha Técnica). Quem mostra UMA foto usa `fotoPrincipal`.
+ * Tolera nulo/`undefined` (o modelo ainda carregando) e tipo torto (vira lista vazia).
+ */
+export const fotosDoModelo = (m: FontesFoto | null | undefined): string[] =>
+  Array.isArray(m?.fotos_modelo) ? m.fotos_modelo.map(caminho).filter((p): p is string => p !== null) : [];
+
 /** `FonteFoto` → o caminho a assinar: string = o próprio caminho (aparado); objeto = `fotoPrincipal`; nulo/tipo torto = null. */
 export const fonteParaCaminho = (f: FonteFoto): string | null => (typeof f === "string" ? caminho(f) : f && typeof f === "object" ? fotoPrincipal(f) : null);
 
@@ -64,10 +71,3 @@ export const fontesDeProduto = (fotoUrl: unknown, espelho: FontesFoto | null | u
  */
 export const fontesDaVaga = (slot: { referencia_paths?: string[] | null }, modelo: FontesFoto | null | undefined): string | null =>
   modelo ? fotoPrincipal(modelo) : fotoPrincipal({ fotos_referencia: slot.referencia_paths });
-
-/**
- * [DEPRECADO — sai com a última tela que ainda passa `fontes={[…]}` (T5)] converte a lista legada dos componentes compartilhados (`fontes: (string|null|undefined)[]`,
- * "a 1ª não vazia") no `FonteFoto` novo. Tela NOVA nunca usa isto: passa `fonte`.
- */
-export const fonteDeFontesLegado = (fontes: ReadonlyArray<string | null | undefined> | null | undefined): FonteFoto =>
-  fontes?.find((f) => typeof f === "string" && f.trim() !== "") ?? null;

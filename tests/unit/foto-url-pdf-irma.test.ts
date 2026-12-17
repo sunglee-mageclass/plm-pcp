@@ -129,15 +129,6 @@ describe("ModeloResumoFoto — fonte (objeto = hierarquia; string = caminho; PDF
     expect(host.querySelector('[role="button"] img')).not.toBeNull();
   });
 
-  it("[LEGADO temporário até a T5] `fontes` (lista) segue valendo: 1ª não vazia; `fonte` tem precedência quando as duas vêm", async () => {
-    ASSINAVEL.add("t/leg-a.jpg");
-    ASSINAVEL.add("t/leg-b.jpg");
-    await render(h(ModeloResumoFoto, { fontes: [null, "", "t/leg-a.jpg", "t/leg-b.jpg"] }));
-    expect(pathsPedidos()).toEqual(["t/leg-a.jpg"]);
-    chamadas.length = 0;
-    await render(h(ModeloResumoFoto, { fonte: "t/leg-b.jpg", fontes: ["t/leg-a.jpg"] }));
-    expect(pathsPedidos()).toEqual(["t/leg-b.jpg"]);
-  });
 });
 
 describe("F8 — a MESMA instância que troca de foto: PDF sem irmã mostra placeholder, não a foto anterior (hook real)", () => {
@@ -204,16 +195,12 @@ describe("ModeloThumb — `path` aceita FonteFoto (string = caminho; objeto = hi
 });
 
 describe("ModeloResumoLinhaMobile — repassa `fonte` ao ModeloResumoFoto", () => {
-  it("a linha só-croqui mostra o croqui; a legada `fontes` continua aceita", async () => {
+  it("a linha só-croqui mostra o croqui", async () => {
     ASSINAVEL.add("t/lm-c.jpg");
-    ASSINAVEL.add("t/lm-leg.jpg");
     const tabela = (props: object) => h("table", null, h("tbody", null, h("tr", null, h(ModeloResumoLinhaMobile, { nome: "Blusa", ...props } as any))));
     await render(tabela({ fonte: { croqui_url: "t/lm-c.jpg" } }));
     expect(pathsPedidos()).toEqual(["t/lm-c.jpg"]);
     expect(imgs()).toHaveLength(1);
-    chamadas.length = 0;
-    await render(tabela({ fontes: ["t/lm-leg.jpg"] }));
-    expect(pathsPedidos()).toEqual(["t/lm-leg.jpg"]);
   });
 });
 

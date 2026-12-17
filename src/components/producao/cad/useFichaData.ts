@@ -78,7 +78,7 @@ export function useFichaData(modeloId: string): FichaData {
         .from("modelos")
         // `origem`: comprado (revenda/importado) rotula a grade pelo produto e cai no BOM (ver `ficha-comprado.ts`) — sem query nova p/ isso.
         // `enviado_cad`: o ESTADO do card (não a existência da linha em `cad`) decide se "a enviar" sai 0 (ver `aEnviarDoCadEhZero`) — mesma leitura.
-        .select("id, ref, nome, origem, enviado_cad, colecao, colecoes(nome), versao, fotos_modelo, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelo_colaboradores(id, tipo, ordem, created_at, colaborador_id, colaboradores:colaborador_id(nome))")
+        .select("id, ref, nome, origem, enviado_cad, colecao, colecoes(nome), versao, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, linha:linha_id(nome), cat_p:categoria_principal_id(nome, grupo:grupo_id(nome)), sub1:subcategoria1_id(nome), sub2:subcategoria2_id(nome), estilista:estilista_id(nome), modelo_colaboradores(id, tipo, ordem, created_at, colaborador_id, colaboradores:colaborador_id(nome))")
         .eq("id", modeloId)
         .maybeSingle();
       if (error) throw error;

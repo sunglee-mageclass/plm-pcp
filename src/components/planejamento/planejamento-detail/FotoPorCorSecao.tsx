@@ -54,7 +54,7 @@ export function FotoPorCorSecao({
 }: {
   /** null = card novo (ainda sem variantes salvas). */
   modeloId: string | null;
-  /** Capa do modelo (coalesce fotos_modelo[0]/desenho/croqui), usada como fallback visual por cor. */
+  /** Capa do modelo pela hierarquia do dono (`fotoPrincipal`: foto do modelo > croqui > desenho técnico > referência), usada como fallback visual por cor. */
   capaModelo: string | null;
   somenteLeitura?: boolean;
 }) {

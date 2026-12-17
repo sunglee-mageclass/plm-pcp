@@ -16,20 +16,17 @@ import type { FonteFoto } from "@/lib/foto-principal";
  *    Coleção" abaixo. Espelha o header dos sheets de detalhe (padrão já usado no sistema).
  *    Requer o `<tr>` com `data-card-linha` (o CSS esconde as demais `<td>` no mobile).
  *
- * `fonte` = as 4 colunas do modelo (a hierarquia de capa — modelo > croqui > desenho técnico > referência — é a da fonte única `src/lib/foto-principal.ts`, aplicada dentro do
- * `ModeloResumoFoto`) ou o caminho já escolhido. `fontes` (lista) é a prop LEGADA, temporária (sai na T5); `fonte` tem precedência.
+ * `fonte` (OBRIGATÓRIO; `null` = sem foto) = as 4 colunas do modelo (a hierarquia de capa — modelo > croqui > desenho técnico > referência — é a da fonte única
+ * `src/lib/foto-principal.ts`, aplicada dentro do `ModeloResumoFoto`) ou o caminho já escolhido.
  */
 
 /** Envolve o `<tr>` (children) como gatilho do HoverCard — hover na linha inteira (desktop). */
 export function ModeloFotoHoverRow({
   fonte,
-  fontes,
   nome,
   children,
 }: {
-  fonte?: FonteFoto;
-  /** @deprecated use `fonte`. */
-  fontes?: (string | null | undefined)[];
+  fonte: FonteFoto;
   nome?: string | null;
   children: ReactNode;
 }) {
@@ -37,7 +34,7 @@ export function ModeloFotoHoverRow({
     <HoverCard openDelay={200} closeDelay={100}>
       <HoverCardTrigger asChild>{children}</HoverCardTrigger>
       <HoverCardContent align="start" side="right" className="hidden w-auto p-1 md:block">
-        <ModeloResumoFoto fonte={fonte} fontes={fontes} nome={nome} className="h-40 w-40" />
+        <ModeloResumoFoto fonte={fonte} nome={nome} className="h-40 w-40" />
       </HoverCardContent>
     </HoverCard>
   );
@@ -49,16 +46,13 @@ export function ModeloFotoHoverRow({
  *  e mostra só esta). `refModelo`/`versao`/`nome`/`categoria` = o que a lista já carrega. */
 export function ModeloResumoLinhaMobile({
   fonte,
-  fontes,
   refModelo,
   versao,
   nome,
   categoria,
   extra,
 }: {
-  fonte?: FonteFoto;
-  /** @deprecated use `fonte`. */
-  fontes?: (string | null | undefined)[];
+  fonte: FonteFoto;
   refModelo?: string | null; // "ref" é reservado pelo React em JSX — usar refModelo
   versao?: number | null;
   nome?: string | null;
@@ -70,7 +64,7 @@ export function ModeloResumoLinhaMobile({
     <td data-label="card" className="md:hidden">
       <div className="flex items-center gap-3">
         {/* Mobile: sem hover → zoom ao TOCAR (senão não há como ampliar no celular). */}
-        <ModeloResumoFoto fonte={fonte} fontes={fontes} nome={nome} className="h-16 w-16 shrink-0" zoom />
+        <ModeloResumoFoto fonte={fonte} nome={nome} className="h-16 w-16 shrink-0" zoom />
         <div className="min-w-0 flex-1 space-y-0.5">
           {/* 1 — REF + versão */}
           <div className="flex items-center gap-2">

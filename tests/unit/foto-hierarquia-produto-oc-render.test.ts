@@ -109,6 +109,9 @@ const montarOcPi = () => montarEl(createElement(OcImpDialog, { ocId: "oc1", empr
 /** Nenhuma assinatura DESTE caminho em outro bucket que não `modelos`. */
 const soEmModelos = (path: string) => assinadas.chamadas.filter(([p]) => p === path).every(([, b]) => b === "modelos");
 const algumaCom = (path: string) => assinadas.chamadas.some(([p]) => p === path);
+/** A LINHA do item/produto RENDEROU: o texto está no diálogo (como texto ou como valor de campo). Sem esta prova, "nenhuma imagem" passaria também com o item nem montado. */
+const linhaMontada = (texto: string) =>
+  (document.body.textContent ?? "").includes(texto) || Array.from(document.querySelectorAll("input,textarea")).some((e) => (e as HTMLInputElement).value === texto);
 
 describe("OC de Produto IMPORTADO — a foto do item é assinada no bucket `modelos` (antes: oc-tecido)", () => {
   it("foto_url própria do card (sobe em modelos/fotos_modelo) aparece na linha do produto", async () => {
@@ -131,12 +134,14 @@ describe("OC de Produto IMPORTADO — a foto do item é assinada no bucket `mode
     ]);
     await montarOcPi();
     expect(imgDe("Vestido Midi")?.src).toBe("https://assinada/modelos/loja/ref/a.jpg");
+    expect(linhaMontada("Blusa Lia"), "a linha de Blusa Lia tem de ter renderizado").toBe(true);
     expect(imgDe("Blusa Lia")).toBeUndefined();
     expect(algumaCom(LEGADO_PI)).toBe(false);
   });
   it("sem foto_url, sem espelho = nenhuma imagem (placeholder) e nada é assinado para o item [RF-4]", async () => {
     dados.tabelas.ocs_importado = ocPi([itemPi("A", "Vestido Midi", { ref: "R-A", foto_url: null, modelo: null })]);
     await montarOcPi();
+    expect(linhaMontada("Vestido Midi"), "a linha de Vestido Midi tem de ter renderizado").toBe(true);
     expect(imgDe("Vestido Midi")).toBeUndefined();
     expect(assinadas.chamadas.some(([p]) => typeof p === "string" && /\.(jpg|png)$/.test(p) && p !== "")).toBe(false);
   });
@@ -162,6 +167,7 @@ describe("OC de Produto ACABADO — a foto do item cai na hierarquia do modelo (
   it("[RF-4] sem espelho e sem foto_url = nenhuma imagem (placeholder)", async () => {
     dados.tabelas.ocs_p_acabado = ocPa([itemPa("A", "Vestido Midi", { ref: "R-A", foto_url: null, modelo: null })]);
     await montarOcPa();
+    expect(linhaMontada("Vestido Midi"), "a linha de Vestido Midi tem de ter renderizado").toBe(true);
     expect(imgDe("Vestido Midi")).toBeUndefined();
   });
 });
@@ -192,6 +198,7 @@ describe("Pickers 'Adicionar produto' — mesma foto da OC", () => {
     expect(imgDe("R-a")?.src).toBe("https://assinada/modelos/loja/fotos_modelo/a.jpg");
     expect(imgDe("R-b")?.src).toBe("https://assinada/modelos/loja/croqui/b.jpg");
     expect(imgDe("R-c")?.src).toBe("https://assinada/modelos/loja/m/c.jpg");
+    expect(linhaMontada("R-d"), "a linha de R-d tem de ter renderizado").toBe(true);
     expect(imgDe("R-d")).toBeUndefined();
     expect(assinadas.chamadas.some(([, b]) => b === "oc-tecido")).toBe(false);
     expect(algumaCom(LEGADO_PI)).toBe(false);
@@ -205,6 +212,7 @@ describe("Pickers 'Adicionar produto' — mesma foto da OC", () => {
     await montarEl(createElement(ProdutoAcabadoPicker, { open: true, onOpenChange: noop, onAdicionar: noop, empresaId: "f1" } as any));
     expect(imgDe("R-a")?.src).toBe("https://assinada/modelos/loja/fotos_modelo/a.jpg");
     expect(imgDe("R-b")?.src).toBe("https://assinada/modelos/loja/croqui/b.jpg");
+    expect(linhaMontada("R-c"), "a linha de R-c tem de ter renderizado").toBe(true);
     expect(imgDe("R-c")).toBeUndefined();
   });
 });

@@ -6,16 +6,20 @@
 //
 //  • Comentário é IGNORADO, LINHA a LINHA e SEM estado entre linhas (um `/*` perdido nunca engole as seguintes): linha que começa com `//`; miolo de JSDoc (linha que
 //    começa com `*`); `/* … */` no meio da linha (inclusive no começo, com código depois); e o fim de linha depois de ` //` — mas `//` DENTRO de aspas/crase fica (URL em
-//    string não corta o código depois). Comentário que descreve a ordem ANTIGA também é drift: cada tarefa reescreve os que toca (FotoPorCorSecao.tsx:57
-//    fica como lembrete da T5; os de ModeloFotoHover.tsx/foto-principal.ts já foram reescritos na T1 e os de engine.ts/markup-data.ts/modelos-reais.ts na T3).
+//    string não corta o código depois). Comentário que descreve a ordem ANTIGA também é drift: cada tarefa reescreveu os que tocou (T1: ModeloFotoHover/foto-principal;
+//    T3: engine/markup-data/modelos-reais; T5: FotoPorCorSecao e os cabeçalhos das telas). O scanner não vê comentário, a REVISÃO vê — comentário novo descreve a ordem de hoje.
 //    LIMITES CONHECIDOS (o scanner pode ERRAR nos dois sentidos, raro): (a) linha de CÓDIGO que começa com `*` (continuação de multiplicação) é ignorada = falso negativo;
 //    (b) aspas dentro de regex literal podem desalinhar o rastreio de string; (c) miolo de bloco que NÃO começa com `*` é lido como código = falso positivo (visível, e a
 //    correção é reescrever o comentário). A guarda de cobertura (arquivos varridos) e os casos sintéticos abaixo fixam o que o scanner promete.
 //  • LISTA BRANCA (decisão A do dono, 17/dez): Integração/API/Gerar JSON/Exportar = SÓ a foto do modelo → os prefixos abaixo; e os TRECHOS que COPIAM/GRAVAM
 //    a coluna sem escolher foto (por trecho, não por arquivo: lista por arquivo esconderia a próxima tela que escolhesse foto ali dentro).
 //    Exceção nova = justificar POR ESCRITO aqui (`porque`), nunca crescer sem razão.
-//  • PENDENTES = arquivos que ainda escolhem foto à mão e são migrados pelas T2–T5 do plano. Cada entrada vira `it.todo`; a lista TEM DE FICAR VAZIA
-//    ao fim da T5 (o teste "toda entrada ainda tem acerto" obriga a tirar o arquivo da lista assim que ele migra).
+//  • PENDENTES = arquivos que ainda escolhem foto à mão. VAZIA desde a T5 (frente concluída): arquivo novo que escolher foto à mão FALHA o teste — migre-o, não o ponha de volta
+//    na lista (a lista existe só para uma frente futura migrar em etapas; cada entrada vira `it.todo` e o teste "toda entrada ainda tem acerto" obriga a tirá-la ao migrar).
+//  • DUAS CAMADAS (F13/I2, T5): (1) LITERAIS (texto exato) e (2) GRAFIAS por regex — as formas que o literal não vê (`const [capa] = m.fotos_modelo ?? []`, `.at(0)`, `.find(Boolean)`,
+//    `(m.fotos_modelo ?? [])[0]`, `m.croqui_url||m.desenho_tecnico_url` sem espaço, coluna desestruturada sem ponto, ternário, `?? m.desenho_tecnico_url` na linha de baixo…). A camada 2 olha a
+//    linha + a seguinte (uma quebra depois de `??`/`||` não esconde a escolha). Não promete achar TODA forma de escolher foto à mão (código dinâmico/via variável escapa); promete as 12 grafias
+//    medidas na revisão da T1 (casos sintéticos abaixo) e que o `src/` de hoje chega com 0 acertos fora da lista branca.
 
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -42,6 +46,26 @@ const LITERAIS = [
   "firstPhoto",
   "fotos_modelo as string[]",
   "fotos[0]",
+];
+
+/**
+ * Camada 2 (F13/I2): as GRAFIAS que o literal não vê. Cada regex roda sobre a linha (sem comentário, sem os trechos da lista branca) JUNTO com a seguinte
+ * (o acerto vale para a linha onde ele COMEÇA) — `m.croqui_url` + quebra + `?? m.desenho_tecnico_url` não escapa. `COL` = as 2 colunas de texto único; `LISTA` = as 2 de lista.
+ * Cuidado com o falso positivo: `croqui_url?: string | null` (propriedade opcional), `croqui_url?.trim()` (encadeamento) e `croqui_url: x` (chave de objeto) NÃO são escolha.
+ */
+const COL = "(?:croqui_url|desenho_tecnico_url)";
+const LISTA = "fotos_(?:modelo|referencia)";
+const GRAFIAS: ReadonlyArray<{ nome: string; re: RegExp }> = [
+  // `m.croqui_url ?? x`, `m.croqui_url||x`, `croqui_url ?? desenho_tecnico_url` (desestruturada, sem ponto), `m.croqui_url ? m.croqui_url : x` (ternário)
+  { nome: "coluna seguida de ?? / || / ternário", re: new RegExp(`\\b${COL}\\b\\s*(?:\\?\\?|\\|\\||\\?(?![.:]))`) },
+  // `(m.desenho_tecnico_url as string) || null`
+  { nome: "coluna com `as` antes de ?? / ||", re: new RegExp(`\\b${COL}\\b\\s+as\\s+[\\w<>\\[\\]| ]+\\)?\\s*(?:\\?\\?|\\|\\|)`) },
+  // `m.fotos_modelo.at(0)`, `.find(Boolean)`, `.slice(0,1)`, `(m.fotos_modelo ?? [])[0]`, `fotos_referencia?.[ 0 ]`
+  { nome: "lista de fotos indexada/escolhida (.at/.find/.slice/[0])", re: new RegExp(`\\b${LISTA}\\b[^;\\n]*(?:\\.at\\(|\\.find\\(|\\.slice\\(|\\[\\s*0\\s*\\])`) },
+  // `const [capa] = m.fotos_modelo ?? []` (desestruturação da lista)
+  { nome: "desestruturação da lista de fotos", re: new RegExp(`\\[\\s*\\w+\\s*(?:,[^\\]\\n]*)?\\]\\s*=\\s*[^;\\n]*\\b${LISTA}\\b`) },
+  // `[m.croqui_url, m.desenho_tecnico_url].find(Boolean)` / `.filter(...)[0]` — o array de colunas escolhido por método
+  { nome: "array de colunas de foto escolhido por método", re: new RegExp(`\\[[^\\]\\n]*\\b${COL}\\b[^\\]\\n]*\\]\\s*(?:\\.map\\([^)\\n]*\\)\\s*)?\\.(?:find|filter|some)\\(`) },
 ];
 
 /** A fonte única (a regra mora aqui; é o único lugar que pode mexer nas colunas à vontade). */
@@ -77,21 +101,8 @@ const LISTA_BRANCA_TRECHOS: Record<string, { trecho: string; porque: string }[]>
   ],
 };
 
-/**
- * Arquivos que ainda escolhem foto à mão — a tarefa dona migra e TIRA da lista. (T0 §5.4 + furos §5.5b, sem os que a T1 já migrou e sem os que só têm
- * COMENTÁRIO: engine.ts, FotoPorCorSecao.tsx.) VAZIA ao fim da T5.
- */
-const PENDENTES: ReadonlyArray<readonly [arquivo: string, tarefa: string]> = [
-  // T5 — Sheet do Planejamento, kanbans, Lançamentos, Produto relacionado e as impressões (Ficha, Oficina, Explosão)
-  ["src/components/planejamento/PlanejamentoDetail.tsx", "T5"],
-  ["src/components/planejamento/ProdutoRelacionadoSetor.tsx", "T5"],
-  ["src/routes/_authenticated/criacao.planejamento.tsx", "T5"],
-  ["src/routes/_authenticated/criacao.desenvolvimento.tsx", "T5"],
-  ["src/routes/_authenticated/expedicao.lancamentos.tsx", "T5"],
-  ["src/components/producao/explosao/ExplosaoDetail.tsx", "T5"],
-  ["src/components/producao/FichaTecnica.tsx", "T5"],
-  ["src/routes/_authenticated/pcp.oficina.$modeloId.tsx", "T5"],
-];
+/** Arquivos que ainda escolhem foto à mão — VAZIA (T5 migrou os últimos 8; ver o cabeçalho). */
+const PENDENTES: ReadonlyArray<readonly [arquivo: string, tarefa: string]> = [];
 
 // ───────────────────────── scanner ─────────────────────────
 
@@ -133,6 +144,21 @@ function semComentarios(txt: string): string[] {
   return txt.split("\n").map(semComentarioDeLinha);
 }
 
+/** A expressão CONTINUA na linha de baixo? Só quando a de baixo COMEÇA por operador/encadeamento (`?? x`, `|| x`, `? a : b`, `.at(0)`, `?.[0]`, `[0]`) — `m.croqui_url` + quebra + `?? m.desenho_tecnico_url`.
+ *  Linha que só termina em vírgula/operador NÃO junta: o `[0]` de outra propriedade na linha de baixo (`m.cad?.[0]`) não pode virar acerto. */
+const continuaNaLinhaDeBaixo = (seguinte: string | undefined): boolean => seguinte !== undefined && /^\s*(?:\?\?|\|\||&&|\?|:|\.|\[)/.test(seguinte);
+
+/** Camada 2 numa linha (`seguinte` = a linha de baixo, já sem comentário/trechos): nomes das grafias que COMEÇAM nesta linha. */
+function grafiasNaLinha(resto: string, seguinte: string | undefined): string[] {
+  const junto = continuaNaLinhaDeBaixo(seguinte) ? `${resto} ${seguinte}` : resto;
+  const nomes: string[] = [];
+  for (const g of GRAFIAS) {
+    const m = g.re.exec(junto);
+    if (m && m.index < resto.length) nomes.push(g.nome);
+  }
+  return nomes;
+}
+
 function listarFontes(dir: string, out: string[]): void {
   for (const nome of readdirSync(dir)) {
     const p = join(dir, nome);
@@ -149,7 +175,21 @@ type Varrido = { arquivo: string; lido: boolean; ignoradoPor: "fonte-unica" | "p
 
 let varreduraCache: Varrido[] | null = null;
 
-/** Lê TODO `src/**` (comentário fora; trechos da lista branca tirados da linha ANTES de procurar). A fonte única e os prefixos são lidos e ficam marcados `ignoradoPor`. */
+/** As duas camadas (literal + grafia) sobre o TEXTO de um arquivo (comentário fora; trechos da lista branca tirados da linha ANTES de procurar). Os casos sintéticos usam esta MESMA função. */
+function acertosDoTexto(arquivo: string, txt: string): Acerto[] {
+  const trechos = (LISTA_BRANCA_TRECHOS[arquivo] ?? []).map((t) => t.trecho);
+  const achados: Acerto[] = [];
+  const linhas = semComentarios(txt);
+  const restos = linhas.map((linha) => trechos.reduce((r, t) => r.split(t).join(""), linha));
+  linhas.forEach((linha, i) => {
+    const resto = restos[i];
+    for (const literal of LITERAIS) if (resto.includes(literal)) achados.push({ arquivo, linha: i + 1, literal, texto: linha.trim().slice(0, 120) });
+    for (const g of grafiasNaLinha(resto, restos[i + 1])) achados.push({ arquivo, linha: i + 1, literal: `grafia: ${g}`, texto: linha.trim().slice(0, 120) });
+  });
+  return achados;
+}
+
+/** Lê TODO `src/**` (as 2 camadas). A fonte única e os prefixos são lidos e ficam marcados `ignoradoPor`. */
 function varrer(): Varrido[] {
   if (varreduraCache) return varreduraCache;
   const arquivos: string[] = [];
@@ -157,15 +197,8 @@ function varrer(): Varrido[] {
   varreduraCache = arquivos.map((abs) => {
     const arquivo = abs.slice(ROOT.length);
     const txt = readFileSync(abs, "utf8");
-    const trechos = (LISTA_BRANCA_TRECHOS[arquivo] ?? []).map((t) => t.trecho);
-    const achados: Acerto[] = [];
-    semComentarios(txt).forEach((linha, i) => {
-      let resto = linha;
-      for (const t of trechos) resto = resto.split(t).join("");
-      for (const literal of LITERAIS) if (resto.includes(literal)) achados.push({ arquivo, linha: i + 1, literal, texto: linha.trim().slice(0, 120) });
-    });
     const ignoradoPor = arquivo === FONTE_UNICA ? "fonte-unica" : LISTA_BRANCA_PREFIXOS.some((p) => arquivo.startsWith(p)) ? "prefixo" : null;
-    return { arquivo, lido: txt.length > 0, ignoradoPor, acertos: achados };
+    return { arquivo, lido: txt.length > 0, ignoradoPor, acertos: acertosDoTexto(arquivo, txt) };
   });
   return varreduraCache;
 }
@@ -287,6 +320,71 @@ describe("anti-drift da foto — o scanner (comentário ignorado, código não)"
     expect(todos.some((a) => a.arquivo.endsWith("usePlanejamentoSave.ts"))).toBe(false);
     expect(todos.some((a) => a.arquivo.endsWith("ModeloDetailPanel.tsx"))).toBe(false);
     expect(todos.some((a) => a.arquivo.endsWith("OcPreview.tsx"))).toBe(false);
+  });
+});
+
+describe("anti-drift da foto — camada 2: as grafias que o literal não vê (F13/I2)", () => {
+  /** As 12 grafias medidas na revisão da T1 (todas passavam batido pelos LITERAIS) + a mesma escolha com a quebra de linha depois do operador. Cada uma é UMA linha de código de verdade. */
+  const ALTERNATIVAS: ReadonlyArray<readonly [descricao: string, codigo: string]> = [
+    ["desestruturação da lista", "const [capa] = m.fotos_modelo ?? [];"],
+    ["`.at(0)`", "const capa = m.fotos_modelo.at(0);"],
+    ["índice depois de `?? []`", "const capa = (m.fotos_modelo ?? [])[0];"],
+    ["`.find(Boolean)`", "const capa = m.fotos_modelo.find(Boolean);"],
+    ["`.slice(0, 1)[0]`", "const capa = m.fotos_modelo.slice(0, 1)[0];"],
+    ["referência como lista", "const capa = m.fotos_referencia?.[0];"],
+    ["ternário entre as colunas", "const capa = m.croqui_url ? m.croqui_url : m.desenho_tecnico_url;"],
+    ["colunas desestruturadas, sem ponto", "const capa = croqui_url ?? desenho_tecnico_url;"],
+    ["`||` sem espaço", "const capa = m.croqui_url||m.desenho_tecnico_url;"],
+    ["índice com espaços", "const capa = m.fotos_modelo?.[ 0 ];"],
+    ["`as string` antes do `||`", "const capa = (m.desenho_tecnico_url as string) || null;"],
+    ["array de colunas + `.find`", "const capa = [m.croqui_url, m.desenho_tecnico_url].find(Boolean);"],
+  ];
+
+  it.each(ALTERNATIVAS)("pega: %s", (_d, codigo) => {
+    const achados = acertosDoTexto("src/NovaTela.tsx", codigo);
+    expect(achados.length, codigo).toBeGreaterThan(0);
+  });
+
+  it("pega a escolha QUEBRADA em duas linhas (`?? x` / `.at(0)` na linha de baixo) — mas só nesse caso", () => {
+    expect(acertosDoTexto("src/NovaTela.tsx", ["const capa = m.croqui_url", "  ?? m.desenho_tecnico_url;"].join("\n")).length).toBeGreaterThan(0);
+    expect(acertosDoTexto("src/NovaTela.tsx", ["const capa = m.fotos_modelo", "  .find(Boolean);"].join("\n")).length).toBeGreaterThan(0);
+    // o `[0]` de OUTRA propriedade na linha de baixo (cq.index.tsx: `fotos_referencia: m.fotos_referencia,` / `m.cad?.[0]?.enviado_corte`) NÃO é escolha de foto
+    expect(acertosDoTexto("src/Lista.tsx", ["fotos_referencia: m.fotos_referencia,", "enviado_corte: m.cad?.[0]?.enviado_corte === true,"].join("\n"))).toEqual([]);
+  });
+
+  it("NÃO pega o código legítimo: tipo opcional, `?.`, chave de objeto, select, cópia da lista inteira", () => {
+    const LEGITIMO = [
+      "croqui_url?: string | null;",
+      "const t = m.croqui_url?.trim();",
+      "const o = { croqui_url: x, desenho_tecnico_url: y, fotos_referencia: z };",
+      'const q = supabase.from("modelos").select("id, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia");',
+      "fotos_modelo: Array.isArray(m.fotos_modelo) ? m.fotos_modelo : [],",
+      "const todas = (m.fotos_modelo ?? []).map((p) => assinar(p));",
+      "fotos_modelo: d.fotos_modelo.filter((_, j) => j !== i),",
+      "const cover = fotoPrincipal(modelo);",
+    ];
+    for (const l of LEGITIMO) expect(acertosDoTexto("src/Legit.tsx", l), l).toEqual([]);
+  });
+
+  it("a camada 2 respeita comentário e a lista branca por trecho (a cópia/gravação do anexo não acusa)", () => {
+    expect(acertosDoTexto("src/NovaTela.tsx", "// const [capa] = m.fotos_modelo ?? [];")).toEqual([]);
+    expect(acertosDoTexto("src/components/planejamento/modelo-shared.ts", 'croqui_url: data.croqui_url ?? "",')).toEqual([]);
+    expect(acertosDoTexto("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts", "croqui_url: d.croqui_url || null,")).toEqual([]);
+    // fora do arquivo da lista branca, a MESMA linha acusa
+    expect(acertosDoTexto("src/OutraTela.tsx", "croqui_url: d.croqui_url || null,").length).toBeGreaterThan(0);
+  });
+});
+
+describe("anti-drift da foto — controle POSITIVO do varrer() (R1): o que a decisão A deixa de fora foi LIDO e acertou", () => {
+  it("`src/lib/import/foto-match.ts` (match por nome: `fotos[0]`, hoje :94) está na varredura, ignorado pelo PREFIXO da decisão A, e o acerto CRU existe", () => {
+    const v = varrer().find((x) => x.arquivo === "src/lib/import/foto-match.ts");
+    expect(v, "foto-match.ts tem de estar entre os arquivos varridos").toBeDefined();
+    expect(v!.ignoradoPor).toBe("prefixo");
+    const cru = v!.acertos.find((a) => a.literal === "fotos[0]");
+    expect(cru, "o acerto cru de `fotos[0]` em foto-match.ts: se sumir, o scanner parou de LER o código (ou o arquivo mudou — atualize este controle)").toBeDefined();
+    expect(cru!.texto).toContain("fotos[0]");
+    // e ele NÃO conta (decisão A: Importar fica fora)
+    expect(acertos().some((a) => a.arquivo === "src/lib/import/foto-match.ts")).toBe(false);
   });
 });
 

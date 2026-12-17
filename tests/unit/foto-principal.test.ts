@@ -1,8 +1,8 @@
 // Hierarquia de foto (17/dez, Deploy A) — a FONTE ÚNICA `src/lib/foto-principal.ts`: modelo > croqui > desenho técnico > referência (ordem do DONO, 16/dez).
 // Nasceu no E1 (delta da sobra, D4) para o diálogo de confirmação; agora é a ordem de TODAS as telas/impressões — a ordem antiga do `EditarMixDialog`/`ModeloResumoFoto` (foto → desenho técnico → croqui) deixou de valer;
-// o que ainda não migrou fica em `PENDENTES` de `foto-hierarquia-antidrift.test.ts` (zera até a T5). Integração/API/Exportar seguem só com a foto do modelo (decisão do dono, 17/dez; fora desta fonte).
+// `PENDENTES` de `foto-hierarquia-antidrift.test.ts` chegou VAZIA na T5 (todas as telas migraram). Integração/API/Exportar seguem só com a foto do modelo (decisão do dono, 17/dez; fora desta fonte).
 import { describe, it, expect } from "vitest";
-import { fotoPrincipal, fonteParaCaminho, fontesDaVaga, fontesDeProduto, espelhoFotoDoModelo } from "@/lib/foto-principal";
+import { fotoPrincipal, fotosDoModelo, fonteParaCaminho, fontesDaVaga, fontesDeProduto, espelhoFotoDoModelo } from "@/lib/foto-principal";
 
 describe("fotoPrincipal — modelo > croqui > desenho técnico > referência", () => {
   const todas = { fotos_modelo: ["t/mod1.jpg", "t/mod2.jpg"], croqui_url: "t/croqui.jpg", desenho_tecnico_url: "t/desenho.jpg", fotos_referencia: ["t/ref1.jpg"] };
@@ -138,5 +138,21 @@ describe("fontesDaVaga — vaga do Plan. Tecido: COM card = hierarquia do card; 
     expect(fontesDaVaga({}, null)).toBeNull();
     expect(fontesDaVaga({ referencia_paths: null }, null)).toBeNull();
     expect(fontesDaVaga({ referencia_paths: [] }, undefined)).toBeNull();
+  });
+});
+
+describe("fotosDoModelo — TODAS as fotos do modelo (a Ficha Técnica imprime todas), sem as vazias", () => {
+  it("devolve `fotos_modelo` na ordem, aparadas, sem vazio/só espaços/tipo torto", () => {
+    expect(fotosDoModelo({ fotos_modelo: ["t/1.jpg", "t/2.jpg"] })).toEqual(["t/1.jpg", "t/2.jpg"]);
+    expect(fotosDoModelo({ fotos_modelo: ["", " t/1.jpg ", "   ", "t/2.jpg", null as unknown as string, 7 as unknown as string] })).toEqual(["t/1.jpg", "t/2.jpg"]);
+  });
+  it("só olha `fotos_modelo`: croqui/desenho/referência não entram (quem quer UMA foto usa `fotoPrincipal`)", () => {
+    expect(fotosDoModelo({ croqui_url: "c.jpg", desenho_tecnico_url: "d.jpg", fotos_referencia: ["r.jpg"] })).toEqual([]);
+  });
+  it("nulo, `undefined`, lista nula ou valor que não é lista = lista vazia (o modelo ainda carregando não quebra)", () => {
+    expect(fotosDoModelo(null)).toEqual([]);
+    expect(fotosDoModelo(undefined)).toEqual([]);
+    expect(fotosDoModelo({ fotos_modelo: null })).toEqual([]);
+    expect(fotosDoModelo({ fotos_modelo: "t/solta.jpg" as unknown as string[] })).toEqual([]);
   });
 });

@@ -35,7 +35,6 @@ describe("Plan. Tecido — a fiação da foto pela fonte única (asserções de 
     const src = ler("src/components/plan-tecido/EditarMixDialog.tsx");
     expect(src).not.toContain("fotoFontes");
     expect(src.match(/<ModeloResumoFoto fonte=\{m\}/g)?.length).toBe(2);
-    expect(src).not.toContain("fontes=");
     const select = src.match(/\.select\("(id, nome, ref[^"]*)"\)/)?.[1] ?? "";
     for (const c of ["fotos_modelo", "desenho_tecnico_url", "croqui_url", "fotos_referencia"]) expect(select, `select do Mix sem ${c}`).toContain(c);
   });

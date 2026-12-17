@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useReadOnly } from "@/components/RequirePermission";
 import { VerificarRevisao } from "@/components/producao/RevisaoErro";
 import { ModeloPhotoPrint } from "@/components/producao/cad/shared";
+import { fotoPrincipal } from "@/lib/foto-principal";
 import { printWithImages } from "@/lib/print";
 import { PrintArea } from "@/components/shared/PrintArea";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
@@ -98,7 +99,7 @@ function OficinaDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, ref, nome, colecao, colecoes(nome), fotos_modelo, observacoes_tecnicas, categorias_produto:categoria_principal_id(nome)")
+        .select("id, ref, nome, colecao, colecoes(nome), fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, observacoes_tecnicas, categorias_produto:categoria_principal_id(nome)")
         .eq("id", modeloId)
         .single();
       if (error) throw error;
@@ -377,7 +378,8 @@ function OficinaDetailPage() {
 
   const handlePrint = () => printWithImages();
 
-  const fotos = ((modelo as any)?.fotos_modelo ?? []) as string[];
+  // Foto da ficha impressa: a 1ª pela hierarquia do dono (modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`); PDF = imagem-irmã (dentro do `ModeloPhotoPrint`).
+  const capa = fotoPrincipal(modelo ?? {});
 
   return (
     <div className="container mx-auto p-3 sm:p-6 space-y-6 pb-24">
@@ -537,7 +539,7 @@ function OficinaDetailPage() {
           </p>
 
           <div style={{ display: "flex", gap: 16, marginBottom: 16 }}>
-            {fotos[0] && <ModeloPhotoPrint path={fotos[0]} maxW={180} maxH={240} />}
+            {capa && <ModeloPhotoPrint path={capa} maxW={180} maxH={240} />}
             <div style={{ fontSize: 12, lineHeight: 1.6 }}>
               <div><strong>{fl("ref")}:</strong> {modelo?.ref ?? "—"}</div>
               <div><strong>Modelo:</strong> {modelo?.nome ?? "—"}</div>

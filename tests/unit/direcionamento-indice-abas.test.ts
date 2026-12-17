@@ -130,16 +130,15 @@ vi.mock("@/components/shared/UnsavedChangesGuard", () => ({
   useUnsavedGuard: (o: { onClose: () => void }) => ({ requestClose: o.onClose, confirm: null }),
   UnsavedChangesGuard: () => null,
 }));
-// [F9 · hierarquia de foto] o mock LÊ as props: expõe o caminho que o componente real assinaria (`fonteParaCaminho` = a fonte única) e acusa a prop LEGADA `fontes`.
+// [F9 · hierarquia de foto] o mock LÊ as props: expõe o caminho que o componente real assinaria (`fonteParaCaminho` = a fonte única).
 vi.mock("@/components/shared/ModeloResumoFoto", async () => {
   const { fonteParaCaminho } = await import("@/lib/foto-principal");
   return {
-    ModeloResumoFoto: (p: { fonte?: unknown; fontes?: unknown }) =>
+    ModeloResumoFoto: (p: { fonte?: unknown }) =>
       createElement("span", {
         "data-testid": "foto",
         "data-path": fonteParaCaminho(p.fonte as any) ?? "",
         "data-fonte": p.fonte === undefined ? "" : "sim",
-        "data-legada": p.fontes === undefined ? "" : "sim",
       }),
   };
 });
@@ -283,11 +282,8 @@ describe("índice do Direcionamento — tela única (lista + busca)", () => {
     expect(foto("f4").getAttribute("data-path")).toBe("t/dt/d.png");
     expect(foto("f5").getAttribute("data-path")).toBe("t/croqui/c.png");
     expect(foto("f6").getAttribute("data-path")).toBe("");
-    // a lista passa `fonte` (a linha com as 4 colunas) — nunca a lista legada `fontes`
-    for (const id of ["f1", "f2", "f3", "f4", "f5", "f6"]) {
-      expect(foto(id).getAttribute("data-fonte"), id).toBe("sim");
-      expect(foto(id).getAttribute("data-legada"), id).toBe("");
-    }
+    // a lista passa `fonte` (a linha com as 4 colunas)
+    for (const id of ["f1", "f2", "f3", "f4", "f5", "f6"]) expect(foto(id).getAttribute("data-fonte"), id).toBe("sim");
   });
 
   it("'Desconfirmar' só nos confirmados", async () => {
@@ -498,13 +494,12 @@ describe("índice do Direcionamento — fonte (query/filtro de hoje preservados)
     expect(src).toMatch(/cad\(id, direcionamento_status,/);
     expect(src).toContain("cad_id: m.cad?.[0]?.id");
   });
-  it("[hierarquia de foto] o select pede as 4 colunas (fotos_referencia logo após croqui_url), a linha as repassa e a lupa passa `fonte` (nunca `fontes`)", () => {
+  it("[hierarquia de foto] o select pede as 4 colunas (fotos_referencia logo após croqui_url), a linha as repassa e a lupa passa `fonte`", () => {
     expect(src).toContain("fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, linha:linha_id(nome)");
     expect(src).toContain("fotos_referencia: m.fotos_referencia");
     expect(src).toContain("colecoes(nome)"); // [RF-6] o rótulo da coleção segue pelo embed
     const lupa = readFileSync("src/components/direcionamento/DirecionamentoLupa.tsx", "utf8");
     expect(lupa).toMatch(/<ModeloResumoFoto\s+fonte=\{p\}/);
-    expect(lupa).not.toContain("fontes=");
   });
   it("desmarcar = UPDATE direto em cad com o MESMO texto de confirmação do detalhe", () => {
     expect(src).toContain("textoDesmarcarDirecionamento");

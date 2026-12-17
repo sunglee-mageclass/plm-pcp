@@ -132,7 +132,7 @@ describe("Fonte — o que não dá para renderizar: embeds com as 4 colunas, map
     expect(s).toMatch(/espelhoFoto: espelhoFotoDoModelo\(row\.modelo\)/);
     expect(s).not.toContain("modeloThumbFontes");
     // anexar a foto muda `modelos.fotos_modelo` (gatilho de sincronia): o espelho muda no refetch e NÃO é "outra pessoa mudou" (aviso de colab) — mesma casa do espelho do kanban
-    expect(s).toMatch(/const CAMPOS_KANBAN_ESPELHO[^;]*"espelhoFoto"/s);
+    expect(s).toMatch(/const CAMPOS_ESPELHO_SO_LEITURA[^;]*"espelhoFoto"/s);
   });
   it("PI Sheet: embed do modelo ganha as 4 colunas e o draft leva espelhoFoto; o espelho NÃO está no conjunto do kanban nem no diff (chaveDirty)", () => {
     const s = ler("src/components/produto-importado/ProdutoImportadoSheet.tsx");
@@ -140,13 +140,12 @@ describe("Fonte — o que não dá para renderizar: embeds com as 4 colunas, map
       expect(s, col).toMatch(new RegExp(`"modelo:modelo_id\\([^"]*${col}`));
     }
     expect(s).toMatch(/espelhoFoto: espelhoFotoDoModelo\(r\.modelo\)/);
-    expect(s).toMatch(/const CAMPOS_KANBAN_ESPELHO[^;]*"espelhoFoto"/s); // fora do aviso de colab: anexar a foto muda o espelho pelo gatilho de sincronia
+    expect(s).toMatch(/const CAMPOS_ESPELHO_SO_LEITURA[^;]*"espelhoFoto"/s); // fora do aviso de colab: anexar a foto muda o espelho pelo gatilho de sincronia
   });
   it("PA card: thumb da distribuição e imagem do cabeçalho pela hierarquia; a trava da Integração nos botões de anexar/remover NÃO mudou", () => {
     const s = ler("src/components/produto-acabado/ProdutoCard.tsx");
     expect(s).toMatch(/fontesDeProduto\(produto\.foto_url, produto\.espelhoFoto\)/);
     expect(s).not.toContain("modeloThumbFontes");
-    expect(s).not.toMatch(/fontes=\{/);
     expect(s).toContain('travaIntegracao.has("fotos_modelo")');
     expect((s.match(/travaIntegracao\.has\("fotos_modelo"\)/g) ?? []).length).toBe(3); // Trocar, Remover, Anexar
   });

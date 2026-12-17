@@ -116,10 +116,12 @@ describe("ProdutoCard (Produto Acabado) — imagem do cabeçalho pela hierarquia
   });
   it("[RF-4] sem espelho e sem foto_url = nenhuma imagem (placeholder)", () => {
     montarPA({ espelhoFoto: null, foto_url: null });
+    expect(container!.textContent, "o cabeçalho do card tem de ter renderizado (sem isto, 'nenhuma imagem' passa com o card nem montado)").toContain("Blusa");
     expect(imgsDoCard()).toHaveLength(0);
   });
   it("o draft antigo sem a chave espelhoFoto (undefined) não quebra: placeholder", () => {
     montarPA({ espelhoFoto: undefined });
+    expect(container!.textContent, "o cabeçalho do card tem de ter renderizado (sem isto, 'nenhuma imagem' passa com o card nem montado)").toContain("Blusa");
     expect(imgsDoCard()).toHaveLength(0);
   });
 });
@@ -138,6 +140,7 @@ describe("ProdutoImportadoCard — imagem do cabeçalho pela hierarquia do espel
   });
   it("[RF-4] sem espelho e sem foto_url = nenhuma imagem (placeholder)", () => {
     montarPI({ espelhoFoto: null, foto_url: null });
+    expect(container!.textContent, "o cabeçalho do card tem de ter renderizado (sem isto, 'nenhuma imagem' passa com o card nem montado)").toContain("Blusa");
     expect(imgsDoCard()).toHaveLength(0);
   });
 });
