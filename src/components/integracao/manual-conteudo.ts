@@ -258,7 +258,7 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
         { p: "Perdi a resposta de uma consulta — e agora?", r: "Releia com incluir_integrados=1: os produtos já confirmados aparecem de novo, sem duplicar nada no banco." },
         { p: "Quantos produtos vêm por página?", r: 'Até o "Máximo de produtos por página" configurado da loja (hoje, padrão 50). A própria resposta diz: pagina.limite (usado nesta resposta) e pagina.maximo (o máximo de hoje). Um produto nunca é dividido entre duas páginas.' },
         { p: "Por que vieram mais itens em produtos[] do que o limite?", r: "Porque cada COR de um produto é um item (o pai). limite e pagina.produtos contam PRODUTOS; um produto com 3 cores vem como 3 itens, sempre na mesma página (um produto nunca é dividido entre páginas)." },
-        { p: "E um produto sem cor nem tamanho?", r: "Vem como 1 item com cor_chave null, tamanho null, ref_sku igual à REF e variantes vazio ([])." },
+        { p: "E um produto sem cor nem tamanho?", r: "Vem como 1 item com cor_chave null, tamanho null, ref_sku igual à REF e variantes vazio ([]). Isso só vale quando a loja não usa cor, tamanho nem SKU nos Campos da API; com os campos padrão, o produto sem cor × tamanho fica com a falta “variantes cor × tamanho” e não pode ser integrado (a regra de sempre)." },
         { p: "O tamanho da página pode mudar?", r: TEXTO_PAGINA_PODE_MUDAR },
         { p: "Os campos (chaves) são sempre os mesmos em toda resposta?", r: TEXTO_UNIAO_COLUNAS },
         { p: "Por que recebo 403 loja_nao_autorizada?", r: TEXTO_LOJA_OBRIGATORIA },

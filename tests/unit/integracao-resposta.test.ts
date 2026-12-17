@@ -450,7 +450,7 @@ describe("Manual da API (P-81 A) — 9 tópicos e exemplos no formato real", () 
     expect(faq.find((i) => i.p === "Por que vieram mais itens em produtos[] do que o limite?")?.r)
       .toBe("Porque cada COR de um produto é um item (o pai). limite e pagina.produtos contam PRODUTOS; um produto com 3 cores vem como 3 itens, sempre na mesma página (um produto nunca é dividido entre páginas).");
     expect(faq.find((i) => i.p === "E um produto sem cor nem tamanho?")?.r)
-      .toBe("Vem como 1 item com cor_chave null, tamanho null, ref_sku igual à REF e variantes vazio ([]).");
+      .toBe("Vem como 1 item com cor_chave null, tamanho null, ref_sku igual à REF e variantes vazio ([]). Isso só vale quando a loja não usa cor, tamanho nem SKU nos Campos da API; com os campos padrão, o produto sem cor × tamanho fica com a falta “variantes cor × tamanho” e não pode ser integrado (a regra de sempre).");
     // checklist (+2)
     const check = m[8].blocos.flatMap((b) => (b.tipo === "lista" ? b.itens : []));
     expect(check).toContain("Guardo o produto_id e a cor_chave de cada pai no meu sistema.");
