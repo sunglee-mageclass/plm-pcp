@@ -24,7 +24,7 @@ BEGIN
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '4a754af6dc312728f812c27e409d6070', '87a4c6db1c0680e9173a68677cb4e41a'),
       ('public._e1_plano_derivar(uuid)', '51421a57ad568c6a70ff696119523e92', '72688bd82af293ec076255ae41e08e23'),
       ('public._plan_tecido_arvore_core(uuid)', 'b65e0e3a242ba65d7dec4dc75d5288d1', '9c899d3a007e0c277edf5611bb7a670f'),
-      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', 'ff6afba7f35eb10adf35764faac8587e', '2ac12f0cfebf6ed1f1fb56708146ba89'),
+      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', 'ff6afba7f35eb10adf35764faac8587e', '4fc98f6c83c88103176530315e6e7c07'),
       ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '8d000c08a05e8b90ba8c4f8bfcd423ab', '6fd606977d18c38253480fc8dc14080f'),
       ('public._e1_correcao_card(uuid)', '1b1339f8e2f4f2c8eee5140387dfa263', 'ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c'),
       ('public._e1_correcao_lista_core(uuid[])', '2b81cadb4618310c5515933c88a2435f', '582eb660081e67d8409a97a36533dff7'),

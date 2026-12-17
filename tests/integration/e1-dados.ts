@@ -85,7 +85,7 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)": { antes: "4a754af6dc312728f812c27e409d6070", depois: "87a4c6db1c0680e9173a68677cb4e41a" },
     "public._e1_plano_derivar(uuid)": { antes: "51421a57ad568c6a70ff696119523e92", depois: "72688bd82af293ec076255ae41e08e23" },
     "public._plan_tecido_arvore_core(uuid)": { antes: "b65e0e3a242ba65d7dec4dc75d5288d1", depois: "9c899d3a007e0c277edf5611bb7a670f" },
-    "public._plan_tecido_criar_card_core(uuid,uuid,jsonb)": { antes: "ff6afba7f35eb10adf35764faac8587e", depois: "2ac12f0cfebf6ed1f1fb56708146ba89" },
+    "public._plan_tecido_criar_card_core(uuid,uuid,jsonb)": { antes: "ff6afba7f35eb10adf35764faac8587e", depois: "4fc98f6c83c88103176530315e6e7c07" },
     "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)": { antes: "8d000c08a05e8b90ba8c4f8bfcd423ab", depois: "6fd606977d18c38253480fc8dc14080f" },
     "public._e1_correcao_card(uuid)": { antes: "1b1339f8e2f4f2c8eee5140387dfa263", depois: "ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c" },
     "public._e1_correcao_lista_core(uuid[])": { antes: "2b81cadb4618310c5515933c88a2435f", depois: "582eb660081e67d8409a97a36533dff7" },

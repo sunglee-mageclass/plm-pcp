@@ -1,5 +1,5 @@
 // E1 — REVISÃO FINAL (16/dez), I1: a COR DISTRIBUÍDA por loja nunca vira sobra, também pelo caminho do SHEET (achado M2 da D3, adiado e nunca feito), e a guarda do Plan. Tecido
-// "a vaga que JÁ tem card não cria outro". Migration 20261231176000_e1_sobra_gravar (REGERADA por gen_b8.py: `_e1_grade_gravar` 10a02665 → 9c07d68e, `_plan_tecido_criar_card_core` 58e929b6 → 2ac12f0c).
+// "a vaga que JÁ tem card não cria outro". Migration 20261231176000_e1_sobra_gravar (REGERADA por gen_b8.py: `_e1_grade_gravar` 10a02665 → 9c07d68e, `_plan_tecido_criar_card_core` 58e929b6 → 2ac12f0c → 4fc98f6c (N1: a trava da coleção antes da vaga; ver e1-criar-card-travas)).
 //   · cenário real: a pessoa A abre o Sheet do card; a pessoa B distribui a cor por loja no Plan. Tecido e salva; A digita 74 em 1-2-3-3 (a tela dela não viu a distribuição) e confirma o diálogo da sobra →
 //     antes: o servidor gravava 8/16/24/24 + marca e a derivação do plano refazia a distribuição com total 74 (plano/Direcionamento 74 × CAD/ficha 72); agora = P0001 `grade_nao_fecha: v1 total 74 soma 72` (a MESMA
 //     recusa do caminho do Plan. Tecido, `_e1_card_gravar_do_plano`) e NADA grava.

@@ -17,7 +17,7 @@
 --       _salvar_plan_tecido_cards_core = fotografa as marcas do Tecido 1 do plano ANTES do core e as devolve DEPOIS (`_e1_plano_marcas_aplicar`)
 --       _e1_plano_derivar           = espelha as 4 colunas do card (sobra_confirmada_por/em, grade_total_por/em) nas variantes do Tecido 1 da vaga com card
 --       _plan_tecido_arvore_core    = cada variante devolve as 4 colunas
---       _plan_tecido_criar_card_core = chama a funcao unica com a proporcao e a VAGA (o card leva a marca da vaga); [revisao final] a vaga que JA tem card nao cria outro: trava a linha da vaga (FOR UPDATE) e recusa com P0001 `vaga_ja_tem_card`
+--       _plan_tecido_criar_card_core = chama a funcao unica com a proporcao e a VAGA (o card leva a marca da vaga); [revisao final] a vaga que JA tem card nao cria outro: trava a linha da vaga (FOR UPDATE) e recusa com P0001 `vaga_ja_tem_card`; [N1] a 1a trava e a da COLECAO (FOR KEY SHARE), antes da vaga: a ordem do Salvar (colecoes -> vagas)
 --       _replicar_cards_plan_tecido_core = as linhas levam `copia_de` (a marca original vai para o card novo) e a copia das variantes do plano leva as 4 colunas
 --       _e1_correcao_card / _e1_correcao_lista_core = o passo 7 (cad_grades) e a lista (copia do plano e CAD) comparam/gravam pelos TAMANHOS quando a cor tem sobra confirmada (13.4)
 --       _e1_autor_preencher_rodar   = liga e restaura a GUC app.e1_marcas_sistema (com JWT o gatilho so aceita o autor escrito pelo servidor)
@@ -58,7 +58,7 @@
 --     DEPOIS 9c899d3a007e0c277edf5611bb7a670f
 --   public._plan_tecido_criar_card_core(uuid,uuid,jsonb)
 --     ANTES  ff6afba7f35eb10adf35764faac8587e
---     DEPOIS 2ac12f0cfebf6ed1f1fb56708146ba89
+--     DEPOIS 4fc98f6c83c88103176530315e6e7c07
 --   public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)
 --     ANTES  8d000c08a05e8b90ba8c4f8bfcd423ab
 --     DEPOIS 6fd606977d18c38253480fc8dc14080f
@@ -158,7 +158,7 @@ BEGIN
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '4a754af6dc312728f812c27e409d6070', '87a4c6db1c0680e9173a68677cb4e41a'),
       ('public._e1_plano_derivar(uuid)', '51421a57ad568c6a70ff696119523e92', '72688bd82af293ec076255ae41e08e23'),
       ('public._plan_tecido_arvore_core(uuid)', 'b65e0e3a242ba65d7dec4dc75d5288d1', '9c899d3a007e0c277edf5611bb7a670f'),
-      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', 'ff6afba7f35eb10adf35764faac8587e', '2ac12f0cfebf6ed1f1fb56708146ba89'),
+      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', 'ff6afba7f35eb10adf35764faac8587e', '4fc98f6c83c88103176530315e6e7c07'),
       ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '8d000c08a05e8b90ba8c4f8bfcd423ab', '6fd606977d18c38253480fc8dc14080f'),
       ('public._e1_correcao_card(uuid)', '1b1339f8e2f4f2c8eee5140387dfa263', 'ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c'),
       ('public._e1_correcao_lista_core(uuid[])', '2b81cadb4618310c5515933c88a2435f', '582eb660081e67d8409a97a36533dff7'),
@@ -2707,8 +2707,12 @@ declare v_mid uuid; v_mes uuid; v_ano uuid; v_sub text;
   v_prop jsonb;  -- [E1 T4] a proporcao da vaga
   v_slot_id uuid;  -- [E1 delta da sobra] a vaga (da loja), de onde o card herda a marca da sobra
   v_slot_modelo uuid;  -- [E1 revisao final] o card que a vaga JA tem (se tem)
+  v_col_tenant uuid;  -- [E1 revisao final, N1] a loja da colecao lida JA com a trava (FOR KEY SHARE)
 begin
-  if (select tenant_id from colecoes where id = _colecao_id) is distinct from _tenant then
+  -- [E1 revisao final, N1] a 1a trava e a da COLECAO (FOR KEY SHARE: o mesmo modo que a FK de `modelos.colecao_id` pegaria no INSERT), ANTES da vaga - a ordem do Salvar do Plan. Tecido (colecoes -> vagas); sem isto o Criar card
+  -- (vaga -> colecoes) e o Salvar (colecoes -> vagas) da mesma colecao davam deadlock (40P01). O Salvar segura `colecoes FOR UPDATE`: o Criar espera ANTES de segurar qualquer coisa.
+  select tenant_id into v_col_tenant from colecoes where id = _colecao_id for key share;
+  if v_col_tenant is distinct from _tenant then
     raise exception 'Coleção de outra loja.' using errcode = '42501';
   end if;
   -- [E1 revisao final, 16/dez] a vaga que ja tem card nao cria outro (2 abas / clique duplo): trava a linha da vaga (FOR UPDATE) antes de escrever qualquer coisa; a 2a chamada espera a 1a e ve o `modelo_id` preenchido.
@@ -3584,7 +3588,7 @@ BEGIN
       ('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)', '87a4c6db1c0680e9173a68677cb4e41a', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._e1_plano_derivar(uuid)', '72688bd82af293ec076255ae41e08e23', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._plan_tecido_arvore_core(uuid)', '9c899d3a007e0c277edf5611bb7a670f', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 's', 'jsonb', '{search_path=public}', false),
-      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', '2ac12f0cfebf6ed1f1fb56708146ba89', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'uuid', '{search_path=public}', false),
+      ('public._plan_tecido_criar_card_core(uuid,uuid,jsonb)', '4fc98f6c83c88103176530315e6e7c07', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'uuid', '{search_path=public}', false),
       ('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)', '6fd606977d18c38253480fc8dc14080f', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._e1_correcao_card(uuid)', 'ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 'v', 'jsonb', '{search_path=public}', false),
       ('public._e1_correcao_lista_core(uuid[])', '582eb660081e67d8409a97a36533dff7', ARRAY['postgres=X/postgres', 'service_role=X/postgres']::text[], 'true', 's', 'record', '{search_path=public,TimeZone=UTC}', false),
