@@ -121,7 +121,7 @@ Só então: `( cd ~/deploy-build/deploy-a && npx wrangler deploy )` — **logo**
 
 **PASSO 8 — Cmd+Shift+R e SMOKE (abaixo).** **PASSO 9 — limpar** a cópia de build (tem o `.env` e o `dist`): `cd "<worktree>" && git worktree remove --force ~/deploy-build/deploy-a`. **Avisar o ERP.**
 
-**PASSO 10 (VOLTA — fixar no painel o deploy inteiro).** O kit lê `pins.txt` e os inversos do **HEAD da branch**, que continua andando depois do deploy (pacote 360000, LOSS…): o controlador marca o commit APROVADO que foi usado na ida com a tag `deploy-a-kit` e a volta (dias depois) é rodada **a partir dessa tag** (worktree/checkout nela), não do HEAD novo. (1) SITE: painel Cloudflare ou `cd "<worktree>" && npx wrangler rollback <Version ID do 61º anotado> --name sistrama` (de uma pasta que EXISTE; não da cópia de build). (2) Banco: `cd savepoints/deploy-a-2026-12/kit && ./volta.sh` (decide pelo md5 vivo, LIFO, um passo por vez com SIM).
+**PASSO 10 (VOLTA — fixar no painel o deploy inteiro).** **Version ID do 61º (a volta do site), lido pelo kit em 17/dez: `819c3694-b547-4413-8bde-e2eff7704f2e`** — no Passo 6 a "Versão ATIVA agora" tem de ser ESTA; se for outra, PARE. O kit lê `pins.txt` e os inversos do **HEAD da branch**, que continua andando depois do deploy (pacote 360000, LOSS…): o controlador marca o commit APROVADO que foi usado na ida com a tag `deploy-a-kit` e a volta (dias depois) é rodada **a partir dessa tag** (worktree/checkout nela), não do HEAD novo. (1) SITE: painel Cloudflare ou `cd "<worktree>" && npx wrangler rollback <Version ID do 61º anotado> --name sistrama` (de uma pasta que EXISTE; não da cópia de build). (2) Banco: `cd savepoints/deploy-a-2026-12/kit && ./volta.sh` (decide pelo md5 vivo, LIFO, um passo por vez com SIM).
 `./volta.sh --freio` = SÓ neutralizar a trava (180000) e a guarda da proporção (340000): sem trava de tabela, qualquer hora, objetos e dados ficam. `./volta.sh --desfazer-correcao` = inclui o desfazer da correção única entre o `180000_down` e o `176000_down`
 (se a correção rodou e o dono pode querer as linhas de ANTES, **use esta opção ANTES de qualquer volta completa**: o `170000_down` apaga a função que desfaz — o kit avisa e pede a confirmação). `./volta.sh --drop [--apagar-dados]` = os 5 `_down_drop` (destrutivos; horário calmo).
 **Dados que NÃO voltam sozinhos:** marcas e autores gravados (as colunas ficam até o drop), linhas corrigidas pela correção (só o desfazer; NÃO devolve a coluna do kanban nem o #Erro), `rev` subido pelo autor, valores da Entrada, colunas/índice do pai por cor.
@@ -140,6 +140,7 @@ o Gerar JSON `20261102100000`, A2 `20261030130000`, tecav `20261220100000`, I3b 
 7. **Integração › Produtos**: "Pais por cor N · Sublinhas M"; Gerar JSON "N produtos · M pais por cor"; Exportar "SKU · Até cor".
 8. **Auditoria**: filtro "Confirmou sobra" (pessoa e período).
 9. Console do navegador sem erro de RPC inexistente (42883/42703) nas telas acima.
+10. **Quem só VÊ o card** (usuário só-leitura do Planejamento): abre as seções do Sheet (inclusive Grade e Peça Teste), Voltar, ⋯ (Ficha Técnica/Histórico), "Tentar de novo" e "Para enviar, falta…" navegam — e nada grava.
 
 ## Pinos (`pins.txt`) — nenhum md5 digitado à mão
 
@@ -165,7 +166,7 @@ A lista única é `CHAVES_IDA` (`lib-kit.sh`): contagens (`N_MIGS`, `N_FILES`, `
 
 Uma migration única, com gerador e guardas md5 (mexe em `salvar_card_planejamento` e `_salvar_modelo_bom_core`, pinadas por vários inversos antigos): (1) `FOR UPDATE` → **`FOR NO KEY UPDATE`** em `salvar_card_planejamento` (:160) e `_salvar_modelo_bom_core` (:31) — elimina o 40P01 do aviso 6
 (provado em ROLLBACK: o Salvar do Plan. Tecido deixa de ficar bloqueado; o residual volta a ser só o card em `_cards`); (2) o cabeçalho do Sheet com `proporcoes` e SEM `_bom` chama `_e1_plano_derivar(card)` (o `plan_rev` sobe e a aba velha do Plan. Tecido leva P0409 em vez de desfazer a proporção calada — pré-existente do 61º);
-(3) o servidor preserva o `modelo_id` da vaga quando o card existe e o payload manda NULL (C-051; aviso `vinculo_preservado`); (4) o merge em árvore do Plan. Tecido. Também em aberto, fora do kit: C-056/C-057 (o leitor não abre as seções do Sheet — decisão do dono: consertar junto ou no deploy seguinte).
+(3) o servidor preserva o `modelo_id` da vaga quando o card existe e o payload manda NULL (C-051; aviso `vinculo_preservado`); (4) o merge em árvore do Plan. Tecido. O C-056/C-057 (quem só vê o card navega sem gravar) SOBE NESTE DEPLOY (só site; ver o item 10 do SMOKE).
 
 ## O que o Claude NÃO faz sozinho
 
