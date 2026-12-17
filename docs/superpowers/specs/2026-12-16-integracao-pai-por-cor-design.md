@@ -163,7 +163,7 @@ dia da geração). Inverso `supabase/rollback/…_down.sql` (neutro) + `…_down
 | `_integracao_ler` | o `jsonb_build_object` da linha ganha `variante_key`, `tamanho_key` (o `tipo` já vai); resto IGUAL (página, cursor, reprovado) — 1ª redefinição desde a A2 (`1ac58b34` deixa de valer no CLAUDE.md) | `1ac58b34` |
 | `integracao_gerar_json_ler` | ESPELHO da mesma CTE (anti-drift `integracao-11-gerar-json.test.ts` muda junto) | `5ba46a17` |
 | `_integracao_exemplo` (modo teste / "Ver resposta de exemplo") | 2 produtos × 1 cor exemplo: linha `pai` "Produto Exemplo N Cor Exemplo" / `EXPLnnnn-COR` + filhos P/M; `variante_key` fixo (`md5(...)::uuid`, IMMUTABLE) | `31cfcae7` |
-| `integracao_listar` | o EXCEPT das sublinhas passa a comparar `tipo IN ('pai','variante')` — as linhas `pai` **só quando o retrato GRAVADO é `v>=6`** (guarda igual à da R8 `v>=4`: um gravado v=5 contra um vivo v=6 não acende `sublinhas` em falso); mudar Formato do SKU/sigla de cor acende `sublinhas` no "i" (precedente I3 "mudar é aceito, o i aponta"); `meta` ganha `pais: [{variante_key, cor_nome, apelido_nome, sku_cor}]` para a tela | `5fd15e4b` |
+| `integracao_listar` | o EXCEPT das sublinhas passa a comparar `tipo IN ('pai','variante')` — as linhas `pai` **só quando o retrato GRAVADO é `v>=6`** (guarda igual à da R8 `v>=4`: um gravado v=5 contra um vivo v=6 não acende `sublinhas` em falso); mudar Formato do SKU/sigla de cor acende `sublinhas` no "i" (precedente I3 "mudar é aceito, o i aponta"); o objeto de cada produto ganha `pais: [{variante_key, variante_ordem, cor_nome, apelido_nome, sku_cor, nome, titulo}]` para a tela — chave IRMÃ de `meta` (que é um array e não muda), como ficou implementado | `5fd15e4b` |
 | intocadas | `_integracao_valores` (as colunas do pai são as mesmas), `_integracao_assinar`, `_integracao_confirmar` (`integracao_acessos.linhas` passa a contar os pais — informativo), `integracao_voltar/desfazer` (`WHERE modelo_id`), `_integracao_layout/_padrao/_opcionais/_rotulos`, trava, `_integracao_ler_loja`, `integracao_versoes_integradas`, `_regerar_pulo_integracao`, `_integracao_nome_sublinha`, `_integracao_titulo_sublinha`, `_exportar_produtos_core` | |
 
 Volta LIFO: SITE → `_down` (devolve os textos ANTES; **`DELETE FROM integracao_linhas WHERE tipo='pai'` ANTES de restaurar o
@@ -187,7 +187,7 @@ linhas `pai` em `integracao_linhas` — a API velha o entrega como hoje (fallbac
   `tipo === 'variante'` (pais não viram sublinha nem entram na ordenação "soVariante"). `resumo.ts`/`IntegrarDialog`: "Pais por
   cor N · Sublinhas M".
 - `ProdutosTabela`: **continua 1 linha por produto**; ao expandir, as sublinhas ficam agrupadas sob um **cabeçalho por cor** (=
-  o pai da API: SKU até a cor, nome e título do pai, vindos da `meta.pais`), com o "i" de sublinhas igual. Nada editável no pai.
+  o pai da API: SKU até a cor, nome e título do pai, vindos de `pais`, chave irmã de `meta`), com o "i" de sublinhas igual. Nada editável no pai.
 - `manual-conteudo.ts`: `TEXTO_FORMATO_OBJETOS`, `TEXTO_IDENTIFICACAO` (ligação `produto_id + cor_chave`), tabela `produtos[]`/
   `variantes[]` (+ `cor_chave`, `pagina.produtos`), exemplos JS/Python, FAQ ("por que vieram mais objetos que `limite`?",
   "produto sem cor"), checklist. `ExemploDialog` herda de `montarResposta`.
@@ -215,7 +215,7 @@ linhas `pai` em `integracao_linhas` — a API velha o entrega como hoje (fallbac
 - Unit: `integracao-resposta.test.ts` (agrupamento por `cor_chave`, fallback sem pai, `pagina.produtos`, `cor_chave` reservada,
   foto/aviamentos repetidos no pai), `integracao-api.test.ts` (`validarFormato`: pai repetido/variante órfã = 500),
   `integracao-nome-sublinha.test.ts` (+ casos com `tamanho: null` — a fixture hoje tem 0), fixture nova `sku-ate-cor-casos.ts`
-  × `formatoAteCor`, Manual (textos novos), `integracao-produtos.test.ts` (pai não vira sublinha; meta.pais).
+  × `formatoAteCor`, Manual (textos novos), `integracao-produtos.test.ts` (pai não vira sublinha; `pais`, irmã de `meta`).
 - Integração (txn revertida, banco LOCAL): `integracao-12-pai-cor.test.ts` — marcar grava `pai` + `variante_key`; `_integracao_ler`
   devolve tipo/keys; `gerar_json_ler` espelho (anti-drift do texto da CTE atualizado); exemplo modo teste; `listar` acende
   `sublinhas` ao trocar Formato do SKU; falta "sem SKU até a cor"; helper SQL × fixture; `_down` apaga pais e restaura CHECK.

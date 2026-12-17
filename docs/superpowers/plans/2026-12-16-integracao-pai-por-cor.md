@@ -109,7 +109,7 @@ configurar o formato) + **esclarecimento ~18h30 sobre o SKU do pai** (ver Global
   produto com variantes quando `ref_sku` está marcado — comportamento pretendido pelo dono (zero efeito hoje: ninguém integra).
 - **Textos PT-BR exatos:** IntegrarDialog/resumo: `Pais por cor N · Sublinhas M`; GerarJsonDialog (resultado): `N produtos · M pais por
   cor`; Log `integrar`: `Retrato com X campos + P pais por cor + S sublinhas` (sem `pais` no detalhe = texto de hoje); aba API, coluna
-  `Linhas` → `Linhas (pais + sublinhas)`; `erro-mensagem.ts` 23505 `integracao_linhas_pai_unico` → `Este produto já tem a linha de pai
+  `Linhas` → `Linhas (produto + pais + sublinhas)`; `erro-mensagem.ts` 23505 `integracao_linhas_pai_unico` → `Este produto já tem a linha de pai
   desta cor no espelho da Integração (só pode haver 1 por cor). Recarregue a tela e confira o estado do produto.`; cabeçalho por cor na
   tabela: célula de tipo `pai por cor`. Textos do Manual: ver T7 (verbatim lá). Recusas do banco (`RAISE … ERRCODE`) só ASCII.
 - **Segurança (inv. 9/14):** helper novo IMMUTABLE INVOKER com REVOKE dos 3; funções redefinidas mantêm DEFINER/ACL de hoje (pós-condição
@@ -130,15 +130,23 @@ configurar o formato) + **esclarecimento ~18h30 sobre o SKU do pai** (ver Global
   `src/lib/entrada-sugestoes.ts`, `src/lib/meses-pt.ts` nem nas migrations/testes da E1/Entrada. Livres: tudo de `src/lib/integracao/`,
   `src/components/integracao/`, `src/lib/manual/conteudo/outros.ts`, `src/lib/import/fotos-cor/catalogo.ts` (só leitura aqui).
 - **Deploy A conjunto (posição desta frente; o kit conjunto é do coordenador):** banco ANTES do site; as 3 migrations são INERTES para o
-  site velho ENQUANTO não houver pai (Passo 0 exige 0 integrável/integrado); ordem sugerida: E1 `130000…176000` → Entrada
-  `250000/260000` → pai-cor `300000 → 310000 → 320000` → SITE → E1 `170000` (correção) → E1 `180000` (trava, horário calmo). Janela
-  conhecida: marcar Integrável entre o banco e o site cria pais e a API VELHA responde 500 só para esse produto — publicar o site
-  logo após. **Volta LIFO:** SITE → `320000_down` (3 textos ANTES) → `310000_down` (`DELETE FROM integracao_linhas WHERE tipo='pai'`
-  ANTES de devolver os 3 textos ANTES; relata a contagem) → `300000_down` (recusa `paicor_down: N linhas pai vivas` se ainda houver pai;
-  CHECK de volta a 2 valores; colunas/índice/helper ficam inertes) → `300000_down_drop` opcional, horário calmo (DROP INDEX + DROP
-  COLUMN ×2 + DROP FUNCTION; AccessExclusive) → só então os inversos da tecav (`20261220110000_down`/`20261220100000_down`, cuja
-  guarda exige o retrato 6727ce08 = o ANTES desta). Integrável marcado DEPOIS da ida (retrato `v=6`) e voltado pelo `310000_down` fica
-  com retrato `v=6` sem linhas `pai` — a API velha o entrega como hoje (fallback do produto); re-marcar refaz.
+  site velho ENQUANTO não houver pai (Passo 0 exige 0 integrável/integrado). **ORDEM ÚNICA do Deploy A** (a canônica que a E1 fixou na revisão
+  final dela, `4d8ed0b9`; Ruling P24 desta frente, 16/dez — a ordem que este plano trazia antes, "… pai-cor → SITE → E1 `170000` (correção) → E1 `180000`",
+  está SUPERADA): E1 `130000 → 140000 → 150000 → 160000 → 170000 → 175000 → 176000` → autor (`_e1_autor_preencher_rodar()`) → correção
+  (`_e1_correcao_rodar`, lista aprovada pelo dono e gerada DEPOIS do autor) → E1 `180000` (trava, horário calmo) → Entrada `250000 → 260000` →
+  pai-cor `300000 → 310000 → 320000` (a `300000` em horário calmo) → **SITE por último** (o banco INTEIRO vai antes do site). Janela
+  conhecida: marcar Integrável entre o banco e o site cria pais e a API VELHA responde 500 na RESPOSTA INTEIRA que contém esse produto
+  (`validarFormato` lança por página, não só pelo produto) — publicar o site logo após. **Volta LIFO (a inversa):** SITE primeiro → pai-cor
+  `320000_down` (3 textos ANTES) → `310000_down` (`DELETE FROM integracao_linhas WHERE tipo='pai'` ANTES de devolver os 3 textos ANTES; relata a
+  contagem; recusa se a `320000` estiver viva — Ruling P7) → `300000_down` (recusa `paicor_down: N linhas pai vivas` se ainda houver pai; CHECK de
+  volta a 2 valores; colunas/índice/helper ficam inertes) → `300000_down_drop` opcional, horário calmo (DROP INDEX + DROP COLUMN ×2 + DROP FUNCTION;
+  AccessExclusive; exige `SET LOCAL app.confirmo_apagar_pai_cor='sim'` se alguém marcou Integrável depois da ida, porque as filhas gravam as
+  colunas; mesma guarda LIFO do `310000_down`) → Entrada `260000_down → 250000_down` → E1 `180000_down` → … (o resto da volta da E1, no plano dela) →
+  só então, se um dia, os inversos da tecav (`20261220110000_down`/`20261220100000_down`, cuja guarda exige o retrato 6727ce08 = o ANTES desta).
+  Integrável marcado DEPOIS da ida (retrato `v=6`) e voltado pelo `310000_down` fica com retrato `v=6` (com as linhas `pai` DENTRO do jsonb) sem
+  linhas `pai` em `integracao_linhas` — a API velha o entrega como hoje (fallback do produto); re-marcar refaz. ⚠️ Numa RE-IDA depois dessa volta o
+  site novo acha "variante sem pai" e dá 500 nessa resposta até re-marcar (ou voltar) esses produtos: a re-ida repete o Passo 0 (que PARA com
+  integrável ≠ 0) ou o dono decide re-marcar. O kit da frente: `savepoints/deploy-a-paicor-2026-12/kit/` (README-paicor.md, passo0-paicor.sql, pins-paicor.txt).
 - **Processo:** `npx tsc --noEmit 2>&1 | grep TS2304` vazio antes de cada commit; `npm run build` em cópia separada só em T8 (a 5190
   vigia o checkout). Nunca matar 5173/5190/5199; nunca `rm -rf`; nunca `git stash`. Commit SEMPRE `git commit --only <arquivos> -m "…"`
   com o trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Tarefas `[BANCO · revisão Opus]`: revisão Opus própria
@@ -427,7 +435,7 @@ configurar o formato) + **esclarecimento ~18h30 sobre o SKU do pai** (ver Global
   `${json.pagina?.produtos ?? 0} produtos · ${json.produtos.length} pais por cor` (helper puro `resumoPaisGerarJson(produtos: number, pais:
   number): string` em `gerar-json.ts`).
 - Produz `log.ts` caso `integrar`: `d.pais !== undefined` → `Retrato com X campos + P pais por cor + S sublinhas`; sem `pais` → texto de hoje.
-  `ApiAba` cabeçalho `Linhas` → `Linhas (pais + sublinhas)`. `erro-mensagem.ts`: `TEXTO_INTEGRACAO_PAI_DUPLICADO` (texto das Global
+  `ApiAba` cabeçalho `Linhas` → `Linhas (produto + pais + sublinhas)`. `erro-mensagem.ts`: `TEXTO_INTEGRACAO_PAI_DUPLICADO` (texto das Global
   Constraints) + `if (code === "23505" && msg.includes("integracao_linhas_pai_unico")) return TEXTO_INTEGRACAO_PAI_DUPLICADO;`.
 
 - [ ] **Passo 1: testes (falham)** `integracao-produtos.test.ts`: `it("R3: linha tipo 'pai' no vivo/retrato vira tipo 'pai' (não 'produto');
@@ -579,9 +587,21 @@ Prévia 5190 conjunta, merge e conferência do dono fora da conta.
 
 ## Rulings (preenchidos durante a execução)
 
-- T0 — baseline × Global Constraints: _(iguais | diferenças)_.
-- T2 — fonte de `cor_id`/`apelido_id`/siglas para o `_sku_resolver` do pai: _(expressão usada, citando a linha do texto vivo de `_skus_calc_ref_tipo`)_.
-- T7 — saída do `mapa-impacto.py`: _(leitores encontrados × mapa do spec)_.
+- T0 — baseline × Global Constraints: **iguais** (Sonnet, 16/dez, `.superpowers/sdd/2026-12-16-integracao-pai-por-cor/baseline.txt`): md5 vivos dos 6 objetos que mudam e das 8
+  dependências = Global Constraints; 0 integrável/integrado (1 `nao_integravel` na Loja Teste); `integracao_linhas` = 0; CHECK `integracao_linhas_tipo_chk` de 2 valores; colunas
+  `variante_key`/`tamanho_key` e helper ausentes; Passo 5 119/119; o grep dos pinos (8 ocorrências, `pinos.txt`) = exatamente os lugares listados nas Global Constraints.
+- T2 — fonte de `cor_id`/`apelido_id`/siglas para o `_sku_resolver` do pai: **as MESMAS 3 origens de `_skus_calc_ref_tipo`** (md5 ff2e5759, texto vivo: interno = `modelo_tecidos` `tipo='tecido'` `numero=1` +
+  `modelo_tecido_variantes` (l. 29–30); revenda = `produto_acabado_variantes` (l. 37); importado = `produto_importado_variantes` (l. 43); `DISTINCT ON (va.vkey)` pela menor ordem (l. 47); cor e apelido por
+  `LEFT JOIN cores c ON c.id = vs.vcor` / `cores_apelido a ON a.id = vs.vapelido` (l. 80–81) na forma `jsonb_build_object('id','nome','sigla', sigla_sku)` (l. 86–87)). Expressão usada em
+  `20261231310000_integracao_pai_cor_retrato.sql:224-260`: `v_skucfg2 := _sku_config_sem_tamanho(v_skucfg)` e, por cor (1 leitura antes do loop, `v_skus_cor`), `_sku_resolver(v_skucfg2, m.ref::text, {id,nome,sigla} da cor,
+  {id,nome,sigla} do apelido, NULL, v_tipo, NULL)` — `_skus_calc_ref_tipo` não devolve ids/siglas, por isso as origens são relidas, não chamadas.
+- T7 — saída do `mapa-impacto.py` (sobre a worktree; termos `integracao_linhas`, `_integracao_retrato_core`, `sku_config`; `--sem-testes`; fonte completa: `task-7-report.md`): **nenhum leitor de `integracao_linhas`
+  em TS** (só comentários em `useIntegracao.ts`/`resposta.ts`/`nome-sublinha.ts`/`produtos.ts`/`rascunho.ts`/`titulo-sublinha.ts`); Integração/API = só migrations da própria Integração + `_regerar_pulo_integracao`;
+  Exportar dados/Visão Geral = 10 migrations que só leem `tenant_config.sku_config` (nível "Até cor" = a REFERÊNCIA do SKU do pai), nenhuma lê `integracao_linhas`; Importar fotos por cor lê `sku_config` (`formatoAteCor`,
+  espelho TS do helper novo); Planejamento só cita o retrato em comentário; 21 funções da cópia citam os termos (9 da Integração, `_exportar_*_core`, `_skus_*`, `fn_tenant_config_sku_normaliza`,
+  `regerar_skus_loja_previa`). **Fora do mapa do spec (2 leitores):** `_exportar_armario_core` (2ª cópia inline da regra "SKU até a cor" = débito, P18) e `integracao_gerar_json_confirmar` (age por `modelo_id`, a linha
+  `pai` entra junto, sem mudança). O hit do mapa em `relatorio_export_colaboradores` é só o NOME da migration `20261219120000` (que também redefiniu o `_exportar_produtos_core`): conferido no banco, nenhuma
+  função `_relatorio_*` cita `integracao_*` nem `sku_config` — o Relatório não é leitor.
 
 ## Auto-revisão (planejador, 16/dez)
 

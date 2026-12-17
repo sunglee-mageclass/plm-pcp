@@ -1406,8 +1406,8 @@ e verifique** — o repo muda rápido.
     `modelos` até o fim da txn: teste com 2ª conexão em `modelos` leva 55P03 só nesse modo (mesma classe do `MOD_TXN`).
     **Release PC — pai por cor (dez/2026; `20261231300000` + `310000` + `320000`; spec `docs/superpowers/specs/2026-12-16-integracao-pai-por-cor-design.md`, plano
     `docs/superpowers/plans/2026-12-16-integracao-pai-por-cor.md`):** a API v1 — MESMO endereço, `versao` segue 1 (precedente da A2) — deixa de entregar 1 objeto por
-    PRODUTO e passa a entregar **1 objeto por COR** (o "pai": pedido do dono — "pai é o SKU sem o tamanho, filho é com o tamanho; as informações, por mais que repitam,
-    separadas por variante") com os tamanhos em `variantes`. ⚠️ **MUDA o contrato da API → avisar o ERP.** **Decisões do dono (16/dez, não reabrir):** (1)
+    PRODUTO e passa a entregar **1 objeto por COR** (o pai; pedido do dono em 12/dez, dito em palavras dele na spec, seção "Intenção": o pai é o SKU sem o tamanho, o filho é o SKU
+    com o tamanho, e as informações, por mais que se repitam, ficam separadas por variante) com os tamanhos em `variantes`. ⚠️ **MUDA o contrato da API → avisar o ERP.** **Decisões do dono (16/dez, não reabrir):** (1)
     Integrável/Integrado, a trava e a tela Integração › Produtos seguem POR PRODUTO — marca-se o produto uma vez e TODAS as cores saem juntas, cada cor um pai; (2)
     MESMO endereço (a v1 muda de formato no dia do deploy; nada de v2 em paralelo) e a chave existente (`integracao_chaves`) continua valendo; (3) reentrega: o desenho
     assume 0 produto integrável/integrado (cópia = produção pós-61º) — o Passo 0 do kit PARA se `integracao_produtos.estado IN ('integravel','integrado')` ≠ 0 ou
@@ -1446,14 +1446,16 @@ e verifique** — o repo muda rápido.
     Exportar ("SKU · Até cor") e no Importar fotos por cor. **Impacto cruzado (mapa-impacto):**
     Exportar dados lê só `integracao_produtos.estado` (selo travado) — o nível "Até cor" é a REFERÊNCIA do SKU do pai (mesma regra; o inline do
     `_exportar_produtos_core` e o do `_exportar_armario_core`, "SKU PAI" do Armário, ficam: trocar pelo helper = débito); Importar fotos por cor usa a mesma regra
-    (`formatoAteCor` = espelho oficial); Dashboard/Relatório/OTB/Custo (`_custo_previa_lista`, `_e1_correcao_*`, `fn_modelo_versao_congelar_aplicar`) leem só `estado` —
-    sem mudança; Regerar SKU (`_regerar_pulo_integracao`: `EXISTS integracao_linhas`) pula igual; `_integracao_confirmar`, `integracao_gerar_json_confirmar` e
+    (`formatoAteCor` = espelho oficial); Dashboard/OTB/Custo (`_custo_previa_lista`, `_e1_correcao_*`, `fn_modelo_versao_congelar_aplicar`) leem só `integracao_produtos.estado` —
+    sem mudança; o Relatório não lê a Integração nem o `sku_config` (conferido no banco: nenhuma função `_relatorio_*` cita `integracao_*` ou `sku_config`; o "achado" do mapa-impacto em
+    `relatorio_export_colaboradores` é só o NOME da migration `20261219120000`, que também redefiniu o `_exportar_produtos_core` — Exportar —, e é ele quem lê o `sku_config`); Regerar SKU (`_regerar_pulo_integracao`: `EXISTS integracao_linhas`) pula igual; `_integracao_confirmar`, `integracao_gerar_json_confirmar` e
     `integracao_desfazer` agem por `modelo_id` (a linha `pai` entra junto, sem mudança); a trava é por produto, igual (nenhum gatilho novo) — o SKU do pai depende de
     `sku_config`/`cores.sigla_sku`, NÃO travados; foto por cor (`modelo_variante_fotos`) e peso por cor do comprado NÃO entram (card separado, com trava). **Ida:**
-    banco ANTES do site (site novo + banco velho: produto SEM variantes sai pelo fallback do produto sem pai, mas produto COM variantes e sem linha `pai` dá 500 —
-    `validarFormato` falha fechado —, por isso o banco vai antes e o Passo 0 exige 0 integrável; publicar o site logo depois); a `300000` toma AccessExclusive em
-    `integracao_linhas` por ms (HORÁRIO CALMO; `lock_timeout 1500ms`, 55P03 = nada mudou, rodar de novo), `310000`/`320000` só catálogo; o retrato custa ≈ +29% (≈ +0,7
-    ms/produto; só `listar`/`previa`/`marcar` o chamam). **Volta LIFO:** SITE → `320000_down` → `310000_down` (apaga as linhas `pai` e devolve os 3 textos) →
+    banco ANTES do site (site novo + banco velho: produto SEM variantes sai pelo fallback do produto sem pai, mas produto COM variantes e sem linha `pai` derruba a resposta INTEIRA da página que o contém (500:
+    `validarFormato` falha fechado e lança por página, não só por aquele produto), por isso o banco vai antes e o Passo 0 exige 0 integrável; publicar o site logo depois); a `300000` toma AccessExclusive em
+    `integracao_linhas` por ms (HORÁRIO CALMO; `lock_timeout 1500ms`, 55P03 = nada mudou, rodar de novo), `310000`/`320000` só catálogo; o retrato custa mais (T2: ≈ +29%, ≈ +0,7
+    ms/produto, medido numa cópia compartilhada e ruidosa; a revisão final, com a cópia quieta, mediu o bloco novo do SKU em ≈ +3% e não viu motivo para otimizar; só
+    `listar`/`previa`/`marcar` o chamam). **Volta LIFO:** SITE → `320000_down` → `310000_down` (apaga as linhas `pai` e devolve os 3 textos) →
     `300000_down` (recusa com pai vivo; CHECK volta a 2 valores; colunas/índice/helper FICAM) → `300000_down_drop` opcional (AccessExclusive, horário calmo; com
     `variante_key`/`tamanho_key` gravados exige `SET LOCAL app.confirmo_apagar_pai_cor='sim'`) — só então os inversos da tecav (`20261220110000_down`/`100000_down`,
     cuja guarda exige o retrato 6727ce08). **Guardas LIFO (Ruling P7):** o `310000_down` e o `300000_down_drop` RECUSAM (P0001, ASCII,
