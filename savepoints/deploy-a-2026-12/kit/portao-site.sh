@@ -21,14 +21,14 @@ trap 'kit_limpa_segredo_tmp; kit_limpa_pgpass' EXIT   # apaga o arquivo temporá
 db_init
 cd "$ROOT"
 
-echo "== 1/6 banco e git conferidos (Passo 0 inteiro) =="
+echo "== 1/7 banco e git conferidos (Passo 0 inteiro) =="
 SAIDA="$("$KIT/passo0.sh" 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "o Passo 0 não está limpo: não publique o site"; }
 grep -E '^(OK git|     md5|     migrations|RESULTADO situacao|VEREDITO)' <<<"$SAIDA" || true
-[ "$(resultado "$SAIDA" situacao)" = "POS-IDA" ] || die "o banco ainda NÃO está com as 16 migrations aplicadas (situação '$(resultado "$SAIDA" situacao)'): rode ./ida.sh ANTES do site (banco antes do site)"
+[ "$(resultado "$SAIDA" situacao)" = "POS-IDA" ] || die "o banco ainda NÃO está com as $N_MIGS migrations aplicadas (situação '$(resultado "$SAIDA" situacao)'): rode ./ida.sh ANTES do site (banco antes do site)"
 REF="$(site_ref)"; NEXP="$(grep -c '^EXPECT ' "$PINS_TXT")"
-echo "HEAD: $(git rev-parse --short HEAD) (código revisado: $REF) | o 61º ($BASE61) contido | lista EXPECT = diff ($NEXP arquivos; ${SITE_PATHSPEC_TXT}) | supabase/ = só as 16 migrations + 21 inversos + a consulta | md5 dos $N_FILES SQL = pins.txt | banco: 16/16 DEPOIS"
+echo "HEAD: $(git rev-parse --short HEAD) (código revisado: $REF) | o 61º ($BASE61) contido | lista EXPECT = diff ($NEXP arquivos; ${SITE_PATHSPEC_TXT}) | supabase/ = só as $N_MIGS migrations + $N_INVERSOS inversos + a consulta | md5 dos $N_FILES SQL = pins.txt | banco: $N_MIGS/$N_MIGS DEPOIS"
 
-echo; echo "== 2/6 ambiente (.env do projeto principal) =="
+echo; echo "== 2/7 ambiente (.env do projeto principal) =="
 ENV_ORIG="$(env_origem)"
 if [ ! -f "$ENV_ORIG" ]; then
   die ".env ausente em $ENV_ORIG (o do projeto principal, com o Supabase de PRODUÇÃO): sem ele o build não leva a URL do banco (incidente do 46º). Nada foi construído."
@@ -42,7 +42,7 @@ avisa_perm_segredo "$ENV_ORIG"
 confere_env_do_shell
 [ -z "${CLOUDFLARE_ENV:-}" ] || die "CLOUDFLARE_ENV=$CLOUDFLARE_ENV está exportada neste shell: o build iria para outro ambiente — abra um terminal novo (ou rode 'unset CLOUDFLARE_ENV') e refaça"
 echo ".env de origem: VITE_SUPABASE_URL = produção (exata). Nenhuma VITE_SUPABASE_*/SUPABASE_URL/CLOUDFLARE_ENV no terminal."
-echo; echo "== 3/6 cópia limpa do código no SITE_REF ($REF), em $BUILD_DIR =="
+echo; echo "== 3/7 cópia limpa do código no SITE_REF ($REF), em $BUILD_DIR =="
 prepara_copia_de_build
 B="$BUILD_DIR_REAL"
 echo "cópia criada: $B (HEAD destacado em $(git -C "$B" rev-parse --short=8 HEAD), árvore limpa)."
@@ -66,7 +66,7 @@ confere_env_url_exata "$B/.env"
 confere_env_extras "$B"
 echo ".env copiado para a cópia (chmod 600); VITE_SUPABASE_URL efetiva = produção; sem .env.local/.env.production na cópia."
 
-echo; echo "== 4/6 build limpo (NA CÓPIA; a worktree e a prévia 5190 não são tocadas) =="
+echo; echo "== 4/7 build limpo (NA CÓPIA; a worktree e a prévia 5190 não são tocadas) =="
 [ ! -e "$B/dist" ] || die "dist/ já existe numa cópia de build recém-criada (?): não era para existir; NÃO publique, avise"
 ( cd "$B" && npm run build )
 sujos_pos="$(git -C "$B" status --porcelain -- "${SITE_PATHSPEC[@]}")"
@@ -89,37 +89,57 @@ echo "bundle do cliente não cita o banco local (127.0.0.1 / localhost:54xxx)."
 # nenhum arquivo de dist/ pode conter a chave de serviço nem a URL do banco com senha (confere o VALOR de cada variável secreta do .env; só os NOMES são mostrados)
 confere_dist_sem_segredos "$B/.env" "$B/dist"
 
-echo; echo "== 5/6 tamanho do Worker =="
+echo; echo "== 5/7 tamanho do Worker =="
 KIB=$(( $(cd "$B/dist/server" && find . \( -name '*.js' -o -name '*.mjs' \) -print0 | sort -z | xargs -0 cat | gzip -c | wc -c) / 1024 ))
 echo "Worker (gzip, estimativa pelo script): ${KIB} KiB   [limite do plano Free 3072; o portão PARA em ${LIMITE_WORKER_KIB}; o pai-cor mediu ~2393 na T8a]"
 [ "$KIB" -lt "$LIMITE_WORKER_KIB" ] || die "Worker acima de ${LIMITE_WORKER_KIB} KiB — algo entrou no bundle do servidor"
 if [ -n "$(find "$B/dist/server" -iname '*pdf.worker*' 2>/dev/null)" ]; then die "pdf.worker apareceu no bundle do SERVIDOR (o 55º tirou de lá)"; fi
 
+DRY_PULADO=0
 if [ "$MODO_ENSAIO" = "1" ] && [ -n "${KIT_ENSAIO_PULA_DRYRUN:-}" ]; then
-  echo; echo "== 6/6 wrangler deploy --dry-run: PULADO (ENSAIO com KIT_ENSAIO_PULA_DRYRUN: o binário de deploy do Cloudflare NÃO foi chamado; este passo NÃO foi exercitado) =="
-  echo "Portão (ensaio) OK até o passo 5/6. NADA foi publicado. Tamanho do Worker pela estimativa do script: ${KIB} KiB."
-  exit 0
-fi
-echo; echo "== 6/6 wrangler deploy --dry-run (NA CÓPIA; não publica) =="
-DRY="$(cd "$B" && npx wrangler deploy --dry-run 2>&1)" || { printf '%s\n' "$DRY"; die "wrangler deploy --dry-run falhou"; }
-# a tabela de módulos (centenas de linhas) fica de fora da tela; o que importa (Total Upload / gzip / bindings) fica
-printf '%s\n' "$DRY" | { grep -v '^[│├┌└]' || true; }
-if grep -q '\.dev\.vars' <<<"$DRY"; then die "o dry-run cita .dev.vars (cópia do .env, com segredos): o portão apagou o arquivo de dist/ e ele voltou ou o wrangler o procurou — NÃO publique; cole a saída acima para o controlador"; fi
-[ -z "$(find "$B/dist" -name '.dev.vars' 2>/dev/null)" ] || die "o dry-run recriou um .dev.vars em dist/: NÃO publique"
-GZ="$(sed -n -E 's/.*gzip: ([0-9]+)(\.[0-9]+)? KiB.*/\1/p' <<<"$DRY" | head -1)"
-if [ -n "$GZ" ]; then
-  echo "wrangler diz: gzip ${GZ} KiB (limite 3072)"
-  [ "$GZ" -lt 3072 ] || die "o wrangler mede ${GZ} KiB gzip: acima do limite de 3072 KiB do plano Free"
+  DRY_PULADO=1
+  echo; echo "== 6/7 wrangler deploy --dry-run: PULADO (ENSAIO com KIT_ENSAIO_PULA_DRYRUN: o binário de deploy do Cloudflare NÃO foi chamado; este passo NÃO foi exercitado) =="
+  echo "Tamanho do Worker pela estimativa do script: ${KIB} KiB."
 else
-  echo "AVISO: não achei a linha 'gzip:' na saída do wrangler: confira você mesmo (tem de ser < 3072 KiB)."
+  echo; echo "== 6/7 wrangler deploy --dry-run (NA CÓPIA; não publica) =="
+  DRY="$(cd "$B" && npx wrangler deploy --dry-run 2>&1)" || { printf '%s\n' "$DRY"; die "wrangler deploy --dry-run falhou"; }
+  # a tabela de módulos (centenas de linhas) fica de fora da tela; o que importa (Total Upload / gzip / bindings) fica
+  printf '%s\n' "$DRY" | { grep -v '^[│├┌└]' || true; }
+  if grep -q '\.dev\.vars' <<<"$DRY"; then die "o dry-run cita .dev.vars (cópia do .env, com segredos): o portão apagou o arquivo de dist/ e ele voltou ou o wrangler o procurou — NÃO publique; cole a saída acima para o controlador"; fi
+  [ -z "$(find "$B/dist" -name '.dev.vars' 2>/dev/null)" ] || die "o dry-run recriou um .dev.vars em dist/: NÃO publique"
+  GZ="$(sed -n -E 's/.*gzip: ([0-9]+)(\.[0-9]+)? KiB.*/\1/p' <<<"$DRY" | head -1)"
+  if [ -n "$GZ" ]; then
+    echo "wrangler diz: gzip ${GZ} KiB (limite 3072)"
+    [ "$GZ" -lt 3072 ] || die "o wrangler mede ${GZ} KiB gzip: acima do limite de 3072 KiB do plano Free"
+  else
+    echo "AVISO: não achei a linha 'gzip:' na saída do wrangler: confira você mesmo (tem de ser < 3072 KiB)."
+  fi
+fi
+
+# 7/7 (I5 da revisão): a VOLTA do site = o Version ID ATIVO AGORA no Cloudflare (o do 61º). O portão LÊ (só leitura), PARA se não houver exatamente 1 versão a 100% e GRAVA em
+# $BKP_RAIZ/versao-site-antes.txt (o volta.sh lê dali). Nunca sobrescreve um Version ID já anotado que seja DIFERENTE do ativo (2ª rodada do portão depois de publicado = o ativo já é o Deploy A).
+echo; echo "== 7/7 Version ID ATIVO no Cloudflare (a VOLTA do site; só leitura) =="
+le_versao_ativa "$B"
+VAI="$BKP_RAIZ/$VERSAO_ANTES_ARQ_NOME"
+mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
+echo "Versão ATIVA agora (única, 100%): $VERSAO_ATIVA"
+printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$VERSAO_ATIVA" >> "$BKP_RAIZ/versao-site-leituras.log"
+if [ -s "$VAI" ]; then
+  ANT="$(head -1 "$VAI" | tr -d '[:space:]')"
+  if [ "$ANT" = "$VERSAO_ATIVA" ]; then
+    echo "OK: já estava anotado em $VAI (o mesmo Version ID)."
+  else
+    echo "⚠️ ATENÇÃO: $VAI JÁ tem OUTRO Version ID ($ANT) e a versão ativa agora é $VERSAO_ATIVA. NÃO sobrescrevi."
+    echo "   Se o site do Deploy A JÁ foi publicado (esta é uma 2ª rodada do portão), o arquivo está certo: $ANT é o 61º. Se o arquivo é de um ensaio/dia antigo, ele está ERRADO — confira ANTES de publicar:"
+    echo "   o Version ID do 61º é o que está ativo ANTES de publicar o Deploy A. (As leituras ficam em $BKP_RAIZ/versao-site-leituras.log.)"
+  fi
+else
+  printf '%s\n' "$VERSAO_ATIVA" > "$VAI"; chmod 600 "$VAI"
+  echo "GRAVADO em $VAI (o volta.sh lê dali e imprime o comando de volta pronto). Confira com o painel Cloudflare (Workers > sistrama > Deployments) se quiser: tem de ser a versão ATUAL do 61º."
 fi
 echo
-echo "Portão OK. NADA foi publicado. O banco está com as 16 migrations (POS-IDA)."
-echo "ANTES de publicar, ANOTE a versão ATIVA no Cloudflare (o portão não consegue ver isso daqui; é a VOLTA do site — o projeto nunca registrou o Version ID do 61º):"
-echo "    ( cd \"$B\" && npx wrangler deployments status --name sistrama )"
-echo "  Tem de mostrar UMA versão com (100%). Se mostrar mais de uma, PARE e avise: houve deploy depois do 61º e este site o desfaria."
-echo "  Anote o Version ID dessa versão ATIVA (o 61º) agora, em $BKP_RAIZ/$VERSAO_ANTES_ARQ_NOME (o volta.sh lê dali e imprime o comando de volta pronto):"
-echo "    printf '%s\\n' <Version ID ATIVO> > \"$BKP_RAIZ/$VERSAO_ANTES_ARQ_NOME\""
+echo "Portão OK$( [ "$DRY_PULADO" = 1 ] && echo " (ensaio: dry-run PULADO)"). NADA foi publicado. O banco está com as $N_MIGS migrations (POS-IDA)."
+echo "O Version ID do 61º (a VOLTA do site) está em $VAI: $(head -1 "$VAI" | tr -d '[:space:]')."
 echo "Só então publique (só o dono, ou o Claude com a liberação dele; PUBLIQUE LOGO: o banco novo está esperando o site):"
 echo "    ( cd \"$B\" && npx wrangler deploy )      <- com os parênteses: seu terminal NÃO fica dentro da cópia, que é apagada no fim"
 echo "  (o deploy publica o dist/ que o portão acabou de gerar NESTA pasta; não rode outro build entre o portão e o deploy; se rodar, refaça o portão.)"

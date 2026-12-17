@@ -21,7 +21,7 @@ umask 077
 SOLTOS="$(git -C "$ROOT" status --porcelain --untracked-files=all -- "${SITE_PATHSPEC_LOCAL[@]}" | grep '^??' || true)"
 [ -z "$SOLTOS" ] || { echo "AVISO: arquivos NÃO versionados na worktree (o portão PARA por eles; mova-os para fora da worktree antes de o dono rodar o portão):"; printf '%s\n' "$SOLTOS" | sed 's/^/  /'; echo; }
 git -C "$ROOT" merge-base --is-ancestor "$BASE61" HEAD || die "o código do 61º ($BASE61) não é ancestral deste HEAD"
-confere_supabase_so_esta_frente   # supabase/ = EXATAMENTE as 16 migrations + 21 inversos + a consulta da correção (qualquer outra migration = PARE)
+confere_supabase_so_esta_frente   # supabase/ = EXATAMENTE as migrations da lista única + os inversos + a consulta da correção (qualquer outra migration = PARE)
 
 FULL="$(git -C "$ROOT" log -1 --format=%H -- "${SITE_PATHSPEC[@]}")"
 [ -n "$FULL" ] || die "não achei commit que tenha tocado a árvore (fora de savepoints/docs/.superpowers)"
@@ -32,7 +32,7 @@ git -C "$ROOT" merge-base --is-ancestor "$BASE61" "$FULL" || die "o último comm
 DERIVADO="$(deriva_pins)" || exit 1
 NOVO="$(mktemp "${TMPDIR:-/tmp}/pins.XXXXXX")"
 {
-  echo "# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy A: commit do código revisado (SITE_REF) + md5 dos $N_FILES SQL (16 migrations, 16 _down, 5 _down_drop, a consulta da correção) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 61º) + pinos de função/objeto (FN antes->depois por migration, NEU, DEP, TRG, IDX, CHK, COL, NOAR), tudo lido do TEXTO das migrations."
+  echo "# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy A: commit do código revisado (SITE_REF) + md5 dos $N_FILES SQL ($N_MIGS migrations, $N_MIGS _down, $N_DROPS _down_drop, a consulta da correção) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 61º) + pinos de função/objeto (FN antes->depois por migration, NEU, DEP, TRG, IDX, CHK, COL, NOAR), tudo lido do TEXTO das migrations."
   echo "SITE_REF $REF"
   while IFS= read -r f; do
     echo "FILE $f $(md5f "$ROOT/$f")"
@@ -61,5 +61,5 @@ else
 fi
 # sanidade: o pins.txt gravado fecha com o texto atual das migrations e dos inversos
 pins_ok
-echo "Conferido: pins.txt = texto atual das migrations e dos inversos (md5 dos $N_FILES SQL e os pinos derivados); supabase/ = só as 16 migrations do Deploy A (+ 21 inversos + a consulta da correção)."
+echo "Conferido: pins.txt = texto atual das migrations e dos inversos (md5 dos $N_FILES SQL e os pinos derivados); supabase/ = só as $N_MIGS migrations do Deploy A (+ $N_INVERSOS inversos + a consulta da correção)."
 echo "Lembrete: o Passo 0 (passo0.sh) é o que prova, em produção, o md5 de ANTES de todas as funções que as migrations trocam (se diferir, a guarda da ida RECUSA e nada muda)."

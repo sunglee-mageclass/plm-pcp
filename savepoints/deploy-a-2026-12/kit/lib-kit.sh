@@ -40,6 +40,15 @@ PROD_URL="https://${PROD_REF}.supabase.co"
 CHAVES_IDA="130000 140000 150000 160000 170000 175000 176000 180000 250000 260000 300000 310000 320000 330000 340000 350000"
 # Os que têm _down_drop (opcional, destrutivo, horário calmo). Ordem da volta dos drops (LIFO da ida): 340000 → 300000 → 250000 → 180000 → 175000 (Rulings 88/99; o 340000 ANTES do 180000).
 CHAVES_DROP_LIFO="340000 300000 250000 180000 175000"
+# Contagens e sublistas DERIVADAS das 2 listas acima (nada de "16" escrito à mão nos scripts): acrescentar uma migration = CHAVES_IDA (na posição certa) + nome_mig + desc_mig/trava_mig (ida.sh) + descricao_down (volta.sh) (+ CHAVES_DROP_LIFO se tiver _down_drop).
+N_MIGS=$(set -- $CHAVES_IDA; echo $#)
+N_DROPS=$(set -- $CHAVES_DROP_LIFO; echo $#)
+N_INVERSOS=$((N_MIGS + N_DROPS))                 # os _down de todas + os _down_drop
+# O FREIO (`./volta.sh --freio`) neutraliza estas 2, NESSA ordem, FORA da LIFO (sem trava de tabela, qualquer hora): o Passo 0 reconhece o buraco que isso deixa (NEUTRA no meio de DEPOIS) como o estado "FREIO" — conhecido, NÃO inesperado.
+CHAVES_FREIO="340000 180000"
+CHAVES_PRE_175000="${CHAVES_IDA%% 175000*}"      # as que vêm ANTES do par 175000+176000: 130000 ... 170000
+CHAVES_APOS_180000="${CHAVES_IDA#*180000 }"      # o que a ida aplica DEPOIS da trava 180000
+chaves_lifo() { local k out=""; for k in $CHAVES_IDA; do out="$k $out"; done; printf '%s' "${out% }"; }   # a ordem da VOLTA (inversa da ida)
 nome_mig() {
   case "$1" in
     130000) echo "20261231130000_e1_grade_regra" ;;
@@ -71,14 +80,15 @@ arqs_sql() {
   for k in $CHAVES_DROP_LIFO; do n="$(nome_mig "$k")"; printf '%s\n' "supabase/rollback/${n}_down_drop.sql"; done
   printf '%s\n' "$LISTA_CORRECAO_SQL"
 }
-N_FILES=38
+N_FILES=$((2 * N_MIGS + N_DROPS + 1))   # as idas + os _down + os _down_drop + a consulta da lista da correção (38 com as 16 migrations do Deploy A)
 
 # GANCHOS DE ENSAIO (só para testar o kit contra uma cópia/clone; NUNCA em produção): todos com o prefixo único KIT_ENSAIO_ e SÓ valem com KIT_ENSAIO=1 explícito. Com algum gancho definido sem
 # KIT_ENSAIO=1 o script PARA (nada é trocado em silêncio). Com KIT_ENSAIO=1 aparece o aviso grande "MODO ENSAIO — não é produção". Os nomes antigos (DBURL_FILE, BKP_RAIZ, BUILD_DIR, ENV_ORIGEM, DB_DOCKER)
 # NÃO valem mais para nada: uma variável genérica de outra ferramenta nunca muda o alvo deste kit.
 # KIT_ENSAIO_PULA_DRYRUN: o portão para ANTES do "wrangler deploy --dry-run" (passo 6/6): no ensaio o binário de deploy do Cloudflare nem é chamado.
 # KIT_ENSAIO_SEM_ESPERA: no ensaio, as esperas entre tentativas de 55P03/40P01 viram 0 s.
-KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA"
+# KIT_ENSAIO_VERSAO_ATIVA_ARQ: arquivo com a saída SIMULADA de `wrangler deployments status --json` (o ensaio NUNCA consulta o Cloudflare de verdade; o portão em ensaio exige este gancho).
+KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA KIT_ENSAIO_VERSAO_ATIVA_ARQ"
 
 BKP_RAIZ="${KIT_ENSAIO_BKP_RAIZ:-$HOME/backup-deploy-a}"
 # O BUILD NÃO É FEITO NA WORKTREE (a prévia 5190 fica no ar o tempo todo, vigiando src/ e o src/routeTree.gen.ts, que o build regera): o portão faz uma CÓPIA LIMPA do código no SITE_REF
@@ -169,12 +179,19 @@ url_menciona_producao() { case "$1" in *"$PROD_REF"*) return 0 ;; esac; return 1
 # SEM string de conexão (lê PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSFILE do ambiente do processo). A URL/senha nunca é impressa (db_alvo_seguro mostra só host:porta/banco).
 # ---------------------------------------------------------------------------------------------------------------------
 KIT_PGPASS_ARQ=""
-kit_limpa_pgpass() { if [ -n "${KIT_PGPASS_ARQ:-}" ]; then rm -f "$KIT_PGPASS_ARQ"; fi; KIT_PGPASS_ARQ=""; }
+# Temporários do kit (o SQL do autor/da correção — esta leva as linhas aprovadas — e do desfazer): registrados aqui e apagados na MESMA limpeza do PGPASSFILE (todo trap de saída já a chama), mesmo se a rodada morrer no meio.
+KIT_TEMPS=""
+# kit_temp_novo <prefixo>: cria o temporário (umask 077) e devolve o caminho em KIT_TEMP_NOVO (variável GLOBAL: $(...) rodaria numa subshell e perderia o registro).
+kit_temp_novo() { KIT_TEMP_NOVO="$(mktemp "${TMPDIR:-/tmp}/$1.XXXXXX")" || return 1; KIT_TEMPS="$KIT_TEMPS
+$KIT_TEMP_NOVO"; }
+kit_limpa_temps() { local f; while IFS= read -r f; do [ -z "$f" ] || rm -f "$f"; done <<<"$KIT_TEMPS"; KIT_TEMPS=""; }
+kit_limpa_pgpass() { if [ -n "${KIT_PGPASS_ARQ:-}" ]; then rm -f "$KIT_PGPASS_ARQ"; fi; KIT_PGPASS_ARQ=""; kit_limpa_temps; }
 # separa a URL em KPG_HOST/KPG_PORT/KPG_USER/KPG_PASS/KPG_DB/KPG_SSL (libpq: o userinfo vai até o ÚLTIMO "@"; %xx é decodificado). $1 = URL. 1 = formato inesperado.
 kit_pg_de_url() {
   local u="$1" rest query="" userinfo hostpath hostport db="" user pass="" host port
   case "$u" in postgres://*|postgresql://*) ;; *) return 1 ;; esac
   case "$u" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  case "$u" in *%0[AaDd]*) return 1 ;; esac   # quebra de linha CODIFICADA (%0A/%0D) na senha/usuário: o .pgpass é 1 linha por entrada — recusa
   rest="${u#*://}"
   case "$rest" in *\?*) query="${rest#*\?}"; rest="${rest%%\?*}" ;; esac
   case "$rest" in *@*) ;; *) return 1 ;; esac
@@ -243,10 +260,14 @@ db_init() {
       die "MODO ENSAIO, mas a URL em $DBURL_FILE cita o ref de PRODUÇÃO ($PROD_REF): o ensaio NUNCA toca em produção. Aponte KIT_ENSAIO_DBURL_FILE para a cópia local/clone descartável."
     fi
   elif ! alvo_e_producao "$DB"; then
-    die "o alvo ($(db_alvo_seguro "$DB")) NÃO é reconhecido como o banco de PRODUÇÃO (precisa ser o host db.$PROD_REF.supabase.co, ou *.pooler.supabase.com com o usuário postgres.$PROD_REF, sem host=/hostaddr=/port=/service= na query): não faço nada. Confira o conteúdo de $DBURL_FILE (sem colar a senha em lugar nenhum)."
+    die "o alvo ($(db_alvo_seguro "$DB")) NÃO é reconhecido como o banco de PRODUÇÃO (precisa ser o host db.$PROD_REF.supabase.co, ou *.pooler.supabase.com com o usuário postgres.$PROD_REF, sem host=/hostaddr=/port=/service= na query): não faço nada. Confira o conteúdo de $DBURL_FILE (sem colar a senha em lugar nenhum). Se a SENHA tem @, : ou /, ela precisa estar CODIFICADA na URL (@ = %40, : = %3A, / = %2F)."
   fi
   # Conexão por VARIÁVEIS + PGPASSFILE (a senha NÃO vai no argv do psql). Variáveis de ambiente do libpq que poderiam mudar o alvo/segurança são LIMPAS antes.
-  kit_pg_de_url "$DB" || die "não consegui separar a URL do banco em host/porta/usuário/banco (formato inesperado; a senha não é mostrada)"
+  kit_pg_de_url "$DB" || die "não consegui separar a URL do banco em host/porta/usuário/banco (formato inesperado; a senha não é mostrada). Senha com @, : ou / tem de estar codificada na URL (%40, %3A, %2F); quebra de linha na URL não vale."
+  # I3: o pooler em MODO TRANSAÇÃO (porta 6543) não serve a este kit: o pg_dump e os ajustes de sessão (PGOPTIONS: só leitura, apply de GUC de confirmação) não funcionam por ele. Só vale o Session pooler (5432) ou a conexão direta.
+  case "$KPG_HOST:$KPG_PORT" in
+    *.pooler.supabase.com:6543) die "a URL em $DBURL_FILE usa o pooler em MODO TRANSAÇÃO (porta 6543): o backup (pg_dump) e as travas de sessão do kit NÃO funcionam por ele. Troque no arquivo por uma destas formas (sem colar a URL em lugar nenhum): a do Session pooler (mesmo host *.pooler.supabase.com, porta 5432, usuário postgres.$PROD_REF) ou a conexão direta (host db.$PROD_REF.supabase.co, porta 5432). Nada foi feito." ;;
+  esac
   if [ "$MODO_ENSAIO" != "1" ]; then
     case "$KPG_HOST" in "db.${PROD_REF}.supabase.co"|*.pooler.supabase.com) ;; *) die "o host extraído da URL ($KPG_HOST) não é o de produção: não faço nada" ;; esac
     case "$KPG_USER" in postgres|"postgres.${PROD_REF}") ;; *) die "o usuário extraído da URL não é o esperado para a produção: não faço nada" ;; esac
@@ -257,7 +278,7 @@ db_init() {
   kit_cria_pgpass || die "não consegui criar o arquivo temporário de senha (PGPASSFILE)"
   KPG_PASS=""   # a senha só fica no PGPASSFILE (chmod 600, apagado ao sair)
   # o PGPASSFILE some em QUALQUER saída (inclusive Ctrl+C/kill); script com trap de EXIT próprio chama kit_limpa_pgpass nele
-  trap 'exit 130' INT; trap 'exit 143' TERM
+  trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 131' QUIT   # (QUIT = Ctrl+\ : sem este trap o PGPASSFILE sobrava)
   [ -n "$(trap -p EXIT)" ] || trap 'kit_limpa_pgpass' EXIT
   # Só o destino (host:porta/banco), SEM usuário nem senha: para você conferir ONDE o script vai agir.
   echo "banco alvo: $(db_alvo_seguro "$DB")$( [ "$MODO_ENSAIO" = "1" ] && echo '   [ENSAIO — não é produção]')"
@@ -292,7 +313,7 @@ confere_contagem() {
   for v in "$a" "$d"; do
     case "$v" in ""|*[!0-9]*) die "não consegui ler a contagem de $nome (antes='$a', depois='$d'): sem ela não dá para provar que a ida não apagou dado. NÃO publique o site; avise." ;; esac
   done
-  [ "$d" -ge "$a" ] || die "a contagem de $nome DIMINUIU durante a ida ($a -> $d): as migrations do Deploy A não apagam estas tabelas. NÃO publique o site; avise (confira se alguém excluiu registro durante a janela)."
+  [ "$d" -ge "$a" ] || die "a contagem de $nome DIMINUIU durante a ida ($a -> $d): as migrations do Deploy A não apagam estas tabelas. O banco JÁ está com todas as migrations aplicadas (a ida terminou): NÃO publique o site ainda e avise. Confira pela Auditoria se alguém excluiu registro durante a janela; se foi só isso (e o dono confirma), siga para ./portao-site.sh sem demora — site velho + banco novo não deve se prolongar."
   if [ "$d" != "$a" ]; then
     echo "AVISO: $nome passou de $a para $d registro(s) durante a ida: é a atividade normal de quem estava usando o sistema (as migrations não escrevem aí); só confirme que o horário era mesmo calmo."
   fi
@@ -326,7 +347,7 @@ pins_ok() {
     [ "$(md5f "$ROOT/$rel")" = "$pin" ] || die "$rel difere da versão aprovada em pins.txt (md5 esperado $pin) — o SQL foi mudado depois da aprovação: o controlador roda ./repin.sh após a revisão"
     nfile=$((nfile + 1))
   done < <(arqs_sql)
-  [ "$nfile" = "$N_FILES" ] || die "o kit espera $N_FILES arquivos SQL pinados (16 idas + 16 _down + 5 _down_drop + a consulta da correção); arqs_sql tem $nfile"
+  [ "$nfile" = "$N_FILES" ] || die "o kit espera $N_FILES arquivos SQL pinados ($N_MIGS idas + $N_MIGS _down + $N_DROPS _down_drop + a consulta da correção); arqs_sql tem $nfile"
   [ "$(grep -c '^FILE ' "$PINS_TXT")" = "$nfile" ] || die "pins.txt deve ter exatamente $nfile linhas FILE; rode ./repin.sh"
   [ "$(grep -c '^EXPECT ' "$PINS_TXT")" -ge 1 ] || die "pins.txt sem linhas EXPECT (rode ./repin.sh)"
   # md5 das funções/objetos = lidos do TEXTO das migrations: o pins.txt tem de ser IGUAL ao que o texto de agora dá
@@ -380,7 +401,7 @@ confere_supabase_so_esta_frente() {
   if [ "$got" != "$want" ]; then
     echo "Diferença em supabase/ contra o 61º ($BASE61): esperado (<) x achado (>):" >&2
     diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2 || true
-    die "supabase/ do HEAD difere do 61º em algo além das 16 migrations, dos 21 inversos e da consulta da correção do Deploy A: há migration a mais (ou a menos, ou alterada) — não aplique no escuro"
+    die "supabase/ do HEAD difere do 61º em algo além das $N_MIGS migrations, dos $N_INVERSOS inversos e da consulta da correção do Deploy A: há migration a mais (ou a menos, ou alterada) — não aplique no escuro"
   fi
   lista="$(migrations_alem_da_base | tr '\n' ' ' | sed 's/ $//')"
   esperada="$(for k in $CHAVES_IDA; do nome_mig "$k"; done | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
@@ -407,15 +428,15 @@ confere_git() {
 preflight_git() {
   confere_git
   local ref; ref="$(site_ref)"
-  echo "OK git: o código do 61º ($BASE61) está contido; o HEAD só acrescenta as 16 migrations do Deploy A (+ 21 inversos + a consulta da correção) e os $(grep -c '^EXPECT ' "$PINS_TXT") arquivos da lista EXPECT; md5 dos $N_FILES SQL conferem com pins.txt; código = o revisado ($ref)."
+  echo "OK git: o código do 61º ($BASE61) está contido; o HEAD só acrescenta as $N_MIGS migrations do Deploy A (+ $N_INVERSOS inversos + a consulta da correção) e os $(grep -c '^EXPECT ' "$PINS_TXT") arquivos da lista EXPECT; md5 dos $N_FILES SQL conferem com pins.txt; código = o revisado ($ref)."
   echo "     migrations entre o 61º ($BASE61) e o HEAD (git log):"
   log_migrations_alem_da_base | sed 's/^/       /'
-  echo "     = exatamente as 16 da ordem única ($(migrations_alem_da_base | wc -l | tr -d ' ')); nenhuma outra pendente (nem alterada) em supabase/. Pinos derivados do TEXTO das migrations: $(pins_derivados | wc -l | tr -d ' ') linhas (FN/NEU/DEP/TRG/IDX/CHK/COL/NOAR)."
+  echo "     = exatamente as $N_MIGS da ordem única ($(migrations_alem_da_base | wc -l | tr -d ' ')); nenhuma outra pendente (nem alterada) em supabase/. Pinos derivados do TEXTO das migrations: $(pins_derivados | wc -l | tr -d ' ') linhas (FN/NEU/DEP/TRG/IDX/CHK/COL/NOAR)."
 }
 
 # Roda o Passo 0 (SQL só leitura) passando os pinos do pins.txt. Saída inteira em stdout; erro de conexão/SQL = exit != 0.
 roda_passo0() {
-  psql -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -f "$PASSO0_SQL"
+  psql -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -v "nmig=$N_MIGS" -v "freio_keys=$CHAVES_FREIO" -f "$PASSO0_SQL"
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -492,6 +513,9 @@ marcador_confere() {
 }
 # O banco lido pelo psql e o banco do pg_dump (container) são o MESMO? $1 e $2 = "banco/system_identifier" de cada lado; vazio ou diferente = não.
 mesmo_banco() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" = "$2" ]; }
+# Há backup recente SEM dump (OK-SEM-DUMP, < 6h) deste modo/alvo? 0 = sim (só para explicar por que a ida recusou: ela EXIGE o OK-COMPLETO).
+tem_backup_sem_dump() { local f modo alvo; [ -d "$BKP_RAIZ" ] || return 1; modo="$(modo_atual)"; alvo="$(alvo_para_marca)"
+  while IFS= read -r f; do marcador_confere "$f" "$modo" "$alvo" && return 0; done < <(find "$BKP_RAIZ" -name 'OK-SEM-DUMP' -mmin -360 2>/dev/null); return 1; }
 # Backup MAIS RECENTE (por mtime) com menos de 6h, com marcador de conferência OK-* E com o MESMO modo e o MESMO alvo desta execução (backup de outro banco/modo não vale); imprime a pasta (vazio se não houver)
 backup_recente() {
   local f best="" modo alvo ignorados=0
@@ -500,7 +524,7 @@ backup_recente() {
   while IFS= read -r f; do
     if ! marcador_confere "$f" "$modo" "$alvo"; then ignorados=$((ignorados + 1)); continue; fi
     if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
-  done < <(find "$BKP_RAIZ" \( -name 'OK-COMPLETO' -o -name 'OK-SEM-DUMP' \) -mmin -360 2>/dev/null)
+  done < <(if [ "${BACKUP_ACEITA_SEM_DUMP:-0}" = "1" ]; then find "$BKP_RAIZ" \( -name 'OK-COMPLETO' -o -name 'OK-SEM-DUMP' \) -mmin -360 2>/dev/null; else find "$BKP_RAIZ" -name 'OK-COMPLETO' -mmin -360 2>/dev/null; fi)
   [ "$ignorados" -eq 0 ] || echo "AVISO: ignorei $ignorados marcador(es) de backup que NÃO são deste modo ($modo) e deste alvo ($alvo)." >&2
   [ -z "$best" ] || dirname "$best"
 }
@@ -770,3 +794,34 @@ avisa_node_modules() {
   return 0
 }
 
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Version ID ATIVO do Worker no Cloudflare = a VOLTA do site (o projeto nunca registrou o do 61º). SÓ LEITURA. Define VERSAO_ATIVA ou PARA.
+# $1 = pasta de onde rodar o wrangler (a cópia de build). Tem de haver EXATAMENTE 1 versão com tráfego, a 100% (deploy gradual / 2 versões = PARE: houve publicação depois do 61º).
+# No ENSAIO lê o arquivo KIT_ENSAIO_VERSAO_ATIVA_ARQ (saída simulada de `wrangler deployments status --json`); nunca consulta o Cloudflare.
+# ---------------------------------------------------------------------------------------------------------------------
+le_versao_ativa() {
+  local json lista nativ id pct
+  if [ "$MODO_ENSAIO" = "1" ]; then
+    [ -n "${KIT_ENSAIO_VERSAO_ATIVA_ARQ:-}" ] || die "MODO ENSAIO sem KIT_ENSAIO_VERSAO_ATIVA_ARQ: o ensaio não consulta o Cloudflare de verdade; aponte o gancho para um arquivo com a saída SIMULADA de 'wrangler deployments status --json'."
+    [ -f "$KIT_ENSAIO_VERSAO_ATIVA_ARQ" ] || die "KIT_ENSAIO_VERSAO_ATIVA_ARQ não existe: $KIT_ENSAIO_VERSAO_ATIVA_ARQ"
+    json="$(cat "$KIT_ENSAIO_VERSAO_ATIVA_ARQ")"
+  else
+    json="$(cd "$1" && npx wrangler deployments status --name sistrama --json 2>/dev/null)" \
+      || die "não consegui ler a versão ATIVA do Worker no Cloudflare ('npx wrangler deployments status --name sistrama --json' falhou: sem login? sem rede?). Faça 'npx wrangler login' (a mesma conta do deploy) e rode o portão de novo. Sem o Version ID do 61º a volta do site fica sem alvo — NADA foi publicado."
+  fi
+  lista="$(printf '%s' "$json" | perl -MJSON::PP -e 'local $/; my $t = <STDIN>; $t =~ s/^[^{]*//; my $j = eval { decode_json($t) }; exit 3 unless $j && ref($j->{versions}) eq "ARRAY"; for my $v (@{$j->{versions}}) { print(($v->{version_id} // ""), " ", ($v->{percentage} // ""), "\n") }')" \
+    || die "a resposta do 'wrangler deployments status --json' não tem o formato esperado (lista 'versions'): não sei qual versão está ativa. Veja no painel Cloudflare (Workers > sistrama > Deployments) e avise. NADA foi publicado."
+  nativ=0; VERSAO_ATIVA=""
+  while read -r id pct; do
+    [ -n "$id" ] || continue
+    case "$pct" in ""|*[!0-9.]*) die "percentual de tráfego inesperado ('$pct') na resposta do wrangler. NADA foi publicado." ;; esac
+    if awk -v p="$pct" 'BEGIN { exit !(p + 0 > 0) }'; then
+      nativ=$((nativ + 1)); VERSAO_ATIVA="$id"
+      awk -v p="$pct" 'BEGIN { exit !(p + 0 == 100) }' || die "a versão ativa $id está com ${pct}% do tráfego (deploy GRADUAL): não é uma versão única a 100%. Houve publicação depois do 61º ou um rollout em andamento: PARE e avise. NADA foi publicado."
+    fi
+  done <<<"$lista"
+  [ "$nativ" = "1" ] || die "há $nativ versões recebendo tráfego no Cloudflare (esperado EXATAMENTE 1, a do 61º a 100%): houve publicação/rollout depois do 61º e este site o desfaria. PARE e avise. NADA foi publicado."
+  printf '%s' "$VERSAO_ATIVA" | LC_ALL=C grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || die "o Version ID lido do Cloudflare não tem o formato de UUID: não vou gravá-lo. NADA foi publicado."
+}

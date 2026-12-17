@@ -5,6 +5,7 @@
 # Os `_down_drop` (DROP de coluna/gatilho/índice/função — DESTRUTIVOS, horário calmo, opcionais) só DEPOIS de todos os `_down`, em LIFO: 340000 → 300000 → 250000 → 180000 → 175000 (Rulings 88/99) — com  --drop.
 #   ./volta.sh                       desfaz tudo o que está DEPOIS (um passo por vez, com SIM), na ordem acima.
 #   ./volta.sh --freio               SÓ o freio de emergência (qualquer hora, sem trava de tabela): 340000_down + 180000_down (neutralizam o gatilho da proporção e a trava; objetos ficam).
+#                                    Isso deixa o banco em "FREIO" (180000/340000 NEUTRAS com o resto DEPOIS): estado CONHECIDO — dali, ./volta.sh desfaz o resto em LIFO (pulando o que já está neutro) e ./ida.sh religa.
 #   ./volta.sh --desfazer-correcao   inclui o desfazer da correção única entre o 180000_down e o 176000_down (devolve a foto de ANTES dos cards ainda intactos; pula o que mudou depois; NÃO devolve a coluna do kanban nem o #Erro).
 #   ./volta.sh --drop [--apagar-dados]   depois da volta completa: os 5 `_down_drop`, um por vez (horário calmo). --apagar-dados liga as confirmações de perda de valor (sobra/autor, Entrada, pai por cor): só com o dono ciente.
 # O que NÃO volta sozinho: marcas e autores gravados (as colunas ficam até o drop), linhas corrigidas pela correção (só o desfazer), `rev` subido pelo autor, valores da Entrada, linhas `pai`/colunas do pai por cor.
@@ -76,19 +77,21 @@ descricao_down() {
     175000) echo "neutraliza o gatilho das marcas, devolve 4 funções e apaga 5 (as 8 colunas e seus VALORES — autor/sobra — FICAM; RECUSA com a 340000 viva)" ;;
     170000) echo "apaga as 8 funções da correção única (a tabela _bkp_e1_grade e seus dados FICAM)" ;;
     160000|150000|140000|130000) echo "devolve/apaga as funções desta migration (só catálogo)" ;;
+    *) die "volta.sh: falta a descrição do _down da migration $1 em descricao_down (acrescente a linha; a lista única é CHAVES_IDA do lib-kit.sh)" ;;
   esac
 }
+for _k in $CHAVES_IDA; do _d="$(descricao_down "$_k")" || exit 1; done   # fail-closed ANTES de desfazer qualquer coisa
 
 if [ "$FREIO" = 1 ]; then
   echo; echo "FREIO DE EMERGÊNCIA: neutraliza o gatilho da proporção (340000) e a trava (180000). Sem trava de tabela; objetos e dados ficam; a ida religa."
   fez=0
-  for k in 340000 180000; do
+  for k in $CHAVES_FREIO; do
     if [ "$(est "$k")" = "DEPOIS" ]; then echo "   - $(nome_mig "$k")_down: $(descricao_down "$k")"; fez=1; else echo "   ($(nome_mig "$k") já não está DEPOIS: pulo)"; fi
   done
   [ "$fez" = 1 ] || { echo "Nada a neutralizar."; exit 0; }
   pede SIM "Aplicar o freio?"
-  for k in 340000 180000; do [ "$(est "$k")" != "DEPOIS" ] || desfaz_mig "$k"; done
-  echo; echo "FREIO APLICADO: nenhuma recusa nova está ligada (gatilho e trava neutros). Para voltar o resto: ./volta.sh. Para religar: ./ida.sh."
+  for k in $CHAVES_FREIO; do [ "$(est "$k")" != "DEPOIS" ] || desfaz_mig "$k"; done
+  echo; echo "FREIO APLICADO: nenhuma recusa nova está ligada (gatilho e trava neutros). O banco fica em \"FREIO\" (estado conhecido do Passo 0). Para voltar o resto: ./volta.sh (LIFO, pula o que já está neutro). Para religar: ./ida.sh."
   exit 0
 fi
 
@@ -114,10 +117,18 @@ if [ "$DROP" = 1 ]; then
 fi
 
 # ---- volta completa (LIFO) ----
+# M6: o desfazer da correção usa a função _e1_correcao_desfazer, que é da 170000: com ela já desfeita não há o que chamar
+if [ "$DESFAZER" = 1 ] && [ "$(est 170000)" != "DEPOIS" ]; then
+  die "--desfazer-correcao exige a 170000 DEPOIS (é ela que tem a função _e1_correcao_desfazer), e ela está '$(est 170000)'. Se a correção ainda precisa ser desfeita, a 170000 tem de voltar antes (a re-ida a reaplica na ordem; o backup _bkp_e1_grade continua lá) — decisão do controlador/dono; senão rode ./volta.sh sem essa opção."
+fi
+if [ "$(resultado "$SAIDA" freio)" != "0" ]; then
+  echo; echo "ESTADO DE FREIO (conhecido): a 180000 e/ou a 340000 já estão NEUTRAS (o ./volta.sh --freio): o plano abaixo PULA o que não está DEPOIS e desfaz o resto em LIFO."
+fi
 PLANO=""
-for k in 350000 340000 330000 320000 310000 300000 260000 250000 180000; do [ "$(est "$k")" = "DEPOIS" ] && PLANO="$PLANO $k"; done
-[ "$DESFAZER" = 0 ] || PLANO="$PLANO correcao"
-for k in 176000 175000 170000 160000 150000 140000 130000; do [ "$(est "$k")" = "DEPOIS" ] && PLANO="$PLANO $k"; done
+for k in $(chaves_lifo); do   # a ordem da volta = a inversa da ida; o desfazer da correção entra logo depois da 180000 (= antes da 176000)
+  [ "$k" != "176000" ] || [ "$DESFAZER" = 0 ] || PLANO="$PLANO correcao"
+  [ "$(est "$k")" = "DEPOIS" ] && PLANO="$PLANO $k"
+done
 PLANO="${PLANO# }"
 if [ -z "$PLANO" ]; then echo "Nada a desfazer: nenhuma migration está DEPOIS (o banco já está no ANTES/NEUTRA)."; exit 0; fi
 echo
@@ -149,7 +160,7 @@ for k in $PLANO; do
     if [ "$(est 180000)" = "DEPOIS" ]; then die "o desfazer da correção exige a trava NEUTRA (180000_down antes)."; fi
     echo; echo "── DESFAZER A CORREÇÃO ÚNICA (a pedido do dono): devolve a foto de ANTES dos cards ainda intactos; pula (nunca apaga trabalho de ninguém) o card mexido depois; NÃO devolve a coluna do kanban nem o #Erro que a correção possa ter gravado."
     pede DESFAZER "Desfazer a correção única?"
-    f="$(mktemp "${TMPDIR:-/tmp}/kitA-desfaz.XXXXXX")"
+    kit_temp_novo kitA-desfaz; f="$KIT_TEMP_NOVO"
     printf '%s\n' "\\set ON_ERROR_STOP on" "BEGIN;" "SET LOCAL app.confirmo_correcao_grade = 'sim';" "SELECT jsonb_pretty(public._e1_correcao_desfazer(NULL));" "COMMIT;" > "$f"
     aplica_sql "$f" "_e1_correcao_desfazer" "$LOG"; rm -f "$f" "$LOG_ULTIMO"
     continue

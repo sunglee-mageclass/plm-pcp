@@ -15,7 +15,7 @@ hash_do_arquivo() {   # $1 = linhas.txt  ->  "<hash> <n>" (calculado PELO BANCO,
   local arq="$1" sql
   [ -f "$arq" ] || die "arquivo não existe: $arq"
   if grep -q 'kitlista' "$arq"; then die "o arquivo $arq tem o texto proibido kitlista"; fi
-  sql="$(umask 077; mktemp "${TMPDIR:-/tmp}/kitA-hash.XXXXXX")"
+  kit_temp_novo kitA-hash; sql="$KIT_TEMP_NOVO"   # (registrado: some mesmo se o script for interrompido)
   {
     printf '%s\n' "SELECT public._e1_correcao_hash(coalesce(jsonb_agg(l ORDER BY l COLLATE \"C\"), '[]'::jsonb)) || ' ' || count(*)"
     printf '%s\n' "  FROM regexp_split_to_table(\$kitlista\$"

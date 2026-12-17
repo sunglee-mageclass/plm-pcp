@@ -4,7 +4,7 @@
 # 1) confere pelo GIT: branch, árvore limpa, o 61º contido, código do site = o SITE_REF do pins.txt (senão PARA aqui, antes de qualquer banco), a lista EXPECT = o que o HEAD tem além do 61º,
 #    o supabase/ = EXATAMENTE as 16 migrations (+ 21 inversos + a consulta da correção) — e LISTA o `git log` das migrations entre o 61º e o HEAD (nenhuma outra pode aparecer), o md5 dos 38 SQL
 #    e dos objetos = pins.txt (derivados do TEXTO das migrations);
-# 2) roda passo0.sql (transação READ ONLY): o md5 VIVO de TODAS as funções das 16 migrations contra a CADEIA dos cabeçalhos (ANTES -> DEPOIS(1) -> DEPOIS(2)...), objetos (colunas/gatilhos/índices/CHECK),
+# 2) roda passo0.sql (transação READ ONLY): o md5 VIVO de TODAS as funções das migrations da lista única (hoje 16) contra a CADEIA dos cabeçalhos (ANTES -> DEPOIS(1) -> DEPOIS(2)...), objetos (colunas/gatilhos/índices/CHECK),
 #    dependências que a entrega não toca, ACL, contagens (linhas incoerentes, internas sem célula, cards de custo fechado com linha incoerente, blocos duplicados, integráveis/integrados = 0,
 #    integracao_linhas = 0, falta nova por loja, "substitutos" O-1, proporção × marca pendente) e dá o VEREDITO. Qualquer INESPERADO ou DECISÃO DO DONO pendente = PARE (exit 1, nada foi aplicado).
 #    Saída: o relatório do banco, um "RESUMO" com OK/AVISO e, no fim, "VEREDITO ok ..." ou "VEREDITO PARE <motivo>".
@@ -37,7 +37,7 @@ printf '%s\n' "$OUT"
 echo
 
 SIT="$(resultado "$OUT" situacao)"
-[ -n "$SIT" ] && [ -n "$(resultado "$OUT" m130000)" ] && [ -n "$(resultado "$OUT" m350000)" ] && [ -n "$(resultado "$OUT" modelos)" ] \
+[ -n "$SIT" ] && [ -n "$(resultado "$OUT" m${CHAVES_IDA%% *})" ] && [ -n "$(resultado "$OUT" m${CHAVES_IDA##* })" ] && [ -n "$(resultado "$OUT" freio)" ] && [ -n "$(resultado "$OUT" modelos)" ] \
   || pare "a saída do Passo 0 não trouxe as linhas RESULTADO esperadas (o SQL parou antes do fim?)"
 
 estados_txt() { local k s=""; for k in $CHAVES_IDA; do s="$s $k=$(resultado "$OUT" "m$k")"; done; printf '%s' "${s# }"; }
@@ -69,7 +69,7 @@ fi
 
 estado_txt() { case "$1" in ANTES) echo "ANTES (a ida aplica)" ;; DEPOIS) echo "DEPOIS (já aplicada; a ida pula)" ;; NEUTRA) echo "NEUTRA (voltou sem _down_drop; a re-ida aplica por cima)" ;; *) echo "$1" ;; esac; }
 echo "RESUMO DO PASSO 0 (OK = como esperado; AVISO = só informação, não impede nada):"
-echo "  OK    situação do banco: $SIT   [PRE-IDA = pronto para a ida; MEIO = ida/volta no meio (retomar); POS-IDA = tudo aplicado; NEUTRA = voltou sem drop]."
+echo "  OK    situação do banco: $SIT   [PRE-IDA = pronto para a ida; MEIO = ida/volta no meio (retomar); POS-IDA = tudo aplicado; NEUTRA = voltou sem drop; FREIO = depois do ./volta.sh --freio]."
 for k in $CHAVES_IDA; do
   echo "  OK    $(nome_mig "$k"): $(estado_txt "$(resultado "$OUT" "m$k")")"
 done
@@ -80,11 +80,13 @@ echo "  OK    pai por cor: integrável/integrado $(resultado "$OUT" integraveis_
 [ "$(resultado "$OUT" produtos_com_falta_nova)" = "0" ] || echo "  AVISO a FALTA NOVA do pai por cor (decisão A do dono) atinge $(resultado "$OUT" produtos_com_falta_nova) produto(s) hoje (a cópia: 1 French + 2 Delight): eles ganham 'N cor(es) sem SKU até a cor' e NÃO ficam integráveis. Confira que o número bate com o do dia e AVISE o dono."
 [ "$(resultado "$OUT" chaves_ativas)" = "0" ] || echo "  AVISO $(resultado "$OUT" chaves_ativas) chave(s) de API ativa(s): o contrato da API MUDA (1 objeto por COR) — AVISAR o ERP no dia (a chave existente continua valendo, no mesmo endereço)."
 [ "$(resultado "$OUT" substitutos_cards)" = "0" ] || echo "  AVISO O-1 'substitutos': $(resultado "$OUT" substitutos_cards) card(s) / $(resultado "$OUT" substitutos_variantes) variante(s) trocam de material no 1º Salvar depois da 350000 (nenhuma se perde; a tela pode mostrar pç diferente da prévia do pedido para essas cores). Avisar o dono."
+[ "$(resultado "$OUT" marca)" != "AVISO" ] || echo "  AVISO $(resultado "$OUT" proporcao_marca_pendente) linha(s) com sobra confirmada que JÁ não vale com a proporção/tamanhos de hoje (a 340000 só guarda a proporção: mudar o cadastro de tamanhos da loja ou o \"Tamanho em\" invalida a marca sem gatilho). Não impede nada: o dono refaz a confirmação no Sheet do card se quiser."
 [ "$(resultado "$OUT" linhas_incoerentes)" = "0" ] || echo "  AVISO $(resultado "$OUT" linhas_incoerentes) linha(s) de grade incoerente(s): a correção única (lista aprovada pelo dono, gerada DEPOIS do autor) trata as dos cards elegíveis."
 VEREDITO_DADO=1
 echo "VEREDITO ok. situacao=$SIT | $(estados_txt) | lojas=$(resultado "$OUT" lojas) modelos=$(resultado "$OUT" modelos) kanban_hist=$(resultado "$OUT" kanban_hist) audit_log=$(resultado "$OUT" audit_log) ocs_tecido=$(resultado "$OUT" ocs_tecido)"
 case "$SIT" in
   PRE-IDA) echo "  => PRONTO para a ida (./backup.sh e depois ./ida.sh)." ;;
-  POS-IDA) echo "  => as 16 migrations já estão aplicadas (DEPOIS): a ida seria no-op. Falta só o SITE (./portao-site.sh)." ;;
+  POS-IDA) echo "  => as $N_MIGS migrations já estão aplicadas (DEPOIS): a ida seria no-op. Falta só o SITE (./portao-site.sh)." ;;
+  FREIO) echo "  => estado de FREIO (conhecido, NÃO inesperado): a trava 180000 e/ou a guarda da proporção 340000 estão NEUTRAS (./volta.sh --freio). Para RELIGAR: ./ida.sh (reaplica só o que está NEUTRA/ANTES, na ordem). Para voltar o resto: ./volta.sh (LIFO, pula as já neutras)." ;;
   MEIO|NEUTRA) echo "  => estado de RETOMADA ($SIT): ./ida.sh aplica só o que está ANTES/NEUTRA, na ordem única." ;;
 esac

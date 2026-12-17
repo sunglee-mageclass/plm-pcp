@@ -2,7 +2,7 @@
 
 > **Banco INTEIRO antes do site.** 16 migrations (só 6 mexem em tabela por instantes; a correção única MUDA DADO da grade) + o site. Branch `grade/e1-grade-unica` (worktree `grade-e1`). Pasta do kit: `savepoints/deploy-a-2026-12/kit`.
 > **Este README é o roteiro para o PAINEL** (1 mensagem por passo; a do "Volta" fica fixada o deploy inteiro). Nada daqui está no ar.
-> O que está no ar hoje é o **61º** (Exportar: obrigatórios em vermelho, tecido por mês/pedido, lupa, histórico "quem moveu"), código `173d5c61`. O **Version ID do 61º nunca foi registrado no projeto**: o portão manda anotá-lo (Passo 7) — é a VOLTA do site.
+> O que está no ar hoje é o **61º** (Exportar: obrigatórios em vermelho, tecido por mês/pedido, lupa, histórico "quem moveu"), código `173d5c61`. O **Version ID do 61º nunca foi registrado no projeto**: o portão o LÊ do Cloudflare e o grava (Passos 6–7) — é a VOLTA do site.
 > Este kit **absorve** o kit do pai-cor (`savepoints/deploy-a-paicor-2026-12/kit/`: `README-paicor.md`, `passo0-paicor.sql`, `pins-paicor.txt` ficam como histórico da frente; a fonte agora é este kit).
 
 ## Regras de quem roda (valem para o kit inteiro)
@@ -10,10 +10,12 @@
 - **O Claude só RODA este kit com liberação EXPLÍCITA do dono PARA ESTE deploy** (na hora que ele mandar ou no dia/hora que ele marcar). Sem a liberação: só leitura na CÓPIA LOCAL.
 - **URL do banco de produção: `~/.sistrama/producao-db-url`** (uma linha; `chmod 600`; fora do projeto; nunca no `.env`). **NUNCA `/tmp/dburl.txt`** (aponta para produção, já causou 2 incidentes de teste: o `lib-kit.sh` RECUSA esse caminho).
   Arquivo ausente, vazio, com permissão aberta ou apontando para outro banco = **PARE** (nada é feito). Os scripts só LEEM o arquivo, e só quando você os roda.
+  **Que forma de URL colar nesse arquivo (uma linha, `postgresql://…`):** (a) a **conexão direta** (`postgresql://postgres:<senha>@db.ruinwcuabilumcspeyjk.supabase.co:5432/postgres`) ou (b) o **Session pooler** (`postgresql://postgres.ruinwcuabilumcspeyjk:<senha>@<host>.pooler.supabase.com:5432/postgres` — **porta 5432**). O pooler em **modo TRANSAÇÃO (porta 6543) é RECUSADO** pelo kit
+  (o `pg_dump` e os ajustes de sessão — só leitura, confirmações — não funcionam por ele; o kit PARA com mensagem clara e sem mostrar a URL). Senha com `@`, `:` ou `/` tem de estar **codificada** na URL (`%40`, `%3A`, `%2F`); quebra de linha não vale. A 1ª execução real deve ser SÓ o `./passo0.sh` (leitura).
   **A senha NUNCA vai na linha de comando** (visível em `ps`): o kit separa a URL em `PGHOST`/`PGPORT`/`PGUSER`/`PGDATABASE` (+ `sslmode`) e passa a senha por um `PGPASSFILE` temporário (`mktemp`, `chmod 600`, só esse arquivo, apagado ao sair ou no Ctrl+C); `psql` roda SEM string de conexão. No `backup.sh` o `pg_dump` do container recebe só os NOMES das variáveis (`docker exec -e PGPASSWORD …`). Nada imprime a URL/senha (o log mostra só `host:porta/banco`).
 - Erro ANTES de gravar = parar e explicar. Erro DEPOIS de gravar = a VOLTA do kit primeiro; correção só testada na cópia, com nova liberação. **Nunca** `psql -1`, nunca `\i` dentro de `BEGIN…ROLLBACK`.
 - Cada passo é um script; a saída inteira volta para o painel. 55P03/40P01 = **nada mudou** naquele arquivo: o kit repete o MESMO arquivo (até 3 tentativas, 6 s entre elas).
-- Ensaio (só para testar o kit numa cópia): `KIT_ENSAIO=1` + `KIT_ENSAIO_DBURL_FILE`/`KIT_ENSAIO_BKP_RAIZ`/`KIT_ENSAIO_BUILD_DIR` (+ `KIT_ENSAIO_DB_DOCKER`, `KIT_ENSAIO_ENV_ORIGEM`, `KIT_ENSAIO_PULA_DRYRUN`). Sem `KIT_ENSAIO=1` qualquer gancho PARA o script.
+- Ensaio (só para testar o kit numa cópia): `KIT_ENSAIO=1` + `KIT_ENSAIO_DBURL_FILE`/`KIT_ENSAIO_BKP_RAIZ`/`KIT_ENSAIO_BUILD_DIR` (+ `KIT_ENSAIO_DB_DOCKER`, `KIT_ENSAIO_ENV_ORIGEM`, `KIT_ENSAIO_PULA_DRYRUN`, `KIT_ENSAIO_VERSAO_ATIVA_ARQ` — a saída SIMULADA do `wrangler deployments status --json`). Sem `KIT_ENSAIO=1` qualquer gancho PARA o script.
 
 ## ORDEM ÚNICA (a canônica; "… SITE → correção → 180000" do plano antigo está SUPERADA)
 
@@ -29,8 +31,9 @@ pai-cor   300000 (horário calmo) → 310000 → 320000
 E1        330000 → 340000 (horário calmo; exige a trava viva) → 350000
 → SITE (portão em CÓPIA separada + `npx wrangler deploy`)                     ← SEMPRE por ÚLTIMO
 ```
-**VOLTA (LIFO; o SITE primeiro):** `SITE → 350000_down → 340000_down → 330000_down → 320000_down → 310000_down → 300000_down → 260000_down → 250000_down → 180000_down (FREIO) → [_e1_correcao_desfazer — só se o dono mandar]
+**VOLTA (LIFO; o SITE primeiro; a lista vem do `lib-kit.sh`, `chaves_lifo`):** `SITE → 350000_down → 340000_down → 330000_down → 320000_down → 310000_down → 300000_down → 260000_down → 250000_down → 180000_down (FREIO) → [_e1_correcao_desfazer — só se o dono mandar]
 → 176000_down → 175000_down → 170000_down → 160000_down → 150000_down → 140000_down → 130000_down`. `_down_drop` opcionais DEPOIS, LIFO, horário calmo: `340000 → 300000 → 250000 → 180000 → 175000`.
+**FREIO** (`./volta.sh --freio`, qualquer hora, sem trava de tabela): neutraliza a 340000 e a 180000 FORA da LIFO. O banco fica em **`FREIO`** — um estado CONHECIDO do Passo 0 (não "inesperado"): dali `./volta.sh` desfaz o resto em LIFO (pula as já neutras) e `./ida.sh` RELIGA só o que está neutro (autor e correção NÃO repetem; antes da 180000 o kit confere o que ela recusaria agora).
 
 | Migration | O que faz | Trava | Horário |
 |---|---|---|---|
@@ -87,35 +90,34 @@ Na cópia quieta a ida inteira levou **≈ 4 s** (nenhum 55P03/40P01). Em produ�
 Se o Passo 1 disser "difere da versão aprovada em pins.txt", **PARE** (o controlador roda o `repin.sh` depois da revisão final; o dono não).
 
 **PASSO 1 — Passo 0 do banco e do git (SÓ LEITURA).** `cd savepoints/deploy-a-2026-12/kit && ./passo0.sh` — **cole a saída inteira**. Tem de terminar em `VEREDITO ok` e `situacao=PRE-IDA`. O que prova:
-branch/árvore/SITE_REF/EXPECT; as 16 migrations do `git log` (= exatamente estas, nenhuma outra); md5 de TODAS as funções das 16 migrations = o ANTES de produção (a cadeia lida dos cabeçalhos); dependências que a entrega não toca; default ACL;
+branch/árvore/SITE_REF/EXPECT; as migrations do `git log` (= exatamente estas, nenhuma outra); md5 de TODAS as funções delas = o ANTES de produção (a cadeia lida dos cabeçalhos); dependências que a entrega não toca; default ACL;
 contagens (linhas incoerentes, internas sem célula, custo fechado × incoerente, blocos duplicados, integráveis/integrados = 0, `integracao_linhas` = 0, falta nova por loja, substitutos, marca pendente). Qualquer `INESPERADO` ou **DECISÃO DO DONO** = **PARE e avise**.
 
 **PASSO 2 — decisão do dono** (só se o Passo 1 listou "DECISÕES DO DONO"): custo fechado × linha incoerente (item 2 acima), bloco duplicado, integrável/integrado ≠ 0. Depois da resposta, rode o Passo 1 de novo.
 
 **PASSO 3 — backup.** `./backup.sh` (pg_dump do **container** Docker 17 — o `pg_dump` do Mac é 15 e recusa o servidor 17; schemas `public` + `auth`, conferido pelo sumário; mais o texto exato das funções de ANTES e o estado das migrations).
-Pasta nova em `~/backup-deploy-a/AAAAMMDD-HHMMSS/` com marcador `OK-COMPLETO`; a ida só aceita backup de **menos de 6 h**, do MESMO modo e alvo. Não apague até o deploy estar conferido E você não precisar mais da volta.
+Pasta nova em `~/backup-deploy-a/AAAAMMDD-HHMMSS/` com marcador `OK-COMPLETO`; a ida só aceita backup de **menos de 6 h**, do MESMO modo e alvo, e **COMPLETO (com o pg_dump)**: o backup `--sem-dump` (marcador `OK-SEM-DUMP`) a ida **RECUSA** — a correção única e o autor mudam dado. Seguir sem dump é **decisão do DONO pelo painel** (`./ida.sh --aceito-sem-dump` e digitar `SEM-DUMP`). Não apague até o deploy estar conferido E você não precisar mais da volta.
 
 **PASSO 4 — a ida do banco.** `./ida.sh` — um passo por vez, cada um mostra o que faz e a trava, pede **SIM**, é cronometrado e é conferido pelo Passo 0 (ordem em prefixo, 0 função fora da cadeia, dependências intocadas iguais).
 No passo **CORREÇÃO ÚNICA**: o kit gera a lista, mostra o resumo e o **HASH** e **PARA** esperando o hash que o dono aprovou (ENTER vazio = parar e aguardar; ao retomar o kit gera a lista de novo — o hash só muda se algum card mudar). O dono aprova no painel (parte ou tudo); o resultado completo por card fica em
-`correcao-*/correcao-resultado-*.json`. Antes da 180000 o kit confere o que a trava recusaria (`pendentes-180000.sql`) e PARA com a lista dos cards se houver. A ida é **retomável**: rode `./ida.sh` de novo e ele pula o que já está DEPOIS.
-No fim: `BANCO PRONTO` e as contagens (cards, OCs, auditoria: nenhuma diminuiu; a soma das linhas de grade é conferida e, se mudar, avisa).
+`correcao-*/correcao-resultado-*.json`. Antes da 180000 o kit confere o que a trava recusaria (`pendentes-180000.sql`) e PARA com a lista dos cards se houver. A ida é **retomável**: rode `./ida.sh` de novo e ele pula o que já está DEPOIS (uma retomada entre o autor e a 180000 repete o autor — idempotente, 0 linhas — e pede o SIM de novo). Em cada passo de **horário calmo** o kit repete a leitura "quantas consultas/transações abertas há agora" ANTES do SIM: se aparecer transação com mais de 1 min, espere. **Logo antes da 300000** (pai por cor) o kit reconfere que integrável/integrado = 0 e `integracao_linhas` = 0 (alguém pode ter marcado produto durante a espera): se não, PARA ANTES dela e pergunta ao dono.
+No fim: `BANCO PRONTO` e as contagens (cards, OCs, auditoria: nenhuma diminuiu; a soma das linhas de grade é conferida e, se mudar, avisa). Se uma contagem DIMINUIR (alguém excluiu registro na janela), o kit PARA com o banco já em POS-IDA e diz: confira pela Auditoria quem excluiu e, se foi só isso e o dono confirma, siga para o portão sem demora (site velho + banco novo não pode se prolongar).
 
 **PASSO 5 — espere ~10 s** (o PostgREST recarrega o esquema) e rode o portão.
 
-**PASSO 6 — portão do site.** `./portao-site.sh` (build numa **CÓPIA limpa** `~/deploy-build/deploy-a`; a prévia 5190 não é tocada): banco 16/16 + git; `.env` com a URL de produção EXATA; `npm ci` (PRECISA DE REDE: o xlsx vem de `cdn.sheetjs.com`);
-build; bundle com o host de produção e SÓ ele; sem segredo em `dist/`; **Worker < 2900 KiB** (medido no ensaio: **2420 KiB** gzip, estimativa do script; limite do plano Free 3072); `wrangler deploy --dry-run`. Nada é publicado.
+**PASSO 6 — portão do site.** `./portao-site.sh` (build numa **CÓPIA limpa** `~/deploy-build/deploy-a`; a prévia 5190 não é tocada): banco todas DEPOIS + git; `.env` com a URL de produção EXATA; `npm ci` (PRECISA DE REDE: o xlsx vem de `cdn.sheetjs.com`);
+build; bundle com o host de produção e SÓ ele; sem segredo em `dist/`; **Worker < 2900 KiB** (medido no ensaio: **2420 KiB** gzip, estimativa do script; limite do plano Free 3072); `wrangler deploy --dry-run`; e **7/7: lê o Version ID ATIVO no Cloudflare** (`wrangler deployments status --json`, só leitura) — PARA se não houver **exatamente 1 versão a 100%** e GRAVA o ID em `~/backup-deploy-a/versao-site-antes.txt`. Precisa de `npx wrangler login` (a mesma conta do deploy). Nada é publicado.
 
-**PASSO 7 — anotar a versão ATIVA e publicar (só o dono, ou o Claude com a liberação dele).** O portão imprime os comandos:
-`( cd ~/deploy-build/deploy-a && npx wrangler deployments status --name sistrama )` → UMA versão `(100%)` = o **61º**. **Anote o Version ID** em `~/backup-deploy-a/versao-site-antes.txt` (uma linha) — é a VOLTA do site e o `volta.sh` o imprime pronto.
+**PASSO 7 — conferir a versão ATIVA e publicar (só o dono, ou o Claude com a liberação dele).** O portão já LEU o Version ID ativo (o **61º**) e o gravou em `~/backup-deploy-a/versao-site-antes.txt` (uma linha; é a VOLTA do site e o `volta.sh` o imprime pronto): **confira a linha "Versão ATIVA agora" na saída** (e, se quiser, com o painel Cloudflare > Workers > sistrama > Deployments). Se o arquivo já tinha OUTRO ID, o portão NÃO sobrescreve e avisa em ATENÇÃO: só vale se for uma 2ª rodada do portão depois de o Deploy A já publicado.
 Só então: `( cd ~/deploy-build/deploy-a && npx wrangler deploy )` — **logo** (o banco novo está esperando o site). Anote o Version ID NOVO e o tamanho do Worker.
 
 **PASSO 8 — Cmd+Shift+R e SMOKE (abaixo).** **PASSO 9 — limpar** a cópia de build (tem o `.env` e o `dist`): `cd "<worktree>" && git worktree remove --force ~/deploy-build/deploy-a`. **Avisar o ERP.**
 
-**PASSO 10 (VOLTA — fixar no painel o deploy inteiro).** (1) SITE: painel Cloudflare ou `cd "<worktree>" && npx wrangler rollback <Version ID do 61º anotado> --name sistrama` (de uma pasta que EXISTE; não da cópia de build). (2) Banco: `cd savepoints/deploy-a-2026-12/kit && ./volta.sh` (decide pelo md5 vivo, LIFO, um passo por vez com SIM).
+**PASSO 10 (VOLTA — fixar no painel o deploy inteiro).** O kit lê `pins.txt` e os inversos do **HEAD da branch**, que continua andando depois do deploy (pacote 360000, LOSS…): o controlador marca o commit APROVADO que foi usado na ida com a tag `deploy-a-kit` e a volta (dias depois) é rodada **a partir dessa tag** (worktree/checkout nela), não do HEAD novo. (1) SITE: painel Cloudflare ou `cd "<worktree>" && npx wrangler rollback <Version ID do 61º anotado> --name sistrama` (de uma pasta que EXISTE; não da cópia de build). (2) Banco: `cd savepoints/deploy-a-2026-12/kit && ./volta.sh` (decide pelo md5 vivo, LIFO, um passo por vez com SIM).
 `./volta.sh --freio` = SÓ neutralizar a trava (180000) e a guarda da proporção (340000): sem trava de tabela, qualquer hora, objetos e dados ficam. `./volta.sh --desfazer-correcao` = inclui o desfazer da correção única entre o `180000_down` e o `176000_down`
 (se a correção rodou e o dono pode querer as linhas de ANTES, **use esta opção ANTES de qualquer volta completa**: o `170000_down` apaga a função que desfaz — o kit avisa e pede a confirmação). `./volta.sh --drop [--apagar-dados]` = os 5 `_down_drop` (destrutivos; horário calmo).
 **Dados que NÃO voltam sozinhos:** marcas e autores gravados (as colunas ficam até o drop), linhas corrigidas pela correção (só o desfazer; NÃO devolve a coluna do kanban nem o #Erro), `rev` subido pelo autor, valores da Entrada, colunas/índice do pai por cor.
-**Inversos ANTIGOS que RECUSAM com o Deploy A vivo** (desfazer o Deploy A antes): `20261231176000_down` com a 330000/350000 vivas; `175000_down` com a 340000 viva; `310000_down` com a 320000 viva; os inversos antigos do replicar (`140000`, `20261229130000`, `20261018100000`, `20261014100000`, `20261005100000`),
+**Inversos ANTIGOS que RECUSAM com o Deploy A vivo** (desfazer o Deploy A antes): `20261231176000_down` com a 330000/350000 vivas (e ele roda **ANTES** do `20261103100000_down` da Modularidade — Ruling 80: devolve `salvar_plan_tecido` aa2d348e); `175000_down` com a 340000 viva; `310000_down` com a 320000 viva; os inversos antigos do replicar (`140000`, `20261229130000`, `20261018100000`, `20261014100000`, `20261005100000`),
 o Gerar JSON `20261102100000`, A2 `20261030130000`, tecav `20261220100000`, I3b `20261030110000`, r8a `20261103190000` (+ a ida da r8b `20261103191000`) e `20261226110000_export_tecido_colunas_down` — a LIFO deste kit já respeita.
 ⚠️ `20261007150000_integracao_6_api_down` apaga `_integracao_ler` SEM conferir: só a LIFO protege.
 
@@ -140,6 +142,16 @@ Se uma migration/inverso for regerada, rode `./repin.sh` (controlador) e comite 
 ## Arquivos do kit
 
 `lib-kit.sh` (comum) · `passo0.sh` + `passo0.sql` (só leitura) · `backup.sh` · `ida.sh` · `lista-correcao.sh` + `pendentes-180000.sql` · `volta.sh` · `portao-site.sh` · `repin.sh` + `deriva-pins.pl` + `pins.txt` · este `README.md`.
+
+## Como o controlador ACRESCENTA uma migration à ordem (ex.: LOSS `20261231370000`) — os únicos pontos que se editam
+
+A lista única é `CHAVES_IDA` (`lib-kit.sh`): contagens (`N_MIGS`, `N_FILES`, `N_INVERSOS`), a ordem da volta (`chaves_lifo`), os laços do `ida.sh`/`volta.sh`, o `passo0.sql` (estados, prefixo, RESULTADO) e os pinos NÃO têm lista própria. **Esqueceu um ponto = o kit PARA antes de aplicar (fail-closed).**
+1. `lib-kit.sh`: a chave em `CHAVES_IDA` (na posição da ordem) e a linha do `nome_mig` (e `CHAVES_DROP_LIFO` só se tiver `_down_drop`).
+2. `ida.sh`: `desc_mig` e `trava_mig` (só catálogo = acrescente a chave à linha "só catálogo — QUALQUER hora").
+3. `volta.sh`: `descricao_down`.
+4. `passo0.sql`: **nada**, se a migration só troca/cria FUNÇÃO. Se criar coluna/gatilho/índice/CHECK: um bloco `os_<chave>` na seção B + uma linha no `VALUES` do `estj`, e os totais `p_n_neu/p_n_trg/p_n_col/p_n_noar` do teste "pinos completos".
+5. A migration e o `_down` precisam do cabeçalho `ACCEPTED-MD5` no formato que o `deriva-pins.pl` lê (senão o `repin.sh` PARA); depois `./repin.sh` (controlador) e commitar só o `pins.txt`.
+6. Este README (ordem, tabela, VOLTA, avisos do dia, inversos antigos que recusam, smoke) e o CLAUDE.md.
 
 ## BACKLOG logo depois do Deploy A — pacote 360000 "concorrência" (NÃO reabrir a cadeia antes)
 

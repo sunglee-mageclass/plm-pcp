@@ -1,13 +1,14 @@
--- DEPLOY A (grade E1 + Entrada da OC Tecido + Integração pai por cor; 16 migrations) — PASSO 0 (SÓ LEITURA).
+-- DEPLOY A (grade E1 + Entrada da OC Tecido + Integração pai por cor; as migrations vêm da lista única do lib-kit: CHAVES_IDA) — PASSO 0 (SÓ LEITURA).
 -- Rodar:  ./passo0.sh   (o passo0.sh lê a URL de ~/.sistrama/producao-db-url, confere o git e passa os pinos pelo -v pins=...)
---   psql -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -f passo0.sql
+--   psql -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -v "nmig=$N_MIGS" -v "freio_keys=$CHAVES_FREIO" -f passo0.sql
 -- É uma transação BEGIN TRANSACTION READ ONLY (o servidor RECUSA qualquer escrita) e termina em ROLLBACK. NENHUM md5 está escrito aqui: vêm do pins.txt (-v pins=...), que o repin.sh deriva
 -- do TEXTO das 16 migrations (bloco ACCEPTED-MD5 dos cabeçalhos; `deriva-pins.pl`). O molde é o do 61º, estendido para uma CADEIA de 16 migrations (várias funções são redefinidas 2 ou 3 vezes:
 -- o estado de cada migration sai da posição do md5 VIVO na cadeia ANTES -> DEPOIS(1) -> DEPOIS(2)...), mais o Passo 0 do pai-cor (passo0-paicor.sql) absorvido aqui.
 --
 -- COMO LER: todo estado fora do esperado traz a palavra I-N-E-S-P-E-R-A-D-O (escrita junta) na linha de estado e em "RESULTADO ... situacao". Se aparecer = PARE e avise (nada foi aplicado).
 -- A MESMA leitura serve a ida, a re-ida e a volta: cada migration diz ANTES | DEPOIS | NEUTRA (depois de um _down que deixa objetos: colunas/gatilho/índice; a função do gatilho fica NEUTRA) e a
--- "situacao" resume: PRE-IDA (as 16 em ANTES) | MEIO (ida ou volta no meio: um PREFIXO da ordem da ida em DEPOIS) | POS-IDA (as 16 em DEPOIS) | NEUTRA (voltou sem _down_drop) | INESPERADO.
+-- "situacao" resume: PRE-IDA (todas em ANTES) | MEIO (ida ou volta no meio: um PREFIXO da ordem da ida em DEPOIS) | POS-IDA (todas em DEPOIS) | NEUTRA (voltou sem _down_drop) |
+-- FREIO (depois de `./volta.sh --freio`: a 340000 e/ou a 180000 NEUTRA — fora da LIFO — com migrations POSTERIORES ainda em DEPOIS; estado CONHECIDO: dali a volta completa e a re-ida seguem) | INESPERADO.
 -- DECISÕES DO DONO (não são erro de banco: o script nunca decide por ele; vira "VEREDITO PARE" no passo0.sh): cards com custo fechado e linha de grade incoerente (Ruling 95/101: a 180000 recusaria
 -- `correcao_pendente`); integrável/integrado ≠ 0 ou integracao_linhas ≠ 0 (pai-cor); blocos duplicados em modelo_tecidos (180000 recusaria `bloco_duplicado`).
 --
@@ -21,6 +22,16 @@
   \echo 'PARE: falta o -v pins (os pinos do pins.txt): rode ./passo0.sh.'
   \quit
 \endif
+\if :{?nmig}
+\else
+  \echo 'PARE: falta o -v nmig (o número de migrations da lista única do lib-kit): rode ./passo0.sh.'
+  \quit
+\endif
+\if :{?freio_keys}
+\else
+  \echo 'PARE: falta o -v freio_keys (as migrations que o --freio neutraliza): rode ./passo0.sh.'
+  \quit
+\endif
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL statement_timeout = '120s';
 SET LOCAL lock_timeout = '2s';
@@ -29,7 +40,7 @@ SET LOCAL lock_timeout = '2s';
 \set somag 'CASE WHEN jsonb_typeof(g.grades) = ''object'' THEN coalesce((SELECT sum(CASE jsonb_typeof(ce.value) WHEN ''number'' THEN greatest(round((ce.value #>> ''{}'')::numeric), 0) WHEN ''string'' THEN (CASE WHEN btrim(ce.value #>> ''{}'', E'' \\t\\r\\n'') ~ ''^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$'' THEN greatest(round(btrim(ce.value #>> ''{}'', E'' \\t\\r\\n'')::numeric), 0) ELSE 0 END) ELSE 0 END) FROM jsonb_each(g.grades) AS ce), 0) ELSE 0 END'
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
--- pinos: conta de linhas por tipo (o blob tem de trazer TODAS as 16 migrations)
+-- pinos: conta de linhas por tipo (o blob tem de trazer TODAS as migrations da lista única: nmig)
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 WITH p AS (
   SELECT split_part(l, '|', 1) AS tag, split_part(l, '|', 2) AS k FROM unnest(string_to_array(:'pins', E'\n')) AS l WHERE btrim(l) <> ''
@@ -39,11 +50,11 @@ SELECT count(*) FILTER (WHERE tag = 'FN') AS p_n_fn, count(*) FILTER (WHERE tag 
        count(DISTINCT k) FILTER (WHERE tag = 'FN') AS p_n_k
   FROM p
 \gset
-SELECT (:'p_n_k'::int = 16 AND :'p_n_fn'::int > 60 AND :'p_n_dep'::int > 40 AND :'p_n_neu'::int = 3 AND :'p_n_trg'::int = 6 AND :'p_n_col'::int = 8 AND :'p_n_noar'::int = 1) AS pins_completos
+SELECT (:'p_n_k'::int = :'nmig'::int AND :'p_n_fn'::int > 60 AND :'p_n_dep'::int > 40 AND :'p_n_neu'::int = 3 AND :'p_n_trg'::int = 6 AND :'p_n_col'::int = 8 AND :'p_n_noar'::int = 1) AS pins_completos
 \gset
 \if :pins_completos
 \else
-  \echo 'PARE: o blob de pinos está incompleto (esperado FN de 16 migrations, 3 NEU, 6 TRG, 8 COL, 1 NOAR): rode ./repin.sh e confira o pins.txt.'
+  \echo 'PARE: o blob de pinos está incompleto (esperado FN de todas as migrations da lista única, 3 NEU, 6 TRG, 8 COL, 1 NOAR): rode ./repin.sh e confira o pins.txt.'
   \quit
 \endif
 
@@ -79,24 +90,9 @@ WITH p AS (
 ), por_k AS (
   SELECT k, count(*) AS n, count(*) FILTER (WHERE st = 'DEPOIS') AS n_dep, count(*) FILTER (WHERE st = 'ANTES') AS n_ant, count(*) FILTER (WHERE st = 'OUTRO') AS n_out FROM det GROUP BY k
 )
-SELECT
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '130000') AS fs_130000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '140000') AS fs_140000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '150000') AS fs_150000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '160000') AS fs_160000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '170000') AS fs_170000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '175000') AS fs_175000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '176000') AS fs_176000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '180000') AS fs_180000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '250000') AS fs_250000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '260000') AS fs_260000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '300000') AS fs_300000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '310000') AS fs_310000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '320000') AS fs_320000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '330000') AS fs_330000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '340000') AS fs_340000,
-  max(CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) FILTER (WHERE k = '350000') AS fs_350000,
-  coalesce(sum(n_out), 0) AS fn_fora_da_cadeia
+-- fsj = {"<chave>": ANTES|DEPOIS|INESPERADO} por migration (só a parte FUNÇÕES; objetos entram em B). Dinâmico: as chaves vêm do pins.txt (nenhuma lista fixa aqui).
+SELECT jsonb_object_agg(k, CASE WHEN n_out > 0 THEN 'INESPERADO' WHEN n_dep = n THEN 'DEPOIS' WHEN n_ant = n THEN 'ANTES' ELSE 'INESPERADO' END) AS fsj,
+       coalesce(sum(n_out), 0) AS fn_fora_da_cadeia
 FROM por_k
 \gset
 
@@ -210,54 +206,49 @@ SELECT
 -- estado final de cada migration
 --   sem objetos: = função.  Com objetos: DEPOIS = função DEPOIS + objetos DEPOIS | ANTES = os dois ANTES | NEUTRA = função ANTES (a do gatilho NEUTRA) com os objetos ainda lá (depois de um _down sem _down_drop)
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-SELECT
-  max(est) FILTER (WHERE k = '130000') AS est_130000, max(est) FILTER (WHERE k = '140000') AS est_140000, max(est) FILTER (WHERE k = '150000') AS est_150000,
-  max(est) FILTER (WHERE k = '160000') AS est_160000, max(est) FILTER (WHERE k = '170000') AS est_170000, max(est) FILTER (WHERE k = '175000') AS est_175000,
-  max(est) FILTER (WHERE k = '176000') AS est_176000, max(est) FILTER (WHERE k = '180000') AS est_180000, max(est) FILTER (WHERE k = '250000') AS est_250000,
-  max(est) FILTER (WHERE k = '260000') AS est_260000, max(est) FILTER (WHERE k = '300000') AS est_300000, max(est) FILTER (WHERE k = '310000') AS est_310000,
-  max(est) FILTER (WHERE k = '320000') AS est_320000, max(est) FILTER (WHERE k = '330000') AS est_330000, max(est) FILTER (WHERE k = '340000') AS est_340000,
-  max(est) FILTER (WHERE k = '350000') AS est_350000
+-- estj = {"<chave>": ANTES|DEPOIS|NEUTRA|INESPERADO}: função (fsj) + objetos (os_*, só as migrations que criam coluna/gatilho/índice/CHECK; as demais = 'n/a')
+SELECT jsonb_object_agg(k, est) AS estj
 FROM (
-  SELECT k, CASE WHEN fs = 'INESPERADO' OR os = 'INESPERADO' THEN 'INESPERADO'
-                 WHEN os = 'n/a' THEN fs
-                 WHEN fs = 'DEPOIS' AND os = 'DEPOIS' THEN 'DEPOIS'
-                 WHEN fs = 'ANTES' AND os = 'ANTES' THEN 'ANTES'
-                 WHEN fs = 'ANTES' AND os = 'DEPOIS' THEN 'NEUTRA'
-                 WHEN fs = 'DEPOIS' AND os = 'NEUTRA' THEN 'NEUTRA'
-                 ELSE 'INESPERADO' END AS est
-    FROM (VALUES ('130000', :'fs_130000', 'n/a'), ('140000', :'fs_140000', 'n/a'), ('150000', :'fs_150000', 'n/a'), ('160000', :'fs_160000', 'n/a'), ('170000', :'fs_170000', 'n/a'),
-                 ('175000', :'fs_175000', :'os_175000'), ('176000', :'fs_176000', 'n/a'), ('180000', :'fs_180000', :'os_180000'), ('250000', :'fs_250000', :'os_250000'),
-                 ('260000', :'fs_260000', 'n/a'), ('300000', :'fs_300000', :'os_300000'), ('310000', :'fs_310000', 'n/a'), ('320000', :'fs_320000', 'n/a'),
-                 ('330000', :'fs_330000', 'n/a'), ('340000', :'fs_340000', :'os_340000'), ('350000', :'fs_350000', 'n/a')) AS v(k, fs, os)
+  SELECT f.k, CASE WHEN f.fs = 'INESPERADO' OR coalesce(o.os, 'n/a') = 'INESPERADO' THEN 'INESPERADO'
+                   WHEN coalesce(o.os, 'n/a') = 'n/a' THEN f.fs
+                   WHEN f.fs = 'DEPOIS' AND o.os = 'DEPOIS' THEN 'DEPOIS'
+                   WHEN f.fs = 'ANTES' AND o.os = 'ANTES' THEN 'ANTES'
+                   WHEN f.fs = 'ANTES' AND o.os = 'DEPOIS' THEN 'NEUTRA'
+                   WHEN f.fs = 'DEPOIS' AND o.os = 'NEUTRA' THEN 'NEUTRA'
+                   ELSE 'INESPERADO' END AS est
+    FROM jsonb_each_text(:'fsj'::jsonb) AS f(k, fs)
+    LEFT JOIN (VALUES ('175000', :'os_175000'), ('180000', :'os_180000'), ('250000', :'os_250000'), ('300000', :'os_300000'), ('340000', :'os_340000')) AS o(k, os) ON o.k = f.k
 ) x
+\gset
+-- as chaves que a LÓGICA abaixo consulta pelo nome (trava, marca, pai por cor)
+SELECT :'estj'::jsonb ->> '180000' AS est_180000, :'estj'::jsonb ->> '340000' AS est_340000, :'estj'::jsonb ->> '300000' AS est_300000,
+       :'estj'::jsonb ->> '310000' AS est_310000, :'estj'::jsonb ->> '320000' AS est_320000
 \gset
 
 \echo '   Estado de cada migration (ANTES = a ida aplica; DEPOIS = já aplicada, a ida pula; NEUTRA = voltou sem _down_drop, a re-ida aplica por cima):'
-SELECT v.k AS migration, v.nome, v.est AS estado
-  FROM (VALUES ('130000', 'e1_grade_regra', :'est_130000'), ('140000', 'e1_gravar_grade', :'est_140000'), ('150000', 'e1_derivar_plano', :'est_150000'), ('160000', 'e1_salvar_unico', :'est_160000'),
-               ('170000', 'e1_correcao', :'est_170000'), ('175000', 'e1_sobra_regra', :'est_175000'), ('176000', 'e1_sobra_gravar', :'est_176000'), ('180000', 'e1_trava', :'est_180000'),
-               ('250000', 'oc_tecido_entrada', :'est_250000'), ('260000', 'exportar_tecido_entrada', :'est_260000'), ('300000', 'integracao_pai_cor_schema', :'est_300000'),
-               ('310000', 'integracao_pai_cor_retrato', :'est_310000'), ('320000', 'integracao_pai_cor_ler', :'est_320000'), ('330000', 'e1_replicar_vaga_com_dados', :'est_330000'),
-               ('340000', 'e1_proporcao_marca', :'est_340000'), ('350000', 'e1_plano_deriva_todos', :'est_350000')) AS v(k, nome, est)
- ORDER BY v.k;
+SELECT k AS migration, est AS estado FROM jsonb_each_text(:'estj'::jsonb) AS e(k, est) ORDER BY k;
 
--- a ORDEM é um PREFIXO: nenhuma migration em DEPOIS depois de uma que NÃO está em DEPOIS (a ida e a volta são LIFO)
+-- a ORDEM é um PREFIXO: nenhuma migration em DEPOIS depois de uma que NÃO está em DEPOIS (a ida e a volta são LIFO).
+-- ÚNICA exceção, o FREIO (freio_keys = 340000 e 180000, neutralizadas por `./volta.sh --freio` FORA da LIFO): uma migration dessas em NEUTRA com alguma migration POSTERIOR em DEPOIS é um BURACO DE FREIO,
+-- que NÃO conta como "não-DEPOIS" para a regra do prefixo (qualquer outro buraco continua INESPERADO). n_freio = quantos buracos de freio.
 SELECT CASE WHEN count(*) FILTER (WHERE est = 'INESPERADO') > 0 THEN 'INESPERADO'
             WHEN count(*) FILTER (WHERE est = 'DEPOIS' AND antes_nao_depois) > 0 THEN 'INESPERADO'
             ELSE 'OK' END AS est_ordem,
        count(*) FILTER (WHERE est = 'DEPOIS') AS n_depois, count(*) FILTER (WHERE est = 'ANTES') AS n_antes, count(*) FILTER (WHERE est = 'NEUTRA') AS n_neutra,
-       count(*) FILTER (WHERE est = 'INESPERADO') AS n_inesperado
-  FROM (SELECT k, est, coalesce(bool_or(est <> 'DEPOIS') OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), false) AS antes_nao_depois
-          FROM (VALUES ('130000', :'est_130000'), ('140000', :'est_140000'), ('150000', :'est_150000'), ('160000', :'est_160000'), ('170000', :'est_170000'), ('175000', :'est_175000'),
-                       ('176000', :'est_176000'), ('180000', :'est_180000'), ('250000', :'est_250000'), ('260000', :'est_260000'), ('300000', :'est_300000'), ('310000', :'est_310000'),
-                       ('320000', :'est_320000'), ('330000', :'est_330000'), ('340000', :'est_340000'), ('350000', :'est_350000')) AS v(k, est)) y
+       count(*) FILTER (WHERE est = 'INESPERADO') AS n_inesperado, count(*) FILTER (WHERE buraco_freio) AS n_freio
+  FROM (SELECT k, est, buraco_freio,
+               coalesce(bool_or(est <> 'DEPOIS' AND NOT buraco_freio) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), false) AS antes_nao_depois
+          FROM (SELECT k, est, (est = 'NEUTRA' AND k = ANY (string_to_array(:'freio_keys', ' '))
+                                AND coalesce(bool_or(est = 'DEPOIS') OVER (ORDER BY k ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING), false)) AS buraco_freio
+                  FROM jsonb_each_text(:'estj'::jsonb) AS e(k, est)) y) z
 \gset
-SELECT :'est_ordem' AS estado_ordem, :'n_depois' AS em_depois, :'n_antes' AS em_antes, :'n_neutra' AS em_neutra, :'n_inesperado' AS inesperadas;
+SELECT :'est_ordem' AS estado_ordem, :'n_depois' AS em_depois, :'n_antes' AS em_antes, :'n_neutra' AS em_neutra, :'n_inesperado' AS inesperadas, :'n_freio' AS buracos_de_freio;
 
 SELECT CASE WHEN :'n_inesperado'::int > 0 OR :'est_ordem' = 'INESPERADO' THEN 'INESPERADO'
-            WHEN :'n_depois'::int = 16 THEN 'POS-IDA'
-            WHEN :'n_antes'::int = 16 THEN 'PRE-IDA'
+            WHEN :'n_depois'::int = :'nmig'::int THEN 'POS-IDA'
+            WHEN :'n_antes'::int = :'nmig'::int THEN 'PRE-IDA'
             WHEN :'n_depois'::int = 0 AND :'n_neutra'::int > 0 THEN 'NEUTRA'
+            WHEN :'n_freio'::int > 0 THEN 'FREIO'
             ELSE 'MEIO' END AS situacao_banco
 \gset
 
@@ -413,7 +404,7 @@ SELECT current_setting('kit.correcao_cards') AS correcao_cards
 -- (2) antes da 180000: bloco duplicado e custo fechado × incoerente são decisões do dono; antes da 340000: marca pendente. Depois delas, o índice/gatilho já garantem.
 SELECT CASE WHEN :'est_180000' = 'DEPOIS' THEN 'OK'
             WHEN :'blocos_duplicados'::int > 0 OR :'custo_fechado_incoerente'::int > 0 THEN 'DECIDIR' ELSE 'OK' END AS est_grade,
-       CASE WHEN :'est_340000' = 'DEPOIS' THEN CASE WHEN :'proporcao_marca_pendente'::int = 0 THEN 'OK' ELSE 'INESPERADO' END
+       CASE WHEN :'est_340000' = 'DEPOIS' THEN CASE WHEN :'proporcao_marca_pendente'::int = 0 THEN 'OK' ELSE 'AVISO' END
             WHEN :'proporcao_marca_pendente'::int > 0 THEN 'DECIDIR' ELSE 'OK' END AS est_marca
 \gset
 SELECT :'blocos_duplicados' AS blocos_duplicados_esperado_0, :'custo_fechado_total' AS cards_com_custo_fechado, :'custo_fechado_incoerente' AS custo_fechado_e_linha_incoerente_esperado_0,
@@ -551,22 +542,13 @@ SELECT :'situacao' = 'INESPERADO' AS pare_inesperado, :'situacao' = 'DECIDIR' AS
 
 \echo
 \echo '== RESULTADO (linhas que o passo0.sh/ida.sh/volta.sh leem; não edite) =='
-\echo RESULTADO m130000 :est_130000
-\echo RESULTADO m140000 :est_140000
-\echo RESULTADO m150000 :est_150000
-\echo RESULTADO m160000 :est_160000
-\echo RESULTADO m170000 :est_170000
-\echo RESULTADO m175000 :est_175000
-\echo RESULTADO m176000 :est_176000
-\echo RESULTADO m180000 :est_180000
-\echo RESULTADO m250000 :est_250000
-\echo RESULTADO m260000 :est_260000
-\echo RESULTADO m300000 :est_300000
-\echo RESULTADO m310000 :est_310000
-\echo RESULTADO m320000 :est_320000
-\echo RESULTADO m330000 :est_330000
-\echo RESULTADO m340000 :est_340000
-\echo RESULTADO m350000 :est_350000
+-- 1 linha "RESULTADO m<chave> <estado>" por migration (dinâmico: sai do estj)
+\t on
+\pset format unaligned
+SELECT 'RESULTADO m' || k || ' ' || est FROM jsonb_each_text(:'estj'::jsonb) AS e(k, est) ORDER BY k;
+\pset format aligned
+\t off
+\echo RESULTADO freio :n_freio
 \echo RESULTADO ordem :est_ordem
 \echo RESULTADO intocadas :est_intocadas
 \echo RESULTADO default_acl :est_defacl

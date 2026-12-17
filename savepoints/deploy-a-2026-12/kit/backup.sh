@@ -8,7 +8,7 @@
 #  2) prod-public-auth.dump — pg_dump dos schemas public + auth (custom format), pelo pg_dump do CONTAINER Docker (17), porque o pg_dump do Mac é 15 e recusa servidor 17.
 #     CONFERIDO: o sumário (pg_restore -l) tem de listar os DADOS de public.modelos, public.modelo_grades e auth.users;
 #  3) estado.txt — o estado das 16 migrations no momento do backup (ANTES/DEPOIS/NEUTRA): é a PROVA de que o backup foi feito antes ou depois da ida.
-# Só depois de tudo conferido a pasta ganha o marcador OK-COMPLETO (é ele que a ida procura). Com --sem-dump (escolha sua, explícita) pula o item 2 e o marcador vira OK-SEM-DUMP.
+# Só depois de tudo conferido a pasta ganha o marcador OK-COMPLETO (é ele que a ida procura). Com --sem-dump (escolha sua, explícita) pula o item 2 e o marcador vira OK-SEM-DUMP — que a ida NÃO aceita sozinha: a ida EXIGE OK-COMPLETO; seguir sem dump é DECISÃO DO DONO (./ida.sh --aceito-sem-dump + digitar SEM-DUMP).
 # Rerodar NÃO apaga o anterior: o 1º backup (antes de qualquer ida) é o ANTES verdadeiro — não o apague até o deploy estar conferido E você não precisar mais da volta.
 # A pasta tem DADO DE PRODUÇÃO (inclui a tabela de usuários): só você lê (chmod 700/600).
 set -euo pipefail
@@ -55,7 +55,7 @@ if [ "$N_OUTRO" -gt 0 ]; then
 fi
 
 # PROVA de em que momento este backup foi feito: o estado das 16 migrations NESTE instante (só leitura: o mesmo Passo 0 do modo --volta, que não confere o git).
-echo ">>> 2/3 estado das 16 migrations agora (só leitura) -> $OUT/estado.txt"
+echo ">>> 2/3 estado das $N_MIGS migrations agora (só leitura) -> $OUT/estado.txt"
 EST_OUT="$("$KIT/passo0.sh" --volta 2>&1)" || falhou "não consegui ler o estado das migrations (Passo 0 em modo --volta: conexão?)"
 { for k in $CHAVES_IDA; do e="$(resultado "$EST_OUT" "m$k")"; [ -n "$e" ] || falhou "o Passo 0 não trouxe o estado da migration $k"; printf 'm%s %s\n' "$k" "$e"; done
   printf 'situacao %s\ngravado %s\n' "$(resultado "$EST_OUT" situacao)" "$(date '+%Y-%m-%d %H:%M:%S')"
@@ -64,7 +64,7 @@ EST_OUT="$("$KIT/passo0.sh" --volta 2>&1)" || falhou "não consegui ler o estado
 echo "OK estado gravado: situação $(resultado "$EST_OUT" situacao) ($(for k in $CHAVES_IDA; do printf '%s ' "$(resultado "$EST_OUT" "m$k" | cut -c1-3)"; done))"
 
 if [ "$SEM_DUMP" -eq 1 ]; then
-  echo ">>> 3/3 --sem-dump: SEM pg_dump (escolha explícita). Só o texto das funções fica guardado: a volta de DADO (a correção única mexe em linhas de grade) NÃO tem de onde vir — o desfazer da correção usa a tabela _bkp_e1_grade, mas o dump é a rede de segurança do deploy."
+  echo ">>> 3/3 --sem-dump: SEM pg_dump (escolha explícita). Só o texto das funções fica guardado: a volta de DADO (a correção única mexe em linhas de grade) NÃO tem de onde vir — o desfazer da correção usa a tabela _bkp_e1_grade, mas o dump é a rede de segurança do deploy. A IDA NÃO ACEITA este backup sem decisão do dono."
   MARCA="OK-SEM-DUMP"
 else
   echo ">>> 3/3 pg_dump dos schemas public + auth (container Docker) -> $OUT/prod-public-auth.dump"
@@ -76,11 +76,11 @@ else
     mesmo_banco "$ID_HOST" "$ID_DOCKER" || falhou "KIT_ENSAIO_DB_DOCKER aponta para OUTRO banco que o do psql (ou não consegui conferir): o texto das funções e o dump têm de sair do mesmo banco"
   fi
   docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^supabase_db_banco-local$' \
-    || falhou "o container supabase_db_banco-local não está rodando (o pg_dump do Mac é 15 e recusa o servidor 17). Suba o Docker, ou rode ./backup.sh --sem-dump se você decidir seguir sem o dump completo"
+    || falhou "o container supabase_db_banco-local não está rodando (o pg_dump do Mac é 15 e recusa o servidor 17). Suba o Docker, ou rode ./backup.sh --sem-dump SÓ se o DONO decidir seguir sem o dump (a ida não o aceita sozinha)"
   if docker_com_pg "$DB_DOCKER" pg_dump --schema=public --schema=auth --no-owner -Fc > "$OUT/prod-public-auth.dump"; then
     [ -s "$OUT/prod-public-auth.dump" ] || falhou "o pg_dump saiu vazio"
   else
-    falhou "o pg_dump falhou (rede/versão/permissão). Rode de novo, ou ./backup.sh --sem-dump se você decidir seguir sem o dump completo"
+    falhou "o pg_dump falhou (rede/versão/permissão). Rode de novo, ou ./backup.sh --sem-dump SÓ se o DONO decidir seguir sem o dump (a ida não o aceita sozinha)"
   fi
   # CONFERE: o sumário do dump lista os DADOS das tabelas (não só o esquema)
   docker exec -i supabase_db_banco-local pg_restore -l < "$OUT/prod-public-auth.dump" > "$OUT/prod-public-auth.sumario.txt" 2>/dev/null \
@@ -95,5 +95,5 @@ fi
 printf 'backup conferido em %s\nmodo %s\nalvo %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(modo_atual)" "$(alvo_para_marca)" > "$OUT/$MARCA"   # a ida só aceita marcador do MESMO modo e do MESMO alvo
 chmod 600 "$OUT"/* 2>/dev/null || true
 ls -la "$OUT"
-echo "Marcador $MARCA gravado: a ida aceita esta pasta por 6 horas."
+if [ "$MARCA" = "OK-COMPLETO" ]; then echo "Marcador $MARCA gravado: a ida aceita esta pasta por 6 horas."; else echo "Marcador $MARCA gravado: a ida NÃO o aceita sozinha (exige o OK-COMPLETO, com o pg_dump). Só por decisão do DONO: ./ida.sh --aceito-sem-dump (e digitar SEM-DUMP). O normal é subir o Docker e rodar ./backup.sh sem --sem-dump."; fi
 echo "ATENÇÃO: a pasta $OUT tem DADO DE PRODUÇÃO (só você lê). NÃO apague $BKP_RAIZ agora: ela É a volta manual."
