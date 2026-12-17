@@ -226,14 +226,24 @@ describe("anti-drift da foto — o scanner (comentário ignorado, código não)"
     expect(l[2]).toContain(".croqui_url ||");
   });
 
-  it("o scanner não está cego: há acertos a achar (as telas de PENDENTES) e a lista branca por trecho tira os de cópia/gravação (modelo-shared, usePlanejamentoSave, ModeloDetailPanel, OcPreview)", () => {
+  it("a lista branca por trecho tira os acertos de cópia/gravação (modelo-shared, usePlanejamentoSave, ModeloDetailPanel, OcPreview) e os acertos restantes são exatamente os arquivos de PENDENTES (vale com a lista cheia E vazia)", () => {
     const todos = acertos();
-    expect(todos.length).toBeGreaterThan(20);
     expect(new Set(todos.map((a) => a.arquivo)).size).toBe(pendentesSet.size); // 1 arquivo de PENDENTES = pelo menos 1 acerto (e nenhum fora da lista)
     expect(todos.some((a) => a.arquivo.endsWith("modelo-shared.ts"))).toBe(false);
     expect(todos.some((a) => a.arquivo.endsWith("usePlanejamentoSave.ts"))).toBe(false);
     expect(todos.some((a) => a.arquivo.endsWith("ModeloDetailPanel.tsx"))).toBe(false);
     expect(todos.some((a) => a.arquivo.endsWith("OcPreview.tsx"))).toBe(false);
+  });
+});
+
+describe("anti-drift da foto — cada literal é pego (vale mesmo com PENDENTES vazia)", () => {
+  it("todo literal da lista acerta numa linha de código sintética (e some se virar comentário)", () => {
+    for (const literal of LITERAIS) {
+      const codigo = `const x = foo.${literal} ?? null;`;
+      expect(semComentarios(codigo).some((l) => l.includes(literal)), literal).toBe(true);
+      expect(semComentarios(`// ${codigo}`).some((l) => l.includes(literal)), `${literal} (comentário)`).toBe(false);
+    }
+    expect(LITERAIS.length).toBe(15);
   });
 });
 
