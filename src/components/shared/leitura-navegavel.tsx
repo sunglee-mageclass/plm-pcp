@@ -1,44 +1,89 @@
 // Somente leitura que NAVEGA (C-056 / C-057, Deploy A, dez/2026).
 //
 // O problema: um `<fieldset disabled>` desabilita TODO `<button>`/`<input>` descendente — também o que só NAVEGA (abrir/fechar seção, Voltar, "Tentar de novo",
-// o menu ⋯ com Histórico). E um `<fieldset disabled={false}>` aninhado NÃO reabilita nada: o controle fica desabilitado se QUALQUER fieldset ancestral estiver
-// desabilitado (só escapa quem está no 1º `<legend>` ou fora dele). Quem só VÊ o card ficava com o Sheet inteiro "morto": sem abrir a seção "9. Grade" (e o "Confirmado por …"),
-// sem Voltar (no celular o × some: era preso no card), sem o ⋯. As duas únicas saídas, que este arquivo oferece:
+// o menu ⋯ com Histórico, o "i" que explica um campo, a Ajuda "?"). E um `<fieldset disabled={false}>` aninhado NÃO reabilita nada: o controle fica desabilitado se
+// QUALQUER fieldset ancestral estiver desabilitado (só escapa quem está no 1º `<legend>` ou fora dele). Quem só VÊ o card ficava com o Sheet inteiro "morto": sem abrir a
+// seção "9. Grade" (e o "Confirmado por …"), sem Voltar (no celular o × some: era preso no card), sem o ⋯. As duas únicas saídas, que este arquivo oferece:
 //   1. `SheetContentNavegavel` — o `fieldset` do `SheetContent` (`ui/sheet.tsx`) NÃO cobre mais o Sheet inteiro; a trava de leitura vive nos fieldsets de DENTRO
 //      (por seção/grupo), que o Sheet escolhe. O valor de `somenteLeitura` segue valendo (via `ReadOnlyScope`) para o que abre por cima (AlertDialog/Dialog/Select…).
-//   2. `BotaoNavegacao` — o controle que precisa continuar vivo DENTRO de um grupo travado (o cabeçalho do acordeão) NÃO é um `<button>`: é `div role="button"`
-//      (nenhum fieldset o desabilita) com Enter/Espaço e `pointer-events-auto` (volta a receber o mouse sob um ancestral `pointer-events-none`, o do perfil "só Peça Teste").
-// Regra: esses dois só para NAVEGAÇÃO/LEITURA. Campo, Salvar e qualquer ação de escrita continuam `<button>`/`<input>` dentro do fieldset travado — nunca viram `BotaoNavegacao`.
+//   2. `BotaoNavegacao` — o controle que precisa continuar vivo DENTRO de um grupo travado (cabeçalho do acordeão, "i", Ajuda, "Tentar de novo") NÃO é um `<button>`: é
+//      `div`/`span role="button"` (nenhum fieldset o desabilita) com Enter/Espaço e `pointer-events-auto` (volta a receber o mouse sob um ancestral `pointer-events-none`,
+//      o do perfil "só Peça Teste"). `BotaoLeitura` é o mesmo com a cara do `Button` (variant/size) para os "Tentar de novo".
+// Regra: esses só para NAVEGAÇÃO/LEITURA (ver, abrir, reler, explicar). Campo, Salvar e qualquer ação de escrita continuam `<button>`/`<input>` dentro do fieldset
+// travado — nunca viram `BotaoNavegacao`/`BotaoLeitura`.
 import * as React from "react";
+import type { VariantProps } from "class-variance-authority";
 import { ReadOnlyScope } from "@/components/RequirePermission";
+import { buttonVariants } from "@/components/ui/button";
 import { SheetContent } from "@/components/ui/sheet";
-import { onKeyToggle } from "@/lib/selecao-texto";
 import { cn } from "@/lib/utils";
 
-type BotaoNavegacaoProps = Omit<React.HTMLAttributes<HTMLDivElement>, "role" | "onClick" | "onKeyDown"> & {
-  /** O que o clique (mouse/toque) e o Enter/Espaço fazem — sem argumentos. */
-  onAtivar: () => void;
+type BotaoNavegacaoProps = Omit<React.HTMLAttributes<HTMLElement>, "role"> & {
+  /** O que o clique (mouse/toque) E o Enter/Espaço fazem — sem argumentos. Alternativa: passar só `onClick` (o teclado então dispara o clique, como o `<button>` nativo). */
+  onAtivar?: () => void;
   /** Desabilitado por OUTRO motivo (não pela trava de leitura): ignora clique/teclas e sai da ordem de tabulação. */
   desabilitado?: boolean;
+  /** Elemento: `div` (padrão, bloco) ou `span` (dentro de linha/rótulo/parágrafo, onde `div` seria HTML inválido). */
+  como?: "div" | "span";
 };
 
-export const BotaoNavegacao = React.forwardRef<HTMLDivElement, BotaoNavegacaoProps>(
-  ({ onAtivar, desabilitado = false, className, children, ...resto }, ref) => (
-    <div
-      ref={ref}
-      role="button"
-      tabIndex={desabilitado ? -1 : 0}
-      aria-disabled={desabilitado || undefined}
-      onClick={desabilitado ? undefined : () => onAtivar()}
-      onKeyDown={desabilitado ? undefined : onKeyToggle(onAtivar)}
-      className={cn("pointer-events-auto", desabilitado ? "cursor-not-allowed" : "cursor-pointer", className)}
-      {...resto}
-    >
-      {children}
-    </div>
-  ),
+/**
+ * Compõe com o Radix: `<TooltipTrigger asChild><BotaoNavegacao …/></TooltipTrigger>` funciona (o Slot injeta `onClick`/`onPointerDown`/`ref`/`data-state` e este
+ * componente os mantém — `onClick` é chamado ANTES de `onAtivar`; `onKeyDown` do Slot roda antes do teclado daqui).
+ */
+export const BotaoNavegacao = React.forwardRef<HTMLElement, BotaoNavegacaoProps>(
+  ({ onAtivar, desabilitado = false, como = "div", className, onClick, onKeyDown, children, ...resto }, ref) => {
+    const Tag = como as React.ElementType;
+    return (
+      <Tag
+        ref={ref}
+        role="button"
+        tabIndex={desabilitado ? -1 : 0}
+        aria-disabled={desabilitado || undefined}
+        {...resto}
+        onClick={(e: React.MouseEvent<HTMLElement>) => {
+          if (desabilitado) { e.preventDefault(); return; }
+          onClick?.(e);
+          onAtivar?.();
+        }}
+        onKeyDown={(e: React.KeyboardEvent<HTMLElement>) => {
+          onKeyDown?.(e);
+          if (desabilitado || e.defaultPrevented) return;
+          if (e.key !== "Enter" && e.key !== " ") return;
+          // só a tecla do PRÓPRIO elemento (Enter/Espaço num controle filho segue com o filho); o Espaço não rola a página
+          if (e.target !== e.currentTarget) return;
+          e.preventDefault();
+          if (onAtivar) onAtivar();
+          else e.currentTarget.click();
+        }}
+        className={cn(desabilitado ? "cursor-not-allowed" : "pointer-events-auto cursor-pointer", className)}
+      >
+        {children}
+      </Tag>
+    );
+  },
 );
 BotaoNavegacao.displayName = "BotaoNavegacao";
+
+type BotaoLeituraProps = Omit<BotaoNavegacaoProps, "como"> & VariantProps<typeof buttonVariants>;
+
+/** `BotaoNavegacao` com a cara do `Button` (mesmas variantes/tamanhos): o "Tentar de novo" e afins que moram dentro de um fieldset de leitura. */
+export const BotaoLeitura = React.forwardRef<HTMLElement, BotaoLeituraProps>(
+  ({ variant, size, className, desabilitado, ...resto }, ref) => (
+    <BotaoNavegacao
+      ref={ref}
+      desabilitado={desabilitado}
+      className={cn(
+        buttonVariants({ variant, size }),
+        // o `disabled:` do Button não pega num div: o estado "desabilitado" (ex.: "Tentando…") sai do aria-disabled
+        "aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none",
+        className,
+      )}
+      {...resto}
+    />
+  ),
+);
+BotaoLeitura.displayName = "BotaoLeitura";
 
 type SheetContentNavegavelProps = React.ComponentPropsWithoutRef<typeof SheetContent> & {
   /** A trava de leitura do CONTEÚDO (o que `useReadOnly()` devolve lá dentro: AlertDialog/Dialog/Select…). Os fieldsets de dentro decidem o resto. */

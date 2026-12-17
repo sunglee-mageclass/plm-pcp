@@ -13,6 +13,7 @@ import { opcoesLancamento, type LancamentoOpcao } from "@/lib/lancamentos-opcoes
 import { FieldSelect, FieldText } from "@/components/planejamento/planejamento-detail/campos";
 import type { Draft, Opt } from "@/components/planejamento/modelo-shared";
 import type { useFieldLabels } from "@/hooks/useFieldLabels";
+import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 
 export type ColecaoOtbOpt = { id: string; nome: string; mes_id: string | null; ano_id: string | null };
 
@@ -87,7 +88,7 @@ export function ColecaoCampos({
         {lancErro && (
           <p className="text-xs text-destructive">
             Não foi possível carregar os lançamentos.{" "}
-            <button type="button" className="underline" onClick={() => void lancRefetch()}>Tentar de novo</button>
+            <BotaoNavegacao como="span" className="underline" onAtivar={() => void lancRefetch()}>Tentar de novo</BotaoNavegacao>
           </p>
         )}
       </div>

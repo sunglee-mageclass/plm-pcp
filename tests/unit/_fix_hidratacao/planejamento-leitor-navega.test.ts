@@ -5,6 +5,8 @@
 //     (Histórico, Ficha Técnica) e o "Tentar de novo" da distribuição — e NENHUM campo/Salvar/ação de escrita fica habilitado;
 //   · EDITOR: tudo como antes (campos e Salvar habilitados, ⋯ com Duplicar);
 //   · SÓ PEÇA TESTE: as seções abrem mesmo com os grupos A/B travados e com `pointer-events-none` (cabeçalho com `pointer-events-auto`).
+// RODADA 2: o resto da navegação de quem só VÊ — Ajuda "?", o "i" (InfoHover/CondicaoInfo), o zoom da miniatura e os "Tentar de novo" de dentro dos grupos (versão anterior, keywords,
+// lançamentos) — também abre/funciona, e a varredura segue exata (só Close/Mais ações/Voltar habilitados).
 // O happy-dom NÃO propaga `fieldset[disabled]` para `.disabled` nem respeita `pointer-events`: os helpers abaixo aplicam as regras do navegador
 // (controle de formulário dentro de `fieldset[disabled]` não recebe clique; `pointer-events-none` herdado bloqueia o mouse), senão o teste não enxerga o defeito.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -12,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), message: vi.fn() }));
 // Perfil MUTÁVEL lido pelo mock do `useAuth` (o `vi.mock` é içado: o perfil de cada teste entra por aqui, antes de montar).
 const PERFIL = vi.hoisted(() => ({ editar: new Set<string>() }));
+const navegar = vi.hoisted(() => vi.fn());
 
 vi.mock("@/integrations/supabase/client", async () => ({ supabase: (await import("./fake-supabase")).FAKE.supabase }));
 vi.mock("@/hooks/useAuth", () => {
@@ -34,10 +37,12 @@ vi.mock("@tanstack/react-router", async (orig) => {
     createFileRoute: () => (opts: any) => ({ options: opts }),
     Link: (p: any) => createElement("a", { href: String(p.to ?? "") }, p.children),
     Navigate: () => null,
-    useNavigate: () => () => {},
+    useNavigate: () => navegar,
     useBlocker: () => ({ status: "idle", proceed() {}, reset() {} }),
   };
 });
+// A miniatura do cabeçalho só aparece com a URL assinada: o Storage falso não assina — devolve uma URL fixa por caminho.
+vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (path?: string | null) => (path ? `https://img.test/${path}` : null) }));
 vi.mock("sonner", () => ({ toast: Object.assign((..._a: unknown[]) => {}, toastMock), Toaster: () => null }));
 
 import { act, createElement } from "react";
@@ -129,6 +134,7 @@ async function abrirSheet() {
 beforeEach(() => {
   FAKE.reset();
   PERFIL.editar.clear();
+  navegar.mockClear();
   fechou = 0;
   FAKE.linhas.users = [{ id: "u1", tenant_id: "t1" }];
   FAKE.linhas.tenants = [{ id: "t1", nome: "Loja Teste" }];
@@ -136,7 +142,8 @@ beforeEach(() => {
   FAKE.linhas.modelos = [linhaModelo()];
   Object.values(toastMock).forEach((f) => f.mockClear());
 });
-afterEach(async () => { await desmontar?.(); desmontar = null; document.body.innerHTML = ""; });
+const fromOriginal = FAKE.supabase.from;
+afterEach(async () => { FAKE.supabase.from = fromOriginal; await desmontar?.(); desmontar = null; document.body.innerHTML = ""; });
 
 const ESCRITAS = ["insert", "update", "upsert", "delete"];
 const escritasFeitas = () => FAKE.chamadas.filter((c) => ESCRITAS.includes(c.op) || /^rpc:(salvar|gravar|enviar|duplicar|excluir|cancelar|mover|criar)/.test(c.tabela));
@@ -290,5 +297,161 @@ describe("SÓ PEÇA TESTE (não edita nem o Planejamento nem o Desenvolvimento):
     await esperar(100);
     expect(habilitados().filter((n) => n !== "Salvar").sort()).toEqual(["Close", "Mais ações", "Voltar"]);
     expect(escritasFeitas()).toEqual([]);
+  });
+});
+
+// ── RODADA 2 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const ehForm = (el: Element) => ehControle(el);
+const porAria = (rotulo: string) => document.querySelector<HTMLElement>(`[aria-label="${rotulo}"]`);
+const textoBotaoRole = (texto: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).filter((e) => (e.textContent ?? "").trim() === texto);
+const consultas = (tabela: string, op = "select") => FAKE.chamadas.filter((c) => c.tabela === tabela && c.op === op).length;
+async function teclarEnter(el: Element) { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); }
+const TEXTO_TITULO = "Na v2+, segue o Título da versão anterior enquanto ninguém editar";
+
+describe("RODADA 2 — LEITOR: Ajuda, \"i\", zoom e \"Tentar de novo\" dos grupos funcionam e nenhum deles é <button>", () => {
+  beforeEach(() => { semearCardComSobraConfirmada(); FAKE.linhas.modelos[0].fotos_modelo = ["m1/capa.jpg"]; });
+
+  it("Ajuda \"?\": não é form-control, é clicável e leva ao Manual do Planejamento (antes: desabilitada pelo fieldset do cabeçalho)", async () => {
+    await abrirSheet();
+    const ajuda = porAria("Ajuda desta tela")!;
+    expect(ehForm(ajuda)).toBe(false);
+    expect(ajuda.closest("fieldset[disabled]"), "continua DENTRO do fieldset do cabeçalho").not.toBeNull();
+    await clicarComoMouse(ajuda);
+    expect(navegar).toHaveBeenCalledWith({ to: "/manual", hash: "manual-criacao_planejamento" });
+    await teclarEnter(ajuda);
+    expect(navegar).toHaveBeenCalledTimes(2);
+  });
+
+  it("\"i\" dos campos (InfoHover): span role=button, abre a explicação com o mouse e com o teclado, e fecha", async () => {
+    await abrirSheet();
+    const i = porAria("Como funciona o Título para a página?")!;
+    expect(ehForm(i)).toBe(false);
+    expect(i.closest("fieldset[disabled]")).not.toBeNull();
+    expect(document.body.textContent).not.toContain(TEXTO_TITULO);
+    await teclarEnter(i);
+    expect(document.body.textContent).toContain(TEXTO_TITULO);
+    await teclarEnter(i);
+    expect(document.body.textContent).not.toContain(TEXTO_TITULO);
+    await clicarComoMouse(i);
+    expect(document.body.textContent).toContain(TEXTO_TITULO);
+  });
+
+  it("zoom da miniatura do cabeçalho: abre o lightbox com a foto (não depende de fieldset)", async () => {
+    await abrirSheet();
+    const cab = document.querySelector('[data-testid="sheet-fora-peca-teste-cabecalho"]')!;
+    const zoom = cab.querySelector<HTMLElement>('[role="button"] img[alt="VESTIDO TESTE"]')!.closest<HTMLElement>('[role="button"]')!;
+    expect(ehForm(zoom)).toBe(false);
+    expect(document.querySelectorAll('img[alt="VESTIDO TESTE"]')).toHaveLength(1);
+    await clicarComoMouse(zoom);
+    expect(document.querySelectorAll('img[alt="VESTIDO TESTE"]').length).toBeGreaterThan(1);
+  });
+
+  it("EtapaHeader: para quem só VÊ é só o selo da etapa — nenhum controle habilitado (mover etapa é escrita, não navegação)", async () => {
+    await abrirSheet();
+    const etapa = document.querySelector('[data-testid="etapa-header"]')!;
+    expect(etapa).not.toBeNull();
+    expect(Array.from(etapa.querySelectorAll("button, input, select, textarea")).filter((e) => !travado(e))).toEqual([]);
+  });
+
+  it("\"Tentar de novo\" dos Lançamentos (Informações Gerais): clica, relê `lancamento_opcoes` e some quando a leitura volta", async () => {
+    FAKE.falhar("lancamento_opcoes", 1000);
+    await abrirSheet();
+    await aguardar(() => textoBotaoRole("Tentar de novo").length > 0, "Tentar de novo dos lançamentos");
+    const botoes = textoBotaoRole("Tentar de novo");
+    expect(botoes).toHaveLength(1);
+    expect(ehForm(botoes[0])).toBe(false);
+    expect(botoes[0].closest("fieldset[disabled]")).not.toBeNull();
+    expect(document.body.textContent).toContain("Não foi possível carregar os lançamentos.");
+    const antes = consultas("lancamento_opcoes");
+    await clicarComoMouse(botoes[0]);
+    await aguardar(() => consultas("lancamento_opcoes") > antes, "nova leitura de lancamento_opcoes");
+    FAKE.falhar("lancamento_opcoes", 0);
+    await clicarComoMouse(textoBotaoRole("Tentar de novo")[0]);
+    await aguardar(() => !document.body.textContent!.includes("Não foi possível carregar os lançamentos."), "aviso dos lançamentos some");
+    expect(escritasFeitas()).toEqual([]);
+  });
+
+  it("\"Tentar de novo\" da Versão anterior (Título da v2+): clica e relê `modelos_versao_anterior`", async () => {
+    FAKE.linhas.modelos[0].versao = 2;
+    FAKE.falharProximaRpc("modelos_versao_anterior", 1000);
+    await abrirSheet();
+    await aguardar(() => document.body.textContent!.includes("Não foi possível carregar a versão anterior."), "falha da versão anterior");
+    const botao = textoBotaoRole("Tentar de novo")[0];
+    expect(botao).toBeTruthy();
+    expect(ehForm(botao)).toBe(false);
+    expect(botao.closest("fieldset[disabled]")).not.toBeNull();
+    const rpc = () => FAKE.chamadas.filter((c) => c.tabela === "rpc:modelos_versao_anterior").length;
+    const antes = rpc();
+    await clicarComoMouse(botao);
+    await aguardar(() => rpc() > antes, "nova chamada de modelos_versao_anterior");
+    expect(escritasFeitas()).toEqual([]);
+  });
+
+  it("\"Tentar de novo\" das Keywords da loja: clica e relê `tenant_config.keywords`", async () => {
+    let leituras = 0;
+    FAKE.supabase.from = (t: string) => {
+      const b = fromOriginal(t);
+      if (t !== "tenant_config") return b;
+      const select = b.select;
+      b.select = (cols?: string) => {
+        const r = select(cols);
+        if (cols === "keywords") {
+          leituras += 1;
+          b.then = (ok: any, err: any) => Promise.resolve({ data: null, error: { message: "erro simulado", code: "FAKE_ERR" } }).then(ok, err);
+        }
+        return r;
+      };
+      return b;
+    };
+    await abrirSheet();
+    await aguardar(() => document.body.textContent!.includes("Não foi possível carregar as keywords da loja."), "falha das keywords");
+    const botao = textoBotaoRole("Tentar de novo")[0];
+    expect(botao).toBeTruthy();
+    expect(ehForm(botao)).toBe(false);
+    const antes = leituras;
+    await clicarComoMouse(botao);
+    await aguardar(() => leituras > antes, "nova leitura de tenant_config.keywords");
+    expect(escritasFeitas()).toEqual([]);
+  });
+
+  it("varredura com TUDO acima na tela (todas as seções abertas): o leitor segue só com Close, Mais ações e Voltar habilitados", async () => {
+    FAKE.linhas.modelos[0].versao = 2;
+    FAKE.falharProximaRpc("modelos_versao_anterior", 1000);
+    FAKE.falhar("lancamento_opcoes", 1000);
+    await abrirSheet();
+    for (const id of secoes()) if (cabecalho(id)!.getAttribute("aria-expanded") === "false") await clicarComoMouse(cabecalho(id)!);
+    await esperar(150);
+    expect(habilitados().sort()).toEqual(["Close", "Mais ações", "Voltar"]);
+    expect(escritasFeitas()).toEqual([]);
+  });
+});
+
+describe("RODADA 2 — SÓ PEÇA TESTE: Ajuda, \"i\" e zoom funcionam sob o `pointer-events-none` do cabeçalho e dos grupos", () => {
+  beforeEach(() => { semearCardComSobraConfirmada(); PERFIL.editar.add(PECA_TESTE); FAKE.linhas.modelos[0].fotos_modelo = ["m1/capa.jpg"]; });
+
+  it("Ajuda \"?\" (cabeçalho com pointer-events-none): não bloqueada e leva ao Manual", async () => {
+    await abrirSheet();
+    expect(document.querySelector('[data-testid="sheet-fora-peca-teste-cabecalho"]')!.className).toContain("pointer-events-none");
+    const ajuda = porAria("Ajuda desta tela")!;
+    expect(ponteiroBloqueado(ajuda)).toBe(false);
+    await clicarComoMouse(ajuda);
+    expect(navegar).toHaveBeenCalledWith({ to: "/manual", hash: "manual-criacao_planejamento" });
+  });
+
+  it("\"i\" do Título (grupo A com pointer-events-none): abre a explicação", async () => {
+    await abrirSheet();
+    const i = porAria("Como funciona o Título para a página?")!;
+    expect(ponteiroBloqueado(i)).toBe(false);
+    await clicarComoMouse(i);
+    expect(document.body.textContent).toContain(TEXTO_TITULO);
+  });
+
+  it("zoom da miniatura (cabeçalho com pointer-events-none): não bloqueado e abre o lightbox", async () => {
+    await abrirSheet();
+    const cab = document.querySelector('[data-testid="sheet-fora-peca-teste-cabecalho"]')!;
+    const zoom = cab.querySelector<HTMLElement>('[role="button"] img[alt="VESTIDO TESTE"]')!.closest<HTMLElement>('[role="button"]')!;
+    expect(ponteiroBloqueado(zoom)).toBe(false);
+    await clicarComoMouse(zoom);
+    expect(document.querySelectorAll('img[alt="VESTIDO TESTE"]').length).toBeGreaterThan(1);
   });
 });

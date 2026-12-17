@@ -4,6 +4,8 @@
 //   · `BotaoNavegacao` dentro de um `fieldset disabled`: clica, Enter/Espaço — e um `<button>` ao lado, no mesmo fieldset, continua morto (é o que o torna necessário);
 //   · `SheetContentNavegavel`: o fieldset do SheetContent fica livre, mas quem renderiza dentro continua lendo "somente leitura" (`useReadOnly`) — o `SheetContent` puro trava tudo;
 //   · a seção "Peça Teste" para quem só VÊ: cabeçalho abre, e NADA de escrita habilitado sob a rede (`fieldset disabled`) que o Sheet repõe em volta dela;
+//   · RODADA 2: `BotaoNavegacao` como `span` + composição com o Radix (o "i" do `InfoHover`/`CondicaoInfo`), `BotaoLeitura` (os "Tentar de novo"), o histórico da Peça Teste e o
+//     zoom da miniatura, tudo DENTRO de `fieldset disabled`;
 //   · asserções de FONTE na fiação (o ⋯ fora dos fieldsets das ações, o cabeçalho único, o cabeçalho sem <button>).
 import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "node:fs";
@@ -13,7 +15,11 @@ import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { BotaoNavegacao, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
+import { BotaoLeitura, BotaoNavegacao, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
+import { InfoHover } from "@/components/shared/InfoHover";
+import { CondicaoInfo } from "@/components/shared/CondicaoInfo";
+import { FalhaVersaoAnterior } from "@/components/shared/FalhaVersaoAnterior";
+import { ImagePreview } from "@/components/shared/ImagePreview";
 import { ReadOnlyScope, useReadOnly } from "@/components/RequirePermission";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { PecaTesteSecao } from "@/components/planejamento/planejamento-detail/PecaTesteSecao";
@@ -143,12 +149,113 @@ describe("seção Peça Teste sob a rede do Sheet (`fieldset disabled` só para 
     expect(c.querySelector('[data-testid="peca-teste-historico"]')).not.toBeNull(); // o histórico já nasce aberto para quem só lê
     const habilitadosDoLeitor = Array.from(c.querySelectorAll("button, input, select, textarea")).filter((e) => !travado(e));
     expect(habilitadosDoLeitor.map((e) => (e.textContent ?? "").trim() || e.getAttribute("aria-label"))).toEqual([]);
+    // RODADA 2: "Tentativas anteriores" também é navegação (BotaoNavegacao via CollapsibleTrigger asChild): o leitor FECHA e reabre o histórico
+    const gatilhoHist = Array.from(c.querySelectorAll<HTMLElement>('[role="button"]')).find((e) => (e.textContent ?? "").includes("Tentativas anteriores"))!;
+    expect(gatilhoHist.tagName).toBe("DIV");
+    expect(gatilhoHist.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => { gatilhoHist.click(); });
+    expect(c.querySelector('[data-testid="peca-teste-historico"]')).toBeNull();
+    await act(async () => { gatilhoHist.click(); });
+    expect(c.querySelector('[data-testid="peca-teste-historico"]')).not.toBeNull();
     await act(async () => root!.unmount());
     root = null; el!.remove(); el = null;
     // editor da seção: sem rede, `somenteLeitura` falso — há controles habilitados (prova de que a varredura acima enxerga os controles)
     c = await montar(rede(false, secaoPT(false)));
     await act(async () => { c.querySelector<HTMLElement>('[data-secao="peca_teste"] [aria-expanded]')!.click(); });
     expect(Array.from(c.querySelectorAll("button, input, select, textarea")).filter((e) => !travado(e)).length).toBeGreaterThan(0);
+  });
+});
+
+// ── RODADA 2: o resto da navegação de quem só VÊ (Ajuda, "i", "Tentar de novo", zoom) ──────────────────────────────────────────────────────────────────
+const dentroDeLeitura = (...filhos: ReactNode[]) => createElement("fieldset", { disabled: true }, ...filhos);
+const tecla = async (e: Element, key: string) => { await act(async () => { e.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); };
+
+describe("BotaoNavegacao como span / compondo com onClick (Radix Slot) e BotaoLeitura", () => {
+  it("`como=\"span\"` + só `onClick`: o clique e o Enter/Espaço chamam o onClick (o teclado dispara o clique, como o <button>); span não é form-control", async () => {
+    const onClick = vi.fn();
+    const c = await montar(dentroDeLeitura(createElement(BotaoNavegacao, { como: "span", onClick, "data-t": "x" } as any, "i")));
+    const x = c.querySelector<HTMLElement>('[data-t="x"]')!;
+    expect(x.tagName).toBe("SPAN");
+    expect(travado(x)).toBe(false);
+    await act(async () => { x.click(); });
+    await tecla(x, "Enter");
+    await tecla(x, " ");
+    expect(onClick).toHaveBeenCalledTimes(3);
+  });
+
+  it("BotaoLeitura: tem a cara do Button (variant/size) e `desabilitado` = aria-disabled sem chamar nada (o 'Tentando…')", async () => {
+    const onAtivar = vi.fn();
+    const c = await montar(dentroDeLeitura(
+      createElement(BotaoLeitura, { variant: "outline", size: "sm", onAtivar, "data-t": "a" } as any, "Tentar de novo"),
+      createElement(BotaoLeitura, { variant: "outline", size: "sm", onAtivar, desabilitado: true, "data-t": "b" } as any, "Tentando…"),
+    ));
+    const a = c.querySelector<HTMLElement>('[data-t="a"]')!;
+    const b = c.querySelector<HTMLElement>('[data-t="b"]')!;
+    expect(a.className).toContain("border-input"); // variant outline do Button
+    expect(a.className).toContain("pointer-events-auto");
+    await act(async () => { a.click(); });
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+    expect(b.getAttribute("aria-disabled")).toBe("true");
+    expect(b.className).not.toContain("pointer-events-auto");
+    await act(async () => { b.click(); });
+    await tecla(b, "Enter");
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("o \"i\" (InfoHover / CondicaoInfo), o \"Tentar de novo\" e o zoom DENTRO de `fieldset disabled`", () => {
+  it("InfoHover: não é <button>; Enter abre a explicação e Enter fecha (controlado); sob `pointer-events-none` o \"i\" volta a receber o mouse", async () => {
+    const c = await montar(createElement("div", { className: "pointer-events-none" }, dentroDeLeitura(createElement(InfoHover, { ariaLabel: "Sobre o campo" }, createElement("p", null, "Explicação do campo X")))));
+    const i = c.querySelector<HTMLElement>('[aria-label="Sobre o campo"]')!;
+    expect(i.tagName).toBe("SPAN");
+    expect(i.getAttribute("role")).toBe("button");
+    expect(i.className).toContain("pointer-events-auto");
+    expect(travado(i)).toBe(false);
+    expect(document.body.textContent).not.toContain("Explicação do campo X");
+    await tecla(i, "Enter");
+    expect(document.body.textContent).toContain("Explicação do campo X");
+    await tecla(i, "Enter");
+    expect(document.body.textContent).not.toContain("Explicação do campo X");
+  });
+
+  it("CondicaoInfo: o \"i\" do selo não é <button>; o clique é só preventDefault (não vira clique do pai) e o foco abre a explicação", async () => {
+    const onPai = vi.fn();
+    const c = await montar(createElement("label", { onClick: onPai }, dentroDeLeitura(createElement(CondicaoInfo, { descricao: "Falta o consumo do tecido" }))));
+    const i = c.querySelector<HTMLElement>('[aria-label="O que é este requisito?"]')!;
+    expect(i.tagName).toBe("SPAN");
+    expect(travado(i)).toBe(false);
+    await act(async () => { i.focus(); });
+    expect(document.body.textContent).toContain("Falta o consumo do tecido");
+  });
+
+  it("FalhaVersaoAnterior ('Tentar de novo' de versão anterior/keywords): clica sem ser <button>; 'Tentando…' fica aria-disabled e não chama", async () => {
+    const onTentar = vi.fn();
+    const c = await montar(dentroDeLeitura(createElement(FalhaVersaoAnterior, { onTentar })));
+    const b = c.querySelector<HTMLElement>('[role="button"]')!;
+    expect(b.tagName).toBe("DIV");
+    expect(b.textContent).toBe("Tentar de novo");
+    await act(async () => { b.click(); });
+    expect(onTentar).toHaveBeenCalledTimes(1);
+    await act(async () => root!.unmount());
+    root = null; el!.remove(); el = null;
+    const c2 = await montar(dentroDeLeitura(createElement(FalhaVersaoAnterior, { onTentar, tentando: true })));
+    const t = c2.querySelector<HTMLElement>('[role="button"]')!;
+    expect(t.textContent).toBe("Tentando…");
+    expect(t.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { t.click(); });
+    expect(onTentar).toHaveBeenCalledTimes(1);
+  });
+
+  it("ImagePreview (zoom da miniatura): abre dentro de fieldset disabled e traz `pointer-events-auto` (perfil 'só Peça Teste', com `pointer-events-none` acima)", async () => {
+    const c = await montar(createElement("div", { className: "pointer-events-none" }, dentroDeLeitura(
+      createElement(ImagePreview, { src: "https://img.test/a.jpg", alt: "Foto QA" }, createElement("img", { src: "https://img.test/a.jpg", alt: "Foto QA" })),
+    )));
+    const gatilho = c.querySelector<HTMLElement>('[role="button"]')!;
+    expect(gatilho.className).toContain("pointer-events-auto");
+    expect(travado(gatilho)).toBe(false);
+    expect(document.querySelectorAll('img[alt="Foto QA"]')).toHaveLength(1);
+    await act(async () => { gatilho.click(); });
+    expect(document.querySelectorAll('img[alt="Foto QA"]').length).toBeGreaterThan(1); // o lightbox abriu
   });
 });
 
@@ -190,6 +297,32 @@ describe("fiação no Sheet do Planejamento (fonte)", () => {
     expect(PD).toContain("onCancelarOrdem={perm.podeAcoesPlanejamento && enviada && !enviadoCad ?");
     // as duas metades seguem a MESMA trava (e o `pointer-events-none` do perfil "só Peça Teste") das ações de sempre
     expect(PD).toMatch(/<fieldset disabled=\{perm\.sheetSomenteLeitura\} className=\{cn\("contents", barraPonteiroFora\)\} data-testid="sheet-rodape-acoes-enviar">/);
+  });
+
+  it("RODADA 2: Ajuda, \"i\", \"Tentar de novo\" e histórico da PT usam BotaoNavegacao/BotaoLeitura (nenhum <button>); o fieldset no-op da Ajuda saiu; a mini explosão já era div role=button", () => {
+    const sem = (rel: string) => semComentarios(ler(rel));
+    expect(sem("src/components/shared/manual/AjudaContextual.tsx")).toContain("<BotaoLeitura");
+    expect(sem("src/components/shared/manual/AjudaContextual.tsx")).not.toMatch(/<Button[\s>]/);
+    for (const rel of ["src/components/shared/InfoHover.tsx", "src/components/shared/CondicaoInfo.tsx"]) {
+      expect(sem(rel), rel).toContain("<BotaoNavegacao");
+      expect(sem(rel), rel).not.toMatch(/<button[\s>]/);
+    }
+    expect(sem("src/components/shared/FalhaVersaoAnterior.tsx")).toContain("<BotaoLeitura");
+    expect(sem("src/components/planejamento/planejamento-detail/ColecaoCampos.tsx")).toMatch(/<BotaoNavegacao[\s\S]{0,120}Tentar de novo<\/BotaoNavegacao>/);
+    for (const rel of ["src/components/planejamento/planejamento-detail/ShootingPorCorSecao.tsx", "src/components/planejamento/planejamento-detail/FotoPorCorSecao.tsx",
+      "src/components/planejamento/planejamento-detail/ficha/GradeComparativoBloco.tsx"]) {
+      expect(sem(rel), rel).toMatch(/<BotaoLeitura[\s\S]{0,200}Tentar de novo/);
+      expect(sem(rel), rel).not.toMatch(/<Button[\s\S]{0,200}Tentar de novo/);
+    }
+    expect(sem("src/components/planejamento/ProdutoRelacionadoSetor.tsx")).toContain("<BotaoNavegacao");
+    expect(sem("src/components/planejamento/planejamento-detail/PecaTesteSecao.tsx")).toMatch(/<CollapsibleTrigger asChild>\s*<BotaoNavegacao/);
+    expect(sem("src/components/shared/ImagePreview.tsx")).toContain("pointer-events-auto");
+    // o wrapper no-op `<fieldset disabled={false}>` em volta da Ajuda saiu do cabeçalho do Sheet
+    expect(PD).not.toMatch(/<fieldset disabled=\{false\}[^>]*>\s*<AjudaContextual/);
+    expect(PD).toContain('<AjudaContextual pageKey="criacao_planejamento" />');
+    // a mini explosão (toggle só de VER) já nasceu como div role=button — não é <button>
+    const mini = sem("src/components/planejamento/planejamento-detail/MiniExplosaoBloco.tsx");
+    expect(mini).toMatch(/<CollapsibleTrigger asChild>\s*<div\s+role="button"/);
   });
 
   it("a seção Peça Teste ganha a rede `fieldset disabled={sheetSomenteLeitura && !podeEditarPT}` (a MESMA condição do fieldset que o SheetContent tinha), e o 'Tentar de novo' do card/da distribuição ficam FORA de qualquer fieldset de leitura", () => {

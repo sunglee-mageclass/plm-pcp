@@ -167,7 +167,7 @@ describe("TamanhoEmToggle — render", () => {
     const { container, unmount } = montar(
       createElement(TamanhoEmToggle, { value: "letra", onChange: vi.fn() }),
     );
-    const info = container.querySelector('button[aria-label="Sobre o Tamanho em"]');
+    const info = container.querySelector('[role="button"][aria-label="Sobre o Tamanho em"]');
     expect(info).not.toBeNull();
     unmount();
   });
@@ -219,7 +219,7 @@ describe("TamanhoEmToggle — render", () => {
     );
     const label = Array.from(container.querySelectorAll("label")).find((l) => l.textContent?.startsWith("Tamanho em")) as HTMLElement;
     expect(label).toBeTruthy();
-    const info = container.querySelector('button[aria-label="Sobre o Tamanho em"]') as HTMLButtonElement;
+    const info = container.querySelector('[role="button"][aria-label="Sobre o Tamanho em"]') as HTMLElement;
     expect(info).toBeTruthy();
     // Simula um clique de mouse no PRÓPRIO <label> (não no botão) — antes da fix, o label ativava o InfoHover
     // por estar dentro dele; agora são irmãos, então o clique no label não tem efeito sobre o tooltip.

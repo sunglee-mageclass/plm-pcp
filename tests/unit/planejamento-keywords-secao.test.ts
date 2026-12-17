@@ -122,18 +122,18 @@ describe("KeywordsCampo (render)", () => {
   it("travado pela Integração (trava.has('keywords')): campo desabilitado + 'i' de travado", async () => {
     await montar({ inicial: "x", travado: true });
     expect(fieldsetDisabled()).toBe(true);
-    expect(document.querySelector('button[aria-label="Keywords travadas pela Integração"]')).not.toBeNull();
+    expect(document.querySelector('[role="button"][aria-label="Keywords travadas pela Integração"]')).not.toBeNull();
   });
 
   it("sem permissão compartilhada: desabilitado (e sem o 'i' de travado)", async () => {
     await montar({ compartilhadoBloqueado: true });
     expect(fieldsetDisabled()).toBe(true);
-    expect(document.querySelector('button[aria-label="Keywords travadas pela Integração"]')).toBeNull();
+    expect(document.querySelector('[role="button"][aria-label="Keywords travadas pela Integração"]')).toBeNull();
   });
 
   it("o 'i' de ajuda fica FORA do fieldset (abre mesmo com o campo travado)", async () => {
     await montar({ travado: true });
-    const info = document.querySelector('button[aria-label="Como funcionam as Keywords?"]')!;
+    const info = document.querySelector('[role="button"][aria-label="Como funcionam as Keywords?"]')!;
     expect(info).not.toBeNull();
     expect(info.closest("fieldset")).toBeNull();
   });
@@ -154,7 +154,7 @@ describe("KeywordsCampo (render)", () => {
     expect(fieldsetDisabled()).toBe(true);
     expect(texto()).toContain("Não foi possível carregar as keywords da loja.");
     expect(texto()).not.toContain("Carregando o padrão");
-    const b = Array.from(document.querySelectorAll("button")).find((x) => x.textContent?.includes("Tentar de novo"))!;
+    const b = Array.from(document.querySelectorAll('button, [role="button"]')).find((x) => x.textContent?.includes("Tentar de novo")) as HTMLElement;
     await act(async () => { b.click(); });
     expect(onRecarregar).toHaveBeenCalledTimes(1);
   });
@@ -162,9 +162,9 @@ describe("KeywordsCampo (render)", () => {
   it("erro + releitura em andamento: botão vira 'Tentando…' e fica desabilitado (task 6)", async () => {
     const onRecarregar = vi.fn();
     await montar({ pronto: false, erro: true, tentando: true, loja: null, onRecarregar });
-    const b = Array.from(document.querySelectorAll("button")).find((x) => x.textContent?.includes("Tentando…")) as HTMLButtonElement;
+    const b = Array.from(document.querySelectorAll('button, [role="button"]')).find((x) => x.textContent?.includes("Tentando…")) as HTMLElement;
     expect(b).toBeTruthy();
-    expect(b.disabled).toBe(true);
+    expect(b.getAttribute("aria-disabled")).toBe("true"); // BotaoLeitura (div role=button): o "desabilitado" é aria-disabled, não `disabled` (C-056)
     expect(texto()).toContain("Não foi possível carregar as keywords da loja.");
     expect(texto()).not.toContain("Tentar de novo");
   });

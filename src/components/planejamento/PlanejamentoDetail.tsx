@@ -1890,12 +1890,11 @@ function PlanejamentoDetailConteudo({
               <DialogTitle className="flex flex-wrap items-center gap-2">
                 <span>{isEdit ? draft.nome || "Modelo" : "Novo Modelo"}</span>
                 {draft.versao > 1 && <VersaoBadge versao={draft.versao} />}
-                {/* Ajuda contextual (A5): "?" discreto ao lado do título — abre o Manual na tela do
-                    Planejamento. Em <fieldset> próprio (não desabilitado) p/ a ajuda funcionar mesmo
-                    com o Sheet em modo leitura (o cabeçalho acima está dentro de um fieldset disabled). */}
-                <fieldset disabled={false} className="contents">
-                  <AjudaContextual pageKey="criacao_planejamento" />
-                </fieldset>
+                {/* Ajuda contextual (A5): "?" discreto ao lado do título — abre o Manual na tela do Planejamento. O cabeçalho está dentro de um
+                    `fieldset disabled` quando o Sheet é só leitura, e um `<fieldset disabled={false}>` aninhado NÃO reabilita o <button> de dentro
+                    (o HTML desabilita o controle se QUALQUER fieldset ancestral estiver desabilitado — o wrapper que existia aqui era um no-op e a Ajuda
+                    ficava morta para quem só VÊ; C-056). Por isso o "?" é `BotaoLeitura` (div role="button"), que nenhum fieldset desabilita. */}
+                <AjudaContextual pageKey="criacao_planejamento" />
                 {/* Fix final (F3.1, item 3): indicador discreto do 1º Salvar do card NOVO — o
                     formulário está travado (fieldset abaixo) enquanto isto aparece. */}
                 {salvandoNovo && (

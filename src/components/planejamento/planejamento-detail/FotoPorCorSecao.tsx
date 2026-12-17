@@ -16,6 +16,7 @@ import { uploadFile, useSignedUrlBucket } from "@/components/planejamento/modelo
 import { corApelidoLabel } from "@/lib/variante";
 import { comprimirImagem } from "@/lib/comprimir-imagem";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 
 /** Uma variante (cor) do produto, vinda de `modelo_variante_fotos_listar`. */
 interface VarianteFotoRpc {
@@ -115,7 +116,7 @@ export function FotoPorCorSecao({
       ) : isError ? (
         <div className="flex items-center gap-2">
           <p className="text-sm text-amber-700 dark:text-amber-300">Não foi possível carregar as cores.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>Tentar de novo</Button>
+          <BotaoLeitura variant="outline" size="sm" onAtivar={() => refetch()}>Tentar de novo</BotaoLeitura>
         </div>
       ) : !variantes || variantes.length === 0 ? (
         <p className="text-sm text-muted-foreground">Este produto ainda não tem cores (variantes) para associar fotos.</p>

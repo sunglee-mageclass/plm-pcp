@@ -10,11 +10,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { DateField } from "@/components/shared/DateField";
 import { corApelidoLabel } from "@/lib/variante";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 
 /** Cor do produto, vinda de `modelo_variante_fotos_listar` (só o que o shooting usa). */
 interface CorRpc {
@@ -103,7 +103,7 @@ export function ShootingPorCorSecao({
       ) : isError ? (
         <div className="flex items-center gap-2">
           <p className="text-sm text-amber-700 dark:text-amber-300">Não foi possível carregar as cores.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>Tentar de novo</Button>
+          <BotaoLeitura variant="outline" size="sm" onAtivar={() => refetch()}>Tentar de novo</BotaoLeitura>
         </div>
       ) : !cores || cores.length === 0 ? (
         <p className="text-sm text-muted-foreground">Este produto ainda não tem cores (variantes) para definir o shooting.</p>

@@ -163,7 +163,7 @@ describe("Sheet — PrecoTabela (render) com a versão anterior", () => {
     const v = montar(precoTabela({ precoDigitado: 300, versaoAnteriorErro: true, onTentarVersaoAnterior: tentar }));
     expect(inputAnterior(v.container).placeholder).toBe("—");
     expect(v.container.textContent).not.toMatch(/automático|aguardando/);
-    const b = [...v.container.querySelectorAll("button")].find((x) => x.textContent === "Tentar de novo")!;
+    const b = [...v.container.querySelectorAll('button, [role="button"]')].find((x) => x.textContent === "Tentar de novo") as HTMLElement;
     act(() => { b.click(); });
     expect(tentar).toHaveBeenCalledTimes(1);
     v.unmount();
@@ -193,7 +193,7 @@ describe("Sheet — InfoGeraisSecao (render): Título herdado", () => {
     const tentar = vi.fn();
     const v = montar(props({ versaoAnteriorErro: true, onTentarVersaoAnterior: tentar }));
     expect(titulo(v.container).closest("fieldset")!.disabled).toBe(true);
-    const b = [...v.container.querySelectorAll("button")].find((x) => x.textContent === "Tentar de novo")!;
+    const b = [...v.container.querySelectorAll('button, [role="button"]')].find((x) => x.textContent === "Tentar de novo") as HTMLElement;
     expect(b.closest("fieldset[disabled]")).toBeNull();
     act(() => { b.click(); });
     expect(tentar).toHaveBeenCalledTimes(1);

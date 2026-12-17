@@ -35,13 +35,14 @@ export function ImagePreview({ src, alt, children, className }: {
   return (
     <>
       {/* div (não <button>) p/ não ser desabilitado por um <fieldset disabled>
-          ao redor — ex.: CAD travado escondia o zoom da etiqueta de lavagem. */}
+          ao redor — ex.: CAD travado escondia o zoom da etiqueta de lavagem. `pointer-events-auto`: o zoom é só LEITURA e tem de abrir também sob o
+          `pointer-events-none` do perfil "só Peça Teste" (C-056: miniatura do cabeçalho do Sheet do Planejamento). */}
       <div
         role="button"
         tabIndex={0}
         onClick={abrir}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") abrir(e); }}
-        className={cn("cursor-zoom-in inline-flex", className)}
+        className={cn("cursor-zoom-in inline-flex pointer-events-auto", className)}
       >
         {children}
       </div>
@@ -98,7 +99,7 @@ export function AnexoThumbZoom({ url, isPdf, onRemove }: {
         tabIndex={0}
         onClick={() => url && setZoom(true)}
         onKeyDown={(e) => { if (url && (e.key === "Enter" || e.key === " ")) setZoom(true); }}
-        className="h-full w-full cursor-zoom-in flex items-center justify-center"
+        className="h-full w-full cursor-zoom-in flex items-center justify-center pointer-events-auto"
         title="Abrir"
       >
         {!url ? (

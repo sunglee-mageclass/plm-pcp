@@ -2,6 +2,7 @@ import { Children, useRef, useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 
 /**
  * "i" discreto ao lado de um rótulo que mostra uma informação complementar ao passar o mouse — no lugar de texto
@@ -22,8 +23,10 @@ export function InfoHover({ ariaLabel, children, className }: { ariaLabel: strin
     <TooltipProvider delayDuration={0}>
       <Tooltip open={open} onOpenChange={setOpen}>
         <TooltipTrigger asChild>
-          <button
-            type="button"
+          {/* `span role="button"` (BotaoNavegacao), NÃO <button>: o "i" mora em fieldsets de somente leitura (Sheet do Planejamento, C-056) e um <button> ali fica
+              desabilitado — o leitor perdia a explicação do campo. Enter/Espaço disparam o clique (como o <button>). */}
+          <BotaoNavegacao
+            como="span"
             // preventDefault nos dois: o Radix pula os handlers dele (composeEventHandlers) — sem isso o pointerdown
             // do toque fecha e o clique fecha de novo; e, dentro de <label>/linha clicável, não dispara o pai.
             onPointerDown={(e) => { ponteiro.current = e.pointerType; e.preventDefault(); }}
@@ -43,7 +46,7 @@ export function InfoHover({ ariaLabel, children, className }: { ariaLabel: strin
             aria-label={ariaLabel}
           >
             <Info className="h-3.5 w-3.5" />
-          </button>
+          </BotaoNavegacao>
         </TooltipTrigger>
         <TooltipContent className="max-w-[280px] space-y-1.5 text-xs leading-snug">{children}</TooltipContent>
       </Tooltip>

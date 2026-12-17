@@ -96,7 +96,7 @@ describe("PermissoesModal (usuário) — Dashboard organizado (F5c)", () => {
 
       // Sub-legenda + InfoHover.
       expect(texto).toContain("Dados por aba");
-      const infoBtn = bloco.querySelector('button[aria-label="O que são as permissões de Dados por aba"]');
+      const infoBtn = bloco.querySelector('[role="button"][aria-label="O que são as permissões de Dados por aba"]');
       expect(infoBtn, "botão do InfoHover deveria existir").toBeTruthy();
 
       // EXATAMENTE 6 linhas de dado, cada uma com o rótulo "Dados: X".
@@ -211,7 +211,7 @@ describe("PapelEditor — Dashboard organizado (F5c)", () => {
     const view = await montarPapelEditor();
     try {
       expect(document.body.textContent).toContain("Dados por aba");
-      expect(document.body.querySelector('button[aria-label="O que são as permissões de Dados por aba"]')).toBeTruthy();
+      expect(document.body.querySelector('[role="button"][aria-label="O que são as permissões de Dados por aba"]')).toBeTruthy();
     } finally {
       view.unmount();
     }

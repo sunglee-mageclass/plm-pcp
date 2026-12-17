@@ -132,7 +132,7 @@ describe("EntradaField — rótulo, placeholder e informação", () => {
     expect(rotulo!.getAttribute("for")).toBe(input().id);
     expect(input().id).not.toBe("");
     // InfoHover: abre com o clique do teclado (sem pointerdown) e mostra o texto exato
-    const info = botaoPorAria("Sobre a Entrada");
+    const info = document.querySelector('[role="button"][aria-label="Sobre a Entrada"]') as HTMLElement | null; // o "i" (InfoHover) é span role=button, não <button> (C-056)
     expect(info).not.toBeNull();
     await act(async () => { info!.click(); });
     await tick(10);

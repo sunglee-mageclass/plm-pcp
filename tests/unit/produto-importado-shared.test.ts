@@ -644,7 +644,7 @@ describe("RENDER real — ProdutoImportadoCard MONTADO (N-5)", () => {
     // InfoHover presente (o botão "i", `aria-label` exato) — o TEXTO em si só monta no DOM quando o
     // Tooltip abre (Radix portal, closed por padrão); o `aria-label` prova que É o InfoHover certo
     // ("Por que as cores estão travadas"), sem depender de abrir o hover/toque.
-    const infoHoverBtn = container.querySelector('button[aria-label="Por que as cores estão travadas"]');
+    const infoHoverBtn = container.querySelector('[role="button"][aria-label="Por que as cores estão travadas"]');
     expect(infoHoverBtn).not.toBeNull();
     unmount();
   });

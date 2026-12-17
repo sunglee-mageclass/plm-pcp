@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { DateField } from "@/components/shared/DateField";
 import { InfoHover } from "@/components/shared/InfoHover";
@@ -460,9 +461,12 @@ function TrilhaCard({
 
       {hist.length > 0 && (
         <Collapsible open={histAberto} onOpenChange={setHistAberto} className="border-t">
-          <CollapsibleTrigger className="flex min-h-9 w-full items-center gap-1.5 px-3 py-2 text-xs font-semibold text-muted-foreground">
-            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", histAberto && "rotate-90")} />
-            Tentativas anteriores ({hist.length})
+          {/* NÃO é <button> (BotaoNavegacao): o histórico é leitura e esta seção mora sob a rede `fieldset disabled` de quem só VÊ o card (C-056) — quem só lê abre e FECHA o histórico. */}
+          <CollapsibleTrigger asChild>
+            <BotaoNavegacao className="flex min-h-9 w-full items-center gap-1.5 px-3 py-2 text-xs font-semibold text-muted-foreground">
+              <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", histAberto && "rotate-90")} />
+              Tentativas anteriores ({hist.length})
+            </BotaoNavegacao>
           </CollapsibleTrigger>
           <CollapsibleContent>
             <ul className="flex flex-col gap-1.5 px-3 pb-3" data-testid="peca-teste-historico">

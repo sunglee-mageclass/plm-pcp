@@ -2,7 +2,7 @@
 // em cache — mostra a falha com "Tentar de novo" (padrão P-57 da casa: erro de carga nunca vira um "carregando" eterno).
 // Também serve a falha de carga das Keywords da loja (`KeywordsCampo`, `texto` próprio + `tentando`).
 // Usado no Sheet do Planejamento (Título, Preço anterior) e na Integração › Produtos (faixa acima da tabela).
-import { Button } from "@/components/ui/button";
+import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 import { cn } from "@/lib/utils";
 import { TEXTO_FALHA_VERSAO_ANTERIOR } from "@/lib/versao-anterior";
 
@@ -24,16 +24,16 @@ export function FalhaVersaoAnterior({
       className={cn("inline-flex flex-wrap items-center gap-1 text-xs text-destructive", className)}
     >
       {texto}
-      <Button
-        type="button"
+      {/* BotaoLeitura (div role="button"), NÃO <button>: ler de novo é só leitura e mora em fieldset de somente leitura (Sheet do Planejamento, C-056). */}
+      <BotaoLeitura
         variant="link"
         size="sm"
         className="h-auto p-0 text-xs"
-        onClick={onTentar}
-        disabled={tentando}
+        onAtivar={onTentar}
+        desabilitado={tentando}
       >
         {tentando ? "Tentando…" : "Tentar de novo"}
-      </Button>
+      </BotaoLeitura>
     </span>
   );
 }

@@ -158,7 +158,7 @@ describe("ColecaoCampos — a mesma grade e o mesmo comportamento da antiga seç
 
     const comErro = montar(createElement(ColecaoCampos, colecaoProps({ lancPronto: false, lancErro: true, lancRefetch: refetch })));
     expect(comErro.container.textContent).toContain("Não foi possível carregar os lançamentos.");
-    const tentar = Array.from(comErro.container.querySelectorAll("button")).find((b) => b.textContent === "Tentar de novo")!;
+    const tentar = Array.from(comErro.container.querySelectorAll('button, [role="button"]')).find((b) => b.textContent === "Tentar de novo")!;
     act(() => { tentar.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     expect(refetch).toHaveBeenCalledTimes(1);
     comErro.unmount();

@@ -20,6 +20,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { linhasComparativo, tamanhosDaResp, type GradeComparativoCelula, type GradeComparativoLinha } from "@/lib/grade-comparativo";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import { rotuloDoTamanho } from "@/lib/tamanho-exibicao";
+import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 import {
   useGradeComparativo, useSalvarGradeProgramada, type GradeProgramadaPayload,
 } from "../useGradeComparativo";
@@ -95,7 +96,7 @@ export function GradeComparativoBloco({ modeloId, ordemEnviada, tamanhoTipo }: {
     return (
       <p className="flex flex-wrap items-center gap-2 py-2 text-xs text-destructive">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />Não foi possível carregar o comparativo da grade.
-        <Button type="button" variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>{isFetching ? "Tentando…" : "Tentar de novo"}</Button>
+        <BotaoLeitura variant="outline" size="sm" onAtivar={() => refetch()} desabilitado={isFetching}>{isFetching ? "Tentando…" : "Tentar de novo"}</BotaoLeitura>
       </p>
     );
   }

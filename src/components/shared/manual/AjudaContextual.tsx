@@ -7,7 +7,7 @@
 // tela certa e rola até a âncora (ver `ManualPage.tsx` → `telaDoHash`/efeito de hash).
 import { HelpCircle } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { Button } from "@/components/ui/button";
+import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 import { cn } from "@/lib/utils";
 
 export type AjudaContextualProps = {
@@ -30,18 +30,19 @@ export function AjudaContextual({ pageKey, secao, titulo, className }: AjudaCont
   // pageKey ausente/inexistente no Manual → cai no topo do Manual (a tela decide).
   const hash = secao ? `secao-${secao}` : `manual-${pageKey}`;
 
+  // `BotaoLeitura` (div role="button"), NÃO <button>: o "?" mora no cabeçalho do Sheet do Planejamento, dentro de um `fieldset disabled` de somente leitura — um <button>
+  // ali fica desabilitado para quem só VÊ o card (C-056). Navegar para o Manual é leitura; nada grava.
   return (
-    <Button
-      type="button"
+    <BotaoLeitura
       variant="ghost"
       size="iconSm"
       // Alvo ≥44px no mobile (§Q) sem inflar o visual no desktop: área de toque maior via min-h/min-w.
       className={cn("shrink-0 text-muted-foreground hover:text-foreground max-sm:min-h-[44px] max-sm:min-w-[44px]", className)}
       aria-label={rotulo}
       title={rotulo}
-      onClick={() => navigate({ to: "/manual", hash })}
+      onAtivar={() => navigate({ to: "/manual", hash })}
     >
       <HelpCircle className="h-4 w-4" aria-hidden />
-    </Button>
+    </BotaoLeitura>
   );
 }

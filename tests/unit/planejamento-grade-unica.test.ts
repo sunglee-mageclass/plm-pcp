@@ -340,7 +340,7 @@ describe("ModeloGradeSection — avisos da linha da cor", () => {
     expect(aviso.className).toContain("dark:text-amber-400"); // variante escura (ui-padroes)
     // a explicação mora no InfoHover (nada de texto fixo debaixo do campo): abre ao clique e traz o texto verbatim
     expect(container.textContent).not.toContain(TEXTO_FORA_DA_PROPORCAO);
-    const botao = aviso.querySelector("button[aria-label='Sobre fora da proporção']") as HTMLButtonElement;
+    const botao = aviso.querySelector("[role='button'][aria-label='Sobre fora da proporção']") as HTMLElement;
     act(() => { botao.click(); });
     expect(document.body.textContent).toContain(
       "Os tamanhos não seguem a proporção. Pode salvar; o total é a soma. Se o Plan. Tecido mudar o pç desta cor, os tamanhos serão refeitos pela proporção.",
@@ -357,7 +357,7 @@ describe("ModeloGradeSection — avisos da linha da cor", () => {
     expect(aviso.textContent).toContain("não fecha");
     expect(aviso.className).toContain("text-destructive");
     expect(container.querySelector("[data-testid='grade-fora-proporcao-1']")).toBeNull();
-    act(() => { (aviso.querySelector("button") as HTMLButtonElement).click(); });
+    act(() => { (aviso.querySelector("[role='button']") as HTMLElement).click(); });
     expect(document.body.textContent).toContain(textoNaoFecha(5, 2));
     unmount();
   });

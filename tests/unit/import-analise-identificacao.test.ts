@@ -306,7 +306,7 @@ describe("coluna Identificação (render)", () => {
   it("tooltip: o 'i' abre 'Casou por Nome e REF com Malha Azul (…)'", async () => {
     await montar(createElement(Aba, { inicial: analisar() }));
     const linha = Array.from(host!.querySelectorAll("tr")).find((tr) => tr.textContent?.includes("Já existe"))!;
-    await clicar(linha.querySelector('button[aria-label="Por que foi identificado assim"]'));
+    await clicar(linha.querySelector('[aria-label="Por que foi identificado assim"]'));
     expect(document.body.textContent).toContain("Casou por Nome e REF com Malha Azul (REF R1, fornecedor Silva).");
   });
 

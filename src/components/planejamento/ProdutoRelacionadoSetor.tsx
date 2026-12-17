@@ -18,6 +18,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { podeVerPrecoVarejo, podeEditarPrecoVarejo } from "@/lib/preco-permissao";
 import { brl } from "@/lib/format";
 import { palavrasSignificativas, sugerirParecidos } from "@/lib/conjunto/sugestao";
+import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 
 type Membro = { id: string; ref: string | null; nome: string; fotos_modelo: string[] | null };
 type Resultado = Membro & { conjunto_id: string | null };
@@ -249,9 +250,9 @@ export function ProdutoRelacionadoSetor({ modeloId }: { modeloId: string }) {
           ) : precoQ.isError ? (
             <p className="text-sm text-amber-700 dark:text-amber-300">
               Não foi possível carregar o preço do conjunto.{" "}
-              <button type="button" className="underline" onClick={() => precoQ.refetch()} disabled={precoQ.isFetching}>
+              <BotaoNavegacao como="span" className="underline" onAtivar={() => precoQ.refetch()} desabilitado={precoQ.isFetching}>
                 {precoQ.isFetching ? "Tentando…" : "Tentar de novo"}
-              </button>
+              </BotaoNavegacao>
             </p>
           ) : !preco ? (
             <p className="text-sm text-muted-foreground">Carregando…</p>
