@@ -5,6 +5,14 @@
 > O que está no ar hoje é o **61º** (Exportar: obrigatórios em vermelho, tecido por mês/pedido, lupa, histórico "quem moveu"), código `173d5c61`. O **Version ID do 61º nunca foi registrado no projeto**: o portão o LÊ do Cloudflare e o grava (Passos 6–7) — é a VOLTA do site.
 > Este kit **absorve** o kit do pai-cor (`savepoints/deploy-a-paicor-2026-12/kit/`: `README-paicor.md`, `passo0-paicor.sql`, `pins-paicor.txt` ficam como histórico da frente; a fonte agora é este kit).
 
+## ANTES de pedir a liberação ao dono — pendências CONHECIDAS do kit (o controlador confere; nada disto é do dono)
+
+1. **Repin pendente.** O `pins.txt` fixa um `SITE_REF` atrás do HEAD (houve commits do site depois dele: C-056/C-057, LOSS, foto…). Até o controlador rodar `./repin.sh` (no FIM, com o LOSS e a foto já no código) e commitar só o `pins.txt`, o Passo 1 PARA com "o código do site mudou depois do commit revisado" — é o desenho, não um defeito.
+2. **Ensaio real (I6) ainda não feito.** `passo0 → backup → ida (parada da lista + retomada) → freio → ida → freio → volta → --drop → re-ida` num banco DESCARTÁVEL, com os `_down` REAIS de 180000/340000. O estado FREIO só foi provado com pinos sintéticos e shim.
+3. **O `wrangler` real nunca foi chamado pelo kit.** O `wrangler deploy --dry-run` (passo 6/7 do portão) e o `wrangler deployments status --json` (passo 7/7, que lê o Version ID ativo) rodaram só simulados no ensaio; o formato do JSON foi lido do código do wrangler 4.105. Precisa de `npx wrangler login` (a mesma conta do deploy); se o formato real divergir, o portão PARA (não grava ID errado).
+4. **Tag `deploy-a-kit`** (a volta, dias depois, parte dela): ainda não criada — o controlador a cria no commit aprovado, depois do repin.
+5. **1ª execução real = SÓ `./passo0.sh`** (leitura): prova a forma da URL (conexão direta ou Session pooler `:5432`) e o estado de produção antes de qualquer outra coisa.
+
 ## Regras de quem roda (valem para o kit inteiro)
 
 - **O Claude só RODA este kit com liberação EXPLÍCITA do dono PARA ESTE deploy** (na hora que ele mandar ou no dia/hora que ele marcar). Sem a liberação: só leitura na CÓPIA LOCAL.

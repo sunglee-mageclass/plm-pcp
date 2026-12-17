@@ -102,6 +102,14 @@ ESPERA_TRAVA_S=6
 
 die() { echo "PARE: $*" >&2; exit 1; }
 
+# N4: o passo0.sql ordena as migrations por TEXTO (ORDER BY k) para a regra do prefixo/FREIO: CHAVES_IDA tem de ser de 6 dígitos e em ordem CRESCENTE, ou o kit PARA (senão a ordem quebraria em silêncio).
+_ant=0
+for _k in $CHAVES_IDA; do
+  case "$_k" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) die "lib-kit.sh: a chave '$_k' de CHAVES_IDA não tem 6 dígitos (o passo0.sql ordena por texto)" ;; esac
+  [ "$_k" -gt "$_ant" ] || die "lib-kit.sh: CHAVES_IDA fora de ordem crescente ($_k depois de $_ant): o passo0.sql ordena as migrations por texto; ponha a chave na posição certa"
+  _ant="$_k"
+done
+
 
 # Modo ensaio: vale SÓ com KIT_ENSAIO=1. Gancho definido sem isso = PARE. Imprime o aviso grande uma vez por execução (as chamadas aninhadas herdam KIT_ENSAIO_AVISO_FEITO).
 MODO_ENSAIO=0

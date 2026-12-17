@@ -537,7 +537,7 @@ SELECT :'situacao' = 'INESPERADO' AS pare_inesperado, :'situacao' = 'DECIDIR' AS
 \elif :pare_decidir
   \echo 'VEREDITO PARE: há DECISÃO DO DONO pendente (custo fechado com grade incoerente, bloco duplicado, marca pendente ou integrável/integrado ≠ 0): PERGUNTE pelo painel; este script nunca decide por ele.'
 \else
-  \echo 'VEREDITO ok (a situação vem na linha RESULTADO situacao abaixo; só PRE-IDA permite começar a ida; MEIO/NEUTRA = retomar).'
+  \echo 'VEREDITO ok (a situação vem na linha RESULTADO situacao abaixo; só PRE-IDA permite começar a ida; MEIO/NEUTRA/FREIO = retomar).'
 \endif
 
 \echo

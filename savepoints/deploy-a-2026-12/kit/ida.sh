@@ -104,11 +104,16 @@ aplica_mig() {   # $1 = chave; confere o pino, aplica (com repetição em 55P03/
   echo "   estado: m$k = DEPOIS ✔ (ordem OK, 0 função fora da cadeia, dependências intocadas iguais)"
 }
 
-confere_pai_cor_antes_da_300000_se_for() { [ "$1" != "300000" ] || confere_pai_cor_antes_da_300000; }
-confere_pai_cor_antes_da_300000() {   # I4: a precondição do pai por cor (integrável/integrado = 0 e integracao_linhas = 0 enquanto a 300000 não está DEPOIS) vale NA HORA de aplicá-la, não só no começo da rodada (alguém pode marcar produto Integrável durante a espera)
-  [ "$(resultado "$OUTV" m300000)" != "DEPOIS" ] || return 0
-  if [ "$(resultado "$OUTV" integracao)" != "OK" ]; then
-    die "ANTES da 300000 (pai por cor) a Integração tem de estar vazia e AGORA não está: integrável/integrado = $(resultado "$OUTV" integraveis_integrados), integracao_linhas = $(resultado "$OUTV" integracao_linhas), produtos com variante sem pai = $(resultado "$OUTV" produtos_variante_sem_pai) (alguém marcou produto Integrável durante a janela?). Nada da 300000 foi aplicado. Pergunte ao dono pelo painel (reprocesso, ou voltar + marcar de novo) e rode ./ida.sh de novo."
+confere_pai_cor_antes_se_for() { case "$1" in 300000|310000) confere_pai_cor_antes_de "$1" ;; esac; }
+confere_pai_cor_antes_de() {   # I4/N2: a precondição do pai por cor vale NA HORA de aplicar a 300000 (schema) E a 310000 (retrato v=6 com a linha pai), não só no começo da rodada: alguém pode marcar produto Integrável durante a espera.
+                               # Antes da 310000 o `integracao_marcar` ainda é o ANTIGO (grava `variante` sem `pai`): produto marcado nessa janela viraria órfão. Vale também quando a ida é RETOMADA com a 300000 já aplicada.
+  local k="$1" ni nl ruim=0
+  [ "$(resultado "$OUTV" "m$k")" != "DEPOIS" ] || return 0
+  ni="$(resultado "$OUTV" integraveis_integrados)"; nl="$(resultado "$OUTV" integracao_linhas)"
+  if [ "$k" = "300000" ]; then [ "$(resultado "$OUTV" integracao)" = "OK" ] || ruim=1; fi
+  if [ "$k" = "310000" ]; then [ "$ni" = "0" ] && [ "$nl" = "0" ] && [ "$(resultado "$OUTV" produtos_variante_sem_pai)" = "0" ] || ruim=1; fi
+  if [ "$ruim" = "1" ]; then
+    die "ANTES da $k (pai por cor) a Integração tem de estar vazia e AGORA não está: integrável/integrado = $ni, integracao_linhas = $nl, produtos com variante sem pai = $(resultado "$OUTV" produtos_variante_sem_pai) (alguém marcou produto Integrável durante a janela?). Nada da $k foi aplicado. Pergunte ao dono pelo painel (reprocesso, ou voltar + marcar de novo) e rode ./ida.sh de novo."
   fi
 }
 
@@ -202,6 +207,7 @@ passo_correcao() {
   if [ -z "$h" ]; then echo "   parado: aguardando a aprovação do dono. Nada deste passo foi aplicado; quando ele aprovar, rode ./ida.sh de novo (o kit gera a lista outra vez; o hash só muda se algum card mudar)."; exit 0; fi
   [ "${#h}" -ge 8 ] || die "digite pelo menos 8 caracteres do hash"
   case "$hash" in "$h"*) ;; *) die "o hash digitado ($h) NÃO é o da lista de agora ($hash): ou o dono aprovou outra lista, ou algum card mudou desde que ela foi gerada. Mostre a lista de agora ao dono e peça a aprovação do hash novo. Nada foi aplicado." ;; esac
+  mostra_atividade
   pede_sim "Rodar a correção única de $n card(s) com o hash $hash?"
   local f res; kit_temp_novo kitA-correcao; f="$KIT_TEMP_NOVO"; res="$pasta/correcao-resultado-$(date +%H%M%S).json"
   gera_sql_correcao "$linhas" "$hash" "$res" > "$f"
@@ -232,7 +238,7 @@ confere_pendentes_180000() {   # o que a trava recusaria hoje (mesmas contas da 
   p="$(resultado "$o" pendentes_180000)"; d="$(resultado "$o" blocos_duplicados)"
   if [ "${p:-x}" != "0" ] || [ "${d:-x}" != "0" ]; then
     { printf '%s\n' "$o" | grep -v '^RESULTADO' | cut -c1-230; } || true
-    die "a trava 180000 RECUSARIA agora (linhas incoerentes: ${p:-?}; blocos duplicados: ${d:-?}). Pergunte ao dono pelo painel (ex.: card de CUSTO FECHADO: reabrir o custo reabre TAMBÉM os 2 preços; depois rode ./ida.sh --refazer-correcao). NÃO aplique a 180000."
+    die "a trava 180000 RECUSARIA agora (linhas incoerentes: ${p:-?}; blocos duplicados: ${d:-?}). Pergunte ao dono pelo painel e NÃO aplique a 180000. SAÍDAS (nenhuma exige SQL à mão): (a) card INTERNO ainda não corrigido (ex.: linha que entrou incoerente com a trava neutra, ou card de CUSTO FECHADO depois de o dono reabrir o custo — isso reabre TAMBÉM os 2 preços): ./ida.sh --refazer-correcao (nova lista, novo hash, nova aprovação do dono); (b) card JÁ corrigido pela correção única (está em _bkp_e1_grade: a correção o PULA) ou NÃO elegível (revenda/importado, lançado, enviado à Explosão, integrado): --refazer-correcao NÃO resolve — corrija a grade desse card PELO SISTEMA (Sheet do Planejamento) e rode ./ida.sh de novo; (c) bloco duplicado: corrija o card pelo sistema; (d) sem como resolver agora: ./volta.sh (o banco volta ao comportamento do 61º)."
   fi
   echo "   OK: a trava 180000 não encontraria linha incoerente nem bloco duplicado."
 }
@@ -296,7 +302,7 @@ passo_par_175_176
 le_estado; passo_autor
 le_estado; passo_correcao
 le_estado; passo_mig 180000
-for k in $CHAVES_APOS_180000; do le_estado; confere_pai_cor_antes_da_300000_se_for "$k"; passo_mig "$k"; done
+for k in $CHAVES_APOS_180000; do le_estado; confere_pai_cor_antes_se_for "$k"; passo_mig "$k"; done
 
 echo
 echo "== estado DEPOIS da ida (Passo 0 inteiro, só banco) =="
