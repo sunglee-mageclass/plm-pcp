@@ -43,9 +43,9 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { fmtNum } from "@/lib/format";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { ModeloResumoFoto } from "@/components/shared/ModeloResumoFoto";
+import { fontesDeProduto } from "@/lib/foto-principal";
 import { uploadToBucket } from "@/lib/storage-tenant";
 import { useSignedUrl } from "@/hooks/useSignedUrl";
-import { ImagePreview } from "@/components/shared/ImagePreview";
 import {
   redistribuirVariantesPorPeso, ehDistribuicaoProporcional, somaPecas, fmtMoney,
   variantesBatemComTotal, erroValidacao, proximaOrdemVariante,
@@ -225,7 +225,9 @@ export function ProdutoCard({
   // e gravam no Salvar em LOTE do `ProdutoAcabadoSheet` (markup vai em `salvar_produto_acabado`; o preço fixo logo depois, na
   // MESMA passada do produto, por `salvar_precos_fixo_produto_acabado`). Mesmo molde do Produto Importado. Os valores vêm do
   // `onChange` dos inputs (já CANÔNICOS: `MoneyInput`/`NumberInput` reconstroem `e.target.value`) — nunca do texto mascarado do DOM.
-  const fotoUrl = useSignedUrl(produto.foto_url, "modelos");
+  const fotoUrl = useSignedUrl(produto.foto_url, "modelos"); // só o preview do campo "Foto" (a própria do produto); a imagem do cabeçalho é `fotoDoCard`
+  // A foto do CARD (cabeçalho + thumb da distribuição): a própria do produto vence; sem ela (ou legada), a hierarquia do espelho (modelo > croqui > desenho técnico > referência).
+  const fotoDoCard = fontesDeProduto(produto.foto_url, produto.espelhoFoto);
   const anexarFoto = async (file: File | undefined) => {
     if (!file) return;
     setEnviandoFoto(true);
@@ -313,7 +315,7 @@ export function ProdutoCard({
       chave: produto.id,
       nome: produto.nome ?? null,
       ref: produto.ref ?? null,
-      thumbPath: produto.foto_url ?? produto.modeloThumbFontes.find((f) => !!f) ?? null,
+      thumbPath: fotoDoCard,
       tecido1Nome: null,
       cores,
       distInicial,
@@ -511,16 +513,10 @@ export function ProdutoCard({
         className={`flex w-full cursor-pointer items-start gap-2 p-3 text-left ${onToggleSelect ? "pl-8" : ""}`}
       >
         <ChevronRight className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
-        {/* Thumb (#2.4): foto PRÓPRIA do produto tem prioridade; sem ela, cai na do modelo espelho.
+        {/* Thumb (#2.4): foto PRÓPRIA do produto tem prioridade; sem ela, cai na hierarquia do modelo espelho (`fotoDoCard`; PDF = imagem-irmã).
             Clicar amplia (zoom via <ImagePreview>, mesmo lightbox das outras telas) sem abrir o card
             (o ImagePreview já bloqueia o bubbling do clique pro botão ancestral). */}
-        {fotoUrl ? (
-          <ImagePreview src={fotoUrl} alt={produto.nome} className="h-16 w-16 shrink-0 overflow-hidden rounded-md border bg-muted">
-            <img src={fotoUrl} alt={produto.nome} className="h-full w-full object-cover" />
-          </ImagePreview>
-        ) : (
-          <ModeloResumoFoto fontes={produto.modeloThumbFontes} nome={produto.nome} className="h-16 w-16" />
-        )}
+        <ModeloResumoFoto fonte={fotoDoCard} nome={produto.nome} className="h-16 w-16" zoom />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold leading-tight"><span className="select-text cursor-text">{produto.nome}</span></div>
           {estadoIntegracao && <SeloIntegracao estado={estadoIntegracao} className="mt-1" />}

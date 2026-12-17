@@ -10,6 +10,7 @@ import { colunasTravadas } from "@/lib/integracao/trava";
 import { brl } from "@/lib/format";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { Distribuicao } from "@/lib/distribuicao-produto";
+import type { FontesFoto } from "@/lib/foto-principal";
 import { type EntradaPedido, type ProdutoPedido } from "@/lib/pedido-oc-lote";
 
 export type Opt = { id: string; nome: string };
@@ -120,8 +121,8 @@ export type ProdutoDraft = {
   // `salvar_precos_fixo_produto_acabado` logo depois (ver `planejarPrecosFixo`).
   preco_atacado_fixo: number | null;
   preco_varejo_fixo: number | null;
-  // Foto PRÓPRIA do produto (#2.4) — path no bucket "oc-tecido" (como o Importado). O thumb do
-  // card usa esta com fallback pra do modelo espelho.
+  // Foto PRÓPRIA do produto (#2.4) — path no bucket "modelos" (prefixo fotos_modelo; até 15/set/2026 subia em "oc-tecido", `<loja>/produto-acabado/…`: legado, conta como
+  // ausente — ver `fontesDeProduto`). O thumb do card usa esta com fallback para a hierarquia do modelo espelho (`espelhoFoto`).
   foto_url: string | null;
   modelo_id: string | null;
   // Família de produtos (colecao_mixes). Read-only aqui — associada pelo EditarMixDialog (#4b),
@@ -137,11 +138,10 @@ export type ProdutoDraft = {
   // sozinho quando "Tamanho em" troca (Regerar é ação explícita no Planejamento); usado só pro aviso âmbar
   // "SKUs já gerados não mudam..." quando o valor foi trocado NESTA edição. 0 sem card ou sem SKU nenhum.
   modeloSkusCount: number;
-  // Hierarquia de imagem do espelho (foto do modelo → desenho técnico → croqui), MESMA regra
-  // do Plan. Tecido (`PlanTecidoSheet.tsx`) — consumida por `ModeloResumoFoto` (`fontes`, ela
-  // mesma escolhe a 1ª truthy + trata PDF). Produto sem espelho (`modelo_id` null) = [null,
-  // null, null] → placeholder.
-  modeloThumbFontes: (string | null)[];
+  // Foto do espelho (as 4 colunas do embed `modelo:modelo_id`: fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia) — SÓ LEITURA, FORA do `chaveDirty` e do
+  // payload de salvar. A foto do produto é `fontesDeProduto(foto_url, espelhoFoto)` (`@/lib/foto-principal`: a `foto_url` própria vence; sem ela, modelo > croqui > desenho
+  // técnico > referência). Produto sem espelho (`modelo_id` null) = null → só a `foto_url` (ou placeholder).
+  espelhoFoto: FontesFoto | null;
   // F4a T2 — espelho SÓ-LEITURA do kanban do card (embed `modelo:modelo_id`): alimenta o selo da etapa + o
   // "Mover para…" (`MoverEtapaMenu`). FORA do `chaveDirty` — a etapa se move por RPC, não pelo Salvar. Opcionais
   // (fixtures antigas não os têm): ausente = null/false (nunca "assume enviado", ver `modeloKanbanDoEmbed`).

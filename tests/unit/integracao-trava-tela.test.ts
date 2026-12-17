@@ -1629,7 +1629,7 @@ describe("Tarefa 5 — Produto Acabado: SELECT + embed do Sheet", () => {
   it("SELECT_PRODUTO traz tamanho_tipo do produto E o embed do modelo (tamanho_tipo, modelo_skus(count))", () => {
     expect(s).toMatch(/foto_url, tamanho_tipo,/);
     // F4a T2: o embed ganhou os 5 campos do kanban do card (selo da etapa + filtro de reprovados) logo depois do `modelo_skus(count)`.
-    expect(s).toMatch(/modelo:modelo_id\(preco_venda, preco_atacado, linha_id, fotos_modelo, desenho_tecnico_url, croqui_url, tamanho_tipo, modelo_skus\(count\),\s*status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado\)/);
+    expect(s).toMatch(/modelo:modelo_id\(preco_venda, preco_atacado, linha_id, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, tamanho_tipo, modelo_skus\(count\),\s*status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado\)/);
   });
   it("rowToDraft: card com modelo_id usa o tamanho_tipo DO MODELO; sem card, o do próprio produto (P-119 A)", () => {
     expect(s).toMatch(/const tamanhoTipo = \(row\.modelo_id \? row\.modelo\?\.tamanho_tipo : row\.tamanho_tipo\) \?\? null;/);
@@ -1683,7 +1683,7 @@ describe("Fix round L-4 — RENDER real: ProdutoCard (Produto Acabado) — toggl
       tamanho_tipo: "letra", tamanho_tipo_base: "letra", modeloSkusCount: 0,
       variantes: [{ ordem: 1, cor_id: null, cor_apelido_id: null, peso: 1, qtd: 10 }],
       modeloPrecoVenda: null, modeloPrecoAtacado: null, modeloLinhaId: null,
-      modeloThumbFontes: [null, null, null], oc: null,
+      espelhoFoto: null, oc: null,
       ...over,
     };
   }
@@ -1816,7 +1816,7 @@ describe("Tarefa 6 — Produto Importado: SELECT + embed + lote 'Criar cards' sa
   const s = ler("src/components/produto-importado/ProdutoImportadoSheet.tsx");
   it("SELECT_PRODUTO_IMPORTADO embed do modelo traz tamanho_tipo + modelo_skus(count) (tamanho_tipo do PRÓPRIO produto já vem pelo '*')", () => {
     // F4a T4: o embed ganhou os 5 campos do kanban do card (selo da etapa + filtro de reprovados) logo depois do `modelo_skus(count)`.
-    expect(s).toMatch(/"modelo:modelo_id\(preco_venda, tamanho_tipo, linha_id, modelo_skus\(count\), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado\)"/);
+    expect(s).toMatch(/"modelo:modelo_id\(preco_venda, tamanho_tipo, linha_id, modelo_skus\(count\), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia\)"/);
   });
   it("draftDeRow resolve a fonte: card com modelo usa o tamanho_tipo DO MODELO; sem card, o do próprio produto (P-119 A)", () => {
     expect(s).toMatch(/const tamanhoTipo = \(\(r\.modelo_id \? r\.modelo\?\.tamanho_tipo : r\.tamanho_tipo\) \?\? null\)/);

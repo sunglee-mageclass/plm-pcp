@@ -30,7 +30,7 @@ import { OcSecTitle } from "@/components/oc-tecido/OcTecidoForm";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { useRequerModulo } from "@/hooks/useRequerModulo";
-import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { juntarConflitos, baseComLinhaResolvida } from "@/lib/colab/conflitos-pendentes";
 import type { Conflito } from "@/lib/colab/merge";
@@ -82,7 +82,7 @@ type Acao = { tipo: "salvar" } | { tipo: "receber"; itemTempId: string } | { tip
 const mesmoJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function Thumb({ path, alt }: { path: string | null; alt: string }) {
-  const url = useSignedUrl(path, "modelos");
+  const { url } = useFotoUrl(path); // bucket `modelos`; PDF = imagem-irmã (o caminho já vem escolhido pela hierarquia, `fontesDeProduto`)
   if (!url) return null;
   return <img src={url} alt={alt} className="h-10 w-10 shrink-0 rounded border object-cover" />;
 }

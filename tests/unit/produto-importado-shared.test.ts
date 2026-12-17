@@ -712,7 +712,7 @@ const basePA = (over: Partial<ProdutoDraft> = {}): ProdutoDraft => ({
   markup_atacado: 2, markup_varejo: null, preco_atacado_fixo: null, preco_varejo_fixo: 298,
   foto_url: "foto-a.jpg", modelo_id: "m1", mix_id: null,
   variantes: [{ ordem: 1, cor_id: "c-azul", cor_apelido_id: null, peso: 1, qtd: 10 }],
-  modeloPrecoVenda: null, modeloPrecoAtacado: null, modeloLinhaId: null, modeloThumbFontes: [null, null, null],
+  modeloPrecoVenda: null, modeloPrecoAtacado: null, modeloLinhaId: null, espelhoFoto: null,
   oc: null,
   ...over,
 });

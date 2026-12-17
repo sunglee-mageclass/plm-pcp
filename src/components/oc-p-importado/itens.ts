@@ -10,6 +10,7 @@
 //   - `status` do item e do cabeçalho NÃO são do rascunho: seguem sempre o servidor (S6). O mesmo vale para o landed: é derivado no
 //     servidor a partir das etapas (`_imp_recalcular_landed_real_oc`) — a tela NUNCA o recalcula, só o mostra.
 import { cadeiaValores } from "@/lib/produto-acabado";
+import { fontesDeProduto } from "@/lib/foto-principal";
 import { payloadDataNota } from "@/lib/nota-entrada";
 import { novoTempId, pathCelulaItem, CAMPOS_GRADE_PA } from "@/components/oc-p-acabado/itens";
 import type { CabecalhoImpDraft, EtapaDraft, GradeDetalhe, OcImportadoStatus, VarianteDraft } from "./shared";
@@ -88,7 +89,7 @@ function normalizaProporcao(v: unknown): Record<string, number> {
   return out;
 }
 
-/** Linha de `ocs_importado_itens` (com o embed opcional `produto:produto_importado_id(ref, foto_url)`) → item do rascunho. */
+/** Linha de `ocs_importado_itens` (com o embed opcional `produto:produto_importado_id(ref, foto_url, modelo:modelo_id(<4 colunas de foto>))`) → item do rascunho. */
 export function itemDeRow(row: any): ItemOcImp {
   const id = String(row.id);
   return {
@@ -119,7 +120,8 @@ export function itemDeRow(row: any): ItemOcImp {
     devolucao: str(row.devolucao),
     revisao: str(row.revisao),
     produtoRef: row.produto?.ref ?? null,
-    fotoPath: row.produto?.foto_url ?? null,
+    // A foto do produto = a própria (`foto_url`, bucket `modelos`; a antiga em `oc-tecido` conta como ausente) ou, sem ela, a hierarquia do card espelho — `fontesDeProduto`.
+    fotoPath: fontesDeProduto(row.produto?.foto_url, row.produto?.modelo),
   };
 }
 

@@ -3,8 +3,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { itensDeRows, type ItemOcPa } from "./itens";
 import { DEFAULT_TAMANHOS } from "./shared";
 
-/** Cabeçalho + itens, com o REF e a foto do produto vinculado de cada item (embed por FK). */
-export const SELECT_OC = "*, itens:ocs_p_acabado_itens(*, produto:produto_acabado_id(ref, modelo:modelo_id(fotos_modelo)))";
+/** Cabeçalho + itens, com o REF e a foto do produto vinculado de cada item (embed por FK): a `foto_url` do produto + as 4 colunas de foto do card espelho (hierarquia de foto, `fontesDeProduto`). */
+export const SELECT_OC =
+  "*, itens:ocs_p_acabado_itens(*, produto:produto_acabado_id(ref, foto_url, modelo:modelo_id(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia)))";
 
 export type DadosOc = { oc: any; itens: ItemOcPa[] };
 

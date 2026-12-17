@@ -10,6 +10,7 @@ import { ratearPorPeso, custoLanded, cadeiaMarkup, type EntradaLanded, type Etap
 import type { Conflito } from "@/lib/colab/merge";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { Distribuicao } from "@/lib/distribuicao-produto";
+import type { FontesFoto } from "@/lib/foto-principal";
 import { erroCotacaoEtapas } from "@/lib/importado-etapas";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { colunasTravadas } from "@/lib/integracao/trava";
@@ -153,6 +154,9 @@ export type ProdutoImportadoDraft = {
   modeloOrdemEnviada?: boolean;
   modeloOrigem?: string | null;
   modeloLancado?: boolean;
+  /** Foto do espelho (as 4 colunas do embed `modelo:modelo_id`) — SÓ LEITURA, FORA do `chaveDirty` e do payload. A foto do card é `fontesDeProduto(foto_url, espelhoFoto)`
+   *  (`@/lib/foto-principal`: a `foto_url` própria vence; sem ela, modelo > croqui > desenho técnico > referência). `null` = produto sem card. */
+  espelhoFoto: FontesFoto | null;
   /** [urg R13] OC vinculada (1 ativa por produto) — `undefined`/`null` = sem OC. Só leitura. */
   oc?: OcImportadoInfo | null;
   variantes: VarianteImportadoDraft[];
@@ -210,6 +214,7 @@ export function emptyDraft(colecaoId: string | null, subcolecao: string | null):
     statusProduto: null,
     statusProdutoBase: null,
     modeloSkusCount: 0,
+    espelhoFoto: null,
     variantes: [{ ordem: 1, cor_id: null, cor_apelido_id: null, peso: 1, qtd: 0, _touched: false }],
     etapas: [
       { ordem: 1, rotulo: "Sinal", base: "mercadoria", percentual: 30, data_vencimento: null, cotacao: 0 },

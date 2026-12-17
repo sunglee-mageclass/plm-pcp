@@ -2,7 +2,7 @@
 // Nasceu no E1 (delta da sobra, D4) para o diálogo de confirmação; agora é a ordem de TODAS as telas/impressões — a ordem antiga do `EditarMixDialog`/`ModeloResumoFoto` (foto → desenho técnico → croqui) deixou de valer;
 // o que ainda não migrou fica em `PENDENTES` de `foto-hierarquia-antidrift.test.ts` (zera até a T5). Integração/API/Exportar seguem só com a foto do modelo (decisão do dono, 17/dez; fora desta fonte).
 import { describe, it, expect } from "vitest";
-import { fotoPrincipal, fonteParaCaminho, fontesDaVaga, fontesDeProduto } from "@/lib/foto-principal";
+import { fotoPrincipal, fonteParaCaminho, fontesDaVaga, fontesDeProduto, espelhoFotoDoModelo } from "@/lib/foto-principal";
 
 describe("fotoPrincipal — modelo > croqui > desenho técnico > referência", () => {
   const todas = { fotos_modelo: ["t/mod1.jpg", "t/mod2.jpg"], croqui_url: "t/croqui.jpg", desenho_tecnico_url: "t/desenho.jpg", fotos_referencia: ["t/ref1.jpg"] };
@@ -90,6 +90,36 @@ describe("fontesDeProduto — o PRÓPRIO produto (foto_url) vence; sem ele cai n
     const nova = "11111111-2222-3333-4444-555555555555/fotos_modelo/1700000000-produto-acabado.jpg";
     expect(fontesDeProduto(nova, { croqui_url: "c.jpg" })).toBe(nova);
     expect(fontesDeProduto("t/produto-acabado.jpg", { croqui_url: "c.jpg" })).toBe("t/produto-acabado.jpg");
+  });
+  it("F10 — o card de Produto IMPORTADO também subiu no oc-tecido (`<loja>/produto-importado/…`, 4–15/set/2026, commit c28362fd → d826b54e): mesmo tratamento do F4", () => {
+    const legado = "11111111-2222-3333-4444-555555555555/produto-importado/1700000000-foto.jpg";
+    expect(fontesDeProduto(legado, { croqui_url: "c.jpg" })).toBe("c.jpg");
+    expect(fontesDeProduto(legado, { fotos_modelo: ["m.jpg"], croqui_url: "c.jpg" })).toBe("m.jpg");
+    expect(fontesDeProduto(legado, null)).toBeNull();
+    expect(fontesDeProduto(`  ${legado}  `, { fotos_referencia: ["r.jpg"] })).toBe("r.jpg");
+  });
+  it("F10 — a foto NOVA e o nome do arquivo `produto-importado.jpg` seguem valendo (a regra olha o SEGMENTO, não o nome)", () => {
+    const nova = "11111111-2222-3333-4444-555555555555/fotos_modelo/1700000000-produto-importado.jpg";
+    expect(fontesDeProduto(nova, { croqui_url: "c.jpg" })).toBe(nova);
+    expect(fontesDeProduto("t/produto-importado.jpg", { croqui_url: "c.jpg" })).toBe("t/produto-importado.jpg");
+    expect(fontesDeProduto("t/meu-produto-importado/x.jpg", { croqui_url: "c.jpg" })).toBe("t/meu-produto-importado/x.jpg");
+  });
+});
+
+describe("espelhoFotoDoModelo — o espelho de foto do PA/PI (as 4 colunas do embed `modelo:modelo_id`); null = produto sem card", () => {
+  it("sem card (embed nulo/ausente) = null", () => {
+    expect(espelhoFotoDoModelo(null)).toBeNull();
+    expect(espelhoFotoDoModelo(undefined)).toBeNull();
+  });
+  it("leva SÓ as 4 colunas de foto (o resto do embed — preço, kanban — não vai junto) e normaliza ausentes para null", () => {
+    const embed = { preco_venda: 99, status_desenvolvimento: "x", fotos_modelo: ["m.jpg"], croqui_url: "c.jpg", desenho_tecnico_url: "d.jpg", fotos_referencia: ["r.jpg"] };
+    expect(espelhoFotoDoModelo(embed)).toEqual({ fotos_modelo: ["m.jpg"], croqui_url: "c.jpg", desenho_tecnico_url: "d.jpg", fotos_referencia: ["r.jpg"] });
+    expect(espelhoFotoDoModelo({})).toEqual({ fotos_modelo: null, croqui_url: null, desenho_tecnico_url: null, fotos_referencia: null });
+  });
+  it("o espelho + fontesDeProduto = a mesma escolha da hierarquia (modelo > croqui > desenho técnico > referência) [RF-4]", () => {
+    expect(fontesDeProduto(null, espelhoFotoDoModelo({ croqui_url: "c.jpg", desenho_tecnico_url: "d.jpg" }))).toBe("c.jpg");
+    expect(fontesDeProduto(null, espelhoFotoDoModelo({}))).toBeNull();
+    expect(fontesDeProduto("  ", espelhoFotoDoModelo(null))).toBeNull();
   });
 });
 

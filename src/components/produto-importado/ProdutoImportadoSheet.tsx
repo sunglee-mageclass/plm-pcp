@@ -50,6 +50,7 @@ import { resumoProduto } from "@/lib/produto-resumo";
 import { ResumoVendaDuplo } from "@/components/shared/ResumoVendaDuplo";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
+import { espelhoFotoDoModelo } from "@/lib/foto-principal";
 import { useIntegracaoEstados } from "@/hooks/useIntegracaoEstado";
 import { colunasTravadas, ehErroIntegracaoTravado, estadoIntegracaoFresco, invalidarEstadoSeTravado } from "@/lib/integracao/trava";
 
@@ -57,9 +58,10 @@ type SubRow = { id: string; nome: string; ordem: number };
 
 // F4a T4 — mapa de condições vazio ESTÁVEL (referência fixa: não invalida memos dos cards enquanto carrega).
 const KANBAN_COND_VAZIO: Record<string, Record<string, boolean>> = {};
-// Campos do draft que são ESPELHO só-leitura do kanban do card (não entram no `chaveDirty` nem no aviso de colab).
+// Campos do draft que são ESPELHO só-leitura do card (não entram no `chaveDirty` nem no aviso de colab): o kanban (etapa) e a foto do espelho (`espelhoFoto`: anexar
+// a foto do produto muda `modelos.fotos_modelo` pelo gatilho `_sync_foto_modelo_do_produto` — o rascunho adota o valor novo, mas isso NÃO é "outra pessoa mudou").
 const CAMPOS_KANBAN_ESPELHO: ReadonlySet<string> = new Set([
-  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado",
+  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado", "espelhoFoto",
 ]);
 
 // BUG-1 fix (colab Fase 3, achado QA task-25): `_salvar_produto_importado_core` APAGA e
@@ -82,7 +84,8 @@ const SELECT_PRODUTO_IMPORTADO =
   "variantes:produto_importado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao), " +
   "etapas:produto_importado_etapas(ordem, rotulo, base, percentual, data_vencimento, cotacao), " +
   // F4a T4: + os 5 campos do kanban do card (selo da etapa + "Mover para…"; espelho só-leitura, fora do `chaveDirty`).
-  "modelo:modelo_id(preco_venda, tamanho_tipo, linha_id, modelo_skus(count), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado)" +
+  // + as 4 colunas de foto do card (espelho SÓ-LEITURA da foto do produto; `fontesDeProduto`, hierarquia de foto — fora do `chaveDirty`).
+  "modelo:modelo_id(preco_venda, tamanho_tipo, linha_id, modelo_skus(count), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia)" +
   // [urg R13 T6] OC do produto = o ITEM dele (`oc_item`) + o cabeçalho + o nº de produtos da OC: o card mostra o chip e o assistente
   // sabe quem já tem OC. Fora do `chaveDirty`.
   ", " + EMBED_OC_ITEM_PI;
@@ -171,6 +174,8 @@ type ProdutoImportadoRow = {
     /** F4a T4 — kanban do card (só-leitura). */
     status_desenvolvimento?: string | null; status_planejamento?: string | null; ordem_criacao_enviada?: boolean | null;
     origem?: string | null; lancado?: boolean | null;
+    /** Foto do card (hierarquia de foto) — só leitura. */
+    fotos_modelo?: string[] | null; croqui_url?: string | null; desenho_tecnico_url?: string | null; fotos_referencia?: string[] | null;
   } | null;
   /** [urg R13 T6] embed `oc_item` — o item deste produto na OC (no máximo 1: gatilho de 1 OC por produto). */
   oc_item?: OcItemEmbedRow[] | null;
@@ -249,6 +254,8 @@ function draftDeRow(r: ProdutoImportadoRow): ProdutoImportadoDraft {
     modeloOrdemEnviada: r.modelo?.ordem_criacao_enviada === true,
     modeloOrigem: r.modelo?.origem ?? null,
     modeloLancado: r.modelo?.lancado === true,
+    // Foto do espelho (as 4 colunas; só leitura, fora do `chaveDirty`/payload): a foto do card é `fontesDeProduto(foto_url, espelhoFoto)`.
+    espelhoFoto: espelhoFotoDoModelo(r.modelo),
     oc: ocInfoDeItens(r.oc_item, "importado"),
     variantes: variantes.length > 0 ? variantes.map((v) => ({ ...v, _touched: false })) : base.variantes,
     // B2 (L8, P-207 A): produto sem etapas no banco (criado pelo Planejamento com `_etapas: []`, "Limpar", novo) recebe

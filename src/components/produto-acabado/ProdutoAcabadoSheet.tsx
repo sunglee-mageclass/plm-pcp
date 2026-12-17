@@ -49,6 +49,7 @@ import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
 import type { EmpresaFornecedor } from "@/components/shared/FornecedorSelect";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
+import { espelhoFotoDoModelo } from "@/lib/foto-principal";
 import { useIntegracaoEstados } from "@/hooks/useIntegracaoEstado";
 import { colunasTravadas, ehErroIntegracaoTravado, estadoIntegracaoFresco, invalidarEstadoSeTravado } from "@/lib/integracao/trava";
 
@@ -56,9 +57,10 @@ type SubRow = { id: string; nome: string; ordem: number };
 
 // F4a T2 — mapa de condições vazio ESTÁVEL (referência fixa: não invalida memos dos cards enquanto carrega).
 const KANBAN_COND_VAZIO: Record<string, Record<string, boolean>> = {};
-// Campos do draft que são ESPELHO só-leitura do kanban do card (não entram no `chaveDirty` nem no aviso de colab).
+// Campos do draft que são ESPELHO só-leitura do card (não entram no `chaveDirty` nem no aviso de colab): o kanban (etapa) e a foto do espelho (`espelhoFoto`: anexar
+// a foto do produto muda `modelos.fotos_modelo` pelo gatilho `_sync_foto_modelo_do_produto` — o rascunho adota o valor novo, mas isso NÃO é "outra pessoa mudou").
 const CAMPOS_KANBAN_ESPELHO: ReadonlySet<string> = new Set([
-  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado",
+  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado", "espelhoFoto",
 ]);
 
 // Agrupamento das lanes do canvas — COMBINÁVEL via checkboxes (item 1 do refino, ago/2026;
@@ -162,13 +164,9 @@ function rowToDraft(row: any): ProdutoDraft {
     modeloPrecoVenda: row.modelo?.preco_venda != null ? Number(row.modelo.preco_venda) : null,
     modeloPrecoAtacado: row.modelo?.preco_atacado != null ? Number(row.modelo.preco_atacado) : null,
     modeloLinhaId: row.modelo?.linha_id ?? null,
-    // hierarquia de imagem: foto de modelo → desenho técnico → croqui (mesma leitura do
-    // Plan. Tecido, `PlanTecidoSheet.tsx`) — `ModeloResumoFoto` escolhe a 1ª truthy.
-    modeloThumbFontes: [
-      Array.isArray(row.modelo?.fotos_modelo) ? row.modelo.fotos_modelo[0] ?? null : null,
-      row.modelo?.desenho_tecnico_url ?? null,
-      row.modelo?.croqui_url ?? null,
-    ],
+    // Foto do espelho (as 4 colunas; SÓ LEITURA, fora do `chaveDirty` e do payload): a foto do produto é `fontesDeProduto(foto_url, espelhoFoto)` — modelo > croqui > desenho
+    // técnico > referência (fonte única `@/lib/foto-principal`). Sem card (`modelo` null) = null.
+    espelhoFoto: espelhoFotoDoModelo(row.modelo),
     // F4a T2 — kanban do espelho (só-leitura; fora do `chaveDirty`). Sem card (`modelo` null) = null/false.
     modeloStatusDev: row.modelo?.status_desenvolvimento ?? null,
     modeloStatusPlan: row.modelo?.status_planejamento ?? null,
@@ -186,7 +184,7 @@ const SELECT_PRODUTO = `
   grade_proporcao, qtd_total, valor_unitario, desconto_pct, insumos_total,
   markup_atacado, markup_varejo, preco_atacado_fixo, preco_varejo_fixo, modelo_id, mix_id, foto_url, tamanho_tipo, status, linha_id,
   variantes:produto_acabado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao),
-  modelo:modelo_id(preco_venda, preco_atacado, linha_id, fotos_modelo, desenho_tecnico_url, croqui_url, tamanho_tipo, modelo_skus(count),
+  modelo:modelo_id(preco_venda, preco_atacado, linha_id, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, tamanho_tipo, modelo_skus(count),
     status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado),
   ${EMBED_OC_ITEM_PA}
 `;

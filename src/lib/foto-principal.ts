@@ -30,10 +30,25 @@ export function fotoPrincipal(m: FontesFoto): string | null {
 export const fonteParaCaminho = (f: FonteFoto): string | null => (typeof f === "string" ? caminho(f) : f && typeof f === "object" ? fotoPrincipal(f) : null);
 
 /**
- * `foto_url` do PA/PI no bucket ANTIGO (`<loja>/produto-acabado/…`, `oc-tecido`, set/2026): o card passou a subir em `modelos` (15/set) e nenhuma migration moveu os objetos —
- * assinar esse caminho em `modelos` falha. Conta como AUSENTE (cai na hierarquia do espelho = o que o card já mostrava) — F4, 17/dez; mover os objetos = backlog.
+ * `foto_url` do PA/PI no bucket ANTIGO (`<loja>/produto-acabado/…` ou `<loja>/produto-importado/…`, `oc-tecido`, set/2026): o card subiu assim até 15/set (commits c28362fd/d7fca871 →
+ * d826b54e) e depois passou a subir em `modelos`; nenhuma migration moveu os objetos — assinar esse caminho em `modelos` falha. Conta como AUSENTE (cai na hierarquia do espelho =
+ * o que o card já mostrava) — F4 (PA) e F10 (PI), 17/dez; mover os objetos = backlog. A regra olha o SEGMENTO da pasta, nunca o nome do arquivo.
  */
-const ehFotoLegadaDoProduto = (p: string): boolean => /(^|\/)produto-acabado\//i.test(p);
+const ehFotoLegadaDoProduto = (p: string): boolean => /(^|\/)produto-(acabado|importado)\//i.test(p);
+
+/**
+ * O espelho de foto de um produto comprado (PA/PI): as 4 colunas do embed `modelo:modelo_id(…)` — nada além delas (preço, kanban… não vão junto). `null` = produto SEM card.
+ * Só leitura: nunca entra em `chaveDirty` nem no payload de salvar.
+ */
+export const espelhoFotoDoModelo = (m: FontesFoto | null | undefined): FontesFoto | null =>
+  m
+    ? {
+        fotos_modelo: m.fotos_modelo ?? null,
+        croqui_url: m.croqui_url ?? null,
+        desenho_tecnico_url: m.desenho_tecnico_url ?? null,
+        fotos_referencia: m.fotos_referencia ?? null,
+      }
+    : null;
 
 /**
  * A foto do PRODUTO comprado (PA/PI) — card, picker e OC mostram a MESMA: a `foto_url` do próprio produto vence; sem ela (vazia ou legada), a hierarquia do card espelho
