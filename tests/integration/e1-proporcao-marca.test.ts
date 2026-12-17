@@ -80,7 +80,16 @@ async function prepara(c: PgClient, o: { sem340?: boolean } = {}): Promise<void>
   await c.query("SET LOCAL statement_timeout = '240s'");
   await aplicaE1(c, "180000");
   await voltaE1SePreciso(c, "330000"); // se a cópia já tiver a 340000 viva, desfaz (LIFO) — e a aplica de novo abaixo
-  if (!o.sem340) await aplicarArquivo(c, MIG);
+  if (o.sem340) {
+    // Cópia com a 340000 APLICADA de vez: `voltaE1SePreciso` só roda o `_down` (FREIO: função NEUTRA, gatilho FICA). O estado "de hoje" (função e gatilho AUSENTES) pede também o `_down_drop`, aqui dentro da txn revertida.
+    const resta = await um<{ r: boolean }>(c, `SELECT to_regprocedure($1) IS NOT NULL OR EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = $2 AND tgrelid = 'public.modelos'::regclass) AS r`, [SIG, GATILHO]);
+    if (resta.r) {
+      await aplicarArquivo(c, DOWN);
+      await aplicarArquivo(c, DROP);
+    }
+  } else {
+    await aplicarArquivo(c, MIG);
+  }
   await semJwt(c, () => c.query(`UPDATE public.tenant_config SET tamanhos_grade = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(GRADE_6)]));
 }
 
@@ -406,7 +415,8 @@ describe.skipIf(!RODA)("E1 re-revisão I-1 — a guarda da proporção × marca 
       const q = (g: unknown, t: number, p: unknown, tipo: string | null) =>
         um<{ a: boolean }>(c, `SELECT public._e1_sobra_aceita($1::jsonb, $2, $3::jsonb, public._e1_tamanhos_loja($4), $5) AS a`, [J(g), t, J(p), T, tipo]).then((r) => r.a);
       for (const [g, t, p, esperado] of [[G7272, 74, PROP_1233, true], [G7272, 74, PROP_1111, false], [G18, 74, PROP_1111, true], [G7272, 74, {}, false]] as const) {
-        const r = await Promise.all((["letra", "numero", null] as const).map((tipo) => q(g, t, p, tipo)));
+        const r: boolean[] = [];
+        for (const tipo of ["letra", "numero", null] as const) r.push(await q(g, t, p, tipo)); // sequencial: 1 query por vez no mesmo client
         expect(r, JSON.stringify([t, p])).toEqual([esperado, esperado, esperado]);
       }
     });
@@ -443,8 +453,13 @@ describe.skipIf(!RODA)("E1 re-revisão I-1 — a guarda da proporção × marca 
     });
   });
 
-  it("travas da ida: EXATAMENTE 1 ShareRowExclusiveLock em public.modelos (o CREATE TRIGGER), nenhuma trava de tabela nova em outra tabela de public e NADA em auth/storage/realtime; a 340000 não toca dado", async () => {
+  it("travas da ida: EXATAMENTE 1 ShareRowExclusiveLock em public.modelos (o CREATE TRIGGER), nenhuma trava de tabela nova em outra tabela de public e NADA em auth/storage/realtime; a 340000 não toca dado", async (ctx) => {
     await withTx(async (c) => {
+      // Ruling 91: a medida por DIFERENÇA de `pg_locks` só vale partindo do estado limpo. Com a 340000 já viva na txn (cópia com ela aplicada de vez, ou o gancho `E1_PROPORCAO_TXN=1`) a txn já segura a trava de
+      // `modelos` (e o `_down_drop` do `prepara({sem340})` ainda pega o DROP TRIGGER + auth/storage/realtime): a diferença não mede a ida. Nesse estado o caso PULA (o estado limpo é o do banco sem a 340000).
+      await c.query("SET LOCAL statement_timeout = '240s'");
+      await aplicaE1(c, "180000");
+      if (await e1Viva(c, M340)) ctx.skip("340000 já viva na cópia/gancho: a medida de travas só vale no estado limpo (Ruling 91)");
       await prepara(c, { sem340: true });
       const locks = async () =>
         (
@@ -457,8 +472,9 @@ describe.skipIf(!RODA)("E1 re-revisão I-1 — a guarda da proporção × marca 
       const nAntes = (await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.modelo_grades")).n;
       await aplicarArquivo(c, MIG);
       const depois = await locks();
-      expect(depois.filter((k) => !antes.includes(k))).toEqual(["public.modelos|ShareRowExclusiveLock"]);
-      expect(depois.filter((k) => /^(auth|storage|realtime)\./.test(k))).toEqual([]);
+      const novas = depois.filter((k) => !antes.includes(k));
+      expect(novas).toEqual(["public.modelos|ShareRowExclusiveLock"]);
+      expect(novas.filter((k) => /^(auth|storage|realtime)\./.test(k))).toEqual([]);
       expect((await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.modelo_grades")).n).toBe(nAntes);
     });
   });
