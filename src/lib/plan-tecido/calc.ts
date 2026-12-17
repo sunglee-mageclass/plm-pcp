@@ -32,8 +32,19 @@ export function custoMateriaisPrevisto(slot: PtSlot): number {
 export const fmtMetros = (n: number): string =>
   (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
-export const necessidadeVariante = (consumo: number, gradeTotal: number, mult: number): number =>
-  (Number(consumo) || 0) * (Number(gradeTotal) || 0) * (Number(mult) || 0);
+/** FONTE ÚNICA da conta de metros de tecido (LOSS no Plan. Tecido): consumo × (1 + perda/100) × grade × multiplicador, SEM arredondar.
+ *  Espelho EXATO de `public._plan_tecido_metros_variante(consumo, loss, grade, mult)` (mesma ordem de parâmetros; anti-drift pela fixture
+ *  `tests/fixtures/loss-tecido-casos.ts`). Como o SQL (`coalesce`): consumo/perda/grade inválidos valem 0 e o multiplicador AUSENTE
+ *  (null/undefined) vale 1 — multiplicador 0 continua 0. Mudou a regra? Mude SQL, TS e a fixture. */
+export const metrosVariante = (consumo: number, loss: number, grade: number, mult: number): number =>
+  (Number(consumo) || 0) * (1 + (Number(loss) || 0) / 100) * (Number(grade) || 0) * (mult == null ? 1 : Number(mult) || 0);
+
+/** Necessidade de UMA variante. O 4º parâmetro (perda, %) é opcional: sem ele = sem perda (os chamadores antigos seguem iguais). */
+export const necessidadeVariante = (consumo: number, gradeTotal: number, mult: number, loss = 0): number =>
+  metrosVariante(consumo, loss, gradeTotal, mult);
+
+/** Perda (%) válida: 0..100; vazio/NaN/texto inválido = 0. A tela clampa ao digitar (o servidor não valida — paridade com o card). */
+export const clampLoss = (n: unknown): number => Math.min(100, Math.max(0, Number(n) || 0));
 
 /** Metros de necessidade de UM slot, filtrando os materiais por papel (tecido/forro/qualquer). */
 export function slotMetros(slot: PtSlot, papel?: "tecido" | "forro"): number {
