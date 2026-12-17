@@ -343,6 +343,17 @@ describe("Manual — Plan. Tecido: Distribuir por loja, forro 'atende a' e Repli
       expect(t).not.toMatch(/não vão para o novo card|não vai para o novo card/);
     }
   });
+
+  it("Replicar: vaga sem card que já tem dados da pessoa não é reaproveitada; sem vaga vazia o Replicar cria uma vaga a mais (pode passar do alvo do OTB) — nas 2 telas do Manual (Debugger O-1, re-revisão M-1)", () => {
+    const intro = introDe(PT, "replicar");
+    const passos = ajuda(PT, "como-usar", "replicar-passos");
+    for (const t of [intro, passos]) {
+      expect(t).toMatch(/vaga sem card que já tem dados seus[^"]*não é reaproveitada/);
+      expect(t).toMatch(/próxima vaga vazia/);
+      expect(t).toMatch(/cria uma vaga a mais/);
+      expect(t).toMatch(/passar do alvo do OTB/);
+    }
+  });
 });
 
 describe("Manual — Produto Acabado/Importado, OC de Produto Acabado e Direcionamento: continuam repartindo (a soma fecha)", () => {

@@ -341,7 +341,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "No canvas, selecione um ou mais cards internos (já materializados) e clique em “Replicar” na barra de seleção.",
           "Escolha a Coleção e a Subcoleção de destino.",
-          "Confirme em “Replicar (N)”. A cópia leva tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e nasce como nova versão do original; Título e Preço anterior nascem no automático. Toda cor do tecido vem para o novo card: a cor com 0 pç vem sem a linha de grade (sem peças). Uma sobra já confirmada no original vai junto, com a confirmação original (quem e quando).",
+          "Confirme em “Replicar (N)”. A cópia leva tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e nasce como nova versão do original; Título e Preço anterior nascem no automático. Toda cor do tecido vem para o novo card: a cor com 0 pç vem sem a linha de grade (sem peças). Uma sobra já confirmada no original vai junto, com a confirmação original (quem e quando). Uma vaga sem card que já tem dados seus (plano de tecido, nome, preço, categoria…) não é reaproveitada: a cópia vai para a próxima vaga vazia e, se não houver nenhuma, o Replicar cria uma vaga a mais — então o total de vagas do grupo pode passar do alvo do OTB.",
         ] },
       ] },
       { campo: "criar-cards", rotulo: "Como criar cards a partir das vagas", ajuda: [
@@ -449,7 +449,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
   {
     id: "replicar",
     titulo: "Replicar card(s)",
-    intro: [p("A partir da seleção de cards no canvas, replica um ou mais produtos internos para outra coleção/subcoleção: copia tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e cria uma nova versão do original. Título e Preço anterior NÃO são copiados — a cópia nasce com os dois no automático. Toda cor do tecido vem para o novo card: a cor com 0 pç vem sem a linha de grade (sem peças). Uma sobra já confirmada no original vai junto, com a confirmação original (quem e quando).")],
+    intro: [p("A partir da seleção de cards no canvas, replica um ou mais produtos internos para outra coleção/subcoleção: copia tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e cria uma nova versão do original. Título e Preço anterior NÃO são copiados — a cópia nasce com os dois no automático. Toda cor do tecido vem para o novo card: a cor com 0 pç vem sem a linha de grade (sem peças). Uma sobra já confirmada no original vai junto, com a confirmação original (quem e quando). Uma vaga sem card que já tem dados seus (plano de tecido, nome, preço, categoria…) não é reaproveitada: a cópia vai para a próxima vaga vazia e, se não houver nenhuma, o Replicar cria uma vaga a mais — então o total de vagas do grupo pode passar do alvo do OTB.")],
   },
 ];
 
