@@ -284,7 +284,9 @@ describe("fonte: fiação do Plan. Tecido", () => {
     expect(sheet).toContain("avisoSkuTamanho={avisoSkuTamanhoDe(slot)}");
     expect(sheet).toContain("const arvorePayload = comOrdemDasVagas(semPrecoNasVagasComCard(normalizarCategoriasAuto(marca.arvore,"); // L7 D-3: slot_index = posição
     expect(sheet).toContain("invalidarEstadoSeTravado(qc, e);");
-    expect(sheet).toContain("tamanho_tipo: slot.tamanho_tipo ?? null,");
+    // o "criar card" manda o "Tamanho em" da vaga: o `_slots` sai de `slotParaCriarCard` (salvar-cards.ts; Debugger O-6 — o mesmo helper leva o `mix_id`), nos 2 pontos da tela
+    expect(sheet).toContain("slotParaCriarCard(slot, subcolecaoId,");
+    expect(ler("src/lib/plan-tecido/salvar-cards.ts")).toContain("tamanho_tipo: slot.tamanho_tipo ?? null,");
     expect(sheet).toContain("planBaseRef.current = arvoreSalvaRef.current ?? arvore;");
     // eco do save: a árvore salva chega ANTES dos modelos com o "Tamanho em" novo (lição N1 — senão re-semeia velho)
     const inv = sheet.slice(sheet.indexOf("const invalidarTamanhoNoModelo = async"));
