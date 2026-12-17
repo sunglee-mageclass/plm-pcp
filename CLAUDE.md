@@ -486,7 +486,9 @@ unit + integração transacional de RPC — ver `tests/README.md`)
     alterações?") de `@/components/shared/UnsavedChangesGuard`, e `useDirtySnapshot` (`@/hooks`) p/
     detectar `dirty`. O SELO âmbar é INLINE no header via `<UnsavedIndicator show={dirty}>` (topo-dir).
     ⚠️ `useUnsavedGuard` já faz `enableBeforeUnload` gated (o default do `useBlocker` é `true` e ignora
-    o shouldBlockFn — sem gate, o prompt nativo dispara em toda tela).
+    o shouldBlockFn — sem gate, o prompt nativo dispara em toda tela). **O "Voltar" do rodapé tem de passar pelo `requestClose` também**
+    (Debugger C-032): nas 5 OCs (Tecido/Aviamento/Insumo/Produto Acabado/Importado) o `OcModalShell` entrega o `requestClose` por contexto e o
+    Voltar é `<OcVoltarButton onClose={onClose} />` (`src/components/shared/OcModalShell.tsx`) — nunca `onClick={onClose}` direto.
   - **Container**: editar registro existente = **Sheet** (`side=right` ~70vw); criar/novo/config =
     **Dialog**. **Ações** numa barra STICKY no rodapé, TODOS os tamanhos, ordem **Voltar (esq, ArrowLeft)
     · Excluir (destructive) · Salvar (ml-auto)** — nunca no header; página inteira usa

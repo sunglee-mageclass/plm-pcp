@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, Plus, Printer, Trash2 } from "lucide-react";
+import { Check, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -14,7 +14,7 @@ import { textoMarcarProdutoRecebido, textoTirarProdutoDaOc } from "@/lib/confirm
 import { Button } from "@/components/ui/button";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
-import { OcModalShell } from "@/components/shared/OcModalShell";
+import { OcModalShell, OcVoltarButton } from "@/components/shared/OcModalShell";
 import { OcAnchorRail, type SecaoOc } from "@/components/shared/OcAnchorRail";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
@@ -683,10 +683,7 @@ export function OcPaDialog({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 border-t bg-background -mx-6 -mb-6 px-6 py-3 max-md:-mx-4 max-md:-mb-4 max-md:px-4 max-md:shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
-          <Button variant="outline" onClick={onClose} aria-label="Voltar">
-            <ArrowLeft className="h-4 w-4 md:mr-1" />
-            <span className="max-md:sr-only">Voltar</span>
-          </Button>
+          <OcVoltarButton onClose={onClose} />
           <Button variant="outline" onClick={() => printWithImages()} aria-label="Imprimir pedido">
             <Printer className="h-4 w-4 md:mr-1" />
             <span className="max-md:sr-only">Imprimir</span>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2, ArrowLeft, Package, X, Printer } from "lucide-react";
+import { Plus, Trash2, Package, X, Printer } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -32,7 +32,7 @@ import { textoApagarTodosItensOc } from "@/lib/confirmacoes-textos";
 import { ehApagarTudoPendente, exigirConfirmacaoApagarTudo, MARCA_APAGAR_TUDO_ITENS_OC } from "@/lib/apagar-tudo";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { OcModalShell } from "@/components/shared/OcModalShell";
+import { OcModalShell, OcVoltarButton } from "@/components/shared/OcModalShell";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
@@ -1198,7 +1198,7 @@ export function OcDialog({ ocId, empresas, etiquetas, onClose, onSaved, onDelete
         </div>
 
         <div className="flex items-center gap-2 shrink-0 border-t bg-background -mx-6 -mb-6 px-6 py-3 max-md:-mx-4 max-md:-mb-4 max-md:px-4">
-          <Button variant="outline" onClick={onClose} aria-label="Voltar"><ArrowLeft className="h-4 w-4 md:mr-1" /><span className="max-md:sr-only">Voltar</span></Button>
+          <OcVoltarButton onClose={onClose} />
           <Button variant="outline" onClick={() => printWithImages()} aria-label="Imprimir pedido"><Printer className="h-4 w-4 md:mr-1" /><span className="max-md:sr-only">Imprimir</span></Button>
           {isEdit && status === "encomendado" && !readOnly && (
             <Button variant="destructive" onClick={onDelete} aria-label="Excluir"><Trash2 className="h-4 w-4 md:mr-1" /><span className="max-md:sr-only">Excluir</span></Button>

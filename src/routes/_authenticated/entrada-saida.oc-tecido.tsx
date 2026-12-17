@@ -3,7 +3,7 @@ import { fmtNum } from "@/lib/format";
 import { semAcento } from "@/lib/busca";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Scissors, Plus, Minus, ArrowLeft, Trash2, Printer, AlertTriangle } from "lucide-react";
+import { Scissors, Plus, Minus, Trash2, Printer, AlertTriangle } from "lucide-react";
 import { addDays, format as formatDate, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { mensagemErro, PREFIXO_ENTRADA_COLECAO_INVALIDA } from "@/lib/erro-mensagem";
@@ -56,7 +56,7 @@ import { textoApagarTodosItensOc } from "@/lib/confirmacoes-textos";
 import { ehApagarTudoPendente, exigirConfirmacaoApagarTudo, MARCA_APAGAR_TUDO_ITENS_OC } from "@/lib/apagar-tudo";
 import { OcTecidoRecebimento } from "@/components/oc-tecido/OcTecidoRecebimento";
 import { MobileActionBar } from "@/components/shared/MobileActionBar";
-import { OcModalShell } from "@/components/shared/OcModalShell";
+import { OcModalShell, OcVoltarButton } from "@/components/shared/OcModalShell";
 import { OcAnchorRail, type SecaoOc } from "@/components/shared/OcAnchorRail";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
@@ -2019,10 +2019,7 @@ export function OcDialog({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 border-t bg-background -mx-6 -mb-6 px-6 py-3 max-md:-mx-4 max-md:-mb-4 max-md:px-4 max-md:shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
-          <Button variant="outline" onClick={onClose} aria-label="Voltar">
-            <ArrowLeft className="h-4 w-4 md:mr-1" />
-            <span className="max-md:sr-only">Voltar</span>
-          </Button>
+          <OcVoltarButton onClose={onClose} />
           <Button variant="outline" onClick={() => printWithImages()} aria-label="Imprimir pedido">
             <Printer className="h-4 w-4 md:mr-1" />
             <span className="max-md:sr-only">Imprimir</span>
