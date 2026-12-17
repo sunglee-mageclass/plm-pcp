@@ -100,6 +100,7 @@ if [ "$DROP" = 1 ]; then
   for k in $CHAVES_IDA; do
     [ "$(est "$k")" != "DEPOIS" ] || die "a migration $(nome_mig "$k") ainda está DEPOIS: desfaça primeiro todas (./volta.sh) e só então rode --drop."
   done
+  echo "   (Se um drop recusar com 'confirmacao_ausente: N linha(s) ...', é a trava de DADO: há valor gravado nas colunas que o drop apagaria — autor/sobra confirmada, Entrada das OCs, pai por cor. Nada foi apagado; só com o dono ciente rode  ./volta.sh --drop --apagar-dados .)"
   [ "$APAGAR" = 0 ] || { echo "   --apagar-dados LIGADO: os drops podem APAGAR valores (autor/sobra confirmada das 8 colunas, Entrada das OCs, colunas do pai por cor)."; pede APAGAR "Você confirmou com o dono que esses valores podem ser perdidos?"; export PGOPTIONS="${PGOPTIONS:-} -c app.confirmo_apagar_sobra_autoria=sim -c app.confirmo_apagar_entrada_oc=sim -c app.confirmo_apagar_pai_cor=sim"; }
   fez=0
   for k in $CHAVES_DROP_LIFO; do
