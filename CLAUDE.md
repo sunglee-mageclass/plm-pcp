@@ -2631,6 +2631,14 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   `_integracao_ler`/`gerar_json_ler`/`listar`) e site (`cor_chave`, `pagina.produtos`, `traduzirAviamentos`, Manual da API); a API v1 muda de formato
   no mesmo endereço e a chave existente continua valendo — **MUDA o contrato da API → avisar o ERP**. Passo 0 = 0 integrável/integrado e
   `integracao_linhas` vazia (PARE se não); volta LIFO `320000` → `310000` → `300000`. Detalhe e md5 na invariante 14 › "Release PC — pai por cor".
+  **Ondas de correção pós-Debugger (16/dez; relatório `.superpowers/sdd/2026-12-16-e1-sobra-delta/debugger-fix-report.md`) — só site/teste, exceto a O-1:** (C-009/C-015)
+  **proporção mudada com o "Cálculo automático" desligado e cor com sobra CONFIRMADA** leva o BOM junto (`proporcaoMudouComMarca`, `ficha-calc.ts` →
+  `gravaPelaProporcao` no `capturar`) e o `_e1_grade_gravar` recusa com `grade_nao_fecha` (cor + os dois números); **NÃO há guarda no servidor para
+  `modelos.proporcoes` gravado SOZINHO** (cabeçalho pela API sem o BOM não confere a marca — débito descrito no relatório; o dono/Opus decide); (C-032) o **Voltar das
+  5 OCs** passa pelo guarda de alterações não salvas (`OcVoltarButton`, ver "UI de edição"); (O-6) **a vaga reservada numa FAMÍLIA vira card na mesma família**
+  (`slotParaCriarCard` manda o `mix_id`; o servidor só herda se vier no payload — pré-existente ao Deploy A, o 61º já era assim, NÃO regressão); (Manual da API) FAQ
+  "produto sem cor nem tamanho" só vale quando a loja não usa cor/tamanho/SKU nos Campos da API; ("No queryFn was passed") o comparativo da grade lê o `rev` do
+  cache sem observer (`useRevDoCache`; ruído de console do build de DEV, pré-existente da F5-2); (Ruling 98) `e1-criar-card-travas` semeia dentro do `try` e varre no `afterAll`.
   **Correção pós-Debugger O-1 (16/dez):** **migration `20261231330000_e1_replicar_vaga_com_dados`** (1 `CREATE OR REPLACE`
   de `_replicar_cards_plan_tecido_core`, md5 `6fd60697` → `bda14949`; só catálogo, qualquer hora): o Replicar NÃO reaproveita mais a vaga SEM card que tem dados
   da pessoa (material do plano, vínculo de OC, nome, preço, categoria, proporção, custo, referências, família, "Tamanho em" ou reprovada) — vai à próxima vazia
