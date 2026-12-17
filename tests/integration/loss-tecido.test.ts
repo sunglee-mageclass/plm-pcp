@@ -1,7 +1,10 @@
 // LOSS do tecido no Plan. Tecido — migration 20261231370000_loss_tecido_compra (+ `_down` em supabase/rollback/) — desenho
 // docs/superpowers/specs/2026-12-17-loss-tecido-design.md. Este arquivo NASCE na T1 com o bloco "helper" (a fonte ÚNICA da conta de metros
 // em SQL, `public._plan_tecido_metros_variante`, contra a MESMA fixture do TS: tests/fixtures/loss-tecido-casos.ts); a T2 acrescenta o bloco da
-// necessidade (`_plan_tecido_nec_variante_core`, 2 ramos: perda no plano / metragem ENVIADA no card cortado) e a T3 o da prévia do pedido.
+// necessidade (`_plan_tecido_nec_variante_core`, 2 ramos: perda no plano / metragem ENVIADA no card cortado) e a T3 o da prévia do pedido (`_plan_tecido_previa_pedido_core`:
+// CTEs `cortado`/`cortado_nonsel`, `outras_col` em 2 ramos, chaves `cortado_*` na cobertura) + a migration inteira (ida/volta/LIFO/registro) + a paridade ao vivo (it.todo até a T4).
+// DOIS MODOS (T1-M1): padrão (a cópia ainda NÃO recebeu a 370000 de forma permanente) e `LOSS_TXN=1` (db.ts aplica a 370000 DENTRO de cada txn). Os testes que afirmam o estado "antes" (helper ausente,
+// nec 825a4b1b, `CREATE FUNCTION` do helper estranho…) rodam em `txAntes` = `withTx` + `voltaLossSePreciso` (no-op no modo padrão) — o MESMO teste vale nos dois modos e depois do deploy.
 // SÓ na cópia local (ehBancoLocal), cada caso em txn revertida (withTx); a migration é aplicada DENTRO da txn pelo harness (aplicarArquivo: sem
 // BEGIN/COMMIT, NUNCA \i) e a cópia NÃO a recebe de forma permanente por este arquivo.
 import { describe, it, expect } from "vitest";
@@ -11,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { CASOS_METROS, CASOS_CUSTO } from "../fixtures/loss-tecido-casos";
+import { voltaLossSePreciso, lossViva, aplicaLoss, LOSS_MIG, LOSS_DOWN, LOSS_MD5, LOSS_SENTINELA, md5LossSucessor } from "./loss-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -18,6 +22,16 @@ const MIG = "supabase/migrations/20261231370000_loss_tecido_compra.sql";
 const DOWN = "supabase/rollback/20261231370000_loss_tecido_compra_down.sql";
 const SIG = "public._plan_tecido_metros_variante(numeric,numeric,numeric,numeric)";
 const lerArq = (rel: string) => readFileSync(ROOT + rel, "utf8");
+
+/** `withTx` NORMALIZADO ao estado "antes" da 370000: se ela está viva nesta txn (gancho `LOSS_TXN=1`, ou a cópia pós-deploy) aplica o `_down` primeiro; no modo padrão é no-op. */
+const txAntes = (fn: (cx: PgClient) => Promise<void>): Promise<void> =>
+  withTx(async (cx) => {
+    await voltaLossSePreciso(cx);
+    await fn(cx);
+  });
+/** O literal acentuado do RAISE 42501 da prévia (a mensagem não muda; mesma exceção da 350000): única coisa não-ASCII da ida. */
+const LITERAL_ACENTUADO = "'Coleção de outra loja.'";
+const ASCII = /^[\x00-\x7F]*$/;
 
 const md5Fn = async (c: PgClient, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
@@ -39,13 +53,15 @@ async function tenta(c: PgClient, fn: () => Promise<unknown>): Promise<{ code: s
 
 /** O texto de ANTES da necessidade (o vivo na cópia antes da 370000) como o `_down` o devolve. */
 const RE_NEC_ANTES_NO_DOWN = /CREATE OR REPLACE FUNCTION public\._plan_tecido_nec_variante_core[\s\S]*?\$function\$\s*;/;
+/** O texto de ANTES da prévia (o vivo na cópia antes da 370000) como o `_down` o devolve. */
+const RE_PREVIA_ANTES_NO_DOWN = /CREATE OR REPLACE FUNCTION public\._plan_tecido_previa_pedido_core[\s\S]*?\$function\$\s*;/;
 
 const HELPER_ESTRANHO = `CREATE FUNCTION public._plan_tecido_metros_variante(_consumo numeric, _loss numeric, _grade numeric, _mult numeric)
   RETURNS numeric LANGUAGE sql IMMUTABLE AS $f$ SELECT 1::numeric $f$`;
 
 describe.skipIf(!RODA)("loss-tecido T1 — helper SQL `_plan_tecido_metros_variante` (a fonte única da conta de metros)", () => {
   it.each(CASOS_METROS)("SQL _plan_tecido_metros_variante $nome == fixture", async (c) => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       const r = await um<{ m: string }>(cx, `SELECT public._plan_tecido_metros_variante($1::numeric, $2::numeric, $3::numeric, $4::numeric)::text AS m`, [
         c.consumo,
@@ -58,14 +74,14 @@ describe.skipIf(!RODA)("loss-tecido T1 — helper SQL `_plan_tecido_metros_varia
   });
 
   it.each(CASOS_CUSTO)("SQL _custo_linha $nome == fixture (o SQL é exato; a tolerância 0,01 é do lado TS)", async (c) => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const r = await um<{ v: string }>(cx, `SELECT public._custo_linha($1::numeric, $2::numeric, $3::numeric)::text AS v`, [c.preco, c.consumo, c.loss]);
       expect(Number(r.v)).toBeCloseTo(c.esperado, 9);
     });
   });
 
   it("helper: IMMUTABLE, search_path=public, NÃO strict, NÃO definer, 1 só assinatura, SEM execute para PUBLIC/anon/authenticated", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       const a = await um<{ vol: string; cfg: string | null; strict: boolean; definer: boolean; n: string; ret: string }>(
         cx,
@@ -88,7 +104,7 @@ describe.skipIf(!RODA)("loss-tecido T1 — helper SQL `_plan_tecido_metros_varia
   });
 
   it("helper: nulos viram 0/1 (consumo/perda/grade null → 0; multiplicador null → 1; multiplicador 0 continua 0)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       const f = async (...a: (number | null)[]) =>
         Number((await um<{ m: string }>(cx, `SELECT public._plan_tecido_metros_variante($1::numeric, $2::numeric, $3::numeric, $4::numeric)::text AS m`, a)).m);
@@ -101,7 +117,7 @@ describe.skipIf(!RODA)("loss-tecido T1 — helper SQL `_plan_tecido_metros_varia
   });
 
   it("helper: SEM arredondamento (4+ casas intactas — o round de 4 casas do déficit é da prévia, não daqui)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       const r = await um<{ m: string }>(cx, `SELECT public._plan_tecido_metros_variante(1.333333, 7, 3, 1)::text AS m`);
       expect(Number(r.m)).toBeCloseTo(4.27999893, 9); // 1,333333 × 1,07 × 3 — numeric exato, sem round (arredondar a 4 casas daria 4,2800)
@@ -117,11 +133,11 @@ describe.skipIf(!RODA)("loss-tecido T1/T2 — migration 20261231370000 (helper +
     const depois = /DEPOIS ([0-9a-f]{32})/.exec(t)?.[1];
     expect(depois).toBeTruthy();
     expect((t.match(new RegExp(depois!, "g")) ?? []).length).toBeGreaterThanOrEqual(2); // cabeçalho + guarda/pós (deriva-pins.pl exige >= 2)
-    expect(/^[\x00-\x7F]*$/.test(t)).toBe(true);
+    expect(ASCII.test(t.split(LITERAL_ACENTUADO).join(""))).toBe(true); // a ida é ASCII salvo o literal do RAISE 42501 da prévia (a mensagem existente não muda)
     expect((t.match(/^BEGIN;$/gm) ?? []).length).toBe(1);
     expect((t.match(/^COMMIT;$/gm) ?? []).length).toBe(1);
-    expect(/^[\x00-\x7F]*$/.test(lerArq(DOWN).replace(RE_NEC_ANTES_NO_DOWN, ""))).toBe(true); // o _down traz o ANTES da nec byte a byte (os acentos dos comentários dele fazem parte do md5)
-    await withTx(async (cx) => {
+    expect(ASCII.test(lerArq(DOWN).replace(RE_NEC_ANTES_NO_DOWN, "").replace(RE_PREVIA_ANTES_NO_DOWN, ""))).toBe(true); // o _down traz o ANTES da nec e o da prévia byte a byte (os acentos dos comentários deles fazem parte do md5)
+    await txAntes(async (cx) => {
       expect(await md5Fn(cx, SIG)).toBeNull(); // a cópia NÃO a recebe de forma permanente
       await aplicarArquivo(cx, MIG);
       expect(await md5Fn(cx, SIG)).toBe(depois);
@@ -129,7 +145,7 @@ describe.skipIf(!RODA)("loss-tecido T1/T2 — migration 20261231370000 (helper +
   });
 
   it("ida idempotente: a 2ª aplicação é no-op (mesmo md5, mesma ACL)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       const m1 = await md5Fn(cx, SIG);
       const acl1 = (await um<{ a: string | null }>(cx, "SELECT proacl::text AS a FROM pg_proc WHERE oid = to_regprocedure($1)", [SIG])).a;
@@ -140,7 +156,7 @@ describe.skipIf(!RODA)("loss-tecido T1/T2 — migration 20261231370000 (helper +
   });
 
   it("guarda da ida: helper com outro texto = P0001 loss370_fn e NADA muda", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await cx.query(HELPER_ESTRANHO);
       const antes = await md5Fn(cx, SIG);
       const e = await tenta(cx, () => aplicarArquivo(cx, MIG));
@@ -151,7 +167,7 @@ describe.skipIf(!RODA)("loss-tecido T1/T2 — migration 20261231370000 (helper +
   });
 
   it("`_down`: apaga o helper; idempotente (2ª vez = no-op); a ida refaz", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       const m = await md5Fn(cx, SIG);
       await aplicarArquivo(cx, DOWN);
@@ -164,7 +180,7 @@ describe.skipIf(!RODA)("loss-tecido T1/T2 — migration 20261231370000 (helper +
   });
 
   it("`_down`: RECUSA (P0001 loss370_down) se alguma função de public cita o helper — e o helper fica", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       await cx.query(`CREATE FUNCTION public._l370_cita() RETURNS numeric LANGUAGE sql AS $f$ SELECT public._plan_tecido_metros_variante(1, 0, 1, 1) $f$`);
       const e = await tenta(cx, () => aplicarArquivo(cx, DOWN));
@@ -175,7 +191,7 @@ describe.skipIf(!RODA)("loss-tecido T1/T2 — migration 20261231370000 (helper +
   });
 
   it("`_down`: helper com outro texto = P0001 loss370_down e NADA muda", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await cx.query(HELPER_ESTRANHO);
       const antes = await md5Fn(cx, SIG);
       const e = await tenta(cx, () => aplicarArquivo(cx, DOWN));
@@ -231,7 +247,7 @@ const porVariante = (ls: LinhaNec[]) => {
 
 describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 ramos (perda no plano / metragem ENVIADA do card cortado) + regra do §9", () => {
   it("BTCC0541 (não cortado, 1,72 m × 104 pç × 1,05) nec = 187,824", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -242,7 +258,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("OPVC1596 (cortado, enviada em 3 cores) nec = 541,80 e NÃO 630 pela grade", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -255,7 +271,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("OPVC1616 (cortado) nec = 432,00 (a enviada inclui o déficit de corte 144)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -266,7 +282,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("§9: OPVL1520 (cortado, NENHUMA enviada > 0) fica no ramo (a) = 736,512 (grade × (1 + perda); hoje 701,44)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -288,7 +304,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("§9: ao dar enviada > 0 a UMA cor de OPVL1520, o card inteiro passa ao ramo (b): as outras cores contam 0", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -311,7 +327,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("[RF-1] cor da Explosão FORA do BOM da vaga entra pela enviada (teste sintético; sem caso real na cópia)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -346,7 +362,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("reprovado NÃO cortado sai (cortado reprovado entra, como hoje); vaga sem card conta com perda; _slot_ids NULL = coleção inteira", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -384,7 +400,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("reflexo (8.b): por variante de RESORT 27 cujas vagas são TODAS de cards não cortados/não reprovados com plano == card, nec == espelho da reserva_mod (CARD)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       await aplicarArquivo(cx, MIG);
@@ -446,7 +462,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("RESORT 27 inteira: nec == t0-baseline (101.336,34 ±0,01; hoje 97.417,25) e nec_depois − nec_hoje == Σ perda (ramo a) + Σ(enviada − grade) (ramo b)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const a = await resort27(cx);
       if (!a) return void console.warn("[loss-tecido T2] sem Ave Rara/RESORT 27 na cópia — teste pulado");
       // impressão digital dos dados do T0 (t0-baseline.md c.3): se a cópia mudou, os números pinados não valem — avisa e sai
@@ -513,7 +529,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
     const [, antesHdr, depoisHdr] = bloco!;
     expect(antesHdr).toBe(NEC_ANTES_MD5);
     expect((t.match(new RegExp(depoisHdr, "g")) ?? []).length).toBeGreaterThanOrEqual(2); // cabeçalho + guarda/pós (deriva-pins.pl exige >= 2)
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       const atrib = async () =>
         (await um<{ a: string }>(
           cx,
@@ -551,7 +567,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("guarda da ida: nec com outro texto = P0001 loss370_fn e NADA muda (nem o helper entra)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await cx.query(`CREATE OR REPLACE FUNCTION public._plan_tecido_nec_variante_core(_tenant uuid, _colecao_id uuid, _slot_ids uuid[] DEFAULT NULL::uuid[])
         RETURNS TABLE(artigo_id uuid, variante_tecido_id uuid, nec_m numeric) LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
         AS $f$ SELECT NULL::uuid, NULL::uuid, 1::numeric WHERE false $f$`);
@@ -565,7 +581,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("`_down`: devolve a nec ao ANTES (825a4b1b…) e apaga o helper; 2ª vez = no-op; a ida refaz (md5 DEPOIS igual)", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       const depois = await md5Fn(cx, NEC);
       expect(depois).not.toBe(NEC_ANTES_MD5);
@@ -581,7 +597,7 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
   });
 
   it("`_down`: nec com outro texto = P0001 loss370_down e NADA muda", async () => {
-    await withTx(async (cx) => {
+    await txAntes(async (cx) => {
       await aplicarArquivo(cx, MIG);
       await cx.query(`CREATE OR REPLACE FUNCTION public._plan_tecido_nec_variante_core(_tenant uuid, _colecao_id uuid, _slot_ids uuid[] DEFAULT NULL::uuid[])
         RETURNS TABLE(artigo_id uuid, variante_tecido_id uuid, nec_m numeric) LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
@@ -594,4 +610,702 @@ describe.skipIf(!RODA)("loss-tecido T2 — `_plan_tecido_nec_variante_core`: 2 r
       expect(await md5Fn(cx, SIG)).not.toBeNull();
     });
   });
+});
+
+// ======================================================================================================================================
+// T3 — `_plan_tecido_previa_pedido_core`: CTEs `cortado`/`cortado_nonsel` (crédito do card CORTADO no déficit), `outras_col` em 2 ramos, chaves `cortado_baixado_m`/`cortado_credito_m`
+// na cobertura, `nec_m` com 4 casas SÓ na saída. Números REAIS medidos na T0 (t0-baseline.md), Ave Rara / RESORT 27. Cenários SINTÉTICOS na txn revertida para o que a cópia não tem (Ruling 4/5).
+// ======================================================================================================================================
+const PREV = "public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])";
+const PREV_ANTES_MD5 = "149ccb37cd945baa9665fcb2217ecc51";
+const PREV_RE_DEPOIS_NA_IDA = /CREATE OR REPLACE FUNCTION public\._plan_tecido_previa_pedido_core[\s\S]*?\$function\$\s*;/;
+const SIG_E1_MARCAS = "public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)";
+const SIG_SALVAR_CORE = "public._salvar_plan_tecido_core(uuid,jsonb,integer)";
+
+type CobL = {
+  artigo_id: string; variante_tecido_id: string; label: string; nec_m: number; estoque_m: number; deficit_m: number;
+  recebido_m: number; prev_receb_m: number; fisico_m: number; reserva_outras_m: number; cortado_baixado_m?: number; cortado_credito_m?: number;
+};
+type Previa = {
+  fornecedores: { itens: { artigo_id: string; variante_tecido_id: string; necessidade_m: number; estoque_m: number; deficit_m: number; qtd: number | null }[] }[];
+  sem_fornecedor: unknown[];
+  cobertura: CobL[];
+  bloqueios: unknown[];
+  outras_colecoes: { artigo_id: string; colecoes: { colecao_id: string; colecao_nome: string; nec_m: number; papel: string }[] }[];
+};
+
+/** A prévia (jsonb) da seleção de vagas (null = coleção inteira). `fn` = a função (default a pública; ou `pg_temp._algo`). */
+async function previaDe(c: PgClient, a: Resort, slots: string[] | null, fn = PREV.replace(/\(.*$/, "")): Promise<Previa> {
+  const r = await c.query(`SELECT ${fn}($1, $2, $3::uuid[]) AS p`, [a.tenant, a.col, slots]);
+  return r.rows[0].p as Previa;
+}
+const somaCob = (p: Previa, k: "nec_m" | "deficit_m" | "cortado_credito_m" | "cortado_baixado_m") => p.cobertura.reduce((s, l) => s + Number(l[k] ?? 0), 0);
+const cobDe = (p: Previa, v: string) => p.cobertura.find((l) => l.variante_tecido_id === v);
+
+/** Todas as vagas do plano da coleção. */
+async function vagasDe(c: PgClient, a: Resort): Promise<string[]> {
+  return (await c.query(
+    `SELECT sl.id FROM plan_tecido p JOIN plan_tecido_subcolecoes s ON s.plan_id = p.id JOIN plan_tecido_linhas l ON l.sub_id = s.id JOIN plan_tecido_slots sl ON sl.linha_ref_id = l.id
+      WHERE p.colecao_id = $1 AND p.tenant_id = $2 ORDER BY sl.id`,
+    [a.col, a.tenant],
+  )).rows.map((r) => r.id as string);
+}
+
+/** `session_replication_role = replica` só durante `fn` (volta ao valor de antes): a preparação sintética não dispara gatilhos nem FK (a txn é revertida). Só na cópia local. */
+async function semGatilhos<R>(c: PgClient, fn: () => Promise<R>): Promise<R> {
+  const papel = (await um<{ v: string }>(c, "SELECT current_setting('session_replication_role') AS v")).v;
+  await c.query("SET LOCAL session_replication_role = 'replica'");
+  try {
+    return await fn();
+  } finally {
+    await c.query(`SET LOCAL session_replication_role = '${papel}'`);
+  }
+}
+
+/** Esvazia TODAS as fontes do `oc_link` da coleção (OC própria, aplicada, hint de slot, vínculo de card): a cobertura por OC some e o `cortado` credita TODA baixa de CAD cortado (OC fora do oc_link). */
+async function esvaziaOcLink(c: PgClient, a: Resort): Promise<void> {
+  await semGatilhos(c, async () => {
+    await c.query(`DELETE FROM plan_tecido_ocs WHERE colecao_id = $1`, [a.col]);
+    await c.query(`DELETE FROM plan_tecido_oc_aplicada WHERE colecao_id = $1`, [a.col]);
+    await c.query(`DELETE FROM plan_tecido_slot_oc WHERE colecao_id = $1`, [a.col]);
+    await c.query(`DELETE FROM modelo_tecido_oc_links WHERE modelo_id IN (SELECT id FROM modelos WHERE colecao_id = $1 AND tenant_id = $2)`, [a.col, a.tenant]);
+  });
+}
+
+/**
+ * Instala em pg_temp o texto de ANTES da prévia (o `_down` o guarda byte a byte). `comNecAntiga`: também o texto de ANTES da necessidade em `pg_temp._nec_hoje` e a prévia antiga passa a chamá-lo —
+ * o "antes" REAL (conta sem perda, sem enviada, sem crédito); sem isso a prévia antiga lê a necessidade NOVA (isola só o que a T3 mudou na prévia).
+ */
+async function instalaPreviaAntes(c: PgClient, nome: string, comNecAntiga: boolean): Promise<string> {
+  const down = lerArq(DOWN);
+  const m = down.match(RE_PREVIA_ANTES_NO_DOWN);
+  expect(m, "o _down traz o texto de ANTES da prévia").toBeTruthy();
+  let txt = m![0].replace("public._plan_tecido_previa_pedido_core", `pg_temp.${nome}`).replace(/\s*;\s*$/, "");
+  if (comNecAntiga) {
+    const n = down.match(NEC_RE_ANTES);
+    expect(n, "o _down traz o texto de ANTES da necessidade").toBeTruthy();
+    await c.query(n![0].replace("public._plan_tecido_nec_variante_core", "pg_temp._nec_hoje").replace(/\s*;\s*$/, ""));
+    expect(txt.split("public._plan_tecido_nec_variante_core(").length - 1, "chamadas da nec na prévia antiga").toBeGreaterThanOrEqual(3);
+    txt = txt.split("public._plan_tecido_nec_variante_core(").join("pg_temp._nec_hoje(");
+  }
+  await c.query(txt);
+  return `pg_temp.${nome}`;
+}
+
+/** Impressão digital dos dados do T0 (RESORT 27): se a cópia mudou, os números pinados não valem — o teste avisa e sai em vez de falhar à toa. */
+async function resortIntacta(c: PgClient, a: Resort): Promise<boolean> {
+  const d = await um<{ slots: string; cortados: string; com_env: string; ctv_env: string; soma_env: string; baixas: string; soma_baixas: string }>(
+    c,
+    `WITH sl AS (SELECT sl.id, sl.modelo_id FROM plan_tecido p JOIN plan_tecido_subcolecoes s ON s.plan_id = p.id JOIN plan_tecido_linhas l ON l.sub_id = s.id
+                   JOIN plan_tecido_slots sl ON sl.linha_ref_id = l.id WHERE p.colecao_id = $1 AND p.tenant_id = $2)
+     SELECT (SELECT count(*) FROM sl)::text AS slots,
+            (SELECT count(DISTINCT sl.modelo_id) FROM sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte)::text AS cortados,
+            (SELECT count(DISTINCT sl.modelo_id) FROM sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN cad_tecidos ct ON ct.cad_id = c.id
+              JOIN cad_tecido_variantes v ON v.cad_tecido_id = ct.id AND v.metragem_enviada > 0 AND v.variante_tecido_id IS NOT NULL)::text AS com_env,
+            (SELECT count(*) FROM sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN cad_tecidos ct ON ct.cad_id = c.id
+              JOIN cad_tecido_variantes v ON v.cad_tecido_id = ct.id AND v.metragem_enviada > 0 AND v.variante_tecido_id IS NOT NULL)::text AS ctv_env,
+            (SELECT coalesce(sum(v.metragem_enviada),0) FROM sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN cad_tecidos ct ON ct.cad_id = c.id
+              JOIN cad_tecido_variantes v ON v.cad_tecido_id = ct.id AND v.metragem_enviada > 0 AND v.variante_tecido_id IS NOT NULL)::text AS soma_env,
+            (SELECT count(*) FROM sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN estoque_tecido_baixas b ON b.cad_id = c.id)::text AS baixas,
+            (SELECT coalesce(sum(b.quantidade),0) FROM sl JOIN cad c ON c.modelo_id = sl.modelo_id AND c.enviado_corte JOIN estoque_tecido_baixas b ON b.cad_id = c.id)::text AS soma_baixas`,
+    [a.col, a.tenant],
+  );
+  const ok = d.slots === "502" && d.cortados === "17" && d.com_env === "16" && d.ctv_env === "73" && Number(d.soma_env) === 7390.4 && d.baixas === "46" && Number(d.soma_baixas) === 5406.14;
+  if (!ok) console.warn(`[loss-tecido T3] RESORT 27 mudou desde a T0 (${JSON.stringify(d)}) — os números pinados não valem; teste pulado`);
+  return ok;
+}
+
+describe.skipIf(!RODA)("loss-tecido T3 — prévia do pedido: `cortado` (crédito do card cortado), `cortado_nonsel`, chaves `cortado_*`, `outras_col` em 2 ramos", () => {
+  it("OPVC1596 (cortado): cortado_baixado_m = 541,80 e cortado_credito_m = 0 (3 OCs em oc_link COM card: a pedida bruta já cobre; nada 2×); déficit 0 nas 3 cores", async () => {
+    await txAntes(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return void console.warn("[loss-tecido T3] sem Ave Rara/RESORT 27 na cópia — teste pulado");
+      if (!(await resortIntacta(cx, a))) return;
+      await aplicarArquivo(cx, MIG);
+      const p = await previaDe(cx, a, [await slotDe(cx, a, "OPVC1596")]);
+      expect(p.cobertura).toHaveLength(3);
+      expect(somaCob(p, "nec_m")).toBeCloseTo(541.8, 4);
+      expect(somaCob(p, "cortado_baixado_m")).toBeCloseTo(541.8, 4); // 247,00 + 127,80 + 167,00 (T0)
+      expect(somaCob(p, "cortado_credito_m")).toBe(0);
+      expect(somaCob(p, "deficit_m")).toBe(0);
+      for (const l of p.cobertura) {
+        expect(l).toHaveProperty("cortado_baixado_m");
+        expect(l).toHaveProperty("cortado_credito_m");
+      }
+    });
+  });
+
+  it("OPVC1616 (cortado): crédito 206,22 (3 rolos FORA do oc_link: 64,22 / 96 / 46); baixado 288; o déficit de corte (144 = 3 forros × 48) segue 'a comprar'; nec 432,00", async () => {
+    await txAntes(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return void console.warn("[loss-tecido T3] sem Ave Rara/RESORT 27 na cópia — teste pulado");
+      if (!(await resortIntacta(cx, a))) return;
+      await aplicarArquivo(cx, MIG);
+      const p = await previaDe(cx, a, [await slotDe(cx, a, "OPVC1616")]);
+      expect(p.cobertura).toHaveLength(6);
+      expect(somaCob(p, "nec_m")).toBeCloseTo(432, 4);
+      expect(somaCob(p, "cortado_baixado_m")).toBeCloseTo(288, 4);
+      expect(somaCob(p, "cortado_credito_m")).toBeCloseTo(206.22, 4);
+      const cred = p.cobertura.filter((l) => Number(l.cortado_credito_m) > 0).map((l) => Number(l.cortado_credito_m)).sort((x, y) => x - y);
+      expect(cred).toHaveLength(3);
+      expect(cred[0]).toBeCloseTo(46, 4);
+      expect(cred[1]).toBeCloseTo(64.22, 4);
+      expect(cred[2]).toBeCloseTo(96, 4);
+      // forros: nada baixado, nada creditado, a enviada (48 m cada) segue "a comprar"
+      const forros = p.cobertura.filter((l) => Number(l.cortado_baixado_m) === 0);
+      expect(forros).toHaveLength(3);
+      for (const f of forros) {
+        expect(Number(f.nec_m)).toBeCloseTo(48, 4);
+        expect(Number(f.deficit_m)).toBeCloseTo(48, 4);
+      }
+      expect(forros.reduce((s, f) => s + Number(f.deficit_m), 0)).toBeCloseTo(144, 4);
+      // tecidos (com crédito): cobertos (as OCs vinculadas já cobrem a nec; o crédito não é o que zera aqui — Ruling 4)
+      for (const l of p.cobertura.filter((x) => Number(x.cortado_credito_m) > 0)) expect(Number(l.deficit_m)).toBe(0);
+    });
+  });
+
+  it("[RF-3] baixa sem oc_tecido_item_id é INALCANÇÁVEL (a coluna é NOT NULL): o `left join` fica inofensivo e o teste avisa se um dia a coluna aceitar NULL", async () => {
+    await txAntes(async (cx) => {
+      const r = await um<{ n: string }>(cx, `SELECT is_nullable AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'estoque_tecido_baixas' AND column_name = 'oc_tecido_item_id'`);
+      expect(r.n, "se virar YES: criar o teste real do [RF-3] (baixa sem item entra em baixado_m, crédito 0) e tirar este").toBe("NO");
+      await aplicarArquivo(cx, MIG);
+      const src = (await um<{ s: string }>(cx, `SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)`, [PREV])).s;
+      expect(src).toContain("left join ocs_tecido_itens it on it.id = b.oc_tecido_item_id"); // o left join (e o `oc.id is not null` do filtro de crédito) seguem lá
+      expect(src).toContain("oc.id is not null");
+    });
+  });
+
+  it("o déficit DESCONTA o crédito (Ruling 4): identidade deficit_m == max(0, deficit_sem_crédito − cortado_credito_m) em TODAS as coleções (e seleções) do banco; cobertura traz as 2 chaves", async () => {
+    await txAntes(async (cx) => {
+      await aplicarArquivo(cx, MIG);
+      // a MESMA prévia DEPOIS sem a linha `- coalesce(ct.credito_m,0)`: o que o déficit seria sem o crédito
+      const m = lerArq(MIG).match(PREV_RE_DEPOIS_NA_IDA);
+      expect(m, "a ida traz o texto DEPOIS da prévia").toBeTruthy();
+      const linha = /\n[ \t]*- coalesce\(ct\.credito_m,0\)[^\n]*/g;
+      expect((m![0].match(linha) ?? []).length, "a linha do crédito ocorre 1×").toBe(1);
+      await cx.query(m![0].replace("public._plan_tecido_previa_pedido_core", "pg_temp._previa_sem_credito").replace(linha, "").replace(/\s*;\s*$/, ""));
+      let linhas = 0;
+      let comCredito = 0;
+      const planos = (await cx.query(`SELECT tenant_id AS tenant, colecao_id AS col FROM plan_tecido ORDER BY 1, 2`)).rows as Resort[];
+      expect(planos.length).toBeGreaterThan(0);
+      for (const a of planos) {
+        const vagas = await vagasDe(cx, a);
+        for (const slots of [null, vagas.slice(0, 5), vagas.slice(-40)]) {
+          const novo = await previaDe(cx, a, slots);
+          const sem = await previaDe(cx, a, slots, "pg_temp._previa_sem_credito");
+          const semPorV = new Map(sem.cobertura.map((l) => [l.variante_tecido_id, l]));
+          expect(novo.cobertura.length).toBe(sem.cobertura.length);
+          for (const l of novo.cobertura) {
+            const s = semPorV.get(l.variante_tecido_id)!;
+            const cred = Number(l.cortado_credito_m);
+            expect(Number(l.deficit_m), `${a.col} ${l.variante_tecido_id}`).toBeCloseTo(Math.max(0, Number(s.deficit_m) - cred), 3);
+            expect(Number(s.cortado_credito_m)).toBe(cred); // o texto de comparação só tira a LINHA do déficit; a coluna do crédito segue igual
+            linhas++;
+            if (cred > 0) comCredito++;
+          }
+        }
+      }
+      expect(linhas).toBeGreaterThan(300);
+      expect(comCredito, "fixture: a cópia tem linhas com crédito (rolos de OPVC1616/OPVL1514)").toBeGreaterThan(0);
+    });
+  });
+
+  it("SINTÉTICO — o crédito entra no déficit: OC FORA do oc_link credita a baixa inteira (déficit = nec − crédito, com clamp em 0); a prévia ANTIGA pedia tudo de novo", async () => {
+    await txAntes(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return void console.warn("[loss-tecido T3] sem Ave Rara/RESORT 27 na cópia — teste pulado");
+      if (!(await resortIntacta(cx, a))) return;
+      await aplicarArquivo(cx, MIG);
+      const slot = await slotDe(cx, a, "OPVC1616");
+      const antiga = await instalaPreviaAntes(cx, "_previa_so_texto_antigo", false); // prévia antiga lendo a nec NOVA: isola o que a T3 mudou
+      await esvaziaOcLink(cx, a); // sem oc_link: a cobertura por OC some e TODA baixa do cortado vira crédito
+      const p = await previaDe(cx, a, [slot]);
+      const old = await previaDe(cx, a, [slot], antiga);
+      // tecidos: nec 96, baixado 96 (rolo fora + OC agora fora) -> crédito 96 -> déficit 0; antes (texto antigo) pedia os 96 de novo
+      const tec = p.cobertura.filter((l) => Number(l.cortado_baixado_m) > 0);
+      expect(tec).toHaveLength(3);
+      for (const l of tec) {
+        expect(Number(l.nec_m)).toBeCloseTo(96, 4);
+        expect(Number(l.cortado_credito_m)).toBeCloseTo(Number(l.cortado_baixado_m), 6); // tudo credita (nenhuma OC em oc_link)
+        expect(Number(l.deficit_m)).toBe(0);
+        expect(Number(cobDe(old, l.variante_tecido_id)!.deficit_m), "a prévia ANTIGA (sem crédito) pede de novo o que já cortou").toBeCloseTo(96, 4);
+      }
+      expect(somaCob(p, "deficit_m")).toBeCloseTo(144, 4); // só os 3 forros (48 m cada, nada baixado)
+      expect(somaCob(old, "deficit_m")).toBeCloseTo(432, 4);
+      // crédito PARCIAL: a baixa do AZUL BEBÊ cai de 96 para 40 -> crédito 40 -> déficit = 96 − 40 = 56 (nec − crédito, sem clamp)
+      const azul = cobDe(p, "de797a31-8337-4138-ac41-28dc79d0ef2c")!; // AZUL BEBÊ: UMA baixa de 96 (as outras 2 cores somam 96 em 2 baixas)
+      expect(Number(azul.cortado_baixado_m)).toBeCloseTo(96, 6);
+      await semGatilhos(cx, () =>
+        cx.query(
+          `UPDATE estoque_tecido_baixas b SET quantidade = 40 FROM cad c WHERE b.cad_id = c.id AND b.variante_tecido_id = $1 AND c.modelo_id = (SELECT modelo_id FROM plan_tecido_slots WHERE id = $2) AND b.quantidade = 96`,
+          [azul.variante_tecido_id, slot],
+        ),
+      );
+      const p2 = await previaDe(cx, a, [slot]);
+      const l2 = cobDe(p2, azul.variante_tecido_id)!;
+      expect(Number(l2.cortado_credito_m)).toBeCloseTo(40, 6);
+      expect(Number(l2.deficit_m)).toBeCloseTo(56, 4);
+      // crédito MAIOR que a nec (baixa de 200 > 96): clamp em 0, nunca negativo
+      await semGatilhos(cx, () => cx.query(`UPDATE estoque_tecido_baixas b SET quantidade = 200 FROM cad c WHERE b.cad_id = c.id AND b.variante_tecido_id = $1 AND b.quantidade = 40`, [azul.variante_tecido_id]));
+      const l3 = cobDe(await previaDe(cx, a, [slot]), azul.variante_tecido_id)!;
+      expect(Number(l3.cortado_credito_m)).toBeCloseTo(200, 6);
+      expect(Number(l3.deficit_m)).toBe(0);
+    });
+  });
+
+  it("SINTÉTICO — as 3 fontes do crédito: ROLO e OC 'aplicada pura' creditam; OC PRÓPRIA e OC em oc_link com card NÃO (a pedida bruta já cobre)", async () => {
+    await txAntes(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return void console.warn("[loss-tecido T3] sem Ave Rara/RESORT 27 na cópia — teste pulado");
+      if (!(await resortIntacta(cx, a))) return;
+      await aplicarArquivo(cx, MIG);
+      const slot = await slotDe(cx, a, "OPVC1616");
+      const oc = async (numero: string) => (await um<{ id: string }>(cx, `SELECT id FROM ocs_tecido WHERE tenant_id = $1 AND numero_pedido = $2`, [a.tenant, numero])).id;
+      const creditoPorCor = async () => {
+        // 5f66d506 = PRETO (rolo 46 + OC 10054644 50), 70c47160 = AMARELO (rolo 64,22 + OC 10106488 31,78)
+        const p = await previaDe(cx, a, [slot]);
+        return { preto: Number(cobDe(p, "5f66d506-07c9-4db8-b8c7-e328ebfb89b9")!.cortado_credito_m), amarelo: Number(cobDe(p, "70c47160-02f1-4af7-85d6-092de1a854e3")!.cortado_credito_m) };
+      };
+      // real: só os rolos creditam (as 2 OCs normais estão em oc_link COM card)
+      const real = await creditoPorCor();
+      expect(real.preto).toBeCloseTo(46, 6);
+      expect(real.amarelo).toBeCloseTo(64.22, 6);
+      const o1 = await oc("10054644"); // 50 m do PRETO
+      const o2 = await oc("10106488"); // 31,78 m do AMARELO
+      // (1) 10054644 vira "aplicada pura": sai de TODA fonte de uso real (vínculo de card, hint de slot, própria) e fica só em plan_tecido_oc_aplicada -> has_card = false -> credita
+      await semGatilhos(cx, async () => {
+        await cx.query(`DELETE FROM modelo_tecido_oc_links WHERE oc_tecido_item_id IN (SELECT id FROM ocs_tecido_itens WHERE oc_tecido_id = $1)`, [o1]);
+        await cx.query(`DELETE FROM plan_tecido_slot_oc WHERE oc_tecido_id = $1`, [o1]);
+        await cx.query(`DELETE FROM plan_tecido_ocs WHERE oc_tecido_id = $1`, [o1]);
+        await cx.query(`DELETE FROM plan_tecido_oc_aplicada WHERE oc_tecido_id = $1`, [o1]);
+        await cx.query(`INSERT INTO plan_tecido_oc_aplicada (tenant_id, colecao_id, oc_tecido_id) VALUES ($1, $2, $3)`, [a.tenant, a.col, o1]);
+      });
+      const c1 = await creditoPorCor();
+      expect(c1.preto, "aplicada pura (sem uso real) credita a baixa da OC").toBeCloseTo(96, 6);
+      expect(c1.amarelo).toBeCloseTo(64.22, 6);
+      // (2) 10106488 vira PRÓPRIA da coleção: owned -> a pedida bruta cobre -> NÃO credita (continua 64,22 = só o rolo)
+      await semGatilhos(cx, async () => {
+        await cx.query(`DELETE FROM plan_tecido_ocs WHERE oc_tecido_id = $1`, [o2]);
+        await cx.query(`INSERT INTO plan_tecido_ocs (tenant_id, colecao_id, oc_tecido_id) VALUES ($1, $2, $3)`, [a.tenant, a.col, o2]);
+      });
+      expect((await creditoPorCor()).amarelo).toBeCloseTo(64.22, 6);
+      // (3) 10106488 SAI de qualquer ligação com a coleção: fora do oc_link -> credita (31,78 + 64,22 = 96)
+      await semGatilhos(cx, async () => {
+        await cx.query(`DELETE FROM plan_tecido_ocs WHERE oc_tecido_id = $1`, [o2]);
+        await cx.query(`DELETE FROM modelo_tecido_oc_links WHERE oc_tecido_item_id IN (SELECT id FROM ocs_tecido_itens WHERE oc_tecido_id = $1)`, [o2]);
+        await cx.query(`DELETE FROM plan_tecido_slot_oc WHERE oc_tecido_id = $1`, [o2]);
+        await cx.query(`DELETE FROM plan_tecido_oc_aplicada WHERE oc_tecido_id = $1`, [o2]);
+      });
+      expect((await creditoPorCor()).amarelo).toBeCloseTo(96, 6);
+    });
+  });
+
+  it("[RF-5] SINTÉTICO — seleção com a vaga CORTADA FORA dela: nonsel_net = nec dos não selecionados − crédito deles (devolve ao pool próprio o que saiu de rolo); a prévia ANTIGA comia o pool", async () => {
+    await txAntes(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return void console.warn("[loss-tecido T3] sem Ave Rara/RESORT 27 na cópia — teste pulado");
+      if (!(await resortIntacta(cx, a))) return;
+      await aplicarArquivo(cx, MIG);
+      const V = "de797a31-8337-4138-ac41-28dc79d0ef2c"; // AZUL BEBÊ (tecido): OPVC1616 (cortada, FORA da seleção) baixou 96 m de um rolo; OPVL1520 (a seleção) também usa
+      const sel = [await slotDe(cx, a, "OPVL1520")];
+      const compl = (await vagasDe(cx, a)).filter((s) => s !== sel[0]);
+      const art = (await um<{ a: string }>(cx, `SELECT artigo_id AS a FROM variantes_tecido WHERE id = $1`, [V])).a;
+      const nec = async (slots: string[]) => soma((await necDe(cx, a, slots)).filter((l) => l.v === V));
+      const N = await nec(compl); // nec dos NÃO selecionados (cortada inclusive)
+      const necS = await nec(sel);
+      expect(necS).toBeGreaterThan(0);
+      await esvaziaOcLink(cx, a); // oc_link = só o que eu montar: TODA baixa credita (OC fora)
+      // C = o que os cortados NÃO selecionados baixaram dessa variante (independente da função: direto do ledger)
+      const C = Number(
+        (await um<{ c: string }>(
+          cx,
+          `SELECT coalesce(sum(b.quantidade),0)::text AS c
+             FROM estoque_tecido_baixas b JOIN cad c ON c.id = b.cad_id AND c.enviado_corte
+            WHERE b.tenant_id = $1 AND b.variante_tecido_id = $2
+              AND EXISTS (SELECT 1 FROM plan_tecido_slots sl WHERE sl.modelo_id = c.modelo_id AND sl.id = ANY($3::uuid[]))
+              AND EXISTS (SELECT 1 FROM cad_tecidos ct JOIN cad_tecido_variantes v ON v.cad_tecido_id = ct.id WHERE ct.cad_id = c.id AND v.metragem_enviada > 0 AND v.variante_tecido_id IS NOT NULL)`,
+          [a.tenant, V, compl],
+        )).c,
+      );
+      expect(C).toBeGreaterThanOrEqual(96 - 1e-6);
+      // uma OC PRÓPRIA da coleção com a pedida P = N − C + δ (δ = metade do menor entre o crédito e a nec da seleção): com nonsel_net o pool sobra δ; com a conta antiga (nonsel cheio) P − N < 0 -> 0
+      const d = Math.min(C, necS) / 2;
+      const P = N - C + d;
+      expect(P).toBeGreaterThan(0);
+      const item = await um<{ id: string; oc: string; kg: boolean; rend: string | null } | undefined>(
+        cx,
+        `SELECT it.id, it.oc_tecido_id AS oc, (ar.unidade_medida = 'kg') AS kg, ar.rendimento::text AS rend
+           FROM ocs_tecido_itens it JOIN ocs_tecido oc ON oc.id = it.oc_tecido_id AND oc.tenant_id = $1 AND NOT coalesce(oc.is_rolo, false)
+           JOIN artigos ar ON ar.id = it.artigo_id
+          WHERE it.variante_tecido_id = $2 AND it.artigo_id = $3 AND NOT coalesce(it.cancelado, false) AND (ar.unidade_medida <> 'kg' OR coalesce(ar.rendimento, 0) > 0)
+            AND NOT EXISTS (SELECT 1 FROM estoque_tecido_baixas b2 JOIN ocs_tecido_itens i2 ON i2.id = b2.oc_tecido_item_id WHERE i2.oc_tecido_id = oc.id)
+          ORDER BY it.quantidade_pedida DESC LIMIT 1`,
+        [a.tenant, V, art],
+      );
+      if (!item) return void console.warn("[loss-tecido T3] [RF-5] sem OC não-rolo da variante AZUL BEBÊ sem baixas — teste pulado");
+      await semGatilhos(cx, async () => {
+        await cx.query(`UPDATE ocs_tecido_itens SET cancelado = true WHERE oc_tecido_id = $1 AND id <> $2 AND variante_tecido_id = $3`, [item.oc, item.id, V]);
+        await cx.query(`UPDATE ocs_tecido_itens SET quantidade_pedida = $2 WHERE id = $1`, [item.id, item.kg ? P / Number(item.rend) : P]);
+        await cx.query(`INSERT INTO plan_tecido_ocs (tenant_id, colecao_id, oc_tecido_id) VALUES ($1, $2, $3)`, [a.tenant, a.col, item.oc]);
+      });
+      const antiga = await instalaPreviaAntes(cx, "_previa_so_texto_antigo", false);
+      const novo = cobDe(await previaDe(cx, a, sel), V)!;
+      const velho = cobDe(await previaDe(cx, a, sel, antiga), V)!;
+      expect(Number(novo.nec_m)).toBeCloseTo(necS, 3);
+      expect(Number(novo.cortado_credito_m)).toBe(0); // a vaga da seleção (ramo a) não baixou nada
+      expect(Number(velho.deficit_m), "conta ANTIGA: o pool próprio (P) perde TODA a nec dos não selecionados (inclusive os metros que saíram de rolo) -> nada sobra").toBeCloseTo(necS, 3);
+      expect(Number(novo.deficit_m), "nonsel_net: o pool sobra δ = metade do menor entre o crédito e a nec").toBeCloseTo(necS - d, 3);
+      expect(Number(novo.deficit_m)).toBeLessThan(Number(velho.deficit_m));
+      // _slot_ids NULL == coleção cheia (a seleção de TODAS as vagas): cortado_nonsel fica vazia nos dois casos
+      const todas = await vagasDe(cx, a);
+      const nulo = await previaDe(cx, a, null);
+      const cheia = await previaDe(cx, a, todas);
+      expect(cheia.cobertura.length).toBe(nulo.cobertura.length);
+      const nuloPorV = new Map(nulo.cobertura.map((l) => [l.variante_tecido_id, l]));
+      for (const l of cheia.cobertura) {
+        const n = nuloPorV.get(l.variante_tecido_id)!;
+        expect(Number(l.deficit_m), l.variante_tecido_id).toBeCloseTo(Number(n.deficit_m), 4);
+        expect(Number(l.nec_m)).toBeCloseTo(Number(n.nec_m), 4);
+        expect(Number(l.cortado_credito_m)).toBeCloseTo(Number(n.cortado_credito_m), 4);
+      }
+    });
+  });
+
+  it("outras_col (8.e): Σ nec_m por (artigo, coleção) das `outras_colecoes` == Σ nec_variante_core DAQUELA coleção, para TODAS as coleções do banco (e nenhuma coleção/artigo sobra ou falta)", async () => {
+    await txAntes(async (cx) => {
+      await aplicarArquivo(cx, MIG);
+      const planos = (await cx.query(`SELECT tenant_id AS tenant, colecao_id AS col FROM plan_tecido ORDER BY 1, 2`)).rows as Resort[];
+      expect(planos.length).toBeGreaterThan(1);
+      let pares = 0;
+      for (const a of planos) {
+        const p = await previaDe(cx, a, null);
+        const artigos = new Set(p.cobertura.map((l) => l.artigo_id));
+        const doServidor = new Map<string, number>(); // `${artigo}|${coleção}` -> Σ papéis
+        for (const o of p.outras_colecoes) {
+          expect(artigos.has(o.artigo_id), "outras_colecoes só traz artigos da coleção atual").toBe(true);
+          for (const c of o.colecoes) {
+            expect(["principal", "substituto"]).toContain(c.papel);
+            doServidor.set(`${o.artigo_id}|${c.colecao_id}`, (doServidor.get(`${o.artigo_id}|${c.colecao_id}`) ?? 0) + Number(c.nec_m));
+          }
+        }
+        // o esperado, por coleção, da própria necessidade (core): Σ por artigo > 0, só artigos da coleção atual
+        const esperado = new Map<string, number>();
+        for (const b of planos) {
+          if (b.tenant !== a.tenant || b.col === a.col) continue;
+          const porArtigo = new Map<string, number>();
+          for (const l of await necDe(cx, b, null)) porArtigo.set(l.artigo_id, (porArtigo.get(l.artigo_id) ?? 0) + l.n);
+          for (const [art, n] of porArtigo) if (artigos.has(art) && n > 1e-9) esperado.set(`${art}|${b.col}`, n);
+        }
+        expect([...doServidor.keys()].sort(), `coleção ${a.col}: conjunto (artigo, coleção)`).toEqual([...esperado.keys()].sort());
+        for (const [k, n] of esperado) expect(doServidor.get(k)!, `${a.col} ${k}`).toBeCloseTo(n, 2); // round(,4) por papel: tolerância 0,01
+        pares += esperado.size;
+      }
+      expect(pares, "fixture: a cópia tem artigos compartilhados entre coleções").toBeGreaterThan(10);
+    });
+  });
+
+  it("RESORT 27 inteira: Σ nec_m 101.336,34 · Σ deficit_m 30.667,07 · 202 linhas · Σ cortado_credito_m 427,22 (4 baixas FIFO em rolos) · Σ baixado 5.406,14 == t0-baseline (±0,01); nec_m com ≤ 4 casas", async () => {
+    await txAntes(async (cx) => {
+      const a = await resort27(cx);
+      if (!a) return void console.warn("[loss-tecido T3] sem Ave Rara/RESORT 27 na cópia — teste pulado");
+      if (!(await resortIntacta(cx, a))) return;
+      await aplicarArquivo(cx, MIG);
+      const p = await previaDe(cx, a, null);
+      expect(p.cobertura).toHaveLength(202);
+      expect(somaCob(p, "nec_m")).toBeCloseTo(101336.34, 1);
+      expect(somaCob(p, "deficit_m")).toBeCloseTo(30667.07, 1);
+      expect(somaCob(p, "cortado_credito_m")).toBeCloseTo(427.22, 2); // 427,22 + 0 de OCs fora do oc_link (T0: nenhuma baixa em OC fora do oc_link nem aplicada pura)
+      expect(somaCob(p, "cortado_baixado_m")).toBeCloseTo(5406.14, 2);
+      // nec_m sai com no máximo 4 casas (o helper não arredonda; a prévia arredonda SÓ na saída — T2-M2)
+      const raw = (await cx.query(`SELECT jsonb_path_query_array(public._plan_tecido_previa_pedido_core($1,$2,NULL), '$.cobertura[*].nec_m')::text AS t`, [a.tenant, a.col])).rows[0].t as string;
+      for (const m of raw.matchAll(/(-?\d+)(?:\.(\d+))?/g)) expect((m[2] ?? "").length, `nec_m ${m[0]}`).toBeLessThanOrEqual(4);
+      for (const f of p.fornecedores) for (const it of f.itens) expect(Math.abs(it.necessidade_m * 1e4 - Math.round(it.necessidade_m * 1e4))).toBeLessThan(1e-6);
+      // o conjunto de (artigo, variante) é o MESMO de antes (T0: 0 novas, 0 sumidas) — comparado com a prévia ANTIGA sobre a nec ANTIGA
+      const hoje = await instalaPreviaAntes(cx, "_previa_hoje", true);
+      const antes = await previaDe(cx, a, null, hoje);
+      expect(antes.cobertura).toHaveLength(202);
+      expect(somaCob(antes, "nec_m")).toBeCloseTo(97417.25, 1);
+      expect(somaCob(antes, "deficit_m")).toBeCloseTo(29247.66, 1);
+      expect([...antes.cobertura.map((l) => `${l.artigo_id}|${l.variante_tecido_id}`)].sort()).toEqual([...p.cobertura.map((l) => `${l.artigo_id}|${l.variante_tecido_id}`)].sort());
+      // regra: déficit sobe em 95 linhas, desce em 6, igual em 101; 10 linhas passam de 0 a > 0 (T0 §c.2, Ruling 7)
+      const antPorV = new Map(antes.cobertura.map((l) => [l.variante_tecido_id, l]));
+      let sobe = 0, desce = 0, igual = 0, zeroAPos = 0;
+      for (const l of p.cobertura) {
+        const d0 = Number(antPorV.get(l.variante_tecido_id)!.deficit_m);
+        const d1 = Number(l.deficit_m);
+        if (d1 > d0 + 5e-5) sobe++;
+        else if (d1 < d0 - 5e-5) desce++;
+        else igual++;
+        if (d0 === 0 && d1 > 0) zeroAPos++;
+      }
+      expect({ sobe, desce, igual, zeroAPos }).toEqual({ sobe: 95, desce: 6, igual: 101, zeroAPos: 10 });
+    });
+  });
+
+  it("aditivo (8.g): estoque_m/fisico_m/recebido_m/prev_receb_m/reserva_outras_m IGUAIS ao ANTES (prévia antiga sobre a nec antiga) em todas as coleções, com e sem seleção; qtd igual onde o déficit é igual", async () => {
+    await txAntes(async (cx) => {
+      await aplicarArquivo(cx, MIG);
+      const hoje = await instalaPreviaAntes(cx, "_previa_hoje", true);
+      const planos = (await cx.query(`SELECT tenant_id AS tenant, colecao_id AS col FROM plan_tecido ORDER BY 1, 2`)).rows as Resort[];
+      const aRes = await resort27(cx);
+      let comparadas = 0;
+      let qtdIguais = 0;
+      for (const a of planos) {
+        const vagas = await vagasDe(cx, a);
+        for (const slots of [null, vagas.slice(0, 3)]) {
+          const novo = await previaDe(cx, a, slots);
+          const velho = await previaDe(cx, a, slots, hoje);
+          const velhoPorK = new Map(velho.cobertura.map((l) => [`${l.artigo_id}|${l.variante_tecido_id}`, l]));
+          const noDois = novo.cobertura.filter((l) => velhoPorK.has(`${l.artigo_id}|${l.variante_tecido_id}`));
+          if (aRes && a.col === aRes.col) expect(noDois.length, "RESORT 27: o conjunto de linhas é o mesmo (T0)").toBe(novo.cobertura.length);
+          for (const l of noDois) {
+            const v = velhoPorK.get(`${l.artigo_id}|${l.variante_tecido_id}`)!;
+            for (const k of ["estoque_m", "fisico_m", "recebido_m", "prev_receb_m", "reserva_outras_m"] as const)
+              expect(Number(l[k]), `${a.col} ${l.variante_tecido_id} ${k}`).toBeCloseTo(Number(v[k]), 6);
+            comparadas++;
+          }
+          // qtd (fornecedores[].itens[]): igual onde o déficit é igual
+          const qtdV = new Map(velho.fornecedores.flatMap((f) => f.itens).map((i) => [`${i.artigo_id}|${i.variante_tecido_id}`, i]));
+          for (const i of novo.fornecedores.flatMap((f) => f.itens)) {
+            const v = qtdV.get(`${i.artigo_id}|${i.variante_tecido_id}`);
+            if (v && Math.abs(Number(v.deficit_m) - Number(i.deficit_m)) < 5e-5) {
+              expect(i.qtd, `qtd ${i.variante_tecido_id}`).toBe(v.qtd);
+              expect(Number(i.estoque_m)).toBeCloseTo(Number(v.estoque_m), 6);
+              qtdIguais++;
+            }
+          }
+          // as chaves de topo não mudam (só o conteúdo)
+          expect(Object.keys(novo).sort()).toEqual(Object.keys(velho).sort());
+        }
+      }
+      expect(comparadas).toBeGreaterThan(300);
+      expect(qtdIguais).toBeGreaterThan(20);
+    });
+  });
+});
+
+// ======================================================================================================================================
+// T3 — a migration INTEIRA (3 funções): ida idempotente, guarda, pós-condição, `_down`, LIFO com os inversos antigos, 350000 independente, registro/harness.
+// ======================================================================================================================================
+const SIGS3 = Object.keys(LOSS_MD5);
+const atribDe = async (c: PgClient, sig: string) =>
+  (await um<{ a: string }>(
+    c,
+    `SELECT coalesce(p.proacl::text,'') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text,'') || p.prorettype::regtype::text || p.proowner::regrole::text
+            || '|' || pg_get_function_arguments(p.oid) || '|' || pg_get_function_result(p.oid) AS a
+       FROM pg_proc p WHERE p.oid = to_regprocedure($1)`,
+    [sig],
+  )).a;
+const PREVIA_ESTRANHA = `CREATE OR REPLACE FUNCTION public._plan_tecido_previa_pedido_core(_tenant uuid, _colecao_id uuid, _slot_ids uuid[] DEFAULT NULL::uuid[])
+  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $f$ begin return '{}'::jsonb; end $f$`;
+
+describe.skipIf(!RODA)("loss-tecido T3 — migration das 3 funções: ida/volta/LIFO/registro", () => {
+  it("ida: md5 DEPOIS das 3 == o cabeçalho ACCEPTED-MD5 == LOSS_MD5; ACL/atributos da nec e da prévia IGUAIS; 1 assinatura por nome; a prévia cita cortado_credito_m e o helper; 2ª ida = no-op", async () => {
+    const t = lerArq(MIG);
+    await txAntes(async (cx) => {
+      const antesAtrib = { nec: await atribDe(cx, NEC), prev: await atribDe(cx, PREV) };
+      expect(await md5Fn(cx, PREV), "a cópia segue no ANTES (a 370000 não é permanente)").toBe(PREV_ANTES_MD5);
+      await aplicarArquivo(cx, MIG);
+      for (const sig of SIGS3) {
+        expect(await md5Fn(cx, sig), sig).toBe(LOSS_MD5[sig].depois);
+        const nome = sig.replace(/^public\./, "").replace(/\(.*$/, "");
+        const n = await um<{ n: string }>(cx, `SELECT count(*)::text AS n FROM pg_proc q WHERE q.pronamespace = 'public'::regnamespace AND q.proname = $1`, [nome]);
+        expect(n.n, `1 assinatura de ${nome}`).toBe("1");
+        // cada md5 DEPOIS aparece >= 2× no arquivo: cabeçalho + guarda/pós (deriva-pins.pl exige)
+        expect((t.match(new RegExp(LOSS_MD5[sig].depois, "g")) ?? []).length, `${nome} DEPOIS no arquivo`).toBeGreaterThanOrEqual(2);
+      }
+      expect(await atribDe(cx, NEC)).toBe(antesAtrib.nec);
+      expect(await atribDe(cx, PREV)).toBe(antesAtrib.prev);
+      const src = (await um<{ s: string }>(cx, `SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)`, [PREV])).s;
+      expect(src).toContain("cortado_credito_m");
+      expect(src).toContain("_plan_tecido_metros_variante");
+      for (const papel of ["public", "anon", "authenticated"]) {
+        const r = await um<{ p: boolean }>(cx, `SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS p`, [papel, PREV]);
+        expect(r.p, `EXECUTE da prévia para ${papel}`).toBe(false);
+      }
+      await aplicarArquivo(cx, MIG); // idempotente
+      for (const sig of SIGS3) expect(await md5Fn(cx, sig), sig).toBe(LOSS_MD5[sig].depois);
+      expect(await atribDe(cx, PREV)).toBe(antesAtrib.prev);
+    });
+  });
+
+  it("guarda da ida: prévia com outro texto = P0001 loss370_fn e NADA muda (nem o helper nem a nec entram)", async () => {
+    await txAntes(async (cx) => {
+      await cx.query(PREVIA_ESTRANHA);
+      const [pAntes, nAntes] = [await md5Fn(cx, PREV), await md5Fn(cx, NEC)];
+      const e = await tenta(cx, () => aplicarArquivo(cx, MIG));
+      expect(e?.code).toBe("P0001");
+      expect(e?.msg).toContain("loss370_fn");
+      expect(await md5Fn(cx, PREV)).toBe(pAntes);
+      expect(await md5Fn(cx, NEC)).toBe(nAntes);
+      expect(await md5Fn(cx, SIG)).toBeNull();
+    });
+  });
+
+  it("`_down`: volta as 3 aos ANTES (825a4b1b / 149ccb37) e DROPA o helper; ACL igual; 2ª vez = no-op; a ida refaz (md5 DEPOIS iguais)", async () => {
+    await txAntes(async (cx) => {
+      const [aN, aP] = [await atribDe(cx, NEC), await atribDe(cx, PREV)];
+      await aplicarArquivo(cx, MIG);
+      await aplicarArquivo(cx, LOSS_DOWN);
+      expect(await md5Fn(cx, NEC)).toBe(NEC_ANTES_MD5);
+      expect(await md5Fn(cx, PREV)).toBe(PREV_ANTES_MD5);
+      expect(await md5Fn(cx, SIG)).toBeNull();
+      expect(await atribDe(cx, NEC)).toBe(aN);
+      expect(await atribDe(cx, PREV)).toBe(aP);
+      await aplicarArquivo(cx, LOSS_DOWN); // idempotente
+      expect(await md5Fn(cx, PREV)).toBe(PREV_ANTES_MD5);
+      await aplicarArquivo(cx, MIG);
+      for (const sig of SIGS3) expect(await md5Fn(cx, sig), sig).toBe(LOSS_MD5[sig].depois);
+    });
+  });
+
+  it("`_down`: sem a ida aplicada é no-op; prévia com outro texto = P0001 loss370_down e NADA muda", async () => {
+    await txAntes(async (cx) => {
+      await aplicarArquivo(cx, LOSS_DOWN); // com as 3 no ANTES: no-op (não derruba nada)
+      expect(await md5Fn(cx, NEC)).toBe(NEC_ANTES_MD5);
+      expect(await md5Fn(cx, PREV)).toBe(PREV_ANTES_MD5);
+      await aplicarArquivo(cx, MIG);
+      await cx.query(PREVIA_ESTRANHA);
+      const antes = await md5Fn(cx, PREV);
+      const e = await tenta(cx, () => aplicarArquivo(cx, LOSS_DOWN));
+      expect(e?.code).toBe("P0001");
+      expect(e?.msg).toContain("loss370_down");
+      expect(await md5Fn(cx, PREV)).toBe(antes);
+      expect(await md5Fn(cx, SIG)).not.toBeNull();
+    });
+  });
+
+  it("`_down` RECUSA se OUTRA função de public cita o helper (o helper fica) — e a recusa desfaz o que o `_down` já tinha feito (as 3 seguem no DEPOIS)", async () => {
+    await txAntes(async (cx) => {
+      await aplicarArquivo(cx, MIG);
+      await cx.query(`CREATE FUNCTION public._l370_cita2() RETURNS numeric LANGUAGE sql AS $f$ SELECT public._plan_tecido_metros_variante(1, 0, 1, 1) $f$`);
+      const e = await tenta(cx, () => aplicarArquivo(cx, LOSS_DOWN));
+      expect(e?.code).toBe("P0001");
+      expect(e?.msg).toContain("loss370_down");
+      expect(e?.msg).toContain("_l370_cita2");
+      for (const sig of SIGS3) expect(await md5Fn(cx, sig), `${sig}: o SAVEPOINT do harness desfez o que o _down fez antes de recusar`).toBe(LOSS_MD5[sig].depois);
+    });
+  });
+
+  it("LIFO (Ruling 2): com a 370000 viva os inversos ANTIGOS da prévia/nec RECUSAM (P0001); depois do 370000_down a cadeia EST → F3.1 → F3 → R15b desfaz em ordem", async () => {
+    await txAntes(async (cx) => {
+      await aplicarArquivo(cx, MIG);
+      const downs = [
+        ["supabase/rollback/20261117100000_est_reserva_outras_down.sql", "est_reserva_outras_down"],
+        ["supabase/rollback/20261116100000_f3_1_papel_substituto_down.sql", "f3_1_papel_down"],
+        ["supabase/rollback/20261115100000_f3_resumo_transparencia_down.sql", "f3_resumo_down"],
+        ["supabase/rollback/20261025400000_plan_tecido_reprovado_down.sql", "medios_r15b"],
+      ] as const;
+      // com a 370000 viva: TODOS recusam (a guarda md5 de cada um) e nada muda
+      const vivas: Record<string, string | null> = {};
+      for (const s of SIGS3) vivas[s] = await md5Fn(cx, s);
+      for (const [arq, marca] of downs) {
+        const e = await tenta(cx, () => aplicarArquivo(cx, arq));
+        expect(e?.code, arq).toBe("P0001");
+        expect(e?.msg, arq).toContain(marca);
+      }
+      for (const s of SIGS3) expect(await md5Fn(cx, s), `${s} intocada pelas recusas`).toBe(vivas[s]);
+      // o R15b recusa JÁ pela nec (825a4b1b esperado, vivo = 0e690be4) — depois do 370000_down passa a recusar só pela prévia (b62ef170 esperado; EST/F3.1/F3 vêm antes na LIFO)
+      const eR15b = await tenta(cx, () => aplicarArquivo(cx, downs[3][0]));
+      expect(eR15b?.msg).toContain("_plan_tecido_nec_variante_core");
+      await aplicarArquivo(cx, LOSS_DOWN);
+      expect(await md5Fn(cx, PREV)).toBe(PREV_ANTES_MD5);
+      const eR15b2 = await tenta(cx, () => aplicarArquivo(cx, downs[3][0]));
+      expect(eR15b2?.code).toBe("P0001");
+      expect(eR15b2?.msg).not.toContain("_plan_tecido_nec_variante_core"); // a nec já não é o obstáculo
+      expect(eR15b2?.msg).toContain("_plan_tecido_previa_pedido_core"); // falta desfazer EST/F3.1/F3 antes
+      // a LIFO real: EST -> F3.1 -> F3 -> R15b, cada um passa depois do anterior
+      for (const [arq] of downs) await aplicarArquivo(cx, arq);
+      expect(await md5Fn(cx, PREV)).toBe("deefee4cadec3e5434aea0de970acc5f"); // a prévia da R11 (o R15b a tinha mudado por cima: b62ef170)
+      expect(await md5Fn(cx, SIG)).toBeNull(); // e o helper não existe mais (nenhuma das cadeias antigas o conhece)
+    });
+  });
+
+  it("350000 segue viva com a 370000 (pinos independentes) e as funções INTOCÁVEIS não mudam: só as 3 assinaturas da frente mudam no catálogo", async () => {
+    await txAntes(async (cx) => {
+      const intocaveis = [
+        SIG_E1_MARCAS,
+        SIG_SALVAR_CORE,
+        "public._estoque_tecido_core(uuid)",
+        "public._baixar_estoque_tecido_corte_core(uuid)",
+        "public._plan_tecido_situacao_ocs_core(uuid,uuid)",
+        "public._e1_plano_derivar(uuid)",
+        "public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)",
+        "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)",
+        "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)",
+        "public._custo_linha(numeric,numeric,numeric)",
+        "public._completar_deficit_corte_variante(uuid,uuid)",
+      ];
+      const antes: Record<string, string | null> = {};
+      for (const s of intocaveis) antes[s] = await md5Fn(cx, s);
+      expect((antes[SIG_E1_MARCAS] ?? "").slice(0, 8), "350000 viva na cópia").toBe("defbeb06");
+      expect((antes[SIG_SALVAR_CORE] ?? "").slice(0, 8)).toBe("36c7e23f");
+      expect((antes["public._estoque_tecido_core(uuid)"] ?? "").slice(0, 8)).toBe("f0090afb");
+      expect((antes["public._baixar_estoque_tecido_corte_core(uuid)"] ?? "").slice(0, 8)).toBe("2a6f0ef2");
+      expect((antes["public._custo_linha(numeric,numeric,numeric)"] ?? "").slice(0, 8)).toBe("461a7984");
+      // o catálogo ANTES x DEPOIS da ida: só as 3 funções da frente mudam/aparecem (a lista inteira de assinaturas de public, md5 a md5)
+      const todas = async () =>
+        new Map((await cx.query(`SELECT p.oid::regprocedure::text AS s, md5(pg_get_functiondef(p.oid)) AS m FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'`)).rows.map((r) => [r.s as string, r.m as string]));
+      const c0 = await todas();
+      await aplicarArquivo(cx, MIG);
+      const c1 = await todas();
+      for (const s of intocaveis) expect(await md5Fn(cx, s), s).toBe(antes[s]);
+      const mudou = [...c1.keys()].filter((k) => c0.get(k) !== c1.get(k)).sort();
+      expect(mudou, "só estas assinaturas mudam/aparecem na ida").toEqual(
+        ["_plan_tecido_metros_variante(numeric,numeric,numeric,numeric)", "_plan_tecido_nec_variante_core(uuid,uuid,uuid[])", "_plan_tecido_previa_pedido_core(uuid,uuid,uuid[])"].sort(),
+      );
+      expect([...c0.keys()].filter((k) => !c1.has(k))).toEqual([]); // nenhuma função some
+    });
+  });
+
+  it("registro: LOSS_MD5 == cabeçalho ACCEPTED-MD5 (ANTES/DEPOIS) do arquivo; LOSS_MIG/LOSS_DOWN/LOSS_SENTINELA apontam para o que existe; RAISE só ASCII; 1 BEGIN/1 COMMIT; helpers se comportam", async () => {
+    const t = lerArq(MIG);
+    expect(LOSS_MIG).toBe(MIG);
+    expect(LOSS_DOWN).toBe(DOWN);
+    expect(LOSS_SENTINELA).toBe(NEC);
+    for (const [sig, { antes, depois }] of Object.entries(LOSS_MD5)) {
+      const m = new RegExp(`${sig.replace(/[()[\]]/g, "\\$&")}\\n--     ANTES  (\\(ausente: funcao NOVA\\)|[0-9a-f]{32})[^\\n]*\\n--     DEPOIS ([0-9a-f]{32})`).exec(t);
+      expect(m, `bloco ACCEPTED-MD5 de ${sig}`).toBeTruthy();
+      expect(m![2], `DEPOIS de ${sig}`).toBe(depois);
+      expect(antes === null ? m![1].startsWith("(ausente") : m![1] === antes, `ANTES de ${sig}`).toBe(true);
+    }
+    // todo RAISE EXCEPTION NOVO da ida/volta (loss370_*) tem mensagem ASCII; o literal acentuado da prévia é o RAISE 42501 PRÉ-EXISTENTE (texto inalterado)
+    for (const txt of [t, lerArq(DOWN)]) {
+      const raises = [...txt.matchAll(/RAISE EXCEPTION 'loss370_[^']*'/g)].map((m) => m[0]);
+      expect(raises.length).toBeGreaterThan(5);
+      for (const r of raises) expect(ASCII.test(r), `RAISE ASCII: ${r}`).toBe(true);
+    }
+    expect((t.match(/^BEGIN;$/gm) ?? []).length).toBe(1);
+    expect((t.match(/^COMMIT;$/gm) ?? []).length).toBe(1);
+    // md5LossSucessor: o pino ANTES da nec/prévia aceita também o DEPOIS; outro md5/função = só o pinado
+    expect(md5LossSucessor(NEC, NEC_ANTES_MD5)).toEqual([NEC_ANTES_MD5, LOSS_MD5[NEC].depois]);
+    expect(md5LossSucessor(PREV.replace("public.", ""), PREV_ANTES_MD5)).toEqual([PREV_ANTES_MD5, LOSS_MD5[PREV].depois]);
+    expect(md5LossSucessor(PREV, "00000000000000000000000000000000")).toEqual(["00000000000000000000000000000000"]);
+    expect(md5LossSucessor("public._estoque_tecido_core(uuid)", NEC_ANTES_MD5)).toEqual([NEC_ANTES_MD5]);
+    // lossViva/aplicaLoss/voltaLossSePreciso (no modo LOSS_TXN=1 o gancho já a deixou viva)
+    await withTx(async (cx) => {
+      if (process.env.LOSS_TXN === "1") expect(await lossViva(cx), "o gancho LOSS_TXN=1 aplicou a 370000 nesta txn").toBe(true);
+      await voltaLossSePreciso(cx);
+      expect(await lossViva(cx)).toBe(false);
+      expect(await md5Fn(cx, SIG)).toBeNull();
+      await voltaLossSePreciso(cx); // no-op com as 3 no ANTES
+      await aplicaLoss(cx);
+      expect(await lossViva(cx)).toBe(true);
+      await aplicaLoss(cx); // no-op se viva
+      expect(await lossViva(cx)).toBe(true);
+      await voltaLossSePreciso(cx);
+      expect(await lossViva(cx)).toBe(false);
+      // as travas da suíte voltam ao normal depois de aplicar/voltar (SET LOCAL das migrations não vaza)
+      expect((await um<{ v: string }>(cx, "SELECT current_setting('lock_timeout') AS v")).v).toBe("3s");
+      expect((await um<{ v: string }>(cx, "SELECT current_setting('transaction_timeout') AS v")).v).toBe("0");
+    });
+  });
+});
+
+// ======================================================================================================================================
+// T3 — paridade ao vivo (8.f): `aComprarVivoPorArtigo(cobertura, necVivoPorVariante(árvore com metragem_enviada)) == Σ deficit_m por artigo`. Depende de `metrosDaVariante` (T4):
+// o TS de hoje ainda NÃO soma a perda nem lê a metragem enviada. Marcado `todo` aqui; a T4 (Step 7) o ativa. A árvore com os marcadores vem de `marcadoresCortadoDo` (loss-helpers).
+// ======================================================================================================================================
+describe.skipIf(!RODA)("loss-tecido T3 — paridade ao vivo (8.f) [ativada na T4]", () => {
+  it.todo("aComprarVivoPorArtigo(cobertura, necVivoPorVariante(marcadoresCortadoDo(árvore))) == Σ deficit_m por artigo em RESORT 27 (coleção COM corte); só as variantes presentes nos 2 lados [RF-1]; a cor só-do-CAD aparece na cobertura do servidor");
 });

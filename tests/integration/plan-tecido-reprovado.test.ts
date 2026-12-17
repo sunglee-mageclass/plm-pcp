@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { modViva } from "./mod-helpers";
+import { lossViva, md5LossSucessor, marcadoresCortadoDo } from "./loss-helpers";
 import { arvoreDaDemanda, necVivoPorVariante, aComprarVivoPorArtigo, reprovadoSaiDaDemanda, type CoberturaVarRow } from "@/lib/plan-tecido/calc";
 import type { PtArvore } from "@/lib/plan-tecido/types";
 
@@ -16,6 +17,7 @@ const NEC = "public._plan_tecido_nec_variante_core(uuid,uuid,uuid[])";
 const SIT = "public._plan_tecido_situacao_ocs_core(uuid,uuid)";
 const SIT_WRAP = "public.plan_tecido_situacao_ocs(uuid)";
 const PREVIA = "public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])";
+// Pinos do ANTES da LOSS (20261231370000): `md5LossSucessor` aceita também o DEPOIS dela quando está viva (gancho LOSS_TXN=1 ou depois do deploy) — NEC e PREVIA mudam; SIT não.
 const MD5_DEPOIS: Record<string, string> = {
   [NEC]: "825a4b1b1cca8e3309f10b272fc8c76d",
   [SIT]: "368bc7530510b934a0ca33e8efa69116",
@@ -51,8 +53,40 @@ async function alvo(c: Client): Promise<Alvo> {
   return a;
 }
 
+/** LOSS (20261231370000) viva: o esperado tem a PERDA (consumo × (1 + perda/100)) e o card CORTADO com alguma cor enviada (> 0) conta pela metragem ENVIADA por cor (sem plano, sem perda) — a MESMA regra do servidor,
+ *  reescrita direto das tabelas. `slot` (opcional) restringe a uma vaga. Card cortado SEM nenhuma enviada fica no plano (com perda). */
+const SQL_VAGAS_LOSS = `
+  vagas as (select sl.id slot_id, sl.modelo_id
+              from plan_tecido p join plan_tecido_subcolecoes s on s.plan_id = p.id join plan_tecido_linhas l on l.sub_id = s.id join plan_tecido_slots sl on sl.linha_ref_id = l.id
+             where p.colecao_id = $2 and p.tenant_id = $1),
+  env as (select v.slot_id, ctv.variante_tecido_id vid, sum(ctv.metragem_enviada)::float8 m
+            from vagas v join cad cc on cc.modelo_id = v.modelo_id and cc.enviado_corte join cad_tecidos ct on ct.cad_id = cc.id
+            join cad_tecido_variantes ctv on ctv.cad_tecido_id = ct.id and ctv.metragem_enviada > 0 and ctv.variante_tecido_id is not null
+            join variantes_tecido vt on vt.id = ctv.variante_tecido_id and vt.artigo_id is not null
+           group by v.slot_id, ctv.variante_tecido_id),
+  plano as (select v.slot_id, vv.variante_tecido_id vid,
+                   coalesce(mt.consumo,0) * (1 + coalesce(mt.loss_percent,0)/100.0) * coalesce(vv.grade_total,0) * coalesce(vv.multiplicador,1) m
+              from vagas v join plan_tecido_materiais mt on mt.slot_id = v.slot_id join plan_tecido_variantes vv on vv.material_id = mt.id
+              left join variantes_tecido vt on vt.id = vv.variante_tecido_id
+             where vv.variante_tecido_id is not null and coalesce(vt.artigo_id, mt.artigo_id) is not null
+               and v.slot_id not in (select slot_id from env))`;
+
 /** Necessidade esperada direto das tabelas (independente da função), por variante; exclui card reprovado. */
 async function necEsperada(c: Client, tenant: string, colecao: string): Promise<Map<string, number>> {
+  if (await lossViva(c)) {
+    const { rows } = await c.query(
+      `with ${SQL_VAGAS_LOSS}
+       select vid, sum(m)::float8 nec from (
+         select pl.vid, pl.m from plano pl
+          where not exists (select 1 from vagas v join modelos mo on mo.id = v.modelo_id where v.slot_id = pl.slot_id
+                              and (lower(coalesce(mo.status_desenvolvimento,'')) = 'reprovado' or lower(coalesce(mo.status_planejamento,'')) = 'reprovado')
+                              and not exists (select 1 from cad cc where cc.modelo_id = mo.id and cc.enviado_corte))
+         union all select vid, m from env) x
+       group by vid`,
+      [tenant, colecao],
+    );
+    return new Map(rows.map((r) => [r.vid as string, Number(r.nec)]));
+  }
   const { rows } = await c.query(
     `select vv.variante_tecido_id vid,
             sum(coalesce(mt.consumo,0) * coalesce(vv.grade_total,0) * coalesce(vv.multiplicador,1))::float8 nec
@@ -82,8 +116,23 @@ async function necServidor(c: Client, tenant: string, colecao: string): Promise<
   return new Map(rows.map((r) => [r.vid as string, Number(r.nec)]));
 }
 
-const somaSlot = async (c: Client, slot: string) =>
-  new Map(
+const somaSlot = async (c: Client, slot: string) => {
+  if (await lossViva(c)) {
+    // a contribuição da vaga na necessidade com a LOSS viva: card cortado com enviada > 0 = a enviada por cor; senão o plano com perda
+    const t = await um<{ tenant: string; colecao: string }>(
+      c,
+      `select p.tenant_id tenant, p.colecao_id colecao from plan_tecido p join plan_tecido_subcolecoes s on s.plan_id = p.id join plan_tecido_linhas l on l.sub_id = s.id
+         join plan_tecido_slots sl on sl.linha_ref_id = l.id where sl.id = $1`,
+      [slot],
+    );
+    const { rows } = await c.query(
+      `with ${SQL_VAGAS_LOSS}
+       select vid, sum(m)::float8 nec from (select vid, m from plano where slot_id = $3 union all select vid, m from env where slot_id = $3) x group by vid`,
+      [t.tenant, t.colecao, slot],
+    );
+    return new Map(rows.map((r) => [r.vid as string, Number(r.nec)]));
+  }
+  return new Map(
     (
       await c.query(
         `select vv.variante_tecido_id vid, sum(coalesce(mt.consumo,0)*coalesce(vv.grade_total,0)*coalesce(vv.multiplicador,1))::float8 nec
@@ -93,6 +142,7 @@ const somaSlot = async (c: Client, slot: string) =>
       )
     ).rows.map((r) => [r.vid as string, Number(r.nec)]),
   );
+};
 
 /** Muda o status do Dev; `plan` (opcional) muda o do Planejamento. Sem `plan`, sair de Reprovado no Dev também tira o
  *  Reprovado do Planejamento (→ 'planejado'), senão o card seguiria reprovado pela P-213 A. */
@@ -104,6 +154,42 @@ const setStatus = async (c: Client, modelo: string, st: string | null, plan?: st
 };
 const REPROV = (a: string) =>
   `(lower(coalesce(${a}.status_desenvolvimento,'')) = 'reprovado' or lower(coalesce(${a}.status_planejamento,'')) = 'reprovado')`;
+
+/** LOSS viva (até a T4): a perda embutida no consumo (`loss_percent` zerado) para o `necVivoPorVariante` de hoje, que ainda não a soma. */
+const comPerdaNoConsumo = (arv: PtArvore): PtArvore => ({
+  ...arv,
+  subcolecoes: (arv.subcolecoes ?? []).map((sub) => ({
+    ...sub,
+    linhas: (sub.linhas ?? []).map((ln) => ({
+      ...ln,
+      slots: (ln.slots ?? []).map((sl) => ({
+        ...sl,
+        materiais: (sl.materiais ?? []).map((mat) => ({ ...mat, consumo: (mat.consumo ?? 0) * (1 + (mat.loss_percent ?? 0) / 100), loss_percent: 0 })),
+      })),
+    })),
+  })),
+});
+const variantesDaArvore = (arv: PtArvore): Set<string> => {
+  const out = new Set<string>();
+  for (const sub of arv.subcolecoes ?? []) for (const ln of sub.linhas ?? []) for (const sl of ln.slots ?? []) for (const mat of sl.materiais ?? []) for (const v of mat.variantes ?? []) if (v.variante_tecido_id) out.add(v.variante_tecido_id);
+  return out;
+};
+/** Variantes da Explosão de cards CORTADOS (com alguma enviada > 0) da coleção: o TS de hoje as calcula pelo plano (T4 passa a ler a enviada). */
+async function variantesDeCortados(c: Client, colecao: string): Promise<Set<string>> {
+  const { rows } = await c.query(
+    `select distinct vv.variante_tecido_id v
+       from plan_tecido p join plan_tecido_subcolecoes s on s.plan_id = p.id join plan_tecido_linhas l on l.sub_id = s.id join plan_tecido_slots sl on sl.linha_ref_id = l.id
+       join plan_tecido_materiais mt on mt.slot_id = sl.id join plan_tecido_variantes vv on vv.material_id = mt.id
+      where p.colecao_id = $1 and vv.variante_tecido_id is not null
+        and exists (select 1 from cad cc join cad_tecidos ct on ct.cad_id = cc.id join cad_tecido_variantes ctv on ctv.cad_tecido_id = ct.id
+                     where cc.modelo_id = sl.modelo_id and cc.enviado_corte and ctv.metragem_enviada > 0 and ctv.variante_tecido_id is not null)
+     union
+     select ctv.variante_tecido_id from cad cc join modelos m on m.id = cc.modelo_id and m.colecao_id = $1 join cad_tecidos ct on ct.cad_id = cc.id
+       join cad_tecido_variantes ctv on ctv.cad_tecido_id = ct.id where cc.enviado_corte and ctv.metragem_enviada > 0 and ctv.variante_tecido_id is not null`,
+    [colecao],
+  );
+  return new Set(rows.map((r) => r.v as string));
+}
 
 const mapaIgual = (a: Map<string, number>, b: Map<string, number>) => {
   const ks = new Set([...a.keys(), ...b.keys()]);
@@ -123,7 +209,8 @@ describe.skipIf(!RODA)("P-198 A no servidor — card reprovado fora da necessida
                   has_function_privilege('authenticated', $1, 'EXECUTE') auth`,
           [f],
         );
-        expect(r, f).toEqual({ md5, pub: false, anon: false, auth: false });
+        expect(md5LossSucessor(f, md5), f).toContain(r.md5);
+        expect({ pub: r.pub, anon: r.anon, auth: r.auth }, f).toEqual({ pub: false, anon: false, auth: false });
       }
       const w = await um<{ anon: boolean; auth: boolean }>(
         c,
@@ -219,9 +306,14 @@ describe.skipIf(!RODA)("P-198 A no servidor — card reprovado fora da necessida
   it("anti-drift TS×SQL: necVivoPorVariante(arvoreDaDemanda(árvore, reprovados)) = nec_m da prévia; 'a comprar' vivo = déficit", async () => {
     await withTx(async (c) => {
       const a = await alvo(c);
+      const viva = await lossViva(c);
       for (const st of ["reprovado", null]) {
         await setStatus(c, a.modelo, st);
-        const arv = (await um<{ a: PtArvore }>(c, `select public._plan_tecido_arvore_core($1) a`, [a.colecao])).a;
+        let arv = (await um<{ a: PtArvore }>(c, `select public._plan_tecido_arvore_core($1) a`, [a.colecao])).a;
+        // LOSS viva: o servidor conta a PERDA e o card cortado pela ENVIADA. O TS de hoje (calc.ts) AINDA não soma a perda nem lê `metragem_enviada` (é a T4: `metrosDaVariante`) —
+        // então a árvore recebe os marcadores da tela (`marcadoresCortadoDo`, a regra da T5) e a perda é embutida no consumo (`loss_percent: 0`, não conta 2×): o `necVivoPorVariante` de hoje devolve o que o
+        // servidor devolve. Quando a T4 chegar o TS faz sozinho (marcadores + perda); o embutir fica inofensivo e pode sair.
+        if (viva) arv = comPerdaNoConsumo(await marcadoresCortadoDo(c, a.colecao, arv));
         const { rows } = await c.query(
           `select m.id, m.status_desenvolvimento st, m.status_planejamento sp, exists (select 1 from cad cc where cc.modelo_id = m.id and cc.enviado_corte) cortado
              from modelos m where m.colecao_id = $1 and m.tenant_id = $2`, [a.colecao, a.tenant]);
@@ -229,12 +321,19 @@ describe.skipIf(!RODA)("P-198 A no servidor — card reprovado fora da necessida
         expect(reprovados.has(a.modelo)).toBe(st === "reprovado");
         const vivo = necVivoPorVariante(arvoreDaDemanda(arv, reprovados));
         const prev = (await um<{ p: Previa }>(c, `select public._plan_tecido_previa_pedido_core($1,$2) p`, [a.tenant, a.colecao])).p;
-        const cob: CoberturaVarRow[] = prev.cobertura.map((r) => ({
+        let cob: CoberturaVarRow[] = prev.cobertura.map((r) => ({
           artigo_id: r.artigo_id, variante_tecido_id: r.variante_tecido_id, nec_m: Number(r.nec_m), deficit_m: Number(r.deficit_m),
         }));
+        // [RF-1] LOSS viva: a cor que só existe na Explosão (card cortado) conta no servidor e NÃO está na árvore — a paridade ao vivo só vale nas variantes presentes nos 2 lados
+        // (até a T4 o TS também ignora as variantes dos cards CORTADOS com enviada: ficam fora da comparação, pelo mesmo motivo)
+        if (viva) {
+          const naArvore = variantesDaArvore(arv);
+          const doCortado = await variantesDeCortados(c, a.colecao);
+          cob = cob.filter((r) => naArvore.has(r.variante_tecido_id!) && !doCortado.has(r.variante_tecido_id!));
+        }
         for (const r of cob) expect(vivo.get(r.variante_tecido_id!) ?? 0, `${st} ${r.variante_tecido_id}`).toBeCloseTo(r.nec_m, 4);
         // toda variante com necessidade viva aparece na cobertura do servidor (nada some de um lado só)
-        const noServidor = new Set(cob.map((r) => r.variante_tecido_id));
+        const noServidor = new Set(prev.cobertura.map((r) => r.variante_tecido_id));
         for (const [vid, m] of vivo) if (m > 0) expect(noServidor.has(vid), `${st} ${vid}`).toBe(true);
         const defPorArtigo = new Map<string, number>();
         for (const r of cob) if (r.deficit_m > 0) defPorArtigo.set(r.artigo_id, (defPorArtigo.get(r.artigo_id) ?? 0) + r.deficit_m);
@@ -333,11 +432,12 @@ describe.skipIf(!RODA)("P-198 A no servidor — card reprovado fora da necessida
       mapaIgual(await necServidor(c, a.tenant, a.colecao), nec0); // cortado: consumo real segue contando
       expect(await comp()).toBeCloseTo(comp0, 4);
       mapaIgual(await necServidor(c, a.tenant, a.colecao), await necEsperada(c, a.tenant, a.colecao));
+      // a contribuição da vaga enquanto o card está CORTADO (com a LOSS viva = a metragem enviada; sem ela = o plano — igual antes e depois do corte desfeito)
+      const doSlot = await somaSlot(c, a.slot);
       // corte desfeito (enviado_corte=false) → agora sai
       await c.query(`update cad set enviado_corte = false where modelo_id = $1`, [a.modelo]);
       const nec1 = await necServidor(c, a.tenant, a.colecao);
       mapaIgual(nec1, await necEsperada(c, a.tenant, a.colecao));
-      const doSlot = await somaSlot(c, a.slot);
       for (const [vid, m] of doSlot) expect((nec0.get(vid) ?? 0) - (nec1.get(vid) ?? 0), vid).toBeCloseTo(m, 4);
       expect(comp0 - (await comp())).toBeGreaterThanOrEqual(a.q - 1e-6);
     });

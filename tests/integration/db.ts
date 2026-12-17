@@ -372,6 +372,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaE1Deriva(client);
     }
+    // LOSS do tecido no Plan. Tecido (Deploy A, T3): com LOSS_TXN=1 a migration 20261231370000 (helper de metros + necessidade com perda/enviada + prévia do pedido com o crédito do card cortado) fica viva DENTRO desta txn —
+    // ensaio do estado "depois" na suíte inteira sem tocar a cópia (loss-helpers: `aplicaLoss`; só catálogo, sem trava de tabela; arquivo viva = no-op). No kit ela vem DEPOIS da 350000 (…350000 → 370000 → SITE);
+    // nenhuma redefine a função da outra. Teste que pina o md5 da prévia/necessidade ou compara a conta SEM perda usa `lossViva`/`md5LossSucessor`/`voltaLossSePreciso` (loss-helpers).
+    if (process.env.LOSS_TXN === "1") {
+      const { aplicaLoss } = await import("./loss-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaLoss(client);
+    }
     await fn(client);
   } finally {
     try {

@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Client } from "pg";
 import { hasDb, withTx, ehBancoLocal, comoUsuario } from "./db";
+import { lossViva } from "./loss-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const PREVIA = "public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])";
@@ -97,6 +98,8 @@ describe.skipIf(!RODA)("EST — prévia expõe reserva_outras_m (aditivo, compra
 
   it("(b) COMPRA INTOCADA: tudo exceto reserva_outras_m é IDÊNTICO ao F3.1 (todas as coleções, com e sem seleção de vagas)", async () => {
     await withTx(async (c) => {
+      // com a 370000 viva (LOSS: necessidade com perda + crédito do card cortado) o déficit muda DE PROPÓSITO; `reserva_outras_m` segue testada nos outros casos e o aditivo da LOSS em loss-tecido.test.ts (8.g)
+      if (await lossViva(c)) return void console.warn("(b) só vale sem a 370000 viva: o déficit muda de propósito");
       await criaPreviaF31(c);
       let comparadas = 0;
       const { rows: cols } = await c.query(`select p.colecao_id id from plan_tecido p where p.tenant_id = $1 order by p.colecao_id`, [TENANT]);

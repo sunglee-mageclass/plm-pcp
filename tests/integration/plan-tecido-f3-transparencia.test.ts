@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Client } from "pg";
 import { hasDb, withTx, ehBancoLocal, TENANT_TESTE } from "./db";
+import { lossViva, md5LossSucessor } from "./loss-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const PREVIA = "public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])";
@@ -65,7 +66,8 @@ describe.skipIf(!RODA)("F3 transparência no resumo — previa expõe recebido/a
                 has_function_privilege('anon', $1::regprocedure, 'EXECUTE') anon,
                 has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') auth`, [PREVIA]);
       expect(rows[0].md5, "F3 aplicada na cópia (md5 != R15b)").not.toBe(MD5_ANTES);
-      expect([MD5_F31, MD5_EST], "F3.1 (papel) ou o sucessor EST aplicada na cópia").toContain(rows[0].md5);
+      // + o sucessor da LOSS (20261231370000: crédito do card cortado/necessidade com perda) quando ela está viva (gancho LOSS_TXN=1 ou depois do deploy)
+      expect([MD5_F31, MD5_EST, ...md5LossSucessor(PREVIA, MD5_EST)], "F3.1 (papel), o sucessor EST ou o sucessor LOSS aplicada na cópia").toContain(rows[0].md5);
       expect(rows[0].anon).toBe(false);
       expect(rows[0].auth).toBe(false);
     });
@@ -101,6 +103,8 @@ describe.skipIf(!RODA)("F3 transparência no resumo — previa expõe recebido/a
 
   it("(b) anti-drift: deficit_m/estoque_m/qtd/fornecedores/sem_fornecedor/bloqueios IDÊNTICOS à R15b (todas as coleções, com e sem seleção de vagas)", async () => {
     await withTx(async (c) => {
+      // com a 370000 viva (LOSS: necessidade com perda + crédito do card cortado) o déficit muda DE PROPÓSITO: a identidade com a R15b só vale sem ela (o aditivo da LOSS é provado em loss-tecido.test.ts, 8.g)
+      if (await lossViva(c)) return void console.warn("(b) só vale sem a 370000 viva: o déficit muda de propósito");
       await criaPreviaR15b(c);
       let comparadas = 0;
       for (const col of await colecoesLoja(c)) {
