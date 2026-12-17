@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 // C-056 / C-057 (Deploy A, 2ª rodada do debugger) — quem só VÊ o Planejamento abre o card no Sheet e NAVEGA, e continua sem gravar nada.
 // Monta o `PlanejamentoDetail` REAL (mesmo harness do `ncm-sheet-travado`: Supabase falso em memória) com 3 perfis:
-//   · LEITOR (nenhuma permissão de editar): abre/fecha as 15 seções (inclusive "9. Grade" com o "Confirmado por … · sobram 2"), usa Voltar, o ⋯
+//   · LEITOR (nenhuma permissão de editar): abre/fecha as seções (15 + a Peça Teste; inclusive "9. Grade" com o "Confirmado por … · sobram 2"), usa Voltar, o ⋯
 //     (Histórico, Ficha Técnica) e o "Tentar de novo" da distribuição — e NENHUM campo/Salvar/ação de escrita fica habilitado;
 //   · EDITOR: tudo como antes (campos e Salvar habilitados, ⋯ com Duplicar);
 //   · SÓ PEÇA TESTE: as seções abrem mesmo com os grupos A/B travados e com `pointer-events-none` (cabeçalho com `pointer-events-auto`).
 // RODADA 2: o resto da navegação de quem só VÊ — Ajuda "?", o "i" (InfoHover/CondicaoInfo), o zoom da miniatura e os "Tentar de novo" de dentro dos grupos (versão anterior, keywords,
 // lançamentos) — também abre/funciona, e a varredura segue exata (só Close/Mais ações/Voltar habilitados).
+// RODADA 3 (revisão do Sonnet): (I-2) a seção Peça Teste agora é SEMEADA com uma trilha e portanto existe (16 seções) — a varredura passa por ela; (M-1) a varredura enxerga também `[role="button"]`
+// habilitado que não seja navegação conhecida; (M-3) Espaço age ao soltar (keyup), Enter ao apertar; (M-7) o "Para enviar, falta…" navega para quem só vê; (I-1) nenhum <div> em <p>.
 // O happy-dom NÃO propaga `fieldset[disabled]` para `.disabled` nem respeita `pointer-events`: os helpers abaixo aplicam as regras do navegador
 // (controle de formulário dentro de `fieldset[disabled]` não recebe clique; `pointer-events-none` herdado bloqueia o mouse), senão o teste não enxerga o defeito.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -83,6 +85,32 @@ function semearCardComSobraConfirmada() {
   }];
 }
 
+// I-2 (revisão da rodada 2): a seção "Peça Teste" só existe no Sheet quando o card TEM trilha (`vis.peca_teste` exige trilhas, linhas novas ou erro). Sem semear uma, a varredura
+// "exata" nunca passava por ela — justo a seção cuja proteção (a rede `sheet-peca-teste-leitor`) foi MOVIDA. A RPC `peca_teste_modelo` do fake devolve `null`: aqui ela devolve o
+// que o servidor devolveria para um card com 1 serviço de peça teste (tentativa 1 reprovada, tentativa 2 em andamento) + 1 tipo a adicionar, e o teste devolve a RPC ao fake no afterEach.
+const CAT_PT = "00000000-0000-4000-8000-00000000ca01";
+const CAT_PT_OUTRO = "00000000-0000-4000-8000-00000000ca02";
+const FORN_PT = "00000000-0000-4000-8000-0000000000f1";
+const PT_SERVIDOR = {
+  trilhas: [{
+    categoria_id: CAT_PT, categoria_nome: "PL", tem_mo: true, mo_aprovado: true,
+    fornecedores: [{ id: FORN_PT, nome_fantasia: "Oficina Um" }],
+    tentativas: [
+      { id: "00000000-0000-4000-8000-0000000000b1", numero: 1, empresa_id: FORN_PT, empresa_nome: "Oficina Um", data_saida: "2026-09-08", data_entrada: "2026-09-15", aprovacao: "reprovado", rev: 1 },
+      { id: "00000000-0000-4000-8000-0000000000b2", numero: 2, empresa_id: FORN_PT, empresa_nome: "Oficina Um", data_saida: "2026-09-22", data_entrada: null, aprovacao: null, rev: 1 },
+    ],
+  }],
+  outros: [],
+  tipos_adicionar: [{ categoria_id: CAT_PT_OUTRO, categoria_nome: "Lavanderia", fornecedores: [{ id: FORN_PT, nome_fantasia: "Oficina Um" }] }],
+};
+const rpcOriginal = FAKE.supabase.rpc;
+function semearPecaTeste() {
+  FAKE.supabase.rpc = (nome: string, args?: unknown) => {
+    const r = rpcOriginal(nome, args); // registra a chamada em FAKE.chamadas como o fake sempre fez
+    return nome === "peca_teste_modelo" ? r.then(() => ({ data: JSON.parse(JSON.stringify(PT_SERVIDOR)), error: null })) : r;
+  };
+}
+
 // ── regras do navegador que o happy-dom não aplica ─────────────────────────────────────────────────────────────────
 const ehControle = (el: Element) => /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
 /** Controle de formulário desabilitado: pelo próprio `disabled` OU por um `fieldset[disabled]` ancestral (regra do HTML; aqui não há `<legend>`). */
@@ -100,10 +128,12 @@ async function clicarComoMouse(el: Element) {
   if (travado(el) || ponteiroBloqueado(el)) return;
   await clicar(el as HTMLElement);
 }
-/** Tecla no elemento focado: controle travado não recebe teclado (o `pointer-events` não afeta o teclado). */
+/** Tecla no elemento focado: controle travado não recebe teclado (o `pointer-events` não afeta o teclado).
+ *  Como o navegador: Enter age ao APERTAR (keydown); Espaço age ao SOLTAR (keyup) — o `BotaoNavegacao` segue o `<button>` nativo (C-056, rodada 3, M-3). */
 async function teclar(el: Element, key: string) {
   if (travado(el)) return;
   await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  await act(async () => { el.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true })); });
 }
 
 // ── consultas na tela ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -114,8 +144,38 @@ const secoes = () => Array.from(document.querySelectorAll<HTMLElement>("[data-se
 const porRotulo = (rotulo: string) => document.querySelector<HTMLElement>(`[aria-label="${rotulo}"]`);
 const itemDoMenu = (texto: string) => Array.from(document.querySelectorAll<HTMLElement>("[data-radix-popper-content-wrapper] button")).find((b) => (b.textContent ?? "").trim() === texto) ?? null;
 const nomeDe = (el: Element) => el.getAttribute("aria-label") ?? (el.textContent ?? "").trim();
-/** Os controles de formulário HABILITADOS na tela agora (não travados nem por `disabled`, nem por `fieldset[disabled]`). */
-const habilitados = () => Array.from(document.querySelectorAll("button, input, select, textarea")).filter((el) => !travado(el)).map(nomeDe);
+
+// ── a varredura (M-1, revisão da rodada 2) ────────────────────────────────────────────────────────────────────────────────────────────────
+// Um controle de escrita pode ser um form-control nativo OU, desde o C-056, um `[role="button"]` (BotaoNavegacao/BotaoLeitura: `div`/`span` que nenhum fieldset desabilita). A varredura
+// enxerga os dois: (1) `button, input, select, textarea` não travados (`disabled`/`fieldset[disabled]`); (2) `[role="button"]:not([aria-disabled="true"])`. Os do tipo (2) que são
+// NAVEGAÇÃO CONHECIDA (lista explícita abaixo — só abrem/fecham, explicam, releem ou navegam; nenhum grava) ficam de fora de `habilitados()`; QUALQUER outro `[role="button"]` habilitado
+// aparece nele e derruba as asserções exatas — é a propriedade que o M-1 quer proteger (um novo controle de escrita feito como BotaoNavegacao não passa calado).
+/** É navegação/leitura conhecida? (cada ramo = um tipo de controle que o C-056/C-057 converteu e que só navega, relê ou explica.) */
+function ehNavegacaoConhecida(el: HTMLElement): boolean {
+  // cabeçalho de seção do acordeão, "Tentativas anteriores" e o toggle da mini explosão: abrem/fecham o que já está na tela
+  if (el.hasAttribute("aria-expanded") && el.closest("[data-secao]")) return true;
+  // Ajuda "?" do título: só leva ao Manual
+  if (el.getAttribute("aria-label") === "Ajuda desta tela") return true;
+  // "i" dos campos e dos selos (InfoHover/CondicaoInfo): um `span` com aria-label e SÓ o ícone `Info` dentro (sem texto) — abre/explica
+  if (el.tagName === "SPAN" && el.hasAttribute("aria-label") && el.querySelector(":scope > svg.lucide-info") && (el.textContent ?? "").trim() === "") return true;
+  // "Tentar de novo"/"Tentando…" (BotaoLeitura/BotaoNavegacao): só relêem
+  if (/^(Tentar de novo|Tentando…)$/.test((el.textContent ?? "").trim())) return true;
+  // zoom da miniatura/foto: abre o lightbox
+  if (el.classList.contains("cursor-zoom-in") || el.getAttribute("title") === "Abrir") return true;
+  // "Para enviar, falta: …": cada item só ABRE a seção onde se resolve (desktop no rodapé, mobile no corpo)
+  if (el.closest('[data-testid="para-enviar-falta"], [data-testid="para-enviar-falta-mobile"]')) return true;
+  return false;
+}
+const roleButtonsHabilitados = (escopo: ParentNode = document) => Array.from(escopo.querySelectorAll<HTMLElement>('[role="button"]:not([aria-disabled="true"])'));
+/** A navegação conhecida que está HABILITADA na tela agora (para provar que a varredura não é vazia). */
+const navegacaoHabilitada = (escopo: ParentNode = document) => roleButtonsHabilitados(escopo).filter(ehNavegacaoConhecida);
+/** Os controles HABILITADOS na tela agora: form-controls não travados + `[role="button"]` habilitados que NÃO são navegação conhecida. */
+const elementosHabilitados = (escopo: ParentNode = document): Element[] => [
+  ...Array.from(escopo.querySelectorAll("button, input, select, textarea")).filter((el) => !travado(el)),
+  ...roleButtonsHabilitados(escopo).filter((el) => !ehNavegacaoConhecida(el)),
+];
+const habilitados = (escopo: ParentNode = document) => elementosHabilitados(escopo).map(nomeDe);
+const PECA_TESTE_SECAO = '[data-secao="peca_teste"]';
 
 let desmontar: (() => Promise<void>) | null = null;
 let fechou = 0;
@@ -143,13 +203,13 @@ beforeEach(() => {
   Object.values(toastMock).forEach((f) => f.mockClear());
 });
 const fromOriginal = FAKE.supabase.from;
-afterEach(async () => { FAKE.supabase.from = fromOriginal; await desmontar?.(); desmontar = null; document.body.innerHTML = ""; });
+afterEach(async () => { FAKE.supabase.from = fromOriginal; FAKE.supabase.rpc = rpcOriginal; await desmontar?.(); desmontar = null; document.body.innerHTML = ""; });
 
 const ESCRITAS = ["insert", "update", "upsert", "delete"];
 const escritasFeitas = () => FAKE.chamadas.filter((c) => ESCRITAS.includes(c.op) || /^rpc:(salvar|gravar|enviar|duplicar|excluir|cancelar|mover|criar)/.test(c.tabela));
 
 describe("LEITOR (nenhuma permissão de editar): navega no Sheet e não grava nada", () => {
-  beforeEach(() => { semearCardComSobraConfirmada(); });
+  beforeEach(() => { semearCardComSobraConfirmada(); semearPecaTeste(); });
 
   it("a seção '9. Grade' abre e mostra 'Confirmado por Ana Lima em 17/12/2026 · sobram 2'; fecha de novo", async () => {
     await abrirSheet();
@@ -163,10 +223,11 @@ describe("LEITOR (nenhuma permissão de editar): navega no Sheet e não grava na
     expect(document.body.textContent).not.toContain("Confirmado por");
   });
 
-  it("as 15 seções abrem e fecham (mouse), e Enter/Espaço também", async () => {
+  it("as 16 seções (as 15 de sempre + a Peça Teste, agora semeada com uma trilha) abrem e fecham (mouse), e Enter/Espaço também", async () => {
     await abrirSheet();
     const ids = secoes();
-    expect(ids).toHaveLength(15);
+    expect(ids).toHaveLength(16);
+    expect(ids).toContain("peca_teste"); // I-2: sem a trilha semeada a seção nunca existia aqui e a varredura não passava por ela
     for (const id of ids) {
       const antes = cabecalho(id)!.getAttribute("aria-expanded");
       await clicarComoMouse(cabecalho(id)!);
@@ -212,6 +273,44 @@ describe("LEITOR (nenhuma permissão de editar): navega no Sheet e não grava na
     // digitar num campo travado não muda nada (o navegador não entrega o evento a um input dentro de fieldset[disabled])
     expect(travado(campo("ncm")!)).toBe(true);
     expect(escritasFeitas()).toEqual([]);
+  });
+
+  it("I-2: a seção Peça Teste é renderizada DE VERDADE (trilha do servidor) sob a rede `sheet-peca-teste-leitor`: o cabeçalho e o histórico navegam, e TODO controle de escrita dela fica travado", async () => {
+    await abrirSheet();
+    const secao = () => document.querySelector<HTMLElement>(PECA_TESTE_SECAO)!;
+    expect(secao(), "a seção Peça Teste tem de existir (a trilha veio da RPC `peca_teste_modelo`)").not.toBeNull();
+    const rede = secao().closest<HTMLFieldSetElement>('[data-testid="sheet-peca-teste-leitor"]');
+    expect(rede, "a seção mora dentro da rede").not.toBeNull();
+    expect(rede!.disabled).toBe(true); // `sheetSomenteLeitura && !podeEditarPT` = leitor puro
+    await clicarComoMouse(cabecalho("peca_teste")!);
+    expect(cabecalho("peca_teste")!.getAttribute("aria-expanded")).toBe("true");
+    await aguardar(() => !!secao().querySelector('[data-testid="peca-teste-historico"]'), "histórico da Peça Teste aberto para quem só lê");
+    expect(secao().textContent).toContain("Oficina Um"); // a trilha semeada está na tela (tentativa reprovada no histórico, fornecedor da atual)
+    // há controles de escrita REAIS na seção (a varredura não é vazia): todos travados — pela rede E pelas props `somenteLeitura`
+    const formControls = Array.from(secao().querySelectorAll("button, input, select, textarea"));
+    expect(formControls.length, "controles de formulário dentro da Peça Teste").toBeGreaterThanOrEqual(4);
+    expect(formControls.filter((e) => !travado(e)).map(nomeDe)).toEqual([]);
+    expect(habilitados(secao())).toEqual([]);
+    // a navegação conhecida dela segue viva: o cabeçalho e "Tentativas anteriores"
+    expect(navegacaoHabilitada(secao()).length).toBeGreaterThanOrEqual(2);
+    expect(escritasFeitas()).toEqual([]);
+  });
+
+  it("M-1: a varredura enxerga `[role=button]` habilitado que NÃO é navegação conhecida (um futuro controle de escrita feito como BotaoNavegacao); aria-disabled e a navegação conhecida não contam", async () => {
+    await abrirSheet();
+    for (const id of secoes()) if (cabecalho(id)!.getAttribute("aria-expanded") === "false") await clicarComoMouse(cabecalho(id)!);
+    await esperar(100);
+    expect(habilitados().sort()).toEqual(["Close", "Mais ações", "Voltar"]);
+    // a navegação conhecida existe (os 16 cabeçalhos, a Ajuda, os "i"…) e está FORA da lista de habilitados por ser navegação
+    expect(navegacaoHabilitada().length).toBeGreaterThanOrEqual(18);
+    const intruso = document.createElement("div");
+    intruso.setAttribute("role", "button"); intruso.setAttribute("aria-label", "Excluir tudo"); intruso.tabIndex = 0;
+    const desligado = document.createElement("div");
+    desligado.setAttribute("role", "button"); desligado.setAttribute("aria-label", "Gravar agora"); desligado.setAttribute("aria-disabled", "true");
+    document.querySelector('[data-secao="info"]')!.append(intruso, desligado);
+    expect(habilitados().sort()).toEqual(["Close", "Excluir tudo", "Mais ações", "Voltar"]);
+    intruso.remove(); desligado.remove();
+    expect(habilitados().sort()).toEqual(["Close", "Mais ações", "Voltar"]);
   });
 
   it("C-057: 'Tentar de novo' da distribuição por loja fica habilitado, dispara a releitura e o aviso some quando a leitura volta", async () => {
@@ -270,7 +369,7 @@ describe("EDITOR (planejamento + desenvolvimento): tudo como antes", () => {
 });
 
 describe("SÓ PEÇA TESTE (não edita nem o Planejamento nem o Desenvolvimento): as seções abrem, o resto continua travado", () => {
-  beforeEach(() => { semearCardComSobraConfirmada(); PERFIL.editar.add(PECA_TESTE); });
+  beforeEach(() => { semearCardComSobraConfirmada(); semearPecaTeste(); PERFIL.editar.add(PECA_TESTE); });
 
   it("os grupos A/B ficam `disabled` + `pointer-events-none`, mas o cabeçalho de cada seção abre e fecha com o mouse (e o ⋯ e o Voltar também)", async () => {
     await abrirSheet();
@@ -295,7 +394,14 @@ describe("SÓ PEÇA TESTE (não edita nem o Planejamento nem o Desenvolvimento):
     await abrirSheet();
     for (const id of secoes()) if (cabecalho(id)!.getAttribute("aria-expanded") === "false") await clicarComoMouse(cabecalho(id)!);
     await esperar(100);
-    expect(habilitados().filter((n) => n !== "Salvar").sort()).toEqual(["Close", "Mais ações", "Voltar"]);
+    // I-2: a Peça Teste (semeada com uma trilha) existe e é a ÚNICA seção que este perfil edita — os controles dela ficam habilitados DE PROPÓSITO; fora dela continua a varredura exata.
+    const pt = document.querySelector<HTMLElement>(PECA_TESTE_SECAO);
+    expect(pt, "a seção Peça Teste tem de existir").not.toBeNull();
+    const foraDaPT = elementosHabilitados().filter((e) => !e.closest(PECA_TESTE_SECAO)).map(nomeDe).filter((n) => n !== "Salvar");
+    expect(foraDaPT.sort()).toEqual(["Close", "Mais ações", "Voltar"]);
+    const dentroDaPT = elementosHabilitados(pt!);
+    expect(dentroDaPT.length, "quem edita a Peça Teste tem controles habilitados nela").toBeGreaterThan(0);
+    expect((pt!.closest('[data-testid="sheet-peca-teste-leitor"]') as HTMLFieldSetElement).disabled, "a rede fica desligada para quem edita a seção").toBe(false);
     expect(escritasFeitas()).toEqual([]);
   });
 });
@@ -305,11 +411,11 @@ const ehForm = (el: Element) => ehControle(el);
 const porAria = (rotulo: string) => document.querySelector<HTMLElement>(`[aria-label="${rotulo}"]`);
 const textoBotaoRole = (texto: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).filter((e) => (e.textContent ?? "").trim() === texto);
 const consultas = (tabela: string, op = "select") => FAKE.chamadas.filter((c) => c.tabela === tabela && c.op === op).length;
-async function teclarEnter(el: Element) { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); }
+async function teclarEnter(el: Element) { await teclar(el, "Enter"); }
 const TEXTO_TITULO = "Na v2+, segue o Título da versão anterior enquanto ninguém editar";
 
 describe("RODADA 2 — LEITOR: Ajuda, \"i\", zoom e \"Tentar de novo\" dos grupos funcionam e nenhum deles é <button>", () => {
-  beforeEach(() => { semearCardComSobraConfirmada(); FAKE.linhas.modelos[0].fotos_modelo = ["m1/capa.jpg"]; });
+  beforeEach(() => { semearCardComSobraConfirmada(); semearPecaTeste(); FAKE.linhas.modelos[0].fotos_modelo = ["m1/capa.jpg"]; });
 
   it("Ajuda \"?\": não é form-control, é clicável e leva ao Manual do Planejamento (antes: desabilitada pelo fieldset do cabeçalho)", async () => {
     await abrirSheet();
@@ -453,5 +559,107 @@ describe("RODADA 2 — SÓ PEÇA TESTE: Ajuda, \"i\" e zoom funcionam sob o `poi
     expect(ponteiroBloqueado(zoom)).toBe(false);
     await clicarComoMouse(zoom);
     expect(document.querySelectorAll('img[alt="VESTIDO TESTE"]').length).toBeGreaterThan(1);
+  });
+});
+
+// ── RODADA 3 (revisão do Sonnet: I-1, M-7) — card com a Ordem de Criação ENVIADA ────────────────────────────────────────────────────────────────────────
+// Com a Ordem enviada e o card na etapa de envio à Explosão aparecem DUAS coisas que o seed de antes não tinha: o comparativo da grade (`GradeComparativoBloco`, dentro de um <p> quando falha)
+// e o "Para enviar, falta: …" (desktop no rodapé, mobile no corpo) — links que só ABREM a seção onde se resolve e, antes, eram <button> mortos para quem só VÊ.
+const semearOrdemEnviada = () => { Object.assign(FAKE.linhas.modelos[0], { ordem_criacao_enviada: true, status_desenvolvimento: "aprovado" }); };
+const falta = (id: "para-enviar-falta" | "para-enviar-falta-mobile") => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const linkDa = (id: "para-enviar-falta" | "para-enviar-falta-mobile", rotulo: string) =>
+  Array.from(falta(id)?.querySelectorAll<HTMLElement>('[role="button"]') ?? []).find((e) => (e.textContent ?? "").trim() === rotulo) ?? null;
+const avisosDeNesting = (spy: { mock: { calls: unknown[][] } }) =>
+  spy.mock.calls.map((c) => c.map(String).join(" ")).filter((m) => /cannot be a descendant of|cannot contain a nested|validateDOMNesting/i.test(m));
+
+describe("RODADA 3 — LEITOR de um card com a Ordem enviada: \"Para enviar, falta…\" navega (M-7) e o comparativo da grade não põe <div> em <p> (I-1)", () => {
+  beforeEach(() => { semearCardComSobraConfirmada(); semearPecaTeste(); semearOrdemEnviada(); });
+
+  it("M-7: os links do desktop (rodapé) e do mobile (corpo) são span role=button DENTRO de fieldset disabled, ficam vivos e só ABREM a seção onde se resolve (mouse e teclado); nada é gravado", async () => {
+    await abrirSheet();
+    await aguardar(() => !!falta("para-enviar-falta") && !!falta("para-enviar-falta-mobile"), "'Para enviar, falta' no desktop e no mobile");
+    for (const id of ["para-enviar-falta", "para-enviar-falta-mobile"] as const) {
+      expect(falta(id)!.querySelectorAll("button"), `${id}: nenhum <button>`).toHaveLength(0);
+      const links = Array.from(falta(id)!.querySelectorAll<HTMLElement>('[role="button"]'));
+      expect(links.map((l) => (l.textContent ?? "").trim()), id).toEqual(["REF", "Estilista", "Categoria", "Data Desenho Técnico", "ao menos 1 piloteiro com data"]);
+      for (const l of links) {
+        expect(l.tagName, `${id}: ${l.textContent}`).toBe("SPAN"); // o pai é <p>/<span>: um div seria HTML inválido
+        expect(ehForm(l)).toBe(false);
+        expect(l.closest("fieldset[disabled]"), `${id}: continua DENTRO do fieldset de leitura (o defeito)`).not.toBeNull();
+        expect(l.getAttribute("aria-disabled")).toBeNull();
+      }
+    }
+    // desktop, mouse: "REF" abre a seção "4. Códigos"
+    expect(cabecalho("codigos")!.getAttribute("aria-expanded")).toBe("false");
+    await clicarComoMouse(linkDa("para-enviar-falta", "REF")!);
+    expect(cabecalho("codigos")!.getAttribute("aria-expanded")).toBe("true");
+    // mobile, mouse: fecha a seção de novo e o link do corpo a reabre
+    await clicarComoMouse(cabecalho("codigos")!);
+    expect(cabecalho("codigos")!.getAttribute("aria-expanded")).toBe("false");
+    await clicarComoMouse(linkDa("para-enviar-falta-mobile", "REF")!);
+    expect(cabecalho("codigos")!.getAttribute("aria-expanded")).toBe("true");
+    // teclado: Enter e Espaço (que age ao SOLTAR) no link "Data Desenho Técnico" abrem a seção "Desenvolvimento"
+    const alvo = () => cabecalho("desenvolvimento")!;
+    if (alvo().getAttribute("aria-expanded") === "true") await clicarComoMouse(alvo());
+    expect(alvo().getAttribute("aria-expanded")).toBe("false");
+    await teclar(linkDa("para-enviar-falta", "Data Desenho Técnico")!, "Enter");
+    expect(alvo().getAttribute("aria-expanded")).toBe("true");
+    await clicarComoMouse(alvo());
+    expect(alvo().getAttribute("aria-expanded")).toBe("false");
+    await teclar(linkDa("para-enviar-falta-mobile", "Data Desenho Técnico")!, " ");
+    expect(alvo().getAttribute("aria-expanded")).toBe("true");
+    expect(escritasFeitas()).toEqual([]);
+    // a varredura continua exata: os links são navegação conhecida
+    for (const id of secoes()) if (cabecalho(id)!.getAttribute("aria-expanded") === "false") await clicarComoMouse(cabecalho(id)!);
+    await esperar(100);
+    expect(habilitados().sort()).toEqual(["Close", "Mais ações", "Voltar"]);
+    expect(navegacaoHabilitada(falta("para-enviar-falta")!)).toHaveLength(5);
+    expect(navegacaoHabilitada(falta("para-enviar-falta-mobile")!)).toHaveLength(5);
+  });
+
+  it("I-1: o comparativo da grade falhando ('Não foi possível carregar…') mora num <p> e o 'Tentar de novo' é <span>: nenhum <div role=button> dentro de <p> na tela e nenhum aviso de DOM nesting do React", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      FAKE.falharProximaRpc("grade_comparativo", 1000);
+      FAKE.linhas.modelos[0].versao = 2; // + a falha da versão anterior (Título/Preço anterior), que também usa FalhaVersaoAnterior
+      FAKE.falharProximaRpc("modelos_versao_anterior", 1000);
+      FAKE.falhar("lancamento_opcoes", 1000);
+      await abrirSheet();
+      for (const id of secoes()) if (cabecalho(id)!.getAttribute("aria-expanded") === "false") await clicarComoMouse(cabecalho(id)!);
+      await aguardar(() => (document.body.textContent ?? "").includes("Não foi possível carregar o comparativo da grade."), "falha do comparativo da grade");
+      await aguardar(() => (document.body.textContent ?? "").includes("Não foi possível carregar a versão anterior."), "falha da versão anterior");
+      const p = Array.from(document.querySelectorAll("p")).find((e) => (e.textContent ?? "").includes("Não foi possível carregar o comparativo da grade."))!;
+      expect(p).toBeTruthy();
+      const botao = p.querySelector<HTMLElement>('[role="button"]')!;
+      expect(botao.tagName).toBe("SPAN");
+      expect(botao.textContent).toBe("Tentar de novo");
+      expect(p.querySelector("div")).toBeNull();
+      expect(document.querySelectorAll('p div[role="button"]')).toHaveLength(0); // em NENHUM parágrafo do Sheet
+      const antes = FAKE.chamadas.filter((c) => c.tabela === "rpc:grade_comparativo").length;
+      await clicarComoMouse(botao); // e o botão continua funcionando para quem só vê
+      await aguardar(() => FAKE.chamadas.filter((c) => c.tabela === "rpc:grade_comparativo").length > antes, "nova leitura do comparativo");
+      expect(avisosDeNesting(spy)).toEqual([]);
+      expect(escritasFeitas()).toEqual([]);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+describe("RODADA 3 — SÓ PEÇA TESTE com a Ordem enviada: \"Para enviar, falta…\" abre a seção mesmo sob o `pointer-events-none` do rodapé e dos grupos (M-7)", () => {
+  beforeEach(() => { semearCardComSobraConfirmada(); semearPecaTeste(); semearOrdemEnviada(); PERFIL.editar.add(PECA_TESTE); });
+
+  it("o rodapé travado (`pointer-events-none`) não bloqueia o link; o do corpo também funciona", async () => {
+    await abrirSheet();
+    await aguardar(() => !!falta("para-enviar-falta") && !!falta("para-enviar-falta-mobile"), "'Para enviar, falta'");
+    expect(document.querySelector('[data-testid="sheet-rodape-acoes"]')!.className).toContain("pointer-events-none");
+    const desktop = linkDa("para-enviar-falta", "REF")!;
+    const mobile = linkDa("para-enviar-falta-mobile", "REF")!;
+    expect(ponteiroBloqueado(desktop)).toBe(false);
+    expect(ponteiroBloqueado(mobile)).toBe(false);
+    expect(cabecalho("codigos")!.getAttribute("aria-expanded")).toBe("false");
+    await clicarComoMouse(desktop);
+    expect(cabecalho("codigos")!.getAttribute("aria-expanded")).toBe("true");
+    await clicarComoMouse(cabecalho("codigos")!);
+    await clicarComoMouse(mobile);
+    expect(cabecalho("codigos")!.getAttribute("aria-expanded")).toBe("true");
   });
 });

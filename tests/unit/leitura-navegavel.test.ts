@@ -6,7 +6,9 @@
 //   · a seção "Peça Teste" para quem só VÊ: cabeçalho abre, e NADA de escrita habilitado sob a rede (`fieldset disabled`) que o Sheet repõe em volta dela;
 //   · RODADA 2: `BotaoNavegacao` como `span` + composição com o Radix (o "i" do `InfoHover`/`CondicaoInfo`), `BotaoLeitura` (os "Tentar de novo"), o histórico da Peça Teste e o
 //     zoom da miniatura, tudo DENTRO de `fieldset disabled`;
-//   · asserções de FONTE na fiação (o ⋯ fora dos fieldsets das ações, o cabeçalho único, o cabeçalho sem <button>).
+//   · asserções de FONTE na fiação (o ⋯ fora dos fieldsets das ações, o cabeçalho único, o cabeçalho sem <button>);
+//   · RODADA 3 (revisão do Sonnet): I-1 (nenhum `div` dentro de `<p>`: `BotaoLeitura como="span"`), M-3 (teclado como o <button>: `e.repeat` ignorado, Espaço ativa no
+//     keyup, Enter no keydown), M-4 (`BotaoLeitura` desabilitado não mostra cursor de clique nem hover).
 import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,6 +21,7 @@ import { BotaoLeitura, BotaoNavegacao, SheetContentNavegavel } from "@/component
 import { InfoHover } from "@/components/shared/InfoHover";
 import { CondicaoInfo } from "@/components/shared/CondicaoInfo";
 import { FalhaVersaoAnterior } from "@/components/shared/FalhaVersaoAnterior";
+import { PrecoRevendaBloco } from "@/components/planejamento/planejamento-detail/RevendaSetores";
 import { ImagePreview } from "@/components/shared/ImagePreview";
 import { ReadOnlyScope, useReadOnly } from "@/components/RequirePermission";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -47,6 +50,13 @@ afterEach(async () => {
 
 const travado = (e: Element) => /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && ((e as HTMLButtonElement).disabled === true || e.closest("fieldset[disabled]") !== null);
 
+// Teclado (M-3): o <button> nativo age no keydown com Enter e no keyup com Espaço — os helpers apertam e soltam como o navegador.
+const evTecla = (tipo: "keydown" | "keyup", key: string, init: KeyboardEventInit = {}) => new KeyboardEvent(tipo, { key, bubbles: true, cancelable: true, ...init });
+const apertar = async (e: Element, key: string, init: KeyboardEventInit = {}) => { const ev = evTecla("keydown", key, init); await act(async () => { e.dispatchEvent(ev); }); return ev; };
+const soltar = async (e: Element, key: string, init: KeyboardEventInit = {}) => { const ev = evTecla("keyup", key, init); await act(async () => { e.dispatchEvent(ev); }); return ev; };
+/** Tecla "inteira": Enter age ao apertar; Espaço, ao soltar. */
+const teclar = async (e: Element, key: string) => { await apertar(e, key); await soltar(e, key); };
+
 describe("BotaoNavegacao — controle de navegação que NENHUM fieldset desabilita", () => {
   it("dentro de `fieldset disabled`: clique e Enter/Espaço chamam `onAtivar`; o <button> irmão e o <input> seguem travados", async () => {
     const onAtivar = vi.fn();
@@ -64,10 +74,14 @@ describe("BotaoNavegacao — controle de navegação que NENHUM fieldset desabil
     expect(travado(c.querySelector('[data-t="campo"]')!)).toBe(true);
     await act(async () => { nav.click(); });
     expect(onAtivar).toHaveBeenCalledTimes(1);
-    const tecla = (key: string) => { const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }); nav.dispatchEvent(ev); return ev; };
-    await act(async () => { expect(tecla("Enter").defaultPrevented).toBe(true); });
-    await act(async () => { expect(tecla(" ").defaultPrevented).toBe(true); }); // o Espaço não rola a página
-    await act(async () => { tecla("a"); });
+    expect((await apertar(nav, "Enter")).defaultPrevented).toBe(true);
+    expect(onAtivar).toHaveBeenCalledTimes(2); // Enter age no keydown
+    await soltar(nav, "Enter");
+    expect((await apertar(nav, " ")).defaultPrevented).toBe(true); // o Espaço não rola a página
+    expect(onAtivar).toHaveBeenCalledTimes(2); // ...e só ativa ao SOLTAR
+    await soltar(nav, " ");
+    expect(onAtivar).toHaveBeenCalledTimes(3);
+    await teclar(nav, "a");
     expect(onAtivar).toHaveBeenCalledTimes(3);
   });
 
@@ -75,7 +89,8 @@ describe("BotaoNavegacao — controle de navegação que NENHUM fieldset desabil
     const onAtivar = vi.fn();
     const c = await montar(createElement(BotaoNavegacao, { onAtivar, "data-t": "nav" } as any, createElement("input", { "data-t": "filho" })));
     const filho = c.querySelector<HTMLElement>('[data-t="filho"]')!;
-    await act(async () => { filho.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await teclar(filho, "Enter");
+    await teclar(filho, " ");
     expect(onAtivar).not.toHaveBeenCalled();
     await act(async () => root!.unmount());
     root = null; el!.remove(); el = null;
@@ -83,7 +98,9 @@ describe("BotaoNavegacao — controle de navegação que NENHUM fieldset desabil
     const nav = c2.querySelector<HTMLElement>('[data-t="nav"]')!;
     expect(nav.tabIndex).toBe(-1);
     expect(nav.getAttribute("aria-disabled")).toBe("true");
-    await act(async () => { nav.click(); nav.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await act(async () => { nav.click(); });
+    await teclar(nav, "Enter");
+    await teclar(nav, " ");
     expect(onAtivar).not.toHaveBeenCalled();
   });
 });
@@ -168,7 +185,6 @@ describe("seção Peça Teste sob a rede do Sheet (`fieldset disabled` só para 
 
 // ── RODADA 2: o resto da navegação de quem só VÊ (Ajuda, "i", "Tentar de novo", zoom) ──────────────────────────────────────────────────────────────────
 const dentroDeLeitura = (...filhos: ReactNode[]) => createElement("fieldset", { disabled: true }, ...filhos);
-const tecla = async (e: Element, key: string) => { await act(async () => { e.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); };
 
 describe("BotaoNavegacao como span / compondo com onClick (Radix Slot) e BotaoLeitura", () => {
   it("`como=\"span\"` + só `onClick`: o clique e o Enter/Espaço chamam o onClick (o teclado dispara o clique, como o <button>); span não é form-control", async () => {
@@ -178,8 +194,8 @@ describe("BotaoNavegacao como span / compondo com onClick (Radix Slot) e BotaoLe
     expect(x.tagName).toBe("SPAN");
     expect(travado(x)).toBe(false);
     await act(async () => { x.click(); });
-    await tecla(x, "Enter");
-    await tecla(x, " ");
+    await teclar(x, "Enter");
+    await teclar(x, " ");
     expect(onClick).toHaveBeenCalledTimes(3);
   });
 
@@ -198,7 +214,8 @@ describe("BotaoNavegacao como span / compondo com onClick (Radix Slot) e BotaoLe
     expect(b.getAttribute("aria-disabled")).toBe("true");
     expect(b.className).not.toContain("pointer-events-auto");
     await act(async () => { b.click(); });
-    await tecla(b, "Enter");
+    await teclar(b, "Enter");
+    await teclar(b, " ");
     expect(onAtivar).toHaveBeenCalledTimes(1);
   });
 });
@@ -212,9 +229,9 @@ describe("o \"i\" (InfoHover / CondicaoInfo), o \"Tentar de novo\" e o zoom DENT
     expect(i.className).toContain("pointer-events-auto");
     expect(travado(i)).toBe(false);
     expect(document.body.textContent).not.toContain("Explicação do campo X");
-    await tecla(i, "Enter");
+    await teclar(i, "Enter");
     expect(document.body.textContent).toContain("Explicação do campo X");
-    await tecla(i, "Enter");
+    await teclar(i, "Enter");
     expect(document.body.textContent).not.toContain("Explicação do campo X");
   });
 
@@ -232,7 +249,7 @@ describe("o \"i\" (InfoHover / CondicaoInfo), o \"Tentar de novo\" e o zoom DENT
     const onTentar = vi.fn();
     const c = await montar(dentroDeLeitura(createElement(FalhaVersaoAnterior, { onTentar })));
     const b = c.querySelector<HTMLElement>('[role="button"]')!;
-    expect(b.tagName).toBe("DIV");
+    expect(b.tagName).toBe("SPAN"); // `como="span"` (I-1): mora em <p>/span[role=alert]
     expect(b.textContent).toBe("Tentar de novo");
     await act(async () => { b.click(); });
     expect(onTentar).toHaveBeenCalledTimes(1);
@@ -259,6 +276,169 @@ describe("o \"i\" (InfoHover / CondicaoInfo), o \"Tentar de novo\" e o zoom DENT
   });
 });
 
+// ── RODADA 3 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe("M-3 — teclado do BotaoNavegacao como o <button> nativo: sem repetição, Enter no keydown, Espaço no keyup", () => {
+  const montarNav = async (props: Record<string, unknown> = {}) => {
+    const onAtivar = vi.fn();
+    const c = await montar(dentroDeLeitura(createElement(BotaoNavegacao, { onAtivar, "data-t": "nav", ...props } as any, "Seção")));
+    return { onAtivar, nav: c.querySelector<HTMLElement>('[data-t="nav"]')! };
+  };
+
+  it("segurar Enter (keydown com `repeat`) NÃO alterna em rajada: só o primeiro keydown ativa", async () => {
+    const { onAtivar, nav } = await montarNav();
+    await apertar(nav, "Enter");
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i += 1) {
+      const rep = await apertar(nav, "Enter", { repeat: true });
+      expect(rep.defaultPrevented).toBe(true); // a repetição também não faz nada no navegador (nem rola)
+    }
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+    await soltar(nav, "Enter");
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+  });
+
+  it("Espaço: o keydown só segura (e impede a rolagem); ativa UMA vez ao soltar, mesmo com a repetição do teclado no meio", async () => {
+    const { onAtivar, nav } = await montarNav();
+    expect((await apertar(nav, " ")).defaultPrevented).toBe(true);
+    for (let i = 0; i < 4; i += 1) await apertar(nav, " ", { repeat: true });
+    expect(onAtivar).not.toHaveBeenCalled();
+    await soltar(nav, " ");
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+    await soltar(nav, " "); // um 2º keyup solto (sem keydown antes) não ativa de novo
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+  });
+
+  it("Espaço solto sem ter sido apertado AQUI (ex.: apertou noutro lugar e o foco chegou) não ativa; perder o foco entre o aperto e o soltar cancela", async () => {
+    const { onAtivar, nav } = await montarNav();
+    await soltar(nav, " ");
+    expect(onAtivar).not.toHaveBeenCalled();
+    await apertar(nav, " ");
+    await act(async () => { nav.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); nav.dispatchEvent(new FocusEvent("blur")); });
+    await soltar(nav, " ");
+    expect(onAtivar).not.toHaveBeenCalled();
+    await teclar(nav, " "); // e uma tecla inteira depois disso funciona normalmente
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+  });
+
+  it("composição: o `onKeyUp`/`onKeyDown` do chamador (Slot do Radix) rodam antes; quem já tratou (`preventDefault`) segura a ativação; sem `onAtivar` o teclado dispara o clique", async () => {
+    const onKeyUp = vi.fn(); const onKeyDown = vi.fn((e: any) => { if (e.key === "Enter") e.preventDefault(); });
+    const { onAtivar, nav } = await montarNav({ onKeyUp, onKeyDown });
+    await teclar(nav, " ");
+    expect(onKeyUp).toHaveBeenCalledTimes(1);
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+    await teclar(nav, "Enter"); // o chamador deu preventDefault no Enter: não ativa
+    expect(onAtivar).toHaveBeenCalledTimes(1);
+    await act(async () => root!.unmount());
+    root = null; el!.remove(); el = null;
+    const onClick = vi.fn();
+    const c = await montar(dentroDeLeitura(createElement(BotaoNavegacao, { onClick, "data-t": "x" } as any, "i")));
+    const x = c.querySelector<HTMLElement>('[data-t="x"]')!;
+    await apertar(x, " ");
+    expect(onClick).not.toHaveBeenCalled();
+    await soltar(x, " ");
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("M-4 — BotaoLeitura desabilitado não mostra cursor de clique nem hover (e o habilitado continua igual)", () => {
+  const classes = (e: Element) => e.className.split(/\s+/).filter(Boolean);
+
+  it("desabilitado: `cursor-not-allowed` ganha do `cursor-pointer` do Button e o mouse não 'passa por cima' (pointer-events-none, como o `disabled:` do Button); habilitado: o de sempre", async () => {
+    const c = await montar(dentroDeLeitura(
+      createElement(BotaoLeitura, { variant: "outline", size: "sm", onAtivar: vi.fn(), "data-t": "on" } as any, "Tentar de novo"),
+      createElement(BotaoLeitura, { variant: "outline", size: "sm", onAtivar: vi.fn(), desabilitado: true, "data-t": "off" } as any, "Tentando…"),
+      createElement(BotaoLeitura, { variant: "link", size: "sm", onAtivar: vi.fn(), desabilitado: true, "data-t": "off-link" } as any, "Tentando…"),
+    ));
+    const on = classes(c.querySelector('[data-t="on"]')!);
+    expect(on).toContain("cursor-pointer");
+    expect(on).toContain("pointer-events-auto");
+    expect(on).not.toContain("cursor-not-allowed");
+    expect(on).toContain("hover:bg-accent"); // o hover do variant outline segue valendo para quem pode clicar
+    for (const t of ["off", "off-link"]) {
+      const off = classes(c.querySelector(`[data-t="${t}"]`)!);
+      expect(off, t).toContain("cursor-not-allowed");
+      expect(off, t).not.toContain("cursor-pointer");
+      expect(off, t).not.toContain("pointer-events-auto");
+      expect(off, t).toContain("aria-disabled:pointer-events-none"); // o hover (de QUALQUER variant) só existe com o mouse em cima
+    }
+  });
+
+  it("`BotaoNavegacao` desabilitado também deixa o `cursor-not-allowed` ganhar de um cursor vindo do className; habilitado, o className do chamador manda", async () => {
+    const c = await montar(dentroDeLeitura(
+      createElement(BotaoNavegacao, { className: "cursor-help", "data-t": "on" } as any, "a"),
+      createElement(BotaoNavegacao, { className: "cursor-help", desabilitado: true, "data-t": "off" } as any, "b"),
+    ));
+    expect(classes(c.querySelector('[data-t="on"]')!)).toContain("cursor-help");
+    const off = classes(c.querySelector('[data-t="off"]')!);
+    expect(off).toContain("cursor-not-allowed");
+    expect(off).not.toContain("cursor-help");
+  });
+});
+
+describe("I-1 — nenhum <div> dentro de <p>: BotaoLeitura aceita `como=\"span\"` e os \"Tentar de novo\" que moram em parágrafo usam", () => {
+  const avisosDeNesting = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => c.map(String).join(" ")).filter((m) => /cannot be a descendant of|cannot contain a nested|validateDOMNesting/i.test(m));
+
+  it("controle do detector: um <div role=button> dentro de <p> (o jeito de ANTES) AINDA dispara o aviso de DOM nesting — é o que as asserções abaixo enxergam", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await montar(createElement("p", null, createElement(BotaoLeitura, { onAtivar: vi.fn() } as any, "Tentar de novo"))); // sem `como` = <div>
+      expect(avisosDeNesting(spy).length).toBeGreaterThan(0);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("`BotaoLeitura como=\"span\"` renderiza <span role=button> com a cara do Button; sem `como` segue <div>", async () => {
+    const c = await montar(dentroDeLeitura(
+      createElement(BotaoLeitura, { como: "span", variant: "outline", onAtivar: vi.fn(), "data-t": "s" } as any, "x"),
+      createElement(BotaoLeitura, { variant: "outline", onAtivar: vi.fn(), "data-t": "d" } as any, "y"),
+    ));
+    expect(c.querySelector('[data-t="s"]')!.tagName).toBe("SPAN");
+    expect(c.querySelector('[data-t="s"]')!.getAttribute("role")).toBe("button");
+    expect(c.querySelector('[data-t="s"]')!.className).toContain("border-input");
+    expect(c.querySelector('[data-t="d"]')!.tagName).toBe("DIV");
+  });
+
+  it("FalhaVersaoAnterior dentro de um <p> (RevendaSetores:148 e o 'Preço anterior'): nenhum <div> no parágrafo e nenhum aviso de DOM nesting do React", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const c = await montar(createElement("p", { className: "text-xs" }, createElement(FalhaVersaoAnterior, { onTentar: vi.fn() })));
+      expect(c.querySelector("p div")).toBeNull();
+      const botao = c.querySelector<HTMLElement>('p [role="button"]')!;
+      expect(botao.tagName).toBe("SPAN");
+      expect(botao.textContent).toBe("Tentar de novo");
+      expect(avisosDeNesting(spy)).toEqual([]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("RevendaSetores (card de revenda, 'Preço anterior', versão anterior falhando): o 'Tentar de novo' dentro do <p> da dica é <span>, sem <div> no parágrafo e sem aviso", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const onTentar = vi.fn();
+      const rv: any = {
+        produtoRevenda: { id: "p1" }, produtoRevendaLoading: false,
+        markupAtacadoInput: null, setMarkupAtacadoInput: noop, markupVarejoInput: null, setMarkupVarejoInput: noop,
+        precoAtacadoDraft: "", setPrecoAtacadoDraft: noop, precoVarejoDraft: "", setPrecoVarejoDraft: noop,
+      };
+      const c = await montar(dentroDeLeitura(createElement(PrecoRevendaBloco, {
+        rv, custoReal: false, piRevenda: { custo: 0, markupAplicado: 0, preco: 0, sugerido: 0 }, draft: { preco_venda: null },
+        podeEditarPreco: true, podeEditarPrecoComprado: true, podeEditarAtacado: true, planBloqueado: false,
+        precoAnterior: null, onPrecoAnterior: noop, versaoAnteriorErro: true, onTentarVersaoAnterior: onTentar,
+      } as any)));
+      const botao = c.querySelector<HTMLElement>('p [role="button"]')!;
+      expect(botao, "o 'Tentar de novo' da versão anterior tem de estar dentro do <p> da dica").not.toBeNull();
+      expect(botao.tagName).toBe("SPAN");
+      expect(c.querySelector("p div")).toBeNull();
+      await act(async () => { botao.click(); });
+      expect(onTentar).toHaveBeenCalledTimes(1);
+      expect(avisosDeNesting(spy)).toEqual([]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("FalhaVersaoAnterior: o botão também não é <div> dentro do próprio `span[role=alert]` (conteúdo de frase)", async () => {
+    const c = await montar(createElement(FalhaVersaoAnterior, { onTentar: vi.fn() }));
+    expect(c.querySelector('span[role="alert"] div')).toBeNull();
+  });
+});
+
 // ── fiação (fonte) ───────────────────────────────────────────────────────────────────────────────────────────────
 describe("fiação no Sheet do Planejamento (fonte)", () => {
   const PD = ler("src/components/planejamento/PlanejamentoDetail.tsx");
@@ -276,7 +456,7 @@ describe("fiação no Sheet do Planejamento (fonte)", () => {
   });
 
   it("o Sheet usa `SheetContentNavegavel` (o fieldset do SheetContent não cobre o Sheet inteiro) e nenhum `SheetContent` puro sobrou no detalhe", () => {
-    expect(PD).toContain('import { SheetContentNavegavel } from "@/components/shared/leitura-navegavel";');
+    expect(PD).toMatch(/import \{[^}]*\bSheetContentNavegavel\b[^}]*\} from "@\/components\/shared\/leitura-navegavel";/); // (+ `BotaoNavegacao`, desde o M-7)
     expect(PD).toMatch(/<SheetContentNavegavel\s+somenteLeitura=\{perm\.sheetSomenteLeitura && !podeEditarPT\}/);
     expect(PD).not.toMatch(/<SheetContent[\s>]/);
   });
@@ -323,6 +503,20 @@ describe("fiação no Sheet do Planejamento (fonte)", () => {
     // a mini explosão (toggle só de VER) já nasceu como div role=button — não é <button>
     const mini = sem("src/components/planejamento/planejamento-detail/MiniExplosaoBloco.tsx");
     expect(mini).toMatch(/<CollapsibleTrigger asChild>\s*<div\s+role="button"/);
+  });
+
+  it("RODADA 3 — M-7: os links do 'Para enviar, falta…' (mobile no corpo e desktop no rodapé) são `BotaoNavegacao como=\"span\"` — nenhum <button> morto para quem só VÊ; o bloco do mobile ganhou o data-testid da varredura", () => {
+    const sem = semComentarios(PD);
+    expect(sem).not.toMatch(/<button[^>]*onClick=\{\(\) => abrirSecao/);
+    expect(sem.match(/<BotaoNavegacao como="span" className="[^"]*" onAtivar=\{\(\) => abrirSecao\(p\.secao as string\)\}>\{p\.label\}<\/BotaoNavegacao>/g) ?? []).toHaveLength(2);
+    expect(PD).toContain('data-testid="para-enviar-falta"');
+    expect(PD).toContain('data-testid="para-enviar-falta-mobile"');
+    expect(PD).toContain('import { BotaoNavegacao, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";');
+  });
+
+  it("RODADA 3 — I-1: os 'Tentar de novo' que moram em <p>/<span> (FalhaVersaoAnterior e o comparativo da grade) usam `como=\"span\"`", () => {
+    expect(semComentarios(ler("src/components/shared/FalhaVersaoAnterior.tsx"))).toMatch(/<BotaoLeitura\s+como="span"/);
+    expect(semComentarios(ler("src/components/planejamento/planejamento-detail/ficha/GradeComparativoBloco.tsx"))).toMatch(/<BotaoLeitura como="span"[\s\S]{0,160}"Tentar de novo"\}/);
   });
 
   it("a seção Peça Teste ganha a rede `fieldset disabled={sheetSomenteLeitura && !podeEditarPT}` (a MESMA condição do fieldset que o SheetContent tinha), e o 'Tentar de novo' do card/da distribuição ficam FORA de qualquer fieldset de leitura", () => {

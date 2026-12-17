@@ -29,11 +29,20 @@ type BotaoNavegacaoProps = Omit<React.HTMLAttributes<HTMLElement>, "role"> & {
 
 /**
  * Compõe com o Radix: `<TooltipTrigger asChild><BotaoNavegacao …/></TooltipTrigger>` funciona (o Slot injeta `onClick`/`onPointerDown`/`ref`/`data-state` e este
- * componente os mantém — `onClick` é chamado ANTES de `onAtivar`; `onKeyDown` do Slot roda antes do teclado daqui).
+ * componente os mantém — `onClick` é chamado ANTES de `onAtivar`; `onKeyDown`/`onKeyUp`/`onBlur` do Slot rodam antes do teclado daqui).
+ *
+ * Teclado como o `<button>` nativo (C-056, rodada 3): Enter ativa no KEYDOWN e Espaço no KEYUP (o keydown do Espaço só segura e impede a rolagem da página); a repetição do
+ * teclado (`e.repeat`, tecla segurada) não ativa de novo — antes segurar Enter/Espaço alternava a seção/o tooltip em rajada. Espaço só ativa se o aperto começou NESTE
+ * elemento e o foco não saiu dele entre o aperto e o soltar.
  */
 export const BotaoNavegacao = React.forwardRef<HTMLElement, BotaoNavegacaoProps>(
-  ({ onAtivar, desabilitado = false, como = "div", className, onClick, onKeyDown, children, ...resto }, ref) => {
+  ({ onAtivar, desabilitado = false, como = "div", className, onClick, onKeyDown, onKeyUp, onBlur, children, ...resto }, ref) => {
     const Tag = como as React.ElementType;
+    const espacoApertado = React.useRef(false);
+    const ativar = (e: React.SyntheticEvent<HTMLElement>) => {
+      if (onAtivar) onAtivar();
+      else e.currentTarget.click();
+    };
     return (
       <Tag
         ref={ref}
@@ -50,13 +59,29 @@ export const BotaoNavegacao = React.forwardRef<HTMLElement, BotaoNavegacaoProps>
           onKeyDown?.(e);
           if (desabilitado || e.defaultPrevented) return;
           if (e.key !== "Enter" && e.key !== " ") return;
-          // só a tecla do PRÓPRIO elemento (Enter/Espaço num controle filho segue com o filho); o Espaço não rola a página
+          // só a tecla do PRÓPRIO elemento (Enter/Espaço num controle filho segue com o filho)
           if (e.target !== e.currentTarget) return;
-          e.preventDefault();
-          if (onAtivar) onAtivar();
-          else e.currentTarget.click();
+          e.preventDefault(); // o Espaço não rola a página; a repetição do Enter também não faz nada
+          if (e.repeat) return; // tecla segurada: não ativa em rajada
+          if (e.key === " ") { espacoApertado.current = true; return; } // Espaço ativa ao SOLTAR (keyup), como o <button>
+          ativar(e);
         }}
-        className={cn(desabilitado ? "cursor-not-allowed" : "pointer-events-auto cursor-pointer", className)}
+        onKeyUp={(e: React.KeyboardEvent<HTMLElement>) => {
+          onKeyUp?.(e);
+          if (e.key !== " ") return;
+          const comecouAqui = espacoApertado.current;
+          espacoApertado.current = false;
+          if (!comecouAqui || desabilitado || e.defaultPrevented || e.target !== e.currentTarget) return;
+          e.preventDefault();
+          ativar(e);
+        }}
+        onBlur={(e: React.FocusEvent<HTMLElement>) => {
+          onBlur?.(e);
+          espacoApertado.current = false; // perdeu o foco entre o aperto e o soltar: cancela, como o <button>
+        }}
+        // Habilitado: o `className` do chamador manda (cursor próprio, ex. zoom). Desabilitado: o `cursor-not-allowed` vem DEPOIS — senão o `cursor-pointer` que um
+        // `buttonVariants` (BotaoLeitura) traz no className ganhava na mescla e o "Tentando…" ainda parecia clicável (M-4).
+        className={desabilitado ? cn(className, "cursor-not-allowed") : cn("pointer-events-auto cursor-pointer", className)}
       >
         {children}
       </Tag>
@@ -65,9 +90,10 @@ export const BotaoNavegacao = React.forwardRef<HTMLElement, BotaoNavegacaoProps>
 );
 BotaoNavegacao.displayName = "BotaoNavegacao";
 
-type BotaoLeituraProps = Omit<BotaoNavegacaoProps, "como"> & VariantProps<typeof buttonVariants>;
+/** `BotaoNavegacao` com a cara do `Button` (mesmas variantes/tamanhos): o "Tentar de novo" e afins que moram dentro de um fieldset de leitura. `como="span"` para
+ *  quando mora dentro de `<p>`/`<span>`/rótulo (um `div` ali é HTML inválido: "In HTML, <div> cannot be a descendant of <p>" — I-1 da revisão da rodada 2). */
+type BotaoLeituraProps = BotaoNavegacaoProps & VariantProps<typeof buttonVariants>;
 
-/** `BotaoNavegacao` com a cara do `Button` (mesmas variantes/tamanhos): o "Tentar de novo" e afins que moram dentro de um fieldset de leitura. */
 export const BotaoLeitura = React.forwardRef<HTMLElement, BotaoLeituraProps>(
   ({ variant, size, className, desabilitado, ...resto }, ref) => (
     <BotaoNavegacao
@@ -75,8 +101,9 @@ export const BotaoLeitura = React.forwardRef<HTMLElement, BotaoLeituraProps>(
       desabilitado={desabilitado}
       className={cn(
         buttonVariants({ variant, size }),
-        // o `disabled:` do Button não pega num div: o estado "desabilitado" (ex.: "Tentando…") sai do aria-disabled
-        "aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none",
+        // o `disabled:` do Button não pega num div/span: o estado "desabilitado" (ex.: "Tentando…") sai do aria-disabled — mesmas classes do `disabled:` do Button, inclusive
+        // `pointer-events-none` (nenhum `hover:` de variant acende sobre o botão que não pode ser clicado; o cursor de clique já sai por causa da ordem do `cn` acima — M-4).
+        "aria-disabled:pointer-events-none aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none",
         className,
       )}
       {...resto}

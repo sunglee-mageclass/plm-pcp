@@ -96,7 +96,8 @@ export function GradeComparativoBloco({ modeloId, ordemEnviada, tamanhoTipo }: {
     return (
       <p className="flex flex-wrap items-center gap-2 py-2 text-xs text-destructive">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />Não foi possível carregar o comparativo da grade.
-        <BotaoLeitura variant="outline" size="sm" onAtivar={() => refetch()} desabilitado={isFetching}>{isFetching ? "Tentando…" : "Tentar de novo"}</BotaoLeitura>
+        {/* `como="span"`: o botão mora dentro de `<p>` — um `div` ali é HTML inválido (I-1). */}
+        <BotaoLeitura como="span" variant="outline" size="sm" onAtivar={() => refetch()} desabilitado={isFetching}>{isFetching ? "Tentando…" : "Tentar de novo"}</BotaoLeitura>
       </p>
     );
   }

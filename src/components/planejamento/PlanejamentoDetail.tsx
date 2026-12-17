@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet } from "@/components/ui/sheet";
-import { SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
+import { BotaoNavegacao, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
 import { CONTEXTO_PADRAO, rotuloTelaBreadcrumb, type ContextoDetalhe } from "@/components/planejamento/planejamento-detail/contexto";
 import { consumirFlag } from "@/lib/cq-status-tela";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
@@ -2535,15 +2535,17 @@ function PlanejamentoDetailConteudo({
 
           {/* F3.3 — "Para enviar, falta…" no MOBILE (Dev :3107-3119); no desktop fica no rodapé. */}
           {mostraFaltas && (
-            <p className="sm:hidden text-xs text-amber-700 dark:text-amber-300">
+            <p className="sm:hidden text-xs text-amber-700 dark:text-amber-300" data-testid="para-enviar-falta-mobile">
               Para enviar, falta:{" "}
               {pendenciasEnvio.map((p, i) => (
                 <span key={p.label}>
                   {i > 0 && " · "}
                   {/* Fix round T7 (Important) — `p.secao` ausente = pendência SEM seção pra abrir (ex.: grade indisponível
-                      por módulo desligado): texto puro, sem link/onClick, não o `<button>` de sempre. */}
+                      por módulo desligado): texto puro, sem link/onClick, não o `<button>` de sempre.
+                      C-056 (rodada 3, M-7): o link só NAVEGA (abre a seção onde se resolve) e mora num fieldset de somente leitura — por isso `BotaoNavegacao` (span role="button"),
+                      NÃO `<button>` (que ficava morto para quem só VÊ o card). `como="span"`: o pai é um `<p>`. */}
                   {p.secao ? (
-                    <button type="button" className="font-medium underline underline-offset-2" onClick={() => abrirSecao(p.secao as string)}>{p.label}</button>
+                    <BotaoNavegacao como="span" className="font-medium underline underline-offset-2" onAtivar={() => abrirSecao(p.secao as string)}>{p.label}</BotaoNavegacao>
                   ) : (
                     <span className="font-medium">{p.label}</span>
                   )}
@@ -2586,9 +2588,9 @@ function PlanejamentoDetailConteudo({
               {pendenciasEnvio.map((p, i) => (
                 <span key={p.label}>
                   {i > 0 && ", "}
-                  {/* Fix round T7 (Important) — mesmo tratamento do bloco mobile acima: sem `secao`, texto puro. */}
+                  {/* Fix round T7 (Important) — mesmo tratamento do bloco mobile acima: sem `secao`, texto puro; com `secao`, `BotaoNavegacao` (só navega — C-056, M-7). */}
                   {p.secao ? (
-                    <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => abrirSecao(p.secao as string)}>{p.label}</button>
+                    <BotaoNavegacao como="span" className="underline underline-offset-2 hover:text-foreground" onAtivar={() => abrirSecao(p.secao as string)}>{p.label}</BotaoNavegacao>
                   ) : (
                     <span>{p.label}</span>
                   )}
