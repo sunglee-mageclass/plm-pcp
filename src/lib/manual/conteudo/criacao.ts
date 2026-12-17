@@ -263,6 +263,18 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     id: "anexos",
     titulo: "Anexos e Shooting",
     intro: [p("Os arquivos do produto: croqui, desenho técnico, foto do modelo e ficha de medida. Alguns podem ser requisitos de fase, conforme a loja configurar. Aqui também ficam a foto por cor (vitrine do Armário) e o shooting por cor: marcar a foto feita e a data de shooting de cada cor.")],
+    campos: [
+      { campo: "foto_do_produto", rotulo: "Qual foto aparece para o produto", ajuda: [
+        p("O sistema mostra uma só foto para representar o produto. Ele escolhe nesta ordem: a foto do modelo; se não houver, o croqui; depois o desenho técnico; por fim a foto de referência. A foto de referência é o último recurso."),
+        p("A mesma ordem vale nas telas e nas impressões internas: nos cards do Planejamento e do Desenvolvimento, no topo do card, no Plan. Tecido, no Direcionamento, na Expedição (CQ), nos Serviços, na Explosão, na Oficina, na Ficha Técnica, nos Lançamentos e no Produto relacionado."),
+        p("A Ficha Técnica impressa tem uma diferença: se o produto tem fotos do modelo, ela imprime todas. Sem elas, imprime só uma, pela ordem acima."),
+        p("Em Foto por cor, a cor que não tem foto própria mostra a capa do produto, escolhida pela mesma ordem."),
+        p("Croqui ou desenho técnico em PDF: a tela mostra a imagem gerada a partir do PDF. Se essa imagem ainda não existe, aparece o ícone de sem foto. O sistema não passa para a próxima foto."),
+        p("Só a foto do modelo sai para fora: a API da Integração e o Gerar JSON entregam só a foto do modelo, que é a foto da loja virtual. O croqui, o desenho técnico e a referência ficam só dentro do sistema."),
+        p("O Markup avançado não usa a foto de referência. Ele mostra a foto do modelo, o croqui ou o desenho técnico, nessa ordem."),
+        p("Há dois lugares pequenos que ainda seguem a ordem antiga (modelo, desenho técnico e croqui, sem a referência): a lista do diálogo “OC vinculada”, no Plan. Tecido, e a foto de reserva das cores no painel “Variantes disponíveis”, do Armário."),
+      ] },
+    ],
   },
   {
     id: "lancamento",
@@ -367,6 +379,10 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         p("O estado de cada cor aparece como um ícone ao lado do pç, na cor do aviso: “Sobram 2 peças pela proporção nesse total” (vermelho), “Confirmado por NOME em dd/mm/aaaa · sobram 2” (cinza) e “NOME, esta cor está com total que não se encaixa na proporção, sobrando 2 peças.” (âmbar). Esses três também aparecem por extenso, com o nome da cor, abaixo da lista de cores; o “fora da proporção” (âmbar) aparece só na dica do ícone. Quando o pç da cor e a soma dos tamanhos não batem de outro jeito (o “não fecha” do Planejamento), o Plan. Tecido avisa abaixo da lista: “AZUL: 91 pç, mas os tamanhos somam 90 — ajuste no Planejamento”. O Salvar pede a confirmação da sobra no mesmo diálogo do Planejamento (veja “Sobra pela proporção” no Manual do Planejamento de Produto)."),
         p("Se os tamanhos de uma cor foram digitados à mão no Planejamento e não seguem a proporção (aviso âmbar), pode salvar; mas, se você mudar o pç (ou a proporção) dessa cor aqui, os tamanhos são refeitos pela proporção — e o aviso depois do Salvar diz quais."),
         p("Cor com 0 peças (0 pç) é uma cor “não usada”: fica na vaga, esmaecida e editável, mas não vai para o card — digite um pç maior que 0 para trazê-la de volta. O “x” faz o mesmo e ainda a esconde da lista. Quando uma cor deixa o card, as cores seguintes são renumeradas e a grade acompanha cada cor; se a cor já tem CQ ou Direcionamento e tirá-la mudaria o número das outras, o Salvar recusa com “Esta cor já tem CQ/Direcionamento — tire-a pelo Planejamento”; se o card já foi enviado ao corte, recusa com “Este card já foi enviado ao corte — as cores dele não podem ser tiradas nem trocadas de lugar”."),
+      ] },
+      { campo: "foto_card", rotulo: "Foto do card e da vaga", ajuda: [
+        p("A foto pequena do card segue a mesma ordem da foto do produto: foto do modelo, croqui, desenho técnico e referência."),
+        p("A vaga que ainda não virou card mostra a foto de referência que está na própria vaga."),
       ] },
     ],
   },
@@ -513,6 +529,10 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
       { campo: "ref_fornecedor", rotulo: "Ref. Fornecedor", quando: "opcional", ajuda: [p("O código do produto no catálogo do fornecedor, para você se achar na hora do pedido.")] },
       { campo: "composicao", rotulo: "Composição", quando: "opcional", ajuda: [p("A composição do produto (ex.: 100% algodão). É texto livre.")] },
       { campo: "tamanho_tipo", rotulo: "Tamanho em (Letra ou Número)", ajuda: [p("Define se os tamanhos são por letra (P, M, G) ou por número. É o mesmo valor do Planejamento — mudar aqui reflete lá. Em Acessórios, não aparece (a grade é única).")] },
+      { campo: "foto", rotulo: "Foto", ajuda: [
+        p("A foto do próprio produto, a que você envia no campo Foto do card, vence. Ela aparece no card e na OC."),
+        p("Se o produto não tem foto própria, vale a foto do card espelho dele no Planejamento, pela mesma ordem de sempre: foto do modelo, croqui, desenho técnico e referência."),
+      ] },
     ],
   },
   {
@@ -604,6 +624,10 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
       { campo: "categoria_tecido", rotulo: "Categoria do tecido / Material do aviamento", quando: "pelo grupo", ajuda: [p("Campo informativo que muda com o grupo (Acessórios mostra “Material do aviamento”; os demais, “Categoria do tecido”); usado pela Integração.")] },
       { campo: "ref_composicao", rotulo: "Ref. Fornecedor · Composição", quando: "opcional", ajuda: [p("O código do produto no fornecedor e a composição (texto livre).")] },
       { campo: "tamanho_tipo", rotulo: "Tamanho em (Letra ou Número)", ajuda: [p("Define se os tamanhos são por letra ou por número. É o mesmo valor do Planejamento. Escondido em Acessórios.")] },
+      { campo: "foto", rotulo: "Foto", ajuda: [
+        p("A foto do próprio produto, a que você envia no campo Foto do card, vence. Ela aparece no card e na OC."),
+        p("Se o produto não tem foto própria, vale a foto do card espelho dele no Planejamento, pela mesma ordem de sempre: foto do modelo, croqui, desenho técnico e referência."),
+      ] },
     ],
   },
   {
@@ -753,6 +777,9 @@ const ARMARIO: SecaoConteudoManual[] = [
     campos: [
       { campo: "variantes", rotulo: "Variantes disponíveis", ajuda: [p("O painel “Adicionar variantes” lista as variantes (produto × cor) de qualquer coleção da loja, com busca e filtros, para você arrastar para a grade. Uma variante cuja cor foi removida do cadastro aparece marcada em âmbar; um produto sem cor cadastrada aparece como “Em desenvolvimento” e não pode ser adicionado.")] },
       { campo: "grade", rotulo: "Grade · Colunas", ajuda: [p("A grade ordenada da vitrine. Arraste um item para outra posição para reordenar; o campo “Colunas” muda em quantas colunas a grade se dispõe (só a disposição, não a ordem). Salvar grava a ordem e o formato.")] },
+      { campo: "foto_cor", rotulo: "Foto de cada cor", ajuda: [
+        p("Cada variante mostra a foto da própria cor, a que você envia no card do produto, em Anexos › Foto por cor. Cor sem foto própria mostra a capa do produto."),
+      ] },
     ],
   },
   {

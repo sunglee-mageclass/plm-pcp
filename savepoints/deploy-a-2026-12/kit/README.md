@@ -63,6 +63,8 @@ E1        330000 → 340000 (horário calmo; exige a trava viva) → 350000
 | `…340000_e1_proporcao_marca` | guarda proporção × marca (gatilho ADIADO em `modelos`) | ShareRowExclusive `modelos` por ms | **calmo** |
 | `…350000_e1_plano_deriva_todos` | o Salvar do Plan. Tecido deriva o plano de todo card | só catálogo | qualquer |
 
+**Hierarquia de foto = só SITE, sem migration** (foto do modelo > croqui > desenho técnico > referência nas telas e impressões; Integração/API continuam só com a foto do modelo): vai no portão do site, **nada no Passo 0, nada na ida e nada na VOLTA** — `pins.txt` e `passo0` não mudam; a volta do site é a de sempre.
+
 Na cópia quieta a ida inteira levou **≈ 4 s** (nenhum 55P03/40P01). Em produção, com tráfego e tabelas maiores, será outro tempo: **não extrapole**; o kit cronometra cada passo.
 
 ## O QUE O DONO DECIDE / APROVA
