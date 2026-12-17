@@ -24,7 +24,8 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet } from "@/components/ui/sheet";
+import { SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
 import { CONTEXTO_PADRAO, rotuloTelaBreadcrumb, type ContextoDetalhe } from "@/components/planejamento/planejamento-detail/contexto";
 import { consumirFlag } from "@/lib/cq-status-tela";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
@@ -2334,32 +2335,36 @@ function PlanejamentoDetailConteudo({
 
           {/* R9 — Peça Teste (logo depois de "Preço e Custos"): permissão PRÓPRIA; some quando nenhum serviço da M.O. exige peça teste. */}
           {vis.peca_teste && (
-            <PecaTesteSecao
-              numero={numeros.peca_teste}
-              selo={seloDe("peca_teste")}
-              estado={pt.estado}
-              base={pt.base}
-              somenteLeitura={!podeEditarPT}
-              carregando={pt.carregando}
-              erro={pt.erro}
-              onTentarDeNovo={pt.tentarDeNovo}
-              linhasNovas={ptLinhasNovas}
-              conflitos={pt.conflitos}
-              onResolverConflito={pt.resolverConflito}
-              onEditarAtual={pt.editarAtual}
-              onAprovar={pt.aprovarAtual}
-              onDesfazer={pt.desfazerAtual}
-              onReprovar={pt.reprovarAtual}
-              onTrocarFornecedor={pt.trocarFornecedor}
-              onAdicionarTrilha={pt.adicionarTrilha}
-              onCorrigir={pt.corrigirTentativa}
-              onExcluir={pt.excluirTentativa}
-              onMudarDecisao={pt.mudarDecisaoTentativa}
-              mini={miniEx}
-              onEditarMini={pt.editarMini}
-              onEditarMiniTentativa={pt.editarMiniTentativa}
-              avisos={pt.avisos}
-            />
+            // C-056 — o `fieldset` do SheetContent deixou de cobrir a seção para quem só VÊ (ele travava também o cabeçalho): a MESMA condição de antes (`sheetSomenteLeitura && !podeEditarPT`)
+            // é reposta aqui, só em volta da seção. O cabeçalho (`BotaoNavegacao`) e o "Tentar de novo" (`span role="button"`) não são <button> e seguem vivos; quem edita a seção não é afetado.
+            <fieldset disabled={perm.sheetSomenteLeitura && !podeEditarPT} className="contents" data-testid="sheet-peca-teste-leitor">
+              <PecaTesteSecao
+                numero={numeros.peca_teste}
+                selo={seloDe("peca_teste")}
+                estado={pt.estado}
+                base={pt.base}
+                somenteLeitura={!podeEditarPT}
+                carregando={pt.carregando}
+                erro={pt.erro}
+                onTentarDeNovo={pt.tentarDeNovo}
+                linhasNovas={ptLinhasNovas}
+                conflitos={pt.conflitos}
+                onResolverConflito={pt.resolverConflito}
+                onEditarAtual={pt.editarAtual}
+                onAprovar={pt.aprovarAtual}
+                onDesfazer={pt.desfazerAtual}
+                onReprovar={pt.reprovarAtual}
+                onTrocarFornecedor={pt.trocarFornecedor}
+                onAdicionarTrilha={pt.adicionarTrilha}
+                onCorrigir={pt.corrigirTentativa}
+                onExcluir={pt.excluirTentativa}
+                onMudarDecisao={pt.mudarDecisaoTentativa}
+                mini={miniEx}
+                onEditarMini={pt.editarMini}
+                onEditarMiniTentativa={pt.editarMiniTentativa}
+                avisos={pt.avisos}
+              />
+            </fieldset>
           )}
 
           {/* R9 — grupo B (depois da Peça Teste até o fim): mesma trava do grupo A. */}
@@ -2592,6 +2597,11 @@ function PlanejamentoDetailConteudo({
               ))}
             </span>
           )}
+          </fieldset>
+          </ReadOnlyScope>
+          {/* C-056 — o ⋯ mora FORA dos fieldsets das ações: quem só VÊ (ou só edita a Peça Teste) abre o menu e usa Ficha Técnica e Histórico (só leitura; "todos veem tudo").
+              Nenhum item de escrita depende do fieldset (o menu renderiza em portal; ele nunca os travou): Duplicar/Importar/Cancelar Ordem só existem com o handler — que
+              exige `podeAcoesPlanejamento` / `!sheetSomenteLeitura && ficha.podeEditar` / `podeAcoesPlanejamento`. Mesma ordem visual (os fieldsets são `contents`). */}
           {isEdit && (
             <MenuMaisAcoes
               className={mostraFaltas ? "max-sm:ml-auto" : "ml-auto"}
@@ -2609,7 +2619,7 @@ function PlanejamentoDetailConteudo({
               duplicando={duplicate.isPending || dupChecando || (ficha.habilitada && !ficha.carregado) || (isEdit && !modeloData)}
               duplicandoTitle={(ficha.habilitada && !ficha.carregado) || (isEdit && !modeloData) ? "Carregando a ficha…" : undefined}
               // F3.4 — só interno: o diálogo do Dev copia a grade por variante do Tecido 1, que o comprado não tem.
-              onImportar={ficha.podeEditar && !isComprado ? () => importar.setAberto(true) : undefined}
+              onImportar={!perm.sheetSomenteLeitura && ficha.podeEditar && !isComprado ? () => importar.setAberto(true) : undefined}
               onFichaTecnica={fichaTecnica.aoClicar}
               // F5-3 — sem gate de permissão novo: a RPC `historico_modelo` é DEFINER sem portão de página (decisão do dono: todos veem tudo).
               onHistorico={() => setHistoricoAberto(true)}
@@ -2621,6 +2631,8 @@ function PlanejamentoDetailConteudo({
               cancelandoOrdem={enviar.isPending}
             />
           )}
+          <ReadOnlyScope value={perm.sheetSomenteLeitura}>
+          <fieldset disabled={perm.sheetSomenteLeitura} className={cn("contents", barraPonteiroFora)} data-testid="sheet-rodape-acoes-enviar">
           {/* P-53 A: Enviar Ordem de Criação é ação de ciclo do Planejamento. */}
           {isEdit && !enviada && perm.podeAcoesPlanejamento && (
             <TooltipProvider>
@@ -2866,19 +2878,20 @@ function PlanejamentoDetailConteudo({
   return (
     <>
       {isEdit ? (
-        // P-53 A: ReadOnlyScope decide o fieldset do SheetContent pelas 2 permissões deste Sheet —
-        // NÃO herda mais a trava da PÁGINA onde foi aberto (RequirePermission/useReadOnly da rota).
-        <ReadOnlyScope value={perm.sheetSomenteLeitura && !podeEditarPT}>
-          <Sheet open onOpenChange={(o) => { if (!o) requestClose(); }}>
-            <SheetContent
-              side="right"
-              size="editor"
-              className="flex flex-col gap-0 p-0 max-sm:[&>button]:hidden max-sm:!inset-0 max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!w-full max-sm:!max-w-none max-sm:!rounded-none max-sm:!border-0 max-sm:!overflow-hidden"
-            >
-              {conteudo}
-            </SheetContent>
-          </Sheet>
-        </ReadOnlyScope>
+        // P-53 A: a trava de leitura vem das 2 permissões deste Sheet (`sheetSomenteLeitura && !podeEditarPT`) — NÃO herda a trava da PÁGINA onde foi aberto
+        // (RequirePermission/useReadOnly da rota). C-056/C-057: o `fieldset` do SheetContent NÃO cobre mais o Sheet inteiro (`SheetContentNavegavel`, ver
+        // `shared/leitura-navegavel.tsx`) — quem só VÊ precisa do Voltar (no celular o × some) e do "Tentar de novo". A trava de escrita vive nos fieldsets
+        // de DENTRO (cabeçalho, grupos A/B, ações do rodapé, rede da Peça Teste); o valor abaixo segue sendo o que `useReadOnly()` devolve a tudo que renderiza dentro.
+        <Sheet open onOpenChange={(o) => { if (!o) requestClose(); }}>
+          <SheetContentNavegavel
+            somenteLeitura={perm.sheetSomenteLeitura && !podeEditarPT}
+            side="right"
+            size="editor"
+            className="flex flex-col gap-0 p-0 max-sm:[&>button]:hidden max-sm:!inset-0 max-sm:!h-[100dvh] max-sm:!max-h-[100dvh] max-sm:!w-full max-sm:!max-w-none max-sm:!rounded-none max-sm:!border-0 max-sm:!overflow-hidden"
+          >
+            {conteudo}
+          </SheetContentNavegavel>
+        </Sheet>
       ) : (
         // Criar card NOVO é ação de Planejamento — só `podeEditarPlanejamento` decide (o Dev não cria
         // cards no Planejamento).

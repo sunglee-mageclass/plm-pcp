@@ -4,7 +4,8 @@
 // `PlanejamentoDetail.tsx` — é de lá que a rota `criacao.planejamento.tsx` os importa.
 import { useRef, useState } from "react";
 import { usePedidoAbertura } from "@/components/planejamento/planejamento-detail/secoes-abertas";
-import { Trash2, Upload, ChevronDown, ChevronRight } from "lucide-react";
+import { CabecalhoSecao } from "@/components/planejamento/planejamento-detail/CabecalhoSecao";
+import { Trash2, Upload } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -37,24 +38,8 @@ export function Secao({ id, titulo, numero, selo, children, defaultOpen = true }
     // `<fieldset className="contents">` (trava por seção, P-53 A) não tem caixa, então a margem dele some e as linhas
     // de dentro encostam. `flex flex-col gap-3`: o gap vale para os filhos do fieldset "contents" também.
     <section ref={ref} className="flex flex-col gap-3" data-secao={id}>
-      <div className="flex items-center gap-2 border-b pb-1.5">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm font-semibold text-foreground"
-        >
-          {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          <span className="truncate">{numero ? `${numero}. ` : ""}{titulo}</span>
-        </button>
-        {/* Lote B (revisão do commit 6fac668, minor) — `min-w-0` + `truncate` (não `shrink-0`, que IMPEDE encolher):
-            selos com texto longo (ex.: "Preço de venda R$ 1.234,56 · markup 2,5×") estouravam a
-            largura em telas estreitas (360px); o `title` do StatusBadge (dentro de `selo`) já traz o texto completo.
-            Fix pós-T9 (item 3) — o `truncate` saiu deste wrapper (o corte de verdade agora é NO TEXTO, dentro do
-            `SeloBadge`); aqui fica só `max-w-[60%]` — teto que garante que o TÍTULO da seção (`flex-1` à esquerda)
-            nunca vai a 0px de largura mesmo com o selo pedindo mais espaço do que cabe. */}
-        {selo && <span className="ml-auto inline-flex min-w-0 max-w-[60%] items-center gap-1">{selo}</span>}
-      </div>
+      {/* Cabeçalho = `BotaoNavegacao` (não <button>): a seção mora num fieldset de somente leitura e continua abrindo/fechando para quem só VÊ (C-056). */}
+      <CabecalhoSecao aberto={open} onAlternar={() => setOpen((o) => !o)} titulo={titulo} numero={numero} selo={selo} />
       {open && children}
     </section>
   );

@@ -444,11 +444,13 @@ describe("fiação no Sheet (fonte)", () => {
     expect(FONTE_SHEET).toMatch(/const podeVerPT = canView\(PERM_PECA_TESTE\)/);
     expect(FONTE_SHEET).toMatch(/const podeEditarPT = canEdit\(PERM_PECA_TESTE\)/);
     expect(ler("src/components/planejamento/planejamento-detail/usePecaTeste.ts")).toContain('"criacao_planejamento:peca_teste"');
-    expect(FONTE_SHEET).toMatch(/<ReadOnlyScope value=\{perm\.sheetSomenteLeitura && !podeEditarPT\}>\s*<Sheet open/);
+    // C-056: o valor segue sendo `sheetSomenteLeitura && !podeEditarPT`, mas entra pelo `SheetContentNavegavel` (o fieldset do SheetContent NÃO cobre mais o Sheet inteiro —
+    // quem só VÊ precisa do Voltar e dos cabeçalhos das seções; a trava de escrita vive nos fieldsets de dentro, abaixo).
+    expect(FONTE_SHEET).toMatch(/<Sheet open[\s\S]{0,120}?<SheetContentNavegavel\s+somenteLeitura=\{perm\.sheetSomenteLeitura && !podeEditarPT\}/);
   });
 
   it("TODO o resto fica sob a trava de sempre: cabeçalho, grupo antes, grupo depois e ações do rodapé; a seção usa a própria permissão", () => {
-    for (const id of ["sheet-fora-peca-teste-cabecalho", "sheet-grupo-antes-peca-teste", "sheet-grupo-depois-peca-teste", "sheet-rodape-acoes"]) {
+    for (const id of ["sheet-fora-peca-teste-cabecalho", "sheet-grupo-antes-peca-teste", "sheet-grupo-depois-peca-teste", "sheet-rodape-acoes", "sheet-rodape-acoes-enviar"]) {
       const m = new RegExp(`<fieldset disabled=\\{perm\\.sheetSomenteLeitura\\}[^>]*data-testid="${id}"`).exec(FONTE_SHEET);
       expect(m, id).not.toBeNull();
       // e o ReadOnlyScope do MESMO valor logo antes (Radix/AlertDialog dentro herdam)
