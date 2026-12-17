@@ -11,6 +11,7 @@ import {
   fmtDataHora,
   formatarValor,
   lerLista,
+  linhasVariante,
   motivoIntegrar,
   motivoVoltar,
   rotuloEstado,
@@ -605,5 +606,72 @@ describe("motivos de integrar/voltar (P-75 A, mockup 2 e 4)", () => {
     expect(m.integrar).toEqual([]);
     expect(m.motivoIntegrar).toContain("módulo desligado");
     expect(m.motivoIntegrar).toContain("incompleto");
+  });
+});
+
+// ───────────────────────── pai por cor (T5) — parser do retrato com 3 tipos + `pais[]` do servidor ─────────────────────────
+describe("pai por cor — parser do retrato (produto · pai · variante)", () => {
+  // O retrato v=6 traz uma linha `pai` por cor ANTES das filhas: produto · pai A · A×P · A×M · pai B · B×P. A linha pai NÃO
+  // tem tamanho (variante_key sim, tamanho_key null) e carrega nome/SKU/título do PAI.
+  const linhasPai = () => [
+    { tipo: "produto", ordem: 0, variante_key: null, tamanho_key: null, valores: { nome: "Blusa Brisa", preco_venda: "159.90" }, fotos: ["t/f/a.jpg"] },
+    { tipo: "pai", ordem: 1, variante_key: "kA", tamanho_key: null, valores: { nome: "Blusa Brisa Branco", cor_base: "Branco", tamanho: null }, fotos: [] },
+    { tipo: "variante", ordem: 2, variante_key: "kA", tamanho_key: "P", valores: { nome: "Blusa Brisa Branco P", cor_base: "Branco", tamanho: "P" }, fotos: [] },
+    { tipo: "variante", ordem: 3, variante_key: "kA", tamanho_key: "M", valores: { nome: "Blusa Brisa Branco M", cor_base: "Branco", tamanho: "M" }, fotos: [] },
+    { tipo: "pai", ordem: 4, variante_key: "kB", tamanho_key: null, valores: { nome: "Blusa Brisa Preto", cor_base: "Preto", tamanho: null }, fotos: [] },
+    { tipo: "variante", ordem: 5, variante_key: "kB", tamanho_key: "P", valores: { nome: "Blusa Brisa Preto P", cor_base: "Preto", tamanho: "P" }, fotos: [] },
+  ];
+  const comPais = (estado: "nao_integravel" | "integravel" = "nao_integravel") =>
+    lista([cru({
+      estado,
+      vivo: { v: 6, campos: ["nome", "cor_base", "tamanho"], linhas: linhasPai() },
+      retrato: estado === "integravel" ? { v: 6, campos: ["nome", "cor_base", "tamanho"], linhas: linhasPai() } : null,
+    })]).produtos[0];
+
+  it("R3: linha tipo 'pai' no vivo/retrato vira tipo 'pai' (não 'produto'); linhasVariante ignora o pai; acessores soVariante leem a 1ª variante", () => {
+    for (const estado of ["nao_integravel", "integravel"] as const) {
+      const p = comPais(estado);
+      const fonte = estado === "integravel" ? p.retrato! : p.vivo!;
+      expect(fonte.linhas.map((l) => l.tipo)).toEqual(["produto", "pai", "variante", "variante", "pai", "variante"]);
+      // a API/resumo exigem EXATAMENTE 1 linha produto — o pai nunca pode engrossar essa contagem
+      expect(fonte.linhas.filter((l) => l.tipo === "produto")).toHaveLength(1);
+      // o pai leva a chave da cor e NÃO tem tamanho
+      expect(fonte.linhas[1]).toMatchObject({ tipo: "pai", varianteKey: "kA", tamanhoKey: null });
+      expect(fonte.linhas[2]).toMatchObject({ tipo: "variante", varianteKey: "kA", tamanhoKey: "P" });
+      // `linhasVariante` (e portanto `valorCelula(p, campo, n)`) conta SÓ as sublinhas: o pai não vira sublinha
+      expect(linhasVariante(p).map((l) => l.tamanhoKey)).toEqual(["P", "M", "P"]);
+      expect(valorCelula(p, "tamanho", 0)).toBe("P");
+      expect(valorCelula(p, "nome", 0)).toBe("Blusa Brisa Branco P");
+      expect(valorCelula(p, "nome", null)).toBe("Blusa Brisa"); // a linha do PRODUTO segue sendo a 1ª (não o pai)
+      // ordenação dos campos soVariante = 1ª sublinha, nunca a linha do pai (que tem tamanho null)
+      expect(acessorOrdenacao({ key: "tamanho", soVariante: true })(p)).toBe("P");
+      expect(acessorOrdenacao({ key: "nome", soVariante: false })(p)).toBe("Blusa Brisa");
+    }
+  });
+  it("retrato sem linha pai (v antigo) e tipo desconhecido seguem como antes: variante = variante, o resto = produto", () => {
+    const p = lista([cru({ vivo: { v: 5, campos: ["nome"], linhas: [
+      { tipo: "produto", ordem: 0, valores: { nome: "A" }, fotos: [] },
+      { tipo: "variante", ordem: 1, variante_key: "k", tamanho_key: "P", valores: { nome: "A P" }, fotos: [] },
+      { tipo: "lixo", ordem: 2, valores: {}, fotos: [] }] } })]).produtos[0];
+    expect(p.vivo!.linhas.map((l) => l.tipo)).toEqual(["produto", "variante", "produto"]);
+    expect(linhasVariante(p)).toHaveLength(1);
+  });
+  it("pais[] lido de o.pais; ausente = []", () => {
+    const PAI_A = { variante_key: "kA", variante_ordem: 1, cor_nome: "Branco", apelido_nome: "Off-white", sku_cor: "BLBR0087BCO", nome: "Blusa Brisa Branco", titulo: "Blusa Brisa Branco | Loja" };
+    const PAI_B = { variante_key: "kB", variante_ordem: 2, cor_nome: "Preto", apelido_nome: null, sku_cor: null, nome: "Blusa Brisa Preto", titulo: null };
+    const p = lista([cru({ pais: [PAI_A, PAI_B] })]).produtos[0];
+    expect(p.pais).toEqual([
+      { varianteKey: "kA", varianteOrdem: 1, corNome: "Branco", apelidoNome: "Off-white", skuCor: "BLBR0087BCO", nome: "Blusa Brisa Branco", titulo: "Blusa Brisa Branco | Loja" },
+      { varianteKey: "kB", varianteOrdem: 2, corNome: "Preto", apelidoNome: null, skuCor: null, nome: "Blusa Brisa Preto", titulo: null },
+    ]);
+    // ausente (servidor sem a chave: banco velho) / null / lixo = []: nunca quebra a tela, nunca inventa pai
+    expect(lista([cru()]).produtos[0].pais).toEqual([]);
+    expect(lista([cru({ pais: null })]).produtos[0].pais).toEqual([]);
+    expect(lista([cru({ pais: "lixo" })]).produtos[0].pais).toEqual([]);
+  });
+  it("pais[]: item que não é objeto ou sem variante_key é descartado (a tela casa pai × filha por essa chave); campos ilegíveis = null", () => {
+    const p = lista([cru({ pais: [null, "x", 7, { variante_key: "", cor_nome: "Sem chave" }, { cor_nome: "Sem chave 2" },
+      { variante_key: "kC", variante_ordem: "3", cor_nome: 5, sku_cor: { a: 1 }, nome: undefined }] })]).produtos[0];
+    expect(p.pais).toEqual([{ varianteKey: "kC", varianteOrdem: 3, corNome: null, apelidoNome: null, skuCor: null, nome: null, titulo: null }]);
   });
 });

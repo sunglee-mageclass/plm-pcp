@@ -162,7 +162,10 @@ describe.skipIf(!RODA)("Backend B4 — índice único parcial integracao_linhas_
       // UPDATE que vira uma variante do card em 2ª 'produto' também é recusado
       const u = await tenta(
         c,
-        `UPDATE public.integracao_linhas SET tipo = 'produto' WHERE modelo_id = $1 AND tipo = 'variante' AND ordem = 1`,
+        // localizador = a 1ª VARIANTE do card (com o pai por cor, 310000, a `ordem 1` é a linha `pai`, não uma variante)
+        `UPDATE public.integracao_linhas SET tipo = 'produto'
+          WHERE modelo_id = $1 AND tipo = 'variante'
+            AND ordem = (SELECT min(x.ordem) FROM public.integracao_linhas x WHERE x.modelo_id = $1 AND x.tipo = 'variante')`,
         [a.id],
       );
       expect(u.ok ? "PASSOU" : `${u.code} ${u.constraint}`).toBe(`23505 ${IDX}`);

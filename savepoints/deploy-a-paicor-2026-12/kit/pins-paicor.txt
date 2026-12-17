@@ -1,0 +1,32 @@
+# pins-paicor.txt — parte pai-cor do kit do Deploy A. md5 LIDOS DO TEXTO das 3 migrations e dos 4 inversos (nada digitado a mao); cross-check feito na geracao:
+#   ACCEPTED-MD5 do cabecalho x guarda (VALUES do DO-block) da ida x guarda do _down (cada ANTES/DEPOIS aparece nos 3). Formato = pins.txt do 61o (FILE / FN / NOAR).
+# SEM SITE_REF e SEM lista EXPECT: o repin CONJUNTO do Deploy A os grava DEPOIS do merge em grade/e1-grade-unica (o commit do site muda no merge).
+# Se uma migration/inverso for regerada o md5 dos FILE muda: refazer este arquivo (os md5 das funcoes tambem estao citados nos testes e no CLAUDE.md inv. 14). Conferencia: README-paicor.md, secao "Pinos".
+FILE supabase/migrations/20261231300000_integracao_pai_cor_schema.sql 7e87f3a1d340de4705cf9a9674e40f43
+FILE supabase/migrations/20261231310000_integracao_pai_cor_retrato.sql a9f9512972143411e1ad719a8dc45c37
+FILE supabase/migrations/20261231320000_integracao_pai_cor_ler.sql 79eecaada4dd646f5f5e3ba77dedc83e
+FILE supabase/rollback/20261231320000_integracao_pai_cor_ler_down.sql c8214c3155c252c85f11492c6927aca9
+FILE supabase/rollback/20261231310000_integracao_pai_cor_retrato_down.sql 1137576cb3453e18ea6548ca2721cb69
+FILE supabase/rollback/20261231300000_integracao_pai_cor_schema_down.sql 0410f4e1397b22e0d9bbae09ab77ed40
+FILE supabase/rollback/20261231300000_integracao_pai_cor_schema_down_drop.sql 12e1193e567fae81024830ecdbd82f51
+FN antes public._integracao_retrato_core(uuid,text[],jsonb) 6727ce082fb10711c43c146589c19b47
+FN antes public.integracao_marcar(jsonb) da016da49706117fce6e5fdfa715a293
+FN antes public._integracao_exemplo(text[],integer) 31cfcae703023ea37125fec08a712280
+FN antes public._integracao_ler(text,boolean,text,integer,text,text) 1ac58b343e992fefe0062dac512e11eb
+FN antes public.integracao_gerar_json_ler(uuid[],uuid) 5ba46a17792ddaba7a6e13e1cb1a101d
+FN antes public.integracao_listar(text,jsonb,integer,integer) 5fd15e4b95fc5555e055935a67af62e8
+FN depois public._integracao_retrato_core(uuid,text[],jsonb) 73cc7ed78c9d31b691cda8d46c58281b
+FN depois public.integracao_marcar(jsonb) cef15b541c4ebc10055911f4b9bfd079
+FN depois public._integracao_exemplo(text[],integer) 07f7da73cd4286fad428948fba3a6399
+FN depois public._integracao_ler(text,boolean,text,integer,text,text) adfa6a2b479043fb3084439a30c90571
+FN depois public.integracao_gerar_json_ler(uuid[],uuid) afd57bd3ad166f6203fe4c2f520d864f
+FN depois public.integracao_listar(text,jsonb,integer,integer) de5de4e2b65950768a4f82e0a57de4ee
+FN depois public._sku_config_sem_tamanho(jsonb) 4646501ad93c70b32e4d91c20fdabe7b
+FN dep public._integracao_valores(integracao_linhas,text[],text[]) 8548d443dd5cd65e6623f67c67bf945d
+FN dep public._integracao_nome_sublinha(text,text,text,text,text) 9fdfb0472cce4118f17bbda459122ecc
+FN dep public._integracao_titulo_sublinha(text,text,text,text) a847a61f50f4b72608aa10edaa7ac0c9
+FN dep public._sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb) 390596838baf5a8855bb44a5146246a7
+FN dep public._sku_variante_key(uuid,uuid) c82de176f859ac0d9c2651c3ae741d3c
+FN dep public._skus_calc_ref_tipo(uuid,text,text) ff2e575909f83fc0355fe20a049fd906
+NOAR def public._integracao_confirmar(uuid,uuid,jsonb) ede617dcdca6fb562a63ed06c31b9914 20261102100000_integracao_gerar_json
+NOAR def public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer) 894a159441e3bfad6049488c86a03575 20261230110000_status_lacrado_molde

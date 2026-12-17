@@ -17,6 +17,8 @@ import {
   CAMPOS_PADRAO, LAYOUT, LOCAL, MARCAS, T, U, camposLoja, comoUsuarioCom, keywordsLoja, ler, modeloInterno, revenda, semTravas,
   voltaPrecoVersaoSePreciso,
 } from "./integracao-helpers";
+// Integração pai por cor (310000/320000): `_integracao_ler` (T3) tem sucessor; o exemplo do modo teste ganha a linha pai (T2) — o (f) sabe os 2 estados.
+import { md5PaiCorSucessor, paiCorViva } from "./paicor-helpers";
 import { CASOS_CONFIG } from "../fixtures/sku-casos";
 import { CASOS_COR_NO_NOME, CASOS_NOME_SUBLINHA } from "../fixtures/nome-sublinha-casos";
 
@@ -580,8 +582,13 @@ describe.skipIf(!hasDb || !LOCAL)("integracao 8 — cor no nome das sublinhas (b
       await prepara8(c);
       const r = (await um<{ r: any }>(c, `SELECT public._integracao_exemplo($1::text[], 1) AS r`, [LAYOUT])).r;
       const p1 = r.produtos[0];
-      expect(p1.linhas.map((l: any) => l.valores[0])).toEqual(["Produto Exemplo 1", "Produto Exemplo 1 Cor Exemplo P", "Produto Exemplo 1 Cor Exemplo M"]);
-      expect(r.produtos[1].linhas[1].valores[0]).toBe("Produto Exemplo 2 Cor Exemplo P");
+      const pai = await paiCorViva(c, "310000"); // com o pai por cor o exemplo traz produto, PAI (nome da cor sem tamanho), P, M
+      expect(p1.linhas.map((l: any) => l.valores[0])).toEqual(
+        pai
+          ? ["Produto Exemplo 1", "Produto Exemplo 1 Cor Exemplo", "Produto Exemplo 1 Cor Exemplo P", "Produto Exemplo 1 Cor Exemplo M"]
+          : ["Produto Exemplo 1", "Produto Exemplo 1 Cor Exemplo P", "Produto Exemplo 1 Cor Exemplo M"],
+      );
+      expect(r.produtos[1].linhas[pai ? 2 : 1].valores[0]).toBe("Produto Exemplo 2 Cor Exemplo P");
       await comoUsuario(c, U);
       expect((await um<{ r: any }>(c, `SELECT public.integracao_exemplo() AS r`)).r.produtos[0].modelo_id).toBe("exemplo-0001");
     });
@@ -598,7 +605,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao 8 — cor no nome das sublinhas (b
                   (SELECT proacl::text FROM pg_proc WHERE oid = to_regprocedure($1)) AS acl`, [fn]);
         expect(a, fn).toEqual({ anon: false, auth: false, acl: "{postgres=X/postgres,service_role=X/postgres}" });
       }
-      for (const [fn, m] of Object.entries(IGUAIS)) expect(await md5Vivo(c, fn), fn).toBe(m);
+      for (const [fn, m] of Object.entries(IGUAIS)) expect([m, ...md5PaiCorSucessor(fn, m)], fn).toContain(await md5Vivo(c, fn)); // `_integracao_ler`: aceita o sucessor do pai por cor (T3)
       // P-130 A: 1 só integracao_listar (a de 4), com o texto do arquivo e a MESMA ACL de antes
       expect((await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [LISTAR])).d).toBe(corpo(MIG, CRIA_LISTAR));
       expect(await md5Vivo(c, LISTAR_ANTES)).toBeNull();

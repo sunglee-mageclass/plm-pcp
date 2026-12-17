@@ -69,7 +69,10 @@ export type Falta = { campo: string; texto: string };
 /** tecav — 1 item por linha de `modelo_aviamentos` (categoria + subcategoria; NÃO deduplicado). */
 export type AviamentoRetrato = { categoria: string | null; subcategoria: string | null };
 export type LinhaRetrato = {
-  tipo: "produto" | "variante";
+  // Pai por cor (retrato v=6): `pai` = a linha da COR (SKU/nome/título SEM o tamanho; `varianteKey` sim, `tamanhoKey` null), logo
+  // ANTES das suas sublinhas (`variante` = cor × tamanho). R3: o pai NUNCA vira "produto" (a API/resumo exigem EXATAMENTE 1 linha
+  // produto) nem entra nas sublinhas (`linhasVariante` filtra só `variante`).
+  tipo: "produto" | "pai" | "variante";
   ordem: number;
   varianteKey: string | null;
   tamanhoKey: string | null;
@@ -93,6 +96,17 @@ export type Sublinha = {
   sku: string | null;
   skuRev: number | null;
   manual: boolean;
+};
+/** Pai por cor (`pais[]` do `integracao_listar`, lido do retrato VIVO): 1 por cor, com o que a tela mostra no cabeçalho da cor.
+ *  `skuCor` = SKU do pai (Formato do SKU da loja SEM só o tamanho); null = a cor ficou sem SKU (decisão A: isso é falta). */
+export type PaiCor = {
+  varianteKey: string;
+  varianteOrdem: number | null;
+  corNome: string | null;
+  apelidoNome: string | null;
+  skuCor: string | null;
+  nome: string | null;
+  titulo: string | null;
 };
 export type RawProduto = {
   nome: string;
@@ -125,6 +139,9 @@ export type ProdutoLista = {
   faltas: Falta[];
   completo: boolean;
   sublinhas: Sublinha[];
+  /** Pai por cor: 1 por cor do retrato VIVO (servidor sem a chave = []). Quem mostra o cabeçalho lê a linha `pai` da MESMA fonte
+   *  das sublinhas (`fonteExibida`) e usa isto só para o que a linha não tem. */
+  pais: PaiCor[];
   retrato: Retrato | null;
   retratoDifere: CampoKey[];
   /** medios R14 sku #10: as SUBLINHAS (variante × tamanho — conjunto, SKU, cor, tamanho, nome) mudaram depois do retrato
@@ -188,7 +205,7 @@ const num = (v: unknown): number | null => {
 const strs = (v: unknown): string[] => arr(v).filter((x): x is string => typeof x === "string");
 /** tecav — leitura TOLERANTE do array jsonb `aviamentos` (1 item por linha do BOM; só na linha do produto). Item não
  *  objeto é descartado; `categoria`/`subcategoria` string ou null. Vazio/ausente = []. */
-const aviamentosDe = (v: unknown): AviamentoRetrato[] =>
+export const aviamentosDe = (v: unknown): AviamentoRetrato[] =>
   arr(v)
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
     .map((x) => ({ categoria: txt(x.categoria), subcategoria: txt(x.subcategoria) }));
@@ -221,7 +238,8 @@ function retratoDe(v: unknown): Retrato | null {
       .map((l): LinhaRetrato => {
         const vals = obj(l.valores);
         return {
-          tipo: l.tipo === "variante" ? "variante" : "produto",
+          // R3: 3 tipos conhecidos; "pai" NUNCA cai no `: "produto"` (viraria uma 2ª linha produto — API 500, resumo errado)
+          tipo: l.tipo === "pai" ? "pai" : l.tipo === "variante" ? "variante" : "produto",
           ordem: num(l.ordem) ?? 0,
           varianteKey: txt(l.variante_key),
           tamanhoKey: txt(l.tamanho_key),
@@ -257,6 +275,23 @@ function rawDe(v: unknown): RawProduto {
       o.tamanho_tipo === "numero" ? "numero" : o.tamanho_tipo === "letra" ? "letra" : null,
   };
 }
+/** Pai por cor — leitura TOLERANTE de `pais[]` (servidor sem a chave, null ou lixo = []). Item sem `variante_key` é descartado: é
+ *  por ela que a tela casa o pai com as suas sublinhas, e "" casaria com qualquer filha sem chave (mesmo cuidado de `lerVariantes`). */
+const paisDe = (v: unknown): PaiCor[] =>
+  arr(v)
+    .map(obj)
+    .map(
+      (x): PaiCor => ({
+        varianteKey: txt(x.variante_key) ?? "",
+        varianteOrdem: num(x.variante_ordem),
+        corNome: txt(x.cor_nome),
+        apelidoNome: txt(x.apelido_nome),
+        skuCor: txt(x.sku_cor),
+        nome: txt(x.nome),
+        titulo: txt(x.titulo),
+      }),
+    )
+    .filter((x) => x.varianteKey !== "");
 function produtoDe(v: unknown): ProdutoLista {
   const o = obj(v);
   const origem = o.origem === "revenda" || o.origem === "importado" ? o.origem : "interno";
@@ -293,6 +328,7 @@ function produtoDe(v: unknown): ProdutoLista {
           manual: s.manual === true,
         }),
       ),
+    pais: paisDe(o.pais),
     retrato: retratoDe(o.retrato),
     retratoDifere: ordenarCampos(strs(o.retrato_difere)),
     retratoDifereSublinhas: strs(o.retrato_difere).includes("sublinhas"),
@@ -398,6 +434,8 @@ export const usaRetrato = (p: ProdutoLista): boolean =>
   p.estado !== "nao_integravel" && p.retrato !== null;
 export const fonteExibida = (p: ProdutoLista): Retrato | null =>
   usaRetrato(p) ? p.retrato : p.vivo;
+/** As SUBLINHAS (variante × tamanho) da fonte exibida. A linha `pai` (a cor) NÃO é sublinha: não entra aqui nem na ordenação dos
+ *  campos soVariante (que leem a 1ª sublinha). */
 export const linhasVariante = (p: ProdutoLista): LinhaRetrato[] =>
   (fonteExibida(p)?.linhas ?? []).filter((l) => l.tipo === "variante");
 function textoDaLinha(l: LinhaRetrato | undefined, campo: CampoKey, produto: boolean): string {

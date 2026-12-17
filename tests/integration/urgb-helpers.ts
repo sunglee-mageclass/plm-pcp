@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { voltaUrgR1bSePreciso } from "./urg-r1b-helpers";
 import { voltaKeywordsLeituraSePreciso, md5KeywordsLeituraSucessor } from "./keywords-leitura-helpers"; // keywords por produto T2: por CIMA da R8a (LIFO)
+import { md5PaiCorSucessor } from "./paicor-helpers"; // Integração pai por cor (T3): `integracao_listar` 5fd15e4b (o "depois" da R8a) ganha o sucessor 320000
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -196,5 +197,7 @@ export function md5UrgbSucessor(sig: string, pinado?: string): string[] {
   }
   // keywords por produto (T2): o retrato com keywords efetivas sucede o da R8a
   for (const m of md5KeywordsLeituraSucessor(k, out)) if (!out.includes(m)) out.push(m);
+  // pai por cor (T3, 20261231320000): o listar com `pais`/'sublinhas' pelo pai sucede o 5fd15e4b (o retrato dela parte do da tecav, que esta cadeia nao conhece: la o gancho nao acrescenta nada)
+  for (const m of md5PaiCorSucessor(k, out)) if (!out.includes(m)) out.push(m);
   return out;
 }

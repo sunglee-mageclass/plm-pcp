@@ -47,7 +47,12 @@ function valorColuna(col: string, v: unknown): string {
 export function textoDetalhe(l: LinhaLog): string {
   const d = l.detalhe;
   switch (l.acao) {
-    case "integrar": return `Retrato com ${Number(d.campos ?? 0)} campos + ${Number(d.sublinhas ?? 0)} sublinhas`;
+    // pai por cor (retrato v=6): o detalhe novo traz `pais` (1 por cor; `sublinhas` passa a contar só cor × tamanho). Log gravado ANTES
+    // (sem a chave `pais`) = o texto de sempre.
+    case "integrar":
+      return d.pais !== undefined && d.pais !== null
+        ? `Retrato com ${Number(d.campos ?? 0)} campos + ${Number(d.pais)} ${Number(d.pais) === 1 ? "pai" : "pais"} por cor + ${Number(d.sublinhas ?? 0)} sublinhas`
+        : `Retrato com ${Number(d.campos ?? 0)} campos + ${Number(d.sublinhas ?? 0)} sublinhas`;
     // Gerar JSON (entrega manual): `manual: true` no detalhe; `reexportacao: true` = já estava integrado (nada mudou)
     case "integrado":
       return d.manual === true

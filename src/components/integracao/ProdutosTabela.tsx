@@ -39,6 +39,13 @@
 // objeto ESTÁVEL por produto — montado num `useMemo` daqui, pra não derrotar o memo da linha).
 // P-156 C (T5): linha de um produto cuja versão MENOR já está Integrável/Integrada fica ÂMBAR, com o selo "vN já
 // integrada/integrável" (sem trocar o selo de Estado) e um "i" comparando as variantes com o retrato dela. Só aviso.
+//
+// Pai por cor (T6): ao abrir um produto, as sublinhas (variante × tamanho) ficam AGRUPADAS por cor sob 1 linha de CABEÇALHO
+// (`<tr data-testid="pai-cor">`, tipo "pai por cor", só leitura, fundo por token `bg-accent` — distinto do `bg-muted/20` das
+// sublinhas). O que o cabeçalho mostra vem da linha `pai` da MESMA fonte das sublinhas (`fonteExibida`: o RETRATO quando
+// integrável — ruling A6) e `p.pais` (o VIVO) só cobre o que essa linha não tem (campo que não estava marcado no retrato, ou
+// fonte sem linha `pai`); um `null` gravado na linha é "—", nunca cai no `pais`. Produto sem `pais` ([]) = como antes (sem
+// cabeçalho). O índice `i` de cada sublinha segue sendo a posição na lista PLANA `linhasVariante(p)` (é o que `celula(c, i)` lê).
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -49,9 +56,11 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { cn } from "@/lib/utils";
 import { CAMPO_BY_KEY, type CampoDef } from "@/lib/integracao/campos";
 import {
-  ROTULO_ORIGEM, SORT_KEY_ESTADO, acessorEstado, acessorOrdenacao, colunaAvisoSublinhas, linhasVariante, resumoVariantes, seloVersaoIntegrada,
-  type ListaIntegracao, type ProdutoLista, type VersaoIntegradaInfo,
+  ROTULO_ORIGEM, SORT_KEY_ESTADO, acessorEstado, acessorOrdenacao, colunaAvisoSublinhas, fonteExibida, formatarValor, linhasVariante,
+  resumoVariantes, seloVersaoIntegrada,
+  type LinhaRetrato, type ListaIntegracao, type ProdutoLista, type VersaoIntegradaInfo,
 } from "@/lib/integracao/produtos";
+import { corApelidoLabel } from "@/lib/variante";
 import type { VersaoAnteriorInfo } from "@/lib/versao-anterior";
 import type { Rascunho } from "@/lib/integracao/rascunho";
 import type { PreviaSkus } from "@/components/planejamento/planejamento-detail/codigos/sku-previa";
@@ -115,6 +124,50 @@ function SeloReprovado({ p }: { p: ProdutoLista }) {
   );
 }
 
+/** Pai por cor — as chaves do cabeçalho de cor (as colunas da tabela que têm um valor "do pai"). */
+const CAMPOS_DO_PAI = ["nome", "ref_sku", "titulo", "cor_base", "cor_apelido"] as const;
+type CampoDoPai = (typeof CAMPOS_DO_PAI)[number];
+const ehCampoDoPai = (k: string): k is CampoDoPai => (CAMPOS_DO_PAI as readonly string[]).includes(k);
+
+/** Valores do cabeçalho da cor `varianteKey`. A6: a linha `pai` da MESMA fonte das sublinhas (retrato quando integrável) tem a
+ *  palavra; `pais` (vivo) só entra no que a linha NÃO tem (chave ausente em `valores`). `null` gravado na linha fica `null` —
+ *  senão um SKU que o ERP não recebeu (ou a falta "cor sem SKU") apareceria como se tivesse sido entregue. */
+function dadosDoPai(p: ProdutoLista, varianteKey: string): Record<CampoDoPai, string | null> {
+  const linha = fonteExibida(p)?.linhas.find((l) => l.tipo === "pai" && l.varianteKey === varianteKey);
+  const k = (p.pais ?? []).find((x) => x.varianteKey === varianteKey);
+  const dela = (campo: CampoDoPai, doPais: string | null): string | null =>
+    linha && Object.prototype.hasOwnProperty.call(linha.valores, campo) ? (linha.valores[campo] ?? null) : doPais;
+  return {
+    nome: dela("nome", k?.nome ?? null),
+    ref_sku: dela("ref_sku", k?.skuCor ?? null),
+    titulo: dela("titulo", k?.titulo ?? null),
+    cor_base: dela("cor_base", k?.corNome ?? null),
+    cor_apelido: dela("cor_apelido", k?.apelidoNome ?? null),
+  };
+}
+
+/** Sublinha com a posição na lista PLANA (`linhasVariante(p)`) — é esse `i` que `celula(c, i)`/`valorCelula` leem. */
+type SubComIndice = { l: LinhaRetrato; i: number };
+type GrupoCor = { varianteKey: string | null; itens: SubComIndice[] };
+/** Agrupa as sublinhas por `varianteKey` na ORDEM em que a cor aparece (cores que chegam intercaladas ficam juntas, sob 1 só
+ *  cabeçalho). Sem cabeçalho (`pais` vazio) = 1 grupo só, na ordem de hoje. Sublinha sem `varianteKey` (retrato antigo) = grupo
+ *  próprio sem cabeçalho. */
+function agruparPorCor(subs: LinhaRetrato[], comCabecalho: boolean): GrupoCor[] {
+  if (!comCabecalho) return [{ varianteKey: null, itens: subs.map((l, i) => ({ l, i })) }];
+  const grupos: GrupoCor[] = [];
+  const porChave = new Map<string | null, GrupoCor>();
+  subs.forEach((l, i) => {
+    let g = porChave.get(l.varianteKey);
+    if (!g) {
+      g = { varianteKey: l.varianteKey, itens: [] };
+      porChave.set(l.varianteKey, g);
+      grupos.push(g);
+    }
+    g.itens.push({ l, i });
+  });
+  return grupos;
+}
+
 type LinhaProps = {
   p: ProdutoLista; r: Rascunho; previa: PreviaSkus | undefined; salvando: boolean; campos: CampoDef[];
   aberto: boolean; onAlternar: (id: string) => void; onAtualizar: (p: ProdutoLista, f: (r: Rascunho) => Rascunho) => void;
@@ -140,6 +193,35 @@ const LinhaProduto = memo(function LinhaProduto({
       onAtualizar={(f) => onAtualizar(p, f)} onKeywords={onKeywords} onFotos={() => onFotos(p)} versaoAnterior={versaoCelula}
       colunaAvisoSublinhas={colunaAvisoSublinhas} />
   );
+  // Pai por cor (T6): sem `pais` (banco antigo / fixture à mão) = sem cabeçalho, sublinhas soltas como sempre.
+  const comCabecalho = (p.pais ?? []).length > 0;
+  const grupos = aberto ? agruparPorCor(subs, comCabecalho) : [];
+  // A cor vai na célula de tipo quando a coluna COR BASE não está na tela (M6): com ela, o cabeçalho já a mostra na coluna; só com o Apelido, uma cor sem
+  // apelido ficaria "pai por cor … —" sem dizer qual é (o `corApelidoLabel` junta cor + apelido).
+  const corNoTipo = !campos.some((c) => c.key === "cor_base");
+  const cabecalhoDaCor = (varianteKey: string) => {
+    const d = dadosDoPai(p, varianteKey);
+    return (
+      <tr key={`${p.modeloId}:pai:${varianteKey}`} data-testid="pai-cor" className="border-t bg-accent align-top text-xs font-medium">
+        {onMarcar && <td />}
+        <td />
+        <td className="px-2 py-2">
+          pai por cor
+          {corNoTipo && <>{" "}<span className="block font-normal text-muted-foreground">{corApelidoLabel(d.cor_base, d.cor_apelido)}</span></>}
+        </td>
+        {integravelCelula && <td />}
+        {campos.map((c) => {
+          if (!ehCampoDoPai(c.key)) return <td key={c.key} className="px-2 py-2" />;
+          const texto = formatarValor(c.key, d[c.key]);
+          return (
+            <td key={c.key} className="px-2 py-2">
+              <span className="block max-w-[16rem] truncate" title={texto}>{texto}</span>
+            </td>
+          );
+        })}
+      </tr>
+    );
+  };
   return (
     <>
       {/* I2 (revisão front): a linha "vN já integrada" é marcada por uma BORDA ESQUERDA âmbar na 1ª célula — o FUNDO âmbar
@@ -169,15 +251,18 @@ const LinhaProduto = memo(function LinhaProduto({
         {integravelCelula && <td className="px-2 py-2">{integravelCelula(p, r)}</td>}
         {campos.map((c) => <td key={c.key} className="px-2 py-2">{celula(c, null)}</td>)}
       </tr>
-      {aberto && subs.map((l, i) => (
-        <tr key={`${p.modeloId}:${l.varianteKey}|${l.tamanhoKey}`} className="border-t border-dashed bg-muted/20 align-top text-xs">
-          {onMarcar && <td />}
-          <td />
-          <td className="px-2 py-2 text-muted-foreground">sublinha</td>
-          {integravelCelula && <td />}
-          {campos.map((c) => <td key={c.key} className="px-2 py-2">{celula(c, i)}</td>)}
-        </tr>
-      ))}
+      {aberto && grupos.flatMap((g) => [
+        ...(g.varianteKey !== null ? [cabecalhoDaCor(g.varianteKey)] : []),
+        ...g.itens.map(({ l, i }) => (
+          <tr key={`${p.modeloId}:${l.varianteKey}|${l.tamanhoKey}`} className="border-t border-dashed bg-muted/20 align-top text-xs">
+            {onMarcar && <td />}
+            <td />
+            <td className="px-2 py-2 text-muted-foreground">sublinha</td>
+            {integravelCelula && <td />}
+            {campos.map((c) => <td key={c.key} className="px-2 py-2">{celula(c, i)}</td>)}
+          </tr>
+        )),
+      ])}
     </>
   );
 });

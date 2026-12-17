@@ -4,6 +4,8 @@ import type { Client } from "pg";
 import { createHash } from "node:crypto";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { DEF, INVERSOS, LAYOUT, LOCAL, MIG_TXN, T, U, aplica, comoUsuarioCom, keywordsLoja, modeloInterno, prepara, padraoVivo } from "./integracao-helpers";
+// Integração pai por cor (310000): o produto de 2 tamanhos passa a ter produto + PAI + 2 variantes (4 linhas); a 1ª variante é a linha 2. Sem a 310000 viva o teste é o de sempre.
+import { paiCorViva } from "./paicor-helpers";
 
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 async function marcar(c: Client, id: string): Promise<void> {
@@ -151,9 +153,10 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 6: as 2 fases da API
       expect(r1.chaves_colunas).toEqual([...padrao]);
       expect(r1.colunas[0]).toBe("Nome");
       const p = r1.produtos.find((x: any) => x.modelo_id === m.id);
-      expect(p.linhas.map((l: any) => l.tipo)).toEqual(["produto", "variante", "variante"]);
+      const pai = await paiCorViva(c, "310000");
+      expect(p.linhas.map((l: any) => l.tipo)).toEqual(pai ? ["produto", "pai", "variante", "variante"] : ["produto", "variante", "variante"]);
       expect(p.linhas[0].valores).toHaveLength(padrao.length);
-      expect(p.linhas[1].valores[1]).toBe(`${m.ref}-P`);
+      expect(p.linhas[pai ? 2 : 1].valores[1]).toBe(`${m.ref}-P`);
       expect((await um<{ s: string }>(c, `SELECT status AS s FROM public.integracao_acessos WHERE id = $1`, [r1.acesso_id])).s).toBe("reservado");
       const cf = await confirmar(c, r1);
       expect(cf.status).toBe("ok");
@@ -283,7 +286,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 6: as 2 fases da API
       expect(a.produtos).toHaveLength(2);
       expect(a.pagina).toEqual({ limite: 2, maximo: 50 }); // D39 (P-89 A): tamanho usado + máximo da loja hoje
       expect(a.proximo_cursor).toEqual(expect.any(String));
-      for (const p of a.produtos) expect(p.linhas).toHaveLength(3);
+      for (const p of a.produtos) expect(p.linhas).toHaveLength((await paiCorViva(c, "310000")) ? 4 : 3); // produto + (pai por cor) + 2 variantes
       const b = await ler(c, k.chave, { limite: 2, cursor: a.proximo_cursor });
       expect(b.produtos).toHaveLength(1);
       expect(b.proximo_cursor).toBeNull();

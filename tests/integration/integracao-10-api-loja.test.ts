@@ -12,6 +12,9 @@ import { createHash } from "node:crypto";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { exigeBancoLocal } from "./mig-txn";
 import { LOCAL, MARCAS, T, U, aplica } from "./integracao-helpers";
+// Integração pai por cor (20261231320000, T3) redefine `_integracao_ler` POR CIMA da A2: pino antigo aceita o SUCESSOR; a guarda md5 da A2 (que exige `_integracao_ler` = 1ac58b34) só roda com a
+// 320000 FORA — com ela viva (gancho PAICOR_TXN=1) ela volta antes e reaplica depois, DENTRO da txn (LIFO). Sem ela: igual a `aplica(c, MIG)`.
+import { aplicaPaiCor, md5PaiCorSucessor, paiCorViva, voltaPaiCorSePreciso } from "./paicor-helpers";
 
 const MIG = "supabase/migrations/20261030130000_integracao_api_loja_obrigatoria.sql";
 const INV = "supabase/rollback/20261030130000_integracao_api_loja_obrigatoria_down.sql";
@@ -19,6 +22,7 @@ const INV_DROP = "supabase/rollback/20261030130000_integracao_api_loja_obrigator
 const FN = "public._integracao_ler_loja(text,uuid,boolean,text,integer,text,text)";
 const LER = "public._integracao_ler(text,boolean,text,integer,text,text)";
 const MD5_LER = "1ac58b343e992fefe0062dac512e11eb";
+const MD5_LER_OK: string[] = [MD5_LER, ...md5PaiCorSucessor("public._integracao_ler(text,boolean,text,integer,text,text)", MD5_LER)];
 const MD5_DEPOIS = "d5bf36c5c1cefa550414e11db002efa7";
 const MD5_NEUTRA = "ccfa5fa7d3867203259c5dcc8039ca31";
 const OUTRA_LOJA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979"; // outra loja (Ave Rara na cópia) — a chave é da Loja Teste
@@ -30,6 +34,16 @@ const ipNovo = (): string => `198.51.100.${(Date.now() + seq++) % 250}-a2-${seq}
 async function md5Vivo(c: Client, fn: string): Promise<string | null> {
   return (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [fn])).m;
 }
+/** A2 (`aplica(c, MIG)`) com o pai por cor vivo: tira a 320000 antes (a guarda da A2 exige o `_integracao_ler` de antes) e a devolve depois (mesmo se a A2 recusar). */
+async function aplicaA2(c: Client): Promise<void> {
+  const t3 = await paiCorViva(c, "320000");
+  if (t3) await voltaPaiCorSePreciso(c, "310000");
+  try {
+    await aplica(c, MIG);
+  } finally {
+    if (t3) await aplicaPaiCor(c, "320000");
+  }
+}
 async function prepara(c: Client): Promise<void> {
   exigeBancoLocal();
   await c.query("SET LOCAL lock_timeout = '3s'");
@@ -37,7 +51,7 @@ async function prepara(c: Client): Promise<void> {
   for (const m of MARCAS) {
     if (!(await um<{ ok: boolean }>(c, `SELECT ${m} AS ok`)).ok) throw new Error("Integração 1..6 ausente na cópia");
   }
-  await aplica(c, MIG);
+  await aplicaA2(c);
   await comoUsuario(c, U);
 }
 async function chave(c: Client, nome = "ERP A2"): Promise<{ id: string; chave: string; final: string }> {
@@ -67,10 +81,10 @@ async function falha(c: Client, fn: () => Promise<unknown>): Promise<string> {
 describe.skipIf(!hasDb || !LOCAL)("integracao — A2: loja obrigatória na API (_integracao_ler_loja)", () => {
   it("ida: função nova com o md5 aceito, ACL só service_role (inv. 9), _integracao_ler intocada, CHECK ampliado; reaplicar = idempotente", async () => {
     await withTx(async (c) => {
-      expect(await md5Vivo(c, LER)).toBe(MD5_LER);
+      expect(MD5_LER_OK).toContain(await md5Vivo(c, LER));
       await prepara(c);
       expect(await md5Vivo(c, FN)).toBe(MD5_DEPOIS);
-      expect(await md5Vivo(c, LER)).toBe(MD5_LER);
+      expect(MD5_LER_OK).toContain(await md5Vivo(c, LER));
       const acl = await um<{ anon: boolean; auth: boolean; svc: boolean; pub: boolean; definer: boolean; sp: string[] }>(c, `
         SELECT has_function_privilege('anon', $1, 'EXECUTE') AS anon, has_function_privilege('authenticated', $1, 'EXECUTE') AS auth,
                has_function_privilege('service_role', $1, 'EXECUTE') AS svc,
@@ -82,7 +96,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — A2: loja obrigatória na API (
       const chk = (await um<{ d: string }>(c, `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'integracao_acessos_status_chk'`)).d;
       expect(chk).toContain("'loja_nao_autorizada'::text");
       expect(chk).toContain("'limite_excedido'::text");
-      await aplica(c, MIG); // idempotente
+      await aplicaA2(c); // idempotente
       expect(await md5Vivo(c, FN)).toBe(MD5_DEPOIS);
     });
   });
@@ -188,7 +202,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — A2: loja obrigatória na API (
       // ausente ou presente: troca por um corpo estranho (CREATE OR REPLACE mantém a assinatura)
       await c.query(`CREATE OR REPLACE FUNCTION public._integracao_ler_loja(_chave_hash text, _loja uuid, _incluir_integrados boolean, _cursor text,
         _limite integer, _modo text, _ip text) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$`);
-      const e = await falha(c, () => aplica(c, MIG));
+      const e = await falha(c, () => aplicaA2(c));
       expect(e).toMatch(/^P0001 a2_loja: public\._integracao_ler_loja ja existe com outro texto/);
     });
   });
@@ -201,10 +215,10 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — A2: loja obrigatória na API (
       await aplica(c, INV);
       expect(await md5Vivo(c, FN)).toBe(MD5_NEUTRA);
       expect((await lerLoja(c, k.chave, { loja: OUTRA_LOJA })).status).toBe("ok");
-      expect(await md5Vivo(c, LER)).toBe(MD5_LER);
+      expect(MD5_LER_OK).toContain(await md5Vivo(c, LER));
       await aplica(c, INV); // idempotente
       // fix round 1 (B1): reaplicar a ida por cima da volta parcial (função neutra) é aceito e volta ao texto da ida
-      await aplica(c, MIG);
+      await aplicaA2(c);
       expect(await md5Vivo(c, FN)).toBe(MD5_DEPOIS);
       expect((await lerLoja(c, k.chave, { loja: OUTRA_LOJA, ip: ipNovo() })).status).toBe("loja_nao_autorizada");
       await aplica(c, INV);
@@ -222,7 +236,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — A2: loja obrigatória na API (
       expect(chk).toBe("CHECK ((status = ANY (ARRAY['reservado'::text, 'ok'::text, 'teste'::text, 'chave_invalida'::text, 'loja_inativa'::text, 'ip_bloqueado'::text, 'limite_excedido'::text])))");
       await aplica(c, INV_DROP); // idempotente
       // e a ida volta a aplicar por cima do estado de antes
-      await aplica(c, MIG);
+      await aplicaA2(c);
       expect(await md5Vivo(c, FN)).toBe(MD5_DEPOIS);
     });
   });

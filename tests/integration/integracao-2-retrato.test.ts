@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { aplicarSql } from "./mig-txn";
+import { paiCorViva } from "./paicor-helpers";
 import { CAMPOS_PADRAO, DEF, INVERSOS, LAYOUT, LOCAL, MIG_TXN, T, U, aplica, camposLoja, comoCustoSistema, comoUsuarioCom, cor, keywordsLoja, ler, modeloInterno, prepara, revenda, semTravas, layoutVivo, padraoVivo } from "./integracao-helpers";
 
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979"; // loja com mais modelos na cópia (medição)
@@ -36,7 +37,8 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 2: retrato", () => {
       expect(r.completo).toBe(true);
       expect(r.faltas).toEqual([]);
       expect(r.retrato.campos).toEqual([...CAMPOS_PADRAO]);
-      expect(r.retrato.linhas.map((l) => l.tipo)).toEqual(["produto", "variante", "variante"]);
+      // Integracao pai por cor (20261231310000, retrato v=6): com ela viva a cor ganha a linha `pai` antes das filhas (esta suite roda nos 2 estados: gancho PAICOR_TXN)
+      expect(r.retrato.linhas.map((l) => l.tipo)).toEqual((await paiCorViva(c, "310000")) ? ["produto", "pai", "variante", "variante"] : ["produto", "variante", "variante"]);
       const p = r.retrato.linhas[0].valores;
       expect(Object.keys(p)).toEqual(expect.arrayContaining([...CAMPOS_PADRAO]));
       expect(p).toMatchObject({
@@ -45,7 +47,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 2: retrato", () => {
         descricao: "Blusa em viscose, manga longa.", metatag: "Blusa em viscose, manga longa.", keywords: "moda feminina, roupas",
         comprimento: "68", largura: "42", altura: "2",
       });
-      const [s1, s2] = r.retrato.linhas.slice(1);
+      const [s1, s2] = r.retrato.linhas.filter((l) => l.tipo === "variante");
       expect(s1.valores.nome).toBe(comCor(p.nome as string, await corNoNome(c, s1), "P")); // LIFO 20261013: com a cor quando viva
       expect(s1.valores.ref_sku).toBe(`${m.ref}-P`);
       expect(s1.valores.tamanho).toBe("P");

@@ -14,6 +14,7 @@ import type { Client } from "pg";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { LOCAL, T, U, modeloInterno, revenda, keywordsLoja, camposLoja, aplica, ler } from "./integracao-helpers";
 import { exigeBancoLocal } from "./mig-txn";
+import { voltaPaiCorSePreciso } from "./paicor-helpers";
 
 const MIG_T1 = "supabase/migrations/20261220100000_integracao_tecav.sql";
 const MIG = "supabase/migrations/20261220110000_integracao_tecav_reprocesso.sql";
@@ -34,6 +35,9 @@ async function prepara(c: Client): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
   await c.query("SET LOCAL statement_timeout = '120s'");
   // a T1 ja esta na copia; a guarda da T2 confere o md5 dela. (idempotente: nao reaplica.)
+  // LIFO: a Integracao pai por cor (20261231310000, retrato v=6) redefine o retrato POR CIMA da tecav; a guarda desta T2 so aceita o retrato da tecav (6727ce08) - com a 310000 viva
+  // (gancho PAICOR_TXN) ela volta ANTES, dentro da txn (no-op sem ela).
+  await voltaPaiCorSePreciso(c, "300000");
 }
 
 /**

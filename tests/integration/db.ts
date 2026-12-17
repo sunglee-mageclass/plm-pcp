@@ -340,6 +340,16 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaE1(client, "180000");
     }
+    // Integração pai por cor (T1: schema de integracao_linhas — colunas variante_key/tamanho_key, CHECK com 'pai', índice único do pai — + helper `_sku_config_sem_tamanho`; T2/T3: retrato
+    // v=6 com linhas `pai` e as leituras da API): com PAICOR_TXN=1 as migrations 20261231300000/310000/320000 que existem no repositório (paicor-helpers: arquivo ausente = no-op) são
+    // aplicadas DENTRO desta txn, NESTA ORDEM, no FIM da cadeia (depois do E1_TRAVA_TXN: nenhuma delas redefine função da E1/Entrada; as já vivas na cópia são puladas) — ensaio do estado
+    // "depois" na suíte inteira sem tocar a cópia. A 300000 faz ALTER TABLE em integracao_linhas: AccessExclusive nela até o fim da txn (teste com 2ª conexão em integracao_linhas leva
+    // 55P03 só neste gancho, como o MOD_TXN/E1_TXN). Cada ida faz SET LOCAL de 3 configurações (valem para a txn inteira): o helper as normaliza ao sair.
+    if (process.env.PAICOR_TXN === "1") {
+      const { aplicaPaiCor } = await import("./paicor-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaPaiCor(client);
+    }
     await fn(client);
   } finally {
     try {

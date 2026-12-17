@@ -42,6 +42,10 @@ export const CASOS_NOME_SUBLINHA: { nome: string | null; base: string | null; ap
   // sem tamanho: nada sobrando no fim
   { nome: "Bolsa Areia", base: "Bege", apelido: null, tam: null, modo: "cor_base", esperado: "Bolsa Areia Bege" },
   { nome: "Bolsa Areia", base: "Bege", apelido: null, tam: "", modo: "cor_base", esperado: "Bolsa Areia Bege" },
+  // PAI por cor (Integracao pai por cor, 20261231310000): o nome do PAI = o nome da sublinha SEM tamanho (tam null) — cor base, apelido, ou sem cor
+  { nome: "Vestido Suelen", base: "Preto", apelido: "Noite", tam: null, modo: "cor_base", esperado: "Vestido Suelen Preto" },
+  { nome: "Vestido Suelen", base: "Preto", apelido: "Noite", tam: null, modo: "cor_apelido", esperado: "Vestido Suelen Noite" },
+  { nome: "Vestido Suelen", base: null, apelido: null, tam: null, modo: "cor_base", esperado: "Vestido Suelen" },
   // nome em branco → null (mesmo com cor e tamanho)
   { nome: "   ", base: "Preto", apelido: null, tam: "P", modo: "cor_base", esperado: null },
   { nome: null, base: "Preto", apelido: null, tam: "P", modo: "cor_base", esperado: null },

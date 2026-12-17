@@ -206,7 +206,7 @@ function Acessos() {
         <div className="max-w-full overflow-x-auto rounded-md border">
           <table className="w-full min-w-max text-sm">
             <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-              <tr><th className="px-3 py-2">Chave</th><th className="px-3 py-2">Quando</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Produtos entregues</th><th className="px-3 py-2">Linhas</th></tr>
+              <tr><th className="px-3 py-2">Chave</th><th className="px-3 py-2">Quando</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Produtos entregues</th><th className="px-3 py-2">Linhas (produto + pais + sublinhas)</th></tr>
             </thead>
             <tbody>
               {(q.data ?? []).map((a) => {

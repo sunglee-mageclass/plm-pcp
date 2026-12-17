@@ -21,8 +21,8 @@ import { TEXTO_ALERTA_INTEGRAR } from "@/lib/integracao/campos";
 import { gerarJsonIntegracao } from "@/lib/integracao/gerar-json.functions";
 import {
   MOTIVO_FORA_GERAR_JSON, TEXTO_GERAR_JSON_EXPLICA, TEXTO_GERAR_JSON_FECHAR_SEM_SALVAR, TEXTO_GERAR_JSON_FOTOS,
-  TEXTO_GERAR_JSON_REEXPORTA, classificarGerarJson, completarFora, entramGerarJson, nomeArquivoJson, passamAIntegrado,
-  reexportacaoGerarJson, resumoResultadoGerarJson,
+  TEXTO_GERAR_JSON_REEXPORTA, classificarGerarJson, completarFora, contagemJsonGerado, entramGerarJson, nomeArquivoJson,
+  passamAIntegrado, reexportacaoGerarJson, resumoPaisGerarJson, resumoResultadoGerarJson,
 } from "@/lib/integracao/gerar-json";
 import type { ProdutoLista } from "@/lib/integracao/produtos";
 import { confirmarLojaAtiva, invalidarIntegracao } from "./useIntegracao";
@@ -30,6 +30,8 @@ import { confirmarLojaAtiva, invalidarIntegracao } from "./useIntegracao";
 type Resultado = {
   texto: string; novos: number; relidos: number; fora: ForaGerarJson[]; validadeFotoDias: number;
   nomeArquivo: string;
+  /** pai por cor: contados UMA vez do texto do arquivo (a server function só devolve o texto) — "N produtos · M pais por cor" */
+  produtosJson: number; paisJson: number;
 };
 
 function ListaFora({ itens }: { itens: { id: string; nome: string; ref: string | null; motivo: ForaGerarJson["motivo"] }[] }) {
@@ -85,9 +87,11 @@ export function GerarJsonDialog({ produtos, podeVerCustos, onFechar, onFeito }: 
         return;
       }
       setIdsEnviados(ids);
+      const conta = contagemJsonGerado(res.texto);
       setResultado({
         texto: res.texto, novos: res.novos, relidos: res.relidos, fora,
         validadeFotoDias: res.validadeFotoDias, nomeArquivo: nomeArquivoJson(loja.nome, new Date(res.geradoEm), tz),
+        produtosJson: conta.produtos, paisJson: conta.pais,
       });
       // os produtos já constam como Integrado no banco: relê a lista (o resultado fica no estado, não depende dela)
       invalidar(ids);
@@ -151,8 +155,9 @@ export function GerarJsonDialog({ produtos, podeVerCustos, onFechar, onFeito }: 
           <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
             <DialogHeader>
               <DialogTitle>JSON gerado</DialogTitle>
-              <DialogDescription>
-                {resumoResultadoGerarJson(resultado.novos, resultado.relidos, resultado.fora.length)}
+              <DialogDescription className="space-y-1">
+                <span className="block">{resumoResultadoGerarJson(resultado.novos, resultado.relidos, resultado.fora.length)}</span>
+                <span className="block">{resumoPaisGerarJson(resultado.produtosJson, resultado.paisJson)}</span>
               </DialogDescription>
             </DialogHeader>
             <ListaFora itens={foraLista} />

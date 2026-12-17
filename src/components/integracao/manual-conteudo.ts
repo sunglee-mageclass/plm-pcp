@@ -4,6 +4,9 @@
 // Release A2 (P-222 B/P-223 A/P-224 B+, dono 03/out): resposta em OBJETOS chave-valor com as variantes aninhadas no produto
 // (saem `colunas`/`linhas`) e `loja=<código da loja>` obrigatório em toda chamada — comandos, parâmetros, resposta, códigos,
 // FAQ e checklist atualizados; os comandos usam o código da loja ATIVA quando a tela o passa (senão um marcador).
+// Release PC — pai por cor (dez/2026, spec 2026-12-16-integracao-pai-por-cor-design; mesmo endereço, `versao` segue 1): cada item de
+// `produtos[]` passa a ser UMA COR do produto (o pai: SKU da loja sem a parte do tamanho) com os tamanhos em `variantes`; entra a chave
+// de identificação `cor_chave` e `pagina.produtos` — identificação, formato, tabela da resposta, exemplos, FAQ e checklist abaixo.
 import { CAMPOS } from "@/lib/integracao/campos";
 import { tituloSublinha } from "@/lib/integracao/titulo-sublinha";
 import { CAMINHO_FOTO_EXEMPLO, montarResposta, type AviamentoApi, type RespostaApi, type RespostaLer } from "@/lib/integracao/api/resposta";
@@ -20,9 +23,9 @@ export const TEXTO_PAGINA_PODE_MUDAR =
 // Fix round 1 T16 (revisão I1–I8): decisões do dono que faltavam no Manual (carry.md:42-45 "T16 (Manual)" +
 // dispatch progress.md:171). Cada uma tem teste em integracao-resposta.test.ts checando a frase-chave dentro de
 // montarManual — para não sumir em silêncio numa próxima edição.
-/** I1: identificação de produto/variante — NUNCA por nome/título; a mesma REF/SKU pode repetir em 2 réplicas. */
+/** I1 (+ pai por cor): identificação do PAI (produto_id + cor_chave) e da variante (produto_id + SKU) — NUNCA por nome/título; a mesma REF/SKU pode repetir em 2 réplicas. */
 export const TEXTO_IDENTIFICACAO =
-  "Identifique o PRODUTO pelo produto_id (código fixo, nunca muda) e a VARIANTE pelo SKU (campo ref_sku dentro de variantes) desse produto — nunca pelo nome ou pelo título. A mesma REF/SKU pode aparecer em dois produtos diferentes (réplicas, por desenho): a chave de ligação é sempre produto_id + SKU. Por isso, mantenha o campo REF / SKU marcado em Campos da API.";
+  "Identifique o PAI (uma cor do produto) por produto_id + cor_chave — os dois são fixos, e a cor_chave é a mesma em todos os tamanhos daquela cor — e a VARIANTE (um tamanho) por produto_id + SKU (campo ref_sku dentro de variantes), nunca pelo nome ou pelo título. A mesma REF/SKU pode aparecer em dois produtos diferentes (réplicas, por desenho): a chave de ligação é sempre produto_id + cor_chave no pai e produto_id + SKU na variante. Por isso, mantenha o campo REF / SKU marcado em Campos da API.";
 /** I2 (P-93 A): colunas de uma página são a UNIÃO dos retratos; campo fora do retrato de um produto vem null. */
 export const TEXTO_UNIAO_COLUNAS =
   "Se a loja mudar os Campos da API, os produtos que ficaram Integráveis ANTES da mudança continuam com os campos daquela época: num campo novo, eles vêm com o valor vazio (null). Os campos (chaves) de uma página são a união dos campos dos produtos dela — todo produto e toda variante da página trazem as mesmas chaves; leia as chaves de CADA resposta, nunca conte com uma lista fixa.";
@@ -59,7 +62,7 @@ export const TEXTO_NOME_SUBLINHA =
 /** R8 (P-301 B): o título de cada sublinha é o do produto com a cor inserida antes do último " | ". Sem aspas retas (mesma razão do
  *  TEXTO_NOME_SUBLINHA: o teste busca a constante dentro do JSON.stringify do Manual). */
 export const TEXTO_TITULO_SUBLINHA =
-  "O título de cada variante (campo titulo) é o título do produto com a cor inserida antes do último separador de barra vertical (a mesma cor do nome da variante: a Cor base ou o Apelido, conforme Config da Loja › Formato do SKU › Cor no nome da sublinha; ex.: Vestido Suelen | Ave Rara vira Vestido Suelen Preto | Ave Rara); título sem barra vertical recebe a cor no fim, e variante sem cor traz o mesmo título do produto. É calculado pelo sistema — não se edita na variante.";
+  "O título de cada variante (campo titulo) é o título do produto com a cor inserida antes do último separador de barra vertical (a mesma cor do nome da variante: a Cor base ou o Apelido, conforme Config da Loja › Formato do SKU › Cor no nome da sublinha; ex.: Vestido Suelen | Ave Rara vira Vestido Suelen Preto | Ave Rara); título sem barra vertical recebe a cor no fim, e variante sem cor traz o mesmo título do produto. O PAI (a cor) leva o mesmo título que as variantes daquela cor: o título do produto com a cor, sem o tamanho. É calculado pelo sistema — não se edita na variante.";
 
 /** Release I3: Coleção, Categoria do Tecido Principal e Linha (colunas 19–21) são informativas e NÃO obrigatórias. */
 export const TEXTO_COLUNAS_INFORMATIVAS =
@@ -77,25 +80,30 @@ export const TEXTO_AVIAMENTOS =
 /** Release A2 (P-224 B+): `loja` obrigatório em toda chamada (normal e teste). */
 export const TEXTO_LOJA_OBRIGATORIA =
   "Toda chamada (normal E teste) precisa do parâmetro loja com o código da loja dona da chave (o super admin vê e copia em Integração › API › Chaves › Código da loja). Sem ele, ou fora do formato: 400. Com o código de OUTRA loja: 403 loja_nao_autorizada — nada é entregue nem confirmado, e a chamada fica registrada em Acessos recentes.";
-/** Release A2 (P-222 B/P-223 A): o formato em objetos chave-valor, variantes dentro do produto. Sem aspas retas de propósito
+/** Release A2 (P-222 B/P-223 A) + pai por cor: o formato em objetos chave-valor, UM item por COR (o pai) e os tamanhos em variantes. Sem aspas retas de propósito
  *  (mesma razão do TEXTO_NOME_SUBLINHA: o teste busca a constante dentro do JSON.stringify do Manual). */
 export const TEXTO_FORMATO_OBJETOS =
-  "Cada item de produtos é UM produto, com os campos em chave-valor (ex.: nome → Saia Marola, ref_sku → SAMA0019) e TODAS as suas variantes dentro de variantes (uma por cor × tamanho, no mesmo formato chave-valor). Um produto nunca é dividido entre páginas; produto sem variantes vem com variantes vazio ([]). As chaves são fixas do sistema (minúsculas, sem acento) — veja a tabela de chaves abaixo.";
+  "Cada item de produtos é UMA COR de um produto (o pai), com os campos em chave-valor (ex.: nome → Saia Marola Preto, ref_sku → SAMA0019PR, que é o SKU da loja sem a parte do tamanho) e os tamanhos daquela cor dentro de variantes (um por tamanho, no mesmo formato chave-valor, com o SKU completo). Um produto com 3 cores vem como 3 itens, sempre na mesma página (um produto nunca é dividido entre páginas); produto sem variantes vem como 1 item com cor_chave vazio (null) e variantes vazio ([]); com variantes, a cor_chave sempre vem preenchida. As chaves são fixas do sistema (minúsculas, sem acento) — veja a tabela de chaves abaixo.";
 /** Release A2: marcador do código da loja nos comandos quando a tela não tem a loja ativa. */
 export const LOJA_FICTICIA = "<codigo-da-loja>";
 
-// tecav: `aviamentos` NÃO é chave posicional (array aninhado no produto — está em CHAVES_RESERVADAS e `montarResposta`
-// o pula no loop posicional). As chaves POSICIONAIS do exemplo são as do catálogo menos `aviamentos`.
+// tecav: `aviamentos` NÃO é chave POSICIONAL do contrato que `montarResposta` consome (array aninhado no item da cor — está em
+// CHAVES_RESERVADAS e `montarResposta` o pula no loop posicional). No BANCO ele chega posicional (último de `chaves_colunas`/`valores`);
+// `traduzirAviamentos` (resposta.ts, A1) o converte ANTES da montagem. O exemplo abaixo já nasce no formato TRADUZIDO (linha.aviamentos),
+// e `montarResposta` (idempotente) aceita os dois. As chaves POSICIONAIS do exemplo são as do catálogo menos `aviamentos`.
 const CHAVES = CAMPOS.map((c) => c.key).filter((k) => k !== "aviamentos");
-// tecav: o array de aviamentos entra só na LINHA DO PRODUTO (`aviamentos?: unknown` de ProdutoLer), nunca na variante
-// nem como célula posicional — `montarResposta` o aninha no objeto-produto como [{categoria, subcategoria}, …].
+// Uma linha do retrato como o banco a entrega: `produto` (leva o array de aviamentos e as fotos), `pai` (1 por cor) e `variante`
+// (cor × tamanho); as duas últimas levam `variante_key` (= a `cor_chave` da resposta) e a variante o `tamanho_key`.
+// `aviamentos` só na linha do PRODUTO — `montarResposta` o repete em cada pai e nunca o põe na variante.
 const linhaDe = (
-  tipo: "produto" | "variante", v: Record<string, unknown>, aviamentos?: AviamentoApi[],
-) => ({ tipo, valores: CHAVES.map((k) => (k in v ? v[k] : null)), ...(aviamentos ? { aviamentos } : {}) });
+  tipo: "produto" | "pai" | "variante", v: Record<string, unknown>,
+  extra: { aviamentos?: AviamentoApi[]; variante_key?: string; tamanho_key?: string | null } = {},
+) => ({ tipo, valores: CHAVES.map((k) => (k in v ? v[k] : null)), ...extra });
 
-/** Resposta de exemplo no formato REAL (objetos chave-valor com as 21 chaves — 17 do layout + Foto + Coleção, Categoria do Tecido
- *  Principal e Linha — e a variante dentro do produto, Release A2). Normal = Saia Marola (a única "Integrado em" do mockup);
- *  teste = produtos FICTÍCIOS "Produto Exemplo N" (P-82 A), foto = endereço público de exemplo (n3). */
+/** Resposta de exemplo no formato REAL (objetos chave-valor com as chaves do layout + `aviamentos` aninhado) — pai por cor: UM item por
+ *  COR do produto (o pai: nome com a cor, SKU da loja sem o tamanho, `cor_chave`) com os tamanhos P e M dentro de `variantes` (SKU
+ *  completo = o do pai + o tamanho). Normal = Saia Marola Preto (a única "Integrado em" do mockup); teste = produtos FICTÍCIOS
+ *  "Produto Exemplo N" (P-82 A), foto = endereço público de exemplo (n3), espelho do `_integracao_exemplo` do banco. */
 export function respostaExemplo(modo: "normal" | "teste", origem: string): RespostaApi {
   const loja = { id: "a91f0c2d-0000-4000-8000-000000000001", nome: "WISH360 Demo" };
   // tecav: subcategoria_tecido = chave POSICIONAL (string) — entra no `base` como as outras informativas (Coleção/Categoria/Linha);
@@ -113,12 +121,20 @@ export function respostaExemplo(modo: "normal" | "teste", origem: string): Respo
   const aviamentos: AviamentoApi[] = modo === "normal"
     ? [{ categoria: "Zíper", subcategoria: "Invisível" }, { categoria: "Botão", subcategoria: "Metal" }]
     : [{ categoria: "Botão", subcategoria: "Metal" }, { categoria: "Zíper", subcategoria: "Invisível" }];
-  // P-126: o nome da sublinha leva a COR (Nome do produto + cor + tamanho) — normal usa a Cor base "Preto";
-  // teste usa a Cor base "Cor Exemplo" (mesmo texto do exemplo do modo teste, `_integracao_exemplo`).
-  // R8: o título da sublinha = título do produto com a cor (espelho TS `tituloSublinha`, o mesmo da fixture anti-drift) — nunca à mão.
-  const variante = modo === "normal"
-    ? { ...base, nome: "Saia Marola Preto P", titulo: tituloSublinha(base.titulo, "Preto", null, "cor_base"), ref_sku: "SAMA0019-PRT-P", cor_base: "Preto", cor_apelido: null, tamanho: "P", foto: [] }
-    : { ...base, nome: "Produto Exemplo 1 Cor Exemplo P", titulo: tituloSublinha(base.titulo, "Cor Exemplo", "Apelido Exemplo", "cor_base"), ref_sku: "EXPL0001-COR-P", cor_base: "Cor Exemplo", cor_apelido: "Apelido Exemplo", tamanho: "P", foto: [] };
+  // Pai por cor: a UMA cor do exemplo. `cor_chave` (= `variante_key`) é a MESMA no pai e nas filhas; o teste usa o valor do
+  // `_integracao_exemplo` do banco (md5('exemplo-pai-1')::uuid — IMMUTABLE), o normal um código fictício de mesmo formato.
+  const corChave = modo === "normal" ? "7b2d9a10-0000-4000-8000-000000000001" : "f632ad59-8811-c54f-0e4c-c9e9b02b1e77";
+  const cor = modo === "normal"
+    ? { base: "Preto", apelido: null, nome: "Saia Marola Preto", sku: "SAMA0019PR", sep: "" }
+    : { base: "Cor Exemplo", apelido: "Apelido Exemplo", nome: "Produto Exemplo 1 Cor Exemplo", sku: "EXPL0001-COR", sep: "-" };
+  // O pai (nome com a cor, SKU = o SKU da loja sem a parte do tamanho, tamanho vazio) e a variante (mesmo formato; nome + tamanho,
+  // SKU completo). P-126/R8: o título leva a cor — espelho TS `tituloSublinha` (o mesmo da fixture anti-drift), nunca à mão; no pai e
+  // na variante é o mesmo. `foto: []` nas duas: a lista de links vem da linha do PRODUTO (`montarResposta` a põe só no pai).
+  const pai = {
+    ...base, nome: cor.nome, ref_sku: cor.sku, titulo: tituloSublinha(base.titulo, cor.base, cor.apelido, "cor_base"),
+    cor_base: cor.base, cor_apelido: cor.apelido, tamanho: null, foto: [],
+  };
+  const variante = (tamanho: string) => ({ ...pai, nome: `${cor.nome} ${tamanho}`, ref_sku: `${cor.sku}${cor.sep}${tamanho}`, tamanho });
   const r: RespostaLer = {
     status: "ok", modo, tenant_id: loja.id, loja, colunas: CAMPOS.map((c) => c.rotulo), chaves_colunas: CHAVES,
     proximo_cursor: modo === "teste" ? "eyJleGVtcGxvIjogMn0=" : null,
@@ -126,7 +142,11 @@ export function respostaExemplo(modo: "normal" | "teste", origem: string): Respo
     produtos: [{
       modelo_id: modo === "normal" ? "c3a1e2b4-0000-4000-8000-000000000001" : "exemplo-0001", estado: modo === "normal" ? "integrado" : "teste",
       assinatura: null, integrado_em: modo === "normal" ? "2026-09-26T17:35:00.000Z" : null,
-      linhas: [linhaDe("produto", { ...base, foto: modo === "normal" ? ["saia-marola.jpg"] : ["exemplo"] }, aviamentos), linhaDe("variante", variante)],
+      linhas: [
+        linhaDe("produto", { ...base, foto: modo === "normal" ? ["saia-marola.jpg"] : ["exemplo"] }, { aviamentos }),
+        linhaDe("pai", pai, { variante_key: corChave, tamanho_key: null }),
+        ...["P", "M"].map((t) => linhaDe("variante", variante(t), { variante_key: corChave, tamanho_key: t })),
+      ],
     }],
   };
   return montarResposta(r, {
@@ -160,8 +180,8 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
     { id: "s3", titulo: "Endereço e comandos", blocos: [
       { tipo: "p", texto: "Endereço: GET /api/integracao/v1/produtos — exemplos prontos (chave fictícia abaixo — troque pela sua):" },
       { tipo: "codigo", titulo: "Terminal (curl)", codigo: `# Consulta normal\ncurl "${url}?${lj}&limite=50" \\\n  ${h}` },
-      { tipo: "codigo", titulo: "JavaScript", codigo: `// Consulta normal\nconst r = await fetch(\n  "${url}?${lj}&limite=50",\n  { headers: { Authorization: "Bearer ${CHAVE_FICTICIA}" } }\n);\nconst dados = await r.json();\nfor (const produto of dados.produtos) {\n  console.log(produto.produto_id, produto.nome);\n  for (const variante of produto.variantes) console.log("  ", variante.ref_sku, variante.tamanho);\n}` },
-      { tipo: "codigo", titulo: "Python", codigo: `import requests\nr = requests.get(\n    "${url}",\n    params={"loja": "${lojaId || LOJA_FICTICIA}", "limite": 50},\n    headers={"Authorization": "Bearer ${CHAVE_FICTICIA}"},\n)\ndados = r.json()\nfor produto in dados["produtos"]:\n    print(produto["produto_id"], produto.get("nome"))\n    for variante in produto["variantes"]:\n        print("  ", variante.get("ref_sku"), variante.get("tamanho"))` },
+      { tipo: "codigo", titulo: "JavaScript", codigo: `// Consulta normal\nconst r = await fetch(\n  "${url}?${lj}&limite=50",\n  { headers: { Authorization: "Bearer ${CHAVE_FICTICIA}" } }\n);\nconst dados = await r.json();\nfor (const produto of dados.produtos) {\n  console.log(produto.produto_id, produto.cor_chave, produto.nome);\n  for (const variante of produto.variantes) console.log("  ", variante.ref_sku, variante.tamanho);\n}` },
+      { tipo: "codigo", titulo: "Python", codigo: `import requests\nr = requests.get(\n    "${url}",\n    params={"loja": "${lojaId || LOJA_FICTICIA}", "limite": 50},\n    headers={"Authorization": "Bearer ${CHAVE_FICTICIA}"},\n)\ndados = r.json()\nfor produto in dados["produtos"]:\n    print(produto["produto_id"], produto["cor_chave"], produto.get("nome"))\n    for variante in produto["variantes"]:\n        print("  ", variante.get("ref_sku"), variante.get("tamanho"))` },
       { tipo: "codigo", titulo: "Modo teste — produtos de EXEMPLO (fictícios) no formato real; nada vira integrado (limite é ignorado — ver abaixo)", codigo: `curl "${url}?${lj}&modo=teste" \\\n  ${h}` },
       { tipo: "codigo", titulo: "Próxima página (cursor)", codigo: `curl "${url}?${lj}&limite=50&cursor=<proximo_cursor da resposta anterior>" \\\n  ${h}` },
       { tipo: "codigo", titulo: "Reler produtos já integrados (ex.: a resposta anterior se perdeu)", codigo: `curl "${url}?${lj}&incluir_integrados=1&limite=50" \\\n  ${h}` },
@@ -171,7 +191,7 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
         ["loja", "OBRIGATÓRIO — o código da loja dona da chave (Integração › API › Chaves › Código da loja). Ausente ou fora do formato = 400; de outra loja = 403 loja_nao_autorizada (nada é entregue)", "— (obrigatório)", `loja=${lojaId || LOJA_FICTICIA}`],
         ["modo", "normal ou teste — teste devolve produtos de EXEMPLO fictícios no formato real, nunca dados reais; nada vira integrado", "normal", "modo=teste"],
         ["incluir_integrados", "0 = só integráveis; 1 = inclui os já integrados também", "0", "incluir_integrados=1"],
-        ["limite", "nº de produtos por página, até o máximo configurado da loja (hoje, padrão 50); sem limite = o máximo; um produto nunca é partido entre páginas; IGNORADO em modo=teste (sempre 2)", "o máximo da loja", "limite=50"],
+        ["limite", "nº de produtos por página, até o máximo configurado da loja (hoje, padrão 50); sem limite = o máximo; um produto nunca é partido entre páginas (cada COR de um produto é um item de produtos[], então a lista pode trazer mais itens que o limite); IGNORADO em modo=teste (sempre 2)", "o máximo da loja", "limite=50"],
         ["cursor", "devolvido em proximo_cursor da resposta anterior — envie de volta para pedir a próxima página", "vazio (1ª página)", "cursor=…"],
       ] },
       { tipo: "p", texto: TEXTO_LOJA_OBRIGATORIA },
@@ -184,14 +204,15 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
         ["modo", '"normal" ou "teste" (espelha o parâmetro pedido)'],
         ["loja", "{id, nome} — a EMPRESA (não as lojas do Direcionamento)"],
         ["gerado_em", "data/hora em que esta resposta foi gerada"],
-        ["pagina", "{limite, maximo} — limite = quantos produtos por página ESTA resposta usou; maximo = o máximo que a loja permite HOJE (pode mudar). Para páginas maiores, peça limite até pagina.maximo"],
-        ["produtos[]", "UM objeto por produto: produto_id, loja_id, loja_nome, integrado_em + os campos em chave-valor (tabela de chaves abaixo) + variantes"],
-        ["produtos[].variantes[]", "as variantes do produto (uma por cor × tamanho), no MESMO formato: produto_id, loja_id, loja_nome, integrado_em + os campos em chave-valor; [] quando o produto não tem variantes"],
-        ["produtos[].aviamentos[]", "só quando o campo Aviamentos está marcado em Campos da API: lista de {categoria, subcategoria}, um item por aviamento da ficha (PODE repetir) — só no produto, nunca na variante; vazia ([]) em comprados. Campo não marcado = a chave nem aparece"],
-        ["produto_id", "id FIXO do produto (nunca muda; o mesmo no produto e em todas as variantes dele) — é a chave de ligação com o seu sistema"],
+        ["pagina", "{limite, maximo, produtos} — limite = quantos PRODUTOS por página ESTA resposta usou; maximo = o máximo que a loja permite HOJE (pode mudar); produtos = quantos produtos (modelos) vieram nesta página. produtos[] pode trazer MAIS itens que limite: é um item por COR de cada produto. Para páginas maiores, peça limite até pagina.maximo"],
+        ["produtos[]", "UM objeto por COR de cada produto (o pai): produto_id, cor_chave, loja_id, loja_nome, integrado_em + os campos em chave-valor (nome com a cor; ref_sku = o SKU da loja sem a parte do tamanho) + variantes. Produto sem variantes = 1 objeto com cor_chave null"],
+        ["produtos[].variantes[]", "os tamanhos daquela cor (um por tamanho), no MESMO formato: produto_id, cor_chave, loja_id, loja_nome, integrado_em + os campos em chave-valor (ref_sku = o SKU completo); [] quando o produto não tem variantes"],
+        ["produtos[].aviamentos[]", "só quando o campo Aviamentos está marcado em Campos da API: lista de {categoria, subcategoria}, um item por aviamento da ficha (PODE repetir) — só no pai (a mesma lista em cada cor do produto), nunca na variante; vazia ([]) em comprados. Campo não marcado = a chave nem aparece"],
+        ["produto_id", "id FIXO do produto (nunca muda; o mesmo em todas as cores e em todas as variantes dele) — com cor_chave, é a chave de ligação do pai"],
+        ["cor_chave", "código FIXO da cor do produto (o mesmo no pai e em todas as variantes daquela cor; null só no produto sem variantes) — com produto_id, é a chave de ligação do pai"],
         ["loja_id / loja_nome", "a EMPRESA (não as lojas do Direcionamento) — todo produto e toda variante trazem os dois; loja_nome é o retrato de quando o produto foi marcado (pode divergir do nome atual, se a loja for renomeada depois)"],
         ["integrado_em", "data/hora em que a API confirmou a entrega (vazio em modo teste — nada é integrado nesse modo)"],
-        ["foto", "no produto, a LISTA de links (Foto 1..N) — os links expiram; nas variantes, [] (null quando o campo Foto não estava no retrato daquele produto)"],
+        ["foto", "no pai, a LISTA de links (Foto 1..N) do produto — a mesma em cada cor; os links expiram; nas variantes, [] (null quando o campo Foto não estava no retrato daquele produto)"],
         ["proximo_cursor", "passe em cursor na próxima chamada; vazio = não há mais páginas"],
       ] },
       { tipo: "p", texto: TEXTO_FORMATO_OBJETOS },
@@ -236,6 +257,8 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
         { p: "Um produto integrado pode ser editado depois?", r: 'Não — os campos que foram para a API ficam travados. Só o super admin pode "Desfazer integração" (com motivo), e aí o produto volta a ser editável.' },
         { p: "Perdi a resposta de uma consulta — e agora?", r: "Releia com incluir_integrados=1: os produtos já confirmados aparecem de novo, sem duplicar nada no banco." },
         { p: "Quantos produtos vêm por página?", r: 'Até o "Máximo de produtos por página" configurado da loja (hoje, padrão 50). A própria resposta diz: pagina.limite (usado nesta resposta) e pagina.maximo (o máximo de hoje). Um produto nunca é dividido entre duas páginas.' },
+        { p: "Por que vieram mais itens em produtos[] do que o limite?", r: "Porque cada COR de um produto é um item (o pai). limite e pagina.produtos contam PRODUTOS; um produto com 3 cores vem como 3 itens, sempre na mesma página (um produto nunca é dividido entre páginas)." },
+        { p: "E um produto sem cor nem tamanho?", r: "Vem como 1 item com cor_chave null, tamanho null, ref_sku igual à REF e variantes vazio ([])." },
         { p: "O tamanho da página pode mudar?", r: TEXTO_PAGINA_PODE_MUDAR },
         { p: "Os campos (chaves) são sempre os mesmos em toda resposta?", r: TEXTO_UNIAO_COLUNAS },
         { p: "Por que recebo 403 loja_nao_autorizada?", r: TEXTO_LOJA_OBRIGATORIA },
@@ -247,11 +270,12 @@ export function montarManual(origem: string, lojaId: string | null = null): Seca
     { id: "s9", titulo: "Checklist antes de ligar de verdade", blocos: [
       { tipo: "lista", itens: [
         "Mando loja=<código da loja> em TODA chamada (normal e teste).",
-        "Testei em modo=teste e a resposta trouxe os campos que eu esperava (produtos com as variantes dentro).",
+        "Testei em modo=teste e a resposta trouxe os campos que eu esperava (um item por cor, com os tamanhos dentro de variantes).",
         "Sei paginar até proximo_cursor vazio.",
-        "Guardo o produto_id no meu sistema.",
+        "Guardo o produto_id e a cor_chave de cada pai no meu sistema.",
+        "Sei que produtos[] pode ter mais itens que limite (um por cor).",
         "A chave está guardada com segurança (nunca no código do site/app).",
-        "Leio os produtos por chave (nome, ref_sku…) e as variantes dentro de cada produto — nunca por posição.",
+        "Leio os itens de produtos[] por chave (nome, ref_sku…) e as variantes dentro de cada um — nunca por posição.",
         "Sei o que fazer em cada código de erro (400/401/403/429/500).",
         'Combinei com o time quando os produtos vão passar de "Integrável" para "Integrado" de verdade.',
       ] },

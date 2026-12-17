@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { readFileSync } from "node:fs";
 import { hasDb, withTx, comoUsuario, um } from "./db";
+import { paiCorViva } from "./paicor-helpers";
 import {
   CAMPOS_PADRAO,
   LOCAL,
@@ -283,17 +284,19 @@ describe.skipIf(!hasDb || !LOCAL)(
           [m.id],
         );
         expect(await listarDifere(c, m.ref)).toEqual(["ncm"]); // herdado nas sublinhas, mas comparado só na linha do produto
+        // Integração pai por cor (20261231310000): com ela viva `linhas[1]` é a linha PAI da cor — a 1ª variante é `linhas[2]` (e a última `linhas[3]`)
+        const iVar = (await paiCorViva(c, "310000")) ? 2 : 1;
         await c.query(
-          `UPDATE public.integracao_produtos SET retrato = jsonb_set(retrato, '{linhas,1,valores,ref_sku}', '"OUTRO-SKU"') WHERE modelo_id = $1`,
-          [m.id],
+          `UPDATE public.integracao_produtos SET retrato = jsonb_set(retrato, ARRAY['linhas', $2::text, 'valores', 'ref_sku'], '"OUTRO-SKU"') WHERE modelo_id = $1`,
+          [m.id, String(iVar)],
         );
         expect(await listarDifere(c, m.ref)).toEqual(["ncm", "sublinhas"]);
         // conjunto: retrato gravado com UMA sublinha a menos (vivo tem 2)
         await c.query(
           `UPDATE public.integracao_produtos
-            SET retrato = jsonb_set(retrato, '{linhas,0,valores,ncm}', to_jsonb((SELECT ncm FROM public.modelos WHERE id = $1)::text)) #- '{linhas,2}'
+            SET retrato = jsonb_set(retrato, '{linhas,0,valores,ncm}', to_jsonb((SELECT ncm FROM public.modelos WHERE id = $1)::text)) #- ARRAY['linhas', $2::text]
           WHERE modelo_id = $1`,
-          [m.id],
+          [m.id, String(iVar + 1)],
         );
         const d = await listarDifere(c, m.ref);
         expect(d).toContain("sublinhas");

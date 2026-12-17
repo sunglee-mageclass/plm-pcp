@@ -1200,7 +1200,7 @@ e verifique** — o repo muda rápido.
     A2; 2 fases: `_integracao_ler_loja` (→ `_integracao_ler`) → links assinados das fotos → `_integracao_confirmar`; só as
     `_integracao_*` da rota (`_ler_loja`, `_ler`, `_confirmar`, `_limpar`) têm EXECUTE p/ `service_role`; teto
     por IP no binding `ratelimits` `INTEGRACAO_TETO_IP`; página padrão 50 produtos — P-89 A, faixa 1–500, acima de 100 só com
-    Workers Paid; a resposta traz `pagina: {limite, maximo}`). Estados `nao_integravel → integravel` (marcar, com a assinatura
+    Workers Paid; a resposta traz `pagina: {limite, maximo}` — ganha `produtos` na Release PC, abaixo). Estados `nao_integravel → integravel` (marcar, com a assinatura
     HMAC do retrato do resumo) `→ integrado` (a API confirmou a entrega) `→ nao_integravel` (voltar SÓ de integrável;
     desfazer SÓ super admin, com motivo). **Trava no BANCO** (`trg_zz_integracao_trava*`, últimos na ordem alfabética; CONSTRAINT
     TRIGGER adiado nas variantes do espelho): produto integrável/integrado não muda os campos marcados + SEMPRE `tamanho_tipo`,
@@ -1304,7 +1304,7 @@ e verifique** — o repo muda rápido.
     **Release A2 — resposta em OBJETOS + `loja` obrigatório (out/2026, P-222 B/P-223 A/P-224 B+/P-225 A; `20261030130000`;
     plano `.superpowers/sdd/2026-10-03-api-objetos/plan.md`):** a v1 (MESMO endereço, `versao` segue 1) TROCOU de formato: saem
     `colunas`/`linhas`; a resposta é `{versao, modo, loja{id,nome}, gerado_em, pagina{limite,maximo}, produtos[…],
-    proximo_cursor}` e cada produto é UM objeto `{produto_id, loja_id, loja_nome, integrado_em, <chave>: valor…, variantes[…]}`
+    proximo_cursor}` e cada produto é UM objeto (vira UM objeto por COR na Release PC, abaixo) `{produto_id, loja_id, loja_nome, integrado_em, <chave>: valor…, variantes[…]}`
     com TODAS as variantes aninhadas no mesmo formato (a variante não tem `variantes`; produto sem variantes ⇒ `[]`). Chaves = as
     chaves FIXAS do layout (`_integracao_layout`, minúsculas sem acento: nome, ref_sku, preco_anterior, preco_venda, peso, ncm,
     preco_custo, cor_base, cor_apelido, tamanho, titulo, descricao, keywords, metatag, comprimento, largura, altura, foto,
@@ -1314,8 +1314,9 @@ e verifique** — o repo muda rápido.
     `chaves_colunas` traz chave reservada (`produto_id/loja_id/loja_nome/integrado_em/variantes`/protótipo), fora de
     `[a-z0-9_]` ou repetida. **`loja=<uuid>` obrigatório em toda chamada (normal E teste)**: ausente/vazio/malformado/repetido ⇒
     400 `parametro_invalido` SEM tocar no banco (`parametros.ts`); a fase 1 chama a função NOVA `_integracao_ler_loja(_chave_hash,
-    _loja uuid, …)` (DEFINER, search_path=public, EXECUTE SÓ service_role — REVOKE dos 3, inv. 9; `_integracao_ler` NÃO foi
-    redefinida, md5 1ac58b34): chave inválida ⇒ delega (conta no bloqueio de IP como hoje); chave válida de OUTRA loja ⇒ grava
+    _loja uuid, …)` (DEFINER, search_path=public, EXECUTE SÓ service_role — REVOKE dos 3, inv. 9; `_integracao_ler`
+    redefinida pela Release PC — pai por cor, abaixo —, md5 adfa6a2b; na A2 ficou como era, md5 1ac58b34): chave inválida ⇒ delega
+    (conta no bloqueio de IP como hoje); chave válida de OUTRA loja ⇒ grava
     em `integracao_acessos` status **`loja_nao_autorizada`** AGREGADO por chave×minuto (`lna:<chave_id>`: NÃO conta no bloqueio de
     IP nem consome o limite por minuto) e a rota responde **403 `{"erro":"loja_nao_autorizada"}`** sem assinar foto nem confirmar;
     senão delega a `_integracao_ler` tal qual. CHECK `integracao_acessos_status_chk` ampliado. Tela: Integração › API › Chaves
@@ -1403,6 +1404,69 @@ e verifique** — o repo muda rápido.
     (`slmViva` = md5 de `salvar_card_planejamento` no DEPOIS, NÃO "a coluna existe": o `_down` deixa as colunas; `aplicaSlm`, `voltaSlmSePreciso`, `md5SlmSucessor` — pino
     antigo igual a um ANTES aceita o DEPOIS); `voltaSlmSePreciso` roda antes dos inversos acima nos testes que os aplicam. ⚠️ `SLM_TXN=1` segura AccessExclusive em
     `modelos` até o fim da txn: teste com 2ª conexão em `modelos` leva 55P03 só nesse modo (mesma classe do `MOD_TXN`).
+    **Release PC — pai por cor (dez/2026; `20261231300000` + `310000` + `320000`; spec `docs/superpowers/specs/2026-12-16-integracao-pai-por-cor-design.md`, plano
+    `docs/superpowers/plans/2026-12-16-integracao-pai-por-cor.md`):** a API v1 — MESMO endereço, `versao` segue 1 (precedente da A2) — deixa de entregar 1 objeto por
+    PRODUTO e passa a entregar **1 objeto por COR** (o pai; pedido do dono em 12/dez, dito em palavras dele na spec, seção "Intenção": o pai é o SKU sem o tamanho, o filho é o SKU
+    com o tamanho, e as informações, por mais que se repitam, ficam separadas por variante) com os tamanhos em `variantes`. ⚠️ **MUDA o contrato da API → avisar o ERP.** **Decisões do dono (16/dez, não reabrir):** (1)
+    Integrável/Integrado, a trava e a tela Integração › Produtos seguem POR PRODUTO — marca-se o produto uma vez e TODAS as cores saem juntas, cada cor um pai; (2)
+    MESMO endereço (a v1 muda de formato no dia do deploy; nada de v2 em paralelo) e a chave existente (`integracao_chaves`) continua valendo; (3) reentrega: o desenho
+    assume 0 produto integrável/integrado (cópia = produção pós-61º) — o Passo 0 do kit PARA se `integracao_produtos.estado IN ('integravel','integrado')` ≠ 0 ou
+    `integracao_linhas` ≠ 0 (legado com variantes e sem linha `pai` = 500 fail-closed); **P1 = A:** loja sem Formato do SKU (`partes` NULL/`[]`) ou cor sem sigla =
+    FALTA `N cor(es) sem SKU até a cor (ex.: <cor>)` (só com `ref_sku` marcado; hoje atinge 1 produto na French e 2 na Delight — avisar o dono no deploy) e o produto
+    não fica integrável (produto sem REF já era falta `REF`, sem ramo especial). **SKU do pai = o SKU completo MENOS SÓ o tamanho** (Formato do SKU da loja sem a parte
+    `tamanho`; o separador `tamanho|próx` vira `ant|próx`); no futuro o código do fornecedor entra no SKU (posição ainda não fixada pelo dono) e o pai o herda sem mudar esta regra.
+    **`300000` (schema):** `integracao_linhas` ganha `variante_key uuid` e `tamanho_key text` (nullable); o CHECK `integracao_linhas_tipo_chk` passa a 3 valores
+    (`produto|pai|variante`); índice único parcial `integracao_linhas_pai_unico (modelo_id, variante_key) WHERE tipo = 'pai'` (23505 traduzido em `erro-mensagem.ts`,
+    como o B4); helper NOVO `_sku_config_sem_tamanho(jsonb)` (IMMUTABLE STRICT, REVOKE dos 3) ⇄ espelho TS `formatoAteCor` (anti-drift
+    `tests/fixtures/sku-ate-cor-casos.ts` × `sku-sem-tamanho-antidrift`/`sku-ate-cor-formato`). **`310000` (retrato):** o marcador vai a **`v=6`** e o retrato grava,
+    entre a linha `produto` e as `variante`, 1 linha `tipo = 'pai'` por `variante_key` (ordem: produto · pai A · A×t… · pai B · …) — `nome` = R4 sem tamanho, `ref_sku`
+    = SKU até a cor, `titulo` R8, `cor_base`/`cor_apelido`, `tamanho` null e o resto REPETIDO do produto; `foto`/`aviamentos` ficam na linha `produto` e a API os repete
+    em cada pai; a filha segue no MESMO formato do pai; o retrato devolve também `pais[]` (`{variante_key, variante_ordem, cor_nome, apelido_nome, sku_cor, nome,
+    titulo}`, irmã de `meta`) para a tela; `integracao_marcar` grava as 2 chaves (Log `integrar` = `{campos, sublinhas, pais}`); `_integracao_exemplo` (modo teste)
+    ganha o pai "<nome> Cor Exemplo"/`EXPLnnnn-COR` + P/M, com `variante_key = md5('exemplo-pai-N')::uuid` (IMMUTABLE). **`320000` (leitura):** `_integracao_ler` e
+    `integracao_gerar_json_ler` devolvem `variante_key`/`tamanho_key` na linha (a MESMA troca de texto nas 2; página, cursor e confirmar continuam POR PRODUTO) e
+    `integracao_listar` compara `pai`+`variante` SÓ com retrato GRAVADO `v>=6` (guarda igual à da R8) e devolve `pais` — mudar o Formato do SKU ou a sigla de cor acende
+    `sublinhas` no "i" (precedente I3/P-128). **md5 ANTES → DEPOIS das 6 funções:** `_integracao_retrato_core` 6727ce08 → 73cc7ed7 · `integracao_marcar` da016da4 →
+    cef15b54 · `_integracao_exemplo` 31cfcae7 → 07f7da73 · `_integracao_ler` 1ac58b34 → adfa6a2b (a 1ª redefinição desde a A2: o pino 1ac58b34 deixa de valer — A2 acima
+    e anti-drift `integracao-11-gerar-json`) · `integracao_gerar_json_ler` 5ba46a17 → afd57bd3 · `integracao_listar` 5fd15e4b → de5de4e2 (+ helper 4646501a;
+    ACL/atributos iguais aos de antes; `_exportar_produtos_core` 894a1594 NÃO foi tocado). **Site:** `montarResposta` (`resposta.ts`) monta 1 objeto por pai
+    (`variantes` = as linhas `variante` do mesmo `variante_key`); **`cor_chave`** = 5ª chave de IDENTIFICAÇÃO (`produto_id, cor_chave, loja_id, loja_nome,
+    integrado_em`) = o `variante_key` (uuid estável de cor+apelido), RESERVADA (`CHAVES_RESERVADAS`), em todo item (pai E filha) e SEMPRE presente (`null` SÓ no produto
+    SEM variantes: sem linha `pai`, 1 objeto com `cor_chave: null` e `variantes: []`; produto com tamanho e sem cor tem pai com `cor_chave` preenchida — a de
+    `_sku_variante_key(NULL,NULL)`); **`pagina.produtos`** = nº de MODELOS da resposta —
+    `limite`/`maximo`/cursor/confirmar seguem contando PRODUTOS (D21 "a família nunca se divide"), então `produtos[]` pode ter MAIS itens que `limite`
+    (`RespostaLer.pagina` de entrada segue `{limite, maximo}`); ligação no ERP: pai = `produto_id` + `cor_chave`, variante = `produto_id` + `ref_sku`. `validarFormato`
+    falha fechado (500) com pai repetido, `variante_key` vazia ou variante sem pai. **A1 (bug do 53º/tecav, corrigido junto):** o banco entrega `aviamentos` POSICIONAL
+    e o site o tratava como chave reservada (500 em toda chamada de loja com o campo marcado); `traduzirAviamentos` converte antes de validar (rota, modo teste, Gerar
+    JSON e `montarResposta`). Telas: `produtos.ts` (`retratoDe` com 3 tipos), `IntegrarDialog` "Pais por cor N · Sublinhas M", Gerar JSON "N produtos · M pais por cor",
+    Log ("1 pai por cor"/"N pais por cor"), aba API ("Linhas (produto + pais + sublinhas)": o número é o `count(*)` de `integracao_linhas`, que inclui a linha do
+    produto) e Integração › Produtos com as sublinhas sob 1 cabeçalho por cor (só leitura); o resumo do `IntegrarDialog` também mostrava "[object Object]" na célula de
+    aviamentos (mesmo bug do 53º; `LinhaPrevia.aviamentos` + `textoAviamentos`);
+    **Manual da API** (identificação por cor, `cor_chave`, `pagina.produtos`, exemplos, FAQ, checklist; o `titulo` do pai leva a cor; `cor_chave: null` só sem variantes) + 1 frase no
+    Exportar ("SKU · Até cor") e no Importar fotos por cor. **Impacto cruzado (mapa-impacto):**
+    Exportar dados lê só `integracao_produtos.estado` (selo travado) — o nível "Até cor" é a REFERÊNCIA do SKU do pai (mesma regra; o inline do
+    `_exportar_produtos_core` e o do `_exportar_armario_core`, "SKU PAI" do Armário, ficam: trocar pelo helper = débito); Importar fotos por cor usa a mesma regra
+    (`formatoAteCor` = espelho oficial); Dashboard/OTB/Custo (`_custo_previa_lista`, `_e1_correcao_*`, `fn_modelo_versao_congelar_aplicar`) leem só `integracao_produtos.estado` —
+    sem mudança; o Relatório não lê a Integração nem o `sku_config` (conferido no banco: nenhuma função `_relatorio_*` cita `integracao_*` ou `sku_config`; o "achado" do mapa-impacto em
+    `relatorio_export_colaboradores` é só o NOME da migration `20261219120000`, que também redefiniu o `_exportar_produtos_core` — Exportar —, e é ele quem lê o `sku_config`); Regerar SKU (`_regerar_pulo_integracao`: `EXISTS integracao_linhas`) pula igual; `_integracao_confirmar`, `integracao_gerar_json_confirmar` e
+    `integracao_desfazer` agem por `modelo_id` (a linha `pai` entra junto, sem mudança); a trava é por produto, igual (nenhum gatilho novo) — o SKU do pai depende de
+    `sku_config`/`cores.sigla_sku`, NÃO travados; foto por cor (`modelo_variante_fotos`) e peso por cor do comprado NÃO entram (card separado, com trava). **Ida:**
+    banco ANTES do site (site novo + banco velho: produto SEM variantes sai pelo fallback do produto sem pai, mas produto COM variantes e sem linha `pai` derruba a resposta INTEIRA da página que o contém (500:
+    `validarFormato` falha fechado e lança por página, não só por aquele produto), por isso o banco vai antes e o Passo 0 exige 0 integrável; publicar o site logo depois); a `300000` toma AccessExclusive em
+    `integracao_linhas` por ms (HORÁRIO CALMO; `lock_timeout 1500ms`, 55P03 = nada mudou, rodar de novo), `310000`/`320000` só catálogo; o retrato custa mais (T2: ≈ +29%, ≈ +0,7
+    ms/produto, medido numa cópia compartilhada e ruidosa; a revisão final, com a cópia quieta, mediu o bloco novo do SKU em ≈ +3% e não viu motivo para otimizar; só
+    `listar`/`previa`/`marcar` o chamam). **Volta LIFO:** SITE → `320000_down` → `310000_down` (apaga as linhas `pai` e devolve os 3 textos) →
+    `300000_down` (recusa com pai vivo; CHECK volta a 2 valores; colunas/índice/helper FICAM) → `300000_down_drop` opcional (AccessExclusive, horário calmo; com
+    `variante_key`/`tamanho_key` gravados exige `SET LOCAL app.confirmo_apagar_pai_cor='sim'`) — só então os inversos da tecav (`20261220110000_down`/`100000_down`,
+    cuja guarda exige o retrato 6727ce08). **Guardas LIFO (Ruling P7):** o `310000_down` e o `300000_down_drop` RECUSAM (P0001, ASCII,
+    nada muda) enquanto a `320000` estiver viva — `_integracao_ler` no texto dela (md5 adfa6a2b); a ordem certa é `320000_down` → `310000_down` → `300000_down` →
+    `300000_down_drop`.
+    **Inversos/idas ANTIGOS que recusam (md5) com a `320000` viva:** Gerar JSON `20261102100000` (ida e `_down`), A2 `20261030130000`, tecav `20261220100000`, I3b
+    `20261030110000`, r8a `20261103190000` (a ida, o `_down` e o `_down_drop`) e a ida da r8b `20261103191000`; `20261007150000_integracao_6_api_down` apaga `_integracao_ler` SEM
+    conferir. Integrável marcado DEPOIS da ida (nasce `v=6`) e voltado pelo `_down` fica com retrato `v=6` sem linhas `pai`: a API velha o entrega como antes; re-marcar
+    refaz. Harness: gancho `PAICOR_TXN=1` (`db.ts`, no fim da cadeia), `tests/integration/paicor-helpers.ts` (`aplicaPaiCor`, `voltaPaiCorSePreciso`,
+    `md5PaiCorSucessor`) e `integracao-12-pai-cor.test.ts`; ⚠️ o gancho segura AccessExclusive em `integracao_linhas` até o fim da txn (teste de OUTRA frente com 2ª
+    conexão nessa tabela leva 55P03 só nesse modo).
 
 
 **Docs de referência LOCAIS (gitignored, manter atualizados — papel do agente `docs-keeper`):**
@@ -2467,9 +2531,9 @@ R6/R7 → mapa de rotas + "Sheet do Dev"; R8 → inv. 14); aqui só o mapa de id
 
 ## Deploys 50º–61º (dez/2026) — mapa curto (detalhe nos cabeçalhos das migrations e dos inversos)
 
-Todos no ar. Regra comum: banco ANTES do site (site novo + banco velho quebra); volta = SITE primeiro, depois os `_down` em LIFO;
-`_down_drop` só opcional, depois, em horário calmo. Lançamento configurável/Status/Lacrado/Molde (60º) e Importar fotos por cor (57º)
-estão nos blocos próprios acima.
+Todos no ar, EXCETO o Deploy A (último bullet, em construção). Regra comum: banco ANTES do site (site novo + banco velho quebra);
+volta = SITE primeiro, depois os `_down` em LIFO; `_down_drop` só opcional, depois, em horário calmo. Lançamento configurável/Status/Lacrado/Molde (60º)
+e Importar fotos por cor (57º) estão nos blocos próprios acima.
 
 - **Fechamento de custo/preço + trava estrutural (50º; spec `docs/superpowers/specs/2026-12-03-fechamento-custo-preco-design.md`;
   `20261221100000..170500`):** 3 selos no Sheet do Planejamento (`FechamentoBarra.tsx`, lógica pura `src/lib/fechamento.ts`): Custo ·
@@ -2560,6 +2624,11 @@ estão nos blocos próprios acima.
   `100000_down` (FREIO: função vira passa-direto, sem trava) → `100000_down_drop` opcional (DROP dos 3 gatilhos, exige a função neutra).
 - **CQ → "Expedição" (59º, só rótulo):** a página `producao_cq` passou a se chamar "Expedição" (`permissions-catalog.ts`, Home e título da
   lista); chave de permissão, rotas `expedicao.cq.*` e o grupo "Expedição & Logística" NÃO mudaram.
+- **Deploy A (EM CONSTRUÇÃO — NÃO está no ar; depois do 61º): grade (E1) + campo Entrada + Integração pai por cor.** Parte "pai por cor": 3 migrations
+  `20261231300000`/`310000`/`320000` (schema + helper, retrato `v=6` com linha `pai` + `integracao_marcar`/exemplo, leitura
+  `_integracao_ler`/`gerar_json_ler`/`listar`) e site (`cor_chave`, `pagina.produtos`, `traduzirAviamentos`, Manual da API); a API v1 muda de formato
+  no mesmo endereço e a chave existente continua valendo — **MUDA o contrato da API → avisar o ERP**. Passo 0 = 0 integrável/integrado e
+  `integracao_linhas` vazia (PARE se não); volta LIFO `320000` → `310000` → `300000`. Detalhe e md5 na invariante 14 › "Release PC — pai por cor".
 
 ## O que NÃO fazer
 

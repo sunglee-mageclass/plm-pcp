@@ -14,6 +14,9 @@ import { hasDb, withTx, comoUsuario, semJwt, um } from "./db";
 import { exigeBancoLocal } from "./mig-txn";
 import { modViva } from "./mod-helpers";
 import { LOCAL, MARCAS, T, U, aplica, camposLoja, comoUsuarioCom, keywordsLoja, layoutVivo, modeloInterno, padraoVivo } from "./integracao-helpers";
+// Integração pai por cor (20261231320000, T3) redefine `_integracao_ler` e `integracao_gerar_json_ler` POR CIMA desta frente: pinos aceitam o SUCESSOR; a guarda md5 da ida (que exige o `_integracao_ler`
+// de antes) só roda com a 320000 FORA — com ela viva (gancho PAICOR_TXN=1) ela volta antes e reaplica depois, DENTRO da txn (LIFO). Sem ela: o mesmo que aplicar a ida direto.
+import { aplicaPaiCor, md5PaiCorSucessor, paiCorViva, voltaPaiCorSePreciso } from "./paicor-helpers";
 
 const MIG = "supabase/migrations/20261102100000_integracao_gerar_json.sql";
 const INV = "supabase/rollback/20261102100000_integracao_gerar_json_down.sql";
@@ -31,6 +34,8 @@ const MD5 = {
   tetoNeutra: "70f3950776d0c28f0dbf7c59b2240a21",
   tetoAux: "ee92e7f38ba221f774f70a1addc2ad23",
 } as const;
+/** Pino aceito de uma função desta frente: o md5 pinado + o sucessor do pai por cor (T3) — `integracao_gerar_json_ler` e `_integracao_ler`; as demais, só o pinado. */
+const aceitos = (sig: string, pinado: string): string[] => [pinado, ...md5PaiCorSucessor(sig, pinado)];
 /** Dependências que a migration fixa (nenhuma pode mudar). */
 const DEPS: Record<string, string> = {
   "public._integracao_ler(text,boolean,text,integer,text,text)": "1ac58b343e992fefe0062dac512e11eb",
@@ -63,6 +68,16 @@ const ipNovo = (): string => `198.51.100.${(Date.now() + seq++) % 250}-gj-${seq}
 async function md5Vivo(c: Client, fn: string): Promise<string | null> {
   return (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [fn])).m;
 }
+/** A ida do Gerar JSON com o pai por cor vivo: tira a 320000 antes (a guarda da ida exige `_integracao_ler`/`integracao_gerar_json_ler` de antes) e a devolve depois (mesmo se a ida recusar). */
+async function aplicaGj(c: Client): Promise<void> {
+  const t3 = await paiCorViva(c, "320000");
+  if (t3) await voltaPaiCorSePreciso(c, "310000");
+  try {
+    await aplica(c, MIG);
+  } finally {
+    if (t3) await aplicaPaiCor(c, "320000");
+  }
+}
 async function prepara(c: Client): Promise<void> {
   exigeBancoLocal();
   await c.query("SET LOCAL lock_timeout = '3s'");
@@ -74,7 +89,7 @@ async function prepara(c: Client): Promise<void> {
     "SELECT to_regprocedure('public._integracao_ler_loja(text,uuid,boolean,text,integer,text,text)') IS NOT NULL AS ok")).ok) {
     throw new Error("Release A2 ausente na cópia");
   }
-  await aplica(c, MIG);
+  await aplicaGj(c);
   await comoUsuario(c, U);
   await keywordsLoja(c, "k");
 }
@@ -175,7 +190,9 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
       expect(r.validade_foto_dias).toBe((await um<{ v: number }>(c, `SELECT (public._integracao_cfg($1)).validade_foto_dias AS v`, [T])).v);
       expect(r.produtos.map((p: any) => p.modelo_id)).toEqual([m.id]);
       expect(r.produtos[0]).toMatchObject({ estado: "integravel", assinatura: antes.assinatura, integrado_em: null });
-      expect(r.produtos[0].linhas.map((l: any) => l.tipo)).toEqual(["produto", "variante", "variante"]);
+      const pai = await paiCorViva(c, "310000"); // com o pai por cor (310000): produto + PAI + 2 variantes = 4 linhas
+      expect(r.produtos[0].linhas.map((l: any) => l.tipo)).toEqual(pai ? ["produto", "pai", "variante", "variante"] : ["produto", "variante", "variante"]);
+      const nLinhas = pai ? 4 : 3;
       expect(r.chaves_colunas).toEqual([...(await padraoVivo(c))]);
       const a0 = await acesso(c, r.acesso_id);
       const quem = (await um<{ q: string }>(c, `SELECT public._integracao_quem() AS q`)).q;
@@ -190,12 +207,12 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
       expect(depois.integrado_em_j).toBe(cf.confirmados[0].integrado_em);
       const ln = await um<{ n: string; vazias: string }>(c, `SELECT count(*) AS n, count(*) FILTER (WHERE integrado_em IS NULL) AS vazias
                                                                FROM public.integracao_linhas WHERE modelo_id = $1`, [m.id]);
-      expect(ln).toEqual({ n: "3", vazias: "0" });
+      expect(ln).toEqual({ n: String(nLinhas), vazias: "0" });
       const logs = await logsIntegrado(c, m.id);
       expect(logs).toEqual([{ usuario_id: U, quem, detalhe: { manual: true, acesso_id: r.acesso_id, novo: true } }]);
       expect(quem).toMatch(/\(super admin\)$/);
       const a1 = await acesso(c, r.acesso_id);
-      expect(a1).toMatchObject({ status: "ok", produtos_entregues: 1, linhas: 3,
+      expect(a1).toMatchObject({ status: "ok", produtos_entregues: 1, linhas: nLinhas,
         detalhe: { usuario_id: U, quem, pedidos: 1, produtos: [m.id], novos: 1, relidos: 0, fotos_descartadas: 0, fotos_ausentes: 0,
           confirmados: [m.id] } });
       expect(a1.concluido_em).not.toBeNull();
@@ -583,9 +600,9 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
     await withTx(async (c) => {
       exigeBancoLocal();
       await c.query("SET LOCAL lock_timeout = '3s'");
-      for (const [f, m] of Object.entries(DEPS)) expect(await md5Vivo(c, f), f).toBe(m);
+      for (const [f, m] of Object.entries(DEPS)) expect(aceitos(f, m), f).toContain(await md5Vivo(c, f));
       await prepara(c);
-      expect(await md5Vivo(c, FN_LER)).toBe(MD5.lerIda);
+      expect(aceitos(FN_LER, MD5.lerIda)).toContain(await md5Vivo(c, FN_LER));
       expect(await md5Vivo(c, FN_CONF)).toBe(MD5.confIda);
       expect(await md5Vivo(c, FN_TETO)).toBe(MD5.tetoIda);
       expect(await md5Vivo(c, FN_TETO_AUX)).toBe(MD5.tetoAux);
@@ -612,15 +629,15 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
       }
       expect((await um<{ d: string }>(c, `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'integracao_acessos_modo_chk'`)).d)
         .toBe(CHK_DEPOIS);
-      for (const [f, m] of Object.entries(DEPS)) expect(await md5Vivo(c, f), f).toBe(m);
-      await aplica(c, MIG); // idempotente
-      expect(await md5Vivo(c, FN_LER)).toBe(MD5.lerIda);
+      for (const [f, m] of Object.entries(DEPS)) expect(aceitos(f, m), f).toContain(await md5Vivo(c, f));
+      await aplicaGj(c); // idempotente
+      expect(aceitos(FN_LER, MD5.lerIda)).toContain(await md5Vivo(c, FN_LER));
       expect(await md5Vivo(c, FN_CONF)).toBe(MD5.confIda);
       expect(await md5Vivo(c, FN_TETO)).toBe(MD5.tetoIda);
       // guarda: texto estranho na função nova
       await c.query(`CREATE OR REPLACE FUNCTION public.integracao_gerar_json_ler(_modelo_ids uuid[], _loja uuid) RETURNS jsonb
                        LANGUAGE sql AS $$ SELECT '{}'::jsonb $$`);
-      expect(await falha(c, () => aplica(c, MIG))).toMatch(/^P0001 gerar_json: public\.integracao_gerar_json_ler ja existe com outro texto/);
+      expect(await falha(c, () => aplicaGj(c))).toMatch(/^P0001 gerar_json: public\.integracao_gerar_json_ler ja existe com outro texto/);
     });
   });
 
@@ -635,7 +652,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
       expect(def).toContain("SELECT jsonb_build_object(");
       await c.query(def.replace("SELECT jsonb_build_object(", "SELECT /* gj teste */ jsonb_build_object("));
       expect(await md5Vivo(c, "public._integracao_colunas(text[])")).not.toBe(DEPS["public._integracao_colunas(text[])"]);
-      expect(await falha(c, () => aplica(c, MIG)))
+      expect(await falha(c, () => aplicaGj(c)))
         .toMatch(/^P0001 gerar_json: dependencia public\._integracao_colunas\(text\[\]\) com texto inesperado \(md5 [0-9a-f]{32}\) - refazer o plano$/);
       await c.query("ROLLBACK TO SAVEPOINT gj_dep");
       expect(await md5Vivo(c, "public._integracao_colunas(text[])")).toBe(DEPS["public._integracao_colunas(text[])"]);
@@ -643,10 +660,10 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
       await c.query(`ALTER TABLE public.integracao_acessos DROP CONSTRAINT IF EXISTS integracao_acessos_modo_chk`);
       await c.query(`ALTER TABLE public.integracao_acessos ADD CONSTRAINT integracao_acessos_modo_chk
                        CHECK (modo IN ('normal', 'teste', 'manual', 'outro')) NOT VALID`);
-      expect(await falha(c, () => aplica(c, MIG))).toMatch(/^P0001 gerar_json: CHECK integracao_acessos_modo_chk inesperado: /);
+      expect(await falha(c, () => aplicaGj(c))).toMatch(/^P0001 gerar_json: CHECK integracao_acessos_modo_chk inesperado: /);
       // sem o CHECK (ausente) também recusa
       await c.query(`ALTER TABLE public.integracao_acessos DROP CONSTRAINT integracao_acessos_modo_chk`);
-      expect(await falha(c, () => aplica(c, MIG))).toBe("P0001 gerar_json: CHECK integracao_acessos_modo_chk inesperado: ausente");
+      expect(await falha(c, () => aplicaGj(c))).toBe("P0001 gerar_json: CHECK integracao_acessos_modo_chk inesperado: ausente");
     });
   });
 
@@ -696,6 +713,9 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
   it("14. volta: _down neutraliza (permissão antes, depois gerar_json_desligado) e a ida reaplica por cima; _down_drop exige o _down e a confirmação, apaga os acessos manuais, volta o CHECK e derruba as 2", async () => {
     await withTx(async (c) => {
       await prepara(c);
+      // LIFO: o `_down` do Gerar JSON exige o texto da ida em integracao_gerar_json_ler — com o pai por cor (320000, gancho PAICOR_TXN=1) por cima ele sai antes e volta no fim (depois que a ida voltou)
+      const t3 = await paiCorViva(c, "320000");
+      if (t3) await voltaPaiCorSePreciso(c, "310000");
       const m = await modeloInterno(c);
       await marcar(c, m.id);
       const r = await gerarLer(c, [m.id]); // 1 acesso manual
@@ -722,8 +742,8 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
       expect((await ip(c, m.id)).estado).toBe("integravel");
       await aplica(c, INV); // idempotente
       // reaplicar a ida por cima da volta parcial (neutra) volta ao texto da ida, sem o _down_drop
-      await aplica(c, MIG);
-      expect(await md5Vivo(c, FN_LER)).toBe(MD5.lerIda);
+      await aplicaGj(c);
+      expect(aceitos(FN_LER, MD5.lerIda)).toContain(await md5Vivo(c, FN_LER));
       expect(await md5Vivo(c, FN_CONF)).toBe(MD5.confIda);
       await aplica(c, INV);
       // _down_drop: com acesso manual e sem a confirmação = recusa
@@ -742,11 +762,12 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — Gerar JSON (entrega manual = i
       expect(await logsIntegrado(c, m.id)).toEqual(logsAntes); // não mexe no Log
       expect((await ip(c, m.id)).estado).toBe("integravel"); // nem em integracao_produtos
       await aplica(c, INV_DROP); // idempotente
-      for (const [f, md] of Object.entries(DEPS)) expect(await md5Vivo(c, f), f).toBe(md);
+      for (const [f, md] of Object.entries(DEPS)) expect(aceitos(f, md), f).toContain(await md5Vivo(c, f));
       // a ida volta a aplicar por cima do estado de antes
-      await aplica(c, MIG);
-      expect(await md5Vivo(c, FN_LER)).toBe(MD5.lerIda);
+      await aplicaGj(c);
+      expect(aceitos(FN_LER, MD5.lerIda)).toContain(await md5Vivo(c, FN_LER));
       expect(await md5Vivo(c, FN_CONF)).toBe(MD5.confIda);
+      if (t3) await aplicaPaiCor(c, "320000");
     });
   });
 });

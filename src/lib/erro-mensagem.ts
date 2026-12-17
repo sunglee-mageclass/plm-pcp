@@ -422,6 +422,10 @@ export const TEXTO_LANCADO_PROTEGIDO = "O lançamento só muda pelo botão Lanç
 //   espelho da Integração (a API exige exatamente 1). Nenhum caminho da tela grava isso hoje; se um dia vier, o texto diz o quê.
 export const TEXTO_INTEGRACAO_PRODUTO_DUPLICADO =
   "Este produto já tem a linha de produto no espelho da Integração (só pode haver 1 por card). Recarregue a tela e confira o estado do produto.";
+// - 23505 no índice único parcial `integracao_linhas_pai_unico` (pai por cor, 20261231300000): 2ª linha 'pai' da MESMA cor do mesmo card
+//   no espelho da Integração (a API exige 1 pai por cor). Mesmo caráter do de cima: rede de segurança, nenhum caminho da tela grava isso.
+export const TEXTO_INTEGRACAO_PAI_DUPLICADO =
+  "Este produto já tem a linha de pai desta cor no espelho da Integração (só pode haver 1 por cor). Recarregue a tela e confira o estado do produto.";
 // - P0002 `nao_encontrado: <entidade>` (B3, 20261103147000): o registro sumiu entre abrir a tela e agir (outra pessoa excluiu).
 //   O PostgREST devolve P0002 como HTTP 500 — por isso a mensagem do banco é ASCII (com acento o 500 vira "Something went wrong"
 //   e o code some); o texto PT mora aqui. Só para `code === "P0002"` (não colide com `oc_nao_encontrada:`/`cad_nao_encontrado:`,
@@ -536,6 +540,7 @@ export function mensagemBackend(code: string, msg: string): string | null {
   if (code === "42501" && msg.startsWith("lancado_protegido:")) return TEXTO_LANCADO_PROTEGIDO;
   if (code === "23505" && msg.includes("integracao_linhas_produto_unico"))
     return TEXTO_INTEGRACAO_PRODUTO_DUPLICADO;
+  if (code === "23505" && msg.includes("integracao_linhas_pai_unico")) return TEXTO_INTEGRACAO_PAI_DUPLICADO;
   // [P-382] nº da OC de Produto Acabado/Importado é editável: o índice único (loja, numero) barra repetido.
   if (code === "23505" && (msg.includes("ux_ocs_p_acabado_tenant_numero") || msg.includes("ux_ocs_importado_tenant_numero")))
     return TEXTO_OC_NUMERO_DUPLICADO;
