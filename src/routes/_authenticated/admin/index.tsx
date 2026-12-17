@@ -22,7 +22,7 @@ function AdminPage() {
         { to: "/admin/configuracoes", icon: Settings, title: "Configurações da Loja", description: "Fuso horário, parâmetros de produção, grade, kanban e nomes de campos da loja em visualização." },
         { to: "/admin/identidade", icon: Palette, title: "Identidade do Sistema", description: "Nome, subtítulo, logo e favicon exibidos no sistema." },
         { to: "/admin/auditoria", icon: ScrollText, title: "Auditoria", description: "Log de todos os eventos: o que foi criado, editado ou excluído, por quem e quando." },
-        { to: "/admin/manutencao-pdf", icon: FileImage, title: "Imagens dos PDFs", description: "Gera a imagem dos PDFs de etiqueta e foto já anexados, para a impressão (manutenção única)." },
+        { to: "/admin/manutencao-pdf", icon: FileImage, title: "Imagens dos PDFs", description: "Gera a imagem dos PDFs já anexados (etiqueta, foto do modelo, croqui, desenho técnico e referência), para a tela e a impressão (manutenção única)." },
       ]
     : isTenantAdmin
       ? [

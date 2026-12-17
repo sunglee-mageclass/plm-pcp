@@ -15,22 +15,19 @@ import { buscarTodas } from "@/lib/buscar-todas";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { converterPdfEmJpg } from "@/lib/pdf-para-imagem";
 import {
-  coletarPdfs, dirDoPath, listarIrmasExistentes, pdfsSemIrma, rodarBackfill,
-  type AlvoBackfill, type DepsBackfill, type FalhaBackfill, type ProgressoBackfill,
+  FONTES_BACKFILL, alvosDasFontes, coletarPdfs, resumirBackfill, rodarBackfill,
+  type AlvoBackfill, type DepsBackfill, type FalhaBackfill, type PdfsDaFonte, type ProgressoBackfill, type ResumoBackfill,
 } from "@/lib/pdf-backfill";
 
 // Backfill ÚNICO (Frente A — PDF→imagem nos imprimíveis): gera a imagem-irmã (`<pdf>.jpg`) dos PDFs que
 // JÁ estavam anexados antes do site novo. Roda NO NAVEGADOR (a conversão usa pdf.js + canvas; não existe
 // no Worker). Só super admin (mesmo gate das outras telas globais do /admin). Só mexe no STORAGE:
 // nenhuma coluna do banco é alterada (a irmã é achada por convenção de nome). Idempotente.
+// As FONTES (tabela/coluna/bucket) moram em `FONTES_BACKFILL` (`@/lib/pdf-backfill`): etiqueta de lavagem, fotos do modelo,
+// croqui, desenho técnico e fotos de referência (a coluna pode ser lista ou texto único).
 export const Route = createFileRoute("/_authenticated/admin/manutencao-pdf")({
   component: ManutencaoPdfPage,
 });
-
-const FONTES = [
-  { bucket: "oc-tecido", tabela: "artigos", coluna: "etiqueta_lavagem_urls", rotulo: "Etiqueta de lavagem (tecidos)" },
-  { bucket: "modelos", tabela: "modelos", coluna: "fotos_modelo", rotulo: "Fotos do modelo" },
-] as const;
 
 const listar: DepsBackfill["listar"] = async (bucket, dir, offset, limite) => {
   const { data, error } = await supabase.storage.from(bucket).list(dir, { limit: limite, offset });
@@ -54,11 +51,12 @@ const deps: DepsBackfill = {
   },
 };
 
-type Resumo = { porFonte: Array<{ rotulo: string; pdfs: number; semIrma: number; semListagem: number }>; alvos: AlvoBackfill[]; pdfs: number; semIrma: number };
+type Resumo = ResumoBackfill & { alvos: AlvoBackfill[] };
 
-async function lerAlvos(tenantId: string): Promise<AlvoBackfill[]> {
-  const alvos: AlvoBackfill[] = [];
-  for (const f of FONTES) {
+/** Lê, fonte a fonte, os PDFs anexados da loja (cada fonte = 1 coluna; lista OU texto único, `coletarPdfs` aceita as duas). */
+async function lerPdfsPorFonte(tenantId: string): Promise<PdfsDaFonte[]> {
+  const fontes: PdfsDaFonte[] = [];
+  for (const f of FONTES_BACKFILL) {
     const linhas = await buscarTodas<{ id: string; [k: string]: unknown }>((de, ate) =>
       (supabase.from(f.tabela) as any)
         .select(`id, ${f.coluna}`)
@@ -67,11 +65,9 @@ async function lerAlvos(tenantId: string): Promise<AlvoBackfill[]> {
         .order("id")
         .range(de, ate),
     );
-    for (const path of coletarPdfs(linhas.map((l) => l[f.coluna] as string[] | null))) {
-      alvos.push({ bucket: f.bucket, path });
-    }
+    fontes.push({ bucket: f.bucket, rotulo: f.rotulo, paths: coletarPdfs(linhas.map((l) => l[f.coluna] as string | string[] | null)) });
   }
-  return alvos;
+  return fontes;
 }
 
 function ManutencaoPdfPage() {
@@ -105,24 +101,12 @@ function ManutencaoPdfPage() {
     setProgresso(null);
     setFalhas([]);
     try {
-      const alvos = await lerAlvos(tenantId);
-      const porFonte: Resumo["porFonte"] = [];
-      let semIrma = 0;
-      for (const f of FONTES) {
-        const paths = alvos.filter((a) => a.bucket === f.bucket).map((a) => a.path);
-        // Mesmo tratamento do "Gerar": pasta que não lista NÃO entra em "sem imagem" (não se sabe) — vira
-        // "não foi possível listar", para a prévia bater com o que o Gerar vai fazer.
-        const pastasComErro = new Set<string>();
-        const existentes = await listarIrmasExistentes(f.bucket, paths, listar, undefined, (dir) =>
-          pastasComErro.add(dir),
-        );
-        const listaveis = paths.filter((p) => !pastasComErro.has(dirDoPath(p)));
-        const faltam = pdfsSemIrma(listaveis, existentes).length;
-        porFonte.push({ rotulo: f.rotulo, pdfs: paths.length, semIrma: faltam, semListagem: paths.length - listaveis.length });
-        semIrma += faltam;
-      }
+      const fontes = await lerPdfsPorFonte(tenantId);
+      // 1 listagem por bucket (as 4 fontes do `modelos` dividem o bucket): a pasta que não lista NÃO entra em "sem imagem"
+      // (não se sabe) — vira "não foi possível listar", para a prévia bater com o que o Gerar vai fazer.
+      const calculado = await resumirBackfill(fontes, listar);
       if (tenantAtual.current !== tenantId) return; // trocou de loja durante a verificação: descarta
-      setResumo({ porFonte, alvos, pdfs: alvos.length, semIrma });
+      setResumo({ ...calculado, alvos: alvosDasFontes(fontes) });
     } catch (e) {
       toast.error(mensagemErro(e, "Não foi possível verificar os PDFs."));
     } finally {
@@ -158,8 +142,9 @@ function ManutencaoPdfPage() {
         <div className="min-w-0">
           <h1 className="font-display text-xl font-semibold tracking-tight">Imagens dos PDFs anexados</h1>
           <p className="text-sm text-muted-foreground">
-            Gera a imagem da 1ª página dos PDFs de etiqueta de lavagem e de foto que foram anexados antes da
-            impressão passar a usar imagem. Só afeta a <strong>loja ativa</strong>; não altera nenhum cadastro.
+            Gera a imagem da 1ª página dos PDFs de etiqueta de lavagem, de foto do modelo, de croqui, de desenho
+            técnico e de foto de referência que foram anexados antes de a tela e a impressão passarem a usar
+            imagem. Só afeta a <strong>loja ativa</strong>; não altera nenhum cadastro.
             Pode rodar de novo sem duplicar nada. Mantenha esta aba aberta até terminar.
           </p>
         </div>
