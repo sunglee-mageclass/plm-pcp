@@ -54,7 +54,9 @@ psql "postgresql://postgres:postgres@127.0.0.1:54422/postgres" -At -c "with m as
 ```
 Expected: `17|0|1|8`. Diferente = anotar (dados da cópia mudaram), não é erro.
 - [ ] **Step 4: Mapa dos pontos** — `grep -rn "fotos_modelo?.\[0\]\|fotos_modelo\[0\]\|fontes={\[\|fotoFontes\|fotoDoModelo\|modeloThumbFontes\|thumb_path\|useSignedUrl(path, \"oc-tecido\")" src --include='*.ts' --include='*.tsx' | grep -v "src/integrations\|src/lib/integracao\|src/components/integracao\|src/lib/import"` → colar no `t0-baseline.md` (é a lista que a T1–T5 zera e que o anti-drift fixa).
-- [ ] **Step 5: Gravar `t0-baseline.md`** (sem commit — fora do git).
+- [ ] **Step 5: Classificar os acertos do anti-drift ANTES da T1** — rodar o grep com os literais EXATOS do teste (`LITERAIS` da T1) em `src/` e classificar CADA acerto em "migrar (tarefa T1–T5)" × "lista branca justificada" (ex.: `admin/manutencao-pdf.tsx` varre as 3 colunas para achar PDFs, não escolhe foto; `audit-legivel.ts:80` só rotula; `helpers.ts:154`/`usePlanejamentoSave.ts:503`/`ModeloDetailPanel` gravam o anexo). O que for "lista branca" entra no teste com 1 linha de justificativa; o resto vira `PENDENTES`. Sem isto o `PENDENTES = []` da T5 não fecha.
+- [ ] **Step 6: Ler `useSignedUrlBucket`** (`modelo-shared.ts:71`): bucket FIXO `BUCKET = "modelos"` + cache de 1 h — `useFotoUrl` (T1) cobre o mesmo bucket via `useSignedUrl`; conferir que o `useSignedUrl` já tem cache/dedupe equivalente (senão o card do Planejamento, que renderiza dezenas de capas, pode assinar mais vezes — se for o caso, `useFotoUrl` embrulha `useSignedUrlBucket` em vez de `useSignedUrl`). Anotar a decisão.
+- [ ] **Step 7: Gravar `t0-baseline.md`** (sem commit — fora do git).
 
 **Estimativa:** 0,5 h.
 
@@ -76,7 +78,7 @@ Expected: `17|0|1|8`. Diferente = anotar (dados da cópia mudaram), não é erro
   - `export const fontesDeProduto = (fotoUrl: unknown, espelho: FontesFoto | null | undefined): string | null` = `caminho(fotoUrl) ?? (espelho ? fotoPrincipal(espelho) : null)`.
   - `export const fontesDaVaga = (slot: { referencia_paths?: string[] | null }, modelo: FontesFoto | null | undefined): string | null` = `modelo ? fotoPrincipal(modelo) : fotoPrincipal({ fotos_referencia: slot.referencia_paths })`.
 - `src/hooks/useFotoUrl.ts`: `export function useFotoUrl(fonte: FonteFoto): { url: string | null; path: string | null; pdf: boolean }` — `path = fonteParaCaminho(fonte)`; `pdf = !!path && ehPdfPath(path)`; `url = useSignedUrl(pdf ? caminhoImagemIrma(path) : path, "modelos")`.
-- `ModeloResumoFoto`: prop `fontes: (string|null|undefined)[]` → **`fonte: FonteFoto`**; usa `useFotoUrl`; PDF = irmã (sem o ramo `isPdf → ícone`); `url` null = placeholder. `ModeloFotoHoverRow`/`ModeloResumoLinhaMobile`: `fontes` → `fonte`. `ModeloThumb`: `path` → `fonte: FonteFoto` (aceita string, então os chamadores que já passam caminho não mudam); usa `useFotoUrl`.
+- `ModeloResumoFoto`: prop `fontes: (string|null|undefined)[]` → **`fonte: FonteFoto`**; usa `useFotoUrl`; PDF = irmã (sem o ramo `isPdf → ícone`); `url` null = placeholder. `ModeloFotoHoverRow`/`ModeloResumoLinhaMobile`: `fontes` → `fonte`. `ModeloThumb`: a prop **continua a se chamar `path`**, só o tipo alarga para `FonteFoto` (string = caminho já escolhido; objeto = aplica a hierarquia) — assim `VariantesDialog:418,443`, `OcVinculadaDialog:86`, `ModelCard:544` e os pickers de OC que já passam um caminho NÃO mudam; usa `useFotoUrl`.
 - `EtapaPlCard`: `produto.fotoFontes` → `produto.fonte: FontesFoto`; `pcp-etapas-pl-board.ts:76`: `fonte: { fotos_modelo: m.fotos_modelo, croqui_url: m.croqui_url, desenho_tecnico_url: m.desenho_tecnico_url, fotos_referencia: m.fotos_referencia }` (tipo `ModeloPl` ganha `fotos_referencia`).
 - Anti-drift `foto-hierarquia-antidrift.test.ts`: lê `src/**/*.{ts,tsx}` (fs + glob manual, como `r13-sem-ponteiro-cabecalho`), `LITERAIS = ["fotos_modelo?.[0]", "fotos_modelo[0]", "fotos_modelo)[1]", "fontes={[", "fotoFontes: [", ".desenho_tecnico_url ||", ".desenho_tecnico_url ??", ".croqui_url ||", ".croqui_url ??", "modeloThumbFontes", "useSignedUrl(path, \"oc-tecido\")"]`, `LISTA_BRANCA` (prefixos da Global Constraint) + `PENDENTES` (arquivos ainda não migrados — começa com a lista do T0 Step 4 e **tem de estar VAZIA ao fim da T5**; cada entrada vira `it.todo`).
 
@@ -248,7 +250,7 @@ git commit --only src/lib/foto-principal.ts src/hooks/useFotoUrl.ts src/componen
 
 - [ ] **Step 1:** fixture + teste unit SQL⇄TS RED (`fotoPrincipal` × `_foto_principal`, casos de `''`/espaços/buraco no `[0]`) e teste de integração (ida idempotente, guarda recusa texto estranho, pós, `_down`, LIFO com `20261206100000_down`, ACL do helper).
 - [ ] **Step 2:** gerar a migration; rodar `foto-hierarquia.test.ts --no-file-parallelism` → PASS; `deriva-pins.pl` da cadeia sem `PARE`.
-- [ ] **Step 3:** pinos + kit + CLAUDE.md (ordem/volta) + Manual sem mudança.
+- [ ] **Step 3:** pinos + kit + CLAUDE.md (ordem/volta) + Manual sem mudança + **editar `docs/superpowers/specs/2026-12-17-loss-tecido-design.md` §3.5/§6 e o plano do LOSS (Global Constraints): a validação opcional do loss passa de `20261231380000` para `20261231390000`** (a 380000 fica com a hierarquia).
 - [ ] **Step 4:** Build + tsc + commit (`feat(foto): migration 380000 — _foto_principal no SQL (OC vinculada e fallback do Armario)`; trailer). **Revisão Opus (banco).**
 
 **Estimativa:** 3,0 h (só se B).
