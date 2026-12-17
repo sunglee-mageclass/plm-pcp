@@ -50,6 +50,8 @@ E1 130000 → 140000 → 150000 → 160000 → 170000 → 175000 → 176000
   → E1-replicar 330000                    (Debugger O-1; só catálogo, qualquer hora; ver "Acréscimo pós-Debugger" abaixo)
   → E1-proporcao 340000                   (re-revisão I-1: guarda da proporção × marca no servidor; HORÁRIO CALMO — ShareRowExclusive em `modelos`;
                                            exige a trava 180000 VIVA; ver "Acréscimo pós-re-revisão" abaixo)
+  → E1-deriva 350000                      (Debugger 2ª rodada, C-054: o Salvar do Plan. Tecido deriva o plano de TODO card e não carimba autor falso; 2 CREATE OR REPLACE,
+                                           só catálogo, QUALQUER hora; ver "Acréscimo pós-2ª rodada do Debugger" abaixo)
   → SITE   (por ÚLTIMO: o banco INTEIRO vai antes do site)
 ```
 A ordem antiga do plano ("… pai-cor → SITE → E1 170000 → E1 180000") está **SUPERADA** — o site publicado antes da correção/trava da E1 é exatamente o que a ordem canônica evita.
@@ -57,7 +59,8 @@ A ordem antiga do plano ("… pai-cor → SITE → E1 170000 → E1 180000") est
 **Volta (LIFO = a inversa):**
 ```
 SITE
-  → E1-proporcao 340000_down                         (PRIMEIRO do banco: a 340000 é a última da ida; FREIO sem trava, qualquer hora; ANTES do 330000_down)
+  → E1-deriva 350000_down                            (PRIMEIRO do banco: a 350000 é a última da ida; devolve o ANTES das 2 funções, só catálogo, qualquer hora; ANTES do 340000_down)
+  → E1-proporcao 340000_down                         (FREIO sem trava, qualquer hora; ANTES do 330000_down)
   → E1-replicar 330000_down
   → pai-cor 320000_down → 310000_down → 300000_down  (→ 300000_down_drop, opcional)
   → Entrada 260000_down → 250000_down
@@ -74,7 +77,7 @@ psql "$DB" -X -q -v ON_ERROR_STOP=1 \
   -f passo0-paicor.sql
 ```
 Transação `BEGIN TRANSACTION READ ONLY` + `ROLLBACK` (o servidor recusa escrita). Nenhum md5 está no SQL: vêm do `pins-paicor.txt`. A **prova de que não há outra migration pendente** entre produção e HEAD é do **repositório**, não
-do banco: o passo0 conjunto faz `git log` de `supabase/migrations` e tem de listar EXATAMENTE a E1 (130000…180000), a Entrada (250000/260000), estas 3, a `20261231330000_e1_replicar_vaga_com_dados` (Debugger O-1; seção "Acréscimo pós-Debugger" no fim) e a `20261231340000_e1_proporcao_marca` (re-revisão I-1; seção "Acréscimo pós-re-revisão" no fim) — não existe em SQL.
+do banco: o passo0 conjunto faz `git log` de `supabase/migrations` e tem de listar EXATAMENTE a E1 (130000…180000), a Entrada (250000/260000), estas 3, a `20261231330000_e1_replicar_vaga_com_dados` (Debugger O-1; seção "Acréscimo pós-Debugger" no fim) e a `20261231340000_e1_proporcao_marca` (re-revisão I-1; seção "Acréscimo pós-re-revisão" no fim) e a `20261231350000_e1_plano_deriva_todos` (Debugger 2ª rodada, C-054; seção "Acréscimo pós-2ª rodada do Debugger" no fim) — não existe em SQL.
 
 **O que tem de aparecer HOJE (pré-ida):** `RESULTADO m300000 ANTES`, `m310000 ANTES`, `m320000 ANTES`, `intocadas OK`, `ordem OK`, `default_acl OK`, `dados OK`, `integraveis_integrados 0`, `integracao_linhas 0`,
 `produtos_variante_sem_pai 0`, **`situacao PRE-IDA`**. Qualquer `INESPERADO` (escrito junto, de propósito) = **PARE e avise**; **"integrável/integrado ≠ 0" ou "linhas ≠ 0" = PARE e PERGUNTE ao dono**
@@ -184,3 +187,28 @@ recusa (`e1prop_down_drop`) com a função ainda no DEPOIS. Re-ida depois de uma
 protege (a API direta segue sem guarda). **Aviso ao dono:** nenhum Salvar correto muda; quem mexia na proporção pela API sem refazer a grade agora recebe erro.
 **Cópia local:** a 340000 NÃO está aplicada de forma permanente (o coordenador aplica depois, junto da 330000 e da 2ª rodada do Debugger). Harness: `E1_MIGS["340000"]`, `E1_MD5["340000"]`, gancho **`E1_PROPORCAO_TXN=1`** (`db.ts` →
 `aplicaE1Proporcao`: E1 até a trava + a 340000 vivas na txn; a 330000 não é trazida). Teste: `tests/integration/e1-proporcao-marca.test.ts`.
+
+## Acréscimo pós-2ª rodada do Debugger (17/dez): migration `20261231350000_e1_plano_deriva_todos` (E1, C-054 — o Salvar do Plan. Tecido deriva o plano de TODO card da coleção)
+
+**O que é:** 2 `CREATE OR REPLACE` (nenhum objeto novo, nenhum dado muda ao aplicar; assinaturas, ACL e atributos IGUAIS). O Salvar único do Plan. Tecido (`_salvar_plan_tecido_cards_core`) apaga e reinsere TODAS as variantes do plano
+como a aba mandou e só derivava (card → plano, `_e1_plano_derivar`) os cards de `_cards` (os que a aba tocou). Uma aba com a LISTA DE CARDS velha manda a cor de um card que ela não tocou com o pç de antes: o plano ficava ≠ card
+(o Debugger mediu a prévia do pedido −67,2 m: ela lê o PLANO) e `_e1_plano_marcas_aplicar` carimbava `grade_total_por` = quem salvou a aba velha (autor FALSO). Agora (1) o core passa a lista de `_cards` na chave reservada `_cards`
+da foto das marcas e, depois dos cards gravados, **deriva TODO card interno da coleção que tem vaga no plano** (mesma elegibilidade do `v_estado`: loja, coleção, interno; ordem de id; a R5 da derivação garante que vaga já igual ao
+card não faz DML nem trava/bump) e (2) `_e1_plano_marcas_aplicar` devolve as 4 colunas de marca IGUAIS às da foto na vaga COM card interno da coleção que NÃO está em `_cards` (sem carimbar, limpar ou recusar; o card manda pela derivação).
+Vaga SEM card, vaga de card de `_cards` e vaga de card de outra coleção/não interno seguem a regra de sempre; **o Salvar VELHO `salvar_plan_tecido` (sem a chave `_cards`) fica como era**.
+**md5:** `_e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)` ANTES `f236d2ac512b87960080a271deb02011` (= o DEPOIS da `20261231176000`) → DEPOIS `defbeb0622777f2ba69b49590116074d`; `_salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)`
+ANTES `87a4c6db1c0680e9173a68677cb4e41a` (= o DEPOIS da 176000) → DEPOIS `21f514d8aac690c1ca460e76a6f6adf7`. **Arquivos (`md5 -q <arquivo>`; os DOIS entram no repin conjunto, não estão no `pins-paicor.txt`):**
+`supabase/migrations/20261231350000_e1_plano_deriva_todos.sql` `85c92af144fcf51a383d189d45d5cf94` · `supabase/rollback/20261231350000_e1_plano_deriva_todos_down.sql` `8b57e4bb7b344f2862c23c5897c43fad`.
+**Dependências pinadas pela guarda da ida (md5 completo; senão `P0001 deriva350_dep` e nada muda):** `_e1_plano_derivar(uuid)` `72688bd8…` (a derivação: R5 vaga igual = nenhuma DML; R5c só trava `colecoes`) e
+`_salvar_plan_tecido_core(uuid,jsonb,integer)` `36c7e23f…` (o core que apaga e reinsere a árvore). Cada função tem de estar no ANTES ou no DEPOIS (senão `P0001 deriva350_fn`; a re-ida é no-op). Pós-condição: md5, ACL/atributos e 1 assinatura por nome.
+**Passo 0 (só leitura, 2 linhas):** `psql "$DB" -X -tA -c "select md5(pg_get_functiondef(to_regprocedure('public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)'))), md5(pg_get_functiondef(to_regprocedure('public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)')))"` —
+**ANTES da ida tem de dar `f236d2ac…|87a4c6db…`** (o DEPOIS da 176000, já no banco; senão PARE: outra frente mexeu); depois da ida: `defbeb06…|21f514d8…`. Mais as 2 dependências acima (`select md5(pg_get_functiondef(to_regprocedure('<assinatura>')))`).
+**Ida:** DEPOIS da `340000` (… 330000 → 340000 → **350000** → SITE), `psql -v ON_ERROR_STOP=1 -f` (nunca `-1`, nunca `\i`). **QUALQUER hora** (como a 330000; NÃO herda o "horário calmo" da 340000): só `CREATE OR REPLACE FUNCTION`, **nenhuma trava de tabela**
+(medido por diferença de `pg_locks`: 0 travas novas), nada em auth/storage/realtime; `lock_timeout 1500ms` (55P03 = nada mudou, rodar de novo). **Custo medido na cópia** (coleção de 193 cards, rolled back): Salvar com a árvore em dia ~205 ms → ~275 ms (+~70 ms).
+**Volta (LIFO):** SITE → **`350000_down` PRIMEIRO do banco** (devolve o ANTES das 2 funções, md5 da 176000; só catálogo; idempotente; nenhum dado) → `340000_down` → `330000_down` → `320000_down` … Os planos que a derivação já reescreveu continuam derivados.
+**O que recusa com a 350000 viva:** o **`20261231176000_e1_sobra_gravar_down`** (`e1b8_down: … com texto inesperado`: fixa o md5 das 2 funções) — desfazer a 350000 antes (a LIFO já garante). Nada mais pina o texto destas 2 funções.
+**Site velho + banco novo:** inofensivo (o Salvar velho do plano não muda; o Salvar único da tela nova só ganha a derivação dos outros cards). **Site novo + banco velho:** o defeito de antes (só a tela, com a lista de cards recarregada pelo Realtime, protege).
+**Aviso ao dono:** a vaga COM card que a aba NÃO tocou volta a ser o card em todo Salvar do Plan. Tecido — inclusive se o card ainda não tem linha de grade (o plano da vaga vira 0 / sem tamanhos). Na cópia (cópia da produção) NENHUMA vaga passa de total > 0 para 0
+e só 2 variantes mudam de total (ambas de dados de teste do Debugger); os avisos "distribuição refeita" podem agora citar um card que a aba não tocou.
+**Cópia local:** a 350000 NÃO está aplicada de forma permanente (o coordenador aplica depois). Harness: `E1_MIGS["350000"]`, `E1_MD5["350000"]`, gancho **`E1_DERIVA_TXN=1`** (`db.ts` → `aplicaE1Deriva`: E1 até a 176000 + a 350000 vivas na txn; a trava e a 340000
+não são trazidas). Teste: `tests/integration/e1-plano-deriva-todos.test.ts`. **Parte de TELA (só site, sem migration):** o aviso do Realtime do Plan. Tecido recarrega também a lista de cards e a vaga do card criado por outra pessoa não é desligada (C-050/C-051).

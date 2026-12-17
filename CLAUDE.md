@@ -2669,6 +2669,35 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   (`db.ts` → `aplicaE1Proporcao`: E1 até a trava + a 340000; a 330000 não é trazida). ⚠️ Nenhum `withTx` dá COMMIT: o gatilho adiado só dispara com `SET CONSTRAINTS trg_e1_proporcao_marca IMMEDIATE`
   (feito no MESMO savepoint da ação, e de volta a `DEFERRED`). Impacto cruzado: quem grava `modelos.proporcoes` — `_e1_grade_gravar`, `salvar_card_planejamento` (cabeçalho), `_salvar_cad_completo_core`
   (NULL vira `{}`) e UPDATE direto pela API — sai do COMMIT com a marca válida, sem marca ou recusado. Teste: `tests/integration/e1-proporcao-marca.test.ts`; kit: `README-paicor.md`.
+  **O Salvar do Plan. Tecido deriva o plano de TODO card da coleção e a aba não carimba autor falso (Debugger 2ª rodada, C-054/C-050/C-051, 17/dez):** (SERVIDOR) **migration
+  `20261231350000_e1_plano_deriva_todos`** (+ `_down`; **2 `CREATE OR REPLACE`, só catálogo, QUALQUER hora** — nenhuma trava de tabela, medida por diferença de `pg_locks`; assinaturas/ACL/atributos iguais).
+  O Salvar único apaga e reinsere TODAS as variantes do plano como a aba mandou e só derivava (card → plano, `_e1_plano_derivar`) os cards de `_cards` (os que a aba tocou): uma aba com a lista de cards VELHA
+  mandava a cor de um card que não tocou com o pç de ANTES e o plano ficava ≠ card (prévia do pedido −67,2 m no caso do Debugger; a prévia/necessidade lê o PLANO), e `_e1_plano_marcas_aplicar` carimbava
+  `grade_total_por` = quem salvou (autor FALSO: ele nunca tocou na vaga). Agora: (1) `_salvar_plan_tecido_cards_core` passa a lista de `_cards` (as chaves de `v_estado`: IDOR já feito) na chave RESERVADA `_cards` da
+  FOTO das marcas (`_antes`; as chaves da foto são `slot|tipo|numero|cor`, nunca colidem) e, depois dos cards gravados, **deriva TODO card INTERNO desta coleção que tem vaga no plano** (mesma elegibilidade do
+  `v_estado` menos o pertencer a `_cards`; ordem de id; o laço antigo `FOREACH v_validos` saiu) — o plano de TODO card volta a ser o do card (a R5 garante que vaga já igual não faz DML nem trava/bump); (2)
+  `_e1_plano_marcas_aplicar`, na vaga COM card interno DESTA coleção cujo card NÃO está em `_cards`, devolve as 4 colunas (`sobra_confirmada_por/em`, `grade_total_por/em`) IGUAIS às da foto: não carimba autor, não
+  limpa a marca, não recusa (vaga SEM card, vaga de card de `_cards` e vaga de card de outra coleção/não interno seguem a regra de sempre; **o Salvar VELHO `salvar_plan_tecido` NÃO manda a chave `_cards` e fica como era**
+  — não deriva depois; sem sobrecarga nova: o `_down` da 176000, o harness e os pinos de md5 seguem por assinatura). **Ordem de travas: nenhuma nova** (`colecoes FOR UPDATE` já é a 1ª; a derivação só LÊ
+  `modelos`/BOM e escreve a cópia do plano, nunca trava `modelos`). **Custo medido** (cópia, `RESORT 27` = 193 cards, rolled back): Salvar com a árvore em dia ~205 ms → ~275 ms (+~70 ms); 1ª passada da derivação
+  em todos os cards 122 ms, 2ª (sem DML) 55 ms. **Efeito conhecido:** a vaga COM card que a aba NÃO tocou volta a ser o card — inclusive se o card ainda não tem linha em `modelo_grades` (plano vira 0/sem tamanhos;
+  nenhum caso `total > 0 → 0` na cópia, medido); os avisos `distribuicao_refeita` da derivação agora podem ser de um card que a aba não tocou. md5: `_e1_plano_marcas_aplicar` `f236d2ac` → `defbeb06`,
+  `_salvar_plan_tecido_cards_core` `87a4c6db` → `21f514d8` (ANTES = o DEPOIS da 176000). Guarda da ida (idempotente): as 2 funções no ANTES ou no DEPOIS (`deriva350_fn`) e as 2 dependências no md5 completo
+  (`_e1_plano_derivar` `72688bd8`, `_salvar_plan_tecido_core` `36c7e23f`; `deriva350_dep`); pós-condição: md5, ACL/atributos, 1 assinatura por nome. **Ida: DEPOIS da `340000` (… 330000 → 340000 → 350000 → SITE);
+  volta LIFO: `350000_down` (devolve o ANTES das 2; nenhum dado) ANTES do `340000_down`.** Com ela viva **RECUSA** o `20261231176000_e1_sobra_gravar_down` (`e1b8_down: … com texto inesperado`: pina o md5 das 2 funções)
+  — desfazer a 350000 antes (a LIFO já manda). Dados que NÃO voltam sozinhos: os planos que a derivação já reescreveu seguem derivados. Harness: `E1_MIGS["350000"]` (sentinela `_e1_plano_marcas_aplicar`; o padrão
+  `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam; `voltaE1SePreciso` a desfaz primeiro; `_salvar_plan_tecido_cards_core` segue "vivo" para a 160000 pela cadeia `md5E1Sucessor` 160000 → 176000 → 350000),
+  `E1_MD5["350000"]` e o gancho **`E1_DERIVA_TXN=1`** (`db.ts` → `aplicaE1Deriva`: E1 até a 176000 + a 350000). Teste: `tests/integration/e1-plano-deriva-todos.test.ts` (RED→GREEN dos passos do
+  Debugger, controles, ida/volta/LIFO/guardas/registro); `e1-sobra-gravar` (I1) aceita o plano = card sem linha de grade quando a 350000 está viva; kit: `README-paicor.md`. (TELA, só site, sem migration)
+  **C-050/C-051 — o aviso do Realtime do Plan. Tecido recarrega a lista de cards e a vaga do card criado por outra pessoa não é desligada:** o `onMudancaServidor` do `useColabRegistro` também relê
+  `["plan-tecido-modelos", colecaoId]`, DEPOIS de a árvore chegar (a lição do N1 do eco); a lista de cards só decide "o card SAIU" (`limparSlotsOrfaos`, est #14) se foi lida DEPOIS da árvore salva
+  (`dataUpdatedAt` das 2 queries: `listaDeCardsEmDia`, `idsDeCardsVivos`, `cardsForaDaLista` em `engine.ts`) — com a árvore mais nova que a lista todo `modelo_id` que a árvore liga fica LIGADO, a lista é relida
+  1× por versão da árvore e, em dia, o card que de fato saiu da coleção segue virando vaga sem card com o selo âmbar; o retry do P0409 usa `refazerAteFresco` (`src/lib/plan-tecido/buscas-frescas.ts`: árvore +
+  colecao + lista, as 3 lidas DEPOIS da chamada; leitura que falha = nada é mesclado com dado velho, cai no "salve de novo") e monta a árvore com a lista RECÉM-LIDA (`modelosReaisDe`, extraído do `useMemo` do
+  Sheet para `src/lib/plan-tecido/modelos-reais.ts`). Testes: `tests/unit/plan-tecido-colab-lista-render.test.ts` (render real do Sheet) e `plan-tecido-lista-cards.test.ts`. ⚠️ **Residual conhecido (a decidir
+  na re-revisão):** com a aba JÁ suja (rascunho) quando a outra pessoa cria o card e a árvore e a lista chegarem no MESMO render, a carga fica em pausa (`fonteMudou` + `dirty`) e o rascunho antigo vai com
+  `modelo_id: null` — o conserto de servidor "o Salvar preserva o `modelo_id` que a vaga tem no banco quando o card existe e o payload manda NULL" não foi feito. **Eco do próprio Salvar:** a lista de cards agora é
+  relida também a cada aviso do Realtime (inclusive o eco do próprio Salvar) — 1 leitura grande a mais por Salvar.
 
 ## O que NÃO fazer
 
