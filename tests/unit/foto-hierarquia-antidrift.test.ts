@@ -1,0 +1,242 @@
+// Hierarquia de foto — anti-drift (desenho `docs/superpowers/specs/2026-12-17-foto-hierarquia-design.md` §6; molde: `r13-sem-ponteiro-cabecalho.test.ts`).
+//
+// A foto de um produto/modelo é escolhida SÓ por `src/lib/foto-principal.ts` (modelo > croqui > desenho técnico > referência) e pelos componentes
+// que recebem `FontesFoto` (`ModeloResumoFoto`, `ModeloThumb`, `EtapaPlCard`…). Tela nova NÃO monta a ordem à mão: este teste varre `src/**/*.{ts,tsx}`
+// e falha se achar, fora da fonte única e das listas abaixo, qualquer dos LITERAIS que denunciam "escolher foto à mão".
+//
+//  • Comentário é IGNORADO (linha que começa com `//`, `*`, `/*`; `/* … */` no meio da linha; o que vem depois de ` //` no fim da linha) — mas comentário
+//    que descreve a ordem ANTIGA também é drift: cada tarefa reescreve os que toca (engine.ts:53, markup-data.ts:168, ProdutoAcabadoPicker.tsx:19,
+//    FotoPorCorSecao.tsx:57 ficam como lembrete de T3/T4/T5; os de ModeloFotoHover.tsx/foto-principal.ts já foram reescritos na T1).
+//  • LISTA BRANCA (decisão A do dono, 17/dez): Integração/API/Gerar JSON/Exportar = SÓ a foto do modelo → os prefixos abaixo; e os TRECHOS que COPIAM/GRAVAM
+//    a coluna sem escolher foto (por trecho, não por arquivo: lista por arquivo esconderia a próxima tela que escolhesse foto ali dentro).
+//    Exceção nova = justificar POR ESCRITO aqui (`porque`), nunca crescer sem razão.
+//  • PENDENTES = arquivos que ainda escolhem foto à mão e são migrados pelas T2–T5 do plano. Cada entrada vira `it.todo`; a lista TEM DE FICAR VAZIA
+//    ao fim da T5 (o teste "toda entrada ainda tem acerto" obriga a tirar o arquivo da lista assim que ele migra).
+
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+/** O que denuncia "escolher a foto à mão". Os 11 primeiros = desenho §6/T1; os 4 últimos fecham furos que os 11 não pegam (t0-baseline §5.5b). */
+const LITERAIS = [
+  "fotos_modelo?.[0]",
+  "fotos_modelo[0]",
+  "fotos_modelo)[1]",
+  "fontes={[",
+  "fotoFontes: [",
+  ".desenho_tecnico_url ||",
+  ".desenho_tecnico_url ??",
+  ".croqui_url ||",
+  ".croqui_url ??",
+  "modeloThumbFontes",
+  'useSignedUrl(path, "oc-tecido")',
+  // furos (ModelCard, ExplosaoDetail, FichaTecnica, pcp.oficina)
+  "referencia_paths?.[0]",
+  "firstPhoto",
+  "fotos_modelo as string[]",
+  "fotos[0]",
+];
+
+/** A fonte única (a regra mora aqui; é o único lugar que pode mexer nas colunas à vontade). */
+const FONTE_UNICA = "src/lib/foto-principal.ts";
+
+/** Decisão A do dono (17/dez): Integração/API/Gerar JSON/Exportar/Importar = só a foto do MODELO (hoje 0 acertos de escolha; `lib/import/foto-match.ts:94` = `fotos[0]` do match por nome). */
+const LISTA_BRANCA_PREFIXOS = [
+  "src/lib/integracao/",
+  "src/components/integracao/",
+  "src/lib/import/",
+  "src/components/exportar/",
+  "src/lib/exportar/",
+];
+
+/** Trechos que COPIAM (semear o rascunho) ou GRAVAM (payload) a coluna — não escolhem foto. Arquivo → trechos exatos (a linha só passa se, tirado o trecho, nada mais acertar). */
+const LISTA_BRANCA_TRECHOS: Record<string, { trecho: string; porque: string }[]> = {
+  "src/components/planejamento/modelo-shared.ts": [
+    { trecho: 'croqui_url: data.croqui_url ?? ""', porque: "semeia o Draft do Sheet (copia a coluna do banco)" },
+    { trecho: 'desenho_tecnico_url: data.desenho_tecnico_url ?? ""', porque: "idem" },
+  ],
+  "src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts": [
+    { trecho: "croqui_url: d.croqui_url || null", porque: "payload de GRAVAÇÃO do anexo (escreve a coluna)" },
+    { trecho: "desenho_tecnico_url: d.desenho_tecnico_url || null", porque: "idem" },
+  ],
+  "src/components/desenvolvimento/ModeloDetailPanel.tsx": [
+    { trecho: 'desenho_tecnico_url: modelo.desenho_tecnico_url ?? ""', porque: "semeia o rascunho do Sheet ANTIGO do Dev (oculto: SHEET_DEV_SOMENTE_LEITURA = false)" },
+    { trecho: 'croqui_url: modelo.croqui_url ?? ""', porque: "idem" },
+    { trecho: "desenho_tecnico_url: d.desenho_tecnico_url || null", porque: "payload de GRAVAÇÃO (Sheet antigo do Dev)" },
+    { trecho: "croqui_url: d.croqui_url || null", porque: "idem" },
+  ],
+  "src/components/plan-tecido/OcPreview.tsx": [
+    { trecho: 'useSignedUrl(path, "oc-tecido")', porque: "ANEXO do pedido da OC de tecido (NF/PDF no bucket oc-tecido) — não é foto de produto" },
+  ],
+};
+
+/**
+ * Arquivos que ainda escolhem foto à mão — a tarefa dona migra e TIRA da lista. (T0 §5.4 + furos §5.5b, sem os que a T1 já migrou e sem os que só têm
+ * COMENTÁRIO: engine.ts, FotoPorCorSecao.tsx.) VAZIA ao fim da T5.
+ */
+const PENDENTES: ReadonlyArray<readonly [arquivo: string, tarefa: string]> = [
+  // T2 — telas de produção/expedição que passam `fontes={[…]}` aos componentes compartilhados
+  ["src/routes/_authenticated/expedicao.cq.index.tsx", "T2"],
+  ["src/routes/_authenticated/pcp.servicos.index.tsx", "T2"],
+  ["src/routes/_authenticated/entrada-saida.explosao.index.tsx", "T2"],
+  ["src/routes/_authenticated/expedicao.cq.$modeloId.tsx", "T2"],
+  ["src/routes/_authenticated/pcp.servicos.$modeloId.tsx", "T2"],
+  ["src/routes/_authenticated/expedicao.direcionamento.$modeloId.tsx", "T2"],
+  ["src/components/direcionamento/DirecionamentoLupa.tsx", "T2"],
+  // T3 — Plan. Tecido (vaga/mix), Markup, Armário
+  ["src/lib/plan-tecido/modelos-reais.ts", "T3"],
+  ["src/components/plan-tecido/EditarMixDialog.tsx", "T3"],
+  ["src/components/plan-tecido/ModelCard.tsx", "T3"],
+  ["src/components/cadastro/markup/markup-data.ts", "T3"],
+  ["src/components/armario/ArmarioMontagem.tsx", "T3"],
+  // T4 — Produto Acabado/Importado (card, picker e OC) + bucket da OC de PI
+  ["src/components/produto-acabado/ProdutoCard.tsx", "T4"],
+  ["src/components/produto-acabado/ProdutoAcabadoSheet.tsx", "T4"],
+  ["src/components/produto-acabado/shared.ts", "T4"],
+  ["src/components/oc-p-acabado/itens.ts", "T4"],
+  ["src/components/oc-p-acabado/ProdutoAcabadoPicker.tsx", "T4"],
+  ["src/components/oc-p-importado/ProdutoImportadoPicker.tsx", "T4"],
+  ["src/components/oc-p-importado/OcImpDialog.tsx", "T4"],
+  // T5 — Sheet do Planejamento, kanbans, Lançamentos, Produto relacionado e as impressões (Ficha, Oficina, Explosão)
+  ["src/components/planejamento/PlanejamentoDetail.tsx", "T5"],
+  ["src/components/planejamento/ProdutoRelacionadoSetor.tsx", "T5"],
+  ["src/routes/_authenticated/criacao.planejamento.tsx", "T5"],
+  ["src/routes/_authenticated/criacao.desenvolvimento.tsx", "T5"],
+  ["src/routes/_authenticated/expedicao.lancamentos.tsx", "T5"],
+  ["src/components/producao/explosao/ExplosaoDetail.tsx", "T5"],
+  ["src/components/producao/FichaTecnica.tsx", "T5"],
+  ["src/routes/_authenticated/pcp.oficina.$modeloId.tsx", "T5"],
+];
+
+// ───────────────────────── scanner ─────────────────────────
+
+/** Tira o que é COMENTÁRIO (por linha, sem estado: nunca engole código por um `/*` perdido). Devolve as linhas com o mesmo índice. */
+function semComentarios(txt: string): string[] {
+  return txt.split("\n").map((l) => {
+    const t = l.trim();
+    if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) return "";
+    return l.replace(/\/\*.*?\*\//g, "").replace(/(^|\s)\/\/.*$/, "");
+  });
+}
+
+function listarFontes(dir: string, out: string[]): void {
+  for (const nome of readdirSync(dir)) {
+    const p = join(dir, nome);
+    if (statSync(p).isDirectory()) {
+      if (nome === "node_modules" || nome === "dist" || nome.startsWith(".")) continue;
+      listarFontes(p, out);
+    } else if (/\.(ts|tsx)$/.test(nome) && !/\.test\./.test(nome)) out.push(p);
+  }
+}
+
+type Acerto = { arquivo: string; linha: number; literal: string; texto: string };
+
+/** Todo acerto dos LITERAIS em `src/**` (comentário fora; trechos da lista branca tirados da linha ANTES de procurar; fonte única e prefixos fora). */
+function acertos(): Acerto[] {
+  const arquivos: string[] = [];
+  listarFontes(join(ROOT, "src"), arquivos);
+  const out: Acerto[] = [];
+  for (const abs of arquivos) {
+    const arquivo = abs.slice(ROOT.length);
+    if (arquivo === FONTE_UNICA) continue;
+    if (LISTA_BRANCA_PREFIXOS.some((p) => arquivo.startsWith(p))) continue;
+    const trechos = (LISTA_BRANCA_TRECHOS[arquivo] ?? []).map((t) => t.trecho);
+    semComentarios(readFileSync(abs, "utf8")).forEach((linha, i) => {
+      let resto = linha;
+      for (const t of trechos) resto = resto.split(t).join("");
+      for (const literal of LITERAIS) if (resto.includes(literal)) out.push({ arquivo, linha: i + 1, literal, texto: linha.trim().slice(0, 120) });
+    });
+  }
+  return out;
+}
+
+const pendentesSet = new Set(PENDENTES.map(([a]) => a));
+
+// ───────────────────────── testes ─────────────────────────
+
+describe("anti-drift da foto — nenhuma tela escolhe foto à mão", () => {
+  it("fora da fonte única, da lista branca e de PENDENTES não há acerto (use `fotoPrincipal`/`fontesDeProduto`/`fontesDaVaga` ou os componentes com `fonte`)", () => {
+    const novos = acertos().filter((a) => !pendentesSet.has(a.arquivo));
+    expect(novos.map((a) => `${a.arquivo}:${a.linha} [${a.literal}] ${a.texto}`), "escolha de foto à mão — migre para src/lib/foto-principal.ts").toEqual([]);
+  });
+
+  it("toda entrada de PENDENTES existe e ainda tem acerto (migrou? tire da lista — ela tem de chegar VAZIA ao fim da T5)", () => {
+    const comAcerto = new Set(acertos().map((a) => a.arquivo));
+    const sobrando = PENDENTES.filter(([a]) => !comAcerto.has(a)).map(([a, t]) => `${t}: ${a}`);
+    expect(sobrando, "arquivo sem acerto (ou inexistente): tire de PENDENTES").toEqual([]);
+  });
+
+  it("PENDENTES não repete arquivo, não colide com a lista branca e só cita T2–T5", () => {
+    const arqs = PENDENTES.map(([a]) => a);
+    expect(new Set(arqs).size).toBe(arqs.length);
+    for (const a of arqs) {
+      expect(LISTA_BRANCA_PREFIXOS.some((p) => a.startsWith(p)), a).toBe(false);
+      expect(LISTA_BRANCA_TRECHOS[a], a).toBeUndefined();
+    }
+    for (const [, t] of PENDENTES) expect(["T2", "T3", "T4", "T5"]).toContain(t);
+  });
+
+  it("a lista branca por trecho: todo trecho ainda existe no arquivo (senão apague a linha) e traz a razão por escrito", () => {
+    for (const [arquivo, trechos] of Object.entries(LISTA_BRANCA_TRECHOS)) {
+      const txt = semComentarios(readFileSync(join(ROOT, arquivo), "utf8")).join("\n");
+      for (const { trecho, porque } of trechos) {
+        expect(txt.includes(trecho), `${arquivo}: trecho sumiu — ${trecho}`).toBe(true);
+        expect(porque.length, `${arquivo}: ${trecho}`).toBeGreaterThan(3);
+      }
+    }
+  });
+
+  it("a fonte única existe e é onde a ordem do dono mora (modelo > croqui > desenho técnico > referência)", () => {
+    const fonte = readFileSync(join(ROOT, FONTE_UNICA), "utf8");
+    expect(fonte).toMatch(/export function fotoPrincipal/);
+    expect(fonte).toMatch(/export const fontesDeProduto/);
+    expect(fonte).toMatch(/export const fontesDaVaga/);
+    expect(fonte).toMatch(/export const fonteParaCaminho/);
+  });
+});
+
+describe("anti-drift da foto — o scanner (comentário ignorado, código não)", () => {
+  it("ignora comentário de linha, de bloco (`*`, `/*`, inline) e o fim de linha depois de ` //`", () => {
+    const l = semComentarios(
+      [
+        "// fotos_modelo?.[0] ?? croqui",
+        " * fotos_modelo[0] (JSDoc)",
+        "/* fotos_modelo?.[0] */ const a = 1;",
+        "const b = 2; /* .croqui_url || x */ const c = 3;",
+        "const d = 4; // fotos_modelo?.[0]",
+        "thumb_path?: string | null;     // 1ª foto do modelo (fotos_modelo[0]) p/ a miniatura",
+      ].join("\n"),
+    );
+    expect(l.join("\n")).not.toMatch(/fotos_modelo|croqui_url/);
+  });
+
+  it("NÃO ignora código: `//` dentro de URL, JSX e uma expressão de verdade", () => {
+    const l = semComentarios(
+      [
+        'const u = "https://x.test/" + modelo.fotos_modelo?.[0];',
+        "{/* ok */}<img src={m.fotos_modelo[0]} />",
+        "const cover = modelo.croqui_url || modelo.desenho_tecnico_url || null;",
+      ].join("\n"),
+    );
+    expect(l[0]).toContain("fotos_modelo?.[0]");
+    expect(l[1]).toContain("fotos_modelo[0]");
+    expect(l[2]).toContain(".croqui_url ||");
+  });
+
+  it("o scanner não está cego: há acertos a achar (as telas de PENDENTES) e a lista branca por trecho tira os de cópia/gravação (modelo-shared, usePlanejamentoSave, ModeloDetailPanel, OcPreview)", () => {
+    const todos = acertos();
+    expect(todos.length).toBeGreaterThan(20);
+    expect(new Set(todos.map((a) => a.arquivo)).size).toBe(pendentesSet.size); // 1 arquivo de PENDENTES = pelo menos 1 acerto (e nenhum fora da lista)
+    expect(todos.some((a) => a.arquivo.endsWith("modelo-shared.ts"))).toBe(false);
+    expect(todos.some((a) => a.arquivo.endsWith("usePlanejamentoSave.ts"))).toBe(false);
+    expect(todos.some((a) => a.arquivo.endsWith("ModeloDetailPanel.tsx"))).toBe(false);
+    expect(todos.some((a) => a.arquivo.endsWith("OcPreview.tsx"))).toBe(false);
+  });
+});
+
+describe("PENDENTES — a migrar nas T2–T5 (cada entrada sai da lista quando o arquivo migra; a lista chega VAZIA ao fim da T5)", () => {
+  for (const [arquivo, tarefa] of PENDENTES) it.todo(`${tarefa}: migrar ${arquivo.replace("src/", "")} para a fonte única de foto`);
+});

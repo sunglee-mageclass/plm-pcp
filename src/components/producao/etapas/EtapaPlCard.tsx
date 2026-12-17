@@ -5,6 +5,7 @@ import { ServicoAtrasoBadge } from "@/components/shared/ServicoAtrasoBadge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ETAPA_PL_FILTRO_LANCADO, ETAPA_PL_FORA, type EtapaSeloPl } from "@/lib/etapas-pl-ui";
 import type { EtapaSelo } from "@/lib/kanban-auto-ui";
+import type { FontesFoto } from "@/lib/foto-principal";
 import type { Atraso } from "@/lib/servico-atraso";
 
 // Card do PRODUTO no board das Etapas PL (Onda 3, Task 8). 1 card por produto (o board antigo tinha 1 por bloco de serviço).
@@ -20,8 +21,8 @@ export type ProdutoPlBoard = {
   status_etapa_pl: string | null;
   /** `modelos.lancado` — vai para a coluna terminal "Finalizado" (derivado: volta ao fluxo se reverter). */
   lancado?: boolean | null;
-  /** Fontes de foto na ordem de capa (foto do modelo → desenho técnico → croqui). */
-  fotoFontes: (string | null | undefined)[];
+  /** As 4 colunas de foto do modelo; a hierarquia de capa (modelo > croqui > desenho técnico > referência) é a da fonte única `src/lib/foto-principal.ts`, aplicada pelo `ModeloResumoFoto`. */
+  fonte: FontesFoto;
   /** Pior atraso entre os blocos de serviço / peças de foto do produto (`atrasosDoProduto`); null = sem alerta. */
   atrasoServico?: Atraso;
   atrasoPecaFoto?: Atraso;
@@ -89,7 +90,7 @@ export function EtapaPlCard({
           }
         }}
       >
-        {!minimizado && <ModeloResumoFoto fontes={produto.fotoFontes} nome={produto.nome} className="h-14 w-14" />}
+        {!minimizado && <ModeloResumoFoto fonte={produto.fonte} nome={produto.nome} className="h-14 w-14" />}
         <div className="min-w-0 flex-1 space-y-1">
           <p className="truncate font-medium">{produto.nome ?? "Sem nome"}</p>
           {produto.ref && <p className="truncate font-mono text-xs text-primary">{produto.ref}</p>}
