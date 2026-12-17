@@ -1754,6 +1754,9 @@ APP INTEIRO), os "Tentar de novo" que relêem, "Tentativas anteriores" da Peça 
 converter o que GRAVA** (campo, Salvar, "Mover para…", ação de escrita seguem `<button>`/`<input>` sob a trava). Seletor de teste:
 `[role="button"]`, travado = `aria-disabled`. Testes: `tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts` (render real,
 perfis leitor / só Peça Teste / editor) e `tests/unit/leitura-navegavel.test.ts`.
+Teclado igual ao de um `<button>`: Enter ativa no keydown, Espaço no keyup (só se o aperto começou no elemento), tecla segurada não repete.
+Dentro de `<p>`/`<h2>`/`span[role=alert]` use a forma inline (`BotaoLeitura como="span"`) — `div` ali é HTML inválido e dá aviso de DOM
+nesting. Os atalhos "Para enviar, falta…" do rodapé (`data-testid="para-enviar-falta"` / `-mobile`) também só navegam para a seção.
 
 **Status (4 opções), Lacrado, seção Modelista e Molde (dez/2026; banco `20261230110000_status_lacrado_molde`, ver invariante 14 ›
 "Status/Lacrado/Molde"; desenho `docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md`):** na seção 1 (L1 =
