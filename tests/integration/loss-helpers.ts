@@ -25,7 +25,7 @@ export const LOSS_SENTINELA = "public._plan_tecido_nec_variante_core(uuid,uuid,u
 export const LOSS_MD5: Record<string, { antes: string | null; depois: string }> = {
   "public._plan_tecido_metros_variante(numeric,numeric,numeric,numeric)": { antes: null, depois: "05c54db352c3d4551a3bd06f57bfb682" },
   "public._plan_tecido_nec_variante_core(uuid,uuid,uuid[])": { antes: "825a4b1b1cca8e3309f10b272fc8c76d", depois: "0e690be450a59e108ec95f8aacfac862" },
-  "public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])": { antes: "149ccb37cd945baa9665fcb2217ecc51", depois: "35007c8033887f56a2c3de40cd3d5d4b" },
+  "public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])": { antes: "149ccb37cd945baa9665fcb2217ecc51", depois: "8375b916d7d3eaba46449dca2aae33ab" },
 };
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte (como o `zeraTravas` do e1-helpers). */

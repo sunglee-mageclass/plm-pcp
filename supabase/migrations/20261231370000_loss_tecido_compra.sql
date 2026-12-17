@@ -13,7 +13,8 @@
 --      Os 2 ramos sao disjuntos por vaga: o `not exists` do ramo (a) usa o MESMO seletor do ramo (b). Medido na copia (Ave Rara, RESORT 27, 17/dez): necessidade 97.417,25 -> 101.336,34 m.
 --   3) public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[]) (a previa do "Fazer pedido" / A comprar): herda os 2 ramos pela necessidade (necessidade, nonsel, owner_nec) e ganha:
 --      - CTE `cortado` (depois de oc_link, de que depende): o que os cards CORTADOS da selecao (so vagas com alguma cor enviada) ja baixaram de estoque_tecido_baixas, por (artigo, variante):
---        baixado_m = tudo; credito_m = so a baixa cuja fonte a PEDIDA BRUTA da OC nao cobre (item de ROLO, OC FORA do oc_link, ou em oc_link SEM uso real = aplicada pura). OC normal propria/has_card = credito 0.
+--        baixado_m = tudo; credito_m = so a baixa cuja fonte a PEDIDA BRUTA da OC nao cobre (item de ROLO, OC FORA do oc_link, ou em oc_link SEM uso real = aplicada pura). OC normal propria/has_card = credito 0;
+--        ROLO separado de uma OC que ja cobre a colecao (origem propria ou has_card no oc_link) tambem = credito 0 (a pedida bruta da origem ja contem os metros do rolo; o MESMO not exists do rolo_supply).
 --        [RF-3] baixa sem item de OC entra em baixado_m, credito 0 (hoje inalcancavel: oc_tecido_item_id e NOT NULL). O deficit_m desconta `credito_m`; as duas somas viajam na cobertura (cortado_baixado_m/cortado_credito_m).
 --      - CTE `cortado_nonsel`: a mesma conta para os slots NAO selecionados (vazia com _slot_ids NULL); `nonsel_net = greatest(0, nec dos nao selecionados - credito deles)` antes de abater o pool proprio [RF-5].
 --      - `outras_col` (so exibicao: "i" das outras colecoes) em 2 ramos como a necessidade (perda + enviada), mantendo o `papel` (no ramo b, 'substituto' = a variante e de artigo diferente do que o corte usou).
@@ -27,8 +28,9 @@
 -- DEPLOY: banco ANTES do site, no kit conjunto do Deploy A, DEPOIS da 350000 (... 340000 -> 350000 -> 370000 -> SITE). Site velho + banco novo: a necessidade/previa ja vem com a perda, a enviada e o credito; o "a comprar ao vivo"
 --   do site velho subestima (nec viva sem perda x deficit_m com perda) ate recarregar; as chaves novas da cobertura sao ignoradas.
 -- VOLTA (LIFO; o SITE volta PRIMEIRO): SITE -> 20261231370000_loss_tecido_compra_down (devolve a necessidade e a previa ao texto de antes e apaga o helper SO se nenhuma outra funcao de public o cita; senao P0001 `loss370_down`)
---   ANTES do 20261231350000_e1_plano_deriva_todos_down. Nenhum dado muda (ida ou volta). Com a 370000 viva RECUSAM (md5) os inversos antigos que pinam a previa/necessidade: 20261117100000_est_reserva_outras_down (previa 149ccb37)
---   e 20261025400000_plan_tecido_reprovado_down (necessidade 825a4b1b) - desfaca a 370000 antes (a LIFO manda).
+--   -> 20261231350000_e1_plano_deriva_todos_down -> ... Nenhum dado muda (ida ou volta). Com a 370000 viva RECUSAM (P0001, guardas md5; nada muda) os 4 inversos antigos que pinam a previa/necessidade:
+--   20261117100000_est_reserva_outras_down, 20261116100000_f3_1_papel_substituto_down, 20261115100000_f3_resumo_transparencia_down e 20261025400000_plan_tecido_reprovado_down. Desfaca a 370000 antes;
+--   entre os 4 a ordem e EST -> F3.1 -> F3 -> R15b (cada um so passa depois do anterior; a previa termina no texto da R11).
 -- ASCII: a ida e ASCII salvo o literal acentuado da mensagem do RAISE (42501) da previa, que NAO muda de texto (mesma excecao da 350000); os comentarios da previa foram transliterados (sem acento).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
@@ -40,7 +42,7 @@
 --     DEPOIS 0e690be450a59e108ec95f8aacfac862
 --   public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])
 --     ANTES  149ccb37cd945baa9665fcb2217ecc51 (= o DEPOIS da 20261117100000_est_reserva_outras)
---     DEPOIS 35007c8033887f56a2c3de40cd3d5d4b
+--     DEPOIS 8375b916d7d3eaba46449dca2aae33ab
 -- ====================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -63,7 +65,7 @@ BEGIN
     RAISE EXCEPTION 'loss370_fn: public._plan_tecido_nec_variante_core(uuid,uuid,uuid[]) com texto inesperado (md5 %) - nao sobrescrevo', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])')));
-  IF v IS DISTINCT FROM '149ccb37cd945baa9665fcb2217ecc51' AND v IS DISTINCT FROM '35007c8033887f56a2c3de40cd3d5d4b' THEN
+  IF v IS DISTINCT FROM '149ccb37cd945baa9665fcb2217ecc51' AND v IS DISTINCT FROM '8375b916d7d3eaba46449dca2aae33ab' THEN
     RAISE EXCEPTION 'loss370_fn: public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[]) com texto inesperado (md5 %) - nao sobrescrevo', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   -- ACL/atributos da necessidade e da previa de antes (a pos-condicao prova que nao mudaram)
@@ -318,10 +320,20 @@ begin
   cortado as (  -- [loss-tecido T3] o que os cards CORTADOS da SELECAO ja baixaram do estoque (estoque_tecido_baixas do CAD), por (artigo, variante). Depois de oc_link (le dele).
     select vt.artigo_id, b.variante_tecido_id,
            sum(b.quantidade) as baixado_m,
-           -- credito = so a baixa cuja fonte a PEDIDA BRUTA da OC nao cobre: item de ROLO, OC FORA do oc_link ou em oc_link SEM uso real (aplicada pura).
+           -- credito = so a baixa cuja fonte a PEDIDA BRUTA da OC nao cobre: ROLO (menos o separado de OC que ja cobre a colecao), OC FORA do oc_link ou em oc_link SEM uso real (aplicada pura).
            -- OC normal propria/has_card = 0 (a pedida bruta ja contem o que saiu; a nec subiu pelo enviado: fecha, nada 2x). [RF-3] baixa sem item (oc.id nulo) entra em baixado_m, credito 0.
+           -- ROLO separado de uma OC (rolo_origem_item_id) que ja cobre a colecao (propria ou has_card no oc_link) NAO credita: a pedida bruta dela ja contem os metros do rolo - o MESMO not exists do
+           -- `rolo_supply` (rolo que o rolo_supply exclui <=> rolo que nao credita). Rolo avulso (sem origem) ou de origem que nao cobre a colecao credita.
            sum(b.quantidade) filter (where oc.id is not null
-                                       and (coalesce(oc.is_rolo, false) or ol.oc_tecido_id is null or not (ol.owned or ol.has_card))) as credito_m
+                                       and (case when coalesce(oc.is_rolo, false)
+                                                 then not exists (select 1
+                                                                    from ocs_tecido_itens oi
+                                                                    join ocs_tecido ooc on ooc.id = oi.oc_tecido_id and ooc.tenant_id = _tenant and not coalesce(ooc.is_rolo,false)
+                                                                    join oc_link ol2 on ol2.oc_tecido_id = ooc.id and (ol2.owned or ol2.has_card)
+                                                                   where oi.id = oc.rolo_origem_item_id
+                                                                     and coalesce(oi.cancelado,false) = false and oi.variante_tecido_id is not null)
+                                                 else (ol.oc_tecido_id is null or not (ol.owned or ol.has_card))
+                                            end)) as credito_m
     from plan_tecido p
     join plan_tecido_subcolecoes s on s.plan_id = p.id
     join plan_tecido_linhas l on l.sub_id = s.id
@@ -343,10 +355,20 @@ begin
                           -- ja descontado o credito deles (`nonsel_net` na base) - senao a vaga cortada fora da selecao comeria o pool por metros que sairam de um rolo [RF-5].
     select vt.artigo_id, b.variante_tecido_id,
            sum(b.quantidade) as baixado_m,
-           -- credito = so a baixa cuja fonte a PEDIDA BRUTA da OC nao cobre: item de ROLO, OC FORA do oc_link ou em oc_link SEM uso real (aplicada pura).
+           -- credito = so a baixa cuja fonte a PEDIDA BRUTA da OC nao cobre: ROLO (menos o separado de OC que ja cobre a colecao), OC FORA do oc_link ou em oc_link SEM uso real (aplicada pura).
            -- OC normal propria/has_card = 0 (a pedida bruta ja contem o que saiu; a nec subiu pelo enviado: fecha, nada 2x). [RF-3] baixa sem item (oc.id nulo) entra em baixado_m, credito 0.
+           -- ROLO separado de uma OC (rolo_origem_item_id) que ja cobre a colecao (propria ou has_card no oc_link) NAO credita: a pedida bruta dela ja contem os metros do rolo - o MESMO not exists do
+           -- `rolo_supply` (rolo que o rolo_supply exclui <=> rolo que nao credita). Rolo avulso (sem origem) ou de origem que nao cobre a colecao credita.
            sum(b.quantidade) filter (where oc.id is not null
-                                       and (coalesce(oc.is_rolo, false) or ol.oc_tecido_id is null or not (ol.owned or ol.has_card))) as credito_m
+                                       and (case when coalesce(oc.is_rolo, false)
+                                                 then not exists (select 1
+                                                                    from ocs_tecido_itens oi
+                                                                    join ocs_tecido ooc on ooc.id = oi.oc_tecido_id and ooc.tenant_id = _tenant and not coalesce(ooc.is_rolo,false)
+                                                                    join oc_link ol2 on ol2.oc_tecido_id = ooc.id and (ol2.owned or ol2.has_card)
+                                                                   where oi.id = oc.rolo_origem_item_id
+                                                                     and coalesce(oi.cancelado,false) = false and oi.variante_tecido_id is not null)
+                                                 else (ol.oc_tecido_id is null or not (ol.owned or ol.has_card))
+                                            end)) as credito_m
     from plan_tecido p
     join plan_tecido_subcolecoes s on s.plan_id = p.id
     join plan_tecido_linhas l on l.sub_id = s.id
@@ -558,8 +580,8 @@ BEGIN
      OR strpos((SELECT p.prosrc FROM pg_proc p WHERE p.oid = v_nec), '_plan_tecido_metros_variante') = 0 THEN
     RAISE EXCEPTION 'loss370_pos: o texto novo da necessidade nao cita metragem_enviada / o helper' USING ERRCODE = 'P0001';
   END IF;
-  IF v_prv IS NULL OR md5(pg_get_functiondef(v_prv)) IS DISTINCT FROM '35007c8033887f56a2c3de40cd3d5d4b' THEN
-    RAISE EXCEPTION 'loss370_pos: public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[]) nao ficou no DEPOIS esperado (35007c8033887f56a2c3de40cd3d5d4b)' USING ERRCODE = 'P0001';
+  IF v_prv IS NULL OR md5(pg_get_functiondef(v_prv)) IS DISTINCT FROM '8375b916d7d3eaba46449dca2aae33ab' THEN
+    RAISE EXCEPTION 'loss370_pos: public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[]) nao ficou no DEPOIS esperado (8375b916d7d3eaba46449dca2aae33ab)' USING ERRCODE = 'P0001';
   END IF;
   IF (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) || '|' || pg_get_function_result(p.oid)
         FROM pg_proc p WHERE p.oid = v_prv) IS DISTINCT FROM current_setting('app.loss370_antes_previa', true) THEN

@@ -250,7 +250,7 @@ describe.skipIf(!RODA)("P-198 A no servidor — card reprovado fora da necessida
       const prev = (await um<{ p: Previa }>(c, `select public._plan_tecido_previa_pedido_core($1,$2) p`, [a.tenant, a.colecao])).p;
       const nec = await necServidor(c, a.tenant, a.colecao);
       for (const r of prev.cobertura)
-        expect(Number(r.nec_m), r.variante_tecido_id).toBeCloseTo(nec.get(r.variante_tecido_id) ?? 0, 4);
+        expect(Number(r.nec_m), r.variante_tecido_id).toBeCloseTo(nec.get(r.variante_tecido_id) ?? 0, 3); // nec_m da prévia sai com round(,4): 3 casas
       const sel = (await um<{ p: Previa }>(c, `select public._plan_tecido_previa_pedido_core($1,$2,$3) p`, [a.tenant, a.colecao, [a.slot]])).p;
       expect(sel.cobertura).toEqual([]);
       expect(sel.fornecedores).toEqual([]);
@@ -331,7 +331,7 @@ describe.skipIf(!RODA)("P-198 A no servidor — card reprovado fora da necessida
           const doCortado = await variantesDeCortados(c, a.colecao);
           cob = cob.filter((r) => naArvore.has(r.variante_tecido_id!) && !doCortado.has(r.variante_tecido_id!));
         }
-        for (const r of cob) expect(vivo.get(r.variante_tecido_id!) ?? 0, `${st} ${r.variante_tecido_id}`).toBeCloseTo(r.nec_m, 4);
+        for (const r of cob) expect(vivo.get(r.variante_tecido_id!) ?? 0, `${st} ${r.variante_tecido_id}`).toBeCloseTo(r.nec_m, 3); // nec_m da prévia sai com round(,4): 3 casas
         // toda variante com necessidade viva aparece na cobertura do servidor (nada some de um lado só)
         const noServidor = new Set(prev.cobertura.map((r) => r.variante_tecido_id));
         for (const [vid, m] of vivo) if (m > 0) expect(noServidor.has(vid), `${st} ${vid}`).toBe(true);

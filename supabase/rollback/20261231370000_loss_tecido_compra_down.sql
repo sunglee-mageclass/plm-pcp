@@ -25,7 +25,7 @@ BEGIN
     RAISE EXCEPTION 'loss370_down: public._plan_tecido_nec_variante_core(uuid,uuid,uuid[]) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])')));
-  IF v IS DISTINCT FROM '149ccb37cd945baa9665fcb2217ecc51' AND v IS DISTINCT FROM '35007c8033887f56a2c3de40cd3d5d4b' THEN
+  IF v IS DISTINCT FROM '149ccb37cd945baa9665fcb2217ecc51' AND v IS DISTINCT FROM '8375b916d7d3eaba46449dca2aae33ab' THEN
     RAISE EXCEPTION 'loss370_down: public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[]) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   IF v_h IS NOT NULL THEN

@@ -101,10 +101,10 @@ describe.skipIf(!RODA)("F3 transparência no resumo — previa expõe recebido/a
     });
   });
 
-  it("(b) anti-drift: deficit_m/estoque_m/qtd/fornecedores/sem_fornecedor/bloqueios IDÊNTICOS à R15b (todas as coleções, com e sem seleção de vagas)", async () => {
+  it("(b) anti-drift: deficit_m/estoque_m/qtd/fornecedores/sem_fornecedor/bloqueios IDÊNTICOS à R15b (todas as coleções, com e sem seleção de vagas)", async (ctx) => {
     await withTx(async (c) => {
       // com a 370000 viva (LOSS: necessidade com perda + crédito do card cortado) o déficit muda DE PROPÓSITO: a identidade com a R15b só vale sem ela (o aditivo da LOSS é provado em loss-tecido.test.ts, 8.g)
-      if (await lossViva(c)) return void console.warn("(b) só vale sem a 370000 viva: o déficit muda de propósito");
+      if (await lossViva(c)) return ctx.skip("só vale sem a 370000 viva: o déficit muda de propósito");
       await criaPreviaR15b(c);
       let comparadas = 0;
       for (const col of await colecoesLoja(c)) {
