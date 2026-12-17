@@ -64,6 +64,7 @@ type LinhaVariante = {
 // ALFABÉTICO — a MESMA ordem do card (MaterialBlock: fornecedores por localeCompare, variantes por
 // cmpVar cor→apelido). Sem isso, no multi-fornecedor o resumo (ordem de chegada da RPC) desalinhava
 // linha-a-linha com o card (achado da revisão set/2026); alinhar só a 1ª variante não bastava.
+// exportada só p/ teste (tests/unit/plan-tecido-loss-render.test.ts — render real da tabela sem montar o ModoPlanoView inteiro)
 export function agruparPorFornecedor(
   linhas: (PreviaCoberturaRpc & { fornecedor: string })[],
   // Resumo AO VIVO: necessidade do RASCUNHO por variante_tecido_id. Variante fora do rascunho (ou cor só planejada, sem id) cai no `nec_m` do servidor.
@@ -99,6 +100,7 @@ export function agruparPorFornecedor(
 // `marcarPrimeira` (só o resumo do TEC1 passa): põe `data-pt-resumo-var` na 1ª LINHA DE VARIANTE —
 // a âncora que o encaixe do topo mede (a linha real, NÃO o wrapper — o wrapper inclui o cabeçalho
 // "Variante·Plan·…" e mediria o lugar errado).
+// exportada só p/ teste (tests/unit/plan-tecido-loss-render.test.ts — mesmo motivo de `agruparPorFornecedor`)
 export function TabelaVariantes({ grupos, compact, marcarPrimeira }: { grupos: { fornecedor: string; itens: LinhaVariante[] }[]; compact?: boolean; marcarPrimeira?: boolean }) {
   const totais = grupos.flatMap((g) => g.itens).reduce(
     (acc, v) => ({ plan: acc.plan + v.plan, est: acc.est + v.est, sob: acc.sob + v.sob, compr: acc.compr + v.compr }),

@@ -373,7 +373,8 @@ async function montarBloco(material: PtMaterial, extra: Record<string, unknown> 
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   return { container, mudancas, unmount: () => { act(() => { root.unmount(); }); container.remove(); } };
 }
-const camposPc = (c: HTMLElement) => [...c.querySelectorAll("input")].filter((i) => !(i.getAttribute("data-colab-path") ?? "").startsWith("pt-consumo")) as HTMLInputElement[];
+// os campos de pç da cor = todos os inputs do bloco menos os do CABEÇALHO do material (consumo e, desde o LOSS do tecido, a perda %)
+const camposPc = (c: HTMLElement) => [...c.querySelectorAll("input")].filter((i) => !/^pt-(consumo|loss)/.test(i.getAttribute("data-colab-path") ?? "")) as HTMLInputElement[];
 function digita(input: HTMLInputElement, valor: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => { setter.call(input, valor); input.dispatchEvent(new Event("input", { bubbles: true })); });

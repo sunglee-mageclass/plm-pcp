@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { achatarSlots, mergeArvorePorSlot } from "@/lib/plan-tecido/colab-merge-arvore";
-import type { PtArvore, PtSlot } from "@/lib/plan-tecido/types";
+import type { PtArvore, PtMaterial, PtSlot } from "@/lib/plan-tecido/types";
 
 // Helper: árvore com 1 subcoleção, 1 linha (categoria_id dado), N slots.
 function arv(subId: string | null, catId: string | null, slots: PtSlot[], categorias_tecido: string[] = []): PtArvore {
@@ -143,3 +143,37 @@ describe("plan-tecido/colab-merge-arvore", () => {
     expect(semId!.bucket).toBe("sub1::|catA");
   });
 });
+
+// LOSS do tecido (T5): a perda % da vaga é editável por duas pessoas — o merge por slot compara o material INTEIRO (`igual()` profundo), então `loss_percent` diferente = slot diferente
+// (sem lista de campos para manter: o `data-colab-path` `pt-loss:<id>` só marca QUEM está no campo — o anel de presença).
+describe("plan-tecido/colab-merge-arvore — `loss_percent` (LOSS T5)", () => {
+  const comPerda = (loss: number): PtMaterial[] => [{ id: "mat1", artigo_id: "art1", tipo: "tecido", numero: 1, consumo: 1.5, loss_percent: loss, ordem: 0, variantes: [] }];
+  const vaga = (loss: number) => slot("s1", { materiais: comPerda(loss) });
+  const perdaDe = (a: PtArvore) => achatarSlots(a).find((f) => f.slot.id === "s1")!.slot.materiais[0].loss_percent;
+
+  it("não toquei e o servidor mudou a perda: adota a do servidor em silêncio (1 atualizado, 0 conflito)", () => {
+    const r = mergeArvorePorSlot({ base: arv("sub1", "catA", [vaga(5)]), draft: arv("sub1", "catA", [vaga(5)]), fresh: arv("sub1", "catA", [vaga(10)]), touchedIds: new Set() });
+    expect(perdaDe(r.arvore)).toBe(10);
+    expect(r.atualizados).toBe(1);
+    expect(r.conflitos).toHaveLength(0);
+  });
+
+  it("toquei (7) e o servidor mudou para OUTRO valor (10): conflito, fica o meu e o dele vai no conflito", () => {
+    const r = mergeArvorePorSlot({ base: arv("sub1", "catA", [vaga(5)]), draft: arv("sub1", "catA", [vaga(7)]), fresh: arv("sub1", "catA", [vaga(10)]), touchedIds: new Set(["s1"]) });
+    expect(perdaDe(r.arvore)).toBe(7);
+    expect(r.conflitos).toHaveLength(1);
+    expect(r.conflitos[0].path).toBe("linha:s1");
+    expect((r.conflitos[0].meu as PtSlot).materiais[0].loss_percent).toBe(7);
+    expect((r.conflitos[0].dele as PtSlot).materiais[0].loss_percent).toBe(10);
+  });
+
+  it("toquei (7) e o servidor não mexeu: segue o meu, sem conflito; as duas pessoas chegaram ao MESMO valor (10 e 10): sem conflito", () => {
+    const sozinho = mergeArvorePorSlot({ base: arv("sub1", "catA", [vaga(5)]), draft: arv("sub1", "catA", [vaga(7)]), fresh: arv("sub1", "catA", [vaga(5)]), touchedIds: new Set(["s1"]) });
+    expect(perdaDe(sozinho.arvore)).toBe(7);
+    expect(sozinho.conflitos).toHaveLength(0);
+    const igualAoDele = mergeArvorePorSlot({ base: arv("sub1", "catA", [vaga(5)]), draft: arv("sub1", "catA", [vaga(10)]), fresh: arv("sub1", "catA", [vaga(10)]), touchedIds: new Set(["s1"]) });
+    expect(igualAoDele.conflitos).toHaveLength(0);
+    expect(perdaDe(igualAoDele.arvore)).toBe(10);
+  });
+});
+

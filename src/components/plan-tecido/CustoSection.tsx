@@ -98,7 +98,7 @@ function CustoDaVagaSemCard({ slot, onChange, maoObraEstado, maoObraServico, pre
   const markup = slot.linha_id ? (markupMap[slot.linha_id] ?? 0) : 0;
 
   const cs = (slot.custo_simulado ?? {}) as { materiais?: number };
-  // custos automáticos destrinchados por papel: Σ consumo × preço/m
+  // custos automáticos destrinchados por papel: Σ por material de round2(preço/m × consumo × (1 + perda/100)) — COM a perda do material (LOSS do tecido, 17/dez), a mesma conta do `_custo_linha` / `recomputeBlock` do card
   const custoTecido = custoMateriaisPrevisto({ ...slot, materiais: slot.materiais.filter((m) => m.tipo === "tecido") });
   const custoForro = custoMateriaisPrevisto({ ...slot, materiais: slot.materiais.filter((m) => m.tipo === "forro") });
   const materiais = Number(cs.materiais) || 0; // materiais/aviamentos (semeado dos aviamentos do Dev)

@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { semearArvore, mergeArvore, semearComModelos, comConsumoDoPlano, comVariantesDoPlano, comGradeDoPlano, slotDeModeloReal, moverParaFamiliaDoTecido, normalizarCategoriasAuto, comDistribuicaoDoPlano, comAtendeDoPlano, comOcultaDoPlano, atendeDoBom, type ModeloReal } from "@/lib/plan-tecido/engine";
-import type { PtArvore, PtSlot } from "@/lib/plan-tecido/types";
+import type { PtArvore, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 import { atendimentoDoBloco } from "@/lib/plan-tecido/atendimento";
 import { ocultarNoMaterial, acharOculta, desocultarNoMaterial } from "@/lib/plan-tecido/oculta";
 import { materiaisDoSlot } from "@/lib/plan-tecido/salvar-cards";
+import { modelosReaisDe } from "@/lib/plan-tecido/modelos-reais";
+import { OPVC1596_CORES, OPVC1596_ENVIADA_TOTAL, OPVC1596_PLANO_COM_PERDA_TOTAL, cadOpvc, linhaModeloOpvc1596 } from "../fixtures/loss-opvc1596";
+import { necVivoPorVariante, linhaResumoAoVivo } from "@/lib/plan-tecido/calc";
 
 describe("plan-tecido/engine", () => {
   it("semeia N slots por bucket", () => {
@@ -1521,5 +1524,95 @@ describe("plan-tecido/engine — cor OCULTA persiste em card materializado (F1 A
       { variante_tecido_id: null, cor_id: "c2", cor_apelido_id: "a2", ordem: 1, multiplicador: 1, grades: {}, grade_total: 0, oculta: true } ] }];
     const r = comOcultaDoPlano(vivos, salvos);
     expect(r[0].variantes[0]).toMatchObject({ oculta: true, grade_total: 0 });
+  });
+});
+
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// LOSS do tecido (17/dez) — T5: a metragem ENVIADA à Explosão chega à tela. `modelosReaisDe` (a leitura `plan-tecido-modelos` do Sheet) → `slotDeModeloReal` → árvore → `necVivoPorVariante` →
+// `linhaResumoAoVivo`. [RF-2] a regra do marcador; O1 (revisão da T4) a cadeia inteira com o OPVC1596 (cortado: enviado 127,8 + 247 + 167 = 541,8 m; plano com perda daria 630).
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe("plan-tecido/modelos-reais — LOSS: `metragem_enviada` por cor ([RF-2])", () => {
+  const VARS = OPVC1596_CORES;
+  /** Uma linha de `modelos` como o select do Sheet a devolve (só o que `modelosReaisDe` lê): o OPVC1596 (fixture), com `cad` trocável. */
+  const linhaModelo = linhaModeloOpvc1596;
+  const enviadasDe = (m: any) => Object.fromEntries(m.materiais.flatMap((x: any) => x.variantes.map((v: any) => [v.variante_tecido_id, v.metragem_enviada])));
+  const cadCom = cadOpvc;
+
+  it("card cortado: cada cor recebe o número da Explosão (OPVC1596 127,8 / 247 / 167)", () => {
+    const [mr] = modelosReaisDe([linhaModelo()], []);
+    expect(enviadasDe(mr)).toEqual({ v1: 127.8, v2: 247, v3: 167 });
+  });
+
+  it("[RF-2] cortado com enviada > 0 em UMA cor só: essa recebe o número e as outras 0 (cor sem linha ou com 0 na Explosão) — nunca null", () => {
+    const so1 = linhaModelo({ cad: cadCom(true, [{ variante_tecido_id: "v2", metragem_enviada: 247 }]) });
+    expect(enviadasDe(modelosReaisDe([so1], [])[0])).toEqual({ v1: 0, v2: 247, v3: 0 });
+    const comZero = linhaModelo({ cad: cadCom(true, [{ variante_tecido_id: "v1", metragem_enviada: 0 }, { variante_tecido_id: "v2", metragem_enviada: 247 }, { variante_tecido_id: "v3", metragem_enviada: null }]) });
+    expect(enviadasDe(modelosReaisDe([comZero], [])[0])).toEqual({ v1: 0, v2: 247, v3: 0 });
+  });
+
+  it("card NÃO cortado (mesmo com linhas na Explosão) e cortado SEM nenhuma enviada > 0 (§9): null em todas as cores", () => {
+    const naoCortado = linhaModelo({ cad: cadCom(false, [{ variante_tecido_id: "v1", metragem_enviada: 127.8 }]) });
+    expect(enviadasDe(modelosReaisDe([naoCortado], [])[0])).toEqual({ v1: null, v2: null, v3: null });
+    const semEnviada = linhaModelo({ cad: cadCom(true, [{ variante_tecido_id: "v1", metragem_enviada: 0 }, { variante_tecido_id: "v2", metragem_enviada: null }]) });
+    expect(enviadasDe(modelosReaisDe([semEnviada], [])[0])).toEqual({ v1: null, v2: null, v3: null });
+    expect(enviadasDe(modelosReaisDe([linhaModelo({ cad: [] })], [])[0])).toEqual({ v1: null, v2: null, v3: null });  // sem CAD
+    expect(enviadasDe(modelosReaisDe([linhaModelo({ cad: undefined })], [])[0])).toEqual({ v1: null, v2: null, v3: null });
+  });
+
+  it("a chave é (tipo, número, cor): enviada de OUTRO bloco da Explosão não vaza para o Tecido 1; linha sem variante é ignorada; duplicata da mesma cor SOMA (group by do servidor)", () => {
+    const forro = { tipo: "forro", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v1", metragem_enviada: 999 }] };
+    const outroBloco = linhaModelo({ cad: [{ enviado_corte: true, cad_tecidos: [forro, { tipo: "tecido", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v2", metragem_enviada: 50 }, { variante_tecido_id: null, metragem_enviada: 70 }] }] }] });
+    expect(enviadasDe(modelosReaisDe([outroBloco], [])[0])).toEqual({ v1: 0, v2: 50, v3: 0 }); // o 999 é do forro; o 70 sem variante não conta
+    const dupla = linhaModelo({ cad: [{ enviado_corte: true, cad_tecidos: [
+      { tipo: "tecido", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v1", metragem_enviada: 10 }] },
+      { tipo: "tecido", numero: 1, consumo_cad: 0, cad_tecido_variantes: [{ variante_tecido_id: "v1", metragem_enviada: 5.5 }] }] }] });
+    expect(enviadasDe(modelosReaisDe([dupla], [])[0]).v1).toBeCloseTo(15.5, 9);
+  });
+
+  it("`slotDeModeloReal`: o card cortado leva o número (0 inclusive) para a variante; o não cortado NÃO ganha a chave (a árvore segue idêntica à de antes)", () => {
+    const cortado = slotDeModeloReal(modelosReaisDe([linhaModelo({ cad: cadCom(true, [{ variante_tecido_id: "v2", metragem_enviada: 247 }]) })], [])[0], 0);
+    expect(cortado.materiais[0].variantes.map((v) => [v.variante_tecido_id, v.metragem_enviada])).toEqual([["v1", 0], ["v2", 247], ["v3", 0]]);
+    const aberto = slotDeModeloReal(modelosReaisDe([linhaModelo({ cad: cadCom(false, []) })], [])[0], 0);
+    for (const v of aberto.materiais[0].variantes) expect("metragem_enviada" in v, v.variante_tecido_id ?? "").toBe(false);
+  });
+
+  // ── O1 (revisão da T4): sem a T5 o card cortado seguia pelo plano — OPVC1596 mostrava 88,2 m "em aberto" fantasma no Modo Plano ──
+  const arvoreDe = (linha: any): PtArvore => semearComModelos({ colecao_id: "c", tipo: "orcamento", buckets: [], modelos: modelosReaisDe([linha], []) });
+  /** O que o Modo Plano faz por cor: PLAN ao vivo (árvore) − o que o card cortado já baixou (a baixa = a enviada, 541,8 no OPVC1596, 3 baixas de 247 + 127,8 + 167). */
+  const modoPlano = (arv: PtArvore) => {
+    const nec = necVivoPorVariante(arv);
+    return VARS.map(([id, , , env]) => linhaResumoAoVivo({ planRascunho: nec.get(id) ?? 0, fisico_m: 0, prev_receb_m: 0, reserva_outras_m: 0, cortado_baixado_m: env }));
+  };
+  const soma = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+  it("O1: OPVC1596 — a necessidade ao vivo é a ENVIADA (541,8 m) e o 'em aberto' do Modo Plano é 0 (não 88,2)", () => {
+    const arv = arvoreDe(linhaModelo());
+    const nec = necVivoPorVariante(arv);
+    expect([nec.get("v1"), nec.get("v2"), nec.get("v3")]).toEqual([127.8, 247, 167]);
+    expect(soma([...nec.values()])).toBeCloseTo(OPVC1596_ENVIADA_TOTAL, 9);
+    const linhas = modoPlano(arv);
+    expect(soma(linhas.map((l) => l.plan))).toBeCloseTo(OPVC1596_ENVIADA_TOTAL, 9); // PLAN exibido = a enviada
+    expect(soma(linhas.map((l) => l.compr))).toBe(0);                      // nada a comprar: o card cortado já baixou tudo
+    expect(soma(linhas.map((l) => l.sob))).toBe(0);
+  });
+
+  it("O1 (controle): SEM a metragem enviada (a leitura do Sheet sem `cad_tecido_variantes`) o Modo Plano mostraria o fantasma — plano com perda 630 − baixado 541,8 = 88,2 m em aberto", () => {
+    const semLeitura = arvoreDe(linhaModelo({ cad: [{ enviado_corte: true, cad_tecidos: [{ tipo: "tecido", numero: 1, consumo_cad: 0 }] }] }));
+    const linhas = modoPlano(semLeitura);
+    expect(soma(linhas.map((l) => l.plan))).toBeCloseTo(OPVC1596_PLANO_COM_PERDA_TOTAL, 9);
+    const nec = necVivoPorVariante(semLeitura);
+    const aberto = soma(VARS.map(([id, , , env]) => Math.max(0, nec.get(id)! - env)));
+    expect(aberto).toBeCloseTo(88.2, 9);                                   // 82,2 + 5 + 1: o "a comprar" fantasma que a T5 elimina
+  });
+
+  it("O1: a metragem enviada sobrevive ao merge com o plano salvo (a árvore que a tela mostra é `mergeArvore(seed, salvo)`; o plano salvo vem do servidor SEM a chave)", () => {
+    const seed = arvoreDe(linhaModelo());
+    const semChave = (v: PtVariante): PtVariante => { const { metragem_enviada: _m, ...r } = v; return r; };
+    const slotSalvo = { ...seed.subcolecoes[0].linhas[0].slots[0], materiais: seed.subcolecoes[0].linhas[0].slots[0].materiais.map((m) => ({ ...m, variantes: m.variantes.map(semChave) })) };
+    const salvo: PtArvore = { ...seed, subcolecoes: [{ ...seed.subcolecoes[0], linhas: [{ ...seed.subcolecoes[0].linhas[0], slots: [slotSalvo] }] }] };
+    const merged = mergeArvore(arvoreDe(linhaModelo()), salvo);
+    expect(merged.subcolecoes[0].linhas[0].slots[0].materiais[0].variantes.map((v) => v.metragem_enviada)).toEqual([127.8, 247, 167]);
+    expect(soma([...necVivoPorVariante(merged).values()])).toBeCloseTo(OPVC1596_ENVIADA_TOTAL, 9);
   });
 });

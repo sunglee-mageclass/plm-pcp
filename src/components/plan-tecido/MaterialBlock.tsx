@@ -16,7 +16,7 @@ import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useArtigosTecido } from "@/lib/plan-tecido/useArtigosTecido";
 import { useCoresCombos } from "@/lib/plan-tecido/useCoresCombos";
-import { varKey, fmtMetros, dedupVariantes, somaTamanhosDivergente, rotuloGrupoTecido } from "@/lib/plan-tecido/calc";
+import { varKey, fmtMetros, dedupVariantes, somaTamanhosDivergente, rotuloGrupoTecido, clampLoss, metrosDaVariante } from "@/lib/plan-tecido/calc";
 import type { PtMaterial, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 import { AtendeAPopover } from "./AtendeAPopover";
 import { atendimentoDoBloco } from "@/lib/plan-tecido/atendimento";
@@ -345,11 +345,11 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
           </select>
           {!readOnly && <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={onRemove}><X className="h-3 w-3" /></Button>}
         </div>
-        <div className="mt-1.5 flex items-center gap-2">
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
           {categoriaNome && (
             <span className="shrink-0 rounded-full border bg-background px-2 py-0.5 text-[10px] text-muted-foreground" title="Categoria do tecido (cadastro)">{categoriaNome}</span>
           )}
-          <div className="ml-auto flex items-center gap-1 text-xs">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs">
             {/* Fonte do consumo (item 3c): quando o CAD tem consumo preenchido (>0) ele VENCE o BOM
                 do Dev e o plano — marcador "CAD" com tooltip, sem poluir. */}
             {(Number(material.consumo_cad) || 0) > 0 && (
@@ -358,11 +358,18 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             <span className="text-muted-foreground">consumo</span>
             <NumberInput disabled={readOnly} blankZero placeholder="0" className="h-7 w-16 text-right max-md:h-11 max-md:text-base" value={material.consumo} data-colab-path={`pt-consumo:${material.id ?? `${material.tipo}#${material.numero}`}`} onChange={(e) => onChange({ ...material, consumo: Number(e.target.value) || 0 })} />
             <span className="text-muted-foreground">m/pç</span>
+            {/* LOSS do tecido (17/dez): a perda % do material — conta no consumo (consumo × (1 + perda/100)) em toda a necessidade de compra. Vaga SEM card: editável (0..100, vazio = 0 — `clampLoss`);
+                COM card a perda é a do card (modelo_tecidos.loss_percent) e só se muda no Planejamento — o campo fica travado, com a explicação no hover (o span cobre o hover do campo desabilitado). */}
+            <span className="ml-1 text-muted-foreground">perda</span>
+            <span title={comCard ? "a perda vem do card — edite no Planejamento" : undefined}>
+              <NumberInput disabled={readOnly || comCard} blankZero placeholder="0" title={comCard ? "a perda vem do card — edite no Planejamento" : undefined} className="h-7 w-14 text-right max-md:h-11 max-md:text-base" value={material.loss_percent} data-colab-path={`pt-loss:${material.id ?? `${material.tipo}#${material.numero}`}`} onChange={(e) => onChange({ ...material, loss_percent: clampLoss(e.target.value) })} />
+            </span>
+            <span className="text-muted-foreground">%</span>
           </div>
         </div>
         {/* consumo 0 zera reserva/comprometido/a comprar em silêncio (auditoria jul/2026:
             um card foi à explosão contando 0) — aviso honesto no lugar do silêncio. */}
-        {(Number(material.consumo) || 0) <= 0 && material.artigo_id && (
+        {(Number(material.consumo) || 0) <= 0 && material.artigo_id && !material.variantes.some((v) => v.metragem_enviada != null) && (
           <p className="mt-1 text-[10px] font-medium text-amber-700">consumo não preenchido — este {material.tipo === "forro" ? "forro" : "tecido"} conta 0 m nas contas</p>
         )}
 
@@ -457,6 +464,7 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
               ? { texto: "não usada", className: "rounded bg-muted px-1 text-[9px] font-medium text-muted-foreground", dica: ehT1 ? "Cor sem peças: não vai para o card. Digite as peças para usar." : "Cor sem peças: não vai para o card." }
               : null;
             const seloPrincipal = selos[0] ?? seloNaoUsada;
+            const chipCortado = !fantasma && v.metragem_enviada != null ? `CORTADO · ${fmtMetros(v.metragem_enviada)} m` : null;
             // "+N" = selos informativos restantes + todos os avisos (os extras só aparecem no hover do ícone).
             const extras = [...selos.slice(1).map((s) => s.texto), ...avisos];
             return (
@@ -477,8 +485,10 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                 <span className="flex min-w-0 flex-1 flex-col justify-center" title={nomeVariante(v)}>
                   <span className="block truncate">{cor}</span>
                   <span className="block min-h-[14px] truncate text-[10px] leading-tight text-muted-foreground">{apelido || " "}</span>
-                  <span className="flex min-h-[14px] items-center">
-                    {seloPrincipal ? <span className={seloPrincipal.className} title={seloPrincipal.dica}>{seloPrincipal.texto}</span> : <span className="text-[9px]">{" "}</span>}
+                  <span className="flex min-h-[14px] min-w-0 items-center gap-1 overflow-hidden">
+                    {/* LOSS do tecido: card JÁ cortado — esta cor conta pela metragem ENVIADA à Explosão (0 = sem linha lá), não por consumo × peças. Não vem da cor "do grupo" (fantasma) de outro card. */}
+                    {chipCortado && <span className="shrink-0 whitespace-nowrap rounded bg-muted px-1 text-[10px]" title="Card já cortado: a necessidade desta cor é a metragem enviada à Explosão, não consumo × peças">{chipCortado}</span>}
+                    {seloPrincipal ? <span className={seloPrincipal.className} title={seloPrincipal.dica}>{seloPrincipal.texto}</span> : (!chipCortado && <span className="text-[9px]">{" "}</span>)}
                   </span>
                 </span>
                 {/* COLUNA PRÓPRIA do ícone de alerta vermelho (dono dez/2026), alinhada na ALTURA DO CAMPO pç
@@ -544,7 +554,7 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                     <span className="w-4 text-[9px] text-muted-foreground">pç</span>
                   </span>
                   <span className="flex items-center justify-end gap-1 text-[10px] tabular-nums text-muted-foreground">
-                    <span className="w-12 text-right">{fmtMetros((material.consumo || 0) * (fantasma ? 0 : (v.grade_total || 0)))}</span>
+                    <span className="w-12 text-right">{fmtMetros(metrosDaVariante(material, fantasma ? { grade_total: 0, multiplicador: v.multiplicador, metragem_enviada: null } : v))}</span>
                     <span className="w-4">m</span>
                   </span>
                 </span>

@@ -274,8 +274,9 @@ describe.skipIf(!RODA)("P-198 A no servidor — card reprovado fora da necessida
 
   it("anti-drift TS×SQL: necVivoPorVariante(arvoreDaDemanda(árvore, reprovados)) = nec_m da prévia; 'a comprar' vivo = déficit", async () => {
     await withTx(async (c) => {
-      // LOSS (T4): o TS passou a contar a PERDA e o card cortado pela ENVIADA — então o servidor tem de estar na 370000 (aplica nesta txn; no-op se já viva). Antes da T4 o teste
-      // embutia a perda no consumo e descartava as variantes dos cards cortados (desvio provisório T3/M4): agora a paridade COM cortado é exercida de verdade.
+      // LOSS (T4): o TS passou a contar a PERDA — então o servidor tem de estar na 370000 (aplica nesta txn; no-op se já viva). Antes da T4 o teste embutia a perda no consumo e descartava as
+      // variantes dos cards cortados (desvio provisório T3/M4); o filtro provisório saiu. ATENÇÃO: o alvo desta coleção (FALL 27) NÃO tem card cortado nem linha com enviada — aqui se prova a
+      // paridade COM a perda e o filtro de reprovado; a paridade COM cortado (a enviada) está no 8.f de tests/integration/loss-tecido.test.ts (RESORT 27 real + sintético).
       await aplicaLoss(c);
       const a = await alvo(c);
       for (const st of ["reprovado", null]) {

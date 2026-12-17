@@ -153,6 +153,21 @@ describe("loss-tecido T4 — custoMateriaisPrevisto = o custo do card (recompute
     ]);
     expect(custoMateriaisPrevisto(slot)).toBeCloseTo(36.19 + 21.24, 9);
   });
+  it("arredonda POR MATERIAL e NÃO só o total (T4-M1): 2 materiais de 0,125 → 0,13 + 0,13 = 0,26 — o arredondamento só do total daria round(0,25) = 0,25", () => {
+    // O caso acima não distingue: 36,19224 + 21,24 = 57,43224 → 57,43 dos dois jeitos. Aqui o arredondamento por material (0,125 → 0,13, meio para cima) soma 0,26 e o do total, 0,25:
+    // a mutação "round só no total" em `custoMateriaisPrevisto` tem de derrubar este teste (e o card — `recomputeBlock` — arredonda por bloco, então é o por material que vale).
+    const doisMeios = sl([
+      mt([], { preco_por_metro: 0.125, consumo: 1, loss_percent: 0 }),
+      mt([], { preco_por_metro: 0.125, consumo: 1, loss_percent: 0, tipo: "forro", numero: 1 }),
+    ]);
+    expect(custoMateriaisPrevisto(doisMeios)).toBeCloseTo(0.26, 9);
+    expect(Math.abs(custoMateriaisPrevisto(doisMeios) - 0.25)).toBeGreaterThan(0.005);
+    // cada material sozinho = o custo do card (`recomputeBlock`, 2 casas): a soma dos cards bate com a soma por material
+    const bloco = (n: number) => ({ ...makeEmptyBlocks()[0], artigo_id: "a1", consumo: n, loss_percent: 0 });
+    const card = recomputeBlock(bloco(1), { a1: { preco_por_metro: 0.125 } }).custo_previsto;
+    expect(card).toBeCloseTo(0.13, 9);
+    expect(custoMateriaisPrevisto(doisMeios)).toBeCloseTo(card + card, 9);
+  });
 });
 
 describe("loss-tecido T4 — linhaResumoAoVivo desconta o que o card cortado já baixou", () => {

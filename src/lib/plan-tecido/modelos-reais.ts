@@ -27,6 +27,21 @@ export function modelosReaisDe(modelosDb: ReadonlyArray<any> | null | undefined,
       const c = Number(ct?.consumo_cad) || 0;
       if (c > 0) cadConsumo.set(`${ct.tipo ?? "tecido"}|${Number(ct.numero) || 1}`, c);
     }
+    // LOSS do tecido (17/dez) — [RF-2]: card JÁ cortado (`cad.enviado_corte`) com ALGUMA metragem enviada à Explosão > 0 conta por ela, não pelo plano. `enviadas` = `${tipo}|${numero}|${variante}` → Σ da
+    // `cad_tecido_variantes.metragem_enviada` (só > 0; a duplicata soma, como o `group by` do ramo (b) do servidor). Cortado: TODA cor de cada material recebe o número da Explosão (`?? 0` = a cor
+    // não tem linha lá: o servidor também conta 0 para ela). Não cortado — ou cortado SEM nenhuma enviada > 0 (§9: segue pelo plano) — recebe `null` e a tela conta consumo × (1 + perda) × grade.
+    // MESMA regra de `marcadoresCortadoDo` (tests/integration/loss-helpers.ts), que prova a paridade tela × servidor (8.f).
+    const enviadas = new Map<string, number>();
+    for (const ct of (m.cad?.[0]?.cad_tecidos ?? []) as any[]) {
+      for (const cv of (ct?.cad_tecido_variantes ?? []) as any[]) {
+        const env = Number(cv?.metragem_enviada) || 0;
+        if (env > 0 && cv?.variante_tecido_id) {
+          const k = `${ct.tipo ?? "tecido"}|${Number(ct.numero) || 1}|${cv.variante_tecido_id}`;
+          enviadas.set(k, (enviadas.get(k) ?? 0) + env);
+        }
+      }
+    }
+    const cortado = !!m.cad?.[0]?.enviado_corte && enviadas.size > 0;
     const matByArtigo = new Map<string, ModeloRealMaterial>();
     const materialFor = (artigoId: string | null, artigoDet: any, refBlock: any): ModeloRealMaterial => {
       const key = artigoId ?? `__null_${refBlock?.numero ?? "x"}`;
@@ -64,7 +79,8 @@ export function modelosReaisDe(modelosDb: ReadonlyArray<any> | null | undefined,
       if (vs.length === 0) { materialFor(block.artigo_id ?? null, block.artigo, block); continue; }
       for (const v of vs) {
         const artigoReal = (v.variante?.artigo_id ?? block.artigo_id ?? null) as string | null;
-        materialFor(artigoReal, v.variante?.artigo, block).variantes.push({
+        const mat = materialFor(artigoReal, v.variante?.artigo, block);
+        mat.variantes.push({
           variante_tecido_id: v.variante_tecido_id,
           ordem: Number(v.ordem) || 0,
           multiplicador: Number(v.multiplicador) || 1,
@@ -73,6 +89,7 @@ export function modelosReaisDe(modelosDb: ReadonlyArray<any> | null | undefined,
           cor_id: (v.variante?.cor_id ?? null) as string | null,
           cor_apelido_id: (v.variante?.cor_apelido_id ?? null) as string | null,
           complementa_variante_ids: Array.isArray(v.complementa_variante_ids) ? (v.complementa_variante_ids as string[]) : null,
+          metragem_enviada: cortado ? (enviadas.get(`${mat.tipo}|${mat.numero}|${v.variante_tecido_id}`) ?? 0) : null,
         });
       }
     }

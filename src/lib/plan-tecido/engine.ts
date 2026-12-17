@@ -25,6 +25,14 @@ export function marcasDe(o: Partial<MarcasDaGrade> | null | undefined): MarcasDa
   return out;
 }
 
+/** Uma cor (variante) do BOM de um card real, como `modelosReaisDe` a monta. `metragem_enviada` (LOSS do tecido, 17/dez) = a metragem que a EXPLOSÃO enviou ao corte para esta cor, quando o card
+ *  da vaga JÁ foi cortado (`cad.enviado_corte` com alguma enviada > 0): então TODA cor do material recebe um número (0 = cor sem linha na Explosão — o servidor também conta 0 nela) e a tela
+ *  conta por ele (`metrosDaVariante`). `null` = card não cortado (ou cortado sem nenhuma enviada > 0): vale o plano, com a perda. Marcador SÓ de tela — o Salvar não o grava. */
+export type ModeloRealVariante = {
+  variante_tecido_id: string; ordem: number; multiplicador: number; cor_nome?: string | null; label?: string | null; cor_id?: string | null; cor_apelido_id?: string | null;
+  complementa_variante_ids?: string[] | null; metragem_enviada?: number | null;
+};
+
 // Modelo real mapeado do banco (BOM + grade + classificação), pronto p/ virar slot.
 export type ModeloRealMaterial = {
   tipo: "tecido" | "forro";
@@ -44,7 +52,7 @@ export type ModeloRealMaterial = {
   // cor_apelido_id (Lote A fix1 · I3): junto de cor_id, monta a MESMA chave `cor|apelido` que a distribuição salva usa
   // pra re-casar a cor PLANEJADA → real (`varKey`/`resolverChaveT1`); sem ele a chave viva ficava `cor_id|""` e nunca
   // batia com a salva `cor_id|apelido_id`.
-  variantes: { variante_tecido_id: string; ordem: number; multiplicador: number; cor_nome?: string | null; label?: string | null; cor_id?: string | null; cor_apelido_id?: string | null; complementa_variante_ids?: string[] | null }[];
+  variantes: ModeloRealVariante[];
 };
 export type ModeloReal = {
   id: string;
@@ -197,6 +205,9 @@ export function slotDeModeloReal(mr: ModeloReal, slotIndex: number): PtSlot {
           label: v.label ?? undefined,
           cor_id: v.cor_id ?? null,
           cor_apelido_id: v.cor_apelido_id ?? null,
+          // LOSS do tecido: a metragem enviada à Explosão (card cortado) viaja até a tela. Só entra a chave quando o card é cortado (número, 0 inclusive); no card não cortado a variante segue
+          // SEM a chave — a árvore (e o `igual()`/JSON que a compara) fica idêntica à de antes da frente; `metrosDaVariante` trata ausente = null.
+          ...(v.metragem_enviada != null ? { metragem_enviada: Number(v.metragem_enviada) || 0 } : {}),
           // Distribuição por produto (R3/R7): o casamento do BOM é o "atende a" fora do Tecido 1 (NULL = automático);
           // igual ao automático (EXATO — I4) OU mesma cor base sem ambiguidade no bloco (N2) volta NULL — PR11.
           ...(ehT1 ? {} : {
