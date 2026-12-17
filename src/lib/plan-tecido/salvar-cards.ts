@@ -358,7 +358,7 @@ export async function conduzirCriarCards(d: {
 }
 
 /** TRAVA de execução única do "Criar card(s)" (fix round 2): se já há uma passada em andamento (a chamada `plan_tecido_criar_cards` ainda não voltou, ou o Salvar prévio está no ar), uma 2ª entrada — um 2º Confirmar do
- *  diálogo, por exemplo — SAI LOGO, sem efeito (`"ocupado"`): `_plan_tecido_criar_card_core` não recusa vaga que já tem card (sobrescreve o vínculo e o 1º card ficaria órfão). `trava` é um ref (`{ current }`) que sobrevive aos renders;
+ *  diálogo, por exemplo — SAI LOGO, sem efeito (`"ocupado"`): `_plan_tecido_criar_card_core` recusa vaga que já tem card (`vaga_ja_tem_card`, E1 revisão final) e desfaz o LOTE INTEIRO da chamada (tudo ou nada) — esta trava evita o erro e o lote perdido do clique duplo/2º Confirmar na MESMA aba (a corrida entre 2 abas quem barra é o banco). `trava` é um ref (`{ current }`) que sobrevive aos renders;
  *  é solto sempre ao fim da passada, mesmo com erro. A passada que PARA no diálogo da sobra (`aguardando_sobra`) também solta a trava — Confirmar entra de novo, de propósito. */
 export async function criarCardsSeLivre<T>(trava: { current: boolean }, passada: () => Promise<T>): Promise<T | "ocupado"> {
   if (trava.current) return "ocupado";

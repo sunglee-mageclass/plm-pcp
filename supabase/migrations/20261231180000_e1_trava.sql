@@ -35,10 +35,10 @@
 --   Nada em auth/storage/realtime. Idempotente (2a vez = nenhuma DML).
 --
 -- DEPLOY: ANTES do SITE (o banco inteiro vai antes dele), depois da 175000 + 176000 (+ `_e1_autor_preencher_rodar`) e da CORRECAO (170000: lista aprovada, gerada DEPOIS do autor e rodada pelo kit) e em horario calmo; a ULTIMA do banco da E1 (depois dela a Entrada 250000 -> 260000 e, por ULTIMO, o SITE). Aplicar com psql -v ON_ERROR_STOP=1 -f <arquivo> (nunca \i dentro de BEGIN...ROLLBACK).
--- VOLTA (LIFO): 180000_down = o FREIO: SO `CREATE OR REPLACE FUNCTION` neutro (`RETURN NEW`; o gatilho e o indice FICAM) - nenhuma trava de tabela, instantaneo, qualquer hora (Ruling 46) ->
---   180000_down_drop (HORARIO CALMO: DROP INDEX toma AccessExclusive em modelo_tecidos, DROP TRIGGER em modelo_grades + ~23 tabelas de auth/storage/realtime via supautils, + DROP FUNCTION) -> [_e1_correcao_desfazer, se o dono mandar: so com a trava neutralizada]
---   -> 176000_down -> 175000_down -> 170000_down -> SITE -> 160000_down -> .... Nunca DROP TRIGGER/DROP INDEX no _down: eles prendem
---   gravacao/leitura na hora. Depois do _down o indice UNIQUE segue vivo (bloco repetido continua recusado: 23505).
+-- VOLTA (LIFO; o SITE volta PRIMEIRO): SITE -> Entrada 260000_down -> 250000_down -> 180000_down = o FREIO: SO `CREATE OR REPLACE FUNCTION` neutro (`RETURN NEW`; o gatilho e o indice FICAM) - nenhuma trava de tabela, instantaneo, qualquer hora (Ruling 46) ->
+--   [_e1_correcao_desfazer, se o dono mandar: so com a trava neutralizada] -> 176000_down (ANTES do 20261103100000_down da Modularidade: Ruling 80) -> 175000_down -> 170000_down -> 160000_down -> 150000_down -> 140000_down -> 130000_down.
+--   Os `_down_drop` sao opcionais, DEPOIS de todos os `_down`, em HORARIO CALMO (DROP INDEX toma AccessExclusive em modelo_tecidos, DROP TRIGGER em modelo_grades + ~23 tabelas de auth/storage/realtime via supautils, + DROP FUNCTION):
+--   180000_down_drop ANTES do 175000_down_drop (Ruling 88). Nunca DROP TRIGGER/DROP INDEX no _down: eles prendem gravacao/leitura na hora. Depois do _down o indice UNIQUE segue vivo (bloco repetido continua recusado: 23505).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public.fn_modelo_grade_fecha()
 --     ANTES  (ausente: funcao NOVA) | NEUTRA 722e9a3f129aec2d6ecdf2b2c45bc8b0 (so depois do _down)

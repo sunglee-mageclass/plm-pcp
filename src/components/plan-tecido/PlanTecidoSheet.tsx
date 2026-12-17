@@ -1717,7 +1717,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // O "Criar card(s)" de fato (E1 delta da SOBRA: pergunta ANTES do RPC, como o Salvar). `conf` = o que o diálogo "Criar N card(s)?" confirmou. O pedido (`criarPendenteRef`) é guardado ANTES do Salvar prévio: se o plano editado
   // tem sobra, o Salvar PARA no diálogo da sobra (aberto como "criar"), a seleção FICA e Confirmar chama esta função de novo (já com as confirmações) — salva e cria; Cancelar solta o pedido. `conduzirCriarCards` (puro, testado) decide o passo.
   async function executarCriarCards(conf: { elegiveis: string[]; pulados: string[]; semDados: number }) {
-    // execução ÚNICA: se já há uma passada em andamento (RPC ainda não voltou, Salvar prévio no ar), esta sai SEM efeito — senão o mesmo card seria criado 2× (o core não recusa vaga que já tem card)
+    // execução ÚNICA: se já há uma passada em andamento (RPC ainda não voltou, Salvar prévio no ar), esta sai SEM efeito — senão a 2ª passada pediria o mesmo card 2× e o banco (`vaga_ja_tem_card`, E1 revisão final) recusaria o LOTE INTEIRO dela
     await criarCardsSeLivre(criandoRef, () => passadaDoCriarCards(conf));
   }
   async function passadaDoCriarCards(conf: { elegiveis: string[]; pulados: string[]; semDados: number }) {
