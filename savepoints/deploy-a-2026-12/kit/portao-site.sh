@@ -17,7 +17,7 @@ set -euo pipefail
 umask 077
 . "$(dirname "$0")/lib-kit.sh"
 case "${1:-}" in "") ;; *) die "uso: ./portao-site.sh   (sem argumentos: o npm ci é sempre feito na cópia)" ;; esac
-trap kit_limpa_segredo_tmp EXIT   # apaga o arquivo temporário da conferência de segredos ao sair (por qualquer caminho)
+trap 'kit_limpa_segredo_tmp; kit_limpa_pgpass' EXIT   # apaga o arquivo temporário da conferência de segredos ao sair (por qualquer caminho)
 db_init
 cd "$ROOT"
 

@@ -1,6 +1,6 @@
 -- DEPLOY A (grade E1 + Entrada da OC Tecido + Integração pai por cor; 16 migrations) — PASSO 0 (SÓ LEITURA).
 -- Rodar:  ./passo0.sh   (o passo0.sh lê a URL de ~/.sistrama/producao-db-url, confere o git e passa os pinos pelo -v pins=...)
---   psql "$DB" -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -f passo0.sql
+--   psql -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -f passo0.sql
 -- É uma transação BEGIN TRANSACTION READ ONLY (o servidor RECUSA qualquer escrita) e termina em ROLLBACK. NENHUM md5 está escrito aqui: vêm do pins.txt (-v pins=...), que o repin.sh deriva
 -- do TEXTO das 16 migrations (bloco ACCEPTED-MD5 dos cabeçalhos; `deriva-pins.pl`). O molde é o do 61º, estendido para uma CADEIA de 16 migrations (várias funções são redefinidas 2 ou 3 vezes:
 -- o estado de cada migration sai da posição do md5 VIVO na cadeia ANTES -> DEPOIS(1) -> DEPOIS(2)...), mais o Passo 0 do pai-cor (passo0-paicor.sql) absorvido aqui.

@@ -2,7 +2,7 @@
 -- A guarda de dados da 180000 aborta se (a) alguma linha de modelo_grades tem total (NULL = 0) <> soma dos tamanhos E não é uma sobra confirmada válida (`correcao_pendente: N linhas`) ou (b) existe bloco
 -- repetido em modelo_tecidos (`bloco_duplicado: N grupos`). Este arquivo faz as MESMAS contas, ANTES, para o kit parar com uma mensagem clara (e a lista dos cards) em vez do erro cru da migration.
 -- Só vale com a 175000 + 176000 aplicadas (usa `_e1_sobra_aceita` e `_e1_tamanhos_loja`).
---   psql "$DB" -X -q -v ON_ERROR_STOP=1 -f pendentes-180000.sql      (o ida.sh passa PGOPTIONS='-c default_transaction_read_only=on')
+--   psql -X -q -v ON_ERROR_STOP=1 -f pendentes-180000.sql      (o ida.sh passa PGOPTIONS='-c default_transaction_read_only=on')
 \set ON_ERROR_STOP on
 \pset null '(nulo)'
 \pset pager off

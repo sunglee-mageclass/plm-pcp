@@ -192,7 +192,7 @@ gera_sql_correcao() {   # $1 = linhas.txt  $2 = hash aprovado  $3 = onde gravar 
 
 confere_pendentes_180000() {   # o que a trava recusaria hoje (mesmas contas da guarda da 180000), ANTES de aplicá-la
   local o p d
-  o="$(PGOPTIONS='-c default_transaction_read_only=on' psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$KIT/pendentes-180000.sql" 2>&1)" || { printf '%s\n' "$o" | tail -20; die "não consegui conferir o que a trava recusaria"; }
+  o="$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -q -v ON_ERROR_STOP=1 -f "$KIT/pendentes-180000.sql" 2>&1)" || { printf '%s\n' "$o" | tail -20; die "não consegui conferir o que a trava recusaria"; }
   p="$(resultado "$o" pendentes_180000)"; d="$(resultado "$o" blocos_duplicados)"
   if [ "${p:-x}" != "0" ] || [ "${d:-x}" != "0" ]; then
     { printf '%s\n' "$o" | grep -v '^RESULTADO' | cut -c1-230; } || true

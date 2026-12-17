@@ -30,11 +30,11 @@ echo ">>> 1/3 texto das funções que a ida troca (só SELECT) -> $OUT/funcoes-a
 SIGS="$(pins_blob | awk -F'|' '$1=="FN"{print $3}' | LC_ALL=C sort -u)"
 [ -n "$SIGS" ] || falhou "o pins.txt não trouxe nenhuma função (rode ./repin.sh)"
 LISTA_SIGS="$(printf '%s\n' "$SIGS" | sed "s/'/''/g; s/^/'/; s/\$/'/" | paste -sd, -)"
-N_ESPERADO="$(psql "$DB" -X -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM unnest(ARRAY[$LISTA_SIGS]) AS s WHERE to_regprocedure(s) IS NOT NULL")" || falhou "falhou o passo 1 (conexão?)"
+N_ESPERADO="$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM unnest(ARRAY[$LISTA_SIGS]) AS s WHERE to_regprocedure(s) IS NOT NULL")" || falhou "falhou o passo 1 (conexão?)"
 # as que JÁ existem hoje (ANTES = md5, não "-"): todas têm de estar lá (20 no Deploy A); as novas só existem se a ida já passou
 N_MIN="$(pins_blob | awk -F'|' '$1=="FN" && !($3 in vistas) { vistas[$3]=1; if ($4 != "-") n++ } END { print n+0 }')"
 [ "$N_ESPERADO" -ge "$N_MIN" ] || falhou "só $N_ESPERADO das funções da entrega existem no banco alvo (esperado ao menos $N_MIN, as que já existem hoje): este NÃO é o banco esperado"
-psql "$DB" -X -At -v ON_ERROR_STOP=1 -c "
+psql -X -At -v ON_ERROR_STOP=1 -c "
 SELECT '-- ' || p.oid::regprocedure::text || ' md5=' || md5(pg_get_functiondef(p.oid)) || ' em ' || now()::text || E'\n' || pg_get_functiondef(p.oid) || E';\n'
 FROM pg_proc p WHERE p.oid IN (SELECT to_regprocedure(s) FROM unnest(ARRAY[$LISTA_SIGS]) AS s)
 ORDER BY p.proname, p.oid::regprocedure::text" > "$OUT/funcoes-antes.sql" || falhou "falhou o passo 1"
@@ -71,13 +71,13 @@ else
   DB_DOCKER="${KIT_ENSAIO_DB_DOCKER:-$DB}"   # KIT_ENSAIO_DB_DOCKER só vale no modo ensaio (KIT_ENSAIO=1): de dentro do container o banco de ensaio tem outro endereço
   if [ "$DB_DOCKER" != "$DB" ]; then
     # (só no ensaio) o endereço do container difere: o texto das funções (psql do Mac, $DB) e o dump (container, $DB_DOCKER) TÊM de sair do MESMO banco: mesmo nome de banco e mesmo system_identifier
-    ID_HOST="$(psql "$DB" -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()" 2>/dev/null || true)"
-    ID_DOCKER="$(DBURL="$DB_DOCKER" docker exec -e DBURL supabase_db_banco-local sh -c 'psql "$DBURL" -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()"' 2>/dev/null || true)"
+    ID_HOST="$(psql -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()" 2>/dev/null || true)"
+    ID_DOCKER="$(docker_com_pg "$DB_DOCKER" psql -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()" 2>/dev/null || true)"
     mesmo_banco "$ID_HOST" "$ID_DOCKER" || falhou "KIT_ENSAIO_DB_DOCKER aponta para OUTRO banco que o do psql (ou não consegui conferir): o texto das funções e o dump têm de sair do mesmo banco"
   fi
   docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^supabase_db_banco-local$' \
     || falhou "o container supabase_db_banco-local não está rodando (o pg_dump do Mac é 15 e recusa o servidor 17). Suba o Docker, ou rode ./backup.sh --sem-dump se você decidir seguir sem o dump completo"
-  if DBURL="$DB_DOCKER" docker exec -e DBURL supabase_db_banco-local sh -c 'pg_dump "$DBURL" --schema=public --schema=auth --no-owner -Fc' > "$OUT/prod-public-auth.dump"; then
+  if docker_com_pg "$DB_DOCKER" pg_dump --schema=public --schema=auth --no-owner -Fc > "$OUT/prod-public-auth.dump"; then
     [ -s "$OUT/prod-public-auth.dump" ] || falhou "o pg_dump saiu vazio"
   else
     falhou "o pg_dump falhou (rede/versão/permissão). Rode de novo, ou ./backup.sh --sem-dump se você decidir seguir sem o dump completo"

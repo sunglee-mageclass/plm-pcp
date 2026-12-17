@@ -22,7 +22,7 @@ hash_do_arquivo() {   # $1 = linhas.txt  ->  "<hash> <n>" (calculado PELO BANCO,
     cat "$arq"
     printf '%s\n' "\$kitlista\$, E'\\n') AS l WHERE l <> '';"
   } > "$sql"
-  PGOPTIONS='-c default_transaction_read_only=on' psql "$DB" -X -At -v ON_ERROR_STOP=1 -f "$sql" || { rm -f "$sql"; die "não consegui calcular o hash da lista (a 170000 está aplicada?)"; }
+  PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -f "$sql" || { rm -f "$sql"; die "não consegui calcular o hash da lista (a 170000 está aplicada?)"; }
   rm -f "$sql"
 }
 
@@ -47,9 +47,9 @@ mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
 mkdir "$PASTA" && chmod 700 "$PASTA"
 
 echo ">>> a lista inteira (só leitura) -> $PASTA/lista.txt"
-PGOPTIONS='-c default_transaction_read_only=on' psql "$DB" -X -At -v ON_ERROR_STOP=1 -f "$ROOT/$LISTA_CORRECAO_SQL" > "$PASTA/lista.txt" || die "a consulta da lista falhou (a 170000 está aplicada?)"
+PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -f "$ROOT/$LISTA_CORRECAO_SQL" > "$PASTA/lista.txt" || die "a consulta da lista falhou (a 170000 está aplicada?)"
 echo ">>> o arquivo canônico (uma linha por card ELEGÍVEL) -> $PASTA/linhas.txt"
-PGOPTIONS='-c default_transaction_read_only=on' psql "$DB" -X -At -v ON_ERROR_STOP=1 \
+PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 \
   -c 'SELECT linha FROM public._e1_correcao_lista() WHERE elegivel ORDER BY linha COLLATE "C"' > "$PASTA/linhas.txt" || die "a consulta das linhas canônicas falhou"
 HN="$(hash_do_arquivo "$PASTA/linhas.txt")"
 HASH="${HN% *}"; N="${HN#* }"

@@ -163,6 +163,58 @@ alvo_e_producao() {
 url_menciona_producao() { case "$1" in *"$PROD_REF"*) return 0 ;; esac; return 1; }
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# CONEXÃO SEM SENHA NO ARGV (revisão de segurança, 17/dez): a URL de produção tem a SENHA; "psql <URL>" a deixaria na linha de comando, visível em `ps` para qualquer usuário da máquina.
+# O kit separa a URL em host/porta/usuário/banco (+ sslmode) e passa a SENHA por um PGPASSFILE temporário (mktemp, chmod 600, só esse arquivo, apagado no EXIT/INT/TERM). Todo `psql` do kit é chamado
+# SEM string de conexão (lê PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSFILE do ambiente do processo). A URL/senha nunca é impressa (db_alvo_seguro mostra só host:porta/banco).
+# ---------------------------------------------------------------------------------------------------------------------
+KIT_PGPASS_ARQ=""
+kit_limpa_pgpass() { if [ -n "${KIT_PGPASS_ARQ:-}" ]; then rm -f "$KIT_PGPASS_ARQ"; fi; KIT_PGPASS_ARQ=""; }
+# separa a URL em KPG_HOST/KPG_PORT/KPG_USER/KPG_PASS/KPG_DB/KPG_SSL (libpq: o userinfo vai até o ÚLTIMO "@"; %xx é decodificado). $1 = URL. 1 = formato inesperado.
+kit_pg_de_url() {
+  local u="$1" rest query="" userinfo hostpath hostport db="" user pass="" host port
+  case "$u" in postgres://*|postgresql://*) ;; *) return 1 ;; esac
+  case "$u" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  rest="${u#*://}"
+  case "$rest" in *\?*) query="${rest#*\?}"; rest="${rest%%\?*}" ;; esac
+  case "$rest" in *@*) ;; *) return 1 ;; esac
+  userinfo="${rest%@*}"; hostpath="${rest##*@}"
+  hostport="${hostpath%%/*}"
+  case "$hostpath" in */*) db="${hostpath#*/}" ;; esac
+  user="${userinfo%%:*}"
+  case "$userinfo" in *:*) pass="${userinfo#*:}" ;; esac
+  host="${hostport%%:*}"; port=5432
+  case "$hostport" in *:*) port="${hostport##*:}" ;; esac
+  [ -n "$host" ] && [ -n "$user" ] || return 1
+  case "$port" in ""|*[!0-9]*) return 1 ;; esac
+  KPG_HOST="$host"; KPG_PORT="$port"
+  KPG_USER="$(decodifica_percent "$user")"; KPG_PASS="$(decodifica_percent "$pass")"; KPG_DB="$(decodifica_percent "${db:-postgres}")"
+  KPG_SSL=""
+  case "&$query&" in *"&sslmode="*) KPG_SSL="${query#*sslmode=}"; KPG_SSL="${KPG_SSL%%&*}" ;; esac
+  case "$KPG_SSL" in ""|disable|allow|prefer|require|verify-ca|verify-full) ;; *) return 1 ;; esac
+  return 0
+}
+kit_esc_pgpass() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g'; }
+kit_cria_pgpass() {
+  local f
+  kit_limpa_pgpass
+  f="$(umask 077; mktemp "${TMPDIR:-/tmp}/kitA-pgpass.XXXXXX")" || return 1
+  chmod 600 "$f"
+  # (a senha entra no arquivo por pipe/redirecionamento de builtin: nunca no argv de um programa externo)
+  printf '%s:%s:%s:%s:%s\n' "$(kit_esc_pgpass "$KPG_HOST")" "$(kit_esc_pgpass "$KPG_PORT")" "$(kit_esc_pgpass "$KPG_DB")" "$(kit_esc_pgpass "$KPG_USER")" "$(kit_esc_pgpass "$KPG_PASS")" > "$f"
+  KIT_PGPASS_ARQ="$f"; export PGPASSFILE="$f"
+}
+# Roda um comando DENTRO do container com a conexão por variáveis PG* (nem o `docker` no host nem o pg_dump/psql no container levam a URL/senha no argv: só os NOMES das variáveis). $1 = URL como o CONTAINER a enxerga.
+docker_com_pg() {
+  local url="$1"; shift
+  (
+    kit_pg_de_url "$url" || { echo "PARE: não consegui separar a URL do banco para o container (formato inesperado; a senha não é mostrada)" >&2; exit 1; }
+    export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGPASSWORD="$KPG_PASS" PGDATABASE="$KPG_DB"
+    if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE supabase_db_banco-local "$@"
+    else exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE supabase_db_banco-local "$@"; fi
+  )
+}
+
 # URL do banco de PRODUÇÃO: SÓ de $HOME/.sistrama/producao-db-url (decisão do dono, 16/dez; os kits até o 61º liam /tmp/dburl.txt, que aponta para produção e já causou 2 incidentes de teste).
 # Arquivo AUSENTE = PARE (nada foi feito). NUNCA /tmp/dburl.txt, NUNCA o .env. Fora do modo ensaio o alvo TEM de ser o banco de produção (ref no usuário ou no host); KIT_ENSAIO_DBURL_FILE só no modo ensaio.
 db_init() {
@@ -193,6 +245,20 @@ db_init() {
   elif ! alvo_e_producao "$DB"; then
     die "o alvo ($(db_alvo_seguro "$DB")) NÃO é reconhecido como o banco de PRODUÇÃO (precisa ser o host db.$PROD_REF.supabase.co, ou *.pooler.supabase.com com o usuário postgres.$PROD_REF, sem host=/hostaddr=/port=/service= na query): não faço nada. Confira o conteúdo de $DBURL_FILE (sem colar a senha em lugar nenhum)."
   fi
+  # Conexão por VARIÁVEIS + PGPASSFILE (a senha NÃO vai no argv do psql). Variáveis de ambiente do libpq que poderiam mudar o alvo/segurança são LIMPAS antes.
+  kit_pg_de_url "$DB" || die "não consegui separar a URL do banco em host/porta/usuário/banco (formato inesperado; a senha não é mostrada)"
+  if [ "$MODO_ENSAIO" != "1" ]; then
+    case "$KPG_HOST" in "db.${PROD_REF}.supabase.co"|*.pooler.supabase.com) ;; *) die "o host extraído da URL ($KPG_HOST) não é o de produção: não faço nada" ;; esac
+    case "$KPG_USER" in postgres|"postgres.${PROD_REF}") ;; *) die "o usuário extraído da URL não é o esperado para a produção: não faço nada" ;; esac
+  fi
+  unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSWORD PGOPTIONS PGTARGETSESSIONATTRS PGSSLCERT PGSSLKEY PGSSLROOTCERT PGSSLCRL PGSYSCONFDIR PGREQUIREAUTH PGCHANNELBINDING PGKRBSRVNAME PGGSSLIB
+  export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGDATABASE="$KPG_DB"
+  if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; else unset PGSSLMODE; fi
+  kit_cria_pgpass || die "não consegui criar o arquivo temporário de senha (PGPASSFILE)"
+  KPG_PASS=""   # a senha só fica no PGPASSFILE (chmod 600, apagado ao sair)
+  # o PGPASSFILE some em QUALQUER saída (inclusive Ctrl+C/kill); script com trap de EXIT próprio chama kit_limpa_pgpass nele
+  trap 'exit 130' INT; trap 'exit 143' TERM
+  [ -n "$(trap -p EXIT)" ] || trap 'kit_limpa_pgpass' EXIT
   # Só o destino (host:porta/banco), SEM usuário nem senha: para você conferir ONDE o script vai agir.
   echo "banco alvo: $(db_alvo_seguro "$DB")$( [ "$MODO_ENSAIO" = "1" ] && echo '   [ENSAIO — não é produção]')"
 }
@@ -349,7 +415,7 @@ preflight_git() {
 
 # Roda o Passo 0 (SQL só leitura) passando os pinos do pins.txt. Saída inteira em stdout; erro de conexão/SQL = exit != 0.
 roda_passo0() {
-  psql "$DB" -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -f "$PASSO0_SQL"
+  psql -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -f "$PASSO0_SQL"
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -371,7 +437,7 @@ aplica_sql() {
     t0="$(agora_s)"
     set +e
     # (a tela esconde os avisos de rotina "já existe / não existe, skipping" e as linhas LOCATION; o LOG ($tmp, depois $log) guarda tudo)
-    psql "$DB" -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
+    psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
     rc="${PIPESTATUS[0]}"
     set -e
     t1="$(agora_s)"; DURACAO_ULTIMA="$(dur_s "$t0" "$t1")"
