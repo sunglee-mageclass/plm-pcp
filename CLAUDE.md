@@ -2633,8 +2633,8 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   `integracao_linhas` vazia (PARE se não); volta LIFO `320000` → `310000` → `300000`. Detalhe e md5 na invariante 14 › "Release PC — pai por cor".
   **Ondas de correção pós-Debugger (16/dez; relatório `.superpowers/sdd/2026-12-16-e1-sobra-delta/debugger-fix-report.md`) — só site/teste, exceto a O-1:** (C-009/C-015)
   **proporção mudada com o "Cálculo automático" desligado e cor com sobra CONFIRMADA** leva o BOM junto (`proporcaoMudouComMarca`, `ficha-calc.ts` →
-  `gravaPelaProporcao` no `capturar`) e o `_e1_grade_gravar` recusa com `grade_nao_fecha` (cor + os dois números); **NÃO há guarda no servidor para
-  `modelos.proporcoes` gravado SOZINHO** (cabeçalho pela API sem o BOM não confere a marca — débito descrito no relatório; o dono/Opus decide); (C-032) o **Voltar das
+  `gravaPelaProporcao` no `capturar`) e o `_e1_grade_gravar` recusa com `grade_nao_fecha` (cor + os dois números); **a guarda no SERVIDOR para
+  `modelos.proporcoes` gravado SOZINHO é a migration `20261231340000_e1_proporcao_marca`** (re-revisão I-1; parágrafo abaixo); (C-032) o **Voltar das
   5 OCs** passa pelo guarda de alterações não salvas (`OcVoltarButton`, ver "UI de edição"); (O-6) **a vaga reservada numa FAMÍLIA vira card na mesma família**
   (`slotParaCriarCard` manda o `mix_id`; o servidor só herda se vier no payload — pré-existente ao Deploy A, o 61º já era assim, NÃO regressão); (Manual da API) FAQ
   "produto sem cor nem tamanho" só vale quando a loja não usa cor/tamanho/SKU nos Campos da API; ("No queryFn was passed") o comparativo da grade lê o `rev` do
@@ -2648,6 +2648,27 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   `20261014100000`, `20261005100000`) já recusavam com a 176000 viva. Harness: `E1_MIGS["330000"]` (o padrão `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam; `voltaE1SePreciso`
   a desfaz primeiro) e `md5E1Sucessor` aceita o texto novo nos pinos antigos do replicar; **gancho `E1_REPLICAR_TXN=1`** (`db.ts`, `aplicaE1Replicar`) ensaia a suíte no estado "depois"
   da 330000 (o caso "12º objeto" do `tamanho-em-cards` confere os dois estados). Teste: `tests/integration/e1-replicar-vaga-com-dados.test.ts`.
+  **Guarda da proporção × marca da sobra no SERVIDOR (re-revisão I-1, 17/dez):** **migration `20261231340000_e1_proporcao_marca`** (+ `_down` FREIO e `_down_drop`
+  separado). A confirmação da sobra vale só para aquele (total, proporção) (spec E1 §13.2), mas a trava (180000) só dispara em `modelo_grades`: mudar `modelos.proporcoes`
+  SOZINHO (PostgREST, aba velha no dia do deploy, `salvar_card_planejamento` só com o cabeçalho, `_salvar_cad_completo_core` com `_grades` vazio) deixava a cor com uma marca
+  que só valia para a proporção de antes. Cria `fn_e1_proporcao_marca()` (DEFINER, `search_path=public`, REVOKE de PUBLIC/anon/authenticated, EXECUTE só `service_role`) e o
+  **CONSTRAINT TRIGGER ADIADO** `trg_e1_proporcao_marca` (`AFTER UPDATE OF proporcoes ON modelos DEFERRABLE INITIALLY DEFERRED`, `WHEN OLD.proporcoes IS DISTINCT FROM NEW.proporcoes`).
+  **No COMMIT** relê a linha viva e recusa (`P0001`, ASCII, `grade_nao_fecha: v<n> total <t> soma <s>` — o texto que a tela já traduz) SÓ quando uma cor do card interno tem
+  marca (`sobra_confirmada_em`), total ≠ soma e `_e1_sobra_aceita` já não aceita a forma com a proporção final; **não apaga a marca** (recusa a transação). Passa: proporção equivalente
+  (2-4-6-6 de 1-2-3-3), cor sem marca, marca com total = soma, card não interno, INSERT. ⚠️ **ADIADO de propósito:** o Salvar do Sheet grava o cabeçalho ANTES do BOM e o
+  `_e1_grade_gravar` grava a proporção ANTES das linhas — um gatilho imediato recusaria um Salvar correto (teste "contra-prova do ADIADO"). `tamanho_tipo` fora do `OF`
+  (`_e1_sobra_aceita` não depende dele). **Gravar a proporção como `{}`/NULL num card com sobra confirmada passa a ser recusado** (sem proporção a marca não vale). Guarda da ida (idempotente):
+  md5 completo de `_e1_sobra_aceita` `c8f766f8`, `_e1_tamanhos_loja` `632c4ecc`, `fn_modelo_grade_fecha` `8397351a` + o gatilho `trg_aac_grade_fecha` LIGADO (exige a trava viva;
+  `e1prop_dep`), a função própria ausente|NEUTRA|DEPOIS e o gatilho próprio na definição esperada (`e1prop_fn`/`e1prop_trg`) e, sob `LOCK TABLE modelos`, a contagem de marcas que JÁ não valem
+  (`proporcao_marca_pendente: N linhas`, esperado 0). md5 da função: DEPOIS `a7cce61d`, NEUTRA `33c9ade7`. **HORÁRIO CALMO** (não herda o "qualquer hora" da 330000): `CREATE CONSTRAINT TRIGGER` toma
+  **ShareRowExclusive em `modelos`** (bloqueia escrita por ms; `lock_timeout 1500ms`, 55P03/40P01 = nada mudou, rodar de novo); NÃO toca auth/storage/realtime (só o DROP TRIGGER toca).
+  **Ida: DEPOIS da `330000` (… 320000 → 330000 → 340000 → SITE); volta LIFO: `340000_down` (FREIO: só neutraliza a função, o gatilho FICA, sem trava) ANTES do `330000_down`**; `340000_down_drop`
+  (DROP TRIGGER + FUNCTION, horário calmo) opcional, DEPOIS de todos os `_down` e ANTES do `180000_down_drop`. **Com ela viva RECUSA** o `20261231175000_e1_sobra_regra_down`
+  (`e1b7_down: ainda usam as funcoes da 175000: …fn_e1_proporcao_marca`) — desfazer a 340000 antes; o `180000_down` não recusa, mas a LIFO manda desfazer a 340000 antes.
+  Harness: `E1_MIGS["340000"]` (o padrão `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam; `voltaE1SePreciso` a desfaz primeiro), `E1_MD5["340000"]` e o gancho **`E1_PROPORCAO_TXN=1`**
+  (`db.ts` → `aplicaE1Proporcao`: E1 até a trava + a 340000; a 330000 não é trazida). ⚠️ Nenhum `withTx` dá COMMIT: o gatilho adiado só dispara com `SET CONSTRAINTS trg_e1_proporcao_marca IMMEDIATE`
+  (feito no MESMO savepoint da ação, e de volta a `DEFERRED`). Impacto cruzado: quem grava `modelos.proporcoes` — `_e1_grade_gravar`, `salvar_card_planejamento` (cabeçalho), `_salvar_cad_completo_core`
+  (NULL vira `{}`) e UPDATE direto pela API — sai do COMMIT com a marca válida, sem marca ou recusado. Teste: `tests/integration/e1-proporcao-marca.test.ts`; kit: `README-paicor.md`.
 
 ## O que NÃO fazer
 

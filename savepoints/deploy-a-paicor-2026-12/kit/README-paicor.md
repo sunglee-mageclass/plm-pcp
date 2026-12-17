@@ -48,6 +48,8 @@ E1 130000 → 140000 → 150000 → 160000 → 170000 → 175000 → 176000
   → Entrada 250000 → 260000
   → pai-cor 300000 → 310000 → 320000      (a 300000 em horário calmo)
   → E1-replicar 330000                    (Debugger O-1; só catálogo, qualquer hora; ver "Acréscimo pós-Debugger" abaixo)
+  → E1-proporcao 340000                   (re-revisão I-1: guarda da proporção × marca no servidor; HORÁRIO CALMO — ShareRowExclusive em `modelos`;
+                                           exige a trava 180000 VIVA; ver "Acréscimo pós-re-revisão" abaixo)
   → SITE   (por ÚLTIMO: o banco INTEIRO vai antes do site)
 ```
 A ordem antiga do plano ("… pai-cor → SITE → E1 170000 → E1 180000") está **SUPERADA** — o site publicado antes da correção/trava da E1 é exatamente o que a ordem canônica evita.
@@ -55,7 +57,8 @@ A ordem antiga do plano ("… pai-cor → SITE → E1 170000 → E1 180000") est
 **Volta (LIFO = a inversa):**
 ```
 SITE
-  → E1-replicar 330000_down                          (PRIMEIRO do banco: a 330000 é a última da ida)
+  → E1-proporcao 340000_down                         (PRIMEIRO do banco: a 340000 é a última da ida; FREIO sem trava, qualquer hora; ANTES do 330000_down)
+  → E1-replicar 330000_down
   → pai-cor 320000_down → 310000_down → 300000_down  (→ 300000_down_drop, opcional)
   → Entrada 260000_down → 250000_down
   → E1 180000_down → … (o resto da volta da E1, no kit dela)
@@ -71,7 +74,7 @@ psql "$DB" -X -q -v ON_ERROR_STOP=1 \
   -f passo0-paicor.sql
 ```
 Transação `BEGIN TRANSACTION READ ONLY` + `ROLLBACK` (o servidor recusa escrita). Nenhum md5 está no SQL: vêm do `pins-paicor.txt`. A **prova de que não há outra migration pendente** entre produção e HEAD é do **repositório**, não
-do banco: o passo0 conjunto faz `git log` de `supabase/migrations` e tem de listar EXATAMENTE a E1 (130000…180000), a Entrada (250000/260000), estas 3 e a `20261231330000_e1_replicar_vaga_com_dados` (Debugger O-1; seção "Acréscimo pós-Debugger" no fim) — não existe em SQL.
+do banco: o passo0 conjunto faz `git log` de `supabase/migrations` e tem de listar EXATAMENTE a E1 (130000…180000), a Entrada (250000/260000), estas 3, a `20261231330000_e1_replicar_vaga_com_dados` (Debugger O-1; seção "Acréscimo pós-Debugger" no fim) e a `20261231340000_e1_proporcao_marca` (re-revisão I-1; seção "Acréscimo pós-re-revisão" no fim) — não existe em SQL.
 
 **O que tem de aparecer HOJE (pré-ida):** `RESULTADO m300000 ANTES`, `m310000 ANTES`, `m320000 ANTES`, `intocadas OK`, `ordem OK`, `default_acl OK`, `dados OK`, `integraveis_integrados 0`, `integracao_linhas 0`,
 `produtos_variante_sem_pai 0`, **`situacao PRE-IDA`**. Qualquer `INESPERADO` (escrito junto, de propósito) = **PARE e avise**; **"integrável/integrado ≠ 0" ou "linhas ≠ 0" = PARE e PERGUNTE ao dono**
@@ -145,6 +148,39 @@ vínculo de OC, nome, preço, categoria, proporção, custo, referências, famí
 `supabase/rollback/20261231330000_e1_replicar_vaga_com_dados_down.sql` (md5 dos 2 arquivos: `md5 -q <arquivo>`; **os dois entram no repin conjunto**, não estão no `pins-paicor.txt`).
 **Passo 0 (só leitura, 1 linha):** `psql "$DB" -X -tA -c "select md5(pg_get_functiondef(to_regprocedure('public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)')))"` — **ANTES da ida tem de dar `6fd60697…`**
 (o DEPOIS da 176000; senão PARE: outra frente mexeu na função — a guarda do arquivo também recusa com `P0001 replicar330_fn`). Depois da ida: `bda14949…`.
-**Ida:** DEPOIS da `320000` (e depois de toda a E1/Entrada), `psql -v ON_ERROR_STOP=1 -f` (nunca `-1`, nunca `\i`). **Volta:** `330000_down` PRIMEIRO do banco (depois do SITE), ANTES do `320000_down`; nenhum dado volta sozinho
+**Ida:** DEPOIS da `320000` (e depois de toda a E1/Entrada), `psql -v ON_ERROR_STOP=1 -f` (nunca `-1`, nunca `\i`). **Volta:** `330000_down` DEPOIS do SITE e do `340000_down`, ANTES do `320000_down`; nenhum dado volta sozinho
 (as réplicas feitas com a regra nova ficam onde estão). **Inversos antigos que recusam com a 330000 viva:** `20261231176000_e1_sobra_gravar_down` (só aceita 8d000c08/6fd60697) — desfazer a 330000 antes.
 **Aviso ao dono:** com a regra nova, replicar num bucket cujas vagas livres têm dados acrescenta uma vaga (o bucket passa do alvo do OTB) — é o "sem vaga livre" de sempre, agora também para vaga que tem plano.
+
+## Acréscimo pós-re-revisão (17/dez): migration `20261231340000_e1_proporcao_marca` (E1, re-revisão I-1 — guarda da proporção × marca da sobra no servidor)
+
+**O que é:** a metade de SERVIDOR do conserto C-009/C-015. A confirmação da sobra vale só para aquele (total, proporção) (spec E1 §13.2); a trava (180000) só dispara em `modelo_grades`, então mudar
+`modelos.proporcoes` SOZINHO (PostgREST, aba velha aberta no dia do deploy, `salvar_card_planejamento` só com o cabeçalho, `_salvar_cad_completo_core` com `_grades` vazio) deixava uma cor com marca que só valia
+para a proporção de antes. A migration cria a função `fn_e1_proporcao_marca()` (DEFINER, ACL só `service_role`) e o **CONSTRAINT TRIGGER ADIADO** `trg_e1_proporcao_marca` (`AFTER UPDATE OF proporcoes ON modelos
+DEFERRABLE INITIALLY DEFERRED`, `WHEN OLD.proporcoes IS DISTINCT FROM NEW.proporcoes`). **No COMMIT** ele relê a linha viva e recusa (`P0001`, ASCII, `grade_nao_fecha: v<n> total <t> soma <s>`) **só** quando uma
+cor do card (interno) tem a marca de sobra confirmada, total ≠ soma e `_e1_sobra_aceita` já não aceita a forma com a proporção final. Não apaga a marca (recusa a transação inteira). Adiado de propósito: o
+Salvar do Sheet grava o cabeçalho ANTES do BOM e o gravador único grava a proporção ANTES das linhas — um gatilho imediato recusaria um Salvar correto (provado no teste "contra-prova do ADIADO").
+**Nenhum dado muda; nenhuma função existente é redefinida.**
+**O que passa (não recusa):** proporção equivalente (2-4-6-6 de 1-2-3-3), cor sem marca, marca com total = soma, card não interno (PA/PI/revenda/importado), card apagado, INSERT (Replicar/Criar card).
+**Efeito conhecido:** gravar a proporção como `{}`/NULL num card com sobra confirmada (ex.: `_salvar_cad_completo_core` com `_proporcoes` NULL) passa a ser RECUSADO — sem proporção a marca não vale.
+**md5:** função (nova) DEPOIS `a7cce61d564136d48b088889004cd8f9` · NEUTRA (depois do `_down`) `33c9ade76cf2189634f394f55a4ccff1`. **Arquivos (md5 de `md5 -q <arquivo>`; os TRÊS entram no repin conjunto, não estão no `pins-paicor.txt`):**
+`supabase/migrations/20261231340000_e1_proporcao_marca.sql` `0a657c9478a4631d0b3b476879c45794` · `supabase/rollback/20261231340000_e1_proporcao_marca_down.sql` `18596fde1e80c205f2cb0efd16c2acfc` ·
+`supabase/rollback/20261231340000_e1_proporcao_marca_down_drop.sql` `77895d4b642ca2a15673c088235b50a7`.
+**Dependências pinadas pela guarda da ida (md5 completo; senão `P0001 e1prop_dep` e nada muda):** `_e1_sobra_aceita(jsonb,integer,jsonb,text[],text)` `c8f766f8…`, `_e1_tamanhos_loja(uuid)` `632c4ecc…`,
+`fn_modelo_grade_fecha()` `8397351a…` (a TRAVA da 180000, DEPOIS) **e o gatilho `trg_aac_grade_fecha` ligado** — a 340000 exige a trava VIVA.
+**Passo 0 (só leitura):** (1) `psql "$DB" -X -tA -c "select to_regprocedure('public.fn_e1_proporcao_marca()') is null"` → tem de dar `t` (função AUSENTE antes da ida; depois da ida, `md5(pg_get_functiondef(...))` = `a7cce61d…`);
+(2) os 3 md5 acima (`select md5(pg_get_functiondef(to_regprocedure('<assinatura>')))`) batem — a trava e a E1 já estão no banco; (3) **a contagem de marcas que já não valem com a proporção de hoje tem de dar 0** — a própria ida a confere
+(`P0001 proporcao_marca_pendente: N linhas`, nada muda; N > 0 = a proporção mudou depois da confirmação: corrigir as linhas antes, a ida não decide por você).
+**Ida:** DEPOIS da `330000` (… 320000 → 330000 → **340000** → SITE), `psql -v ON_ERROR_STOP=1 -f` (nunca `-1`, nunca `\i`). **HORÁRIO CALMO** (não herda o "qualquer hora" da 330000): `CREATE CONSTRAINT TRIGGER` toma
+**ShareRowExclusive em `public.modelos`** (a tabela mais quente; bloqueia ESCRITA por milissegundos, a leitura segue) e a ida faz `LOCK TABLE public.modelos IN SHARE ROW EXCLUSIVE MODE` antes de contar;
+`lock_timeout 1500ms` → **55P03 / 40P01 = nada mudou, rodar de novo (também em horário calmo)**. NÃO toca auth/storage/realtime (só o DROP TRIGGER toca, ver o `_down_drop`). Pode ir na mesma janela da 180000/300000.
+**Volta (LIFO):** SITE → **`340000_down` PRIMEIRO do banco** (FREIO: só `CREATE OR REPLACE` da função neutra `RETURN NULL`; o gatilho FICA; nenhuma trava de tabela; qualquer hora; idempotente) → `330000_down` → `320000_down` …
+`340000_down_drop` (DROP TRIGGER + DROP FUNCTION; opcional; **horário calmo** — AccessExclusive em `modelos` e, com o supautils, ~23 tabelas de auth/storage/realtime até o COMMIT) vem DEPOIS de todos os `_down`, ANTES do `180000_down_drop`;
+recusa (`e1prop_down_drop`) com a função ainda no DEPOIS. Re-ida depois de uma volta: a guarda de dados reconta as marcas (uma proporção mudada enquanto a função estava neutra pode ter deixado marca inválida).
+**O que recusa com a 340000 viva:** (a) o **`20261231175000_e1_sobra_regra_down`** (`e1b7_down: ainda usam as funcoes da 175000: …fn_e1_proporcao_marca` — a função cita `_e1_sobra_aceita`) — desfazer a 340000 antes (a LIFO já garante);
+(b) em uso, **o COMMIT** de qualquer transação que deixe uma cor com marca inválida para a proporção final (UPDATE só de `proporcoes` pela API, Sheet só com o cabeçalho, CAD com proporção `{}`) — é o comportamento pretendido;
+(c) o `180000_down` NÃO recusa (a guarda dele só olha os próprios objetos), mas a ida da 340000 exige a trava viva: desfaça a 340000 antes.
+**Site velho + banco novo:** a aba velha que muda a proporção de uma cor com marca recebe a recusa (`grade_nao_fecha: …`, a tela traduz com a cor e os dois números) em vez de gravar calada — era o defeito. **Site novo + banco velho:** só a tela
+protege (a API direta segue sem guarda). **Aviso ao dono:** nenhum Salvar correto muda; quem mexia na proporção pela API sem refazer a grade agora recebe erro.
+**Cópia local:** a 340000 NÃO está aplicada de forma permanente (o coordenador aplica depois, junto da 330000 e da 2ª rodada do Debugger). Harness: `E1_MIGS["340000"]`, `E1_MD5["340000"]`, gancho **`E1_PROPORCAO_TXN=1`** (`db.ts` →
+`aplicaE1Proporcao`: E1 até a trava + a 340000 vivas na txn; a 330000 não é trazida). Teste: `tests/integration/e1-proporcao-marca.test.ts`.

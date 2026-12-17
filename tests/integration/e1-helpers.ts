@@ -52,7 +52,7 @@ const entrada = (id: string, nome: string, sentinela: string | null): E1Mig => (
   sentinela,
 });
 
-/** As 9 migrations da frente (130000…180000, com a 175000/176000 do delta da sobra entre a 170000 e a 180000, e a 330000 do Debugger O-1 no fim), na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
+/** As 10 migrations da frente (130000…180000, com a 175000/176000 do delta da sobra entre a 170000 e a 180000, a 330000 do Debugger O-1 e a 340000 da guarda da proporção no fim), na ORDEM de aplicação (o `_down` de cada uma desfaz só ela). */
 export const E1_MIGS: E1Mig[] = [
   entrada("130000", "e1_grade_regra", "public._e1_destrinchar(integer,jsonb,text[],text)"),
   entrada("140000", "e1_gravar_grade", "public._e1_grade_gravar(uuid,jsonb,jsonb,text)"),
@@ -71,6 +71,10 @@ export const E1_MIGS: E1Mig[] = [
   // 330000 (Debugger O-1, DEPOIS do pai-cor 320000 no kit; só `CREATE OR REPLACE` do replicar): sentinela = o próprio `_replicar_cards_plan_tecido_core` (nenhuma migration posterior o redefine). O padrão `aplicaE1` (<= "176000")
   // e o do `E1_TRAVA_TXN` (<= "180000") NÃO a aplicam; `voltaE1SePreciso` a desfaz primeiro (LIFO) quando viva — e `md5E1Sucessor` passa a aceitar o texto novo nos pinos antigos do replicar.
   entrada("330000", "e1_replicar_vaga_com_dados", "public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)"),
+  // 340000 (re-revisão I-1, DEPOIS da 330000 no kit; CONSTRAINT TRIGGER adiado em `modelos` + a função dele): sentinela = a função nova `fn_e1_proporcao_marca` (o `_down` a NEUTRALIZA e o md5 deixa de ser o DEPOIS =
+  // "não viva"; o gatilho fica). Exige a TRAVA (180000) viva: o gancho `E1_PROPORCAO_TXN` (db.ts → `aplicaE1Proporcao`) aplica a E1 até a 180000 e depois ela; o padrão `aplicaE1` e o `E1_TRAVA_TXN` NÃO a aplicam;
+  // `voltaE1SePreciso` a desfaz primeiro (LIFO, antes da 330000: a 175000_down recusa com a função ativa).
+  entrada("340000", "e1_proporcao_marca", "public.fn_e1_proporcao_marca()"),
 ];
 
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */
@@ -227,7 +231,24 @@ export async function aplicaE1Replicar(c: Client): Promise<void> {
 }
 
 /**
- * LIFO (180000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe — as funções voltam ao ANTES (as novas somem).
+ * Gancho `E1_PROPORCAO_TXN=1` (db.ts): a E1 até a TRAVA (130000…180000; a 340000 exige a trava viva) E a 340000 (a guarda da proporção × marca da sobra, CONSTRAINT TRIGGER adiado em `modelos`) vivas NESTA txn — ensaio da
+ * suíte inteira no estado "depois" da 340000, sem tocar a cópia. A 330000 NÃO é aplicada (a 340000 não depende dela). Como a txn do teste nunca dá COMMIT, o gatilho adiado só dispara com `SET CONSTRAINTS … IMMEDIATE`
+ * (ver tests/integration/e1-proporcao-marca.test.ts). Arquivo ausente/viva = no-op. ⚠️ A ida segura ShareRowExclusive em `modelos` até o fim da txn (teste com 2ª conexão escrevendo em `modelos` leva 55P03 só neste gancho).
+ */
+export async function aplicaE1Proporcao(c: Client): Promise<void> {
+  exigeBancoLocal();
+  await aplicaE1(c, "180000");
+  const m = entradaDe("340000");
+  if (!existsSync(ROOT + m.mig) || (await e1Viva(c, m))) return;
+  try {
+    await aplicarArquivo(c, m.mig);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
+/**
+ * LIFO (340000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe — as funções voltam ao ANTES (as novas somem).
  * Chamar ANTES de aplicar/voltar frentes antigas que pinam o md5 de função que esta frente redefine. Sem nenhuma viva é no-op.
  * `ate` (opcional): só volta as migrations com id MAIOR que ele (`voltaE1SePreciso(c, "130000")` tira a 140000 em diante e deixa a conta única da T1 de pé).
  */

@@ -357,6 +357,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaE1Replicar(client);
     }
+    // E1 / re-revisão I-1: com E1_PROPORCAO_TXN=1 vale a E1 até a TRAVA (130000…180000) E a 20261231340000 (a guarda da proporção × marca da sobra: CONSTRAINT TRIGGER adiado em `modelos`), DENTRO desta txn — ensaio do
+    // estado "depois" da 340000 na suíte inteira (e1-helpers: `aplicaE1Proporcao`). A txn do teste nunca dá COMMIT, então o gatilho adiado só dispara com `SET CONSTRAINTS … IMMEDIATE`. A ida pega ShareRowExclusive em
+    // `modelos` até o fim da txn. A trava (180000) é aplicada junto (a 340000 a exige viva), com a grade deixada coerente como no `E1_TRAVA_TXN`.
+    if (process.env.E1_PROPORCAO_TXN === "1") {
+      const { aplicaE1Proporcao } = await import("./e1-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaE1Proporcao(client);
+    }
     await fn(client);
   } finally {
     try {
