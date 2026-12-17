@@ -1,6 +1,6 @@
 # DEPLOY A — grade única (E1) + campo Entrada da OC Tecido + Integração pai por cor (BANCO + SITE) — kit CONJUNTO
 
-> **Banco INTEIRO antes do site.** 16 migrations (só 6 mexem em tabela por instantes; a correção única MUDA DADO da grade) + o site. Branch `grade/e1-grade-unica` (worktree `grade-e1`). Pasta do kit: `savepoints/deploy-a-2026-12/kit`.
+> **Banco INTEIRO antes do site.** 16 migrations (só 6 mexem em tabela por instantes; a correção única MUDA DADO da grade) + o site. Branch `deploy/a-2026-12` (worktree `deploy-a`). Pasta do kit: `savepoints/deploy-a-2026-12/kit`.
 > **Este README é o roteiro para o PAINEL** (1 mensagem por passo; a do "Volta" fica fixada o deploy inteiro). Nada daqui está no ar.
 > O que está no ar hoje é o **61º** (Exportar: obrigatórios em vermelho, tecido por mês/pedido, lupa, histórico "quem moveu"), código `173d5c61`. O **Version ID do 61º nunca foi registrado no projeto**: o portão o LÊ do Cloudflare e o grava (Passos 6–7) — é a VOLTA do site.
 > Este kit **absorve** o kit do pai-cor (`savepoints/deploy-a-paicor-2026-12/kit/`: `README-paicor.md`, `passo0-paicor.sql`, `pins-paicor.txt` ficam como histórico da frente; a fonte agora é este kit).
@@ -94,7 +94,7 @@ Na cópia quieta a ida inteira levou **≈ 4 s** (nenhum 55P03/40P01). Em produ�
 
 ## ROTEIRO (1 mensagem de painel por passo)
 
-**PASSO 0 — preparar (sem tocar em produção).** No terminal do dono: `cd "<worktree grade-e1>" && git rev-parse --abbrev-ref HEAD` = `grade/e1-grade-unica`; `git status` limpo; `ls -l ~/.sistrama/producao-db-url` = `-rw-------` (uma linha, a URL do banco). Docker rodando (o backup usa o container).
+**PASSO 0 — preparar (sem tocar em produção).** No terminal do dono: `cd "<worktree deploy-a>" && git rev-parse --abbrev-ref HEAD` = `deploy/a-2026-12`; `git status` limpo; `ls -l ~/.sistrama/producao-db-url` = `-rw-------` (uma linha, a URL do banco). Docker rodando (o backup usa o container).
 Se o Passo 1 disser "difere da versão aprovada em pins.txt", **PARE** (o controlador roda o `repin.sh` depois da revisão final; o dono não).
 
 **PASSO 1 — Passo 0 do banco e do git (SÓ LEITURA).** `cd savepoints/deploy-a-2026-12/kit && ./passo0.sh` — **cole a saída inteira**. Tem de terminar em `VEREDITO ok` e `situacao=PRE-IDA`. O que prova:

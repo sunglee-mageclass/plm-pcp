@@ -16,7 +16,7 @@ PINS_TXT="$KIT/pins.txt"
 PASSO0_SQL="$KIT/passo0.sql"
 DERIVA_PL="$KIT/deriva-pins.pl"
 
-BRANCH_ESPERADA="grade/e1-grade-unica"
+BRANCH_ESPERADA="deploy/a-2026-12"   # a branch do DEPLOY A (corte de 17/dez: só o que o dono verificou; LOSS e foto vão num deploy seguinte). Worktree: .claude/worktrees/deploy-a
 BASE61="173d5c61"   # commit do CÓDIGO do 61º (Exportar + histórico "quem moveu"), que JÁ está em produção (= SITE_REF do pins.txt do kit do 61º). É a "produção hoje" do Deploy A:
                     # o HEAD só pode acrescentar a ele as 16 migrations do Deploy A (+ 21 inversos + a consulta da lista da correção) e os arquivos do site da lista EXPECT.
 # Version ID do 61º no ar = a VOLTA do site. O dono NUNCA o informou ao projeto (pedido 1× em 15/dez; ver memória project_deploy_cloudflare): o portão manda conferir/anotar
