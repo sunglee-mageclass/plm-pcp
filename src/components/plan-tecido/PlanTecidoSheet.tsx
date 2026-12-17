@@ -918,8 +918,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
 
     if (dirty) {
       // Não sobrescreve a edição em andamento. OTB/BOM mudando enquanto edito segue FORA do
-      // escopo do colab (como antes — a reseed correspondente fica pausada até `dirty` cair).
-      if (fonteMudou) return;
+      // escopo do colab (como antes — a RE-SEMEADURA correspondente fica pausada até `dirty` cair).
+      // I-1 (re-revisão C-05x, 17/dez): a pausa vale SÓ para a re-semeadura. Gravação ALHEIA nova (`salvoNovo`) é mesclada SEMPRE, mesmo com a fonte mudada — a lista de cards agora é relida a cada aviso do
+      // Realtime e muda quando a outra pessoa mexe/cria um card; com `if (fonteMudou) return` o 2º aviso seguinte NÃO era mesclado enquanto o `revRef` já andava: o Salvar saía com o `_rev_base` em dia e
+      // o rascunho VELHO (a vaga ligada ao card criado pela outra pessoa ia com `modelo_id: null` e a 2ª gravação alheia era desfeita calada). O `srcRef` segue sem atualizar (a re-semeadura completa vem quando `dirty` cair).
+      if (fonteMudou && !salvoNovo) return;
       if (!salvoNovo) return;
       salvoConsumidoRef.current = salvo;
       // `salvo` mudou por um SAVE ALHEIO (plan_rev bumpou) → merge 3-vias POR SLOT em vez de

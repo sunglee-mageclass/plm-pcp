@@ -138,6 +138,17 @@ const arvoreComCardNovo = () => ({
   ] }] }],
 });
 
+/** A mesma vaga P (com materiais) em estados do servidor: sem card (`modeloId` null) ou ligada ao card `mX`; `nome` muda a cada gravação alheia (é o que prova que ela NÃO foi desfeita). */
+const arvoreComP = (modeloId: string | null, nome: string) => ({
+  colecao_id: "c1",
+  subcolecoes: [{ id: "ps1", subcolecao_id: "s1", ordem: 0, linhas: [{ id: "ln1", linha_id: null, categoria_id: null, ordem: 0, slots: [
+    { id: "slot1", modelo_id: "m1", slot_index: 0, nome: "Vestido Midi", ref: "VM0001", materiais: [] },
+    { id: "slot2", modelo_id: "m2", slot_index: 1, nome: "Blusa Malha", ref: "BL0002", materiais: [] },
+    { id: "slotP", modelo_id: modeloId, slot_index: 2, nome, ref: null, materiais: [
+      { artigo_id: MALHA.id, artigo_nome: MALHA.nome, tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, variantes: [] }] },
+  ] }] }],
+});
+
 const limparBody = () => { while (document.body.firstChild) document.body.removeChild(document.body.firstChild); };
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -235,6 +246,44 @@ describe("PlanTecidoSheet — Realtime e a lista de cards (C-050 / C-051)", () =
     const p = slots.find((s: any) => s.id === "slotP");
     expect(p, "a vaga P vai no payload").toBeTruthy();
     expect(p.modelo_id).toBe("mX");
+    expect(p.card_saiu).toBeFalsy();
+  });
+  it("I-1 (re-revisão): aba com RASCUNHO recebe 2 gravações alheias seguidas (a 1ª mexe num card e muda a lista; a 2ª cria o card na vaga P): a árvore nova é MESCLADA nas duas — o Salvar não desfaz a 2ª gravação e P vai ligada ao card", async () => {
+    await montar();
+    F.arvore = arvoreComP(null, "Vaga P"); // a vaga P ainda SEM card, salva
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["plan-tecido-arvore", "c1"] }); });
+    await abrirSubA();
+    await esperar(() => cardDe("slotP"));
+    expect(cardDe("slotP"), "a vaga P (sem card) aparece").toBeTruthy();
+    // A edita a vaga m1 e NÃO salva (rascunho aberto)
+    await act(async () => { (doc().querySelector('[data-editar="m1"]') as HTMLElement).click(); });
+    await flush();
+    // gravação alheia nº 1: B edita um card (a lista de cards muda de verdade) e a vaga P
+    const gets0 = F.getsModelos;
+    F.modelos = [modelo("m1", "Vestido Midi", "VM0001", "Sub A"), { ...modelo("m2", "Blusa Malha", "BL0002", "Sub A"), nome: "Blusa Malha B1" }];
+    F.arvore = arvoreComP(null, "Vaga P (B1)");
+    await act(async () => { F.onMudanca!(); });
+    await esperar(() => F.getsModelos > gets0 && /Vaga P \(B1\)/.test(doc().textContent ?? ""));
+    await flush(100);
+    // gravação alheia nº 2: B cria o card mX na vaga P (árvore E lista novas chegam juntas pelo aviso)
+    const gets1 = F.getsModelos;
+    F.modelos = [...F.modelos, modelo("mX", "Novo modelo (Plan. Tecido)", "NM0003", "Sub A")];
+    F.arvore = arvoreComP("mX", "Novo modelo (B2)");
+    await act(async () => { F.onMudanca!(); });
+    await esperar(() => F.getsModelos > gets1);
+    await flush(200);
+    // A salva o rascunho
+    const salvar = Array.from(doc().querySelectorAll("button")).find((b) => b.textContent?.trim() === "Salvar" && !(b as HTMLButtonElement).disabled) as HTMLButtonElement | undefined;
+    expect(salvar, "botão Salvar habilitado (sem conflito pendente)").toBeTruthy();
+    await act(async () => { salvar!.click(); });
+    await esperar(() => F.rpcs.some((r) => r.nome === "salvar_plan_tecido_cards"));
+    const chamada = F.rpcs.find((r) => r.nome === "salvar_plan_tecido_cards");
+    expect(chamada, "o Salvar único foi chamado").toBeTruthy();
+    const slots = (chamada!.args._arvore.subcolecoes as any[]).flatMap((s) => s.linhas.flatMap((l: any) => l.slots));
+    const p = slots.find((s: any) => s.id === "slotP");
+    expect(p, "a vaga P vai no payload").toBeTruthy();
+    expect(p.modelo_id, "o vínculo vaga↔card criado pela outra pessoa continua").toBe("mX");
+    expect(p.nome, "a 2ª gravação alheia não é desfeita").toBe("Novo modelo (B2)");
     expect(p.card_saiu).toBeFalsy();
   });
 });

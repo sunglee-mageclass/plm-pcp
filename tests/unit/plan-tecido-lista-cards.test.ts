@@ -197,6 +197,17 @@ describe("PlanTecidoSheet — a fiação (asserções de fonte)", () => {
     expect(sheet).toContain('void qc.refetchQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }, { cancelRefetch: false });');
   });
 
+  it("I-1: com rascunho aberto a gravação alheia nova é mesclada MESMO com a fonte mudada — a pausa vale só para a re-semeadura (senão o 2º aviso seguinte era perdido e o `_rev_base` em dia mandava o rascunho velho)", () => {
+    const i = sheet.indexOf("    if (dirty) {\n");
+    expect(i).toBeGreaterThan(0);
+    const bloco = sheet.slice(i, sheet.indexOf("      return;\n    }\n", sheet.indexOf("const result = mergeArvorePorSlot", i)));
+    expect(bloco).toContain("if (fonteMudou && !salvoNovo) return;");
+    expect(bloco).not.toMatch(/if \(fonteMudou\) return;/);
+    expect(bloco.indexOf("if (!salvoNovo) return;")).toBeGreaterThan(bloco.indexOf("if (fonteMudou && !salvoNovo) return;"));
+    expect(bloco).toContain("computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], distOpts, listaEmDia)");
+    expect(bloco).toContain("const result = mergeArvorePorSlot(");
+  });
+
   it("depois do Salvar a espera da lista junta-se à busca SUBSTITUTA (o eco do próprio Salvar invalida a lista e cancela a em andamento)", () => {
     const pos = sheet.slice(sheet.indexOf("async function atualizarDepoisDoSalvar"));
     const iInv = pos.indexOf("await invalidarBomVivo(modeloIds)");
