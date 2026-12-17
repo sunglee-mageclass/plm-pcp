@@ -1,12 +1,12 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy A: commit do código revisado (SITE_REF) + md5 dos 38 SQL (16 migrations, 16 _down, 5 _down_drop, a consulta da correção) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 61º) + pinos de função/objeto (FN antes->depois por migration, NEU, DEP, TRG, IDX, CHK, COL, NOAR), tudo lido do TEXTO das migrations.
-SITE_REF 200626ff
+SITE_REF 55a07d64
 FILE supabase/migrations/20261231130000_e1_grade_regra.sql 54028cfa1ead12ca7d91d9cb0a9e5fb3
 FILE supabase/migrations/20261231140000_e1_gravar_grade.sql e6e5cbcd1f9ecaf8effac440ec037b46
 FILE supabase/migrations/20261231150000_e1_derivar_plano.sql 33d94644498ab103b8ad9bbdc51e87ad
 FILE supabase/migrations/20261231160000_e1_salvar_unico.sql 60e3cea1e72ad911ffb5016ddf9437c8
-FILE supabase/migrations/20261231170000_e1_correcao.sql ab0179ad253a37f03ba5872f577bfe3c
-FILE supabase/migrations/20261231175000_e1_sobra_regra.sql a429bb57b7b7c64983837489b944e994
-FILE supabase/migrations/20261231176000_e1_sobra_gravar.sql 774412872068ed7edb95152d8ce6eb55
+FILE supabase/migrations/20261231170000_e1_correcao.sql 01688ca809af923967cfc6dd38128408
+FILE supabase/migrations/20261231175000_e1_sobra_regra.sql 5f2fdfd5551bd4427885a97216e7fd25
+FILE supabase/migrations/20261231176000_e1_sobra_gravar.sql 82a064269376c094a75353c937f341bb
 FILE supabase/migrations/20261231180000_e1_trava.sql 0f54740ec078d14a62c2a513a8490f58
 FILE supabase/migrations/20261231250000_oc_tecido_entrada.sql 6283aa68eedd069dc3edf4381c2316fe
 FILE supabase/migrations/20261231260000_exportar_tecido_entrada.sql 1ad7100460d7e241b6ecf7e7dbe39b3e
@@ -444,6 +444,7 @@ DEP|170000|public._e1_atende_auto(jsonb,jsonb)|3823a1cc954f56ee862796d2054fe7fa
 DEP|170000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
 DEP|170000|public._e1_destrinchar(integer,jsonb,text[],text)|32ee7f8c4ca0441c36a48855cfe21f1a
 DEP|170000|public._modelo_eh_reprovado(text,text)|9e0f976a4b8c00d0102516f1c3e4b4de
+DEP|170000|public._modelo_eh_reprovado(text,text)|aa2a5c1672a70f0316660cb3c5f86f23
 DEP|175000|public._split_maior_resto(integer,jsonb)|29e39014e3c099a2235452c9b8051524
 DEP|175000|public._sku_tamanho_lados(text)|5954698fe3c871589a3bbef15b638838
 DEP|175000|public._e1_peso_tamanho(jsonb,text)|f2dece7f4e6ba9a7210c6e27e5f09433
@@ -458,6 +459,7 @@ DEP|175000|public._e1_plano_derivar(uuid)|51421a57ad568c6a70ff696119523e92
 DEP|175000|public._e1_correcao_foto(uuid)|20fd422cca24ca9067c734eda583b735
 DEP|175000|public._e1_correcao_prog_foto(uuid)|377199850f70cef655ccaa0833dfe58e
 DEP|175000|public._modelo_eh_reprovado(text,text)|9e0f976a4b8c00d0102516f1c3e4b4de
+DEP|175000|public._modelo_eh_reprovado(text,text)|aa2a5c1672a70f0316660cb3c5f86f23
 DEP|176000|public._split_maior_resto(integer,jsonb)|29e39014e3c099a2235452c9b8051524
 DEP|176000|public._sku_tamanho_lados(text)|5954698fe3c871589a3bbef15b638838
 DEP|176000|public._e1_peso_tamanho(jsonb,text)|f2dece7f4e6ba9a7210c6e27e5f09433
@@ -471,6 +473,7 @@ DEP|176000|public._e1_card_vinculos_oc(uuid,uuid)|ec04589c82b602d7a4819827d4c0f5
 DEP|176000|public._e1_correcao_foto(uuid)|20fd422cca24ca9067c734eda583b735
 DEP|176000|public._e1_correcao_prog_foto(uuid)|377199850f70cef655ccaa0833dfe58e
 DEP|176000|public._modelo_eh_reprovado(text,text)|9e0f976a4b8c00d0102516f1c3e4b4de
+DEP|176000|public._modelo_eh_reprovado(text,text)|aa2a5c1672a70f0316660cb3c5f86f23
 DEP|176000|public._salvar_plan_tecido_core(uuid,jsonb,integer)|36c7e23f13c63474d32177d2226b9694
 DEP|176000|public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)|a0a165eb97f9503422ccc209778f6c7a
 DEP|176000|public._e1_destrinchar(integer,jsonb,text[],text)|f963489c911634e3b316e1097ac06ace
