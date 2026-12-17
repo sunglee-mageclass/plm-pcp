@@ -1736,8 +1736,24 @@ usuário edita — não herda mais uma permissão só: preço de venda é seçã
 (`criacao_planejamento:preco_venda`); campos compartilhados (coleção/subcoleção/linha/semana/mês/
 ano, croqui/anexos, aviamentos/M.O., grade do comprado) seguem editáveis por QUALQUER um dos dois
 papéis, espelhando o que o Dev antigo permitia; ações de ciclo (Lançar, Duplicar, Cancelar Ordem,
-Enviar Ordem de Criação, Excluir) são só do Planejamento. `ReadOnlyScope` aplica o fieldset do
-`SheetContent` pelas 2 permissões.
+Enviar Ordem de Criação, Excluir) são só do Planejamento. A leitura pelas 2 permissões NÃO trava mais o `SheetContent`
+inteiro (C-056/C-057, 17/dez) — ver o parágrafo seguinte.
+
+**Somente leitura que NAVEGA (C-056/C-057, 17/dez; `src/components/shared/leitura-navegavel.tsx`):** um `<fieldset disabled>`
+desabilita todo `<button>`/`<input>` descendente e um `<fieldset disabled={false}>` aninhado NUNCA reabilita. Quem só VÊ o card
+ficava sem abrir as seções, sem Voltar, sem o ⋯ e sem os "Tentar de novo". Regra: (1) o Sheet que decide a leitura POR SEÇÃO usa
+`SheetContentNavegavel` — o fieldset do `SheetContent` fica LIVRE (`ReadOnlyScope value={false}` por fora, o valor de verdade por
+dentro) e a trava de escrita vive nos fieldsets de DENTRO (cabeçalho, grupos A/B, ações do rodapé `sheet-rodape-acoes`/`-enviar` e a
+rede `sheet-peca-teste-leitor` = `sheetSomenteLeitura && !podeEditarPT`); ⚠️ por isso **controle NOVO fora desses fieldsets fica vivo
+para o leitor** — a única barreira é a varredura do teste `planejamento-leitor-navega` (falha se o leitor ganhar qualquer controle
+habilitado além de Close/Mais ações/Voltar). (2) Controle de NAVEGAÇÃO/RELEITURA que precisa viver dentro de um grupo travado NÃO é
+`<button>`: é `BotaoNavegacao`/`BotaoLeitura` (`div|span role="button"`, Enter/Espaço, `pointer-events-auto` para o perfil "só Peça
+Teste") — cabeçalho do acordeão (`CabecalhoSecao`), "?" da Ajuda, "i" (`InfoHover`/`CondicaoInfo` viraram `span role="button"` no
+APP INTEIRO), os "Tentar de novo" que relêem, "Tentativas anteriores" da Peça Teste; zoom da miniatura (`ImagePreview`
+`pointer-events-auto`, app-wide). (3) O ⋯ fica ENTRE os 2 fieldsets do rodapé: o leitor vê só Ficha Técnica e Histórico. **Nunca
+converter o que GRAVA** (campo, Salvar, "Mover para…", ação de escrita seguem `<button>`/`<input>` sob a trava). Seletor de teste:
+`[role="button"]`, travado = `aria-disabled`. Testes: `tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts` (render real,
+perfis leitor / só Peça Teste / editor) e `tests/unit/leitura-navegavel.test.ts`.
 
 **Status (4 opções), Lacrado, seção Modelista e Molde (dez/2026; banco `20261230110000_status_lacrado_molde`, ver invariante 14 ›
 "Status/Lacrado/Molde"; desenho `docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md`):** na seção 1 (L1 =
