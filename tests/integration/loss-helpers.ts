@@ -21,7 +21,7 @@ export const LOSS_DOWN = "supabase/rollback/20261231370000_loss_tecido_compra_do
 /** O sentinela: a necessidade por variante (o md5 DEPOIS dela só a 370000 dá; o `_down` a devolve ao ANTES). */
 export const LOSS_SENTINELA = "public._plan_tecido_nec_variante_core(uuid,uuid,uuid[])";
 
-/** md5 ANTES/DEPOIS de cada função da migration (ANTES null = função NOVA). ESCRITO pelo gerador da migration (.superpowers/sdd/2026-12-17-loss-tecido/mig-370000/gen.py, fora do git) — não editar à mão. */
+/** md5 ANTES/DEPOIS de cada função da migration (ANTES null = função NOVA). Fonte: o `md5.txt` que o gerador da migration escreve (.superpowers/sdd/2026-12-17-loss-tecido/mig-370000/gen.py, fora do git); o teste "registro" de loss-tecido.test.ts confere estes valores contra o cabeçalho ACCEPTED-MD5 do arquivo — regerou a migration, atualize aqui e rode o teste. */
 export const LOSS_MD5: Record<string, { antes: string | null; depois: string }> = {
   "public._plan_tecido_metros_variante(numeric,numeric,numeric,numeric)": { antes: null, depois: "05c54db352c3d4551a3bd06f57bfb682" },
   "public._plan_tecido_nec_variante_core(uuid,uuid,uuid[])": { antes: "825a4b1b1cca8e3309f10b272fc8c76d", depois: "0e690be450a59e108ec95f8aacfac862" },
