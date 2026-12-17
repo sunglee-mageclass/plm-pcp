@@ -7,7 +7,8 @@
 //   2. COMPORTAMENTO com 2 conexões REAIS (o Salvar e o Criar card na MESMA coleção, SQL das tabelas e FKs reais): a função da migration (texto EXTRAÍDO do arquivo, com os 3 chamadores de dentro trocados por stubs — só as
 //      travas importam) com a ordem NOVA não dá deadlock; a MESMA função sem o `for key share` (= a ordem ANTIGA) dá 40P01 — o alarme não é vacuamente verde.
 // COMO a função roda sem a migration aplicada: o teste NUNCA aplica migration na cópia. A função de teste é criada como objeto de SESSÃO em `pg_temp` (some quando a conexão fecha) a partir do texto do arquivo; só a semente
-// (coleção/plano/vaga, marcador abaixo) é COMMITADA na cópia — a 2ª sessão não enxerga txn aberta — e APAGADA no fim (cada teste no `finally`; o `beforeAll` varre sobra de rodada interrompida). Só na cópia local.
+// (coleção/plano/vaga, marcador abaixo) é COMMITADA na cópia — a 2ª sessão não enxerga txn aberta — e APAGADA no fim (cada teste no `finally`, com a semente DENTRO do `try`: falha no meio do semear também limpa; o
+// `beforeAll` E o `afterAll` varrem a sobra por marcador — Ruling 98, Debugger 16/dez). Só na cópia local.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -90,13 +91,21 @@ describe.skipIf(!RODA)("E1 N1 — o Criar card segue a ordem de travas do Salvar
     await ig(admin.query(`DELETE FROM public.modelos WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]));
   }
 
+  /** Varredura por MARCADOR (sobra de rodada interrompida OU de um teste que caiu no meio): coleções (cascata: plano, subcoleção, linha, vaga) e modelos criados pelo Criar card. Idempotente. */
+  async function varre(): Promise<void> {
+    const ig = (p: Promise<unknown>) => p.catch(() => {});
+    await ig(admin.query(`DELETE FROM public.colecoes WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]));
+    await ig(admin.query(`DELETE FROM public.modelos WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]));
+  }
   beforeAll(async () => {
     admin = await conectar();
-    await admin.query(`DELETE FROM public.colecoes WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
-    await admin.query(`DELETE FROM public.modelos WHERE tenant_id = $1 AND nome LIKE $2`, [T, `${MARCA}%`]);
+    await varre();
   });
   afterAll(async () => {
-    if (admin) await admin.end().catch(() => {});
+    if (admin) {
+      await varre();
+      await admin.end().catch(() => {});
+    }
   });
 
   it("por leitura da ordem: no texto da função (migration) a trava da COLEÇÃO (`for key share`) vem antes do `for update` da vaga, que vem antes do INSERT em `modelos` (cuja FK pega `colecoes`)", () => {
@@ -115,10 +124,13 @@ describe.skipIf(!RODA)("E1 N1 — o Criar card segue a ordem de travas do Salvar
 
   /** Salvar (segura `colecoes FOR UPDATE` e depois apaga a árvore em cascata até a vaga) × Criar card (a sonda) na MESMA coleção. */
   async function corrida(semKeyShare: boolean): Promise<{ criar: { ok: boolean; code?: string }; salvar: { ok: boolean; code?: string } }> {
-    const s = await semeia();
-    const c = await conectar();
-    const sv = await conectar();
+    let s: Semente | null = null;
+    let c: Client | null = null;
+    let sv: Client | null = null;
     try {
+      s = await semeia(); // DENTRO do try: se o semear (ou a conexão) falhar no meio, o `finally` ainda apaga o que já entrou
+      c = await conectar();
+      sv = await conectar();
       await instala(c, "criar_card_sonda", semKeyShare);
       await abre(sv);
       await sv.query(`SELECT 1 FROM public.colecoes WHERE id = $1 FOR UPDATE`, [s.col]); // o Salvar do Plan. Tecido começa assim
@@ -135,6 +147,7 @@ describe.skipIf(!RODA)("E1 N1 — o Criar card segue a ordem de travas do Salvar
       return { criar, salvar };
     } finally {
       for (const x of [c, sv]) {
+        if (!x) continue;
         await x.query("ROLLBACK").catch(() => {});
         await x.end().catch(() => {});
       }
