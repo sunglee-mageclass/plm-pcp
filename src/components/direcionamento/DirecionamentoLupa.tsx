@@ -73,7 +73,7 @@ export function DirecionamentoLupa({
                 className="gap-3 py-2"
               >
                 <ModeloResumoFoto
-                  fontes={[(p.fotos_modelo as string[] | null)?.[0], p.desenho_tecnico_url as string | null, p.croqui_url as string | null]}
+                  fonte={p}
                   nome={p.nome}
                   className="h-12 w-12"
                 />

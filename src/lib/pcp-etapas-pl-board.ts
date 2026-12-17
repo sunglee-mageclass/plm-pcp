@@ -38,7 +38,7 @@ export type ModeloPlRow = {
   fotos_modelo?: string[] | null;
   desenho_tecnico_url?: string | null;
   croqui_url?: string | null;
-  /** 4ª coluna da hierarquia de foto (a referência é o último recurso). O select de `useEtapasPlProdutos` ainda não a pede (T2) — até lá chega `undefined`. */
+  /** 4ª coluna da hierarquia de foto (a referência é o último recurso). O select de `useEtapasPlProdutos` (`SELECT_PL`) a pede. */
   fotos_referencia?: string[] | null;
   cad?: Um<{ producao_terceirizados?: BlocoPlRow[] | null }>;
 };

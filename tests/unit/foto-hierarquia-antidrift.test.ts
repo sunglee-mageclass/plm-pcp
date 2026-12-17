@@ -82,14 +82,6 @@ const LISTA_BRANCA_TRECHOS: Record<string, { trecho: string; porque: string }[]>
  * COMENTÁRIO: engine.ts, FotoPorCorSecao.tsx.) VAZIA ao fim da T5.
  */
 const PENDENTES: ReadonlyArray<readonly [arquivo: string, tarefa: string]> = [
-  // T2 — telas de produção/expedição que passam `fontes={[…]}` aos componentes compartilhados
-  ["src/routes/_authenticated/expedicao.cq.index.tsx", "T2"],
-  ["src/routes/_authenticated/pcp.servicos.index.tsx", "T2"],
-  ["src/routes/_authenticated/entrada-saida.explosao.index.tsx", "T2"],
-  ["src/routes/_authenticated/expedicao.cq.$modeloId.tsx", "T2"],
-  ["src/routes/_authenticated/pcp.servicos.$modeloId.tsx", "T2"],
-  ["src/routes/_authenticated/expedicao.direcionamento.$modeloId.tsx", "T2"],
-  ["src/components/direcionamento/DirecionamentoLupa.tsx", "T2"],
   // T3 — Plan. Tecido (vaga/mix), Markup, Armário
   ["src/lib/plan-tecido/modelos-reais.ts", "T3"],
   ["src/components/plan-tecido/EditarMixDialog.tsx", "T3"],

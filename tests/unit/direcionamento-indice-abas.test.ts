@@ -130,7 +130,19 @@ vi.mock("@/components/shared/UnsavedChangesGuard", () => ({
   useUnsavedGuard: (o: { onClose: () => void }) => ({ requestClose: o.onClose, confirm: null }),
   UnsavedChangesGuard: () => null,
 }));
-vi.mock("@/components/shared/ModeloResumoFoto", () => ({ ModeloResumoFoto: () => createElement("span", { "data-testid": "foto" }) }));
+// [F9 · hierarquia de foto] o mock LÊ as props: expõe o caminho que o componente real assinaria (`fonteParaCaminho` = a fonte única) e acusa a prop LEGADA `fontes`.
+vi.mock("@/components/shared/ModeloResumoFoto", async () => {
+  const { fonteParaCaminho } = await import("@/lib/foto-principal");
+  return {
+    ModeloResumoFoto: (p: { fonte?: unknown; fontes?: unknown }) =>
+      createElement("span", {
+        "data-testid": "foto",
+        "data-path": fonteParaCaminho(p.fonte as any) ?? "",
+        "data-fonte": p.fonte === undefined ? "" : "sim",
+        "data-legada": p.fontes === undefined ? "" : "sim",
+      }),
+  };
+});
 vi.mock("@/components/producao/RevisaoErro", () => ({ RevisaoErroBadge: () => null }));
 // O detalhe é pesado (e tem teste próprio): stub que só prova QUAL modelo foi aberto.
 vi.mock("@/routes/_authenticated/expedicao.direcionamento.$modeloId", () => ({
@@ -143,7 +155,8 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const CQ_OK = [{ status: "confirmado", status_pos: "confirmado" }];
 const linha = (id: string, ref: string, nome: string, dir: string | null, extra: Record<string, any> = {}) => ({
   id, ref, versao: 1, nome, colecao: extra.colecao ?? "Verão", colecoes: null, mes_id: "me1", ano_id: "an1", linha_id: "li1",
-  revisao_pendente: null, origem: extra.origem ?? null, fotos_modelo: [], desenho_tecnico_url: null, croqui_url: null,
+  revisao_pendente: null, origem: extra.origem ?? null, fotos_modelo: extra.fotos_modelo ?? [], desenho_tecnico_url: extra.desenho_tecnico_url ?? null,
+  croqui_url: extra.croqui_url ?? null, fotos_referencia: extra.fotos_referencia ?? null,
   linha: { nome: "Casual" }, categorias_produto: { nome: "Vestido" },
   cad: [{ id: `cad-${id}`, ...(dir ? { direcionamento_status: dir } : {}), producao_terceirizados: [], controle_qualidade: extra.cq ?? CQ_OK }],
 });
@@ -251,6 +264,30 @@ describe("índice do Direcionamento — tela única (lista + busca)", () => {
     expect(por("m2").textContent).not.toContain("Confirmado");
     expect(por("m3").textContent).toContain("Pendente"); // cad sem direcionamento_status = pendente
     expect(por("m3").textContent).toContain("Inverno");
+  });
+
+  it("[hierarquia de foto] a miniatura segue modelo > croqui > desenho técnico > referência (só croqui → croqui; só referência → referência)", async () => {
+    db.modelos = [
+      linha("f1", "FT10000001", "Só croqui", "pendente", { croqui_url: "t/croqui/c.png" }),
+      linha("f2", "FT10000002", "Só referência", "pendente", { fotos_referencia: ["t/ref/r1.jpg", "t/ref/r2.jpg"] }),
+      linha("f3", "FT10000003", "Modelo vence", "pendente", { fotos_modelo: ["t/m/a.jpg"], croqui_url: "t/croqui/c.png", desenho_tecnico_url: "t/dt/d.png", fotos_referencia: ["t/ref/r1.jpg"] }),
+      linha("f4", "FT10000004", "Desenho vence a referência", "pendente", { desenho_tecnico_url: "t/dt/d.png", fotos_referencia: ["t/ref/r1.jpg"] }),
+      linha("f5", "FT10000005", "Croqui vence o desenho", "pendente", { croqui_url: "t/croqui/c.png", desenho_tecnico_url: "t/dt/d.png" }),
+      linha("f6", "FT10000006", "Sem foto nenhuma", "pendente"),
+    ];
+    await montar();
+    const foto = (id: string) => resultados().find((r) => r.getAttribute("data-modelo") === id)!.querySelector('[data-testid="foto"]')!;
+    expect(foto("f1").getAttribute("data-path")).toBe("t/croqui/c.png");
+    expect(foto("f2").getAttribute("data-path")).toBe("t/ref/r1.jpg");
+    expect(foto("f3").getAttribute("data-path")).toBe("t/m/a.jpg");
+    expect(foto("f4").getAttribute("data-path")).toBe("t/dt/d.png");
+    expect(foto("f5").getAttribute("data-path")).toBe("t/croqui/c.png");
+    expect(foto("f6").getAttribute("data-path")).toBe("");
+    // a lista passa `fonte` (a linha com as 4 colunas) — nunca a lista legada `fontes`
+    for (const id of ["f1", "f2", "f3", "f4", "f5", "f6"]) {
+      expect(foto(id).getAttribute("data-fonte"), id).toBe("sim");
+      expect(foto(id).getAttribute("data-legada"), id).toBe("");
+    }
   });
 
   it("'Desconfirmar' só nos confirmados", async () => {
@@ -460,6 +497,14 @@ describe("índice do Direcionamento — fonte (query/filtro de hoje preservados)
     expect(src).toContain("cqLiberado(m.cad?.[0])");
     expect(src).toMatch(/cad\(id, direcionamento_status,/);
     expect(src).toContain("cad_id: m.cad?.[0]?.id");
+  });
+  it("[hierarquia de foto] o select pede as 4 colunas (fotos_referencia logo após croqui_url), a linha as repassa e a lupa passa `fonte` (nunca `fontes`)", () => {
+    expect(src).toContain("fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, linha:linha_id(nome)");
+    expect(src).toContain("fotos_referencia: m.fotos_referencia");
+    expect(src).toContain("colecoes(nome)"); // [RF-6] o rótulo da coleção segue pelo embed
+    const lupa = readFileSync("src/components/direcionamento/DirecionamentoLupa.tsx", "utf8");
+    expect(lupa).toMatch(/<ModeloResumoFoto\s+fonte=\{p\}/);
+    expect(lupa).not.toContain("fontes=");
   });
   it("desmarcar = UPDATE direto em cad com o MESMO texto de confirmação do detalhe", () => {
     expect(src).toContain("textoDesmarcarDirecionamento");
