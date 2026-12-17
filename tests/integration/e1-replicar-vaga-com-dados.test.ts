@@ -47,8 +47,10 @@ async function prepara(c: PgClient): Promise<void> {
 }
 
 // ───────────────────────────────────────────── cenário: 1 bucket (coleção destino) com N vagas + 1 card origem ─────────────────────────────────────────────
-type Vaga = { idx: number; cols?: Record<string, unknown>; material?: boolean; oc?: boolean };
-type Cenario = { col: string; origem: string; slots: string[] };
+/** `fk`: a coluna é uma FK do slot (categoria do produto, categoria do tecido, família): o `cenario` cria o pai e grava o id gerado — o `cols` resolvido volta em `Cenario.cols` para o assert. */
+type FkVaga = "categoria_id" | "categoria_tecido_id" | "mix_id";
+type Vaga = { idx: number; cols?: Record<string, unknown>; material?: boolean; oc?: boolean; fk?: FkVaga };
+type Cenario = { col: string; origem: string; slots: string[]; cols: Record<string, unknown>[] };
 const COLS_JSON = new Set(["proporcoes", "custo_simulado", "custos_adicionais"]);
 async function cenario(c: PgClient, vagas: Vaga[]): Promise<Cenario> {
   return semJwt(c, async () => {
@@ -59,8 +61,14 @@ async function cenario(c: PgClient, vagas: Vaga[]): Promise<Cenario> {
     const sub = await id(`INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, ordem) VALUES ($1, $2, 0) RETURNING id`, [T, plan]);
     const lin = await id(`INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 0) RETURNING id`, [T, sub]);
     const slots: string[] = [];
+    const colsResolvidas: Record<string, unknown>[] = [];
     for (const v of vagas) {
-      const cols = Object.entries(v.cols ?? {});
+      const resolvidas: Record<string, unknown> = { ...(v.cols ?? {}) };
+      if (v.fk === "categoria_id") resolvidas.categoria_id = await id(`INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `ITEST-O1 cat ${suf} ${v.idx}`]);
+      if (v.fk === "categoria_tecido_id") resolvidas.categoria_tecido_id = await id(`INSERT INTO public.categorias_tecido (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `ITEST-O1 cat tecido ${suf} ${v.idx}`]);
+      if (v.fk === "mix_id") resolvidas.mix_id = await id(`INSERT INTO public.colecao_mixes (tenant_id, colecao_id, nome) VALUES ($1, $2, $3) RETURNING id`, [T, col, `ITEST-O1 familia ${suf} ${v.idx}`]);
+      colsResolvidas.push(resolvidas);
+      const cols = Object.entries(resolvidas);
       const nomes = ["tenant_id", "linha_ref_id", "slot_index", ...cols.map(([k]) => k)];
       const ph = nomes.map((_, i) => `$${i + 1}${i >= 3 && COLS_JSON.has(cols[i - 3][0]) ? "::jsonb" : ""}`);
       const vals = [T, lin, v.idx, ...cols.map(([k, x]) => (COLS_JSON.has(k) ? JSON.stringify(x) : x))];
@@ -73,7 +81,7 @@ async function cenario(c: PgClient, vagas: Vaga[]): Promise<Cenario> {
       slots.push(s);
     }
     const origem = await id(`INSERT INTO public.modelos (tenant_id, nome, origem, tamanho_tipo) VALUES ($1, $2, 'interno', 'letra') RETURNING id`, [T, `ITEST-O1 origem ${suf}`]);
-    return { col, origem, slots };
+    return { col, origem, slots, cols: colsResolvidas };
   });
 }
 type Replica = { origem_modelo_id: string; novo_modelo_id: string; slot_id: string };
@@ -105,6 +113,10 @@ const DADOS: { nome: string; v: Omit<Vaga, "idx"> }[] = [
   { nome: "fotos de referência", v: { cols: { referencia_paths: ["ref/a.jpg"] } } },
   { nome: "'Tamanho em'", v: { cols: { tamanho_tipo: "numero" } } },
   { nome: "status reprovado", v: { cols: { status: "reprovado" } } },
+  // as 3 FKs do slot (Debugger re-revisão M-2): cada uma, SOZINHA, também conta como dado da pessoa
+  { nome: "categoria do produto (categoria_id)", v: { fk: "categoria_id" } },
+  { nome: "categoria do tecido (categoria_tecido_id)", v: { fk: "categoria_tecido_id" } },
+  { nome: "família (mix_id)", v: { fk: "mix_id" } },
 ];
 // sem dado de verdade: seguem LIVRES (reaproveitáveis)
 const SEM_DADO: { nome: string; v: Omit<Vaga, "idx"> }[] = [
@@ -167,10 +179,11 @@ describe.skipIf(!RODA)("E1 / Debugger O-1 — o Replicar não reaproveita vaga c
         expect(v0.modelo_id).toBeNull();
         if (d.v.material) expect(v0.materiais).toBe(1);
         if (d.v.oc) expect(v0.ocs).toBe(1);
-        for (const [col, valor] of Object.entries(d.v.cols ?? {})) {
+        for (const [col, valor] of Object.entries(k.cols[0])) {
           const got = (await um<{ v: unknown }>(c, `SELECT to_jsonb(s)->$2 AS v FROM public.plan_tecido_slots s WHERE id = $1`, [k.slots[0], col])).v;
           expect(got, `${d.nome}: ${col}`).toEqual(valor);
         }
+        if (d.v.fk) expect(k.cols[0][d.v.fk], `${d.nome}: o pai da FK foi criado`).toEqual(expect.any(String));
       });
     });
   }
