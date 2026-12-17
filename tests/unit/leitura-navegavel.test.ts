@@ -174,6 +174,11 @@ describe("seção Peça Teste sob a rede do Sheet (`fieldset disabled` só para 
     expect(c.querySelector('[data-testid="peca-teste-historico"]')).toBeNull();
     await act(async () => { gatilhoHist.click(); });
     expect(c.querySelector('[data-testid="peca-teste-historico"]')).not.toBeNull();
+    // M-3 pelo Slot do Radix (CollapsibleTrigger asChild, sem `onAtivar`: o teclado dispara o clique): Espaço fecha e reabre o histórico ao soltar
+    await teclar(gatilhoHist, " ");
+    expect(c.querySelector('[data-testid="peca-teste-historico"]')).toBeNull();
+    await teclar(gatilhoHist, " ");
+    expect(c.querySelector('[data-testid="peca-teste-historico"]')).not.toBeNull();
     await act(async () => root!.unmount());
     root = null; el!.remove(); el = null;
     // editor da seção: sem rede, `somenteLeitura` falso — há controles habilitados (prova de que a varredura acima enxerga os controles)
@@ -232,6 +237,13 @@ describe("o \"i\" (InfoHover / CondicaoInfo), o \"Tentar de novo\" e o zoom DENT
     await teclar(i, "Enter");
     expect(document.body.textContent).toContain("Explicação do campo X");
     await teclar(i, "Enter");
+    expect(document.body.textContent).not.toContain("Explicação do campo X");
+    // M-3 pelo Slot do Radix (TooltipTrigger asChild): Espaço alterna ao SOLTAR, uma vez por aperto (mesmo com a repetição do teclado no meio)
+    await apertar(i, " "); await apertar(i, " ", { repeat: true });
+    expect(document.body.textContent).not.toContain("Explicação do campo X");
+    await soltar(i, " ");
+    expect(document.body.textContent).toContain("Explicação do campo X");
+    await teclar(i, " ");
     expect(document.body.textContent).not.toContain("Explicação do campo X");
   });
 
