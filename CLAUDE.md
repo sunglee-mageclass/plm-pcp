@@ -2694,9 +2694,14 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   (`dataUpdatedAt` das 2 queries: `listaDeCardsEmDia`, `idsDeCardsVivos`, `cardsForaDaLista` em `engine.ts`) — com a árvore mais nova que a lista todo `modelo_id` que a árvore liga fica LIGADO, a lista é relida
   1× por versão da árvore e, em dia, o card que de fato saiu da coleção segue virando vaga sem card com o selo âmbar; o retry do P0409 usa `refazerAteFresco` (`src/lib/plan-tecido/buscas-frescas.ts`: árvore +
   colecao + lista, as 3 lidas DEPOIS da chamada; leitura que falha = nada é mesclado com dado velho, cai no "salve de novo") e monta a árvore com a lista RECÉM-LIDA (`modelosReaisDe`, extraído do `useMemo` do
-  Sheet para `src/lib/plan-tecido/modelos-reais.ts`). Testes: `tests/unit/plan-tecido-colab-lista-render.test.ts` (render real do Sheet) e `plan-tecido-lista-cards.test.ts`. ⚠️ **Residual conhecido (a decidir
-  na re-revisão):** com a aba JÁ suja (rascunho) quando a outra pessoa cria o card e a árvore e a lista chegarem no MESMO render, a carga fica em pausa (`fonteMudou` + `dirty`) e o rascunho antigo vai com
-  `modelo_id: null` — o conserto de servidor "o Salvar preserva o `modelo_id` que a vaga tem no banco quando o card existe e o payload manda NULL" não foi feito. **Eco do próprio Salvar:** a lista de cards agora é
+  Sheet para `src/lib/plan-tecido/modelos-reais.ts`). Testes: `tests/unit/plan-tecido-colab-lista-render.test.ts` (render real do Sheet) e `plan-tecido-lista-cards.test.ts`. ⚠️ **Aba SUJA (I-1 da re-revisão, 17/dez — consertado):** a carga com rascunho aberto PAUSAVA sempre que a fonte mudava (`fonteMudou`), e a lista de cards agora muda a cada gravação alheia que mexe/cria um card: do 2º aviso
+  em diante a árvore nova NÃO era mesclada enquanto o `revRef` andava — o Salvar saía com o `_rev_base` em dia e o rascunho VELHO (a vaga ligada ao card criado pela outra pessoa ia com `modelo_id: null`, o C-051 inteiro, e a 2ª gravação
+  alheia era desfeita calada). Agora a pausa vale só para a RE-SEMEADURA: gravação alheia nova (`salvoNovo`) é mesclada SEMPRE (`if (fonteMudou && !salvoNovo) return`); a vaga que EU mexi cujo card mudou vira conflito no aviso do topo. Teste de
+  render RED→GREEN (aba suja + 2 gravações alheias seguidas). **Defesa de SERVIDOR "o Salvar preserva o `modelo_id` que a vaga tem no banco quando o card existe e o payload manda NULL": decisão = BACKLOG, não é portão da prévia**
+  (desenho mínimo: migration 360000 só no `_salvar_plan_tecido_cards_core`, antes do core, reescrevendo o `_arvore` e devolvendo um aviso `vinculo_preservado`; só protegeria o vínculo vaga↔card, a API direta e o `salvar_plan_tecido` velho — que nenhum
+  código do site chama; as demais gravações alheias de vaga sem card/preço/nome/categoria não). **"Substitutos" (O-1, pré-existente na E1; a 350000 só aumenta a frequência):** num card cuja cor SUBSTITUTA tem artigo com bloco próprio no card (9 cards
+  na cópia), a tela põe a cor no bloco do ARTIGO (T2) e a derivação no bloco da VARIANTE (T1, o BOM): o 1º Salvar com a 350000 move a cor de bloco (nenhuma se perde) e todo Salvar seguinte refaz a troca (DML); a tela pode mostrar pç diferente da prévia do pedido para
+  essas cores — backlog: casar a substituta pelo bloco da variante também na tela. **Eco do próprio Salvar:** a lista de cards agora é
   relida também a cada aviso do Realtime (inclusive o eco do próprio Salvar) — 1 leitura grande a mais por Salvar.
 
 ## O que NÃO fazer
