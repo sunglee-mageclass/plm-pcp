@@ -1,5 +1,6 @@
 # DEPLOY A — parte "Integração pai por cor" (3 migrations + site) — roteiro e pinos
 
+> ⚠️ **ABSORVIDO (17/dez) pelo kit CONJUNTO `savepoints/deploy-a-2026-12/kit/` (README.md, `passo0.sql`, `pins.txt`, `ida.sh`, `volta.sh`): a fonte do deploy agora é lá; este arquivo fica como detalhe histórico da frente.**
 > **Esta é a PARTE da frente `integracao/pai-por-cor` do kit do Deploy A.** O kit CONJUNTO (E1 grade + Entrada + esta frente) é montado pelo coordenador e absorve estes 3 arquivos
 > (`README-paicor.md`, `passo0-paicor.sql`, `pins-paicor.txt`). Branch `integracao/pai-por-cor` (worktree `pai-cor`); fica a juntar em `grade/e1-grade-unica`. **Nada daqui está no ar.**
 > Plano: `docs/superpowers/plans/2026-12-16-integracao-pai-por-cor.md` · spec: `docs/superpowers/specs/2026-12-16-integracao-pai-por-cor-design.md` · revisão final (Opus):
