@@ -350,6 +350,13 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaPaiCor(client);
     }
+    // E1 / Debugger O-1: com E1_REPLICAR_TXN=1 vale a E1 padrão (130000…176000) E a 20261231330000 (o Replicar não reaproveita vaga com dados), DENTRO desta txn — ensaio do estado "depois" da
+    // 330000 na suíte inteira (e1-helpers: `aplicaE1Replicar`; só catálogo, sem trava de tabela). No kit ela vem DEPOIS da pai-cor 320000; nenhuma redefine a função da outra.
+    if (process.env.E1_REPLICAR_TXN === "1") {
+      const { aplicaE1Replicar } = await import("./e1-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaE1Replicar(client);
+    }
     await fn(client);
   } finally {
     try {

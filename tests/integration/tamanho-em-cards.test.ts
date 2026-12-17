@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, dbUrl, withTx, comoUsuario, um, TENANT_TESTE, ehBancoLocal } from "./db";
 import { aplicarSql, exigeBancoLocal } from "./mig-txn";
 import { voltaPrecoVersaoSePreciso } from "./integracao-helpers";
+import { e1Viva } from "./e1-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261014100000_tamanho_em_cards.sql";
@@ -775,10 +776,41 @@ describe.skipIf(!PRONTO)("Tamanho em — Plan. Tecido", () => {
       expect(await tipoSlot(c, livre)).toBe("letra");
       const r = (await um<{ r: any[] }>(c, "SELECT public._replicar_cards_plan_tecido_core($1, $2, NULL, ARRAY[$3]::uuid[], NULL) AS r", [T, destino, m])).r;
       expect(r).toHaveLength(1);
-      expect(r[0].slot_id).toBe(livre); // reaproveitou a vaga livre
-      expect(await tipoSlot(c, livre)).toBeNull();
+      expect(await tipoModelo(c, r[0].novo_modelo_id)).toBe("numero"); // o card novo leva o 'Tamanho em' da ORIGEM nos dois estados
+      if (await e1Viva(c, "330000")) {
+        // Debugger O-1 (330000): a vaga sem card que a pessoa preencheu (nome + a escolha de P-119 A) NÃO é reaproveitada — o card vai para uma vaga NOVA (que fica NULL, com card) e a vaga
+        // preenchida segue sem card, com a escolha dela
+        expect(r[0].slot_id).not.toBe(livre);
+        expect(await tipoSlot(c, livre)).toBe("letra");
+        expect(await tipoSlot(c, r[0].slot_id)).toBeNull();
+        const vivos = await slotsVivos(c, destino);
+        expect(vivos).toHaveLength(2);
+        expect(vivos.find((x: any) => x.id === livre)).toMatchObject({ modelo_id: null, tamanho_tipo: "letra" });
+        expect(vivos.find((x: any) => x.id === r[0].slot_id)).toMatchObject({ modelo_id: r[0].novo_modelo_id, tamanho_tipo: "numero" });
+      } else {
+        expect(r[0].slot_id).toBe(livre); // reaproveitou a vaga livre (a regra de antes da 330000)
+        expect(await tipoSlot(c, livre)).toBeNull();
+        expect((await slotsVivos(c, destino))[0]).toMatchObject({ id: livre, modelo_id: r[0].novo_modelo_id, tamanho_tipo: "numero" });
+      }
+    });
+  });
+
+  it("_replicar_cards_plan_tecido_core (12º objeto, vaga PURA): a vaga sem dado nenhum é reaproveitada nos dois estados — fica NULL e o card novo leva o 'Tamanho em' da origem", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await comoUsuario(c);
+      const origem = await colecao(c, "TAM-T Origem P");
+      const destino = await colecao(c, "TAM-T Destino PT P");
+      const m = await internoNa(c, origem, "TAM-T Origem P", "numero");
+      await salvarArvore(c, origem, [{ modelo_id: m, slot_index: 0, materiais: [] }]);
+      await salvarArvore(c, destino, [{ modelo_id: null, slot_index: 0, materiais: [] }]);
+      const pura = (await slotsVivos(c, destino))[0].id;
+      const r = (await um<{ r: any[] }>(c, "SELECT public._replicar_cards_plan_tecido_core($1, $2, NULL, ARRAY[$3]::uuid[], NULL) AS r", [T, destino, m])).r;
+      expect(r).toHaveLength(1);
+      expect(r[0].slot_id).toBe(pura);
+      expect(await tipoSlot(c, pura)).toBeNull();
       expect(await tipoModelo(c, r[0].novo_modelo_id)).toBe("numero");
-      expect((await slotsVivos(c, destino))[0]).toMatchObject({ id: livre, modelo_id: r[0].novo_modelo_id, tamanho_tipo: "numero" });
+      expect((await slotsVivos(c, destino))[0]).toMatchObject({ id: pura, modelo_id: r[0].novo_modelo_id, tamanho_tipo: "numero" });
     });
   });
 });

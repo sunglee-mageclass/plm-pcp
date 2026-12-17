@@ -211,6 +211,22 @@ export async function aplicaE1(c: Client, ate: string = ate_padrao): Promise<voi
 }
 
 /**
+ * Gancho `E1_REPLICAR_TXN=1` (db.ts): a E1 padrão (130000…176000; sem a trava) E a 330000 (Debugger O-1: o Replicar não reaproveita vaga com dados) vivas NESTA txn — ensaio da suíte inteira no
+ * estado "depois" da 330000, sem tocar a cópia. Separada do `aplicaE1` porque a 330000 vem DEPOIS da 180000 no kit e `aplicaE1(c, "330000")` traria a trava junto. Arquivo ausente/viva = no-op.
+ */
+export async function aplicaE1Replicar(c: Client): Promise<void> {
+  exigeBancoLocal();
+  await aplicaE1(c);
+  const m = entradaDe("330000");
+  if (!existsSync(ROOT + m.mig) || (await e1Viva(c, m))) return;
+  try {
+    await aplicarArquivo(c, m.mig);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
+/**
  * LIFO (180000 → 130000): aplica o `_down` de cada migration viva cujo arquivo `_down` existe — as funções voltam ao ANTES (as novas somem).
  * Chamar ANTES de aplicar/voltar frentes antigas que pinam o md5 de função que esta frente redefine. Sem nenhuma viva é no-op.
  * `ate` (opcional): só volta as migrations com id MAIOR que ele (`voltaE1SePreciso(c, "130000")` tira a 140000 em diante e deixa a conta única da T1 de pé).
