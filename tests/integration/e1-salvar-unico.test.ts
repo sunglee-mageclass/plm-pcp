@@ -12,7 +12,7 @@ import { Client } from "pg";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { E1_MIGS, aplicaE1, voltaE1SePreciso } from "./e1-helpers";
+import { E1_MIGS, aplicaE1, voltaE1SePreciso, md5E1Sucessor } from "./e1-helpers";
 import { E1_MD5 } from "./e1-dados";
 import { MOD1_PLAN_TECIDO_CARDS } from "./mod-1-dados";
 import { S3D_PLAN_TECIDO_CARDS } from "./seg-s3d-dados";
@@ -1229,7 +1229,7 @@ describe.skipIf(!RODA)("E1 T4 — ordem de travas do Salvar único (ruling 30): 
   beforeAll(async () => {
     admin = await conectar();
     const vivo = await md5Fn(admin, SIG_CORE);
-    if (vivo !== reg()[SIG_CORE].depois) throw new Error(`a 20261231160000 não está aplicada na cópia com o texto do repositório (core ${vivo}) — aplique-a (o teste nunca aplica migration)`);
+    if (!md5E1Sucessor(SIG_CORE, reg()[SIG_CORE].depois).includes(vivo)) throw new Error(`a 20261231160000 não está aplicada na cópia com o texto do repositório (core ${vivo}) — aplique-a (o teste nunca aplica migration)`);
     const u = await admin.query(`SELECT id FROM public.users WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`, [T]);
     if (!u.rows[0]) throw new Error("o teste de 2 conexões precisa de um usuário da loja de teste em public.users (get_user_tenant_id) — nenhum encontrado");
     userLoja = u.rows[0].id as string;
