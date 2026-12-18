@@ -327,7 +327,7 @@ confere_contagem() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
-# pins.txt = a versão APROVADA (gerada por ./repin.sh depois da revisão final): SITE_REF, FILE (2: a 370000 + o _down dela), EXPECT (lista exata dos
+# pins.txt = a versão APROVADA (gerada por ./repin.sh depois da revisão final): SITE_REF, FILE (4: a 370000, a 375000 e os _down delas), EXPECT (lista exata dos
 # arquivos da árvore em relação ao 62º) e as linhas derivadas do TEXTO das 18 migrations — as 16 do Deploy A (já em produção) + a 370000 + a 375000 (FN/NEU/DEP/TRG/IDX/CHK/COL/NOAR, ver deriva-pins.pl).
 # ---------------------------------------------------------------------------------------------------------------------
 # Linhas derivadas CANÔNICAS deste checkout (o repin as grava; o pins_ok confere que o pins.txt ainda é igual a isto: ninguém editou o pins.txt à mão nem regerou uma migration depois do repin).

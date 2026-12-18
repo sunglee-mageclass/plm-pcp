@@ -1,16 +1,16 @@
 -- LOSS no CAD (Deploy A2, dono 18/dez/2026, opcao A): mudar a "% Loss" no Plan. Tecido muda junto a "% Loss CAD" do card, enquanto o produto nao foi para a Explosao.
 -- Por que: todo Salvar da ficha no Planejamento regrava o CAD, e o CAD preenchido devolve a perda dele ao BOM e ao plano (_salvar_cad_completo_core): a perda mudada no plano voltava ao valor antigo.
 -- O QUE FAZ: 1 CREATE OR REPLACE (public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)); assinatura, retorno, ACL e atributos IGUAIS. Nenhum dado muda ao aplicar.
---   (3b)/(5c) so o bloco que o card ja tinha com a perda MUDADA nesta chamada, so CAD com consumo_cad > 0 e nao enviado ao corte, so card nao lancado / fora da Explosao / custo aberto: grava loss_percent_cad e custo_cad.
+--   (3b)/(5c) so o bloco que o card ja tinha com a perda MUDADA nesta chamada, so CAD com consumo ou perda preenchidos e nao enviado ao corte, so card nao lancado / fora da Explosao / custo aberto: grava loss_percent_cad e custo_cad.
 --             Salvar sem mexer na perda NAO toca o CAD (perdas divergentes antigas ficam). Metragem planejada, folhas e consumo do CAD ficam (sao digitados).
---   auditoria: consumo e perda mudados pelo plano viram 1 linha legivel "Editou Tecidos" (autor e hora), com os mesmos rotulos do Salvar da ficha.
+--   auditoria: consumo e perda mudados pelo plano viram 1 linha legivel "Editou Tecidos" (autor e hora), com os mesmos rotulos do Salvar da ficha (e a perda antiga do CAD, quando era outra).
 -- GUARDA loss375 (idempotente; texto estranho = P0001, nada muda). TRAVAS: so catalogo, qualquer hora. DEPLOY: banco ANTES do site, DEPOIS da 370000. Site velho + banco novo = ok.
 -- VOLTA (LIFO): SITE -> 20261231375000_loss_plano_no_cad_down -> 20261231370000_..._down. Com esta viva o 20261231176000_e1_sobra_gravar_down RECUSA (P0001 e1b8_down).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK.
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)
 --     ANTES  4c5437efbfb6093d947bffeb45e6e301 (= o DEPOIS da 20261231176000_e1_sobra_gravar)
---     DEPOIS 70d2247b023acc7431017cdf7d09baa1
+--     DEPOIS 90395f3894edba0ec222c08f6a01d009
 -- ====================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -21,7 +21,7 @@ DO $guarda$
 DECLARE
   v text := md5(pg_get_functiondef(to_regprocedure('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)')));
 BEGIN
-  IF v IS DISTINCT FROM '4c5437efbfb6093d947bffeb45e6e301' AND v IS DISTINCT FROM '70d2247b023acc7431017cdf7d09baa1' THEN
+  IF v IS DISTINCT FROM '4c5437efbfb6093d947bffeb45e6e301' AND v IS DISTINCT FROM '90395f3894edba0ec222c08f6a01d009' THEN
     RAISE EXCEPTION 'loss375: public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   PERFORM set_config('app.loss375_antes', (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)')), true);
@@ -89,6 +89,7 @@ DECLARE
   v_cad_loss uuid;
   v_loss_cad jsonb := '{}'::jsonb;
   v_aud jsonb;
+  v_cad_antes jsonb := '{}'::jsonb;
   c_off constant integer := 1000000;
 BEGIN
   -- E1 T4 / desenho 5.2 + 5.3 (R2, R4, R5, R5b, R7): o CORPO UNICO que grava, no card, o que o Plan. Tecido manda. Quem chama: o Salvar unico (_salvar_plan_tecido_cards_core), o aplicar
@@ -285,7 +286,7 @@ BEGIN
   END IF;
 
   -- (3b) [loss no CAD, dono 18/dez] a perda (%) MUDADA aqui muda junto a "% Loss CAD" do card, enquanto ele NAO foi para a Explosao (senao o proximo Salvar da ficha devolveria a perda antiga do CAD ao BOM e ao plano).
-  -- So o bloco que o card JA tinha, com a perda DIFERENTE da de antes, e so o CAD PREENCHIDO (consumo_cad > 0: CAD vazio fica vazio). Salvar sem mexer na perda nao toca o CAD. A linha do `cad` e travada AQUI (depois de
+  -- So o bloco que o card JA tinha, com a perda DIFERENTE da de antes, e so o CAD PREENCHIDO (consumo ou perda > 0: CAD vazio fica vazio). Salvar sem mexer na perda nao toca o CAD. A linha do `cad` e travada AQUI (depois de
   -- `modelos`, antes de qualquer escrita: a mesma ordem do (3)); `v_cad` (renumeracao) fica de fora de proposito. Card lancado, na Explosao ou com custo fechado nunca chega aqui pelo Salvar; a guarda repete por seguranca.
   SELECT coalesce(jsonb_object_agg(mt.tipo || '|' || mt.numero, (b.value ->> 'loss')::numeric), '{}'::jsonb) INTO v_loss_cad
     FROM public.modelo_tecidos mt
@@ -448,10 +449,16 @@ BEGIN
 
   -- (5c) [loss no CAD, dono 18/dez] grava a perda nova no CAD (ver 3b) e refaz o custo do tecido no CAD, como quem digita a "% Loss CAD". Metragem planejada, folhas e consumo do CAD sao digitados pela pessoa: ficam.
   IF v_cad_loss IS NOT NULL THEN
+    -- perda do CAD que era DIFERENTE da do card: guarda a antiga para a Auditoria
+    SELECT coalesce(jsonb_object_agg(ct.tipo || '|' || ct.numero, coalesce(ct.loss_percent_cad, 0)), '{}'::jsonb) INTO v_cad_antes
+      FROM public.cad_tecidos ct
+     WHERE ct.cad_id = v_cad_loss AND (ct.consumo_cad > 0 OR ct.loss_percent_cad > 0) AND jsonb_exists(v_loss_cad, ct.tipo || '|' || ct.numero)
+       AND ct.loss_percent_cad IS DISTINCT FROM (v_loss_cad ->> (ct.tipo || '|' || ct.numero))::numeric
+       AND coalesce(ct.loss_percent_cad, 0) IS DISTINCT FROM coalesce((v_loss_antes ->> (ct.tipo || '|' || ct.numero))::numeric, 0);
     UPDATE public.cad_tecidos ct
        SET loss_percent_cad = (v_loss_cad ->> (ct.tipo || '|' || ct.numero))::numeric,
-           custo_cad = public._custo_linha(public._preco_tecido_por_metro(_modelo, ct.tipo, ct.numero, ct.artigo_id), ct.consumo_cad, (v_loss_cad ->> (ct.tipo || '|' || ct.numero))::numeric)
-     WHERE ct.cad_id = v_cad_loss AND ct.consumo_cad > 0 AND jsonb_exists(v_loss_cad, ct.tipo || '|' || ct.numero)
+           custo_cad = CASE WHEN ct.consumo_cad > 0 THEN public._custo_linha(public._preco_tecido_por_metro(_modelo, ct.tipo, ct.numero, ct.artigo_id), ct.consumo_cad, (v_loss_cad ->> (ct.tipo || '|' || ct.numero))::numeric) ELSE ct.custo_cad END
+     WHERE ct.cad_id = v_cad_loss AND (ct.consumo_cad > 0 OR ct.loss_percent_cad > 0) AND jsonb_exists(v_loss_cad, ct.tipo || '|' || ct.numero)
        AND ct.loss_percent_cad IS DISTINCT FROM (v_loss_cad ->> (ct.tipo || '|' || ct.numero))::numeric;
   END IF;
 
@@ -471,7 +478,8 @@ BEGIN
         FROM public.modelo_tecidos mt
         CROSS JOIN LATERAL (VALUES
           ('consumo', (v_consumo_antes ->> (mt.tipo || '|' || mt.numero))::numeric, mt.consumo),
-          ('perda (%)', (v_loss_antes ->> (mt.tipo || '|' || mt.numero))::numeric, mt.loss_percent)) AS c(rot, de, para)
+          ('perda (%)', (v_loss_antes ->> (mt.tipo || '|' || mt.numero))::numeric, mt.loss_percent),
+          ('perda no CAD (%)', (v_cad_antes ->> (mt.tipo || '|' || mt.numero))::numeric, CASE WHEN jsonb_exists(v_cad_antes, mt.tipo || '|' || mt.numero) THEN (v_loss_cad ->> (mt.tipo || '|' || mt.numero))::numeric END)) AS c(rot, de, para)
        WHERE mt.modelo_id = _modelo AND mt.tipo IN ('tecido', 'forro') AND jsonb_exists(v_consumo_antes, mt.tipo || '|' || mt.numero)
          AND coalesce(c.de, 0) IS DISTINCT FROM coalesce(c.para, 0)) l;
     PERFORM public._audit_evento_secao(_modelo, v_tenant, 'Tecidos', 'modelo_tecidos', v_aud);
@@ -491,8 +499,8 @@ $function$;
 
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)'))) IS DISTINCT FROM '70d2247b023acc7431017cdf7d09baa1' THEN
-    RAISE EXCEPTION 'loss375_pos: a funcao nao ficou no texto esperado (70d2247b023acc7431017cdf7d09baa1)' USING ERRCODE = 'P0001';
+  IF md5(pg_get_functiondef(to_regprocedure('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)'))) IS DISTINCT FROM '90395f3894edba0ec222c08f6a01d009' THEN
+    RAISE EXCEPTION 'loss375_pos: a funcao nao ficou no texto esperado (90395f3894edba0ec222c08f6a01d009)' USING ERRCODE = 'P0001';
   END IF;
   IF (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)')) IS DISTINCT FROM current_setting('app.loss375_antes', true) THEN
     RAISE EXCEPTION 'loss375_pos: ACL/atributos mudaram' USING ERRCODE = 'P0001';

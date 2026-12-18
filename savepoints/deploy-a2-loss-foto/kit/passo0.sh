@@ -72,6 +72,6 @@ VEREDITO_DADO=1
 echo "VEREDITO ok. situacao=$SIT | $(estados_txt) | lojas=$(resultado "$OUT" lojas) modelos=$(resultado "$OUT" modelos) kanban_hist=$(resultado "$OUT" kanban_hist) audit_log=$(resultado "$OUT" audit_log) ocs_tecido=$(resultado "$OUT" ocs_tecido)"
 case "$SIT" in
   PRE-IDA) echo "  => PRONTO para a ida (./backup.sh e depois ./ida.sh)." ;;
-  POS-IDA) echo "  => a migration já está aplicada (DEPOIS): a ida seria no-op. Falta só o SITE (./portao-site.sh)." ;;
+  POS-IDA) echo "  => as migrations já estão aplicadas (DEPOIS): a ida seria no-op. Falta só o SITE (./portao-site.sh)." ;;
   MEIO)    echo "  => estado de RETOMADA ($SIT): ./ida.sh aplica só o que está ANTES." ;;
 esac

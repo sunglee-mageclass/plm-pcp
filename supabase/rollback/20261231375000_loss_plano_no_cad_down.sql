@@ -10,7 +10,7 @@ DO $guarda$
 DECLARE
   v text := md5(pg_get_functiondef(to_regprocedure('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)')));
 BEGIN
-  IF v IS DISTINCT FROM '4c5437efbfb6093d947bffeb45e6e301' AND v IS DISTINCT FROM '70d2247b023acc7431017cdf7d09baa1' THEN
+  IF v IS DISTINCT FROM '4c5437efbfb6093d947bffeb45e6e301' AND v IS DISTINCT FROM '90395f3894edba0ec222c08f6a01d009' THEN
     RAISE EXCEPTION 'loss375_down: public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   PERFORM set_config('app.loss375_antes', (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure('public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)')), true);

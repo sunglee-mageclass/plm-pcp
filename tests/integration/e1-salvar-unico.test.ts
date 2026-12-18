@@ -1548,6 +1548,19 @@ describe.skipIf(!RODA)("LOSS no CAD (375000) — a perda mudada no Plan. Tecido 
     });
   });
 
+  it("CAD com perda mas SEM consumo: acompanha também (senão o consumo digitado depois no CAD traria a perda antiga de volta); o custo do CAD só é refeito com consumo", async () => {
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 0, loss: 5 });
+      await mudaLoss(c, cen, 8);
+      expect(await le(c, cen.m1, cen.v1.slot)).toEqual({ cad: 8, card: 8, plano: 8 });
+      expect((await um<{ k: number }>(c, `SELECT ct.custo_cad::float8 AS k FROM public.cad_tecidos ct JOIN public.cad k ON k.id = ct.cad_id WHERE k.modelo_id = $1`, [cen.m1])).k).toBe(99);
+      const k = await cadDaFicha(c, cen.m1);
+      k.tecidos[0].consumo_cad = 1.5;
+      await salvaFicha(c, cen.m1, null, k);
+      expect(await le(c, cen.m1, cen.v1.slot)).toEqual({ cad: 8, card: 8, plano: 8 });
+    });
+  });
+
   it("só a perda mudou: não renumera o CAD nem mexe nas cores dele (a ordem divergente antiga fica)", async () => {
     await withTx(async (c) => {
       const cen = await comCad(c, { consumo: 1.2, loss: 5 });
@@ -1589,6 +1602,13 @@ describe.skipIf(!RODA)("LOSS no CAD (375000) — a perda mudada no Plan. Tecido 
       expect(await aud()).toEqual([]);
       await mudaLoss(c, cen, 8, 1.4);
       expect(await aud()).toEqual([{ user_id: USER_TESTE, descricao: "Editou Tecidos", dados: { "Tecido 1 · consumo": { de: 1.2, para: 1.4 }, "Tecido 1 · perda (%)": { de: 5, para: 8 } } }]);
+    });
+    // a perda do CAD era OUTRA: a antiga também fica registrada
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 1.2, loss: 3 });
+      await mudaLoss(c, cen, 8);
+      const r = (await c.query(`SELECT dados FROM public.audit_log WHERE registro_id = $1 AND entidade = 'Tecidos'`, [cen.m1])).rows;
+      expect(r).toEqual([{ dados: { "Tecido 1 · perda (%)": { de: 5, para: 8 }, "Tecido 1 · perda no CAD (%)": { de: 3, para: 8 } } }]);
     });
   });
 
