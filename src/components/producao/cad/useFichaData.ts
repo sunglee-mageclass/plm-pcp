@@ -6,6 +6,7 @@ import { varianteLabel, corApelidoLabel } from "@/lib/variante";
 import { roundTo } from "@/lib/num";
 import { somaGravada } from "@/lib/grade-proporcao";
 import { ehOrigemComprada } from "@/lib/origem";
+import { chaveParAviamento, chaveParInsumo, mapaFatorPorPar, planejadaAviamento } from "@/lib/loss-qtd";
 import { aEnviarDoCadEhZero, tecidosDoBomComoCad, zerarAEnviarAviamentos, zerarAEnviarEtiquetas } from "@/lib/ficha-antes-explosao";
 import {
   VARIANTES_COMPRADO_POR_ORIGEM,
@@ -252,11 +253,34 @@ export function useFichaData(modeloId: string): FichaData {
     enabled: ehComprado || semCad,
     retry: 1,
     queryFn: async () => {
-      const { data, error } = await supabase.from("modelo_aviamentos" as any).select("id, numero, aviamento_id, consumo, aviamentos:aviamento_id(codigo_nome, preco), variante:variante_aviamento_id(cor:cor_id(nome), apelido:cor_apelido_id(nome))").eq("modelo_id", modeloId).order("numero");
+      const { data, error } = await supabase.from("modelo_aviamentos" as any).select("id, numero, aviamento_id, variante_aviamento_id, consumo, aviamentos:aviamento_id(codigo_nome, preco), variante:variante_aviamento_id(cor:cor_id(nome), apelido:cor_apelido_id(nome))").eq("modelo_id", modeloId).order("numero");
       if (error) throw error;
       return (data ?? []) as any[];
     },
   });
+  // Perda (%) do BOM do card (loss-geral T4): sempre lida (a ficha do CAD também a usa — o CAD guarda a BASE sem perda). LANÇA o erro: sem dado = a ficha
+  // não fica pronta (nunca imprime a planejada sem perda como se fosse a certa) e o "Tentar de novo" refaz. Só a "Qtd Planejada" usa; o "a enviar" não.
+  const qBomLoss = useQuery({
+    queryKey: ["ft-bom-loss", modeloId],
+    retry: 1,
+    queryFn: async () => {
+      const [avi, eti] = await Promise.all([
+        supabase.from("modelo_aviamentos" as any).select("aviamento_id, variante_aviamento_id, consumo, loss_percent").eq("modelo_id", modeloId),
+        supabase.from("modelo_etiquetas" as any).select("etiqueta_id, cor_id, consumo, loss_percent").eq("modelo_id", modeloId),
+      ]);
+      if (avi.error) throw avi.error;
+      if (eti.error) throw eti.error;
+      return { aviamentos: (avi.data ?? []) as any[], etiquetas: (eti.data ?? []) as any[] };
+    },
+  });
+  const fatorAviamento = useMemo(
+    () => mapaFatorPorPar(qBomLoss.data?.aviamentos ?? SEM_LINHAS, (l: any) => chaveParAviamento(l.aviamento_id, l.variante_aviamento_id)),
+    [qBomLoss.data],
+  );
+  const fatorInsumo = useMemo(
+    () => mapaFatorPorPar(qBomLoss.data?.etiquetas ?? SEM_LINHAS, (l: any) => chaveParInsumo(l.etiqueta_id, l.cor_id)),
+    [qBomLoss.data],
+  );
   // "Sem tamanho" por insumo (formato Nenhum ou sem variante com tamanho). Query SEPARADA
   // (o embed aninhado cad_etiquetas→etiquetas→variantes_etiqueta vinha vazio → tudo "Geral").
   const qSemTamanho = useQuery({
@@ -377,8 +401,8 @@ export function useFichaData(modeloId: string): FichaData {
   );
 
   const aviamentos: AviamentoRow[] = useMemo(
-    () => linhasAviamento.map((a) => { const consumo = num(a.consumo); const preco = num(a.aviamentos?.preco); const varLbl = corApelidoLabel(a.variante?.cor?.nome, a.variante?.apelido?.nome); return ({ id: a.id, numero: a.numero, aviamento_id: a.aviamento_id, aviamento_nome: a.aviamentos?.codigo_nome, variante_label: varLbl !== "—" ? varLbl : null, consumo, grade_total: 0, quantidade_enviar: num(a.quantidade_enviar), quantidade_separar: num(a.quantidade_separar), preco, custo_cad: roundTo(consumo * preco, 2) }); }),
-    [linhasAviamento],
+    () => linhasAviamento.map((a) => { const fator = fatorAviamento.get(chaveParAviamento(a.aviamento_id, a.variante_aviamento_id) ?? "") ?? 1; const consumo = num(a.consumo); const preco = num(a.aviamentos?.preco); const varLbl = corApelidoLabel(a.variante?.cor?.nome, a.variante?.apelido?.nome); return ({ id: a.id, numero: a.numero, aviamento_id: a.aviamento_id, aviamento_nome: a.aviamentos?.codigo_nome, variante_label: varLbl !== "—" ? varLbl : null, consumo, grade_total: 0, quantidade_enviar: planejadaAviamento(num(a.quantidade_enviar), fator), quantidade_separar: num(a.quantidade_separar), preco, custo_cad: roundTo(consumo * preco, 2) }); }),
+    [linhasAviamento, fatorAviamento],
   );
 
   const etiquetas: EtiquetaRow[] = useMemo(
@@ -387,8 +411,9 @@ export function useFichaData(modeloId: string): FichaData {
       // Sem tamanho vindo do mapa (query separada) — default true se ainda não carregou.
       semTamanho: (etqSemTamanhoMap as Record<string, boolean>)[e.etiqueta_id] ?? true,
       tamanhoVinculado: tamVinc && Object.prototype.hasOwnProperty.call(tamVinc, e.etiqueta_id) ? tamVinc[e.etiqueta_id] : null,
+      fatorLoss: fatorInsumo.get(chaveParInsumo(e.etiqueta_id, e.cor_id) ?? "") ?? 1,
     })),
-    [linhasEtiqueta, etqSemTamanhoMap, tamVinc],
+    [linhasEtiqueta, etqSemTamanhoMap, tamVinc, fatorInsumo],
   );
 
   const tamanhosAll = useMemo(() => {
@@ -476,6 +501,7 @@ export function useFichaData(modeloId: string): FichaData {
     { q: qCompradoVars, ativa: ehComprado },
     { q: qBomAviamentos, ativa: precisaBomAviamentos },
     { q: qBomEtiquetas, ativa: precisaBomEtiquetas },
+    { q: qBomLoss, ativa: true },
   ];
   const leituras = estadoLeituras(todas);
   // Em ref: o callback devolvido é ESTÁVEL (o PrintFicha o guarda em ref de qualquer jeito) e relê o estado mais recente das queries.

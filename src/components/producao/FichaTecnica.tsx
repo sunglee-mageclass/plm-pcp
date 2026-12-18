@@ -7,6 +7,7 @@ import { fmtNum } from "@/lib/format";
 import { somaGravada } from "@/lib/grade-proporcao";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
 import { tamanhosComPecas } from "@/lib/ficha-comprado";
+import { aEnviarInsumoPorTamanho, planejadaInsumo } from "@/lib/loss-qtd";
 import { useFichaData } from "@/components/producao/cad/useFichaData";
 import { PrintArea } from "@/components/shared/PrintArea";
 import { fotoPrincipal, fotosDoModelo } from "@/lib/foto-principal";
@@ -140,7 +141,7 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
                 // urg R1: insumo vinculado a UM tamanho = UMA linha desse tamanho (consumo × peças do tamanho);
                 // "Qtd a Enviar" é o gravado. Fora da grade: rótulo "(fora da grade)" e planejada 0.
                 if (e.tamanhoVinculado) {
-                  const v = linhaImpressaoInsumoVinculado(e, e.tamanhoVinculado, d.grades, 1); // fator 1 = base (a Task 4 liga a perda da ficha)
+                  const v = linhaImpressaoInsumoVinculado(e, e.tamanhoVinculado, d.grades, e.fatorLoss ?? 1);
                   return [(
                     <tr key={i}>
                       <td style={cell}>{e.etiqueta_nome ?? ""}</td>
@@ -159,20 +160,22 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
                       <td style={cell}>{e.etiqueta_nome ?? ""}</td>
                       <td style={cell}>{e.cor_nome ?? "—"}</td>
                       <td style={cell}>Geral</td>
-                      <td style={cell}>{fmt(e.consumo * d.gradeTotalGeral)}</td>
+                      <td style={cell}>{fmt(planejadaInsumo(e.consumo, d.gradeTotalGeral, e.fatorLoss))}</td>
                       <td style={cell}>{fmt(e.quantidade_enviar)}</td>
                     </tr>
                   )];
                 }
                 return gradeTams.map((t, j) => {
-                  const planej = e.consumo * gradeSumT(t);
+                  // Planejada COM perda (fator do par no BOM); "a enviar" sem valor gravado cai na planejada BASE (sem perda: a perda não preenche o campo).
+                  const planejBase = e.consumo * gradeSumT(t);
+                  const planej = planejadaInsumo(e.consumo, gradeSumT(t), e.fatorLoss);
                   return (
                     <tr key={`${i}-${j}`}>
                       <td style={cell}>{j === 0 ? (e.etiqueta_nome ?? "") : ""}</td>
                       <td style={cell}>{j === 0 ? (e.cor_nome ?? "—") : ""}</td>
                       <td style={cell}>{fmtTam(t)}</td>
                       <td style={cell}>{fmt(planej)}</td>
-                      <td style={cell}>{fmt(e.enviarPorTamanho[t] ?? planej)}</td>
+                      <td style={cell}>{fmt(aEnviarInsumoPorTamanho(e.enviarPorTamanho[t], planejBase))}</td>
                     </tr>
                   );
                 });

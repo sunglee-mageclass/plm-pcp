@@ -50,5 +50,25 @@ export const chaveParInsumo = (etiquetaId: string | null | undefined, corId: str
 export const chaveParAviamento = (aviamentoId: string | null | undefined, varianteId: string | null | undefined): string | null =>
   aviamentoId ? `${aviamentoId}|${varianteId ?? ""}` : null;
 
+/**
+ * "Qtd Planejada" do INSUMO na ficha impressa: consumo × peças × fator do par (perda). Fator 1 (ou ausente) dá a conta de antes, bit a bit.
+ * `pecas` = grade total (ramo "Geral"), peças do tamanho (ramo por tamanho) ou peças do tamanho vinculado.
+ */
+export const planejadaInsumo = (consumo: number | null | undefined, pecas: number | null | undefined, fator: number | null | undefined): number =>
+  (Number(consumo) || 0) * (Number(pecas) || 0) * (fator == null || !Number.isFinite(Number(fator)) ? 1 : Number(fator));
+
+/**
+ * "Qtd a Enviar" do insumo por tamanho na ficha: o valor GRAVADO (inclusive 0) ou, sem chave gravada, a planejada BASE do tamanho (sem perda,
+ * como sempre foi — a perda não preenche o "a enviar"; quem passa `planejadaBase` NUNCA passa a conta com perda).
+ */
+export const aEnviarInsumoPorTamanho = (gravado: number | null | undefined, planejadaBase: number): number => gravado ?? planejadaBase;
+
+/**
+ * "Quantidade Planejada" do AVIAMENTO na ficha: a coluna gravada do CAD (BASE: consumo × grade, sem perda) × fator do par.
+ * O "a enviar" (`quantidade_separar`) não passa por aqui — é do que a pessoa conferiu.
+ */
+export const planejadaAviamento = (gravada: number | null | undefined, fator: number | null | undefined): number =>
+  (Number(gravada) || 0) * (fator == null || !Number.isFinite(Number(fator)) ? 1 : Number(fator));
+
 /** Perda com que uma linha NOVA nasce: o padrão da loja (0..100, 2 casas) ou 0 quando a loja não tem padrão. */
 export const lossInicial = (padrao: unknown): number => clampLoss(Number(padrao));

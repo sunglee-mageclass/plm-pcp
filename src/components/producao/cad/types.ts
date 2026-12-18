@@ -85,6 +85,9 @@ export type EtiquetaRow = {
   // imprime UMA linha só desse tamanho. null/undefined = sem vínculo (ou o mapa ainda não carregou: a ficha espera —
   // `isReady` de useFichaData).
   tamanhoVinculado?: string | null;
+  // Fator da perda do par (insumo + cor) no BOM do card (loss-geral T4): a "Qtd Planejada" impressa = consumo × peças × fator.
+  // Ausente = 1 (peça teste e quem não lê o BOM ficam como sempre: sem perda). O "a enviar" nunca passa por ele.
+  fatorLoss?: number;
 };
 
 export function calcCusto(consumo: number, loss: number, preco: number) {

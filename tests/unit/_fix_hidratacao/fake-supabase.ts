@@ -5,7 +5,8 @@
 // entre "formulário já na tela" e "dado chegou", ou FALHAR (`falhar`) para simular erro de rede.
 
 type Filtro = { col: string; val: unknown };
-export type Chamada = { tabela: string; op: string; filtros: Filtro[]; payload?: unknown; modo?: string };
+// `colunas` = o texto do `.select("...")` (loss-geral T4: a ficha lê a PERDA do BOM numa query própria; os testes distinguem-na dos itens do BOM por ele).
+export type Chamada = { tabela: string; op: string; filtros: Filtro[]; payload?: unknown; modo?: string; colunas?: string };
 
 type Gate = { promessa: Promise<void>; soltar: () => void };
 function novoGate(): Gate {
@@ -123,7 +124,7 @@ export function criarFakeSupabase() {
   function builder(tabela: string) {
     const c: Chamada = { tabela, op: "select", filtros: [] };
     const b: any = {
-      select: () => b,
+      select: (colunas?: unknown) => { if (typeof colunas === "string") c.colunas = colunas; return b; },
       eq: (col: string, val: unknown) => { c.filtros.push({ col, val }); return b; },
       maybeSingle: () => { c.modo = "maybeSingle"; return b; },
       single: () => { c.modo = "single"; return b; },

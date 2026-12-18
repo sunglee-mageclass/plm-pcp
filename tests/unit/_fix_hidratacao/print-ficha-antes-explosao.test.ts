@@ -39,7 +39,9 @@ const imprimir = vi.fn();
 const novoQc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const texto = () => document.body.textContent ?? "";
 const erroComRetry = () => toastMock.error.mock.calls.find((c) => c[1]?.action?.label === "Tentar de novo");
-const leu = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select");
+// "Leu o BOM" = leu os ITENS do BOM. A leitura da PERDA (`ft-bom-loss`, loss-geral T4: SEMPRE ligada, a ficha do CAD também usa) é à parte (`leuPerda`).
+const leuPerda = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select" && (c.colunas ?? "").includes("loss_percent"));
+const leu = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select" && !(c.colunas ?? "").includes("loss_percent"));
 const linhasTr = () => Array.from(document.querySelectorAll("tr"));
 const celulas = (tr: Element) => Array.from(tr.querySelectorAll("td")).map((td) => (td.textContent ?? "").trim());
 const linhaCom = (t: string) => linhasTr().find((tr) => (tr.textContent ?? "").includes(t));
@@ -320,6 +322,8 @@ describe("FichaTecnica — interno COM linha em cad: EXATAMENTE como antes", () 
     await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD") && !!linhaCom("VISCOSE CAD"), "linhas do CAD", 4000);
     await esperar(300);
     for (const t of ["modelo_tecidos", "modelo_tecido_variantes", "modelo_etiquetas", "modelo_aviamentos", "produtos_acabados", "produtos_importados"]) expect(leu(t), t).toBe(false);
+    // a PERDA do BOM é lida sempre (loss-geral T4), à parte dos itens do BOM; sem linha no BOM para o par, a planejada do CAD sai como gravada (fator 1)
+    for (const t of ["modelo_etiquetas", "modelo_aviamentos"]) expect(leuPerda(t), t).toBe(true);
     expect(texto()).not.toContain("VISCOSE LISA");
     expect(texto()).not.toContain("KIT ESSENTIALS");
     // listas do CAD: o valor GRAVADO (planejada 210 = consumo 3 × total 70; "a enviar" do insumo 9 e do aviamento 70) — a regra do "0" é SÓ do BOM
@@ -412,11 +416,12 @@ describe("P-57 — leituras novas (interno sem cad) e a falha da ft-cad", () => 
     });
   }
 
-  // retry:1 nas leituras novas = 2 tentativas
+  // retry:1 nas leituras novas = 2 tentativas. `modelo_etiquetas`/`modelo_aviamentos` são lidas por 2 queries (os itens do BOM e a PERDA, loss-geral T4),
+  // cada uma com 2 tentativas = 4 leituras da tabela; `modelo_tecidos` só pelos itens.
   for (const tabela of ["modelo_tecidos", "modelo_etiquetas", "modelo_aviamentos"]) {
     it(`falha em [${tabela}]: aviso 'Tentar de novo' + sem imprimir; recupera sem imprimir sozinho; novo clique imprime`, async () => {
       semear(); semearBomInterno();
-      FAKE.falhar(tabela, 2);
+      FAKE.falhar(tabela, tabela === "modelo_tecidos" ? 2 : 4);
       const qc = novoQc();
       const m = await montar(imprimirEl(qc, 1));
       desmontar = m.desmontar;

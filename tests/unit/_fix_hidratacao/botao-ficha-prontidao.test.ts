@@ -97,7 +97,8 @@ describe("BotaoFichaTecnica (PCP › Serviços) — mesma prontidão da ficha", 
   const FALHAS: { nome: string; origem: "interno" | "revenda"; tabela: string; n: number }[] = [
     { nome: "modelo (origem)", origem: "revenda", tabela: "modelos", n: 1 },
     { nome: "produto espelho (retry:1 = 2 leituras)", origem: "revenda", tabela: "produtos_acabados", n: 2 },
-    { nome: "BOM de insumos (retry:1 = 2 leituras)", origem: "revenda", tabela: "modelo_etiquetas", n: 2 },
+    // `modelo_etiquetas` é lida por 2 queries (itens do BOM + PERDA, loss-geral T4), cada uma com 2 tentativas = 4 leituras
+    { nome: "BOM de insumos (retry:1 = 4 leituras: itens + perda)", origem: "revenda", tabela: "modelo_etiquetas", n: 4 },
     { nome: "insumos do CAD", origem: "interno", tabela: "cad_etiquetas", n: 1 },
     { nome: "observações", origem: "interno", tabela: "modelo_observacoes", n: 1 },
   ];
