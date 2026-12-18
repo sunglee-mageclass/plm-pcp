@@ -16,7 +16,7 @@
 | 3 | 8 funções gravam "seção" (1 linha por Salvar com o de→para da seção): BOM, CAD, grade, mão de obra, insumos do card | `_audit_evento_secao` |
 | 4 | O verbo é sempre Criou / Editou / Excluiu. Aprovar, confirmar, enviar, receber, lançar, fechar custo aparecem como "Editou Modelo" ou "Editou CAD" | texto das duas funções |
 | 5 | Excluir e criar gravam `dados` vazio: 6.071 de 6.071 exclusões não dizem o que foi apagado | consulta |
-| 6 | Sem gatilho nem registro próprio: `colecoes` (confirmar OTB), `ocs_etiqueta`, `ocs_p_acabado`, `ocs_importado`, `produtos_acabados`, `papeis`, `papel_permissoes`, `variantes_tecido`, `ocs_tecido_itens`, Plan. Tecido | `pg_trigger` + busca no corpo das funções |
+| 6 | Sem gatilho nem registro próprio: `colecoes` (confirmar OTB), `ocs_etiqueta`, `ocs_p_acabado`, `ocs_importado`, `produtos_acabados`, `papeis`, `papel_permissoes`, `variantes_tecido`, `ocs_tecido_itens`; no Plan. Tecido só a parte dos cards registra | `pg_trigger` + busca no corpo das funções |
 | 7 | Autor = `auth.uid()` + nome em texto. Não há vínculo (FK) com a pessoa: se ela for removida, o nome fica | `pg_constraint` |
 | 8 | Se a gravação da auditoria falha, o erro é engolido e ninguém fica sabendo | bloco `EXCEPTION` das duas funções |
 | 9 | Tela: 50 por página, filtros de ação, entidade, usuário (só nome), período e loja. Sem busca por produto/OC/texto. Só admin vê | `admin/auditoria.tsx`, política da tabela |
@@ -31,7 +31,7 @@
 | Usuários, papéis e permissões | ~170 | sim | **furo real** (abaixo) |
 | Acertos feitos por deploy (ex.: NCM sem pontos, 11/dez) | ~50 | sim | rotina do sistema |
 
-**O furo real:** criar, editar, desativar e excluir usuário, trocar papel e apagar permissões passam por funções do servidor que usam a chave de serviço (`admin.functions.ts`, `tenant-admin.functions.ts`, cerca de 23 gravações). Com essa chave o banco não sabe quem está logado, então **quem mexeu em usuário e permissão nunca fica registrado** — justamente o que mais importa para achar responsável. No histórico inteiro, a Ave Rara tem 1.060 linhas assim. Também entram aqui as 393 linhas "Editou Usuário" que são só o super admin trocando de loja.
+**O furo real:** criar, editar, desativar e excluir usuário, trocar papel e apagar permissões passam por funções do servidor que usam a chave de serviço (`admin.functions.ts`, `tenant-admin.functions.ts`, cerca de 23 gravações). Com essa chave o banco não sabe quem está logado, então **quem mexeu em usuário e permissão nunca fica registrado** — justamente o que mais importa para achar responsável. No histórico inteiro, a Ave Rara tem 1.060 linhas assim. Também entram aqui as 393 linhas "Editou Usuário" (todas as lojas) que são só o super admin trocando de loja.
 Fora isso, o que não tem autor é carga, deploy ou recálculo — nenhum outro caminho de tela ficou sem autor nas amostras.
 
 ## 3. Opções consideradas
@@ -73,7 +73,7 @@ Uma função única de regras, `_audit_verbo(tabela, operação, de→para)`, ch
 
 Sem regra que case, fica Criou / Editou / Excluiu. A lista fecha na Task 0 lendo cada RPC de ação **pelo nome** (o levantamento automático não serve para isso, ver §10).
 
-**Atos que não mudam campo** ganham chamada explícita a um auxiliar novo, `_audit_acao(verbo, entidade, registro, resumo)`: gerar/confirmar JSON da Integração, exportar dados, reprocessar faltas de corte, forçar logout, salvar relatório, alterar a baixa de estoque (desenho irmão) e exportar a própria Auditoria. Cada uma é uma troca exata numa função, com guarda md5.
+**Atos que não mudam campo** ganham chamada explícita a um auxiliar novo, `_audit_acao(verbo, entidade, registro, resumo)`: **aprovar/reprovar mão de obra** (`aprovar_servico_mo`: a tabela não tem gatilho e hoje o registro sai com o texto do status como nome de campo), **receber um produto da OC** (`receber_item_oc_*`: grava nos itens, e recebimento parcial não muda o status da OC), **gerar rolos no recebimento** (só mexe nos itens), gerar/confirmar JSON da Integração, exportar dados, reprocessar faltas de corte, forçar logout, salvar relatório, alterar a baixa de estoque (desenho irmão) e exportar a própria Auditoria. Cada uma é uma troca exata numa função, com guarda md5.
 
 ### 4.3 O que entra e o que fica fora
 
@@ -94,8 +94,8 @@ Sem regra que case, fica Criou / Editou / Excluiu. A lista fecha na Task 0 lendo
 | Comentários da prova | já têm autor e data na própria tela |
 
 ### 4.4 Sem enxurrada
-- Exemplo real: **Permissões de Usuário** são hoje o pior caso — 2.586 linhas em 30 dias, todas "criou/excluiu" sem conteúdo, porque cada Salvar apaga e regrava tudo. Passa a 1 registro por Salvar: "Alterou permissões de Fulana: +3, −2" com a lista. O gatilho por linha dessa tabela sai (troca exata em `set_user_permissions`).
-- **1 linha por Salvar na tela:** hoje 16.652 linhas em 30 dias são ~5.300 ações. A tela mostra a ação ("Enviou para PCP · 14 alterações") e abre os detalhes.
+- Exemplo real: **Permissões de Usuário** são hoje o pior caso — 2.586 linhas em 30 dias, todas "criou/excluiu" sem conteúdo, porque cada Salvar apaga e regrava tudo. Passa a 1 registro por Salvar: "Alterou permissões de Fulana: +3, −2" com a lista, gravado por `set_user_permissions` (troca exata). **O gatilho por linha fica**, calado só durante essa função: excluir usuário apaga permissões por fora dela e precisa continuar deixando rastro.
+- **1 linha por gravação na tela:** as 16.652 linhas de 30 dias viram perto de 5.300 grupos (estimativa por pessoa + segundo; o número exato só existe depois da coluna nova). A tela mostra a ação ("Enviou para PCP · 14 alterações") e abre os detalhes. Atenção: o Salvar do Sheet do Planejamento são várias gravações seguidas; para aparecer como UM Salvar, o site manda um identificador do clique junto com o autor (mesmo caminho do §4.5). Sem ele, agrupa por gravação.
 - Linhas de livro regravadas por rotina (ex.: `estoque_tecido_baixas` a cada baixa) ficam dentro do grupo da ação, nunca soltas.
 - Recálculos e acertos de deploy: `origem = sistema`, escondidos por padrão, com a chave "mostrar automáticos".
 
@@ -107,7 +107,7 @@ Sem regra que case, fica Criou / Editou / Excluiu. A lista fecha na Task 0 lendo
 - Troca de loja do super admin vira "Entrou na loja X", com autor.
 
 ### 4.6 Exclusão mostra o que foi apagado
-No excluir de tabela-raiz, `dados` passa a guardar a ficha apagada (campos de texto, número e data; sem blocos grandes). A tela mostra "Excluiu OC de Tecido 123" + a ficha. Ações em que uma exclusão apaga filhos (ex.: reverter o corte) aparecem como 1 ação com os filhos dentro. Exclusões antigas continuam só com o rótulo: o dado não existe mais.
+No excluir de tabela-raiz, `dados` passa a guardar a ficha apagada (campos de texto, número e data; sem blocos grandes), **no mesmo formato de→para que a tela atual já sabe abrir** (de = valor, para = vazio) — o banco sobe antes do site e a tela antiga não pode quebrar. A tela mostra "Excluiu OC de Tecido 123" + a ficha. Ações em que uma exclusão apaga filhos (ex.: reverter o corte) aparecem como 1 ação com os filhos dentro. Exclusões antigas continuam só com o rótulo: o dado não existe mais.
 
 ### 4.7 Tela (lupa e filtros)
 - **Lupa única:** REF, nome ou SKU do produto, nº de OC/pedido/OS, ou texto livre. Procura em `rotulo` + descrição e, se achar um produto, traz tudo dele (card, CAD, Explosão, PCP, CQ) pelo `modelo_id`.
@@ -117,7 +117,7 @@ No excluir de tabela-raiz, `dados` passa a guardar a ficha apagada (campos de te
 - **Exportar: vale.** Excel do que está filtrado, até 5.000 linhas por vez; o próprio exportar fica registrado.
 
 ### 4.8 Crescimento, índices e peso no Salvar
-- Ritmo: ~200 mil linhas/ano hoje; com a cobertura nova e as fichas de exclusão, estimativa de 250–300 mil linhas e **150–200 MB por ano** (o banco inteiro tem 132 MB hoje). A decisão de guardar para sempre ou arquivar é do dono (§9).
+- Ritmo: ~200 mil linhas/ano hoje; com a cobertura nova e as fichas de exclusão, estimativa de 250–300 mil linhas e **150–200 MB por ano** (o banco inteiro tem 132 MB hoje). **Padrão adotado:** guardar tudo, sem apagar; quando passar de 2 anos, o mais velho vai para um arquivo que continua consultável. Se o dono preferir outro prazo, é um número a trocar.
 - Índices novos (3): loja + pessoa + data; loja + produto + data; busca por texto em `rotulo`/descrição (extensão `pg_trgm`, disponível no servidor e ainda não instalada). O índice solto de `user_id` sai. Cada índice custa um pouco em cada gravação; por isso só 3.
 - Peso no Salvar: o gatilho já existe; a regra do verbo é uma comparação a mais por linha. Meta medida na construção: Salvar do card e do Plan. Tecido no máximo 5 % mais lentos; se passar, a regra sai do gatilho e vira cálculo na leitura.
 - O preenchimento das linhas antigas roda em lotes pequenos, fora do horário, sem travar a tabela.
@@ -127,7 +127,7 @@ Continua: super admin vê tudo; admin da loja vê a sua. Linhas sem loja só o s
 
 ### 4.10 Falha de auditoria: não fica mais em silêncio
 - Opção A (hoje): engole. Opção B: qualquer falha derruba o Salvar — um defeito na auditoria pararia a fábrica.
-- **Escolhida:** a falha continua sem derrubar o Salvar comum, mas passa a ser anotada numa tabela de falhas (tabela, operação, erro, pessoa, hora) e aparece como alerta para o super admin. Para uma lista curta de ações críticas a regra inverte: **sem registro, a ação não acontece** (§9, pergunta 3).
+- **Escolhida:** a falha continua sem derrubar o Salvar comum, mas passa a ser anotada numa tabela de falhas (tabela, operação, erro, pessoa, hora) e aparece como alerta para o super admin. Para uma lista curta de ações críticas a regra inverte: **sem registro, a ação não acontece** (§9, pergunta 2).
 
 ## 5. Banco antes do site, e a volta
 1. Banco, 1º tempo: colunas novas (nulas), tabela de falhas, `_audit_verbo`, `_audit_acao`, troca exata de `fn_audit` e `_audit_evento_secao` (guarda md5 ANTES/DEPOIS), gatilhos nas tabelas-raiz novas (horário calmo, trava de milissegundos), seções novas. O site antigo segue igual: só passa a haver mais informação gravada.
@@ -145,13 +145,12 @@ Desfazer uma ação a partir da Auditoria; alertas por e-mail; registro de leitu
 - `fn_audit` roda em 33+ tabelas: um erro nela afeta todo Salvar. Mitigação: troca exata, teste por tabela, falha anotada e nunca propagada (fora da lista crítica).
 - Regras de verbo erradas rotulam mal o passado: o preenchimento é reversível (a coluna pode ser recalculada), e as linhas de campos não são tocadas.
 - O cabeçalho do autor depende de comportamento do servidor que ainda não provei (§10).
-- Tirar o gatilho por linha das permissões muda o formato do registro dali para frente; o passado fica como está.
+- O registro das permissões muda de formato dali para frente; o passado fica como está.
 - Cascata de md5 com o 64º (loss, lacrado, corvo): resolver pelo auxiliar de "sucessor", nunca à mão.
 
-## 9. Perguntas ao dono (3)
+## 9. Perguntas ao dono (2)
 1. **Quem pode ver a Auditoria?** Hoje só administradores. *Recomendo:* manter assim e criar a permissão "Ver Auditoria", que só você dá a quem quiser.
-2. **Guardar por quanto tempo?** *Recomendo:* guardar tudo, sem apagar nada; quando passar de 2 anos, o que for mais velho vai para um arquivo que continua consultável (mais lento). Custa cerca de 150–200 MB por ano.
-3. **Se o registro falhar numa ação crítica, a ação deve ser barrada?** *Recomendo sim,* só para: baixa de estoque, pagar parcela, fechar/reabrir custo, preço e lacrado, e mexer em usuário/permissão. No resto, o trabalho continua e o super admin recebe o alerta.
+2. **Se o registro falhar numa ação crítica, a ação deve ser barrada?** *Recomendo sim,* só para: baixa de estoque, pagar parcela, fechar/reabrir custo, preço e lacrado, e mexer em usuário/permissão. No resto, o trabalho continua e o super admin recebe o alerta.
 
 ## 10. O que o levantamento errou e o que não conferi
 - **Errado:** "não existe RPC de fechar no site" — existem `fechar_custo`, `fechar_preco` e as de reabrir, chamadas por nome em variável (`FechamentoBarra.tsx`); a lista de 230 RPCs não vê as 16 chamadas desse tipo. A coluna "tabelas" da tabela de RPCs tem palavras soltas ("de", "set", "em") e não serve de base. "Produto Acabado 3/3 sem autor, mas com nome" não bate: em dezembro nenhuma linha sem id tem nome.

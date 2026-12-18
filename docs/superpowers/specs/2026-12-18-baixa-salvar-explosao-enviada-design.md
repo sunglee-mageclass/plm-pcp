@@ -15,11 +15,11 @@ Salvar a Explosão **depois de enviada** refaz a baixa de tecido sozinha, com **
 | 3 | Aviamento e insumo não têm livro: o estoque lê ao vivo `cad_aviamentos.quantidade_separar` e `cad_etiquetas.quantidade_enviar`. Mudou o número, o estoque muda na hora; o autor fica em `estoque_mov_log`, fora da Auditoria | cores de estoque, `fn_estoque_mov_log` |
 | 4 | Quando falta saldo, a baixa grava o que deu e anota a falta (`cad.deficit_corte`); a lista mostra "Faltou estoque". Quando chega tecido, o sistema completa a falta sozinho | idem #1, `_completar_deficit_corte_variante` |
 | 5 | O Reenviar já pede confirmação ("dar baixa de estoque?") com o resumo de metros | `ExplosaoDetail.tsx` |
-| 6 | O site só usa `salvar_explosao`. As 3 funções antigas e estreitas (`salvar_explosao_metragem`, `_aviamento_separar`, `_etiqueta_enviar`) continuam liberadas para qualquer usuário logado, sem tela | busca no site, permissões das funções |
+| 6 | O site só chama `salvar_explosao` (2 chamadas, Salvar e Enviar/Reenviar; conferido também em chamadas quebradas em várias linhas). As 3 funções antigas e estreitas (`salvar_explosao_metragem`, `_aviamento_separar`, `_etiqueta_enviar`) continuam liberadas para qualquer usuário logado, sem tela | busca no site, permissões das funções |
 | 7 | O Salvar do Sheet do produto também regrava a metragem enviada com o que a tela manda | `_salvar_cad_completo_core` |
 | 8 | Peça teste baixa tecido em linhas próprias, sem ligação com o produto enviado | regra da tabela (`origem = peca_teste`, sem `cad_id`) |
 | 9 | A Explosão exige os módulos Criação e Entrada e Saída, e a permissão de editar a página | começo de `salvar_explosao` |
-| 10 | Uma regra do kanban lê "tem metragem enviada maior que zero" | `_avaliar_condicoes_kanban_core` |
+| 10 | Uma regra do kanban lê "tem metragem enviada maior que zero"; e a janela de Enviar/Reenviar já não deixa confirmar com total zero | `_avaliar_condicoes_kanban_core`, `ExplosaoDetail.tsx` |
 
 **O que o 64º muda antes (considerado como base):** "a separar / a enviar" nasce vazio; vazio bloqueia o envio e 0 é valor válido (`_explosao_exige_conferencia`); o estoque baixa só o informado; fora da Explosão ninguém mexe nesses números; `salvar_explosao` passa a fotografar antes/depois de aviamento e insumo e grava "Editou Explosão" na Auditoria. O Lacrado trava a **grade planejada**; metragem e quantidades da Explosão não são grade e continuam livres — o lacre não bloqueia nada deste desenho.
 
@@ -43,7 +43,7 @@ Salvar a Explosão **depois de enviada** refaz a baixa de tecido sozinha, com **
 Num produto **já enviado**, o Salvar é comparado linha a linha:
 - **Mudança que mexe no estoque** = metragem enviada de alguma cor de tecido, "a separar" de algum aviamento, "a enviar" de algum insumo (inclusive por tamanho).
 - **Não mexeu em nenhuma dessas** (ex.: só mudou a quantidade de folhas, ou não mudou nada): salva como hoje, **sem pergunta, sem refazer, sem registro de baixa.**
-- **Mexeu:** a tela abre UMA confirmação; confirmado, o banco grava tudo, refaz a baixa de tecido se a metragem mudou, e grava UM registro na Auditoria.
+- **Mexeu:** a tela abre UMA confirmação; confirmado, o banco grava tudo, refaz a baixa de tecido e grava UM registro na Auditoria.
 
 ### 4.2 A confirmação (uma só)
 Título: **"Isto muda a baixa de estoque"**. Corpo, em três blocos que só aparecem se tiverem mudança:
@@ -59,7 +59,7 @@ Ordem dentro de `salvar_explosao` (texto novo por troca exata sobre o texto que 
 3. Foto do antes: metragem por cor, aviamento por grupo, insumo por linha — e a baixa e a falta registradas.
 4. Grava as 3 listas (como hoje).
 5. Compara. Produto enviado + mudança de estoque + `_enviar = false` → recusa `explosao_muda_baixa`, nada fica gravado.
-6. Com `_enviar = true`: exige a conferência (64º) e, **se a metragem mudou, se a baixa registrada não bate com a metragem, ou se há falta anotada**, chama a função de baixa (a mesma de hoje). Se só aviamento/insumo mudaram, a baixa de tecido não é tocada.
+6. Com `_enviar = true`: exige a conferência (64º) e chama a função de baixa, **sempre, como o Reenviar de hoje**. O banco não tem como separar "Salvar confirmado" de "Reenviar" (os dois chegam iguais), e não precisa: refazer com a mesma metragem dá o mesmo total. O botão Reenviar não muda de comportamento.
 7. Foto do depois e registro na Auditoria (§4.6).
 
 O primeiro envio (produto ainda não enviado) não muda em nada.
@@ -67,7 +67,7 @@ O primeiro envio (produto ainda não enviado) não muda em nada.
 ### 4.4 Campo vazio depois de enviado
 - **Apagar um número** (número → vazio) num produto enviado é mudança de estoque; vai pelo caminho confirmado, e esse caminho exige conferência: **recusa**, mostrando as linhas — "depois de enviado não dá para deixar em branco; se não vai, digite 0". É a mesma regra do envio (vazio bloqueia, 0 vale).
 - **Linha que já estava vazia** (pode nascer num produto enviado quando alguém acrescenta um aviamento pelo Sheet, previsto no 64º): ela baixa 0 até alguém conferir. Salvar **sem** mexer em estoque continua permitido (dá para ajustar folhas); qualquer Salvar que mexa em estoque só passa com ela preenchida. A tela marca a linha como "falta conferir".
-- **Metragem:** a tela nunca manda vazio (vazio conserva o número gravado, como hoje). **Zerar todas as metragens** de um produto enviado é recusado: "para desfazer o envio, use Voltar/Reverter o corte" — senão o produto ficaria enviado sem tecido e a regra do kanban (fato 10) voltaria o card sozinha.
+- **Metragem:** a tela nunca manda vazio (vazio conserva o número gravado, como hoje). **Total de metragem zero** continua não passando, como já é hoje no Enviar/Reenviar (fato 10); o banco passa a recusar também, com a orientação "para desfazer o envio, use Voltar/Reverter o corte".
 
 ### 4.5 Casos pedidos
 
@@ -88,7 +88,7 @@ O primeiro envio (produto ainda não enviado) não muda em nada.
 Um registro por Salvar confirmado, ligado ao produto (aparece no histórico do produto e na Auditoria global):
 - Verbo **"Alterou a baixa de estoque"** (no primeiro envio: "Enviou para PCP"; no Reenviar sem mudança: "Refez a baixa").
 - Conteúdo: por cor de tecido — enviada de→para, baixada de→para, falta de→para; por aviamento e por insumo — de→para (vazio aparece como "vazio", 0 como 0); e a situação do produto na hora (serviço / CQ / lançado).
-- Autor e hora pelo mecanismo da Auditoria. Esta ação entra na lista crítica do desenho irmão: **se o registro não puder ser gravado, a baixa não muda.**
+- Autor e hora pelo mecanismo da Auditoria. Esta ação está na lista crítica proposta no desenho irmão (se o registro não puder ser gravado, a baixa não muda) — vale se o dono aprovar a pergunta 2 de lá; senão segue a regra geral (salva e alerta o super admin).
 - Substitui, no produto enviado, o "Editou Explosão" do 64º (um registro, não dois). As linhas "criou/excluiu Baixa de Estoque" que o livro gera ao ser refeito ficam agrupadas dentro desta ação na tela nova.
 - `estoque_mov_log` continua igual (é dele que o extrato de estoque vive).
 - **Dependência:** usa `_audit_acao` e o agrupamento do desenho da Auditoria global. Se este desenho subir antes, grava pelo `_audit_evento_secao` com a entidade "Baixa de estoque (Explosão)" e ganha o verbo quando a Auditoria subir.
@@ -102,7 +102,7 @@ Passam a **recusar em produto enviado** (`explosao_use_salvar`), por troca exata
 O 64º já protege aviamento e insumo; **a metragem enviada ainda pode ser regravada por ali**. Neste deploy: o banco ganha um detector único "metragem gravada × baixa + falta registradas" e a lista e a tela da Explosão mostram o aviso **"Baixa diferente da metragem"** com o botão Reenviar. O detector pega qualquer porta (Sheet, correção da grade E1, o passado). Fazer o Sheet preservar a metragem enviada exige redefinir de novo o Salvar do Sheet, a função mais sensível do sistema: fica **fora**, salvo se a Task 0 mostrar que o Sheet altera esse número na prática (+2 h).
 
 ### 5.3 O passado
-No Passo 0 do deploy, lista dos produtos enviados em que a metragem não bate com a baixa (2 de 20 na cópia; produção a medir). **Nada é corrigido sozinho** — seria estoque mudando sem ninguém mandar. Eles aparecem com o aviso do §5.2 e uma pessoa resolve com Reenviar, que fica registrado. A lista vai ao dono.
+**Padrão adotado.** No Passo 0 do deploy, lista dos produtos enviados em que a metragem não bate com a baixa (2 de 20 na cópia; produção a medir). **Nada é corrigido sozinho** — seria estoque mudando sem ninguém mandar. Eles aparecem com o aviso do §5.2 e uma pessoa resolve com Reenviar, que fica registrado. A lista vai ao dono.
 
 ### 5.4 Site antigo com banco novo (banco sobe antes)
 - Aba velha, "Salvar rascunho" em produto enviado **com** mudança de quantidade: o banco recusa com texto legível ("recarregue a página") e nada grava. É o único comportamento que muda antes do site.
@@ -127,15 +127,14 @@ Página da Explosão: "depois de enviado, salvar mudança de quantidade muda o e
 Livro de baixas para aviamento e insumo (continuam lendo ao vivo); reserva de insumo; baixa por diferença; corrigir sozinho o passado; completar a falta de outros produtos ao devolver tecido; o Sheet preservar a metragem enviada (§5.2); loss na peça teste.
 
 ## 9. Riscos
-- **Troca de lote:** refazer do zero pode tirar o tecido de outra OC que não a do primeiro envio, se o estoque mudou. O total baixado é o certo; o que pode mudar é "de qual OC saiu" (e o custo por OC onde ele é usado). O registro guarda o antes e o depois. Só refaz quando a metragem mudou, justamente para não embaralhar lotes à toa.
+- **Troca de lote:** refazer do zero pode tirar o tecido de outra OC que não a do primeiro envio, se o estoque mudou. O total baixado é o certo; o que pode mudar é "de qual OC saiu" (e o custo por OC onde ele é usado). O registro guarda o antes e o depois. Isso já acontece hoje a cada Reenviar; passa a acontecer também quando só um aviamento ou insumo muda depois do envio.
 - `salvar_explosao` é redefinida duas vezes seguidas (64º e Deploy B): o gerador para se o texto vivo não for o esperado.
-- Recusar as 3 funções estreitas pode pegar algum uso que eu não vi (o site não as chama; confirmar na Task 0 com busca em testes e scripts).
+- Recusar as 3 funções estreitas em produto enviado: o site não as chama (conferido); falta olhar testes e scripts na Task 0.
 - Produto com serviço pago ou CQ fechado tendo a baixa alterada: permitido por desenho, com aviso e registro (pergunta 1).
 - O aviso de divergência vai aparecer em produtos antigos logo no primeiro dia; o Manual e o roteiro do deploy explicam.
 
-## 10. Perguntas ao dono (2)
+## 10. Pergunta ao dono (1)
 1. **Produto que já passou do corte (serviço lançado, CQ confirmado ou lançado): pode ter a baixa alterada?** *Recomendo sim,* com o aviso em destaque na confirmação e o registro — é quando se descobre o consumo real. A alternativa é bloquear depois do CQ confirmado e obrigar a voltar o CQ antes.
-2. **Os produtos antigos em que a metragem já não bate com a baixa** (2 de 20 na cópia): *recomendo* não corrigir sozinho; mostrar o aviso e deixar uma pessoa reenviar, com registro. Só confirme se prefere receber a lista e decidir caso a caso antes de liberar o aviso.
 
 ## 11. O que não conferi
 - Produção: tudo é da cópia local (dump de 11/dez). A quantidade de produtos divergentes lá é desconhecida.
