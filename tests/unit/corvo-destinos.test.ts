@@ -126,6 +126,30 @@ describe("destinosDoCorvo — regras do desenho", () => {
     expect([...r.seguir, ...r.manuais].some((d) => d.key === "stand_by")).toBe(false);
   });
 
+  it("a `entrada` (piso do fluxo) NUNCA aparece em `manuais` — em nenhum caso, chave ligada ou desligada; 'mover à mão' é saída lateral", () => {
+    for (const c of CASOS_DESTINOS) {
+      const { r } = rodar(c);
+      expect(r.manuais.map((d) => d.key), c.nome).not.toContain("entrada");
+    }
+    // card parado em stand_by (o caso em que ela era candidata): ligada e desligada
+    for (const nome of ["3.", "5b."]) {
+      const { r } = rodar(CASOS_DESTINOS.find((x) => x.nome.startsWith(nome))!);
+      expect(r.manuais.map((d) => d.key), nome).toEqual(["reprovado"]);
+      expect(r.seguir.map((d) => d.key), nome).not.toContain("entrada");
+    }
+  });
+
+  it("entrada COM requisito próprio não é manual: segue em `seguir` (só a entrada SEM requisito sai da lista)", () => {
+    const cfg = cfgCorvo({ kanban_requisitos: { ...REQS_A, entrada: ["q"] } });
+    const r = destinosDoCorvo({
+      modelo: { origem: null, status_desenvolvimento: "stand_by", ordem_criacao_enviada: true, lancado: false },
+      cfg, cond: { q: true, x: true, y: true }, statusEfetivo: "stand_by",
+    });
+    expect(r.seguir.map((d) => d.key)).toContain("entrada");
+    expect(r.seguir.find((d) => d.key === "entrada")).toMatchObject({ acao: "soltar", faltando: [] });
+    expect(r.manuais.map((d) => d.key)).toEqual(["reprovado"]);
+  });
+
   it("[RF-2] bloquear_ja_cumprida nunca aparece (nem em 'seguir' nem em 'manuais') em nenhum caso da fixture", () => {
     for (const c of CASOS_DESTINOS) {
       const { r } = rodar(c);
@@ -183,13 +207,13 @@ describe("destinosDoCorvo — regras do desenho", () => {
     }
   });
 
-  it("sem status efetivo (card fora do kanban): não quebra e lista o fluxo todo", () => {
+  it("sem status efetivo (card fora do kanban): não quebra e lista o fluxo todo menos a entrada (piso)", () => {
     const cfg = cfgCorvo();
     const r = destinosDoCorvo({
       modelo: { origem: null, status_desenvolvimento: null, ordem_criacao_enviada: false, lancado: false },
       cfg, cond: {}, statusEfetivo: null,
     });
     expect(r.atual).toBeNull();
-    expect(r.seguir.length + r.manuais.length).toBe(FLUXO_A.length);
+    expect(r.seguir.length + r.manuais.length).toBe(FLUXO_A.length - 1);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * FIXTURES do corvo (Fase 1, T1) — destinos possíveis de um card (`destinosDoCorvo`).
  * Reusa o board/requisitos de `kanban-auto-casos.ts` (anti-drift: o corvo lê a MESMA conta do quadro):
- *   entrada · a{x} · b{y} · stand_by · c{z} · reprovado · d{w}   (stand_by/reprovado = manuais; entrada = piso sem requisito).
+ *   entrada · a{x} · b{y} · stand_by · c{z} · reprovado · d{w}   (stand_by/reprovado = manuais; entrada = piso sem requisito, que NUNCA é "mover à mão").
  * Cada `esperado` foi conferido contra `destinoDrop`/`faltandoPara` (chave ligada) e `podeEntrarHoje` (desligada) — ver
  * os comentários de cada caso. Usado por `tests/unit/corvo-destinos.test.ts` (e reaproveitável pelas T2/T5).
  */
@@ -76,8 +76,8 @@ export const CASOS_DESTINOS: CasoDestinos[] = [
     },
   },
   {
-    // atual = a (automática): à frente (b, stand_by, c, reprovado, d) + manuais. `entrada` é manual mas o quadro a RECUSA
-    // (bloquear_ja_cumprida: o card já passou dela) ⇒ fica fora de AMBOS os grupos (o corvo não lista o que o quadro não aceita).
+    // atual = a (automática): à frente (b, stand_by, c, reprovado, d) + manuais. A `entrada` nunca é "mover à mão" (e o quadro a
+    // recusaria: bloquear_ja_cumprida, o card já passou dela) ⇒ fora dos dois grupos.
     nome: "2. ligada, x cumprido, card em a: a some (atual), entrada some (quadro recusa), seguir b{y} c d",
     cfg: {}, cond: { x: true }, status: "a",
     esperado: {
@@ -89,12 +89,13 @@ export const CASOS_DESTINOS: CasoDestinos[] = [
     // [RF-1] card FIXADO em coluna manual (stand_by) com a chave ligada: statusDerivado.fixado=true, alvo=b. Sem `transicoes`,
     // atual manual ⇒ todas as colunas do fluxo menos stand_by (contadas pela posição do card, não pela entrada).
     // destinoDrop: entrada/a/b ⇒ `soltar` (devolve o card ao alvo b; faltando []), c ⇒ falta z, d ⇒ falta z,w, reprovado ⇒ fixar.
+    // A `entrada` (soltar) é a única que NÃO aparece: é o piso, não uma saída lateral (decisão do coordenador, 18/dez).
     // `soltar` FICA em "seguir" (a, b) com faltando [] — o corvo diz "pode soltar", nunca "faltam 0". ★ em a (empate: ordem do fluxo).
-    nome: "3. [RF-1] ligada, card fixado em stand_by: a/b ficam com soltar e faltando [], c{z}, d{z,w}; entrada (soltar) entra nos manuais",
+    nome: "3. [RF-1] ligada, card fixado em stand_by: a/b ficam com soltar e faltando [], c{z}, d{z,w}; entrada fora dos manuais",
     cfg: {}, cond: { x: true, y: true }, status: "stand_by",
     esperado: {
       seguir: [s("a", [], "soltar"), s("b", [], "soltar"), s("c", ["z"], "bloquear_faltando"), s("d", ["z", "w"], "bloquear_faltando")],
-      manuais: ["entrada", "reprovado"],
+      manuais: ["reprovado"],
     },
   },
   {
@@ -115,12 +116,12 @@ export const CASOS_DESTINOS: CasoDestinos[] = [
     esperado: { seguir: [s("d", [], "soltar")], manuais: ["stand_by", "reprovado"] },
   },
   {
-    // chave DESLIGADA: a conta é o `podeEntrar` de hoje (cascata): b{Y}, stand_by{Y}, c{Y,Z}, reprovado{Y,Z}, d{Y,Z,W}; entrada livre.
+    // chave DESLIGADA: a conta é o `podeEntrar` de hoje (cascata): b{Y}, stand_by{Y}, c{Y,Z}, reprovado{Y,Z}, d{Y,Z,W}; a entrada (livre) não é listada.
     nome: "5. desligada, 1º requisito cumprido, card em a: seguir b{y} c{y,z} d{y,z,w} via podeEntrarHoje",
     cfg: { kanban_automatico: false, kanban_requisitos: REQS_REAIS }, cond: { [X]: true }, status: "a",
     esperado: {
       seguir: [s("b", [Y], "bloquear_faltando"), s("c", [Y, Z], "bloquear_faltando"), s("d", [Y, Z, W], "bloquear_faltando")],
-      manuais: ["entrada", "stand_by", "reprovado"],
+      manuais: ["stand_by", "reprovado"],
     },
   },
   {
@@ -129,7 +130,7 @@ export const CASOS_DESTINOS: CasoDestinos[] = [
     cfg: { kanban_automatico: false, kanban_requisitos: REQS_REAIS }, cond: { [X]: true, [Y]: true }, status: "stand_by",
     esperado: {
       seguir: [s("a", [], "fixar"), s("b", [], "fixar"), s("c", [Z], "bloquear_faltando"), s("d", [Z, W], "bloquear_faltando")],
-      manuais: ["entrada", "reprovado"],
+      manuais: ["reprovado"],
     },
   },
   {
@@ -152,9 +153,9 @@ export const CASOS_DESTINOS: CasoDestinos[] = [
   },
   {
     // o status efetivo do card (coluna do board) pode não existir no fluxo reduzido do comprado: não quebra — todas menos a atual.
-    nome: "7b. comprado, atual fora do fluxo reduzido (a): lista o fluxo todo; entrada (soltar) nos manuais",
+    nome: "7b. comprado, atual fora do fluxo reduzido (a): lista o fluxo todo menos a entrada (piso)",
     cfg: { revenda_kanban_colunas: ["entrada", "b", "d"], revenda_kanban_requisitos: { b: ["y"], d: ["w"] } }, cond: {}, status: "a",
-    esperado: { seguir: [s("b", ["y"], "bloquear_faltando"), s("d", ["y", "w"], "bloquear_faltando")], manuais: ["entrada"] },
+    esperado: { seguir: [s("b", ["y"], "bloquear_faltando"), s("d", ["y", "w"], "bloquear_faltando")], manuais: [] },
   },
 ];
 

@@ -9,11 +9,14 @@
  *   (a) `transicoes[atual]` (config da loja, Fase 2) existindo e não vazia → só essas, filtradas ao fluxo do modelo;
  *   (b) senão: `atual` fora do fluxo ou coluna MANUAL → todas as colunas do fluxo menos a atual (card parado em Standby/Ajuste/…);
  *       `atual` automática → as colunas À FRENTE dela no fluxo + TODAS as manuais do fluxo (onde estiverem), menos a atual.
- * Grupos: `seguir` = candidatas COM requisito (`!colunaManual`); `manuais` = as sem (o corvo só lista, nunca sugere).
+ * Grupos: `seguir` = candidatas COM requisito (`!colunaManual`); `manuais` = as sem (o corvo só lista, nunca sugere) — "mover à mão" é
+ * para saídas LATERAIS (Ajuste/Standby/Cancelado/Reprovado), então a `entrada` (1ª coluna do fluxo, o piso) NUNCA entra em `manuais`
+ * (voltar ao início do fluxo não é saída lateral; decisão do dono/coordenador, 18/dez). Com requisito próprio ela segue em `seguir`.
  *
  * Chave ligada: `acao` = `destinoDrop(...).acao` e `faltando` = `faltandoPara(...)` SÓ quando o quadro bloqueia por falta
  * (`bloquear_faltando`) — destino que o quadro aceita (soltar/fixar/nada) tem `faltando: []` (nunca "faltam 0": o corvo diz "pode soltar").
- *   • [RF-2] `bloquear_ja_cumprida` (e `fora_do_fluxo`) SAI de AMBOS os grupos: o quadro não aceitaria o arraste.
+ *   • [RF-2] `bloquear_ja_cumprida` (e `fora_do_fluxo`) SAI de AMBOS os grupos: o quadro não aceitaria o arraste (estendido de `seguir`
+ *     aos dois grupos, aceito pelo coordenador; hoje, com a `entrada` fora de `manuais`, só `seguir` é alcançado na prática).
  *   • [RF-1] `soltar` FICA em `seguir` (com `faltando: []`): card fixado em coluna manual solta de volta para a posição derivada.
  * Chave desligada: `faltando` = chaves de `podeEntrarHoje(...)` e `acao` = `bloquear_faltando` | `fixar`.
  * `seguir` ordenado por `faltando.length` crescente (empate: ordem do fluxo); ★ (`estrela`) só no 1º de `seguir`.
@@ -25,6 +28,13 @@ import {
 import { labelDaColuna } from "@/lib/kanban-auto-ui";
 import { podeEntrarHoje } from "@/components/planejamento/planejamento-detail/ficha/etapa-kanban";
 
+/**
+ * `faltando` só vem PREENCHIDO quando o quadro BLOQUEIA o destino por falta (`acao === "bloquear_faltando"`); destino que o quadro aceita
+ * (`soltar` | `fixar` | `nada`) tem `faltando: []`. Motivo: para `seguir` é idêntico a `faltandoPara(entrada, key)`, mas numa coluna MANUAL
+ * (stand_by, reprovado) `faltandoPara` ainda devolve os requisitos das automáticas anteriores com `acao: "fixar"` — a lista diria "falta x,y"
+ * para uma coluna que o quadro deixa fixar sem requisito, e a fala da T2 ("Pronto! Pode arrastar o card para X", que exige contador 0)
+ * nunca apareceria. Decisão do coordenador, 18/dez.
+ */
 export type DestinoCorvo = { key: string; label: string; faltando: string[]; acao: AcaoDrop; estrela: boolean };
 export type DestinosCorvo = { seguir: DestinoCorvo[]; manuais: DestinoCorvo[]; atual: string | null };
 
@@ -62,6 +72,8 @@ export function destinosDoCorvo(o: {
 
   const avaliadas: { d: DestinoCorvo; manual: boolean }[] = [];
   for (const key of candidatasDoFluxo(fluxo, reqs, atual, o.transicoes)) {
+    const manual = colunaManual(key, reqs);
+    if (manual && key === fluxo[0]) continue; // a entrada (piso) nunca é "mover à mão"
     let acao: AcaoDrop;
     let faltando: string[];
     if (entrada) {
@@ -73,7 +85,7 @@ export function destinosDoCorvo(o: {
       faltando = podeEntrarHoje({ origem: modelo.origem, para: key, cfg, cond }).faltando.map((c) => c.key);
       acao = faltando.length > 0 ? "bloquear_faltando" : "fixar";
     }
-    avaliadas.push({ d: { key, label: labelDaColuna(key, board), faltando, acao, estrela: false }, manual: colunaManual(key, reqs) });
+    avaliadas.push({ d: { key, label: labelDaColuna(key, board), faltando, acao, estrela: false }, manual });
   }
 
   // sort estável: empate em faltando.length mantém a ordem do fluxo (as candidatas já vêm nela)
