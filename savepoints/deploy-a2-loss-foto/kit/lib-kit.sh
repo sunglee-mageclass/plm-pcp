@@ -16,7 +16,7 @@ PINS_TXT="$KIT/pins.txt"
 PASSO0_SQL="$KIT/passo0.sql"
 DERIVA_PL="$KIT/deriva-pins.pl"
 
-BRANCH_ESPERADA="deploy/a2-2026-12"   # a branch do DEPLOY A2: o controlador a CRIA na junção (a partir de deploy/a-2026-12 = o 62º, + os commits do LOSS e da foto) e roda ./repin.sh nela. Worktree: .claude/worktrees/deploy-a2
+BRANCH_ESPERADA="deploy/a2-2026-12"   # a branch do DEPLOY A2: o controlador a CRIA na junção (a partir de deploy/a-2026-12 = o 62º, + os commits do LOSS por CHERRY-PICK, nunca merge (ver README), + o merge da foto) e roda ./repin.sh nela. Worktree: .claude/worktrees/deploy-a2
 BASE62="55a07d64"   # commit do CÓDIGO do 62º (Deploy A, = SITE_REF do pins.txt do kit do Deploy A, tag deploy-a-kit), que JÁ está em produção (Version ID abaixo). É a "produção hoje" do Deploy A2:
                     # o HEAD só pode acrescentar a ele a migration 370000 (+ o inverso) e os arquivos do site da lista EXPECT. (Na branch de trabalho grade/e1-grade-unica ele NÃO é ancestral: a 370000 daqui foi
                     # escrita ANTES da junção; por isso o repin/portão só passam na branch do A2 — ver README.)
