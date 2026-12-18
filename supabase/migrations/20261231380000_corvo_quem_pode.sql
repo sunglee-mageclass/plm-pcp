@@ -11,11 +11,14 @@
 --   2) public.corvo_quem_pode(_modelo_id uuid, _condicoes text[]) RETURNS jsonb - LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public. Resposta: objeto { "<condicao>": ["Nome", ...] } so com as condicoes
 --      PENDENTES que o CHAMADOR nao pode preencher; lista de 0 a 3 nomes distintos (sem diferenciar caixa), ordenada por nome; `[]` = pendente e ninguem da loja tem a permissao (nunca null). Chave AUSENTE = nao pendente,
 --      o chamador pode, ou condicao desconhecida (ignorada, como o `regraDoItem` do TS). Regras (UMA so, um caminho de codigo, o mesmo predicado para o chamador e para os candidatos):
---        a) so responde a quem e da loja do modelo e ABRE o Sheet (ve `criacao_planejamento` OU `criacao_desenvolvimento`); senao `{}`. Modelo de outra loja, modelo inexistente, sem condicoes, mais de 40
---           chaves ou sem login = `{}` (sem erro: sem oraculo de existencia).
+--        a) so responde a quem e da loja do modelo, esta ATIVO e ABRE o Sheet (ve `criacao_planejamento` OU `criacao_desenvolvimento`); senao `{}`. Modelo de outra loja, modelo inexistente, sem condicoes,
+--           mais de 40 chaves, chamador inativo ou sem login = `{}` (sem erro: sem oraculo de existencia).
 --        b) a pendencia vem do core do kanban (`_avaliar_condicoes_kanban_core`, nada e recalculado aqui): condicao do catalogo so entra se vale `false` la; a pseudo-chave `__...` nao tem pendencia propria.
 --        c) pode(usuario, pagina) = permissao efetiva (`_perm_efetiva`: a excecao do usuario vence o papel) OU admin da loja (`user_roles` admin/tenant_admin) em pagina FORA da lista sem bypass (as 4 chaves de
 --           preco/fechamento, `integracao*`, `exportar_dados` - o mesmo `ehPaginaSemBypassAdmin` do front); super admin pode tudo. O item vale quando todas as pernas da regra valem.
+--           A permissao efetiva de cada usuario ativo da loja e lida UMA vez por chamada (antes do laco das chaves) num jsonb `{usuario: {pagina: [ver, editar]}}` so com as paginas do mapa.
+--           O mapa aceita o que o SERVIDOR aceita: `lancado` = Planejamento OU Lancamentos (`lancar_modelo`); `servico_finalizado`/`grade_cortada_lancada` = Servicos OU Etapas (`salvar_terceirizados`);
+--           `servico_aprovado`/`servico_mo_decidido` = `producao_servico_aprovacao` E abrir o Sheet (a porta vale tambem para quem e citado).
 --        d) quem tem a permissao do item (o chamador) nunca enumera ninguem: a chave some. O super admin nunca e listado; usuario inativo, de outra loja e sem nome tambem nao.
 --        e) o contexto e decidido no servidor: origem SALVA do modelo (so `revenda` muda a grade) e o modulo OTB da loja (`_tenant_modulo_ligado`).
 -- GUARDA (idempotente: aplicar de novo e no-op): as 4 dependencias que a RPC chama devem existir com o tipo de retorno de hoje (`corvo380_dep`: sao contrato, o texto delas nao e pinado); cada uma das 2 funcoes
@@ -30,10 +33,10 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._corvo_mapa_permissao()
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS 8f1750cf875d1994f725b520eaf284e1
+--     DEPOIS ec9e5554481d3c98dd89fcb0d512b1bf
 --   public.corvo_quem_pode(uuid,text[])
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS c7e3b39632f92899486e443d3443edda
+--     DEPOIS c2e1b7be9f4c950b26f50b43685ac16b
 --   dependencias (existencia + tipo de retorno exigidos pela guarda; o texto delas NAO e pinado):
 --     public._avaliar_condicoes_kanban_core(uuid,uuid[]) jsonb | public._perm_efetiva(uuid) TABLE(pagina text, pode_ver boolean, pode_editar boolean)
 --     public._tenant_modulo_ligado(uuid,text) boolean | public.get_user_tenant_id() uuid
@@ -67,8 +70,8 @@ BEGIN
     END IF;
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
-      ('public._corvo_mapa_permissao()', '8f1750cf875d1994f725b520eaf284e1'),
-      ('public.corvo_quem_pode(uuid,text[])', 'c7e3b39632f92899486e443d3443edda')
+      ('public._corvo_mapa_permissao()', 'ec9e5554481d3c98dd89fcb0d512b1bf'),
+      ('public.corvo_quem_pode(uuid,text[])', 'c2e1b7be9f4c950b26f50b43685ac16b')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -124,9 +127,10 @@ AS $function$
       ('enviado_cad', '', 'qualquer', 'criacao_desenvolvimento'),
       ('__sheet_dev', '', 'qualquer', 'criacao_desenvolvimento'),
       ('ordem_criacao_enviada', '', 'qualquer', 'criacao_planejamento'),
-      ('lancado', '', 'qualquer', 'criacao_planejamento'),
       ('data_lancamento_preenchida', '', 'qualquer', 'criacao_planejamento'),
       ('__sheet_plan', '', 'qualquer', 'criacao_planejamento'),
+      ('lancado', '', 'qualquer', 'criacao_planejamento'),
+      ('lancado', '', 'qualquer', 'producao_lancamentos'),
       ('preco_venda_preenchido', '', 'todas', 'criacao_planejamento:preco_venda'),
       ('preco_venda_preenchido', '', 'todas', 'criacao_planejamento'),
       ('servico_mo_preenchido', '', 'todas', 'criacao_planejamento'),
@@ -137,11 +141,17 @@ AS $function$
       ('servico_mo_preenchido', '', 'ver_qualquer', 'dashboard_comercial'),
       ('servico_aprovado', '', 'qualquer', 'producao_servico_aprovacao'),
       ('servico_mo_decidido', '', 'qualquer', 'producao_servico_aprovacao'),
+      ('servico_aprovado', '', 'ver_qualquer', 'criacao_planejamento'),
+      ('servico_aprovado', '', 'ver_qualquer', 'criacao_desenvolvimento'),
+      ('servico_mo_decidido', '', 'ver_qualquer', 'criacao_planejamento'),
+      ('servico_mo_decidido', '', 'ver_qualquer', 'criacao_desenvolvimento'),
       ('peca_teste_aprovada', '', 'qualquer', 'criacao_planejamento:peca_teste'),
       ('enviado_para_pcp', '', 'qualquer', 'producao_explosao'),
       ('separar_enviar_preenchido', '', 'qualquer', 'producao_explosao'),
       ('servico_finalizado', '', 'qualquer', 'producao_terceirizados'),
+      ('servico_finalizado', '', 'qualquer', 'producao_etapas'),
       ('grade_cortada_lancada', '', 'qualquer', 'producao_terceirizados'),
+      ('grade_cortada_lancada', '', 'qualquer', 'producao_etapas'),
       ('cq_confirmado', '', 'qualquer', 'producao_cq'),
       ('cq_pos_confirmado', '', 'qualquer', 'producao_cq'),
       ('cq_liberado', '', 'qualquer', 'producao_cq'),
@@ -176,6 +186,7 @@ DECLARE
   -- a porta do Sheet: quem VE uma destas paginas abre o card (e so a esses a RPC responde)
   v_porta text[] := ARRAY['criacao_planejamento', 'criacao_desenvolvimento'];
   v_chaves text[];
+  v_perm jsonb;
   v_k text;
   v_chamador_pode boolean;
   v_chamador_porta boolean;
@@ -191,7 +202,8 @@ BEGIN
   IF NOT FOUND THEN
     RETURN '{}'::jsonb;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.tenant_id = v_tenant) THEN
+  -- o chamador tem de ser usuario ATIVO da loja (inativo nao recebe nomes)
+  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.tenant_id = v_tenant AND coalesce(u.ativo, true)) THEN
     RETURN '{}'::jsonb;
   END IF;
   -- o contexto vem do servidor: a origem SALVA do modelo e o modulo OTB da loja (nunca do cliente)
@@ -199,15 +211,28 @@ BEGIN
   v_sem_otb := NOT public._tenant_modulo_ligado(v_tenant, 'otb');
   -- a pendencia vem do core do kanban (a mesma conta do quadro); nada e recalculado aqui
   v_cond := public._avaliar_condicoes_kanban_core(v_tenant, ARRAY[_modelo_id]) -> _modelo_id::text;
-  -- as chaves pedidas: distintas, na ordem de chegada, so as que o mapa conhece (desconhecida = ignorada)
+  -- as chaves pedidas: distintas, na ordem de chegada, so as que o mapa conhece (desconhecida = ignorada) e que estao PENDENTES: condicao do catalogo
+  -- so se vale `false` no core (ausente/true = nao pendente); pseudo-chave "__": sem pendencia propria
   SELECT coalesce(array_agg(x.chave ORDER BY x.ordem), '{}'::text[]) INTO v_chaves
     FROM (SELECT t.chave, min(t.ordem) AS ordem FROM unnest(_condicoes) WITH ORDINALITY AS t(chave, ordem) WHERE t.chave IS NOT NULL GROUP BY t.chave) x
-   WHERE EXISTS (SELECT 1 FROM public._corvo_mapa_permissao() mp WHERE mp.condicao = x.chave);
+   WHERE EXISTS (SELECT 1 FROM public._corvo_mapa_permissao() mp WHERE mp.condicao = x.chave)
+     AND (left(x.chave, 2) = '__' OR NOT coalesce((v_cond ->> x.chave)::boolean, true));
+  IF cardinality(v_chaves) = 0 THEN
+    RETURN '{}'::jsonb;
+  END IF;
+  -- a permissao efetiva (`_perm_efetiva`) de cada usuario ATIVO da loja, lida UMA vez por chamada e nao a cada chave x usuario x pagina:
+  -- { "<id do usuario>": { "<pagina>": [pode_ver, pode_editar] } }, so com as paginas do mapa (e a porta); `bool_or` por pagina = o `EXISTS` de antes
+  SELECT coalesce(jsonb_object_agg(u.id::text, pu.perms), '{}'::jsonb) INTO v_perm
+    FROM public.users u
+   CROSS JOIN LATERAL (
+     SELECT coalesce(jsonb_object_agg(e.pagina, jsonb_build_array(e.ver, e.editar)), '{}'::jsonb) AS perms
+       FROM (SELECT p.pagina, bool_or(p.pode_ver) AS ver, bool_or(p.pode_editar) AS editar
+               FROM public._perm_efetiva(u.id) p
+              WHERE p.pagina = ANY (v_porta) OR p.pagina IN (SELECT mp.pagina FROM public._corvo_mapa_permissao() mp)
+              GROUP BY p.pagina) e
+   ) pu
+   WHERE u.tenant_id = v_tenant AND coalesce(u.ativo, true);
   FOREACH v_k IN ARRAY v_chaves LOOP
-    -- condicao do catalogo: so se esta pendente (false) no core; ausente/true = nao pendente. Pseudo-chave "__": sem pendencia propria
-    IF left(v_k, 2) <> '__' AND coalesce((v_cond ->> v_k)::boolean, true) THEN
-      CONTINUE;
-    END IF;
     WITH base AS (
       SELECT mp.variante, mp.perna, mp.pagina FROM public._corvo_mapa_permissao() mp WHERE mp.condicao = v_k
     ), ativa AS (
@@ -221,12 +246,12 @@ BEGIN
       UNION ALL
       SELECT 'porta'::text, 'ver_qualquer'::text, pp FROM unnest(v_porta) AS pp
     ), usuarios AS (
-      -- os candidatos (ativos da loja) e o proprio chamador (para decidir se ele ja pode)
+      -- os candidatos (ativos da loja; o chamador e um deles, ja checado ativo) e o proprio chamador (para decidir se ele ja pode)
       SELECT u.id, btrim(u.nome) AS nome, (u.id = v_uid) AS eh_chamador,
              EXISTS (SELECT 1 FROM public.user_roles r WHERE r.user_id = u.id AND r.role = 'super_admin') AS eh_super,
              EXISTS (SELECT 1 FROM public.user_roles r WHERE r.user_id = u.id AND r.role IN ('admin', 'tenant_admin')) AS eh_admin
         FROM public.users u
-       WHERE u.tenant_id = v_tenant AND (u.id = v_uid OR coalesce(u.ativo, true))
+       WHERE u.tenant_id = v_tenant AND coalesce(u.ativo, true)
     ), pode AS (
       -- UM predicado para todo mundo: o item vale quando TODAS as pernas valem (qualquer/ver_qualquer = alguma pagina; todas = todas as paginas)
       SELECT us.id, us.nome, us.eh_chamador, us.eh_super, pd.item, pd.porta
@@ -240,8 +265,7 @@ BEGIN
                   CROSS JOIN LATERAL (
                     SELECT (us.eh_super
                             OR (us.eh_admin AND NOT (r.pagina = ANY (v_sem_bypass) OR r.pagina LIKE 'integracao:%'))
-                            OR EXISTS (SELECT 1 FROM public._perm_efetiva(us.id) e
-                                        WHERE e.pagina = r.pagina AND CASE WHEN r.perna = 'ver_qualquer' THEN e.pode_ver ELSE e.pode_editar END)) AS ok
+                            OR coalesce((v_perm -> us.id::text -> r.pagina ->> (CASE WHEN r.perna = 'ver_qualquer' THEN 0 ELSE 1 END))::boolean, false)) AS ok
                   ) c
                   GROUP BY r.grupo, r.perna) g
        ) pd
@@ -280,12 +304,12 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._corvo_mapa_permissao()')));
-  IF v IS DISTINCT FROM '8f1750cf875d1994f725b520eaf284e1' THEN
-    RAISE EXCEPTION 'corvo380_pos: public._corvo_mapa_permissao() nao ficou no DEPOIS esperado (8f1750cf875d1994f725b520eaf284e1): md5 %', v USING ERRCODE = 'P0001';
+  IF v IS DISTINCT FROM 'ec9e5554481d3c98dd89fcb0d512b1bf' THEN
+    RAISE EXCEPTION 'corvo380_pos: public._corvo_mapa_permissao() nao ficou no DEPOIS esperado (ec9e5554481d3c98dd89fcb0d512b1bf): md5 %', v USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public.corvo_quem_pode(uuid,text[])')));
-  IF v IS DISTINCT FROM 'c7e3b39632f92899486e443d3443edda' THEN
-    RAISE EXCEPTION 'corvo380_pos: public.corvo_quem_pode(uuid,text[]) nao ficou no DEPOIS esperado (c7e3b39632f92899486e443d3443edda): md5 %', v USING ERRCODE = 'P0001';
+  IF v IS DISTINCT FROM 'c2e1b7be9f4c950b26f50b43685ac16b' THEN
+    RAISE EXCEPTION 'corvo380_pos: public.corvo_quem_pode(uuid,text[]) nao ficou no DEPOIS esperado (c2e1b7be9f4c950b26f50b43685ac16b): md5 %', v USING ERRCODE = 'P0001';
   END IF;
   IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_corvo_mapa_permissao', 'corvo_quem_pode')) <> 2 THEN
     RAISE EXCEPTION 'corvo380_pos: sobrecarga inesperada das funcoes' USING ERRCODE = 'P0001';

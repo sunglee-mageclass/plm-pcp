@@ -8,10 +8,10 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._corvo_mapa_permissao()
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS 8f1750cf875d1994f725b520eaf284e1
+--     DEPOIS ec9e5554481d3c98dd89fcb0d512b1bf
 --   public.corvo_quem_pode(uuid,text[])
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS c7e3b39632f92899486e443d3443edda
+--     DEPOIS c2e1b7be9f4c950b26f50b43685ac16b
 -- ====================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -24,8 +24,8 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._corvo_mapa_permissao()', '8f1750cf875d1994f725b520eaf284e1'),
-      ('public.corvo_quem_pode(uuid,text[])', 'c7e3b39632f92899486e443d3443edda')
+      ('public._corvo_mapa_permissao()', 'ec9e5554481d3c98dd89fcb0d512b1bf'),
+      ('public.corvo_quem_pode(uuid,text[])', 'c2e1b7be9f4c950b26f50b43685ac16b')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));

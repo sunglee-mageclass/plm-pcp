@@ -24,7 +24,11 @@ const VER_CUSTOS = ["criacao_planejamento:custos", "criacao_desenvolvimento:cust
 type Regra = { qualquer?: string[]; todas?: string[]; verQualquer?: string[] };
 const Q = (...p: string[]): Regra => ({ qualquer: p });
 
-/** Seção (c) do t0-baseline.md, coluna `pagina` (37 condições) + as 3 pseudo-chaves (§ "Pseudo-chaves"). */
+/**
+ * Seção (c) do t0-baseline.md, coluna `pagina` (37 condições) + as 3 pseudo-chaves (§ "Pseudo-chaves"), com 3 ajustes da revisão da T3 (18/dez):
+ * o servidor aceita mais gente do que a T0 listou — `lancado` (+ `producao_lancamentos`: `lancar_modelo`) e `servico_finalizado`/`grade_cortada_lancada`
+ * (+ `producao_etapas`: `salvar_terceirizados`) — e quem aprova/decide a M.O. tem de abrir o Sheet (porta: ver Planejamento OU Desenvolvimento).
+ */
 const ESPERADO_T0: Record<string, Regra> = {
   categoria_definida: Q(PLAN, DEV),
   subcategoria1_definida: Q(PLAN, DEV),
@@ -36,9 +40,9 @@ const ESPERADO_T0: Record<string, Regra> = {
   ordem_criacao_enviada: Q(PLAN),
   preco_venda_preenchido: { todas: ["criacao_planejamento:preco_venda", PLAN] }, // D4
   data_lancamento_preenchida: Q(PLAN),
-  lancado: Q(PLAN),
-  servico_aprovado: Q("producao_servico_aprovacao"),
-  servico_mo_decidido: Q("producao_servico_aprovacao"),
+  lancado: Q(PLAN, "producao_lancamentos"), // lancar_modelo: Planejamento OU Lançamentos
+  servico_aprovado: { qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] }, // + a porta do Sheet (L4)
+  servico_mo_decidido: { qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] },
   servico_mo_preenchido: { todas: [PLAN], verQualquer: VER_CUSTOS }, // D5
   peca_teste_aprovada: Q("criacao_planejamento:peca_teste"),
   modelista_definido: Q(DEV),
@@ -57,8 +61,8 @@ const ESPERADO_T0: Record<string, Regra> = {
   enviado_cad: Q(DEV), // D3
   enviado_para_pcp: Q("producao_explosao"),
   separar_enviar_preenchido: Q("producao_explosao"),
-  servico_finalizado: Q("producao_terceirizados"),
-  grade_cortada_lancada: Q("producao_terceirizados"),
+  servico_finalizado: Q("producao_terceirizados", "producao_etapas"), // salvar_terceirizados: Serviços OU Etapas
+  grade_cortada_lancada: Q("producao_terceirizados", "producao_etapas"),
   cq_confirmado: Q("producao_cq"),
   cq_pos_confirmado: Q("producao_cq"),
   cq_liberado: Q("producao_cq"),
@@ -160,6 +164,27 @@ describe("usuarioPodeItem", () => {
     for (const v of VER_CUSTOS) expect(usuarioPodeItem(k, editaSo(PLAN), veSo(v)), v).toBe(true);
     // ver o Planejamento não é editar
     expect(usuarioPodeItem(k, editaSo(DEV), veSo("dashboard_custos"))).toBe(false);
+  });
+
+  it("o servidor aceita mais de uma página: Lançar = Planejamento OU Lançamentos; Serviços finalizados/grade cortada = Serviços OU Etapas", () => {
+    expect(usuarioPodeItem("lancado", editaSo(PLAN), ninguem)).toBe(true);
+    expect(usuarioPodeItem("lancado", editaSo("producao_lancamentos"), ninguem)).toBe(true);
+    expect(usuarioPodeItem("lancado", editaSo(DEV), ninguem)).toBe(false);
+    expect(usuarioPodeItem("lancado", ninguem, veSo("producao_lancamentos"))).toBe(false); // ver não é editar
+    for (const k of ["servico_finalizado", "grade_cortada_lancada"]) {
+      expect(usuarioPodeItem(k, editaSo("producao_terceirizados"), ninguem), k).toBe(true);
+      expect(usuarioPodeItem(k, editaSo("producao_etapas"), ninguem), k).toBe(true);
+      expect(usuarioPodeItem(k, editaSo(PLAN), ninguem), k).toBe(false);
+    }
+  });
+
+  it("aprovar/decidir M.O. = a permissão própria E abrir o Sheet (ver Planejamento OU Desenvolvimento): a porta vale também para quem é citado", () => {
+    for (const k of ["servico_aprovado", "servico_mo_decidido"]) {
+      expect(usuarioPodeItem(k, editaSo("producao_servico_aprovacao"), ninguem), `${k} sem porta`).toBe(false);
+      expect(usuarioPodeItem(k, editaSo("producao_servico_aprovacao"), veSo(PLAN)), `${k} vê Plan`).toBe(true);
+      expect(usuarioPodeItem(k, editaSo("producao_servico_aprovacao"), veSo(DEV)), `${k} vê Dev`).toBe(true);
+      expect(usuarioPodeItem(k, editaSo(PLAN, DEV), veSo(PLAN, DEV)), `${k} sem a permissão própria`).toBe(false);
+    }
   });
 
   it("variantes: grade revenda aceita Plan; Coleção sem OTB não aceita Dev", () => {
@@ -300,8 +325,8 @@ describe("itemEditavelAgora", () => {
   it("aprovar M.O. (servico_aprovado/servico_mo_decidido): permissão PRÓPRIA, mas a trava do Sheet é a COMPARTILHADA (fieldset compartilhadoBloqueado, grupo só-leitura)", () => {
     const sem = { editavel: false, motivo: null };
     for (const k of ["servico_aprovado", "servico_mo_decidido"]) {
-      // a regra de PÁGINA continua só `producao_servico_aprovacao` (quem pode aprovar não muda)
-      expect(regraDoItem(k), k).toEqual(Q("producao_servico_aprovacao"));
+      // a permissão continua `producao_servico_aprovacao`, agora com a porta do Sheet (ver Planejamento OU Desenvolvimento)
+      expect(regraDoItem(k), k).toEqual({ qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] });
       // os botões Aprovar/Reprovar ficam desabilitados com o Sheet só-leitura e com a M.O. compartilhada bloqueada...
       expect(itemEditavelAgora(k, com({ sheetSomenteLeitura: true })), `${k} sheetSomenteLeitura`).toEqual(sem);
       expect(itemEditavelAgora(k, com({ compartilhadoBloqueado: true })), `${k} compartilhadoBloqueado`).toEqual(sem);

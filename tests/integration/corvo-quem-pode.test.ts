@@ -44,6 +44,10 @@ const U = {
   papel: uid(13), // permissao so pelo PAPEL (DEV)
   negada: uid(14), // papel com DEV + excecao do usuario que nega
   sup2: uid(15), // super_admin da loja que so VE PLAN/DEV (a porta abre; so o `eh_super` o faz poder)
+  lanca: uid(16), // edita so `producao_lancamentos` (Lancar pelo servidor, sem Planejamento)
+  etapas: uid(17), // edita so `producao_etapas` (PCP > Etapas)
+  aprova: uid(18), // edita `producao_servico_aprovacao` e NAO abre o Sheet (nao ve Planejamento nem Desenvolvimento)
+  inativo: uid(19), // INATIVO, so VE Planejamento e Desenvolvimento (como o Chamador)
 } as const;
 
 type Pg = Client;
@@ -81,6 +85,10 @@ async function semeia(c: Pg): Promise<{ outroTenant: string }> {
     await mk(U.papel, "Papelao", T);
     await mk(U.negada, "Negada", T);
     await mk(U.sup2, "Superdois", T);
+    await mk(U.lanca, "Lancador", T);
+    await mk(U.etapas, "Etapista", T);
+    await mk(U.aprova, "Aprovador", T);
+    await mk(U.inativo, "Inativo", T, false);
     const perm = async (u: string, pagina: string, ver: boolean, editar: boolean) =>
       c.query(
         `INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, (SELECT tenant_id FROM public.users WHERE id = $1), $2, $3, $4)`,
@@ -90,6 +98,11 @@ async function semeia(c: Pg): Promise<{ outroTenant: string }> {
     await perm(U.chama, DEV, true, false);
     await perm(U.sup2, PLAN, true, false);
     await perm(U.sup2, DEV, true, false);
+    await perm(U.inativo, PLAN, true, false);
+    await perm(U.inativo, DEV, true, false);
+    await perm(U.lanca, "producao_lancamentos", true, true);
+    await perm(U.etapas, "producao_etapas", true, true);
+    await perm(U.aprova, "producao_servico_aprovacao", true, true);
     for (const u of [U.gleice, U.davi, U.gleiceMaiusc, U.vazio]) await perm(u, DEV, true, true);
     await perm(U.gleice, "producao_explosao", true, true);
     for (const p of [DEV, PLAN, PRECO, "producao_servico_aprovacao"]) await perm(U.marina, p, true, true);
@@ -416,6 +429,89 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
     });
   });
 
+  it("[L3] o servidor aceita mais de uma pagina: lancado = Planejamento OU Lancamentos; servico_finalizado/grade_cortada_lancada = Servicos OU Etapas (quem so tem a outra pagina e listado e, como chamador, ja PODE)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await semeia(c);
+      await semJwt(c, async () => {
+        await c.query("UPDATE public.users SET ativo = false WHERE id = ANY($1)", [[U.marina, U.plano]]); // sobram na PLAN so Paulo (admin)
+        await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'producao_terceirizados', true, true)`, [U.davi, T]);
+        // Lancador e Etapista abrem o Sheet (so VEEM o Planejamento): assim a ausencia da chave vem de eles ja PODEREM o item, nao da porta
+        for (const u of [U.lanca, U.etapas]) await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false)`, [u, T, PLAN]);
+      });
+      const m = await criaModelo(c);
+      await exigePendentes(c, m, ["lancado", "servico_finalizado", "grade_cortada_lancada"]);
+      // lancado: Lancador (so Lancamentos) + Paulo (admin: Planejamento); o Planejamento NAO e mais a unica porta
+      expect((await quemPode(c, U.chama, m, ["lancado"])).lancado).toEqual(["Lancador", "Paulo"]);
+      expect(await quemPode(c, U.lanca, m, ["lancado"])).toEqual({}); // so tem Lancamentos (mais ver o Planejamento) e ja PODE: nada a pedir a ninguem
+      expect(Object.keys(await quemPode(c, U.etapas, m, ["lancado"]))).toEqual(["lancado"]); // ja o Etapista NAO pode Lancar
+      // servico_finalizado / grade_cortada_lancada: Davi (Servicos), Etapista (Etapas) e Paulo (admin)
+      for (const k of ["servico_finalizado", "grade_cortada_lancada"]) {
+        expect((await quemPode(c, U.chama, m, [k]))[k], k).toEqual(["Davi", "Etapista", "Paulo"]);
+        expect(await quemPode(c, U.etapas, m, [k]), `${k} Etapista`).toEqual({});
+        expect(await quemPode(c, U.davi, m, [k]), `${k} Davi`).toEqual({});
+      }
+      // quem so ve a pagina (nao edita) nao conta
+      await semJwt(c, async () => c.query(`UPDATE public.user_permissions SET pode_editar = false WHERE user_id = $1 AND pagina = 'producao_etapas'`, [U.etapas]));
+      expect((await quemPode(c, U.chama, m, ["servico_finalizado"])).servico_finalizado).toEqual(["Davi", "Paulo"]);
+    });
+  });
+
+  it("[L4] aprovar/decidir M.O.: o candidato citado tambem tem de ABRIR o Sheet (ver Planejamento ou Desenvolvimento) alem da permissao propria", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await semeia(c);
+      const m = await criaModelo(c);
+      // sem linha de M.O. o flag e vacuamente verdadeiro: cria 1 linha PENDENTE (aprovado NULL) para as 2 condicoes ficarem pendentes
+      await semJwt(c, async () => c.query(`INSERT INTO public.modelo_servico_mo (tenant_id, modelo_id, valor) VALUES ($1, $2, 10)`, [T, m]));
+      await exigePendentes(c, m, ["servico_aprovado", "servico_mo_decidido"]);
+      // Aprovador tem a permissao propria mas nao abre o Sheet: nao e citado. Marina (permissao + Sheet) e Paulo (admin) sim
+      for (const k of ["servico_aprovado", "servico_mo_decidido"]) {
+        expect((await quemPode(c, U.chama, m, [k]))[k], k).toEqual(["Marina", "Paulo"]);
+        // ele mesmo, sem abrir o Sheet, nao recebe nada (a porta)
+        expect(await quemPode(c, U.aprova, m, [k]), `${k} Aprovador`).toEqual({});
+      }
+      // com o Sheet aberto (ver o Planejamento) ele passa a ser citado
+      await semJwt(c, async () =>
+        c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false)`, [U.aprova, T, PLAN]),
+      );
+      expect((await quemPode(c, U.chama, m, ["servico_aprovado"])).servico_aprovado).toEqual(["Aprovador", "Marina", "Paulo"]);
+    });
+  });
+
+  it("[L1] chamador INATIVO da loja recebe {} (mesmo vendo o Sheet); o mesmo pedido de um ativo com a mesma permissao responde; reativar volta a responder", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await semeia(c);
+      const m = await criaModelo(c);
+      const chaves = ["modelista_definido", "data_lancamento_preenchida", "__sheet_dev"];
+      expect(await quemPode(c, U.inativo, m, chaves)).toEqual({});
+      expect(Object.keys(await quemPode(c, U.chama, m, chaves)).sort()).toEqual([...chaves].sort());
+      await semJwt(c, async () => c.query("UPDATE public.users SET ativo = false WHERE id = $1", [U.chama]));
+      expect(await quemPode(c, U.chama, m, chaves)).toEqual({});
+      await semJwt(c, async () => c.query("UPDATE public.users SET ativo = true WHERE id = ANY($1)", [[U.chama, U.inativo]]));
+      expect(Object.keys(await quemPode(c, U.inativo, m, chaves)).sort()).toEqual([...chaves].sort());
+    });
+  });
+
+  it("[L2] a permissao efetiva e lida UMA vez por chamada, ANTES do laco das chaves (nao dentro do predicado por chave x usuario x pagina); o resultado de varias chaves = o de cada uma sozinha", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await semeia(c);
+      const src = (await um<{ s: string }>(c, `SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)`, [SIG_Q])).s;
+      const chamadas = [...src.matchAll(/_perm_efetiva\(/g)];
+      expect(chamadas.length, "_perm_efetiva( chamada mais de uma vez").toBe(1);
+      expect(chamadas[0].index!, "a leitura tem de vir antes do FOREACH").toBeLessThan(src.indexOf("FOREACH"));
+      const m = await criaModelo(c);
+      const chaves = ["modelista_definido", "data_lancamento_preenchida", "preco_venda_preenchido", "servico_mo_preenchido", "enviado_para_pcp", "lancado", "servico_finalizado", "cq_confirmado", "__sheet_dev", "__sheet_plan", "__sheet_compartilhado"];
+      const juntas = await quemPode(c, U.chama, m, chaves);
+      const sozinhas: Record<string, string[]> = {};
+      for (const k of chaves) Object.assign(sozinhas, await quemPode(c, U.chama, m, [k]));
+      expect(juntas).toEqual(sozinhas);
+      expect(Object.keys(juntas).length).toBeGreaterThan(8);
+    });
+  });
+
   // ================================================================================================================================
   // 3) as 2 variantes por contexto, pela RPC (alem do mapa)
   // ================================================================================================================================
@@ -584,6 +680,7 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       expect(await md5Fn(c, SIG_M)).toBe(estranho);
     });
     await withTx(async (c) => {
+      if ((await md5Fn(c, SIG_Q)) !== null) await aplicaDown(c); // a copia ja recebeu a ida: volta nesta txn para a 'dependencia ausente' recusar com a funcao ausente
       // dependencia ausente: renomeia o core do kanban nesta txn (revertida)
       await c.query("ALTER FUNCTION public._tenant_modulo_ligado(uuid,text) RENAME TO _tenant_modulo_ligado_x");
       const r = await tenta(c, () => aplica(c));
