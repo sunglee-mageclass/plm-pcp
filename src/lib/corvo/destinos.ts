@@ -19,7 +19,7 @@
  *
  * Chave ligada: `acao` = `destinoDrop(...).acao` e `faltando` = `faltandoPara(...)` SÓ quando o quadro bloqueia por falta
  * (`bloquear_faltando`) — destino que o quadro aceita (soltar/fixar/nada) tem `faltando: []` (nunca "faltam 0": o corvo diz "pode soltar").
- *   • [RF-2] `bloquear_ja_cumprida` (e `fora_do_fluxo`) SAI de AMBOS os grupos: o quadro não aceitaria o arraste (estendido de `seguir`
+ *   • [RF-2] `bloquear_ja_cumprida` SAI de AMBOS os grupos: o quadro não aceitaria o arraste (estendido de `seguir`
  *     aos dois grupos, aceito pelo coordenador; hoje, com a `entrada` fora de `manuais`, só `seguir` é alcançado na prática).
  *   • [RF-1] `soltar` FICA em `seguir` (com `faltando: []`): card fixado em coluna manual solta de volta para a posição derivada.
  *   • [I-2] o destino é a coluna ONDE O CARD POUSA (`pousa_em` = `destinoDrop().status`): soltar o card fixado sobre `a` ou sobre `b` o deixa
