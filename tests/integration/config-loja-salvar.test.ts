@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, comoUsuario, semUsuario, ehBancoLocal, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarSql, exigeBancoLocal, semTransacao } from "./mig-txn";
 import { md5UrgASucessor } from "./urg-a-helpers";
+import { md5LossgSucessor } from "./lossg-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261015100000_config_loja_salvar_colab.sql";
@@ -46,7 +47,7 @@ const SALVAR_CONFIG_ACEITOS = [
   "36e6821ce97b3f2542cd3633c065a7a1", // 20261124100000 (F6 Fluxo 2: explosao_requisitos)
   "08382539bfa5f7429ee1fd61f6032d0a", // 20261126100000 (Kanban PL Onda 1 B: 4 configs etapas_pl_*)
   "ecf40291418729dec648b0e739ec85a9", // 20261222100000 (Markup Avancado T1: markup_modo)
-  "b8a42330d722be4bee5601be04b6507b", // 20261224100000 (Reforma do Direcionamento T1: direcionamento_regras/_leitura)
+  ...md5LossgSucessor(SIG, "b8a42330d722be4bee5601be04b6507b"), // 20261224100000 (Reforma do Direcionamento T1: direcionamento_regras/_leitura) + 20261231400000 (loss_padrao)
 ];
 
 const ler = (rel: string) => readFileSync(ROOT + rel, "utf8");
@@ -211,8 +212,11 @@ describe.skipIf(!hasDb || !ehBancoLocal())("salvar_config_loja — RPC (cópia l
       await c.query("SET LOCAL lock_timeout = '3s'");
       const antes = await md5Funcoes(c);
       expect(Object.keys(antes).sort()).toEqual([...FUNCOES_INTOCADAS].sort());
-      await aplica(c, MIG); // 1ª coisa que toca o banco nesta txn além do catálogo
-      const locks = await locksTenantConfig(c);
+      // Com LOSSG_TXN=1 (ensaio da frente loss-geral) a txn JÁ segura os locks do ALTER da 400000 em tenant_config (AccessExclusive/ShareUpdateExclusive,
+      // até o ROLLBACK): só vale o que ESTA aplicação acrescenta. Sem o gancho a linha de base é vazia e o teste é tão estrito quanto era.
+      const basePrev = await locksTenantConfig(c);
+      await aplica(c, MIG); // 1ª coisa que toca o banco nesta txn além do catálogo (e do gancho, se ligado)
+      const locks = (await locksTenantConfig(c)).filter((m) => !basePrev.includes(m));
       for (const m of locks) expect(["AccessShareLock", "RowShareLock"]).toContain(m);
       expect(await md5Funcoes(c)).toEqual(antes);
       const def1 = (await um<{ d: string }>(c, `SELECT pg_get_functiondef($1::regprocedure) AS d`, [SIG])).d;
@@ -248,6 +252,7 @@ describe.skipIf(!hasDb || !ehBancoLocal())("salvar_config_loja — RPC (cópia l
     await withTx(async (c) => {
       await prepara(c);
       await comoUsuario(c);
+      const basePrev = await locksTenantConfig(c); // vazio sem o gancho LOSSG_TXN=1; com ele, os locks do ALTER da 400000 (ver o teste de cima)
       const a = await linha(c);
       const r1 = await salvar(c, { keywords: "locks", tab_labels: { ...(a.tab_labels ?? {}), teste_locks: "x" } }, baseDe(a, ["keywords", "tab_labels"]));
       expect(r1.erro).toBeNull();
@@ -258,8 +263,8 @@ describe.skipIf(!hasDb || !ehBancoLocal())("salvar_config_loja — RPC (cópia l
         a.kanban_automatico,
       );
       expect(r2.erro).toBeNull();
-      const locks = await locksTenantConfig(c);
-      expect(locks).toContain("RowExclusiveLock");
+      const locks = (await locksTenantConfig(c)).filter((m) => !basePrev.includes(m));
+      if (!basePrev.includes("RowExclusiveLock")) expect(locks).toContain("RowExclusiveLock"); // a txn do gancho já pode segurar esse modo (não dá para atribuir)
       for (const m of locks) expect(["AccessShareLock", "RowShareLock", "RowExclusiveLock"]).toContain(m);
     });
   });
