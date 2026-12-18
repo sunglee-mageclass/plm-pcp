@@ -2,6 +2,10 @@
 
 Desenho aprovado pelo dono em 18/dez/2026 (opção A da permissão). Deploy: 64º se ficar pronto a tempo; não segura o corvo.
 
+## Decisão do dono em 18/dez, 13h55 (PREVALECE sobre o resto deste arquivo)
+
+Pergunta: no produto comprado (Acabado e Importado) lacrado, a grade PEDIDA dentro da OC continua editável? Resposta: **"se estiver lacrado, isso não deve ser editável"**. A grade pedida da OC também trava; para mudar o pedido, é preciso reabrir o lacrado. Continuam livres a recebida, o defeito, o recebimento e a grade real.
+
 ## Pedido e motivo
 
 Palavras do dono: "existe um campo lacrado sim ou não; ele deve ser um botão de fechar/fechado e se fechado, deve mudar o status para lacrado (ter mais uma opção em status) e quando está lacrado, a grade não poderá ser editada sendo possível apenas a grade real que vem depois só". Sobre a permissão: "ninguém reabre a grade por engano depois que o PCP começou".

@@ -10,6 +10,17 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md` (ler junto; este plano não reabre nenhuma decisão dela).
 
+## Decisão do dono em 18/dez, 13h55 (PREVALECE sobre o resto deste arquivo)
+
+Pergunta: no produto comprado (Acabado e Importado) lacrado, a grade PEDIDA dentro da OC continua editável? Resposta: **"se estiver lacrado, isso não deve ser editável"**. A grade pedida da OC também trava; para mudar o pedido, é preciso reabrir o lacrado. Continuam livres a recebida, o defeito, o recebimento e a grade real.
+
+Muda neste plano: cai a parte do D4 que deixava `grade_detalhe` livre, cai o limite D11(c) e a pergunta 2 está respondida. **Falta detalhar antes de construir a Task 2 (banco) e a Task 8 (tela):**
+- gatilho próprio em `ocs_p_acabado_itens` e `ocs_importado_itens` que compara só a `pedida` de `grade_detalhe` (e `grade_proporcao`, se mudar peças) e recusa com o card lacrado; `recebida` e `defeito` neutros, para `receber_item_oc_*` seguir funcionando;
+- proporção e quantidade por cor do produto (`produtos_acabados`/`produtos_importados` e variantes) travadas também no banco, porque chegam à pedida da OC;
+- tirar o produto da OC, adicionar e "Fazer pedido" de produto já lacrado: definir (a pedida que nasce igual à grade lacrada não muda a grade);
+- OC com vários produtos: só o item do produto lacrado trava, os outros seguem editáveis;
+- tela da OC (`oc-p-acabado`, `oc-p-importado`): células da pedida cinza com o motivo; testes e Manual.
+
 ## Global Constraints
 
 - Banco de teste: SÓ a cópia local `postgresql://postgres:postgres@127.0.0.1:54422/postgres`. Nunca `/tmp/dburl.txt`, `~/.sistrama`, produção. Vitest com `DATABASE_URL` local e caminhos LITERAIS de arquivo. Nada de `git stash`; não tocar nas portas 5173/5190.
