@@ -6,11 +6,12 @@ import {
 } from "@/lib/explosao-aviamentos";
 
 let seq = 0;
-const zíper = (variante: ModeloAviamentoEmbedRow["variantes_aviamento"] | null, consumo: number, vid: string | null, numero?: number): ModeloAviamentoEmbedRow => ({
+const zíper = (variante: ModeloAviamentoEmbedRow["variantes_aviamento"] | null, consumo: number, vid: string | null, numero?: number, loss?: number | string | null): ModeloAviamentoEmbedRow => ({
   aviamento_id: "avi-ziper",
   variante_aviamento_id: vid,
   numero: numero ?? ++seq,
   consumo,
+  ...(loss === undefined ? {} : { loss_percent: loss }),
   aviamentos: { codigo_nome: "Zíper 55cm" },
   variantes_aviamento: variante,
 });
@@ -120,6 +121,80 @@ describe("agruparAviamentosExplosao — bloco de aviamentos da Explosão", () =>
       const [g] = agruparAviamentosExplosao(rows, 120, mapa);
       expect(g.linhas[0].variante_aviamento_id).toBeNull();
       expect(g.linhas[0].aSeparar).toBe(42);
+    });
+  });
+
+  // LOSS (frente loss-geral, T2): a "Qtd necessária" = Σ consumo_i × (1 + perda_i/100) × grade. O "a separar/enviar" NÃO muda: nem o valor
+  // salvo, nem o valor inicial (decisão do dono 18/dez: não vem preenchido com perda; a necessária fica à parte, p/ o botão "usar a necessária").
+  describe("necessária com perda (loss_percent do BOM)", () => {
+    const branco = { nome_variante: null, cor: { nome: "Branco" }, apelido: null };
+
+    it("(a) 1 linha: consumo 1,58, perda 5, grade 104 → necessária 172,536; o consumo/peça continua o puro", () => {
+      const [g] = agruparAviamentosExplosao([zíper(branco, 1.58, "v-branco", 1, 5)], 104);
+      expect(g.linhas[0].quantidade).toBeCloseTo(172.536, 9);
+      expect(g.linhas[0].consumo).toBeCloseTo(1.58, 9);
+      expect(g.totalQtd).toBeCloseTo(172.536, 9);
+    });
+
+    it("(b) [RF-1] par repetido com perda diferente (2,5 @5 + 0,98 @0, grade 10) = 26,25 + 9,8 = 36,05, exato", () => {
+      const rows = [zíper(branco, 2.5, "v-branco", 1, 5), zíper(branco, 0.98, "v-branco", 2, 0)];
+      const [g] = agruparAviamentosExplosao(rows, 10);
+      expect(g.linhas).toHaveLength(1);
+      expect(g.linhas[0].quantidade).toBeCloseTo(36.05, 9);
+      expect(g.linhas[0].consumo).toBeCloseTo(3.48, 9);
+    });
+
+    it("(c) perda ausente, null, vazia ou 0 = a conta de antes (consumo × grade), bit a bit", () => {
+      for (const loss of [undefined, null, "", 0, "0.00"] as const) {
+        const [g] = agruparAviamentosExplosao([zíper(branco, 0.05, "v-branco", 1, loss), zíper(branco, 0.05, "v-branco", 2, loss)], 192);
+        expect(g.linhas[0].quantidade).toBe(g.linhas[0].consumo * 192);
+        expect(g.linhas[0].quantidade).toBeCloseTo(19.2, 9);
+      }
+    });
+
+    it("a perda pode chegar em texto (numeric do banco)", () => {
+      const [g] = agruparAviamentosExplosao([zíper(branco, 1.58, "v-branco", 1, "5.00")], 104);
+      expect(g.linhas[0].quantidade).toBeCloseTo(172.536, 9);
+    });
+
+    it("cada variante do mesmo aviamento usa a SUA perda", () => {
+      const preto = { nome_variante: null, cor: { nome: "Preto" }, apelido: null };
+      const [g] = agruparAviamentosExplosao([zíper(branco, 1, "v-branco", 1, 10), zíper(preto, 1, "v-preto", 2, 0)], 100);
+      const porLabel = Object.fromEntries(g.linhas.map((l) => [l.label, l.quantidade]));
+      expect(porLabel["Branco"]).toBeCloseTo(110, 9);
+      expect(porLabel["Preto"]).toBeCloseTo(100, 9);
+      expect(g.totalQtd).toBeCloseTo(210, 9);
+    });
+
+    it("(d) [RF-3] valor SALVO intocado: 164,32 (e 0) saem como estão, com a necessária de 172,536 ao lado", () => {
+      const chave = chaveVarianteAviamento("avi-ziper", "v-branco");
+      const [g] = agruparAviamentosExplosao([zíper(branco, 1.58, "v-branco", 1, 5)], 104, new Map([[chave, 164.32]]));
+      expect(g.linhas[0].aSeparar).toBe(164.32);
+      expect(g.linhas[0].quantidade).toBeCloseTo(172.536, 9);
+      expect(g.totalSeparar).toBe(164.32);
+      const [g0] = agruparAviamentosExplosao([zíper(branco, 1.58, "v-branco", 1, 5)], 104, new Map([[chave, 0]]));
+      expect(g0.linhas[0].aSeparar).toBe(0);
+      expect(g0.linhas[0].quantidade).toBeCloseTo(172.536, 9);
+    });
+
+    it("(e) valor INICIAL intocado: grupo sem linha no CAD cai na BASE sem perda (164,32), não na necessária com perda", () => {
+      const [g] = agruparAviamentosExplosao([zíper(branco, 1.58, "v-branco", 1, 5)], 104);
+      expect(g.linhas[0].aSeparar).toBeCloseTo(164.32, 9);
+      expect(g.linhas[0].quantidade).toBeCloseTo(172.536, 9); // a necessária fica à parte do campo (o botão "usar a necessária" lê daqui)
+      expect(g.totalSeparar).toBeCloseTo(164.32, 9);
+    });
+
+    it("(e2) sem perda em nenhuma linha o inicial é igual ao de hoje (aSeparar === quantidade)", () => {
+      const [g] = agruparAviamentosExplosao([zíper(branco, 0.05, "v-branco", 1, 0)], 192);
+      expect(g.linhas[0].aSeparar).toBe(g.linhas[0].quantidade);
+    });
+
+    it("(f) totalQtd soma as necessárias COM perda; totalSeparar soma o campo", () => {
+      const preto = { nome_variante: null, cor: { nome: "Preto" }, apelido: null };
+      const mapa = new Map<string, number>([[chaveVarianteAviamento("avi-ziper", "v-preto"), 7]]);
+      const [g] = agruparAviamentosExplosao([zíper(branco, 1, "v-branco", 1, 10), zíper(preto, 1, "v-preto", 2, 0)], 100, mapa);
+      expect(g.totalQtd).toBeCloseTo(110 + 100, 9);
+      expect(g.totalSeparar).toBeCloseTo(100 + 7, 9); // Branco: base sem perda (100); Preto: o salvo (7)
     });
   });
 });

@@ -260,7 +260,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       const { data, error } = await supabase
         .from("modelo_aviamentos")
         .select(
-          "id, numero, consumo, aviamento_id, variante_aviamento_id, aviamentos:aviamento_id(codigo_nome), variantes_aviamento:variante_aviamento_id(nome_variante, codigo_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
+          "id, numero, consumo, loss_percent, aviamento_id, variante_aviamento_id, aviamentos:aviamento_id(codigo_nome), variantes_aviamento:variante_aviamento_id(nome_variante, codigo_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
         )
         .eq("modelo_id", modeloId)
         .order("numero");
@@ -640,9 +640,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   }, [cadAviamentosSeparar]);
 
   // Agrega os aviamentos do BOM por AVIAMENTO × VARIANTE (helper puro, testado). Qtd
-  // necessária = Σ consumo × grade total (mesma fórmula do _enviar_modelo_para_cad_core);
+  // necessária = Σ consumo × grade total × (1 + perda/100), linha a linha do BOM (só leitura: NÃO preenche o campo);
   // "a separar/enviar" = Σ cad_aviamentos.quantidade_separar do grupo (espelha o passo do
-  // tecido); aviamento legado sem variante vira a linha "Sem variante" — não some.
+  // tecido; sem linha no CAD, a base sem perda de sempre); aviamento legado sem variante vira a linha "Sem variante" — não some.
   const aviamentosExplosao = useMemo(
     () => agruparAviamentosExplosao(modeloAviamentos as any[], gradeTotalGeral, separarPorVariante),
     [modeloAviamentos, gradeTotalGeral, separarPorVariante],
@@ -744,7 +744,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           variante_label: l.variante_aviamento_id ? l.label : null,
           consumo: l.consumo,
           grade_total: gradeTotalGeral,
-          quantidade_enviar: l.quantidade, // necessária (planejada)
+          quantidade_enviar: l.quantidade, // necessária (planejada), COM perda
           quantidade_separar: l.aSeparar,
           preco: 0,
           custo_cad: 0,

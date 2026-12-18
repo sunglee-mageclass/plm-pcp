@@ -3,8 +3,9 @@
 // A Explosão é POR MODELO. Este helper pega as linhas de `modelo_aviamentos` (BOM) de um
 // modelo — com o aviamento e a variante embedados — e agrega por AVIAMENTO × VARIANTE
 // (`variante_aviamento_id`), somando o consumo por peça e derivando:
-//   • quantidade NECESSÁRIA = Σ consumo × grade total do modelo — a MESMA fórmula que o
-//     `_enviar_modelo_para_cad_core` usa ao copiar o BOM p/ o CAD (`ROUND(consumo*grade,4)`).
+//   • quantidade NECESSÁRIA = Σ consumo × grade total × (1 + perda/100), linha a linha do BOM (a perda é `modelo_aviamentos.loss_percent`;
+//     `src/lib/loss-qtd.ts`, a mesma conta do tecido). SEM perda é consumo × grade, a conta do `_enviar_modelo_para_cad_core`
+//     (`ROUND(consumo*grade,4)`), que NÃO muda: o "a separar" é digitado à mão (e é o que dá baixa) e nunca é preenchido com a perda.
 //   • quantidade a SEPARAR/ENVIAR = espelha o passo de separação do TECIDO. No tecido é a
 //     coluna editável `cad_tecido_variantes.metragem_enviada`; no aviamento o equivalente é
 //     `cad_aviamentos.quantidade_separar` — que AGORA é POR aviamento×variante (o
@@ -13,7 +14,8 @@
 //     (aviamento_id, variante_aviamento_id): o mapa `separarPorVariante` traz a SOMA do
 //     `quantidade_separar` das entradas do CAD daquele grupo (várias entradas do mesmo
 //     aviamento×variante somam). A chave PRESENTE no mapa (mesmo com valor 0) é o valor
-//     salvo; a chave AUSENTE (grupo sem entrada no CAD) cai no default = necessária do grupo.
+//     salvo; a chave AUSENTE (grupo sem entrada no CAD) cai no default = a BASE do grupo (consumo × grade, SEM perda — o valor de sempre;
+//     decisão do dono 18/dez: o campo não nasce com a perda). A necessária com perda (`quantidade`) fica à parte, p/ o botão "usar a necessária".
 //     A gravação (RPC `salvar_explosao_aviamento_separar`) é o espelho editável dessa coluna.
 //
 // Fonte da variante/consumo = `modelo_aviamentos` (é onde a variante é preenchida, itens 1/2).
@@ -21,12 +23,15 @@
 // Puro e sem React → testável isoladamente (tests/unit/explosao-aviamentos).
 
 import { varianteLabel } from "@/lib/variante";
+import { fatorLoss, qtdComLoss } from "@/lib/loss-qtd";
 
 export type ModeloAviamentoEmbedRow = {
   aviamento_id: string | null;
   variante_aviamento_id: string | null;
   numero?: number | null;
   consumo: number | string | null;
+  /** Perda (%) do BOM (`modelo_aviamentos.loss_percent`). Ausente/null/vazia = 0 (a conta de antes). */
+  loss_percent?: number | string | null;
   aviamentos?: { codigo_nome?: string | null } | null;
   variantes_aviamento?: {
     nome_variante?: string | null;
@@ -45,10 +50,14 @@ export type AviVarLinha = {
   cor?: string | null;
   /** Σ do consumo por peça das linhas do BOM com este aviamento×variante. */
   consumo: number;
-  /** consumo × grade total do modelo (qtd necessária p/ toda a grade). */
+  /** Σ consumo × (1 + perda/100) de cada linha do BOM do grupo (interno: a necessária = isto × grade). */
+  consumoComLoss: number;
+  /** Qtd NECESSÁRIA p/ toda a grade, COM perda: Σ consumo_i × (1 + perda_i/100) × grade total. Só leitura: não preenche nem muda o "a separar". */
   quantidade: number;
+  /** consumo × grade total, SEM perda (a BASE: o valor inicial do "a separar" quando o grupo não tem entrada no CAD). */
+  quantidadeBase: number;
   /** Qtd a separar/enviar (Σ `cad_aviamentos.quantidade_separar` do grupo aviamento×variante;
-   *  default = necessária quando o grupo não tem entrada no CAD). Editável na Explosão. */
+   *  default = a BASE sem perda quando o grupo não tem entrada no CAD). Editável na Explosão. */
   aSeparar: number;
 };
 
@@ -93,10 +102,15 @@ export function agruparAviamentosExplosao(
           : SEM_VARIANTE,
         cor: v?.cor?.nome ?? null,
         consumo: 0,
+        consumoComLoss: 0,
         quantidade: 0,
+        quantidadeBase: 0,
         aSeparar: 0,
       } as AviVarLinha);
-    linha.consumo += Number(r.consumo ?? 0);
+    const consumoLinha = Number(r.consumo ?? 0);
+    linha.consumo += consumoLinha;
+    // a perda é DESTA linha do BOM: par repetido com perdas diferentes soma certo (Σ consumo_i × fator_i)
+    linha.consumoComLoss += consumoLinha * fatorLoss(Number(r.loss_percent) || 0);
     grupo.vars.set(vkey, linha);
     byAvi.set(aviId, grupo);
   }
@@ -104,11 +118,13 @@ export function agruparAviamentosExplosao(
   const grupos: AviGrupo[] = [];
   byAvi.forEach((g, aviId) => {
     // "A separar" por GRUPO (aviamento×variante): valor salvo (chave presente, mesmo 0) ou
-    // default = necessária. Mapa vazio ⇒ tudo cai no default (espelha o metragem do tecido).
+    // default = a BASE sem perda (o valor de sempre). Mapa vazio ⇒ tudo cai no default (espelha o metragem do tecido).
+    // A necessária COM perda (`quantidade`) é só leitura e nunca entra no campo.
     const linhas = [...g.vars.values()].map((l) => {
-      const quantidade = l.consumo * gradeTotalGeral;
+      const quantidadeBase = l.consumo * gradeTotalGeral;
+      const quantidade = qtdComLoss(l.consumoComLoss, gradeTotalGeral, 0); // a perda já está no acumulado
       const salvo = separarPorVariante?.get(chaveVarianteAviamento(aviId, l.variante_aviamento_id));
-      return { ...l, quantidade, aSeparar: salvo ?? quantidade };
+      return { ...l, quantidade, quantidadeBase, aSeparar: salvo ?? quantidadeBase };
     });
     // Com variante primeiro (rótulo pt-BR); "Sem variante" (legado) por último.
     linhas.sort((a, b) => {

@@ -3,8 +3,9 @@
  *
  * Espelha a estrutura do ExplosaoMetragemSection (tecido), mas para aviamentos: agrega por
  * AVIAMENTO × VARIANTE (`variante_aviamento_id`) e mostra a quantidade total necessária =
- * Σ (consumo por peça) × grade total do modelo — a MESMA fórmula que o
- * `_enviar_modelo_para_cad_core` usa ao copiar o BOM p/ o CAD (`consumo * grade_total`).
+ * Σ (consumo por peça × (1 + perda)) × grade total do modelo (a perda é a `loss_percent` do BOM; sem perda
+ * é a conta que o `_enviar_modelo_para_cad_core` usa ao copiar o BOM p/ o CAD, `consumo * grade_total`).
+ * A necessária é só leitura: não preenche nem muda o "a separar/enviar" (que é o que dá baixa).
  *
  * Fonte = `modelo_aviamentos` (BOM), pois é onde a variante do aviamento é preenchida.
  * A ÚNICA coluna editável é "A separar/enviar" (gate `editing`, mesmo lápis do painel) —
@@ -37,7 +38,7 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
         <Package className="h-4 w-4 text-muted-foreground shrink-0" />
         <b className="font-display text-sm">Aviamentos necessários</b>
         <span className="text-[11px] text-muted-foreground">
-          necessária = consumo por peça × grade total ({fmtNum(gradeTotalGeral)}); só "a separar" é editável
+          necessária = consumo por peça × grade total ({fmtNum(gradeTotalGeral)}) × (1 + perda); só "a separar" é editável
         </span>
       </div>
 
