@@ -2,9 +2,12 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  STATUS_EXIBIDO,
   STATUS_PLANEJAMENTO,
   TEXTO_GATE_ORDEM,
+  rotuloStatusExibido,
   rotuloStatusPlanejamento,
+  statusExibido,
   statusAoEnviarOrdem,
   statusLiberaOrdem,
   statusPlanejamentoEfetivo,
@@ -50,6 +53,65 @@ describe("status-planejamento (fonte única dos 4 status)", () => {
 
   it("texto do gate cita os 2 rótulos que liberam", () => {
     expect(TEXTO_GATE_ORDEM).toBe('Defina o Status como "Em desenvolvimento" ou "Aprovado".');
+  });
+});
+
+// ── Lacrado como status EXIBIDO (derivado; o valor gravado em status_planejamento NÃO muda) ─────────────────────────────────────
+// Desenho: docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md. `lacrado` (boolean) é a verdade; "Lacrado" só aparece
+// na tela/filtros/Exportar/Relatório. Reprovado vence (o lacre permanece, o rótulo é Reprovado). Os gates seguem o status GRAVADO.
+describe("statusExibido / rotuloStatusExibido — Lacrado derivado do booleano", () => {
+  it("lista exibida: Em planejamento · Em desenvolvimento · Aprovado · Lacrado · Reprovado (Lacrado antes de Reprovado)", () => {
+    expect(STATUS_EXIBIDO.map((s) => s.value)).toEqual(["em_planejamento", "planejado", "aprovado", "lacrado", "reprovado"]);
+    expect(STATUS_EXIBIDO.map((s) => s.label)).toEqual(["Em planejamento", "Em desenvolvimento", "Aprovado", "Lacrado", "Reprovado"]);
+  });
+
+  it("a lista gravada continua com 4 valores (só o botão coloca Lacrado; o Select/BulkEdit não ganham a 5ª opção)", () => {
+    expect(STATUS_PLANEJAMENTO.map((s) => s.value)).not.toContain("lacrado");
+    expect(STATUS_PLANEJAMENTO).toHaveLength(4);
+  });
+
+  it("tabela-verdade: lacrado true vira Lacrado; reprovado vence; lacrado false/null/undefined mostra o status gravado", () => {
+    expect(statusExibido("planejado", true)).toBe("lacrado");
+    expect(statusExibido("aprovado", true)).toBe("lacrado");
+    expect(statusExibido("em_planejamento", true)).toBe("lacrado");
+    expect(statusExibido(null, true)).toBe("lacrado");
+    expect(statusExibido(undefined, true)).toBe("lacrado");
+    expect(statusExibido("", true)).toBe("lacrado");
+    expect(statusExibido("   ", true)).toBe("lacrado");
+    expect(statusExibido("reprovado", true)).toBe("reprovado");
+    expect(statusExibido(" reprovado ", true)).toBe("reprovado");
+    expect(statusExibido("planejado", false)).toBe("planejado");
+    expect(statusExibido("aprovado", null)).toBe("aprovado");
+    expect(statusExibido("reprovado", undefined)).toBe("reprovado");
+    expect(statusExibido(null, false)).toBe("em_planejamento");
+    expect(statusExibido(null, null)).toBe("em_planejamento");
+  });
+
+  it("só `true` lacra: valor truthy que não é o booleano true não vira Lacrado", () => {
+    expect(statusExibido("planejado", "sim" as unknown as boolean)).toBe("planejado");
+    expect(statusExibido("planejado", 1 as unknown as boolean)).toBe("planejado");
+  });
+
+  it("valor gravado desconhecido passa como está (o rótulo cai no initcap, como no SQL)", () => {
+    expect(statusExibido("em_revisao", false)).toBe("em_revisao");
+    expect(rotuloStatusExibido("em_revisao", false)).toBe("Em Revisao");
+    expect(rotuloStatusExibido("em_revisao", true)).toBe("Lacrado");
+  });
+
+  it("rótulo: Lacrado só para lacrado não reprovado; os demais seguem o rótulo do status", () => {
+    expect(rotuloStatusExibido("planejado", true)).toBe("Lacrado");
+    expect(rotuloStatusExibido(null, true)).toBe("Lacrado");
+    expect(rotuloStatusExibido("reprovado", true)).toBe("Reprovado");
+    expect(rotuloStatusExibido("planejado", false)).toBe("Em desenvolvimento");
+    expect(rotuloStatusExibido("aprovado", null)).toBe("Aprovado");
+    expect(rotuloStatusExibido(null, undefined)).toBe("Em planejamento");
+  });
+
+  it("os gates da Ordem seguem o status GRAVADO (Lacrado não entra nelas)", () => {
+    expect(statusLiberaOrdem("lacrado")).toBe(false);
+    expect(statusLiberaOrdem("planejado")).toBe(true);
+    expect(statusAoEnviarOrdem("planejado")).toBe("planejado");
+    expect(statusAoEnviarOrdem("aprovado")).toBe("aprovado");
   });
 });
 
