@@ -38,9 +38,10 @@ function cfgBase(): ConfigLojaColab {
   };
 }
 
-describe("COLUNAS_PAGINA — 27 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
-  it("tem exatamente 27 chaves (19 + explosao_requisitos + 4 etapas_pl_* + markup_modo + 2 direcionamento_*), sem tab_labels/campos_editaveis", () => {
-    expect(COLUNAS_PAGINA).toHaveLength(27);
+describe("COLUNAS_PAGINA — 28 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
+  it("tem exatamente 28 chaves (19 + explosao_requisitos + 4 etapas_pl_* + markup_modo + 2 direcionamento_* + loss_padrao), sem tab_labels/campos_editaveis", () => {
+    expect(COLUNAS_PAGINA).toHaveLength(28);
+    expect(COLUNAS_PAGINA).toContain("loss_padrao");
     expect(COLUNAS_PAGINA).toContain("plan_tecido_oc_bloqueia_lancado");
     expect(COLUNAS_PAGINA).toContain("insumos_padrao");
     expect(COLUNAS_PAGINA).toContain("aprovar_custo_auto_por_versao");
@@ -50,7 +51,7 @@ describe("COLUNAS_PAGINA — 27 colunas (lista branca da RPC menos tab_labels/ca
     expect(COLUNAS_PAGINA).not.toContain("tab_labels");
     expect(COLUNAS_PAGINA).not.toContain("campos_editaveis");
   });
-  it("inclui as 5 colunas de kanban (RP3) dentro das 27", () => {
+  it("inclui as 5 colunas de kanban (RP3) dentro das 28", () => {
     for (const c of KANBAN_COLS) expect(COLUNAS_PAGINA).toContain(c);
   });
 });
@@ -410,5 +411,54 @@ describe("Config da Loja — bloco colaborativo das Etapas PL (Task 6, fonte)", 
       if (c === "tab_labels" || c === "campos_editaveis") continue;
       expect(m, c).toMatch(new RegExp(`\\b${c}: "cfg:`));
     }
+  });
+});
+
+// ─────────────────────────── % Loss padrão da loja (loss-geral T8) ───────────────────────────
+// Coluna ESCALAR numérica `loss_padrao` (numeric(5,2) NULL no banco). Vazio ≠ 0: `null` = loja sem padrão, `0` = padrão zero explícito
+// — os três (5, 0, null) têm de chegar DISTINTOS ao servidor, e o valor igual à base nunca entra no payload.
+describe("loss_padrao — vazio (null) ≠ 0 em serializarColuna/montarMudancas", () => {
+  const kb = (): KanbanColsValor => pickKanban(cfgBase());
+  const monta = (cfgLoss: unknown, baseLoss: unknown, rawLoss: unknown = baseLoss) =>
+    montarMudancas({
+      cfg: { ...cfgBase(), loss_padrao: cfgLoss } as ConfigLojaColab,
+      baseUi: { ...cfgBase(), loss_padrao: baseLoss } as ConfigLojaColab,
+      baseRaw: { loss_padrao: rawLoss },
+      kanbanBaseCfg: kb(),
+    });
+
+  it("serializarColuna: número finito passa (inclusive 0); vazio/ausente/NaN/texto = null", () => {
+    expect(serializarColuna("loss_padrao", 5)).toBe(5);
+    expect(serializarColuna("loss_padrao", 0)).toBe(0);
+    expect(serializarColuna("loss_padrao", 12.34)).toBe(12.34);
+    expect(serializarColuna("loss_padrao", null)).toBeNull();
+    expect(serializarColuna("loss_padrao", undefined)).toBeNull();
+    expect(serializarColuna("loss_padrao", Number.NaN)).toBeNull();
+    expect(serializarColuna("loss_padrao", "5")).toBeNull(); // texto nunca vai ao servidor (a RPC recusaria com P0001)
+  });
+
+  it("[RF-4] 5, 0 e null chegam DISTINTOS: base vazia → 5; base vazia → 0; base 5 → null (apagar)", () => {
+    expect(monta(5, null)).toEqual({ mudancas: { loss_padrao: 5 }, base: { loss_padrao: null } });
+    expect(monta(0, null)).toEqual({ mudancas: { loss_padrao: 0 }, base: { loss_padrao: null } });
+    expect(monta(null, 5)).toEqual({ mudancas: { loss_padrao: null }, base: { loss_padrao: 5 } });
+    expect(monta(null, 0)).toEqual({ mudancas: { loss_padrao: null }, base: { loss_padrao: 0 } });
+    expect(monta(0, 5)).toEqual({ mudancas: { loss_padrao: 0 }, base: { loss_padrao: 5 } });
+  });
+
+  it("valor igual à base não entra no payload (nem 0 = 0, nem null = null, nem 5 = 5)", () => {
+    for (const v of [5, 0, null, 12.34]) expect(monta(v, v), String(v)).toEqual({ mudancas: {}, base: {} });
+  });
+
+  it("tela antiga/sem a coluna (undefined dos dois lados) não toca a coluna; base CRUA ausente vira null", () => {
+    expect(monta(undefined, undefined)).toEqual({ mudancas: {}, base: {} });
+    expect(monta(5, null, undefined)).toEqual({ mudancas: { loss_padrao: 5 }, base: { loss_padrao: null } });
+  });
+
+  it("a base é o valor CRU do servidor (5.5 do banco), não o que a tela mostra", () => {
+    expect(monta(7, 5.5, 5.5)).toEqual({ mudancas: { loss_padrao: 7 }, base: { loss_padrao: 5.5 } });
+  });
+
+  it("rótulo PT para o banner de conflito", () => {
+    expect(rotuloColuna("loss_padrao")).toBe("% Loss padrão");
   });
 });

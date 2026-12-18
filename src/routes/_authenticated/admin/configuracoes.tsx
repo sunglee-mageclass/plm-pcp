@@ -37,6 +37,8 @@ import { PAGES_CATALOG } from "@/lib/permissions-catalog";
 import { FormatoSkuCard } from "@/components/configuracoes/FormatoSkuCard";
 import { RegerarSkusLojaCard } from "@/components/configuracoes/RegerarSkusLojaCard";
 import { InsumosPadraoCard } from "@/components/configuracoes/InsumosPadraoCard";
+import { LossPadraoCard } from "@/components/configuracoes/LossPadraoCard";
+import { lossPadraoDoServidor } from "@/lib/loss-padrao";
 import {
   diagnosticarLinhasInsumosPadrao, normalizarInsumosPadrao, TEXTO_PROBLEMA_INSUMO_PADRAO, validarInsumosPadrao,
   type CatalogoInsumoPadrao, type InsumoPadrao,
@@ -192,6 +194,9 @@ const DEFAULTS = {
   markup_modo: "simples" as string,
   // F6 Fluxo 2: cond_keys (kanban-condicoes) que o "Enviar à Explosão" passa a exigir, todas em E. [] = opt-in (só os mínimos de hoje).
   explosao_requisitos: [] as string[],
+  // % Loss padrão da loja (loss-geral T8): a linha NOVA de tecido/aviamento/insumo nasce com ele. `null` = sem padrão (nasce 0, como antes) — VAZIO ≠ 0:
+  // nunca `?? 0` aqui nem na leitura (`lossPadraoDoServidor`). Lida/gravada só pelo Salvar colaborativo (`salvar_config_loja`).
+  loss_padrao: null as number | null,
 };
 
 type ConfigState = typeof DEFAULTS;
@@ -274,6 +279,8 @@ function normalizarConfig(row: Record<string, unknown> | null | undefined): Conf
     markup_modo: (r as any).markup_modo === "avancado" ? "avancado" : "simples",
     // F6 Fluxo 2: lista de cond_keys exigidas no Enviar à Explosão. Não-array no banco = [] (nunca derruba a tela).
     explosao_requisitos: Array.isArray((r as any).explosao_requisitos) ? ((r as any).explosao_requisitos as string[]) : [],
+    // % Loss padrão: coluna ausente/NULL/inválida = `null` (sem padrão) — NUNCA 0 (vazio ≠ 0; `numeric` pode chegar como texto).
+    loss_padrao: lossPadraoDoServidor((r as any).loss_padrao),
   };
 }
 
@@ -344,6 +351,7 @@ const BLOCO_DA_COLUNA: Record<string, string> = {
   aprovar_custo_auto_por_versao: "cfg:aprovar_custo_auto_por_versao",
   plan_tecido_oc_bloqueia_lancado: "cfg:plan_tecido_oc_bloqueia_lancado",
   markup_modo: "cfg:markup_modo",
+  loss_padrao: "cfg:loss_padrao",
   // Reforma do Direcionamento (T1): as 2 colunas (regras + leitura) vivem no MESMO card/drawer (T5) → UM bloco `cfg:direcionamento`.
   direcionamento_regras: "cfg:direcionamento",
   direcionamento_leitura: "cfg:direcionamento",
@@ -1695,6 +1703,15 @@ function ConfiguracoesLojaPage() {
           </p>
         </CardContent>
       </Card>
+
+      {mostrarInsumosPadrao && (
+        <LossPadraoCard
+          value={cfg.loss_padrao}
+          onChange={(loss_padrao) => setCfg((c) => ({ ...c, loss_padrao }))}
+          anelClassName={anelConflito("cfg:loss_padrao")}
+          disabled={!hydrated}
+        />
+      )}
 
       {mostrarInsumosPadrao && (
           <InsumosPadraoCard

@@ -25,8 +25,8 @@ import { normalizarInsumosPadrao, type InsumoPadrao } from "./insumos-padrao";
  * (urg R2 T11), é a lista "Insumos padrão" da loja (`src/lib/insumos-padrao.ts`). A 18ª,
  * `aprovar_custo_auto_por_versao` (R12, P-385), é o modo da aprovação automática de custo por versão
  * (texto `nenhum` | `interno` | `todos`). A 19ª, `plan_tecido_oc_bloqueia_lancado` (F1 C), é o toggle booleano "bloquear troca/remoção de OC em modelo lançado" (default true).
- * Contagem ATUAL = 27 (a lista branca da RPC tem 29): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo` e, na Reforma do Direcionamento (T1),
- * `direcionamento_regras` + `direcionamento_leitura`.
+ * Contagem ATUAL = 28 (a lista branca da RPC tem 30): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
+ * `direcionamento_regras` + `direcionamento_leitura` e, na frente loss-geral (T7/T8, `20261231400000`), `loss_padrao`.
  */
 export const COLUNAS_PAGINA = [
   "timezone",
@@ -62,6 +62,9 @@ export const COLUNAS_PAGINA = [
   // (`salvar_config_loja`) valida o catálogo; a lib pura `src/lib/direcionamento/` (T2) espelha o mesmo catálogo.
   "direcionamento_regras",
   "direcionamento_leitura",
+  // % Loss padrão da loja (loss-geral T7/T8): número 0..100 (até 2 casas) OU `null` (= sem padrão). Coluna NORMAL → diff padrão. VAZIO ≠ 0: `null` e `0`
+  // chegam distintos ao servidor (`serializarColuna`); `src/lib/loss-padrao.ts` tem a regra do campo.
+  "loss_padrao",
 ] as const;
 export type ColunaPagina = (typeof COLUNAS_PAGINA)[number];
 
@@ -104,6 +107,9 @@ export type ConfigLojaColab = {
   // o shape fino é da T2, `src/lib/direcionamento/tipos.ts`); `direcionamento_leitura` = `{margem, limiar, opcao4x}` (chave ausente = default).
   direcionamento_regras?: unknown[];
   direcionamento_leitura?: { margem?: number; limiar?: number; opcao4x?: boolean };
+  // % Loss padrão da loja (loss-geral T8): `null` = sem padrão (a linha nova nasce 0), `0` = padrão zero explícito. OPCIONAL no shape só para não quebrar
+  // quem monta um `ConfigLojaColab` sem ela; a tela a gerencia (`undefined` ≡ `null` no diff — `igual` e `serializarColuna`).
+  loss_padrao?: number | null;
   [k: string]: unknown;
 };
 
@@ -120,6 +126,7 @@ export type ConfigLojaColab = {
  * - `insumos_padrao`: a lista NORMALIZADA (`normalizarInsumosPadrao`: uuid minúsculo, cor "" → null, só as 3 chaves) — a
  *   mesma forma que a RPC grava; só a grafia diferente (caixa do uuid, chave extra) não conta como mudança.
  * - `etapas_pl_kanban`: sem as colunas em branco (rótulo apagado) — só labels de verdade vão para o banco.
+ * - `loss_padrao`: número finito passa (inclusive 0); vazio/ausente/NaN/texto → `null` (= sem padrão; NUNCA 0 — vazio ≠ 0).
  * - qualquer outra coluna: valor passa direto (`cfg[k]`).
  *
  * NÃO decide "mudou ou não" (isso é `montarMudancas`) — sempre devolve o valor PRONTO pro payload,
@@ -134,6 +141,7 @@ export function serializarColuna(k: ColunaPagina | string, v: unknown): unknown 
     return vazio ? null : v;
   }
   if (k === "insumos_padrao") return normalizarInsumosPadrao(v);
+  if (k === "loss_padrao") return typeof v === "number" && Number.isFinite(v) ? v : null;
   // Etapas PL (Task 7): coluna em branco (rótulo apagado no campo) não é coluna — nunca vai para o banco (nem conta como mudança).
   if (k === "etapas_pl_kanban") return Array.isArray(v) ? v.filter((x) => typeof x !== "string" || x.trim() !== "") : v;
   if (k === "keywords") {
@@ -259,6 +267,7 @@ const ROTULOS: Record<string, string> = {
   markup_modo: "Modo de markup",
   direcionamento_regras: "Regras do Direcionamento",
   direcionamento_leitura: "Leitura da proporção (Direcionamento)",
+  loss_padrao: "% Loss padrão",
   explosao_requisitos: "Requisitos do Envio à Explosão",
   etapas_pl_kanban: "Etapas do PL (colunas)",
   etapas_pl_requisitos: "Requisitos das Etapas PL",
