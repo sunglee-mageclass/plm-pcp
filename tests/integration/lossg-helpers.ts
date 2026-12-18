@@ -61,6 +61,7 @@ export interface LossgBloco {
 }
 
 const SIG_SALVAR_CONFIG_LOJA = "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)";
+const SIG_SALVAR_EXPLOSAO = "public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)";
 
 /** Registro por migration. A 400000: o `md5.txt` do gerador (.superpowers/sdd/2026-12-18-loss-geral/mig/gen_400000.py) e o cabeçalho ACCEPTED-MD5 do arquivo. */
 export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
@@ -70,6 +71,19 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
       [SIG_SALVAR_CONFIG_LOJA]: { antes: "b8a42330d722be4bee5601be04b6507b", depois: "163068aa89de84c98fd1192e1ca18f35" },
     },
     dropGuc: "app.confirmo_apagar_loss_padrao",
+  },
+  // 420000 (Task 6): a Explosão aceita linha vazia, o envio sem conferência é bloqueado e o Salvar entra na Auditoria. Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_420000.py
+  // (md5.txt). SÓ as 4 funções REDEFINIDAS entram aqui: os 3 helpers NOVOS (`_explosao_semente_vazia`, `_explosao_exige_conferencia`, `_explosao_foto`) FICAM no catálogo depois do `_down`
+  // (inertes), então registrá-los faria `voltaLossgSePreciso` achar o bloco "vivo" para sempre; o md5 deles é conferido pelo teste explosao-conferencia.test.ts (cabeçalho ACCEPTED-MD5).
+  "420000": {
+    sentinela: SIG_SALVAR_EXPLOSAO,
+    MD5: {
+      "public._salvar_explosao_aviamento_separar_core(uuid,jsonb)": { antes: "8a80a182942dc55f5bdf46de7aa759a0", depois: "45552a29b1fa999d3c2f0f9693928b5d" },
+      "public._salvar_explosao_etiqueta_enviar_core(uuid,jsonb)": { antes: "3eae6b9b7ef286e1eef9956895b1dd25", depois: "efbd6567dff7f7d503bb1b0faa84aa45" },
+      [SIG_SALVAR_EXPLOSAO]: { antes: "c64e79a7bb2fb8aafcf7e297fafa4940", depois: "0cb565695bea6617359b20c04973fe1f" },
+      "public.baixar_estoque_tecido_corte(uuid,integer)": { antes: "599d3e6fee1c6876aefdbec6777fbc4b", depois: "0cefd720b078145dacf6b47c4701d2a9" },
+    },
+    dropGuc: "app.confirmo_apagar_explosao_conferencia",
   },
 };
 
