@@ -120,10 +120,43 @@ describe("destinosDoCorvo — regras do desenho", () => {
     const c = CASOS_DESTINOS.find((x) => x.nome.startsWith("3."))!;
     const { r } = rodar(c);
     const soltar = r.seguir.filter((d) => d.acao === "soltar");
-    expect(soltar.map((d) => d.key)).toEqual(["a", "b"]);
+    expect(soltar.map((d) => d.key)).toEqual(["b"]);
     for (const d of soltar) expect(d.faltando).toEqual([]);
     expect(r.atual).toBe("stand_by");
     expect([...r.seguir, ...r.manuais].some((d) => d.key === "stand_by")).toBe(false);
+  });
+
+  it("[I-2] soltar sobre a e sobre b pousam em b: UM destino 'b' (★, rótulo da coluna de pouso); 'a' não é oferecida", () => {
+    const { r } = rodar(CASOS_DESTINOS.find((x) => x.nome.startsWith("3."))!);
+    expect(r.seguir.map((d) => d.key)).toEqual(["b", "c", "d"]);
+    expect(r.seguir[0]).toMatchObject({ key: "b", label: "Etapa B", acao: "soltar", faltando: [], pousa_em: "b", estrela: true });
+    expect([...r.seguir, ...r.manuais].map((d) => d.key)).not.toContain("a");
+  });
+
+  it("[I-2] o corvo nunca oferece uma coluna onde o card não pousa: pousa_em === key em TODO destino, e o quadro confirma (destinoDrop.status)", () => {
+    let soltar = 0;
+    for (const c of CASOS_DESTINOS) {
+      const { r, cfg, modelo } = rodar(c);
+      const entrada = cfg.kanban_automatico ? entradaParaDerivacao(modelo, cfg, c.cond) : null;
+      for (const d of [...r.seguir, ...r.manuais]) {
+        expect(d.pousa_em, `${c.nome} · ${d.key}`).toBe(d.key);
+        // ligada: soltar/fixar são arrastes aceitos — o status resultante do quadro é a própria coluna oferecida
+        if (entrada && (d.acao === "soltar" || d.acao === "fixar")) {
+          expect(destinoDrop(entrada, d.key).status, `${c.nome} · ${d.key}`).toBe(d.key);
+          if (d.acao === "soltar") soltar++;
+        }
+      }
+    }
+    expect(soltar).toBeGreaterThan(0);
+  });
+
+  it("[I-2] as colunas de origem de um soltar que pousa noutro lugar existem no quadro com status ≠ origem (a razão de juntar)", () => {
+    // sonda do cenário do caso 3: soltar sobre `a` ou sobre `b` devolve o card a `b`
+    const c = CASOS_DESTINOS.find((x) => x.nome.startsWith("3."))!;
+    const { cfg, modelo } = rodar(c);
+    const entrada = entradaParaDerivacao(modelo, cfg, c.cond);
+    expect(destinoDrop(entrada, "a")).toMatchObject({ acao: "soltar", status: "b" });
+    expect(destinoDrop(entrada, "b")).toMatchObject({ acao: "soltar", status: "b" });
   });
 
   it("a `entrada` (piso do fluxo) NUNCA aparece em `manuais` — em nenhum caso, chave ligada ou desligada; 'mover à mão' é saída lateral", () => {
@@ -140,13 +173,14 @@ describe("destinosDoCorvo — regras do desenho", () => {
   });
 
   it("entrada COM requisito próprio não é manual: segue em `seguir` (só a entrada SEM requisito sai da lista)", () => {
+    // card fixado em stand_by e o requisito da própria entrada (q) ainda não cumprido: a posição derivada é a entrada; soltar nela pousa nela
     const cfg = cfgCorvo({ kanban_requisitos: { ...REQS_A, entrada: ["q"] } });
     const r = destinosDoCorvo({
       modelo: { origem: null, status_desenvolvimento: "stand_by", ordem_criacao_enviada: true, lancado: false },
-      cfg, cond: { q: true, x: true, y: true }, statusEfetivo: "stand_by",
+      cfg, cond: {}, statusEfetivo: "stand_by",
     });
-    expect(r.seguir.map((d) => d.key)).toContain("entrada");
-    expect(r.seguir.find((d) => d.key === "entrada")).toMatchObject({ acao: "soltar", faltando: [] });
+    expect(r.seguir.find((d) => d.key === "entrada")).toMatchObject({ acao: "soltar", faltando: [], pousa_em: "entrada" });
+    expect(r.seguir[0].key).toBe("entrada"); // faltando [] e 1º do fluxo ⇒ ★
     expect(r.manuais.map((d) => d.key)).toEqual(["reprovado"]);
   });
 

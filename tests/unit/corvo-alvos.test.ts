@@ -9,6 +9,51 @@ import { CONDICOES_SECAO_SHEET } from "@/components/planejamento/planejamento-de
 import { CONDICOES_SECAO_BOM } from "@/components/planejamento/planejamento-detail/ficha/selos-bom";
 import { ALVO_DA_CONDICAO, alvoDaCondicao } from "@/lib/corvo/alvos";
 
+/**
+ * Tabela ESPERADA, copiada à mão da seção (c) do `t0-baseline.md` (37/37 chaves; NÃO derivada de `ALVO_DA_CONDICAO`): cada linha =
+ * [tipo, secao, alvo] (`campo`/`secao`/`botao`) ou [`outra_tela`, tela, rota para o modelo "m1"].
+ * O `tipo` importa: a T4 só põe `data-corvo-alvo` nos `campo`; num `secao` o corvo voa para o cabeçalho da seção em vez de ao campo.
+ */
+const ESPERADO_T0: Record<string, [string, string | null, string]> = {
+  categoria_definida: ["campo", "info", "categoria_definida"],
+  subcategoria1_definida: ["campo", "info", "subcategoria1_definida"],
+  subcategoria2_definida: ["campo", "info", "subcategoria2_definida"],
+  estilista_definido: ["campo", "info", "estilista_definido"],
+  linha_definida: ["campo", "info", "linha_definida"],
+  colecao_preenchida: ["campo", "info", "colecao_preenchida"],
+  tecido_planejado: ["secao", "tecidos", "tecido_planejado"],
+  ordem_criacao_enviada: ["botao", null, "enviar_ordem"],
+  preco_venda_preenchido: ["campo", "preco", "preco_venda_preenchido"],
+  data_lancamento_preenchida: ["campo", "lancamento", "data_lancamento_preenchida"],
+  lancado: ["botao", "lancamento", "lancado"],
+  servico_aprovado: ["botao", "preco", "servico_aprovado"],
+  servico_mo_decidido: ["botao", "preco", "servico_mo_decidido"],
+  servico_mo_preenchido: ["campo", "preco", "servico_mo_preenchido"],
+  peca_teste_aprovada: ["secao", "peca_teste", "peca_teste_aprovada"],
+  modelista_definido: ["campo", "modelista", "modelista_definido"],
+  piloteiro_definido: ["campo", "desenvolvimento", "piloteiro_definido"],
+  data_desenho_tecnico: ["campo", "desenvolvimento", "data_desenho_tecnico"],
+  data_aprovacao: ["campo", "desenvolvimento", "data_aprovacao"],
+  grade_preenchida: ["secao", "grade", "grade_preenchida"],
+  grade_todas_variantes: ["secao", "grade", "grade_todas_variantes"],
+  tecido_com_variante: ["secao", "tecidos", "tecido_com_variante"],
+  aviamento_definido: ["secao", "aviamentos", "aviamento_definido"],
+  anexo_croqui: ["campo", "anexos", "anexo_croqui"],
+  desenho_tecnico_anexado: ["campo", "anexos", "desenho_tecnico_anexado"],
+  anexo_modelo: ["campo", "anexos", "anexo_modelo"],
+  ficha_medida_anexada: ["campo", "anexos", "ficha_medida_anexada"],
+  cad_preenchido: ["secao", "cad", "cad_preenchido"],
+  enviado_cad: ["botao", null, "enviar_explosao"],
+  enviado_para_pcp: ["outra_tela", "Explosão", "/entrada-saida/explosao"],
+  separar_enviar_preenchido: ["outra_tela", "Explosão", "/entrada-saida/explosao"],
+  servico_finalizado: ["outra_tela", "Serviços", "/pcp/servicos/m1"],
+  grade_cortada_lancada: ["outra_tela", "Serviços", "/pcp/servicos/m1"],
+  cq_confirmado: ["outra_tela", "Expedição", "/expedicao/cq/m1"],
+  cq_pos_confirmado: ["outra_tela", "Expedição", "/expedicao/cq/m1"],
+  cq_liberado: ["outra_tela", "Expedição", "/expedicao/cq/m1"],
+  direcionamento_feito: ["outra_tela", "Direcionamento", "/expedicao/direcionamento/m1"],
+};
+
 describe("alvoDaCondicao — anti-drift com o catálogo e com os selos de seção", () => {
   it("toda condição do catálogo tem alvo (condição nova sem alvo quebra aqui)", () => {
     for (const k of CONDICAO_KEYS) expect(ALVO_DA_CONDICAO[k], k).toBeDefined();
@@ -112,5 +157,20 @@ describe("alvoDaCondicao — anti-drift com o catálogo e com os selos de seçã
     expect(alvoDaCondicao("lancado")).toEqual({ tipo: "botao", secao: "lancamento", alvo: "lancado" });
     expect(alvoDaCondicao("modelista_definido")).toEqual({ tipo: "campo", secao: "modelista", alvo: "modelista_definido" });
     expect(alvoDaCondicao("cad_preenchido")).toEqual({ tipo: "secao", secao: "cad", alvo: "cad_preenchido" });
+  });
+
+  it("tipo/seção/alvo/rota EXATOS de cada uma das 37 condições = a tabela do t0 (trocar campo↔secao↔botao em qualquer uma falha)", () => {
+    expect(Object.keys(ESPERADO_T0).sort()).toEqual([...CONDICAO_KEYS].sort()); // a tabela esperada cobre o catálogo inteiro
+    for (const [k, [tipo, secaoOuTela, alvoOuRota]] of Object.entries(ESPERADO_T0)) {
+      const a = alvoDaCondicao(k);
+      expect(a.tipo, `${k} · tipo`).toBe(tipo);
+      if (a.tipo === "outra_tela") {
+        expect(a.tela, `${k} · tela`).toBe(secaoOuTela);
+        expect(a.rota("m1"), `${k} · rota`).toBe(alvoOuRota);
+      } else if (a.tipo !== "texto") {
+        expect(a.secao, `${k} · secao`).toBe(secaoOuTela);
+        expect(a.alvo, `${k} · alvo`).toBe(alvoOuRota);
+      }
+    }
   });
 });

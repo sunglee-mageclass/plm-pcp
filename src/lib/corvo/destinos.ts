@@ -5,6 +5,10 @@
  * mesma conta do quadro — `faltandoPara`/`destinoDrop`/`entradaParaDerivacao` (`kanban-auto.ts`, chave LIGADA) e
  * `podeEntrarHoje` (`etapa-kanban.ts`, chave DESLIGADA) — para que a lista dele nunca discorde do "Mover para…" nem do arraste.
  *
+ * PRÉ-CONDIÇÃO: só chamar com o card NO KANBAN (Ordem de Criação enviada e não lançado — `useFichaKanban.noKanban`/`condProntas`). Fora
+ * disso o quadro não deriva nada e `destinoDrop` devolve `fixar` para tudo: a lista sairia "pronto, pode arrastar" para um card que nem está
+ * no quadro. O guarda mora no chamador (T2/T5), não aqui (a função é fiel ao quadro).
+ *
  * Quais colunas entram na lista (`atual` = coluna efetiva do card):
  *   (a) `transicoes[atual]` (config da loja, Fase 2) existindo e não vazia → só essas, filtradas ao fluxo do modelo;
  *   (b) senão: `atual` fora do fluxo ou coluna MANUAL → todas as colunas do fluxo menos a atual (card parado em Standby/Ajuste/…);
@@ -18,6 +22,11 @@
  *   • [RF-2] `bloquear_ja_cumprida` (e `fora_do_fluxo`) SAI de AMBOS os grupos: o quadro não aceitaria o arraste (estendido de `seguir`
  *     aos dois grupos, aceito pelo coordenador; hoje, com a `entrada` fora de `manuais`, só `seguir` é alcançado na prática).
  *   • [RF-1] `soltar` FICA em `seguir` (com `faltando: []`): card fixado em coluna manual solta de volta para a posição derivada.
+ *   • [I-2] o destino é a coluna ONDE O CARD POUSA (`pousa_em` = `destinoDrop().status`): soltar o card fixado sobre `a` ou sobre `b` o deixa
+ *     em `b` (a posição derivada), então os `soltar` que pousam na mesma coluna viram UM destino só (a coluna de pouso; ★ e texto valem
+ *     para ela) — o corvo nunca oferece uma coluna onde o card não vai parar. Se a coluna de pouso não está entre as candidatas (ex.:
+ *     `transicoes` não a lista), o destino some: oferecer a origem mentiria e oferecer a de pouso furaria a config da loja.
+ *   • `fora_do_fluxo` nunca ocorre aqui (as candidatas saem do próprio fluxo); só `bloquear_ja_cumprida` precisa ser filtrado.
  * Chave desligada: `faltando` = chaves de `podeEntrarHoje(...)` e `acao` = `bloquear_faltando` | `fixar`.
  * `seguir` ordenado por `faltando.length` crescente (empate: ordem do fluxo); ★ (`estrela`) só no 1º de `seguir`.
  */
@@ -35,7 +44,16 @@ import { podeEntrarHoje } from "@/components/planejamento/planejamento-detail/fi
  * para uma coluna que o quadro deixa fixar sem requisito, e a fala da T2 ("Pronto! Pode arrastar o card para X", que exige contador 0)
  * nunca apareceria. Decisão do coordenador, 18/dez.
  */
-export type DestinoCorvo = { key: string; label: string; faltando: string[]; acao: AcaoDrop; estrela: boolean };
+export type DestinoCorvo = {
+  /** A coluna de destino = a coluna onde o card POUSA (`=== pousa_em`; ver [I-2] no cabeçalho). */
+  key: string;
+  label: string;
+  faltando: string[];
+  acao: AcaoDrop;
+  /** Coluna onde o card fica depois da ação: `destinoDrop().status` no `soltar` (a posição derivada); nos demais, a própria `key`. */
+  pousa_em: string;
+  estrela: boolean;
+};
 export type DestinosCorvo = { seguir: DestinoCorvo[]; manuais: DestinoCorvo[]; atual: string | null };
 
 /** Keys do fluxo que o card pode alcançar a partir de `atual`, NA ORDEM do fluxo (regra (a)/(b) do cabeçalho). */
@@ -70,25 +88,33 @@ export function destinosDoCorvo(o: {
   const board = boardDaLoja(cfg);
   const entrada = cfg.kanban_automatico ? entradaParaDerivacao(modelo, cfg, cond) : null;
 
-  const avaliadas: { d: DestinoCorvo; manual: boolean }[] = [];
-  for (const key of candidatasDoFluxo(fluxo, reqs, atual, o.transicoes)) {
-    const manual = colunaManual(key, reqs);
-    if (manual && key === fluxo[0]) continue; // a entrada (piso) nunca é "mover à mão"
+  const candidatas = candidatasDoFluxo(fluxo, reqs, atual, o.transicoes);
+  const permitidas = new Set(candidatas);
+  // um destino por COLUNA DE POUSO: o Map colapsa os `soltar` que pousam na mesma coluna (sobre `a` ou sobre `b` ⇒ ambos em `b` ⇒ um destino só)
+  const porPouso = new Map<string, { d: DestinoCorvo; manual: boolean }>();
+  for (const key of candidatas) {
     let acao: AcaoDrop;
     let faltando: string[];
+    let pousaEm = key;
     if (entrada) {
-      acao = destinoDrop(entrada, key).acao;
-      // o quadro recusa (já cumprida / fora do fluxo): o corvo não oferece o que o arraste não aceitaria [RF-2]
-      if (acao === "bloquear_ja_cumprida" || acao === "fora_do_fluxo") continue;
+      const drop = destinoDrop(entrada, key);
+      acao = drop.acao;
+      // o quadro recusa (o card já passou da coluna): o corvo não oferece o que o arraste não aceitaria [RF-2]
+      if (acao === "bloquear_ja_cumprida") continue;
+      if (acao === "soltar" && drop.status) pousaEm = drop.status;
       faltando = acao === "bloquear_faltando" ? faltandoPara(entrada, key) : [];
     } else {
       faltando = podeEntrarHoje({ origem: modelo.origem, para: key, cfg, cond }).faltando.map((c) => c.key);
       acao = faltando.length > 0 ? "bloquear_faltando" : "fixar";
     }
-    avaliadas.push({ d: { key, label: labelDaColuna(key, board), faltando, acao, estrela: false }, manual });
+    if (!permitidas.has(pousaEm)) continue; // pousaria numa coluna que a lista não permite (ex.: fora de `transicoes`)
+    const manual = colunaManual(pousaEm, reqs);
+    if (manual && pousaEm === fluxo[0]) continue; // a entrada (piso) nunca é "mover à mão"
+    porPouso.set(pousaEm, { d: { key: pousaEm, label: labelDaColuna(pousaEm, board), faltando, acao, pousa_em: pousaEm, estrela: false }, manual });
   }
 
-  // sort estável: empate em faltando.length mantém a ordem do fluxo (as candidatas já vêm nela)
+  // na ordem do fluxo (a coluna de pouso, não a de origem); o sort é estável: empate em faltando.length mantém essa ordem
+  const avaliadas = fluxo.filter((k) => porPouso.has(k)).map((k) => porPouso.get(k)!);
   const seguir = avaliadas.filter((x) => !x.manual).map((x) => x.d).sort((a, b) => a.faltando.length - b.faltando.length);
   if (seguir.length > 0) seguir[0].estrela = true;
   const manuais = avaliadas.filter((x) => x.manual).map((x) => x.d);
