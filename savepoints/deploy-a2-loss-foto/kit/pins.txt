@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy A2: commit do código revisado (SITE_REF) + md5 dos 2 SQL (1 migration, 1 _down) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 62º) + pinos de função/objeto (FN antes->depois por migration, NEU, DEP, TRG, IDX, CHK, COL, NOAR), tudo lido do TEXTO das migrations.
-SITE_REF 48a6313b
+SITE_REF 6eaf5dc1
 FILE supabase/migrations/20261231370000_loss_tecido_compra.sql 4ab63cb6085281cadb11e9f1dc603df7
 FILE supabase/rollback/20261231370000_loss_tecido_compra_down.sql 3e5a81ac3f0b9ba9911ab7b103079d0b
 EXPECT CLAUDE.md
@@ -73,6 +73,7 @@ EXPECT supabase/rollback/20261231370000_loss_tecido_compra_down.sql
 EXPECT tests/fixtures/loss-opvc1596.ts
 EXPECT tests/fixtures/loss-tecido-casos.ts
 EXPECT tests/integration/db.ts
+EXPECT tests/integration/e1-salvar-unico.test.ts
 EXPECT tests/integration/loss-helpers.ts
 EXPECT tests/integration/loss-tecido.test.ts
 EXPECT tests/integration/plan-tecido-f3-transparencia.test.ts
