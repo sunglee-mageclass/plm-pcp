@@ -104,3 +104,11 @@ Desenho APROVADO. Card cortado SEM nenhuma metragem enviada (> 0) em nenhuma cor
 ## Emenda do dono (18/dez)
 
 O campo da vaga chama-se "% Loss", fica em 2ª linha própria (nunca quebra o "%") e é EDITÁVEL também com card — trava só com `readOnly`, junto do consumo. Substitui o "travado com card" acima.
+
+## Emenda 2 do dono (18/dez) — a "% Loss CAD" acompanha; custo fechado trava consumo e perda
+
+- **Problema achado na revisão final:** o Salvar do Planejamento sempre manda o CAD, e o CAD preenchido devolvia a perda antiga ao card e ao plano (na cópia: 226 cards editáveis).
+- **Decisão (opção A):** "% Loss" MUDADA no Plan. Tecido vai também para `cad_tecidos.loss_percent_cad`, com `custo_cad` refeito, enquanto o produto não foi para a Explosão. Só o bloco cuja perda mudou neste Salvar e só com `consumo_cad > 0`; perda divergente antiga, consumo, folhas e metragem digitadas do CAD não são tocados. Migration `20261231375000_loss_plano_no_cad` (só catálogo).
+- **Regra:** com o custo fechado, nem consumo nem perda são editáveis (tela e servidor; já valia e ficou provado em `e1-salvar-unico.test.ts`, "LOSS no CAD").
+- **Auditoria:** consumo/perda mudados pelo plano viram 1 linha "Editou Tecidos" com o autor.
+- **Não muda (avisar o dono):** o CONSUMO mudado no Plan. Tecido com o CAD preenchido continua voltando ao do CAD no Salvar da ficha (regra de 03/dez, o CAD manda); no Planejamento, a "% Loss" do bloco de tecidos com o CAD preenchido também é devolvida à do CAD.

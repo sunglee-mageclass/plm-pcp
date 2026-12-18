@@ -1444,3 +1444,171 @@ describe.skipIf(!RODA)("E1 T4 — ordem de travas do Salvar único (ruling 30): 
     }
   }, 90_000);
 });
+
+// ───────────────────────────────────────────── LOSS no CAD (Deploy A2, 375000) ─────────────────────────────────────────────
+// Dono 18/dez, opção A: mudar a "% Loss" no Plan. Tecido muda junto a "% Loss CAD", enquanto o produto não foi para a Explosão; custo fechado não deixa mudar consumo nem perda.
+describe.skipIf(!RODA)("LOSS no CAD (375000) — a perda mudada no Plan. Tecido vale também no CAD e sobrevive ao Salvar da ficha", () => {
+  const M375 = E1_MIGS.find((m) => m.id === "375000")!;
+  const M176 = E1_MIGS.find((m) => m.id === "176000")!;
+  type Cad = { consumo: number; loss: number; corte?: boolean; tipo?: string; metragem?: number };
+  /** O cenário-base com o CAD do card m1 (a linha do Tecido 1 com consumo/perda dados e as 2 cores). */
+  async function comCad(c: PgClient, cad: Cad, com375 = true) {
+    await prepara(c);
+    if (com375) await aplicarArquivo(c, M375.mig);
+    const cen = await cenario(c);
+    await semJwt(c, async () => {
+      await c.query(`UPDATE public.modelo_tecidos SET consumo = 1.2, loss_percent = 5 WHERE modelo_id = $1`, [cen.m1]);
+      await c.query(`UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1`, [cen.m1]);
+      const id = (await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id, status_corte, enviado_corte) VALUES ($1, $2, 'pendente', $3) RETURNING id`, [T, cen.m1, cad.corte ?? false])).id;
+      const ct = (await um<{ id: string }>(c, `INSERT INTO public.cad_tecidos (cad_id, artigo_id, numero, tipo, consumo_cad, loss_percent_cad, custo_cad, tamanho_folha) VALUES ($1, $2, 1, 'tecido', $3, $4, 99, 0) RETURNING id`, [id, cen.fx.art, cad.consumo, cad.loss])).id;
+      for (const [n, o] of [["vA", 1], ["vV", 2]] as const)
+        await c.query(`INSERT INTO public.cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem, multiplicador, quantidade_folhas, metragem_planejada, metragem_enviada) VALUES ($1, $2, $3, 1, 3, $4, 0)`, [ct, cen.fx.vt[n], o, cad.metragem ?? 0]);
+    });
+    await derivaSub(c, cen.m1);
+    return cen;
+  }
+  const le = async (c: PgClient, m: string, slot: string) => ({
+    cad: (await um<{ l: number }>(c, `SELECT ct.loss_percent_cad::float8 AS l FROM public.cad_tecidos ct JOIN public.cad k ON k.id = ct.cad_id WHERE k.modelo_id = $1 AND ct.tipo = 'tecido' AND ct.numero = 1`, [m])).l,
+    card: (await um<{ l: number }>(c, `SELECT loss_percent::float8 AS l FROM public.modelo_tecidos WHERE modelo_id = $1 AND tipo = 'tecido' AND numero = 1`, [m])).l,
+    plano: (await um<{ l: number }>(c, `SELECT loss_percent::float8 AS l FROM public.plan_tecido_materiais WHERE slot_id = $1 AND tipo = 'tecido' AND numero = 1`, [slot])).l,
+  });
+  const CORES: CorT1[] = [["vA", 20], ["vV", 40]];
+  const mudaLoss = async (c: PgClient, cen: Awaited<ReturnType<typeof comCad>>, loss: number, consumo = 1.2) =>
+    salva(c, cen.col, await arvoreDe(c, cen.col), null, [cardIn(cen.v1, cen.m1, [matT1(cen.fx, CORES, { consumo, loss })])]);
+  /** O Salvar da ficha no Planejamento, com o CAD que a ficha recém-aberta leria do servidor (a tela SEMPRE manda o `_cad`). */
+  const salvaFicha = async (c: PgClient, m: string, rev: number | null = null, cad?: unknown) => {
+    const k = cad ?? (await cadDaFicha(c, m));
+    await comoUsuario(c, USER_TESTE);
+    return c.query(`SELECT public.salvar_card_planejamento($1::uuid, null::jsonb, $2::int, null::jsonb, null::jsonb, $3::jsonb, null::jsonb, null::jsonb, null::jsonb, null::jsonb)`, [m, rev, J(k)]);
+  };
+  const cadDaFicha = async (c: PgClient, m: string) => ({
+    tecidos: (await c.query(
+      `SELECT ct.artigo_id, ct.numero, ct.tipo, ct.consumo_cad, ct.loss_percent_cad, ct.custo_cad, ct.tamanho_folha,
+              (SELECT jsonb_agg(to_jsonb(x) - 'id' - 'cad_tecido_id' ORDER BY x.ordem) FROM public.cad_tecido_variantes x WHERE x.cad_tecido_id = ct.id) AS variantes
+         FROM public.cad_tecidos ct JOIN public.cad k ON k.id = ct.cad_id WHERE k.modelo_id = $1`, [m])).rows,
+    grades: [], aviamentos: [], etiquetas: [], proporcoes: PROP_1111,
+  });
+  const revDe = async (c: PgClient, m: string) => (await um<{ r: number }>(c, `SELECT rev AS r FROM public.modelos WHERE id = $1`, [m])).r;
+
+  it("o PROBLEMA sem a 375000: 5 → 8 no plano e o Salvar da ficha devolve 5", async () => {
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 1.2, loss: 5 }, false);
+      await mudaLoss(c, cen, 8);
+      expect(await le(c, cen.m1, cen.v1.slot)).toEqual({ cad: 5, card: 8, plano: 8 });
+      await salvaFicha(c, cen.m1);
+      expect(await le(c, cen.m1, cen.v1.slot)).toEqual({ cad: 5, card: 5, plano: 5 });
+    });
+  });
+
+  it("5 → 8 → 0 → 7,5 no plano: CAD, card e plano iguais, e o Salvar da ficha mantém; custo do CAD refeito; metragem e folhas digitadas ficam", async () => {
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 1.2, loss: 5, metragem: 33.3 });
+      for (const l of [8, 0, 7.5]) {
+        expect((await mudaLoss(c, cen, l)).pulados).toEqual([]);
+        expect(await le(c, cen.m1, cen.v1.slot), `plano ${l}`).toEqual({ cad: l, card: l, plano: l });
+        await salvaFicha(c, cen.m1);
+        expect(await le(c, cen.m1, cen.v1.slot), `ficha ${l}`).toEqual({ cad: l, card: l, plano: l });
+      }
+      const k = await um<{ custo: number; certo: number; preco: number; mp: number; qf: number; consumo: number }>(c,
+        `SELECT ct.custo_cad::float8 AS custo, public._custo_linha(public._preco_tecido_por_metro($1, 'tecido', 1, ct.artigo_id), 1.2, 7.5)::float8 AS certo, public._preco_tecido_por_metro($1, 'tecido', 1, ct.artigo_id)::float8 AS preco,
+                (SELECT min(x.metragem_planejada)::float8 FROM public.cad_tecido_variantes x WHERE x.cad_tecido_id = ct.id) AS mp, (SELECT min(x.quantidade_folhas)::float8 FROM public.cad_tecido_variantes x WHERE x.cad_tecido_id = ct.id) AS qf,
+                ct.consumo_cad::float8 AS consumo
+           FROM public.cad_tecidos ct JOIN public.cad k ON k.id = ct.cad_id WHERE k.modelo_id = $1`, [cen.m1]);
+      expect(k.preco).toBeGreaterThan(0);
+      expect(k).toMatchObject({ custo: k.certo, mp: 33.3, qf: 3, consumo: 1.2 });
+    });
+  });
+
+  it("ficha aberta ANTES da mudança: o Salvar dela é recusado por versão (P0409) e a perda nova fica", async () => {
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 1.2, loss: 5 });
+      const revVelho = await revDe(c, cen.m1);
+      const cadVelho = await cadDaFicha(c, cen.m1);
+      await c.query("SAVEPOINT s1");
+      await mudaLoss(c, cen, 8);
+      await c.query("RELEASE SAVEPOINT s1");
+      expect(await revDe(c, cen.m1)).toBeGreaterThan(revVelho);
+      expect((await tenta(c, () => salvaFicha(c, cen.m1, revVelho, cadVelho)))?.code).toBe("P0409");
+      expect(await le(c, cen.m1, cen.v1.slot)).toEqual({ cad: 8, card: 8, plano: 8 });
+    });
+  });
+
+  it("Salvar do plano SEM mexer na perda não toca o CAD (perda divergente antiga fica); CAD não preenchido fica como estava", async () => {
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 1.2, loss: 3 });
+      await mudaLoss(c, cen, 5);
+      expect(await le(c, cen.m1, cen.v1.slot)).toMatchObject({ cad: 3, card: 5 });
+    });
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 0, loss: 0 });
+      await mudaLoss(c, cen, 8);
+      expect(await le(c, cen.m1, cen.v1.slot)).toEqual({ cad: 0, card: 8, plano: 8 });
+      await salvaFicha(c, cen.m1);
+      expect(await le(c, cen.m1, cen.v1.slot)).toEqual({ cad: 0, card: 8, plano: 8 });
+    });
+  });
+
+  it("só a perda mudou: não renumera o CAD nem mexe nas cores dele (a ordem divergente antiga fica)", async () => {
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 1.2, loss: 5 });
+      await semJwt(c, () => c.query(`UPDATE public.cad_tecido_variantes x SET ordem = 7 FROM public.cad_tecidos ct JOIN public.cad k ON k.id = ct.cad_id WHERE x.cad_tecido_id = ct.id AND k.modelo_id = $1 AND x.variante_tecido_id = $2`, [cen.m1, cen.fx.vt.vV]));
+      await mudaLoss(c, cen, 8);
+      const ord = (await c.query(`SELECT x.ordem FROM public.cad_tecido_variantes x JOIN public.cad_tecidos ct ON ct.id = x.cad_tecido_id JOIN public.cad k ON k.id = ct.cad_id WHERE k.modelo_id = $1 ORDER BY 1`, [cen.m1])).rows.map((r) => r.ordem);
+      expect(ord).toEqual([1, 7]);
+      expect((await le(c, cen.m1, cen.v1.slot)).cad).toBe(8);
+    });
+  });
+
+  it("na Explosão, lançado ou com custo fechado: o plano PULA o card e nem consumo nem perda mudam (card e CAD); com custo fechado a ficha também é recusada", async () => {
+    for (const [col, val, motivo] of [["enviado_cad", "true", "enviado_cad"], ["lancado", "true", "lancado"], ["custo_fechado_em", "now(), custo_fechado_por_nome = 'ITEST'", "custo_fechado"]]) {
+      await withTx(async (c) => {
+        const cen = await comCad(c, { consumo: 1.2, loss: 5 });
+        await semJwt(c, () => c.query(`UPDATE public.modelos SET ${col} = ${val} WHERE id = $1`, [cen.m1]));
+        const r = await mudaLoss(c, cen, 8, 2);
+        expect(r.pulados).toEqual([{ modelo_id: cen.m1, motivo }]);
+        expect(await le(c, cen.m1, cen.v1.slot), motivo).toMatchObject({ cad: 5, card: 5 });
+        expect((await um<{ c: number }>(c, `SELECT consumo::float8 AS c FROM public.modelo_tecidos WHERE modelo_id = $1 AND tipo = 'tecido' AND numero = 1`, [cen.m1])).c).toBe(1.2);
+        // a guarda da PRÓPRIA função (chamada direta, sem o Salvar na frente): o CAD não muda
+        await tenta(c, () => c.query(`SELECT public._e1_card_gravar_do_plano($1::uuid, $2::jsonb, null, true, null)`, [cen.m1, J([matT1(cen.fx, CORES, { consumo: 2, loss: 8 })])]));
+        expect((await le(c, cen.m1, cen.v1.slot)).cad, motivo).toBe(5);
+        if (motivo === "custo_fechado") {
+          const k = await cadDaFicha(c, cen.m1);
+          k.tecidos[0].loss_percent_cad = 9;
+          expect(await tenta(c, () => salvaFicha(c, cen.m1, null, k))).toMatchObject({ code: "42501", msg: "custo_fechado" });
+          expect((await le(c, cen.m1, cen.v1.slot)).cad).toBe(5);
+        }
+      });
+    }
+  });
+
+  it("auditoria: consumo e perda mudados pelo plano viram 1 linha legível com autor; Salvar sem mudança não cria linha", async () => {
+    await withTx(async (c) => {
+      const cen = await comCad(c, { consumo: 1.2, loss: 5 });
+      const aud = async () => (await c.query(`SELECT user_id, descricao, dados FROM public.audit_log WHERE registro_id = $1 AND tabela = 'modelo_tecidos' AND entidade = 'Tecidos' ORDER BY created_at, id`, [cen.m1])).rows;
+      await mudaLoss(c, cen, 5);
+      expect(await aud()).toEqual([]);
+      await mudaLoss(c, cen, 8, 1.4);
+      expect(await aud()).toEqual([{ user_id: USER_TESTE, descricao: "Editou Tecidos", dados: { "Tecido 1 · consumo": { de: 1.2, para: 1.4 }, "Tecido 1 · perda (%)": { de: 5, para: 8 } } }]);
+    });
+  });
+
+  it("migration: cabeçalho = o catálogo; idempotente; guarda recusa texto estranho; o _down devolve o texto da 176000; com ela viva o _down da 176000 RECUSA", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const { antes, depois } = E1_MD5["375000"][SIG_GRAV];
+      expect(antes).toBe(E1_MD5["176000"][SIG_GRAV].depois);
+      expect(await md5Fn(c, SIG_GRAV)).toBe(antes);
+      for (let i = 0; i < 2; i++) {
+        await aplicarArquivo(c, M375.mig);
+        expect(await md5Fn(c, SIG_GRAV)).toBe(depois);
+      }
+      expect(await tenta(c, () => aplicarArquivo(c, M176.down))).toMatchObject({ code: "P0001", msg: expect.stringMatching(/e1b8_down/) });
+      for (let i = 0; i < 2; i++) {
+        await aplicarArquivo(c, M375.down);
+        expect(await md5Fn(c, SIG_GRAV)).toBe(antes);
+      }
+      await c.query(`CREATE OR REPLACE FUNCTION ${SIG_GRAV.replace("(uuid,jsonb,jsonb,boolean,uuid)", "(_modelo uuid, _materiais jsonb, _proporcoes jsonb DEFAULT NULL::jsonb, _confirmar boolean DEFAULT false, _slot_id uuid DEFAULT NULL::uuid)")} RETURNS jsonb LANGUAGE sql AS 'select null::jsonb'`);
+      for (const a of [M375.mig, M375.down]) expect((await tenta(c, () => aplicarArquivo(c, a)))?.msg).toMatch(/^loss375/);
+    });
+  });
+});

@@ -116,5 +116,9 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
     "public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)": { antes: "87a4c6db1c0680e9173a68677cb4e41a", depois: "21f514d8aac690c1ca460e76a6f6adf7" },
   },
   // @@E1_BLOCO 350000 FIM@@
+  // 375000: gerado por .superpowers/sdd/2026-12-18-loss-cad/mig/gen.py
+  "375000": {
+    "public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)": { antes: "4c5437efbfb6093d947bffeb45e6e301", depois: "70d2247b023acc7431017cdf7d09baa1" },
+  },
   // @@E1_BLOCOS_FIM@@
 };

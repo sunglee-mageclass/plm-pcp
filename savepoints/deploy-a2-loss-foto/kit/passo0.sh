@@ -2,9 +2,9 @@
 # DEPLOY A2 (63º: LOSS do tecido; a hierarquia de foto é só site) — PASSO 0 (SÓ LEITURA). Pode rodar HOJE, antes da janela. Quem roda: o DONO (ou o Claude, com a liberação dele PARA ESTE deploy).
 # COLE A SAÍDA INTEIRA DE VOLTA.
 # 1) confere pelo GIT: branch, árvore limpa, o 62º (Deploy A) contido, código do site = o SITE_REF do pins.txt (senão PARA aqui, antes de qualquer banco), a lista EXPECT = o que o HEAD tem além do 62º,
-#    o supabase/ = EXATAMENTE a 370000 e o inverso dela (TODA migration do repositório que não está em produção; qualquer outra = PARE) — e LISTA o `git log` das migrations entre o 62º e o HEAD,
+#    o supabase/ = EXATAMENTE a 370000, a 375000 e os inversos delas (TODA migration do repositório que não está em produção; qualquer outra = PARE) — e LISTA o `git log` das migrations entre o 62º e o HEAD,
 #    o md5 dos 2 SQL e dos objetos = pins.txt (derivados do TEXTO das migrations);
-# 2) roda passo0.sql (transação READ ONLY): as 16 migrations do Deploy A (a BASE, já em produção) TODAS em DEPOIS (funções contra a cadeia dos cabeçalhos, objetos, dependências, ACL) e a 370000 em ANTES
+# 2) roda passo0.sql (transação READ ONLY): as 16 migrations do Deploy A (a BASE, já em produção) TODAS em DEPOIS (funções contra a cadeia dos cabeçalhos, objetos, dependências, ACL) e a 370000 + a 375000 em ANTES
 #    (o md5 de ANTES da necessidade e da prévia do pedido; helper ainda inexistente) — ou em DEPOIS se a ida já foi feita. Qualquer INESPERADO = PARE (exit 1, nada foi aplicado).
 #    Saída: o relatório do banco, um "RESUMO" com OK/AVISO e, no fim, "VEREDITO ok ..." ou "VEREDITO PARE <motivo>".
 #
@@ -66,6 +66,7 @@ for k in $CHAVES_IDA; do
 done
 echo "  OK    funções fora da cadeia dos cabeçalhos: $(resultado "$OUT" funcoes_fora_da_cadeia); dependências que a entrega não toca: $(resultado "$OUT" intocadas); ACL das funções novas: $(resultado "$OUT" acl_novas); ordem (prefixo): $(resultado "$OUT" ordem)."
 echo "  OK    dados hoje: $(resultado "$OUT" lojas) loja(s); $(resultado "$OUT" modelos) card(s); $(resultado "$OUT" kanban_hist) movimento(s) de kanban; $(resultado "$OUT" audit_log) registro(s) de auditoria; $(resultado "$OUT" ocs_tecido) OC(s) de tecido; $(resultado "$OUT" vagas_plan_tecido) vaga(s) e $(resultado "$OUT" materiais_plan_tecido) material(is) do Plan. Tecido."
+echo "  AVISO a 375000 faz o % Loss mudado no Plan. Tecido valer também no % Loss CAD (card que não foi à Explosão). Nenhum dado é gravado pela migration."
 echo "  AVISO a 370000 MUDA a conta de compra de tecido (perda entra; card cortado conta pelo enviado): a necessidade e o \"A comprar\" SOBEM (README, AVISOS DO DIA). Nenhum dado é gravado pela migration."
 VEREDITO_DADO=1
 echo "VEREDITO ok. situacao=$SIT | $(estados_txt) | lojas=$(resultado "$OUT" lojas) modelos=$(resultado "$OUT" modelos) kanban_hist=$(resultado "$OUT" kanban_hist) audit_log=$(resultado "$OUT" audit_log) ocs_tecido=$(resultado "$OUT" ocs_tecido)"

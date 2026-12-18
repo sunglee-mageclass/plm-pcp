@@ -5,9 +5,9 @@
 # O que este script fixa em pins.txt é "esta é a versão revisada e aprovada":
 #   SITE_REF = o ÚLTIMO commit que tocou a ÁRVORE INTEIRA fora de savepoints/, docs/ e .superpowers/ (src, tests, supabase, package*.json, .npmrc, patches/, scripts/, index.html, *.config.*, CLAUDE.md...).
 #              NÃO é o HEAD do kit: o commit do kit (só savepoints/) não mexe nessa árvore, então o SITE_REF segue valendo depois de commitar o kit;
-#   FILE     = md5 dos $N_FILES SQL (a 370000 e o _down dela);
-#   EXPECT   = a lista exata dos arquivos dessa árvore que o HEAD tem além do 62º (BASE62) — inclui a 370000 e o inverso;
-#   FN|NEU|DEP|TRG|IDX|CHK|COL|NOAR = os pinos de FUNÇÃO/OBJETO LIDOS DO TEXTO dos cabeçalhos ACCEPTED-MD5 das 17 migrations (as 16 do Deploy A + a 370000; deriva-pins.pl; PARA se a cadeia ANTES/DEPOIS de uma
+#   FILE     = md5 dos $N_FILES SQL (a 370000, a 375000 e os _down delas);
+#   EXPECT   = a lista exata dos arquivos dessa árvore que o HEAD tem além do 62º (BASE62) — inclui a 370000, a 375000 e os inversos;
+#   FN|NEU|DEP|TRG|IDX|CHK|COL|NOAR = os pinos de FUNÇÃO/OBJETO LIDOS DO TEXTO dos cabeçalhos ACCEPTED-MD5 das 18 migrations (as 16 do Deploy A + a 370000 + a 375000; deriva-pins.pl; PARA se a cadeia ANTES/DEPOIS de uma
 #              função não fecha entre as migrations ou se um md5 DEPOIS não aparece na guarda da própria migration).
 # NENHUM md5 está escrito à mão em outro lugar do kit: se uma migration for regerada depois da revisão, rode ./repin.sh (o portão/ida/Passo 0 PARAM de propósito até lá).
 # Se o revisor pedir ajuste: o controlador faz o ajuste, commita (fora de savepoints/ se mexer no site), roda ./repin.sh, commita o pins.txt (só ele, por caminho) e só então o dono roda o Passo 0.
@@ -23,7 +23,7 @@ umask 077
 SOLTOS="$(git -C "$ROOT" status --porcelain --untracked-files=all -- "${SITE_PATHSPEC_LOCAL[@]}" | grep '^??' || true)"
 [ -z "$SOLTOS" ] || { echo "AVISO: arquivos NÃO versionados na worktree (o portão PARA por eles; mova-os para fora da worktree antes de o dono rodar o portão):"; printf '%s\n' "$SOLTOS" | sed 's/^/  /'; echo; }
 git -C "$ROOT" merge-base --is-ancestor "$BASE62" HEAD || die "o código do 62º ($BASE62) não é ancestral deste HEAD (esta branch tem de nascer de deploy/a-2026-12; veja o README)"
-confere_supabase_so_esta_frente   # supabase/ = EXATAMENTE a 370000 e o inverso dela (qualquer outra migration = PARE)
+confere_supabase_so_esta_frente   # supabase/ = EXATAMENTE a 370000, a 375000 e os inversos delas (qualquer outra migration = PARE)
 
 FULL="$(git -C "$ROOT" log -1 --format=%H -- "${SITE_PATHSPEC[@]}")"
 [ -n "$FULL" ] || die "não achei commit que tenha tocado a árvore (fora de savepoints/docs/.superpowers)"

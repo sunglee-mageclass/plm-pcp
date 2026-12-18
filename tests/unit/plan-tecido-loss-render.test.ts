@@ -232,10 +232,10 @@ describe("MaterialBlock — campo 'perda %' da vaga (LOSS T5) [RF-4]", () => {
     expect((onChange.mock.calls.at(-1)![0] as PtMaterial).loss_percent).toBe(8);
   });
 
-  it("card com CAD preenchido: continua editável, e o hover avisa que o % Loss CAD vale ao salvar o CAD", async () => {
+  it("card com CAD preenchido: continua editável e SEM aviso (o % Loss CAD acompanha ao salvar, 375000)", async () => {
     const { host } = await montarBloco(material([cor("v1", "Azul", 80)], { consumo_cad: 2.5 }), { comCard: true });
     expect(campoPerda(host)!.disabled).toBe(false);
-    expect(campoPerda(host)!.getAttribute("title")).toBe("Este produto tem CAD: ao salvar o CAD, vale o % Loss CAD");
+    expect(campoPerda(host)!.getAttribute("title")).toBeNull();
   });
 
   it("card travado (readOnly: lançado / na Explosão / custo fechado): o % Loss trava junto com o consumo", async () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DEPLOY A2 (63º: LOSS do tecido) — VOLTA DO BANCO. 1º o SITE (volta para o 62º = Deploy A, Version ID em VERSAO_62 do lib-kit.sh), depois o banco. SÓ SE PRECISAR. Quem roda: o DONO (ou o Claude, com a liberação dele PARA ESTA volta).
 # Decide pelo md5 VIVO o que desfazer.
-# ORDEM (LIFO da ida):  SITE → 370000_down.   A 370000_down devolve o texto de ANTES da necessidade (_plan_tecido_nec_variante_core) e da prévia do pedido (_plan_tecido_previa_pedido_core) e apaga o helper
+# ORDEM (LIFO da ida):  SITE → 375000_down → 370000_down.   A 375000_down devolve o texto de ANTES (o da 176000) de _e1_card_gravar_do_plano; os % Loss CAD que o usuário já mudou pelo Plan. Tecido FICAM. A 370000_down devolve o texto de ANTES da necessidade (_plan_tecido_nec_variante_core) e da prévia do pedido (_plan_tecido_previa_pedido_core) e apaga o helper
 # (_plan_tecido_metros_variante) SÓ se nenhuma outra função de public o cita (senão P0001 loss370_down e NADA muda). SÓ catálogo, QUALQUER hora, nenhum dado muda (ida ou volta).
 # O Deploy A (62º, 16 migrations) NÃO é desfeito por este kit: ele tem o kit e a volta próprios (savepoints/deploy-a-2026-12/kit/volta.sh; a LIFO dele começa por 350000_down e só vale com o A2 já desfeito).
 #   ./volta.sh        desfaz o que está DEPOIS (um passo por vez, com SIM).
@@ -51,6 +51,7 @@ desfaz_mig() {   # $1 = chave; aplica o _down dela (pino + repetição em 55P03/
 }
 descricao_down() {
   case "$1" in
+    375000) echo "devolve o ANTES da gravação do card pelo Plan. Tecido (o % Loss CAD deixa de acompanhar; os valores já gravados ficam; só catálogo, qualquer hora)" ;;
     370000) echo "devolve o ANTES da necessidade e da prévia do pedido e apaga o helper de metros (só catálogo, qualquer hora; RECUSA com loss370_down se outra função usar o helper; nenhum dado muda)" ;;
     *) die "volta.sh: falta a descrição do _down da migration $1 em descricao_down (acrescente a linha; a lista é CHAVES_IDA do lib-kit.sh)" ;;
   esac
@@ -69,7 +70,8 @@ echo "VAI DESFAZER (nesta ordem; um passo por vez):"
 for k in $PLANO; do echo "   - $(nome_mig "$k")_down   — $(descricao_down "$k")"; done
 echo
 echo "O QUE VOLTA E O QUE NÃO VOLTA:"
-echo "   - A 370000 só troca texto de função e cria 1 helper: o que volta é o COMPORTAMENTO de antes (necessidade e \"A comprar\" sem a perda, card cortado pela grade, prévia sem o crédito). NENHUM dado foi escrito, então nada fica para trás."
+echo "   - A 370000 só troca texto de função e cria 1 helper: o que volta é o COMPORTAMENTO de antes (necessidade e \"A comprar\" sem a perda, card cortado pela grade, prévia sem o crédito). A ida não escreveu dado nenhum."
+echo "   - A 375000 só troca o texto de 1 função: depois dela o % Loss mudado no Plan. Tecido volta a ser desfeito pelo Salvar do Planejamento quando o CAD tem outro valor. Os % Loss CAD, o custo do CAD e as linhas de Auditoria que os usuários gravaram nesse meio-tempo FICAM (são edições deles)."
 echo "   - Pedidos (OCs) que o dono gerou DEPOIS da ida seguem como foram gerados (com a quantidade da prévia nova); a volta não os muda."
 echo "   - Com a 370000 DESFEITA, os 4 inversos antigos que a recusavam (20261117100000, 20261116100000, 20261115100000, 20261025400000) voltam ao que eram (a LIFO deles é EST → F3.1 → F3 → R15b)."
 pede SIM "O SITE já voltou para o 62º?"
@@ -87,6 +89,6 @@ for k in $CHAVES_IDA; do
   [ "$(est "$k")" != "DEPOIS" ] || die "$(nome_mig "$k") ainda está DEPOIS. Avise."
 done
 echo
-echo "BANCO VOLTOU (a 370000 não está mais DEPOIS): o comportamento é o do 62º (Deploy A). Nenhum dado foi alterado pelo _down."
+echo "BANCO VOLTOU (nenhuma migration do A2 está mais DEPOIS): o comportamento é o do 62º (Deploy A). Nenhum dado foi alterado pelo _down."
 echo "Para aplicar de novo: cd \"$KIT\" && ./ida.sh   (a ida decide por md5 o que aplicar)."
-echo "⚠️ Não desfaça o Deploy A (kit dele) sem antes desfazer o A2 por aqui: a LIFO é SITE → 370000_down → (Deploy A: 350000_down → ... → 130000_down)."
+echo "⚠️ Não desfaça o Deploy A (kit dele) sem antes desfazer o A2 por aqui: a LIFO é SITE → 375000_down → 370000_down → (Deploy A: 350000_down → ... → 130000_down). O 176000_down RECUSA (e1b8_down) enquanto a 375000 estiver viva."

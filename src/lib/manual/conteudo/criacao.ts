@@ -427,7 +427,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
       ] },
       { campo: "perda", rotulo: "% Loss (perda do tecido)", quando: "no bloco do tecido", ajuda: [
         p("O campo “% Loss”, na linha abaixo do consumo, é a sobra de tecido que se perde no corte. Ela conta na necessidade: consumo × (1 + perda). Exemplo: consumo de 1,72 m e perda de 5 % viram 1,806 m por peça."),
-        p("É a mesma do card: mudou aqui e salvou, muda no Planejamento; mudou lá, muda aqui. Vale de 0 a 100 (vazio vale 0). Em vaga sem card, ela vai para o card quando ele for criado. O campo trava junto com o consumo: produto lançado, na Explosão ou com o custo fechado. Produto que já tem CAD: ao salvar o CAD com “% Loss CAD” preenchido, vale o do CAD."),
+        p("É a mesma do card: mudou aqui e salvou, muda no Planejamento; mudou lá, muda aqui. Vale de 0 a 100 (vazio vale 0). Em vaga sem card, ela vai para o card quando ele for criado. O campo trava junto com o consumo: produto lançado, na Explosão ou com o custo fechado. Produto que já tem CAD: ao mudar a perda aqui e salvar, a “% Loss CAD” muda junto, enquanto o produto não foi para a Explosão."),
         p("O custo do tecido da vaga também conta a perda, igual ao card. Por isso o poder de venda do Resumo usa o mesmo custo do card."),
       ] },
       { campo: "cortado", rotulo: "Selo “CORTADO · X m”", quando: "produto já cortado", ajuda: [

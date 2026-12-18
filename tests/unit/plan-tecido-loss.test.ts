@@ -277,7 +277,7 @@ describe("loss-tecido T6 — Manual: a perda entra na necessidade e na compra de
     expect(a).toMatch(/mesma do card/);
     expect(a).toMatch(/% Loss/);
     expect(a).toMatch(/trava junto com o consumo/);
-    expect(a).toMatch(/% Loss CAD/);
+    expect(a).toMatch(/“% Loss CAD” muda junto/);
     expect(a).not.toMatch(/edite no Planejamento/);
     expect(a).toMatch(/0 a 100/);
     expect(a).toMatch(/poder de venda/);

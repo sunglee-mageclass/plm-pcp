@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# DEPLOY A2 (LOSS do tecido; base = Deploy A: grade E1 + Entrada + pai por cor) — deriva os pinos de FUNÇÃO/OBJETO a partir do TEXTO das 17 migrations (as 16 do Deploy A + a 370000) (bloco ACCEPTED-MD5 do cabeçalho de cada uma).
+# DEPLOY A2 (LOSS do tecido; base = Deploy A: grade E1 + Entrada + pai por cor) — deriva os pinos de FUNÇÃO/OBJETO a partir do TEXTO das 18 migrations (as 16 do Deploy A + a 370000 + a 375000) (bloco ACCEPTED-MD5 do cabeçalho de cada uma).
 # Quem chama: lib-kit.sh (deriva_pins). NÃO toca no banco nem na rede. NENHUM md5 fica escrito aqui: tudo é LIDO dos arquivos.
 # Uso: perl deriva-pins.pl <raiz-do-repo> <chave:arquivo> [<chave:arquivo> ...]      (a ORDEM dos argumentos é a ORDEM DA IDA; chave = 130000 ... 350000)
 # Saída (uma linha por pino, campos separados por "|"; o passo0.sql lê isto pelo -v pins=...):

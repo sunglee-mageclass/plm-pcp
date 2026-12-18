@@ -3,8 +3,8 @@
 # O BUILD NÃO É FEITO NESTA WORKTREE: a prévia 5190 fica no ar o tempo todo (vigia src/ e o src/routeTree.gen.ts, que o build regera). O portão faz uma CÓPIA LIMPA do código no SITE_REF pinado
 # (git worktree add --detach, pasta fixa fora do repositório: ~/deploy-build/deploy-a2), roda `npm ci` NA CÓPIA, copia para lá o .env do projeto principal (chmod 600) e builda/mede/simula o deploy DE LÁ.
 # `npm ci` é OBRIGATÓRIO (não há clone do node_modules desta worktree) e PRECISA DE REDE (o xlsx vem de cdn.sheetjs.com): se o CDN não responder, o portão PARA com "tente de novo mais tarde".
-# 1) banco E git conferidos (Passo 0 inteiro): a 370000 DEPOIS (situação POS-IDA) e o Deploy A inteiro DEPOIS; branch / ÁRVORE INTEIRA limpa (menos savepoints/, docs/, .superpowers/) / código = o revisado
-#    (pins.txt: SITE_REF + lista EXPECT) / o 62º ($BASE62) contido / md5 dos $N_FILES SQL = pins.txt / NADA em supabase/ além da 370000 e do inverso dela (supabase/ vs o 62º);
+# 1) banco E git conferidos (Passo 0 inteiro): a 370000 e a 375000 DEPOIS (situação POS-IDA) e o Deploy A inteiro DEPOIS; branch / ÁRVORE INTEIRA limpa (menos savepoints/, docs/, .superpowers/) / código = o revisado
+#    (pins.txt: SITE_REF + lista EXPECT) / o 62º ($BASE62) contido / md5 dos $N_FILES SQL = pins.txt / NADA em supabase/ além da 370000, da 375000 e dos inversos delas (supabase/ vs o 62º);
 # 2) ambiente: o .env do projeto principal tem como valor EFETIVO (última atribuição) de VITE_SUPABASE_URL EXATAMENTE a URL de produção; sem VITE_SUPABASE_*/SUPABASE_URL/CLOUDFLARE_ENV no terminal;
 # 3) cópia limpa no SITE_REF + `npm ci` na cópia + só DEPOIS o .env (os scripts de instalação das dependências rodam sem o .env de produção por perto);
 # 4) build limpo NA CÓPIA (a árvore da cópia continua idêntica ao commit revisado depois do build; dist/server/wrangler.json é o Worker de produção "sistrama"; o bundle do cliente leva o host

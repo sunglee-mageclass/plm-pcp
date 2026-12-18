@@ -1,15 +1,15 @@
--- DEPLOY A2 (63º) — LOSS do tecido (migration 20261231370000_loss_tecido_compra; as migrations vêm da lista do lib-kit: CHAVES_BASE + CHAVES_IDA) — PASSO 0 (SÓ LEITURA).
+-- DEPLOY A2 (63º) — LOSS do tecido (migrations 20261231370000_loss_tecido_compra + 20261231375000_loss_plano_no_cad; as migrations vêm da lista do lib-kit: CHAVES_BASE + CHAVES_IDA) — PASSO 0 (SÓ LEITURA).
 -- Rodar:  ./passo0.sh   (o passo0.sh lê a URL de ~/.sistrama/producao-db-url, confere o git e passa os pinos pelo -v pins=...)
 --   psql -X -q -v ON_ERROR_STOP=1 -v "pins=$(pins_blob)" -v "nmig=$N_TODAS" -v "ida_keys=$CHAVES_IDA" -f passo0.sql
 -- É uma transação BEGIN TRANSACTION READ ONLY (o servidor RECUSA qualquer escrita) e termina em ROLLBACK. NENHUM md5 está escrito aqui: vêm do pins.txt (-v pins=...), que o repin.sh deriva do TEXTO das
--- 17 migrations (as 16 do Deploy A — a BASE, já em produção — e a 370000; bloco ACCEPTED-MD5 dos cabeçalhos; `deriva-pins.pl`). O estado de cada migration sai da posição do md5 VIVO na cadeia ANTES -> DEPOIS(1) -> DEPOIS(2)...
+-- 18 migrations (as 16 do Deploy A — a BASE, já em produção — + a 370000 + a 375000; bloco ACCEPTED-MD5 dos cabeçalhos; `deriva-pins.pl`). O estado de cada migration sai da posição do md5 VIVO na cadeia ANTES -> DEPOIS(1) -> DEPOIS(2)...
 --
--- O QUE ELE PROVA PARA O DEPLOY A2: (1) as 16 migrations do Deploy A estão TODAS em DEPOIS (funções, objetos, dependências) — o Deploy A2 só vale por cima do 62º; (2) a 370000 está em ANTES (PRE-IDA: pronta para a ida;
+-- O QUE ELE PROVA PARA O DEPLOY A2: (1) as 16 migrations do Deploy A estão TODAS em DEPOIS (funções, objetos, dependências) — o Deploy A2 só vale por cima do 62º; (2) a 370000 e a 375000 estão em ANTES (PRE-IDA: pronta para a ida;
 -- as funções dela no md5 de ANTES — necessidade e prévia do pedido — e o helper ainda NÃO existe) ou em DEPOIS (POS-IDA: a ida seria no-op); qualquer outra coisa = I-N-E-S-P-E-R-A-D-O.
--- Quem lista as migrations do repositório que NÃO estão em produção é o git (passo0.sh sem argumentos: `git diff` do 62º até o HEAD em supabase/ = só a 370000 e o inverso dela).
+-- Quem lista as migrations do repositório que NÃO estão em produção é o git (passo0.sh sem argumentos: `git diff` do 62º até o HEAD em supabase/ = só a 370000, a 375000 e os inversos delas).
 --
 -- COMO LER: todo estado fora do esperado traz a palavra I-N-E-S-P-E-R-A-D-O (escrita junta) na linha de estado e em "RESULTADO ... situacao". Se aparecer = PARE e avise (nada foi aplicado).
--- Cada migration diz ANTES | DEPOIS | NEUTRA (não ocorre com a 370000; vem da base) e a "situacao" resume: PRE-IDA (base toda DEPOIS, ida toda ANTES) | MEIO (ida no meio) | POS-IDA (tudo DEPOIS) | INESPERADO.
+-- Cada migration diz ANTES | DEPOIS | NEUTRA (não ocorre com a 370000/375000; vem da base) e a "situacao" resume: PRE-IDA (base toda DEPOIS, ida toda ANTES) | MEIO (ida no meio) | POS-IDA (tudo DEPOIS) | INESPERADO.
 --
 -- Não ponha a palavra de estado ruim em \echo nem em nome de coluna: só valores de estado podem tê-la.
 
@@ -59,7 +59,7 @@ SELECT (:'p_n_k'::int = :'nmig'::int AND :'p_n_fn'::int > 60 AND :'p_n_dep'::int
 SELECT current_database() AS banco, current_user AS usuario, now() AS agora, current_setting('server_version') AS postgres;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
--- A. FUNÇÕES: o md5 VIVO de cada função que as migrations criam/trocam (a base do Deploy A + a 370000) x a CADEIA dos cabeçalhos (ANTES -> DEPOIS da 1ª -> DEPOIS da 2ª ...)
+-- A. FUNÇÕES: o md5 VIVO de cada função que as migrations criam/trocam (a base do Deploy A + a 370000 + a 375000) x a CADEIA dos cabeçalhos (ANTES -> DEPOIS da 1ª -> DEPOIS da 2ª ...)
 --    nível 0 = o ANTES (md5 de produção hoje, ou ausente se a função é NOVA, ou o texto NEUTRO que o _down deixa); nível N = o DEPOIS da N-ésima migration que redefine a função.
 --    Uma migration está "aplicada" para uma função se o nível vivo >= a posição dela na cadeia. md5 fora da cadeia = OUTRO (outra frente mexeu / banco defasado) = I-N-E-S-P-E-R-A-D-O.
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -333,16 +333,16 @@ SELECT :'funcoes_novas_ja_criadas' AS funcoes_novas_ja_criadas, :'internas_abert
 
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
--- E. DADOS (só contagens: o que a ida compara ANTES x DEPOIS — a 370000 só troca texto de função e NÃO escreve dado)
+-- E. DADOS (só contagens: o que a ida compara ANTES x DEPOIS — as duas só trocam texto de função e NÃO escrevem dado)
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 \echo
-\echo '== E. Contagens de hoje (a 370000 não apaga nem escreve dado: as contagens NÃO podem diminuir) =='
+\echo '== E. Contagens de hoje (a 370000 e a 375000 não apagam nem escrevem dado: as contagens NÃO podem diminuir) =='
 SELECT (SELECT count(*) FROM public.tenants) AS lojas, (SELECT count(*) FROM public.modelos) AS modelos, (SELECT count(*) FROM public.modelo_kanban_historico) AS kanban_hist,
        (SELECT count(*) FROM public.audit_log) AS audit_log, (SELECT count(*) FROM public.ocs_tecido) AS ocs_tecido,
        (SELECT count(*) FROM public.plan_tecido_slots) AS vagas_plan_tecido, (SELECT count(*) FROM public.plan_tecido_materiais) AS materiais_plan_tecido
 \gset
 SELECT :'lojas' AS lojas, :'modelos' AS modelos, :'kanban_hist' AS kanban_hist, :'audit_log' AS audit_log, :'ocs_tecido' AS ocs_tecido, :'vagas_plan_tecido' AS vagas_plan_tecido, :'materiais_plan_tecido' AS materiais_plan_tecido;
-\echo '   Horário calmo? (a 370000 só mexe no catálogo, em qualquer hora; só informação):'
+\echo '   Horário calmo? (as duas só mexem no catálogo, em qualquer hora; só informação):'
 SELECT (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid()) AS consultas_ativas,
        (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND xact_start < now() - interval '1 minute' AND state IN ('active', 'idle in transaction') AND pid <> pg_backend_pid()) AS transacoes_com_mais_de_1min;
 

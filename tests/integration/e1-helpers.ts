@@ -79,6 +79,9 @@ export const E1_MIGS: E1Mig[] = [
   // DEPOIS so a 350000 da; o `_down` devolve o da 176000 e ela deixa de estar "viva"). `_salvar_plan_tecido_cards_core` e o sentinela da 160000 e continua "viva" para ela (md5E1Sucessor: 160000 -> 176000 -> 350000). Nao exige a trava:
   // o gancho `E1_DERIVA_TXN` (db.ts -> `aplicaE1Deriva`) aplica a E1 padrao (130000..176000) e depois ela; o padrao `aplicaE1` e o `E1_TRAVA_TXN` NAO a aplicam; `voltaE1SePreciso` a desfaz primeiro (LIFO) quando viva.
   entrada("350000", "e1_plano_deriva_todos", "public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)"),
+  // 375000 (Deploy A2, dono 18/dez: a "% Loss" mudada no Plan. Tecido muda junto a "% Loss CAD"; 1 `CREATE OR REPLACE`, so catalogo): nao e da E1, mas REDEFINE `_e1_card_gravar_do_plano` (176000) - entra aqui pela cadeia de
+  // md5 e pela LIFO (`voltaE1SePreciso` a desfaz primeiro). Os ganchos da E1 NAO a aplicam; quem precisa dela chama `aplicarArquivo` (ver "LOSS no CAD" em e1-salvar-unico.test.ts).
+  entrada("375000", "loss_plano_no_cad", "public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)"),
 ];
 
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */

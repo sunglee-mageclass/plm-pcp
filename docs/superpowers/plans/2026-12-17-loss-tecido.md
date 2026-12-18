@@ -351,7 +351,7 @@ it("loss_percent diferente = material diferente no merge (igual() enxerga)", …
 
 - [ ] **Step 5: Unit inteiro = baseline 20**; `npm run build && npx tsc --noEmit`.
 
-- [ ] **Step 6: Prévia visual na 5190 NÃO é desta tarefa** (o coordenador sobe a prévia com o banco aplicado); registrar no handback o que conferir: campo perda na vaga sem card; travado com card; chip CORTADO em OPVC1596; hover "já cortado (baixado) 541,8 m".
+- [ ] **Step 6: Prévia visual na 5190 NÃO é desta tarefa** (o coordenador sobe a prévia com o banco aplicado); registrar no handback o que conferir: campo perda na vaga sem card e com card (editável; trava junto com o consumo — emendas de 18/dez na spec); chip CORTADO em OPVC1596; hover "já cortado (baixado) 541,8 m".
 
 - [ ] **Step 7: Commit**
 

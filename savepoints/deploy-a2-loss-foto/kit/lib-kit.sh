@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# DEPLOY A2 (63º) — LOSS do tecido no Plan. Tecido (+ hierarquia de foto, que é SÓ SITE, sem migration) — funções comuns do kit. 1 migration (370000, só catálogo) + o site.
+# DEPLOY A2 (63º) — LOSS do tecido no Plan. Tecido (+ hierarquia de foto, que é SÓ SITE, sem migration) — funções comuns do kit. 2 migrations (370000 + 375000, só catálogo) + o site.
 # NÃO roda sozinho: os outros scripts fazem `. "$(dirname "$0")/lib-kit.sh"`.
 # bash 3.2 do macOS: sem declare -A, sem mapfile, sem ${x,,}. Tudo com umask 077 (o que o kit grava só você lê).
-# ORIGEM: este kit nasceu do kit FINAL do Deploy A (tag `deploy-a-kit`, savepoints/deploy-a-2026-12/kit — que NÃO foi alterado: é a referência de volta do 62º). Mudou: a lista da ida tem SÓ a 370000; as 16 migrations do Deploy A
-#   (CHAVES_BASE) agora são a BASE já em produção (o Passo 0 exige que estejam todas em DEPOIS); sem autor/correção única/freio/drop (a 370000 só troca texto de função e cria 1 helper); a base de código é o 62º (BASE62).
-# REGRA: nenhum md5 de função/arquivo fica escrito à mão nos scripts. Tudo vem de pins.txt (gerado por ./repin.sh a partir do TEXTO das 17 migrations — as 16 do Deploy A + a 370000 — e dos 2 arquivos pinados; deriva-pins.pl).
+# ORIGEM: este kit nasceu do kit FINAL do Deploy A (tag `deploy-a-kit`, savepoints/deploy-a-2026-12/kit — que NÃO foi alterado: é a referência de volta do 62º). Mudou: a lista da ida tem SÓ a 370000 e a 375000; as 16 migrations do Deploy A
+#   (CHAVES_BASE) agora são a BASE já em produção (o Passo 0 exige que estejam todas em DEPOIS); sem autor/correção única/freio/drop (as duas só trocam texto de função; a 370000 cria 1 helper); a base de código é o 62º (BASE62).
+# REGRA: nenhum md5 de função/arquivo fica escrito à mão nos scripts. Tudo vem de pins.txt (gerado por ./repin.sh a partir do TEXTO das 18 migrations — as 16 do Deploy A + a 370000 + a 375000 — e dos 4 arquivos pinados; deriva-pins.pl).
 # REGRA DA URL: a URL do banco de PRODUÇÃO é lida SÓ de $HOME/.sistrama/producao-db-url (fora do projeto; NUNCA /tmp/dburl.txt, NUNCA o .env). Arquivo ausente = PARE.
 umask 077
 
@@ -18,7 +18,7 @@ DERIVA_PL="$KIT/deriva-pins.pl"
 
 BRANCH_ESPERADA="deploy/a2-2026-12"   # a branch do DEPLOY A2: o controlador a CRIA na junção (a partir de deploy/a-2026-12 = o 62º, + os commits do LOSS por CHERRY-PICK, nunca merge (ver README), + o merge da foto) e roda ./repin.sh nela. Worktree: .claude/worktrees/deploy-a2
 BASE62="55a07d64"   # commit do CÓDIGO do 62º (Deploy A, = SITE_REF do pins.txt do kit do Deploy A, tag deploy-a-kit), que JÁ está em produção (Version ID abaixo). É a "produção hoje" do Deploy A2:
-                    # o HEAD só pode acrescentar a ele a migration 370000 (+ o inverso) e os arquivos do site da lista EXPECT. (Na branch de trabalho grade/e1-grade-unica ele NÃO é ancestral: a 370000 daqui foi
+                    # o HEAD só pode acrescentar a ele as migrations 370000 e 375000 (+ os inversos) e os arquivos do site da lista EXPECT. (Na branch de trabalho grade/e1-grade-unica ele NÃO é ancestral: a 370000 daqui foi
                     # escrita ANTES da junção; por isso o repin/portão só passam na branch do A2 — ver README.)
 # Version ID do 62º no ar = a VOLTA do site (informado pelo coordenador do projeto). O portão (passo 7/7) LÊ o ID ativo no Cloudflare e PARA se não for este.
 VERSAO_62="5e988d04-c7c4-4d33-b957-47b7d920105e"
@@ -40,13 +40,14 @@ PROD_URL="https://${PROD_REF}.supabase.co"
 
 # As 16 migrations do Deploy A (62º) = a BASE: JÁ estão em produção (esta ida NÃO as aplica). O Passo 0 exige TODAS em DEPOIS e deriva os pinos delas do TEXTO dos cabeçalhos (mesma cadeia ANTES -> DEPOIS do kit do Deploy A).
 CHAVES_BASE="130000 140000 150000 160000 170000 175000 176000 180000 250000 260000 300000 310000 320000 330000 340000 350000"
-# O que ESTA ida aplica, NA ORDEM (chave = o timestamp sem o prefixo 20261231; a LIFO da volta é a ordem inversa). A 360000 está RESERVADA (pacote "concorrência") e NÃO existe no repo: a ordem é 350000 -> 370000.
-CHAVES_IDA="370000"
+# O que ESTA ida aplica, NA ORDEM (chave = o timestamp sem o prefixo 20261231; a LIFO da volta é a ordem inversa). A 360000 está RESERVADA (pacote "concorrência") e NÃO existe no repo: a ordem é 350000 -> 370000 -> 375000.
+# 375000 (dono 18/dez, opção A): mudar a "% Loss" no Plan. Tecido muda junto a "% Loss CAD" (antes o Salvar do Planejamento devolvia a do CAD).
+CHAVES_IDA="370000 375000"
 CHAVES_TODAS="$CHAVES_BASE $CHAVES_IDA"   # a ordem do prefixo (o passo0.sql ordena por texto): a base primeiro, a ida depois
 # Contagens DERIVADAS das listas acima (nada de "1"/"16"/"17" escrito à mão nos scripts): acrescentar uma migration à ida = CHAVES_IDA (na posição certa) + nome_mig + desc_mig/trava_mig (ida.sh) + descricao_down (volta.sh).
-N_MIGS=$(set -- $CHAVES_IDA; echo $#)        # as que a ida aplica (hoje 1)
+N_MIGS=$(set -- $CHAVES_IDA; echo $#)        # as que a ida aplica (hoje 2)
 N_BASE=$(set -- $CHAVES_BASE; echo $#)       # as do Deploy A, já em produção (16)
-N_TODAS=$((N_BASE + N_MIGS))                 # as que o Passo 0 lê (17)
+N_TODAS=$((N_BASE + N_MIGS))                 # as que o Passo 0 lê (18)
 chaves_lifo() { local k out=""; for k in $CHAVES_IDA; do out="$k $out"; done; printf '%s' "${out% }"; }   # a ordem da VOLTA (inversa da ida)
 nome_mig() {
   case "$1" in
@@ -67,16 +68,17 @@ nome_mig() {
     340000) echo "20261231340000_e1_proporcao_marca" ;;
     350000) echo "20261231350000_e1_plano_deriva_todos" ;;
     370000) echo "20261231370000_loss_tecido_compra" ;;
+    375000) echo "20261231375000_loss_plano_no_cad" ;;
     *) die "chave de migration desconhecida: $1" ;;
   esac
 }
-# Os arquivos SQL que o pins.txt fixa por md5 (FILE) = SÓ os desta ida: a 370000 e o inverso dela. (Os da base já foram aplicados e pinados no kit do Deploy A.)
+# Os arquivos SQL que o pins.txt fixa por md5 (FILE) = SÓ os desta ida: a 370000, a 375000 e os inversos delas. (Os da base já foram aplicados e pinados no kit do Deploy A.)
 arqs_sql() {
   local k n
   for k in $CHAVES_IDA; do n="$(nome_mig "$k")"; printf '%s\n' "supabase/migrations/$n.sql"; done
   for k in $CHAVES_IDA; do n="$(nome_mig "$k")"; printf '%s\n' "supabase/rollback/${n}_down.sql"; done
 }
-N_FILES=$((2 * N_MIGS))   # a ida + o _down de cada uma (2 com a 370000)
+N_FILES=$((2 * N_MIGS))   # a ida + o _down de cada uma (4 com a 370000 e a 375000)
 N_INVERSOS=$N_MIGS
 
 # GANCHOS DE ENSAIO (só para testar o kit contra uma cópia/clone; NUNCA em produção): todos com o prefixo único KIT_ENSAIO_ e SÓ valem com KIT_ENSAIO=1 explícito. Com algum gancho definido sem
@@ -326,7 +328,7 @@ confere_contagem() {
 
 # ---------------------------------------------------------------------------------------------------------------------
 # pins.txt = a versão APROVADA (gerada por ./repin.sh depois da revisão final): SITE_REF, FILE (2: a 370000 + o _down dela), EXPECT (lista exata dos
-# arquivos da árvore em relação ao 62º) e as linhas derivadas do TEXTO das 17 migrations — as 16 do Deploy A (já em produção) + a 370000 (FN/NEU/DEP/TRG/IDX/CHK/COL/NOAR, ver deriva-pins.pl).
+# arquivos da árvore em relação ao 62º) e as linhas derivadas do TEXTO das 18 migrations — as 16 do Deploy A (já em produção) + a 370000 + a 375000 (FN/NEU/DEP/TRG/IDX/CHK/COL/NOAR, ver deriva-pins.pl).
 # ---------------------------------------------------------------------------------------------------------------------
 # Linhas derivadas CANÔNICAS deste checkout (o repin as grava; o pins_ok confere que o pins.txt ainda é igual a isto: ninguém editou o pins.txt à mão nem regerou uma migration depois do repin).
 deriva_pins() {

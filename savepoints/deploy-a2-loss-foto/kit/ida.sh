@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # DEPLOY A2 (63º: LOSS do tecido) — IDA DO BANCO (roda ANTES do site; banco antes do site). Quem roda: o DONO (ou o Claude, com a liberação EXPLÍCITA dele PARA ESTE deploy, na hora/dia que ele marcar).
-# ORDEM ÚNICA:  370000 → SITE   (as 16 migrations do Deploy A já estão em produção; a 360000 está reservada e não existe).   Depois: ./portao-site.sh e o SITE, por ÚLTIMO.
-# A 370000 é SÓ CATÁLOGO (1 CREATE FUNCTION + 2 CREATE OR REPLACE): nenhuma trava de tabela, nenhum dado muda, QUALQUER hora. O passo mostra o que faz, pede SIM e é cronometrado; depois dele o Passo 0 (só banco) confere que ELA
+# ORDEM ÚNICA:  370000 → 375000 → SITE   (as 16 migrations do Deploy A já estão em produção; a 360000 está reservada e não existe).   Depois: ./portao-site.sh e o SITE, por ÚLTIMO.
+# As duas são SÓ CATÁLOGO (370000 = 1 CREATE FUNCTION + 2 CREATE OR REPLACE; 375000 = 1 CREATE OR REPLACE): nenhuma trava de tabela, nenhum dado muda, QUALQUER hora. O passo mostra o que faz, pede SIM e é cronometrado; depois dele o Passo 0 (só banco) confere que ELA
 # ficou DEPOIS, que a ordem é um prefixo, que nenhuma função saiu da cadeia dos cabeçalhos e que as dependências intocadas seguem iguais. 55P03/40P01 = NADA mudou naquele arquivo: o kit repete o MESMO arquivo (até 3 tentativas).
-# É RETOMÁVEL e idempotente: rode ./ida.sh de novo e ele pula o que já está DEPOIS (decide pelo md5 vivo). A migration tem BEGIN/COMMIT e guarda md5 próprios (recusa texto estranho: P0001 loss370_fn).
+# É RETOMÁVEL e idempotente: rode ./ida.sh de novo e ele pula o que já está DEPOIS (decide pelo md5 vivo). A migration tem BEGIN/COMMIT e guarda md5 próprios (recusa texto estranho: P0001 loss370_fn / loss375).
 #   ./ida.sh [--aceito-sem-dump]
-# O BACKUP COMPLETO (OK-COMPLETO, com o pg_dump conferido) é EXIGIDO por padrão (rede de segurança geral do deploy). Como a 370000 NÃO muda dado (só texto de função, desfeito pelo 370000_down), seguir só com o backup SEM dump
+# O BACKUP COMPLETO (OK-COMPLETO, com o pg_dump conferido) é EXIGIDO por padrão (rede de segurança geral do deploy). Como as duas NÃO mudam dado (só texto de função, desfeito pelos _down), seguir só com o backup SEM dump
 # (./backup.sh --sem-dump, OK-SEM-DUMP) é DECISÃO DO DONO (painel): só então ./ida.sh --aceito-sem-dump e digitar SEM-DUMP quando o kit pedir.
 set -euo pipefail
 umask 077
@@ -23,12 +23,13 @@ db_init
 desc_mig() {
   case "$1" in
     370000) echo "LOSS do tecido: necessidade com perda, card cortado pela enviada, crédito do cortado: 1 função nova + 2 funções (só catálogo). Nenhum dado muda." ;;
+    375000) echo "% Loss mudado no Plan. Tecido vale também no % Loss CAD (antes o Salvar do Planejamento o desfazia) + linha na Auditoria: 1 função trocada (só catálogo). Nenhum dado muda na ida." ;;
     *) die "ida.sh: falta a descrição da migration $1 em desc_mig (acrescente a linha; a lista é CHAVES_IDA do lib-kit.sh)" ;;
   esac
 }
 trava_mig() {
   case "$1" in
-    370000) echo "só catálogo — QUALQUER hora" ;;
+    370000|375000) echo "só catálogo — QUALQUER hora" ;;
     *) die "ida.sh: falta a trava da migration $1 em trava_mig (acrescente $1 à lista 'só catálogo' ou descreva a trava; a lista é CHAVES_IDA do lib-kit.sh)" ;;
   esac
 }
@@ -99,7 +100,7 @@ mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
 LOG="$BKP_RAIZ/ida-$(date +%Y%m%d-%H%M%S).log"
 if [ "$SIT" = "POS-IDA" ]; then
   echo
-  echo "A migration JÁ está aplicada (DEPOIS): nada a aplicar (rodar a ida de novo é seguro — idempotente). Só reconferi o estado."
+  echo "As $N_MIGS migrations JÁ estão aplicadas (DEPOIS): nada a aplicar (rodar a ida de novo é seguro — idempotente). Só reconferi o estado."
   echo "Falta o SITE: ./portao-site.sh."
   exit 0
 fi
@@ -108,7 +109,7 @@ BK="$(backup_recente)"
 if [ -z "$BK" ] && [ "$ACEITA_SEM_DUMP" = "1" ]; then
   BACKUP_ACEITA_SEM_DUMP=1; BK="$(backup_recente)"
   if [ -n "$BK" ] && [ ! -f "$BK/OK-COMPLETO" ]; then
-    echo; echo "⚠️ ATENÇÃO: o backup mais recente ($BK) NÃO tem o pg_dump (OK-SEM-DUMP). A 370000 não muda dado (só texto de função; o texto de antes está em funcoes-antes.sql e o 370000_down o devolve), mas isto é DECISÃO DO DONO (pelo painel)."
+    echo; echo "⚠️ ATENÇÃO: o backup mais recente ($BK) NÃO tem o pg_dump (OK-SEM-DUMP). As migrations não mudam dado (só texto de função; o texto de antes está em funcoes-antes.sql e os _down o devolvem), mas isto é DECISÃO DO DONO (pelo painel)."
     sem=""; read -r -p "Digite SEM-DUMP para seguir mesmo assim (qualquer outra coisa PARA; nada foi aplicado): " sem || sem=""
     [ "$sem" = "SEM-DUMP" ] || { echo "parado por você. Rode ./backup.sh (completo) e depois ./ida.sh."; exit 1; }
   fi
@@ -148,7 +149,7 @@ confere_contagem "ocs_tecido" "$OCS0" "$(resultado "$SAIDA2" ocs_tecido)"
 confere_contagem "modelo_kanban_historico" "$KH0" "$(resultado "$SAIDA2" kanban_hist)"
 confere_contagem "audit_log" "$AL0" "$(resultado "$SAIDA2" audit_log)"
 echo
-echo "OK: a migration DEPOIS | situação POS-IDA | cards $MODELOS0 -> $(resultado "$SAIDA2" modelos), OCs de tecido $OCS0 -> $(resultado "$SAIDA2" ocs_tecido)."
+echo "OK: as $N_MIGS migrations DEPOIS | situação POS-IDA | cards $MODELOS0 -> $(resultado "$SAIDA2" modelos), OCs de tecido $OCS0 -> $(resultado "$SAIDA2" ocs_tecido)."
 echo "TEMPOS desta ida:$TEMPOS"
 echo "(log: $LOG)"
 echo

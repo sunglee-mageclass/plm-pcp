@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # DEPLOY A2 (63º: LOSS do tecido) — BACKUP ANTES DA IDA (só leitura em produção). Quem roda: o DONO (ou o Claude, com a liberação dele PARA ESTE deploy).
-# A ida do Deploy A2 NÃO muda dado (a 370000 só troca o texto de 2 funções e cria 1 helper), mas o pg_dump é a rede de segurança do deploy. A ida EXIGE um backup conferido de menos de 6 horas, do MESMO modo e do MESMO alvo.
+# A ida do Deploy A2 NÃO muda dado (a 370000 e a 375000 só trocam o texto de 3 funções; a 370000 cria 1 helper), mas o pg_dump é a rede de segurança do deploy. A ida EXIGE um backup conferido de menos de 6 horas, do MESMO modo e do MESMO alvo.
 # Gera uma pasta NOVA (nunca sobrescreve) em ~/backup-deploy-a2/AAAAMMDD-HHMMSS/ com:
-#  1) funcoes-antes.sql — o texto EXATO (pg_get_functiondef) das funções que a 370000 troca e que JÁ existem (a necessidade e a prévia; o helper é novo), com o md5 no cabeçalho de cada uma (conferido contra o pins.txt:
-#     antes da ida o md5 tem de ser o ANTES da cadeia). É a volta MANUAL das funções (a volta do kit é o 370000_down);
+#  1) funcoes-antes.sql — o texto EXATO (pg_get_functiondef) das funções que a 370000 e a 375000 trocam e que JÁ existem (a necessidade, a prévia e a gravação do card pelo plano; o helper é novo), com o md5 no cabeçalho de cada uma (conferido contra o pins.txt:
+#     antes da ida o md5 tem de ser o ANTES da cadeia). É a volta MANUAL das funções (a volta do kit são os _down);
 #  2) prod-public-auth.dump — pg_dump dos schemas public + auth (custom format), pelo pg_dump do CONTAINER Docker (17), porque o pg_dump do Mac é 15 e recusa servidor 17.
 #     CONFERIDO: o sumário (pg_restore -l) tem de listar os DADOS de public.modelos, public.modelo_grades e auth.users;
 #  3) estado.txt — o estado da migration da ida (ANTES/DEPOIS) no momento do backup: é a PROVA de que o backup foi feito antes ou depois da ida.
@@ -63,7 +63,7 @@ EST_OUT="$("$KIT/passo0.sh" --volta 2>&1)" || falhou "não consegui ler o estado
 echo "OK estado gravado: situação $(resultado "$EST_OUT" situacao) ($(for k in $CHAVES_IDA; do printf '%s ' "$(resultado "$EST_OUT" "m$k" | cut -c1-3)"; done))"
 
 if [ "$SEM_DUMP" -eq 1 ]; then
-  echo ">>> 3/3 --sem-dump: SEM pg_dump (escolha explícita). Só o texto das funções fica guardado (a 370000 não muda dado, mas o dump é a rede de segurança do deploy). A IDA NÃO ACEITA este backup sem decisão do dono."
+  echo ">>> 3/3 --sem-dump: SEM pg_dump (escolha explícita). Só o texto das funções fica guardado (as migrations não mudam dado, mas o dump é a rede de segurança do deploy). A IDA NÃO ACEITA este backup sem decisão do dono."
   MARCA="OK-SEM-DUMP"
 else
   echo ">>> 3/3 pg_dump dos schemas public + auth (container Docker) -> $OUT/prod-public-auth.dump"
