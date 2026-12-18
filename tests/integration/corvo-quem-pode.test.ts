@@ -429,31 +429,55 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
     });
   });
 
-  it("[L3] o servidor aceita mais de uma pagina: lancado = Planejamento OU Lancamentos; servico_finalizado/grade_cortada_lancada = Servicos OU Etapas (quem so tem a outra pagina e listado e, como chamador, ja PODE)", async () => {
+  it("[L3/M-B] lancado = (Planejamento OU Lancamentos) E VER o Planejamento: quem so tem Lancamentos, sem ver o Planejamento, NAO e citado (nao tem a tela do botao); com ver, e citado e, como chamador, ja PODE", async () => {
     await withTx(async (c) => {
       await aplica(c);
       await semeia(c);
       await semJwt(c, async () => {
         await c.query("UPDATE public.users SET ativo = false WHERE id = ANY($1)", [[U.marina, U.plano]]); // sobram na PLAN so Paulo (admin)
-        await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'producao_terceirizados', true, true)`, [U.davi, T]);
-        // Lancador e Etapista abrem o Sheet (so VEEM o Planejamento): assim a ausencia da chave vem de eles ja PODEREM o item, nao da porta
-        for (const u of [U.lanca, U.etapas]) await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false)`, [u, T, PLAN]);
       });
       const m = await criaModelo(c);
-      await exigePendentes(c, m, ["lancado", "servico_finalizado", "grade_cortada_lancada"]);
-      // lancado: Lancador (so Lancamentos) + Paulo (admin: Planejamento); o Planejamento NAO e mais a unica porta
+      await exigePendentes(c, m, ["lancado"]);
+      // Lancador tem `producao_lancamentos` e NAO ve o Planejamento: o servidor aceitaria, mas a tela do botao e do Planejamento -> nao e citado
+      expect((await quemPode(c, U.chama, m, ["lancado"])).lancado).toEqual(["Paulo"]);
+      // com ver o Planejamento, e citado
+      await semJwt(c, async () => c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false)`, [U.lanca, T, PLAN]));
       expect((await quemPode(c, U.chama, m, ["lancado"])).lancado).toEqual(["Lancador", "Paulo"]);
-      expect(await quemPode(c, U.lanca, m, ["lancado"])).toEqual({}); // so tem Lancamentos (mais ver o Planejamento) e ja PODE: nada a pedir a ninguem
-      expect(Object.keys(await quemPode(c, U.etapas, m, ["lancado"]))).toEqual(["lancado"]); // ja o Etapista NAO pode Lancar
-      // servico_finalizado / grade_cortada_lancada: Davi (Servicos), Etapista (Etapas) e Paulo (admin)
+      // como chamador (ve o Planejamento) ele ja PODE Lancar: nada a pedir a ninguem; o Etapista (so ve o Planejamento, sem Lancamentos) nao pode
+      expect(await quemPode(c, U.lanca, m, ["lancado"])).toEqual({});
+      await semJwt(c, async () => c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false)`, [U.etapas, T, PLAN]));
+      expect(Object.keys(await quemPode(c, U.etapas, m, ["lancado"]))).toEqual(["lancado"]);
+      // so VER Lancamentos (sem editar) nao conta
+      await semJwt(c, async () => c.query(`UPDATE public.user_permissions SET pode_editar = false WHERE user_id = $1 AND pagina = 'producao_lancamentos'`, [U.lanca]));
+      expect((await quemPode(c, U.chama, m, ["lancado"])).lancado).toEqual(["Paulo"]);
+    });
+  });
+
+  it("[L3/M-A] servico_finalizado/grade_cortada_lancada = SO producao_terceirizados: quem so tem producao_etapas nao abre a tela (com etapas_pl desligado nao ha tela; ligado, o link do corvo /pcp/servicos nega) = NAO e citado, com o modulo ligado ou desligado", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await semeia(c);
+      await semJwt(c, async () => {
+        await c.query("UPDATE public.users SET ativo = false WHERE id = ANY($1)", [[U.marina, U.plano]]);
+        await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'producao_terceirizados', true, true)`, [U.davi, T]);
+        // `etapas_pl` e opt-in (default OFF): so com JWT ausente o gatilho deixa mudar `modules`
+        await c.query(`UPDATE public.tenant_config SET modules = modules || '{"etapas_pl": false}'::jsonb WHERE tenant_id = $1`, [T]);
+      });
+      const m = await criaModelo(c);
+      await exigePendentes(c, m, ["servico_finalizado", "grade_cortada_lancada"]);
       for (const k of ["servico_finalizado", "grade_cortada_lancada"]) {
-        expect((await quemPode(c, U.chama, m, [k]))[k], k).toEqual(["Davi", "Etapista", "Paulo"]);
-        expect(await quemPode(c, U.etapas, m, [k]), `${k} Etapista`).toEqual({});
+        // etapas_pl DESLIGADO: Etapista (so Etapas) nao e citado; Davi (Servicos) e Paulo (admin) sim
+        expect((await quemPode(c, U.chama, m, [k]))[k], `${k} etapas_pl off`).toEqual(["Davi", "Paulo"]);
+      }
+      await semJwt(c, async () => c.query(`UPDATE public.tenant_config SET modules = modules || '{"etapas_pl": true}'::jsonb WHERE tenant_id = $1`, [T]));
+      for (const k of ["servico_finalizado", "grade_cortada_lancada"]) {
+        // etapas_pl LIGADO: continua fora (o quadro de Etapas so lista card com status_etapa_pl e o link do corvo leva a /pcp/servicos)
+        expect((await quemPode(c, U.chama, m, [k]))[k], `${k} etapas_pl on`).toEqual(["Davi", "Paulo"]);
+        // o Etapista como CHAMADOR (ve o Planejamento, sem Servicos) recebe os nomes: nao pode o item
+        await semJwt(c, async () => c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false) ON CONFLICT (user_id, pagina) DO NOTHING`, [U.etapas, T, PLAN]));
+        expect((await quemPode(c, U.etapas, m, [k]))[k], `${k} Etapista chamador`).toEqual(["Davi", "Paulo"]);
         expect(await quemPode(c, U.davi, m, [k]), `${k} Davi`).toEqual({});
       }
-      // quem so ve a pagina (nao edita) nao conta
-      await semJwt(c, async () => c.query(`UPDATE public.user_permissions SET pode_editar = false WHERE user_id = $1 AND pagina = 'producao_etapas'`, [U.etapas]));
-      expect((await quemPode(c, U.chama, m, ["servico_finalizado"])).servico_finalizado).toEqual(["Davi", "Paulo"]);
     });
   });
 
@@ -471,6 +495,12 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
         // ele mesmo, sem abrir o Sheet, nao recebe nada (a porta)
         expect(await quemPode(c, U.aprova, m, [k]), `${k} Aprovador`).toEqual({});
       }
+      // B-A (aceito de proposito): a porta e Planejamento OU Desenvolvimento - quem aprova M.O. e so VE o Desenvolvimento continua citado
+      await semJwt(c, async () =>
+        c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false)`, [U.aprova, T, DEV]),
+      );
+      expect((await quemPode(c, U.chama, m, ["servico_aprovado"])).servico_aprovado).toEqual(["Aprovador", "Marina", "Paulo"]);
+      await semJwt(c, async () => c.query(`DELETE FROM public.user_permissions WHERE user_id = $1 AND pagina = $2`, [U.aprova, DEV]));
       // com o Sheet aberto (ver o Planejamento) ele passa a ser citado
       await semJwt(c, async () =>
         c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, false)`, [U.aprova, T, PLAN]),

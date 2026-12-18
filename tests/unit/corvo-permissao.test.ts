@@ -26,8 +26,9 @@ const Q = (...p: string[]): Regra => ({ qualquer: p });
 
 /**
  * Seção (c) do t0-baseline.md, coluna `pagina` (37 condições) + as 3 pseudo-chaves (§ "Pseudo-chaves"), com 3 ajustes da revisão da T3 (18/dez):
- * o servidor aceita mais gente do que a T0 listou — `lancado` (+ `producao_lancamentos`: `lancar_modelo`) e `servico_finalizado`/`grade_cortada_lancada`
- * (+ `producao_etapas`: `salvar_terceirizados`) — e quem aprova/decide a M.O. tem de abrir o Sheet (porta: ver Planejamento OU Desenvolvimento).
+ * o servidor aceita mais gente do que a T0 listou, mas a pessoa citada precisa ter a TELA onde resolve: `lancado` (+ `producao_lancamentos`, como `lancar_modelo`, E ver
+ * o Planejamento: o botão só existe dentro dele) e quem aprova/decide a M.O. tem de abrir o Sheet (porta: ver Planejamento OU Desenvolvimento).
+ * `servico_finalizado`/`grade_cortada_lancada` ficam SÓ com `producao_terceirizados` (o servidor também aceita `producao_etapas`, mas essa pessoa não abre PCP › Serviços).
  */
 const ESPERADO_T0: Record<string, Regra> = {
   categoria_definida: Q(PLAN, DEV),
@@ -40,7 +41,7 @@ const ESPERADO_T0: Record<string, Regra> = {
   ordem_criacao_enviada: Q(PLAN),
   preco_venda_preenchido: { todas: ["criacao_planejamento:preco_venda", PLAN] }, // D4
   data_lancamento_preenchida: Q(PLAN),
-  lancado: Q(PLAN, "producao_lancamentos"), // lancar_modelo: Planejamento OU Lançamentos
+  lancado: { qualquer: [PLAN, "producao_lancamentos"], verQualquer: [PLAN] }, // lancar_modelo: Planejamento OU Lançamentos, E ver o Planejamento (o botão mora nele)
   servico_aprovado: { qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] }, // + a porta do Sheet (L4)
   servico_mo_decidido: { qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] },
   servico_mo_preenchido: { todas: [PLAN], verQualquer: VER_CUSTOS }, // D5
@@ -61,8 +62,8 @@ const ESPERADO_T0: Record<string, Regra> = {
   enviado_cad: Q(DEV), // D3
   enviado_para_pcp: Q("producao_explosao"),
   separar_enviar_preenchido: Q("producao_explosao"),
-  servico_finalizado: Q("producao_terceirizados", "producao_etapas"), // salvar_terceirizados: Serviços OU Etapas
-  grade_cortada_lancada: Q("producao_terceirizados", "producao_etapas"),
+  servico_finalizado: Q("producao_terceirizados"), // só Serviços: quem só tem `producao_etapas` não abre a tela (o link do corvo, /pcp/servicos, nega o acesso)
+  grade_cortada_lancada: Q("producao_terceirizados"),
   cq_confirmado: Q("producao_cq"),
   cq_pos_confirmado: Q("producao_cq"),
   cq_liberado: Q("producao_cq"),
@@ -166,14 +167,17 @@ describe("usuarioPodeItem", () => {
     expect(usuarioPodeItem(k, editaSo(DEV), veSo("dashboard_custos"))).toBe(false);
   });
 
-  it("o servidor aceita mais de uma página: Lançar = Planejamento OU Lançamentos; Serviços finalizados/grade cortada = Serviços OU Etapas", () => {
-    expect(usuarioPodeItem("lancado", editaSo(PLAN), ninguem)).toBe(true);
-    expect(usuarioPodeItem("lancado", editaSo("producao_lancamentos"), ninguem)).toBe(true);
-    expect(usuarioPodeItem("lancado", editaSo(DEV), ninguem)).toBe(false);
-    expect(usuarioPodeItem("lancado", ninguem, veSo("producao_lancamentos"))).toBe(false); // ver não é editar
+  it("Lançar = (Planejamento OU Lançamentos) E ver o Planejamento (o botão só existe dentro dele); Serviços finalizados/grade cortada = só Serviços (Etapas não abre a tela)", () => {
+    expect(usuarioPodeItem("lancado", editaSo(PLAN), veSo(PLAN))).toBe(true);
+    expect(usuarioPodeItem("lancado", editaSo("producao_lancamentos"), veSo(PLAN))).toBe(true);
+    // Lançamentos SEM ver o Planejamento: o servidor aceita, mas a pessoa não tem a tela do botão
+    expect(usuarioPodeItem("lancado", editaSo("producao_lancamentos"), ninguem)).toBe(false);
+    expect(usuarioPodeItem("lancado", editaSo("producao_lancamentos"), veSo(DEV))).toBe(false);
+    expect(usuarioPodeItem("lancado", editaSo(DEV), veSo(PLAN))).toBe(false);
+    expect(usuarioPodeItem("lancado", ninguem, veSo("producao_lancamentos", PLAN))).toBe(false); // ver não é editar
     for (const k of ["servico_finalizado", "grade_cortada_lancada"]) {
       expect(usuarioPodeItem(k, editaSo("producao_terceirizados"), ninguem), k).toBe(true);
-      expect(usuarioPodeItem(k, editaSo("producao_etapas"), ninguem), k).toBe(true);
+      expect(usuarioPodeItem(k, editaSo("producao_etapas"), veSo("producao_etapas")), `${k} só Etapas`).toBe(false);
       expect(usuarioPodeItem(k, editaSo(PLAN), ninguem), k).toBe(false);
     }
   });
@@ -184,6 +188,7 @@ describe("usuarioPodeItem", () => {
       expect(usuarioPodeItem(k, editaSo("producao_servico_aprovacao"), veSo(PLAN)), `${k} vê Plan`).toBe(true);
       expect(usuarioPodeItem(k, editaSo("producao_servico_aprovacao"), veSo(DEV)), `${k} vê Dev`).toBe(true);
       expect(usuarioPodeItem(k, editaSo(PLAN, DEV), veSo(PLAN, DEV)), `${k} sem a permissão própria`).toBe(false);
+      // B-A (aceito de propósito): a porta é Planejamento OU Desenvolvimento — quem aprova M.O. e só VÊ o Desenvolvimento continua citado (`veSo(DEV)` acima)
     }
   });
 

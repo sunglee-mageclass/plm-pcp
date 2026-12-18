@@ -8,7 +8,7 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._corvo_mapa_permissao()
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS ec9e5554481d3c98dd89fcb0d512b1bf
+--     DEPOIS 1e5541f044a4a447f1e35181aeb24ffc
 --   public.corvo_quem_pode(uuid,text[])
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS c2e1b7be9f4c950b26f50b43685ac16b
@@ -24,7 +24,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._corvo_mapa_permissao()', 'ec9e5554481d3c98dd89fcb0d512b1bf'),
+      ('public._corvo_mapa_permissao()', '1e5541f044a4a447f1e35181aeb24ffc'),
       ('public.corvo_quem_pode(uuid,text[])', 'c2e1b7be9f4c950b26f50b43685ac16b')
     ) AS f(sig, depois)
   LOOP

@@ -17,8 +17,11 @@
 --        c) pode(usuario, pagina) = permissao efetiva (`_perm_efetiva`: a excecao do usuario vence o papel) OU admin da loja (`user_roles` admin/tenant_admin) em pagina FORA da lista sem bypass (as 4 chaves de
 --           preco/fechamento, `integracao*`, `exportar_dados` - o mesmo `ehPaginaSemBypassAdmin` do front); super admin pode tudo. O item vale quando todas as pernas da regra valem.
 --           A permissao efetiva de cada usuario ativo da loja e lida UMA vez por chamada (antes do laco das chaves) num jsonb `{usuario: {pagina: [ver, editar]}}` so com as paginas do mapa.
---           O mapa aceita o que o SERVIDOR aceita: `lancado` = Planejamento OU Lancamentos (`lancar_modelo`); `servico_finalizado`/`grade_cortada_lancada` = Servicos OU Etapas (`salvar_terceirizados`);
---           `servico_aprovado`/`servico_mo_decidido` = `producao_servico_aprovacao` E abrir o Sheet (a porta vale tambem para quem e citado).
+--           O mapa e o que o servidor aceita E o que a pessoa citada consegue USAR (ela precisa ter a TELA onde resolve): `lancado` = (Planejamento OU Lancamentos, como `lancar_modelo`) E VER o Planejamento
+--           (o botao Lancar so existe no Sheet e no foguete da lista, os dois dentro do Planejamento); `servico_finalizado`/`grade_cortada_lancada` = so `producao_terceirizados`: `salvar_terceirizados`
+--           tambem aceita `producao_etapas`, mas quem so tem Etapas nao abre PCP > Servicos (com o modulo `etapas_pl` desligado nao ha tela; ligado, o quadro so lista card com status_etapa_pl e o link
+--           do corvo, /pcp/servicos, nega o acesso); `servico_aprovado`/`servico_mo_decidido` = `producao_servico_aprovacao` E ver o Planejamento OU o Desenvolvimento (a porta vale tambem para quem e citado;
+--           quem aprova M.O. e so VE o Desenvolvimento continua citado - aceito de proposito).
 --        d) quem tem a permissao do item (o chamador) nunca enumera ninguem: a chave some. O super admin nunca e listado; usuario inativo, de outra loja e sem nome tambem nao.
 --        e) o contexto e decidido no servidor: origem SALVA do modelo (so `revenda` muda a grade) e o modulo OTB da loja (`_tenant_modulo_ligado`).
 -- GUARDA (idempotente: aplicar de novo e no-op): as 4 dependencias que a RPC chama devem existir com o tipo de retorno de hoje (`corvo380_dep`: sao contrato, o texto delas nao e pinado); cada uma das 2 funcoes
@@ -33,7 +36,7 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._corvo_mapa_permissao()
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS ec9e5554481d3c98dd89fcb0d512b1bf
+--     DEPOIS 1e5541f044a4a447f1e35181aeb24ffc
 --   public.corvo_quem_pode(uuid,text[])
 --     ANTES  (ausente: funcao NOVA)
 --     DEPOIS c2e1b7be9f4c950b26f50b43685ac16b
@@ -70,7 +73,7 @@ BEGIN
     END IF;
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
-      ('public._corvo_mapa_permissao()', 'ec9e5554481d3c98dd89fcb0d512b1bf'),
+      ('public._corvo_mapa_permissao()', '1e5541f044a4a447f1e35181aeb24ffc'),
       ('public.corvo_quem_pode(uuid,text[])', 'c2e1b7be9f4c950b26f50b43685ac16b')
     ) AS f(sig, depois)
   LOOP
@@ -131,6 +134,7 @@ AS $function$
       ('__sheet_plan', '', 'qualquer', 'criacao_planejamento'),
       ('lancado', '', 'qualquer', 'criacao_planejamento'),
       ('lancado', '', 'qualquer', 'producao_lancamentos'),
+      ('lancado', '', 'ver_qualquer', 'criacao_planejamento'),
       ('preco_venda_preenchido', '', 'todas', 'criacao_planejamento:preco_venda'),
       ('preco_venda_preenchido', '', 'todas', 'criacao_planejamento'),
       ('servico_mo_preenchido', '', 'todas', 'criacao_planejamento'),
@@ -149,9 +153,7 @@ AS $function$
       ('enviado_para_pcp', '', 'qualquer', 'producao_explosao'),
       ('separar_enviar_preenchido', '', 'qualquer', 'producao_explosao'),
       ('servico_finalizado', '', 'qualquer', 'producao_terceirizados'),
-      ('servico_finalizado', '', 'qualquer', 'producao_etapas'),
       ('grade_cortada_lancada', '', 'qualquer', 'producao_terceirizados'),
-      ('grade_cortada_lancada', '', 'qualquer', 'producao_etapas'),
       ('cq_confirmado', '', 'qualquer', 'producao_cq'),
       ('cq_pos_confirmado', '', 'qualquer', 'producao_cq'),
       ('cq_liberado', '', 'qualquer', 'producao_cq'),
@@ -304,8 +306,8 @@ DECLARE
   v text;
 BEGIN
   v := md5(pg_get_functiondef(to_regprocedure('public._corvo_mapa_permissao()')));
-  IF v IS DISTINCT FROM 'ec9e5554481d3c98dd89fcb0d512b1bf' THEN
-    RAISE EXCEPTION 'corvo380_pos: public._corvo_mapa_permissao() nao ficou no DEPOIS esperado (ec9e5554481d3c98dd89fcb0d512b1bf): md5 %', v USING ERRCODE = 'P0001';
+  IF v IS DISTINCT FROM '1e5541f044a4a447f1e35181aeb24ffc' THEN
+    RAISE EXCEPTION 'corvo380_pos: public._corvo_mapa_permissao() nao ficou no DEPOIS esperado (1e5541f044a4a447f1e35181aeb24ffc): md5 %', v USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public.corvo_quem_pode(uuid,text[])')));
   IF v IS DISTINCT FROM 'c2e1b7be9f4c950b26f50b43685ac16b' THEN

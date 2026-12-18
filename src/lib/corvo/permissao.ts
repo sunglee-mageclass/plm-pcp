@@ -5,13 +5,17 @@
  * fatos. Nada aqui consulta o banco: a lista de NOMES de "quem pode" vem da RPC da T3, que usa o MESMO mapa abaixo.
  *
  * `PAGINA_DA_CONDICAO` é a coluna `pagina` da seção (c) do `t0-baseline.md` (que VENCE o plano nas permissões: D1–D5, D7) + as 3
- * pseudo-chaves das pendências do Enviar à Explosão. É o ESPELHO TS do `_corvo_mapa_permissao()` SQL da T3 (anti-drift na T3).
+ * pseudo-chaves das pendências do Enviar à Explosão, COM 3 ajustes da revisão da T3 (18/dez) que a seção (c) agora também registra:
+ * a regra é "o que o servidor aceita E o que a pessoa citada consegue USAR (precisa ter a TELA onde resolve)" — `lancado` = (Planejamento OU
+ * Lançamentos) E ver o Planejamento; `servico_aprovado`/`servico_mo_decidido` = a permissão própria E abrir o Sheet; `servico_finalizado`/
+ * `grade_cortada_lancada` = só `producao_terceirizados` (o servidor também aceita `producao_etapas`, mas quem só tem Etapas não abre a tela).
+ * É o ESPELHO TS do `_corvo_mapa_permissao()` SQL da T3 (anti-drift na T3).
  *
  * Cada regra tem até TRÊS pernas (todas as presentes têm de valer — E):
  *   • `qualquer`    — basta EDITAR uma das páginas (o "nem ganha, nem perde" de `permissoes-sheet.ts`);
  *   • `todas`       — precisa EDITAR todas (D4: o preço de venda exige a chave de preço E o Planejamento);
- *   • `verQualquer` — precisa VER ao menos uma (D5: valor da M.O. = editar Planejamento E ver algum custo; "ver" não é "editar"; e a "porta"
- *     do Sheet em aprovar/decidir M.O.: ver o Planejamento OU o Desenvolvimento).
+ *   • `verQualquer` — precisa VER ao menos uma (D5: valor da M.O. = editar Planejamento E ver algum custo; "ver" não é "editar"; a "porta"
+ *     do Sheet em aprovar/decidir M.O.: ver o Planejamento OU o Desenvolvimento; e Lançar: ver o Planejamento).
  * Admin da loja passa em toda página EXCETO nas de `PAGINAS_SEM_BYPASS_ADMIN`; isso já vem resolvido no `canEdit`/`canView` do
  * `useAuth` — aqui só se aplica a regra sobre o predicado que o chamador entrega. Super admin NÃO conta como "quem pode" (§5.5).
  *
@@ -67,21 +71,24 @@ export const PAGINA_DA_CONDICAO: Record<string, RegraPagina> = Object.fromEntrie
   ),
   // só Planejamento
   ...regras(["ordem_criacao_enviada", "data_lancamento_preenchida"], qualquer(PLAN)),
-  // Lançar: o servidor aceita QUEM EDITA o Planejamento OU Lançamentos (`lancar_modelo` → `_seg_exige_pagina('criacao_planejamento','producao_lancamentos')`).
-  // ⚠️ Quem só tem `producao_lancamentos` PODE o item mas não vê o botão no Sheet (o foguete mora no card da lista do Planejamento).
-  ...regras(["lancado"], qualquer(PLAN, "producao_lancamentos")),
+  // Lançar: o servidor aceita QUEM EDITA o Planejamento OU Lançamentos (`lancar_modelo` → `_seg_exige_pagina('criacao_planejamento','producao_lancamentos')`),
+  // mas o botão só existe no Sheet e no foguete da lista, os dois DENTRO do Planejamento: quem é citado precisa também VER o Planejamento.
+  // ⚠️ Quem tem `producao_lancamentos` (e vê o Planejamento) PODE o item mas não vê o botão no Sheet (o foguete mora no card da lista).
+  ...regras(["lancado"], { qualquer: [PLAN, "producao_lancamentos"], verQualquer: [PLAN] }),
   // D4: preço de venda = a chave de preço E o Planejamento (interno e comprado)
   ...regras(["preco_venda_preenchido"], { todas: ["criacao_planejamento:preco_venda", PLAN] }),
   // D5: valor da M.O. = editar o Planejamento E ver algum dos custos (`podeEditarValorMO`)
   ...regras(["servico_mo_preenchido"], { todas: [PLAN], verQualquer: CHAVES_VER_CUSTOS }),
   // aprovar M.O. (decisão do Sheet, mas com permissão própria): quem decide tem de ABRIR o Sheet — a "porta" (ver Planejamento OU Desenvolvimento)
-  // vale também para quem é CITADO (a RPC da T3 usa a mesma regra para o chamador e para os candidatos)
+  // vale também para quem é CITADO (a RPC da T3 usa a mesma regra para o chamador e para os candidatos). Quem aprova M.O. e só VÊ o
+  // Desenvolvimento continua citado (a porta aceita Planejamento OU Desenvolvimento) — aceito de propósito.
   ...regras(["servico_aprovado", "servico_mo_decidido"], { qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] }),
   ...regras(["peca_teste_aprovada"], qualquer("criacao_planejamento:peca_teste")),
   // cumpridas em OUTRA tela
   ...regras(["enviado_para_pcp", "separar_enviar_preenchido"], qualquer("producao_explosao")),
-  // o servidor aceita PCP › Serviços OU PCP › Etapas (`salvar_terceirizados` → `_seg_exige_pagina('producao_terceirizados','producao_etapas')`)
-  ...regras(["servico_finalizado", "grade_cortada_lancada"], qualquer("producao_terceirizados", "producao_etapas")),
+  // só PCP › Serviços: `salvar_terceirizados` também aceita `producao_etapas`, mas quem só tem Etapas não abre PCP › Serviços (com o módulo `etapas_pl`
+  // desligado não há tela; ligado, o quadro só lista card com `status_etapa_pl` e o link do corvo, `/pcp/servicos`, nega o acesso) — não é citado
+  ...regras(["servico_finalizado", "grade_cortada_lancada"], qualquer("producao_terceirizados")),
   ...regras(["cq_confirmado", "cq_pos_confirmado", "cq_liberado"], qualquer("producao_cq")),
   ...regras(["direcionamento_feito"], qualquer("producao_direcionamento")),
   // pseudo-chaves das pendências do Enviar à Explosão (não são condição do catálogo; a T3 só as aceita para quem já abre o Sheet)
