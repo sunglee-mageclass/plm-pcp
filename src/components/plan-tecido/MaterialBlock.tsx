@@ -454,9 +454,9 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             // à direita, junto do campo pç) já cumpre esse papel. O AVISO "não atende nenhuma cor" (abaixo) fica.
             // Avisos (alerta vermelho): divergente, soma de tamanhos, não atende nenhuma cor.
             const avisos: string[] = [];
-            if (div) avisos.push("Cor nao existe nas variantes do tecido (divergente)");
+            if (div) avisos.push("Cor não existe nas variantes do tecido (divergente)");
             if (somaTam !== null && !explicadoPelaSobra(estado)) avisos.push(`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`);
-            if (!fantasma && atendimento && servidas.length === 0) avisos.push("Nao atende nenhuma cor do Tecido 1");
+            if (!fantasma && atendimento && servidas.length === 0) avisos.push("Não atende nenhuma cor do Tecido 1");
             // E1 (rodada 1, I3): "não usada" é só a DICA de uma cor sem peças — ocupa o selo principal SOMENTE quando nenhum outro selo se aplica
             // (a linha já está apagadinha). Nunca entra nos extras: cor recém-adicionada (0 pç, "planejada") ou 0 pç de bloco com mais de um tecido não
             // ganha o triângulo VERMELHO "+N" por isso. "Digite as peças" só no Tecido 1: no forro/Tecido 2 o pç é derivado das cores que ele atende.
