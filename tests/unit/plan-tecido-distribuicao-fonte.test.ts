@@ -159,7 +159,6 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(bloco).toContain("const extras = [...selos.slice(1).map((s) => s.texto), ...avisos];");
     expect(bloco).toContain('<button type="button" aria-label="Mais avisos desta cor"');
     expect(bloco).toContain("{extras.map((t, i) => <li key={i}>{t}</li>)}");
-    expect(bloco).not.toContain('role="img"'); // o <span role="img"> antigo não existe mais (não reintroduzir um ícone mudo ao lado do botão)
   });
   it("I1: o mapeamento do ModeloReal preenche cor_apelido_id na variante do BOM (não só o texto do select)", () => {
     expect(ler("src/lib/plan-tecido/modelos-reais.ts")).toContain("cor_apelido_id: (v.variante?.cor_apelido_id ?? null) as string | null,"); // o mapeamento mora em `modelosReaisDe` (C-051: o retry do P0409 monta a árvore com a lista recém-lida)

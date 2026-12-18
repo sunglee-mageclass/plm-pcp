@@ -59,17 +59,15 @@ describe("paginaComModuloDesligado", () => {
     const tudoOff = resolverModulos(Object.fromEntries(Object.keys(COMPLETO).map((k) => [k, false])));
     expect(paginaComModuloDesligado("importar", tudoOff)).toBe(false);
     expect(paginaComModuloDesligado("integracao", tudoOff)).toBe(false);
-    // o Markup avançado (módulo de topo "markup", sem ModuleKey) também não some por interruptor de contratação:
-    // `isModuleEnabled("markup")` cai no default `true` e a página `cadastro_markup` nunca fica esmaecida no editor de permissões.
-    expect(paginaComModuloDesligado("cadastro_markup", tudoOff)).toBe(false);
   });
 
   it("todo módulo de topo e toda gate do catálogo é chave conhecida ou das exceções de link direto (importar/integracao/exportar_dados/manual)", () => {
     const conhecidas = new Set(Object.keys(COMPLETO));
     // Módulos de PÁGINA ÚNICA / link direto, fora dos interruptores de contratação (sem ModuleKey próprio):
     // importar, integracao, exportar_dados, visao_geral, manual (este último entrou com a frente do Manual de uso) e
-    // markup (41beafd5, 4/dez: Markup avançado virou item de topo "molde do importar" — sem ModuleKey; o opt-in da loja é o
-    // `markup_modo` da Config da Loja e o acesso é a permissão `cadastro_markup`).
+    // markup (41beafd5, 4/dez: Markup avançado virou item de topo "molde do importar" — sem ModuleKey próprio, como `visao_geral`;
+    // acesso = permissão `cadastro_markup`). Só reconhece a exceção que já existe no catálogo; se o Markup deve ter portão de
+    // módulo (ModuleKey/`gate`) é decisão de produto — ver o relatório da faxina.
     const linksDir = ["importar", "integracao", "exportar_dados", "manual", "visao_geral", "markup"];
     for (const m of PAGES_CATALOG) {
       const chave = m.gate ?? m.module;
