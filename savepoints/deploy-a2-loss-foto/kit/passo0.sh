@@ -5,7 +5,7 @@
 #    o supabase/ = EXATAMENTE a 370000 e o inverso dela (TODA migration do repositório que não está em produção; qualquer outra = PARE) — e LISTA o `git log` das migrations entre o 62º e o HEAD,
 #    o md5 dos 2 SQL e dos objetos = pins.txt (derivados do TEXTO das migrations);
 # 2) roda passo0.sql (transação READ ONLY): as 16 migrations do Deploy A (a BASE, já em produção) TODAS em DEPOIS (funções contra a cadeia dos cabeçalhos, objetos, dependências, ACL) e a 370000 em ANTES
-#    (o md5 de ANTES da necessidade 825a4b1b... e da prévia 149ccb37..., helper ainda inexistente) — ou em DEPOIS se a ida já foi feita. Qualquer INESPERADO = PARE (exit 1, nada foi aplicado).
+#    (o md5 de ANTES da necessidade e da prévia do pedido; helper ainda inexistente) — ou em DEPOIS se a ida já foi feita. Qualquer INESPERADO = PARE (exit 1, nada foi aplicado).
 #    Saída: o relatório do banco, um "RESUMO" com OK/AVISO e, no fim, "VEREDITO ok ..." ou "VEREDITO PARE <motivo>".
 #
 # ./passo0.sh --so-banco = só o banco (sem o git; é o que a ida usa DEPOIS da migration, o git já foi conferido no início).

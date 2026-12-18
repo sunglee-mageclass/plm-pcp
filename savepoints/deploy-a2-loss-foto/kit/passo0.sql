@@ -5,7 +5,7 @@
 -- 17 migrations (as 16 do Deploy A — a BASE, já em produção — e a 370000; bloco ACCEPTED-MD5 dos cabeçalhos; `deriva-pins.pl`). O estado de cada migration sai da posição do md5 VIVO na cadeia ANTES -> DEPOIS(1) -> DEPOIS(2)...
 --
 -- O QUE ELE PROVA PARA O DEPLOY A2: (1) as 16 migrations do Deploy A estão TODAS em DEPOIS (funções, objetos, dependências) — o Deploy A2 só vale por cima do 62º; (2) a 370000 está em ANTES (PRE-IDA: pronta para a ida;
--- as 3 funções dela no md5 de ANTES: nec 825a4b1b..., prévia 149ccb37... e o helper ainda NÃO existe) ou em DEPOIS (POS-IDA: a ida seria no-op); qualquer outra coisa = I-N-E-S-P-E-R-A-D-O.
+-- as funções dela no md5 de ANTES — necessidade e prévia do pedido — e o helper ainda NÃO existe) ou em DEPOIS (POS-IDA: a ida seria no-op); qualquer outra coisa = I-N-E-S-P-E-R-A-D-O.
 -- Quem lista as migrations do repositório que NÃO estão em produção é o git (passo0.sh sem argumentos: `git diff` do 62º até o HEAD em supabase/ = só a 370000 e o inverso dela).
 --
 -- COMO LER: todo estado fora do esperado traz a palavra I-N-E-S-P-E-R-A-D-O (escrita junta) na linha de estado e em "RESULTADO ... situacao". Se aparecer = PARE e avise (nada foi aplicado).
