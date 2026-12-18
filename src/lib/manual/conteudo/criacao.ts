@@ -152,7 +152,9 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Ficha de materiais (Tecidos, Aviamentos, Insumos e Grade)",
     intro: [p("O que o produto consome: tecidos (e forros/entretelas), aviamentos, insumos e a grade de quantidades por cor e tamanho. É a partir daqui que o custo e a necessidade de compra são calculados.")],
     campos: [
-      { campo: "tecidos", rotulo: "Tecidos / Forros / Entretelas", ajuda: [p("Os tecidos do produto. Ao escolher um tecido, o card mostra o preço por metro e o estoque (físico e disponível) — disponível negativo (reservado maior que o físico) aparece em vermelho. O Tecido 1 é o principal: é dele que saem as cores do produto.")] },
+      { campo: "tecidos", rotulo: "Tecidos / Forros / Entretelas", ajuda: [p("Os tecidos do produto. Ao escolher um tecido, o card mostra o preço por metro e o estoque (físico e disponível) — disponível negativo (reservado maior que o físico) aparece em vermelho. O Tecido 1 é o principal: é dele que saem as cores do produto."),
+        p("A perda (campo “% Loss”) é a sobra de tecido que se perde no corte. Ela entra no custo do produto E na necessidade e na compra de tecido do Plan. Tecido, que usa consumo × (1 + perda): com perda de 5 %, o consumo vale 1,05 vez. Mudou a perda aqui? A compra de tecido muda junto."),
+      ] },
       { campo: "aviamentos", rotulo: "Aviamentos", ajuda: [p("Os aviamentos do produto (zíperes, botões, linhas…), com o consumo de cada um.")] },
       { campo: "insumos", rotulo: "Insumos", ajuda: [p("Insumos como etiquetas e embalagens. Um insumo pode ser vinculado a um tamanho específico — nesse caso ele conta só nas peças daquele tamanho.")] },
       { campo: "grade", rotulo: "Grade", ajuda: [
@@ -363,7 +365,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
       ] },
       { campo: "grade-cor", rotulo: "Peças por cor, proporção e cor não usada", ajuda: [
         p("O Tecido 1 é o tecido de número 1 da ficha de materiais do produto: é dele que saem as cores do card, o pç (peças) e os tamanhos de cada cor."),
-        p("O pç da cor é o total que você digita. Quando você muda o pç de uma cor, ou muda a proporção do card, o sistema refaz os tamanhos pela proporção na hora, pela mesma conta do Planejamento, sem repartir a sobra: 74 peças na proporção 1-2-3-3 ficam 8/16/24/24, sobram 2 peças e o pç continua 74 (a necessidade e o pedido de tecido contam os 74). Digitar de novo o mesmo pç não refaz nada."),
+        p("O pç da cor é o total que você digita. Quando você muda o pç de uma cor, ou muda a proporção do card, o sistema refaz os tamanhos pela proporção na hora, pela mesma conta do Planejamento, sem repartir a sobra: 74 peças na proporção 1-2-3-3 ficam 8/16/24/24, sobram 2 peças e o pç continua 74 (a necessidade e o pedido de tecido contam os 74 peças, com a perda: 74 × consumo × (1 + perda)). Digitar de novo o mesmo pç não refaz nada."),
         p("O estado de cada cor aparece como um ícone ao lado do pç, na cor do aviso: “Sobram 2 peças pela proporção nesse total” (vermelho), “Confirmado por NOME em dd/mm/aaaa · sobram 2” (cinza) e “NOME, esta cor está com total que não se encaixa na proporção, sobrando 2 peças.” (âmbar). Esses três também aparecem por extenso, com o nome da cor, abaixo da lista de cores; o “fora da proporção” (âmbar) aparece só na dica do ícone. Quando o pç da cor e a soma dos tamanhos não batem de outro jeito (o “não fecha” do Planejamento), o Plan. Tecido avisa abaixo da lista: “AZUL: 91 pç, mas os tamanhos somam 90 — ajuste no Planejamento”. O Salvar pede a confirmação da sobra no mesmo diálogo do Planejamento (veja “Sobra pela proporção” no Manual do Planejamento de Produto)."),
         p("Se os tamanhos de uma cor foram digitados à mão no Planejamento e não seguem a proporção (aviso âmbar), pode salvar; mas, se você mudar o pç (ou a proporção) dessa cor aqui, os tamanhos são refeitos pela proporção — e o aviso depois do Salvar diz quais."),
         p("Cor com 0 peças (0 pç) é uma cor “não usada”: fica na vaga, esmaecida e editável, mas não vai para o card — digite um pç maior que 0 para trazê-la de volta. O “x” faz o mesmo e ainda a esconde da lista. Quando uma cor deixa o card, as cores seguintes são renumeradas e a grade acompanha cada cor; se a cor já tem CQ ou Direcionamento e tirá-la mudaria o número das outras, o Salvar recusa com “Esta cor já tem CQ/Direcionamento — tire-a pelo Planejamento”; se o card já foi enviado ao corte, recusa com “Este card já foi enviado ao corte — as cores dele não podem ser tiradas nem trocadas de lugar”."),
@@ -388,10 +390,13 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
     titulo: "Necessidade × estoque × OCs",
     intro: [p("Dentro da coleção, cada tecido mostra o que os produtos precisam dele e o que já está coberto. É a conta que diz quanto comprar: necessidade menos o que você já tem ou já pediu.")],
     campos: [
-      { campo: "necessidade", rotulo: "Necessidade (PLAN)", ajuda: [p("Quanto de tecido os produtos da coleção consomem, por cor. É calculada a partir da ficha de materiais e da grade de cada produto. Produto reprovado sai da necessidade; o que já foi enviado ao corte continua contando.")] },
+      { campo: "necessidade", rotulo: "Necessidade (PLAN)", ajuda: [
+        p("Quanto de tecido os produtos da coleção consomem, por cor. A conta usa a ficha de materiais (consumo × (1 + perda)) e a grade de cada produto. A perda é a do produto: o campo “% Loss” do card. Produto reprovado sai da necessidade."),
+        p("Produto já enviado ao corte conta pelo que foi enviado ao corte, não pela grade. Vale para toda cor enviada e também para um material do corte que não está no plano, como a entretela. Se o produto foi enviado ao corte mas nenhuma cor tem metragem enviada ainda, ele segue contando pela grade, com a perda, até a primeira metragem ser enviada."),
+      ] },
       { campo: "estoque", rotulo: "Estoque (EST) e a chegar", ajuda: [p("O que você já tem do tecido: o físico disponível mais o que está a chegar pelas OCs. A reserva de outras coleções que usam o mesmo tecido é descontada — por isso o EST pode ficar menor do que o físico puro.")] },
-      { campo: "ocs", rotulo: "OCs vinculadas", ajuda: [p("As ordens de compra ligadas à coleção abatem a necessidade. Você pode ver a situação por OC — como a demanda se reparte entre as OCs vinculadas, na mesma ordem em que o corte as consome.")] },
-      { campo: "comprar", rotulo: "A comprar (COMPR)", ajuda: [p("Quanto falta comprar = o que não está coberto por estoque nem por OC. É daqui que sai o botão de fazer o pedido do que falta.")] },
+      { campo: "ocs", rotulo: "OCs vinculadas", ajuda: [p("As ordens de compra ligadas à coleção abatem a necessidade. Você pode ver a situação por OC — como a demanda se reparte entre as OCs vinculadas, na mesma ordem em que o corte as consome. Essa demanda também usa a perda e, no produto já cortado, o que foi enviado ao corte.")] },
+      { campo: "comprar", rotulo: "A comprar (COMPR)", ajuda: [p("Quanto falta comprar = o que não está coberto por estoque nem por OC. O que um produto cortado já tirou do estoque é descontado: nada é pedido duas vezes. É daqui que sai o botão de fazer o pedido do que falta.")] },
     ],
   },
   {
@@ -402,6 +407,16 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
       { campo: "est_plan_sob_compr", rotulo: "EST · PLAN · SOB · COMPR", ajuda: [
         p("Por cor do tecido: EST é o estoque (disponível + a chegar − reserva de outras coleções), PLAN é a necessidade do seu rascunho, SOB é o que sobra e COMPR é o que falta comprar (nunca negativo)."),
         p("O resumo recalcula AO VIVO enquanto você edita — mexer no consumo, nas cores ou na grade muda os números na hora, sem precisar salvar. O “i” ao lado do EST abre o detalhe das 3 parcelas (físico, a chegar e reservado por outras coleções)."),
+        p("O PLAN já traz a perda (consumo × (1 + perda)). Na cor de um produto já cortado, o PLAN mostra o que foi enviado ao corte. Esse produto já tirou o tecido do estoque; por isso o SOB e o COMPR só contam o que ainda falta cortar. Passe o mouse no número para ver “já cortado (baixado)”."),
+      ] },
+      { campo: "perda", rotulo: "Perda (%) do tecido", quando: "no bloco do tecido", ajuda: [
+        p("O campo “perda”, ao lado do consumo, é a sobra de tecido que se perde no corte. Ela conta na necessidade: consumo × (1 + perda). Exemplo: consumo de 1,72 m e perda de 5 % viram 1,806 m por peça."),
+        p("É a mesma do card. Com card, ela vem do card e o campo fica travado: edite no Planejamento. Em vaga sem card, você digita aqui (de 0 a 100; vazio vale 0) e ela vai para o card quando ele for criado."),
+        p("O custo do tecido da vaga também conta a perda, igual ao card. Por isso o poder de venda do Resumo usa o mesmo custo do card."),
+      ] },
+      { campo: "cortado", rotulo: "Selo “CORTADO · X m”", quando: "produto já cortado", ajuda: [
+        p("Quando o produto já foi enviado ao corte, a cor mostra “CORTADO · X m”. A necessidade dessa cor é a metragem enviada ao corte (a que está na Explosão), não consumo × peças."),
+        p("Mesmo com a cor oculta no card, a metragem enviada ao corte continua contando."),
       ] },
       { campo: "lupa", rotulo: "Localizar produto (lupa)", quando: "dentro da coleção", ajuda: [
         p("Na barra de ferramentas da coleção aberta, o botão “Localizar produto” (a lupa) busca pelo nome ou pela REF — sem diferenciar acento e com mais de uma palavra — em todas as subcoleções da coleção. Ele só serve para localizar: não filtra nem esconde nada, só leva você até o produto."),

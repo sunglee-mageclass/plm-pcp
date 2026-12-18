@@ -8,6 +8,7 @@ import {
 } from "@/lib/plan-tecido/calc";
 import type { PtArvore, PtMaterial, PtSlot, PtVariante } from "@/lib/plan-tecido/types";
 import { makeEmptyBlocks, recomputeBlock } from "@/components/desenvolvimento/modelo-detail/types";
+import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 
 describe("loss-tecido T1 — metrosVariante / necessidadeVariante / clampLoss", () => {
   it.each(CASOS_METROS)("metrosVariante $nome", (c) =>
@@ -132,6 +133,21 @@ describe("loss-tecido T4 — slotMetros / necessidadePorTecido / necessidadePorV
     for (const [k, v] of vivo) expect(daArvore.get(k), k).toBeCloseTo(v, 9);
     expect([...daArvore.keys()].sort()).toEqual([...vivo.keys()].sort());
   });
+  it("[M1 da T5] cor OCULTA de card CORTADO com enviada continua contando no Modo Plano, igual ao Resumo (como o servidor); oculta de card aberto segue de fora", () => {
+    // como `comOcultaDoPlano` (engine.ts): oculta, grades vazias e grade_total 0 — a `metragem_enviada` do cortado fica
+    const cortadoOculta = sl([mt([vr("v1", 0, { oculta: true, metragem_enviada: 127.8 }), vr("v2", 100, { metragem_enviada: 247 })])], { id: "s-co", modelo_id: "m-co" });
+    const abertoOculta = sl([mt([vr("v1", 0, { oculta: true }), vr("v3", 80)])], { id: "s-ao", modelo_id: "m-ao" });
+    const arv = arvDe(cortadoOculta, abertoOculta);
+    const vivo = necVivoPorVariante(arv);
+    const daArvore = necessidadePorVarianteDaArvore(arv);
+    expect(daArvore.get("v1")).toBeCloseTo(127.8, 9); // só o cortado entra; o oculto do card aberto (0 peças) não
+    expect(daArvore.get("v2")).toBeCloseTo(247, 9);
+    expect(daArvore.get("v3")).toBeCloseTo(210, 9); // 2,5 × 1,05 × 80
+    for (const [k, v] of vivo) expect(daArvore.get(k), k).toBeCloseTo(v, 9); // Modo Plano = Resumo
+    expect([...daArvore.keys()].sort()).toEqual([...vivo.keys()].sort());
+    // sem a enviada (card aberto), a cor oculta continua fora
+    expect(necessidadePorVarianteDaArvore(arvDe(abertoOculta)).has("v1")).toBe(false);
+  });
   it("sem a chave `metragem_enviada` e sem perda = a conta de sempre (consumo × grade × mult)", () => {
     const [t] = necessidadePorTecido(arvDe(sl([mt([vr("v1", 90)], { consumo: 1.4, loss_percent: 0 })])));
     expect(t.totalMetros).toBeCloseTo(126, 9);
@@ -218,5 +234,74 @@ describe("loss-tecido T4 — estoqueDoArtigo soma cortadoBaixado por artigo", ()
     const e = estoqueDoArtigo(cob, "A");
     expect(e.fisico).toBe(35);
     expect(e.estLivre).toBe(35);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// T6 — o MANUAL conta o que a tela e o banco fazem com a perda (desenho §7). Texto para a equipe: frases curtas, sem jargão de código.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe("loss-tecido T6 — Manual: a perda entra na necessidade e na compra de tecido", () => {
+  const PT = "criacao_plan_tecido";
+  const PL = "criacao_planejamento";
+  const ajudaManual = (pageKey: string, secaoId: string, campo: string): string => {
+    const v = conteudoDaTela(pageKey).find((x) => x.id === secaoId)?.campos?.find((c) => c.campo === campo);
+    expect(v, `${pageKey} › ${secaoId} › ${campo}`).toBeTruthy();
+    return JSON.stringify(v!.ajuda);
+  };
+  const JARGAO = /ramo \(|md5|RPC|migration|\bSQL\b|nec_m|deficit_m/i;
+
+  it("Necessidade (PLAN) cita consumo × (1 + perda) e o que foi enviado ao corte (cortado conta pelo enviado; sem nenhuma cor enviada, pela grade)", () => {
+    const a = ajudaManual(PT, "coberturas", "necessidade");
+    expect(a).toMatch(/1 \+ perda/);
+    expect(a).toMatch(/enviado ao corte/);
+    expect(a).toMatch(/nenhuma cor/); // §9: cortado sem metragem enviada em nenhuma cor continua pela grade
+    expect(a).toMatch(/entretela/); // Ruling 11: material do corte fora do plano também conta
+    expect(a).not.toMatch(JARGAO);
+  });
+
+  it("A comprar (COMPR) cita o desconto do que o produto cortado já tirou do estoque (nada pedido 2×)", () => {
+    const a = ajudaManual(PT, "coberturas", "comprar");
+    expect(a).toMatch(/já tirou do estoque/);
+    expect(a).toMatch(/nada é pedido duas vezes/);
+    expect(a).not.toMatch(JARGAO);
+  });
+
+  it("OCs vinculadas: a demanda por OC também usa a perda e o enviado ao corte", () => {
+    const a = ajudaManual(PT, "coberturas", "ocs");
+    expect(a).toMatch(/perda/);
+    expect(a).toMatch(/enviado ao corte/);
+  });
+
+  it("campo perda da vaga: a mesma do card; com card, edite no Planejamento; 0 a 100; custo/poder de venda alinhado ao card", () => {
+    const a = ajudaManual(PT, "modo-plano", "perda");
+    expect(a).toMatch(/mesma do card/);
+    expect(a).toMatch(/edite no Planejamento/);
+    expect(a).toMatch(/0 a 100/);
+    expect(a).toMatch(/poder de venda/);
+    expect(a).not.toMatch(JARGAO);
+  });
+
+  it("chip CORTADO: a cor conta pela metragem enviada ao corte", () => {
+    const a = ajudaManual(PT, "modo-plano", "cortado");
+    expect(a).toMatch(/CORTADO/);
+    expect(a).toMatch(/enviada ao corte/);
+    expect(a).not.toMatch(JARGAO);
+  });
+
+  it("Modo Plano: PLAN já traz a perda; SOB/COMPR só contam o que falta cortar (hover 'já cortado')", () => {
+    const a = ajudaManual(PT, "modo-plano", "est_plan_sob_compr");
+    expect(a).toMatch(/perda/);
+    expect(a).toMatch(/já cortado/);
+  });
+
+  it("peças por cor (pç/pedido): os 74 × consumo × (1 + perda)", () => {
+    expect(ajudaManual(PT, "como-usar", "grade-cor")).toMatch(/74 × consumo × \(1 \+ perda\)/);
+  });
+
+  it("Planejamento › ficha de materiais › tecidos: a perda entra no custo E na necessidade/compra de tecido", () => {
+    const a = ajudaManual(PL, "bom", "tecidos");
+    expect(a).toMatch(/perda/);
+    expect(a).toMatch(/custo/);
+    expect(a).toMatch(/compra de tecido/);
   });
 });

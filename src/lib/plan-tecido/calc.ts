@@ -244,7 +244,8 @@ export function necessidadePorVarianteDaArvore(
         if (!slotContaNaDemanda(slot, reprovados)) continue; // reprovado/oculto fora
         for (const mat of slot.materiais ?? [])
           for (const v of mat.variantes ?? []) {
-            if (v.oculta || !v.variante_tecido_id) continue;
+            // cor oculta sai da conta; MENOS a de card CORTADO (tem `metragem_enviada`): o servidor conta a enviada mesmo com a cor oculta e o Resumo (necVivoPorVariante) também.
+            if ((v.oculta && v.metragem_enviada == null) || !v.variante_tecido_id) continue;
             const m = metrosDaVariante(mat, v);
             if (m > 0) out.set(v.variante_tecido_id, (out.get(v.variante_tecido_id) ?? 0) + m);
           }
