@@ -10,10 +10,11 @@ import type { Client as PgClient } from "pg";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { withTx, comoUsuario, um, dbUrl, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
+import { withTx, comoUsuario, semJwt, um, dbUrl, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { SLM_MIG, SLM_DOWN, SLM_DOWN_DROP, SLM_MD5, slmViva, aplicaSlm, voltaSlmSePreciso } from "./slm-helpers";
 import { voltaE1SePreciso } from "./e1-helpers";
+import { voltaLacradoSePreciso } from "./lacrado-helpers";
 import { STATUS_PLANEJAMENTO, rotuloStatusPlanejamento } from "@/lib/status-planejamento";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
@@ -90,6 +91,12 @@ const unica = (p: string) => `${p}-${Math.random().toString(36).slice(2, 10)}`;
 
 const SQL_SALVAR = "select public.salvar_card_planejamento($1::uuid, $2::jsonb, null, null, null, null, null, null, null, null) as r";
 const salvaHeader = (c: PgClient, id: string, header: unknown) => c.query(SQL_SALVAR, [id, JSON.stringify(header)]);
+/**
+ * Liga/desliga `lacrado` SEM JWT (como migration/psql). Desde a 20261231470000 (Lacrado: botão Fechar) quem tem JWT só muda a coluna pelas RPCs
+ * `fechar_lacrado`/`reabrir_lacrado` (42501 `lacrado_so_por_rpc` no cabeçalho/UPDATE direto; coberto em `lacrado-rpcs.test.ts`); estes casos testam o que o
+ * `salvar_card_planejamento`/Exportar/Relatório fazem com o valor, então o estado de partida entra por aqui — vale com a 470000 viva ou não.
+ */
+const lacraSemJwt = (c: PgClient, id: string, v = true) => semJwt(c, () => c.query("update public.modelos set lacrado = $2 where id = $1", [id, v]));
 const lerCard = async (c: PgClient, id: string) =>
   um<{ lacrado: boolean; molde: string | null; nome: string; status_planejamento: string | null }>(
     c,
@@ -230,17 +237,17 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       await comoUsuario(c, USER_TESTE);
       await aplicaSlm(c);
       const id = await novoCard(c, unica("SLM-6"));
-      await salvaHeader(c, id, { lacrado: true, molde: "  M-123  " });
-      expect(await lerCard(c, id)).toMatchObject({ lacrado: true, molde: "M-123" });
+      // `lacrado` pelo cabeçalho só passa com o MESMO valor já gravado (470000: a mudança é só pelas RPCs); o molde grava sempre
+      await salvaHeader(c, id, { lacrado: false, molde: "  M-123  " });
+      expect(await lerCard(c, id)).toMatchObject({ lacrado: false, molde: "M-123" });
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { molde: "   " });
       expect(await lerCard(c, id)).toMatchObject({ lacrado: true, molde: null });
       await salvaHeader(c, id, { molde: "\t\n  M-9 \r\n" }); // whitespace de verdade nas pontas
       expect((await lerCard(c, id)).molde).toBe("M-9");
       await salvaHeader(c, id, { molde: null });
       expect((await lerCard(c, id)).molde).toBeNull();
-      await salvaHeader(c, id, { lacrado: false });
-      expect(await lerCard(c, id)).toMatchObject({ lacrado: false, molde: null });
-      // os 2 juntos com outro campo do cabeçalho (o UPDATE único da RPC)
+      // os 2 juntos com outro campo do cabeçalho (o UPDATE único da RPC), `lacrado` igual ao gravado
       await salvaHeader(c, id, { nome: "ITEST SLM renomeado", lacrado: true, molde: "M 7" });
       expect(await lerCard(c, id)).toMatchObject({ nome: "ITEST SLM renomeado", lacrado: true, molde: "M 7" });
     });
@@ -251,6 +258,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       await comoUsuario(c, USER_TESTE);
       await aplicaSlm(c);
       const id = await novoCard(c, unica("SLM-7"));
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { lacrado: true, molde: "M-ORIG" });
       const antes = await lerCard(c, id);
       for (const ruim of [null, "sim", 1, "true", {}, []]) {
@@ -268,10 +276,11 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       await comoUsuario(c, USER_TESTE);
       await aplicaSlm(c);
       const id = await novoCard(c, unica("SLM-8"));
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { lacrado: true, molde: "M-FICA" });
       await salvaHeader(c, id, { nome: "ITEST SLM so o nome" });
       expect(await lerCard(c, id)).toMatchObject({ nome: "ITEST SLM so o nome", lacrado: true, molde: "M-FICA" });
-      const e = await recusa(c, () => salvaHeader(c, id, { xpto: 1, lacrado: false }));
+      const e = await recusa(c, () => salvaHeader(c, id, { xpto: 1, lacrado: true }));
       expect(e).not.toBeNull();
       expect(e!.code).toBe("P0001");
       expect(e!.message).toMatch(/^header_campo_invalido: xpto$/);
@@ -347,7 +356,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       const plano = quatro.map((q, i) => ({ q, status: status[i], rotulo: rotulos[i], lacrado: false, molde: null as string | null }));
       if (candidatos[4]) plano.push({ q: candidatos[4], status: "aprovado", rotulo: "Aprovado", lacrado: true, molde: "M-9" });
       else Object.assign(plano[3], { lacrado: true, molde: "M-9" });
-      for (const p of plano) await c.query("update public.modelos set status_planejamento = $2, lacrado = $3, molde = $4 where id = $1", [p.q._modelo_id, p.status, p.lacrado, p.molde]);
+      for (const p of plano) await semJwt(c, () => c.query("update public.modelos set status_planejamento = $2, lacrado = $3, molde = $4 where id = $1", [p.q._modelo_id, p.status, p.lacrado, p.molde]));
       const r = await exporta(["nome", "status_planejamento", "lacrado", "molde"], ["1", "2"]);
       expect(r.colunas).toEqual(["nome", "status_planejamento", "lacrado", "molde"]);
       for (const p of plano) {
@@ -508,6 +517,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       await comoUsuario(c, USER_TESTE);
       await aplicaSlm(c);
       const id = await novoCard(c, unica("SLM-15"));
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { lacrado: true, molde: "M-15" });
       await aplicarArquivo(c, SLM_DOWN);
       expect(await md5Defs(c)).toEqual(ANTES_TODOS);
@@ -538,6 +548,8 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       await aplicaSlm(c);
+      // LIFO: com a 470000 (Lacrado) viva, o _down dela vem ANTES (sem ele, o gatilho dela ficaria apontando para uma coluna que sumiu)
+      await voltaLacradoSePreciso(c);
       const existem = async () =>
         (await c.query("select column_name from information_schema.columns where table_schema = 'public' and table_name = 'modelos' and column_name in ('lacrado', 'molde')")).rowCount;
       // 1) sem o _down: recusa
@@ -549,7 +561,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       // 2) depois do _down, com Lacrado = Sim em algum card: recusa sem a GUC
       await aplicarArquivo(c, SLM_DOWN);
       const id = await novoCard(c, unica("SLM-16"));
-      await c.query("update public.modelos set lacrado = true where id = $1", [id]);
+      await lacraSemJwt(c, id);
       const e2 = await recusa(c, () => aplicarArquivo(c, SLM_DOWN_DROP));
       expect(e2).not.toBeNull();
       expect(e2!.code).toBe("P0001");
