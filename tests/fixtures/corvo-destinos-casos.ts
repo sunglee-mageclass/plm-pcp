@@ -6,6 +6,7 @@
  * os comentários de cada caso. Usado por `tests/unit/corvo-destinos.test.ts` (e reaproveitável pelas T2/T5).
  */
 import type { AcaoDrop, KanbanAutoConfig, ModeloKanban } from "@/lib/kanban-auto";
+import { normalizarTransicoes } from "@/lib/corvo/transicoes";
 import { REQS_A } from "./kanban-auto-casos";
 
 export type CasoDestinos = {
@@ -144,6 +145,17 @@ export const CASOS_DESTINOS: CasoDestinos[] = [
     nome: "6b. transicoes com coluna fora do fluxo: zzz é ignorada",
     cfg: {}, cond: { x: true }, status: "a", transicoes: { a: ["zzz", "b"] },
     esperado: { seguir: [s("b", ["y"], "bloquear_faltando")], manuais: [] },
+  },
+  {
+    // [RF-1] Fase 2 (corvo-transicoes): a loja marcou só uma coluna que depois foi renomeada/removida (`zzz`). O valor entra no corvo PELA
+    // `normalizarTransicoes` (como `transicoesDoModelo` faz): a lista 100% órfã some = "sem configuração" = a regra padrão. É o mesmo card
+    // do caso 2 (card em a, x cumprido) e o resultado é o MESMO dele. Sem a normalização o corvo ficaria sem destino algum (teste dedicado).
+    nome: "6c. [RF-1] transicoes {a:[zzz]} (100% órfã) normalizada: vira 'sem configuração' e cai na regra padrão (igual ao caso 2)",
+    cfg: {}, cond: { x: true }, status: "a", transicoes: normalizarTransicoes({ a: ["zzz"] }, BOARD_CORVO.map((c) => c.key)),
+    esperado: {
+      seguir: [s("b", ["y"], "bloquear_faltando"), s("c", ["y", "z"], "bloquear_faltando"), s("d", ["y", "z", "w"], "bloquear_faltando")],
+      manuais: ["stand_by", "reprovado"],
+    },
   },
   {
     // comprado: fluxo = board ∩ revenda_kanban_colunas (entrada, b, d) e requisitos PRÓPRIOS da revenda (b{y}, d{w}); sem exceções.

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { destinosDoCorvo } from "@/lib/corvo/destinos";
+import { normalizarTransicoes } from "@/lib/corvo/transicoes";
 import { destinoDrop, entradaParaDerivacao, faltandoPara } from "@/lib/kanban-auto";
 import { opcoesMoverAuto } from "@/components/planejamento/planejamento-detail/ficha/etapa-mover";
 import { opcoesMoverHoje, podeEntrarHoje } from "@/components/planejamento/planejamento-detail/ficha/etapa-kanban";
@@ -239,6 +240,21 @@ describe("destinosDoCorvo — regras do desenho", () => {
       const { r } = rodar({ ...base, transicoes });
       expect(r.seguir.map((d) => d.key)).toEqual(["b", "c", "d"]);
     }
+  });
+
+  it("[RF-1] lista 100% órfã: normalizada = o mesmo card SEM transicoes; crua deixaria o corvo sem destino (por isso todo leitor normaliza)", () => {
+    const base = CASOS_DESTINOS.find((x) => x.nome.startsWith("2."))!;
+    const c6c = CASOS_DESTINOS.find((x) => x.nome.startsWith("6c."))!;
+    const crua = { a: ["zzz"] };
+    const semConfig = rodar({ ...base, transicoes: undefined }).r;
+    // o caso 6c carrega o valor JÁ normalizado: é o próprio `{}` da regra padrão
+    expect(c6c.transicoes).toEqual({});
+    expect(rodar(c6c).r).toEqual(semConfig);
+    expect(rodar({ ...base, transicoes: normalizarTransicoes(crua, BOARD_CORVO.map((c) => c.key)) }).r).toEqual(semConfig);
+    // controle: SEM normalizar, `destinos.ts` obedece a lista (não vazia) e devolve zero destinos — é o buraco que a normalização fecha
+    const muda = rodar({ ...base, transicoes: crua }).r;
+    expect(muda.seguir).toEqual([]);
+    expect(muda.manuais).toEqual([]);
   });
 
   it("sem status efetivo (card fora do kanban): não quebra e lista o fluxo todo menos a entrada (piso)", () => {
