@@ -185,6 +185,8 @@ export const PAGES_CATALOG: ModuleDef[] = [
           // Fechamento de custo/preço (Task 1, dez/2026): quem pode FECHAR/reabrir o custo e o preço do card (conferido no servidor pelas RPCs de fechamento).
           { key: "criacao_planejamento:fechar_custo", label: "Fechar custo" },
           { key: "criacao_planejamento:fechar_preco", label: "Fechar preço" },
+          // Lacrado (dez/2026): quem pode FECHAR e REABRIR o lacrado do card (a mesma permissão para os dois; conferido no servidor pelas RPCs `fechar_lacrado`/`reabrir_lacrado`).
+          { key: "criacao_planejamento:fechar_lacrado", label: "Fechar/reabrir lacrado" },
           // R9: seção "Peça Teste" do Sheet do Planejamento (conferida no servidor, `salvar_peca_teste`; backfill 195000).
           { key: "criacao_planejamento:peca_teste", label: "Peça Teste", hint: "Leitor vê a seção no card; Editor lança tentativas, datas e aprovação. Sem Leitor, a seção some do card." },
         ] },

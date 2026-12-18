@@ -17,6 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { MOTIVO_LACRADO_SEM_PERMISSAO, textoGradeLacrada } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -853,6 +854,37 @@ export function mensagemFechamento(code: string, msg: string): string | null {
   return null;
 }
 
+// Lacrado (dez/2026; migrations 20261231470000/480000): as 5 recusas do banco (ASCII, prefixo → texto PT). `lacrado_grade_travada` (42501) leva em
+// `details` o NOME de quem lacrou (vazio no lacrado antigo): o texto é o mesmo da faixa da tela (`textoGradeLacrada`). Vem de dentro do Salvar do
+// Sheet, do Plan. Tecido, do produto comprado, da importação e da edição em massa — a tela já trava o que o servidor recusaria, então só aparece em
+// aba velha ou corrida (lacrou no meio da edição). ⚠️ Fica ANTES de `mensagemFechamento`: `fechar_sem_permissao: lacrado` casaria o texto genérico
+// do custo/preço.
+export const MENSAGENS_LACRADO = {
+  lacrado_so_por_rpc: "O lacrado só muda pelo botão Fechar ou Reabrir do card.",
+  lacrado_reprovado: "Produto reprovado não pode ser fechado.",
+  lacrado_sem_grade: "Preencha a grade do produto antes de fechar.",
+  fechar_sem_permissao: MOTIVO_LACRADO_SEM_PERMISSAO,
+} as const;
+/** Núcleo da tradução (código + texto + nome de quem lacrou); `null` quando não é recusa do lacrado. */
+export function textoRecusaLacrado(code: string, msg: string, detalhe?: string | null): string | null {
+  const t = msg.trim();
+  if (code === "42501") {
+    if (/^lacrado_so_por_rpc\b/.test(t)) return MENSAGENS_LACRADO.lacrado_so_por_rpc;
+    if (/^lacrado_grade_travada\b/.test(t)) return textoGradeLacrada({ porNome: detalhe ?? null });
+    if (/^fechar_sem_permissao:\s*lacrado\b/.test(t)) return MENSAGENS_LACRADO.fechar_sem_permissao;
+    return null;
+  }
+  if (code === "P0001") {
+    if (/^lacrado_reprovado\b/.test(t)) return MENSAGENS_LACRADO.lacrado_reprovado;
+    if (/^lacrado_sem_grade\b/.test(t)) return MENSAGENS_LACRADO.lacrado_sem_grade;
+  }
+  return null;
+}
+export function mensagemLacrado(e: unknown): string | null {
+  const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  return textoRecusaLacrado(getCode(e), getMessage(e), typeof detalhe === "string" ? detalhe : null);
+}
+
 function getCode(e: any): string {
   return String(e?.code ?? e?.error?.code ?? e?.cause?.code ?? "");
 }
@@ -952,6 +984,11 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Lançamento configurável: prefixos ASCII (P0001) das RPCs de Cadastro › Atributos › Lançamentos → texto PT (antes do ramo "P0001 = já em PT").
   const lancamentos = mensagemLancamentos(code, msg);
   if (lancamentos) return lancamentos;
+
+  // Lacrado: as 5 recusas ASCII do fechar/reabrir e da grade travada → texto PT. ANTES do fechamento de custo/preço (`fechar_sem_permissao: lacrado`
+  // casaria o texto genérico dele) e do ramo "P0001 = já em PT".
+  const lacrado = mensagemLacrado(e);
+  if (lacrado) return lacrado;
 
   // Fechamento de custo/preço: prefixos ASCII (P0001/42501) das RPCs de fechar/reabrir e dos gatilhos de trava → texto PT (antes do ramo "P0001 = já em PT").
   const fechamento = mensagemFechamento(code, msg);

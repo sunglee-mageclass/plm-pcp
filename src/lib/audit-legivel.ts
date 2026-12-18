@@ -45,6 +45,8 @@ export const CAMPO_LABEL: Record<string, string> = {
   markup: "Markup", sla_oficina: "SLA (dias)", lancado: "Lançado", foto_url: "Foto",
   // Status/Lacrado/Molde (dez/2026): `lacrado` (peça lacrada, Sim/Não) NÃO é o `lancado` (Lançado) do kanban — não confundir.
   status_planejamento: "Status", lacrado: "Lacrado", molde: "Molde",
+  // Lacrado vira botão Fechar/Reabrir (dez/2026): o histórico do card também mostra QUANDO (data e hora no fuso da loja — `CAMPOS_DATA_HORA_NEGOCIO`) e QUEM lacrou.
+  lacrado_em: "Lacrado em", lacrado_por_nome: "Lacrado por",
   // Histórico do produto (T12, lote 61): a etapa do kanban de Desenvolvimento e os totais que o SISTEMA recalcula (ver `ehRecalculoAutomatico`).
   status_desenvolvimento: "Etapa (Desenvolvimento)",
   custo_peca_previsto: "Custo previsto da peça", custo_tecido_total: "Custo de tecido", custo_forro_total: "Custo de forro",
@@ -111,6 +113,8 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
 const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada"]);
+// Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
+const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 
 // Coleta os pares {campo, id} de UUID (escalar OU dentro de array) de um diff,
 // só p/ campos FK — alimenta a chamada única do RPC por página.
@@ -132,7 +136,7 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   if (v === null || v === undefined || v === "") return "—";
 
   // `*_at` de NEGÓCIO (só os que têm rótulo em CAMPO_LABEL; os carimbos técnicos nem aparecem — `ehCampoOculto`): data e hora no fuso da loja.
-  if (typeof v === "string" && /_at$/.test(campo) && Object.prototype.hasOwnProperty.call(CAMPO_LABEL, campo)) {
+  if (typeof v === "string" && ((/_at$/.test(campo) && Object.prototype.hasOwnProperty.call(CAMPO_LABEL, campo)) || CAMPOS_DATA_HORA_NEGOCIO.has(campo))) {
     return fmtDataHoraFuso(v, fuso) || v;
   }
 

@@ -22,7 +22,8 @@ interface AuthContextValue {
 const ehPaginaSemBypassAdmin = (pagina: string) =>
   pagina === "integracao" || pagina.startsWith("integracao:") || pagina === "exportar_dados"
   || pagina === "criacao_planejamento:preco_venda" || pagina === "criacao_planejamento:preco_atacado"
-  || pagina === "criacao_planejamento:fechar_custo" || pagina === "criacao_planejamento:fechar_preco";
+  || pagina === "criacao_planejamento:fechar_custo" || pagina === "criacao_planejamento:fechar_preco"
+  || pagina === "criacao_planejamento:fechar_lacrado"; // Lacrado (dez/2026): a 5ª chave sem bypass de admin
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 

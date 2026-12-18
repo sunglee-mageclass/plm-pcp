@@ -16,6 +16,7 @@ const DOWN = "supabase/rollback/20261221100000_fechamento_colunas_permissoes_dow
 const T = TENANT_TESTE;
 const FECHAR_CUSTO = "criacao_planejamento:fechar_custo";
 const FECHAR_PRECO = "criacao_planejamento:fechar_preco";
+const FECHAR_LACRADO = "criacao_planejamento:fechar_lacrado"; // 5ª chave sem bypass de admin (frente Lacrado, dez/2026)
 
 const COLUNAS: Array<[string, string]> = [
   ["custo_fechado_por_nome", "text"],
@@ -116,6 +117,10 @@ describe("fechamento — catálogo de permissões e admin não fura (sem banco)"
     const rot = Object.fromEntries((pag?.sections ?? []).map((s) => [s.key, s.label]));
     expect(rot[FECHAR_CUSTO]).toBe("Fechar custo");
     expect(rot[FECHAR_PRECO]).toBe("Fechar preço");
+    // Lacrado (dez/2026): a 3ª chave de fechamento entra logo depois de fechar_preco, com o rótulo da tela.
+    expect(keys).toContain(FECHAR_LACRADO);
+    expect(keys.indexOf(FECHAR_LACRADO)).toBe(keys.indexOf(FECHAR_PRECO) + 1);
+    expect(rot[FECHAR_LACRADO]).toBe("Fechar/reabrir lacrado");
   });
 
   it("useAuth: ehPaginaSemBypassAdmin inclui as 2 chaves novas (admin não fura)", () => {
@@ -123,6 +128,7 @@ describe("fechamento — catálogo de permissões e admin não fura (sem banco)"
     const bloco = src.slice(src.indexOf("const ehPaginaSemBypassAdmin"), src.indexOf("const AuthContext"));
     expect(bloco).toContain(`"${FECHAR_CUSTO}"`);
     expect(bloco).toContain(`"${FECHAR_PRECO}"`);
+    expect(bloco).toContain(`"${FECHAR_LACRADO}"`); // a 5ª: Lacrado
   });
 });
 
