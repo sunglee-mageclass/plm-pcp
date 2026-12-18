@@ -67,7 +67,7 @@ O primeiro envio (produto ainda não enviado) não muda em nada.
 ### 4.4 Campo vazio depois de enviado
 - **Apagar um número** (número → vazio) num produto enviado é mudança de estoque; vai pelo caminho confirmado, e esse caminho exige conferência: **recusa**, mostrando as linhas — "depois de enviado não dá para deixar em branco; se não vai, digite 0". É a mesma regra do envio (vazio bloqueia, 0 vale).
 - **Linha que já estava vazia** (pode nascer num produto enviado quando alguém acrescenta um aviamento pelo Sheet, previsto no 64º): ela baixa 0 até alguém conferir. Salvar **sem** mexer em estoque continua permitido (dá para ajustar folhas); qualquer Salvar que mexa em estoque só passa com ela preenchida. A tela marca a linha como "falta conferir".
-- **Metragem:** a tela nunca manda vazio (vazio conserva o número gravado, como hoje). **Total de metragem zero** continua não passando, como já é hoje no Enviar/Reenviar (fato 10); o banco passa a recusar também, com a orientação "para desfazer o envio, use Voltar/Reverter o corte".
+- **Metragem:** a tela nunca manda vazio (vazio conserva o número gravado, como hoje). **Tudo zerado** (tecido, aviamento e insumo) continua não passando na janela, como hoje; revenda e produto só com aviamento/insumo têm tecido zero de propósito e seguem passando. A regra fica na tela, sem recusa nova no banco.
 
 ### 4.5 Casos pedidos
 

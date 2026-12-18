@@ -49,7 +49,7 @@ Fora isso, o que não tem autor é carga, deploy ou recálculo — nenhum outro 
 
 ### 4.1 Colunas novas em `audit_log` (só acrescenta; nada some)
 - `verbo` (texto curto: aprovou, confirmou, enviou, recebeu, lançou, fechou, reabriu, pagou, cancelou, baixou, salvou, criou, editou, excluiu…).
-- `txid` (número do Salvar): junta tudo o que a mesma ação gravou.
+- O grupo "mesma gravação" não precisa de coluna: sai da hora da linha, que já é igual para tudo o que uma gravação escreveu (o plano trocou o `txid` por isso). `salvar_id` junta as várias chamadas de uma função do servidor.
 - `modelo_id` (produto a que a linha pertence, quando houver) e `rotulo` (REF, nome, nº do pedido/OC, em texto) — é o que a lupa procura.
 - `origem`: `pessoa` | `sistema`, e `motivo` quando é sistema.
 As linhas de campos continuam exatamente como são; por isso `historico_modelo`, os extratos e o histórico do Desenvolvimento não mudam.
@@ -95,7 +95,7 @@ Sem regra que case, fica Criou / Editou / Excluiu. A lista fecha na Task 0 lendo
 
 ### 4.4 Sem enxurrada
 - Exemplo real: **Permissões de Usuário** são hoje o pior caso — 2.586 linhas em 30 dias, todas "criou/excluiu" sem conteúdo, porque cada Salvar apaga e regrava tudo. Passa a 1 registro por Salvar: "Alterou permissões de Fulana: +3, −2" com a lista, gravado por `set_user_permissions` (troca exata). **O gatilho por linha fica**, calado só durante essa função: excluir usuário apaga permissões por fora dela e precisa continuar deixando rastro.
-- **1 linha por gravação na tela:** as 16.652 linhas de 30 dias viram perto de 5.300 grupos (estimativa por pessoa + segundo; o número exato só existe depois da coluna nova). A tela mostra a ação ("Enviou para PCP · 14 alterações") e abre os detalhes. Atenção: o Salvar do Sheet do Planejamento são várias gravações seguidas; para aparecer como UM Salvar, o site manda um identificador do clique junto com o autor (mesmo caminho do §4.5). Sem ele, agrupa por gravação.
+- **1 linha por gravação na tela:** as 16.652 linhas de 30 dias são 9.266 gravações (medido: todas as linhas de uma gravação têm a mesma hora, a de início da transação, então o grupo é hora + pessoa e vale também para o passado). A tela mostra a ação ("Enviou para PCP · 14 alterações") e abre os detalhes. O Salvar do Sheet do Planejamento são várias gravações seguidas e aparece como linhas vizinhas; juntá-las num clique só fica fora.
 - Linhas de livro regravadas por rotina (ex.: `estoque_tecido_baixas` a cada baixa) ficam dentro do grupo da ação, nunca soltas.
 - Recálculos e acertos de deploy: `origem = sistema`, escondidos por padrão, com a chave "mostrar automáticos".
 
