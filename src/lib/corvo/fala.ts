@@ -169,6 +169,21 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
   return { contador, balao, precisaEscolher, blocos, pronto };
 }
 
+/** Os nomes citados: sem os vazios/só espaços e sem repetidos (sem diferenciar caixa), na ordem de chegada — ANTES do corte em 3. */
+function nomesDistintos(nomes: string[]): string[] {
+  const vistos = new Set<string>();
+  const out: string[] = [];
+  for (const bruto of nomes) {
+    const nome = bruto.trim();
+    if (!nome) continue;
+    const chave = nome.toLowerCase();
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    out.push(nome);
+  }
+  return out;
+}
+
 /** A frase de um item no bloco: o que o usuário pode fazer, a trava, ou a frase do dono (D6) de quem pode no lugar dele. */
 export function fraseItem(i: ItemFala): string {
   switch (i.situacao) {
@@ -177,7 +192,7 @@ export function fraseItem(i: ItemFala): string {
     case "travado":
       return i.motivo ?? "travado";
     case "sem_permissao": {
-      const n = i.quemPode.slice(0, MAX_NOMES_NA_FRASE);
+      const n = nomesDistintos(i.quemPode).slice(0, MAX_NOMES_NA_FRASE);
       switch (n.length) {
         case 0:
           return "Você não tem permissão para esse campo. Peça a um administrador da loja.";

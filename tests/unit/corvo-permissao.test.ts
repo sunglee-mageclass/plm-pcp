@@ -174,8 +174,8 @@ describe("usuarioPodeItem", () => {
 
 describe("itemEditavelAgora", () => {
   const LIVRE: TravasSheet = {
-    sheetSomenteLeitura: false, planBloqueado: false, devBloqueado: false, compartilhadoBloqueado: false,
-    enviadoCad: false, reprovado: false, custoFechado: false, travaIntegracao: new Set<string>(),
+    sheetSomenteLeitura: false, planBloqueado: false, devBloqueado: false, compartilhadoBloqueado: false, podeEditarDev: true,
+    enviadoCad: false, reprovado: false, custoFechado: false, varejoFechado: false, travaIntegracao: new Set<string>(),
   };
   const com = (o: Partial<TravasSheet>): TravasSheet => ({ ...LIVRE, ...o });
 
@@ -205,25 +205,53 @@ describe("itemEditavelAgora", () => {
     expect(itemEditavelAgora("grade_preenchida", t, { origem: "revenda" })).toEqual({ editavel: true, motivo: null });
   });
 
-  it("reprovado trava tudo do Sheet (campo, seção, botão, pseudo-chave), mas não a 'outra tela'", () => {
+  it("reprovado trava SÓ a REF e o Enviar à Explosão (o que a tela barra: `gateEnvio.reprovado` e `refVisivelFicha`); o resto do Sheet segue editável", () => {
     const t = com({ reprovado: true });
-    for (const k of ["categoria_definida", "tecido_planejado", "lancado", "enviado_cad", "peca_teste_aprovada", "servico_aprovado", "__sheet_plan", "ref"]) {
+    for (const k of ["ref", "enviado_cad"]) {
       expect(itemEditavelAgora(k, t), k).toEqual({ editavel: false, motivo: "travado porque o card está Reprovado" });
+    }
+    // a tela NÃO trava mais nada por Reprovado (`isReprovado` só abre o campo "Motivo do Cancelamento"): campo, seção, botão, pseudo-chave
+    for (const k of ["categoria_definida", "tecido_planejado", "aviamento_definido", "grade_preenchida", "cad_preenchido", "modelista_definido", "lancado", "ordem_criacao_enviada", "data_lancamento_preenchida", "preco_venda_preenchido", "servico_mo_preenchido", "peca_teste_aprovada", "servico_aprovado", "servico_mo_decidido", "__sheet_plan", "__sheet_dev", "__sheet_compartilhado"]) {
+      expect(itemEditavelAgora(k, t), k).toEqual({ editavel: true, motivo: null });
     }
     for (const k of ["enviado_para_pcp", "servico_finalizado", "cq_liberado", "direcionamento_feito"]) {
       expect(itemEditavelAgora(k, t), k).toEqual({ editavel: true, motivo: null });
     }
   });
 
-  it("custoFechado trava a M.O. e o preço de venda (as 2 do plano)", () => {
+  it("custoFechado trava M.O., BOM (tecidos/aviamentos), grade, CAD, aprovar M.O. e Enviar à Explosão — e NÃO o preço de venda", () => {
     const t = com({ custoFechado: true });
-    for (const k of ["servico_mo_preenchido", "preco_venda_preenchido"]) {
-      expect(itemEditavelAgora(k, t), k).toEqual({ editavel: false, motivo: "travado porque o custo está fechado" });
+    const trava = { editavel: false, motivo: "travado porque o custo está fechado" };
+    for (const k of ["servico_mo_preenchido", "tecido_planejado", "tecido_com_variante", "aviamento_definido", "grade_preenchida", "grade_todas_variantes", "cad_preenchido", "servico_aprovado", "servico_mo_decidido", "enviado_cad"]) {
+      expect(itemEditavelAgora(k, t), k).toEqual(trava);
     }
-    for (const k of ["categoria_definida", "data_lancamento_preenchida"]) {
+    // a grade do comprado (revenda/importado) também é dado da composição: trava junto
+    for (const origem of ["revenda", "importado"]) {
+      for (const k of ["grade_preenchida", "grade_todas_variantes"]) expect(itemEditavelAgora(k, t, { origem }), `${k} ${origem}`).toEqual(trava);
+    }
+    // o preço de venda NÃO é da composição: só `varejoFechado`/Integração o travam (PrecoTabela.tsx:150, RevendaSetores.tsx:87)
+    for (const k of ["preco_venda_preenchido", "categoria_definida", "data_lancamento_preenchida", "ficha_medida_anexada", "modelista_definido", "piloteiro_definido", "peca_teste_aprovada", "lancado", "ordem_criacao_enviada", "ref", "__sheet_dev"]) {
       expect(itemEditavelAgora(k, t), k).toEqual({ editavel: true, motivo: null });
     }
-    // (o T0 também lista custoFechado/varejoFechado/Integração para BOM, aprovar M.O. e preço — decisão do coordenador; o plano só cita estes 2)
+  });
+
+  it("preço de venda: só `varejoFechado` ou a Integração (`preco_venda`) o travam — com os motivos próprios", () => {
+    const k = "preco_venda_preenchido";
+    expect(itemEditavelAgora(k, com({ varejoFechado: true }))).toEqual({ editavel: false, motivo: "travado porque o preço de venda está fechado" });
+    expect(itemEditavelAgora(k, com({ travaIntegracao: new Set(["preco_venda"]) }))).toEqual({ editavel: false, motivo: "travado pela Integração" });
+    // fechado vence a Integração (a Obs da tela mostra "preço fechado" antes de "travado pela Integração")
+    expect(itemEditavelAgora(k, com({ varejoFechado: true, travaIntegracao: new Set(["preco_venda"]) })).motivo).toBe("travado porque o preço de venda está fechado");
+    // outra coluna da Integração, o custo fechado e a Reprovação NÃO travam o preço
+    expect(itemEditavelAgora(k, com({ travaIntegracao: new Set(["nome", "preco_anterior"]) }))).toEqual({ editavel: true, motivo: null });
+    expect(itemEditavelAgora(k, com({ custoFechado: true, reprovado: true }))).toEqual({ editavel: true, motivo: null });
+    // o preço do varejo fechado não trava mais nada (o ATACADO e o custo têm canais próprios)
+    for (const o of ["servico_mo_preenchido", "tecido_planejado", "categoria_definida"]) {
+      expect(itemEditavelAgora(o, com({ varejoFechado: true })), o).toEqual({ editavel: true, motivo: null });
+    }
+    // sem permissão (Planejamento bloqueado): editavel=false SEM motivo (a frase é a de permissão)
+    expect(itemEditavelAgora(k, com({ planBloqueado: true }))).toEqual({ editavel: false, motivo: null });
+    // a Integração do `preco_venda` só vale para esta chave
+    expect(itemEditavelAgora("data_lancamento_preenchida", com({ travaIntegracao: new Set(["preco_venda"]) }))).toEqual({ editavel: true, motivo: null });
   });
 
   it("Integração trava a REF ('travado pela Integração'); outra coluna do Set não trava a REF", () => {
@@ -264,24 +292,67 @@ describe("itemEditavelAgora", () => {
     expect(itemEditavelAgora("colecao_preenchida", com({ compartilhadoBloqueado: true }), { otb: true })).toEqual({ editavel: false, motivo: null });
   });
 
-  it("permissão que NÃO é Plan/Dev (Peça Teste, Serviços, aprovação de M.O.) ignora as travas de permissão do Sheet", () => {
+  it("Peça Teste tem permissão própria: ignora as travas de permissão do Sheet", () => {
     const t = com({ sheetSomenteLeitura: true, planBloqueado: true, devBloqueado: true, compartilhadoBloqueado: true });
-    for (const k of ["peca_teste_aprovada", "servico_aprovado", "servico_mo_decidido"]) {
-      expect(itemEditavelAgora(k, t), k).toEqual({ editavel: true, motivo: null });
+    expect(itemEditavelAgora("peca_teste_aprovada", t)).toEqual({ editavel: true, motivo: null });
+  });
+
+  it("aprovar M.O. (servico_aprovado/servico_mo_decidido): permissão PRÓPRIA, mas a trava do Sheet é a COMPARTILHADA (fieldset compartilhadoBloqueado, grupo só-leitura)", () => {
+    const sem = { editavel: false, motivo: null };
+    for (const k of ["servico_aprovado", "servico_mo_decidido"]) {
+      // a regra de PÁGINA continua só `producao_servico_aprovacao` (quem pode aprovar não muda)
+      expect(regraDoItem(k), k).toEqual(Q("producao_servico_aprovacao"));
+      // os botões Aprovar/Reprovar ficam desabilitados com o Sheet só-leitura e com a M.O. compartilhada bloqueada...
+      expect(itemEditavelAgora(k, com({ sheetSomenteLeitura: true })), `${k} sheetSomenteLeitura`).toEqual(sem);
+      expect(itemEditavelAgora(k, com({ compartilhadoBloqueado: true })), `${k} compartilhadoBloqueado`).toEqual(sem);
+      // ...e não olham o que é só do Planejamento ou só do Desenvolvimento
+      expect(itemEditavelAgora(k, com({ planBloqueado: true })), `${k} planBloqueado`).toEqual({ editavel: true, motivo: null });
+      expect(itemEditavelAgora(k, com({ devBloqueado: true })), `${k} devBloqueado`).toEqual({ editavel: true, motivo: null });
     }
   });
 
+  it("compartilhadoBloqueado COM permissão de Dev e card enviado = a trava pós-Explosão (a tela diz 'use o botão Editar'), não falta de permissão", () => {
+    const enviado = { editavel: false, motivo: "travado porque o card já foi enviado à Explosão" };
+    const t = com({ compartilhadoBloqueado: true, devBloqueado: true, podeEditarDev: true, enviadoCad: true });
+    for (const k of ["categoria_definida", "anexo_croqui", "__sheet_compartilhado", "servico_aprovado", "servico_mo_decidido"]) {
+      expect(itemEditavelAgora(k, t), k).toEqual(enviado);
+    }
+    expect(itemEditavelAgora("grade_preenchida", t, { origem: "revenda" })).toEqual(enviado);
+    // sem permissão de Dev o bloqueio é de PERMISSÃO (motivo null); sem o card enviado também não é a trava do envio
+    expect(itemEditavelAgora("categoria_definida", { ...t, podeEditarDev: false })).toEqual({ editavel: false, motivo: null });
+    expect(itemEditavelAgora("categoria_definida", { ...t, enviadoCad: false })).toEqual({ editavel: false, motivo: null });
+    // quem edita o Planejamento nunca cai aqui (compartilhadoBloqueado=false): editável
+    expect(itemEditavelAgora("categoria_definida", com({ devBloqueado: true, podeEditarDev: true, enviadoCad: true }))).toEqual({ editavel: true, motivo: null });
+  });
+
+  it("devBloqueado por FALTA DE PERMISSÃO de Dev (`podeEditarDev=false`) com o card enviado: motivo null — a frase de permissão prevalece sobre 'enviado'", () => {
+    const t = com({ enviadoCad: true, devBloqueado: true, podeEditarDev: false });
+    for (const k of ["modelista_definido", "tecido_planejado", "grade_preenchida", "cad_preenchido", "ficha_medida_anexada", "enviado_cad", "ref", "__sheet_dev"]) {
+      expect(itemEditavelAgora(k, t), k).toEqual({ editavel: false, motivo: null });
+    }
+    // com a permissão (e o 'Editar' ainda não apertado) a causa é o envio
+    expect(itemEditavelAgora("modelista_definido", { ...t, podeEditarDev: true })).toEqual({ editavel: false, motivo: "travado porque o card já foi enviado à Explosão" });
+  });
+
   it("outra tela e chave desconhecida/texto: editável, sem motivo — qualquer trava", () => {
-    const tudo = com({ sheetSomenteLeitura: true, planBloqueado: true, devBloqueado: true, compartilhadoBloqueado: true, enviadoCad: true, reprovado: true, custoFechado: true, travaIntegracao: new Set(["ref"]) });
+    const tudo = com({ sheetSomenteLeitura: true, planBloqueado: true, devBloqueado: true, compartilhadoBloqueado: true, podeEditarDev: false, enviadoCad: true, reprovado: true, custoFechado: true, varejoFechado: true, travaIntegracao: new Set(["ref", "preco_venda"]) });
     for (const k of ["enviado_para_pcp", "separar_enviar_preenchido", "servico_finalizado", "grade_cortada_lancada", "cq_confirmado", "cq_pos_confirmado", "cq_liberado", "direcionamento_feito", "chave_que_nao_existe", "constructor"]) {
       expect(itemEditavelAgora(k, tudo), k).toEqual({ editavel: true, motivo: null });
     }
   });
 
-  it("precedência dos motivos: Reprovado > enviado à Explosão > custo fechado > Integração > permissão", () => {
-    expect(itemEditavelAgora("tecido_planejado", com({ reprovado: true, enviadoCad: true, devBloqueado: true })).motivo).toBe("travado porque o card está Reprovado");
+  it("precedência dos motivos: Reprovado > custo/preço fechado > enviado à Explosão > Integração > permissão", () => {
+    // Reprovado só vale para REF e Enviar à Explosão; aí vence tudo
+    expect(itemEditavelAgora("enviado_cad", com({ reprovado: true, custoFechado: true, enviadoCad: true, devBloqueado: true })).motivo).toBe("travado porque o card está Reprovado");
+    expect(itemEditavelAgora("ref", com({ reprovado: true, enviadoCad: true, devBloqueado: true, travaIntegracao: new Set(["ref"]) })).motivo).toBe("travado porque o card está Reprovado");
+    // custo fechado vence o envio: a ficha faz `custoFechado` antes de permissão e de "enviado" (`useFichaTecnica`), a grade do comprado idem
+    expect(itemEditavelAgora("tecido_planejado", com({ custoFechado: true, enviadoCad: true, devBloqueado: true })).motivo).toBe("travado porque o custo está fechado");
+    expect(itemEditavelAgora("grade_preenchida", com({ custoFechado: true, enviadoCad: true, devBloqueado: true }), { origem: "revenda" }).motivo).toBe("travado porque o custo está fechado");
+    expect(itemEditavelAgora("servico_mo_preenchido", com({ custoFechado: true, planBloqueado: true })).motivo).toBe("travado porque o custo está fechado");
+    // enviado vence a Integração; a Integração vence a permissão
     expect(itemEditavelAgora("ref", com({ enviadoCad: true, devBloqueado: true, travaIntegracao: new Set(["ref"]) })).motivo).toBe("travado porque o card já foi enviado à Explosão");
-    expect(itemEditavelAgora("preco_venda_preenchido", com({ custoFechado: true, planBloqueado: true })).motivo).toBe("travado porque o custo está fechado");
     expect(itemEditavelAgora("ref", com({ devBloqueado: true, travaIntegracao: new Set(["ref"]) })).motivo).toBe("travado pela Integração");
+    // preço fechado vence a Integração
+    expect(itemEditavelAgora("preco_venda_preenchido", com({ varejoFechado: true, travaIntegracao: new Set(["preco_venda"]), planBloqueado: true })).motivo).toBe("travado porque o preço de venda está fechado");
   });
 });

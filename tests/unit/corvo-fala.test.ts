@@ -10,6 +10,7 @@ import {
   falaDoCorvo, fraseItem, type EstadoCorvo, type ItemFala,
 } from "@/lib/corvo/fala";
 import type { DestinoCorvo, DestinosCorvo } from "@/lib/corvo/destinos";
+import { gravarDestinoLembrado, lerDestinoLembrado } from "@/lib/corvo/prefs";
 import type { AcaoDrop } from "@/lib/kanban-auto";
 
 const item = (label: string, over: Partial<ItemFala> = {}): ItemFala => ({
@@ -77,6 +78,48 @@ describe("falaDoCorvo — escolher o destino", () => {
   });
 });
 
+describe("falaDoCorvo — o destino em jogo: o ★ é seguir[0]", () => {
+  // na T1 o ★ (`estrela`) é sempre o 1º de `seguir` (o de menos pendências); a fala usa a POSIÇÃO, nunca o rótulo/ordem alfabética
+  const ESTRELA = dest("aprovado", "Aprovado", { estrela: true });
+  const OUTRO = dest("prova", "Prova de Roupa I");
+
+  it("2+ destinos SEM escolha: o bloco, o contador e o balão de pendência falam do seguir[0], não do outro", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([ESTRELA, OUTRO], [STAND_BY]), itensDestino: itens("A", "B") }));
+    expect(f.blocos.map((b) => b.titulo)).toEqual(['Para ir para "Aprovado"']);
+    expect(f.contador).toBe(2); // os itens do ★ (`itensDestino` é o do destino em jogo)
+    // o balão pergunta (precisaEscolher) em vez de listar os itens do ★
+    expect(f.balao).toBe("Este card pode seguir para 2 lugares. Toque em mim e me diga para onde vai!");
+  });
+
+  it("o destino MANUAL nunca é o ★: sem `seguir` e sem escolha, não há bloco de destino", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([], [STAND_BY, dest("reprovado", "Reprovado")]), itensDestino: itens("X") }));
+    expect(f.blocos).toEqual([]);
+    expect(f.contador).toBe(0);
+  });
+
+  it("escolha que não existe mais (nem em `seguir` nem em `manuais`): recua para o ★ — o bloco é o do seguir[0]", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([ESTRELA, OUTRO], [STAND_BY]), destinoEscolhido: "coluna_que_sumiu", itensDestino: itens("A") }));
+    expect(f.blocos.map((b) => b.titulo)).toEqual(['Para ir para "Aprovado"']);
+    expect(f.contador).toBe(1);
+    // (o `precisaEscolher` desse caso não é contrato: o hook nunca passa escolha inexistente — `lerDestinoLembrado` devolve null; ver o teste de fluxo abaixo)
+  });
+
+  it("fluxo do hook: o destino lembrado sumiu da lista -> `lerDestinoLembrado` devolve null -> o corvo volta a PERGUNTAR e fala do ★", () => {
+    const lembrado = gravarDestinoLembrado([], "m1", "prova", "desenho");
+    // o destino lembrado ("prova") ainda existe: o corvo usa a escolha
+    const valido = lerDestinoLembrado(lembrado, "m1", "desenho", ["aprovado", "prova"]);
+    expect(valido).toBe("prova");
+    expect(falaDoCorvo(est({ destinos: destinos([ESTRELA, OUTRO]), destinoEscolhido: valido, itensDestino: itens("A") })).blocos[0].titulo).toBe('Para ir para "Prova de Roupa I"');
+    // a config da loja mudou e "prova" não é mais destino: a escolha antiga não vale
+    const sumiu = lerDestinoLembrado(lembrado, "m1", "desenho", ["aprovado", "stand_by"]);
+    expect(sumiu).toBeNull();
+    const f = falaDoCorvo(est({ destinos: destinos([ESTRELA, dest("c", "C")], [STAND_BY]), destinoEscolhido: sumiu, itensDestino: itens("A", "B") }));
+    expect(f.precisaEscolher).toBe(true);
+    expect(f.blocos.map((b) => b.titulo)).toEqual(['Para ir para "Aprovado"']);
+    expect(f.balao).toBe("Este card pode seguir para 2 lugares. Toque em mim e me diga para onde vai!");
+  });
+});
+
 describe("falaDoCorvo — o que falta (destino único)", () => {
   const um = (labels: string[], o: Partial<EstadoCorvo> = {}) => falaDoCorvo(est({ destinos: destinos([PROVA]), itensDestino: itens(...labels), ...o }));
 
@@ -141,6 +184,32 @@ describe("falaDoCorvo — explosão, ordem, lançar (blocos e quem fala)", () =>
     expect(f.blocos.map((b) => b.id)).toEqual(["ordem"]);
     expect(f.blocos[0].titulo).toBe("Para enviar a Ordem de Criação");
     expect(f.pronto).toBeNull();
+  });
+
+  it("fora do kanban SEM pendência de ordem, mas com a Explosão pendente: o ativo é a Explosão (destinos seguem ignorados)", () => {
+    const f = falaDoCorvo(est({
+      fase: "fora_kanban", explosao: itens("X", "Y"), lancar: itens("L1"), destinos: destinos([PROVA, APROVADO]), itensDestino: itens("D1"), acaoDestino: "fixar",
+    }));
+    expect(f.precisaEscolher).toBe(false);
+    expect(f.contador).toBe(2);
+    expect(f.balao).toBe("Faltam 2 para enviar à Explosão: X e Y.");
+    expect(f.blocos.map((b) => b.id)).toEqual(["explosao", "lancar"]);
+    expect(f.pronto).toBeNull();
+  });
+
+  it("fora do kanban SEM ordem e SEM Explosão, com pendência de lançar: o ativo é o lançamento", () => {
+    const f = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens("Data", "CQ", "M.O."), destinos: destinos([PROVA]), itensDestino: itens("D1"), acaoDestino: "fixar" }));
+    expect(f.contador).toBe(3);
+    expect(f.balao).toBe("Faltam 3 para lançar: Data, CQ e M.O..");
+    expect(f.blocos.map((b) => b.id)).toEqual(["lancar"]);
+    expect(f.pronto).toBeNull();
+  });
+
+  it("fora do kanban com Ordem E Explosão pendentes: a Ordem vem primeiro", () => {
+    const f = falaDoCorvo(est({ fase: "fora_kanban", ordem: itens("Status"), explosao: itens("X"), lancar: itens("L1") }));
+    expect(f.contador).toBe(1);
+    expect(f.balao).toBe("Falta 1 para enviar a Ordem de Criação: Status.");
+    expect(f.blocos.map((b) => b.id)).toEqual(["ordem", "explosao", "lancar"]);
   });
 
   it("fora do kanban sem pendência de ordem: nada a dizer", () => {
@@ -263,6 +332,16 @@ describe("fraseItem [RF-3] — frases do dono (D6) literais", () => {
 
   it("mais de 3 nomes (a RPC corta em 3): usa só os 3 primeiros", () => {
     expect(fraseItem(semPermissao(["Gleice", "Marina", "Paulo", "Ana"]))).toBe(
+      "Você não tem permissão para esse campo, mas Gleice, Marina ou Paulo podem, pede para uma delas!",
+    );
+  });
+
+  it("nomes vazios, só espaços e repetidos não contam (nem ocupam um dos 3 lugares)", () => {
+    expect(fraseItem(semPermissao(["", "  ", "\t"]))).toBe("Você não tem permissão para esse campo. Peça a um administrador da loja.");
+    expect(fraseItem(semPermissao(["Gleice", "Gleice"]))).toBe("Você não tem permissão para esse campo, mas Gleice tem, pede para a Gleice!");
+    expect(fraseItem(semPermissao(["", "Gleice", " gleice ", "Marina"]))).toBe("Você não tem permissão para esse campo, mas Gleice ou Marina podem, pede para uma das duas!");
+    // repetidos saem ANTES do corte em 3: o 4º nome distinto ainda é o 3º citado
+    expect(fraseItem(semPermissao(["Gleice", "Gleice", "Marina", "", "Paulo", "Ana"]))).toBe(
       "Você não tem permissão para esse campo, mas Gleice, Marina ou Paulo podem, pede para uma delas!",
     );
   });

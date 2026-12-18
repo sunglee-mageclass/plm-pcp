@@ -120,28 +120,53 @@ export function usuarioPodeItem(
 
 /**
  * As travas do Sheet NO MOMENTO (montadas pelo hook da T5 com os valores de `PlanejamentoDetail`):
- * `sheetSomenteLeitura`/`planBloqueado`/`devBloqueado`/`compartilhadoBloqueado` são as de `resolverPermissoesSheet` — `devBloqueado`
- * JÁ embute o "enviado à Explosão sem apertar Editar" (`!podeEditarDev || (enviadoCad && !editandoDev)`); `enviadoCad` é o `enviado_cad`
- * CRU do card; `reprovado` = status Reprovado; `custoFechado` = Fechamento do custo; `travaIntegracao` = colunas travadas pela Integração.
+ * `sheetSomenteLeitura`/`planBloqueado`/`devBloqueado`/`compartilhadoBloqueado` são as de `resolverPermissoesSheet`.
+ *   • `podeEditarDev` = `canEdit("criacao_desenvolvimento")` (o `podeEditarDev` do Sheet). `devBloqueado` mistura DUAS causas —
+ *     `!podeEditarDev || (enviadoCad && !editandoDev)` — e só `podeEditarDev` as separa: sem ele o corvo diria "travado porque o card já
+ *     foi enviado à Explosão" (e mandaria apertar "Editar") a quem NÃO tem a permissão (a tela, `motivoTravaDev`, dá a falta de
+ *     permissão prioridade). Com `podeEditarDev=false` o bloqueio é de PERMISSÃO: `editavel:false` e `motivo:null`.
+ *   • `compartilhadoBloqueado` (= `!(podeEditarPlanejamento || !devBloqueado)`) com `podeEditarDev=true` só pode vir do envio à Explosão
+ *     (a tela: "use o botão Editar"); com `podeEditarDev=false`, de falta de permissão.
+ *   • `enviadoCad` é o `enviado_cad` CRU do card.
+ *   • `reprovado` = o card está Reprovado NA POSIÇÃO QUE O GATE LÊ: `ehReprovadoNoGate(status_desenvolvimento, status_planejamento)`
+ *     (`src/lib/reprovado.ts`), a mesma regra de `gateEnvioExplosao().reprovado` e de `refVisivelFicha`. NÃO é `kanbanCard.isReprovado`
+ *     (`useFichaKanban.ts`: só o status do Dev, só para abrir o "Motivo do Cancelamento"). Só trava `ref` e `enviado_cad`.
+ *   • `custoFechado` = Fechamento do custo (`estaFechado(fechamento.custo)`); `varejoFechado` = Fechamento do preço VAREJO
+ *     (`estaFechado(fechamento.preco_varejo)`) — o preço de venda NÃO trava pelo custo fechado.
+ *   • `travaIntegracao` = as colunas travadas pela Integração (`travaIntegracao` do Sheet; só `ref` e `preco_venda` são lidas aqui).
  */
 export type TravasSheet = {
   sheetSomenteLeitura: boolean;
   planBloqueado: boolean;
   devBloqueado: boolean;
   compartilhadoBloqueado: boolean;
+  podeEditarDev: boolean;
   enviadoCad: boolean;
   reprovado: boolean;
   custoFechado: boolean;
+  varejoFechado: boolean;
   travaIntegracao: ReadonlySet<string>;
 };
 
 const MOTIVO_ENVIADO = "travado porque o card já foi enviado à Explosão";
 const MOTIVO_REPROVADO = "travado porque o card está Reprovado";
 const MOTIVO_CUSTO_FECHADO = "travado porque o custo está fechado";
+const MOTIVO_PRECO_FECHADO = "travado porque o preço de venda está fechado";
 const MOTIVO_INTEGRACAO = "travado pela Integração";
 
-/** Itens que o `custoFechado` trava (a M.O. e o preço de venda). */
-const TRAVADOS_PELO_CUSTO_FECHADO: ReadonlySet<string> = new Set(["servico_mo_preenchido", "preco_venda_preenchido"]);
+/**
+ * Itens que o `custoFechado` trava na tela: a ficha (`ficha.podeEditar` ← `useFichaTecnica`: tecidos, aviamentos, CAD e a grade do
+ * interno), a grade do comprado (`motivoGradeSomenteLeitura`), o Enviar à Explosão (`motivoEnvioBloqueado`) e a M.O. (valor e
+ * Aprovar/Reprovar: `moReadOnly` + `fieldset disabled={custoFechado}`). O PREÇO DE VENDA NÃO entra: ele trava por `varejoFechado`/Integração.
+ */
+const TRAVADOS_PELO_CUSTO_FECHADO: ReadonlySet<string> = new Set([
+  "servico_mo_preenchido", "servico_aprovado", "servico_mo_decidido",
+  "tecido_planejado", "tecido_com_variante", "aviamento_definido", "grade_preenchida", "grade_todas_variantes", "cad_preenchido",
+  "enviado_cad",
+]);
+
+/** Itens que o status Reprovado trava na tela: o Enviar à Explosão (`gateEnvio.reprovado`) e a REF (`refVisivelFicha`). Mais nada. */
+const TRAVADOS_PELO_REPROVADO: ReadonlySet<string> = new Set(["ref", "enviado_cad"]);
 
 /**
  * Itens que NÃO são condição do catálogo mas têm trava própria. `ref` é a pendência "escrever a REF" do Enviar à Explosão: campo do
@@ -151,7 +176,24 @@ const ITEM_EXTRA: Record<string, { classe: ClasseTrava; integracao: string }> = 
   ref: { classe: "dev", integracao: "ref" },
 };
 
+/** Coluna da Integração que trava o item (os que são condição do catálogo; a do `ref` está em `ITEM_EXTRA`). */
+const INTEGRACAO_DO_ITEM: Record<string, string> = {
+  preco_venda_preenchido: "preco_venda",
+};
+
 type ClasseTrava = "plan" | "dev" | "compartilhado";
+
+/**
+ * Itens cuja PERMISSÃO é de outra página mas cuja trava no Sheet é a de uma classe: Aprovar/Reprovar M.O. vive dentro do editor de M.O.
+ * (`fieldset disabled={compartilhadoBloqueado}`, dentro do grupo `disabled={sheetSomenteLeitura}`), então some com o Sheet só-leitura e com a
+ * M.O. compartilhada bloqueada — mesmo sendo `producao_servico_aprovacao` quem decide se o botão existe.
+ */
+const CLASSE_FORCADA: Record<string, ClasseTrava> = {
+  servico_aprovado: "compartilhado",
+  servico_mo_decidido: "compartilhado",
+};
+
+const tem = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
 /** Qual trava de PERMISSÃO do Sheet olha esta regra: plan-only → plan; dev-only → dev; as duas → compartilhado; outra página → nenhuma. */
 function classeDaRegra(r: RegraPagina): ClasseTrava | null {
@@ -165,25 +207,35 @@ function classeDaRegra(r: RegraPagina): ClasseTrava | null {
 }
 
 /**
- * O item está editável AGORA? `motivo` (PT) só quando é uma TRAVA (reprovado, enviado, custo fechado, Integração); quando é falta de
- * PERMISSÃO (`planBloqueado`/`devBloqueado`/`compartilhadoBloqueado`/`sheetSomenteLeitura`) devolve `editavel: false` com `motivo: null` —
+ * O item está editável AGORA? `motivo` (PT) só quando é uma TRAVA (reprovado, custo/preço fechado, enviado, Integração); quando é falta
+ * de PERMISSÃO (`planBloqueado`/`devBloqueado`/`compartilhadoBloqueado`/`sheetSomenteLeitura`) devolve `editavel: false` com `motivo: null` —
  * quem fala disso é a frase "você não tem permissão…" (`fraseItem`, a partir de `usuarioPodeItem`).
- * Precedência: Reprovado > enviado à Explosão (só chave do Desenvolvimento, e só se o `devBloqueado` o confirma) > custo fechado >
- * Integração > permissão. Item cumprido em OUTRA tela e chave desconhecida: sempre editável (o Sheet não os trava).
+ * Precedência: Reprovado (só `ref`/`enviado_cad`) > custo fechado / preço de venda fechado > enviado à Explosão > Integração > permissão.
+ * (Custo fechado vem ANTES do envio porque a tela faz assim: `motivoSomenteLeitura` da ficha e a grade do comprado.) "Enviado" só vale
+ * com `podeEditarDev` (senão a causa é a permissão) e só nas classes `dev` e `compartilhado`. Item cumprido em OUTRA tela e chave
+ * desconhecida: sempre editável (o Sheet não os trava).
+ *
+ * ⚠️ `editavel:false` + `motivo:null` pode coincidir com `usuarioPodeItem=true`: aprovar M.O. por quem só tem
+ * `producao_servico_aprovacao` (Sheet só-leitura para ele) ou o mesmo caso de `compartilhadoBloqueado` — não é "sem permissão para o campo".
  */
 export function itemEditavelAgora(key: string, t: TravasSheet, ctx?: CtxItem): { editavel: boolean; motivo: string | null } {
   const ok = { editavel: true, motivo: null };
   if (alvoDaCondicao(key).tipo === "outra_tela") return ok;
 
-  const extra = Object.prototype.hasOwnProperty.call(ITEM_EXTRA, key) ? ITEM_EXTRA[key] : undefined;
+  const extra = tem(ITEM_EXTRA, key) ? ITEM_EXTRA[key] : undefined;
   const regra = regraDoItem(key, ctx);
   if (!regra && !extra) return ok;
-  const classe: ClasseTrava | null = extra ? extra.classe : regra ? classeDaRegra(regra) : null;
+  const classe: ClasseTrava | null = extra ? extra.classe : tem(CLASSE_FORCADA, key) ? CLASSE_FORCADA[key] : regra ? classeDaRegra(regra) : null;
 
-  if (t.reprovado) return { editavel: false, motivo: MOTIVO_REPROVADO };
-  if (classe === "dev" && t.enviadoCad && t.devBloqueado) return { editavel: false, motivo: MOTIVO_ENVIADO };
+  if (t.reprovado && TRAVADOS_PELO_REPROVADO.has(key)) return { editavel: false, motivo: MOTIVO_REPROVADO };
   if (t.custoFechado && TRAVADOS_PELO_CUSTO_FECHADO.has(key)) return { editavel: false, motivo: MOTIVO_CUSTO_FECHADO };
-  if (extra && t.travaIntegracao.has(extra.integracao)) return { editavel: false, motivo: MOTIVO_INTEGRACAO };
+  if (t.varejoFechado && key === "preco_venda_preenchido") return { editavel: false, motivo: MOTIVO_PRECO_FECHADO };
+  if (t.enviadoCad && t.podeEditarDev) {
+    const travaDoEnvio = classe === "dev" ? t.devBloqueado : classe === "compartilhado" ? t.compartilhadoBloqueado : false;
+    if (travaDoEnvio) return { editavel: false, motivo: MOTIVO_ENVIADO };
+  }
+  const colunaIntegracao = extra ? extra.integracao : tem(INTEGRACAO_DO_ITEM, key) ? INTEGRACAO_DO_ITEM[key] : undefined;
+  if (colunaIntegracao !== undefined && t.travaIntegracao.has(colunaIntegracao)) return { editavel: false, motivo: MOTIVO_INTEGRACAO };
 
   if (classe !== null && t.sheetSomenteLeitura) return { editavel: false, motivo: null };
   const bloqueadoPorPermissao =
