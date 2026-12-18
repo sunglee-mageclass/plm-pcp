@@ -45,7 +45,7 @@ while IFS= read -r sig; do
   sig_sem_schema="${sig#public.}"   # o regprocedure::text do banco omite "public." (está no search_path)
   atual="$(sed -n "s#^-- $(printf '%s' "$sig_sem_schema" | sed 's/[][\.*^$/]/\\&/g') md5=\([0-9a-f]\{32\}\) .*#\1#p" "$OUT/funcoes-antes.sql" | head -1)"
   [ -n "$atual" ] || continue
-  primeira_antes="$(pins_blob_ida | awk -F'|' -v s="$sig" '$1=="FN" && $3==s {print $4; exit}')"
+  primeira_antes="$(pins_blob_ida | awk -F'|' -v s="$sig" '$1=="FN" && $3==s && !achou {print $4; achou=1}')"
   if [ "$atual" = "$primeira_antes" ]; then N_ANTES=$((N_ANTES + 1)); else N_OUTRO=$((N_OUTRO + 1)); fi
 done <<<"$SIGS"
 echo "OK $N funções, $(wc -l < "$OUT/funcoes-antes.sql" | tr -d ' ') linhas. md5 = ANTES da cadeia: $N_ANTES; outro (já aplicada, parcial ou diferente): $N_OUTRO."
