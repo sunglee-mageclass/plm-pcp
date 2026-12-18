@@ -6,6 +6,8 @@ Desenho aprovado pelo dono em 18/dez/2026 (opção A da permissão). Deploy: 64�
 
 Pergunta: no produto comprado (Acabado e Importado) lacrado, a grade PEDIDA dentro da OC continua editável? Resposta: **"se estiver lacrado, isso não deve ser editável"**. A grade pedida da OC também trava; para mudar o pedido, é preciso reabrir o lacrado. Continuam livres a recebida, o defeito, o recebimento e a grade real.
 
+**Detalhado em 18/dez.** As regras estão no item "Pedido de compra do comprado" da seção Comportamento, abaixo; o mecanismo, os testes e o deploy estão no plano (`docs/superpowers/plans/2026-12-18-lacrado-fechar-trava-grade.md`: D4, D12, D13, D14, D15, Task 2B, Task 8, Task 9 e Task 10). Este arquivo já está inteiro na versão nova.
+
 ## Pedido e motivo
 
 Palavras do dono: "existe um campo lacrado sim ou não; ele deve ser um botão de fechar/fechado e se fechado, deve mudar o status para lacrado (ter mais uma opção em status) e quando está lacrado, a grade não poderá ser editada sendo possível apenas a grade real que vem depois só". Sobre a permissão: "ninguém reabre a grade por engano depois que o PCP começou".
@@ -45,6 +47,15 @@ Lacrado é o sinal para o PCP começar: a partir dali a grade planejada é defin
 - **Reprovado vence:** produto lacrado que for reprovado depois aparece como Reprovado; o lacre permanece.
 - **Grade travada:** a planejada do produto (cor × tamanho, total e grade programada, se ela mudar a planejada) em todas as portas: Sheet do Planejamento, Plan. Tecido (inclusive replicar/derivar do plano), Produto Acabado/Importado, importação, edição em massa e CAD/Explosão. Trava por gatilho no banco, atravessando RPC DEFINER; a tela só espelha. Salvar outros campos do produto continua funcionando com a mesma grade no payload.
 - **Grade real livre:** CQ, PCP/Serviços, Direcionamento, recebimento de OC, corte e reversões funcionam como hoje.
+- **Pedido de compra do comprado (decisão de 18/dez, 13h55):** no produto Acabado ou Importado lacrado, dentro da OC:
+  - a grade PEDIDA e a quantidade total daquele produto não mudam; na tela ficam em cinza com "Pedido travado: produto lacrado por Fulano. Para mudar o pedido, reabra o lacrado.";
+  - tirar o produto da OC e excluir a OC são recusados (é mudar o pedido); reabre-se o lacrado antes;
+  - recebida, defeito, dados do recebimento, "Marcar como recebido", valor unitário e desconto continuam livres; o status da OC muda sozinho no recebimento, como hoje;
+  - OC com vários produtos: só o produto lacrado trava; os outros continuam editáveis e o Salvar deles passa;
+  - produto já lacrado ainda pode entrar num pedido ("Fazer pedido", "Adicionar produto", vincular) quando o pedido nasce igual à grade lacrada do card; se nasceria diferente, é recusado com o motivo (reabrir, acertar, fechar de novo). Bloquear o primeiro pedido tornaria o lacrado inútil para o comprado;
+  - pedido que já existia e era diferente da grade do card na hora do lacre fica congelado como está;
+  - na tela do produto (Produto Acabado/Importado), proporção, quantidade total e quantidade por cor também travam, na tela e no banco, porque é delas que o pedido nasce;
+  - item de OC sem produto e produto sem card não têm lacrado: seguem livres.
 - **Plan. Tecido:** a linha de card lacrado fica só leitura na grade e diz por quê. Salvar o plano com outros cards não pode falhar por causa de um card lacrado cuja grade não mudou.
 - **Cores:** tirar cor que tem grade conta como mudar a grade e é recusado.
 - **Duplicar, nova versão e replicar:** nascem abertos, como hoje.
@@ -59,7 +70,7 @@ Travar outros campos do produto, mudar a trava de custo, exigir Lacrado em etapa
 
 ## Deploy
 
-Produtos já marcados "Sim" em produção passam a ter a grade travada. O Passo 0 conta quantos são e o dono vê o número antes de liberar (na cópia local: 0). Sem autor/hora retroativos: aparecem como "Fechado", sem nome inventado. A permissão nova nasce só para quem o dono escolher; super admin passa, como no fechamento de custo.
+Produtos já marcados "Sim" em produção passam a ter a grade travada, e os comprados entre eles passam a ter o pedido em aberto travado. O Passo 0 conta quantos são (lacrados, e OCs em aberto com produto lacrado) e o dono vê os números antes de liberar (na cópia local: 0). Sem autor/hora retroativos: aparecem como "Fechado", sem nome inventado. A permissão nova nasce só para quem o dono escolher; super admin passa, como no fechamento de custo.
 
 ## A cargo de quem constrói
 
