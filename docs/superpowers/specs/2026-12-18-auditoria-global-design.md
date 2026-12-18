@@ -127,7 +127,7 @@ Continua: super admin vê tudo; admin da loja vê a sua. Linhas sem loja só o s
 
 ### 4.10 Falha de auditoria: não fica mais em silêncio
 - Opção A (hoje): engole. Opção B: qualquer falha derruba o Salvar — um defeito na auditoria pararia a fábrica.
-- **Escolhida:** a falha continua sem derrubar o Salvar comum, mas passa a ser anotada numa tabela de falhas (tabela, operação, erro, pessoa, hora) e aparece como alerta para o super admin. Para uma lista curta de ações críticas a regra inverte: **sem registro, a ação não acontece** (§9, pergunta 2).
+- **Escolhida:** a falha continua sem derrubar o Salvar comum, mas passa a ser anotada numa tabela de falhas (tabela, operação, erro, pessoa, hora) e aparece como alerta para o super admin. Para uma lista curta de ações críticas a regra inverte: **sem registro, a ação não acontece** (§9, decidido pelo dono).
 
 ## 5. Banco antes do site, e a volta
 1. Banco, 1º tempo: colunas novas (nulas), tabela de falhas, `_audit_verbo`, `_audit_acao`, troca exata de `fn_audit` e `_audit_evento_secao` (guarda md5 ANTES/DEPOIS), gatilhos nas tabelas-raiz novas (horário calmo, trava de milissegundos), seções novas. O site antigo segue igual: só passa a haver mais informação gravada.
@@ -150,7 +150,7 @@ Desfazer uma ação a partir da Auditoria; alertas por e-mail; registro de leitu
 
 ## 9. Perguntas ao dono (2)
 1. **Quem pode ver a Auditoria?** Hoje só administradores. *Recomendo:* manter assim e criar a permissão "Ver Auditoria", que só você dá a quem quiser.
-2. **Se o registro falhar numa ação crítica, a ação deve ser barrada?** *Recomendo sim,* só para: baixa de estoque, pagar parcela, fechar/reabrir custo, preço e lacrado, e mexer em usuário/permissão. No resto, o trabalho continua e o super admin recebe o alerta.
+2. **Se o registro falhar numa ação crítica, a ação deve ser barrada?** **RESPONDIDA em 18/dez: SIM, só nas críticas; as outras seguem, com alerta para o super admin.** Lista: baixa de estoque, pagar parcela, fechar/reabrir custo, preço e lacrado, e mexer em usuário/permissão. No resto, o trabalho continua e o super admin recebe o alerta.
 
 ## 10. O que o levantamento errou e o que não conferi
 - **Errado:** "não existe RPC de fechar no site" — existem `fechar_custo`, `fechar_preco` e as de reabrir, chamadas por nome em variável (`FechamentoBarra.tsx`); a lista de 230 RPCs não vê as 16 chamadas desse tipo. A coluna "tabelas" da tabela de RPCs tem palavras soltas ("de", "set", "em") e não serve de base. "Produto Acabado 3/3 sem autor, mas com nome" não bate: em dezembro nenhuma linha sem id tem nome.
