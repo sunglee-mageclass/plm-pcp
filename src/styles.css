@@ -222,6 +222,12 @@
   /* Divergente (Δ medida×meta): abaixo/negativo = navy; acima/positivo = vermelho. */
   --chart-diverge-neg: var(--primary);
   --chart-diverge-pos: var(--destructive);
+
+  /* Corvo do Sheet (mascote, direção A "geométrico", 17/dez) — as 3 cores do desenho: corpo, brilho das facetas e bico/patas.
+     O olho usa --warning (a mesma cor dos avisos "falta") e o brilho do olho, --card; ver CorvoSvg.tsx. */
+  --corvo: oklch(0.2 0.03 265);
+  --corvo-sheen: oklch(0.34 0.07 255);
+  --corvo-bico: oklch(0.72 0.13 70);
 }
 
 .dark {
@@ -299,6 +305,11 @@
   --chart-age-2: oklch(0.68 0.12 68);
   --chart-age-3: oklch(0.76 0.13 60);
   --chart-age-4: oklch(0.84 0.13 52);
+
+  /* Corvo do Sheet — escuro: corpo mais fundo e brilho/bico mais claros p/ ler contra --muted escuro. */
+  --corvo: oklch(0.12 0.02 265);
+  --corvo-sheen: oklch(0.36 0.08 255);
+  --corvo-bico: oklch(0.76 0.13 70);
 }
 
 
@@ -565,3 +576,26 @@
   min-width: 40px;
 }
 .scroll-x-visivel::-webkit-scrollbar-thumb:hover { background: var(--foreground); background-clip: content-box; }
+
+/* Corvo do Sheet (mascote) — o corvo "respira" (corvo-bob) e o campo para onde ele voa ganha um anel âmbar tracejado que pulsa por ~3 s
+   (`.corvo-anel` é posto/tirado por `useVooDoCorvo` direto no elemento marcado com `data-corvo-alvo`/`data-secao`). */
+@keyframes corvo-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+@keyframes corvo-anel {
+  0%, 100% { outline-offset: 6px; }
+  50% { outline-offset: 9px; }
+}
+.corvo-bob { animation: corvo-bob 3.2s ease-in-out infinite; }
+.corvo-anel {
+  outline: 2.5px dashed var(--warning);
+  outline-offset: 6px;
+  border-radius: 14px;
+  animation: corvo-anel 1.2s ease-in-out infinite;
+}
+/* prefers-reduced-motion: sem o balanço e sem o pulso — o anel CONTINUA (só destaca, parado) e a rolagem vira instantânea no hook. */
+@media (prefers-reduced-motion: reduce) {
+  .corvo-bob,
+  .corvo-anel { animation: none; }
+}
