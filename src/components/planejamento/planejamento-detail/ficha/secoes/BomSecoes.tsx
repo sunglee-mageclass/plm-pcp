@@ -77,7 +77,7 @@ function Carregando({ erro }: { erro: boolean }) {
   );
 }
 
-export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, numeros, visiveis, tamanhoTipo }: {
+export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, numeros, visiveis, tamanhoTipo, avisoGradeLacrada }: {
   ficha: FichaTecnica;
   modeloId: string;
   estoque: Record<string, EstoqueArtigo>;
@@ -99,6 +99,8 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
    *  seção Grade (a Grade do card INTERNO no Sheet do Planejamento mostra só o lado escolhido). Sem valor = a seção
    *  mostra todos os tamanhos (comportamento de hoje, `ModeloGradeSection` sem a prop). */
   tamanhoTipo?: TamanhoTipo | null;
+  /** Lacrado (dez/2026, Task 6) — o texto do aviso da grade travada ("Grade travada: produto lacrado por …"); só aparece com `ficha.gradeLacrada`. Fica FORA do `corpo()` (fieldset): é texto, não controle. */
+  avisoGradeLacrada?: string | null;
 }) {
   // E1 (delta da sobra §13.7) — o NOME de quem confirmou a sobra / colocou o total (só leitura, `public.users`) e a data no fuso da loja. Hooks ANTES do retorno antecipado.
   const nomeDe = useNomesUsuarios(idsDasMarcas(ficha.dados.gradesData));
@@ -157,6 +159,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
             onCampoEditado={ficha.onCampoEditado}
             estoque={estoque}
             disabled={!ficha.podeEditar}
+            travaTecido1={ficha.gradeLacrada ? ficha.travaTecido1 : undefined}
             planTecidoConsumo={dados.planTecidoConsumo}
             cadPreenchidoPorLinha={(tipo, numero) => cadPreenchidoParaBloco(ficha.cad.linhas, tipo, numero)}
           />,
@@ -195,8 +198,15 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
       </SecaoBom>
 
       <SecaoBom id="grade" titulo="Grade" numero={numeros?.grade} selo={ficha.selos.grade && <SeloBadge selo={ficha.selos.grade} />} oculta={!vv.gradeTecido}>
+        {ficha.gradeLacrada && avisoGradeLacrada && (
+          <p data-testid="aviso-grade-lacrada" className="flex items-start gap-1.5 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{avisoGradeLacrada}
+          </p>
+        )}
         {corpo(
           // Ruling 85: enquanto a distribuição por loja não chegou, a Grade fica TRAVADA (digitar o total/a proporção daria a conta nova numa cor que é distribuída).
+          // Lacrado (Task 6): o fieldset de FORA trava a grade inteira de um card fechado (proporção, total, células, "Cálculo automático" — todos inputs nativos); o de dentro segue sendo o da distribuição.
+          <fieldset disabled={ficha.gradeLacrada} className="contents">
           <fieldset disabled={ficha.distribuicao.pendente} className="contents">
           <ModeloGradeSection
             tamanhos={dados.tamanhos}
@@ -215,6 +225,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
             onCampoEditado={ficha.onCampoEditado}
             tamanhoTipo={tamanhoTipo}
           />
+          </fieldset>
           </fieldset>,
         )}
         {/* F5-2 (Task 5) — comparativo Programada | CAD | PCP | CQ. FORA do `corpo()`: a trava do BOM (`ficha.podeEditar`, que cai

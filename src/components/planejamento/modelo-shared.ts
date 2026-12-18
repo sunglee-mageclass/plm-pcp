@@ -108,8 +108,6 @@ export type Draft = {
   data_lancamento: string | null;
   tecidos_planejados: string[];
   status_planejamento: string;
-  /** Lacrado (Não/Sim, `modelos.lacrado` boolean NOT NULL DEFAULT false): só informativo — não trava nem é requisito de nada. */
-  lacrado: boolean;
   croqui_url: string;
   desenho_tecnico_url: string;
   fotos_modelo: string[];
@@ -178,7 +176,7 @@ export const emptyDraft = (): Draft => ({
   categoria_principal_id: null,
   subcategoria1_id: null, subcategoria2_id: null, origem: "interno", preco_venda: null, preco_atacado: null, markup_editado: null, data_lancamento: null,
   tecidos_planejados: [],
-  status_planejamento: "em_planejamento", lacrado: false, croqui_url: "", desenho_tecnico_url: "", fotos_modelo: [], fotos_referencia: [],
+  status_planejamento: "em_planejamento", croqui_url: "", desenho_tecnico_url: "", fotos_modelo: [], fotos_referencia: [],
   observacoes_gerais: "",
   observacoes_mao_obra: "",
   versao: 1, modelo_base_id: null,
@@ -220,8 +218,6 @@ export function draftFromModeloRow(data: any): Draft {
     data_lancamento: data.data_lancamento ?? null,
     tecidos_planejados: data.tecidos_planejados ?? [],
     status_planejamento: data.status_planejamento ?? "em_planejamento",
-    // NOT NULL no banco; só `true` literal vale true (ausente/null/qualquer outra coisa = não lacrado — a linha vazia ≡ emptyDraft).
-    lacrado: data.lacrado === true,
     croqui_url: data.croqui_url ?? "",
     desenho_tecnico_url: data.desenho_tecnico_url ?? "",
     fotos_modelo: data.fotos_modelo ?? [],

@@ -129,3 +129,132 @@ export function aplicarRetornoLacre<T extends Record<string, unknown>>(linha: T,
 export const textoSucessoLacrado = (acao: AcaoLacrado): string => (acao === "fechar" ? "Produto lacrado" : "Lacrado reaberto");
 /** Aviso quando o `fechar_lacrado` volta P0409 (alguém salvou o card depois de a tela abrir). */
 export const TEXTO_LACRADO_OUTRA_PESSOA_SALVOU = "Outra pessoa salvou; confira a grade e feche de novo";
+
+// ── O que a trava da grade barra na ficha (Task 6) ───────────────────────────────────────────────────────────────────────
+// Card lacrado trava SÓ a grade planejada: a proporção, o total e as células de cada cor, o "Cálculo automático" e as cores do Tecido 1 QUE TÊM GRADE
+// (trocar a cor, tirar a cor, trocar o tecido que apaga as cores, tirar o substituto que derruba uma cor). Consumo, %loss, aviamentos, insumos e o resto
+// do card seguem editáveis. Funções puras: a ficha (`useFichaBom`) as usa nos handlers e a tela as usa para desabilitar o campo; o servidor barra de qualquer jeito.
+
+/** Uma linha da grade planejada (a cor `variante_numero` do Tecido 1). */
+export type LinhaGradeLacre = {
+  variante_numero: number;
+  grades?: Record<string, number | null | undefined> | null;
+  grade_total?: number | null;
+};
+
+/** A linha tem alguma peça (total ou célula maior que zero)? */
+export function linhaTemPeca(l: LinhaGradeLacre | null | undefined): boolean {
+  if (!l) return false;
+  if (Number(l.grade_total) > 0) return true;
+  return Object.values(l.grades ?? {}).some((v) => Number(v) > 0);
+}
+
+/** A cor `numero` do Tecido 1 tem peça na grade planejada? */
+export function corTemGrade(grades: readonly LinhaGradeLacre[] | null | undefined, numero: number): boolean {
+  return linhaTemPeca((grades ?? []).find((g) => g.variante_numero === numero));
+}
+
+/** Alguma cor tem peça na grade planejada? (lacrar grade vazia não faz sentido; também diz se o Tecido 1 tem o que proteger.) */
+export function algumaCorTemGrade(grades: readonly LinhaGradeLacre[] | null | undefined): boolean {
+  return (grades ?? []).some((g) => linhaTemPeca(g));
+}
+
+/** Grade do produto COMPRADO (`useGradeComprado`: ordem da cor → tamanho → quantidade): alguma célula maior que zero? */
+export function gradeCompradaTemPeca(g: Record<number | string, Record<string, number | null | undefined> | undefined> | null | undefined): boolean {
+  return Object.values(g ?? {}).some((linha) => Object.values(linha ?? {}).some((v) => Number(v) > 0));
+}
+
+/** O pedaço do bloco do Tecido que as regras abaixo precisam. */
+export type BlocoTecidoLacre = {
+  tipo: string;
+  numero: number;
+  artigo_id: string | null | undefined;
+  variantes: readonly (string | null | undefined)[];
+  artigoIdsExtra?: readonly string[] | null;
+};
+
+/** É o bloco do Tecido 1 (o das cores da grade)? */
+export const ehTecido1 = (b: Pick<BlocoTecidoLacre, "tipo" | "numero"> | null | undefined): boolean => !!b && b.tipo === "tecido" && b.numero === 1;
+
+/** Trocar ou tirar a cor do espaço `vIdx` (0 = Variante 1) do Tecido 1 muda a grade? Só se o espaço já tem cor E essa cor tem peça. Pôr cor num espaço vazio passa. */
+export function varianteTravadaPeloLacre(a: {
+  bloco: BlocoTecidoLacre | null | undefined; vIdx: number; value: string | null | undefined; grades: readonly LinhaGradeLacre[] | null | undefined;
+}): boolean {
+  if (!ehTecido1(a.bloco)) return false;
+  const atual = a.bloco!.variantes[a.vIdx] ?? null;
+  if (!atual || (a.value ?? null) === atual) return false;
+  return corTemGrade(a.grades, a.vIdx + 1);
+}
+
+/** Tirar o tecido substituto `artigoId` do Tecido 1 derruba (zera) alguma cor que tem peça? As cores dele saem do bloco e a grade ficaria sem dono. */
+export function substitutoTravadoPeloLacre(a: {
+  bloco: BlocoTecidoLacre | null | undefined; artigoId: string; grades: readonly LinhaGradeLacre[] | null | undefined; varianteArtigoMap: Record<string, string> | null | undefined;
+}): boolean {
+  if (!ehTecido1(a.bloco)) return false;
+  return a.bloco!.variantes.some((v, i) => !!v && a.varianteArtigoMap?.[v] === a.artigoId && corTemGrade(a.grades, i + 1));
+}
+
+/**
+ * O `patch` do bloco muda a grade do Tecido 1? (a) trocar o tecido principal apaga todas as cores — só trava se alguma cor tem peça; (b) tirar um substituto que
+ * tem cor com peça. Mudar consumo, %loss, multiplicador etc. passa. Só vale para o Tecido 1 (forro, entretela e Tecido 2/3 não levam grade).
+ */
+export function patchBlocoTravadoPeloLacre(a: {
+  bloco: BlocoTecidoLacre | null | undefined;
+  patch: { artigo_id?: string | null; artigoIdsExtra?: readonly string[] | null; variantes?: readonly (string | null | undefined)[] };
+  grades: readonly LinhaGradeLacre[] | null | undefined;
+  varianteArtigoMap: Record<string, string> | null | undefined;
+}): boolean {
+  const { bloco, patch, grades, varianteArtigoMap } = a;
+  if (!ehTecido1(bloco)) return false;
+  if (patch.artigo_id !== undefined && (patch.artigo_id ?? null) !== (bloco!.artigo_id ?? null) && algumaCorTemGrade(grades)) return true;
+  if (patch.variantes !== undefined) {
+    for (let i = 0; i < bloco!.variantes.length; i += 1) {
+      if (varianteTravadaPeloLacre({ bloco, vIdx: i, value: patch.variantes[i] ?? null, grades })) return true;
+    }
+  }
+  if (patch.artigoIdsExtra !== undefined) {
+    const ficam = new Set(patch.artigoIdsExtra ?? []);
+    for (const id of bloco!.artigoIdsExtra ?? []) {
+      if (!ficam.has(id) && substitutoTravadoPeloLacre({ bloco, artigoId: id, grades, varianteArtigoMap })) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A cópia do "Importar dados" mexe no que o lacre trava? Grade (e a proporção que vem com ela) ou Artigo/Variantes do tecido (trocar o tecido apaga as cores; trocar as cores renumera a grade).
+ * `campos` = as chaves do `construirCopia` (`"grade"`, `tecido:<tipo>:<n>:artigo|consumo|variantes`). Consumo, aviamentos, insumos, observações e custos adicionais passam.
+ */
+export function importarMexeNaGradeLacrada(patch: { grades?: unknown; proporcoes?: unknown }, campos: ReadonlySet<string> | readonly string[]): boolean {
+  if (patch.grades !== undefined || patch.proporcoes !== undefined) return true;
+  for (const c of campos) {
+    if (c === "grade") return true;
+    if (/^tecido:tecido:\d+:(artigo|variantes)$/.test(c)) return true;
+  }
+  return false;
+}
+
+/** O P0409 de `fechar_lacrado` (`conflito_versao: modelo`): alguém salvou o card depois de a tela abrir. */
+export function ehConflitoVersaoLacrado(e: unknown): boolean {
+  const x = e as { code?: unknown; message?: unknown; error?: { code?: unknown; message?: unknown } } | null | undefined;
+  const code = String(x?.code ?? x?.error?.code ?? "");
+  const msg = String(x?.message ?? x?.error?.message ?? "");
+  return code === "P0409" || /^conflito_versao\b/.test(msg);
+}
+
+// ── Textos do pedido de confirmação (Fechar e Reabrir) ───────────────────────────────────────────────────────────────────
+export const TEXTO_FECHAR_LACRADO = {
+  titulo: "Fechar o produto?",
+  descricao:
+    "O produto passa a ser Lacrado e a grade planejada fica travada: cores, tamanhos, quantidades e proporção não poderão ser alterados. Para mudar a grade depois, será preciso reabrir o lacrado.",
+  confirmar: "Fechar produto",
+  cancelar: "Cancelar",
+  destrutivo: false,
+} as const;
+export const TEXTO_REABRIR_LACRADO = {
+  titulo: "Reabrir o lacrado?",
+  descricao: "A grade planejada volta a poder ser alterada e o produto deixa de aparecer como Lacrado. Depois é só fechar de novo.",
+  confirmar: "Reabrir lacrado",
+  cancelar: "Cancelar",
+  destrutivo: false,
+} as const;

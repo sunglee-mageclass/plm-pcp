@@ -15,7 +15,7 @@ import { Trash2, ArrowLeft, Save, Pencil, Send, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { fotoPrincipal } from "@/lib/foto-principal";
-import { podeVerPrecoVarejo, podeVerPrecoAtacado, podeEditarPrecoVarejo, podeEditarPrecoAtacado, podeFecharCusto, podeFecharPreco } from "@/lib/preco-permissao";
+import { podeVerPrecoVarejo, podeVerPrecoAtacado, podeEditarPrecoVarejo, podeEditarPrecoAtacado, podeFecharCusto, podeFecharPreco, podeFecharLacrado } from "@/lib/preco-permissao";
 import { VersoesExistentesAviso, useVersoesFamilia } from "@/components/planejamento/VersoesExistentesAviso";
 import { buscarVersoesFamilia } from "@/lib/versoes-familia-query";
 import { agruparPorFamilia, precisaConfirmar } from "@/lib/versoes-familia";
@@ -96,6 +96,12 @@ import { useMarkupModo } from "@/components/cadastro/markup/markup-data";
 import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { FechamentoBarra, FechamentoResumoSelo } from "@/components/planejamento/planejamento-detail/FechamentoBarra";
 import { useFechamento } from "@/components/planejamento/planejamento-detail/useFechamento";
+import { LacradoBotao } from "@/components/planejamento/planejamento-detail/LacradoBotao";
+import { useLacrado } from "@/components/planejamento/planejamento-detail/useLacrado";
+import {
+  algumaCorTemGrade, estadoBotaoLacrado, gradeCompradaTemPeca, lacreDaLinha, textoGradeLacrada, TEXTO_FECHAR_LACRADO, TEXTO_REABRIR_LACRADO, type AcaoLacrado,
+} from "@/lib/lacrado";
+import { ehReprovadoNoGate } from "@/lib/reprovado";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
 import { rotuloConflitoPlan, invalidarAposAprovarMO, camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
@@ -296,6 +302,10 @@ function PlanejamentoDetailConteudo({
   const custoFechado = estaFechado(fechamento.custo);
   const varejoFechado = estaFechado(fechamento.preco_varejo);
   const atacadoFechado = estaFechado(fechamento.preco_atacado);
+  // Lacrado (dez/2026, Task 6): `modelos.lacrado` (+ `lacrado_em`/`lacrado_por_nome`) vêm no `select("*")` do card (`modeloData`) e NÃO fazem parte do Draft — o botão Fechar/Reabrir (RPC própria) é o único
+  // caminho de escrita, o Salvar nunca leva a chave. Card lacrado trava a grade PLANEJADA na tela (`useFichaTecnica`, `GradeRevendaSecao`); o servidor recusa de qualquer jeito.
+  const lacre = useMemo(() => lacreDaLinha(modeloData as Record<string, unknown> | null | undefined), [modeloData]);
+  const gradeLacrada = isEdit && lacre.lacrado;
   // ── F3.1 — trava dos campos vindos do Desenvolvimento ──────────────────────────────────────────────
   // Pós-Explosão (decisão F3 #1): SÓ nas seções vindas do Dev (Info Gerais/Coleção/Preço/MO/Lançamento seguem
   // livres). "Editar" destrava; Salvar re-trava (paridade com o Dev, ModeloDetailPanel.tsx:1600, :2273,
@@ -582,6 +592,8 @@ function PlanejamentoDetailConteudo({
     tamanhoTipo: draft.tamanho_tipo,
     // E1 (delta da sobra) — a proporção do card como o SERVIDOR a tem: a confirmação da sobra só vale com a MESMA proporção.
     proporcoesBase: baseRef.current?.draft.proporcoes ?? null,
+    // Lacrado: a grade planejada (interno) e o que a muda no Tecido 1 ficam travados; o comprado tem a trava própria (GradeRevendaSecao).
+    gradeLacrada,
   });
   // F3.2 (Task 13) — espelho SÍNCRONO de `ficha` p/ o Duplicar: a `mutationFn` faz um `await` (busca da
   // versão máxima) ANTES de ler `ficha.carregado`/`ficha.estado` — mesma classe de risco que o `fichaRef`
@@ -1225,7 +1237,7 @@ function PlanejamentoDetailConteudo({
     onEnviado: () => { setEditandoDev(false); onSaved(); },
   });
   // F3.3 — Importar dados (Dev :2328-2400): staging no rascunho/BOM/CAD (só o Salvar grava); obs. do bloco grava na hora.
-  const importar = useImportarDados({ modeloId, ficha, draft, setDraftTracked, qc });
+  const importar = useImportarDados({ modeloId, ficha, draft, setDraftTracked, qc, gradeLacrada });
 
   // Fix final (F3.1, item 3) — card NOVO: entre o clique em Salvar e o Sheet remontar com o id
   // criado (`onCreated`, key nova no `PlanejamentoDetail` acima), o que se digita no formulário
@@ -1409,6 +1421,14 @@ function PlanejamentoDetailConteudo({
   // Quem pode fechar/reabrir: a permissão nova E editar o Planejamento (o servidor confere as duas: `_seg_exige_pagina` + `_pode_editar_preco`).
   const permiteFecharCusto = isEdit && podeEditarPlanejamento && podeFecharCusto(canEdit);
   const permiteFecharPreco = isEdit && podeEditarPlanejamento && podeFecharPreco(canEdit);
+  // Lacrado (Task 6): Fechar e Reabrir PERGUNTAM antes (o diálogo renderiza FORA dos fieldsets, junto do `dialogReabrirCusto`). `_rev_base` = o `rev` que a tela mostra (outra pessoa salvou = P0409).
+  const lacradoMut = useLacrado(modeloId);
+  const { pedir: pedirLacrado, dialog: dialogLacrado } = useConfirmacao(lacradoMut.isPending);
+  const permiteFecharLacrado = isEdit && podeEditarPlanejamento && podeFecharLacrado(canEdit);
+  const aoAcaoLacrado = (acao: AcaoLacrado) => {
+    const rev = revRef.current ?? Number((modeloData as { rev?: number } | null | undefined)?.rev ?? 0);
+    pedirLacrado({ ...(acao === "fechar" ? TEXTO_FECHAR_LACRADO : TEXTO_REABRIR_LACRADO), onConfirmar: () => lacradoMut.mutate({ acao, rev }) });
+  };
   const salvarComConfirmacaoRegerar = () => {
     const nConflitos = regerarRef.pendente && skus.previa ? skus.previa.nConflitos : 0;
     if (nConflitos > 0) pedirRegerarRef({ ...textoRegerarRefConflitos(nConflitos), onConfirmar: () => salvarComConfirmacaoPT() });
@@ -1761,6 +1781,18 @@ function PlanejamentoDetailConteudo({
   // Interno: `gradeComprado.produtoLoading`/`gradeSeeded` são sempre `false`/`true` (a query nem dispara, `on=false`
   // dentro do hook) — sem efeito no caminho de sempre.
   const gradeCompradoPronta = !gradeComprado.produtoLoading && gradeComprado.gradeSeeded;
+  // Lacrado (Task 6): o botão Fechar/Reabrir. `temGrade` = alguma cor com peça na grade PLANEJADA (interno: a da ficha; comprado: a cor × tamanho do produto); enquanto a grade não carregou (ficha sem permissão de ver,
+  // ainda carregando) a tela NÃO diz "preencha a grade" — deixa o servidor responder (`lacrado_sem_grade`). Fechar/reabrir valem o que está SALVO: card com alteração não salva fica desabilitado (card novo nem mostra a célula).
+  const temGradeParaLacrar = isComprado
+    ? (gradeCompradoPronta ? gradeCompradaTemPeca(gradeComprado.gradeRevenda) : true)
+    : (ficha.habilitada && ficha.carregado ? algumaCorTemGrade(ficha.estado.grades) : true);
+  const estadoLacrado = estadoBotaoLacrado({
+    lacre, podeFechar: permiteFecharLacrado,
+    sujo: dirty,
+    ocupado: lacradoMut.isPending || save.isPending,
+    reprovado: ehReprovadoNoGate((modeloData as any)?.status_desenvolvimento, (modeloData as any)?.status_planejamento),
+    temGrade: temGradeParaLacrar,
+  });
   // Fix minors (M2) — a query de `modelo_grades` falhou (`gradeModeloError`): `gradeCompradoPronta` já vira `true`
   // (senão "Carregando a ficha…" travaria pra sempre — ver `useGradeComprado.ts`), então some do guard de
   // `pendenciasEnvio` como "pronta"; sem este `!gradeModeloError` aqui, `pendenciasEnvioExplosao` rodaria sobre um
@@ -2051,6 +2083,9 @@ function PlanejamentoDetailConteudo({
             nomeLoja={nomeLoja}
             planBloqueado={perm.planBloqueado}
             compartilhadoBloqueado={perm.compartilhadoBloqueado}
+            lacrado={lacre.lacrado}
+            // Card NOVO (Dialog): não há o que fechar antes do 1º Salvar — a célula não aparece (o card nasce aberto; o DEFAULT da coluna).
+            lacradoCelula={isEdit ? <LacradoBotao lacre={lacre} tz={tzLoja} estado={estadoLacrado} onClick={() => aoAcaoLacrado(lacre.lacrado ? "reabrir" : "fechar")} /> : undefined}
             versaoAnterior={versaoAnterior} versaoAnteriorCarregando={versaoAnteriorCarregando}
             versaoAnteriorErro={versaoAnteriorErro} onTentarVersaoAnterior={tentarVersaoAnterior}
             keywordsLoja={keywordsLoja.valor} keywordsLojaPronto={keywordsLoja.pronto} keywordsLojaErro={keywordsLoja.erro} keywordsLojaTentando={keywordsLoja.tentando}
@@ -2162,6 +2197,7 @@ function PlanejamentoDetailConteudo({
                 proporcoes={draft.proporcoes ?? {}}
                 // P-120 A (plano tamanho-em, Tarefa 7) — a Grade do card INTERNO mostra só o lado escolhido.
                 tamanhoTipo={draft.tamanho_tipo}
+                avisoGradeLacrada={gradeLacrada ? textoGradeLacrada(lacre) : null}
               />
             </ReadOnlyScope>
           )}
@@ -2381,7 +2417,7 @@ function PlanejamentoDetailConteudo({
               cor·apelido) × tamanhos ativos da proporção (grupo Acessórios = coluna única
               "UN"); lê/grava `modelo_grades` (variante_numero=ordem). */}
           {vis.grade_revenda && (
-            <GradeRevendaSecao gc={gradeComprado} numero={numeros.grade_revenda} selo={seloDe("grade_revenda")} motivoSomenteLeitura={motivoGradeSomenteLeitura} motivoSemProduto={motivoSemProdutoComprado} tamanhoTipo={draft.tamanho_tipo} />
+            <GradeRevendaSecao gc={gradeComprado} numero={numeros.grade_revenda} selo={seloDe("grade_revenda")} motivoSomenteLeitura={motivoGradeSomenteLeitura} motivoSemProduto={motivoSemProdutoComprado} tamanhoTipo={draft.tamanho_tipo} avisoGradeLacrada={gradeLacrada ? textoGradeLacrada(lacre) : null} />
           )}
 
           {/* SETOR 5 — Anexos. P-53 A (fix 1, m-2): croqui/desenho/fotos são COMPARTILHADOS (o Dev antigo também
@@ -2714,6 +2750,7 @@ function PlanejamentoDetailConteudo({
         {/* E1 (delta da sobra §13.3) — confirmação da sobra pela proporção, ANTES de salvar (handleSave e o Salvar do Enviar à Explosão): Confirmar grava, Cancelar não faz nada. */}
         <ConfirmarSobraDialog itens={dialogoSobra.itens} onConfirmar={dialogoSobra.confirmar} onCancelar={dialogoSobra.cancelar} />
         {dialogReabrirCusto}
+        {dialogLacrado}
 
         <AlertDialog open={confirmDel} onOpenChange={setConfirmDel}>
           <AlertDialogContent>
@@ -2845,6 +2882,7 @@ function PlanejamentoDetailConteudo({
             modeloDestinoId={modeloId}
             destinoBlocks={ficha.estado.blocks}
             onCopiar={(r, origem, sel) => importar.onCopiar(r, origem, sel)}
+            travas={gradeLacrada ? { grade: true, tecido1: true } : undefined}
           />
         )}
         <AlertDialog open={!!importar.confirmacao} onOpenChange={(o) => { if (!o) importar.setConfirmacao(null); }}>

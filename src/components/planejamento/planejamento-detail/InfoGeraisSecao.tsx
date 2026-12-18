@@ -2,7 +2,9 @@
 // de `PlanejamentoDetail.tsx` SEM mudança de comportamento: o JSX abaixo foi MOVIDO como estava; o
 // estado continua no orquestrador e chega por props com os MESMOS nomes. F3.1: "Descrição do produto" no
 // fim da seção (último campo, largura total) e "— Nenhum —" no Estilista.
-// Dez/2026 (Status/Lacrado): L1 = Status · Lacrado · Estilista · Origem (4 células; Status com 4 opções e Lacrado Não/Sim, os dois SÓ do Planejamento).
+// Dez/2026 (Status/Lacrado): L1 = Status · Lacrado · Estilista · Origem (4 células; Status com 4 opções, SÓ do Planejamento).
+// Dez/2026 (Lacrado, Task 6): o Select Não/Sim virou o botão Fechar/Reabrir (`LacradoBotao`, slot `lacradoCelula`, permissão própria) e, com o card FECHADO, o Status vira
+// uma caixa de leitura "Lacrado" (derivado — `rotuloStatusExibido`; o status gravado não muda). `lacrado` saiu do Draft: a célula mora FORA do fieldset do Planejamento.
 // F3.6 (Parte B — spec 2026-09-25 §5.1): L1 Status | Estilista | Origem · L2 Nome do Modelo (50%) | Versão (25%) | NCM do
 // Produto (25%) · L3 Grupo · Categoria · Sub 1 · Sub 2 · L4 Título para a página (automático / editado / ↺) · L5 Descrição ·
 // L6 Peso (kg) | Comprimento | Largura | Altura (cm). Os mesmos campos no Dialog "Novo Modelo" (ruling 8).
@@ -16,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { rotuloStatusExibido } from "@/lib/status-planejamento";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
@@ -68,8 +71,12 @@ export function InfoGeraisSecao({
   nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, ncmServidor = null, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
   keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
-  colecaoCampos,
+  colecaoCampos, lacrado = false, lacradoCelula,
 }: {
+  /** Lacrado (Task 6) — o card está FECHADO: o Status vira leitura ("Lacrado", ou "Reprovado" se for o caso). */
+  lacrado?: boolean;
+  /** Lacrado (Task 6) — o botão Fechar/Reabrir (`LacradoBotao`); fica FORA do fieldset do Planejamento (o botão tem permissão e motivo próprios). Ausente = a célula não aparece (ex.: card novo). */
+  lacradoCelula?: React.ReactNode;
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
   grupoSel: string | null;
@@ -133,28 +140,28 @@ export function InfoGeraisSecao({
               <fieldset disabled={planBloqueado} className="contents">
                 <div className="grid gap-1">
                   <Label>Status</Label>
-                  <Select value={draft.status_planejamento} onValueChange={(v) => setDraftTracked((d) => ({ ...d, status_planejamento: v }))}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {STATUS_OPTS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-1">
-                  <Label>Lacrado</Label>
-                  {/* O Radix Select não herda o `disabled` do <fieldset> (abre no pointerdown) — por isso `disabled` explícito. O
-                      `data-colab-path` mora no div em volta (o seletor de presença ignora o button do Radix — idem DevEquipeSection). */}
-                  <div data-colab-path="lacrado">
-                    <Select disabled={planBloqueado} value={draft.lacrado ? "sim" : "nao"} onValueChange={(v) => setDraftTracked((d) => ({ ...d, lacrado: v === "sim" }))}>
+                  {lacrado ? (
+                    // Card fechado: o status é "Lacrado" (derivado; reprovado vence) e só muda reabrindo. Caixa de leitura no tamanho do Select.
+                    <div data-testid="status-lacrado-leitura" className="flex h-9 items-center rounded-md border bg-muted/50 px-3 text-sm max-md:h-11">
+                      {rotuloStatusExibido(draft.status_planejamento, true)}
+                    </div>
+                  ) : (
+                    <Select value={draft.status_planejamento} onValueChange={(v) => setDraftTracked((d) => ({ ...d, status_planejamento: v }))}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="nao">Não</SelectItem>
-                        <SelectItem value="sim">Sim</SelectItem>
+                        {STATUS_OPTS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                  </div>
+                  )}
                 </div>
               </fieldset>
+              {lacradoCelula && (
+                // Fora do fieldset do Planejamento: o botão decide sozinho (permissão própria + motivo visível); o `fieldset` do grupo (só leitura) ainda o desabilita para quem só lê.
+                <div className="grid gap-1" data-testid="lacrado-campo">
+                  <Label>Lacrado</Label>
+                  {lacradoCelula}
+                </div>
+              )}
               <fieldset disabled={compartilhadoBloqueado} className="contents">
                 <FieldSelect
                   label={fl("estilista")}

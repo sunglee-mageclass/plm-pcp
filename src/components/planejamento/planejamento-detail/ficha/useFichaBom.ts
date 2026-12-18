@@ -36,6 +36,7 @@ import { recomputarEtiquetaComGrade, type PatchBlocoCad } from "./ficha-cad";
 import type { FichaDados } from "./useFichaDados";
 import type { PatchCopia } from "@/components/desenvolvimento/importar/importar-copia";
 import { patchCadDoImport } from "./importar-ficha";
+import { patchBlocoTravadoPeloLacre, varianteTravadaPeloLacre } from "@/lib/lacrado";
 
 const MAPA_VAZIO: Record<string, string> = {};
 
@@ -43,7 +44,7 @@ const FLAGS_ZERO: FlagsBom = { grade: false, consumo: false, aviamentos: false }
 
 export type ConfirmGrade = { msg: string; onConfirm: () => void } | null;
 
-export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, proporcoes, proporcoesBase, setDraftTracked, aoRecarregarComTocado, aoMudarBloco, gradeExterna = false, tamanhoTipo = null }: {
+export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, proporcoes, proporcoesBase, setDraftTracked, aoRecarregarComTocado, aoMudarBloco, gradeExterna = false, tamanhoTipo = null, gradeLacrada = false }: {
   modeloId: string | null;
   habilitada: boolean;
   dados: FichaDados;
@@ -64,10 +65,15 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
    *  dividir por todos preenchia numerações ocultas por engano. Omitido/null = comportamento de sempre
    *  (divide por TODOS os `tamanhos`, como antes desta fix). */
   tamanhoTipo?: TamanhoTipo | null;
+  /** Lacrado (dez/2026, Task 6) — o card está FECHADO: a grade PLANEJADA do interno não muda (o servidor também recusa). Os handlers abaixo viram no-op e a herança de cor não copia grade; consumo e
+   *  aviamentos seguem livres. Valor + REF: a confirmação do "Apagar grade?" e o Importar rodam depois do clique e leem o estado ATUAL. Comprado (`gradeExterna`) tem a própria trava (RevendaSetores). */
+  gradeLacrada?: boolean;
 }) {
   // Sempre a versão atual do callback (o efeito da carga não o tem nas dependências).
   const aoRecarregarRef = useRef(aoRecarregarComTocado);
   aoRecarregarRef.current = aoRecarregarComTocado;
+  const gradeLacradaRef = useRef(gradeLacrada);
+  gradeLacradaRef.current = gradeLacrada;
   const aoMudarBlocoRef = useRef(aoMudarBloco);
   aoMudarBlocoRef.current = aoMudarBloco;
   const [blocks, setBlocks] = useState<TecidoBlock[]>(makeEmptyBlocks);
@@ -292,9 +298,11 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     for (const n of Array.from(acrescentadas)) if (!presentes.has(n)) acrescentadas.delete(n); // a cor saiu do Tecido 1 (remover / trocar o tecido)
     for (const n of Array.from(editadas)) if (!presentes.has(n)) editadas.delete(n);
     const seguidoras = tecido1VarianteNumeros.filter((n) => acrescentadas.has(n) && !editadas.has(n));
+    // Lacrado: a cor nova NÃO herda a grade (criaria linha de grade num card fechado e o servidor recusaria o Salvar) — fica vazia (0/0) e deixa de ser "seguidora".
+    if (gradeLacradaRef.current) { for (const n of seguidoras) editadas.add(n); return; }
     if (seguidoras.length === 0 || acompanharBase(grades, seguidoras) === grades) return;
     setGrades((prev) => acompanharBase(prev, seguidoras));
-  }, [tecido1VarianteNumeros, hidratado, cargaSeq, grades, gradeExterna]);
+  }, [tecido1VarianteNumeros, hidratado, cargaSeq, grades, gradeExterna, gradeLacrada]);
 
   const tamanhos = dados.tamanhos;
   const frozen = dados.frozenPrecos;
@@ -322,6 +330,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
 
   // ── Handlers (Dev :2435-2652) ──
   const updateBlock = (idx: number, patch: Partial<TecidoBlock>) => {
+    // Lacrado: trocar o tecido do Tecido 1 (apaga as cores) ou tirar um substituto com cor que tem peça mudaria a grade — barra (consumo, %loss etc. passam).
+    if (gradeLacradaRef.current && patchBlocoTravadoPeloLacre({ bloco: blocks[idx], patch, grades, varianteArtigoMap })) return;
     marcarTocado();
     // Só consumo/%loss mudam a metragem (#Erro); trocar artigo/substituto não.
     if (patch.consumo !== undefined || patch.loss_percent !== undefined) marcarFlag("consumo");
@@ -364,6 +374,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   };
 
   const updateBlockVariante = (idx: number, vIdx: number, value: string | null) => {
+    // Lacrado: trocar/tirar a cor do Tecido 1 que tem peça muda (ou renumera) a grade — barra; pôr cor em espaço vazio passa.
+    if (gradeLacradaRef.current && varianteTravadaPeloLacre({ bloco: blocks[idx], vIdx, value, grades })) return;
     marcarTocado();
     marcarFlag("consumo");
     const target = blocks[idx];
@@ -497,6 +509,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     return [...others, { variante_numero: n, grades: next, grade_total: somaProp > 0 ? total : realTotal }].sort((a, b) => a.variante_numero - b.variante_numero);
   };
   const updateGradeTotal = (n: number, total: number) => {
+    if (gradeLacradaRef.current) return; // Lacrado: a grade planejada não muda
     marcarTocado();
     marcarFlag("grade");
     coresEditadasRef.current.add(n); // Ruling 59: editou a PRÓPRIA linha — esta cor deixa de acompanhar a base
@@ -505,6 +518,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   /** Confirmar no diálogo da sobra: aplica os TOTAIS que a pessoa editou lá (cada um pela mesma conta do campo) — e, ao contrário do `updateGradeTotal`, SÍNCRONO no `estadoRef`: o Salvar que vem em
    *  seguida (`capturar`) lê esse espelho, que só se atualiza no próximo render. */
   const aplicarTotaisSobra = (totais: Record<number, number>) => {
+    if (gradeLacradaRef.current) return; // Lacrado: a grade planejada não muda
     const numeros = Object.keys(totais).map(Number).filter((n) => Number.isFinite(n) && Number(totais[n]) >= 1);
     if (numeros.length === 0) return;
     marcarTocado();
@@ -515,6 +529,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     setGrades(proximo);
   };
   const updateGradeCell = (n: number, tam: string, qty: number) => {
+    if (gradeLacradaRef.current) return; // Lacrado: a grade planejada não muda
     marcarTocado();
     marcarFlag("grade");
     coresEditadasRef.current.add(n); // Ruling 59: editou a PRÓPRIA linha — esta cor deixa de acompanhar a base
@@ -530,6 +545,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     });
   };
   const updateProporcao = (tam: string, val: number) => {
+    if (gradeLacradaRef.current) return; // Lacrado: a proporção é da grade — não muda
     marcarFlag("grade");
     const oldProp = proporcoes ?? {};
     const newProp = { ...oldProp, [tam]: Math.max(0, val) };
@@ -555,6 +571,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     }
   };
   const toggleGradeAuto = (v: boolean) => {
+    if (gradeLacradaRef.current) return; // Lacrado: ligar o cálculo automático refaria as células da grade
     setGradeAuto(v);
     if (!v) return;
     const props = proporcoes ?? {};
@@ -639,7 +656,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
       const gradesDoImport = patch.grades ?? grades; // a cópia pode trazer a grade junto: o fator usa a que vai valer
       setEtiquetasState(patch.etiquetas.map((r) => recomputarEtiquetaComGrade(r, dados.etiquetaMap, gradesDoImport, gradeExterna)));
     }
-    if (patch.grades !== undefined) {
+    // Lacrado: última linha de defesa (o Importar já aborta antes, em `useImportarDados`) — a grade da cópia nunca entra num card fechado.
+    if (patch.grades !== undefined && !gradeLacradaRef.current) {
       for (const g of patch.grades) coresEditadasRef.current.add(g.variante_numero); // linhas que vieram da cópia são dados reais, não seguidoras
       setGrades(patch.grades);
       marcarFlag("grade");

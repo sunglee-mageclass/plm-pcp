@@ -2,23 +2,28 @@
 // overwritesDoPatch / onCopiar) + :3239-3259 (diálogos). O diálogo é o do Dev (ImportarDadosDialog), reusado SEM
 // modificar. Staging: tudo vai para o rascunho/BOM/CAD (realce amarelo que some ao editar) e só o Salvar grava — EXCETO
 // as Observações (bloco), que gravam NA HORA (substitui; o bloco é auto-save — CLAUDE.md, "criacao").
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { importarMexeNaGradeLacrada } from "@/lib/lacrado";
 import type { ModeloParaCopia, ResultadoCopia, Selecao } from "@/components/desenvolvimento/importar/importar-copia";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import { camposDoPatchNoDraft, itensSobrescritos } from "./ficha/importar-ficha";
 import { substituirObservacoesDoBloco } from "./ficha/persistir-bom";
 import type { FichaTecnica } from "./ficha/useFichaTecnica";
 
-export function useImportarDados({ modeloId, ficha, draft, setDraftTracked, qc }: {
+export function useImportarDados({ modeloId, ficha, draft, setDraftTracked, qc, gradeLacrada = false }: {
   modeloId: string | null;
   ficha: FichaTecnica;
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
   qc: QueryClient;
+  /** Lacrado (Task 6) — card fechado: a cópia não leva grade, proporção nem Artigo/Variantes do tecido. Lido por REF no momento de aplicar (o produto pode ter sido fechado enquanto a confirmação estava aberta). */
+  gradeLacrada?: boolean;
 }) {
+  const lacradaRef = useRef(gradeLacrada);
+  lacradaRef.current = gradeLacrada;
   const [aberto, setAberto] = useState(false);
   const [confirmacao, setConfirmacao] = useState<{ itens: string[]; aplicar: () => void } | null>(null);
 
@@ -32,6 +37,11 @@ export function useImportarDados({ modeloId, ficha, draft, setDraftTracked, qc }
       // (que gravam DE VERDADE, fora do Salvar).
       if (!ficha.podeEditarRef.current) {
         toast.error("A ficha foi travada enquanto você confirmava — nada foi importado.");
+        return;
+      }
+      // Lacrado: o diálogo já não oferece a grade nem o Artigo/Variantes do tecido; se o produto foi FECHADO enquanto a confirmação estava aberta, aborta (nada entra pela metade).
+      if (lacradaRef.current && importarMexeNaGradeLacrada(r.patch, r.campos)) {
+        toast.error("O produto foi lacrado enquanto você confirmava — nada foi importado.");
         return;
       }
       const campos = camposDoPatchNoDraft(r.patch);

@@ -8,7 +8,9 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_REPROVADO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_GRADE, MOTIVO_LACRADO_SEM_PERMISSAO,
-  aplicarRetornoLacre, estadoBotaoLacrado, lacreDaLinha, rpcLacrado, textoGradeLacrada, textoLacre, type Lacre,
+  TEXTO_FECHAR_LACRADO, TEXTO_REABRIR_LACRADO,
+  algumaCorTemGrade, aplicarRetornoLacre, corTemGrade, ehConflitoVersaoLacrado, estadoBotaoLacrado, gradeCompradaTemPeca, importarMexeNaGradeLacrada, lacreDaLinha, linhaTemPeca,
+  patchBlocoTravadoPeloLacre, rpcLacrado, substitutoTravadoPeloLacre, textoGradeLacrada, textoLacre, varianteTravadaPeloLacre, type BlocoTecidoLacre, type Lacre,
 } from "@/lib/lacrado";
 import { MENSAGENS_LACRADO, mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { ehChaveFechamento, ehChavePreco, podeFecharLacrado, precoTravadoNoEditor, textoDelegacaoTravada } from "@/lib/preco-permissao";
@@ -188,5 +190,89 @@ describe("lacrado — auditoria legível", () => {
     expect(valLegivel("lacrado_em", EM, {}, "UTC")).toBe("03/12/2026 15:30");
     expect(valLegivel("lacrado_em", null, {})).toBe("—");
     expect(valLegivel("lacrado_por_nome", "Ana", {})).toBe("Ana");
+  });
+});
+
+describe("lacrado — o que a trava da grade barra na ficha (puras)", () => {
+  const grades = [
+    { variante_numero: 1, grades: { "34|PPP": 4, "36|PP": 6 }, grade_total: 10 },
+    { variante_numero: 2, grades: {}, grade_total: 0 },
+    { variante_numero: 3, grades: { "36|PP": 0, "38|P": 2 }, grade_total: 0 },
+  ];
+  const t1 = (extra: Partial<BlocoTecidoLacre> = {}): BlocoTecidoLacre => ({
+    tipo: "tecido", numero: 1, artigo_id: "A1", variantes: ["v1", "v2", "v3", null], artigoIdsExtra: ["A2"], ...extra,
+  });
+  const mapa = { v1: "A1", v2: "A1", v3: "A2" };
+
+  it("linha/cor com peça: total OU célula maior que zero; linha vazia ou sem linha não tem", () => {
+    expect(linhaTemPeca(grades[0])).toBe(true);
+    expect(linhaTemPeca(grades[1])).toBe(false);
+    expect(linhaTemPeca(grades[2])).toBe(true); // só a célula 38|P tem peça (total gravado 0): ainda é grade
+    expect(linhaTemPeca(undefined)).toBe(false);
+    expect(corTemGrade(grades, 1)).toBe(true);
+    expect(corTemGrade(grades, 2)).toBe(false);
+    expect(corTemGrade(grades, 9)).toBe(false);
+    expect(algumaCorTemGrade(grades)).toBe(true);
+    expect(algumaCorTemGrade([grades[1]])).toBe(false);
+    expect(algumaCorTemGrade(null)).toBe(false);
+  });
+  it("grade do comprado: alguma célula > 0", () => {
+    expect(gradeCompradaTemPeca({ 1: { "36|PP": 3 }, 2: {} })).toBe(true);
+    expect(gradeCompradaTemPeca({ 1: { "36|PP": 0 } })).toBe(false);
+    expect(gradeCompradaTemPeca({})).toBe(false);
+    expect(gradeCompradaTemPeca(null)).toBe(false);
+  });
+  it("cor do Tecido 1 com grade não troca nem sai; cor SEM grade e espaço vazio passam; só o Tecido 1 conta", () => {
+    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 0, value: "outra", grades })).toBe(true); // trocar
+    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 0, value: null, grades })).toBe(true); // tirar
+    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 0, value: "v1", grades })).toBe(false); // mesma cor
+    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 1, value: null, grades })).toBe(false); // cor 2 sem grade
+    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 3, value: "nova", grades })).toBe(false); // espaço vazio: acrescentar
+    expect(varianteTravadaPeloLacre({ bloco: t1({ tipo: "forro" }), vIdx: 0, value: null, grades })).toBe(false);
+    expect(varianteTravadaPeloLacre({ bloco: t1({ numero: 2 }), vIdx: 0, value: null, grades })).toBe(false);
+  });
+  it("tirar o substituto trava só se uma cor dele tem grade", () => {
+    expect(substitutoTravadoPeloLacre({ bloco: t1(), artigoId: "A2", grades, varianteArtigoMap: mapa })).toBe(true); // v3 é do A2 e tem grade
+    expect(substitutoTravadoPeloLacre({ bloco: t1(), artigoId: "A2", grades: [grades[0]], varianteArtigoMap: mapa })).toBe(false); // v3 sem grade
+    expect(substitutoTravadoPeloLacre({ bloco: t1(), artigoId: "A9", grades, varianteArtigoMap: mapa })).toBe(false); // nenhuma cor dele
+    expect(substitutoTravadoPeloLacre({ bloco: t1({ tipo: "forro" }), artigoId: "A2", grades, varianteArtigoMap: mapa })).toBe(false);
+  });
+  it("patch do bloco: trocar o tecido principal com grade trava; consumo/%loss passam; remover substituto com cor graduada trava", () => {
+    const ok = (patch: Parameters<typeof patchBlocoTravadoPeloLacre>[0]["patch"], g = grades) =>
+      patchBlocoTravadoPeloLacre({ bloco: t1(), patch, grades: g, varianteArtigoMap: mapa });
+    expect(ok({ artigo_id: "B1", variantes: [null, null] })).toBe(true);
+    expect(ok({ artigo_id: "A1" })).toBe(false); // mesmo tecido
+    expect(ok({ artigo_id: "B1" }, [grades[1]])).toBe(false); // sem nenhuma cor com grade: nada a proteger
+    expect(ok({ consumo: 2 } as never)).toBe(false);
+    expect(ok({ artigoIdsExtra: [] })).toBe(true); // tira o A2, cuja cor v3 tem peça
+    expect(ok({ artigoIdsExtra: ["A2", "A3"] })).toBe(false); // acrescentar substituto passa
+    expect(ok({ variantes: [null, null, null, null] })).toBe(true);
+    expect(ok({ variantes: ["v1", "v2", "v3", "v9"] })).toBe(false); // só acrescenta cor num espaço vazio
+    expect(patchBlocoTravadoPeloLacre({ bloco: t1({ tipo: "entretela" }), patch: { artigo_id: "B1" }, grades, varianteArtigoMap: mapa })).toBe(false);
+  });
+  it("Importar dados: a grade (com a proporção) e o Artigo/Variantes do tecido ficam de fora; consumo, aviamentos e o resto passam", () => {
+    expect(importarMexeNaGradeLacrada({ grades: [] }, new Set())).toBe(true);
+    expect(importarMexeNaGradeLacrada({ proporcoes: {} }, new Set())).toBe(true);
+    expect(importarMexeNaGradeLacrada({}, new Set(["grade"]))).toBe(true);
+    expect(importarMexeNaGradeLacrada({}, new Set(["tecido:tecido:1:artigo"]))).toBe(true);
+    expect(importarMexeNaGradeLacrada({}, new Set(["tecido:tecido:2:variantes"]))).toBe(true);
+    expect(importarMexeNaGradeLacrada({}, ["tecido:tecido:1:variantes"])).toBe(true);
+    expect(importarMexeNaGradeLacrada({}, new Set(["tecido:tecido:1:consumo", "aviamentos", "etiquetas", "obs_tecnicas", "custos_adicionais"]))).toBe(false);
+    expect(importarMexeNaGradeLacrada({}, new Set(["tecido:forro:1:artigo", "tecido:entretela:1:variantes"]))).toBe(false); // forro/entretela não levam grade
+    expect(importarMexeNaGradeLacrada({}, new Set())).toBe(false);
+  });
+  it("P0409 do fechar: pelo código ou pelo prefixo da mensagem", () => {
+    expect(ehConflitoVersaoLacrado({ code: "P0409", message: "conflito_versao: modelo" })).toBe(true);
+    expect(ehConflitoVersaoLacrado({ message: "conflito_versao: modelo" })).toBe(true);
+    expect(ehConflitoVersaoLacrado({ code: "42501", message: "lacrado_grade_travada" })).toBe(false);
+    expect(ehConflitoVersaoLacrado(null)).toBe(false);
+  });
+  it("textos do pedido de confirmação: Fechar e Reabrir, neutros, sem prometer a OC livre", () => {
+    expect(TEXTO_FECHAR_LACRADO.titulo).toBe("Fechar o produto?");
+    expect(TEXTO_REABRIR_LACRADO.titulo).toBe("Reabrir o lacrado?");
+    for (const t of [TEXTO_FECHAR_LACRADO, TEXTO_REABRIR_LACRADO]) {
+      expect(t.destrutivo).toBe(false);
+      expect(t.descricao).not.toMatch(/\bOC\b|pedido de compra|ordem de compra/i);
+    }
   });
 });

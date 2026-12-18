@@ -41,6 +41,9 @@ type ArtigoOpt = {
   empresa?: { nome_fantasia: string | null; razao_social: string | null } | null;
 };
 
+/** Lacrado (Task 6): o que, no Tecido 1, a tela trava (ver `useFichaTecnica.travaTecido1`). */
+export type TravaTecido1 = { artigo: boolean; variante: (vIdx: number) => boolean; substituto: (artigoId: string) => boolean };
+
 const SEM_ESTOQUE: Record<string, EstoqueArtigo> = {};
 
 const fmtM = (n: number) => fmtNum(n);
@@ -60,6 +63,7 @@ export function TecidosBomSecao({
   estoque = SEM_ESTOQUE,
   categoriasPorArtigo,
   disabled = false,
+  travaTecido1,
   planTecidoConsumo,
   cadPreenchidoPorLinha,
 }: {
@@ -84,6 +88,8 @@ export function TecidosBomSecao({
    * `disabled` explícito nos Selects de tecido/variante e no botão "+ adicionar tecido" (substituto).
    */
   disabled?: boolean;
+  /** Lacrado (Task 6): só o bloco do Tecido 1 usa — desabilita o tecido, as cores e os substitutos que mexeriam na grade (o Radix Select ignora `<fieldset disabled>`). Omitido = nada travado. */
+  travaTecido1?: TravaTecido1;
   /**
    * Consumo zerado (03/dez): `tipo|numero` → consumo planejado no Plan. Tecido (o nível de cima). Com o Consumo do bloco em 0 o
    * campo ganha o "i" + "Reutilizar" (`sugestaoConsumo`). Sem a prop / bloco sem planejado = sem sugestão.
@@ -237,6 +243,7 @@ export function TecidosBomSecao({
                     camposCopiados={camposCopiados}
                     onCampoEditado={onCampoEditado}
                     disabled={disabled}
+                    trava={tipo === "tecido" && b.numero === 1 ? travaTecido1 : undefined}
                     consumoPlanejado={planTecidoConsumo?.[`${tipo}|${b.numero}`]}
                     consumoTravadoPeloCad={!!cadPreenchidoPorLinha?.(tipo, b.numero)}
                   />
@@ -284,6 +291,7 @@ function TecidoBlockEditor({
   onCampoEditado,
   estoque,
   disabled = false,
+  trava,
   consumoPlanejado,
   consumoTravadoPeloCad = false,
 }: {
@@ -305,6 +313,8 @@ function TecidoBlockEditor({
   camposCopiados?: Set<string>;
   onCampoEditado?: (k: string) => void;
   disabled?: boolean;
+  /** Lacrado (Task 6): travas do Tecido 1 (só chega no bloco Tecido 1 de um card fechado). */
+  trava?: TravaTecido1;
   /** Consumo zerado: o consumo planejado no Plan. Tecido para este bloco (tipo+número), se houver. */
   consumoPlanejado?: number;
   /** "CAD manda": o Consumo é só leitura (o CAD do mesmo tipo+número tem consumo > 0). */
@@ -419,7 +429,7 @@ function TecidoBlockEditor({
             onChange={(v) => { onChangeBlock({ artigo_id: v, variantes: Array(10).fill(null) }); onCampoEditado?.(keyArtigo); }}
             artigos={artigos}
             estoque={estoque}
-            disabled={disabled}
+            disabled={disabled || !!trava?.artigo}
           />
           {/* Só leitura: "Categoria › Subcategoria" do tecido escolhido (sem categoria → nada). */}
           {block.artigo_id && categoriasPorArtigo?.get(block.artigo_id) && (
@@ -462,7 +472,8 @@ function TecidoBlockEditor({
                 <button
                   type="button"
                   aria-label="Remover"
-                  className="ml-0.5 hover:text-destructive"
+                  disabled={!!trava?.substituto(id)}
+                  className="ml-0.5 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-inherit"
                   onClick={() => onChangeBlock({ artigoIdsExtra: (block.artigoIdsExtra ?? []).filter((x) => x !== id) })}
                 >
                   <Trash2 className="h-3 w-3" />
@@ -490,6 +501,7 @@ function TecidoBlockEditor({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               Variantes{multiFabric ? " — de qualquer tecido do pool; custo usa o maior preço/metro" : ""}
+              {trava?.artigo && <span data-testid="aviso-tecido1-lacrado"> · produto lacrado: as cores que já têm grade não podem ser trocadas nem tiradas.</span>}
             </p>
             {podeCasar && (
               <Label className="flex items-center gap-1.5 text-xs font-normal cursor-pointer text-muted-foreground">
@@ -516,7 +528,7 @@ function TecidoBlockEditor({
                 return (
                   <div key={i} className={`space-y-1 ${classeCopiado(camposCopiados, keyVariantes)}`}>
                     <Select
-                      disabled={disabled}
+                      disabled={disabled || (!!current && !!trava?.variante(i))}
                       value={current ?? ""}
                       onValueChange={(v) => { onChangeVariante(i, v === "__none__" ? null : v); onCampoEditado?.(keyVariantes); }}
                     >

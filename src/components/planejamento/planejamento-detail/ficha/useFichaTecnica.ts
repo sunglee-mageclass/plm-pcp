@@ -36,6 +36,7 @@ import { seloCadSecao } from "./selos-secoes";
 import type { PatchCopia } from "@/components/desenvolvimento/importar/importar-copia";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { ItemSobra } from "@/lib/grade-sobra";
+import { algumaCorTemGrade, corTemGrade, ehTecido1, substitutoTravadoPeloLacre } from "@/lib/lacrado";
 
 const SEM_LABELS: Record<string, string> = {};
 // F3.4 — identidades ESTÁVEIS p/ o comprado (sem grade da ficha; sem pré-preenchimento de Tecido 1..N).
@@ -186,6 +187,9 @@ export function useFichaTecnica(a: {
   tamanhoTipo?: TamanhoTipo | null;
   /** E1 (delta da sobra) — a proporção do card como o SERVIDOR a tem (`baseRef.current?.draft.proporcoes`): a confirmação da sobra só vale com a MESMA proporção. Omitido/nulo = não conferida. */
   proporcoesBase?: Record<string, number> | null;
+  /** Lacrado (dez/2026, Task 6) — `modelos.lacrado`: a grade PLANEJADA do interno (e o que a muda no Tecido 1) fica travada na tela. NÃO mexe no `podeEditar`/`motivoSomenteLeitura` (consumo, aviamentos e insumos
+   *  seguem livres); o comprado ignora (a grade dele tem trava própria, `RevendaSetores`). Omitido = aberto (comportamento de sempre). */
+  gradeLacrada?: boolean;
 }) {
   const qc = useQueryClient();
   const { canView, canEdit } = useAuth();
@@ -285,7 +289,9 @@ export function useFichaTecnica(a: {
     // Fix I-1 — grade EXTERNA (comprado) não usa isto (`ModeloGradeSection`/Tecido 1 nem entram); interno passa o
     // "Tamanho em" do rascunho.
     tamanhoTipo: a.isComprado ? null : a.tamanhoTipo,
+    gradeLacrada: !a.isComprado && !!a.gradeLacrada,
   });
+  const gradeLacrada = !a.isComprado && !!a.gradeLacrada;
   /**
    * R5a (re-check do guardião) — a CARGA (useFichaBom) chegou com o BOM local JÁ tocado: ela não sobrescreve
    * (mesma regra do Dev), mas monta o estado do SERVIDOR com as MESMAS funções da carga e entrega aqui. Só
@@ -825,8 +831,21 @@ export function useFichaTecnica(a: {
     etapas,
   };
 
+  // Lacrado: o que a tela do Tecido 1 desabilita (os mesmos predicados de `src/lib/lacrado.ts` que os handlers de `useFichaBom` aplicam — a tela mostra, o handler barra).
+  const tecido1Bloco = bom.blocks.find((b) => ehTecido1(b)) ?? null;
+  const travaTecido1 = {
+    /** Trocar o tecido principal do Tecido 1 apaga as cores: trava se alguma cor tem peça. */
+    artigo: gradeLacrada && algumaCorTemGrade(bom.grades),
+    /** Trocar/tirar a cor do espaço `vIdx` (0 = Variante 1): trava se a cor ali tem peça. */
+    variante: (vIdx: number) => gradeLacrada && corTemGrade(bom.grades, vIdx + 1),
+    /** Tirar o tecido substituto `artigoId`: trava se alguma cor dele tem peça. */
+    substituto: (artigoId: string) => gradeLacrada && substitutoTravadoPeloLacre({ bloco: tecido1Bloco, artigoId, grades: bom.grades, varianteArtigoMap: bom.varianteArtigoMap }),
+  };
+
   return {
     habilitada, carregado, podeEditar, podeVerCustos, motivoSomenteLeitura,
+    /** Lacrado: a grade planejada está travada na tela (card fechado, interno). */
+    gradeLacrada, travaTecido1,
     /** urg R1 (A7): card comprado — a prévia de custo do insumo vinculado a tamanho não usa a grade (fator 1). */
     isComprado: a.isComprado,
     dados, estado, handlers, gradeAuto: bom.gradeAuto,
