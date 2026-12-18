@@ -59,7 +59,7 @@ export type ModeloReal = {
   id: string;
   ref: string | null;
   nome: string | null;
-  thumb_path?: string | null;     // 1ª foto do modelo (fotos_modelo[0]) p/ a miniatura
+  thumb_path?: string | null;     // foto principal do modelo p/ a miniatura (hierarquia do dono: `fotoPrincipal`)
   subcolecao: string | null;      // nome da subcoleção (modelos.subcolecao é texto)
   subcolecao_id: string | null;   // resolvido pelo chamador (nome → id do plano), se possível
   linha_id: string | null;
@@ -730,7 +730,8 @@ function mesclarSlot(slot: PtSlot, saved: PtSlot, liveByModelo: Map<string, PtSl
     modelo_id: effModeloId,
     ref: saved.ref ?? slot.ref,
     nome: saved.nome ?? slot.nome,
-    thumb_path: saved.thumb_path ?? slot.thumb_path,
+    // foto: o seed VIVO vem das 4 colunas cruas pela hierarquia do dono (`modelosReaisDe` → `fotoPrincipal`); o `saved` vem do SQL `_plan_tecido_arvore_core` (ordem antiga) e só vale para o slot sem card vivo.
+    thumb_path: slot.thumb_path ?? saved.thumb_path,
     // categoria_id (M-R1-1 → correção na re-revisão R2, I-R2-1): campo que DEFINE o bucket, mas
     // SÓ quando o modelo MOVEU pra um bucket sem par no salvo (`moveu=true`, ramos !ss/!sl OU o
     // slot salvo achado por modelo_id não está fisicamente em `sl.slots` desta linha). Nesse

@@ -72,7 +72,7 @@ function draftBase(overrides: Partial<ProdutoDraft> = {}): ProdutoDraft {
     foto_url: null, modelo_id: null, mix_id: null, variantes: [],
     tamanho_tipo: "letra", tamanho_tipo_base: "letra", modeloSkusCount: 0,
     modeloPrecoVenda: null, modeloPrecoAtacado: null, modeloLinhaId: null,
-    modeloThumbFontes: [null, null, null], oc: null,
+    espelhoFoto: null, oc: null,
     ...overrides,
   };
 }
@@ -193,7 +193,7 @@ function draftBaseLote(over: Partial<ProdutoDraft> = {}): ProdutoDraft {
     markup_atacado: null, markup_varejo: null, preco_atacado_fixo: null, preco_varejo_fixo: null,
     foto_url: null, modelo_id: "m1", mix_id: null, variantes: [v(1, 1, 10)],
     modeloPrecoVenda: null, modeloPrecoAtacado: null, modeloLinhaId: null,
-    modeloThumbFontes: [null, null, null], oc: null,
+    espelhoFoto: null, oc: null,
     ...over,
   };
 }

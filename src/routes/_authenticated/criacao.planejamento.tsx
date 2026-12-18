@@ -81,8 +81,9 @@ import { onClickSemSelecao } from "@/lib/selecao-texto";
 // Detalhe do card + campos compartilhados extraídos (refactor 2026-08-25).
 import { PlanejamentoDetail, FieldText, FieldSelect } from "@/components/planejamento/PlanejamentoDetail";
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
 import {
-  STATUS_OPTS, statusMeta, bordaCardLacrado, numOr0, useSignedUrlBucket,
+  STATUS_OPTS, statusMeta, bordaCardLacrado, numOr0,
   type Opt, type CatOpt, type LinhaOpt, type ArtigoOpt, type SubOpt,
 } from "@/components/planejamento/modelo-shared";
 import { useOrcamento, orcLabel } from "@/components/otb/orcamento";
@@ -1516,10 +1517,8 @@ function PlanejamentoPage() {
 function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNome, custo, custoReal, markup, preco, maoObra, custoMat, moEstado, linhasMO, onAprovarMO, onReprovarMO, pendingLinhaMO, dataLancamento, onLancar, lancStatus, cqExigido, mesNome, anoNome, refModelo, etapa, precoVenda, onPrecoVenda, precoTravado, excluirTravado, pecasEst, pecasReal, onOpen, onAbrir, onExcluir, compact, selectionActive, selecionado }: {
   modelo: Modelo; estilistaNome: string | null; categoriaNome: string | null; linhaNome: string | null; colecaoNome: string | null; custo: number | null; custoReal: boolean; markup: number | null; preco: number | null; maoObra: number | null; custoMat: number | null; moEstado: string | null; linhasMO: MoLinha[]; onAprovarMO: (linhaId: string) => void; onReprovarMO: (linhaId: string, motivo: string) => void; pendingLinhaMO?: string | null; dataLancamento: string | null; onLancar: (data: string | null, send: boolean) => void; lancStatus: "lancado" | "pronto" | null; cqExigido: boolean; mesNome: string | null; anoNome: string | null; refModelo: string | null; etapa: EtapaSelo; precoVenda: number | null; onPrecoVenda: (preco: number | null) => void; precoTravado?: string | null; excluirTravado?: string | null; pecasEst: number | null; pecasReal: number | null; onOpen: () => void; onAbrir: () => void; onExcluir: () => void; compact?: boolean; selectionActive?: boolean; selecionado?: boolean;
 }) {
-  // Hierarquia da capa: Foto do Modelo -> Desenho Técnico -> Croqui -> vazio.
-  const cover = (modelo.fotos_modelo?.[0]) || modelo.desenho_tecnico_url || modelo.croqui_url || null;
-  const url = useSignedUrlBucket(cover);
-  const coverIsPdf = /\.pdf$/i.test(cover ?? "");
+  // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). PDF = a imagem-irmã `<pdf>.jpg` (irmã ausente = o ícone; sem <iframe>).
+  const { url } = useFotoUrl(modelo);
   const meta = statusMeta(modelo.status_planejamento);
   const [dtLanc, setDtLanc] = useState(dataLancamento ?? "");
   const { canView, canEdit } = useAuth();
@@ -1567,8 +1566,6 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
         </StatusBadge>
         {!url ? (
           <ImageIcon className="h-10 w-10 text-muted-foreground" />
-        ) : coverIsPdf ? (
-          <iframe src={`${url}#toolbar=0&navpanes=0&scrollbar=0`} title="" className="w-full h-full pointer-events-none" />
         ) : selectionActive ? (
           // Modo seleção ativo: a foto NÃO dá zoom — o clique borbulha p/ o <Card onClick> e alterna
           // a seleção (facilita marcar vários). Sem seleção, volta ao zoom (ImagePreview abaixo).

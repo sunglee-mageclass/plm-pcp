@@ -11,7 +11,15 @@ import { createRoot, type Root } from "react-dom/client";
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMock }));
-vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: () => null }));
+// o hook assina `<caminho>` (o que ele recebe é o que o card ESCOLHEU): sem caminho = null (placeholder); `urlPedida` registra o último pedido
+const urlPedida = vi.hoisted(() => ({ ultimo: null as string | null, bucket: null as string | null }));
+vi.mock("@/hooks/useSignedUrl", () => ({
+  useSignedUrl: (path: string | null | undefined, bucket?: string) => {
+    urlPedida.ultimo = path ?? null;
+    urlPedida.bucket = bucket ?? null;
+    return path ? `https://assinada.test/${path}` : null;
+  },
+}));
 
 import { EtapaPlCard, type ProdutoPlBoard } from "@/components/producao/etapas/EtapaPlCard";
 import {
@@ -28,7 +36,7 @@ const cfg = lerEtapasPlConfig({
 const fluxo = fluxoEtapasPl(cfg); // em_modelagem, em_pilotagem, stand_by, aprovado
 
 const prod = (id: string, status: string | null, extra: Partial<ProdutoPlBoard> = {}): ProdutoPlBoard => ({
-  id, nome: `Produto ${id}`, ref: `REF-${id}`, status_etapa_pl: status, fotoFontes: [], ...extra,
+  id, nome: `Produto ${id}`, ref: `REF-${id}`, status_etapa_pl: status, fonte: {}, ...extra,
 });
 
 describe("distribuirPorColunaPl", () => {
@@ -108,6 +116,33 @@ describe("EtapaPlCard", () => {
     expect(host.querySelector("input")).toBeNull();
     act(() => { (host.querySelector('[role="button"]') as HTMLElement).click(); });
     expect(onAbrir).toHaveBeenCalledWith("p1");
+  });
+  it("foto: o card aplica a hierarquia sobre a `fonte` (só-croqui mostra o croqui; modelo vence; sem foto = ícone, nada assinado)", () => {
+    const selo = etapaDoProduto(cfg, "em_modelagem", {}, true);
+    const fotoDoCard = () => host.querySelector('[data-testid="etapa-pl-card"] img');
+    render(h(EtapaPlCard, { produto: prod("p4", "em_modelagem", { fonte: { croqui_url: "t/croqui.jpg" } }), selo, onAbrir: vi.fn() }));
+    expect(fotoDoCard()?.getAttribute("src")).toBe("https://assinada.test/t/croqui.jpg");
+    expect(urlPedida).toEqual({ ultimo: "t/croqui.jpg", bucket: "modelos" });
+    act(() => root!.unmount()); root = null;
+    // croqui ANTES do desenho técnico; foto do modelo antes de tudo
+    render(h(EtapaPlCard, { produto: prod("p4", "em_modelagem", { fonte: { croqui_url: "t/c.jpg", desenho_tecnico_url: "t/d.jpg" } }), selo, onAbrir: vi.fn() }));
+    expect(urlPedida.ultimo).toBe("t/c.jpg");
+    act(() => root!.unmount()); root = null;
+    render(h(EtapaPlCard, { produto: prod("p4", "em_modelagem", { fonte: { fotos_modelo: ["t/m.jpg"], croqui_url: "t/c.jpg", fotos_referencia: ["t/r.jpg"] } }), selo, onAbrir: vi.fn() }));
+    expect(urlPedida.ultimo).toBe("t/m.jpg");
+    act(() => root!.unmount()); root = null;
+    render(h(EtapaPlCard, { produto: prod("p4", "em_modelagem", { fonte: { fotos_referencia: ["t/r.jpg"] } }), selo, onAbrir: vi.fn() }));
+    expect(urlPedida.ultimo).toBe("t/r.jpg");
+    act(() => root!.unmount()); root = null;
+    render(h(EtapaPlCard, { produto: prod("p4", "em_modelagem", { fonte: {} }), selo, onAbrir: vi.fn() }));
+    expect(fotoDoCard()).toBeNull();
+    expect(urlPedida.ultimo).toBeNull();
+  });
+  it("minimizado: sem foto (nem assina)", () => {
+    urlPedida.ultimo = "intocado";
+    render(h(EtapaPlCard, { produto: prod("p5", "em_modelagem", { fonte: { croqui_url: "t/croqui.jpg" } }), selo: etapaDoProduto(cfg, "em_modelagem", {}, true), onAbrir: vi.fn(), minimizado: true }));
+    expect(host.querySelector("img")).toBeNull();
+    expect(urlPedida.ultimo).toBe("intocado");
   });
   it("draggable só quando pedido; lançado mostra o selo Finalizado", () => {
     const p = prod("p2", "aprovado", { lancado: true });

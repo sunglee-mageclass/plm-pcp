@@ -159,6 +159,25 @@ describe("modelosReaisDe — o mapeamento dos cards da lista para o motor (extra
   });
 });
 
+describe("modelosReaisDe — a miniatura do card (thumb_path) segue a hierarquia do dono: modelo > croqui > desenho técnico > referência", () => {
+  const base = { id: "m1", ref: "VM0001", nome: "Vestido", subcolecao: null, linha_id: null, modelo_tecidos: [], modelo_aviamentos: [], modelo_grades: [], cad: [] };
+  const thumb = (cols: Record<string, unknown>) => modelosReaisDe([{ ...base, fotos_modelo: [], croqui_url: null, desenho_tecnico_url: null, fotos_referencia: [], ...cols }], [])[0].thumb_path;
+  it("modelo só com croqui + desenho técnico: o croqui (antes o desenho técnico vencia)", () => {
+    expect(thumb({ croqui_url: "croqui.jpg", desenho_tecnico_url: "desenho.jpg" })).toBe("croqui.jpg");
+  });
+  it("a foto do modelo vence tudo; sem nada, a referência é o último recurso; tudo vazio = null", () => {
+    expect(thumb({ fotos_modelo: ["m.jpg"], croqui_url: "croqui.jpg", desenho_tecnico_url: "d.jpg", fotos_referencia: ["r.jpg"] })).toBe("m.jpg");
+    expect(thumb({ desenho_tecnico_url: "d.jpg", fotos_referencia: ["r.jpg"] })).toBe("d.jpg");
+    expect(thumb({ fotos_referencia: ["r.jpg"] })).toBe("r.jpg");
+    expect(thumb({})).toBeNull();
+  });
+  it("vazio/espaços em qualquer posição PULA para a próxima (a 1ª foto NÃO vazia da lista)", () => {
+    expect(thumb({ fotos_modelo: ["", "  ", "segunda.jpg"], croqui_url: "croqui.jpg" })).toBe("segunda.jpg");
+    expect(thumb({ croqui_url: "  ", desenho_tecnico_url: "d.jpg" })).toBe("d.jpg");
+    expect(thumb({ fotos_modelo: null, croqui_url: null, desenho_tecnico_url: "", fotos_referencia: ["", "r2.jpg"] })).toBe("r2.jpg");
+  });
+});
+
 describe("PlanTecidoSheet — a fiação (asserções de fonte)", () => {
   const sheet = ler("src/components/plan-tecido/PlanTecidoSheet.tsx");
 

@@ -1,4 +1,6 @@
 import { test, expect, vi, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 
 // Stubs do pdf.js e da recompressão: permitem que a conversão "dê certo" em Node (com DOM/canvas
@@ -60,4 +62,20 @@ test("falha do storage na irma nunca propaga (storage e REALMENTE atingido)", as
     subirComIrmaSePdf("oc-tecido", "t/x/abc-nome.pdf", new File([new Uint8Array([1])], "n.pdf"), fake),
   ).resolves.toBeUndefined();
   expect(from).toHaveBeenCalledWith("oc-tecido"); // provou: a conversão passou e o storage lançou
+});
+
+// Tarefa 6b (17/dez): croqui, desenho tecnico e foto de referencia do card sobem pelo MESMO `uploadFile` do Sheet do Planejamento (unico editor
+// do card), que chama `subirComIrmaSePdf` logo depois do upload — a irma `<pdf>.jpg` nasce NA HORA, como a de `fotos_modelo`. So o backfill
+// (`/admin/manutencao-pdf`) cobre os PDFs antigos. Guarda de FONTE: se alguem trocar um dos 3 uploads por upload cru, a irma deixa de nascer.
+test("upload de croqui, desenho tecnico e referencia no Sheet passa por uploadFile, que gera a irma na hora", () => {
+  const ler = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
+  const sheet = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+  expect(sheet).toMatch(/const path = await uploadFile\(file, key\)/); // key = "fotos_modelo" | "fotos_referencia"
+  expect(sheet).toContain('uploadFile(file, "desenho_tecnico")');
+  expect(sheet).toContain('uploadFile(file, "croqui")');
+  expect(sheet).toMatch(/uploadFile,[\s\S]*?from "@\/components\/planejamento\/modelo-shared"/);
+  const shared = ler("src/components/planejamento/modelo-shared.ts");
+  const corpo = shared.slice(shared.indexOf("export async function uploadFile"), shared.indexOf("export function useOpts"));
+  expect(corpo).toContain("upload(path, file");
+  expect(corpo).toContain("await subirComIrmaSePdf(BUCKET, path, file)");
 });

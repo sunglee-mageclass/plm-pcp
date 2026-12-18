@@ -44,7 +44,7 @@ import {
 import { criarPortaoDoDialogo, desfechoDoSalvar, garantirSalvoComPortao, novoSalvarEmVoo, registrarEdicaoEmVoo, salvarAposConfirmar, type SalvarEmVoo } from "@/lib/plan-tecido/salvar-em-voo";
 import { ConfirmarSobraDialog } from "@/components/shared/ConfirmarSobraDialog";
 import type { ItemSobra } from "@/lib/grade-sobra";
-import { fotoPrincipal } from "@/lib/foto-principal";
+import { fontesDaVaga } from "@/lib/foto-principal";
 import { useNomesUsuarios } from "@/hooks/useNomesUsuarios";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { fmtDataHoraFuso } from "@/lib/audit-legivel";
@@ -751,13 +751,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     }
     return (slot.id ? baseIdxRef.current.porId.get(slot.id) : undefined) ?? (slot.modelo_id ? baseIdxRef.current.porModelo.get(slot.modelo_id) : undefined);
   };
-  // A foto do diálogo pela hierarquia do dono (modelo > croqui > desenho técnico > referência), das 4 colunas CRUAS do card (`modelosDb`; o `thumb_path` do slot usa a ordem antiga); vaga SEM card: a referência da vaga.
-  const fotoDoSlotSobra = (slot: PtSlot): string | null => {
-    const m = slot.modelo_id ? ((modelosDb ?? []) as any[]).find((x) => x.id === slot.modelo_id) : null;
-    return m
-      ? fotoPrincipal({ fotos_modelo: m.fotos_modelo, croqui_url: m.croqui_url, desenho_tecnico_url: m.desenho_tecnico_url, fotos_referencia: m.fotos_referencia })
-      : fotoPrincipal({ fotos_referencia: slot.referencia_paths });
-  };
+  // A foto do diálogo pela hierarquia do dono (modelo > croqui > desenho técnico > referência), das 4 colunas CRUAS do card (`modelosDb`; o `thumb_path` do slot pode vir do SQL, em ordem antiga); vaga SEM card: a referência da vaga.
+  const fotoDoSlotSobra = (slot: PtSlot): string | null =>
+    fontesDaVaga(slot, slot.modelo_id ? ((modelosDb ?? []) as any[]).find((x) => x.id === slot.modelo_id) ?? null : null);
 
   // Os 3 motivos de TRAVA do card (E1 T9): lançado, enviado à Explosão e custo fechado = o card fica SÓ LEITURA no Plan. Tecido (com o motivo) e o
   // Salvar único não o manda ao banco (que o PULA e devolve o plano dele já como o card — `motivoTravadoDe`, mais abaixo).

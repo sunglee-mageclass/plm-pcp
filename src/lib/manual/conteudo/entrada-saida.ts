@@ -327,6 +327,10 @@ const OC_P_ACABADO: SecaoConteudoManual[] = [
       { campo: "identidade", rotulo: "Nome · Grupo · Categoria · Subcategorias · REF Fornecedor · Composição", ajuda: [p("A identidade de cada produto. No grupo Acessórios, as subcategorias somem (grade única).")] },
       { campo: "grade_variantes", rotulo: "Proporção de grade · Variantes · Grade pedida", ajuda: [p("A proporção por tamanho (peso), as variantes por cor (cor base, apelido, peso, quantidade) e a grade pedida por cor × tamanho. “Redistribuir por peso” reparte a quantidade total pelos pesos: cada cor ou tamanho recebe a parte inteira da sua fatia e as peças que sobram vão, uma a uma, para os de maior fração. A soma é sempre a quantidade total.")] },
       { campo: "valores", rotulo: "Qtd total · Valor unitário · Desconto (%)", ajuda: [p("Os valores do produto. O sistema deriva o bruto, o desconto, o total com desconto e o valor unitário real.")] },
+      { campo: "foto", rotulo: "Foto do produto", ajuda: [
+        p("Na OC, cada produto mostra a mesma foto do card dele: a foto própria do produto; sem ela, a do card espelho no Planejamento."),
+        p("A foto do card espelho segue a ordem de sempre: foto do modelo, croqui, desenho técnico e referência."),
+      ] },
     ],
   },
   {
@@ -415,6 +419,10 @@ const OC_P_IMPORTADO: SecaoConteudoManual[] = [
       { campo: "valores_import", rotulo: "Valor unit. · Peso (kg) · Transporte · Desconto (%)", ajuda: [p("Os valores de importação, cada um com o seu rótulo de moeda. O sistema deriva o valor do produto, o valor do transporte (peso × transporte), o bruto, o total com desconto e o valor unitário real.")] },
       { campo: "landed", rotulo: "Custo landed unit. (R$)", ajuda: [p("O custo unitário em reais, já com câmbio e etapas. É só leitura — calculado pelo sistema ao salvar ou receber.")] },
       { campo: "recebimento", rotulo: "Recebimento por produto", ajuda: [p("Cada produto é recebido separadamente (data, NF, responsável, grade recebida e com defeito). Os campos só são gravados ao “Marcar este produto como recebido”.")] },
+      { campo: "foto", rotulo: "Foto do produto", ajuda: [
+        p("Na OC, cada produto mostra a mesma foto do card dele: a foto própria do produto; sem ela, a do card espelho no Planejamento."),
+        p("A foto do card espelho segue a ordem de sempre: foto do modelo, croqui, desenho técnico e referência."),
+      ] },
     ],
   },
   {

@@ -50,6 +50,7 @@ import { resumoProduto } from "@/lib/produto-resumo";
 import { ResumoVendaDuplo } from "@/components/shared/ResumoVendaDuplo";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
+import { espelhoFotoDoModelo } from "@/lib/foto-principal";
 import { useIntegracaoEstados } from "@/hooks/useIntegracaoEstado";
 import { colunasTravadas, ehErroIntegracaoTravado, estadoIntegracaoFresco, invalidarEstadoSeTravado } from "@/lib/integracao/trava";
 
@@ -57,9 +58,10 @@ type SubRow = { id: string; nome: string; ordem: number };
 
 // F4a T4 — mapa de condições vazio ESTÁVEL (referência fixa: não invalida memos dos cards enquanto carrega).
 const KANBAN_COND_VAZIO: Record<string, Record<string, boolean>> = {};
-// Campos do draft que são ESPELHO só-leitura do kanban do card (não entram no `chaveDirty` nem no aviso de colab).
-const CAMPOS_KANBAN_ESPELHO: ReadonlySet<string> = new Set([
-  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado",
+// Campos do draft que são ESPELHO só-leitura do card (não entram no `chaveDirty` nem no aviso de colab): o kanban (etapa) e a foto do espelho (`espelhoFoto`: anexar
+// a foto do produto muda `modelos.fotos_modelo` pelo gatilho `_sync_foto_modelo_do_produto` — o rascunho adota o valor novo, mas isso NÃO é "outra pessoa mudou").
+const CAMPOS_ESPELHO_SO_LEITURA: ReadonlySet<string> = new Set([
+  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado", "espelhoFoto",
 ]);
 
 // BUG-1 fix (colab Fase 3, achado QA task-25): `_salvar_produto_importado_core` APAGA e
@@ -82,7 +84,8 @@ const SELECT_PRODUTO_IMPORTADO =
   "variantes:produto_importado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao), " +
   "etapas:produto_importado_etapas(ordem, rotulo, base, percentual, data_vencimento, cotacao), " +
   // F4a T4: + os 5 campos do kanban do card (selo da etapa + "Mover para…"; espelho só-leitura, fora do `chaveDirty`).
-  "modelo:modelo_id(preco_venda, tamanho_tipo, linha_id, modelo_skus(count), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado)" +
+  // + as 4 colunas de foto do card (espelho SÓ-LEITURA da foto do produto; `fontesDeProduto`, hierarquia de foto — fora do `chaveDirty`).
+  "modelo:modelo_id(preco_venda, tamanho_tipo, linha_id, modelo_skus(count), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia)" +
   // [urg R13 T6] OC do produto = o ITEM dele (`oc_item`) + o cabeçalho + o nº de produtos da OC: o card mostra o chip e o assistente
   // sabe quem já tem OC. Fora do `chaveDirty`.
   ", " + EMBED_OC_ITEM_PI;
@@ -171,6 +174,8 @@ type ProdutoImportadoRow = {
     /** F4a T4 — kanban do card (só-leitura). */
     status_desenvolvimento?: string | null; status_planejamento?: string | null; ordem_criacao_enviada?: boolean | null;
     origem?: string | null; lancado?: boolean | null;
+    /** Foto do card (hierarquia de foto) — só leitura. */
+    fotos_modelo?: string[] | null; croqui_url?: string | null; desenho_tecnico_url?: string | null; fotos_referencia?: string[] | null;
   } | null;
   /** [urg R13 T6] embed `oc_item` — o item deste produto na OC (no máximo 1: gatilho de 1 OC por produto). */
   oc_item?: OcItemEmbedRow[] | null;
@@ -249,6 +254,8 @@ function draftDeRow(r: ProdutoImportadoRow): ProdutoImportadoDraft {
     modeloOrdemEnviada: r.modelo?.ordem_criacao_enviada === true,
     modeloOrigem: r.modelo?.origem ?? null,
     modeloLancado: r.modelo?.lancado === true,
+    // Foto do espelho (as 4 colunas; só leitura, fora do `chaveDirty`/payload): a foto do card é `fontesDeProduto(foto_url, espelhoFoto)`.
+    espelhoFoto: espelhoFotoDoModelo(r.modelo),
     oc: ocInfoDeItens(r.oc_item, "importado"),
     variantes: variantes.length > 0 ? variantes.map((v) => ({ ...v, _touched: false })) : base.variantes,
     // B2 (L8, P-207 A): produto sem etapas no banco (criado pelo Planejamento com `_etapas: []`, "Limpar", novo) recebe
@@ -470,7 +477,7 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     }
     const freshById = new Map(fresh.filter((d) => d.id).map((d) => [d.id as string, d]));
     let totalAtualizados = 0;
-    let kanbanMudou = false;
+    let espelhoMudou = false;
     const novosConflitos: Record<string, Conflito[]> = {};
     // IDs que PASSARAM pelo merge nesta rodada — só esses podem ter o conflito RECONSTRUÍDO.
     const idsProcessados = new Set<string>();
@@ -505,11 +512,11 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       const mVarejo = acoplarParVarejo({ valor: m0.valor as any, conflitos: m0.conflitos, draft: draft as any, fresh: fr as any });
       const mFinal = acoplarParAtacado({ valor: mVarejo.valor, conflitos: mVarejo.conflitos, draft: draft as any, fresh: fr as any });
       const m = { ...m0, valor: mFinal.valor, conflitos: mFinal.conflitos };
-      // F4a T4 — o espelho do kanban (etapa do card) é só-leitura e muda quando EU movo o card (ou outra pessoa/o motor):
-      // o rascunho adota o valor novo (selo certo), mas NÃO conta como "atualizado por outra pessoa" (sem o aviso do banner).
-      const atualizadosReais = m.atualizados.filter((k) => !CAMPOS_KANBAN_ESPELHO.has(k));
+      // F4a T4 — o espelho do card (etapa do kanban e foto) é só-leitura e muda quando EU movo o card ou anexo a foto (ou outra pessoa/o motor):
+      // o rascunho adota o valor novo (selo/foto certos), mas NÃO conta como "atualizado por outra pessoa" (sem o aviso do banner).
+      const atualizadosReais = m.atualizados.filter((k) => !CAMPOS_ESPELHO_SO_LEITURA.has(k));
       if (atualizadosReais.length > 0) totalAtualizados++;
-      else if (m.atualizados.length > 0) kanbanMudou = true;
+      else if (m.atualizados.length > 0) espelhoMudou = true;
       if (m.conflitos.length > 0) novosConflitos[draft.id] = m.conflitos; // ausência = convergiu → poda
       // rev nunca é "tocado" (não está em chaveDirty) — sempre adota o do fresh.
       proximosDrafts.push({ ...(m.valor as ProdutoImportadoDraft), rev: fr.rev });
@@ -554,9 +561,9 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     });
 
     const totalConflitos = Object.values(novosConflitos).reduce((a, c) => a + c.length, 0);
-    if (totalAtualizados === 0 && totalConflitos === 0 && !kanbanMudou) return; // sem mudança em drafts — não perturba
+    if (totalAtualizados === 0 && totalConflitos === 0 && !espelhoMudou) return; // sem mudança em drafts — não perturba
     setDrafts(proximosDrafts);
-    if (totalAtualizados === 0 && totalConflitos === 0) return; // só a etapa do kanban mudou: sem aviso de colaboração
+    if (totalAtualizados === 0 && totalConflitos === 0) return; // só o ESPELHO do card mudou (etapa do kanban e/ou foto): sem aviso de colaboração
     setUltimoMergeColab({ atualizados: totalAtualizados, conflitos: totalConflitos });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [produtosQuery.isSuccess, produtosQuery.isError, produtosQuery.data]);

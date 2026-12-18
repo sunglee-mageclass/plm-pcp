@@ -11,6 +11,7 @@
 //     só ela muda o status do item e materializa CAD/CQ — preencher a NF NÃO recebe.
 //   - `status` do item e do cabeçalho NÃO são do rascunho: seguem sempre o servidor.
 import { cadeiaValores } from "@/lib/produto-acabado";
+import { fontesDeProduto } from "@/lib/foto-principal";
 import { payloadDataNota } from "@/lib/nota-entrada";
 import type { CabecalhoDraft, GradeDetalhe, OcPaStatus, VarianteDraft } from "./shared";
 import type { ProdutoAcabadoSelecionado } from "./ProdutoAcabadoPicker";
@@ -80,7 +81,7 @@ function normalizaProporcao(v: unknown): Record<string, number> {
   return out;
 }
 
-/** Linha de `ocs_p_acabado_itens` (com o embed opcional `produto:produto_acabado_id(ref, modelo:modelo_id(fotos_modelo))`) → item do rascunho. */
+/** Linha de `ocs_p_acabado_itens` (com o embed opcional `produto:produto_acabado_id(ref, foto_url, modelo:modelo_id(<4 colunas de foto>))`) → item do rascunho. */
 export function itemDeRow(row: any): ItemOcPa {
   const id = String(row.id);
   return {
@@ -108,7 +109,8 @@ export function itemDeRow(row: any): ItemOcPa {
     devolucao: str(row.devolucao),
     revisao: str(row.revisao),
     produtoRef: row.produto?.ref ?? null,
-    fotoPath: row.produto?.modelo?.fotos_modelo?.[0] ?? null,
+    // A foto do produto = a própria (`foto_url`) ou, sem ela, a hierarquia do card espelho (modelo > croqui > desenho técnico > referência) — `fontesDeProduto`.
+    fotoPath: fontesDeProduto(row.produto?.foto_url, row.produto?.modelo),
   };
 }
 

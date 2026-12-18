@@ -175,6 +175,10 @@ const INTEGRACAO: SecaoConteudoManual[] = [
     intro: [p("Só super admin. Define QUAIS campos a API entrega e quais deles travam o produto quando ele vira integrável. A escolha vale para toda a loja.")],
     campos: [
       { campo: "layout", rotulo: "Lista de campos", ajuda: [p("Os campos na ordem fixa em que saem na API. Marcar/desmarcar um campo do núcleo pede confirmação, e Salvar pede “Confirmar mudança”. Campo não marcado não trava nem é entregue.")] },
+      { campo: "foto", rotulo: "Foto", ajuda: [
+        p("A foto que a API entrega, e que o Gerar JSON leva, é só a foto do modelo. É a foto da loja virtual."),
+        p("O croqui, o desenho técnico e a foto de referência não saem pela Integração, mesmo quando o sistema os mostra nas telas e nas impressões."),
+      ] },
     ],
   },
   {

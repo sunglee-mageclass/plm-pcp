@@ -7,6 +7,7 @@ import {
   type FiltrosPl, type ModeloPlRow, type ProdutoPlLinha,
 } from "@/lib/pcp-etapas-pl-board";
 import { lerEtapasPlConfig } from "@/lib/etapas-pl-config";
+import { fotoPrincipal } from "@/lib/foto-principal";
 import { ETAPA_PL_FILTRO_LANCADO, etapaPlFiltroOpts, toastDoMoverPl } from "@/lib/etapas-pl-ui";
 
 const cfg = lerEtapasPlConfig({
@@ -21,16 +22,28 @@ const modelo = (id: string, extra: Partial<ModeloPlRow> = {}): ModeloPlRow => ({
 });
 
 describe("montarProdutoPl", () => {
-  it("campos básicos, foto na ordem de capa, origem padrão 'interno'", () => {
+  it("campos básicos, foto = as 4 colunas CRUAS (o card aplica a hierarquia: modelo > croqui > desenho técnico > referência), origem padrão 'interno'", () => {
     const p = montarProdutoPl(modelo("a", {
       fotos_modelo: ["f1.jpg", "f2.jpg"], desenho_tecnico_url: "dt.png", croqui_url: "cr.png", colecao: "Verão", lancado: true,
     }), HOJE);
     expect(p).toMatchObject({ id: "a", nome: "Produto a", ref: "REF-a", status_etapa_pl: "em_modelagem", lancado: true, colecao: "Verão", origem: "interno" });
-    expect(p.fotoFontes).toEqual(["f1.jpg", "dt.png", "cr.png"]);
+    expect(p.fonte).toEqual({ fotos_modelo: ["f1.jpg", "f2.jpg"], croqui_url: "cr.png", desenho_tecnico_url: "dt.png", fotos_referencia: undefined });
+    // o board não monta a ordem à mão: a escolha da foto é a da fonte única (croqui ANTES do desenho técnico)
+    expect(fotoPrincipal(p.fonte)).toBe("f1.jpg");
+    expect(fotoPrincipal(montarProdutoPl(modelo("b", { croqui_url: "cr.png", desenho_tecnico_url: "dt.png" }), HOJE).fonte)).toBe("cr.png");
   });
-  it("sem fotos/cad: fontes null, sem atraso, sem fornecedores", () => {
+  it("a referência (fotos_referencia) entra na fonte e é o último recurso", () => {
+    const p = montarProdutoPl(modelo("a", { fotos_referencia: ["r1.jpg"] }), HOJE);
+    expect(p.fonte).toEqual({ fotos_modelo: undefined, croqui_url: undefined, desenho_tecnico_url: undefined, fotos_referencia: ["r1.jpg"] });
+    expect(fotoPrincipal(p.fonte)).toBe("r1.jpg");
+  });
+  it("sem fotos: a fonte repassa os nulos do banco (nenhuma foto = placeholder); sem cad: sem atraso, sem fornecedores", () => {
+    const comNulos = montarProdutoPl(modelo("n", { fotos_modelo: null, croqui_url: null, desenho_tecnico_url: null, fotos_referencia: null }), HOJE);
+    expect(comNulos.fonte).toEqual({ fotos_modelo: null, croqui_url: null, desenho_tecnico_url: null, fotos_referencia: null });
+    expect(fotoPrincipal(comNulos.fonte)).toBeNull();
     const p = montarProdutoPl(modelo("a"), HOJE);
-    expect(p.fotoFontes).toEqual([null, null, null]);
+    expect(p.fonte).toEqual({ fotos_modelo: undefined, croqui_url: undefined, desenho_tecnico_url: undefined, fotos_referencia: undefined });
+    expect(fotoPrincipal(p.fonte)).toBeNull();
     expect(p.atrasoServico).toBeNull();
     expect(p.atrasoPecaFoto).toBeNull();
     expect(p.fornecedores).toEqual([]);

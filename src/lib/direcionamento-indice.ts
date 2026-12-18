@@ -3,9 +3,10 @@
 //   • Busca por nome + REF sem acento/caixa (`semAcento`, fonte única — não reimplementar por tela).
 //   • Filtros do FilterButton (Coleção/Mês/Ano/Linha/Status/Origem) valem para a lupa E para a Lista.
 import { semAcento } from "@/lib/busca";
+import type { FontesFoto } from "@/lib/foto-principal";
 
-/** Uma linha do `["dir-list"]` (o que o índice usa). */
-export interface DirProduto {
+/** Uma linha do `["dir-list"]` (o que o índice usa). Carrega as 4 colunas da foto (`FontesFoto`): a lupa passa a própria linha como `fonte` ao `ModeloResumoFoto`. */
+export interface DirProduto extends FontesFoto {
   modelo_id: string;
   /** `cad.id` do produto — o UPDATE de "desconfirmar" é por ele. Null = sem CAD (não dá para desconfirmar). */
   cad_id: string | null;

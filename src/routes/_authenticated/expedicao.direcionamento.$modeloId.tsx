@@ -120,7 +120,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
     queryKey: ["dir-modelo", modeloId],
     retry: 1,
     queryFn: async () => {
-      const { data, error } = await (supabase.from("modelos") as any).select("id, ref, nome, colecao, colecoes(nome), subcolecao, semana, origem, tamanho_tipo, preco_venda, versao, linha:linha_id(nome), categorias_produto:categoria_principal_id(nome), fotos_modelo, desenho_tecnico_url, croqui_url, mes:mes_id(mes), ano:ano_id(ano)").eq("id", modeloId).single();
+      const { data, error } = await (supabase.from("modelos") as any).select("id, ref, nome, colecao, colecoes(nome), subcolecao, semana, origem, tamanho_tipo, preco_venda, versao, linha:linha_id(nome), categorias_produto:categoria_principal_id(nome), fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, mes:mes_id(mes), ano:ano_id(ano)").eq("id", modeloId).single();
       if (error) throw error;
       return comRotuloColecao(data); // [modularidade R11] `colecao` = rótulo
     },
@@ -957,7 +957,7 @@ export function DirecionamentoDetail({ modeloId, onClose, onDirtyChange }: { mod
       <header className="flex items-start gap-3">
         <Compass className="h-7 w-7 text-primary mt-0.5 shrink-0" />
         <ModeloResumoFoto
-          fontes={[(modelo as any)?.fotos_modelo?.[0], (modelo as any)?.desenho_tecnico_url, (modelo as any)?.croqui_url]}
+          fonte={modelo}
           nome={modelo?.nome} className="h-14 w-14" zoom
         />
         <div className="flex-1 min-w-0">

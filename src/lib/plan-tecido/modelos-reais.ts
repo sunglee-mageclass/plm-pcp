@@ -1,5 +1,6 @@
 import { corApelidoLabel } from "@/lib/variante";
 import { marcasDe, type ModeloReal, type ModeloRealMaterial } from "@/lib/plan-tecido/engine";
+import { fotoPrincipal } from "@/lib/foto-principal";
 
 type Nome = { id: string; nome: string };
 
@@ -110,15 +111,8 @@ export function modelosReaisDe(modelosDb: ReadonlyArray<any> | null | undefined,
       ref: m.ref ?? null,
       nome: m.nome ?? null,
       categoria_tecido_id,
-      // hierarquia de imagem (decisão do dono, G4): foto de modelo → desenho técnico →
-      // croqui → foto de REFERÊNCIA → vazio. A referência só entra quando o modelo não tem
-      // foto própria — a foto do modelo sempre vence.
-      thumb_path:
-        (Array.isArray(m.fotos_modelo) ? m.fotos_modelo[0] : null) ||
-        m.desenho_tecnico_url ||
-        m.croqui_url ||
-        (Array.isArray(m.fotos_referencia) ? m.fotos_referencia[0] : null) ||
-        null,
+      // hierarquia de imagem (decisão do dono, 16/dez): foto do modelo > croqui > desenho técnico > referência — a ordem mora em `foto-principal.ts`.
+      thumb_path: fotoPrincipal({ fotos_modelo: m.fotos_modelo, croqui_url: m.croqui_url, desenho_tecnico_url: m.desenho_tecnico_url, fotos_referencia: m.fotos_referencia }),
       subcolecao: m.subcolecao ?? null,
       subcolecao_id: m.subcolecao ? (subIdPorNome.get(m.subcolecao) ?? null) : null,
       linha_id: m.linha_id ?? null,

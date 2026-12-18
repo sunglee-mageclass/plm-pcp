@@ -4,6 +4,8 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { ImagePreview } from "@/components/shared/ImagePreview";
 import { caminhoImagemIrma, ehPdfPath } from "@/lib/pdf-para-imagem";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
+import type { FonteFoto } from "@/lib/foto-principal";
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -14,17 +16,12 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
 }
 
-export function ModeloPhoto({ path, alt, fit = "cover", expandable = false }: { path: string; alt?: string; fit?: "cover" | "contain"; expandable?: boolean }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    supabase.storage.from("modelos").createSignedUrl(path, 3600).then(({ data }) => {
-      if (alive && data?.signedUrl) setUrl(data.signedUrl);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [path]);
+/**
+ * Foto do modelo NA TELA (cabeçalho da Explosão). `path` = o caminho JÁ escolhido pela hierarquia (`fotoPrincipal`, `src/lib/foto-principal.ts`) ou as 4 colunas do modelo (`FontesFoto`).
+ * PDF = a imagem-irmã `<pdf>.jpg` (antes o <img> recebia o PDF cru e quebrava); irmã ausente = o ícone, nunca a próxima fonte. A assinatura/cache é a do `useFotoUrl` (bucket `modelos`).
+ */
+export function ModeloPhoto({ path, alt, fit = "cover", expandable = false }: { path: FonteFoto; alt?: string; fit?: "cover" | "contain"; expandable?: boolean }) {
+  const { url } = useFotoUrl(path);
   if (!url) return <ImageIcon className="h-8 w-8 text-muted-foreground" aria-hidden="true" />;
   const img = (
     <img

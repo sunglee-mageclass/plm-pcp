@@ -119,7 +119,7 @@ function ExplosaoListPage() {
       const { data, error } = await supabase
         .from("modelos")
         .select(
-          "id, ref, nome, versao, colecao, colecoes(nome), mes_id, ano_id, categoria_principal_id, origem, categorias_produto:categoria_principal_id(nome), cad(id, enviado_corte, deficit_corte), fotos_modelo, desenho_tecnico_url, croqui_url",
+          "id, ref, nome, versao, colecao, colecoes(nome), mes_id, ano_id, categoria_principal_id, origem, categorias_produto:categoria_principal_id(nome), cad(id, enviado_corte, deficit_corte), fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia",
         )
         // Manufaturado entra por enviado_cad; REVENDA entra por origem (não seta enviado_cad —
         // materializa o cad ao receber a OC). O .filter(!!cad) abaixo garante que a revenda só
@@ -148,6 +148,7 @@ function ExplosaoListPage() {
             fotos_modelo: m.fotos_modelo,
             desenho_tecnico_url: m.desenho_tecnico_url,
             croqui_url: m.croqui_url,
+            fotos_referencia: m.fotos_referencia,
           };
         });
     },
@@ -331,7 +332,7 @@ function ExplosaoListPage() {
             {sorted.map((r: any) => (
               <ModeloFotoHoverRow
                 key={r.modelo_id}
-                fontes={[(r as any).fotos_modelo?.[0], (r as any).desenho_tecnico_url, (r as any).croqui_url]}
+                fonte={r}
                 nome={r.nome}
               >
               <tr
@@ -342,7 +343,7 @@ function ExplosaoListPage() {
                 onClick={() => setSheetId(r.modelo_id)}
               >
                 <ModeloResumoLinhaMobile
-                  fontes={[(r as any).fotos_modelo?.[0], (r as any).desenho_tecnico_url, (r as any).croqui_url]}
+                  fonte={r}
                   refModelo={r.ref}
                   versao={r.versao}
                   nome={r.nome}

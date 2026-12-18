@@ -31,7 +31,8 @@ import { LayoutGrid } from "lucide-react";
 import { RequirePermission, useReadOnly } from "@/components/RequirePermission";
 import { RevisaoErroBadge, VerificarRevisao } from "@/components/producao/RevisaoErro";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
+import { fotoPrincipal, type FontesFoto } from "@/lib/foto-principal";
 import { ImagePreview } from "@/components/shared/ImagePreview";
 export const Route = createFileRoute("/_authenticated/expedicao/lancamentos")({
   component: () => (
@@ -69,7 +70,11 @@ type LancCard = {
   conjunto_id: string | null;
   origem: string | null;
   versao: number;
+  // As 4 colunas de foto (hierarquia do dono: modelo > croqui > desenho técnico > referência — `src/lib/foto-principal.ts`): a capa do card e os relacionados escolhem por ali.
   fotos_modelo: string[];
+  croqui_url: string | null;
+  desenho_tecnico_url: string | null;
+  fotos_referencia: string[];
   variantes: VarInfo[];
   gradeTotal: number;
   cqId: string | null;
@@ -124,7 +129,7 @@ function LancamentosPage() {
       // aqui como HISTÓRICO. Mesmo escape de CQ/Direcionamento (`origem.eq.revenda/importado`).
       const { data: modelos, error } = await supabase
         .from("modelos")
-        .select("id, ref, nome, conjunto_id, colecao, colecoes(nome), subcolecao, semana, data_lancamento, mes_id, ano_id, linha_id, versao, preco_venda, markup_editado, revisao_pendente, fotos_modelo, categoria_principal_id, subcategoria1_id, origem, linha:linha_id(nome, markup), categorias_produto:categoria_principal_id(nome, grupo_id, grupo:grupo_id(nome)), subcategorias1_produto:subcategoria1_id(nome), cad(id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa)))")
+        .select("id, ref, nome, conjunto_id, colecao, colecoes(nome), subcolecao, semana, data_lancamento, mes_id, ano_id, linha_id, versao, preco_venda, markup_editado, revisao_pendente, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, categoria_principal_id, subcategoria1_id, origem, linha:linha_id(nome, markup), categorias_produto:categoria_principal_id(nome, grupo_id, grupo:grupo_id(nome)), subcategorias1_produto:subcategoria1_id(nome), cad(id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa)))")
         .or("enviado_cad.eq.true,origem.eq.revenda,origem.eq.importado")
         .eq("lancado", true);
       if (error) throw error;
@@ -212,6 +217,9 @@ function LancamentosPage() {
           conjunto_id: (m as { conjunto_id?: string | null }).conjunto_id ?? null,
           origem: m.origem ?? null,
           fotos_modelo: Array.isArray(m.fotos_modelo) ? m.fotos_modelo : [],
+          croqui_url: typeof m.croqui_url === "string" ? m.croqui_url : null,
+          desenho_tecnico_url: typeof m.desenho_tecnico_url === "string" ? m.desenho_tecnico_url : null,
+          fotos_referencia: Array.isArray(m.fotos_referencia) ? m.fotos_referencia : [],
           variantes,
           gradeTotal,
           cqId: cqRow?.id ?? null,
@@ -552,7 +560,7 @@ function LancamentosPage() {
 }
 
 function RelThumb({ path, refLabel }: { path: string | null; refLabel: string | null }) {
-  const url = useSignedUrl(path, "modelos");
+  const { url } = useFotoUrl(path); // PDF = imagem-irmã; `path` já vem escolhido por `fotoPrincipal`
   const inner = (
     <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded border bg-muted/40">
       {url ? <img src={url} alt={refLabel ?? ""} className="h-full w-full object-cover" /> : <span className="text-[9px] text-muted-foreground">Sem foto</span>}
@@ -572,10 +580,10 @@ function RelacionadosLancamento({ conjuntoId, modeloId }: { conjuntoId: string |
     enabled: !!conjuntoId,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("modelos").select("id, ref, fotos_modelo")
+        .from("modelos").select("id, ref, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia")
         .eq("conjunto_id" as any, conjuntoId as string).neq("id", modeloId);
       if (error) throw error;
-      return (data ?? []) as unknown as { id: string; ref: string | null; fotos_modelo: string[] | null }[];
+      return (data ?? []) as unknown as ({ id: string; ref: string | null } & FontesFoto)[];
     },
   });
   if (!conjuntoId || membros.length === 0) return null;
@@ -583,7 +591,7 @@ function RelacionadosLancamento({ conjuntoId, modeloId }: { conjuntoId: string |
     <div className="mt-1 border-t pt-2">
       <p className="mb-1 text-xs font-semibold text-muted-foreground">Produto relacionado</p>
       <div className="flex flex-wrap gap-2">
-        {membros.map((m) => <RelThumb key={m.id} path={m.fotos_modelo?.[0] ?? null} refLabel={m.ref} />)}
+        {membros.map((m) => <RelThumb key={m.id} path={fotoPrincipal(m)} refLabel={m.ref} />)}
       </div>
     </div>
   );
@@ -596,13 +604,8 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
   const [foto, setFoto] = useState<Record<string, boolean>>(card.fotoByNum);
   useEffect(() => { setFoto(card.fotoByNum); }, [card.cqId, JSON.stringify(card.fotoByNum)]);
 
-  const { data: modeloFoto } = useQuery({
-    queryKey: ["modelo-foto", card.fotos_modelo?.[0]],
-    enabled: !!card.fotos_modelo?.[0],
-    staleTime: 55 * 60 * 1000, // signed URL vale 1h — não revalidar a cada filtro/remontagem
-    queryFn: async () => (await supabase.storage.from("modelos").createSignedUrl(card.fotos_modelo[0], 3600)).data?.signedUrl ?? null,
-  });
-  const img = modeloFoto ?? null;
+  // Capa pela hierarquia do dono (modelo > croqui > desenho técnico > referência); PDF = imagem-irmã. O `useFotoUrl` guarda a URL assinada em cache (vale 1 h), como a query de antes.
+  const { url: img } = useFotoUrl(card);
 
   // Câmera em 3 níveis: nenhum shooting → sem ícone; parcial → cinza; todas → verde.
   const total = card.variantes.length;

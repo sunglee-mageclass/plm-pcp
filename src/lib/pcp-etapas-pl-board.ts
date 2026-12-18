@@ -38,6 +38,8 @@ export type ModeloPlRow = {
   fotos_modelo?: string[] | null;
   desenho_tecnico_url?: string | null;
   croqui_url?: string | null;
+  /** 4ª coluna da hierarquia de foto (a referência é o último recurso). O select de `useEtapasPlProdutos` (`SELECT_PL`) a pede. */
+  fotos_referencia?: string[] | null;
   cad?: Um<{ producao_terceirizados?: BlocoPlRow[] | null }>;
 };
 
@@ -73,7 +75,7 @@ export function montarProdutoPl(m: ModeloPlRow, hojeISO: string, comEtapasPl = t
     ref: m.ref,
     status_etapa_pl: m.status_etapa_pl,
     lancado: m.lancado === true,
-    fotoFontes: [m.fotos_modelo?.[0] ?? null, m.desenho_tecnico_url ?? null, m.croqui_url ?? null],
+    fonte: { fotos_modelo: m.fotos_modelo, croqui_url: m.croqui_url, desenho_tecnico_url: m.desenho_tecnico_url, fotos_referencia: m.fotos_referencia },
     atrasoServico: piorAtraso(atrasosServico),
     atrasoPecaFoto: piorAtraso(atrasosFoto),
     colecao: m.colecao ?? null,

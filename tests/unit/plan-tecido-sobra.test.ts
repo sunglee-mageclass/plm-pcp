@@ -720,9 +720,8 @@ describe("PlanTecidoSheet — a pergunta da sobra vem ANTES do Salvar e do Criar
     expect(sheet).toContain("estadoUi={{ baseSlot: baseDoSlotMemo(slot), nomeDe: nomeDeUsuario, fmtData: fmtDataSobra }}");
     expect(card).toContain("estadoUi={estadoUi}");
     expect(bloco).toContain("estadoDaCorPt(v, gradeCtx, tamanhosGrade, estadoUi?.baseSlot)");
-    // foto pela hierarquia do dono, das colunas cruas do card; vaga sem card pela referência da vaga
-    expect(sheet).toContain("fotoPrincipal({ fotos_modelo: m.fotos_modelo, croqui_url: m.croqui_url, desenho_tecnico_url: m.desenho_tecnico_url, fotos_referencia: m.fotos_referencia })");
-    expect(sheet).toContain("fotoPrincipal({ fotos_referencia: slot.referencia_paths })");
+    // foto pela fonte única (`fontesDaVaga`): com card, a hierarquia do dono sobre as colunas cruas do card (`modelosDb`); vaga sem card, a referência da vaga
+    expect(sheet).toContain("fontesDaVaga(slot, slot.modelo_id ? ((modelosDb ?? []) as any[]).find((x) => x.id === slot.modelo_id) ?? null : null)");
   });
 
   it("o aviso 'os tamanhos somam' (L7) continua para o forro/T2 e para o 'não fecha', mas não acende para a sobra", () => {

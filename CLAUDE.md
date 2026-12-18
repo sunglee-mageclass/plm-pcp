@@ -2605,7 +2605,7 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   AccessExclusive em `tenant_config`, horário calmo).
 - **PDF → imagem nos imprimíveis (55º, só site):** ao subir um PDF o navegador gera a "imagem-irmã" `<path>.jpg` da 1ª página
   (`src/lib/pdf-para-imagem.ts`, pdf.js por import dinâmico, chunk separado; TOLERANTE: falha devolve `null` e nunca bloqueia o upload);
-  as impressões usam a irmã. Backfill dos PDFs antigos em `/admin/manutencao-pdf` (só super admin; só mexe no Storage; `src/lib/pdf-backfill.ts`).
+  as impressões usam a irmã. Backfill dos PDFs antigos em `/admin/manutencao-pdf` (só super admin; só mexe no Storage; `src/lib/pdf-backfill.ts`; 5 fontes em `FONTES_BACKFILL`: etiqueta, fotos do modelo, croqui, desenho técnico e referência — coluna texto OU lista).
 - **CQ do tecido em 3 estados (55º; `20261224200000_cq_tecido_estoque_buckets`):** por item recebido: Alerta (alerta em aberto) > OK
   (`cq_ok`) > Pendente — regra pura `src/lib/cq-tecido-estado.ts` ⇄ SQL (anti-drift pela fixture `tests/fixtures/cq-tecido-estado-casos.ts`);
   selo na lista de OC Tecido e 3 colunas na aba Estoque (`recebido_cq_ok_m/_pendente_m/_alerta_m` de `_estoque_tecido_core`/`estoque_tecido`;
@@ -2744,7 +2744,7 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   o cabeçalho do Sheet com `proporcoes` e SEM `_bom` passa a chamar `_e1_plano_derivar(card)` (o `plan_rev` sobe e a aba velha do Plan. Tecido leva P0409 em vez de desfazer a proporção calada — achado 5, pré-existente do 61º); (3)
   a defesa de servidor "o Salvar preserva o `modelo_id` que a vaga tem no banco quando o card existe e o payload manda NULL" (C-051/Ruling 112, com o aviso `vinculo_preservado`); (4) o merge EM ÁRVORE do Plan. Tecido (conflito que some no 2º aviso;
   "Manter meu" que solta o card criado pela outra pessoa; conflito falso em vaga não tocada). Mexem em funções pinadas por vários inversos antigos (md5): migration única, com gerador e guardas, depois do Deploy A.
-- **Deploy A2 (63º) — LOSS do tecido (+ hierarquia de foto, só site; o parágrafo da foto entra aqui na junção); depois do 62º (Deploy A, NO AR).** Kit PRÓPRIO: `savepoints/deploy-a2-loss-foto/kit/` (nascido do kit FINAL do Deploy A, tag
+- **Deploy A2 (63º) — LOSS do tecido (+ hierarquia de foto, só site: último parágrafo deste bloco); depois do 62º (Deploy A, NO AR).** Kit PRÓPRIO: `savepoints/deploy-a2-loss-foto/kit/` (nascido do kit FINAL do Deploy A, tag
   `deploy-a-kit`; `ida` aplica SÓ a `370000` e depois o SITE; `passo0` exige o Deploy A inteiro em DEPOIS e a 370000 em ANTES; `volta` = `370000_down` + site de volta ao 62º, Version ID `5e988d04-c7c4-4d33-b957-47b7d920105e`).
   O `savepoints/deploy-a-2026-12/kit/` NÃO muda: é a referência de volta do 62º. **LOSS do tecido (17/dez):** a compra do Plan. Tecido (necessidade, Resumo, "A comprar", Modo Plano, prévia e "Fazer pedido") e o custo da
   vaga passam a usar **consumo × (1 + loss/100)** — o MESMO loss do card (`modelo_tecidos.loss_percent` ↔ `plan_tecido_materiais.loss_percent`). A vaga SEM card ganha o campo "perda" (`MaterialBlock`; travado com card: a perda vem do
@@ -2779,7 +2779,22 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   (ida/guarda/pós/`_down`/LIFO, exemplos reais, crédito, `nonsel_net`, paridade ao vivo, aditivo); unit: `plan-tecido-loss.test.ts` (inclui o Manual), `plan-tecido-loss-render.test.ts`, `plan-tecido-engine.test.ts`; pinos atualizados:
   `plan-tecido-reprovado`, `plan-tecido-f3-transparencia`, `saldo-item-regra-core`, `plan-tecido-reserva-outras`. Manual: Planejamento › ficha de materiais e Plan. Tecido › necessidade, A comprar, OCs, Modo Plano (campos "perda" e "CORTADO"). Spec:
   `docs/superpowers/specs/2026-12-17-loss-tecido-design.md`.
-
+  **Hierarquia de foto (dez/2026; TELA, só site, SEM migration; desenho `docs/superpowers/specs/2026-12-17-foto-hierarquia-design.md`, plano/relatórios `.superpowers/sdd/2026-12-17-foto-hierarquia-plans/`, branch `foto/hierarquia`):**
+  a foto que representa o produto nas TELAS e IMPRESSÕES internas = **foto do modelo > croqui > desenho técnico > referência** (CORREÇÃO pedida pelo dono em 16/dez; havia 6 regras diferentes). **Fonte ÚNICA em TS:**
+  `src/lib/foto-principal.ts` (`fotoPrincipal`, `fontesDeProduto`, `fontesDaVaga`, `fotosDoModelo`, `espelhoFotoDoModelo`) + o hook `useFotoUrl` (`src/hooks/useFotoUrl.ts`). Os componentes compartilhados (`ModeloResumoFoto`, `ModeloThumb`,
+  `ModeloFotoHoverRow`, `ModeloResumoLinhaMobile`, `EtapaPlCard`) recebem `fonte: FonteFoto` (objeto com as 4 colunas = aplica a hierarquia; string = caminho já escolhido por um helper; `null` = sem foto) e resolvem tudo por dentro — **tela nova NÃO monta a
+  ordem à mão**; todo SELECT que alimenta uma foto pede as 4 colunas (`fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia`; a sequência `subcategoria2_id, status_planejamento, fotos_modelo` segue proibida pelo `produto-grade-toggle`). Vazio, só espaços, nulo
+  ou tipo torto pulam; nas listas vale a 1ª foto NÃO vazia. **Exceções (desenho §3.6, fechadas):** (i) foto por COR (Armário, `FotoPorCorSecao`) = a da cor; sem ela, a capa pela hierarquia (a miniatura da Foto por cor assina por `useFotoUrl`, T5-M2); (ii) Produto Acabado/Importado =
+  `foto_url` do PRÓPRIO produto > hierarquia do card espelho (`fontesDeProduto`; `foto_url` legada no bucket antigo `produto-acabado/`/`produto-importado/` conta como ausente), igual em card, picker e OC — a OC de PA passou a preferir a foto própria; (iii) PDF = a imagem-irmã
+  `<pdf>.jpg` (`useFotoUrl`/`ModeloPhotoPrint`), **irmã ausente = ícone/placeholder, NUNCA cai para a próxima fonte**, sem `<iframe>`; (iv) a OC de Produto Importado e o picker assinam no bucket `modelos` (antes `oc-tecido`, errado: o card sobe em `modelos`); (v) **Integração/API/Gerar JSON/Exportar =
+  SÓ `fotos_modelo`** (decisão A do dono, 17/dez; é a foto da loja virtual; a tela do Exportar nem oferece coluna de foto). Não é exceção, é regra da impressão (§3.3): a Ficha Técnica imprime TODAS as `fotos_modelo` quando há, senão UMA pela hierarquia. **Decisão A = sem migration:** as 4 funções SQL
+  seguem como estão (`_plan_tecido_arvore_core.thumb_path` vira só fallback — o TS usa o thumb do seed vivo; `_plan_tecido_modelos_da_oc_core`, `armario_variantes_disponiveis` e `_peca_teste_quadro_core.fotos_fontes` não mudam). **Residual aceito (0 miniaturas mudam hoje):** o
+  diálogo "OC vinculada" do Plan. Tecido e a foto de reserva por cor do painel "Variantes disponíveis" do Armário seguem modelo > desenho > croqui (SQL); o Markup avançado usa `fotoPrincipal` SEM a referência (a RPC `_markup_matriz_core` não devolve `fotos_referencia`);
+  `fotos_fontes` da peça-teste não tem leitor. Se o dono trocar para a opção B: migration de catálogo `20261231380000_foto_hierarquia_sql` (cascata de pinos de md5 + kit + Passo 0) e a validação opcional do LOSS passa a `390000`. **Anti-drift:**
+  `tests/unit/foto-hierarquia-antidrift.test.ts` varre `src/**/*.{ts,tsx}` (LITERAIS + GRAFIAS por regex, 2 camadas) e falha se uma tela escolher foto à mão fora de `foto-principal.ts` e da LISTA BRANCA (`src/lib/integracao/`, `src/components/integracao/`, `src/lib/import/`,
+  `src/components/exportar/`, `src/lib/exportar/` e os escritores de anexo); `PENDENTES = []` — exceção nova = justificar por escrito no teste. **Manual:** Planejamento › Anexos (verbete "Qual foto aparece para o produto"), Plan. Tecido, Armário, Produto Acabado/Importado,
+  OCs de PA/PI e Integração (teste `tests/unit/manual-foto-hierarquia.test.ts`). **Mudança visível:** o card do Planejamento/Desenvolvimento, o cabeçalho do Sheet e a Foto por cor passaram de "modelo > desenho > croqui" para "modelo > croqui > desenho > referência".
+  **Deploy:** só SITE (nenhuma migration; nada no Passo 0, nada na ordem da ida/volta; a volta é a volta do site do kit). **Backlog (nada disto está feito):** T4-M1 (PI legado sem espelho vira placeholder na OC de PI — depende de contagem em produção); T5-M3..M5; mover os objetos legados de `produto-acabado/`/`produto-importado/` para o bucket `modelos`. T5-M1 FEITO na T6b (17/dez): o backfill cobre croqui, desenho técnico e referência, e o upload novo dessas fontes já gera a irmã.
 
 ## O que NÃO fazer
 

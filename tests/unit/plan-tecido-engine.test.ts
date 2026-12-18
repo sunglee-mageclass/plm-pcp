@@ -128,6 +128,27 @@ describe("plan-tecido/engine", () => {
     expect(merged.subcolecoes[0].linhas[0].slots[0].referencia_paths).toEqual(["t1/fotos_referencia/vivo.jpg"]);
   });
 
+  it("mergeArvore: a miniatura do card (thumb_path) é a do SEED VIVO (hierarquia do dono sobre as 4 colunas cruas), não a do SQL salvo (ordem antiga) — foto da frente Hierarquia de foto", () => {
+    // `_plan_tecido_arvore_core` (SQL) devolve o thumb em ordem ANTIGA (modelo > desenho > croqui, sem referência); o seed vem do `modelosReaisDe` pela hierarquia nova
+    // (modelo > croqui > desenho > referência). Com o card vivo, o vivo vence (antes o salvo vencia e a tela mostrava o desenho no lugar do croqui).
+    const mk = (thumb: string) => ({ colecao_id: "c", subcolecoes: [{ subcolecao_id: "s1", ordem: 0, linhas: [{ linha_id: "l1", categoria_id: null, ordem: 0,
+      slots: [{ modelo_id: "M1", slot_index: 0, thumb_path: thumb, custos_adicionais: [], materiais: [] }] }] }] });
+    const merged = mergeArvore(mk("novo.jpg") as any, mk("velho.jpg") as any);
+    expect(merged.subcolecoes[0].linhas[0].slots[0].thumb_path).toBe("novo.jpg");
+  });
+
+  it("mergeArvore [RF-3]: slot salvo cujo card NÃO está na lista viva (sem seed para o par) MANTÉM o thumb_path do salvo — o vivo só vale quando existe", () => {
+    // Card excluído do Desenvolvimento: a posição no seed é uma vaga vazia (sem thumb); o slot salvo ainda carrega modelo_id + thumb do SQL. `slot.thumb_path ?? saved.thumb_path` não pode apagar a foto.
+    const seed = { colecao_id: "c", subcolecoes: [{ subcolecao_id: "s1", ordem: 0, linhas: [{ linha_id: "l1", categoria_id: null, ordem: 0,
+      slots: [{ modelo_id: null, slot_index: 0, thumb_path: null, custos_adicionais: [], materiais: [] }] }] }] };
+    const salvo = { colecao_id: "c", subcolecoes: [{ subcolecao_id: "s1", ordem: 0, linhas: [{ linha_id: "l1", categoria_id: null, ordem: 0,
+      slots: [{ modelo_id: "MX_EXCLUIDO", slot_index: 0, thumb_path: "velho.jpg", custos_adicionais: [], materiais: [] }] }] }] };
+    const merged = mergeArvore(seed as any, salvo as any);
+    const slot = merged.subcolecoes[0].linhas[0].slots[0];
+    expect(slot.modelo_id).toBe("MX_EXCLUIDO");
+    expect(slot.thumb_path).toBe("velho.jpg");
+  });
+
   it("mergeArvore: MODELO REAL usa o BOM VIVO do seed (a.1); campos de plano do salvo vencem", () => {
     // modelo_id presente = card avançado: o BOM (materiais) reflete o Desenvolvimento (seed=vivo),
     // não o snapshot salvo. Já custo/preço/proporção são do plano → salvo vence.

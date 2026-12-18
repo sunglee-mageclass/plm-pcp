@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, ArrowLeft, Save, Pencil, Send, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { fotoPrincipal } from "@/lib/foto-principal";
 import { podeVerPrecoVarejo, podeVerPrecoAtacado, podeEditarPrecoVarejo, podeEditarPrecoAtacado, podeFecharCusto, podeFecharPreco } from "@/lib/preco-permissao";
 import { VersoesExistentesAviso, useVersoesFamilia } from "@/components/planejamento/VersoesExistentesAviso";
 import { buscarVersoesFamilia } from "@/lib/versoes-familia-query";
@@ -1880,7 +1881,7 @@ function PlanejamentoDetailConteudo({
           <div className="flex items-start gap-3">
             {isEdit && (
               <ModeloResumoFoto
-                fontes={[draft.fotos_modelo?.[0], draft.desenho_tecnico_url, draft.croqui_url]}
+                fonte={draft}
                 nome={draft.nome}
                 className="h-14 w-14"
                 zoom
@@ -2419,7 +2420,7 @@ function PlanejamentoDetailConteudo({
                 sem foto da variante, o Armário usa a capa do modelo. Card novo = "Salve o card primeiro". */}
             <FotoPorCorSecao
               modeloId={modeloId}
-              capaModelo={[draft.fotos_modelo?.[0], draft.desenho_tecnico_url, draft.croqui_url].map((s) => (s && s.trim() ? s : null)).find(Boolean) ?? null}
+              capaModelo={fotoPrincipal(draft)}
               somenteLeitura={perm.compartilhadoBloqueado}
             />
             {/* Shooting por cor: foto feita + data por cor (`controle_qualidade.shooting_variantes`), grava NA HORA pela RPC

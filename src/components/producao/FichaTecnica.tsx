@@ -9,6 +9,7 @@ import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
 import { tamanhosComPecas } from "@/lib/ficha-comprado";
 import { useFichaData } from "@/components/producao/cad/useFichaData";
 import { PrintArea } from "@/components/shared/PrintArea";
+import { fotoPrincipal, fotosDoModelo } from "@/lib/foto-principal";
 
 const fmt = (n: any) => fmtNum(n);
 const fmtTam = (t: string | null) => {
@@ -22,7 +23,10 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
   const d = useFichaData(modeloId);
   const logo = useTenantLogo();
   const m: any = d.modelo;
-  const fotos = (m?.fotos_modelo as string[] | null) ?? [];
+  // Fotos (hierarquia do dono, 16/dez — `src/lib/foto-principal.ts`): o modelo com fotos imprime TODAS (como sempre, lado a lado); sem nenhuma, imprime UMA — a 1ª que existir de
+  // croqui > desenho técnico > referência (PDF = imagem-irmã, dentro do `ModeloPhotoPrint`); sem nada, "sem foto". `printWithImages` espera as imagens como antes.
+  const fotos = fotosDoModelo(m);
+  const capa = fotos.length ? null : fotoPrincipal(m ?? {});
   const tecidoBlocks = d.tecidos.filter((t) => t.tipo === "tecido");
   const forroBlocks = d.tecidos.filter((t) => t.tipo === "forro");
   const entretelaBlocks = d.tecidos.filter((t) => t.tipo === "entretela");
@@ -34,12 +38,14 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
     <PrintArea>
       <FichaHeader title="FICHA TÉCNICA" modelo={m} logo={logo} />
 
-      {/* Fotos do modelo (todas, lado a lado, respeitando a proporção) + etiqueta(s) */}
+      {/* Fotos do modelo (todas, lado a lado, respeitando a proporção; sem foto do modelo, a 1ª pela hierarquia) + etiqueta(s) */}
       <div className="print-section" style={{ display: "flex", gap: 16, marginBottom: 10, alignItems: "flex-start" }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flexShrink: 0, maxWidth: "62%" }}>
           {fotos.length
             ? fotos.map((p, i) => <ModeloPhotoPrint key={i} path={p} />)
-            : <span style={{ fontSize: 11, color: "#999" }}>sem foto</span>}
+            : capa
+              ? <ModeloPhotoPrint path={capa} />
+              : <span style={{ fontSize: 11, color: "#999" }}>sem foto</span>}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Etiquetas blocks={d.tecidos} />

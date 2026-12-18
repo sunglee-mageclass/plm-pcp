@@ -13,7 +13,7 @@ import type { ModeloPlRow } from "@/lib/pcp-etapas-pl-board";
 export type CondicoesPorProduto = Record<string, Record<string, boolean>>;
 
 const SELECT_PL =
-  "id, ref, nome, colecao, colecoes(nome), lancado, origem, status_etapa_pl, fotos_modelo, desenho_tecnico_url, croqui_url, cad(id, producao_terceirizados(id, ativo, interno, categorias_terceirizado(nome), empresa:empresa_id(nome_fantasia), data_prevista, data_entregue, peca_foto, peca_foto_previsao, peca_foto_data))";
+  "id, ref, nome, colecao, colecoes(nome), lancado, origem, status_etapa_pl, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, cad(id, producao_terceirizados(id, ativo, interno, categorias_terceirizado(nome), empresa:empresa_id(nome_fantasia), data_prevista, data_entregue, peca_foto, peca_foto_previsao, peca_foto_data))";
 
 export function useEtapasPlProdutos(ligado: boolean) {
   const tenantId = useActiveTenantId();

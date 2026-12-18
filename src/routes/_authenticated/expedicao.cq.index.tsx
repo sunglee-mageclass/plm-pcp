@@ -51,7 +51,7 @@ function CqListPage() {
       // pela Explosão p/ trocar etiqueta — ver o filtro).
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, ref, versao, nome, colecao, colecoes(nome), mes_id, ano_id, revisao_pendente, origem, fotos_modelo, desenho_tecnico_url, croqui_url, categorias_produto:categoria_principal_id(nome), cad(enviado_corte, producao_terceirizados(data_entregue, quantidade_enviada, quantidade_recebida, quantidade_defeito, ativo, categorias_terceirizado(etapa)), controle_qualidade(status, status_pos))")
+        .select("id, ref, versao, nome, colecao, colecoes(nome), mes_id, ano_id, revisao_pendente, origem, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, categorias_produto:categoria_principal_id(nome), cad(enviado_corte, producao_terceirizados(data_entregue, quantidade_enviada, quantidade_recebida, quantidade_defeito, ativo, categorias_terceirizado(etapa)), controle_qualidade(status, status_pos))")
         .or("enviado_cad.eq.true,origem.eq.revenda,origem.eq.importado")
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -81,7 +81,7 @@ function CqListPage() {
             mes_id: m.mes_id, ano_id: m.ano_id, revisao_pendente: m.revisao_pendente,
             categoria_nome: m.categorias_produto?.nome ?? null,
             origem: m.origem,
-            fotos_modelo: m.fotos_modelo, desenho_tecnico_url: m.desenho_tecnico_url, croqui_url: m.croqui_url,
+            fotos_modelo: m.fotos_modelo, desenho_tecnico_url: m.desenho_tecnico_url, croqui_url: m.croqui_url, fotos_referencia: m.fotos_referencia,
             enviado_corte: m.cad?.[0]?.enviado_corte === true,
             preFinalizado: pre.length > 0 && pre.every(finalizado),
             temCad: !!m.cad?.[0],
@@ -193,7 +193,7 @@ function CqListPage() {
             {sorted.map((r: any) => (
               <ModeloFotoHoverRow
                 key={r.modelo_id}
-                fontes={[(r as any).fotos_modelo?.[0], (r as any).desenho_tecnico_url, (r as any).croqui_url]}
+                fonte={r}
                 nome={r.nome}
               >
               <tr
@@ -201,7 +201,7 @@ function CqListPage() {
                 onClick={() => setSheetId(r.modelo_id)}
               >
                 <ModeloResumoLinhaMobile
-                  fontes={[(r as any).fotos_modelo?.[0], (r as any).desenho_tecnico_url, (r as any).croqui_url]}
+                  fonte={r}
                   refModelo={r.ref}
                   versao={r.versao}
                   nome={r.nome}

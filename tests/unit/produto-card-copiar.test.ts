@@ -115,7 +115,7 @@ const pa = (over: Partial<ProdutoDraft> = {}): ProdutoDraft => ({
   markup_atacado: null, markup_varejo: null, preco_atacado_fixo: null, preco_varejo_fixo: null,
   foto_url: null, modelo_id: null, mix_id: null, tamanho_tipo: "letra", tamanho_tipo_base: "letra", modeloSkusCount: 0,
   variantes: [{ ordem: 1, cor_id: "azul", cor_apelido_id: null, peso: 1, qtd: 10 }],
-  modeloPrecoVenda: null, modeloPrecoAtacado: null, modeloLinhaId: null, modeloThumbFontes: [null, null, null], oc: null,
+  modeloPrecoVenda: null, modeloPrecoAtacado: null, modeloLinhaId: null, espelhoFoto: null, oc: null,
   ...over,
 });
 function cardPA(props: Record<string, unknown> = {}) {

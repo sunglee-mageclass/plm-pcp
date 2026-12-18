@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImageOff, Lock, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
+import { fontesDeProduto } from "@/lib/foto-principal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,7 +17,8 @@ import type { VarianteDraft } from "./shared";
 // `ocs_p_acabado_itens(id)` — o ponteiro do cabeçalho saiu, R13) e devolve os escolhidos. A tela da OC manda, no Salvar,
 // só `{produto_acabado_id, do_produto: true}`: o servidor monta o item do produto SALVO e confere de novo (fornecedor, motivos).
 // Quem não pode entrar aparece desabilitado COM o motivo (a mesma lista do assistente — `motivosForaDoPedido`).
-// Foto = espelho `produtos_acabados.modelo_id -> modelos.fotos_modelo[0]` (padrão do `Thumb` de `ProdutoRelacionadoSetor.tsx`).
+// Foto = a do PRÓPRIO produto (`foto_url`) ou, sem ela, a hierarquia do card espelho `produtos_acabados.modelo_id -> modelos` (modelo > croqui > desenho técnico > referência;
+// `fontesDeProduto`), sempre no bucket `modelos`.
 
 export type ProdutoAcabadoSelecionado = {
   id: string;
@@ -41,7 +43,7 @@ export type ProdutoAcabadoSelecionado = {
 type ProdutoRow = ProdutoAcabadoSelecionado & { temOc: boolean; grupoNome: string };
 
 function Thumb({ path, alt }: { path: string | null; alt: string }) {
-  const url = useSignedUrl(path, "modelos");
+  const { url } = useFotoUrl(path); // bucket `modelos`; PDF = imagem-irmã
   return (
     <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted/40">
       {url ? <img src={url} alt={alt} className="h-full w-full object-cover" /> : <ImageOff className="h-4 w-4 text-muted-foreground" />}
@@ -84,8 +86,8 @@ export function ProdutoAcabadoPicker({
       let query = supabase
         .from("produtos_acabados" as any)
         .select(
-          "id, nome, ref, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id, empresa_id, representante_id, ref_fornecedor, composicao, grade_proporcao, qtd_total, valor_unitario, desconto_pct, " +
-            "grupo:grupo_id(nome), modelo:modelo_id(fotos_modelo), " +
+          "id, nome, ref, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id, empresa_id, representante_id, ref_fornecedor, composicao, grade_proporcao, qtd_total, valor_unitario, desconto_pct, foto_url, " +
+            "grupo:grupo_id(nome), modelo:modelo_id(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia), " +
             "produto_acabado_variantes(ordem,cor_id,cor_apelido_id,peso,qtd), " +
             "ocs_p_acabado_itens(id)",
         )
@@ -117,7 +119,7 @@ export function ProdutoAcabadoPicker({
               peso: Number(v.peso ?? 0), qtd: Number(v.qtd ?? 0),
             }))
           : [],
-        fotoPath: p.modelo?.fotos_modelo?.[0] ?? null,
+        fotoPath: fontesDeProduto(p.foto_url, p.modelo),
         grupoNome: p.grupo?.nome ?? "",
         // 1 OC por produto (gatilho nos itens): quem já está em algum item não entra.
         temOc: Array.isArray(p.ocs_p_acabado_itens) && p.ocs_p_acabado_itens.length > 0,

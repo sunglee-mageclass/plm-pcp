@@ -5,16 +5,36 @@ import { caminhoImagemIrma, ehPdfPath } from "@/lib/pdf-para-imagem";
 // (a conversão exige DOM → roda no navegador). A irmã é achada por CONVENÇÃO DE NOME
 // (`caminhoImagemIrma`): nada é gravado nas colunas do banco.
 
+/**
+ * De onde vêm os PDFs: 1 coluna por fonte (tabela + coluna + bucket do Storage). A coluna pode ser LISTA (`string[]`) ou TEXTO único
+ * (`string`) — `coletarPdfs` aceita as duas. Várias fontes podem dividir o MESMO bucket (as 4 do `modelos`): quem soma por bucket
+ * (`resumirBackfill`/`rodarBackfill`) conta cada PDF uma vez só. Acrescentou coluna que guarda anexo em PDF? Entra aqui.
+ * Tarefa 6b (17/dez): croqui, desenho técnico e referência entraram — a hierarquia de foto (modelo > croqui > desenho técnico > referência)
+ * lê a imagem-irmã quando a capa é PDF, então o PDF antigo desses 3 campos também precisa dela.
+ */
+export const FONTES_BACKFILL = [
+  { bucket: "oc-tecido", tabela: "artigos", coluna: "etiqueta_lavagem_urls", rotulo: "Etiqueta de lavagem (tecidos)" },
+  { bucket: "modelos", tabela: "modelos", coluna: "fotos_modelo", rotulo: "Fotos do modelo" },
+  { bucket: "modelos", tabela: "modelos", coluna: "croqui_url", rotulo: "Croqui" },
+  { bucket: "modelos", tabela: "modelos", coluna: "desenho_tecnico_url", rotulo: "Desenho técnico" },
+  { bucket: "modelos", tabela: "modelos", coluna: "fotos_referencia", rotulo: "Fotos de referência" },
+] as const;
+
 /** Devolve só os paths PDF cuja imagem-irmã NÃO está em `irmasExistentes` (não-PDF é ignorado). */
 export function pdfsSemIrma(paths: string[], irmasExistentes: Set<string>): string[] {
   return paths.filter((p) => ehPdfPath(p) && !irmasExistentes.has(caminhoImagemIrma(p)));
 }
 
-/** Junta várias colunas `string[]|null` e devolve os paths PDF, sem vazio nem repetido (ordem de chegada). */
-export function coletarPdfs(listas: Array<string[] | null | undefined>): string[] {
+/**
+ * Junta os valores de uma coluna lida em várias linhas e devolve os paths PDF, sem vazio nem repetido (ordem de chegada).
+ * Cada valor é uma LISTA (`string[]`, ex.: `fotos_modelo`) OU um TEXTO único (`string`, ex.: `croqui_url`) — texto vale como lista de 1
+ * (nunca iterado letra por letra); `null`/`undefined`/outro tipo é ignorado.
+ */
+export function coletarPdfs(valores: Array<string | string[] | null | undefined>): string[] {
   const vistos = new Set<string>();
-  for (const l of listas) {
-    for (const p of l ?? []) {
+  for (const v of valores) {
+    const itens: unknown[] = typeof v === "string" ? [v] : Array.isArray(v) ? v : [];
+    for (const p of itens) {
       if (typeof p === "string" && p && ehPdfPath(p)) vistos.add(p);
     }
   }
@@ -62,6 +82,64 @@ export async function listarIrmasExistentes(
 }
 
 export type AlvoBackfill = { bucket: string; path: string };
+/** Os PDFs lidos de UMA fonte (`FONTES_BACKFILL`), já sem repetido (`coletarPdfs`). */
+export type PdfsDaFonte = { bucket: string; rotulo: string; paths: string[] };
+export type ResumoFonte = { rotulo: string; pdfs: number; semIrma: number; semListagem: number };
+export type ResumoBackfill = {
+  porFonte: ResumoFonte[];
+  /** PDFs DISTINTOS (bucket + path) — o mesmo arquivo em 2 colunas conta 1×, como no `rodarBackfill`. */
+  pdfs: number;
+  /** PDFs DISTINTOS a converter (a pasta que não lista fica de fora: não se sabe). */
+  semIrma: number;
+};
+/** Achata as fontes em alvos, 1 por (bucket, path): o mesmo PDF em 2 colunas do mesmo bucket é um arquivo só. */
+export function alvosDasFontes(fontes: PdfsDaFonte[]): AlvoBackfill[] {
+  const unicos = new Map<string, AlvoBackfill>();
+  for (const f of fontes) {
+    for (const path of f.paths) unicos.set(`${f.bucket}\u0000${path}`, { bucket: f.bucket, path });
+  }
+  return [...unicos.values()];
+}
+
+/**
+ * A prévia do "Verificar" (nada é gravado): quantos PDFs há e quantos ainda não têm imagem, POR FONTE e no TOTAL. Lista cada bucket UMA vez
+ * (união dos paths das fontes dele — como o `rodarBackfill`), então fontes que dividem o bucket (as 4 do `modelos`) não se misturam nem
+ * dobram a conta: o total conta cada PDF distinto 1×, e os números por fonte podem se sobrepor (o mesmo PDF em 2 colunas aparece nas 2 linhas).
+ * Pasta que falha ao listar NÃO entra em "sem imagem" (não se sabe): vira `semListagem`, igual ao que o `rodarBackfill` faz.
+ */
+export async function resumirBackfill(fontes: PdfsDaFonte[], listar: ListarPasta): Promise<ResumoBackfill> {
+  const porBucket = new Map<string, Set<string>>();
+  for (const f of fontes) {
+    const paths = porBucket.get(f.bucket) ?? new Set<string>();
+    for (const p of f.paths) paths.add(p);
+    porBucket.set(f.bucket, paths);
+  }
+
+  const lido = new Map<string, { existentes: Set<string>; pastasComErro: Set<string> }>();
+  let pdfs = 0;
+  let semIrma = 0;
+  for (const [bucket, paths] of porBucket) {
+    const pastasComErro = new Set<string>();
+    const lista = [...paths];
+    const existentes = await listarIrmasExistentes(bucket, lista, listar, BLOCO_LISTA, (dir) => pastasComErro.add(dir));
+    lido.set(bucket, { existentes, pastasComErro });
+    pdfs += lista.length;
+    semIrma += pdfsSemIrma(lista.filter((p) => !pastasComErro.has(dirDoPath(p))), existentes).length;
+  }
+
+  const porFonte = fontes.map((f) => {
+    const { existentes, pastasComErro } = lido.get(f.bucket)!;
+    const listaveis = f.paths.filter((p) => !pastasComErro.has(dirDoPath(p)));
+    return {
+      rotulo: f.rotulo,
+      pdfs: f.paths.length,
+      semIrma: pdfsSemIrma(listaveis, existentes).length,
+      semListagem: f.paths.length - listaveis.length,
+    };
+  });
+  return { porFonte, pdfs, semIrma };
+}
+
 export type FalhaBackfill = { bucket: string; path: string; motivo: string };
 export type ProgressoBackfill = {
   total: number;

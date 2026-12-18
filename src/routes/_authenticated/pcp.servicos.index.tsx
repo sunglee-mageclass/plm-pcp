@@ -66,7 +66,7 @@ function TercListPage() {
       const { data, error } = await supabase
         .from("modelos")
         .select(
-          "id, ref, versao, nome, colecao, colecoes(nome), mes_id, ano_id, categoria_principal_id, origem, revisao_pendente, fotos_modelo, desenho_tecnico_url, croqui_url, categorias_produto:categoria_principal_id(nome), cad(id, enviado_corte, status_corte, sem_acabamento, producao_terceirizados(data_enviado, data_prevista, data_entregue, quantidade_enviada, quantidade_recebida, quantidade_defeito, ativo, interno, peca_foto, peca_foto_previsao, peca_foto_data, categorias_terceirizado(etapa, nome)))",
+          "id, ref, versao, nome, colecao, colecoes(nome), mes_id, ano_id, categoria_principal_id, origem, revisao_pendente, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, categorias_produto:categoria_principal_id(nome), cad(id, enviado_corte, status_corte, sem_acabamento, producao_terceirizados(data_enviado, data_prevista, data_entregue, quantidade_enviada, quantidade_recebida, quantidade_defeito, ativo, interno, peca_foto, peca_foto_previsao, peca_foto_data, categorias_terceirizado(etapa, nome)))",
         )
         // Manufaturado entra por enviado_cad; REVENDA por origem (não seta enviado_cad). O gate
         // enviado_corte abaixo garante que ambos só aparecem DEPOIS da Explosão (Enviar para PCP)
@@ -120,6 +120,7 @@ function TercListPage() {
           fotos_modelo: m.fotos_modelo,
           desenho_tecnico_url: m.desenho_tecnico_url,
           croqui_url: m.croqui_url,
+          fotos_referencia: m.fotos_referencia,
           nome: m.nome,
           colecao: rotuloColecaoDoModelo(m),
           mes_id: m.mes_id,
@@ -276,7 +277,7 @@ function TercListPage() {
             {sorted.map((r: any) => (
               <ModeloFotoHoverRow
                 key={r.modelo_id}
-                fontes={[(r as any).fotos_modelo?.[0], (r as any).desenho_tecnico_url, (r as any).croqui_url]}
+                fonte={r}
                 nome={r.nome}
               >
               <tr
@@ -286,7 +287,7 @@ function TercListPage() {
                 onClick={() => { setPrintReq(null); setSheetId(r.modelo_id); }}
               >
                 <ModeloResumoLinhaMobile
-                  fontes={[(r as any).fotos_modelo?.[0], (r as any).desenho_tecnico_url, (r as any).croqui_url]}
+                  fonte={r}
                   refModelo={r.ref}
                   versao={r.versao}
                   nome={r.nome}

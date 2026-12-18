@@ -70,7 +70,7 @@ function produtoBase(over: Record<string, unknown> = {}) {
     tamanho_tipo: "letra", tamanho_tipo_base: "letra", modeloSkusCount: 0,
     variantes: [{ ordem: 1, cor_id: null, cor_apelido_id: null, peso: 1, qtd: 10 }],
     modeloPrecoVenda: 100, modeloPrecoAtacado: 60, modeloLinhaId: null,
-    modeloThumbFontes: [null, null, null], oc: null,
+    espelhoFoto: null, oc: null,
     ...over,
   };
 }

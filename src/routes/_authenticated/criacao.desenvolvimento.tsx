@@ -12,6 +12,7 @@ import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { opcoesLancamentoComValores } from "@/lib/lancamentos-opcoes";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
 import { DEFAULT_STATUSES, type KanbanStatus, normalizeKanbanStatuses } from "@/lib/kanban-status";
 import { requisitosOk, requisitosEfetivos, type Condicao } from "@/lib/kanban-condicoes";
 import { lerRevendaConfig, revendaColunaPermitida, revendaRequisitos } from "@/lib/revenda-config";
@@ -60,8 +61,6 @@ export const Route = createFileRoute("/_authenticated/criacao/desenvolvimento")(
   ),
 });
 
-const BUCKET = "modelos";
-
 type Opt = { id: string; nome: string };
 
 type Modelo = {
@@ -91,6 +90,7 @@ type Modelo = {
   fotos_modelo: string[] | null;
   desenho_tecnico_url: string | null;
   croqui_url: string | null;
+  fotos_referencia: string[] | null;
   enviado_cad: boolean | null;
   // `modelos.lancado` — fonte única de "Lançado". Quando true, o card sai do fluxo normal e vai
   // SÓ pra coluna terminal sintética "Lançado" (derivada; volta ao fluxo se reverter a false).
@@ -313,7 +313,7 @@ function DesenvolvimentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, status_planejamento, lacrado, molde, fotos_modelo, desenho_tecnico_url, croqui_url, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
+        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, status_planejamento, lacrado, molde, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
         .eq("ordem_criacao_enviada", true)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -1228,12 +1228,11 @@ function DesenvolvimentoPage() {
 }
 
 // Capa do card. Foto (imagem) é clicável e abre o lightbox (ImagePreview faz
-// stopPropagation, então NÃO abre o painel de detalhe junto). PDF/vazio seguem inertes
-// (clique cai no card = abre o detalhe).
-function CardCover({ url, isPdf, nome }: { url: string | null; isPdf: boolean; nome: string | null }) {
+// stopPropagation, então NÃO abre o painel de detalhe junto). Vazio segue inerte
+// (clique cai no card = abre o detalhe). PDF = a imagem-irmã `<pdf>.jpg` (`useFotoUrl`): sem irmã vira o ícone — nunca um <iframe>.
+function CardCover({ url, nome }: { url: string | null; nome: string | null }) {
   const box = "h-14 w-14 shrink-0 rounded bg-muted overflow-hidden flex items-center justify-center";
   if (!url) return <div className={box}><ImageIcon className="h-6 w-6 text-muted-foreground" /></div>;
-  if (isPdf) return <div className={box}><iframe src={`${url}#toolbar=0&navpanes=0&scrollbar=0`} title="" className="h-full w-full pointer-events-none" /></div>;
   return (
     <ImagePreview src={url} alt={nome ?? ""} className={box}>
       <img src={url} alt={nome ?? ""} draggable={false} className="h-full w-full object-cover" />
@@ -1295,10 +1294,8 @@ function MobileCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, mo
   auto?: { fixado: boolean; proxima: string | null };
 }) {
   const fl = useFieldLabels();
-  // Hierarquia da capa: Foto do Modelo -> Desenho Técnico -> Croqui -> vazio.
-  const cover = modelo.fotos_modelo?.[0] || modelo.desenho_tecnico_url || modelo.croqui_url || null;
-  const url = useSignedUrlBucket(cover);
-  const coverIsPdf = /\.pdf$/i.test(cover ?? "");
+  // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`).
+  const { url } = useFotoUrl(modelo);
   const naExplosao = !!modelo.enviado_cad && !modelo.cad?.[0]?.enviado_corte;
   return (
     <div className={`relative ${bordaCardLacrado(modelo.lacrado, "border")} rounded-md p-2 space-y-2 ${modelo.origem === "revenda" ? "bg-[var(--tone-info-bg)]" : modelo.origem === "importado" ? "bg-[var(--tone-neutral-bg)]" : "bg-card"}`} title={ehOrigemComprada(modelo.origem) ? rotuloOrigem(modelo.origem) : undefined}>
@@ -1306,7 +1303,7 @@ function MobileCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, mo
         <span className="absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-sky-600 ring-2 ring-card" aria-label="Enviado à Explosão" />
       )}
       <div className="flex gap-2" onClick={onOpen} role="button">
-        <CardCover url={url} isPdf={coverIsPdf} nome={modelo.nome} />
+        <CardCover url={url} nome={modelo.nome} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <p className="text-sm font-medium truncate">{modelo.nome ?? "Sem nome"}</p>
@@ -1358,10 +1355,8 @@ function KanbanCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, dr
   auto?: { fixado: boolean; proxima: string | null };
 }) {
   const fl = useFieldLabels();
-  // Hierarquia da capa: Foto do Modelo -> Desenho Técnico -> Croqui -> vazio.
-  const cover = modelo.fotos_modelo?.[0] || modelo.desenho_tecnico_url || modelo.croqui_url || null;
-  const url = useSignedUrlBucket(cover);
-  const coverIsPdf = /\.pdf$/i.test(cover ?? "");
+  // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`).
+  const { url } = useFotoUrl(modelo);
   const naExplosao = !!modelo.enviado_cad && !modelo.cad?.[0]?.enviado_corte;
   const { handlers, node } = useCursorTip(naExplosao ? "Enviado à Explosão" : null);
   return (
@@ -1384,7 +1379,7 @@ function KanbanCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, dr
         <span className="absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-sky-600 ring-2 ring-card" aria-label="Enviado à Explosão" />
       )}
       <div className="flex gap-2">
-        <CardCover url={url} isPdf={coverIsPdf} nome={modelo.nome} />
+        <CardCover url={url} nome={modelo.nome} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <p className="text-sm font-medium truncate">{modelo.nome ?? "Sem nome"}</p>
@@ -1406,25 +1401,4 @@ function KanbanCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, dr
     {node}
     </>
   );
-}
-
-/* Signed URL hook scoped to modelos bucket */
-const _cache = new Map<string, { url: string; exp: number }>();
-function useSignedUrlBucket(path: string | null | undefined) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    if (!path) { setUrl(null); return; }
-    const key = `${BUCKET}:${path}`;
-    const cached = _cache.get(key);
-    const now = Date.now();
-    if (cached && cached.exp > now + 60_000) { setUrl(cached.url); return; }
-    supabase.storage.from(BUCKET).createSignedUrl(path, 3600).then(({ data }) => {
-      if (!alive || !data?.signedUrl) return;
-      _cache.set(key, { url: data.signedUrl, exp: now + 3600_000 });
-      setUrl(data.signedUrl);
-    });
-    return () => { alive = false; };
-  }, [path]);
-  return url;
 }

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImageOff, Lock, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
+import { fontesDeProduto } from "@/lib/foto-principal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -49,7 +50,8 @@ export type ProdutoImportadoSelecionado = {
 type ProdutoRow = ProdutoImportadoSelecionado & { temOc: boolean; grupoNome: string };
 
 function Thumb({ path, alt }: { path: string | null; alt: string }) {
-  const url = useSignedUrl(path, "oc-tecido");
+  // Bucket `modelos` (o card sobe a foto em `modelos/fotos_modelo`; `oc-tecido` era o bucket antigo, pré-15/set/2026); PDF = imagem-irmã.
+  const { url } = useFotoUrl(path);
   return (
     <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted/40">
       {url ? <img src={url} alt={alt} className="h-full w-full object-cover" /> : <ImageOff className="h-4 w-4 text-muted-foreground" />}
@@ -121,7 +123,7 @@ export function ProdutoImportadoPicker({
         .select(
           "id, nome, ref, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id, empresa_id, representante_id, ref_fornecedor, composicao, grade_proporcao, qtd_total, " +
             "moeda_compra, moeda_intermediaria, valor_unitario_m1, cotacao_ref, peso_kg, transporte_m2, desconto_pct, cotacao_final, foto_url, " +
-            "grupo:grupo_id(nome), " +
+            "grupo:grupo_id(nome), modelo:modelo_id(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia), " +
             "produto_importado_variantes(ordem,cor_id,cor_apelido_id,peso,qtd), " +
             "produto_importado_etapas(ordem,rotulo,base,percentual,data_vencimento,cotacao), " +
             "ocs_importado_itens(id)",
@@ -167,7 +169,7 @@ export function ProdutoImportadoPicker({
               data_vencimento: e.data_vencimento ?? null, cotacao: Number(e.cotacao ?? 0),
             }))
           : [],
-        fotoPath: p.foto_url ?? null,
+        fotoPath: fontesDeProduto(p.foto_url, p.modelo),
         grupoNome: p.grupo?.nome ?? "",
         // 1 OC por produto (gatilho nos itens): quem já está em algum item não entra.
         temOc: Array.isArray(p.ocs_importado_itens) && p.ocs_importado_itens.length > 0,

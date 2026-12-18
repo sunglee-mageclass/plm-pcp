@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadToBucket } from "@/lib/storage-tenant";
 import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
+import { fontesDeProduto } from "@/lib/foto-principal";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { proximaOrdemVariante } from "@/components/produto-acabado/shared";
 import { CategoriaTecidoField } from "@/components/produto-acabado/CategoriaTecidoField";
@@ -239,7 +241,10 @@ export function ProdutoImportadoCard({
   // "modelos") dá o preview; a RPC de salvar persiste foto_url (o trigger propaga).
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [enviandoFoto, setEnviandoFoto] = useState(false);
-  const fotoUrl = useSignedUrl(draft.foto_url, "modelos");
+  const fotoUrl = useSignedUrl(draft.foto_url, "modelos"); // só o preview do campo "Foto" (a própria do produto); a imagem do cabeçalho é `fotoDoCard`
+  // A foto do CARD (cabeçalho + thumb da distribuição): a própria do produto vence; sem ela (ou legada), a hierarquia do espelho (modelo > croqui > desenho técnico > referência).
+  const fotoDoCard = fontesDeProduto(draft.foto_url, draft.espelhoFoto);
+  const { url: fotoDoCardUrl } = useFotoUrl(fotoDoCard);
   const anexarFoto = async (file: File | undefined) => {
     if (!file) return;
     setEnviandoFoto(true);
@@ -371,7 +376,7 @@ export function ProdutoImportadoCard({
       chave: draft.id ?? "x",
       nome: draft.nome ?? null,
       ref: draft.ref ?? null,
-      thumbPath: draft.foto_url ?? null,
+      thumbPath: fotoDoCard,
       tecido1Nome: null,
       cores: cores2,
       distInicial,
@@ -465,11 +470,11 @@ export function ProdutoImportadoCard({
         className={`flex w-full cursor-pointer items-start gap-2 p-3 text-left ${onToggleSelect ? "pl-8" : ""}`}
       >
         <ChevronRight className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
-        {/* Thumb: clicar amplia (zoom via <ImagePreview>, mesmo lightbox das outras telas) sem abrir
+        {/* Thumb (hierarquia de foto): a foto PRÓPRIA do produto vence; sem ela, o modelo espelho (`fotoDoCard`; PDF = imagem-irmã). Clicar amplia (zoom via <ImagePreview>, mesmo lightbox das outras telas) sem abrir
             o card — o ImagePreview bloqueia o bubbling do clique pro botão ancestral. */}
-        {fotoUrl ? (
-          <ImagePreview src={fotoUrl} alt={draft.nome || "Produto"} className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40">
-            <img src={fotoUrl} alt={draft.nome || "Produto"} className="h-full w-full object-cover" />
+        {fotoDoCardUrl ? (
+          <ImagePreview src={fotoDoCardUrl} alt={draft.nome || "Produto"} className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40">
+            <img src={fotoDoCardUrl} alt={draft.nome || "Produto"} className="h-full w-full object-cover" />
           </ImagePreview>
         ) : (
           <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40 text-muted-foreground">

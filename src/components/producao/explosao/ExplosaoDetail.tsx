@@ -25,6 +25,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ModeloPhoto } from "@/components/producao/cad/shared";
+import { fotoPrincipal } from "@/lib/foto-principal";
 import { ExplosaoMetragemSection } from "@/components/producao/explosao/ExplosaoMetragemSection";
 import { ExplosaoAviamentosSection } from "@/components/producao/explosao/ExplosaoAviamentosSection";
 import { ExplosaoInsumosSection, type InsumoLinha } from "@/components/producao/explosao/ExplosaoInsumosSection";
@@ -1019,7 +1020,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Total zero é bloqueado no próprio dialog (sem botão de confirmar).
   const handleEnviar = () => setConfirmEnviarOpen(true);
 
-  const firstPhoto = (modelo?.fotos_modelo as string[] | null)?.[0] ?? null;
+  // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). O select do modelo é `*`: as 4 colunas já vêm.
+  const capaDoModelo = modelo ? fotoPrincipal(modelo) : null;
   const jaEnviado = (cadRow as any)?.enviado_corte === true;
 
   return (
@@ -1071,8 +1073,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               hero de metragem, o trabalho de verdade da tela, pra baixo). */}
           <div className="flex items-center gap-3 flex-wrap mt-3">
             <div className="h-14 w-11 rounded-md bg-muted border overflow-hidden flex items-center justify-center shrink-0">
-              {firstPhoto ? (
-                <ModeloPhoto path={firstPhoto} expandable />
+              {capaDoModelo ? (
+                <ModeloPhoto path={capaDoModelo} expandable />
               ) : (
                 <ImageIcon className="h-5 w-5 text-muted-foreground" />
               )}

@@ -12,7 +12,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ImagePreview } from "@/components/shared/ImagePreview";
-import { uploadFile, useSignedUrlBucket } from "@/components/planejamento/modelo-shared";
+import { uploadFile } from "@/components/planejamento/modelo-shared";
+import { useFotoUrl } from "@/hooks/useFotoUrl";
 import { corApelidoLabel } from "@/lib/variante";
 import { comprimirImagem } from "@/lib/comprimir-imagem";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -33,10 +34,10 @@ interface VarianteFotoRpc {
 
 const queryKeyFotos = (modeloId: string) => ["modelo-variante-fotos", modeloId];
 
-/** Miniatura da foto da variante; sem ela, cai na capa do modelo (fallback visual). */
+/** Miniatura da foto da variante; sem ela, cai na capa do modelo (fallback visual). A capa pode ser PDF (croqui/desenho): `useFotoUrl` assina a imagem-irmã `<pdf>.jpg`
+ *  (irmã ausente = placeholder; nunca o PDF cru no <img>). */
 function VarianteThumb({ fotoPath, capaPath, alt }: { fotoPath: string | null; capaPath: string | null; alt: string }) {
-  const efetiva = fotoPath ?? capaPath;
-  const url = useSignedUrlBucket(efetiva);
+  const { url } = useFotoUrl(fotoPath ?? capaPath);
   const box = "flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-muted";
   if (!url) return <div className={box}><ImageIcon className="h-6 w-6 text-muted-foreground" /></div>;
   const img = <img src={url} alt={alt} draggable={false} className="h-full w-full object-cover" />;
@@ -54,7 +55,7 @@ export function FotoPorCorSecao({
 }: {
   /** null = card novo (ainda sem variantes salvas). */
   modeloId: string | null;
-  /** Capa do modelo (coalesce fotos_modelo[0]/desenho/croqui), usada como fallback visual por cor. */
+  /** Capa do modelo pela hierarquia do dono (`fotoPrincipal`: foto do modelo > croqui > desenho técnico > referência), usada como fallback visual por cor. */
   capaModelo: string | null;
   somenteLeitura?: boolean;
 }) {
