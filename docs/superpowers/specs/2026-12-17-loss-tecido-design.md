@@ -100,3 +100,7 @@ Desenho APROVADO. Card cortado SEM nenhuma metragem enviada (> 0) em nenhuma cor
 ## 10. Riscos e fora do escopo
 - Riscos: cascata de pinos de md5 (lista em 8.j); janela site/banco (§4); 88 linhas sobem de 0 → mais itens no wizard; `outras_col` com 2 ramos por coleção (medir a prévia na cópia; hoje ~ms); cor da Explosão fora do BOM aparece só no servidor até o Sheet recarregar (marcador vem do `cad`).
 - Fora: baixa (decisão 2) e "Salvar refaz a baixa" (outra frente); validação no servidor (§3.5); `_estoque_tecido_core`; `consumo_por_oc` (morta — remover do `types.ts` noutra hora); Explosão planejada com loss; OC não própria com sobra < baixa (resíduo raro); Exportar/Dashboard/Relatório/OTB/Integração/fichas.
+
+## Emenda do dono (18/dez)
+
+O campo da vaga chama-se "% Loss", fica em 2ª linha própria (nunca quebra o "%") e é EDITÁVEL também com card — trava só com `readOnly`, junto do consumo. Substitui o "travado com card" acima.

@@ -349,6 +349,23 @@ describe.skipIf(!RODA)("E1 T4 — Salvar único do Plan. Tecido (salvar_plan_tec
     });
   });
 
+  it("% Loss editado no Plan. Tecido com card (dono 18/dez): grava no card (modelo_tecidos) e na cópia do plano; o consumo e a grade ficam", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const { fx, m1, v1, col } = await cenario(c);
+      const le = async () => ({
+        card: (await um<{ l: number; c: number }>(c, `SELECT loss_percent::float8 AS l, consumo::float8 AS c FROM public.modelo_tecidos WHERE modelo_id = $1 AND tipo = 'tecido' AND numero = 1`, [m1])),
+        plano: (await um<{ l: number; c: number }>(c, `SELECT loss_percent::float8 AS l, consumo::float8 AS c FROM public.plan_tecido_materiais WHERE slot_id = $1 AND tipo = 'tecido' AND numero = 1`, [v1.slot])),
+      });
+      for (const loss of [8, 5.5, 0]) {
+        const r = await salva(c, col, await arvoreDe(c, col), null, [cardIn(v1, m1, [matT1(fx, [["vA", 20], ["vV", 40]], { consumo: 1.4, loss })])]);
+        expect(r.pulados).toEqual([]);
+        expect(await le(), `loss ${loss}`).toEqual({ card: { l: loss, c: 1.4 }, plano: { l: loss, c: 1.4 } });
+      }
+      expect(await gradeCard(c, m1)).toMatchObject({ 1: { t: 20 }, 2: { t: 40 } });
+    });
+  });
+
   it("proporção nova no slot → card.proporcoes e tamanhos de todas as cores refeitos", async () => {
     await withTx(async (c) => {
       await prepara(c);

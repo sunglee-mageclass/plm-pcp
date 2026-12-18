@@ -86,12 +86,12 @@ branch/árvore/SITE_REF/EXPECT; o 62º contido; **`git diff` do 62º até o HEAD
 
 ## SMOKE pós-site (o dono, ~10 min)
 
-1. **Plan. Tecido › Ave Rara › RESORT 27 › card BTCC0541:** o tecido mostra **187,82 m** (número da cópia; em produção confira que o do Plan. Tecido = o "reservado" do mesmo card no estoque); o campo **"perda"** aparece ao lado do consumo, **travado** (a dica diz "a perda vem do card — edite no Planejamento").
+1. **Plan. Tecido › Ave Rara › RESORT 27 › card BTCC0541:** o tecido mostra **187,82 m** (número da cópia; em produção confira que o do Plan. Tecido = o "reservado" do mesmo card no estoque); o campo **"% Loss"** aparece na linha abaixo do consumo e é **editável** (trava junto com o consumo: lançado, na Explosão ou custo fechado). Mude, salve, abra o card no Planejamento: o "% Loss" do tecido acompanha (depois volte o valor).
 2. **Card já cortado (OPVC1596, VESTIDO ANGEL):** cada cor mostra o selo **"CORTADO · X m"** (247 · 127,8 · 167 = **541,8 m**) e o "A comprar" dele é 0. No Modo Plano, passe o mouse no COMPR/EST de uma cor cortada: aparece "já cortado (baixado)".
 3. **Vaga SEM card:** digite uma perda (ex.: 5) → a metragem da cor sobe 5 % na hora; Salvar; abra de novo: a perda ficou. Perda fora de 0–100 não é aceita pela tela (clampa).
 4. **Resumo/Modo Plano/"Fazer pedido":** o "A comprar" total da coleção subiu na ordem esperada (item 10 dos avisos); a prévia do pedido (quantidade em kg/m) bate com o "A comprar" da cor.
 5. **Custo:** o custo do tecido da vaga e o poder de venda do Resumo batem com o custo do card.
-6. **Manual › Plan. Tecido:** os campos "Perda (%) do tecido" e "Selo CORTADO" existem; "Necessidade" e "A comprar" citam a perda e o cortado.
+6. **Manual › Plan. Tecido:** os campos "% Loss (perda do tecido)" e "Selo CORTADO" existem; "Necessidade" e "A comprar" citam a perda e o cortado.
 7. **Hierarquia de foto** (só site): uma tela com foto de produto mostra primeiro a foto do modelo; sem ela, o croqui; depois o desenho técnico; por último a referência.
 8. Console do navegador sem erro de RPC inexistente (42883/42703) nas telas acima.
 

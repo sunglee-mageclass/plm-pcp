@@ -425,9 +425,9 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         p("O resumo recalcula AO VIVO enquanto você edita — mexer no consumo, nas cores ou na grade muda os números na hora, sem precisar salvar. O “i” ao lado do EST abre o detalhe das 3 parcelas (físico, a chegar e reservado por outras coleções)."),
         p("O PLAN já traz a perda (consumo × (1 + perda)). Na cor de um produto já cortado, o PLAN mostra o que foi enviado ao corte. Esse produto já tirou o tecido do estoque; por isso o SOB e o COMPR só contam o que ainda falta cortar. Passe o mouse no número para ver “já cortado (baixado)”."),
       ] },
-      { campo: "perda", rotulo: "Perda (%) do tecido", quando: "no bloco do tecido", ajuda: [
-        p("O campo “perda”, ao lado do consumo, é a sobra de tecido que se perde no corte. Ela conta na necessidade: consumo × (1 + perda). Exemplo: consumo de 1,72 m e perda de 5 % viram 1,806 m por peça."),
-        p("É a mesma do card. Com card, ela vem do card e o campo fica travado: edite no Planejamento. Em vaga sem card, você digita aqui (de 0 a 100; vazio vale 0) e ela vai para o card quando ele for criado."),
+      { campo: "perda", rotulo: "% Loss (perda do tecido)", quando: "no bloco do tecido", ajuda: [
+        p("O campo “% Loss”, na linha abaixo do consumo, é a sobra de tecido que se perde no corte. Ela conta na necessidade: consumo × (1 + perda). Exemplo: consumo de 1,72 m e perda de 5 % viram 1,806 m por peça."),
+        p("É a mesma do card: mudou aqui e salvou, muda no Planejamento; mudou lá, muda aqui. Vale de 0 a 100 (vazio vale 0). Em vaga sem card, ela vai para o card quando ele for criado. O campo trava junto com o consumo: produto lançado, na Explosão ou com o custo fechado. Produto que já tem CAD: ao salvar o CAD com “% Loss CAD” preenchido, vale o do CAD."),
         p("O custo do tecido da vaga também conta a perda, igual ao card. Por isso o poder de venda do Resumo usa o mesmo custo do card."),
       ] },
       { campo: "cortado", rotulo: "Selo “CORTADO · X m”", quando: "produto já cortado", ajuda: [

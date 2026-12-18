@@ -2,7 +2,7 @@
 // LOSS do tecido no Plan. Tecido — telas:
 //   T4: o hover "já cortado (baixado) X m" do Modo Plano (render real da `TabelaVariantes`, Radix Tooltip de verdade) e a presença da mesma linha no Resumo e no Drawer
 //       (a conta pura está em plan-tecido-loss.test.ts: `linhaResumoAoVivo`/`estoqueDoArtigo`).
-//   T5: o campo "perda %" da vaga no `MaterialBlock` (editável sem card, travado com card, clamp 0..100, caminho colab), o chip "CORTADO · X m" e os metros por cor com perda / pela
+//   T5: o campo "perda %" da vaga no `MaterialBlock` (2ª linha própria; editável com e sem card, trava só com `readOnly`, clamp 0..100, caminho colab), o chip "CORTADO · X m" e os metros por cor com perda / pela
 //       enviada, e O1 — a cadeia inteira do OPVC1596 até o Modo Plano (sem o fantasma de 88,2 m).
 // Padrão do projeto (createElement + act, sem Testing Library): ver oc-tecido-entrada-campo.test.ts.
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -158,7 +158,13 @@ describe("MaterialBlock — campo 'perda %' da vaga (LOSS T5) [RF-4]", () => {
     expect(el.getAttribute("data-colab-path")).toBe("pt-loss:mat-1");
     expect(el.value).toBe("5,00");
     expect(el.getAttribute("title")).toBeNull();
-    expect(host.textContent).toContain("perda");
+    // dono 18/dez: rótulo "% Loss" como no resto do sistema, em linha PRÓPRIA (basis-full) que não quebra — nada de "%" solto depois do campo
+    const linha = el.closest("div")!;
+    expect(linha.textContent).toContain("% Loss");
+    expect(linha.textContent).not.toContain("consumo");
+    expect(linha.className).toContain("basis-full");
+    expect(linha.className).toContain("whitespace-nowrap");
+    expect(host.textContent).not.toContain("perda");
   });
 
   it("o caminho cai em `tipo#numero` quando o material ainda não tem id (vaga recém-criada)", async () => {
@@ -216,14 +222,26 @@ describe("MaterialBlock — campo 'perda %' da vaga (LOSS T5) [RF-4]", () => {
     }
   });
 
-  it("vaga COM card: campo travado (disabled) com o aviso 'a perda vem do card — edite no Planejamento' (no campo e no hover do desabilitado)", async () => {
+  it("vaga COM card: EDITÁVEL como o consumo (dono 18/dez) e o valor digitado sai no material", async () => {
     const { host, onChange } = await montarBloco(material([cor("v1", "Azul", 80)]), { comCard: true });
     const el = campoPerda(host)!;
-    expect(el.disabled).toBe(true);
-    expect(el.getAttribute("title")).toBe("a perda vem do card — edite no Planejamento");
-    expect(el.parentElement!.getAttribute("title")).toBe("a perda vem do card — edite no Planejamento"); // o <span> que cobre o hover do campo desabilitado
+    expect(el.disabled).toBe(false);
+    expect(el.getAttribute("title")).toBeNull();
     expect(el.getAttribute("data-colab-path")).toBe("pt-loss:mat-1");
-    expect(onChange).not.toHaveBeenCalled();
+    await digitar(el, "8");
+    expect((onChange.mock.calls.at(-1)![0] as PtMaterial).loss_percent).toBe(8);
+  });
+
+  it("card com CAD preenchido: continua editável, e o hover avisa que o % Loss CAD vale ao salvar o CAD", async () => {
+    const { host } = await montarBloco(material([cor("v1", "Azul", 80)], { consumo_cad: 2.5 }), { comCard: true });
+    expect(campoPerda(host)!.disabled).toBe(false);
+    expect(campoPerda(host)!.getAttribute("title")).toBe("Este produto tem CAD: ao salvar o CAD, vale o % Loss CAD");
+  });
+
+  it("card travado (readOnly: lançado / na Explosão / custo fechado): o % Loss trava junto com o consumo", async () => {
+    const { host } = await montarBloco(material([cor("v1", "Azul", 80)]), { comCard: true, readOnly: true });
+    expect(campoPerda(host)!.disabled).toBe(true);
+    expect((host.querySelector('input[data-colab-path^="pt-consumo:"]') as HTMLInputElement).disabled).toBe(true);
   });
 
   it("vaga SEM card mas só leitura (permissão): travado, sem o aviso do card", async () => {
@@ -238,7 +256,7 @@ describe("MaterialBlock — campo 'perda %' da vaga (LOSS T5) [RF-4]", () => {
     const el = campoPerda(host)!;
     expect(el.className).toContain("max-md:h-11");
     expect(el.className).toContain("max-md:text-base");
-    expect(el.className).toMatch(/h-7 w-14 text-right/);
+    expect(el.className).toMatch(/h-7 w-16 text-right/);
   });
 });
 

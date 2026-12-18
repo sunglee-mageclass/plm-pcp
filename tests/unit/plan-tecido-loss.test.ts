@@ -272,10 +272,13 @@ describe("loss-tecido T6 — Manual: a perda entra na necessidade e na compra de
     expect(a).toMatch(/enviado ao corte/);
   });
 
-  it("campo perda da vaga: a mesma do card; com card, edite no Planejamento; 0 a 100; custo/poder de venda alinhado ao card", () => {
+  it("campo perda da vaga: a mesma do card (nos dois sentidos); trava junto com o consumo; 0 a 100; custo/poder de venda alinhado ao card", () => {
     const a = ajudaManual(PT, "modo-plano", "perda");
     expect(a).toMatch(/mesma do card/);
-    expect(a).toMatch(/edite no Planejamento/);
+    expect(a).toMatch(/% Loss/);
+    expect(a).toMatch(/trava junto com o consumo/);
+    expect(a).toMatch(/% Loss CAD/);
+    expect(a).not.toMatch(/edite no Planejamento/);
     expect(a).toMatch(/0 a 100/);
     expect(a).toMatch(/poder de venda/);
     expect(a).not.toMatch(JARGAO);
