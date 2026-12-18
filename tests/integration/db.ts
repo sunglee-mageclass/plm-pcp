@@ -380,6 +380,16 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaLoss(client);
     }
+    // LOSS GERAL (Deploy A3: Qtd necessária com perda, Explosão sem pré-preenchimento, % Loss padrão da loja): com LOSSG_TXN=1 as migrations 20261231400000 … 450000 que EXISTEM no repositório
+    // (lossg-helpers: `LOSSG_REG`; arquivo ausente = no-op; arquivo sem registro = erro que manda registrar) são aplicadas DENTRO desta txn, NESTA ORDEM, DEPOIS do `LOSS_TXN` (a 400000 parte do
+    // `salvar_config_loja` do Direcionamento T1, vivo na cópia; nenhuma redefine função da outra) — ensaio do estado "depois" na suíte inteira sem tocar a cópia. ⚠️ A 400000 faz ALTER TABLE em
+    // `tenant_config`: AccessExclusive nela até o fim da txn (teste com 2ª conexão em tenant_config, ou que meça os locks do PRÓPRIO apply, leva 55P03/lock a mais SÓ neste gancho, como o MOD_TXN/SLM_TXN):
+    // rode UM arquivo por vez, com --no-file-parallelism, e nada amplo (a prévia e outros agentes usam a mesma cópia). Cada ida faz SET LOCAL de 3 configurações: o helper as normaliza ao sair.
+    if (process.env.LOSSG_TXN === "1") {
+      const { aplicaLossg } = await import("./lossg-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaLossg(client);
+    }
     await fn(client);
   } finally {
     try {
