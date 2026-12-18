@@ -21,7 +21,7 @@ import type { AlvoCorvo } from "@/lib/corvo/alvos";
 /** Quanto tempo o anel âmbar fica no campo (desenho §5.4: ~3 s). */
 export const ANEL_MS = 3000;
 const CLASSE_ANEL = "corvo-anel";
-/** Chaves de alvo/seção são `[a-z0-9_]`: qualquer outra coisa não vira seletor (nada de injeção em `querySelector`). */
+/** Chaves de alvo/seção são `[a-z0-9_]`: qualquer outra coisa não vira seletor (nada de injeção em `querySelector`); cada chave é validada SOZINHA. */
 const CHAVE_SEGURA = /^[A-Za-z0-9_-]+$/;
 
 type Opcoes = {
@@ -72,8 +72,11 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
 
   const voarAte = useCallback((alvo: AlvoCorvo) => {
     if (alvo.tipo !== "campo" && alvo.tipo !== "secao" && alvo.tipo !== "botao") return; // outra_tela / texto: nada a circular
-    const { secao, alvo: chave } = alvo;
-    if (!CHAVE_SEGURA.test(chave) || (secao != null && !CHAVE_SEGURA.test(secao))) return;
+    // Cada chave vale sozinha: `alvo` vazio/estranho NÃO mata o voo (item de Explosão `{tipo:"secao", secao}` não tem marca própria — cai na
+    // seção); `secao` estranha só tira a abertura e o fallback. As duas inválidas = nada a fazer.
+    const secao = alvo.secao != null && CHAVE_SEGURA.test(alvo.secao) ? alvo.secao : null;
+    const chave = CHAVE_SEGURA.test(alvo.alvo) ? alvo.alvo : null;
+    if (secao == null && chave == null) return;
 
     cancelarQuadros(); // um voo por vez: o anterior (ainda esperando o DOM) cai
     tirarAnel();
@@ -90,7 +93,7 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
         raizes.push(escopo);
         raizes.push(escopo.closest('[role="dialog"]') ?? escopo.ownerDocument); // sem Sheet em volta (tela em página): a página inteira
       }
-      const alvoEl = achar(raizes, `[data-corvo-alvo="${chave}"]`) ?? (secao != null ? achar(raizes, `[data-secao="${secao}"]`) : null);
+      const alvoEl = (chave != null ? achar(raizes, `[data-corvo-alvo="${chave}"]`) : null) ?? (secao != null ? achar(raizes, `[data-secao="${secao}"]`) : null);
       if (!alvoEl) return; // a seção não existe neste card, ou ainda não pintou: silêncio
 
       const reduzido = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;

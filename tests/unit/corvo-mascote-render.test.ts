@@ -16,7 +16,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { act, createElement, useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { act, createElement, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,6 +34,7 @@ import {
 } from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
 import { ANEL_MS, useVooDoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
 import { ReadOnlyScope } from "@/components/RequirePermission";
+import { PedidoSecaoContext, proximoPedido, usePedidoAbertura, type PedidoSecao } from "@/components/planejamento/planejamento-detail/secoes-abertas";
 import {
   TEXTO_ESCOLHER, TEXTO_PERGUNTA, TEXTO_PERGUNTA_SUB, TEXTO_SILENCIAR, TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR,
   fraseItem, type BlocoFala, type FalaCorvo, type ItemFala,
@@ -704,6 +705,62 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     await t.voar(A_CAMPO);
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
     expect(t.q("campo").classList.contains("corvo-anel")).toBe(true);
+  });
+
+  it("`alvo` vazio NÃO mata o voo: a seção abre e o anel cai no cabeçalho (item de Explosão `{tipo:'secao', secao}` sem marca própria)", async () => {
+    const t = await montarPalco({ comCampo: false });
+    await t.voar({ tipo: "secao", secao: "desenvolvimento", alvo: "" });
+    expect(t.abrirSecao).toHaveBeenCalledWith("desenvolvimento");
+    expect(t.q("sec-dev").classList.contains("corvo-anel")).toBe(true);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("chave estranha vale sozinha: `alvo` com aspas/seletor não vira consulta (cai na seção); `secao` estranha não abre nada (acha pela marca); as duas estranhas = no-op", async () => {
+    const t1 = await montarPalco();
+    await t1.voar({ tipo: "campo", secao: "desenvolvimento", alvo: 'x"], body, [a="' });
+    expect(t1.abrirSecao).toHaveBeenCalledWith("desenvolvimento");
+    expect(t1.q("sec-dev").classList.contains("corvo-anel")).toBe(true);
+    expect(document.body.classList.contains("corvo-anel")).toBe(false);
+
+    const t2 = await montarPalco();
+    t2.abrirSecao.mockClear();
+    await t2.voar({ tipo: "campo", secao: 'a"]', alvo: "data_desenho_tecnico" });
+    expect(t2.abrirSecao).not.toHaveBeenCalled();
+    expect(t2.q("campo").classList.contains("corvo-anel")).toBe(true);
+
+    scrollIntoView.mockClear();
+    const t3 = await montarPalco();
+    await t3.voar({ tipo: "campo", secao: 'a"]', alvo: 'b"]' });
+    expect(t3.abrirSecao).not.toHaveBeenCalled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("com o `abrirSecao` de VERDADE (usePedidoAbertura rola a SEÇÃO 1 quadro depois de abrir): o campo rola POR ÚLTIMO e é ele quem fica no centro", async () => {
+    const ordem: string[] = [];
+    scrollIntoView.mockImplementation(function (this: HTMLElement, o: ScrollIntoViewOptions) { ordem.push(`${this.getAttribute("data-testid")}:${o.block}`); });
+    function SecaoReal() {
+      const [aberta, setAberta] = useState(false);
+      const ref = useRef<HTMLElement>(null);
+      usePedidoAbertura("desenvolvimento", () => setAberta(true), ref);
+      return createElement("section", { ref, "data-secao": "desenvolvimento", "data-testid": "sec-real" },
+        aberta ? createElement("div", { "data-corvo-alvo": "data_desenho_tecnico", "data-testid": "campo-real" }, "campo") : null);
+    }
+    const api: { atual: Api | null } = { atual: null };
+    function Sheet() {
+      const scopeRef = useRef<HTMLDivElement>(null);
+      const [pedido, setPedido] = useState<PedidoSecao>(null);
+      const v = useVooDoCorvo({ scopeRef: scopeRef as RefObject<HTMLElement | null>, abrirSecao: (c) => setPedido((p) => proximoPedido(p, c)) });
+      useEffect(() => { api.atual = v; });
+      return createElement("div", { role: "dialog" },
+        createElement(PedidoSecaoContext.Provider, { value: pedido }, createElement("div", { ref: scopeRef }, createElement(SecaoReal))));
+    }
+    const m = await montar(createElement(Sheet));
+    expect(m.c.querySelector('[data-testid="campo-real"]')).toBeNull(); // seção recolhida
+    await act(async () => { api.atual!.voarAte(A_CAMPO); }); // como o clique do item: dentro do evento, o React aplica a abertura no fim dele
+    await avancar(60);
+    expect(m.c.querySelector('[data-testid="campo-real"]')).not.toBeNull();
+    expect(ordem).toEqual(["sec-real:start", "campo-real:center"]);
+    expect(m.c.querySelector('[data-testid="campo-real"]')!.classList.contains("corvo-anel")).toBe(true);
   });
 
   it("voarAte tem identidade estável entre renders (o Sheet re-renderiza a cada tecla)", async () => {
