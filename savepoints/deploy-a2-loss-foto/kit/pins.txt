@@ -1,7 +1,9 @@
-# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy A2: commit do código revisado (SITE_REF) + md5 dos 2 SQL (1 migration, 1 _down) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 62º) + pinos de função/objeto (FN antes->depois por migration, NEU, DEP, TRG, IDX, CHK, COL, NOAR), tudo lido do TEXTO das migrations.
-SITE_REF 6eaf5dc1
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy A2: commit do código revisado (SITE_REF) + md5 dos 4 SQL (2 migration, 2 _down) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 62º) + pinos de função/objeto (FN antes->depois por migration, NEU, DEP, TRG, IDX, CHK, COL, NOAR), tudo lido do TEXTO das migrations.
+SITE_REF 355d7349
 FILE supabase/migrations/20261231370000_loss_tecido_compra.sql 4ab63cb6085281cadb11e9f1dc603df7
+FILE supabase/migrations/20261231375000_loss_plano_no_cad.sql 2c8ee115834bef09fd6810ab4db839e4
 FILE supabase/rollback/20261231370000_loss_tecido_compra_down.sql 3e5a81ac3f0b9ba9911ab7b103079d0b
+FILE supabase/rollback/20261231375000_loss_plano_no_cad_down.sql 3dc9aad840c589ae164005720271e938
 EXPECT CLAUDE.md
 EXPECT src/components/armario/ArmarioMontagem.tsx
 EXPECT src/components/cadastro/markup/markup-data.ts
@@ -69,10 +71,14 @@ EXPECT src/routes/_authenticated/pcp.oficina.$modeloId.tsx
 EXPECT src/routes/_authenticated/pcp.servicos.$modeloId.tsx
 EXPECT src/routes/_authenticated/pcp.servicos.index.tsx
 EXPECT supabase/migrations/20261231370000_loss_tecido_compra.sql
+EXPECT supabase/migrations/20261231375000_loss_plano_no_cad.sql
 EXPECT supabase/rollback/20261231370000_loss_tecido_compra_down.sql
+EXPECT supabase/rollback/20261231375000_loss_plano_no_cad_down.sql
 EXPECT tests/fixtures/loss-opvc1596.ts
 EXPECT tests/fixtures/loss-tecido-casos.ts
 EXPECT tests/integration/db.ts
+EXPECT tests/integration/e1-dados.ts
+EXPECT tests/integration/e1-helpers.ts
 EXPECT tests/integration/e1-salvar-unico.test.ts
 EXPECT tests/integration/loss-helpers.ts
 EXPECT tests/integration/loss-tecido.test.ts
@@ -196,6 +202,7 @@ FN|350000|public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)|87a4c6
 FN|370000|public._plan_tecido_metros_variante(numeric,numeric,numeric,numeric)|-|05c54db352c3d4551a3bd06f57bfb682
 FN|370000|public._plan_tecido_nec_variante_core(uuid,uuid,uuid[])|825a4b1b1cca8e3309f10b272fc8c76d|0e690be450a59e108ec95f8aacfac862
 FN|370000|public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])|149ccb37cd945baa9665fcb2217ecc51|8375b916d7d3eaba46449dca2aae33ab
+FN|375000|public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)|4c5437efbfb6093d947bffeb45e6e301|70d2247b023acc7431017cdf7d09baa1
 NEU|175000|public.fn_e1_grade_marcas()|3b578c8299fa0d045d0a6edef94e4db6
 NEU|180000|public.fn_modelo_grade_fecha()|722e9a3f129aec2d6ecdf2b2c45bc8b0
 NEU|340000|public.fn_e1_proporcao_marca()|33c9ade76cf2189634f394f55a4ccff1
