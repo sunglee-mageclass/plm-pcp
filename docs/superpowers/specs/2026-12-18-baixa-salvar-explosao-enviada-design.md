@@ -76,7 +76,7 @@ O primeiro envio (produto ainda não enviado) não muda em nada.
 | **Falta de saldo** ao aumentar a metragem | Igual ao Enviar de hoje: baixa o que tem, anota a falta, mostra "Faltou estoque" e o resultado depois de salvar. Não bloqueia. A confirmação avisa antes quando a tela já sabe que o saldo não cobre |
 | **Falta já registrada** | A baixa é refeita do zero, então a falta é recalculada: some se agora há saldo, diminui se a metragem diminuiu, aumenta se aumentou. O que o sistema já tinha completado sozinho entra na conta nova, sem dobrar |
 | **Diminuir a metragem** | Devolve tecido ao estoque. Não completa sozinho a falta de OUTROS produtos (mesma regra do Reverter; para isso existe "Reprocessar faltas") |
-| **CQ, corte ou serviços já adiantados** | Não bloqueia (a correção depois do corte real é o uso esperado). A confirmação ganha um aviso em destaque: "Este produto já tem serviço lançado / CQ confirmado / está lançado", e o registro guarda essa situação. Ver pergunta 1 |
+| **CQ, corte ou serviços já adiantados** | Não bloqueia (a correção depois do corte real é o uso esperado). A confirmação ganha um aviso em destaque: "Este produto já tem serviço lançado / CQ confirmado / está lançado", e o registro guarda essa situação. Decidido pelo dono (§10) |
 | **Duas pessoas salvando ao mesmo tempo** | Quem salvar por último com a tela velha recebe "o registro foi salvo por outra pessoa" e nada grava (conferência de versão, agora obrigatória em produto enviado). As baixas da loja já rodam uma de cada vez. Ver §5.5 |
 | **Salvar sem mudar quantidade** | Não pergunta, não refaz, não registra baixa |
 | **Peça teste** | Não participa: as baixas dela não têm ligação com o produto enviado, e o refazer só apaga as linhas do produto. Continua sem loss (decisão D3) |
@@ -133,7 +133,11 @@ Livro de baixas para aviamento e insumo (continuam lendo ao vivo); reserva de in
 - Produto com serviço pago ou CQ fechado tendo a baixa alterada: permitido por desenho, com aviso e registro (pergunta 1).
 - O aviso de divergência vai aparecer em produtos antigos logo no primeiro dia; o Manual e o roteiro do deploy explicam.
 
-## 10. Pergunta ao dono (1)
+## 10. Pergunta ao dono (RESPONDIDA em 18/dez: SIM)
+
+**Decisão do dono, literal:** "sim, com um aviso em destaque e o registro de quem mudou. Assim dá para corrigir um erro descoberto tarde." Vale o que está no §4.5.
+
+A pergunta era:
 1. **Produto que já passou do corte (serviço lançado, CQ confirmado ou lançado): pode ter a baixa alterada?** *Recomendo sim,* com o aviso em destaque na confirmação e o registro — é quando se descobre o consumo real. A alternativa é bloquear depois do CQ confirmado e obrigar a voltar o CQ antes.
 
 ## 11. O que não conferi
