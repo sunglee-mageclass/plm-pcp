@@ -1,6 +1,6 @@
 /**
  * Frente LACRADO (botão Fechar/Reabrir + trava da grade planejada; plano docs/superpowers/plans/2026-12-18-lacrado-fechar-trava-grade.md): as migrations
- * 20261231470000 (colunas + RPCs + coluna só pela RPC), 480000 (trava da grade), 490000 (permissão com delegação) e 500000 (Lacrado como status no
+ * 20261231469000 (permissão com delegação — ANTES de tudo), 470000 (colunas + RPCs + coluna só pela RPC), 480000 (trava da grade) e 500000 (Lacrado como status no
  * Exportar/Relatório) aplicadas DENTRO da transação do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SÓ na cópia local. Usado pelo gancho `LACRADO_TXN=1`
  * de `db.ts` — ensaio do estado "depois" na suíte inteira sem tocar a cópia — e por quem precisar do estado "depois"/"antes" num teste. Mesmo molde do
  * `loss-helpers.ts`/`slm-helpers.ts`.
@@ -11,14 +11,15 @@
  *   • `md5LacradoSucessor(sig, pinado)` = regra da casa `md5…Sucessor`: um pino ANTIGO do md5 de uma função que a frente troca aceita também o DEPOIS dela.
  *
  * SENTINELAS (o `_down` deixa colunas, valores e o gatilho no banco, então "a coluna existe" não serve):
- *   470000 = `fechar_lacrado(uuid,integer)` existe (o `_down` o apaga); 480000 = a função do gatilho da grade tem a trava (o FREIO a deixa passa-direto);
- *   490000 = `_exige_delegacao_preco` no md5 DEPOIS; 500000 = `_exportar_produtos_core` no md5 DEPOIS.
+ *   469000 = `_exige_delegacao_preco` no md5 DEPOIS; 470000 = `fechar_lacrado(uuid,integer)` existe (o `_down` o apaga); 480000 = a função do gatilho da grade tem a trava
+ *   (o FREIO a deixa passa-direto); 500000 = `_exportar_produtos_core` no md5 DEPOIS.
  *
  * TRAVAS DO ARQUIVO: cada migration faz `SET LOCAL lock_timeout` (e a 470000, ALTER TABLE em `modelos` = AccessExclusive ATÉ O FIM da txn): o helper devolve o
  * `lock_timeout` de 3 s da suíte ao sair. ⚠️ Com `LACRADO_TXN=1`, teste que abre 2ª conexão tocando `modelos`/`modelo_grades`/`cad_grades` leva 55P03 só nesse modo
  * (mesma classe do `SLM_TXN`/`MOD_TXN`) — o teste de corrida (`lacrado-corrida.test.ts`) precisa da migration CONFIRMADA na cópia e por isso pula nesse modo.
  *
- * LIFO — a 490000 troca `_exige_delegacao_preco` e `fn_preco_perm_so_rpc` e a 500000 troca `_exportar_produtos_core` e `_relatorio_dim_sql`: com elas vivas
+ * ORDEM (revisão de segurança do commit a836529a): a 469000 entra ANTES da 470000 (a 470000 RECUSA sem ela) e na volta o `_down` da 469000 recusa enquanto `fechar_lacrado`
+ * existir. LIFO — a 469000 troca `_exige_delegacao_preco` e `fn_preco_perm_so_rpc` e a 500000 troca `_exportar_produtos_core` e `_relatorio_dim_sql`: com elas vivas
  * RECUSAM (P0001, nada muda) os inversos antigos que fixam o md5 dessas funções (`20261221100000_fechamento_colunas_permissoes_down`,
  * `20261221160000_fechamento_delegacao_papel_down`, `20261230110000_status_lacrado_molde_down`). Chame `voltaLacradoSePreciso` ANTES de aplicá-los.
  */
@@ -29,10 +30,15 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 
-export type LacradoId = "470000" | "480000" | "490000" | "500000";
-export const LACRADO_ORDEM: readonly LacradoId[] = ["470000", "480000", "490000", "500000"];
+export type LacradoId = "469000" | "470000" | "480000" | "500000";
+export const LACRADO_ORDEM: readonly LacradoId[] = ["469000", "470000", "480000", "500000"];
 
 export const LACRADO_ARQ: Record<LacradoId, { mig: string; down: string; downDrop: string | null }> = {
+  "469000": {
+    mig: "supabase/migrations/20261231469000_lacrado_permissao.sql",
+    down: "supabase/rollback/20261231469000_lacrado_permissao_down.sql",
+    downDrop: null,
+  },
   "470000": {
     mig: "supabase/migrations/20261231470000_lacrado_colunas_rpcs.sql",
     down: "supabase/rollback/20261231470000_lacrado_colunas_rpcs_down.sql",
@@ -42,11 +48,6 @@ export const LACRADO_ARQ: Record<LacradoId, { mig: string; down: string; downDro
     mig: "supabase/migrations/20261231480000_lacrado_trava_grade.sql",
     down: "supabase/rollback/20261231480000_lacrado_trava_grade_down.sql",
     downDrop: "supabase/rollback/20261231480000_lacrado_trava_grade_down_drop.sql",
-  },
-  "490000": {
-    mig: "supabase/migrations/20261231490000_lacrado_permissao.sql",
-    down: "supabase/rollback/20261231490000_lacrado_permissao_down.sql",
-    downDrop: null,
   },
   "500000": {
     mig: "supabase/migrations/20261231500000_lacrado_status_exportar_relatorio.sql",
@@ -63,13 +64,13 @@ export const LACRADO_DOWN_DROP = LACRADO_ARQ["470000"].downDrop!;
 export const CHAVE_FECHAR_LACRADO = "criacao_planejamento:fechar_lacrado";
 
 /**
- * md5(pg_get_functiondef) das funções que a frente TROCA (490000 e 500000): o ANTES (= produção/cópia de hoje) e o DEPOIS da ida. Gerados pelo gerador
+ * md5(pg_get_functiondef) das funções que a frente TROCA (469000 e 500000): o ANTES (= produção/cópia de hoje) e o DEPOIS da ida. Gerados pelo gerador
  * de cada migration (troca exata de texto sobre o `pg_get_functiondef` vivo) e conferidos contra o cabeçalho do arquivo no teste "registro" de
  * `lacrado-permissao.test.ts` / `lacrado-status.test.ts`: regerou a migration, atualize aqui e rode o teste.
  */
 export const LACRADO_MD5: Record<string, { antes: string; depois: string }> = {
-  "public._exige_delegacao_preco(jsonb,jsonb)": { antes: "fd8ea531be3a4a7d18ac8323885f3c66", depois: "PREENCHER_490" },
-  "public.fn_preco_perm_so_rpc()": { antes: "9ed7aa996496d92b3d6d7b92965bc1c1", depois: "PREENCHER_490B" },
+  "public._exige_delegacao_preco(jsonb,jsonb)": { antes: "fd8ea531be3a4a7d18ac8323885f3c66", depois: "412e90613670839906a5f2b71092f892" },
+  "public.fn_preco_perm_so_rpc()": { antes: "9ed7aa996496d92b3d6d7b92965bc1c1", depois: "55fbb0240ee86c3d0f765a3a07826ba2" },
   "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)": { antes: "894a159441e3bfad6049488c86a03575", depois: "PREENCHER_500" },
   "public._relatorio_dim_sql(text)": { antes: "aee3188d0a3de18534c84d529df8e911", depois: "PREENCHER_500B" },
 };
@@ -99,7 +100,7 @@ export async function lacradoViva(c: Client, id: LacradoId): Promise<boolean> {
       );
       return r.rows[0].ok === true;
     }
-    case "490000":
+    case "469000":
       return (await md5De(c, "public._exige_delegacao_preco(jsonb,jsonb)")) === LACRADO_MD5["public._exige_delegacao_preco(jsonb,jsonb)"].depois;
     case "500000":
       return (
@@ -122,8 +123,8 @@ export async function aplicaLacrado(c: Client, ate: LacradoId = "500000"): Promi
   }
 }
 
-/** Desfaz NESTA txn, em ordem LIFO, os `_down` dos que estão vivos (de 500000 até `ate`, inclusive; default = até a 470000). No-op se nenhum está vivo. */
-export async function voltaLacradoSePreciso(c: Client, ate: LacradoId = "470000"): Promise<void> {
+/** Desfaz NESTA txn, em ordem LIFO, os `_down` dos que estão vivos (de 500000 até `ate`, inclusive; default = TODOS, até a 469000). No-op se nenhum está vivo. */
+export async function voltaLacradoSePreciso(c: Client, ate: LacradoId = "469000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of [...LACRADO_ORDEM].reverse()) {

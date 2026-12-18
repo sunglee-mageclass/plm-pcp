@@ -8,7 +8,7 @@ import { Client } from "pg";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, dbUrl, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LACRADO_MIG, LACRADO_DOWN, LACRADO_DOWN_DROP, CHAVE_FECHAR_LACRADO, lacradoViva } from "./lacrado-helpers";
+import { LACRADO_MIG, LACRADO_DOWN, LACRADO_DOWN_DROP, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado } from "./lacrado-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -53,9 +53,9 @@ async function semeia(c: PgClient, outraLoja: string): Promise<void> {
   });
 }
 
-/** Aplica a 470000 NESTA txn (no-op se viva — ex.: gancho LACRADO_TXN=1) e semeia os usuários. Devolve o id de outra loja. */
+/** Aplica a 469000 (permissão) e a 470000 NESTA txn (no-op se vivas — ex.: gancho LACRADO_TXN=1) e semeia os usuários. Devolve o id de outra loja. */
 async function aplica(c: PgClient): Promise<string> {
-  if (!(await lacradoViva(c, "470000"))) await aplicarArquivo(c, LACRADO_MIG);
+  await aplicaLacrado(c, "470000");
   await c.query("SET LOCAL lock_timeout = '3s'");
   const outra = (
     await um<{ id: string }>(
@@ -599,6 +599,7 @@ describe.skipIf(!RODA)("Lacrado — colunas, RPCs e coluna só pela RPC (470000)
       let novas: Trava[] = [];
       let antes = new Set<string>();
       try {
+        await aplicaLacrado(c, "469000"); // a permissão (só catálogo) entra antes: a 470000 recusa sem ela
         antes = new Set((await travas()).map(chave));
         if (!(await lacradoViva(c, "470000"))) await aplicarArquivo(c, LACRADO_MIG);
         novas = (await travas()).filter((t) => !antes.has(chave(t)));

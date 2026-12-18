@@ -33,6 +33,8 @@
 -- Idempotente: ADD COLUMN/CHECK/CREATE TRIGGER so quando faltam (guard em information_schema/pg_constraint/pg_trigger, SEM DROP TRIGGER na ida);
 -- CREATE OR REPLACE das funcoes. Guarda de texto: cada funcao desta migration tem de estar AUSENTE ou no texto desta frente (md5 DEPOIS); fn_lacrado_so_rpc
 -- aceita tambem o texto NEUTRO que o _down deixa (ida -> volta -> ida). Texto estranho = P0001 'lacrado470_dep: ...' e NADA muda.
+-- ORDEM: entra DEPOIS da 20261231469000_lacrado_permissao (a delegacao da chave criacao_planejamento:fechar_lacrado) e RECUSA sem ela (md5 DEPOIS das 2 funcoes
+-- no Passo 0); na volta o _down da 469000 recusa enquanto fechar_lacrado existir (rode o _down DESTA antes).
 -- Volta: supabase/rollback/20261231470000_lacrado_colunas_rpcs_down.sql (apaga as 4 RPCs, neutraliza o gatilho; colunas e valores FICAM) e
 -- supabase/rollback/20261231470000_lacrado_colunas_rpcs_down_drop.sql (opcional, DEPOIS, horario calmo: apaga gatilho, CHECK, colunas e as 2 funcoes).
 SET client_encoding = 'UTF8';
@@ -49,6 +51,11 @@ BEGIN
      OR to_regprocedure('public.tenant_module_enabled(text)') IS NULL OR to_regprocedure('public.get_user_tenant_id()') IS NULL
      OR to_regprocedure('public._modelo_eh_reprovado(text,text)') IS NULL THEN
     RAISE EXCEPTION 'lacrado470_dep: _pode_editar_preco/_seg_exige_pagina/tenant_module_enabled/get_user_tenant_id/_modelo_eh_reprovado ausentes' USING ERRCODE = 'P0001';
+  END IF;
+  -- a permissao da chave tem de estar de pe ANTES das RPCs: com a 20261231469000 fora, quem nao tem a chave poderia concede-la (janela de escalada)
+  IF md5(pg_get_functiondef(to_regprocedure('public._exige_delegacao_preco(jsonb,jsonb)'))) IS DISTINCT FROM '412e90613670839906a5f2b71092f892'
+     OR md5(pg_get_functiondef(to_regprocedure('public.fn_preco_perm_so_rpc()'))) IS DISTINCT FROM '55fbb0240ee86c3d0f765a3a07826ba2' THEN
+    RAISE EXCEPTION 'lacrado470_dep: aplique a 20261231469000_lacrado_permissao antes - _exige_delegacao_preco/fn_preco_perm_so_rpc ainda nao conhecem a chave criacao_planejamento:fechar_lacrado' USING ERRCODE = 'P0001';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'modelos' AND column_name = 'lacrado'
                    AND data_type = 'boolean' AND is_nullable = 'NO') THEN
