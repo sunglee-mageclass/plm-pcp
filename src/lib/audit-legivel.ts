@@ -35,7 +35,7 @@ export const CAMPO_LABEL: Record<string, string> = {
   grupo_id: "Grupo", linha_id: "Linha", cor_id: "Cor", cor_apelido_id: "Cor apelido",
   cor_base_id: "Cor base", empresa_id: "Fornecedor", representante_id: "Representante",
   material_aviamento_id: "Material", categoria_aviamento_id: "Categoria",
-  modo_oc_rolo: "Modo OC/Rolo", modo_baixa_estoque: "Modo de baixa", timezone: "Fuso horário",
+  modo_oc_rolo: "Modo OC/Rolo", modo_baixa_estoque: "Modo de baixa", timezone: "Fuso horário", loss_padrao: "% Loss padrão",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
   // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
   // `entrada_colecao_id` (a FK do OTB) é OCULTO: o nome da coleção já aparece em `entrada_colecao`.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,10 +25,11 @@ export function LossPadraoCard({
   disabled?: boolean;
 }) {
   const [texto, setTexto] = useState(() => textoDoLossPadrao(value));
-  const focado = useRef(false);
-  // valor de fora (conflito resolvido, eco do Realtime, hidratação): só reflete no campo quando a pessoa NÃO está digitando nele
+  // Valor de fora (conflito resolvido, eco do Realtime, hidratação) entra SEMPRE, mesmo com o campo em foco: senão a pessoa continuaria digitando em cima
+  // do número antigo e gravaria por cima do novo sem conflito (a página já adotou o novo como base). O que ela mesma digitou ("5,", "5,0") já vale `value`
+  // e fica como está.
   useEffect(() => {
-    if (!focado.current) setTexto(textoDoLossPadrao(value));
+    setTexto((t) => (lossPadraoDeTexto(t).valor === value ? t : textoDoLossPadrao(value)));
   }, [value]);
 
   return (
@@ -37,7 +38,7 @@ export function LossPadraoCard({
         <div className="flex items-center gap-2">
           <CardTitle>% Loss padrão</CardTitle>
           <InfoHover ariaLabel="Sobre o % Loss padrão">
-            Toda linha nova de tecido, aviamento e insumo nasce com este valor. O que já existe não muda. Vazio = nasce com 0.
+            Toda linha nova de tecido, aviamento e insumo nasce com este valor. O que já existe não muda, e cópias mantêm o % da origem. Vazio = nasce com 0.
           </InfoHover>
           <StatusBadge tone="neutral" className="ml-auto">
             {value === null ? "sem padrão" : `padrão: ${descricaoLossPadrao(value)}`}
@@ -59,13 +60,7 @@ export function LossPadraoCard({
             autoComplete="off"
             disabled={disabled}
             value={texto}
-            onFocus={() => {
-              focado.current = true;
-            }}
-            onBlur={() => {
-              focado.current = false;
-              setTexto(textoDoLossPadrao(value));
-            }}
+            onBlur={() => setTexto(textoDoLossPadrao(value))}
             onChange={(e) => {
               const r = lossPadraoDeTexto(e.target.value);
               setTexto(r.texto);

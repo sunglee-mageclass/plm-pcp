@@ -158,6 +158,30 @@ describe("LossPadraoCard", () => {
     unmount();
   });
 
+  it("[duas pessoas] com o campo em FOCO e sem digitar, o valor novo de outra pessoa entra no campo (não dá para digitar em cima do antigo)", () => {
+    const { input, render, unmount } = montar(5);
+    act(() => input().focus());
+    expect(document.activeElement).toBe(input());
+    render(7);
+    expect(input().value).toBe("7");
+    render(null);
+    expect(input().value).toBe("");
+    render(0);
+    expect(input().value).toBe("0");
+    unmount();
+  });
+
+  it("no meio da digitação o texto da própria pessoa não é reescrito: '5,' e '5,0' ficam quando o valor volta igual", () => {
+    const { digitar, input, render, unmount } = montar(null);
+    digitar("5,");
+    render(5);
+    expect(input().value).toBe("5,");
+    digitar("5,0");
+    render(5);
+    expect(input().value).toBe("5,0");
+    unmount();
+  });
+
   it("desabilitado (carregando/só leitura): o campo não aceita digitação", () => {
     const { input, unmount } = montar(5, { disabled: true });
     expect(input().disabled).toBe(true);

@@ -38,7 +38,7 @@ import { FormatoSkuCard } from "@/components/configuracoes/FormatoSkuCard";
 import { RegerarSkusLojaCard } from "@/components/configuracoes/RegerarSkusLojaCard";
 import { InsumosPadraoCard } from "@/components/configuracoes/InsumosPadraoCard";
 import { LossPadraoCard } from "@/components/configuracoes/LossPadraoCard";
-import { lossPadraoDoServidor } from "@/lib/loss-padrao";
+import { descricaoLossPadrao, lossPadraoDoServidor } from "@/lib/loss-padrao";
 import {
   diagnosticarLinhasInsumosPadrao, normalizarInsumosPadrao, TEXTO_PROBLEMA_INSUMO_PADRAO, validarInsumosPadrao,
   type CatalogoInsumoPadrao, type InsumoPadrao,
@@ -1235,6 +1235,7 @@ function ConfiguracoesLojaPage() {
         conflitos={conflitosPendentes}
         onResolver={resolverConflito}
         rotulo={rotuloColuna}
+        resumir={(p, v) => (p === "loss_padrao" ? descricaoLossPadrao(lossPadraoDoServidor(v)) : undefined)}
       />
 
       {/* Módulos (badges) à esquerda + Fuso à direita — logo abaixo do header, sem card. */}
