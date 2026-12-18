@@ -3,7 +3,7 @@
 // (SQL em tests/integration/loss-geral.test.ts).
 import { describe, it, expect } from "vitest";
 import { CASOS_QTD, CASOS_PAR, CASOS_LOSS_INICIAL } from "../fixtures/loss-qtd-casos";
-import { qtdComLoss, fatorLoss, fatorPorPar, mapaFatorPorPar, lossInicial } from "@/lib/loss-qtd";
+import { qtdComLoss, fatorLoss, fatorPorPar, mapaFatorPorPar, lossInicial, chaveParInsumo, chaveParAviamento } from "@/lib/loss-qtd";
 import { metrosVariante } from "@/lib/plan-tecido/calc";
 
 describe("loss-geral T1 — qtdComLoss", () => {
@@ -85,5 +85,24 @@ describe("loss-geral T1 — lossInicial", () => {
     expect(lossInicial(12.345)).toBe(12.35);
     expect(lossInicial(100.01)).toBe(100);
     expect(lossInicial(-0.5)).toBe(0);
+  });
+});
+
+describe("loss-geral T3 — chave do par (BOM e CAD usam a MESMA)", () => {
+  it("insumo = etiqueta|cor; cor vazia/ausente = etiqueta|; sem etiqueta = null", () => {
+    expect(chaveParInsumo("e1", "c1")).toBe("e1|c1");
+    expect(chaveParInsumo("e1", null)).toBe("e1|");
+    expect(chaveParInsumo("e1", undefined)).toBe("e1|");
+    expect(chaveParInsumo(null, "c1")).toBeNull();
+    expect(chaveParInsumo("", "c1")).toBeNull();
+  });
+  it("aviamento = aviamento|variante; variante ausente = aviamento|; sem aviamento = null", () => {
+    expect(chaveParAviamento("a1", "v1")).toBe("a1|v1");
+    expect(chaveParAviamento("a1", null)).toBe("a1|");
+    expect(chaveParAviamento(undefined, "v1")).toBeNull();
+  });
+  it("linha do BOM e linha do CAD do mesmo par caem na MESMA chave", () => {
+    const m = mapaFatorPorPar([{ etiqueta_id: "e1", cor_id: null, consumo: 2, loss_percent: 5 }], (l) => chaveParInsumo(l.etiqueta_id, l.cor_id));
+    expect(m.get(chaveParInsumo("e1", "") ?? "")).toBeCloseTo(1.05, 12);
   });
 });

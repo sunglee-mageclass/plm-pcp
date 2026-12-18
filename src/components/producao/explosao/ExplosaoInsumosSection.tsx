@@ -2,7 +2,7 @@
  * ExplosaoInsumosSection — bloco "Insumos / Etiquetas" da Explosão (set/2026).
  *
  * Espelha o ExplosaoAviamentosSection, mas para etiquetas (cad_etiquetas). Cada linha é uma
- * etiqueta × cor com: consumo por peça, quantidade necessária (consumo × grade total) e a
+ * etiqueta × cor com: consumo por peça, quantidade necessária (consumo × grade total × (1 + perda), só leitura) e a
  * ÚNICA coluna editável — "A separar/enviar" (gate `editing`, mesmo lápis do painel), que grava
  * em `cad_etiquetas.quantidade_enviar` pela `id` (RPC `salvar_explosao_etiqueta_enviar`).
  *
@@ -28,8 +28,9 @@ export type InsumoLinha = {
   /** consumo por peça (cad_etiquetas.consumo). */
   consumo: number;
   /**
-   * consumo × grade total do modelo (ou × peças do tamanho vinculado, urg R1). `null` = os vínculos ainda não carregaram
-   * (a tela mostra "—": nunca decide "sem vínculo" a partir de um dado que pode ter falhado).
+   * consumo × grade total do modelo (ou × peças do tamanho vinculado, urg R1) × fator da perda do par (BOM). `null` = os vínculos OU a
+   * leitura da perda ainda não carregaram (a tela mostra "—": nunca decide "sem vínculo" nem mostra o número sem perda como se fosse o certo).
+   * Só leitura: não preenche nem muda o "a enviar".
    */
   quantidade: number | null;
   /** Tamanho EFETIVO a que o insumo está vinculado (ex. "40|M"); null = sem vínculo. */
@@ -62,7 +63,7 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
         <Tag className="h-4 w-4 text-muted-foreground shrink-0" />
         <b className="font-display text-sm">Insumos / Etiquetas</b>
         <span className="text-[11px] text-muted-foreground">
-          necessária = consumo por peça × grade total (ou × peças do tamanho vinculado); só "a enviar" é editável
+          necessária = consumo por peça × grade total (ou × peças do tamanho vinculado) × (1 + perda); só "a enviar" é editável
         </span>
         <span className="text-[11px] text-muted-foreground">
           Grade total <b className="text-foreground num">{fmtNum(gradeTotalGeral)}</b>

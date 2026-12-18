@@ -32,6 +32,7 @@ import { ExplosaoInsumosSection, type InsumoLinha } from "@/components/producao/
 import { useTamanhoVinculadoInsumos } from "@/hooks/useTamanhoVinculadoInsumos";
 import { linhaInsumoExplosao } from "@/lib/insumo-tamanho";
 import { agruparAviamentosExplosao, chaveVarianteAviamento } from "@/lib/explosao-aviamentos";
+import { chaveParInsumo, mapaFatorPorPar } from "@/lib/loss-qtd";
 import { SituacaoChip } from "@/components/producao/explosao/SituacaoChip";
 import { CadFichaCorte } from "@/components/producao/cad/CadFichaCorte";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
@@ -303,6 +304,24 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     },
   });
 
+  // Perda (%) dos insumos no BOM do card (`modelo_etiquetas`): o CAD não a guarda (e não vai guardar: ver o desenho do loss-geral), então a "Qtd necessária" do
+  // insumo = base do CAD × fator do par (etiqueta × cor) lido daqui. LANÇA o erro: `bomEtiquetas === undefined` = carregando OU 1ª carga com falha — a
+  // necessária fica "—" (nunca o número sem perda como se fosse o certo) e a falha entra no `falhaCarga`. Só afeta a necessária (leitura); o "a enviar" não depende dela.
+  const { data: bomEtiquetas, isError: bomEtiIsErr, refetch: refetchBomEti } = useQuery({
+    queryKey: ["explosao-modelo-etiquetas-loss", modeloId],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("modelo_etiquetas" as any) as any)
+        .select("etiqueta_id, cor_id, consumo, loss_percent")
+        .eq("modelo_id", modeloId);
+      if (error) throw error;
+      return (data ?? []) as { etiqueta_id: string | null; cor_id: string | null; consumo: number | null; loss_percent: number | null }[];
+    },
+  });
+  const fatorInsumo = useMemo(
+    () => (bomEtiquetas === undefined ? undefined : mapaFatorPorPar(bomEtiquetas, (l) => chaveParInsumo(l.etiqueta_id, l.cor_id))),
+    [bomEtiquetas],
+  );
+
   // urg R1 (T8): tamanho a que cada insumo está vinculado (query separada, lança o erro). `tamData === undefined` = carregando
   // OU 1ª carga com falha — nunca vira "sem vínculo" (falha entra no `falhaCarga`, que trava o Salvar/Enviar).
   const { data: tamData, isError: tamIsErr, isFetching: tamFetching, refetch: refetchTam } = useTamanhoVinculadoInsumos();
@@ -327,6 +346,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     (modeloAviIsErr && modeloAviRaw === undefined) ||
     (cadAviIsErr && cadAviRaw === undefined) ||
     (cadEtiIsErr && cadEtiRaw === undefined) ||
+    (bomEtiIsErr && bomEtiquetas === undefined) ||
     // Falha antes de semear também conta (refetch com erro sobre mapa velho do cache: a semente não pode usá-lo).
     (tamIsErr && (tamData === undefined || !etiSeeded));
   const podeGravar = seededAll && !falhaCarga;
@@ -340,6 +360,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     if (modeloAviIsErr) void refetchModeloAvi();
     if (cadAviIsErr) void refetchCadAvi();
     if (cadEtiIsErr) void refetchCadEti();
+    if (bomEtiIsErr) void refetchBomEti();
     if (tamIsErr) void refetchTam();
   };
 
@@ -681,14 +702,17 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   };
 
   // Insumos/etiquetas: base direto de cad_etiquetas. Necessária = consumo × grade total (mesma
-  // fórmula do aviamento) — ou × peças do tamanho vinculado (urg R1, `linhaInsumoExplosao`); "a enviar" =
-  // quantidade_enviar salvo (default = necessária quando vazio/nunca gravado; o salvo NÃO muda retroativamente, A6).
+  // fórmula do aviamento) — ou × peças do tamanho vinculado (urg R1, `linhaInsumoExplosao`) — × o fator da perda do par (BOM, só leitura);
+  // "a enviar" = quantidade_enviar salvo (default = a BASE sem perda quando vazio/nunca gravado; o salvo NÃO muda retroativamente, A6;
+  // a necessária com perda nunca entra no campo).
   // O envio ao receber a OC já materializa quantidade_enviar (revenda), então normalmente há valor; o default
   // cobre etiqueta do manufaturado ainda não separada.
   const insumosBase = useMemo<InsumoLinha[]>(
     () =>
       (cadEtiquetas as any[]).map((e) => {
-        const l = linhaInsumoExplosao(e, tamData, grades);
+        // fator do par: undefined = o BOM ainda não leu (necessária "—"); par sem linha no BOM = 1 (como a ficha de antes)
+        const fator = fatorInsumo === undefined ? undefined : (fatorInsumo.get(chaveParInsumo(e.etiqueta_id, e.cor_id) ?? "") ?? 1);
+        const l = linhaInsumoExplosao(e, tamData, grades, fator);
         return {
           id: e.id as string,
           etiqueta_nome: e.etiquetas?.nome ?? "Etiqueta",
@@ -701,7 +725,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           aEnviar: l.aEnviar, // null só enquanto os vínculos carregam ("—" na tela); a semente do "a enviar" espera (abaixo)
         };
       }),
-    [cadEtiquetas, tamData, grades],
+    [cadEtiquetas, tamData, grades, fatorInsumo],
   );
 
   // Semeia a "a enviar" editável a partir da base, quando as etiquetas do CAD carregam e o

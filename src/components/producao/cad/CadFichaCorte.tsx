@@ -238,7 +238,7 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                     // urg R1: insumo vinculado a UM tamanho = UMA linha desse tamanho (consumo × peças do tamanho);
                     // "Qtd a Enviar" é o gravado. Fora da grade: rótulo "(fora da grade)" e planejada 0.
                     if (e.tamanhoVinculado) {
-                      const v = linhaImpressaoInsumoVinculado(e, e.tamanhoVinculado, grades);
+                      const v = linhaImpressaoInsumoVinculado(e, e.tamanhoVinculado, grades, 1); // fator 1 = base (a Task 4 liga a perda da ficha)
                       return [(
                         <tr key={i}>
                           <td style={cell}>{e.etiqueta_nome ?? ""}</td>

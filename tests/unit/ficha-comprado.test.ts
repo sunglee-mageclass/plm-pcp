@@ -117,7 +117,7 @@ describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do in
     for (const mapa of [{ e1: null }, { e1: "40|M" }, { e1: "46|XG" }, {}]) {
       for (const g of [grades, []]) {
         const via = linhasEtiquetaDoBom([bom()], g, mapa)[0].quantidade_planejada;
-        const ref = linhaInsumoExplosao({ etiqueta_id: "e1", consumo: 2 }, mapa, g).quantidade;
+        const ref = linhaInsumoExplosao({ etiqueta_id: "e1", consumo: 2 }, mapa, g, 1).quantidade; // fator 1 = a base sem perda (a ficha do BOM guarda a base)
         expect(via).toBe(ref);
       }
     }

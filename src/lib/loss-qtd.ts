@@ -42,5 +42,13 @@ export function mapaFatorPorPar<T extends { consumo?: unknown; loss_percent?: un
   return new Map([...grupos].map(([k, ls]) => [k, fatorPorPar(ls)] as const));
 }
 
+/** Chave do par do INSUMO no BOM e no CAD: etiqueta + cor (cor vazia = ""). `null` = linha sem insumo (fica de fora do mapa). */
+export const chaveParInsumo = (etiquetaId: string | null | undefined, corId: string | null | undefined): string | null =>
+  etiquetaId ? `${etiquetaId}|${corId ?? ""}` : null;
+
+/** Chave do par do AVIAMENTO no BOM e no CAD: aviamento + variante (variante vazia = ""). `null` = linha sem aviamento. */
+export const chaveParAviamento = (aviamentoId: string | null | undefined, varianteId: string | null | undefined): string | null =>
+  aviamentoId ? `${aviamentoId}|${varianteId ?? ""}` : null;
+
 /** Perda com que uma linha NOVA nasce: o padrão da loja (0..100, 2 casas) ou 0 quando a loja não tem padrão. */
 export const lossInicial = (padrao: unknown): number => clampLoss(Number(padrao));
