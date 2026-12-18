@@ -123,7 +123,7 @@ No excluir de tabela-raiz, `dados` passa a guardar a ficha apagada (campos de te
 - O preenchimento das linhas antigas roda em lotes pequenos, fora do horário, sem travar a tabela.
 
 ### 4.9 Quem pode ver
-Continua: super admin vê tudo; admin da loja vê a sua. Linhas sem loja só o super admin. Proposta: uma permissão nova "Ver Auditoria" para o dono liberar a gestores sem torná-los admin (§9). O histórico por produto continua para quem vê o produto.
+Continua: super admin vê tudo; admin da loja vê a sua. Linhas sem loja só o super admin. **Decidido pelo dono (18/dez):** além deles, vê quem o super admin escolher, pela permissão nova "Ver Auditoria", que só o super admin dá (papel não carrega). Quem a recebe vê só a própria loja, nunca linhas sem loja, e não vê valores de custo e preço se não puder vê-los nas telas (§9). O histórico por produto continua para quem vê o produto.
 
 ### 4.10 Falha de auditoria: não fica mais em silêncio
 - Opção A (hoje): engole. Opção B: qualquer falha derruba o Salvar — um defeito na auditoria pararia a fábrica.
@@ -148,8 +148,8 @@ Desfazer uma ação a partir da Auditoria; alertas por e-mail; registro de leitu
 - O registro das permissões muda de formato dali para frente; o passado fica como está.
 - Cascata de md5 com o 64º (loss, lacrado, corvo): resolver pelo auxiliar de "sucessor", nunca à mão.
 
-## 9. Perguntas ao dono (2)
-1. **Quem pode ver a Auditoria?** Hoje só administradores. *Recomendo:* manter assim e criar a permissão "Ver Auditoria", que só você dá a quem quiser.
+## 9. Perguntas ao dono (2, as duas respondidas)
+1. **Quem pode ver a Auditoria?** **RESPONDIDA em 18/dez:** "os administradores, como hoje, e mais quem você escolher, por uma permissão nova, 'Ver Auditoria', que só você dá. Assim, um gestor pode consultar quem mudou algo sem virar administrador." Vale o §4.9.
 2. **Se o registro falhar numa ação crítica, a ação deve ser barrada?** **RESPONDIDA em 18/dez: SIM, só nas críticas; as outras seguem, com alerta para o super admin.** Lista: baixa de estoque, pagar parcela, fechar/reabrir custo, preço e lacrado, e mexer em usuário/permissão. No resto, o trabalho continua e o super admin recebe o alerta.
 
 ## 10. O que o levantamento errou e o que não conferi
