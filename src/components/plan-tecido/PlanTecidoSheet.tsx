@@ -79,10 +79,10 @@ import { DroppableLane, DroppableLaneHeader, DraggableCard, type DragHandle } fr
 import { marcarTamanhoTocado, slotDaBase, soTamanhoMudou, textoTamanhoRevertido } from "@/lib/plan-tecido/tamanho-tocado";
 import { useIntegracaoEstados } from "@/hooks/useIntegracaoEstado";
 import { colunasTravadas, ehErroIntegracaoTravado, estadoIntegracaoFresco, invalidarEstadoSeTravado } from "@/lib/integracao/trava";
-// Lacrado (dez/2026): o produto lacrado trava SÓ a grade. `grade-lacrada` = o espelho puro da trava (voltar a grade ao valor salvo); `lacrado-telas` = o texto do aviso.
-import { lacradosNovos, restaurarGradeLacradaNaArvore } from "@/lib/plan-tecido/grade-lacrada";
+// Lacrado (dez/2026): o produto lacrado trava SÓ a grade. `grade-lacrada` = o espelho puro da trava (voltar a grade ao valor salvo); o gancho trata o lacre que chega com a tela aberta (e o aviso).
+import { restaurarGradeLacradaNaArvore } from "@/lib/plan-tecido/grade-lacrada";
+import { useGradeLacradaQueChega } from "@/components/plan-tecido/useGradeLacradaQueChega";
 import { lacreDaLinha, textoGradeLacrada, type Lacre } from "@/lib/lacrado";
-import { textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
 
 type Nome = { id: string; nome: string };
 
@@ -942,7 +942,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       const fresh = computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], distOpts, listaEmDia);
       const result = mergeArvorePorSlot({ base: planBaseRef.current, draft: arvore, fresh, touchedIds: touchedSlotIdsRef.current, removidasIds: removidasSlotIdsRef.current });
       planBaseRef.current = fresh;
-      if (result.atualizados > 0 || result.conflitos.length > 0) setArvore(result.arvore);
+      if (result.atualizados > 0 || result.conflitos.length > 0) {
+        // Espelho síncrono junto com o `setArvore`: o gancho do lacre (logo abaixo) pode rodar NO MESMO commit e precisa partir da árvore já mesclada (senão desfaria a edição da outra pessoa).
+        arvoreLiveRef.current = result.arvore;
+        setArvore(result.arvore);
+      }
       conflitosSlotRef.current = result.conflitos;
       setConflitosSlot(result.conflitos);
       setUltimoMergeSlot({ atualizados: result.atualizados, conflitos: result.conflitos });
@@ -972,23 +976,17 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   }, [seed, salvo, salvoEm, modelosReais, modelosDb, modelosEm, dirty, arvore, tamanhosProntos, modulosProntos, distOpts]);
 
   // LACRADO (dez/2026) — achado I1 da revisão das telas: outra pessoa FECHA o produto enquanto a grade dele está sendo editada aqui. O lacre chega pela releitura da lista de cards (foco da janela ou a recusa do
-  // Salvar); nessa hora a GRADE desse card volta ao valor salvo (SÓ a grade — o resto da edição continua) e sai 1 aviso por card, com o nome de quem fechou. Sem isto a tela ficava presa: o Salvar recusado pelo
-  // banco, a grade digitada sem saída. O valor salvo é o "fresco" de agora (`computeFreshArvore`, como o merge do colab), NÃO o `planBaseRef` (que pode estar velho); a base também recebe a grade fresca, para
-  // a sobra/"tiraria todas as cores" não compararem o rascunho com uma base de antes.
-  const lacradosAntesRef = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    if (modelosDb === undefined) return;
-    const novos = lacradosNovos(lacradosAntesRef.current, lacradoSet);
-    lacradosAntesRef.current = lacradoSet; // 1ª leitura só grava (null → ninguém "passou a" lacrado)
-    if (novos.length === 0 || !dirty || !arvore || !seed || salvo === undefined || !tamanhosProntos || !modulosProntos) return; // sem edição em andamento a carga normal já traz o card como está
-    const fresh = computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], distOpts, listaDeCardsEmDia(modelosEm, salvoEm));
-    const ids = new Set(novos);
-    if (planBaseRef.current) planBaseRef.current = restaurarGradeLacradaNaArvore(planBaseRef.current, fresh, ids).arvore;
-    const r = restaurarGradeLacradaNaArvore(arvore, fresh, ids);
-    if (r.restaurados.length === 0) return;
-    setArvore(r.arvore);
-    for (const sl of r.restaurados) toast.warning(textoGradeDesfeitaPeloLacre({ produto: sl.nome ?? sl.ref ?? null, porNome: lacreMap.get(sl.modelo_id ?? "")?.porNome ?? null }));
-  }, [lacradoSet]); // eslint-disable-line react-hooks/exhaustive-deps -- só reage à VIRADA do conjunto de lacrados; o resto é lido do render em que ela aconteceu
+  // Salvar); nessa hora a GRADE desse card volta ao valor salvo (SÓ a grade — o resto da edição continua) e sai 1 aviso por card, com o nome de quem fechou. O valor salvo é o "fresco" de agora
+  // (`computeFreshArvore`, como o merge do colab), NÃO o `planBaseRef` (que pode estar velho). O gancho vem DEPOIS do efeito de carga de propósito (ordem dos efeitos no mesmo render — ver o gancho).
+  useGradeLacradaQueChega({
+    listaLida: modelosDb !== undefined,
+    lacradoSet, lacreMap, dirty,
+    arvoreRef: arvoreLiveRef, baseRef: planBaseRef,
+    fresca: () => (!seed || salvo === undefined || !tamanhosProntos || !modulosProntos
+      ? null
+      : computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], distOpts, listaDeCardsEmDia(modelosEm, salvoEm))),
+    setArvore,
+  });
 
   // C-051 (Debugger 2ª rodada): árvore salva MAIS NOVA que a lista de cards e ligando um card que a lista não conhece = a lista está velha (alguém criou o card) — relê a lista, 1× por versão da árvore.
   // Enquanto isso o card segue LIGADO na vaga (`computeFreshArvore` não conclui "o card saiu"); com a lista nova (em dia) o card que de fato saiu da coleção vira vaga sem card, como sempre (est #14).
