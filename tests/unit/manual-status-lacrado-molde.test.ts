@@ -2,6 +2,9 @@
 // status-lacrado-modelista-molde). Mapa de impacto: o texto do Manual descreve o que a tela e o servidor FAZEM de verdade — Planejamento
 // (info/desenvolvimento/modelista/filtros), Desenvolvimento (filtros), Exportar (3 colunas do grupo Fluxo) e Relatório (eixo "Etapa (Planejamento)").
 // Padrão de `manual-lancamentos.test.ts`. Desenho: docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md.
+// Dez/2026 (frente "Lacrado vira botão Fechar/Reabrir e trava a grade", Task 9): o verbete 'lacrado' deixou de dizer "não trava nada" — agora é o botão que trava
+// a grade planejada; o Status ganha a 5ª situação "Lacrado" (só pelo botão) e os filtros, o Exportar e o Relatório a mostram. As telas do comprado, do Plan. Tecido e das
+// OCs estão em `manual-lacrado-trava-grade.test.ts`. Desenho: docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md.
 import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 
@@ -18,6 +21,10 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(t).toMatch(/Enviar Ordem de Criação/);
     expect(t).toMatch(/“Em desenvolvimento” e “Aprovado” liberam/);
     expect(t).toMatch(/Aprovado[^"]*continua Aprovado/); // o Enviar não rebaixa
+    // 5ª situação: "Lacrado" não está na lista, só aparece pelo botão do campo Lacrado
+    expect(t).toMatch(/quinta situação, “Lacrado”/);
+    expect(t).toMatch(/não está na lista/);
+    expect(t).toMatch(/botão/);
   });
 
   it("o verbete 'status' não fala mais em 'Planejado' e não confunde com a coluna do quadro", () => {
@@ -26,20 +33,78 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(t).toMatch(/Etapa do kanban|coluna do quadro/);
   });
 
-  it("o verbete 'lacrado' existe, logo depois do 'status': Sim/Não, nasce Não, sinal para o PCP, não trava nada, filtro e Exportar", () => {
+  it("o verbete 'lacrado' existe, logo depois do 'status': botão Fechar/Reabrir, quem pode, o que trava (a grade) e o que fica livre (a grade real), o pedido do comprado, filtro e Exportar", () => {
     const info = secao("criacao_planejamento", "info")!;
     const chaves = info.campos!.map((c) => c.campo);
     expect(chaves.indexOf("lacrado")).toBe(chaves.indexOf("status") + 1);
     const v = info.campos![chaves.indexOf("lacrado")];
     expect(v.rotulo).toBe("Lacrado");
     const t = JSON.stringify(v.ajuda);
-    expect(t).toMatch(/Sim ou Não/);
-    expect(t).toMatch(/nasce Não/);
+    // Task 9: o que o teste passa a exigir no verbete
+    for (const f of ["Fechar", "Reabrir", "trava a grade", "grade real", "Fechar/reabrir lacrado", "pedido"]) expect(t, f).toContain(f);
+    expect(t).not.toMatch(/não trava nada/);
+    // o que continua valendo do verbete antigo
     expect(t).toMatch(/PCP/);
-    expect(t).toMatch(/não trava nada/);
+    expect(t).toMatch(/nasce aberto/);
+    expect(t).toMatch(/Sim ou Não/);
     expect(t).toMatch(/filtro/);
     expect(t).toMatch(/borda em volta do card lacrado fica toda verde[^.]*faixa grossa à esquerda e fina nos outros lados/); // card lacrado na lista do Planejamento e no quadro do Desenvolvimento
     expect(t).toMatch(/Exportar/);
+  });
+
+  it("'lacrado': o botão (pergunta antes, mostra quem fechou e quando), a permissão própria, o que apaga o botão e a 5ª situação do Status", () => {
+    const t = JSON.stringify(verbete("criacao_planejamento", "info", "lacrado")!.ajuda);
+    expect(t).toMatch(/Fechar e Reabrir perguntam antes/);
+    expect(t).toMatch(/Fechado por Fulano, dd\/mm hh:mm/);
+    expect(t).toMatch(/só mostra “Fechado”|mostra só “Fechado”/); // lacrado antigo, sem nome
+    expect(t).toMatch(/permissão “Fechar\/reabrir lacrado”/);
+    expect(t).toMatch(/administrador da loja também precisa/);
+    expect(t).toMatch(/Salve antes|salve antes/);
+    expect(t).toMatch(/Produto reprovado não pode ser fechado|produto reprovado não pode ser fechado/);
+    expect(t).toMatch(/Status passa a mostrar “Lacrado”/);
+    expect(t).toMatch(/Enviar Ordem de Criação/);
+    expect(t).toMatch(/Reprovado/);
+    expect(t).toMatch(/Reabrir devolve|volta quando você reabre/);
+    expect(t).toMatch(/custo fechado/);
+    expect(t).toMatch(/independentes/);
+  });
+
+  it("'lacrado': o que trava (grade planejada: cores, tamanhos, total, proporção, Tecido 1) e o que fica livre (grade real e o resto do card)", () => {
+    const t = JSON.stringify(verbete("criacao_planejamento", "info", "lacrado")!.ajuda);
+    expect(t).toMatch(/trava a grade planejada/);
+    expect(t).toMatch(/proporção/);
+    expect(t).toMatch(/Tecido 1/);
+    expect(t).toMatch(/Grade travada: produto lacrado por Fulano\. Para mudar a grade, reabra o lacrado\./);
+    expect(t).toMatch(/Importar dados/);
+    expect(t).toMatch(/Fica livre: a grade real/);
+    expect(t).toMatch(/CQ/);
+    expect(t).toMatch(/recebimento/);
+  });
+
+  it("'lacrado': o produto comprado trava o pedido da OC (grade pedida e quantidade total), mas o recebimento e os valores seguem livres", () => {
+    const t = JSON.stringify(verbete("criacao_planejamento", "info", "lacrado")!.ajuda);
+    expect(t).toMatch(/No produto comprado \(Produto Acabado e Importado\), o lacrado trava também o pedido/);
+    expect(t).toMatch(/a grade pedida e a quantidade total desse produto não mudam mais/);
+    expect(t).toMatch(/não sai da OC e a OC não pode ser excluída/);
+    expect(t).toMatch(/reabra o lacrado, mude e feche de novo/);
+    expect(t).toMatch(/Receber o produto[^.]*continuam livres/);
+    expect(t).toMatch(/desde que o pedido saia igual à grade lacrada/);
+    expect(t).toMatch(/pede para reabrir e acertar/);
+  });
+
+  it("'lacrado': produto fechado não se exclui (card, lista, Excluir em lote e “Limpar slot” do Plan. Tecido) e, se outra pessoa fechar durante a edição, só o que o lacrado trava volta ao salvo", () => {
+    const t = JSON.stringify(verbete("criacao_planejamento", "info", "lacrado")!.ajuda);
+    expect(t).toMatch(/Produto fechado não pode ser excluído/);
+    expect(t).toMatch(/Excluir em lote/);
+    expect(t).toMatch(/Limpar slot/);
+    expect(t).toMatch(/Reabra o lacrado antes/);
+    expect(t).toMatch(/Se outra pessoa fechar o produto enquanto você edita/);
+    expect(t).toMatch(/o resto do que você digitou continua na tela/);
+  });
+
+  it("'lacrado': o texto é para a equipe da loja — sem termo de programação", () => {
+    const t = JSON.stringify(verbete("criacao_planejamento", "info", "lacrado")!.ajuda);
+    expect(t).not.toMatch(/gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query/i);
   });
 });
 
@@ -90,6 +155,11 @@ describe("Manual — filtros Status / Lacrado / Molde nas telas Planejamento e D
     expect(t).toMatch(/Lacrado/);
     expect(t).toMatch(/Molde/);
     expect(t).toMatch(/sem status conta como “Em planejamento”/);
+    // Lacrado é a 5ª opção; o produto fechado aparece só em "Lacrado" (ou "Reprovado")
+    expect(t).toMatch(/Em planejamento, Em desenvolvimento, Aprovado, Lacrado ou Reprovado/);
+    expect(t).toMatch(/aparece só em “Lacrado”/);
+    expect(t).toMatch(/“Reprovado”/);
+    expect(t).toMatch(/filtro lembrado estava em “Aprovado”[^.]*deixam de aparecer/);
   });
 
   it("Desenvolvimento: o filtro se chama 'Status (Planejamento)' (o 'Status' da tela é a coluna do quadro) e cita Lacrado e Molde", () => {
@@ -100,6 +170,10 @@ describe("Manual — filtros Status / Lacrado / Molde nas telas Planejamento e D
     expect(t).toMatch(/coluna do quadro/);
     expect(t).toMatch(/Lacrado/);
     expect(t).toMatch(/Molde/);
+    // as 5 opções do filtro e a regra do produto fechado (a mesma da lista do Planejamento)
+    expect(t).toMatch(/Em planejamento, Em desenvolvimento, Aprovado, Lacrado ou Reprovado/);
+    expect(t).toMatch(/aparece só em “Lacrado”/);
+    expect(t).toMatch(/filtro lembrado estava em “Aprovado”[^.]*deixam de aparecer/);
   });
 });
 
@@ -113,6 +187,7 @@ describe("Manual — Exportar e Relatório", () => {
     const c = JSON.stringify(colunas.ajuda);
     expect(c).toMatch(/grupo “Fluxo”/);
     expect(c).toMatch(/Em planejamento/);
+    expect(c).toMatch(/Em planejamento, Em desenvolvimento, Aprovado, Lacrado ou Reprovado/); // Status com a 5ª situação
     expect(c).toMatch(/Sim ou Não|Sim\/Não/);
     expect(c).toMatch(/só leitura/);
     expect(c).toMatch(/linha de cada cor|linhas de cor/);
@@ -121,6 +196,8 @@ describe("Manual — Exportar e Relatório", () => {
   it("Relatório: o eixo 'Etapa (Planejamento)' mostra Em planejamento / Em desenvolvimento / Aprovado / Reprovado", () => {
     const t = txt("dashboard_relatorios");
     expect(t).toMatch(/Etapa \(Planejamento\)/);
-    for (const nome of ["Em planejamento", "Em desenvolvimento", "Aprovado", "Reprovado"]) expect(t, nome).toContain(nome);
+    for (const nome of ["Em planejamento", "Em desenvolvimento", "Aprovado", "Lacrado", "Reprovado"]) expect(t, nome).toContain(nome);
+    // o produto fechado sai de "Em desenvolvimento"/"Aprovado" e vai para "Lacrado" (Reprovado vence)
+    expect(t).toMatch(/produto lacrado[^.]*deixa de contar em “Em desenvolvimento” e “Aprovado”[^.]*vai para “Lacrado”/);
   });
 });

@@ -54,7 +54,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "filtros", rotulo: "Como buscar e filtrar a lista", ajuda: [
         p("A lupa busca pelo nome ou pela REF. O botão “Filtros” reúne os recortes da lista: eles se somam, e marcar mais de uma opção no mesmo filtro mostra os produtos de qualquer uma delas. A sua escolha fica lembrada para a próxima vez."),
         { tipo: "lista", itens: [
-          "Status: Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. Produto sem status conta como “Em planejamento”.",
+          "Status: Em planejamento, Em desenvolvimento, Aprovado, Lacrado ou Reprovado. Produto sem status conta como “Em planejamento”. O produto fechado (lacrado) aparece só em “Lacrado” — ou em “Reprovado”, se estiver reprovado. Se o seu filtro lembrado estava em “Aprovado”, os produtos fechados deixam de aparecer nele: marque também “Lacrado”.",
           "Lacrado: Sim ou Não.",
           "Molde: a lista traz os moldes já digitados nos produtos; o produto sem molde não aparece quando você escolhe um molde.",
           "Etapa do kanban é outro filtro: é a coluna do quadro em que o produto está, não o Status.",
@@ -71,11 +71,29 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "status", rotulo: "Status", ajuda: [
         p("A situação do produto no Planejamento, escolhida por você na lista: Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. O produto novo nasce Em planejamento. Este campo não é a coluna do quadro — a etapa do quadro aparece no selo do card (e no filtro “Etapa do kanban”) e muda conforme o produto avança."),
         p("“Em desenvolvimento” e “Aprovado” liberam o “Enviar Ordem de Criação”; Em planejamento e Reprovado não liberam (a barra de baixo, em “Para enviar, falta:”, pede para definir o Status como Em desenvolvimento ou Aprovado). Ao enviar a Ordem, o produto passa a Em desenvolvimento; se já estava Aprovado, continua Aprovado. Só quem edita o Planejamento muda o Status."),
+        p("Há ainda uma quinta situação, “Lacrado”. Ela não está na lista: aparece sozinha quando o produto é fechado pelo botão do campo Lacrado, logo abaixo, e some quando ele é reaberto."),
       ] },
-      { campo: "lacrado", rotulo: "Lacrado", quando: "Sim ou Não", ajuda: [
-        p("Sim ou Não: marca que o produto está lacrado — o sinal para o PCP começar. Nasce Não (a cópia feita por Duplicar também nasce Não). É só uma marca: não trava nada, não é requisito de nenhuma etapa do quadro e não impede enviar nem lançar o produto."),
-        p("Como o Status, só quem edita o Planejamento muda o Lacrado. A lista do Planejamento e o quadro do Desenvolvimento têm o filtro “Lacrado”, e ele sai como coluna no Exportar dados."),
-        p("Na lista do Planejamento e no quadro do Desenvolvimento, a borda em volta do card lacrado fica toda verde (lacrado vem depois de aprovado): faixa grossa à esquerda e fina nos outros lados; na lista do Planejamento ela substitui a faixa colorida do Status, que continua escrito no card. Ao parar o mouse sobre o card da lista, a dica também diz “Lacrado”."),
+      { campo: "lacrado", rotulo: "Lacrado", quando: "botão Fechar / Reabrir", ajuda: [
+        p("Lacrado é o sinal para o PCP começar: a partir daí a grade planejada do produto é definitiva. Ao lado do Status há o botão “Fechar”. Com o produto fechado, o botão vira “Reabrir” e, embaixo dele, aparece “Fechado por Fulano, dd/mm hh:mm” (produto fechado antes de o botão existir mostra só “Fechado”)."),
+        p("Fechar e Reabrir perguntam antes de agir e gravam na hora, sem esperar o Salvar. O produto nasce aberto (Lacrado: Não). A cópia feita por Duplicar (inclusive como nova versão) e a feita por Replicar, no Plan. Tecido, também nascem abertas."),
+        p("Quem pode: só quem tem a permissão “Fechar/reabrir lacrado” (na tela de permissões, em Estilo & Engenharia › Planejamento de Produto). É a mesma para fechar e para reabrir. O administrador da loja também precisa recebê-la. Ela é dada pessoa a pessoa, pelo super admin ou por quem já a tem. Quem não tem vê o botão em cinza, com o motivo escrito embaixo."),
+        p("O botão também fica em cinza quando:"),
+        { tipo: "lista", itens: [
+          "há alteração que você ainda não salvou no card — salve antes, porque Fechar e Reabrir valem para o que está salvo;",
+          "o produto está reprovado — produto reprovado não pode ser fechado (reabrir um lacrado que foi reprovado funciona);",
+          "o produto ainda não tem grade — preencha a grade antes de fechar;",
+          "você só pode ler o Planejamento, sem poder editar.",
+        ] },
+        p("O Status passa a mostrar “Lacrado” (a caixa do Status vira só leitura). Reabrir devolve o Status que o produto tinha antes: ele fica guardado por baixo — Em planejamento, Em desenvolvimento ou Aprovado — e é ele que vale para liberar o “Enviar Ordem de Criação”. Se o produto foi fechado ainda em planejamento, reabra o lacrado para definir o Status antes de enviar."),
+        p("Reprovado vence: se um produto lacrado for reprovado, ele aparece como Reprovado. O lacre continua e a grade segue travada até reabrir. Lacrado e custo fechado são independentes: reabrir um não reabre o outro."),
+        p("O que o botão faz: ele trava a grade. Com o produto lacrado, a grade planejada não muda mais — as cores que têm grade, os tamanhos, as quantidades, o total e a proporção (inclusive o “Cálculo automático pela proporção”). O sistema trava a grade planejada em todas as telas onde ela aparece e recusa a mudança mesmo que alguém tente por outro caminho. Onde ela aparece, a grade fica em cinza, com o aviso “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.” Isso vale neste card, no Plan. Tecido, no Produto Acabado, no Produto Importado e na lista tipo Excel do Planejamento (grade do produto de revenda)."),
+        p("No Tecido 1, as cores que têm grade também travam: não dá para trocar nem tirar a cor, nem trocar o tecido principal ou tirar um tecido substituto se isso apagar uma cor com grade. Cor nova, sem peças, ainda pode entrar. Em “Importar dados”, a Grade e o Artigo e as Variantes do tecido aparecem como “travado: produto lacrado” e não são copiados."),
+        p("Fica livre: a grade real — o que vem depois do lacre, como o CQ, o recebimento da OC, o corte e o Direcionamento — e o resto do produto: tecido, consumo, % loss, aviamentos, insumos, preços e os demais campos. Salvar o card com a mesma grade funciona normalmente."),
+        p("No produto comprado (Produto Acabado e Importado), o lacrado trava também o pedido: dentro da Ordem de Compra, a grade pedida e a quantidade total desse produto não mudam mais, ele não sai da OC e a OC não pode ser excluída. Para mudar o pedido, reabra o lacrado, mude e feche de novo. Receber o produto, lançar as quantidades recebidas e com defeito, a nota e os valores continuam livres. Um produto já lacrado ainda pode entrar num pedido novo, desde que o pedido saia igual à grade lacrada; se sair diferente, o sistema avisa e pede para reabrir e acertar. O lacrado é do card: produto que ainda não tem card no Planejamento não pode ser fechado e segue livre."),
+        p("Produto fechado não pode ser excluído: o botão Excluir fica em cinza, com o motivo, no card e na lista do Planejamento; o Excluir em lote deixa os produtos fechados de fora e avisa quantos ficaram; e o “Limpar slot” de um card no Plan. Tecido também fica bloqueado. Reabra o lacrado antes."),
+        p("Se outra pessoa fechar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo — a grade e, no Tecido 1, as cores e a OC — e a tela avisa quem fechou; o resto do que você digitou continua na tela."),
+        p("O Status “Lacrado” aparece nos filtros de Status, no Exportar dados e no Relatório (eixo “Etapa (Planejamento)”). A lista do Planejamento e o quadro do Desenvolvimento têm ainda o filtro “Lacrado” (Sim ou Não), que também sai como coluna no Exportar dados. Fechar e Reabrir ficam no Histórico do produto e na Auditoria, com quem fez e a hora."),
+        p("Na lista do Planejamento e no quadro do Desenvolvimento, a borda em volta do card lacrado fica toda verde (lacrado vem depois de aprovado): faixa grossa à esquerda e fina nos outros lados; na lista do Planejamento ela substitui a faixa colorida do Status, e o selo do card passa a dizer “Lacrado”. Ao parar o mouse sobre o card da lista, a dica mostra “Lacrado” e “Fechado por Fulano, dd/mm hh:mm”."),
       ] },
       { campo: "estilista", rotulo: "Estilista", quando: "opcional", ajuda: [p("Quem desenhou o produto. Pode ficar em branco (“— Nenhum —”).")] },
       { campo: "origem", rotulo: "Origem", ajuda: [
@@ -293,7 +311,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     intro: [p("As ações que não são campos, na barra de baixo e no menu “⋯”.")],
     campos: [
       { campo: "enviar_explosao", rotulo: "Enviar à Explosão", ajuda: [p("Envia o produto para o corte/estoque. A partir daí, os campos vindos do Desenvolvimento ficam travados (o botão “Editar” os destrava de novo). Se faltar algum requisito, o “i” ao lado mostra o que falta.")] },
-      { campo: "menu_mais", rotulo: "Menu ⋯ (Duplicar · Importar dados · Ficha Técnica · Histórico · Cancelar Ordem)", ajuda: [p("Duplicar cria uma cópia (ou nova versão) do produto; Importar dados copia a ficha de outro produto como rascunho; Ficha Técnica abre a impressão; Histórico abre a linha do tempo do produto (veja “Histórico do card”, logo abaixo); Cancelar Ordem devolve o produto ao planejamento.")] },
+      { campo: "menu_mais", rotulo: "Menu ⋯ (Duplicar · Importar dados · Ficha Técnica · Histórico · Cancelar Ordem)", ajuda: [p("Duplicar cria uma cópia (ou nova versão) do produto; Importar dados copia a ficha de outro produto como rascunho; Ficha Técnica abre a impressão; Histórico abre a linha do tempo do produto (veja “Histórico do card”, logo abaixo); Cancelar Ordem devolve o produto ao planejamento. Num produto lacrado, “Importar dados” não copia a Grade nem o Artigo e as Variantes do tecido: os dois aparecem como “travado: produto lacrado”. Os outros itens (aviamentos, insumos, consumo, custos…) copiam normalmente.")] },
       { campo: "historico", rotulo: "Histórico do card (menu ⋯)", ajuda: [
         p("No menu “⋯”, “Histórico” abre a linha do tempo do produto, do mais recente para o mais antigo: cada movimento do card entre as etapas do quadro (“Moveu → coluna”) e cada edição (criou, editou, excluiu…), com quem fez e quando. Numa edição, dá para abrir os detalhes e ver o antes e o depois de cada campo."),
         p("Nos movimentos entre etapas, o histórico mostra quem moveu o card (antes aparecia só “Manual”). Quando foi o próprio sistema que moveu o card, e não uma pessoa arrastando ou escolhendo a coluna, a linha mostra “Automático — disparado por <pessoa>”: a pessoa cuja ação provocou o movimento. Movimentos antigos, de quando o sistema ainda não guardava quem moveu, seguem mostrando só a origem (“Manual”, “Sistema (automático)”…). O nome da coluna é o que a loja usa no quadro; se o card passou por uma coluna que depois saiu do quadro, o histórico mostra o nome que ficou gravado."),
@@ -308,7 +326,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Nada é apagado: o filtro só decide o que aparece na tela. Os filtros não ficam guardados — ao fechar o Histórico, voltam todos ao padrão (sem filtro e com os recálculos à mostra)."),
       ] },
       { campo: "trava_integracao", rotulo: "Trava da Integração", quando: "quando integrado", ajuda: [p("Quando o produto é marcado na Integração, os campos marcados ficam travados para não divergir do que já foi enviado ao e-commerce. BOM, CAD, grade de produção, custos e PCP continuam editáveis. Para destravar, o super admin desfaz a integração.")] },
-      { campo: "excluir", rotulo: "Excluir", ajuda: [p("Apaga o produto. Fica travado se o produto é integrável ou integrado — nesse caso é preciso desfazer a integração antes (ação do super admin).")] },
+      { campo: "excluir", rotulo: "Excluir", ajuda: [p("Apaga o produto. Fica travado se o produto é integrável ou integrado — nesse caso é preciso desfazer a integração antes (ação do super admin). Produto lacrado (fechado) também não pode ser excluído: o botão fica em cinza, com o motivo, no card e na lista; o “Excluir em lote” deixa os fechados de fora e avisa quantos ficaram; e o “Limpar slot” de um card no Plan. Tecido também fica bloqueado: reabra o lacrado antes de excluir.")] },
     ],
   },
 ];
@@ -348,14 +366,14 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "No card de um produto, abra “Distribuir por loja”.",
           "A grade reparte a quantidade por cor × loja × tamanho pela proporção; corrija à mão onde precisar (a célula vira “manual” até você clicar em “↺ voltar ao calculado”).",
-          "O total por cor preenche a quantidade de peças do card; o resumo também aparece no Direcionamento. Um card lançado, na Explosão ou com o custo fechado abre o dialog só para leitura.",
+          "O total por cor preenche a quantidade de peças do card; o resumo também aparece no Direcionamento. Um card lançado, na Explosão, lacrado ou com o custo fechado abre o dialog só para leitura.",
         ] },
       ] },
       { campo: "replicar-passos", rotulo: "Como replicar cards para outra coleção", ajuda: [
         { tipo: "passos", itens: [
           "No canvas, selecione um ou mais cards internos (já materializados) e clique em “Replicar” na barra de seleção.",
           "Escolha a Coleção e a Subcoleção de destino.",
-          "Confirme em “Replicar (N)”. A cópia leva tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e nasce como nova versão do original; Título e Preço anterior nascem no automático. Toda cor do tecido vem para o novo card: a cor com 0 pç vem sem a linha de grade (sem peças). Uma sobra já confirmada no original vai junto, com a confirmação original (quem e quando). Uma vaga sem card que já tem dados seus (plano de tecido, nome, preço, categoria…) não é reaproveitada: a cópia vai para a próxima vaga vazia e, se não houver nenhuma, o Replicar cria uma vaga a mais — então o total de vagas do grupo pode passar do alvo do OTB.",
+          "Confirme em “Replicar (N)”. A cópia leva tecido, forro, grade, variantes, foto, consumo, medidas, NCM e “Tamanho em”, MANTÉM a mesma REF e nasce como nova versão do original; Título e Preço anterior nascem no automático. Toda cor do tecido vem para o novo card: a cor com 0 pç vem sem a linha de grade (sem peças). Uma sobra já confirmada no original vai junto, com a confirmação original (quem e quando). Uma vaga sem card que já tem dados seus (plano de tecido, nome, preço, categoria…) não é reaproveitada: a cópia vai para a próxima vaga vazia e, se não houver nenhuma, o Replicar cria uma vaga a mais — então o total de vagas do grupo pode passar do alvo do OTB. O card novo nasce aberto (não lacrado), mesmo que o original esteja lacrado.",
         ] },
       ] },
       { campo: "criar-cards", rotulo: "Como criar cards a partir das vagas", ajuda: [
@@ -371,6 +389,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
           "Se alguma cor ficou com sobra pela proporção (aviso vermelho “Sobram 2 peças pela proporção nesse total”), o Salvar abre antes o diálogo “Confirmar a sobra pela proporção?”, com foto, nome, SKU (por enquanto, a REF do produto), proporção, total (que você pode editar) e grade de cada cor. Nada foi gravado ainda: “Confirmar” grava, “Cancelar” volta para a edição sem gravar nada. Trocar a proporção de um card pergunta de novo por toda cor dele que ficar com sobra.",
           "O Salvar grava o plano e os cards juntos, numa gravação só — tudo ou nada: se algum card der erro (por exemplo, uma grade que não fecha: “A grade de Azul não fecha: total 91, tamanhos somam 90”), nada é gravado e o seu rascunho continua na tela. Não existe um segundo passo para gravar nos cards.",
           "Card lançado, na Explosão ou com o custo fechado fica só leitura (a faixa “Só leitura” no card diz o motivo) e o Salvar nem o envia ao banco. Se o card travar só depois de você abrir a tela (alguém o lançou, o mandou à Explosão ou fechou o custo enquanto você editava), o banco o pula sem erro e o Salvar mostra um aviso neutro (“Só leitura, não gravado no card: …”): o plano desse card volta a ser o do card.",
+          "Card lacrado não fica só leitura: só a grade dele fica travada (peças por cor, proporção e as cores do Tecido 1). Salvar o plano com outros cards continua funcionando, desde que a grade do card lacrado não tenha mudado.",
           "Se todas as cores de um card ficarem com 0 peças, o sistema pergunta antes (“Tirar todas as cores do card?”). Nada foi salvo ainda: “Cancelar” volta para a edição e “Salvar mesmo assim” tira as cores do card.",
           "Os avisos em destaque que aparecem depois do Salvar do Plan. Tecido dizem o que o sistema refez por conta própria, com o nome do card e da cor: “Grade refeita pela proporção: VESTIDO X · AZUL (era 10/20/30/31, agora 10/20/30/30)” (vale para a cor cujos tamanhos estavam fora da proporção e também para a que o sistema já tinha repartido antes, a do aviso âmbar “não se encaixa na proporção”, como esta de 10/20/30/31) e “Distribuição por loja refeita: …”.",
         ] },
@@ -385,6 +404,13 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
       { campo: "foto_card", rotulo: "Foto do card e da vaga", ajuda: [
         p("A foto pequena do card segue a mesma ordem da foto do produto: foto do modelo, croqui, desenho técnico e referência."),
         p("A vaga que ainda não virou card mostra a foto de referência que está na própria vaga."),
+      ] },
+      { campo: "lacrado", rotulo: "Produto lacrado (fechado)", quando: "card com o botão Fechar acionado", ajuda: [
+        p("Quando o produto é fechado no Planejamento (botão “Fechar”, campo Lacrado), só a grade dele trava aqui. O card continua aberto para o resto: consumo, % loss, “+ tecido”, “+ forro” e “+ adicionar cor” (a cor nova entra sem peças) seguem livres."),
+        p("O que fica em cinza: o pç de cada cor, a proporção e o “x” que tira ou esconde uma cor com peças. As cores que já têm peças ficam como estão. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),
+        p("“Distribuir por loja” abre só para leitura num produto lacrado. O “Limpar slot” de um card criado também fica em cinza (“Produto fechado: reabra o lacrado para excluir”): reabra o lacrado antes."),
+        p("Salvar o plano com outros cards funciona: o card lacrado só entra no Salvar se a grade dele não mudou. Replicar um card lacrado gera um card novo aberto, sem lacre."),
+        p("Se outra pessoa lacrar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo (o pç das cores e, no Tecido 1, as cores) e a tela avisa quem lacrou; o resto do que você digitou continua na tela."),
       ] },
     ],
   },
@@ -557,6 +583,12 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
     campos: [
       { campo: "variantes", rotulo: "Variantes (cores)", ajuda: [p("As cores do produto comprado. Cada variante pode ter cor base e cor apelido.")] },
       { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total. O sistema distribui a quantidade pelos tamanhos pela proporção informada: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram da divisão vão, uma a uma, para os tamanhos de maior fração, então a soma dos tamanhos é sempre a quantidade total. Aqui a sobra não fica de fora, ao contrário do Planejamento de Produto (onde ela aparece em vermelho e pede confirmação).")] },
+      { campo: "lacrado", rotulo: "Produto lacrado (fechado)", quando: "card com o botão Fechar acionado", ajuda: [
+        p("Quando o produto é fechado no Planejamento (botão “Fechar”, campo Lacrado), a grade dele trava aqui também: a proporção, a quantidade total e a quantidade de cada cor ficam em cinza. “Redistribuir por peso” fica desabilitado, e uma cor que já tem quantidade não pode ser trocada nem tirada."),
+        p("Também fica em cinza a opção do menu ⋯ que reaplica a quantidade e as cores ao card. “Distribuir por loja” abre só para leitura. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),
+        p("O botão “Fazer pedido” continua funcionando quando o pedido sai igual à grade lacrada. Se sair diferente, o sistema avisa e pede para reabrir o lacrado e acertar a grade."),
+        p("Depois do pedido, a trava segue na OC de Produto Acabado: lá a grade pedida do produto também não muda (veja o verbete “Produto lacrado” daquela tela). Para mudar a grade, reabra o lacrado no Planejamento, mude e feche de novo."),
+      ] },
     ],
   },
   {
@@ -652,6 +684,12 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
     campos: [
       { campo: "variantes", rotulo: "Variantes (cores)", ajuda: [p("As cores do produto, cada uma com cor base e cor apelido.")] },
       { campo: "grade_proporcao", rotulo: "Proporção da grade · Quantidade total", ajuda: [p("A proporção por tamanho e a quantidade total; o sistema reparte a quantidade pelos tamanhos: cada tamanho recebe a parte inteira da sua fatia e as peças que sobram da divisão vão, uma a uma, para os tamanhos de maior fração, então a soma dos tamanhos é sempre a quantidade total. Aqui a sobra não fica de fora, ao contrário do Planejamento de Produto (onde ela aparece em vermelho e pede confirmação).")] },
+      { campo: "lacrado", rotulo: "Produto lacrado (fechado)", quando: "card com o botão Fechar acionado", ajuda: [
+        p("Quando o produto é fechado no Planejamento (botão “Fechar”, campo Lacrado), a grade dele trava aqui também: a proporção, a quantidade total, a quantidade e o peso de cada cor ficam em cinza. “Redistribuir por peso” fica desabilitado, e uma cor que já tem quantidade não pode ser trocada nem tirada."),
+        p("“Distribuir por loja” abre só para leitura. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),
+        p("O botão “Fazer pedido” continua funcionando quando o pedido sai igual à grade lacrada. Se sair diferente, o sistema avisa e pede para reabrir o lacrado e acertar a grade."),
+        p("Depois do pedido, a trava segue na OC de Produto Importado: lá a grade pedida do produto também não muda (veja o verbete “Produto lacrado” daquela tela). Para mudar a grade, reabra o lacrado no Planejamento, mude e feche de novo."),
+      ] },
     ],
   },
   {
@@ -722,7 +760,7 @@ const DESENVOLVIMENTO: SecaoConteudoManual[] = [
       { campo: "selo_etapa", rotulo: "Selo da etapa", ajuda: [p("O card mostra em que etapa está. Quando a loja usa o Kanban automático, o card avança sozinho à medida que cumpre os requisitos.")] },
       { campo: "abrir_card", rotulo: "Abrir o card (ficha)", ajuda: [p("Clicar no card abre a ficha completa do produto — o mesmo editor do Planejamento. As ações do quadro (arrastar, “Mover para…”) continuam valendo por fora da ficha.")] },
       { campo: "filtros", rotulo: "Filtros do quadro", ajuda: [
-        p("O botão “Filtros” recorta o quadro; os recortes se somam e ficam lembrados para a próxima vez. Cuidado com os dois “status”: o filtro “Status” é a coluna do quadro (a etapa do desenvolvimento), e o filtro “Status (Planejamento)” é o Status do Sheet — Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. Produto sem status conta como “Em planejamento”."),
+        p("O botão “Filtros” recorta o quadro; os recortes se somam e ficam lembrados para a próxima vez. Cuidado com os dois “status”: o filtro “Status” é a coluna do quadro (a etapa do desenvolvimento), e o filtro “Status (Planejamento)” é o Status do Sheet — Em planejamento, Em desenvolvimento, Aprovado, Lacrado ou Reprovado. Produto sem status conta como “Em planejamento”. O produto fechado (lacrado) aparece só em “Lacrado” — ou em “Reprovado”, se estiver reprovado. Se o seu filtro lembrado estava em “Aprovado”, os produtos fechados deixam de aparecer nele: marque também “Lacrado”."),
         p("Também há o filtro “Lacrado” (Sim ou Não) e o filtro “Molde” (os moldes já digitados nos produtos; o produto sem molde não aparece quando você escolhe um molde). Os três ficam logo depois do filtro “Explosão”."),
       ] },
     ],
@@ -790,7 +828,7 @@ const ARMARIO: SecaoConteudoManual[] = [
     titulo: "Montar a vitrine",
     intro: [p("Dentro de um armário, você arrasta variantes (produto × cor) para a grade e as organiza na ordem que quiser. O número de colunas controla só a disposição da grade.")],
     campos: [
-      { campo: "variantes", rotulo: "Variantes disponíveis", ajuda: [p("O painel “Adicionar variantes” lista as variantes (produto × cor) de qualquer coleção da loja, com busca e filtros, para você arrastar para a grade. Uma variante cuja cor foi removida do cadastro aparece marcada em âmbar; um produto sem cor cadastrada aparece como “Em desenvolvimento” e não pode ser adicionado.")] },
+      { campo: "variantes", rotulo: "Variantes disponíveis", ajuda: [p("O painel “Adicionar variantes” lista as variantes (produto × cor) de qualquer coleção da loja, com busca e filtros, para você arrastar para a grade. Uma variante cuja cor foi removida do cadastro aparece marcada em âmbar; um produto sem cor cadastrada aparece como “Em desenvolvimento” e não pode ser adicionado. O filtro “Planejamento” usa o Status que o produto tem guardado e não tem a opção “Lacrado”: um produto fechado aparece no Status que tinha antes de ser fechado (Em planejamento, Em desenvolvimento ou Aprovado).")] },
       { campo: "grade", rotulo: "Grade · Colunas", ajuda: [p("A grade ordenada da vitrine. Arraste um item para outra posição para reordenar; o campo “Colunas” muda em quantas colunas a grade se dispõe (só a disposição, não a ordem). Salvar grava a ordem e o formato.")] },
       { campo: "foto_cor", rotulo: "Foto de cada cor", ajuda: [
         p("Cada variante mostra a foto da própria cor, a que você envia no card do produto, em Anexos › Foto por cor. Cor sem foto própria mostra a capa do produto."),
