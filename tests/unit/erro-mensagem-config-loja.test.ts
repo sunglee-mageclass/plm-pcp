@@ -30,4 +30,17 @@ describe("mensagemErro — Config da Loja (salvar_config_loja)", () => {
     const m = "A loja ativa mudou. Recarregue a página antes de salvar.";
     expect(mensagemErro({ code: "P0001", message: m })).toBe(m);
   });
+  // Corvo fase 2: site novo + banco velho (a 460000 ainda não foi aplicada). O banco recusa com o nome técnico da coluna; a pessoa vê um texto claro.
+  it("P0001 'O campo \"kanban_transicoes\" não pode ser salvo…' (banco ainda sem o 'pode ir para') → texto sem o nome técnico", () => {
+    for (const campo of ["kanban_transicoes", "revenda_kanban_transicoes"]) {
+      const t = mensagemErro({ code: "P0001", message: `O campo "${campo}" não pode ser salvo pela Configuração da Loja.` });
+      expect(t).not.toContain(campo);
+      expect(t).toContain("pode ir para");
+      expect(t).toContain("Nada foi gravado");
+    }
+  });
+  it("a mesma recusa para OUTRO campo continua passando direto (só as 2 colunas novas são traduzidas)", () => {
+    const m = 'O campo "outro_campo" não pode ser salvo pela Configuração da Loja.';
+    expect(mensagemErro({ code: "P0001", message: m })).toBe(m);
+  });
 });
