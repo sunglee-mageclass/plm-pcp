@@ -89,7 +89,7 @@ import { Route } from "@/routes/_authenticated/entrada-saida.explosao.index";
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { BUSINESS_KEY_TOKENS } from "@/lib/realtime-invalidation-map";
-import { TEXTO_EXPLOSAO_MUDA_BAIXA } from "@/lib/erro-mensagem";
+import { TEXTO_AUDITORIA_OBRIGATORIA, TEXTO_AUDITORIA_SEM_AUTOR, TEXTO_EXPLOSAO_MUDA_BAIXA, mensagemErro } from "@/lib/erro-mensagem";
 
 const Pagina = (Route as any).options.component as () => any;
 
@@ -524,6 +524,36 @@ describe("produto JÁ enviado: depois de confirmar", () => {
     await abrirJanelaDeSalvar("janela de novo");
     await clicar(confirmarSalvar()!);
     await aguardar(() => rpcs("salvar_explosao").length === 2, "mandou de novo", 3000);
+  });
+});
+
+describe("produto JÁ enviado: o registro crítico da Auditoria (migration 700000)", () => {
+  it("o registro não pôde ser gravado (`auditoria_obrigatoria: cad`): nada foi salvo, a tela diz isso em português e deixa tentar de novo", async () => {
+    await abrir();
+    await digitar(campoMetragem()!, "5");
+    CTL.falhas.salvar_explosao = { code: "P0001", message: "auditoria_obrigatoria: cad" };
+    await abrirJanelaDeSalvar("janela");
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => toastMock.error.mock.calls.length > 0, "toast de erro", 3000);
+    expect(toastMock.error).toHaveBeenCalledWith(TEXTO_AUDITORIA_OBRIGATORIA);
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(onEnviado).not.toHaveBeenCalled();
+    CTL.falhas.salvar_explosao = null;
+    await aguardar(() => !dialogo() && !salvarBtn().every((b) => b.disabled), "Salvar liberado", 3000);
+    expect(campoMetragem()!.value).toContain("5"); // o que a pessoa digitou continua na tela
+    await abrirJanelaDeSalvar("janela de novo");
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 2, "mandou de novo", 3000);
+  });
+
+  it("os textos das recusas novas do banco chegam em português, sem o nome técnico", () => {
+    for (const msg of ["auditoria_obrigatoria: cad", "auditoria_obrigatoria"]) {
+      expect(mensagemErro({ code: "P0001", message: msg })).toBe(TEXTO_AUDITORIA_OBRIGATORIA);
+    }
+    expect(mensagemErro({ code: "P0001", message: "auditoria_sem_autor: cad" })).toBe(TEXTO_AUDITORIA_SEM_AUTOR);
+    expect(mensagemErro({ code: "P0001", message: "explosao_muda_baixa: recarregue a pagina e confirme a mudanca" })).toBe(TEXTO_EXPLOSAO_MUDA_BAIXA);
+    // nome mais comprido NÃO casa (nenhum outro erro de auditoria é engolido por este texto)
+    expect(mensagemErro({ code: "P0001", message: "auditoria_obrigatoria_x: cad" })).not.toBe(TEXTO_AUDITORIA_OBRIGATORIA);
   });
 });
 

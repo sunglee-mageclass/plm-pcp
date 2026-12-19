@@ -237,6 +237,9 @@ export function mensagemExplosao(code: string, msg: string): string | null {
   if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_EXPLOSAO_MUDA_BAIXA)) return TEXTO_EXPLOSAO_MUDA_BAIXA;
   if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_EXPLOSAO_REV_OBRIGATORIA)) return TEXTO_EXPLOSAO_REV_OBRIGATORIA;
   if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_EXPLOSAO_USE_SALVAR)) return TEXTO_EXPLOSAO_USE_SALVAR;
+  // O registro da Auditoria é CRÍTICO nas ações de baixa (migration 700000 → `_audit_acao`): se ele falha, a baixa não muda e o Salvar inteiro volta. ASCII, P0001, com o nome da tabela depois dos dois-pontos.
+  if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_AUDITORIA_OBRIGATORIA)) return TEXTO_AUDITORIA_OBRIGATORIA;
+  if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_AUDITORIA_SEM_AUTOR)) return TEXTO_AUDITORIA_SEM_AUTOR;
   return null;
 }
 
@@ -251,6 +254,10 @@ export const PREFIXO_EXPLOSAO_USE_SALVAR = "explosao_use_salvar";
 export const TEXTO_EXPLOSAO_MUDA_BAIXA = "Esta Explosão já foi enviada e a mudança altera a baixa de estoque. Recarregue a página e salve de novo para confirmar.";
 export const TEXTO_EXPLOSAO_REV_OBRIGATORIA = "Esta tela está desatualizada e não dá para saber se outra pessoa mexeu na Explosão. Recarregue a página e salve de novo.";
 export const TEXTO_EXPLOSAO_USE_SALVAR = "Esta Explosão já foi enviada. Para mudar quantidades, use o botão Salvar da tela da Explosão.";
+export const PREFIXO_AUDITORIA_OBRIGATORIA = "auditoria_obrigatoria";
+export const PREFIXO_AUDITORIA_SEM_AUTOR = "auditoria_sem_autor";
+export const TEXTO_AUDITORIA_OBRIGATORIA = "Não foi possível registrar quem fez esta mudança, então nada foi salvo. Tente de novo; se continuar, avise o suporte.";
+export const TEXTO_AUDITORIA_SEM_AUTOR = "Não foi possível saber quem está salvando, então nada foi salvo. Entre no sistema de novo e tente outra vez.";
 function recusaDeExplosao(msg: string, nome: string): boolean {
   return msg.startsWith(nome) && !/[A-Za-z0-9_]/.test(msg.charAt(nome.length));
 }
