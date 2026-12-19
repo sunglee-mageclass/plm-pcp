@@ -19,6 +19,8 @@ import { lossInicial } from "@/lib/loss-qtd";
 
 export type InsumoPadraoLinha = InsumoPadrao;
 export type PayloadInsumoInicial = InsumoPadraoLinha & { loss_percent: number };
+/** Linha do "Criar vários cards": `loss_percent` AUSENTE = o servidor aplica o % Loss padrão da loja (loss-geral T9). */
+export type PayloadInsumoLote = InsumoPadraoLinha & { loss_percent?: number };
 
 /** Aviso âmbar da seção Insumos do Dialog Novo. Vazio quando não há órfãos. */
 export function textoOrfaosInsumosPadrao(n: number): string {
@@ -153,22 +155,32 @@ export async function gravarInsumosIniciaisDoCard(o: {
 }
 
 /**
- * "Criar vários cards": para cada card criado (todos internos), grava a lista normalizada da loja com a perda = o % Loss padrão da loja
- * (loss-geral T9; ausente/carregando/erro = 0, como antes). Sequencial; uma falha (erro da RPC ou exceção de rede) NÃO para as outras — vira
- * entrada em `falhas`.
+ * "Criar vários cards": para cada card criado (todos internos), grava a lista normalizada da loja. Sequencial; uma falha (erro da RPC ou exceção de
+ * rede) NÃO para as outras — vira entrada em `falhas`.
+ * loss-geral T9 — a perda de cada linha é o % Loss padrão da loja. `lossPadrao` pode ser o NÚMERO (já conhecido) ou uma FUNÇÃO que espera a leitura
+ * (`garantir` de `useLossPadraoEstado`: chamada só se houver o que aplicar; nunca deve lançar). Padrão CONHECIDO (inclusive 0) = manda `loss_percent`
+ * com o número (o servidor respeita). Padrão DESCONHECIDO (leitura com erro / ausente) = OMITE a chave `loss_percent`: o servidor (`salvar_insumos_iniciais`,
+ * migration 410000: ausente/null = padrão da loja) aplica o dele — nunca se manda 0 explícito sem saber o padrão. Antes da 410000 a chave ausente vale 0, igual a antes.
  */
 export async function aplicarInsumosPadraoEmLote(
   ids: string[],
   linhas: InsumoPadraoLinha[],
   rpc: RpcFn,
-  lossPadrao?: number,
+  lossPadrao?: number | (() => Promise<number | undefined>),
 ): Promise<{ aplicados: number; falhas: { id: string; erro: unknown }[] }> {
   const falhas: { id: string; erro: unknown }[] = [];
   if (linhas.length === 0 || ids.length === 0) return { aplicados: 0, falhas };
-  const perda = lossInicial(lossPadrao);
-  const payload: PayloadInsumoInicial[] = linhas
+  let valor: number | undefined;
+  try {
+    valor = typeof lossPadrao === "function" ? await lossPadrao() : lossPadrao;
+  } catch {
+    valor = undefined; // os cards JÁ existem: leitura do padrão que falha vira "desconhecido" (omite a chave), nunca derruba o lote
+  }
+  const conhecido = typeof valor === "number" && Number.isFinite(valor);
+  const perda = conhecido ? lossInicial(valor) : null;
+  const payload: PayloadInsumoLote[] = linhas
     .slice(0, LIMITE_INSUMOS_INICIAIS)
-    .map((l) => ({ ...l, loss_percent: perda }));
+    .map((l) => (perda === null ? { ...l } : { ...l, loss_percent: perda }));
   let aplicados = 0;
   for (const id of ids) {
     try {

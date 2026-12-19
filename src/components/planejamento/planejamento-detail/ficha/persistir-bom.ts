@@ -162,6 +162,21 @@ export async function gravarTecidosIniciais(modeloIdRecemCriado: string, artigoI
 }
 
 /**
+ * loss-geral T9 — passo do SALVAR do card novo: espera a leitura do % Loss padrão (`garantir`, de `useLossPadraoEstado`) e só então grava os blocos.
+ * Com o padrão ainda carregando no Salvar NÃO se grava 0 calado: a espera é aqui dentro (não trava botão). `garantir` nunca lança; erro de leitura =
+ * `undefined` = blocos com 0, como antes. Sem `garantir` (chamada antiga) = 0.
+ */
+export async function gravarTecidosIniciaisComPadrao(
+  modeloIdRecemCriado: string,
+  artigoIds: string[],
+  garantirLossPadrao?: () => Promise<number | undefined>,
+): Promise<void> {
+  if (artigoIds.length === 0) return; // nada a gravar: não espera a leitura à toa
+  const lossPadrao = garantirLossPadrao ? await garantirLossPadrao() : undefined;
+  await gravarTecidosIniciais(modeloIdRecemCriado, artigoIds, lossPadrao);
+}
+
+/**
  * Equipe do card NOVO (Cronograma & Pilotos dinâmico): logo depois do INSERT de `modelos`, grava a lista (estado completo) pelo helper
  * `salvar_colaboradores_iniciais`. Lista vazia/sem tipo = nada a gravar (não chama a RPC). Erro é relançado (o hook junta as falhas
  * pós-criação e avisa — o card já está criado).
