@@ -38,7 +38,7 @@ vi.mock("@tanstack/react-router", async (orig) => {
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (path?: string | null) => (path ? `https://img.test/${path}` : null) }));
 vi.mock("sonner", () => ({ toast: Object.assign((..._a: unknown[]) => {}, toastMock), Toaster: () => null }));
 
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FAKE } from "./_fix_hidratacao/fake-supabase";
 import { montar, aguardar, esperar, clicar, digitar, botaoPorTexto } from "./_fix_hidratacao/dom-helpers";
@@ -49,7 +49,8 @@ import { GradeRevendaSecao } from "@/components/planejamento/planejamento-detail
 import { camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
 import { draftFromModeloRow, emptyDraft } from "@/components/planejamento/modelo-shared";
 import {
-  CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_PERMISSAO, TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM, TEXTO_LACRADO_OUTRA_PESSOA_SALVOU, textoGradeLacrada,
+  CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_ATUALIZANDO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_PERMISSAO, MOTIVO_LACRADO_SO_LE, TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM,
+  TEXTO_LACRADO_OUTRA_PESSOA_SALVOU, textoDesfeitoPeloLacre, textoGateOrdemLacrado, textoGradeLacrada,
 } from "@/lib/lacrado";
 
 const PLANEJAMENTO = "criacao_planejamento";
@@ -127,8 +128,11 @@ const getsModelo = () => FAKE.chamadas.filter((c) => c.tabela === "modelos" && c
 const chamadasRpc = (nome: string) => FAKE.chamadas.filter((c) => c.tabela === `rpc:${nome}`);
 
 let desmontar: (() => Promise<void>) | null = null;
+/** O QueryClient do Sheet aberto (o teste "faz o tempo real chegar" invalidando o card, o mesmo caminho do Realtime). */
+let qcAtual: QueryClient | null = null;
 async function abrirSheet() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+  qcAtual = qc;
   const m = await montar(createElement(QueryClientProvider, { client: qc },
     createElement(SidebarProvider, null,
       createElement(PlanejamentoDetail, { modeloId: "m1", onClose: () => {}, onSaved: () => {} }))));
@@ -551,5 +555,219 @@ describe("portas de código (anti-regressão do desenho)", () => {
     const bom = ler("src/components/planejamento/planejamento-detail/ficha/useFichaBom.ts");
     for (const nome of ["patchBlocoTravadoPeloLacre", "motivoCorLacrada"]) expect(bom, nome).toContain(nome);
     expect(bom).toMatch(/gradeLacrada/);
+  });
+});
+
+
+// ── Correções da revisão das telas (19/dez) ──────────────────────────────────────────────────────────────────────────────
+
+/** Bia (outra pessoa) fecha o produto: a linha do servidor vira lacrada (rev + 1) e o Realtime avisa — aqui, invalidando o card em cache (o mesmo caminho). */
+async function lacreChegaPorTempoReal(nome = "Bia") {
+  const linha = FAKE.linhas.modelos[0];
+  Object.assign(linha, { lacrado: true, lacrado_em: QUANDO, lacrado_por_nome: nome, rev: Number(linha.rev) + 1 });
+  await act(async () => { await qcAtual!.invalidateQueries({ queryKey: ["modelo", "m1"] }); });
+}
+type GradePayload = { variante_numero: number; grades: Record<string, number>; grade_total: number };
+const mesmaGrade = (a: GradePayload[], b: GradePayload[]) => {
+  const canon = (gs: GradePayload[]) => JSON.stringify(gs.filter((g) => g.grade_total > 0 || Object.values(g.grades ?? {}).some((v) => v > 0)).map((g) => [g.variante_numero, g.grade_total, Object.entries(g.grades ?? {}).filter(([, v]) => v > 0).sort()]).sort());
+  return canon(a) === canon(b);
+};
+/**
+ * O servidor de verdade RECUSA (42501 `lacrado_grade_travada`, com o nome em details) um Salvar que muda a grade de um card lacrado — o falso do harness aceitaria tudo.
+ * Salvar que passa: sobe o `rev` e grava o consumo do Tecido 1 no BOM falso (a releitura traz o que foi salvo).
+ */
+function servidorQueRecusaGradeAlheia() {
+  const anterior = FAKE.supabase.rpc;
+  FAKE.supabase.rpc = (nome: string, args?: unknown) => {
+    const r = anterior(nome, args);
+    if (nome !== "salvar_card_planejamento") return r;
+    return r.then((resp: Resposta): Resposta => {
+      const linha = FAKE.linhas.modelos[0];
+      const bom = (args as { _bom?: { grades: GradePayload[]; tecidos: { numero: number; tipo: string; consumo: number }[] } | null })._bom;
+      if (linha.lacrado && bom && !mesmaGrade(bom.grades, FAKE.linhas.modelo_grades as unknown as GradePayload[])) {
+        return { data: null, error: { code: "42501", message: "lacrado_grade_travada", details: String(linha.lacrado_por_nome ?? "") } };
+      }
+      linha.rev = Number(linha.rev) + 1;
+      for (const t of bom?.tecidos ?? []) {
+        const alvo = FAKE.linhas.modelo_tecidos.find((x) => x.tipo === t.tipo && x.numero === t.numero);
+        if (alvo) alvo.consumo = t.consumo;
+      }
+      return resp;
+    });
+  };
+}
+const inputsProporcao = () => Array.from(document.querySelectorAll<HTMLInputElement>('[data-secao="grade"] input[placeholder="0"]'));
+const consumoTecido1 = () => document.querySelector<HTMLInputElement>('[data-secao="tecidos"] input[placeholder="0,000"]')!;
+const perfilEditor = () => { PERFIL.editar.add(PLANEJAMENTO); PERFIL.editar.add(DESENVOLVIMENTO); PERFIL.editar.add(CHAVE_FECHAR_LACRADO); };
+
+describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () => {
+  beforeEach(() => { perfilEditor(); semearCard(); servidorLacrado(); });
+
+  it("célula digitada + consumo alterado: a grade volta ao servidor (na tela também), avisa com o nome, o consumo FICA e o Salvar do resto passa; depois o Reabrir funciona", async () => {
+    servidorQueRecusaGradeAlheia();
+    await abrirSheet();
+    await abrirSecao("grade");
+    await abrirSecao("tecidos");
+    await aguardar(() => !!campo("grade-cell:1:34|PPP") && !!consumoTecido1(), "grade e consumo na tela");
+    await digitar(campo("grade-cell:1:34|PPP")!, "99");
+    await digitar(consumoTecido1(), "3.5");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    expect(campo("grade-cell:1:34|PPP")!.value).toBe("99");
+
+    await lacreChegaPorTempoReal("Bia");
+
+    await aguardar(() => !!porTestId("aviso-grade-lacrada"), "o lacre chegou na tela");
+    await aguardar(() => campo("grade-cell:1:34|PPP")!.value === "10", "a célula volta ao valor do servidor");
+    expect(travado(campo("grade-cell:1:34|PPP")!)).toBe(true);
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+    expect(consumoTecido1().value).toBe("3,50"); // o resto do rascunho FICA
+
+    // o Salvar do resto passa: a grade vai igual à do servidor, o consumo vai
+    await aguardar(() => !botaoSalvar()!.disabled, "Salvar habilitado (o consumo ainda é alteração não salva)");
+    await clicar(botaoSalvar()!);
+    await aguardar(() => chamadasRpc("salvar_card_planejamento").length > 0, "RPC salvar_card_planejamento");
+    const bom = (chamadasRpc("salvar_card_planejamento").at(-1)!.payload as { _bom: { grades: GradePayload[]; tecidos: { consumo: number; numero: number; tipo: string }[] } })._bom;
+    expect(bom).not.toBeNull();
+    expect(mesmaGrade(bom.grades, [{ variante_numero: 1, grades: GRADE, grade_total: 90 }])).toBe(true);
+    expect(bom.tecidos.find((t) => t.tipo === "tecido" && t.numero === 1)!.consumo).toBe(3.5);
+    await esperar(60);
+    expect(toastMock.error).not.toHaveBeenCalled(); // o servidor falso recusaria com `lacrado_grade_travada` se a grade fosse a digitada
+
+    // Reabrir funciona (nada mais sujo)
+    await aguardar(() => !botaoLacre()!.disabled && (botaoLacre()!.textContent ?? "").trim() === "Reabrir", "Reabrir habilitado depois do Salvar", 5000);
+    await clicar(botaoLacre()!);
+    await aguardar(() => !!botaoPorTexto("Reabrir lacrado"), "pedido de reabrir");
+    await clicar(botaoPorTexto("Reabrir lacrado")!);
+    await aguardar(() => chamadasRpc("reabrir_lacrado").length === 1, "RPC reabrir_lacrado");
+  });
+
+  it("só a grade foi mexida: sem nada mais sujo, o Reabrir já fica livre (sem 'Salve as alterações do card antes') e funciona", async () => {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await aguardar(() => !!campo("grade-cell:1:36|PP"), "grade na tela");
+    await digitar(campo("grade-cell:1:36|PP")!, "77");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => campo("grade-cell:1:36|PP")!.value === "20", "a célula volta ao servidor");
+    await aguardar(() => (botaoLacre()!.textContent ?? "").trim() === "Reabrir", "botão vira Reabrir");
+    await aguardar(() => !botaoLacre()!.disabled, "Reabrir habilitado");
+    expect(porTestId("lacrado-motivo")).toBeNull();
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+    await clicar(botaoLacre()!);
+    await aguardar(() => !!botaoPorTexto("Reabrir lacrado"), "pedido de reabrir");
+    await clicar(botaoPorTexto("Reabrir lacrado")!);
+    await aguardar(() => chamadasRpc("reabrir_lacrado").length === 1, "RPC reabrir_lacrado");
+  });
+
+  it("proporção digitada (mora no rascunho do card): volta ao servidor, junto com a grade que ela refez", async () => {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await aguardar(() => inputsProporcao().length >= 6, "proporções na tela");
+    expect(inputsProporcao()[4].value).toBe(""); // 42|G = 0
+    await digitar(inputsProporcao()[4], "5");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => !!porTestId("aviso-grade-lacrada"), "o lacre chegou na tela");
+    await aguardar(() => inputsProporcao()[4].value === "", "a proporção volta ao servidor");
+    await aguardar(() => !botaoLacre()!.disabled, "Reabrir habilitado (nada mais sujo)");
+    expect(porTestId("lacrado-motivo")).toBeNull();
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+  });
+
+  it("tela LIMPA: o lacre chega sem aviso nenhum e sem mexer em nada", async () => {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await aguardar(() => !!campo("grade-cell:1:34|PPP"), "grade na tela");
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => !!porTestId("aviso-grade-lacrada"), "o lacre chegou na tela");
+    await esperar(60);
+    expect(toastMock.warning).not.toHaveBeenCalled();
+    expect(campo("grade-cell:1:34|PPP")!.value).toBe("10");
+  });
+
+  it("card aberto JÁ lacrado (abrir o Sheet): nada é desfeito nem avisado", async () => {
+    semearCard(LACRADO_ANA);
+    await abrirSheet();
+    await esperar(60);
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+});
+
+describe("M3 — Fechar logo depois do Salvar espera o card ser lido de novo (nada de 'Outra pessoa salvou' falso)", () => {
+  it("enquanto a releitura não chega o botão fica desabilitado com 'Atualizando o card…'; depois sai com o rev NOVO", async () => {
+    perfilEditor(); semearCard(); servidorLacrado();
+    // o Salvar sobe o rev do card (5 → 6) e a releitura que vem depois dele fica SEGURADA
+    let soltar: (() => void) | null = null;
+    const anterior = FAKE.supabase.rpc;
+    FAKE.supabase.rpc = (nome: string, args?: unknown) => {
+      const r = anterior(nome, args);
+      if (nome !== "salvar_card_planejamento") return r;
+      return r.then((resp: Resposta) => { FAKE.linhas.modelos[0].rev = 6; soltar = FAKE.segurar("modelos"); return resp; });
+    };
+    await abrirSheet();
+    await digitar(campo("titulo_pagina")!, "Título novo");
+    await aguardar(() => !botaoSalvar()!.disabled, "Salvar habilitado");
+    await clicar(botaoSalvar()!);
+    await aguardar(() => chamadasRpc("salvar_card_planejamento").length > 0, "RPC salvar_card_planejamento");
+    await aguardar(() => porTestId("lacrado-motivo")?.textContent === MOTIVO_LACRADO_ATUALIZANDO, "botão espera a releitura");
+    expect(botaoLacre()!.disabled).toBe(true);
+    soltar!();
+    await aguardar(() => !botaoLacre()!.disabled, "botão libera quando o card volta");
+    expect(porTestId("lacrado-motivo")).toBeNull();
+    await clicar(botaoLacre()!);
+    await aguardar(() => !!botaoPorTexto("Fechar produto"), "pedido de confirmação");
+    await clicar(botaoPorTexto("Fechar produto")!);
+    await aguardar(() => chamadasRpc("fechar_lacrado").length === 1, "RPC fechar_lacrado");
+    expect(chamadasRpc("fechar_lacrado")[0].payload).toEqual({ _modelo_id: "m1", _rev_base: 6 }); // o rev do PRÓPRIO Salvar, não o 5 velho
+  });
+});
+
+describe("M2 — quem tem a chave mas só lê o Planejamento vê o motivo certo", () => {
+  it("'Você precisa poder editar o Planejamento.' (e não 'sem a permissão')", async () => {
+    PERFIL.editar.add(CHAVE_FECHAR_LACRADO);
+    semearCard();
+    await abrirSheet();
+    expect(botaoLacre()!.disabled).toBe(true);
+    expect(porTestId("lacrado-motivo")!.textContent).toBe(MOTIVO_LACRADO_SO_LE);
+  });
+});
+
+describe("M5 — quem só lê não vê 'reabra o lacrado' numa grade que já era só leitura", () => {
+  it("leitor do Desenvolvimento: a grade segue travada, sem o aviso; o 'Fechado por…' continua ao lado do botão", async () => {
+    PERFIL.editar.add(PLANEJAMENTO); PERFIL.editar.add(CHAVE_FECHAR_LACRADO); // NÃO edita o Desenvolvimento: a grade já é só leitura
+    semearCard(LACRADO_ANA);
+    await abrirSheet();
+    await abrirSecao("grade");
+    await aguardar(() => !!campo("grade-total:1"), "grade na tela");
+    expect(porTestId("aviso-grade-lacrada")).toBeNull();
+    expect(porTestId("lacrado-texto")!.textContent).toMatch(/^Fechado por Ana Lima/);
+  });
+});
+
+describe("M4 — texto e alvo do 'i' das cores travadas valem também no celular", () => {
+  it("o aviso fala em 'toque' e o 'i' ganha respiro (alvo de toque maior)", async () => {
+    perfilEditor();
+    semearCard(LACRADO_ANA);
+    await abrirSheet();
+    await abrirSecao("tecidos");
+    await aguardar(() => !!porTestId("aviso-tecido1-lacrado"), "aviso do Tecido 1 lacrado");
+    expect(porTestId("aviso-tecido1-lacrado")!.textContent).toMatch(/toque ou passe o mouse/);
+    const i = document.querySelector<HTMLElement>('[aria-label="Por que esta cor está travada"]')!;
+    expect(i.className).toMatch(/\bp-1\b/);
+  });
+});
+
+describe("M1 — Enviar Ordem com o produto lacrado: o aviso aponta um caminho que dá para seguir", () => {
+  it("Status gravado que não libera + lacrado: 'Reabra o lacrado…' (e não 'Defina o Status', que a tela não deixa)", async () => {
+    perfilEditor();
+    semearCard({ ...LACRADO_ANA, status_planejamento: "em_planejamento" });
+    await abrirSheet();
+    const gatilho = Array.from(document.querySelectorAll<HTMLElement>("span.inline-flex")).find((x) => (x.textContent ?? "").includes("Enviar Ordem"));
+    expect(gatilho, "botão Enviar Ordem de Criação").toBeDefined();
+    await act(async () => { gatilho!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" })); });
+    await aguardar(() => (document.body.textContent ?? "").includes("Para enviar a Ordem de Criação, falta:"), "tooltip do que falta", 4000);
+    expect(document.body.textContent).toContain(textoGateOrdemLacrado("Em planejamento"));
+    expect(document.body.textContent).not.toContain('Defina o Status como "Em desenvolvimento" ou "Aprovado".');
   });
 });

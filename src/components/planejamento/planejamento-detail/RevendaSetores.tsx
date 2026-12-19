@@ -411,7 +411,8 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
               ) : (
                 <>
                   {motivoSomenteLeitura && <p className="text-xs text-muted-foreground">{motivoSomenteLeitura}</p>}
-                  {avisoGradeLacrada && <p data-testid="aviso-grade-lacrada" className="text-xs text-muted-foreground">{avisoGradeLacrada}</p>}
+                  {/* Quem só lê a grade (`motivoSomenteLeitura`) já vê o motivo dela; "reabra o lacrado" só serve a quem editaria. A trava (fieldset) vale para todos. */}
+                  {avisoGradeLacrada && !motivoSomenteLeitura && <p data-testid="aviso-grade-lacrada" className="text-xs text-muted-foreground">{avisoGradeLacrada}</p>}
                   <fieldset disabled={!!motivoSomenteLeitura || !!avisoGradeLacrada} className="contents">
                     <div className="overflow-x-auto rounded-md border">
                       <table className="w-full text-sm">
