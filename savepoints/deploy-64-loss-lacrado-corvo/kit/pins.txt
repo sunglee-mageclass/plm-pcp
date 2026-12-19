@@ -1,5 +1,5 @@
-# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy 64: commit do código revisado (SITE_REF) + md5 dos 36 SQL (12 migrations da ida + 1 da liga, os _down, os _down_drop, as consultas) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 63º) + pinos de função/objeto (FN antes->depois por migration, NEU, FICA, DEP, EXI, TRG, IDX, CHK, COL, XTRG, XCOL, XCHK, ACL, NOAR), tudo lido do TEXTO das migrations.
-SITE_REF 8930fd91
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy 64: commit do código revisado (SITE_REF) + md5 dos 38 SQL (13 migrations da ida + 1 da liga, os _down, os _down_drop, as consultas) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 63º) + pinos de função/objeto (FN antes->depois por migration, NEU, FICA, DEP, EXI, TRG, IDX, CHK, COL, XTRG, XCOL, XCHK, ACL, NOAR), tudo lido do TEXTO das migrations.
+SITE_REF b5e64dfa
 FILE supabase/migrations/20261231380000_corvo_quem_pode.sql ebbbc097fba4ef4ff2b619dc21e4a9fb
 FILE supabase/migrations/20261231400000_loss_padrao_config.sql abd16535c5f3f27c5467cac47ac27d1c
 FILE supabase/migrations/20261231410000_loss_padrao_insumos.sql 36c1a535f932b954dd2b550764ebffca
@@ -12,6 +12,7 @@ FILE supabase/migrations/20261231470000_lacrado_colunas_rpcs.sql 95e81fb7c62c678
 FILE supabase/migrations/20261231480000_lacrado_trava_grade.sql 793d5f1c805f72ec8a1e895ffcbc7f4f
 FILE supabase/migrations/20261231500000_lacrado_status_exportar_relatorio.sql b7d733c1da39b2fe4698780bff17cc10
 FILE supabase/migrations/20261231510000_lacrado_trava_pedido_oc.sql f7a10628b940e151458c9a4bea537005
+FILE supabase/migrations/20261231520000_lacrado_trava_programada.sql 538f65c0e83d1398060b763187e09b02
 FILE supabase/migrations/20261231450000_explosao_semente_vazia_liga.sql af8ea12c442ce89299eaa76db0a48cdb
 FILE supabase/rollback/20261231380000_corvo_quem_pode_down.sql e0b39f2a147f028cf47d6d001abd9b8c
 FILE supabase/rollback/20261231400000_loss_padrao_config_down.sql ec489f77a6baebceb84d653fa5104f5f
@@ -25,6 +26,7 @@ FILE supabase/rollback/20261231470000_lacrado_colunas_rpcs_down.sql 712a9bc5c159
 FILE supabase/rollback/20261231480000_lacrado_trava_grade_down.sql 669cfce19c0e9f7afe6d899a34081708
 FILE supabase/rollback/20261231500000_lacrado_status_exportar_relatorio_down.sql faa26eb1f471da736ae1c4393d51a210
 FILE supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql fa6865f2c467e924fb7704bd764882b8
+FILE supabase/rollback/20261231520000_lacrado_trava_programada_down.sql 03e4db306b02dd1a12943c8968de0275
 FILE supabase/rollback/20261231450000_explosao_semente_vazia_liga_down.sql ffcbc3eb6e8abd9015ef359b00397f7f
 FILE supabase/rollback/20261231400000_loss_padrao_config_down_drop.sql 13a97ade326c57660ba0d1bdd223988d
 FILE supabase/rollback/20261231420000_explosao_conferencia_down_drop.sql 1a068cef5628573748bac0eeff6eb01b
@@ -79,6 +81,7 @@ EXPECT src/components/planejamento/planejamento-detail/corvo/CorvoSvg.tsx
 EXPECT src/components/planejamento/planejamento-detail/corvo/foco.ts
 EXPECT src/components/planejamento/planejamento-detail/corvo/useCorvo.ts
 EXPECT src/components/planejamento/planejamento-detail/corvo/useVooDoCorvo.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/GradeComparativoBloco.tsx
 EXPECT src/components/planejamento/planejamento-detail/ficha/TecidosBomSecao.tsx
 EXPECT src/components/planejamento/planejamento-detail/ficha/ficha-calc.ts
 EXPECT src/components/planejamento/planejamento-detail/ficha/lacre-desfazer.ts
@@ -116,6 +119,7 @@ EXPECT src/components/shared/NumberInput.tsx
 EXPECT src/components/shared/OcItemAcordeao.tsx
 EXPECT src/components/shared/OcModalShell.tsx
 EXPECT src/components/shared/OcVinculadaProduto.tsx
+EXPECT src/hooks/use-media-query.ts
 EXPECT src/hooks/useAuth.tsx
 EXPECT src/hooks/useLossPadrao.ts
 EXPECT src/integrations/supabase/types.ts
@@ -195,6 +199,7 @@ EXPECT supabase/migrations/20261231470000_lacrado_colunas_rpcs.sql
 EXPECT supabase/migrations/20261231480000_lacrado_trava_grade.sql
 EXPECT supabase/migrations/20261231500000_lacrado_status_exportar_relatorio.sql
 EXPECT supabase/migrations/20261231510000_lacrado_trava_pedido_oc.sql
+EXPECT supabase/migrations/20261231520000_lacrado_trava_programada.sql
 EXPECT supabase/rollback/20261231380000_corvo_quem_pode_down.sql
 EXPECT supabase/rollback/20261231400000_loss_padrao_config_down.sql
 EXPECT supabase/rollback/20261231400000_loss_padrao_config_down_drop.sql
@@ -214,6 +219,7 @@ EXPECT supabase/rollback/20261231480000_lacrado_trava_grade_down_drop.sql
 EXPECT supabase/rollback/20261231500000_lacrado_status_exportar_relatorio_down.sql
 EXPECT supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql
 EXPECT supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down_drop.sql
+EXPECT supabase/rollback/20261231520000_lacrado_trava_programada_down.sql
 EXPECT tests/fixtures/corvo-destinos-casos.ts
 EXPECT tests/fixtures/explosao-conferencia-casos.ts
 EXPECT tests/fixtures/loss-qtd-casos.ts
@@ -315,6 +321,7 @@ EXPECT tests/unit/ficha-comprado.test.ts
 EXPECT tests/unit/ficha-loss.test.ts
 EXPECT tests/unit/filtros-status-lacrado-molde.test.ts
 EXPECT tests/unit/format.test.ts
+EXPECT tests/unit/grade-comparativo-bloco.test.ts
 EXPECT tests/unit/insumos-novo-dialog.test.ts
 EXPECT tests/unit/insumos-padrao.test.ts
 EXPECT tests/unit/integracao-tela-fonte.test.ts
@@ -372,6 +379,7 @@ EXPECT tests/unit/requisitos-pode-ir-para.test.ts
 EXPECT tests/unit/salvar-card-nucleo.test.ts
 EXPECT tests/unit/sobra-leitores.test.ts
 EXPECT tests/unit/status-planejamento.test.ts
+EXPECT tests/unit/use-media-query.test.ts
 FN|130000|public._e1_tamanhos_loja(uuid)|-|632c4eccc4624e3ab65946b70110f16e
 FN|130000|public._e1_peso_tamanho(jsonb,text)|-|f2dece7f4e6ba9a7210c6e27e5f09433
 FN|130000|public._e1_pesos(jsonb,text[],text)|-|6327b8144f1a61de94f9e86812582490
@@ -494,6 +502,7 @@ FN|510000|public.fn_lacrado_produto()|-|c10da222e1ac1b2ece6c3a526f289693
 FN|510000|public.fn_lacrado_variantes_antes()|-|584d672e1d202e2c92197141134462ac
 FN|510000|public.fn_lacrado_variantes_depois()|-|63aa0e08289361fae00d5b12ef9e391a
 FN|510000|public.fn_lacrado_produto_excluir()|-|cf18e6300f554cd8ddb96b5547bb23bc
+FN|520000|public.salvar_grade_programada(uuid,jsonb,integer)|43ea4eb142c40cd49004073eb88bed97|c62e49dd48cda5bc7fb5a8fbe8663b5c
 FN|450000|public._explosao_semente_vazia()|c8ef4d938824285d432d758bc9187618|02c5769aace20e3f71f3a57d4c4f397e
 ALT|410000|public._insumos_padrao_aplicar(uuid)|21ef2312ed1e7ac86c6fa931ae5b25d5
 ALT|410000|public.salvar_insumos_iniciais(uuid,jsonb)|c174ac10e95c1902354d18a2ef80b5e7
