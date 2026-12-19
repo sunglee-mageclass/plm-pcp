@@ -11,8 +11,10 @@ import { readFileSync } from "node:fs";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 import type { Bloco } from "@/components/shared/manual/tipos";
 import {
-  TEXTO_ESCOLHER, TEXTO_PERGUNTA, TEXTO_SILENCIAR, TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR, fraseItem, type ItemFala,
+  TEXTO_CONFERINDO, TEXTO_ESCOLHER, TEXTO_NAO_CONSEGUI_CONFERIR, TEXTO_PERGUNTA, TEXTO_SEM_ACESSO_EXPLOSAO, TEXTO_SEM_PERMISSAO_LACRADO, TEXTO_SILENCIAR,
+  TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR, fraseItem, type ItemFala,
 } from "@/lib/corvo/fala";
+import { MOTIVO_NADA_A_PREENCHER } from "@/lib/corvo/permissao";
 import { removerColunaDasTransicoes, transicoesDoModelo } from "@/lib/corvo/transicoes";
 import { rotuloColuna } from "@/lib/config-loja-colab";
 import { resolveStatusKey } from "@/lib/kanban-status";
@@ -140,6 +142,39 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     // campo travado por outro motivo: a tela diz o motivo (não fala de permissão)
     expect(t).toContain(fraseItem({ ...item([]), situacao: "travado", motivo: "travado porque o custo está fechado" }));
     expect(t).toMatch(/travado porque o card já foi enviado à Explosão/);
+  });
+
+  it("[ajustes da revisão] reabrir o lacrado: nem o administrador da loja libera por si, e a frase é a MESMA da tela", () => {
+    const t = txtVerbete(PLAN, "corvo", "permissao");
+    expect(t).toContain(TEXTO_SEM_PERMISSAO_LACRADO);
+    expect(t).toMatch(/reabrir um produto lacrado, nem o administrador da loja libera por si/);
+    // aviso que só informa (ex.: grade desligada na loja): a frase é a da tela
+    expect(t).toContain(MOTIVO_NADA_A_PREENCHER);
+  });
+
+  it("[ajustes da revisão] depois do Salvar ele espera o card atualizar; ao sair do campo o balão traz a conta de AGORA", () => {
+    const t = txtVerbete(PLAN, "corvo", "fala");
+    expect(t).toMatch(/Depois de cada Salvar, ele espera o card terminar de atualizar/);
+    expect(t).toMatch(/Quando você sai do campo, o balão volta com a conta de agora/);
+  });
+
+  it("[ajustes da revisão] conferindo ou sem conseguir conferir: calado, sem número e sem 'nada falta'; as frases são as MESMAS da janela", () => {
+    const t = txtVerbete(PLAN, "corvo", "conferindo");
+    expect(t).toContain(TEXTO_CONFERINDO);
+    expect(t).toContain(TEXTO_NAO_CONSEGUI_CONFERIR);
+    expect(t).toMatch(/não mostra número/);
+    expect(t).toMatch(/não diz que nada falta/);
+    expect(txtVerbete(PLAN, "corvo", "onde")).toMatch(/conferindo/);
+  });
+
+  it("[ajustes da revisão] quem não vê o Desenvolvimento também tem o corvo, só com o que ele consegue conferir (a Explosão fica de fora)", () => {
+    const t = txtVerbete(PLAN, "corvo", "sem_desenvolvimento");
+    expect(t).toMatch(/não vê o Desenvolvimento/);
+    expect(t).toMatch(/também tem o corvo/);
+    expect(t).toContain(TEXTO_SEM_ACESSO_EXPLOSAO);
+    expect(t).toMatch(/Ordem de Criação/);
+    expect(t).toMatch(/nunca diz “Pronto!”/);
+    expect(txtVerbete(PLAN, "corvo", "so_consulta")).toMatch(/não vê o Desenvolvimento/); // o verbete de quem só consulta aponta para o outro
   });
 
   it("Silenciar vale para todos os cards, só para a pessoa, o corvo fica apagado com o número, e 'Voltar a falar' religa", () => {

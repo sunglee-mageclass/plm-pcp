@@ -335,16 +335,16 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     ],
     campos: [
       { campo: "onde", rotulo: "Onde ele fica", ajuda: [
-        p("Fica no canto inferior esquerdo do card aberto, logo acima dos botões de baixo. Ele não sai do lugar quando você rola o card. É um botão redondo com um número âmbar. O número diz quantos itens faltam para o passo que vem agora. Sem número, nada falta para esse passo. No celular o botão é menor e o balão ocupa a largura da tela."),
+        p("Fica no canto inferior esquerdo do card aberto, logo acima dos botões de baixo. Ele não sai do lugar quando você rola o card. É um botão redondo com um número âmbar. O número diz quantos itens faltam para o passo que vem agora. Sem número, nada falta para esse passo. A exceção é quando o corvo ainda está conferindo o card ou não conseguiu conferir: aí a janela explica. No celular o botão é menor e o balão ocupa a largura da tela."),
         p("O passo que vem agora é o que destrava o card. Antes de enviar a Ordem de Criação, são os itens dela. Depois, se ainda falta algo para enviar à Explosão, são os dessa etapa. Em seguida, são os da coluna para onde você quer levar o card. A janela mostra também o que falta para Lançar."),
       ] },
       { campo: "fala", rotulo: "O que ele diz sozinho", quando: "ao abrir o card e depois do Salvar", ajuda: [
         p("Ao abrir o card, o corvo mostra um balão curto. Se falta algo, ele diz o que é. Por exemplo: “Faltam 2 para enviar à Explosão: Estilista e Categoria.” O balão some em uns 6 segundos. Se você clicar no corvo, o balão sai e a janela abre."),
         p("Se nada falta para a coluna escolhida, o balão diz “Pronto! Pode arrastar o card para Aprovado.” Com o Kanban automático ligado, diz “Pronto! O card já está indo para Aprovado.”"),
-        p("Depois de cada Salvar, ele fala de novo só se o número de itens que faltam mudou."),
+        p("Depois de cada Salvar, ele espera o card terminar de atualizar. Só então fala, e só se o número de itens que faltam mudou."),
         p("Se o card pode ir para mais de uma coluna, o balão faz a pergunta: “Este card pode seguir para 3 lugares. Toque em mim e me diga para onde vai!”"),
         p("Quando a REF passa a poder ser escrita e nada mais falta, ele avisa: “Agora é hora de escrever a REF.”"),
-        p("Ele nunca fala enquanto você digita: se o cursor está num campo, o balão espera você sair. Ele nunca abre a janela sozinho."),
+        p("Ele nunca fala enquanto você digita: se o cursor está num campo, o balão espera você sair. Quando você sai do campo, o balão volta com a conta de agora, não com a de antes de você digitar. Ele nunca abre a janela sozinho."),
       ] },
       { campo: "janela", rotulo: "Clicar no corvo", ajuda: [
         p("Clique no corvo (no celular, toque). A janela pergunta: “Precisa de ajuda?” Escolha “Sim” para ver a lista do que falta, ou “Agora não” para fechar."),
@@ -367,7 +367,9 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Se o campo é de outra pessoa, o corvo diz quem pode preencher. Por exemplo: “Você não tem permissão para esse campo, mas Ana tem, pede para a Ana!” Com duas pessoas: “Você não tem permissão para esse campo, mas Ana ou Marina podem, pede para uma das duas!” Com três, a frase termina em “pede para uma delas!”."),
         p("Ele cita no máximo 3 nomes e repete o nome em vez de usar “ela” ou “ele”."),
         p("Se ninguém aparece, ele diz: “Você não tem permissão para esse campo. Peça a um administrador da loja.” Em campos que nem o administrador da loja libera, como o preço de venda, a frase é: “Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso.”"),
+        p("Para reabrir um produto lacrado, nem o administrador da loja libera por si. Quem não tem essa permissão vê: “Você não tem permissão para reabrir o Lacrado. Peça ao administrador do sistema ou a quem tem a permissão “Fechar/reabrir lacrado”.” Nesse caso o corvo não cita nomes."),
         p("Quando o campo está travado por outro motivo, ele diz o motivo em vez de falar de permissão. Por exemplo: “travado porque o custo está fechado” ou “travado porque o card já foi enviado à Explosão”."),
+        p("Se o aviso só informa e não há campo para preencher, como a grade desligada na loja, ele diz: “não há o que preencher nesta tela”."),
       ] },
       { campo: "silenciar", rotulo: "Silenciar e voltar a falar", ajuda: [
         p("Na janela do corvo, no rodapé, fica o botão “Silenciar”. Silenciado, o corvo não solta mais balão. Isso vale para todos os cards, só para você. Ele continua no canto, apagado, com o número. A janela segue abrindo quando você clica nele."),
@@ -383,6 +385,17 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "so_consulta", rotulo: "Se você só consulta o card", ajuda: [
         p("Para quem só consulta, o corvo funciona do mesmo jeito: você clica, lê a lista e pode usar Silenciar. Clicar num item rola até o campo e circula o campo, mas o campo continua bloqueado para você. A frase do item diz quem pode preencher."),
+        p("Se você também não vê o Desenvolvimento, veja o item abaixo."),
+      ] },
+      { campo: "sem_desenvolvimento", rotulo: "Se você não vê o Desenvolvimento", ajuda: [
+        p("Quem não vê o Desenvolvimento também tem o corvo. Ele mostra só o que consegue conferir: o que falta para enviar a Ordem de Criação, os requisitos da coluna e o Lançar."),
+        p("Os itens que moram no Desenvolvimento, como tecidos, aviamentos, grade e CAD, aparecem como itens que você não tem permissão para preencher. Nunca aparecem como “você pode preencher”."),
+        p("Ele também não confere o que falta para enviar à Explosão. A janela avisa: “Você não vê o Desenvolvimento, então não consigo conferir o que falta para enviar à Explosão.” Nesse caso o corvo nunca diz “Pronto!”."),
+      ] },
+      { campo: "conferindo", rotulo: "Quando o corvo ainda confere ou não consegue conferir", ajuda: [
+        p("Logo depois de abrir o card, o corvo ainda está lendo os dados. Se a leitura deu erro, ele também não sabe o que falta. Nos dois casos ele fica calado: não mostra balão, não mostra número e não diz que nada falta."),
+        p("Na janela, ele diz “Estou conferindo o card. Em instantes mostro o que falta.” enquanto lê. Se a leitura falhou, diz “Não consegui conferir agora. Tente de novo daqui a pouco.” O que ele já sabe continua na lista."),
+        p("Quando a leitura termina, o corvo fala como de costume."),
       ] },
       { campo: "so_orienta", rotulo: "O corvo só orienta", ajuda: [
         p("O corvo só orienta. Ele não salva nada no card, não move o card e não trava campo nem botão. Quem salva é o botão Salvar. Quem move o card é você, arrastando ou usando “Mover para”. Quem trava são os requisitos de entrada de cada coluna."),
