@@ -4,8 +4,9 @@
 //
 // A regra (a mesma do banco):
 //   1. "Mudou" = GRAVADO antes × o que ficaria gravado DEPOIS do Salvar. Folhas não contam (nem fazem parte da entrada).
-//   2. VAZIO ≠ 0, sempre: a comparação é por igualdade de valor com `null` à parte (como `IS DISTINCT FROM`); nunca `?? 0` nem `|| 0`.
+//   2. VAZIO ≠ 0 em AVIAMENTO e INSUMO: a comparação é por igualdade de valor com `null` à parte (como `IS DISTINCT FROM`); nunca `?? 0` nem `|| 0`.
 //      null → 0 muda, 0 → null muda (e é recusado pelo banco: ver `esvazia`), null → null não muda.
+//      No TECIDO a metragem gravada VAZIA vale 0 (o banco compara `coalesce(metragem_enviada, 0)`): null → 0 NÃO muda, e "de 0 m para 5 m" é o que a janela mostra.
 //   3. PRECISÃO = a das colunas: numeric(10,2) (`cad_tecido_variantes.metragem_enviada`, migration 20260611163739 l.182; `cad_aviamentos.quantidade_separar` e
 //      `cad_etiquetas.quantidade_enviar`, l.203–204 e 20260617190000 l.13; os gravadores fazem `ROUND(…, 2)`, migration 20261231420000). O valor do rascunho é
 //      arredondado a 2 casas, meio para CIMA (afastando do zero, como o cast/ROUND do Postgres), PELO TEXTO decimal — `toFixed`/`roundTo` erram o empate (1,005).
@@ -105,7 +106,8 @@ function bloco(base: ReadonlyArray<LinhaBase>, rascunho: Readonly<Record<string,
     if (r === undefined) continue; // a linha nem vai no payload, ou vai `undefined` (some no JSON): conserva (aviamento e insumo também)
     const depois = emCentavos(r, !ehTecido);
     if (ehTecido && depois === null) continue; // metragem null/não finita = a tela não informou: o banco conserva o gravado
-    const antes = emCentavos(l.valor, false); // o gravado nunca é "corrigido": null continua vazio
+    // Aviamento e insumo: o gravado nunca é "corrigido" (null continua vazio ≠ 0). Tecido: metragem gravada vazia vale 0 (`coalesce(metragem_enviada, 0)` no banco).
+    const antes = ehTecido ? (emCentavos(l.valor, false) ?? 0) : emCentavos(l.valor, false);
     if (antes === depois) continue;
     out.push({ chave: l.chave, rotulo: l.rotulo, de: deCentavos(antes), para: deCentavos(depois), esvazia: antes !== null && depois === null });
   }

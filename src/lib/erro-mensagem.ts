@@ -251,9 +251,11 @@ export function mensagemExplosao(code: string, msg: string): string | null {
 export const PREFIXO_EXPLOSAO_MUDA_BAIXA = "explosao_muda_baixa";
 export const PREFIXO_EXPLOSAO_REV_OBRIGATORIA = "explosao_rev_obrigatoria";
 export const PREFIXO_EXPLOSAO_USE_SALVAR = "explosao_use_salvar";
-export const TEXTO_EXPLOSAO_MUDA_BAIXA = "Esta Explosão já foi enviada e a mudança altera a baixa de estoque. Recarregue a página e salve de novo para confirmar.";
+export const TEXTO_EXPLOSAO_MUDA_BAIXA = "Esta Explosão já foi enviada e a mudança altera a baixa de estoque. Salve de novo para confirmar.";
 export const TEXTO_EXPLOSAO_REV_OBRIGATORIA = "Esta tela está desatualizada e não dá para saber se outra pessoa mexeu na Explosão. Recarregue a página e salve de novo.";
 export const TEXTO_EXPLOSAO_USE_SALVAR = "Esta Explosão já foi enviada. Para mudar quantidades, use o botão Salvar da tela da Explosão.";
+/** A conexão caiu DEPOIS de a pessoa confirmar o "Salvar e mudar a baixa": o pedido pode ter chegado e gravado (a resposta é que se perdeu). Não repetir às cegas. */
+export const TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA = "A conexão caiu na hora de salvar e a mudança pode ter sido salva. Recarregue a página e confira os números da Explosão antes de tentar de novo.";
 export const PREFIXO_AUDITORIA_OBRIGATORIA = "auditoria_obrigatoria";
 export const PREFIXO_AUDITORIA_SEM_AUTOR = "auditoria_sem_autor";
 export const TEXTO_AUDITORIA_OBRIGATORIA = "Não foi possível registrar quem fez esta mudança, então nada foi salvo. Tente de novo; se continuar, avise o suporte.";
@@ -1041,6 +1043,18 @@ function getMessage(e: any): string {
   return String(e?.message ?? e?.error?.message ?? e?.error_description ?? e?.msg ?? "");
 }
 
+/** O texto (já em minúsculas) é de uma falha de REDE? (o pedido pode nem ter chegado ao servidor, ou ter chegado e a resposta se perdeu) — a lista única de `traduzPadrao` e de `ehFalhaDeConexao`. */
+function ehTextoDeRede(m: string): boolean {
+  return m.includes("failed to fetch") || m.includes("networkerror") || m.includes("network request failed") ||
+    m.includes("load failed") || m.includes("the network connection was lost") ||
+    m.includes("connection appears to be offline") || m === "cancelled" || m === "canceled";
+}
+
+/** O erro é uma falha de conexão (sem resposta do servidor)? Quem grava (Salvar que refaz a baixa) usa isto para NÃO dizer "nada foi salvo": a resposta pode ter se perdido depois de gravar. */
+export function ehFalhaDeConexao(e: unknown): boolean {
+  return ehTextoDeRede(getMessage(e).toLowerCase());
+}
+
 // Traduz mensagens em inglês conhecidas quando não há código confiável.
 function traduzPadrao(msg: string): string | null {
   const m = msg.toLowerCase();
@@ -1063,10 +1077,7 @@ function traduzPadrao(msg: string): string | null {
   // navegador: Chrome/Firefox "failed to fetch"/"NetworkError"; Safari "load failed", "the network connection was
   // lost" e, quando o pedido é cancelado por queda de rede, "cancelled". Sem isto, uma queda no Safari caía no
   // fallback genérico da tela ("Erro ao salvar"), como se o servidor tivesse recusado (pendência #6 do 5º deploy).
-  if (m.includes("failed to fetch") || m.includes("networkerror") || m.includes("network request failed") ||
-      m.includes("load failed") || m.includes("the network connection was lost") ||
-      m.includes("connection appears to be offline") || m === "cancelled" || m === "canceled")
-    return "Falha de conexão. Verifique sua internet e tente novamente.";
+  if (ehTextoDeRede(m)) return "Falha de conexão. Verifique sua internet e tente novamente.";
   if (m.includes("invalid login credentials")) return "E-mail ou senha incorretos.";
   return null;
 }

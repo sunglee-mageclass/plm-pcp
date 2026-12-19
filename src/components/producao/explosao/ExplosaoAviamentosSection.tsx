@@ -148,7 +148,7 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
                         </div>
                       ) : (
                         l.aSeparar == null && marcarFalta && !l.semLinhaCad ? (
-                          <span className="block text-right text-warning text-xs font-medium">— falta conferir</span>
+                          <span className="block text-right text-[var(--tone-warning-fg)] text-xs font-medium">— falta conferir</span>
                         ) : (
                           <span className="block text-right num font-semibold">{l.aSeparar == null ? "—" : fmtNum(l.aSeparar)}</span>
                         )

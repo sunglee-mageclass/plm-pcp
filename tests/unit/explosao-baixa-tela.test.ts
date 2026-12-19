@@ -22,7 +22,8 @@ vi.mock("@/integrations/supabase/client", async () => {
     for (const it of (args._variantes ?? []) as any[]) {
       for (const t of FAKE.linhas.cad_tecidos ?? []) {
         const v = (t.cad_tecido_variantes ?? []).find((x: any) => x.id === it.id);
-        if (v && v.variante_tecido_id && difere(v.metragem_enviada == null ? null : Number(v.metragem_enviada), it.metragem_enviada)) return true;
+        // No tecido a metragem vazia vale 0 (`coalesce(metragem_enviada, 0)` no banco corrigido); em aviamento e insumo vazio segue ≠ 0.
+        if (v && v.variante_tecido_id && difere(Number(v.metragem_enviada ?? 0), it.metragem_enviada)) return true;
       }
     }
     for (const it of (args._aviamentos ?? []) as any[]) {
@@ -89,11 +90,12 @@ import { Route } from "@/routes/_authenticated/entrada-saida.explosao.index";
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { BUSINESS_KEY_TOKENS } from "@/lib/realtime-invalidation-map";
-import { TEXTO_AUDITORIA_OBRIGATORIA, TEXTO_AUDITORIA_SEM_AUTOR, TEXTO_EXPLOSAO_MUDA_BAIXA, mensagemErro } from "@/lib/erro-mensagem";
+import { TEXTO_AUDITORIA_OBRIGATORIA, TEXTO_AUDITORIA_SEM_AUTOR, TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA, TEXTO_EXPLOSAO_MUDA_BAIXA, mensagemErro } from "@/lib/erro-mensagem";
 
 const Pagina = (Route as any).options.component as () => any;
 
 let desmontar: (() => Promise<void>) | null = null;
+let qcAtual: QueryClient | null = null;
 const onEnviado = vi.fn();
 const DIVERGENCIA_PRETO = [{ cad_id: "c1", modelo_id: "m1", cores: [{ variante: "Preto", enviada: 100, baixada: 80, falta: 10, diferenca: 10 }] }];
 
@@ -146,8 +148,9 @@ const campoEti = () => document.querySelector<HTMLInputElement>('input[data-cola
 const faixa = () => document.querySelector<HTMLElement>('[data-testid="baixa-diferente-faixa"]');
 
 async function montarDetalhe(leitor = false) {
+  qcAtual = novoQc();
   const detalhe = createElement(ExplosaoDetail, { modeloId: "m1", onEnviado, onClose: () => {} });
-  const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(SidebarProvider, null,
+  const m = await montar(createElement(QueryClientProvider, { client: qcAtual }, createElement(SidebarProvider, null,
     leitor ? createElement(ReadOnlyScope, { value: true }, detalhe) : detalhe)));
   desmontar = m.desmontar;
 }
@@ -298,11 +301,23 @@ describe("produto JÁ enviado: Salvar com mudança de estoque abre a janela 'Ist
     expect(rpcs("salvar_explosao")).toHaveLength(0);
   });
 
-  it("compara com o valor CRU do banco: metragem NULL no CAD (a tela mostra 0) é mudança — 'de vazio para 0 m' —, como o banco decide", async () => {
+  it("tecido: metragem gravada VAZIA vale 0, como no banco (`coalesce(metragem, 0)`): Salvar sem mexer em número NÃO abre a janela e manda `_enviar: false`", async () => {
     FAKE.linhas.cad_tecidos[0].cad_tecido_variantes[0].metragem_enviada = null;
     await abrir();
+    await clicar(salvarBtn()[0]);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(dialogo()).toBeNull();
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: false });
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("tecido com metragem gravada vazia + a pessoa digita 5: a janela diz 'de 0 m para 5 m' (nunca 'de vazio')", async () => {
+    FAKE.linhas.cad_tecidos[0].cad_tecido_variantes[0].metragem_enviada = null;
+    await abrir();
+    await digitar(campoMetragem()!, "5");
     await abrirJanelaDeSalvar("janela");
-    expect(textoDialogo()).toContain("Linho — de vazio para 0 m");
+    expect(textoDialogo()).toContain("Linho — de 0 m para 5 m");
+    expect(textoDialogo()).not.toContain("de vazio");
   });
 
   it("cor sem `variante_tecido_id` não conta (o banco só olha a cor com variante): mexer nela salva direto, sem janela", async () => {
@@ -345,6 +360,32 @@ describe("produto JÁ enviado: Salvar com mudança de estoque abre a janela 'Ist
     await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
     expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("depois da recusa `explosao_muda_baixa` o texto NÃO manda recarregar a página (apagaria o rascunho) e o Salvar seguinte, sem recarregar, abre a confirmação com o valor novo", async () => {
+    await abrir();
+    await digitar(campoMetragem()!, "4");
+    await digitar(campoMetragem()!, "3"); // a pessoa mexeu e voltou ao 3: a tela vê "sem mudança" (3 = 3)
+    FAKE.linhas.cad_tecidos[0].cad_tecido_variantes[0].metragem_enviada = 9; // outra pessoa gravou 9 sem eco na tela: o banco vê 9 → 3 e recusa
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => toastMock.error.mock.calls.length > 0, "toast da recusa", 3000);
+    expect(toastMock.error).toHaveBeenCalledWith(TEXTO_EXPLOSAO_MUDA_BAIXA);
+    expect(TEXTO_EXPLOSAO_MUDA_BAIXA).not.toMatch(/Recarregue/i);
+    expect(TEXTO_EXPLOSAO_MUDA_BAIXA).toContain("Salve de novo para confirmar");
+    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    // sem recarregar: o rascunho (3) continua na tela e a leitura nova do CAD chega; se a tela pedir para resolver um aviso de conflito, a pessoa mantém o dela
+    expect(campoMetragem()!.value).toContain("3");
+    await esperar(100);
+    const manter = botoes().find((b) => /manter meu/i.test(b.textContent ?? ""));
+    if (manter) await clicar(manter);
+    await aguardar(() => !salvarBtn().every((b) => b.disabled), "Salvar liberado", 3000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "a janela de confirmação abriu sem recarregar", 3000);
+    expect(textoDialogo()).toContain("Isto muda a baixa de estoque");
+    expect(textoDialogo()).toContain("Linho — de 9 m para 3 m");
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 2, "2º salvar_explosao", 3000);
+    expect(rpcs("salvar_explosao")[1].payload).toMatchObject({ _enviar: true });
   });
 });
 
@@ -489,6 +530,17 @@ describe("produto JÁ enviado: o aviso em destaque de quem já passou do corte (
     await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao do Reenviar", 3000);
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
     expect((rpcs("salvar_explosao")[0].payload as any)._variantes).toEqual([{ id: "v1", metragem_enviada: 5, quantidade_folhas: 2 }]);
+  });
+
+  it("Reenviar com a leitura da situação FALHADA: a janela também diz que não conseguiu conferir (nunca 'sem aviso' calado), e o Reenviar continua possível", async () => {
+    FAKE.falhar("producao_terceirizados", 4);
+    await abrir();
+    await esperar(50);
+    await clicar(reenviarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela do Reenviar", 3000);
+    await aguardar(() => textoDialogo().includes("Não foi possível conferir se este produto já passou do corte"), "aviso de leitura falhada no Reenviar", 3000);
+    expect(dialogo()!.querySelector('[role="alert"]')).not.toBeNull();
+    expect(confirmarEnvio()).not.toBeNull(); // o Reenviar não depende desta leitura: só avisa
   });
 
   it("a leitura da situação FALHOU: a janela diz que não conseguiu conferir e NÃO deixa confirmar (nunca 'sem aviso' calado)", async () => {
@@ -701,6 +753,111 @@ describe("'Baixa diferente da metragem': chip na lista", () => {
     await abrirLista(false);
     expect(linha().textContent).not.toContain("Baixa diferente da metragem");
     expect(toastMock.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("rodada de revisão 1/5: trava, janela, contraste, conexão e divergência no refetch", () => {
+  it("Salvar SEM janela: dois cliques seguidos (antes de a tela re-renderizar) mandam UMA `salvar_explosao`", async () => {
+    await abrir();
+    const btn = salvarBtn().find((b) => !b.disabled)!;
+    await act(async () => { btn.click(); btn.click(); });
+    await aguardar(() => rpcs("salvar_explosao").length >= 1, "salvar_explosao chamado", 3000);
+    await esperar(150);
+    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    expect(toastMock.error).not.toHaveBeenCalled();
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+
+  it("Salvar SEM janela: a trava solta no fim (também com erro) e o Salvar seguinte manda de novo", async () => {
+    await abrir();
+    CTL.falhas.salvar_explosao = { code: "P0001", message: "erro qualquer do servidor" };
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => toastMock.error.mock.calls.length > 0, "toast do erro", 3000);
+    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    CTL.falhas.salvar_explosao = null;
+    await aguardar(() => !salvarBtn().every((b) => b.disabled), "Salvar liberado", 3000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => rpcs("salvar_explosao").length === 2, "2º salvar_explosao", 3000);
+  });
+
+  it("a janela de confirmação cabe em tela baixa (360 px): altura máxima, título e botões fora da rolagem, a lista dentro dela", async () => {
+    FAKE.linhas.producao_terceirizados = [{ id: "p1", cad_id: "c1" }];
+    await abrir();
+    await digitar(campoMetragem()!, "5");
+    await abrirJanelaDeSalvar("janela");
+    const d = dialogo()!;
+    expect(d.className).toMatch(/max-h-\[/);
+    const rolagem = d.querySelector<HTMLElement>('[data-testid="janela-rolagem"]')!;
+    expect(rolagem).not.toBeNull();
+    expect(rolagem.className).toContain("overflow-y-auto");
+    expect(rolagem.textContent).toContain("Linho — de 3 m para 5 m");
+    expect(rolagem.textContent).toContain("Este produto já tem serviço lançado.");
+    expect(rolagem.textContent).not.toContain("Isto muda a baixa de estoque"); // o título fica fora da rolagem
+    expect(rolagem.contains(cancelar()!)).toBe(false); // os botões também
+    expect(rolagem.contains(confirmarSalvar()!)).toBe(false);
+  });
+
+  it("a janela do Reenviar também rola por dentro, com título e botões fora", async () => {
+    await abrir();
+    await esperar(50);
+    await clicar(reenviarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela do Reenviar", 3000);
+    const d = dialogo()!;
+    expect(d.className).toMatch(/max-h-\[/);
+    const rolagem = d.querySelector<HTMLElement>('[data-testid="janela-rolagem"]')!;
+    expect(rolagem).not.toBeNull();
+    expect(rolagem.contains(confirmarEnvio()!)).toBe(false);
+  });
+
+  it("os avisos novos usam a cor de aviso legível no tema claro (`--tone-warning-fg`), não `text-warning` sobre fundo de aviso", async () => {
+    FAKE.linhas.producao_terceirizados = [{ id: "p1", cad_id: "c1" }];
+    DIV.resposta = { data: DIVERGENCIA_PRETO, error: null };
+    await abrir();
+    await aguardar(() => !!faixa(), "faixa", 3000);
+    expect(faixa()!.innerHTML).toContain("--tone-warning-fg");
+    expect(faixa()!.innerHTML).not.toMatch(/(^|[\s"])text-warning([\s"]|$)/);
+    await digitar(campoMetragem()!, "5");
+    await abrirJanelaDeSalvar("janela");
+    const aviso = dialogo()!.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(aviso.innerHTML).toContain("--tone-warning-fg");
+    expect(aviso.innerHTML).not.toMatch(/(^|[\s"])text-warning([\s"]|$)/);
+  });
+
+  it("falha de CONEXÃO ao confirmar o Salvar: o aviso diz que a mudança pode ter sido gravada e manda recarregar e conferir antes de tentar de novo (não o 'Falha de conexão' solto)", async () => {
+    await abrir();
+    await digitar(campoMetragem()!, "5");
+    await abrirJanelaDeSalvar("janela");
+    CTL.falhas.salvar_explosao = { message: "TypeError: Failed to fetch" };
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => toastMock.error.mock.calls.length > 0, "toast da falha de conexão", 3000);
+    expect(toastMock.error).toHaveBeenCalledWith(TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA, expect.anything());
+    expect(TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA).toMatch(/pode ter sido (salv|grav)/);
+    expect(TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA).toMatch(/[Rr]ecarregue/);
+    expect(TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA).toMatch(/confira/i);
+  });
+
+  it("falha de conexão num Salvar SEM confirmação segue com o texto de sempre ('Falha de conexão…')", async () => {
+    await abrir();
+    CTL.falhas.salvar_explosao = { message: "TypeError: Failed to fetch" };
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => toastMock.error.mock.calls.length > 0, "toast", 3000);
+    expect(String(toastMock.error.mock.calls[0][0])).toContain("Falha de conexão");
+  });
+
+  it("uma falha NO REFETCH do detector mantém a faixa e o chip do último dado bom (não vira 'sem divergência')", async () => {
+    DIV.resposta = { data: DIVERGENCIA_PRETO, error: null };
+    await abrir();
+    await aguardar(() => !!faixa(), "faixa da divergência", 3000);
+    DIV.resposta = { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    await act(async () => { await qcAtual!.invalidateQueries({ queryKey: ["producao-explosao-baixa-diferente"] }); });
+    await esperar(150);
+    expect(rpcs("explosao_baixa_divergencias").length).toBeGreaterThanOrEqual(2); // o refetch rodou e falhou
+    expect(faixa()).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid="baixa-diferente-chip"]').length).toBeGreaterThan(0);
+    // e quando o detector volta, o aviso acompanha o banco (sumiu a divergência = some a faixa)
+    DIV.resposta = { data: [], error: null };
+    await act(async () => { await qcAtual!.invalidateQueries({ queryKey: ["producao-explosao-baixa-diferente"] }); });
+    await aguardar(() => !faixa(), "faixa some quando o detector volta sem divergência", 3000);
   });
 });
 

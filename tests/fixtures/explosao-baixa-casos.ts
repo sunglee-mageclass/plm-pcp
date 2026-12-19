@@ -177,11 +177,11 @@ export const CASOS_BAIXA: CasoBaixa[] = [
     muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
   },
   {
-    nome: "tecido: gravado NULL e payload 0 → vazio ≠ 0, muda",
+    nome: "tecido: gravado NULL e payload 0 → metragem vazia vale 0, não muda",
     antes: { ...VAZIO, tecido: [{ chave: "v3", metragem: null, folhas: 4 }] },
     rascunho: { ...NADA, tecido: { v3: { metragem: 0, folhas: 4 } } },
-    muda: true, mudam: { tecido: ["v3"], aviamentos: [], insumos: [] }, esvazia: [], confirmaPassa: true,
-    nota: "A tela coage NULL → 0 ao semear (`metragemBlobDeTecidos`): por isso a Task 3 compara com o gravado CRU, não com o blob. Raro: a cópia local tem 0 NULL em 113 variantes de produtos enviados.",
+    muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
+    nota: "No tecido, metragem vazia = 0 (coalesce no banco). Em aviamento e insumo, vazio continua diferente de 0. Raro: a cópia local tem 0 NULL em 113 variantes de produtos enviados.",
   },
   {
     nome: "tecido: gravado NULL e payload null → conserva, não muda",

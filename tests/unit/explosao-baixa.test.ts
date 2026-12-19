@@ -308,9 +308,17 @@ describe("textoQtd e resumoConfirmacao", () => {
       { bloco: "insumos", titulo: "Insumos", nota: null, linhas: ["Marca — de 8 para vazio"] },
     ]);
   });
-  it("tecido gravado vazio e o payload 0: 'de vazio para 0 m'", () => {
-    const m = mudancaDeEstoque({ tecido: [{ chave: "t", rotulo: "Cor", valor: null }], aviamentos: [], insumos: [] }, { tecido: { t: 0 } });
-    expect(resumoConfirmacao(m)[0].linhas).toEqual(["Cor — de vazio para 0 m"]);
+  it("tecido gravado vazio vale 0: com o payload 0 não muda; com 5 a linha diz 'de 0 m para 5 m'", () => {
+    const base: BaixaBase = { tecido: [{ chave: "t", rotulo: "Cor", valor: null }], aviamentos: [], insumos: [] };
+    expect(resumoConfirmacao(mudancaDeEstoque(base, { tecido: { t: 0 } }))).toEqual([]);
+    expect(resumoConfirmacao(mudancaDeEstoque(base, { tecido: { t: 5 } }))[0].linhas).toEqual(["Cor — de 0 m para 5 m"]);
+  });
+  it("aviamento e insumo gravados vazios continuam 'de vazio' (lá vazio ≠ 0)", () => {
+    const m = mudancaDeEstoque(
+      { tecido: [], aviamentos: [{ chave: "a", rotulo: "Botão", valor: null, conferivel: true }], insumos: [{ chave: "i", rotulo: "Etiqueta", valor: null }] },
+      { tecido: {}, aviamentos: { a: 0 }, insumos: { i: 0 } },
+    );
+    expect(resumoConfirmacao(m).flatMap((b) => b.linhas)).toEqual(["Botão — de vazio para 0", "Etiqueta — de vazio para 0"]);
   });
   it("nada mudou: nenhum bloco", () => {
     expect(resumoConfirmacao({ tecido: [], aviamentos: [], insumos: [] })).toEqual([]);
@@ -402,7 +410,8 @@ describe("as 3 recusas novas do banco viram texto em português", () => {
     expect(mensagemExplosao("42501", "explosao_muda_baixa: x")).toBeNull();
   });
   it("os textos são curtos, em português e dizem o que fazer", () => {
-    expect(TEXTO_EXPLOSAO_MUDA_BAIXA).toMatch(/Recarregue a página/);
+    expect(TEXTO_EXPLOSAO_MUDA_BAIXA).toMatch(/Salve de novo/); // a tela relê o CAD e mantém o rascunho: recarregar a página o apagaria
+    expect(TEXTO_EXPLOSAO_MUDA_BAIXA).not.toMatch(/Recarregue/);
     expect(TEXTO_EXPLOSAO_REV_OBRIGATORIA).toMatch(/Recarregue a página/);
     expect(TEXTO_EXPLOSAO_USE_SALVAR).toMatch(/Salvar/);
     for (const t of [TEXTO_EXPLOSAO_MUDA_BAIXA, TEXTO_EXPLOSAO_REV_OBRIGATORIA, TEXTO_EXPLOSAO_USE_SALVAR]) expect(t.length).toBeLessThan(160);

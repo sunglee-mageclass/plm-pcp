@@ -24,7 +24,9 @@ import {
   PREFIXO_EXPLOSAO_SEM_CONFERENCIA,
   PREFIXO_EXPLOSAO_VERSAO_ANTIGA,
   contagensExplosao,
+  TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA,
   detalheExplosao,
+  ehFalhaDeConexao,
   mensagemErro,
   textoExplosaoEsvaziarEnviado,
 } from "@/lib/erro-mensagem";
@@ -157,12 +159,15 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
   etiBlob: "Insumos a enviar",
 };
 
+/** O miolo das janelas de confirmação (Salvar e Reenviar): o que rola. Título e botões ficam fora dele. */
+const JANELA_ROLAGEM = "min-h-0 flex-1 space-y-3 overflow-y-auto";
+
 /** O aviso em destaque de quem já passou do corte (RF-8): serviço lançado, CQ Pré/Pós confirmado, produto lançado. Passar do corte pode, mas a pessoa vê (e o registro guarda quem mudou). */
 function AvisosDaSituacao({ avisos }: { avisos: string[] }) {
   return (
     <div role="alert" className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs space-y-1">
       {avisos.map((a) => (
-        <p key={a} className="text-warning font-medium flex items-start gap-1.5">
+        <p key={a} className="text-[var(--tone-warning-fg)] font-medium flex items-start gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           {a}
         </p>
@@ -174,7 +179,7 @@ function AvisosDaSituacao({ avisos }: { avisos: string[] }) {
 /** Os blocos "de X para Y" do que muda na baixa de estoque (Salvar de produto enviado e Reenviar com edição ainda não salva). A nota "tecido será refeito" mora SÓ no bloco do tecido. */
 function BlocosDaBaixa({ blocos, titulo }: { blocos: BlocoResumo[]; titulo?: string }) {
   return (
-    <div className="space-y-3 text-sm max-h-[40vh] overflow-y-auto" data-testid="baixa-blocos">
+    <div className="space-y-3 text-sm" data-testid="baixa-blocos">
       {titulo && <p className="text-xs text-muted-foreground">{titulo}</p>}
       {blocos.map((b) => (
         <div key={b.bloco} className="space-y-1">
@@ -1148,6 +1153,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   };
 
   // --- salvar (rascunho; ou, num produto JÁ enviado, "Salvar" — com `confirmar` = a pessoa viu a janela "Isto muda a baixa de estoque" e a baixa é refeita) ---
+  // Trava SÍNCRONA do Salvar (com ou sem janela): o `isPending` do React só chega depois do 2º clique, e dois `salvar_explosao` com a mesma `_rev_base` dariam um P0409 falso ("Alguém salvou…").
+  const salvandoRef = useRef(false);
   const salvarMut = useMutation({
     mutationFn: async (confirmar: boolean) => {
       if (!cadRow?.id) throw new Error("CAD não carregado");
@@ -1213,8 +1220,11 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       qc.invalidateQueries({ queryKey: ["explosao-cad-etiquetas", cadRow?.id] });
       qc.invalidateQueries({ queryKey: ["cad-row", modeloId] });
     },
-    onError: (e: any) => {
+    onSettled: () => { salvandoRef.current = false; },
+    onError: (e: any, confirmar: boolean) => {
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
+      // Caiu a conexão DEPOIS de confirmar: o pedido pode ter chegado e gravado (só a resposta se perdeu). Nada de "tente novamente" às cegas — recarregar e conferir; repetir cairia num P0409 que confunde.
+      if (confirmar === true && ehFalhaDeConexao(e)) { toast.error(TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA, { duration: 12000 }); return; }
       if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao salvar"));
       // O banco viu mudança de estoque que a tela não viu (ela estava desatualizada) ou o Salvar veio sem a versão: relê o CAD, para a base e a próxima pergunta serem as de agora.
@@ -1343,7 +1353,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // "Salvar" do rodapé (desktop e celular: o MESMO handler). Produto que ainda não foi enviado, ou Salvar que NÃO mexe na baixa de estoque = salva como sempre (`_enviar:false`, sem janela).
   // Produto JÁ enviado com mudança de estoque = a janela "Isto muda a baixa de estoque" (a MESMA janela do Reenviar, ampliada) e só ela manda `_enviar:true`.
   const handleSalvar = () => {
+    if (salvandoRef.current) return; // um Salvar em curso (o clique duplo chega antes do re-render): um só
     if (!jaEnviado || !baixaMudanca || !mudaEstoque(baixaMudanca)) {
+      salvandoRef.current = true;
       salvarMut.mutate(false);
       return;
     }
@@ -1477,7 +1489,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             registrado). Quem só VÊ lê o aviso, SEM o botão. */}
         {baixaDif && (
           <div data-testid="baixa-diferente-faixa" role="status" className="border border-warning/40 bg-warning/10 rounded-md px-3.5 py-2.5 text-sm space-y-1.5">
-            <p className="font-medium text-warning flex items-center gap-1.5">
+            <p className="font-medium text-[var(--tone-warning-fg)] flex items-center gap-1.5">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               {ROTULO_BAIXA_DIFERENTE}
             </p>
@@ -1683,21 +1695,23 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           "zerado" marcado por tecido; reenviar REFAZ a baixa (não soma). Total zero
           BLOQUEIA o envio: sem botão de confirmar, só Cancelar + aviso. */}
       <AlertDialog open={confirmEnviarOpen} onOpenChange={setConfirmEnviarOpen}>
-        <AlertDialogContent>
+        {/* Altura máxima da tela: título e botões ficam SEMPRE visíveis (inclusive em 360 px) e só o miolo rola (`janela-rolagem`). */}
+        <AlertDialogContent className="flex max-h-[90dvh] flex-col">
           {confirmModo === "salvar" ? (
             <>
               {/* Salvar de um produto JÁ enviado que MUDA a baixa de estoque (Deploy B, D1–D5, §4.2): só os blocos que mudaram, o aviso em destaque de quem já passou do corte (RF-8) e a
                   conferência (RF-4). A nota "tecido será refeito" mora SÓ no bloco do tecido. Confirmar manda `_enviar:true`; o Cancelar não manda nada. */}
-              <AlertDialogHeader>
+              <AlertDialogHeader className="shrink-0">
                 <AlertDialogTitle>Isto muda a baixa de estoque</AlertDialogTitle>
                 <AlertDialogDescription>
                   Este produto já foi enviado para o PCP. Ao salvar, a baixa de estoque é ajustada com as quantidades abaixo, e o sistema registra quem mudou.
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              <div data-testid="janela-rolagem" className={JANELA_ROLAGEM}>
               {situacaoPronta ? (
                 avisosSituacao.length > 0 && <AvisosDaSituacao avisos={avisosSituacao} />
               ) : situacaoFalhou ? (
-                <div role="alert" className="text-xs rounded-md border border-warning/40 bg-warning/10 px-3 py-2 flex items-start gap-1.5 text-warning font-medium">
+                <div role="alert" className="text-xs rounded-md border border-warning/40 bg-warning/10 px-3 py-2 flex items-start gap-1.5 text-[var(--tone-warning-fg)] font-medium">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                   Não foi possível conferir se este produto já passou do corte (serviço, CQ ou lançamento). Feche esta janela e salve de novo.
                 </div>
@@ -1708,7 +1722,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               {baixaFaltam.length > 0 ? (
                 // O banco recusa `_enviar:true` com linha vazia (`explosao_sem_conferencia`) — também a que ninguém tocou: a janela lista e tira o botão de confirmar.
                 <div role="alert" className="text-xs space-y-1.5">
-                  <p className="text-warning font-medium flex items-start gap-1.5">
+                  <p className="text-[var(--tone-warning-fg)] font-medium flex items-start gap-1.5">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                     {textoFaltamConferir(baixaFaltam.length)}:
                   </p>
@@ -1721,20 +1735,22 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                   <p className="text-muted-foreground">Cancele, digite a quantidade de cada uma (0 se não vai) ou use "Usar planejada", e salve de novo.</p>
                 </div>
               ) : nadaASeparar ? (
-                <p className="text-xs text-warning flex items-start gap-1.5">
+                <p className="text-xs text-[var(--tone-warning-fg)] flex items-start gap-1.5">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                   Nada a separar — sem metragem, aviamento ou insumo a enviar. Cancele e preencha pelo menos uma quantidade antes de salvar.
                 </p>
               ) : baixaBlocos.length === 0 ? (
                 <p className="text-xs text-muted-foreground">Nenhuma mudança na baixa de estoque. Cancele e salve de novo.</p>
               ) : null}
-              <AlertDialogFooter>
+              </div>
+              <AlertDialogFooter className="shrink-0">
                 <AlertDialogCancel>Cancelar</AlertDialogCancel>
                 {salvarPodeConfirmar && (
                   <AlertDialogAction
                     onClick={() => {
-                      if (enviandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está fechando): um Salvar só
+                      if (enviandoRef.current || salvandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está fechando) ou outro Salvar em curso: um Salvar só
                       enviandoRef.current = true;
+                      salvandoRef.current = true;
                       setConfirmEnviarOpen(false);
                       salvarMut.mutate(true);
                     }}
@@ -1746,15 +1762,22 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               </AlertDialogFooter>
             </>
           ) : (<>
-          <AlertDialogHeader>
+          <AlertDialogHeader className="shrink-0">
             <AlertDialogTitle>{jaEnviado ? "Reenviar" : "Enviar"} para PCP — dar baixa de estoque?</AlertDialogTitle>
             <AlertDialogDescription>
               Vai baixar do estoque a metragem abaixo. A baixa é registrada no PCP; você pode reenviar
               depois (refaz a baixa, não soma).
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {/* Reenviar: quem já passou do corte (serviço, CQ, lançado) vê o aviso em destaque; só informa (não trava o Reenviar). */}
+          <div data-testid="janela-rolagem" className={JANELA_ROLAGEM}>
+          {/* Reenviar: quem já passou do corte (serviço, CQ, lançado) vê o aviso em destaque; só informa (não trava o Reenviar). Se a leitura da situação FALHOU, diz isso (nunca "sem aviso" calado), também sem travar. */}
           {jaEnviado && situacaoPronta && avisosSituacao.length > 0 && <AvisosDaSituacao avisos={avisosSituacao} />}
+          {jaEnviado && situacaoFalhou && (
+            <div role="alert" className="text-xs rounded-md border border-warning/40 bg-warning/10 px-3 py-2 flex items-start gap-1.5 text-[var(--tone-warning-fg)] font-medium">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              Não foi possível conferir se este produto já passou do corte (serviço, CQ ou lançamento). Você pode reenviar mesmo assim, ou fechar esta janela e tentar de novo.
+            </div>
+          )}
           {/* Reenviar com mudança ainda NÃO salva: o envio grava junto (`_enviar:true` manda os 3 payloads), então a pessoa vê o "de … para …" também aqui. */}
           {jaEnviado && baixaBlocos.length > 0 && (
             <BlocosDaBaixa blocos={baixaBlocos} titulo="Mudanças que ainda não foram salvas e que este envio também grava:" />
@@ -1826,7 +1849,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               {variantesZeradas} variante(s) zerada(s) não serão separadas. O restante segue normalmente.
             </p>
           ) : null}
-          <AlertDialogFooter>
+          </div>
+          <AlertDialogFooter className="shrink-0">
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             {!nadaASeparar && faltam.length === 0 && (
               <AlertDialogAction
