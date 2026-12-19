@@ -67,6 +67,8 @@ import { ehOrigemComprada } from "@/lib/origem";
 import { lerKanbanAutoConfig, type ModeloKanban } from "@/lib/kanban-auto";
 import { modeloKanbanDoEmbed } from "@/lib/kanban-card-selo";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useLossPadrao } from "@/hooks/useLossPadrao";
+import { lossInicial } from "@/lib/loss-qtd";
 import type { KanbanDoCard } from "@/components/plan-tecido/ModelCard";
 import { FazerPedidoWizard, type PreviaRpc } from "@/components/plan-tecido/FazerPedidoWizard";
 import { ModoPlanoView } from "@/components/plan-tecido/ModoPlanoView";
@@ -128,12 +130,15 @@ function FormAplicarTecido({
   nSelecionados,
   tipo,
   paleta,
+  lossPadrao,
   onConfirmar,
   onCancelar,
 }: {
   nSelecionados: number;
   tipo: "tecido" | "forro";
   paleta: { artigo_id: string; papel: string }[];
+  /** loss-geral T9 — % Loss padrão da loja: o material aplicado nasce com ele (ausente = 0, como antes). */
+  lossPadrao?: number;
   onConfirmar: (material: PtMaterial) => void;
   onCancelar: () => void;
 }) {
@@ -184,7 +189,7 @@ function FormAplicarTecido({
       tipo,
       numero: 1,
       consumo,
-      loss_percent: 0,
+      loss_percent: lossInicial(lossPadrao),
       ordem: 0,
       variantes: variatesPt,
     };
@@ -804,6 +809,9 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // por-modelo e do Planejamento). Cada `ModelCard` só recebe o recorte e monta o selo/"Mover para…" (`useSeloMoverLote`).
   // A vaga SEM card NÃO tem kanban: segue com o pendente/reprovado PRÓPRIO da F2 (`statusEfetivoDaVaga`/`aplicarStatusVaga`).
   const tenantIdKanban = useActiveTenantId();
+  // loss-geral T9 — % Loss padrão da loja: "+ tecido"/"+ forro" (ModelCard) e "Aplicar tecido/forro" criam o material com ele. Lido UMA vez aqui;
+  // `undefined` (carregando/erro) = nasce 0, como antes.
+  const lossPadrao = useLossPadrao();
   const { data: kanbanCfgRow, isSuccess: kanbanCfgOk, isError: kanbanCfgErro } = useQuery({
     queryKey: ["plan-tecido-kanban-config", tenantIdKanban],
     enabled: !!tenantIdKanban,
@@ -2386,6 +2394,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
               onFocoDistribuicao={setFocoDistribuicao}
               avisoSkuTamanho={avisoSkuTamanhoDe(slot)}
               estadoUi={{ baseSlot: baseDoSlotMemo(slot), nomeDe: nomeDeUsuario, fmtData: fmtDataSobra }}
+              lossPadrao={lossPadrao}
               paleta={paleta} tamanhos={tamanhos} ocsAplicadas={ocsAplicadas}
               slotOcIds={slot.id ? (slotOcMap[slot.id] ?? []) : []}
               vinculos={slot.modelo_id ? (vinculosMap[slot.modelo_id] ?? []) : []}
@@ -2915,6 +2924,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
               nSelecionados={selecao.size}
               tipo={formTipo}
               paleta={paleta}
+              lossPadrao={lossPadrao}
               onConfirmar={aplicarTecidoEmMassa}
               onCancelar={() => setFormTipo(null)}
             />

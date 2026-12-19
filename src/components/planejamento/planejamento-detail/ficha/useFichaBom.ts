@@ -28,7 +28,7 @@ import {
 } from "@/components/desenvolvimento/modelo-detail/types";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import {
-  acompanharBase, deveHidratarCarga, estadoBomDoServidor, hidratarAviamentos, hidratarBlocos, hidratarEtiquetas, hidratarGrades,
+  acompanharBase, aviamentoNovo, comLossDeNascimento, deveHidratarCarga, estadoBomDoServidor, hidratarAviamentos, hidratarBlocos, hidratarEtiquetas, hidratarGrades, insumoNovo,
   coresComSobraPendente, estadoDaCorDaLinha, marcasPorCor, relevantArtigoIds, tecido1Slots,
   type EstadoBom, type FlagsBom,
 } from "./ficha-calc";
@@ -43,7 +43,7 @@ const FLAGS_ZERO: FlagsBom = { grade: false, consumo: false, aviamentos: false }
 
 export type ConfirmGrade = { msg: string; onConfirm: () => void } | null;
 
-export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, proporcoes, proporcoesBase, setDraftTracked, aoRecarregarComTocado, aoMudarBloco, gradeExterna = false, tamanhoTipo = null }: {
+export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, proporcoes, proporcoesBase, setDraftTracked, aoRecarregarComTocado, aoMudarBloco, gradeExterna = false, tamanhoTipo = null, lossPadrao }: {
   modeloId: string | null;
   habilitada: boolean;
   dados: FichaDados;
@@ -58,6 +58,9 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   aoMudarBloco?: (tipo: string, numero: number, patch: PatchBlocoCad) => void;
   /** F3.4 — comprado: a grade é a cor × tamanho do produto (fora da ficha) — Tecido 1 e grade não se tocam. */
   gradeExterna?: boolean;
+  /** loss-geral T9 — % Loss padrão da loja (lido por quem monta a tela, `useLossPadrao`): a linha NOVA (+ aviamento, + insumo, 1º artigo num bloco vazio) nasce com ele.
+   *  Ausente (carregando/erro/loja sem padrão) = 0, como antes. NUNCA entra na carga nem no CAD. */
+  lossPadrao?: number;
   /** P-120 A (plano `2026-09-29-tamanho-em`, fix I-1) — `draft.tamanho_tipo`: quando presente, a Grade Total
    *  digitada SEM proporção (`distribuiTotal` no ramo "divide igualmente") reparte só entre os tamanhos
    *  VISÍVEIS (`tamanhosVisiveis`), não toda a grade da loja — a tela mostra só o lado escolhido, então
@@ -331,7 +334,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     const applyPatch = () => {
       setBlocks((bs) => bs.map((b, i) => {
         if (i !== idx) return b;
-        let merged = { ...b, ...patch };
+        // loss-geral T9: o 1º artigo num bloco VAZIO leva o % Loss padrão (só aqui; o marcador/CAD abaixo seguem pelo `patch` do usuário, como antes).
+        let merged = { ...b, ...comLossDeNascimento(b, patch, lossPadrao) };
         // Substituto removido: descarta variantes que pertenciam a ele (ficariam órfãs fora do pool).
         if (patch.artigoIdsExtra !== undefined) {
           const pool = new Set<string>([merged.artigo_id, ...merged.artigoIdsExtra].filter(Boolean) as string[]);
@@ -437,7 +441,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     marcarTocado();
     marcarFlag("aviamentos");
     if (aviamentosState.length >= 20) return;
-    setAviamentosState((rows) => [...rows, { aviamento_id: null, variante_aviamento_id: null, consumo: 0, loss_percent: 0, custo_previsto: 0 }]);
+    setAviamentosState((rows) => [...rows, aviamentoNovo(lossPadrao)]);
   };
   const removeAviamento = (idx: number) => {
     marcarTocado();
@@ -452,7 +456,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const addEtiqueta = () => {
     marcarTocado();
     if (etiquetasState.length >= 20) return;
-    setEtiquetasState((rows) => [...rows, { etiqueta_id: null, cor_id: null, consumo: 0, loss_percent: 0, custo_previsto: 0 }]);
+    setEtiquetasState((rows) => [...rows, insumoNovo(lossPadrao)]);
   };
   const removeEtiqueta = (idx: number) => {
     marcarTocado();

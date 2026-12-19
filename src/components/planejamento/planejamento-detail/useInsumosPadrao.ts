@@ -110,8 +110,10 @@ const chaveLinhas = (rows: ModeloEtiquetaRow[]) =>
 /**
  * Rascunho da seção "Insumos" do Dialog "Novo Modelo": semeado UMA vez a partir da lista da loja (leitura fresca), editável, com
  * "não salvo" só quando a pessoa mexe. `rowsRef` = espelho síncrono para o Salvar.
+ * loss-geral T9: `lossPadrao` (% Loss padrão da loja, lido por quem monta a tela) é a perda com que as linhas semeadas NASCEM; se o padrão ainda não chegou
+ * na hora da semente, elas nascem 0 (como antes) e a pessoa pode digitar.
  */
-export function useInsumosNovosRascunho(enabled: boolean) {
+export function useInsumosNovosRascunho(enabled: boolean, lossPadrao?: number) {
   const padrao = useInsumosPadrao(enabled);
   const [rows, setRows] = useState<ModeloEtiquetaRow[]>([]);
   const rowsRef = useRef(rows);
@@ -120,11 +122,11 @@ export function useInsumosNovosRascunho(enabled: boolean) {
   const [semeado, setSemeado] = useState(false);
   useEffect(() => {
     if (!enabled || semeado || !padrao.carregado) return;
-    const semente = linhasParaRascunho(padrao.linhas, padrao.etiquetaMap);
+    const semente = linhasParaRascunho(padrao.linhas, padrao.etiquetaMap, lossPadrao);
     baseRef.current = chaveLinhas(semente);
     setRows(semente);
     setSemeado(true);
-  }, [enabled, semeado, padrao.carregado, padrao.linhas, padrao.etiquetaMap]);
+  }, [enabled, semeado, padrao.carregado, padrao.linhas, padrao.etiquetaMap, lossPadrao]);
   const dirty = enabled && semeado && chaveLinhas(rows) !== baseRef.current;
   const mudarLinha = (idx: number, patch: Partial<ModeloEtiquetaRow>) =>
     setRows((rs) =>

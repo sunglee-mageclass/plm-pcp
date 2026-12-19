@@ -146,9 +146,10 @@ export function invalidarAposGravarCad(qc: QueryClient, modeloId: string | null)
 /**
  * G-mockup R3 / decisão F3 #9 — BOM inicial = Tecido 1..3 só com o artigo. ⚠️ SÓ para modelo RECÉM-CRIADO
  * (Dialog "Novo Modelo" e Duplicar): `salvar_modelo_bom` APAGA o BOM inteiro antes de inserir.
+ * loss-geral T9: `lossPadrao` (% Loss padrão da loja) só vem do "+ Novo" — os blocos NASCEM com ele; o fallback do Duplicar (sem a origem) não o passa (nasce 0, cópia não recebe padrão).
  */
-export async function gravarTecidosIniciais(modeloIdRecemCriado: string, artigoIds: string[]): Promise<void> {
-  const tecidos = blocosTecidosIniciais(artigoIds);
+export async function gravarTecidosIniciais(modeloIdRecemCriado: string, artigoIds: string[], lossPadrao?: number): Promise<void> {
+  const tecidos = blocosTecidosIniciais(artigoIds, lossPadrao);
   if (tecidos.length === 0) return;
   const { error } = await supabase.rpc("salvar_modelo_bom" as any, {
     _modelo_id: modeloIdRecemCriado,

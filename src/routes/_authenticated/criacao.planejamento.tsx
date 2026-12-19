@@ -19,6 +19,7 @@ import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useLossPadrao } from "@/hooks/useLossPadrao";
 import { useInsumosPadrao } from "@/components/planejamento/planejamento-detail/useInsumosPadrao";
 import { aplicarInsumosPadraoEmLote, resumoToastLote } from "@/lib/insumos-iniciais";
 import { MoListaSection } from "@/components/planejamento/MoListaSection";
@@ -1828,6 +1829,8 @@ function BatchCardsDialog({
   // urg R2 T12 (P-306 B) — os cards criados aqui são sempre INTERNOS (o payload não traz `origem`; default do banco): nascem com os
   // insumos padrão da loja. A lista carrega junto; enquanto carrega ou se a rede falhar o Criar espera (P-57), com "Tentar de novo".
   const insumosPadrao = useInsumosPadrao(true);
+  // loss-geral T9 — % Loss padrão da loja: os insumos padrão de cada card criado em lote nascem com ele (ausente/carregando/erro = 0, como antes).
+  const lossPadrao = useLossPadrao();
 
   const { dirty } = useDirtySnapshot({ colecao, colecaoId, subcolecao, linhaId, status, semana, mesId, anoId, rows });
   const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose });
@@ -1890,7 +1893,7 @@ function BatchCardsDialog({
       if (error) throw error;
       // Os cards JÁ existem: daqui em diante nada pode derrubar a criação (falha de insumos vira aviso no toast, por card).
       const ids = ((criados ?? []) as { id: string }[]).map((c) => c.id);
-      const insumos = await aplicarInsumosPadraoEmLote(ids, insumosPadrao.linhas, (nome, args) => supabase.rpc(nome as any, args as any));
+      const insumos = await aplicarInsumosPadraoEmLote(ids, insumosPadrao.linhas, (nome, args) => supabase.rpc(nome as any, args as any), lossPadrao);
       return { n: payloads.length, aplicados: insumos.aplicados, falhas: insumos.falhas.length, comInsumos: insumosPadrao.linhas.length > 0, orfaos: insumosPadrao.orfaos };
     },
     onSuccess: ({ n, aplicados, falhas, comInsumos, orfaos }) => {

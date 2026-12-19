@@ -15,6 +15,7 @@ export {
 } from "@/lib/insumos-padrao-normalizadores";
 import { LIMITE_INSUMOS_INICIAIS, temNoMaximoCasas } from "@/lib/insumos-padrao-normalizadores";
 import type { InsumoPadrao } from "@/lib/insumos-padrao";
+import { lossInicial } from "@/lib/loss-qtd";
 
 export type InsumoPadraoLinha = InsumoPadrao;
 export type PayloadInsumoInicial = InsumoPadraoLinha & { loss_percent: number };
@@ -27,10 +28,14 @@ export function textoOrfaosInsumosPadrao(n: number): string {
     : `${n} insumos padrão não existem mais no cadastro e ficaram de fora.`;
 }
 
-/** Linhas normalizadas → linhas do editor (`ModeloEtiquetaRow`): perda 0 e custo previsto da etiqueta. */
+/**
+ * Linhas normalizadas → linhas do editor (`ModeloEtiquetaRow`): perda = o % Loss padrão da loja (loss-geral T9; ausente = 0, como antes) e custo
+ * previsto da etiqueta já COM a perda.
+ */
 export function linhasParaRascunho(
   linhas: InsumoPadraoLinha[],
   etiquetaMap: Record<string, EtiquetaInfo>,
+  lossPadrao?: number,
 ): ModeloEtiquetaRow[] {
   return linhas.map((l) =>
     recomputeEtiqueta(
@@ -38,7 +43,7 @@ export function linhasParaRascunho(
         etiqueta_id: l.etiqueta_id,
         cor_id: l.cor_id,
         consumo: l.consumo,
-        loss_percent: 0,
+        loss_percent: lossInicial(lossPadrao),
         custo_previsto: 0,
       },
       etiquetaMap,
@@ -69,20 +74,23 @@ export function payloadInsumosIniciais(rows: ModeloEtiquetaRow[]): PayloadInsumo
  * M3 (fix round 1) — confere o rascunho de insumos do Dialog "Novo Modelo" ANTES do INSERT, com mensagem por campo (a RPC só recusaria
  * depois de o card existir). Linha totalmente vazia (sem insumo, consumo 0, perda 0) é descartada; sem insumo mas com valor pede para
  * escolher o insumo. Devolve as linhas do payload (quando não há problema) e a lista de problemas em PT-BR.
+ * loss-geral T9: `lossPadrao` = a perda com que a linha "+ insumo" NASCE — perda igual a ela numa linha sem insumo e sem consumo é "linha vazia que ficou
+ * como nasceu" (descartada em silêncio, como a de perda 0 era), não valor digitado. Ausente = 0 (a regra de sempre).
  */
-export function validarInsumosRascunho(rows: ModeloEtiquetaRow[]): {
+export function validarInsumosRascunho(rows: ModeloEtiquetaRow[], lossPadrao?: number): {
   linhas: PayloadInsumoInicial[];
   problemas: string[];
 } {
   const problemas: string[] = [];
   const linhas: PayloadInsumoInicial[] = [];
+  const perdaDeNascimento = lossInicial(lossPadrao);
   let n = 0;
   rows.forEach((r, i) => {
     const consumo = Number(r.consumo) || 0;
     const perda = Number(r.loss_percent) || 0;
     const nome = `Insumo ${i + 1}`;
     if (!r.etiqueta_id) {
-      if (consumo !== 0 || perda !== 0)
+      if (consumo !== 0 || (perda !== 0 && perda !== perdaDeNascimento))
         problemas.push(`${nome}: escolha o insumo (ou remova a linha).`);
       return;
     }
@@ -145,19 +153,22 @@ export async function gravarInsumosIniciaisDoCard(o: {
 }
 
 /**
- * "Criar vários cards": para cada card criado (todos internos), grava a lista normalizada da loja (perda 0). Sequencial; uma
- * falha (erro da RPC ou exceção de rede) NÃO para as outras — vira entrada em `falhas`.
+ * "Criar vários cards": para cada card criado (todos internos), grava a lista normalizada da loja com a perda = o % Loss padrão da loja
+ * (loss-geral T9; ausente/carregando/erro = 0, como antes). Sequencial; uma falha (erro da RPC ou exceção de rede) NÃO para as outras — vira
+ * entrada em `falhas`.
  */
 export async function aplicarInsumosPadraoEmLote(
   ids: string[],
   linhas: InsumoPadraoLinha[],
   rpc: RpcFn,
+  lossPadrao?: number,
 ): Promise<{ aplicados: number; falhas: { id: string; erro: unknown }[] }> {
   const falhas: { id: string; erro: unknown }[] = [];
   if (linhas.length === 0 || ids.length === 0) return { aplicados: 0, falhas };
+  const perda = lossInicial(lossPadrao);
   const payload: PayloadInsumoInicial[] = linhas
     .slice(0, LIMITE_INSUMOS_INICIAIS)
-    .map((l) => ({ ...l, loss_percent: 0 }));
+    .map((l) => ({ ...l, loss_percent: perda }));
   let aplicados = 0;
   for (const id of ids) {
     try {

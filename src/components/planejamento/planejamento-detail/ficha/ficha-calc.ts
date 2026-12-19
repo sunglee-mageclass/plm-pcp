@@ -3,6 +3,7 @@
 // ModeloDetailPanel.tsx), que fica INTOCADO até a F5 (decisão travada 8). Cada bloco cita a faixa
 // de origem. Sem React e sem Supabase — testadas em tests/unit/ficha-calc.test.ts.
 import { somaCustosAdicionais } from "@/lib/custo";
+import { lossInicial } from "@/lib/loss-qtd";
 import {
   makeEmptyBlocks,
   type AviamentoRow,
@@ -587,13 +588,36 @@ export function artigosTecidoPrincipais(blocks: TecidoBlock[]): string[] {
   return blocks.filter((b) => b.tipo === "tecido" && !!b.artigo_id).sort((a, b) => a.numero - b.numero).map((b) => b.artigo_id as string);
 }
 
-/** BOM inicial = Tecido 1..3 só com o artigo (o Dev só mostra 3 blocos por tipo). */
-export function blocosTecidosIniciais(artigoIds: string[]): TecidoPayload[] {
+/** BOM inicial = Tecido 1..3 só com o artigo (o Dev só mostra 3 blocos por tipo). `lossPadrao` = % Loss padrão da loja (loss-geral T9): a linha NASCE com ele; ausente = 0. */
+export function blocosTecidosIniciais(artigoIds: string[], lossPadrao?: number): TecidoPayload[] {
   return artigoIds.filter(Boolean).slice(0, 3).map((artigo_id, i) => ({
     artigo_id, numero: i + 1, tipo: "tecido",
-    consumo: 0, loss_percent: 0, custo_previsto: 0,
+    consumo: 0, loss_percent: lossInicial(lossPadrao), custo_previsto: 0,
     variantes: [], multiplicadores: [], complementas: [], oc_links: [],
   }));
+}
+
+// ── Linha NOVA nasce com o % Loss padrão da loja (loss-geral T9, spec §4.3) ────────────────────────
+// Só onde a linha é CRIADA — a carga (`hidratar*`: `Number(x ?? 0)`) e o CAD (`loss_percent_cad` nasce 0) NÃO passam por aqui, e cópia
+// (Replicar/Duplicar/Importar de modelo) mantém o loss da origem. `lossPadrao` ausente (carregando/erro/loja sem padrão) = 0, como antes.
+/** "+ linha" de Aviamentos no Sheet. */
+export function aviamentoNovo(lossPadrao?: number): AviamentoRow {
+  return { aviamento_id: null, variante_aviamento_id: null, consumo: 0, loss_percent: lossInicial(lossPadrao), custo_previsto: 0 };
+}
+/** "+ linha" de Insumos no Sheet e "+ insumo" do "+ Novo". */
+export function insumoNovo(lossPadrao?: number): ModeloEtiquetaRow {
+  return { etiqueta_id: null, cor_id: null, consumo: 0, loss_percent: lossInicial(lossPadrao), custo_previsto: 0 };
+}
+/**
+ * Bloco de tecido do Sheet: as vagas existem desde sempre (`makeEmptyBlocks`), então "nascer" = escolher o 1º artigo num bloco VAZIO. Devolve o patch com
+ * o padrão em `loss_percent` SÓ nesse caso: bloco que já tem artigo (troca), patch que já traz a perda, bloco vazio com perda já digitada (o campo é
+ * editável antes do artigo) e loja sem padrão (0/ausente) devolvem o MESMO patch (mesma referência) — nenhum efeito colateral novo.
+ */
+export function comLossDeNascimento(atual: Pick<TecidoBlock, "artigo_id" | "loss_percent">, patch: Partial<TecidoBlock>, lossPadrao?: number): Partial<TecidoBlock> {
+  const padrao = lossInicial(lossPadrao);
+  if (padrao <= 0 || !patch.artigo_id || patch.loss_percent !== undefined) return patch;
+  if (atual.artigo_id || (atual.loss_percent || 0) !== 0) return patch;
+  return { ...patch, loss_percent: padrao };
 }
 
 // ── Selos e pools ────────────────────────────────────────────────────────────────────────────

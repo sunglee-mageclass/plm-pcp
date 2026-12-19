@@ -55,8 +55,10 @@ import { useIntegracaoEstado } from "@/hooks/useIntegracaoEstado";
 import { TEXTO_PRECO_TRAVADO, TEXTO_SKU_TRAVADO, colunasTravadas, textoExcluirTravado } from "@/lib/integracao/trava";
 import { TamanhoEmToggle } from "@/components/shared/TamanhoEmToggle";
 import { tipoEfetivo } from "@/lib/tamanho-exibicao";
+import { lossInicial } from "@/lib/loss-qtd";
 
-function novoMaterial(existentes: PtMaterial[], tipo: "tecido" | "forro"): PtMaterial {
+// loss-geral T9: `lossPadrao` = % Loss padrão da loja (o Plan. Tecido lê UMA vez e passa ao card): o material NOVO nasce com ele; ausente (carregando/erro/loja sem padrão) = 0.
+export function novoMaterial(existentes: PtMaterial[], tipo: "tecido" | "forro", lossPadrao?: number): PtMaterial {
   // numero = MAX(numero do mesmo tipo) + 1 — NUNCA por CONTAGEM. O material vindo do BOM (partição
   // por artigo real em PlanTecidoSheet.modelosReais) pode chegar com numero NÃO-contíguo por tipo
   // (ex.: dois blocos do MESMO forro colapsam num material só que herda o numero do 1º bloco na
@@ -66,7 +68,7 @@ function novoMaterial(existentes: PtMaterial[], tipo: "tecido" | "forro"): PtMat
   // NÃO o load-com-buraco). max+1 é seguro para qualquer configuração de numero (contígua ou com buraco).
   const maxNum = existentes.reduce((mx, m) => (m.tipo === tipo ? Math.max(mx, Number(m.numero) || 0) : mx), 0);
   const numero = maxNum + 1;
-  return { artigo_id: null, tipo, numero, consumo: 0, loss_percent: 0, ordem: existentes.length, variantes: [] };
+  return { artigo_id: null, tipo, numero, consumo: 0, loss_percent: lossInicial(lossPadrao), ordem: existentes.length, variantes: [] };
 }
 
 // Renumera `numero` 1..n POR TIPO (tecido/forro), preservando a ordem relativa — mesmo padrão já
@@ -226,6 +228,7 @@ export function ModelCard({
   statusEfetivo,
   onStatus,
   estadoUi,
+  lossPadrao,
 }: {
   slot: PtSlot;
   onChange: (s: PtSlot) => void;
@@ -296,6 +299,8 @@ export function ModelCard({
   /** E1 delta da sobra (§13.3/§13.7): a base do servidor + os nomes de quem confirmou a sobra / colocou o total (`useNomesUsuarios` sobre todos os `*_por` da árvore, 1 consulta no Sheet) + a data no fuso da loja — as mensagens
    *  da cor ("Sobram X peças…", "Confirmado por …", "… não se encaixa …") nascem daqui. Ausente = sem base nem nomes. */
   estadoUi?: EstadoCorUi;
+  /** loss-geral T9 — % Loss padrão da loja (lido uma vez pela Sheet): "+ tecido"/"+ forro" criam o material com ele. Ausente = 0 (como antes). */
+  lossPadrao?: number;
 }) {
   const qc = useQueryClient();
   const [openLocal, setOpenLocal] = useState(defaultOpen ?? false);
@@ -1025,7 +1030,7 @@ export function ModelCard({
                           onClick={() =>
                             onChange({
                               ...slot,
-                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "tecido")],
+                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "tecido", lossPadrao)],
                             })
                           }
                         >
@@ -1037,7 +1042,7 @@ export function ModelCard({
                           onClick={() =>
                             onChange({
                               ...slot,
-                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "forro")],
+                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "forro", lossPadrao)],
                             })
                           }
                         >

@@ -212,6 +212,9 @@ export type UsePlanejamentoSaveArgs = {
   /** urg R2 T12 — rascunho da seção "Insumos" do Dialog "Novo Modelo" (pré-preenchido com os insumos padrão da loja). Lido SÓ no INSERT real
    *  do card novo interno; espelho SÍNCRONO (o mutationFn não fecha sobre render velho). Ausente/vazio => nada a gravar. */
   insumosIniciaisRef?: RefObject<ModeloEtiquetaRow[]>;
+  /** loss-geral T9 — % Loss padrão da loja (espelho SÍNCRONO, lido NA HORA do Salvar): o BOM inicial dos tecidos do card NOVO nasce com ele, e o "+ insumo"
+   *  vazio que nasceu com ele não conta como "valor digitado sem insumo" na conferência do rascunho. Ausente/undefined = 0 (como antes). Só o INSERT do card novo lê. */
+  lossPadraoRef?: RefObject<number | undefined>;
   /** R9 (Peça Teste) — API da seção para o Salvar: etapa NOVA logo depois da M.O. (antes do `marcar_revisao_por_mudanca`). Ausente = inerte
    *  (o Salvar fica idêntico ao de antes). */
   pecaTeste?: PecaTesteSave;
@@ -250,7 +253,7 @@ export function usePlanejamentoSave({
   setEnviada, setLancado,
   moLinhasRef, moBaseRef, setMoLinhasBase,
   gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda, gradeCompradoPeloBom,
-  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, pecaTeste, somentePecaTeste, revendaSaveRef,
+  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, lossPadraoRef, pecaTeste, somentePecaTeste, revendaSaveRef,
 }: UsePlanejamentoSaveArgs) {
   // Permissão de preço (Task 5): atacado do IMPORTADO (grava como preço FIXO pela RPC) = chave de atacado E editar o Planejamento (espelho do `podeEditarPreco`).
   // Equipe por linha (Task 6): sem a ref (chamador antigo/teste) cai num conjunto próprio — o merge por linha simplesmente não vê toques.
@@ -756,7 +759,7 @@ export function usePlanejamentoSave({
             ...(await executarPassosPosCriacao([
               ...(ehOrigemComprada(d.origem)
                 ? []
-                : [{ etapa: "tecidos" as const, run: () => gravarTecidosIniciais(idCriado, d.tecidos_planejados) }]),
+                : [{ etapa: "tecidos" as const, run: () => gravarTecidosIniciais(idCriado, d.tecidos_planejados, lossPadraoRef?.current) }]),
               {
                 etapa: "insumos" as const,
                 run: () =>
@@ -1588,7 +1591,7 @@ export function usePlanejamentoSave({
     // M3 (fix round 1) — card NOVO interno: confere os insumos do rascunho ANTES do INSERT (valor que a RPC recusaria só seria
     // descoberto com o card já criado). Nenhum INSERT sai se algo estiver fora da faixa.
     if (!isEdit && !criadoIdRef.current && !ehOrigemComprada(draftLiveRef.current?.origem)) {
-      const { problemas } = validarInsumosRascunho(insumosIniciaisRef?.current ?? []);
+      const { problemas } = validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current);
       if (problemas.length > 0) {
         toast.error(problemas.length > 1 ? `${problemas[0]} (e mais ${problemas.length - 1} problema${problemas.length - 1 === 1 ? "" : "s"} nos insumos)` : problemas[0]);
         return;

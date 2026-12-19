@@ -72,6 +72,7 @@ import { ProdutoRelacionadoSetor } from "@/components/planejamento/ProdutoRelaci
 import { useOrcamento } from "@/components/otb/orcamento";
 import { ehOrigemComprada } from "@/lib/origem";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useLossPadrao } from "@/hooks/useLossPadrao";
 import { useKeywordsLoja } from "@/hooks/useKeywordsLoja";
 import { useInsumosNovosRascunho } from "@/components/planejamento/planejamento-detail/useInsumosPadrao";
 import { estadoSecaoInsumosNovo, LIMITE_INSUMOS_INICIAIS, textoOrfaosInsumosPadrao } from "@/lib/insumos-iniciais";
@@ -140,7 +141,7 @@ import { SeloObservacoesBadge, SeloProvaBadge, SeloRelacionadoBadge } from "@/co
 import { BomSecoes, AvisoDistribuicao } from "@/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes";
 import { baseCustoPlanejamento, baseMarkupComMO, estimativaComCustosAdicionais, moEmbutidaDoCusto, previstoDaFicha } from "@/components/planejamento/planejamento-detail/custo-base";
 import { somaCustosAdicionais } from "@/lib/custo";
-import { artigosTecidoPrincipais } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
+import { artigosTecidoPrincipais, insumoNovo } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { gravarTecidosIniciais, gravarBomCompletoDuplicado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { buscarModeloParaCopia } from "@/components/desenvolvimento/importar/useModeloParaCopia";
 import { ehLinhaModelista, equipeTemPessoa, equipeVazia, equipeVisivel, TIPO_MODELISTA, TIPOS_COLABORADOR_FIXOS } from "@/lib/equipe/colaboradores";
@@ -562,6 +563,11 @@ function PlanejamentoDetailConteudo({
     : Number((custoData as any)?.mao_obra_previsto) || 0;
   const maoObraPlanejada = maoObraDevLive;
 
+  // loss-geral T9 — % Loss padrão da loja: a linha NOVA (+ aviamento, + insumo, 1º artigo do bloco, "+ Novo") nasce com ele. Lido UMA vez aqui e passado por
+  // parâmetro a quem cria linha; `undefined` (carregando/erro) = nasce 0, como antes. O espelho em ref é para o Salvar do card novo ler o valor NA HORA (mutationFn).
+  const lossPadrao = useLossPadrao();
+  const lossPadraoRef = useRef(lossPadrao);
+  lossPadraoRef.current = lossPadrao;
   // F3.2 — BOM do Desenvolvimento no Sheet (Tecidos/Aviamentos/Insumos/Grade + custos do BOM). Hook SEMPRE
   // chamado (regra dos hooks); inerte no card novo, no comprado e sem `canView("criacao_desenvolvimento")`.
   // Trava ÚNICA (R2 do G-plano conjunto): `motivoTravaDev` vem da F3.1 (declarado logo depois das permissões, antes
@@ -582,6 +588,7 @@ function PlanejamentoDetailConteudo({
     tamanhoTipo: draft.tamanho_tipo,
     // E1 (delta da sobra) — a proporção do card como o SERVIDOR a tem: a confirmação da sobra só vale com a MESMA proporção.
     proporcoesBase: baseRef.current?.draft.proporcoes ?? null,
+    lossPadrao,
   });
   // F3.2 (Task 13) — espelho SÍNCRONO de `ficha` p/ o Duplicar: a `mutationFn` faz um `await` (busca da
   // versão máxima) ANTES de ler `ficha.carregado`/`ficha.estado` — mesma classe de risco que o `fichaRef`
@@ -895,7 +902,7 @@ function PlanejamentoDetailConteudo({
   const {
     padrao: insumosPadrao, rows: insumosNovos, setRows: setInsumosNovos, rowsRef: insumosNovosRef,
     dirty: insumosNovosDirty0, mudarLinha: mudarInsumoNovo,
-  } = useInsumosNovosRascunho(!isEdit);
+  } = useInsumosNovosRascunho(!isEdit, lossPadrao);
   const secaoInsumosNovo = estadoSecaoInsumosNovo({
     isEdit, origem: draft.origem, carregando: insumosPadrao.carregando, erro: insumosPadrao.erro, lojaPronta: !!tenantIdAtivo,
   });
@@ -1208,6 +1215,7 @@ function PlanejamentoDetailConteudo({
     gradeCompradoPeloBom: origemComprado === "importado",
     qc, onSaved: aoSalvar, onCreated, ficha: ficha.save, resetDraftBaseline,
     insumosIniciaisRef: insumosNovosRef,
+    lossPadraoRef,
     // R9 — Peça Teste: etapa do Salvar logo DEPOIS da M.O.; `somentePecaTeste` = quem só edita a seção (grava SÓ ela, sem tocar o resto do card).
     pecaTeste: pt.pecaTesteSave,
     somentePecaTeste: perm.sheetSomenteLeitura && podeEditarPT,
@@ -2206,7 +2214,7 @@ function PlanejamentoDetailConteudo({
                     etiquetas={insumosPadrao.etiquetaOpts}
                     etiquetaMap={insumosPadrao.etiquetaMap}
                     onChangeRow={mudarInsumoNovo}
-                    onAdd={() => setInsumosNovos((rs) => (rs.length >= LIMITE_INSUMOS_INICIAIS ? rs : [...rs, { etiqueta_id: null, cor_id: null, consumo: 0, loss_percent: 0, custo_previsto: 0 }]))}
+                    onAdd={() => setInsumosNovos((rs) => (rs.length >= LIMITE_INSUMOS_INICIAIS ? rs : [...rs, insumoNovo(lossPadrao)]))}
                     onRemove={(idx) => setInsumosNovos((rs) => rs.filter((_, i) => i !== idx))}
                   />
                 </div>

@@ -186,6 +186,8 @@ export function useFichaTecnica(a: {
   tamanhoTipo?: TamanhoTipo | null;
   /** E1 (delta da sobra) — a proporção do card como o SERVIDOR a tem (`baseRef.current?.draft.proporcoes`): a confirmação da sobra só vale com a MESMA proporção. Omitido/nulo = não conferida. */
   proporcoesBase?: Record<string, number> | null;
+  /** loss-geral T9 — % Loss padrão da loja (lido UMA vez por `PlanejamentoDetail`, `useLossPadrao`): repassado ao `useFichaBom` p/ a linha NOVA nascer com ele. Omitido/undefined = 0 (como antes). */
+  lossPadrao?: number;
 }) {
   const qc = useQueryClient();
   const { canView, canEdit } = useAuth();
@@ -285,6 +287,7 @@ export function useFichaTecnica(a: {
     // Fix I-1 — grade EXTERNA (comprado) não usa isto (`ModeloGradeSection`/Tecido 1 nem entram); interno passa o
     // "Tamanho em" do rascunho.
     tamanhoTipo: a.isComprado ? null : a.tamanhoTipo,
+    lossPadrao: a.lossPadrao,
   });
   /**
    * R5a (re-check do guardião) — a CARGA (useFichaBom) chegou com o BOM local JÁ tocado: ela não sobrescreve
