@@ -1,0 +1,399 @@
+// Manual × "Salvar a Explosão depois de enviada refaz a baixa" (Deploy B, Task 4; plano docs/superpowers/plans/2026-12-18-baixa-salvar-explosao-enviada.md).
+// O texto do Manual descreve o que as telas e o servidor FAZEM de verdade, conferido no código (ExplosaoDetail, explosao-baixa, explosao, erro-mensagem) e na migration 700000:
+//  · Explosão › Como usar: "Salvar depois de enviado" (quando pergunta, o que a janela mostra, o que acontece ao confirmar e ao cancelar), "O que a janela confere antes de salvar",
+//    "Reenviar para PCP" e "Onde fica o registro da mudança" (a Auditoria: quem, quando, antes e depois); "Vazio, 0 e conferido" ganha o escopo (antes e depois do envio) e a regra do tecido (vazio vale 0);
+//  · Explosão › Situação: "Baixa diferente da metragem" (o aviso, o Reenviar que acerta, nada é corrigido sozinho, produtos antigos);
+//  · Estoque de Tecido, de Aviamento e de Insumo: de onde vem a baixa e que ela é refeita (tecido) ou acompanha o número informado (aviamento e insumo).
+// NÃO existe página da Auditoria no Manual desta branch (a Auditoria nova traz a dela, Task 9 da frente): o registro fica descrito na página da Explosão.
+// Não promete o que não foi construído: o aviso "o saldo não cobre" NÃO sai antes de confirmar (só o resultado, depois de salvar).
+// Padrão de `manual-loss-geral.test.ts` / `manual-lacrado-trava-grade.test.ts`: ajudantes por verbete, guarda de jargão, parágrafo curto, sem travessão e "o Manual × as telas".
+// Quem lê é a equipe da confecção: português simples, sem nome de função, tabela ou migration.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
+import type { Bloco } from "@/components/shared/manual/tipos";
+import { ROTULO_BAIXA_DIFERENTE, linhasBaixaDiferente } from "@/lib/explosao";
+import { avisosDaSituacao, mudancaDeEstoque, resumoConfirmacao, ROTULO_VERBO_BAIXA, valorDoRegistroDaBaixa } from "@/lib/explosao-baixa";
+import { textoFaltamConferir } from "@/lib/explosao-conferencia";
+import {
+  TEXTO_AUDITORIA_OBRIGATORIA,
+  TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA,
+  TEXTO_EXPLOSAO_MUDA_BAIXA,
+  TEXTO_EXPLOSAO_REV_OBRIGATORIA,
+} from "@/lib/erro-mensagem";
+
+const EXP = "producao_explosao";
+const OC_TEC = "entrada_oc_tecido";
+const AVI = "entrada_oc_aviamento";
+const INS = "entrada_oc_insumo";
+
+const secao = (pageKey: string, id: string) => conteudoDaTela(pageKey).find((s) => s.id === id);
+const verbete = (pageKey: string, secaoId: string, campo: string) => secao(pageKey, secaoId)?.campos?.find((c) => c.campo === campo);
+const textosDe = (blocos: Bloco[]): string[] => {
+  const out: string[] = [];
+  for (const b of blocos) {
+    if (b.tipo === "p") out.push(b.texto);
+    else if (b.tipo === "lista" || b.tipo === "passos") out.push(...b.itens);
+  }
+  return out;
+};
+const ajuda = (pageKey: string, secaoId: string, campo: string): string => {
+  const v = verbete(pageKey, secaoId, campo);
+  expect(v, `${pageKey} › ${secaoId} › ${campo}`).toBeTruthy();
+  return textosDe(v!.ajuda).join("\n");
+};
+
+// Os verbetes que esta frente escreve ou reescreve: a guarda de jargão, de frase curta e de travessão vale para TODOS.
+const VERBETES: Array<[string, string, string]> = [
+  [EXP, "como-usar", "conferencia"],
+  [EXP, "como-usar", "salvar_enviado"],
+  [EXP, "como-usar", "janela_confere"],
+  [EXP, "como-usar", "reenviar"],
+  [EXP, "como-usar", "registro_baixa"],
+  [EXP, "situacao", "baixa_diferente"],
+  [EXP, "separar-enviar", "metragem"],
+  [OC_TEC, "estoque", "baixa_corte"],
+  [AVI, "estoque", "fisico"],
+  [INS, "estoque", "baixa_explosao"],
+];
+// Os verbetes NOVOS (a citação entre aspas de cada um tem de existir na tela).
+const NOVOS = VERBETES.filter(([p, s, c]) => !(p === EXP && s === "como-usar" && c === "conferencia") && !(p === EXP && s === "separar-enviar") && !(p === AVI));
+
+const lerTela = (rel: string) => readFileSync(fileURLToPath(new URL("../../" + rel, import.meta.url)), "utf8");
+const DETAIL = lerTela("src/components/producao/explosao/ExplosaoDetail.tsx");
+// O que o usuário LÊ na tela e no aviso: o corpo das telas e os textos que elas importam.
+const CORPUS = [
+  DETAIL,
+  lerTela("src/components/producao/explosao/ExplosaoAviamentosSection.tsx"),
+  lerTela("src/components/producao/explosao/ExplosaoInsumosSection.tsx"),
+  lerTela("src/components/producao/explosao/BotoesUsarPlanejada.tsx"),
+  lerTela("src/components/producao/explosao/SituacaoChip.tsx"),
+  lerTela("src/components/producao/explosao/BaixaDiferenteChip.tsx"),
+  lerTela("src/lib/explosao-baixa.ts"),
+  lerTela("src/lib/explosao.ts"),
+  lerTela("src/lib/erro-mensagem.ts"),
+  lerTela("src/lib/estoque-extrato.ts"),
+  lerTela("src/routes/_authenticated/admin/auditoria.tsx"),
+].join("\n");
+
+describe("Manual × baixa ao salvar a Explosão: os verbetes existem, nos lugares certos", () => {
+  it("Explosão › Como usar ganha 'Salvar depois de enviado', 'O que a janela confere antes de salvar', 'Reenviar para PCP' e 'Onde fica o registro da mudança' (depois de 'reprocessar')", () => {
+    const chaves = (secao(EXP, "como-usar")?.campos ?? []).map((c) => c.campo);
+    for (const c of ["salvar_enviado", "janela_confere", "reenviar", "registro_baixa"]) expect(chaves, c).toContain(c);
+    expect(chaves.indexOf("salvar_enviado")).toBeGreaterThan(chaves.indexOf("reprocessar"));
+    expect(verbete(EXP, "como-usar", "salvar_enviado")?.rotulo).toBe("Salvar depois de enviado");
+    expect(verbete(EXP, "como-usar", "janela_confere")?.rotulo).toBe("O que a janela confere antes de salvar");
+    expect(verbete(EXP, "como-usar", "reenviar")?.rotulo).toBe("Reenviar para PCP");
+    expect(verbete(EXP, "como-usar", "registro_baixa")?.rotulo).toBe("Onde fica o registro da mudança");
+  });
+
+  it("os passos do 'enviar-corte' seguem os mesmos (o 1º bloco 'passos' não foi tocado)", () => {
+    const v = verbete(EXP, "como-usar", "enviar-corte");
+    const passos = v!.ajuda.find((x) => x.tipo === "passos") as { itens: string[] };
+    expect(passos.itens).toHaveLength(6);
+    expect(passos.itens[4]).toMatch(/Clique em “Enviar para PCP”/);
+  });
+
+  it("Explosão › Situação ganha 'Baixa diferente da metragem', com o rótulo da tela", () => {
+    const v = verbete(EXP, "situacao", "baixa_diferente");
+    expect(v?.rotulo).toBe(ROTULO_BAIXA_DIFERENTE);
+    expect(v?.quando).toBe("só produto já enviado");
+  });
+
+  it("Estoque: tecido ganha 'De onde vem a baixa do corte'; insumo ganha 'De onde vem a baixa da Explosão'; aviamento segue com os 3 campos de sempre", () => {
+    const tec = (secao(OC_TEC, "estoque")?.campos ?? []).map((c) => c.campo);
+    expect(tec.slice(0, 2)).toEqual(["fisico", "baixa_corte"]);
+    expect(tec).toContain("reservado");
+    expect(tec).toContain("previsto");
+    expect(tec).toContain("historico");
+    expect(((secao(INS, "estoque")?.campos ?? []).map((c) => c.campo))).toEqual(["baixa_explosao"]);
+    // `manual-loss-geral.test.ts` exige exatamente estes 3 e nenhuma palavra "insumo" na seção do aviamento
+    expect((secao(AVI, "estoque")?.campos ?? []).map((c) => c.campo)).toEqual(["fisico", "reservado", "previsto"]);
+    expect(JSON.stringify(secao(AVI, "estoque"))).not.toMatch(/insumo/i);
+  });
+});
+
+describe("Manual × baixa ao salvar a Explosão: Salvar depois de enviado", () => {
+  const a = () => ajuda(EXP, "como-usar", "salvar_enviado");
+
+  it("o botão: 'Editar', depois 'Salvar'; deixa de ser 'Salvar rascunho' porque agora pode mexer no estoque (os mesmos rótulos da tela)", () => {
+    expect(a()).toMatch(/clique em “Editar”, mude os números e clique em “Salvar”/);
+    expect(a()).toMatch(/O botão não se chama mais “Salvar rascunho”/);
+    expect(a()).toMatch(/o Salvar pode mexer no estoque/);
+    // a tela: produto enviado = "Salvar"; não enviado = "Salvar rascunho"
+    expect(DETAIL).toContain('jaEnviado ? "Salvar" : "Salvar rascunho"');
+    expect(DETAIL).toContain('aria-label="Editar"');
+  });
+
+  it("quando pergunta: só o que mexe no estoque (metragem por cor, 'A separar/enviar' de aviamento e de insumo); sem isso, salva como sempre, sem pergunta, sem refazer, sem registro", () => {
+    expect(a()).toMatch(/a metragem de cada cor de tecido, o “A separar\/enviar” de cada aviamento e o “A separar\/enviar” de cada insumo/);
+    expect(a()).toMatch(/Se nada disso mudou, o Salvar funciona como sempre: não pergunta nada, não mexe no estoque e não grava registro de baixa/);
+  });
+
+  it("o que a janela mostra: 'Isto muda a baixa de estoque', só o que mudou, por bloco, 'de … para …', vazio escrito 'vazio' e a nota do tecido (a mesma da tela)", () => {
+    expect(DETAIL).toContain("Isto muda a baixa de estoque");
+    expect(a()).toMatch(/abre a janela “Isto muda a baixa de estoque”/);
+    expect(a()).toMatch(/só o que mudou, em blocos \(Tecido, Aviamentos e Insumos\)/);
+    expect(a()).toMatch(/linhas “de … para …”/);
+    expect(a()).toMatch(/Quantidade vazia aparece escrita como “vazio”/);
+    // os blocos e a nota saem da MESMA função que monta a janela
+    const m = mudancaDeEstoque(
+      { tecido: [{ chave: "t", rotulo: "Linho", valor: 1 }], aviamentos: [{ chave: "a", rotulo: "Botão", valor: 1 }], insumos: [{ chave: "i", rotulo: "Etiqueta", valor: null }] },
+      { tecido: { t: 2 }, aviamentos: { a: 2 }, insumos: { i: 3 } },
+    );
+    const blocos = resumoConfirmacao(m);
+    expect(blocos.map((b) => b.titulo)).toEqual(["Tecido", "Aviamentos", "Insumos"]);
+    expect(blocos[0].nota).toBe("A baixa de tecido será refeita.");
+    expect(a()).toContain(`“${blocos[0].nota}”`);
+    expect(blocos[2].linhas[0]).toBe("Etiqueta — de vazio para 3");
+  });
+
+  it("ao confirmar: 'Salvar e mudar a baixa', a baixa de tecido é refeita do zero, não soma, a tela continua aberta e travada; a mensagem de sucesso é a da tela", () => {
+    expect(DETAIL).toContain("Salvar e mudar a baixa");
+    expect(DETAIL).toContain("Salvo — baixa de estoque refeita");
+    expect(a()).toMatch(/clique em “Salvar e mudar a baixa”/);
+    expect(a()).toMatch(/refaz a baixa de tecido do zero, com a metragem nova\. Ela não soma com a anterior/);
+    expect(a()).toMatch(/A tela continua aberta e volta a ficar travada/);
+    expect(a()).toMatch(/“baixa de estoque refeita”/);
+  });
+
+  it("falta de saldo: baixa o que há, anota a falta, a mensagem é a da tela, o aviso SÓ vem depois de salvar (não existe aviso antes de confirmar) e a falta é recalculada", () => {
+    expect(DETAIL).toContain("Salvo, mas faltou estoque");
+    expect(DETAIL).toMatch(/faltaram \$\{/);
+    expect(a()).toMatch(/baixa o que há e anota a falta, como no envio/);
+    expect(a()).toMatch(/“Salvo, mas faltou estoque” e quanto faltou de cada cor/);
+    expect(a()).toMatch(/Esse aviso só aparece depois de salvar/);
+    expect(a()).not.toMatch(/avisa antes|antes de confirmar, a janela avisa/i);
+    expect(a()).toMatch(/some se agora há tecido, diminui se a metragem diminuiu e aumenta se ela aumentou/);
+  });
+
+  it("ao cancelar: nada é salvo, o estoque não muda e o que foi digitado continua na tela", () => {
+    expect(DETAIL).toContain("<AlertDialogCancel>Cancelar</AlertDialogCancel>");
+    expect(a()).toMatch(/Se clicar em “Cancelar”, nada é salvo e o estoque não muda\. O que você digitou continua na tela/);
+  });
+
+  it("a recusa do servidor: a frase da tela entre aspas, 'nada é salvo' e 'salve de novo'; tela desatualizada e conexão que caiu também usam as frases da tela", () => {
+    expect(a()).toContain(`“${TEXTO_EXPLOSAO_MUDA_BAIXA}”`);
+    expect(TEXTO_EXPLOSAO_MUDA_BAIXA).toBe("Esta Explosão já foi enviada e a mudança altera a baixa de estoque. Salve de novo para confirmar.");
+    expect(a()).toMatch(/Nada é salvo\. Salve de novo e a janela mostra os números atuais/);
+    expect(TEXTO_EXPLOSAO_REV_OBRIGATORIA).toMatch(/^Esta tela está desatualizada/);
+    expect(a()).toMatch(/“Esta tela está desatualizada”, recarregue a página e salve de novo/);
+    expect(TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA).toMatch(/^A conexão caiu na hora de salvar/);
+    expect(a()).toMatch(/“A conexão caiu na hora de salvar”, a mudança pode ter sido salva/);
+  });
+});
+
+describe("Manual × baixa ao salvar a Explosão: o que a janela confere antes de salvar", () => {
+  const a = () => ajuda(EXP, "como-usar", "janela_confere");
+
+  it("os 4 avisos de quem já passou do corte são EXATAMENTE as frases da tela, em destaque, e não impedem de salvar", () => {
+    const frases = avisosDaSituacao({ servico: true, cqPre: true, cqPos: true, lancado: true });
+    expect(frases).toHaveLength(4);
+    for (const f of frases) expect(a(), f).toContain(`“${f}”`.replace(/\.”$/, ".”"));
+    expect(a()).toMatch(/aviso em destaque/);
+    expect(a()).toMatch(/O aviso não impede de salvar/);
+  });
+
+  it("enquanto confere diz 'Conferindo…'; se não conseguir conferir, o botão de confirmar não aparece (a tela trava assim)", () => {
+    expect(DETAIL).toContain("Conferindo se este produto já passou do corte…");
+    expect(DETAIL).toContain("Não foi possível conferir se este produto já passou do corte");
+    expect(a()).toMatch(/“Conferindo se este produto já passou do corte…”/);
+    expect(a()).toMatch(/“Não foi possível conferir se este produto já passou do corte” e o botão de confirmar não aparece/);
+    // salvarPodeConfirmar exige a leitura da situação pronta
+    expect(DETAIL).toMatch(/const salvarPodeConfirmar = situacaoPronta && baixaFaltam\.length === 0 && !nadaASeparar && baixaBlocos\.length > 0/);
+  });
+
+  it("linha vazia: 'Falta conferir 1 linha' / 'Faltam conferir 3 linhas' (a função da tela), vale até para a linha que ninguém tocou, o botão some e a saída é digitar (0 se não vai) ou 'Usar planejada'", () => {
+    expect(textoFaltamConferir(1)).toBe("Falta conferir 1 linha");
+    expect(textoFaltamConferir(3)).toBe("Faltam conferir 3 linhas");
+    expect(a()).toMatch(/“Falta conferir 1 linha” \(ou “Faltam conferir 3 linhas”\)/);
+    expect(a()).toMatch(/mesmo uma que você nem tocou/);
+    expect(a()).toMatch(/O botão de confirmar não aparece/);
+    expect(a()).toMatch(/digite a quantidade de cada uma \(0 se não vai\) ou use “Usar planejada”/);
+    expect(DETAIL).toContain('Cancele, digite a quantidade de cada uma (0 se não vai) ou use "Usar planejada", e salve de novo.');
+  });
+
+  it("com a tela travada a linha vazia aparece 'falta conferir'; tudo em 0 mostra 'Nada a separar' e não deixa confirmar; revenda é a exceção", () => {
+    expect(a()).toMatch(/aparece marcada como “falta conferir”/);
+    expect(lerTela("src/components/producao/explosao/ExplosaoAviamentosSection.tsx")).toContain("— falta conferir");
+    expect(lerTela("src/components/producao/explosao/ExplosaoInsumosSection.tsx")).toContain("— falta conferir");
+    expect(a()).toMatch(/todos em 0, a janela mostra “Nada a separar” e também não deixa confirmar\. Produto de revenda é a exceção/);
+    expect(DETAIL).toContain("const nadaASeparar = !ehRevenda &&");
+  });
+});
+
+describe("Manual × baixa ao salvar a Explosão: Reenviar para PCP e Baixa diferente da metragem", () => {
+  it("Reenviar: refaz a baixa de tecido com a metragem salva, sem somar; com mudança não salva a janela mostra o de-para; exige tudo informado", () => {
+    const a = ajuda(EXP, "como-usar", "reenviar");
+    expect(DETAIL).toContain("Mudanças que ainda não foram salvas e que este envio também grava:");
+    expect(DETAIL).toContain('{jaEnviado ? "Reenviar" : "Enviar"} para PCP');
+    expect(a).toMatch(/o botão do envio vira “Reenviar para PCP”/);
+    expect(a).toMatch(/refeita com a metragem que está salva\. Ela é refeita, não somada/);
+    expect(a).toContain("“Mudanças que ainda não foram salvas e que este envio também grava:”");
+    expect(a).toMatch(/também exige tudo informado: com linha vazia, a janela lista as que faltam e o botão não aparece/);
+  });
+
+  it("Baixa diferente: o rótulo e a linha da faixa são os da tela; nada é corrigido sozinho; o Reenviar acerta; produtos antigos podem ter o aviso; leitor vê sem o botão", () => {
+    const a = ajuda(EXP, "situacao", "baixa_diferente");
+    const linhas = linhasBaixaDiferente({
+      cad_id: "c", modelo_id: "m",
+      cores: [{ variante: "Preto", variante_tecido_id: "v1", enviada: 100, baixada: 80, falta: 10, diferenca: 10 }],
+    });
+    expect(linhas[0].texto).toBe("Preto: metragem 100 m, baixada 80 m, falta 10 m");
+    expect(a).toContain(`“${linhas[0].texto}”`);
+    expect(a).toMatch(/Aparece na lista, ao lado da situação do produto, e no alto do produto aberto/);
+    expect(a).toMatch(/O aviso só aparece com diferença de 0,01 m ou mais/);
+    expect(a).toMatch(/enviados antes desta regra, logo no primeiro dia/);
+    expect(a).toMatch(/como o Sheet do produto/);
+    expect(a).toMatch(/O sistema não corrige nada sozinho\. A baixa só muda quando alguém decide/);
+    expect(a).toMatch(/clique em “Reenviar para PCP” na faixa: a baixa de tecido é refeita com essa metragem, sem somar, e fica registrada na Auditoria/);
+    expect(a).toMatch(/Quem só pode ler vê o aviso e a faixa, mas sem o botão/);
+    expect(a).toMatch(/Se a conferência falhar, o aviso não aparece e a tela não mostra erro/);
+    // a tela: a faixa só tem o botão para quem edita; o chip existe na lista e no cabeçalho
+    expect(DETAIL).toMatch(/\{!somenteLeitura && \(\s*<Button[^>]*onClick=\{handleEnviar\}/);
+    expect(DETAIL).toContain("{baixaDif && <BaixaDiferenteChip />}");
+    expect(lerTela("src/routes/_authenticated/entrada-saida.explosao.index.tsx")).toContain("<BaixaDiferenteChip />");
+  });
+});
+
+describe("Manual × baixa ao salvar a Explosão: a Auditoria (quem, quando, antes e depois)", () => {
+  const a = () => ajuda(EXP, "como-usar", "registro_baixa");
+
+  it("os 2 verbos são os do código; cada Salvar confirmado fica como 'Alterou a baixa de estoque' e o Reenviar sem mudança como 'Refez a baixa de estoque'", () => {
+    expect(ROTULO_VERBO_BAIXA.alterou_baixa).toBe("Alterou a baixa de estoque");
+    expect(ROTULO_VERBO_BAIXA.refez_baixa).toBe("Refez a baixa de estoque");
+    expect(a()).toContain(`“${ROTULO_VERBO_BAIXA.alterou_baixa}”`);
+    expect(a()).toContain(`“${ROTULO_VERBO_BAIXA.refez_baixa}”`);
+    expect(a()).toMatch(/quem fez, quando e, em cada linha, o valor de antes e o de depois/);
+    expect(a()).toMatch(/Um Reenviar em que nenhum número mudou fica como/);
+  });
+
+  it("as linhas: tecido por cor (enviado, baixado, faltou), aviamento 'a separar', insumo 'a enviar'; vazio aparece 'vazio' e 0 aparece 0; vai junto a situação do produto", () => {
+    expect(valorDoRegistroDaBaixa("Botão · Preto — a separar", null)).toBe("vazio");
+    expect(valorDoRegistroDaBaixa("Botão · Preto — a separar", 0)).toBe("0");
+    expect(valorDoRegistroDaBaixa("Etiqueta · Azul — a enviar", null)).toBe("vazio");
+    expect(a()).toMatch(/por cor, quanto estava enviado, quanto foi baixado e quanto faltou/);
+    expect(a()).toMatch(/o “a separar” ou o “a enviar”/);
+    expect(a()).toMatch(/Vazio aparece como “vazio”, e 0 aparece como 0/);
+    expect(a()).toMatch(/a situação do produto naquela hora, como serviço lançado, CQ confirmado ou produto lançado/);
+  });
+
+  it("como achar (entidade 'Explosão', que existe na lista da tela) e o que acontece se o registro falhar: nada muda, com a frase da tela", () => {
+    expect(a()).toMatch(/escolha a entidade “Explosão” na Auditoria/);
+    expect(lerTela("src/routes/_authenticated/admin/auditoria.tsx")).toMatch(/^\s*"Explosão",$/m);
+    expect(TEXTO_AUDITORIA_OBRIGATORIA).toBe("Não foi possível registrar quem fez esta mudança, então nada foi salvo. Tente de novo; se continuar, avise o suporte.");
+    expect(a()).toMatch(/Se o registro não puder ser gravado, o Salvar é recusado, a baixa não muda/);
+    expect(a()).toContain("“Não foi possível registrar quem fez esta mudança, então nada foi salvo.”");
+  });
+});
+
+describe("Manual × baixa ao salvar a Explosão: vazio × 0 (aviamento e insumo × metragem do tecido)", () => {
+  const a = () => ajuda(EXP, "como-usar", "conferencia");
+
+  it("segue dizendo: vazio = ninguém conferiu, 0 = conferi e não vai; o Salvar aceita vazio ANTES do envio e só o envio exige tudo (agora com o escopo e a ponte para o Salvar depois de enviado)", () => {
+    expect(a()).toMatch(/Vazio quer dizer que ninguém conferiu/);
+    expect(a()).toMatch(/0 quer dizer “conferi e não vai”/);
+    expect(a()).toMatch(/Antes do envio, dá para salvar com linhas vazias e voltar depois/);
+    expect(a()).not.toMatch(/(^|\n)Dá para salvar com linhas vazias/); // a frase velha, sem o escopo, ficou falsa depois do envio
+    expect(a()).toMatch(/Só o envio para o PCP exige tudo informado/);
+    expect(a()).toMatch(/Depois do envio, o Salvar que muda a baixa também exige \(veja “Salvar depois de enviado”\)/);
+    expect(a()).toMatch(/não dá para trocar um número informado por vazio\. Se o item não vai mais, digite 0/);
+  });
+
+  it("na metragem do tecido, vazio vale 0: não conta como mudança e digitar 5 aparece na janela como 'de 0 m para 5 m'", () => {
+    expect(a()).toMatch(/No tecido a regra é outra: metragem vazia vale 0/);
+    expect(a()).toMatch(/um tecido sem metragem não conta como mudança ao salvar/);
+    // a regra da tela (a mesma da janela): vazio gravado × 0 = sem mudança; 0 → 5 = "de 0 m para 5 m"
+    const base = { tecido: [{ chave: "t", rotulo: "Linho", valor: null }], aviamentos: [], insumos: [] };
+    expect(resumoConfirmacao(mudancaDeEstoque(base, { tecido: { t: 0 } }))).toEqual([]);
+    const linha = resumoConfirmacao(mudancaDeEstoque(base, { tecido: { t: 5 } }))[0].linhas[0];
+    expect(linha).toBe("Linho — de 0 m para 5 m");
+    expect(a()).toContain(`“${linha.split(" — ")[1]}”`);
+    // e no aviamento e no insumo vazio continua diferente de 0
+    expect(resumoConfirmacao(mudancaDeEstoque({ tecido: [], aviamentos: [{ chave: "a", rotulo: "Botão", valor: null }], insumos: [] }, { aviamentos: { a: 0 } }))[0].linhas[0]).toBe("Botão — de vazio para 0");
+    expect(ajuda(EXP, "separar-enviar", "metragem")).toMatch(/não para a metragem: na metragem, vazio vale 0/);
+  });
+
+  it("segue valendo: cada mudança do 'A separar/enviar' vai para a Auditoria com quem fez e quando (o registro da baixa é o do verbete próprio)", () => {
+    expect(a()).toMatch(/a mudança vai para a Auditoria, com quem fez e quando/);
+  });
+});
+
+describe("Manual × baixa ao salvar a Explosão: Estoque (de onde vem cada baixa)", () => {
+  it("Tecido: a baixa do corte vem da Explosão; é refeita do zero no Salvar com mudança (janela) ou no Reenviar, sem somar; falta anotada; pode trocar a OC de origem; Histórico 'Corte (Explosão)'", () => {
+    const a = ajuda(OC_TEC, "estoque", "baixa_corte");
+    expect(a).toMatch(/A baixa de tecido do corte vem da Explosão\. Ela é feita quando o produto é enviado para o PCP/);
+    expect(a).toMatch(/refeita do zero quando alguém salva a Explosão mudando a metragem \(e confirma a janela “Isto muda a baixa de estoque”\) ou clica em “Reenviar para PCP”/);
+    expect(a).toMatch(/Ela não soma com a anterior: o físico não é descontado duas vezes/);
+    expect(a).toMatch(/baixa o que há e anota a falta\. O produto aparece como “Faltou estoque” na Explosão/);
+    expect(a).toMatch(/pode sair de outra OC que não a do primeiro envio/);
+    expect(a).toMatch(/O total baixado segue a metragem\. Muda só de qual OC ele saiu/);
+    expect(a).toMatch(/a linha “Corte \(Explosão\)” mostra a data da última vez em que a baixa foi feita ou refeita/);
+    expect(a).toMatch(/Quem mudou a baixa fica na Auditoria/);
+  });
+
+  it("Aviamento: depois do envio o físico acompanha o número da Explosão (não é refeita do zero como o tecido); a mudança só é salva depois da janela e vai para a Auditoria; Histórico 'Ajuste depois do envio'", () => {
+    const a = ajuda(AVI, "estoque", "fisico");
+    expect(a).toMatch(/Depois do envio, o físico acompanha o número que está na Explosão/);
+    expect(a).toMatch(/Se alguém muda o “A separar\/enviar” e salva, o físico muda junto/);
+    expect(a).toMatch(/essa mudança só é salva depois da janela “Isto muda a baixa de estoque” e fica registrada na Auditoria/);
+    expect(a).toMatch(/aparece como “Ajuste depois do envio”/);
+  });
+
+  it("Insumo: baixa o que foi informado em 'A separar/enviar' ao enviar (0 baixa 0, vazio não baixa; exceção de revenda/importado); depois do envio o físico acompanha o número; 'Ajuste depois do envio'", () => {
+    const a = ajuda(INS, "estoque", "baixa_explosao");
+    expect(a).toMatch(/baixa do estoque o que foi informado em “A separar\/enviar” na Explosão, quando o produto é enviado para o PCP/);
+    expect(a).toMatch(/0 baixa 0, e linha vazia não baixa nada/);
+    expect(a).toMatch(/insumo de revenda ou importado, que antes do envio sai pelas peças recebidas/);
+    expect(a).toMatch(/Depois do envio, se alguém muda esse número e salva a Explosão, o físico muda junto/);
+    expect(a).toMatch(/aparece como “Ajuste depois do envio”/);
+  });
+});
+
+describe("Manual × baixa ao salvar a Explosão: cada frase entre aspas existe na tela (ou é um exemplo conhecido)", () => {
+  // Citações que NÃO estão literais num arquivo de tela: exemplos montados por função (testados acima) e rótulos de linha que só o servidor escreve.
+  const EXEMPLOS = new Set([
+    "de … para …", // o jeito de escrever as linhas da janela ("Rótulo — de X para Y"), montado por `resumoConfirmacao`
+    "Falta conferir 1 linha", "Faltam conferir 3 linhas", // `textoFaltamConferir(1)` e `(3)`
+    "Preto: metragem 100 m, baixada 80 m, falta 10 m", // exemplo da faixa, montado por `linhasBaixaDiferente`
+    "de 0 m para 5 m", // exemplo da janela, montado por `resumoConfirmacao`
+    "a separar", "a enviar", // os finais das linhas do registro da baixa (`valorDoRegistroDaBaixa`)
+    "Salvar depois de enviado", // o título do verbete (checado acima)
+  ]);
+  const citacoes = (t: string): string[] => [...t.matchAll(/“([^”]+)”/g)].map((m) => m[1]);
+
+  for (const [pageKey, secaoId, campo] of NOVOS) {
+    it(`${pageKey} › ${secaoId} › ${campo}`, () => {
+      const faltam: string[] = [];
+      for (const t of textosDe(verbete(pageKey, secaoId, campo)!.ajuda)) {
+        for (const q of citacoes(t)) {
+          if (EXEMPLOS.has(q)) continue;
+          if (!CORPUS.includes(q)) faltam.push(q);
+        }
+      }
+      expect(faltam, `citado no Manual e ausente nas telas: ${faltam.join(" | ")}`).toEqual([]);
+    });
+  }
+});
+
+describe("Manual × baixa ao salvar a Explosão: nenhum jargão, parágrafos curtos, sem travessão", () => {
+  const JARGAO = [
+    "BOM", "NULL", "null", "chave", "migration", "deploy", "RPC", "SQL", "md5", "jsonb", "banco", "tabela", "coluna gravada", "fmt",
+    "explosao_", "auditoria_obrigatoria", "rev_base", "_enviar", "advisory", "trava do cad", "P0001", "P0409", "tenant_config", ".tsx", ".ts ", "64º", "dez/", "Task ", "700000", "função", "payload",
+  ];
+  for (const [pageKey, secaoId, campo] of VERBETES) {
+    it(`${pageKey} › ${secaoId} › ${campo}: sem jargão, parágrafos de até 420 caracteres e sem “—” nem “–”`, () => {
+      const v = verbete(pageKey, secaoId, campo);
+      expect(v, `${pageKey} › ${secaoId} › ${campo}`).toBeTruthy();
+      const textos = textosDe(v!.ajuda);
+      expect(textos.length).toBeGreaterThan(0);
+      for (const t of textos) {
+        for (const j of JARGAO) expect(t, `jargão "${j}"`).not.toContain(j);
+        expect(t.length, t.slice(0, 60)).toBeLessThanOrEqual(420);
+        expect(t, "travessão").not.toMatch(/[—–]/);
+      }
+      expect(`${v!.rotulo} ${v!.quando ?? ""}`).not.toMatch(/[—–]/);
+    });
+  }
+});
