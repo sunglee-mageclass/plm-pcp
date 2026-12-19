@@ -35,6 +35,7 @@ import {
   ehColunaGradeReal,
   ehEditavel,
   motivoGradeTravada,
+  lacradoDaLinha,
 } from "@/lib/exportar/colunas-editaveis";
 import { ehValorShooting, type ValorShootingSujo } from "@/lib/exportar/shooting-valor";
 import { chaveGradeSuja, rotuloDaColunaExport, tamanhoDaColunaGrade } from "@/lib/exportar/grade-nivel";
@@ -151,13 +152,14 @@ export function motivoTravado(
   integracaoEstado: string,
   podeEditarPrecoVarejo: boolean,
   podeEditarPrecoAtacado: boolean,
+  lacrado = false,
 ): string | null {
-  // Grade (colunas dinâmicas, fora do EDITAVEL_BY_KEY): real nunca é escrita; planejada só revenda e não travada.
+  // Grade (colunas dinâmicas, fora do EDITAVEL_BY_KEY): real nunca é escrita; planejada só revenda, não travada e não lacrada.
   if (ehColunaGradeReal(key)) return null;
   if (ehColunaGradePlan(key)) {
-    return ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado)
+    return ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado, lacrado)
       ? null
-      : motivoGradeTravada(key, origem, integracaoEstado);
+      : motivoGradeTravada(key, origem, integracaoEstado, lacrado);
   }
   if (!(EDITAVEL_BY_KEY.get(key)?.editavel ?? false)) return null;
   if (ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado)) return null;
@@ -181,12 +183,13 @@ export function estadoCelula(
   integracaoEstado: string,
   podeEditarPrecoVarejo: boolean,
   podeEditarPrecoAtacado: boolean,
+  lacrado = false,
 ): EstadoCelula {
   if (ehColunaGradeReal(key)) return { tipo: "leitura" };
   if (ehColunaGradePlan(key)) {
-    return ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado)
+    return ehEditavel(key, origem, integracaoEstado, podeEditarPrecoVarejo, podeEditarPrecoAtacado, lacrado)
       ? { tipo: "editavel", entrada: "grade" }
-      : { tipo: "travada", motivo: motivoGradeTravada(key, origem, integracaoEstado) ?? "Edição de grade indisponível" };
+      : { tipo: "travada", motivo: motivoGradeTravada(key, origem, integracaoEstado, lacrado) ?? "Edição de grade indisponível" };
   }
   const col = EDITAVEL_BY_KEY.get(key);
   if (!col?.editavel) return { tipo: "leitura" };
@@ -327,7 +330,7 @@ export function PreviaTabela({
                   const estadoBase: EstadoCelula =
                     modeloId === null || (ehColunaGradePlan(k) && l._variante_ordem == null) || (k === "keywords" && l._variante_ordem != null)
                       ? { tipo: "leitura" }
-                      : estadoCelula(k, String(l._origem ?? ""), String(l._integracao_estado ?? ""), podeEditarPrecoVarejo, podeEditarPrecoAtacado);
+                      : estadoCelula(k, String(l._origem ?? ""), String(l._integracao_estado ?? ""), podeEditarPrecoVarejo, podeEditarPrecoAtacado, lacradoDaLinha(l));
                   // Grade: a coluna é `gplan__<tam>`, mas em `sujas` a chave carrega a variante (`gplan__<variante_ordem>__<tam>`).
                   const tamGrade = estadoBase.tipo === "editavel" && estadoBase.entrada === "grade" ? tamanhoDaColunaGrade(k) : null;
                   const chaveGrade = tamGrade !== null ? chaveGradeSuja(l._variante_ordem, tamGrade) : null;
