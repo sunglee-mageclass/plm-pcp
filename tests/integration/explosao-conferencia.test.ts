@@ -711,3 +711,354 @@ describe.skipIf(!RODA)("420000 explosao_conferencia — banco (txn revertida, c�
     });
   });
 });
+
+// ======================================================================================================================================
+// Correções da revisão da Task 6 (task-6-review.md): I1 · I2 · I3 · reenviar card já enviado · rótulos da Auditoria · M2
+// ======================================================================================================================================
+const VELHAS = [
+  "public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)",
+  "public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)",
+];
+const ACL_ORIG = "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}";
+const ACL_FECHADA = "{postgres=X/postgres,service_role=X/postgres}";
+const aclDe = async (c: Client, sig: string): Promise<string> =>
+  (await um<{ a: string }>(c, `select coalesce(proacl::text, '') a from pg_proc where oid = to_regprocedure($1)`, [sig])).a;
+const privDe = (c: Client, sig: string) =>
+  um<{ anon: boolean; auth: boolean; svc: boolean; pub: boolean; def: boolean }>(
+    c,
+    `select has_function_privilege('anon', p.oid, 'EXECUTE') anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') auth,
+            has_function_privilege('service_role', p.oid, 'EXECUTE') svc,
+            exists(select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where x.grantee = 0) pub, p.prosecdef def
+       from pg_proc p where p.oid = to_regprocedure($1)`,
+    [sig],
+  );
+/** Aplica um arquivo num SAVEPOINT: devolve o erro (e desfaz) ou null. */
+async function tenta(c: Client, rel: string): Promise<any | null> {
+  await c.query("SAVEPOINT cf_tenta");
+  try {
+    await aplicarArquivo(c, rel);
+    await c.query("RELEASE SAVEPOINT cf_tenta");
+    return null;
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT cf_tenta");
+    await c.query("RELEASE SAVEPOINT cf_tenta");
+    return e;
+  } finally {
+    await zeraTravas(c);
+  }
+}
+const marcaEnviado = (c: Client, fx: Fx) =>
+  preparo(c, () => c.query(`update public.cad set enviado_corte = true, status_corte = 'enviado' where id = $1`, [fx.cad]));
+const SQL_VELHA_AVI = `select public.salvar_explosao_aviamento_separar($1::uuid, '[]'::jsonb, null::integer)`;
+const SQL_VELHA_ETQ = `select public.salvar_explosao_etiqueta_enviar($1::uuid, '[]'::jsonb, null::integer)`;
+
+describe.skipIf(!RODA)("420000 explosao_conferencia — correções da revisão (I1, I2, I3, reenviar, Auditoria; txn revertida, cópia local)", () => {
+  // ═════════════════════════════════════════ I1 · as 2 funções antigas ═════════════════════════════════════════
+  it("I1: as 2 funções antigas perdem o EXECUTE de authenticated/anon/PUBLIC (texto e service_role intactos); o `_down` devolve a ACL EXATA; ida e volta 2× idempotentes; a guarda recusa ACL estranha", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      const m0 = await Promise.all(VELHAS.map((s) => md5De(c, s)));
+      for (const s of VELHAS) {
+        expect(await aclDe(c, s), s).toBe(ACL_FECHADA);
+        expect(await privDe(c, s), s).toEqual({ anon: false, auth: false, svc: true, pub: false, def: true });
+      }
+      // na prática: o usuário COM a página e os módulos toma "permission denied" nas duas
+      await comoUsuario(c);
+      const fx = await fixture(c, { a1: [1, 0], b: 1, e1: 1, e2: 1 });
+      await usuarioComum(c);
+      for (const [sql, nome] of [[SQL_VELHA_AVI, "salvar_explosao_aviamento_separar"], [SQL_VELHA_ETQ, "salvar_explosao_etiqueta_enviar"]] as const) {
+        const e = falha(await chama(c, sql, [fx.cad], "authenticated"));
+        expect(e.code, nome).toBe("42501");
+        expect(e.msg, nome).toMatch(new RegExp(`permission denied for function ${nome}`));
+        const ea = falha(await chama(c, sql, [fx.cad], "anon"));
+        expect(ea.code, `${nome} anon`).toBe("42501");
+      }
+      // a RPC única segue sendo a porta
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, 2)] }));
+
+      // ida 2×: nada muda
+      await aplicarArquivo(c, A.mig);
+      await zeraTravas(c);
+      for (const s of VELHAS) expect(await aclDe(c, s), s).toBe(ACL_FECHADA);
+      expect(await Promise.all(VELHAS.map((s) => md5De(c, s)))).toEqual(m0);
+
+      // a volta: ACL EXATA de antes (o texto do proacl, na mesma ordem), texto igual, authenticated volta a chamar
+      await desfaz420(c);
+      for (const s of VELHAS) {
+        expect(await aclDe(c, s), s).toBe(ACL_ORIG);
+        expect(await privDe(c, s), s).toEqual({ anon: false, auth: true, svc: true, pub: false, def: true });
+      }
+      expect(await Promise.all(VELHAS.map((s) => md5De(c, s)))).toEqual(m0);
+      await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U_COMUM, role: "authenticated" })]);
+      ok(await chama(c, SQL_VELHA_AVI, [fx.cad], "authenticated"));
+      ok(await chama(c, SQL_VELHA_ETQ, [fx.cad], "authenticated"));
+      await desfaz420(c); // 2×
+      for (const s of VELHAS) expect(await aclDe(c, s), s).toBe(ACL_ORIG);
+
+      // ida de novo fecha de novo
+      await aplica420(c);
+      for (const s of VELHAS) expect(await aclDe(c, s), s).toBe(ACL_FECHADA);
+
+      // ACL estranha (alguém deu GRANT a anon): a ida e a volta RECUSAM e nada muda
+      await c.query(`grant execute on function ${VELHAS[0]} to anon`);
+      const estranha = await aclDe(c, VELHAS[0]);
+      const ei = await tenta(c, A.mig);
+      expect(ei?.code).toBe("P0001");
+      expect(String(ei?.message)).toMatch(/lossg420_fn: .* com ACL inesperada/);
+      const ev = await tenta(c, A.down);
+      expect(ev?.code).toBe("P0001");
+      expect(String(ev?.message)).toMatch(/lossg420_down: .* com ACL inesperada/);
+      expect(await aclDe(c, VELHAS[0])).toBe(estranha);
+    });
+  });
+
+  // ═════════════════════════════════════════ I2 · o `_down` recusa por cima da chave ═════════════════════════════════════════
+  it("I2: o `_down` RECUSA (P0001, ASCII, nada muda) com a chave ligada e com outra função citando um helper; limpo, desfaz; roda de novo depois do `_down_drop` (helpers apagados) sem 42883", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      const estado = async () => ({
+        md5: await Promise.all(Object.keys(REG.MD5).map((s) => md5De(c, s))),
+        acl: await Promise.all(VELHAS.map((s) => aclDe(c, s))),
+      });
+      const depois = await estado();
+      expect(depois.md5).toEqual(Object.values(REG.MD5).map((x) => x.depois));
+      const chave = (v: boolean) =>
+        c.query(`create or replace function public._explosao_semente_vazia() returns boolean language sql immutable set search_path to 'public' as $$ select ${v} $$`);
+
+      // 1) a chave ligada (a 450000 por cima)
+      await chave(true);
+      const e1 = await tenta(c, A.down);
+      expect(e1?.code).toBe("P0001");
+      expect(String(e1?.message)).toMatch(/^lossg420_down: a chave _explosao_semente_vazia\(\) esta LIGADA/);
+      expect(String(e1?.message)).toMatch(/^[\x20-\x7e]*$/); // ASCII
+      expect(await estado()).toEqual(depois);
+
+      // 2) chave desligada, mas outra função (a 430000/440000 de amanhã) cita um helper
+      await chave(false);
+      await c.query(`create function public._itest_cita_chave() returns boolean language sql as $$ select public._explosao_semente_vazia() $$`);
+      const e2 = await tenta(c, A.down);
+      expect(e2?.code).toBe("P0001");
+      expect(String(e2?.message)).toMatch(/^lossg420_down: funcoes ainda citam um dos helpers da Explosao \(_itest_cita_chave\)/);
+      expect(String(e2?.message)).toMatch(/^[\x20-\x7e]*$/);
+      expect(await estado()).toEqual(depois);
+      await c.query(`drop function public._itest_cita_chave()`);
+
+      // 3) limpo: desfaz (as 4 funções voltam ao ANTES; a ACL das antigas volta à original)
+      expect(await tenta(c, A.down)).toBeNull();
+      for (const [sig, { antes }] of Object.entries(REG.MD5)) expect(await md5De(c, sig), sig).toBe(antes);
+      for (const s of VELHAS) expect(await aclDe(c, s), s).toBe(ACL_ORIG);
+
+      // 4) depois do `_down_drop` os helpers não existem: o `_down` de novo não pode morrer com 42883
+      await c.query("SELECT set_config($1, 'sim', true)", [GUC_DROP]);
+      expect(await tenta(c, A.drop!)).toBeNull();
+      await c.query("SELECT set_config($1, '', true)", [GUC_DROP]);
+      for (const h of HELPERS) expect(await md5De(c, h), h).toBeNull();
+      expect(await tenta(c, A.down)).toBeNull();
+    });
+  });
+
+  // ═════════════════════════════════════════ I3 · card JÁ enviado: Salvar sem enviar não esvazia número ═════════════════════════════════════════
+  it("I3: card JÁ enviado — o Salvar sem enviar recusa trocar número por vazio (`explosao_esvaziar_enviado`, DETAIL no formato do portão); 0, vazio que já era vazio e insumo por tamanho passam; nada fica gravado", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      await comoUsuario(c);
+      const fx = await fixture(c, { a1: [3, 0], b: 1, e1: 2, e2: 4, e2PorTamanho: true });
+      await marcaEnviado(c, fx);
+      await usuarioComum(c);
+      const aud0 = (await auditoria(c, fx)).length;
+      const intacto = async () => {
+        expect(await linhasA(c, fx)).toEqual([3, 0]);
+        expect(await linhaB(c, fx)).toBe(1);
+        expect(await insumo(c, fx.etq1)).toBe(2);
+        expect(await insumo(c, fx.etq2)).toBe(4);
+        expect((await auditoria(c, fx)).length).toBe(aud0);
+      };
+
+      // grupo A: número → vazio
+      const e1 = falha(await salva(c, fx.cad, { a: [qAvi(fx, null)] }));
+      expect(e1.code).toBe("P0001");
+      expect(e1.msg).toBe("explosao_esvaziar_enviado: aviamentos=1 insumos=0");
+      expect(e1.msg).toMatch(/^[\x20-\x7e]*$/);
+      expect(JSON.parse(e1.detail)).toEqual({ aviamentos: [{ aviamento_id: fx.aviA, variante_aviamento_id: null }], insumos: [] });
+      await intacto();
+
+      // insumo 1: número → vazio
+      const e2 = falha(await salva(c, fx.cad, { e: [qEtq(fx.etq1, null)] }));
+      expect(e2.msg).toBe("explosao_esvaziar_enviado: aviamentos=0 insumos=1");
+      expect(JSON.parse(e2.detail)).toEqual({ aviamentos: [], insumos: [fx.etq1] });
+      await intacto();
+
+      // os dois juntos + um valor válido no MESMO Salvar (B = 8): volta TUDO (o 8 não fica)
+      const e3 = falha(await salva(c, fx.cad, { a: [qAvi(fx, null), qAvi(fx, 8, "B")], e: [qEtq(fx.etq1, null)] }));
+      expect(e3.msg).toBe("explosao_esvaziar_enviado: aviamentos=1 insumos=1");
+      expect(JSON.parse(e3.detail)).toEqual({ aviamentos: [{ aviamento_id: fx.aviA, variante_aviamento_id: null }], insumos: [fx.etq1] });
+      await intacto();
+
+      // insumo com enviar_por_tamanho preenchido: quantidade_enviar → vazio NÃO é esvaziar (o portão não o conta como vazio)
+      ok(await salva(c, fx.cad, { e: [qEtq(fx.etq2, null)] }));
+      expect(await insumo(c, fx.etq2)).toBeNull();
+
+      // 0 passa (conferi e não vai); número → número passa
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, 0)], e: [qEtq(fx.etq1, 0)] }));
+      expect(await linhasA(c, fx)).toEqual([0, 0]);
+      expect(await insumo(c, fx.etq1)).toBe(0);
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, 12), qAvi(fx, 5, "B")] }));
+      expect(await linhasA(c, fx)).toEqual([12, 0]);
+      expect(await linhaB(c, fx)).toBe(5);
+    });
+  });
+
+  it("I3: vazio que JÁ era vazio segue aceito no card enviado (conferir aos poucos); aba velha (sem fmt) que manda vazio não mexe; card NÃO enviado segue livre para esvaziar", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      await comoUsuario(c);
+      const fx = await fixture(c, { a1: [null, null], b: 1, e1: null, e2: 4 });
+      await marcaEnviado(c, fx);
+      await usuarioComum(c);
+
+      // reenvia o vazio de A e de insumo 1 (não mudou) + muda B e o insumo 2: passa
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, null), qAvi(fx, 9, "B")], e: [qEtq(fx.etq1, null), qEtq(fx.etq2, 6)] }));
+      expect(await linhasA(c, fx)).toEqual([null, null]);
+      expect(await linhaB(c, fx)).toBe(9);
+      expect(await insumo(c, fx.etq2)).toBe(6);
+      // aba velha mandando vazio em linha com número: não mexe e não recusa
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, null, "B", {})], e: [qEtq(fx.etq2, null, {})] }));
+      expect(await linhaB(c, fx)).toBe(9);
+      expect(await insumo(c, fx.etq2)).toBe(6);
+      // conferiu A (5) → depois voltar a esvaziar é recusado
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, 5)] }));
+      expect(await linhasA(c, fx)).toEqual([5, 0]);
+      const e = falha(await salva(c, fx.cad, { a: [qAvi(fx, null)], e: [qEtq(fx.etq2, null)] }));
+      expect(e.msg).toBe("explosao_esvaziar_enviado: aviamentos=1 insumos=1");
+      expect(await linhasA(c, fx)).toEqual([5, 0]);
+
+      // card que NÃO foi enviado: livre para esvaziar (a regra é só para o já enviado)
+      const livre = await fixture(c, { a1: [3, 0], b: 1, e1: 2, e2: 4 });
+      await usuarioComum(c);
+      ok(await salva(c, livre.cad, { a: [qAvi(livre, null)], e: [qEtq(livre.etq1, null)] }));
+      expect(await linhasA(c, livre)).toEqual([null, null]);
+      expect(await insumo(c, livre.etq1)).toBeNull();
+    });
+  });
+
+  // ═════════════════════════════════════════ Reenviar um card JÁ enviado ═════════════════════════════════════════
+  it("Reenviar card já enviado: com tudo conferido reenvia (baixa refeita, mesma contagem); linha esvaziada por fora BLOQUEIA com `explosao_sem_conferencia` (vence o I3) e a baixa antiga fica; baixar_estoque_tecido_corte idem", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      await comoUsuario(c);
+      const fx = await fixture(c, { a1: [3, 0], b: 1, e1: 2, e2: 4, tecido: true });
+      await usuarioComum(c);
+
+      ok(await salva(c, fx.cad, { enviar: true })); // 1º envio
+      const env1 = await estadoCad(c, fx);
+      expect(env1.enviado).toBe(true);
+      expect(env1.baixas).toBeGreaterThanOrEqual(1);
+
+      // Reenviar com um número novo: passa, refaz a baixa (mesma contagem) e grava o número
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, 9)], enviar: true }));
+      expect(await linhasA(c, fx)).toEqual([9, 0]);
+      expect(await estadoCad(c, fx)).toEqual(env1);
+
+      // alguém esvazia B por fora (API/SQL): o Reenviar recusa e a txn inteira volta (a baixa antiga NÃO é apagada)
+      await preparo(c, () => c.query(`update public.cad_aviamentos set quantidade_separar = null where id = $1`, [fx.avB]));
+      const e = falha(await salva(c, fx.cad, { a: [qAvi(fx, 7)], enviar: true }));
+      expect(e.code).toBe("P0001");
+      expect(e.msg).toBe("explosao_sem_conferencia: aviamentos=1 insumos=0"); // o portão do envio vence o I3
+      expect(JSON.parse(e.detail).aviamentos).toEqual([{ aviamento_id: fx.aviB, variante_aviamento_id: null }]);
+      expect(await estadoCad(c, fx)).toEqual(env1);
+      expect(await linhasA(c, fx)).toEqual([9, 0]); // o 7 não ficou
+      const eb = falha(await baixa(c, fx.cad));
+      expect(eb.msg).toBe("explosao_sem_conferencia: aviamentos=1 insumos=0");
+      expect(await estadoCad(c, fx)).toEqual(env1);
+
+      // Reenviar esvaziando uma linha conferida no próprio payload: também o portão do envio (não o I3)
+      await preparo(c, () => c.query(`update public.cad_aviamentos set quantidade_separar = 2 where id = $1`, [fx.avB]));
+      const e2 = falha(await salva(c, fx.cad, { e: [qEtq(fx.etq1, null)], enviar: true }));
+      expect(e2.msg).toBe("explosao_sem_conferencia: aviamentos=0 insumos=1");
+      expect(await estadoCad(c, fx)).toEqual(env1);
+      expect(await insumo(c, fx.etq1)).toBe(2);
+    });
+  });
+
+  // ═════════════════════════════════════════ Auditoria: rótulo com variante, cor e repetidos ═════════════════════════════════════════
+  it("Auditoria: o rótulo traz a VARIANTE e a COR do aviamento e a COR do insumo", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      await comoUsuario(c);
+      const fx = await fixture(c, { a1: [1, 0], b: 2, e1: 100, e2: 3 });
+      const { vid, cor } = await preparo(c, async () => {
+        const cor = await um<{ id: string; nome: string }>(
+          c,
+          `select c.id, c.nome from public.cores c where c.tenant_id = $1 and c.nome is not null
+              and not exists (select 1 from public.variantes_aviamento v where v.aviamento_id = $2 and v.cor_id = c.id and v.cor_apelido_id is null)
+            order by c.id limit 1`, [T, fx.aviA]);
+        const v = await um<{ id: string }>(
+          c,
+          `insert into public.variantes_aviamento (tenant_id, aviamento_id, cor_id, nome_variante) values ($1, $2, $3, 'Fio 40') returning id`, [T, fx.aviA, cor.id]);
+        await c.query(`update public.cad_aviamentos set variante_aviamento_id = $2 where cad_id = $1 and aviamento_id = $3`, [fx.cad, v.id, fx.aviA]);
+        await c.query(`update public.cad_etiquetas set cor_id = $2 where id = $1`, [fx.etq1, cor.id]);
+        return { vid: v.id, cor };
+      });
+      await usuarioComum(c);
+      ok(await salva(c, fx.cad, { a: [{ ...qAvi(fx, 5), variante_aviamento_id: vid }], e: [qEtq(fx.etq1, 80)] }));
+      const ev = await auditoria(c, fx);
+      expect(ev).toHaveLength(1);
+      expect(ev[0].dados, JSON.stringify(ev)).toEqual({
+        [`${fx.aviANome} · Fio 40 - ${cor.nome} — a separar`]: { de: 1, para: 5 }, // grupo = soma das linhas (1 + 0)
+        [`${fx.et1Nome} · ${cor.nome} — a enviar`]: { de: 100, para: 80 },
+      });
+    });
+  });
+
+  it("Auditoria: grupo de aviamento e insumo REPETIDOS (mesmo rótulo) ganham ' (2)' na ordem estável — o antes/depois casa linha a linha", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      await comoUsuario(c);
+      const fx = await fixture(c, { a1: [1, 0], b: 2, e1: 100, e2: 3 });
+      const v = await preparo(c, async () => {
+        // 2 variantes SEM cor e com o MESMO nome → 2 grupos do mesmo aviamento com o mesmo rótulo
+        const v1 = (await um<{ id: string }>(c, `insert into public.variantes_aviamento (tenant_id, aviamento_id, nome_variante) values ($1, $2, 'Dup') returning id`, [T, fx.aviA])).id;
+        const v2 = (await um<{ id: string }>(c, `insert into public.variantes_aviamento (tenant_id, aviamento_id, nome_variante) values ($1, $2, 'Dup') returning id`, [T, fx.aviA])).id;
+        await c.query(`update public.cad_aviamentos set variante_aviamento_id = $2 where id = $1`, [fx.avA[0], v1]);
+        await c.query(`update public.cad_aviamentos set variante_aviamento_id = $2 where id = $1`, [fx.avA[1], v2]);
+        // os 2 insumos viram o MESMO insumo (mesmo nome, sem cor); a ordem estável é o consumo (1 e 2)
+        await c.query(`update public.cad_etiquetas set etiqueta_id = $2, consumo = 1, cor_id = null where id = $1`, [fx.etq1, fx.et1]);
+        await c.query(`update public.cad_etiquetas set etiqueta_id = $2, consumo = 2, cor_id = null where id = $1`, [fx.etq2, fx.et1]);
+        return { v1, v2 };
+      });
+      await usuarioComum(c);
+      ok(await salva(c, fx.cad, {
+        a: [{ ...qAvi(fx, 5), variante_aviamento_id: v.v1 }, { ...qAvi(fx, 7), variante_aviamento_id: v.v2 }],
+        e: [qEtq(fx.etq1, 80), qEtq(fx.etq2, 9)],
+      }));
+      const ev = await auditoria(c, fx);
+      expect(ev).toHaveLength(1);
+      // a ordem estável do grupo é "aviamento|variante" (texto): o menor id fica com o rótulo puro
+      const [primeiro, segundo] = [v.v1, v.v2].sort();
+      const de = { [v.v1]: 1, [v.v2]: 0 };
+      const para = { [v.v1]: 5, [v.v2]: 7 };
+      const base = `${fx.aviANome} · Dup — a separar`;
+      expect(ev[0].dados, JSON.stringify(ev)).toEqual({
+        [base]: { de: de[primeiro], para: para[primeiro] },
+        [`${base} (2)`]: { de: de[segundo], para: para[segundo] },
+        [`${fx.et1Nome} — a enviar`]: { de: 100, para: 80 },
+        [`${fx.et1Nome} — a enviar (2)`]: { de: 3, para: 9 },
+      });
+    });
+  });
+
+  // ═════════════════════════════════════════ M2 · a foto de antes falhar não derruba o Salvar ═════════════════════════════════════════
+  it("M2: se a foto de ANTES falhar, o Salvar grava normalmente (sem o evento da Auditoria)", async () => {
+    await withTx(async (c) => {
+      await aplica420(c);
+      await comoUsuario(c);
+      const fx = await fixture(c, { a1: [1, 0], b: 2, e1: 100, e2: 3 });
+      await usuarioComum(c);
+      await preparo(c, () => c.query(`create or replace function public._explosao_foto(_cad_id uuid) returns jsonb language plpgsql set search_path to 'public' as $$ begin raise exception 'boom'; end $$`));
+      ok(await salva(c, fx.cad, { a: [qAvi(fx, 5)], e: [qEtq(fx.etq1, 80)] }));
+      expect(await linhasA(c, fx)).toEqual([5, 0]);
+      expect(await insumo(c, fx.etq1)).toBe(80);
+      expect(await auditoria(c, fx)).toHaveLength(0);
+    });
+  });
+});

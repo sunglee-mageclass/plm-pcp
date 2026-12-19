@@ -43,6 +43,21 @@ async function como(c: Client, role: "authenticated" | "anon" | "service_role" |
 const txt = (r: Res) => (r.ok ? "PASSOU" : `${r.code} ${r.msg}`);
 const NEG = (paginas: string[]) => `42501 sem_permissao_pagina: ${paginas.join("|")}`;
 const NEGADO_GRANT = /^42501 permission denied for (table|column)/;
+// 420000 (loss-geral, Task 6 · I1): as 2 funções antigas da Explosão perdem o EXECUTE de authenticated. Com ela viva (gancho LOSSG_TXN=1) o usuário toma "permission denied" ANTES dos portões de
+// módulo e de página (que seguem no texto, só alcançáveis por service_role); sem ela (cópia de hoje, produção até o deploy) nada muda e `fechadas` fica vazio.
+const VELHAS_EXPLOSAO = [
+  "public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)",
+  "public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)",
+];
+const NEGADA = (sig: string) => `42501 permission denied for function ${sig.replace(/^public\./, "").replace(/\(.*$/, "")}`;
+async function fechadasPelaExplosao(c: Client): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const sig of VELHAS_EXPLOSAO) {
+    const r = await um<{ ok: boolean }>(c, "select has_function_privilege('authenticated', to_regprocedure($1), 'EXECUTE') ok", [sig]);
+    if (!r.ok) out.add(sig);
+  }
+  return out;
+}
 /** Como `authenticated` e TEM de passar: devolve as linhas (falha do teste mostra o erro real). */
 async function ok(c: Client, sql: string, params: any[] = []): Promise<any[]> {
   const r = await como(c, "authenticated", sql, params);
@@ -333,8 +348,19 @@ describe.skipIf(!RODA)("seg S3b — portão de página nas 17 RPCs (como authent
   it("sem a página → 42501; só VER → 42501; página de outra área → 42501; com CADA página do OU, admin e super → passam", async () => {
     await withTx(async (c) => {
       await prepara(c);
+      const fechadas = await fechadasPelaExplosao(c);
       const falhas: string[] = [];
       for (const [sig, sql, paginas] of CASOS) {
+        if (fechadas.has(sig)) {
+          // fechada pela 420000: com ou sem a página o usuário nem chega ao portão
+          await jwt(c, U_COMUM);
+          for (const lista of [[], paginas.map((p) => [p, false] as [string, boolean]), edita(...paginas)]) {
+            await perms(c, U_COMUM, lista);
+            const r = txt(await como(c, "authenticated", sql));
+            if (r !== NEGADA(sig)) falhas.push(`${sql} fechada pela 420000: ${r}`);
+          }
+          continue;
+        }
         await jwt(c, U_COMUM);
         await perms(c, U_COMUM, []);
         const r0 = txt(await como(c, "authenticated", sql));
@@ -495,8 +521,9 @@ describe.skipIf(!RODA)("seg S3b — ponta a ponta como o PAPEL authenticated, us
       // 1) Explosão: metragem + corte (baixa no ledger)
       await perms(c, U_COMUM, edita("producao_explosao"));
       await ok(c, `select public.salvar_explosao_metragem($1, $2::jsonb, null)`, [fx.cad, JSON.stringify([{ id: fx.ctv, metragem_enviada: 20 }])]);
-      await ok(c, `select public.salvar_explosao_aviamento_separar($1, '[]'::jsonb, null)`, [fx.cad]);
-      await ok(c, `select public.salvar_explosao_etiqueta_enviar($1, '[]'::jsonb, null)`, [fx.cad]);
+      const fechadas = await fechadasPelaExplosao(c); // 420000 viva: as 2 antigas deixam de ser chamáveis pelo usuário (a RPC única segue sendo a porta)
+      if (!fechadas.has(VELHAS_EXPLOSAO[0])) await ok(c, `select public.salvar_explosao_aviamento_separar($1, '[]'::jsonb, null)`, [fx.cad]);
+      if (!fechadas.has(VELHAS_EXPLOSAO[1])) await ok(c, `select public.salvar_explosao_etiqueta_enviar($1, '[]'::jsonb, null)`, [fx.cad]);
       await ok(c, `select public.baixar_estoque_tecido_corte($1, null)`, [fx.cad]);
       expect(await baixas()).toBe(20);
       // 2) PCP Serviços: bloco-fonte (Grade Cortada) + pós-costura; "Sem acabamento" direto ida e volta

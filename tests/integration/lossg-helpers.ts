@@ -83,8 +83,8 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
     MD5: {
       "public._salvar_explosao_aviamento_separar_core(uuid,jsonb)": { antes: "8a80a182942dc55f5bdf46de7aa759a0", depois: "45552a29b1fa999d3c2f0f9693928b5d" },
       "public._salvar_explosao_etiqueta_enviar_core(uuid,jsonb)": { antes: "3eae6b9b7ef286e1eef9956895b1dd25", depois: "efbd6567dff7f7d503bb1b0faa84aa45" },
-      [SIG_SALVAR_EXPLOSAO]: { antes: "c64e79a7bb2fb8aafcf7e297fafa4940", depois: "0cb565695bea6617359b20c04973fe1f" },
-      "public.baixar_estoque_tecido_corte(uuid,integer)": { antes: "599d3e6fee1c6876aefdbec6777fbc4b", depois: "0cefd720b078145dacf6b47c4701d2a9" },
+      [SIG_SALVAR_EXPLOSAO]: { antes: "c64e79a7bb2fb8aafcf7e297fafa4940", depois: "d7849ee9f7515a4bce1fef719df8dde4" },
+      "public.baixar_estoque_tecido_corte(uuid,integer)": { antes: "599d3e6fee1c6876aefdbec6777fbc4b", depois: "479cdb6b622619c568872ec6de81f556" },
     },
     dropGuc: "app.confirmo_apagar_explosao_conferencia",
   },

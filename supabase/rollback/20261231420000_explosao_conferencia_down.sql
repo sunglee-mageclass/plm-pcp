@@ -1,8 +1,9 @@
--- Inverso de supabase/migrations/20261231420000_explosao_conferencia.sql: devolve as 4 funcoes ao texto de antes (md5 8a80a182..., 3eae6b9b..., c64e79a7..., 599d3e6f...).
+-- Inverso de supabase/migrations/20261231420000_explosao_conferencia.sql: devolve as 4 funcoes ao texto de antes (md5 8a80a182..., 3eae6b9b..., c64e79a7..., 599d3e6f...) e o EXECUTE de authenticated nas 2 funcoes antigas (ACL exata de antes).
 -- A Explosao volta a gravar vazio como 0 e o envio ao PCP volta a nao exigir conferencia; a Auditoria do Salvar some.
 -- Os 3 helpers (_explosao_semente_vazia / _explosao_exige_conferencia / _explosao_foto) FICAM no catalogo, INERTES (nada os chama). DROP de verdade (opcional): 20261231420000_explosao_conferencia_down_drop.sql.
 -- So catalogo, qualquer hora, idempotente (cada funcao aceita o DEPOIS ou o proprio ANTES). Guarda lossg420_down (P0001, nada muda): texto diferente = outra frente mexeu por cima
 -- (ex.: a 430000 ou a 450000) - desfaca-a antes (LIFO: SITE -> 450000_down -> 440000_down -> 430000_down -> este).
+-- (I2) RECUSA (P0001 lossg420_down, ASCII, nada muda) se _explosao_semente_vazia() devolver true ou se alguma funcao fora das 7 desta migration citar um dos 3 helpers: o texto de ANTES nao entende linha vazia.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK.
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -15,12 +16,29 @@ DECLARE
   r record;
   i int := 0;
   v text;
+  chave boolean;
+  n text;
 BEGIN
+  -- I2: nao desfaz por cima da chave LIGADA (a 450000) nem enquanto outra funcao ainda usa os helpers (a 430000/440000): senao o card ainda nasce vazio e o envio perde o portao. Nada muda.
+  IF to_regprocedure('public._explosao_semente_vazia()') IS NOT NULL THEN
+    EXECUTE 'SELECT public._explosao_semente_vazia()' INTO chave;
+    IF chave IS TRUE THEN
+      RAISE EXCEPTION 'lossg420_down: a chave _explosao_semente_vazia() esta LIGADA (a 450000 esta por cima) - desfaca a 450000 antes; nada mudou' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO n
+    FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
+     AND p.proname NOT IN ('_salvar_explosao_aviamento_separar_core', '_salvar_explosao_etiqueta_enviar_core', 'salvar_explosao', 'baixar_estoque_tecido_corte', '_explosao_semente_vazia', '_explosao_exige_conferencia', '_explosao_foto')
+     AND p.prosrc ~ '_explosao_(semente_vazia|exige_conferencia|foto)';
+  IF n IS NOT NULL THEN
+    RAISE EXCEPTION 'lossg420_down: funcoes ainda citam um dos helpers da Explosao (%) - desfaca a 430000/440000 antes; nada mudou', n USING ERRCODE = 'P0001';
+  END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public._salvar_explosao_aviamento_separar_core(uuid,jsonb)', '8a80a182942dc55f5bdf46de7aa759a0', '45552a29b1fa999d3c2f0f9693928b5d'),
       ('public._salvar_explosao_etiqueta_enviar_core(uuid,jsonb)', '3eae6b9b7ef286e1eef9956895b1dd25', 'efbd6567dff7f7d503bb1b0faa84aa45'),
-      ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'c64e79a7bb2fb8aafcf7e297fafa4940', '0cb565695bea6617359b20c04973fe1f'),
-      ('public.baixar_estoque_tecido_corte(uuid,integer)', '599d3e6fee1c6876aefdbec6777fbc4b', '0cefd720b078145dacf6b47c4701d2a9')
+      ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'c64e79a7bb2fb8aafcf7e297fafa4940', 'd7849ee9f7515a4bce1fef719df8dde4'),
+      ('public.baixar_estoque_tecido_corte(uuid,integer)', '599d3e6fee1c6876aefdbec6777fbc4b', '479cdb6b622619c568872ec6de81f556')
     ) AS t(sig, antes, depois)
   LOOP
     i := i + 1;
@@ -29,6 +47,20 @@ BEGIN
       RAISE EXCEPTION 'lossg420_down: % com texto inesperado (md5 %) - outra frente mexeu por cima; desfaca-a antes', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
     PERFORM set_config('app.lossg420_antes_' || i, (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)), true);
+  END LOOP;
+  -- I1: a ACL das 2 funcoes antigas tem de ser a de depois da ida (fechada) ou a de antes (original): so assim a volta a devolve EXATA.
+  FOR r IN SELECT * FROM (VALUES
+      ('public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)'),
+      ('public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)')
+    ) AS t(sig)
+  LOOP
+    IF to_regprocedure(r.sig) IS NULL THEN
+      RAISE EXCEPTION 'lossg420_down: % nao existe', r.sig USING ERRCODE = 'P0001';
+    END IF;
+    v := (SELECT coalesce(p.proacl::text, '') FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig));
+    IF v IS DISTINCT FROM '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}' AND v IS DISTINCT FROM '{postgres=X/postgres,service_role=X/postgres}' THEN
+      RAISE EXCEPTION 'lossg420_down: % com ACL inesperada (%) - nao da para devolve-la exata; confira os GRANTs', r.sig, v USING ERRCODE = 'P0001';
+    END IF;
   END LOOP;
 END
 $guarda$;
@@ -122,6 +154,14 @@ BEGIN
   RETURN public._baixar_estoque_tecido_corte_core(_cad_id);
 END $function$;
 
+
+-- I1: devolve o EXECUTE de authenticated com a ACL EXATA de antes (mesma ordem do proacl::text: authenticated antes de service_role)
+REVOKE EXECUTE ON FUNCTION public.salvar_explosao_aviamento_separar(uuid,jsonb,integer) FROM service_role;
+GRANT EXECUTE ON FUNCTION public.salvar_explosao_aviamento_separar(uuid,jsonb,integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.salvar_explosao_aviamento_separar(uuid,jsonb,integer) TO service_role;
+REVOKE EXECUTE ON FUNCTION public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer) FROM service_role;
+GRANT EXECUTE ON FUNCTION public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer) TO service_role;
 DO $pos$
 DECLARE
   r record;
@@ -140,6 +180,15 @@ BEGIN
     END IF;
     IF (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)) IS DISTINCT FROM current_setting('app.lossg420_antes_' || i, true) THEN
       RAISE EXCEPTION 'lossg420_down_pos: ACL/atributos de % mudaram', r.sig USING ERRCODE = 'P0001';
+    END IF;
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES
+      ('public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)'),
+      ('public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)')
+    ) AS t(sig)
+  LOOP
+    IF (SELECT coalesce(p.proacl::text, '') FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)) IS DISTINCT FROM '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}' THEN
+      RAISE EXCEPTION 'lossg420_down_pos: a ACL de % nao voltou exata', r.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
 END
