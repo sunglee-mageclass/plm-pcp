@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Ficha Técnica do produto COMPRADO (revenda/importado) — o CAD "BARE" do comprado não tem cad_tecidos (rótulo caía em "Variante N")
 // nem cad_aviamentos/cad_etiquetas (sem Insumos/Aviamentos até o recebimento da OC). Agora `useFichaData`:
-//   - a quantidade que vem do BOM é a PLANEJADA; "Qtd a Enviar" sai 0 (decisão do dono 11/12: quem decide o que sai é a Explosão);
+//   - a quantidade que vem do BOM é a PLANEJADA; "Qtd a Enviar" sai em BRANCO (decisão do dono 11/12: quem decide o que sai é a Explosão; 18/dez, T16: vazio ≠ 0);
 //   - rotula a grade como CQ/Direcionamento ("1 - COR - APELIDO", do produto espelho);
 //   - cai no BOM (modelo_etiquetas/modelo_aviamentos) SÓ quando a lista do CAD vem vazia (nunca soma);
 //   - P-57: `isReady`/erro cobrem as leituras novas E as do CAD (aviamentos/insumos/observações): nada imprime com leitura pendente,
@@ -37,7 +37,9 @@ const imprimir = vi.fn();
 const novoQc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const texto = () => document.body.textContent ?? "";
 const erroComRetry = () => toastMock.error.mock.calls.find((c) => c[1]?.action?.label === "Tentar de novo");
-const leu = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select");
+// "Leu o BOM" = leu os ITENS do BOM. A leitura da PERDA (`ft-bom-loss`, loss-geral T4: SEMPRE ligada, a ficha do CAD também usa) é à parte (`leuPerda`).
+const leuPerda = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select" && (c.colunas ?? "").includes("loss_percent"));
+const leu = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select" && !(c.colunas ?? "").includes("loss_percent"));
 
 // grade do modelo: 3 variantes; total geral 70; tamanho 40|M = 20 + 10 + 10 = 40
 const GRADES = [
@@ -103,20 +105,20 @@ describe("FichaTecnica — produto REVENDA com BOM e sem cad_etiquetas/cad_aviam
     await aguardar(() => texto().includes("KIT ESSENTIALS"), "insumo do BOM", 4000);
     expect(texto()).toContain("Insumos");
     expect(texto()).toContain("Geral");
-    // Planejada = consumo × total geral (2 × 70 = 140); a Enviar = 0 (é decisão da Explosão, não do BOM)
+    // Planejada = consumo × total geral (2 × 70 = 140); a Enviar em BRANCO (é decisão da Explosão, não do BOM)
     const ins = Array.from(document.querySelectorAll("tr")).find((tr) => (tr.textContent ?? "").includes("KIT ESSENTIALS"))!;
     const tds = Array.from(ins.querySelectorAll("td")).map((td) => td.textContent);
-    expect(tds).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(140), fmtNum(0)]);
+    expect(tds).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(140), ""]);
   });
 
-  it("sai o aviamento do BOM (consumo × grade total na planejada; a enviar = 0)", async () => {
+  it("sai o aviamento do BOM (consumo × grade total na planejada; a enviar em BRANCO)", async () => {
     semear("revenda"); semearBomComprado(); semearProdutoRevenda();
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => texto().includes("LASTEX"), "aviamento do BOM", 4000);
     const av = Array.from(document.querySelectorAll("tr")).find((tr) => (tr.textContent ?? "").includes("LASTEX"))!;
     const tds = Array.from(av.querySelectorAll("td")).map((td) => td.textContent);
-    expect(tds).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7), fmtNum(0)]);
+    expect(tds).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7), ""]);
   });
 
   it("insumo vinculado a 1 tamanho: UMA linha com consumo × peças do tamanho (40|M = 40 → 80)", async () => {
@@ -127,7 +129,7 @@ describe("FichaTecnica — produto REVENDA com BOM e sem cad_etiquetas/cad_aviam
     await aguardar(() => texto().includes("KIT ESSENTIALS"), "insumo vinculado", 4000);
     const ins = Array.from(document.querySelectorAll("tr")).filter((tr) => (tr.textContent ?? "").includes("KIT ESSENTIALS"));
     expect(ins).toHaveLength(1);
-    expect(Array.from(ins[0].querySelectorAll("td")).map((td) => td.textContent)).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(80), fmtNum(0)]);
+    expect(Array.from(ins[0].querySelectorAll("td")).map((td) => td.textContent)).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(80), ""]);
   });
 
   it("importado: mesma coisa, lendo produtos_importados", async () => {
@@ -183,6 +185,8 @@ describe("FichaTecnica — produto INTERNO: nada muda (com CAD); sem CAD lê o B
     await aguardar(() => texto().includes("ETIQUETA CAD") && texto().includes("BOTAO CAD"), "linhas do CAD", 4000);
     expect(texto()).not.toContain("KIT ESSENTIALS");
     for (const t of ["produtos_acabados", "produtos_importados", "modelo_etiquetas", "modelo_aviamentos"]) expect(leu(t), t).toBe(false);
+    // a PERDA do BOM é lida sempre (loss-geral T4), à parte dos itens do BOM
+    for (const t of ["modelo_etiquetas", "modelo_aviamentos"]) expect(leuPerda(t), t).toBe(true);
   });
 
   it("interno com lista do CAD vazia continua vazia (o BOM NÃO é fallback do interno)", async () => {
@@ -223,19 +227,28 @@ describe("PrintFicha — P-57: não imprime com leitura pendente; falha => aviso
     });
   }
 
-  it("comprado com insumos já no CAD: o BOM de insumos segurado NÃO atrasa a impressão (não é necessário)", async () => {
+  // loss-geral T4: com insumos/aviamentos já no CAD os ITENS do BOM seguem desnecessários, mas a PERDA do BOM (mesmas tabelas, outra query) é lida
+  // sempre — o CAD guarda a base sem perda, e a ficha nunca imprime a planejada sem perda como se fosse a certa. Segurada => espera.
+  it("comprado com insumos já no CAD: a PERDA do BOM (mesma tabela) é necessária — segurada não imprime; solta imprime 1×", async () => {
     semear("revenda"); semearBomComprado(); semearProdutoRevenda(); semearCadInterno();
-    FAKE.segurar("modelo_etiquetas"); FAKE.segurar("modelo_aviamentos");
+    const soltarEti = FAKE.segurar("modelo_etiquetas");
+    const soltarAvi = FAKE.segurar("modelo_aviamentos");
     const m = await montar(imprimirEl(novoQc(), 1));
     desmontar = m.desmontar;
-    await aguardar(() => imprimir.mock.calls.length === 1, "impressão sem esperar o BOM", 6000);
+    await esperar(1200);
+    expect(imprimir).not.toHaveBeenCalled();
+    soltarEti(); soltarAvi();
+    await aguardar(() => imprimir.mock.calls.length === 1, "impressão depois da perda", 6000);
+    await esperar(600);
+    expect(imprimir).toHaveBeenCalledTimes(1);
   });
 
   // Falha da 1ª carga: aviso com "Tentar de novo", NÃO imprime; recupera ao tentar de novo, NÃO imprime sozinho; novo clique imprime.
   const FALHAS: { nome: string; origem: "interno" | "revenda"; tabela: string; n: number }[] = [
     { nome: "produto espelho (retry:1 = 2 leituras)", origem: "revenda", tabela: "produtos_acabados", n: 2 },
-    { nome: "BOM de insumos (retry:1 = 2 leituras)", origem: "revenda", tabela: "modelo_etiquetas", n: 2 },
-    { nome: "BOM de aviamentos (retry:1 = 2 leituras)", origem: "revenda", tabela: "modelo_aviamentos", n: 2 },
+    // `modelo_etiquetas`/`modelo_aviamentos` são lidas por 2 queries (itens do BOM + PERDA, loss-geral T4), cada uma com 2 tentativas = 4 leituras
+    { nome: "BOM de insumos (retry:1 = 4 leituras: itens + perda)", origem: "revenda", tabela: "modelo_etiquetas", n: 4 },
+    { nome: "BOM de aviamentos (retry:1 = 4 leituras: itens + perda)", origem: "revenda", tabela: "modelo_aviamentos", n: 4 },
     { nome: "aviamentos do CAD", origem: "interno", tabela: "cad_aviamentos", n: 1 },
     { nome: "insumos do CAD", origem: "interno", tabela: "cad_etiquetas", n: 1 },
     { nome: "observações", origem: "interno", tabela: "modelo_observacoes", n: 1 },
@@ -264,13 +277,22 @@ describe("PrintFicha — P-57: não imprime com leitura pendente; falha => aviso
     });
   }
 
-  it("falha do BOM só importa quando o BOM é necessário: com insumos/aviamentos no CAD imprime normalmente", async () => {
+  // loss-geral T4: os ITENS do BOM só importam quando a lista do CAD vem vazia, mas a PERDA do BOM é lida sempre (RF-2): se ela falha, a ficha NÃO
+  // imprime com a planejada sem perda — aviso com "Tentar de novo"; recupera sem imprimir sozinha; novo clique imprime.
+  it("com insumos/aviamentos no CAD, a falha da PERDA do BOM trava a impressão (aviso + Tentar de novo); recupera sem imprimir sozinha", async () => {
     semear("revenda"); semearBomComprado(); semearProdutoRevenda(); semearCadInterno();
-    FAKE.falhar("modelo_etiquetas", 2); FAKE.falhar("modelo_aviamentos", 2);
-    const m = await montar(imprimirEl(novoQc(), 1));
+    // 4 leituras por tabela: a query da perda gasta 2 (tentativa + retry); os itens do BOM ligam de relance enquanto o CAD ainda carrega e gastam parte das falhas
+    FAKE.falhar("modelo_etiquetas", 4); FAKE.falhar("modelo_aviamentos", 4);
+    const qc = novoQc();
+    const m = await montar(imprimirEl(qc, 1));
     desmontar = m.desmontar;
-    await aguardar(() => imprimir.mock.calls.length === 1, "impressão sem precisar do BOM", 6000);
-    expect(toastMock.error).not.toHaveBeenCalled();
+    await aguardar(() => !!erroComRetry(), "toast de erro com Tentar de novo", 8000);
+    expect(imprimir).not.toHaveBeenCalled();
+    await act(async () => { erroComRetry()![1].action.onClick(); });
+    await esperar(1200);
+    expect(imprimir).not.toHaveBeenCalled();
+    await act(async () => { m.root.render(imprimirEl(qc, 2)); });
+    await aguardar(() => imprimir.mock.calls.length === 1, "impressão no novo clique", 6000);
   });
 
   it("1 único window.print (re-render do pai na janela de 'settle' não cancela nem duplica) — comprado", async () => {

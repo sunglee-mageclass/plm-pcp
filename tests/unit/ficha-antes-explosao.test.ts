@@ -4,7 +4,8 @@
 //   (2) alteração NÃO salva (o `dirty` do UnsavedIndicator) => o clique não imprime e avisa — só antes da Explosão (depois dela nada muda);
 //   (3) BOM do interno (`modelo_tecidos` + `modelo_tecido_variantes`) no MESMO formato das linhas de `cad_tecidos`, que a ficha já lê;
 //   (4) "Qtd a Enviar" é decisão da Explosão: o critério é o ESTADO do card (`enviado_cad`), não a existência da linha em `cad` — card interno
-//       ainda não enviado, mesmo com CAD criado pelo Salvar do Sheet, sai com a enviar = 0 (a planejada e as colunas de corte seguem as do CAD).
+//       ainda não enviado, mesmo com CAD criado pelo Salvar do Sheet, sai com a enviar VAZIO (em branco na ficha; T16 — antes era 0) e a
+//       planejada e as colunas de corte seguem as do CAD.
 import { describe, it, expect } from "vitest";
 import {
   TEXTO_FICHA_USA_O_SALVO,
@@ -13,8 +14,8 @@ import {
   fichaDisponivel,
   tecidosDoBomComoCad,
   aEnviarDoCadEhZero,
-  zerarAEnviarAviamentos,
-  zerarAEnviarEtiquetas,
+  esvaziarAEnviarAviamentos,
+  esvaziarAEnviarEtiquetas,
 } from "@/lib/ficha-antes-explosao";
 
 describe("fichaDisponivel (o item 'Ficha Técnica' do menu ⋯)", () => {
@@ -120,9 +121,9 @@ describe("tecidosDoBomComoCad (modelo_tecidos → o formato das linhas de cad_te
   });
 });
 
-describe("aEnviarDoCadEhZero (a lista do CAD de um card AINDA NÃO enviado à Explosão sai com 'a enviar' = 0)", () => {
+describe("aEnviarDoCadEhZero (nome histórico: a lista do CAD de um card AINDA NÃO enviado à Explosão sai com 'a enviar' VAZIO)", () => {
   const base = { ehComprado: false, semCad: false };
-  it("interno COM linha em cad e enviado_cad = false (ou null, legado): zera", () => {
+  it("interno COM linha em cad e enviado_cad = false (ou null, legado): esvazia", () => {
     expect(aEnviarDoCadEhZero({ ...base, enviadoCad: false })).toBe(true);
     expect(aEnviarDoCadEhZero({ ...base, enviadoCad: null })).toBe(true);
   });
@@ -135,40 +136,46 @@ describe("aEnviarDoCadEhZero (a lista do CAD de um card AINDA NÃO enviado à Ex
   it("comprado (revenda/importado) fica de fora: o CAD dele nasce do recebimento da OC e PCP › Serviços lista revenda sem enviado_cad", () => {
     expect(aEnviarDoCadEhZero({ ehComprado: true, semCad: false, enviadoCad: false })).toBe(false);
   });
-  it("card DEVOLVIDO ao Desenvolvimento depois de cortado (enviado_cad = false mas o CAD já saiu: enviado_corte = true): NÃO zera — o 'a enviar' baixou o estoque", () => {
+  it("card DEVOLVIDO ao Desenvolvimento depois de cortado (enviado_cad = false mas o CAD já saiu: enviado_corte = true): NÃO esvazia — o 'a enviar' baixou o estoque", () => {
     expect(aEnviarDoCadEhZero({ ...base, enviadoCad: false, enviadoCorte: true })).toBe(false);
     expect(aEnviarDoCadEhZero({ ...base, enviadoCad: null, enviadoCorte: true })).toBe(false);
   });
-  it("CAD que ainda não saiu da Explosão (enviado_corte false/null/ausente): zera", () => {
+  it("CAD que ainda não saiu da Explosão (enviado_corte false/null/ausente): esvazia", () => {
     for (const enviadoCorte of [false, null, undefined]) expect(aEnviarDoCadEhZero({ ...base, enviadoCad: false, enviadoCorte }), String(enviadoCorte)).toBe(true);
   });
-  it("sem linha em cad não passa por aqui (as linhas do BOM já saem com a enviar = 0)", () => {
+  it("sem linha em cad não passa por aqui (as linhas do BOM já saem com a enviar vazio)", () => {
     expect(aEnviarDoCadEhZero({ ehComprado: false, semCad: true, enviadoCad: false })).toBe(false);
   });
 });
 
-describe("zerarAEnviarAviamentos / zerarAEnviarEtiquetas (só a coluna 'a enviar'; a planejada e o resto da linha do CAD intactos)", () => {
-  const grades = [{ grades: { "38|P": 10, "40|M": 20 }, grade_total: 30 }, { grades: { "40|M": 5, "42|G": 5 }, grade_total: 10 }];
-
-  it("aviamento: quantidade_separar = 0; quantidade_enviar (a 'Quantidade Planejada') e embeds ficam", () => {
+describe("esvaziarAEnviarAviamentos / esvaziarAEnviarEtiquetas (só a coluna 'a enviar' fica VAZIA; a planejada e o resto da linha do CAD intactos)", () => {
+  it("aviamento: quantidade_separar = null (vazio, NÃO 0); quantidade_enviar (a 'Quantidade Planejada') e embeds ficam", () => {
     const linha = { id: "ca1", numero: 1, consumo: 1, quantidade_enviar: 40, quantidade_separar: 38, aviamentos: { codigo_nome: "BOTAO" } };
-    const [l] = zerarAEnviarAviamentos([linha]);
-    expect(l).toEqual({ ...linha, quantidade_separar: 0 });
+    const [l] = esvaziarAEnviarAviamentos([linha]);
+    expect(l).toEqual({ ...linha, quantidade_separar: null });
+    expect(l.quantidade_separar).toBeNull();
   });
 
-  it("insumo: quantidade_enviar = 0 e enviar_por_tamanho = 0 em cada tamanho da grade; quantidade_planejada e embeds ficam", () => {
-    const linha = { id: "ce1", consumo: 3, quantidade_planejada: 9, quantidade_enviar: 9, enviar_por_tamanho: { "40|M": 7 }, etiquetas: { nome: "KIT" } };
-    const [l] = zerarAEnviarEtiquetas([linha], grades);
-    expect(l).toEqual({ ...linha, quantidade_enviar: 0, enviar_por_tamanho: { "38|P": 0, "40|M": 0, "42|G": 0 } });
-    expect(zerarAEnviarEtiquetas([linha], [])[0].enviar_por_tamanho).toEqual({});
+  it("insumo: quantidade_enviar = null e enviar_por_tamanho = {} (qualquer mapa gravado SOME); quantidade_planejada e embeds ficam", () => {
+    const linha = { id: "ce1", consumo: 3, quantidade_planejada: 9, quantidade_enviar: 9, enviar_por_tamanho: { "40|M": 7, "38|P": 0 }, etiquetas: { nome: "KIT" } };
+    const [l] = esvaziarAEnviarEtiquetas([linha]);
+    expect(l).toEqual({ ...linha, quantidade_enviar: null, enviar_por_tamanho: {} });
+    expect(l.quantidade_enviar).toBeNull();
+  });
+
+  it("linha que já era 0 conferido também esvazia (card não enviado: ninguém conferiu na Explosão)", () => {
+    const [a] = esvaziarAEnviarAviamentos([{ quantidade_separar: 0 }]);
+    const [e] = esvaziarAEnviarEtiquetas([{ quantidade_enviar: 0, enviar_por_tamanho: { "40|M": 0 } }]);
+    expect(a.quantidade_separar).toBeNull();
+    expect(e).toEqual({ quantidade_enviar: null, enviar_por_tamanho: {} });
   });
 
   it("não muta a entrada e devolve um objeto de tamanhos por linha", () => {
     const linhas = [{ id: "a", enviar_por_tamanho: { x: 1 } }, { id: "b" }];
     const antes = JSON.stringify(linhas);
-    const r = zerarAEnviarEtiquetas(linhas, grades);
+    const r = esvaziarAEnviarEtiquetas(linhas);
     expect(JSON.stringify(linhas)).toBe(antes);
     expect(r[0].enviar_por_tamanho).not.toBe(r[1].enviar_por_tamanho);
-    expect(zerarAEnviarAviamentos([])).toEqual([]);
+    expect(esvaziarAEnviarAviamentos([])).toEqual([]);
   });
 });

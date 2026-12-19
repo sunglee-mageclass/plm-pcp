@@ -3,7 +3,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { ArrowLeft, BrushCleaning, ChevronRight, ClipboardList, CopyPlus, PanelLeft, Plus, ShoppingCart, Users } from "lucide-react";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
+import { lacreDaLinha } from "@/lib/lacrado";
+import { aplicarLacreNoMerge, falhasMistasDoLote, textoGradeDesfeitaPeloLacre, textoSomaNaoBateLacrado } from "@/lib/lacrado-telas";
 import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -60,7 +62,7 @@ const KANBAN_COND_VAZIO: Record<string, Record<string, boolean>> = {};
 // Campos do draft que são ESPELHO só-leitura do card (não entram no `chaveDirty` nem no aviso de colab): o kanban (etapa) e a foto do espelho (`espelhoFoto`: anexar
 // a foto do produto muda `modelos.fotos_modelo` pelo gatilho `_sync_foto_modelo_do_produto` — o rascunho adota o valor novo, mas isso NÃO é "outra pessoa mudou").
 const CAMPOS_ESPELHO_SO_LEITURA: ReadonlySet<string> = new Set([
-  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado", "espelhoFoto",
+  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado", "modeloLacre", "espelhoFoto",
 ]);
 
 // Agrupamento das lanes do canvas — COMBINÁVEL via checkboxes (item 1 do refino, ago/2026;
@@ -173,6 +175,7 @@ function rowToDraft(row: any): ProdutoDraft {
     modeloOrdemEnviada: row.modelo?.ordem_criacao_enviada === true,
     modeloOrigem: row.modelo?.origem ?? null,
     modeloLancado: row.modelo?.lancado === true,
+    modeloLacre: lacreDaLinha(row.modelo), // Lacrado (dez/2026): espelho só-leitura; trava SÓ a grade
     // [urg R13 T6] a OC do produto = o ITEM dele (embed `oc_item`) + o cabeçalho + o nº de produtos da OC. Fora do `chaveDirty`.
     oc: ocInfoDeItens(row.oc_item, "acabado"),
   };
@@ -185,7 +188,7 @@ const SELECT_PRODUTO = `
   markup_atacado, markup_varejo, preco_atacado_fixo, preco_varejo_fixo, modelo_id, mix_id, foto_url, tamanho_tipo, status, linha_id,
   variantes:produto_acabado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao),
   modelo:modelo_id(preco_venda, preco_atacado, linha_id, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, tamanho_tipo, modelo_skus(count),
-    status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado),
+    status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado, lacrado, lacrado_em, lacrado_por_nome),
   ${EMBED_OC_ITEM_PA}
 `;
 
@@ -556,6 +559,14 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
         ),
       );
       const m = mergeDraft({ base: base as any, draft: draft as any, fresh: fresh as any, touched });
+      // LACRADO (dez/2026), achado I1: outra pessoa FECHOU o produto enquanto a grade dele estava em edição aqui — o lacre chega pela releitura. A GRADE volta ao valor salvo (qtd total, proporção, qtd e
+      // distribuição por cor; só isso) e o resto da edição continua; 1 aviso com o nome de quem fechou. Os conflitos que esses campos dariam somem (o rascunho passou a ser o do servidor neles).
+      const lac = aplicarLacreNoMerge(m as { valor: ProdutoDraft; conflitos: Conflito[] }, base as ProdutoDraft, fresh as ProdutoDraft);
+      if (lac.aviso) {
+        m.valor = lac.valor as typeof m.valor;
+        m.conflitos = lac.conflitos;
+        toast.warning(textoGradeDesfeitaPeloLacre({ produto: draft.nome, porNome: lac.aviso.porNome }));
+      }
       // F4a T2 — o espelho do card (etapa do kanban e foto) é só-leitura e muda quando EU movo o card ou anexo a foto (ou outra pessoa/o motor):
       // o rascunho adota o valor novo (selo/foto certos), mas NÃO conta como "atualizado por outra pessoa" (sem o aviso do banner).
       const atualizadosReais = m.atualizados.filter((k) => !CAMPOS_ESPELHO_SO_LEITURA.has(k));
@@ -780,6 +791,14 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       ),
     );
     const m = mergeDraft({ base: base as any, draft: p as any, fresh: fresh as any, touched });
+    // LACRADO (dez/2026), achado I2 da revisão: a pessoa que salvou no meio pode ter FECHADO o produto. Sem passar pelo gancho aqui, o `fresh` (já lacrado) virava a base e a grade que eu digitei ficava suja para sempre
+    // (o merge periódico olha "a base já era lacrada" e nunca restaura): campos travados, todo Salvar recusado. Mesmo gancho e mesmo aviso do merge periódico.
+    const lac = aplicarLacreNoMerge(m as { valor: ProdutoDraft; conflitos: Conflito[] }, base as ProdutoDraft, fresh as ProdutoDraft);
+    if (lac.aviso) {
+      m.valor = lac.valor as typeof m.valor;
+      m.conflitos = lac.conflitos;
+      toast.warning(textoGradeDesfeitaPeloLacre({ produto: p.nome, porNome: lac.aviso.porNome }));
+    }
     const fundido: ProdutoDraft = { ...(m.valor as ProdutoDraft), rev: fresh.rev };
     baseServidorRef.current = { ...baseServidorRef.current, [p.id]: fresh };
     setDrafts((ds) => (ds ? ds.map((d) => (d.id === p.id ? fundido : d)) : ds));
@@ -805,8 +824,11 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
   // produto desde que eu o carreguei; reconciliado por `reconciliarProdutoP0409` (acima).
   const salvarUmProduto = async (p0: ProdutoDraft) => {
     if (!variantesBatemComTotal(p0)) {
+      // Lacrado (M5 da revisão): produto fechado não deixa "Redistribuir por peso" nem corrigir à mão — o aviso aponta a saída de verdade (reabrir o lacrado).
       throw erroValidacao(
-        `A soma das variantes (${somaPecas(p0)}) precisa bater com a Qtd total (${p0.qtd_total}) de "${p0.nome}" — use "Redistribuir por peso" ou corrija manualmente.`,
+        p0.modeloLacre?.lacrado
+          ? textoSomaNaoBateLacrado({ nome: p0.nome, soma: somaPecas(p0), total: p0.qtd_total, porNome: p0.modeloLacre.porNome })
+          : `A soma das variantes (${somaPecas(p0)}) precisa bater com a Qtd total (${p0.qtd_total}) de "${p0.nome}" — use "Redistribuir por peso" ou corrija manualmente.`,
       );
     }
     // Integração (F4) — Fix round 1 (I-1/M-3, ruling da revisão) — espelha `salvarUmProduto` do
@@ -949,6 +971,11 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       const lista = produtosParaSalvar(drafts ?? [], baseline, chaveDirty);
       const invalidas = lista.filter((p) => !variantesBatemComTotal(p));
       if (invalidas.length > 0) {
+        // Lacrado (M5): o produto FECHADO com a soma errada não tem como ser corrigido na tela — o texto dele vem primeiro e aponta a saída (reabrir o lacrado).
+        const fechadas = invalidas.filter((p) => p.modeloLacre?.lacrado);
+        if (fechadas.length > 0) {
+          throw erroValidacao(fechadas.map((p) => textoSomaNaoBateLacrado({ nome: p.nome, soma: somaPecas(p), total: p.qtd_total, porNome: p.modeloLacre?.porNome })).join(" "));
+        }
         throw erroValidacao(
           `A soma das variantes precisa bater com a Qtd total antes de salvar — use "Redistribuir por peso" ou corrija manualmente em: ${invalidas.map((p) => p.nome).join(", ")}.`,
         );
@@ -971,6 +998,13 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       // lote já foram revertidos — nesse caso o toast do revert já avisou algo, então não faz falta o
       // genérico (mesma lógica do L-4, só espalhada por MAIS de um produto agora).
       const realFalha = outrasFalhas.find((r) => !(r.reason as any)?.revertidoLocal) ?? outrasFalhas[0];
+      // Lacrado (M3 da revisão): um produto recusado por LACRE e OUTRO com erro de verdade no mesmo lote — o `onError` só mostra um; o do lacre sai aqui (e a lista é relida), o outro segue pelo `onError`.
+      const mista = falhasMistasDoLote(outrasFalhas.map((r) => r.reason), (e) => !!mensagemLacrado(e));
+      if (mista) {
+        toast.error(mensagemErro(mista.lacre, "Erro ao salvar."));
+        void qc.invalidateQueries({ queryKey: ["produtos-acabados", colecaoId] });
+        throw mista.outra;
+      }
       if (outrasFalhas.length > 0) throw realFalha.reason;
       return { totalConflitos: falhasP0409.length };
     },
@@ -995,6 +1029,13 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       // Salvar já vir com a trava certa em vez de repetir o mesmo erro (mirror do onError de
       // `usePlanejamentoSave.ts`).
       invalidarEstadoSeTravado(qc, e);
+      // Lacrado (dez/2026): o BANCO recusou a grade (`lacrado_grade_travada`) — o produto foi lacrado depois que a tela abriu. Mostra o texto (de quem é o lacre) e relê os produtos: o lacre chega, a
+      // tela trava a grade e a grade que sobrou do rascunho volta ao valor salvo (sem prender a tela).
+      if (mensagemLacrado(e)) {
+        toast.error(mensagemErro(e, "Erro ao salvar."));
+        void qc.invalidateQueries({ queryKey: ["produtos-acabados", colecaoId] });
+        return;
+      }
       // Fix round 1 (L-4, review) — `revertidoLocal` (marcado dentro de `salvarUmProduto`, acima) significa
       // que o revert imediato JÁ mostrou o toast certo (`toastTravaAcabado`) pra esse erro — pula o genérico
       // aqui pra não duplicar (o usuário via os 2, redundantes). Sem a marca (erro que NÃO foi revertido —

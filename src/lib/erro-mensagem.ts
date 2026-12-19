@@ -17,6 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -208,6 +209,12 @@ function mensagemConfigLoja(code: string, msg: string): string | null {
   return null;
 }
 
+// Corvo (fase 2): site novo + banco ainda sem a 460000 — o `salvar_config_loja` antigo recusa as 2 colunas do "pode ir para" com `O campo "<coluna>" não pode ser salvo pela
+// Configuração da Loja.` (P0001, já em PT, mas com o nome técnico da coluna). Só estas 2 colunas ganham o texto claro (outro campo segue passando direto); NADA foi gravado.
+const RE_TRANSICOES_BANCO_VELHO = /^O campo "(?:revenda_)?kanban_transicoes" não pode ser salvo pela Configuração da Loja\.$/;
+export const TEXTO_TRANSICOES_BANCO_VELHO =
+  'O "pode ir para" das colunas ainda não está liberado no servidor. Nada foi gravado — tente de novo daqui a pouco.';
+
 // F6 Fluxo 2 — recusa do Enviar à Explosão por requisito CONFIGURÁVEL da loja (P0001, prefixo ASCII +
 // keys do catálogo separadas por vírgula). Traduz as keys para os rótulos PT das condições.
 export function mensagemExplosao(code: string, msg: string): string | null {
@@ -216,7 +223,79 @@ export function mensagemExplosao(code: string, msg: string): string | null {
     const labels = keys.map((k) => CONDICAO_BY_KEY.get(k)?.label ?? k);
     return `Para enviar à Explosão, falta: ${labels.join(", ")}.`;
   }
+  // Conferência do "a separar/a enviar" (loss-geral T15; migrations 420000/430000, ASCII, P0001). Os 3 prefixos ficam ANTES do ramo "P0001 = já vem em PT".
+  if (code === "P0001" && msg.startsWith(PREFIXO_EXPLOSAO_SEM_CONFERENCIA)) {
+    const c = contagensExplosao(msg);
+    return textoExplosaoSemConferencia(c?.aviamentos ?? 0, c?.insumos ?? 0);
+  }
+  if (code === "P0001" && msg.startsWith(PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO)) {
+    const c = contagensExplosao(msg);
+    return textoExplosaoEsvaziarEnviado(c?.aviamentos ?? 0, c?.insumos ?? 0);
+  }
+  if (code === "P0001" && msg.startsWith(PREFIXO_EXPLOSAO_VERSAO_ANTIGA)) return TEXTO_EXPLOSAO_VERSAO_ANTIGA;
   return null;
+}
+
+// ── Conferência do "a separar/a enviar" da Explosão (loss-geral T15) ──────────────────────────────────────────────────────────────────────────
+//   `explosao_sem_conferencia: aviamentos=N insumos=M`   — Enviar com linha vazia (qualquer origem). DETAIL = {"aviamentos":[{aviamento_id,variante_aviamento_id}],"insumos":[id]}.
+//   `explosao_esvaziar_enviado: aviamentos=N insumos=M`  — Salvar de card JÁ enviado que trocou um número conferido por vazio (0 passa). DETAIL no mesmo formato.
+//   `explosao_versao_antiga: …`                          — aba velha (sem `fmt`) mandando número para linha vazia.
+// O DETAIL chega em `e.details` (PostgREST) como ids: a tela os troca pelos nomes das linhas (`detalheExplosao` + os rótulos de `explosao-conferencia`).
+export const PREFIXO_EXPLOSAO_SEM_CONFERENCIA = "explosao_sem_conferencia:";
+export const PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO = "explosao_esvaziar_enviado:";
+export const PREFIXO_EXPLOSAO_VERSAO_ANTIGA = "explosao_versao_antiga:";
+export const TEXTO_EXPLOSAO_VERSAO_ANTIGA = "Esta tela está desatualizada. Recarregue a página para conferir as quantidades.";
+
+/** `aviamentos=N insumos=M` da mensagem; `null` se não tiver esse formato. */
+export function contagensExplosao(msg: string): { aviamentos: number; insumos: number } | null {
+  const m = /aviamentos=(\d+)\s+insumos=(\d+)/.exec(msg);
+  return m ? { aviamentos: Number(m[1]), insumos: Number(m[2]) } : null;
+}
+
+/** "2 aviamentos e 1 insumo" / "1 aviamento" / "3 insumos" (só o que for maior que 0). */
+function partesContagem(aviamentos: number, insumos: number): string {
+  const partes: string[] = [];
+  if (aviamentos > 0) partes.push(`${aviamentos} ${aviamentos === 1 ? "aviamento" : "aviamentos"}`);
+  if (insumos > 0) partes.push(`${insumos} ${insumos === 1 ? "insumo" : "insumos"}`);
+  return partes.join(" e ");
+}
+
+export function textoExplosaoSemConferencia(aviamentos: number, insumos: number): string {
+  const total = aviamentos + insumos;
+  const como = "Preencha o 'a separar/a enviar' de cada linha (0 = não vai) e envie de novo.";
+  if (total === 0) return `Há linhas sem conferência. ${como}`;
+  return `${total === 1 ? "Falta" : "Faltam"} conferir ${partesContagem(aviamentos, insumos)}. ${como}`;
+}
+
+/** `linhas` = os nomes das linhas que ficariam em branco (a tela resolve os ids do DETAIL); sem eles, a contagem. Acima de 8 nomes, "e mais N". */
+export function textoExplosaoEsvaziarEnviado(aviamentos: number, insumos: number, linhas?: ReadonlyArray<string>): string {
+  let quais = partesContagem(aviamentos, insumos);
+  if (linhas && linhas.length > 0) {
+    const vistas = linhas.slice(0, 8);
+    quais = [...vistas, ...(linhas.length > 8 ? [`e mais ${linhas.length - 8}`] : [])].join("; ");
+  }
+  const parenteses = quais ? ` (${quais})` : "";
+  return `Esta Explosão já foi enviada: uma quantidade conferida não pode voltar a ficar em branco${parenteses}. Digite a quantidade (0 = não vai) e salve de novo.`;
+}
+
+/** O DETAIL (`e.details`) em listas de ids. Tolerante: ausente, texto que não é JSON ou formato diferente = listas vazias; item malformado é descartado. Nunca lança. */
+export function detalheExplosao(details: unknown): { aviamentos: { aviamento_id: string; variante_aviamento_id: string | null }[]; insumos: string[] } {
+  const vazio = { aviamentos: [] as { aviamento_id: string; variante_aviamento_id: string | null }[], insumos: [] as string[] };
+  if (typeof details !== "string" || details.trim() === "") return vazio;
+  let j: any;
+  try {
+    j = JSON.parse(details);
+  } catch {
+    return vazio;
+  }
+  if (!j || typeof j !== "object" || Array.isArray(j)) return vazio;
+  const aviamentos = Array.isArray(j.aviamentos)
+    ? j.aviamentos
+        .filter((a: any) => a && typeof a === "object" && typeof a.aviamento_id === "string" && a.aviamento_id !== "")
+        .map((a: any) => ({ aviamento_id: a.aviamento_id as string, variante_aviamento_id: typeof a.variante_aviamento_id === "string" && a.variante_aviamento_id !== "" ? (a.variante_aviamento_id as string) : null }))
+    : [];
+  const insumos = Array.isArray(j.insumos) ? j.insumos.filter((x: any) => typeof x === "string" && x !== "") : [];
+  return { aviamentos, insumos };
 }
 
 // Contas certas (blocos A e B, set/2026): as recusas novas chegam em ASCII com prefixo técnico (padrão das mensagens
@@ -853,6 +932,81 @@ export function mensagemFechamento(code: string, msg: string): string | null {
   return null;
 }
 
+// Lacrado (dez/2026; migrations 20261231470000/480000): as 5 recusas do banco (ASCII, prefixo → texto PT). `lacrado_grade_travada` (42501) leva em
+// `details` o NOME de quem lacrou (vazio no lacrado antigo): o texto é o mesmo da faixa da tela (`textoGradeLacrada`). Vem de dentro do Salvar do
+// Sheet, do Plan. Tecido, do produto comprado, da importação e da edição em massa — a tela já trava o que o servidor recusaria, então só aparece em
+// aba velha ou corrida (lacrou no meio da edição). ⚠️ Fica ANTES de `mensagemFechamento`: `fechar_sem_permissao: lacrado` casaria o texto genérico
+// do custo/preço.
+export const MENSAGENS_LACRADO = {
+  lacrado_so_por_rpc: "O lacrado só muda pelo botão Fechar ou Reabrir do card.",
+  lacrado_reprovado: "Produto reprovado não pode ser fechado.",
+  lacrado_sem_grade: "Preencha a grade do produto antes de fechar.",
+  fechar_sem_permissao: MOTIVO_LACRADO_SEM_PERMISSAO,
+} as const;
+/** Núcleo da tradução (código + texto + nome de quem lacrou); `null` quando não é recusa do lacrado. */
+export function textoRecusaLacrado(code: string, msg: string, detalhe?: string | null): string | null {
+  const t = msg.trim();
+  if (code === "42501") {
+    if (/^lacrado_so_por_rpc\b/.test(t)) return MENSAGENS_LACRADO.lacrado_so_por_rpc;
+    if (/^lacrado_grade_travada\b/.test(t)) return textoGradeLacrada({ porNome: detalhe ?? null });
+    if (/^fechar_sem_permissao:\s*lacrado\b/.test(t)) return MENSAGENS_LACRADO.fechar_sem_permissao;
+    return null;
+  }
+  if (code === "P0001") {
+    if (/^lacrado_reprovado\b/.test(t)) return MENSAGENS_LACRADO.lacrado_reprovado;
+    if (/^lacrado_sem_grade\b/.test(t)) return MENSAGENS_LACRADO.lacrado_sem_grade;
+  }
+  return null;
+}
+export function mensagemLacrado(e: unknown): string | null {
+  const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  const pedido = textoRecusaLacradoDoProduto(getCode(e), getMessage(e), typeof detalhe === "string" ? detalhe : null, typeof dica === "string" ? dica : null);
+  if (pedido) return pedido;
+  return textoRecusaLacrado(getCode(e), getMessage(e), typeof detalhe === "string" ? detalhe : null);
+}
+
+// Lacrado × produto: recusas do banco que trazem o NOME do produto no HINT e quem lacrou no DETAIL (vazio no lacrado antigo). Sem o HINT o texto sai sem o nome.
+//   - `lacrado_pedido_travado` (42501) e `lacrado_pedido_difere` (P0001): pedido da OC do comprado (migration 20261231510000);
+//   - `lacrado_card_excluir` (42501): excluir o card de um produto lacrado.
+export function textoRecusaLacradoDoProduto(code: string, msg: string, detalhe?: string | null, dica?: string | null): string | null {
+  const t = msg.trim();
+  const produto = typeof dica === "string" ? dica.trim() : "";
+  if (code === "42501" && /^lacrado_pedido_travado\b/.test(t)) {
+    const texto = textoPedidoLacrado({ porNome: detalhe ?? null });
+    return produto ? `${produto}: ${texto}` : texto;
+  }
+  if (code === "P0001" && /^lacrado_pedido_difere\b/.test(t)) return textoPedidoDifere(produto);
+  if (code === "42501" && /^lacrado_card_excluir\b/.test(t)) {
+    const texto = textoCardLacradoNaoExclui({ porNome: detalhe ?? null });
+    return produto ? `${produto}: ${texto}` : texto;
+  }
+  return null;
+}
+
+/**
+ * A recusa `lacrado_pedido_travado` quando a AÇÃO era tirar o produto da OC (desvincular no card ou "Tirar da OC" na tela da OC): em vez do texto de
+ * "mudar o pedido", diz QUAL produto está lacrado (HINT; pode ser outro da mesma OC) e quem lacrou (DETAIL); sem HINT, o `motivo` (o mesmo do botão desabilitado). Outro erro = `null` (quem chama usa `mensagemErro`).
+ * Para EXCLUIR a OC, ver `mensagemRecusaExcluirOc`.
+ */
+export function mensagemRecusaTirarDaOc(e: unknown, motivo: string): string | null {
+  if (getCode(e) !== "42501" || !/^lacrado_pedido_travado\b/.test(getMessage(e).trim())) return null;
+  const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  if (typeof dica !== "string" || !dica.trim()) return motivo;
+  return textoLacradoNaoSaiDaOc({ produto: dica, porNome: typeof detalhe === "string" ? detalhe : null });
+}
+
+/**
+ * A mesma recusa `lacrado_pedido_travado` quando a AÇÃO era EXCLUIR a OC: o texto de excluir, com o nome do produto (HINT) e quem lacrou (DETAIL). Outro erro = `null`.
+ */
+export function mensagemRecusaExcluirOc(e: unknown): string | null {
+  if (getCode(e) !== "42501" || !/^lacrado_pedido_travado\b/.test(getMessage(e).trim())) return null;
+  const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  return textoLacradoNaoExcluiOc({ produto: typeof dica === "string" ? dica : null, porNome: typeof detalhe === "string" ? detalhe : null });
+}
+
 function getCode(e: any): string {
   return String(e?.code ?? e?.error?.code ?? e?.cause?.code ?? "");
 }
@@ -953,6 +1107,11 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   const lancamentos = mensagemLancamentos(code, msg);
   if (lancamentos) return lancamentos;
 
+  // Lacrado: as 5 recusas ASCII do fechar/reabrir e da grade travada → texto PT. ANTES do fechamento de custo/preço (`fechar_sem_permissao: lacrado`
+  // casaria o texto genérico dele) e do ramo "P0001 = já em PT".
+  const lacrado = mensagemLacrado(e);
+  if (lacrado) return lacrado;
+
   // Fechamento de custo/preço: prefixos ASCII (P0001/42501) das RPCs de fechar/reabrir e dos gatilhos de trava → texto PT (antes do ramo "P0001 = já em PT").
   const fechamento = mensagemFechamento(code, msg);
   if (fechamento) return fechamento;
@@ -1002,6 +1161,9 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // não é PT — traduz as keys para os rótulos das condições.
   const explosao = mensagemExplosao(code, msg);
   if (explosao) return explosao;
+
+  // Corvo (fase 2): antes do ramo "P0001 = já em PT" (senão o nome técnico da coluna chegaria à tela).
+  if (code === "P0001" && RE_TRANSICOES_BANCO_VELHO.test(msg.trim())) return TEXTO_TRANSICOES_BANCO_VELHO;
 
   // RAISE custom (P0001) das nossas funções → mensagem já está em PT.
   if (code === "P0001" && msg) return msg;

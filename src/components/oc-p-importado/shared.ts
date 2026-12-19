@@ -8,6 +8,7 @@
 // INTEIRA: fornecedor, datas, moeda/cotações, as ETAPAS de pagamento (o cronograma da OC) e a Data da Nota de Entrada.
 import { format } from "date-fns";
 import { splitMaiorResto } from "@/lib/produto-acabado";
+import type { Lacre } from "@/lib/lacrado";
 export { fmtMoney, fmtDate, uploadFile } from "@/components/oc-tecido/shared";
 
 export type OcImportadoStatus = "encomendado" | "recebido";
@@ -44,7 +45,11 @@ export type EtapaDraft = {
 };
 
 /** Resumo de UM produto (item) da OC, como a lista (abas) o vê — vem do embed `itens:ocs_importado_itens(...)`. */
-export type OcImpItemResumo = { id: string; ordem: number | null; nome_produto: string | null; status: OcImportadoStatus };
+export type OcImpItemResumo = {
+  id: string; ordem: number | null; nome_produto: string | null; status: OcImportadoStatus;
+  /** Lacrado: a quantidade pedida e o lacre do card do produto (a lista os usa para bloquear "Excluir" de OC com produto lacrado). */
+  qtd_total?: number; lacre?: Lacre;
+};
 
 /** Uma linha da lista (abas Encomendadas/Recebidas). O produto saiu do cabeçalho (R13): vem dos ITENS.
  *  `valor_total_desconto` é a soma dos itens em M1 (a moeda da compra). */

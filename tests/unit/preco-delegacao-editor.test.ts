@@ -11,6 +11,7 @@ import {
   precoTravadoNoEditor, ehChavePreco, mensagemPrecoSemDelegacao, TEXTO_PRECO_SEM_DELEGACAO,
   CHAVE_EDITAR_PRECO_VAREJO as PV, CHAVE_EDITAR_PRECO_ATACADO as PA,
 } from "@/lib/preco-permissao";
+import { CHAVE_FECHAR_LACRADO as LAC } from "@/lib/lacrado";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const ler = (p: string) => readFileSync(p, "utf8");
@@ -90,6 +91,9 @@ describe("editor de permissões — delegação condicional do preço", () => {
     expect(precoTravadoNoEditor(PA, () => true)).toBe(false);    // super
     expect(precoTravadoNoEditor("criacao_planejamento", tem())).toBe(false);
     expect(ehChavePreco(PV) && ehChavePreco(PA) && !ehChavePreco("criacao_planejamento:custos")).toBe(true);
+    expect(ehChavePreco(LAC)).toBe(true);       // Lacrado (dez/2026): a 5ª chave sem bypass de admin tem o mesmo regime
+    expect(precoTravadoNoEditor(LAC, tem(PV))).toBe(true); // editar o preço não libera conceder o lacrado
+    expect(precoTravadoNoEditor(LAC, tem(LAC))).toBe(false);
   });
   it("PermissoesModal e PapelEditor usam o helper nas células de seção; 'voltar ao papel' preserva a chave travada", () => {
     const s = ler("src/components/admin/PermissoesModal.tsx");
@@ -150,6 +154,21 @@ describe("editor de permissões — delegação condicional do preço", () => {
     const sup = await montarEditor(true, { mode: "super" });
     expect(colunas(PV).map((b) => b.disabled)).toEqual([false, false]);
     expect(colunas(PA).map((b) => b.disabled)).toEqual([false, false]);
+    sup.unmount();
+  });
+
+  it("Lacrado: a linha 'Fechar/reabrir lacrado' aparece no editor, travada sem EDITAR dela (admin da loja inclusive) e habilitada com ela; o preço não a libera", async () => {
+    const sem = await montarEditor([PV, PA]);
+    expect(document.body.textContent).toContain("Fechar/reabrir lacrado");
+    expect(colunas(LAC).map((b) => b.disabled)).toEqual([true, true]);
+    expect(document.body.textContent).toContain("desta permissão");
+    sem.unmount();
+    const com = await montarEditor([LAC]);
+    expect(colunas(LAC).map((b) => b.disabled)).toEqual([false, false]);
+    expect(colunas(PV).map((b) => b.disabled)).toEqual([true, true]);
+    com.unmount();
+    const sup = await montarEditor(true, { mode: "super" });
+    expect(colunas(LAC).map((b) => b.disabled)).toEqual([false, false]);
     sup.unmount();
   });
 

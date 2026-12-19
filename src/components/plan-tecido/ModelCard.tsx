@@ -13,6 +13,8 @@ import { necessidadePorTecido, fmtMetros, tecido1Do } from "@/lib/plan-tecido/ca
 import { comProporcao } from "@/lib/plan-tecido/grade-cor";
 import { ehTecido1 } from "@/lib/plan-tecido/atendimento";
 import { motivoTravado, rotuloTravado } from "@/lib/plan-tecido/salvar-cards";
+import { textoGradeLacrada, type Lacre } from "@/lib/lacrado";
+import { DICA_EXCLUIR_CARD_LACRADO, ehRecusaExcluirCardLacrado } from "@/lib/lacrado-telas";
 import { varKey } from "@/lib/plan-tecido/calc";
 import { temDistribuicao, totaisDaDistribuicao, type Distribuicao } from "@/lib/distribuicao-produto";
 import type { CorDist } from "./DistribuicaoTabelas";
@@ -55,8 +57,10 @@ import { useIntegracaoEstado } from "@/hooks/useIntegracaoEstado";
 import { TEXTO_PRECO_TRAVADO, TEXTO_SKU_TRAVADO, colunasTravadas, textoExcluirTravado } from "@/lib/integracao/trava";
 import { TamanhoEmToggle } from "@/components/shared/TamanhoEmToggle";
 import { tipoEfetivo } from "@/lib/tamanho-exibicao";
+import { lossInicial } from "@/lib/loss-qtd";
 
-function novoMaterial(existentes: PtMaterial[], tipo: "tecido" | "forro"): PtMaterial {
+// loss-geral T9: `lossPadrao` = % Loss padrão da loja (o Plan. Tecido lê UMA vez e passa ao card): o material NOVO nasce com ele; ausente (carregando/erro/loja sem padrão) = 0.
+export function novoMaterial(existentes: PtMaterial[], tipo: "tecido" | "forro", lossPadrao?: number): PtMaterial {
   // numero = MAX(numero do mesmo tipo) + 1 — NUNCA por CONTAGEM. O material vindo do BOM (partição
   // por artigo real em PlanTecidoSheet.modelosReais) pode chegar com numero NÃO-contíguo por tipo
   // (ex.: dois blocos do MESMO forro colapsam num material só que herda o numero do 1º bloco na
@@ -66,7 +70,7 @@ function novoMaterial(existentes: PtMaterial[], tipo: "tecido" | "forro"): PtMat
   // NÃO o load-com-buraco). max+1 é seguro para qualquer configuração de numero (contígua ou com buraco).
   const maxNum = existentes.reduce((mx, m) => (m.tipo === tipo ? Math.max(mx, Number(m.numero) || 0) : mx), 0);
   const numero = maxNum + 1;
-  return { artigo_id: null, tipo, numero, consumo: 0, loss_percent: 0, ordem: existentes.length, variantes: [] };
+  return { artigo_id: null, tipo, numero, consumo: 0, loss_percent: lossInicial(lossPadrao), ordem: existentes.length, variantes: [] };
 }
 
 // Renumera `numero` 1..n POR TIPO (tecido/forro), preservando a ordem relativa — mesmo padrão já
@@ -200,6 +204,7 @@ export function ModelCard({
   lancado,
   travado,
   custoFechado,
+  lacre,
   reprovado,
   reprovadoContando,
   maoObraEstado,
@@ -226,6 +231,7 @@ export function ModelCard({
   statusEfetivo,
   onStatus,
   estadoUi,
+  lossPadrao,
 }: {
   slot: PtSlot;
   onChange: (s: PtSlot) => void;
@@ -243,6 +249,9 @@ export function ModelCard({
   travado?: boolean;
   /** Custo do modelo FECHADO (`custo_fechado_em`): a trava do banco recusa escrita de composição — o card fica só leitura e o vínculo de OC fica desabilitado. */
   custoFechado?: boolean;
+  /** LACRADO (dez/2026): o produto está fechado. NÃO deixa o card só leitura (não é um `motivoTravado`): trava SÓ a grade — pç e tamanhos por cor, proporção, "Distribuir por loja" e as cores do
+   *  Tecido 1 que têm grade. Tecido, forro, consumo, loss, preço e status seguem editáveis. Ausente/`lacrado: false` = aberto. */
+  lacre?: Lacre;
   /** P-198 A: card em `reprovado` — fica na vaga com o selo "Reprovado", mas NÃO entra na necessidade da coleção
    *  nem na Demanda/Sobra das OCs (os metros do card aparecem riscados). Saindo de Reprovado volta a contar. */
   reprovado?: boolean;
@@ -296,6 +305,8 @@ export function ModelCard({
   /** E1 delta da sobra (§13.3/§13.7): a base do servidor + os nomes de quem confirmou a sobra / colocou o total (`useNomesUsuarios` sobre todos os `*_por` da árvore, 1 consulta no Sheet) + a data no fuso da loja — as mensagens
    *  da cor ("Sobram X peças…", "Confirmado por …", "… não se encaixa …") nascem daqui. Ausente = sem base nem nomes. */
   estadoUi?: EstadoCorUi;
+  /** loss-geral T9 — % Loss padrão da loja (lido uma vez pela Sheet): "+ tecido"/"+ forro" criam o material com ele. Ausente = 0 (como antes). */
+  lossPadrao?: number;
 }) {
   const qc = useQueryClient();
   const [openLocal, setOpenLocal] = useState(defaultOpen ?? false);
@@ -312,6 +323,9 @@ export function ModelCard({
   // card travado ao banco (que o pularia); a tela já não deixa editar. Não trava o "Tamanho em", o vínculo de OC, o status nem o preço — cada um tem a regra dele.
   const motivo = motivoTravado({ lancado, enviado_cad: travado, custo_fechado_em: custoFechado ? "sim" : null });
   const soLeitura = motivo !== null;
+  // Lacrado: a grade fica travada, o resto do card não. Produto comprado (revenda/importado) tem a grade nas telas PA/PI, não aqui.
+  const gradeLacrada = lacre?.lacrado === true;
+  const textoLacre = gradeLacrada ? textoGradeLacrada({ porNome: lacre?.porNome ?? null }) : null;
 
   // "Limpar slot" (#4c): zera o rascunho do slot MANTENDO a vaga (id/slot_index). Só p/ slot SEM
   // modelo (vaga). É estado LOCAL da árvore (persiste no Save do Plan.Tecido — delete+reinsert),
@@ -432,7 +446,7 @@ export function ModelCard({
   // Dialog "Distribuir por loja" (montado só aberto — nasce limpo). Só leitura: enviado à Explosão (P-22) ou sem permissão.
   const [distOpen, setDistOpen] = useState(false);
   const paginaSoLeitura = useReadOnly();
-  const distSoLeitura = soLeitura || paginaSoLeitura;
+  const distSoLeitura = soLeitura || paginaSoLeitura || gradeLacrada;
   // F4a T6 — selo do kanban + "Mover para…" (só vaga COM card; mover vai por RPC, FORA do Salvar). Hook SEMPRE chamado (regra
   // dos hooks): vaga sem card/uso sem Sheet roda com entradas vazias estáveis e o resultado nem é renderizado.
   const kn = kanban ?? KANBAN_SEM_TELA;
@@ -498,7 +512,17 @@ export function ModelCard({
                                     // árvore persiste no próximo Salvar — mesmo padrão dos fluxos irmãos).
       toast.success("Card apagado — a vaga voltou para a lista.");
     },
-    onError: (e) => { setConfirmLimpar(false); toast.error(mensagemErro(e, "Nao foi possivel apagar o card.")); },
+    onError: (e) => {
+      setConfirmLimpar(false);
+      // Lacrado (dez/2026): o produto foi fechado DEPOIS de o diálogo abrir — o banco recusa (`lacrado_card_excluir`). Mostra a frase e relê a lista de cards: o lacre chega, "Limpar slot" passa a vir
+      // desabilitado. O slot e tudo o que a pessoa digitou ficam como estão (`onChange` só roda no sucesso).
+      if (ehRecusaExcluirCardLacrado(e)) {
+        toast.error(mensagemErro(e, "Nao foi possivel apagar o card."));   // `erro-mensagem.ts` traduz `lacrado_card_excluir` (com quem fechou e o nome do produto)
+        if (colecaoId) void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
+        return;
+      }
+      toast.error(mensagemErro(e, "Nao foi possivel apagar o card."));
+    },
   });
 
   // Guardas de UX do "virar vaga" (espelham as travas do banco + a regra do dono de bloquear com OC
@@ -507,6 +531,7 @@ export function ModelCard({
   const motivoNaoVirarVaga: string | null =
     estadoIntegracao ? "Produto integravel/integrado — nao pode virar vaga."
     : lancado ? "Produto lancado — nao pode virar vaga."
+    : gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO
     : temOcVinculada ? "Ha OC de tecido vinculada — desvincule a OC antes."
     : null;
   // "Tamanho em" (frente Tamanho em, Tarefa 4 — P-118/P-119 A): só no card INTERNO e na vaga sem card (o comprado não
@@ -782,11 +807,18 @@ export function ModelCard({
                 único (aqui é o aviso + inputs off). */}
             {!isComprado && motivo && (
               <div
-                className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800"
+                className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
                 title="Este card não recebe mais mudanças do Plan. Tecido — o plano acompanha o que está no card."
               >
                 <Lock className="mt-0.5 h-3 w-3 shrink-0" />
                 <span><b>Só leitura</b> — {rotuloTravado(motivo)}</span>
+              </div>
+            )}
+            {/* Lacrado (dez/2026): só a GRADE trava — o resto do card segue editável, por isso é uma faixa própria e não o "Só leitura" acima. */}
+            {!isComprado && textoLacre && (
+              <div data-testid="aviso-grade-lacrada" className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                <span>{textoLacre}</span>
               </div>
             )}
             {/* Proporção por tamanho (fixa no topo, não colapsável) — só a DISTRIBUIÇÃO; a quantidade
@@ -816,7 +848,7 @@ export function ModelCard({
                     </p>
                   )}
                 </div>
-                <GradeSection slot={slot} onChange={onChange} tamanhos={tamanhos} readOnly={soLeitura} />
+                <GradeSection slot={slot} onChange={onChange} tamanhos={tamanhos} readOnly={soLeitura || gradeLacrada} />
               </div>
             )}
             {/* Categoria MOVIDA para o header (abaixo da REF/badges) — dono set/2026. */}
@@ -971,6 +1003,7 @@ export function ModelCard({
                         grade={{ proporcoes: slot.proporcoes, tamanho_tipo: slot.tamanho_tipo, tamanhos: tamanhos ?? [] }}
                         estadoUi={estadoUi}
                         readOnly={soLeitura}
+                        lacre={gradeLacrada ? lacre : undefined}
                         laneCategoriaId={slot.categoria_tecido_id ?? null}
                         paleta={paleta}
                         variantesGrupo={i === tec1Idx ? variantesGrupoT1 : undefined}
@@ -1025,7 +1058,7 @@ export function ModelCard({
                           onClick={() =>
                             onChange({
                               ...slot,
-                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "tecido")],
+                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "tecido", lossPadrao)],
                             })
                           }
                         >
@@ -1037,7 +1070,7 @@ export function ModelCard({
                           onClick={() =>
                             onChange({
                               ...slot,
-                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "forro")],
+                              materiais: [...slot.materiais, novoMaterial(slot.materiais, "forro", lossPadrao)],
                             })
                           }
                         >
@@ -1121,11 +1154,18 @@ export function ModelCard({
                 ? "Isto APAGA o modelo deste card em definitivo — BOM, grade, SKU, custos e vínculos de OC são perdidos. A vaga vazia volta para a lista, na mesma posição. Não dá para desfazer."
                 : "Zera os dados deste slot (tecidos, categoria, família, custos, nome…). A vaga continua na lista, vazia, na mesma posição. A limpeza é aplicada ao salvar o plano."}
             </AlertDialogDescription>
+            {slot.modelo_id && gradeLacrada && (
+              // O lacre chegou com o diálogo já aberto: o botão de apagar fica desabilitado e a frase explica (o banco recusaria de qualquer jeito).
+              <p data-testid="aviso-excluir-card-lacrado" className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-500/40">
+                <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                <span>{DICA_EXCLUIR_CARD_LACRADO}.</span>
+              </p>
+            )}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={virarVaga.isPending}>Cancelar</AlertDialogCancel>
             {slot.modelo_id ? (
-              <AlertDialogAction variant="destructive" disabled={virarVaga.isPending} onClick={(e) => { e.preventDefault(); virarVaga.mutate(); }}>
+              <AlertDialogAction variant="destructive" disabled={virarVaga.isPending || gradeLacrada} title={gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO : undefined} onClick={(e) => { e.preventDefault(); if (gradeLacrada) return; virarVaga.mutate(); }}>
                 {virarVaga.isPending ? "Apagando…" : "Apagar e voltar para vaga"}
               </AlertDialogAction>
             ) : (
@@ -1139,7 +1179,7 @@ export function ModelCard({
         <DistribuirPorLojaDialog
           fonte={fonteDoSlot(slot, tamanhos ?? [])}
           readOnly={distSoLeitura}
-          motivoSoLeitura={motivo ? `Card ${rotuloTravado(motivo)} — só leitura (ver e imprimir).` : "Só leitura (ver e imprimir)."}
+          motivoSoLeitura={motivo ? `Card ${rotuloTravado(motivo)} — só leitura (ver e imprimir).` : textoLacre ?? "Só leitura (ver e imprimir)."}
           presentes={presentesColab ?? []}
           onFoco={onFocoDistribuicao}
           onSalvar={(resultado) => { onChange(aplicarDistribuicaoNoSlot(slot, resultado, tamanhos ?? [])); setDistOpen(false); }}

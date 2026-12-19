@@ -17,6 +17,7 @@ import {
   type Opt,
 } from "@/components/desenvolvimento/modelo-detail/types";
 import { linhasParaRascunho } from "@/lib/insumos-iniciais";
+import { TETO_LEITURA_PADRAO_MS, type SementeLoss } from "@/lib/loss-padrao-nascimento";
 import {
   normalizarInsumosPadraoParaCard,
   type InsumoPadraoLinhaCard,
@@ -110,25 +111,56 @@ const chaveLinhas = (rows: ModeloEtiquetaRow[]) =>
 /**
  * Rascunho da seção "Insumos" do Dialog "Novo Modelo": semeado UMA vez a partir da lista da loja (leitura fresca), editável, com
  * "não salvo" só quando a pessoa mexe. `rowsRef` = espelho síncrono para o Salvar.
+ * loss-geral T9: `loss` = o % Loss padrão da loja (de `useLossPadraoEstado`, lido por quem monta a tela) — a perda com que as linhas semeadas NASCEM.
+ * A semente ESPERA o padrão resolver (`resolvido`: carregado OU erro): com o padrão ainda a caminho, semear agora gravaria 0 calado no rascunho.
+ * Erro na leitura (`resolvido` sem `valor`) = semeia com 0 como hoje (nunca fica preso). Enquanto espera, `padrao.carregando` segue true — a seção mostra
+ * "Carregando…" e o Salvar fica travado (P-57), então ninguém salva nem edita um rascunho meio semeado. Se mesmo assim o rascunho já foi MEXIDO antes da
+ * semente, ela NUNCA o sobrescreve (só encerra a semeadura). Sem `loss` (chamada antiga) = semeia assim que a lista chega, com 0.
+ * Teto (N1 do task-9-review): a espera pelo padrão vale no máximo `TETO_LEITURA_PADRAO_MS` (3 s, o mesmo do Salvar). Leitura pendurada (conexão pausada)
+ * passou do teto = tratada como FALHA DE LEITURA: semeia com 0 e a seção sai do "Carregando…". A resposta que chega depois NÃO muda as linhas já
+ * mostradas (a semeadura só acontece uma vez) e o Salvar reusa a mesma resposta (`lossSementeRef`, `valor` indefinido). O teto conta da abertura do Dialog.
  */
-export function useInsumosNovosRascunho(enabled: boolean) {
+export function useInsumosNovosRascunho(enabled: boolean, loss?: { valor: number | undefined; resolvido: boolean }) {
   const padrao = useInsumosPadrao(enabled);
   const [rows, setRows] = useState<ModeloEtiquetaRow[]>([]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const baseRef = useRef("[]");
   const [semeado, setSemeado] = useState(false);
+  const lossChegou = loss ? loss.resolvido : true;
+  // Teto da espera pelo padrão: armado SÓ enquanto a semente espera (hook ligado, ainda não semeado, padrão ainda não resolveu); resolver/semear/desligar o desarma.
+  const [lossEstourou, setLossEstourou] = useState(false);
   useEffect(() => {
-    if (!enabled || semeado || !padrao.carregado) return;
-    const semente = linhasParaRascunho(padrao.linhas, padrao.etiquetaMap);
+    if (!enabled || semeado || lossChegou) return;
+    const relogio = setTimeout(() => setLossEstourou(true), TETO_LEITURA_PADRAO_MS);
+    return () => clearTimeout(relogio);
+  }, [enabled, semeado, lossChegou]);
+  const lossResolvido = lossChegou || lossEstourou;
+  // Estourou sem resposta = leitura que falhou (`undefined`, semeia 0). Se a resposta já chegou na hora de semear, vale a resposta real.
+  const lossValor = lossChegou ? loss?.valor : undefined;
+  // A resposta do padrão com que a semente nasceu (leitura que falhou = `valor` undefined). O Salvar a reusa nos tecidos iniciais: tecidos e insumos do
+  // mesmo card usam a MESMA resposta, nunca metade com o padrão e metade com 0 (`lossParaOSalvar`).
+  const lossSementeRef = useRef<SementeLoss>({ pronto: false, valor: undefined });
+  useEffect(() => {
+    if (!enabled || semeado || !padrao.carregado || !lossResolvido) return;
+    lossSementeRef.current = { pronto: true, valor: lossValor };
+    // A pessoa já mexeu no rascunho (a base ainda é a vazia): nunca sobrescrever — a semente só fecha a semeadura.
+    if (chaveLinhas(rowsRef.current) !== baseRef.current) {
+      setSemeado(true);
+      return;
+    }
+    const semente = linhasParaRascunho(padrao.linhas, padrao.etiquetaMap, lossValor);
     baseRef.current = chaveLinhas(semente);
     setRows(semente);
     setSemeado(true);
-  }, [enabled, semeado, padrao.carregado, padrao.linhas, padrao.etiquetaMap]);
+  }, [enabled, semeado, padrao.carregado, padrao.linhas, padrao.etiquetaMap, lossResolvido, lossValor]);
   const dirty = enabled && semeado && chaveLinhas(rows) !== baseRef.current;
   const mudarLinha = (idx: number, patch: Partial<ModeloEtiquetaRow>) =>
     setRows((rs) =>
       rs.map((r, i) => (i === idx ? recomputeEtiqueta({ ...r, ...patch }, padrao.etiquetaMap) : r)),
     );
-  return { padrao, rows, setRows, rowsRef, dirty, semeado, mudarLinha };
+  // `carregando` também cobre "lista chegou mas a semente ainda não foi plantada" (esperando o padrão): a seção não mostra o editor vazio nem libera o Salvar.
+  const aguardandoSemente = enabled && !semeado && !padrao.erro;
+  const padraoVisto = padrao.carregando || !aguardandoSemente ? padrao : { ...padrao, carregando: true };
+  return { padrao: padraoVisto, rows, setRows, rowsRef, dirty, semeado, mudarLinha, lossSementeRef };
 }

@@ -26,6 +26,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { LOSSG_ARQUIVOS, LOSSG_REG, blocoViva, md5LossgSucessor } from "./lossg-helpers";
 import { reformaPtViva } from "./peca-teste-tipo-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -170,9 +171,32 @@ export async function aplicaUrgd(c: Client, ate?: UrgdId): Promise<void> {
   await zeraTimeouts(c);
 }
 
+/**
+ * [loss 440000 e 410000] LIFO: a frente LOSS GERAL fica POR CIMA desta cadeia. A 440000 (estoque de aviamento sem pré-preenchimento, `_estoque_aviamento_core` por cima da R11c) sai ANTES dos `_down`
+ * da R11 — o `_down` da 199200 só aceita o texto da própria ida (`urg_r11c_down: … texto inesperado`); a 410000 (insumos do card com o % Loss padrão, `_insumos_padrao_aplicar` e `salvar_insumos_iniciais`
+ * por cima da 175000) sai antes do `_down` da 175000. No-op sem o arquivo no disco ou com o bloco fora. A confirmação da volta da 440000 (`app.confirmo_baixa_voltar_440000`) é só de teste/manutenção.
+ */
+async function voltaLossSePreciso(c: Client): Promise<void> {
+  for (const id of ["440000", "410000"] as const) {
+    const b = LOSSG_REG[id];
+    const arq = LOSSG_ARQUIVOS[id];
+    if (!b || !existsSync(ROOT + arq.mig) || !existsSync(ROOT + arq.down) || !(await blocoViva(c, b))) continue;
+    const guc = id === "440000" ? "app.confirmo_baixa_voltar_440000" : null;
+    const ant = guc ? ((await c.query("SELECT current_setting($1, true) AS v", [guc])).rows[0]?.v ?? "") : "";
+    if (guc) await c.query("SELECT set_config($1, 'sim', true)", [guc]);
+    try {
+      await aplicarArquivo(c, arq.down);
+    } finally {
+      if (guc) await c.query("SELECT set_config($1, $2, true)", [guc, ant]);
+      await zeraTimeouts(c);
+    }
+  }
+}
+
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` NEUTROS (o bloco `downNoop` fica: o `_down` dele não muda nada). */
 export async function voltaUrgd(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaLossSePreciso(c); // LIFO: a frente LOSS GERAL (440000 por cima da R11c, 410000 por cima da 175000) sai antes de tudo
   if (SUCESSORA) await SUCESSORA.voltaSePreciso(c); // LIFO: a R13 (por cima) sai antes dos `_down` da R11 (igual voltaUrgc → R11)
   // o _down da r11c (199200) RECUSA sem esta GUC quando o ledger novo tem linhas (Ruling 16); em teste/manutenção a volta é
   // intencional. Setada LOCAL (restaurada no fim da txn do teste); só a r11c a lê.
@@ -191,6 +215,7 @@ export async function voltaUrgd(c: Client): Promise<void> {
 
 /** LIFO: quem volta (ou reaplica) a R9 ou qualquer release anterior dentro da txn tira esta frente antes. */
 export async function voltaUrgdSePreciso(c: Client): Promise<void> {
+  await voltaLossSePreciso(c); // LIFO: a frente LOSS GERAL (440000, 410000) sai antes, mesmo com esta frente fora
   if (SUCESSORA) await SUCESSORA.voltaSePreciso(c); // LIFO: a R13 (por cima desta frente) sai antes, mesmo com esta frente fora
   let viva = false;
   for (const { id, b } of URGD_MIGS) if (!b.URGD_ESTADO?.downNoop && (await urgdViva(c, id))) viva = true;
@@ -278,6 +303,10 @@ export function md5UrgdSucessor(sig: string, pinado?: string): string[] {
   if (SUCESSORA) {
     const ultimo = out.length ? out[out.length - 1] : undefined;
     for (const m of SUCESSORA.md5Sucessor(k, ultimo)) if (!out.includes(m)) out.push(m);
+  }
+  // cadeia -> frente LOSS GERAL (440000: o core/extrato/log de aviamento por cima da R11c): o "depois" dela que sucede o último texto da cadeia
+  if (out.length) {
+    for (const m of md5LossgSucessor(k, out[out.length - 1])) if (!out.includes(m)) out.push(m);
   }
   return out;
 }

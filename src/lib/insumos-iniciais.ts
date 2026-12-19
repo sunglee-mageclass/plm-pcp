@@ -15,9 +15,12 @@ export {
 } from "@/lib/insumos-padrao-normalizadores";
 import { LIMITE_INSUMOS_INICIAIS, temNoMaximoCasas } from "@/lib/insumos-padrao-normalizadores";
 import type { InsumoPadrao } from "@/lib/insumos-padrao";
+import { lossInicial } from "@/lib/loss-qtd";
 
 export type InsumoPadraoLinha = InsumoPadrao;
 export type PayloadInsumoInicial = InsumoPadraoLinha & { loss_percent: number };
+/** Linha do "Criar vários cards": `loss_percent` AUSENTE = o servidor aplica o % Loss padrão da loja (loss-geral T9). */
+export type PayloadInsumoLote = InsumoPadraoLinha & { loss_percent?: number };
 
 /** Aviso âmbar da seção Insumos do Dialog Novo. Vazio quando não há órfãos. */
 export function textoOrfaosInsumosPadrao(n: number): string {
@@ -27,10 +30,14 @@ export function textoOrfaosInsumosPadrao(n: number): string {
     : `${n} insumos padrão não existem mais no cadastro e ficaram de fora.`;
 }
 
-/** Linhas normalizadas → linhas do editor (`ModeloEtiquetaRow`): perda 0 e custo previsto da etiqueta. */
+/**
+ * Linhas normalizadas → linhas do editor (`ModeloEtiquetaRow`): perda = o % Loss padrão da loja (loss-geral T9; ausente = 0, como antes) e custo
+ * previsto da etiqueta já COM a perda.
+ */
 export function linhasParaRascunho(
   linhas: InsumoPadraoLinha[],
   etiquetaMap: Record<string, EtiquetaInfo>,
+  lossPadrao?: number,
 ): ModeloEtiquetaRow[] {
   return linhas.map((l) =>
     recomputeEtiqueta(
@@ -38,7 +45,7 @@ export function linhasParaRascunho(
         etiqueta_id: l.etiqueta_id,
         cor_id: l.cor_id,
         consumo: l.consumo,
-        loss_percent: 0,
+        loss_percent: lossInicial(lossPadrao),
         custo_previsto: 0,
       },
       etiquetaMap,
@@ -69,20 +76,27 @@ export function payloadInsumosIniciais(rows: ModeloEtiquetaRow[]): PayloadInsumo
  * M3 (fix round 1) — confere o rascunho de insumos do Dialog "Novo Modelo" ANTES do INSERT, com mensagem por campo (a RPC só recusaria
  * depois de o card existir). Linha totalmente vazia (sem insumo, consumo 0, perda 0) é descartada; sem insumo mas com valor pede para
  * escolher o insumo. Devolve as linhas do payload (quando não há problema) e a lista de problemas em PT-BR.
+ * loss-geral T9: `lossPadrao` = a perda com que a linha "+ insumo" NASCE — perda igual a ela numa linha sem insumo e sem consumo é "linha vazia que ficou
+ * como nasceu" (descartada em silêncio, como a de perda 0 era), não valor digitado. Pode ser UM número ou a LISTA de padrões que a tela viu
+ * (`vistos` de `useLossPadraoEstado`): se a Config da Loja mudou o padrão com a tela aberta, a linha nascida com o antigo continua sendo "como nasceu"
+ * (sem isso ela travava o Salvar). Ausente = 0 (a regra de sempre).
  */
-export function validarInsumosRascunho(rows: ModeloEtiquetaRow[]): {
+export function validarInsumosRascunho(rows: ModeloEtiquetaRow[], lossPadrao?: number | readonly number[]): {
   linhas: PayloadInsumoInicial[];
   problemas: string[];
 } {
   const problemas: string[] = [];
   const linhas: PayloadInsumoInicial[] = [];
+  const perdasDeNascimento = new Set<number>(
+    (typeof lossPadrao === "number" || lossPadrao === undefined ? [lossPadrao] : lossPadrao).map((v) => lossInicial(v)),
+  );
   let n = 0;
   rows.forEach((r, i) => {
     const consumo = Number(r.consumo) || 0;
     const perda = Number(r.loss_percent) || 0;
     const nome = `Insumo ${i + 1}`;
     if (!r.etiqueta_id) {
-      if (consumo !== 0 || perda !== 0)
+      if (consumo !== 0 || (perda !== 0 && !perdasDeNascimento.has(perda)))
         problemas.push(`${nome}: escolha o insumo (ou remova a linha).`);
       return;
     }
@@ -145,19 +159,32 @@ export async function gravarInsumosIniciaisDoCard(o: {
 }
 
 /**
- * "Criar vários cards": para cada card criado (todos internos), grava a lista normalizada da loja (perda 0). Sequencial; uma
- * falha (erro da RPC ou exceção de rede) NÃO para as outras — vira entrada em `falhas`.
+ * "Criar vários cards": para cada card criado (todos internos), grava a lista normalizada da loja. Sequencial; uma falha (erro da RPC ou exceção de
+ * rede) NÃO para as outras — vira entrada em `falhas`.
+ * loss-geral T9 — a perda de cada linha é o % Loss padrão da loja. `lossPadrao` pode ser o NÚMERO (já conhecido) ou uma FUNÇÃO que espera a leitura
+ * (`garantir` de `useLossPadraoEstado`: chamada só se houver o que aplicar; nunca deve lançar). Padrão CONHECIDO (inclusive 0) = manda `loss_percent`
+ * com o número (o servidor respeita). Padrão DESCONHECIDO (leitura com erro / ausente) = OMITE a chave `loss_percent`: o servidor (`salvar_insumos_iniciais`,
+ * migration 410000: ausente/null = padrão da loja) aplica o dele — nunca se manda 0 explícito sem saber o padrão. Antes da 410000 a chave ausente vale 0, igual a antes.
  */
 export async function aplicarInsumosPadraoEmLote(
   ids: string[],
   linhas: InsumoPadraoLinha[],
   rpc: RpcFn,
+  lossPadrao?: number | (() => Promise<number | undefined>),
 ): Promise<{ aplicados: number; falhas: { id: string; erro: unknown }[] }> {
   const falhas: { id: string; erro: unknown }[] = [];
   if (linhas.length === 0 || ids.length === 0) return { aplicados: 0, falhas };
-  const payload: PayloadInsumoInicial[] = linhas
+  let valor: number | undefined;
+  try {
+    valor = typeof lossPadrao === "function" ? await lossPadrao() : lossPadrao;
+  } catch {
+    valor = undefined; // os cards JÁ existem: leitura do padrão que falha vira "desconhecido" (omite a chave), nunca derruba o lote
+  }
+  const conhecido = typeof valor === "number" && Number.isFinite(valor);
+  const perda = conhecido ? lossInicial(valor) : null;
+  const payload: PayloadInsumoLote[] = linhas
     .slice(0, LIMITE_INSUMOS_INICIAIS)
-    .map((l) => ({ ...l, loss_percent: 0 }));
+    .map((l) => (perda === null ? { ...l } : { ...l, loss_percent: perda }));
   let aplicados = 0;
   for (const id of ids) {
     try {

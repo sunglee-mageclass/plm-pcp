@@ -124,6 +124,22 @@ async function como(c: Client, role: "authenticated" | null, sql: string): Promi
 }
 const txt = (r: Res) => (r.ok ? "PASSOU" : `${r.code} ${r.msg}`);
 const NEG = (mods: string[]) => `42501 modulo_desligado: ${mods.join(",")}`;
+// 420000 (loss-geral, Task 6 · I1): as 2 funções antigas da Explosão perdem o EXECUTE de authenticated. Com ela viva (gancho LOSSG_TXN=1) o usuário toma "permission denied" ANTES dos portões de
+// módulo e de página (que seguem no texto, só alcançáveis por service_role); sem ela (cópia de hoje, produção até o deploy) nada muda e `fechadas` fica vazio.
+const VELHAS_EXPLOSAO = [
+  "public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)",
+  "public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)",
+];
+const ACL_FECHADA_420 = "{postgres=X/postgres,service_role=X/postgres}";
+const NEGADA = (sig: string) => `42501 permission denied for function ${sig.replace(/^public\./, "").replace(/\(.*$/, "")}`;
+async function fechadasPelaExplosao(c: Client): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const sig of VELHAS_EXPLOSAO) {
+    const r = await um<{ ok: boolean }>(c, "select has_function_privilege('authenticated', to_regprocedure($1), 'EXECUTE') ok", [sig]);
+    if (!r.ok) out.add(sig);
+  }
+  return out;
+}
 async function jwt(c: Client, uid: string | null): Promise<void> {
   await c.query("SELECT set_config('request.jwt.claims', $1, true)", [
     uid ? JSON.stringify({ sub: uid, role: "authenticated" }) : "",
@@ -209,8 +225,20 @@ describe.skipIf(!RODA)(
     it("módulo desligado → 42501 modulo_desligado: <chaves>; ligado → o portão passa (erro, se houver, é o de sempre)", async () => {
       await withTx(async (c) => {
         await prepara(c);
+        const fechadas = await fechadasPelaExplosao(c);
         const falhas: string[] = [];
         for (const [sig, { modulos: mods }] of Object.entries(MOD1_MODULOS)) {
+          if (fechadas.has(sig)) {
+            // fechada pela 420000: com módulo ligado ou desligado o usuário nem chega ao portão
+            for (const ligado of [false, true]) {
+              await jwt(c, null);
+              await modulos(c, T, ligado ? todos(true) : { ...todos(true), ...Object.fromEntries(mods.map((m) => [m, false])) });
+              await jwt(c, U_COMUM);
+              const r = txt(await como(c, "authenticated", CHAMADA[sig]));
+              if (r !== NEGADA(sig)) falhas.push(`${sig} fechada (${ligado ? "on" : "off"}): ${r}`);
+            }
+            continue;
+          }
           // desliga TODOS os módulos que o wrapper passou a exigir (o resto ligado: os portões de antes passam)
           await jwt(c, null);
           await modulos(c, T, {
@@ -247,8 +275,20 @@ describe.skipIf(!RODA)(
       await withTx(async (c) => {
         await prepara(c);
         await usuarioComum(c, U_SEM_PAGINA, T, []);
+        const fechadas = await fechadasPelaExplosao(c);
         const falhas: string[] = [];
         for (const [sig, { grupo, modulos: mods }] of Object.entries(MOD1_MODULOS)) {
+          if (fechadas.has(sig)) {
+            // fechada pela 420000: o usuário nem chega ao portão de módulo nem ao de página
+            for (const ligado of [false, true]) {
+              await jwt(c, null);
+              await modulos(c, T, ligado ? todos(true) : { ...todos(true), ...Object.fromEntries(mods.map((m) => [m, false])) });
+              await jwt(c, U_SEM_PAGINA);
+              const r = txt(await como(c, "authenticated", CHAMADA[sig]));
+              if (r !== NEGADA(sig)) falhas.push(`${sig} fechada (${ligado ? "on" : "off"}): ${r}`);
+            }
+            continue;
+          }
           await jwt(c, null);
           await modulos(c, T, {
             ...todos(true),
@@ -435,6 +475,7 @@ describe.skipIf(!RODA)(
     it("ida 2×; _down → md5 de antes; ida de novo → depois; _down_drop recusa com a ida viva e derruba os 2 depois do _down", async () => {
       await withTx(async (c) => {
         await c.query("SET LOCAL statement_timeout = '180s'");
+        const fechadas = await fechadasPelaExplosao(c); // antes do `voltaMod` (a 420000, se viva, segue viva: a Modularidade não mexe em GRANT)
         await voltaMod(c);
         const confere = async (qual: "antes" | "depois") => {
           for (const [sig, m] of Object.entries(MOD_MD5))
@@ -454,12 +495,13 @@ describe.skipIf(!RODA)(
           from pg_proc p where p.oid = to_regprocedure($1)`,
             [sig],
           );
+          const fechada = fechadas.has(sig); // 420000 viva: ACL fechada nas 2 antigas da Explosão
           expect([r.acl, r.sd, r.cfg, r.anon, r.auth], sig).toEqual([
-            acl,
+            fechada ? ACL_FECHADA_420 : acl,
             definer,
             ["search_path=public"],
             false,
-            true,
+            !fechada,
           ]);
         }
         const aux = async (sig: string) =>

@@ -160,54 +160,73 @@ const vinculoDe = (mapa: Record<string, string | null>, etiquetaId: string | nul
 
 export type LinhaInsumoExplosao = {
   consumo: number;
-  /** consumo × peças do insumo; `null` = o mapa de vínculos ainda não carregou (a tela mostra "—"). */
+  /**
+   * Qtd NECESSÁRIA, COM perda: consumo × peças do insumo × fator do par (Σ consumo×(1+perda) ÷ Σ consumo, lido do BOM — `src/lib/loss-qtd.ts`).
+   * `null` = o mapa de vínculos OU a leitura da perda ainda não chegou (a tela mostra "—": nunca o número sem perda como se fosse o certo).
+   * Só leitura: NÃO preenche nem muda o "a enviar".
+   */
   quantidade: number | null;
+  /** consumo × peças do insumo, SEM perda (a BASE); `null` = o mapa de vínculos ainda não carregou. Só leitura: NÃO é o valor inicial do "a enviar" (esse nasce vazio). */
+  quantidadeBase: number | null;
   tamanhoVinculado: string | null;
   foraDaGrade: boolean;
-  /** quantidade_enviar SALVO quando não nulo (Ruling A6: nada retroativo), senão a necessária; null = ainda indefinida. */
+  /**
+   * `quantidade_enviar` GRAVADO (Ruling A6: nada retroativo), inclusive 0 = conferido. `null` = VAZIO: ninguém conferiu (decisões E1–E4, 18/dez:
+   * o campo nasce vazio, nunca com a necessária; `src/lib/explosao-conferencia.ts`). Não depende dos vínculos nem do BOM.
+   */
   aEnviar: number | null;
 };
 
 /**
  * Uma linha de `cad_etiquetas` na Explosão. `tamPorEtiqueta === undefined` = o hook de vínculos ainda não respondeu:
  * NÃO decide "sem vínculo" (necessária fica null); o salvo continua valendo. `grades` = as grades planejadas semeadas.
+ * `fator` = o fator do par (etiqueta × cor) vindo do BOM (`mapaFatorPorPar`; par sem linha no BOM = 1); `undefined` = a leitura da perda
+ * ainda não chegou (a necessária fica null — nunca o número sem perda). O fator só entra em `quantidade`: o "a enviar" (o gravado, ou vazio)
+ * não depende dele.
  */
 export function linhaInsumoExplosao(
   e: { etiqueta_id?: string | null; consumo?: unknown; quantidade_enviar?: unknown },
   tamPorEtiqueta: Record<string, string | null> | undefined,
   grades: GradeLinha[],
+  fator: number | undefined,
 ): LinhaInsumoExplosao {
   const consumo = Number(e.consumo ?? 0) || 0;
   const salvo = e.quantidade_enviar == null ? null : Number(e.quantidade_enviar) || 0;
   if (tamPorEtiqueta === undefined) {
-    return { consumo, quantidade: null, tamanhoVinculado: null, foraDaGrade: false, aEnviar: salvo };
+    return { consumo, quantidade: null, quantidadeBase: null, tamanhoVinculado: null, foraDaGrade: false, aEnviar: salvo };
   }
   const mapa = gradeMapa(grades);
   const total = gradeTotal(grades);
   const tam = vinculoDe(tamPorEtiqueta, e.etiqueta_id);
-  const quantidade = consumo * pecasDoInsumo(tam, mapa, total);
+  const quantidadeBase = consumo * pecasDoInsumo(tam, mapa, total);
   return {
     consumo,
-    quantidade,
+    quantidade: fator === undefined ? null : quantidadeBase * fator,
+    quantidadeBase,
     tamanhoVinculado: tam,
     foraDaGrade: tamanhoForaDaGrade(tam, mapa, total),
-    aEnviar: salvo ?? quantidade,
+    aEnviar: salvo,
   };
 }
 
-/** Insumo vinculado nas fichas impressas: UMA linha (Tamanho = rótulo; fora da grade ganha o sufixo). */
+/**
+ * Insumo vinculado nas fichas impressas: UMA linha (Tamanho = rótulo; fora da grade ganha o sufixo). `planejada` = consumo × peças do tamanho
+ * × `fator` (o fator do par vindo do BOM; 1 = sem perda / par sem linha no BOM); `enviar` é o gravado, sem mudar: `null` = vazio (ninguém
+ * conferiu; a ficha imprime em branco), 0 = conferido (loss-geral T16).
+ */
 export function linhaImpressaoInsumoVinculado(
   e: { consumo?: unknown; quantidade_enviar?: unknown },
   tam: string,
   grades: GradeLinha[],
-): { tamanho: string; planejada: number; enviar: number; foraDaGrade: boolean } {
+  fator: number,
+): { tamanho: string; planejada: number; enviar: number | null; foraDaGrade: boolean } {
   const mapa = gradeMapa(grades);
   const total = gradeTotal(grades);
   const fora = tamanhoForaDaGrade(tam, mapa, total);
   return {
     tamanho: fora ? `${rotuloTamanho(tam)} (fora da grade)` : rotuloTamanho(tam),
-    planejada: (Number(e.consumo ?? 0) || 0) * pecasDoInsumo(tam, mapa, total),
-    enviar: Number(e.quantidade_enviar ?? 0) || 0,
+    planejada: (Number(e.consumo ?? 0) || 0) * pecasDoInsumo(tam, mapa, total) * fator,
+    enviar: e.quantidade_enviar == null ? null : Number(e.quantidade_enviar) || 0,
     foraDaGrade: fora,
   };
 }

@@ -10,7 +10,9 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, Dia
 import { InfoStrip } from "@/components/shared/InfoStrip";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { brl, fmtInt } from "@/lib/format";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
+import { MOTIVO_LACRADO_NAO_SAI_DA_OC, type Lacre } from "@/lib/lacrado";
+import { itemTemPecaPedida } from "@/lib/lacrado-oc";
 import {
   EMBED_OC_ITEM_PA, EMBED_OC_ITEM_PI, TEXTO_ABRA_A_OC, TEXTO_IDENTIDADE_TRAVADA, TEXTO_TIRAR_DA_OC,
   TEXTO_VINCULAR_SO_MESMO_FORNECEDOR, TEXTO_VINCULAR_SO_MESMO_FORNECEDOR_E_MOEDA,
@@ -83,12 +85,12 @@ async function lerOcDoProduto(familia: FamiliaOc, produtoId: string): Promise<Oc
 }
 
 export function OcVinculadaSecao({
-  familia, produto, oc, podeVerValor, conflitoPendente, fazendoPedido, mostrarIdentidadeTravada = true, onFazerPedido, onVinculada,
+  familia, produto, oc, podeVerValor, conflitoPendente, fazendoPedido, mostrarIdentidadeTravada = true, lacre, onFazerPedido, onVinculada,
 }: {
   familia: FamiliaOc;
   produto: ProdutoParaVincular;
   /** A OC do produto (adaptada do embed `oc_item`); `null` = sem OC. */
-  oc: (Pick<OcProdutoInfo, "id" | "numero" | "status" | "valor_unitario_real"> & Partial<Pick<OcProdutoInfo, "nProdutos" | "grade_detalhe">>) | null;
+  oc: (Pick<OcProdutoInfo, "id" | "numero" | "status" | "valor_unitario_real"> & Partial<Pick<OcProdutoInfo, "nProdutos" | "grade_detalhe" | "qtd_total">>) | null;
   /** `false` (sem permissão de ver custos) = R$ vira "—". */
   podeVerValor: boolean;
   /** Há conflito de edição pendente na coleção — barra o "Fazer pedido" (a mesma trava do card). */
@@ -96,6 +98,8 @@ export function OcVinculadaSecao({
   fazendoPedido?: boolean;
   /** "Identidade travada enquanto estiver na OC." — vale no Produto Acabado (o servidor recusa mexer na identidade com OC). */
   mostrarIdentidadeTravada?: boolean;
+  /** O lacre do card do produto (o card/Sheet já o têm e o mantêm em dia). Sem a prop = aberto. */
+  lacre?: Lacre;
   /** "Fazer pedido deste produto" — abre o assistente com 1 produto (P-363). */
   onFazerPedido: () => void;
   /** Depois de vincular/desvincular: a OC relida (`null` = sem OC) para o card/Sheet atualizarem o rascunho. */
@@ -108,6 +112,10 @@ export function OcVinculadaSecao({
   const nProdutos = oc?.nProdutos ?? 1;
   // Rascunho local ("novo-…", ainda sem linha no banco) não tem como vincular: o servidor precisa do produto salvo.
   const salvo = !!produto.id && !produto.id.startsWith("novo-");
+
+  // Lacrado (migration 20261231510000): produto fechado com peça pedida não sai da OC — o banco recusa o "Desvincular" (`lacrado_pedido_travado`). Vincular e
+  // Fazer pedido seguem livres (o pedido nasce igual à grade lacrada). O lacre vem do card do produto (`lacre`); sem ele vale "aberto" e o servidor confere de novo.
+  const desvincularTravado = !!oc && !!lacre?.lacrado && itemTemPecaPedida({ qtd_total: oc.qtd_total, grade: oc.grade_detalhe });
 
   const aposMudar = async () => {
     for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] });
@@ -129,13 +137,19 @@ export function OcVinculadaSecao({
     mutationFn: async () => {
       // O servidor recusa em OC de 2+ produtos (`oc_varios_produtos`); a tela já nem oferece, mas a trava síncrona vale mesmo assim.
       if (!podeDesvincularDireto(nProdutos)) throw Object.assign(new Error(TEXTO_ABRA_A_OC), { code: "P0001", erroValidacao: true });
+      if (desvincularTravado) throw Object.assign(new Error(MOTIVO_LACRADO_NAO_SAI_DA_OC), { code: "P0001", erroValidacao: true });
       await chamarVincular(familia, oc!.id, null);
     },
     onSuccess: async () => {
       toast.success("OC desvinculada.");
       onVinculada(await aposMudar());
     },
-    onError: (e: any) => toast.error(e?.erroValidacao ? e.message : mensagemErro(e, "Erro ao desvincular OC.")),
+    onError: (e: any) => {
+      // Tela com o lacre velho (o produto foi lacrado agora): o banco recusa; o texto é o de "tirar da OC" e o cache é refeito para o botão passar a vir travado.
+      const recusa = mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_SAI_DA_OC);
+      if (recusa) for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] });
+      toast.error(recusa ?? (e?.erroValidacao ? e.message : mensagemErro(e, "Erro ao desvincular OC.")));
+    },
   });
 
   // Candidatas: só quando o diálogo abre, e só se o produto não tem OC (1 OC por produto).
@@ -186,9 +200,13 @@ export function OcVinculadaSecao({
               <ExternalLink className="mr-1 h-3.5 w-3.5" /> Abrir a OC
             </Button>
             {podeDesvincularDireto(nProdutos) ? (
-              <Button type="button" variant="outline" size="sm" disabled={desvincularMut.isPending} onClick={() => desvincularMut.mutate()}>
-                {desvincularMut.isPending ? "Desvinculando…" : "Desvincular OC"}
-              </Button>
+              <>
+                <Button type="button" variant="outline" size="sm" disabled={desvincularMut.isPending || desvincularTravado}
+                  title={desvincularTravado ? MOTIVO_LACRADO_NAO_SAI_DA_OC : undefined} onClick={() => desvincularMut.mutate()}>
+                  {desvincularMut.isPending ? "Desvinculando…" : "Desvincular OC"}
+                </Button>
+                {desvincularTravado && <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-lacrado">{MOTIVO_LACRADO_NAO_SAI_DA_OC}</span>}
+              </>
             ) : (
               <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-abra-a-oc">{TEXTO_ABRA_A_OC}</span>
             )}

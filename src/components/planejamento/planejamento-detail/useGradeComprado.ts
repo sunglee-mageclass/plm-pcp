@@ -8,7 +8,7 @@
 // `usePlanejamentoSave` os recebe sem mudar). ORDEM IMPORTA: o orquestrador chama este hook logo depois de
 // `useRevendaPlanejamento` (antes dos effects de seed de MO e do merge do colab) — o seed copia `revRef.current`.
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
@@ -176,6 +176,31 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
   // `_grades` do `salvar_modelo_bom` (comprado — plano F3.4 §3). Mesma conta de antes (`linhasGradeComprado`).
   const buildLinhasGradeRevenda = () => linhasGradeComprado(gradeRevenda);
 
+  // Lacrado (I1): OUTRA pessoa fechou o produto enquanto esta grade tinha célula digitada e NÃO salva. A grade trava e o Salvar seria recusado pelo servidor — devolve a grade ao que o servidor
+  // tem AGORA (relê, semeia de novo, baseline e `rev` de leitura acompanham). `true` = a tela tinha mesmo algo diferente do servidor (quem chama avisa a pessoa); relida sem sucesso = `false`.
+  const qc = useQueryClient();
+  const gradeRevendaAgoraRef = useRef(gradeRevenda);
+  gradeRevendaAgoraRef.current = gradeRevenda;
+  // `aindaLacrado` (M-f): quem chama passa "o produto segue fechado?"; é conferido DEPOIS da espera da releitura (se foi reaberto no meio, a pessoa mantém o que digitou — nada é devolvido).
+  const recarregarDoServidor = async (aindaLacrado?: () => boolean): Promise<boolean> => {
+    if (!on || !modeloId) return false;
+    try {
+      await qc.refetchQueries({ queryKey: ["modelo-grades-revenda", modeloId], exact: true });
+    } catch {
+      return false;
+    }
+    if (aindaLacrado && !aindaLacrado()) return false;
+    const rows = qc.getQueryData<{ variante_numero: number; grades: Record<string, number> | null; grade_total: number }[]>(["modelo-grades-revenda", modeloId]);
+    if (!rows) return false;
+    const seeded: Record<number, Record<string, number>> = {};
+    for (const r of rows) seeded[r.variante_numero] = { ...(r.grades ?? {}) };
+    const mudou = JSON.stringify(seeded) !== JSON.stringify(gradeRevendaAgoraRef.current);
+    setGradeRevenda(seeded);
+    gradeRevendaBaseRef.current = JSON.stringify(seeded);
+    gradeRevendaRevRef.current = revRef.current;
+    return mudou;
+  };
+
   return {
     origem, produto: produto ?? null, produtoLoading, produtoError,
     // Fix round T7 (M2) — `gradeSeeded`: a grade cor × tamanho já semeou 1× (ou não se aplica, `!on`). Consumido por
@@ -188,7 +213,7 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
     gradeRevenda, setGradeRevenda, gradeRevendaBaseRef, gradeRevendaRevRef, gradeRevendaDirty,
     variantesRevenda, tamanhosRevenda,
     setCelulaGradeRevenda, totalLinhaRevenda, totalColunaRevenda, totalGeralRevenda,
-    buildLinhasGradeRevenda,
+    buildLinhasGradeRevenda, recarregarDoServidor,
   };
 }
 

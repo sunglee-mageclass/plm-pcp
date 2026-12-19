@@ -11,6 +11,8 @@ import {
   type ConfigLojaColab,
 } from "@/lib/config-loja-colab";
 import { KANBAN_COLS, pickKanban, type KanbanColsValor } from "@/lib/kanban-auto-config";
+import { alternarDestino, type Transicoes } from "@/lib/corvo/transicoes";
+import { snapshotsEqual } from "@/hooks/useDirtySnapshot";
 
 // Config "completa" de referência — mesmo shape de ConfigState (DEFAULTS) da tela, só os campos
 // que este módulo toca. Serve de base para os testes de montarMudancas/paridade de serialização.
@@ -38,9 +40,12 @@ function cfgBase(): ConfigLojaColab {
   };
 }
 
-describe("COLUNAS_PAGINA — 27 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
-  it("tem exatamente 27 chaves (19 + explosao_requisitos + 4 etapas_pl_* + markup_modo + 2 direcionamento_*), sem tab_labels/campos_editaveis", () => {
-    expect(COLUNAS_PAGINA).toHaveLength(27);
+describe("COLUNAS_PAGINA — 30 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
+  it("tem exatamente 30 chaves (19 + explosao_requisitos + 4 etapas_pl_* + markup_modo + 2 direcionamento_* + loss_padrao + 2 'pode ir para'), sem tab_labels/campos_editaveis", () => {
+    expect(COLUNAS_PAGINA).toHaveLength(30);
+    expect(COLUNAS_PAGINA).toContain("kanban_transicoes");
+    expect(COLUNAS_PAGINA).toContain("revenda_kanban_transicoes");
+    expect(COLUNAS_PAGINA).toContain("loss_padrao");
     expect(COLUNAS_PAGINA).toContain("plan_tecido_oc_bloqueia_lancado");
     expect(COLUNAS_PAGINA).toContain("insumos_padrao");
     expect(COLUNAS_PAGINA).toContain("aprovar_custo_auto_por_versao");
@@ -50,7 +55,7 @@ describe("COLUNAS_PAGINA — 27 colunas (lista branca da RPC menos tab_labels/ca
     expect(COLUNAS_PAGINA).not.toContain("tab_labels");
     expect(COLUNAS_PAGINA).not.toContain("campos_editaveis");
   });
-  it("inclui as 5 colunas de kanban (RP3) dentro das 27", () => {
+  it("inclui as 5 colunas de kanban (RP3) dentro das 30", () => {
     for (const c of KANBAN_COLS) expect(COLUNAS_PAGINA).toContain(c);
   });
 });
@@ -410,5 +415,176 @@ describe("Config da Loja — bloco colaborativo das Etapas PL (Task 6, fonte)", 
       if (c === "tab_labels" || c === "campos_editaveis") continue;
       expect(m, c).toMatch(new RegExp(`\\b${c}: "cfg:`));
     }
+  });
+});
+
+// ─────────────────────────── % Loss padrão da loja (loss-geral T8) ───────────────────────────
+// Coluna ESCALAR numérica `loss_padrao` (numeric(5,2) NULL no banco). Vazio ≠ 0: `null` = loja sem padrão, `0` = padrão zero explícito
+// — os três (5, 0, null) têm de chegar DISTINTOS ao servidor, e o valor igual à base nunca entra no payload.
+describe("loss_padrao — vazio (null) ≠ 0 em serializarColuna/montarMudancas", () => {
+  const kb = (): KanbanColsValor => pickKanban(cfgBase());
+  const monta = (cfgLoss: unknown, baseLoss: unknown, rawLoss: unknown = baseLoss) =>
+    montarMudancas({
+      cfg: { ...cfgBase(), loss_padrao: cfgLoss } as ConfigLojaColab,
+      baseUi: { ...cfgBase(), loss_padrao: baseLoss } as ConfigLojaColab,
+      baseRaw: { loss_padrao: rawLoss },
+      kanbanBaseCfg: kb(),
+    });
+
+  it("serializarColuna: número finito passa (inclusive 0); vazio/ausente/NaN/texto = null", () => {
+    expect(serializarColuna("loss_padrao", 5)).toBe(5);
+    expect(serializarColuna("loss_padrao", 0)).toBe(0);
+    expect(serializarColuna("loss_padrao", 12.34)).toBe(12.34);
+    expect(serializarColuna("loss_padrao", null)).toBeNull();
+    expect(serializarColuna("loss_padrao", undefined)).toBeNull();
+    expect(serializarColuna("loss_padrao", Number.NaN)).toBeNull();
+    expect(serializarColuna("loss_padrao", "5")).toBeNull(); // texto nunca vai ao servidor (a RPC recusaria com P0001)
+  });
+
+  it("[RF-4] 5, 0 e null chegam DISTINTOS: base vazia → 5; base vazia → 0; base 5 → null (apagar)", () => {
+    expect(monta(5, null)).toEqual({ mudancas: { loss_padrao: 5 }, base: { loss_padrao: null } });
+    expect(monta(0, null)).toEqual({ mudancas: { loss_padrao: 0 }, base: { loss_padrao: null } });
+    expect(monta(null, 5)).toEqual({ mudancas: { loss_padrao: null }, base: { loss_padrao: 5 } });
+    expect(monta(null, 0)).toEqual({ mudancas: { loss_padrao: null }, base: { loss_padrao: 0 } });
+    expect(monta(0, 5)).toEqual({ mudancas: { loss_padrao: 0 }, base: { loss_padrao: 5 } });
+  });
+
+  it("valor igual à base não entra no payload (nem 0 = 0, nem null = null, nem 5 = 5)", () => {
+    for (const v of [5, 0, null, 12.34]) expect(monta(v, v), String(v)).toEqual({ mudancas: {}, base: {} });
+  });
+
+  it("tela antiga/sem a coluna (undefined dos dois lados) não toca a coluna; base CRUA ausente vira null", () => {
+    expect(monta(undefined, undefined)).toEqual({ mudancas: {}, base: {} });
+    expect(monta(5, null, undefined)).toEqual({ mudancas: { loss_padrao: 5 }, base: { loss_padrao: null } });
+  });
+
+  it("a base é o valor CRU do servidor (5.5 do banco), não o que a tela mostra", () => {
+    expect(monta(7, 5.5, 5.5)).toEqual({ mudancas: { loss_padrao: 7 }, base: { loss_padrao: 5.5 } });
+  });
+
+  it("rótulo PT para o banner de conflito", () => {
+    expect(rotuloColuna("loss_padrao")).toBe("% Loss padrão");
+  });
+});
+
+
+// ─────────────────────── "Pode ir para" por coluna (Corvo, fase 2, Task 4) ───────────────────────
+// 2 colunas NORMAIS (jsonb `{ coluna: [destinos] }`; NÃO são KANBAN_COLS): seguem o diff genérico do `montarMudancas`, o P0409 por coluna e o
+// "manter meu · usar o novo". Marcar e desmarcar tem de voltar EXATAMENTE ao valor salvo (`alternarDestino(..., original)`), senão a página
+// fica "suja" (`igual` e a pegada do `useDirtySnapshot` comparam lista por posição).
+describe("'pode ir para' — kanban_transicoes / revenda_kanban_transicoes", () => {
+  const COLS_PIP = ["kanban_transicoes", "revenda_kanban_transicoes"] as const;
+  const kb = (): KanbanColsValor => pickKanban(cfgBase());
+  const monta = (col: (typeof COLS_PIP)[number], tela: Transicoes, baseUi: Transicoes, raw: unknown = baseUi) =>
+    montarMudancas({
+      cfg: { ...cfgBase(), [col]: tela } as ConfigLojaColab,
+      baseUi: { ...cfgBase(), [col]: baseUi } as ConfigLojaColab,
+      baseRaw: { [col]: raw },
+      kanbanBaseCfg: kb(),
+    });
+
+  it("as 2 chaves estão em COLUNAS_PAGINA e FORA de KANBAN_COLS (diff genérico, não o do kanban)", () => {
+    for (const c of COLS_PIP) {
+      expect(COLUNAS_PAGINA).toContain(c);
+      expect(KANBAN_COLS as readonly string[]).not.toContain(c);
+    }
+  });
+
+  it("[RF-5] base {} e tela {a:['b']} → vai {a:['b']} e a base crua {} junto", () => {
+    for (const c of COLS_PIP) expect(monta(c, { a: ["b"] }, {}, {})).toEqual({ mudancas: { [c]: { a: ["b"] } }, base: { [c]: {} } });
+  });
+
+  it("[RF-4] base {a:['b']} e tela {a:['b']} (objeto NOVO) → não entra no payload", () => {
+    for (const c of COLS_PIP) expect(monta(c, { a: ["b"] }, { a: ["b"] })).toEqual({ mudancas: {}, base: {} });
+  });
+
+  it("coluna ausente nos dois lados (tela antiga) não entra; base crua ausente vira null quando a coluna é tocada", () => {
+    expect(montarMudancas({ cfg: cfgBase(), baseUi: cfgBase(), baseRaw: {}, kanbanBaseCfg: kb() })).toEqual({ mudancas: {}, base: {} });
+    const semBaseCrua = montarMudancas({
+      cfg: { ...cfgBase(), kanban_transicoes: { a: ["b"] } } as ConfigLojaColab,
+      baseUi: { ...cfgBase(), kanban_transicoes: {} } as ConfigLojaColab,
+      baseRaw: {}, // loja sem linha / coluna ausente na linha
+      kanbanBaseCfg: kb(),
+    });
+    expect(semBaseCrua).toEqual({ mudancas: { kanban_transicoes: { a: ["b"] } }, base: { kanban_transicoes: null } });
+  });
+
+  it("uma coluna não arrasta a outra: só a tocada vai", () => {
+    const m = montarMudancas({
+      cfg: { ...cfgBase(), kanban_transicoes: { a: ["b"] }, revenda_kanban_transicoes: {} } as ConfigLojaColab,
+      baseUi: { ...cfgBase(), kanban_transicoes: {}, revenda_kanban_transicoes: {} } as ConfigLojaColab,
+      baseRaw: { kanban_transicoes: {}, revenda_kanban_transicoes: {} },
+      kanbanBaseCfg: kb(),
+    });
+    expect(m).toEqual({ mudancas: { kanban_transicoes: { a: ["b"] } }, base: { kanban_transicoes: {} } });
+  });
+
+  it("rótulos PT (banner de conflito e toast do P0409)", () => {
+    expect(rotuloColuna("kanban_transicoes")).toBe("Pode ir para (kanban)");
+    expect(rotuloColuna("revenda_kanban_transicoes")).toBe("Fluxo de Revenda — pode ir para");
+  });
+
+  it("[RF-5] colunasDoErro aceita as 2 no DETAIL do P0409 (sozinhas, juntas e com outra coluna)", () => {
+    const e = (details: string) => ({ code: "P0409", message: "conflito_versao: config_loja", details });
+    expect(colunasDoErro(e("kanban_transicoes"))).toEqual(["kanban_transicoes"]);
+    expect(colunasDoErro(e("revenda_kanban_transicoes,kanban_transicoes"))).toEqual(["revenda_kanban_transicoes", "kanban_transicoes"]);
+    expect(colunasDoErro(e("kanban_requisitos,kanban_transicoes,lixo"))).toEqual(["kanban_requisitos", "kanban_transicoes"]);
+  });
+
+  it("rebasearBaseRaw: a coluna em conflito não re-baseia; a outra adota o servidor (as 2 são colunas normais, não do kanban)", () => {
+    const anterior = { kanban_transicoes: { a: ["b"] }, revenda_kanban_transicoes: {} };
+    const fresh = { kanban_transicoes: { a: ["c"] }, revenda_kanban_transicoes: { a: ["b"] } };
+    const out = rebasearBaseRaw(anterior, fresh, new Set(["kanban_transicoes"]), true);
+    expect(out.kanban_transicoes).toEqual({ a: ["b"] });
+    expect(out.revenda_kanban_transicoes).toEqual({ a: ["b"] }); // `protegidoKanban` só protege as 5 do kanban
+  });
+
+  // O que a PÁGINA usa para saber se há "alterações não salvas": o payload do Salvar (`igual`, via montarMudancas) E a pegada do `useDirtySnapshot`.
+  describe("[RF-4] marcar e desmarcar volta ao salvo (a página não fica suja) — `original` = a base carregada", () => {
+    const keys = ["a", "b", "c"];
+    // salvo FORA da ordem do board (a "b" depois da "c") e com uma lista órfã de coluna que já não existe
+    const salvo: Transicoes = { a: ["c", "b"], velha: ["zzz"] };
+    const sujo = (tela: Transicoes) => ({
+      payload: Object.keys(monta("kanban_transicoes", tela, salvo).mudancas).length > 0,
+      pegada: !snapshotsEqual({ kanban_transicoes: tela }, { kanban_transicoes: salvo }),
+    });
+
+    it("desmarcar e remarcar o MESMO destino com `original`: payload vazio e pegada igual", () => {
+      const sem = alternarDestino(salvo, "a", "b", false, keys, salvo);
+      expect(sujo(sem)).toEqual({ payload: true, pegada: true }); // desmarcado de verdade = alteração
+      const de_novo = alternarDestino(sem, "a", "b", true, keys, salvo);
+      expect(de_novo).toEqual(salvo);
+      expect(sujo(de_novo)).toEqual({ payload: false, pegada: false });
+    });
+
+    it("SEM `original` o destino volta para o lugar do board e a página fica suja (é o que o 6º parâmetro evita)", () => {
+      const sem = alternarDestino(salvo, "a", "b", false, keys);
+      const de_novo = alternarDestino(sem, "a", "b", true, keys);
+      expect(de_novo.a).toEqual(["b", "c"]);
+      expect(sujo(de_novo)).toEqual({ payload: true, pegada: true });
+    });
+
+    it("marcar um destino NOVO e desmarcar: volta ao salvo (com e sem `original`), órfã intacta", () => {
+      for (const original of [salvo, undefined]) {
+        const com = alternarDestino(salvo, "b", "c", true, keys, original);
+        expect(sujo(com)).toEqual({ payload: true, pegada: true });
+        const volta = alternarDestino(com, "b", "c", false, keys, original);
+        expect(volta).toEqual(salvo);
+        expect(sujo(volta)).toEqual({ payload: false, pegada: false });
+      }
+    });
+
+    it("origem sem lista salva: marcar e desmarcar devolve {} e a página não fica suja (nem {a: []})", () => {
+      const vazio: Transicoes = {};
+      const volta = alternarDestino(alternarDestino(vazio, "a", "b", true, keys, vazio), "a", "b", false, keys, vazio);
+      expect(volta).toEqual({});
+      expect(snapshotsEqual({ kanban_transicoes: volta }, { kanban_transicoes: vazio })).toBe(true);
+    });
+
+    it("a mesma conta vale para a coluna da revenda", () => {
+      const sem = alternarDestino(salvo, "a", "b", false, keys, salvo);
+      const volta = alternarDestino(sem, "a", "b", true, keys, salvo);
+      expect(monta("revenda_kanban_transicoes", volta, salvo)).toEqual({ mudancas: {}, base: {} });
+    });
   });
 });

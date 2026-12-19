@@ -2,7 +2,7 @@
 // Ficha Técnica ANTES de "Enviar à Explosão" (Parte 2). Quando a leitura `ft-cad` volta com SUCESSO e `null` (o modelo ainda não tem linha em `cad`),
 // `useFichaData` monta a ficha do CADASTRO do produto (BOM salvo): Tecido 1 rotula a grade, tecidos/forros/entretelas com consumo do BOM e as
 // colunas de corte em "—", aviamentos/insumos do BOM com a conta que o servidor grava (montarCadPayload: round4), composição/lavagem do BOM.
-//   - "Qtd a Enviar" das linhas que vêm do BOM = 0 (decisão do dono 11/12: quem decide o que sai é a Explosão); a planejada segue calculada;
+//   - "Qtd a Enviar" das linhas que vêm do BOM sai em BRANCO (decisão do dono 11/12: quem decide o que sai é a Explosão; 18/dez, T16: vazio ≠ 0); a planejada segue calculada;
 //   - COM linha em `cad`: saída e leituras EXATAMENTE como antes (interno com listas vazias no CAD continua vazio; nenhuma leitura nova);
 //   - P-57: as leituras novas entram no `isReady`/erro; falha na `ft-cad` NUNCA vira "sem CAD"; nada imprime sozinho depois de recuperar;
 //   - montagem preguiçosa: `PrintFicha` montado com token=1 e dados pendentes imprime UMA vez quando chegam, e não reimprime quando o CAD nasce.
@@ -39,7 +39,9 @@ const imprimir = vi.fn();
 const novoQc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const texto = () => document.body.textContent ?? "";
 const erroComRetry = () => toastMock.error.mock.calls.find((c) => c[1]?.action?.label === "Tentar de novo");
-const leu = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select");
+// "Leu o BOM" = leu os ITENS do BOM. A leitura da PERDA (`ft-bom-loss`, loss-geral T4: SEMPRE ligada, a ficha do CAD também usa) é à parte (`leuPerda`).
+const leuPerda = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select" && (c.colunas ?? "").includes("loss_percent"));
+const leu = (tabela: string) => FAKE.chamadas.some((c) => c.tabela === tabela && c.op === "select" && !(c.colunas ?? "").includes("loss_percent"));
 const linhasTr = () => Array.from(document.querySelectorAll("tr"));
 const celulas = (tr: Element) => Array.from(tr.querySelectorAll("td")).map((td) => (td.textContent ?? "").trim());
 const linhaCom = (t: string) => linhasTr().find((tr) => (tr.textContent ?? "").includes(t));
@@ -168,24 +170,24 @@ describe("FichaTecnica — interno SEM linha em cad: a ficha sai do BOM salvo", 
     expect(texto()).toContain("Entretela");
   });
 
-  it("aviamento do BOM: planejada = consumo × grade total geral (a conta do servidor); 'Quantidade a Enviar' = 0 (decisão da Explosão)", async () => {
+  it("aviamento do BOM: planejada = consumo × grade total geral (a conta do servidor); 'Quantidade a Enviar' em BRANCO (decisão da Explosão)", async () => {
     semear(); semearBomInterno();
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("LASTEX"), "aviamento do BOM", 4000);
-    expect(celulas(linhaCom("LASTEX")!)).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7), fmtNum(0)]);
+    expect(celulas(linhaCom("LASTEX")!)).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7), ""]);
   });
 
-  it("insumo do BOM: seção Insumos com a planejada = consumo × grade total (sem vínculo) e 'Qtd a Enviar' = 0", async () => {
+  it("insumo do BOM: seção Insumos com a planejada = consumo × grade total (sem vínculo) e 'Qtd a Enviar' em BRANCO", async () => {
     semear(); semearBomInterno();
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("KIT ESSENTIALS"), "insumo do BOM", 4000);
     expect(texto()).toContain("Insumos");
-    expect(celulas(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(140), fmtNum(0)]);
+    expect(celulas(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(140), ""]);
   });
 
-  it("insumo vinculado a 1 tamanho: UMA linha com a planejada = consumo × peças do tamanho (40|M = 40 → 80) e 'Qtd a Enviar' = 0", async () => {
+  it("insumo vinculado a 1 tamanho: UMA linha com a planejada = consumo × peças do tamanho (40|M = 40 → 80) e 'Qtd a Enviar' em BRANCO", async () => {
     semear(); semearBomInterno();
     FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "nenhum", tamanho_vinculado: "40|M", variantes_etiqueta: [] }];
     const m = await montar(ficha(novoQc()));
@@ -193,10 +195,10 @@ describe("FichaTecnica — interno SEM linha em cad: a ficha sai do BOM salvo", 
     await aguardar(() => !!linhaCom("KIT ESSENTIALS"), "insumo vinculado", 4000);
     const ins = linhasTr().filter((tr) => (tr.textContent ?? "").includes("KIT ESSENTIALS"));
     expect(ins).toHaveLength(1);
-    expect(celulas(ins[0])).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(80), fmtNum(0)]);
+    expect(celulas(ins[0])).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(80), ""]);
   });
 
-  it("insumo COM tamanho (explode pela grade): cada linha de tamanho traz a planejada e 'Qtd a Enviar' = 0 — não cai de volta na planejada", async () => {
+  it("insumo COM tamanho (explode pela grade): cada linha de tamanho traz a planejada e 'Qtd a Enviar' em BRANCO — não cai de volta na planejada", async () => {
     semear(); semearBomInterno();
     // formato "ambos" + variante com tamanho => NÃO é "sem tamanho": a ficha explode pela grade (38|P=15, 40|M=40, 42|G=15)
     FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "ambos", tamanho_vinculado: null, variantes_etiqueta: [{ tamanho: "40|M" }] }];
@@ -208,12 +210,12 @@ describe("FichaTecnica — interno SEM linha em cad: a ficha sai do BOM salvo", 
     const linhas = trs.slice(i0, i0 + 3).map(celulas);
     expect(linhas.map((c) => c[2])).toEqual(["P · 38", "M · 40", "G · 42"]);
     expect(linhas.map((c) => c[3])).toEqual([fmtNum(30), fmtNum(80), fmtNum(30)]); // consumo 2 × peças do tamanho
-    expect(linhas.map((c) => c[4])).toEqual([fmtNum(0), fmtNum(0), fmtNum(0)]);
+    expect(linhas.map((c) => c[4])).toEqual(["", "", ""]);
   });
 
-  // Revisão da Parte 2, achado D: o zero por tamanho vale para TODO tamanho que a ficha explode (`gradeTams`: célula com Number(v) > 0), mesmo quando a
-  // célula é gravada como texto que não é número canônico ("1e1", " 5 ") — antes esse tamanho ficava sem a chave e a coluna voltava à planejada.
-  it("insumo explodido com célula da grade em texto não canônico ('1e1', ' 5 '): o tamanho sai com 'Qtd a Enviar' = 0, não com a planejada", async () => {
+  // Revisão da Parte 2, achado D: TODO tamanho que a ficha explode (`gradeTams`: célula com Number(v) > 0) sai sem número em "a enviar", mesmo quando a
+  // célula é gravada como texto que não é número canônico ("1e1", " 5 ") — a coluna nunca volta à planejada (T16: sem chave gravada = em branco).
+  it("insumo explodido com célula da grade em texto não canônico ('1e1', ' 5 '): o tamanho sai com 'Qtd a Enviar' em BRANCO, não com a planejada", async () => {
     semear(); semearBomInterno();
     FAKE.linhas.modelo_grades = [
       { modelo_id: "m1", variante_numero: 1, grades: { "38|P": "1e1", "40|M": 20, "42|G": " 5 " }, grade_total: 35 },
@@ -229,7 +231,7 @@ describe("FichaTecnica — interno SEM linha em cad: a ficha sai do BOM salvo", 
     const linhas = trs.slice(i0, i0 + 3).map(celulas);
     expect(linhas.map((c) => c[2])).toEqual(["P · 38", "M · 40", "G · 42"]);
     expect(linhas.map((c) => c[3])).toEqual([fmtNum(30), fmtNum(60), fmtNum(20)]); // consumo 2 × (10+5, 20+10, 5+5)
-    expect(linhas.map((c) => c[4])).toEqual([fmtNum(0), fmtNum(0), fmtNum(0)]);
+    expect(linhas.map((c) => c[4])).toEqual(["", "", ""]);
   });
 
   it("composição das Observações vem dos tecidos do BOM (na ordem tecido > forro > entretela)", async () => {
@@ -240,7 +242,7 @@ describe("FichaTecnica — interno SEM linha em cad: a ficha sai do BOM salvo", 
     expect(texto()).toContain("Forro: 100% POLIESTER");
   });
 
-  it("dados do hook: lavagem do artigo no tecido do BOM, cutting zerado, quantidades do interno com 4 casas", async () => {
+  it("dados do hook: lavagem do artigo no tecido do BOM, cutting zerado, quantidades do interno com 4 casas, 'a enviar' vazio (null)", async () => {
     semear(); semearBomInterno();
     // 0,0149 × 70 = 1,043 (round4). Com a regra de 2 casas do comprado sairia 1,04.
     FAKE.linhas.modelo_etiquetas = [{ id: "me1", modelo_id: "m1", etiqueta_id: "e1", cor_id: null, consumo: 0.0149, numero: 1, etiquetas: { nome: "KIT", tamanho: null }, cor: null }];
@@ -252,9 +254,10 @@ describe("FichaTecnica — interno SEM linha em cad: a ficha sai do BOM salvo", 
     expect(ultimo!.tecidos[0].etiqueta_lavagem_urls).toEqual(["https://x/lav1.png"]);
     expect(ultimo!.tecidos.every((t) => t.tamanho_folha === 0 && t.variantes.every((v) => v.quantidade_folhas === 0 && v.metragem_planejada === 0 && v.metragem_enviada === 0))).toBe(true);
     expect(ultimo!.etiquetas[0].quantidade_planejada).toBe(1.043);
-    expect(ultimo!.etiquetas[0].quantidade_enviar).toBe(0); // a enviar = decisão da Explosão
+    expect(ultimo!.etiquetas[0].quantidade_enviar).toBeNull(); // a enviar = decisão da Explosão (ninguém conferiu)
+    expect(ultimo!.etiquetas[0].enviarPorTamanho).toEqual({});
     expect(ultimo!.aviamentos[0].quantidade_enviar).toBe(0.861); // planejada: 0,0123 × 70 (4 casas)
-    expect(ultimo!.aviamentos[0].quantidade_separar).toBe(0); // a enviar = decisão da Explosão
+    expect(ultimo!.aviamentos[0].quantidade_separar).toBeNull(); // a enviar = decisão da Explosão (ninguém conferiu)
     expect(ultimo!.semCad).toBe(true);
   });
 
@@ -307,7 +310,7 @@ describe("FichaTecnica — interno SEM cad e BOM INCOMPLETO: não quebra; 'Varia
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("LASTEX"), "ficha pronta", 4000);
-    expect(celulas(linhaCom("LASTEX")!)).toEqual(["LASTEX", fmtNum(0.1), fmtNum(0), fmtNum(0)]);
+    expect(celulas(linhaCom("LASTEX")!)).toEqual(["LASTEX", fmtNum(0.1), fmtNum(0), ""]);
     expect(texto()).not.toMatch(/undefined|NaN/);
   });
 });
@@ -320,9 +323,11 @@ describe("FichaTecnica — interno COM linha em cad: EXATAMENTE como antes", () 
     await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD") && !!linhaCom("VISCOSE CAD"), "linhas do CAD", 4000);
     await esperar(300);
     for (const t of ["modelo_tecidos", "modelo_tecido_variantes", "modelo_etiquetas", "modelo_aviamentos", "produtos_acabados", "produtos_importados"]) expect(leu(t), t).toBe(false);
+    // a PERDA do BOM é lida sempre (loss-geral T4), à parte dos itens do BOM; sem linha no BOM para o par, a planejada do CAD sai como gravada (fator 1)
+    for (const t of ["modelo_etiquetas", "modelo_aviamentos"]) expect(leuPerda(t), t).toBe(true);
     expect(texto()).not.toContain("VISCOSE LISA");
     expect(texto()).not.toContain("KIT ESSENTIALS");
-    // listas do CAD: o valor GRAVADO (planejada 210 = consumo 3 × total 70; "a enviar" do insumo 9 e do aviamento 70) — a regra do "0" é SÓ do BOM
+    // listas do CAD: o valor GRAVADO (planejada 210 = consumo 3 × total 70; "a enviar" do insumo 9 e do aviamento 70) — a regra do BRANCO é SÓ do BOM
     expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "Geral", fmtNum(210), fmtNum(9)]);
     expect(celulas(linhaCom("BOTAO CAD")!)).toEqual(["BOTAO CAD", fmtNum(1), fmtNum(70), fmtNum(70)]);
     // tecidos do CAD (zerados como o servidor cria) seguem saindo '0,00' — o '—' é SÓ de quem não tem CAD
@@ -390,7 +395,7 @@ describe("FichaTecnica — comprado SEM cad (como já estava + a leitura de teci
     await aguardar(() => !!ultimo?.isReady, "ficha pronta", 4000);
     expect(ultimo!.labelByNumero[1]).toBe("1 - OFF WHITE - OFF WHITE");
     expect(ultimo!.etiquetas[0].quantidade_planejada).toBe(1.04); // 2 casas (comprado) — NÃO 1,043
-    expect(ultimo!.etiquetas[0].quantidade_enviar).toBe(0);
+    expect(ultimo!.etiquetas[0].quantidade_enviar).toBeNull();
     expect(leu("modelo_tecidos")).toBe(true);
   });
 });
@@ -412,11 +417,12 @@ describe("P-57 — leituras novas (interno sem cad) e a falha da ft-cad", () => 
     });
   }
 
-  // retry:1 nas leituras novas = 2 tentativas
+  // retry:1 nas leituras novas = 2 tentativas. `modelo_etiquetas`/`modelo_aviamentos` são lidas por 2 queries (os itens do BOM e a PERDA, loss-geral T4),
+  // cada uma com 2 tentativas = 4 leituras da tabela; `modelo_tecidos` só pelos itens.
   for (const tabela of ["modelo_tecidos", "modelo_etiquetas", "modelo_aviamentos"]) {
     it(`falha em [${tabela}]: aviso 'Tentar de novo' + sem imprimir; recupera sem imprimir sozinho; novo clique imprime`, async () => {
       semear(); semearBomInterno();
-      FAKE.falhar(tabela, 2);
+      FAKE.falhar(tabela, tabela === "modelo_tecidos" ? 2 : 4);
       const qc = novoQc();
       const m = await montar(imprimirEl(qc, 1));
       desmontar = m.desmontar;
@@ -507,8 +513,8 @@ describe("PrintFicha — montagem preguiçosa (1º clique) e o CAD que nasce com
   });
 });
 
-// Card interno COM linha em `cad` criada pelo Salvar do Sheet (Ordem de Criação enviada), ainda NÃO enviado à Explosão: a ficha lê o CAD, mas a enviar = 0.
-describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e colunas de corte seguem as do CAD", () => {
+// Card interno COM linha em `cad` criada pelo Salvar do Sheet (Ordem de Criação enviada), ainda NÃO enviado à Explosão: a ficha lê o CAD, mas a enviar sai em BRANCO.
+describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' em BRANCO; planejada e colunas de corte seguem as do CAD", () => {
   // CAD "do Sheet": consumo, folha, folhas e metragens digitados na seção CAD; insumo e aviamento com a enviar gravado (= planejada)
   function semearCadDoSheet(enviadoCad: boolean | null | undefined, origem: "interno" | "revenda" = "interno") {
     semear(origem, enviadoCad); semearComuns(); semearCad();
@@ -518,13 +524,13 @@ describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e
   }
   const lido = () => Array.from(new Set(FAKE.chamadas.filter((c) => c.op === "select").map((c) => c.tabela))).sort();
 
-  it("insumo e aviamento: a enviar 0; planejada = a do CAD (insumo: consumo × grade; aviamento: quantidade_enviar gravada)", async () => {
+  it("insumo e aviamento: a enviar em BRANCO (nem o 9/70 gravado, nem 0); planejada = a do CAD (insumo: consumo × grade; aviamento: quantidade_enviar gravada)", async () => {
     semearCadDoSheet(false);
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("ETIQUETA CAD") && !!linhaCom("BOTAO CAD"), "listas do CAD", 4000);
-    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "Geral", fmtNum(210), fmtNum(0)]);
-    expect(celulas(linhaCom("BOTAO CAD")!)).toEqual(["BOTAO CAD", fmtNum(1), fmtNum(70), fmtNum(0)]);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "Geral", fmtNum(210), ""]);
+    expect(celulas(linhaCom("BOTAO CAD")!)).toEqual(["BOTAO CAD", fmtNum(1), fmtNum(70), ""]);
   });
 
   it("colunas de corte do Tecido = as do CAD (não '—'), o resto do regime COM CAD igual", async () => {
@@ -536,7 +542,7 @@ describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e
     expect(texto()).toContain("Tecido 1: 100% CAD");
   });
 
-  it("insumo que explode pela grade: cada tamanho sai com a enviar 0 (o enviar_por_tamanho gravado no CAD não aparece)", async () => {
+  it("insumo que explode pela grade: cada tamanho sai com a enviar em BRANCO (o enviar_por_tamanho gravado no CAD não aparece)", async () => {
     semearCadDoSheet(false);
     FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "ambos", tamanho_vinculado: null, variantes_etiqueta: [{ tamanho: "40|M" }] }];
     (FAKE.linhas.cad_etiquetas[0] as any).enviar_por_tamanho = { "38|P": 6, "40|M": 7, "42|G": 8 };
@@ -547,16 +553,16 @@ describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e
     const i0 = trs.findIndex((tr) => (tr.textContent ?? "").includes("ETIQUETA CAD"));
     const linhas = trs.slice(i0, i0 + 3).map(celulas);
     expect(linhas.map((c) => c[3])).toEqual([fmtNum(45), fmtNum(120), fmtNum(45)]); // consumo 3 × peças do tamanho
-    expect(linhas.map((c) => c[4])).toEqual([fmtNum(0), fmtNum(0), fmtNum(0)]);
+    expect(linhas.map((c) => c[4])).toEqual(["", "", ""]);
   });
 
-  it("insumo vinculado a 1 tamanho: UMA linha com a enviar 0", async () => {
+  it("insumo vinculado a 1 tamanho: UMA linha com a enviar em BRANCO", async () => {
     semearCadDoSheet(false);
     FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "nenhum", tamanho_vinculado: "40|M", variantes_etiqueta: [] }];
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("ETIQUETA CAD"), "insumo vinculado", 4000);
-    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "M · 40", fmtNum(120), fmtNum(0)]);
+    expect(celulas(linhaCom("ETIQUETA CAD")!)).toEqual(["ETIQUETA CAD", "—", "M · 40", fmtNum(120), ""]);
   });
 
   it("enviado_cad = null (legado, default false) conta como não enviado", async () => {
@@ -564,18 +570,18 @@ describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("ETIQUETA CAD"), "listas do CAD", 4000);
-    expect(celulas(linhaCom("ETIQUETA CAD")!)[4]).toBe(fmtNum(0));
-    expect(celulas(linhaCom("BOTAO CAD")!)[3]).toBe(fmtNum(0));
+    expect(celulas(linhaCom("ETIQUETA CAD")!)[4]).toBe("");
+    expect(celulas(linhaCom("BOTAO CAD")!)[3]).toBe("");
   });
 
-  it("dados do hook: planejada do CAD preservada (insumo 9, aviamento 70), a enviar 0, enviar_por_tamanho 0 por tamanho", async () => {
+  it("dados do hook: planejada do CAD preservada (insumo 9, aviamento 70), a enviar VAZIO (null), enviar_por_tamanho sem chave", async () => {
     semearCadDoSheet(false);
     const m = await montar(probeEl(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => !!ultimo?.isReady, "ficha pronta", 4000);
     expect(ultimo!.semCad).toBe(false);
-    expect(ultimo!.etiquetas[0]).toMatchObject({ quantidade_planejada: 9, quantidade_enviar: 0, enviarPorTamanho: { "38|P": 0, "40|M": 0, "42|G": 0 } });
-    expect(ultimo!.aviamentos[0]).toMatchObject({ quantidade_enviar: 70, quantidade_separar: 0 });
+    expect(ultimo!.etiquetas[0]).toMatchObject({ quantidade_planejada: 9, quantidade_enviar: null, enviarPorTamanho: {} });
+    expect(ultimo!.aviamentos[0]).toMatchObject({ quantidade_enviar: 70, quantidade_separar: null });
   });
 
   it("enviado_cad = true: NADA muda — o gravado (insumo 9, aviamento 70/70) e a saída é idêntica à de antes (estado do card desconhecido)", async () => {
@@ -617,7 +623,7 @@ describe("interno COM CAD e enviado_cad = false: 'Qtd a Enviar' = 0; planejada e
   });
 
   // Revisão da Parte 2, achado A: "Devolver ao Desenvolvimento" desfaz só `enviado_cad`; o CAD fica, com `enviado_corte = true` e o "a enviar" que já baixou o estoque.
-  it("card DEVOLVIDO ao Desenvolvimento depois de cortado (enviado_cad = false, cad.enviado_corte = true): o 'a enviar' do CAD NÃO vira 0 — igual a PCP › Serviços", async () => {
+  it("card DEVOLVIDO ao Desenvolvimento depois de cortado (enviado_cad = false, cad.enviado_corte = true): o 'a enviar' do CAD NÃO é esvaziado — igual a PCP › Serviços", async () => {
     semearCadDoSheet(false);
     (FAKE.linhas.cad[0] as any).enviado_corte = true;
     const m = await montar(ficha(novoQc()));

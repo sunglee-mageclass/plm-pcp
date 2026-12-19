@@ -129,6 +129,8 @@ export const TENANT_CONFIG_EXTRA_KEYS: readonly string[] = [
   "cq-confeccao-prioridade",
   // urg R2 T12 — lista "Insumos padrão" lida pelo "+ Novo"/"Criar vários cards" (tenant_config.insumos_padrao + catálogo de insumos).
   "planejamento-insumos-padrao",
+  // loss-geral T9 — o "% Loss padrão" da loja (`useLossPadrao`, key `["tenant_config","loss_padrao",loja]`) NÃO precisa de entrada aqui: a key começa por
+  // "tenant_config" e já casa pela regra "k[0] contém 'tenant'" (mesmo caso de `["tenant_config","nomenclaturas_edit",loja]`); o teste `loss-padrao-nascimento` trava isso.
   // F4a T2 — config do kanban lida pelo Produto Acabado (selo da etapa no card; `tenant_config`). A key não contém
   // "tenant": sem isto, ligar/desligar o Kanban automático ou mexer no board deixaria o selo/"Mover para…" velho.
   "pa-kanban-config",

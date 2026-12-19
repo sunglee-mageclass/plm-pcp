@@ -2,7 +2,13 @@
 // Sem React e sem supabase: a tela só desenha o que estas funções devolvem. O servidor confere tudo de novo
 // (`item_recebido_nao_sai:`, `oc_sem_produtos:`, `excluir_oc_*`); aqui só se evita oferecer o que ele recusaria.
 
+import { MOTIVO_LACRADO_NAO_EXCLUI_OC, MOTIVO_LACRADO_NAO_SAI_DA_OC, type Lacre } from "@/lib/lacrado";
+import { itemTemPecaPedida, type GradeOc } from "@/lib/lacrado-oc";
+
 export type StatusItemOc = "encomendado" | "recebido";
+
+/** O que o lacrado precisa saber do item: o lacre do card do produto e a pedida (quantidade total e/ou grade). Itens sem isso valem como "sem lacre". */
+export type ItemComLacre = { status: StatusItemOc; lacre?: Lacre | null; qtd_total?: number | string | null; grade?: GradeOc | null };
 
 /** Textos aprovados no mockup R13 (superfície 3 · OC com vários produtos). */
 export const TEXTO_ITEM_RECEBIDO_NAO_SAI = "Já recebido — não sai da OC";
@@ -26,15 +32,20 @@ export function contarRecebidos(itens: ReadonlyArray<{ status: StatusItemOc }>):
  * `item_recebido_nao_sai:`); o ÚNICO produto não sai — o caminho é excluir a OC (`oc_sem_produtos:`).
  * `nItens` conta os produtos da OC no rascunho (inclui os ainda não salvos).
  */
-export function motivoNaoTirar(item: { status: StatusItemOc }, nItens: number): string | null {
+export function motivoNaoTirar(item: ItemComLacre, nItens: number): string | null {
   if (item.status === "recebido") return TEXTO_ITEM_RECEBIDO_NAO_SAI;
+  // Lacrado: produto fechado com peça pedida não sai da OC (tirar mudaria o pedido; o banco recusa `lacrado_pedido_travado`). Vale também para o único produto.
+  if (item.lacre?.lacrado && itemTemPecaPedida(item)) return MOTIVO_LACRADO_NAO_SAI_DA_OC;
   if (nItens <= 1) return TEXTO_UNICO_PRODUTO;
   return null;
 }
 
 /** "Excluir OC": `null` = pode; com QUALQUER produto recebido o servidor recusa. */
-export function motivoNaoExcluirOc(itens: ReadonlyArray<{ status: StatusItemOc }>): string | null {
-  return itens.some((i) => i.status === "recebido") ? TEXTO_OC_COM_RECEBIDO_NAO_EXCLUI : null;
+export function motivoNaoExcluirOc(itens: ReadonlyArray<ItemComLacre>): string | null {
+  if (itens.some((i) => i.status === "recebido")) return TEXTO_OC_COM_RECEBIDO_NAO_EXCLUI;
+  // Lacrado: excluir a OC tira o produto lacrado com peça pedida (o banco recusa).
+  if (itens.some((i) => i.lacre?.lacrado && itemTemPecaPedida(i))) return MOTIVO_LACRADO_NAO_EXCLUI_OC;
+  return null;
 }
 
 /** Coluna "Produtos" da lista: "Vestido Midi +2" (1º produto na ordem da OC + quantos mais). Sem produto = "—". */

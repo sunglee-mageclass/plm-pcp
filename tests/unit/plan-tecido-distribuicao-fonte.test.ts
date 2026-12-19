@@ -123,7 +123,10 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
   it("pç só leitura + selo 'distribuído' (T1) e 'atende a' (demais blocos) com textos do mockup", () => {
     expect(bloco).toContain("Só leitura — muda pelo Distribuir por loja");
     expect(bloco).toContain("Soma das cores do Tecido 1 que ele atende");
-    expect(bloco).toContain(">distribuído</StatusBadge>");
+    // 5e9e3a36 (dono, dez/2026): a coluna da cor virou 3 linhas (cor · apelido · selo) e o <StatusBadge> "distribuído" virou o 1º SELO da 3ª linha.
+    expect(bloco).toContain('if (distribuida) selos.push({ texto: "distribuído"');
+    expect(bloco).toContain("const distribuida = !fantasma && distLigado && ehT1 && temDistribuicao(v.distribuicao);"); // só o Tecido 1 distribuído (módulo ligado) ganha o selo e o pç travado
+    expect(bloco).toContain("{distribuida || servidas.length > 0 ? (");
     expect(bloco).toContain("Não atende nenhuma cor do Tecido 1");
     expect(bloco).toContain("Sem cor deste {rotulo}:");
     expect(bloco).toContain("{acaoExtra}");
@@ -149,9 +152,13 @@ describe("Plan. Tecido — card com a Distribuição por produto (Task 5)", () =
     expect(sheet).toContain("const TAMANHOS_VAZIO: string[] = [];");
     expect(sheet).toContain("data: tamanhos = TAMANHOS_VAZIO");
   });
-  it("T5 fix1 · M5: ícone âmbar de 'não atende' tem role=img junto do aria-label", () => {
-    expect(bloco).toContain('role="img"');
-    expect(bloco).toContain('aria-label="Não atende nenhuma cor do Tecido 1"');
+  it("T5 fix1 · M5 (acessibilidade): o aviso 'não atende' não vive só de cor/ícone — chega pelo botão '+N' com aria-label e lista no tooltip", () => {
+    // 5e9e3a36 (dono, dez/2026) trocou o ícone âmbar solto (<span role="img" aria-label=…>) pelo botão vermelho "+N" da 3ª linha da cor.
+    // O que o M5 protegia continua valendo: um <button> nativo (tem papel e foco por teclado) com aria-label, e o texto do aviso no tooltip.
+    expect(bloco).toContain('avisos.push("Não atende nenhuma cor do Tecido 1")');
+    expect(bloco).toContain("const extras = [...selos.slice(1).map((s) => s.texto), ...avisos];");
+    expect(bloco).toContain('<button type="button" aria-label="Mais avisos desta cor"');
+    expect(bloco).toContain("{extras.map((t, i) => <li key={i}>{t}</li>)}");
   });
   it("I1: o mapeamento do ModeloReal preenche cor_apelido_id na variante do BOM (não só o texto do select)", () => {
     expect(ler("src/lib/plan-tecido/modelos-reais.ts")).toContain("cor_apelido_id: (v.variante?.cor_apelido_id ?? null) as string | null,"); // o mapeamento mora em `modelosReaisDe` (C-051: o retry do P0409 monta a árvore com a lista recém-lida)

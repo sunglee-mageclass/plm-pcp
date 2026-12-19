@@ -2,7 +2,8 @@
 // (1) rótulo da variante igual ao de CQ/Direcionamento ("1 - COR - APELIDO") quando o CAD não traz o Tecido 1;
 // (2) insumos/aviamentos do BOM só quando a lista do CAD vem vazia (NUNCA somados) e só p/ comprado;
 // (3) quantidades do fallback (insumo = round(consumo × peças, 2) com o vínculo de tamanho; aviamento = round(consumo × total, 4)) — a PLANEJADA;
-//     "Qtd a Enviar" é decisão da Explosão: linha que vem do BOM sai com ela em 0 (decisão do dono 11/12), a do CAD segue o valor gravado;
+//     "Qtd a Enviar" é decisão da Explosão: linha que vem do BOM sai com ela VAZIA (null; em branco na ficha — T16, antes era 0 por decisão do dono
+//     de 11/12: continua "não é a planejada"), a do CAD segue o valor gravado;
 // (4) prontidão/erro das leituras (P-57: "vazio" nunca é decidido a partir de query que falhou).
 import { describe, it, expect } from "vitest";
 import {
@@ -12,7 +13,6 @@ import {
   linhasEtiquetaDoBom,
   linhasAviamentoDoBom,
   tamanhosComPecas,
-  zerosPorTamanho,
   estadoLeituras,
   VARIANTES_COMPRADO_POR_ORIGEM,
 } from "@/lib/ficha-comprado";
@@ -87,25 +87,25 @@ describe("listaDaFicha (CAD ganha; BOM só se a lista do CAD é vazia e a origem
   });
 });
 
-describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do insumo, 2); Qtd a Enviar = 0, é decisão da Explosão)", () => {
+describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do insumo, 2); Qtd a Enviar VAZIA, é decisão da Explosão)", () => {
   const bom = (over: Record<string, unknown> = {}) => ({ id: "me1", etiqueta_id: "e1", cor_id: null, consumo: 2, ...over });
 
   it("sem vínculo: consumo × grade total", () => {
     const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: null });
     expect(l.quantidade_planejada).toBe(192);
-    expect(l.quantidade_enviar).toBe(0);
+    expect(l.quantidade_enviar).toBeNull();
   });
 
   it("vinculado a 1 tamanho presente na grade: consumo × peças DAQUELE tamanho", () => {
     const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: "40|M" });
     expect(l.quantidade_planejada).toBe(48);
-    expect(l.quantidade_enviar).toBe(0);
+    expect(l.quantidade_enviar).toBeNull();
   });
 
   it("vinculado a tamanho fora da grade: 0 (como o helper existente)", () => {
     const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: "46|XG" });
     expect(l.quantidade_planejada).toBe(0);
-    expect(l.quantidade_enviar).toBe(0);
+    expect(l.quantidade_enviar).toBeNull();
   });
 
   it("grade vazia: 0 com ou sem vínculo", () => {
@@ -117,7 +117,7 @@ describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do in
     for (const mapa of [{ e1: null }, { e1: "40|M" }, { e1: "46|XG" }, {}]) {
       for (const g of [grades, []]) {
         const via = linhasEtiquetaDoBom([bom()], g, mapa)[0].quantidade_planejada;
-        const ref = linhaInsumoExplosao({ etiqueta_id: "e1", consumo: 2 }, mapa, g).quantidade;
+        const ref = linhaInsumoExplosao({ etiqueta_id: "e1", consumo: 2 }, mapa, g, 1).quantidade; // fator 1 = a base sem perda (a ficha do BOM guarda a base)
         expect(via).toBe(ref);
       }
     }
@@ -138,7 +138,7 @@ describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do in
     const [d4] = linhasEtiquetaDoBom([bom({ consumo: 0.0149 })], g, { e1: null }, 4);
     expect(d2.quantidade_planejada).toBe(1.04);
     expect(d4.quantidade_planejada).toBe(1.043);
-    expect(d4.quantidade_enviar).toBe(0);
+    expect(d4.quantidade_enviar).toBeNull();
   });
 
   it("casas=4 com vínculo de tamanho: consumo × peças do tamanho, 4 casas (mesma conta de pecasDoInsumo)", () => {
@@ -165,30 +165,28 @@ describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do in
     expect(l).toMatchObject({ id: "me1", etiqueta_id: "e1", consumo: 2, etiquetas: { nome: "KIT" }, cor: { nome: "BRANCO" } });
   });
 
-  // Decisão do dono (11/12): "se não foi enviado à Explosão, como que a qtd a enviar fica no mesmo número do planejado? deveria vir como 0".
-  it("Qtd a Enviar = 0 SEMPRE (com ou sem vínculo, qualquer casas): quem decide o que sai é a Explosão", () => {
+  // Decisão do dono (11/12): "se não foi enviado à Explosão, como que a qtd a enviar fica no mesmo número do planejado?" — e, em 18/dez (E1): vazio, não 0.
+  it("Qtd a Enviar VAZIA (null, não 0) SEMPRE (com ou sem vínculo, qualquer casas): quem decide o que sai é a Explosão", () => {
     for (const mapa of [{ e1: null }, { e1: "40|M" }, { e1: "46|XG" }, undefined]) {
       for (const casas of [2, 4] as const) {
         const [l] = linhasEtiquetaDoBom([bom()], grades, mapa, casas);
-        expect(l.quantidade_enviar, `${JSON.stringify(mapa)}/${casas}`).toBe(0);
+        expect(l.quantidade_enviar, `${JSON.stringify(mapa)}/${casas}`).toBeNull();
       }
     }
   });
 
-  it("enviar_por_tamanho = 0 em CADA tamanho da grade: a explosão por tamanho da ficha NÃO cai de volta na planejada ('?? planej')", () => {
+  it("enviar_por_tamanho = {} (nenhuma chave): o 'a enviar' por tamanho da ficha sai em branco, não cai na planejada", () => {
     const [l] = linhasEtiquetaDoBom([bom()], grades, { e1: null });
-    expect(l.enviar_por_tamanho).toEqual({ "40|M": 0, "38|P": 0, "36|PP": 0 });
-    expect(Object.values(l.enviar_por_tamanho).every((v) => v === 0)).toBe(true);
-    // sem grade: nada a explodir
+    expect(l.enviar_por_tamanho).toEqual({});
+    // sem grade também
     expect(linhasEtiquetaDoBom([bom()], [], { e1: null })[0].enviar_por_tamanho).toEqual({});
     // um objeto por linha (não compartilhado)
     const dois = linhasEtiquetaDoBom([bom(), bom({ id: "me2" })], grades, { e1: null });
     expect(dois[0].enviar_por_tamanho).not.toBe(dois[1].enviar_por_tamanho);
   });
 
-  // Revisão da Parte 2, achado D: a ficha explode o insumo pelos tamanhos de `gradeTams` (célula com `Number(v) > 0`) e lê `enviarPorTamanho[t] ?? planej`.
-  // Um tamanho que `gradeMapa` (regex de número canônico) descarta mas `gradeTams` aceita ("1e1", " 7 ") ficava SEM o zero e voltava à planejada.
-  describe("zerosPorTamanho usa o MESMO critério de tamanhos da explosão da ficha (gradeTams)", () => {
+  // A ficha explode o insumo pelos tamanhos de `gradeTams` (célula com `Number(v) > 0`): `tamanhosComPecas` é a fonte única dessa conta.
+  describe("tamanhosComPecas (os tamanhos que a ficha explode)", () => {
     const esquisita = [
       { grades: { M: "1e1", G: " 7 ", P: 0, PP: "abc", GG: null, XG: 3 } as Record<string, unknown>, grade_total: 20 },
       { grades: { M: 5, EXG: "0" } as Record<string, unknown>, grade_total: 5 },
@@ -201,21 +199,6 @@ describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do in
       expect(tamanhosComPecas([])).toEqual([]);
       expect(tamanhosComPecas([{ grades: null }, { grades: {} }])).toEqual([]);
     });
-
-    it("zerosPorTamanho tem EXATAMENTE as chaves de tamanhosComPecas (célula não canônica ganha o zero; célula 0/texto/null não vira chave)", () => {
-      expect(zerosPorTamanho(esquisita)).toEqual({ G: 0, M: 0, XG: 0 });
-      expect(Object.keys(zerosPorTamanho(esquisita))).toEqual(tamanhosComPecas(esquisita));
-      expect(zerosPorTamanho([])).toEqual({});
-    });
-
-    it("grade canônica: o resultado de antes (todo tamanho com peça)", () => {
-      expect(zerosPorTamanho(grades)).toEqual({ "36|PP": 0, "38|P": 0, "40|M": 0 });
-    });
-
-    it("a linha do BOM leva esses zeros no enviar_por_tamanho (a explosão por tamanho da ficha não cai na planejada)", () => {
-      const [l] = linhasEtiquetaDoBom([bom()], esquisita, { e1: null });
-      expect(l.enviar_por_tamanho).toEqual({ G: 0, M: 0, XG: 0 });
-    });
   });
 
   it("não muta a linha de entrada", () => {
@@ -225,13 +208,13 @@ describe("linhasEtiquetaDoBom (insumo: planejada = round(consumo × peças do in
   });
 });
 
-describe("linhasAviamentoDoBom (aviamento: planejada = round(consumo × grade total geral, 4); a enviar/separar = 0, é decisão da Explosão)", () => {
+describe("linhasAviamentoDoBom (aviamento: planejada = round(consumo × grade total geral, 4); a enviar/separar VAZIO, é decisão da Explosão)", () => {
   const bom = (over: Record<string, unknown> = {}) => ({ id: "ma1", numero: 1, aviamento_id: "av1", consumo: 0.1, ...over });
 
-  it("consumo × total geral na coluna 'Quantidade Planejada' (quantidade_enviar); 'Quantidade a Enviar' (quantidade_separar) = 0", () => {
+  it("consumo × total geral na coluna 'Quantidade Planejada' (quantidade_enviar); 'Quantidade a Enviar' (quantidade_separar) = null (vazio, não 0)", () => {
     const [l] = linhasAviamentoDoBom([bom()], 102);
     expect(l.quantidade_enviar).toBe(10.2);
-    expect(l.quantidade_separar).toBe(0);
+    expect(l.quantidade_separar).toBeNull();
   });
 
   it("4 casas (não 2): 0,0123 × 10 = 0,123", () => {

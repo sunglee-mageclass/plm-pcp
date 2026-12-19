@@ -134,20 +134,15 @@ describe("Draft F3.6 (Parte B) — Título, Peso/medidas, NCM e Preço anterior"
   });
 });
 
-// Status/Lacrado (dez/2026) — `modelos.lacrado` (boolean NOT NULL DEFAULT false, migration 20261230110000) entra no Draft.
-describe("Draft — Lacrado (modelos.lacrado)", () => {
-  it("emptyDraft nasce com lacrado = false", () => {
-    expect(emptyDraft().lacrado).toBe(false);
+// Lacrado (dez/2026, Task 6) — `modelos.lacrado` (+ `lacrado_em`/`lacrado_por_nome`) SAIU do Draft: a tela lê o lacre direto da linha do card (`lacreDaLinha`) e só as RPCs o escrevem.
+describe("Draft — sem Lacrado (modelos.lacrado vive fora do rascunho)", () => {
+  it("emptyDraft não tem lacrado, lacrado_em nem lacrado_por_nome", () => {
+    for (const k of ["lacrado", "lacrado_em", "lacrado_por_nome"]) expect(emptyDraft()).not.toHaveProperty(k);
   });
-  it("draftFromModeloRow: só `true` literal vale true; ausente/null/false/valor estranho = false", () => {
-    expect(draftFromModeloRow({ lacrado: true }).lacrado).toBe(true);
-    expect(draftFromModeloRow({}).lacrado).toBe(false);
-    expect(draftFromModeloRow({ lacrado: false }).lacrado).toBe(false);
-    expect(draftFromModeloRow({ lacrado: null }).lacrado).toBe(false);
-    expect(draftFromModeloRow({ lacrado: "true" }).lacrado).toBe(false);
-  });
-  it("linha vazia ≡ emptyDraft no lacrado (senão o card abriria 'não salvo' à toa)", () => {
-    expect(draftFromModeloRow({}).lacrado).toBe(emptyDraft().lacrado);
+  it("draftFromModeloRow ignora o lacre da linha (card lacrado ou não): o rascunho é o mesmo", () => {
+    for (const k of ["lacrado", "lacrado_em", "lacrado_por_nome"]) expect(draftFromModeloRow({ lacrado: true, lacrado_em: "2026-12-17T15:00:00Z", lacrado_por_nome: "Ana" })).not.toHaveProperty(k);
+    expect(draftFromModeloRow({ lacrado: true })).toEqual(draftFromModeloRow({ lacrado: false }));
+    expect(draftFromModeloRow({})).toEqual(draftFromModeloRow({ lacrado: true }));
   });
 });
 

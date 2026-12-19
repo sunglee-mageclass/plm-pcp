@@ -19,6 +19,7 @@ import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useLossPadraoEstado } from "@/hooks/useLossPadrao";
 import { useInsumosPadrao } from "@/components/planejamento/planejamento-detail/useInsumosPadrao";
 import { aplicarInsumosPadraoEmLote, resumoToastLote } from "@/lib/insumos-iniciais";
 import { MoListaSection } from "@/components/planejamento/MoListaSection";
@@ -52,7 +53,10 @@ import { useFilterState } from "@/hooks/useFilterState";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { opcoesLancamento, opcoesLancamentoComValores } from "@/lib/lancamentos-opcoes";
 import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
-import { OPCOES_LACRADO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
+import { OPCOES_LACRADO, OPCOES_STATUS_FILTRO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
+import { lacreDaLinha, textoLacre } from "@/lib/lacrado";
+import { aoFalharExcluirEmLote, dividirParaExcluir, excluirCardsEmLote, motivoExcluirTravado, textoConfirmarExclusaoEmLote, textoNaoExcluidos } from "@/lib/lacrado-excluir";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
 import { ProdutosGradeAba } from "@/components/planejamento/grade/ProdutosGradeAba";
@@ -83,7 +87,7 @@ import { PlanejamentoDetail, FieldText, FieldSelect } from "@/components/planeja
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
 import { useFotoUrl } from "@/hooks/useFotoUrl";
 import {
-  STATUS_OPTS, statusMeta, bordaCardLacrado, numOr0,
+  STATUS_OPTS, statusMetaExibido, bordaCardLacrado, numOr0,
   type Opt, type CatOpt, type LinhaOpt, type ArtigoOpt, type SubOpt,
 } from "@/components/planejamento/modelo-shared";
 import { useOrcamento, orcLabel } from "@/components/otb/orcamento";
@@ -134,6 +138,9 @@ type Modelo = {
   lancado: boolean | null;
   // Lacrado (Sim/Não; NULL = Não) e Molde (texto livre; NULL/vazio = sem molde): só alimentam os filtros "Lacrado" e "Molde" (dez/2026).
   lacrado: boolean | null;
+  // Quem e quando fechou (só informam; lacrado antigo = os dois vazios): a dica do card diz "Fechado por Fulano, dd/mm hh:mm".
+  lacrado_em?: string | null;
+  lacrado_por_nome?: string | null;
   molde: string | null;
   // Selo da etapa do kanban (F2): a coluna do Dev só vale depois da Ordem de Criação.
   status_desenvolvimento: string | null;
@@ -243,32 +250,26 @@ function PlanejamentoPage() {
     qc.invalidateQueries({ predicate: (q) => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("plan-tecido") });
   const [confirmBulkDel, setConfirmBulkDel] = useState(false);
   const bulkDel = useMutation({
-    mutationFn: async () => {
-      const idsSelecionados = [...selected];
-      if (!idsSelecionados.length) return { excluidos: 0, travados: 0 };
-      // m2 (final-review) — antes o `.delete().in("id", ids)` incluía os travados: o banco (`fn_integracao_
-      // trava_modelos_del`) recusa a linha DELETE inteira quando 1 dos ids está travado (RLS/trigger operam
-      // por STATEMENT), então o lote inteiro falhava em silêncio pro usuário (só o toast genérico de erro).
-      // Filtra os travados ANTES do delete — os demais excluem normalmente; o toast final soma quantos
-      // ficaram de fora.
-      const ids = idsSelecionados.filter((id) => !estadosIntegracao[id]);
-      const travados = idsSelecionados.length - ids.length;
-      if (!ids.length) return { excluidos: 0, travados };
-      const { error } = await supabase.from("modelos").delete().in("id", ids);
-      if (error) throw error;
-      return { excluidos: ids.length, travados };
-    },
-    onSuccess: ({ excluidos, travados }) => {
+    mutationFn: () =>
+      // m2 (final-review) — o `.delete().in("id", ids)` incluindo os travados fazia o banco recusar o lote INTEIRO (a recusa vale por STATEMENT). Os travados pela Integração e os
+      // produtos FECHADOS (lacrado; o banco recusa `lacrado_card_excluir`) saem da lista ANTES do delete — os demais excluem normalmente; o toast final soma quantos ficaram de fora.
+      excluirCardsEmLote({
+        ids: selected,
+        integracao: (id) => !!estadosIntegracao[id],
+        fechado: (id) => lacradoPorId.get(id) === true,
+        deletar: (ids) => supabase.from("modelos").delete().in("id", ids),
+      }),
+    onSuccess: ({ excluidos, travados, fechados }) => {
       if (excluidos > 0) toast.success(`${excluidos} card(s) excluído(s)`);
-      if (travados > 0) {
-        toast.warning(`${travados} produto(s) integrável/integrado não foram excluídos (travados pela Integração).`);
-      }
+      const aviso = textoNaoExcluidos({ travadosIntegracao: travados, fechados });
+      if (aviso) toast.warning(aviso);
       clearSel(); setConfirmBulkDel(false);
       qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
       qc.invalidateQueries({ queryKey: ["otb-orcamento"] });
       invalidarPlanTecido();
     },
-    onError: (e: any) => { setConfirmBulkDel(false); toast.error(mensagemErro(e, "Erro ao excluir os cards")); },
+    // Falhou (ex.: o lacre chegou entre a leitura e o DELETE e o banco recusou o lote todo): mostra o erro, relê a lista e MANTÉM a seleção — na próxima tentativa o fechado já sai do lote.
+    onError: (e: any) => { setConfirmBulkDel(false); toast.error(mensagemErro(e, "Erro ao excluir os cards")); aoFalharExcluirEmLote(qc); },
   });
   // Mover a seleção para um mix (update direto via RLS — precedente BulkEditDialog).
   const bulkMoverMix = useMutation({
@@ -487,7 +488,7 @@ function PlanejamentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, lacrado, molde, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
+        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, lacrado, lacrado_em, lacrado_por_nome, molde, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
         .order("created_at", { ascending: false });
       if (error) throw error;
       // [modularidade R11] `colecao` = rótulo (nome do OTB, senão o texto): filtro, opções e card veem o que só tem `colecao_id`.
@@ -569,6 +570,10 @@ function PlanejamentoPage() {
     },
   });
   const estadosIntegracao = useIntegracaoEstados();
+  // Produto fechado (lacrado) por card: o Excluir em lote os separa antes do DELETE e o diálogo diz o que fica.
+  const lacradoPorId = useMemo(() => new Map(modelos.map((m) => [m.id, m.lacrado === true])), [modelos]);
+  const divisaoExclusao = dividirParaExcluir(selected, { integracao: (id) => !!estadosIntegracao[id], fechado: (id) => lacradoPorId.get(id) === true });
+  const confirmarExclusao = textoConfirmarExclusaoEmLote(divisaoExclusao);
   // Estado da MO por serviço (badge do card) — derivado do resumo (`modelo_mo_resumo.estado`):
   // sem_servico | pendente | reprovada | aprovada. Substitui o antigo badge do flag
   // `custo_terceirizados_aprovado` (2 estados) por 4 estados. Sem custo exposto: só `estado`.
@@ -771,7 +776,7 @@ function PlanejamentoPage() {
     estilista: (m: Modelo) => (m.estilista_id ? estMap[m.estilista_id] : null),
     categoria: (m: Modelo) => (m.categoria_principal_id ? catMap[m.categoria_principal_id] : null),
     linha: (m: Modelo) => (m.linha_id ? linhaMap[m.linha_id] : null),
-    status: (m: Modelo) => statusMeta(m.status_planejamento).label,
+    status: (m: Modelo) => statusMetaExibido(m.status_planejamento, m.lacrado, m.status_desenvolvimento).label,
     // versão do modelo (2+ = repetição); default 1. useSort compara numericamente.
     versao: (m: Modelo) => m.versao ?? 1,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -885,7 +890,8 @@ function PlanejamentoPage() {
         precoTravado={colunasTravadas(estadosIntegracao[m.id]).has("preco_venda") ? TEXTO_PRECO_TRAVADO : null}
         // m2 (final-review) — a lista tinha `precoTravado` (T22) mas não travava o Excluir; mirror do
         // que PA/PI/Plan.Tecido já fazem: `disabled` + tooltip com `textoExcluirTravado`.
-        excluirTravado={estadosIntegracao[m.id] ? textoExcluirTravado(estadosIntegracao[m.id].estado) : null}
+        // Lacrado: o produto fechado também não exclui (o banco recusa) — o motivo da Integração vem primeiro.
+        excluirTravado={motivoExcluirTravado({ integracao: estadosIntegracao[m.id] ? textoExcluirTravado(estadosIntegracao[m.id].estado) : null, fechado: m.lacrado === true })}
         onPrecoVenda={(preco) => {
           if (m.origem === "importado") {
             // n2 (Integração, D14): importado grava pelo gravador PRÓPRIO — espelho do ramo revenda logo abaixo
@@ -1248,7 +1254,7 @@ function PlanejamentoPage() {
           <FilterButton
             screen="planejamento"
             filters={[
-              { label: "Status", value: fStatus, onChange: guarda.proteger(setFStatus), options: STATUS_OPTS.map((s) => ({ id: s.value, nome: s.label })) },
+              { label: "Status", value: fStatus, onChange: guarda.proteger(setFStatus), options: OPCOES_STATUS_FILTRO },
               { label: "Lacrado", value: fLacrado, onChange: guarda.proteger(setFLacrado), options: OPCOES_LACRADO },
               { label: "Molde", value: fMolde, onChange: guarda.proteger(setFMolde), options: opcoesMolde(modelos) },
               { label: "Lançamento", value: fLancamento, onChange: guarda.proteger(setFLancamento), options: [{ id: "pronto", nome: "Prontos para lançar" }, { id: "lancado", nome: "Lançados" }] },
@@ -1484,17 +1490,18 @@ function PlanejamentoPage() {
       <AlertDialog open={confirmBulkDel} onOpenChange={setConfirmBulkDel}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Excluir {selected.size} card(s)?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Exclui os cards selecionados do Planejamento. Esta ação não pode ser desfeita.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{confirmarExclusao.titulo}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmarExclusao.descricao}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive"
-              onClick={(e) => { e.preventDefault(); bulkDel.mutate(); }} disabled={bulkDel.isPending}>
-              {bulkDel.isPending ? "Excluindo…" : "Excluir"}
-            </AlertDialogAction>
+            <AlertDialogCancel>{confirmarExclusao.cancelar}</AlertDialogCancel>
+            {/* Nada que possa ser excluído (todos fechados/travados): não oferece "Excluir". */}
+            {confirmarExclusao.podeExcluir && (
+              <AlertDialogAction variant="destructive"
+                onClick={(e) => { e.preventDefault(); bulkDel.mutate(); }} disabled={bulkDel.isPending}>
+                {bulkDel.isPending ? "Excluindo…" : "Excluir"}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -1519,7 +1526,9 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
 }) {
   // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). PDF = a imagem-irmã `<pdf>.jpg` (irmã ausente = o ícone; sem <iframe>).
   const { url } = useFotoUrl(modelo);
-  const meta = statusMeta(modelo.status_planejamento);
+  // Selo pelo status EXIBIDO: card fechado = "Lacrado" (verde cheio); Reprovado vence o lacre (no Planejamento ou só no kanban).
+  const meta = statusMetaExibido(modelo.status_planejamento, modelo.lacrado, modelo.status_desenvolvimento);
+  const tz = useStoreTimezone();
   const [dtLanc, setDtLanc] = useState(dataLancamento ?? "");
   const { canView, canEdit } = useAuth();
   const podeVerCustos = canView("criacao_planejamento:custos");
@@ -1543,7 +1552,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
   const tip = (
     <div className="space-y-1">
       <div className="font-medium">{meta.label}</div>
-      {modelo.lacrado === true && <div>Lacrado</div>}
+      {modelo.lacrado === true && <div>{textoLacre(lacreDaLinha(modelo), tz)}</div>}
       {(podeVerCustos || podeAprovarMaoObra) && <div>{moTxt}</div>}
       {obsMO && podeVerCustos && <div><span className="opacity-70">Obs. MO: </span>{obsMO}</div>}
     </div>
@@ -1561,7 +1570,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
         {/* STATUS como badge TEXTUAL (não só a cor da borda — acessibilidade/daltônicos, laudo
             jul/2026). A mão de obra saiu daqui (era uma bolinha da MESMA paleta do status, que
             confundia os dois eixos) e virou um badge PRÓPRIO no corpo. */}
-        <StatusBadge tone={meta.tone} title={meta.label} className="absolute top-1.5 right-1.5 z-10 rounded-full px-2 py-0.5 shadow-sm normal-case tracking-normal">
+        <StatusBadge tone={meta.tone} title={meta.label} className={`absolute top-1.5 right-1.5 z-10 rounded-full px-2 py-0.5 shadow-sm normal-case tracking-normal ${meta.className ?? ""}`}>
           {meta.label}
         </StatusBadge>
         {!url ? (
@@ -1612,7 +1621,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
             </Popover>
           </div>
           <div className="flex items-center gap-1">
-            <StatusBadge tone={meta.tone} className="rounded-full px-1.5 py-0.5">{meta.label}</StatusBadge>
+            <StatusBadge tone={meta.tone} className={`rounded-full px-1.5 py-0.5 ${meta.className ?? ""}`}>{meta.label}</StatusBadge>
             {refModelo && <span className="ml-auto truncate font-mono text-[10px] text-muted-foreground">{refModelo}</span>}
           </div>
           {/* Selo da etapa no COMPACTO (B1, dono 23/set): linha própria abaixo do status/REF, só o rótulo (+ no máximo
@@ -1828,6 +1837,9 @@ function BatchCardsDialog({
   // urg R2 T12 (P-306 B) — os cards criados aqui são sempre INTERNOS (o payload não traz `origem`; default do banco): nascem com os
   // insumos padrão da loja. A lista carrega junto; enquanto carrega ou se a rede falhar o Criar espera (P-57), com "Tentar de novo".
   const insumosPadrao = useInsumosPadrao(true);
+  // loss-geral T9 — % Loss padrão da loja: os insumos padrão de cada card criado em lote nascem com ele. O Criar NÃO trava por ele: o lote espera a leitura
+  // (`garantir`) na hora de aplicar; padrão desconhecido (erro) = o lote omite `loss_percent` e o servidor aplica o padrão da loja.
+  const lossEstado = useLossPadraoEstado();
 
   const { dirty } = useDirtySnapshot({ colecao, colecaoId, subcolecao, linhaId, status, semana, mesId, anoId, rows });
   const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose });
@@ -1890,7 +1902,7 @@ function BatchCardsDialog({
       if (error) throw error;
       // Os cards JÁ existem: daqui em diante nada pode derrubar a criação (falha de insumos vira aviso no toast, por card).
       const ids = ((criados ?? []) as { id: string }[]).map((c) => c.id);
-      const insumos = await aplicarInsumosPadraoEmLote(ids, insumosPadrao.linhas, (nome, args) => supabase.rpc(nome as any, args as any));
+      const insumos = await aplicarInsumosPadraoEmLote(ids, insumosPadrao.linhas, (nome, args) => supabase.rpc(nome as any, args as any), lossEstado.garantir);
       return { n: payloads.length, aplicados: insumos.aplicados, falhas: insumos.falhas.length, comInsumos: insumosPadrao.linhas.length > 0, orfaos: insumosPadrao.orfaos };
     },
     onSuccess: ({ n, aplicados, falhas, comInsumos, orfaos }) => {

@@ -5,9 +5,10 @@ import { EtiquetaLavagemArtigoPrint } from "@/components/shared/EtiquetaLavagemA
 import { FichaHeader } from "@/components/producao/FichaHeader";
 import { useTenantLogo } from "@/hooks/useTenantLogo";
 import { useFichaData } from "./useFichaData";
-import { fmtNum } from "@/lib/format";
+import { fmtNum, fmtOuVazio } from "@/lib/format";
 import { somaGravada } from "@/lib/grade-proporcao";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
+import { enviarInsumoPorTamanhoFicha, planejadaInsumo } from "@/lib/loss-qtd";
 import { PrintArea } from "@/components/shared/PrintArea";
 
 type Props = {
@@ -214,7 +215,8 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                   <td style={cell}>{a.variante_label ?? "—"}</td>
                   <td style={cell}>{fmt2(a.consumo)}</td>
                   <td style={cell}>{fmt2(a.quantidade_enviar)}</td>
-                  <td style={cell}>{fmt2(a.quantidade_separar)}</td>
+                  {/* "a enviar" sem conferência (null) sai em BRANCO, para preencher à mão; 0 conferido sai "0,00" */}
+                  <td style={cell}>{fmtOuVazio(a.quantidade_separar)}</td>
                 </tr>
               ))}
             </tbody>
@@ -238,14 +240,14 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                     // urg R1: insumo vinculado a UM tamanho = UMA linha desse tamanho (consumo × peças do tamanho);
                     // "Qtd a Enviar" é o gravado. Fora da grade: rótulo "(fora da grade)" e planejada 0.
                     if (e.tamanhoVinculado) {
-                      const v = linhaImpressaoInsumoVinculado(e, e.tamanhoVinculado, grades);
+                      const v = linhaImpressaoInsumoVinculado(e, e.tamanhoVinculado, grades, e.fatorLoss ?? 1);
                       return [(
                         <tr key={i}>
                           <td style={cell}>{e.etiqueta_nome ?? ""}</td>
                           <td style={cell}>{e.cor_nome ?? "—"}</td>
                           <td style={cell}>{v.tamanho}</td>
                           <td style={cell}>{fmt2(v.planejada)}</td>
-                          <td style={cell}>{fmt2(v.enviar)}</td>
+                          <td style={cell}>{fmtOuVazio(v.enviar)}</td>
                         </tr>
                       )];
                     }
@@ -257,20 +259,23 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                           <td style={cell}>{e.etiqueta_nome ?? ""}</td>
                           <td style={cell}>{e.cor_nome ?? "—"}</td>
                           <td style={cell}>Geral</td>
-                          <td style={cell}>{fmt2(e.consumo * totalGeral)}</td>
-                          <td style={cell}>{fmt2(e.quantidade_enviar)}</td>
+                          <td style={cell}>{fmt2(planejadaInsumo(e.consumo, totalGeral, e.fatorLoss))}</td>
+                          <td style={cell}>{fmtOuVazio(e.quantidade_enviar)}</td>
                         </tr>
                       )];
                     }
+                    // "a enviar" por tamanho: chave gravada = o gravado; sem chave = o total conferido repartido pela planejada BASE (ninguém conferiu = branco)
+                    const enviarTam = enviarInsumoPorTamanhoFicha(e.consumo, e.quantidade_enviar, e.enviarPorTamanho, gradeTams.map((t) => ({ tamanho: t, pecas: gradeSumT(t) })));
                     return gradeTams.map((t, j) => {
-                      const planej = e.consumo * gradeSumT(t);
+                      // Planejada COM perda (fator do par no BOM); a perda não entra no "a enviar".
+                      const planej = planejadaInsumo(e.consumo, gradeSumT(t), e.fatorLoss);
                       return (
                         <tr key={`${i}-${j}`}>
                           <td style={cell}>{j === 0 ? (e.etiqueta_nome ?? "") : ""}</td>
                           <td style={cell}>{j === 0 ? (e.cor_nome ?? "—") : ""}</td>
                           <td style={cell}>{fmtTam(t)}</td>
                           <td style={cell}>{fmt2(planej)}</td>
-                          <td style={cell}>{fmt2(e.enviarPorTamanho[t] ?? planej)}</td>
+                          <td style={cell}>{fmtOuVazio(enviarTam[j])}</td>
                         </tr>
                       );
                     });

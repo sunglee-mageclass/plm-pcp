@@ -3,10 +3,9 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { useSignedUrlBucket } from "@/components/planejamento/modelo-shared";
 import { cn } from "@/lib/utils";
+import { brl } from "@/lib/format";
 import { fotoDoModelo, type ModeloCombo } from "@/components/cadastro/markup/markup-data";
 
-const brl = (v: number | null | undefined) =>
-  v == null || !Number.isFinite(Number(v)) ? "—" : `R$ ${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const brl0 = (v: number) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 const mult = (v: number | null | undefined) =>
   v == null || !Number.isFinite(Number(v)) ? "—" : `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}×`;

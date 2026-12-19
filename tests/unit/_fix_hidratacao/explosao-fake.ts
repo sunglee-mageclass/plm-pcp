@@ -1,6 +1,8 @@
 // [camada C4] RPCs FALSAS da Explosão, em memória, sobre as linhas do FAKE: espelham o que o banco faz de relevante para o
 // R-02 — cada RPC é UMA transação que sobe o `rev` do cad (1 bump), confere `_rev_base` (P0409 se diferente), e o banco
 // NORMALIZA o que grava (numeric(10,2), integer). Cada RPC pode ser SEGURADA (gate) ou falhar.
+// loss-geral T5: o SERVIDOR NOVO distingue vazio de 0 — `quantidade_separar`/`quantidade_enviar` `null` grava NULL (ninguém conferiu) e 0 grava 0
+// (o servidor antigo transformava null em 0; o site novo só roda com o banco novo, Task 6).
 // `salvar_explosao` (RPC ÚNICA, usada pela tela): grava as 3 seções numa transação e devolve { cad_id, rev, deficit }; com
 // `_enviar:true` também simula a baixa do corte (marca `enviado_corte` e devolve `CTL.deficit`). As 3 estreitas
 // (`salvar_explosao_metragem` / `_aviamento_separar` / `_etiqueta_enviar`) seguem aqui só por compat (a tela não as chama mais).
@@ -8,7 +10,7 @@ import { FAKE } from "./fake-supabase";
 
 export const CTL = {
   gates: {} as Record<string, { promessa: Promise<void>; soltar: () => void } | null>,
-  falhas: {} as Record<string, { code?: string; message: string } | null>,
+  falhas: {} as Record<string, { code?: string; message: string; details?: string } | null>, // `details` = o DETAIL do RAISE (o PostgREST o devolve em `details`)
   /** O que a baixa do corte devolve em `deficit` quando `salvar_explosao` roda com `_enviar:true` (padrão: sem falta). */
   deficit: [] as Array<{ variante: string; deficit: number }>,
 };
@@ -46,13 +48,13 @@ export async function rpcExplosao(nome: string, args: any): Promise<{ data: any;
   const gravaAviamento = (linhas: any[]) => {
     for (const l of linhas) {
       const r = (FAKE.linhas.cad_aviamentos ?? []).find((x) => x.cad_id === cad.id && x.aviamento_id === l.aviamento_id && (x.variante_aviamento_id ?? null) === (l.variante_aviamento_id ?? null));
-      if (r) r.quantidade_separar = numeric2(Number(l.quantidade_separar)); // linha do BOM sem cad_aviamentos: CONTINUE
+      if (r) r.quantidade_separar = l.quantidade_separar == null ? null : numeric2(Number(l.quantidade_separar)); // linha do BOM sem cad_aviamentos: CONTINUE
     }
   };
   const gravaEtiqueta = (linhas: any[]) => {
     for (const l of linhas) {
       const r = (FAKE.linhas.cad_etiquetas ?? []).find((x) => x.id === l.id);
-      if (r) r.quantidade_enviar = numeric2(Number(l.quantidade_enviar));
+      if (r) r.quantidade_enviar = l.quantidade_enviar == null ? null : numeric2(Number(l.quantidade_enviar));
     }
   };
   let deficit: typeof CTL.deficit = [];

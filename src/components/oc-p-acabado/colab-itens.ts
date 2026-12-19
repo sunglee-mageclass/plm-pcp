@@ -8,9 +8,10 @@
 //                         `item:<id>:grade:<ordem>:<tam>:<campo>`.
 // A linha que o `mergeLinhas` compara NÃO leva a grade (ver `ItemLinha`): senão mexer em UMA célula marcaria o produto inteiro como
 // "mudado" e o merge por célula perderia o sentido. O `status` do item (e o da OC) não é do rascunho: segue SEMPRE o servidor.
-import { mergeDraft, mergeLinhas, type Conflito } from "@/lib/colab/merge";
+import { igual, mergeDraft, mergeLinhas, type Conflito } from "@/lib/colab/merge";
 import { mergeGradeGenerico, type GradeGenerica } from "@/lib/colab/merge-grade-generico";
 import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
+import { devolverPedidaAoServidor, estruturaVoltaAoServidor, gradeComPedidaDaBase } from "@/lib/lacrado-oc";
 import { CAMPOS_GRADE_PA, linhaDeItem, type ItemLinha, type ItemOcPa } from "./itens";
 import type { CabecalhoDraft, GradeDetalhe, OcPaStatus } from "./shared";
 
@@ -52,6 +53,14 @@ export type ResultadoMergeOc = {
   atualizados: number;
   mudouDraft: boolean;
   mudouItens: boolean;
+  /** Lacrado (I1): produtos que ficaram lacrados com a tela aberta e cuja pedida/quantidade digitadas voltaram ao servidor — 1 aviso por produto. */
+  desfeitos: { id: string; nome: string; porNome: string | null }[];
+  /** Marcas de "célula que eu editei" a tirar (só as da PEDIDA que voltaram; a da recebida continua). */
+  limparCelulas: string[];
+  /** Ids de item a tirar de "item que eu editei" (a linha voltou a ser igual à do servidor). */
+  limparIds: string[];
+  /** Itens de produto lacrado (pedida e quantidade = as do servidor): a tela tira dos conflitos PENDENTES os da célula da pedida desses itens (`semConflitosDaPedidaDeLacrados`). */
+  pedidaDevolvidaIds: string[];
 };
 
 export function mesclarOcItens(o: {
@@ -79,6 +88,12 @@ export function mesclarOcItens(o: {
   let celulasAtualizadas = 0;
   let celulasEmConflito = 0;
   let statusMudou = false;
+  let lacreMudou = false;
+  const desfeitos: ResultadoMergeOc["desfeitos"] = [];
+  const limparCelulas: string[] = [];
+  const limparIds: string[] = [];
+  const pedidaDevolvidaIds: string[] = [];
+  const linhasSemConflito = new Set<string>();   // conflito de linha que só existia pela pedida/quantidade (voltaram ao servidor)
 
   const items = ml.linhas.map((l): ItemOcPa => {
     const fonte = (deLive.get(l) ?? deFresh.get(l)) as ItemOcPa;
@@ -93,21 +108,47 @@ export function mesclarOcItens(o: {
       tocadas: tocadasDoItem(o.touchedGrade, fonte.id),
       campos: CAMPOS_GRADE_PA,
     });
+    // Produto lacrado no servidor: a pedida e a quantidade total valem o que o servidor tem (um conflito na pedida deixa de existir).
+    const lacrou = fr.lacre.lacrado;
+    const conflitosDaGrade = lacrou ? mg.conflitos.filter((c) => !c.path.endsWith(":pedida")) : mg.conflitos;
     celulasAtualizadas += mg.atualizados.length;
-    celulasEmConflito += mg.conflitos.length;
-    for (const c of mg.conflitos) conflitos.push({ ...c, path: `item:${fonte.id}:${c.path}` });
+    celulasEmConflito += conflitosDaGrade.length;
+    for (const c of conflitosDaGrade) conflitos.push({ ...c, path: `item:${fonte.id}:${c.path}` });
     if (fonte.status !== fr.status) statusMudou = true;
-    // status/REF/foto: SEMPRE do servidor.
-    return { ...fonte, grade: mg.valor as unknown as GradeDetalhe, status: fr.status, produtoRef: fr.produtoRef, fotoPath: fr.fotoPath };
+    if (lv.lacre.lacrado !== fr.lacre.lacrado || lv.lacre.porNome !== fr.lacre.porNome) lacreMudou = true;
+    // status/REF/foto/lacre: SEMPRE do servidor.
+    let item: ItemOcPa = { ...fonte, grade: mg.valor as unknown as GradeDetalhe, status: fr.status, produtoRef: fr.produtoRef, fotoPath: fr.fotoPath, lacre: fr.lacre };
+    if (lacrou) {
+      pedidaDevolvidaIds.push(fonte.id);
+      // Item JÁ RECEBIDO: cor, apelido, peso, quantidade por cor e proporção seguem livres (o banco só trava a pedida e a quantidade); só elas voltam.
+      const d = devolverPedidaAoServidor(item, fr, { estrutura: estruturaVoltaAoServidor(fr) });
+      if (d.desfeito) {
+        item = d.item;
+        lacreMudou = true;
+        limparCelulas.push(...d.celulas);
+        // A linha voltou a ser igual à do servidor: não há mais o que decidir (o conflito de linha só existia pela pedida/quantidade).
+        const igualAoServidor = igual(linhaDeItem(item), linhaDeItem(fr));
+        if (igualAoServidor) linhasSemConflito.add(fonte.id);
+        if (!lv.lacre.lacrado) {
+          desfeitos.push({ id: fonte.id, nome: item.nome_produto, porNome: fr.lacre.porNome });
+          if (igualAoServidor) limparIds.push(fonte.id);
+        }
+      }
+    }
+    return item;
   });
 
   return {
     draft: md.valor,
     items,
-    conflitos,
+    conflitos: linhasSemConflito.size ? conflitos.filter((c) => !(c.path.startsWith("linha:") && linhasSemConflito.has(c.path.slice("linha:".length)))) : conflitos,
     atualizados: md.atualizados.length + ml.atualizadas.length + celulasAtualizadas,
     mudouDraft: md.atualizados.length > 0 || md.conflitos.length > 0,
-    mudouItens: ml.atualizadas.length > 0 || ml.conflitos.length > 0 || celulasAtualizadas > 0 || celulasEmConflito > 0 || statusMudou,
+    mudouItens: ml.atualizadas.length > 0 || ml.conflitos.length > 0 || celulasAtualizadas > 0 || celulasEmConflito > 0 || statusMudou || lacreMudou,
+    desfeitos,
+    limparCelulas,
+    limparIds,
+    pedidaDevolvidaIds,
   };
 }
 
@@ -158,7 +199,8 @@ export function resolverConflitoLinha(o: {
     return { items: [...items], limparToque: false };
   }
   if (!fresh) return { items: items.filter((i) => i.id !== id), limparToque: true };
-  if (local) return { items: items.map((i) => (i.id === id ? { ...fresh, grade: i.grade } : i)), limparToque: true };
+  // Servidor lacrado: a pedida (e a quantidade, que vem da linha do servidor) valem o que o servidor tem; recebida e defeito seguem os meus.
+  if (local) return { items: items.map((i) => (i.id === id ? { ...fresh, grade: fresh.lacre.lacrado ? gradeComPedidaDaBase(i.grade, fresh.grade) : i.grade } : i)), limparToque: true };
   const dup = items.findIndex((i) => !i.id && !!fresh.produto_acabado_id && i.produto_acabado_id === fresh.produto_acabado_id);
   return { items: dup >= 0 ? items.map((r, k) => (k === dup ? { ...fresh, tempId: r.tempId } : r)) : [...items, fresh], limparToque: true };
 }

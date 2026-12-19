@@ -146,9 +146,10 @@ export function invalidarAposGravarCad(qc: QueryClient, modeloId: string | null)
 /**
  * G-mockup R3 / decisão F3 #9 — BOM inicial = Tecido 1..3 só com o artigo. ⚠️ SÓ para modelo RECÉM-CRIADO
  * (Dialog "Novo Modelo" e Duplicar): `salvar_modelo_bom` APAGA o BOM inteiro antes de inserir.
+ * loss-geral T9: `lossPadrao` (% Loss padrão da loja) só vem do "+ Novo" — os blocos NASCEM com ele; o fallback do Duplicar (sem a origem) não o passa (nasce 0, cópia não recebe padrão).
  */
-export async function gravarTecidosIniciais(modeloIdRecemCriado: string, artigoIds: string[]): Promise<void> {
-  const tecidos = blocosTecidosIniciais(artigoIds);
+export async function gravarTecidosIniciais(modeloIdRecemCriado: string, artigoIds: string[], lossPadrao?: number): Promise<void> {
+  const tecidos = blocosTecidosIniciais(artigoIds, lossPadrao);
   if (tecidos.length === 0) return;
   const { error } = await supabase.rpc("salvar_modelo_bom" as any, {
     _modelo_id: modeloIdRecemCriado,
@@ -158,6 +159,21 @@ export async function gravarTecidosIniciais(modeloIdRecemCriado: string, artigoI
     _rev_base: null,
   });
   if (error) throw error;
+}
+
+/**
+ * loss-geral T9 — passo do SALVAR do card novo: espera a leitura do % Loss padrão (`garantir`, de `useLossPadraoEstado`) e só então grava os blocos.
+ * Com o padrão ainda carregando no Salvar NÃO se grava 0 calado: a espera é aqui dentro (não trava botão). `garantir` nunca lança; erro de leitura =
+ * `undefined` = blocos com 0, como antes. Sem `garantir` (chamada antiga) = 0.
+ */
+export async function gravarTecidosIniciaisComPadrao(
+  modeloIdRecemCriado: string,
+  artigoIds: string[],
+  garantirLossPadrao?: () => Promise<number | undefined>,
+): Promise<void> {
+  if (artigoIds.length === 0) return; // nada a gravar: não espera a leitura à toa
+  const lossPadrao = garantirLossPadrao ? await garantirLossPadrao() : undefined;
+  await gravarTecidosIniciais(modeloIdRecemCriado, artigoIds, lossPadrao);
 }
 
 /**

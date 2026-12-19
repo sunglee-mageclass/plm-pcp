@@ -23,7 +23,9 @@ import { mergeDraft, type Conflito } from "@/lib/colab/merge";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { useOrcamento } from "@/components/otb/orcamento";
 import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
+import { lacreDaLinha } from "@/lib/lacrado";
+import { aplicarLacreNoMerge, falhasMistasDoLote, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
 import { erroValidacao, produtosParaSalvar, baselinePatchDoServidor, elegiveisParaCriarCard, textoAvisoReprovadosPulados } from "@/components/produto-acabado/shared";
 import type { EmpresaFornecedor } from "@/components/shared/FornecedorSelect";
 import type { Opt, CatOpt, SubOpt, CorApelidoOpt } from "@/components/produto-acabado/shared";
@@ -61,7 +63,7 @@ const KANBAN_COND_VAZIO: Record<string, Record<string, boolean>> = {};
 // Campos do draft que são ESPELHO só-leitura do card (não entram no `chaveDirty` nem no aviso de colab): o kanban (etapa) e a foto do espelho (`espelhoFoto`: anexar
 // a foto do produto muda `modelos.fotos_modelo` pelo gatilho `_sync_foto_modelo_do_produto` — o rascunho adota o valor novo, mas isso NÃO é "outra pessoa mudou").
 const CAMPOS_ESPELHO_SO_LEITURA: ReadonlySet<string> = new Set([
-  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado", "espelhoFoto",
+  "modeloStatusDev", "modeloStatusPlan", "modeloOrdemEnviada", "modeloOrigem", "modeloLancado", "modeloLacre", "espelhoFoto",
 ]);
 
 // BUG-1 fix (colab Fase 3, achado QA task-25): `_salvar_produto_importado_core` APAGA e
@@ -85,7 +87,7 @@ const SELECT_PRODUTO_IMPORTADO =
   "etapas:produto_importado_etapas(ordem, rotulo, base, percentual, data_vencimento, cotacao), " +
   // F4a T4: + os 5 campos do kanban do card (selo da etapa + "Mover para…"; espelho só-leitura, fora do `chaveDirty`).
   // + as 4 colunas de foto do card (espelho SÓ-LEITURA da foto do produto; `fontesDeProduto`, hierarquia de foto — fora do `chaveDirty`).
-  "modelo:modelo_id(preco_venda, tamanho_tipo, linha_id, modelo_skus(count), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia)" +
+  "modelo:modelo_id(preco_venda, tamanho_tipo, linha_id, modelo_skus(count), status_desenvolvimento, status_planejamento, ordem_criacao_enviada, origem, lancado, lacrado, lacrado_em, lacrado_por_nome, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia)" +
   // [urg R13 T6] OC do produto = o ITEM dele (`oc_item`) + o cabeçalho + o nº de produtos da OC: o card mostra o chip e o assistente
   // sabe quem já tem OC. Fora do `chaveDirty`.
   ", " + EMBED_OC_ITEM_PI;
@@ -174,6 +176,8 @@ type ProdutoImportadoRow = {
     /** F4a T4 — kanban do card (só-leitura). */
     status_desenvolvimento?: string | null; status_planejamento?: string | null; ordem_criacao_enviada?: boolean | null;
     origem?: string | null; lancado?: boolean | null;
+    /** Lacrado (dez/2026). */
+    lacrado?: boolean | null; lacrado_em?: string | null; lacrado_por_nome?: string | null;
     /** Foto do card (hierarquia de foto) — só leitura. */
     fotos_modelo?: string[] | null; croqui_url?: string | null; desenho_tecnico_url?: string | null; fotos_referencia?: string[] | null;
   } | null;
@@ -254,6 +258,7 @@ function draftDeRow(r: ProdutoImportadoRow): ProdutoImportadoDraft {
     modeloOrdemEnviada: r.modelo?.ordem_criacao_enviada === true,
     modeloOrigem: r.modelo?.origem ?? null,
     modeloLancado: r.modelo?.lancado === true,
+    modeloLacre: lacreDaLinha(r.modelo), // Lacrado (dez/2026): espelho só-leitura; trava SÓ a grade
     // Foto do espelho (as 4 colunas; só leitura, fora do `chaveDirty`/payload): a foto do card é `fontesDeProduto(foto_url, espelhoFoto)`.
     espelhoFoto: espelhoFotoDoModelo(r.modelo),
     oc: ocInfoDeItens(r.oc_item, "importado"),
@@ -512,6 +517,14 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       const mVarejo = acoplarParVarejo({ valor: m0.valor as any, conflitos: m0.conflitos, draft: draft as any, fresh: fr as any });
       const mFinal = acoplarParAtacado({ valor: mVarejo.valor, conflitos: mVarejo.conflitos, draft: draft as any, fresh: fr as any });
       const m = { ...m0, valor: mFinal.valor, conflitos: mFinal.conflitos };
+      // LACRADO (dez/2026), achado I1: outra pessoa FECHOU o produto enquanto a grade dele estava em edição aqui — o lacre chega pela releitura. A GRADE volta ao valor salvo (qtd total, proporção, qtd e
+      // distribuição por cor; só isso) e o resto da edição continua; 1 aviso com o nome de quem fechou. Os conflitos que esses campos dariam somem (o rascunho passou a ser o do servidor neles).
+      const lac = aplicarLacreNoMerge(m as { valor: ProdutoImportadoDraft; conflitos: Conflito[] }, base as ProdutoImportadoDraft, fr as ProdutoImportadoDraft);
+      if (lac.aviso) {
+        m.valor = lac.valor as typeof m.valor;
+        m.conflitos = lac.conflitos;
+        toast.warning(textoGradeDesfeitaPeloLacre({ produto: draft.nome, porNome: lac.aviso.porNome }));
+      }
       // F4a T4 — o espelho do card (etapa do kanban e foto) é só-leitura e muda quando EU movo o card ou anexo a foto (ou outra pessoa/o motor):
       // o rascunho adota o valor novo (selo/foto certos), mas NÃO conta como "atualizado por outra pessoa" (sem o aviso do banner).
       const atualizadosReais = m.atualizados.filter((k) => !CAMPOS_ESPELHO_SO_LEITURA.has(k));
@@ -988,6 +1001,14 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     // `mergeDraft` cru rodaria e poderia deixar o par dessincronizado ou usar os valores errados.
     const mVarejo = acoplarParVarejo({ valor: m0.valor as any, conflitos: m0.conflitos, draft: d as any, fresh: fresh as any });
     const m = acoplarParAtacado({ valor: mVarejo.valor, conflitos: mVarejo.conflitos, draft: d as any, fresh: fresh as any });
+    // LACRADO (dez/2026), achado I2 da revisão: a pessoa que salvou no meio pode ter FECHADO o produto. Sem passar pelo gancho aqui, o `fresh` (já lacrado) virava a base e a grade que eu digitei ficava suja para
+    // sempre (o merge periódico olha "a base já era lacrada" e nunca restaura): campos travados, todo Salvar recusado. Mesmo gancho e mesmo aviso do merge periódico.
+    const lac = aplicarLacreNoMerge(m as { valor: ProdutoImportadoDraft; conflitos: Conflito[] }, base as ProdutoImportadoDraft, fresh as ProdutoImportadoDraft);
+    if (lac.aviso) {
+      m.valor = lac.valor as typeof m.valor;
+      m.conflitos = lac.conflitos;
+      toast.warning(textoGradeDesfeitaPeloLacre({ produto: d.nome, porNome: lac.aviso.porNome }));
+    }
     const fundido: ProdutoImportadoDraft = { ...(m.valor as ProdutoImportadoDraft), rev: fresh.rev };
     baseServidorRef.current = { ...baseServidorRef.current, [d.id]: fresh };
     setDrafts((ds) => ds.map((x) => (x.id === d.id ? fundido : x)));
@@ -1155,6 +1176,13 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       // NÃO foi revertido localmente (revertidoLocal) — um erro real de outro produto (P0001/rede/RLS) não
       // pode perder o toast só porque um produto ANTERIOR na lista já foi travado+revertido+avisado.
       const realFalha = outrasFalhas.find((r) => !(r.reason as any)?.revertidoLocal) ?? outrasFalhas[0];
+      // Lacrado (M3 da revisão): um produto recusado por LACRE e OUTRO com erro de verdade no mesmo lote — o `onError` só mostra um; o do lacre sai aqui (e a lista é relida), o outro segue pelo `onError`.
+      const mista = falhasMistasDoLote(outrasFalhas.map((r) => r.reason), (e) => !!mensagemLacrado(e));
+      if (mista) {
+        toast.error(mensagemErro(mista.lacre, "Falha ao salvar"));
+        void qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
+        throw mista.outra;
+      }
       if (outrasFalhas.length > 0) throw realFalha.reason;
       return { totalConflitos: falhasP0409.length };
     },
@@ -1171,6 +1199,13 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       // 42501 `integracao_travado:*` invalida `["integracao-estado", tenantId]` pra o PRÓXIMO Salvar
       // já vir com a trava certa.
       invalidarEstadoSeTravado(qc, e);
+      // Lacrado (dez/2026): o BANCO recusou a grade (`lacrado_grade_travada`) — o produto foi lacrado depois que a tela abriu. Mostra o texto (de quem é o lacre) e relê os produtos: o lacre chega, a
+      // tela trava a grade e a grade que sobrou do rascunho volta ao valor salvo (sem prender a tela).
+      if (mensagemLacrado(e)) {
+        toast.error(mensagemErro(e, "Falha ao salvar"));
+        void qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
+        return;
+      }
       // Fix round 1 (L-4, review) — espelha ProdutoAcabadoSheet.tsx: pula o toast genérico quando o revert
       // imediato (dentro de salvarUmProduto) já avisou com o texto certo — evita 2 toasts pra 1 refusal.
       if (e?.revertidoLocal) return;

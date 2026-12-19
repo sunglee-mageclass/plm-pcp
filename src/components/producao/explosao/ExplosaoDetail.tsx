@@ -15,7 +15,16 @@ import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { AlertTriangle, ArrowLeft, ImageIcon, Pencil, Printer, RotateCcw, Save, Send } from "lucide-react";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { useReadOnly } from "@/components/RequirePermission";
+import {
+  PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO,
+  PREFIXO_EXPLOSAO_SEM_CONFERENCIA,
+  PREFIXO_EXPLOSAO_VERSAO_ANTIGA,
+  contagensExplosao,
+  detalheExplosao,
+  mensagemErro,
+  textoExplosaoEsvaziarEnviado,
+} from "@/lib/erro-mensagem";
 import { varianteLabel } from "@/lib/variante";
 import { fmtNum } from "@/lib/format";
 import { situacaoExplosao } from "@/lib/explosao";
@@ -31,7 +40,18 @@ import { ExplosaoAviamentosSection } from "@/components/producao/explosao/Explos
 import { ExplosaoInsumosSection, type InsumoLinha } from "@/components/producao/explosao/ExplosaoInsumosSection";
 import { useTamanhoVinculadoInsumos } from "@/hooks/useTamanhoVinculadoInsumos";
 import { linhaInsumoExplosao } from "@/lib/insumo-tamanho";
-import { agruparAviamentosExplosao, chaveVarianteAviamento } from "@/lib/explosao-aviamentos";
+import { agruparAviamentosExplosao, chaveVarianteAviamento, separarPorGrupoDoCad } from "@/lib/explosao-aviamentos";
+import {
+  listaFaltam,
+  nomesSemConferencia,
+  planejadasParaPreencher,
+  rotuloLinhaAviamento,
+  rotuloLinhaInsumo,
+  somaConferidos,
+  textoFaltamConferir,
+  type Conferido,
+} from "@/lib/explosao-conferencia";
+import { chaveParInsumo, mapaFatorPorPar } from "@/lib/loss-qtd";
 import { SituacaoChip } from "@/components/producao/explosao/SituacaoChip";
 import { CadFichaCorte } from "@/components/producao/cad/CadFichaCorte";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
@@ -85,8 +105,9 @@ type Props = {
 type MetragemBlob = Record<string, { metragem_enviada: number; quantidade_folhas: number }>;
 type ExplosaoColabBlob = {
   metragemBlob: MetragemBlob;
-  aviBlob: Record<string, number>;
-  etiBlob: Record<string, number>;
+  // null = VAZIO (ninguém conferiu), diferente de 0 (conferido): o 3-vias compara os dois como valores distintos (`igual` só funde null/ausente)
+  aviBlob: Record<string, Conferido>;
+  etiBlob: Record<string, Conferido>;
 };
 
 function metragemBlobDeTecidos(tecidos: TecidoRow[]): MetragemBlob {
@@ -123,11 +144,14 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
 
 export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: Props) {
   const qc = useQueryClient();
+  const somenteLeitura = useReadOnly(); // quem só VÊ a página: o "Enviar" não liga a edição por ele (o Sheet já desabilita os controles)
   const tenantId = useActiveTenantId();
   const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: mostra o NOME do número gravado
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
   // resumo do que vai baixar, com "zerado" marcado por tecido; total zero BLOQUEIA o envio.
   const [confirmEnviarOpen, setConfirmEnviarOpen] = useState(false);
+  // 1ª tentativa de envio feita: a partir daí as linhas ainda vazias ficam âmbar (e `aria-invalid`) nos 2 blocos. Antes disso a tela não cobra nada.
+  const [tentouEnviar, setTentouEnviar] = useState(false);
   const [voltarOpen, setVoltarOpen] = useState(false);
   // Disclosure da identidade comprimida: "Coleção · Categoria · Linha · Estilista — mais detalhes".
   const [maisDetalhes, setMaisDetalhes] = useState(false);
@@ -260,7 +284,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       const { data, error } = await supabase
         .from("modelo_aviamentos")
         .select(
-          "id, numero, consumo, aviamento_id, variante_aviamento_id, aviamentos:aviamento_id(codigo_nome), variantes_aviamento:variante_aviamento_id(nome_variante, codigo_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
+          "id, numero, consumo, loss_percent, aviamento_id, variante_aviamento_id, aviamentos:aviamento_id(codigo_nome), variantes_aviamento:variante_aviamento_id(nome_variante, codigo_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
         )
         .eq("modelo_id", modeloId)
         .order("numero");
@@ -295,13 +319,31 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       const { data, error } = await supabase
         .from("cad_etiquetas")
         .select(
-          "id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, etiquetas:etiqueta_id(nome), cores:cor_id(nome)",
+          "id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho, etiquetas:etiqueta_id(nome), cores:cor_id(nome)",
         )
         .eq("cad_id", cadRow!.id);
       if (error) throw error;
       return (data ?? []) as any[];
     },
   });
+
+  // Perda (%) dos insumos no BOM do card (`modelo_etiquetas`): o CAD não a guarda (e não vai guardar: ver o desenho do loss-geral), então a "Qtd necessária" do
+  // insumo = base do CAD × fator do par (etiqueta × cor) lido daqui. LANÇA o erro: `bomEtiquetas === undefined` = carregando OU 1ª carga com falha — a
+  // necessária fica "—" (nunca o número sem perda como se fosse o certo) e a falha entra no `falhaCarga`. Só afeta a necessária (leitura); o "a enviar" não depende dela.
+  const { data: bomEtiquetas, isError: bomEtiIsErr, refetch: refetchBomEti } = useQuery({
+    queryKey: ["explosao-modelo-etiquetas-loss", modeloId],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("modelo_etiquetas" as any) as any)
+        .select("etiqueta_id, cor_id, consumo, loss_percent")
+        .eq("modelo_id", modeloId);
+      if (error) throw error;
+      return (data ?? []) as { etiqueta_id: string | null; cor_id: string | null; consumo: number | null; loss_percent: number | null }[];
+    },
+  });
+  const fatorInsumo = useMemo(
+    () => (bomEtiquetas === undefined ? undefined : mapaFatorPorPar(bomEtiquetas, (l) => chaveParInsumo(l.etiqueta_id, l.cor_id))),
+    [bomEtiquetas],
+  );
 
   // urg R1 (T8): tamanho a que cada insumo está vinculado (query separada, lança o erro). `tamData === undefined` = carregando
   // OU 1ª carga com falha — nunca vira "sem vínculo" (falha entra no `falhaCarga`, que trava o Salvar/Enviar).
@@ -312,10 +354,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const [grades, setGrades] = useState<GradeRow[]>([]);
   const [seeded, setSeeded] = useState(false);
   // "A separar" editável do aviamento, por chave aviamento×variante (chaveVarianteAviamento).
-  const [aviSeparar, setAviSeparar] = useState<Record<string, number>>({});
+  const [aviSeparar, setAviSeparar] = useState<Record<string, Conferido>>({});
   const [aviSeeded, setAviSeeded] = useState(false);
   // "A enviar" editável da etiqueta/insumo, por id de cad_etiquetas.
-  const [etiEnviar, setEtiEnviar] = useState<Record<string, number>>({});
+  const [etiEnviar, setEtiEnviar] = useState<Record<string, Conferido>>({});
   const [etiSeeded, setEtiSeeded] = useState(false);
   const seededAll = seeded && aviSeeded && etiSeeded;
   // Falha na 1ª carga de QUALQUER leitura que forma o estado/payload (refetch com erro depois de sucesso mantém o dado — RQ).
@@ -327,6 +369,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     (modeloAviIsErr && modeloAviRaw === undefined) ||
     (cadAviIsErr && cadAviRaw === undefined) ||
     (cadEtiIsErr && cadEtiRaw === undefined) ||
+    (bomEtiIsErr && bomEtiquetas === undefined) ||
     // Falha antes de semear também conta (refetch com erro sobre mapa velho do cache: a semente não pode usá-lo).
     (tamIsErr && (tamData === undefined || !etiSeeded));
   const podeGravar = seededAll && !falhaCarga;
@@ -340,6 +383,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     if (modeloAviIsErr) void refetchModeloAvi();
     if (cadAviIsErr) void refetchCadAvi();
     if (cadEtiIsErr) void refetchCadEti();
+    if (bomEtiIsErr) void refetchBomEti();
     if (tamIsErr) void refetchTam();
   };
 
@@ -440,13 +484,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         complementa_variante_ids: v.complementa_variante_ids ?? null,
       })),
     }));
-    const freshAviBlob: Record<string, number> = {};
-    for (const c of cadAviamentosSeparar as any[]) {
-      const k = chaveVarianteAviamento(c.aviamento_id, c.variante_aviamento_id ?? null);
-      freshAviBlob[k] = (freshAviBlob[k] ?? 0) + Number(c.quantidade_separar ?? 0);
-    }
-    const freshEtiBlob: Record<string, number> = {};
-    for (const e of cadEtiquetas as any[]) freshEtiBlob[e.id] = Number(e.quantidade_enviar ?? 0);
+    // vazio (null) ≠ 0: o valor do grupo e o da linha saem do CAD como estão (mesma fonte que a tela: `separarPorGrupoDoCad`)
+    const freshAviBlob: Record<string, Conferido> = Object.fromEntries(separarPorGrupoDoCad(cadAviamentosSeparar as any[]));
+    const freshEtiBlob: Record<string, Conferido> = {};
+    for (const e of cadEtiquetas as any[]) freshEtiBlob[e.id] = e.quantidade_enviar == null ? null : Number(e.quantidade_enviar);
 
     const base = baseServidorRef.current;
     const fresh: ExplosaoColabBlob = {
@@ -628,21 +669,14 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     [grades],
   );
 
-  // Mapa da "a separar" salva por aviamento×variante (Σ quantidade_separar do grupo no CAD).
-  // Chave PRESENTE (mesmo 0) = valor salvo; AUSENTE = grupo sem entrada no CAD (cai no default).
-  const separarPorVariante = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const c of cadAviamentosSeparar as any[]) {
-      const k = chaveVarianteAviamento(c.aviamento_id, c.variante_aviamento_id ?? null);
-      m.set(k, (m.get(k) ?? 0) + Number(c.quantidade_separar ?? 0));
-    }
-    return m;
-  }, [cadAviamentosSeparar]);
+  // Mapa da "a separar" conferida por aviamento×variante (valor do grupo no CAD: `valorDoGrupo`).
+  // Chave PRESENTE com número (mesmo 0) = conferido; PRESENTE com null = a linha existe e ninguém conferiu; AUSENTE = grupo sem linha no CAD.
+  const separarPorVariante = useMemo(() => separarPorGrupoDoCad(cadAviamentosSeparar as any[]), [cadAviamentosSeparar]);
 
   // Agrega os aviamentos do BOM por AVIAMENTO × VARIANTE (helper puro, testado). Qtd
-  // necessária = Σ consumo × grade total (mesma fórmula do _enviar_modelo_para_cad_core);
-  // "a separar/enviar" = Σ cad_aviamentos.quantidade_separar do grupo (espelha o passo do
-  // tecido); aviamento legado sem variante vira a linha "Sem variante" — não some.
+  // necessária = Σ consumo × grade total × (1 + perda/100), linha a linha do BOM (só leitura: NÃO preenche o campo);
+  // "a separar/enviar" = valor do grupo no CAD (espelha o passo do tecido; vazio é vazio, 0 é 0 — sem linha no CAD fica vazio e sem onde gravar);
+  // aviamento legado sem variante vira a linha "Sem variante" — não some.
   const aviamentosExplosao = useMemo(
     () => agruparAviamentosExplosao(modeloAviamentos as any[], gradeTotalGeral, separarPorVariante),
     [modeloAviamentos, gradeTotalGeral, separarPorVariante],
@@ -654,7 +688,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     if (aviSeeded) return;
     if (falhaCarga) return;
     if (!seeded || !modeloAviamentosFetched || !cadAviamentosFetched) return;
-    const init: Record<string, number> = {};
+    const init: Record<string, Conferido> = {};
     for (const grp of aviamentosExplosao) {
       for (const l of grp.linhas) init[chaveVarianteAviamento(grp.aviamento_id, l.variante_aviamento_id)] = l.aSeparar;
     }
@@ -670,25 +704,27 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           const k = chaveVarianteAviamento(grp.aviamento_id, l.variante_aviamento_id);
           return { ...l, aSeparar: k in aviSeparar ? aviSeparar[k] : l.aSeparar };
         });
-        return { ...grp, linhas, totalSeparar: linhas.reduce((s, l) => s + l.aSeparar, 0) };
+        return { ...grp, linhas, totalSeparar: somaConferidos(linhas.map((l) => l.aSeparar)) };
       }),
     [aviamentosExplosao, aviSeparar],
   );
 
-  const updateAviSeparar = (aviamentoId: string, varianteId: string | null, valor: number) => {
+  const updateAviSeparar = (aviamentoId: string, varianteId: string | null, valor: Conferido) => {
     tocouAviRef.current = true;
-    setAviSeparar((prev) => ({ ...prev, [chaveVarianteAviamento(aviamentoId, varianteId)]: Math.max(0, valor) }));
+    setAviSeparar((prev) => ({ ...prev, [chaveVarianteAviamento(aviamentoId, varianteId)]: valor === null ? null : Math.max(0, valor) }));
   };
 
   // Insumos/etiquetas: base direto de cad_etiquetas. Necessária = consumo × grade total (mesma
-  // fórmula do aviamento) — ou × peças do tamanho vinculado (urg R1, `linhaInsumoExplosao`); "a enviar" =
-  // quantidade_enviar salvo (default = necessária quando vazio/nunca gravado; o salvo NÃO muda retroativamente, A6).
-  // O envio ao receber a OC já materializa quantidade_enviar (revenda), então normalmente há valor; o default
-  // cobre etiqueta do manufaturado ainda não separada.
+  // fórmula do aviamento) — ou × peças do tamanho vinculado (urg R1, `linhaInsumoExplosao`) — × o fator da perda do par (BOM, só leitura);
+  // "a enviar" = quantidade_enviar GRAVADO (o salvo NÃO muda retroativamente, A6), inclusive 0 = conferido; NULL = vazio (ninguém conferiu —
+  // nasce assim; a necessária nunca entra no campo sozinha). O envio ao receber a OC já materializa quantidade_enviar (revenda),
+  // então a revenda normalmente chega com valor.
   const insumosBase = useMemo<InsumoLinha[]>(
     () =>
       (cadEtiquetas as any[]).map((e) => {
-        const l = linhaInsumoExplosao(e, tamData, grades);
+        // fator do par: undefined = o BOM ainda não leu (necessária "—"); par sem linha no BOM = 1 (como a ficha de antes)
+        const fator = fatorInsumo === undefined ? undefined : (fatorInsumo.get(chaveParInsumo(e.etiqueta_id, e.cor_id) ?? "") ?? 1);
+        const l = linhaInsumoExplosao(e, tamData, grades, fator);
         return {
           id: e.id as string,
           etiqueta_nome: e.etiquetas?.nome ?? "Etiqueta",
@@ -698,22 +734,23 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           quantidade: l.quantidade,
           tamanhoVinculado: l.tamanhoVinculado,
           foraDaGrade: l.foraDaGrade,
-          aEnviar: l.aEnviar, // null só enquanto os vínculos carregam ("—" na tela); a semente do "a enviar" espera (abaixo)
+          aEnviar: l.aEnviar, // null = vazio (não depende dos vínculos nem do BOM)
+          // "por tamanho" preenchido: o servidor não cobra esta linha (mesma regra de `_explosao_exige_conferencia`: `enviar_por_tamanho` vazio = `{}`)
+          porTamanho: !!e.enviar_por_tamanho && typeof e.enviar_por_tamanho === "object" && Object.keys(e.enviar_por_tamanho).length > 0,
         };
       }),
-    [cadEtiquetas, tamData, grades],
+    [cadEtiquetas, tamData, grades, fatorInsumo],
   );
 
-  // Semeia a "a enviar" editável a partir da base, quando as etiquetas do CAD carregam e o
-  // tecido já semeou (⇒ gradeTotalGeral válido p/ a necessária default).
+  // Semeia a "a enviar" editável a partir do gravado (vazio = null), quando as etiquetas do CAD carregam e o tecido já semeou.
   useEffect(() => {
     if (etiSeeded) return;
     if (falhaCarga) return;
-    // urg R1: sem o vínculo a necessária default sairia errada — e o mapa do cache pode estar velho: espera a leitura NOVA
-    // (sem refetch em curso e sem erro) antes de semear.
+    // urg R1: espera a leitura NOVA dos vínculos (sem refetch em curso e sem erro) antes de semear — o campo já não depende dela (nasce vazio),
+    // mas a tela inteira só libera o Salvar depois de tudo carregado, como sempre.
     if (!seeded || !cadEtiquetasFetched || tamData === undefined || tamFetching || tamIsErr) return;
-    const init: Record<string, number> = {};
-    for (const l of insumosBase) init[l.id] = l.aEnviar ?? 0;
+    const init: Record<string, Conferido> = {};
+    for (const l of insumosBase) init[l.id] = l.aEnviar;
     setEtiEnviar(init);
     setEtiSeeded(true);
   }, [etiSeeded, seeded, cadEtiquetasFetched, tamData, tamFetching, tamIsErr, insumosBase, falhaCarga]);
@@ -724,13 +761,14 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     [insumosBase, etiEnviar],
   );
 
-  const updateEtiEnviar = (id: string, valor: number) => {
+  const updateEtiEnviar = (id: string, valor: Conferido) => {
     tocouEtiRef.current = true;
-    setEtiEnviar((prev) => ({ ...prev, [id]: Math.max(0, valor) }));
+    setEtiEnviar((prev) => ({ ...prev, [id]: valor === null ? null : Math.max(0, valor) }));
   };
 
+  // `quantidade_enviar: null` vai como null (vazio ≠ 0); `fmt: 2` = site que distingue vazio de 0 (a RPC recusa a aba velha em linha vazia).
   const buildEtiquetaEnviarPayload = () =>
-    insumosView.map((l) => ({ id: l.id, quantidade_enviar: l.aEnviar ?? 0 }));
+    insumosView.map((l) => ({ id: l.id, quantidade_enviar: l.aEnviar, fmt: 2 }));
 
   // Explosão de Aviamentos p/ a Ficha de Corte impressa — uma linha por aviamento×variante
   // (com o rótulo da variante). Espelha o bloco da tela (aviGruposView), incluindo edições.
@@ -744,7 +782,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           variante_label: l.variante_aviamento_id ? l.label : null,
           consumo: l.consumo,
           grade_total: gradeTotalGeral,
-          quantidade_enviar: l.quantidade, // necessária (planejada)
+          quantidade_enviar: l.quantidade, // necessária (planejada), COM perda
           quantidade_separar: l.aSeparar,
           preco: 0,
           custo_cad: 0,
@@ -784,7 +822,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     () => aviGruposView.reduce((a, g) => a + g.totalSeparar, 0),
     [aviGruposView],
   );
-  const totalInsumos = useMemo(() => insumosView.reduce((a, l) => a + (l.aEnviar ?? 0), 0), [insumosView]);
+  const totalInsumos = useMemo(() => somaConferidos(insumosView.map((l) => l.aEnviar)), [insumosView]);
   // "Nada a separar" bloqueia o envio — MAS não para a REVENDA: ela é OBRIGADA a passar pela
   // Explosão (Enviar para PCP) para chegar ao CQ, e pode não ter etiqueta a trocar (BOM vazio).
   // Bloquear aqui a prenderia fora do CQ para sempre (deadlock). Para revenda, o envio é o
@@ -809,6 +847,86 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     setTecidos((prev) => prev.map((t) => ({ ...t, variantes: t.variantes.map((v) => ({ ...v, metragem_enviada: v.metragem_planejada })) })));
   };
 
+  // "Usar planejada" dos AVIAMENTOS e dos INSUMOS (T15): preenche o campo com a "Qtd necessária" da linha (COM perda, 2 casas — `planejadaParaUsar`), por linha
+  // ou em tudo; SOBRESCREVE o que já estava (como o tecido). Não roda com a necessária desconhecida (BOM carregando) nem em grupo sem linha no CAD (não há onde
+  // gravar; ficaria um número só na tela que o Salvar não leva). Marca a seção como tocada, como digitar. Sem a semeadura feita, não faz nada (ela sobrescreveria).
+  const itensAviamento = (soChave?: string) =>
+    aviGruposView.flatMap((grp) =>
+      grp.linhas
+        .map((l) => ({ chave: chaveVarianteAviamento(grp.aviamento_id, l.variante_aviamento_id), necessaria: l.quantidade, conferivel: !l.semLinhaCad }))
+        .filter((it) => soChave === undefined || it.chave === soChave),
+    );
+  const aplicarPlanejadaAviamento = (soChave?: string) => {
+    if (!aviSeeded) return;
+    const novos = planejadasParaPreencher(itensAviamento(soChave));
+    if (Object.keys(novos).length === 0) return;
+    tocouAviRef.current = true;
+    setAviSeparar((prev) => ({ ...prev, ...novos }));
+  };
+  const usarPlanejadaAviamento = (chave: string) => aplicarPlanejadaAviamento(chave);
+  const usarPlanejadaAviamentosTudo = () => aplicarPlanejadaAviamento();
+  const aplicarPlanejadaInsumo = (soId?: string) => {
+    if (!etiSeeded) return;
+    const novos = planejadasParaPreencher(
+      // "por tamanho" preenchido: a baixa vale o mapa (o servidor não cobra o total), então um total copiado aqui seria um número que não é o que baixa
+      insumosView
+        .filter((l) => soId === undefined || l.id === soId)
+        .map((l) => ({ chave: l.id, necessaria: l.quantidade, conferivel: !l.porTamanho })),
+    );
+    if (Object.keys(novos).length === 0) return;
+    tocouEtiRef.current = true;
+    setEtiEnviar((prev) => ({ ...prev, ...novos }));
+  };
+  const usarPlanejadaInsumo = (id: string) => aplicarPlanejadaInsumo(id);
+  const usarPlanejadaInsumosTudo = () => aplicarPlanejadaInsumo();
+
+  // As linhas que AINDA faltam conferir (nomes, na ordem da tela): o diálogo do Enviar lista e bloqueia — o servidor também recusa (`explosao_sem_conferencia`).
+  // Vale para TODA origem (a revenda também). O 0 é conferido; grupo sem linha no CAD e insumo com "por tamanho" preenchido o servidor não cobra, a tela também não.
+  // NÃO usa as somas (`totalAviamentos`/`totalInsumos` juntam vazio e 0).
+  const faltam = useMemo(() => nomesSemConferencia(aviGruposView, insumosView), [aviGruposView, insumosView]);
+  const faltamVisiveis = useMemo(() => listaFaltam(faltam), [faltam]);
+
+  // Erro do servidor da conferência → texto em PT (com os NOMES das linhas quando o DETAIL diz quais) + o que a tela precisa refazer. `true` = tratado.
+  const nomeDaLinhaAviamento = (aviId: string, varId: string | null) => {
+    const g = aviGruposView.find((x) => x.aviamento_id === aviId);
+    const l = g?.linhas.find((x) => (x.variante_aviamento_id ?? null) === varId);
+    return g && l ? rotuloLinhaAviamento(g.aviamento_nome, l.variante_aviamento_id, l.label) : null;
+  };
+  const nomeDaLinhaInsumo = (id: string) => {
+    const l = insumosView.find((x) => x.id === id);
+    return l ? rotuloLinhaInsumo(l.etiqueta_nome, l.cor_label) : null;
+  };
+  const tratarErroConferencia = (e: any): boolean => {
+    if (e?.code !== "P0001") return false;
+    const msg = String(e?.message ?? "");
+    if (msg.startsWith(PREFIXO_EXPLOSAO_SEM_CONFERENCIA)) {
+      toast.error(mensagemErro(e));
+      // outra pessoa pode ter esvaziado uma linha depois que eu abri: relê as duas leituras (o 3-vias trata o que mudou)
+      void qc.invalidateQueries({ queryKey: ["explosao-cad-aviamentos", cadRow?.id] });
+      void qc.invalidateQueries({ queryKey: ["explosao-cad-etiquetas", cadRow?.id] });
+      // a lista de aviamentos da tela vem do BOM do card e o servidor cobra pelo CAD: se o BOM mudou depois que a tela abriu, a linha que falta não estaria na lista
+      void qc.invalidateQueries({ queryKey: ["explosao-modelo-aviamentos", modeloId] });
+      return true;
+    }
+    if (msg.startsWith(PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO)) {
+      const c = contagensExplosao(msg);
+      const d = detalheExplosao(e?.details);
+      const nomes = [
+        ...d.aviamentos.map((a) => nomeDaLinhaAviamento(a.aviamento_id, a.variante_aviamento_id)),
+        ...d.insumos.map((id) => nomeDaLinhaInsumo(id)),
+      ];
+      // só mostra os nomes se TODOS os ids foram reconhecidos (id de outra tela/loja = cai na contagem; nunca uma lista pela metade)
+      const reconhecidos = nomes.length > 0 && nomes.every((n): n is string => n !== null);
+      toast.error(textoExplosaoEsvaziarEnviado(c?.aviamentos ?? d.aviamentos.length, c?.insumos ?? d.insumos.length, reconhecidos ? (nomes as string[]) : undefined));
+      return true;
+    }
+    if (msg.startsWith(PREFIXO_EXPLOSAO_VERSAO_ANTIGA)) {
+      toast.error(mensagemErro(e));
+      return true;
+    }
+    return false;
+  };
+
   // A Explosão só edita metragem por variante — usa a RPC ESTREITA salvar_explosao_metragem,
   // que atualiza APENAS cad_tecido_variantes.metragem_enviada/quantidade_folhas. NÃO chamar
   // salvar_cad_completo daqui: aquela RPC substitui TUDO e, com grade/aviamento/etiqueta vazios,
@@ -824,13 +942,18 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
   // "A separar" do aviamento por aviamento×variante (estado por grupo p/ o RPC estreito
   // salvar_explosao_aviamento_separar — atualiza APENAS cad_aviamentos.quantidade_separar).
+  // Grupo SEM linha no CAD não entra (não há onde gravar até o card ser salvo no Planejamento). `quantidade_separar: null` vai como null (vazio ≠ 0);
+  // `fmt: 2` = site que distingue vazio de 0 (a RPC recusa a aba velha em grupo vazio).
   const buildAviamentoSepararPayload = () =>
     aviGruposView.flatMap((grp) =>
-      grp.linhas.map((l) => ({
-        aviamento_id: grp.aviamento_id,
-        variante_aviamento_id: l.variante_aviamento_id,
-        quantidade_separar: l.aSeparar,
-      })),
+      grp.linhas
+        .filter((l) => !l.semLinhaCad)
+        .map((l) => ({
+          aviamento_id: grp.aviamento_id,
+          variante_aviamento_id: l.variante_aviamento_id,
+          quantidade_separar: l.aSeparar,
+          fmt: 2,
+        })),
     );
 
   // Resolução de conflito do ColabBanner: "manter meu" só descarta o aviso da seção; "usar o
@@ -845,10 +968,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         setTecidos((prev) => aplicarMetragemBlobEmTecidos(prev, c.dele as MetragemBlob));
         tocouMetragemRef.current = false;
       } else if (path === "aviBlob") {
-        setAviSeparar(c.dele as Record<string, number>);
+        setAviSeparar(c.dele as Record<string, Conferido>);
         tocouAviRef.current = false;
       } else if (path === "etiBlob") {
-        setEtiEnviar(c.dele as Record<string, number>);
+        setEtiEnviar(c.dele as Record<string, Conferido>);
         tocouEtiRef.current = false;
       }
     } else if (c && escolha === "meu") {
@@ -925,6 +1048,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     },
     onError: (e: any) => {
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
+      if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao salvar"));
     },
   });
@@ -990,6 +1114,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     },
     onError: (e: any) => {
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
+      if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao enviar para PCP"));
     },
   });
@@ -1018,7 +1143,13 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
   // Confirmação ANTES da baixa — sempre (Enviar E Reenviar), com o resumo do que vai baixar.
   // Total zero é bloqueado no próprio dialog (sem botão de confirmar).
-  const handleEnviar = () => setConfirmEnviarOpen(true);
+  const handleEnviar = () => {
+    setTentouEnviar(true); // a partir da 1ª tentativa, as linhas vazias ficam âmbar
+    // Linha sem conferência e a tela travada (ex.: depois do Salvar): quem PODE editar já volta à edição, para as linhas ficarem âmbar e o botão "Usar planejada"
+    // estar lá quando o diálogo fechar (o diálogo manda usá-lo). NÃO liga em card já enviado (o lápis é o caminho), para quem só lê, sem o CAD carregado ou com envio em curso.
+    if (faltam.length > 0 && !editing && !somenteLeitura && (cadRow as any)?.enviado_corte !== true && podeGravar && !!cadRow?.id && !enviarCorte.isPending) setEditing(true);
+    setConfirmEnviarOpen(true);
+  };
 
   // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). O select do modelo é `*`: as 4 colunas já vêm.
   const capaDoModelo = modelo ? fotoPrincipal(modelo) : null;
@@ -1153,6 +1284,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           gradeTotalGeral={gradeTotalGeral}
           editing={editing}
           onSepararChange={updateAviSeparar}
+          onUsarPlanejadaLinha={usarPlanejadaAviamento}
+          onUsarPlanejadaTudo={usarPlanejadaAviamentosTudo}
+          destacarVazias={tentouEnviar}
         />
 
         {/* Insumos / Etiquetas — cad_etiquetas; "a enviar" editável. Some se não há etiqueta.
@@ -1162,6 +1296,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           gradeTotalGeral={gradeTotalGeral}
           editing={editing}
           onEnviarChange={updateEtiEnviar}
+          onUsarPlanejadaLinha={usarPlanejadaInsumo}
+          onUsarPlanejadaTudo={usarPlanejadaInsumosTudo}
+          destacarVazias={tentouEnviar}
         />
         </>)}
       </div>
@@ -1339,7 +1476,22 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               </tbody>
             </table>
           </div>
-          {nadaASeparar ? (
+          {faltam.length > 0 ? (
+            // Linha sem conferência BLOQUEIA o envio (o servidor também recusa): lista quais faltam e tira o botão de enviar. Vem ANTES dos outros avisos.
+            <div role="alert" className="text-xs space-y-1.5">
+              <p className="text-warning font-medium flex items-start gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                {textoFaltamConferir(faltam.length)}:
+              </p>
+              <ul className="list-disc pl-8 space-y-0.5 text-foreground">
+                {faltamVisiveis.itens.map((nome, i) => (
+                  <li key={`${i}-${nome}`}>{nome}</li>
+                ))}
+                {faltamVisiveis.resto > 0 && <li className="list-none text-muted-foreground">e mais {faltamVisiveis.resto}</li>}
+              </ul>
+              <p className="text-muted-foreground">Digite a quantidade de cada uma (0 se não vai) ou use "Usar planejada".</p>
+            </div>
+          ) : nadaASeparar ? (
             <p className="text-xs text-warning flex items-start gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               Nada a separar — sem metragem, aviamento ou etiqueta a enviar. Preencha
@@ -1364,7 +1516,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            {!nadaASeparar && (
+            {!nadaASeparar && faltam.length === 0 && (
               <AlertDialogAction
                 onClick={() => {
                   setConfirmEnviarOpen(false);

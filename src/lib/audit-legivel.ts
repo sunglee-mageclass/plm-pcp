@@ -35,7 +35,9 @@ export const CAMPO_LABEL: Record<string, string> = {
   grupo_id: "Grupo", linha_id: "Linha", cor_id: "Cor", cor_apelido_id: "Cor apelido",
   cor_base_id: "Cor base", empresa_id: "Fornecedor", representante_id: "Representante",
   material_aviamento_id: "Material", categoria_aviamento_id: "Categoria",
-  modo_oc_rolo: "Modo OC/Rolo", modo_baixa_estoque: "Modo de baixa", timezone: "Fuso horário",
+  modo_oc_rolo: "Modo OC/Rolo", modo_baixa_estoque: "Modo de baixa", timezone: "Fuso horário", loss_padrao: "% Loss padrão",
+  // Corvo (fase 2): o "pode ir para" por coluna da Configuração da Loja (o gatilho `audit_tenant_config` grava `{de, para}` do mapa inteiro). Mesmos rótulos de `rotuloColuna`.
+  kanban_transicoes: "Pode ir para (kanban)", revenda_kanban_transicoes: "Fluxo de Revenda — pode ir para",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
   // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
   // `entrada_colecao_id` (a FK do OTB) é OCULTO: o nome da coleção já aparece em `entrada_colecao`.
@@ -45,6 +47,8 @@ export const CAMPO_LABEL: Record<string, string> = {
   markup: "Markup", sla_oficina: "SLA (dias)", lancado: "Lançado", foto_url: "Foto",
   // Status/Lacrado/Molde (dez/2026): `lacrado` (peça lacrada, Sim/Não) NÃO é o `lancado` (Lançado) do kanban — não confundir.
   status_planejamento: "Status", lacrado: "Lacrado", molde: "Molde",
+  // Lacrado vira botão Fechar/Reabrir (dez/2026): o histórico do card também mostra QUANDO (data e hora no fuso da loja — `CAMPOS_DATA_HORA_NEGOCIO`) e QUEM lacrou.
+  lacrado_em: "Lacrado em", lacrado_por_nome: "Lacrado por",
   // Histórico do produto (T12, lote 61): a etapa do kanban de Desenvolvimento e os totais que o SISTEMA recalcula (ver `ehRecalculoAutomatico`).
   status_desenvolvimento: "Etapa (Desenvolvimento)",
   custo_peca_previsto: "Custo previsto da peça", custo_tecido_total: "Custo de tecido", custo_forro_total: "Custo de forro",
@@ -111,6 +115,8 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
 const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada"]);
+// Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
+const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 
 // Coleta os pares {campo, id} de UUID (escalar OU dentro de array) de um diff,
 // só p/ campos FK — alimenta a chamada única do RPC por página.
@@ -132,7 +138,7 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   if (v === null || v === undefined || v === "") return "—";
 
   // `*_at` de NEGÓCIO (só os que têm rótulo em CAMPO_LABEL; os carimbos técnicos nem aparecem — `ehCampoOculto`): data e hora no fuso da loja.
-  if (typeof v === "string" && /_at$/.test(campo) && Object.prototype.hasOwnProperty.call(CAMPO_LABEL, campo)) {
+  if (typeof v === "string" && ((/_at$/.test(campo) && Object.prototype.hasOwnProperty.call(CAMPO_LABEL, campo)) || CAMPOS_DATA_HORA_NEGOCIO.has(campo))) {
     return fmtDataHoraFuso(v, fuso) || v;
   }
 

@@ -1,4 +1,5 @@
 import { roundTo } from "@/lib/num";
+import type { Conferido } from "@/lib/explosao-conferencia";
 
 export type TipoTec = "tecido" | "forro" | "entretela";
 
@@ -58,7 +59,9 @@ export type AviamentoRow = {
   consumo: number;
   grade_total: number;
   quantidade_enviar: number;
-  quantidade_separar: number;
+  // Qtd a enviar CONFERIDA na Explosão (`cad_aviamentos.quantidade_separar`): null = vazio (ninguém conferiu) — as fichas impressas deixam em BRANCO
+  // (`fmtOuVazio`); 0 = conferido ("0,00"). Nunca passa por `num()`/`?? 0`.
+  quantidade_separar: Conferido;
   preco: number;
   // Custo do aviamento por peça = consumo * preço (sem perda).
   custo_cad: number;
@@ -75,9 +78,12 @@ export type EtiquetaRow = {
   tamanho: string | null;
   consumo: number;
   quantidade_planejada: number;
-  quantidade_enviar: number;
-  // Qtd a enviar POR tamanho {tamanho: qtd}; vazio p/ etiqueta sem tamanho (usa o escalar).
-  enviarPorTamanho: Record<string, number>;
+  // Qtd a enviar CONFERIDA na Explosão (`cad_etiquetas.quantidade_enviar`): null = vazio (ninguém conferiu) — em BRANCO nas fichas impressas; 0 = conferido.
+  quantidade_enviar: Conferido;
+  // Qtd a enviar POR tamanho {tamanho: qtd}; vazio p/ etiqueta sem tamanho (usa o escalar). Nunca cai na planejada. Sem NENHUMA chave e com o total
+  // conferido, a ficha REPARTE o total pelos tamanhos (`enviarInsumoPorTamanhoFicha`, `@/lib/loss-qtd`); fica em BRANCO só com o total NULL (ninguém
+  // conferiu) ou com chaves PARCIAIS (o tamanho sem chave não recebe número ao lado de um digitado).
+  enviarPorTamanho: Record<string, Conferido>;
   // Insumo sem tamanho (formato Nenhum ou sem variante com tamanho) — usado na impressão
   // p/ decidir "Geral" vs explosão pela grade, mesmo sem enviar_por_tamanho gravado.
   semTamanho?: boolean;
@@ -85,6 +91,9 @@ export type EtiquetaRow = {
   // imprime UMA linha só desse tamanho. null/undefined = sem vínculo (ou o mapa ainda não carregou: a ficha espera —
   // `isReady` de useFichaData).
   tamanhoVinculado?: string | null;
+  // Fator da perda do par (insumo + cor) no BOM do card (loss-geral T4): a "Qtd Planejada" impressa = consumo × peças × fator.
+  // Ausente = 1 (peça teste e quem não lê o BOM ficam como sempre: sem perda). O "a enviar" nunca passa por ele.
+  fatorLoss?: number;
 };
 
 export function calcCusto(consumo: number, loss: number, preco: number) {

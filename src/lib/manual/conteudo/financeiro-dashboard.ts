@@ -339,7 +339,7 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
           "A ORDEM importa: Coleção › Categoria não é o mesmo que Categoria › Coleção. Reordene ou remova um eixo se o resultado não for o que você esperava.",
           "Eixos de material e cor (tecido, aviamento, cor) cruzam o produto com a composição dele; um mesmo produto pode aparecer em mais de uma linha (um por cor, por exemplo), mas o total de produtos não é inflado.",
         ] },
-        p("O eixo “Etapa (Planejamento)” mostra o Status do produto no Planejamento, com os nomes da tela: Em planejamento, Em desenvolvimento, Aprovado e Reprovado (produto sem status cai em “— (sem etapa)”). Não é o eixo “Etapa (Desenvolvimento)”, que mostra a coluna do quadro em que o produto está."),
+        p("O eixo “Etapa (Planejamento)” mostra o Status do produto no Planejamento, com os nomes da tela: Em planejamento, Em desenvolvimento, Aprovado, Lacrado e Reprovado (produto sem status cai em “— (sem etapa)”). O produto lacrado deixa de contar em “Em desenvolvimento” e “Aprovado” e vai para “Lacrado” (se estiver reprovado, conta em “Reprovado”). Não é o eixo “Etapa (Desenvolvimento)”, que mostra a coluna do quadro em que o produto está."),
       ] },
       { campo: "medidas", rotulo: "Medidas (o que contar)", ajuda: [
         p("As medidas são os números de cada linha da árvore: nº de produtos, peças, custo, preço, lead time e outras. Marque uma ou várias."),

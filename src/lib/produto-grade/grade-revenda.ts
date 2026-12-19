@@ -14,6 +14,8 @@
 //  - trava: sem permissão ou tela só-leitura. PR-3: a REVENDA edita MESMO depois do envio à Explosão, igual ao Sheet (onde o Planejamento
 //    ainda edita a grade pós-corte); o envio só tira a vez de quem edita SÓ o Desenvolvimento (`devBloqueado`, como o Sheet).
 //    ⚠️ Vale SÓ para a revenda: interno/importado seguem só-leitura + botão do Sheet (gravam pelo BOM).
+//  - LACRADO (dez/2026): produto fechado trava a grade planejada — a lista mostra o MESMO texto da faixa do Sheet e do banco (`textoGradeLacrada`).
+//    Vem DEPOIS da permissão (quem nem poderia editar vê o motivo da permissão, como no envio à Explosão). O servidor recusa de qualquer jeito.
 import {
   gradeCompradoDoServidor,
   gradeCompradoMudouNoServidor,
@@ -22,6 +24,7 @@ import {
 import type { GradeRowDb } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { MOTIVO_SEM_PERMISSAO } from "@/lib/grade-bloqueio";
+import { textoGradeLacrada, type Lacre } from "@/lib/lacrado";
 import { ehOrigemComprada, normalizarOrigem } from "@/lib/origem";
 import { ConflitoProdutoError } from "./salvar";
 
@@ -46,7 +49,7 @@ export function gradeEditavelNaLista(origem: string | null | undefined): boolean
 }
 
 /**
- * Por que a grade da REVENDA não edita (ou `null` = edita). Precedência: tela inteira só-leitura > sem permissão.
+ * Por que a grade da REVENDA não edita (ou `null` = edita). Precedência: tela inteira só-leitura > sem permissão > produto lacrado.
  * Permissão = a do Sheet (`compartilhadoBloqueado`): Planejamento edita SEMPRE (inclusive depois da Explosão); o Desenvolvimento só com o
  * card ainda NÃO enviado (`devBloqueado = !podeEditarDev || enviadoCad`, a mesma conta do Sheet). O banco recusa o resto (42501).
  */
@@ -55,6 +58,8 @@ export function motivoGradeRevendaSomenteLeitura(i: {
   /** Só tira a vez de quem edita apenas o Desenvolvimento — NÃO trava mais a revenda do Planejamento (PR-3). */
   enviadoCad?: boolean | null | undefined;
   canEdit: (chave: string) => boolean;
+  /** O lacre do card (`lacreDaLinha(modelo)`): lacrado trava a grade planejada. Ausente/aberto = não trava. */
+  lacre?: Pick<Lacre, "lacrado" | "porNome"> | null;
 }): string | null {
   if (i.readOnly) return MOTIVO_SEM_PERMISSAO;
   const podeEditarPlanejamento = i.canEdit("criacao_planejamento");
@@ -64,9 +69,11 @@ export function motivoGradeRevendaSomenteLeitura(i: {
     podeEditarDev,
     devBloqueado: !podeEditarDev || !!i.enviadoCad,
   });
-  if (!perm.compartilhadoBloqueado) return null;
-  // Igual ao Sheet: quem ainda edita o Dev (mas o card já foi à Explosão) é mandado ao botão Editar do card.
-  return podeEditarDev && i.enviadoCad ? MOTIVO_ENVIADO_EXPLOSAO : MOTIVO_SEM_PERMISSAO_GRADE;
+  if (perm.compartilhadoBloqueado) {
+    // Igual ao Sheet: quem ainda edita o Dev (mas o card já foi à Explosão) é mandado ao botão Editar do card.
+    return podeEditarDev && i.enviadoCad ? MOTIVO_ENVIADO_EXPLOSAO : MOTIVO_SEM_PERMISSAO_GRADE;
+  }
+  return i.lacre?.lacrado === true ? textoGradeLacrada(i.lacre) : null;
 }
 
 export type GradePorCor = Record<number, Record<string, number>>;

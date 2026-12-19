@@ -7,8 +7,9 @@
 //     conta do `_receber_item_oc_p_acabado_core` (migration 20261221150000) ao materializar `cad_etiquetas`;
 //   - aviamento: `round(consumo × grade total geral, 4)` — a mesma do ramo "CAD novo" do `_enviar_modelo_para_cad_core`.
 // Esses valores são a quantidade PLANEJADA (`modelo_grades`, antes do recebimento; depois dele o CAD tem a lista e ela vale). "Qtd a Enviar" é
-// decisão da Explosão: linha que vem do BOM sai com ela em 0 (decisão do dono, 11/12 — "se não foi enviado à Explosão, como que a qtd a enviar
-// fica no mesmo número do planejado? deveria vir como 0"); linha do CAD segue o valor gravado, byte a byte.
+// decisão da Explosão: linha que vem do BOM sai com ela VAZIA (`null`; em branco na ficha — decisão do dono, 11/12: "se não foi enviado à Explosão,
+// como que a qtd a enviar fica no mesmo número do planejado?"; 18/dez, loss-geral T16: vazio ≠ 0, ninguém conferiu); linha do CAD segue o valor
+// gravado, byte a byte.
 // INTERNO antes da Explosão (sem linha em `cad`, ver `ficha-antes-explosao.ts`): mesma lista do BOM, mas o insumo segue o que o Sheet grava em
 // `cad_etiquetas` ao salvar o CAD (`montarCadPayload`, ficha-cad.ts): `round(consumo × pecasDoInsumo(tamanho efetivo), 4)` — 4 casas, não 2.
 import { varianteLabel } from "@/lib/variante";
@@ -67,8 +68,7 @@ const vinculoDe = (mapa: Record<string, string | null> | undefined, etiquetaId: 
 
 /**
  * Tamanhos que a ficha EXPLODE (uma linha por tamanho): os que têm célula com `Number(v) > 0` em ALGUMA variante, sem repetir, em ordem
- * alfabética. É a conta do `gradeTams` do `FichaTecnica` (que passou a chamar ESTA função) — fonte única, para o zero escrito em
- * `enviar_por_tamanho` cobrir exatamente os tamanhos que a ficha lê. NÃO é o `gradeMapa` do insumo (regex de número canônico; entra célula 0):
+ * alfabética. É a conta do `gradeTams` do `FichaTecnica` (que chama ESTA função) — fonte única dos tamanhos que a ficha explode. NÃO é o `gradeMapa` do insumo (regex de número canônico; entra célula 0):
  * "1e1" ou " 7 " são peças para a ficha e não para o mapa.
  */
 export function tamanhosComPecas(grades: readonly { grades?: Record<string, unknown> | null }[]): string[] {
@@ -76,19 +76,11 @@ export function tamanhosComPecas(grades: readonly { grades?: Record<string, unkn
 }
 
 /**
- * `enviar_por_tamanho` de uma linha SEM envio: 0 em CADA tamanho que a ficha explode (`tamanhosComPecas`; vazio sem grade). A ficha explode o
- * insumo por tamanho com `enviarPorTamanho[t] ?? planej` — sem a chave a coluna "a enviar" voltaria à planejada, então o zero precisa estar escrito.
- */
-export function zerosPorTamanho(grades: readonly { grades?: Record<string, unknown> | null }[]): Record<string, number> {
-  return Object.fromEntries(tamanhosComPecas(grades).map((t) => [t, 0]));
-}
-
-/**
  * Linhas de `modelo_etiquetas` no formato das de `cad_etiquetas` (o mesmo mapeamento da ficha as consome): planejada =
  * round(consumo × peças do insumo, `casas`) — peças = grade inteira (sem vínculo) ou só as do tamanho vinculado. `casas`: 2 = comprado
  * (conta do recebimento da OC, padrão), 4 = interno antes da Explosão (conta do `montarCadPayload`). "A enviar" é decisão da Explosão:
- * `quantidade_enviar` = 0 e `enviar_por_tamanho` = 0 em cada tamanho que a ficha explode (`tamanhosComPecas`; vazio quando não há grade) — a explosão por tamanho da ficha
- * cai na planejada quando falta a chave (`?? planej`), então o zero precisa estar escrito. `vinculos` ainda não carregado (undefined) conta
+ * `quantidade_enviar` = null e `enviar_por_tamanho` = {} (nenhuma chave) — a ficha imprime o vazio em branco, em qualquer ramo (Geral, por
+ * tamanho, vinculado); NÃO escreve zero em lugar nenhum (0 seria "conferi e não vai nada"). `vinculos` ainda não carregado (undefined) conta
  * como sem vínculo: a ficha só imprime com o mapa pronto (`isReady`). Não muta a entrada.
  */
 export function linhasEtiquetaDoBom<T extends { etiqueta_id?: string | null; consumo?: unknown }>(
@@ -96,24 +88,24 @@ export function linhasEtiquetaDoBom<T extends { etiqueta_id?: string | null; con
   grades: GradeLinha[],
   vinculos: Record<string, string | null> | undefined,
   casas: 2 | 4 = 2,
-): (T & { quantidade_planejada: number; quantidade_enviar: number; enviar_por_tamanho: Record<string, number> })[] {
+): (T & { quantidade_planejada: number; quantidade_enviar: null; enviar_por_tamanho: Record<string, number> })[] {
   const mapa = gradeMapa(grades);
   const total = gradeTotal(grades);
   return bom.map((b) => {
     const q = roundTo(num(b.consumo) * pecasDoInsumo(vinculoDe(vinculos, b.etiqueta_id), mapa, total), casas);
-    return { ...b, quantidade_planejada: q, quantidade_enviar: 0, enviar_por_tamanho: zerosPorTamanho(grades) };
+    return { ...b, quantidade_planejada: q, quantidade_enviar: null, enviar_por_tamanho: {} };
   });
 }
 
 /**
  * Linhas de `modelo_aviamentos` no formato das de `cad_aviamentos`: "Quantidade Planejada" (`quantidade_enviar`) = round(consumo × total, 4);
- * "Quantidade a Enviar" (`quantidade_separar`) = 0 — decisão da Explosão.
+ * "Quantidade a Enviar" (`quantidade_separar`) = null (vazio; em branco na ficha) — decisão da Explosão.
  */
 export function linhasAviamentoDoBom<T extends { consumo?: unknown }>(
   bom: readonly T[],
   gradeTotalGeral: number,
-): (T & { quantidade_enviar: number; quantidade_separar: number })[] {
-  return bom.map((b) => ({ ...b, quantidade_enviar: roundTo(num(b.consumo) * gradeTotalGeral, 4), quantidade_separar: 0 }));
+): (T & { quantidade_enviar: number; quantidade_separar: null })[] {
+  return bom.map((b) => ({ ...b, quantidade_enviar: roundTo(num(b.consumo) * gradeTotalGeral, 4), quantidade_separar: null }));
 }
 
 /** Leitura (resultado de `useQuery`) que a ficha precisa p/ imprimir. */

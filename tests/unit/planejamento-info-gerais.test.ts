@@ -18,7 +18,7 @@ describe("InfoGeraisSecao (fonte)", () => {
     expect(l2.indexOf("NCM do Produto")).toBeGreaterThan(l2.indexOf("<Label>Versão</Label>"));
     expect(s.slice(0, iL2)).not.toContain('label="Nome do Modelo"');
   });
-  it("L1 = Status · Lacrado · Estilista · Origem; Lacrado Não/Sim na trava do Status", () => {
+  it("L1 = Status · Lacrado (botão Fechar/Reabrir) · Estilista · Origem; sem Select Não/Sim e sem `draft.lacrado`", () => {
     const iSecao = s.indexOf('<Secao id="info"');
     const iStatus = s.indexOf("<Label>Status</Label>");
     const iLacrado = s.indexOf("<Label>Lacrado</Label>");
@@ -33,24 +33,20 @@ describe("InfoGeraisSecao (fonte)", () => {
     expect(iLacrado).toBeGreaterThan(iStatus);
     expect(iEstilista).toBeGreaterThan(iLacrado);
     expect(iOrigem).toBeGreaterThan(iEstilista);
-    // o Lacrado mora DENTRO do <fieldset disabled={planBloqueado}> do Status (o do Estilista é outro fieldset)
+    // o Status mora no <fieldset disabled={planBloqueado}>; a célula do Lacrado fica FORA dele (o botão tem permissão e motivo próprios)
     const iFs = s.lastIndexOf('<fieldset disabled={planBloqueado} className="contents">', iStatus);
     const iFsFim = s.indexOf("</fieldset>", iStatus);
     expect(iFs).toBeGreaterThan(iGrade);
-    expect(iLacrado).toBeGreaterThan(iFs);
-    expect(iLacrado).toBeLessThan(iFsFim);
-    const bloco = s.slice(iLacrado, iFsFim);
-    // o fieldset NÃO propaga para o Radix Select: o próprio Select recebe `disabled={planBloqueado}`
-    expect(bloco).toContain("<Select disabled={planBloqueado}");
-    // presença por campo: `data-colab-path` num div em volta (o seletor de presença ignora o button do Radix — convenção do DevEquipeSection)
-    expect(bloco).toContain('<div data-colab-path="lacrado">');
-    expect(bloco.indexOf('<div data-colab-path="lacrado">')).toBeLessThan(bloco.indexOf("<Select"));
-    expect(bloco).not.toMatch(/<SelectTrigger[^>]*data-colab-path/);
-    // Não/Sim ↔ boolean do rascunho
-    expect(bloco).toContain('value={draft.lacrado ? "sim" : "nao"}');
-    expect(bloco).toContain('lacrado: v === "sim"');
-    expect(bloco).toContain('<SelectItem value="nao">Não</SelectItem>');
-    expect(bloco).toContain('<SelectItem value="sim">Sim</SelectItem>');
+    expect(iLacrado).toBeGreaterThan(iFsFim);
+    // o Select Não/Sim e o campo do rascunho saíram; o botão chega pelo slot `lacradoCelula`
+    const bloco = s.slice(iLacrado, iEstilista);
+    expect(bloco).not.toContain("<Select");
+    expect(bloco).toContain("{lacradoCelula}");
+    expect(s).not.toContain("draft.lacrado");
+    expect(s).not.toContain('data-colab-path="lacrado"');
+    // fechado: o Status vira a caixa de leitura (derivada), com o Select só no card aberto
+    expect(s).toContain("rotuloStatusExibido(draft.status_planejamento, true, statusDesenvolvimento)"); // Reprovado vence o lacre também só no kanban
+    expect(s).toContain('data-testid="status-lacrado-leitura"');
   });
   it("NCM: só números (8), placeholder novo, teclado numérico, filtro SÓ no onChange e data-colab-path", () => {
     expect(s).toContain("placeholder={PLACEHOLDER_NCM}");

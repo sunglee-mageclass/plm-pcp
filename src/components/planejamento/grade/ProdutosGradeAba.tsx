@@ -31,6 +31,7 @@ import {
 import { ordenarLinhasProduto } from "@/lib/produto-grade/ordenar";
 import { resolverRotulosProduto } from "@/lib/produto-grade/celulas";
 import { resumoSalvar, type ResultadoLinha } from "@/lib/produto-grade/resumo";
+import { invalidarListaSeLacrado } from "@/lib/produto-grade/salvar";
 import { ProdutosGradeTabela, type OrdenacaoProps, type SalvarCtx } from "./ProdutosGradeTabela";
 import { lerModeloGrade, useProdutosGrade } from "./useProdutosGrade";
 
@@ -162,7 +163,14 @@ function ProdutosGradeConteudo({
     },
     [qc],
   );
-  const aoErro = useCallback((e: unknown) => invalidarEstadoSeTravado(qc, e), [qc]);
+  const aoErro = useCallback(
+    (e: unknown) => {
+      invalidarEstadoSeTravado(qc, e);
+      // Recusa do banco por LACRE = a lista tem o lacre velho: relê (o prefixo cobre a grade e os cards). Não mexe no rascunho das outras linhas.
+      invalidarListaSeLacrado(qc, e);
+    },
+    [qc],
+  );
   const salvarCtx = useMemo<SalvarCtx>(
     () => ({
       estadosRef,

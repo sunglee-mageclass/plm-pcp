@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { fmtNumEdit } from "@/lib/format";
 
-type InputProps = React.ComponentPropsWithoutRef<typeof Input> & { integer?: boolean; blankZero?: boolean };
+type InputProps = React.ComponentPropsWithoutRef<typeof Input> & { integer?: boolean; blankZero?: boolean; keepEmpty?: boolean };
 
 /**
  * Campo numérico apenas-digitável: sem setas de incremento, permite apagar /
@@ -17,9 +17,13 @@ type InputProps = React.ComponentPropsWithoutRef<typeof Input> & { integer?: boo
  *
  * `blankZero`: trata o valor 0 como vazio na EXIBIÇÃO — o campo fica em branco
  * mostrando o `placeholder` (em vez de um "0" fixo). O valor armazenado segue 0.
+ *
+ * `keepEmpty`: texto vazio (ou só "-" / ".") repassa "" no onChange em vez de "0" — para o campo
+ * onde VAZIO é diferente de 0 (ex.: "a separar/enviar" da Explosão: vazio = ninguém conferiu; "0" = conferido).
+ * Quem usa decide o que "" significa (`conferidoDeTexto`). Sem a prop, o comportamento é o de sempre.
  */
 export const NumberInput = forwardRef<HTMLInputElement, InputProps>(function NumberInput(
-  { value, onChange, onFocus, onBlur, integer, blankZero, ...rest },
+  { value, onChange, onFocus, onBlur, integer, blankZero, keepEmpty, ...rest },
   ref,
 ) {
   const isEmpty = (v: InputProps["value"]) =>
@@ -66,7 +70,7 @@ export const NumberInput = forwardRef<HTMLInputElement, InputProps>(function Num
         if (raw !== "" && !(integer ? /^-?\d*$/ : /^-?\d*[.,]?\d*$/).test(raw)) return;
         setText(raw);
         const norm = raw.replace(",", ".");
-        const ns = norm === "" || norm === "-" || norm === "." || norm === "-." ? "0" : norm;
+        const ns = norm === "" || norm === "-" || norm === "." || norm === "-." ? (keepEmpty ? "" : "0") : norm;
         onChange?.({
           target: { value: ns },
           currentTarget: { value: ns },

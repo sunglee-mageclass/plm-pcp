@@ -6,9 +6,8 @@
 //     Depois da Explosão nada muda (lê o CAD, igual a PCP › Serviços), então o aviso vale só antes dela.
 //   - Sem linha em `cad`, os tecidos vêm do BOM (`modelo_tecidos` + `modelo_tecido_variantes`) no MESMO formato das linhas de `cad_tecidos`
 //     que a ficha já lê (as colunas de corte ficam em 0 e a tela as mostra como "—": só existem depois da Explosão).
-//   - "Qtd a Enviar" é decisão da Explosão: card interno ainda não enviado sai com ela em 0 mesmo com CAD criado pelo Salvar (`aEnviarDoCadEhZero`).
-import { zerosPorTamanho } from "@/lib/ficha-comprado";
-import type { GradeLinha } from "@/lib/insumo-tamanho";
+//   - "Qtd a Enviar" é decisão da Explosão: card interno ainda não enviado sai com ela VAZIA (em branco na ficha impressa, para preencher à mão;
+//     nem 0, nem a planejada) mesmo com CAD criado pelo Salvar (`aEnviarDoCadEhZero` — nome histórico: antes de loss-geral T16 saía 0).
 
 /** Aviso do clique em "Ficha Técnica" com alteração não salva (toast curto, PT). */
 export const TEXTO_FICHA_USA_O_SALVO = "Salve o card antes de imprimir — a ficha usa o que está salvo.";
@@ -37,10 +36,11 @@ const num = (v: unknown): number => Number(v ?? 0) || 0;
 
 /**
  * "Qtd a Enviar" é decisão da Explosão (decisão do dono, 11/12): o critério é o ESTADO do card, não a existência da linha em `cad`. Interno AINDA NÃO
- * enviado (`modelos.enviado_cad` false/null) COM linha em `cad` (criada pelo Salvar do Sheet depois da Ordem de Criação) sai com a enviar = 0 —
- * a planejada e as colunas de corte seguem as do CAD. `enviado_cad = true`: nada muda (Serviços byte a byte). Estado desconhecido (`undefined`:
+ * enviado (`modelos.enviado_cad` false/null) COM linha em `cad` (criada pelo Salvar do Sheet depois da Ordem de Criação) sai com a enviar VAZIA
+ * (`esvaziarAEnviar*`; em branco na ficha — 18/dez, T16: vazio ≠ 0, ninguém conferiu) — a planejada e as colunas de corte seguem as do CAD.
+ * (O nome ficou: "EhZero" é de quando a coluna saía 0.) `enviado_cad = true`: nada muda (Serviços byte a byte). Estado desconhecido (`undefined`:
  * leitura do card ainda não chegou): não mexe. Comprado fica de fora: o CAD dele nasce do recebimento da OC (a enviar real) e PCP › Serviços lista
- * revenda sem `enviado_cad`. Sem linha em `cad` as linhas do BOM já saem com a enviar = 0 (`ficha-comprado.ts`).
+ * revenda sem `enviado_cad`. Sem linha em `cad` as linhas do BOM já saem com a enviar vazia (`ficha-comprado.ts`).
  * Card DEVOLVIDO ao Desenvolvimento depois de cortado: `voltar_modelo_desenvolvimento` só faz `enviado_cad = false`; o CAD fica, com
  * `enviado_corte = true` e o "a enviar" que já baixou o estoque (e PCP › Serviços abre esse card por URL/lista em cache). `enviado_corte = true` = o
  * CAD já saiu da Explosão: nada muda, como no card enviado.
@@ -55,18 +55,17 @@ export function aEnviarDoCadEhZero(i: {
   return !i.ehComprado && !i.semCad && (i.enviadoCad === false || i.enviadoCad === null) && i.enviadoCorte !== true;
 }
 
-/** Aviamentos do CAD com "Quantidade a Enviar" (`quantidade_separar`) = 0; a "Quantidade Planejada" (`quantidade_enviar`) e o resto da linha ficam. Não muta. */
-export function zerarAEnviarAviamentos<T extends object>(linhas: readonly T[]): (T & { quantidade_separar: number })[] {
-  return linhas.map((l) => ({ ...l, quantidade_separar: 0 }));
+/** Aviamentos do CAD com "Quantidade a Enviar" (`quantidade_separar`) VAZIA (null — a ficha imprime em branco); a "Quantidade Planejada" (`quantidade_enviar`) e o resto da linha ficam. Não muta. */
+export function esvaziarAEnviarAviamentos<T extends object>(linhas: readonly T[]): (T & { quantidade_separar: null })[] {
+  return linhas.map((l) => ({ ...l, quantidade_separar: null }));
 }
 
-/** Insumos do CAD com "a enviar" = 0 (`quantidade_enviar` e `enviar_por_tamanho` 0 em cada tamanho que a ficha explode — `tamanhosComPecas`);
- *  `quantidade_planejada` e o resto ficam. Não muta. */
-export function zerarAEnviarEtiquetas<T extends object>(
+/** Insumos do CAD com "a enviar" VAZIO: `quantidade_enviar` null e `enviar_por_tamanho` sem NENHUMA chave (qualquer mapa gravado some; sem chave a ficha imprime em
+ *  branco o tamanho); `quantidade_planejada` e o resto ficam. Um objeto de tamanhos novo por linha. Não muta. */
+export function esvaziarAEnviarEtiquetas<T extends object>(
   linhas: readonly T[],
-  grades: GradeLinha[],
-): (T & { quantidade_enviar: number; enviar_por_tamanho: Record<string, number> })[] {
-  return linhas.map((l) => ({ ...l, quantidade_enviar: 0, enviar_por_tamanho: zerosPorTamanho(grades) }));
+): (T & { quantidade_enviar: null; enviar_por_tamanho: Record<string, number> })[] {
+  return linhas.map((l) => ({ ...l, quantidade_enviar: null, enviar_por_tamanho: {} }));
 }
 
 type VarianteBomRow = {

@@ -424,7 +424,7 @@ describe.skipIf(!RODA)(
         for (const e of ces) {
           const s = sql[e.id];
           const grades = gradesPorCad[e.cad_id] ?? [];
-          const t = linhaInsumoExplosao(e, tam, grades);
+          const t = linhaInsumoExplosao(e, tam, grades, 1); // fator 1: o SQL da R1b grava a BASE (sem perda); a necessária com perda é outra conta (loss-geral)
           expect(t.tamanhoVinculado, e.id).toBe(s.tamanho);
           expect(t.quantidade, e.id).not.toBeNull();
           expect(Math.abs((t.quantidade as number) - Number(s.necessaria)), e.id).toBeLessThan(

@@ -58,7 +58,8 @@ export function keywordsParaEnviar(v: unknown): unknown {
 export type ItemSalvar = { modelo_id: string; rev: unknown; campos: Record<string, unknown> };
 
 export type StatusItem = "salvo" | "conflito" | "erro";
-export type RespostaItem = { status: StatusItem | string; rev_novo?: unknown; motivo?: string };
+/** `lacrado`: o banco recusou a GRADE por lacre (`lacrado_grade_travada`) — o produto foi fechado depois que a prévia abriu; `motivo` já vem em português. */
+export type RespostaItem = { status: StatusItem | string; rev_novo?: unknown; motivo?: string; lacrado?: boolean };
 
 export type ResultadoExport = {
   salvos: number;

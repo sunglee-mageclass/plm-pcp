@@ -10,10 +10,11 @@ import type { Client as PgClient } from "pg";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { withTx, comoUsuario, um, dbUrl, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
+import { withTx, comoUsuario, semJwt, um, dbUrl, ehBancoLocal, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { SLM_MIG, SLM_DOWN, SLM_DOWN_DROP, SLM_MD5, slmViva, aplicaSlm, voltaSlmSePreciso } from "./slm-helpers";
 import { voltaE1SePreciso } from "./e1-helpers";
+import { voltaLacradoSePreciso, voltaLacradoStatusSePreciso } from "./lacrado-helpers";
 import { STATUS_PLANEJAMENTO, rotuloStatusPlanejamento } from "@/lib/status-planejamento";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
@@ -32,6 +33,16 @@ const FONTE: Record<string, { arquivo: string; nome: string }> = {
   [SIG_PRODUCAO]: { arquivo: "supabase/migrations/20261103120000_mod_kanban_colecao.sql", nome: "_dashboard_producao_core" },
   [SIG_EXPORTAR]: { arquivo: "supabase/migrations/20261226100000_exportar_lancamento.sql", nome: "_exportar_produtos_core" },
   [SIG_DIM]: { arquivo: "supabase/migrations/20261219120000_relatorio_export_colaboradores.sql", nome: "_relatorio_dim_sql" },
+};
+
+/**
+ * SLM viva e a 500000 (Lacrado como status no Exportar/Relatório; troca por cima 2 das 5 funções daqui) DESFEITA: estes casos testam a SLM sozinha
+ * (rótulos, md5 DEPOIS, `_down`). Com `LACRADO_TXN>=500000` a 500000 já vem viva e mudaria o rótulo do card lacrado no Exportar/Relatório e o md5 das 2
+ * funções; a 500000 tem teste próprio (`lacrado-status.test.ts`). Sem ela viva é só `aplicaSlm`.
+ */
+const aplicaSlmPuro = async (c: PgClient): Promise<void> => {
+  await voltaLacradoStatusSePreciso(c);
+  await aplicaSlm(c);
 };
 
 const md5u = (t: string) => createHash("md5").update(t, "utf8").digest("hex");
@@ -90,6 +101,12 @@ const unica = (p: string) => `${p}-${Math.random().toString(36).slice(2, 10)}`;
 
 const SQL_SALVAR = "select public.salvar_card_planejamento($1::uuid, $2::jsonb, null, null, null, null, null, null, null, null) as r";
 const salvaHeader = (c: PgClient, id: string, header: unknown) => c.query(SQL_SALVAR, [id, JSON.stringify(header)]);
+/**
+ * Liga/desliga `lacrado` SEM JWT (como migration/psql). Desde a 20261231470000 (Lacrado: botão Fechar) quem tem JWT só muda a coluna pelas RPCs
+ * `fechar_lacrado`/`reabrir_lacrado` (42501 `lacrado_so_por_rpc` no cabeçalho/UPDATE direto; coberto em `lacrado-rpcs.test.ts`); estes casos testam o que o
+ * `salvar_card_planejamento`/Exportar/Relatório fazem com o valor, então o estado de partida entra por aqui — vale com a 470000 viva ou não.
+ */
+const lacraSemJwt = (c: PgClient, id: string, v = true) => semJwt(c, () => c.query("update public.modelos set lacrado = $2 where id = $1", [id, v]));
 const lerCard = async (c: PgClient, id: string) =>
   um<{ lacrado: boolean; molde: string | null; nome: string; status_planejamento: string | null }>(
     c,
@@ -121,7 +138,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
         // a cópia pode já ter as colunas (o _down as deixa); se não tem, a ida as cria
         expect([0, 2]).toContain(antes.rowCount);
       }
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const cols = (
         await c.query(
           `select column_name, data_type, is_nullable, column_default from information_schema.columns
@@ -170,7 +187,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       const antesAttrs = await attrs();
       const antesN = await nOver();
       expect(await md5Defs(c)).toEqual(ANTES_TODOS);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       expect(await md5Defs(c)).toEqual(DEPOIS_TODOS);
       expect(await attrs()).toEqual(antesAttrs);
       expect(await nOver()).toBe(antesN);
@@ -228,19 +245,19 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("6) salvar_card_planejamento grava lacrado e molde (molde aparado; só espaços = NULL)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const id = await novoCard(c, unica("SLM-6"));
-      await salvaHeader(c, id, { lacrado: true, molde: "  M-123  " });
-      expect(await lerCard(c, id)).toMatchObject({ lacrado: true, molde: "M-123" });
+      // `lacrado` pelo cabeçalho só passa com o MESMO valor já gravado (470000: a mudança é só pelas RPCs); o molde grava sempre
+      await salvaHeader(c, id, { lacrado: false, molde: "  M-123  " });
+      expect(await lerCard(c, id)).toMatchObject({ lacrado: false, molde: "M-123" });
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { molde: "   " });
       expect(await lerCard(c, id)).toMatchObject({ lacrado: true, molde: null });
       await salvaHeader(c, id, { molde: "\t\n  M-9 \r\n" }); // whitespace de verdade nas pontas
       expect((await lerCard(c, id)).molde).toBe("M-9");
       await salvaHeader(c, id, { molde: null });
       expect((await lerCard(c, id)).molde).toBeNull();
-      await salvaHeader(c, id, { lacrado: false });
-      expect(await lerCard(c, id)).toMatchObject({ lacrado: false, molde: null });
-      // os 2 juntos com outro campo do cabeçalho (o UPDATE único da RPC)
+      // os 2 juntos com outro campo do cabeçalho (o UPDATE único da RPC), `lacrado` igual ao gravado
       await salvaHeader(c, id, { nome: "ITEST SLM renomeado", lacrado: true, molde: "M 7" });
       expect(await lerCard(c, id)).toMatchObject({ nome: "ITEST SLM renomeado", lacrado: true, molde: "M 7" });
     });
@@ -249,8 +266,9 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("7) lacrado inválido (null, texto, número): P0001 lacrado_invalido e NADA grava (nem a chave válida do mesmo header)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const id = await novoCard(c, unica("SLM-7"));
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { lacrado: true, molde: "M-ORIG" });
       const antes = await lerCard(c, id);
       for (const ruim of [null, "sim", 1, "true", {}, []]) {
@@ -266,12 +284,13 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("8) header sem as chaves não mexe em lacrado/molde já gravados; chave desconhecida segue header_campo_invalido", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const id = await novoCard(c, unica("SLM-8"));
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { lacrado: true, molde: "M-FICA" });
       await salvaHeader(c, id, { nome: "ITEST SLM so o nome" });
       expect(await lerCard(c, id)).toMatchObject({ nome: "ITEST SLM so o nome", lacrado: true, molde: "M-FICA" });
-      const e = await recusa(c, () => salvaHeader(c, id, { xpto: 1, lacrado: false }));
+      const e = await recusa(c, () => salvaHeader(c, id, { xpto: 1, lacrado: true }));
       expect(e).not.toBeNull();
       expect(e!.code).toBe("P0001");
       expect(e!.message).toMatch(/^header_campo_invalido: xpto$/);
@@ -282,7 +301,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("9) dashboards: comprado sem Ordem — planejado e aprovado contam em Desenvolvimento (MESMA contagem); em_planejamento e NULL ficam em Planejamento", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const col = unica("SLM-DASH");
       for (const origem of ["revenda", "importado"]) {
         const id = await novoCard(c, col, { origem, ordem_criacao_enviada: false });
@@ -321,7 +340,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("10) exportar: status_planejamento/lacrado/molde com os nomes da tela; nível 2 repete o nível 1; chave desconhecida segue recusada", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       type Linha = Record<string, any>;
       const exporta = async (campos: string[], niveis: string[]) =>
         (await um<{ j: { colunas: string[]; niveis: Record<string, Linha[]> } }>(
@@ -347,7 +366,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       const plano = quatro.map((q, i) => ({ q, status: status[i], rotulo: rotulos[i], lacrado: false, molde: null as string | null }));
       if (candidatos[4]) plano.push({ q: candidatos[4], status: "aprovado", rotulo: "Aprovado", lacrado: true, molde: "M-9" });
       else Object.assign(plano[3], { lacrado: true, molde: "M-9" });
-      for (const p of plano) await c.query("update public.modelos set status_planejamento = $2, lacrado = $3, molde = $4 where id = $1", [p.q._modelo_id, p.status, p.lacrado, p.molde]);
+      for (const p of plano) await semJwt(c, () => c.query("update public.modelos set status_planejamento = $2, lacrado = $3, molde = $4 where id = $1", [p.q._modelo_id, p.status, p.lacrado, p.molde]));
       const r = await exporta(["nome", "status_planejamento", "lacrado", "molde"], ["1", "2"]);
       expect(r.colunas).toEqual(["nome", "status_planejamento", "lacrado", "molde"]);
       for (const p of plano) {
@@ -377,7 +396,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("11) Relatório: o eixo etapa_planejamento mostra os nomes da tela (chave crua intacta); nunca 'Planejado'", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const tem = (await um<{ ok: boolean }>(c, "select to_regprocedure('public.relatorio_executar(jsonb)') is not null as ok")).ok;
       expect(tem, "a cópia precisa do motor do Relatório").toBe(true);
       const col = unica("SLM-REL");
@@ -407,7 +426,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("12) anti-drift SQL × TS: os rótulos do Exportar e do Relatório == rotuloStatusPlanejamento(valor)", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const valores = [...STATUS_PLANEJAMENTO.map((s) => s.value), "em_revisao"]; // + valor desconhecido (initcap)
       const col = unica("SLM-DRIFT");
       const ids: Record<string, string> = {};
@@ -458,7 +477,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
 
   it("13) Replicar / Criar card do Plan. Tecido não citam lacrado nem molde (nascem pelo DEFAULT)", async () => {
     await withTx(async (c) => {
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       for (const s of ["public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)", "public._plan_tecido_criar_card_core(uuid,uuid,jsonb)"]) {
         const def = (await um<{ d: string }>(c, "select pg_get_functiondef(to_regprocedure($1)) as d", [s])).d;
         expect(def, s).toBeTruthy();
@@ -506,8 +525,9 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("15) _down: devolve os 5 ANTES; lacrado/molde gravados FICAM; 2ª vez = no-op; texto desconhecido = recusa slm_down", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const id = await novoCard(c, unica("SLM-15"));
+      await lacraSemJwt(c, id);
       await salvaHeader(c, id, { lacrado: true, molde: "M-15" });
       await aplicarArquivo(c, SLM_DOWN);
       expect(await md5Defs(c)).toEqual(ANTES_TODOS);
@@ -519,7 +539,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       const e0 = await recusa(c, () => salvaHeader(c, id, { lacrado: false }));
       expect(e0!.message).toMatch(/header_campo_invalido: lacrado/);
       // texto desconhecido (outra frente mexeu) = recusa e nada muda
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const def = (await um<{ d: string }>(c, "select pg_get_functiondef(to_regprocedure($1)) as d", [SIG_DIM])).d;
       await c.query("SAVEPOINT slm_tamper15");
       await c.query(def.replace("AS $function$\n", "AS $function$\n  -- ITEST\n"));
@@ -537,7 +557,9 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("16) _down_drop: sem o _down recusa; com dado recusa sem a GUC; com a GUC as 2 colunas somem", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
+      // LIFO: com a 470000 (Lacrado) viva, o _down dela vem ANTES (sem ele, o gatilho dela ficaria apontando para uma coluna que sumiu)
+      await voltaLacradoSePreciso(c);
       const existem = async () =>
         (await c.query("select column_name from information_schema.columns where table_schema = 'public' and table_name = 'modelos' and column_name in ('lacrado', 'molde')")).rowCount;
       // 1) sem o _down: recusa
@@ -549,7 +571,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
       // 2) depois do _down, com Lacrado = Sim em algum card: recusa sem a GUC
       await aplicarArquivo(c, SLM_DOWN);
       const id = await novoCard(c, unica("SLM-16"));
-      await c.query("update public.modelos set lacrado = true where id = $1", [id]);
+      await lacraSemJwt(c, id);
       const e2 = await recusa(c, () => aplicarArquivo(c, SLM_DOWN_DROP));
       expect(e2).not.toBeNull();
       expect(e2!.code).toBe("P0001");
@@ -567,7 +589,7 @@ describe.skipIf(!ehBancoLocal())("Status/Lacrado/Molde (20261230110000) - banco"
   it("17) LIFO: com a ida viva, os 4 inversos antigos recusam (P0001, nada muda) e o md5 DEPOIS não está entre os que a guarda aceita", async () => {
     await withTx(async (c) => {
       await voltaE1SePreciso(c, "130000"); // LIFO: a E1 T2 (140000+) vem DEPOIS desta frente e tambem faz o fechamento_travas_down recusar (por outra funcao)
-      await aplicaSlm(c);
+      await aplicaSlmPuro(c);
       const casos: { arquivo: string; sigs: string[] }[] = [
         { arquivo: "supabase/rollback/20261221120000_fechamento_travas_down.sql", sigs: [SIG_SALVAR] },
         { arquivo: "supabase/rollback/20261103120000_mod_kanban_colecao_down.sql", sigs: [SIG_COLECAO, SIG_PRODUCAO] },

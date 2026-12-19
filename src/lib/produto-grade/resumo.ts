@@ -11,6 +11,11 @@ export type ResultadoLinha = {
   /** `ok` + `enviou:false` = tudo o que a pessoa mexeu estava travado/sem permissão: nada foi ao servidor. */
   enviou?: boolean;
   omitidas?: OmissaoProduto[];
+  /**
+   * `erro` que o banco recusou por causa do LACRE (o produto foi fechado antes do Salvar). O rascunho da grade dessa linha sai sozinho quando a lista relê o lacre,
+   * então o alerta vermelho da linha já não existe: o resumo conta o que houve em vez de mandar olhar a linha.
+   */
+  lacrado?: boolean;
 };
 
 export type ResumoSalvar = { tom: "sucesso" | "aviso" | "erro"; texto: string; detalhe?: string };
@@ -26,8 +31,9 @@ function listar(itens: readonly string[]): string {
 export function resumoSalvar(rs: readonly ResultadoLinha[]): ResumoSalvar {
   const salvos = rs.filter((r) => r.tipo === "ok" && r.enviou !== false).length;
   const conflitos = rs.filter((r) => r.tipo === "conflito").length;
-  const erros = rs.filter((r) => r.tipo === "erro").length;
-  const falhas = conflitos + erros;
+  const recusadosPeloLacre = rs.filter((r) => r.tipo === "erro" && r.lacrado === true);
+  const erros = rs.filter((r) => r.tipo === "erro" && r.lacrado !== true).length;
+  const falhas = conflitos + erros + recusadosPeloLacre.length;
   const travadas = rs.flatMap((r) =>
     (r.omitidas ?? []).filter((o) => o.motivo === "travada").map((o) => `${r.nome} (${o.rotulo})`),
   );
@@ -36,6 +42,12 @@ export function resumoSalvar(rs: readonly ResultadoLinha[]): ResumoSalvar {
   if (conflitos > 0) {
     partes.push(
       `${plural(conflitos, "produto foi salvo", "produtos foram salvos")} por outra pessoa antes: a linha foi atualizada — confira as suas alterações e salve de novo.`,
+    );
+  }
+  if (recusadosPeloLacre.length > 0) {
+    const n = recusadosPeloLacre.length;
+    partes.push(
+      `${plural(n, "produto foi fechado (lacrado)", "produtos foram fechados (lacrados)")} antes do Salvar e a grade ${n === 1 ? "voltou" : "de cada um voltou"} ao valor salvo: ${listar(recusadosPeloLacre.map((r) => r.nome))}.`,
     );
   }
   if (erros > 0)

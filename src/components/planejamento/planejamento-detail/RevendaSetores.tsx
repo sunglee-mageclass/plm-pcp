@@ -338,8 +338,11 @@ export function ProdutoImportadoSecao({ gc, numero, navigate }: {
 /** Seção "Grade" cor×tamanho do card COMPRADO (revenda e importado — F3.4, decisão F3 #4: a fonte ÚNICA da grade do
  *  comprado). Edita o rascunho de `useGradeComprado`; o Salvar grava (revenda: `salvar_grade_revenda`; importado: junto
  *  com o BOM — plano F3.4 §3). `motivoSomenteLeitura`: texto do porquê de não editar (ou null = editável). */
-export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = null, motivoSemProduto = null, tamanhoTipo }: {
+export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = null, motivoSemProduto = null, tamanhoTipo, avisoGradeLacrada = null }: {
   gc: GradeComprado; numero?: number; selo?: ReactNode; motivoSomenteLeitura?: string | null;
+  /** Lacrado (dez/2026, Task 6) — o card está FECHADO: a grade cor × tamanho do comprado fica travada (campos desabilitados E o handler barra) e este texto aparece no lugar do motivo. Separado do
+   *  `motivoSomenteLeitura` de propósito: aquele também alimenta o texto do "sem produto vinculado". `null`/omitido = comportamento de sempre. */
+  avisoGradeLacrada?: string | null;
   /** Fix minors (M1) — motivo do "sem produto vinculado" QUANDO ele realmente impede criar o produto por aqui (ex.:
    *  ficha travada no importado). `null`/omitido = mantém o texto genérico "salve para criar" — cobre o caso comum
    *  (card recém-criado, sem OC ainda) E a troca de Origem pendente (é O PRÓPRIO Salvar do Planejamento que cria o
@@ -408,7 +411,9 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
               ) : (
                 <>
                   {motivoSomenteLeitura && <p className="text-xs text-muted-foreground">{motivoSomenteLeitura}</p>}
-                  <fieldset disabled={!!motivoSomenteLeitura} className="contents">
+                  {/* Quem só lê a grade (`motivoSomenteLeitura`) já vê o motivo dela; "reabra o lacrado" só serve a quem editaria. A trava (fieldset) vale para todos. */}
+                  {avisoGradeLacrada && !motivoSomenteLeitura && <p data-testid="aviso-grade-lacrada" className="text-xs text-muted-foreground">{avisoGradeLacrada}</p>}
+                  <fieldset disabled={!!motivoSomenteLeitura || !!avisoGradeLacrada} className="contents">
                     <div className="overflow-x-auto rounded-md border">
                       <table className="w-full text-sm">
                         <thead className="bg-muted/50 text-left">
@@ -435,7 +440,7 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
                                     className="h-8 w-20 text-right ml-auto"
                                     value={gradeRevenda[v.ordem]?.[t] ?? 0}
                                     data-colab-path={`grade-revenda:${v.ordem}:${t}`}
-                                    onChange={(e) => setCelulaGradeRevenda(v.ordem, t, Number(e.target.value) || 0)}
+                                    onChange={(e) => { if (motivoSomenteLeitura || avisoGradeLacrada) return; setCelulaGradeRevenda(v.ordem, t, Number(e.target.value) || 0); }}
                                   />
                                 </td>
                               ))}

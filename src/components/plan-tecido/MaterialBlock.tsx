@@ -24,6 +24,8 @@ import { ocultarNoMaterial, acharOculta, desocultarNoMaterial } from "@/lib/plan
 import { comPc, estadoDaCorPt, naoUsada, promoverLimpa } from "@/lib/plan-tecido/grade-cor";
 import { CLASSE_ESTADO, textoEstado, type EstadoGrade } from "@/lib/grade-sobra";
 import { temDistribuicao } from "@/lib/distribuicao-produto";
+import { linhaTemPeca, textoGradeLacrada, textoMotivoCorLacrada, type Lacre } from "@/lib/lacrado";
+import { motivoCorTecido1Pt, motivoRemoverCoresPt } from "@/lib/plan-tecido/grade-lacrada";
 
 type VarRow = { id: string; artigo_id: string; nome_variante: string | null; codigo_variante: string | null; cor_id: string | null; cor_apelido_id: string | null; cor: { nome: string | null } | null; apelido: { nome: string | null } | null };
 
@@ -40,9 +42,12 @@ const SEM_NOME = () => null;
 const DATA_CRUA = (iso: string) => iso.slice(0, 10);
 const OK_ESTADO: EstadoGrade = { tipo: "ok" };
 
-export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, readOnly = false, variantesGrupo, dist, acaoExtra, comCard = true, grade, estadoUi }: { material: PtMaterial; onChange: (m: PtMaterial) => void; onRemove: () => void; laneCategoriaId?: string | null; paleta?: { artigo_id: string; papel: string }[]; readOnly?: boolean; variantesGrupo?: PtVariante[];
+export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, readOnly = false, lacre, variantesGrupo, dist, acaoExtra, comCard = true, grade, estadoUi }: { material: PtMaterial; onChange: (m: PtMaterial) => void; onRemove: () => void; laneCategoriaId?: string | null; paleta?: { artigo_id: string; papel: string }[]; readOnly?: boolean; variantesGrupo?: PtVariante[];
   /** Distribuição por produto (só com o módulo): `t1` = cores do Tecido 1 do card (p/ o "atende a" dos demais blocos). */
   dist?: { ligado: boolean; t1?: PtVariante[] };
+  /** Produto LACRADO (dez/2026): trava SÓ a grade do Tecido 1 — o pç de cada cor (também o da "do grupo"), tirar/ocultar a cor que tem grade (ou que, ao sair, mudaria a posição de uma que tem), tirar o bloco e tirar
+   *  substituto/divergentes que derrubam cor com grade. O tecido, o consumo, o loss e o "+ adicionar cor" (cor nova, sem peças) seguem livres. Só vale para o bloco do Tecido 1; ausente = aberto. */
+  lacre?: Lacre;
   /** Ação extra na linha de ações (o "Distribuir por loja" do Tecido 1) — aparece também com o bloco travado. */
   acaoExtra?: ReactNode;
   /** A vaga tem card (modelo)? Só então o aviso do prod #9 manda "ajuste no Planejamento" (vaga sem card não tem card lá). */
@@ -58,6 +63,9 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
   // Distribuição por produto (spec R4/R14): só com o módulo. Tecido 1 = pç só leitura quando distribuído; demais blocos
   // (forro/Tecido 2…) = "atende a", com o pç = soma das cores atendidas (derivado pela normalização do PlanTecidoSheet).
   const ehT1 = material.tipo === "tecido" && Number(material.numero) === 1;
+  // Lacrado: a grade do Tecido 1 travada (`textoLacre` = o aviso de sempre, também no `title` dos campos desabilitados).
+  const lacrado = ehT1 && lacre?.lacrado === true;
+  const textoLacre = lacrado ? textoGradeLacrada({ porNome: lacre?.porNome ?? null }) : null;
   const gradeCtx = { proporcoes: grade?.proporcoes ?? null, tamanho_tipo: grade?.tamanho_tipo ?? null };
   const tamanhosGrade = grade?.tamanhos ?? [];
   // E1 delta da sobra: o ESTADO da cor do Tecido 1 (`estadoDaCorPt`: 5 mensagens em ordem fixa) e o texto dele. Só o Tecido 1 tem grade própria; fantasma/forro = "ok".
@@ -137,7 +145,7 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
 
   // ao escolher o tecido, cada cor do plano que casa (por cor base) vira a variante REAL do artigo
   useEffect(() => {
-    if (readOnly) return; // travado (enviado à Explosão): não emite onChange (evita sujar o card)
+    if (readOnly || lacrado) return; // travado (enviado à Explosão): não emite onChange (evita sujar o card). Lacrado: o dedup renumeraria/juntaria cores da grade travada.
     if (!material.artigo_id || variantesArtigo.length === 0) return;
     let changed = false;
     const next = material.variantes.map((v) => {
@@ -343,7 +351,11 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             <option value="">{`Escolher ${rotulo}…`}</option>
             {artigosVisiveis.map((a) => { const f = fornecedorDe(a.id); return (<option key={a.id} value={a.id}>{a.nome}{f ? ` · ${f}` : ""}{a.unidade_medida === "kg" ? " [kg]" : ""}</option>); })}
           </select>
-          {!readOnly && <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={onRemove}><X className="h-3 w-3" /></Button>}
+          {!readOnly && (() => {
+            // Lacrado: o bloco do Tecido 1 que tem peças na grade não sai (levaria a grade junto).
+            const travaRemover = lacrado && material.variantes.some((v) => linhaTemPeca({ variante_numero: v.ordem, grades: v.grades, grade_total: v.grade_total }));
+            return <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={onRemove} disabled={travaRemover} title={travaRemover ? textoLacre ?? undefined : undefined}><X className="h-3 w-3" /></Button>;
+          })()}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           {categoriaNome && (
@@ -383,9 +395,16 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
               {artigoIdsExtra.map((id) => (
                 <Badge key={id} variant="secondary" className="gap-1">
                   {artigoMap.get(id)?.nome ?? id}
-                  <button type="button" aria-label="Remover" className="ml-0.5 hover:text-destructive" onClick={() => removerSubstituto(id)}>
-                    <X className="h-3 w-3" />
-                  </button>
+                  {(() => {
+                    // Lacrado: tirar o substituto derruba as cores dele; se alguma tem grade (ou muda a posição de uma que tem), não sai.
+                    const motivoSub = lacrado ? motivoRemoverCoresPt(material, material.variantes.filter((v) => (v.variante_artigo_id ?? null) === id)) : null;
+                    return (
+                      <button type="button" aria-label="Remover" disabled={motivoSub !== null} title={motivoSub ? textoMotivoCorLacrada(motivoSub) : undefined}
+                        className="ml-0.5 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-inherit" onClick={() => removerSubstituto(id)}>
+                        <X className="h-3 w-3" />
+                      </button>
+                    );
+                  })()}
                 </Badge>
               ))}
               {substitutoOptions.length > 0 && (
@@ -455,9 +474,9 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             // à direita, junto do campo pç) já cumpre esse papel. O AVISO "não atende nenhuma cor" (abaixo) fica.
             // Avisos (alerta vermelho): divergente, soma de tamanhos, não atende nenhuma cor.
             const avisos: string[] = [];
-            if (div) avisos.push("Cor nao existe nas variantes do tecido (divergente)");
+            if (div) avisos.push("Cor não existe nas variantes do tecido (divergente)");
             if (somaTam !== null && !explicadoPelaSobra(estado)) avisos.push(`Os tamanhos somam ${somaTam} — ${ondeAjustarTamanhos}`);
-            if (!fantasma && atendimento && servidas.length === 0) avisos.push("Nao atende nenhuma cor do Tecido 1");
+            if (!fantasma && atendimento && servidas.length === 0) avisos.push("Não atende nenhuma cor do Tecido 1");
             // E1 (rodada 1, I3): "não usada" é só a DICA de uma cor sem peças — ocupa o selo principal SOMENTE quando nenhum outro selo se aplica
             // (a linha já está apagadinha). Nunca entra nos extras: cor recém-adicionada (0 pç, "planejada") ou 0 pç de bloco com mais de um tecido não
             // ganha o triângulo VERMELHO "+N" por isso. "Digite as peças" só no Tecido 1: no forro/Tecido 2 o pç é derivado das cores que ele atende.
@@ -550,7 +569,7 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                         <Lock className="h-3 w-3 text-muted-foreground" />{v.grade_total ?? 0}
                       </span>
                     ) : (
-                      <NumberInput disabled={readOnly} integer blankZero placeholder="0" className="h-7 w-12 text-right" value={fantasma ? 0 : (v.grade_total ?? 0)} data-colab-path={fantasma ? undefined : `pt-grade:${material.id ?? `${material.tipo}#${material.numero}`}:${varKey(v)}`} onChange={(e) => fantasma ? promoverFantasma(v, Number(e.target.value) || 0) : setGrade(v, Number(e.target.value) || 0)} />
+                      <NumberInput disabled={readOnly || lacrado} title={textoLacre ?? undefined} integer blankZero placeholder="0" className="h-7 w-12 text-right" value={fantasma ? 0 : (v.grade_total ?? 0)} data-colab-path={fantasma ? undefined : `pt-grade:${material.id ?? `${material.tipo}#${material.numero}`}:${varKey(v)}`} onChange={(e) => fantasma ? promoverFantasma(v, Number(e.target.value) || 0) : setGrade(v, Number(e.target.value) || 0)} />
                     )}
                     <span className="w-4 text-[9px] text-muted-foreground">pç</span>
                   </span>
@@ -561,9 +580,11 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
                 </span>
                 {/* Botão X (ocultar cor) no FIM da linha, à DIREITA (como era originalmente), centralizado
                     na vertical. readOnly/fantasma = espaçador de mesma largura (alinhamento). */}
-                {!readOnly && !fantasma ? (
-                  <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" onClick={() => ocultarVariante(v)} title="Ocultar cor neste produto" aria-label="Ocultar cor neste produto"><X className="h-3 w-3" /></Button>
-                ) : (
+                {!readOnly && !fantasma ? (() => {
+                  // Lacrado: a cor que tem grade (ou que, ao sair, mudaria a posição de uma que tem) não oculta — a MESMA regra de `motivoCorLacrada`.
+                  const motivoCor = lacrado ? motivoCorTecido1Pt(material, v) : null;
+                  return <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" onClick={() => ocultarVariante(v)} disabled={motivoCor !== null} title={motivoCor ? textoMotivoCorLacrada(motivoCor) : "Ocultar cor neste produto"} aria-label="Ocultar cor neste produto"><X className="h-3 w-3" /></Button>;
+                })() : (
                   <span className="w-5 shrink-0" aria-hidden />
                 )}
               </div>
@@ -640,9 +661,11 @@ export function MaterialBlock({ material, onChange, onRemove, laneCategoriaId, r
             )}
             {/* Distribuição por produto: "Distribuir por loja" (só Tecido 1) — também travado (abre só leitura, P-22). */}
             {acaoExtra}
-            {!readOnly && temDivergentes && (
-              <Button variant="ghost" size="sm" className="h-7 gap-1 text-[11px] text-red-600 hover:text-red-700" onClick={removerDivergentes}><AlertTriangle className="h-3 w-3" />remover divergentes</Button>
-            )}
+            {!readOnly && temDivergentes && (() => {
+                // Lacrado: tirar as divergentes derruba cor que tem grade (ou muda a posição de uma que tem)? Então não tira.
+                const motivoDiv = lacrado ? motivoRemoverCoresPt(material, material.variantes.filter(divergente)) : null;
+                return <Button variant="ghost" size="sm" className="h-7 gap-1 text-[11px] text-red-600 hover:text-red-700" onClick={removerDivergentes} disabled={motivoDiv !== null} title={motivoDiv ? textoMotivoCorLacrada(motivoDiv) : undefined}><AlertTriangle className="h-3 w-3" />remover divergentes</Button>;
+              })()}
           </div>
         )}
 
