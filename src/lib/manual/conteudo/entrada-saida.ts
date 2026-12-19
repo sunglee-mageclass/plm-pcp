@@ -34,7 +34,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
         p("Na Explosão, “A separar/enviar” de aviamento e de insumo chega vazio. Vazio quer dizer que ninguém conferiu. 0 quer dizer “conferi e não vai”. O sistema não preenche nada sozinho: só você (ou o botão “Usar planejada”) coloca o número."),
         p("Dá para salvar com linhas vazias e voltar depois. Só o envio para o PCP exige tudo informado: com linha vazia, a janela de confirmação lista as linhas que faltam e o botão de enviar não aparece."),
         p("Em produto que já foi enviado para o PCP, não dá para trocar um número informado por vazio. Se o item não vai mais, digite 0."),
-        p("O estoque baixa só o que foi informado. 0 baixa 0, e linha vazia não baixa nada."),
+        p("O estoque baixa só o que foi informado, quando o produto é enviado para o PCP. 0 baixa 0, e linha vazia não baixa nada. Exceção: o insumo de um produto de revenda ou importado sai do estoque pelas peças recebidas, até o envio para o PCP."),
         p("Cada vez que o Salvar muda um “A separar/enviar”, a mudança vai para a Auditoria, com quem fez e quando."),
         p("Só os produtos que chegam à Explosão vêm vazios. O que já estava preenchido continua como está."),
       ] },
@@ -58,7 +58,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
       { campo: "revenda", rotulo: "Enviar um produto de revenda", ajuda: [
         p("Produtos de revenda (peças prontas compradas) precisam passar pela Explosão para chegar ao CQ, mesmo quando não há nada a separar. Abra o produto e clique em “Enviar para PCP” — o botão libera mesmo sem metragem de tecido."),
         p("Se a revenda tem linha de aviamento ou de insumo, ela também precisa ser informada (0 se não vai). Linha vazia bloqueia o envio como em qualquer produto."),
-        p("Para os produtos de fabricação própria, quando metragem, aviamentos e insumos estão todos vazios ou em 0, aparece “Nada a separar” e o envio fica bloqueado (não há o que cortar)."),
+        p("Para os produtos de fabricação própria, quando nenhuma linha falta conferir e metragem, aviamentos e insumos estão todos em 0, aparece “Nada a separar” e o envio fica bloqueado (não há o que cortar). Se ainda houver linha vazia, a janela mostra primeiro as linhas que faltam."),
       ] },
       { campo: "reprocessar", rotulo: "Completar um corte que faltou estoque", quando: "só admin da loja", ajuda: [
         p("Quando um corte é enviado mas faltou tecido para alguma variante, o produto fica marcado “Faltou estoque” e o déficit é registrado. Assim que o tecido chega, o sistema completa a baixa sozinho."),
@@ -90,6 +90,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
       { campo: "insumos_enviar", rotulo: "Insumos a enviar", ajuda: [
         p("A quantidade de cada insumo (etiquetas, embalagens) a enviar. A “Qtd necessária” é consumo por peça × peças × (1 + perda). Quando o insumo é vinculado a um tamanho, contam só as peças daquele tamanho. Nesse caso, a tela mostra um aviso quando o tamanho está fora da grade."),
         p("O campo “A enviar” é editável e chega vazio. O que você informa nele é o que sai do estoque: só ele dá baixa. 0 quer dizer “conferi e não vai”."),
+        p("Exceção: no insumo de revenda ou importado, até o envio para o PCP a saída do estoque é pelas peças recebidas."),
       ] },
       { campo: "ficha_impressa", rotulo: "O que sai nas fichas impressas", ajuda: [
         p("Nas fichas impressas, a coluna “Quantidade Planejada” de aviamento e de insumo já conta a perda. A coluna “Quantidade a Enviar” mostra o que foi conferido na Explosão."),

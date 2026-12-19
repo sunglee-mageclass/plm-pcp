@@ -111,6 +111,8 @@ describe("Manual — Explosão › Como usar: a quantidade necessária conta a p
   it("'Vazio, 0 e conferido': só o produto que chega à Explosão vem vazio — o que já estava preenchido continua como está", () => {
     const a = ajuda(EXP, "como-usar", "conferencia");
     expect(a).toMatch(/Só os produtos que chegam à Explosão vêm vazios/);
+    // exceção real do estoque de insumo (revenda/importado saem pelas peças recebidas até o envio ao PCP): a regra "só o informado baixa" não pode ser dita sem ela
+    expect(a).toMatch(/insumo de um produto de revenda ou importado sai do estoque pelas peças recebidas, até o envio para o PCP/);
     expect(a).toMatch(/O que já estava preenchido continua como está/);
   });
 
@@ -182,10 +184,13 @@ describe("Manual — Explosão › revenda, 'Nada a separar' e as fichas impress
     expect(a).toMatch(/Linha vazia bloqueia o envio/);
   });
 
-  it("'Nada a separar' vale quando metragem, aviamentos e insumos estão todos vazios ou em 0", () => {
+  it("'Nada a separar' só aparece com tudo conferido e tudo em 0 (linha vazia mostra 'Faltam conferir')", () => {
     const a = ajuda(EXP, "como-usar", "revenda");
-    expect(a).toMatch(/todos vazios ou em 0/);
+    // O diálogo do envio olha ANTES "falta conferir" (T15): linha vazia mostra "Faltam conferir", nunca "Nada a separar". "Nada a separar" = tudo conferido e tudo 0.
+    expect(a).toMatch(/nenhuma linha falta conferir e metragem, aviamentos e insumos estão todos em 0/);
     expect(a).toMatch(/Nada a separar/);
+    expect(a).not.toMatch(/todos vazios/);
+    expect(a).toMatch(/Se ainda houver linha vazia, a janela mostra primeiro as linhas que faltam/);
   });
 
   it("os três blocos de referência: a necessidade conta a perda, o 'A separar/enviar' é digitado e só ele baixa", () => {
@@ -204,6 +209,7 @@ describe("Manual — Explosão › revenda, 'Nada a separar' e as fichas impress
     expect(ins).toMatch(/fora da grade/);
     expect(ins).toMatch(/só ele dá baixa/);
     expect(ins).toMatch(/0 quer dizer “conferi e não vai”/);
+    expect(ins).toMatch(/no insumo de revenda ou importado, até o envio para o PCP a saída do estoque é pelas peças recebidas/);
   });
 
   it("fichas: a 'Quantidade Planejada' conta a perda; o 'a enviar' que ninguém informou sai em branco, o 0 sai 0,00 e antes da Explosão a coluna sai em branco", () => {
@@ -332,7 +338,9 @@ describe("Manual — % Loss padrão da loja (Config da Loja): só linhas novas",
     expect(itens).toMatch(/produto novo/);
     expect(itens).toMatch(/Criar vários cards/);
     expect(itens).toMatch(/Plan\. Tecido/);
-    expect(itens).toMatch(/importação de planilha/);
+    expect(itens).toMatch(/“\+ tecido” e “\+ forro”/);
+    expect(itens).toMatch(/card criado pelo Plan\. Tecido ou num produto vindo de importação de planilha/);
+    expect(itens).not.toMatch(/o material de um card criado/);
   });
 
   it("'Aplicar tecido' e 'Aplicar forro' mantêm o % de quem já tinha material; o padrão só entra em linha nova", () => {
