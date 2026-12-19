@@ -104,6 +104,9 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(t).toMatch(/Produto fechado não pode ser excluído/);
     expect(t).toMatch(/Excluir em lote/);
     expect(t).toMatch(/Limpar slot/);
+    // o produto COMPRADO (Acabado/Importado) também: o “Excluir produto” do menu “Mais ações” da tela dele fica em cinza, mesmo sem OC (510000, item D)
+    expect(t).toMatch(/Produto Acabado e Importado\) vale o mesmo na tela do próprio produto, mesmo sem Ordem de Compra/);
+    expect(t).toMatch(/“Excluir produto” do menu “Mais ações” fica em cinza/);
     expect(t).toMatch(/Reabra o lacrado antes/);
     expect(t).toMatch(/Se outra pessoa fechar o produto enquanto você edita/);
     expect(t).toMatch(/o resto do que você digitou continua na tela/);
