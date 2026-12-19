@@ -51,7 +51,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
           "Mudou a grade: o número informado não muda sozinho. Só a “Qtd necessária” muda. Confira de novo se o número ainda serve.",
           "Aviamento ou insumo novo, ou de outra cor: a linha nova chega vazia e precisa ser informada.",
           "Saiu um aviamento ou um insumo da ficha: a linha some da Explosão e o que estava informado nela fica na Auditoria.",
-          "Se o mesmo aviamento (na mesma cor) ou o mesmo insumo está em mais de uma linha e o número dessas linhas muda, elas voltam vazias para você informar de novo, e o número antigo fica na Auditoria. Se o produto já foi cortado, o total informado vai para a primeira linha e as outras ficam em 0.",
+          "Se o mesmo aviamento (na mesma cor) ou o mesmo insumo está em mais de uma linha e a quantidade de linhas dele muda, elas voltam vazias para você informar de novo, e o número antigo fica na Auditoria. Se o produto já foi cortado, o total informado vai para a primeira linha e as outras ficam em 0.",
           "O produto foi devolvido com “Devolver ao Desenvolvimento” e enviado de novo antes de ir para o PCP: tudo chega vazio outra vez, e o que estava informado fica na Auditoria.",
         ] },
         p("O tecido não muda de regra: a metragem a enviar segue como antes e não entra na regra de linha vazia."),

@@ -317,7 +317,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "enviar_explosao", rotulo: "Enviar à Explosão", ajuda: [
         p("Envia o produto para o corte/estoque. A partir daí, os campos vindos do Desenvolvimento ficam travados (o botão “Editar” os destrava de novo). Se faltar algum requisito, o “i” ao lado mostra o que falta."),
         p("Mudar a ficha com “Editar” depois do envio não apaga o que já foi informado na Explosão nas linhas que continuam na ficha. As linhas novas chegam vazias e precisam ser informadas lá."),
-        p("Há uma exceção. Se o mesmo aviamento ou insumo está em mais de uma linha e o número dessas linhas muda, elas voltam vazias para conferir de novo, e o número antigo fica na Auditoria. Se o produto já foi cortado, o total vai para a primeira linha."),
+        p("Há uma exceção. Se o mesmo aviamento ou insumo está em mais de uma linha e a quantidade de linhas dele muda, elas voltam vazias para conferir de novo, e o número antigo fica na Auditoria. Se o produto já foi cortado, o total vai para a primeira linha."),
         p("Veja “Mudou o produto depois de ele chegar à Explosão”, no Manual da Explosão."),
       ] },
       { campo: "menu_mais", rotulo: "Menu ⋯ (Duplicar · Importar dados · Ficha Técnica · Histórico · Cancelar Ordem)", ajuda: [p("Duplicar cria uma cópia (ou nova versão) do produto; Importar dados copia a ficha de outro produto como rascunho; Ficha Técnica abre a impressão; Histórico abre a linha do tempo do produto (veja “Histórico do card”, logo abaixo); Cancelar Ordem devolve o produto ao planejamento.")] },
