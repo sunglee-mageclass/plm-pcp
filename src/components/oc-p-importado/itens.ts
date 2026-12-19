@@ -12,6 +12,8 @@
 import { cadeiaValores } from "@/lib/produto-acabado";
 import { fontesDeProduto } from "@/lib/foto-principal";
 import { payloadDataNota } from "@/lib/nota-entrada";
+import { lacreDaLinha, type Lacre } from "@/lib/lacrado";
+import { gradeComPedidaDaBase } from "@/lib/lacrado-oc";
 import { novoTempId, pathCelulaItem, CAMPOS_GRADE_PA } from "@/components/oc-p-acabado/itens";
 import type { CabecalhoImpDraft, EtapaDraft, GradeDetalhe, OcImportadoStatus, VarianteDraft } from "./shared";
 import type { MoedasCampos } from "@/lib/moeda-campo";
@@ -60,13 +62,15 @@ export type ItemOcImp = {
   // Só exibição (do produto vinculado).
   produtoRef: string | null;
   fotoPath: string | null;
+  /** Lacre do card do produto (só leitura, SEMPRE do servidor): lacrado = a pedida e a quantidade total do item ficam travadas (migration 20261231510000). */
+  lacre: Lacre;
   /** [#17 Onda 2] Moeda-RÓTULO escolhida por campo de valor (valor unit./transporte). SÓ UI: não vai no Salvar, não entra no merge e não muda conta
    *  alguma (a conversão segue as cotações do cabeçalho/etapas). Ausente = sem escolha → segue o slot do cabeçalho. Ver `@/lib/moeda-campo`. */
   moedas?: MoedasCampos;
 };
 
 /** O item SEM a grade e sem o que é do servidor/exibição: é o que o `mergeLinhas` compara (a grade funde por CÉLULA à parte). */
-export type ItemLinha = Omit<ItemOcImp, "grade" | "status" | "doProduto" | "produtoRef" | "fotoPath" | "custo_unitario_landed_real" | "moedas">;
+export type ItemLinha = Omit<ItemOcImp, "grade" | "status" | "doProduto" | "produtoRef" | "fotoPath" | "custo_unitario_landed_real" | "moedas" | "lacre">;
 
 const str = (v: unknown): string => (v == null ? "" : String(v));
 const num = (v: unknown): number => Number(v) || 0;
@@ -89,7 +93,7 @@ function normalizaProporcao(v: unknown): Record<string, number> {
   return out;
 }
 
-/** Linha de `ocs_importado_itens` (com o embed opcional `produto:produto_importado_id(ref, foto_url, modelo:modelo_id(<4 colunas de foto>))`) → item do rascunho. */
+/** Linha de `ocs_importado_itens` (com o embed opcional `produto:produto_importado_id(ref, foto_url, modelo:modelo_id(<4 colunas de foto>, lacrado, lacrado_por_nome))`) → item do rascunho. */
 export function itemDeRow(row: any): ItemOcImp {
   const id = String(row.id);
   return {
@@ -122,6 +126,7 @@ export function itemDeRow(row: any): ItemOcImp {
     produtoRef: row.produto?.ref ?? null,
     // A foto do produto = a própria (`foto_url`, bucket `modelos`; a antiga em `oc-tecido` conta como ausente) ou, sem ela, a hierarquia do card espelho — `fontesDeProduto`.
     fotoPath: fontesDeProduto(row.produto?.foto_url, row.produto?.modelo),
+    lacre: lacreDaLinha(row.produto?.modelo),
   };
 }
 
@@ -138,7 +143,7 @@ export function itemAvulsoVazio(): ItemOcImp {
     valor_unitario_m1: 0, peso_kg: 0, transporte_m2: 0, desconto_pct: 0,
     grade: {}, status: "encomendado", custo_unitario_landed_real: 0,
     data_entrega: "", nota_fiscal: "", responsavel_recebimento_id: null, devolucao: "", revisao: "",
-    produtoRef: null, fotoPath: null,
+    produtoRef: null, fotoPath: null, lacre: lacreDaLinha(null),
   };
 }
 
@@ -203,9 +208,14 @@ export function etapasParaPayload(etapas: ReadonlyArray<EtapaDraft>): Record<str
   }));
 }
 
-/** Um item no `_itens` do Salvar. Pendente do picker = só `{produto_importado_id, do_produto:true}` (o servidor monta). Landed/status: nunca vão. */
-export function itemParaPayload(i: ItemOcImp): Record<string, unknown> {
+/**
+ * Um item no `_itens` do Salvar. Pendente do picker = só `{produto_importado_id, do_produto:true}` (o servidor monta). Landed/status: nunca vão.
+ * Item de produto LACRADO (`base` = o mesmo item como veio do servidor): a pedida e a quantidade total vão como o servidor tem — o banco recusa o Salvar
+ * inteiro se mudarem (`lacrado_pedido_travado`) — e as variantes e a proporção também (o banco as aceita, mas a tela as trava junto com a pedida); recebida, defeito, valores, peso, transporte e o resto seguem o que a pessoa digitou.
+ */
+export function itemParaPayload(i: ItemOcImp, base?: ItemOcImp | null): Record<string, unknown> {
   if (i.doProduto && !i.id) return { produto_importado_id: i.produto_importado_id, do_produto: true };
+  const travado = i.lacre.lacrado && !!i.id && !!base && base.id === i.id;
   return {
     ...(i.id ? { id: i.id } : {}),
     produto_importado_id: i.produto_importado_id,
@@ -216,14 +226,14 @@ export function itemParaPayload(i: ItemOcImp): Record<string, unknown> {
     subcategoria2_id: i.subcategoria2_id,
     ref_fornecedor: i.ref_fornecedor || null,
     composicao: i.composicao || null,
-    grade_proporcao: i.grade_proporcao,
-    variantes: i.variantes,
-    qtd_total: i.qtd_total,
+    grade_proporcao: travado ? base!.grade_proporcao : i.grade_proporcao,
+    variantes: travado ? base!.variantes : i.variantes,
+    qtd_total: travado ? base!.qtd_total : i.qtd_total,
     valor_unitario_m1: i.valor_unitario_m1,
     peso_kg: i.peso_kg,
     transporte_m2: i.transporte_m2,
     desconto_pct: i.desconto_pct,
-    grade_detalhe: i.grade,
+    grade_detalhe: travado ? gradeComPedidaDaBase(i.grade, base!.grade) : i.grade,
     // [#16 Onda 2] recebimento do produto grava no Salvar (vazio = limpa). NÃO recebe: o estado do item e o CAD/CQ são só do "Marcar como recebido".
     data_entrega: i.data_entrega || null,
     nota_fiscal: i.nota_fiscal || null,
@@ -233,7 +243,9 @@ export function itemParaPayload(i: ItemOcImp): Record<string, unknown> {
   };
 }
 
-export const itensParaPayload = (itens: ReadonlyArray<ItemOcImp>): Record<string, unknown>[] => itens.map(itemParaPayload);
+/** `bases` = os itens como o servidor os tem (a última leitura): serve ao item lacrado (ver `itemParaPayload`). */
+export const itensParaPayload = (itens: ReadonlyArray<ItemOcImp>, bases?: ReadonlyArray<ItemOcImp> | null): Record<string, unknown>[] =>
+  itens.map((i) => itemParaPayload(i, i.id ? (bases ?? []).find((b) => b.id === i.id) ?? null : null));
 
 /** `_dados` do Receber: o cabeçalho + as chaves `item_*` do produto que está sendo recebido. */
 export function dadosDoRecebimento(d: CabecalhoImpDraft, item: ItemOcImp): Record<string, unknown> {

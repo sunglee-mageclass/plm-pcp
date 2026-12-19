@@ -18,6 +18,7 @@ import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoGradeLacrada } from "@/lib/lacrado";
+import { textoCardLacradoNaoExclui, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -882,7 +883,28 @@ export function textoRecusaLacrado(code: string, msg: string, detalhe?: string |
 }
 export function mensagemLacrado(e: unknown): string | null {
   const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  const pedido = textoRecusaLacradoDoProduto(getCode(e), getMessage(e), typeof detalhe === "string" ? detalhe : null, typeof dica === "string" ? dica : null);
+  if (pedido) return pedido;
   return textoRecusaLacrado(getCode(e), getMessage(e), typeof detalhe === "string" ? detalhe : null);
+}
+
+// Lacrado × produto: recusas do banco que trazem o NOME do produto no HINT e quem lacrou no DETAIL (vazio no lacrado antigo). Sem o HINT o texto sai sem o nome.
+//   - `lacrado_pedido_travado` (42501) e `lacrado_pedido_difere` (P0001): pedido da OC do comprado (migration 20261231510000);
+//   - `lacrado_card_excluir` (42501): excluir o card de um produto lacrado.
+export function textoRecusaLacradoDoProduto(code: string, msg: string, detalhe?: string | null, dica?: string | null): string | null {
+  const t = msg.trim();
+  const produto = typeof dica === "string" ? dica.trim() : "";
+  if (code === "42501" && /^lacrado_pedido_travado\b/.test(t)) {
+    const texto = textoPedidoLacrado({ porNome: detalhe ?? null });
+    return produto ? `${produto}: ${texto}` : texto;
+  }
+  if (code === "P0001" && /^lacrado_pedido_difere\b/.test(t)) return textoPedidoDifere(produto);
+  if (code === "42501" && /^lacrado_card_excluir\b/.test(t)) {
+    const texto = textoCardLacradoNaoExclui({ porNome: detalhe ?? null });
+    return produto ? `${produto}: ${texto}` : texto;
+  }
+  return null;
 }
 
 function getCode(e: any): string {

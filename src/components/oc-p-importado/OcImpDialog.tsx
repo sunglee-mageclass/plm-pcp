@@ -4,6 +4,7 @@ import { Check, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { textoPedidoDesfeitoPeloLacre } from "@/lib/lacrado";
 import { printWithImages } from "@/lib/print";
 import { invalidarVencimentos, ROTULO_DATA_NOTA } from "@/lib/nota-entrada";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
@@ -171,6 +172,14 @@ export function OcImpDialog({
   const mudarItem = (tempId: string) => (updater: (it: ItemOcImp) => ItemOcImp) =>
     setItemsTracked((prev) => prev.map((it) => (it.tempId === tempId ? updater(it) : it)));
 
+  // Lacrado (I1): outra pessoa lacrou um produto enquanto esta OC estava aberta. O merge devolveu SÓ a pedida e a quantidade dele ao servidor; aqui o
+  // aviso (1 por produto) e as marcas de "editei" que deixaram de valer (a linha/célula voltou a ser igual à do servidor). O resto do rascunho fica.
+  const avisarPedidoDesfeito = (r: { desfeitos: { nome: string; porNome: string | null }[]; limparCelulas: string[]; limparIds: string[] }) => {
+    for (const c of r.limparCelulas) touchedGradeRef.current.delete(c);
+    for (const id of r.limparIds) touchedItemIdsRef.current.delete(id);
+    for (const d of r.desfeitos) toast.warning(textoPedidoDesfeitoPeloLacre(d.nome, d.porNome));
+  };
+
   const { presentes: presentesColab } = useColabRegistro({
     canal: ocId ? `colab:oc-imp:${ocId}` : null,
     tabela: "ocs_importado",
@@ -261,6 +270,7 @@ export function OcImpDialog({
       fresh: { draft: freshDraft, items: freshItems },
       touched: touchedRef.current, touchedIds: touchedItemIdsRef.current, touchedGrade: touchedGradeRef.current,
     });
+    avisarPedidoDesfeito(r);
     if (!r.mudouDraft && !r.mudouItens && r.conflitos.length === 0 && r.atualizados === 0) {
       // Merge NO-OP (inclui o refetch que o onError do P0409 já processou): não tocar em NENHUM state. Conflitos de LINHA pendentes não
       // foram recalculados, logo não valem mais (o servidor apagou a linha ou o outro reverteu): descarta só esses.
@@ -380,7 +390,7 @@ export function OcImpDialog({
         if (!item?.id || motivo) throw erroValidacao(motivo ?? "Salve a OC para registrar o recebimento deste produto.");
         // Salva as pendências da OC (itens + ETAPAS) E recebe o produto NUMA transação (o "CRITICAL" da inv. 1 garantido pelo servidor).
         const { error } = await supabase.rpc("receber_item_oc_importado" as any, {
-          _oc_id: ocId, _item_id: item.id, _dados: dadosDoRecebimento(d, item), _itens: itensParaPayload(its),
+          _oc_id: ocId, _item_id: item.id, _dados: dadosDoRecebimento(d, item), _itens: itensParaPayload(its, ultimoFreshRef.current?.items),
           _etapas: etapasParaPayload(d.etapas), _rev_base: revRef.current,
         });
         if (error) throw error;
@@ -389,7 +399,7 @@ export function OcImpDialog({
       const { data: savedId, error } = await supabase.rpc("salvar_oc_importado_itens" as any, {
         _id: isEdit ? ocId : null,
         _dados: cabecalhoParaPayload(d),
-        _itens: itensParaPayload(its),
+        _itens: itensParaPayload(its, ultimoFreshRef.current?.items), // produto lacrado: a pedida e a quantidade vão como o servidor tem
         _etapas: etapasParaPayload(d.etapas),        // estado COMPLETO do cronograma (como sempre no importado)
         _rev_base: isEdit ? revRef.current : null,   // P0409 se outra pessoa salvou no meio
       });
@@ -448,6 +458,7 @@ export function OcImpDialog({
             fresh: { draft: freshDraft, items: fresh.itens, status: ((fresh.oc.status as OcImportadoStatus) ?? "encomendado") },
             touched: touchedRef.current, touchedIds: touchedItemIdsRef.current, touchedGrade: touchedGradeRef.current,
           });
+          avisarPedidoDesfeito(r);
           // O retry roda ANTES do re-render: grava o estado MESCLADO nos refs que o mutationFn lê.
           draftLiveRef.current = r.estado.draft;
           itemsLiveRef.current = r.estado.items;
@@ -481,7 +492,7 @@ export function OcImpDialog({
       // A RPC já pode ter regenerado parcelas antes de falhar: invalida o Financeiro também aqui.
       invalidarVencimentos(qc);
       // Recusas do servidor que mudam o que a tela mostra (outra pessoa recebeu/tirou/recebeu a OC): relê.
-      if (ocId && /^(item_recebido_nao_sai|oc_sem_produtos|oc_recebida_nao_adiciona|nao_encontrado)/.test(String(e?.message ?? ""))) {
+      if (ocId && /^(item_recebido_nao_sai|oc_sem_produtos|oc_recebida_nao_adiciona|nao_encontrado|lacrado_pedido_travado)/.test(String(e?.message ?? ""))) {
         qc.invalidateQueries({ queryKey: ["oc-importado", ocId] });
       }
       toast.error(mensagemErro(e, acao.tipo === "receber" ? "Erro ao marcar recebido" : acao.tipo === "tirar" ? "Erro ao tirar da OC" : "Erro ao salvar"));
