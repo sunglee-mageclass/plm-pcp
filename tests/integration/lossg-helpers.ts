@@ -62,8 +62,12 @@ export const LOSSG_ARQUIVOS: Record<LossgId, LossgArquivos> = {
 export interface LossgBloco {
   /** Uma das funções de `MD5` (a que diz "o bloco está vivo"). */
   sentinela: string;
-  /** md5 ANTES (null = função NOVA, criada pelo bloco) e DEPOIS de cada função que o bloco cria/redefine (assinatura completa com `public.`). */
-  MD5: Record<string, { antes: string | null; depois: string }>;
+  /**
+   * md5 ANTES (null = função NOVA, criada pelo bloco) e DEPOIS de cada função que o bloco cria/redefine (assinatura completa com `public.`).
+   * `antes` = o texto da CÓPIA local; `antesOficial` (só quando difere) = o texto OFICIAL das migrations antigas, o de PRODUÇÃO (a cópia, recriada com `supabase db dump`, perdeu as linhas `--` da coluna 0
+   * do corpo: mesma lógica, md5 diferente — molde do commit 520da435). A ida aceita os dois ANTES e o `_down` devolve o oficial.
+   */
+  MD5: Record<string, { antes: string | null; depois: string; antesOficial?: string }>;
   /** GUC de confirmação do `_down_drop` (`SET LOCAL <guc> = 'sim'`), quando o bloco tem `drop`. */
   dropGuc?: string;
 }
@@ -84,8 +88,8 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
   "410000": {
     sentinela: "public._insumos_padrao_aplicar(uuid)",
     MD5: {
-      "public._insumos_padrao_aplicar(uuid)": { antes: "21ef2312ed1e7ac86c6fa931ae5b25d5", depois: "228acfb9554b730969cffc2ddfa6ce85" },
-      "public.salvar_insumos_iniciais(uuid,jsonb)": { antes: "c174ac10e95c1902354d18a2ef80b5e7", depois: "80d8d5086c2a43d77ac84586ea24d8d6" },
+      "public._insumos_padrao_aplicar(uuid)": { antes: "21ef2312ed1e7ac86c6fa931ae5b25d5", antesOficial: "8e51a47dadb9b56970e2903f2bf2624f", depois: "cb43e5a85e9c28487d446d1a8040c097" },
+      "public.salvar_insumos_iniciais(uuid,jsonb)": { antes: "c174ac10e95c1902354d18a2ef80b5e7", antesOficial: "44da042744bc302a7b129201de93aeac", depois: "fc4bfee5ccb47165b5d88116a6458c66" },
     },
   },
   // 420000 (Task 6): a Explosão aceita linha vazia, o envio sem conferência é bloqueado e o Salvar entra na Auditoria. Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_420000.py
@@ -119,8 +123,8 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
     sentinela: "public._estoque_aviamento_core(uuid)",
     MD5: {
       "public._estoque_aviamento_core(uuid)": { antes: "439093c8501001c17e71f283b1dcef92", depois: "aaa258d9ef7969bbdf9dba9e7ca293ba" },
-      "public._estoque_extrato_aviamento_core(uuid,uuid)": { antes: "2c0a9988462d3889f91d6835b3af37e9", depois: "f4d65adbdb769512bb4fac5cce02c1ce" },
-      "public.fn_estoque_mov_log()": { antes: "aa7c26935839b47e1b2afc9f0a764ef7", depois: "b3fb2a26751b8f08b277b4165211819c" },
+      "public._estoque_extrato_aviamento_core(uuid,uuid)": { antes: "2c0a9988462d3889f91d6835b3af37e9", antesOficial: "00759c836dd9ee40a4dcf1db427c9276", depois: "efff7ce7b58ec64a6eb9577440244319" },
+      "public.fn_estoque_mov_log()": { antes: "aa7c26935839b47e1b2afc9f0a764ef7", antesOficial: "b50b96f26df262c55a4a9085e56bbb10", depois: "332edc7b7c05041ae10639ceeb6ad1ba" },
     },
   },
   // 450000 (Task 17): LIGA a chave `_explosao_semente_vazia()` (SELECT false -> SELECT true), DEPOIS do site. Uma função só, sem `drop` (nada é criado). O ANTES = o texto que a 420000 criou (c8ef4d93…, o
@@ -346,8 +350,8 @@ export async function dropLossgSePreciso(c: Client): Promise<void> {
 export function md5LossgSucessor(sig: string, pinado: string, sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS): string[] {
   const chave = sig.startsWith("public.") ? sig : "public." + sig;
   const out = [pinado];
-  const entra = (m: { antes: string | null; depois: string } | undefined) => {
-    if (m && m.antes !== null && out.includes(m.antes) && !out.includes(m.depois)) out.push(m.depois);
+  const entra = (m: { antes: string | null; depois: string; antesOficial?: string } | undefined) => {
+    if (m && m.antes !== null && (out.includes(m.antes) || (m.antesOficial !== undefined && out.includes(m.antesOficial))) && !out.includes(m.depois)) out.push(m.depois);
   };
   for (const id of LOSSG_ORDEM) entra(LOSSG_REG[id]?.MD5[chave]);
   for (const s of sucessoras) entra(s.MD5[chave]); // as sucessoras (outra frente por cima) seguem a cadeia, na ordem do registro
