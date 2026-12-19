@@ -528,8 +528,8 @@ export function useFichaTecnica(a: {
    * Sobra uma janela de ~1 ida e volta (tocar E salvar antes de o refetch do caminho "sem toque" chegar) — a mesma
    * classe de janela do Dev, que nem compara (decisão 8; §5 R7/R20).
    */
-  const aoMudarNoServidor = () => {
-    if (!habilitada) return;
+  const aoMudarNoServidor = (): Promise<void> => {
+    if (!habilitada) return Promise.resolve();
     // Item E (fix round 3, (c)) — ramo SEM toque: invalida INCONDICIONALMENTE, com ou sem prefill pendente
     // (a condição já era só `!colecoesTouchadasRef`, sem olhar `prefillPendenteRef` — nada muda aqui). O
     // refetch disparado por esta invalidação passa pelo efeito de carga do `useFichaBom`, que resolve a
@@ -540,7 +540,7 @@ export function useFichaTecnica(a: {
       // CAD, consumo e grade VELHOS por cima da edição de outra pessoa. Zerado no `aoHidratar` do CAD.
       cadVelhoRef.current = true;
       invalidarBom();
-      return;
+      return Promise.resolve();
     }
     // Item G — save em voo (contador > 0, fix round 3): o eco do UPDATE do header (bump de `rev`) do PRÓPRIO
     // save não confere nem acende "Tecidos & BOM" — só marca que deve invalidar (o `aposSalvar` já invalida
@@ -548,14 +548,66 @@ export function useFichaTecnica(a: {
     // ela entra pela CARGA, não por aqui). Sem isto, a conferência (que compara o BOM ainda velho do servidor
     // com a referência ainda velha) roda e resolve visivelmente ANTES do `bomGravado`/`aposSalvar`, piscando
     // o aviso à toa.
-    if (saveEmVooContadorRef.current > 0) { invalidarBom(); return; }
+    if (saveEmVooContadorRef.current > 0) { invalidarBom(); return Promise.resolve(); }
     const geracao = ++geracaoRef.current;
     setVerificandoBoth(true);
-    void bomMudouNoServidor().then((mudou) => {
+    // Devolve a conferência (quem precisa esperar o BOM do servidor chegar — `reverterPeloLacre` — espera por ela; os demais ignoram o retorno).
+    const conferencia = bomMudouNoServidor().then((mudou) => {
       if (geracao !== geracaoRef.current) return; // chegou outra mudança depois — a conferência dela decide
       setVerificandoBoth(false);
       if (mudou && bom.colecoesTouchadasRef.current) setConflitoBomBoth(true);
     });
+    conferenciaPendenteRef.current = conferencia;
+    return conferencia;
+  };
+
+  /** A última conferência de `aoMudarNoServidor` (resolvida quando não há nenhuma em curso). */
+  const conferenciaPendenteRef = useRef<Promise<void>>(Promise.resolve());
+  // Espelhos de AGORA para a volta do lacre, que roda depois de um `await` (fora do render que a disparou).
+  const gradeLacradaAgoraRef = useRef(false);
+  gradeLacradaAgoraRef.current = gradeLacrada;
+  const bomAgoraRef = useRef(bom);
+  bomAgoraRef.current = bom;
+  const guardaAgoraRef = useRef(guarda);
+  guardaAgoraRef.current = guarda;
+
+  /** Relê o BOM do servidor (as 5 keys) e o monta pelas MESMAS funções da carga; null se a leitura falhou. */
+  const lerEstadoBomDoServidor = async (): Promise<EstadoBom | null> => {
+    const id = a.modeloId;
+    try {
+      await Promise.all(chavesBomServidor(id).map((k) => qc.refetchQueries({ queryKey: k, exact: true })));
+      const tec = qc.getQueryData<{ tecidos: TecidoRowDb[]; variantes: VarianteRowDb[] }>(["plan-ficha-tecidos", id]);
+      const oc = qc.getQueryData<OcLinkRowDb[]>(["plan-ficha-oc-links", id]);
+      const av = qc.getQueryData<AviamentoRowDb[]>(["plan-ficha-aviamentos", id]);
+      const et = qc.getQueryData<EtiquetaRowDb[]>(["plan-ficha-etiquetas", id]);
+      const gr = qc.getQueryData<GradeRowDb[]>(["plan-ficha-grades", id]);
+      if (!tec || !oc || !av || !et || !gr) return null;
+      return estadoBomDoServidor({ tecidos: tec.tecidos, variantes: tec.variantes, ocLinks: oc, aviamentos: av, etiquetas: et, grades: gr, planejados: tecidosPlanejadosRef.current });
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Lacrado (I1): OUTRA pessoa fechou o produto enquanto esta tela tinha grade ou cores do Tecido 1 não salvas. Espera a conferência do `rev` novo terminar, RELÊ o BOM do servidor (a grade
+   * em cache pode estar atrás: quem fechou pode ter salvado a grade antes) e devolve SÓ a parte travada a ele (`useFichaBom.desfazerPeloLacre`); consumo, aviamentos etc. ficam. Se a tela
+   * ficou igual ao servidor, a referência do "não salvo" da ficha vai para o servidor — senão a diferença que o servidor já tinha (a grade que a outra pessoa salvou) apareceria como
+   * alteração nossa e o Reabrir continuaria pedindo "salve antes". Comprado: a grade é a cor × tamanho do produto (fora da ficha) — não passa por aqui. Nada a fazer = tudo `false`.
+   */
+  const reverterPeloLacre = async (): Promise<{ grade: boolean; cores: boolean; dialogoCancelado: boolean }> => {
+    const nada = { grade: false, cores: false, dialogoCancelado: false };
+    if (!habilitada || compradoRef.current || !gradeLacradaAgoraRef.current) return nada;
+    await conferenciaPendenteRef.current.catch(() => undefined);
+    const servidor = await lerEstadoBomDoServidor();
+    // O produto foi reaberto no meio do caminho (ou a leitura falhou): não devolve nada.
+    if (!servidor || !gradeLacradaAgoraRef.current || compradoRef.current) return nada;
+    const b = bomAgoraRef.current;
+    const r = b.desfazerPeloLacre(servidor);
+    if (r.grade || r.cores) {
+      const snapServidor = snapshotBom(servidor);
+      if (snapshotBom(b.estadoRef.current) === snapServidor) guardaAgoraRef.current.rebasear(snapServidor);
+    }
+    return r;
   };
   /**
    * "manter meu" → fecha o aviso (o próximo Salvar sobrescreve); "usar o novo" → descarta e recarrega.
@@ -878,7 +930,7 @@ export function useFichaTecnica(a: {
     confirmGrade: bom.confirmGrade, setConfirmGrade: bom.setConfirmGrade,
     camposCopiados: bom.camposCopiados, onCampoEditado: bom.onCampoEditado, marcarCopiados: bom.marcarCopiados,
     dirty: guarda.dirty || guardaCad.dirty,
-    colab: { conflitoBom, verificandoBom, aoMudarNoServidor, resolverConflitoBom },
+    colab: { conflitoBom, verificandoBom, aoMudarNoServidor, resolverConflitoBom, reverterPeloLacre, limparMarcaGrade: bom.limparMarcaGrade },
     save,
   };
 }

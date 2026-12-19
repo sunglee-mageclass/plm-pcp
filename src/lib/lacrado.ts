@@ -68,11 +68,19 @@ export const MOTIVO_LACRADO_SEM_PERMISSAO = `Você não tem a permissão ${ROTUL
 export const MOTIVO_LACRADO_SALVE_ANTES = "Salve as alterações do card antes.";
 export const MOTIVO_LACRADO_REPROVADO = "Produto reprovado não pode ser fechado.";
 export const MOTIVO_LACRADO_SEM_GRADE = "Preencha a grade do produto antes de fechar.";
+/** Tem a chave do Lacrado, mas só LÊ o Planejamento: o que falta é poder editar a página, não a chave. */
+export const MOTIVO_LACRADO_SO_LE = "Você precisa poder editar o Planejamento.";
+/** O card está sendo lido de novo (por exemplo, logo depois do Salvar): o `rev` que a tela tem ainda pode ser o antigo. */
+export const MOTIVO_LACRADO_ATUALIZANDO = "Atualizando o card…";
 
 export type EntradaBotaoLacrado = {
   lacre: Lacre;
   /** `canEdit(CHAVE_FECHAR_LACRADO)` (super admin passa; admin da loja NÃO). O servidor confere de novo. */
   podeFechar: boolean;
+  /** Pode editar a página do Planejamento (o servidor também exige). Omitido = pode (só muda o motivo mostrado a quem tem a chave e só lê a página). */
+  podeEditarPagina?: boolean;
+  /** O card está sendo relido agora (`isFetching`): até a releitura chegar o `rev` da tela pode estar atrás do servidor e o Fechar daria um "Outra pessoa salvou" falso. */
+  atualizando?: boolean;
   /** Há alteração não salva no card (fechar e reabrir valem o que está SALVO). */
   sujo: boolean;
   /** Uma chamada de fechar/reabrir (ou o Salvar) está em voo. */
@@ -85,14 +93,16 @@ export type EntradaBotaoLacrado = {
 export type EstadoBotaoLacrado = { rotulo: "Fechar" | "Reabrir"; desabilitado: boolean; motivo: string | null };
 
 /**
- * Decide o botão. Ele NUNCA some: sem permissão aparece desabilitado com o motivo (spec). Ordem do motivo: permissão → alteração não salva
- * (bloqueia fechar E reabrir) → reprovado → sem grade (só fechar) → ocupado (desabilita sem motivo).
+ * Decide o botão. Ele NUNCA some: sem permissão aparece desabilitado com o motivo (spec). Ordem do motivo: permissão (a chave, depois poder editar a
+ * página) → alteração não salva (bloqueia fechar E reabrir) → card sendo relido → reprovado → sem grade (só fechar) → ocupado (desabilita sem motivo).
  */
 export function estadoBotaoLacrado(a: EntradaBotaoLacrado): EstadoBotaoLacrado {
   const fechado = a.lacre.lacrado;
   const rotulo = fechado ? "Reabrir" : "Fechar";
   if (!a.podeFechar) return { rotulo, desabilitado: true, motivo: MOTIVO_LACRADO_SEM_PERMISSAO };
+  if (a.podeEditarPagina === false) return { rotulo, desabilitado: true, motivo: MOTIVO_LACRADO_SO_LE };
   if (a.sujo) return { rotulo, desabilitado: true, motivo: MOTIVO_LACRADO_SALVE_ANTES };
+  if (a.atualizando) return { rotulo, desabilitado: true, motivo: MOTIVO_LACRADO_ATUALIZANDO };
   if (!fechado && a.reprovado) return { rotulo, desabilitado: true, motivo: MOTIVO_LACRADO_REPROVADO };
   if (!fechado && !a.temGrade) return { rotulo, desabilitado: true, motivo: MOTIVO_LACRADO_SEM_GRADE };
   return { rotulo, desabilitado: a.ocupado, motivo: null };
@@ -112,9 +122,15 @@ export function rpcLacrado(acao: AcaoLacrado, modeloId: string, rev: number): { 
     : { nome: "reabrir_lacrado", args: { _modelo_id: modeloId } };
 }
 
-/** Mescla o retorno da RPC na linha do card em cache (a tela muda na hora; a releitura confirma). `rev` só entra se vier um número. */
+/**
+ * Mescla o retorno da RPC na linha do card em cache (a tela muda na hora; a releitura confirma). `rev` só entra se vier um número.
+ * Se o card em cache já está MAIS NOVO que o retorno (outra pessoa salvou e a releitura dela entrou antes), a linha fica como está: aplicar
+ * o retorno faria o `rev` (e o lacre) voltarem no tempo, e o próximo Salvar levaria um conflito à toa.
+ */
 export function aplicarRetornoLacre<T extends Record<string, unknown>>(linha: T, retorno: RetornoLacrado | null | undefined): T {
   if (!retorno) return linha;
+  const revCache = Number(linha.rev);
+  if (typeof retorno.rev === "number" && Number.isFinite(retorno.rev) && Number.isFinite(revCache) && revCache > retorno.rev) return linha;
   const out: Record<string, unknown> = {
     ...linha,
     lacrado: retorno.lacrado === true,
@@ -274,6 +290,83 @@ export function ehConflitoVersaoLacrado(e: unknown): boolean {
   const msg = String(x?.message ?? x?.error?.message ?? "");
   return code === "P0409" || /^conflito_versao\b/.test(msg);
 }
+
+// ── Enviar Ordem de Criação com o produto lacrado ────────────────────────────────────────────────────────────────────────
+/**
+ * Com o card lacrado a tela mostra o Status "Lacrado" em caixa de leitura — não há onde "definir o Status". O gate do Enviar Ordem continua o mesmo (o banco
+ * pede `planejado`/`aprovado` no valor GRAVADO); só o texto muda para apontar o caminho que a pessoa consegue seguir. `rotuloGravado` = o Status gravado ("Em planejamento").
+ */
+export const textoGateOrdemLacrado = (rotuloGravado: string): string =>
+  `Reabra o lacrado e defina o Status como "Em desenvolvimento" ou "Aprovado" (o Status gravado hoje é "${rotuloGravado}"; a tela mostra "Lacrado").`;
+
+// ── Lacre que chega com a tela suja (I1) ─────────────────────────────────────────────────────────────────────────────────
+// Outra pessoa fecha o produto enquanto esta tela tem grade, proporção ou cores do Tecido 1 NÃO salvas: a parte travada volta ao valor do servidor (o resto do
+// rascunho fica) — senão a célula digitada fica presa, o Salvar inteiro é recusado e o Reabrir pede "salve antes". Funções puras; quem as usa é a ficha + o Sheet.
+
+/** Uma linha só conta como grade se tem peça (o banco descarta a linha zerada ao gravar); compara total digitado e células. */
+function canonGrades(grades: readonly LinhaGradeLacre[] | null | undefined): string {
+  const linhas = (grades ?? []).filter((l) => linhaTemPeca(l)).map((l) => ({
+    n: l.variante_numero,
+    t: Number(l.grade_total) || 0,
+    g: Object.entries(l.grades ?? {}).map(([k, v]) => [k, Number(v) || 0] as const).filter(([, v]) => v > 0).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  }));
+  linhas.sort((a, b) => a.n - b.n);
+  return JSON.stringify(linhas);
+}
+
+/** As duas grades têm as mesmas peças (mesmas linhas com peça, o mesmo total digitado e as mesmas células)? */
+export const gradesDePecasIguais = (a: readonly LinhaGradeLacre[] | null | undefined, b: readonly LinhaGradeLacre[] | null | undefined): boolean => canonGrades(a) === canonGrades(b);
+
+/** As duas proporções são a mesma? Tamanho ausente conta como 0; valor em texto vira número. */
+export function proporcoesIguais(a: Record<string, unknown> | null | undefined, b: Record<string, unknown> | null | undefined): boolean {
+  const chaves = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  for (const k of chaves) if ((Number(a?.[k]) || 0) !== (Number(b?.[k]) || 0)) return false;
+  return true;
+}
+
+/**
+ * O que, na tela, está diferente do servidor E o lacre trava: `grade` = as peças (células e total); `cores` = o tecido, as cores ou os substitutos do Tecido 1 de um jeito que
+ * o lacre barraria (a MESMA regra de `patchBlocoTravadoPeloLacre`, medida com a grade do SERVIDOR: cor posta em espaço vazio, ou cor sem peça tirada depois da última com peça, passam e ficam).
+ * `bloco` = o bloco do Tecido 1 (null = não há o que comparar nas cores).
+ */
+export function divergenciaTravadaPeloLacre(a: {
+  local: { grades: readonly LinhaGradeLacre[] | null | undefined; bloco: BlocoTecidoLacre | null | undefined };
+  servidor: { grades: readonly LinhaGradeLacre[] | null | undefined; bloco: BlocoTecidoLacre | null | undefined };
+  varianteArtigoMap: Record<string, string> | null | undefined;
+}): { grade: boolean; cores: boolean } {
+  const grade = !gradesDePecasIguais(a.local.grades, a.servidor.grades);
+  const { local, servidor } = a;
+  const cores = !!local.bloco && !!servidor.bloco && ehTecido1(local.bloco) && ehTecido1(servidor.bloco)
+    && patchBlocoTravadoPeloLacre({
+      bloco: servidor.bloco,
+      patch: { artigo_id: local.bloco.artigo_id, variantes: local.bloco.variantes, artigoIdsExtra: local.bloco.artigoIdsExtra ?? [] },
+      grades: servidor.grades,
+      varianteArtigoMap: a.varianteArtigoMap,
+    });
+  return { grade, cores };
+}
+
+/**
+ * O bloco do Tecido 1 da tela com o tecido, as cores, os substitutos e o que anda junto com elas (multiplicador, OC e casamento, que são por posição de cor) do SERVIDOR.
+ * Consumo, % loss e o resto do bloco ficam como a pessoa digitou. Não muda o original (o custo previsto, que depende do tecido, é refeito por quem aplica).
+ */
+export function blocoComCoresDoServidor<B extends BlocoTecidoLacre>(local: B, servidor: B): B {
+  const s = servidor as B & { multiplicadores?: unknown; oc_links?: unknown; complementas?: unknown };
+  const out: Record<string, unknown> = {
+    ...local,
+    artigo_id: servidor.artigo_id,
+    artigoIdsExtra: [...(servidor.artigoIdsExtra ?? [])],
+    variantes: [...servidor.variantes],
+  };
+  for (const k of ["multiplicadores", "oc_links", "complementas"] as const) if (s[k] !== undefined) out[k] = JSON.parse(JSON.stringify(s[k]));
+  return out as B;
+}
+
+/** Aviso (toast) quando o lacre chega e a tela devolve a grade ao servidor. Com o nome de quem fechou, quando há. */
+export const textoDesfeitoPeloLacre = (porNome: string | null | undefined): string => {
+  const quem = texto(porNome);
+  return `Este produto foi lacrado${quem ? ` por ${quem}` : ""}: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.`;
+};
 
 // ── Textos do pedido de confirmação (Fechar e Reabrir) ───────────────────────────────────────────────────────────────────
 export const TEXTO_FECHAR_LACRADO = {
