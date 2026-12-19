@@ -1542,6 +1542,155 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
     });
   });
 
+  // ───────────────────────── 640000: seções que o servidor apaga e regrava ("a verificar" da revisão) ─────────────────────────
+  describe("640000 — seções apagadas e regravadas pelo servidor (markup, itens do armário, semanas do OTB, categorias do tecido e da empresa): 1 registro por Salvar com o que mudou", () => {
+    const secao = async (c: Client, tabela: string, rid: string | null, ent: string): Promise<Linha[]> => (await rows(c, tabela, rid)).filter((x) => x.entidade === ent);
+
+    it("markup: o Salvar do escopo (apaga e regrava faixas e combinações) = 1 registro 'Markup' com o que mudou; igual = 0; falha da foto não derruba o Salvar", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const col = await colecaoTeste(c, "AUDG3 mk col");
+        const lin = await INSERE.linhas(c, "AUDG3 linha mk");
+        const salva = (faixas: number[], combs: unknown[]) =>
+          c.query(`SELECT public._markup_arquitetura_salvar_core($1, 'colecao', $2, NULL, NULL, NULL, $3::numeric[], $4::jsonb)`, [T, col, faixas, JSON.stringify(combs)]);
+        const comb = (markup: number) => ({ linha_id: lin, markup, preco_min: 100, preco_max: 200, modelos_alvo: 3 });
+        await salva([2, 2.5], [comb(2.5)]);
+        let l = await secao(c, "markup_arquitetura", col, "Markup");
+        expect(l.length, "criar o escopo = 1 registro").toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "editou", acao: "editar", tenant_id: T, user_id: UT, origem: "pessoa", tabela: "markup_arquitetura", registro_id: col });
+        expect(l[0].descricao).toBe("Alterou o markup (colecao): 3 acrescentados");
+        expect(l[0].dados["Faixa 2 · Status"]).toEqual({ de: null, para: "acrescentado" });
+        expect(l[0].dados["AUDG3 linha mk · Markup"]).toEqual({ de: null, para: 2.5 });
+        expect(l[0].dados["AUDG3 linha mk · Preço mínimo"]).toEqual({ de: null, para: 100 });
+        await salva([2, 2.5], [comb(2.5)]);
+        expect((await secao(c, "markup_arquitetura", col, "Markup")).length, "o mesmo estado de novo = 0").toBe(1);
+        await salva([2], [comb(3)]);
+        l = await secao(c, "markup_arquitetura", col, "Markup");
+        expect(l.length).toBe(2);
+        expect(l[1].descricao).toBe("Alterou o markup (colecao): 1 tirado, 1 alterado");
+        expect(l[1].dados["Faixa 2.5 · Status"]).toEqual({ de: "na lista", para: "tirado" });
+        expect(l[1].dados["AUDG3 linha mk · Markup"]).toEqual({ de: 2.5, para: 3 });
+        expect(Object.keys(l[1].dados).some((k) => k.startsWith("Faixa 2 ")), "a faixa que ficou não aparece").toBe(false);
+        // a foto quebra (a foto lê linhas.nome; o Salvar não lê): o Salvar segue e a falha vai para audit_falhas
+        const f0 = (await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas`)).rows[0].n;
+        await c.query(`ALTER TABLE public.linhas RENAME COLUMN nome TO nome_quebrado`);
+        await salva([2], [comb(4)]);
+        expect((await c.query(`SELECT markup::float8 AS m FROM public.markup_arquitetura WHERE colecao_id = $1`, [col])).rows[0].m, "o Salvar gravou").toBe(4);
+        expect((await secao(c, "markup_arquitetura", col, "Markup")).length, "nenhum registro enganoso").toBe(2);
+        expect((await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas`)).rows[0].n - f0).toBeGreaterThanOrEqual(1);
+        await c.query(`ALTER TABLE public.linhas RENAME COLUMN nome_quebrado TO nome`);
+      });
+    });
+
+    it("semanas do OTB (otb_salvar_colecao): criar = 1 registro 'Semanas do OTB'; salvar igual = 0 (nem o cabeçalho nem as subcoleções fazem barulho); mudar uma semana = 1 com de→para", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const payload = (id: string | null, w1: number) => JSON.stringify({ id, nome: "AUDG3 OTB", subs: [{ id: null, nome: "AUDG3 Sub", weeks: { "1": w1, "2": 20 }, cats: {}, meta: {} }] });
+        const novoSub = async (id: string | null, subId: string | null, w1: number) =>
+          JSON.stringify({ id, nome: "AUDG3 OTB", subs: [{ id: subId, nome: "AUDG3 Sub", weeks: { "1": w1, "2": 20 }, cats: {}, meta: {} }] });
+        void payload;
+        const col = (await um<{ id: string }>(c, `SELECT public.otb_salvar_colecao($1::jsonb) AS id`, [await novoSub(null, null, 10)])).id;
+        let l = await secao(c, "colecoes", col, "Semanas do OTB");
+        expect(l.length, "criar = 1 registro de semanas").toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "editou", tenant_id: T, user_id: UT, origem: "pessoa", registro_id: col });
+        expect(l[0].descricao).toBe('Alterou as semanas e a distribuição da coleção "AUDG3 OTB": 2 acrescentados');
+        expect(l[0].dados["Semana 1 (AUDG3 Sub) · Planejado"]).toEqual({ de: null, para: 10 });
+        const sub = (await um<{ id: string }>(c, `SELECT id FROM public.colecao_subcolecoes WHERE colecao_id = $1`, [col])).id;
+        const nCol = await total(c, "colecoes", col);
+        const nSub = await total(c, "colecao_subcolecoes");
+        await c.query(`SELECT public.otb_salvar_colecao($1::jsonb)`, [await novoSub(col, sub, 10)]);
+        expect((await secao(c, "colecoes", col, "Semanas do OTB")).length, "salvar igual = 0 de semanas").toBe(1);
+        expect(await total(c, "colecoes", col), "e 0 do cabeçalho").toBe(nCol);
+        expect(await total(c, "colecao_subcolecoes"), "e 0 da subcoleção").toBe(nSub);
+        await c.query(`SELECT public.otb_salvar_colecao($1::jsonb)`, [await novoSub(col, sub, 15)]);
+        l = await secao(c, "colecoes", col, "Semanas do OTB");
+        expect(l.length).toBe(2);
+        expect(l[1].dados).toEqual({ "Semana 1 (AUDG3 Sub) · Planejado": { de: 10, para: 15 } });
+        expect(l[1].descricao).toBe('Alterou as semanas e a distribuição da coleção "AUDG3 OTB": 1 alterado');
+      });
+    });
+
+    it("categorias do tecido (set_artigo_categorias) e da empresa (set_empresa_categorias): 1 registro por Salvar, só quando mudou", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const art = await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'AUDG3 Tecido cat', 'metro', 10) RETURNING id`, [T]);
+        const c1 = await INSERE.categorias_tecido(c, "AUDG3 Cat Malha");
+        const c2 = await INSERE.categorias_tecido(c, "AUDG3 Cat Plano");
+        const par = (...ids: string[]) => JSON.stringify(ids.map((x) => ({ categoria_tecido_id: x, subcategoria_tecido_id: null })));
+        await c.query(`SELECT public.set_artigo_categorias($1, $2::jsonb)`, [art, par(c1)]);
+        let l = await secao(c, "artigos", art, "Categorias do Tecido");
+        expect(l.length).toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "editou", tenant_id: T, user_id: UT, registro_id: art });
+        expect(l[0].descricao).toBe('Alterou as categorias do tecido "AUDG3 Tecido cat": 1 acrescentado');
+        await c.query(`SELECT public.set_artigo_categorias($1, $2::jsonb)`, [art, par(c1)]);
+        expect((await secao(c, "artigos", art, "Categorias do Tecido")).length, "igual = 0").toBe(1);
+        await c.query(`SELECT public.set_artigo_categorias($1, $2::jsonb)`, [art, par(c2)]);
+        l = await secao(c, "artigos", art, "Categorias do Tecido");
+        expect(l.length).toBe(2);
+        expect(l[1].descricao).toBe('Alterou as categorias do tecido "AUDG3 Tecido cat": 1 acrescentado, 1 tirado');
+        expect(l[1].dados["AUDG3 Cat Malha · Status"]).toEqual({ de: "na lista", para: "tirado" });
+        expect(l[1].dados["AUDG3 Cat Plano · Status"]).toEqual({ de: null, para: "acrescentado" });
+        // empresa: categorias do fornecedor
+        const f1 = await INSERE.categorias_fornecedor(c, "AUDG3 Cat Forn A");
+        const f2 = await INSERE.categorias_fornecedor(c, "AUDG3 Cat Forn B");
+        const emp = (await um<{ id: string }>(c, `SELECT public.set_empresa_categorias($1::jsonb, $2::uuid[]) AS id`, [JSON.stringify({ tipo: "material", nome_fantasia: "AUDG3 Empresa cat" }), [f1]])).id;
+        let e = await secao(c, "empresas", emp, "Categorias da Empresa");
+        expect(e.length).toBe(1);
+        expect(e[0].descricao).toBe('Alterou as categorias da empresa "AUDG3 Empresa cat": 1 acrescentado');
+        await c.query(`SELECT public.set_empresa_categorias($1::jsonb, $2::uuid[])`, [JSON.stringify({ id: emp, tipo: "material", nome_fantasia: "AUDG3 Empresa cat" }), [f1]]);
+        expect((await secao(c, "empresas", emp, "Categorias da Empresa")).length, "igual = 0").toBe(1);
+        await c.query(`SELECT public.set_empresa_categorias($1::jsonb, $2::uuid[])`, [JSON.stringify({ id: emp, tipo: "material", nome_fantasia: "AUDG3 Empresa cat" }), [f1, f2]]);
+        e = await secao(c, "empresas", emp, "Categorias da Empresa");
+        expect(e.length).toBe(2);
+        expect(e[1].dados["AUDG3 Cat Forn B · Tipo"]).toEqual({ de: null, para: "Fornecedor" });
+      });
+    });
+
+    it("itens do armário (salvar e duplicar): 1 registro 'Itens do Armário' por Salvar com a posição; igual = 0; duplicar = 1 com os itens copiados", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const ano = (await um<{ id: string }>(c, `SELECT id FROM public.anos WHERE tenant_id = $1 ORDER BY id LIMIT 1`, [T])).id;
+        const mes = (await um<{ id: string }>(c, `SELECT id FROM public.meses WHERE tenant_id = $1 ORDER BY id LIMIT 1`, [T])).id;
+        const modelo = await modeloTeste(c, "AUDG3 Vestido arm");
+        const art = await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'AUDG3 Linho arm', 'metro', 10) RETURNING id`, [T]);
+        const cor1 = await INSERE.cores(c, "AUDG3 Rosa arm");
+        const cor2 = await INSERE.cores(c, "AUDG3 Verde arm");
+        const vt = (cor: string) => id1(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [T, art, cor]);
+        const v1 = await vt(cor1);
+        const v2 = await vt(cor2);
+        const mt = await id1(c, `INSERT INTO public.modelo_tecidos (modelo_id, numero, tipo) VALUES ($1, 1, 'tecido') RETURNING id`, [modelo]);
+        await c.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, 1), ($1, $3, 2)`, [mt, v1, v2]);
+        const it = (v: string) => ({ modelo_id: modelo, variante_tecido_id: v });
+        const salva = (id: string | null, nome: string, itens: unknown[]) =>
+          id1(c, `SELECT public._armario_salvar_core($1, $2, $3, $4, 4, 'rascunho', $5::jsonb) AS id`, [id, ano, mes, nome, JSON.stringify(itens)]);
+        const arm = await salva(null, "AUDG3 Armario", [it(v1), it(v2)]);
+        let l = await secao(c, "armarios", arm, "Itens do Armário");
+        expect(l.length).toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "editou", tenant_id: T, user_id: UT, origem: "pessoa", registro_id: arm });
+        expect(l[0].descricao).toBe('Alterou os itens do armário "AUDG3 Armario": 2 acrescentados');
+        expect(l[0].dados["AUDG3 Vestido arm - AUDG3 Rosa arm · Posição"]).toEqual({ de: null, para: 1 });
+        await salva(arm, "AUDG3 Armario", [it(v1), it(v2)]);
+        expect((await secao(c, "armarios", arm, "Itens do Armário")).length, "igual = 0").toBe(1);
+        await salva(arm, "AUDG3 Armario", [it(v2), it(v1)]);
+        l = await secao(c, "armarios", arm, "Itens do Armário");
+        expect(l.length).toBe(2);
+        expect(l[1].descricao).toBe('Alterou os itens do armário "AUDG3 Armario": 2 alterados');
+        expect(l[1].dados["AUDG3 Vestido arm - AUDG3 Rosa arm · Posição"]).toEqual({ de: 1, para: 2 });
+        await salva(arm, "AUDG3 Armario", [it(v2)]);
+        l = await secao(c, "armarios", arm, "Itens do Armário");
+        expect(l[2].dados["AUDG3 Vestido arm - AUDG3 Rosa arm · Status"]).toEqual({ de: "na lista", para: "tirado" });
+        const copia = (await um<{ id: string }>(c, `SELECT public._armario_duplicar_core($1, 'AUDG3 Copia') AS id`, [arm])).id;
+        const lc = await secao(c, "armarios", copia, "Itens do Armário");
+        expect(lc.length, "a cópia nasce com os itens: 1 registro").toBe(1);
+        expect(lc[0].descricao).toBe('Alterou os itens do armário "AUDG3 Copia": 1 acrescentado');
+      });
+    });
+  });
+
   // ───────────────────────── 640000: aprovar M.O. ─────────────────────────
   describe("640000 — aprovar_servico_mo: o registro de seção vira 'Aprovou' / 'Reprovou' (1 linha, a mesma de hoje)", () => {
     async function cardComMo(c: Client): Promise<{ modelo: string; linha: string }> {
@@ -1728,7 +1877,7 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
 
   // ───────────────────────── as voltas ─────────────────────────
   describe("as voltas", () => {
-    it("640000_down devolve os textos de ANTES das 13 funções (md5), tira as 5 auxiliares e mantém a ACL das RPCs; reaplicar a 640000 depois volta ao DEPOIS", async () => {
+    it("640000_down devolve os textos de ANTES das 19 funções (md5), tira as 7 auxiliares e mantém a ACL das RPCs; reaplicar a 640000 depois volta ao DEPOIS", async () => {
       await withTx(async (c) => {
         await semClaims(c);
         await aplica(c);

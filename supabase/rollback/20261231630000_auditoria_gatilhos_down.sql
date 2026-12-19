@@ -22,6 +22,12 @@ BEGIN
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f'),
       ('public.excluir_papel(uuid,uuid)', '5b32820aeb6b3dc3a5373dd732414c39'),
+      ('public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)', '0bdc663da768f1feda8f97e425c8f947'),
+      ('public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)', '8c0dd1c2d498ccfc5f5a3d5d89039ef1'),
+      ('public._armario_duplicar_core(uuid,text)', 'eb902c14c16bf6e77ab85f4377ddcf94'),
+      ('public.otb_salvar_colecao(jsonb)', 'a5caeaf4b83076383728492441ff9292'),
+      ('public.set_artigo_categorias(uuid,jsonb)', '5d71a78c2232bfafcb300d8296fea004'),
+      ('public.set_empresa_categorias(jsonb,uuid[])', 'f01e1a7e9fe9a56198fd66f486ec6af2'),
       ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '9c0db62ca8417051100e8de3efeb3a93'),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', '464fc1048adf62c7f5724f4e13892dce'),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
@@ -31,7 +37,9 @@ BEGIN
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
       ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
-      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0')
+      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
+      ('public._audit_secao_foto(text,jsonb)', '606ff300f25f814d34ebe5901d3a0003'),
+      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) = r.depois THEN
       RAISE EXCEPTION 'audg630d_640_viva: % ainda esta no texto da 640000 - rode o 20261231640000_auditoria_acoes_down antes; nada foi mudado', r.sig USING ERRCODE = 'P0001';

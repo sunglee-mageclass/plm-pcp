@@ -1,4 +1,4 @@
--- Auditoria global (Deploy B, Task 3, parte 2 de 2): as ACOES gravadas pela PROPRIA funcao (as que o gatilho de campo nao enxerga ou enxergaria em pedacos). Troca EXATA de texto de 13 funcoes + 5 auxiliares NOVAS.
+-- Auditoria global (Deploy B, Task 3, parte 2 de 2): as ACOES gravadas pela PROPRIA funcao (as que o gatilho de campo nao enxerga ou enxergaria em pedacos). Troca EXATA de texto de 19 funcoes + 7 auxiliares NOVAS.
 --   set_user_permissions  - apaga e regrava as linhas do usuario: o gatilho de user_permissions fica calado SO ali dentro (app.audit_silencio) e a funcao grava UM registro CRITICO `editou`
 --                           "Alterou permissoes de <nome>: +N, -M[, ~K]" com {pagina:{de,para}} (de 'sem acesso' | 'ver' | 'editar' | 'ver e editar'). Sem mudanca = sem registro. Falha ao registrar = a funcao inteira volta.
 --   salvar_papel          - idem para papeis + papel_permissoes: UM registro CRITICO `criou`/`editou` (entidade Papel; Nome/Descricao de->para e as paginas). Sem mudanca = sem registro.
@@ -19,6 +19,10 @@
 --                           As 2 auxiliares de item (`_audit_oc_itens_foto`, `_audit_oc_itens_registrar`) NUNCA derrubam o Salvar (revisao I3): erro = linha em audit_falhas; a foto que falha devolve NULO e NULO nao gera registro.
 --   excluir_papel         - (revisao I1) as paginas somem em cascata: a foto de ANTES, o gatilho de papel_permissoes calado so no DELETE e 1 registro CRITICO `excluiu` "Permissoes do Papel" com as paginas perdidas.
 --   _audit_oc_itens_excluida - NOVA (revisao I4): chamada pelo gatilho BEFORE DELETE do cabecalho da OC (630000); grava 1 registro `excluiu` com a ficha dos itens, sem uma linha por item.
+--   _markup_arquitetura_salvar_core, _armario_salvar_core, _armario_duplicar_core, otb_salvar_colecao, set_artigo_categorias, set_empresa_categorias - (rodada 2, "a verificar") SECOES que o servidor apaga e
+--                           regrava (faixas e combinacoes do markup; itens do armario; semanas e distribuicao do OTB; categorias do tecido e da empresa): a foto de ANTES, a de DEPOIS e 1 registro `editou`
+--                           com o que mudou (linha acrescentada / tirada / campo de -> para), so quando mudou. Sem gatilho de linha nessas tabelas (uma linha por faixa a cada Salvar seria ruido).
+--   _audit_secao_foto, _audit_secao_registrar - NOVAS: as 2 auxiliares dessas secoes (foto nula = nao grava; erro vai para audit_falhas; o Salvar nunca cai).
 --   reset_loja, regerar_skus_loja_aplicar - o INSERT direto segue (o texto de `acao` - 'resetar' / 'regerar_skus_loja' - NAO muda, a tela e o leitor contam com ele) e ganha verbo `editou`, origem, motivo
 --                           e salvar_id; o autor (user_id e nome) vem de _audit_autor.
 --   NAO trocada: otb_confirmar. Com o gatilho de colecoes (630000) o UPDATE de status ja sai com o verbo `confirmou_otb`; trocar a funcao duplicaria o registro (1 linha hoje = 1 linha depois).
@@ -34,6 +38,12 @@
 --   public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)  ANTES 0c73eaa77e731f0d92eec26795dace48  DEPOIS 9e71aba7c5cb8a06adc6614799c43144
 --   public.excluir_loja(uuid)  ANTES 59233923358161cf99c1733e3d118570  DEPOIS b67e0568e8d5de6572ff0c38ec20796f
 --   public.excluir_papel(uuid,uuid)  ANTES 3b6376d53c933686047397b68885b4d8  DEPOIS 5b32820aeb6b3dc3a5373dd732414c39
+--   public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)  ANTES 560382f580db6bbd21b4a3c395cf147c  DEPOIS 0bdc663da768f1feda8f97e425c8f947
+--   public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)  ANTES 74a283f00adf263c2e5c1adf676f0766  DEPOIS 8c0dd1c2d498ccfc5f5a3d5d89039ef1
+--   public._armario_duplicar_core(uuid,text)  ANTES c671fd93378eeadf819b6a70885d38a6  DEPOIS eb902c14c16bf6e77ab85f4377ddcf94
+--   public.otb_salvar_colecao(jsonb)  ANTES 102b85903cb30103c6f68c7715537ba5  DEPOIS a5caeaf4b83076383728492441ff9292
+--   public.set_artigo_categorias(uuid,jsonb)  ANTES c36f824b579e000a7a0434169690b562  DEPOIS 5d71a78c2232bfafcb300d8296fea004
+--   public.set_empresa_categorias(jsonb,uuid[])  ANTES f03f0ebe89ee8262597bdaa487112457  DEPOIS f01e1a7e9fe9a56198fd66f486ec6af2
 --   public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)  ANTES f16794002460b3229e41bbb47c9e765a  DEPOIS 9c0db62ca8417051100e8de3efeb3a93
 --   public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)  ANTES b00e6c195035f4588f492e306c4ca536  DEPOIS 464fc1048adf62c7f5724f4e13892dce
 --   public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)  ANTES ad6c775a57fedcc38fb6711af63237c8  DEPOIS aaa03e0ff0f1f3128ed4ba59115afaf6
@@ -44,9 +54,11 @@
 --   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS c21a0db94ef665e4fb7d3bd16d0d6139
 --   public._audit_oc_itens_registrar(text,uuid,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS ce862598467b450bce9a94c7ff877933
 --   public._audit_oc_itens_excluida(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a8d8ef077e92344a140dc224ca3559a0
+--   public._audit_secao_foto(text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 606ff300f25f814d34ebe5901d3a0003
+--   public._audit_secao_registrar(text,jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS d785213785fa1c534425dafe8c5c4cb3
 -- Guarda: a 620000 esta viva (fn_audit md5 2b907aa7457ce5b39c94fa80b5f56ce1 e a _audit_acao no texto da 610000); cada funcao esta no ANTES ou no DEPOIS desta migration (idempotente; texto desconhecido = P0001 `audg640_texto`, NADA muda;
 -- uma funcao nova que o 64o trocou = PARE e gere uma 645000). Aplicar com a 630000 viva (a ordem do deploy), mas ela nao e exigida. HORARIO LIVRE: so catalogo (CREATE OR REPLACE), sem lock de tabela.
--- ORDEM: depois da 630000. VOLTA (LIFO): 640000_down (devolve os 13 textos de antes e tira as 5 auxiliares) -> 630000_down_drop (os gatilhos proprios da 630000: sem o silencio deste Salvar o gatilho dos itens
+-- ORDEM: depois da 630000. VOLTA (LIFO): 640000_down (devolve os 19 textos de antes e tira as 7 auxiliares) -> 630000_down_drop (os gatilhos proprios da 630000: sem o silencio deste Salvar o gatilho dos itens
 -- gravaria 1 linha por item mexido) -> 630000_down. Com esta migration viva os _down ANTIGOS que fixam o md5 de uma destas 12 funcoes recusam
 -- (20261211100000 preco_permissao_atacado_gate_backfill, 20261102100000 integracao_gerar_json, 20261231160000 e1_salvar_unico, 20261231250000 oc_tecido_entrada, 20261101250000 seg_s6_oc_status,
 -- 20261103160000 camada_estado_vazio, 20261201120000 regerar_skus_loja): rode o _down desta ANTES deles.
@@ -80,6 +92,12 @@ BEGIN
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f'),
       ('public.excluir_papel(uuid,uuid)', '3b6376d53c933686047397b68885b4d8', '5b32820aeb6b3dc3a5373dd732414c39'),
+      ('public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)', '560382f580db6bbd21b4a3c395cf147c', '0bdc663da768f1feda8f97e425c8f947'),
+      ('public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)', '74a283f00adf263c2e5c1adf676f0766', '8c0dd1c2d498ccfc5f5a3d5d89039ef1'),
+      ('public._armario_duplicar_core(uuid,text)', 'c671fd93378eeadf819b6a70885d38a6', 'eb902c14c16bf6e77ab85f4377ddcf94'),
+      ('public.otb_salvar_colecao(jsonb)', '102b85903cb30103c6f68c7715537ba5', 'a5caeaf4b83076383728492441ff9292'),
+      ('public.set_artigo_categorias(uuid,jsonb)', 'c36f824b579e000a7a0434169690b562', '5d71a78c2232bfafcb300d8296fea004'),
+      ('public.set_empresa_categorias(jsonb,uuid[])', 'f03f0ebe89ee8262597bdaa487112457', 'f01e1a7e9fe9a56198fd66f486ec6af2'),
       ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', 'f16794002460b3229e41bbb47c9e765a', '9c0db62ca8417051100e8de3efeb3a93'),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', 'b00e6c195035f4588f492e306c4ca536', '464fc1048adf62c7f5724f4e13892dce'),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'ad6c775a57fedcc38fb6711af63237c8', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
@@ -99,7 +117,9 @@ BEGIN
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
       ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
-      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0')
+      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
+      ('public._audit_secao_foto(text,jsonb)', '606ff300f25f814d34ebe5901d3a0003'),
+      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_texto: % ja existe com texto desconhecido - nada foi mudado', r.sig USING ERRCODE = 'P0001';
@@ -108,7 +128,7 @@ BEGIN
 END
 $guarda$;
 
--- as 5 auxiliares NOVAS
+-- as 7 auxiliares NOVAS
 CREATE OR REPLACE FUNCTION public._audit_perms_snap(_tipo text, _id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -421,6 +441,235 @@ EXCEPTION WHEN OTHERS THEN
 END
 $function$;
 
+CREATE OR REPLACE FUNCTION public._audit_secao_foto(_tipo text, _chave jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_out jsonb := '{}'::jsonb;
+  v_nil constant uuid := '00000000-0000-0000-0000-000000000000';
+  v_id uuid := nullif(_chave ->> 'id', '')::uuid;
+  v_msg text;
+  v_sqlstate text;
+BEGIN
+  -- Foto de uma SECAO que o servidor apaga e regrava (markup, itens do armario, semanas do OTB, categorias do tecido e da empresa), no formato {linha: {campo: valor}}: a chave e o rotulo legivel da linha
+  -- (nomes, nunca ids). So a auditoria usa: o Salvar tira a foto ANTES, regrava, e a _audit_secao_registrar compara. Fechada para quem faz login (como as outras auxiliares: quem chama e a RPC DEFINER).
+  -- Foto que falha = NULO (nunca vazio, que valeria "tudo acrescentado") e a falha vai para audit_falhas: o Salvar nunca cai por causa do registro.
+  IF _tipo = 'markup' THEN
+    SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
+      SELECT 'Faixa ' || f.valor::float8::text AS k, jsonb_build_object('Valor', f.valor::float8) AS v
+        FROM public.markup_faixas f
+       WHERE f.tenant_id = (_chave ->> 'tenant')::uuid AND f.nivel = _chave ->> 'nivel'
+         AND coalesce(f.colecao_id, v_nil) = coalesce(nullif(_chave ->> 'colecao_id', '')::uuid, v_nil)
+         AND coalesce(f.subcolecao_id, v_nil) = coalesce(nullif(_chave ->> 'subcolecao_id', '')::uuid, v_nil)
+         AND coalesce(f.mes_id, v_nil) = coalesce(nullif(_chave ->> 'mes_id', '')::uuid, v_nil)
+         AND coalesce(f.ano_id, v_nil) = coalesce(nullif(_chave ->> 'ano_id', '')::uuid, v_nil)
+      UNION ALL
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.id) ELSE '' END, x.v
+        FROM (
+          SELECT m.id,
+                 replace(replace(coalesce(nullif(concat_ws(' / ', l.nome, g.nome, ca.nome, s1.nome, ct.nome, st.nome), ''), 'Todas'), chr(183), '-'), '|', '/') AS rot,
+                 jsonb_build_object('Markup', m.markup::float8, 'Preço mínimo', m.preco_min::float8, 'Preço máximo', m.preco_max::float8, 'Modelos alvo', m.modelos_alvo, 'Ocasião', m.ocasiao) AS v
+            FROM public.markup_arquitetura m
+            LEFT JOIN public.linhas l ON l.id = m.linha_id
+            LEFT JOIN public.grupos_produto g ON g.id = m.grupo_id
+            LEFT JOIN public.categorias_produto ca ON ca.id = m.categoria_id
+            LEFT JOIN public.subcategorias1_produto s1 ON s1.id = m.subcategoria1_id
+            LEFT JOIN public.categorias_tecido ct ON ct.id = m.categoria_tecido_id
+            LEFT JOIN public.subcategorias_tecido st ON st.id = m.subcategoria_tecido_id
+           WHERE m.tenant_id = (_chave ->> 'tenant')::uuid AND m.nivel = _chave ->> 'nivel'
+             AND coalesce(m.colecao_id, v_nil) = coalesce(nullif(_chave ->> 'colecao_id', '')::uuid, v_nil)
+             AND coalesce(m.subcolecao_id, v_nil) = coalesce(nullif(_chave ->> 'subcolecao_id', '')::uuid, v_nil)
+             AND coalesce(m.mes_id, v_nil) = coalesce(nullif(_chave ->> 'mes_id', '')::uuid, v_nil)
+             AND coalesce(m.ano_id, v_nil) = coalesce(nullif(_chave ->> 'ano_id', '')::uuid, v_nil)
+        ) x
+    ) q;
+  ELSIF _tipo = 'armario' THEN
+    SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.id) ELSE '' END AS k, x.v
+        FROM (
+          SELECT ai.id,
+                 replace(replace(btrim(coalesce(mo.nome, '') || CASE WHEN cc.cor <> '' THEN ' - ' || cc.cor ELSE '' END), chr(183), '-'), '|', '/') AS rot,
+                 jsonb_build_object('Posição', ai.ordem) AS v
+            FROM public.armario_itens ai
+            LEFT JOIN public.modelos mo ON mo.id = ai.modelo_id
+            LEFT JOIN public.cores c ON c.id = ai.cor_id
+            LEFT JOIN public.cores_apelido ca ON ca.id = ai.cor_apelido_id
+            CROSS JOIN LATERAL (SELECT btrim(coalesce(c.nome, '') || coalesce(' (' || ca.nome || ')', '')) AS cor) cc
+           WHERE ai.armario_id = v_id
+        ) x
+    ) q;
+  ELSIF _tipo = 'otb_semanas' THEN
+    SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
+      SELECT 'Semana ' || s.semana || ' (' || coalesce(replace(replace(cs.nome, chr(183), '-'), '|', '/'), 'coleção') || ')' AS k,
+             jsonb_build_object('Planejado', s.qtd_planejada, 'Texto', s.texto, 'Data', s.data::text) AS v
+        FROM public.colecao_semanas s
+        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = s.subcolecao_id
+       WHERE s.colecao_id = v_id
+      UNION ALL
+      SELECT 'Semana ' || d.semana || ' (' || coalesce(replace(replace(cs.nome, chr(183), '-'), '|', '/'), 'coleção') || ') - ' || coalesce(replace(replace(cat.nome, chr(183), '-'), '|', '/'), '?'),
+             jsonb_build_object('Quantidade', d.qtd)
+        FROM public.colecao_semana_categorias d
+        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = d.subcolecao_id
+        LEFT JOIN public.categorias_produto cat ON cat.id = d.categoria_id
+       WHERE d.colecao_id = v_id
+    ) q;
+  ELSIF _tipo = 'artigo_cat' THEN
+    SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
+      SELECT replace(replace(ct.nome, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Subcategoria', st.nome) AS v
+        FROM public.artigo_categorias_tecido a
+        JOIN public.categorias_tecido ct ON ct.id = a.categoria_tecido_id
+        LEFT JOIN public.subcategorias_tecido st ON st.id = a.subcategoria_tecido_id
+       WHERE a.artigo_id = v_id
+    ) q;
+  ELSIF _tipo = 'empresa_cat' THEN
+    SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
+      SELECT replace(replace(cf.nome, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Tipo', 'Fornecedor') AS v
+        FROM public.empresa_categorias_fornecedor j
+        JOIN public.categorias_fornecedor cf ON cf.id = j.categoria_fornecedor_id
+       WHERE j.empresa_id = v_id
+      UNION ALL
+      SELECT replace(replace(ct.nome, chr(183), '-'), '|', '/'), jsonb_build_object('Tipo', 'Serviço')
+        FROM public.empresa_categorias_servico j
+        JOIN public.categorias_terceirizado ct ON ct.id = j.categoria_terceirizado_id
+       WHERE j.empresa_id = v_id
+    ) q;
+  END IF;
+  RETURN v_out;
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_sqlstate = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  BEGIN
+    INSERT INTO public.audit_falhas (tabela, operacao, sqlstate, mensagem, user_id)
+    VALUES ('secao_' || coalesce(_tipo, '?'), 'FOTO', v_sqlstate, left(v_msg, 500), auth.uid());
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+  RETURN NULL;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public._audit_secao_registrar(_tipo text, _chave jsonb, _antes jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_id uuid := nullif(_chave ->> 'id', '')::uuid;
+  v_depois jsonb;
+  v_ent text;
+  v_tab text;
+  v_rid uuid;
+  v_tenant uuid;
+  v_tit text;
+  v_dados jsonb := '{}'::jsonb;
+  v_n_add int := 0;
+  v_n_del int := 0;
+  v_n_alt int := 0;
+  v_partes text[] := ARRAY[]::text[];
+  v_mudou boolean;
+  k text;
+  f text;
+  a jsonb;
+  d jsonb;
+  va jsonb;
+  vd jsonb;
+  v_msg text;
+  v_sqlstate text;
+BEGIN
+  -- Compara a foto de ANTES (a que o Salvar tirou) com a de DEPOIS e grava UM registro `editou` por Salvar, so se alguma linha mudou: linha acrescentada, tirada ou com campo diferente (de -> para).
+  -- Foto de antes nula (a foto falhou) = nao grava nada. Nao critico: se falhar, o Salvar segue e a falha vai para audit_falhas.
+  IF _antes IS NULL THEN
+    RETURN;
+  END IF;
+  v_depois := public._audit_secao_foto(_tipo, _chave);
+  IF v_depois IS NULL OR v_depois = _antes THEN
+    RETURN;
+  END IF;
+  IF _tipo = 'markup' THEN
+    v_ent := 'Markup'; v_tab := 'markup_arquitetura';
+    v_rid := coalesce(nullif(_chave ->> 'subcolecao_id', '')::uuid, nullif(_chave ->> 'colecao_id', '')::uuid);
+    v_tenant := (_chave ->> 'tenant')::uuid;
+    v_tit := 'o markup (' || coalesce(_chave ->> 'nivel', '?') || ')';
+  ELSIF _tipo = 'armario' THEN
+    v_ent := 'Itens do Armário'; v_tab := 'armarios'; v_rid := v_id;
+    SELECT a.tenant_id, 'os itens do armário "' || a.nome || '"' INTO v_tenant, v_tit FROM public.armarios a WHERE a.id = v_id;
+  ELSIF _tipo = 'otb_semanas' THEN
+    v_ent := 'Semanas do OTB'; v_tab := 'colecoes'; v_rid := v_id;
+    SELECT c.tenant_id, 'as semanas e a distribuição da coleção "' || c.nome || '"' INTO v_tenant, v_tit FROM public.colecoes c WHERE c.id = v_id;
+  ELSIF _tipo = 'artigo_cat' THEN
+    v_ent := 'Categorias do Tecido'; v_tab := 'artigos'; v_rid := v_id;
+    SELECT a.tenant_id, 'as categorias do tecido "' || a.nome || '"' INTO v_tenant, v_tit FROM public.artigos a WHERE a.id = v_id;
+  ELSIF _tipo = 'empresa_cat' THEN
+    v_ent := 'Categorias da Empresa'; v_tab := 'empresas'; v_rid := v_id;
+    SELECT e.tenant_id, 'as categorias da empresa "' || coalesce(e.nome_fantasia, '?') || '"' INTO v_tenant, v_tit FROM public.empresas e WHERE e.id = v_id;
+  ELSE
+    RETURN;
+  END IF;
+  IF v_tenant IS NULL THEN
+    RETURN;
+  END IF;
+  FOR k IN SELECT u.x FROM (SELECT jsonb_object_keys(_antes) AS x UNION SELECT jsonb_object_keys(v_depois)) u ORDER BY 1 LOOP
+    a := _antes -> k;
+    d := v_depois -> k;
+    IF a IS NULL THEN
+      v_n_add := v_n_add + 1;
+      v_dados := v_dados || jsonb_build_object(k || ' · Status', jsonb_build_object('de', 'null'::jsonb, 'para', 'acrescentado'));
+      FOR f IN SELECT jsonb_object_keys(d) ORDER BY 1 LOOP
+        IF nullif(d -> f, 'null'::jsonb) IS NOT NULL THEN
+          v_dados := v_dados || jsonb_build_object(k || ' · ' || f, jsonb_build_object('de', 'null'::jsonb, 'para', d -> f));
+        END IF;
+      END LOOP;
+    ELSIF d IS NULL THEN
+      v_n_del := v_n_del + 1;
+      v_dados := v_dados || jsonb_build_object(k || ' · Status', jsonb_build_object('de', 'na lista', 'para', 'tirado'));
+      FOR f IN SELECT jsonb_object_keys(a) ORDER BY 1 LOOP
+        IF nullif(a -> f, 'null'::jsonb) IS NOT NULL THEN
+          v_dados := v_dados || jsonb_build_object(k || ' · ' || f, jsonb_build_object('de', a -> f, 'para', 'null'::jsonb));
+        END IF;
+      END LOOP;
+    ELSE
+      v_mudou := false;
+      FOR f IN SELECT z.u FROM (SELECT jsonb_object_keys(a) AS u UNION SELECT jsonb_object_keys(d)) z ORDER BY 1 LOOP
+        va := nullif(a -> f, 'null'::jsonb);
+        vd := nullif(d -> f, 'null'::jsonb);
+        IF va IS DISTINCT FROM vd THEN
+          v_dados := v_dados || jsonb_build_object(k || ' · ' || f, jsonb_build_object('de', coalesce(va, 'null'::jsonb), 'para', coalesce(vd, 'null'::jsonb)));
+          v_mudou := true;
+        END IF;
+      END LOOP;
+      IF v_mudou THEN
+        v_n_alt := v_n_alt + 1;
+      END IF;
+    END IF;
+  END LOOP;
+  IF v_dados = '{}'::jsonb THEN
+    RETURN;
+  END IF;
+  IF v_n_add > 0 THEN
+    v_partes := v_partes || (v_n_add || CASE WHEN v_n_add = 1 THEN ' acrescentado' ELSE ' acrescentados' END);
+  END IF;
+  IF v_n_del > 0 THEN
+    v_partes := v_partes || (v_n_del || CASE WHEN v_n_del = 1 THEN ' tirado' ELSE ' tirados' END);
+  END IF;
+  IF v_n_alt > 0 THEN
+    v_partes := v_partes || (v_n_alt || CASE WHEN v_n_alt = 1 THEN ' alterado' ELSE ' alterados' END);
+  END IF;
+  PERFORM public._audit_acao('editou', v_ent, v_tab, v_rid, v_tenant, 'Alterou ' || v_tit || ': ' || array_to_string(v_partes, ', '), v_dados, false);
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_sqlstate = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  BEGIN
+    INSERT INTO public.audit_falhas (tabela, operacao, sqlstate, mensagem, user_id, tenant_id)
+    VALUES (coalesce(v_tab, 'secao'), 'SECAO', v_sqlstate, left(v_msg, 500), auth.uid(), v_tenant);
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+  RETURN;
+END
+$function$;
+
 REVOKE EXECUTE ON FUNCTION public._audit_perms_snap(text,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._audit_perms_snap(text,uuid) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._audit_perms_dif(jsonb,jsonb) FROM PUBLIC, anon, authenticated;
@@ -431,8 +680,12 @@ REVOKE EXECUTE ON FUNCTION public._audit_oc_itens_registrar(text,uuid,jsonb) FRO
 GRANT EXECUTE ON FUNCTION public._audit_oc_itens_registrar(text,uuid,jsonb) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._audit_oc_itens_excluida(text,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._audit_oc_itens_excluida(text,uuid) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._audit_secao_foto(text,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._audit_secao_foto(text,jsonb) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._audit_secao_registrar(text,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._audit_secao_registrar(text,jsonb,jsonb) TO service_role;
 
--- as 13 funcoes trocadas (CREATE OR REPLACE preserva a ACL de cada uma)
+-- as 19 funcoes trocadas (CREATE OR REPLACE preserva a ACL de cada uma)
 CREATE OR REPLACE FUNCTION public.set_user_permissions(_user_id uuid, _tenant_id uuid, _perms jsonb)
  RETURNS void
  LANGUAGE plpgsql
@@ -972,6 +1225,611 @@ BEGIN
   END IF;
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION public._markup_arquitetura_salvar_core(_tenant uuid, _nivel text, _colecao_id uuid, _subcolecao_id uuid, _mes_id uuid, _ano_id uuid, _faixas numeric[], _combinacoes jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_faixa numeric;
+  v_comb  jsonb;
+  v_markup numeric;
+  v_min numeric;
+  v_max numeric;
+  v_alvo integer;
+  v_n_faixas integer := 0;
+  v_n_comb integer := 0;
+  v_chave jsonb;
+  v_antes jsonb;
+BEGIN
+  -- escopo coerente
+  PERFORM public._markup_valida_escopo(_nivel, _colecao_id, _subcolecao_id, _mes_id, _ano_id);
+
+  -- valida valores das combinacoes ANTES de apagar (tudo ou nada; se algo invalido, nada muda)
+  IF _combinacoes IS NOT NULL AND jsonb_typeof(_combinacoes) <> 'array' THEN
+    RAISE EXCEPTION 'markup_invalido: combinacoes deve ser um array' USING ERRCODE = 'P0001';
+  END IF;
+  IF _combinacoes IS NOT NULL THEN
+    FOR v_comb IN SELECT * FROM jsonb_array_elements(_combinacoes) LOOP
+      v_markup := NULLIF(v_comb->>'markup','')::numeric;
+      v_min    := NULLIF(v_comb->>'preco_min','')::numeric;
+      v_max    := NULLIF(v_comb->>'preco_max','')::numeric;
+      v_alvo   := NULLIF(v_comb->>'modelos_alvo','')::integer;
+      IF v_markup IS NOT NULL AND v_markup < 0 THEN
+        RAISE EXCEPTION 'markup_invalido: markup deve ser >= 0' USING ERRCODE = 'P0001';
+      END IF;
+      IF v_alvo IS NOT NULL AND v_alvo < 0 THEN
+        RAISE EXCEPTION 'markup_invalido: modelos_alvo deve ser >= 0' USING ERRCODE = 'P0001';
+      END IF;
+      IF v_min IS NOT NULL AND v_max IS NOT NULL AND v_max < v_min THEN
+        RAISE EXCEPTION 'preco_min_maior: preco_max deve ser >= preco_min' USING ERRCODE = 'P0001';
+      END IF;
+    END LOOP;
+  END IF;
+
+  -- [auditoria global] as faixas e as combinacoes do escopo sao apagadas e regravadas: a foto de ANTES e, no fim, 1 registro com o que mudou (a matriz de preco tem autor)
+  v_chave := jsonb_build_object('tenant', _tenant, 'nivel', _nivel, 'colecao_id', _colecao_id, 'subcolecao_id', _subcolecao_id, 'mes_id', _mes_id, 'ano_id', _ano_id);
+  v_antes := public._audit_secao_foto('markup', v_chave);
+
+  -- ESTADO COMPLETO por escopo: apaga as linhas daquele escopo+tenant (defesa em profundidade multi-tenant: tenant_id = _tenant).
+  DELETE FROM public.markup_arquitetura
+   WHERE tenant_id = _tenant
+     AND nivel = _nivel
+     AND coalesce(colecao_id,    '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_colecao_id,    '00000000-0000-0000-0000-000000000000'::uuid)
+     AND coalesce(subcolecao_id, '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_subcolecao_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     AND coalesce(mes_id,        '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_mes_id,        '00000000-0000-0000-0000-000000000000'::uuid)
+     AND coalesce(ano_id,        '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_ano_id,        '00000000-0000-0000-0000-000000000000'::uuid);
+
+  DELETE FROM public.markup_faixas
+   WHERE tenant_id = _tenant
+     AND nivel = _nivel
+     AND coalesce(colecao_id,    '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_colecao_id,    '00000000-0000-0000-0000-000000000000'::uuid)
+     AND coalesce(subcolecao_id, '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_subcolecao_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     AND coalesce(mes_id,        '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_mes_id,        '00000000-0000-0000-0000-000000000000'::uuid)
+     AND coalesce(ano_id,        '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(_ano_id,        '00000000-0000-0000-0000-000000000000'::uuid);
+
+  -- reinsere as faixas (distintas; ignora nulos)
+  IF _faixas IS NOT NULL THEN
+    FOR v_faixa IN SELECT DISTINCT x FROM unnest(_faixas) AS x WHERE x IS NOT NULL LOOP
+      INSERT INTO public.markup_faixas (tenant_id, nivel, colecao_id, subcolecao_id, mes_id, ano_id, valor)
+      VALUES (_tenant, _nivel, _colecao_id, _subcolecao_id, _mes_id, _ano_id, v_faixa);
+      v_n_faixas := v_n_faixas + 1;
+    END LOOP;
+  END IF;
+
+  -- reinsere as combinacoes
+  IF _combinacoes IS NOT NULL THEN
+    FOR v_comb IN SELECT * FROM jsonb_array_elements(_combinacoes) LOOP
+      BEGIN
+        INSERT INTO public.markup_arquitetura (
+          tenant_id, nivel, colecao_id, subcolecao_id, mes_id, ano_id,
+          linha_id, grupo_id, categoria_id, subcategoria1_id, categoria_tecido_id, subcategoria_tecido_id,
+          markup, preco_min, preco_max, modelos_alvo, ocasiao
+        ) VALUES (
+          _tenant, _nivel, _colecao_id, _subcolecao_id, _mes_id, _ano_id,
+          NULLIF(v_comb->>'linha_id','')::uuid,
+          NULLIF(v_comb->>'grupo_id','')::uuid,
+          NULLIF(v_comb->>'categoria_id','')::uuid,
+          NULLIF(v_comb->>'subcategoria1_id','')::uuid,
+          NULLIF(v_comb->>'categoria_tecido_id','')::uuid,
+          NULLIF(v_comb->>'subcategoria_tecido_id','')::uuid,
+          NULLIF(v_comb->>'markup','')::numeric,
+          NULLIF(v_comb->>'preco_min','')::numeric,
+          NULLIF(v_comb->>'preco_max','')::numeric,
+          NULLIF(v_comb->>'modelos_alvo','')::integer,
+          NULLIF(v_comb->>'ocasiao','')
+        );
+      EXCEPTION WHEN unique_violation THEN
+        -- duas combinacoes com a MESMA combinacao de dims no payload (colidem na chave unica do escopo).
+        RAISE EXCEPTION 'combinacao_duplicada: dims repetidos no payload' USING ERRCODE = 'P0001';
+      END;
+      v_n_comb := v_n_comb + 1;
+    END LOOP;
+  END IF;
+
+  PERFORM public._audit_secao_registrar('markup', v_chave, v_antes);
+  RETURN jsonb_build_object('nivel', _nivel, 'faixas', v_n_faixas, 'combinacoes', v_n_comb);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._armario_salvar_core(_id uuid, _ano_id uuid, _mes_id uuid, _nome text, _colunas integer, _status text, _itens jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant   uuid := public.get_user_tenant_id();
+  v_id       uuid := _id;
+  v_cur      record;
+  v_nome     text := btrim(coalesce(_nome, ''));
+  v_status   text;
+  v_colunas  int;
+  v_arr      jsonb;
+  v_it       jsonb;
+  v_i        int := 0;
+  v_mod      uuid;
+  v_vt       uuid;
+  v_pv       uuid;
+  v_origem   text;
+  v_cor      uuid;
+  v_ap       uuid;
+  v_achou    boolean;
+  v_rows     jsonb := '[]'::jsonb;
+  v_chaves   text[] := ARRAY[]::text[];
+  v_chave    text;
+  v_antes    jsonb := '{}'::jsonb;
+BEGIN
+  IF v_tenant IS NULL OR v_tenant = '00000000-0000-0000-0000-000000000000'::uuid THEN
+    RAISE EXCEPTION 'armario_sem_loja: usuario sem loja ativa' USING ERRCODE = '42501';
+  END IF;
+  IF v_nome = '' THEN
+    RAISE EXCEPTION 'armario_nome_obrigatorio: informe o nome do armario' USING ERRCODE = 'P0001';
+  END IF;
+  IF _ano_id IS NULL OR _mes_id IS NULL THEN
+    RAISE EXCEPTION 'armario_periodo_obrigatorio: informe o ano e o mes do armario' USING ERRCODE = 'P0001';
+  END IF;
+  IF _colunas IS NOT NULL AND _colunas NOT BETWEEN 1 AND 12 THEN
+    RAISE EXCEPTION 'armario_colunas_invalidas: colunas deve estar entre 1 e 12' USING ERRCODE = 'P0001';
+  END IF;
+  IF _status IS NOT NULL AND _status NOT IN ('rascunho', 'pronto') THEN
+    RAISE EXCEPTION 'armario_status_invalido: o salvar grava rascunho ou pronto (publicar e pela acao de status)' USING ERRCODE = 'P0001';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.anos a WHERE a.id = _ano_id AND a.tenant_id = v_tenant) THEN
+    RAISE EXCEPTION 'armario_periodo_invalido: ano nao encontrado nesta loja' USING ERRCODE = 'P0001';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.meses m WHERE m.id = _mes_id AND m.tenant_id = v_tenant) THEN
+    RAISE EXCEPTION 'armario_periodo_invalido: mes nao encontrado nesta loja' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- lista: NULL / 'null' / [] = vazia (aceita); so ARRAY e valido
+  IF _itens IS NULL OR jsonb_typeof(_itens) = 'null' THEN
+    v_arr := '[]'::jsonb;
+  ELSIF jsonb_typeof(_itens) <> 'array' THEN
+    RAISE EXCEPTION 'armario_itens_invalido: itens deve ser uma lista' USING ERRCODE = 'P0001';
+  ELSE
+    v_arr := _itens;
+  END IF;
+
+  -- armario existente: da loja (ANTI-CROSS-TENANT), travado, e NAO publicado
+  IF v_id IS NOT NULL THEN
+    SELECT a.status, a.colunas INTO v_cur FROM public.armarios a WHERE a.id = v_id AND a.tenant_id = v_tenant FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'armario_nao_encontrado: armario inexistente ou de outra loja' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_cur.status = 'publicado' THEN
+      RAISE EXCEPTION 'armario_publicado_travado: armario publicado e so-leitura (despublique antes de editar)' USING ERRCODE = 'P0001';
+    END IF;
+    v_status  := coalesce(_status, v_cur.status);
+    v_colunas := coalesce(_colunas, v_cur.colunas);
+  ELSE
+    v_status  := coalesce(_status, 'rascunho');
+    v_colunas := coalesce(_colunas, 5);
+  END IF;
+
+  -- itens: valida + deriva o snapshot ANTES de gravar (qualquer recusa desfaz tudo - a funcao e atomica)
+  FOR v_it IN SELECT value FROM jsonb_array_elements(v_arr) LOOP
+    v_i := v_i + 1;
+    IF jsonb_typeof(v_it) <> 'object' THEN
+      RAISE EXCEPTION 'armario_item_invalido: item % nao e um objeto', v_i USING ERRCODE = 'P0001';
+    END IF;
+    BEGIN
+      v_mod := nullif(v_it->>'modelo_id', '')::uuid;
+      v_vt  := nullif(v_it->>'variante_tecido_id', '')::uuid;
+      v_pv  := nullif(v_it->>'produto_variante_id', '')::uuid;
+    EXCEPTION WHEN invalid_text_representation THEN
+      RAISE EXCEPTION 'armario_item_invalido: item % com id malformado', v_i USING ERRCODE = 'P0001';
+    END;
+    IF v_mod IS NULL THEN
+      RAISE EXCEPTION 'armario_item_invalido: item % sem modelo_id', v_i USING ERRCODE = 'P0001';
+    END IF;
+    IF v_vt IS NULL AND v_pv IS NULL THEN
+      RAISE EXCEPTION 'armario_item_sem_variante: item % sem variante (produto sem cor nao entra no armario)', v_i USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT m.origem::text INTO v_origem FROM public.modelos m WHERE m.id = v_mod AND m.tenant_id = v_tenant;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'armario_item_modelo_invalido: item % com modelo inexistente ou de outra loja', v_i USING ERRCODE = 'P0001';
+    END IF;
+
+    -- de-dup (modelo + ponteiro; o ponteiro determina a cor, entao e a mesma tupla de identidade)
+    v_chave := v_mod::text || '|' || coalesce(v_vt::text, '') || '|' || coalesce(v_pv::text, '');
+    IF v_chave = ANY (v_chaves) THEN
+      RAISE EXCEPTION 'armario_item_duplicado: item % repete uma variante ja colocada neste armario', v_i USING ERRCODE = 'P0001';
+    END IF;
+    v_chaves := v_chaves || v_chave;
+
+    -- deriva a cor do PONTEIRO (a origem do modelo decide qual ponteiro vale)
+    v_cor := NULL; v_ap := NULL; v_achou := false;
+    IF v_origem = 'revenda' THEN
+      IF v_vt IS NOT NULL OR v_pv IS NULL THEN
+        RAISE EXCEPTION 'armario_item_variante_invalida: item % - produto de revenda usa produto_variante_id', v_i USING ERRCODE = 'P0001';
+      END IF;
+      SELECT true, pav.cor_id, pav.cor_apelido_id INTO v_achou, v_cor, v_ap
+        FROM public.produto_acabado_variantes pav
+        JOIN public.produtos_acabados pa ON pa.id = pav.produto_acabado_id AND pa.tenant_id = v_tenant
+       WHERE pav.id = v_pv AND pav.tenant_id = v_tenant AND pa.modelo_id = v_mod;
+    ELSIF v_origem = 'importado' THEN
+      IF v_vt IS NOT NULL OR v_pv IS NULL THEN
+        RAISE EXCEPTION 'armario_item_variante_invalida: item % - produto importado usa produto_variante_id', v_i USING ERRCODE = 'P0001';
+      END IF;
+      SELECT true, piv.cor_id, piv.cor_apelido_id INTO v_achou, v_cor, v_ap
+        FROM public.produto_importado_variantes piv
+        JOIN public.produtos_importados pi ON pi.id = piv.produto_importado_id AND pi.tenant_id = v_tenant
+       WHERE piv.id = v_pv AND piv.tenant_id = v_tenant AND pi.modelo_id = v_mod;
+    ELSE
+      IF v_pv IS NOT NULL OR v_vt IS NULL THEN
+        RAISE EXCEPTION 'armario_item_variante_invalida: item % - produto interno usa variante_tecido_id', v_i USING ERRCODE = 'P0001';
+      END IF;
+      -- interno: a variante tem que ser do Tecido 1 do BOM do modelo (regra da C1)
+      SELECT true, vt.cor_id, vt.cor_apelido_id INTO v_achou, v_cor, v_ap
+        FROM public.variantes_tecido vt
+       WHERE vt.id = v_vt AND vt.tenant_id = v_tenant
+         AND EXISTS (SELECT 1
+                       FROM public.modelo_tecido_variantes mtv
+                       JOIN public.modelo_tecidos mt ON mt.id = mtv.modelo_tecido_id
+                      WHERE mtv.variante_tecido_id = vt.id AND mt.modelo_id = v_mod AND mt.tipo = 'tecido' AND mt.numero = 1);
+    END IF;
+
+    IF NOT coalesce(v_achou, false) OR v_cor IS NULL THEN
+      -- "cor removida": item que ja esta NESTE armario com o mesmo ponteiro preserva o snapshot gravado; item novo = recusa
+      v_cor := NULL; v_ap := NULL; v_achou := false;
+      IF v_id IS NOT NULL THEN
+        SELECT true, ai.cor_id, ai.cor_apelido_id INTO v_achou, v_cor, v_ap
+          FROM public.armario_itens ai
+         WHERE ai.armario_id = v_id AND ai.tenant_id = v_tenant AND ai.modelo_id = v_mod
+           AND ai.variante_tecido_id IS NOT DISTINCT FROM v_vt AND ai.produto_variante_id IS NOT DISTINCT FROM v_pv
+         LIMIT 1;
+      END IF;
+      IF NOT coalesce(v_achou, false) THEN
+        RAISE EXCEPTION 'armario_item_variante_invalida: item % - variante inexistente, sem cor ou que nao pertence ao produto', v_i USING ERRCODE = 'P0001';
+      END IF;
+    END IF;
+
+    v_rows := v_rows || jsonb_build_object(
+      'modelo_id', v_mod, 'origem', coalesce(v_origem, 'interno'), 'variante_tecido_id', v_vt, 'produto_variante_id', v_pv,
+      'cor_id', v_cor, 'cor_apelido_id', v_ap, 'ordem', v_i);
+  END LOOP;
+
+  -- [auditoria global] os itens do armario sao apagados e regravados: a foto de ANTES (armario novo = vazia) e, no fim, 1 registro com o que mudou
+  IF v_id IS NOT NULL THEN
+    v_antes := public._audit_secao_foto('armario', jsonb_build_object('id', v_id));
+  END IF;
+
+  -- cabecalho (ano/mes proprios; colecao_id/colecao/subcolecao ficam NULL - colunas legadas)
+  IF v_id IS NULL THEN
+    INSERT INTO public.armarios (tenant_id, ano_id, mes_id, nome, colunas, status, ordem)
+    VALUES (v_tenant, _ano_id, _mes_id, v_nome, v_colunas, v_status,
+            coalesce((SELECT max(a.ordem) FROM public.armarios a
+                       WHERE a.tenant_id = v_tenant AND a.ano_id = _ano_id AND a.mes_id = _mes_id), 0) + 1)
+    RETURNING id INTO v_id;
+  ELSE
+    UPDATE public.armarios
+       SET ano_id  = _ano_id,
+           mes_id  = _mes_id,
+           nome    = v_nome,
+           colunas = v_colunas,
+           status  = v_status
+     WHERE id = v_id AND tenant_id = v_tenant;
+    DELETE FROM public.armario_itens WHERE armario_id = v_id AND tenant_id = v_tenant;
+  END IF;
+
+  -- itens: estado completo, ordem = indice 1-based
+  BEGIN
+    INSERT INTO public.armario_itens (tenant_id, armario_id, modelo_id, origem, variante_tecido_id, produto_variante_id, cor_id, cor_apelido_id, ordem)
+    SELECT v_tenant, v_id, r.modelo_id, r.origem, r.variante_tecido_id, r.produto_variante_id, r.cor_id, r.cor_apelido_id, r.ordem
+      FROM jsonb_to_recordset(v_rows) AS r(modelo_id uuid, origem text, variante_tecido_id uuid, produto_variante_id uuid, cor_id uuid, cor_apelido_id uuid, ordem int)
+     ORDER BY r.ordem;
+  EXCEPTION WHEN unique_violation THEN
+    RAISE EXCEPTION 'armario_item_duplicado: a mesma variante aparece mais de uma vez neste armario' USING ERRCODE = 'P0001';
+  END;
+
+  PERFORM public._audit_secao_registrar('armario', jsonb_build_object('id', v_id), v_antes);
+  RETURN v_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._armario_duplicar_core(_id uuid, _novo_nome text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid := public.get_user_tenant_id();
+  v_nome   text := btrim(coalesce(_novo_nome, ''));
+  v_src    record;
+  v_id     uuid;
+BEGIN
+  IF v_tenant IS NULL OR v_tenant = '00000000-0000-0000-0000-000000000000'::uuid THEN
+    RAISE EXCEPTION 'armario_sem_loja: usuario sem loja ativa' USING ERRCODE = '42501';
+  END IF;
+  IF v_nome = '' THEN
+    RAISE EXCEPTION 'armario_nome_obrigatorio: informe o nome do novo armario' USING ERRCODE = 'P0001';
+  END IF;
+  -- origem: da loja (ANTI-CROSS-TENANT); FOR SHARE segura um salvar concorrente ate a copia terminar. Publicado PODE ser copiado.
+  SELECT a.ano_id, a.mes_id, a.colunas INTO v_src
+    FROM public.armarios a WHERE a.id = _id AND a.tenant_id = v_tenant FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'armario_nao_encontrado: armario inexistente ou de outra loja' USING ERRCODE = 'P0001';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('armario_ordem|' || v_tenant::text || '|' || coalesce(v_src.ano_id::text, '') || '|' || coalesce(v_src.mes_id::text, ''), 0));
+
+  INSERT INTO public.armarios (tenant_id, ano_id, mes_id, nome, colunas, status, ordem)
+  VALUES (v_tenant, v_src.ano_id, v_src.mes_id, v_nome, v_src.colunas, 'rascunho',
+          coalesce((SELECT max(a.ordem) FROM public.armarios a
+                     WHERE a.tenant_id = v_tenant AND a.ano_id IS NOT DISTINCT FROM v_src.ano_id AND a.mes_id IS NOT DISTINCT FROM v_src.mes_id), 0) + 1)
+  RETURNING id INTO v_id;
+
+  -- itens: copia fiel (snapshot de cor/ponteiros/origem) na MESMA ordem
+  INSERT INTO public.armario_itens (tenant_id, armario_id, modelo_id, origem, variante_tecido_id, produto_variante_id, cor_id, cor_apelido_id, ordem)
+  SELECT v_tenant, v_id, i.modelo_id, i.origem, i.variante_tecido_id, i.produto_variante_id, i.cor_id, i.cor_apelido_id, i.ordem
+    FROM public.armario_itens i
+   WHERE i.armario_id = _id AND i.tenant_id = v_tenant
+   ORDER BY i.ordem;
+
+  -- [auditoria global] o armario copiado nasce com os itens: 1 registro (a copia ganha o criou do cabecalho pelo gatilho)
+  PERFORM public._audit_secao_registrar('armario', jsonb_build_object('id', v_id), '{}'::jsonb);
+  RETURN v_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.otb_salvar_colecao(_payload jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_tenant   uuid    := public.get_user_tenant_id();
+  v_id       uuid    := nullif(_payload->>'id','')::uuid;
+  v_nome     text    := trim(coalesce(_payload->>'nome',''));
+  v_subs     jsonb   := coalesce(_payload->'subs', '[]'::jsonb);
+  v_has_subs boolean := jsonb_array_length(v_subs) > 0;
+  v_kept     uuid[];
+  v_sub      jsonb;
+  v_sub_id   uuid;
+  v_weeks    jsonb;
+  v_cats     jsonb;
+  v_meta     jsonb;
+  v_i        int := 0;
+  v_orfa     text;
+  v_rev_base int := nullif(_payload->>'rev_base','')::int;
+  v_rev      int;
+  v_antes    jsonb;
+begin
+  if v_tenant is null then raise exception 'Sem tenant'; end if;
+  if not public.tenant_module_enabled('otb') then
+    raise exception 'Módulo otb não habilitado para esta loja' using errcode='42501';
+  end if;
+  PERFORM public._seg_exige_pagina('otb');  -- [backend B5 / P-258 A] gravar o OTB exige EDITAR a pagina OTB
+  if v_nome = '' then raise exception 'Informe o nome da coleção.'; end if;
+
+  -- Upsert da coleção.
+  if v_id is null then
+    insert into colecoes (nome, ano_id, mes_id, orcamento)
+    values (v_nome, nullif(_payload->>'ano_id','')::uuid, nullif(_payload->>'mes_id','')::uuid,
+            nullif(_payload->>'orcamento','')::numeric)
+    returning id into v_id;  -- set_tenant_id_trg preenche tenant_id
+  else
+    -- trava otimista (Fase 3) — P0409 se outra pessoa salvou no meio. rev_base null = bypass.
+    if v_rev_base is not null then
+      select otb_rev into v_rev from colecoes where id = v_id and tenant_id = v_tenant for update;
+      if v_rev is distinct from v_rev_base then
+        raise exception 'conflito_versao: o registro foi salvo por outra pessoa' using errcode='P0409';
+      end if;
+    end if;
+    update colecoes set
+      nome = v_nome,
+      ano_id = nullif(_payload->>'ano_id','')::uuid,
+      mes_id = nullif(_payload->>'mes_id','')::uuid,
+      orcamento = nullif(_payload->>'orcamento','')::numeric
+    where id = v_id and tenant_id = v_tenant;
+    if not found then raise exception 'Coleção não encontrada'; end if;
+  end if;
+
+  -- [auditoria global] as semanas e a distribuicao por categoria sao apagadas e regravadas: a foto de ANTES e, no fim, 1 registro com o que mudou (o cabecalho da colecao e as subcolecoes saem pelos gatilhos)
+  v_antes := public._audit_secao_foto('otb_semanas', jsonb_build_object('id', v_id));
+
+  -- Regrava do zero: apaga semanas + distribuição (todos os níveis) da coleção (derivado/barato).
+  delete from colecao_semana_categorias where colecao_id = v_id;
+  delete from colecao_semanas where colecao_id = v_id;
+
+  if v_has_subs then
+    -- Subcoleções que continuam (as que trazem id). As demais serão removidas.
+    select coalesce(array_agg(nullif(s->>'id','')::uuid) filter (where nullif(s->>'id','') is not null), '{}'::uuid[])
+      into v_kept from jsonb_array_elements(v_subs) s;
+
+    -- Antes de remover: bloqueia se alguma removida tem Planejamento de Tecido vinculado.
+    select cs.nome into v_orfa
+      from colecao_subcolecoes cs
+      join plan_tecido_subcolecoes pts on pts.subcolecao_id = cs.id
+     where cs.colecao_id = v_id and not (cs.id = any(v_kept))
+     order by cs.ordem limit 1;
+    if v_orfa is not null then
+      raise exception 'A subcoleção "%" tem Planejamento de Tecido vinculado — remova o planejamento dela antes de excluí-la.', v_orfa using errcode='P0001';
+    end if;
+    delete from colecao_subcolecoes where colecao_id = v_id and not (id = any(v_kept));
+
+    -- Insere/atualiza cada subcoleção (na ordem) + regrava suas semanas e distribuição.
+    for v_sub in select value from jsonb_array_elements(v_subs) loop
+      v_sub_id := nullif(v_sub->>'id','')::uuid;
+      if v_sub_id is null then
+        insert into colecao_subcolecoes (colecao_id, nome, ordem)
+        values (v_id, v_sub->>'nome', v_i) returning id into v_sub_id;
+      else
+        update colecao_subcolecoes set nome = v_sub->>'nome', ordem = v_i
+        where id = v_sub_id and colecao_id = v_id;
+      end if;
+      v_weeks := coalesce(v_sub->'weeks', '{}'::jsonb);
+      v_cats  := coalesce(v_sub->'cats',  '{}'::jsonb);
+      v_meta  := coalesce(v_sub->'meta',  '{}'::jsonb);
+      insert into colecao_semanas (colecao_id, subcolecao_id, semana, qtd_planejada, texto, data)
+        select v_id, v_sub_id, k, coalesce((v_weeks->>k)::int, 0),
+               nullif(v_meta->k->>'texto',''), nullif(v_meta->k->>'data','')::date
+        from jsonb_object_keys(v_weeks) k;
+      insert into colecao_semana_categorias (colecao_id, subcolecao_id, semana, categoria_id, qtd)
+        select v_id, v_sub_id, wk.key, cat.key::uuid, cat.value::int
+        from jsonb_each(v_cats) wk, jsonb_each_text(wk.value) cat
+        where (v_weeks ? wk.key) and cat.value::int > 0;
+      v_i := v_i + 1;
+    end loop;
+  else
+    -- Sem subcoleções: remove todas — mas bloqueia se alguma tem Planejamento de Tecido.
+    select cs.nome into v_orfa
+      from colecao_subcolecoes cs
+      join plan_tecido_subcolecoes pts on pts.subcolecao_id = cs.id
+     where cs.colecao_id = v_id
+     order by cs.ordem limit 1;
+    if v_orfa is not null then
+      raise exception 'A subcoleção "%" tem Planejamento de Tecido vinculado — remova o planejamento dela antes de excluí-la.', v_orfa using errcode='P0001';
+    end if;
+    delete from colecao_subcolecoes where colecao_id = v_id;
+    v_weeks := coalesce(_payload->'weeks',    '{}'::jsonb);
+    v_cats  := coalesce(_payload->'weekCats', '{}'::jsonb);
+    v_meta  := coalesce(_payload->'weeksMeta','{}'::jsonb);
+    insert into colecao_semanas (colecao_id, subcolecao_id, semana, qtd_planejada, texto, data)
+      select v_id, null, k, coalesce((v_weeks->>k)::int, 0),
+             nullif(v_meta->k->>'texto',''), nullif(v_meta->k->>'data','')::date
+      from jsonb_object_keys(v_weeks) k;
+    insert into colecao_semana_categorias (colecao_id, subcolecao_id, semana, categoria_id, qtd)
+      select v_id, null, wk.key, cat.key::uuid, cat.value::int
+      from jsonb_each(v_cats) wk, jsonb_each_text(wk.value) cat
+      where (v_weeks ? wk.key) and cat.value::int > 0;
+  end if;
+
+  -- Atribuições de cards feitas NO EDITOR (não-classificados), aplicadas junto no Save.
+  if jsonb_array_length(coalesce(_payload->'assignments','[]'::jsonb)) > 0 then
+    perform set_config('app.otb_reconciling', 'on', true);
+    for v_sub in select value from jsonb_array_elements(_payload->'assignments') loop
+      if nullif(v_sub->>'sub_nome','') is not null
+         and not exists (select 1 from public.colecao_subcolecoes where colecao_id = v_id and nome = v_sub->>'sub_nome') then
+        raise exception 'Subcoleção "%" não encontrada para atribuição', v_sub->>'sub_nome';
+      end if;
+      update public.modelos set subcolecao = nullif(v_sub->>'sub_nome',''), semana = v_sub->>'semana'
+      where id = (v_sub->>'modelo_id')::uuid and colecao_id = v_id and tenant_id = v_tenant;
+    end loop;
+    perform set_config('app.otb_reconciling', 'off', true);
+  end if;
+
+  perform public._audit_secao_registrar('otb_semanas', jsonb_build_object('id', v_id), v_antes);
+  return v_id;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.set_artigo_categorias(_artigo_id uuid, _pares jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_tenant uuid := public.get_user_tenant_id(); v_antes jsonb;
+begin
+  if v_tenant is null then raise exception 'Sem tenant'; end if;
+  if not exists (select 1 from artigos where id = _artigo_id and tenant_id = v_tenant) then
+    raise exception 'Tecido não encontrado';
+  end if;
+  -- [auditoria global] as categorias do tecido sao apagadas e regravadas: a foto de ANTES e, no fim, 1 registro com o que mudou
+  v_antes := public._audit_secao_foto('artigo_cat', jsonb_build_object('id', _artigo_id));
+  delete from artigo_categorias_tecido where artigo_id = _artigo_id;
+  if _pares is not null and jsonb_typeof(_pares) = 'array' and jsonb_array_length(_pares) > 0 then
+    insert into artigo_categorias_tecido (artigo_id, categoria_tecido_id, subcategoria_tecido_id)
+    -- [seg s3c] (Reforco de seguranca S3c, B3) so categoria da MESMA loja do tecido; a de outra loja (ou inexistente) e ignorada.
+    -- DISTINCT ON: categoria repetida em _pares vira UM par (a 1a ocorrencia vale) - como o any(uuid[]) de antes, nao estoura a UNIQUE (artigo_id, categoria_tecido_id).
+    select distinct on (ct.id) _artigo_id, ct.id, nullif(p.elem->>'subcategoria_tecido_id', '')::uuid
+      from jsonb_array_elements(_pares) with ordinality as p(elem, ord)
+      join public.categorias_tecido ct
+        on ct.id = nullif(p.elem->>'categoria_tecido_id', '')::uuid and ct.tenant_id = v_tenant
+     order by ct.id, p.ord;
+  end if;
+  perform public._audit_secao_registrar('artigo_cat', jsonb_build_object('id', _artigo_id), v_antes);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.set_empresa_categorias(_empresa jsonb, _cats uuid[])
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_tenant uuid := public.get_user_tenant_id();
+  v_id     uuid := nullif(_empresa->>'id','')::uuid;
+  v_tipo   text := _empresa->>'tipo';
+  v_nome   text := trim(coalesce(_empresa->>'nome_fantasia',''));
+  v_antes  jsonb;
+begin
+  if v_tenant is null then raise exception 'Sem tenant'; end if;
+  if v_tipo not in ('material','servico') then raise exception 'Tipo de empresa inválido.'; end if;
+  if v_nome = '' then raise exception 'Informe o nome fantasia.'; end if;
+  if array_length(_cats,1) is null then raise exception 'Selecione ao menos uma categoria.'; end if;
+
+  -- Categorias têm que ser do tenant (ou globais). Barra id de outra loja.
+  if v_tipo = 'servico' then
+    if exists (select 1 from unnest(_cats) c
+               where not exists (select 1 from categorias_terceirizado t
+                                 where t.id = c and (t.tenant_id = v_tenant or t.tenant_id is null))) then
+      raise exception 'Categoria de serviço inválida para esta loja.';
+    end if;
+  else
+    if exists (select 1 from unnest(_cats) c
+               where not exists (select 1 from categorias_fornecedor f
+                                 where f.id = c and (f.tenant_id = v_tenant or f.tenant_id is null))) then
+      raise exception 'Categoria do fornecedor inválida para esta loja.';
+    end if;
+  end if;
+
+  if v_id is null then
+    insert into empresas (
+      tipo, nome_fantasia, cnpj, razao_social, situacao_cadastral,
+      telefone, email, logradouro, cep, municipio, uf, contato, observacoes, prazo_pagamento
+    ) values (
+      v_tipo, v_nome,
+      nullif(_empresa->>'cnpj',''), nullif(_empresa->>'razao_social',''),
+      nullif(_empresa->>'situacao_cadastral',''), nullif(_empresa->>'telefone',''),
+      nullif(_empresa->>'email',''), nullif(_empresa->>'logradouro',''),
+      nullif(_empresa->>'cep',''), nullif(_empresa->>'municipio',''),
+      nullif(_empresa->>'uf',''), nullif(_empresa->>'contato',''),
+      nullif(_empresa->>'observacoes',''), nullif(_empresa->>'prazo_pagamento','')
+    ) returning id into v_id;  -- set_tenant_id_trg preenche tenant_id
+  else
+    update empresas set
+      tipo = v_tipo,
+      nome_fantasia = v_nome,
+      cnpj = nullif(_empresa->>'cnpj',''),
+      razao_social = nullif(_empresa->>'razao_social',''),
+      situacao_cadastral = nullif(_empresa->>'situacao_cadastral',''),
+      telefone = nullif(_empresa->>'telefone',''),
+      email = nullif(_empresa->>'email',''),
+      logradouro = nullif(_empresa->>'logradouro',''),
+      cep = nullif(_empresa->>'cep',''),
+      municipio = nullif(_empresa->>'municipio',''),
+      uf = nullif(_empresa->>'uf',''),
+      contato = nullif(_empresa->>'contato',''),
+      observacoes = nullif(_empresa->>'observacoes',''),
+      prazo_pagamento = nullif(_empresa->>'prazo_pagamento','')
+    where id = v_id and tenant_id = v_tenant;
+    if not found then raise exception 'Empresa não encontrada'; end if;
+  end if;
+
+  -- [auditoria global] as categorias da empresa sao apagadas e regravadas: a foto de ANTES (empresa nova = vazia) e, no fim, 1 registro com o que mudou
+  v_antes := public._audit_secao_foto('empresa_cat', jsonb_build_object('id', v_id));
+
+  -- Sincroniza junctions (limpa também a do OUTRO tipo, caso o tipo tenha mudado).
+  delete from empresa_categorias_fornecedor where empresa_id = v_id and tenant_id = v_tenant;
+  delete from empresa_categorias_servico     where empresa_id = v_id and tenant_id = v_tenant;
+  if v_tipo = 'servico' then
+    insert into empresa_categorias_servico (empresa_id, categoria_terceirizado_id)
+    select v_id, unnest(_cats);
+  else
+    insert into empresa_categorias_fornecedor (empresa_id, categoria_fornecedor_id)
+    select v_id, unnest(_cats);
+  end if;
+
+  perform public._audit_secao_registrar('empresa_cat', jsonb_build_object('id', v_id), v_antes);
+  return v_id;
+end $function$;
 
 CREATE OR REPLACE FUNCTION public._salvar_oc_tecido_core(_oc_id uuid, _oc jsonb, _itens jsonb, _rev_base integer DEFAULT NULL::integer, _cq_rolos jsonb DEFAULT NULL::jsonb)
  RETURNS uuid
@@ -1700,6 +2558,12 @@ BEGIN
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144', 'salvar_plan_tecido_cards', true, 1),
       ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f', 'excluir_loja', true, 1),
       ('public.excluir_papel(uuid,uuid)', '5b32820aeb6b3dc3a5373dd732414c39', 'excluir_papel', true, 1),
+      ('public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)', '0bdc663da768f1feda8f97e425c8f947', '_markup_arquitetura_salvar_core', false, 1),
+      ('public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)', '8c0dd1c2d498ccfc5f5a3d5d89039ef1', '_armario_salvar_core', false, 1),
+      ('public._armario_duplicar_core(uuid,text)', 'eb902c14c16bf6e77ab85f4377ddcf94', '_armario_duplicar_core', false, 1),
+      ('public.otb_salvar_colecao(jsonb)', 'a5caeaf4b83076383728492441ff9292', 'otb_salvar_colecao', true, 1),
+      ('public.set_artigo_categorias(uuid,jsonb)', '5d71a78c2232bfafcb300d8296fea004', 'set_artigo_categorias', true, 1),
+      ('public.set_empresa_categorias(jsonb,uuid[])', 'f01e1a7e9fe9a56198fd66f486ec6af2', 'set_empresa_categorias', true, 1),
       ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '9c0db62ca8417051100e8de3efeb3a93', '_salvar_oc_tecido_core', false, 1),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', '464fc1048adf62c7f5724f4e13892dce', '_salvar_oc_aviamento_core', false, 2),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6', 'salvar_oc_etiqueta', true, 2),
@@ -1709,7 +2573,9 @@ BEGIN
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72', '_audit_perms_dif', false, 1),
       ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139', '_audit_oc_itens_foto', false, 1),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933', '_audit_oc_itens_registrar', false, 1),
-      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0', '_audit_oc_itens_excluida', false, 1)
+      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0', '_audit_oc_itens_excluida', false, 1),
+      ('public._audit_secao_foto(text,jsonb)', '606ff300f25f814d34ebe5901d3a0003', '_audit_secao_foto', false, 1),
+      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3', '_audit_secao_registrar', false, 1)
     ) AS x(sig, depois, nome, rpc, n) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_pos: % ficou com md5 diferente do esperado', r.sig USING ERRCODE = 'P0001';
