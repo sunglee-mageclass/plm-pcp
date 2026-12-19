@@ -886,6 +886,20 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
 
   // ── filtros
   describe("filtros: pessoa (inclusive removida e 'sistema'), período, verbos, áreas; automáticos escondidos por padrão; inválido = P0001", () => {
+    it("só o que se sabe automático ('sistema') fica escondido por padrão: origem desconhecida (nunca gravada hoje) continua na lista e nunca some", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const pessoa = await ins(c, { ts: ts(40), u: ADM, origem: "pessoa" });
+        const estranha = await ins(c, { ts: ts(41), u: ADM, origem: "zz_outra" });
+        const sem = await ins(c, { ts: ts(42), u: null, nome: null, origem: "zz_outra" }); // sem pessoa e origem desconhecida: também NÃO é 'sistema'
+        const auto = await ins(c, { ts: ts(43), u: null, nome: null, origem: "sistema", motivo: "manutenção" });
+        expect(ids(await listar(c, ADM)).sort()).toEqual([pessoa, estranha, sem].sort());
+        expect(ids(await listar(c, ADM, { ...F31, mostrar_sistema: true })).sort()).toEqual([pessoa, estranha, sem, auto].sort());
+        expect(ids(await listar(c, ADM, { ...F31, user_id: "sistema" }))).toEqual([auto]);
+        const r = await listar(c, ADM);
+        expect(r.grupos.find((g: any) => g.linhas.some((l: any) => l.id === estranha)).origem).toBe("zz_outra"); // mostrada como veio: nada inventado
+      });
+    });
     it("pessoa, 'sistema', removida, período [de, ate), verbos, áreas e mostrar_sistema", async () => {
       await withTx(async (c) => {
         await cenario(c);

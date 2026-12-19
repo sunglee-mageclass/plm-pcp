@@ -22,7 +22,7 @@ BEGIN
       ('public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)', '866f573c94fe1fc939d60366fc0ccd9e', '_auditoria_chave'),
       ('public._auditoria_verbo_ef(text,text,text,jsonb)', '8ad42d761e8daf02791b8a3bf6d21506', '_auditoria_verbo_ef'),
       ('public._auditoria_verbo_grupo(text[])', '0831cf92981523ef65af49c43e82c4e7', '_auditoria_verbo_grupo'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '1a6b4214ab7975150ad54f55bcf7112e', '_auditoria_where'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '7636f2a6203180c4d82d1f7261db3c7a', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
       ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '7307e976065fab5f53a30136e3148160', '_auditoria_sql_linhas'),
       ('public.auditoria_listar(jsonb,jsonb,integer)', 'b9505e5919b560d1fd48b3ce00a04fc7', 'auditoria_listar'),
