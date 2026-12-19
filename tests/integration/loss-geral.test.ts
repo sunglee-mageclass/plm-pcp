@@ -131,7 +131,7 @@ describe("loss-geral T7 — harness lossg: SUCESSORAS (puro, sem banco)", () => 
     expect(lossgSucessoras(() => false, [a, b])).toEqual([]);
     expect(lossgSucessoras((rel) => rel === b.arq.mig, [a, b]).map((s) => s.id)).toEqual(["470000"]);
     expect(lossgSucessoras(() => true, [a, b]).map((s) => s.id)).toEqual(["460000", "470000"]);
-    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(LOSSG_SUCESSORAS.map((s) => s.id)); // registro de verdade: o que estiver registrado (hoje a 460000 do corvo, Task 3 da Fase 2)
+    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000"]); // registro de verdade: hoje so a 460000 do corvo (Task 3 da Fase 2); quem registrar outra atualiza esta linha
   });
 
   it("`ordemDropLossg` (LIFO): a sucessora sai PRIMEIRO; depois os blocos, do último para o primeiro", () => {

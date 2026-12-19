@@ -14,16 +14,16 @@
 -- Quem LE e usa a lista: so o site (corvo). Linhas e cards NUNCA sao tocados.
 -- TRAVA: ADD COLUMN + ADD CONSTRAINT pedem AccessExclusive em public.tenant_config por ms (a tabela que todo portao de modulo/RLS le): UMA tentativa ATOMICA (LOCK TABLE + 1 ALTER TABLE
 -- com as 2 colunas e os 2 CHECK) com lock_timeout 1500ms, ate 3x com 1s de pausa (padrao da 20261222100000 e da 400000); 55P03 = nada mudou, rodar de novo. Reaplicar com tudo ja criado
--- NAO pega AccessExclusive. HORARIO CALMO; aplicar em seguida da 400000.
+-- NAO pega AccessExclusive. HORARIO CALMO; a guarda so exige a 400000 ja aplicada (a ordem da frente esta na linha DEPLOY abaixo).
 -- GUARDA corvo460_fn (idempotente: aceita o ANTES = DEPOIS da 400000, ou o DEPOIS desta; outro texto, inclusive a copia sem a 400000 = P0001, nada muda) e corvo460_col (coluna existente com
 -- outra forma, ou CHECK com outra definicao = P0001). Pos-condicao corvo460_pos.
 -- ATENCAO (LIFO): enquanto esta migration estiver viva, o _down e o _down_drop da 400000 (e os 3 inversos da Reforma do Direcionamento) RECUSAM: desfaca ESTA antes.
 --   Quem acrescentar outra coluna depois usa o DEPOIS abaixo como ANTES.
--- DEPLOY: banco ANTES do site. Ordem da frente: 440000 -> 460000 -> SITE -> 450000 (a 450000 do loss e SEMPRE depois do site; nao aplicar por ordem de numero).
+-- DEPLOY: banco ANTES do site. Ordem da frente: 440000 -> 460000 -> (469000...510000) -> SITE -> 450000 (a 450000 do loss e SEMPRE depois do site; nao aplicar por ordem de numero).
 --   Site VELHO + banco novo = ok (o site velho so manda as chaves que conhece; o UPDATE e estatico por coluna, as 2 colunas novas nunca sao apagadas). Site NOVO + banco velho = o Salvar do
 --   "pode ir para" e recusado (campo nao pode ser salvo) e o corvo segue na regra padrao.
 -- VOLTA: supabase/rollback/20261231460000_corvo_transicoes_down.sql (devolve o texto da 400000; as colunas FICAM, inertes, com o dado) e, depois e opcional,
---   supabase/rollback/20261231460000_corvo_transicoes_down_drop.sql (horario calmo; GUC app.confirmo_apagar_kanban_transicoes='sim'; recusa enquanto outra funcao citar kanban_transicoes).
+--   supabase/rollback/20261231460000_corvo_transicoes_down_drop.sql (horario calmo; GUC app.confirmo_apagar_kanban_transicoes='sim' na MESMA sessao, ver o exemplo do _down_drop; recusa enquanto outra funcao citar kanban_transicoes).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public.salvar_config_loja(uuid,jsonb,jsonb,boolean)
