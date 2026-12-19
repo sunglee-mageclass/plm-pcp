@@ -25,6 +25,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
+import { MD5_640 } from "./audg3-md5";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -104,6 +105,12 @@ export const AUDG_REG: Partial<Record<AudgId, AudgBloco>> = {
       [SIG.fnAudit]: { antes: MD5_ANTES.fnAudit, depois: MD5_620[SIG.fnAudit] },
       [SIG.eventoSecao]: { antes: MD5_ANTES.eventoSecao, depois: MD5_620[SIG.eventoSecao] },
     },
+  },
+  // 630000 (Task 3, gatilhos): SEM registro de propósito (só cria gatilhos, nenhuma função; reaplicar é idempotente — a guarda dela). A 640000 (acoes) troca 6 funcoes e cria 2 auxiliares:
+  // os md5 vêm de `audg3-md5.ts`, que `630-gera.py` escreve junto com as migrations (nunca à mão).
+  "640000": {
+    sentinela: "public._audit_perms_snap(text,uuid)",
+    MD5: MD5_640,
   },
   "690000": {
     sentinela: SIG.exige,
