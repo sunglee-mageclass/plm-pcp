@@ -45,15 +45,17 @@ export function desfazerMudancasTravadasPeloLacre(a: {
 }
 
 /**
- * O BOM do servidor difere da referência (o que a tela carregou) SÓ na parte que o lacre trava — a grade e o tecido/as cores/os substitutos do Tecido 1? Então, depois que a tela adotou
- * essa parte do servidor, o aviso de "Tecidos & BOM" que a mudança da outra pessoa acendeu não tem mais o que resolver. Consumo, % loss (inclusive os do Tecido 1), aviamentos, insumos e
- * os outros tecidos continuam valendo: mudança da outra pessoa neles segue sendo conflito de verdade. Sem referência = não dá para afirmar nada (false).
+ * O BOM do servidor difere da referência (o que a tela carregou) SÓ na parte que o lacre trava — a grade e, SE a tela adotou as cores do servidor (`adotouCores` = `r.cores` da devolução),
+ * o tecido/as cores/os substitutos/a OC do Tecido 1? Então o aviso de "Tecidos & BOM" que a mudança da outra pessoa acendeu não tem mais o que resolver. A grade nunca entra na comparação.
+ * Com `adotouCores` falso (só a grade voltou), a tela segue com as cores e a OC DELA: o que a outra pessoa mudou nelas (troca de cor sem grade, OC alocada) continua sendo conflito de
+ * verdade — senão a referência andaria e o próximo Salvar apagaria a mudança dela sem aviso. Consumo, % loss (inclusive os do Tecido 1), aviamentos, insumos e os outros tecidos
+ * continuam valendo sempre. Sem referência = não dá para afirmar nada (false).
  */
-export function soDifereNaFatiaTravada(referencia: string | null, servidor: EstadoBom): boolean {
+export function soDifereNaFatiaTravada(referencia: string | null, servidor: EstadoBom, adotouCores: boolean): boolean {
   if (referencia === null) return false;
   type Assinatura = { tecidos?: { tipo?: string; numero?: number }[]; aviamentos?: unknown; etiquetas?: unknown };
   const semAFatia = (a: Assinatura) => JSON.stringify({
-    tecidos: (a.tecidos ?? []).map((t) => (t.tipo === "tecido" && t.numero === 1
+    tecidos: (a.tecidos ?? []).map((t) => (adotouCores && t.tipo === "tecido" && t.numero === 1
       ? { tipo: t.tipo, numero: t.numero, consumo: (t as { consumo?: unknown }).consumo, loss_percent: (t as { loss_percent?: unknown }).loss_percent }
       : t)),
     aviamentos: a.aviamentos,

@@ -720,6 +720,50 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     expect(consumoTecido1().value).toBe("3,50");
   });
 
+  // I-1 (revisão da correção das telas): o lacre devolve só a GRADE (a cor trocada/a OC alocada pela outra pessoa não estavam em cor com peça, então a tela não as adota). O conflito de
+  // "Tecidos & BOM" que essa mudança acendeu tem de ficar — senão a referência anda, o `_rev_base` já é o novo e o próximo Salvar apagaria a troca/alocação dela SEM aviso.
+  /** O Tecido 1 com 2 cores: Azul (posição 1, com grade) e Verde (posição 2, SEM linha de grade, como no cartão antigo); a Rosa existe no cadastro para a troca. */
+  function semearCorSemGrade() {
+    FAKE.linhas.variantes_tecido = ["Azul", "Verde", "Rosa"].map((n, i) => ({ id: `v${i + 1}`, artigo_id: "a1", nome_variante: n, codigo_variante: n.slice(0, 2).toUpperCase(), cor: { nome: n, sigla_sku: n.slice(0, 2).toUpperCase() }, apelido: null }));
+    FAKE.linhas.modelo_tecido_variantes = ["v1", "v2"].map((v, i) => ({
+      modelo_tecido_id: "mt1", variante_tecido_id: v, ordem: i + 1, multiplicador: 1, complementa_variante_ids: [], variantes_tecido: { artigo_id: "a1" },
+    }));
+  }
+  /** Ana digitou a grade da cor 1 (não salvou); a Bia mexeu no BOM (`mexer`), salvou OUTRA grade e fechou. Espera a tela adotar a grade da Bia. */
+  async function anaDigitouEBiaMexeuNoTecido1(mexer: () => void) {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await aguardar(() => !!campo("grade-cell:1:34|PPP"), "grade na tela");
+    await digitar(campo("grade-cell:1:34|PPP")!, "99");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    mexer();
+    Object.assign(FAKE.linhas.modelo_grades[0], { grades: { ...GRADE, "34|PPP": 15 }, grade_total: 95 });
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => campo("grade-cell:1:34|PPP")!.value === "15", "a célula adota a grade que a Bia salvou");
+    await esperar(150);
+  }
+  const salvarFoiBarradoPeloConflito = async () => {
+    await aguardar(() => !!botaoSalvar(), "botão Salvar");
+    if (!botaoSalvar()!.disabled) await clicar(botaoSalvar()!);
+    await esperar(150);
+    expect(chamadasRpc("salvar_card_planejamento")).toHaveLength(0); // nada foi gravado por cima da mudança da Bia
+  };
+
+  it("I-1 — a OUTRA pessoa TROCOU uma cor do Tecido 1 SEM grade e mudou a grade: a grade vem, o conflito de 'Tecidos & BOM' FICA e o Salvar é barrado", async () => {
+    semearCorSemGrade();
+    await anaDigitouEBiaMexeuNoTecido1(() => { FAKE.linhas.modelo_tecido_variantes[1].variante_tecido_id = "v3"; }); // Verde → Rosa
+    expect(document.body.textContent).toContain("minhas edições não salvas");
+    await salvarFoiBarradoPeloConflito();
+  });
+
+  it("I-1 — a OUTRA pessoa ALOCOU uma OC a uma cor do Tecido 1 e mudou a grade: a grade vem, o conflito FICA e o Salvar é barrado", async () => {
+    await anaDigitouEBiaMexeuNoTecido1(() => {
+      FAKE.linhas.modelo_tecido_oc_links = [{ modelo_id: "m1", tipo: "tecido", numero: 1, ordem: 1, oc_tecido_item_id: "oc1", quantidade_m: 10, prioridade: 1 }];
+    });
+    expect(document.body.textContent).toContain("minhas edições não salvas");
+    await salvarFoiBarradoPeloConflito();
+  });
+
   it("proporção digitada (mora no rascunho do card): volta ao servidor, junto com a grade que ela refez", async () => {
     await abrirSheet();
     await abrirSecao("grade");

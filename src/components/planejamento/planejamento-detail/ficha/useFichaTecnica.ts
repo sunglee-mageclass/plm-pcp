@@ -607,10 +607,10 @@ export function useFichaTecnica(a: {
     if (r.grade || r.cores) {
       const snapServidor = snapshotBom(servidor);
       if (snapshotBom(b.estadoRef.current) === snapServidor) guardaAgoraRef.current.rebasear(snapServidor);
-      // Se a outra pessoa salvou uma grade/cores diferentes ANTES de fechar, a conferência acendeu "Tecidos & BOM" (o que o servidor tem ≠ o que esta tela carregou). Agora a tela ADOTOU essa parte:
-      // só segue conflito o que sobrar fora dela (consumo, aviamentos, CAD…) — nesse caso o aviso fica aceso e a referência não anda.
+      // Se a outra pessoa salvou uma grade/cores diferentes ANTES de fechar, a conferência acendeu "Tecidos & BOM" (o que o servidor tem ≠ o que esta tela carregou). Agora a tela ADOTOU a grade e, SÓ se `r.cores`,
+      // as cores/OC do Tecido 1: só segue conflito o que sobrar fora do que foi adotado (consumo, aviamentos, CAD… e, sem `r.cores`, as cores/OC do Tecido 1) — nesse caso o aviso fica aceso e a referência não anda (I-1).
       const cadSrv = qc.getQueryData<CadRowDb | null>(["plan-ficha-cad", a.modeloId]);
-      if (cadSrv !== undefined && !cadDivergeDaReferencia(referenciaCadRef.current, cadSrv) && soDifereNaFatiaTravada(referenciaRef.current, servidor)) {
+      if (cadSrv !== undefined && !cadDivergeDaReferencia(referenciaCadRef.current, cadSrv) && soDifereNaFatiaTravada(referenciaRef.current, servidor, r.cores)) {
         referenciaRef.current = assinaturaBom(servidor);
         ultimaAssinaturaServidorRef.current = referenciaRef.current;
         setConflitoBomBoth(false);

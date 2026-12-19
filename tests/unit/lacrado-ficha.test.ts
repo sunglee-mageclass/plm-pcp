@@ -79,29 +79,76 @@ describe("desfazerMudancasTravadasPeloLacre", () => {
 
 describe("soDifereNaFatiaTravada — o aviso de 'Tecidos & BOM' que a mudança da outra pessoa acendeu ainda vale?", () => {
   const ref = (e: EstadoBom) => assinaturaBom(e);
-  it("só a grade do servidor mudou em relação à referência: a diferença é da parte que o lacre trava (não é conflito)", () => {
+  // 3º argumento = `r.cores` da devolução: a tela ADOTOU as cores/OC do Tecido 1 do servidor? Só então a diferença nelas deixa de ser conflito.
+  it("só a grade do servidor mudou em relação à referência: a diferença é da parte que o lacre trava (não é conflito), com ou sem cores adotadas", () => {
     const referencia = ref(estado());
-    expect(soDifereNaFatiaTravada(referencia, estado({ grades: [g(1, { "34|PPP": 15, "36|PP": 20 }, 35)] }))).toBe(true);
+    const servidor = estado({ grades: [g(1, { "34|PPP": 15, "36|PP": 20 }, 35)] });
+    expect(soDifereNaFatiaTravada(referencia, servidor, false)).toBe(true);
+    expect(soDifereNaFatiaTravada(referencia, servidor, true)).toBe(true);
   });
-  it("só as cores/o tecido do Tecido 1 do servidor mudaram: também é a parte travada", () => {
-    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { variantes: ["v9", "v2", ...vazio(8)] } }))).toBe(true);
-    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { artigo_id: "A9" } }))).toBe(true);
+  it("só as cores/o tecido do Tecido 1 do servidor mudaram E a tela adotou as cores: é a parte travada", () => {
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { variantes: ["v9", "v2", ...vazio(8)] } }), true)).toBe(true);
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { artigo_id: "A9" } }), true)).toBe(true);
+  });
+  it("as cores/o tecido do Tecido 1 do servidor mudaram mas a tela NÃO as adotou: conflito de verdade (I-1)", () => {
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { variantes: ["v9", "v2", ...vazio(8)] } }), false)).toBe(false);
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { artigo_id: "A9" } }), false)).toBe(false);
   });
   it("igual à referência: nada diferente, nada a conflitar", () => {
-    expect(soDifereNaFatiaTravada(ref(estado()), estado())).toBe(true);
+    expect(soDifereNaFatiaTravada(ref(estado()), estado(), false)).toBe(true);
+    expect(soDifereNaFatiaTravada(ref(estado()), estado(), true)).toBe(true);
   });
-  it("a outra pessoa mexeu no CONSUMO do Tecido 1: conflito de verdade (continua aceso)", () => {
-    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { consumo: 9 } }))).toBe(false);
+  it("a outra pessoa mexeu no CONSUMO do Tecido 1: conflito de verdade (continua aceso), com ou sem cores adotadas", () => {
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { consumo: 9 } }), true)).toBe(false);
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { consumo: 9 } }), false)).toBe(false);
   });
   it("a outra pessoa mexeu em aviamento ou no consumo de outro tecido: conflito de verdade", () => {
     const av = estado();
     av.aviamentos = [{ aviamento_id: "av1", consumo: 99, loss_percent: 0, custo_previsto: 0 }] as unknown as EstadoBom["aviamentos"];
-    expect(soDifereNaFatiaTravada(ref(estado()), av)).toBe(false);
+    expect(soDifereNaFatiaTravada(ref(estado()), av, true)).toBe(false);
     const forro2 = estado();
     (forro2.blocks[1] as unknown as { consumo: number }).consumo = 8;
-    expect(soDifereNaFatiaTravada(ref(estado()), forro2)).toBe(false);
+    expect(soDifereNaFatiaTravada(ref(estado()), forro2, true)).toBe(false);
   });
   it("sem referência (nunca carregou): não dá para dizer que só a parte travada difere", () => {
-    expect(soDifereNaFatiaTravada(null, estado())).toBe(false);
+    expect(soDifereNaFatiaTravada(null, estado(), true)).toBe(false);
+    expect(soDifereNaFatiaTravada(null, estado(), false)).toBe(false);
+  });
+});
+
+// Revisão da correção das telas (19/dez), I-1: com SÓ a grade devolvida (`cores=false`), a tela ficou com as cores/OC dela; o conflito "Tecidos & BOM" que a mudança da outra
+// pessoa nelas acendeu tem de continuar — senão a referência anda, o `_rev_base` fica novo e o próximo Salvar apaga a troca/alocação dela sem aviso.
+describe("I-1 — devolveu só a grade: o conflito das cores/OC do Tecido 1 que a tela NÃO adotou segue aceso", () => {
+  const mapaI1 = { v1: "A1", v2: "A1", v7: "A1" };
+  const gradeBia = [g(1, { "34|PPP": 50, "36|PP": 20 }, 70)];
+  const gradeAna = [g(1, { "34|PPP": 99, "36|PP": 20 }, 119)];
+
+  it("A — a Bia TROCOU uma cor SEM grade (v2 → v7) e mudou a grade; a Ana digitou outra grade: devolve só a grade e o conflito fica", () => {
+    const referencia = assinaturaBom(estado());
+    const servidor = estado({ b: { variantes: ["v1", "v7", ...vazio(8)] }, grades: gradeBia });
+    const r = desfazerMudancasTravadasPeloLacre({ local: estado({ grades: gradeAna }), servidor, varianteArtigoMap: mapaI1 });
+    expect(r).toMatchObject({ grade: true, cores: false });
+    expect((r.proximo.blocks[0] as { variantes: unknown[] }).variantes[1]).toBe("v2"); // a tela segue com a cor dela
+    expect(soDifereNaFatiaTravada(referencia, servidor, r.cores)).toBe(false);
+  });
+
+  it("B — a Bia ALOCOU uma OC a uma cor e mudou a grade; a Ana digitou outra grade: devolve só a grade e o conflito fica", () => {
+    const referencia = assinaturaBom(estado());
+    const oc = Array.from({ length: 10 }, () => [] as unknown[]);
+    oc[0] = [{ oc_tecido_item_id: "oc1", quantidade_m: 10, prioridade: 1 }];
+    const servidor = estado({ b: { oc_links: oc }, grades: gradeBia });
+    const r = desfazerMudancasTravadasPeloLacre({ local: estado({ grades: gradeAna }), servidor, varianteArtigoMap: mapaI1 });
+    expect(r).toMatchObject({ grade: true, cores: false });
+    expect((r.proximo.blocks[0] as { oc_links: unknown[][] }).oc_links[0]).toEqual([]); // a tela segue sem a OC da Bia
+    expect(soDifereNaFatiaTravada(referencia, servidor, r.cores)).toBe(false);
+  });
+
+  it("controle — a tela ADOTOU as cores (cor com grade trocada): a diferença nelas é da fatia travada e o aviso pode sair", () => {
+    const referencia = assinaturaBom(estado());
+    const servidorBia = estado({ b: { variantes: ["v8", "v2", ...vazio(8)] }, grades: gradeBia }); // a Bia trocou a cor 1 (com grade), mudou a grade e fechou
+    const local = estado({ b: { variantes: ["v7", "v2", ...vazio(8)] }, grades: gradeAna }); // a Ana também trocou a cor 1 antes do lacre chegar
+    const r = desfazerMudancasTravadasPeloLacre({ local, servidor: servidorBia, varianteArtigoMap: { ...mapaI1, v8: "A1" } });
+    expect(r).toMatchObject({ grade: true, cores: true });
+    expect(soDifereNaFatiaTravada(referencia, servidorBia, r.cores)).toBe(true);
   });
 });
