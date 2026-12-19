@@ -15,15 +15,17 @@ export async function esperarOciosas(qc: QueryClient, keys: readonly QueryKey[],
 }
 
 /**
- * Refaz as queries e SÓ devolve `true` quando TODAS terminaram com um dado lido DEPOIS desta chamada (`dataUpdatedAt >= início`) e nenhuma está buscando. `false` = alguma falhou ou
+ * Refaz as queries e SÓ devolve `true` quando TODAS terminaram com um dado lido DEPOIS desta chamada (o contador `dataUpdateCount` andou) e nenhuma está buscando. A hora sozinha
+ * não serve: uma leitura antiga que terminou no MESMO milissegundo da chamada passaria por nova. `false` = alguma falhou ou
  * ficou com o dado de antes: quem chama NÃO deve decidir nada sobre ele (o retry do P0409 cai no "salve de novo", com o rascunho intacto).
  */
 export async function refazerAteFresco(qc: QueryClient, keys: readonly QueryKey[]): Promise<boolean> {
   const desde = Date.now();
+  const antes = keys.map((k) => qc.getQueryState(k)?.dataUpdateCount ?? 0);
   await Promise.all(keys.map((k) => qc.refetchQueries({ queryKey: k })));
   await esperarOciosas(qc, keys);
-  return keys.every((k) => {
+  return keys.every((k, i) => {
     const st = qc.getQueryState(k);
-    return !!st && st.fetchStatus === "idle" && st.dataUpdatedAt >= desde;
+    return !!st && st.fetchStatus === "idle" && (st.dataUpdateCount > antes[i] || st.dataUpdatedAt > desde);
   });
 }

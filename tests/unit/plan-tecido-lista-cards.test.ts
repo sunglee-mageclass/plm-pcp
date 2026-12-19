@@ -3,7 +3,7 @@
 //   • `refazerAteFresco` / `esperarOciosas` (buscas-frescas): esperar uma busca do TanStack Query não termina com o dado de ANTES quando o aviso do Realtime (`invalidateQueries`) cancela a busca (o retry do P0409);
 //   • `modelosReaisDe`: o mapeamento dos cards da lista para o motor, extraído do `useMemo` do Sheet para o retry usar a lista RECÉM-LIDA;
 //   • a fiação do Sheet (asserções de fonte, como o resto do Plan. Tecido). O render real está em `plan-tecido-colab-lista-render.test.ts`.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -103,6 +103,24 @@ describe("buscas-frescas — esperar uma leitura do TanStack Query só vale com 
     expect(await ok).toBe(true);
     expect(qc.getQueryData(K)).toBe("v1");
     un();
+  });
+
+  it("leitura antiga no MESMO milissegundo da chamada: se a nova falha, devolve false (a hora sozinha não separa o dado velho do novo); se chega, true", async () => {
+    const relogio = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    try {
+      const { qc, pend, K, un } = montar();
+      pend[0].resolve("v0");
+      await tique();
+      const falha = refazerAteFresco(qc, [K]);
+      pend[1].reject(new Error("rede"));
+      expect(await falha).toBe(false);
+      const ok = refazerAteFresco(qc, [K]);
+      pend[2].resolve("v1");
+      expect(await ok).toBe(true);
+      un();
+    } finally {
+      relogio.mockRestore();
+    }
   });
 
   it("GREEN: com o aviso do Realtime (`invalidateQueries`) cancelando a busca no meio, `refazerAteFresco` espera a SUBSTITUTA e só devolve true com o dado novo (não depende de como a biblioteca trata a promessa cancelada)", async () => {
