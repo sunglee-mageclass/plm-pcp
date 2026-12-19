@@ -683,15 +683,17 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
    * a grade (células e total), o tecido/as cores/os substitutos do Tecido 1 que o lacre barraria, o pedido de confirmação pendente e a marca "grade mexida" do #Erro. Consumo, % loss,
    * aviamentos, insumos e o resto ficam como a pessoa digitou. Escreve o espelho síncrono (`estadoRef`) junto: o Salvar que vem em seguida lê este espelho.
    */
-  const desfazerPeloLacre = (servidor: EstadoBom): { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean } => {
+  const desfazerPeloLacre = (servidor: EstadoBom, o?: { coresMexidas?: boolean }): { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean } => {
     const dialogoCancelado = confirmGradeRef.current !== null;
     if (dialogoCancelado) setConfirmGrade(null);
     const atual = estadoRef.current;
     const r = desfazerMudancasTravadasPeloLacre({ local: atual, servidor, varianteArtigoMap: varianteArtigoMapRef.current });
     if (!r.grade && !r.cores) return { grade: false, cores: false, dialogoCancelado, digitado: false };
     // `digitado` = a pessoa MEXEU no que voltou (M-b da revisão): a grade só conta como digitada se a marca "grade mexida" estava ligada — senão a tela só ficou atrás do que a outra
-    // pessoa salvou e o aviso não pode dizer que desfez mudança dela. As cores/OC do Tecido 1 diferentes do servidor vêm de edição da pessoa (o que a outra pessoa muda a tela já adota).
+    // pessoa salvou e o aviso não pode dizer que desfez mudança dela. As cores/OC do Tecido 1 só contam se quem chama diz que a PESSOA mexeu nelas (`coresMexidas`, comparado com o que a
+    // tela adotou do servidor — a outra pessoa pode ter trocado a cor sem a tela adotar); sem a informação, vale o lado seguro (sim).
     const gradeMexida = flagsRef.current.grade;
+    const coresMexidas = o?.coresMexidas ?? true;
     const t1Servidor = servidor.blocks.find((b) => ehTecido1(b)) ?? null;
     const refazer = (b: TecidoBlock): TecidoBlock => (ehTecido1(b) && t1Servidor ? recomputeBlock(blocoComCoresDoServidor(b, t1Servidor), dados.artigoMap, varianteArtigoMapRef.current, frozen) : b);
     if (r.cores) {
@@ -707,7 +709,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     coresVistasRef.current = null;
     coresAcrescentadasRef.current = new Set();
     coresEditadasRef.current = new Set();
-    return { grade: r.grade, cores: r.cores, dialogoCancelado, digitado: (r.grade && gradeMexida) || r.cores };
+    return { grade: r.grade, cores: r.cores, dialogoCancelado, digitado: (r.grade && gradeMexida) || (r.cores && coresMexidas) };
   };
   /** Só a marca "grade mexida" do #Erro (quando a proporção, que mora no rascunho, foi desfeita sem a grade mudar). */
   const limparMarcaGrade = () => { flagsRef.current = { ...flagsRef.current, grade: false }; };
