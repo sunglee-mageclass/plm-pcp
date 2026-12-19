@@ -224,6 +224,8 @@ export type CtxSobra = {
   modo?: "salvar" | "criar" | "revalidar";
   /** as vagas COM card que realmente vão ao banco neste Salvar (`vagasParaCards`); as outras com card não perguntam (o servidor nem as recebe). Ausente = sem esse filtro. */
   comCardQueVao?: ReadonlySet<string>;
+  /** Cards LACRADOS (ids de modelo): a grade deles não muda, então a pergunta da sobra (que é sobre o total da grade) não vale para eles. Ausente = ninguém lacrado. */
+  lacrados?: ReadonlySet<string>;
 };
 
 /** As cores do Tecido 1 que PRECISAM de confirmação para gravar (vagas `tocados`, com e sem card, não travadas): cada uma vira um `ItemSobra` (chave `slotId|varKey`) que o diálogo lista. Pula cor sem peças/oculta,
@@ -244,6 +246,7 @@ export function sobraPendentes(
         if (!slot.id || !tocados.has(slot.id)) continue;
         const comCard = !!slot.modelo_id;
         if (comCard && (travado(slot.modelo_id as string) || (ctx.comCardQueVao && !ctx.comCardQueVao.has(slot.id)))) continue;
+        if (comCard && ctx.lacrados?.has(slot.modelo_id as string)) continue; // lacrado: a grade não muda, não há total a confirmar
         const t1 = (slot.materiais ?? []).find(ehTecido1);
         if (!t1) continue;
         const baseSlot = slotDaBase(base, slot);
