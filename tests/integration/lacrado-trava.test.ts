@@ -1,6 +1,7 @@
 // Lacrado (Task 2, BANCO) — migration 20261231480000_lacrado_trava_grade (+ _down FREIO, _down_drop): a grade PLANEJADA do card lacrado fica travada no banco por
-// UM gatilho (`trg_aab_lacrado_grade` BEFORE INSERT OR DELETE OR UPDATE em `modelo_grades`, função DEFINER `fn_lacrado_grade`, criterio `auth.uid()`) e uma auxiliar
-// DEFINER (`_lacrado_card`, FOR KEY SHARE). Plano: docs/superpowers/plans/2026-12-18-lacrado-fechar-trava-grade.md (Task 2 + D1/D3/D6/D15/Review Focus 1, 2, 4, 5, 8).
+// UM gatilho (`trg_aab_lacrado_grade` BEFORE INSERT OR DELETE OR UPDATE em `modelo_grades`, função DEFINER `fn_lacrado_grade`, criterio `auth.uid()`), uma auxiliar
+// DEFINER (`_lacrado_card`, FOR KEY SHARE) e o gatilho de EXCLUSAO do card (`trg_aab_lacrado_card_excluir` BEFORE DELETE em `modelos`, `fn_lacrado_card_excluir`: com JWT
+// o card lacrado nao se apaga, nem por super admin; sem JWT e no wipe da loja passa, e e so ai que a cascata para `modelo_grades` acontece). Plano: docs/superpowers/plans/2026-12-18-lacrado-fechar-trava-grade.md (Task 2 + D1/D3/D6/D15/Review Focus 1, 2, 4, 5, 8).
 //
 // DECISAO (coordenador, 18/dez, opcao B): `authenticated`/`anon` NAO tem INSERT/UPDATE/DELETE em `modelo_grades` nem em `cad_grades` (S3c, 20261101170000): a escrita
 // DIRETA da API e recusada pelo Postgres (42501 `permission denied for table`) ANTES de qualquer gatilho; so as RPCs DEFINER gravam essas tabelas. Por isso NAO ha gatilho
@@ -12,8 +13,9 @@
 // pelo gatilho?": o gatilho olha auth.uid(), super admin TAMBEM e travado). Cada caso roda com o card ABERTO (controle: tem de passar) e LACRADO. Tudo revertido.
 import { describe, it, expect } from "vitest";
 import type { Client as PgClient } from "pg";
-import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
+import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicaLacrado, lacradoViva, CHAVE_FECHAR_LACRADO } from "./lacrado-helpers";
+import { revenda } from "./integracao-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -365,7 +367,7 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
   });
 
   // ───────────────────────────────────────────── reabrir / fechar de novo / sem JWT / super admin / exclusao ─────────────────────────────────────────────
-  it("5) reabrir: a mesma mudanca passa; fechar de novo trava de novo; SEM JWT (psql) passa; super admin TAMBEM e travado (o criterio e auth.uid()); apagar o card lacrado (cascata) passa", async () => {
+  it("5) reabrir: a mesma mudanca passa; fechar de novo trava de novo; SEM JWT (psql) passa; super admin TAMBEM e travado (o criterio e auth.uid()); apagar o card lacrado com JWT recusa e sem JWT (cascata) passa", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const p = await palcoInterno(c, { lacrar: true });
@@ -382,10 +384,13 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
       expect((await gradeCard(c, p.m))[2]).toEqual({ t: 5, g: { "40|M": 5 } });
       await lacra(c, p.m);
       travada(await salvaCard(c, U.ed, p.m, bomDe(p.fx, p.cores, p.g0), null)); // voltar a 4 tambem e mudar
-      // apagar o card lacrado (cascata para modelo_grades, com JWT de usuario comum): o card ja nao existe quando o gatilho olha = 'ausente' = passa
+      // apagar o card lacrado COM JWT de usuario comum: recusado (gatilho trg_aab_lacrado_card_excluir; ver os casos 19..24); SEM JWT (psql, migration, cascata) apaga e leva a grade junto
       const sem = await palcoInterno(c, { lacrar: true, fx: p.fx, semCad: true }); // sem CAD (cad.modelo_id nao cascateia)
       expect(await semJwt(c, async () => (await c.query(`SELECT 1 FROM public.modelo_grades WHERE modelo_id = $1`, [sem.m])).rowCount)).toBe(2);
-      sucesso(await chama(c, U.ed, `DELETE FROM public.modelos WHERE id = $1 RETURNING id AS r`, [sem.m]));
+      const e = erro(await chama(c, U.ed, `DELETE FROM public.modelos WHERE id = $1 RETURNING id AS r`, [sem.m]));
+      expect({ code: e.code, msg: e.msg, detail: e.detail }).toEqual({ code: "42501", msg: "lacrado_card_excluir", detail: NOME_LACRA });
+      expect(await semJwt(c, async () => (await c.query(`SELECT 1 FROM public.modelo_grades WHERE modelo_id = $1`, [sem.m])).rowCount)).toBe(2);
+      await semJwt(c, async () => c.query(`DELETE FROM public.modelos WHERE id = $1`, [sem.m]));
       expect(await semJwt(c, async () => (await c.query(`SELECT 1 FROM public.modelo_grades WHERE modelo_id = $1`, [sem.m])).rowCount)).toBe(0);
     });
   });
@@ -450,10 +455,10 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
     });
   });
 
-  it("8) registro da migration: 2 funcoes DEFINER com search_path=public, sem EXECUTE para anon/authenticated/PUBLIC (a canonica tambem), 1 assinatura por nome, gatilho trg_aab_lacrado_grade (tgtype 31, habilitado) e NENHUM gatilho em cad_grades", async () => {
+  it("8) registro da migration: 3 funcoes DEFINER com search_path=public, sem EXECUTE para anon/authenticated/PUBLIC (a canonica tambem), 1 assinatura por nome, gatilho trg_aab_lacrado_grade (tgtype 31, habilitado) em modelo_grades, trg_aab_lacrado_card_excluir (tgtype 11 = BEFORE DELETE por linha) em modelos na ordem certa e NENHUM gatilho em cad_grades", async () => {
     await withTx(async (c) => {
       await aplica(c);
-      for (const sig of ["public._lacrado_card(uuid)", "public.fn_lacrado_grade()", "public._lacrado_grade_canon(jsonb,integer)"]) {
+      for (const sig of ["public._lacrado_card(uuid)", "public.fn_lacrado_grade()", "public.fn_lacrado_card_excluir()", "public._lacrado_grade_canon(jsonb,integer)"]) {
         const f = await um<{ definer: boolean; cfg: string[] | null; anon: boolean; auth: boolean; publico: boolean }>(
           c,
           `SELECT p.prosecdef AS definer, p.proconfig AS cfg, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
@@ -464,7 +469,7 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
         expect({ sig, anon: f.anon, auth: f.auth, publico: f.publico }, sig).toEqual({ sig, anon: false, auth: false, publico: false });
         if (!sig.includes("canon")) expect({ sig, definer: f.definer, cfg: f.cfg }).toEqual({ sig, definer: true, cfg: ["search_path=public"] });
       }
-      for (const nome of ["_lacrado_card", "fn_lacrado_grade"]) {
+      for (const nome of ["_lacrado_card", "fn_lacrado_grade", "fn_lacrado_card_excluir"]) {
         expect((await um<{ n: string }>(c, `SELECT count(*)::text AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = $1`, [nome])).n).toBe("1");
       }
       const trg = await c.query(
@@ -476,6 +481,17 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
       const ordem = (await c.query(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.modelo_grades'::regclass AND NOT tgisinternal AND tgtype & 2 = 2 ORDER BY tgname`)).rows.map((r) => r.tgname as string);
       expect(ordem.indexOf("trg_aab_lacrado_grade")).toBeGreaterThan(ordem.indexOf("trg_aab_custo_fechado"));
       for (const dep of ["trg_aabz_grade_marcas", "trg_aac_grade_fecha"]) if (ordem.includes(dep)) expect(ordem.indexOf("trg_aab_lacrado_grade")).toBeLessThan(ordem.indexOf(dep));
+      // a exclusao do card: BEFORE DELETE por linha em `modelos`, entre a permissao da pagina (aaa) e a trava da Integracao (zz): quando os 2 se aplicam sai primeiro o lacrado
+      const trgM = await c.query(
+        `SELECT t.tgname, t.tgtype, t.tgenabled, p.proname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE t.tgrelid = 'public.modelos'::regclass AND NOT t.tgisinternal AND t.tgname LIKE 'trg\\_aab\\_lacrado\\_%' AND t.tgtype & 8 = 8`,
+      );
+      expect(trgM.rows).toEqual([{ tgname: "trg_aab_lacrado_card_excluir", tgtype: 11, tgenabled: "O", proname: "fn_lacrado_card_excluir" }]);
+      const antesDel = (await c.query(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgtype & 2 = 2 AND tgtype & 8 = 8 ORDER BY tgname`)).rows.map((r) => r.tgname as string);
+      const iEx = antesDel.indexOf("trg_aab_lacrado_card_excluir");
+      expect(iEx).toBeGreaterThanOrEqual(0);
+      if (antesDel.includes("trg_aaa_seg_pagina")) expect(antesDel.indexOf("trg_aaa_seg_pagina")).toBeLessThan(iEx);
+      if (antesDel.includes("trg_zz_integracao_trava_del")) expect(antesDel.indexOf("trg_zz_integracao_trava_del")).toBeGreaterThan(iEx);
       // cad_grades: SEM gatilho desta frente (decisao B)
       expect((await c.query(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.cad_grades'::regclass AND NOT tgisinternal AND tgname ILIKE '%lacrado%'`)).rows).toEqual([]);
     });
@@ -493,8 +509,8 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
       });
       const xmax = async (id: string) => semJwt(c, async () => (await um<{ x: string }>(c, `SELECT xmax::text AS x FROM public.modelos WHERE id = $1`, [id])).x);
       // como o usuario comum (claims) mas no papel do dono do teste: a auxiliar nao tem EXECUTE para authenticated (so o gatilho DEFINER a chama)
-      const aux = async (id: string | null) => {
-        await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.ed, role: "authenticated" })]);
+      const aux = async (id: string | null, user: string = U.ed) => {
+        await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: user, role: "authenticated" })]);
         try {
           return (await c.query(`SELECT estado, por_nome FROM public._lacrado_card($1::uuid)`, [id])).rows[0] as { estado: string; por_nome: string | null };
         } finally {
@@ -508,11 +524,645 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
       expect(await xmax(alheio), "card de outra loja: nenhuma trava de linha").toBe(x0);
       expect(await aux(p.m)).toEqual({ estado: "aberto", por_nome: null });
       expect(await aux(lc.m)).toEqual({ estado: "lacrado", por_nome: NOME_LACRA });
+      // M1: o SUPER ADMIN lê o estado NORMAL do card de outra loja (a trava vale para ele, D15; antes lia 'outra_loja' e travava até o card ABERTO); o usuário COMUM segue recusado
+      expect(await aux(alheio, U.superAdm)).toEqual({ estado: "lacrado", por_nome: "Fulano Alheio" });
+      expect(await aux(p.m, U.superAdm)).toEqual({ estado: "aberto", por_nome: null }); // e o de sempre da loja dele não muda
+      expect(await aux(lc.m, U.outraLoja), "comum de OUTRA loja nunca vê o nome nem o estado").toEqual({ estado: "outra_loja", por_nome: null });
+      expect(await aux(alheio, U.outraLoja), "comum na própria loja lê normal").toEqual({ estado: "lacrado", por_nome: "Fulano Alheio" });
       // e o authenticated NAO executa a auxiliar (nem a canonica)
       for (const sql of [`SELECT * FROM public._lacrado_card($1::uuid)`, `SELECT public._lacrado_grade_canon('{}'::jsonb, 0)`]) {
         const e = erro(await chama(c, U.ed, sql, sql.includes("_lacrado_card") ? [p.m] : []));
         expect(e.code).toBe("42501");
       }
+    });
+  });
+  it("9b) M1 ponta a ponta no gatilho da grade: super admin em card de OUTRA loja = o estado normal (card ABERTO passa, LACRADO trava com o nome de quem lacrou); usuario COMUM de outra loja = recusa sem nome, aberto ou lacrado", async () => {
+    await withTx(async (c) => {
+      const outra = await aplica(c);
+      const cardAlheio = async (lacrado: boolean): Promise<string> =>
+        semJwt(c, async () => {
+          const id = (
+            await um<{ id: string }>(
+              c,
+              `INSERT INTO public.modelos (tenant_id, nome, origem, lacrado, lacrado_em, lacrado_por_nome) VALUES ($1, 'LT alheio', 'interno', $2, ${lacrado ? "now()" : "NULL"}, ${lacrado ? "'Fulano Alheio'" : "NULL"}) RETURNING id`,
+              [outra, lacrado],
+            )
+          ).id;
+          await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [id]);
+          await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, '{"40|M":4}', 4)`, [id]);
+          return id;
+        });
+      // a escrita de uma RPC DEFINER em nome do usuario: o dono grava, mas auth.uid() e o do JWT (o criterio do gatilho)
+      const grava = async (user: string, m: string, n: number) => {
+        await c.query("SAVEPOINT lt_m1");
+        try {
+          await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: user, role: "authenticated" })]);
+          await c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb, grade_total = $3 WHERE modelo_id = $1 AND variante_numero = 1`, [m, JSON.stringify({ "40|M": n }), n]);
+          await c.query("RELEASE SAVEPOINT lt_m1");
+          return { ok: true as const };
+        } catch (e) {
+          await c.query("ROLLBACK TO SAVEPOINT lt_m1");
+          await c.query("RELEASE SAVEPOINT lt_m1");
+          const er = e as { code?: string; message?: string; detail?: string };
+          return { ok: false as const, code: String(er.code), msg: String(er.message), detail: String(er.detail ?? "") };
+        } finally {
+          await c.query("SELECT set_config('request.jwt.claims', '', true)");
+        }
+      };
+      const aberto = await cardAlheio(false);
+      const lacrado = await cardAlheio(true);
+      // super admin: card ABERTO de outra loja passa (antes da correcao recusava); LACRADO trava e o DETAIL traz o nome
+      expect((await grava(U.superAdm, aberto, 5)).ok).toBe(true);
+      expect(await gradeCard(c, aberto)).toEqual({ 1: { t: 5, g: { "40|M": 5 } } });
+      expect(await grava(U.superAdm, lacrado, 5)).toEqual({ ok: false, code: "42501", msg: "lacrado_grade_travada", detail: "Fulano Alheio" });
+      expect(await gradeCard(c, lacrado)).toEqual({ 1: { t: 4, g: { "40|M": 4 } } });
+      // usuario COMUM da loja de teste (outra loja que a do card): recusado nos dois, sem nome
+      for (const m of [aberto, lacrado]) expect(await grava(U.ed, m, 6)).toEqual({ ok: false, code: "42501", msg: "lacrado_grade_travada", detail: "" });
+      // o comum DONO da loja do card le normal: aberto passa, lacrado trava com o nome
+      expect((await grava(U.outraLoja, aberto, 7)).ok).toBe(true);
+      expect(await grava(U.outraLoja, lacrado, 7)).toEqual({ ok: false, code: "42501", msg: "lacrado_grade_travada", detail: "Fulano Alheio" });
+    });
+  });
+});
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Os OUTROS fluxos que gravam a grade planejada (revisão do banco, resposta 9): cada um passa pelo MESMO gatilho. Controle = card aberto passa; lacrado = recusa (ou passa, nos que não mexem na planejada).
+// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const PROP = { "38|P": 1, "40|M": 1 };
+const ETAPAS_PI = [{ ordem: 1, rotulo: "Mercadoria", base: "mercadoria", percentual: 100, cotacao: 0.8 }];
+type Fam = "pa" | "pi";
+type Base = { sfx: string; grupo: string; cat: string; emp: string; cor: string[]; seq: { n: number } };
+async function baseComprado(c: PgClient, o: { acessorio?: boolean } = {}): Promise<Base> {
+  return semJwt(c, async () => {
+    const id = async (sql: string, p: unknown[]) => (await um<{ id: string }>(c, sql, p)).id;
+    const sfx = Math.random().toString(36).slice(2, 8);
+    return {
+      sfx,
+      grupo: await id(`INSERT INTO public.grupos_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, o.acessorio ? `Acessorios LT ${sfx}` : `Vestuario LT ${sfx}`]),
+      cat: await id(`INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `Vestido LT ${sfx}`]),
+      emp: await id(`INSERT INTO public.empresas (tenant_id, nome_fantasia, tipo) VALUES ($1, $2, 'material') RETURNING id`, [T, `Fornecedor LT ${sfx}`]),
+      cor: [
+        await id(`INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `LT cor A ${sfx}`]),
+        await id(`INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `LT cor B ${sfx}`]),
+        await id(`INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `LT cor C ${sfx}`]),
+      ],
+      seq: { n: 0 },
+    };
+  });
+}
+type ProdC = { id: string; modelo: string; nome: string; dados: Record<string, unknown>; variantes: Record<string, unknown>[] };
+/** Produto comprado (PA/PI) com as cores dadas (qtd 10, 6, 4...) e o card criado pela RPC real: a grade do card nasce da repartição das quantidades pela proporção. */
+async function produtoComprado(c: PgClient, fam: Fam, b: Base, qtds: number[] = [10, 6], prop: Record<string, number> = PROP): Promise<ProdC> {
+  const nome = `Prod LT ${++b.seq.n} ${b.sfx}`;
+  const total = qtds.reduce((a, x) => a + x, 0);
+  const variantes = qtds.map((q, i) => ({ ordem: i, peso: 1, qtd: q, cor_id: b.cor[i], cor_apelido_id: null }));
+  const base = { nome, grupo_id: b.grupo, categoria_id: b.cat, empresa_id: b.emp, qtd_total: total, grade_proporcao: prop };
+  let id: string;
+  let dados: Record<string, unknown>;
+  if (fam === "pa") {
+    dados = { ...base, valor_unitario: 20 };
+    id = sucesso(await chama(c, U.ed, `SELECT public.salvar_produto_acabado(null, $1::jsonb, $2::jsonb) AS r`, [J(dados), J(variantes)]));
+  } else {
+    dados = { ...base, valor_unitario_m1: 20, peso_kg: 1, transporte_m2: 2, desconto_pct: 0, moeda_compra: "RMB", moeda_intermediaria: "USD", cotacao_ref: 1, cotacao_final: 0.8 };
+    id = sucesso(await chama(c, U.ed, `SELECT public.salvar_produto_importado(null, $1::jsonb, $2::jsonb, $3::jsonb) AS r`, [J(dados), J(variantes), J(ETAPAS_PI)]));
+  }
+  sucesso(await chama(c, U.ed, `SELECT public.${fam === "pa" ? "criar_card_produto_acabado" : "criar_card_produto_importado"}($1::uuid) AS r`, [id]));
+  const tab = fam === "pa" ? "produtos_acabados" : "produtos_importados";
+  const modelo = await semJwt(c, async () => (await um<{ m: string }>(c, `SELECT modelo_id AS m FROM public.${tab} WHERE id = $1`, [id])).m);
+  return { id, modelo, nome, dados, variantes };
+}
+const salvaProduto = (c: PgClient, fam: Fam, p: ProdC, dados: Record<string, unknown>, variantes: Record<string, unknown>[]) =>
+  fam === "pa"
+    ? chama(c, U.ed, `SELECT public.salvar_produto_acabado($1::uuid, $2::jsonb, $3::jsonb) AS r`, [p.id, J(dados), J(variantes)])
+    : chama(c, U.ed, `SELECT public.salvar_produto_importado($1::uuid, $2::jsonb, $3::jsonb, $4::jsonb) AS r`, [p.id, J(dados), J(variantes), J(ETAPAS_PI)]);
+
+describe.skipIf(!RODA)("Lacrado — fluxos do COMPRADO e do Exportar passam pela trava da grade (480000, itens que faltavam do Task 2)", () => {
+  it("10) revenda: salvar_grade_revenda igual passa e diferente recusa; aplicar_produto_ao_modelo (refaz a grade do card) recusa; o card aberto passa em tudo (controle)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const aberta = await revenda(c, { nome: "LT rev aberta" });
+      const lac = await revenda(c, { nome: "LT rev lacrada" });
+      await lacra(c, lac.id);
+      const salva = (m: string, g: Record<string, number>) =>
+        chama(c, U.ed, `SELECT public.salvar_grade_revenda($1::uuid, $2::jsonb, null) AS r`, [m, J([{ variante_numero: 1, grades: g }])]);
+      // controle: card ABERTO muda a grade
+      sucesso(await salva(aberta.id, { "40|M": 9 }));
+      expect(await gradeCard(c, aberta.id)).toEqual({ 1: { t: 9, g: { "40|M": 9 } } });
+      // lacrado: a MESMA grade passa e nao escreve; outra recusa e nada muda
+      const antes = await ctids(c, lac.id);
+      sucesso(await salva(lac.id, { "38|P": 2, "40|M": 3 }));
+      expect(await ctids(c, lac.id)).toEqual(antes);
+      travada(await salva(lac.id, { "40|M": 9 }));
+      travada(await salva(lac.id, { "38|P": 2, "40|M": 3, "42|G": 1 }));
+      expect(await ctids(c, lac.id)).toEqual(antes);
+      expect(await gradeCard(c, lac.id)).toEqual({ 1: { t: 5, g: { "38|P": 2, "40|M": 3 } } });
+      // aplicar_produto_ao_modelo refaz a grade do card a partir do produto: com o card lacrado recusa SEMPRE (aberto: passa)
+      const aplica1 = (prod: string) => chama(c, U.ed, `SELECT public.aplicar_produto_ao_modelo($1::uuid) AS r`, [prod]);
+      sucesso(await aplica1(aberta.produtoId!));
+      travada(await aplica1(lac.produtoId!));
+      expect(await ctids(c, lac.id)).toEqual(antes);
+      expect(await lacradoDe(c, lac.id)).toBe(true);
+    });
+  });
+
+  for (const fam of ["pa", "pi"] as const) {
+    it(`11) [${fam}] salvar_produto_*: so o nome (mesmas variantes) passa; TIRAR a variante que tem grade recusa e nada muda; o produto de card aberto passa nos dois (controle)`, async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        const b = await baseComprado(c);
+        const aberto = await produtoComprado(c, fam, b);
+        const lac = await produtoComprado(c, fam, b);
+        await lacra(c, lac.modelo);
+        // controle (card aberto): trocar o nome e tirar a ultima variante passam
+        sucesso(await salvaProduto(c, fam, aberto, { ...aberto.dados, nome: aberto.nome + " b" }, aberto.variantes));
+        sucesso(await salvaProduto(c, fam, aberto, { ...aberto.dados, nome: aberto.nome + " b", qtd_total: 10 }, aberto.variantes.slice(0, 1)));
+        // lacrado: so o nome passa (as variantes e a grade ficam)
+        const antes = await ctids(c, lac.modelo);
+        const g0 = await gradeCard(c, lac.modelo);
+        sucesso(await salvaProduto(c, fam, lac, { ...lac.dados, nome: lac.nome + " b" }, lac.variantes));
+        expect(await ctids(c, lac.modelo)).toEqual(antes);
+        expect(await gradeCard(c, lac.modelo)).toEqual(g0);
+        // tirar a 2a variante (a cor com grade): recusa; nada muda
+        travada(await salvaProduto(c, fam, lac, { ...lac.dados, nome: lac.nome + " b", qtd_total: 10 }, lac.variantes.slice(0, 1)));
+        expect(await ctids(c, lac.modelo)).toEqual(antes);
+        expect(await gradeCard(c, lac.modelo)).toEqual(g0);
+        expect(await lacradoDe(c, lac.modelo)).toBe(true);
+      });
+    });
+  }
+
+  it("12) LIMITE ACEITO tambem no COMPRADO (PA, 3 cores): tirar a cor SEM grade DEPOIS das cores com grade passa e a grade fica; tirar a SEM grade ANTES de cor com grade (renumera) recusa e nada grava; o card aberto passa nos dois", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const b = await baseComprado(c);
+      // 3 cores no produto; `zera` = qual cor fica SEM linha de grade no card (a planejada nasce das 3)
+      const mk = async (zera: "primeira" | "ultima", lacrar: boolean) => {
+        const p = await produtoComprado(c, "pa", b, [10, 6, 4]);
+        const ks = Object.keys(await gradeCard(c, p.modelo)).map(Number);
+        expect(ks.length).toBe(3);
+        const alvo = zera === "primeira" ? ks[0] : ks[2];
+        await semJwt(c, async () => c.query(`DELETE FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = $2`, [p.modelo, alvo]));
+        if (lacrar) await lacra(c, p.modelo);
+        return p;
+      };
+      const semUltima = (p: ProdC) => p.variantes.slice(0, 2);
+      const semPrimeira = (p: ProdC) => p.variantes.slice(1).map((v, i) => ({ ...v, ordem: i }));
+      const dadosCom = (p: ProdC, qtd: number) => ({ ...p.dados, qtd_total: qtd });
+      // DEPOIS: a ultima cor (sem grade) sai e nenhuma outra e renumerada = passa; a planejada das outras 2 fica igual
+      const ult = await mk("ultima", true);
+      const g0 = await gradeCard(c, ult.modelo);
+      const ctUlt = await ctids(c, ult.modelo);
+      sucesso(await salvaProduto(c, "pa", ult, dadosCom(ult, 16), semUltima(ult)));
+      expect(await gradeCard(c, ult.modelo)).toEqual(g0);
+      expect(await ctids(c, ult.modelo)).toEqual(ctUlt);
+      // ANTES: a primeira cor (sem grade) sai e as outras 2 sobem de numero = recusa (LIMITE ACEITO); nada muda
+      const pri = await mk("primeira", true);
+      const gPri = await gradeCard(c, pri.modelo);
+      const ctPri = await ctids(c, pri.modelo);
+      travada(await salvaProduto(c, "pa", pri, dadosCom(pri, 10), semPrimeira(pri)));
+      expect(await gradeCard(c, pri.modelo)).toEqual(gPri);
+      expect(await ctids(c, pri.modelo)).toEqual(ctPri);
+      expect(await lacradoDe(c, pri.modelo)).toBe(true);
+      // controle (card ABERTO): o mesmo Salvar passa
+      const ab = await mk("primeira", false);
+      sucesso(await salvaProduto(c, "pa", ab, dadosCom(ab, 10), semPrimeira(ab)));
+    });
+  });
+
+  it("13) Exportar (exportar_salvar_grades): 3 itens, o do MEIO lacrado e mudado = 1 e 3 'salvo', 2 'erro' com motivo `lacrado_grade_travada` e o card do meio intacto; o mesmo item com a MESMA grade salva", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const cards = [await revenda(c, { nome: "LT exp 1" }), await revenda(c, { nome: "LT exp 2" }), await revenda(c, { nome: "LT exp 3" })];
+      await lacra(c, cards[1].id);
+      const antes = await ctids(c, cards[1].id);
+      const item = async (m: string, g: Record<string, number>) => ({ modelo_id: m, rev: await revDe(c, m), grades: [{ variante_numero: 1, grades: g }] });
+      const novo = { "40|M": 9 };
+      const itens = [await item(cards[0].id, novo), await item(cards[1].id, novo), await item(cards[2].id, novo)];
+      const r = sucesso(await chama(c, U.ed, `SELECT public.exportar_salvar_grades($1::jsonb) AS r`, [J(itens)])) as { modelo_id: string; status: string; motivo?: string }[];
+      const por = (id: string) => r.find((x) => x.modelo_id === id)!; // o relato nao vem na ordem do envio
+      expect(r).toHaveLength(3);
+      expect([cards[0].id, cards[1].id, cards[2].id].map((id) => por(id).status)).toEqual(["salvo", "erro", "salvo"]);
+      expect(String(por(cards[1].id).motivo)).toMatch(/^lacrado_grade_travada/);
+      expect(await gradeCard(c, cards[0].id)).toEqual({ 1: { t: 9, g: novo } });
+      expect(await gradeCard(c, cards[2].id)).toEqual({ 1: { t: 9, g: novo } });
+      expect(await gradeCard(c, cards[1].id)).toEqual({ 1: { t: 5, g: { "38|P": 2, "40|M": 3 } } });
+      expect(await ctids(c, cards[1].id)).toEqual(antes);
+      // a MESMA grade no card lacrado nao e mudanca: 'salvo' e nada escrito
+      const igual = [await item(cards[1].id, { "38|P": 2, "40|M": 3 })];
+      const r2 = sucesso(await chama(c, U.ed, `SELECT public.exportar_salvar_grades($1::jsonb) AS r`, [J(igual)])) as { status: string }[];
+      expect(r2[0].status).toBe("salvo");
+      expect(await ctids(c, cards[1].id)).toEqual(antes);
+    });
+  });
+
+  it("14) importar: complementar um card LACRADO (importar_modelo_linha com alvo; o alvo tem de ser interno) passa e a grade fica intacta (a RPC nunca escreve a grade de card existente); achar o card lacrado pelo nome (sem alvo) tambem", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const fx = await fixture(c, ["a", "b", "c"]);
+      const lac = await palcoInterno(c, { lacrar: true, fx });
+      const ab = await palcoInterno(c, { lacrar: false, fx });
+      const cat = (await baseComprado(c)).cat; // o complemento exige a categoria do modelo
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.modelos SET nome = 'LT imp lacrado' WHERE id = $1`, [lac.m]);
+        await c.query(`UPDATE public.modelos SET nome = 'LT imp aberto' WHERE id = $1`, [ab.m]);
+      });
+      const antes = await ctids(c, lac.m);
+      const g0 = await gradeCard(c, lac.m);
+      const MOD = `SELECT public.importar_modelo_linha($1::jsonb, $2::jsonb, $3::uuid, $4::boolean) AS r`;
+      const grades = [{ variante_numero: 2, grades: { "40|M": 9 } }];
+      // controle: card aberto complementa
+      const rAb = sucesso(await chama(c, U.ed, MOD, [J({ nome: "LT imp aberto", categoria_principal_id: cat, keywords: "kw-a" }), J(grades), ab.m, false]));
+      expect(rAb).toMatchObject({ modelo_id: ab.m, acao: "complementado" });
+      // lacrado: complementa e a grade nao muda (a do arquivo nem entra)
+      const rLc = sucesso(await chama(c, U.ed, MOD, [J({ nome: "LT imp lacrado", categoria_principal_id: cat, keywords: "kw-b" }), J(grades), lac.m, false]));
+      expect(rLc).toMatchObject({ modelo_id: lac.m, acao: "complementado" });
+      expect(await gradeCard(c, lac.m)).toEqual(g0);
+      expect(await ctids(c, lac.m)).toEqual(antes);
+      expect(await lacradoDe(c, lac.m)).toBe(true);
+      // pelo nome, sem alvo: acha o card lacrado e tambem nao toca a grade
+      const rNome = sucesso(await chama(c, U.ed, MOD, [J({ nome: "LT imp lacrado", categoria_principal_id: cat }), J(grades), null, false]));
+      expect(rNome.modelo_id).toBe(lac.m);
+      expect(await gradeCard(c, lac.m)).toEqual(g0);
+      expect(await ctids(c, lac.m)).toEqual(antes);
+    });
+  });
+
+  it("15) Enviar a Explosao (CAD): card lacrado SEM CAD passa e o cad_grades nasce igual ao card (a RPC le a planejada, nao a muda)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const lc = await palcoInterno(c, { lacrar: true, semCad: true });
+      // o portao do envio olha a etapa do kanban: chave do Kanban automatico desligada (a etapa e a gravada) e o card em "Aprovado"
+      await semJwt(c, async () => {
+        await c.query(`SELECT set_config('app.kanban_chave', 'rpc', true)`);
+        await c.query(`UPDATE public.tenant_config SET kanban_automatico = false WHERE tenant_id = $1`, [T]);
+        await c.query(`SELECT set_config('app.kanban_chave', '', true)`);
+        await c.query(`UPDATE public.modelos SET status_desenvolvimento = 'aprovado' WHERE id = $1`, [lc.m]);
+      });
+      const g0 = await gradeCard(c, lc.m);
+      const antes = await ctids(c, lc.m);
+      sucesso(await chama(c, U.ed, `SELECT public.enviar_modelo_para_cad($1::uuid) AS r`, [lc.m]));
+      expect(await gradeCard(c, lc.m)).toEqual(g0);
+      expect(await ctids(c, lc.m)).toEqual(antes);
+      const cad = await cadGradesDe(c, lc.m);
+      expect(Object.fromEntries(cad.map((r) => [r.v, r.g]))).toEqual(Object.fromEntries(Object.entries(g0).map(([v, x]) => [v, x.g])));
+      expect(await lacradoDe(c, lc.m)).toBe(true);
+    });
+  });
+
+  it("16) grade REAL livre: CQ confirma com a real DIFERENTE da planejada, desmarcar o CQ, Servicos (grade cortada), Direcionamento e Reverter o corte passam em card LACRADO e a planejada (modelo_grades) nao muda; receber a OC do comprado: ver lacrado-pedido 5", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const lc = await palcoInterno(c, { lacrar: true });
+      const g0 = await gradeCard(c, lc.m);
+      const ct0 = await ctids(c, lc.m);
+      const cadId = await semJwt(c, async () => (await um<{ id: string }>(c, `SELECT id FROM public.cad WHERE modelo_id = $1`, [lc.m])).id);
+      const reais = async () => semJwt(c, async () => Object.fromEntries((await c.query(`SELECT variante_numero AS v, grades_reais AS r, grades_planejadas AS p FROM public.cad_grades WHERE cad_id = $1 ORDER BY 1`, [cadId])).rows.map((r) => [r.v, { r: r.r, p: r.p }])));
+      const intacta = async () => {
+        expect(await gradeCard(c, lc.m)).toEqual(g0);
+        expect(await ctids(c, lc.m)).toEqual(ct0);
+        expect(await lacradoDe(c, lc.m)).toBe(true);
+      };
+      // CQ: confirma recebendo 3 onde a planejada e 4 (real != planejada)
+      const rq = sucesso(await chama(c, U.ed, `SELECT public.salvar_cq($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb, true) AS r`, [
+        cadId,
+        J([{ variante_numero: 2, etapa: "recebimento", grades: { "40|M": 3 }, grade_total: 3 }]),
+        J([{ variante_numero: 2, grades: { "40|M": 3 }, grade_total: 3 }]),
+      ]));
+      expect(rq.status).toBe("confirmado");
+      const r1 = await reais();
+      expect(r1[2].r).toEqual({ "40|M": 3 });
+      expect(r1[2].p).toEqual({ "40|M": 4 });
+      await intacta();
+      // desmarcar o CQ
+      sucesso(await chama(c, U.ed, `SELECT public.desmarcar_cq($1::uuid) AS r`, [cadId]));
+      await intacta();
+      // PCP Servicos com a grade cortada destrinchada
+      const cat = await semJwt(c, async () => (await um<{ id: string }>(c, `INSERT INTO public.categorias_terceirizado (tenant_id, nome, ativo) VALUES ($1, 'LT Oficina', true) RETURNING id`, [T])).id);
+      const blocos = [{ categoria_terceirizado_id: cat, ativo: true, detalhado: true, grade_detalhe: { [lc.fx.vt.b]: { "40|M": { cortada: 4, recebida: 4 } } } }];
+      sucesso(await chama(c, U.ed, `SELECT public.salvar_terceirizados($1::uuid, $2::jsonb, null, null) AS r`, [cadId, J(blocos)]));
+      await intacta();
+      // Direcionamento (rascunho por loja)
+      const loja = await semJwt(c, async () => (await um<{ id: string }>(c, `SELECT id FROM public.lojas_direcionamento WHERE tenant_id = $1 ORDER BY created_at, id LIMIT 1`, [T])).id);
+      sucesso(await chama(c, U.ed, `SELECT public.salvar_direcionamento($1::uuid, $2::jsonb, '{}'::jsonb) AS r`, [cadId, J([{ loja_id: loja, variante_numero: 2, grades: { "40|M": 2 } }])]));
+      await intacta();
+      // Reverter o corte (o CAD ja foi enviado ao corte): so a Grade Real volta a espelhar a planejada
+      await semJwt(c, async () => c.query(`UPDATE public.cad SET enviado_corte = true, data_enviado_corte = now() WHERE id = $1`, [cadId]));
+      sucesso(await chama(c, U.ed, `SELECT public.reverter_corte_tecido($1::uuid) AS r`, [cadId]));
+      await intacta();
+    });
+  });
+
+  it("17) Duplicar (card novo + o mesmo _bom com a grade) e Replicar (replicar_cards_plan_tecido) a partir de card LACRADO: o novo nasce lacrado=false, sem autor, e GRAVA a grade; o de origem fica lacrado e intacto", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const lc = await palcoInterno(c, { lacrar: true });
+      const g0 = await gradeCard(c, lc.m);
+      const ct0 = await ctids(c, lc.m);
+      const estado = async (m: string) => semJwt(c, async () => um<{ l: boolean | null; em: string | null; por: string | null }>(c, `SELECT lacrado AS l, lacrado_em::text AS em, lacrado_por_nome AS por FROM public.modelos WHERE id = $1`, [m]));
+      // Duplicar: card novo (sem `lacrado`) + Salvar com a MESMA grade (e o Tecido 1) = grava a grade do novo
+      const dup = await semJwt(c, async () => {
+        const id = (await um<{ id: string }>(c, `INSERT INTO public.modelos (tenant_id, nome, origem, status_planejamento, ordem_criacao_enviada) VALUES ($1, 'LT duplicado', 'interno', 'planejado', true) RETURNING id`, [T])).id;
+        await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [id]);
+        return id;
+      });
+      sucesso(await salvaCard(c, U.ed, dup, bomDe(lc.fx, lc.cores, lc.g0), cadDe(lc.fx, lc.cores, lc.g0)));
+      expect(await gradeCard(c, dup)).toEqual(g0);
+      expect(await estado(dup)).toEqual({ l: false, em: null, por: null });
+      // Replicar para outra colecao (Plan. Tecido): o card novo nasce aberto e com a grade
+      const destino = await semJwt(c, async () => (await um<{ id: string }>(c, `INSERT INTO public.colecoes (tenant_id, nome, status) VALUES ($1, 'LT destino', 'rascunho') RETURNING id`, [T])).id);
+      const antesIds = await semJwt(c, async () => (await c.query(`SELECT id FROM public.modelos WHERE colecao_id = $1`, [destino])).rows.length);
+      expect(antesIds).toBe(0);
+      sucesso(await chama(c, U.ed, `SELECT public.replicar_cards_plan_tecido($1::uuid, null::uuid, $2::uuid[], null::int) AS r`, [destino, [lc.m]]));
+      const novos = await semJwt(c, async () => (await c.query(`SELECT id FROM public.modelos WHERE colecao_id = $1`, [destino])).rows.map((r) => r.id as string));
+      expect(novos).toHaveLength(1);
+      expect(await estado(novos[0])).toEqual({ l: false, em: null, por: null });
+      expect(await gradeCard(c, novos[0])).toEqual(g0);
+      // a origem segue lacrada e intacta
+      expect(await lacradoDe(c, lc.m)).toBe(true);
+      expect(await gradeCard(c, lc.m)).toEqual(g0);
+      expect(await ctids(c, lc.m)).toEqual(ct0);
+    });
+  });
+
+  it("18) Plan. Tecido (Salvar unico, 3 cards, o do meio LACRADO): a MESMA grade passa e ninguem vai em `pulados`; mudar as pecas do lacrado recusa o Salvar INTEIRO e `modelo_grades` + `plan_tecido_variantes` dos 3 ficam intactos; o card aberto muda a vontade", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const fx = await fixture(c, ["a", "b", "c"]);
+      // as 3 cores com peca (a = 4, b = 6, c = 2; proporcao 1:1): nenhuma cor sai do Tecido 1 pelo plano (cor com 0 peca sai e renumera: passa tambem, D1, mas aqui nao e o foco)
+      const gAll: GradeIn[] = [
+        { variante_numero: 1, grades: { "38|P": 2, "40|M": 2 }, grade_total: 4 },
+        { variante_numero: 2, grades: { "38|P": 3, "40|M": 3 }, grade_total: 6 },
+        { variante_numero: 3, grades: { "38|P": 1, "40|M": 1 }, grade_total: 2 },
+      ];
+      const cards = [await palcoInterno(c, { lacrar: false, fx, grades: gAll }), await palcoInterno(c, { lacrar: true, fx, grades: gAll }), await palcoInterno(c, { lacrar: false, fx, grades: gAll })];
+      // a colecao do plano: 1 sub, 1 linha, 3 vagas (uma por card), a derivacao do plano de cada card
+      const v = await semJwt(c, async () => {
+        const col = (await um<{ id: string }>(c, `INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, 'LT plano') RETURNING id`, [T])).id;
+        const plan = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido (tenant_id, colecao_id) VALUES ($1, $2) RETURNING id`, [T, col])).id;
+        const sub = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, plan])).id;
+        const lin = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 1) RETURNING id`, [T, sub])).id;
+        const slots: string[] = [];
+        for (let i = 0; i < cards.length; i++) {
+          slots.push((await um<{ id: string }>(c, `INSERT INTO public.plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome, modelo_id, proporcoes) VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING id`, [T, lin, i, `vaga ${i}`, cards[i].m, J({ "38|P": 1, "40|M": 1 })])).id);
+          await c.query(`UPDATE public.modelos SET colecao_id = $2 WHERE id = $1`, [cards[i].m, col]);
+          await c.query(`SELECT public._e1_plano_derivar($1::uuid)`, [cards[i].m]);
+        }
+        return { col, slots };
+      });
+      // as pecas por cor do Tecido 1 de cada card: a conta que o Plan. Tecido manda de volta (so a cor b varia)
+      const cardPlano = (i: number, pcB: number) => ({
+        slot_id: v.slots[i], modelo_id: cards[i].m, proporcoes: null, confirmar: false,
+        materiais: [{ tipo: "tecido", numero: 1, artigo_id: fx.art, consumo: 1.2, loss_percent: 5, variantes: [
+          { variante_tecido_id: fx.vt.a, multiplicador: 1, grade_total: 4 },
+          { variante_tecido_id: fx.vt.b, multiplicador: 1, grade_total: pcB },
+          { variante_tecido_id: fx.vt.c, multiplicador: 1, grade_total: 2 },
+        ] }],
+      });
+      const seq = async <X,>(fs: (() => Promise<X>)[]): Promise<X[]> => {
+        const r: X[] = [];
+        for (const f of fs) r.push(await f());
+        return r;
+      };
+      const salvaPlano = async (u: string, pcs: number[]): Promise<Res & { r?: any }> => {
+        await c.query("SAVEPOINT lt_plano");
+        try {
+          await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: u, role: "authenticated" })]);
+          const arvore = (await um<{ a: unknown }>(c, `SELECT public._plan_tecido_arvore_core($1::uuid) AS a`, [v.col])).a;
+          const r = await um<{ r: any }>(c, `SELECT public._salvar_plan_tecido_cards_core($1::uuid, $2::jsonb, null::int, $3::jsonb) AS r`, [v.col, J(arvore), J(pcs.map((pc, i) => cardPlano(i, pc)))]);
+          await c.query("RELEASE SAVEPOINT lt_plano");
+          return { ok: true, rows: [{ r: r.r }] };
+        } catch (e) {
+          await c.query("ROLLBACK TO SAVEPOINT lt_plano");
+          await c.query("RELEASE SAVEPOINT lt_plano");
+          const er = e as { code?: string; message?: string; detail?: string; hint?: string };
+          return { ok: false, code: String(er.code ?? ""), msg: String(er.message ?? ""), detail: String(er.detail ?? ""), hint: String(er.hint ?? "") };
+        } finally {
+          await c.query("SELECT set_config('request.jwt.claims', '', true)");
+        }
+      };
+      const snap = async () => semJwt(c, async () => ({
+        grades: await seq(cards.map((k) => () => gradeCard(c, k.m))),
+        ct: await seq(cards.map((k) => () => ctids(c, k.m))),
+        plano: (await c.query(`SELECT pm.slot_id AS s, pv.variante_tecido_id AS v, pv.grade_total AS t FROM public.plan_tecido_variantes pv JOIN public.plan_tecido_materiais pm ON pm.id = pv.material_id WHERE pm.slot_id = ANY($1::uuid[]) ORDER BY 1, 2`, [v.slots])).rows,
+      }));
+      const s0 = await snap();
+      // 1) a MESMA grade nos 3: passa, ninguem pulado, nada escrito (nem uma linha de modelo_grades)
+      const r1 = await salvaPlano(U.ed, [6, 6, 6]);
+      expect(r1.ok, JSON.stringify(r1)).toBe(true);
+      expect(sucesso(r1).pulados).toEqual([]);
+      expect(await snap()).toEqual(s0);
+      // 2) o card do MEIO com outra peca: recusa o Salvar inteiro (tambem o card aberto que vinha junto nao grava) e nada muda
+      const r2 = await salvaPlano(U.ed, [8, 8, 8]);
+      travada(r2);
+      expect(await snap()).toEqual(s0);
+      // 3) controle: SEM o lacrado no lote, os abertos mudam (so o 1o e o 3o)
+      const so13 = [cardPlano(0, 8), cardPlano(2, 8)];
+      await c.query("SAVEPOINT lt_plano13");
+      await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.ed, role: "authenticated" })]);
+      const arv = (await um<{ a: unknown }>(c, `SELECT public._plan_tecido_arvore_core($1::uuid) AS a`, [v.col])).a;
+      await c.query(`SELECT public._salvar_plan_tecido_cards_core($1::uuid, $2::jsonb, null::int, $3::jsonb)`, [v.col, J(arv), J(so13)]);
+      await c.query("SELECT set_config('request.jwt.claims', '', true)");
+      await c.query("RELEASE SAVEPOINT lt_plano13");
+      const g = await snap();
+      expect(g.grades[0][2].t).toBe(8);
+      expect(g.grades[2][2].t).toBe(8);
+      expect(g.grades[1]).toEqual(s0.grades[1]);
+      expect(g.ct[1]).toEqual(s0.ct[1]);
+      expect(await lacradoDe(c, cards[1].m)).toBe(true);
+    });
+  });
+});
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Card lacrado NAO se exclui por usuario (Acrescimo 3 da rodada de correcao do banco): `trg_aab_lacrado_card_excluir` BEFORE DELETE em `modelos` (fn_lacrado_card_excluir, 480000).
+// Sem JWT (psql, migration, cascata, reset_loja/excluir_loja com session_replication_role = replica) passa; com JWT recusa, super admin tambem (D15).
+// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+type Excl = { code: string; msg: string; detail: string; hint: string };
+const recusaExcluir = (r: Res, nome: string, hint: string): void => {
+  const e = erro(r);
+  expect({ code: e.code, msg: e.msg, detail: e.detail, hint: e.hint } satisfies Excl).toEqual({ code: "42501", msg: "lacrado_card_excluir", detail: nome, hint });
+};
+const apaga = (c: PgClient, user: string | null, m: string): Promise<Res> => chama(c, user, `DELETE FROM public.modelos WHERE id = $1 RETURNING id AS r`, [m]);
+const existe = async (c: PgClient, m: string): Promise<boolean> => semJwt(c, async () => (await c.query(`SELECT 1 FROM public.modelos WHERE id = $1`, [m])).rowCount === 1);
+const nomeDe = async (c: PgClient, m: string): Promise<string> => semJwt(c, async () => (await um<{ nome: string }>(c, `SELECT nome FROM public.modelos WHERE id = $1`, [m])).nome);
+
+describe.skipIf(!RODA)("Lacrado — excluir o card lacrado e recusado no banco (480000, gatilho BEFORE DELETE em modelos)", () => {
+  it("19) card interno: aberto exclui (controle); lacrado = 42501 lacrado_card_excluir, DETAIL = quem fechou, HINT = nome do card, e o card e a grade ficam; reaberto exclui; sem JWT exclui; super admin TAMBEM e recusado", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const fx = await fixture(c, ["a", "b", "c"]);
+      const ab = await palcoInterno(c, { lacrar: false, fx, semCad: true });
+      sucesso(await apaga(c, U.ed, ab.m)); // controle
+      expect(await existe(c, ab.m)).toBe(false);
+      const lc = await palcoInterno(c, { lacrar: true, fx, semCad: true });
+      const nome = await nomeDe(c, lc.m);
+      const g0 = await gradeCard(c, lc.m);
+      recusaExcluir(await apaga(c, U.ed, lc.m), NOME_LACRA, nome);
+      recusaExcluir(await apaga(c, U.superAdm, lc.m), NOME_LACRA, nome); // D15: super admin nao fura
+      expect(await existe(c, lc.m)).toBe(true);
+      expect(await gradeCard(c, lc.m)).toEqual(g0);
+      // reabrir: exclui
+      await reabre(c, lc.m);
+      sucesso(await apaga(c, U.ed, lc.m));
+      expect(await existe(c, lc.m)).toBe(false);
+      // sem JWT (psql, migration): exclui o lacrado
+      const l2 = await palcoInterno(c, { lacrar: true, fx, semCad: true });
+      await semJwt(c, async () => c.query(`DELETE FROM public.modelos WHERE id = $1`, [l2.m]));
+      expect(await existe(c, l2.m)).toBe(false);
+      // service_role (sem JWT de usuario: auth.uid() nulo) tambem exclui o lacrado
+      const l3 = await palcoInterno(c, { lacrar: true, fx, semCad: true });
+      const n3 = await semJwt(c, async () => {
+        await c.query("SET LOCAL ROLE service_role");
+        try {
+          return (await c.query(`DELETE FROM public.modelos WHERE id = $1`, [l3.m])).rowCount;
+        } finally {
+          await c.query("RESET ROLE");
+        }
+      });
+      expect(n3).toBe(1);
+      expect(await existe(c, l3.m)).toBe(false);
+    });
+  });
+
+  it("20) em LOTE (DELETE ... WHERE id IN (...)): 1 lacrado recusa TUDO e nenhum card some; sem o lacrado o lote exclui os 3", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const fx = await fixture(c, ["a", "b", "c"]);
+      const k = [await palcoInterno(c, { lacrar: false, fx, semCad: true }), await palcoInterno(c, { lacrar: true, fx, semCad: true }), await palcoInterno(c, { lacrar: false, fx, semCad: true })];
+      const ids = k.map((x) => x.m);
+      const lote = (user: string, quais: string[]) => chama(c, user, `DELETE FROM public.modelos WHERE id = ANY($1::uuid[]) RETURNING id AS r`, [quais]);
+      const nomeLac = await nomeDe(c, ids[1]);
+      recusaExcluir(await lote(U.ed, ids), NOME_LACRA, nomeLac);
+      for (const m of ids) expect(await existe(c, m)).toBe(true);
+      // sem o lacrado no lote: passa (os 2 abertos)
+      const r = await lote(U.ed, [ids[0], ids[2]]);
+      expect(r.ok && r.rows.length).toBe(2);
+      expect(await existe(c, ids[0])).toBe(false);
+      expect(await existe(c, ids[1])).toBe(true);
+      // reaberto, o lote que sobrou exclui
+      await reabre(c, ids[1]);
+      sucesso(await lote(U.ed, [ids[1]]));
+      expect(await existe(c, ids[1])).toBe(false);
+    });
+  });
+
+  for (const fam of ["pa", "pi"] as const) {
+    it(`21) [${fam}] card do produto COMPRADO lacrado (com card) nao se exclui: o modelo_id do produto nao e zerado pela FK e a grade fica; aberto exclui (a FK zera o vinculo); reaberto exclui`, async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        const b = await baseComprado(c);
+        const tab = fam === "pa" ? "produtos_acabados" : "produtos_importados";
+        const modeloDoProduto = async (id: string) => semJwt(c, async () => (await um<{ m: string | null }>(c, `SELECT modelo_id AS m FROM public.${tab} WHERE id = $1`, [id])).m);
+        const lac = await produtoComprado(c, fam, b);
+        const ab = await produtoComprado(c, fam, b);
+        await lacra(c, lac.modelo);
+        const g0 = await gradeCard(c, lac.modelo);
+        const nomeLac = await nomeDe(c, lac.modelo);
+        recusaExcluir(await apaga(c, U.ed, lac.modelo), NOME_LACRA, nomeLac);
+        expect(await modeloDoProduto(lac.id)).toBe(lac.modelo);
+        expect(await existe(c, lac.modelo)).toBe(true);
+        expect(await gradeCard(c, lac.modelo)).toEqual(g0);
+        // controle: o card do produto ABERTO exclui e a FK solta o vinculo
+        sucesso(await apaga(c, U.ed, ab.modelo));
+        expect(await modeloDoProduto(ab.id)).toBeNull();
+        // reaberto: exclui
+        await reabre(c, lac.modelo);
+        sucesso(await apaga(c, U.ed, lac.modelo));
+        expect(await modeloDoProduto(lac.id)).toBeNull();
+      });
+    });
+  }
+
+  it("22) Acessorios (grade unica UN, sem tamanho): o card lacrado do produto de grupo Acessorios tambem nao se exclui", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const b = await baseComprado(c, { acessorio: true });
+      const ac = await produtoComprado(c, "pa", b, [10, 6], { UN: 1 });
+      expect(Object.keys((await gradeCard(c, ac.modelo))[0]?.g ?? (await gradeCard(c, ac.modelo))[1]?.g ?? {})).toEqual(["UN"]);
+      await lacra(c, ac.modelo);
+      const nomeAc = await nomeDe(c, ac.modelo);
+      recusaExcluir(await apaga(c, U.ed, ac.modelo), NOME_LACRA, nomeAc);
+      expect(await existe(c, ac.modelo)).toBe(true);
+    });
+  });
+
+  it("23) card criado por IMPORTACAO (importar_modelo_linha) e lacrado depois: nao se exclui; reaberto exclui", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const cat = (await baseComprado(c)).cat;
+      const r = sucesso(await chama(c, U.ed, `SELECT public.importar_modelo_linha($1::jsonb, $2::jsonb, null::uuid, false) AS r`, [J({ nome: "LT importado lacrado", categoria_principal_id: cat }), J([{ variante_numero: 1, grades: { "38|P": 2, "40|M": 3 } }])]));
+      const m = r.modelo_id as string;
+      expect(r.acao).toBe("criado");
+      await lacra(c, m);
+      recusaExcluir(await apaga(c, U.ed, m), NOME_LACRA, "LT importado lacrado");
+      expect(await existe(c, m)).toBe(true);
+      await reabre(c, m);
+      sucesso(await apaga(c, U.ed, m));
+      expect(await existe(c, m)).toBe(false);
+    });
+  });
+
+  it("24) card de OUTRA loja: pela API o usuario nem o alcanca (RLS tenant_delete: 0 linhas, o card fica); chamado por uma funcao DEFINER no nome do usuario (o criterio e auth.uid()), o comum recusa SEM nome nem card e o super admin recusa COM o nome de quem fechou", async () => {
+    await withTx(async (c) => {
+      const outra = await aplica(c);
+      const alheio = await semJwt(c, async () =>
+        (await um<{ id: string }>(c, `INSERT INTO public.modelos (tenant_id, nome, origem, status_planejamento, lacrado, lacrado_em, lacrado_por_nome) VALUES ($1, 'LT alheio', 'interno', 'planejado', true, now(), 'Fulano Alheio') RETURNING id`, [outra])).id,
+      );
+      // pela API (papel authenticated): a policy tenant_delete (tenant_id = get_user_tenant_id()) esconde a linha, ate do super admin
+      for (const u of [U.ed, U.superAdm]) {
+        const r = await apaga(c, u, alheio);
+        expect(r.ok && r.rows.length).toBe(0);
+      }
+      expect(await existe(c, alheio)).toBe(true);
+      // funcao DEFINER apagando no nome do usuario (dono da funcao, sem RLS; claims do usuario): e para isto que o gatilho tem o ramo de outra loja
+      const comoDefiner = async (user: string): Promise<Res> => {
+        await c.query("SAVEPOINT lt_def");
+        try {
+          await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: user, role: "authenticated" })]);
+          const r = await c.query(`DELETE FROM public.modelos WHERE id = $1 RETURNING id AS r`, [alheio]);
+          await c.query("RELEASE SAVEPOINT lt_def");
+          return { ok: true, rows: r.rows };
+        } catch (e) {
+          await c.query("ROLLBACK TO SAVEPOINT lt_def");
+          await c.query("RELEASE SAVEPOINT lt_def");
+          const er = e as { code?: string; message?: string; detail?: string; hint?: string };
+          return { ok: false, code: String(er.code ?? ""), msg: String(er.message ?? ""), detail: String(er.detail ?? ""), hint: String(er.hint ?? "") };
+        } finally {
+          await c.query("SELECT set_config('request.jwt.claims', '', true)");
+        }
+      };
+      recusaExcluir(await comoDefiner(U.ed), "", ""); // comum de outra loja: recusa fechada, sem nome de pessoa nem de card
+      recusaExcluir(await comoDefiner(U.superAdm), "Fulano Alheio", "LT alheio");
+      expect(await existe(c, alheio)).toBe(true);
+    });
+  });
+
+  it("25) ORDEM com a trava da Integracao: card lacrado E integravel = sai primeiro o lacrado_card_excluir (nome do gatilho aab < zz); reaberto, sai integracao_travado: excluir; voltando a integracao, exclui", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const fx = await fixture(c, ["a", "b", "c"]);
+      const lc = await palcoInterno(c, { lacrar: true, fx, semCad: true });
+      await semJwt(c, async () => c.query(`INSERT INTO public.integracao_produtos (tenant_id, modelo_id, estado, campos) VALUES ($1, $2, 'integravel', ARRAY['nome'])`, [T, lc.m]));
+      const nomeLc = await nomeDe(c, lc.m);
+      recusaExcluir(await apaga(c, U.ed, lc.m), NOME_LACRA, nomeLc);
+      await reabre(c, lc.m);
+      const e = erro(await apaga(c, U.ed, lc.m));
+      expect({ code: e.code, msg: e.msg }).toEqual({ code: "42501", msg: "integracao_travado: excluir" });
+      await semJwt(c, async () => c.query(`DELETE FROM public.integracao_produtos WHERE modelo_id = $1`, [lc.m]));
+      sucesso(await apaga(c, U.ed, lc.m));
+      expect(await existe(c, lc.m)).toBe(false);
+    });
+  });
+
+  it("26) reset_loja (super admin) NAO e barrado por card lacrado: o wipe roda com session_replication_role = replica e o card some", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const fx = await fixture(c, ["a", "b", "c"]);
+      const lc = await palcoInterno(c, { lacrar: true, fx, semCad: true });
+      // super admin de verdade (USER_TESTE do harness) apaga a loja de teste inteira; tudo dentro da txn revertida
+      await comoUsuario(c);
+      await c.query("SELECT public.reset_loja($1)", [T]);
+      expect(await existe(c, lc.m)).toBe(false);
     });
   });
 });

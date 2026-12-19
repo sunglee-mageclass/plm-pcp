@@ -2,39 +2,45 @@
 -- TUDO ATRAS DA CHAVE public._explosao_semente_vazia() (420000; nasce false e so a 450000 a liga, DEPOIS do site): com ela DESLIGADA as 5 funcoes se comportam como hoje (resultado igual linha a linha, provado em teste).
 -- Nenhum dado muda, nenhuma tabela nem funcao nova: so 5 CREATE OR REPLACE (as fotos ficam em variaveis; nada novo para dropar). NULL = "ninguem conferiu"; 0 = "conferi e nao vai".
 -- O QUE FAZ com a chave LIGADA:
---   1) _salvar_cad_completo_core (Salvar do Sheet): fotografa a conferencia por PAR antes do DELETE e a devolve no INSERT, ignorando o que a tela manda em "a separar"/"a enviar"/por tamanho. Aviamento por GRUPO
---      (aviamento x variante): a soma vai na 1a linha do grupo, as demais 0; grupo todo NULL = NULL; par novo = NULL. Insumo por (insumo, cor): lista {q, t} ordenada por consumo, "a enviar" (vazio por ultimo), id,
---      devolvida na ordem as linhas novas (consumo, posicao no payload); linha a mais = NULL. NAO existe "ordem de linha" estavel (todo gravador apaga e regrava na mesma txn; created_at e igual): o par e a unidade.
---      As planejadas (quantidade_enviar do aviamento, quantidade_planejada do insumo) continuam vindo do payload. Conferencia que sumiu (o par saiu do BOM) ou diminuiu vai ao diff da Auditoria do CAD
---      ("<rotulo> - a separar/a enviar": {de, para}; vazio = null), por SOMA do par (robusto ao DELETE + INSERT).
+--   1) _salvar_cad_completo_core (Salvar do Sheet): TRAVA a linha do cad (FOR UPDATE, antes da foto: outra conexao nao grava a conferencia entre a foto e o DELETE), fotografa a conferencia por PAR (insumo x cor;
+--      aviamento x variante) antes do DELETE e a devolve no INSERT, ignorando o que a tela manda em "a separar"/"a enviar"/por tamanho. NAO existe "ordem de linha" estavel (todo gravador apaga e regrava na mesma
+--      txn; created_at e igual): o par e a unidade. Para devolver a cada linha NOVA o que e dela (insumo e aviamento, as mesmas regras):
+--        (a) o par tem o MESMO numero de linhas: casa primeiro pela linha de consumo igual, depois as sobras pela posicao (consumo, ordem); linha que ninguem conferiu continua vazia;
+--        (b) o numero de linhas MUDOU e o CAD NAO foi cortado: as linhas do par ficam VAZIAS (o portao cobra a conferencia de novo) e o que saiu vai para a Auditoria;
+--        (c) o numero de linhas MUDOU e o CAD JA foi cortado (o que baixou do estoque nao muda por Salvar do Sheet): o total conferido (so o que foi conferido) vai para a 1a linha, as outras ficam 0 (o "por tamanho"
+--            soma na 1a) e a Auditoria registra a juncao ("50 + 30" -> "80 + 0"). Nada conferido no par = tudo vazio. Par novo = vazio. Par que saiu = comportamento de antes (de soma -> null na Auditoria).
+--      As planejadas (quantidade_enviar do aviamento, quantidade_planejada do insumo) continuam vindo do payload. Conferencia que sumiu (o par saiu do BOM), ficou vazia (b) ou diminuiu vai ao diff da Auditoria do CAD
+--      ("<rotulo> - a separar/a enviar": {de, para}; vazio = null; rotulos iguais ganham " (2)"), por SOMA do par (robusto ao DELETE + INSERT).
 --   2) _enviar_modelo_para_cad_core: CAD NOVO nasce com "a separar" NULL (a planejada = ROUND(consumo x grade total, 4) como hoje). CAD que ja existe, card ainda NAO enviado (enviado_cad false) e CAD NAO cortado:
 --      as 2 colunas (e "por tamanho") sao esvaziadas e o que tinha numero (inclusive 0) vai para a Auditoria ("Explosao", autor = quem enviou). Card que voltou ao Desenvolvimento e e reenviado chega vazio de novo.
 --      Envio repetido (enviado_cad ja true) e CAD cortado: nada muda. Roda depois das 2 advisory e do UPDATE do cad e antes de modelos (ordem unica de travas do card).
---   3) _receber_oc_p_acabado_core, _receber_item_oc_p_acabado_core, _receber_item_oc_importado_core: fotografa por par antes do DELETE de cad_etiquetas; o INSERT devolve o "a enviar" (e "por tamanho") do par, na
---      ordem do BOM (consumo, numero, id); insumo novo = NULL; a planejada e recalculada como sempre. Par que saiu do BOM com numero = Auditoria ("Explosao"). (_receber_oc_p_acabado_core e codigo MORTO:
+--   3) _receber_oc_p_acabado_core, _receber_item_oc_p_acabado_core, _receber_item_oc_importado_core: trava a linha do cad, fotografa por par antes do DELETE de cad_etiquetas e o INSERT devolve o "a enviar" (e "por tamanho")
+--      pelas MESMAS regras (a), (b), (c) acima (as linhas novas = o BOM do produto, ordem numero, id); insumo novo = NULL; a planejada e recalculada como sempre. Par que saiu do BOM, ficou vazio ou teve as linhas
+--      juntadas = Auditoria ("Explosao"). (_receber_oc_p_acabado_core e codigo MORTO:
 --      a 1a linha do corpo e `raise 'versao_antiga'` desde a R13; recebe o mesmo texto so para nao ficar para tras se alguem a reativar.)
--- TRAVA: so catalogo (CREATE OR REPLACE FUNCTION); nenhuma tabela e travada. Qualquer hora; idempotente (aceita o ANTES ou o DEPOIS de cada funcao). Exige a 420000 (os 3 helpers com o texto dela).
+-- TRAVA DA MIGRATION: so catalogo (CREATE OR REPLACE FUNCTION); nenhuma tabela e travada. (As funcoes, com a chave ligada, travam a LINHA do cad: a ordem de travas do card e a de antes.) Qualquer hora; idempotente (aceita o ANTES ou o DEPOIS de cada funcao). Exige a 420000 (os 3 helpers com o texto dela).
 -- GUARDA lossg430_fn (P0001, nada muda): funcao com texto inesperado (outra frente mexeu), helper da 420000 ausente/diferente (aplique a 420000 antes) ou chave JA ligada com alguma funcao ainda no ANTES (a 450000 so entra depois).
 -- DEPLOY: banco ANTES do site. Ordem da frente: 400000 -> 410000 -> 420000 -> 430000 -> 440000 -> SITE -> 450000.
--- VOLTA: supabase/rollback/20261231430000_explosao_gravadores_down.sql (devolve o texto de ANTES das 5 funcoes; RECUSA se a chave estiver ligada). LIFO: 450000_down -> SITE -> 440000_down -> este -> 420000_down (o 420000_down recusa
+-- VOLTA: supabase/rollback/20261231430000_explosao_gravadores_down.sql (devolve o texto de ANTES das 5 funcoes; RECUSA se a chave estiver ligada). FAZER A VOLTA INTEIRA, SEM PAUSA NO MEIO (M1 da revisao): com a chave ja desligada e linhas vazias
+--   no banco, parar entre um passo e outro deixa o site antigo sem conseguir salvar a Explosao (explosao_versao_antiga) e o Salvar do Sheet do texto antigo troca o vazio pela semente (o portao passa a aceitar). LIFO: 450000_down -> SITE -> 440000_down -> este -> 420000_down (o 420000_down recusa
 --   enquanto esta migration citar os helpers dele) -> inversos antigos que pinam estas funcoes (20261231176000_down, 20261221150000_down: recusam com esta viva). Nao ha _down_drop (nada foi criado).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)
 --     ANTES  7a44c25fd9c0dbc24f47ba6ac19b4647
---     DEPOIS e62dbcf7518df520db2aa6622d966c6d
+--     DEPOIS bfdc37242949bbdfe027edadad6bede9
 --   public._enviar_modelo_para_cad_core(uuid,text,text)
 --     ANTES  8127c96945953e4147af4687c051ddc6
 --     DEPOIS 104866f446b359076106a92c9235e08d
 --   public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)
 --     ANTES  632059dd1005b5932e4490fb5ed11574
---     DEPOIS 0bfa6c0f8a34e67ef822457c8f73a18d
+--     DEPOIS 27f6ff6e3cfacc1cb4e8faf2f8ef9771
 --   public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)
 --     ANTES  61928b34ac82136a45eb04928cb309ed
---     DEPOIS 472b5828cb59bc46aeb5e26dd22ff045
+--     DEPOIS 280b9e268b2c6928862f9ad001d6f01d
 --   public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)
 --     ANTES  c7cc50cf15d81ef673b2422d4b0698dd
---     DEPOIS 98bcfbdef473b1b6de1fa476719f4889
+--     DEPOIS 214fe15acd25bb6135e571d0918fed96
 -- Helpers da 420000 que esta migration CITA (a guarda exige EXATAMENTE este texto; nenhum e criado nem mudado aqui):
 --   public._explosao_semente_vazia()
 --     420000 c8ef4d938824285d432d758bc9187618
@@ -57,11 +63,11 @@ DECLARE
   algum_antes boolean := false;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '7a44c25fd9c0dbc24f47ba6ac19b4647', 'e62dbcf7518df520db2aa6622d966c6d'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '7a44c25fd9c0dbc24f47ba6ac19b4647', 'bfdc37242949bbdfe027edadad6bede9'),
       ('public._enviar_modelo_para_cad_core(uuid,text,text)', '8127c96945953e4147af4687c051ddc6', '104866f446b359076106a92c9235e08d'),
-      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '632059dd1005b5932e4490fb5ed11574', '0bfa6c0f8a34e67ef822457c8f73a18d'),
-      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '61928b34ac82136a45eb04928cb309ed', '472b5828cb59bc46aeb5e26dd22ff045'),
-      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', 'c7cc50cf15d81ef673b2422d4b0698dd', '98bcfbdef473b1b6de1fa476719f4889')
+      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '632059dd1005b5932e4490fb5ed11574', '27f6ff6e3cfacc1cb4e8faf2f8ef9771'),
+      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '61928b34ac82136a45eb04928cb309ed', '280b9e268b2c6928862f9ad001d6f01d'),
+      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', 'c7cc50cf15d81ef673b2422d4b0698dd', '214fe15acd25bb6135e571d0918fed96')
     ) AS t(sig, antes, depois)
   LOOP
     i := i + 1;
@@ -124,10 +130,11 @@ DECLARE
   v_aud_diff jsonb;
   -- [430000] chave _explosao_semente_vazia() (so a 450000 a liga, DEPOIS do site): LIGADA, este gravador NAO cria nem apaga conferencia ("a separar/a enviar"): devolve a que a Explosao conferiu, por par; par novo fica vazio (NULL). DESLIGADA: tudo como antes.
   v_vazia boolean := public._explosao_semente_vazia();
-  v_cf_avi jsonb;                       -- foto do aviamento por grupo: {"<aviamento>|<variante>": soma ou null}
-  v_cf_etq jsonb;                       -- foto do insumo por par: {"<insumo>|<cor>": [{"q": a enviar, "t": por tamanho}, ...]}
-  v_cf_vistas jsonb := '{}'::jsonb;     -- quantas linhas de cada par o laco ja gravou
-  v_cf_k text; v_cf_n integer; v_cf_item jsonb; v_cf_diff jsonb;
+  v_cf_cortado boolean;                 -- o CAD ja foi enviado ao corte? (lido junto com a trava da linha do cad)
+  v_cf_avi jsonb;                       -- foto do aviamento por grupo: {"<aviamento>|<variante>": [{"c": consumo, "q": a separar}, ...]}
+  v_cf_etq jsonb;                       -- foto do insumo por par: {"<insumo>|<cor>": [{"c": consumo, "q": a enviar, "t": por tamanho}, ...]}
+  v_cf_map jsonb;                       -- o que cada linha NOVA recebe: {"<posicao no payload>": {"q": ..., "t": ...}}
+  v_cf_ord integer; v_cf_item jsonb; v_cf_diff jsonb;
 BEGIN
   IF v_user IS NULL THEN
     RAISE EXCEPTION 'Não autenticado';
@@ -206,14 +213,18 @@ BEGIN
 
   -- [430000] fotografa a conferencia (por par) ANTES do delete-and-reinsert: o INSERT abaixo a devolve e o que sumiu vai para a Auditoria. Sem a foto nao ha como preservar: se falhar, o Salvar falha (nada grava).
   IF v_vazia THEN
-    SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_v), '{}'::jsonb) INTO v_cf_avi FROM (
+    -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
+    SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
+    SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_avi FROM (
       SELECT coalesce(ca.aviamento_id::text, '') || '|' || coalesce(ca.variante_aviamento_id::text, '') AS cf_k,
-             CASE WHEN count(ca.quantidade_separar) = 0 THEN NULL ELSE sum(ca.quantidade_separar) END AS cf_v
+             jsonb_agg(jsonb_build_object('c', coalesce(ca.consumo, 0), 'q', ca.quantidade_separar)
+                       ORDER BY coalesce(ca.consumo, 0), ca.quantidade_separar DESC NULLS LAST, ca.id) AS cf_l
         FROM public.cad_aviamentos ca WHERE ca.cad_id = v_cad_id GROUP BY 1) cf_g;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_etq FROM (
       SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
-             jsonb_agg(jsonb_build_object('q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
-                       ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar NULLS LAST, ce.id) AS cf_l
+             jsonb_agg(jsonb_build_object('c', coalesce(ce.consumo, 0), 'q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
+                       ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar DESC NULLS LAST, ce.id) AS cf_l
         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
   END IF;
   DELETE FROM public.cad_tecidos WHERE cad_id = v_cad_id;          -- cascateia variantes
@@ -305,36 +316,124 @@ BEGIN
   UPDATE public.modelos SET proporcoes = COALESCE(_proporcoes, '{}'::jsonb) WHERE id = _modelo_id AND proporcoes IS DISTINCT FROM COALESCE(_proporcoes, '{}'::jsonb);
 
   IF jsonb_typeof(_aviamentos) = 'array' THEN
+    IF v_vazia THEN
+      -- [430000] a que linha nova vai cada conferencia (por grupo aviamento x variante): ver as regras (a), (b), (c) no cabecalho da migration
+      v_cf_ord := 0;
+      SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q)), '{}'::jsonb) INTO v_cf_map FROM (
+        WITH cf_nw AS (
+          SELECT cf_x.ord AS cf_ord, cf_x.ord::text AS cf_id,
+                 coalesce(((cf_x.value ->> 'aviamento_id')::uuid)::text, '') || '|' || coalesce((NULLIF(cf_x.value ->> 'variante_aviamento_id', '')::uuid)::text, '') AS cf_k,
+                 COALESCE((cf_x.value ->> 'consumo')::numeric, 0) AS cf_c
+            FROM jsonb_array_elements(COALESCE(_aviamentos, '[]'::jsonb)) WITH ORDINALITY AS cf_x(value, ord)
+        ), cf_old AS (
+          SELECT cf_j.key AS cf_k, cf_i.idx AS cf_idx, (cf_i.value ->> 'c')::numeric AS cf_c, (cf_i.value ->> 'q')::numeric AS cf_q
+            FROM jsonb_each(v_cf_avi) cf_j CROSS JOIN LATERAL jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_i(value, idx)
+        ), cf_nn AS (
+          SELECT cf_k, count(*) AS cf_n FROM cf_nw GROUP BY cf_k
+        ), cf_oo AS (
+          SELECT cf_k, count(*) AS cf_n, sum(cf_q) AS cf_soma FROM cf_old GROUP BY cf_k
+        ), cf_p1 AS (  -- 1a passada: a linha de consumo igual (a n-esima de cada consumo)
+          SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+            FROM (SELECT cf_w.cf_ord, cf_w.cf_k, cf_w.cf_c, row_number() OVER (PARTITION BY cf_w.cf_k, cf_w.cf_c ORDER BY cf_w.cf_ord) AS cf_r FROM cf_nw cf_w) cf_a
+            JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, cf_o.cf_c, row_number() OVER (PARTITION BY cf_o.cf_k, cf_o.cf_c ORDER BY cf_o.cf_idx) AS cf_r FROM cf_old cf_o) cf_b
+              ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_c = cf_a.cf_c AND cf_b.cf_r = cf_a.cf_r
+        ), cf_p2 AS (  -- 2a passada: as sobras, pela posicao
+          SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+            FROM (SELECT cf_w.cf_ord, cf_w.cf_k, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_r
+                    FROM cf_nw cf_w WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_ord = cf_w.cf_ord)) cf_a
+            JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, row_number() OVER (PARTITION BY cf_o.cf_k ORDER BY cf_o.cf_idx) AS cf_r
+                    FROM cf_old cf_o WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_k = cf_o.cf_k AND cf_x.cf_idx = cf_o.cf_idx)) cf_b
+              ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_r = cf_a.cf_r
+        ), cf_pp AS (
+          SELECT * FROM cf_p1 UNION ALL SELECT * FROM cf_p2
+        )
+        SELECT cf_nx.cf_ord, cf_nx.cf_id,
+               CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
+                    WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
+                    WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
+                    WHEN cf_oo.cf_soma IS NULL THEN NULL                                  --     (nada conferido = tudo vazio)
+                    ELSE 0 END AS cf_q
+          FROM (SELECT cf_w.*, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_pos FROM cf_nw cf_w) cf_nx
+          JOIN cf_nn ON cf_nn.cf_k = cf_nx.cf_k
+          LEFT JOIN cf_oo ON cf_oo.cf_k = cf_nx.cf_k
+          LEFT JOIN cf_pp ON cf_pp.cf_ord = cf_nx.cf_ord
+          LEFT JOIN cf_old cf_o ON cf_o.cf_k = cf_pp.cf_k AND cf_o.cf_idx = cf_pp.cf_idx
+      ) cf_r;
+    END IF;
     FOR a IN SELECT value FROM jsonb_array_elements(COALESCE(_aviamentos, '[]'::jsonb)) LOOP
       IF v_vazia THEN
-        v_cf_k := coalesce(((a->>'aviamento_id')::uuid)::text, '') || '|' || coalesce((NULLIF(a->>'variante_aviamento_id','')::uuid)::text, '');
+        v_cf_ord := v_cf_ord + 1;
+        v_cf_item := v_cf_map -> v_cf_ord::text;  -- (a posicao da linha no payload; a tela nao manda a conferencia)
       END IF;
       INSERT INTO public.cad_aviamentos (cad_id, aviamento_id, numero, consumo, quantidade_enviar, quantidade_separar, variante_aviamento_id)
       VALUES (v_cad_id, (a->>'aviamento_id')::uuid, (a->>'numero')::int, COALESCE((a->>'consumo')::numeric, 0),
               COALESCE((a->>'quantidade_enviar')::numeric, 0),
-              -- "a separar": chave ligada = o que a Explosao conferiu (a tela do Sheet nao manda a conferencia); grupo vazio ou par novo = NULL; a 1a linha do grupo leva a soma e as demais 0
-              CASE WHEN NOT v_vazia THEN COALESCE((a->>'quantidade_separar')::numeric, 0)
-                   WHEN NOT (v_cf_avi ? v_cf_k) OR (v_cf_avi ->> v_cf_k) IS NULL THEN NULL
-                   WHEN NOT (v_cf_vistas ? v_cf_k) THEN (v_cf_avi ->> v_cf_k)::numeric
-                   ELSE 0 END,
+              -- "a separar": chave ligada = o que a Explosao conferiu (a tela do Sheet nao manda a conferencia); linha nova / sem conferencia = NULL
+              CASE WHEN NOT v_vazia THEN COALESCE((a->>'quantidade_separar')::numeric, 0) ELSE (v_cf_item ->> 'q')::numeric END,
               NULLIF(a->>'variante_aviamento_id','')::uuid);
-      IF v_vazia THEN
-        v_cf_vistas := v_cf_vistas || jsonb_build_object(v_cf_k, true);
-      END IF;
     END LOOP;
   END IF;
 
   IF jsonb_typeof(_etiquetas) = 'array' THEN
-    v_cf_vistas := '{}'::jsonb;
-    -- chave ligada: as linhas de um par repetido entram ordenadas por consumo e pela posicao no payload e recebem os valores da foto NA ORDEM (desligada: ordem do payload, como antes)
-    FOR e IN SELECT cf_x.value FROM jsonb_array_elements(COALESCE(_etiquetas, '[]'::jsonb)) WITH ORDINALITY AS cf_x(value, ord)
-              ORDER BY CASE WHEN v_vazia THEN COALESCE((cf_x.value->>'consumo')::numeric, 0) END, cf_x.ord LOOP
-      v_cf_item := NULL;
+    IF v_vazia THEN
+      -- [430000] a que linha nova vai cada conferencia (por par insumo x cor): ver as regras (a), (b), (c) no cabecalho da migration
+      v_cf_ord := 0;
+      SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+        WITH cf_nw AS (
+          SELECT cf_x.ord AS cf_ord, cf_x.ord::text AS cf_id,
+                 coalesce(((cf_x.value ->> 'etiqueta_id')::uuid)::text, '') || '|' || coalesce((NULLIF(cf_x.value ->> 'cor_id', '')::uuid)::text, '') AS cf_k,
+                 COALESCE((cf_x.value ->> 'consumo')::numeric, 0) AS cf_c
+            FROM jsonb_array_elements(COALESCE(_etiquetas, '[]'::jsonb)) WITH ORDINALITY AS cf_x(value, ord)
+        ), cf_old AS (
+          SELECT cf_j.key AS cf_k, cf_i.idx AS cf_idx, (cf_i.value ->> 'c')::numeric AS cf_c, (cf_i.value ->> 'q')::numeric AS cf_q, cf_i.value -> 't' AS cf_t
+            FROM jsonb_each(v_cf_etq) cf_j CROSS JOIN LATERAL jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_i(value, idx)
+        ), cf_nn AS (
+          SELECT cf_k, count(*) AS cf_n FROM cf_nw GROUP BY cf_k
+        ), cf_oo AS (
+          SELECT cf_k, count(*) AS cf_n, sum(cf_q) AS cf_soma FROM cf_old GROUP BY cf_k
+        ), cf_p1 AS (  -- 1a passada: a linha de consumo igual (a n-esima de cada consumo)
+          SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+            FROM (SELECT cf_w.cf_ord, cf_w.cf_k, cf_w.cf_c, row_number() OVER (PARTITION BY cf_w.cf_k, cf_w.cf_c ORDER BY cf_w.cf_ord) AS cf_r FROM cf_nw cf_w) cf_a
+            JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, cf_o.cf_c, row_number() OVER (PARTITION BY cf_o.cf_k, cf_o.cf_c ORDER BY cf_o.cf_idx) AS cf_r FROM cf_old cf_o) cf_b
+              ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_c = cf_a.cf_c AND cf_b.cf_r = cf_a.cf_r
+        ), cf_p2 AS (  -- 2a passada: as sobras, pela posicao
+          SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+            FROM (SELECT cf_w.cf_ord, cf_w.cf_k, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_r
+                    FROM cf_nw cf_w WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_ord = cf_w.cf_ord)) cf_a
+            JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, row_number() OVER (PARTITION BY cf_o.cf_k ORDER BY cf_o.cf_idx) AS cf_r
+                    FROM cf_old cf_o WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_k = cf_o.cf_k AND cf_x.cf_idx = cf_o.cf_idx)) cf_b
+              ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_r = cf_a.cf_r
+        ), cf_pp AS (
+          SELECT * FROM cf_p1 UNION ALL SELECT * FROM cf_p2
+        ), cf_ts AS (  -- "por tamanho" do par somado chave a chave (so numeros), para a regra (c)
+          SELECT cf_u.cf_k, jsonb_object_agg(cf_u.cf_tk, cf_u.cf_tv) AS cf_t
+            FROM (SELECT cf_o.cf_k, cf_e.key AS cf_tk, sum((cf_e.value #>> '{}')::numeric) AS cf_tv
+                    FROM cf_old cf_o CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END) cf_e
+                   WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
+           GROUP BY cf_u.cf_k
+        )
+        SELECT cf_nx.cf_ord, cf_nx.cf_id,
+               CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
+                    WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
+                    WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
+                    WHEN cf_oo.cf_soma IS NULL THEN NULL                                  --     (nada conferido = tudo vazio)
+                    ELSE 0 END AS cf_q,
+               CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END
+                    WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN '{}'::jsonb
+                    WHEN cf_nx.cf_pos = 1 THEN coalesce(cf_ts.cf_t, '{}'::jsonb)
+                    ELSE '{}'::jsonb END AS cf_t
+          FROM (SELECT cf_w.*, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_pos FROM cf_nw cf_w) cf_nx
+          JOIN cf_nn ON cf_nn.cf_k = cf_nx.cf_k
+          LEFT JOIN cf_oo ON cf_oo.cf_k = cf_nx.cf_k
+          LEFT JOIN cf_pp ON cf_pp.cf_ord = cf_nx.cf_ord
+          LEFT JOIN cf_old cf_o ON cf_o.cf_k = cf_pp.cf_k AND cf_o.cf_idx = cf_pp.cf_idx
+          LEFT JOIN cf_ts ON cf_ts.cf_k = cf_nx.cf_k
+      ) cf_r;
+    END IF;
+    FOR e IN SELECT value FROM jsonb_array_elements(COALESCE(_etiquetas, '[]'::jsonb)) LOOP
       IF v_vazia THEN
-        v_cf_k := coalesce(((e->>'etiqueta_id')::uuid)::text, '') || '|' || coalesce((NULLIF(e->>'cor_id','')::uuid)::text, '');
-        v_cf_n := COALESCE((v_cf_vistas ->> v_cf_k)::integer, 0);
-        v_cf_vistas := v_cf_vistas || jsonb_build_object(v_cf_k, v_cf_n + 1);
-        v_cf_item := v_cf_etq -> v_cf_k -> v_cf_n;  -- NULL = par novo (ou a lista do par acabou): fica vazio
+        v_cf_ord := v_cf_ord + 1;
+        v_cf_item := v_cf_map -> v_cf_ord::text;  -- NULL nunca ocorre (toda linha do payload tem entrada); NULL = linha vazia
       END IF;
       INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho)
       VALUES (v_cad_id, (e->>'etiqueta_id')::uuid, NULLIF(e->>'cor_id','')::uuid, COALESCE((e->>'consumo')::numeric, 0),
@@ -408,29 +507,64 @@ BEGIN
         || jsonb_build_object('Observações do molde', jsonb_build_object('de', v_aud_molde_antes, 'para', _observacoes_molde));
     END IF;
     IF v_vazia THEN
-      -- [430000] conferencia que existia e NAO voltou (o par saiu do BOM) ou voltou menor: 1 linha por par (de = o que estava conferido, para = o que ficou; vazio = null)
-      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot, jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff FROM (
-        SELECT coalesce(cf_a.codigo_nome, 'Aviamento') || ' · '
-                 || coalesce(nullif(concat_ws(' - ', nullif(btrim(cf_va.nome_variante), ''), cf_c.nome, cf_ap.nome), ''), 'Sem variante')
-                 || ' — a separar' AS cf_rot, cf_ant.cf_v AS cf_de, cf_dep.cf_v AS cf_para
-            FROM (SELECT cf_j.key AS cf_k, (cf_j.value #>> '{}')::numeric AS cf_v FROM jsonb_each(v_cf_avi) cf_j) cf_ant
-            LEFT JOIN (SELECT coalesce(ca.aviamento_id::text, '') || '|' || coalesce(ca.variante_aviamento_id::text, '') AS cf_k,
-                              CASE WHEN count(ca.quantidade_separar) = 0 THEN NULL ELSE sum(ca.quantidade_separar) END AS cf_v
-                         FROM public.cad_aviamentos ca WHERE ca.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
-            LEFT JOIN public.aviamentos cf_a ON cf_a.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
-            LEFT JOIN public.variantes_aviamento cf_va ON cf_va.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
-            LEFT JOIN public.cores cf_c ON cf_c.id = cf_va.cor_id
-            LEFT JOIN public.cores_apelido cf_ap ON cf_ap.id = cf_va.cor_apelido_id
-           WHERE cf_ant.cf_v IS NOT NULL AND cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v
-        UNION ALL
-        SELECT coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot, cf_ant.cf_v AS cf_de, cf_dep.cf_v AS cf_para
-            FROM (SELECT cf_j.key AS cf_k, (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v FROM jsonb_each(v_cf_etq) cf_j) cf_ant
-            LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v
-                         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
-            LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
-            LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
-           WHERE cf_ant.cf_v IS NOT NULL AND cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v
-      ) cf_d;
+      -- [430000] conferencia que existia e NAO voltou (o par saiu do BOM, ficou vazio pela regra (b) ou diminuiu) e linhas juntadas com o CAD cortado (regra (c)): 1 entrada por par
+      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot || CASE WHEN cf_d.cf_n > 1 THEN ' (' || cf_d.cf_n || ')' ELSE '' END,
+                                             jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff
+        FROM (SELECT cf_u.*, row_number() OVER (PARTITION BY cf_u.cf_rot ORDER BY cf_u.cf_kk) AS cf_n FROM (
+          SELECT cf_z.cf_rot, cf_z.cf_de, cf_z.cf_para, cf_z.cf_k AS cf_kk
+            FROM (
+              SELECT cf_x.cf_k,
+                     cf_x.cf_rot0 || CASE WHEN cf_x.cf_modo = 'l' THEN ' (linhas do par mudaram)' ELSE '' END AS cf_rot,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(cf_x.cf_lista) ELSE to_jsonb(cf_x.cf_v) END AS cf_de,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(trim_scale(cf_x.cf_v)::text || repeat(' + 0', (cf_x.cf_dn - 1)::integer)) ELSE to_jsonb(cf_x.cf_dv) END AS cf_para
+                FROM (
+                  SELECT cf_ant.cf_k, cf_ant.cf_v, cf_ant.cf_lista, cf_dep.cf_v AS cf_dv, cf_dep.cf_n AS cf_dn,
+                         coalesce(cf_a.codigo_nome, 'Aviamento') || ' · '
+                           || coalesce(nullif(concat_ws(' - ', nullif(btrim(cf_va.nome_variante), ''), cf_c.nome, cf_ap.nome), ''), 'Sem variante')
+                           || ' — a separar' AS cf_rot0,
+                         CASE WHEN cf_ant.cf_v IS NULL THEN NULL
+                              WHEN cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v THEN 's'
+                              WHEN coalesce(v_cf_cortado, false) AND coalesce(cf_dep.cf_n, 0) > 0 AND cf_dep.cf_n <> cf_ant.cf_n THEN 'l' END AS cf_modo
+                    FROM (SELECT cf_j.key AS cf_k, jsonb_array_length(cf_j.value) AS cf_n,
+                                 (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v,
+                                 (SELECT string_agg(coalesce(trim_scale((cf_q.value ->> 'q')::numeric)::text, 'vazio'), ' + ' ORDER BY cf_q.idx)
+                                    FROM jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_q(value, idx)) AS cf_lista
+                            FROM jsonb_each(v_cf_avi) cf_j) cf_ant
+                    LEFT JOIN (SELECT coalesce(ca.aviamento_id::text, '') || '|' || coalesce(ca.variante_aviamento_id::text, '') AS cf_k, sum(ca.quantidade_separar) AS cf_v, count(*) AS cf_n
+                                 FROM public.cad_aviamentos ca WHERE ca.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
+                    LEFT JOIN public.aviamentos cf_a ON cf_a.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
+                    LEFT JOIN public.variantes_aviamento cf_va ON cf_va.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
+                    LEFT JOIN public.cores cf_c ON cf_c.id = cf_va.cor_id
+                    LEFT JOIN public.cores_apelido cf_ap ON cf_ap.id = cf_va.cor_apelido_id
+                ) cf_x
+               WHERE cf_x.cf_modo IS NOT NULL
+            ) cf_z
+          UNION ALL
+          SELECT cf_z.cf_rot, cf_z.cf_de, cf_z.cf_para, cf_z.cf_k AS cf_kk
+            FROM (
+              SELECT cf_x.cf_k,
+                     cf_x.cf_rot0 || CASE WHEN cf_x.cf_modo = 'l' THEN ' (linhas do par mudaram)' ELSE '' END AS cf_rot,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(cf_x.cf_lista) ELSE to_jsonb(cf_x.cf_v) END AS cf_de,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(trim_scale(cf_x.cf_v)::text || repeat(' + 0', (cf_x.cf_dn - 1)::integer)) ELSE to_jsonb(cf_x.cf_dv) END AS cf_para
+                FROM (
+                  SELECT cf_ant.cf_k, cf_ant.cf_v, cf_ant.cf_lista, cf_dep.cf_v AS cf_dv, cf_dep.cf_n AS cf_dn,
+                         coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot0,
+                         CASE WHEN cf_ant.cf_v IS NULL THEN NULL
+                              WHEN cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v THEN 's'
+                              WHEN coalesce(v_cf_cortado, false) AND coalesce(cf_dep.cf_n, 0) > 0 AND cf_dep.cf_n <> cf_ant.cf_n THEN 'l' END AS cf_modo
+                    FROM (SELECT cf_j.key AS cf_k, jsonb_array_length(cf_j.value) AS cf_n,
+                                 (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v,
+                                 (SELECT string_agg(coalesce(trim_scale((cf_q.value ->> 'q')::numeric)::text, 'vazio'), ' + ' ORDER BY cf_q.idx)
+                                    FROM jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_q(value, idx)) AS cf_lista
+                            FROM jsonb_each(v_cf_etq) cf_j) cf_ant
+                    LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v, count(*) AS cf_n
+                                 FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
+                    LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
+                    LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
+                ) cf_x
+               WHERE cf_x.cf_modo IS NOT NULL
+            ) cf_z
+        ) cf_u) cf_d;
       v_aud_diff := COALESCE(v_aud_diff, '{}'::jsonb) || v_cf_diff;
     END IF;
     PERFORM public._audit_evento_secao(_modelo_id, v_tenant, 'CAD', 'cad', v_aud_diff);
@@ -673,7 +807,9 @@ declare
   v_defeito numeric;
   -- [430000] chave _explosao_semente_vazia() (so a 450000 a liga, DEPOIS do site): LIGADA, este gravador NAO cria nem apaga conferencia ("a separar/a enviar"): devolve a que a Explosao conferiu, por par; par novo fica vazio (NULL). DESLIGADA: tudo como antes.
   v_vazia boolean := public._explosao_semente_vazia();
-  v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"q": a enviar, "t": por tamanho}, ...] ordenada por consumo, "a enviar", id
+  v_cf_cortado boolean; -- o CAD ja foi enviado ao corte? (lido junto com a trava da linha do cad)
+  v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"c": consumo, "q": a enviar, "t": por tamanho}, ...]
+  v_cf_map jsonb;       -- o que cada linha do BOM recebe, pelo id da linha: {"<id>": {"q": ..., "t": ...}}
   v_cf_diff jsonb;
 begin
   -- [r13] recebimento antigo por OC inteira: agora e POR ITEM (receber_item_oc_p_acabado). Recusa (ASCII, P0001).
@@ -773,32 +909,104 @@ begin
   from public.modelo_etiquetas me
   where me.modelo_id = v_produto.modelo_id;
   ELSE
-    -- [430000] chave ligada: fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
+    -- [430000] chave ligada: trava a linha do cad e fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
+    -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
+    SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_etq FROM (
-        SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
-               jsonb_agg(jsonb_build_object('q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
-                         ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar NULLS LAST, ce.id) AS cf_l
-          FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
+      SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
+             jsonb_agg(jsonb_build_object('c', coalesce(ce.consumo, 0), 'q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
+                       ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar DESC NULLS LAST, ce.id) AS cf_l
+        FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
+    SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+      WITH cf_nw AS (
+        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord, cf_me.id::text AS cf_id,
+               coalesce(cf_me.etiqueta_id::text, '') || '|' || coalesce(cf_me.cor_id::text, '') AS cf_k,
+               coalesce(cf_me.consumo, 0) AS cf_c
+          FROM public.modelo_etiquetas cf_me WHERE cf_me.modelo_id = v_produto.modelo_id
+      ), cf_old AS (
+        SELECT cf_j.key AS cf_k, cf_i.idx AS cf_idx, (cf_i.value ->> 'c')::numeric AS cf_c, (cf_i.value ->> 'q')::numeric AS cf_q, cf_i.value -> 't' AS cf_t
+          FROM jsonb_each(v_cf_etq) cf_j CROSS JOIN LATERAL jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_i(value, idx)
+      ), cf_nn AS (
+        SELECT cf_k, count(*) AS cf_n FROM cf_nw GROUP BY cf_k
+      ), cf_oo AS (
+        SELECT cf_k, count(*) AS cf_n, sum(cf_q) AS cf_soma FROM cf_old GROUP BY cf_k
+      ), cf_p1 AS (  -- 1a passada: a linha de consumo igual (a n-esima de cada consumo)
+        SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+          FROM (SELECT cf_w.cf_ord, cf_w.cf_k, cf_w.cf_c, row_number() OVER (PARTITION BY cf_w.cf_k, cf_w.cf_c ORDER BY cf_w.cf_ord) AS cf_r FROM cf_nw cf_w) cf_a
+          JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, cf_o.cf_c, row_number() OVER (PARTITION BY cf_o.cf_k, cf_o.cf_c ORDER BY cf_o.cf_idx) AS cf_r FROM cf_old cf_o) cf_b
+            ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_c = cf_a.cf_c AND cf_b.cf_r = cf_a.cf_r
+      ), cf_p2 AS (  -- 2a passada: as sobras, pela posicao
+        SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+          FROM (SELECT cf_w.cf_ord, cf_w.cf_k, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_r
+                  FROM cf_nw cf_w WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_ord = cf_w.cf_ord)) cf_a
+          JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, row_number() OVER (PARTITION BY cf_o.cf_k ORDER BY cf_o.cf_idx) AS cf_r
+                  FROM cf_old cf_o WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_k = cf_o.cf_k AND cf_x.cf_idx = cf_o.cf_idx)) cf_b
+            ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_r = cf_a.cf_r
+      ), cf_pp AS (
+        SELECT * FROM cf_p1 UNION ALL SELECT * FROM cf_p2
+      ), cf_ts AS (  -- "por tamanho" do par somado chave a chave (so numeros), para a regra (c)
+        SELECT cf_u.cf_k, jsonb_object_agg(cf_u.cf_tk, cf_u.cf_tv) AS cf_t
+          FROM (SELECT cf_o.cf_k, cf_e.key AS cf_tk, sum((cf_e.value #>> '{}')::numeric) AS cf_tv
+                  FROM cf_old cf_o CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END) cf_e
+                 WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
+         GROUP BY cf_u.cf_k
+      )
+      SELECT cf_nx.cf_ord, cf_nx.cf_id,
+             CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
+                  WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
+                  WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
+                  WHEN cf_oo.cf_soma IS NULL THEN NULL                                  --     (nada conferido = tudo vazio)
+                  ELSE 0 END AS cf_q,
+             CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END
+                  WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN '{}'::jsonb
+                  WHEN cf_nx.cf_pos = 1 THEN coalesce(cf_ts.cf_t, '{}'::jsonb)
+                  ELSE '{}'::jsonb END AS cf_t
+        FROM (SELECT cf_w.*, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_pos FROM cf_nw cf_w) cf_nx
+        JOIN cf_nn ON cf_nn.cf_k = cf_nx.cf_k
+        LEFT JOIN cf_oo ON cf_oo.cf_k = cf_nx.cf_k
+        LEFT JOIN cf_pp ON cf_pp.cf_ord = cf_nx.cf_ord
+        LEFT JOIN cf_old cf_o ON cf_o.cf_k = cf_pp.cf_k AND cf_o.cf_idx = cf_pp.cf_idx
+        LEFT JOIN cf_ts ON cf_ts.cf_k = cf_nx.cf_k
+    ) cf_r;
     DELETE FROM public.cad_etiquetas WHERE cad_id = v_cad_id;
     INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho)
     SELECT v_cad_id, me.etiqueta_id, me.cor_id, me.consumo,
            round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2),
-           -- "a enviar" e "por tamanho": a conferencia do par (na ordem do BOM); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
-           ((v_cf_etq -> (coalesce(me.etiqueta_id::text, '') || '|' || coalesce(me.cor_id::text, '')) -> ((row_number() OVER cf_w) - 1)::integer) ->> 'q')::numeric,
-           COALESCE((v_cf_etq -> (coalesce(me.etiqueta_id::text, '') || '|' || coalesce(me.cor_id::text, '')) -> ((row_number() OVER cf_w) - 1)::integer) -> 't', '{}'::jsonb)
-    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id
-    WINDOW cf_w AS (PARTITION BY me.etiqueta_id, me.cor_id ORDER BY coalesce(me.consumo, 0), me.numero NULLS LAST, me.id);
-    -- conferencia que existia e NAO voltou (o insumo saiu do BOM) ou voltou menor: 1 linha por par na Auditoria (de = o que estava conferido, para = o que ficou; vazio = null)
+           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c) e lida pelo ID da linha do BOM (linha sem entrada = vazia); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
+           (v_cf_map -> me.id::text ->> 'q')::numeric,
+           COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)
+    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
+    -- conferencia que existia e NAO voltou (o insumo saiu do BOM), ficou vazia pela regra (b), diminuiu ou teve as linhas juntadas com o CAD cortado (c): 1 entrada por par na Auditoria
     BEGIN
-      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot, jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff FROM (
-        SELECT coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot, cf_ant.cf_v AS cf_de, cf_dep.cf_v AS cf_para
-            FROM (SELECT cf_j.key AS cf_k, (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v FROM jsonb_each(v_cf_etq) cf_j) cf_ant
-            LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v
-                         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
-            LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
-            LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
-           WHERE cf_ant.cf_v IS NOT NULL AND cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v
-      ) cf_d;
+      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot || CASE WHEN cf_d.cf_n > 1 THEN ' (' || cf_d.cf_n || ')' ELSE '' END,
+                                             jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff
+        FROM (SELECT cf_u.*, row_number() OVER (PARTITION BY cf_u.cf_rot ORDER BY cf_u.cf_kk) AS cf_n FROM (
+          SELECT cf_z.cf_rot, cf_z.cf_de, cf_z.cf_para, cf_z.cf_k AS cf_kk
+            FROM (
+              SELECT cf_x.cf_k,
+                     cf_x.cf_rot0 || CASE WHEN cf_x.cf_modo = 'l' THEN ' (linhas do par mudaram)' ELSE '' END AS cf_rot,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(cf_x.cf_lista) ELSE to_jsonb(cf_x.cf_v) END AS cf_de,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(trim_scale(cf_x.cf_v)::text || repeat(' + 0', (cf_x.cf_dn - 1)::integer)) ELSE to_jsonb(cf_x.cf_dv) END AS cf_para
+                FROM (
+                  SELECT cf_ant.cf_k, cf_ant.cf_v, cf_ant.cf_lista, cf_dep.cf_v AS cf_dv, cf_dep.cf_n AS cf_dn,
+                         coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot0,
+                         CASE WHEN cf_ant.cf_v IS NULL THEN NULL
+                              WHEN cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v THEN 's'
+                              WHEN coalesce(v_cf_cortado, false) AND coalesce(cf_dep.cf_n, 0) > 0 AND cf_dep.cf_n <> cf_ant.cf_n THEN 'l' END AS cf_modo
+                    FROM (SELECT cf_j.key AS cf_k, jsonb_array_length(cf_j.value) AS cf_n,
+                                 (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v,
+                                 (SELECT string_agg(coalesce(trim_scale((cf_q.value ->> 'q')::numeric)::text, 'vazio'), ' + ' ORDER BY cf_q.idx)
+                                    FROM jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_q(value, idx)) AS cf_lista
+                            FROM jsonb_each(v_cf_etq) cf_j) cf_ant
+                    LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v, count(*) AS cf_n
+                                 FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
+                    LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
+                    LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
+                ) cf_x
+               WHERE cf_x.cf_modo IS NOT NULL
+            ) cf_z
+        ) cf_u) cf_d;
       PERFORM public._audit_evento_secao(v_produto.modelo_id, v_tenant, 'Explosão', 'cad', v_cf_diff);
     EXCEPTION WHEN OTHERS THEN
       NULL;  -- a auditoria NUNCA derruba o recebimento
@@ -839,7 +1047,9 @@ DECLARE
   v_pedida numeric; v_recebida numeric; v_defeito numeric;
   -- [430000] chave _explosao_semente_vazia() (so a 450000 a liga, DEPOIS do site): LIGADA, este gravador NAO cria nem apaga conferencia ("a separar/a enviar"): devolve a que a Explosao conferiu, por par; par novo fica vazio (NULL). DESLIGADA: tudo como antes.
   v_vazia boolean := public._explosao_semente_vazia();
-  v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"q": a enviar, "t": por tamanho}, ...] ordenada por consumo, "a enviar", id
+  v_cf_cortado boolean; -- o CAD ja foi enviado ao corte? (lido junto com a trava da linha do cad)
+  v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"c": consumo, "q": a enviar, "t": por tamanho}, ...]
+  v_cf_map jsonb;       -- o que cada linha do BOM recebe, pelo id da linha: {"<id>": {"q": ..., "t": ...}}
   v_cf_diff jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'nao_autenticado' USING ERRCODE = '42501'; END IF;
@@ -912,32 +1122,104 @@ BEGIN
          round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2)
   FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
   ELSE
-    -- [430000] chave ligada: fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
+    -- [430000] chave ligada: trava a linha do cad e fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
+    -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
+    SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_etq FROM (
-        SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
-               jsonb_agg(jsonb_build_object('q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
-                         ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar NULLS LAST, ce.id) AS cf_l
-          FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
+      SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
+             jsonb_agg(jsonb_build_object('c', coalesce(ce.consumo, 0), 'q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
+                       ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar DESC NULLS LAST, ce.id) AS cf_l
+        FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
+    SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+      WITH cf_nw AS (
+        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord, cf_me.id::text AS cf_id,
+               coalesce(cf_me.etiqueta_id::text, '') || '|' || coalesce(cf_me.cor_id::text, '') AS cf_k,
+               coalesce(cf_me.consumo, 0) AS cf_c
+          FROM public.modelo_etiquetas cf_me WHERE cf_me.modelo_id = v_produto.modelo_id
+      ), cf_old AS (
+        SELECT cf_j.key AS cf_k, cf_i.idx AS cf_idx, (cf_i.value ->> 'c')::numeric AS cf_c, (cf_i.value ->> 'q')::numeric AS cf_q, cf_i.value -> 't' AS cf_t
+          FROM jsonb_each(v_cf_etq) cf_j CROSS JOIN LATERAL jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_i(value, idx)
+      ), cf_nn AS (
+        SELECT cf_k, count(*) AS cf_n FROM cf_nw GROUP BY cf_k
+      ), cf_oo AS (
+        SELECT cf_k, count(*) AS cf_n, sum(cf_q) AS cf_soma FROM cf_old GROUP BY cf_k
+      ), cf_p1 AS (  -- 1a passada: a linha de consumo igual (a n-esima de cada consumo)
+        SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+          FROM (SELECT cf_w.cf_ord, cf_w.cf_k, cf_w.cf_c, row_number() OVER (PARTITION BY cf_w.cf_k, cf_w.cf_c ORDER BY cf_w.cf_ord) AS cf_r FROM cf_nw cf_w) cf_a
+          JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, cf_o.cf_c, row_number() OVER (PARTITION BY cf_o.cf_k, cf_o.cf_c ORDER BY cf_o.cf_idx) AS cf_r FROM cf_old cf_o) cf_b
+            ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_c = cf_a.cf_c AND cf_b.cf_r = cf_a.cf_r
+      ), cf_p2 AS (  -- 2a passada: as sobras, pela posicao
+        SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+          FROM (SELECT cf_w.cf_ord, cf_w.cf_k, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_r
+                  FROM cf_nw cf_w WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_ord = cf_w.cf_ord)) cf_a
+          JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, row_number() OVER (PARTITION BY cf_o.cf_k ORDER BY cf_o.cf_idx) AS cf_r
+                  FROM cf_old cf_o WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_k = cf_o.cf_k AND cf_x.cf_idx = cf_o.cf_idx)) cf_b
+            ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_r = cf_a.cf_r
+      ), cf_pp AS (
+        SELECT * FROM cf_p1 UNION ALL SELECT * FROM cf_p2
+      ), cf_ts AS (  -- "por tamanho" do par somado chave a chave (so numeros), para a regra (c)
+        SELECT cf_u.cf_k, jsonb_object_agg(cf_u.cf_tk, cf_u.cf_tv) AS cf_t
+          FROM (SELECT cf_o.cf_k, cf_e.key AS cf_tk, sum((cf_e.value #>> '{}')::numeric) AS cf_tv
+                  FROM cf_old cf_o CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END) cf_e
+                 WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
+         GROUP BY cf_u.cf_k
+      )
+      SELECT cf_nx.cf_ord, cf_nx.cf_id,
+             CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
+                  WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
+                  WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
+                  WHEN cf_oo.cf_soma IS NULL THEN NULL                                  --     (nada conferido = tudo vazio)
+                  ELSE 0 END AS cf_q,
+             CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END
+                  WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN '{}'::jsonb
+                  WHEN cf_nx.cf_pos = 1 THEN coalesce(cf_ts.cf_t, '{}'::jsonb)
+                  ELSE '{}'::jsonb END AS cf_t
+        FROM (SELECT cf_w.*, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_pos FROM cf_nw cf_w) cf_nx
+        JOIN cf_nn ON cf_nn.cf_k = cf_nx.cf_k
+        LEFT JOIN cf_oo ON cf_oo.cf_k = cf_nx.cf_k
+        LEFT JOIN cf_pp ON cf_pp.cf_ord = cf_nx.cf_ord
+        LEFT JOIN cf_old cf_o ON cf_o.cf_k = cf_pp.cf_k AND cf_o.cf_idx = cf_pp.cf_idx
+        LEFT JOIN cf_ts ON cf_ts.cf_k = cf_nx.cf_k
+    ) cf_r;
     DELETE FROM public.cad_etiquetas WHERE cad_id = v_cad_id;
     INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho)
     SELECT v_cad_id, me.etiqueta_id, me.cor_id, me.consumo,
            round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2),
-           -- "a enviar" e "por tamanho": a conferencia do par (na ordem do BOM); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
-           ((v_cf_etq -> (coalesce(me.etiqueta_id::text, '') || '|' || coalesce(me.cor_id::text, '')) -> ((row_number() OVER cf_w) - 1)::integer) ->> 'q')::numeric,
-           COALESCE((v_cf_etq -> (coalesce(me.etiqueta_id::text, '') || '|' || coalesce(me.cor_id::text, '')) -> ((row_number() OVER cf_w) - 1)::integer) -> 't', '{}'::jsonb)
-    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id
-    WINDOW cf_w AS (PARTITION BY me.etiqueta_id, me.cor_id ORDER BY coalesce(me.consumo, 0), me.numero NULLS LAST, me.id);
-    -- conferencia que existia e NAO voltou (o insumo saiu do BOM) ou voltou menor: 1 linha por par na Auditoria (de = o que estava conferido, para = o que ficou; vazio = null)
+           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c) e lida pelo ID da linha do BOM (linha sem entrada = vazia); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
+           (v_cf_map -> me.id::text ->> 'q')::numeric,
+           COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)
+    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
+    -- conferencia que existia e NAO voltou (o insumo saiu do BOM), ficou vazia pela regra (b), diminuiu ou teve as linhas juntadas com o CAD cortado (c): 1 entrada por par na Auditoria
     BEGIN
-      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot, jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff FROM (
-        SELECT coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot, cf_ant.cf_v AS cf_de, cf_dep.cf_v AS cf_para
-            FROM (SELECT cf_j.key AS cf_k, (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v FROM jsonb_each(v_cf_etq) cf_j) cf_ant
-            LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v
-                         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
-            LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
-            LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
-           WHERE cf_ant.cf_v IS NOT NULL AND cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v
-      ) cf_d;
+      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot || CASE WHEN cf_d.cf_n > 1 THEN ' (' || cf_d.cf_n || ')' ELSE '' END,
+                                             jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff
+        FROM (SELECT cf_u.*, row_number() OVER (PARTITION BY cf_u.cf_rot ORDER BY cf_u.cf_kk) AS cf_n FROM (
+          SELECT cf_z.cf_rot, cf_z.cf_de, cf_z.cf_para, cf_z.cf_k AS cf_kk
+            FROM (
+              SELECT cf_x.cf_k,
+                     cf_x.cf_rot0 || CASE WHEN cf_x.cf_modo = 'l' THEN ' (linhas do par mudaram)' ELSE '' END AS cf_rot,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(cf_x.cf_lista) ELSE to_jsonb(cf_x.cf_v) END AS cf_de,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(trim_scale(cf_x.cf_v)::text || repeat(' + 0', (cf_x.cf_dn - 1)::integer)) ELSE to_jsonb(cf_x.cf_dv) END AS cf_para
+                FROM (
+                  SELECT cf_ant.cf_k, cf_ant.cf_v, cf_ant.cf_lista, cf_dep.cf_v AS cf_dv, cf_dep.cf_n AS cf_dn,
+                         coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot0,
+                         CASE WHEN cf_ant.cf_v IS NULL THEN NULL
+                              WHEN cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v THEN 's'
+                              WHEN coalesce(v_cf_cortado, false) AND coalesce(cf_dep.cf_n, 0) > 0 AND cf_dep.cf_n <> cf_ant.cf_n THEN 'l' END AS cf_modo
+                    FROM (SELECT cf_j.key AS cf_k, jsonb_array_length(cf_j.value) AS cf_n,
+                                 (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v,
+                                 (SELECT string_agg(coalesce(trim_scale((cf_q.value ->> 'q')::numeric)::text, 'vazio'), ' + ' ORDER BY cf_q.idx)
+                                    FROM jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_q(value, idx)) AS cf_lista
+                            FROM jsonb_each(v_cf_etq) cf_j) cf_ant
+                    LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v, count(*) AS cf_n
+                                 FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
+                    LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
+                    LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
+                ) cf_x
+               WHERE cf_x.cf_modo IS NOT NULL
+            ) cf_z
+        ) cf_u) cf_d;
       PERFORM public._audit_evento_secao(v_produto.modelo_id, v_tenant, 'Explosão', 'cad', v_cf_diff);
     EXCEPTION WHEN OTHERS THEN
       NULL;  -- a auditoria NUNCA derruba o recebimento
@@ -975,7 +1257,9 @@ DECLARE
   v_pedida numeric; v_recebida numeric; v_defeito numeric;
   -- [430000] chave _explosao_semente_vazia() (so a 450000 a liga, DEPOIS do site): LIGADA, este gravador NAO cria nem apaga conferencia ("a separar/a enviar"): devolve a que a Explosao conferiu, por par; par novo fica vazio (NULL). DESLIGADA: tudo como antes.
   v_vazia boolean := public._explosao_semente_vazia();
-  v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"q": a enviar, "t": por tamanho}, ...] ordenada por consumo, "a enviar", id
+  v_cf_cortado boolean; -- o CAD ja foi enviado ao corte? (lido junto com a trava da linha do cad)
+  v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"c": consumo, "q": a enviar, "t": por tamanho}, ...]
+  v_cf_map jsonb;       -- o que cada linha do BOM recebe, pelo id da linha: {"<id>": {"q": ..., "t": ...}}
   v_cf_diff jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'nao_autenticado' USING ERRCODE = '42501'; END IF;
@@ -1048,32 +1332,104 @@ BEGIN
          round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2)
   FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
   ELSE
-    -- [430000] chave ligada: fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
+    -- [430000] chave ligada: trava a linha do cad e fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
+    -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
+    SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_etq FROM (
-        SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
-               jsonb_agg(jsonb_build_object('q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
-                         ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar NULLS LAST, ce.id) AS cf_l
-          FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
+      SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
+             jsonb_agg(jsonb_build_object('c', coalesce(ce.consumo, 0), 'q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
+                       ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar DESC NULLS LAST, ce.id) AS cf_l
+        FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
+    SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+      WITH cf_nw AS (
+        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord, cf_me.id::text AS cf_id,
+               coalesce(cf_me.etiqueta_id::text, '') || '|' || coalesce(cf_me.cor_id::text, '') AS cf_k,
+               coalesce(cf_me.consumo, 0) AS cf_c
+          FROM public.modelo_etiquetas cf_me WHERE cf_me.modelo_id = v_produto.modelo_id
+      ), cf_old AS (
+        SELECT cf_j.key AS cf_k, cf_i.idx AS cf_idx, (cf_i.value ->> 'c')::numeric AS cf_c, (cf_i.value ->> 'q')::numeric AS cf_q, cf_i.value -> 't' AS cf_t
+          FROM jsonb_each(v_cf_etq) cf_j CROSS JOIN LATERAL jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_i(value, idx)
+      ), cf_nn AS (
+        SELECT cf_k, count(*) AS cf_n FROM cf_nw GROUP BY cf_k
+      ), cf_oo AS (
+        SELECT cf_k, count(*) AS cf_n, sum(cf_q) AS cf_soma FROM cf_old GROUP BY cf_k
+      ), cf_p1 AS (  -- 1a passada: a linha de consumo igual (a n-esima de cada consumo)
+        SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+          FROM (SELECT cf_w.cf_ord, cf_w.cf_k, cf_w.cf_c, row_number() OVER (PARTITION BY cf_w.cf_k, cf_w.cf_c ORDER BY cf_w.cf_ord) AS cf_r FROM cf_nw cf_w) cf_a
+          JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, cf_o.cf_c, row_number() OVER (PARTITION BY cf_o.cf_k, cf_o.cf_c ORDER BY cf_o.cf_idx) AS cf_r FROM cf_old cf_o) cf_b
+            ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_c = cf_a.cf_c AND cf_b.cf_r = cf_a.cf_r
+      ), cf_p2 AS (  -- 2a passada: as sobras, pela posicao
+        SELECT cf_a.cf_ord, cf_a.cf_k, cf_b.cf_idx
+          FROM (SELECT cf_w.cf_ord, cf_w.cf_k, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_r
+                  FROM cf_nw cf_w WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_ord = cf_w.cf_ord)) cf_a
+          JOIN (SELECT cf_o.cf_k, cf_o.cf_idx, row_number() OVER (PARTITION BY cf_o.cf_k ORDER BY cf_o.cf_idx) AS cf_r
+                  FROM cf_old cf_o WHERE NOT EXISTS (SELECT 1 FROM cf_p1 cf_x WHERE cf_x.cf_k = cf_o.cf_k AND cf_x.cf_idx = cf_o.cf_idx)) cf_b
+            ON cf_b.cf_k = cf_a.cf_k AND cf_b.cf_r = cf_a.cf_r
+      ), cf_pp AS (
+        SELECT * FROM cf_p1 UNION ALL SELECT * FROM cf_p2
+      ), cf_ts AS (  -- "por tamanho" do par somado chave a chave (so numeros), para a regra (c)
+        SELECT cf_u.cf_k, jsonb_object_agg(cf_u.cf_tk, cf_u.cf_tv) AS cf_t
+          FROM (SELECT cf_o.cf_k, cf_e.key AS cf_tk, sum((cf_e.value #>> '{}')::numeric) AS cf_tv
+                  FROM cf_old cf_o CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END) cf_e
+                 WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
+         GROUP BY cf_u.cf_k
+      )
+      SELECT cf_nx.cf_ord, cf_nx.cf_id,
+             CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
+                  WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
+                  WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
+                  WHEN cf_oo.cf_soma IS NULL THEN NULL                                  --     (nada conferido = tudo vazio)
+                  ELSE 0 END AS cf_q,
+             CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN CASE WHEN jsonb_typeof(cf_o.cf_t) = 'object' THEN cf_o.cf_t ELSE '{}'::jsonb END
+                  WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN '{}'::jsonb
+                  WHEN cf_nx.cf_pos = 1 THEN coalesce(cf_ts.cf_t, '{}'::jsonb)
+                  ELSE '{}'::jsonb END AS cf_t
+        FROM (SELECT cf_w.*, row_number() OVER (PARTITION BY cf_w.cf_k ORDER BY cf_w.cf_c, cf_w.cf_ord) AS cf_pos FROM cf_nw cf_w) cf_nx
+        JOIN cf_nn ON cf_nn.cf_k = cf_nx.cf_k
+        LEFT JOIN cf_oo ON cf_oo.cf_k = cf_nx.cf_k
+        LEFT JOIN cf_pp ON cf_pp.cf_ord = cf_nx.cf_ord
+        LEFT JOIN cf_old cf_o ON cf_o.cf_k = cf_pp.cf_k AND cf_o.cf_idx = cf_pp.cf_idx
+        LEFT JOIN cf_ts ON cf_ts.cf_k = cf_nx.cf_k
+    ) cf_r;
     DELETE FROM public.cad_etiquetas WHERE cad_id = v_cad_id;
     INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho)
     SELECT v_cad_id, me.etiqueta_id, me.cor_id, me.consumo,
            round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2),
-           -- "a enviar" e "por tamanho": a conferencia do par (na ordem do BOM); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
-           ((v_cf_etq -> (coalesce(me.etiqueta_id::text, '') || '|' || coalesce(me.cor_id::text, '')) -> ((row_number() OVER cf_w) - 1)::integer) ->> 'q')::numeric,
-           COALESCE((v_cf_etq -> (coalesce(me.etiqueta_id::text, '') || '|' || coalesce(me.cor_id::text, '')) -> ((row_number() OVER cf_w) - 1)::integer) -> 't', '{}'::jsonb)
-    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id
-    WINDOW cf_w AS (PARTITION BY me.etiqueta_id, me.cor_id ORDER BY coalesce(me.consumo, 0), me.numero NULLS LAST, me.id);
-    -- conferencia que existia e NAO voltou (o insumo saiu do BOM) ou voltou menor: 1 linha por par na Auditoria (de = o que estava conferido, para = o que ficou; vazio = null)
+           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c) e lida pelo ID da linha do BOM (linha sem entrada = vazia); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
+           (v_cf_map -> me.id::text ->> 'q')::numeric,
+           COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)
+    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
+    -- conferencia que existia e NAO voltou (o insumo saiu do BOM), ficou vazia pela regra (b), diminuiu ou teve as linhas juntadas com o CAD cortado (c): 1 entrada por par na Auditoria
     BEGIN
-      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot, jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff FROM (
-        SELECT coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot, cf_ant.cf_v AS cf_de, cf_dep.cf_v AS cf_para
-            FROM (SELECT cf_j.key AS cf_k, (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v FROM jsonb_each(v_cf_etq) cf_j) cf_ant
-            LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v
-                         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
-            LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
-            LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
-           WHERE cf_ant.cf_v IS NOT NULL AND cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v
-      ) cf_d;
+      SELECT coalesce(jsonb_object_agg(cf_d.cf_rot || CASE WHEN cf_d.cf_n > 1 THEN ' (' || cf_d.cf_n || ')' ELSE '' END,
+                                             jsonb_build_object('de', cf_d.cf_de, 'para', cf_d.cf_para)), '{}'::jsonb) INTO v_cf_diff
+        FROM (SELECT cf_u.*, row_number() OVER (PARTITION BY cf_u.cf_rot ORDER BY cf_u.cf_kk) AS cf_n FROM (
+          SELECT cf_z.cf_rot, cf_z.cf_de, cf_z.cf_para, cf_z.cf_k AS cf_kk
+            FROM (
+              SELECT cf_x.cf_k,
+                     cf_x.cf_rot0 || CASE WHEN cf_x.cf_modo = 'l' THEN ' (linhas do par mudaram)' ELSE '' END AS cf_rot,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(cf_x.cf_lista) ELSE to_jsonb(cf_x.cf_v) END AS cf_de,
+                     CASE WHEN cf_x.cf_modo = 'l' THEN to_jsonb(trim_scale(cf_x.cf_v)::text || repeat(' + 0', (cf_x.cf_dn - 1)::integer)) ELSE to_jsonb(cf_x.cf_dv) END AS cf_para
+                FROM (
+                  SELECT cf_ant.cf_k, cf_ant.cf_v, cf_ant.cf_lista, cf_dep.cf_v AS cf_dv, cf_dep.cf_n AS cf_dn,
+                         coalesce(cf_e.nome, 'Insumo') || coalesce(' · ' || cf_c2.nome, '') || ' — a enviar' AS cf_rot0,
+                         CASE WHEN cf_ant.cf_v IS NULL THEN NULL
+                              WHEN cf_ant.cf_v IS DISTINCT FROM cf_dep.cf_v THEN 's'
+                              WHEN coalesce(v_cf_cortado, false) AND coalesce(cf_dep.cf_n, 0) > 0 AND cf_dep.cf_n <> cf_ant.cf_n THEN 'l' END AS cf_modo
+                    FROM (SELECT cf_j.key AS cf_k, jsonb_array_length(cf_j.value) AS cf_n,
+                                 (SELECT sum((cf_q.value ->> 'q')::numeric) FROM jsonb_array_elements(cf_j.value) cf_q) AS cf_v,
+                                 (SELECT string_agg(coalesce(trim_scale((cf_q.value ->> 'q')::numeric)::text, 'vazio'), ' + ' ORDER BY cf_q.idx)
+                                    FROM jsonb_array_elements(cf_j.value) WITH ORDINALITY AS cf_q(value, idx)) AS cf_lista
+                            FROM jsonb_each(v_cf_etq) cf_j) cf_ant
+                    LEFT JOIN (SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k, sum(ce.quantidade_enviar) AS cf_v, count(*) AS cf_n
+                                 FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_dep ON cf_dep.cf_k = cf_ant.cf_k
+                    LEFT JOIN public.etiquetas cf_e ON cf_e.id = NULLIF(split_part(cf_ant.cf_k, '|', 1), '')::uuid
+                    LEFT JOIN public.cores cf_c2 ON cf_c2.id = NULLIF(split_part(cf_ant.cf_k, '|', 2), '')::uuid
+                ) cf_x
+               WHERE cf_x.cf_modo IS NOT NULL
+            ) cf_z
+        ) cf_u) cf_d;
       PERFORM public._audit_evento_secao(v_produto.modelo_id, v_tenant, 'Explosão', 'cad', v_cf_diff);
     EXCEPTION WHEN OTHERS THEN
       NULL;  -- a auditoria NUNCA derruba o recebimento
@@ -1100,11 +1456,11 @@ DECLARE
   i int := 0;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'e62dbcf7518df520db2aa6622d966c6d'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9'),
       ('public._enviar_modelo_para_cad_core(uuid,text,text)', '104866f446b359076106a92c9235e08d'),
-      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '0bfa6c0f8a34e67ef822457c8f73a18d'),
-      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '472b5828cb59bc46aeb5e26dd22ff045'),
-      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', '98bcfbdef473b1b6de1fa476719f4889')
+      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '27f6ff6e3cfacc1cb4e8faf2f8ef9771'),
+      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '280b9e268b2c6928862f9ad001d6f01d'),
+      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', '214fe15acd25bb6135e571d0918fed96')
     ) AS t(sig, depois)
   LOOP
     i := i + 1;

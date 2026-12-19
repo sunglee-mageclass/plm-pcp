@@ -17,8 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
-import { MOTIVO_LACRADO_SEM_PERMISSAO, textoGradeLacrada } from "@/lib/lacrado";
-import { textoCardLacradoNaoExclui, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
+import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -224,7 +223,79 @@ export function mensagemExplosao(code: string, msg: string): string | null {
     const labels = keys.map((k) => CONDICAO_BY_KEY.get(k)?.label ?? k);
     return `Para enviar à Explosão, falta: ${labels.join(", ")}.`;
   }
+  // Conferência do "a separar/a enviar" (loss-geral T15; migrations 420000/430000, ASCII, P0001). Os 3 prefixos ficam ANTES do ramo "P0001 = já vem em PT".
+  if (code === "P0001" && msg.startsWith(PREFIXO_EXPLOSAO_SEM_CONFERENCIA)) {
+    const c = contagensExplosao(msg);
+    return textoExplosaoSemConferencia(c?.aviamentos ?? 0, c?.insumos ?? 0);
+  }
+  if (code === "P0001" && msg.startsWith(PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO)) {
+    const c = contagensExplosao(msg);
+    return textoExplosaoEsvaziarEnviado(c?.aviamentos ?? 0, c?.insumos ?? 0);
+  }
+  if (code === "P0001" && msg.startsWith(PREFIXO_EXPLOSAO_VERSAO_ANTIGA)) return TEXTO_EXPLOSAO_VERSAO_ANTIGA;
   return null;
+}
+
+// ── Conferência do "a separar/a enviar" da Explosão (loss-geral T15) ──────────────────────────────────────────────────────────────────────────
+//   `explosao_sem_conferencia: aviamentos=N insumos=M`   — Enviar com linha vazia (qualquer origem). DETAIL = {"aviamentos":[{aviamento_id,variante_aviamento_id}],"insumos":[id]}.
+//   `explosao_esvaziar_enviado: aviamentos=N insumos=M`  — Salvar de card JÁ enviado que trocou um número conferido por vazio (0 passa). DETAIL no mesmo formato.
+//   `explosao_versao_antiga: …`                          — aba velha (sem `fmt`) mandando número para linha vazia.
+// O DETAIL chega em `e.details` (PostgREST) como ids: a tela os troca pelos nomes das linhas (`detalheExplosao` + os rótulos de `explosao-conferencia`).
+export const PREFIXO_EXPLOSAO_SEM_CONFERENCIA = "explosao_sem_conferencia:";
+export const PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO = "explosao_esvaziar_enviado:";
+export const PREFIXO_EXPLOSAO_VERSAO_ANTIGA = "explosao_versao_antiga:";
+export const TEXTO_EXPLOSAO_VERSAO_ANTIGA = "Esta tela está desatualizada. Recarregue a página para conferir as quantidades.";
+
+/** `aviamentos=N insumos=M` da mensagem; `null` se não tiver esse formato. */
+export function contagensExplosao(msg: string): { aviamentos: number; insumos: number } | null {
+  const m = /aviamentos=(\d+)\s+insumos=(\d+)/.exec(msg);
+  return m ? { aviamentos: Number(m[1]), insumos: Number(m[2]) } : null;
+}
+
+/** "2 aviamentos e 1 insumo" / "1 aviamento" / "3 insumos" (só o que for maior que 0). */
+function partesContagem(aviamentos: number, insumos: number): string {
+  const partes: string[] = [];
+  if (aviamentos > 0) partes.push(`${aviamentos} ${aviamentos === 1 ? "aviamento" : "aviamentos"}`);
+  if (insumos > 0) partes.push(`${insumos} ${insumos === 1 ? "insumo" : "insumos"}`);
+  return partes.join(" e ");
+}
+
+export function textoExplosaoSemConferencia(aviamentos: number, insumos: number): string {
+  const total = aviamentos + insumos;
+  const como = "Preencha o 'a separar/a enviar' de cada linha (0 = não vai) e envie de novo.";
+  if (total === 0) return `Há linhas sem conferência. ${como}`;
+  return `${total === 1 ? "Falta" : "Faltam"} conferir ${partesContagem(aviamentos, insumos)}. ${como}`;
+}
+
+/** `linhas` = os nomes das linhas que ficariam em branco (a tela resolve os ids do DETAIL); sem eles, a contagem. Acima de 8 nomes, "e mais N". */
+export function textoExplosaoEsvaziarEnviado(aviamentos: number, insumos: number, linhas?: ReadonlyArray<string>): string {
+  let quais = partesContagem(aviamentos, insumos);
+  if (linhas && linhas.length > 0) {
+    const vistas = linhas.slice(0, 8);
+    quais = [...vistas, ...(linhas.length > 8 ? [`e mais ${linhas.length - 8}`] : [])].join("; ");
+  }
+  const parenteses = quais ? ` (${quais})` : "";
+  return `Esta Explosão já foi enviada: uma quantidade conferida não pode voltar a ficar em branco${parenteses}. Digite a quantidade (0 = não vai) e salve de novo.`;
+}
+
+/** O DETAIL (`e.details`) em listas de ids. Tolerante: ausente, texto que não é JSON ou formato diferente = listas vazias; item malformado é descartado. Nunca lança. */
+export function detalheExplosao(details: unknown): { aviamentos: { aviamento_id: string; variante_aviamento_id: string | null }[]; insumos: string[] } {
+  const vazio = { aviamentos: [] as { aviamento_id: string; variante_aviamento_id: string | null }[], insumos: [] as string[] };
+  if (typeof details !== "string" || details.trim() === "") return vazio;
+  let j: any;
+  try {
+    j = JSON.parse(details);
+  } catch {
+    return vazio;
+  }
+  if (!j || typeof j !== "object" || Array.isArray(j)) return vazio;
+  const aviamentos = Array.isArray(j.aviamentos)
+    ? j.aviamentos
+        .filter((a: any) => a && typeof a === "object" && typeof a.aviamento_id === "string" && a.aviamento_id !== "")
+        .map((a: any) => ({ aviamento_id: a.aviamento_id as string, variante_aviamento_id: typeof a.variante_aviamento_id === "string" && a.variante_aviamento_id !== "" ? (a.variante_aviamento_id as string) : null }))
+    : [];
+  const insumos = Array.isArray(j.insumos) ? j.insumos.filter((x: any) => typeof x === "string" && x !== "") : [];
+  return { aviamentos, insumos };
 }
 
 // Contas certas (blocos A e B, set/2026): as recusas novas chegam em ASCII com prefixo técnico (padrão das mensagens
@@ -911,6 +982,29 @@ export function textoRecusaLacradoDoProduto(code: string, msg: string, detalhe?:
     return produto ? `${produto}: ${texto}` : texto;
   }
   return null;
+}
+
+/**
+ * A recusa `lacrado_pedido_travado` quando a AÇÃO era tirar o produto da OC (desvincular no card ou "Tirar da OC" na tela da OC): em vez do texto de
+ * "mudar o pedido", diz QUAL produto está lacrado (HINT; pode ser outro da mesma OC) e quem lacrou (DETAIL); sem HINT, o `motivo` (o mesmo do botão desabilitado). Outro erro = `null` (quem chama usa `mensagemErro`).
+ * Para EXCLUIR a OC, ver `mensagemRecusaExcluirOc`.
+ */
+export function mensagemRecusaTirarDaOc(e: unknown, motivo: string): string | null {
+  if (getCode(e) !== "42501" || !/^lacrado_pedido_travado\b/.test(getMessage(e).trim())) return null;
+  const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  if (typeof dica !== "string" || !dica.trim()) return motivo;
+  return textoLacradoNaoSaiDaOc({ produto: dica, porNome: typeof detalhe === "string" ? detalhe : null });
+}
+
+/**
+ * A mesma recusa `lacrado_pedido_travado` quando a AÇÃO era EXCLUIR a OC: o texto de excluir, com o nome do produto (HINT) e quem lacrou (DETAIL). Outro erro = `null`.
+ */
+export function mensagemRecusaExcluirOc(e: unknown): string | null {
+  if (getCode(e) !== "42501" || !/^lacrado_pedido_travado\b/.test(getMessage(e).trim())) return null;
+  const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  return textoLacradoNaoExcluiOc({ produto: typeof dica === "string" ? dica : null, porNome: typeof detalhe === "string" ? detalhe : null });
 }
 
 function getCode(e: any): string {

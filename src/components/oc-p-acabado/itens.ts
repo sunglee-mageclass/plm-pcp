@@ -14,7 +14,7 @@ import { cadeiaValores } from "@/lib/produto-acabado";
 import { fontesDeProduto } from "@/lib/foto-principal";
 import { payloadDataNota } from "@/lib/nota-entrada";
 import { lacreDaLinha, type Lacre } from "@/lib/lacrado";
-import { gradeComPedidaDaBase } from "@/lib/lacrado-oc";
+import { pedidoEEstruturaDoLacrado } from "@/lib/lacrado-oc";
 import type { CabecalhoDraft, GradeDetalhe, OcPaStatus, VarianteDraft } from "./shared";
 import type { ProdutoAcabadoSelecionado } from "./ProdutoAcabadoPicker";
 
@@ -181,11 +181,12 @@ export function cabecalhoParaPayload(d: CabecalhoDraft): Record<string, unknown>
 /**
  * Um item no `_itens` do Salvar. Pendente do picker = só `{produto_acabado_id, do_produto:true}` (o servidor monta).
  * Item de produto LACRADO (`base` = o mesmo item como veio do servidor): a pedida e a quantidade total vão como o servidor tem — o banco recusa o Salvar
- * inteiro se mudarem (`lacrado_pedido_travado`) — e as variantes e a proporção também (o banco as aceita, mas a tela as trava junto com a pedida); recebida, defeito, valores e o resto seguem o que a pessoa digitou.
+ * inteiro se mudarem (`lacrado_pedido_travado`) — e as variantes e a proporção também, SE o item ainda não foi recebido (o banco as aceita, mas a tela as trava junto com a pedida; no item recebido elas seguem livres, menos a cor COM pedido que sumiu: essa volta — `pedidoEEstruturaDoLacrado`); recebida, defeito, valores e o resto seguem o que a pessoa digitou.
  */
 export function itemParaPayload(i: ItemOcPa, base?: ItemOcPa | null): Record<string, unknown> {
   if (i.doProduto && !i.id) return { produto_acabado_id: i.produto_acabado_id, do_produto: true };
-  const travado = i.lacre.lacrado && !!i.id && !!base && base.id === i.id;
+  // Item lacrado: a quantidade, a pedida e (item ainda não recebido) as variantes e a proporção vão como o servidor tem; no recebido a cor com pedido que sumiu volta.
+  const lacrado = i.lacre.lacrado && !!i.id && !!base && base.id === i.id ? pedidoEEstruturaDoLacrado(i, base!) : null;
   return {
     ...(i.id ? { id: i.id } : {}),
     produto_acabado_id: i.produto_acabado_id,
@@ -196,12 +197,12 @@ export function itemParaPayload(i: ItemOcPa, base?: ItemOcPa | null): Record<str
     subcategoria2_id: i.subcategoria2_id,
     ref_fornecedor: i.ref_fornecedor || null,
     composicao: i.composicao || null,
-    grade_proporcao: travado ? base!.grade_proporcao : i.grade_proporcao,
-    variantes: travado ? base!.variantes : i.variantes,
-    qtd_total: travado ? base!.qtd_total : i.qtd_total,
+    grade_proporcao: lacrado ? lacrado.grade_proporcao : i.grade_proporcao,
+    variantes: lacrado ? lacrado.variantes : i.variantes,
+    qtd_total: lacrado ? lacrado.qtd_total : i.qtd_total,
     valor_unitario: i.valor_unitario,
     desconto_pct: i.desconto_pct,
-    grade_detalhe: travado ? gradeComPedidaDaBase(i.grade, base!.grade) : i.grade,
+    grade_detalhe: lacrado ? lacrado.grade : i.grade,
     // [#16 Onda 2] recebimento do produto grava no Salvar (vazio = limpa). NÃO recebe: o estado do item e o CAD/CQ são só do "Marcar como recebido".
     data_entrega: i.data_entrega || null,
     nota_fiscal: i.nota_fiscal || null,

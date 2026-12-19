@@ -123,7 +123,7 @@ export const E1_MD5: Record<string, Record<string, E1Md5>> = {
   // 430000: gerado por .superpowers/sdd/2026-12-18-loss-geral/mig/gen_430000.py (Deploy A3, frente LOSS GERAL, Task 14). Só as 2 funções que a E1 também redefiniu entram aqui (cadeia de md5 dos pinos antigos);
   // os 3 `_receber_*` são pinados pelo fechamento-guarda-preco.test.ts e registrados em lossg-helpers.ts (LOSSG_REG["430000"]).
   "430000": {
-    "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "7a44c25fd9c0dbc24f47ba6ac19b4647", depois: "e62dbcf7518df520db2aa6622d966c6d" },
+    "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "7a44c25fd9c0dbc24f47ba6ac19b4647", depois: "bfdc37242949bbdfe027edadad6bede9" },
     "public._enviar_modelo_para_cad_core(uuid,text,text)": { antes: "8127c96945953e4147af4687c051ddc6", depois: "104866f446b359076106a92c9235e08d" },
   },
   // @@E1_BLOCOS_FIM@@

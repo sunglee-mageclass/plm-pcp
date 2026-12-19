@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { mensagemErro } from "@/lib/erro-mensagem";
-import { textoPedidoDesfeitoPeloLacre } from "@/lib/lacrado";
+import { mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
+import { MOTIVO_LACRADO_NAO_SAI_DA_OC, textoPedidoDesfeitoPeloLacre } from "@/lib/lacrado";
+import { semConflitosDaPedidaDeLacrados } from "@/lib/lacrado-oc";
 import { printWithImages } from "@/lib/print";
 import { faltaNotaEntrada, invalidarVencimentos, ROTULO_DATA_NOTA } from "@/lib/nota-entrada";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
@@ -258,11 +259,11 @@ export function OcPaDialog({
     if (!r.mudouDraft && !r.mudouItens && r.conflitos.length === 0 && r.atualizados === 0) {
       // Merge NO-OP (inclui o refetch que o onError do P0409 já processou): não tocar em NENHUM state. Conflitos de LINHA pendentes não
       // foram recalculados, logo não valem mais (o servidor apagou a linha ou o outro reverteu): descarta só esses.
-      const restantes = conflitosRef.current.filter((c) => !c.path.startsWith("linha:"));
+      const restantes = semConflitosDaPedidaDeLacrados(conflitosRef.current, r.pedidaDevolvidaIds).filter((c) => !c.path.startsWith("linha:"));
       if (restantes.length !== conflitosRef.current.length) {
         conflitosRef.current = restantes;
         setConflitos(restantes);
-        setUltimoMerge((prev) => (prev ? { ...prev, conflitos: prev.conflitos.filter((c) => !c.path.startsWith("linha:")) } : prev));
+        setUltimoMerge((prev) => (prev ? { ...prev, conflitos: semConflitosDaPedidaDeLacrados(prev.conflitos, r.pedidaDevolvidaIds).filter((c) => !c.path.startsWith("linha:")) } : prev));
       }
       baseRef.current = baseDe(freshDraft, freshItems);
       return;
@@ -270,7 +271,7 @@ export function OcPaDialog({
     if (r.mudouDraft) { draftLiveRef.current = r.draft; setDraftRaw(r.draft); }
     if (r.mudouItens) { itemsLiveRef.current = r.items; setItemsRaw(r.items); }
     // Conflitos ainda NÃO resolvidos continuam (um eco de OUTRA linha não destrava o Salvar) e a base das linhas em conflito não avança.
-    const todos = juntarConflitos(conflitosRef.current, r.conflitos);
+    const todos = juntarConflitos(semConflitosDaPedidaDeLacrados(conflitosRef.current, r.pedidaDevolvidaIds), r.conflitos);
     conflitosRef.current = todos;
     setConflitos(todos);
     setUltimoMerge({ atualizados: r.atualizados, conflitos: todos });
@@ -447,7 +448,7 @@ export function OcPaDialog({
           setStatus(r.estado.status); // status sempre o do servidor
           if (r.mudouDraft) setDraftRaw(r.estado.draft);
           if (r.mudouItens) setItemsRaw(r.estado.items);
-          const todos = juntarConflitos(conflitosRef.current, r.conflitos);
+          const todos = juntarConflitos(semConflitosDaPedidaDeLacrados(conflitosRef.current, r.pedidaDevolvidaIds), r.conflitos);
           conflitosRef.current = todos;
           setConflitos(todos);
           setUltimoMerge({ atualizados: r.atualizados, conflitos: todos });
@@ -475,7 +476,9 @@ export function OcPaDialog({
       if (ocId && /^(item_recebido_nao_sai|oc_sem_produtos|oc_recebida_nao_adiciona|nao_encontrado|lacrado_pedido_travado)/.test(String(e?.message ?? ""))) {
         qc.invalidateQueries({ queryKey: ["oc-p-acabado", ocId] });
       }
-      toast.error(mensagemErro(e, acao.tipo === "receber" ? "Erro ao marcar recebido" : acao.tipo === "tirar" ? "Erro ao tirar da OC" : "Erro ao salvar"));
+      // "Tirar da OC" que o lacre recusou (a tela estava com o lacre velho): o texto é o de tirar, não o de mudar o pedido.
+      const recusaTirar = acao.tipo === "tirar" ? mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_SAI_DA_OC) : null;
+      toast.error(recusaTirar ?? mensagemErro(e, acao.tipo === "receber" ? "Erro ao marcar recebido" : acao.tipo === "tirar" ? "Erro ao tirar da OC" : "Erro ao salvar"));
     },
   });
 

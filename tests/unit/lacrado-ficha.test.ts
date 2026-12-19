@@ -1,6 +1,6 @@
 // Lacrado — I1 (19/dez): a parte da ficha que o lacre trava volta ao servidor; o resto do rascunho fica. Função PURA de `ficha/lacre-desfazer.ts`.
 import { describe, it, expect } from "vitest";
-import { desfazerMudancasTravadasPeloLacre, oQueVoltouPeloLacre, podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
+import { corAcrescentadaPerdeuGrade, desfazerMudancasTravadasPeloLacre, oQueVoltouPeloLacre, pessoaMexeuNasCoresDoTecido1, podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
 import { assinaturaBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import type { EstadoBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 
@@ -116,6 +116,40 @@ describe("soDifereNaFatiaTravada — o aviso de 'Tecidos & BOM' que a mudança d
   });
 });
 
+// M-b das cores (advisor): o aviso só diz "desfeitas" nas cores/OC quando a PESSOA mexeu nelas. O sinal = o Tecido 1 da tela (tecido, cores/substitutos, OC) difere do que a tela adotou do servidor (a referência).
+describe("pessoaMexeuNasCoresDoTecido1 — a pessoa trocou o tecido/as cores/a OC do Tecido 1 desde que a tela adotou o servidor?", () => {
+  const ref = (e: EstadoBom) => assinaturaBom(e);
+  it("trocou uma cor do Tecido 1: sim", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { variantes: ["v9", "v2", ...vazio(8)] } }))).toBe(true);
+  });
+  it("trocou o tecido principal do Tecido 1: sim", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { artigo_id: "A9" } }))).toBe(true);
+  });
+  it("alocou uma OC no Tecido 1: sim", () => {
+    const oc = Array.from({ length: 10 }, (_, i) => (i === 0 ? [{ oc_tecido_item_id: "i1", quantidade_m: 5, prioridade: 1 }] : []));
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { oc_links: oc } }))).toBe(true);
+  });
+  it("só o consumo, o % loss, um aviamento ou outro tecido mudaram: NÃO", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { consumo: 3.5, loss_percent: 4 } }))).toBe(false);
+    const av = estado();
+    av.aviamentos = [{ aviamento_id: "av1", consumo: 99, loss_percent: 0, custo_previsto: 0 }] as unknown as EstadoBom["aviamentos"];
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), av)).toBe(false);
+    const forro2 = estado();
+    (forro2.blocks[1] as unknown as { variantes: unknown[] }).variantes = ["v9", ...vazio(9)];
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), forro2)).toBe(false);
+  });
+  it("só a grade mudou: NÃO (a grade tem o sinal dela, a marca 'grade mexida')", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ grades: [g(1, { "34|PPP": 99, "36|PP": 20 }, 119)] }))).toBe(false);
+  });
+  it("igual à referência: NÃO", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado())).toBe(false);
+  });
+  it("sem referência (nunca carregou) ou referência ilegível: na dúvida, SIM (o aviso fala em 'desfeitas', o lado seguro)", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(null, estado())).toBe(true);
+    expect(pessoaMexeuNasCoresDoTecido1("não é json", estado())).toBe(true);
+  });
+});
+
 // Revisão da correção das telas (19/dez), I-1: com SÓ a grade devolvida (`cores=false`), a tela ficou com as cores/OC dela; o conflito "Tecidos & BOM" que a mudança da outra
 // pessoa nelas acendeu tem de continuar — senão a referência anda, o `_rev_base` fica novo e o próximo Salvar apaga a troca/alocação dela sem aviso.
 describe("I-1 — devolveu só a grade: o conflito das cores/OC do Tecido 1 que a tela NÃO adotou segue aceso", () => {
@@ -155,27 +189,55 @@ describe("I-1 — devolveu só a grade: o conflito das cores/OC do Tecido 1 que 
 
 // M-b da revisão das telas: o aviso do Sheet junta 3 fontes (proporção do rascunho, ficha, grade do comprado) e só diz "desfiz o que você digitou" se algo digitado voltou.
 describe("oQueVoltouPeloLacre — o que o aviso do Sheet conta", () => {
-  const nada = { grade: false, cores: false, dialogoCancelado: false, digitado: false };
+  // N-1: `digitado` é POR PARTE (grade e cores) — o aviso só diz "desfeitas" da parte que a pessoa mexeu.
+  const nada = { grade: false, cores: false, dialogoCancelado: false, digitadoGrade: false, digitadoCores: false };
   it("nada voltou e nada foi cancelado: sem aviso (null)", () => {
     expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: nada, compradoDesfeito: false })).toBeNull();
   });
-  it("proporção digitada voltou: grade, digitado", () => {
-    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: true, ficha: nada, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitado: true });
+  it("proporção digitada voltou: grade, digitada", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: true, ficha: nada, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitadoGrade: true, digitadoCores: false });
   });
-  it("grade do comprado digitada voltou: grade, digitado", () => {
-    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: nada, compradoDesfeito: true })).toEqual({ grade: true, cores: false, digitado: true });
+  it("grade do comprado digitada voltou: grade, digitada", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: nada, compradoDesfeito: true })).toEqual({ grade: true, cores: false, digitadoGrade: true, digitadoCores: false });
   });
-  it("a ficha só ATUALIZOU a grade (a pessoa não a tocou): grade, NÃO digitado", () => {
-    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, grade: true }, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitado: false });
+  it("a ficha só ATUALIZOU a grade (a pessoa não a tocou): grade, NÃO digitada", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, grade: true }, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitadoGrade: false, digitadoCores: false });
   });
-  it("a ficha só atualizou a grade, mas a proporção digitada também voltou: digitado vence", () => {
-    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: true, ficha: { ...nada, grade: true }, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitado: true });
+  it("a ficha só atualizou a grade, mas a proporção digitada também voltou: a grade digitada vence", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: true, ficha: { ...nada, grade: true }, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitadoGrade: true, digitadoCores: false });
   });
-  it("as cores do Tecido 1 voltaram (digitado): cores entram no aviso", () => {
-    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, cores: true, digitado: true }, compradoDesfeito: false })).toEqual({ grade: false, cores: true, digitado: true });
+  it("as cores do Tecido 1 voltaram (a pessoa mexeu nelas): cores entram no aviso como digitadas", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, cores: true, digitadoCores: true }, compradoDesfeito: false })).toEqual({ grade: false, cores: true, digitadoGrade: false, digitadoCores: true });
+  });
+  it("N-1: a grade era da pessoa e as cores só foram atualizadas (a outra pessoa as trocou): cada parte com o seu 'digitado'", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, grade: true, cores: true, digitadoGrade: true, digitadoCores: false }, compradoDesfeito: false }))
+      .toEqual({ grade: true, cores: true, digitadoGrade: true, digitadoCores: false });
+  });
+  it("N-1: a proporção digitada voltou e as cores só foram atualizadas: a grade é 'digitada', as cores não", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: true, ficha: { ...nada, cores: true, digitadoCores: false }, compradoDesfeito: false }))
+      .toEqual({ grade: true, cores: true, digitadoGrade: true, digitadoCores: false });
   });
   it("só o pedido de confirmação foi cancelado: nem grade nem cores", () => {
-    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, dialogoCancelado: true }, compradoDesfeito: false })).toEqual({ grade: false, cores: false, digitado: false });
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, dialogoCancelado: true }, compradoDesfeito: false })).toEqual({ grade: false, cores: false, digitadoGrade: false, digitadoCores: false });
+  });
+});
+
+// N-2: a cor que a pessoa ACRESCENTOU herda a grade da primeira (derivada, sem a marca "grade mexida"); com o lacre ela volta a ficar zerada — isso é mudança DELA na grade e o aviso tem de dizer.
+describe("corAcrescentadaPerdeuGrade — a cor nova herdou grade e o servidor não a tem", () => {
+  const servidor = [g(1, { "34|PPP": 10 }, 10)];
+  const comHerdada = [g(1, { "34|PPP": 10 }, 10), g(3, { "34|PPP": 10 }, 10)];
+  it("a cor 3 foi acrescentada, herdou a grade e o servidor não tem linha para ela: sim", () => {
+    expect(corAcrescentadaPerdeuGrade({ local: comHerdada, servidor, acrescentadas: new Set([3]) })).toBe(true);
+  });
+  it("o servidor tem a linha da cor 3 com quantidade (a outra pessoa a preencheu): não — nada dela se perdeu", () => {
+    expect(corAcrescentadaPerdeuGrade({ local: comHerdada, servidor: [...servidor, g(3, { "34|PPP": 7 }, 7)], acrescentadas: new Set([3]) })).toBe(false);
+  });
+  it("a linha da cor 3 existe na tela mas sem nenhuma peça: não há o que perder", () => {
+    expect(corAcrescentadaPerdeuGrade({ local: [...servidor, g(3, { "34|PPP": 0 }, 0)], servidor, acrescentadas: new Set([3]) })).toBe(false);
+  });
+  it("a linha com peça é de uma cor que NÃO foi acrescentada nesta tela: não é a herança (a marca 'grade mexida' cobre a digitação)", () => {
+    expect(corAcrescentadaPerdeuGrade({ local: comHerdada, servidor, acrescentadas: new Set([2]) })).toBe(false);
+    expect(corAcrescentadaPerdeuGrade({ local: comHerdada, servidor, acrescentadas: new Set() })).toBe(false);
   });
 });
 

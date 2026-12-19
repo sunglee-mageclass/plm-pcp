@@ -20,7 +20,7 @@ BEGIN
   END IF;
   IF to_regprocedure('public.fn_lacrado_so_rpc()') IS NOT NULL THEN
     v := md5(pg_get_functiondef(to_regprocedure('public.fn_lacrado_so_rpc()')));
-    IF v NOT IN ('77cf7c8fc6649cddcabb3f873b834893', '422b23590a87790f6a68e1c56ee8dbd2') THEN
+    IF v NOT IN ('77cf7c8fc6649cddcabb3f873b834893', '63cf2b44b331577a374fff5e1b90e4c1') THEN
       RAISE EXCEPTION 'lacrado470_dd: fn_lacrado_so_rpc com texto desconhecido (md5 %)', v USING ERRCODE = 'P0001';
     END IF;
   END IF;

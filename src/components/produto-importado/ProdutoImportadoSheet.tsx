@@ -25,7 +25,7 @@ import { useOrcamento } from "@/components/otb/orcamento";
 import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
 import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { lacreDaLinha } from "@/lib/lacrado";
-import { aplicarLacreNoMerge, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
+import { aplicarLacreNoMerge, falhasMistasDoLote, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
 import { erroValidacao, produtosParaSalvar, baselinePatchDoServidor, elegiveisParaCriarCard, textoAvisoReprovadosPulados } from "@/components/produto-acabado/shared";
 import type { EmpresaFornecedor } from "@/components/shared/FornecedorSelect";
 import type { Opt, CatOpt, SubOpt, CorApelidoOpt } from "@/components/produto-acabado/shared";
@@ -1001,6 +1001,14 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     // `mergeDraft` cru rodaria e poderia deixar o par dessincronizado ou usar os valores errados.
     const mVarejo = acoplarParVarejo({ valor: m0.valor as any, conflitos: m0.conflitos, draft: d as any, fresh: fresh as any });
     const m = acoplarParAtacado({ valor: mVarejo.valor, conflitos: mVarejo.conflitos, draft: d as any, fresh: fresh as any });
+    // LACRADO (dez/2026), achado I2 da revisão: a pessoa que salvou no meio pode ter FECHADO o produto. Sem passar pelo gancho aqui, o `fresh` (já lacrado) virava a base e a grade que eu digitei ficava suja para
+    // sempre (o merge periódico olha "a base já era lacrada" e nunca restaura): campos travados, todo Salvar recusado. Mesmo gancho e mesmo aviso do merge periódico.
+    const lac = aplicarLacreNoMerge(m as { valor: ProdutoImportadoDraft; conflitos: Conflito[] }, base as ProdutoImportadoDraft, fresh as ProdutoImportadoDraft);
+    if (lac.aviso) {
+      m.valor = lac.valor as typeof m.valor;
+      m.conflitos = lac.conflitos;
+      toast.warning(textoGradeDesfeitaPeloLacre({ produto: d.nome, porNome: lac.aviso.porNome }));
+    }
     const fundido: ProdutoImportadoDraft = { ...(m.valor as ProdutoImportadoDraft), rev: fresh.rev };
     baseServidorRef.current = { ...baseServidorRef.current, [d.id]: fresh };
     setDrafts((ds) => ds.map((x) => (x.id === d.id ? fundido : x)));
@@ -1168,6 +1176,13 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       // NÃO foi revertido localmente (revertidoLocal) — um erro real de outro produto (P0001/rede/RLS) não
       // pode perder o toast só porque um produto ANTERIOR na lista já foi travado+revertido+avisado.
       const realFalha = outrasFalhas.find((r) => !(r.reason as any)?.revertidoLocal) ?? outrasFalhas[0];
+      // Lacrado (M3 da revisão): um produto recusado por LACRE e OUTRO com erro de verdade no mesmo lote — o `onError` só mostra um; o do lacre sai aqui (e a lista é relida), o outro segue pelo `onError`.
+      const mista = falhasMistasDoLote(outrasFalhas.map((r) => r.reason), (e) => !!mensagemLacrado(e));
+      if (mista) {
+        toast.error(mensagemErro(mista.lacre, "Falha ao salvar"));
+        void qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
+        throw mista.outra;
+      }
       if (outrasFalhas.length > 0) throw realFalha.reason;
       return { totalConflitos: falhasP0409.length };
     },

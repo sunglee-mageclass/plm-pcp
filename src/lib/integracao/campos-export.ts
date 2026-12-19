@@ -84,8 +84,9 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "servico_fornecedor", rotulo: "Serviço — fornecedor", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
   { key: "servico_valor", rotulo: "Serviço — valor (R$)", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
   { key: "servico_status", rotulo: "Serviço — status", soVariante: false, grupo: "Serviços (1 linha por serviço)", niveis: ["1"] },
-  // fluxo — Status do card (nome da tela: Em planejamento / Em desenvolvimento / Aprovado / Reprovado; vazio = Em planejamento) e Lacrado (Sim/Não):
-  // escalares do produto, nível 1 repetido no nível 2; só leitura (a edição é no Sheet). Servidor: `_exportar_produtos_core` (20261230110000).
+  // fluxo — Status do card (nome da tela: Em planejamento / Em desenvolvimento / Aprovado / Lacrado / Reprovado; vazio = Em planejamento; "Lacrado" = produto
+  // fechado e não reprovado, o Reprovado vence) e Lacrado (Sim/Não): escalares do produto, nível 1 repetido no nível 2; só leitura (a edição é no Sheet).
+  // Servidor: `_exportar_produtos_core` (20261230110000, com o Status "Lacrado" na 20261231500000).
   { key: "status_planejamento", rotulo: "Status", soVariante: false, grupo: "Fluxo" },
   { key: "lacrado", rotulo: "Lacrado", soVariante: false, grupo: "Fluxo" },
   // fluxo — kanban

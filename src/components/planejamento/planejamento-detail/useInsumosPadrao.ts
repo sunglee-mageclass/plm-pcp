@@ -17,7 +17,7 @@ import {
   type Opt,
 } from "@/components/desenvolvimento/modelo-detail/types";
 import { linhasParaRascunho } from "@/lib/insumos-iniciais";
-import type { SementeLoss } from "@/lib/loss-padrao-nascimento";
+import { TETO_LEITURA_PADRAO_MS, type SementeLoss } from "@/lib/loss-padrao-nascimento";
 import {
   normalizarInsumosPadraoParaCard,
   type InsumoPadraoLinhaCard,
@@ -116,6 +116,9 @@ const chaveLinhas = (rows: ModeloEtiquetaRow[]) =>
  * Erro na leitura (`resolvido` sem `valor`) = semeia com 0 como hoje (nunca fica preso). Enquanto espera, `padrao.carregando` segue true — a seção mostra
  * "Carregando…" e o Salvar fica travado (P-57), então ninguém salva nem edita um rascunho meio semeado. Se mesmo assim o rascunho já foi MEXIDO antes da
  * semente, ela NUNCA o sobrescreve (só encerra a semeadura). Sem `loss` (chamada antiga) = semeia assim que a lista chega, com 0.
+ * Teto (N1 do task-9-review): a espera pelo padrão vale no máximo `TETO_LEITURA_PADRAO_MS` (3 s, o mesmo do Salvar). Leitura pendurada (conexão pausada)
+ * passou do teto = tratada como FALHA DE LEITURA: semeia com 0 e a seção sai do "Carregando…". A resposta que chega depois NÃO muda as linhas já
+ * mostradas (a semeadura só acontece uma vez) e o Salvar reusa a mesma resposta (`lossSementeRef`, `valor` indefinido). O teto conta da abertura do Dialog.
  */
 export function useInsumosNovosRascunho(enabled: boolean, loss?: { valor: number | undefined; resolvido: boolean }) {
   const padrao = useInsumosPadrao(enabled);
@@ -124,8 +127,17 @@ export function useInsumosNovosRascunho(enabled: boolean, loss?: { valor: number
   rowsRef.current = rows;
   const baseRef = useRef("[]");
   const [semeado, setSemeado] = useState(false);
-  const lossResolvido = loss ? loss.resolvido : true;
-  const lossValor = loss?.valor;
+  const lossChegou = loss ? loss.resolvido : true;
+  // Teto da espera pelo padrão: armado SÓ enquanto a semente espera (hook ligado, ainda não semeado, padrão ainda não resolveu); resolver/semear/desligar o desarma.
+  const [lossEstourou, setLossEstourou] = useState(false);
+  useEffect(() => {
+    if (!enabled || semeado || lossChegou) return;
+    const relogio = setTimeout(() => setLossEstourou(true), TETO_LEITURA_PADRAO_MS);
+    return () => clearTimeout(relogio);
+  }, [enabled, semeado, lossChegou]);
+  const lossResolvido = lossChegou || lossEstourou;
+  // Estourou sem resposta = leitura que falhou (`undefined`, semeia 0). Se a resposta já chegou na hora de semear, vale a resposta real.
+  const lossValor = lossChegou ? loss?.valor : undefined;
   // A resposta do padrão com que a semente nasceu (leitura que falhou = `valor` undefined). O Salvar a reusa nos tecidos iniciais: tecidos e insumos do
   // mesmo card usam a MESMA resposta, nunca metade com o padrão e metade com 0 (`lossParaOSalvar`).
   const lossSementeRef = useRef<SementeLoss>({ pronto: false, valor: undefined });

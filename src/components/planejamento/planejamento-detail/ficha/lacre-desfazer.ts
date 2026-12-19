@@ -2,7 +2,8 @@
 // Função PURA (estado da tela + estado do servidor → estado novo): só a parte que o lacre trava volta (a grade = células e total; o tecido, as cores e os
 // substitutos do Tecido 1 que o lacre barraria). Consumo, % loss, aviamentos, insumos e o resto do rascunho ficam como a pessoa digitou. Quem aplica é o `useFichaBom`.
 import { blocoComCoresDoServidor, divergenciaTravadaPeloLacre, ehTecido1 } from "@/lib/lacrado";
-import { assinaturaBom, type EstadoBom } from "./ficha-calc";
+import type { GradeRow } from "@/components/desenvolvimento/modelo-detail/types";
+import { assinaturaBom, gradeTemValor, type EstadoBom } from "./ficha-calc";
 
 export type DesfazerPeloLacre = {
   /** O estado da tela depois de devolver a parte travada (os blocos do Tecido 1 ainda SEM o custo refeito — quem aplica refaz). */
@@ -68,19 +69,49 @@ export function soDifereNaFatiaTravada(referencia: string | null, servidor: Esta
   }
 }
 
-/** O que a ficha devolveu quando o lacre chegou (`useFichaTecnica.reverterPeloLacre`). */
-export type FichaDevolvidaPeloLacre = { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+/**
+ * A PESSOA mexeu no tecido, nas cores/substitutos ou na OC do Tecido 1 desde que esta tela adotou o servidor (`referencia`)? Só então o aviso do lacre pode dizer que as cores/a OC dela foram
+ * "desfeitas" (M-b das cores): se a diferença que o lacre devolve veio da OUTRA pessoa (trocou a cor, alocou a OC), a tela só ficou atrás do servidor. Compara só a fatia do Tecido 1 que o
+ * lacre trava (tecido, cores/substitutos e OC; o consumo e o % loss não entram). Sem referência ou ilegível = sim (na dúvida o aviso fala em "desfeitas", o lado seguro).
+ */
+export function pessoaMexeuNasCoresDoTecido1(referencia: string | null, local: EstadoBom): boolean {
+  if (referencia === null) return true;
+  type T = { tipo?: string; numero?: number; artigo_id?: unknown; slots?: unknown; oc_links?: unknown };
+  const fatia = (json: string) => {
+    const t = ((JSON.parse(json) as { tecidos?: T[] }).tecidos ?? []).find((x) => x.tipo === "tecido" && x.numero === 1);
+    return JSON.stringify(t ? { artigo_id: t.artigo_id, slots: t.slots, oc_links: t.oc_links } : null);
+  };
+  try {
+    return fatia(referencia) !== fatia(assinaturaBom(local));
+  } catch {
+    return true;
+  }
+}
+
+/** O que a ficha devolveu quando o lacre chegou (`useFichaTecnica.reverterPeloLacre`). `digitadoGrade`/`digitadoCores` (N-1): a pessoa tinha mexido NESSA parte — cada uma com o seu sinal. */
+export type FichaDevolvidaPeloLacre = { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
+
+/**
+ * N-2: a cor que a pessoa ACRESCENTOU num espaço vazio herda a grade da primeira (derivada, sem a marca "grade mexida"). Quando o lacre devolve a grade e o servidor não tem peça nessa cor,
+ * ela volta a ficar zerada — isso é mudança DELA na grade (o aviso precisa dizer). `acrescentadas` = os números das cores acrescentadas nesta tela desde a última carga.
+ */
+export function corAcrescentadaPerdeuGrade(a: { local: GradeRow[]; servidor: GradeRow[]; acrescentadas: Iterable<number> }): boolean {
+  const novas = new Set(a.acrescentadas);
+  if (novas.size === 0) return false;
+  return a.local.some((g) => novas.has(g.variante_numero) && gradeTemValor(g)
+    && !a.servidor.some((s) => s.variante_numero === g.variante_numero && gradeTemValor(s)));
+}
 
 /**
  * O que o aviso do Sheet conta quando o lacre chega: junta as 3 fontes (a proporção do rascunho, a ficha e a grade do comprado) e diz SÓ o que voltou
- * (M-a/M-b da revisão). `null` = nada voltou e nada foi cancelado: nenhum aviso. `digitado` = a pessoa tinha mexido em algo que voltou (proporção e grade do
- * comprado só voltam quando ela digitou; a ficha diz por si). Só o pedido de confirmação cancelado = `grade: false, cores: false`.
+ * (M-a/M-b da revisão). `null` = nada voltou e nada foi cancelado: nenhum aviso. `digitadoGrade` = a pessoa tinha mexido na grade que voltou (proporção e grade do comprado só voltam
+ * quando ela digitou; a ficha diz por si); `digitadoCores` = a ficha diz que ela mexeu nas cores/OC (N-1: um sinal para cada parte). Só o pedido de confirmação cancelado = `grade: false, cores: false`.
  */
-export function oQueVoltouPeloLacre(a: { proporcaoDesfeita: boolean; ficha: FichaDevolvidaPeloLacre; compradoDesfeito: boolean }): { grade: boolean; cores: boolean; digitado: boolean } | null {
+export function oQueVoltouPeloLacre(a: { proporcaoDesfeita: boolean; ficha: FichaDevolvidaPeloLacre; compradoDesfeito: boolean }): { grade: boolean; cores: boolean; digitadoGrade: boolean; digitadoCores: boolean } | null {
   const grade = a.proporcaoDesfeita || a.ficha.grade || a.compradoDesfeito;
   const cores = a.ficha.cores;
   if (!grade && !cores && !a.ficha.dialogoCancelado) return null;
-  return { grade, cores, digitado: a.proporcaoDesfeita || a.compradoDesfeito || a.ficha.digitado };
+  return { grade, cores, digitadoGrade: a.proporcaoDesfeita || a.compradoDesfeito || a.ficha.digitadoGrade, digitadoCores: a.ficha.digitadoCores };
 }
 
 /**

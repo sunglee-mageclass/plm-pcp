@@ -12,8 +12,9 @@
 --         (2) SAIDA do produto (DELETE, a cascata da exclusao da OC, ou UPDATE que troca/zera o produto): item sem peca nenhuma e qtd_total 0 sai sem recusa; senao,
 --             card lacrado = 'lacrado_pedido_travado' (tirar da OC, excluir a OC e desvincular sao mudar o pedido; o Salvar inteiro cai).
 --         (3) ENTRADA do produto (INSERT, ou UPDATE que poe/troca o produto): card lacrado e pedida DIFERENTE da grade do card = P0001 'lacrado_pedido_difere'.
---             "Fazer pedido", "Adicionar produto" e vincular entram quando o pedido nasce IGUAL a grade lacrada (_lacrado_card_grade_canon); item avulso com
---             produto digitado cai na mesma regra. Produto sem card passa.
+--             "Fazer pedido", "Adicionar produto" e vincular entram quando o pedido nasce IGUAL a grade lacrada (_lacrado_card_grade_canon) E o qtd_total do item
+--             e a soma dessa pedida (o Salvar da OC so confere soma = total quando o total e > 0: um item avulso com total 0 e a grade cheia entraria sem esta
+--             conferencia; em "Fazer pedido" o servidor ja monta qtd_total = soma da grade). Item avulso com produto digitado cai na mesma regra. Produto sem card passa.
 --       DETAIL = nome de quem lacrou (vazio no lacrado antigo); HINT = nome do produto. Nome de pessoa e de produto nunca vao na mensagem.
 --   (B) PRODUTO (produtos_acabados e produtos_importados): fn_lacrado_produto + trg_aab_lacrado_produto, BEFORE UPDATE por linha. Card lacrado = 42501
 --       'lacrado_grade_travada' (DETAIL = quem lacrou) se mudar qtd_total, o canon de grade_proporcao ({tamanho: peso}, so peso > 0) ou se SOLTAR/TROCAR o modelo_id
@@ -49,7 +50,8 @@
 -- calmo; o FREIO (_down) nao pega trava de tabela e basta para liberar a pedida.
 -- ============================== TRAVA / HORARIO ==============================
 -- CREATE TRIGGER pega SHARE ROW EXCLUSIVE em cada uma das 6 tabelas ate o COMMIT (bloqueia ESCRITA nelas, nao as leituras): HORARIO CALMO. lock_timeout 1500ms + ate 3
--- tentativas por gatilho dentro do proprio arquivo (1s entre elas): 55P03 = NADA mudou (um unico BEGIN...COMMIT), e so rodar de novo. Reaplicar com tudo no lugar NAO toma
+-- tentativas por gatilho dentro do proprio arquivo (1s entre elas), em 55P03 (lock_not_available) e em 40P01 (deadlock_detected): esgotadas as 3, o erro sobe e NADA muda (um unico
+-- BEGIN...COMMIT), e so rodar de novo. Ordem dos gatilhos = a ordem em que os gravadores tocam as tabelas (item da OC, depois produto, depois variantes), medida nas RPCs vivas. Reaplicar com tudo no lugar NAO toma
 -- trava nenhuma (cada passo so age se falta). Aplicar: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ORDEM ==============================
 -- Aplicacao: 20261231469000 -> 470000 -> 480000 -> 500000 -> 510000 (esta). Volta LIFO: 510000_down (FREIO) -> 500000_down -> 480000_down -> 470000_down -> 469000_down. O
@@ -82,7 +84,7 @@ BEGIN
   IF to_regprocedure('public._lacrado_card(uuid)') IS NULL OR to_regprocedure('public.fn_lacrado_grade()') IS NULL THEN
     RAISE EXCEPTION 'lacrado510_dep: aplique a 20261231480000_lacrado_trava_grade antes (_lacrado_card/fn_lacrado_grade ausentes)' USING ERRCODE = 'P0001';
   END IF;
-  IF md5(pg_get_functiondef(to_regprocedure('public._lacrado_card(uuid)'))) <> 'd663c560adf616261381453a95f437d0' THEN
+  IF md5(pg_get_functiondef(to_regprocedure('public._lacrado_card(uuid)'))) <> '144eb8d19aa4e433ce4e4f77921f7bac' THEN
     RAISE EXCEPTION 'lacrado510_dep: _lacrado_card fora do texto da 480000' USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public.fn_lacrado_grade()')));
@@ -114,7 +116,7 @@ BEGIN
       ('public._lacrado_prop_canon(jsonb)',        'c012936393439464c2cf3ed70f0bf70b',     NULL::text),
       ('public._lacrado_card_grade_canon(uuid)',   'e51e12c49178453199b9e30cd022c8de',     NULL::text),
       ('public._lacrado_card_do_produto(text,uuid)', 'b06c5f4e7b8ad2e9d99687cb9aa4005e',    NULL::text),
-      ('public.fn_lacrado_oc_item()',              'e11f12a9fef3df8a99bca42db226efe7',        'd2b904e0ea639afa508c5ee856f02036'),
+      ('public.fn_lacrado_oc_item()',              'bbaadc0f2adb9300420e0699b2ff61a8',        'd2b904e0ea639afa508c5ee856f02036'),
       ('public.fn_lacrado_produto()',              'c10da222e1ac1b2ece6c3a526f289693',        'b2c6044a44f24773d2db8fdead9ed75c'),
       ('public.fn_lacrado_variantes_antes()',      '584d672e1d202e2c92197141134462ac',      '3628fbece10613bf3ed90e9590215750'),
       ('public.fn_lacrado_variantes_depois()',     '63aa0e08289361fae00d5b12ef9e391a',     '1a936a4bad501c4b54eaf4ab2ab3ebff')
@@ -300,7 +302,9 @@ BEGIN
   IF TG_OP IN ('INSERT', 'UPDATE') AND v_new IS NOT NULL AND v_new IS DISTINCT FROM v_old THEN
     SELECT k.* INTO c FROM public._lacrado_card_do_produto(v_fam, v_new) AS k;
     IF FOUND AND c.modelo_id IS NOT NULL AND c.lacrado THEN
-      IF c.produto_nome IS NULL OR public._lacrado_pedida_canon(NEW.grade_detalhe) IS DISTINCT FROM public._lacrado_card_grade_canon(c.modelo_id) THEN
+      IF c.produto_nome IS NULL OR public._lacrado_pedida_canon(NEW.grade_detalhe) IS DISTINCT FROM public._lacrado_card_grade_canon(c.modelo_id)
+         OR coalesce(NEW.qtd_total, 0) <> (SELECT coalesce(sum((t.value)::numeric), 0)
+                                             FROM jsonb_each(public._lacrado_pedida_canon(NEW.grade_detalhe)) v, jsonb_each(v.value) t) THEN
         RAISE EXCEPTION 'lacrado_pedido_difere' USING ERRCODE = 'P0001', DETAIL = coalesce(c.por_nome, ''), HINT = coalesce(c.produto_nome, '');
       END IF;
     END IF;
@@ -544,7 +548,7 @@ BEGIN
         EXECUTE r.ddl;
         PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
         EXIT;
-      EXCEPTION WHEN lock_not_available THEN
+      EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
         PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
         IF v_tent >= 3 THEN
           RAISE;
@@ -567,7 +571,7 @@ BEGIN
       ('public._lacrado_prop_canon(jsonb)',          '_lacrado_prop_canon',          'c012936393439464c2cf3ed70f0bf70b',   false),
       ('public._lacrado_card_grade_canon(uuid)',     '_lacrado_card_grade_canon',    'e51e12c49178453199b9e30cd022c8de',   true),
       ('public._lacrado_card_do_produto(text,uuid)', '_lacrado_card_do_produto',     'b06c5f4e7b8ad2e9d99687cb9aa4005e',    true),
-      ('public.fn_lacrado_oc_item()',                'fn_lacrado_oc_item',           'e11f12a9fef3df8a99bca42db226efe7',      true),
+      ('public.fn_lacrado_oc_item()',                'fn_lacrado_oc_item',           'bbaadc0f2adb9300420e0699b2ff61a8',      true),
       ('public.fn_lacrado_produto()',                'fn_lacrado_produto',           'c10da222e1ac1b2ece6c3a526f289693',      true),
       ('public.fn_lacrado_variantes_antes()',        'fn_lacrado_variantes_antes',   '584d672e1d202e2c92197141134462ac',    true),
       ('public.fn_lacrado_variantes_depois()',       'fn_lacrado_variantes_depois',  '63aa0e08289361fae00d5b12ef9e391a',   true)

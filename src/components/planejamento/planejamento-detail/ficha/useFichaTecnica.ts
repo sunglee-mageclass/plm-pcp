@@ -17,7 +17,7 @@ import type { CustoAdicional } from "@/components/desenvolvimento/modelo-detail/
 import type { MotivoTravaDev } from "./secoes/AvisoCamposDev";
 import { chavesBomServidor, invalidarCachesDaFicha, useFichaDados } from "./useFichaDados";
 import { useFichaBom } from "./useFichaBom";
-import { podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada, type FichaDevolvidaPeloLacre } from "./lacre-desfazer";
+import { pessoaMexeuNasCoresDoTecido1, podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada, type FichaDevolvidaPeloLacre } from "./lacre-desfazer";
 import { useFichaGuarda } from "./useFichaGuarda";
 import { contadorVoo, deveLimparTocadoAposSalvar } from "../save-ficha";
 import {
@@ -599,14 +599,15 @@ export function useFichaTecnica(a: {
    * alteração nossa e o Reabrir continuaria pedindo "salve antes". Comprado: a grade é a cor × tamanho do produto (fora da ficha) — não passa por aqui. Nada a fazer = tudo `false`.
    */
   const reverterPeloLacre = async (): Promise<FichaDevolvidaPeloLacre> => {
-    const nada = { grade: false, cores: false, dialogoCancelado: false, digitado: false };
+    const nada = { grade: false, cores: false, dialogoCancelado: false, digitadoGrade: false, digitadoCores: false };
     if (!habilitada || compradoRef.current || !gradeLacradaAgoraRef.current) return nada;
     await conferenciaPendenteRef.current.catch(() => undefined);
     const servidor = await lerEstadoBomDoServidor();
     // O produto foi reaberto no meio do caminho (ou a leitura falhou): não devolve nada.
     if (!servidor || !gradeLacradaAgoraRef.current || compradoRef.current) return nada;
     const b = bomAgoraRef.current;
-    const r = b.desfazerPeloLacre(servidor);
+    // M-b (cores): lido ANTES da devolução, com a tela como a pessoa deixou — se ela não mexeu nas cores/OC do Tecido 1, o aviso não diz que desfez algo dela.
+    const r = b.desfazerPeloLacre(servidor, { coresMexidas: pessoaMexeuNasCoresDoTecido1(referenciaRef.current, b.estadoRef.current) });
     if (r.grade || r.cores) {
       const snapServidor = snapshotBom(servidor);
       if (snapshotBom(b.estadoRef.current) === snapServidor) {

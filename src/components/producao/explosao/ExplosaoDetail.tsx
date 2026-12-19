@@ -15,7 +15,16 @@ import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { AlertTriangle, ArrowLeft, ImageIcon, Pencil, Printer, RotateCcw, Save, Send } from "lucide-react";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { useReadOnly } from "@/components/RequirePermission";
+import {
+  PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO,
+  PREFIXO_EXPLOSAO_SEM_CONFERENCIA,
+  PREFIXO_EXPLOSAO_VERSAO_ANTIGA,
+  contagensExplosao,
+  detalheExplosao,
+  mensagemErro,
+  textoExplosaoEsvaziarEnviado,
+} from "@/lib/erro-mensagem";
 import { varianteLabel } from "@/lib/variante";
 import { fmtNum } from "@/lib/format";
 import { situacaoExplosao } from "@/lib/explosao";
@@ -32,7 +41,16 @@ import { ExplosaoInsumosSection, type InsumoLinha } from "@/components/producao/
 import { useTamanhoVinculadoInsumos } from "@/hooks/useTamanhoVinculadoInsumos";
 import { linhaInsumoExplosao } from "@/lib/insumo-tamanho";
 import { agruparAviamentosExplosao, chaveVarianteAviamento, separarPorGrupoDoCad } from "@/lib/explosao-aviamentos";
-import { somaConferidos, type Conferido } from "@/lib/explosao-conferencia";
+import {
+  listaFaltam,
+  nomesSemConferencia,
+  planejadasParaPreencher,
+  rotuloLinhaAviamento,
+  rotuloLinhaInsumo,
+  somaConferidos,
+  textoFaltamConferir,
+  type Conferido,
+} from "@/lib/explosao-conferencia";
 import { chaveParInsumo, mapaFatorPorPar } from "@/lib/loss-qtd";
 import { SituacaoChip } from "@/components/producao/explosao/SituacaoChip";
 import { CadFichaCorte } from "@/components/producao/cad/CadFichaCorte";
@@ -126,11 +144,14 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
 
 export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: Props) {
   const qc = useQueryClient();
+  const somenteLeitura = useReadOnly(); // quem só VÊ a página: o "Enviar" não liga a edição por ele (o Sheet já desabilita os controles)
   const tenantId = useActiveTenantId();
   const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: mostra o NOME do número gravado
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
   // resumo do que vai baixar, com "zerado" marcado por tecido; total zero BLOQUEIA o envio.
   const [confirmEnviarOpen, setConfirmEnviarOpen] = useState(false);
+  // 1ª tentativa de envio feita: a partir daí as linhas ainda vazias ficam âmbar (e `aria-invalid`) nos 2 blocos. Antes disso a tela não cobra nada.
+  const [tentouEnviar, setTentouEnviar] = useState(false);
   const [voltarOpen, setVoltarOpen] = useState(false);
   // Disclosure da identidade comprimida: "Coleção · Categoria · Linha · Estilista — mais detalhes".
   const [maisDetalhes, setMaisDetalhes] = useState(false);
@@ -298,7 +319,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       const { data, error } = await supabase
         .from("cad_etiquetas")
         .select(
-          "id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, etiquetas:etiqueta_id(nome), cores:cor_id(nome)",
+          "id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho, etiquetas:etiqueta_id(nome), cores:cor_id(nome)",
         )
         .eq("cad_id", cadRow!.id);
       if (error) throw error;
@@ -714,6 +735,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           tamanhoVinculado: l.tamanhoVinculado,
           foraDaGrade: l.foraDaGrade,
           aEnviar: l.aEnviar, // null = vazio (não depende dos vínculos nem do BOM)
+          // "por tamanho" preenchido: o servidor não cobra esta linha (mesma regra de `_explosao_exige_conferencia`: `enviar_por_tamanho` vazio = `{}`)
+          porTamanho: !!e.enviar_por_tamanho && typeof e.enviar_por_tamanho === "object" && Object.keys(e.enviar_por_tamanho).length > 0,
         };
       }),
     [cadEtiquetas, tamData, grades, fatorInsumo],
@@ -822,6 +845,86 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const usarPlanejadaTudo = () => {
     tocouMetragemRef.current = true;
     setTecidos((prev) => prev.map((t) => ({ ...t, variantes: t.variantes.map((v) => ({ ...v, metragem_enviada: v.metragem_planejada })) })));
+  };
+
+  // "Usar planejada" dos AVIAMENTOS e dos INSUMOS (T15): preenche o campo com a "Qtd necessária" da linha (COM perda, 2 casas — `planejadaParaUsar`), por linha
+  // ou em tudo; SOBRESCREVE o que já estava (como o tecido). Não roda com a necessária desconhecida (BOM carregando) nem em grupo sem linha no CAD (não há onde
+  // gravar; ficaria um número só na tela que o Salvar não leva). Marca a seção como tocada, como digitar. Sem a semeadura feita, não faz nada (ela sobrescreveria).
+  const itensAviamento = (soChave?: string) =>
+    aviGruposView.flatMap((grp) =>
+      grp.linhas
+        .map((l) => ({ chave: chaveVarianteAviamento(grp.aviamento_id, l.variante_aviamento_id), necessaria: l.quantidade, conferivel: !l.semLinhaCad }))
+        .filter((it) => soChave === undefined || it.chave === soChave),
+    );
+  const aplicarPlanejadaAviamento = (soChave?: string) => {
+    if (!aviSeeded) return;
+    const novos = planejadasParaPreencher(itensAviamento(soChave));
+    if (Object.keys(novos).length === 0) return;
+    tocouAviRef.current = true;
+    setAviSeparar((prev) => ({ ...prev, ...novos }));
+  };
+  const usarPlanejadaAviamento = (chave: string) => aplicarPlanejadaAviamento(chave);
+  const usarPlanejadaAviamentosTudo = () => aplicarPlanejadaAviamento();
+  const aplicarPlanejadaInsumo = (soId?: string) => {
+    if (!etiSeeded) return;
+    const novos = planejadasParaPreencher(
+      // "por tamanho" preenchido: a baixa vale o mapa (o servidor não cobra o total), então um total copiado aqui seria um número que não é o que baixa
+      insumosView
+        .filter((l) => soId === undefined || l.id === soId)
+        .map((l) => ({ chave: l.id, necessaria: l.quantidade, conferivel: !l.porTamanho })),
+    );
+    if (Object.keys(novos).length === 0) return;
+    tocouEtiRef.current = true;
+    setEtiEnviar((prev) => ({ ...prev, ...novos }));
+  };
+  const usarPlanejadaInsumo = (id: string) => aplicarPlanejadaInsumo(id);
+  const usarPlanejadaInsumosTudo = () => aplicarPlanejadaInsumo();
+
+  // As linhas que AINDA faltam conferir (nomes, na ordem da tela): o diálogo do Enviar lista e bloqueia — o servidor também recusa (`explosao_sem_conferencia`).
+  // Vale para TODA origem (a revenda também). O 0 é conferido; grupo sem linha no CAD e insumo com "por tamanho" preenchido o servidor não cobra, a tela também não.
+  // NÃO usa as somas (`totalAviamentos`/`totalInsumos` juntam vazio e 0).
+  const faltam = useMemo(() => nomesSemConferencia(aviGruposView, insumosView), [aviGruposView, insumosView]);
+  const faltamVisiveis = useMemo(() => listaFaltam(faltam), [faltam]);
+
+  // Erro do servidor da conferência → texto em PT (com os NOMES das linhas quando o DETAIL diz quais) + o que a tela precisa refazer. `true` = tratado.
+  const nomeDaLinhaAviamento = (aviId: string, varId: string | null) => {
+    const g = aviGruposView.find((x) => x.aviamento_id === aviId);
+    const l = g?.linhas.find((x) => (x.variante_aviamento_id ?? null) === varId);
+    return g && l ? rotuloLinhaAviamento(g.aviamento_nome, l.variante_aviamento_id, l.label) : null;
+  };
+  const nomeDaLinhaInsumo = (id: string) => {
+    const l = insumosView.find((x) => x.id === id);
+    return l ? rotuloLinhaInsumo(l.etiqueta_nome, l.cor_label) : null;
+  };
+  const tratarErroConferencia = (e: any): boolean => {
+    if (e?.code !== "P0001") return false;
+    const msg = String(e?.message ?? "");
+    if (msg.startsWith(PREFIXO_EXPLOSAO_SEM_CONFERENCIA)) {
+      toast.error(mensagemErro(e));
+      // outra pessoa pode ter esvaziado uma linha depois que eu abri: relê as duas leituras (o 3-vias trata o que mudou)
+      void qc.invalidateQueries({ queryKey: ["explosao-cad-aviamentos", cadRow?.id] });
+      void qc.invalidateQueries({ queryKey: ["explosao-cad-etiquetas", cadRow?.id] });
+      // a lista de aviamentos da tela vem do BOM do card e o servidor cobra pelo CAD: se o BOM mudou depois que a tela abriu, a linha que falta não estaria na lista
+      void qc.invalidateQueries({ queryKey: ["explosao-modelo-aviamentos", modeloId] });
+      return true;
+    }
+    if (msg.startsWith(PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO)) {
+      const c = contagensExplosao(msg);
+      const d = detalheExplosao(e?.details);
+      const nomes = [
+        ...d.aviamentos.map((a) => nomeDaLinhaAviamento(a.aviamento_id, a.variante_aviamento_id)),
+        ...d.insumos.map((id) => nomeDaLinhaInsumo(id)),
+      ];
+      // só mostra os nomes se TODOS os ids foram reconhecidos (id de outra tela/loja = cai na contagem; nunca uma lista pela metade)
+      const reconhecidos = nomes.length > 0 && nomes.every((n): n is string => n !== null);
+      toast.error(textoExplosaoEsvaziarEnviado(c?.aviamentos ?? d.aviamentos.length, c?.insumos ?? d.insumos.length, reconhecidos ? (nomes as string[]) : undefined));
+      return true;
+    }
+    if (msg.startsWith(PREFIXO_EXPLOSAO_VERSAO_ANTIGA)) {
+      toast.error(mensagemErro(e));
+      return true;
+    }
+    return false;
   };
 
   // A Explosão só edita metragem por variante — usa a RPC ESTREITA salvar_explosao_metragem,
@@ -945,6 +1048,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     },
     onError: (e: any) => {
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
+      if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao salvar"));
     },
   });
@@ -1010,6 +1114,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     },
     onError: (e: any) => {
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
+      if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao enviar para PCP"));
     },
   });
@@ -1038,7 +1143,13 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
   // Confirmação ANTES da baixa — sempre (Enviar E Reenviar), com o resumo do que vai baixar.
   // Total zero é bloqueado no próprio dialog (sem botão de confirmar).
-  const handleEnviar = () => setConfirmEnviarOpen(true);
+  const handleEnviar = () => {
+    setTentouEnviar(true); // a partir da 1ª tentativa, as linhas vazias ficam âmbar
+    // Linha sem conferência e a tela travada (ex.: depois do Salvar): quem PODE editar já volta à edição, para as linhas ficarem âmbar e o botão "Usar planejada"
+    // estar lá quando o diálogo fechar (o diálogo manda usá-lo). NÃO liga em card já enviado (o lápis é o caminho), para quem só lê, sem o CAD carregado ou com envio em curso.
+    if (faltam.length > 0 && !editing && !somenteLeitura && (cadRow as any)?.enviado_corte !== true && podeGravar && !!cadRow?.id && !enviarCorte.isPending) setEditing(true);
+    setConfirmEnviarOpen(true);
+  };
 
   // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). O select do modelo é `*`: as 4 colunas já vêm.
   const capaDoModelo = modelo ? fotoPrincipal(modelo) : null;
@@ -1173,6 +1284,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           gradeTotalGeral={gradeTotalGeral}
           editing={editing}
           onSepararChange={updateAviSeparar}
+          onUsarPlanejadaLinha={usarPlanejadaAviamento}
+          onUsarPlanejadaTudo={usarPlanejadaAviamentosTudo}
+          destacarVazias={tentouEnviar}
         />
 
         {/* Insumos / Etiquetas — cad_etiquetas; "a enviar" editável. Some se não há etiqueta.
@@ -1182,6 +1296,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           gradeTotalGeral={gradeTotalGeral}
           editing={editing}
           onEnviarChange={updateEtiEnviar}
+          onUsarPlanejadaLinha={usarPlanejadaInsumo}
+          onUsarPlanejadaTudo={usarPlanejadaInsumosTudo}
+          destacarVazias={tentouEnviar}
         />
         </>)}
       </div>
@@ -1359,7 +1476,22 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               </tbody>
             </table>
           </div>
-          {nadaASeparar ? (
+          {faltam.length > 0 ? (
+            // Linha sem conferência BLOQUEIA o envio (o servidor também recusa): lista quais faltam e tira o botão de enviar. Vem ANTES dos outros avisos.
+            <div role="alert" className="text-xs space-y-1.5">
+              <p className="text-warning font-medium flex items-start gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                {textoFaltamConferir(faltam.length)}:
+              </p>
+              <ul className="list-disc pl-8 space-y-0.5 text-foreground">
+                {faltamVisiveis.itens.map((nome, i) => (
+                  <li key={`${i}-${nome}`}>{nome}</li>
+                ))}
+                {faltamVisiveis.resto > 0 && <li className="list-none text-muted-foreground">e mais {faltamVisiveis.resto}</li>}
+              </ul>
+              <p className="text-muted-foreground">Digite a quantidade de cada uma (0 se não vai) ou use "Usar planejada".</p>
+            </div>
+          ) : nadaASeparar ? (
             <p className="text-xs text-warning flex items-start gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               Nada a separar — sem metragem, aviamento ou etiqueta a enviar. Preencha
@@ -1384,7 +1516,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            {!nadaASeparar && (
+            {!nadaASeparar && faltam.length === 0 && (
               <AlertDialogAction
                 onClick={() => {
                   setConfirmEnviarOpen(false);

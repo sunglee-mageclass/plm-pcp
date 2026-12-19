@@ -71,8 +71,10 @@ export const aEnviarInsumoPorTamanho = (gravado: number | null | undefined): num
  *  3. sem nenhuma chave e `total` conferido → REPARTE o total na proporção da planejada BASE do tamanho (consumo × peças, sem perda):
  *     total 0 → 0 em todos; total = Σ base (tolerância de 0,01) → exatamente a base de cada tamanho (os números da ficha de antes da T16);
  *     Σ base 0 com total > 0 → o total na 1ª linha e branco nas outras; senão base × total ÷ Σ base;
- *  4. fora do caso "total = Σ base", a soma das linhas IMPRESSAS (2 casas) fecha com o total: o que sobra/falta de centavo vai para o tamanho de
- *     MAIOR base (empate: o primeiro) — nunca deixando linha negativa;
+ *  4. fora do caso "total = Σ base" (regra 3, 1ª parte), a soma das linhas IMPRESSAS (2 casas) fecha com o total: o que sobra/falta de centavo vai
+ *     para o tamanho de MAIOR base (empate: o primeiro) — nunca deixando linha negativa. DENTRO desse caso (o mais comum) a base volta SEM
+ *     arredondar, para manter os números de antes: a soma impressa pode diferir do total impresso em alguns centavos (até ~4 com 14 tamanhos);
+ *     não prometa "fecha exato" em aviso nem no Manual;
  *  5. chaves PARCIAIS (algum tamanho com chave, outros sem): o que não tem chave fica em branco, não reparte (não inventa número ao lado de um digitado).
  * Por quê (decisão do coordenador, 18/dez): na cópia 0 de 2.315 linhas têm chave em `enviar_por_tamanho`; sem a regra 3 a ficha por tamanho sairia
  * em branco SEMPRE, mesmo conferida. A tela da Explosão só tem o total — a ficha mostra como esse total se reparte.

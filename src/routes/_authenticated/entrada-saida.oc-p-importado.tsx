@@ -5,7 +5,7 @@ import { ShoppingCart, Plus, Trash2 } from "lucide-react";
 import { OcDocumentoPrint, type OcDocModelo } from "@/components/shared/OcDocumentoPrint";
 import { OcImprimirLinhaButton } from "@/components/shared/OcImprimirLinhaButton";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemRecusaExcluirOc } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { RequirePermission } from "@/components/RequirePermission";
 import { Button } from "@/components/ui/button";
@@ -164,7 +164,16 @@ function OcImpPage() {
       qc.invalidateQueries({ queryKey: ["ocs_importado"] });
       qc.invalidateQueries({ queryKey: ["produtos-importados"] }); // os produtos da OC voltam a ficar sem OC (chip do card)
     },
-    onError: (e: any) => toast.error(mensagemErro(e, "Erro ao excluir.")),
+    onError: (e: any) => {
+      // Lista com o lacre velho (o produto foi lacrado agora): o banco recusa; a lista E a OC aberta (a que o Excluir saiu de dentro) são refeitas para o botão
+      // Excluir passar a vir desabilitado com o motivo. O texto nomeia o produto e quem lacrou.
+      const recusa = mensagemRecusaExcluirOc(e);
+      if (recusa) {
+        qc.invalidateQueries({ queryKey: ["ocs_importado"] });
+        qc.invalidateQueries({ queryKey: ["oc-importado"] });
+      }
+      toast.error(recusa ?? mensagemErro(e, "Erro ao excluir."));
+    },
   });
   const pedirExcluir = (oc: OcImportadoRow) =>
     pedirConfirmacao({ ...textoExcluirOc(), onConfirmar: () => deleteMutation.mutate(oc.id) });
