@@ -260,7 +260,7 @@ describe("usePlanejamentoSave — a chamada mora no INSERT real (retry/2º cliqu
   it("insumos entra como passo DEPOIS dos tecidos, só quando o card foi criado AGORA (retry não regrava) e antes do bloco da grade", () => {
     const iCria = src.indexOf("garantirCardCriado(");
     const iAgora = src.indexOf("criado.criadoAgora && savedId");
-    const iTec = src.indexOf("gravarTecidosIniciais(idCriado");
+    const iTec = src.indexOf("gravarTecidosIniciaisComPadrao(idCriado"); // loss-geral T9: o passo dos tecidos espera o % Loss padrão (mesma posição)
     const iIns = src.indexOf("gravarInsumosIniciaisDoCard(");
     const iGrade = src.indexOf("if (isRevenda && savedId && gradeRevendaDirty)");
     expect(iCria).toBeGreaterThan(0);
@@ -306,7 +306,7 @@ describe("seção do Dialog — chave nova, sem número, entre Tecidos e Mão de
 
 describe("Criar vários cards — aplicarInsumosPadraoEmLote", () => {
   const linhas = [{ etiqueta_id: E1, cor_id: C1, consumo: 2 }];
-  it("1 chamada por card criado, com a lista normalizada (loss_percent 0); uma falha NÃO para as outras", async () => {
+  it("1 chamada por card criado, com a lista normalizada (loss_percent = o padrão conhecido, aqui 0); uma falha NÃO para as outras", async () => {
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({ error: null })
@@ -315,7 +315,7 @@ describe("Criar vários cards — aplicarInsumosPadraoEmLote", () => {
       })
       .mockRejectedValueOnce(new Error("rede"))
       .mockResolvedValueOnce({ error: null });
-    const r = await aplicarInsumosPadraoEmLote(["a", "b", "c", "d"], linhas, rpc);
+    const r = await aplicarInsumosPadraoEmLote(["a", "b", "c", "d"], linhas, rpc, 0);
     expect(rpc).toHaveBeenCalledTimes(4);
     expect(rpc).toHaveBeenNthCalledWith(1, "salvar_insumos_iniciais", {
       _modelo_id: "a",

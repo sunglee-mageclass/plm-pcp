@@ -72,7 +72,7 @@ import { ProdutoRelacionadoSetor } from "@/components/planejamento/ProdutoRelaci
 import { useOrcamento } from "@/components/otb/orcamento";
 import { ehOrigemComprada } from "@/lib/origem";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
-import { useLossPadrao } from "@/hooks/useLossPadrao";
+import { useLossPadraoEstado } from "@/hooks/useLossPadrao";
 import { useKeywordsLoja } from "@/hooks/useKeywordsLoja";
 import { useInsumosNovosRascunho } from "@/components/planejamento/planejamento-detail/useInsumosPadrao";
 import { estadoSecaoInsumosNovo, LIMITE_INSUMOS_INICIAIS, textoOrfaosInsumosPadrao } from "@/lib/insumos-iniciais";
@@ -564,10 +564,13 @@ function PlanejamentoDetailConteudo({
   const maoObraPlanejada = maoObraDevLive;
 
   // loss-geral T9 — % Loss padrão da loja: a linha NOVA (+ aviamento, + insumo, 1º artigo do bloco, "+ Novo") nasce com ele. Lido UMA vez aqui e passado por
-  // parâmetro a quem cria linha; `undefined` (carregando/erro) = nasce 0, como antes. O espelho em ref é para o Salvar do card novo ler o valor NA HORA (mutationFn).
-  const lossPadrao = useLossPadrao();
-  const lossPadraoRef = useRef(lossPadrao);
-  lossPadraoRef.current = lossPadrao;
+  // parâmetro a quem cria linha; `undefined` (carregando/erro) = nasce 0, como antes, onde a pessoa VÊ a linha nascer. Onde a linha nasce sem ela ver
+  // ("+ Novo": semente dos insumos padrão e BOM inicial dos tecidos no Salvar) o estado traz `resolvido`/`garantir`: espera a leitura em vez de gravar 0 calado.
+  // O espelho em ref é para o Salvar do card novo ler o estado NA HORA (mutationFn).
+  const lossEstado = useLossPadraoEstado();
+  const lossPadrao = lossEstado.valor;
+  const lossPadraoRef = useRef(lossEstado);
+  lossPadraoRef.current = lossEstado;
   // F3.2 — BOM do Desenvolvimento no Sheet (Tecidos/Aviamentos/Insumos/Grade + custos do BOM). Hook SEMPRE
   // chamado (regra dos hooks); inerte no card novo, no comprado e sem `canView("criacao_desenvolvimento")`.
   // Trava ÚNICA (R2 do G-plano conjunto): `motivoTravaDev` vem da F3.1 (declarado logo depois das permissões, antes
@@ -901,8 +904,8 @@ function PlanejamentoDetailConteudo({
   // H1 (fix round 1): o rascunho só nasce de uma leitura FEITA DEPOIS de abrir (nunca do cache da abertura anterior).
   const {
     padrao: insumosPadrao, rows: insumosNovos, setRows: setInsumosNovos, rowsRef: insumosNovosRef,
-    dirty: insumosNovosDirty0, mudarLinha: mudarInsumoNovo,
-  } = useInsumosNovosRascunho(!isEdit, lossPadrao);
+    dirty: insumosNovosDirty0, mudarLinha: mudarInsumoNovo, lossSementeRef,
+  } = useInsumosNovosRascunho(!isEdit, lossEstado);
   const secaoInsumosNovo = estadoSecaoInsumosNovo({
     isEdit, origem: draft.origem, carregando: insumosPadrao.carregando, erro: insumosPadrao.erro, lojaPronta: !!tenantIdAtivo,
   });
@@ -1216,6 +1219,7 @@ function PlanejamentoDetailConteudo({
     qc, onSaved: aoSalvar, onCreated, ficha: ficha.save, resetDraftBaseline,
     insumosIniciaisRef: insumosNovosRef,
     lossPadraoRef,
+    lossSementeRef,
     // R9 — Peça Teste: etapa do Salvar logo DEPOIS da M.O.; `somentePecaTeste` = quem só edita a seção (grava SÓ ela, sem tocar o resto do card).
     pecaTeste: pt.pecaTesteSave,
     somentePecaTeste: perm.sheetSomenteLeitura && podeEditarPT,

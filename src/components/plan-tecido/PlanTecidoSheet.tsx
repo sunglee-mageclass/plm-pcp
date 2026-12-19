@@ -69,6 +69,7 @@ import { modeloKanbanDoEmbed } from "@/lib/kanban-card-selo";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useLossPadrao } from "@/hooks/useLossPadrao";
 import { lossInicial } from "@/lib/loss-qtd";
+import { materiaisComAplicado } from "@/lib/plan-tecido/aplicar-em-massa";
 import type { KanbanDoCard } from "@/components/plan-tecido/ModelCard";
 import { FazerPedidoWizard, type PreviaRpc } from "@/components/plan-tecido/FazerPedidoWizard";
 import { ModoPlanoView } from "@/components/plan-tecido/ModoPlanoView";
@@ -1521,11 +1522,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
           const slot = next.subcolecoes[si].linhas[li].slots[sli];
           const chave = chaveSlot(slot.id, si, li, sli);
           if (!selecao.has(chave)) continue;
-          // Remove o material do MESMO papel (Tecido 1 / Forro 1) e insere o novo
-          const resto = slot.materiais.filter((m) => !(m.tipo === material.tipo && m.numero === 1));
+          // Troca o material do MESMO papel (Tecido 1 / Forro 1) pelo novo. O loss: se a vaga já tinha material nesse papel, o dele FICA; só nasce com o
+          // padrão da loja quando a linha não existia ou estava sem material (loss-geral T9, revisão I1 — `aplicar-em-massa.ts`).
           const editado: PtSlot = {
             ...slot,
-            materiais: material.tipo === "tecido" ? [material, ...resto] : [...resto, material],
+            materiais: materiaisComAplicado(slot.materiais, material),
           };
           // G2: Tecido 1 (material.tipo==="tecido") pode mover o card de família — em massa, silencioso
           // (toast único ao fim); a lane fica garantida na sub do PRÓPRIO slot (nem sempre subAtiva).

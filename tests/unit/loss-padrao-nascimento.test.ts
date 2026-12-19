@@ -133,14 +133,14 @@ describe("fábricas da linha nova: com padrão 5 → 5; sem padrão → 0 (como 
     expect(com.map((r) => [r.loss_percent, r.custo_previsto])).toEqual([[5, 6.3]]);
     expect(payloadInsumosIniciais(com)[0].loss_percent).toBe(5);
   });
-  it("'Criar vários cards' — `aplicarInsumosPadraoEmLote` manda o padrão em cada card; sem padrão manda 0", async () => {
+  it("'Criar vários cards' — `aplicarInsumosPadraoEmLote` manda o padrão em cada card; sem padrão conhecido OMITE a chave (o servidor aplica o dele)", async () => {
     const rpc = vi.fn().mockResolvedValue({ error: null });
     await aplicarInsumosPadraoEmLote(["a", "b"], [{ etiqueta_id: E1, cor_id: C1, consumo: 2 }], rpc, 5);
     expect(rpc).toHaveBeenNthCalledWith(1, "salvar_insumos_iniciais", { _modelo_id: "a", _linhas: [{ etiqueta_id: E1, cor_id: C1, consumo: 2, loss_percent: 5 }] });
     expect(rpc).toHaveBeenNthCalledWith(2, "salvar_insumos_iniciais", { _modelo_id: "b", _linhas: [{ etiqueta_id: E1, cor_id: C1, consumo: 2, loss_percent: 5 }] });
     rpc.mockClear();
     await aplicarInsumosPadraoEmLote(["a"], [{ etiqueta_id: E1, cor_id: C1, consumo: 2 }], rpc);
-    expect(rpc.mock.calls[0][1]._linhas[0].loss_percent).toBe(0);
+    expect(Object.keys(rpc.mock.calls[0][1]._linhas[0])).not.toContain("loss_percent"); // nunca 0 explícito sem saber o padrão (ver loss-padrao-corrida.test.ts)
   });
   it("o custo previsto da linha NOVA já sai com a perda (assim que a pessoa escolhe o item)", () => {
     const av = recomputeAviamento({ ...aviamentoNovo(5), aviamento_id: "av-1", consumo: 2 }, { "av-1": { preco: 10 } });
@@ -376,14 +376,14 @@ describe("ligação nas telas: um hook por tela, valor passado por parâmetro", 
   });
   it("Planejamento: o Sheet lê UMA vez e leva à ficha, ao rascunho de insumos, ao '+ insumo' e ao Salvar do card novo", () => {
     const det = ler("src/components/planejamento/PlanejamentoDetail.tsx");
-    expect(det.match(/useLossPadrao\(\)/g)).toHaveLength(1);
+    expect(det.match(/useLossPadraoEstado\(\)/g)).toHaveLength(1); // o número sai de `lossEstado.valor`; o estado (resolvido/garantir) vai ao rascunho e ao Salvar
     expect(det).toContain("insumoNovo(lossPadrao)");
-    expect(det).toMatch(/useInsumosNovosRascunho\([^)]*lossPadrao\)/);
+    expect(det).toMatch(/useInsumosNovosRascunho\([^)]*lossEstado\)/);
     expect(det).toMatch(/useFichaTecnica\(\{[\s\S]{0,3500}?lossPadrao,/);
     expect(det).toContain("lossPadraoRef");
     const save = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
-    expect(save).toContain("gravarTecidosIniciais(idCriado, d.tecidos_planejados, lossPadraoRef?.current)");
-    expect(save).toContain("validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current)");
+    expect(save).toContain("gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, () => lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir))");
+    expect(save).toContain("validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current?.vistos)");
     const fichaTec = ler("src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts");
     expect(fichaTec).toContain("lossPadrao");
     expect(fichaTec).not.toContain("useLossPadrao()");
@@ -391,8 +391,8 @@ describe("ligação nas telas: um hook por tela, valor passado por parâmetro", 
   });
   it("'Criar vários cards' lê o padrão e o leva ao lote", () => {
     const rota = ler("src/routes/_authenticated/criacao.planejamento.tsx");
-    expect(rota).toContain("useLossPadrao()");
-    expect(rota).toMatch(/aplicarInsumosPadraoEmLote\(ids, insumosPadrao\.linhas, [^\n]*, lossPadrao\)/);
+    expect(rota).toContain("useLossPadraoEstado()");
+    expect(rota).toMatch(/aplicarInsumosPadraoEmLote\(ids, insumosPadrao\.linhas, [^\n]*, lossEstado\.garantir\)/);
   });
   it("lugares que FICAM com 0 não conhecem o padrão (Dev só leitura, mini da Peça Teste, makeEmptyBlocks)", () => {
     for (const p of [

@@ -14,6 +14,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { md5LossgSucessor, voltaLossgSePreciso } from "./lossg-helpers"; // LOSS GERAL 430000 redefine os 3 `_receber_*` por cima da 150000 (atrás de uma chave): LIFO + pino aceita o sucessor
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -113,6 +114,7 @@ async function aplica(c: Client): Promise<void> {
 /** Estado de ANTES da 150000 (se a copia ja a tem, roda o _down DENTRO da txn). */
 async function estadoAntes(c: Client): Promise<void> {
   await aplica(c);
+  await voltaLossgSePreciso(c); // LIFO: a 430000 (LOSS GERAL) está por cima dos 3 `_receber_*` — o `_down` da 150000 só aceita o texto dela
   await aplicarArquivo(c, DOWN);
 }
 
@@ -550,7 +552,7 @@ describe.skipIf(!RODA)("fechamento Task 11.4 — guarda de resultado do preco do
         expect(s.def).toBe(true);
         expect(s.src).toContain(`${core}(_produto_id, false)`);
       }
-      for (const [f, m] of Object.entries(DEPOIS)) expect(await md5De(c, f), f).toBe(m);
+      for (const [f, m] of Object.entries(DEPOIS)) expect(md5LossgSucessor(f, m), f).toContain(await md5De(c, f)); // o pino da 150000 aceita o texto da 430000 (LOSS GERAL) quando viva
     });
   });
 
@@ -591,6 +593,7 @@ describe.skipIf(!RODA)("fechamento Task 11.4 — guarda de resultado do preco do
   it("E5: a ida recusa reaplicar (guard de md5) e o _down recusa se o vivo divergir", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      await voltaLossgSePreciso(c); // a recusa do `_down` tem de ser por ESTE comentário alterado, não pelo texto da 430000 por cima
       await c.query("SAVEPOINT e5");
       await expect(aplicarArquivo(c, MIG)).rejects.toThrow(/md5 do vivo divergente/);
       await c.query("ROLLBACK TO SAVEPOINT e5");

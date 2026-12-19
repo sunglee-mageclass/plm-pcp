@@ -2,7 +2,8 @@
 // loss-geral T16 (desenho §12.7) — fichas impressas: o "a enviar / a separar" que NINGUÉM conferiu sai em BRANCO (para preencher à mão);
 // 0 conferido sai "0,00"; número sai o número. Nunca a planejada, nunca um 0 que ninguém digitou. As 2 fichas, pelos 4 caminhos de dado:
 //   - CAD enviado: o que está gravado (NULL = branco; 0 = "0,00"; 164,32 = "164,32"), aviamento, insumo "Geral", insumo por tamanho
-//     (sem chave = branco; chave 0 = "0,00") e insumo vinculado a 1 tamanho;
+//     (chave gravada = o gravado, inclusive 0; chaves parciais = o sem chave fica branco; SEM nenhuma chave = o total conferido repartido
+//     pela planejada base — `enviarInsumoPorTamanhoFicha`) e insumo vinculado a 1 tamanho;
 //   - grupo de aviamento (mesmo aviamento × variante em 2 linhas do CAD): a regra do servidor — linha vazia dentro de grupo JÁ conferido vale 0;
 //   - antes da Explosão: sem CAD (BOM), comprado e interno com CAD ainda não enviado — tudo em branco, mesmo com número gravado no CAD;
 //   - a "Quantidade Planejada" (com a perda do T4) fica como estava.
@@ -133,7 +134,7 @@ describe.each(FICHAS)("%s — CAD enviado: o que ninguém conferiu sai em BRANCO
     expect(celulas(linhaCom("ETIQUETA NUM")!)).toEqual(["ETIQUETA NUM", "—", "Geral", fmtNum(210), "9,00"]);
   });
 
-  it("insumo por tamanho: chave gravada = o gravado (inclusive 0); SEM chave = branco (antes: a planejada)", async () => {
+  it("insumo por tamanho com chaves PARCIAIS: chave gravada = o gravado (inclusive 0); o tamanho SEM chave = branco (não reparte)", async () => {
     semear();
     FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "ambos", tamanho_vinculado: null, variantes_etiqueta: [{ tamanho: "38|P" }, { tamanho: "40|M" }, { tamanho: "42|G" }] }];
     semearCad([], [linhaEti("i1", "e1", "KIT TAMANHO", { quantidade_enviar: 9, enviar_por_tamanho: { "38|P": 15, "42|G": 0 } })]);
@@ -158,6 +159,69 @@ describe.each(FICHAS)("%s — CAD enviado: o que ninguém conferiu sai em BRANCO
     expect(celulas(linhaCom("VINCULO NULO")!)).toEqual(["VINCULO NULO", "—", "M · 40", fmtNum(120), ""]);
     expect(aEnviar("VINCULO ZERO")).toBe("0,00");
     expect(aEnviar("VINCULO NUM")).toBe("9,00");
+  });
+});
+
+// Card JÁ ENVIADO, insumo por tamanho, SEM nenhuma chave em `enviar_por_tamanho` (medido na cópia: 0 de 2.315 linhas têm chave). Regra do
+// coordenador: com o total conferido (`quantidade_enviar`) a ficha REPARTE o total pelos tamanhos na proporção da planejada BASE
+// (consumo × peças do tamanho, sem perda). Total = Σ base (a semente do envio) → exatamente a base do tamanho: a MESMA ficha de antes da T16.
+// Grade do teste: P 15 / M 40 / G 15 peças; consumo 3 → base 45 / 120 / 45 (Σ 210).
+describe.each(FICHAS)("%s — insumo por tamanho SEM chaves: reparte o total conferido pela base", (_nome, ficha) => {
+  const abrir = async (esperaPor: string[]) => {
+    const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, ficha("m1")));
+    desmontar = m.desmontar;
+    await aguardar(() => esperaPor.every((t) => !!linhaCom(t)), `linhas ${esperaPor.join(", ")}`, 4000);
+  };
+  const semearKit = (over: Record<string, unknown>) => {
+    semear();
+    FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "ambos", tamanho_vinculado: null, variantes_etiqueta: [{ tamanho: "38|P" }, { tamanho: "40|M" }, { tamanho: "42|G" }] }];
+    semearCad([], [linhaEti("i1", "e1", "KIT TAMANHO", { enviar_por_tamanho: {}, ...over })]);
+  };
+  const linhaTam = (t: string) => linhasTr().find((tr) => { const c = celulas(tr); return c.length === 5 && c[2] === t; });
+  const colunas = async () => {
+    await aguardar(() => !!linhaTam("P · 38") && !!linhaTam("M · 40") && !!linhaTam("G · 42"), "linhas por tamanho", 4000);
+    // [planejada, a enviar] de P, M, G
+    return ["P · 38", "M · 40", "G · 42"].map((t) => celulas(linhaTam(t)!).slice(-2));
+  };
+
+  it("card já enviado com a semente do envio (total = Σ base): a ficha sai IGUAL à de antes da T16 — a base do tamanho (consumo × peças)", async () => {
+    semearKit({ quantidade_enviar: 210 });
+    await abrir(["KIT TAMANHO"]);
+    // antes (099767f2^): `fmt(aEnviarInsumoPorTamanho(undefined, consumo × gradeSumT(t)))` = fmt(3 × peças) — e a planejada sem perda = a mesma conta
+    const antes = (pecas: number) => fmtNum(3 * pecas);
+    expect(await colunas()).toEqual([[antes(15), antes(15)], [antes(40), antes(40)], [antes(15), antes(15)]]);
+  });
+
+  it("total diferente da base: reparte na proporção e a soma impressa fecha com o total", async () => {
+    semearKit({ quantidade_enviar: 105 });
+    await abrir(["KIT TAMANHO"]);
+    const col = await colunas();
+    expect(col.map((c) => c[1])).toEqual(["22,50", "60,00", "22,50"]);
+    expect(col.map((c) => c[0])).toEqual([fmtNum(45), fmtNum(120), fmtNum(45)]); // a planejada não muda
+  });
+
+  it("total que não reparte em centavos exatos: o centavo que sobra vai para o tamanho de maior base", async () => {
+    semearKit({ quantidade_enviar: 10 });
+    await abrir(["KIT TAMANHO"]);
+    expect((await colunas()).map((c) => c[1])).toEqual(["2,14", "5,72", "2,14"]);
+  });
+
+  it("total 0 conferido: '0,00' em todos os tamanhos", async () => {
+    semearKit({ quantidade_enviar: 0 });
+    await abrir(["KIT TAMANHO"]);
+    expect((await colunas()).map((c) => c[1])).toEqual(["0,00", "0,00", "0,00"]);
+  });
+
+  it("total NULL: branco em todos os tamanhos", async () => {
+    semearKit({ quantidade_enviar: null });
+    await abrir(["KIT TAMANHO"]);
+    expect((await colunas()).map((c) => c[1])).toEqual(["", "", ""]);
+  });
+
+  it("chaves parciais + total conferido: o tamanho sem chave fica em branco (não reparte)", async () => {
+    semearKit({ quantidade_enviar: 210, enviar_por_tamanho: { "38|P": 15, "42|G": 0 } });
+    await abrir(["KIT TAMANHO"]);
+    expect((await colunas()).map((c) => c[1])).toEqual(["15,00", "", "0,00"]);
   });
 });
 
