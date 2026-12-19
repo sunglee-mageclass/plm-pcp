@@ -107,9 +107,9 @@ describe("useFichaBom.desfazerPeloLacre — só a parte travada volta ao servido
     expect(estado.atual!.confirmGrade).not.toBeNull();
     expect(estado.atual!.flagsRef.current.grade).toBe(true);
     render(true);
-    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
     act(() => { r = estado.atual!.desfazerPeloLacre(servidor(GRADE, blocoServidor.map((b) => ({ ...b })))); });
-    expect(r).toEqual({ grade: true, cores: false, dialogoCancelado: true, digitado: true }); // a pessoa tinha digitado a célula
+    expect(r).toEqual({ grade: true, cores: false, dialogoCancelado: true, digitadoGrade: true, digitadoCores: false }); // a pessoa tinha digitado a célula
     expect(estado.atual!.grades).toEqual(GRADE);
     expect(estado.atual!.estadoRef.current.grades).toEqual(GRADE); // o espelho síncrono (o Salvar lê este)
     expect(estado.atual!.blocks[i].consumo).toBe(3.5);
@@ -129,9 +129,9 @@ describe("useFichaBom.desfazerPeloLacre — só a parte travada volta ao servido
     act(() => { estado.atual!.handlers.updateBlock(i, { consumo: 4 }); });
     expect(estado.atual!.blocks[i].variantes[0]).toBe("v9");
     render(true);
-    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
     act(() => { r = estado.atual!.desfazerPeloLacre(servidor(GRADE, blocosServidor)); });
-    expect(r).toMatchObject({ cores: true, digitado: true });
+    expect(r).toMatchObject({ cores: true, digitadoCores: true, digitadoGrade: false });
     expect(estado.atual!.blocks[i].variantes[0]).toBe("v1");
     expect(estado.atual!.blocks[i].consumo).toBe(4);
     desmontar();
@@ -145,9 +145,9 @@ describe("useFichaBom.desfazerPeloLacre — só a parte travada volta ao servido
     act(() => { estado.atual!.handlers.updateBlock(i, { consumo: 3.5 }); });
     const outraGrade: GradeRow[] = [{ variante_numero: 1, grades: { PP: 15, P: 20, M: 30 }, grade_total: 65 }];
     render(true);
-    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
     act(() => { r = estado.atual!.desfazerPeloLacre(servidor(outraGrade, estado.atual!.blocks.map((b) => ({ ...b })))); });
-    expect(r).toEqual({ grade: true, cores: false, dialogoCancelado: false, digitado: false });
+    expect(r).toEqual({ grade: true, cores: false, dialogoCancelado: false, digitadoGrade: false, digitadoCores: false });
     expect(estado.atual!.grades).toEqual(outraGrade);
     expect(estado.atual!.blocks[i].consumo).toBe(3.5); // o resto fica
     desmontar();
@@ -161,10 +161,25 @@ describe("useFichaBom.desfazerPeloLacre — só a parte travada volta ao servido
     const blocosServidor = estado.atual!.blocks.map((b) => JSON.parse(JSON.stringify(b)));
     act(() => { estado.atual!.handlers.updateBlockVariante(i, 0, "v9"); }); // o estado local difere do servidor nas cores
     render(true);
-    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
     act(() => { r = estado.atual!.desfazerPeloLacre(servidor(GRADE, blocosServidor), { coresMexidas: false }); });
-    expect(r).toEqual({ grade: false, cores: true, dialogoCancelado: false, digitado: false });
+    expect(r).toEqual({ grade: false, cores: true, dialogoCancelado: false, digitadoGrade: false, digitadoCores: false });
     expect(estado.atual!.blocks[i].variantes[0]).toBe("v1");
+    desmontar();
+  });
+
+  it("N-1: a pessoa digitou a GRADE e a outra pessoa trocou a cor do Tecido 1 (`coresMexidas: false`): `digitadoGrade` verdadeiro e `digitadoCores` falso — cada parte com o seu", () => {
+    const { estado, render, desmontar } = montar();
+    const i = idxT1(estado.atual!);
+    act(() => { estado.atual!.handlers.updateBlockVariante(i, 0, "v1"); });
+    act(() => { estado.atual!.aplicarImportacao({ grades: GRADE }, new Set(["grade"])); });
+    const blocosServidor = estado.atual!.blocks.map((b) => JSON.parse(JSON.stringify(b)));
+    act(() => { estado.atual!.handlers.updateGradeCell(1, "PP", 99); }); // a pessoa digitou a célula (liga a marca "grade mexida")
+    act(() => { estado.atual!.handlers.updateBlockVariante(i, 0, "v9"); }); // a tela difere do servidor nas cores (como se a outra pessoa as tivesse trocado)
+    render(true);
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
+    act(() => { r = estado.atual!.desfazerPeloLacre(servidor(GRADE, blocosServidor), { coresMexidas: false }); });
+    expect(r).toEqual({ grade: true, cores: true, dialogoCancelado: false, digitadoGrade: true, digitadoCores: false });
     desmontar();
   });
 
@@ -177,9 +192,9 @@ describe("useFichaBom.desfazerPeloLacre — só a parte travada volta ao servido
     expect(estado.atual!.confirmGrade).not.toBeNull();
     act(() => { estado.atual!.limparFlags(); });
     render(true);
-    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
     act(() => { r = estado.atual!.desfazerPeloLacre(servidor(GRADE, blocosServidor)); });
-    expect(r).toEqual({ grade: false, cores: false, dialogoCancelado: true, digitado: false });
+    expect(r).toEqual({ grade: false, cores: false, dialogoCancelado: true, digitadoGrade: false, digitadoCores: false });
     expect(estado.atual!.confirmGrade).toBeNull();
     desmontar();
   });
@@ -189,9 +204,9 @@ describe("useFichaBom.desfazerPeloLacre — só a parte travada volta ao servido
     act(() => { estado.atual!.aplicarImportacao({ grades: GRADE }, new Set(["grade"])); });
     const blocosServidor = estado.atual!.blocks.map((b) => JSON.parse(JSON.stringify(b)));
     render(true);
-    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitadoGrade: boolean; digitadoCores: boolean };
     act(() => { r = estado.atual!.desfazerPeloLacre(servidor(GRADE, blocosServidor)); });
-    expect(r).toEqual({ grade: false, cores: false, dialogoCancelado: false, digitado: false });
+    expect(r).toEqual({ grade: false, cores: false, dialogoCancelado: false, digitadoGrade: false, digitadoCores: false });
     desmontar();
   });
 });

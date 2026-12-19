@@ -1170,6 +1170,8 @@ function PlanejamentoDetailConteudo({
     if (!f0.tocado && !f0.confirmGrade && !proporcaoMexida && !gradeCompradoMexida) return;
 
     const porNome = lacre.porNome;
+    // N-3: o nome do produto vai no aviso (a devolução espera releituras e o Sheet pode fechar antes dela acabar) — lido AGORA, não depois da espera.
+    const nomeProduto = draftLiveRef.current.nome;
     // Proporção mora no rascunho do card (não na ficha): volta ao que o servidor tem, sai do "mexido por mim" e do conflito, e o "não salvo" acompanha quando nada mais foi mexido.
     let proporcaoDesfeita = false;
     if (proporcaoMexida && modeloData) {
@@ -1189,14 +1191,14 @@ function PlanejamentoDetailConteudo({
     void (async () => {
       // M-i: uma falha aqui não pode virar rejeição sem tratamento (a tela já fez a parte síncrona e o resto continua como a pessoa digitou).
       try {
-        let ficha1: FichaDevolvidaPeloLacre = { grade: false, cores: false, dialogoCancelado: false, digitado: false };
+        let ficha1: FichaDevolvidaPeloLacre = { grade: false, cores: false, dialogoCancelado: false, digitadoGrade: false, digitadoCores: false };
         if (!isComprado && (f0.tocado || f0.confirmGrade)) ficha1 = await f0.colab.reverterPeloLacre();
         // A marca "grade mexida" do #Erro era desta proporção (a grade da ficha, quando mudou, já limpou a sua).
         if (proporcaoDesfeita && !ficha1.grade) fichaRef.current.colab.limparMarcaGrade();
         // M-f: a grade do comprado só volta se o produto SEGUE fechado depois da espera (a ficha já confere o mesmo). A proporção, acima, é síncrona: não espera nada.
         const compradoDesfeito = gradeCompradoMexida && lacreAgoraRef.current ? await gradeComprado.recarregarDoServidor(() => lacreAgoraRef.current) : false;
         const voltou = oQueVoltouPeloLacre({ proporcaoDesfeita, ficha: ficha1, compradoDesfeito });
-        if (voltou) toast.warning(textoDesfeitoPeloLacre(porNome, voltou));
+        if (voltou) toast.warning(textoDesfeitoPeloLacre(porNome, { ...voltou, nome: nomeProduto }));
       } catch (e) {
         console.error("[lacrado] não deu para devolver o que estava na tela ao que está salvo", e);
       }

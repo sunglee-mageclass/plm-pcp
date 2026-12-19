@@ -70,6 +70,8 @@ const linhaModelo = (extra: Record<string, unknown> = {}) => ({
   lacrado: false, lacrado_em: null, lacrado_por_nome: null,
   tamanho_tipo: "letra", tecidos_planejados: [], fotos_modelo: [], fotos_referencia: [], proporcoes: PROP, ...extra,
 });
+// N-3: o aviso do Sheet traz o nome do produto (o da tela); o card semeado se chama assim.
+const NOME_PRODUTO = "VESTIDO TESTE";
 const LACRADO_ANA = { lacrado: true, lacrado_em: QUANDO, lacrado_por_nome: "Ana Lima" };
 
 /** O card com o Tecido 1 (cor Azul com grade 90) e um aviamento ainda vazio — o que o lacre trava (a grade) e o que continua livre (consumo, aviamentos). */
@@ -622,7 +624,7 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await aguardar(() => campo("grade-cell:1:34|PPP")!.value === "10", "a célula volta ao valor do servidor");
     expect(travado(campo("grade-cell:1:34|PPP")!)).toBe(true);
     expect(toastMock.warning).toHaveBeenCalledTimes(1);
-    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO }));
     expect(consumoTecido1().value).toBe("3,50"); // o resto do rascunho FICA
 
     // o Salvar do resto passa: a grade vai igual à do servidor, o consumo vai
@@ -655,7 +657,7 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await aguardar(() => (botaoLacre()!.textContent ?? "").trim() === "Reabrir", "botão vira Reabrir");
     await aguardar(() => !botaoLacre()!.disabled, "Reabrir habilitado");
     expect(porTestId("lacrado-motivo")).toBeNull();
-    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO }));
     await clicar(botaoLacre()!);
     await aguardar(() => !!botaoPorTexto("Reabrir lacrado"), "pedido de reabrir");
     await clicar(botaoPorTexto("Reabrir lacrado")!);
@@ -679,7 +681,7 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     expect(consumoTecido1().value).toBe("3,50");
     await esperar(150);
     expect(document.body.textContent).not.toContain("minhas edições não salvas"); // nenhum conflito de Tecidos & BOM sem o que resolver
-    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO }));
     await aguardar(() => !botaoSalvar()!.disabled, "Salvar habilitado (o consumo ainda é alteração não salva)");
     await clicar(botaoSalvar()!);
     await aguardar(() => chamadasRpc("salvar_card_planejamento").length > 0, "RPC salvar_card_planejamento");
@@ -780,7 +782,7 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso do lacre");
     expect(toastMock.warning).toHaveBeenCalledTimes(1);
     const aviso = String(toastMock.warning.mock.calls[0][0]);
-    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { grade: true, cores: false, digitado: false }));
+    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO, grade: true, cores: false, digitado: false }));
     expect(aviso).toContain("foi atualizada");
     expect(aviso).not.toMatch(/desfeitas|não tinha salvo/);
     expect(consumoTecido1().value).toBe("3,50");
@@ -803,7 +805,7 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso do lacre");
     expect(toastMock.warning).toHaveBeenCalledTimes(1);
     const aviso = String(toastMock.warning.mock.calls[0][0]);
-    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { grade: true, cores: true, digitado: false }));
+    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO, grade: true, cores: true, digitado: false }));
     expect(aviso).toContain("foram atualizadas");
     expect(aviso).not.toMatch(/desfeitas|não tinha salvo/);
     expect(consumoTecido1().value).toBe("3,50");
@@ -830,15 +832,55 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso do lacre");
     expect(toastMock.warning).toHaveBeenCalledTimes(1);
     const aviso = String(toastMock.warning.mock.calls[0][0]);
-    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { grade: false, cores: true, digitado: true }));
+    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO, grade: false, cores: true, digitado: true }));
     expect(aviso).toMatch(/desfeitas/);
+  });
+
+  // N-1: `digitado` por parte. A Ana digitou SÓ a grade; a Bia trocou uma cor COM grade e fechou. Voltam grade e cores, mas só a grade era da Ana: o aviso não pode dizer que desfez a troca de cor "dela".
+  it("N-1 — a pessoa digitou a GRADE e a OUTRA trocou uma cor COM grade: o aviso diz 'desfeitas' só da grade e 'atualizadas' das cores", async () => {
+    semearCorSemGrade();
+    await anaDigitouEBiaMexeuNoTecido1(() => { FAKE.linhas.modelo_tecido_variantes[0].variante_tecido_id = "v3"; }); // Azul (com grade) → Rosa
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso do lacre");
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    const aviso = String(toastMock.warning.mock.calls[0][0]);
+    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO, grade: true, cores: true, digitadoGrade: true, digitadoCores: false }));
+    expect(aviso).toContain("na grade foram desfeitas");
+    expect(aviso).toContain("as cores e a OC do Tecido 1 desta tela foram atualizadas");
+  });
+
+  // N-2: a cor que a Ana ACRESCENTOU num espaço vazio herdou a grade da 1ª (derivada, sem a marca "grade mexida"); o lacre a deixa sem grade — mudança DELA na grade, o aviso tem de dizer.
+  it("N-2 — a cor que a pessoa acrescentou herdou a grade e o lacre a deixou zerada: o aviso diz que a mudança dela na grade foi desfeita", async () => {
+    semearCorSemGrade();
+    await abrirSheet();
+    await abrirSecao("grade");
+    await abrirSecao("tecidos");
+    const combos = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-secao="tecidos"] button[role="combobox"]'));
+    const cor = (nome: string) => combos().find((b) => (b.textContent ?? "").includes(nome));
+    const opcao = (t: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((o) => (o.textContent ?? "").includes(t)) ?? null;
+    const tecla = async (el: HTMLElement, key: string) => { await esperar(0); el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); await esperar(40); };
+    await aguardar(() => !!cor("Azul") && !!cor("Variante 3"), "o espaço vazio da 3ª cor na tela");
+    await tecla(cor("Variante 3")!, "Enter");
+    await aguardar(() => !!opcao("Rosa"), "menu do espaço vazio aberto");
+    await tecla(opcao("Rosa")!, "Enter");
+    await aguardar(() => !!cor("Rosa"), "Rosa entrou como 3ª cor");
+    await aguardar(() => !!campo("grade-cell:3:34|PPP"), "a cor nova herdou a grade da 1ª");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso do lacre");
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    const aviso = String(toastMock.warning.mock.calls[0][0]);
+    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO, grade: true, cores: false, digitadoGrade: true, digitadoCores: false }));
+    expect(aviso).toMatch(/desfeitas/);
+    expect(aviso).not.toMatch(/foi atualizada/);
   });
 
   it("M-a/M-b — a composição do aviso do Sheet vem de `oQueVoltouPeloLacre` e a devolução tem try/catch, como a ficha confere o lacre de AGORA (âncoras de fonte)", () => {
     const fonte = ler("src/components/planejamento/PlanejamentoDetail.tsx");
     const efeito = fonte.slice(fonte.indexOf("const lacreVistoRef"), fonte.indexOf("const uploadMutation"));
     expect(efeito).toContain("oQueVoltouPeloLacre({ proporcaoDesfeita, ficha: ficha1, compradoDesfeito })");
-    expect(efeito).toContain("textoDesfeitoPeloLacre(porNome, voltou)");
+    // N-3: o nome é lido ANTES da espera (o Sheet pode fechar no meio) e entra no aviso
+    expect(efeito).toContain("textoDesfeitoPeloLacre(porNome, { ...voltou, nome: nomeProduto })");
+    expect(efeito.indexOf("const nomeProduto")).toBeLessThan(efeito.indexOf("void (async () => {"));
     // M-i: o corpo assíncrono não vira rejeição sem tratamento
     expect(efeito).toMatch(/try \{[\s\S]*reverterPeloLacre\(\)[\s\S]*\} catch \(e\) \{\s*console\.error\(/);
     // M-f: a grade do comprado só volta se o produto SEGUE fechado depois da espera
@@ -888,7 +930,7 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await aguardar(() => inputsProporcao()[4].value === "", "a proporção volta ao servidor");
     await aguardar(() => !botaoLacre()!.disabled, "Reabrir habilitado (nada mais sujo)");
     expect(porTestId("lacrado-motivo")).toBeNull();
-    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia", { nome: NOME_PRODUTO }));
   });
 
   it("tela LIMPA: o lacre chega sem aviso nenhum e sem mexer em nada", async () => {

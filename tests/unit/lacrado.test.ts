@@ -495,6 +495,24 @@ describe("lacrado — I1: o que o lacre que chega devolve ao servidor", () => {
         "Este produto foi lacrado por Bia: as cores e a OC do Tecido 1 desta tela foram atualizadas para o que está salvo.",
       );
     });
+    it("N-1: grade e cores voltaram mas só a GRADE era da pessoa: diz 'desfeitas' da grade e 'atualizadas' das cores", () => {
+      expect(textoDesfeitoPeloLacre("Bia", { grade: true, cores: true, digitadoGrade: true, digitadoCores: false })).toBe(
+        "Este produto foi lacrado por Bia: as mudanças que você não tinha salvo na grade foram desfeitas, e as cores e a OC do Tecido 1 desta tela foram atualizadas para o que está salvo. O resto do que você digitou continua.",
+      );
+    });
+    it("N-1: grade e cores voltaram mas só as CORES eram da pessoa: diz 'desfeitas' das cores e 'atualizada' da grade", () => {
+      expect(textoDesfeitoPeloLacre("Bia", { grade: true, cores: true, digitadoGrade: false, digitadoCores: true })).toBe(
+        "Este produto foi lacrado por Bia: as mudanças que você não tinha salvo nas cores e na OC do Tecido 1 foram desfeitas, e a grade desta tela foi atualizada para o que está salvo. O resto do que você digitou continua.",
+      );
+    });
+    it("N-1: as duas partes eram da pessoa (ou nenhuma): o texto de antes, sem partir a frase", () => {
+      expect(textoDesfeitoPeloLacre("Bia", { grade: true, cores: true, digitadoGrade: true, digitadoCores: true })).toBe(textoDesfeitoPeloLacre("Bia", { grade: true, cores: true }));
+      expect(textoDesfeitoPeloLacre("Bia", { grade: true, cores: true, digitadoGrade: false, digitadoCores: false })).toBe(textoDesfeitoPeloLacre("Bia", { grade: true, cores: true, digitado: false }));
+    });
+    it("N-1: a parte que NÃO voltou não entra na frase, mesmo marcada como digitada", () => {
+      expect(textoDesfeitoPeloLacre("Bia", { grade: true, cores: false, digitadoGrade: true, digitadoCores: true })).toBe(textoDesfeitoPeloLacre("Bia"));
+      expect(textoDesfeitoPeloLacre("Bia", { grade: false, cores: true, digitadoGrade: true, digitadoCores: false })).toBe(textoDesfeitoPeloLacre("Bia", { grade: false, cores: true, digitado: false }));
+    });
     it("M-b: só havia um pedido de confirmação aberto (nada mudou na tela): diz que o pedido foi cancelado", () => {
       const t = textoDesfeitoPeloLacre("Bia", { grade: false, cores: false });
       expect(t).toBe("Este produto foi lacrado por Bia: o pedido de confirmação que estava aberto foi cancelado.");
