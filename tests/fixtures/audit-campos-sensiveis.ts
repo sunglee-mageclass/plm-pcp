@@ -223,3 +223,71 @@ export const AREAS_POR_TABELA: Record<string, AreaAudit> = {
   // o que ninguém conhece cai em `outros` (nunca some)
   tabela_que_nao_existe: "outros", _bkp_qualquer: "outros", "": "outros",
 };
+
+// ───────────────────────── C1 (rodada 1 da revisão): número e JSON só aparecem para quem não vê custo se estiverem numa LISTA PERMITIDA ─────────────────────────
+/**
+ * Regra INVERTIDA para valor NÚMERO ou JSON no `dados` de uma linha de auditoria (a regra por NOME de coluna falha aberta: `insumos_total` não tem palavra de dinheiro e era dinheiro).
+ * Quem não é super admin, não é admin da loja e não enxerga custos só recebe um número/JSON se a chave estiver aqui: `tabela.coluna` (linha de gatilho) ou o FIM do rótulo (linha de seção/ação).
+ * Número ou JSON fora das listas = `{"de":null,"para":null,"oculto":true}`. Texto, data, uuid e booleano seguem a regra por nome (e o texto passa por `_auditoria_sem_valor`).
+ * Anti-drift no catálogo (audg-leitura.test.ts): toda coluna numérica/JSON de tabela com o gatilho fn_audit tem de estar em UMA das duas listas; coluna nova = o teste reprova até alguém classificar.
+ */
+export const NUMJSON_SEGURAS: string[] = [
+  "artigos.largura_estimada", "artigos.rendimento", "artigos.rev", "aviamentos.largura_exata", "aviamentos.largura_exata_vazado", "cad.deficit_corte",
+  "cad.proporcoes_replanejadas", "cad.rev", "categorias_produto.sla_oficina", "categorias_terceirizado.ordem", "colecoes.otb_rev", "colecoes.plan_rev",
+  "controle_qualidade.datas_conserto_pos", "controle_qualidade.fotografado_variantes", "controle_qualidade.fotografado_variantes_pos",
+  "controle_qualidade.pecas_faltantes", "controle_qualidade.pecas_incompletas", "controle_qualidade.pecas_sem_etiqueta", "controle_qualidade.rev",
+  "controle_qualidade.shooting_variantes", "direcionamento.ecommerce", "direcionamento.ecommerce_total", "direcionamento.grade_real_total", "direcionamento.loja_fisica",
+  "direcionamento.loja_fisica_total", "direcionamento.real", "direcionamento.variante_numero", "direcionamento_lojas.grades", "direcionamento_lojas.variante_numero",
+  "estoque_peca_teste_baixas.quantidade", "estoque_tecido_baixas.quantidade", "lancamento_opcoes.numero", "lojas_direcionamento.ordem",
+  "modelo_peca_teste_mini_linhas.a_enviar", "modelo_peca_teste_mini_linhas.b_a_enviar", "modelo_peca_teste_mini_linhas.b_baixado",
+  "modelo_peca_teste_mini_linhas.b_consumo", "modelo_peca_teste_mini_linhas.b_faltou", "modelo_peca_teste_mini_linhas.b_fontes",
+  "modelo_peca_teste_mini_linhas.b_loss_percent", "modelo_peca_teste_mini_linhas.b_necessaria", "modelo_peca_teste_mini_linhas.consumo",
+  "modelo_peca_teste_mini_linhas.loss_percent", "modelo_peca_teste_tentativas.numero", "modelo_peca_teste_tentativas.rev", "modelos.altura_cm", "modelos.comprimento_cm",
+  "modelos.largura_cm", "modelos.peso_kg", "modelos.proporcoes", "modelos.rev", "modelos.revisao_pendente", "modelos.versao", "ocs_aviamento.quantidade_prazos",
+  "ocs_aviamento.rev", "ocs_etiqueta.quantidade_prazos", "ocs_etiqueta.rev", "ocs_importado.grade_detalhe", "ocs_importado.grade_proporcao", "ocs_importado.qtd_total",
+  "ocs_importado.rev", "ocs_importado.variantes", "ocs_importado_itens.grade_detalhe", "ocs_importado_itens.grade_proporcao", "ocs_importado_itens.ordem",
+  "ocs_importado_itens.qtd_total", "ocs_importado_itens.variantes", "ocs_p_acabado.grade_detalhe", "ocs_p_acabado.grade_proporcao", "ocs_p_acabado.parcelas_entrega",
+  "ocs_p_acabado.qtd_total", "ocs_p_acabado.rev", "ocs_p_acabado.variantes", "ocs_p_acabado_itens.grade_detalhe", "ocs_p_acabado_itens.grade_proporcao",
+  "ocs_p_acabado_itens.ordem", "ocs_p_acabado_itens.qtd_total", "ocs_p_acabado_itens.variantes", "ocs_tecido.entrada_mes", "ocs_tecido.quantidade_prazos",
+  "ocs_tecido.rev", "ordens_saida_aviamento.numero", "ordens_saida_aviamento_itens.baixa", "ordens_saida_aviamento_itens.reserva", "ordens_saida_tecido.numero",
+  "parcelas.dias_offset", "parcelas.numero_parcela", "parcelas_servico.numero_parcela", "producao_oficina.quantidade_defeito", "producao_oficina.quantidade_enviada",
+  "producao_oficina.quantidade_recebida", "producao_terceirizados.aviamentos_enviados", "producao_terceirizados.grade_detalhe", "producao_terceirizados.numero_parcelas",
+  "producao_terceirizados.quantidade_defeito", "producao_terceirizados.quantidade_enviada", "producao_terceirizados.quantidade_recebida", "producao_terceirizados.rev",
+  "producao_terceirizados.tecidos_enviados", "produtos_acabados.grade_proporcao", "produtos_acabados.qtd_total", "produtos_acabados.rev",
+  "produtos_importados.grade_proporcao", "produtos_importados.peso_kg", "produtos_importados.qtd_total", "produtos_importados.rev", "subcategorias1_produto.sla_oficina",
+  "tenant_config.campos_editaveis", "tenant_config.confeccao_prioridade", "tenant_config.direcionamento_leitura", "tenant_config.direcionamento_regras",
+  "tenant_config.estoque_critico_aviamento", "tenant_config.estoque_critico_threshold", "tenant_config.etapas_acabamento", "tenant_config.etapas_pl_kanban",
+  "tenant_config.etapas_pl_requisitos", "tenant_config.explosao_requisitos", "tenant_config.insumos_padrao", "tenant_config.kanban_requisitos",
+  "tenant_config.kanban_requisitos_excecoes", "tenant_config.kanban_transicoes", "tenant_config.leadtime", "tenant_config.loss_padrao", "tenant_config.modules",
+  "tenant_config.pcp_etapas", "tenant_config.ref_config", "tenant_config.revenda_campos", "tenant_config.revenda_kanban_colunas",
+  "tenant_config.revenda_kanban_requisitos", "tenant_config.revenda_kanban_transicoes", "tenant_config.sku_config", "tenant_config.status_kanban",
+  "tenant_config.tab_labels", "tenant_config.tamanhos_grade", "tenant_config.tamanhos_sku", "variantes_tecido.enderecos",
+];
+/** Colunas numéricas/JSON de tabelas auditadas que são DINHEIRO (ou têm palavra de dinheiro no nome): o valor some. */
+export const NUMJSON_DINHEIRO: string[] = [
+  "artigos.historico_precos", "artigos.preco", "artigos.preco_por_metro", "aviamentos.preco", "categorias_terceirizado.valor_padrao", "colecoes.orcamento",
+  "colecoes.perda_markup", "colecoes.poder_venda_meta", "linhas.markup", "linhas.markup_max", "linhas.markup_min", "modelos.custo_aviamento_total",
+  "modelos.custo_entretela_total", "modelos.custo_forro_total", "modelos.custo_peca_previsto", "modelos.custo_simulado", "modelos.custo_tecido_total",
+  "modelos.custo_terceirizados_previsto", "modelos.custos_adicionais", "modelos.markup_editado", "modelos.preco_anterior", "modelos.preco_atacado",
+  "modelos.preco_venda", "ocs_aviamento.nfs", "ocs_aviamento.parcelas_recebimento", "ocs_etiqueta.nfs", "ocs_etiqueta.parcelas_recebimento",
+  "ocs_importado.cotacao_final", "ocs_importado.cotacao_ref", "ocs_importado.custo_unitario_landed_real", "ocs_importado.desconto_pct", "ocs_importado.peso_kg",
+  "ocs_importado.transporte_m2", "ocs_importado.valor_bruto", "ocs_importado.valor_total_desconto", "ocs_importado.valor_unitario_m1",
+  "ocs_importado.valor_unitario_real", "ocs_importado_itens.custo_unitario_landed_real", "ocs_importado_itens.desconto_pct", "ocs_importado_itens.peso_kg",
+  "ocs_importado_itens.transporte_m2", "ocs_importado_itens.valor_bruto", "ocs_importado_itens.valor_total_desconto", "ocs_importado_itens.valor_unitario_m1",
+  "ocs_importado_itens.valor_unitario_real", "ocs_p_acabado.desconto_pct", "ocs_p_acabado.valor_bruto", "ocs_p_acabado.valor_total_desconto",
+  "ocs_p_acabado.valor_unitario", "ocs_p_acabado.valor_unitario_real", "ocs_p_acabado_itens.desconto_pct", "ocs_p_acabado_itens.valor_bruto",
+  "ocs_p_acabado_itens.valor_total_desconto", "ocs_p_acabado_itens.valor_unitario", "ocs_p_acabado_itens.valor_unitario_real", "ocs_tecido.nf_historico",
+  "ocs_tecido.nfs", "ocs_tecido.parcelas_recebimento", "ocs_tecido.valor_previsto_total", "ocs_tecido.valor_real_total", "parcelas.valor", "parcelas_servico.valor_pago",
+  "producao_oficina.preco_por_peca", "producao_terceirizados.desconto_total", "producao_terceirizados.multa_total", "producao_terceirizados.nf_entrada",
+  "producao_terceirizados.nf_saida", "producao_terceirizados.preco_metro_unidade", "produtos_acabados.desconto_pct", "produtos_acabados.insumos_total",
+  "produtos_acabados.markup_atacado", "produtos_acabados.markup_varejo", "produtos_acabados.preco_atacado_fixo", "produtos_acabados.preco_varejo_fixo",
+  "produtos_acabados.valor_unitario", "produtos_importados.cotacao_final", "produtos_importados.cotacao_ref", "produtos_importados.desconto_pct",
+  "produtos_importados.markup_atacado", "produtos_importados.markup_varejo", "produtos_importados.preco_atacado_fixo", "produtos_importados.preco_varejo_fixo",
+  "produtos_importados.transporte_m2", "produtos_importados.valor_unitario_m1", "variantes_aviamento.historico_precos", "variantes_aviamento.preco",
+  "variantes_tecido.historico_precos", "variantes_tecido.preco",
+];
+/** Finais de rótulo (depois de ` · `, ` — ` ou `: `; minúsculo, sem acento) cujo valor numérico é seguro: contagens, quantidades, consumos, perdas. */
+export const ROTULOS_NUMERICOS_SEGUROS = [
+  "consumo", "perda (%)", "qtd folhas", "metragem planejada", "tamanho da folha", "a enviar", "a separar", "enviada (m)", "baixada (m)", "falta (m)",
+  "variantes", "processadas", "cads", "metros", "adiadas", "erros", "cads com falta", "produtos novos", "produtos relidos", "fotos descartadas", "fotos ausentes", "cards enviados", "cards pulados", "avisos",
+] as const;

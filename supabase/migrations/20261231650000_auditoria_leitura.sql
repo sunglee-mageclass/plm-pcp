@@ -1,38 +1,46 @@
--- Auditoria global (Deploy B, Task 4, parte 1 de 2): a LEITURA da Auditoria por RPC, com a MASCARA de custo. SO ACRESCENTA: 17 funcoes NOVAS (nenhuma existia), nenhuma tabela
+-- Auditoria global (Deploy B, Task 4, parte 1 de 2): a LEITURA da Auditoria por RPC, com a MASCARA de custo. SO ACRESCENTA: 20 funcoes NOVAS (nenhuma existia), nenhuma tabela
 -- mudada, nenhum gatilho. Plano: docs/superpowers/plans/2026-12-18-auditoria-global.md (Task 4; D2, D3, D4, D9; RF-3, RF-4, RF-7) e desenho docs/superpowers/specs/2026-12-18-auditoria-global-design.md.
 --   PUBLICAS (EXECUTE authenticated + service_role; DEFINER, search_path=public; sem permissao = 42501 `sem_permissao_ver: auditoria`):
 --     auditoria_listar(_filtros jsonb, _cursor jsonb, _limite int)  - os GRUPOS (1 clique do Salvar = salvar_id; sem ele, mesma hora + pessoa + loja), do mais novo ao mais antigo, cursor estavel;
 --     auditoria_pessoas(_tenant_id uuid)                            - o filtro "Pessoa" (removidos incluidos; "Sistema" a parte);
 --     auditoria_falhas_listar(_limite int, _tenant_id uuid)         - as falhas do registro comum (audit_falhas): SO super admin.
 --   Loja: super admin ve tudo (filtro tenant_id opcional); admin da loja e quem so tem "Ver Auditoria" veem SO a propria loja - linha sem loja nunca, filtro tenant_id de outra loja e ignorado.
+--   Quem so tem a permissao `auditoria` (sem ser super admin nem admin da loja) so a usa na LOJA ATUAL do cadastro: _auditoria_pode_loja() (que chama _auditoria_pode, da 600000) confere que a
+--   excecao da pessoa (ou a do papel) e dessa loja; permissao dada na loja de antes de a pessoa ser movida nao vale na nova. Filtro com chave desconhecida = P0001 auditoria_filtro_invalido.
 --   Mascara (fail closed): quem nao e super admin, nem admin da loja, nem enxerga custos (_pode_ver_custos) recebe {"de":null,"para":null,"oculto":true} no lugar do valor de custo/preco
---   (em `dados`, na ficha do excluido, e a descricao/rotulo sem valor em dinheiro); a busca roda no MESMO texto que o perfil recebe (nao e oraculo).
---   AUXILIARES (EXECUTE so service_role): _auditoria_area, _auditoria_campo_sensivel, _auditoria_sem_valor, _auditoria_dados_mascarados, _auditoria_rotulo_ef, _auditoria_descricao_segura,
---     _auditoria_origem_ef, _auditoria_pessoa_nome, _auditoria_chave, _auditoria_verbo_ef, _auditoria_verbo_grupo (puras/IMMUTABLE); _auditoria_where, _auditoria_sql_chaves, _auditoria_sql_linhas
---     (montam o SQL em TEXTO - o teste faz EXPLAIN do mesmo texto que a funcao executa).
+--   (em `dados`, na ficha do excluido, e a descricao/rotulo sem valor em dinheiro); a busca roda no MESMO texto que o perfil recebe (nao e oraculo). Tres crivos no `dados`: o NOME da
+--   chave (palavra de dinheiro); NUMERO ou JSON so passam se a chave esta na LISTA PERMITIDA (_auditoria_numjson_ok: 'tabela.coluna' ou o final do rotulo; fora da lista = some); e o
+--   dinheiro escrito dentro de TEXTO sai (_auditoria_sem_valor). Descricao sem algarismo passa inteira; com algarismo e remontada (linha.descricao_resumida avisa).
+--   Resposta de auditoria_listar: {grupos, proximo_cursor {q, c, t}, mascarado, sistema_ocultas, busca_truncada}.
+--   AUXILIARES (EXECUTE so service_role): _auditoria_area, _auditoria_campo_sensivel, _auditoria_sem_valor, _auditoria_numjson_ok, _auditoria_dados_mascarados, _auditoria_rotulo_ef,
+--     _auditoria_descricao_segura, _auditoria_origem_ef, _auditoria_pessoa_nome, _auditoria_chave, _auditoria_verbo_ef, _auditoria_verbo_grupo (puras/IMMUTABLE); _auditoria_busca_modelos,
+--     _auditoria_pode_loja (STABLE); _auditoria_where, _auditoria_sql_chaves, _auditoria_sql_linhas (montam o SQL em TEXTO - o teste faz EXPLAIN do mesmo texto que a funcao executa).
 --   pg_trgm: CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions (o indice trigram da 660000 usa extensions.gin_trgm_ops).
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef; todas NOVAS = ANTES ausente):
 --   public._auditoria_area(text)  ANTES (ausente: funcao NOVA)  DEPOIS 8ee7861b2df3a8b3aeadf4355534a1ea
---   public._auditoria_campo_sensivel(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS f354464a997b3d61a91b4ad4b52d4449
---   public._auditoria_sem_valor(text)  ANTES (ausente: funcao NOVA)  DEPOIS 098a59667acf8fedaa82908f99e1f161
---   public._auditoria_dados_mascarados(text,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 1b6c20791b51ec77ca9e88414dc88177
+--   public._auditoria_campo_sensivel(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 603f7775eecab6da9b4bdb9b9dcfb117
+--   public._auditoria_sem_valor(text)  ANTES (ausente: funcao NOVA)  DEPOIS 6015d8b07910c3ae76e698e50fd41c40
+--   public._auditoria_numjson_ok(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 1f3a33d954cb328b28f2df9bb5e8bfb5
+--   public._auditoria_dados_mascarados(text,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 9fa66f4d249d319e2fd0daf70a3dd992
 --   public._auditoria_rotulo_ef(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 1b7467e4f96ba1ab45b4db1f10dff00d
---   public._auditoria_descricao_segura(text,text,text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 0f9a0dd8f9d97a4a864678f2b43d8163
+--   public._auditoria_descricao_segura(text,text,text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 200b6e979a9117e1a2d8d70d266eb9ac
 --   public._auditoria_origem_ef(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 82c514c73786cc117e91f0d64434e027
 --   public._auditoria_pessoa_nome(uuid,text,text,text,text)  ANTES (ausente: funcao NOVA)  DEPOIS b17a9580cfcf02b8d059a731287f92bb
---   public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 866f573c94fe1fc939d60366fc0ccd9e
+--   public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 076e8caa0deb7ed4d527893ef811c0bf
 --   public._auditoria_verbo_ef(text,text,text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 8ad42d761e8daf02791b8a3bf6d21506
---   public._auditoria_verbo_grupo(text[])  ANTES (ausente: funcao NOVA)  DEPOIS 0831cf92981523ef65af49c43e82c4e7
---   public._auditoria_where(jsonb,boolean,uuid,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS 7636f2a6203180c4d82d1f7261db3c7a
+--   public._auditoria_verbo_grupo(text[])  ANTES (ausente: funcao NOVA)  DEPOIS b3faff98bf58ffcac51d8e05d575ccb3
+--   public._auditoria_busca_modelos(text,boolean,uuid,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS c0cdca5648f3657097f64422b1182c26
+--   public._auditoria_pode_loja()  ANTES (ausente: funcao NOVA)  DEPOIS 58cb0d3d4a38dc2cf3548a1d72d75811
+--   public._auditoria_where(jsonb,boolean,uuid,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS 0baee379c7df50313d4135225f6d64fe
 --   public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)  ANTES (ausente: funcao NOVA)  DEPOIS dd18aed86c4ea3ef86645d3a19228e9a
---   public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 7307e976065fab5f53a30136e3148160
---   public.auditoria_listar(jsonb,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS b9505e5919b560d1fd48b3ce00a04fc7
---   public.auditoria_pessoas(uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 9684d2518098168ee24ec61eafa6c875
+--   public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 328513ff0eb4b4afef848a2c4bf0e6a3
+--   public.auditoria_listar(jsonb,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 67306c6e65933479a6b64829f869e43f
+--   public.auditoria_pessoas(uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 996d490cefbf8243ef0869a850033e70
 --   public.auditoria_falhas_listar(integer,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS ab5c2139c88b80e1aee8c7a599f2a03d
 -- Guarda: a 600000 (_auditoria_pode) e a 610000 (colunas novas de audit_log, audit_falhas, _audit_verbo) existem; PG 16+ (pg_input_is_valid); pg_trgm, se ja instalado, esta no schema `extensions`; cada funcao
 -- ou nao existe ou esta no DEPOIS (idempotente; texto desconhecido = P0001 `audg650_texto`, NADA muda). A guarda NAO cita md5 de nenhuma funcao de outra migration.
 -- ORDEM: depois da 610000/620000, ANTES da 660000 (indices) e do SITE (banco antes do site). Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
--- Volta: supabase/rollback/20261231650000_auditoria_leitura_down.sql (apaga as 17 funcoes; a extensao fica).
+-- Volta: supabase/rollback/20261231650000_auditoria_leitura_down.sql (apaga as 20 funcoes; a extensao fica).
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -70,21 +78,24 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
-      ('public._auditoria_campo_sensivel(text,text)', 'f354464a997b3d61a91b4ad4b52d4449', '_auditoria_campo_sensivel'),
-      ('public._auditoria_sem_valor(text)', '098a59667acf8fedaa82908f99e1f161', '_auditoria_sem_valor'),
-      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '1b6c20791b51ec77ca9e88414dc88177', '_auditoria_dados_mascarados'),
+      ('public._auditoria_campo_sensivel(text,text)', '603f7775eecab6da9b4bdb9b9dcfb117', '_auditoria_campo_sensivel'),
+      ('public._auditoria_sem_valor(text)', '6015d8b07910c3ae76e698e50fd41c40', '_auditoria_sem_valor'),
+      ('public._auditoria_numjson_ok(text,text)', '1f3a33d954cb328b28f2df9bb5e8bfb5', '_auditoria_numjson_ok'),
+      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '9fa66f4d249d319e2fd0daf70a3dd992', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),
-      ('public._auditoria_descricao_segura(text,text,text,text)', '0f9a0dd8f9d97a4a864678f2b43d8163', '_auditoria_descricao_segura'),
+      ('public._auditoria_descricao_segura(text,text,text,text)', '200b6e979a9117e1a2d8d70d266eb9ac', '_auditoria_descricao_segura'),
       ('public._auditoria_origem_ef(text,uuid)', '82c514c73786cc117e91f0d64434e027', '_auditoria_origem_ef'),
       ('public._auditoria_pessoa_nome(uuid,text,text,text,text)', 'b17a9580cfcf02b8d059a731287f92bb', '_auditoria_pessoa_nome'),
-      ('public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)', '866f573c94fe1fc939d60366fc0ccd9e', '_auditoria_chave'),
+      ('public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)', '076e8caa0deb7ed4d527893ef811c0bf', '_auditoria_chave'),
       ('public._auditoria_verbo_ef(text,text,text,jsonb)', '8ad42d761e8daf02791b8a3bf6d21506', '_auditoria_verbo_ef'),
-      ('public._auditoria_verbo_grupo(text[])', '0831cf92981523ef65af49c43e82c4e7', '_auditoria_verbo_grupo'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '7636f2a6203180c4d82d1f7261db3c7a', '_auditoria_where'),
+      ('public._auditoria_verbo_grupo(text[])', 'b3faff98bf58ffcac51d8e05d575ccb3', '_auditoria_verbo_grupo'),
+      ('public._auditoria_busca_modelos(text,boolean,uuid,uuid)', 'c0cdca5648f3657097f64422b1182c26', '_auditoria_busca_modelos'),
+      ('public._auditoria_pode_loja()', '58cb0d3d4a38dc2cf3548a1d72d75811', '_auditoria_pode_loja'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '0baee379c7df50313d4135225f6d64fe', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
-      ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '7307e976065fab5f53a30136e3148160', '_auditoria_sql_linhas'),
-      ('public.auditoria_listar(jsonb,jsonb,integer)', 'b9505e5919b560d1fd48b3ce00a04fc7', 'auditoria_listar'),
-      ('public.auditoria_pessoas(uuid)', '9684d2518098168ee24ec61eafa6c875', 'auditoria_pessoas'),
+      ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '328513ff0eb4b4afef848a2c4bf0e6a3', '_auditoria_sql_linhas'),
+      ('public.auditoria_listar(jsonb,jsonb,integer)', '67306c6e65933479a6b64829f869e43f', 'auditoria_listar'),
+      ('public.auditoria_pessoas(uuid)', '996d490cefbf8243ef0869a850033e70', 'auditoria_pessoas'),
       ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
@@ -180,6 +191,10 @@ BEGIN
   IF _tabela IS NULL OR _campo IS NULL OR btrim(_campo) = '' THEN
     RETURN true;
   END IF;
+  -- Permissoes (user_permissions, papeis, papel_permissoes): a chave e o NOME DA PAGINA ('criacao_planejamento:custos'), o valor e 'sem acesso'/'ver'/'editar'. Nao e valor de custo: nunca mascarar.
+  IF _tabela IN ('user_permissions', 'papeis', 'papel_permissoes') THEN
+    RETURN false;
+  END IF;
   v_c := lower(translate(btrim(_campo), U&'\00C1\00C0\00C2\00C3\00C4\00C9\00C8\00CA\00CB\00CD\00CC\00CE\00CF\00D3\00D2\00D4\00D5\00D6\00DA\00D9\00DB\00DC\00C7\00E1\00E0\00E2\00E3\00E4\00E9\00E8\00EA\00EB\00ED\00EC\00EE\00EF\00F3\00F2\00F4\00F5\00F6\00FA\00F9\00FB\00FC\00E7', 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'));
   v_n := replace(replace(v_c, chr(183), '|'), chr(8212), '|');
   v_suf := v_n;
@@ -206,15 +221,53 @@ CREATE OR REPLACE FUNCTION public._auditoria_sem_valor(_t text)
  SET search_path TO 'public'
 AS $function$
 BEGIN
-  -- Tira de um TEXTO LIVRE (rotulo, descricao) os valores em dinheiro: simbolo de moeda + numero, palavra de dinheiro + numero, numero + palavra de moeda.
-  -- Numero solto dentro de nome ('Crinol 1,40m', '00001654/18.08') NAO e tocado. Pura.
+  -- Tira de um TEXTO LIVRE (rotulo, descricao, texto dentro de dados) os valores em dinheiro: simbolo de moeda + numero, palavra de dinheiro (ate 2 palavras no meio:
+  -- 'custo unitario 12,50', 'valor total 1200', 'preco final: 99') + numero, numero + palavra de moeda. Numero solto dentro de nome ('Crinol 1,40m', '00001654/18.08') e data
+  -- ('custo fechado em 15/12/2026') NAO sao tocados. Pura.
   IF _t IS NULL THEN
     RETURN NULL;
   END IF;
   RETURN regexp_replace(regexp_replace(regexp_replace(_t,
     '(R\$|US\$|U\$|' || chr(8364) || '|\$)\s*-?\d[0-9.,]*', '[valor oculto]', 'gi'),
-    '\m(pre[c' || chr(231) || chr(199) || ']o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\M\s*(de|do|da|para|em|:|=)?\s*-?\d[0-9.,]*', '[valor oculto]', 'gi'),
+    '\m(pre[c' || chr(231) || chr(199) || ']o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\M(\s+(de|do|da|para|em|[^[:space:][:digit:][:punct:]]{1,20})){0,2}\s*[:=]?\s*-?\d[0-9.,]*(?![0-9/])', '[valor oculto]', 'gi'),
     '-?\d[0-9.,]*\s*(reais|real|dolares|dolar|usd|brl|eur|euros)\M', '[valor oculto]', 'gi');
+END
+$function$;
+
+-- _auditoria_numjson_ok
+CREATE OR REPLACE FUNCTION public._auditoria_numjson_ok(_tabela text, _chave text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_k text;
+  v_n text;
+  v_suf text;
+BEGIN
+  -- LISTA PERMITIDA (fail closed) para um valor NUMERO ou JSON no de->para de quem nao ve custo: so passa o que esta na lista, o resto some (a regra por NOME de coluna deixava
+  -- passar dinheiro sem palavra de dinheiro no nome, ex. produtos_acabados.insumos_total). Chave de COLUNA (minuscula, sem espaco; linhas de gatilho): 'tabela.coluna' da lista
+  -- (colunas numericas e JSON das tabelas auditadas, uma a uma; o teste de deriva compara com o catalogo). Chave de ROTULO (linhas de secao/acao): o FINAL do rotulo (depois de
+  -- middle dot, travessao ou dois-pontos) na lista de contagens, consumos e quantidades; 'Grade v1 PP'/'v1 PP'; SKU ('... #1a2b3c4d') so em modelo_skus. Chave nula ou vazia = nao. Pura.
+  IF _tabela IS NULL OR _chave IS NULL OR btrim(_chave) = '' THEN
+    RETURN false;
+  END IF;
+  v_k := btrim(_chave);
+  IF v_k ~ '^[a-z_][a-z0-9_]*$' THEN
+    RETURN (_tabela || '.' || v_k) = ANY (ARRAY['artigos.largura_estimada', 'artigos.rendimento', 'artigos.rev', 'aviamentos.largura_exata', 'aviamentos.largura_exata_vazado', 'cad.deficit_corte', 'cad.proporcoes_replanejadas', 'cad.rev', 'categorias_produto.sla_oficina', 'categorias_terceirizado.ordem', 'colecoes.otb_rev', 'colecoes.plan_rev', 'controle_qualidade.datas_conserto_pos', 'controle_qualidade.fotografado_variantes', 'controle_qualidade.fotografado_variantes_pos', 'controle_qualidade.pecas_faltantes', 'controle_qualidade.pecas_incompletas', 'controle_qualidade.pecas_sem_etiqueta', 'controle_qualidade.rev', 'controle_qualidade.shooting_variantes', 'direcionamento.ecommerce', 'direcionamento.ecommerce_total', 'direcionamento.grade_real_total', 'direcionamento.loja_fisica', 'direcionamento.loja_fisica_total', 'direcionamento.real', 'direcionamento.variante_numero', 'direcionamento_lojas.grades', 'direcionamento_lojas.variante_numero', 'estoque_peca_teste_baixas.quantidade', 'estoque_tecido_baixas.quantidade', 'lancamento_opcoes.numero', 'lojas_direcionamento.ordem', 'modelo_peca_teste_mini_linhas.a_enviar', 'modelo_peca_teste_mini_linhas.b_a_enviar', 'modelo_peca_teste_mini_linhas.b_baixado', 'modelo_peca_teste_mini_linhas.b_consumo', 'modelo_peca_teste_mini_linhas.b_faltou', 'modelo_peca_teste_mini_linhas.b_fontes', 'modelo_peca_teste_mini_linhas.b_loss_percent', 'modelo_peca_teste_mini_linhas.b_necessaria', 'modelo_peca_teste_mini_linhas.consumo', 'modelo_peca_teste_mini_linhas.loss_percent', 'modelo_peca_teste_tentativas.numero', 'modelo_peca_teste_tentativas.rev', 'modelos.altura_cm', 'modelos.comprimento_cm', 'modelos.largura_cm', 'modelos.peso_kg', 'modelos.proporcoes', 'modelos.rev', 'modelos.revisao_pendente', 'modelos.versao', 'ocs_aviamento.quantidade_prazos', 'ocs_aviamento.rev', 'ocs_etiqueta.quantidade_prazos', 'ocs_etiqueta.rev', 'ocs_importado.grade_detalhe', 'ocs_importado.grade_proporcao', 'ocs_importado.qtd_total', 'ocs_importado.rev', 'ocs_importado.variantes', 'ocs_importado_itens.grade_detalhe', 'ocs_importado_itens.grade_proporcao', 'ocs_importado_itens.ordem', 'ocs_importado_itens.qtd_total', 'ocs_importado_itens.variantes', 'ocs_p_acabado.grade_detalhe', 'ocs_p_acabado.grade_proporcao', 'ocs_p_acabado.parcelas_entrega', 'ocs_p_acabado.qtd_total', 'ocs_p_acabado.rev', 'ocs_p_acabado.variantes', 'ocs_p_acabado_itens.grade_detalhe', 'ocs_p_acabado_itens.grade_proporcao', 'ocs_p_acabado_itens.ordem', 'ocs_p_acabado_itens.qtd_total', 'ocs_p_acabado_itens.variantes', 'ocs_tecido.entrada_mes', 'ocs_tecido.quantidade_prazos', 'ocs_tecido.rev', 'ordens_saida_aviamento.numero', 'ordens_saida_aviamento_itens.baixa', 'ordens_saida_aviamento_itens.reserva', 'ordens_saida_tecido.numero', 'parcelas.dias_offset', 'parcelas.numero_parcela', 'parcelas_servico.numero_parcela', 'producao_oficina.quantidade_defeito', 'producao_oficina.quantidade_enviada', 'producao_oficina.quantidade_recebida', 'producao_terceirizados.aviamentos_enviados', 'producao_terceirizados.grade_detalhe', 'producao_terceirizados.numero_parcelas', 'producao_terceirizados.quantidade_defeito', 'producao_terceirizados.quantidade_enviada', 'producao_terceirizados.quantidade_recebida', 'producao_terceirizados.rev', 'producao_terceirizados.tecidos_enviados', 'produtos_acabados.grade_proporcao', 'produtos_acabados.qtd_total', 'produtos_acabados.rev', 'produtos_importados.grade_proporcao', 'produtos_importados.peso_kg', 'produtos_importados.qtd_total', 'produtos_importados.rev', 'subcategorias1_produto.sla_oficina', 'tenant_config.campos_editaveis', 'tenant_config.confeccao_prioridade', 'tenant_config.direcionamento_leitura', 'tenant_config.direcionamento_regras', 'tenant_config.estoque_critico_aviamento', 'tenant_config.estoque_critico_threshold', 'tenant_config.etapas_acabamento', 'tenant_config.etapas_pl_kanban', 'tenant_config.etapas_pl_requisitos', 'tenant_config.explosao_requisitos', 'tenant_config.insumos_padrao', 'tenant_config.kanban_requisitos', 'tenant_config.kanban_requisitos_excecoes', 'tenant_config.kanban_transicoes', 'tenant_config.leadtime', 'tenant_config.loss_padrao', 'tenant_config.modules', 'tenant_config.pcp_etapas', 'tenant_config.ref_config', 'tenant_config.revenda_campos', 'tenant_config.revenda_kanban_colunas', 'tenant_config.revenda_kanban_requisitos', 'tenant_config.revenda_kanban_transicoes', 'tenant_config.sku_config', 'tenant_config.status_kanban', 'tenant_config.tab_labels', 'tenant_config.tamanhos_grade', 'tenant_config.tamanhos_sku', 'variantes_tecido.enderecos']);
+  END IF;
+  v_n := lower(translate(v_k, U&'\00C1\00C0\00C2\00C3\00C4\00C9\00C8\00CA\00CB\00CD\00CC\00CE\00CF\00D3\00D2\00D4\00D5\00D6\00DA\00D9\00DB\00DC\00C7\00E1\00E0\00E2\00E3\00E4\00E9\00E8\00EA\00EB\00ED\00EC\00EE\00EF\00F3\00F2\00F4\00F5\00F6\00FA\00F9\00FB\00FC\00E7', 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'));
+  v_n := replace(replace(v_n, chr(183), '|'), chr(8212), '|');
+  v_suf := v_n;
+  IF position('|' IN v_n) > 0 THEN
+    v_suf := btrim((regexp_match(v_n, '\|([^|]*)$'))[1]);
+  ELSIF position(': ' IN v_n) > 0 THEN
+    v_suf := btrim((regexp_match(v_n, ':\s([^:]*)$'))[1]);
+  END IF;
+  RETURN v_suf = ANY (ARRAY['consumo', 'perda (%)', 'qtd folhas', 'metragem planejada', 'tamanho da folha', 'a enviar', 'a separar', 'enviada (m)', 'baixada (m)', 'falta (m)', 'variantes', 'processadas', 'cads', 'metros', 'adiadas', 'erros', 'cads com falta', 'produtos novos', 'produtos relidos', 'fotos descartadas', 'fotos ausentes', 'cards enviados', 'cards pulados', 'avisos'])
+      OR v_n ~ '^(grade )?v[0-9]+ [^ ]+$'
+      OR (_tabela = 'modelo_skus' AND v_k ~ '#[0-9a-f]{8}$');
 END
 $function$;
 
@@ -230,35 +283,57 @@ DECLARE
   v_k text;
   v_v jsonb;
   v_x jsonb;
+  v_oc constant jsonb := '{"de":null,"para":null,"oculto":true}'::jsonb;
 BEGIN
-  -- Esconde os VALORES sensiveis do de->para (e da ficha do excluido: mesmo formato). A chave fica; o valor vira {"de":null,"para":null,"oculto":true}.
+  -- Esconde os VALORES sensiveis do de->para (e da ficha do excluido: mesmo formato). A chave fica; o valor vira {"de":null,"para":null,"oculto":true}. Tres crivos:
+  --   1. NOME (_auditoria_campo_sensivel): palavra de dinheiro na chave, em qualquer nivel;
+  --   2. NUMERO e JSON no 1o nivel (a chave do registro): so passam se a chave esta na LISTA PERMITIDA (_auditoria_numjson_ok); numero ou JSON de chave desconhecida = some;
+  --   3. TEXTO (qualquer nivel): o dinheiro escrito dentro do texto sai (_auditoria_sem_valor).
   -- Objetos e listas aninhados passam pelo mesmo crivo (o par {"de":..,"para":..} nao e chave de negocio). Forma desconhecida = some (fail closed). Pura.
   IF _dados IS NULL THEN
     RETURN NULL;
   END IF;
   IF _nivel >= 6 THEN
-    RETURN '{"de":null,"para":null,"oculto":true}'::jsonb;
+    RETURN v_oc;
   END IF;
   IF jsonb_typeof(_dados) = 'array' THEN
-    SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(e.v) IN ('object', 'array') THEN public._auditoria_dados_mascarados(_tabela, e.v, _nivel + 1) ELSE e.v END ORDER BY e.o), '[]'::jsonb)
+    SELECT coalesce(jsonb_agg(CASE jsonb_typeof(e.v)
+                                WHEN 'object' THEN public._auditoria_dados_mascarados(_tabela, e.v, _nivel + 1)
+                                WHEN 'array' THEN public._auditoria_dados_mascarados(_tabela, e.v, _nivel + 1)
+                                WHEN 'string' THEN to_jsonb(public._auditoria_sem_valor(e.v #>> '{}'))
+                                ELSE e.v END ORDER BY e.o), '[]'::jsonb)
       INTO v_out
       FROM jsonb_array_elements(_dados) WITH ORDINALITY AS e(v, o);
     RETURN v_out;
   END IF;
   IF jsonb_typeof(_dados) <> 'object' THEN
-    RETURN '{"de":null,"para":null,"oculto":true}'::jsonb;
+    RETURN v_oc;
   END IF;
   FOR v_k, v_v IN SELECT j.key, j.value FROM jsonb_each(_dados) AS j LOOP
     IF public._auditoria_campo_sensivel(_tabela, v_k) THEN
-      v_out := v_out || jsonb_build_object(v_k, '{"de":null,"para":null,"oculto":true}'::jsonb);
+      v_out := v_out || jsonb_build_object(v_k, v_oc);
+    ELSIF _nivel = 0
+          AND (jsonb_path_exists(v_v, 'strict $.** ? (@.type() == "number")')
+               OR jsonb_typeof(v_v) = 'array'
+               OR (jsonb_typeof(v_v) = 'object' AND EXISTS (SELECT 1 FROM jsonb_each(v_v) AS e WHERE jsonb_typeof(e.value) IN ('object', 'array'))))
+          AND NOT public._auditoria_numjson_ok(_tabela, v_k) THEN
+      v_out := v_out || jsonb_build_object(v_k, v_oc);
     ELSIF jsonb_typeof(v_v) = 'object' THEN
       IF v_v <> '{}'::jsonb AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(v_v) AS k WHERE k NOT IN ('de', 'para')) THEN
         v_x := '{}'::jsonb;
         IF v_v ? 'de' THEN
-          v_x := v_x || jsonb_build_object('de', CASE WHEN jsonb_typeof(v_v -> 'de') IN ('object', 'array') THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'de', _nivel + 1) ELSE v_v -> 'de' END);
+          v_x := v_x || jsonb_build_object('de', CASE jsonb_typeof(v_v -> 'de')
+                                                    WHEN 'object' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'de', _nivel + 1)
+                                                    WHEN 'array' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'de', _nivel + 1)
+                                                    WHEN 'string' THEN to_jsonb(public._auditoria_sem_valor(v_v ->> 'de'))
+                                                    ELSE v_v -> 'de' END);
         END IF;
         IF v_v ? 'para' THEN
-          v_x := v_x || jsonb_build_object('para', CASE WHEN jsonb_typeof(v_v -> 'para') IN ('object', 'array') THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'para', _nivel + 1) ELSE v_v -> 'para' END);
+          v_x := v_x || jsonb_build_object('para', CASE jsonb_typeof(v_v -> 'para')
+                                                      WHEN 'object' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'para', _nivel + 1)
+                                                      WHEN 'array' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'para', _nivel + 1)
+                                                      WHEN 'string' THEN to_jsonb(public._auditoria_sem_valor(v_v ->> 'para'))
+                                                      ELSE v_v -> 'para' END);
         END IF;
         v_out := v_out || jsonb_build_object(v_k, v_x);
       ELSE
@@ -266,6 +341,8 @@ BEGIN
       END IF;
     ELSIF jsonb_typeof(v_v) = 'array' THEN
       v_out := v_out || jsonb_build_object(v_k, public._auditoria_dados_mascarados(_tabela, v_v, _nivel + 1));
+    ELSIF jsonb_typeof(v_v) = 'string' THEN
+      v_out := v_out || jsonb_build_object(v_k, to_jsonb(public._auditoria_sem_valor(v_v #>> '{}')));
     ELSE
       v_out := v_out || jsonb_build_object(v_k, v_v);
     END IF;
@@ -298,8 +375,12 @@ DECLARE
   v_pref text;
   v_rot text;
 BEGIN
-  -- Descricao que quem NAO ve custo recebe: REMONTADA de acao + entidade + rotulo (sem valor), nunca o texto gravado (a _audit_acao aceita texto livre).
-  -- Unica excecao: o texto do sistema 'regerar_skus_loja' (so conta). Pura.
+  -- Descricao que quem NAO ve custo recebe. SEM ALGARISMO nenhum o texto gravado passa INTEIRO (valor em dinheiro precisa de numero: sem numero nao ha o que esconder, e o nome
+  -- do produto continua o que a pessoa escreveu). COM algarismo e REMONTADA de acao + entidade + rotulo (sem valor), nunca o texto gravado (a _audit_acao aceita texto livre).
+  -- Excecao: o texto do sistema 'regerar_skus_loja' (so conta) passa limpo de valores. Pura.
+  IF _descricao IS NOT NULL AND _descricao !~ '[0-9]' THEN
+    RETURN _descricao;
+  END IF;
   IF _acao = 'regerar_skus_loja' THEN
     RETURN public._auditoria_sem_valor(_descricao);
   END IF;
@@ -347,10 +428,12 @@ CREATE OR REPLACE FUNCTION public._auditoria_chave(_salvar_id uuid, _created_at 
  SET search_path TO 'public'
 AS $function$
 BEGIN
-  -- A chave do GRUPO: 's:<salvar_id>' (1 clique do Salvar, pode atravessar transacoes); sem salvar_id, 't:<hora em UTC com microssegundos>|<pessoa>|<loja>'
-  -- (a hora de um gravacao e a da transacao: todas as linhas dela tem a mesma). Texto estavel e comparavel (ordenar COLLATE "C"). Pura.
+  -- A chave do GRUPO: 's:<salvar_id>|<pessoa>|<loja>|<faixa>' (1 clique do Salvar, pode atravessar transacoes; a faixa e o numero da FAIXA FIXA de 30 min em que a linha caiu:
+  -- as linhas de um grupo ficam sempre a menos de 30 min da mais nova, e e isso que o cursor e a janela de leitura pressupoem; 2 pessoas ou 2 lojas com o mesmo salvar_id sao 2 grupos);
+  -- sem salvar_id, 't:<hora em UTC com microssegundos>|<pessoa>|<loja>' (a hora de uma gravacao e a da transacao: todas as linhas dela tem a mesma). Texto estavel e comparavel
+  -- (ordenar COLLATE "C"). Pura.
   IF _salvar_id IS NOT NULL THEN
-    RETURN 's:' || _salvar_id::text;
+    RETURN 's:' || _salvar_id::text || '|' || coalesce(_user_id::text, 'sistema:' || coalesce(_motivo, '-')) || '|' || coalesce(_tenant_id::text, '-') || '|' || floor(extract(epoch FROM _created_at) / 1800)::bigint::text;
   END IF;
   RETURN 't:' || to_char(_created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '|' || coalesce(_user_id::text, 'sistema:' || coalesce(_motivo, '-')) || '|' || coalesce(_tenant_id::text, '-');
 END
@@ -397,7 +480,7 @@ BEGIN
   IF _verbos IS NULL OR cardinality(_verbos) = 0 THEN
     RETURN 'editou';
   END IF;
-  FOREACH v IN ARRAY ARRAY['fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'lancou', 'desfez_lancamento', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'pagou', 'desfez_pagamento', 'recebeu', 'desmarcou_recebimento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'aprovou', 'reprovou', 'cancelou', 'verificou', 'baixou_os', 'mudou_etapa'] LOOP
+  FOREACH v IN ARRAY ARRAY['fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'lancou', 'desfez_lancamento', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'alterou_baixa', 'refez_baixa', 'pagou', 'desfez_pagamento', 'recebeu', 'desmarcou_recebimento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'aprovou', 'reprovou', 'cancelou', 'verificou', 'baixou_os', 'mudou_etapa'] LOOP
     IF v = ANY (_verbos) THEN
       RETURN v;
     END IF;
@@ -407,6 +490,67 @@ BEGIN
     RETURN v_dist[1];
   END IF;
   RETURN 'salvou';
+END
+$function$;
+
+-- _auditoria_busca_modelos
+CREATE OR REPLACE FUNCTION public._auditoria_busca_modelos(_bus text, _super boolean, _tenant uuid, _tid uuid)
+ RETURNS uuid[]
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_pat text;
+  v_ids uuid[];
+BEGIN
+  -- Os produtos que a lupa acha (REF, REF automatica, nome ou SKU parecidos com o texto): a REF exata primeiro, depois por id. Devolve NO MAXIMO 201 (a busca usa os 200 primeiros;
+  -- o 201o so existe para a tela saber que a busca foi cortada: busca_truncada). Loja: super admin ve todas (ou a pedida em _tid); os demais so a propria. Nulo = nenhum.
+  v_pat := '%' || replace(replace(replace(_bus, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  SELECT array_agg(m.id) INTO v_ids FROM (
+    SELECT mo.id
+      FROM public.modelos mo
+     WHERE (_super OR mo.tenant_id = _tenant)
+       AND (_tid IS NULL OR mo.tenant_id = _tid)
+       AND (mo.ref ILIKE v_pat OR mo.ref_auto ILIKE v_pat OR mo.nome ILIKE v_pat
+            OR EXISTS (SELECT 1 FROM public.modelo_skus s WHERE s.modelo_id = mo.id AND s.sku ILIKE v_pat))
+     ORDER BY (lower(coalesce(mo.ref, '')) = lower(_bus)) DESC, mo.id
+     LIMIT 201) AS m;
+  RETURN v_ids;
+END
+$function$;
+
+-- _auditoria_pode_loja
+CREATE OR REPLACE FUNCTION public._auditoria_pode_loja()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_t uuid;
+  v_ex boolean;
+BEGIN
+  -- Quem pode LER a Auditoria agora: a regra da 600000 (_auditoria_pode: super admin, admin da loja ou a permissao efetiva `auditoria`) MAIS a trava de loja. Super admin e admin da
+  -- loja seguem como estao. Quem so tem a permissao: ela so vale se for da LOJA ATUAL do cadastro (a excecao da pessoa em user_permissions tem de ser dessa loja; a que vem do papel,
+  -- so se o papel e a pessoa sao dessa loja). Permissao dada na loja de antes de a pessoa ser movida NAO vale na loja nova; loja nula ou inativa (uuid nulo) = nao.
+  IF NOT coalesce(public._auditoria_pode(), false) THEN
+    RETURN false;
+  END IF;
+  IF coalesce(public.is_super_admin(), false) OR coalesce(public.is_tenant_admin(), false) THEN
+    RETURN true;
+  END IF;
+  v_t := public.get_user_tenant_id();
+  IF v_uid IS NULL OR v_t IS NULL OR v_t = '00000000-0000-0000-0000-000000000000'::uuid THEN
+    RETURN false;
+  END IF;
+  SELECT up.pode_ver INTO v_ex FROM public.user_permissions up WHERE up.user_id = v_uid AND up.pagina = 'auditoria' AND up.tenant_id = v_t;
+  IF FOUND THEN
+    RETURN coalesce(v_ex, false);
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM public.users u JOIN public.papel_permissoes pp ON pp.papel_id = u.papel_id
+                  WHERE u.id = v_uid AND u.tenant_id = v_t AND pp.tenant_id = v_t AND pp.pagina = 'auditoria' AND pp.pode_ver);
 END
 $function$;
 
@@ -437,6 +581,11 @@ BEGIN
   -- tudo passa por format(%L) ou por validacao de tipo/vocabulario.
   IF jsonb_typeof(_f) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'auditoria_filtro_invalido: filtros' USING ERRCODE = 'P0001';
+  END IF;
+  -- chave de filtro que a funcao nao conhece = recusa (filtro digitado errado nao pode virar "sem filtro" e mostrar tudo); areas/verbos vazios = todos
+  SELECT k INTO v_x FROM jsonb_object_keys(_f) AS k WHERE k <> ALL (ARRAY['busca', 'user_id', 'de', 'ate', 'verbos', 'areas', 'tenant_id', 'mostrar_sistema']) ORDER BY k LIMIT 1;
+  IF v_x IS NOT NULL THEN
+    RAISE EXCEPTION 'auditoria_filtro_invalido: %', left(regexp_replace(v_x, '[^ -~]', '?', 'g'), 40) USING ERRCODE = 'P0001';
   END IF;
   -- sem loja ativa (loja nula ou o uuid nulo do helper): quem NAO e super admin nao enxerga NADA (falha fechado; a regra decide por "e super admin", nunca por "a loja veio nula")
   IF NOT coalesce(_super, false) AND (_tenant IS NULL OR _tenant = '00000000-0000-0000-0000-000000000000'::uuid) THEN
@@ -496,10 +645,10 @@ BEGIN
     END IF;
     SELECT array_agg(x) INTO v_vs FROM jsonb_array_elements_text(_f -> 'verbos') AS x;
     IF v_vs IS NOT NULL THEN
-      IF EXISTS (SELECT 1 FROM unnest(v_vs) AS x WHERE x <> ALL (ARRAY['criou', 'editou', 'excluiu', 'salvou', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'lancou', 'desfez_lancamento', 'fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'mudou_etapa', 'aprovou', 'reprovou', 'recebeu', 'cancelou', 'desmarcou_recebimento', 'pagou', 'desfez_pagamento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'verificou', 'baixou_os'])) THEN
+      IF EXISTS (SELECT 1 FROM unnest(v_vs) AS x WHERE x <> ALL (ARRAY['criou', 'editou', 'excluiu', 'salvou', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'lancou', 'desfez_lancamento', 'fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'mudou_etapa', 'aprovou', 'reprovou', 'recebeu', 'cancelou', 'desmarcou_recebimento', 'pagou', 'desfez_pagamento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'verificou', 'baixou_os', 'alterou_baixa', 'refez_baixa'])) THEN
         RAISE EXCEPTION 'auditoria_filtro_invalido: verbos' USING ERRCODE = 'P0001';
       END IF;
-      v_w := v_w || format('public._auditoria_verbo_ef(a.verbo, a.acao, a.tabela, a.dados) = ANY (%L::text[])', v_vs);
+      v_w := v_w || format('(a.verbo = ANY (%1$L::text[]) OR (a.verbo IS NULL AND public._auditoria_verbo_ef(NULL, a.acao, a.tabela, a.dados) = ANY (%1$L::text[])))', v_vs);
     END IF;
   END IF;
   -- areas
@@ -522,15 +671,7 @@ BEGIN
       RAISE EXCEPTION 'auditoria_busca_curta: minimo de 3 caracteres' USING ERRCODE = 'P0001';
     END IF;
     v_pat := '%' || replace(replace(replace(v_bus, '\', '\\'), '%', '\%'), '_', '\_') || '%';
-    SELECT array_agg(m.id) INTO v_mids FROM (
-      SELECT mo.id
-        FROM public.modelos mo
-       WHERE (_super OR mo.tenant_id = _tenant)
-         AND (v_tid IS NULL OR mo.tenant_id = v_tid)
-         AND (mo.ref ILIKE v_pat OR mo.ref_auto ILIKE v_pat OR mo.nome ILIKE v_pat
-              OR EXISTS (SELECT 1 FROM public.modelo_skus s WHERE s.modelo_id = mo.id AND s.sku ILIKE v_pat))
-       ORDER BY (lower(coalesce(mo.ref, '')) = lower(v_bus)) DESC, mo.id
-       LIMIT 200) AS m;
+    v_mids := (public._auditoria_busca_modelos(v_bus, _super, _tenant, v_tid))[1:200];
     v_txt := format('(coalesce(a.rotulo, '''') || chr(31) || coalesce(a.descricao, '''')) ILIKE %L', v_pat);
     IF _mask THEN
       v_txt := v_txt || format(' AND (coalesce(public._auditoria_sem_valor(public._auditoria_rotulo_ef(a.rotulo, a.descricao)), '''') || chr(31) || coalesce(public._auditoria_descricao_segura(a.acao, a.entidade, public._auditoria_rotulo_ef(a.rotulo, a.descricao), a.descricao), '''')) ILIKE %L', v_pat);
@@ -594,7 +735,8 @@ DECLARE
   v_fmt constant text := 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"';
 BEGIN
   -- FASE 2 da pagina: as linhas dos grupos escolhidos, ja montadas em jsonb (1 objeto por grupo). A mascara de custo vale aqui (dados, ficha do excluido, descricao,
-  -- rotulo); so as primeiras _cap linhas de cada grupo vao na lista (qtd e a conta real). Devolve o TEXTO do SELECT (uma coluna jsonb).
+  -- rotulo); so as primeiras _cap linhas de cada grupo vao na lista (qtd e a conta real). O verbo do grupo sai de UMA agregacao por grupo (vg, MATERIALIZED: com estatistica velha o plano
+  -- refazia a agregacao a cada linha, quadratico num grupo de 10 mil linhas), nunca de um array por linha. `oculto` = um valor de `dados` foi escondido; `descricao_resumida` = a frase foi remontada. Devolve o TEXTO do SELECT (uma coluna jsonb).
   IF _lo IS NOT NULL AND _lo > '-infinity'::timestamptz THEN
     v_w := v_w || format(' AND a.created_at >= %L::timestamptz', _lo);
   END IF;
@@ -619,17 +761,21 @@ WITH r AS (
 r2 AS (
   SELECT r.*,
          row_number() OVER (PARTITION BY r.chave ORDER BY r.created_at DESC, r.id) AS rn,
-         count(*) OVER (PARTITION BY r.chave) AS cnt,
-         public._auditoria_verbo_grupo(array_agg(r.verbo_ef) OVER (PARTITION BY r.chave)) AS verbo_grupo
+         count(*) OVER (PARTITION BY r.chave) AS cnt
     FROM r
    WHERE r.chave = ANY (%2$L::text[])
 ),
+vg AS MATERIALIZED (
+  SELECT r2.chave, public._auditoria_verbo_grupo(array_agg(DISTINCT r2.verbo_ef)) AS verbo_grupo
+    FROM r2
+   GROUP BY r2.chave
+),
 r3 AS (
-  SELECT r2.*,
+  SELECT r2.*, vg.verbo_grupo,
          CASE WHEN r2.rn > %4$s THEN NULL WHEN %3$L::boolean THEN public._auditoria_sem_valor(r2.rotulo_ef) ELSE r2.rotulo_ef END AS rotulo_out,
          CASE WHEN r2.rn > %4$s THEN NULL WHEN %3$L::boolean THEN public._auditoria_dados_mascarados(r2.tabela, r2.dados) ELSE r2.dados END AS dados_out,
          CASE WHEN r2.rn > %4$s THEN NULL WHEN %3$L::boolean THEN public._auditoria_descricao_segura(r2.acao, r2.entidade, r2.rotulo_ef, r2.descricao) ELSE r2.descricao END AS desc_out
-    FROM r2
+    FROM r2 JOIN vg ON vg.chave = r2.chave
 )
 SELECT coalesce(jsonb_agg(g.j ORDER BY g.quando DESC, g.chave COLLATE "C" DESC), '[]'::jsonb)
   FROM (
@@ -652,7 +798,8 @@ SELECT coalesce(jsonb_agg(g.j ORDER BY g.quando DESC, g.chave COLLATE "C" DESC),
                  'id', x.id, 'quando', to_char(x.created_at AT TIME ZONE 'UTC', %5$L), 'acao', x.acao, 'entidade', x.entidade, 'tabela', x.tabela, 'registro_id', x.registro_id,
                  'descricao', x.desc_out, 'dados', x.dados_out, 'verbo', x.verbo_ef, 'area', x.area, 'rotulo', x.rotulo_out, 'modelo_id', x.modelo_ef, 'origem', x.origem_ef,
                  'motivo', x.motivo, 'user_id', x.user_id, 'user_nome', x.pessoa_nome, 'tenant_id', x.tenant_id,
-                 'oculto', (%3$L::boolean AND (x.dados_out IS DISTINCT FROM x.dados OR x.desc_out IS DISTINCT FROM x.descricao))
+                 'oculto', (%3$L::boolean AND x.dados_out IS DISTINCT FROM x.dados),
+                 'descricao_resumida', (%3$L::boolean AND x.desc_out IS DISTINCT FROM x.descricao)
                ) ORDER BY x.created_at DESC, x.id) FILTER (WHERE x.rn <= %4$s), '[]'::jsonb)
            ) AS j
       FROM r3 x
@@ -675,7 +822,13 @@ DECLARE
   v_n integer;
   v_cq timestamp with time zone;
   v_cc text;
+  v_ct timestamp with time zone;
   v_where text;
+  v_where2 text;
+  v_bus text;
+  v_tid uuid;
+  v_ocultas boolean := false;
+  v_trunc boolean := false;
   v_ub timestamp with time zone;
   v_hi timestamp with time zone;
   v_lo timestamp with time zone;
@@ -696,25 +849,49 @@ BEGIN
   -- Leitura da Auditoria POR GRUPO (1 clique do Salvar, ou o mesmo instante+pessoa+loja), do mais novo ao mais antigo, com cursor estavel. Quem pode: _auditoria_pode()
   -- (super admin, admin da loja ou "Ver Auditoria"); fora disso 42501. Loja: super admin ve tudo (filtro tenant_id opcional); os demais SO a propria loja (linha sem loja nunca).
   -- Quem nao e admin e nao ve custo recebe os valores de custo/preco ocultos (dados, ficha do excluido, descricao, rotulo e busca). Janela do clique (salvar_id): as linhas de um
-  -- mesmo clique ficam a ate 30 minutos umas das outras. Pagina limitada tambem por linhas (5.000; o grupo nunca e cortado ao meio; ao menos 1 grupo).
-  IF NOT coalesce(public._auditoria_pode(), false) THEN
+  -- mesmo clique ficam a menos de 30 minutos umas das outras (faixa fixa na chave do grupo). Pagina limitada tambem por linhas (5.000; o grupo nunca e cortado ao meio; ao menos 1 grupo).
+  -- Cursor {q, c, t}: q/c = onde parou; t = o TOPO da 1a pagina (a maior hora): as paginas seguintes so leem ate ele, e linha que chega no meio do caminho nao desloca grupo nenhum.
+  -- sistema_ocultas = ha linha automatica escondida com os mesmos filtros; busca_truncada = a busca por produto achou mais de 200 produtos e usou so os 200 primeiros.
+  IF NOT coalesce(public._auditoria_pode_loja(), false) THEN
     RAISE EXCEPTION 'sem_permissao_ver: auditoria' USING ERRCODE = '42501';
   END IF;
   v_super := coalesce(public.is_super_admin(), false);
   v_tenant := public.get_user_tenant_id();
   v_mask := NOT (v_super OR coalesce(public.is_tenant_admin(), false) OR coalesce(public._pode_ver_custos(), false));
   IF NOT v_super AND (v_tenant IS NULL OR v_tenant = '00000000-0000-0000-0000-000000000000'::uuid) THEN
-    RETURN jsonb_build_object('grupos', '[]'::jsonb, 'proximo_cursor', NULL, 'mascarado', v_mask);
+    RETURN jsonb_build_object('grupos', '[]'::jsonb, 'proximo_cursor', NULL, 'mascarado', v_mask, 'sistema_ocultas', false, 'busca_truncada', false);
   END IF;
   v_n := least(greatest(coalesce(_limite, 50), 1), 500);
   IF _cursor IS NOT NULL AND jsonb_typeof(_cursor) <> 'null' THEN
-    IF jsonb_typeof(_cursor) <> 'object' OR nullif(_cursor ->> 'c', '') IS NULL OR NOT pg_input_is_valid(coalesce(_cursor ->> 'q', ''), 'timestamptz') THEN
+    IF jsonb_typeof(_cursor) <> 'object' OR nullif(_cursor ->> 'c', '') IS NULL OR NOT pg_input_is_valid(coalesce(_cursor ->> 'q', ''), 'timestamptz')
+       OR (nullif(_cursor ->> 't', '') IS NOT NULL AND NOT pg_input_is_valid(_cursor ->> 't', 'timestamptz')) THEN
       RAISE EXCEPTION 'auditoria_cursor_invalido' USING ERRCODE = 'P0001';
     END IF;
     v_cq := (_cursor ->> 'q')::timestamptz;
     v_cc := _cursor ->> 'c';
+    IF nullif(_cursor ->> 't', '') IS NOT NULL THEN
+      v_ct := (_cursor ->> 't')::timestamptz;
+    END IF;
+    -- fim do calendario ou 'infinity' dariam 22008 na conta da janela: a hora do cursor tem de estar num intervalo razoavel
+    IF v_cq < '1900-01-01'::timestamptz OR v_cq > '9000-01-01'::timestamptz OR v_ct < '1900-01-01'::timestamptz OR v_ct > '9000-01-01'::timestamptz THEN
+      RAISE EXCEPTION 'auditoria_cursor_invalido' USING ERRCODE = 'P0001';
+    END IF;
   END IF;
   v_where := public._auditoria_where(coalesce(_filtros, '{}'::jsonb), v_super, v_tenant, v_mask);
+  -- as linhas escondidas por serem automaticas (mesmos filtros, sem a regra que esconde o 'sistema'); so ha o que avisar quando o filtro esconde o sistema
+  IF lower(coalesce(_filtros ->> 'mostrar_sistema', 'false')) = 'false' AND lower(coalesce(btrim(_filtros ->> 'user_id'), '')) <> 'sistema' THEN
+    v_where2 := public._auditoria_where(coalesce(_filtros, '{}'::jsonb) || '{"mostrar_sistema": true}'::jsonb, v_super, v_tenant, v_mask);
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.audit_log a WHERE %s AND (a.origem = ''sistema'' OR (a.origem IS NULL AND a.user_id IS NULL)))', v_where2) INTO v_ocultas;
+  END IF;
+  -- a busca por produto usa os 200 primeiros; se ha mais, a tela precisa saber
+  v_bus := nullif(btrim(_filtros ->> 'busca'), '');
+  IF v_bus IS NOT NULL THEN
+    v_tid := CASE WHEN v_super THEN nullif(btrim(_filtros ->> 'tenant_id'), '')::uuid END;
+    v_trunc := coalesce(cardinality(public._auditoria_busca_modelos(v_bus, v_super, v_tenant, v_tid)), 0) > 200;
+  END IF;
+  IF v_ct IS NOT NULL THEN
+    v_where := v_where || format(' AND a.created_at <= %L::timestamptz', v_ct);
+  END IF;
   v_ub := coalesce(v_cq, now());
   v_hi := CASE WHEN v_cq IS NULL THEN 'infinity'::timestamptz ELSE v_cq + interval '30 minutes' END;
   FOR v_i IN 1 .. 6 LOOP
@@ -731,7 +908,7 @@ BEGIN
     EXIT WHEN cardinality(v_chaves) > v_n;
   END LOOP;
   IF cardinality(v_chaves) = 0 THEN
-    RETURN jsonb_build_object('grupos', '[]'::jsonb, 'proximo_cursor', NULL, 'mascarado', v_mask);
+    RETURN jsonb_build_object('grupos', '[]'::jsonb, 'proximo_cursor', NULL, 'mascarado', v_mask, 'sistema_ocultas', v_ocultas, 'busca_truncada', v_trunc);
   END IF;
   FOR v_i IN 1 .. least(cardinality(v_chaves), v_n) LOOP
     IF v_k > 0 AND v_acum + least(v_qtds[v_i], v_cap) > v_orc THEN
@@ -744,8 +921,14 @@ BEGIN
   EXECUTE v_sql INTO v_grupos;
   IF cardinality(v_chaves) > v_k THEN
     v_next := jsonb_build_object('q', to_char(v_quandos[v_k] AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), 'c', v_chaves[v_k]);
+    -- o topo da 1a pagina viaja em todas as seguintes (cursor antigo, sem t, segue sem teto)
+    IF v_cq IS NULL THEN
+      v_next := v_next || jsonb_build_object('t', to_char(v_quandos[1] AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
+    ELSIF v_ct IS NOT NULL THEN
+      v_next := v_next || jsonb_build_object('t', to_char(v_ct AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
+    END IF;
   END IF;
-  RETURN jsonb_build_object('grupos', coalesce(v_grupos, '[]'::jsonb), 'proximo_cursor', v_next, 'mascarado', v_mask);
+  RETURN jsonb_build_object('grupos', coalesce(v_grupos, '[]'::jsonb), 'proximo_cursor', v_next, 'mascarado', v_mask, 'sistema_ocultas', v_ocultas, 'busca_truncada', v_trunc);
 END
 $function$;
 
@@ -765,7 +948,7 @@ DECLARE
 BEGIN
   -- As pessoas que aparecem na Auditoria (o filtro "Pessoa"): so quem tem registro na loja (removidos incluidos: o nome vem da propria linha), e o "Sistema" se houver
   -- registro automatico. Mesma regra de loja de auditoria_listar: super admin ve todas (ou a loja pedida); os demais SO a propria. Varredura "pulando" pelo indice (loja, pessoa).
-  IF NOT coalesce(public._auditoria_pode(), false) THEN
+  IF NOT coalesce(public._auditoria_pode_loja(), false) THEN
     RAISE EXCEPTION 'sem_permissao_ver: auditoria' USING ERRCODE = '42501';
   END IF;
   v_super := coalesce(public.is_super_admin(), false);
@@ -839,6 +1022,8 @@ REVOKE EXECUTE ON FUNCTION public._auditoria_campo_sensivel(text,text) FROM PUBL
 GRANT EXECUTE ON FUNCTION public._auditoria_campo_sensivel(text,text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._auditoria_sem_valor(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._auditoria_sem_valor(text) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._auditoria_numjson_ok(text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._auditoria_numjson_ok(text,text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._auditoria_dados_mascarados(text,jsonb,integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._auditoria_dados_mascarados(text,jsonb,integer) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._auditoria_rotulo_ef(text,text) FROM PUBLIC, anon, authenticated;
@@ -855,6 +1040,10 @@ REVOKE EXECUTE ON FUNCTION public._auditoria_verbo_ef(text,text,text,jsonb) FROM
 GRANT EXECUTE ON FUNCTION public._auditoria_verbo_ef(text,text,text,jsonb) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._auditoria_verbo_grupo(text[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._auditoria_verbo_grupo(text[]) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._auditoria_busca_modelos(text,boolean,uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._auditoria_busca_modelos(text,boolean,uuid,uuid) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._auditoria_pode_loja() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._auditoria_pode_loja() TO service_role;
 REVOKE EXECUTE ON FUNCTION public._auditoria_where(jsonb,boolean,uuid,boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._auditoria_where(jsonb,boolean,uuid,boolean) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer) FROM PUBLIC, anon, authenticated;
@@ -875,21 +1064,24 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
-      ('public._auditoria_campo_sensivel(text,text)', 'f354464a997b3d61a91b4ad4b52d4449', '_auditoria_campo_sensivel'),
-      ('public._auditoria_sem_valor(text)', '098a59667acf8fedaa82908f99e1f161', '_auditoria_sem_valor'),
-      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '1b6c20791b51ec77ca9e88414dc88177', '_auditoria_dados_mascarados'),
+      ('public._auditoria_campo_sensivel(text,text)', '603f7775eecab6da9b4bdb9b9dcfb117', '_auditoria_campo_sensivel'),
+      ('public._auditoria_sem_valor(text)', '6015d8b07910c3ae76e698e50fd41c40', '_auditoria_sem_valor'),
+      ('public._auditoria_numjson_ok(text,text)', '1f3a33d954cb328b28f2df9bb5e8bfb5', '_auditoria_numjson_ok'),
+      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '9fa66f4d249d319e2fd0daf70a3dd992', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),
-      ('public._auditoria_descricao_segura(text,text,text,text)', '0f9a0dd8f9d97a4a864678f2b43d8163', '_auditoria_descricao_segura'),
+      ('public._auditoria_descricao_segura(text,text,text,text)', '200b6e979a9117e1a2d8d70d266eb9ac', '_auditoria_descricao_segura'),
       ('public._auditoria_origem_ef(text,uuid)', '82c514c73786cc117e91f0d64434e027', '_auditoria_origem_ef'),
       ('public._auditoria_pessoa_nome(uuid,text,text,text,text)', 'b17a9580cfcf02b8d059a731287f92bb', '_auditoria_pessoa_nome'),
-      ('public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)', '866f573c94fe1fc939d60366fc0ccd9e', '_auditoria_chave'),
+      ('public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)', '076e8caa0deb7ed4d527893ef811c0bf', '_auditoria_chave'),
       ('public._auditoria_verbo_ef(text,text,text,jsonb)', '8ad42d761e8daf02791b8a3bf6d21506', '_auditoria_verbo_ef'),
-      ('public._auditoria_verbo_grupo(text[])', '0831cf92981523ef65af49c43e82c4e7', '_auditoria_verbo_grupo'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '7636f2a6203180c4d82d1f7261db3c7a', '_auditoria_where'),
+      ('public._auditoria_verbo_grupo(text[])', 'b3faff98bf58ffcac51d8e05d575ccb3', '_auditoria_verbo_grupo'),
+      ('public._auditoria_busca_modelos(text,boolean,uuid,uuid)', 'c0cdca5648f3657097f64422b1182c26', '_auditoria_busca_modelos'),
+      ('public._auditoria_pode_loja()', '58cb0d3d4a38dc2cf3548a1d72d75811', '_auditoria_pode_loja'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '0baee379c7df50313d4135225f6d64fe', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
-      ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '7307e976065fab5f53a30136e3148160', '_auditoria_sql_linhas'),
-      ('public.auditoria_listar(jsonb,jsonb,integer)', 'b9505e5919b560d1fd48b3ce00a04fc7', 'auditoria_listar'),
-      ('public.auditoria_pessoas(uuid)', '9684d2518098168ee24ec61eafa6c875', 'auditoria_pessoas'),
+      ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '328513ff0eb4b4afef848a2c4bf0e6a3', '_auditoria_sql_linhas'),
+      ('public.auditoria_listar(jsonb,jsonb,integer)', '67306c6e65933479a6b64829f869e43f', 'auditoria_listar'),
+      ('public.auditoria_pessoas(uuid)', '996d490cefbf8243ef0869a850033e70', 'auditoria_pessoas'),
       ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
