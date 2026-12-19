@@ -11,6 +11,23 @@ export function textoGradeDesfeitaPeloLacre(a: { produto?: string | null; porNom
   return `${sujeito}: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.`;
 }
 
+// ── Salvar em LOTE do produto comprado: lacre + outro erro ──────────────────────────────────────────────────────────────────
+/**
+ * No Salvar em lote, um produto pode ser recusado por LACRE e outro ter um erro de verdade. O `onError` mostra um erro só; se fosse o do lacre, o outro ficava escondido. Devolve os dois quando há
+ * os dois (`outra` = o primeiro erro comum que NÃO foi revertido na tela — quem foi revertido já avisou), senão `null` (o fluxo de sempre).
+ */
+export function falhasMistasDoLote(erros: readonly unknown[], ehLacre: (e: unknown) => boolean): { lacre: unknown; outra: unknown } | null {
+  const iLacre = erros.findIndex(ehLacre);
+  const iOutra = erros.findIndex((e) => !ehLacre(e) && !(e as { revertidoLocal?: boolean } | null)?.revertidoLocal);
+  return iLacre >= 0 && iOutra >= 0 ? { lacre: erros[iLacre], outra: erros[iOutra] } : null;
+}
+
+/** Produto lacrado com a soma das variantes diferente da Qtd total (dado antigo): "Redistribuir por peso" e a correção à mão estão travados — a saída é reabrir o lacrado. */
+export function textoSomaNaoBateLacrado(a: { nome: string; soma: number; total: number; porNome?: string | null }): string {
+  const quem = (a.porNome ?? "").trim() ? ` por ${(a.porNome ?? "").trim()}` : "";
+  return `A soma das variantes (${a.soma}) não bate com a Qtd total (${a.total}) de "${a.nome}". O produto está lacrado${quem} e a grade não pode ser alterada: reabra o lacrado para acertar a grade.`;
+}
+
 // ── Excluir o card (Plan. Tecido › "Limpar slot" de um card já criado) ─────────────────────────────────────────────────────
 // Card de produto lacrado não se exclui (o banco recusa com `lacrado_card_excluir`, 42501). A tela desabilita o caminho com esta dica; se o lacre chegar depois de o diálogo abrir, a recusa
 // do banco vira esta mesma frase e nada some da tela.

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ArrowLeft, BrushCleaning, ChevronRight, ClipboardList, CopyPlus, PanelLeft, Plus, ShoppingCart, Users } from "lucide-react";
 import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { lacreDaLinha } from "@/lib/lacrado";
-import { aplicarLacreNoMerge, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
+import { aplicarLacreNoMerge, falhasMistasDoLote, textoGradeDesfeitaPeloLacre, textoSomaNaoBateLacrado } from "@/lib/lacrado-telas";
 import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -824,8 +824,11 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
   // produto desde que eu o carreguei; reconciliado por `reconciliarProdutoP0409` (acima).
   const salvarUmProduto = async (p0: ProdutoDraft) => {
     if (!variantesBatemComTotal(p0)) {
+      // Lacrado (M5 da revisão): produto fechado não deixa "Redistribuir por peso" nem corrigir à mão — o aviso aponta a saída de verdade (reabrir o lacrado).
       throw erroValidacao(
-        `A soma das variantes (${somaPecas(p0)}) precisa bater com a Qtd total (${p0.qtd_total}) de "${p0.nome}" — use "Redistribuir por peso" ou corrija manualmente.`,
+        p0.modeloLacre?.lacrado
+          ? textoSomaNaoBateLacrado({ nome: p0.nome, soma: somaPecas(p0), total: p0.qtd_total, porNome: p0.modeloLacre.porNome })
+          : `A soma das variantes (${somaPecas(p0)}) precisa bater com a Qtd total (${p0.qtd_total}) de "${p0.nome}" — use "Redistribuir por peso" ou corrija manualmente.`,
       );
     }
     // Integração (F4) — Fix round 1 (I-1/M-3, ruling da revisão) — espelha `salvarUmProduto` do
@@ -968,6 +971,11 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       const lista = produtosParaSalvar(drafts ?? [], baseline, chaveDirty);
       const invalidas = lista.filter((p) => !variantesBatemComTotal(p));
       if (invalidas.length > 0) {
+        // Lacrado (M5): o produto FECHADO com a soma errada não tem como ser corrigido na tela — o texto dele vem primeiro e aponta a saída (reabrir o lacrado).
+        const fechadas = invalidas.filter((p) => p.modeloLacre?.lacrado);
+        if (fechadas.length > 0) {
+          throw erroValidacao(fechadas.map((p) => textoSomaNaoBateLacrado({ nome: p.nome, soma: somaPecas(p), total: p.qtd_total, porNome: p.modeloLacre?.porNome })).join(" "));
+        }
         throw erroValidacao(
           `A soma das variantes precisa bater com a Qtd total antes de salvar — use "Redistribuir por peso" ou corrija manualmente em: ${invalidas.map((p) => p.nome).join(", ")}.`,
         );
@@ -990,6 +998,13 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       // lote já foram revertidos — nesse caso o toast do revert já avisou algo, então não faz falta o
       // genérico (mesma lógica do L-4, só espalhada por MAIS de um produto agora).
       const realFalha = outrasFalhas.find((r) => !(r.reason as any)?.revertidoLocal) ?? outrasFalhas[0];
+      // Lacrado (M3 da revisão): um produto recusado por LACRE e OUTRO com erro de verdade no mesmo lote — o `onError` só mostra um; o do lacre sai aqui (e a lista é relida), o outro segue pelo `onError`.
+      const mista = falhasMistasDoLote(outrasFalhas.map((r) => r.reason), (e) => !!mensagemLacrado(e));
+      if (mista) {
+        toast.error(mensagemErro(mista.lacre, "Erro ao salvar."));
+        void qc.invalidateQueries({ queryKey: ["produtos-acabados", colecaoId] });
+        throw mista.outra;
+      }
       if (outrasFalhas.length > 0) throw realFalha.reason;
       return { totalConflitos: falhasP0409.length };
     },
