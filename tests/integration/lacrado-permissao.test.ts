@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LACRADO_ARQ, LACRADO_MD5, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado, voltaLacradoSePreciso } from "./lacrado-helpers";
+import { LACRADO_ARQ, LACRADO_MD5, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado, voltaLacradoSePreciso, voltaLacradoDepoisDe } from "./lacrado-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -331,8 +331,11 @@ describe.skipIf(!RODA)("Lacrado — permissão com delegação (469000) - banco"
 
   it("8) o _down da 469000 RECUSA enquanto fechar_lacrado/reabrir_lacrado existirem (nada muda); depois do _down da 470000 volta; 2ª vez = no-op; ida de novo = mesmos md5", async () => {
     await withTx(async (c) => {
+      await voltaLacradoDepoisDe(c, "470000"); // estado "SÓ até a 470000": com o 64º inteiro vivo (480000/500000/510000 por cima) o `_down` da 470000 que este caso aplica recusa (LIFO); no 63º é no-op
       await aplicaLacrado(c, "470000");
       expect(await lacradoViva(c, "470000")).toBe(true);
+      expect(await lacradoViva(c, "480000")).toBe(false);
+      expect(await lacradoViva(c, "510000")).toBe(false);
       const e = await tenta(c, DOWN);
       expect(e).not.toBeNull();
       expect(e!.code).toBe("P0001");

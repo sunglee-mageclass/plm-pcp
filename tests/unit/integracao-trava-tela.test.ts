@@ -1618,7 +1618,8 @@ describe("Tarefa 5 — Produto Acabado: toggle 'Tamanho em' no card", () => {
     const iDirtySave = s.indexOf("if (dirty) await onSalvarProduto(produto);");
     expect(iGuard).toBeGreaterThan(-1);
     expect(iGuard).toBeLessThan(iDirtySave);
-    expect(s).toMatch(/disabled=\{!!produto\.modelo_id \|\| criandoCard \|\| conflitoPendente\}/);
+    // O leitor (`somenteLeitura`) também desabilita o item: o popover abre num Portal, fora do fieldset de leitura.
+    expect(s).toMatch(/disabled=\{somenteLeitura \|\| !!produto\.modelo_id \|\| criandoCard \|\| conflitoPendente\}/);
   });
   it("Fix round (L-3): colabPath namespaced por card ('card:<id>:tamanho_tipo')", () => {
     expect(s).toMatch(/colabPath=\{`card:\$\{produto\.id\}:tamanho_tipo`\}/);

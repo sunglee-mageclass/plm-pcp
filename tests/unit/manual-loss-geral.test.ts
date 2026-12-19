@@ -114,7 +114,7 @@ describe("Manual — Explosão › Como usar: a quantidade necessária conta a p
     const a = ajuda(EXP, "como-usar", "conferencia");
     expect(a).toMatch(/chegam à Explosão vêm vazios/);
     // exceção real do estoque de insumo (revenda/importado saem pelas peças recebidas até o envio ao PCP): a regra "só o informado baixa" não pode ser dita sem ela
-    expect(a).toMatch(/insumo de um produto de revenda ou importado sai do estoque pelas peças recebidas, até o envio para o PCP/);
+    expect(a).toMatch(/insumo de um produto de revenda ou importado sai do estoque pelas peças recebidas, sem contar a perda, até o envio para o PCP/);
     expect(a).toMatch(/já estava preenchido/);
   });
 

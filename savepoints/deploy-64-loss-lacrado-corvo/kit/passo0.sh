@@ -67,10 +67,19 @@ fi
 # ---- as TRAVAS do 64º (cada uma manda PARAR) ----
 LOSSG="$(resultado "$OUT" lossg)"; GRANTS="$(resultado "$OUT" grants)"; CHAVE="$(resultado "$OUT" chave_lacrado)"
 PARES=""
-[ "$LOSSG" != "PARE" ]  || PARES="$PARES
-  - Loss geral: a baixa de aviamento MUDARIA para linha de produto que já foi ao corte (ou há linha de CAD cortado com a quantidade em branco): a 440000 recusaria. Resolva ANTES (lista de linhas acima)."
+if [ "$LOSSG" = "PARE" ]; then
+  _lg_nulos="$(resultado "$OUT" lossg_nulos_em_cad_cortado)"; _lg_mud="$(resultado "$OUT" lossg_baixa_mudaria)"; _lg_ant="$(resultado "$OUT" lossg_baixa_antiga)"; _lg_nov="$(resultado "$OUT" lossg_baixa_nova)"
+  PARES="$PARES
+  - Loss geral (a 440000 recusaria; o dono decide ANTES, nada disto é decidido pelo kit):"
+  case "$_lg_nulos" in ""|0) ;; *) PARES="$PARES
+      * $_lg_nulos linha(s) VAZIA(S) (NULL = ninguém conferiu) em CAD JÁ CORTADO (aviamento 'a separar' ou insumo 'a enviar'): a regra nova baixaria 0 nelas. Lista (b) do Passo 0. O DONO decide o que digitar (0 ou o número) e a equipe preenche na tela. Se a linha é de aviamento COM planejada > 0, ela também está na lista (a) e o ./manter-estoque.sh a resolve (grava a planejada = mantém o estoque de hoje, se o dono decidir manter); se a planejada é 0, ou se é insumo, o script NÃO resolve: só a tela." ;; esac
+  case "$_lg_mud" in ""|0) ;; *) PARES="$PARES
+      * $_lg_mud linha(s) de aviamento de CAD cortado cuja BAIXA de estoque MUDARIA (lista (a) do Passo 0). ROTEIRO (README, PASSO 1b): (1) leve a lista ao dono ANTES — ./manter-estoque.sh --lista salva a lista completa e dá o CÓDIGO dela; o padrão é MANTER o estoque de hoje, mas ELE decide; (2) na janela do deploy, depois do ./backup.sh e com ninguém usando a Explosão: ./manter-estoque.sh --aplica <CÓDIGO> (só roda se a lista for a MESMA que o dono viu); (3) rode ./passo0.sh de novo (baixa_mudaria tem de ser 0) e então ./ida.sh." ;; esac
+  if [ "$_lg_ant" != "$_lg_nov" ] && { [ -z "$_lg_mud" ] || [ "$_lg_mud" = "0" ]; }; then PARES="$PARES
+      * a soma da baixa de aviamento de CAD cortado pela conta antiga ($_lg_ant) é diferente da conta nova ($_lg_nov), sem linha na lista: avise o controlador (não é coisa para forçar)."; fi
+fi
 [ "$GRANTS" != "PARE" ] || PARES="$PARES
-  - porta direta de escrita aberta ($(resultado "$OUT" portas_abertas)): quem escreve nas tabelas do Lacrado/pedido SEM passar pelo sistema contornaria a trava: a 510000 recusaria."
+  - porta direta de escrita aberta ($(resultado "$OUT" portas_abertas)): quem escreve nas tabelas do Lacrado/pedido SEM passar pelo sistema contornaria a trava (anon/PUBLIC em qualquer coluna, authenticated na tabela inteira, OU authenticated numa coluna SOLTA de grade/pedido da OC; só mix_id/modelo_id de produtos_acabados/produtos_importados são aceitas): a 510000 recusaria. A lista \"Quais\" (tabela, papel, privilégio/coluna) está na seção F2 da saída do Passo 0 acima."
 [ "$CHAVE" != "PARE" ]  || PARES="$PARES
   - a chave de permissão criacao_planejamento:fechar_lacrado já foi concedida ($(resultado "$OUT" chave_lacrado_linhas) linha(s)) antes de a delegação existir: a 469000 recusaria."
 if [ -n "$PARES" ]; then
@@ -101,6 +110,9 @@ echo "  OK    portas diretas de escrita nas tabelas travadas: $(n portas_abertas
 if ge1 "$(n grants_outros_papeis)"; then
   echo "  AVISO $(n grants_outros_papeis) outro(s) papel(is) do banco (fora authenticated/anon/PUBLIC) têm escrita direta nas tabelas travadas: eles NÃO passam pela trava. Confira que são só postgres/service_role/serviço do sistema."
 fi
+if ge1 "$(n grants_coluna_authenticated)"; then
+  echo "  AVISO authenticated tem escrita direta SÓ POR COLUNA em $(n grants_coluna_authenticated) coluna(s) INOFENSIVAS CONHECIDAS (mix_id/modelo_id de produtos_acabados/produtos_importados; lista \"Colunas com escrita direta SÓ POR COLUNA\" acima). Qualquer OUTRA coluna solta de authenticated nas tabelas da OC/grade já seria PARAR (porta aberta)."
+fi
 case "$CHAVE" in
   OK)   echo "  OK    ninguém recebeu a chave de permissão criacao_planejamento:fechar_lacrado antes da hora." ;;
   INFO) echo "  AVISO a chave criacao_planejamento:fechar_lacrado tem $(n chave_lacrado_linhas) linha(s): a 469000 já foi aplicada, então é o uso normal da delegação." ;;
@@ -111,11 +123,16 @@ if ge1 "$(n lacrado_com_pedido_aberto)"; then
   echo "        => produto Lacrado com pedido aberto: depois do 64º a grade pedida dele fica TRAVADA; confirme com o dono que é isso mesmo (lista nos dados acima)."
 fi
 if ge1 "$(n vazias_fora_de_cad_cortado)"; then
-  echo "  AVISO linhas VAZIAS na Explosão (fora de CAD cortado): $(n vazias_fora_de_cad_cortado). Depois do 64º, enviar com linha vazia fica BLOQUEADO: quem tiver linha vazia vai ter de preencher ou apagar antes de enviar."
+  echo "  AVISO linhas VAZIAS na Explosão (fora de CAD cortado): $(n vazias_fora_de_cad_cortado). Depois do 64º, enviar com linha vazia fica BLOQUEADO: quem tiver linha vazia vai ter de preencher ou apagar antes de enviar. ATENÇÃO À JANELA: a partir da 420000 (na ida) até o SITE NOVO entrar, no site ANTIGO essa linha vazia IMPEDE SALVAR e ENVIAR aquela Explosão — se este número for maior que zero, mande preencher ANTES da ida."
 else
   echo "  OK    linhas vazias na Explosão (fora de CAD cortado): $(n vazias_fora_de_cad_cortado)."
 fi
-echo "  AVISO linhas com planejada > 0 e 'a separar' = 0 em CAD NÃO cortado: $(n lossg_zero_com_planejada_nao_cortado) (a 440000 passa a tratar o 0 como valor digitado); lojas com requisito 'separar/enviar preenchido': $(n lossg_lojas_com_requisito)."
+echo "  AVISO linhas com planejada > 0 e 'a separar' = 0 em CAD NÃO cortado: $(n lossg_zero_com_planejada_nao_cortado) (a 440000 passa a tratar o 0 como valor digitado)."
+if ge1 "$(n kanban_sep_env_colunas)"; then
+  echo "  AVISO kanban: $(n kanban_sep_env_lojas) loja(s) / $(n kanban_sep_env_colunas) coluna(s) (lista na seção F4 acima) usam a condição 'separar_enviar_preenchido'. Depois da 450000, o card com TUDO vazio ou 0 na Explosão NÃO cumpre essa condição: avise essas lojas (aviso à equipe no README). Só informação, não impede a ida."
+else
+  echo "  OK    nenhuma loja/coluna do kanban usa a condição 'separar_enviar_preenchido' (lojas=$(n kanban_sep_env_lojas); colunas=$(n kanban_sep_env_colunas))."
+fi
 echo "  OK    dados hoje: $(n lojas) loja(s); $(n modelos) card(s); $(n kanban_hist) movimento(s) de kanban; $(n audit_log) registro(s) de auditoria; $(n ocs_tecido) OC(s) de tecido; $(n vagas_plan_tecido) vaga(s) e $(n materiais_plan_tecido) material(is) do Plan. Tecido; $(n tenant_config) config(s) de loja; $(n modelo_grades) grade(s); $(n cad_aviamentos) aviamento(s) e $(n cad_etiquetas) insumo(s) de CAD; $(n oc_pa_itens) item(ns) de OC de revenda e $(n oc_pi_itens) de importado."
 # horário calmo: as migrations 400000, 460000, 470000, 480000 e 510000 pegam trava de tabela por instantes (lock_timeout; 55P03 = nada muda, o kit repete)
 CONS="$(n consultas_ativas)"; LONG="$(n transacoes_longas)"; A15="$(n auditoria_15min)"; A1H="$(n auditoria_1h)"

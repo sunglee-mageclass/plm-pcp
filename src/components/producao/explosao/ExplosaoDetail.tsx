@@ -10,12 +10,13 @@
  * NÃO mostra grade, aviamentos, etiquetas, nem permite editar CAD completo.
  * Usa CadEditor apenas para impressão e leitura de dados.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { AlertTriangle, ArrowLeft, ImageIcon, Pencil, Printer, RotateCcw, Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useReadOnly } from "@/components/RequirePermission";
+import { BotaoLeitura, BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 import {
   PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO,
   PREFIXO_EXPLOSAO_SEM_CONFERENCIA,
@@ -141,6 +142,25 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
   aviBlob: "Aviamentos a separar",
   etiBlob: "Insumos a enviar",
 };
+
+/**
+ * "Voltar" do rodapé da Explosão. Quem EDITA tem o <Button> de sempre. Quem só VÊ a página (Debugger 64º, NAV-A1 S3) estava PRESO no card: o Sheet embrulha tudo num
+ * `<fieldset disabled>` (`ui/sheet.tsx`) — o Voltar ficava morto e, no celular, o × também não existe (a rota o esconde). Para esse leitor o Voltar é `BotaoLeitura`
+ * (`div role="button"`, que nenhum fieldset desabilita; `shared/leitura-navegavel.tsx`, C-056). SÓ navega: nenhum controle que grava vira `BotaoLeitura`.
+ */
+function BotaoVoltar({ somenteLeitura, onVoltar, className, rotulo, icone = false, children }: {
+  somenteLeitura: boolean; onVoltar: () => void; className?: string; rotulo?: string; icone?: boolean; children: ReactNode;
+}) {
+  const size = icone ? "icon" : "sm";
+  if (somenteLeitura) {
+    return (
+      <BotaoLeitura variant="outline" size={size} className={className} aria-label="Voltar" title={rotulo} onAtivar={onVoltar}>{children}</BotaoLeitura>
+    );
+  }
+  return (
+    <Button variant="outline" size={size} className={className} title={rotulo} aria-label={rotulo} onClick={onVoltar}>{children}</Button>
+  );
+}
 
 export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: Props) {
   const qc = useQueryClient();
@@ -927,8 +947,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     return false;
   };
 
-  // A Explosão só edita metragem por variante — usa a RPC ESTREITA salvar_explosao_metragem,
-  // que atualiza APENAS cad_tecido_variantes.metragem_enviada/quantidade_folhas. NÃO chamar
+  // A Explosão só edita metragem por variante — vai na RPC única `salvar_explosao`,
+  // que dos tecidos atualiza APENAS cad_tecido_variantes.metragem_enviada/quantidade_folhas. NÃO chamar
   // salvar_cad_completo daqui: aquela RPC substitui TUDO e, com grade/aviamento/etiqueta vazios,
   // os APAGAVA (bug 1+4). A grade continua read-only na tela, sem ir no payload.
   const buildVariantesPayload = () =>
@@ -940,8 +960,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       })),
     );
 
-  // "A separar" do aviamento por aviamento×variante (estado por grupo p/ o RPC estreito
-  // salvar_explosao_aviamento_separar — atualiza APENAS cad_aviamentos.quantidade_separar).
+  // "A separar" do aviamento por aviamento×variante (estado por grupo, na mesma RPC
+  // `salvar_explosao`, que dos aviamentos atualiza APENAS cad_aviamentos.quantidade_separar).
   // Grupo SEM linha no CAD não entra (não há onde gravar até o card ser salvo no Planejamento). `quantidade_separar: null` vai como null (vazio ≠ 0);
   // `fmt: 2` = site que distingue vazio de 0 (a RPC recusa a aba velha em grupo vazio).
   const buildAviamentoSepararPayload = () =>
@@ -1055,6 +1075,11 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
   // --- enviar para PCP (corte) ---
   // Salva a tela inteira e baixa o estoque numa RPC só (salvar_explosao, _enviar: true).
+  // Trava SÍNCRONA de envio em curso (Debugger 64º, NAV-A1 S2): clique duplo na janela de confirmação mandava 2 `salvar_explosao`; a 2ª voltava P0409 (o `_rev_base`
+  // já era velho) e aparecia o aviso falso "Alguém salvou esta Explosão agora". O estado do React (`isPending`, `confirmEnviarOpen`) só chega depois do 2º clique,
+  // então a trava é um ref: liga ao confirmar e só solta quando abre uma NOVA confirmação (`handleEnviar`) — não no fim do envio: se o erro voltar antes de a janela
+  // acabar de fechar (animação de saída), o 2º clique no mesmo botão ainda cairia aqui. Conflito de verdade com outra pessoa segue avisando e a confirmação seguinte manda de novo.
+  const enviandoRef = useRef(false);
   const enviarCorte = useMutation({
     mutationFn: async () => {
       if (!cadRow?.id) throw new Error("CAD não carregado");
@@ -1144,6 +1169,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Confirmação ANTES da baixa — sempre (Enviar E Reenviar), com o resumo do que vai baixar.
   // Total zero é bloqueado no próprio dialog (sem botão de confirmar).
   const handleEnviar = () => {
+    enviandoRef.current = false; // nova confirmação: libera a trava da anterior (o Enviar já fica desabilitado enquanto um envio está em curso)
     setTentouEnviar(true); // a partir da 1ª tentativa, as linhas vazias ficam âmbar
     // Linha sem conferência e a tela travada (ex.: depois do Salvar): quem PODE editar já volta à edição, para as linhas ficarem âmbar e o botão "Usar planejada"
     // estar lá quando o diálogo fechar (o diálogo manda usá-lo). NÃO liga em card já enviado (o lápis é o caminho), para quem só lê, sem o CAD carregado ou com envio em curso.
@@ -1182,7 +1208,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 garante a Ficha de Corte sempre na direita. */}
             <div className="ml-auto flex items-center gap-3 shrink-0">
               <UnsavedIndicator show={seeded && dirty} className="shrink-0" />
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => printWithImages()} disabled={falhaCarga}>
+              {/* Quem só VÊ segue SEM a Ficha de Corte (o dono ainda vai decidir): `|| somenteLeitura` deixa isso explícito — não depende do fieldset do Sheet. */}
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => printWithImages()} disabled={falhaCarga || somenteLeitura}>
                 <Printer className="h-4 w-4 mr-1.5" />
                 Ficha de Corte
               </Button>
@@ -1220,9 +1247,16 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               <div className="text-xs text-muted-foreground mt-0.5">
                 {[modelo?.colecao, modelo?.cat_p?.nome, modelo?.linha?.nome, modelo?.estilista?.nome].filter(Boolean).join(" · ")}
                 {" — "}
-                <button type="button" className="text-primary hover:underline" onClick={() => setMaisDetalhes((v) => !v)}>
-                  {maisDetalhes ? "menos detalhes" : "mais detalhes"}
-                </button>
+                {somenteLeitura ? (
+                  // quem só VÊ: abrir/recolher é leitura — `span role="button"` (nenhum fieldset o desabilita; C-056). Quem edita segue com o <button> de sempre.
+                  <BotaoNavegacao como="span" data-testid="explosao-mais-detalhes" className="text-primary hover:underline" onAtivar={() => setMaisDetalhes((v) => !v)} aria-expanded={maisDetalhes}>
+                    {maisDetalhes ? "menos detalhes" : "mais detalhes"}
+                  </BotaoNavegacao>
+                ) : (
+                  <button type="button" className="text-primary hover:underline" onClick={() => setMaisDetalhes((v) => !v)}>
+                    {maisDetalhes ? "menos detalhes" : "mais detalhes"}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1249,9 +1283,16 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         {falhaCarga && (
           <Card role="alert" className="p-5 space-y-3 border-destructive/50 bg-destructive/5 text-sm">
             <p className="text-destructive font-medium">Não foi possível carregar os dados.</p>
-            <Button type="button" variant="outline" size="sm" disabled={recarregando} onClick={tentarDeNovo}>
-              <RotateCcw className="h-4 w-4 mr-2" /> {recarregando ? "Tentando…" : "Tentar de novo"}
-            </Button>
+            {/* "Tentar de novo" só RELÊ (nenhuma gravação): quem só VÊ a página também precisa dele — `BotaoLeitura` vive dentro do fieldset de leitura do Sheet (C-056). */}
+            {somenteLeitura ? (
+              <BotaoLeitura variant="outline" size="sm" desabilitado={recarregando} onAtivar={tentarDeNovo}>
+                <RotateCcw className="h-4 w-4 mr-2" /> {recarregando ? "Tentando…" : "Tentar de novo"}
+              </BotaoLeitura>
+            ) : (
+              <Button type="button" variant="outline" size="sm" disabled={recarregando} onClick={tentarDeNovo}>
+                <RotateCcw className="h-4 w-4 mr-2" /> {recarregando ? "Tentando…" : "Tentar de novo"}
+              </Button>
+            )}
           </Card>
         )}
         {!falhaCarga && (<>
@@ -1310,10 +1351,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       <div className="shrink-0 border-t bg-background p-3 no-print">
         {/* Desktop */}
         <div className="hidden sm:flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onClose ?? onEnviado}>
+          <BotaoVoltar somenteLeitura={somenteLeitura} onVoltar={() => (onClose ?? onEnviado)()}>
             <ArrowLeft className="h-4 w-4 mr-1" />
             Voltar
-          </Button>
+          </BotaoVoltar>
           <Button
             variant="outline"
             size="sm"
@@ -1360,16 +1401,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
         {/* Mobile — barra única, icon-only (aria-label + title). */}
         <div className="flex sm:hidden items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-11 w-11 shrink-0"
-            title="Voltar"
-            aria-label="Voltar"
-            onClick={onClose ?? onEnviado}
-          >
+          <BotaoVoltar somenteLeitura={somenteLeitura} icone className="h-11 w-11 shrink-0" rotulo="Voltar" onVoltar={() => (onClose ?? onEnviado)()}>
             <ArrowLeft className="h-4 w-4" />
-          </Button>
+          </BotaoVoltar>
           <Button
             variant="outline"
             size="icon"
@@ -1519,6 +1553,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             {!nadaASeparar && faltam.length === 0 && (
               <AlertDialogAction
                 onClick={() => {
+                  if (enviandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está na tela fechando): um envio só
+                  enviandoRef.current = true;
                   setConfirmEnviarOpen(false);
                   enviarCorte.mutate();
                 }}

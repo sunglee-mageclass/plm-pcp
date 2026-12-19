@@ -15,7 +15,7 @@
  * Fonte = `modelo_aviamentos` (BOM), pois é onde a variante do aviamento é preenchida.
  * A ÚNICA coluna editável é "A separar/enviar" (gate `editing`, mesmo lápis do painel) —
  * espelha o `metragem_enviada` do tecido; grava em `cad_aviamentos.quantidade_separar` por
- * aviamento×variante (RPC `salvar_explosao_aviamento_separar`). Aviamento legado SEM variante
+ * aviamento×variante (RPC `salvar_explosao`). Aviamento legado SEM variante
  * aparece como linha "Sem variante" — nunca some; editá-la grava na(s) entrada(s) sem variante.
  */
 import { Package } from "lucide-react";

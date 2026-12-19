@@ -1,8 +1,9 @@
 -- Lacrado: a grade PEDIDA da OC do produto COMPRADO (Acabado e Importado) fica travada no banco quando o card do produto esta lacrado (Task 2B do plano
 -- docs/superpowers/plans/2026-12-18-lacrado-fechar-trava-grade.md; decisao do dono de 18/dez, 13h55: "se estiver lacrado, isso nao deve ser editavel"; D4, D6,
 -- D11, D12, D13, D14, D15). Para mudar o pedido, e preciso reabrir o lacrado. Continuam livres: recebida, defeito, recebimento, valores, status e a grade real.
+-- Acrescimo de 19/dez (achado do teste de navegador do 64o): o produto comprado com card LACRADO tambem NAO se exclui (nem sem OC, nem pelo super admin): item (D) abaixo.
 -- NENHUMA funcao existente e redefinida (nem _salvar_oc_*_itens_core, _receber_item_oc_*_core, _fazer_pedido_*_core, _vincular_oc_*_core, _excluir_oc_*_core,
--- _salvar_produto_*_core, _limpar_produto_*_core): so gatilhos novos, na mesma linha da 480000 (so auth.uid(), funcoes DEFINER, auxiliares sem EXECUTE).
+-- _excluir_produto_*_core, _salvar_produto_*_core, _limpar_produto_*_core): so gatilhos novos, na mesma linha da 480000 (so auth.uid(), funcoes DEFINER, auxiliares sem EXECUTE).
 -- ============================== O QUE FICA TRAVADO (D12, D13, D14) ==============================
 --   (A) ITEM DA OC (ocs_p_acabado_itens e ocs_importado_itens): fn_lacrado_oc_item('pa'|'pi') + trg_aab_lacrado_pedido, BEFORE INSERT OR UPDATE OR DELETE por linha.
 --       Compara so as PECAS PEDIDAS (_lacrado_pedida_canon de grade_detalhe + qtd_total); recebida, defeito, status, datas, NF, responsavel, valores, desconto,
@@ -27,6 +28,16 @@
 --       lacrado. fn_lacrado_variantes_depois (CONSTRAINT TRIGGER trg_zy_lacrado_var_depois, AFTER I/U/D por linha, DEFERRABLE INITIALLY DEFERRED, mesmo molde do
 --       trg_zz_integracao_trava_var): no COMMIT, retrato nao nulo e canon de agora diferente = 42501 'lacrado_grade_travada' (a transacao inteira cai). Depois de conferir,
 --       SEMPRE apaga a chave daquele produto (o retrato vale por conferencia; nao fica preso de uma chamada para a outra). Cor e peso da variante sao neutros (D11a).
+--   (D) EXCLUSAO DO PRODUTO (produtos_acabados e produtos_importados): fn_lacrado_produto_excluir + trg_aab_lacrado_produto_excluir, BEFORE DELETE por linha (tgtype 11), SECURITY DEFINER,
+--       no molde da fn_lacrado_card_excluir da 480000. Com JWT (auth.uid() presente) e o card ligado ao produto (modelo_id) LACRADO = 42501 'lacrado_card_excluir' (o mesmo codigo e o mesmo texto da
+--       tela de excluir o card: "Este produto esta fechado (Lacrado)... Reabra o lacrado para excluir"), DETAIL = nome de quem lacrou (vazio no lacrado antigo), HINT = nome do produto. Vale tambem
+--       para o super admin (D15) e para produto SEM OC (com OC o _excluir_produto_*_core ja recusa antes: "Desvincule a OC"). Produto sem card (modelo_id nulo) e card aberto passam; reaberto volta a
+--       excluir. O card e lido pela _lacrado_card da 480000 (FOR KEY SHARE, D6): o Fechar que chega depois espera este DELETE; o DELETE que chega depois do Fechar ve o lacre. Card de OUTRA loja
+--       para quem nao e super admin recusa com DETAIL e HINT vazios (falha fechado). Sem JWT passa: migration, psql, service_role, cron; o wipe da loja (reset_loja/excluir_loja) roda em
+--       session_replication_role = replica e nem dispara gatilho de usuario. Nome do gatilho (trg_aab_...) fica ANTES do trg_zz_integracao_trava: card lacrado E integravel = sai primeiro o lacre;
+--       reaberto, sai 'integracao_travado: excluir'. Nenhuma funcao existente e redefinida: _excluir_produto_acabado_core/_excluir_produto_importado_core (os UNICOS que apagam produto, via DELETE
+--       em produtos_*, e o cliente nao tem DELETE na tabela) seguem como estao. Outros caminhos que tirariam o produto do card lacrado ja estavam fechados: limpar_produto (recusa produto com card),
+--       soltar/trocar o modelo_id (fn_lacrado_produto, item B), excluir o card (trg_aab_lacrado_card_excluir da 480000) e excluir a OC (o item da OC, item A; excluir a OC nao apaga o produto).
 --   Quem fica de fora de proposito (D11): trocar so a COR de uma variante mantendo as quantidades; item avulso e produto sem card (nao ha card para olhar); pedido que ja
 --   era diferente da grade do card na hora do lacre (congela como esta). Escrita sem JWT (migration, psql, service_role, cron) passa em todos os gatilhos: o criterio e
 --   auth.uid(), que atravessa funcao DEFINER, e nao ha ramo current_user.
@@ -42,16 +53,17 @@
 --       (falha fechado, como a _lacrado_card da 480000): o gatilho recusa com DETAIL e HINT vazios.
 -- ============================== FATO MEDIDO NA COPIA (18/dez) ==============================
 -- authenticated e anon NAO tem INSERT/UPDATE/DELETE nas 6 tabelas (itens e cabecalhos da OC de PA e PI, variantes de PA e PI); em produtos_acabados/produtos_importados o
--- UPDATE do cliente e so nas colunas mix_id e modelo_id. A escrita direta cai em 42501 'permission denied for table' ANTES de qualquer gatilho (D15). Esta migration RECUSA
+-- UPDATE do cliente e so nas colunas mix_id e modelo_id e o DELETE nao existe. A escrita direta cai em 42501 'permission denied for table' ANTES de qualquer gatilho (D15). Esta migration RECUSA
 -- (P0001) se esse privilegio reabrir; tests/integration/lacrado-pedido.test.ts tem o mesmo anti-drift e manda rever a D12 e a D15.
--- TRAVAS MEDIDAS por pg_locks na copia (txn revertida): o CREATE TRIGGER desta migration toma SHARE ROW EXCLUSIVE SO nas 6 tabelas (ocs_p_acabado_itens, ocs_importado_itens,
+-- TRAVAS MEDIDAS por pg_locks na copia (txn revertida; tests/integration/lacrado-excluir-comprado.test.ts mede de novo os 2 gatilhos do item D): o CREATE TRIGGER desta migration toma SHARE ROW EXCLUSIVE SO nas 6 tabelas (ocs_p_acabado_itens, ocs_importado_itens,
 -- produtos_acabados, produtos_importados, produto_acabado_variantes, produto_importado_variantes) e em NENHUMA tabela de auth, storage ou realtime (diferente do DROP TRIGGER em
 -- modelos do P-137). Ja o DROP TRIGGER do _down_drop toma ACCESS EXCLUSIVE nas 6 E em 23 tabelas de auth (16), storage (5) e realtime (2) ate o COMMIT: so o _down_drop, em horario
 -- calmo; o FREIO (_down) nao pega trava de tabela e basta para liberar a pedida.
 -- ============================== TRAVA / HORARIO ==============================
--- CREATE TRIGGER pega SHARE ROW EXCLUSIVE em cada uma das 6 tabelas ate o COMMIT (bloqueia ESCRITA nelas, nao as leituras): HORARIO CALMO. lock_timeout 1500ms + ate 3
+-- CREATE TRIGGER pega SHARE ROW EXCLUSIVE em cada uma das 6 tabelas ate o COMMIT (bloqueia ESCRITA nelas, nao as leituras): HORARIO CALMO. Os 2 gatilhos de exclusao (item D) ficam em produtos_acabados e
+-- produtos_importados, que ja estao entre as 6: nenhuma tabela nova. Reaplicada sobre um banco que ja tem a 510000 sem o item D, esta migration so cria esses 2 gatilhos (trava so nessas 2 tabelas). lock_timeout 1500ms + ate 3
 -- tentativas por gatilho dentro do proprio arquivo (1s entre elas), em 55P03 (lock_not_available) e em 40P01 (deadlock_detected): esgotadas as 3, o erro sobe e NADA muda (um unico
--- BEGIN...COMMIT), e so rodar de novo. Ordem dos gatilhos = a ordem em que os gravadores tocam as tabelas (item da OC, depois produto, depois variantes), medida nas RPCs vivas. Reaplicar com tudo no lugar NAO toma
+-- BEGIN...COMMIT), e so rodar de novo. Ordem dos gatilhos = a ordem em que os gravadores tocam as tabelas (item da OC, depois produto [UPDATE e, depois, DELETE], depois variantes), medida nas RPCs vivas. Reaplicar com tudo no lugar NAO toma
 -- trava nenhuma (cada passo so age se falta). Aplicar: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ORDEM ==============================
 -- Aplicacao: 20261231469000 -> 470000 -> 480000 -> 500000 -> 510000 (esta). Volta LIFO: 510000_down (FREIO) -> 500000_down -> 480000_down -> 470000_down -> 469000_down. O
@@ -62,8 +74,8 @@
 -- Guarda: a 470000 (fechar_lacrado e a _lacrado_grade_canon no texto dela) e a 480000 (_lacrado_card e fn_lacrado_grade) tem de estar VIVAS; as 6 tabelas sem escrita do
 -- cliente; cada funcao desta migration tem de estar AUSENTE, no texto DEPOIS ou, a de gatilho, no texto NEUTRO que o _down deixa (ida -> volta -> ida). Texto estranho = P0001
 -- 'lacrado510_dep: ...' e NADA muda. Gatilho existente e divergente (desabilitado, outra funcao/evento/argumento) = P0001; sem DROP TRIGGER na ida.
--- Volta: supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql (FREIO: as 4 funcoes de gatilho viram passa-direto, sem trava de tabela) e
--- ..._down_drop.sql (opcional, DEPOIS, horario calmo: DROP dos 8 gatilhos e das 8 funcoes).
+-- Volta: supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql (FREIO: as 5 funcoes de gatilho viram passa-direto, sem trava de tabela) e
+-- ..._down_drop.sql (opcional, DEPOIS, horario calmo: DROP dos 10 gatilhos e das 9 funcoes).
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -119,7 +131,8 @@ BEGIN
       ('public.fn_lacrado_oc_item()',              'bbaadc0f2adb9300420e0699b2ff61a8',        'd2b904e0ea639afa508c5ee856f02036'),
       ('public.fn_lacrado_produto()',              'c10da222e1ac1b2ece6c3a526f289693',        'b2c6044a44f24773d2db8fdead9ed75c'),
       ('public.fn_lacrado_variantes_antes()',      '584d672e1d202e2c92197141134462ac',      '3628fbece10613bf3ed90e9590215750'),
-      ('public.fn_lacrado_variantes_depois()',     '63aa0e08289361fae00d5b12ef9e391a',     '1a936a4bad501c4b54eaf4ab2ab3ebff')
+      ('public.fn_lacrado_variantes_depois()',     '63aa0e08289361fae00d5b12ef9e391a',     '1a936a4bad501c4b54eaf4ab2ab3ebff'),
+      ('public.fn_lacrado_produto_excluir()',      'cf18e6300f554cd8ddb96b5547bb23bc',      'd84f182ef564bdbb62c16d59d1df5249')
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -489,7 +502,35 @@ BEGIN
 END;
 $function$;
 
--- grants (invariante 9: revogar dos TRES): as 4 auxiliares e as 4 funcoes de gatilho; a grade canonica do card ja nasceu revogada na 470000 e fica assim
+-- (9) o gatilho da EXCLUSAO do produto comprado: produto cujo card esta lacrado nao se exclui (DEFINER; criterio auth.uid()). Molde: fn_lacrado_card_excluir da 480000.
+CREATE OR REPLACE FUNCTION public.fn_lacrado_produto_excluir()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_estado text;
+  v_nome text;
+BEGIN
+  -- sem JWT (migration, psql, service_role, cron): passa. O wipe da loja roda em replica e nem dispara gatilho. O criterio e auth.uid(), que atravessa funcao DEFINER.
+  -- Produto sem card nao tem lacre para olhar: passa.
+  IF auth.uid() IS NULL OR OLD.modelo_id IS NULL THEN
+    RETURN OLD;
+  END IF;
+  -- O card do produto, lido com a trava de linha FOR KEY SHARE (quem chega depois de um Fechar enxerga o lacre; o Fechar que chega depois espera este DELETE).
+  -- Nome de quem lacrou e do produto so saem para quem e da mesma loja do card ou super admin; card de OUTRA loja recusa com DETAIL e HINT vazios (falha fechado).
+  SELECT k.estado, k.por_nome INTO v_estado, v_nome FROM public._lacrado_card(OLD.modelo_id) AS k;
+  IF v_estado = 'lacrado' THEN
+    RAISE EXCEPTION 'lacrado_card_excluir' USING ERRCODE = '42501', DETAIL = coalesce(v_nome, ''), HINT = coalesce(OLD.nome, '');
+  ELSIF v_estado = 'outra_loja' THEN
+    RAISE EXCEPTION 'lacrado_card_excluir' USING ERRCODE = '42501', DETAIL = '', HINT = '';
+  END IF;
+  RETURN OLD;
+END;
+$function$;
+
+-- grants (invariante 9: revogar dos TRES): as 4 auxiliares e as 5 funcoes de gatilho; a grade canonica do card ja nasceu revogada na 470000 e fica assim
 REVOKE EXECUTE ON FUNCTION public._lacrado_pedida_canon(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._lacrado_prop_canon(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._lacrado_card_grade_canon(uuid) FROM PUBLIC, anon, authenticated;
@@ -498,8 +539,9 @@ REVOKE EXECUTE ON FUNCTION public.fn_lacrado_oc_item() FROM PUBLIC, anon, authen
 REVOKE EXECUTE ON FUNCTION public.fn_lacrado_produto() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.fn_lacrado_variantes_antes() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.fn_lacrado_variantes_depois() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_lacrado_produto_excluir() FROM PUBLIC, anon, authenticated;
 
--- os 8 gatilhos: guarda DEFINITION-AWARE (tgtype 31 = ROW+BEFORE+INSERT+DELETE+UPDATE; 19 = ROW+BEFORE+UPDATE; 29 = ROW+AFTER+I/D/U adiado), 3 tentativas por gatilho
+-- os 10 gatilhos: guarda DEFINITION-AWARE (tgtype 31 = ROW+BEFORE+INSERT+DELETE+UPDATE; 19 = ROW+BEFORE+UPDATE; 11 = ROW+BEFORE+DELETE; 29 = ROW+AFTER+I/D/U adiado), 3 tentativas por gatilho
 -- com lock_timeout de 1500ms, sem DROP TRIGGER na ida.
 DO $trg$
 DECLARE
@@ -518,13 +560,17 @@ BEGIN
          $q$CREATE TRIGGER trg_aab_lacrado_produto BEFORE UPDATE ON public.produtos_acabados FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_produto()$q$),
       (4, 'produtos_importados',          'trg_aab_lacrado_produto',    'fn_lacrado_produto',          19, NULL::bytea,          0,
          $q$CREATE TRIGGER trg_aab_lacrado_produto BEFORE UPDATE ON public.produtos_importados FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_produto()$q$),
-      (5, 'produto_acabado_variantes',    'trg_aab_lacrado_var_antes',  'fn_lacrado_variantes_antes',  31, NULL::bytea,          0,
+      (5, 'produtos_acabados',            'trg_aab_lacrado_produto_excluir', 'fn_lacrado_produto_excluir', 11, NULL::bytea,     0,
+         $q$CREATE TRIGGER trg_aab_lacrado_produto_excluir BEFORE DELETE ON public.produtos_acabados FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_produto_excluir()$q$),
+      (6, 'produtos_importados',          'trg_aab_lacrado_produto_excluir', 'fn_lacrado_produto_excluir', 11, NULL::bytea,     0,
+         $q$CREATE TRIGGER trg_aab_lacrado_produto_excluir BEFORE DELETE ON public.produtos_importados FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_produto_excluir()$q$),
+      (7, 'produto_acabado_variantes',    'trg_aab_lacrado_var_antes',  'fn_lacrado_variantes_antes',  31, NULL::bytea,          0,
          $q$CREATE TRIGGER trg_aab_lacrado_var_antes BEFORE INSERT OR DELETE OR UPDATE ON public.produto_acabado_variantes FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_variantes_antes()$q$),
-      (6, 'produto_importado_variantes',  'trg_aab_lacrado_var_antes',  'fn_lacrado_variantes_antes',  31, NULL::bytea,          0,
+      (8, 'produto_importado_variantes',  'trg_aab_lacrado_var_antes',  'fn_lacrado_variantes_antes',  31, NULL::bytea,          0,
          $q$CREATE TRIGGER trg_aab_lacrado_var_antes BEFORE INSERT OR DELETE OR UPDATE ON public.produto_importado_variantes FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_variantes_antes()$q$),
-      (7, 'produto_acabado_variantes',    'trg_zy_lacrado_var_depois',  'fn_lacrado_variantes_depois', 29, NULL::bytea,          0,
+      (9, 'produto_acabado_variantes',    'trg_zy_lacrado_var_depois',  'fn_lacrado_variantes_depois', 29, NULL::bytea,          0,
          $q$CREATE CONSTRAINT TRIGGER trg_zy_lacrado_var_depois AFTER INSERT OR DELETE OR UPDATE ON public.produto_acabado_variantes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_variantes_depois()$q$),
-      (8, 'produto_importado_variantes',  'trg_zy_lacrado_var_depois',  'fn_lacrado_variantes_depois', 29, NULL::bytea,          0,
+      (10, 'produto_importado_variantes', 'trg_zy_lacrado_var_depois',  'fn_lacrado_variantes_depois', 29, NULL::bytea,          0,
          $q$CREATE CONSTRAINT TRIGGER trg_zy_lacrado_var_depois AFTER INSERT OR DELETE OR UPDATE ON public.produto_importado_variantes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_variantes_depois()$q$)
     ) AS x(ord, tabela, nome, funcao, tipo, args, nargs, ddl) ORDER BY x.ord LOOP
     SELECT
@@ -560,7 +606,7 @@ BEGIN
 END
 $trg$;
 
--- Pos-condicao: md5 das 8 funcoes, ACL (nenhuma executavel por anon/PUBLIC/authenticated), DEFINER onde deve (e so onde deve), search_path, 1 assinatura por nome e os 8 gatilhos.
+-- Pos-condicao: md5 das 9 funcoes, ACL (nenhuma executavel por anon/PUBLIC/authenticated), DEFINER onde deve (e so onde deve), search_path, 1 assinatura por nome e os 10 gatilhos.
 DO $pos$
 DECLARE
   r record;
@@ -574,7 +620,8 @@ BEGIN
       ('public.fn_lacrado_oc_item()',                'fn_lacrado_oc_item',           'bbaadc0f2adb9300420e0699b2ff61a8',      true),
       ('public.fn_lacrado_produto()',                'fn_lacrado_produto',           'c10da222e1ac1b2ece6c3a526f289693',      true),
       ('public.fn_lacrado_variantes_antes()',        'fn_lacrado_variantes_antes',   '584d672e1d202e2c92197141134462ac',    true),
-      ('public.fn_lacrado_variantes_depois()',       'fn_lacrado_variantes_depois',  '63aa0e08289361fae00d5b12ef9e391a',   true)
+      ('public.fn_lacrado_variantes_depois()',       'fn_lacrado_variantes_depois',  '63aa0e08289361fae00d5b12ef9e391a',   true),
+      ('public.fn_lacrado_produto_excluir()',        'fn_lacrado_produto_excluir',   'cf18e6300f554cd8ddb96b5547bb23bc',    true)
     ) AS x(sig, nome, md5_depois, definer) LOOP
     v_oid := to_regprocedure(r.sig);
     IF v_oid IS NULL THEN
@@ -603,6 +650,8 @@ BEGIN
       ('ocs_importado_itens',         'trg_aab_lacrado_pedido',    'fn_lacrado_oc_item',          31),
       ('produtos_acabados',           'trg_aab_lacrado_produto',   'fn_lacrado_produto',          19),
       ('produtos_importados',         'trg_aab_lacrado_produto',   'fn_lacrado_produto',          19),
+      ('produtos_acabados',           'trg_aab_lacrado_produto_excluir', 'fn_lacrado_produto_excluir', 11),
+      ('produtos_importados',         'trg_aab_lacrado_produto_excluir', 'fn_lacrado_produto_excluir', 11),
       ('produto_acabado_variantes',   'trg_aab_lacrado_var_antes', 'fn_lacrado_variantes_antes',  31),
       ('produto_importado_variantes', 'trg_aab_lacrado_var_antes', 'fn_lacrado_variantes_antes',  31),
       ('produto_acabado_variantes',   'trg_zy_lacrado_var_depois', 'fn_lacrado_variantes_depois', 29),

@@ -3,6 +3,8 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { useReadOnly } from "@/components/RequirePermission";
+import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
 import { UnsavedChangesGuard, useUnsavedGuard } from "./UnsavedChangesGuard";
 
 /** O `requestClose` do guarda de "alterações não salvas" do shell, entregue aos filhos (o rodapé de cada OC mora neles). */
@@ -13,12 +15,24 @@ const FecharComGuardaCtx = createContext<(() => void) | null>(null);
  * sem alteração fecha direto) — como o × e o Esc. Fora de um shell cai no `onClose`. NUNCA `onClick={onClose}` direto no Voltar de uma OC
  * (Debugger C-032: o Voltar fechava a OC e perdia a edição sem perguntar).
  */
-export function OcVoltarButton({ onClose }: { onClose: () => void }) {
+export function OcVoltarButton({ onClose, navegaNaLeitura = false }: { onClose: () => void; navegaNaLeitura?: boolean }) {
   const requestClose = useContext(FecharComGuardaCtx);
-  return (
-    <Button variant="outline" onClick={() => (requestClose ?? onClose)()} aria-label="Voltar">
+  const somenteLeitura = useReadOnly();
+  const conteudo = (
+    <>
       <ArrowLeft className="h-4 w-4 md:mr-1" />
       <span className="max-md:sr-only">Voltar</span>
+    </>
+  );
+  // `navegaNaLeitura` (OC de Produto Acabado e de Importado — Debugger 64º, NAV-C2 S1): quem só VÊ a página fica com o Voltar MORTO, porque o Sheet/Dialog da OC embrulha tudo num
+  // `<fieldset disabled>` (e no celular o × também some). Para esse leitor o Voltar é `BotaoLeitura` (`div role="button"`; C-056, `shared/leitura-navegavel.tsx`): só fecha, passando pelo mesmo
+  // guarda. Opt-in por tela: as OCs de Tecido/Aviamento/Insumo não passam a prop e seguem como estavam. Quem edita sempre tem o `<Button>` de sempre.
+  if (navegaNaLeitura && somenteLeitura) {
+    return <BotaoLeitura variant="outline" aria-label="Voltar" onAtivar={() => (requestClose ?? onClose)()}>{conteudo}</BotaoLeitura>;
+  }
+  return (
+    <Button variant="outline" onClick={() => (requestClose ?? onClose)()} aria-label="Voltar">
+      {conteudo}
     </Button>
   );
 }

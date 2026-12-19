@@ -159,6 +159,10 @@ for my $par (@pares) {
           # mais de um ANTES: o PRINCIPAL é o marcado "producao" (a cadeia ANTES->DEPOIS e a volta usam o de produção); os outros viram ALT (o Passo 0 os aceita como "ainda ANTES", igual à guarda da migration).
           my @prod = grep { $_->[1] } @antes_todos;
           falha("$arq: $sig tem " . scalar(@antes_todos) . " linhas ANTES e " . scalar(@prod) . " marcada(s) 'producao': marque EXATAMENTE uma (o texto de produção) para o kit saber qual é o principal") unless @prod == 1;
+          # M4: NO MÁXIMO 1 ALT por função (2 textos de ANTES: produção + o da cópia local). Um 3º texto aceito em silêncio alargaria o "ainda ANTES" do Passo 0 sem ninguém ter revisado.
+          falha("$arq: $sig tem " . scalar(@antes_todos) . " linhas ANTES (esperado no máximo 2: o de produção + 1 ALT)") unless @antes_todos == 2;
+          # M4: cada md5 de ANTES (principal e ALT) TEM de estar no código EXECUTÁVEL da migration (a guarda dela): se está só no cabeçalho, o Passo 0 trataria como "ainda ANTES" um texto que a guarda da migration RECUSA.
+          for my $a (@antes_todos) { falha("$arq: o md5 ANTES $a->[0] de $sig só aparece no cabeçalho: a guarda executável da migration não o aceita (o Passo 0 e a migration discordariam)") if index($exec, $a->[0]) < 0; }
           $antes = $prod[0][0];
           push @alt, map { "ALT|$k|$sig|$_->[0]" } grep { $_->[0] ne $antes } @antes_todos;
         }

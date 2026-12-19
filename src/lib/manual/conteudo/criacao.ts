@@ -3,7 +3,31 @@
 // traz um "Como usar esta tela" com passos numerados ({tipo:"passos"}) e, por fim, os campos como referência.
 // Fiel aos componentes reais (src/routes/_authenticated/criacao.*.tsx, src/components/{planejamento,plan-tecido,
 // produto-acabado,produto-importado,armario,desenvolvimento}), aos InfoHover do Sheet e às regras do CLAUDE.md.
-import { p, type ConteudoTelas, type SecaoConteudoManual } from "./tipos";
+import { p, type CampoManual, type ConteudoTelas, type SecaoConteudoManual } from "./tipos";
+
+// Verbete do "pode ir para" (Config da Loja › Status do Kanban e Fluxo de Revenda; corvo, Fase 2). Mora na parte das fases do kanban das 2 telas que mostram o quadro
+// (Planejamento e Desenvolvimento): o Manual não tem tela da Config da Loja (é só do administrador da loja). Um texto só, para as duas telas não se afastarem.
+// Fiel ao código: `RequisitosStatusDialog` (bloco "Depois desta coluna, pode ir para:"), `configuracoes.tsx` (remover coluna: `removerColunaDasTransicoes`; renomear não tem
+// tratamento: a key muda e a lista antiga é ignorada pelo leitor), `transicoes.ts` (comprado lê só a lista do Fluxo de Revenda) e `destinos.ts` (regra padrão e "já cumpre").
+const PODE_IR_PARA: CampoManual = {
+  campo: "pode_ir_para",
+  rotulo: "“Depois desta coluna, pode ir para” (Config da Loja)",
+  quando: "definido em Config da Loja, pelo administrador da loja",
+  ajuda: [
+    p("“Pode ir para” é uma lista que a loja monta para cada coluna: para onde o card pode ir depois dela. O corvo, o mascote do card aberto, usa essa lista para sugerir o destino."),
+    p("Fica na janela do botão “Requisitos” de cada coluna, em Config da Loja › Status do Kanban, no bloco “Depois desta coluna, pode ir para:”. Quando a coluna não tem requisito a definir, o botão se chama “Pode ir para”. A lista só vale depois do Salvar da página."),
+    { tipo: "lista", itens: [
+      "Nenhuma marcada: tudo como antes. O corvo sugere as colunas à frente e as de mover à mão, como Ajuste, Stand By e Cancelado.",
+      "Alguma marcada: o corvo sugere só as marcadas. Marque também as saídas feitas à mão que valem para essa coluna.",
+      "Não trava o arraste nem o “Mover para”. Quem trava são os requisitos de entrada de cada coluna.",
+      "Com o Kanban automático ligado, o corvo também não sugere uma coluna que o card já cumpre, porque o quadro não deixaria arrastar para ela.",
+      "Produtos comprados (revenda e importado) têm lista própria, no card Fluxo de Revenda, também em Config da Loja. A lista do Status do Kanban não vale para eles. Esse card só aparece nas lojas com o módulo Produto Acabado.",
+      "Quem salvou fica na Auditoria, com o dia e a hora. A linha se chama “Pode ir para (kanban)”. A do Fluxo de Revenda leva o nome do fluxo na frente.",
+    ] },
+    p("Remover uma coluna do quadro tira essa coluna de todas as listas, no Status do Kanban e no Fluxo de Revenda, e apaga a lista dela. Quando uma lista só tinha essa coluna, ela some e a coluna dona da lista volta à regra de antes. Se outra linha do quadro tem o mesmo nome, nada é tirado."),
+    p("Renomear uma coluna conta como criar outra. O nome novo começa sem lista, e a lista do nome antigo deixa de valer. Nas outras listas, só a marca do nome antigo deixa de valer; as demais ficam. Se uma lista ficar sem nenhuma marca, a coluna dela volta à regra de antes. Marque de novo depois de renomear. Trocar só maiúsculas, minúsculas ou acentos não muda a coluna."),
+  ],
+};
 
 const PLANEJAMENTO: SecaoConteudoManual[] = [
   {
@@ -85,12 +109,13 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
           "você só pode ler o Planejamento, sem poder editar.",
         ] },
         p("O Status passa a mostrar “Lacrado” (a caixa do Status vira só leitura). Reabrir devolve o Status que o produto tinha antes. Ele fica guardado por baixo (Em planejamento, Em desenvolvimento ou Aprovado) e é ele que vale para liberar o “Enviar Ordem de Criação”. Se o produto foi fechado ainda em planejamento, reabra o lacrado para definir o Status antes de enviar."),
+        p("O “Definir em massa” também muda esse Status guardado. A tela segue mostrando “Lacrado”, e o Status novo só aparece quando o produto é reaberto."),
         p("Reprovado vence: se um produto lacrado for reprovado, ele aparece como Reprovado. O lacre continua e a grade segue travada até reabrir. Lacrado e custo fechado são independentes: reabrir um não reabre o outro."),
         p("O que o botão faz: ele trava a grade. Com o produto lacrado, a grade planejada não muda mais: as cores que têm grade, os tamanhos, as quantidades, o total e a proporção (inclusive o “Cálculo automático pela proporção”). O sistema trava a grade planejada em todas as telas onde ela aparece e recusa a mudança mesmo que alguém tente por outro caminho. Onde ela aparece, a grade fica em cinza, com o aviso “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.” Isso vale neste card, no Plan. Tecido, no Produto Acabado, no Produto Importado e na visão “Lista” do Planejamento (a grade do produto de revenda)."),
         p("No Tecido 1, as cores que têm grade também travam: não dá para trocar nem tirar a cor, nem trocar o tecido principal ou tirar um tecido substituto se isso apagar uma cor com grade. Cor nova, sem peças, ainda pode entrar. Também não dá para tirar uma cor sem peças que vem antes de uma cor com peças: a grade lacrada mudaria de posição. Em “Importar dados”, a Grade e o Artigo e as Variantes do tecido aparecem como “travado: produto lacrado” e não são copiados."),
         p("Fica livre: a grade real (o que vem depois do lacre, como o CQ, o recebimento da OC, o corte e o Direcionamento) e o resto do produto: consumo do tecido, % loss, aviamentos, insumos, preços e os demais campos. Salvar o card com a mesma grade funciona normalmente."),
         p("No produto comprado (Produto Acabado e Importado), o lacrado trava também o pedido: dentro da Ordem de Compra, a grade pedida e a quantidade total desse produto não mudam mais, ele não sai da OC e a OC não pode ser excluída. Para mudar o pedido, reabra o lacrado, mude e feche de novo. Receber o produto, lançar as quantidades recebidas e com defeito, a nota e os valores continuam livres. Um produto já lacrado ainda pode entrar num pedido novo, desde que o pedido saia igual à grade lacrada; se sair diferente, o sistema avisa e pede para reabrir e acertar. O lacrado é do card: produto que ainda não tem card no Planejamento não pode ser fechado e segue livre."),
-        p("Produto fechado não pode ser excluído: o botão Excluir fica em cinza, com o motivo, no card e na lista do Planejamento; o Excluir em lote deixa os produtos fechados de fora e avisa quantos ficaram; e o “Limpar slot” de um card no Plan. Tecido também fica bloqueado. Reabra o lacrado antes."),
+        p("Produto fechado não pode ser excluído: o botão Excluir fica em cinza, com o motivo, no card e na lista do Planejamento; o Excluir em lote deixa os produtos fechados de fora e avisa quantos ficaram; e o “Limpar slot” de um card no Plan. Tecido também fica bloqueado. No produto comprado (Produto Acabado e Importado) vale o mesmo na tela do próprio produto, mesmo sem Ordem de Compra: o “Excluir produto” do menu “Mais ações” fica em cinza, com o motivo. Se o lacre chegar depois de a tela abrir, o sistema não apaga nada e avisa quem fechou. Reabra o lacrado antes."),
         p("Se outra pessoa fechar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo (a grade e, no Tecido 1, as cores e a OC do tecido), e a tela avisa quem fechou; o resto do que você digitou continua na tela."),
         p("O Status “Lacrado” aparece nos filtros de Status, no Exportar dados e no Relatório (eixo “Etapa (Planejamento)”). A lista do Planejamento e o quadro do Desenvolvimento têm ainda o filtro “Lacrado” (Sim ou Não), que também sai como coluna no Exportar dados. Fechar e Reabrir ficam no Histórico do produto e na Auditoria, com quem fez e a hora."),
         p("Na lista do Planejamento e no quadro do Desenvolvimento, a borda em volta do card lacrado fica toda verde (lacrado vem depois de aprovado): faixa grossa à esquerda e fina nos outros lados; na lista do Planejamento ela substitui a faixa colorida do Status, e o selo do card passa a dizer “Lacrado”. Ao parar o mouse sobre o card da lista, a dica mostra “Lacrado” e “Fechado por Fulano, dd/mm hh:mm”."),
@@ -298,8 +323,86 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Fases do kanban (o que falta para avançar)",
     intro: [
       p("As fases que a sua loja usa e o que cada uma exige — configurado em Config da Loja. Para cada fase, a lista abaixo mostra os requisitos de entrada que a loja escolheu; uma fase sem requisito é movida à mão."),
+      p("Cada coluna também pode ter uma lista de “pode ir para” (para onde o card pode ir depois dela), que só orienta o corvo e não trava o quadro."),
     ],
     componente: "requisitos-fases",
+    campos: [PODE_IR_PARA],
+  },
+  {
+    id: "corvo",
+    titulo: "O corvo: o que falta para o card seguir",
+    intro: [
+      p("O corvo é um mascote que fica no card aberto. Ele diz o que falta para o card seguir e leva você até o campo. Ele só orienta: não salva nada no card, não move o card e não trava campo nem botão."),
+    ],
+    campos: [
+      { campo: "onde", rotulo: "Onde ele fica", ajuda: [
+        p("Fica no canto inferior esquerdo do card aberto, logo acima dos botões de baixo. Ele não sai do lugar quando você rola o card. É um botão redondo com um número âmbar. O número diz quantos itens faltam para o passo que vem agora. Sem número, nada falta para esse passo. A exceção é quando o corvo ainda está conferindo o card ou não conseguiu conferir: aí a janela explica. No celular o botão é menor e o balão ocupa a largura da tela."),
+        p("O passo que vem agora é o que destrava o card. Antes de enviar a Ordem de Criação, são os itens dela. Depois, se ainda falta algo para enviar à Explosão, são os dessa etapa. Em seguida, são os da coluna para onde você quer levar o card. A janela mostra também o que falta para Lançar."),
+      ] },
+      { campo: "fala", rotulo: "O que ele diz sozinho", quando: "ao abrir o card e depois do Salvar", ajuda: [
+        p("Ao abrir o card, o corvo mostra um balão curto. Se falta algo, ele diz o que é. Por exemplo: “Faltam 2 para enviar à Explosão: Estilista e Categoria.” O balão some em uns 6 segundos. Se você clicar no corvo, o balão sai e a janela abre."),
+        p("Se nada falta para a coluna escolhida, o balão diz “Pronto! Pode arrastar o card para Aprovado.” Com o Kanban automático ligado, diz “Pronto! O card já está indo para Aprovado.”"),
+        p("Depois de cada Salvar, ele espera o card terminar de atualizar. Só então fala, e só se o número de itens que faltam mudou."),
+        p("Se o card pode ir para mais de uma coluna, o balão faz a pergunta: “Este card pode seguir para 3 lugares. Toque em mim e me diga para onde vai!”"),
+        p("Quando a REF passa a poder ser escrita e nada mais falta, ele avisa: “Agora é hora de escrever a REF.”"),
+        p("Ele nunca fala enquanto você digita: se o cursor está num campo, o balão espera você sair. Quando você sai do campo, o balão volta com a conta de agora, não com a de antes de você digitar. Ele nunca abre a janela sozinho."),
+      ] },
+      { campo: "janela", rotulo: "Clicar no corvo", ajuda: [
+        p("Clique no corvo (no celular, toque). A janela pergunta: “Precisa de ajuda?” Escolha “Sim” para ver a lista do que falta, ou “Agora não” para fechar."),
+        p("A lista tem um bloco para cada coisa que falta: “Para enviar a Ordem de Criação”, “Para enviar à Explosão”, “Para ir para” a coluna escolhida e “Para lançar”. Cada item traz uma frase: se você pode preencher, se está travado e por quê, ou quem pode no seu lugar."),
+        p("O que se resolve em outra tela (Explosão, Serviços, Expedição ou Direcionamento) traz um link, como “abrir Serviços”, que leva até a tela certa."),
+        p("A lista usa a mesma conta do quadro. Se o corvo diz que falta, o quadro também exige."),
+      ] },
+      { campo: "item", rotulo: "Clicar num item da lista", ajuda: [
+        p("Clique no nome do item. A janela fecha, o card abre a seção (se estiver fechada), rola até o campo e circula o campo com um anel âmbar por uns 3 segundos. Se o campo aceita, o cursor já fica nele."),
+        p("Se o item é de uma seção que este card não tem, o corvo mostra só o nome e a frase."),
+      ] },
+      { campo: "destinos", rotulo: "Quando o card pode ir para mais de uma coluna", ajuda: [
+        p("Muitas vezes o card pode ir para mais de uma coluna. Aí o corvo pergunta: “Para qual coluna você quer levar o card?”"),
+        p("A janela mostra duas listas. Em “Seguir para” ficam as colunas que têm requisitos, com uma estrela na que falta menos. Em “Mover à mão” ficam as colunas sem requisito, como Ajuste ou Stand By. Cada coluna diz “falta 1”, “faltam 3” ou “pronto”."),
+        p("A sua escolha fica guardada para este card, só para você, enquanto ele estiver na mesma coluna. Para escolher outra, use “trocar destino”."),
+        p("Quem decide as colunas que o corvo oferece é a Config da Loja. O administrador pode marcar, em cada coluna, para onde o card pode ir depois dela (“pode ir para”). Sem nenhuma marcada, o corvo oferece as colunas à frente e as de mover à mão. Veja mais em “Fases do kanban”, logo acima."),
+        p("Se aparecer “Nenhuma coluna está liberada como destino a partir daqui.”, a lista da loja não deixa nenhuma coluna para este card agora. Fale com o administrador da loja."),
+      ] },
+      { campo: "permissao", rotulo: "Quando você não tem permissão para o campo", ajuda: [
+        p("Se o campo é de outra pessoa, o corvo diz quem pode preencher. Por exemplo: “Você não tem permissão para esse campo, mas Ana tem, pede para a Ana!” Com duas pessoas: “Você não tem permissão para esse campo, mas Ana ou Marina podem, pede para uma das duas!” Com três, a frase termina em “pede para uma delas!”."),
+        p("Ele cita no máximo 3 nomes e repete o nome em vez de usar “ela” ou “ele”."),
+        p("Se ninguém aparece, ele diz: “Você não tem permissão para esse campo. Peça a um administrador da loja.” Em campos que nem o administrador da loja libera, como o preço de venda, a frase é: “Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso.”"),
+        p("Para reabrir um produto lacrado, nem o administrador da loja libera por si. Quem não tem essa permissão lê que deve pedir ao administrador do sistema ou a quem tem a permissão “Fechar/reabrir lacrado”. Nesse caso o corvo não cita nomes."),
+        p("Quando o campo está travado por outro motivo, ele diz o motivo em vez de falar de permissão. Por exemplo: “travado porque o custo está fechado” ou “travado porque o card já foi enviado à Explosão”."),
+        p("Se o aviso só informa e não há campo para preencher, como a grade desligada na loja, ele diz: “não há o que preencher nesta tela”."),
+      ] },
+      { campo: "silenciar", rotulo: "Silenciar e voltar a falar", ajuda: [
+        p("Na janela do corvo, no rodapé, fica o botão “Silenciar”. Silenciado, o corvo não solta mais balão. Isso vale para todos os cards, só para você. Ele continua no canto, apagado, com o número. A janela segue abrindo quando você clica nele."),
+        p("Para ligar de novo, clique no corvo e use “Voltar a falar”. Silenciar não muda nada no produto."),
+      ] },
+      { campo: "nao_aparece", rotulo: "Quando o corvo não aparece", ajuda: [
+        { tipo: "lista", itens: [
+          "No diálogo de criar cards (“Novo Modelo”). O corvo só existe no card que já foi criado.",
+          "No card lançado. Depois do Lançar, o corvo some.",
+          "Nos primeiros instantes, enquanto o card ainda está carregando.",
+          "Nas outras telas. Ele só existe no card do Planejamento, o mesmo que abre pelo quadro do Desenvolvimento.",
+        ] },
+      ] },
+      { campo: "so_consulta", rotulo: "Se você só consulta o card", ajuda: [
+        p("Para quem só consulta, o corvo funciona do mesmo jeito: você clica, lê a lista e pode usar Silenciar. Clicar num item rola até o campo e circula o campo, mas o campo continua bloqueado para você. A frase do item diz quem pode preencher."),
+        p("Se você também não vê o Desenvolvimento, veja o item abaixo."),
+      ] },
+      { campo: "sem_desenvolvimento", rotulo: "Se você não vê o Desenvolvimento", ajuda: [
+        p("Quem não vê o Desenvolvimento também tem o corvo. Ele mostra só o que consegue conferir: o que falta para enviar a Ordem de Criação, os requisitos da coluna e o Lançar."),
+        p("Os itens que moram no Desenvolvimento, como tecidos, aviamentos, grade e CAD, aparecem como itens que você não tem permissão para preencher. Nunca aparecem como “você pode preencher”."),
+        p("Ele também não confere o que falta para enviar à Explosão. A janela avisa: “Você não vê o Desenvolvimento, então não consigo conferir o que falta para enviar à Explosão.” Nesse caso o corvo nunca diz “Pronto!”."),
+      ] },
+      { campo: "conferindo", rotulo: "Quando o corvo ainda confere ou não consegue conferir", ajuda: [
+        p("Logo depois de abrir o card, o corvo ainda está lendo os dados. Se a leitura deu erro, ele também não sabe o que falta. Nos dois casos ele fica calado: não mostra balão, não mostra número e não diz que nada falta."),
+        p("Na janela, ele diz “Estou conferindo o card. Em instantes mostro o que falta.” enquanto lê. Se a leitura falhou, diz “Não consegui conferir agora. Tente de novo daqui a pouco.” O que ele já sabe continua na lista."),
+        p("Quando a leitura termina, o corvo fala como de costume."),
+      ] },
+      { campo: "so_orienta", rotulo: "O corvo só orienta", ajuda: [
+        p("O corvo só orienta. Ele não salva nada no card, não move o card e não trava campo nem botão. Quem salva é o botão Salvar. Quem move o card é você, arrastando ou usando “Mover para”. Quem trava são os requisitos de entrada de cada coluna."),
+        p("Ele guarda só duas preferências suas: se está silenciado e a coluna que você escolheu para cada card."),
+      ] },
+    ],
   },
   {
     id: "anexos",
@@ -437,7 +540,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         p("O que fica em cinza: o pç de cada cor, a proporção e o “x” que tira ou esconde uma cor com peças. As cores que já têm peças ficam como estão. O “x” de uma cor sem peças que vem antes de uma cor com peças também fica bloqueado, porque a grade lacrada mudaria de posição. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),
         p("“Distribuir por loja” abre só para leitura num produto lacrado. O “Limpar slot” de um card criado também fica em cinza (“Produto fechado: reabra o lacrado para excluir”): reabra o lacrado antes."),
         p("Salvar o plano com outros cards funciona: o card lacrado só entra no Salvar se a grade dele não mudou. Replicar um card lacrado gera um card novo aberto, sem lacre."),
-        p("Se outra pessoa lacrar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo (o pç das cores e, no Tecido 1, as cores) e a tela avisa quem lacrou; o resto do que você digitou continua na tela."),
+        p("Se outra pessoa lacrar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo (o pç das cores e, no Tecido 1, as cores) e a tela avisa quem lacrou; o resto do que você digitou continua na tela. Se o aviso aparecer quando você clicar em Salvar, nada foi gravado ainda: confira e clique em Salvar de novo."),
       ] },
     ],
   },
@@ -798,8 +901,10 @@ const DESENVOLVIMENTO: SecaoConteudoManual[] = [
     titulo: "Fases do kanban (o que falta para avançar)",
     intro: [
       p("As fases que a sua loja usa e o que cada uma exige — configurado em Config da Loja. Para cada coluna do quadro, a lista abaixo mostra os requisitos de entrada que a loja escolheu; uma coluna sem requisito é movida à mão."),
+      p("Cada coluna também pode ter uma lista de “pode ir para” (para onde o card pode ir depois dela), que só orienta o corvo e não trava o quadro."),
     ],
     componente: "requisitos-fases",
+    campos: [PODE_IR_PARA],
   },
 ];
 

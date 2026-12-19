@@ -11,6 +11,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { itemEditavelAgora, type TravasSheet } from "@/lib/corvo/permissao";
+import { textoGradeLacrada } from "@/lib/lacrado";
 
 const DIR = "src/components/planejamento";
 const PLAN_DETAIL = `${DIR}/PlanejamentoDetail.tsx`;
@@ -121,5 +122,49 @@ describe("travas da tela × `itemEditavelAgora` — Reprovado (achado 4)", () =>
     for (const k of ["categoria_definida", "tecido_planejado", "lancado", "servico_aprovado", "preco_venda_preenchido", "__sheet_plan", "__sheet_dev"]) {
       expect(itemEditavelAgora(k, t), k).toEqual(LIVRE_OK);
     }
+  });
+});
+
+describe("travas da tela × `itemEditavelAgora` — Lacrado (T5, C7)", () => {
+  const TEXTO = textoGradeLacrada({ porNome: "Ana" });
+
+  it("a grade (interno e comprado) trava pelo lacre COM O TEXTO DA TELA; o aviso da tela só aparece quando não há outra causa (o corvo vem POR ÚLTIMO)", () => {
+    const plan = lerFonte(PLAN_DETAIL);
+    const bom = lerFonte(`${DIR}/planejamento-detail/ficha/secoes/BomSecoes.tsx`);
+    const revenda = lerFonte(`${DIR}/planejamento-detail/RevendaSetores.tsx`);
+
+    // a tela: o lacre vem da linha SALVA do card; o aviso é `textoGradeLacrada(lacre)` nas 2 grades (interno e comprado)
+    expect(plan).toMatch(/const gradeLacrada = isEdit && lacre\.lacrado;/);
+    expect([...plan.matchAll(/avisoGradeLacrada=\{gradeLacrada \? textoGradeLacrada\(lacre\) : null\}/g)]).toHaveLength(2);
+    // interno: o aviso só se `ficha.podeEditar` (custo fechado/enviado/permissão já têm a causa própria); comprado: só sem `motivoSomenteLeitura`
+    expect(bom).toMatch(/\{ficha\.gradeLacrada && ficha\.podeEditar && avisoGradeLacrada && \(/);
+    expect(revenda).toMatch(/\{avisoGradeLacrada && !motivoSomenteLeitura && <p data-testid="aviso-grade-lacrada"/);
+
+    // o corvo: a mesma regra
+    const t = com({ motivoGradeLacrada: TEXTO });
+    for (const k of ["grade_preenchida", "grade_todas_variantes"]) {
+      expect(itemEditavelAgora(k, t), k).toEqual({ editavel: false, motivo: TEXTO });
+      expect(itemEditavelAgora(k, t, { origem: "revenda" }), `${k} revenda`).toEqual({ editavel: false, motivo: TEXTO });
+    }
+    expect(TEXTO).toBe("Grade travada: produto lacrado por Ana. Para mudar a grade, reabra o lacrado.");
+    // só a grade: o resto do Sheet segue livre (o lacre trava a grade e o Tecido 1, não a ficha toda)
+    for (const k of ["categoria_definida", "tecido_planejado", "aviamento_definido", "preco_venda_preenchido", "enviado_cad", "lancado", "ref"]) {
+      expect(itemEditavelAgora(k, t), k).toEqual(LIVRE_OK);
+    }
+  });
+
+  it("precedência da tela: custo fechado, enviado à Explosão e permissão vêm ANTES do lacre (o texto do lacre nunca esconde a causa real)", () => {
+    const L = { motivoGradeLacrada: TEXTO };
+    expect(itemEditavelAgora("grade_preenchida", com({ ...L, custoFechado: true })).motivo).toBe("travado porque o custo está fechado");
+    expect(itemEditavelAgora("grade_preenchida", com({ ...L, enviadoCad: true, devBloqueado: true })).motivo).toBe("travado porque o card já foi enviado à Explosão");
+    // permissão (nenhum motivo em PT: quem fala é a frase "sem permissão") — interno = Dev, comprado = Plan OU Dev, Sheet só-leitura = tudo
+    expect(itemEditavelAgora("grade_preenchida", com({ ...L, devBloqueado: true, podeEditarDev: false }))).toEqual({ editavel: false, motivo: null });
+    expect(itemEditavelAgora("grade_preenchida", com({ ...L, compartilhadoBloqueado: true }), { origem: "revenda" })).toEqual({ editavel: false, motivo: null });
+    expect(itemEditavelAgora("grade_preenchida", com({ ...L, sheetSomenteLeitura: true }))).toEqual({ editavel: false, motivo: null });
+  });
+
+  it("sem lacre (`null`/omitido): a grade segue livre", () => {
+    expect(itemEditavelAgora("grade_preenchida", com({ motivoGradeLacrada: null }))).toEqual(LIVRE_OK);
+    expect(itemEditavelAgora("grade_preenchida", LIVRE)).toEqual(LIVRE_OK);
   });
 });

@@ -6,8 +6,14 @@ import type { QueryClient } from "@tanstack/react-query";
 /** Motivo mostrado no botão Excluir desabilitado de um produto fechado (Sheet e card da lista). */
 export const TEXTO_EXCLUIR_LACRADO = "Produto fechado: reabra o lacrado para excluir";
 
-/** Por que UM card não pode ser excluído (`null` = pode). A Integração vence: o texto dela continua quando o produto também está fechado. */
-export function motivoExcluirTravado(o: { integracao: string | null | undefined; fechado: boolean }): string | null {
+/** Motivo dos botões do menu "Mais ações" do card de produto comprado (Criar card, Aplicar ao modelo, Limpar card, Excluir) para quem só LÊ a página: o menu abre fora do fieldset de leitura. */
+export const TEXTO_SO_LEITURA = "Você só tem permissão para ver";
+
+/**
+ * Por que UM card não pode ser excluído (`null` = pode). Quem só lê vem primeiro (nada do menu vale para ele); depois a Integração: o texto dela continua quando o produto também está fechado.
+ */
+export function motivoExcluirTravado(o: { integracao: string | null | undefined; fechado: boolean; leitura?: boolean }): string | null {
+  if (o.leitura) return TEXTO_SO_LEITURA;
   if (o.integracao) return o.integracao;
   return o.fechado ? TEXTO_EXCLUIR_LACRADO : null;
 }

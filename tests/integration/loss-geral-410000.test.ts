@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, blocoViva } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, blocoViva, voltaSucessorasSePreciso } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -539,6 +539,7 @@ describe.skipIf(!RODA)("410000 insumos — o insumo criado pelo sistema nasce co
       const A400 = LOSSG_ARQUIVOS["400000"];
       const GUC = LOSSG_REG["400000"]!.dropGuc!;
       expect(await blocoViva(c, REG!)).toBe(true);
+      await voltaSucessorasSePreciso(c); // LIFO: com o 64º aplicado o corvo (460000) está por cima de `salvar_config_loja` e o `_down` da 400000 só aceita o texto do próprio DEPOIS; sem sucessora viva é no-op
       expect(await aplicaOuErro(c, A400.down), "o `_down` da 400000 (a Config da Loja volta ao ANTES)").toBeNull();
       await c.query("SELECT set_config($1, 'sim', true)", [GUC]);
       const tentaDrop = async (): Promise<string> => {
