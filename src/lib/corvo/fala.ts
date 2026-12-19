@@ -37,6 +37,11 @@ export type ItemFala = {
   semAdminDaLoja?: boolean;
   /** Frase PRÓPRIA da falta de permissão (o Lacrado: nem a lista de nomes nem "administrador da loja" valem). Vence as frases de `fraseItem`. */
   frasePermissao?: string;
+  /**
+   * A consulta de "quem pode" ainda NÃO respondeu para este item (carregando, ou deu erro): lista de nomes vazia aqui não quer dizer "ninguém pode", então
+   * `fraseItem` não manda pedir a um administrador. Omitido = a consulta respondeu (vazio é vazio de verdade).
+   */
+  quemPodeIncerto?: boolean;
 };
 
 export type BlocoFala = {
@@ -106,6 +111,9 @@ function listaEmPt(labels: string[]): string {
 }
 
 const rotuloItens = (n: number) => `${n} ${n === 1 ? "item" : "itens"}`;
+
+/** O balão fecha cada frase com o próprio ponto: o rótulo que já termina em "." (o texto do gate da Ordem, os do Lançar) perde o dele SÓ aqui. Na janela o item fica como está. */
+const semPontoFinal = (rotulo: string) => rotulo.replace(/\.+\s*$/, "");
 
 function bloco(id: BlocoFala["id"], titulo: string, subtitulo: string, itens: ItemFala[]): BlocoFala {
   return { id, titulo, subtitulo, itens };
@@ -192,7 +200,7 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
           : `Este card pode seguir para ${nSeguir} lugares. Toque em mim e me diga para onde vai!`;
       } else if (ativo && contador > 0) {
         const tituloCurto = ativo.titulo.replace(/^Para /, "");
-        const labels = ativo.itens.map((i) => i.label);
+        const labels = ativo.itens.map((i) => semPontoFinal(i.label));
         balao = contador === 1 ? `Falta 1 para ${tituloCurto}: ${labels[0]}.` : `Faltam ${contador} para ${tituloCurto}: ${listaEmPt(labels)}.`;
       } else {
         balao = pronto;
@@ -232,6 +240,8 @@ export function fraseItem(i: ItemFala): string {
       const n = nomesDistintos(i.quemPode).slice(0, MAX_NOMES_NA_FRASE);
       switch (n.length) {
         case 0:
+          // a consulta de "quem pode" ainda não respondeu (ou falhou): "ninguém pode" seria um palpite, e ele sairia errado por um instante
+          if (i.quemPodeIncerto) return "Você não tem permissão para esse campo.";
           return i.semAdminDaLoja
             ? "Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso."
             : "Você não tem permissão para esse campo. Peça a um administrador da loja.";

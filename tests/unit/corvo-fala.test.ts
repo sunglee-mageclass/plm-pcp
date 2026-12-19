@@ -12,6 +12,8 @@ import {
 import type { DestinoCorvo, DestinosCorvo } from "@/lib/corvo/destinos";
 import { gravarDestinoLembrado, lerDestinoLembrado } from "@/lib/corvo/prefs";
 import type { AcaoDrop } from "@/lib/kanban-auto";
+import { TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA, TEXTO_LANCAR_MO } from "@/lib/lancar";
+import { TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 
 const item = (label: string, over: Partial<ItemFala> = {}): ItemFala => ({
   key: `k_${label}`, label, alvo: { tipo: "texto" }, situacao: "pode", motivo: null, quemPode: [], ...over,
@@ -195,6 +197,37 @@ describe("falaDoCorvo — o que falta (destino único)", () => {
   });
 });
 
+describe("falaDoCorvo — o ponto final do rótulo não dobra no balão (S-2)", () => {
+  it("1 item cujo texto já termina em ponto (o gate da Ordem): um ponto só no balão; o item da janela fica como está", () => {
+    const f = falaDoCorvo(est({ fase: "fora_kanban", ordem: itens(TEXTO_GATE_ORDEM) }));
+    expect(f.balao).toBe('Falta 1 para enviar a Ordem de Criação: Defina o Status como "Em desenvolvimento" ou "Aprovado".');
+    expect(f.blocos[0].itens[0].label).toBe(TEXTO_GATE_ORDEM); // na janela o texto é o de sempre, com o ponto
+  });
+
+  it("vários itens com ponto (Lançar): o ponto sai também no MEIO da lista, e o balão termina com um ponto só", () => {
+    const f = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens(TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA) }));
+    expect(f.balao).toBe("Faltam 2 para lançar: Confirme o Controle de Qualidade (Pré e, se houver acabamento, o Pós) e Preencha a Data de Lançamento.");
+    expect(f.balao).not.toMatch(/\.\./);
+    expect(f.balao).not.toMatch(/\)\.\s/);
+    expect(f.blocos[0].itens.map((i) => i.label)).toEqual([TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA]);
+  });
+
+  it("3 itens e o 'e mais N' (mais de 3): nenhum ponto no meio, um só no fim", () => {
+    const tres = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens(TEXTO_LANCAR_CQ, TEXTO_LANCAR_MO, TEXTO_LANCAR_DATA) }));
+    expect(tres.balao).toBe(
+      "Faltam 3 para lançar: Confirme o Controle de Qualidade (Pré e, se houver acabamento, o Pós), Aprove a mão de obra de todos os serviços (na seção Preço e Custos) e Preencha a Data de Lançamento.",
+    );
+    const quatro = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens("A.", "B.", "C.", "D.") }));
+    expect(quatro.balao).toBe("Faltam 4 para lançar: A, B, C e mais 1.");
+  });
+
+  it("rótulo SEM ponto no fim fica como estava (o catálogo e a Explosão não terminam em ponto)", () => {
+    expect(falaDoCorvo(est({ fase: "fora_kanban", ordem: itens("Defina a Coleção") })).balao).toBe("Falta 1 para enviar a Ordem de Criação: Defina a Coleção.");
+    // ponto no MEIO do texto não é tocado
+    expect(falaDoCorvo(est({ fase: "fora_kanban", ordem: itens("Nº 1. Defina") })).balao).toBe("Falta 1 para enviar a Ordem de Criação: Nº 1. Defina.");
+  });
+});
+
 describe("falaDoCorvo — explosão, ordem, lançar (blocos e quem fala)", () => {
   it("explosão pendente vence o destino no balão; blocos na ordem explosao, destino, lancar", () => {
     const f = falaDoCorvo(est({
@@ -239,7 +272,7 @@ describe("falaDoCorvo — explosão, ordem, lançar (blocos e quem fala)", () =>
   it("fora do kanban SEM ordem e SEM Explosão, com pendência de lançar: o ativo é o lançamento", () => {
     const f = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens("Data", "CQ", "M.O."), destinos: destinos([PROVA]), itensDestino: itens("D1"), acaoDestino: "fixar" }));
     expect(f.contador).toBe(3);
-    expect(f.balao).toBe("Faltam 3 para lançar: Data, CQ e M.O..");
+    expect(f.balao).toBe("Faltam 3 para lançar: Data, CQ e M.O."); // o rótulo "M.O." já trazia o ponto: antes saía "M.O.." (o ponto dobrado que o S-2 corrige)
     expect(f.blocos.map((b) => b.id)).toEqual(["lancar"]);
     expect(f.pronto).toBeNull();
   });
@@ -405,6 +438,31 @@ describe("fraseItem [RF-3] — frases do dono (D6) literais", () => {
     const s = fraseItem(item("X", { situacao: "travado", motivo: null }));
     expect(typeof s).toBe("string");
     expect(s.length).toBeGreaterThan(0);
+  });
+});
+
+describe("fraseItem — a consulta de 'quem pode' ainda não respondeu (S-1)", () => {
+  const CURTA = "Você não tem permissão para esse campo.";
+  const incerto = (over: Partial<ItemFala> = {}) => item("Campo", { situacao: "sem_permissao", quemPode: [], quemPodeIncerto: true, ...over });
+
+  it("sem resposta (ainda carregando ou deu erro): só a frase curta, sem 'administrador da loja' e sem 'administrador do sistema'", () => {
+    expect(fraseItem(incerto())).toBe(CURTA);
+    expect(fraseItem(incerto({ semAdminDaLoja: true }))).toBe(CURTA); // nem a frase do preço de venda
+  });
+
+  it("com a resposta vazia de verdade as frases de sempre ficam IGUAIS", () => {
+    expect(fraseItem(semPermissao([]))).toBe("Você não tem permissão para esse campo. Peça a um administrador da loja.");
+    expect(fraseItem(item("X", { situacao: "sem_permissao", quemPode: [], semAdminDaLoja: true, quemPodeIncerto: false })))
+      .toBe("Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso.");
+  });
+
+  it("se há nomes, eles valem (a marca de 'sem resposta' só troca a frase de 'ninguém')", () => {
+    expect(fraseItem(incerto({ quemPode: ["Gleice"] }))).toBe("Você não tem permissão para esse campo, mas Gleice tem, pede para a Gleice!");
+  });
+
+  it("a frase própria (Lacrado) e as outras situações não mudam", () => {
+    expect(fraseItem(incerto({ frasePermissao: "Peça ao administrador do sistema." }))).toBe("Peça ao administrador do sistema.");
+    expect(fraseItem(item("X", { situacao: "pode", quemPodeIncerto: true }))).toBe("você pode preencher");
   });
 });
 

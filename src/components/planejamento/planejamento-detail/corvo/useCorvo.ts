@@ -59,6 +59,11 @@ export type EntradaEstadoCorvo = {
   travas: TravasSheet;
   /** Resposta da RPC `corvo_quem_pode`: chave → nomes (≤ 3). Chave ausente = 0 nomes. */
   quemPode: Record<string, string[]>;
+  /**
+   * As chaves da RPC que a consulta JÁ respondeu (a lista vazia de uma delas é vazio de verdade). Item sem permissão cuja chave NÃO está aqui ainda não sabe quem pode
+   * (a consulta carrega, é nova, ou falhou): sai marcado `quemPodeIncerto` e a frase não manda pedir a um administrador. Omitido = todas respondidas.
+   */
+  quemPodeRespondidas?: readonly string[];
   silenciado: boolean;
   refJaGravada: boolean;
   contadorAnterior: number | null;
@@ -216,7 +221,11 @@ function construir(i: EntradaEstadoCorvo): Montado {
     const pode = !moraNaFicha && (c.lacrado || usuarioPodeItem(c.perm, i.canEdit, i.canView, ctx));
     if (!pode) {
       if (!chavesRpc.includes(c.rpc)) chavesRpc.push(c.rpc);
-      return { key: c.unica, label, alvo, situacao: "sem_permissao", motivo: null, quemPode: i.quemPode[c.rpc] ?? [], semAdminDaLoja: itemSemBypassAdmin(c.perm, ctx) };
+      const semResposta = i.quemPodeRespondidas !== undefined && !i.quemPodeRespondidas.includes(c.rpc);
+      return {
+        key: c.unica, label, alvo, situacao: "sem_permissao", motivo: null, quemPode: i.quemPode[c.rpc] ?? [], semAdminDaLoja: itemSemBypassAdmin(c.perm, ctx),
+        ...(semResposta ? { quemPodeIncerto: true } : {}),
+      };
     }
     const ed = itemEditavelAgora(c.trava, i.travas, ctx);
     if (ed.editavel) return { key: c.unica, label, alvo, situacao: "pode", motivo: null, quemPode: [] };
@@ -394,9 +403,15 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
   const segurarRef = useRef(segurar);
   segurarRef.current = segurar;
 
+  // A escolha vale NA HORA (S-3): o aviso de "a preferência mudou" chega num render depois do que fecha o passo "escolher destino" (o cache do React Query avisa adiante),
+  // e a janela mostrava o destino de antes por ~0,1 a 0,2 s. `aoEscolher` guarda a lista que acabou de ir para a preferência e ela vale SÓ enquanto a preferência ainda
+  // é a mesma de antes do clique (`base`); no instante em que a preferência muda (volta a gravação, ou chega outro valor de fora) quem vale é ela, como sempre foi.
+  const [aoEscolher, setAoEscolher] = useState<{ base: string[]; lista: string[] } | null>(null);
+  const destinosEmUso = aoEscolher && aoEscolher.base === destinosPref ? aoEscolher.lista : destinosPref;
+
   // destino lembrado: só vale com o card na MESMA coluna da escolha e se ainda for um destino da lista [RF-4]
   const destinosDoMomento = destinosDoCard(i);
-  const destinoLembrado = modeloId ? lerDestinoLembrado(destinosPref, modeloId, i.kanban.statusEfetivo, chavesDeDestino(destinosDoMomento)) : null;
+  const destinoLembrado = modeloId ? lerDestinoLembrado(destinosEmUso, modeloId, i.kanban.statusEfetivo, chavesDeDestino(destinosDoMomento)) : null;
 
   // a REF acabou de ficar escrevível: a TRANSIÇÃO (só vale depois de o card estar pronto; abrir já na etapa da REF não avisa)
   const refAnterior = useRef<boolean | null>(null);
@@ -411,8 +426,10 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
 
   // quem pode no lugar do usuário: a RPC só com as chaves SEM permissão. A cópia local pode não ter a migration (380000): erro = ninguém citado, sem quebrar.
   // Os nomes de antes ficam enquanto a pergunta nova não chega (não piscam) — mas só os do MESMO card: outro card começa sem nomes.
+  // A resposta traz TODAS as chaves perguntadas (as sem nome com lista vazia): chave que não está nela ainda não foi respondida (S-1) — o item não diz "peça a um
+  // administrador" enquanto a consulta carrega ou se ela falhou; só uma resposta vazia de verdade diz isso.
   const chaves = chavesQuemPode(entrada); // pura e barata; a chave da query já carrega a lista
-  const { data: quemPode } = useQuery({
+  const { data: quemPode, isError: consultaFalhou } = useQuery({
     queryKey: ["corvo-quem-pode", modeloId, chaves.join(",")],
     enabled: i.ativo && !!modeloId && chaves.length > 0,
     staleTime: 60_000,
@@ -421,11 +438,13 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
     queryFn: async () => {
       const { data, error } = await supabase.rpc("corvo_quem_pode" as any, { _modelo_id: modeloId, _condicoes: chaves });
       if (error) throw error;
-      return ((data ?? {}) as Record<string, string[]>);
+      const nomes = (data ?? {}) as Record<string, string[]>;
+      return { ...Object.fromEntries(chaves.map((k) => [k, [] as string[]])), ...nomes };
     },
   });
+  const respondidas = consultaFalhou ? [] : Object.keys(quemPode ?? SEM_NOMES);
 
-  const estado = montarEstadoCorvo({ ...entrada, quemPode: quemPode ?? SEM_NOMES });
+  const estado = montarEstadoCorvo({ ...entrada, quemPode: quemPode ?? SEM_NOMES, quemPodeRespondidas: respondidas });
   const fala = falaDoCorvo(estado);
   const estadoRef = useRef(estado);
   estadoRef.current = estado;
@@ -519,8 +538,10 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
   }, [setSilencioPref]);
   const escolherDestino = useCallback((key: string | null) => {
     if (!modeloId) return;
-    setDestinosPref(gravarDestinoLembrado(destinosPref, modeloId, key, i.kanban.statusEfetivo));
-  }, [modeloId, destinosPref, setDestinosPref, i.kanban.statusEfetivo]);
+    const lista = gravarDestinoLembrado(destinosEmUso, modeloId, key, i.kanban.statusEfetivo);
+    setAoEscolher({ base: destinosPref, lista });
+    setDestinosPref(lista);
+  }, [modeloId, destinosEmUso, destinosPref, setDestinosPref, i.kanban.statusEfetivo]);
 
   return {
     fala, estado, destinos: estado.destinos, janelaAberta, abrirJanela, fecharJanela, escolherDestino,

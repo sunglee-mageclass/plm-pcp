@@ -108,6 +108,32 @@ describe("montarEstadoCorvo — os itens do destino (a conta é a do quadro)", (
     expect(sem.itensDestino[0]).toMatchObject({ situacao: "sem_permissao", motivo: null, quemPode: ["Gleice"] });
   });
 
+  it("S-1: `quemPodeRespondidas` diz de quais chaves a consulta JÁ respondeu; o item sem permissão de chave ainda não respondida não afirma 'ninguém pode'", () => {
+    const CURTA = "Você não tem permissão para esse campo.";
+    // a consulta ainda não respondeu nada (carregando ou deu erro): a frase curta
+    const aindaNao = montarEstadoCorvo(entrada({ canEdit: nada, quemPodeRespondidas: [] }));
+    expect(aindaNao.itensDestino[0]).toMatchObject({ situacao: "sem_permissao", quemPode: [], quemPodeIncerto: true });
+    expect(fraseItem(aindaNao.itensDestino[0])).toBe(CURTA);
+    // respondeu OUTRAS chaves (os nomes de antes ficam, mas esta é nova): ainda incerto
+    expect(montarEstadoCorvo(entrada({ canEdit: nada, quemPodeRespondidas: ["__sheet_dev"] })).itensDestino[0].quemPodeIncerto).toBe(true);
+    // respondeu ESTA chave com a lista vazia: vazio de verdade, as frases de sempre
+    const vazio = montarEstadoCorvo(entrada({ canEdit: nada, quemPodeRespondidas: [X] }));
+    expect(vazio.itensDestino[0].quemPodeIncerto).toBeUndefined();
+    expect(fraseItem(vazio.itensDestino[0])).toBe("Você não tem permissão para esse campo. Peça a um administrador da loja.");
+    // omitido = tudo respondido (quem monta o estado sem consulta não muda)
+    expect(montarEstadoCorvo(entrada({ canEdit: nada })).itensDestino[0].quemPodeIncerto).toBeUndefined();
+    // só o item SEM permissão carrega a marca
+    expect(montarEstadoCorvo(entrada({ quemPodeRespondidas: [] })).itensDestino[0].quemPodeIncerto).toBeUndefined();
+  });
+
+  it("S-1: o preço de venda sem resposta ainda diz só a frase curta; respondido e vazio, a do administrador do sistema", () => {
+    const k = { ...KANBAN_BASE, kanbanCfg: cfgCorvo({ kanban_requisitos: { a: ["preco_venda_preenchido"] } }) };
+    const antes = montarEstadoCorvo(entrada({ kanban: k, canEdit: edita(PLAN), quemPodeRespondidas: [] }));
+    expect(fraseItem(antes.itensDestino[0])).toBe("Você não tem permissão para esse campo.");
+    const depois = montarEstadoCorvo(entrada({ kanban: k, canEdit: edita(PLAN), quemPodeRespondidas: ["preco_venda_preenchido"] }));
+    expect(fraseItem(depois.itensDestino[0])).toBe("Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso.");
+  });
+
   it("enviadoCad trava `data_aprovacao` com o motivo da tela (a trava vem de `itemEditavelAgora`)", () => {
     const k = { ...KANBAN_BASE, statusEfetivo: "c", modeloKanban: modeloDoCaso({ cfg: {}, status: "c" }), cond: { [X]: true, [Y]: true, [Z]: true } };
     const e = montarEstadoCorvo(entrada({ kanban: k, travas: travas({ enviadoCad: true, devBloqueado: true }) }));

@@ -26,6 +26,7 @@ vi.mock("@/hooks/useUiPrefs", async () => {
 
 import { useCorvo, ASSENTAR_MS, type CorvoApi, type EntradaCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
 import { CorvoMascote, BALAO_MS } from "@/components/planejamento/planejamento-detail/corvo/CorvoMascote";
+import { fraseItem } from "@/lib/corvo/fala";
 import type { TravasSheet } from "@/lib/corvo/permissao";
 import { cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
 
@@ -310,6 +311,56 @@ describe("RPC 'quem pode' — falhar não quebra e não inventa nomes", () => {
     await avancar(100);
     expect(balao()).toMatch(/^Faltam 2 para /);
     expect(api.estado.ordem.every((i) => i.quemPode.length === 0)).toBe(true);
+  });
+
+  describe("S-1 — enquanto a consulta não respondeu (ou falhou) o corvo não afirma 'ninguém pode'", () => {
+    const CURTA = "Você não tem permissão para esse campo.";
+    const VAZIA = "Você não tem permissão para esse campo. Peça a um administrador da loja.";
+
+    it("1ª consulta ainda no ar: frase curta; chega a resposta VAZIA de verdade: a frase do administrador da loja", async () => {
+      let responder: (v: unknown) => void = () => {};
+      rpcMock.mockReturnValueOnce(new Promise((r) => { responder = r; }));
+      await montar(SEM_PERMISSAO);
+      await avancar(50);
+      expect(api.estado.ordem.map(fraseItem)).toEqual([CURTA, CURTA]);
+      await act(async () => { responder({ data: {}, error: null }); });
+      await avancar(50);
+      expect(api.estado.ordem.map(fraseItem)).toEqual([VAZIA, VAZIA]);
+    });
+
+    it("a consulta FALHA (erro do banco ou da rede): a frase curta, nunca a do administrador", async () => {
+      rpcMock.mockResolvedValue({ data: null, error: { message: "function corvo_quem_pode does not exist" } });
+      await montar(SEM_PERMISSAO);
+      await avancar(100);
+      expect(api.estado.ordem.map(fraseItem)).toEqual([CURTA, CURTA]);
+      rpcMock.mockRejectedValue(new Error("rede"));
+      qc.clear();
+      await remontar({ ...SEM_PERMISSAO, modeloId: "m9" });
+      await avancar(100);
+      expect(api.estado.ordem.map(fraseItem)).toEqual([CURTA, CURTA]);
+    });
+
+    it("chaves NOVAS (trocou de destino) sem resposta ainda: as novas dizem a frase curta e as de antes seguem com os nomes; a resposta completa as acerta", async () => {
+      const EXPL = (pend: Array<{ label: string; secao: string }>): EntradaCorvo => ({
+        ...EXPLOSAO, canEdit: () => false, fonteExplosao: "pronta", pendenciasEnvio: pend,
+      });
+      const INFO = { label: "Nome", secao: "info" };
+      const TEC = { label: "Tecido 1", secao: "tecidos" };
+      rpcMock.mockResolvedValueOnce({ data: { __sheet_compartilhado: ["Ana"] }, error: null });
+      await montar(EXPL([INFO]));
+      await avancar(50);
+      expect(fraseItem(api.estado.explosao[0])).toBe("Você não tem permissão para esse campo, mas Ana tem, pede para a Ana!");
+
+      let responder: (v: unknown) => void = () => {};
+      rpcMock.mockReturnValueOnce(new Promise((r) => { responder = r; }));
+      await remontar(EXPL([INFO, TEC]));
+      await avancar(50);
+      expect(fraseItem(api.estado.explosao[0])).toBe("Você não tem permissão para esse campo, mas Ana tem, pede para a Ana!"); // não piscou
+      expect(fraseItem(api.estado.explosao[1])).toBe(CURTA); // a chave nova ainda não tem resposta: nada de "peça a um administrador"
+      await act(async () => { responder({ data: { __sheet_compartilhado: ["Ana"], __sheet_dev: [] }, error: null }); });
+      await avancar(50);
+      expect(fraseItem(api.estado.explosao[1])).toBe(VAZIA); // respondeu: ninguém além do administrador
+    });
   });
 
   it("a RPC responde: os nomes entram nos itens", async () => {
