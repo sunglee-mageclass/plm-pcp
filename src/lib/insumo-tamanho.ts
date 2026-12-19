@@ -166,11 +166,14 @@ export type LinhaInsumoExplosao = {
    * Só leitura: NÃO preenche nem muda o "a enviar".
    */
   quantidade: number | null;
-  /** consumo × peças do insumo, SEM perda (a BASE); `null` = o mapa de vínculos ainda não carregou. É o valor inicial do "a enviar" quando nada foi gravado. */
+  /** consumo × peças do insumo, SEM perda (a BASE); `null` = o mapa de vínculos ainda não carregou. Só leitura: NÃO é o valor inicial do "a enviar" (esse nasce vazio). */
   quantidadeBase: number | null;
   tamanhoVinculado: string | null;
   foraDaGrade: boolean;
-  /** quantidade_enviar SALVO quando não nulo (Ruling A6: nada retroativo), senão a BASE sem perda (o valor de sempre); null = ainda indefinida (vínculos carregando). */
+  /**
+   * `quantidade_enviar` GRAVADO (Ruling A6: nada retroativo), inclusive 0 = conferido. `null` = VAZIO: ninguém conferiu (decisões E1–E4, 18/dez:
+   * o campo nasce vazio, nunca com a necessária; `src/lib/explosao-conferencia.ts`). Não depende dos vínculos nem do BOM.
+   */
   aEnviar: number | null;
 };
 
@@ -178,8 +181,8 @@ export type LinhaInsumoExplosao = {
  * Uma linha de `cad_etiquetas` na Explosão. `tamPorEtiqueta === undefined` = o hook de vínculos ainda não respondeu:
  * NÃO decide "sem vínculo" (necessária fica null); o salvo continua valendo. `grades` = as grades planejadas semeadas.
  * `fator` = o fator do par (etiqueta × cor) vindo do BOM (`mapaFatorPorPar`; par sem linha no BOM = 1); `undefined` = a leitura da perda
- * ainda não chegou (a necessária fica null — nunca o número sem perda). O fator só entra em `quantidade`: o "a enviar" (salvo, ou a BASE sem
- * perda quando nada foi gravado) não depende dele.
+ * ainda não chegou (a necessária fica null — nunca o número sem perda). O fator só entra em `quantidade`: o "a enviar" (o gravado, ou vazio)
+ * não depende dele.
  */
 export function linhaInsumoExplosao(
   e: { etiqueta_id?: string | null; consumo?: unknown; quantidade_enviar?: unknown },
@@ -202,7 +205,7 @@ export function linhaInsumoExplosao(
     quantidadeBase,
     tamanhoVinculado: tam,
     foraDaGrade: tamanhoForaDaGrade(tam, mapa, total),
-    aEnviar: salvo ?? quantidadeBase,
+    aEnviar: salvo,
   };
 }
 

@@ -23,12 +23,12 @@ const e = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("linhaInsumoExplosao", () => {
-  it("vinculado e presente na grade: necessaria = consumo x pecas do tamanho; aEnviar nulo -> necessaria", () => {
+  it("vinculado e presente na grade: necessaria = consumo x pecas do tamanho; aEnviar nulo -> VAZIO (T5: nao vem preenchido)", () => {
     const l = linhaInsumoExplosao(e(), { e1: "40|M" }, grades, 1);
     expect(l.tamanhoVinculado).toBe("40|M");
     expect(l.foraDaGrade).toBe(false);
     expect(l.quantidade).toBe(48);
-    expect(l.aEnviar).toBe(48);
+    expect(l.aEnviar).toBeNull();
   });
 
   it("aEnviar SALVO prevalece (Ruling A6: nada retroativo), inclusive 0", () => {
@@ -40,7 +40,7 @@ describe("linhaInsumoExplosao", () => {
   it("vinculado a tamanho ausente da grade: quantidade 0 + foraDaGrade (P-281 A)", () => {
     const l = linhaInsumoExplosao(e(), { e1: "46|XG" }, grades, 1);
     expect(l.quantidade).toBe(0);
-    expect(l.aEnviar).toBe(0);
+    expect(l.aEnviar).toBeNull(); // sem 'a enviar' gravado: vazio (a necessaria 0 fica a parte)
     expect(l.foraDaGrade).toBe(true);
     expect(l.tamanhoVinculado).toBe("46|XG");
   });
@@ -70,7 +70,7 @@ describe("linhaInsumoExplosao", () => {
     expect(l.quantidade).toBeNull();
     expect(l.tamanhoVinculado).toBeNull();
     expect(l.foraDaGrade).toBe(false);
-    expect(l.aEnviar).toBeNull(); // sem salvo e sem necessaria
+    expect(l.aEnviar).toBeNull(); // sem salvo: vazio
     // com salvo, o salvo vale mesmo antes do mapa
     expect(linhaInsumoExplosao(e({ quantidade_enviar: 5 }), undefined, grades, 1).aEnviar).toBe(5);
   });
@@ -82,7 +82,7 @@ describe("linhaInsumoExplosao", () => {
 });
 
 // LOSS (frente loss-geral, T3): a necessária do insumo = consumo × peças × FATOR DO PAR (Σ consumo×(1+perda) ÷ Σ consumo, lido do BOM). O "a enviar" NÃO muda:
-// nem o valor salvo, nem o inicial (decisão do dono 18/dez: não vem preenchido com perda); a necessária com perda fica à parte do campo.
+// o valor salvo sai idêntico (RF-3) e, sem valor salvo, o campo nasce VAZIO (T5, decisões E1–E4 do dono); a necessária com perda fica à parte do campo.
 describe("linhaInsumoExplosao — com perda (fator do par)", () => {
   // 20 + 84 = 104 peças; o tamanho 40|M tem 20.
   const g104 = [{ variante_numero: 1, grades: { "40|M": 20, "38|P": 84 }, grade_total: 104 }];
@@ -108,17 +108,28 @@ describe("linhaInsumoExplosao — com perda (fator do par)", () => {
     expect(linhaInsumoExplosao(um({ quantidade_enviar: "104" }), { e1: null }, g104, 1.05).aEnviar).toBe(104);
   });
 
-  it("(d) valor INICIAL intocado: sem 'a enviar' gravado cai na BASE sem perda (104), não em 109,2", () => {
+  it("(d) [T5, inverte o caso (d) da T3] sem 'a enviar' gravado o campo nasce VAZIO (null): nem a base (104) nem a necessária (109,2); a necessária segue calculada", () => {
     const l = linhaInsumoExplosao(um(), { e1: null }, g104, 1.05);
-    expect(l.aEnviar).toBe(104);
-    expect(linhaInsumoExplosao(um(), { e1: "40|M" }, g104, 1.05).aEnviar).toBe(20);
+    expect(l.aEnviar).toBeNull();
+    expect(l.quantidade).toBeCloseTo(109.2, 9);
+    expect(l.quantidadeBase).toBe(104);
+    const v = linhaInsumoExplosao(um(), { e1: "40|M" }, g104, 1.05);
+    expect(v.aEnviar).toBeNull();
+    expect(v.quantidade).toBeCloseTo(21, 9);
   });
 
-  it("(e) [RF-2] BOM ainda não leu (fator undefined): necessária null ('—'); o 'a enviar' não depende dele (salvo, ou a base)", () => {
+  it("(d2) [E1] 0 gravado é CONFERIDO (0), diferente de vazio; texto numérico do banco vira número", () => {
+    expect(linhaInsumoExplosao(um({ quantidade_enviar: 0 }), { e1: null }, g104, 1.05).aEnviar).toBe(0);
+    expect(linhaInsumoExplosao(um({ quantidade_enviar: "0" }), { e1: null }, g104, 1.05).aEnviar).toBe(0);
+    expect(linhaInsumoExplosao(um({ quantidade_enviar: "100" }), { e1: null }, g104, 1.05).aEnviar).toBe(100);
+    expect(linhaInsumoExplosao(um({ quantidade_enviar: undefined }), { e1: null }, g104, 1.05).aEnviar).toBeNull();
+  });
+
+  it("(e) [RF-2] BOM ainda não leu (fator undefined): necessária null ('—'); o 'a enviar' não depende dele (o salvo, ou vazio)", () => {
     const l = linhaInsumoExplosao(um(), { e1: null }, g104, undefined);
     expect(l.quantidade).toBeNull();
     expect(l.quantidadeBase).toBe(104);
-    expect(l.aEnviar).toBe(104);
+    expect(l.aEnviar).toBeNull();
     expect(linhaInsumoExplosao(um({ quantidade_enviar: 100 }), { e1: null }, g104, undefined).aEnviar).toBe(100);
     // sem o mapa de vínculos: tudo indefinido, como antes
     const sem = linhaInsumoExplosao(um(), undefined, g104, 1.05);
