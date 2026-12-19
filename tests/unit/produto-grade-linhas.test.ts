@@ -7,6 +7,8 @@ import {
   type ModeloGradeEntrada,
 } from "@/lib/produto-grade/linhas";
 import { COLUNAS_PRODUTO, byKey } from "@/lib/produto-grade/colunas";
+import { resolverRotulosProduto, textoDaCelula } from "@/lib/produto-grade/celulas";
+import type { GradeOpcoesProduto } from "@/components/planejamento/grade/useProdutosGrade";
 
 const modelo = (id: string, extra: Partial<ModeloGradeEntrada> = {}): ModeloGradeEntrada => ({
   id,
@@ -215,5 +217,66 @@ describe("modelosNaOrdemDaTela", () => {
   it("id repetido na tela entra 1×; lista vazia = vazio", () => {
     expect(modelosNaOrdemDaTela(ms, [{ id: "A" }, { id: "A" }]).map((m) => m.id)).toEqual(["A"]);
     expect(modelosNaOrdemDaTela(ms, [])).toEqual([]);
+  });
+});
+
+describe("Lacrado na lista tipo Excel: a coluna Status mostra o status EXIBIDO", () => {
+  // só o resolver de status é usado aqui; as demais opções ficam vazias
+  const op = { estilistas: [], linhas: [], meses: [], anos: [], grupos: [], categorias: [], subcategorias1: [], subcategorias2: [], colecoes: [], subcolecoesPorColecao: new Map(), semanas: [], tamanhoTipos: [] } as unknown as GradeOpcoesProduto;
+  const resolver = resolverRotulosProduto(op);
+  const linhaDe = (extra: Partial<ModeloGradeEntrada>) => montarLinhas([modelo("L", extra)])[0];
+  const status = col("status_planejamento");
+
+  it("textoDaCelula: card lacrado mostra 'Lacrado' (qualquer status gravado, até NULL); reprovado vence; aberto segue como antes", () => {
+    expect(textoDaCelula(linhaDe({ status_planejamento: "planejado", lacrado: true }), status, resolver)).toBe("Lacrado");
+    expect(textoDaCelula(linhaDe({ status_planejamento: "aprovado", lacrado: true }), status, resolver)).toBe("Lacrado");
+    expect(textoDaCelula(linhaDe({ status_planejamento: null, lacrado: true }), status, resolver)).toBe("Lacrado");
+    expect(textoDaCelula(linhaDe({ status_planejamento: "reprovado", lacrado: true }), status, resolver)).toBe("Reprovado");
+    expect(textoDaCelula(linhaDe({ status_planejamento: "planejado", lacrado: false }), status, resolver)).toBe("Em desenvolvimento");
+    expect(textoDaCelula(linhaDe({ status_planejamento: null, lacrado: null }), status, resolver)).toBe("Em planejamento");
+    expect(textoDaCelula(linhaDe({ status_planejamento: "aprovado" }), status, resolver)).toBe("Aprovado"); // modelo sem a chave lacrado (select antigo)
+  });
+
+  it("valorColuna (ordenar/exibir): lacrado vira 'lacrado' (com o resolver, o rótulo 'Lacrado' — nunca o 'Em planejamento' do índice 0)", () => {
+    const lac = linhaDe({ status_planejamento: "planejado", lacrado: true });
+    expect(valorColuna(lac, status)).toBe("lacrado");
+    expect(valorColuna(lac, status, resolver)).toBe("Lacrado");
+    const lacNulo = linhaDe({ status_planejamento: null, lacrado: true });
+    expect(valorColuna(lacNulo, status)).toBe("lacrado"); // NULL + lacrado não some como vazio
+    expect(valorColuna(lacNulo, status, resolver)).toBe("Lacrado");
+  });
+
+  it("valorColuna: reprovado vence o lacre; aberto igual a antes (NULL = vazio)", () => {
+    expect(valorColuna(linhaDe({ status_planejamento: "reprovado", lacrado: true }), status)).toBe("reprovado");
+    expect(valorColuna(linhaDe({ status_planejamento: "reprovado", lacrado: true }), status, resolver)).toBe("Reprovado");
+    expect(valorColuna(linhaDe({ status_planejamento: "planejado", lacrado: false }), status)).toBe("planejado");
+    expect(valorColuna(linhaDe({ status_planejamento: null, lacrado: false }), status)).toBeNull();
+    expect(valorColuna(linhaDe({ status_planejamento: null, lacrado: null }), status, resolver)).toBeNull();
+  });
+
+  it("o resolver traduz o id 'lacrado' (sem cair no índice 0 do statusMeta) e segue traduzindo os 4 de antes", () => {
+    expect(resolver("status_planejamento", "lacrado")).toBe("Lacrado");
+    expect(resolver("status_planejamento", "planejado")).toBe("Em desenvolvimento");
+    expect(resolver("status_planejamento", "reprovado")).toBe("Reprovado");
+  });
+
+  it("M2: lacrado e reprovado só no kanban: a célula mostra 'Reprovado' e ordena como 'Reprovado'; sem lacre, o status gravado", () => {
+    const k = linhaDe({ status_planejamento: "aprovado", status_desenvolvimento: "reprovado", lacrado: true });
+    expect(textoDaCelula(k, status, resolver)).toBe("Reprovado");
+    expect(valorColuna(k, status)).toBe("reprovado");
+    expect(valorColuna(k, status, resolver)).toBe("Reprovado");
+    expect(textoDaCelula(linhaDe({ status_planejamento: null, status_desenvolvimento: "reprovado", lacrado: true }), status, resolver)).toBe("Reprovado");
+    expect(textoDaCelula(linhaDe({ status_planejamento: "aprovado", status_desenvolvimento: "modelagem", lacrado: true }), status, resolver)).toBe("Lacrado");
+    const aberto = linhaDe({ status_planejamento: "aprovado", status_desenvolvimento: "reprovado", lacrado: false });
+    expect(textoDaCelula(aberto, status, resolver)).toBe("Aprovado");
+    expect(valorColuna(aberto, status)).toBe("aprovado");
+  });
+
+  it("a linha carrega quem e quando fechou (a lista só LÊ; nenhuma coluna editável usa isso)", () => {
+    const l = linhaDe({ lacrado: true, lacrado_em: "2026-12-03T15:30:00.000Z", lacrado_por_nome: "Ana" });
+    expect(l.modelo.lacrado_em).toBe("2026-12-03T15:30:00.000Z");
+    expect(l.modelo.lacrado_por_nome).toBe("Ana");
+    expect(COLUNAS_PRODUTO.map((c) => c.key)).not.toContain("lacrado");
+    expect(COLUNAS_PRODUTO.map((c) => c.key)).not.toContain("lacrado_em");
   });
 });

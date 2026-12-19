@@ -12,6 +12,7 @@ import { NumberInput } from "@/components/shared/NumberInput";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { MatrizGradeResponsiva } from "@/components/shared/MatrizGradeResponsiva";
 import { useMatrizTeclado } from "@/lib/grade-teclado";
+import { lacreDaLinha } from "@/lib/lacrado";
 import { ehOrigemComprada, normalizarOrigem } from "@/lib/origem";
 import type { ModeloGradeEntrada } from "@/lib/produto-grade/linhas";
 import {
@@ -67,7 +68,7 @@ export function ProdutoLinhaExpandida({
   const editavelNaLista = gradeEditavelNaLista(origem);
   // Revenda: por que NÃO edita (permissão/tela só-leitura; o envio à Explosão só tira a vez de quem edita SÓ o Dev). `null` = edita.
   const motivoRevenda = editavelNaLista
-    ? motivoGradeRevendaSomenteLeitura({ readOnly, enviadoCad: modelo.enviado_cad, canEdit })
+    ? motivoGradeRevendaSomenteLeitura({ readOnly, enviadoCad: modelo.enviado_cad, canEdit, lacre: lacreDaLinha(modelo) })
     : null;
   const nomeModelo = modelo.nome?.trim() || "(sem nome)";
 

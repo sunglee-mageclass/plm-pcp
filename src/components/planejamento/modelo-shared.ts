@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { subirComIrmaSePdf } from "@/lib/pdf-para-imagem";
 import { type StatusTone } from "@/components/shared/StatusBadge";
-import { STATUS_PLANEJAMENTO, type StatusPlanejamento } from "@/lib/status-planejamento";
+import { STATUS_PLANEJAMENTO, rotuloStatusExibido, statusExibido, type StatusExibido } from "@/lib/status-planejamento";
 import { type CustoSimInput } from "@/lib/preco";
 import { colaboradoresDoServidor, type LinhaColaborador } from "@/lib/equipe/colaboradores";
 
@@ -30,19 +30,34 @@ export type SubOpt = { id: string; nome: string; categoria_id: string | null };
 // Dez/2026 (Status/Lacrado): os 4 status vêm da lista ÚNICA `STATUS_PLANEJAMENTO` (`@/lib/status-planejamento`) — valor, rótulo e ORDEM; aqui só se
 // acrescenta o tom/borda de cada um. O valor gravado `planejado` NÃO mudou (só o nome na tela: "Em desenvolvimento"). O índice 0 segue
 // `em_planejamento` (`statusMeta` cai nele quando o status é nulo/desconhecido).
-const STATUS_TOM: Record<StatusPlanejamento, { tone: StatusTone; border: string }> = {
+// "Lacrado" é o 5º status EXIBIDO (derivado de `modelos.lacrado`, nunca gravado em `status_planejamento`): tem tom/borda próprios aqui, mas NÃO entra em `STATUS_OPTS`
+// (a lista do Select da seção 1 e do BulkEdit segue com os 4 — só o botão Fechar lacra). Cor própria: verde CHEIO (emerald-700 + branco, AA ~5,5:1), coerente com a
+// borda verde do card e diferente do Aprovado (verde suave); o `className` vence o fundo/texto do tom `success` (o `StatusBadge` junta com `cn`/twMerge).
+const BORDA_LACRADO = "border border-l-4 border-emerald-500";
+export type StatusMeta = { value: StatusExibido; label: string; tone: StatusTone; border: string; className?: string };
+export const STATUS_TOM: Record<StatusExibido, { tone: StatusTone; border: string; className?: string }> = {
   em_planejamento: { tone: "warning", border: "border-l-amber-500" },
   planejado: { tone: "info", border: "border-l-sky-500" },
   aprovado: { tone: "success", border: "border-l-emerald-500" },
+  lacrado: { tone: "success", border: BORDA_LACRADO, className: "bg-emerald-700 text-white" },
   reprovado: { tone: "danger", border: "border-l-red-500" },
 };
 export const STATUS_OPTS = STATUS_PLANEJAMENTO.map((s) => ({ value: s.value, label: s.label, ...STATUS_TOM[s.value] }));
 export const statusMeta = (s: string | null) => STATUS_OPTS.find((o) => o.value === s) ?? STATUS_OPTS[0];
+const META_LACRADO: StatusMeta = { value: "lacrado", label: rotuloStatusExibido(null, true, null), ...STATUS_TOM.lacrado };
+/** Selo de um VALOR EXIBIDO (os 4 gravados + "lacrado"). ⚠️ `statusMeta("lacrado")` NÃO serve: cai no índice 0 e mostra "Em planejamento" sem erro nenhum. */
+export const statusMetaPorValor = (v: string): StatusMeta => (v === "lacrado" ? META_LACRADO : statusMeta(v));
+/** Selo do card/linha pelo status EXIBIDO: lacrado vira "Lacrado" (verde cheio), Reprovado vence o lacre (no Planejamento OU só no kanban: `statusDesenvolvimento`), o resto = `statusMeta` de antes (valor desconhecido cai em Em planejamento). */
+export const statusMetaExibido = (
+  status: string | null | undefined,
+  lacrado: boolean | null | undefined,
+  statusDesenvolvimento: string | null | undefined,
+): StatusMeta => statusMetaPorValor(statusExibido(status, lacrado, statusDesenvolvimento));
 // Card LACRADO (dono, dez/2026): SÓ a borda do lacrado, toda VERDE (lacrado vem depois de aprovado) — faixa grossa à esquerda (como a do
 // Status) e fina em cima, embaixo e à direita —, na lista do Planejamento e no quadro do Desenvolvimento. Ela SUBSTITUI a faixa colorida do
 // Status (as duas juntas se sobrepunham); o Status segue no selo de texto do card. Não lacrado = a borda de sempre da tela (`normal`).
 export const bordaCardLacrado = (lacrado: boolean | null | undefined, normal: string) =>
-  lacrado === true ? "border border-l-4 border-emerald-500" : normal;
+  lacrado === true ? BORDA_LACRADO : normal;
 
 export const numOr0 = (v: any) => Number(v ?? 0) || 0;
 

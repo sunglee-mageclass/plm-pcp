@@ -40,6 +40,26 @@ describe("criacao.planejamento — toggle Cards|Lista", () => {
   });
 });
 
+describe("Lista tipo Excel — Lacrado (dez/2026): a consulta da grade lê o lacre e a grade do comprado trava", () => {
+  const consulta = readFileSync("src/components/planejamento/grade/useProdutosGrade.ts", "utf8");
+  const expandida = readFileSync("src/components/planejamento/grade/ProdutoLinhaExpandida.tsx", "utf8");
+
+  it("SELECT_MODELOS traz lacrado, lacrado_em e lacrado_por_nome (a lista sozinha não lia nem `lacrado`)", () => {
+    const sel = consulta.match(/export const SELECT_MODELOS =([\s\S]*?);\n/)?.[1] ?? "";
+    expect(sel).not.toBe("");
+    const colunas = [...sel.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join("").split(",").map((c) => c.trim());
+    for (const c of ["lacrado", "lacrado_em", "lacrado_por_nome"]) expect(colunas, c).toContain(c);
+    expect(sel).toContain("status_planejamento, lacrado, lacrado_em, lacrado_por_nome, status_desenvolvimento"); // M2: status_desenvolvimento junto (Reprovado vence o lacre)
+    expect(sel).not.toContain("fotos_modelo"); // a consulta da grade continua sem o select do card
+  });
+
+  it("a linha expandida passa o lacre do card ao motivo da grade da revenda (sem isso o texto pronto nunca aparece)", () => {
+    const chamada = expandida.slice(expandida.indexOf("motivoGradeRevendaSomenteLeitura({"));
+    expect(chamada.slice(0, chamada.indexOf("})") + 2)).toContain("lacre: lacreDaLinha(modelo)");
+    expect(expandida).toMatch(/import \{[^}]*lacreDaLinha[^}]*\} from "@\/lib\/lacrado"/);
+  });
+});
+
 describe("criacao.planejamento — guarda do rascunho da Lista (PR-2)", () => {
   const FILTROS = [
     "setFStatus",

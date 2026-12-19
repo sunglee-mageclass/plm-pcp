@@ -2084,6 +2084,7 @@ function PlanejamentoDetailConteudo({
             planBloqueado={perm.planBloqueado}
             compartilhadoBloqueado={perm.compartilhadoBloqueado}
             lacrado={lacre.lacrado}
+            statusDesenvolvimento={(modeloData as any)?.status_desenvolvimento ?? null}
             // Card NOVO (Dialog): não há o que fechar antes do 1º Salvar — a célula não aparece (o card nasce aberto; o DEFAULT da coluna).
             lacradoCelula={isEdit ? <LacradoBotao lacre={lacre} tz={tzLoja} estado={estadoLacrado} onClick={() => aoAcaoLacrado(lacre.lacrado ? "reabrir" : "fechar")} /> : undefined}
             versaoAnterior={versaoAnterior} versaoAnteriorCarregando={versaoAnteriorCarregando}

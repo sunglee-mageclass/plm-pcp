@@ -15,6 +15,7 @@ import {
   TEXTO_CONFLITO_GRADE,
 } from "@/lib/produto-grade/grade-revenda";
 import { ehConflitoRev } from "@/lib/produto-grade/salvar";
+import { lacreDaLinha, textoGradeLacrada } from "@/lib/lacrado";
 
 const pode =
   (...chaves: string[]) =>
@@ -89,6 +90,33 @@ describe("motivoGradeRevendaSomenteLeitura", () => {
         canEdit: pode("criacao_planejamento"),
       }),
     ).toBe("Você não tem permissão para editar.");
+  });
+});
+
+describe("motivoGradeRevendaSomenteLeitura — produto LACRADO trava a grade planejada na lista (spec lacrado, dez/2026)", () => {
+  const base = { readOnly: false, enviadoCad: false, canEdit: pode("criacao_planejamento") };
+  const ana = lacreDaLinha({ lacrado: true, lacrado_em: "2026-12-03T15:30:00.000Z", lacrado_por_nome: "Ana" });
+  const antigo = lacreDaLinha({ lacrado: true });
+
+  it("lacrado: devolve o texto da grade travada (com o nome de quem fechou; lacrado antigo, sem nome)", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: ana })).toBe(textoGradeLacrada(ana));
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: ana })).toBe("Grade travada: produto lacrado por Ana. Para mudar a grade, reabra o lacrado.");
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: antigo })).toBe("Grade travada: produto lacrado. Para mudar a grade, reabra o lacrado.");
+  });
+  it("trava também quem edita só o Desenvolvimento (card não enviado) e quem edita os dois", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, canEdit: pode("criacao_desenvolvimento"), lacre: ana })).toBe(textoGradeLacrada(ana));
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, canEdit: pode("criacao_planejamento", "criacao_desenvolvimento"), enviadoCad: true, lacre: ana })).toBe(textoGradeLacrada(ana));
+  });
+  it("não lacrado (lacre ausente, null, aberto): nada muda — edita com permissão", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base })).toBeNull();
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: null })).toBeNull();
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: lacreDaLinha({ lacrado: false }) })).toBeNull();
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: lacreDaLinha(undefined) })).toBeNull();
+  });
+  it("precedência: tela só-leitura e falta de permissão vencem o lacre (o motivo de quem nem poderia editar)", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, readOnly: true, lacre: ana })).toBe("Você não tem permissão para editar.");
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, canEdit: pode(), lacre: ana })).toBe(MOTIVO_SEM_PERMISSAO_GRADE);
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, canEdit: pode("criacao_desenvolvimento"), enviadoCad: true, lacre: ana })).toBe(MOTIVO_ENVIADO_EXPLOSAO);
   });
 });
 

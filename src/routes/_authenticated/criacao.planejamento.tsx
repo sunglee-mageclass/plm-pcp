@@ -52,7 +52,9 @@ import { useFilterState } from "@/hooks/useFilterState";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { opcoesLancamento, opcoesLancamentoComValores } from "@/lib/lancamentos-opcoes";
 import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
-import { OPCOES_LACRADO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
+import { OPCOES_LACRADO, OPCOES_STATUS_FILTRO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
+import { lacreDaLinha, textoLacre } from "@/lib/lacrado";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
 import { ProdutosGradeAba } from "@/components/planejamento/grade/ProdutosGradeAba";
@@ -83,7 +85,7 @@ import { PlanejamentoDetail, FieldText, FieldSelect } from "@/components/planeja
 import { usePlanejamentoOpts } from "@/hooks/usePlanejamentoOpts";
 import { useFotoUrl } from "@/hooks/useFotoUrl";
 import {
-  STATUS_OPTS, statusMeta, bordaCardLacrado, numOr0,
+  STATUS_OPTS, statusMetaExibido, bordaCardLacrado, numOr0,
   type Opt, type CatOpt, type LinhaOpt, type ArtigoOpt, type SubOpt,
 } from "@/components/planejamento/modelo-shared";
 import { useOrcamento, orcLabel } from "@/components/otb/orcamento";
@@ -134,6 +136,9 @@ type Modelo = {
   lancado: boolean | null;
   // Lacrado (Sim/Não; NULL = Não) e Molde (texto livre; NULL/vazio = sem molde): só alimentam os filtros "Lacrado" e "Molde" (dez/2026).
   lacrado: boolean | null;
+  // Quem e quando fechou (só informam; lacrado antigo = os dois vazios): a dica do card diz "Fechado por Fulano, dd/mm hh:mm".
+  lacrado_em?: string | null;
+  lacrado_por_nome?: string | null;
   molde: string | null;
   // Selo da etapa do kanban (F2): a coluna do Dev só vale depois da Ordem de Criação.
   status_desenvolvimento: string | null;
@@ -487,7 +492,7 @@ function PlanejamentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, lacrado, molde, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
+        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, lacrado, lacrado_em, lacrado_por_nome, molde, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
         .order("created_at", { ascending: false });
       if (error) throw error;
       // [modularidade R11] `colecao` = rótulo (nome do OTB, senão o texto): filtro, opções e card veem o que só tem `colecao_id`.
@@ -771,7 +776,7 @@ function PlanejamentoPage() {
     estilista: (m: Modelo) => (m.estilista_id ? estMap[m.estilista_id] : null),
     categoria: (m: Modelo) => (m.categoria_principal_id ? catMap[m.categoria_principal_id] : null),
     linha: (m: Modelo) => (m.linha_id ? linhaMap[m.linha_id] : null),
-    status: (m: Modelo) => statusMeta(m.status_planejamento).label,
+    status: (m: Modelo) => statusMetaExibido(m.status_planejamento, m.lacrado, m.status_desenvolvimento).label,
     // versão do modelo (2+ = repetição); default 1. useSort compara numericamente.
     versao: (m: Modelo) => m.versao ?? 1,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1248,7 +1253,7 @@ function PlanejamentoPage() {
           <FilterButton
             screen="planejamento"
             filters={[
-              { label: "Status", value: fStatus, onChange: guarda.proteger(setFStatus), options: STATUS_OPTS.map((s) => ({ id: s.value, nome: s.label })) },
+              { label: "Status", value: fStatus, onChange: guarda.proteger(setFStatus), options: OPCOES_STATUS_FILTRO },
               { label: "Lacrado", value: fLacrado, onChange: guarda.proteger(setFLacrado), options: OPCOES_LACRADO },
               { label: "Molde", value: fMolde, onChange: guarda.proteger(setFMolde), options: opcoesMolde(modelos) },
               { label: "Lançamento", value: fLancamento, onChange: guarda.proteger(setFLancamento), options: [{ id: "pronto", nome: "Prontos para lançar" }, { id: "lancado", nome: "Lançados" }] },
@@ -1519,7 +1524,9 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
 }) {
   // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). PDF = a imagem-irmã `<pdf>.jpg` (irmã ausente = o ícone; sem <iframe>).
   const { url } = useFotoUrl(modelo);
-  const meta = statusMeta(modelo.status_planejamento);
+  // Selo pelo status EXIBIDO: card fechado = "Lacrado" (verde cheio); Reprovado vence o lacre (no Planejamento ou só no kanban).
+  const meta = statusMetaExibido(modelo.status_planejamento, modelo.lacrado, modelo.status_desenvolvimento);
+  const tz = useStoreTimezone();
   const [dtLanc, setDtLanc] = useState(dataLancamento ?? "");
   const { canView, canEdit } = useAuth();
   const podeVerCustos = canView("criacao_planejamento:custos");
@@ -1543,7 +1550,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
   const tip = (
     <div className="space-y-1">
       <div className="font-medium">{meta.label}</div>
-      {modelo.lacrado === true && <div>Lacrado</div>}
+      {modelo.lacrado === true && <div>{textoLacre(lacreDaLinha(modelo), tz)}</div>}
       {(podeVerCustos || podeAprovarMaoObra) && <div>{moTxt}</div>}
       {obsMO && podeVerCustos && <div><span className="opacity-70">Obs. MO: </span>{obsMO}</div>}
     </div>
@@ -1561,7 +1568,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
         {/* STATUS como badge TEXTUAL (não só a cor da borda — acessibilidade/daltônicos, laudo
             jul/2026). A mão de obra saiu daqui (era uma bolinha da MESMA paleta do status, que
             confundia os dois eixos) e virou um badge PRÓPRIO no corpo. */}
-        <StatusBadge tone={meta.tone} title={meta.label} className="absolute top-1.5 right-1.5 z-10 rounded-full px-2 py-0.5 shadow-sm normal-case tracking-normal">
+        <StatusBadge tone={meta.tone} title={meta.label} className={`absolute top-1.5 right-1.5 z-10 rounded-full px-2 py-0.5 shadow-sm normal-case tracking-normal ${meta.className ?? ""}`}>
           {meta.label}
         </StatusBadge>
         {!url ? (
@@ -1612,7 +1619,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
             </Popover>
           </div>
           <div className="flex items-center gap-1">
-            <StatusBadge tone={meta.tone} className="rounded-full px-1.5 py-0.5">{meta.label}</StatusBadge>
+            <StatusBadge tone={meta.tone} className={`rounded-full px-1.5 py-0.5 ${meta.className ?? ""}`}>{meta.label}</StatusBadge>
             {refModelo && <span className="ml-auto truncate font-mono text-[10px] text-muted-foreground">{refModelo}</span>}
           </div>
           {/* Selo da etapa no COMPACTO (B1, dono 23/set): linha própria abaixo do status/REF, só o rótulo (+ no máximo

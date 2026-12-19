@@ -71,12 +71,14 @@ export function InfoGeraisSecao({
   nomeLoja, planBloqueado, compartilhadoBloqueado, travaIntegracao, ncmServidor = null, versaoAnterior = null, versaoAnteriorCarregando = false,
   versaoAnteriorErro = false, onTentarVersaoAnterior,
   keywordsLoja = null, keywordsLojaPronto = false, keywordsLojaErro = false, keywordsLojaTentando = false, onRecarregarKeywordsLoja,
-  colecaoCampos, lacrado = false, lacradoCelula,
+  colecaoCampos, lacrado = false, lacradoCelula, statusDesenvolvimento = null,
 }: {
   /** Lacrado (Task 6) — o card está FECHADO: o Status vira leitura ("Lacrado", ou "Reprovado" se for o caso). */
   lacrado?: boolean;
   /** Lacrado (Task 6) — o botão Fechar/Reabrir (`LacradoBotao`); fica FORA do fieldset do Planejamento (o botão tem permissão e motivo próprios). Ausente = a célula não aparece (ex.: card novo). */
   lacradoCelula?: React.ReactNode;
+  /** Etapa do kanban SALVA (`modelos.status_desenvolvimento`; não está no Draft): card lacrado e reprovado só no kanban mostra "Reprovado" (Reprovado vence o lacre). */
+  statusDesenvolvimento?: string | null;
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
   grupoSel: string | null;
@@ -143,7 +145,7 @@ export function InfoGeraisSecao({
                   {lacrado ? (
                     // Card fechado: o status é "Lacrado" (derivado; reprovado vence) e só muda reabrindo. Caixa de leitura no tamanho do Select.
                     <div data-testid="status-lacrado-leitura" className="flex h-9 items-center rounded-md border bg-muted/50 px-3 text-sm max-md:h-11">
-                      {rotuloStatusExibido(draft.status_planejamento, true)}
+                      {rotuloStatusExibido(draft.status_planejamento, true, statusDesenvolvimento)}
                     </div>
                   ) : (
                     <Select value={draft.status_planejamento} onValueChange={(v) => setDraftTracked((d) => ({ ...d, status_planejamento: v }))}>

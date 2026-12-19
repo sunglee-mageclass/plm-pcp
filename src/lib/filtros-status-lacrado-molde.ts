@@ -2,15 +2,21 @@
 // docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md, decisão 6) — PURO: sem React nem Supabase.
 //
 // As 2 telas (lista do Planejamento e quadro do Desenvolvimento) usam O MESMO predicado, para os filtros nunca divergirem:
-//  • Status  — pelo valor EFETIVO (`statusPlanejamentoEfetivo`: NULL/vazio = `em_planejamento`), como o Select da seção 1 e o Exportar o mostram;
-//    por isso o card com status NULL aparece quando se marca "Em planejamento" (o filtro antigo, `includes(status ?? "")`, o perdia).
+//  • Status  — pelo valor EXIBIDO (`statusExibido`, `@/lib/status-planejamento`): o efetivo gravado (NULL/vazio = `em_planejamento`, como o Exportar o mostra),
+//    MAS card lacrado aparece em "Lacrado" (e não no status gravado) e Reprovado vence o lacre — reprovado no Planejamento OU só no kanban (`status_desenvolvimento`).
+//    Assim o filtro mostra o que o selo do card mostra.
+//    O card com status NULL aparece quando se marca "Em planejamento" (o filtro antigo, `includes(status ?? "")`, o perdia). As opções do filtro são as 5
+//    de `STATUS_EXIBIDO` (`OPCOES_STATUS_FILTRO`); o Select da seção 1 e o BulkEdit seguem com as 4 gravadas — só o botão Fechar lacra.
 //  • Lacrado — Sim/Não (`modelos.lacrado`; NULL conta como Não, como a tela e o Exportar).
 //  • Molde   — o texto livre APARADO (`modelos.molde`, vazio = sem molde); o card sem molde nunca passa num filtro de Molde não vazio.
 // Lista vazia = não filtra (padrão de todos os filtros multi da tela).
 
-import { statusPlanejamentoEfetivo } from "@/lib/status-planejamento";
+import { STATUS_EXIBIDO, statusExibido } from "@/lib/status-planejamento";
 
 export type OpcaoFiltro = { id: string; nome: string };
+
+/** Opções do filtro de Status (Planejamento e Desenvolvimento), nesta ordem: as 4 gravadas + "Lacrado" antes de "Reprovado" (array mutável: o `FilterButton` tipa `options` como `FilterOption[]`). */
+export const OPCOES_STATUS_FILTRO: OpcaoFiltro[] = STATUS_EXIBIDO.map((s) => ({ id: s.value, nome: s.label }));
 
 /** Opções do filtro Lacrado, nesta ordem (array mutável: o `FilterButton` tipa `options` como `FilterOption[]`). */
 export const OPCOES_LACRADO: OpcaoFiltro[] = [
@@ -42,10 +48,10 @@ export type FiltrosStatusLacradoMolde = { status: readonly string[]; lacrado: re
 
 /** O card passa nos 3 filtros? (E entre eles; OU dentro de cada um; lista vazia = não filtra.) */
 export function passaStatusLacradoMolde(
-  m: { status_planejamento?: string | null; lacrado?: boolean | null; molde?: string | null },
+  m: { status_planejamento?: string | null; status_desenvolvimento?: string | null; lacrado?: boolean | null; molde?: string | null },
   f: FiltrosStatusLacradoMolde,
 ): boolean {
-  if (f.status.length && !f.status.includes(statusPlanejamentoEfetivo(m.status_planejamento))) return false;
+  if (f.status.length && !f.status.includes(statusExibido(m.status_planejamento, m.lacrado, m.status_desenvolvimento))) return false;
   if (f.lacrado.length && !f.lacrado.includes(chaveLacrado(m.lacrado))) return false;
   if (f.molde.length) {
     const t = moldeAparado(m.molde);

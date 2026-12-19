@@ -45,7 +45,7 @@ describe("InfoGeraisSecao (fonte)", () => {
     expect(s).not.toContain("draft.lacrado");
     expect(s).not.toContain('data-colab-path="lacrado"');
     // fechado: o Status vira a caixa de leitura (derivada), com o Select só no card aberto
-    expect(s).toContain("rotuloStatusExibido(draft.status_planejamento, true)");
+    expect(s).toContain("rotuloStatusExibido(draft.status_planejamento, true, statusDesenvolvimento)"); // Reprovado vence o lacre também só no kanban
     expect(s).toContain('data-testid="status-lacrado-leitura"');
   });
   it("NCM: só números (8), placeholder novo, teclado numérico, filtro SÓ no onChange e data-colab-path", () => {

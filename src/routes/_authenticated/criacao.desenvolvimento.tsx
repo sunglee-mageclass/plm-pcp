@@ -40,8 +40,8 @@ import { FilterButton, SearchToggle, AgrupamentoButton } from "@/components/shar
 import { useCursorTip } from "@/components/shared/CursorTip";
 import { useSort } from "@/components/shared/sort";
 import { useFilterState } from "@/hooks/useFilterState";
-import { OPCOES_LACRADO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
-import { STATUS_OPTS, bordaCardLacrado } from "@/components/planejamento/modelo-shared";
+import { OPCOES_LACRADO, OPCOES_STATUS_FILTRO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
+import { bordaCardLacrado } from "@/components/planejamento/modelo-shared";
 import { colunasVisiveis } from "@/lib/kanban-colunas-visiveis";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
 
@@ -86,6 +86,8 @@ type Modelo = {
   // Status do Planejamento (4 opções; NULL = Em planejamento), Lacrado (Sim/Não; NULL = Não) e Molde (texto livre): só alimentam os filtros novos (dez/2026).
   status_planejamento: string | null;
   lacrado: boolean | null;
+  lacrado_em?: string | null;
+  lacrado_por_nome?: string | null;
   molde: string | null;
   fotos_modelo: string[] | null;
   desenho_tecnico_url: string | null;
@@ -313,7 +315,7 @@ function DesenvolvimentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, status_planejamento, lacrado, molde, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
+        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, status_planejamento, lacrado, lacrado_em, lacrado_por_nome, molde, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
         .eq("ordem_criacao_enviada", true)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -909,7 +911,7 @@ function DesenvolvimentoPage() {
               { label: "Etapas", value: fEtapas, onChange: setFEtapas, options: opcoesFiltroEtapas },
               { label: "Status", value: fStatus, onChange: setFStatus, options: statusKanban.map((s) => ({ id: s.key, nome: s.label })) },
               { label: "Explosão", value: fCad, onChange: setFCad, options: [{ id: "enviado", nome: "Enviado à Explosão" }, { id: "nao", nome: "Não enviado" }] },
-              { label: "Status (Planejamento)", value: fStatusPlan, onChange: setFStatusPlan, options: STATUS_OPTS.map((s) => ({ id: s.value, nome: s.label })) },
+              { label: "Status (Planejamento)", value: fStatusPlan, onChange: setFStatusPlan, options: OPCOES_STATUS_FILTRO },
               { label: "Lacrado", value: fLacrado, onChange: setFLacrado, options: OPCOES_LACRADO },
               { label: "Molde", value: fMolde, onChange: setFMolde, options: opcoesMolde(modelos) },
               { label: "Estilista", value: fEstilista, onChange: setFEstilista, options: estilistas },

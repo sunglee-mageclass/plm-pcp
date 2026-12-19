@@ -1,7 +1,7 @@
 // Controle e opções de cada célula da grade "Lista" do Planejamento de Produto (PURO). A coluna diz o TIPO; aqui se resolve o CONTROLE
 // de fato (Coleção/Subcoleção só viram dropdown com OTB) e as OPÇÕES dos selects (Sub1/Sub2 cascateiam pela categoria; a subcoleção,
 // pela coleção). Quem decide se a célula EDITA é `colunaEditavelNoProduto` — nada daqui decide permissão.
-import { statusMeta, type Opt } from "@/components/planejamento/modelo-shared";
+import { statusMetaExibido, statusMetaPorValor, type Opt } from "@/components/planejamento/modelo-shared";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import type { GradeOpcoesProduto } from "@/components/planejamento/grade/useProdutosGrade";
 import type { ColunaProduto } from "./colunas";
@@ -131,7 +131,7 @@ export function resolverRotulosProduto(op: GradeOpcoesProduto): ResolverRotulo {
     ),
   );
   return (colKey, id) => {
-    if (colKey === "status_planejamento") return statusMeta(id).label;
+    if (colKey === "status_planejamento") return statusMetaPorValor(id).label; // aceita o "lacrado" que `valorColuna` devolve para card fechado
     return mapa.get(colKey)?.get(id);
   };
 }
@@ -163,8 +163,8 @@ export function textoDaCelula(
     case "data_lancamento":
       return dataParaTela(m.data_lancamento);
     case "status_planejamento":
-      // como o card: sem status = "Em Planejamento" (`statusMeta`)
-      return statusMeta(m.status_planejamento).label;
+      // como o card: sem status = "Em Planejamento"; card fechado = "Lacrado" (Reprovado vence) — `statusMetaExibido`
+      return statusMetaExibido(m.status_planejamento, m.lacrado, m.status_desenvolvimento).label;
     default:
       break;
   }
