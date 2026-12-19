@@ -10,6 +10,7 @@ import { ratearPorPeso, custoLanded, cadeiaMarkup, type EntradaLanded, type Etap
 import type { Conflito } from "@/lib/colab/merge";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { Distribuicao } from "@/lib/distribuicao-produto";
+import type { Lacre } from "@/lib/lacrado";
 import type { FontesFoto } from "@/lib/foto-principal";
 import { erroCotacaoEtapas } from "@/lib/importado-etapas";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
@@ -154,6 +155,8 @@ export type ProdutoImportadoDraft = {
   modeloOrdemEnviada?: boolean;
   modeloOrigem?: string | null;
   modeloLancado?: boolean;
+  /** Lacrado (dez/2026): o produto está fechado (`modelos.lacrado`) — espelho SÓ-LEITURA do card, FORA do `chaveDirty`. Trava SÓ a grade (qtd total, proporção, qtd e distribuição por cor, cor com qtd). Ausente = aberto. */
+  modeloLacre?: Lacre;
   /** Foto do espelho (as 4 colunas do embed `modelo:modelo_id`) — SÓ LEITURA, FORA do `chaveDirty` e do payload. A foto do card é `fontesDeProduto(foto_url, espelhoFoto)`
    *  (`@/lib/foto-principal`: a `foto_url` própria vence; sem ela, modelo > croqui > desenho técnico > referência). `null` = produto sem card. */
   espelhoFoto: FontesFoto | null;

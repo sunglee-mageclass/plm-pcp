@@ -19,6 +19,7 @@
  */
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { voltaLacradoStatusSePreciso } from "./lacrado-helpers";
 
 export const SLM_MIG = "supabase/migrations/20261230110000_status_lacrado_molde.sql";
 export const SLM_DOWN = "supabase/rollback/20261230110000_status_lacrado_molde_down.sql";
@@ -92,6 +93,7 @@ export async function aplicaSlm(c: Client): Promise<void> {
 export async function voltaSlmSePreciso(c: Client): Promise<void> {
   if (!(await slmViva(c))) return;
   exigeBancoLocal();
+  await voltaLacradoStatusSePreciso(c); // LIFO: a 500000 (Lacrado como status) troca 2 das 5 funções da SLM por cima; o `_down` da SLM recusa com ela viva
   try {
     await aplicarArquivo(c, SLM_DOWN);
   } finally {

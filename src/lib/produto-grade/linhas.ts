@@ -3,6 +3,7 @@
 // A linha carrega o modelo INTEIRO (inclui `rev`, p/ o CAS da PR-2), na MESMA ordem recebida.
 
 import { rotuloOrigem } from "@/lib/origem";
+import { statusExibido } from "@/lib/status-planejamento";
 import type { ColunaProduto } from "./colunas";
 
 /** Campos do MODELO que a grade lê (mínimo; a query traz exatamente estes). Colunas novas sem types.ts (ncm, titulo_pagina…) incluídas. */
@@ -50,6 +51,11 @@ export type ModeloGradeEntrada = {
   observacoes_mao_obra: string | null;
   data_lancamento: string | null;
   lancado: boolean | null;
+  /** Card FECHADO (`modelos.lacrado`; NULL = não): a coluna Status mostra "Lacrado" (`statusExibido`) e a grade da revenda trava. Opcionais: só a consulta da lista os traz. */
+  lacrado?: boolean | null;
+  /** Quando e por quem foi fechado (só informam; lacrado antigo tem os dois vazios). A lista só LÊ — nenhuma coluna é editável a partir daqui. */
+  lacrado_em?: string | null;
+  lacrado_por_nome?: string | null;
 };
 
 export type LinhaProduto = {
@@ -126,7 +132,9 @@ export function valorColuna(
     case "origem":
       return rotuloOrigem(m.origem);
     case "status_planejamento": {
-      const s = m.status_planejamento;
+      // Status EXIBIDO (ordenar = o que a célula mostra): card lacrado vale "lacrado" — também com status NULL, que sem isso sumiria como vazio — ou "reprovado" quando
+      // Reprovado vence o lacre (no Planejamento OU só no kanban); sem lacre, o valor gravado de sempre.
+      const s = m.lacrado === true ? statusExibido(m.status_planejamento, true, m.status_desenvolvimento) : m.status_planejamento;
       if (!s) return null;
       return resolver ? (resolver(col.key, s) ?? s) : s;
     }

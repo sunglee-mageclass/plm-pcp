@@ -134,7 +134,7 @@ describe("_header só leva colunas da lista fechada da RPC (anti-drift com a mig
     expect(permitidas.size).toBeGreaterThan(40);
     expect(permitidas.has("data_shooting")).toBe(false); // data escalar removida de c_header_ok (20261216180000): recusada
     expect(permitidas.has("keywords")).toBe(true); // keywords por produto entrou na lista (20261217100000)
-    expect(permitidas.has("lacrado")).toBe(true); // Lacrado e Molde entraram na lista (20261230110000)
+    expect(permitidas.has("lacrado")).toBe(true); // Lacrado e Molde entraram na lista (20261230110000) — a lista do SERVIDOR segue (aba velha); o rascunho do front NÃO leva mais a chave (abaixo)
     expect(permitidas.has("molde")).toBe(true);
     // As chaves de equipe NÃO são colunas do cabeçalho: ficam no Draft (Dev oculto) mas `aplicarRegrasCamposDev` as tira do payload.
     for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(permitidas.has(k), `${k} fora de c_header_ok`).toBe(false);
@@ -145,6 +145,9 @@ describe("_header só leva colunas da lista fechada da RPC (anti-drift com a mig
     const header = aplicarRegrasCamposDev({ ...d }, d, { podeEditarDev: true, refEditavel: true });
     for (const k of CAMPOS_EQUIPE_FORA_DO_HEADER) expect(header).not.toHaveProperty(k);
     expect(Object.keys(header).filter((k) => !permitidas.has(k))).toEqual([]);
+    // Lacrado (Task 6): `lacrado` não é mais do Draft — o cabeçalho do Salvar nunca o leva (só as RPCs fechar/reabrir mexem no lacre).
+    expect(emptyDraft()).not.toHaveProperty("lacrado");
+    for (const k of ["lacrado", "lacrado_em", "lacrado_por_nome"]) expect(header).not.toHaveProperty(k);
   });
 });
 

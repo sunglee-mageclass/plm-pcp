@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { voltaLacradoSePreciso } from "./lacrado-helpers";
 import { voltaSlmSePreciso } from "./slm-helpers"; // [slm] salvar_card_planejamento no texto de produção antes do _down da 120000 (LIFO)
 
 const RODA = hasDb && ehBancoLocal();
@@ -46,6 +47,7 @@ async function semeiaUsuarios(c: Client, outra: string): Promise<void> {
 }
 
 async function aplica(c: Client): Promise<string> {
+  await voltaLacradoSePreciso(c); // frente Lacrado viva (LACRADO_TXN): a guarda da 100000 (md5 de _exige_delegacao_preco) recusa — LIFO, desfaz ANTES (no-op sem ela)
   await aplicarArquivo(c, MIG1);
   await aplicarArquivo(c, MIG2);
   await aplicarArquivo(c, MIG3);

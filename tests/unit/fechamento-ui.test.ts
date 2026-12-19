@@ -19,6 +19,7 @@ import { textoReabrirCusto } from "@/lib/confirmacoes-textos";
 import {
   CHAVE_FECHAR_CUSTO, CHAVE_FECHAR_PRECO, ehChaveFechamento, ehChavePreco, podeFecharCusto, podeFecharPreco, precoTravadoNoEditor, textoDelegacaoTravada,
 } from "@/lib/preco-permissao";
+import { CHAVE_FECHAR_LACRADO } from "@/lib/lacrado";
 import { omitirColunasTravadas, resolverColunasTravadas } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
 import { FechamentoBarra, FechamentoResumoSelo } from "@/components/planejamento/planejamento-detail/FechamentoBarra";
 
@@ -191,6 +192,9 @@ describe("fechamento — editor de permissões (admin não fura as 2 chaves nova
     expect(ehChaveFechamento(CHAVE_FECHAR_PRECO)).toBe(true);
     expect(ehChavePreco(CHAVE_FECHAR_CUSTO)).toBe(true);
     expect(ehChavePreco(CHAVE_FECHAR_PRECO)).toBe(true);
+    // Lacrado (dez/2026): a 3ª chave de fechamento tem o mesmo regime (admin não fura, delegação condicional).
+    expect(ehChaveFechamento(CHAVE_FECHAR_LACRADO)).toBe(true);
+    expect(ehChavePreco(CHAVE_FECHAR_LACRADO)).toBe(true);
     expect(ehChavePreco("criacao_planejamento:custos")).toBe(false);
     const tem = (...ks: string[]) => (k: string) => ks.includes(k);
     expect(precoTravadoNoEditor(CHAVE_FECHAR_CUSTO, tem())).toBe(true);

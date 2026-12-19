@@ -18,9 +18,15 @@ function selVazia(): Selecao {
   return { obsTecnica: false, tecidos: { tecido: item(), forro: item(), entretela: item() }, aviamentos: false, etiquetas: false, grade: false, custosAdicionais: false, obsBloco: false };
 }
 
-export function ImportarDadosDialog({ open, onOpenChange, modeloDestinoId, destinoBlocks, onCopiar }: {
+/** Lacrado (dez/2026) — OPCIONAL (o Dev não passa): áreas que a cópia NÃO pode levar num card fechado. `grade` = a Grade (e a proporção); `tecido1` = Artigo e Variantes dos tecidos (trocar o tecido/cor apagaria ou
+ *  renumeraria a grade). Consumo, aviamentos, insumos e o resto seguem livres. */
+export type TravasImportar = { grade?: boolean; tecido1?: boolean };
+const TXT_TRAVADO = "travado: produto lacrado";
+
+export function ImportarDadosDialog({ open, onOpenChange, modeloDestinoId, destinoBlocks, onCopiar, travas }: {
   open: boolean; onOpenChange: (o: boolean) => void; modeloDestinoId: string; destinoBlocks: TecidoBlock[];
   onCopiar: (r: ResultadoCopia, origem: ModeloParaCopia, sel: Selecao) => void;
+  travas?: TravasImportar;
 }) {
   const [termo, setTermo] = useState("");
   const [origemOpen, setOrigemOpen] = useState(false);
@@ -39,18 +45,27 @@ export function ImportarDadosDialog({ open, onOpenChange, modeloDestinoId, desti
     },
   });
 
-  const podeGrade = gradeAplicavel(sel);
+  const travaGrade = !!travas?.grade;
+  const travaTecido = (tipo: TecidoBlock["tipo"], k: keyof ItemTecido) => !!travas?.tecido1 && tipo === "tecido" && (k === "artigo" || k === "variantes");
+  /** A seleção sem as áreas travadas (a caixa já está desabilitada; isto cobre o "Selecionar tudo" e qualquer seleção anterior). */
+  const semTravadas = (x: Selecao): Selecao => ({
+    ...x,
+    grade: x.grade && !travaGrade,
+    tecidos: { ...x.tecidos, tecido: { ...x.tecidos.tecido, artigo: x.tecidos.tecido.artigo && !travaTecido("tecido", "artigo"), variantes: x.tecidos.tecido.variantes && !travaTecido("tecido", "variantes") } },
+  });
+  const selEfetiva = semTravadas(sel);
+  const podeGrade = gradeAplicavel(selEfetiva) && !travaGrade;
   const setItem = (tipo: TecidoBlock["tipo"], k: keyof ItemTecido, v: boolean) =>
     setSel((s) => ({ ...s, tecidos: { ...s.tecidos, [tipo]: { ...s.tecidos[tipo], [k]: v } } }));
 
-  const selecionarTudo = () => setSel({
+  const selecionarTudo = () => setSel(semTravadas({
     obsTecnica: true, aviamentos: true, etiquetas: true, grade: true, custosAdicionais: true, obsBloco: true,
     tecidos: { tecido: { artigo: true, consumo: true, variantes: true }, forro: { artigo: true, consumo: true, variantes: true }, entretela: { artigo: true, consumo: true, variantes: true } },
-  });
+  }));
 
   const copiar = () => {
     if (!origem) return;
-    onCopiar(construirCopia(origem, destinoBlocks, { ...sel, grade: sel.grade && podeGrade }), origem, sel);
+    onCopiar(construirCopia(origem, destinoBlocks, { ...selEfetiva, grade: selEfetiva.grade && podeGrade }), origem, selEfetiva);
     onOpenChange(false);
     setSel(selVazia()); setOrigemId(null); setOrigemSel(null); setTermo("");
   };
@@ -106,17 +121,18 @@ export function ImportarDadosDialog({ open, onOpenChange, modeloDestinoId, desti
                 <div className="font-medium">{TIPO_LABEL[tipo]}</div>
                 <div className="flex gap-4 pl-3">
                   {(["artigo", "consumo", "variantes"] as (keyof ItemTecido)[]).map((k) => (
-                    <label key={k} className="flex items-center gap-1.5">
-                      <Checkbox checked={sel.tecidos[tipo][k]} onCheckedChange={(v) => setItem(tipo, k, !!v)} /> {k[0].toUpperCase() + k.slice(1)}
+                    <label key={k} className={`flex items-center gap-1.5 ${travaTecido(tipo, k) ? "opacity-50" : ""}`}>
+                      <Checkbox disabled={travaTecido(tipo, k)} checked={sel.tecidos[tipo][k] && !travaTecido(tipo, k)} onCheckedChange={(v) => setItem(tipo, k, !!v)} /> {k[0].toUpperCase() + k.slice(1)}
                     </label>
                   ))}
                 </div>
+                {!!travas?.tecido1 && tipo === "tecido" && <p className="pl-3 text-xs text-muted-foreground">Artigo e Variantes: {TXT_TRAVADO}</p>}
               </div>
             ))}
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={sel.aviamentos} onCheckedChange={(v) => setSel((s) => ({ ...s, aviamentos: !!v }))} /> Aviamentos</label>
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={sel.etiquetas} onCheckedChange={(v) => setSel((s) => ({ ...s, etiquetas: !!v }))} /> Insumos / Etiquetas</label>
             <label className={`flex items-center gap-2 text-sm ${!podeGrade ? "opacity-50" : ""}`}>
-              <Checkbox disabled={!podeGrade} checked={sel.grade && podeGrade} onCheckedChange={(v) => setSel((s) => ({ ...s, grade: !!v }))} /> Grade {!podeGrade && <span className="text-xs text-muted-foreground">(requer Variantes do Tecido)</span>}
+              <Checkbox disabled={!podeGrade} checked={sel.grade && podeGrade} onCheckedChange={(v) => setSel((s) => ({ ...s, grade: !!v }))} /> Grade {travaGrade ? <span className="text-xs text-muted-foreground">({TXT_TRAVADO})</span> : !podeGrade && <span className="text-xs text-muted-foreground">(requer Variantes do Tecido)</span>}
             </label>
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={sel.custosAdicionais} onCheckedChange={(v) => setSel((s) => ({ ...s, custosAdicionais: !!v }))} /> Custos adicionais</label>
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={sel.obsBloco} onCheckedChange={(v) => setSel((s) => ({ ...s, obsBloco: !!v }))} /> Observações (bloco) <span className="text-xs text-muted-foreground">(menos a Composição auto)</span></label>

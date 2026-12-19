@@ -12,6 +12,7 @@ import { NumberInput } from "@/components/shared/NumberInput";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { MatrizGradeResponsiva } from "@/components/shared/MatrizGradeResponsiva";
 import { useMatrizTeclado } from "@/lib/grade-teclado";
+import { lacreDaLinha, type Lacre } from "@/lib/lacrado";
 import { ehOrigemComprada, normalizarOrigem } from "@/lib/origem";
 import type { ModeloGradeEntrada } from "@/lib/produto-grade/linhas";
 import {
@@ -66,8 +67,9 @@ export function ProdutoLinhaExpandida({
   const tela = comprado ? TELA_POR_ORIGEM[origem as "revenda" | "importado"] : null;
   const editavelNaLista = gradeEditavelNaLista(origem);
   // Revenda: por que NÃO edita (permissão/tela só-leitura; o envio à Explosão só tira a vez de quem edita SÓ o Dev). `null` = edita.
+  const lacre = lacreDaLinha(modelo);
   const motivoRevenda = editavelNaLista
-    ? motivoGradeRevendaSomenteLeitura({ readOnly, enviadoCad: modelo.enviado_cad, canEdit })
+    ? motivoGradeRevendaSomenteLeitura({ readOnly, enviadoCad: modelo.enviado_cad, canEdit, lacre })
     : null;
   const nomeModelo = modelo.nome?.trim() || "(sem nome)";
 
@@ -120,6 +122,7 @@ export function ProdutoLinhaExpandida({
         g={g}
         salvar={salvar}
         motivo={motivoRevenda}
+        lacre={lacre}
         onSujoChange={onSujoChange}
       />
     ) : (
@@ -212,6 +215,7 @@ function MatrizGradeRevenda({
   g,
   salvar,
   motivo,
+  lacre,
   onSujoChange,
 }: {
   modelo: ModeloGradeEntrada;
@@ -219,6 +223,8 @@ function MatrizGradeRevenda({
   g: GradeTamanhosProduto;
   salvar: SalvarCtx;
   motivo: string | null;
+  /** O lacre do card: chegando ao vivo com a grade suja, o rascunho dela é descartado (ver `useRascunhoGradeRevenda`). */
+  lacre: Lacre;
   onSujoChange?: (sujo: boolean) => void;
 }) {
   const nums = useMemo(() => g.cores.map((c) => c.num), [g.cores]);
@@ -231,6 +237,7 @@ function MatrizGradeRevenda({
     nums,
     tamanhos: g.tamanhos,
     sc: salvar,
+    lacre,
     onSujoChange,
   });
   const rotuloDe = new Map(g.colunas.map((c) => [c.chave, c.rotulo]));

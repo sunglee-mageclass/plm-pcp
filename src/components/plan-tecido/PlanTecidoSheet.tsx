@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro, parseSobraNaoConfirmada, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemLacrado, parseSobraNaoConfirmada, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { corApelidoLabel } from "@/lib/variante";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -82,6 +82,10 @@ import { DroppableLane, DroppableLaneHeader, DraggableCard, type DragHandle } fr
 import { marcarTamanhoTocado, slotDaBase, soTamanhoMudou, textoTamanhoRevertido } from "@/lib/plan-tecido/tamanho-tocado";
 import { useIntegracaoEstados } from "@/hooks/useIntegracaoEstado";
 import { colunasTravadas, ehErroIntegracaoTravado, estadoIntegracaoFresco, invalidarEstadoSeTravado } from "@/lib/integracao/trava";
+// Lacrado (dez/2026): o produto lacrado trava SÓ a grade. `grade-lacrada` = o espelho puro da trava (voltar a grade ao valor salvo); `lacrado-telas` = o texto do aviso.
+import { lacradosNovos, restaurarGradeLacradaNaArvore } from "@/lib/plan-tecido/grade-lacrada";
+import { lacreDaLinha, textoGradeLacrada, type Lacre } from "@/lib/lacrado";
+import { textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
 
 type Nome = { id: string; nome: string };
 
@@ -561,7 +565,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
           // como m.cad?.[0]. Casa com o material por (tipo, numero), o mesmo par do sync CAD→BOM.
           // LOSS do tecido (17/dez): `cad_tecido_variantes(variante_tecido_id, metragem_enviada)` = a metragem ENVIADA à Explosão por cor — card JÁ cortado conta por ela
           // (`modelosReaisDe` → `metragem_enviada` da variante → `metrosDaVariante`), igual ao ramo (b) do servidor.
-          "id, created_at, ref, nome, versao, origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, subcolecao, linha_id, markup_editado, preco_venda, categoria_principal_id, proporcoes, tamanho_tipo, lancado, enviado_cad, custo_fechado_em, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(id, tipo, numero, artigo_id, consumo, loss_percent, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro, categoria_tecido_id), modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, cor_apelido_id, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro), nome_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))), modelo_aviamentos(custo_previsto), modelo_grades(variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em, grade_total_por, grade_total_em), custo_tecido_total, custo_forro_total, custo_entretela_total, custo_aviamento_total, cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad, cad_tecido_variantes(variante_tecido_id, metragem_enviada))), modelo_skus(count)",
+          "id, created_at, ref, nome, versao, origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, subcolecao, linha_id, markup_editado, preco_venda, categoria_principal_id, proporcoes, tamanho_tipo, lancado, enviado_cad, custo_fechado_em, lacrado, lacrado_em, lacrado_por_nome, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(id, tipo, numero, artigo_id, consumo, loss_percent, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro, categoria_tecido_id), modelo_tecido_variantes(variante_tecido_id, ordem, multiplicador, complementa_variante_ids, variante:variante_tecido_id(artigo_id, cor_id, cor_apelido_id, artigo:artigo_id(nome, unidade_medida, rendimento, preco_por_metro), nome_variante, cor:cor_id(nome), apelido:cor_apelido_id(nome)))), modelo_aviamentos(custo_previsto), modelo_grades(variante_numero, grades, grade_total, sobra_confirmada_por, sobra_confirmada_em, grade_total_por, grade_total_em), custo_tecido_total, custo_forro_total, custo_entretela_total, custo_aviamento_total, cad(enviado_corte, cad_tecidos(tipo, numero, consumo_cad, cad_tecido_variantes(variante_tecido_id, metragem_enviada))), modelo_skus(count)",
         )
         .eq("colecao_id", colecaoId)
         // Revenda/importado são COMPRADOS (peça pronta) — não consomem tecido, então não pertencem ao
@@ -770,6 +774,14 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // Custo FECHADO (Task 11.6): a trava estrutural do banco recusa (42501 `custo_fechado`) qualquer escrita de composição do card —
   // inclusive o vínculo de OC. O Salvar único o PULA (nem chama a escrita do card) e o card fica só leitura.
   const custoFechadoSet = useMemo(() => new Set(((modelosDb ?? []) as any[]).filter((m) => m.custo_fechado_em).map((m) => m.id as string)), [modelosDb]);
+  // LACRADO (dez/2026): o card lacrado NÃO fica só leitura (não entra em `motivoTravado`): trava SÓ a grade (pç/tamanhos/proporção/distribuição/cores com grade do Tecido 1);
+  // tecido, forro, consumo, preço e status seguem editáveis. `lacreMap` = o lacre (quem/quando) por modelo; `lacradoSet` = os ids lacrados.
+  const lacreMap = useMemo(() => {
+    const m = new Map<string, Lacre>();
+    for (const r of ((modelosDb ?? []) as any[])) if (r.lacrado === true) m.set(r.id as string, lacreDaLinha(r));
+    return m;
+  }, [modelosDb]);
+  const lacradoSet = useMemo(() => new Set(lacreMap.keys()), [lacreMap]);
   // P-198 A + P-213 A (R15b): cards reprovados (no Dev OU no Planejamento) — ficam na vaga com o selo "Reprovado" (`reprovadoStatusSet`), mas SAEM da
   // necessidade e da Demanda/Sobra das OCs (`reprovadoSet`: Resumo, Drawer, lanes; o servidor faz o mesmo na prévia/
   // Situação) — SALVO o já enviado ao corte (fix1 M2: consumo físico real, segue contando). Status muda fora do plano
@@ -967,6 +979,25 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
     setUltimoMergeSlot(null);
     setArvore(carga.arvore);
   }, [seed, salvo, salvoEm, modelosReais, modelosDb, modelosEm, dirty, arvore, tamanhosProntos, modulosProntos, distOpts]);
+
+  // LACRADO (dez/2026) — achado I1 da revisão das telas: outra pessoa FECHA o produto enquanto a grade dele está sendo editada aqui. O lacre chega pela releitura da lista de cards (foco da janela ou a recusa do
+  // Salvar); nessa hora a GRADE desse card volta ao valor salvo (SÓ a grade — o resto da edição continua) e sai 1 aviso por card, com o nome de quem fechou. Sem isto a tela ficava presa: o Salvar recusado pelo
+  // banco, a grade digitada sem saída. O valor salvo é o "fresco" de agora (`computeFreshArvore`, como o merge do colab), NÃO o `planBaseRef` (que pode estar velho); a base também recebe a grade fresca, para
+  // a sobra/"tiraria todas as cores" não compararem o rascunho com uma base de antes.
+  const lacradosAntesRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (modelosDb === undefined) return;
+    const novos = lacradosNovos(lacradosAntesRef.current, lacradoSet);
+    lacradosAntesRef.current = lacradoSet; // 1ª leitura só grava (null → ninguém "passou a" lacrado)
+    if (novos.length === 0 || !dirty || !arvore || !seed || salvo === undefined || !tamanhosProntos || !modulosProntos) return; // sem edição em andamento a carga normal já traz o card como está
+    const fresh = computeFreshArvore(seed, modelosReais, salvo, modelosDb as any[], distOpts, listaDeCardsEmDia(modelosEm, salvoEm));
+    const ids = new Set(novos);
+    if (planBaseRef.current) planBaseRef.current = restaurarGradeLacradaNaArvore(planBaseRef.current, fresh, ids).arvore;
+    const r = restaurarGradeLacradaNaArvore(arvore, fresh, ids);
+    if (r.restaurados.length === 0) return;
+    setArvore(r.arvore);
+    for (const sl of r.restaurados) toast.warning(textoGradeDesfeitaPeloLacre({ produto: sl.nome ?? sl.ref ?? null, porNome: lacreMap.get(sl.modelo_id ?? "")?.porNome ?? null }));
+  }, [lacradoSet]); // eslint-disable-line react-hooks/exhaustive-deps -- só reage à VIRADA do conjunto de lacrados; o resto é lido do render em que ela aconteceu
 
   // C-051 (Debugger 2ª rodada): árvore salva MAIS NOVA que a lista de cards e ligando um card que a lista não conhece = a lista está velha (alguém criou o card) — relê a lista, 1× por versão da árvore.
   // Enquanto isso o card segue LIGADO na vaga (`computeFreshArvore` não conclui "o card saiu"); com a lista nova (em dia) o card que de fato saiu da coleção vira vaga sem card, como sempre (est #14).
@@ -1309,6 +1340,14 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       // Integração (invariante #14): 42501 `integracao_travado:*` = o card foi travado depois que a tela abriu (estado
       // local velho) — invalida o estado para o próximo Salvar já omitir a marca do "Tamanho em" desse card.
       invalidarEstadoSeTravado(qc, e);
+      // Lacrado (dez/2026): o BANCO recusou a grade (`lacrado_grade_travada`) — outra pessoa lacrou o card depois que a tela abriu. Não é erro de salvar à toa: o texto diz de quem é o lacre e a lista de cards é
+      // relida (traz o lacre → a tela trava a grade e a grade que sobrou do rascunho volta ao valor salvo, sem prender a tela).
+      const textoLacre = mensagemLacrado(e);
+      if (textoLacre) {
+        toast.error(textoLacre);
+        void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
+        return;
+      }
       // Fix round pós-QA (F3) — achado do QA: aba desatualizada só revertia o "Tamanho em" do card travado no
       // 2º Salvar (o `marca.revertidos`/toast do mutationFn usava o `estadosIntegracao` VELHO, então não viu a
       // trava nova). Espelha o retry do P0409 abaixo: busca o estado FRESCO da Integração (refetch de verdade),
@@ -1426,11 +1465,22 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
   // pelos filhos.
   const patch = (next0: PtArvore) => {
     const next = normalizarArvoreDistribuicao(next0, distOpts); // R6: toda edição re-deriva o pç (idempotente)
+    // LACRADO (dez/2026): a grade do card lacrado não muda por NENHUM caminho (X da cor, remover tecido/substituto, "remover divergentes", totais do diálogo da sobra, Distribuir por loja, ações em
+    // massa…): o que mexeu na grade volta ao que a tela tinha (que é o do servidor) e o resto da edição passa. Os campos já vêm desabilitados; isto é a rede de segurança do funil único.
+    // Depois de restaurar, normaliza de novo (o pç do forro/"atende a" deriva da grade do Tecido 1).
+    let nextFinal = next;
+    if (arvore && lacradoSet.size > 0) {
+      const g = restaurarGradeLacradaNaArvore(next, arvore, lacradoSet);
+      if (g.restaurados.length > 0) {
+        nextFinal = normalizarArvoreDistribuicao(g.arvore, distOpts);
+        toast.warning(textoGradeLacrada({ porNome: lacreMap.get(g.restaurados[0].modelo_id ?? "")?.porNome ?? null }));
+      }
+    }
     editSeqRef.current += 1; // I2a: conta a edição (síncrono) — o `onSuccess` do Salvar compara com o contador do instante do payload
     if (arvore) {
       const prevById = new Map<string, PtSlot>();
       for (const sub of arvore.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) if (s.id) prevById.set(s.id, s);
-      for (const sub of next.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) {
+      for (const sub of nextFinal.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) {
         if (!s.id) continue;
         const p = prevById.get(s.id);
         if (!p || JSON.stringify(p) !== JSON.stringify(s)) {
@@ -1442,11 +1492,11 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       }
       // Realtime Onda 1 (Task 3): slot que estava e SUMIU nesta edição = removido por mim (id que volta deixa de contar).
       const idsNext = new Set<string>();
-      for (const sub of next.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) if (s.id) idsNext.add(s.id);
+      for (const sub of nextFinal.subcolecoes) for (const ln of sub.linhas) for (const s of ln.slots) if (s.id) idsNext.add(s.id);
       for (const id of idsNext) { removidasSlotIdsRef.current.delete(id); registrarEdicaoEmVoo(emVooRef.current, { voltou: id }); }
       for (const id of prevById.keys()) if (!idsNext.has(id)) { removidasSlotIdsRef.current.add(id); registrarEdicaoEmVoo(emVooRef.current, { removeu: id }); }
     }
-    setArvore(next);
+    setArvore(nextFinal);
     setDirty(true);
     dirtyRef.current = true; // sem esperar o re-render (`ensureSaved` lê o ref)
   };
@@ -2402,6 +2452,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
               lancado={slot.modelo_id ? lancadoSet.has(slot.modelo_id) : false}
               travado={slot.modelo_id ? enviadoCadSet.has(slot.modelo_id) : false}
               custoFechado={slot.modelo_id ? custoFechadoSet.has(slot.modelo_id) : false}
+              lacre={slot.modelo_id ? lacreMap.get(slot.modelo_id) : undefined}
               reprovado={slot.modelo_id ? reprovadoStatusSet.has(slot.modelo_id) : false}
               reprovadoContando={slot.modelo_id ? reprovadoStatusSet.has(slot.modelo_id) && !reprovadoSet.has(slot.modelo_id) : false}
               maoObraEstado={slot.modelo_id ? maoObraEstadoDe(slot.modelo_id) : undefined}

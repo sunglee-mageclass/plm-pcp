@@ -2,6 +2,7 @@
 // Diz, por coluna do `CAMPOS_EXPORT`, o escopo (onde o valor mora), se é editável e qual o tipo de entrada.
 // Molde: `src/lib/tecido-grade/colunas.ts`. O servidor revalida tudo; aqui é só a regra de UI.
 
+import { textoGradeLacrada } from "@/lib/lacrado";
 import { CAMPOS_EXPORT } from "@/lib/integracao/campos-export";
 
 export type EscopoExport = "produto" | "variante" | "servico" | "derivado";
@@ -117,18 +118,28 @@ const ESTADOS_TRAVADOS = new Set(["integravel", "integrado"]);
 export const ehColunaGradePlan = (key: string): boolean => key.startsWith("gplan__");
 export const ehColunaGradeReal = (key: string): boolean => key.startsWith("greal__");
 
-/** Por que a planejada de grade está travada neste produto (null = não está, ou a coluna não é `gplan__*`). */
-export function motivoGradeTravada(key: string, origem: string, integracaoEstado: string): string | null {
+/**
+ * Por que a planejada de grade está travada neste produto (null = não está, ou a coluna não é `gplan__*`). Ordem: Integração, só revenda, lacrado.
+ * `lacrado` (dez/2026): produto fechado — a grade não muda (o banco recusa com `lacrado_grade_travada`); a linha só sabe disso se a coluna "Lacrado" está na exportação (`lacradoDaLinha`).
+ */
+export function motivoGradeTravada(key: string, origem: string, integracaoEstado: string, lacrado = false): string | null {
   if (!ehColunaGradePlan(key)) return null;
   if (ESTADOS_TRAVADOS.has(integracaoEstado)) return "Produto na Integração (bloqueado)";
   if (origem !== "revenda") return "Edição de grade só para revenda";
+  if (lacrado) return textoGradeLacrada({ porNome: null });
   return null;
+}
+
+/** A linha do Exportar é de produto lacrado? Pela coluna `lacrado` ("Sim"/"Não", SQL 500000 — só vem se a pessoa a marcou) ou por `_lacrado` (se o servidor passar a mandar a marca de meta). */
+export function lacradoDaLinha(l: Record<string, unknown>): boolean {
+  return l._lacrado === true || String(l.lacrado ?? "").trim().toLowerCase() === "sim";
 }
 
 /**
  * A célula desta coluna é editável para este produto/usuário?
  * - coluna só-leitura (variante/serviço/derivado) → não;
  * - produto integrável/integrado → trava tudo na grade (o servidor refina por campo);
+ * - produto lacrado → a grade planejada não muda (só ela; o resto da linha segue editável);
  * - preço de venda de produto comprado (revenda/importado) é derivado → não;
  * - preço de venda/anterior exigem permissão de varejo; atacado exige permissão de atacado.
  */
@@ -138,10 +149,11 @@ export function ehEditavel(
   integracaoEstado: string,
   podeEditarPrecoVarejo: boolean,
   podeEditarPrecoAtacado: boolean,
+  lacrado = false,
 ): boolean {
-  // Grade ANTES do map/fallback (as chaves dinâmicas não estão no map): real nunca; planejada só revenda e não travada.
+  // Grade ANTES do map/fallback (as chaves dinâmicas não estão no map): real nunca; planejada só revenda, não travada e não lacrada.
   if (ehColunaGradeReal(key)) return false;
-  if (ehColunaGradePlan(key)) return origem === "revenda" && !ESTADOS_TRAVADOS.has(integracaoEstado);
+  if (ehColunaGradePlan(key)) return origem === "revenda" && !ESTADOS_TRAVADOS.has(integracaoEstado) && !lacrado;
   if (!(EDITAVEL_BY_KEY.get(key)?.editavel ?? false)) return false;
   if (ESTADOS_TRAVADOS.has(integracaoEstado)) return false;
   if (key === "preco_venda" && ORIGENS_COMPRADAS.has(origem)) return false;

@@ -5,6 +5,7 @@
 // prefixo de path próprio, como o resto do sistema faz por `tenantPrefix()`).
 import { format } from "date-fns";
 import { splitMaiorResto } from "@/lib/produto-acabado";
+import type { Lacre } from "@/lib/lacrado";
 export { fmtMoney, fmtDate, uploadFile } from "@/components/oc-tecido/shared";
 
 export type OcPaStatus = "encomendado" | "recebido";
@@ -31,7 +32,11 @@ export type VarianteDraft = {
 };
 
 /** Resumo de UM produto (item) da OC, como a lista (abas) o vê — vem do embed `itens:ocs_p_acabado_itens(...)`. */
-export type OcPaItemResumo = { id: string; ordem: number | null; nome_produto: string | null; status: OcPaStatus };
+export type OcPaItemResumo = {
+  id: string; ordem: number | null; nome_produto: string | null; status: OcPaStatus;
+  /** Lacrado: a quantidade pedida e o lacre do card do produto (a lista os usa para bloquear "Excluir" de OC com produto lacrado). */
+  qtd_total?: number; lacre?: Lacre;
+};
 
 /** Uma linha da lista (abas Encomendadas/Recebidas). O produto saiu do cabeçalho (R13): vem dos ITENS. */
 export type OcPaRow = {

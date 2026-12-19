@@ -519,9 +519,9 @@ describe("CAMPOS_SO_PLANEJAMENTO_DRAFT", () => {
       "descricao_produto",
       // Fix 2 (item 1, re-revisão) — o Dev antigo não gravava markup_editado/modelo_base_id.
       "markup_editado", "modelo_base_id",
-      // Status/Lacrado (dez/2026): Lacrado é campo do Planejamento (o Dev antigo não o conhecia).
-      "lacrado",
     ]) expect(CAMPOS_SO_PLANEJAMENTO_DRAFT).toContain(k);
+    // Lacrado (dez/2026, Task 6): `lacrado` SAIU do Draft — só muda pelas RPCs fechar/reabrir (o Salvar nunca leva a chave).
+    expect(CAMPOS_SO_PLANEJAMENTO_DRAFT as readonly string[]).not.toContain("lacrado");
   });
   it("NUNCA inclui os campos compartilhados (o Dev também gravava)", () => {
     for (const k of [
@@ -638,26 +638,25 @@ describe("normalizarDraftSalvo — R-b (permissão de preço)", () => {
   });
 });
 
-// Status/Lacrado (dez/2026) — `Draft.lacrado` (boolean) é campo SÓ do Planejamento: sai do payload de quem não edita o Planejamento,
-// NÃO vai na cópia do Duplicar (a nova versão nasce não lacrada) e tem rótulo PT no banner de conflito.
-describe("lacrado — Draft, Duplicar e rótulo do conflito", () => {
-  it("emptyDraft nasce com lacrado = false (boolean) e a chave está classificada só em CAMPOS_SO_PLANEJAMENTO_DRAFT", () => {
-    expect(emptyDraft().lacrado).toBe(false);
-    expect(CAMPOS_SO_PLANEJAMENTO_DRAFT).toContain("lacrado");
-    expect(CAMPOS_DEV_DRAFT as readonly string[]).not.toContain("lacrado");
-    expect(CAMPOS_COMPARTILHADOS_DRAFT as readonly string[]).not.toContain("lacrado");
+// Lacrado (dez/2026, Task 6) — `lacrado`, `lacrado_em` e `lacrado_por_nome` NÃO são mais do Draft: o lacre só muda pelas RPCs `fechar_lacrado`/`reabrir_lacrado` (botão do Sheet). O Draft (e o payload do Salvar) não levam
+// a chave; o Duplicar/nova versão nasce sem as 3 chaves (o DEFAULT da coluna a deixa aberta); o banner de conflito não tem mais rótulo de "Lacrado" (não há conflito de rascunho nesse campo).
+describe("lacrado — fora do Draft, do Salvar e da cópia do Duplicar", () => {
+  it("emptyDraft não tem lacrado e a chave não está classificada em nenhuma das listas do Draft", () => {
+    expect(emptyDraft()).not.toHaveProperty("lacrado");
+    for (const lista of [CAMPOS_SO_PLANEJAMENTO_DRAFT, CAMPOS_DEV_DRAFT, CAMPOS_COMPARTILHADOS_DRAFT] as (readonly string[])[]) {
+      expect(lista).not.toContain("lacrado");
+    }
   });
-  it("camposParaDuplicar: a cópia (nova versão) nasce NÃO lacrada, mesmo com a origem lacrada", () => {
-    expect(camposParaDuplicar({ ...emptyDraft(), lacrado: true }).lacrado).toBe(false);
-    expect(camposParaDuplicar(emptyDraft()).lacrado).toBe(false);
+  it("camposParaDuplicar: a cópia (nova versão) nasce sem as 3 chaves do lacre, mesmo que o rascunho de origem as traga", () => {
+    const origem = { ...emptyDraft(), lacrado: true, lacrado_em: "2026-12-17T15:00:00Z", lacrado_por_nome: "Ana" } as unknown as Draft;
+    const copia = camposParaDuplicar(origem);
+    for (const k of ["lacrado", "lacrado_em", "lacrado_por_nome"]) expect(copia).not.toHaveProperty(k);
+    for (const k of ["lacrado", "lacrado_em", "lacrado_por_nome"]) expect(camposParaDuplicar(emptyDraft())).not.toHaveProperty(k);
   });
-  it("sem permissão do Planejamento, `lacrado` sai do payload (o banco fica com o que tinha)", () => {
-    const d: Draft = { ...emptyDraft(), lacrado: true };
-    expect(aplicarRegrasCamposPlanejamento({ ...d }, { podeEditarPlanejamento: false })).not.toHaveProperty("lacrado");
-    expect(aplicarRegrasCamposPlanejamento({ ...d }, { podeEditarPlanejamento: true }).lacrado).toBe(true);
-  });
-  it("rotuloConflitoPlan('lacrado') = 'Lacrado'", () => {
-    expect(rotuloConflitoPlan("lacrado")).toBe("Lacrado");
+  it("o payload do cabeçalho (com ou sem permissão do Planejamento) nunca leva `lacrado`", () => {
+    for (const podeEditarPlanejamento of [true, false]) {
+      expect(aplicarRegrasCamposPlanejamento({ ...emptyDraft() }, { podeEditarPlanejamento })).not.toHaveProperty("lacrado");
+    }
   });
 });
 

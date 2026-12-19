@@ -40,8 +40,8 @@ import { FilterButton, SearchToggle, AgrupamentoButton } from "@/components/shar
 import { useCursorTip } from "@/components/shared/CursorTip";
 import { useSort } from "@/components/shared/sort";
 import { useFilterState } from "@/hooks/useFilterState";
-import { OPCOES_LACRADO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
-import { STATUS_OPTS, bordaCardLacrado } from "@/components/planejamento/modelo-shared";
+import { OPCOES_LACRADO, OPCOES_STATUS_FILTRO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
+import { bordaCardLacrado } from "@/components/planejamento/modelo-shared";
 import { colunasVisiveis } from "@/lib/kanban-colunas-visiveis";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
 
@@ -909,7 +909,7 @@ function DesenvolvimentoPage() {
               { label: "Etapas", value: fEtapas, onChange: setFEtapas, options: opcoesFiltroEtapas },
               { label: "Status", value: fStatus, onChange: setFStatus, options: statusKanban.map((s) => ({ id: s.key, nome: s.label })) },
               { label: "Explosão", value: fCad, onChange: setFCad, options: [{ id: "enviado", nome: "Enviado à Explosão" }, { id: "nao", nome: "Não enviado" }] },
-              { label: "Status (Planejamento)", value: fStatusPlan, onChange: setFStatusPlan, options: STATUS_OPTS.map((s) => ({ id: s.value, nome: s.label })) },
+              { label: "Status (Planejamento)", value: fStatusPlan, onChange: setFStatusPlan, options: OPCOES_STATUS_FILTRO },
               { label: "Lacrado", value: fLacrado, onChange: setFLacrado, options: OPCOES_LACRADO },
               { label: "Molde", value: fMolde, onChange: setFMolde, options: opcoesMolde(modelos) },
               { label: "Estilista", value: fEstilista, onChange: setFEstilista, options: estilistas },

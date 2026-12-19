@@ -2,9 +2,12 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  STATUS_EXIBIDO,
   STATUS_PLANEJAMENTO,
   TEXTO_GATE_ORDEM,
+  rotuloStatusExibido,
   rotuloStatusPlanejamento,
+  statusExibido,
   statusAoEnviarOrdem,
   statusLiberaOrdem,
   statusPlanejamentoEfetivo,
@@ -50,6 +53,119 @@ describe("status-planejamento (fonte única dos 4 status)", () => {
 
   it("texto do gate cita os 2 rótulos que liberam", () => {
     expect(TEXTO_GATE_ORDEM).toBe('Defina o Status como "Em desenvolvimento" ou "Aprovado".');
+  });
+});
+
+// ── Lacrado como status EXIBIDO (derivado; o valor gravado em status_planejamento NÃO muda) ─────────────────────────────────────
+// Desenho: docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md. `lacrado` (boolean) é a verdade; "Lacrado" só aparece
+// na tela/filtros/Exportar/Relatório. Reprovado vence (o lacre permanece, o rótulo é Reprovado). Os gates seguem o status GRAVADO.
+describe("statusExibido / rotuloStatusExibido — Lacrado derivado do booleano", () => {
+  it("lista exibida: Em planejamento · Em desenvolvimento · Aprovado · Lacrado · Reprovado (Lacrado antes de Reprovado)", () => {
+    expect(STATUS_EXIBIDO.map((s) => s.value)).toEqual(["em_planejamento", "planejado", "aprovado", "lacrado", "reprovado"]);
+    expect(STATUS_EXIBIDO.map((s) => s.label)).toEqual(["Em planejamento", "Em desenvolvimento", "Aprovado", "Lacrado", "Reprovado"]);
+  });
+
+  it("a lista gravada continua com 4 valores (só o botão coloca Lacrado; o Select/BulkEdit não ganham a 5ª opção)", () => {
+    expect(STATUS_PLANEJAMENTO.map((s) => s.value)).not.toContain("lacrado");
+    expect(STATUS_PLANEJAMENTO).toHaveLength(4);
+  });
+
+  it("tabela-verdade: lacrado true vira Lacrado; reprovado vence; lacrado false/null/undefined mostra o status gravado", () => {
+    expect(statusExibido("planejado", true, null)).toBe("lacrado");
+    expect(statusExibido("aprovado", true, null)).toBe("lacrado");
+    expect(statusExibido("em_planejamento", true, null)).toBe("lacrado");
+    expect(statusExibido(null, true, null)).toBe("lacrado");
+    expect(statusExibido(undefined, true, null)).toBe("lacrado");
+    expect(statusExibido("", true, null)).toBe("lacrado");
+    expect(statusExibido("   ", true, null)).toBe("lacrado");
+    expect(statusExibido("reprovado", true, null)).toBe("reprovado");
+    expect(statusExibido(" reprovado ", true, null)).toBe("reprovado");
+    expect(statusExibido("planejado", false, null)).toBe("planejado");
+    expect(statusExibido("aprovado", null, null)).toBe("aprovado");
+    expect(statusExibido("reprovado", undefined, null)).toBe("reprovado");
+    expect(statusExibido(null, false, null)).toBe("em_planejamento");
+    expect(statusExibido(null, null, null)).toBe("em_planejamento");
+  });
+
+  // M2 (revisão do banco): "Reprovado vence" vale para o reprovado SÓ no kanban (`status_desenvolvimento`) — a regra de `_modelo_eh_reprovado(sd, sp)`:
+  // as DUAS colunas, `lower(btrim())`. Sem lacre o status exibido segue o gravado (a coluna do kanban não muda o que um card aberto mostra).
+  describe("reprovado em QUALQUER das duas colunas vence o lacre (tabela de casos: statusPlanejamento, lacrado, statusDesenvolvimento)", () => {
+    const casos: [string | null | undefined, boolean | null | undefined, string | null | undefined, string][] = [
+      // lacrado + reprovado só no kanban → Reprovado (o furo do M2: aparecia "Lacrado")
+      ["aprovado", true, "reprovado", "reprovado"],
+      ["planejado", true, "reprovado", "reprovado"],
+      ["em_planejamento", true, "reprovado", "reprovado"],
+      [null, true, "reprovado", "reprovado"],
+      [undefined, true, "reprovado", "reprovado"],
+      ["aprovado", true, " Reprovado ", "reprovado"], // lower(btrim()) como o banco
+      ["aprovado", true, "REPROVADO", "reprovado"],
+      // lacrado + reprovado no Planejamento (com ou sem o do kanban) → Reprovado, como antes
+      ["reprovado", true, null, "reprovado"],
+      ["reprovado", true, "reprovado", "reprovado"],
+      ["reprovado", true, "modelagem", "reprovado"],
+      [" reprovado ", true, undefined, "reprovado"],
+      ["REPROVADO", true, null, "reprovado"], // o gate do banco normaliza (o CHECK da T4 só deixa minúsculo entrar)
+      // lacrado e NÃO reprovado em nenhuma coluna → Lacrado (qualquer etapa do kanban)
+      ["aprovado", true, "modelagem", "lacrado"],
+      ["aprovado", true, "piloto", "lacrado"],
+      ["aprovado", true, null, "lacrado"],
+      ["aprovado", true, undefined, "lacrado"],
+      ["aprovado", true, "", "lacrado"],
+      ["aprovado", true, "   ", "lacrado"],
+      [null, true, null, "lacrado"],
+      ["planejado", true, "reprovado_x", "lacrado"], // só a palavra inteira conta
+      // SEM lacre: igual a hoje — o status gravado, mesmo com o kanban reprovado
+      ["aprovado", false, "reprovado", "aprovado"],
+      ["aprovado", null, "reprovado", "aprovado"],
+      ["aprovado", undefined, "reprovado", "aprovado"],
+      ["planejado", false, "reprovado", "planejado"],
+      [null, false, "reprovado", "em_planejamento"],
+      ["reprovado", false, null, "reprovado"],
+      ["reprovado", false, "reprovado", "reprovado"],
+      ["aprovado", false, null, "aprovado"],
+      ["em_revisao", false, "reprovado", "em_revisao"],
+    ];
+    it.each(casos)("(%s, lacrado=%s, dev=%s) → %s", (sp, lacrado, sd, esperado) => {
+      expect(statusExibido(sp, lacrado, sd)).toBe(esperado);
+    });
+    it("só o booleano `true` lacra também aqui; valor truthy não vira Reprovado por causa do kanban", () => {
+      expect(statusExibido("aprovado", "sim" as unknown as boolean, "reprovado")).toBe("aprovado");
+      expect(statusExibido("aprovado", 1 as unknown as boolean, "reprovado")).toBe("aprovado");
+    });
+    it("rótulo: Reprovado quando o kanban reprova o card lacrado; Lacrado se não; sem lacre o rótulo do status gravado", () => {
+      expect(rotuloStatusExibido("aprovado", true, "reprovado")).toBe("Reprovado");
+      expect(rotuloStatusExibido(null, true, "reprovado")).toBe("Reprovado");
+      expect(rotuloStatusExibido("aprovado", true, "modelagem")).toBe("Lacrado");
+      expect(rotuloStatusExibido("aprovado", false, "reprovado")).toBe("Aprovado");
+      expect(rotuloStatusExibido("planejado", null, "reprovado")).toBe("Em desenvolvimento");
+    });
+  });
+
+  it("só `true` lacra: valor truthy que não é o booleano true não vira Lacrado", () => {
+    expect(statusExibido("planejado", "sim" as unknown as boolean, null)).toBe("planejado");
+    expect(statusExibido("planejado", 1 as unknown as boolean, null)).toBe("planejado");
+  });
+
+  it("valor gravado desconhecido passa como está (o rótulo cai no initcap, como no SQL)", () => {
+    expect(statusExibido("em_revisao", false, null)).toBe("em_revisao");
+    expect(rotuloStatusExibido("em_revisao", false, null)).toBe("Em Revisao");
+    expect(rotuloStatusExibido("em_revisao", true, null)).toBe("Lacrado");
+  });
+
+  it("rótulo: Lacrado só para lacrado não reprovado; os demais seguem o rótulo do status", () => {
+    expect(rotuloStatusExibido("planejado", true, null)).toBe("Lacrado");
+    expect(rotuloStatusExibido(null, true, null)).toBe("Lacrado");
+    expect(rotuloStatusExibido("reprovado", true, null)).toBe("Reprovado");
+    expect(rotuloStatusExibido("planejado", false, null)).toBe("Em desenvolvimento");
+    expect(rotuloStatusExibido("aprovado", null, null)).toBe("Aprovado");
+    expect(rotuloStatusExibido(null, undefined, null)).toBe("Em planejamento");
+  });
+
+  it("os gates da Ordem seguem o status GRAVADO (Lacrado não entra nelas)", () => {
+    expect(statusLiberaOrdem("lacrado")).toBe(false);
+    expect(statusLiberaOrdem("planejado")).toBe(true);
+    expect(statusAoEnviarOrdem("planejado")).toBe("planejado");
+    expect(statusAoEnviarOrdem("aprovado")).toBe("aprovado");
   });
 });
 
@@ -120,11 +236,11 @@ describe("bordaCardLacrado — só a borda verde do lacrado (esquerda grossa, ou
     expect(bordaCardLacrado(null, "border")).toBe("border");
     expect(bordaCardLacrado(undefined, "border")).toBe("border");
   });
-  it("a lista do Planejamento usa a borda do lacrado no card (e a dica do card diz Lacrado)", () => {
+  it("a lista do Planejamento usa a borda do lacrado no card (e a dica do card diz quem fechou: 'Fechado por Fulano, dd/mm hh:mm')", () => {
     const src = fonte("src/routes/_authenticated/criacao.planejamento.tsx");
     expect(src).toContain("bordaCardLacrado(modelo.lacrado, `border-l-4 ${meta.border}`)");
     expect(src).not.toMatch(/transition-shadow border-l-4 \$\{meta\.border\}/);
-    expect(src).toMatch(/modelo\.lacrado === true && <div>Lacrado<\/div>/);
+    expect(src).toMatch(/modelo\.lacrado === true && <div>\{textoLacre\(lacreDaLinha\(modelo\), tz\)\}<\/div>/);
   });
   it("o quadro do Desenvolvimento usa a mesma borda no card do quadro E no card do celular", () => {
     const src = fonte("src/routes/_authenticated/criacao.desenvolvimento.tsx");

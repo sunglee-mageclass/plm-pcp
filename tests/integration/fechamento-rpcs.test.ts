@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { voltaLacradoSePreciso } from "./lacrado-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -61,6 +62,7 @@ async function semeia(c: Client, outraLoja: string): Promise<void> {
 }
 
 async function aplica(c: Client): Promise<string> {
+  await voltaLacradoSePreciso(c); // frente Lacrado viva (LACRADO_TXN): a guarda da 100000 (md5 de _exige_delegacao_preco) recusa — LIFO, desfaz ANTES (no-op sem ela)
   await aplicarArquivo(c, MIG1);
   await aplicarArquivo(c, MIG2);
   const outra = (await um<{ id: string }>(c, `SELECT t.id FROM public.tenants t JOIN public.tenant_config tc ON tc.tenant_id = t.id

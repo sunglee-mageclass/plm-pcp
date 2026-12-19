@@ -7,15 +7,25 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { voltaLacradoSePreciso } from "./lacrado-helpers";
 import { PAGES_CATALOG } from "../../src/lib/permissions-catalog";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const RODA = hasDb && ehBancoLocal();
 const MIG = "supabase/migrations/20261221100000_fechamento_colunas_permissoes.sql";
 const DOWN = "supabase/rollback/20261221100000_fechamento_colunas_permissoes_down.sql";
+/**
+ * Aplica a 100000 NESTA txn. Com a frente Lacrado viva (LACRADO_TXN=1: 469000 troca `_exige_delegacao_preco`) a guarda da 100000 (pino do md5) RECUSA:
+ * LIFO — desfaz a frente ANTES (no-op sem ela).
+ */
+const aplicaMig = async (c: Client): Promise<void> => {
+  await voltaLacradoSePreciso(c);
+  await aplicarArquivo(c, MIG);
+};
 const T = TENANT_TESTE;
 const FECHAR_CUSTO = "criacao_planejamento:fechar_custo";
 const FECHAR_PRECO = "criacao_planejamento:fechar_preco";
+const FECHAR_LACRADO = "criacao_planejamento:fechar_lacrado"; // 5ª chave sem bypass de admin (frente Lacrado, dez/2026)
 
 const COLUNAS: Array<[string, string]> = [
   ["custo_fechado_por_nome", "text"],
@@ -116,6 +126,10 @@ describe("fechamento — catálogo de permissões e admin não fura (sem banco)"
     const rot = Object.fromEntries((pag?.sections ?? []).map((s) => [s.key, s.label]));
     expect(rot[FECHAR_CUSTO]).toBe("Fechar custo");
     expect(rot[FECHAR_PRECO]).toBe("Fechar preço");
+    // Lacrado (dez/2026): a 3ª chave de fechamento entra logo depois de fechar_preco, com o rótulo da tela.
+    expect(keys).toContain(FECHAR_LACRADO);
+    expect(keys.indexOf(FECHAR_LACRADO)).toBe(keys.indexOf(FECHAR_PRECO) + 1);
+    expect(rot[FECHAR_LACRADO]).toBe("Fechar/reabrir lacrado");
   });
 
   it("useAuth: ehPaginaSemBypassAdmin inclui as 2 chaves novas (admin não fura)", () => {
@@ -123,13 +137,14 @@ describe("fechamento — catálogo de permissões e admin não fura (sem banco)"
     const bloco = src.slice(src.indexOf("const ehPaginaSemBypassAdmin"), src.indexOf("const AuthContext"));
     expect(bloco).toContain(`"${FECHAR_CUSTO}"`);
     expect(bloco).toContain(`"${FECHAR_PRECO}"`);
+    expect(bloco).toContain(`"${FECHAR_LACRADO}"`); // a 5ª: Lacrado
   });
 });
 
 describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (cópia local, txn revertida)", () => {
   it("6 colunas em modelos com o tipo certo, nullable, sem default", async () => {
     await withTx(async (c) => {
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       for (const [col, tipo] of COLUNAS) {
         const r = await um<{ data_type: string; is_nullable: string; column_default: string | null }>(
           c,
@@ -147,7 +162,7 @@ describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (c�
 
   it("SEM FK nas colunas de fechamento (o fechador é só texto)", async () => {
     await withTx(async (c) => {
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       const r = await c.query(
         `SELECT conname FROM pg_constraint f
           WHERE f.contype = 'f' AND f.conrelid = 'public.modelos'::regclass
@@ -159,7 +174,7 @@ describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (c�
 
   it("os 3 CHECKs de par existem e rejeitam *_por sem *_em (e o inverso); par completo e par vazio passam", async () => {
     await withTx(async (c) => {
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       for (const nome of CHECKS) {
         const r = await c.query(`SELECT 1 FROM pg_constraint WHERE conrelid='public.modelos'::regclass AND conname=$1 AND contype='c'`, [nome]);
         expect(r.rowCount, nome).toBe(1);
@@ -189,7 +204,7 @@ describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (c�
   it("backfill: quem EDITA custos ganha fechar_custo; quem EDITA preço ganha fechar_preco; quem só vê / não tem nada não ganha", async () => {
     await withTx(async (c) => {
       await semeia(c);
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       const ok = { pode_ver: true, pode_editar: true };
       // custos
       expect(await perm(c, U.custosPlan, FECHAR_CUSTO)).toEqual(ok);
@@ -219,7 +234,7 @@ describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (c�
   it("admin NÃO fura: tenant_admin ganha as 2 chaves por linha explícita (ver+editar), como o preço", async () => {
     await withTx(async (c) => {
       await semeia(c);
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       expect(await perm(c, U.admin, FECHAR_CUSTO)).toEqual({ pode_ver: true, pode_editar: true });
       expect(await perm(c, U.admin, FECHAR_PRECO)).toEqual({ pode_ver: true, pode_editar: true });
     });
@@ -228,12 +243,12 @@ describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (c�
   it("idempotente: reaplicar não duplica nem desfaz o que a pessoa ajustou depois", async () => {
     await withTx(async (c) => {
       await semeia(c);
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       // a pessoa retirou o editar do fechar_custo depois do deploy
       await semJwt(c, async () => {
         await c.query(`UPDATE public.user_permissions SET pode_editar = false WHERE user_id = $1 AND pagina = $2`, [U.custosPlan, FECHAR_CUSTO]);
       });
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       expect(await perm(c, U.custosPlan, FECHAR_CUSTO)).toEqual({ pode_ver: true, pode_editar: false });
       const n = await um<{ n: number }>(c, `SELECT count(*)::int n FROM public.user_permissions WHERE user_id = $1 AND pagina = $2`, [U.custosPlan, FECHAR_CUSTO]);
       expect(n.n).toBe(1);
@@ -248,7 +263,7 @@ describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (c�
   it("excluir um usuário que fechou um card NÃO falha; o card continua fechado (data e nome permanecem)", async () => {
     await withTx(async (c) => {
       await semeia(c);
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       const id = await cardNovo(c);
       await c.query(
         `UPDATE public.modelos SET custo_fechado_por_nome = $2, custo_fechado_em = '2026-12-01T10:00:00Z',
@@ -274,7 +289,7 @@ describe.skipIf(!RODA)("fechamento — colunas, CHECKs de par, FK e backfill (c�
   it("_down: remove CHECKs, colunas e as linhas das 2 chaves; recusa se há fechamento gravado sem a confirmação", async () => {
     await withTx(async (c) => {
       await semeia(c);
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       // com fechamento gravado: recusa
       const id = await cardNovo(c);
       await c.query(`UPDATE public.modelos SET custo_fechado_por_nome = $2, custo_fechado_em = now() WHERE id = $1`, [id, "Maria"]);
@@ -338,7 +353,7 @@ async function criaAdminEAlvo(c: Client, papel: "tenant_admin" | "super_admin", 
 describe.skipIf(!RODA)("fechamento — delegação das chaves fechar_custo/fechar_preco (não dá o que não tem)", () => {
   it("tenant_admin SEM a chave: conceder (ou retirar) fechar_custo/fechar_preco é recusado (42501 preco_sem_delegacao) — set_user_permissions e salvar_papel", async () => {
     await withTx(async (c) => {
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       await criaAdminEAlvo(c, "tenant_admin", []);
       for (const k of [FECHAR_CUSTO, FECHAR_PRECO]) {
         const r = await tenta(c, SET_PERMS, [U_ALVO, T, linhas("criacao_planejamento", k)]);
@@ -357,7 +372,7 @@ describe.skipIf(!RODA)("fechamento — delegação das chaves fechar_custo/fecha
 
   it("mensagem cita a chave; quem TEM EDITAR de fechar_custo concede fechar_custo, mas não fechar_preco", async () => {
     await withTx(async (c) => {
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       await criaAdminEAlvo(c, "tenant_admin", [FECHAR_CUSTO]);
       await c.query("SAVEPOINT fc_m");
       let msg = "";
@@ -378,7 +393,7 @@ describe.skipIf(!RODA)("fechamento — delegação das chaves fechar_custo/fecha
   it("super admin concede qualquer uma sempre; tenant_admin do backfill (tem as 2) concede as 2", async () => {
     await withTx(async (c) => {
       await semeia(c); // U.admin = tenant_admin ANTES da migration -> o backfill dá as 2 chaves
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       await criaAdminEAlvo(c, "super_admin", []);
       expect(await tenta(c, SET_PERMS, [U_ALVO, T, linhas(FECHAR_CUSTO, FECHAR_PRECO)])).toBe("PASSOU");
       await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.admin, role: "authenticated" })]);
@@ -390,7 +405,7 @@ describe.skipIf(!RODA)("fechamento — delegação das chaves fechar_custo/fecha
     await withTx(async (c) => {
       const md5Fn = async () => (await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef('public._exige_delegacao_preco(jsonb,jsonb)'::regprocedure)) m`)).m;
       const antes = await md5Fn();
-      await aplicarArquivo(c, MIG);
+      await aplicaMig(c);
       expect(await md5Fn()).toBe("fd8ea531be3a4a7d18ac8323885f3c66");
       const r = await um<{ a: boolean; b: boolean }>(c, `SELECT has_function_privilege('anon','public._exige_delegacao_preco(jsonb,jsonb)','EXECUTE') a, has_function_privilege('authenticated','public._exige_delegacao_preco(jsonb,jsonb)','EXECUTE') b`);
       expect(r).toEqual({ a: false, b: false });

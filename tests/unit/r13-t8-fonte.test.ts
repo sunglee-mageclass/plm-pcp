@@ -82,7 +82,7 @@ describe("OC P. Importado — fonte", () => {
   });
   it("lista: coluna 'Produtos' (embed dos itens), valor na moeda da compra e Excluir desabilitado com produto recebido", () => {
     const rota = ler(ROTA);
-    expect(rota).toContain("itens:ocs_importado_itens(id, ordem, nome_produto, status)");
+    expect(rota).toContain("itens:ocs_importado_itens(id, ordem, nome_produto, status, qtd_total, produto:produto_importado_id(modelo:modelo_id(lacrado, lacrado_por_nome)))");
     expect(rota).toContain("<TableHead>Produtos</TableHead>");
     expect(rota).toContain("fmtMoeda(o.valor_total_desconto, o.moeda_compra)");
     expect(rota).toContain("motivoNaoExcluirOc(o.itens ?? [])");

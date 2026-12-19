@@ -6,7 +6,7 @@
 //   salvarGrades → RPC (fatia em blocos de 50, como `salvarProdutos`)
 //   somarResultados → relato único dos 2 canais (por produto, pior status vence)
 import { supabase } from "@/integrations/supabase/client";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, textoRecusaLacrado } from "@/lib/erro-mensagem";
 import { ehChaveShootingSuja } from "./salvar-shooting";
 import {
   MAX_ITENS_POR_CHAMADA,
@@ -129,7 +129,9 @@ function lerResposta(data: unknown): { modelo_id: string; r: RespostaItem }[] {
   for (const x of data) {
     if (x && typeof x === "object" && typeof (x as any).modelo_id === "string") {
       const { modelo_id, status, rev_novo, motivo } = x as any;
-      out.push({ modelo_id, r: { status, rev_novo, motivo } });
+      // Lacrado: o item recusado pela trava da grade volta com o texto CRU do banco (`lacrado_grade_travada`, sem o DETAIL com o nome) — vira a frase PT.
+      const motivoPt = typeof motivo === "string" ? (textoRecusaLacrado("42501", motivo) ?? motivo) : motivo;
+      out.push({ modelo_id, r: { status, rev_novo, motivo: motivoPt } });
     }
   }
   return out;

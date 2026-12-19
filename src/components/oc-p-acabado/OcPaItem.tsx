@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, Trash2, X, Info } from "lucide-react";
+import { Plus, RefreshCw, Trash2, X, Info, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,6 +8,7 @@ import { InfoStrip } from "@/components/shared/InfoStrip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { varianteLabel } from "@/lib/variante";
+import { textoPedidoLacrado } from "@/lib/lacrado";
 import { GradeDestrinchada } from "./GradeDestrinchada";
 import { OcPaRecebimento, type ColaboradorOpt } from "./OcPaRecebimento";
 import { totaisDoItem, type ItemOcPa } from "./itens";
@@ -76,6 +77,11 @@ export function OcPaItem({
   const tamanhosAtivos = acessorio ? [TAM_ACESSORIO] : tamanhos;
   const bloqueado = somenteLeitura || pendente;       // campos do produto
   const valoresTravados = bloqueado || recebido;      // OC/produto recebido: qtd, valor, desconto e grade pedida congelam (servidor)
+  // Produto LACRADO (card fechado): só a PEDIDA e a quantidade total travam (o banco recusa `lacrado_pedido_travado`). Valor, desconto, nome, REF, composição,
+  // taxonomia e o recebimento seguem livres. Recebido já congela tudo, e o item pendente do picker nasce igual à grade lacrada (o servidor monta).
+  const pedidoTravado = item.lacre.lacrado && !pendente && !recebido;
+  const pedidaTravada = valoresTravados || pedidoTravado;   // qtd total e grade pedida
+  const variantesTravadas = bloqueado || pedidoTravado;     // cor/apelido/peso/qtd das variantes, proporção e "Adicionar variante"
   const prefixo = `item:${item.id ?? item.tempId}:`;
   const cp = (campo: string) => `${prefixo}${campo}`;
   const { bruto, total, unitReal, desconto } = totaisDoItem(item);
@@ -129,6 +135,13 @@ export function OcPaItem({
         </p>
       )}
 
+      {pedidoTravado && (
+        <p data-testid="aviso-pedido-lacrado" className="flex items-start gap-2 rounded-md bg-[var(--tone-info-bg)] p-2 text-xs text-[var(--tone-info-fg)]">
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>{textoPedidoLacrado({ porNome: item.lacre.porNome })}</span>
+        </p>
+      )}
+
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2 grid gap-1">
           <Label>Nome do produto *</Label>
@@ -173,7 +186,7 @@ export function OcPaItem({
                 <div key={t} className={peso > 0 ? "rounded-md border border-[var(--tone-warning-fg)] bg-[var(--tone-warning-bg)] p-1.5" : "rounded-md border p-1.5"}>
                   <div className="text-center text-[10px] font-medium text-muted-foreground">{t}</div>
                   <NumberInput
-                    integer disabled={bloqueado} className="h-8 w-14 border-0 bg-transparent text-center" value={peso}
+                    integer disabled={variantesTravadas} className="h-8 w-14 border-0 bg-transparent text-center" value={peso}
                     data-colab-path={cp(`peso:${t}`)}
                     onChange={(e) => setPeso(t, Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
                   />
@@ -188,10 +201,10 @@ export function OcPaItem({
         <div className="flex items-center justify-between gap-2">
           <Label className="text-sm">Variantes</Label>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={valoresTravados} onClick={redistribuirTudo}>
+            <Button type="button" variant="outline" size="sm" disabled={pedidaTravada} onClick={redistribuirTudo}>
               <RefreshCw className="mr-1 h-3.5 w-3.5" /> Redistribuir por peso
             </Button>
-            <Button type="button" variant="outline" size="sm" disabled={bloqueado} onClick={addVariante}>
+            <Button type="button" variant="outline" size="sm" disabled={variantesTravadas} onClick={addVariante}>
               <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar variante
             </Button>
           </div>
@@ -203,11 +216,11 @@ export function OcPaItem({
             {item.variantes.map((v) => (
               <div key={v.ordem} className="flex flex-wrap items-center gap-2 rounded-md border p-2 max-md:flex-col max-md:items-start">
                 <span className="w-6 shrink-0 text-center text-xs tabular-nums text-muted-foreground max-md:hidden">{v.ordem}</span>
-                <Select value={v.cor_id ?? ""} onValueChange={(cid) => setVariante(v.ordem, { cor_id: cid || null, cor_apelido_id: null })} disabled={bloqueado}>
+                <Select value={v.cor_id ?? ""} onValueChange={(cid) => setVariante(v.ordem, { cor_id: cid || null, cor_apelido_id: null })} disabled={variantesTravadas}>
                   <SelectTrigger className="w-40 max-md:w-full" data-colab-path={cp(`variante:${v.ordem}:cor`)}><SelectValue placeholder="Cor base" /></SelectTrigger>
                   <SelectContent>{cores.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
                 </Select>
-                <Select value={v.cor_apelido_id ?? ""} onValueChange={(aid) => setVariante(v.ordem, { cor_apelido_id: aid || null })} disabled={bloqueado}>
+                <Select value={v.cor_apelido_id ?? ""} onValueChange={(aid) => setVariante(v.ordem, { cor_apelido_id: aid || null })} disabled={variantesTravadas}>
                   <SelectTrigger className="w-40 max-md:w-full" data-colab-path={cp(`variante:${v.ordem}:apelido`)}><SelectValue placeholder="Cor apelido" /></SelectTrigger>
                   <SelectContent>
                     {coresApelido.filter((a) => !v.cor_id || a.cor_base_id === v.cor_id).map((a) => <SelectItem key={a.id} value={a.id}>{a.nome}</SelectItem>)}
@@ -216,17 +229,17 @@ export function OcPaItem({
                 <div className="ml-auto flex items-center gap-2 max-md:ml-0 max-md:w-full">
                   <div className="flex items-center gap-1">
                     <span className="text-xs text-muted-foreground">peso</span>
-                    <NumberInput integer disabled={bloqueado} className="h-8 w-16 text-center" value={v.peso}
+                    <NumberInput integer disabled={variantesTravadas} className="h-8 w-16 text-center" value={v.peso}
                       data-colab-path={cp(`variante:${v.ordem}:peso`)}
                       onChange={(e) => setVariante(v.ordem, { peso: Math.max(0, Number(e.target.value) || 0) })} />
                   </div>
                   <div className="flex items-center gap-1">
                     <span className="text-xs text-muted-foreground">qtd</span>
-                    <NumberInput integer disabled={bloqueado} className="h-8 w-20 text-center" value={v.qtd}
+                    <NumberInput integer disabled={variantesTravadas} className="h-8 w-20 text-center" value={v.qtd}
                       data-colab-path={cp(`variante:${v.ordem}:qtd`)}
                       onChange={(e) => setVariante(v.ordem, { qtd: Math.max(0, Math.trunc(Number(e.target.value)) || 0) })} />
                   </div>
-                  {!bloqueado && (
+                  {!variantesTravadas && (
                     <Button type="button" size="iconSm" variant="ghost" className="ml-auto text-muted-foreground hover:text-destructive" aria-label="Remover variante" onClick={() => removeVariante(v.ordem)}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -242,7 +255,7 @@ export function OcPaItem({
       <div className="max-w-sm space-y-2 rounded-md border p-3">
         <div className="flex items-center gap-3">
           <Label className="w-[150px] shrink-0 text-sm">Qtd total</Label>
-          <NumberInput integer disabled={valoresTravados} className="flex-1" value={item.qtd_total} data-colab-path={cp("qtd_total")}
+          <NumberInput integer disabled={pedidaTravada} className="flex-1" value={item.qtd_total} data-colab-path={cp("qtd_total")}
             onChange={(e) => patch({ qtd_total: Math.max(0, Math.trunc(Number(e.target.value)) || 0) })} />
         </div>
         <div className="flex items-center gap-3">
@@ -272,7 +285,7 @@ export function OcPaItem({
           <GradeDestrinchada
             variantes={item.variantes} tamanhos={tamanhosAtivos} grade={item.grade} campo="pedida" onChange={setGrade}
             labelFor={(ordem) => labelVariante(item.variantes.find((v) => v.ordem === ordem)!)}
-            disabled={valoresTravados} pathPrefix={prefixo}
+            disabled={pedidaTravada} pathPrefix={prefixo}
           />
         </div>
       )}

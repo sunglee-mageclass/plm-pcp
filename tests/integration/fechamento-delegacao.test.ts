@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
+import { md5LacradoSucessor } from "./lacrado-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -208,7 +209,7 @@ describe.skipIf(!RODA)("fechamento 11.5 — (b) catalogo: funcoes, ACL, md5, gat
         expect(r.pub, `${f} PUBLIC`).toBe(false);
         expect(r.sec, `${f} definer`).toBe(f === EFC);
         if (f === EFC) expect(r.vol).toBe("s");
-        expect(await md5De(c, f), f).toBe(NOVAS[f]);
+        expect(md5LacradoSucessor(f, NOVAS[f]), f).toContain(await md5De(c, f)); // aceita o DEPOIS da frente Lacrado (469000: 5ª chave)
       }
       expect(await md5De(c, DEF)).toBe(DEF_DEPOIS);
       expect((await um<{ s: boolean }>(c, `SELECT prosecdef s FROM pg_proc WHERE oid = $1::regprocedure`, [DEF])).s).toBe(true);
@@ -552,7 +553,7 @@ describe.skipIf(!RODA)("fechamento 11.5 — (g) ida/_down/ida, idempotencia, gua
       await expect(aplicarArquivo(c, MIG)).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/md5 do vivo divergente para definir_papel_usuario/) });
       await aplicaArq(c, TRG);
       expect(await oids()).toEqual(antes);
-      for (const f of [EFC, FPP, FPA]) expect(await md5De(c, f), f).toBe(NOVAS[f]);
+      for (const f of [EFC, FPP, FPA]) expect(md5LacradoSucessor(f, NOVAS[f]), f).toContain(await md5De(c, f));
       expect(await md5De(c, DEF)).toBe(DEF_DEPOIS);
     });
   });
@@ -577,7 +578,7 @@ describe.skipIf(!RODA)("fechamento 11.5 — (g) ida/_down/ida, idempotencia, gua
       // ... e a ida de novo restaura tudo (CREATE OR REPLACE reativa as funcoes; o guard def-aware nao recria os gatilhos)
       await aplicarArquivo(c, MIG);
       await aplicaArq(c, TRG);
-      for (const f of [EFC, FPP, FPA]) expect(await md5De(c, f), f).toBe(NOVAS[f]);
+      for (const f of [EFC, FPP, FPA]) expect(md5LacradoSucessor(f, NOVAS[f]), f).toContain(await md5De(c, f));
       expect(await md5De(c, DEF)).toBe(DEF_DEPOIS);
       erro(await chama(c, TADM, PP_INS, [pn, T, K_ATAC]));
     });
@@ -669,7 +670,7 @@ describe.skipIf(!RODA)("fechamento 11.5 — (g) ida/_down/ida, idempotencia, gua
       await aplicarArquivo(c, MIG);
       await aplicaArq(c, TRG);
       expect((await trg(c)).length).toBe(3);
-      for (const f of [FPP, FPA]) expect(await md5De(c, f), f).toBe(NOVAS[f]);
+      for (const f of [FPP, FPA]) expect(md5LacradoSucessor(f, NOVAS[f]), f).toContain(await md5De(c, f));
     });
   });
 });

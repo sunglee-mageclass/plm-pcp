@@ -161,6 +161,21 @@ describe("salvarGrades", () => {
     expect(r.erro).toBe(1);
     expect(r.porLinha.get("m1")?.status).toBe("erro");
   });
+  it("Lacrado: o motivo do item (texto cru `lacrado_grade_travada`, sem o DETAIL) vira a frase PT sem nome; outro motivo fica como veio", async () => {
+    rpc.mockResolvedValue({
+      data: [
+        { modelo_id: "m1", status: "salvo", rev_novo: 8 },
+        { modelo_id: "m2", status: "erro", motivo: "lacrado_grade_travada" },
+        { modelo_id: "m3", status: "erro", motivo: "grade_so_revenda" },
+      ],
+      error: null,
+    });
+    const item = (id: string) => ({ modelo_id: id, rev: 1, grades: [{ variante_numero: 1, grades: { "40|M": 5 } }] });
+    const r = await salvarGrades([item("m1"), item("m2"), item("m3")]);
+    expect(r).toMatchObject({ salvos: 1, erro: 2 });
+    expect(r.porLinha.get("m2")).toMatchObject({ status: "erro", motivo: "Grade travada: produto lacrado. Para mudar a grade, reabra o lacrado." });
+    expect(r.porLinha.get("m3")).toMatchObject({ status: "erro", motivo: "grade_so_revenda" });
+  });
   it("item sem resposta do servidor conta como erro", async () => {
     rpc.mockResolvedValue({ data: [], error: null });
     const r = await salvarGrades([{ modelo_id: "m1", rev: 1, grades: [] }]);
