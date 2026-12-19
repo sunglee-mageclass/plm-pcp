@@ -443,6 +443,32 @@ describe("valorEscondidoNaFicha: crivos 1 e 2 na linha do registro (2ª barreira
     expect(valorEscondidoNaFicha("Modelo", "observacoes", par(null, 12.5))).toBe(true); // número fora da lista
   });
 
+  it("N-1: em tabela de dinheiro de lista fechada, as chaves de DENTRO de um JSON permitido não são colunas (o banco usa `_json`): grade_detalhe e variantes aparecem", () => {
+    const grade = { "9b4e079e-e204-47ff-9d62-73665da9c5ee": { PP: { cortada: 5, recebida: 3 }, M: { cortada: 2, recebida: 2 } } };
+    expect(valorEscondidoNaFicha("Produção de Serviços", "grade_detalhe", par(grade, null))).toBe(false);
+    expect(valorEscondidoNaFicha("Produção de Serviços", "grade_detalhe", par(null, grade))).toBe(false);
+    expect(valorEscondidoNaFicha("Produção de Serviços", "grade_detalhe", par(grade, grade))).toBe(false);
+    expect(valorEscondidoNaFicha("Item da OC de Produto Acabado", "grade_detalhe", par(grade, null))).toBe(false);
+    expect(valorEscondidoNaFicha("Item da OC de Produto Acabado", "variantes", par([{ id: "x", PP: 3 }], null))).toBe(false);
+    expect(valorEscondidoNaFicha("OC de Produto Acabado", "variantes", par(null, [{ id: "x", PP: 3 }]))).toBe(false);
+    expect(valorEscondidoNaFicha("Produção de Serviços", "aviamentos_enviados", par(null, [{ aviamento: "a", enviada: 2 }]))).toBe(false);
+  });
+
+  it("N-1: continua escondido o que é dinheiro — campo de dinheiro, número fora da lista e palavra de dinheiro DENTRO do JSON (em tabela de dinheiro ou não)", () => {
+    expect(valorEscondidoNaFicha("Modelo", "preco_venda", par(10, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Produção de Serviços", "preco_venda", par(10, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Produto Acabado", "insumos_total", par(12.5, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Produção de Serviços", "insumos_total", par(12.5, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Mão de obra", "Costura: valor", par(150.5, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Mão de obra", "Costura: valor", par({ valor: 1 }, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Produção de Serviços", "grade_detalhe", par({ v1: { PP: 5, preco: 9 } }, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Produção de Serviços", "grade_detalhe", par(null, [{ PP: 5, custo_total: 1 }]))).toBe(true);
+    expect(valorEscondidoNaFicha("Item da OC de Produto Acabado", "grade_detalhe", par({ v1: { PP: { preco_venda: 3 } } }, null))).toBe(true);
+    expect(valorEscondidoNaFicha("Item da OC de Produto Acabado", "variantes", par([{ id: "x", valor: 3 }], null))).toBe(true);
+    // tabela comum: a palavra de dinheiro dentro do JSON também esconde (como antes)
+    expect(valorEscondidoNaFicha("Modelo", "proporcoes", par(null, [{ a: [{ custo_total: 1 }] }]))).toBe(true);
+  });
+
   it("o que o banco deixa passar passa: booleano, texto sem dinheiro, nulo, data, uuid", () => {
     expect(valorEscondidoNaFicha("Modelo", "lancado", par(false, true))).toBe(false);
     expect(valorEscondidoNaFicha("Modelo", "nome", par("Camisa Azul", "Camisa Verde"))).toBe(false);

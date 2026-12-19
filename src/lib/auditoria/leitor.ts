@@ -272,7 +272,7 @@ export function lerPessoas(raw: unknown): PessoasAuditoria {
 
 /**
  * `auditoria_falhas_listar` (só super admin) → as falhas de registro e a contagem das últimas 24 h.
- * Resposta que não é objeto, `falhas` que não é lista ou item que não é objeto = LANÇA `RespostaAuditoriaInvalida`. `qtd_24h` ausente = 0.
+ * Resposta que não é objeto, `falhas` que não é lista, item que não é objeto ou `qtd_24h` ausente/que não é número = LANÇA `RespostaAuditoriaInvalida` (o banco sempre manda a contagem).
  */
 export function lerFalhas(raw: unknown): FalhasAuditoria {
   if (!ehObjeto(raw)) throw new RespostaAuditoriaInvalida("auditoria_falhas_listar", "resposta que não é objeto");
@@ -284,5 +284,7 @@ export function lerFalhas(raw: unknown): FalhasAuditoria {
       userId: textoNaoVazio(f.user_id), userNome: texto(f.user_nome), tenantId: textoNaoVazio(f.tenant_id), lojaNome: texto(f.loja_nome),
     };
   });
-  return { falhas, qtd24h: numero(raw.qtd_24h) ?? 0 };
+  const qtd24h = numero(raw.qtd_24h);
+  if (qtd24h === null) throw new RespostaAuditoriaInvalida("auditoria_falhas_listar", "`qtd_24h` ausente ou que não é número");
+  return { falhas, qtd24h };
 }

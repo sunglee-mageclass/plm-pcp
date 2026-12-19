@@ -17,6 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
@@ -1154,6 +1155,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   const recusaEsperada = e instanceof RecusaEsperadaError
     || (code === "P0001" && msg.startsWith(PREFIXO_CATEGORIA_ACESSORIO_PEDIDO));
   if (import.meta.env.DEV && !recusaEsperada) console.error(e);
+
+  // Auditoria global: o banco respondeu com uma forma que o leitor não entende (`RespostaAuditoriaInvalida`) — o texto já é o final em PT (sem o motivo técnico). Reconhece pelo TIPO,
+  // não pelo texto: mudar a frase não manda a pessoa para o texto genérico.
+  if (e instanceof RespostaAuditoriaInvalida) return e.message;
 
   // "Tamanho em" nos cards (20261014100000): recusa em ASCII (padrão das mensagens novas) → texto PT.
   if (code === "P0001" && msg.startsWith(PREFIXO_TAMANHO_INVALIDO)) return TEXTO_TAMANHO_INVALIDO;

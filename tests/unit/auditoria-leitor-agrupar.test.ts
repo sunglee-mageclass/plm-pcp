@@ -227,7 +227,7 @@ describe("leitor de pessoas e de falhas", () => {
     for (const raw of [null, undefined, 42, "x", [], {}, { pessoas: null }, { pessoas: "x" }, { pessoas: {} }, { pessoas: [null] }, { pessoas: ["x"] }]) {
       expect(() => lerPessoas(raw), JSON.stringify(raw)).toThrow(RespostaAuditoriaInvalida);
     }
-    for (const raw of [null, undefined, 42, "x", [], {}, { falhas: null }, { falhas: "x" }, { falhas: {} }, { falhas: [null] }, { falhas: ["x"] }, { qtd_24h: 2 }]) {
+    for (const raw of [null, undefined, 42, "x", [], {}, { falhas: null }, { falhas: "x" }, { falhas: {} }, { falhas: [null] }, { falhas: ["x"] }, { qtd_24h: 2 }, { falhas: [] }, { falhas: [], qtd_24h: null }, { falhas: [], qtd_24h: "x" }, { falhas: [{}], qtd_24h: "3" }]) {
       expect(() => lerFalhas(raw), JSON.stringify(raw)).toThrow(RespostaAuditoriaInvalida);
     }
     try {
@@ -253,8 +253,8 @@ describe("leitor de pessoas e de falhas", () => {
     });
     expect(r.qtd24h).toBe(3);
     expect(r.falhas[0]).toEqual({ id: 5, quando: "2026-12-19T10:00:00+00:00", tabela: "parcelas", operacao: "UPDATE", sqlstate: "23505", mensagem: "duplicada", userId: UID, userNome: "Maria", tenantId: TID, lojaNome: "Loja A" });
-    expect(lerFalhas({ falhas: [] })).toEqual({ falhas: [], qtd24h: 0 });
-    expect(lerFalhas({ falhas: [{}], qtd_24h: "x" }).qtd24h).toBe(0);
+    expect(lerFalhas({ falhas: [], qtd_24h: 0 })).toEqual({ falhas: [], qtd24h: 0 }); // zero de verdade é resposta boa; ausente ou torto não é (testado acima)
+    expect(lerFalhas({ falhas: [{}], qtd_24h: 7 }).falhas).toHaveLength(1);
   });
 });
 

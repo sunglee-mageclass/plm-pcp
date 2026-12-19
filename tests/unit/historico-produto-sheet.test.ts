@@ -34,6 +34,7 @@ import {
 } from "@/components/planejamento/HistoricoProdutoSheet";
 import { boardDaLoja, lerKanbanAutoConfig } from "@/lib/kanban-auto";
 import type { EventoHistorico } from "@/hooks/useHistoricoModelo";
+import { campoLabel } from "@/lib/audit-legivel";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -810,6 +811,39 @@ describe("linhas do registro sem permissão de custos (Auditoria global, D4: cri
       expect(li, acao).not.toContain("sem permissão para ver valores");
       desmontar();
     }
+  });
+
+  it("N-1: quem não vê custos AINDA vê a grade detalhada de Serviços e o item da OC de PA (grade_detalhe, variantes, aviamentos enviados) — só o dinheiro some", async () => {
+    podeCustos = false;
+    const grade = { "9b4e079e-e204-47ff-9d62-73665da9c5ee": { PP: { cortada: 41, recebida: 37 } } };
+    const casos: [string, Record<string, { de: unknown; para: unknown }>][] = [
+      ["Produção de Serviços", { grade_detalhe: { de: grade, para: null }, aviamentos_enviados: { de: null, para: [{ aviamento: "Zíper", enviada: 53 }] } }],
+      ["Item da OC de Produto Acabado", { grade_detalhe: { de: null, para: grade }, variantes: { de: [{ cor: "Azul", PP: 61 }], para: null } }],
+    ];
+    for (const [entidade, dados] of casos) {
+      const li = await abrirEExpandir({ ...excluido(entidade, dados), acao: "editar" });
+      expect(li, entidade).not.toContain("sem permissão para ver valores");
+      // a ficha mostra lista/objeto como "N item(s)" (o conteúdo não é aberto na tela): o que vale é o campo NÃO virar o aviso e cada um dos 2 campos aparecer com o seu resumo
+      expect(li.match(/1 item\(s\)/g), entidade).toHaveLength(2);
+      for (const rotulo of Object.keys(dados).map(campoLabel)) expect(li, `${entidade} ${rotulo}`).toContain(`${rotulo}:`);
+      desmontar();
+    }
+  });
+
+  it("N-1 (prova): preco_venda, insumos_total e 'Costura: valor' seguem escondidos, inclusive o preço DENTRO de um JSON de Serviços", async () => {
+    podeCustos = false;
+    const li = await abrirEExpandir(
+      excluido("Produção de Serviços", {
+        preco_venda: { de: 199.9, para: null },
+        insumos_total: { de: 12.5, para: null },
+        "Costura: valor": { de: 150.5, para: null },
+        grade_detalhe: { de: { v1: { PP: 7, preco: 888.5 } }, para: null },
+        status: { de: "recebido", para: null },
+      }),
+    );
+    for (const n of ["199.9", "12.5", "150.5", "888.5"]) expect(li, n).not.toContain(n);
+    expect(li.match(/sem permissão para ver valores/g)).toHaveLength(4); // os 4 campos de dinheiro; o status fica
+    expect(li).toContain("recebido");
   });
 
   it("I-1 (espelho): chave de dinheiro dentro do JSON esconde o campo todo", async () => {

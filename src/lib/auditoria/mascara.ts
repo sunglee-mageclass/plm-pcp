@@ -131,6 +131,9 @@ function semAcento(s: string): string {
 /** `btrim` do Postgres: tira só o espaço comum (não tira tab nem quebra de linha). */
 const aparar = (s: string) => s.replace(/^ +| +$/g, "");
 
+/** Nome que o banco dá à "tabela" das chaves de DENTRO de uma coluna JSON de tabela de dinheiro (não é tabela de dinheiro: vale só a palavra de dinheiro no nome). */
+const TABELA_DE_DENTRO_DO_JSON = "_json";
+
 function ehTabelaDeDinheiro(tabela: string): boolean {
   return (TABELAS_DINHEIRO as readonly string[]).includes(tabela) || tabela.startsWith(PREFIXO_TABELA_DINHEIRO);
 }
@@ -230,7 +233,11 @@ function ehJson(v: unknown): boolean {
   return ehObjeto(v) && Object.values(v).some((x) => Array.isArray(x) || ehObjeto(x));
 }
 
-/** Chave aninhada com palavra de dinheiro (o banco confere a chave em TODOS os níveis; o par `de`/`para` não é chave de negócio). */
+/**
+ * Chave aninhada com palavra de dinheiro (o banco confere a chave em TODOS os níveis; o par `de`/`para` não é chave de negócio). A LISTA FECHADA das tabelas de dinheiro vale só para a
+ * chave do registro (o campo); as chaves de DENTRO de uma coluna JSON (id de variante, tamanho, cortada, recebida…) não são colunas: o banco usa a tabela `_json` para elas
+ * (`_auditoria_dados_mascarados`, `v_t`) e só a palavra de dinheiro no nome esconde. Quem chama passa `"_json"` no lugar da tabela de dinheiro (ver `valorEscondidoNaFicha`).
+ */
 function chaveAninhadaSensivel(tabela: string, v: unknown, nivel = 0): boolean {
   if (nivel >= PROFUNDIDADE_MAXIMA) return true;
   if (Array.isArray(v)) return v.some((x) => chaveAninhadaSensivel(tabela, x, nivel + 1));
@@ -285,7 +292,7 @@ export function textoDaFichaSemValor(v: unknown, nivel = 0): unknown {
 export function valorEscondidoNaFicha(entidade: string | null | undefined, campo: string | null | undefined, d: unknown): boolean {
   const tabela = tabelaDaEntidade(entidade) ?? TABELAS_DINHEIRO[0];
   if (campoSensivel(tabela, campo)) return true;
-  if (chaveAninhadaSensivel(tabela, d)) return true;
+  if (chaveAninhadaSensivel(ehTabelaDeDinheiro(tabela) ? TABELA_DE_DENTRO_DO_JSON : tabela, d)) return true;
   if ((temNumero(d) || ehJson(d)) && !numeroOuJsonPermitido(tabela, campo)) return true;
   return false;
 }
