@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DEPLOY 64 (Loss geral + Lacrado + Corvo) — IDA DO BANCO (roda ANTES do site; banco antes do site). Quem roda: o DONO (ou o Claude, com a liberação EXPLÍCITA dele PARA ESTE deploy, na hora/dia que ele marcar).
-# ORDEM ÚNICA DA IDA (12 migrations; 20261231<chave>):  380000 → 400000 → 410000 → 420000 → 430000 → 440000 → 460000 → 469000 → 470000 → 480000 → 500000 → 510000 → SITE → 450000.
+# ORDEM ÚNICA DA IDA (13 migrations; 20261231<chave>):  380000 → 400000 → 410000 → 420000 → 430000 → 440000 → 460000 → 469000 → 470000 → 480000 → 500000 → 510000 → 520000 → SITE → 450000.
 #   A 450000 (a que LIGA a Explosão vazia) NÃO é desta ida: ela roda por ÚLTIMO, SÓ depois do site novo no ar e conferido (./portao-site.sh --no-ar), com ./liga.sh. Esta ida PARA antes dela, de propósito.
 # ⚠️ HORÁRIO CALMO: o 64º cria gatilhos e colunas em tabelas que TODOS usam (tenant_config, modelos, modelo_grades e 6 tabelas dos pedidos de OC). Cada uma dessas pega uma trava curta (lock_timeout; 55P03 = NADA mudou,
 #   o kit repete o MESMO arquivo, até 3 tentativas). As que só trocam texto de função (380000, 410000, 420000, 430000, 440000, 469000, 500000) não travam tabela. Quem NÃO pode errar: rode quando ninguém estiver salvando.
@@ -40,12 +40,13 @@ desc_mig() {
     480000) echo "Lacrado: a grade PLANEJADA do produto lacrado fica TRAVADA no banco (gatilhos em modelo_grades e na exclusão do card) + 3 funções. Nenhum dado muda." ;;
     500000) echo "Lacrado aparece como STATUS no Exportar e no Relatório (só exibição): 2 funções trocadas. Nenhum dado muda." ;;
     510000) echo "Lacrado: a grade PEDIDA da OC do produto COMPRADO (acabado e importado) fica travada quando o card está lacrado, e o produto comprado de card lacrado não se exclui pela tela dele: 10 gatilhos em 6 tabelas + 9 funções. A guarda recusa se authenticated/anon têm escrita direta nessas tabelas. Nenhum dado muda." ;;
+    520000) echo "Lacrado: a grade PROGRAMADA também fica travada quando o produto está fechado (salvar_grade_programada recusa com 42501 lacrado_grade_travada; só a grade real continua livre): 1 função trocada. Nenhum dado muda." ;;
     *) die "ida.sh: falta a descrição da migration $1 em desc_mig (acrescente a linha; a lista é CHAVES_IDA do lib-kit.sh)" ;;
   esac
 }
 trava_mig() {
   case "$1" in
-    380000|410000|420000|430000|440000|469000|500000) echo "só catálogo (sem trava de tabela)" ;;
+    380000|410000|420000|430000|440000|469000|500000|520000) echo "só catálogo (sem trava de tabela)" ;;
     400000) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em tenant_config por instantes (lock_timeout 1,5 s; 55P03 = nada mudou, o kit repete)" ;;
     460000) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em tenant_config por instantes (lock_timeout; 55P03 = nada mudou, o kit repete)" ;;
     470000) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em modelos por instantes (colunas + CHECK + gatilho; lock_timeout; 55P03 = nada mudou, o kit repete)" ;;

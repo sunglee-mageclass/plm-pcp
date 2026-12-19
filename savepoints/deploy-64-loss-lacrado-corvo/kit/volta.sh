@@ -3,7 +3,7 @@
 # ORDEM FIXA (a de baixo para cima da ida):
 #     1) 450000_down   (SÓ se a 450000 está aplicada)  — PRIMEIRO, antes de tudo e antes do site: com a chave ligada os _down da 420000/430000/440000 recusam;
 #     2) SITE velho = o 63º (Version ID $VERSAO_63)     — o script confere no Cloudflare que ele voltou ANTES de seguir (site NOVO + banco desfeito = RPC/coluna inexistente);
-#     3) os outros _down, do último para o primeiro:  510000 → 500000 → 480000 → 470000 → 469000 → 460000 → 440000 → 430000 → 420000 → 410000 → 400000 → 380000.
+#     3) os outros _down, do último para o primeiro:  520000 → 510000 → 500000 → 480000 → 470000 → 469000 → 460000 → 440000 → 430000 → 420000 → 410000 → 400000 → 380000.
 #   Só os _down. O kit NUNCA roda um _down_drop (os 6 destroem coluna/gatilho; são opcionais, em horário calmo, DEPOIS de tudo conferido e só a pedido do dono).
 # FAÇA A VOLTA INTEIRA, SEM PAUSA (aviso da própria 450000_down): com o site antigo no ar e a 430000/440000 ainda viva, o site antigo não salva a Explosão em card com linha vazia (explosao_versao_antiga) e o Salvar do Sheet troca o vazio
 #   pela planejada. Por isso há UMA confirmação no começo (digitar VOLTA) e, se for o caso, as 2 confirmações de dado (abaixo) TAMBÉM no começo; depois o script segue sozinho, dizendo em que passo está.
@@ -30,6 +30,7 @@ kit_trava_escrita "volta.sh"
 descricao_down() {
   case "$1" in
     450000) echo "DESLIGA a chave da Explosão vazia (o card novo volta a chegar pré-preenchido; linhas já vazias FICAM vazias; só catálogo)" ;;
+    520000) echo "devolve o texto de salvar_grade_programada sem a trava do produto lacrado (só catálogo)" ;;
     510000) echo "deixa os 10 gatilhos da trava da grade pedida (OC do comprado) e da exclusão do produto comprado INERTES: as funções de gatilho viram passa-direto, a pedida volta a ser editável e o produto de card lacrado volta a poder ser excluído (os gatilhos FICAM; o _down_drop os remove)" ;;
     500000) echo "devolve o texto do Exportar/Relatório sem o status Lacrado (só catálogo)" ;;
     480000) echo "NEUTRALIZA os gatilhos da trava da grade planejada (as funções ficam, o _down_drop remove)" ;;

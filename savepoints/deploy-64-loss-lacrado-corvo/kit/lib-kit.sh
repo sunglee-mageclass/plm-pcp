@@ -48,7 +48,7 @@ PROD_URL="https://${PROD_REF}.supabase.co"
 CHAVES_BASE="130000 140000 150000 160000 170000 175000 176000 180000 250000 260000 300000 310000 320000 330000 340000 350000 370000 375000"
 # O que ESTA ida aplica, NA ORDEM (chave = o timestamp sem o prefixo 20261231; a LIFO da volta é a ordem inversa). A 450000 NÃO está aqui: ela entra DEPOIS do site (CHAVES_LIGA).
 # 469000 (a delegação da chave do Lacrado) entra ANTES da 470000 (que cria fechar_lacrado/reabrir_lacrado e RECUSA sem ela).
-CHAVES_IDA="380000 400000 410000 420000 430000 440000 460000 469000 470000 480000 500000 510000"
+CHAVES_IDA="380000 400000 410000 420000 430000 440000 460000 469000 470000 480000 500000 510000 520000"
 # A 450000 (_explosao_semente_vazia() passa a ligar: "a separar/a enviar" nasce VAZIO e vazio BLOQUEIA o envio): etapa SEPARADA, só com o site novo no ar e o banco inteiro conferido (liga.sh).
 CHAVES_LIGA="450000"
 # A ORDEM DO DEPLOY (base, ida, liga): é por ela que o Passo 0 monta a cadeia ANTES -> DEPOIS e a regra do prefixo (a 450000 fica NO MEIO numericamente e é a ÚLTIMA aqui).
@@ -93,6 +93,7 @@ nome_mig() {
     480000) echo "20261231480000_lacrado_trava_grade" ;;
     500000) echo "20261231500000_lacrado_status_exportar_relatorio" ;;
     510000) echo "20261231510000_lacrado_trava_pedido_oc" ;;
+    520000) echo "20261231520000_lacrado_trava_programada" ;;
     *) die "chave de migration desconhecida: $1" ;;
   esac
 }

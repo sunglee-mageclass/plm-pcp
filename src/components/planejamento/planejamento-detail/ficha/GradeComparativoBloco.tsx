@@ -5,7 +5,7 @@
 // CQ são só leitura. Este bloco NÃO toca o editor da grade planejada normal (ModeloGradeSection).
 // ⚠️ Colunas SEMPRE por `tamanhosDaResp(resp)` indexando `linha.celulas[t]` — nunca `Object.keys(celulas)` (o JS reordena chaves
 // numéricas: "10" antes de "2"; a grade por NÚMERO perderia a ordem do servidor).
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -62,16 +62,18 @@ function Linha({ rot, title, children }: { rot: string; title?: string; children
   );
 }
 
-export function GradeComparativoBloco({ modeloId, ordemEnviada, tamanhoTipo }: {
+export function GradeComparativoBloco({ modeloId, ordemEnviada, tamanhoTipo, gradeLacrada = false }: {
   modeloId: string;
   /** `modelos.ordem_criacao_enviada` — antes dela não há Programada (o bloco nem aparece). */
   ordemEnviada: boolean;
   /** Lado do tamanho no cabeçalho (Letra/Número); sem valor = a chave cheia da grade. As chaves de dado seguem cheias. */
   tamanhoTipo?: TamanhoTipo | null;
+  /** Produto fechado (Lacrado): a grade Programada também trava (decisão do dono, 19/dez; só a grade real continua livre). */
+  gradeLacrada?: boolean;
 }) {
   const { canEdit } = useAuth();
   const readOnlyScope = useReadOnly();
-  const podeEditar = (canEdit("criacao_planejamento") || canEdit("criacao_desenvolvimento")) && !readOnlyScope;
+  const podeEditar = (canEdit("criacao_planejamento") || canEdit("criacao_desenvolvimento")) && !readOnlyScope && !gradeLacrada;
 
   const { data: resp, isLoading, isError, refetch, isFetching } = useGradeComparativo(modeloId, ordemEnviada);
   // rev do card: LÊ do cache que o Sheet (`PlanejamentoDetail`, dentro do qual este bloco vive) já populou na
@@ -84,6 +86,11 @@ export function GradeComparativoBloco({ modeloId, ordemEnviada, tamanhoTipo }: {
   // Rascunho da Programada: só as células que a pessoa mexeu ("<variante>|<tamanho>" → quantidade). Vazio = nada a salvar.
   const [edits, setEdits] = useState<Record<string, number>>({});
   const [ajustadaAMao, setAjustadaAMao] = useState(false);
+
+  // Se o produto for lacrado (no mesmo Sheet ou por outra pessoa via Realtime), descarta o rascunho não salvo da Programada.
+  useEffect(() => {
+    if (gradeLacrada) setEdits({});
+  }, [gradeLacrada]);
 
   const linhas = useMemo(() => linhasComparativo(resp), [resp]);
   const tamanhos = tamanhosDaResp(resp);
@@ -108,7 +115,7 @@ export function GradeComparativoBloco({ modeloId, ordemEnviada, tamanhoTipo }: {
   // Programada já gravada da variante = existe linha congelada (`programada` != null em alguma célula). Sem ela não há o que ajustar
   // (a Programada mora na linha da grade; quem a cria é o Salvar do card).
   const temProgramada = (num: number) => tamanhos.some((t) => celula(num, t)?.programada != null);
-  const progVivo = (num: number, t: string): number | null => edits[chaveCel(num, t)] ?? celula(num, t)?.programada ?? null;
+  const progVivo = (num: number, t: string): number | null => (gradeLacrada ? undefined : edits[chaveCel(num, t)]) ?? celula(num, t)?.programada ?? null;
   const sujo = Object.keys(edits).length > 0;
 
   const setProg = (num: number, t: string, v: number) => {

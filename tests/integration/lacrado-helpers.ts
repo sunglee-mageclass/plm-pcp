@@ -34,8 +34,8 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 
-export type LacradoId = "469000" | "470000" | "480000" | "500000" | "510000";
-export const LACRADO_ORDEM: readonly LacradoId[] = ["469000", "470000", "480000", "500000", "510000"];
+export type LacradoId = "469000" | "470000" | "480000" | "500000" | "510000" | "520000";
+export const LACRADO_ORDEM: readonly LacradoId[] = ["469000", "470000", "480000", "500000", "510000", "520000"];
 
 export const LACRADO_ARQ: Record<LacradoId, { mig: string; down: string; downDrop: string | null }> = {
   "469000": {
@@ -63,6 +63,11 @@ export const LACRADO_ARQ: Record<LacradoId, { mig: string; down: string; downDro
     down: "supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql",
     downDrop: "supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down_drop.sql",
   },
+  "520000": {
+    mig: "supabase/migrations/20261231520000_lacrado_trava_programada.sql",
+    down: "supabase/rollback/20261231520000_lacrado_trava_programada_down.sql",
+    downDrop: null,
+  },
 };
 
 export const LACRADO_MIG = LACRADO_ARQ["470000"].mig;
@@ -82,6 +87,7 @@ export const LACRADO_MD5: Record<string, { antes: string; depois: string }> = {
   "public.fn_preco_perm_so_rpc()": { antes: "9ed7aa996496d92b3d6d7b92965bc1c1", depois: "55fbb0240ee86c3d0f765a3a07826ba2" },
   "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)": { antes: "894a159441e3bfad6049488c86a03575", depois: "7f0f4c48aefd69d9f6420fd5bf391bd1" },
   "public._relatorio_dim_sql(text)": { antes: "aee3188d0a3de18534c84d529df8e911", depois: "e9b91b8f360ac4cd5db72ee61e5492b1" },
+  "public.salvar_grade_programada(uuid,jsonb,integer)": { antes: "43ea4eb142c40cd49004073eb88bed97", depois: "c62e49dd48cda5bc7fb5a8fbe8663b5c" },
 };
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
@@ -123,6 +129,11 @@ export async function lacradoViva(c: Client, id: LacradoId): Promise<boolean> {
         (await md5De(c, "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)")) ===
         LACRADO_MD5["public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)"].depois
       );
+    case "520000":
+      return (
+        (await md5De(c, "public.salvar_grade_programada(uuid,jsonb,integer)")) ===
+        LACRADO_MD5["public.salvar_grade_programada(uuid,jsonb,integer)"].depois
+      );
   }
 }
 
@@ -141,7 +152,7 @@ export async function lacradoExcluirProdutoViva(c: Client): Promise<boolean> {
 }
 
 /** Aplica NESTA txn as migrations da frente que existem no disco, em ordem (até `ate`, inclusive). Já viva = pula; arquivo ausente = pula. A 510000 sem o item D (banco antigo) é reaplicada. */
-export async function aplicaLacrado(c: Client, ate: LacradoId = "510000"): Promise<void> {
+export async function aplicaLacrado(c: Client, ate: LacradoId = "520000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of LACRADO_ORDEM) {

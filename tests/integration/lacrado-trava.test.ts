@@ -14,7 +14,8 @@
 import { describe, it, expect } from "vitest";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
-import { aplicaLacrado, lacradoViva, voltaLacradoDepoisDe, CHAVE_FECHAR_LACRADO } from "./lacrado-helpers";
+import { aplicaLacrado, lacradoViva, voltaLacradoDepoisDe, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
+import { aplicarArquivo } from "./mig-txn";
 import { revenda } from "./integracao-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -286,16 +287,19 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
     });
   });
 
-  // ───────────────────────────────────────────── a Programada nao e a planejada ─────────────────────────────────────────────
-  it("3) salvar_grade_programada passa em card lacrado (a meta nao e a planejada) e a planejada fica intacta; reprovar (UPDATE direto + kanban_mover) passa e o lacre FICA", async () => {
+  // ───────────────────────────────────────────── a Programada tambem trava (520000, decisao do dono 19/dez) ─────────────────────────────────────────────
+  it("3) salvar_grade_programada recusa em card lacrado (editor e super admin) e libera apos reabrir; reprovar (UPDATE direto + kanban_mover) passa e o lacre FICA", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      await aplicaLacrado(c, "520000");
       const p = await palcoInterno(c, { lacrar: true });
       const antes = await gradeCard(c, p.m);
-      const prog = sucesso(await chama(c, U.ed, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
-      expect(prog.modelo_id).toBe(p.m);
-      const pr = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
-      expect(pr).toEqual({ "40|M": 9 });
+      const progAntes = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
+      // editor comum e super admin: ambos recusados enquanto lacrado
+      travada(await chama(c, U.ed, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
+      travada(await chama(c, U.superAdm, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
+      const prApos = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
+      expect(prApos).toEqual(progAntes);
       expect(await gradeCard(c, p.m)).toEqual(antes);
       // reprovar: UPDATE direto de status_planejamento (como o BulkEditDialog) e o movimento de kanban para "reprovado": passam; o lacre e a grade ficam
       const up = await chama(c, U.ed, `UPDATE public.modelos SET status_planejamento = 'reprovado' WHERE id = $1 RETURNING id AS r`, [p.m]);
@@ -307,6 +311,16 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
       expect(await gradeCard(c, p.m)).toEqual(antes);
       // a grade segue travada no card reprovado
       travada(await salvaCard(c, U.ed, p.m, bomDe(p.fx, p.cores, [{ variante_numero: 2, grades: { "40|M": 5 }, grade_total: 5 }, p.g0[1]]), null));
+      // reabrir libera a Programada de novo
+      sucesso(await chama(c, U.superAdm, `SELECT public.reabrir_lacrado($1::uuid) AS r`, [p.m]));
+      const prog = sucesso(await chama(c, U.ed, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
+      expect(prog.modelo_id).toBe(p.m);
+      const prReaberto = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
+      expect(prReaberto).toEqual({ "40|M": 9 });
+      // idempotencia da 520000 e volta _down
+      await aplicarArquivo(c, LACRADO_ARQ["520000"].mig);
+      await aplicarArquivo(c, LACRADO_ARQ["520000"].down);
+      expect(await lacradoViva(c, "520000")).toBe(false);
     });
   });
 

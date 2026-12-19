@@ -31,7 +31,7 @@ const RESP = {
   },
 };
 
-async function montar(ordemEnviada = true) {
+async function montar(ordemEnviada = true, gradeLacrada = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // O bloco lê o rev do cache ["modelo", id] que o Sheet (onde ele vive) já populou — simula isso aqui
   // (o bloco NÃO faz query própria de modelos: só LÊ o cache da mesma queryKey, sem observer e sem select("*")).
@@ -40,10 +40,19 @@ async function montar(ordemEnviada = true) {
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(createElement(QueryClientProvider, { client: qc }, createElement(GradeComparativoBloco, { modeloId: "m1", ordemEnviada })));
+    root.render(createElement(QueryClientProvider, { client: qc }, createElement(GradeComparativoBloco, { modeloId: "m1", ordemEnviada, gradeLacrada })));
   });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  return { container, qc, unmount: () => { act(() => root.unmount()); container.remove(); } };
+  return {
+    container,
+    qc,
+    rerender: async (oe = ordemEnviada, lac = gradeLacrada) => {
+      await act(async () => {
+        root.render(createElement(QueryClientProvider, { client: qc }, createElement(GradeComparativoBloco, { modeloId: "m1", ordemEnviada: oe, gradeLacrada: lac })));
+      });
+    },
+    unmount: () => { act(() => root.unmount()); container.remove(); },
+  };
 }
 
 beforeEach(() => {
@@ -110,6 +119,25 @@ describe("GradeComparativoBloco", () => {
     perm.edit = false;
     const { container, unmount } = await montar();
     expect(container.querySelector("table input")).toBeNull();
+    unmount();
+  });
+
+  it("produto lacrado (gradeLacrada=true): Programada fica só leitura (nenhum input) mesmo com permissão, e descarta rascunho se lacrar no meio da edição", async () => {
+    const { container, rerender, unmount } = await montar(true, true);
+    expect(container.querySelector("table input")).toBeNull();
+    expect(container.textContent).toContain("Prog5");
+    // reabre -> libera input -> digita 9 -> lacra de novo -> volta ao salvo (5) e some o botão Salvar
+    await rerender(true, false);
+    const inp = container.querySelector("table input[aria-label^='Programada']") as HTMLInputElement;
+    expect(inp).toBeTruthy();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => { setter.call(inp, "9"); inp.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(Array.from(container.querySelectorAll("button")).some((b) => b.textContent?.includes("Salvar grade programada"))).toBe(true);
+    await rerender(true, true);
+    expect(container.querySelector("table input")).toBeNull();
+    expect(Array.from(container.querySelectorAll("button")).some((b) => b.textContent?.includes("Salvar grade programada"))).toBe(false);
+    expect(container.textContent).toContain("Prog5");
+    expect(container.textContent).not.toContain("Prog9");
     unmount();
   });
 });
