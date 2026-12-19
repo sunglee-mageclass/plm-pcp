@@ -105,6 +105,7 @@ else BK_PROBLEMA="$(confere_dump_do_backup "$BK_USADO" 2>&1 >/dev/null || true)"
 echo
 if [ -z "$BK_PROBLEMA" ]; then
   echo "BACKUP DA IDA: $BK_USADO — dump conferido contra o marcador (existe, tamanho e md5 certos). Ele É a volta manual dos dados: não o apague."
+  if grep -q '^situacao_na_ida .*REFEITO' "$USADO" 2>/dev/null; then echo "   (o registro foi REFEITO depois da ida: o kit não sabe se este dump é de antes ou de depois dela; não conte com ele como o estado de antes. Os _down desta volta é que desfazem a ida.)"; fi
 else
   echo "⚠️ BACKUP DA IDA: $BK_PROBLEMA."
   echo "   Os _down NÃO dependem do dump (eles desfazem funções/gatilhos; nenhum deles restaura dado), então a volta ainda é possível — mas se algo der errado DEPOIS, não haverá a rede de segurança do dump. A volta NÃO é bloqueada."

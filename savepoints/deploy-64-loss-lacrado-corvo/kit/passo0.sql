@@ -419,7 +419,8 @@ SELECT :'funcoes_novas_ja_criadas' AS funcoes_novas_ja_criadas, :'internas_abert
 --    F1. LOSS GERAL (consulta supabase/consultas/lossg_passo0.sql, rodada pelo shell: os valores chegam em -v lg_*): a 440000 troca a baixa de aviamento; a guarda dela recusa a ida se a baixa MUDARIA.
 --        PARE (antes da 440000 em DEPOIS): nulos_em_cad_cortado > 0 OU baixa_mudaria > 0 OU baixa_antiga <> baixa_nova. Depois da 440000 os números mudam com o USO e viram só informação.
 --    F2. PORTA DIRETA DE ESCRITA: as travas (gatilhos por auth.uid()) NÃO barram quem escreve SEM JWT. anon/PUBLIC com INSERT/UPDATE/DELETE nas tabelas travadas (ou authenticated nas 8 do pedido da OC do comprado
---        + modelo_grades/cad_grades) = a trava seria contornável = PARE (é o mesmo teste da guarda da 510000, estendido).
+--        + modelo_grades/cad_grades) = a trava seria contornável = PARE (é o mesmo teste da guarda da 510000, estendido). authenticated com escrita SÓ POR COLUNA nessas tabelas também é PARE, exceto mix_id/modelo_id
+--        de produtos_acabados/produtos_importados (as 2 colunas inofensivas conhecidas: só AVISO).
 --    F3. A chave criacao_planejamento:fechar_lacrado JÁ concedida em user_permissions/papel_permissoes: a 469000 RECUSA (alguém a concedeu antes de a delegação existir).
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 \echo
@@ -484,6 +485,15 @@ abertas AS (
     FROM alvo a JOIN pg_class c ON c.oid = to_regclass('public.' || a.tab)
     CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
    WHERE x.grantee = 0 AND x.privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+  UNION ALL
+  -- authenticated com escrita SÓ POR COLUNA: qualquer coluna é porta aberta (o gatilho barra por auth.uid(), mas coluna solta em grade/pedido é caminho de escrita direto), EXCETO as 2 colunas conhecidas e inofensivas
+  -- mix_id/modelo_id de produtos_acabados/produtos_importados (vínculo do produto com o padrão de mix e com o card; não são de grade nem de pedido)
+  SELECT a.tab, 'authenticated (coluna ' || at.attname || ')', x.privilege_type
+    FROM alvo a JOIN pg_class c ON c.oid = to_regclass('public.' || a.tab)
+    JOIN pg_attribute at ON at.attrelid = c.oid AND at.attnum > 0 AND NOT at.attisdropped AND at.attacl IS NOT NULL
+    CROSS JOIN LATERAL aclexplode(at.attacl) x
+   WHERE a.familia IN ('oc', 'grade') AND x.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'authenticated') AND x.privilege_type IN ('INSERT', 'UPDATE')
+     AND NOT (a.tab IN ('produtos_acabados', 'produtos_importados') AND at.attname IN ('mix_id', 'modelo_id'))
 )
 SELECT count(*) AS portas_abertas FROM abertas
 \gset
@@ -502,6 +512,13 @@ UNION ALL
 SELECT a.tab, 'PUBLIC', x.privilege_type
   FROM alvo a JOIN pg_class c ON c.oid = to_regclass('public.' || a.tab) CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
  WHERE x.grantee = 0 AND x.privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+UNION ALL
+SELECT a.tab, 'authenticated (coluna ' || at.attname || ')', x.privilege_type
+  FROM alvo a JOIN pg_class c ON c.oid = to_regclass('public.' || a.tab)
+  JOIN pg_attribute at ON at.attrelid = c.oid AND at.attnum > 0 AND NOT at.attisdropped AND at.attacl IS NOT NULL
+  CROSS JOIN LATERAL aclexplode(at.attacl) x
+ WHERE a.familia IN ('oc', 'grade') AND x.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'authenticated') AND x.privilege_type IN ('INSERT', 'UPDATE')
+   AND NOT (a.tab IN ('produtos_acabados', 'produtos_importados') AND at.attname IN ('mix_id', 'modelo_id'))
  ORDER BY 1, 2, 3;
 \echo '   Outros papéis (que não são postgres/service_role/supabase_admin/authenticated/anon) com escrita de tabela nessas tabelas — só AVISO (quem escreve sem JWT não é barrado pelo gatilho):'
 SELECT pg_get_userbyid(x.grantee) AS papel, a.tab AS tabela, string_agg(x.privilege_type, ',' ORDER BY x.privilege_type) AS privilegios
@@ -520,7 +537,7 @@ SELECT count(*) AS grants_outros_papeis
  WHERE x.grantee <> 0 AND x.privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
    AND pg_get_userbyid(x.grantee) NOT IN ('postgres', 'service_role', 'supabase_admin', 'authenticated', 'anon')
 \gset
-\echo '   Colunas com escrita direta SÓ POR COLUNA para authenticated nas tabelas da OC/grade (não é porta de tabela inteira; só AVISO, porque o gatilho da trava dispara em qualquer UPDATE da linha; confira que são só colunas que não são de grade/pedido):'
+\echo '   Colunas com escrita direta SÓ POR COLUNA para authenticated nas tabelas da OC/grade. mix_id e modelo_id de produtos_acabados/produtos_importados são as inofensivas CONHECIDAS (só AVISO); QUALQUER OUTRA coluna aqui é PARE (aparece também em "Quais" acima):'
 SELECT c.relname AS tabela, string_agg(DISTINCT at.attname || ' (' || x.privilege_type || ')', ', ' ORDER BY at.attname || ' (' || x.privilege_type || ')') AS colunas
   FROM (VALUES ('ocs_p_acabado_itens'), ('ocs_importado_itens'), ('ocs_p_acabado'), ('ocs_importado'), ('produto_acabado_variantes'), ('produto_importado_variantes'), ('produtos_acabados'), ('produtos_importados'),
                ('modelo_grades'), ('cad_grades')) AS a(tab)
@@ -536,6 +553,7 @@ SELECT count(*) AS grants_coluna_authenticated
   JOIN pg_attribute at ON at.attrelid = c.oid AND at.attnum > 0 AND NOT at.attisdropped AND at.attacl IS NOT NULL
   CROSS JOIN LATERAL aclexplode(at.attacl) x
  WHERE x.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'authenticated') AND x.privilege_type IN ('INSERT', 'UPDATE')
+   AND a.tab IN ('produtos_acabados', 'produtos_importados') AND at.attname IN ('mix_id', 'modelo_id')   -- só as inofensivas conhecidas (as outras já estão em portas_abertas = PARE)
 \gset
 
 \echo
@@ -548,6 +566,31 @@ SELECT coalesce((:'estj'::jsonb ->> '469000'), 'n/a') AS estado_469000
 SELECT CASE WHEN :'chave_lacrado_linhas'::int = 0 THEN 'OK' WHEN :'estado_469000' = 'ANTES' THEN 'PARE' ELSE 'INFO' END AS est_chave469
 \gset
 SELECT :'chave_lacrado_linhas' AS linhas_com_a_chave, :'estado_469000' AS estado_469000, :'est_chave469' AS estado_chave;
+
+\echo
+\echo '== F4. Kanban: lojas e colunas cuja configuração usa a condição separar_enviar_preenchido (só AVISO, nunca PARE) =='
+WITH uso AS (
+  SELECT tc.tenant_id, 'interno' AS fluxo, j.key AS coluna
+    FROM public.tenant_config tc, LATERAL jsonb_each(CASE WHEN jsonb_typeof(tc.kanban_requisitos) = 'object' THEN tc.kanban_requisitos ELSE '{}'::jsonb END) j
+   WHERE jsonb_typeof(j.value) = 'array' AND j.value @> '"separar_enviar_preenchido"'::jsonb
+  UNION ALL
+  SELECT tc.tenant_id, 'revenda/importado', j.key
+    FROM public.tenant_config tc, LATERAL jsonb_each(CASE WHEN jsonb_typeof(tc.revenda_kanban_requisitos) = 'object' THEN tc.revenda_kanban_requisitos ELSE '{}'::jsonb END) j
+   WHERE jsonb_typeof(j.value) = 'array' AND j.value @> '"separar_enviar_preenchido"'::jsonb
+)
+SELECT count(DISTINCT tenant_id) AS kanban_sep_env_lojas, count(*) AS kanban_sep_env_colunas FROM uso
+\gset
+SELECT :'kanban_sep_env_lojas' AS lojas_com_a_condicao, :'kanban_sep_env_colunas' AS colunas_com_a_condicao;
+\echo '   Quais (loja, fluxo, coluna; vazio = nenhuma):'
+SELECT t.nome AS loja, u.fluxo, u.coluna
+  FROM (
+    SELECT tc.tenant_id, 'interno' AS fluxo, j.key AS coluna FROM public.tenant_config tc, LATERAL jsonb_each(CASE WHEN jsonb_typeof(tc.kanban_requisitos) = 'object' THEN tc.kanban_requisitos ELSE '{}'::jsonb END) j
+     WHERE jsonb_typeof(j.value) = 'array' AND j.value @> '"separar_enviar_preenchido"'::jsonb
+    UNION ALL
+    SELECT tc.tenant_id, 'revenda/importado', j.key FROM public.tenant_config tc, LATERAL jsonb_each(CASE WHEN jsonb_typeof(tc.revenda_kanban_requisitos) = 'object' THEN tc.revenda_kanban_requisitos ELSE '{}'::jsonb END) j
+     WHERE jsonb_typeof(j.value) = 'array' AND j.value @> '"separar_enviar_preenchido"'::jsonb
+  ) u LEFT JOIN public.tenants t ON t.id = u.tenant_id
+ ORDER BY 1, 2, 3 LIMIT 40;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 -- E. DADOS (só contagens: o que a ida compara ANTES x DEPOIS — as migrations do 64º só trocam texto de função e criam coluna/gatilho; NÃO apagam nem reescrevem dado) + o que a equipe vai perceber (Lacrado)
@@ -644,6 +687,8 @@ SELECT 'RESULTADO m' || o.k || ' ' || e.est FROM unnest(string_to_array(:'ordem'
 \echo RESULTADO lossg_baixa_nova :lg_baixa_nova
 \echo RESULTADO lossg_zero_com_planejada_nao_cortado :lg_zero_com_planejada_nao_cortado
 \echo RESULTADO lossg_lojas_com_requisito :lg_lojas_com_requisito_separar_enviar
+\echo RESULTADO kanban_sep_env_lojas :kanban_sep_env_lojas
+\echo RESULTADO kanban_sep_env_colunas :kanban_sep_env_colunas
 \echo RESULTADO vazias_fora_de_cad_cortado :vazias_fora_de_cad_cortado
 \echo RESULTADO grants :est_grants
 \echo RESULTADO portas_abertas :portas_abertas

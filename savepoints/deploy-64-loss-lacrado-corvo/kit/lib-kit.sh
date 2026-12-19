@@ -572,7 +572,7 @@ dur_s() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.2f", b - a }'; }
 # (DURACAO_ULTIMA, em segundos, da tentativa que passou; também vai para o log). 55P03/40P01 (trava de tempo/deadlock) = NADA mudou naquele arquivo: repete o MESMO arquivo até
 # TENTATIVAS_TRAVA vezes, com ESPERA_TRAVA_S s entre elas (cada tentativa é uma transação nova; a anterior foi desfeita inteira). Qualquer outro erro = PARE e avise (não repete no escuro).
 aplica_sql() {
-  local arq="$1" nome="$2" log="$3" tmp rc t0 t1 tent=1 espera="$ESPERA_TRAVA_S"
+  local arq="$1" nome="$2" log="$3" tmp rc t0 t1 tent=1 espera="$ESPERA_TRAVA_S" msg_die=""
   if [ "$MODO_ENSAIO" = "1" ] && [ "${KIT_ENSAIO_SEM_ESPERA:-}" = "1" ]; then espera=0; fi
   while :; do
     echo; echo ">>> aplicando $nome (tentativa $tent de $TENTATIVAS_TRAVA)"
@@ -616,11 +616,23 @@ aplica_sql() {
       echo >&2; echo "============================================================" >&2
       echo "A CONEXÃO COM O BANCO CAIU NO MEIO de $nome." >&2
       echo "   O que isso quer dizer: este passo é TUDO-OU-NADA (uma transação só), mas o kit NÃO sabe se ele chegou a valer: pode ter concluído ou não." >&2
-      echo "   O que fazer: NÃO rode a volta e NÃO rode o arquivo SQL à mão. Rode o MESMO script de novo ($(basename "$0")): ele lê o estado REAL do banco e só faz o que falta (o que já passou, ele pula)." >&2
+      # o texto depende de QUEM está rodando: dentro da volta "não rode a volta" não faz sentido (é a própria volta); o manter-estoque relê o banco sozinho, logo em seguida
+      local quem; quem="$(basename "$0")"
+      case "$quem" in
+        volta.sh)
+          echo "   O que fazer: NÃO rode o arquivo SQL à mão e NÃO pule nenhum passo. Rode ./volta.sh DE NOVO: ele lê o estado REAL do banco, confere o que já voltou e só faz o que falta (o que já voltou, ele pula)." >&2
+          msg_die="conexão perdida no meio de $nome (pode ter concluído ou não): rode ./volta.sh de novo — ele lê o estado real e continua do passo que falta. Não rode o SQL à mão." ;;
+        manter-estoque.sh)
+          echo "   O que fazer: NÃO rode o arquivo SQL à mão. O próprio manter-estoque.sh vai RELER o banco agora e dizer, logo abaixo, se o UPDATE valeu (gravou / não gravou / não fecha)." >&2
+          msg_die="conexão perdida no meio de $nome (pode ter concluído ou não): o script relê o banco e diz o que houve; não rode o SQL à mão." ;;
+        *)
+          echo "   O que fazer: NÃO rode a volta e NÃO rode o arquivo SQL à mão. Rode o MESMO script de novo ($quem): ele lê o estado REAL do banco e só faz o que falta (o que já passou, ele pula)." >&2
+          msg_die="conexão perdida no meio de $nome (pode ter concluído ou não): rode $quem de novo — ele lê o estado real. Não rode a volta nem o SQL à mão." ;;
+      esac
       echo "   Se cair de novo, pare e avise (rede, ou algo derrubando a sessão). Log: $log" >&2
       echo "============================================================" >&2
       rm -f "$tmp"
-      die "conexão perdida no meio de $nome (pode ter concluído ou não): rode $(basename "$0") de novo — ele lê o estado real. Não rode a volta nem o SQL à mão."
+      die "$msg_die"
     fi
     # não CONECTOU (antes de qualquer SQL): nada mudou
     if grep -q -E 'could not connect to server|could not translate host name|timeout expired|Connection refused|connection to server at .* failed|connection to server on socket .* failed' "$tmp"; then
@@ -716,6 +728,27 @@ backup_recente() {
   done < <(if [ "${BACKUP_ACEITA_SEM_DUMP:-0}" = "1" ]; then find "$BKP_RAIZ" \( -name 'OK-COMPLETO' -o -name 'OK-SEM-DUMP' \) -mmin -360 2>/dev/null; else find "$BKP_RAIZ" -name 'OK-COMPLETO' -mmin -360 2>/dev/null; fi)
   [ "$ignorados" -eq 0 ] || echo "AVISO: ignorei $ignorados marcador(es) de backup que NÃO são deste modo ($modo) e deste alvo ($alvo)." >&2
   [ -z "$best" ] || dirname "$best"
+}
+
+# O registro do backup da ida (backup-usado-na-ida.txt) é EXIGIDO pela liga (e conferido pela volta). Se a ida JÁ está feita (POS-IDA) e o registro sumiu, a pasta foi apagada ou o dump deixou de conferir, a ida.sh chama esta
+# função (a ida não aplica nada nessa situação): ela REFAZ o registro com o backup CONFERIDO mais recente (< 6 h, mesmo modo e alvo) e o marca como REFEITO depois da ida (o kit não sabe se o dump é de antes ou de depois dela) — é a rede de segurança para a 450000, NÃO a volta ao 63º
+# (a volta ao 63º é sempre o ./volta.sh; o dump de ANTES da ida, se ainda existir na pasta, continua sendo o backup de dados de antes). Sem backup recente: PARA e manda rodar ./backup.sh e ./ida.sh.
+garante_registro_do_backup() {
+  local usado="$BKP_RAIZ/backup-usado-na-ida.txt" pasta="" bk
+  if [ -s "$usado" ]; then
+    pasta="$(sed -n 's/^pasta //p' "$usado" | head -1)"
+    if [ -n "$pasta" ] && [ -d "$pasta" ] && confere_dump_do_backup "$pasta" >/dev/null 2>&1; then
+      echo "Registro do backup da ida: OK ($pasta; dump confere com o marcador). Nada a refazer."
+      return 0
+    fi
+  fi
+  echo
+  echo "AVISO: o registro do backup que a ida usou ($usado) NÃO está utilizável (${pasta:+registrado: $pasta; }sumiu, a pasta não existe mais ou o dump deixou de conferir com o marcador). A liga e a volta precisam dele."
+  bk="$(backup_recente)"
+  [ -n "$bk" ] || die "não há backup CONFERIDO de menos de 6 h (mesmo modo $(modo_atual) e alvo $(alvo_para_marca)) para refazer o registro. Rode ./backup.sh e depois ./ida.sh de novo (com a ida já feita ela só confere o banco e refaz este registro). Nada foi alterado no banco."
+  confere_dump_do_backup "$bk" || die "o backup mais recente ($bk) não confere com o marcador (motivo acima): rode ./backup.sh de novo e depois ./ida.sh. Nada foi alterado no banco."
+  printf 'pasta %s\nsituacao_na_ida %s\nmodo %s\nalvo %s\ngravado em %s\n' "$bk" "POS-IDA (registro REFEITO depois da ida: o kit nao sabe se este backup e de antes ou de depois dela)" "$(modo_atual)" "$(alvo_para_marca)" "$(date '+%Y-%m-%d %H:%M:%S')" > "$usado"
+  echo "Registro REFEITO com o backup $bk (dump conferido, < 6 h). ATENÇÃO: o kit não sabe se este dump é de antes ou de depois da ida: ele serve de rede de segurança para a 450000 (./liga.sh), NÃO conte com ele como o estado de antes da ida (a volta ao 63º é o ./volta.sh)."
 }
 
 # ---------------------------------------------------------------------------------------------------------------------

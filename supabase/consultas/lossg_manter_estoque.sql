@@ -7,15 +7,14 @@
 -- Efeitos laterais do UPDATE (gatilhos de cad_aviamentos, todos normais): sobe o rev colaborativo do CAD (quem estiver com a Explosao aberta recebe o aviso de conflito e recarrega) e
 -- poe o card na fila de recalculo do kanban (a condicao `separar_enviar_preenchido`, nas lojas que a usam, pode passar a valer: o card pode avancar sozinho). Rode fora do horario de uso.
 -- O que muda na tela: a Explosao e a ficha desses cards passam a mostrar a soma que o estoque ja baixou (ex.: 22 onde a pessoa digitou 16). O dono precisa saber disso antes do OK.
--- COMO USAR (so depois do OK do dono; um passo por vez):
---   1) DIAS ANTES: rode supabase/consultas/lossg_passo0_linhas.sql, leve a lista ao dono e anote o numero de linhas (N). GUARDE o resultado em arquivo: linha_id e a_separar sao
---      o unico jeito de desfazer, porque o UPDATE nao registra o valor anterior.
---   2) NA MESMA JANELA DO DEPLOY e IMEDIATAMENTE ANTES da 440000, com ninguem usando a Explosao: NAO rode dias antes. Enquanto a conta antiga vale, um Salvar na Explosao depois do
---      UPDATE soma as linhas (16 e 6 viram 22 e 0) e a baixa sobe de 22 para 28.
---      Rode a lista de novo. Se N for DIFERENTE da lista aprovada, PARE e mostre a lista nova ao dono; nao rode o UPDATE.
---   3) Com N igual, DESCOMENTE o bloco abaixo (tire os "-- " das linhas do UPDATE) e rode: psql -v ON_ERROR_STOP=1 -f supabase/consultas/lossg_manter_estoque.sql
---      O bloco e UMA transacao: confira que o UPDATE devolveu N linhas e so entao o COMMIT (troque o ROLLBACK por COMMIT). UMA vez so: se a 440000 recusar depois disto, PARE e investigue.
---   4) Rode supabase/consultas/lossg_passo0.sql: baixa_mudaria tem de ser 0 e baixa_antiga = baixa_nova. Aplique a 440000 em seguida.
+-- COMO USAR: NAO descomente nem rode este arquivo a mao. O caminho aprovado e o script do kit do deploy (savepoints/deploy-64-loss-lacrado-corvo/kit/manter-estoque.sh), que extrai o UPDATE abaixo SEM alterar uma virgula,
+-- confere a lista com a que o dono viu, trava a tabela e grava tudo-ou-nada (so faz COMMIT se atualizou exatamente N linhas e a lista ficou vazia). Um passo por vez, so depois do OK do dono:
+--   1) DIAS ANTES: ./manter-estoque.sh --lista (so leitura): salva a lista completa, mostra N e o CODIGO da lista. Leve ao dono e GUARDE.
+--   2) NA JANELA DO DEPLOY, DEPOIS do ./backup.sh e ANTES da ida inteira (./ida.sh), com ninguem usando a Explosao: NAO rode dias antes.
+--        ./manter-estoque.sh --aplica <CODIGO>   (para sem gravar se a lista de agora nao for a do dono; guarda a lista de antes e prepara o desfazer; o desfazer so ganha o nome final depois do COMMIT confirmado).
+--      Enquanto a conta antiga vale, um Salvar na Explosao depois do UPDATE soma as linhas (16 e 6 viram 22 e 0) e a baixa sobe de 22 para 28: rode ./passo0.sh e ./ida.sh logo em seguida.
+--   3) Depois: ./passo0.sh (baixa_mudaria tem de ser 0 e baixa_antiga = baixa_nova) e ./ida.sh (a 440000 vai na ida).
+-- O bloco comentado no fim deste arquivo e o UPDATE aprovado que o script extrai; o kit confere o md5 deste arquivo contra o pins.txt. Nao o descomente: rodar este arquivo direto no psql so CONTA (le, nao grava).
 -- TRAVA: o UPDATE so grava enquanto a conta ANTIGA estiver no banco (confere o texto da funcao). Rodado por engano depois da ida da 440000, grava 0 linhas.
 -- O comando abaixo, como esta no arquivo, so CONTA (le, nao grava).
 SELECT count(*) AS linhas_que_o_update_gravaria

@@ -33,11 +33,15 @@ echo "marcador: $(sed -n 's/^data //p' "$M" | head -1) | site no ar $V_MARCA | h
 
 echo; echo "== (a2) o backup que a ida usou (o dump tem de bater com o marcador) =="
 USADO="$BKP_RAIZ/backup-usado-na-ida.txt"
-[ -s "$USADO" ] || die "não achei $USADO (o registro de qual backup a ida usou). Sem ele não há como provar que a volta manual existe. Nada foi aplicado. Avise o controlador (se a ida foi feita por outro caminho, rode ./backup.sh e ./ida.sh de novo: ela só confere e registra)."
+SAIDA_REG="rode ./backup.sh (um backup NOVO, conferido) e depois ./ida.sh: com a ida já aplicada ela não aplica nada, só REFAZ este registro (marcado como REFEITO depois da ida) — e então rode ./liga.sh de novo"
+[ -s "$USADO" ] || die "não achei $USADO (o registro de qual backup a ida usou). Sem ele não há como provar que o backup existe. Nada foi aplicado. SAÍDA: $SAIDA_REG."
 BK_USADO="$(sed -n 's/^pasta //p' "$USADO" | head -1)"
-[ -n "$BK_USADO" ] && [ -d "$BK_USADO" ] || die "o backup registrado em $USADO ($BK_USADO) NÃO existe mais. Nada foi aplicado. Avise o controlador (a pasta é a volta manual: não a apague)."
-confere_dump_do_backup "$BK_USADO" || die "o backup da ida ($BK_USADO) NÃO confere com o marcador dele (motivo acima). Nada foi aplicado. Avise o controlador antes de ligar."
+[ -n "$BK_USADO" ] && [ -d "$BK_USADO" ] || die "o backup registrado em $USADO ($BK_USADO) NÃO existe mais. Nada foi aplicado. SAÍDA: $SAIDA_REG. (Se a pasta ainda existir em outro lugar, não a apague: ela é a volta manual dos dados.)"
+confere_dump_do_backup "$BK_USADO" || die "o backup da ida ($BK_USADO) NÃO confere com o marcador dele (motivo acima). Nada foi aplicado. SAÍDA: $SAIDA_REG."
 echo "backup da ida: $BK_USADO — dump conferido (existe, tamanho e md5 = marcador)."
+if grep -q '^situacao_na_ida .*REFEITO' "$USADO"; then
+  echo "AVISO: o registro do backup foi REFEITO depois da ida: o kit não sabe se este dump é de antes ou de depois dela (rede de segurança para a 450000; não conte com ele como o estado de antes da ida). A volta ao 63º é o ./volta.sh."
+fi
 
 echo; echo "== (b) o site novo continua no ar (lido AGORA no Cloudflare; só leitura) =="
 le_versao_ativa "$(dir_wrangler)"

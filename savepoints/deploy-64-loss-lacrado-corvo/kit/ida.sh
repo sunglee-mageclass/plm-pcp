@@ -124,6 +124,7 @@ case "$SIT" in
   POS-IDA)
     echo
     echo "As $N_MIGS migrations da ida JÁ estão aplicadas (DEPOIS): nada a aplicar (rodar a ida de novo é seguro — idempotente). Só reconferi o estado."
+    garante_registro_do_backup   # a liga EXIGE o registro do backup da ida: se ele sumiu, é aqui que se refaz (sem aplicar nada)
     echo "Falta o SITE: ./portao-site.sh. A 450000 só DEPOIS do site (./liga.sh)."
     exit 0 ;;
   LIGADA)
