@@ -134,6 +134,19 @@ describe("430000 explosao_gravadores — arquivos (sem banco)", () => {
     expect(ida[env], "o envio não ganhou trava").not.toMatch(TRAVA);
   });
 
+  // Os 3 recebimentos leem o casamento pelo ID da linha do BOM (e não pela posição): se o BOM mudar entre a foto e o INSERT (2 retratos em READ COMMITTED),
+  // a linha que ficou sem entrada nasce VAZIA, nunca com o valor de outra. O Sheet segue pela posição no payload (o payload é um só, vem pronto).
+  it("recebimentos: o INSERT casa a conferência pelo ID da linha do BOM (me.id), sem depender da posição", () => {
+    const ida = secoes(lerArq(A430.mig));
+    for (const sig of [SIG_REC_OC, SIG_REC_PA, SIG_REC_IMP]) {
+      const n = nomeDe(sig);
+      expect(ida[n], n).toContain("(v_cf_map -> me.id::text ->> 'q')::numeric");
+      expect(ida[n], n).toContain("COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)");
+      expect(ida[n], n).toContain("cf_me.id::text AS cf_id");
+      expect(ida[n], `${n}: nada de posição no INSERT`).not.toMatch(/v_cf_map -> me\.cf_ord/);
+    }
+  });
+
   it("RAISE de P0001 em ASCII (guardas lossg430_*) e nenhum helper criado nem dropado (só CREATE OR REPLACE das 5)", () => {
     for (const rel of [A430.mig, A430.down]) {
       const txt = lerArq(rel);
@@ -1052,6 +1065,27 @@ async function semear(c: Client, fx: Fx, o: { etq?: LE[]; avi?: LA[] }) {
     await c.query(`delete from public.audit_log where registro_id = $1`, [fx.modelo]);
   });
 }
+/** A contribuição DESTE CAD à baixa do estoque, lida com os cores de verdade (como postgres): baixa com ele cortado − baixa com ele não cortado (savepoint revertido).
+ *  A Loja Teste tem outros CADs, então o número absoluto não serve. Devolve a baixa de A e B (aviamentos) e de X e Y (insumos) da fixture. */
+async function baixaDoCad(c: Client, fx: Fx) {
+  const ler = async (semEsteCad: boolean) => {
+    const r = await preparo(c, async () => {
+      await c.query("SAVEPOINT gv_baixa_cad");
+      if (semEsteCad) await c.query(`update public.cad set enviado_corte = false where id = $1`, [fx.cad]);
+      const avi = (await c.query(`select id::text, coalesce(sum(baixa),0)::float8 b from public._estoque_aviamento_core($1) where id = any($2::uuid[]) group by 1`, [T, [fx.aviA, fx.aviB]])).rows;
+      const etq = (await c.query(`select etiqueta_id::text id, coalesce(sum(baixa),0)::float8 b from public._estoque_etiqueta_core($1) where etiqueta_id = any($2::uuid[]) group by 1`, [T, [fx.etqX, fx.etqY]])).rows;
+      await c.query("ROLLBACK TO SAVEPOINT gv_baixa_cad");
+      await c.query("RELEASE SAVEPOINT gv_baixa_cad");
+      return { avi, etq };
+    });
+    await comoUsuario(c);
+    return r;
+  };
+  const com = await ler(false);
+  const sem = await ler(true);
+  const dif = (a: { id: string; b: number }[], b: { id: string; b: number }[], id: string) => (a.find((r) => r.id === id)?.b ?? 0) - (b.find((r) => r.id === id)?.b ?? 0);
+  return { A: dif(com.avi, sem.avi, fx.aviA), B: dif(com.avi, sem.avi, fx.aviB), X: dif(com.etq, sem.etq, fx.etqX), Y: dif(com.etq, sem.etq, fx.etqY) };
+}
 /** Salvar do Sheet com a chave LIGADA, como o usuário da loja; devolve as linhas que ficaram. */
 async function salva(c: Client, fx: Fx, avi: any[], etq: any[]) {
   await comoUsuario(c);
@@ -1245,6 +1279,38 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — par repetido (I2/M3/M5), 
       l = await salva(c, fx, [pAvi(fx.aviA, 1)], []);
       expect(q(l), "ninguém conferiu: vazio").toEqual([[1, null]]);
       expect(await dadosCad(c, fx)).toBeNull();
+    });
+  });
+
+  it("(c) × BAIXA do estoque, CAD cortado: no INSUMO a baixa não muda quando as linhas do par são juntadas ou desdobradas; no AVIAMENTO o core de hoje lê o 0 como \"cai na planejada\", então a baixa muda (resultado medido, não é bug da 430000)", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c, { cortado: true });
+      // INSUMO junta 2 linhas em 1 (com "por tamanho") e desdobra 1 em 3: a baixa de X é a mesma antes e depois
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50, { "40|M": 30, "42|G": 20 }], [fx.etqX, null, 1, 30, { "40|M": 10 }]] });
+      let antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      let depois = await baixaDoCad(c, fx);
+      expect(antes.X, "o CAD cortado baixa o \"por tamanho\" quando existe (30 + 20 da 1ª linha, 10 da 2ª; o 80 do total não conta)").toBe(60);
+      expect(depois.X, "juntar as linhas do insumo não muda a baixa").toBe(antes.X);
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50, { "40|M": 50 }]] });
+      antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 2 })]);
+      depois = await baixaDoCad(c, fx);
+      expect(antes.X).toBe(50);
+      expect(depois.X, "desdobrar 1 linha do insumo em 3 não muda a baixa").toBe(antes.X);
+      // AVIAMENTO desdobra 1 linha em 2 (a 2ª fica com 0, jeito da Explosão): o core lê NULLIF(separar, 0) -> a linha com 0 baixa a PLANEJADA dela (4)
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12]] });
+      antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [pAvi(fx.aviA, 1), pAvi(fx.aviA, 2)], []);
+      depois = await baixaDoCad(c, fx);
+      expect([antes.A, depois.A], "aviamento que CRESCE de 1 para 2 linhas").toEqual([12, 16]);
+      // e ao contrário: junta [12, 0] em [12] e a baixa volta ao que o conferido diz
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 1, 0]] });
+      antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+      depois = await baixaDoCad(c, fx);
+      expect([antes.A, depois.A], "aviamento que ENCOLHE de 2 para 1 linha").toEqual([16, 12]);
     });
   });
 

@@ -28,19 +28,19 @@
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)
 --     ANTES  7a44c25fd9c0dbc24f47ba6ac19b4647
---     DEPOIS 51c1ecc3ad04de3b80403b9eaf034448
+--     DEPOIS bfdc37242949bbdfe027edadad6bede9
 --   public._enviar_modelo_para_cad_core(uuid,text,text)
 --     ANTES  8127c96945953e4147af4687c051ddc6
 --     DEPOIS 104866f446b359076106a92c9235e08d
 --   public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)
 --     ANTES  632059dd1005b5932e4490fb5ed11574
---     DEPOIS 7a6fc802440caedf4acefc04f2d6b4b8
+--     DEPOIS 27f6ff6e3cfacc1cb4e8faf2f8ef9771
 --   public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)
 --     ANTES  61928b34ac82136a45eb04928cb309ed
---     DEPOIS b1da0ddf23bd01bc3837a0459f04e0e6
+--     DEPOIS 280b9e268b2c6928862f9ad001d6f01d
 --   public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)
 --     ANTES  c7cc50cf15d81ef673b2422d4b0698dd
---     DEPOIS 112505d9d4c8c2588b7fd8755264afd5
+--     DEPOIS 214fe15acd25bb6135e571d0918fed96
 -- Helpers da 420000 que esta migration CITA (a guarda exige EXATAMENTE este texto; nenhum e criado nem mudado aqui):
 --   public._explosao_semente_vazia()
 --     420000 c8ef4d938824285d432d758bc9187618
@@ -63,11 +63,11 @@ DECLARE
   algum_antes boolean := false;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '7a44c25fd9c0dbc24f47ba6ac19b4647', '51c1ecc3ad04de3b80403b9eaf034448'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '7a44c25fd9c0dbc24f47ba6ac19b4647', 'bfdc37242949bbdfe027edadad6bede9'),
       ('public._enviar_modelo_para_cad_core(uuid,text,text)', '8127c96945953e4147af4687c051ddc6', '104866f446b359076106a92c9235e08d'),
-      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '632059dd1005b5932e4490fb5ed11574', '7a6fc802440caedf4acefc04f2d6b4b8'),
-      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '61928b34ac82136a45eb04928cb309ed', 'b1da0ddf23bd01bc3837a0459f04e0e6'),
-      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', 'c7cc50cf15d81ef673b2422d4b0698dd', '112505d9d4c8c2588b7fd8755264afd5')
+      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '632059dd1005b5932e4490fb5ed11574', '27f6ff6e3cfacc1cb4e8faf2f8ef9771'),
+      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '61928b34ac82136a45eb04928cb309ed', '280b9e268b2c6928862f9ad001d6f01d'),
+      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', 'c7cc50cf15d81ef673b2422d4b0698dd', '214fe15acd25bb6135e571d0918fed96')
     ) AS t(sig, antes, depois)
   LOOP
     i := i + 1;
@@ -214,7 +214,7 @@ BEGIN
   -- [430000] fotografa a conferencia (por par) ANTES do delete-and-reinsert: o INSERT abaixo a devolve e o que sumiu vai para a Auditoria. Sem a foto nao ha como preservar: se falhar, o Salvar falha (nada grava).
   IF v_vazia THEN
     -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
-    -- Ordem de travas intacta (card -> CAD -> linha do cad -> ... -> modelos): daqui ate o DELETE nao ha outra trava, e a linha do cad ja era a 1a a ser travada (gatilho de bump do DELETE / do upsert de cad_grades).
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
     SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_avi FROM (
       SELECT coalesce(ca.aviamento_id::text, '') || '|' || coalesce(ca.variante_aviamento_id::text, '') AS cf_k,
@@ -319,9 +319,9 @@ BEGIN
     IF v_vazia THEN
       -- [430000] a que linha nova vai cada conferencia (por grupo aviamento x variante): ver as regras (a), (b), (c) no cabecalho da migration
       v_cf_ord := 0;
-      SELECT coalesce(jsonb_object_agg(cf_r.cf_ord::text, jsonb_build_object('q', cf_r.cf_q)), '{}'::jsonb) INTO v_cf_map FROM (
+      SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q)), '{}'::jsonb) INTO v_cf_map FROM (
         WITH cf_nw AS (
-          SELECT cf_x.ord AS cf_ord,
+          SELECT cf_x.ord AS cf_ord, cf_x.ord::text AS cf_id,
                  coalesce(((cf_x.value ->> 'aviamento_id')::uuid)::text, '') || '|' || coalesce((NULLIF(cf_x.value ->> 'variante_aviamento_id', '')::uuid)::text, '') AS cf_k,
                  COALESCE((cf_x.value ->> 'consumo')::numeric, 0) AS cf_c
             FROM jsonb_array_elements(COALESCE(_aviamentos, '[]'::jsonb)) WITH ORDINALITY AS cf_x(value, ord)
@@ -347,7 +347,7 @@ BEGIN
         ), cf_pp AS (
           SELECT * FROM cf_p1 UNION ALL SELECT * FROM cf_p2
         )
-        SELECT cf_nx.cf_ord,
+        SELECT cf_nx.cf_ord, cf_nx.cf_id,
                CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
                     WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
                     WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
@@ -378,9 +378,9 @@ BEGIN
     IF v_vazia THEN
       -- [430000] a que linha nova vai cada conferencia (por par insumo x cor): ver as regras (a), (b), (c) no cabecalho da migration
       v_cf_ord := 0;
-      SELECT coalesce(jsonb_object_agg(cf_r.cf_ord::text, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+      SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
         WITH cf_nw AS (
-          SELECT cf_x.ord AS cf_ord,
+          SELECT cf_x.ord AS cf_ord, cf_x.ord::text AS cf_id,
                  coalesce(((cf_x.value ->> 'etiqueta_id')::uuid)::text, '') || '|' || coalesce((NULLIF(cf_x.value ->> 'cor_id', '')::uuid)::text, '') AS cf_k,
                  COALESCE((cf_x.value ->> 'consumo')::numeric, 0) AS cf_c
             FROM jsonb_array_elements(COALESCE(_etiquetas, '[]'::jsonb)) WITH ORDINALITY AS cf_x(value, ord)
@@ -412,7 +412,7 @@ BEGIN
                    WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
            GROUP BY cf_u.cf_k
         )
-        SELECT cf_nx.cf_ord,
+        SELECT cf_nx.cf_ord, cf_nx.cf_id,
                CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
                     WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
                     WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
@@ -809,7 +809,7 @@ declare
   v_vazia boolean := public._explosao_semente_vazia();
   v_cf_cortado boolean; -- o CAD ja foi enviado ao corte? (lido junto com a trava da linha do cad)
   v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"c": consumo, "q": a enviar, "t": por tamanho}, ...]
-  v_cf_map jsonb;       -- o que cada linha do BOM recebe: {"<posicao>": {"q": ..., "t": ...}}
+  v_cf_map jsonb;       -- o que cada linha do BOM recebe, pelo id da linha: {"<id>": {"q": ..., "t": ...}}
   v_cf_diff jsonb;
 begin
   -- [r13] recebimento antigo por OC inteira: agora e POR ITEM (receber_item_oc_p_acabado). Recusa (ASCII, P0001).
@@ -911,16 +911,16 @@ begin
   ELSE
     -- [430000] chave ligada: trava a linha do cad e fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
     -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
-    -- Ordem de travas intacta (card -> CAD -> linha do cad -> ... -> modelos): daqui ate o DELETE nao ha outra trava, e a linha do cad ja era a 1a a ser travada (gatilho de bump do DELETE / do upsert de cad_grades).
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
     SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_etq FROM (
       SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
              jsonb_agg(jsonb_build_object('c', coalesce(ce.consumo, 0), 'q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
                        ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar DESC NULLS LAST, ce.id) AS cf_l
         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
-    SELECT coalesce(jsonb_object_agg(cf_r.cf_ord::text, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+    SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
       WITH cf_nw AS (
-        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord,
+        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord, cf_me.id::text AS cf_id,
                coalesce(cf_me.etiqueta_id::text, '') || '|' || coalesce(cf_me.cor_id::text, '') AS cf_k,
                coalesce(cf_me.consumo, 0) AS cf_c
           FROM public.modelo_etiquetas cf_me WHERE cf_me.modelo_id = v_produto.modelo_id
@@ -952,7 +952,7 @@ begin
                  WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
          GROUP BY cf_u.cf_k
       )
-      SELECT cf_nx.cf_ord,
+      SELECT cf_nx.cf_ord, cf_nx.cf_id,
              CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
                   WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
                   WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
@@ -973,11 +973,10 @@ begin
     INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho)
     SELECT v_cad_id, me.etiqueta_id, me.cor_id, me.consumo,
            round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2),
-           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
-           (v_cf_map -> me.cf_ord::text ->> 'q')::numeric,
-           COALESCE(v_cf_map -> me.cf_ord::text -> 't', '{}'::jsonb)
-    FROM (SELECT cf_m.*, row_number() OVER (ORDER BY cf_m.numero NULLS LAST, cf_m.id) AS cf_ord
-            FROM public.modelo_etiquetas cf_m WHERE cf_m.modelo_id = v_produto.modelo_id) me;
+           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c) e lida pelo ID da linha do BOM (linha sem entrada = vazia); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
+           (v_cf_map -> me.id::text ->> 'q')::numeric,
+           COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)
+    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
     -- conferencia que existia e NAO voltou (o insumo saiu do BOM), ficou vazia pela regra (b), diminuiu ou teve as linhas juntadas com o CAD cortado (c): 1 entrada por par na Auditoria
     BEGIN
       SELECT coalesce(jsonb_object_agg(cf_d.cf_rot || CASE WHEN cf_d.cf_n > 1 THEN ' (' || cf_d.cf_n || ')' ELSE '' END,
@@ -1050,7 +1049,7 @@ DECLARE
   v_vazia boolean := public._explosao_semente_vazia();
   v_cf_cortado boolean; -- o CAD ja foi enviado ao corte? (lido junto com a trava da linha do cad)
   v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"c": consumo, "q": a enviar, "t": por tamanho}, ...]
-  v_cf_map jsonb;       -- o que cada linha do BOM recebe: {"<posicao>": {"q": ..., "t": ...}}
+  v_cf_map jsonb;       -- o que cada linha do BOM recebe, pelo id da linha: {"<id>": {"q": ..., "t": ...}}
   v_cf_diff jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'nao_autenticado' USING ERRCODE = '42501'; END IF;
@@ -1125,16 +1124,16 @@ BEGIN
   ELSE
     -- [430000] chave ligada: trava a linha do cad e fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
     -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
-    -- Ordem de travas intacta (card -> CAD -> linha do cad -> ... -> modelos): daqui ate o DELETE nao ha outra trava, e a linha do cad ja era a 1a a ser travada (gatilho de bump do DELETE / do upsert de cad_grades).
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
     SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_etq FROM (
       SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
              jsonb_agg(jsonb_build_object('c', coalesce(ce.consumo, 0), 'q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
                        ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar DESC NULLS LAST, ce.id) AS cf_l
         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
-    SELECT coalesce(jsonb_object_agg(cf_r.cf_ord::text, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+    SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
       WITH cf_nw AS (
-        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord,
+        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord, cf_me.id::text AS cf_id,
                coalesce(cf_me.etiqueta_id::text, '') || '|' || coalesce(cf_me.cor_id::text, '') AS cf_k,
                coalesce(cf_me.consumo, 0) AS cf_c
           FROM public.modelo_etiquetas cf_me WHERE cf_me.modelo_id = v_produto.modelo_id
@@ -1166,7 +1165,7 @@ BEGIN
                  WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
          GROUP BY cf_u.cf_k
       )
-      SELECT cf_nx.cf_ord,
+      SELECT cf_nx.cf_ord, cf_nx.cf_id,
              CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
                   WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
                   WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
@@ -1187,11 +1186,10 @@ BEGIN
     INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho)
     SELECT v_cad_id, me.etiqueta_id, me.cor_id, me.consumo,
            round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2),
-           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
-           (v_cf_map -> me.cf_ord::text ->> 'q')::numeric,
-           COALESCE(v_cf_map -> me.cf_ord::text -> 't', '{}'::jsonb)
-    FROM (SELECT cf_m.*, row_number() OVER (ORDER BY cf_m.numero NULLS LAST, cf_m.id) AS cf_ord
-            FROM public.modelo_etiquetas cf_m WHERE cf_m.modelo_id = v_produto.modelo_id) me;
+           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c) e lida pelo ID da linha do BOM (linha sem entrada = vazia); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
+           (v_cf_map -> me.id::text ->> 'q')::numeric,
+           COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)
+    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
     -- conferencia que existia e NAO voltou (o insumo saiu do BOM), ficou vazia pela regra (b), diminuiu ou teve as linhas juntadas com o CAD cortado (c): 1 entrada por par na Auditoria
     BEGIN
       SELECT coalesce(jsonb_object_agg(cf_d.cf_rot || CASE WHEN cf_d.cf_n > 1 THEN ' (' || cf_d.cf_n || ')' ELSE '' END,
@@ -1261,7 +1259,7 @@ DECLARE
   v_vazia boolean := public._explosao_semente_vazia();
   v_cf_cortado boolean; -- o CAD ja foi enviado ao corte? (lido junto com a trava da linha do cad)
   v_cf_etq jsonb;       -- foto do insumo por par (insumo, cor): [{"c": consumo, "q": a enviar, "t": por tamanho}, ...]
-  v_cf_map jsonb;       -- o que cada linha do BOM recebe: {"<posicao>": {"q": ..., "t": ...}}
+  v_cf_map jsonb;       -- o que cada linha do BOM recebe, pelo id da linha: {"<id>": {"q": ..., "t": ...}}
   v_cf_diff jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'nao_autenticado' USING ERRCODE = '42501'; END IF;
@@ -1336,16 +1334,16 @@ BEGIN
   ELSE
     -- [430000] chave ligada: trava a linha do cad e fotografa a conferencia ("a enviar") por par ANTES do DELETE; o INSERT a devolve. Sem a foto nao ha como preservar: se falhar, o recebimento falha (nada grava).
     -- [I1] trava a linha do CAD ANTES da foto: outra conexao que gravasse a conferencia entre a foto e o DELETE a faria sumir sem Auditoria.
-    -- Ordem de travas intacta (card -> CAD -> linha do cad -> ... -> modelos): daqui ate o DELETE nao ha outra trava, e a linha do cad ja era a 1a a ser travada (gatilho de bump do DELETE / do upsert de cad_grades).
+    -- Esta trava so SOBE: o DELETE logo abaixo ja travava a linha do cad pelo gatilho de bump (cad_aviamentos / cad_etiquetas / cad_tecido_variantes; cad_grades NAO trava). Daqui ate o DELETE so ha leituras: nada novo entra no meio e a ordem de travas (card -> CAD -> linha do cad -> ... -> modelos) fica como estava.
     SELECT coalesce(cf_cd.enviado_corte, false) INTO v_cf_cortado FROM public.cad cf_cd WHERE cf_cd.id = v_cad_id FOR UPDATE;
     SELECT coalesce(jsonb_object_agg(cf_g.cf_k, cf_g.cf_l), '{}'::jsonb) INTO v_cf_etq FROM (
       SELECT coalesce(ce.etiqueta_id::text, '') || '|' || coalesce(ce.cor_id::text, '') AS cf_k,
              jsonb_agg(jsonb_build_object('c', coalesce(ce.consumo, 0), 'q', ce.quantidade_enviar, 't', coalesce(ce.enviar_por_tamanho, '{}'::jsonb))
                        ORDER BY coalesce(ce.consumo, 0), ce.quantidade_enviar DESC NULLS LAST, ce.id) AS cf_l
         FROM public.cad_etiquetas ce WHERE ce.cad_id = v_cad_id GROUP BY 1) cf_g;
-    SELECT coalesce(jsonb_object_agg(cf_r.cf_ord::text, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
+    SELECT coalesce(jsonb_object_agg(cf_r.cf_id, jsonb_build_object('q', cf_r.cf_q, 't', cf_r.cf_t)), '{}'::jsonb) INTO v_cf_map FROM (
       WITH cf_nw AS (
-        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord,
+        SELECT row_number() OVER (ORDER BY cf_me.numero NULLS LAST, cf_me.id) AS cf_ord, cf_me.id::text AS cf_id,
                coalesce(cf_me.etiqueta_id::text, '') || '|' || coalesce(cf_me.cor_id::text, '') AS cf_k,
                coalesce(cf_me.consumo, 0) AS cf_c
           FROM public.modelo_etiquetas cf_me WHERE cf_me.modelo_id = v_produto.modelo_id
@@ -1377,7 +1375,7 @@ BEGIN
                  WHERE jsonb_typeof(cf_e.value) = 'number' GROUP BY 1, 2) cf_u
          GROUP BY cf_u.cf_k
       )
-      SELECT cf_nx.cf_ord,
+      SELECT cf_nx.cf_ord, cf_nx.cf_id,
              CASE WHEN cf_oo.cf_n = cf_nn.cf_n THEN cf_o.cf_q                         -- (a) mesmo numero de linhas
                   WHEN cf_oo.cf_n IS NULL OR NOT coalesce(v_cf_cortado, false) THEN NULL  -- linha nova do par / (b) mudou e o CAD nao foi cortado
                   WHEN cf_nx.cf_pos = 1 THEN cf_oo.cf_soma                              -- (c) mudou e o CAD foi cortado: o total conferido na 1a linha
@@ -1398,11 +1396,10 @@ BEGIN
     INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho)
     SELECT v_cad_id, me.etiqueta_id, me.cor_id, me.consumo,
            round(coalesce(me.consumo,0) * public._insumo_pecas(public._insumo_tamanho_de(me.etiqueta_id), public._grade_mapa_cad(v_cad_id, true), v_grand_total), 2),
-           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
-           (v_cf_map -> me.cf_ord::text ->> 'q')::numeric,
-           COALESCE(v_cf_map -> me.cf_ord::text -> 't', '{}'::jsonb)
-    FROM (SELECT cf_m.*, row_number() OVER (ORDER BY cf_m.numero NULLS LAST, cf_m.id) AS cf_ord
-            FROM public.modelo_etiquetas cf_m WHERE cf_m.modelo_id = v_produto.modelo_id) me;
+           -- "a enviar" e "por tamanho": a conferencia do par, casada pelas regras (a), (b), (c) e lida pelo ID da linha do BOM (linha sem entrada = vazia); insumo novo = NULL / vazio; a planejada ao lado e recalculada como sempre
+           (v_cf_map -> me.id::text ->> 'q')::numeric,
+           COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)
+    FROM public.modelo_etiquetas me WHERE me.modelo_id = v_produto.modelo_id;
     -- conferencia que existia e NAO voltou (o insumo saiu do BOM), ficou vazia pela regra (b), diminuiu ou teve as linhas juntadas com o CAD cortado (c): 1 entrada por par na Auditoria
     BEGIN
       SELECT coalesce(jsonb_object_agg(cf_d.cf_rot || CASE WHEN cf_d.cf_n > 1 THEN ' (' || cf_d.cf_n || ')' ELSE '' END,
@@ -1459,11 +1456,11 @@ DECLARE
   i int := 0;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '51c1ecc3ad04de3b80403b9eaf034448'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9'),
       ('public._enviar_modelo_para_cad_core(uuid,text,text)', '104866f446b359076106a92c9235e08d'),
-      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '7a6fc802440caedf4acefc04f2d6b4b8'),
-      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', 'b1da0ddf23bd01bc3837a0459f04e0e6'),
-      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', '112505d9d4c8c2588b7fd8755264afd5')
+      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '27f6ff6e3cfacc1cb4e8faf2f8ef9771'),
+      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '280b9e268b2c6928862f9ad001d6f01d'),
+      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', '214fe15acd25bb6135e571d0918fed96')
     ) AS t(sig, depois)
   LOOP
     i := i + 1;
