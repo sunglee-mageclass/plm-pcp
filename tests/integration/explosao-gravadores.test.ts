@@ -1975,22 +1975,49 @@ describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ida/volta no harn
     });
   });
 
-  it("I1, sem linha que pare: se não há linha de aviamento de CAD cortado com 0/vazio e planejada > 0, a `450000_down` passa SEM confirmação (e uma 440000 que NÃO está viva não a faz parar)", async () => {
+  it("I1, sem parada: se não há linha de aviamento de CAD cortado com 0/vazio e planejada > 0, a `450000_down` passa SEM confirmação; e com linha assim mas a 440000 NÃO viva (core no texto de antes) ela também passa — a parada só existe quando a 440000_down existe para parar", async () => {
     await withTx(async (c) => {
       await aplica450(c);
       const n0 = await nParam(c);
       await fixture(c, { a: [5, 6], b: 7, cortado: true, enviadoCad: true }); // cortado, tudo conferido com número: não entra na conta
       expect(await nParam(c)).toBe(n0);
       await c.query("RESET app.confirmo_baixa_voltar_450000");
+      // (a) sem linha que pare
+      await c.query("SAVEPOINT gv_i1a");
       if (n0 === 0) {
-        await aplicarArquivo(c, A450.down); // sem confirmação
-        await zeraTravas(c);
+        const { avisos } = await comAvisos(c, async () => {
+          await aplicarArquivo(c, A450.down); // sem confirmação
+          await zeraTravas(c);
+        });
         expect(await chaveValor(c)).toBe(false);
+        expect(avisos.some((a) => a.includes("a 440000_down vai parar em")), "nada a avisar").toBe(false);
       } else {
         // a cópia local tem linhas assim (de outro teste): o `_down` também para, no N delas — a conta é a mesma, só não dá para provar o "passa sem confirmar" aqui
         const e = await recusa(c, () => aplicarArquivo(c, A450.down));
         expect(Number(e.message.match(/^lossg450_down: (\d+) linha/)![1])).toBe(n0);
       }
+      await c.query("ROLLBACK TO SAVEPOINT gv_i1a");
+      await c.query("RELEASE SAVEPOINT gv_i1a");
+      expect(await chaveValor(c)).toBe(true);
+      // (b) linha que pararia (cortado, 0 digitado, planejada 4) MAS o core de aviamento no texto de ANTES (a 440000 não está viva): não há 440000_down para parar, a 450000_down passa sem confirmar
+      await fixture(c, { a: [0, 0], b: 7, cortado: true, enviadoCad: true });
+      expect(await nParam(c)).toBe(n0 + 2);
+      const e440 = await recusa(c, () => aplicarArquivo(c, A450.down)); // com a 440000 viva ela PARA (a prova de que a linha conta)
+      expect(e440.message).toMatch(/^lossg450_down: /);
+      const def = (await um<{ d: string }>(c, `select pg_get_functiondef($1::regprocedure) d`, [SIG_CORE_AVI])).d;
+      const velho = def.split("SUM(COALESCE(ca.quantidade_separar, 0))").join("SUM(COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0))");
+      expect(velho, "o core de teste tem de diferir (o texto de antes da 440000)").not.toBe(def);
+      await c.query("SAVEPOINT gv_i1b");
+      await c.query(velho);
+      const { avisos } = await comAvisos(c, async () => {
+        await aplicarArquivo(c, A450.down); // sem confirmação
+        await zeraTravas(c);
+      });
+      expect(await chaveValor(c)).toBe(false);
+      expect(avisos.some((a) => a.includes("a 440000_down vai parar em")), "sem 440000 viva não há o que avisar").toBe(false);
+      await c.query("ROLLBACK TO SAVEPOINT gv_i1b");
+      await c.query("RELEASE SAVEPOINT gv_i1b");
+      expect(await chaveValor(c)).toBe(true);
     });
   });
 
