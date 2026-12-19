@@ -103,6 +103,50 @@ describe("430000 explosao_gravadores — arquivos (sem banco)", () => {
     for (const sig of CINCO) expect((ida[nomeDe(sig)].match(/public\._explosao_semente_vazia\(\)/g) ?? []).length, nomeDe(sig)).toBe(1);
   });
 
+  // I1 (revisão do Opus): a linha do CAD é travada ANTES da foto nos 4 gravadores que fotografam. A prova com 2 conexões está em explosao-gravadores-corrida.test.ts (precisa da migration aplicada na cópia);
+  // aqui, por leitura do texto: (1) o `FOR UPDATE` do cad vem antes da foto; (2) entre ele e o DELETE da conferência não há OUTRA trava (a ordem card → CAD → linha do cad → … → modelos não muda);
+  // (3) as 4 funções não ganharam nenhuma advisory nova; a que já tem (o envio) continua com as mesmas 2.
+  it("I1: nas 4 funções que fotografam a linha do `cad` é travada (FOR UPDATE) ANTES da foto, sem outra trava no meio, e nenhuma advisory nova", () => {
+    const ida = secoes(lerArq(A430.mig));
+    const volta = secoes(lerArq(A430.down));
+    const TRAVA = /SELECT coalesce\(cf_cd\.enviado_corte, false\) INTO v_cf_cortado FROM public\.cad cf_cd WHERE cf_cd\.id = v_cad_id FOR UPDATE;/;
+    const OUTRA_TRAVA = /FOR UPDATE|FOR NO KEY UPDATE|FOR SHARE|FOR KEY SHARE|pg_advisory|LOCK TABLE|pg_try_advisory/i;
+    for (const sig of [SIG_SHEET, SIG_REC_OC, SIG_REC_PA, SIG_REC_IMP]) {
+      const n = nomeDe(sig);
+      const f = ida[n];
+      expect((f.match(new RegExp(TRAVA.source, "g")) ?? []).length, `${n}: 1 trava do cad`).toBe(1);
+      const i = f.search(TRAVA);
+      const foto = f.indexOf("INTO v_cf_etq FROM", i);
+      expect(foto, `${n}: a foto vem DEPOIS da trava`).toBeGreaterThan(i);
+      // do fim da trava até o 1º DELETE da conferência não há nenhuma outra trava (nem a foto do aviamento: o Sheet tem as duas fotos entre a trava e o DELETE)
+      const fim = i + f.slice(i).match(TRAVA)![0].length;
+      const del = f.slice(fim).search(/DELETE FROM public\.cad_(tecidos|etiquetas)|delete from public\.cad_etiquetas/i);
+      expect(del, `${n}: DELETE depois da trava`).toBeGreaterThan(0);
+      expect(f.slice(fim, fim + del), `${n}: sem outra trava entre a trava do cad e o DELETE`).not.toMatch(OUTRA_TRAVA);
+      // a trava mora dentro do ramo da chave ligada (desligada = nenhum comando novo)
+      const ramo = n === "_salvar_cad_completo_core" ? f.lastIndexOf("IF v_vazia THEN", i) : f.lastIndexOf("ELSE\n", i);
+      expect(ramo, `${n}: a trava está no ramo da chave ligada`).toBeGreaterThan(0);
+      // nenhuma advisory nova
+      expect((f.match(/pg_advisory/gi) ?? []).length, `${n}: advisory`).toBe((volta[n].match(/pg_advisory/gi) ?? []).length);
+    }
+    const env = nomeDe(SIG_ENVIAR);
+    expect((ida[env].match(/pg_advisory/gi) ?? []).length, "o envio mantém as mesmas advisory").toBe((volta[env].match(/pg_advisory/gi) ?? []).length);
+    expect(ida[env], "o envio não ganhou trava").not.toMatch(TRAVA);
+  });
+
+  // Os 3 recebimentos leem o casamento pelo ID da linha do BOM (e não pela posição): se o BOM mudar entre a foto e o INSERT (2 retratos em READ COMMITTED),
+  // a linha que ficou sem entrada nasce VAZIA, nunca com o valor de outra. O Sheet segue pela posição no payload (o payload é um só, vem pronto).
+  it("recebimentos: o INSERT casa a conferência pelo ID da linha do BOM (me.id), sem depender da posição", () => {
+    const ida = secoes(lerArq(A430.mig));
+    for (const sig of [SIG_REC_OC, SIG_REC_PA, SIG_REC_IMP]) {
+      const n = nomeDe(sig);
+      expect(ida[n], n).toContain("(v_cf_map -> me.id::text ->> 'q')::numeric");
+      expect(ida[n], n).toContain("COALESCE(v_cf_map -> me.id::text -> 't', '{}'::jsonb)");
+      expect(ida[n], n).toContain("cf_me.id::text AS cf_id");
+      expect(ida[n], `${n}: nada de posição no INSERT`).not.toMatch(/v_cf_map -> me\.cf_ord/);
+    }
+  });
+
   it("RAISE de P0001 em ASCII (guardas lossg430_*) e nenhum helper criado nem dropado (só CREATE OR REPLACE das 5)", () => {
     for (const rel of [A430.mig, A430.down]) {
       const txt = lerArq(rel);
@@ -904,18 +948,40 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — chave LIGADA (txn reverti
         avi: (await c.query(`select aviamento_id::text k, coalesce(sum(quantidade_separar),0)::float8 v from public.cad_aviamentos where cad_id = $1 group by 1 order by 1`, [fx.cad])).rows,
         etq: (await c.query(`select etiqueta_id::text k, coalesce(sum(quantidade_enviar),0)::float8 v from public.cad_etiquetas where cad_id = $1 group by 1 order by 1`, [fx.cad])).rows,
       });
+      // M4 (revisão): a BAIXA que o estoque lê (cores de verdade, como postgres) é a mesma antes e depois — e o teste não pode passar vazio.
+      // A Loja Teste tem outros CADs, então o número absoluto não serve: a contribuição DESTE CAD = baixa com ele cortado − baixa com ele não cortado (savepoint revertido).
+      const baixas = async (semEsteCad = false) => {
+        const r = await preparo(c, async () => {
+          await c.query("SAVEPOINT gv_baixa");
+          if (semEsteCad) await c.query(`update public.cad set enviado_corte = false where id = $1`, [fx.cad]);
+          const out = {
+            avi: (await c.query(`select id::text, coalesce(variante_id::text,'') var, baixa::float8 b from public._estoque_aviamento_core($1) where id = any($2::uuid[]) order by 1, 2`, [T, [fx.aviA, fx.aviB]])).rows,
+            etq: (await c.query(`select etiqueta_id::text id, coalesce(variante_id::text,'') var, coalesce(cor_nome,'') cor, baixa::float8 b from public._estoque_etiqueta_core($1) where etiqueta_id = any($2::uuid[]) order by 1, 2, 3`, [T, [fx.etqX, fx.etqY]])).rows,
+          };
+          await c.query("ROLLBACK TO SAVEPOINT gv_baixa");
+          await c.query("RELEASE SAVEPOINT gv_baixa");
+          return out;
+        });
+        await comoUsuario(c);
+        return r;
+      };
       const antes = await somas();
-      const movAntes = (await um<{ n: string }>(c, `select count(*)::text n from public.estoque_mov_log where cad_id = $1`, [fx.cad])).n;
+      const baixaAntes = await baixas();
+      const baixaSem = await baixas(true);
+      const delta = (k: "avi" | "etq", id: string) =>
+        baixaAntes[k].filter((r: any) => (r.id ?? r.etiqueta_id) === id).reduce((n: number, r: any) => n + r.b, 0) - baixaSem[k].filter((r: any) => (r.id ?? r.etiqueta_id) === id).reduce((n: number, r: any) => n + r.b, 0);
+      expect([delta("avi", fx.aviA), delta("avi", fx.aviB), delta("etq", fx.etqX), delta("etq", fx.etqY)], "este CAD cortado baixa 16 (A: 12 + a planejada 4 da linha com 0 — o core lê NULLIF(separar, 0)), 7 (B), 40 (X) e 80 (Y)").toEqual([16, 7, 40, 80]);
       const avi = [pAvi(fx.aviA, 1, { quantidade_separar: 1 }), pAvi(fx.aviA, 2, { quantidade_separar: 1 }), pAvi(fx.aviB, 3, { quantidade_separar: 999 })];
       const etq = [pEtq(fx.etqX, { quantidade_enviar: 999 }), pEtq(fx.etqY, { quantidade_enviar: 999 })];
       await comChaveLigada(c, async () => {
         ok(await tenta(c, () => sheet(c, fx.modelo, avi, etq)));
       });
       expect(await somas()).toEqual(antes);
+      expect(await baixas(), "a baixa do estoque (_estoque_aviamento_core / _estoque_etiqueta_core) não muda").toEqual(baixaAntes);
       // o log do estoque ganha linhas (o DELETE + INSERT do Salvar), mas cada item fecha em 0: nada saiu nem entrou
       const mov = (await c.query(
         `select familia, item_id::text, coalesce(variante_id::text,'') var, sum(depois - antes)::float8 liq from public.estoque_mov_log where cad_id = $1 group by 1,2,3`, [fx.cad])).rows;
-      expect(Number(movAntes)).toBeGreaterThanOrEqual(0);
+      expect(mov.length, "o log tem de ter linhas (senão o laço abaixo passa vazio)").toBeGreaterThan(0);
       for (const m of mov) expect(m.liq, JSON.stringify(m)).toBe(0);
     });
   });
@@ -967,6 +1033,417 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — chave LIGADA (txn reverti
         const l = await linhas(c, cad);
         expect(l.etq.map((r) => [r.consumo, r.qp, r.q, r.tam]).sort()).toEqual([[1, 7, null, {}], [2, 14, null, {}], [3, 21, null, {}]].sort());
         expect(await auditoria(c, fx.modelo, "Explosão")).toHaveLength(0); // não havia conferência para perder
+      });
+    });
+  }
+});
+
+// ======================================================================================================================================
+// Correção da revisão do Opus (I2, M3, M5): o par repetido (mesmo insumo + cor / mesmo aviamento + variante em 2+ linhas), chave LIGADA, Salvar do Sheet e recebimento do comprado.
+//   (a) mesmo nº de linhas → casa por consumo igual, depois pela posição; linha que ninguém conferiu continua vazia
+//   (b) nº de linhas mudou e CAD NÃO cortado → as linhas do par ficam VAZIAS; o que saiu vai à Auditoria
+//   (c) nº de linhas mudou e CAD JÁ cortado → o total conferido vai na 1ª linha, as outras 0; registrado na Auditoria
+// ======================================================================================================================================
+type LE = [string, string | null, number, Vazio, Record<string, number>?]; // insumo, cor, consumo, a enviar, por tamanho
+type LA = [string, string | null, number, Vazio];                            // aviamento, variante, consumo, a separar
+/** Troca TODA a conferência do CAD da fixture (como postgres, sem Auditoria nem estoque_mov_log que atrapalhe): é o "antes" do cenário. */
+async function semear(c: Client, fx: Fx, o: { etq?: LE[]; avi?: LA[] }) {
+  await preparo(c, async () => {
+    await c.query(`delete from public.cad_aviamentos where cad_id = $1`, [fx.cad]);
+    await c.query(`delete from public.cad_etiquetas where cad_id = $1`, [fx.cad]);
+    let n = 0;
+    for (const [avi, vr, cons, q] of o.avi ?? []) {
+      await c.query(
+        `insert into public.cad_aviamentos (cad_id, aviamento_id, variante_aviamento_id, numero, consumo, quantidade_enviar, quantidade_separar) values ($1,$2,$3,$4,$5,4,$6)`,
+        [fx.cad, avi, vr, ++n, cons, q]);
+    }
+    for (const [etq, cor, cons, q, t] of o.etq ?? []) {
+      await c.query(
+        `insert into public.cad_etiquetas (cad_id, etiqueta_id, cor_id, consumo, quantidade_planejada, quantidade_enviar, enviar_por_tamanho) values ($1,$2,$3,$4,5,$5,$6::jsonb)`,
+        [fx.cad, etq, cor, cons, q, JSON.stringify(t ?? {})]);
+    }
+    await c.query(`delete from public.audit_log where registro_id = $1`, [fx.modelo]);
+  });
+}
+/** A contribuição DESTE CAD à baixa do estoque, lida com os cores de verdade (como postgres): baixa com ele cortado − baixa com ele não cortado (savepoint revertido).
+ *  A Loja Teste tem outros CADs, então o número absoluto não serve. Devolve a baixa de A e B (aviamentos) e de X e Y (insumos) da fixture. */
+async function baixaDoCad(c: Client, fx: Fx) {
+  const ler = async (semEsteCad: boolean) => {
+    const r = await preparo(c, async () => {
+      await c.query("SAVEPOINT gv_baixa_cad");
+      if (semEsteCad) await c.query(`update public.cad set enviado_corte = false where id = $1`, [fx.cad]);
+      const avi = (await c.query(`select id::text, coalesce(sum(baixa),0)::float8 b from public._estoque_aviamento_core($1) where id = any($2::uuid[]) group by 1`, [T, [fx.aviA, fx.aviB]])).rows;
+      const etq = (await c.query(`select etiqueta_id::text id, coalesce(sum(baixa),0)::float8 b from public._estoque_etiqueta_core($1) where etiqueta_id = any($2::uuid[]) group by 1`, [T, [fx.etqX, fx.etqY]])).rows;
+      await c.query("ROLLBACK TO SAVEPOINT gv_baixa_cad");
+      await c.query("RELEASE SAVEPOINT gv_baixa_cad");
+      return { avi, etq };
+    });
+    await comoUsuario(c);
+    return r;
+  };
+  const com = await ler(false);
+  const sem = await ler(true);
+  const dif = (a: { id: string; b: number }[], b: { id: string; b: number }[], id: string) => (a.find((r) => r.id === id)?.b ?? 0) - (b.find((r) => r.id === id)?.b ?? 0);
+  return { A: dif(com.avi, sem.avi, fx.aviA), B: dif(com.avi, sem.avi, fx.aviB), X: dif(com.etq, sem.etq, fx.etqX), Y: dif(com.etq, sem.etq, fx.etqY) };
+}
+/** Salvar do Sheet com a chave LIGADA, como o usuário da loja; devolve as linhas que ficaram. */
+async function salva(c: Client, fx: Fx, avi: any[], etq: any[]) {
+  await comoUsuario(c);
+  await comChaveLigada(c, async () => {
+    ok(await tenta(c, () => sheet(c, fx.modelo, avi, etq)));
+  });
+  return linhas(c, fx.cad);
+}
+const so = (l: Awaited<ReturnType<typeof linhas>>, etq: string) => l.etq.filter((r) => r.etq === etq);
+/** (consumo, a enviar, por tamanho) do par, ordenado por consumo e por a enviar (vazio primeiro). */
+const parE = (l: Awaited<ReturnType<typeof linhas>>, etq: string, cor: string | null = null, corPorLinha?: Map<string, string | null>) =>
+  so(l, etq)
+    .filter((r) => (corPorLinha ? corPorLinha.get(String(r.consumo)) === cor : true))
+    .map((r) => [r.consumo, r.q, r.tam] as [number, number | null, Record<string, number>])
+    .sort((a, b) => a[0] - b[0] || (a[1] ?? -1) - (b[1] ?? -1));
+const parA = (l: Awaited<ReturnType<typeof linhas>>, avi: string) => l.avi.filter((r) => r.avi === avi).sort((a, b) => a.numero - b.numero);
+const dadosCad = async (c: Client, fx: Fx) => {
+  const ev = await auditoria(c, fx.modelo, "CAD");
+  expect(ev.length, JSON.stringify(ev)).toBeLessThanOrEqual(1);
+  return ev.length ? (ev[0].dados as Record<string, { de: unknown; para: unknown }>) : null;
+};
+
+describe.skipIf(!RODA)("430000 explosao_gravadores — par repetido (I2/M3/M5), chave LIGADA, Salvar do Sheet", () => {
+  // ─────────────── INSUMO ───────────────
+  it("(a) insumo, mesmo nº de linhas: a linha NUNCA conferida continua vazia e a conferida segue o consumo (reordenar e trocar o consumo de uma linha não troca valores; a Auditoria fica quieta)", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c);
+      // caso 1 da revisão: 1: 10 (com "por tamanho") e 2: vazio — a tela tira a linha de consumo 1 e acrescenta uma de consumo 3 (mesmo nº de linhas)
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 10, { "40|M": 1 }], [fx.etqX, null, 2, null]] });
+      let l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 2 }), pEtq(fx.etqX, { consumo: 3 })]);
+      // consumo 2 casa com a linha de consumo 2 (vazia — NÃO vira "10"); a sobra (consumo 3) herda a linha que saiu (consumo 1: 10) pela posição
+      expect(parE(l, fx.etqX)).toEqual([[2, null, {}], [3, 10, { "40|M": 1 }]]);
+      expect(await dadosCad(c, fx), "a soma não mudou: sem Auditoria").toBeNull();
+      // reordenar o payload e trocar os consumos de lugar: cada valor fica com a SUA linha (consumo igual)
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 10, { "40|M": 1 }], [fx.etqX, null, 2, 20]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 2 }), pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, 10, { "40|M": 1 }], [2, 20, {}]]);
+      // o par com consumo IGUAL nas 2 linhas (jeito da Explosão: o total na 1ª, 0 na outra): o total continua na 1ª linha do payload
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50, { "40|M": 30, "42|G": 20 }], [fx.etqX, null, 1, 0]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, 0, {}], [1, 50, { "40|M": 30, "42|G": 20 }]]);
+      expect(await dadosCad(c, fx)).toBeNull();
+    });
+  });
+
+  it("(b) insumo, CAD NÃO cortado, o nº de linhas MUDOU: as linhas do par ficam VAZIAS (o caso 1 da revisão não vira \"10\") e o que saiu vai à Auditoria; encolher e crescer", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c);
+      const rot = `${fx.etqXNome} — a enviar`;
+      // caso 1 da revisão: 1: 10 e 2: vazio, a tela tira a linha de consumo 1
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 10], [fx.etqX, null, 2, null]] });
+      let l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 2 })]);
+      expect(parE(l, fx.etqX), "a sobrevivente fica VAZIA, não herda o 10").toEqual([[2, null, {}]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rot]: { de: 10, para: null } });
+      // encolhe 2 → 1, as duas conferidas
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 10], [fx.etqX, null, 1, 20]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, null, {}]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rot]: { de: 30, para: null } });
+      // cresce 1 → 2 (a conferida de antes não pode ficar numa só das linhas novas)
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 10, { "40|M": 10 }]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, null, {}], [1, null, {}]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rot]: { de: 10, para: null } });
+      // mistura (uma linha vazia, uma conferida) e o nº muda: resultado vazio
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, null], [fx.etqX, null, 1, 30]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, null, {}]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rot]: { de: 30, para: null } });
+      // ninguém conferiu (as 2 vazias): continua vazio e não há o que registrar
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, null], [fx.etqX, null, 1, null]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, null, {}]]);
+      expect(await dadosCad(c, fx)).toBeNull();
+    });
+  });
+
+  it("(c) insumo, CAD JÁ cortado, o nº de linhas mudou: o total conferido vai na 1ª linha, as outras 0, o \"por tamanho\" soma na 1ª; a Auditoria registra a junção; a soma não muda", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c, { cortado: true });
+      const rot = `${fx.etqXNome} — a enviar (linhas do par mudaram)`;
+      // junta 2 linhas em 1 (caso 3 da revisão: 50 e 30 → 80, não 30)
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50, { "40|M": 30, "42|G": 20 }], [fx.etqX, null, 1, 30, { "40|M": 10 }]] });
+      let l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, 80, { "40|M": 40, "42|G": 20 }]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rot]: { de: "50 + 30", para: "80" } });
+      // 1 linha vira 3: o total na 1ª (consumo, posição), 0 nas outras
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50, { "40|M": 50 }]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 2 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, 0, {}], [1, 50, { "40|M": 50 }], [2, 0, {}]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rot]: { de: "50", para: "50 + 0 + 0" } });
+      // mistura (uma vazia, uma conferida): soma SÓ o que foi conferido
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, null], [fx.etqX, null, 1, 30]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, 30, {}]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rot]: { de: "30 + vazio", para: "30" } });
+      // ninguém conferiu: tudo vazio, sem Auditoria
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, null], [fx.etqX, null, 1, null]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, null, {}]]);
+      expect(await dadosCad(c, fx)).toBeNull();
+      // o mesmo nº de linhas em CAD cortado segue a regra (a): nada é somado
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50], [fx.etqX, null, 2, 30]] });
+      l = await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 2 })]);
+      expect(parE(l, fx.etqX)).toEqual([[1, 50, {}], [2, 30, {}]]);
+      expect(await dadosCad(c, fx)).toBeNull();
+    });
+  });
+
+  it("M3 insumo: a COR faz parte do par — cada cor guarda a SUA conferência; trocar a cor de uma linha = par novo (vazio) + o par antigo vai à Auditoria; sem cor ≠ com cor", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c);
+      const cores = (await c.query(`select id, nome from public.cores where tenant_id = $1 order by id limit 3`, [T])).rows as { id: string; nome: string }[];
+      expect(cores.length).toBe(3);
+      const [c1, c2, c3] = cores;
+      // mesma cor, mesmo consumo, valores diferentes por cor: se a chave do par ignorasse a cor, os valores se trocariam (a lista do par sai do maior para o menor)
+      await semear(c, fx, { etq: [[fx.etqX, c1.id, 1, 10, { "40|M": 10 }], [fx.etqX, c2.id, 1, 20, { "42|G": 20 }]] });
+      const corDe = async (cad: string) =>
+        new Map((await c.query(`select cor_id, quantidade_enviar q, enviar_por_tamanho t from public.cad_etiquetas where cad_id = $1`, [cad])).rows.map((r: any) => [r.cor_id as string, [num(r.q), r.t] as [number | null, object]]));
+      await salva(c, fx, [], [pEtq(fx.etqX, { cor_id: c1.id }), pEtq(fx.etqX, { cor_id: c2.id })]);
+      let m = await corDe(fx.cad);
+      expect(m.get(c1.id), "cor 1 fica com o 10").toEqual([10, { "40|M": 10 }]);
+      expect(m.get(c2.id), "cor 2 fica com o 20").toEqual([20, { "42|G": 20 }]);
+      expect(await dadosCad(c, fx)).toBeNull();
+      // a cor 2 vira a cor 3: a cor 3 é par NOVO (vazio), a cor 2 saiu (20 → null na Auditoria), a cor 1 não muda
+      await semear(c, fx, { etq: [[fx.etqX, c1.id, 1, 10], [fx.etqX, c2.id, 1, 20]] });
+      await salva(c, fx, [], [pEtq(fx.etqX, { cor_id: c1.id }), pEtq(fx.etqX, { cor_id: c3.id })]);
+      m = await corDe(fx.cad);
+      expect(m.get(c1.id)![0]).toBe(10);
+      expect(m.get(c3.id)![0], "par novo = vazio").toBeNull();
+      expect(m.has(c2.id)).toBe(false);
+      expect(await dadosCad(c, fx)).toEqual({ [`${fx.etqXNome} · ${c2.nome} — a enviar`]: { de: 20, para: null } });
+      // sem cor ≠ com cor: o par (X, sem cor) saiu e (X, cor 1) é novo
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 7]] });
+      await salva(c, fx, [], [pEtq(fx.etqX, { cor_id: c1.id })]);
+      m = await corDe(fx.cad);
+      expect(m.get(c1.id)![0]).toBeNull();
+      expect(await dadosCad(c, fx)).toEqual({ [`${fx.etqXNome} — a enviar`]: { de: 7, para: null } });
+    });
+  });
+
+  // ─────────────── AVIAMENTO ───────────────
+  it("(a)(b)(c) aviamento (grupo aviamento × variante): mesmo nº de linhas casa por consumo; mudou e não cortado = vazio + Auditoria; mudou e cortado = total na 1ª linha, 0 nas outras + Auditoria", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      let fx = await fixture(c);
+      const rotA = `${fx.aviANome} · Sem variante — a separar`;
+      const q = (l: Awaited<ReturnType<typeof linhas>>) => parA(l, fx.aviA).map((r) => [r.numero, r.q]);
+      // (a) mesmo nº: a linha vazia segue vazia, a conferida segue o consumo (a tela reordena e troca o consumo de uma linha)
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 2, null]] });
+      let l = await salva(c, fx, [pAvi(fx.aviA, 1, { consumo: 2 }), pAvi(fx.aviA, 2, { consumo: 3 })], []);
+      expect(q(l), "consumo 2 casa com a linha vazia; a sobra (3) herda a de consumo 1").toEqual([[1, null], [2, 12]]);
+      expect(await dadosCad(c, fx)).toBeNull();
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 1, 0]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1), pAvi(fx.aviA, 2)], []);
+      expect(q(l), "jeito da Explosão (total na 1ª, 0 na outra) fica como está").toEqual([[1, 12], [2, 0]]);
+      expect(await dadosCad(c, fx)).toBeNull();
+      // (b) CAD não cortado, nº mudou: vazio nas linhas do grupo + Auditoria
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 1, 0]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+      expect(q(l)).toEqual([[1, null]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rotA]: { de: 12, para: null } });
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1), pAvi(fx.aviA, 2), pAvi(fx.aviA, 3)], []);
+      expect(q(l)).toEqual([[1, null], [2, null], [3, null]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rotA]: { de: 12, para: null } });
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, null], [fx.aviA, null, 1, 4]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+      expect(q(l), "mistura vazio/conferido e o nº mudou: vazio").toEqual([[1, null]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rotA]: { de: 4, para: null } });
+      // (c) CAD cortado, nº mudou: o total conferido na 1ª linha, 0 nas outras, Auditoria da junção
+      fx = await fixture(c, { cortado: true });
+      const rotC = `${fx.aviANome} · Sem variante — a separar (linhas do par mudaram)`;
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 1, 5]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+      expect(q(l)).toEqual([[1, 17]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rotC]: { de: "12 + 5", para: "17" } });
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1), pAvi(fx.aviA, 2)], []);
+      expect(q(l)).toEqual([[1, 12], [2, 0]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rotC]: { de: "12", para: "12 + 0" } });
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, null], [fx.aviA, null, 1, 4]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+      expect(q(l), "soma só o conferido").toEqual([[1, 4]]);
+      expect(await dadosCad(c, fx)).toEqual({ [rotC]: { de: "4 + vazio", para: "4" } });
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, null], [fx.aviA, null, 1, null]] });
+      l = await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+      expect(q(l), "ninguém conferiu: vazio").toEqual([[1, null]]);
+      expect(await dadosCad(c, fx)).toBeNull();
+    });
+  });
+
+  it("(c) × BAIXA do estoque, CAD cortado: no INSUMO a baixa não muda quando as linhas do par são juntadas ou desdobradas; no AVIAMENTO o core de hoje lê o 0 como \"cai na planejada\", então a baixa muda (resultado medido, não é bug da 430000)", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c, { cortado: true });
+      // INSUMO junta 2 linhas em 1 (com "por tamanho") e desdobra 1 em 3: a baixa de X é a mesma antes e depois
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50, { "40|M": 30, "42|G": 20 }], [fx.etqX, null, 1, 30, { "40|M": 10 }]] });
+      let antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 })]);
+      let depois = await baixaDoCad(c, fx);
+      expect(antes.X, "o CAD cortado baixa o \"por tamanho\" quando existe (30 + 20 da 1ª linha, 10 da 2ª; o 80 do total não conta)").toBe(60);
+      expect(depois.X, "juntar as linhas do insumo não muda a baixa").toBe(antes.X);
+      await semear(c, fx, { etq: [[fx.etqX, null, 1, 50, { "40|M": 50 }]] });
+      antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [], [pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 2 })]);
+      depois = await baixaDoCad(c, fx);
+      expect(antes.X).toBe(50);
+      expect(depois.X, "desdobrar 1 linha do insumo em 3 não muda a baixa").toBe(antes.X);
+      // AVIAMENTO desdobra 1 linha em 2 (a 2ª fica com 0, jeito da Explosão): o core lê NULLIF(separar, 0) -> a linha com 0 baixa a PLANEJADA dela (4)
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12]] });
+      antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [pAvi(fx.aviA, 1), pAvi(fx.aviA, 2)], []);
+      depois = await baixaDoCad(c, fx);
+      expect([antes.A, depois.A], "aviamento que CRESCE de 1 para 2 linhas").toEqual([12, 16]);
+      // e ao contrário: junta [12, 0] em [12] e a baixa volta ao que o conferido diz
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 1, 0]] });
+      antes = await baixaDoCad(c, fx);
+      await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+      depois = await baixaDoCad(c, fx);
+      expect([antes.A, depois.A], "aviamento que ENCOLHE de 2 para 1 linha").toEqual([16, 12]);
+    });
+  });
+
+  it("M3 aviamento: a VARIANTE faz parte do grupo — cada variante guarda a SUA conferência; trocar a variante de uma linha = grupo novo (vazio) + o antigo vai à Auditoria; sem variante ≠ com variante", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c);
+      const cores = (await c.query(`select id, nome from public.cores where tenant_id = $1 order by id limit 3`, [T])).rows as { id: string; nome: string }[];
+      expect(cores.length).toBe(3);
+      const vars = await preparo(c, async () => {
+        const out: string[] = [];
+        for (const cor of cores) {
+          out.push(await idDe(c, `insert into public.variantes_aviamento (tenant_id, aviamento_id, cor_id) values ($1, $2, $3) returning id`, [T, fx.aviA, cor.id]));
+        }
+        return out;
+      });
+      const [v1, v2, v3] = vars;
+      const porVar = async () => new Map((await c.query(`select variante_aviamento_id v, quantidade_separar q from public.cad_aviamentos where cad_id = $1`, [fx.cad])).rows.map((r: any) => [r.v as string | null, num(r.q)]));
+      // valores diferentes por variante (v1 = 12, v2 = 30, mesmo consumo): se a chave do grupo ignorasse a variante, v1 receberia o 30 (a lista do grupo sai do maior para o menor)
+      await semear(c, fx, { avi: [[fx.aviA, v1, 1, 12], [fx.aviA, v2, 1, 30]] });
+      await salva(c, fx, [pAvi(fx.aviA, 1, { variante_aviamento_id: v1 }), pAvi(fx.aviA, 2, { variante_aviamento_id: v2 })], []);
+      let m = await porVar();
+      expect(m.get(v1), "v1 fica com o 12").toBe(12);
+      expect(m.get(v2), "v2 fica com o 30").toBe(30);
+      expect(await dadosCad(c, fx)).toBeNull();
+      // v2 vira v3: v3 é grupo NOVO (vazio) e v2 saiu (30 → null)
+      await semear(c, fx, { avi: [[fx.aviA, v1, 1, 12], [fx.aviA, v2, 1, 30]] });
+      await salva(c, fx, [pAvi(fx.aviA, 1, { variante_aviamento_id: v1 }), pAvi(fx.aviA, 2, { variante_aviamento_id: v3 })], []);
+      m = await porVar();
+      expect(m.get(v1)).toBe(12);
+      expect(m.get(v3), "grupo novo = vazio").toBeNull();
+      expect(m.has(v2)).toBe(false);
+      expect(await dadosCad(c, fx)).toEqual({ [`${fx.aviANome} · ${cores[1].nome} — a separar`]: { de: 30, para: null } });
+      // sem variante ≠ com variante
+      await semear(c, fx, { avi: [[fx.aviA, null, 1, 9]] });
+      await salva(c, fx, [pAvi(fx.aviA, 1, { variante_aviamento_id: v1 })], []);
+      m = await porVar();
+      expect(m.get(v1)).toBeNull();
+      expect(await dadosCad(c, fx)).toEqual({ [`${fx.aviANome} · Sem variante — a separar`]: { de: 9, para: null } });
+    });
+  });
+
+  it("M5: 2 grupos com o MESMO rótulo na Auditoria não se sobrepõem — o 2º ganha \" (2)\" como na `_explosao_foto`", async () => {
+    await withTx(async (c) => {
+      await aplica430(c);
+      const fx = await fixture(c);
+      // 2 variantes do mesmo aviamento SEM cor nem apelido e com o MESMO nome: o rótulo é igual ("<aviamento> · Dup — a separar")
+      const [va, vb] = await preparo(c, async () => [
+        await idDe(c, `insert into public.variantes_aviamento (tenant_id, aviamento_id, nome_variante) values ($1, $2, 'Dup') returning id`, [T, fx.aviA]),
+        await idDe(c, `insert into public.variantes_aviamento (tenant_id, aviamento_id, nome_variante) values ($1, $2, 'Dup') returning id`, [T, fx.aviA]),
+      ]);
+      await semear(c, fx, { avi: [[fx.aviA, va, 1, 3], [fx.aviA, vb, 1, 4]] });
+      await salva(c, fx, [], []); // os dois grupos saem do BOM
+      const d = (await dadosCad(c, fx))!;
+      const rot = `${fx.aviANome} · Dup — a separar`;
+      expect(Object.keys(d).sort(), JSON.stringify(d)).toEqual([rot, `${rot} (2)`].sort());
+      expect([d[rot].de, d[`${rot} (2)`].de].sort(), "nenhum dos 2 valores se perde").toEqual([3, 4]);
+      expect(d[rot].para).toBeNull();
+      expect(d[`${rot} (2)`].para).toBeNull();
+    });
+  });
+});
+
+describe.skipIf(!RODA)("430000 explosao_gravadores — par repetido, chave LIGADA, recebimento do comprado (BOM do produto = linhas novas)", () => {
+  for (const tipo of ["pa", "imp"] as const) {
+    const nome = tipo === "pa" ? "produto acabado" : "importado";
+    it(`${nome}: (b) CAD não cortado e o BOM do par ENCOLHEU (X: 2 → 1 linha) — o par fica VAZIO, X e Y (saiu) vão à Auditoria`, async () => {
+      await withTx(async (c) => {
+        await aplica430(c);
+        const fx = await fixture(c, { a: [5, 0], b: 7 });
+        const cp = await comprado(c, tipo, fx, { cad: true }); // CAD: X c2 = 30 (por tamanho 40|M:4), X c3 = 0, Y c1 = 12; BOM: X c2, X c3, Z
+        await preparo(c, async () => {
+          await c.query(`delete from public.modelo_etiquetas where modelo_id = $1 and numero = 2`, [fx.modelo]); // tira a linha X de consumo 3
+          await c.query(`delete from public.audit_log where registro_id = $1`, [fx.modelo]);
+        });
+        await comoUsuario(c);
+        await comChaveLigada(c, async () => {
+          ok(await tenta(c, () => receber(c, cp, 8, 1)));
+        });
+        const l = await linhas(c, fx.cad);
+        expect(parE(l, fx.etqX), "X ficou com 1 linha: VAZIA (não herda o 30)").toEqual([[2, null, {}]]);
+        expect(so(l, fx.etqZ).map((r) => [r.q, r.tam])).toEqual([[null, {}]]);
+        const ev = await auditoria(c, fx.modelo, "Explosão");
+        expect(ev, JSON.stringify(ev)).toHaveLength(1);
+        expect(ev[0].dados).toEqual({
+          [`${fx.etqXNome} — a enviar`]: { de: 30, para: null },
+          [`${fx.etqYNome} — a enviar`]: { de: 12, para: null },
+        });
+      });
+    });
+
+    it(`${nome}: (c) CAD JÁ cortado e o BOM do par encolheu — o total (30) vai na linha que ficou, com o "por tamanho" somado; Auditoria registra a junção`, async () => {
+      await withTx(async (c) => {
+        await aplica430(c);
+        const fx = await fixture(c, { a: [5, 0], b: 7, cortado: true });
+        const cp = await comprado(c, tipo, fx, { cad: true });
+        await preparo(c, async () => {
+          await c.query(`delete from public.modelo_etiquetas where modelo_id = $1 and numero = 2`, [fx.modelo]);
+          await c.query(`delete from public.audit_log where registro_id = $1`, [fx.modelo]);
+        });
+        await comoUsuario(c);
+        await comChaveLigada(c, async () => {
+          ok(await tenta(c, () => receber(c, cp, 8, 1)));
+        });
+        const l = await linhas(c, fx.cad);
+        expect(parE(l, fx.etqX)).toEqual([[2, 30, { "40|M": 4 }]]);
+        const ev = await auditoria(c, fx.modelo, "Explosão");
+        expect(ev, JSON.stringify(ev)).toHaveLength(1);
+        expect(ev[0].dados).toEqual({
+          [`${fx.etqXNome} — a enviar (linhas do par mudaram)`]: { de: "30 + 0", para: "30" },
+          [`${fx.etqYNome} — a enviar`]: { de: 12, para: null },
+        });
+      });
+    });
+
+    it(`${nome}: (a) o BOM do par com o MESMO nº de linhas e o consumo da 2ª linha trocado (3 → 4): a linha de consumo 2 segue com o 30, a nova herda o 0 pela posição; sem Auditoria do X`, async () => {
+      await withTx(async (c) => {
+        await aplica430(c);
+        const fx = await fixture(c, { a: [5, 0], b: 7 });
+        const cp = await comprado(c, tipo, fx, { cad: true });
+        await preparo(c, async () => {
+          await c.query(`update public.modelo_etiquetas set consumo = 4 where modelo_id = $1 and numero = 2`, [fx.modelo]);
+          await c.query(`delete from public.audit_log where registro_id = $1`, [fx.modelo]);
+        });
+        await comoUsuario(c);
+        await comChaveLigada(c, async () => {
+          ok(await tenta(c, () => receber(c, cp, 8, 1)));
+        });
+        const l = await linhas(c, fx.cad);
+        expect(parE(l, fx.etqX)).toEqual([[2, 30, { "40|M": 4 }], [4, 0, {}]]);
+        const ev = await auditoria(c, fx.modelo, "Explosão");
+        expect(ev, JSON.stringify(ev)).toHaveLength(1);
+        expect(ev[0].dados, "só o Y saiu").toEqual({ [`${fx.etqYNome} — a enviar`]: { de: 12, para: null } });
       });
     });
   }

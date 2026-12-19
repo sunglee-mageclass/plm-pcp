@@ -80,7 +80,9 @@ export type EtiquetaRow = {
   quantidade_planejada: number;
   // Qtd a enviar CONFERIDA na Explosão (`cad_etiquetas.quantidade_enviar`): null = vazio (ninguém conferiu) — em BRANCO nas fichas impressas; 0 = conferido.
   quantidade_enviar: Conferido;
-  // Qtd a enviar POR tamanho {tamanho: qtd}; vazio p/ etiqueta sem tamanho (usa o escalar). Tamanho SEM chave (ou null) = vazio: ficha em BRANCO, nunca a planejada.
+  // Qtd a enviar POR tamanho {tamanho: qtd}; vazio p/ etiqueta sem tamanho (usa o escalar). Nunca cai na planejada. Sem NENHUMA chave e com o total
+  // conferido, a ficha REPARTE o total pelos tamanhos (`enviarInsumoPorTamanhoFicha`, `@/lib/loss-qtd`); fica em BRANCO só com o total NULL (ninguém
+  // conferiu) ou com chaves PARCIAIS (o tamanho sem chave não recebe número ao lado de um digitado).
   enviarPorTamanho: Record<string, Conferido>;
   // Insumo sem tamanho (formato Nenhum ou sem variante com tamanho) — usado na impressão
   // p/ decidir "Geral" vs explosão pela grade, mesmo sem enviar_por_tamanho gravado.

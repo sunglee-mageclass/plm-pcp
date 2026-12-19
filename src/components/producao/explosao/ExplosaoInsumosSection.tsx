@@ -12,11 +12,15 @@
  *
  * O "a separar/enviar" NASCE VAZIO e vazio é diferente de 0 (decisões E1–E4 do dono, 18/dez; `src/lib/explosao-conferencia.ts`): campo em
  * branco = ninguém conferiu ("—" na leitura); "0" digitado = conferido (nada deste item).
+ * "Usar planejada" (T15, decisões E2/E3): o ÚNICO jeito de o campo ganhar a necessária — por linha e "em tudo" (mesmo desenho do bloco do tecido). Depois da 1ª
+ * tentativa de envio (`destacarVazias`) a linha ainda vazia fica âmbar com `aria-invalid`.
  */
 import { AlertTriangle, Tag } from "lucide-react";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { NumberInput } from "@/components/shared/NumberInput";
-import { conferidoDeTexto, type Conferido } from "@/lib/explosao-conferencia";
+import { conferidoDeTexto, planejadaParaUsar, type Conferido } from "@/lib/explosao-conferencia";
+import { BotaoUsarPlanejadaLinha, BotaoUsarPlanejadaTudo, CAMPO_VAZIO_DESTACADO } from "@/components/producao/explosao/BotoesUsarPlanejada";
+import { cn } from "@/lib/utils";
 import { focarProximoInput } from "@/lib/explosao-teclado";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { fmtNum, fmtNumEdit } from "@/lib/format";
@@ -43,6 +47,11 @@ export type InsumoLinha = {
   foraDaGrade: boolean;
   /** Qtd a enviar/separar (cad_etiquetas.quantidade_enviar). Editável na Explosão. `null` = VAZIO (ninguém conferiu; "—" na leitura); número, inclusive 0 = conferido. */
   aEnviar: number | null;
+  /**
+   * "Por tamanho" PREENCHIDO (`cad_etiquetas.enviar_por_tamanho` não vazio): o servidor (`_explosao_exige_conferencia`) não conta esta linha como vazia mesmo com o
+   * total em branco; a tela espelha (não cobra nem destaca). Hoje nenhum gravador cria essa combinação — é só o espelho da regra do servidor.
+   */
+  porTamanho?: boolean;
 };
 
 type Props = {
@@ -53,14 +62,23 @@ type Props = {
   editing: boolean;
   /** Grava a nova "a enviar" de uma linha de etiqueta (`null` = campo apagado: volta a "ninguém conferiu"; 0 = conferido). */
   onEnviarChange: (id: string, valor: Conferido) => void;
+  /** "Usar planejada" de UMA linha: recebe o id da linha de `cad_etiquetas`. Só em edição. */
+  onUsarPlanejadaLinha: (id: string) => void;
+  /** "Usar planejada em tudo": todas as linhas do bloco (sobrescreve, como o tecido). Só em edição. */
+  onUsarPlanejadaTudo: () => void;
+  /** Depois da 1ª tentativa de envio: a linha ainda vazia fica âmbar com `aria-invalid`. */
+  destacarVazias?: boolean;
 };
 
-export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnviarChange }: Props) {
+export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnviarChange, onUsarPlanejadaLinha, onUsarPlanejadaTudo, destacarVazias = false }: Props) {
   // Sem etiqueta no CAD: não renderiza nada (não polui a tela dos modelos que não usam insumo).
   if (linhas.length === 0) return null;
 
   const totalEnviar = linhas.reduce((s, l) => s + (l.aEnviar ?? 0), 0);
   const tudoVazio = linhas.every((l) => l.aEnviar == null);
+  const haOQueUsar = linhas.some((l) => planejadaParaUsar(l.quantidade) !== null);
+  // a linha que a tela cobra depois da 1ª tentativa de envio: vazia E conferível (o "por tamanho" preenchido o servidor deixa passar)
+  const cobrar = (l: InsumoLinha) => destacarVazias && l.aEnviar == null && !l.porTamanho;
 
   return (
     <div className="border rounded-[11px] overflow-hidden">
@@ -76,6 +94,7 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
         <span className="ml-auto text-[11px] text-muted-foreground">
           A enviar <b className="text-foreground num">{tudoVazio ? "—" : fmtNum(totalEnviar)}</b>
         </span>
+        {editing && <BotaoUsarPlanejadaTudo onClick={onUsarPlanejadaTudo} disabled={!haOQueUsar} />}
       </div>
 
       <div className="overflow-x-auto p-3.5">
@@ -121,21 +140,29 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
                 </td>
                 <td className="px-2 py-1 bg-primary/5" data-label="A separar/enviar">
                   {editing ? (
-                    <NumberInput
-                      keepEmpty
-                      placeholder="—"
-                      className="ml-auto w-24 max-md:w-28 bg-card text-right font-semibold num"
-                      data-colab-path={`expl-eti-env:${l.id}`}
-                      onKeyDown={(e) => {
-                        if ((e.key !== "Enter" && e.key !== "Tab") || e.ctrlKey || e.metaKey || e.altKey) return;
-                        const tabela = e.currentTarget.closest("table");
-                        if (!tabela) return;
-                        const foco = focarProximoInput(e.currentTarget, tabela, e.key as "Enter" | "Tab", e.shiftKey);
-                        if (foco || e.key === "Enter") e.preventDefault(); // Enter nunca "submete"; Tab só intercepta se achou alvo
-                      }}
-                      value={l.aEnviar ?? ""}
-                      onChange={(e) => onEnviarChange(l.id, conferidoDeTexto(e.target.value))}
-                    />
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      <BotaoUsarPlanejadaLinha
+                        disabled={planejadaParaUsar(l.quantidade) === null}
+                        motivo="A quantidade necessária ainda não foi calculada."
+                        onClick={() => onUsarPlanejadaLinha(l.id)}
+                      />
+                      <NumberInput
+                        keepEmpty
+                        placeholder="—"
+                        className={cn("w-24 max-md:w-28 bg-card text-right font-semibold num", cobrar(l) && CAMPO_VAZIO_DESTACADO)}
+                        aria-invalid={cobrar(l) ? true : undefined}
+                        data-colab-path={`expl-eti-env:${l.id}`}
+                        onKeyDown={(e) => {
+                          if ((e.key !== "Enter" && e.key !== "Tab") || e.ctrlKey || e.metaKey || e.altKey) return;
+                          const tabela = e.currentTarget.closest("table");
+                          if (!tabela) return;
+                          const foco = focarProximoInput(e.currentTarget, tabela, e.key as "Enter" | "Tab", e.shiftKey);
+                          if (foco || e.key === "Enter") e.preventDefault(); // Enter nunca "submete"; Tab só intercepta se achou alvo
+                        }}
+                        value={l.aEnviar ?? ""}
+                        onChange={(e) => onEnviarChange(l.id, conferidoDeTexto(e.target.value))}
+                      />
+                    </div>
                   ) : (
                     <span className="block text-right num font-semibold">{l.aEnviar == null ? "—" : fmtNum(l.aEnviar)}</span>
                   )}
