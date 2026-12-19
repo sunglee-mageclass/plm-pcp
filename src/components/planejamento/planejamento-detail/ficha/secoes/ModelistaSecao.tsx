@@ -88,7 +88,7 @@ export function ModelistaSecao({ draft, setDraftTracked, bloqueado, linhasEmConf
             </div>
           );
         })}
-        <div className="flex gap-2">
+        <div className="flex gap-2" data-corvo-alvo="modelista_definido">
           <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" disabled={bloqueado} onClick={adicionar}>
             <Plus className="h-4 w-4 mr-1" /> Adicionar modelista
           </Button>

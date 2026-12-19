@@ -309,6 +309,8 @@ export function CorvoJanela({ aberta, ...p }: CorvoJanelaProps) {
         <DialogContent
           className="max-w-md"
           fixedFooter
+          // o `[role=dialog]` INTEIRO é "a janela do corvo" para o código (`foco.ts`): o X do diálogo mora nele, fora do `div.contents` do conteúdo (T5, N2+N3)
+          data-corvo-janela=""
           // foco inicial = a ação principal ("Sim"); sem isto o Radix o põe no 1º botão do DOM, o "Silenciar". Feito AQUI (e não num efeito) para valer por
           // cima de um Sheet aberto: nesta hora o Radix já pôs o foco do Sheet em pausa. A troca de passo depois é do efeito de `Conteudo`.
           onOpenAutoFocus={(e) => {

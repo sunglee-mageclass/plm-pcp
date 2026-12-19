@@ -14,8 +14,8 @@
 --        a) so responde a quem e da loja do modelo, esta ATIVO e ABRE o Sheet (ve `criacao_planejamento` OU `criacao_desenvolvimento`); senao `{}`. Modelo de outra loja, modelo inexistente, sem condicoes,
 --           mais de 40 chaves, chamador inativo ou sem login = `{}` (sem erro: sem oraculo de existencia).
 --        b) a pendencia vem do core do kanban (`_avaliar_condicoes_kanban_core`, nada e recalculado aqui): condicao do catalogo so entra se vale `false` la; a pseudo-chave `__...` nao tem pendencia propria.
---        c) pode(usuario, pagina) = permissao efetiva (`_perm_efetiva`: a excecao do usuario vence o papel) OU admin da loja (`user_roles` admin/tenant_admin) em pagina FORA da lista sem bypass (as 4 chaves de
---           preco/fechamento, `integracao*`, `exportar_dados` - o mesmo `ehPaginaSemBypassAdmin` do front); super admin pode tudo. O item vale quando todas as pernas da regra valem.
+--        c) pode(usuario, pagina) = permissao efetiva (`_perm_efetiva`: a excecao do usuario vence o papel) OU admin da loja (`user_roles` admin/tenant_admin) em pagina FORA da lista sem bypass (as 5 chaves de
+--           preco/fechamento/lacrado, `integracao*`, `exportar_dados` - o mesmo `ehPaginaSemBypassAdmin` do front); super admin pode tudo. O item vale quando todas as pernas da regra valem.
 --           A permissao efetiva de cada usuario ativo da loja e lida UMA vez por chamada (antes do laco das chaves) num jsonb `{usuario: {pagina: [ver, editar]}}` so com as paginas do mapa.
 --           O mapa e o que o servidor aceita E o que a pessoa citada consegue USAR (ela precisa ter a TELA onde resolve): `lancado` = (Planejamento OU Lancamentos, como `lancar_modelo`) E VER o Planejamento
 --           (o botao Lancar so existe no Sheet e no foguete da lista, os dois dentro do Planejamento); `servico_finalizado`/`grade_cortada_lancada` = so `producao_terceirizados`: `salvar_terceirizados`
@@ -39,7 +39,7 @@
 --     DEPOIS 1e5541f044a4a447f1e35181aeb24ffc
 --   public.corvo_quem_pode(uuid,text[])
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS c2e1b7be9f4c950b26f50b43685ac16b
+--     DEPOIS fe75eb901bdd76bef069b2adc8a15177
 --   dependencias (existencia + tipo de retorno exigidos pela guarda; o texto delas NAO e pinado):
 --     public._avaliar_condicoes_kanban_core(uuid,uuid[]) jsonb | public._perm_efetiva(uuid) TABLE(pagina text, pode_ver boolean, pode_editar boolean)
 --     public._tenant_modulo_ligado(uuid,text) boolean | public.get_user_tenant_id() uuid
@@ -74,7 +74,7 @@ BEGIN
   END LOOP;
   FOR r IN SELECT * FROM (VALUES
       ('public._corvo_mapa_permissao()', '1e5541f044a4a447f1e35181aeb24ffc'),
-      ('public.corvo_quem_pode(uuid,text[])', 'c2e1b7be9f4c950b26f50b43685ac16b')
+      ('public.corvo_quem_pode(uuid,text[])', 'fe75eb901bdd76bef069b2adc8a15177')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -184,7 +184,7 @@ DECLARE
   v_sem_otb boolean;
   v_cond jsonb;
   -- paginas em que o admin da loja NAO passa pelo bypass (espelho de `ehPaginaSemBypassAdmin`, useAuth.tsx; + o prefixo `integracao:`)
-  v_sem_bypass text[] := ARRAY['criacao_planejamento:preco_venda', 'criacao_planejamento:preco_atacado', 'criacao_planejamento:fechar_custo', 'criacao_planejamento:fechar_preco', 'integracao', 'exportar_dados'];
+  v_sem_bypass text[] := ARRAY['criacao_planejamento:preco_venda', 'criacao_planejamento:preco_atacado', 'criacao_planejamento:fechar_custo', 'criacao_planejamento:fechar_preco', 'criacao_planejamento:fechar_lacrado', 'integracao', 'exportar_dados'];
   -- a porta do Sheet: quem VE uma destas paginas abre o card (e so a esses a RPC responde)
   v_porta text[] := ARRAY['criacao_planejamento', 'criacao_desenvolvimento'];
   v_chaves text[];
@@ -310,8 +310,8 @@ BEGIN
     RAISE EXCEPTION 'corvo380_pos: public._corvo_mapa_permissao() nao ficou no DEPOIS esperado (1e5541f044a4a447f1e35181aeb24ffc): md5 %', v USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public.corvo_quem_pode(uuid,text[])')));
-  IF v IS DISTINCT FROM 'c2e1b7be9f4c950b26f50b43685ac16b' THEN
-    RAISE EXCEPTION 'corvo380_pos: public.corvo_quem_pode(uuid,text[]) nao ficou no DEPOIS esperado (c2e1b7be9f4c950b26f50b43685ac16b): md5 %', v USING ERRCODE = 'P0001';
+  IF v IS DISTINCT FROM 'fe75eb901bdd76bef069b2adc8a15177' THEN
+    RAISE EXCEPTION 'corvo380_pos: public.corvo_quem_pode(uuid,text[]) nao ficou no DEPOIS esperado (fe75eb901bdd76bef069b2adc8a15177): md5 %', v USING ERRCODE = 'P0001';
   END IF;
   IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_corvo_mapa_permissao', 'corvo_quem_pode')) <> 2 THEN
     RAISE EXCEPTION 'corvo380_pos: sobrecarga inesperada das funcoes' USING ERRCODE = 'P0001';

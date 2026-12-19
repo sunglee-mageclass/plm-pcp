@@ -182,6 +182,9 @@ function ehNavegacaoConhecida(el: HTMLElement): boolean {
   if (el.getAttribute("data-testid") === "zoom-abrir") return el.tagName === "DIV" && !aberturaFechamento;
   // "Para enviar, falta: …": o item da lista exata, dentro do bloco do desktop (rodapé) ou do mobile (corpo) — só ABRE a seção onde se resolve
   if (ITENS_PARA_ENVIAR_FALTA.has(texto)) return el.tagName === "SPAN" && el.closest('[data-testid="para-enviar-falta"], [data-testid="para-enviar-falta-mobile"]') !== null;
+  // O botão do CORVO (CorvoMascote, T5): `data-testid` EXATO, rótulo `Corvo: …` e o invólucro `[data-testid="corvo"]` — só ABRE a janela de ajuda (o Silenciar é preferência de tela; nenhum dado do card é gravado).
+  // Um controle novo com outro testid/rótulo/lugar NÃO entra por aqui: continua aparecendo em `habilitados()`.
+  if (el.getAttribute("data-testid") === "corvo-botao") return rotulo !== null && /^Corvo: /.test(rotulo) && el.closest('[data-testid="corvo"]') !== null;
   return false;
 }
 const roleButtonsHabilitados = (escopo: ParentNode = document) => Array.from(escopo.querySelectorAll<HTMLElement>('[role="button"]:not([aria-disabled="true"])'));
@@ -280,6 +283,26 @@ describe("LEITOR (nenhuma permissão de editar): navega no Sheet e não grava na
     for (const escrita of ["Duplicar", "Importar dados", "Cancelar Ordem de Criação"]) expect(itemDoMenu(escrita), escrita).toBeNull();
     await clicarComoMouse(itemDoMenu("Histórico")!);
     await aguardar(() => (document.body.textContent ?? "").includes("Histórico do produto"), "Sheet do Histórico do produto");
+  });
+
+  it("o CORVO (T5): quem só VÊ o card tem o mascote fora de qualquer fieldset travado, clica nele e a janela abre com os botões vivos; 'Agora não' fecha; nada é gravado", async () => {
+    await abrirSheet();
+    const botao = document.querySelector<HTMLElement>('[data-testid="corvo-botao"]');
+    expect(botao, "o mascote aparece no card aberto (semeado, ficha carregada)").not.toBeNull();
+    expect(botao!.closest("fieldset[disabled]"), "o mascote não fica preso num fieldset TRAVADO (o `fieldset.contents` do SheetContent é do Radix e fica destravado para o leitor)").toBeNull();
+    expect(ponteiroBloqueado(botao!), "o invólucro do corvo não herda o pointer-events-none do rodapé").toBe(false);
+    await clicarComoMouse(botao!);
+    await aguardar(() => document.querySelector("[data-corvo-janela]") !== null, "a janela do corvo abre");
+    const janela = document.querySelector<HTMLElement>("[data-corvo-janela]")!;
+    expect(janela.closest("fieldset[disabled]"), "a janela não fica presa no fieldset travado do Sheet").toBeNull();
+    const botoes = Array.from(janela.querySelectorAll<HTMLElement>("button"));
+    const sim = botoes.find((b) => (b.textContent ?? "").trim() === "Sim");
+    const agoraNao = botoes.find((b) => (b.textContent ?? "").trim() === "Agora não");
+    expect(sim && !travado(sim), "'Sim' vivo para o leitor").toBe(true);
+    expect(agoraNao && !travado(agoraNao), "'Agora não' vivo para o leitor").toBe(true);
+    await clicarComoMouse(agoraNao!);
+    await aguardar(() => document.querySelector("[data-corvo-janela]") === null, "a janela do corvo fecha");
+    expect(escritasFeitas()).toEqual([]);
   });
 
   it("nada de escrita habilitado: com TODAS as seções abertas, os únicos controles habilitados são Close, Voltar e Mais ações; Salvar fica desabilitado", async () => {

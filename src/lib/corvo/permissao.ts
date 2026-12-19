@@ -48,6 +48,7 @@ export const PAGINAS_SEM_BYPASS_ADMIN = [
   "criacao_planejamento:preco_atacado",
   "criacao_planejamento:fechar_custo",
   "criacao_planejamento:fechar_preco",
+  "criacao_planejamento:fechar_lacrado", // Lacrado (dez/2026): fechar/reabrir o produto; o admin da loja NÃO passa (`useAuth.tsx`, `_pode_editar_preco`)
   "integracao",
   "exportar_dados",
 ] as const;
@@ -159,6 +160,12 @@ export type TravasSheet = {
   custoFechado: boolean;
   varejoFechado: boolean;
   travaIntegracao: ReadonlySet<string>;
+  /**
+   * Lacrado (T5): o texto que a tela mostra quando a GRADE está travada pelo lacre — `textoGradeLacrada(lacre)` (`src/lib/lacrado.ts`),
+   * `null`/omitido = produto não lacrado. Só trava `grade_preenchida`/`grade_todas_variantes`, e POR ÚLTIMO: a tela só mostra o aviso do
+   * lacre quando não há outra causa (`BomSecoes`: `ficha.podeEditar`; `RevendaSetores`: `!motivoSomenteLeitura`).
+   */
+  motivoGradeLacrada?: string | null;
 };
 
 const MOTIVO_ENVIADO = "travado porque o card já foi enviado à Explosão";
@@ -166,6 +173,16 @@ const MOTIVO_REPROVADO = "travado porque o card está Reprovado";
 const MOTIVO_CUSTO_FECHADO = "travado porque o custo está fechado";
 const MOTIVO_PRECO_FECHADO = "travado porque o preço de venda está fechado";
 const MOTIVO_INTEGRACAO = "travado pela Integração";
+
+/**
+ * O caso `editavel:false` + `motivo:null` + `usuarioPodeItem:true` (aprovar M.O. por quem só tem a permissão de aprovar e vê o Sheet só-leitura;
+ * Lançar por quem só tem `producao_lancamentos` — o foguete mora na lista): NÃO é falta de permissão ("você não tem permissão…" seria falso) nem
+ * uma trava com motivo da tela. Frase própria (texto novo, a validar pelo dono): o hook a põe no `motivo` do item.
+ */
+export const MOTIVO_SO_VER_AQUI = "aqui no Sheet você só consegue ver este item";
+
+/** Itens da grade que o lacre trava (as mesmas chaves que o custo fechado trava na ficha; a grade do comprado usa as mesmas). */
+const TRAVADOS_PELO_LACRE: ReadonlySet<string> = new Set(["grade_preenchida", "grade_todas_variantes"]);
 
 /**
  * Itens que o `custoFechado` trava na tela: a ficha (`ficha.podeEditar` ← `useFichaTecnica`: tecidos, aviamentos, CAD e a grade do
@@ -253,5 +270,21 @@ export function itemEditavelAgora(key: string, t: TravasSheet, ctx?: CtxItem): {
   if (classe !== null && t.sheetSomenteLeitura) return { editavel: false, motivo: null };
   const bloqueadoPorPermissao =
     classe === "plan" ? t.planBloqueado : classe === "dev" ? t.devBloqueado : classe === "compartilhado" ? t.compartilhadoBloqueado : false;
-  return bloqueadoPorPermissao ? { editavel: false, motivo: null } : ok;
+  if (bloqueadoPorPermissao) return { editavel: false, motivo: null };
+  // por ÚLTIMO (a tela só mostra o aviso do lacre sem outra causa): permissão e as travas acima já falaram
+  if (t.motivoGradeLacrada && TRAVADOS_PELO_LACRE.has(key)) return { editavel: false, motivo: t.motivoGradeLacrada };
+  return ok;
+}
+
+/**
+ * A permissão do item é de uma página em que o ADMIN DA LOJA NÃO passa (`PAGINAS_SEM_BYPASS_ADMIN`; hoje só o preço de venda)? Então
+ * "peça a um administrador da loja" é uma frase FALSA para quem não tem a permissão: só quem ganhou a chave explícita (dada pelo super
+ * admin) edita. Vale só quando a lista de nomes vem vazia — com nomes, a frase cita as pessoas.
+ */
+export function itemSemBypassAdmin(key: string, ctx?: CtxItem): boolean {
+  const r = regraDoItem(key, ctx);
+  if (!r) return false;
+  const semBypass = (p: string) => (PAGINAS_SEM_BYPASS_ADMIN as readonly string[]).includes(p) || p.startsWith("integracao:");
+  // `todas`: uma perna sem bypass já basta para o admin não passar; `qualquer` (OU): só se TODAS as alternativas forem sem bypass
+  return (r.todas ?? []).some(semBypass) || ((r.qualquer?.length ?? 0) > 0 && (r.qualquer ?? []).every(semBypass));
 }

@@ -4,15 +4,18 @@
  * Regras, todas para quem usa teclado ou leitor de tela (o foco nunca pode cair no BODY):
  *   • ao FECHAR a janela, o foco volta ao botão do corvo — ou fica onde o voo o deixou (o campo-alvo);
  *   • depois de um VOO, o foco vai para o campo-alvo, SEM rolar (`preventScroll`: a rolagem suave do voo não pode ser cortada);
- *   • quando o alvo é a SEÇÃO (ou o campo não aceita foco: quem só VÊ o card), o foco vai para o TÍTULO dela — nunca para o 1º campo que aparecer
- *     (esse campo ninguém escolheu e, ao receber foco, ficaria travado para os outros editores do card pela coedição) e nunca para o "i" de ajuda;
+ *   • quando o alvo é a SEÇÃO, o foco vai para o TÍTULO dela — nunca para o 1º campo que aparecer (esse campo ninguém escolheu e, ao receber foco,
+ *     ficaria travado para os outros editores do card pela coedição) e nunca para o "i" de ajuda;
+ *   • quando o alvo é um CAMPO/BOTÃO que não aceita foco (quem só VÊ o card; botão desabilitado), o voo rola e circula e NÃO move o foco (T5, N5): o título
+ *     da seção pode estar fora da tela (campo no fim de uma seção longa) e o foco o levaria para lá;
  *   • o voo NÃO toma o foco de quem já foi digitar noutro campo enquanto ele esperava o DOM pintar (`focoEstaLivre`).
- * O botão do corvo e a janela são achados pelos `data-testid` que o `CorvoMascote`/`CorvoJanela` já carregam (há 1 corvo por Sheet; os mesmos
- * seletores são o contrato da T5 com o teste do leitor).
+ * O botão do corvo e a janela são achados pelos atributos PRÓPRIOS `data-corvo-botao` (botão do `CorvoMascote`) e `data-corvo-janela` (o `[role=dialog]`
+ * do `CorvoJanela`, o `DialogContent` inteiro: o X do diálogo mora nele, fora do conteúdo) — nunca pelo `data-testid`, que é só de teste (T5, N2+N3).
+ * Há 1 corvo por Sheet.
  */
 
-export const SELETOR_BOTAO_DO_CORVO = '[data-testid="corvo-botao"]';
-export const SELETOR_JANELA_DO_CORVO = '[data-testid="corvo-janela"]';
+export const SELETOR_BOTAO_DO_CORVO = "[data-corvo-botao]";
+export const SELETOR_JANELA_DO_CORVO = "[data-corvo-janela]";
 
 /**
  * O que recebe foco de verdade, em CAMADAS (a 1ª camada que tiver algo vence — o campo vem antes do que o enfeita):

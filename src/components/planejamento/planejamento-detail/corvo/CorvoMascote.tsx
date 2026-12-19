@@ -95,6 +95,7 @@ export function CorvoMascote({ contador, balao, silenciado, mobile, onAbrir, onB
       <BotaoNavegacao
         como="span"
         data-testid="corvo-botao"
+        data-corvo-botao="" // atributo PRÓPRIO que `foco.ts` usa para devolver o foco (o `data-testid` é só de teste)
         aria-label={rotuloDoBotao(contador)}
         onAtivar={abrir}
         className={cn(

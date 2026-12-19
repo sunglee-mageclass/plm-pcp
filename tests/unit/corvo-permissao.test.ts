@@ -11,6 +11,8 @@ import {
   PAGINA_DA_CONDICAO,
   PAGINAS_SEM_BYPASS_ADMIN,
   itemEditavelAgora,
+  itemSemBypassAdmin,
+  MOTIVO_SO_VER_AQUI,
   regraDoItem,
   usuarioPodeItem,
   type TravasSheet,
@@ -116,7 +118,7 @@ describe("PAGINA_DA_CONDICAO — a tabela da T0", () => {
 });
 
 describe("PAGINAS_SEM_BYPASS_ADMIN — cópia literal de useAuth.tsx", () => {
-  it("as 6 chaves aparecem no texto de `ehPaginaSemBypassAdmin` e não há outra", () => {
+  it("as 7 chaves aparecem no texto de `ehPaginaSemBypassAdmin` e não há outra", () => {
     const fonte = readFileSync("src/hooks/useAuth.tsx", "utf8");
     const m = fonte.match(/const ehPaginaSemBypassAdmin = [\s\S]*?;\n/);
     expect(m, "ehPaginaSemBypassAdmin não achada em useAuth.tsx").not.toBeNull();
@@ -125,7 +127,7 @@ describe("PAGINAS_SEM_BYPASS_ADMIN — cópia literal de useAuth.tsx", () => {
     expect(m![0]).toContain('startsWith("integracao:")');
     literais.delete("integracao:");
     expect([...literais].sort()).toEqual([...PAGINAS_SEM_BYPASS_ADMIN].sort());
-    expect(PAGINAS_SEM_BYPASS_ADMIN).toHaveLength(6);
+    expect(PAGINAS_SEM_BYPASS_ADMIN).toHaveLength(7);
   });
 });
 
@@ -384,5 +386,29 @@ describe("itemEditavelAgora", () => {
     expect(itemEditavelAgora("ref", com({ devBloqueado: true, travaIntegracao: new Set(["ref"]) })).motivo).toBe("travado pela Integração");
     // preço fechado vence a Integração
     expect(itemEditavelAgora("preco_venda_preenchido", com({ varejoFechado: true, travaIntegracao: new Set(["preco_venda"]), planBloqueado: true })).motivo).toBe("travado porque o preço de venda está fechado");
+  });
+});
+
+describe("itemSemBypassAdmin — a permissão é de uma página em que o admin da loja NÃO passa (T5, contrato h)", () => {
+  it("o preço de venda (chave `preco_venda` + Planejamento, em E) é sem bypass; o resto do catálogo não", () => {
+    expect(itemSemBypassAdmin("preco_venda_preenchido")).toBe(true);
+    const sem = Object.keys(PAGINA_DA_CONDICAO).filter((k) => itemSemBypassAdmin(k));
+    expect(sem).toEqual(["preco_venda_preenchido"]);
+  });
+
+  it("chave desconhecida: false (o corvo não afirma o que não conhece)", () => {
+    expect(itemSemBypassAdmin("chave_que_nao_existe")).toBe(false);
+  });
+
+  it("OU de páginas: só vale quando TODAS as alternativas são sem bypass (basta uma com bypass para o admin da loja passar)", () => {
+    // `lancado` = (Planejamento OU Lançamentos): ambas com bypass
+    expect(itemSemBypassAdmin("lancado")).toBe(false);
+  });
+});
+
+describe("MOTIVO_SO_VER_AQUI — o caso editavel:false + motivo:null + permissão ok", () => {
+  it("é um texto simples, sem travessão, e não fala em permissão", () => {
+    expect(MOTIVO_SO_VER_AQUI).toBe("aqui no Sheet você só consegue ver este item");
+    expect(MOTIVO_SO_VER_AQUI).not.toMatch(/—|–|permiss/i);
   });
 });

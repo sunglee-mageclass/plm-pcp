@@ -320,6 +320,7 @@ export function PrecoTabela(props: {
                   // T8 — no modo avançado a ,90 some; a sugestão vira as faixas clicáveis abaixo.
                   placeholder={sugestaoMarkupAtivo ? undefined : precoSug > 0 ? brl(precoSug) : undefined}
                   data-colab-path="preco_venda"
+                  data-corvo-alvo="preco_venda_preenchido"
                   onChange={(e) => onPrecoVenda(e.target.value)}
                 />
               ) : (
@@ -577,7 +578,7 @@ export function PrecoTabela(props: {
           {blocoMaoObra && (
             <tr className="border-t">
               <td colSpan={4} className="py-2 px-2">
-                <div className="max-md:sticky max-md:left-0 max-sm:w-[calc(100vw-4rem)] sm:max-md:w-[calc(70vw-4rem)]">{blocoMaoObra}</div>
+                <div data-corvo-alvo="servico_mo_preenchido" className="max-md:sticky max-md:left-0 max-sm:w-[calc(100vw-4rem)] sm:max-md:w-[calc(70vw-4rem)]">{blocoMaoObra}</div>
               </td>
             </tr>
           )}

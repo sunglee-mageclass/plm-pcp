@@ -36,7 +36,7 @@ import {
   ANEL_MS, FOLGA_ANEL_PX, RESPIRO_TOPO_PX, anelSeriaCortado, ehMaisAltoQueORolador, useVooDoCorvo,
 } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
 import * as TextosDaJanela from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
-import { focavelDe, focoEstaLivre } from "@/components/planejamento/planejamento-detail/corvo/foco";
+import { focarBotaoDoCorvo, focavelDe, focoEstaLivre } from "@/components/planejamento/planejamento-detail/corvo/foco";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { CabecalhoSecao } from "@/components/planejamento/planejamento-detail/CabecalhoSecao";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -342,6 +342,19 @@ describe("CorvoJanela — passo 1 (D4: 'Precisa de ajuda?')", () => {
     expect(j.textContent).toContain(TEXTO_PERGUNTA_SUB);
     expect(botao(TEXTO_AGORA_NAO)).not.toBeNull();
     expect(botao(TEXTO_SIM)).not.toBeNull();
+  });
+
+  it("[T5/N2+N3] o `[role=dialog]` da janela carrega `data-corvo-janela` (o X do diálogo mora nele, fora do `div.contents`) e o botão do corvo, `data-corvo-botao`", async () => {
+    const m = await montar(createElement("div", null, janela({ aberta: true }), mascote()));
+    const dialogo = doc().querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialogo.hasAttribute("data-corvo-janela")).toBe(true);
+    expect(doc().querySelectorAll("[data-corvo-janela]")).toHaveLength(1);
+    // o `div.contents` do conteúdo (que tem o testid e o passo) continua dentro dele
+    expect(dialogo.querySelector('[data-testid="corvo-janela"]')).not.toBeNull();
+    const x = Array.from(dialogo.querySelectorAll("button")).find((b) => b.textContent === "Close")!;
+    expect(x.closest('[data-testid="corvo-janela"]')).toBeNull(); // o X é irmão do conteúdo: só `[data-corvo-janela]` o cobre
+    expect(x.closest("[data-corvo-janela]")).toBe(dialogo);
+    expect(botaoCorvo(m.c).hasAttribute("data-corvo-botao")).toBe(true);
   });
 
   it("os textos do dono são literais", () => {
@@ -1016,8 +1029,11 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
         createElement("section", { "data-secao": "tecidos", "data-testid": "sec-tecidos" },
           createElement("button", { type: "button", "data-corvo-alvo": "enviar_ordem", "data-testid": "botao-marcado" }, "Enviar"))),
       // o que a janela do corvo deixa na tela enquanto fecha (o item clicado ainda tem o foco) e o botão do corvo
-      createElement("div", { "data-testid": "corvo-janela" }, createElement("button", { type: "button", "data-testid": "item-da-janela" }, "Data do desenho técnico")),
-      createElement("button", { type: "button", "data-testid": "corvo-botao" }, "corvo"));
+      // (T5/N3: o código acha a janela e o botão pelos atributos PRÓPRIOS `data-corvo-janela`/`data-corvo-botao`; o `data-testid` fica só para os testes)
+      createElement("div", { "data-testid": "corvo-janela", "data-corvo-janela": "", role: "dialog" },
+        createElement("button", { type: "button", "data-testid": "item-da-janela" }, "Data do desenho técnico"),
+        createElement("button", { type: "button", "data-testid": "x-da-janela" }, "Close")),
+      createElement("button", { type: "button", "data-testid": "corvo-botao", "data-corvo-botao": "" }, "corvo"));
   }
   const montarFoco = async (o: { desabilitado?: boolean; marca?: boolean } = {}) => {
     const api: { atual: Api | null } = { atual: null };
@@ -1062,12 +1078,31 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     expect(document.activeElement).toBe(t.q("botao-marcado"));
   });
 
-  it("[foco] LEITOR (campo desabilitado): o foco vai ao TÍTULO da seção, não ao 'i' de ajuda (que abriria a dica sozinha) e não some no BODY", async () => {
+  it("[foco/N5] LEITOR (campo desabilitado): o voo rola e circula, mas NÃO move o foco — nem ao 'i' de ajuda (abriria a dica sozinha) nem ao TÍTULO (pode estar fora da tela)", async () => {
     const t = await montarFoco({ desabilitado: true });
+    await act(async () => { t.q("item-da-janela").focus(); }); // o item que a pessoa acabou de clicar (a janela ainda está fechando)
     await t.voar({ tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
-    expect(document.activeElement).toBe(t.titulo());
+    expect(document.activeElement).toBe(t.q("item-da-janela")); // ficou onde estava (a janela, ao fechar, o devolve ao corvo)
+    expect(document.activeElement).not.toBe(t.titulo());
     expect(document.activeElement).not.toBe(t.q("ajuda"));
-    expect(t.anunciados.every((p) => p === null)).toBe(true);
+    expect(t.anunciados).toEqual([]); // e a coedição não viu campo nenhum
+    // o anel e a rolagem seguem
+    expect(t.c.querySelector('[data-testid="alvo"]')!.classList.contains("corvo-anel")).toBe(true);
+  });
+
+  it("[foco/N5] BOTÃO desabilitado (ex.: Enviar à Explosão travado) também só rola e circula: o foco não vai ao título", async () => {
+    const t = await montarFoco();
+    t.q("botao-marcado").setAttribute("disabled", "");
+    await act(async () => { t.q("item-da-janela").focus(); });
+    await t.voar({ tipo: "botao", secao: "tecidos", alvo: "enviar_ordem" });
+    expect(document.activeElement).toBe(t.q("item-da-janela"));
+    expect(t.q("botao-marcado").classList.contains("corvo-anel")).toBe(true);
+  });
+
+  it("[foco/N5] a SEÇÃO como alvo (sem marca própria) continua indo ao título: o título é o próprio alvo, está à vista", async () => {
+    const t = await montarFoco({ marca: false, desabilitado: true });
+    await t.voar(SECAO_SEM_MARCA);
+    expect(document.activeElement).toBe(t.titulo());
   });
 
   it("[foco/a] se a pessoa foi para OUTRO campo durante os 2 quadros de espera, o voo não toma o foco dela (campo, seção e leitor)", async () => {
@@ -1091,7 +1126,8 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
   it("[foco/a] o foco 'livre' que o voo pode tomar: BODY, o item da janela do corvo (ela ainda está fechando) e o botão do corvo — qualquer outro lugar não", async () => {
     const t = await montarFoco();
     expect(focoEstaLivre()).toBe(true); // BODY
-    for (const [id, livre] of [["item-da-janela", true], ["corvo-botao", true], ["outro", false], ["ajuda", false], ["campo", false]] as const) {
+    // N2: o X do diálogo mora no `[role=dialog]` da janela (o próprio `DialogContent` carrega `data-corvo-janela`), fora do `div.contents` do conteúdo
+    for (const [id, livre] of [["item-da-janela", true], ["x-da-janela", true], ["corvo-botao", true], ["outro", false], ["ajuda", false], ["campo", false]] as const) {
       await act(async () => { t.q(id).focus(); });
       expect(focoEstaLivre(), id).toBe(livre);
     }
@@ -1099,6 +1135,29 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     await act(async () => { t.q("item-da-janela").focus(); });
     await t.voar({ tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
     expect(document.activeElement).toBe(t.q("campo"));
+  });
+
+  it("[foco/N2+N3] o código acha a janela e o botão do corvo pelos atributos PRÓPRIOS (`data-corvo-janela`, `data-corvo-botao`), nunca pelo `data-testid`", () => {
+    const raiz = document.createElement("div");
+    raiz.innerHTML = [
+      '<div id="a" role="dialog" data-corvo-janela><button id="x-a">X</button></div>', // o `[role=dialog]` da própria janela, sem testid
+      '<div id="b" data-testid="corvo-janela"><button id="x-b">item</button></div>', // só o testid: não é contrato
+      '<button id="c" data-corvo-botao>corvo</button>',
+      '<button id="d" data-testid="corvo-botao">corvo de teste</button>',
+      '<button id="e">outro</button>',
+    ].join("");
+    document.body.appendChild(raiz);
+    try {
+      const q = (id: string) => raiz.querySelector<HTMLElement>(`#${id}`)!;
+      for (const [id, livre] of [["x-a", true], ["c", true], ["x-b", false], ["d", false], ["e", false]] as const) {
+        q(id).focus();
+        expect(focoEstaLivre(), id).toBe(livre);
+      }
+      // e o foco volta ao botão achado pelo atributo próprio
+      q("e").focus();
+      expect(focarBotaoDoCorvo(raiz)).toBe(true);
+      expect(document.activeElement).toBe(q("c"));
+    } finally { raiz.remove(); }
   });
 
   it("voarAte tem identidade estável entre renders (o Sheet re-renderiza a cada tecla)", async () => {

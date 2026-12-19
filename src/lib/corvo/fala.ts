@@ -23,6 +23,11 @@ export type ItemFala = {
   motivo: string | null;
   /** Nomes de quem pode (até 3, da RPC da T3) — só usados quando `situacao === "sem_permissao"`. */
   quemPode: string[];
+  /**
+   * A permissão do item é de uma página em que o admin da loja NÃO passa (hoje o preço de venda; `itemSemBypassAdmin`): com a lista de nomes
+   * vazia, "peça a um administrador da loja" seria falso. Omitido = false.
+   */
+  semAdminDaLoja?: boolean;
 };
 
 export type BlocoFala = {
@@ -119,7 +124,12 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
   const noQuadro = e.fase === "kanban";
   const destino = noQuadro ? destinoEmJogo(e) : null;
   const itensDestino = noQuadro ? e.itensDestino : [];
-  const precisaEscolher = noQuadro && !e.destinoEscolhido && (e.destinos?.seguir.length ?? 0) >= 2;
+  // pergunta com 2+ em `seguir`; e também quando `seguir` está VAZIO e só há `manuais` (T5, decisão do coordenador: a Config da Loja pode
+  // deixar só saídas laterais, o corvo pergunta e lista os manuais — a janela não inventa lista própria)
+  const nSeguir = e.destinos?.seguir.length ?? 0;
+  const nManuais = e.destinos?.manuais.length ?? 0;
+  const soManuais = nSeguir === 0 && nManuais > 0;
+  const precisaEscolher = noQuadro && !e.destinoEscolhido && (nSeguir >= 2 || soManuais);
 
   const blocoOrdem = e.ordem.length > 0 ? bloco("ordem", "Para enviar a Ordem de Criação", rotuloItens(e.ordem.length), e.ordem) : null;
   const blocoExplosao = e.explosao.length > 0 ? bloco("explosao", "Para enviar à Explosão", rotuloItens(e.explosao.length), e.explosao) : null;
@@ -141,6 +151,7 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
     ativoDestino = true;
   } else {
     ativo = blocoLancar;
+    ativoDestino = soManuais && precisaEscolher; // sem ★ para falar dos itens: a pergunta "para qual coluna?" vem antes do resto
   }
 
   const contador = ativo ? ativo.itens.length : 0;
@@ -155,7 +166,9 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
       balao = TEXTO_REF; // evento (a transição é do hook): não espera o contador mudar
     } else if (contador !== e.contadorAnterior) {
       if (precisaEscolher && ativoDestino) {
-        balao = `Este card pode seguir para ${e.destinos?.seguir.length ?? 0} lugares. Toque em mim e me diga para onde vai!`;
+        balao = soManuais
+          ? `Este card pode ir para ${nManuais} ${nManuais === 1 ? "lugar" : "lugares"} (só movendo à mão). Toque em mim e me diga para onde vai!`
+          : `Este card pode seguir para ${nSeguir} lugares. Toque em mim e me diga para onde vai!`;
       } else if (ativo && contador > 0) {
         const tituloCurto = ativo.titulo.replace(/^Para /, "");
         const labels = ativo.itens.map((i) => i.label);
@@ -195,7 +208,9 @@ export function fraseItem(i: ItemFala): string {
       const n = nomesDistintos(i.quemPode).slice(0, MAX_NOMES_NA_FRASE);
       switch (n.length) {
         case 0:
-          return "Você não tem permissão para esse campo. Peça a um administrador da loja.";
+          return i.semAdminDaLoja
+            ? "Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso."
+            : "Você não tem permissão para esse campo. Peça a um administrador da loja.";
         case 1:
           return `Você não tem permissão para esse campo, mas ${n[0]} tem, pede para a ${n[0]}!`;
         case 2:

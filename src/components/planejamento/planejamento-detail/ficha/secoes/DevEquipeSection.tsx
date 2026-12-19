@@ -87,9 +87,9 @@ export function tiposDaEquipe(tiposCustom: readonly string[], linhas: readonly P
   return out;
 }
 
-function CampoData({ label, value, onChange, path }: { label: string; value: string; onChange: (v: string) => void; path: string }) {
+function CampoData({ label, value, onChange, path, corvoAlvo }: { label: string; value: string; onChange: (v: string) => void; path: string; corvoAlvo?: string }) {
   return (
-    <div className="grid gap-1">
+    <div className="grid gap-1" data-corvo-alvo={corvoAlvo}>
       <Label>{label}</Label>
       <DateField value={value ?? ""} onChange={(e) => onChange(e.target.value)} data-colab-path={path} />
     </div>
@@ -157,10 +157,10 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
           {verMarcos && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {campoVisivel("data_desenho_tecnico") && (
-                <CampoData label="Data Desenho Técnico" value={draft.data_desenho_tecnico} onChange={(v) => set({ data_desenho_tecnico: v })} path="data_desenho_tecnico" />
+                <CampoData label="Data Desenho Técnico" value={draft.data_desenho_tecnico} onChange={(v) => set({ data_desenho_tecnico: v })} path="data_desenho_tecnico" corvoAlvo="data_desenho_tecnico" />
               )}
               {campoVisivel("data_aprovacao") && (
-                <CampoData label="Data Aprovação" value={draft.data_aprovacao} onChange={(v) => set({ data_aprovacao: v })} path="data_aprovacao" />
+                <CampoData label="Data Aprovação" value={draft.data_aprovacao} onChange={(v) => set({ data_aprovacao: v })} path="data_aprovacao" corvoAlvo="data_aprovacao" />
               )}
             </div>
           )}
@@ -209,7 +209,7 @@ export function DevEquipeSection({ draft, setDraftTracked, campoVisivel, bloquea
                   </div>
                 );
               })}
-              <div className="flex gap-2">
+              <div className="flex gap-2" data-corvo-alvo="piloteiro_definido">
                 <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={adicionar}>
                   <Plus className="h-4 w-4 mr-1" /> Adicionar à equipe
                 </Button>
