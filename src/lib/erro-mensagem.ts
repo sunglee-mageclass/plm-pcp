@@ -233,7 +233,26 @@ export function mensagemExplosao(code: string, msg: string): string | null {
     return textoExplosaoEsvaziarEnviado(c?.aviamentos ?? 0, c?.insumos ?? 0);
   }
   if (code === "P0001" && msg.startsWith(PREFIXO_EXPLOSAO_VERSAO_ANTIGA)) return TEXTO_EXPLOSAO_VERSAO_ANTIGA;
+  // Salvar a Explosão de produto JÁ enviado (Deploy B, migration 700000): casa pelo NOME da recusa, com ou sem texto depois dele.
+  if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_EXPLOSAO_MUDA_BAIXA)) return TEXTO_EXPLOSAO_MUDA_BAIXA;
+  if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_EXPLOSAO_REV_OBRIGATORIA)) return TEXTO_EXPLOSAO_REV_OBRIGATORIA;
+  if (code === "P0001" && recusaDeExplosao(msg, PREFIXO_EXPLOSAO_USE_SALVAR)) return TEXTO_EXPLOSAO_USE_SALVAR;
   return null;
+}
+
+// ── Salvar a Explosão depois de enviada (Deploy B, plano docs/superpowers/plans/2026-12-18-baixa-salvar-explosao-enviada.md, D1/D4/D8) ────────────────────
+//   `explosao_muda_baixa: …`      — Salvar SEM confirmar (`_enviar = false`) de produto JÁ enviado que mudaria a baixa de estoque (aba velha, ou outra pessoa mexeu antes). Nada grava.
+//   `explosao_rev_obrigatoria: …` — produto já enviado salvo SEM informar a versão da tela (`_rev_base` nulo). Nada grava.
+//   `explosao_use_salvar: …`      — as 3 funções estreitas antigas (`salvar_explosao_metragem`, `…_aviamento_separar`, `…_etiqueta_enviar`) em produto já enviado. Nada grava.
+// ASCII, P0001. O nome vale sem os dois-pontos e sem o texto que vem depois (a Task 1 ainda pode mudá-lo); um nome mais comprido NÃO casa.
+export const PREFIXO_EXPLOSAO_MUDA_BAIXA = "explosao_muda_baixa";
+export const PREFIXO_EXPLOSAO_REV_OBRIGATORIA = "explosao_rev_obrigatoria";
+export const PREFIXO_EXPLOSAO_USE_SALVAR = "explosao_use_salvar";
+export const TEXTO_EXPLOSAO_MUDA_BAIXA = "Esta Explosão já foi enviada e a mudança altera a baixa de estoque. Recarregue a página e salve de novo para confirmar.";
+export const TEXTO_EXPLOSAO_REV_OBRIGATORIA = "Esta tela está desatualizada e não dá para saber se outra pessoa mexeu na Explosão. Recarregue a página e salve de novo.";
+export const TEXTO_EXPLOSAO_USE_SALVAR = "Esta Explosão já foi enviada. Para mudar quantidades, use o botão Salvar da tela da Explosão.";
+function recusaDeExplosao(msg: string, nome: string): boolean {
+  return msg.startsWith(nome) && !/[A-Za-z0-9_]/.test(msg.charAt(nome.length));
 }
 
 // ── Conferência do "a separar/a enviar" da Explosão (loss-geral T15) ──────────────────────────────────────────────────────────────────────────

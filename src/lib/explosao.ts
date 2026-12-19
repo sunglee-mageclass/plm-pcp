@@ -1,6 +1,8 @@
 // Fonte ÚNICA da Situação da Explosão — lista (entrada-saida.explosao.index.tsx) e
 // detalhe (ExplosaoDetail.tsx) usam a MESMA regra, pra nunca divergir (ex.: lista mostra
 // "Faltou estoque" mas o Sheet abre como se estivesse tudo certo).
+import { emCentavos, textoQtd } from "@/lib/explosao-baixa";
+
 export type ExplosaoSituacao = "aguardando" | "enviado" | "faltou_estoque";
 
 /** "Faltou estoque" ⊂ "Enviado" — só é declarado quando ficou déficit no ÚLTIMO envio,
@@ -9,4 +11,64 @@ export type ExplosaoSituacao = "aguardando" | "enviado" | "faltou_estoque";
 export function situacaoExplosao(enviadoCorte: boolean, deficitCorte: unknown): ExplosaoSituacao {
   if (!enviadoCorte) return "aguardando";
   return Array.isArray(deficitCorte) && deficitCorte.length > 0 ? "faltou_estoque" : "enviado";
+}
+
+// ── "Baixa diferente da metragem" (Deploy B, plano D7) ───────────────────────────────────────────────────────────────────────────────────────────────
+// Aviso do detector único `explosao_baixa_divergencias()` (metragem gravada × baixa + falta, por cor). NÃO é uma 4ª situação: um produto pode estar "Faltou estoque"
+// E com a baixa diferente da metragem ao mesmo tempo, e `ExplosaoSituacao` alimenta o chip da lista e do detalhe (3 valores) — o aviso é um chip/faixa À PARTE.
+// Nada é corrigido sozinho: a pessoa resolve com "Reenviar para PCP", que fica registrado.
+
+export const ROTULO_BAIXA_DIFERENTE = "Baixa diferente da metragem";
+
+export type BaixaDivergenciaCor = { variante: string; enviada: number; baixada: number; falta: number; diferenca: number };
+export type BaixaDivergencia = { cad_id: string; modelo_id: string | null; cores: BaixaDivergenciaCor[] };
+
+const numeroOuNull = (v: unknown): number | null => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+
+/** O JSON de `explosao_baixa_divergencias()` (`[{cad_id, modelo_id, cores:[{variante, enviada, baixada, falta, diferenca}]}]`) → lista tipada. Tolerante: nunca lança; item ou cor pela metade é descartado. Sem `diferenca` vale enviada − (baixada + falta). */
+export function lerBaixaDivergencias(json: unknown): BaixaDivergencia[] {
+  if (!Array.isArray(json)) return [];
+  const out: BaixaDivergencia[] = [];
+  for (const it of json) {
+    if (!it || typeof it !== "object" || Array.isArray(it)) continue;
+    const o = it as Record<string, unknown>;
+    if (typeof o.cad_id !== "string" || o.cad_id === "" || !Array.isArray(o.cores)) continue;
+    const cores: BaixaDivergenciaCor[] = [];
+    for (const c of o.cores as unknown[]) {
+      if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+      const k = c as Record<string, unknown>;
+      const enviada = numeroOuNull(k.enviada);
+      const baixada = numeroOuNull(k.baixada);
+      const falta = numeroOuNull(k.falta);
+      if (typeof k.variante !== "string" || enviada === null || baixada === null || falta === null) continue;
+      cores.push({ variante: k.variante, enviada, baixada, falta, diferenca: numeroOuNull(k.diferenca) ?? enviada - (baixada + falta) });
+    }
+    out.push({ cad_id: o.cad_id, modelo_id: typeof o.modelo_id === "string" ? o.modelo_id : null, cores });
+  }
+  return out;
+}
+
+const corDifere = (c: BaixaDivergenciaCor): boolean => (emCentavos(c.diferenca, false) ?? 0) !== 0;
+
+/** Alguma cor com diferença de pelo menos 1 centavo (2 casas, a precisão da coluna; nunca `!== 0` em ponto flutuante). */
+export function temBaixaDiferente(d: BaixaDivergencia | null | undefined): boolean {
+  return !!d && d.cores.some(corDifere);
+}
+
+/** A divergência DESTE produto (pelo `cad_id`), só se há diferença; senão `null`. */
+export function baixaDiferenteDoCad(lista: ReadonlyArray<BaixaDivergencia> | null | undefined, cadId: string): BaixaDivergencia | null {
+  const d = lista?.find((x) => x.cad_id === cadId) ?? null;
+  return temBaixaDiferente(d) ? d : null;
+}
+
+/** Uma linha por cor que difere: "Preto: metragem 100 m, baixada 80 m, falta 10 m". */
+export function textoBaixaDiferente(d: BaixaDivergencia): string[] {
+  return d.cores.filter(corDifere).map((c) => `${c.variante}: metragem ${textoQtd(c.enviada, " m")}, baixada ${textoQtd(c.baixada, " m")}, falta ${textoQtd(c.falta, " m")}`);
 }

@@ -4,6 +4,7 @@
 // Sem React, sem Supabase, sem hooks: só texto/Set/regex. (`import type` some na compilação.)
 import type { StatusTone } from "@/components/shared/StatusBadge";
 import { nomeMesPt } from "@/lib/meses-pt";
+import { valorDoRegistroDaBaixa } from "@/lib/explosao-baixa";
 import { rotuloStatusPlanejamento } from "@/lib/status-planejamento";
 import { STORE_TIMEZONE } from "@/lib/timezone";
 
@@ -135,6 +136,9 @@ export function coletarPares(dados: Record<string, { de: unknown; para: unknown 
 // Um valor cru → texto legível. `nomes` = mapa UUID→nome do RPC. `fuso` = o fuso da loja (o Histórico do card já o tem; a Auditoria lê `useStoreTimezone`):
 // o `*_at` de negócio sai como data e hora nele; sem fuso formata no padrão da loja — nunca o ISO cru.
 export function valLegivel(campo: string, v: unknown, nomes: Record<string, string>, fuso?: string): string {
+  // Registro da Explosão/baixa ("<item> — a separar", "— a enviar", "— enviada (m)"…): vazio é "vazio" (NÃO "—": vazio ≠ 0) e o número sai com vírgula. Só estas linhas; o resto segue abaixo.
+  const baixa = valorDoRegistroDaBaixa(campo, v);
+  if (baixa !== null) return baixa;
   if (v === null || v === undefined || v === "") return "—";
 
   // `*_at` de NEGÓCIO (só os que têm rótulo em CAMPO_LABEL; os carimbos técnicos nem aparecem — `ehCampoOculto`): data e hora no fuso da loja.
