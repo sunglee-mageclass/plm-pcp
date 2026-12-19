@@ -3,6 +3,10 @@
 // supabase/migrations/20261231440000_loss_estoque_aviamento.sql (+ `_down` em supabase/rollback/; sem `_down_drop`: a migration não cria nada). Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_440000.py.
 // Arquivo PRÓPRIO (não depende da 430000 existir ou não). Rodar UM arquivo por vez, SÓ na cópia local (ehBancoLocal), cada caso em txn revertida (withTx). A ida/volta entram pelo `aplicarArquivo`
 // (mig-txn: sem BEGIN/COMMIT, NUNCA \i). Conceito do dono: NULL = ninguém conferiu; 0 = conferi e não vai; o estoque baixa só o número informado.
+// DOIS ANTES (revisão do Opus, 19/dez; molde do commit 520da435): a CÓPIA local (texto sem as linhas `--` da coluna 0 do corpo; extrato 2c0a9988…, log aa7c2693…) e o texto OFICIAL de PRODUÇÃO (o da
+// 20261103199200 / 20261103176000, com os comentários; extrato 00759c83…, log b50b96f2…; o core é igual nos dois lados, 439093c8…). A ida aceita os dois e grava UM DEPOIS; o `_down` aceita oficial, cópia
+// ou DEPOIS e devolve o OFICIAL (os inversos antigos 199200_down e 176000_down pinam esse md5). Com o gancho LOSSG_TXN=1 o "antes" do teste é o OFICIAL (o `_down` o devolve); sem o gancho é o da
+// cópia: `estadoAntes` aceita os dois. A guarda de dados diz QUAL consulta rodar (supabase/consultas/lossg_passo0_linhas.sql) e a saída "manter o estoque" é supabase/consultas/lossg_manter_estoque.sql.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { existsSync, readFileSync } from "node:fs";
@@ -20,11 +24,40 @@ const SIG_CORE = "public._estoque_aviamento_core(uuid)";
 const SIG_EXT = "public._estoque_extrato_aviamento_core(uuid,uuid)";
 const SIG_LOG = "public.fn_estoque_mov_log()";
 const SIGS = [SIG_CORE, SIG_EXT, SIG_LOG];
-const ANTES = (s: string) => REG.MD5[s].antes!;
+const ANTES = (s: string) => REG.MD5[s].antes!; // a cópia local
+const OFICIAL = (s: string) => REG.MD5[s].antesOficial ?? REG.MD5[s].antes!; // produção (o core é igual à cópia)
 const DEPOIS = (s: string) => REG.MD5[s].depois;
+const MIG_ANTIGA: Record<string, string> = {
+  [SIG_CORE]: "supabase/migrations/20261103199200_urg_r11_estoque_fonte_unica.sql",
+  [SIG_EXT]: "supabase/migrations/20261103199200_urg_r11_estoque_fonte_unica.sql",
+  [SIG_LOG]: "supabase/migrations/20261103176000_urg_r3_estoque_mov_log.sql",
+};
+const DOWN_ANTIGO: Record<string, string> = {
+  [SIG_CORE]: "supabase/rollback/20261103199200_urg_r11_estoque_fonte_unica_down.sql",
+  [SIG_EXT]: "supabase/rollback/20261103199200_urg_r11_estoque_fonte_unica_down.sql",
+  [SIG_LOG]: "supabase/rollback/20261103176000_urg_r3_estoque_mov_log_down.sql",
+};
 const GUC_VOLTA = "app.confirmo_baixa_voltar_440000";
 const AVE_RARA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979";
 const lerArq = (rel: string) => readFileSync(ROOT + rel, "utf8");
+/** O CREATE OR REPLACE FUNCTION do texto OFICIAL, tirado da migration antiga que produção aplicou (199200 ou 176000). */
+function sqlOficial(sig: string): string {
+  const nome = sig.replace(/^public\./, "").split("(")[0];
+  const txt = lerArq(MIG_ANTIGA[sig]);
+  const i = txt.indexOf(`CREATE OR REPLACE FUNCTION public.${nome}(`);
+  expect(i, nome).toBeGreaterThan(0);
+  const j = txt.indexOf("\n$function$;", txt.indexOf("AS $function$\n", i));
+  return txt.slice(i, j + "\n$function$".length);
+}
+/** O texto da CÓPIA = o oficial sem as linhas `--` da coluna 0 (é o que o `supabase db dump` deixou na cópia local). */
+const sqlCopia = (sig: string): string => sqlOficial(sig).split("\n").filter((l) => !l.startsWith("--")).join("\n");
+/** Instala NESTA txn o texto de PRODUÇÃO ("oficial") ou o da CÓPIA local nas 3 funções e confere o md5. */
+async function instala(c: Client, qual: "oficial" | "copia"): Promise<void> {
+  for (const s of SIGS) {
+    await c.query(qual === "oficial" ? sqlOficial(s) : sqlCopia(s));
+    expect(await md5Fn(c, s), `${s} (${qual})`).toBe(qual === "oficial" ? OFICIAL(s) : ANTES(s));
+  }
+}
 
 let seq = 0;
 const suf = () => `${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -79,7 +112,7 @@ async function estadoAntes(c: Client): Promise<void> {
     await c.query("SELECT set_config($1, '', true)", [GUC_VOLTA]);
     if (e) throw new Error(`o _down da 440000 recusou: ${e.message}`);
   }
-  for (const s of SIGS) expect(await md5Fn(c, s), `${s} devia estar no ANTES`).toBe(ANTES(s));
+  for (const s of SIGS) expect([ANTES(s), OFICIAL(s)], `${s} devia estar num dos 2 ANTES`).toContain(await md5Fn(c, s));
 }
 
 // ----- fixtures -----
@@ -131,9 +164,24 @@ const nMudaria = async (c: Client): Promise<number> =>
     await um<{ n: number }>(
       c,
       `SELECT count(*)::int AS n FROM public.cad_aviamentos ca JOIN public.cad c ON c.id = ca.cad_id AND c.enviado_corte
-        WHERE COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0)`,
+        WHERE ca.aviamento_id IS NOT NULL AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0)`,
     )
   ).n;
+/** A LISTA da consulta `supabase/consultas/lossg_passo0_linhas.sql` (só leitura): uma linha por linha cuja baixa mudaria — o nº de linhas tem de ser o N da guarda. */
+const linhasDaGuarda = async (c: Client) => (await c.query(lerArq("supabase/consultas/lossg_passo0_linhas.sql"))).rows as Record<string, any>[];
+/** O UPDATE do `lossg_manter_estoque.sql` (todo comentado no arquivo): tira o "-- " das linhas do bloco e devolve o comando (sem BEGIN/ROLLBACK nem comentário de comentário). */
+function extraiUpdateManter(): string {
+  const txt = lerArq("supabase/consultas/lossg_manter_estoque.sql");
+  const bloco = txt.slice(txt.indexOf("-- BEGIN;"));
+  return bloco
+    .split("\n")
+    .filter((l) => l.startsWith("-- "))
+    .map((l) => l.slice(3))
+    .filter((l) => !l.startsWith("--") && l !== "BEGIN;" && l !== "ROLLBACK;")
+    .join("\n");
+}
+/** Quantas linhas da mensagem da guarda (`lossg_baixa_mudaria: N linhas ...`). */
+const nDaMensagem = (msg?: string) => Number(/^lossg_baixa_mudaria: (\d+) linhas/.exec(msg ?? "")?.[1]);
 const logDe = async (c: Client, cad: string) =>
   (
     await c.query(
@@ -156,23 +204,65 @@ describe("440000 estoque de aviamento — arquivos (sem banco)", () => {
     }
   });
 
-  it("registro: o cabeçalho ACCEPTED-MD5 da ida diz o MESMO ANTES/DEPOIS de LOSSG_REG para as 3 funções; o `_down` fixa os ANTES (e aceita os DEPOIS)", () => {
+  it("registro: o cabeçalho ACCEPTED-MD5 da ida diz os MESMOS ANTES (cópia + oficial; o core tem um só) e o DEPOIS de LOSSG_REG para as 3 funções; o `_down` fixa todos; o oficial é o que a migration antiga pina", () => {
     const txt = lerArq(A.mig);
     const bloco = txt.slice(txt.indexOf("ACCEPTED-MD5"));
     for (const sig of SIGS) {
-      const re = new RegExp(`${sig.replace(/[().]/g, "\\$&")}\\n--\\s+ANTES\\s+([0-9a-f]{32})\\n--\\s+DEPOIS\\s+([0-9a-f]{32})`);
+      const dois = OFICIAL(sig) !== ANTES(sig);
+      const re = new RegExp(
+        `${sig.replace(/[().]/g, "\\$&")}\\n--\\s+ANTES\\s+([0-9a-f]{32})[^\\n]*\\n${dois ? "--\\s+ANTES\\s+([0-9a-f]{32})[^\\n]*\\n" : ""}--\\s+DEPOIS\\s+([0-9a-f]{32})\\n`,
+      );
       const m = bloco.match(re);
       expect(m, sig).not.toBeNull();
-      expect(m![1], `${sig} ANTES`).toBe(ANTES(sig));
-      expect(m![2], `${sig} DEPOIS`).toBe(DEPOIS(sig));
+      expect(m![1], `${sig} ANTES (cópia)`).toBe(ANTES(sig));
+      if (dois) expect(m![2], `${sig} ANTES (oficial)`).toBe(OFICIAL(sig));
+      expect(m![dois ? 3 : 2], `${sig} DEPOIS`).toBe(DEPOIS(sig));
       expect(txt.split(DEPOIS(sig)).length - 1, `${sig}: DEPOIS aparece no cabeçalho + guarda + pós`).toBeGreaterThanOrEqual(3);
     }
     const down = lerArq(A.down);
     for (const sig of SIGS) {
-      expect(down, `${sig} ANTES no _down`).toContain(ANTES(sig));
+      expect(down, `${sig} ANTES (cópia) no _down`).toContain(ANTES(sig));
+      expect(down, `${sig} ANTES (oficial) no _down`).toContain(OFICIAL(sig));
       expect(down, `${sig} DEPOIS no _down`).toContain(DEPOIS(sig));
+      // o oficial é o que a migration antiga pina e o inverso antigo EXIGE (o `_down` desta migration tem de satisfazê-lo)
+      expect(lerArq(MIG_ANTIGA[sig]), `${sig} pinado na migration antiga`).toContain(OFICIAL(sig));
+      expect(lerArq(DOWN_ANTIGO[sig]), `${sig} pinado no inverso antigo`).toContain(OFICIAL(sig));
     }
     expect(Object.keys(REG.MD5).sort()).toEqual([...SIGS].sort());
+    expect(OFICIAL(SIG_EXT)).not.toBe(ANTES(SIG_EXT));
+    expect(OFICIAL(SIG_LOG)).not.toBe(ANTES(SIG_LOG));
+    expect(OFICIAL(SIG_CORE)).toBe(ANTES(SIG_CORE)); // o core não tem comentário de topo: igual nos dois lados (e o DEPOIS dele não mudou na correção: o repino e a LIFO pinam esse md5)
+  });
+
+  it("[M7] o comentário do topo do extrato e do log volta no texto novo, RECUADO e com a regra nova (nenhuma linha `--` na coluna 0 no corpo: uma cópia do banco a apagaria); o texto oficial tem as linhas da coluna 0 e a cópia é o mesmo sem elas", () => {
+    for (const sig of [SIG_EXT, SIG_LOG]) {
+      expect(sqlOficial(sig).split("\n").filter((l) => l.startsWith("--")).length, `${sig} comentários da coluna 0 do oficial`).toBeGreaterThan(5);
+      expect(sqlCopia(sig).split("\n").filter((l) => l.startsWith("--")).length).toBe(0);
+    }
+    const ida = lerArq(A.mig);
+    const corpos = ida.slice(ida.search(/^CREATE OR REPLACE FUNCTION/m), ida.indexOf("DO $pos$"));
+    expect(corpos.split("\n").filter((l) => l.startsWith("--")), "o corpo novo não pode ter linha `--` na coluna 0").toEqual([]);
+    expect(corpos).toContain("  -- [urg R3 T14] Extrato (\"Historico\") de UM aviamento");
+    expect(corpos).toContain("  -- [urg R3 T13] Log das mudancas do \"a separar\"");
+    expect(corpos).toContain("COALESCE(quantidade_separar, 0): so o numero informado, 0 e vazio baixam 0");
+    expect(corpos).toContain("[loss 440000] Contribuicao do aviamento = COALESCE(quantidade_separar, 0)");
+    expect(corpos).not.toContain("(COALESCE(NULLIF(quantidade_separar, 0), quantidade_enviar, 0)); OS baixada");
+  });
+
+  it("[M3/M4/M1] os textos de instrução: a ordem da volta é `450000_down -> SITE -> este` (ida e `_down`); a confirmação é um SET de SESSÃO (psql -c \"SET …\" -f arquivo), nunca SET LOCAL antes do BEGIN; a ida manda repetir o Passo 0 logo depois", () => {
+    const ida = lerArq(A.mig);
+    const down = lerArq(A.down);
+    expect(ida).toContain("LIFO: 450000_down -> SITE -> este.");
+    expect(down).toContain("LIFO: 450000_down -> SITE -> este -> 430000_down -> 420000_down.");
+    expect(down).not.toContain("SITE -> 450000_down");
+    for (const [n, t] of [["ida", ida], ["_down", down]] as const) {
+      expect(t, `${n}: sem a instrução antiga`).not.toMatch(/confirme com SET LOCAL/i);
+      expect(t, `${n}: SET de sessão`).toMatch(new RegExp(`psql (-v ON_ERROR_STOP=1 )?-c "SET ${GUC_VOLTA}=''?sim''?" -f <(este )?arquivo>`));
+    }
+    expect(down).toContain(`psql -v ON_ERROR_STOP=1 -c "SET ${GUC_VOLTA}='sim'" -f <este arquivo>`);
+    expect(ida).toMatch(/REPITA\s+--\s+supabase\/consultas\/lossg_passo0\.sql logo DEPOIS da ida/);
+    // a guarda diz QUAL consulta rodar (I2)
+    expect(ida).toContain("rode supabase/consultas/lossg_passo0_linhas.sql para ver quais");
   });
 
   it("repino do extrato: as 3 linhas `(espelhado; exigido)` — tecido e etiqueta = os da 20261224200000 (não mudam), aviamento = o DEPOIS desta migration", () => {
@@ -211,6 +301,7 @@ describe.skipIf(!RODA)("440000 estoque de aviamento — baixa só do informado, 
   it("baixa só do informado: separar 12 → 12; separar 0 com planejada 20 → 0 (ANTES 20); NULL com planejada 20 → 0 (ANTES 20). A guarda de dados recusa a ida enquanto houver linha que mudaria", async () => {
     await withTx(async (c) => {
       await estadoAntes(c);
+      const ant = await md5s(c); // o ANTES do modo (cópia sem o gancho; oficial com LOSSG_TXN=1)
       const base = await nMudaria(c);
       const { cad } = await mkCad(c, true);
       const a1 = await mkAvi(c);
@@ -225,8 +316,11 @@ describe.skipIf(!RODA)("440000 estoque de aviamento — baixa só do informado, 
       expect(await nMudaria(c)).toBe(base + 2);
       const e = await aplicaOuErro(c, A.mig);
       expect(e?.code).toBe("P0001");
-      expect(e?.message).toBe(`lossg_baixa_mudaria: ${base + 2} linhas`);
-      expect(await md5s(c)).toEqual(SIGS.map(ANTES));
+      expect(e?.message).toMatch(new RegExp(`^lossg_baixa_mudaria: ${base + 2} linhas - `));
+      expect(e?.message, "a guarda diz QUAL consulta rodar").toContain("supabase/consultas/lossg_passo0_linhas.sql");
+      expect(/^[\x20-\x7e]*$/.test(e!.message), "mensagem ASCII").toBe(true);
+      expect((await linhasDaGuarda(c)).length, "a lista da consulta tem exatamente as linhas que a guarda contou").toBe(base + 2);
+      expect(await md5s(c)).toEqual(ant);
       // quem digitou 0/vazio é corrigido ANTES (aqui: tira as 2 linhas); a ida passa
       await c.query(`DELETE FROM public.cad_aviamentos WHERE id = ANY($1::uuid[])`, [[l2, l3]]);
       await estadoDepois(c);
@@ -443,16 +537,16 @@ describe.skipIf(!RODA)("440000 estoque de aviamento — baixa só do informado, 
     });
   });
 
-  it("`_down` devolve os 3 md5 ANTES (ACL/atributos iguais), é idempotente 2×, e a ida volta a aplicar por cima", async () => {
+  it("`_down` devolve os 3 textos OFICIAIS de produção (extrato 00759c83…, log b50b96f2…, core 439093c8…), ACL/atributos iguais, é idempotente 2×, e a ida volta a aplicar por cima", async () => {
     await withTx(async (c) => {
       await estadoAntes(c);
       const attrAntes = await Promise.all(SIGS.map((s) => atributos(c, s)));
       await estadoDepois(c);
       expect(await aplicaOuErro(c, A.down)).toBeNull();
-      expect(await md5s(c)).toEqual(SIGS.map(ANTES));
+      expect(await md5s(c)).toEqual(SIGS.map(OFICIAL));
       expect(await Promise.all(SIGS.map((s) => atributos(c, s)))).toEqual(attrAntes);
       expect(await aplicaOuErro(c, A.down)).toBeNull(); // 2×
-      expect(await md5s(c)).toEqual(SIGS.map(ANTES));
+      expect(await md5s(c)).toEqual(SIGS.map(OFICIAL));
       expect(await aplicaOuErro(c, A.mig)).toBeNull();
       expect(await md5s(c)).toEqual(SIGS.map(DEPOIS));
     });
@@ -468,7 +562,9 @@ describe.skipIf(!RODA)("440000 estoque de aviamento — baixa só do informado, 
       const base = (await nMudaria(c));
       const e = await aplicaOuErro(c, A.down);
       expect(e?.code).toBe("P0001");
-      expect(e?.message).toBe(`lossg440_down: ${base} linhas de CAD cortado mudariam a baixa de aviamento ao voltar - confirme com SET LOCAL ${GUC_VOLTA}='sim' ou corrija os dados; nada mudou`);
+      expect(e?.message).toBe(
+        `lossg440_down: ${base} linhas de CAD cortado mudariam a baixa de aviamento ao voltar - confirme com SET de SESSAO (nao SET LOCAL) ${GUC_VOLTA}='sim' - ex.: psql -c "SET ${GUC_VOLTA}='sim'" -f <arquivo> - ou corrija os dados; nada mudou`,
+      );
       expect(await md5s(c)).toEqual(SIGS.map(DEPOIS));
       // (a) a chave ligada (450000 por cima): a função só existe com a 420000 — aqui simulada; SEM a confirmação da baixa (a recusa da chave vem antes)
       await c.query(`CREATE OR REPLACE FUNCTION public._explosao_semente_vazia() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$`);
@@ -486,7 +582,7 @@ describe.skipIf(!RODA)("440000 estoque de aviamento — baixa só do informado, 
       await c.query(`ALTER FUNCTION public._estoque_aviamento_core(uuid) RESET work_mem`);
       // com a confirmação e a chave desligada, volta
       expect(await aplicaOuErro(c, A.down)).toBeNull();
-      expect(await md5s(c)).toEqual(SIGS.map(ANTES));
+      expect(await md5s(c)).toEqual(SIGS.map(OFICIAL));
       expect(await baixaDe(c, a.av, a.va)).toBe(5); // o preço de voltar: 0 digitado cai de novo na planejada
     });
   });
@@ -528,5 +624,156 @@ describe.skipIf(!RODA)("440000 estoque de aviamento — baixa só do informado, 
       expect(e2?.message).toMatch(/^urg_r11d: dependencia public\._estoque_aviamento_core\(uuid\) com texto inesperado \(md5 aaa258d9ef7969bbdf9dba9e7ca293ba\)/);
       expect(await md5s(c)).toEqual(SIGS.map(DEPOIS));
     });
+  });
+  it("[I1] os 2 ANTES: a ida parte do texto OFICIAL de produção e do da CÓPIA e grava o MESMO DEPOIS; o `_down` aceita oficial, cópia e DEPOIS e devolve SEMPRE o oficial; ida → `_down` → ida de novo", async () => {
+    await withTx(async (c) => {
+      await estadoAntes(c);
+      for (const qual of ["oficial", "copia"] as const) {
+        await instala(c, qual);
+        const a0 = await Promise.all(SIGS.map((s) => atributos(c, s)));
+        // a ida (antes da correção, produção recusava o texto oficial: `lossg440_fn ... texto inesperado (md5 00759c83…)`)
+        expect(await aplicaOuErro(c, A.mig), `ida a partir do texto ${qual}`).toBeNull();
+        expect(await md5s(c), `DEPOIS (a partir do ${qual})`).toEqual(SIGS.map(DEPOIS));
+        expect(await Promise.all(SIGS.map((s) => atributos(c, s)))).toEqual(a0);
+        expect(await aplicaOuErro(c, A.down), `_down (de ${qual})`).toBeNull();
+        expect(await md5s(c)).toEqual(SIGS.map(OFICIAL));
+        expect(await aplicaOuErro(c, A.mig)).toBeNull();
+        expect(await md5s(c)).toEqual(SIGS.map(DEPOIS));
+      }
+      // o `_down` aceita, na ENTRADA, o texto da cópia (sem ter passado pela ida) e o devolve oficial
+      await instala(c, "copia");
+      expect(await aplicaOuErro(c, A.down)).toBeNull();
+      expect(await md5s(c)).toEqual(SIGS.map(OFICIAL));
+      // a diferença entre os 2 textos é só comentário (md5 diferente, lógica igual)
+      expect(OFICIAL(SIG_EXT)).not.toBe(ANTES(SIG_EXT));
+      expect(OFICIAL(SIG_LOG)).not.toBe(ANTES(SIG_LOG));
+    });
+  });
+
+  it("[I1] `algum_antes` vale para os 2 textos: com o core e o log no DEPOIS e só o extrato no texto OFICIAL (ou da CÓPIA), a guarda de dados AINDA roda e recusa a linha que mudaria", async () => {
+    await withTx(async (c) => {
+      await estadoDepois(c);
+      const { cad } = await mkCad(c, true);
+      const a = await mkAvi(c);
+      await linha(c, cad, a.av, a.va, 1, 0, 5); // 0 com planejada 5 num CAD cortado: mudaria a baixa de 5 para 0
+      const n = await nMudaria(c);
+      for (const qual of ["oficial", "copia"] as const) {
+        await c.query(qual === "oficial" ? sqlOficial(SIG_EXT) : sqlCopia(SIG_EXT));
+        expect(await md5Fn(c, SIG_EXT)).toBe(qual === "oficial" ? OFICIAL(SIG_EXT) : ANTES(SIG_EXT));
+        const e = await aplicaOuErro(c, A.mig);
+        expect(e?.code, qual).toBe("P0001");
+        expect(e?.message, qual).toMatch(new RegExp(`^lossg_baixa_mudaria: ${n} linhas - `));
+        expect(await md5Fn(c, SIG_EXT), `${qual}: nada mudou`).toBe(qual === "oficial" ? OFICIAL(SIG_EXT) : ANTES(SIG_EXT));
+      }
+    });
+  });
+
+  it("[M5] CAD que NÃO foi ao corte com 0 (ou vazio) e planejada > 0 NÃO trava a ida (a guarda só conta CAD cortado): a ida passa", async () => {
+    await withTx(async (c) => {
+      await estadoAntes(c);
+      const base = await nMudaria(c);
+      const { cad } = await mkCad(c, false);
+      const a1 = await mkAvi(c);
+      const a2 = await mkAvi(c);
+      await linha(c, cad, a1.av, a1.va, 1, 0, 20);
+      await linha(c, cad, a2.av, a2.va, 2, null, 20);
+      expect(await nMudaria(c), "só CAD cortado entra na conta: o CAD solto não soma").toBe(base);
+      const e = await aplicaOuErro(c, A.mig);
+      expect(e, "a ida com CAD não cortado").toBeNull();
+      expect(await md5s(c)).toEqual(SIGS.map(DEPOIS));
+    });
+  });
+
+  it("[M2] linha SEM aviamento_id (o estoque a ignora) num CAD cortado com 0 e planejada > 0 NÃO trava a ida, NÃO entra no Passo 0 nem na lista; a guarda do `_down` também a ignora", async () => {
+    await withTx(async (c) => {
+      await estadoAntes(c);
+      const b0 = (await c.query(lerArq("supabase/consultas/lossg_passo0.sql"))).rows[0] as Record<string, any>;
+      const { cad } = await mkCad(c, true);
+      await linha(c, cad, null as unknown as string, null, 1, 0, 9); // sem aviamento: hoje baixa_cad ignora (aviamento_id IS NOT NULL no core)
+      const d = (await c.query(lerArq("supabase/consultas/lossg_passo0.sql"))).rows[0] as Record<string, any>;
+      expect([d.baixa_mudaria, d.baixa_antiga, d.baixa_nova]).toEqual([b0.baixa_mudaria, b0.baixa_antiga, b0.baixa_nova]);
+      expect((await linhasDaGuarda(c)).some((r) => r.cad_id === cad)).toBe(false);
+      expect(await aplicaOuErro(c, A.mig), "a ida com linha sem aviamento").toBeNull();
+      expect(await md5s(c)).toEqual(SIGS.map(DEPOIS));
+      expect(await aplicaOuErro(c, A.down), "o `_down` também ignora a linha sem aviamento (sem a confirmação)").toBeNull();
+      expect(await md5s(c)).toEqual(SIGS.map(OFICIAL));
+    });
+  });
+
+  it("[I2] grupo gravado pela Explosão (mesmo aviamento e variante em 2 linhas; planejadas 10 e 6, digitado 16 → grava 16 e 0): a guarda recusa e a LISTA mostra a linha do 0; CAD não cortado com o mesmo formato NÃO é alarme falso; a saída `lossg_manter_estoque.sql` mantém a baixa 22 e a ida passa", async () => {
+    await withTx(async (c) => {
+      await estadoAntes(c);
+      const ant = await md5s(c);
+      const base = await nMudaria(c);
+      const { cad, m } = await mkCad(c, true);
+      const a = await mkAvi(c);
+      const l1 = await linha(c, cad, a.av, a.va, 1, 16, 10);
+      const l2 = await linha(c, cad, a.av, a.va, 2, 0, 6);
+      expect(await baixaDe(c, a.av, a.va), "baixa de hoje: 16 + (0 cai na planejada 6)").toBe(22);
+      // a guarda recusa (é recusa justa: o estoque mudaria de 22 para 16) e diz o que rodar
+      const e = await aplicaOuErro(c, A.mig);
+      expect(e?.code).toBe("P0001");
+      expect(nDaMensagem(e?.message)).toBe(base + 1);
+      expect(e?.message).toContain("lossg_passo0_linhas.sql");
+      expect(await md5s(c)).toEqual(ant);
+      // a lista: 1 linha deste CAD, a do 0
+      const lista = await linhasDaGuarda(c);
+      expect(lista.length, "a lista tem as linhas que a guarda contou").toBe(base + 1);
+      const mine = lista.filter((r) => r.cad_id === cad);
+      expect(mine).toHaveLength(1);
+      expect(Object.keys(mine[0])).toEqual(["loja", "ref", "modelo", "aviamento", "cor", "linha", "a_separar", "planejada", "baixa_hoje", "baixa_nova", "situacao", "outra_linha_tem_numero", "cad_id", "linha_id"]);
+      expect(mine[0]).toMatchObject({ linha: 2, linha_id: l2, situacao: "zero", outra_linha_tem_numero: true });
+      expect(Number(mine[0].a_separar)).toBe(0);
+      expect([Number(mine[0].planejada), Number(mine[0].baixa_hoje), Number(mine[0].baixa_nova)]).toEqual([6, 6, 0]);
+      expect(mine[0].loja, "loja").toBeTruthy();
+      expect(String(mine[0].aviamento)).toMatch(/^L440 AV /);
+      expect(String(mine[0].cor)).toMatch(/^L440 VAR /);
+      expect(mine.some((r) => r.linha_id === l1), "a linha com número não entra").toBe(false);
+      void m;
+      // o MESMO formato num CAD NÃO cortado: não é zero digitado (a Explosão grava o 0 nas linhas extras) -> não conta no alarme; um zero SOZINHO conta
+      const p0 = async () => ((await c.query(lerArq("supabase/consultas/lossg_passo0.sql"))).rows[0] as Record<string, any>).zero_com_planejada_nao_cortado as number;
+      const z0 = await p0();
+      const solto = await mkCad(c, false);
+      const b = await mkAvi(c);
+      await linha(c, solto.cad, b.av, b.va, 1, 16, 10);
+      await linha(c, solto.cad, b.av, b.va, 2, 0, 6);
+      expect(await p0(), "o 0 da linha extra de um grupo com número não conta").toBe(z0);
+      const sozinho = await mkAvi(c);
+      await linha(c, solto.cad, sozinho.av, sozinho.va, 3, 0, 4);
+      expect(await p0(), "um 0 sozinho (grupo sem número) conta").toBe(z0 + 1);
+      // SAÍDA (a): manter o estoque de hoje — o UPDATE do arquivo (só com o OK do dono, ANTES da ida): a baixa continua 22 e nada entra no histórico
+      const upd = extraiUpdateManter();
+      const logAntes = (await logDe(c, cad)).length;
+      const r = await c.query(upd);
+      expect(r.rowCount, "o UPDATE grava só as linhas da lista (aqui 1 + as da cópia: 0)").toBe(base + 1);
+      expect(await baixaDe(c, a.av, a.va), "a baixa de hoje não mudou").toBe(22);
+      expect((await logDe(c, cad)).length, "nada entrou no histórico").toBe(logAntes);
+      expect(await nMudaria(c)).toBe(0);
+      expect((await linhasDaGuarda(c)).length).toBe(0);
+      expect((await c.query(`SELECT quantidade_separar::float8 AS q FROM public.cad_aviamentos WHERE id = $1`, [l2])).rows[0].q).toBe(6); // a planejada foi gravada como "a separar"
+      expect(await aplicaOuErro(c, A.mig), "agora a ida passa").toBeNull();
+      expect(await baixaDe(c, a.av, a.va), "a baixa com a regra nova = a de hoje").toBe(22);
+      // o CAD não cortado ficou como estava (o UPDATE é só de CAD cortado)
+      expect((await c.query(`SELECT array_agg(quantidade_separar::float8 ORDER BY numero) AS q FROM public.cad_aviamentos WHERE cad_id = $1`, [solto.cad])).rows[0].q).toEqual([16, 0, 0]);
+    });
+  });
+
+  it("os arquivos de consulta: `lossg_passo0_linhas.sql` é um único SELECT só de leitura (sem ponto e vírgula); `lossg_manter_estoque.sql` só LÊ por padrão (o UPDATE está todo comentado) e avisa que só roda com o OK do dono", () => {
+    const linhas = lerArq("supabase/consultas/lossg_passo0_linhas.sql");
+    expect(linhas).not.toMatch(/;\s*$/);
+    expect(linhas.replace(/^--.*$/gm, "")).not.toMatch(/\b(UPDATE|DELETE|INSERT|ALTER|DROP|CREATE)\b/i);
+    const manter = lerArq("supabase/consultas/lossg_manter_estoque.sql");
+    expect(manter).toMatch(/SO RODA COM O OK DO DONO/);
+    expect(manter, "avisa que só vale ANTES da ida").toMatch(/So vale ANTES da ida da 440000/);
+    const ativo = manter.split("\n").filter((l) => !l.startsWith("--")).join("\n");
+    expect(ativo, "fora dos comentários só há a contagem").not.toMatch(/\b(UPDATE|DELETE|INSERT|ALTER|DROP|CREATE|BEGIN|COMMIT)\b/i);
+    expect(ativo).toMatch(/^SELECT count\(\*\)/m);
+    const upd = extraiUpdateManter();
+    expect(upd).toMatch(/^UPDATE public\.cad_aviamentos ca\s+SET quantidade_separar = ca\.quantidade_enviar\s+FROM public\.cad c/);
+    expect(upd, "restrito a CAD cortado, com aviamento e à mesma conta da guarda").toMatch(/c\.enviado_corte[\s\S]*ca\.aviamento_id IS NOT NULL[\s\S]*NULLIF\(ca\.quantidade_separar, 0\)[\s\S]*<> COALESCE\(ca\.quantidade_separar, 0\);$/);
+    // a consulta da lista e a da guarda usam a MESMA conta (corte + aviamento_id + a expressão antiga x a nova)
+    const conta = /ca\.aviamento_id IS NOT NULL\s+AND COALESCE\(NULLIF\(ca\.quantidade_separar, 0\), ca\.quantidade_enviar, 0\) <> COALESCE\(ca\.quantidade_separar, 0\)/;
+    for (const rel of [A.mig, "supabase/consultas/lossg_passo0_linhas.sql", "supabase/consultas/lossg_manter_estoque.sql"]) expect(lerArq(rel), rel).toMatch(conta);
+    expect(lerArq(A.down), "o `_down` (c) também ignora a linha sem aviamento").toMatch(conta);
   });
 });

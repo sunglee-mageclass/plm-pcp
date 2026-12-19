@@ -118,8 +118,8 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
     sentinela: "public._estoque_aviamento_core(uuid)",
     MD5: {
       "public._estoque_aviamento_core(uuid)": { antes: "439093c8501001c17e71f283b1dcef92", depois: "aaa258d9ef7969bbdf9dba9e7ca293ba" },
-      "public._estoque_extrato_aviamento_core(uuid,uuid)": { antes: "2c0a9988462d3889f91d6835b3af37e9", depois: "f4d65adbdb769512bb4fac5cce02c1ce" },
-      "public.fn_estoque_mov_log()": { antes: "aa7c26935839b47e1b2afc9f0a764ef7", depois: "b3fb2a26751b8f08b277b4165211819c" },
+      "public._estoque_extrato_aviamento_core(uuid,uuid)": { antes: "2c0a9988462d3889f91d6835b3af37e9", antesOficial: "00759c836dd9ee40a4dcf1db427c9276", depois: "efff7ce7b58ec64a6eb9577440244319" },
+      "public.fn_estoque_mov_log()": { antes: "aa7c26935839b47e1b2afc9f0a764ef7", antesOficial: "b50b96f26df262c55a4a9085e56bbb10", depois: "332edc7b7c05041ae10639ceeb6ad1ba" },
     },
   },
 };
