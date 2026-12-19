@@ -68,9 +68,11 @@ type Props = {
   onUsarPlanejadaTudo: () => void;
   /** Depois da 1ª tentativa de envio: a linha ainda vazia fica âmbar com `aria-invalid`. */
   destacarVazias?: boolean;
+  /** Produto JÁ enviado (Deploy B, RF-4): fora da edição, a linha conferível ainda vazia diz "falta conferir" em vez de só "—". */
+  marcarFalta?: boolean;
 };
 
-export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnviarChange, onUsarPlanejadaLinha, onUsarPlanejadaTudo, destacarVazias = false }: Props) {
+export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnviarChange, onUsarPlanejadaLinha, onUsarPlanejadaTudo, destacarVazias = false, marcarFalta = false }: Props) {
   // Sem etiqueta no CAD: não renderiza nada (não polui a tela dos modelos que não usam insumo).
   if (linhas.length === 0) return null;
 
@@ -165,7 +167,11 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
                       />
                     </div>
                   ) : (
-                    <span className="block text-right num font-semibold">{l.aEnviar == null ? "—" : fmtNum(l.aEnviar)}</span>
+                    l.aEnviar == null && marcarFalta && !l.porTamanho ? (
+                      <span className="block text-right text-warning text-xs font-medium">— falta conferir</span>
+                    ) : (
+                      <span className="block text-right num font-semibold">{l.aEnviar == null ? "—" : fmtNum(l.aEnviar)}</span>
+                    )
                   )}
                 </td>
               </tr>

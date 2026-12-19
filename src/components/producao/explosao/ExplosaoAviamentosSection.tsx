@@ -43,9 +43,11 @@ type Props = {
   onUsarPlanejadaTudo: () => void;
   /** Depois da 1ª tentativa de envio: a linha conferível ainda vazia fica âmbar com `aria-invalid`. */
   destacarVazias?: boolean;
+  /** Produto JÁ enviado (Deploy B, RF-4): fora da edição, a linha conferível ainda vazia diz "falta conferir" em vez de só "—" (quem salvar mexendo em estoque vai ter de conferi-la). */
+  marcarFalta?: boolean;
 };
 
-export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, onSepararChange, onUsarPlanejadaLinha, onUsarPlanejadaTudo, destacarVazias = false }: Props) {
+export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, onSepararChange, onUsarPlanejadaLinha, onUsarPlanejadaTudo, destacarVazias = false, marcarFalta = false }: Props) {
   // Algo a preencher? (necessária conhecida em alguma linha com linha no CAD) — senão o botão do cabeçalho fica desabilitado.
   const haOQueUsar = grupos.some((g) => g.linhas.some((l) => !l.semLinhaCad && planejadaParaUsar(l.quantidade) !== null));
   return (
@@ -145,7 +147,11 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
                           />
                         </div>
                       ) : (
-                        <span className="block text-right num font-semibold">{l.aSeparar == null ? "—" : fmtNum(l.aSeparar)}</span>
+                        l.aSeparar == null && marcarFalta && !l.semLinhaCad ? (
+                          <span className="block text-right text-warning text-xs font-medium">— falta conferir</span>
+                        ) : (
+                          <span className="block text-right num font-semibold">{l.aSeparar == null ? "—" : fmtNum(l.aSeparar)}</span>
+                        )
                       )}
                     </td>
                   </tr>

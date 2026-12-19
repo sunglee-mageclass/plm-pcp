@@ -68,6 +68,7 @@ export async function rpcExplosao(nome: string, args: any): Promise<{ data: any;
   else if (nome === "salvar_explosao_aviamento_separar") gravaAviamento(args._linhas as any[]);
   else if (nome === "salvar_explosao_etiqueta_enviar") gravaEtiqueta(args._linhas as any[]);
   cad.rev += 1; // 1 bump por transação (Backend B2)
-  if (nome === "salvar_explosao") return { data: { cad_id: cad.id, rev: cad.rev, deficit }, error: null };
+  // `baixa` = o que o banco novo devolve (Deploy B): `refeita` = `_enviar` true (a baixa é SEMPRE refeita); `mudou` = só calculado no cad já enviado (o fake não o calcula: a tela não o lê)
+  if (nome === "salvar_explosao") return { data: { cad_id: cad.id, rev: cad.rev, deficit, baixa: { refeita: !!args._enviar, mudou: false } }, error: null };
   return { data: cad.id, error: null };
 }

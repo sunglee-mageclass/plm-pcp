@@ -27,10 +27,12 @@ import { useSort, SortTh } from "@/components/shared/sort";
 import { useFieldLabels } from "@/hooks/useFieldLabels";
 import { ExplosaoDetail } from "@/components/producao/explosao/ExplosaoDetail";
 import { SituacaoChip } from "@/components/producao/explosao/SituacaoChip";
+import { BaixaDiferenteChip } from "@/components/producao/explosao/BaixaDiferenteChip";
+import { CHAVE_BAIXA_DIFERENTE, useBaixaDiferente } from "@/components/producao/explosao/useBaixaDiferente";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { ModeloFotoHoverRow, ModeloResumoLinhaMobile } from "@/components/shared/ModeloFotoHover";
 import { cn } from "@/lib/utils";
-import { situacaoExplosao, type ExplosaoSituacao } from "@/lib/explosao";
+import { baixaDiferenteDoCad, situacaoExplosao, type ExplosaoSituacao } from "@/lib/explosao";
 import { useFilterState } from "@/hooks/useFilterState";
 import { useAuth } from "@/hooks/useAuth";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -52,6 +54,8 @@ type Row = {
   enviado_corte: boolean;
   situacao: ExplosaoSituacao;
   origem: string | null;
+  /** id do CAD (a divergência da baixa é por CAD) */
+  cad_id: string | null;
 };
 
 function ExplosaoListPage() {
@@ -96,6 +100,7 @@ function ExplosaoListPage() {
       setConfirmReproc(false);
       // mesmas chaves que o "Voltar para a Explosão" do PCP invalida (baixa de estoque nova)
       qc.invalidateQueries({ queryKey: ["producao-explosao-list"] });
+      qc.invalidateQueries({ queryKey: [CHAVE_BAIXA_DIFERENTE] }); // completar a falta muda a baixa: o aviso "Baixa diferente da metragem" se recalcula
       qc.invalidateQueries({ queryKey: ["estoque-tecidos"] });
       qc.invalidateQueries({ queryKey: ["dashboard-estoque"] });
       qc.invalidateQueries({ queryKey: ["sidebar-badges"] });
@@ -142,6 +147,7 @@ function ExplosaoListPage() {
             ano_id: m.ano_id,
             categoria_nome: (m.categorias_produto as any)?.nome ?? null,
             origem: m.origem ?? null,
+            cad_id: (m.cad?.[0]?.id as string | undefined) ?? null,
             // Enviado para PCP (já cortado) → fica na lista, editável (lápis).
             enviado_corte,
             situacao: situacaoExplosao(enviado_corte, deficit_corte),
@@ -153,6 +159,10 @@ function ExplosaoListPage() {
         });
     },
   });
+
+  // Aviso "Baixa diferente da metragem" (Deploy B, D7): só produto JÁ enviado; quem só LÊ também o vê. Consulta que falha = sem aviso (a lista não depende dela).
+  const { data: divergencias } = useBaixaDiferente();
+  const baixaDiferente = (r: Row): boolean => r.enviado_corte && !!r.cad_id && baixaDiferenteDoCad(divergencias, r.cad_id) !== null;
 
   const { data: meses = [] } = useQuery({
     queryKey: ["opt", "meses"],
@@ -338,7 +348,7 @@ function ExplosaoListPage() {
               <tr
                 className={cn(
                   "border-t hover:bg-muted/30 cursor-pointer",
-                  r.situacao === "enviado" && "opacity-50",
+                  r.situacao === "enviado" && !baixaDiferente(r) && "opacity-50", // o que pede ação (baixa diferente) não fica esmaecido
                 )}
                 onClick={() => setSheetId(r.modelo_id)}
               >
@@ -348,7 +358,12 @@ function ExplosaoListPage() {
                   versao={r.versao}
                   nome={r.nome}
                   categoria={r.categoria_nome}
-                  extra={<SituacaoChip situacao={r.situacao} />}
+                  extra={
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                      <SituacaoChip situacao={r.situacao} />
+                      {baixaDiferente(r) && <BaixaDiferenteChip />}
+                    </span>
+                  }
                 />
                 <td className="px-4 py-2">
                   <span className="inline-flex items-center gap-2">
@@ -360,7 +375,10 @@ function ExplosaoListPage() {
                 <td className="px-4 py-2 text-muted-foreground" data-label="Categoria">{r.categoria_nome ?? "—"}</td>
                 <td className="px-4 py-2 text-muted-foreground hidden md:table-cell" data-label="Coleção">{r.colecao ?? "—"}</td>
                 <td className="px-4 py-2" data-label="Situação">
-                  <SituacaoChip situacao={r.situacao} />
+                  <span className="inline-flex flex-wrap items-center gap-1">
+                    <SituacaoChip situacao={r.situacao} />
+                    {baixaDiferente(r) && <BaixaDiferenteChip />}
+                  </span>
                 </td>
               </tr>
               </ModeloFotoHoverRow>

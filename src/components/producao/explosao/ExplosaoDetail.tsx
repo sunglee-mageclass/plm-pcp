@@ -19,6 +19,8 @@ import { useReadOnly } from "@/components/RequirePermission";
 import { BotaoLeitura, BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 import {
   PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO,
+  PREFIXO_EXPLOSAO_MUDA_BAIXA,
+  PREFIXO_EXPLOSAO_REV_OBRIGATORIA,
   PREFIXO_EXPLOSAO_SEM_CONFERENCIA,
   PREFIXO_EXPLOSAO_VERSAO_ANTIGA,
   contagensExplosao,
@@ -28,7 +30,16 @@ import {
 } from "@/lib/erro-mensagem";
 import { varianteLabel } from "@/lib/variante";
 import { fmtNum } from "@/lib/format";
-import { situacaoExplosao } from "@/lib/explosao";
+import { ROTULO_BAIXA_DIFERENTE, baixaDiferenteDoCad, situacaoExplosao, textoBaixaDiferente } from "@/lib/explosao";
+import {
+  avisosDaSituacao,
+  mudaEstoque,
+  mudancaDeEstoque,
+  resumoConfirmacao,
+  semConferenciaDepois,
+  type BaixaBase,
+  type BaixaRascunho,
+} from "@/lib/explosao-baixa";
 import { cn } from "@/lib/utils";
 import { comRotuloColecao } from "@/lib/colecao-rotulo";
 import { supabase } from "@/integrations/supabase/client";
@@ -54,6 +65,8 @@ import {
 } from "@/lib/explosao-conferencia";
 import { chaveParInsumo, mapaFatorPorPar } from "@/lib/loss-qtd";
 import { SituacaoChip } from "@/components/producao/explosao/SituacaoChip";
+import { BaixaDiferenteChip } from "@/components/producao/explosao/BaixaDiferenteChip";
+import { CHAVE_BAIXA_DIFERENTE, useBaixaDiferente } from "@/components/producao/explosao/useBaixaDiferente";
 import { CadFichaCorte } from "@/components/producao/cad/CadFichaCorte";
 import { VersaoBadge } from "@/components/shared/VersaoBadge";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
@@ -143,6 +156,20 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
   etiBlob: "Insumos a enviar",
 };
 
+/** O aviso em destaque de quem já passou do corte (RF-8): serviço lançado, CQ Pré/Pós confirmado, produto lançado. Passar do corte pode, mas a pessoa vê (e o registro guarda quem mudou). */
+function AvisosDaSituacao({ avisos }: { avisos: string[] }) {
+  return (
+    <div role="alert" className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs space-y-1">
+      {avisos.map((a) => (
+        <p key={a} className="text-warning font-medium flex items-start gap-1.5">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          {a}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /**
  * "Voltar" do rodapé da Explosão. Quem EDITA tem o <Button> de sempre. Quem só VÊ a página (Debugger 64º, NAV-A1 S3) estava PRESO no card: o Sheet embrulha tudo num
  * `<fieldset disabled>` (`ui/sheet.tsx`) — o Voltar ficava morto e, no celular, o × também não existe (a rota o esconde). Para esse leitor o Voltar é `BotaoLeitura`
@@ -170,6 +197,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
   // resumo do que vai baixar, com "zerado" marcado por tecido; total zero BLOQUEIA o envio.
   const [confirmEnviarOpen, setConfirmEnviarOpen] = useState(false);
+  // A MESMA janela serve aos dois caminhos (Deploy B, plano D1): "enviar" = Enviar/Reenviar para PCP (como sempre); "salvar" = Salvar de um produto JÁ enviado que MUDA a baixa de estoque
+  // ("Isto muda a baixa de estoque"). Não há janela nova: só o conteúdo muda.
+  const [confirmModo, setConfirmModo] = useState<"enviar" | "salvar">("enviar");
   // 1ª tentativa de envio feita: a partir daí as linhas ainda vazias ficam âmbar (e `aria-invalid`) nos 2 blocos. Antes disso a tela não cobra nada.
   const [tentouEnviar, setTentouEnviar] = useState(false);
   const [voltarOpen, setVoltarOpen] = useState(false);
@@ -187,7 +217,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const colabScopeRef = useRef<HTMLDivElement>(null);
 
   // --- queries (mesmo padrão do CadEditor, mas apenas o necessário) ---
-  const { data: modelo } = useQuery({
+  const { data: modelo, isError: modeloIsErr } = useQuery({
     queryKey: ["explosao-modelo", modeloId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -851,6 +881,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const nadaASeparar = !ehRevenda && totalGeral === 0 && totalAviamentos === 0 && totalInsumos === 0;
 
   const situacao = situacaoExplosao((cadRow as any)?.enviado_corte === true, (cadRow as any)?.deficit_corte);
+  const jaEnviado = (cadRow as any)?.enviado_corte === true;
+  const cadId = (cadRow as any)?.id as string | undefined;
 
   // "Usar planejada" — copia metragem_planejada → metragem_enviada. Por tecido (botão da
   // linha) ou em tudo (botão do header do hero); só chamável em modo de edição.
@@ -905,6 +937,85 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // NÃO usa as somas (`totalAviamentos`/`totalInsumos` juntam vazio e 0).
   const faltam = useMemo(() => nomesSemConferencia(aviGruposView, insumosView), [aviGruposView, insumosView]);
   const faltamVisiveis = useMemo(() => listaFaltam(faltam), [faltam]);
+
+  // ── Salvar de produto JÁ enviado (Deploy B, plano D1–D5, RF-4/RF-8) ──────────────────────────────────────────────────────────────────────────────────────
+  // O Salvar de um produto enviado pode MUDAR a baixa de estoque. A tela ANTECIPA a pergunta ("isto muda a baixa?") comparando o que ficaria gravado com o que está gravado AGORA no CAD;
+  // quem decide de verdade é o banco (`salvar_explosao`: `_enviar:false` + mudança = recusa `explosao_muda_baixa`). A base vem SEMPRE das leituras do CAD (valor CRU do banco:
+  // NULL fica NULL — a tela coage a 0 em `tecidos`), nunca do estado digitado; o rascunho é exatamente o que os `build…Payload` mandariam.
+  // 1) A situação do produto (o aviso em destaque da janela): serviço lançado, CQ Pré/Pós confirmados — a mesma conta de `_explosao_baixa_registrar` (o "lançado" vem do próprio `modelo`).
+  const { data: situacaoProduto, isSuccess: situacaoLida, isError: situacaoErro } = useQuery({
+    queryKey: ["producao-explosao-situacao", cadId],
+    enabled: jaEnviado && !!cadId,
+    queryFn: async () => {
+      const [terc, cq] = await Promise.all([
+        supabase.from("producao_terceirizados").select("id").eq("cad_id", cadId!).limit(1),
+        supabase.from("controle_qualidade").select("status, status_pos").eq("cad_id", cadId!),
+      ]);
+      if (terc.error) throw terc.error;
+      if (cq.error) throw cq.error;
+      const cqs = (cq.data ?? []) as Array<{ status?: string | null; status_pos?: string | null }>;
+      return {
+        servico: (terc.data ?? []).length > 0,
+        cqPre: cqs.some((r) => r.status === "confirmado"),
+        cqPos: cqs.some((r) => r.status_pos === "confirmado"),
+      };
+    },
+  });
+  // Leitura que falhou/ainda não veio NUNCA vira "sem aviso" calado: no Salvar a janela diz que não conseguiu conferir e não deixa confirmar.
+  const situacaoPronta = situacaoLida && !!situacaoProduto && modelo !== undefined;
+  const situacaoFalhou = !situacaoPronta && (situacaoErro || modeloIsErr);
+  const avisosSituacao = useMemo(
+    () => (situacaoPronta ? avisosDaSituacao({ ...situacaoProduto!, lancado: modelo?.lancado === true }) : []),
+    [situacaoPronta, situacaoProduto, modelo],
+  );
+  // 2) A base gravada (valor CRU). Tecido: só a cor COM `variante_tecido_id` (é a que a baixa lê); aviamento: o valor do GRUPO; insumo: o total + o mapa "por tamanho" gravados.
+  const baixaBase = useMemo<BaixaBase | null>(() => {
+    if (!jaEnviado || !cadTecidosFetched || !cadAviamentosFetched || !cadEtiquetasFetched) return null;
+    return {
+      tecido: (cadTecidos as any[]).flatMap((t) =>
+        (t.cad_tecido_variantes ?? [])
+          .filter((v: any) => !!v.variante_tecido_id)
+          .map((v: any) => {
+            const nome = t.artigos?.nome ?? `${t.tipo} ${t.numero}`;
+            const lbl = varianteLabel({ nome: v.variantes_tecido?.nome_variante ?? v.variantes_tecido?.codigo_variante, cor: v.variantes_tecido?.cor?.nome ?? null, apelido: v.variantes_tecido?.apelido?.nome ?? null });
+            return { chave: v.id as string, rotulo: lbl !== "—" ? `${nome} · ${lbl}` : nome, valor: v.metragem_enviada };
+          }),
+      ),
+      aviamentos: aviamentosExplosao.flatMap((grp) =>
+        grp.linhas.map((l) => {
+          const chave = chaveVarianteAviamento(grp.aviamento_id, l.variante_aviamento_id);
+          return { chave, rotulo: rotuloLinhaAviamento(grp.aviamento_nome, l.variante_aviamento_id, l.label), valor: separarPorVariante.get(chave) ?? null, conferivel: !l.semLinhaCad };
+        }),
+      ),
+      insumos: (cadEtiquetas as any[]).map((e) => ({
+        chave: e.id as string,
+        rotulo: rotuloLinhaInsumo(e.etiquetas?.nome ?? "Etiqueta", e.cores?.nome ?? null),
+        valor: e.quantidade_enviar,
+        porTamanho: e.enviar_por_tamanho ?? null,
+      })),
+    };
+  }, [jaEnviado, cadTecidosFetched, cadAviamentosFetched, cadEtiquetasFetched, cadTecidos, aviamentosExplosao, separarPorVariante, cadEtiquetas]);
+  // 3) O que o Salvar mandaria (= os 3 payloads). A Explosão NÃO grava o mapa "por tamanho" do insumo (`insumosPorTamanho` ausente = conserva).
+  const baixaRascunho = useMemo<BaixaRascunho>(
+    () => ({
+      tecido: Object.fromEntries(tecidos.flatMap((t) => t.variantes.filter((v) => !!v.id).map((v) => [v.id as string, v.metragem_enviada] as const))),
+      aviamentos: Object.fromEntries(
+        aviGruposView.flatMap((grp) => grp.linhas.filter((l) => !l.semLinhaCad).map((l) => [chaveVarianteAviamento(grp.aviamento_id, l.variante_aviamento_id), l.aSeparar] as const)),
+      ),
+      insumos: Object.fromEntries(insumosView.map((l) => [l.id, l.aEnviar] as const)),
+    }),
+    [tecidos, aviGruposView, insumosView],
+  );
+  const baixaMudanca = useMemo(() => (baixaBase ? mudancaDeEstoque(baixaBase, baixaRascunho) : null), [baixaBase, baixaRascunho]);
+  const baixaBlocos = useMemo(() => (baixaMudanca ? resumoConfirmacao(baixaMudanca) : []), [baixaMudanca]);
+  // "Pode confirmar?" = nenhuma linha de aviamento/insumo fica vazia DEPOIS do Salvar (o banco recusa `explosao_sem_conferencia` com `_enviar:true`), inclusive uma que ninguém tocou.
+  const baixaFaltam = useMemo(() => (baixaBase ? semConferenciaDepois(baixaBase, baixaRascunho).map((l) => l.rotulo) : []), [baixaBase, baixaRascunho]);
+  const baixaFaltamVisiveis = useMemo(() => listaFaltam(baixaFaltam), [baixaFaltam]);
+  // Salvar com mudança de estoque: só confirma com a situação lida, nenhuma linha vazia depois do Salvar, algo para baixar (ou revenda) e alguma mudança de fato.
+  const salvarPodeConfirmar = situacaoPronta && baixaFaltam.length === 0 && !nadaASeparar && baixaBlocos.length > 0;
+  // 4) "Baixa diferente da metragem": chip no cabeçalho + faixa (com o Reenviar para quem edita). Consulta que falha = sem aviso.
+  const { data: divergencias } = useBaixaDiferente();
+  const baixaDif = jaEnviado && cadId ? baixaDiferenteDoCad(divergencias, cadId) : null;
 
   // Erro do servidor da conferência → texto em PT (com os NOMES das linhas quando o DETAIL diz quais) + o que a tela precisa refazer. `true` = tratado.
   const nomeDaLinhaAviamento = (aviId: string, varId: string | null) => {
@@ -1015,9 +1126,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     await qc.invalidateQueries({ queryKey: ["explosao-cad-etiquetas", cadRow?.id] });
   };
 
-  // --- salvar sem baixa ---
+  // --- salvar (rascunho; ou, num produto JÁ enviado, "Salvar" — com `confirmar` = a pessoa viu a janela "Isto muda a baixa de estoque" e a baixa é refeita) ---
   const salvarMut = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (confirmar: boolean) => {
       if (!cadRow?.id) throw new Error("CAD não carregado");
       // Guard SÍNCRONO: não salvar com conflito pendente (o disabled do botão é state async —
       // um clique entre o merge chegar e o re-render não deve escapar por uma frame de corrida).
@@ -1038,13 +1149,28 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         _aviamentos: buildAviamentoSepararPayload(),
         _etiquetas: buildEtiquetaEnviarPayload(),
         _rev_base: cadRevRef.current,
-        _enviar: false,
+        // `true` SÓ depois da janela de confirmação (produto já enviado com mudança de estoque): o banco refaz a baixa, exige a conferência e registra quem mudou.
+        // `false` = salvar como sempre; num produto enviado, o banco RECUSA (`explosao_muda_baixa`) se algo mudar a baixa sem a confirmação.
+        _enviar: confirmar === true,
       });
       if (error) throw error;
-      return data as any; // { cad_id, rev, deficit }
+      return data as any; // { cad_id, rev, deficit, baixa }
     },
-    onSuccess: (data: any) => {
-      toast.success("Salvo");
+    onSuccess: (data: any, confirmar: boolean) => {
+      if (confirmar) {
+        // A baixa foi refeita: mesmo aviso de falta do Reenviar, mas a tela segue aberta (é "Salvar") e trava de novo, como depois de qualquer Salvar.
+        const def: any[] = Array.isArray(data?.deficit) ? data.deficit : [];
+        if (def.length > 0) {
+          const linhas = def.map((d) => `${d.variante}: faltaram ${Number(d.deficit).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m`).join("; ");
+          toast.warning(`Salvo, mas faltou estoque — ${linhas}`, { duration: 12000 });
+        } else {
+          toast.success("Salvo — baixa de estoque refeita");
+        }
+        for (const k of ["producao-explosao-list", CHAVE_BAIXA_DIFERENTE, "estoque-tecidos", "dash-estoque", "consumo-por-oc"]) qc.invalidateQueries({ queryKey: [k] });
+        qc.invalidateQueries({ queryKey: ["producao-explosao-situacao", cadRow?.id] });
+      } else {
+        toast.success("Salvo");
+      }
       markClean(); // limpa o indicador de "alterações não salvas"
       setEditing(false); // trava a edição após salvar (o lápis reabre)
       // Salvo com sucesso ⇒ nada mais "tocado" (o que estava em rascunho virou o novo base).
@@ -1070,6 +1196,14 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
       if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao salvar"));
+      // O banco viu mudança de estoque que a tela não viu (ela estava desatualizada) ou o Salvar veio sem a versão: relê o CAD, para a base e a próxima pergunta serem as de agora.
+      const msg = String(e?.message ?? "");
+      if (e?.code === "P0001" && (msg.startsWith(PREFIXO_EXPLOSAO_MUDA_BAIXA) || msg.startsWith(PREFIXO_EXPLOSAO_REV_OBRIGATORIA))) {
+        void qc.invalidateQueries({ queryKey: ["explosao-cad-row", modeloId] });
+        void qc.invalidateQueries({ queryKey: ["explosao-cad-tecidos", cadRow?.id] });
+        void qc.invalidateQueries({ queryKey: ["explosao-cad-aviamentos", cadRow?.id] });
+        void qc.invalidateQueries({ queryKey: ["explosao-cad-etiquetas", cadRow?.id] });
+      }
     },
   });
 
@@ -1120,6 +1254,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       tocouAviRef.current = false;
       tocouEtiRef.current = false;
       qc.invalidateQueries({ queryKey: ["producao-explosao-list"] });
+      qc.invalidateQueries({ queryKey: [CHAVE_BAIXA_DIFERENTE] }); // o Reenviar refaz a baixa: o aviso "Baixa diferente da metragem" some da lista
       qc.invalidateQueries({ queryKey: ["producao-cad-list"] });
       qc.invalidateQueries({ queryKey: ["explosao-cad-row", modeloId] });
       // Faltava invalidar a metragem em si — reabrir o MESMO Sheet (sem reload de página)
@@ -1168,8 +1303,15 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
   // Confirmação ANTES da baixa — sempre (Enviar E Reenviar), com o resumo do que vai baixar.
   // Total zero é bloqueado no próprio dialog (sem botão de confirmar).
+  // O aviso de quem já passou do corte é o de AGORA: relê a situação (serviço/CQ) e o `lancado` do modelo ao abrir a janela. O que já está na tela fica até a leitura nova chegar (sem piscar).
+  const atualizarSituacaoDoProduto = () => {
+    void qc.invalidateQueries({ queryKey: ["producao-explosao-situacao", cadId] });
+    void qc.invalidateQueries({ queryKey: ["explosao-modelo", modeloId] });
+  };
   const handleEnviar = () => {
     enviandoRef.current = false; // nova confirmação: libera a trava da anterior (o Enviar já fica desabilitado enquanto um envio está em curso)
+    setConfirmModo("enviar");
+    if (jaEnviado) atualizarSituacaoDoProduto();
     setTentouEnviar(true); // a partir da 1ª tentativa, as linhas vazias ficam âmbar
     // Linha sem conferência e a tela travada (ex.: depois do Salvar): quem PODE editar já volta à edição, para as linhas ficarem âmbar e o botão "Usar planejada"
     // estar lá quando o diálogo fechar (o diálogo manda usá-lo). NÃO liga em card já enviado (o lápis é o caminho), para quem só lê, sem o CAD carregado ou com envio em curso.
@@ -1177,9 +1319,22 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     setConfirmEnviarOpen(true);
   };
 
+  // "Salvar" do rodapé (desktop e celular: o MESMO handler). Produto que ainda não foi enviado, ou Salvar que NÃO mexe na baixa de estoque = salva como sempre (`_enviar:false`, sem janela).
+  // Produto JÁ enviado com mudança de estoque = a janela "Isto muda a baixa de estoque" (a MESMA janela do Reenviar, ampliada) e só ela manda `_enviar:true`.
+  const handleSalvar = () => {
+    if (!jaEnviado || !baixaMudanca || !mudaEstoque(baixaMudanca)) {
+      salvarMut.mutate(false);
+      return;
+    }
+    enviandoRef.current = false; // nova confirmação: libera a trava da anterior (a mesma de `handleEnviar`)
+    setConfirmModo("salvar");
+    atualizarSituacaoDoProduto();
+    setTentouEnviar(true); // as linhas ainda vazias ficam âmbar: a janela pede para conferi-las
+    setConfirmEnviarOpen(true);
+  };
+
   // Capa pela hierarquia do dono (foto do modelo > croqui > desenho técnico > referência; `src/lib/foto-principal.ts`). O select do modelo é `*`: as 4 colunas já vêm.
   const capaDoModelo = modelo ? fotoPrincipal(modelo) : null;
-  const jaEnviado = (cadRow as any)?.enviado_corte === true;
 
   return (
     <div className="flex h-full flex-col min-h-0">
@@ -1243,6 +1398,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 <Badge variant="outline" className="font-mono">{modelo?.ref ?? "sem REF"}</Badge>
                 <VersaoBadge versao={modelo?.versao} />
                 <SituacaoChip situacao={situacao} />
+                {baixaDif && <BaixaDiferenteChip />}
               </div>
               <div className="text-xs text-muted-foreground mt-0.5">
                 {[modelo?.colecao, modelo?.cat_p?.nome, modelo?.linha?.nome, modelo?.estilista?.nome].filter(Boolean).join(" · ")}
@@ -1296,6 +1452,36 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           </Card>
         )}
         {!falhaCarga && (<>
+        {/* "Baixa diferente da metragem" (Deploy B, D7): a baixa de estoque não bate com a metragem enviada. Nada é corrigido sozinho — a saída é o Reenviar para PCP (refaz a baixa e fica
+            registrado). Quem só VÊ lê o aviso, SEM o botão. */}
+        {baixaDif && (
+          <div data-testid="baixa-diferente-faixa" role="status" className="border border-warning/40 bg-warning/10 rounded-md px-3.5 py-2.5 text-sm space-y-1.5">
+            <p className="font-medium text-warning flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {ROTULO_BAIXA_DIFERENTE}
+            </p>
+            <ul className="list-disc pl-6 space-y-0.5">
+              {textoBaixaDiferente(baixaDif).map((linha, i) => (
+                <li key={`${i}-${linha}`}>{linha}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              A baixa de estoque deste produto não bate com a metragem enviada. Reenviar para o PCP refaz a baixa (não soma) e fica registrado.
+            </p>
+            {!somenteLeitura && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleEnviar}
+                disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito}
+              >
+                <Send className="h-4 w-4 mr-1.5" />
+                Reenviar para PCP
+              </Button>
+            )}
+          </div>
+        )}
         {/* Hero — "Quanto separar / enviar" (componente próprio da Explosão). */}
         <ExplosaoMetragemSection
           tecidos={tecidos}
@@ -1328,6 +1514,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           onUsarPlanejadaLinha={usarPlanejadaAviamento}
           onUsarPlanejadaTudo={usarPlanejadaAviamentosTudo}
           destacarVazias={tentouEnviar}
+          marcarFalta={jaEnviado}
         />
 
         {/* Insumos / Etiquetas — cad_etiquetas; "a enviar" editável. Some se não há etiqueta.
@@ -1340,6 +1527,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           onUsarPlanejadaLinha={usarPlanejadaInsumo}
           onUsarPlanejadaTudo={usarPlanejadaInsumosTudo}
           destacarVazias={tentouEnviar}
+          marcarFalta={jaEnviado}
         />
         </>)}
       </div>
@@ -1370,12 +1558,13 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => salvarMut.mutate()}
+                onClick={handleSalvar}
                 disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}
                 title={temConflito ? "Resolva os conflitos antes de salvar" : undefined}
               >
                 <Save className="h-4 w-4 mr-1.5" />
-                {salvarMut.isPending ? "Salvando…" : "Salvar rascunho"}
+                {/* produto já enviado: não é mais "rascunho" — o Salvar pode mexer na baixa de estoque */}
+                {salvarMut.isPending ? "Salvando…" : jaEnviado ? "Salvar" : "Salvar rascunho"}
               </Button>
             ) : (
               <Button
@@ -1420,9 +1609,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               variant="outline"
               size="icon"
               className="h-11 w-11 shrink-0 ml-auto"
-              title={temConflito ? "Resolva os conflitos antes de salvar" : "Salvar rascunho"}
-              aria-label="Salvar rascunho"
-              onClick={() => salvarMut.mutate()}
+              title={temConflito ? "Resolva os conflitos antes de salvar" : (jaEnviado ? "Salvar" : "Salvar rascunho")}
+              aria-label={jaEnviado ? "Salvar" : "Salvar rascunho"}
+              onClick={handleSalvar}
               disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}
             >
               <Save className="h-4 w-4" />
@@ -1474,6 +1663,80 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           BLOQUEIA o envio: sem botão de confirmar, só Cancelar + aviso. */}
       <AlertDialog open={confirmEnviarOpen} onOpenChange={setConfirmEnviarOpen}>
         <AlertDialogContent>
+          {confirmModo === "salvar" ? (
+            <>
+              {/* Salvar de um produto JÁ enviado que MUDA a baixa de estoque (Deploy B, D1–D5, §4.2): só os blocos que mudaram, o aviso em destaque de quem já passou do corte (RF-8) e a
+                  conferência (RF-4). A nota "tecido será refeito" mora SÓ no bloco do tecido. Confirmar manda `_enviar:true`; o Cancelar não manda nada. */}
+              <AlertDialogHeader>
+                <AlertDialogTitle>Isto muda a baixa de estoque</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Este produto já foi enviado para o PCP. Ao salvar, a baixa de estoque é ajustada com as quantidades abaixo, e o sistema registra quem mudou.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              {situacaoPronta ? (
+                avisosSituacao.length > 0 && <AvisosDaSituacao avisos={avisosSituacao} />
+              ) : situacaoFalhou ? (
+                <div role="alert" className="text-xs rounded-md border border-warning/40 bg-warning/10 px-3 py-2 flex items-start gap-1.5 text-warning font-medium">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  Não foi possível conferir se este produto já passou do corte (serviço, CQ ou lançamento). Feche esta janela e salve de novo.
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Conferindo se este produto já passou do corte…</p>
+              )}
+              <div className="space-y-3 text-sm max-h-[40vh] overflow-y-auto">
+                {baixaBlocos.map((b) => (
+                  <div key={b.bloco} className="space-y-1">
+                    <p className="font-semibold">{b.titulo}</p>
+                    {b.nota && <p className="text-xs text-muted-foreground">{b.nota}</p>}
+                    <ul className="list-disc pl-6 space-y-0.5 tabular-nums">
+                      {b.linhas.map((linha, i) => (
+                        <li key={`${i}-${linha}`}>{linha}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+              {baixaFaltam.length > 0 ? (
+                // O banco recusa `_enviar:true` com linha vazia (`explosao_sem_conferencia`) — também a que ninguém tocou: a janela lista e tira o botão de confirmar.
+                <div role="alert" className="text-xs space-y-1.5">
+                  <p className="text-warning font-medium flex items-start gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    {textoFaltamConferir(baixaFaltam.length)}:
+                  </p>
+                  <ul className="list-disc pl-8 space-y-0.5 text-foreground">
+                    {baixaFaltamVisiveis.itens.map((nome, i) => (
+                      <li key={`${i}-${nome}`}>{nome}</li>
+                    ))}
+                    {baixaFaltamVisiveis.resto > 0 && <li className="list-none text-muted-foreground">e mais {baixaFaltamVisiveis.resto}</li>}
+                  </ul>
+                  <p className="text-muted-foreground">Cancele, digite a quantidade de cada uma (0 se não vai) ou use "Usar planejada", e salve de novo.</p>
+                </div>
+              ) : nadaASeparar ? (
+                <p className="text-xs text-warning flex items-start gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  Nada a separar — sem metragem, aviamento ou insumo a enviar. Cancele e preencha pelo menos uma quantidade antes de salvar.
+                </p>
+              ) : baixaBlocos.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Nenhuma mudança na baixa de estoque. Cancele e salve de novo.</p>
+              ) : null}
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                {salvarPodeConfirmar && (
+                  <AlertDialogAction
+                    onClick={() => {
+                      if (enviandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está fechando): um Salvar só
+                      enviandoRef.current = true;
+                      setConfirmEnviarOpen(false);
+                      salvarMut.mutate(true);
+                    }}
+                  >
+                    <Save className="h-4 w-4 mr-1.5" />
+                    Salvar e mudar a baixa
+                  </AlertDialogAction>
+                )}
+              </AlertDialogFooter>
+            </>
+          ) : (<>
           <AlertDialogHeader>
             <AlertDialogTitle>{jaEnviado ? "Reenviar" : "Enviar"} para PCP — dar baixa de estoque?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1481,6 +1744,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               depois (refaz a baixa, não soma).
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {/* Reenviar: quem já passou do corte (serviço, CQ, lançado) vê o aviso em destaque; só informa (não trava o Reenviar). */}
+          {jaEnviado && situacaoPronta && avisosSituacao.length > 0 && <AvisosDaSituacao avisos={avisosSituacao} />}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -1564,6 +1829,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               </AlertDialogAction>
             )}
           </AlertDialogFooter>
+          </>)}
         </AlertDialogContent>
       </AlertDialog>
 
