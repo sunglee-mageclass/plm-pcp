@@ -11,8 +11,9 @@
  * dentro de `<fieldset disabled>` morre) e o invólucro mora FORA dos fieldsets (montagem da T5).
  *
  * Posição: `absolute left-3 bottom-3` DENTRO de um invólucro `relative` que NÃO inclui a barra de ações (T5) — assim o corvo fica acima do
- * rodapé e não rola com o conteúdo. O invólucro deixa o mouse passar (`pointer-events-none`); só o botão e o balão recebem clique, então o
- * corvo nunca "come" o clique do campo que está atrás. `z-10` fica abaixo do Dialog (z-50).
+ * rodapé e não rola com o conteúdo. O invólucro deixa o mouse passar (`pointer-events-none`) e SÓ o botão recebe clique: o balão também deixa
+ * passar (ele cobre campos e cabeçalhos por 6 s, sobretudo no celular — antes engolia o toque no que estava embaixo). O balão se dispensa sozinho ou
+ * ao clicar no corvo. `z-10` fica abaixo do Dialog (z-50).
  */
 import { useEffect, useRef, useState } from "react";
 import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
@@ -82,7 +83,7 @@ export function CorvoMascote({ contador, balao, silenciado, mobile, onAbrir, onB
           role="status"
           data-testid="corvo-balao"
           className={cn(
-            "pointer-events-auto absolute left-0 bottom-full mb-3 w-max rounded-xl border bg-card px-3 py-2.5 text-sm leading-snug text-card-foreground [box-shadow:var(--elevation-3)]",
+            "pointer-events-none absolute left-0 bottom-full mb-3 w-max rounded-xl border bg-card px-3 py-2.5 text-sm leading-snug text-card-foreground [box-shadow:var(--elevation-3)]",
             mobile ? "max-w-[calc(100vw-2rem)]" : "max-w-[236px]",
           )}
         >

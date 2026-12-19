@@ -15,11 +15,18 @@
  * QUEM SÓ VÊ O CARD CLICA TUDO (C-056): o `DialogContent` embrulha o conteúdo num `fieldset disabled={useReadOnly()}` e o Sheet põe esse escopo em
  * `true` para o leitor — todo botão da janela morreria. Silenciar é preferência de tela (não grava dado de negócio), então a janela se reabilita
  * com `ReadOnlyScope value={false}`.
+ *
+ * LISTA LONGA (revisão do visual, item 7): `DialogContent fixedFooter` — cabeçalho e rodapé (Silenciar, Fechar) ficam parados e SÓ o corpo (`DialogBody`)
+ * rola. Por isso o conteúdo é um `div.contents`: cabeçalho, corpo e rodapé têm de ser filhos diretos da grade do `DialogContent`.
+ *
+ * FOCO (itens 2 e 4): ao abrir, o foco vai para a AÇÃO PRINCIPAL ("Sim"; `onOpenAutoFocus`), nunca para "Silenciar" (um Enter sem querer silenciaria o
+ * corvo) — e a cada troca de passo (1º item / 1º destino / "Fechar"), porque o botão em foco some junto. Ao fechar o foco volta ao botão do corvo, a não
+ * ser que o voo já o tenha levado ao campo-alvo (`foco.ts`; sem isso o Radix o deixa no BODY: esta janela não tem `DialogTrigger`).
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, Star } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { cn } from "@/lib/utils";
@@ -29,6 +36,7 @@ import {
 } from "@/lib/corvo/fala";
 import type { DestinoCorvo, DestinosCorvo } from "@/lib/corvo/destinos";
 import { CorvoSvg } from "./CorvoSvg";
+import { focarBotaoDoCorvo, focarSemRolar } from "./foco";
 
 export const TEXTO_AGORA_NAO = "Agora não";
 export const TEXTO_SIM = "Sim";
@@ -37,7 +45,8 @@ export const TEXTO_SEGUIR_PARA = "Seguir para";
 export const TEXTO_MOVER_A_MAO = "Mover à mão";
 export const TEXTO_TITULO_LISTA = "O que falta neste card";
 export const TEXTO_TITULO_PRONTO = "Tudo certo";
-export const TEXTO_LISTA_SUB = "Clique num item e eu te levo até ele.";
+/** Sem "clique" nem "toque": a mesma frase vale no computador e no celular (o balão do desenho §5.2 já diz "Toque em mim", literal do dono). */
+export const TEXTO_LISTA_SUB = "Escolha um item e eu te levo até ele.";
 export const TEXTO_ESCOLHER_SUB = "Escolha a coluna e eu mostro o que falta para chegar lá.";
 export const TEXTO_VAZIO = "Não há nada pendente neste card agora.";
 export const TEXTO_SEM_DESTINO = "Nenhuma coluna está liberada como destino a partir daqui.";
@@ -54,7 +63,7 @@ export type CorvoJanelaProps = {
   onEscolherDestino: (key: string | null) => void;
   silenciado: boolean;
   onSilenciar: (v: boolean) => void;
-  /** Clique num item que mora no Sheet: a janela já se FECHA antes de chamar (o voo começa com a tela livre). */
+  /** Escolha de um item que mora no Sheet: a janela já se FECHA antes de chamar (o voo começa com a tela livre). */
   onIrAte: (item: ItemFala) => void;
   /** O modelo do card: os links "abrir <tela>" levam a ele. */
   modeloId: string;
@@ -106,13 +115,13 @@ function ListaDeItens({ itens, modeloId, onIr, onFechar }: { itens: ItemFala[]; 
             data-situacao={i.situacao}
             className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-2 rounded-lg bg-muted px-2.5 py-2 text-sm"
           >
-            <span
-              aria-hidden="true"
-              className={cn("mt-0.5 size-[18px] rounded-full border-2", i.situacao === "pode" ? "border-warning" : "border-dashed border-muted-foreground")}
-            />
+            {/* célula do tamanho da 1ª linha do texto (20 px; 44 px quando o rótulo é um botão no celular): a bolinha fica centrada nela, alinhada ao texto */}
+            <span aria-hidden="true" className={cn("grid h-5 place-items-center", navega && "max-md:h-11")}>
+              <span className={cn("size-[18px] rounded-full border-2", i.situacao === "pode" ? "border-warning" : "border-dashed border-muted-foreground")} />
+            </span>
             <div className="grid min-w-0 gap-0.5">
               {navega ? (
-                <button type="button" onClick={() => onIr(i)} className="text-left font-semibold text-primary underline underline-offset-2 max-md:min-h-11">
+                <button type="button" onClick={() => onIr(i)} className="text-left font-semibold text-primary underline underline-offset-2 max-md:flex max-md:min-h-11 max-md:items-center">
                   {i.label}
                 </button>
               ) : (
@@ -121,7 +130,7 @@ function ListaDeItens({ itens, modeloId, onIr, onFechar }: { itens: ItemFala[]; 
               <small className="text-xs text-muted-foreground">{fraseItem(i)}</small>
               {outra && (
                 // rota dinâmica (`/pcp/servicos/<id>`…): o `to` do roteador é tipado por rota literal; a rota vem da T1 (`alvos.ts`), conferida lá
-                <Link to={outra.rota(modeloId) as any} onClick={onFechar} className="w-fit text-xs font-semibold text-primary underline underline-offset-2">
+                <Link to={outra.rota(modeloId) as any} onClick={onFechar} className="inline-flex w-fit items-center text-xs font-semibold text-primary underline underline-offset-2 max-md:min-h-11">
                   abrir {outra.tela}
                 </Link>
               )}
@@ -149,16 +158,43 @@ function BlocoDaLista({ bloco, comTitulo, modeloId, onIr, onFechar }: { bloco: B
 
 type Visao = "pergunta" | "lista" | "escolher";
 
+/**
+ * O corpo da lista rola (`overflow-y-auto`), e `overflow` corta o que passa da caixa: o `ring-2` do destino atual e o anel de foco dos botões (2 px + 2 px de
+ * afastamento) ficariam cortados na borda. `p-1 -m-1`: 4 px de folga por dentro, devolvidos por fora (a caixa e o espaçamento da janela não mudam).
+ */
+const CORPO = "grid content-start gap-3 p-1 -m-1";
+
+/** Onde o foco para em cada passo: a ação principal. Pergunta → "Sim"; lista → o 1º item que leva a algum lugar (campo ou link "abrir <tela>"); escolher → o 1º destino; sem nada disso → "Fechar". */
+const SELETOR_PERGUNTA = "[data-corvo-principal]";
+const PRINCIPAL_DO_PASSO: Record<Visao, string> = {
+  pergunta: SELETOR_PERGUNTA,
+  lista: '[data-testid="corvo-item"] button, [data-testid="corvo-item"] a[href]',
+  escolher: '[data-testid="corvo-destino"]',
+};
+
 /** O conteúdo mora DENTRO do `DialogContent`: ao fechar o Radix o desmonta e, ao reabrir, o estado nasce de novo (passo 1). */
 function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
   const { fala, destinos, destinoEscolhido, silenciado } = p;
   const [passo, setPasso] = useState<1 | 2>(1);
   const [trocando, setTrocando] = useState(false);
+  const raiz = useRef<HTMLDivElement>(null);
 
   const seguir = destinos?.seguir ?? [];
   const manuais = destinos?.manuais ?? [];
   const possiveis = seguir.length + manuais.length;
   const visao: Visao = passo === 1 ? "pergunta" : fala.precisaEscolher || trocando ? "escolher" : "lista";
+
+  // Foco na ação principal a cada TROCA de passo, porque o botão que estava em foco ("Sim", o destino, "trocar destino") sai da tela junto com o passo.
+  // A 1ª vez (abrir) NÃO é daqui: um efeito de filho roda ANTES de o Radix registrar o foco desta janela, e o foco do Sheet que está embaixo (preso) o
+  // puxaria de volta — quem leva o foco ao "Sim" é o `onOpenAutoFocus` do `DialogContent`, que o Radix chama já com o Sheet em pausa.
+  const visaoAnterior = useRef(visao);
+  useEffect(() => {
+    if (visaoAnterior.current === visao) return;
+    visaoAnterior.current = visao;
+    const r = raiz.current;
+    if (!r) return;
+    focarSemRolar(r.querySelector<HTMLElement>(PRINCIPAL_DO_PASSO[visao]) ?? r.querySelector<HTMLElement>("[data-corvo-fechar]"));
+  }, [visao]);
 
   const ir = (item: ItemFala) => {
     p.onFechar();
@@ -180,9 +216,12 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
   else { titulo = TEXTO_TITULO_LISTA; apoio = TEXTO_LISTA_SUB; }
 
   return (
-    <div data-testid="corvo-janela" data-passo={visao === "pergunta" ? "1" : visao === "escolher" ? "escolher" : "2"} className="grid gap-4">
-      <DialogHeader>
-        <div className="flex items-center gap-3 text-left">
+    // `contents`: cabeçalho, corpo e rodapé viram filhos diretos da grade do `DialogContent fixedFooter` (só o corpo rola)
+    <div ref={raiz} data-testid="corvo-janela" data-passo={visao === "pergunta" ? "1" : visao === "escolher" ? "escolher" : "2"} className="contents">
+      {/* sem corpo (passo 1) o rodapé cairia na linha do meio (1fr) e sobraria uma 3ª linha vazia + o espaçamento: o cabeçalho ocupa as duas primeiras */}
+      <DialogHeader className={visao === "pergunta" ? "row-span-2" : undefined}>
+        {/* `pr-8`: o X do diálogo fica a 16 px da borda (16 px de largura) e um título de 2 linhas passava por baixo dele em 360 px */}
+        <div className="flex items-center gap-3 pr-8 text-left">
           <div className="grid size-11 shrink-0 place-items-center rounded-full bg-muted">
             <CorvoSvg className="size-9" apagado={silenciado} />
           </div>
@@ -194,7 +233,7 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
       </DialogHeader>
 
       {visao === "escolher" && (
-        <div className="grid gap-3">
+        <DialogBody className={CORPO}>
           {seguir.length > 0 && (
             <div className="grid gap-1.5">
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{TEXTO_SEGUIR_PARA}</p>
@@ -212,11 +251,11 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
             </div>
           )}
           {possiveis === 0 && <p data-testid="corvo-sem-destino" className="text-sm text-muted-foreground">{TEXTO_SEM_DESTINO}</p>}
-        </div>
+        </DialogBody>
       )}
 
       {visao === "lista" && (
-        <div className="grid gap-3">
+        <DialogBody className={CORPO}>
           {fala.blocos.map((b) => (
             <BlocoDaLista key={b.id} bloco={b} comTitulo={unico === null} modeloId={p.modeloId} onIr={ir} onFechar={p.onFechar} />
           ))}
@@ -238,12 +277,12 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
               {TEXTO_TROCAR_DESTINO}
             </Button>
           )}
-        </div>
+        </DialogBody>
       )}
 
-      {silenciado && <p data-testid="corvo-nota-silencio" className="text-xs text-muted-foreground">{TEXTO_NOTA_SILENCIADO}</p>}
-
       <DialogFooter className="items-center">
+        {/* a nota fica no rodapé (parado): quem acabou de clicar em Silenciar vê a confirmação sem rolar a lista */}
+        {silenciado && <p data-testid="corvo-nota-silencio" className="basis-full text-xs text-muted-foreground">{TEXTO_NOTA_SILENCIADO}</p>}
         <Button type="button" variant="ghost" size="sm" onClick={() => p.onSilenciar(!silenciado)}>
           {silenciado ? TEXTO_VOLTAR_FALAR : TEXTO_SILENCIAR}
         </Button>
@@ -251,10 +290,10 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
           {visao === "pergunta" ? (
             <>
               <Button type="button" variant="outline" onClick={p.onFechar}>{TEXTO_AGORA_NAO}</Button>
-              <Button type="button" onClick={() => setPasso(2)}>{TEXTO_SIM}</Button>
+              <Button type="button" data-corvo-principal onClick={() => setPasso(2)}>{TEXTO_SIM}</Button>
             </>
           ) : (
-            <Button type="button" variant="outline" onClick={p.onFechar}>{TEXTO_FECHAR}</Button>
+            <Button type="button" variant="outline" data-corvo-fechar onClick={p.onFechar}>{TEXTO_FECHAR}</Button>
           )}
         </div>
       </DialogFooter>
@@ -267,7 +306,25 @@ export function CorvoJanela({ aberta, ...p }: CorvoJanelaProps) {
     // C-056: o leitor (somente leitura) também usa o corvo — sem isso o `DialogContent` desabilitaria todos os botões
     <ReadOnlyScope value={false}>
       <Dialog open={aberta} onOpenChange={(o) => { if (!o) p.onFechar(); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent
+          className="max-w-md"
+          fixedFooter
+          // foco inicial = a ação principal ("Sim"); sem isto o Radix o põe no 1º botão do DOM, o "Silenciar". Feito AQUI (e não num efeito) para valer por
+          // cima de um Sheet aberto: nesta hora o Radix já pôs o foco do Sheet em pausa. A troca de passo depois é do efeito de `Conteudo`.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            const caixa = e.currentTarget as HTMLElement | null;
+            focarSemRolar(caixa?.querySelector<HTMLElement>(SELETOR_PERGUNTA) ?? caixa);
+          }}
+          // sem `DialogTrigger` o Radix não tem para onde devolver o foco e ele cai no BODY. Se o voo já levou o foco ao campo-alvo, deixa lá;
+          // senão (Esc, "Agora não", "Fechar", fora da janela, campo desabilitado para o leitor) volta ao botão do corvo.
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            const a = document.activeElement;
+            if (a && a !== document.body) return;
+            focarBotaoDoCorvo();
+          }}
+        >
           <Conteudo p={p} />
         </DialogContent>
       </Dialog>

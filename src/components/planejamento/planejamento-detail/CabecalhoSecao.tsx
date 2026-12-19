@@ -15,7 +15,8 @@ export function CabecalhoSecao({ aberto, onAlternar, titulo, numero, selo }: {
   selo?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-2 border-b pb-1.5">
+    // `data-corvo-cabecalho`: o corvo leva ESTA linha ao topo e a circula quando o alvo é a seção inteira e ela não cabe na tela (`useVooDoCorvo`).
+    <div className="flex items-center gap-2 border-b pb-1.5" data-corvo-cabecalho>
       <BotaoNavegacao
         onAtivar={onAlternar}
         aria-expanded={aberto}

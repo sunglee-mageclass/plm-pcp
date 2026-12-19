@@ -14,13 +14,27 @@
  *   • `outra_tela`/`texto` não têm onde voar: no-op (a janela mostra o link "abrir <tela>").
  *   • UM anel por vez: um novo voo tira o anel anterior; sair da tela (unmount) limpa a classe e todos os relógios.
  *   • `prefers-reduced-motion`: rola sem animar (`behavior: "auto"`); o anel continua (só destaca, parado — o CSS zera a animação).
+ *   • ALVO MAIS ALTO QUE O ROLADOR (uma seção aberta inteira): centralizar cortaria o título e o anel nas duas pontas. Então o CABEÇALHO da seção
+ *     (`[data-corvo-cabecalho]`) vai ao topo, com um respiro, e é ele quem leva o anel. Sem cabeçalho, o próprio alvo vai ao topo.
+ *   • ANEL CORTADO: o anel é um outline para FORA do alvo; se o alvo está rente à borda de um ancestral com overflow hidden/auto, o hook troca para
+ *     o anel POR DENTRO (`.corvo-anel-dentro`, styles.css) — a mesma cor e o mesmo tracejado, só que dentro da caixa do alvo.
+ *   • FOCO: depois do voo o foco vai para o campo-alvo (`preventScroll`: não interrompe a rolagem suave). Sem campo que aceite foco (leitor: tudo
+ *     desabilitado), o foco fica onde está e a janela, ao fechar, o devolve ao botão do corvo (`CorvoJanela`, `foco.ts`).
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { AlvoCorvo } from "@/lib/corvo/alvos";
+import { focarNoAlvo } from "./foco";
 
 /** Quanto tempo o anel âmbar fica no campo (desenho §5.4: ~3 s). */
 export const ANEL_MS = 3000;
 const CLASSE_ANEL = "corvo-anel";
+const CLASSE_ANEL_DENTRO = "corvo-anel-dentro";
+/** Folga que o anel de FORA pede em volta do alvo: o maior offset do pulso (9 px) + o traço (2,5 px). Menos que isso até a borda do ancestral = cortaria. */
+export const FOLGA_ANEL_PX = 12;
+/** Respiro entre o topo do rolador e o cabeçalho levado ao topo: cabe o anel de fora (FOLGA_ANEL_PX) e sobra um pouco. */
+export const RESPIRO_TOPO_PX = 16;
+/** O cabeçalho (linha com o título) do acordeão de uma seção — marcado em `CabecalhoSecao` (as 2 famílias de seção usam o mesmo). */
+const SELETOR_CABECALHO = "[data-corvo-cabecalho]";
 /** Chaves de alvo/seção são `[a-z0-9_]`: qualquer outra coisa não vira seletor (nada de injeção em `querySelector`); cada chave é validada SOZINHA. */
 const CHAVE_SEGURA = /^[A-Za-z0-9_-]+$/;
 
@@ -39,6 +53,41 @@ function achar(raizes: ParentNode[], seletor: string): HTMLElement | null {
   return null;
 }
 
+/** `overflow` que corta o que passa da caixa (hidden/clip/auto/scroll). Vazio = estilo não calculado (sem layout): não corta. */
+const corta = (overflow: string) => overflow !== "" && overflow !== "visible";
+
+/**
+ * O anel de fora seria cortado? Sobe do alvo até o rolador (ou até o Sheet, para quem mora fora dele — o rodapé) e olha cada ancestral que corta
+ * (`overflow` ≠ visible): se a distância da caixa do alvo à borda interna dele é menor que `FOLGA_ANEL_PX`, sim. O rolador só conta no eixo X: no Y a
+ * rolagem do voo é quem dá o espaço (alvo ao centro / cabeçalho com respiro).
+ */
+export function anelSeriaCortado(alvo: HTMLElement, rolador: HTMLElement | null): boolean {
+  const a = alvo.getBoundingClientRect();
+  for (let anc = alvo.parentElement; anc; anc = anc.parentElement) {
+    const eRolador = anc === rolador;
+    const cs = getComputedStyle(anc);
+    const cortaX = corta(cs.overflowX);
+    const cortaY = corta(cs.overflowY) && !eRolador;
+    if ((cortaX || cortaY) && anc.clientWidth > 0 && anc.clientHeight > 0) { // sem caixa medida (ainda não pintou / sem layout): nada a comparar
+      const r = anc.getBoundingClientRect();
+      const esq = r.left + anc.clientLeft;
+      const topo = r.top + anc.clientTop;
+      const dir = esq + anc.clientWidth;
+      const base = topo + anc.clientHeight;
+      if (cortaX && (a.left - esq < FOLGA_ANEL_PX || dir - a.right < FOLGA_ANEL_PX)) return true;
+      if (cortaY && (a.top - topo < FOLGA_ANEL_PX || base - a.bottom < FOLGA_ANEL_PX)) return true;
+    }
+    if (eRolador || anc.getAttribute("role") === "dialog") break; // acima disso é o Sheet: não corta o anel
+  }
+  return false;
+}
+
+/** O alvo não cabe no rolador (com a folga do anel dos dois lados): centralizar cortaria as duas pontas. */
+export function ehMaisAltoQueORolador(alvo: HTMLElement, rolador: HTMLElement): boolean {
+  if (rolador.clientHeight <= 0) return false; // rolador sem altura medida (sem layout): não há como dizer que o alvo não cabe
+  return alvo.getBoundingClientRect().height + 2 * FOLGA_ANEL_PX > rolador.clientHeight;
+}
+
 export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alvo: AlvoCorvo) => void; voando: boolean } {
   const [voando, setVoando] = useState(false);
   // O Sheet re-renderiza a cada tecla e `abrirSecao` não é estável: o voo usa sempre o último, sem mudar a identidade de `voarAte`.
@@ -52,7 +101,10 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
 
   const tirarAnel = useCallback(() => {
     if (relogio.current !== null) { clearTimeout(relogio.current); relogio.current = null; }
-    comAnel.current?.classList.remove(CLASSE_ANEL);
+    if (comAnel.current) {
+      comAnel.current.classList.remove(CLASSE_ANEL, CLASSE_ANEL_DENTRO);
+      comAnel.current.style.removeProperty("scroll-margin-top");
+    }
     comAnel.current = null;
   }, []);
 
@@ -93,13 +145,24 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
         raizes.push(escopo);
         raizes.push(escopo.closest('[role="dialog"]') ?? escopo.ownerDocument); // sem Sheet em volta (tela em página): a página inteira
       }
-      const alvoEl = (chave != null ? achar(raizes, `[data-corvo-alvo="${chave}"]`) : null) ?? (secao != null ? achar(raizes, `[data-secao="${secao}"]`) : null);
-      if (!alvoEl) return; // a seção não existe neste card, ou ainda não pintou: silêncio
+      const achado = (chave != null ? achar(raizes, `[data-corvo-alvo="${chave}"]`) : null) ?? (secao != null ? achar(raizes, `[data-secao="${secao}"]`) : null);
+      if (!achado) return; // a seção não existe neste card, ou ainda não pintou: silêncio
+
+      // alvo mais alto que o rolador (seção inteira aberta): o cabeçalho vai ao topo e leva o anel; senão o alvo vai ao centro
+      let alvoEl = achado;
+      let bloco: ScrollLogicalPosition = "center";
+      if (escopo && escopo.contains(achado) && ehMaisAltoQueORolador(achado, escopo)) {
+        bloco = "start";
+        alvoEl = achado.querySelector<HTMLElement>(SELETOR_CABECALHO) ?? achado;
+        alvoEl.style.scrollMarginTop = `${RESPIRO_TOPO_PX}px`;
+      }
 
       const reduzido = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-      alvoEl.scrollIntoView?.({ block: "center", behavior: reduzido ? "auto" : "smooth" });
+      alvoEl.scrollIntoView?.({ block: bloco, behavior: reduzido ? "auto" : "smooth" });
       alvoEl.classList.add(CLASSE_ANEL);
+      if (anelSeriaCortado(alvoEl, escopo)) alvoEl.classList.add(CLASSE_ANEL_DENTRO);
       comAnel.current = alvoEl;
+      focarNoAlvo(alvoEl); // sem rolar: a rolagem suave acima segue até o fim
       setVoando(true);
       relogio.current = setTimeout(() => {
         relogio.current = null;

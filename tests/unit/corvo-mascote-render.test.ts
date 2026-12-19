@@ -16,7 +16,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { act, createElement, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { act, createElement, Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,7 +32,13 @@ import { BALAO_MS, CorvoMascote } from "@/components/planejamento/planejamento-d
 import {
   CorvoJanela, TEXTO_AGORA_NAO, TEXTO_FECHAR, TEXTO_MOVER_A_MAO, TEXTO_NOTA_SILENCIADO, TEXTO_SEGUIR_PARA, TEXTO_SEM_DESTINO, TEXTO_SIM, TEXTO_VAZIO,
 } from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
-import { ANEL_MS, useVooDoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
+import {
+  ANEL_MS, FOLGA_ANEL_PX, RESPIRO_TOPO_PX, anelSeriaCortado, ehMaisAltoQueORolador, useVooDoCorvo,
+} from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
+import * as TextosDaJanela from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
+import { focavelDe } from "@/components/planejamento/planejamento-detail/corvo/foco";
+import { CabecalhoSecao } from "@/components/planejamento/planejamento-detail/CabecalhoSecao";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { PedidoSecaoContext, proximoPedido, usePedidoAbertura, type PedidoSecao } from "@/components/planejamento/planejamento-detail/secoes-abertas";
 import {
@@ -62,8 +68,10 @@ afterEach(async () => {
   el?.remove();
   root = null; el = null;
   document.body.textContent = "";
-  vi.useRealTimers();
+  // ORDEM: primeiro os globais, depois o relógio. O `stubGlobal` guarda como "original" o que havia NA HORA — com o relógio falso ligado, o rAF falso; se o
+  // relógio real voltasse antes, o `unstubAllGlobals` reinstalaria esse rAF falso e nenhum teste seguinte com rAF de verdade (foco do voo) andaria.
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 const clicar = async (e: Element) => { await act(async () => { (e as HTMLElement).click(); }); };
 const doc = () => document.body;
@@ -205,13 +213,18 @@ describe("CorvoMascote — botão, contador e balão", () => {
     expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).toMatch(/max-w-\[calc\(100vw-2rem\)\]/);
   });
 
-  it("não cobre a barra de ações nem o que está embaixo: o invólucro deixa o mouse passar (só o botão e o balão recebem clique) e fica abaixo do Dialog (z-50)", async () => {
+  it("não cobre a barra de ações nem o que está embaixo: o invólucro e o BALÃO deixam o mouse/toque passar (SÓ o botão recebe clique) e fica abaixo do Dialog (z-50)", async () => {
     const { c } = await montar(mascote({ balao: "Oi" }));
     const raiz = c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
     expect(raiz).toMatch(/pointer-events-none/);
     expect(raiz).toMatch(/\bz-10\b/);
     expect(botaoCorvo(c).getAttribute("class")).toMatch(/pointer-events-auto/);
-    expect(c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).toMatch(/pointer-events-auto/);
+    // revisão do desenho, item 5: o balão cobre campos e cabeçalhos por 6 s (no celular ocupa a largura toda) — não pode engolir o toque no que está embaixo
+    const balao = c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+    expect(balao).toMatch(/\bpointer-events-none\b/);
+    expect(balao).not.toMatch(/pointer-events-auto/);
+    // e ele some sozinho / ao clicar no corvo: nada nele precisa receber clique (sem botão, link ou campo dentro)
+    expect(c.querySelector('[data-testid="corvo-balao"]')!.querySelector("button, a, input, select, textarea, [role=button], [tabindex]")).toBeNull();
   });
 
   it("className de fora é mesclado depois dos padrões (a T5 pode ajustar a posição)", async () => {
@@ -763,6 +776,179 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     expect(m.c.querySelector('[data-testid="campo-real"]')!.classList.contains("corvo-anel")).toBe(true);
   });
 
+  // ── revisão do desenho, itens 1 e 3 ───────────────────────────────────────────────────────────────────────────────────
+  // happy-dom não calcula layout: as medidas (caixa, clientHeight) entram por stub; o `overflow` vem do `style` inline (o `getComputedStyle` dele o devolve).
+  const caixa = (e: Element, l: number, t: number, w: number, h: number) => {
+    (e as HTMLElement).getBoundingClientRect = () => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h, x: l, y: t, toJSON() {} }) as DOMRect;
+  };
+  const medida = (e: Element, o: Partial<Record<"clientWidth" | "clientHeight" | "clientLeft" | "clientTop", number>>) => {
+    for (const [k, v] of Object.entries(o)) Object.defineProperty(e, k, { configurable: true, value: v });
+  };
+  const cortar = (e: HTMLElement, v = "hidden") => { e.style.overflowX = v; e.style.overflowY = v; };
+  const SECAO_INTEIRA: AlvoCorvo = { tipo: "secao", secao: "desenvolvimento", alvo: "" };
+  const comCabecalho = (t: { q: (id: string) => HTMLElement }) => {
+    const cab = document.createElement("div");
+    cab.setAttribute("data-corvo-cabecalho", ""); cab.textContent = "2. Desenvolvimento";
+    t.q("sec-dev").prepend(cab);
+    return cab;
+  };
+
+  it("[1] alvo MAIS ALTO que o rolador (seção inteira aberta): o TÍTULO vai ao TOPO com respiro e é ele quem leva o anel — não o centro da seção, que cortaria as duas pontas", async () => {
+    const t = await montarPalco();
+    const cab = comCabecalho(t);
+    medida(t.q("rolavel"), { clientHeight: 600 });
+    caixa(t.q("sec-dev"), 0, 0, 400, 1500);
+    await t.voar(SECAO_INTEIRA);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(cab);
+    expect(cab.classList.contains("corvo-anel")).toBe(true);
+    expect(t.q("sec-dev").classList.contains("corvo-anel")).toBe(false);
+    expect(cab.style.scrollMarginTop).toBe(`${RESPIRO_TOPO_PX}px`);
+    expect(RESPIRO_TOPO_PX).toBeGreaterThan(FOLGA_ANEL_PX); // o respiro cabe o anel de fora (2,5 px de traço + o pulso de até 9 px)
+    await avancar(ANEL_MS);
+    expect(cab.classList.contains("corvo-anel")).toBe(false);
+    expect(cab.style.scrollMarginTop).toBe(""); // o respiro some junto com o anel (nada fica no DOM do Sheet)
+  });
+
+  it("[1] alvo que CABE no rolador: continua indo ao CENTRO e o anel fica no próprio alvo (sem cabeçalho, sem respiro)", async () => {
+    const t = await montarPalco();
+    const cab = comCabecalho(t);
+    medida(t.q("rolavel"), { clientHeight: 600 });
+    caixa(t.q("sec-dev"), 0, 0, 400, 300);
+    await t.voar(SECAO_INTEIRA);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(t.q("sec-dev"));
+    expect(t.q("sec-dev").classList.contains("corvo-anel")).toBe(true);
+    expect(cab.classList.contains("corvo-anel")).toBe(false);
+    expect(t.q("sec-dev").style.scrollMarginTop).toBe("");
+  });
+
+  it("[1] a fronteira é a folga do anel dos DOIS lados: altura + 2×FOLGA_ANEL_PX = rolador ainda cabe; 1 px a mais, não", async () => {
+    for (const [extra, bloco] of [[0, "center"], [1, "start"]] as const) {
+      scrollIntoView.mockClear();
+      const t = await montarPalco();
+      medida(t.q("rolavel"), { clientHeight: 600 });
+      caixa(t.q("sec-dev"), 0, 0, 400, 600 - 2 * FOLGA_ANEL_PX + extra);
+      await t.voar(SECAO_INTEIRA);
+      expect(scrollIntoView, `+${extra} px`).toHaveBeenCalledWith({ block: bloco, behavior: "smooth" });
+      await act(async () => root!.unmount()); el!.remove(); root = null;
+    }
+  });
+
+  it("[1] seção alta SEM cabeçalho marcado: o próprio alvo vai ao topo (e leva o anel); rolador sem altura medida não decide nada (centro)", async () => {
+    const t = await montarPalco();
+    medida(t.q("rolavel"), { clientHeight: 600 });
+    caixa(t.q("sec-dev"), 0, 0, 400, 1500);
+    await t.voar(SECAO_INTEIRA);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(t.q("sec-dev"));
+    expect(t.q("sec-dev").classList.contains("corvo-anel")).toBe(true);
+    await act(async () => root!.unmount()); el!.remove(); root = null;
+
+    scrollIntoView.mockClear();
+    const sem = await montarPalco();
+    caixa(sem.q("sec-dev"), 0, 0, 400, 1500); // rolador com clientHeight 0 (sem layout)
+    await sem.voar(SECAO_INTEIRA);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+  });
+
+  it("[1] um 2º voo e o unmount tiram o anel E o respiro do cabeçalho do 1º voo", async () => {
+    const t = await montarPalco();
+    const cab = comCabecalho(t);
+    medida(t.q("rolavel"), { clientHeight: 600 });
+    caixa(t.q("sec-dev"), 0, 0, 400, 1500);
+    await t.voar(SECAO_INTEIRA);
+    expect(cab.style.scrollMarginTop).toBe(`${RESPIRO_TOPO_PX}px`);
+    await t.voar({ tipo: "botao", secao: "preco", alvo: "servico_aprovado" });
+    expect(cab.classList.contains("corvo-anel")).toBe(false);
+    expect(cab.style.scrollMarginTop).toBe("");
+    expect(t.q("botao-preco").classList.contains("corvo-anel")).toBe(true);
+
+    await t.voar(SECAO_INTEIRA);
+    expect(cab.style.scrollMarginTop).toBe(`${RESPIRO_TOPO_PX}px`);
+    await act(async () => root!.unmount());
+    expect(cab.classList.contains("corvo-anel")).toBe(false);
+    expect(cab.style.scrollMarginTop).toBe("");
+  });
+
+  it("[3] alvo RENTE à borda de uma caixa que corta (overflow hidden: PecaTesteSecao `data-trilha`, MiniExplosaoBloco): o anel vai POR DENTRO e as duas classes saem no fim", async () => {
+    const t = await montarPalco();
+    const cortante = t.q("sec-dev"), campo = t.q("campo");
+    cortar(cortante);
+    medida(cortante, { clientWidth: 400, clientHeight: 200 });
+    caixa(cortante, 100, 50, 400, 200);
+    caixa(campo, 100, 60, 400, 40); // encosta nas bordas esquerda e direita
+    await t.voar(A_CAMPO);
+    expect(campo.classList.contains("corvo-anel")).toBe(true);
+    expect(campo.classList.contains("corvo-anel-dentro")).toBe(true);
+    await avancar(ANEL_MS);
+    expect(campo.classList.contains("corvo-anel")).toBe(false);
+    expect(campo.classList.contains("corvo-anel-dentro")).toBe(false);
+  });
+
+  it("[3] com folga suficiente (≥ FOLGA_ANEL_PX) o anel fica POR FORA; 1 px a menos e já troca — esquerda, direita, topo e base", async () => {
+    // [esquerda, topo, largura, altura] do campo dentro da caixa (100,50,400×200)
+    const casos: Array<[string, [number, number, number, number], boolean]> = [
+      ["folga exata nos 4 lados", [100 + FOLGA_ANEL_PX, 50 + FOLGA_ANEL_PX, 400 - 2 * FOLGA_ANEL_PX, 200 - 2 * FOLGA_ANEL_PX], false],
+      ["1 px a menos à esquerda", [100 + FOLGA_ANEL_PX - 1, 50 + FOLGA_ANEL_PX, 400 - 2 * FOLGA_ANEL_PX + 1, 200 - 2 * FOLGA_ANEL_PX], true],
+      ["1 px a menos à direita", [100 + FOLGA_ANEL_PX, 50 + FOLGA_ANEL_PX, 400 - 2 * FOLGA_ANEL_PX + 1, 200 - 2 * FOLGA_ANEL_PX], true],
+      ["1 px a menos no topo", [100 + FOLGA_ANEL_PX, 50 + FOLGA_ANEL_PX - 1, 400 - 2 * FOLGA_ANEL_PX, 200 - 2 * FOLGA_ANEL_PX + 1], true],
+      ["1 px a menos na base", [100 + FOLGA_ANEL_PX, 50 + FOLGA_ANEL_PX, 400 - 2 * FOLGA_ANEL_PX, 200 - 2 * FOLGA_ANEL_PX + 1], true],
+    ];
+    for (const [nome, [l, tp, w, h], dentro] of casos) {
+      const t = await montarPalco();
+      cortar(t.q("sec-dev"));
+      medida(t.q("sec-dev"), { clientWidth: 400, clientHeight: 200 });
+      caixa(t.q("sec-dev"), 100, 50, 400, 200);
+      caixa(t.q("campo"), l, tp, w, h);
+      await t.voar(A_CAMPO);
+      expect(t.q("campo").classList.contains("corvo-anel-dentro"), nome).toBe(dentro);
+      await act(async () => root!.unmount()); el!.remove(); root = null;
+    }
+  });
+
+  it("[3] só conta o que CORTA: ancestral com overflow visible, ou sem caixa medida, nunca troca o anel; a borda do próprio alvo não é a do ancestral", async () => {
+    const t = await montarPalco();
+    medida(t.q("sec-dev"), { clientWidth: 400, clientHeight: 200 });
+    caixa(t.q("sec-dev"), 100, 50, 400, 200);
+    caixa(t.q("campo"), 100, 60, 400, 40); // rente, mas o ancestral não corta
+    await t.voar(A_CAMPO);
+    expect(t.q("campo").classList.contains("corvo-anel-dentro")).toBe(false);
+    await avancar(ANEL_MS);
+
+    cortar(t.q("sec-dev")); // corta, mas sem caixa medida (clientWidth 0 = ainda não pintou)
+    medida(t.q("sec-dev"), { clientWidth: 0, clientHeight: 0 });
+    await t.voar(A_CAMPO);
+    expect(t.q("campo").classList.contains("corvo-anel-dentro")).toBe(false);
+  });
+
+  it("[3] o ROLADOR só corta no eixo X (no Y a rolagem do voo dá o espaço); acima do Sheet (role=dialog) nada conta", async () => {
+    const t = await montarPalco();
+    const rol = t.q("rolavel"), campo = t.q("campo");
+    cortar(rol, "auto");
+    medida(rol, { clientWidth: 400, clientHeight: 500 });
+    caixa(rol, 100, 50, 400, 500);
+    caixa(t.q("sec-dev"), 100, 50, 400, 500);
+    caixa(campo, 150, 50, 100, 40); // colado no TOPO do rolador, longe das laterais
+    await t.voar(A_CAMPO);
+    expect(campo.classList.contains("corvo-anel-dentro")).toBe(false);
+    await avancar(ANEL_MS);
+
+    caixa(campo, 100, 200, 100, 40); // colado na lateral ESQUERDA do rolador
+    await t.voar(A_CAMPO);
+    expect(campo.classList.contains("corvo-anel-dentro")).toBe(true);
+    await avancar(ANEL_MS);
+
+    // o que está ACIMA do role=dialog (o body, o container da página) não corta o anel de um campo do Sheet
+    caixa(campo, 150, 200, 100, 40);
+    cortar(t.c as HTMLElement);
+    medida(t.c, { clientWidth: 400, clientHeight: 500 });
+    caixa(t.c, 150, 200, 100, 40);
+    await t.voar(A_CAMPO);
+    expect(campo.classList.contains("corvo-anel-dentro")).toBe(false);
+  });
+
   it("voarAte tem identidade estável entre renders (o Sheet re-renderiza a cada tecla)", async () => {
     const t = await montarPalco();
     const a = t.api.atual!.voarAte;
@@ -797,18 +983,385 @@ describe("fonte — tema, movimento reduzido e regras do repo", () => {
     const css = ler("src/styles.css");
     const claro = css.slice(css.indexOf(":root {"), css.indexOf("\n.dark {"));
     const escuro = css.slice(css.indexOf("\n.dark {"));
-    for (const t of ["--corvo:", "--corvo-sheen:", "--corvo-bico:"]) {
+    // `--corvo-anel` (revisão do desenho, item 6): o anel NÃO usa mais o `--warning` cru — no claro ele tem só ~2:1 (o teste de contraste abaixo confere o ≥ 3:1)
+    for (const t of ["--corvo:", "--corvo-sheen:", "--corvo-bico:", "--corvo-anel:"]) {
       expect(claro, `claro ${t}`).toContain(t);
       expect(escuro, `escuro ${t}`).toContain(t);
     }
     expect(css).toMatch(/@keyframes corvo-bob/);
-    expect(css).toMatch(/@keyframes corvo-anel/);
-    expect(css).toMatch(/\.corvo-anel\s*\{[^}]*outline:\s*2\.5px dashed var\(--warning\)/);
-    expect(css).toMatch(/outline-offset:\s*6px/);
+    expect(css).toMatch(/@keyframes corvo-anel\b/);
+    expect(css).toMatch(/@keyframes corvo-anel-dentro/);
+    const anel = css.match(/\n\.corvo-anel\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(anel).toMatch(/outline:\s*2\.5px dashed var\(--corvo-anel\)/);
+    expect(anel).not.toMatch(/var\(--warning\)/);
+    expect(anel).toMatch(/outline-offset:\s*6px/);
+    // anel POR DENTRO (item 3): mesmo traço e mesma cor, offset negativo, animação própria (o pulso de fora sairia da caixa)
+    const dentro = css.match(/\.corvo-anel\.corvo-anel-dentro\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(dentro).toMatch(/outline-offset:\s*-\d+px/);
+    expect(dentro).toMatch(/animation-name:\s*corvo-anel-dentro/);
+    expect(css.match(/@keyframes corvo-anel-dentro\s*\{[\s\S]*?\n\}/)?.[0] ?? "").toMatch(/outline-offset:\s*-\d+px/);
     const rm = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(rm).toMatch(/\.corvo-anel/);
+    expect(rm).toMatch(/\.corvo-anel\b/);
+    expect(rm).toMatch(/\.corvo-anel\.corvo-anel-dentro/); // o anel por dentro também fica parado (a regra mais específica ganharia do `.corvo-anel`)
     expect(rm).toMatch(/\.corvo-bob/);
     expect(rm).toMatch(/animation:\s*none/);
     expect(rm).not.toMatch(/outline:\s*none/); // só some o movimento, o destaque fica
+  });
+
+  // ── revisão do desenho, item 6: contraste do anel (WCAG 1.4.11, componente gráfico: ≥ 3:1) nos dois temas ─────────────────────────
+  // A conta sai dos TOKENS de `styles.css` (nada de número copiado): oklch → oklab → sRGB linear → luminância; `color-mix(in oklab, A p%, B)` = mistura em oklab.
+  // Valores medidos em 18/dez (anotados no relatório): CLARO 3,28 (accent) · 3,48 (secondary) · 3,53 (muted) · 3,73 (background) · 3,90 (card/popover);
+  // com o `--warning` cru eram 1,70–2,03. ESCURO (o `--warning` já passa) 6,74 (accent) … 9,57 (background).
+  describe("contraste do anel contra as superfícies do tema", () => {
+    type Lab = [number, number, number];
+    const css = ler("src/styles.css");
+    const bloco = (inicio: string, fim: string | null) => css.slice(css.indexOf(inicio), fim ? css.indexOf(fim) : undefined);
+    const temas = { claro: bloco(":root {", "\n.dark {"), escuro: bloco("\n.dark {", null) };
+    const oklch = (L: number, C: number, h: number): Lab => [L, C * Math.cos((h * Math.PI) / 180), C * Math.sin((h * Math.PI) / 180)];
+    const linear = ([L, a, b]: Lab) => {
+      const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+      const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+      const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+      return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+    };
+    const luz = (c: Lab) => { const [r, g, b] = linear(c).map((x) => Math.min(1, Math.max(0, x))); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const razao = (a: Lab, b: Lab) => { const [x, y] = [luz(a), luz(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const token = (tema: string, nome: string): string => {
+      const m = tema.match(new RegExp(`\\n\\s*--${nome}:\\s*([^;]+);`));
+      expect(m, `--${nome} existe no tema`).not.toBeNull();
+      return m![1].trim();
+    };
+    const cor = (tema: string, nome: string): Lab => {
+      const v = token(tema, nome);
+      const o = v.match(/^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\)$/);
+      expect(o, `--${nome} é oklch(L C h): ${v}`).not.toBeNull();
+      return oklch(Number(o![1]), Number(o![2]), Number(o![3]));
+    };
+    /** Resolve `--corvo-anel`: `var(--warning)` ou `color-mix(in oklab, var(--A) p%, var(--B))`. */
+    const anel = (tema: string): Lab => {
+      const v = token(tema, "corvo-anel");
+      if (v === "var(--warning)") return cor(tema, "warning");
+      const m = v.match(/^color-mix\(in oklab,\s*var\(--([\w-]+)\)\s+(\d+)%,\s*var\(--([\w-]+)\)\)$/);
+      expect(m, `--corvo-anel só pode ser var(--warning) ou color-mix(in oklab, var(--x) N%, var(--y)): ${v}`).not.toBeNull();
+      const [a, b, p] = [cor(tema, m![1]), cor(tema, m![3]), Number(m![2]) / 100];
+      return a.map((x, i) => x * p + b[i] * (1 - p)) as Lab;
+    };
+    const SUPERFICIES = ["background", "card", "popover", "muted", "secondary", "accent"];
+
+    for (const nome of ["claro", "escuro"] as const) {
+      it(`${nome}: o anel tem ≥ 3:1 contra ${SUPERFICIES.join(", ")}`, () => {
+        const medidas = SUPERFICIES.map((s) => [s, razao(anel(temas[nome]), cor(temas[nome], s))] as const);
+        for (const [s, r] of medidas) expect(r, `${nome} × ${s}: ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+      });
+    }
+
+    it("o teste enxerga o problema de antes: o `--warning` cru NÃO chega a 3:1 no tema claro (senão o token novo seria à toa)", () => {
+      const pior = Math.min(...SUPERFICIES.map((s) => razao(cor(temas.claro, "warning"), cor(temas.claro, s))));
+      expect(pior).toBeLessThan(3);
+    });
+  });
+});
+
+// ═══════════════════════════ revisão do desenho (18/dez): foco do teclado, lista longa, celular ═══════════════════════════
+// happy-dom NÃO tem layout: o que depende de medida (rodapé fixo de verdade, 360 px) é provado pela ESTRUTURA/classes que o navegador usa para isso;
+// o foco, ao contrário, é comportamento do DOM e é provado de verdade (Radix + happy-dom).
+const esperar = async (ms = 60) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Espera uma condição (a máquina é carregada: um tempo fixo curto vira falha à toa). */
+const esperarAte = async (cond: () => boolean, limite = 2000) => {
+  for (let t = 0; t < limite && !cond(); t += 20) await esperar(20);
+};
+const ativo = () => document.activeElement as HTMLElement | null;
+const textoAtivo = () => (ativo()?.textContent ?? "").trim();
+const botaoDoCorvo = () => document.querySelector<HTMLElement>('[data-testid="corvo-botao"]');
+const esc = async () => { await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await esperar(); };
+
+describe("CorvoJanela — onde fica o foco (itens 2 e 4)", () => {
+  const itensCampo = [item("a", { label: "Item A" }), item("b", { label: "Item B" })];
+
+  it("[4] abre com o foco na AÇÃO PRINCIPAL (Sim), nunca em 'Silenciar' (um Enter sem querer silenciaria o corvo)", async () => {
+    await montar(janela({ fala: fala({ blocos: [bloco("destino", itensCampo)] }) }));
+    await esperar();
+    expect(textoAtivo()).toBe(TEXTO_SIM);
+    expect(textoAtivo()).not.toBe(TEXTO_SILENCIAR);
+  });
+
+  it("[4] 'Sim' → o foco vai ao 1º item que LEVA a algum lugar (pula o item só-texto); sem nenhum, ao link 'abrir <tela>'; sem nada clicável, a 'Fechar'", async () => {
+    const m = await montar(janela({ fala: fala({ blocos: [bloco("destino", [item("t", { label: "Só texto", alvo: A_TEXTO }), ...itensCampo])] }) }));
+    await clicar(botao(TEXTO_SIM)!); await esperar();
+    expect(textoAtivo()).toBe("Item A");
+
+    await m.rerender(janela({ aberta: false })); await esperar();
+    await m.rerender(janela({ fala: fala({ blocos: [bloco("destino", [item("o", { label: "CQ liberado", alvo: A_OUTRA })])] }) }));
+    await clicar(botao(TEXTO_SIM)!); await esperar();
+    expect(textoAtivo()).toBe("abrir Expedição");
+
+    await m.rerender(janela({ aberta: false })); await esperar();
+    await m.rerender(janela({ fala: fala({ blocos: [bloco("destino", [item("t", { label: "Só texto", alvo: A_TEXTO })])] }) }));
+    await clicar(botao(TEXTO_SIM)!); await esperar();
+    expect(textoAtivo()).toBe(TEXTO_FECHAR);
+  });
+
+  it("[4] a cada troca de passo o foco acompanha (o botão em foco some junto): escolher → 1º destino; escolha feita → 1º item; 'trocar destino' → 1º destino", async () => {
+    const d = destinos([dest("prova", { label: "Prova", faltando: ["a"] }), dest("aprovado", { label: "Aprovado", faltando: ["a", "b"] })]);
+    const f = fala({ precisaEscolher: true, blocos: [bloco("destino", itensCampo)] });
+    const base = { destinos: d, fala: f };
+    const m = await montar(janela({ ...base }));
+    await clicar(botao(TEXTO_SIM)!); await esperar();
+    expect(doc().querySelector('[data-testid="corvo-janela"]')!.getAttribute("data-passo")).toBe("escolher");
+    expect(ativo()?.getAttribute("data-testid")).toBe("corvo-destino");
+    expect(textoAtivo()).toContain("Prova");
+    // o pai grava a escolha e devolve `destinoEscolhido` + uma fala que não precisa mais escolher
+    await m.rerender(janela({ ...base, destinoEscolhido: "prova", fala: fala({ precisaEscolher: false, blocos: [bloco("destino", itensCampo)] }) })); await esperar();
+    expect(doc().querySelector('[data-testid="corvo-janela"]')!.getAttribute("data-passo")).toBe("2");
+    expect(textoAtivo()).toBe("Item A");
+    await clicar(botao(TEXTO_TROCAR_DESTINO)!); await esperar();
+    expect(doc().querySelector('[data-testid="corvo-janela"]')!.getAttribute("data-passo")).toBe("escolher");
+    expect(ativo()?.getAttribute("data-testid")).toBe("corvo-destino");
+  });
+
+  it("[4] por cima de um Dialog/Sheet já aberto (o foco do Sheet é PRENDIDO): o Sheet não puxa o foco de volta — 'Sim' fica com ele", async () => {
+    const saida = vi.fn();
+    await montar(createElement(Dialog, { open: true },
+      createElement(DialogContent, null,
+        createElement(DialogTitle, null, "Sheet"), createElement(DialogDescription, null, "x"),
+        createElement("button", { type: "button", "data-testid": "do-sheet" }, "botão do Sheet"),
+        createElement(CorvoJanela, propsJanela({ onFechar: saida })))));
+    await esperar(120);
+    expect(textoAtivo()).toBe(TEXTO_SIM);
+    // e continua preso na janela do corvo, não no Sheet que está embaixo
+    expect(ativo()!.closest('[data-testid="corvo-janela"]')).not.toBeNull();
+  });
+
+  // ── fechar: o foco não pode cair no BODY ──────────────────────────────────────────────────────────────────────────
+  function Controlada({ desabilitado = false, comAjuda = true }: { desabilitado?: boolean; comAjuda?: boolean }) {
+    const [aberta, setAberta] = useState(true);
+    const scopeRef = useRef<HTMLDivElement>(null);
+    const { voarAte } = useVooDoCorvo({ scopeRef: scopeRef as RefObject<HTMLElement | null>, abrirSecao: () => {} });
+    return createElement(Fragment, null,
+      createElement(CorvoMascote, propsMascote({ onAbrir: () => setAberta(true) })),
+      createElement("div", { ref: scopeRef },
+        createElement("div", { "data-corvo-alvo": "data_desenho_tecnico", "data-testid": "alvo" },
+          // o "i" de ajuda (BotaoNavegacao: role=button + tabindex) vem ANTES do campo, como no rótulo dos campos do Sheet
+          comAjuda ? createElement("span", { role: "button", tabIndex: 0, "data-testid": "ajuda" }, "i") : null,
+          // `disabled` direto no input: o happy-dom não propaga o `<fieldset disabled>` para `:disabled` (o navegador propaga)
+          createElement("input", { "data-testid": "campo", disabled: desabilitado }))),
+      createElement(CorvoJanela, propsJanela({
+        aberta, onFechar: () => setAberta(false), fala: fala({ blocos: [bloco("destino", [item("data_desenho_tecnico", { label: "Data Desenho Técnico" })])] }),
+        onIrAte: (i: ItemFala) => voarAte(i.alvo),
+      })));
+  }
+
+  it("[2] 'Agora não' → o foco volta ao botão do corvo (não ao BODY)", async () => {
+    await montar(createElement(Controlada));
+    await esperar();
+    await clicar(botao(TEXTO_AGORA_NAO)!); await esperar();
+    expect(doc().querySelector('[data-testid="corvo-janela"]')).toBeNull();
+    expect(ativo()).toBe(botaoDoCorvo());
+  });
+
+  it("[2] Esc, 'Fechar' e o X do diálogo também devolvem o foco ao corvo", async () => {
+    await montar(createElement(Controlada));
+    await esperar();
+    await esc();
+    expect(doc().querySelector('[data-testid="corvo-janela"]')).toBeNull();
+    expect(ativo()).toBe(botaoDoCorvo());
+
+    await clicar(botaoDoCorvo()!); await esperar(); // reabre (passo 1) …
+    await clicar(botao(TEXTO_SIM)!); await esperar();
+    await clicar(botao(TEXTO_FECHAR)!); await esperar();
+    expect(ativo()).toBe(botaoDoCorvo());
+
+    await clicar(botaoDoCorvo()!); await esperar();
+    await clicar(doc().querySelector<HTMLElement>('[role="dialog"] > button')!); await esperar(); // o X (DialogPrimitive.Close)
+    expect(doc().querySelector('[data-testid="corvo-janela"]')).toBeNull();
+    expect(ativo()).toBe(botaoDoCorvo());
+  });
+
+  it("[2] item clicado → o voo leva o foco ao CAMPO (o campo, não o 'i' de ajuda que vem antes dele no DOM) e o corvo não o rouba de volta", async () => {
+    await montar(createElement(Controlada));
+    await esperar();
+    await clicar(botao(TEXTO_SIM)!); await esperar();
+    await clicar(botao("Data Desenho Técnico")!);
+    const campo = doc().querySelector('[data-testid="campo"]');
+    await esperarAte(() => ativo() === campo); // 2 quadros do voo + o relógio do Radix
+    expect(ativo()).toBe(campo);
+    await esperar(100); // e nada depois o tira de lá (o relógio de fechar do Radix já passou)
+    expect(ativo()).toBe(campo);
+  });
+
+  it("[2] campo que não aceita foco (quem só VÊ o card: tudo desabilitado) → o foco fica no corvo, não no BODY", async () => {
+    await montar(createElement(Controlada, { desabilitado: true, comAjuda: false }));
+    await esperar();
+    await clicar(botao(TEXTO_SIM)!); await esperar();
+    await clicar(botao("Data Desenho Técnico")!);
+    await esperarAte(() => doc().querySelector('[data-testid="corvo-janela"]') === null);
+    await esperar(200); // o voo já tentou (2 quadros) e não achou onde focar
+    expect(ativo()).toBe(botaoDoCorvo());
+  });
+
+  it("[2] se o foco já está num campo quando o Radix termina de fechar (o voo foi mais rápido que a animação), a janela NÃO o rouba — e sem campo ela devolve ao corvo", async () => {
+    vi.useFakeTimers();
+    await montar(createElement(Controlada));
+    await avancar(50);
+    await act(async () => { botao(TEXTO_AGORA_NAO)!.click(); }); // fecha; o relógio do Radix (setTimeout 0) fica pendente
+    expect(doc().querySelector('[data-testid="corvo-janela"]')).toBeNull();
+    doc().querySelector<HTMLElement>('[data-testid="campo"]')!.focus(); // o voo chegou antes do fim da animação de saída
+    await avancar(50);
+    expect(ativo()).toBe(doc().querySelector('[data-testid="campo"]'));
+
+    // contraprova: sem ninguém com o foco no fim do relógio, o foco volta ao corvo
+    await act(async () => { botaoDoCorvo()!.click(); }); await avancar(50);
+    await act(async () => { botao(TEXTO_AGORA_NAO)!.click(); });
+    await avancar(50);
+    expect(ativo()).toBe(botaoDoCorvo());
+  });
+
+  it("[2] sem o botão do corvo na tela (nada para onde voltar) não quebra", async () => {
+    await montar(janela());
+    await esperar();
+    await clicar(botao(TEXTO_AGORA_NAO)!);
+    await esperar();
+  });
+});
+
+describe("CorvoJanela — lista longa e celular (itens 7 e 8)", () => {
+  const muitos = Array.from({ length: 14 }, (_, n) => item(`campo_${n}`, { label: `Campo ${n}` }));
+  const lista = fala({ blocos: [bloco("destino", muitos)] });
+  const dialogo = () => doc().querySelector<HTMLElement>('[role="dialog"]')!;
+  /** Sobe de `e` até o diálogo conferindo que NADA no caminho rola ou corta (só os `contents` que não têm caixa). */
+  const caminhoParado = (e: HTMLElement) => {
+    for (let a = e.parentElement; a && a !== dialogo(); a = a.parentElement) expect(a.className, `${a.tagName}.${a.className}`).toMatch(/\bcontents\b/);
+  };
+
+  it("[7] lista longa: SÓ o corpo rola — cabeçalho e rodapé (Silenciar, Fechar, a nota) são filhos diretos da grade do diálogo e ficam parados", async () => {
+    await emPasso2({ fala: lista, silenciado: true });
+    const d = dialogo();
+    expect(d.className).toMatch(/grid-rows-\[auto_minmax\(0,1fr\)_auto\]/);
+    expect(d.className).toMatch(/\boverflow-hidden\b/);
+    expect(d.className).not.toMatch(/overflow-y-auto/); // o diálogo inteiro NÃO rola (o padrão do shadcn, que rolaria o rodapé junto)
+    expect(d.className).toMatch(/max-h-\[90dvh\]/);
+
+    const corpo = doc().querySelector<HTMLElement>('[data-testid="corvo-item"]')!.closest<HTMLElement>('[class*="overflow-y-auto"]')!;
+    expect(corpo).not.toBeNull();
+    expect(corpo.className).toMatch(/\bmin-h-0\b/); // sem isto a linha 1fr não encolhe e o corpo não rola
+    expect(corpo.querySelectorAll('[data-testid="corvo-item"]')).toHaveLength(14);
+
+    const rodape = botao(TEXTO_VOLTAR_FALAR)!.parentElement!;
+    const cabecalho = d.querySelector<HTMLElement>("h2")!.closest<HTMLElement>("div.flex-col")!; // o DialogHeader
+    for (const parado of [rodape, cabecalho]) {
+      expect(parado.closest('[class*="overflow-y-auto"]'), "fora do corpo que rola").toBeNull();
+      expect(corpo.contains(parado)).toBe(false);
+      caminhoParado(parado);
+    }
+    expect(rodape.contains(botao(TEXTO_FECHAR))).toBe(true);
+    const nota = doc().querySelector('[data-testid="corvo-nota-silencio"]')!;
+    expect(rodape.contains(nota)).toBe(true); // quem acabou de clicar em Silenciar vê a confirmação sem rolar a lista
+    expect(corpo.contains(nota)).toBe(false);
+  });
+
+  it("[7] o mesmo no passo de escolher o destino (lista longa de colunas)", async () => {
+    const muitosDestinos = destinos(Array.from({ length: 12 }, (_, n) => dest(`c${n}`, { label: `Coluna ${n}`, faltando: ["a"] })));
+    await emPasso2({ fala: fala({ precisaEscolher: true }), destinos: muitosDestinos });
+    const corpo = doc().querySelector<HTMLElement>('[data-testid="corvo-destino"]')!.closest<HTMLElement>('[class*="overflow-y-auto"]')!;
+    expect(corpo).not.toBeNull();
+    expect(corpo.querySelectorAll('[data-testid="corvo-destino"]')).toHaveLength(12);
+    expect(botao(TEXTO_SILENCIAR)!.closest('[class*="overflow-y-auto"]')).toBeNull();
+    caminhoParado(botao(TEXTO_SILENCIAR)!.parentElement!);
+  });
+
+  it("[7] o corpo tem folga (p-1 -m-1) para o `ring-2` do destino atual e o anel de foco não serem cortados pelo overflow", async () => {
+    const d = destinos([dest("a", { label: "A", faltando: ["x"] }), dest("b", { label: "B", faltando: ["x"] })]);
+    await emPasso2({ fala: fala({ precisaEscolher: true }), destinos: d, destinoEscolhido: "a" });
+    const corpo = doc().querySelector<HTMLElement>('[data-testid="corvo-destino"]')!.closest<HTMLElement>('[class*="overflow-y-auto"]')!;
+    expect(corpo.className).toMatch(/(^|\s)p-1(\s|$)/);
+    expect(corpo.className).toMatch(/(^|\s)-m-1(\s|$)/);
+    expect(doc().querySelector('[data-testid="corvo-destino"]')!.className).toMatch(/ring-2/); // o que a folga protege
+  });
+
+  it("[7] passo 1 (sem corpo): o cabeçalho ocupa as 2 linhas de cima — o rodapé não cai na linha do meio e não sobra uma 3ª linha vazia; nos outros passos volta ao normal", async () => {
+    const m = await montar(janela({ fala: lista }));
+    const cabecalho = () => dialogo().querySelector<HTMLElement>("h2")!.closest<HTMLElement>("div.flex-col")!;
+    expect(cabecalho().className).toMatch(/\brow-span-2\b/);
+    expect(dialogo().querySelector('[class*="overflow-y-auto"]')).toBeNull(); // não há corpo
+    await clicar(botao(TEXTO_SIM)!);
+    expect(cabecalho().className).not.toMatch(/row-span-2/);
+    expect(m.c).toBeTruthy();
+  });
+
+  it("[8] celular: o título não passa por baixo do X (cabeçalho com pr-8: o X fica a 16 px da borda e tem 16 px de largura)", async () => {
+    await montar(janela());
+    const linha = dialogo().querySelector("h2")!.closest<HTMLElement>("div.flex.items-center")!;
+    expect(linha.className).toMatch(/\bpr-8\b/);
+    const x = dialogo().querySelector<HTMLElement>(":scope > button")!; // DialogPrimitive.Close
+    expect(x.className).toMatch(/\bright-4\b/);
+  });
+
+  it("[8] celular: alvo de toque de 44 px (min-h-11) no nome do item, no link 'abrir <tela>' e no destino", async () => {
+    await emPasso2({ fala: fala({ blocos: [bloco("destino", [item("a", { label: "Item A" }), item("o", { label: "CQ", alvo: A_OUTRA })])] }) });
+    expect(botao("Item A")!.className).toMatch(/max-md:min-h-11/);
+    const link = dialogo().querySelector<HTMLElement>("a")!;
+    expect(link.textContent).toBe("abrir Expedição");
+    expect(link.className).toMatch(/max-md:min-h-11/);
+    expect(link.className).toMatch(/\binline-flex\b/); // `min-h` num link em linha não vale: precisa de caixa
+    // a bolinha acompanha a linha de 44 px (a 1ª linha do item cresce no celular)
+    expect(doc().querySelector('[data-testid="corvo-item"] > span')!.className).toMatch(/max-md:h-11/);
+  });
+
+  it("[8] celular: o destino também tem 44 px", async () => {
+    await emPasso2({ fala: fala({ precisaEscolher: true }), destinos: destinos([dest("p", { label: "Prova", faltando: ["a"] })]) });
+    expect(doc().querySelector('[data-testid="corvo-destino"]')!.className).toMatch(/max-md:min-h-11/);
+  });
+
+  it("[8] UM texto só para computador e celular: nada na janela diz 'clique' nem 'toque'", async () => {
+    for (const [nome, v] of Object.entries(TextosDaJanela)) if (typeof v === "string") expect(v, nome).not.toMatch(/\b(clique|cliquem|toque|toquem)\b/i);
+    expect(TextosDaJanela.TEXTO_LISTA_SUB).toMatch(/^Escolha um item/);
+    const dois = fala({ blocos: [bloco("explosao", [item("a")], "Para enviar à Explosão"), bloco("destino", [item("b")])] });
+    await emPasso2({ fala: dois });
+    expect(dialogo().textContent).toContain(TextosDaJanela.TEXTO_LISTA_SUB);
+    expect(dialogo().textContent).not.toMatch(/\b(clique|toque)\b/i);
+  });
+});
+
+describe("CabecalhoSecao — a marca que o voo usa para levar o TÍTULO ao topo (item 1)", () => {
+  it("o cabeçalho carrega `data-corvo-cabecalho` (a linha inteira: título, número e selo)", async () => {
+    const { c } = await montar(createElement(CabecalhoSecao, { aberto: true, onAlternar: () => {}, titulo: "Desenvolvimento", numero: 2 }));
+    const marca = c.querySelector("[data-corvo-cabecalho]")!;
+    expect(marca).not.toBeNull();
+    expect(marca.textContent).toContain("Desenvolvimento");
+    expect(c.querySelectorAll("[data-corvo-cabecalho]")).toHaveLength(1);
+  });
+
+  it("as 2 famílias de seção do Sheet (`Secao` e `SecaoBom`, as que têm `data-secao`) usam esse mesmo cabeçalho — e o voo procura exatamente essa marca", () => {
+    for (const rel of ["src/components/planejamento/planejamento-detail/campos.tsx", "src/components/planejamento/planejamento-detail/ficha/secoes/SecaoBom.tsx"]) {
+      const f = semComentarios(ler(rel));
+      expect(f, rel).toMatch(/<CabecalhoSecao\b/);
+      expect(f, rel).toMatch(/data-secao=\{id\}/);
+    }
+    expect(ler(`${DIR_CORVO}/useVooDoCorvo.ts`)).toContain('"[data-corvo-cabecalho]"');
+  });
+});
+
+describe("focavelDe — quem recebe o foco dentro do alvo (item 2)", () => {
+  const monta = (html: string) => { const d = document.createElement("div"); d.innerHTML = html; document.body.appendChild(d); return d; };
+
+  it("o campo (input/select/textarea) vence o 'i' de ajuda (role=button) que vem ANTES dele; sem campo, o botão; sem botão, o resto", () => {
+    expect(focavelDe(monta('<span role="button" tabindex="0" id="aj">i</span><input id="in">'))!.id).toBe("in");
+    expect(focavelDe(monta('<span role="button" tabindex="0" id="aj">i</span><textarea id="ta"></textarea>'))!.id).toBe("ta");
+    expect(focavelDe(monta('<span role="button" tabindex="0" id="aj">i</span><button id="bt">Escolher</button>'))!.id).toBe("bt");
+    expect(focavelDe(monta('<p>texto</p><span role="button" tabindex="0" id="aj">i</span>'))!.id).toBe("aj");
+    expect(focavelDe(monta('<a href="/x" id="lk">abrir</a>'))!.id).toBe("lk");
+  });
+
+  it("o próprio alvo vale se for o controle; um wrapper com tabindex não ganha do campo que está dentro dele", () => {
+    const d = monta('<input id="in">');
+    expect(focavelDe(d.querySelector<HTMLElement>("#in")!)!.id).toBe("in");
+    expect(focavelDe(monta('<div tabindex="0" id="w"><input id="in"></div>').querySelector<HTMLElement>("#w")!)!.id).toBe("in");
+  });
+
+  it("não escolhe o que a pessoa não vê nem alcança: desabilitado, aria-hidden, tabindex=-1 (o <select> espelho do Radix), hidden", () => {
+    expect(focavelDe(monta('<input id="x" disabled>'))).toBeNull();
+    expect(focavelDe(monta('<select id="espelho" tabindex="-1" aria-hidden="true"></select><button id="gatilho">Escolher</button>'))!.id).toBe("gatilho");
+    expect(focavelDe(monta('<input type="hidden" id="h"><span role="button" tabindex="0" aria-disabled="true">i</span>'))).toBeNull();
+    expect(focavelDe(monta("<p>só texto</p>"))).toBeNull();
   });
 });
