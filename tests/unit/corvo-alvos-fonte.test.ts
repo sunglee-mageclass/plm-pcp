@@ -242,7 +242,7 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(bloco).toMatch(/fichaVisivel,/);
     expect(bloco).toMatch(/fonteExplosao,/);
     expect(bloco).toMatch(/gradeIndisponivel,/);
-    expect(bloco).toMatch(/relendo: modeloFetching \|\| \(ficha\.habilitada && ficha\.dados\.bomFetching\),/);
+    expect(bloco).toMatch(/relendo: modeloFetching \|\| \(ficha\.habilitada && \(ficha\.dados\.bomFetching \|\| ficha\.dados\.condicoesFetching\)\),/);
     // a fonte da Explosão usa as MESMAS contas da tela (gate da etapa, lista pronta, erro de carga) — nada recalculado
     expect(plan).toMatch(/const fonteExplosao = fonteExplosaoDe\(\{[\s\S]*?gateOk: gateEnvio\.ok, gateCarregando: gateEnvio\.carregando,[\s\S]*?listaCalculada: ficha\.carregado && gradeCompradoPronta && requisitosExplosaoProntos,[\s\S]*?falhou: gradeComprado\.gradeModeloError/);
     expect(plan).toMatch(/<CorvoMascote[\s\S]*?conferencia=\{corvo\.fala\.conferencia\}/);

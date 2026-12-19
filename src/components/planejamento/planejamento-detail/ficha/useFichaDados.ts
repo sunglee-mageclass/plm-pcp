@@ -444,6 +444,7 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
     cadData: qCad.data,
     /** F3.3 — condições do kanban carregadas (selos: sem isto só o informativo — nunca "falta" no escuro). */
     condicoesProntas: qCondicoes.isSuccess,
+    condicoesFetching: qCondicoes.isFetching, // só para o corvo esperar a releitura depois do Salvar (fora do `bomFetching`, que segura a hidratação)
     /** Só leitura (corvo): a leitura das condições da ficha falhou (a última tentativa). Não muda nenhum comportamento da ficha. */
     condicoesErro,
     /** Só leitura (corvo): alguma leitura da ficha (catálogos, BOM ou CAD) falhou na última tentativa. O corvo só olha isto com a ficha ainda NÃO carregada. */

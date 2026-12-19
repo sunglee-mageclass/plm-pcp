@@ -1992,7 +1992,7 @@ function PlanejamentoDetailConteudo({
     fonteExplosao,
     gradeIndisponivel,
     // depois do Salvar o corvo espera o card e a ficha serem relidos (além das condições, que o hook já observa)
-    relendo: modeloFetching || (ficha.habilitada && ficha.dados.bomFetching),
+    relendo: modeloFetching || (ficha.habilitada && (ficha.dados.bomFetching || ficha.dados.condicoesFetching)),
   });
   // O voo só roda no CLIQUE de um item da janela (que já se fechou antes de chamar `onIrAte`).
   const { voarAte } = useVooDoCorvo({ scopeRef: colabScopeRef, abrirSecao });
