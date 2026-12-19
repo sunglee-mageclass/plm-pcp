@@ -1,16 +1,20 @@
 -- Lacrado (Task 4): "Lacrado" aparece como STATUS no Exportar e no Relatorio. E so EXIBICAO: a verdade segue sendo o booleano modelos.lacrado (botao
 -- Fechar/Reabrir); status_planejamento NAO ganha 5o valor e NADA gravado muda. Card lacrado e NAO reprovado mostra "Lacrado"; reprovado vence (o lacre fica,
--- o rotulo e Reprovado). Espelho TS: src/lib/status-planejamento.ts (statusExibido/rotuloStatusExibido/STATUS_EXIBIDO); anti-drift em
+-- o rotulo e Reprovado) e "reprovado" vale pelas DUAS colunas (status_planejamento OU status_desenvolvimento = a regra do gate, public._modelo_eh_reprovado, a mesma de
+-- statusExibido/ehReprovadoNoGate no TS e de fechar_lacrado). Sem o lacre o rotulo NAO muda (so o card lacrado ganha a regra nova). Espelho TS: src/lib/status-planejamento.ts (statusExibido/rotuloStatusExibido/STATUS_EXIBIDO); anti-drift em
 -- tests/integration/lacrado-status.test.ts. Desenho: docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md.
 -- GERADO por troca de texto EXATA sobre o pg_get_functiondef vivo (nunca editar a mao). SO CATALOGO (2 CREATE OR REPLACE; nenhuma trava de tabela, nada em
--- auth/storage/realtime): qualquer hora, sem horario calmo. Nao depende da 470000/480000: so le modelos.lacrado, que vem da 20261230110000 (esta e construida POR CIMA dela).
---   * _exportar_produtos_core(uuid,text,text,text[],text[],integer,integer): o ramo WHEN 'status_planejamento' vira CASE WHEN (r.mo).lacrado IS TRUE AND status
---     <> 'reprovado' THEN 'Lacrado' ELSE <o CASE de hoje> END. O ramo WHEN 'lacrado' (coluna Sim/Nao) NAO muda. Nivel 2 repete o nivel 1 (mesmo r.mo).
---     md5 ANTES 894a159441e3bfad6049488c86a03575 -> DEPOIS 8f1865eb5d823d6b7a28a0173c2e72d5.
---   * _relatorio_dim_sql(text): no eixo etapa_planejamento o subselect passa a devolver a chave crua 'lacrado' para o card lacrado nao reprovado e o
---     CASE x.v ganha WHEN 'lacrado' THEN 'Lacrado'. A CHAVE CRUA muda nesses cards (era aprovado/planejado/...): o Relatorio agrupa Lacrado a parte.
+-- auth/storage/realtime): qualquer hora, sem horario calmo. Nao depende da 470000/480000: so le modelos.lacrado, que vem da 20261230110000 (esta e construida POR CIMA dela),
+-- e chama o helper _modelo_eh_reprovado (20261103130000_mod_reprovado_check; EXECUTE so de funcao DEFINER: as 2 funcoes daqui rodam como DEFINER/no nucleo DEFINER do Relatorio).
+--   * _exportar_produtos_core(uuid,text,text,text[],text[],integer,integer): o ramo WHEN 'status_planejamento' vira CASE WHEN lacrado E
+--     _modelo_eh_reprovado(status_desenvolvimento, status_planejamento) THEN 'Reprovado' WHEN lacrado THEN 'Lacrado' ELSE <o CASE de hoje> END. O ramo WHEN 'lacrado' (coluna Sim/Nao) NAO muda. Nivel 2 repete o nivel 1 (mesmo r.mo).
+--     A linha do produto FECHADO tambem ganha a chave reservada '_lacrado': true no meta (com OU sem a coluna Lacrado escolhida; a tela le o lacre daqui); produto aberto NAO ganha a
+--     chave (a saida dele fica igual a de antes) e a chave nao e coluna (fora de 'colunas', como _modelo_id/_rev).
+--     md5 ANTES 894a159441e3bfad6049488c86a03575 -> DEPOIS 7f0f4c48aefd69d9f6420fd5bf391bd1.
+--   * _relatorio_dim_sql(text): no eixo etapa_planejamento o subselect passa a devolver a chave crua 'reprovado' para o card lacrado reprovado (pelas 2 colunas), 'lacrado' para o lacrado
+--     nao reprovado, e o CASE x.v ganha WHEN 'lacrado' THEN 'Lacrado'. A CHAVE CRUA muda nesses cards (era aprovado/planejado/...): o Relatorio agrupa Lacrado a parte.
 --     Quem le a chave: so o agrupamento do motor (nenhum filtro salvo usa a etapa; src/lib/relatorio/catalogo.ts so lista o eixo). Efeito a registrar no Manual:
---     o card lacrado deixa de contar em "Em desenvolvimento"/"Aprovado" nesse eixo. md5 ANTES aee3188d0a3de18534c84d529df8e911 -> DEPOIS d3db7743eb4f0acd2b646a30015e1b59.
+--     o card lacrado deixa de contar em "Em desenvolvimento"/"Aprovado" nesse eixo. md5 ANTES aee3188d0a3de18534c84d529df8e911 -> DEPOIS e9b91b8f360ac4cd5db72ee61e5492b1.
 -- Guarda: cada funcao tem de estar no ANTES ou no DEPOIS desta migration (idempotente: 2a vez = no-op); texto desconhecido = P0001 'lacrado500_dep: ...' e
 -- NADA muda; se estiver no texto de ANTES da 20261230110000 a mensagem manda aplica-la primeiro. Reaplicar o _down da 20261230110000 (status_lacrado_molde) com
 -- esta viva e recusado pela guarda dele (LIFO: rode o _down desta antes). Volta: supabase/rollback/20261231500000_lacrado_status_exportar_relatorio_down.sql.
@@ -24,9 +28,14 @@ DECLARE
   r record;
   v text;
 BEGIN
+  -- o helper do "reprovado" (20261103130000): a copia local tem o texto sem os comentarios (9e0f976a), a producao o texto oficial com as 4 linhas de comentario (aa2a5c16)
+  v := md5(pg_get_functiondef(to_regprocedure('public._modelo_eh_reprovado(text,text)')));
+  IF v IS NULL OR v NOT IN ('9e0f976a4b8c00d0102516f1c3e4b4de', 'aa2a5c1672a70f0316660cb3c5f86f23') THEN
+    RAISE EXCEPTION 'lacrado500_dep: _modelo_eh_reprovado ausente ou com texto desconhecido (md5 %) - aplique a 20261103130000_mod_reprovado_check antes (nada foi mudado)', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
+  END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', '8f1865eb5d823d6b7a28a0173c2e72d5', 'd98c7e5862b8b51cfcf6c4eaa9da29ab'),
-      ('public._relatorio_dim_sql(text)', 'aee3188d0a3de18534c84d529df8e911', 'd3db7743eb4f0acd2b646a30015e1b59', '6f090bc8f3b44279667605e6a95b6a79')
+      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', '7f0f4c48aefd69d9f6420fd5bf391bd1', 'd98c7e5862b8b51cfcf6c4eaa9da29ab'),
+      ('public._relatorio_dim_sql(text)', 'aee3188d0a3de18534c84d529df8e911', 'e9b91b8f360ac4cd5db72ee61e5492b1', '6f090bc8f3b44279667605e6a95b6a79')
     ) AS f(sig, antes, depois, antes_slm)
   LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
@@ -436,7 +445,7 @@ BEGIN
         WHEN 'lancado' THEN to_jsonb(CASE WHEN (r.mo).lancado IS TRUE THEN 'Sim' ELSE 'Não' END)
         WHEN 'lancamento' THEN to_jsonb(nullif(btrim(coalesce((r.mo).semana, '')), ''))
         -- status do planejamento com o nome da tela (valor fora da lista = initcap), lacrado Sim ou Nao, molde aparado (vazio = null)
-        WHEN 'status_planejamento' THEN to_jsonb(CASE WHEN (r.mo).lacrado IS TRUE AND lower(btrim(coalesce((r.mo).status_planejamento,''))) <> 'reprovado' THEN 'Lacrado' ELSE CASE coalesce(nullif(btrim(coalesce((r.mo).status_planejamento,'')),''),'em_planejamento') WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento' WHEN 'aprovado' THEN 'Aprovado' WHEN 'reprovado' THEN 'Reprovado' ELSE initcap(replace(btrim((r.mo).status_planejamento),'_',' ')) END END)
+        WHEN 'status_planejamento' THEN to_jsonb(CASE WHEN (r.mo).lacrado IS TRUE AND public._modelo_eh_reprovado((r.mo).status_desenvolvimento,(r.mo).status_planejamento) THEN 'Reprovado' WHEN (r.mo).lacrado IS TRUE THEN 'Lacrado' ELSE CASE coalesce(nullif(btrim(coalesce((r.mo).status_planejamento,'')),''),'em_planejamento') WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento' WHEN 'aprovado' THEN 'Aprovado' WHEN 'reprovado' THEN 'Reprovado' ELSE initcap(replace(btrim((r.mo).status_planejamento),'_',' ')) END END)
         WHEN 'lacrado' THEN to_jsonb(CASE WHEN (r.mo).lacrado IS TRUE THEN 'Sim' ELSE 'Não' END)
         WHEN 'molde' THEN to_jsonb(nullif(btrim(coalesce((r.mo).molde, '')), ''))
         WHEN 'status_cq' THEN to_jsonb(v_fl ->> 'cq')
@@ -463,7 +472,8 @@ BEGIN
     -- chaves RESERVADAS (editavel): so no nivel 1; NAO entram em v_campos (catalogo) nem em v_pai (que alimenta os niveis 2/3)
     v_meta := jsonb_build_object('_modelo_id', (r.mo).id, '_rev', (r.mo).rev,
                                  '_origem', coalesce((r.mo).origem, 'interno'), '_integracao_estado', r.ie,
-                                 '_keywords_proprio', nullif(btrim(coalesce((r.mo).keywords, '')), '')); -- keywords por produto (T2): o proprio do produto (null = herda); so reservada, fora de colunas
+                                 '_keywords_proprio', nullif(btrim(coalesce((r.mo).keywords, '')), '')) -- keywords por produto (T2): o proprio do produto (null = herda); so reservada, fora de colunas
+              || CASE WHEN (r.mo).lacrado IS TRUE THEN jsonb_build_object('_lacrado', true) ELSE '{}'::jsonb END; -- produto FECHADO: a tela le o lacre daqui, com ou sem a coluna Lacrado; so quando e verdadeiro (a linha do aberto sai como antes)
 
     -- grade (niveis SKU e cor): UMA leitura por produto -> {variante_numero: {tamanho: qtd}}. Planejada = modelo_grades.grades; real = cad_grades.grades_reais
     -- do CAD MAIS RECENTE do modelo (cad nao tem UNIQUE por modelo; mesmo criterio de v_fluxo). variante_numero = ordem da variante (= variante_ordem).
@@ -696,7 +706,7 @@ AS $function$
       $$SELECT x.v AS k, coalesce((SELECT s.lbl FROM kb s WHERE s.key = x.v LIMIT 1), initcap(replace(x.v, '_', ' '))) AS r, NULL::numeric AS pd FROM (SELECT nullif(btrim(coalesce(m.status_desenvolvimento, '')), '') AS v) x$$,
       $$— (sem etapa)$$]
     WHEN 'etapa_planejamento' THEN ARRAY[
-      $$SELECT x.v AS k, CASE x.v WHEN 'lacrado' THEN 'Lacrado' WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento' WHEN 'aprovado' THEN 'Aprovado' WHEN 'reprovado' THEN 'Reprovado' ELSE initcap(replace(x.v, '_', ' ')) END AS r, NULL::numeric AS pd FROM (SELECT CASE WHEN m.lacrado IS TRUE AND lower(btrim(coalesce(m.status_planejamento, ''))) <> 'reprovado' THEN 'lacrado' ELSE nullif(btrim(coalesce(m.status_planejamento, '')), '') END AS v) x$$,
+      $$SELECT x.v AS k, CASE x.v WHEN 'lacrado' THEN 'Lacrado' WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento' WHEN 'aprovado' THEN 'Aprovado' WHEN 'reprovado' THEN 'Reprovado' ELSE initcap(replace(x.v, '_', ' ')) END AS r, NULL::numeric AS pd FROM (SELECT CASE WHEN m.lacrado IS TRUE AND public._modelo_eh_reprovado(m.status_desenvolvimento, m.status_planejamento) THEN 'reprovado' WHEN m.lacrado IS TRUE THEN 'lacrado' ELSE nullif(btrim(coalesce(m.status_planejamento, '')), '') END AS v) x$$,
       $$— (sem etapa)$$]
     WHEN 'lancado' THEN ARRAY[
       $$SELECT CASE WHEN coalesce(m.lancado, false) THEN 'sim' ELSE 'nao' END AS k, CASE WHEN coalesce(m.lancado, false) THEN 'Sim' ELSE 'Não' END AS r, NULL::numeric AS pd$$,
@@ -786,8 +796,8 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '_exportar_produtos_core', '8f1865eb5d823d6b7a28a0173c2e72d5'),
-      ('public._relatorio_dim_sql(text)', '_relatorio_dim_sql', 'd3db7743eb4f0acd2b646a30015e1b59')
+      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '_exportar_produtos_core', '7f0f4c48aefd69d9f6420fd5bf391bd1'),
+      ('public._relatorio_dim_sql(text)', '_relatorio_dim_sql', 'e9b91b8f360ac4cd5db72ee61e5492b1')
     ) AS x(sig, nome, depois) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'lacrado500_pos: % fora do texto desta frente', r.sig USING ERRCODE = 'P0001';

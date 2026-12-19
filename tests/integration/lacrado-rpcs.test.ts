@@ -6,10 +6,13 @@
 import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import type { Client as PgClient } from "pg";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, dbUrl, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LACRADO_MIG, LACRADO_DOWN, LACRADO_DOWN_DROP, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado } from "./lacrado-helpers";
+import { LACRADO_MIG, LACRADO_DOWN, LACRADO_DOWN_DROP, LACRADO_ARQ, LACRADO_MD5, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado, voltaLacradoSePreciso } from "./lacrado-helpers";
 
+const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
 const FECHAR_CUSTO = "criacao_planejamento:fechar_custo";
@@ -475,6 +478,8 @@ describe.skipIf(!RODA)("Lacrado — colunas, RPCs e coluna só pela RPC (470000)
       expect(await objetos()).toEqual({ trg: 1, chk: 1, col: 2 });
       const id = await cardNovo(c);
       sucesso(await fechar(U.comChave, c, id, (await estado(c, id)).rev));
+      const id2 = await cardNovo(c); // 2º card fechado: o Salvar do Sheet (cabeçalho com lacrado:false) depois da volta
+      sucesso(await fechar(U.comChave, c, id2, (await estado(c, id2)).rev));
       // _down: RPCs somem, o gatilho fica neutro, colunas e valores ficam
       await aplicarArquivo(c, LACRADO_DOWN);
       for (const s of SIGS.slice(0, 4)) expect((await md5s(c))[s], s).toBeNull();
@@ -485,8 +490,15 @@ describe.skipIf(!RODA)("Lacrado — colunas, RPCs e coluna só pela RPC (470000)
       expect(neutro).toBeTruthy();
       expect(neutro).not.toBe(base["public.fn_lacrado_so_rpc()"]);
       // com o neutro o Sheet/aba antiga volta a poder gravar `lacrado` pelo cabeçalho e pela API (o comportamento de antes da frente)
-      expect((await chama(c, U.semChave, `UPDATE public.modelos SET lacrado = false, lacrado_em = NULL, lacrado_por_nome = NULL WHERE id = $1`, [id])).ok).toBe(true);
-      expect((await estado(c, id)).lacrado).toBe(false);
+      // (I1) reabrir pela coluna SÓ `lacrado` (sem zerar em/nome à mão): o neutro limpa o autor e a hora, senão o CHECK modelos_lacrado_aberto_sem_autor_chk dá 23514
+      const r1 = await chama(c, U.semChave, `UPDATE public.modelos SET lacrado = false WHERE id = $1`, [id]);
+      expect(r1.ok, r1.ok ? "" : `${(r1 as { code: string }).code}: ${(r1 as { msg: string }).msg}`).toBe(true);
+      expect(await estado(c, id)).toMatchObject({ lacrado: false, em: null, nome: null });
+      // (I1) o caminho do Sheet: salvar_card_planejamento com {lacrado:false} num card FECHADO passa depois da volta e deixa o card aberto e sem autor
+      expect(await estado(c, id2)).toMatchObject({ lacrado: true, nome: NOME_COM_CHAVE });
+      const r2 = await salvaHeader(U.semChave, c, id2, { nome: "LR volta", lacrado: false });
+      expect(r2.ok, r2.ok ? "" : `${(r2 as { code: string }).code}: ${(r2 as { msg: string }).msg}`).toBe(true);
+      expect(await estado(c, id2)).toMatchObject({ nomeCard: "LR volta", lacrado: false, em: null, nome: null });
       // 2ª vez = no-op
       await aplicarArquivo(c, LACRADO_DOWN);
       expect((await md5s(c))["public.fn_lacrado_so_rpc()"]).toBe(neutro);
@@ -611,6 +623,152 @@ describe.skipIf(!RODA)("Lacrado — colunas, RPCs e coluna só pela RPC (470000)
       const modelosAe = "public.modelos|AccessExclusiveLock";
       expect(antes.has(modelosAe) || novas.map(chave).includes(modelosAe), "modelos em AccessExclusiveLock").toBe(true);
       expect(novas.filter((t) => t.nsp === "public" && t.mode === "AccessExclusiveLock" && t.rel !== "modelos" && !/^(modelos_|pg_)/.test(t.rel ?? ""))).toEqual([]);
+    });
+  });
+  it("16) o _down da 470000 RECUSA com a 510000 viva: a guarda enxerga `lacrado_pedido_travado` (fn_lacrado_oc_item), nao so `lacrado_grade_travada`; LIFO (510000, 500000, 480000) libera", async () => {
+    await withTx(async (c) => {
+      await aplicaLacrado(c); // 469000 -> 510000, tudo vivo
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      const tenta = async (arq: string) => {
+        await c.query("SAVEPOINT lr_510");
+        try {
+          await aplicarArquivo(c, arq);
+          await c.query("RELEASE SAVEPOINT lr_510");
+          return null;
+        } catch (e) {
+          await c.query("ROLLBACK TO SAVEPOINT lr_510");
+          await c.query("RELEASE SAVEPOINT lr_510");
+          return { code: String((e as { code?: string }).code), msg: String((e as Error).message) };
+        }
+      };
+      expect(await lacradoViva(c, "510000")).toBe(true);
+      // tudo vivo: recusa e manda desfazer a 510000 primeiro (a ordem LIFO)
+      const e0 = await tenta(LACRADO_DOWN);
+      expect(e0).not.toBeNull();
+      expect(e0!.code).toBe("P0001");
+      expect(e0!.msg).toMatch(/^lacrado470_down: .*20261231510000_lacrado_trava_pedido_oc_down/);
+      expect(await lacradoViva(c, "470000")).toBe(true);
+
+      // DISCRIMINANTE: so a trava do PEDIDO da OC viva. FREIO da 480000 (fn_lacrado_grade passa-direto) e fn_lacrado_produto da 510000 trocada por um passa-direto
+      // (era a unica funcao `trg_aab_lacrado_*` da 510000 que cita `lacrado_grade_travada`): a guarda ANTIGA (so olhava essa frase) deixaria o _down passar e
+      // as RPCs de reabrir sumiriam com fn_lacrado_oc_item ainda travando o pedido de card lacrado.
+      await c.query("SAVEPOINT lr_so_pedido");
+      await aplicarArquivo(c, LACRADO_ARQ["480000"].down);
+      await c.query(`CREATE OR REPLACE FUNCTION public.fn_lacrado_produto() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $f$ BEGIN RETURN NEW; END; $f$`);
+      const viva = await um<{ so_pedido: boolean; sem_grade: boolean }>(
+        c,
+        `SELECT (SELECT bool_or(p.prosrc LIKE '%lacrado_pedido_travado%') FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\\_aab\\_lacrado\\_%') AS so_pedido,
+                NOT coalesce((SELECT bool_or(p.prosrc LIKE '%lacrado_grade_travada%') FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+                               WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\\_aab\\_lacrado\\_%' AND t.tgname <> 'trg_aab_lacrado_so_rpc'), false) AS sem_grade`,
+      );
+      expect(viva, "palco: so o pedido da OC segue travando").toEqual({ so_pedido: true, sem_grade: true });
+      const e1 = await tenta(LACRADO_DOWN);
+      expect(e1, "a guarda tem de enxergar fn_lacrado_oc_item").not.toBeNull();
+      expect(e1!.code).toBe("P0001");
+      expect(e1!.msg).toMatch(/^lacrado470_down: .*20261231510000_lacrado_trava_pedido_oc_down/);
+      expect(await lacradoViva(c, "470000"), "nada mudou").toBe(true);
+      await c.query("ROLLBACK TO SAVEPOINT lr_so_pedido");
+      await c.query("RELEASE SAVEPOINT lr_so_pedido");
+
+      // LIFO de verdade: 510000_down (e 500000, 480000) e so depois o da 470000 passa
+      await voltaLacradoSePreciso(c, "470000");
+      expect(await lacradoViva(c, "510000")).toBe(false);
+      expect(await lacradoViva(c, "480000")).toBe(false);
+      expect(await lacradoViva(c, "470000")).toBe(false);
+    });
+  });
+  it("18) o _down_drop da 480000 RECUSA com a 510000 viva (alguma outra funcao ainda cita _lacrado_card): depois do FREIO da 480000 recusa e NADA muda; so passa depois do FREIO da 510000 (LIFO)", async () => {
+    await withTx(async (c) => {
+      await aplicaLacrado(c); // 469000 -> 510000, tudo vivo
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      const tenta = async (arq: string) => {
+        await c.query("SAVEPOINT lr_dd480");
+        try {
+          await aplicarArquivo(c, arq);
+          await c.query("RELEASE SAVEPOINT lr_dd480");
+          return null;
+        } catch (e) {
+          await c.query("ROLLBACK TO SAVEPOINT lr_dd480");
+          await c.query("RELEASE SAVEPOINT lr_dd480");
+          return { code: String((e as { code?: string }).code), msg: String((e as Error).message) };
+        }
+      };
+      const existe = async (nome: string) => (await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = $1`, [nome])).n === "1";
+      // FREIO da 480000 (fn_lacrado_grade e a nova fn_lacrado_card_excluir viram passa-direto); a 510000 segue viva e ainda le _lacrado_card
+      await aplicarArquivo(c, LACRADO_ARQ["480000"].down);
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      expect(await lacradoViva(c, "510000")).toBe(true);
+      const e1 = await tenta(LACRADO_ARQ["480000"].downDrop!);
+      expect(e1, "a 510000 viva (fn_lacrado_produto cita _lacrado_card) tem de barrar o _down_drop da 480000").not.toBeNull();
+      expect(e1!.code).toBe("P0001");
+      expect(e1!.msg).toMatch(/^lacrado480_dd: .*_lacrado_card.*20261231510000_lacrado_trava_pedido_oc_down/);
+      // NADA mudou: as funcoes e o gatilho da 480000 seguem la
+      expect(await existe("_lacrado_card")).toBe(true);
+      expect(await existe("fn_lacrado_grade")).toBe(true);
+      expect(await existe("fn_lacrado_card_excluir")).toBe(true);
+      expect(
+        (await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('trg_aab_lacrado_grade', 'trg_aab_lacrado_card_excluir')`)).n,
+      ).toBe("2");
+      // LIFO: FREIO da 510000 (fn_lacrado_produto vira passa-direto e deixa de citar _lacrado_card) e agora o _down_drop da 480000 passa
+      await aplicarArquivo(c, LACRADO_ARQ["510000"].down);
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      expect(await tenta(LACRADO_ARQ["480000"].downDrop!)).toBeNull();
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      expect(await existe("_lacrado_card")).toBe(false);
+      expect(await existe("fn_lacrado_grade")).toBe(false);
+      expect(await existe("fn_lacrado_card_excluir")).toBe(false);
+      expect(
+        (await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('trg_aab_lacrado_grade', 'trg_aab_lacrado_card_excluir')`)).n,
+      ).toBe("0");
+    });
+  });
+  it("17) CADEIA INTEIRA: ida (469000 -> 510000) -> volta LIFO -> ida de novo = os MESMOS md5 de todas as funcoes; as guardas e as pos-condicoes dos arquivos (que conferem os md5 pinados) passam nos 2 sentidos; depois os _down_drop em ordem", async () => {
+    await withTx(async (c) => {
+      const funcoes = async (): Promise<Record<string, string>> =>
+        Object.fromEntries(
+          (
+            await c.query(
+              `SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS sig, md5(pg_get_functiondef(p.oid)) AS m FROM pg_proc p
+                WHERE p.pronamespace = 'public'::regnamespace
+                  AND (p.proname LIKE '%lacrado%' OR p.proname IN ('_exportar_produtos_core', '_relatorio_dim_sql', '_exige_delegacao_preco', 'fn_preco_perm_so_rpc'))
+                ORDER BY 1`,
+            )
+          ).rows.map((r) => [r.sig, r.m]),
+        );
+      const ids = ["469000", "470000", "480000", "500000", "510000"] as const;
+      const vivas = async () => {
+        const o: Record<string, boolean> = {};
+        for (const i of ids) o[i] = await lacradoViva(c, i); // uma consulta de cada vez no mesmo client
+        return o;
+      };
+      const md5Por = (fs: Record<string, string>, nome: string): string => fs[Object.keys(fs).find((k) => k.startsWith(nome + "("))!];
+      await voltaLacradoSePreciso(c); // ponto de partida: o "antes" da frente inteira
+      const antes = await funcoes();
+      expect(await vivas()).toEqual({ "469000": false, "470000": false, "480000": false, "500000": false, "510000": false });
+      await aplicaLacrado(c); // ida: cada arquivo confere o md5 que a anterior deixou (guarda) e o proprio (pos-condicao)
+      expect(await vivas()).toEqual({ "469000": true, "470000": true, "480000": true, "500000": true, "510000": true });
+      const ida1 = await funcoes();
+      await voltaLacradoSePreciso(c); // volta LIFO: 510000, 500000, 480000, 470000, 469000
+      expect(await vivas()).toEqual({ "469000": false, "470000": false, "480000": false, "500000": false, "510000": false });
+      const volta = await funcoes();
+      // as 4 funcoes que a frente TROCA voltam ao ANTES; as neutras (gatilhos) ficam com o md5 que o _down pina
+      expect(md5Por(volta, "_exportar_produtos_core")).toBe(LACRADO_MD5["public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)"].antes);
+      expect(md5Por(volta, "_relatorio_dim_sql")).toBe(LACRADO_MD5["public._relatorio_dim_sql(text)"].antes);
+      expect(md5Por(ida1, "_exportar_produtos_core")).toBe(LACRADO_MD5["public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)"].depois);
+      expect(md5Por(ida1, "_relatorio_dim_sql")).toBe(LACRADO_MD5["public._relatorio_dim_sql(text)"].depois);
+      const downs470 = readFileSync(RAIZ + LACRADO_ARQ["470000"].down, "utf8");
+      expect(downs470, "o neutro de fn_lacrado_so_rpc que o _down deixa e o que o arquivo pina").toContain(md5Por(volta, "fn_lacrado_so_rpc"));
+      await aplicaLacrado(c); // ida de novo (a guarda aceita os neutros que a volta deixou)
+      expect(await funcoes()).toEqual(ida1);
+      expect(ida1).not.toEqual(antes);
+      // _down_drop opcionais, DEPOIS e em ordem LIFO: 510000, 480000, 470000
+      await voltaLacradoSePreciso(c);
+      for (const id of ["510000", "480000", "470000"] as const) {
+        await aplicarArquivo(c, LACRADO_ARQ[id].downDrop!);
+        await c.query("SET LOCAL lock_timeout = '3s'");
+      }
+      const sobra = Object.keys(await funcoes()).filter((k) => /lacrado/.test(k));
+      expect(sobra, "nenhuma funcao da frente sobra depois dos 3 _down_drop").toEqual([]);
     });
   });
 });

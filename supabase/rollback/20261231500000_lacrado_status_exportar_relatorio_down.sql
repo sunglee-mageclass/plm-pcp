@@ -14,8 +14,8 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', '8f1865eb5d823d6b7a28a0173c2e72d5'),
-      ('public._relatorio_dim_sql(text)', 'aee3188d0a3de18534c84d529df8e911', 'd3db7743eb4f0acd2b646a30015e1b59')
+      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', '7f0f4c48aefd69d9f6420fd5bf391bd1'),
+      ('public._relatorio_dim_sql(text)', 'aee3188d0a3de18534c84d529df8e911', 'e9b91b8f360ac4cd5db72ee61e5492b1')
     ) AS f(sig, antes, depois)
   LOOP
     IF to_regprocedure(r.sig) IS NULL THEN

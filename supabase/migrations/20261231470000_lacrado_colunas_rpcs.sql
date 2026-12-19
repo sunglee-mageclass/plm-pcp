@@ -1,6 +1,6 @@
 -- Lacrado: botao Fechar/Reabrir por RPC, com permissao propria (Task 1 do plano docs/superpowers/plans/2026-12-18-lacrado-fechar-trava-grade.md;
 -- spec docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md). So DADOS + RPCs + "a coluna `lacrado` so muda pela RPC"; a trava da
--- grade e a 480000 e a chave de permissao com delegacao e a 490000.
+-- grade e a 480000 e a chave de permissao com delegacao e a 469000.
 --   (1) modelos.lacrado_em timestamptz NULL e modelos.lacrado_por_nome text NULL (nome em TEXTO, SEM FK: sobrevive a exclusao do usuario, como
 --       *_fechado_por_nome). CHECK "aberto nao tem autor": lacrado OR (em IS NULL AND por_nome IS NULL). SEM CHECK de par (D8): o lacrado ANTIGO
 --       (lacrado = true gravado antes desta frente) fica com data e nome nulos e aparece como "Fechado", sem nome inventado.
@@ -67,7 +67,7 @@ BEGIN
       ('public._fechar_lacrado_core(uuid,integer)',  '5a04984cfe186a004187b6fab3606fd4',   NULL::text),
       ('public._reabrir_lacrado_core(uuid)',         'f2264de02d78e2f97f0bde818ef93ba2',   NULL::text),
       ('public._lacrado_grade_canon(jsonb,integer)', '6ad90cef6e158cd27496ed42264379b8',   NULL::text),
-      ('public.fn_lacrado_so_rpc()',                 '77cf7c8fc6649cddcabb3f873b834893',     '422b23590a87790f6a68e1c56ee8dbd2')
+      ('public.fn_lacrado_so_rpc()',                 '77cf7c8fc6649cddcabb3f873b834893',     '63cf2b44b331577a374fff5e1b90e4c1')
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));

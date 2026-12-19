@@ -891,6 +891,72 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
       expect(await lacradoViva(c, "480000")).toBe(true);
     });
   });
+
+  it("10c) [pa] item de produto lacrado so ENTRA com qtd_total = soma da pedida (M4): avulso com a pedida igual a grade do card mas qtd_total 0 = lacrado_pedido_difere; com a soma certa entra", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      const b = await base(c);
+      const lac = await criaProduto(c, "pa", b); // card: 5+5 / 3+3 = 16 pecas
+      await lacra(c, lac.modelo);
+      const p = await palco(c, "pa", b, []);
+      const est = await estado(c, p);
+      const antes = await foto(c, p);
+      const cel = (n: number) => ({ pedida: n, recebida: 0, defeito: 0 });
+      const g = { "0": { "38|P": cel(5), "40|M": cel(5) }, "1": { "38|P": cel(3), "40|M": cel(3) } };
+      const avulso = (qtd: number): Item => ({ produto_acabado_id: lac.id, nome_produto: lac.nome, qtd_total: qtd, valor_unitario: 20, desconto_pct: 0, grade_proporcao: PROP, grade_detalhe: g, variantes: [] });
+      // o Salvar so confere soma = total quando o total e > 0: total 0 com a grade cheia passava; a trava fecha esse furo
+      pedidoDifere(await salvaOc(c, p, [...est, avulso(0)]), lac.nome);
+      expect(await foto(c, p)).toEqual(antes);
+      expect(await nItens(c, p)).toBe(3);
+      sucesso(await salvaOc(c, p, [...est, avulso(16)]));
+      expect(await nItens(c, p)).toBe(4);
+    });
+  });
+
+  for (const fam of FAMS) {
+    it(`21) [${fam}] excluir o CARD de produto lacrado que esta numa OC = 42501 lacrado_card_excluir (o modelo_id do produto e o item da OC ficam); lote com 1 lacrado recusa tudo; card aberto exclui; reaberto exclui; sem JWT exclui`, async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        const b = await base(c);
+        const p = await palco(c, fam, b, [1]); // 3 produtos na OC; so o card do 2o lacrado
+        const apaga = (user: string, ids: (string | null)[]) => chama(c, user, `DELETE FROM public.modelos WHERE id = ANY($1::uuid[]) RETURNING id AS r`, [ids]);
+        const cardExiste = async (m: string | null) => semJwt(c, async () => (await c.query(`SELECT 1 FROM public.modelos WHERE id = $1`, [m])).rowCount === 1);
+        const nomeCard = await semJwt(c, async () => (await um<{ nome: string }>(c, `SELECT nome FROM public.modelos WHERE id = $1`, [p.prods[1].modelo])).nome);
+        const itens0 = await foto(c, p);
+        const recusa = (r: Res) => {
+          const e = erro(r);
+          expect({ code: e.code, msg: e.msg, detail: e.detail, hint: e.hint }).toEqual({ code: "42501", msg: "lacrado_card_excluir", detail: NOME_LACRA, hint: nomeCard });
+        };
+        // 1 lacrado: recusa; o vinculo do produto NAO e zerado pela FK e o item da OC fica
+        recusa(await apaga(U.ed, [p.prods[1].modelo]));
+        expect(await cardExiste(p.prods[1].modelo)).toBe(true);
+        expect(await modeloDe(c, fam, p.prods[1].id)).toBe(p.prods[1].modelo);
+        expect(await foto(c, p)).toEqual(itens0);
+        // lote: o card aberto (0) + o lacrado (1) = recusa tudo; o aberto tambem fica
+        recusa(await apaga(U.ed, [p.prods[0].modelo, p.prods[1].modelo]));
+        expect(await cardExiste(p.prods[0].modelo)).toBe(true);
+        expect(await modeloDe(c, fam, p.prods[0].id)).toBe(p.prods[0].modelo);
+        // controle: o card ABERTO exclui sozinho (a FK solta o vinculo) e o item da OC fica
+        const ra = await apaga(U.ed, [p.prods[2].modelo]);
+        expect(ra.ok && ra.rows.length).toBe(1);
+        expect(await cardExiste(p.prods[2].modelo)).toBe(false);
+        expect(await modeloDe(c, fam, p.prods[2].id)).toBeNull();
+        expect(await foto(c, p)).toEqual(itens0);
+        // reaberto: exclui
+        await reabre(c, p.prods[1].modelo);
+        const rr = await apaga(U.ed, [p.prods[1].modelo]);
+        expect(rr.ok && rr.rows.length).toBe(1);
+        expect(await cardExiste(p.prods[1].modelo)).toBe(false);
+        expect(await modeloDe(c, fam, p.prods[1].id)).toBeNull();
+        expect(await foto(c, p)).toEqual(itens0);
+        // sem JWT (psql, migration): exclui ate o lacrado
+        await lacra(c, p.prods[0].modelo);
+        await semJwt(c, async () => c.query(`DELETE FROM public.modelos WHERE id = $1`, [p.prods[0].modelo]));
+        expect(await cardExiste(p.prods[0].modelo)).toBe(false);
+        expect(await modeloDe(c, fam, p.prods[0].id)).toBeNull();
+      });
+    });
+  }
 });
 
 // ─── apoio dos casos que repetem o mesmo palco (cada controle gasta o palco aberto) ───
