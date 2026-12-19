@@ -137,10 +137,11 @@ describe("fonte — a tela da OC multiproduto", () => {
     expect(it).not.toMatch(/\bstatus\b/);
   });
   it("a lista pega os produtos dos ITENS (coluna 'Produtos') e não filtra/embeda o cabeçalho por produto", () => {
-    expect(rota).toContain("itens:ocs_p_acabado_itens(id, ordem, nome_produto, status)");
+    // Lacrado (dez/2026): o embed dos itens também traz a quantidade e o lacre do card do produto (lista bloqueia Excluir com produto lacrado).
+    expect(rota).toContain("itens:ocs_p_acabado_itens(id, ordem, nome_produto, status, qtd_total, produto:produto_acabado_id(modelo:modelo_id(lacrado, lacrado_por_nome)))");
     expect(rota).toContain("textoProdutosDaOc");
     const lista = rota.slice(rota.indexOf("const SELECT_LISTA"), rota.indexOf("function OcPaPage"));
-    expect(lista).not.toContain("produto_acabado_id");
+    expect(lista.slice(0, lista.indexOf("itens:ocs_p_acabado_itens"))).not.toContain("produto_acabado_id"); // o cabeçalho não embeda/filtra por produto
     expect(lista).toContain('"id, numero, empresa_id,'); // o nome do produto NÃO é mais coluna do cabeçalho (só no embed dos itens)
   });
   it("o picker filtra pelo fornecedor e pelos ITENS (sem OC) e a tela só oferece 'Adicionar' com a OC não recebida", () => {

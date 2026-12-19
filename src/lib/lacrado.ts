@@ -394,3 +394,37 @@ export const TEXTO_REABRIR_LACRADO = {
   cancelar: "Cancelar",
   destrutivo: false,
 } as const;
+
+// ── Pedido da OC do produto COMPRADO com o produto lacrado (migration 20261231510000, D12 a D14) ────────────────────────────
+// O banco trava a PEDIDA e a quantidade total do item da OC cujo produto tem o card lacrado (`lacrado_pedido_travado`) e recusa um pedido que sairia
+// diferente da grade lacrada (`lacrado_pedido_difere`). Recebido, defeito, valores, desconto e o resto do item seguem livres. Textos e avisos da tela:
+
+/** Faixa do item da OC e texto da recusa do banco. Sem o nome (lacrado antigo): "…produto lacrado. Para mudar…". */
+export function textoPedidoLacrado(l: Pick<Lacre, "porNome">): string {
+  const quem = texto(l.porNome);
+  return `Pedido travado: produto lacrado${quem ? ` por ${quem}` : ""}. Para mudar o pedido, reabra o lacrado.`;
+}
+
+/** Recusa `lacrado_pedido_difere`: o pedido que nasceria não bate com a grade lacrada. `produto` = nome do produto (HINT do banco), quando há. */
+export function textoPedidoDifere(produto: string | null | undefined): string {
+  const nome = texto(produto);
+  return `O pedido ${nome ? `de ${nome}` : "deste produto"} sairia diferente da grade lacrada. Reabra o lacrado, acerte a quantidade do produto ou a grade e feche de novo.`;
+}
+
+/** Texto do botão "Tirar da OC" (e "Desvincular OC" do card) desabilitado: o item tem peça pedida e o produto está lacrado. */
+export const MOTIVO_LACRADO_NAO_SAI_DA_OC = "Produto lacrado: reabra o lacrado para tirar da OC";
+/** Texto do botão "Excluir" da OC desabilitado: algum produto da OC está lacrado e tem peça pedida. */
+export const MOTIVO_LACRADO_NAO_EXCLUI_OC = "Há produto lacrado: reabra o lacrado para excluir a OC";
+
+/** Aviso (toast) quando o lacre chega com a OC aberta e a tela devolve só a pedida e a quantidade ao servidor (I1). Nomeia o produto e, se houver, quem fechou. */
+export function textoPedidoDesfeitoPeloLacre(produto: string | null | undefined, porNome: string | null | undefined): string {
+  const nome = texto(produto) ?? "O produto";
+  const quem = texto(porNome);
+  return `${nome} foi lacrado${quem ? ` por ${quem}` : ""}: as mudanças no pedido dele foram desfeitas.`;
+}
+
+/** Recusa `lacrado_card_excluir` (42501): o card do produto lacrado não se exclui. Sem o nome de quem lacrou (lacrado antigo): "…está fechado (Lacrado). Reabra…". */
+export function textoCardLacradoNaoExclui(l: Pick<Lacre, "porNome">): string {
+  const quem = texto(l.porNome);
+  return `Este produto está fechado (Lacrado)${quem ? ` por ${quem}` : ""}. Reabra o lacrado para excluir.`;
+}

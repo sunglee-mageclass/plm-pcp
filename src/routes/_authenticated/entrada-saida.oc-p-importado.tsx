@@ -17,6 +17,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { varianteLabel } from "@/lib/variante";
 import { fmtMoeda } from "@/lib/moeda";
+import { resumoDeItemDaLista } from "@/lib/lacrado-oc";
 import { contarRecebidos, motivoNaoExcluirOc, produtosTexto, textoProdutosDaOc, textoRecebidos } from "@/lib/oc-multi-itens";
 import { textoExcluirOc } from "@/lib/confirmacoes-textos";
 import { OcImpDialog } from "@/components/oc-p-importado/OcImpDialog";
@@ -46,7 +47,7 @@ export const Route = createFileRoute("/_authenticated/entrada-saida/oc-p-importa
 // Lista (abas): o produto saiu do cabeçalho (R13) — a coluna "Produtos" vem do embed dos ITENS.
 const SELECT_LISTA =
   "id, numero, empresa_id, data_pedido, data_prevista, data_entrega, data_nota_entrada, qtd_total, valor_total_desconto, moeda_compra, status, " +
-  "itens:ocs_importado_itens(id, ordem, nome_produto, status)";
+  "itens:ocs_importado_itens(id, ordem, nome_produto, status, qtd_total, produto:produto_importado_id(modelo:modelo_id(lacrado, lacrado_por_nome)))";
 
 function OcImpPage() {
   const qc = useQueryClient();
@@ -76,7 +77,8 @@ function OcImpPage() {
         .eq("status", tab as OcImportadoStatus)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data ?? []) as unknown as OcImportadoRow[];
+      // Lacrado: o resumo de cada item leva a quantidade e o lacre do card do produto (`motivoNaoExcluirOc` bloqueia a OC com produto lacrado).
+      return ((data ?? []) as any[]).map((o) => ({ ...o, itens: (o.itens ?? []).map(resumoDeItemDaLista) })) as unknown as OcImportadoRow[];
     },
   });
 
