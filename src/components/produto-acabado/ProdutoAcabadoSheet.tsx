@@ -791,6 +791,14 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       ),
     );
     const m = mergeDraft({ base: base as any, draft: p as any, fresh: fresh as any, touched });
+    // LACRADO (dez/2026), achado I2 da revisão: a pessoa que salvou no meio pode ter FECHADO o produto. Sem passar pelo gancho aqui, o `fresh` (já lacrado) virava a base e a grade que eu digitei ficava suja para sempre
+    // (o merge periódico olha "a base já era lacrada" e nunca restaura): campos travados, todo Salvar recusado. Mesmo gancho e mesmo aviso do merge periódico.
+    const lac = aplicarLacreNoMerge(m as { valor: ProdutoDraft; conflitos: Conflito[] }, base as ProdutoDraft, fresh as ProdutoDraft);
+    if (lac.aviso) {
+      m.valor = lac.valor as typeof m.valor;
+      m.conflitos = lac.conflitos;
+      toast.warning(textoGradeDesfeitaPeloLacre({ produto: p.nome, porNome: lac.aviso.porNome }));
+    }
     const fundido: ProdutoDraft = { ...(m.valor as ProdutoDraft), rev: fresh.rev };
     baseServidorRef.current = { ...baseServidorRef.current, [p.id]: fresh };
     setDrafts((ds) => (ds ? ds.map((d) => (d.id === p.id ? fundido : d)) : ds));

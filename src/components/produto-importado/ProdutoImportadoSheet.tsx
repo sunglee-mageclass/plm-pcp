@@ -1001,6 +1001,14 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     // `mergeDraft` cru rodaria e poderia deixar o par dessincronizado ou usar os valores errados.
     const mVarejo = acoplarParVarejo({ valor: m0.valor as any, conflitos: m0.conflitos, draft: d as any, fresh: fresh as any });
     const m = acoplarParAtacado({ valor: mVarejo.valor, conflitos: mVarejo.conflitos, draft: d as any, fresh: fresh as any });
+    // LACRADO (dez/2026), achado I2 da revisão: a pessoa que salvou no meio pode ter FECHADO o produto. Sem passar pelo gancho aqui, o `fresh` (já lacrado) virava a base e a grade que eu digitei ficava suja para
+    // sempre (o merge periódico olha "a base já era lacrada" e nunca restaura): campos travados, todo Salvar recusado. Mesmo gancho e mesmo aviso do merge periódico.
+    const lac = aplicarLacreNoMerge(m as { valor: ProdutoImportadoDraft; conflitos: Conflito[] }, base as ProdutoImportadoDraft, fresh as ProdutoImportadoDraft);
+    if (lac.aviso) {
+      m.valor = lac.valor as typeof m.valor;
+      m.conflitos = lac.conflitos;
+      toast.warning(textoGradeDesfeitaPeloLacre({ produto: d.nome, porNome: lac.aviso.porNome }));
+    }
     const fundido: ProdutoImportadoDraft = { ...(m.valor as ProdutoImportadoDraft), rev: fresh.rev };
     baseServidorRef.current = { ...baseServidorRef.current, [d.id]: fresh };
     setDrafts((ds) => ds.map((x) => (x.id === d.id ? fundido : x)));
