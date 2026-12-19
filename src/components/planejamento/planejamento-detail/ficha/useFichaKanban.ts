@@ -9,8 +9,9 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import {
-  derivarModelo, lerKanbanAutoConfig, type Derivacao, type KanbanAutoConfig, type ModeloKanban,
+  derivarModelo, fluxoDoModelo, lerKanbanAutoConfig, type Derivacao, type KanbanAutoConfig, type ModeloKanban,
 } from "@/lib/kanban-auto";
+import { transicoesDoModelo, type Transicoes } from "@/lib/corvo/transicoes";
 import { lerRevendaConfig, type RevendaConfig } from "@/lib/revenda-config";
 import { condProntasFicha, refVisivelFicha, statusEfetivoFicha } from "./etapa-kanban";
 
@@ -40,6 +41,11 @@ export type FichaKanban = {
   /** Etapa (Config) libera a REF — SEM olhar a REF gravada. A edição segue isto; `refVisivel` só decide mostrar. */
   refNaEtapa: boolean;
   isReprovado: boolean;
+  /**
+   * corvo T5 (Parte B) — o "pode ir para" da Config da Loja para ESTE card: `kanban_transicoes` (interno) ou `revenda_kanban_transicoes` (comprado),
+   * pela origem SALVA, já limpo das colunas que não estão no fluxo do modelo. `{}` = sem configuração (vale a regra padrão do quadro). Só o corvo lê.
+   */
+  transicoes: Transicoes;
   /** (Opcional, fix round 2, item 5) — a config da loja OU as condições do card falharam ao
    *  carregar (`isError` das 2 queries). Distingue "ainda carregando" de "não vai carregar
    *  sozinho" pro selo (`EtapaHeader` mostra "erro, recarregue" em vez de um spinner infinito). */
@@ -103,6 +109,11 @@ export function useFichaKanban({ modeloId, modeloData, enviada, lancado }: {
   // NEW.status_desenvolvimento))`, migration 20260930140000). `statusParaGate` já lida com a
   // posição DERIVADA quando a chave está ligada (decisão 10) — aqui só trocamos a ENTRADA dele.
   const statusCru = enviada ? statusSalvo : null;
+  // corvo T5 (Parte B): o "pode ir para" da loja. A origem é a SALVA (`modeloKanban.origem`), nunca a do rascunho; sem config carregada = `{}` (regra padrão).
+  const transicoes = useMemo(
+    () => transicoesDoModelo(cfgRow ?? null, modeloKanban.origem, fluxoDoModelo(modeloKanban.origem, kanbanCfg).map((c) => c.key)),
+    [cfgRow, modeloKanban.origem, kanbanCfg],
+  );
   return {
     kanbanCfg, revendaCfg, refExibirStatus, explosaoEnvioStatus, explosaoRequisitos, cond, cfgPronta, condProntas, modeloKanban, statusSalvo, statusPlanejamento, statusEfetivo, derivacao,
     refNaEtapa: refVisivelFicha({ cfg: kanbanCfg, refExibirStatus, statusEfetivo: statusCru, derivacao, statusPlanejamento }),
@@ -111,6 +122,7 @@ export function useFichaKanban({ modeloId, modeloData, enviada, lancado }: {
     // "Lançado" no board, criacao.desenvolvimento.tsx:538) — nunca é "Reprovado" mesmo que o
     // status salvo/efetivo tenha ficado nessa coluna antes de lançar.
     isReprovado: !lancado && statusEfetivo === "reprovado",
+    transicoes,
     // (Opcional, fix round 2, item 5) — SÓ enquanto o card está no kanban (`noKanban`): fora dele
     // a query de condições nem roda (`enabled: noKanban`), então `condErro` ficaria sempre false
     // e não deve contar como "erro nas regras" pra um card que nem precisa delas ainda.

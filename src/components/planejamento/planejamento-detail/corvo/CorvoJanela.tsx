@@ -31,7 +31,8 @@ import { Button } from "@/components/ui/button";
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { cn } from "@/lib/utils";
 import {
-  TEXTO_ESCOLHER, TEXTO_PERGUNTA, TEXTO_PERGUNTA_SUB, TEXTO_SILENCIAR, TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR, fraseItem,
+  TEXTO_CONFERINDO, TEXTO_ESCOLHER, TEXTO_NAO_CONSEGUI_CONFERIR, TEXTO_PERGUNTA, TEXTO_PERGUNTA_SUB, TEXTO_SEM_ACESSO_EXPLOSAO, TEXTO_SILENCIAR,
+  TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR, fraseItem,
   type BlocoFala, type FalaCorvo, type ItemFala,
 } from "@/lib/corvo/fala";
 import type { DestinoCorvo, DestinosCorvo } from "@/lib/corvo/destinos";
@@ -68,6 +69,13 @@ export type CorvoJanelaProps = {
   /** O modelo do card: os links "abrir <tela>" levam a ele. */
   modeloId: string;
 };
+
+function avisoDaConferencia(c: NonNullable<FalaCorvo["conferencia"]>): string | null {
+  if (c === "conferindo") return TEXTO_CONFERINDO;
+  if (c === "falhou") return TEXTO_NAO_CONSEGUI_CONFERIR;
+  if (c === "parcial") return TEXTO_SEM_ACESSO_EXPLOSAO;
+  return null;
+}
 
 const rotuloFalta = (n: number) => (n === 1 ? "falta 1" : `faltam ${n}`);
 
@@ -206,7 +214,9 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
   };
 
   const unico: BlocoFala | null = fala.blocos.length === 1 ? fala.blocos[0] : null;
-  const semNada = fala.blocos.length === 0 && !fala.pronto;
+  // Quando o corvo ainda não sabe tudo (conferindo, deu erro, ou a pessoa não vê o Desenvolvimento) a lista vazia NÃO quer dizer "nada pendente": diz o porquê.
+  const aviso = avisoDaConferencia(fala.conferencia ?? "ok");
+  const semNada = fala.blocos.length === 0 && !fala.pronto && aviso === null;
   let titulo: string;
   let apoio: string;
   if (visao === "pergunta") { titulo = TEXTO_PERGUNTA; apoio = TEXTO_PERGUNTA_SUB; }
@@ -269,6 +279,7 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
               <span>{fala.pronto}</span>
             </p>
           )}
+          {aviso !== null && <p role="status" data-testid="corvo-conferencia" className="text-sm text-muted-foreground">{aviso}</p>}
           {semNada && <p data-testid="corvo-vazio" className="text-sm text-muted-foreground">{TEXTO_VAZIO}</p>}
           {/* a lista que a loja liberou pode estar vazia (Fase 2) mesmo com outras pendências: diz sem prometer coluna */}
           {destinos !== null && possiveis === 0 && <p data-testid="corvo-sem-destino" className="text-sm text-muted-foreground">{TEXTO_SEM_DESTINO}</p>}
@@ -309,6 +320,8 @@ export function CorvoJanela({ aberta, ...p }: CorvoJanelaProps) {
         <DialogContent
           className="max-w-md"
           fixedFooter
+          // o `[role=dialog]` INTEIRO é "a janela do corvo" para o código (`foco.ts`): o X do diálogo mora nele, fora do `div.contents` do conteúdo (T5, N2+N3)
+          data-corvo-janela=""
           // foco inicial = a ação principal ("Sim"); sem isto o Radix o põe no 1º botão do DOM, o "Silenciar". Feito AQUI (e não num efeito) para valer por
           // cima de um Sheet aberto: nesta hora o Radix já pôs o foco do Sheet em pausa. A troca de passo depois é do efeito de `Conteudo`.
           onOpenAutoFocus={(e) => {

@@ -68,8 +68,47 @@ describe("falaDoCorvo — escolher o destino", () => {
     expect(f.balao).toBe('Faltam 2 para ir para "Prova de Roupa I": A e B.');
   });
 
-  it("só destinos manuais (seguir vazio): não precisa escolher", () => {
-    expect(falaDoCorvo(est({ destinos: destinos([], [STAND_BY, dest("reprovado", "Reprovado")]) })).precisaEscolher).toBe(false);
+  // T5 (decisão do coordenador): a Config da Loja pode deixar o card só com saídas laterais; o corvo pergunta e lista os manuais
+  // (a janela não inventa lista própria) — `seguir` vazio + `manuais` cheios + sem escolha = precisa escolher
+  it("só destinos manuais (seguir vazio), sem escolha: PRECISA escolher e o balão pergunta (conta os manuais)", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([], [STAND_BY, dest("reprovado", "Reprovado")]) }));
+    expect(f.precisaEscolher).toBe(true);
+    expect(f.balao).toBe("Este card pode ir para 2 lugares (só movendo à mão). Toque em mim e me diga para onde vai!");
+    expect(f.pronto).toBeNull();
+  });
+
+  it("só 1 destino manual: pergunta no singular (nunca '1 lugares')", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([], [STAND_BY]) }));
+    expect(f.precisaEscolher).toBe(true);
+    expect(f.balao).toBe("Este card pode ir para 1 lugar (só movendo à mão). Toque em mim e me diga para onde vai!");
+  });
+
+  it("só manuais E já escolheu um deles: deixa de perguntar e fala do escolhido", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([], [STAND_BY]), destinoEscolhido: "stand_by", itensDestino: itens("Z") }));
+    expect(f.precisaEscolher).toBe(false);
+    expect(f.blocos.map((b) => b.titulo)).toEqual(['Para ir para "Stand By"']);
+    expect(f.balao).toBe('Falta 1 para ir para "Stand By": Z.');
+  });
+
+  it("nenhum destino (seguir e manuais vazios, ex.: a lista da Config não deixa nenhum): não pergunta, sem 'Pronto!' e sem balão", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([], []), contadorAnterior: null }));
+    expect(f.precisaEscolher).toBe(false);
+    expect(f.pronto).toBeNull();
+    expect(f.balao).toBeNull();
+    expect(f.blocos).toEqual([]);
+  });
+
+  it("só manuais com a Explosão pendente: o ativo é a Explosão (não pergunta antes de destravar o envio)", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([], [STAND_BY]), explosao: itens("Tecido") }));
+    expect(f.precisaEscolher).toBe(true); // o seletor da janela continua aparecendo
+    expect(f.contador).toBe(1);
+    expect(f.balao).toBe("Falta 1 para enviar à Explosão: Tecido.");
+  });
+
+  it("só manuais e a pergunta já foi feita (contador igual ao anterior): fica calado", () => {
+    const f = falaDoCorvo(est({ destinos: destinos([], [STAND_BY]), contadorAnterior: 0 }));
+    expect(f.precisaEscolher).toBe(true);
+    expect(f.balao).toBeNull();
   });
 
   it("o destino escolhido pode ser um manual (Stand By)", () => {
@@ -214,7 +253,7 @@ describe("falaDoCorvo — explosão, ordem, lançar (blocos e quem fala)", () =>
 
   it("fora do kanban sem pendência de ordem: nada a dizer", () => {
     const f = falaDoCorvo(est({ fase: "fora_kanban", destinos: destinos([PROVA]), itensDestino: [], acaoDestino: "fixar" }));
-    expect(f).toEqual({ contador: 0, balao: null, precisaEscolher: false, blocos: [], pronto: null });
+    expect(f).toEqual({ contador: 0, balao: null, precisaEscolher: false, blocos: [], pronto: null, conferencia: "ok" });
   });
 
   it("sem destino nenhum (última coluna) e com pendência de lançar: o corvo fala do lançamento", () => {
@@ -344,6 +383,17 @@ describe("fraseItem [RF-3] — frases do dono (D6) literais", () => {
     expect(fraseItem(semPermissao(["Gleice", "Gleice", "Marina", "", "Paulo", "Ana"]))).toBe(
       "Você não tem permissão para esse campo, mas Gleice, Marina ou Paulo podem, pede para uma delas!",
     );
+  });
+
+  it("página SEM bypass do admin (preço de venda) e ninguém com a permissão: NÃO manda pedir ao administrador da loja (T5, contrato h)", () => {
+    const sem = (quemPode: string[]) => item("Preço de venda", { situacao: "sem_permissao", quemPode, semAdminDaLoja: true });
+    expect(fraseItem(sem([]))).toBe("Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso.");
+    expect(fraseItem(sem(["", "  "]))).toBe("Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso.");
+    // com nomes a frase do dono vale como sempre
+    expect(fraseItem(sem(["Gleice"]))).toBe("Você não tem permissão para esse campo, mas Gleice tem, pede para a Gleice!");
+    // e a marca é só para a falta de permissão
+    expect(fraseItem(item("X", { situacao: "pode", semAdminDaLoja: true }))).toBe("você pode preencher");
+    expect(fraseItem(item("X", { situacao: "travado", motivo: "travado porque o custo está fechado", semAdminDaLoja: true }))).toBe("travado porque o custo está fechado");
   });
 
   it("pode → 'você pode preencher'; travado → o motivo", () => {

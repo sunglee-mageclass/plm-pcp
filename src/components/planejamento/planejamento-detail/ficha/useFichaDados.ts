@@ -357,6 +357,13 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
   const bomFetching = qTecidos.isFetching || qOcLinks.isFetching || qAviamentosModelo.isFetching
     || qEtiquetasModelo.isFetching || qGrades.isFetching || qCad.isFetching;
 
+  // A leitura DEU ERRO (a última tentativa falhou): é o que o corvo precisa para dizer "não consegui conferir" em vez de ficar "conferindo" para sempre.
+  // É o espelho exato de `condicoesProntas`/`catalogosProntos` (`isSuccess`): releitura que falha depois de carregar também tira o `isSuccess`, e a tela segue em
+  // "Conferindo os requisitos…" — sem esta flag o corvo ficaria mudo até uma releitura futura dar certo. Só vale para o corvo; não muda nada da ficha.
+  const condicoesErro = qCondicoes.isError;
+  const cargaErro = [qArtigos, qCatTecido, qArtigoCats, qAviamentos, qEtiquetas, qFrozen, qTenant, qTecidos, qOcLinks, qAviamentosModelo, qEtiquetasModelo, qGrades, qCad]
+    .some((q) => q.isError);
+
   // ── Derivados (Dev :347-422, :328-334) ──
   const artigos = qArtigos.data ?? SEM_ARTIGOS;
   const categoriasTecido = qCatTecido.data ?? SEM_CATEGORIAS;
@@ -437,6 +444,10 @@ export function useFichaDados({ modeloId, habilitada }: { modeloId: string | nul
     cadData: qCad.data,
     /** F3.3 — condições do kanban carregadas (selos: sem isto só o informativo — nunca "falta" no escuro). */
     condicoesProntas: qCondicoes.isSuccess,
+    /** Só leitura (corvo): a leitura das condições da ficha falhou (a última tentativa). Não muda nenhum comportamento da ficha. */
+    condicoesErro,
+    /** Só leitura (corvo): alguma leitura da ficha (catálogos, BOM ou CAD) falhou na última tentativa. O corvo só olha isto com a ficha ainda NÃO carregada. */
+    cargaErro,
     catalogosProntos: qArtigos.isSuccess && qCatTecido.isSuccess && qArtigoCats.isSuccess && qAviamentos.isSuccess
       && qEtiquetas.isSuccess && qFrozen.isSuccess && qTenant.isSuccess,
   };

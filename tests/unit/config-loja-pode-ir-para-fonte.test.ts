@@ -19,7 +19,7 @@ function trecho(ini: string, fim: string): string {
 
 const normalizar = trecho("function normalizarConfig(", "\nconst MODULE_LABELS");
 const statusKanban = trecho('title="Status do Kanban"', "footer={");
-const itemRemovido = trecho("onItemRemoved={(label) => {", "footer={");
+const itemRemovido = trecho("onItemRemoved={(label, index) => {", "footer={");
 const fluxoRevenda = s.slice(s.indexOf("function FluxoRevendaCard("));
 const mutationFn = trecho("mutationFn: async (): Promise<", "onMutate: () =>");
 
@@ -122,6 +122,35 @@ describe("Config da Loja — 'pode ir para' por coluna (Task 4, fonte)", () => {
   it("coluna removida do board sai como origem e destino nos 2 mapas (um setCfg funcional a mais no onItemRemoved)", () => {
     expect(itemRemovido).toMatch(/setCfg\(\(c\) => \(\{[\s\S]*?kanban_transicoes: removerColunaDasTransicoes\(c\.kanban_transicoes, removedKey\)/);
     expect(itemRemovido).toContain("revenda_kanban_transicoes: removerColunaDasTransicoes(c.revenda_kanban_transicoes, removedKey)");
+  });
+
+  it("[C10a] só limpa os 2 mapas se NENHUMA outra linha do quadro tem a mesma key; a limpeza da Explosão/REF segue como era (fora da guarda)", () => {
+    // a lista ainda tem a linha tirada (o `remove` do SortableListCard chama `onItemRemoved` ANTES do `onChange`), por isso o índice dela fica de fora
+    expect(itemRemovido).toContain("const outraLinhaComAKey = outroItemTemAKey(cfg.status_kanban, index, removedKey, resolveStatusKey);");
+    expect(itemRemovido).toMatch(/if \(!outraLinhaComAKey\) \{\s*setCfg\(\(c\) => \(\{[\s\S]*?kanban_transicoes: removerColunaDasTransicoes[\s\S]*?revenda_kanban_transicoes: removerColunaDasTransicoes/);
+    // as 2 chamadas de remoção estão SÓ dentro da guarda
+    const guarda = itemRemovido.indexOf("if (!outraLinhaComAKey)");
+    expect(guarda).toBeGreaterThan(0);
+    expect(itemRemovido.slice(0, guarda)).not.toContain("removerColunaDasTransicoes");
+    // a Explosão/REF (mesmo vício, só no relatório) NÃO foram mexidas: continuam antes e fora da guarda
+    expect(itemRemovido.indexOf("explosao_envio_status")).toBeGreaterThan(0);
+    expect(itemRemovido.indexOf("explosao_envio_status")).toBeLessThan(guarda);
+    expect(itemRemovido.indexOf("ref_exibir_status")).toBeLessThan(guarda);
+    expect(s).toMatch(/import \{[^}]*\boutroItemTemAKey\b[^}]*\} from "@\/lib\/corvo\/transicoes-tela";/);
+  });
+
+  it("[C10b] o banner de conflito descreve as colunas que mudaram nos 2 mapas do 'pode ir para' (as outras colunas seguem como eram)", () => {
+    expect(s).toContain("resumir={resumirConflito}");
+    expect(s).not.toContain('resumir={(p, v) => (p === "loss_padrao"');
+    const f = trecho("const resumirConflito = ", "\n  const ");
+    expect(f).toContain('p === "loss_padrao"');
+    expect(f).toContain("descricaoLossPadrao(lossPadraoDoServidor(v))");
+    expect(f).toMatch(/p === "kanban_transicoes" \|\| p === "revenda_kanban_transicoes"/);
+    // o banner chama `resumir` uma vez por lado: o outro lado vem do conflito com o mesmo caminho (por identidade do valor)
+    expect(f).toContain("conflitosPendentes.find((x) => x.path === p)");
+    expect(f).toContain("v === c.meu ? c.dele : c.meu");
+    expect(f).toContain("resumoPodeIrPara(v, outro, rotulosDoQuadro, boardKeysTela)");
+    expect(s).toMatch(/const rotulosDoQuadro = new Map\(/);
   });
 
   it("Fluxo de Revenda: o botão aparece com `on || semTrava`; o texto `requisitosIndisponiveis` só no ramo `semTrava` (decisão 11b)", () => {

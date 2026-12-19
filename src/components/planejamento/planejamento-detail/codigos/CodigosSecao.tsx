@@ -162,6 +162,7 @@ export function CodigosSecao({
               disabled={!refEditavel}
               onChange={(e) => setDraftTracked((d) => ({ ...d, ref: e.target.value }))}
               data-colab-path="ref"
+              data-corvo-alvo="ref"
             />
           </div>
         ) : (

@@ -11,7 +11,7 @@
 --     DEPOIS 1e5541f044a4a447f1e35181aeb24ffc
 --   public.corvo_quem_pode(uuid,text[])
 --     ANTES  (ausente: funcao NOVA)
---     DEPOIS c2e1b7be9f4c950b26f50b43685ac16b
+--     DEPOIS fe75eb901bdd76bef069b2adc8a15177
 -- ====================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -25,7 +25,7 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._corvo_mapa_permissao()', '1e5541f044a4a447f1e35181aeb24ffc'),
-      ('public.corvo_quem_pode(uuid,text[])', 'c2e1b7be9f4c950b26f50b43685ac16b')
+      ('public.corvo_quem_pode(uuid,text[])', 'fe75eb901bdd76bef069b2adc8a15177')
     ) AS f(sig, depois)
   LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
