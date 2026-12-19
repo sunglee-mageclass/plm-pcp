@@ -109,6 +109,28 @@ describe("Config da Loja — 'pode ir para' por coluna (Task 4, fonte)", () => {
     expect(s).toContain("alternarDestinoSeguro(c.revenda_kanban_transicoes, origem, destino, ligado, fluxoRevendaTela, cfgBaseRef.current?.revenda_kanban_transicoes)");
   });
 
+  it("a 1ª coluna do fluxo SEM requisito próprio não vira caixa (o corvo nunca a sugere): as 2 telas passam as opções por `opcoesDoPodeIrPara`, com o fluxo e os requisitos DA TELA", () => {
+    expect(s).toMatch(/import \{[^}]*\bopcoesDoPodeIrPara\b[^}]*\} from "@\/lib\/corvo\/transicoes-tela"/);
+    // Status do Kanban: o fluxo é o board da tela (`boardKeysTela`), os requisitos são os do kanban já lidos da tela (não salvos ainda), as marcadas são as da coluna
+    expect(statusKanban).toMatch(/opcoes: opcoesDoPodeIrPara\(\s*boardPip\.filter\(\(c\) => c\.key !== key\)\.map\(\(c\) => \(\{ key: c\.key, label: c\.label \}\)\),\s*\{ fluxo: boardKeysTela, reqs: kanbanCfgTela\.kanban_requisitos, marcadas: marcadasPip \}/);
+    expect(statusKanban).toContain("const marcadasPip = keysPip.includes(key) ? marcadasDaColuna(cfg.kanban_transicoes, keysPip, key) : [];");
+    expect(statusKanban).toContain("marcadas: marcadasPip,");
+    // Fluxo de Revenda: o fluxo é o da revenda (`fluxoKeys`) e os requisitos são os dela
+    expect(fluxoRevenda).toMatch(/opcoes: opcoesDoPodeIrPara\(\s*statusKanban[\s\S]*?=== i\),\s*\{ fluxo: fluxoKeys, reqs: requisitos, marcadas: marcadasPip \}/);
+    expect(fluxoRevenda).toContain("const marcadasPip = marcadasDaColuna(transicoes, keysPip, key);");
+    expect(fluxoRevenda).toContain("marcadas: marcadasPip,");
+  });
+
+  it("o nome do botão: 'Pode ir para' só quando a coluna não tem lista de requisitos para mostrar (Reprovado com o Kanban automático ligado; Revenda sem coluna marcada)", () => {
+    expect(statusKanban).toContain('bloqueadoMotivo={kanbanChaveLigada && key === "reprovado" ? MOTIVO_REPROVADO_MANUAL : undefined}');
+    expect(fluxoRevenda).toContain('bloqueadoMotivo={chaveLigada && key === "reprovado" ? MOTIVO_REPROVADO_MANUAL : undefined}');
+    expect(fluxoRevenda).toContain('requisitosIndisponiveis={semTrava ? "Para definir requisitos, marque acima por quais colunas a revenda passa." : undefined}');
+    expect(statusKanban).not.toContain("requisitosIndisponiveis"); // no Status do Kanban só o Reprovado muda o nome
+    const dialogo = ler("../../src/components/admin/RequisitosStatusDialog.tsx");
+    expect(dialogo).toContain("const textoSemRequisitos = podeIrPara ? (requisitosIndisponiveis || bloqueadoMotivo) : undefined;");
+    expect(dialogo).toContain("const rotuloBotao = textoSemRequisitos\n    ? `Pode ir para${nIrPara ? ` (${nIrPara})` : \"\"}`");
+  });
+
   it("todas as chamadas de alternarDestinoSeguro passam a base carregada (6º parâmetro) e só dentro de setCfg funcional; ninguém chama a lib crua", () => {
     const todas = chamadas("alternarDestinoSeguro");
     expect(todas).toHaveLength(2);

@@ -34,8 +34,9 @@ export type PodeIrParaProps = {
 };
 const PODE_IR_PARA_TITULO = "Depois desta coluna, pode ir para:";
 const PODE_IR_PARA_AJUDA =
-  "Nenhuma marcada = o corvo sugere todas as colunas à frente e as de mover à mão (Ajuste, Stand By, Cancelado…). " +
-  "Com alguma marcada, ele sugere só as marcadas: marque também as saídas à mão que valem aqui. " +
+  "Nenhuma marcada = o corvo sugere as colunas à frente e as de mover à mão (Ajuste, Stand By, Cancelado…). " +
+  "Se esta coluna não tem requisito, ele sugere todas as outras, até as de trás. " +
+  "Para limitar, marque só as colunas que valem: ele sugere só as marcadas (marque também as saídas à mão que valem aqui). " +
   "Isto só orienta o corvo; não trava o arraste.";
 
 /** O bloco em si (componente à parte: o `useId` só existe quando o bloco é usado — sem a prop o diálogo fica byte a byte como era). */

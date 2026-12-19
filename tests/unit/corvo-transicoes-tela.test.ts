@@ -4,6 +4,7 @@ import {
   alternarDestinoSeguro,
   keyAceitaNoPodeIrPara,
   keysDoPodeIrPara,
+  opcoesDoPodeIrPara,
   origensQueDiferem,
   outroItemTemAKey,
   prepararTransicoesParaGravar,
@@ -11,6 +12,8 @@ import {
   rotuloDaColuna,
 } from "@/lib/corvo/transicoes-tela";
 import { resolveStatusKey } from "@/lib/kanban-status";
+import { destinosDoCorvo } from "@/lib/corvo/destinos";
+import { BOARD_CORVO, cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
 
 // Corvo (fase 2), Task 4 / achado M3 da revisão do banco: o servidor RECUSA o Salvar da página INTEIRA quando o mapa "pode ir para" tem chave vazia, chave ou
 // destino com mais de 80 letras, `__proto__`, mais de 60 origens ou mais de 60 destinos numa coluna. A tela nunca pode montar um mapa assim.
@@ -241,5 +244,60 @@ describe("[C10b] origensQueDiferem / resumoPodeIrPara — o conflito do 'pode ir
     expect(resumoPodeIrPara({ prova: ["corte", "aprovado"] }, { prova: ["aprovado", "corte"] }, rotulos, ordem)).toBeUndefined();
     expect(resumoPodeIrPara({}, {}, rotulos, ordem)).toBeUndefined();
     expect(resumoPodeIrPara(undefined, null, rotulos, ordem)).toBeUndefined();
+  });
+});
+
+// ── a caixa da 1ª coluna do fluxo (a entrada, o piso) só aparece quando o corvo pode mesmo sugeri-la ─────────────────────────────────────────────────────────
+describe("opcoesDoPodeIrPara — a entrada sem requisito próprio não é oferecida (o corvo nunca a sugere)", () => {
+  const opcoes = BOARD_CORVO.filter((c) => c.key !== "c"); // as colunas do diálogo da coluna "c": o board sem a própria
+  const FLUXO = BOARD_CORVO.map((c) => c.key);
+  const keys = (l: readonly { key: string }[]) => l.map((o) => o.key);
+
+  it("1ª coluna sem requisito próprio e sem marca: sai das opções; as outras ficam, na mesma ordem", () => {
+    const r = opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: { a: ["x"] }, marcadas: [] });
+    expect(keys(r)).toEqual(["a", "b", "stand_by", "reprovado", "d"]);
+    expect(keys(opcoes)).toContain("entrada"); // não muta a lista de entrada
+  });
+
+  it("com requisito próprio ela continua aparecendo", () => {
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: { entrada: ["x"] }, marcadas: [] }))).toEqual(keys(opcoes));
+  });
+
+  it("já MARCADA ela continua à vista (a marca antiga não some calada, entra no contador e dá para desmarcar)", () => {
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: {}, marcadas: ["entrada", "d"] }))).toEqual(keys(opcoes));
+  });
+
+  it("'Reprovado' é sempre manual: se fosse a 1ª coluna, mesmo com requisito gravado, ela não é oferecida (a mesma regra do quadro)", () => {
+    const r = opcoesDoPodeIrPara([{ key: "reprovado" }, { key: "a" }], { fluxo: ["reprovado", "a"], reqs: { reprovado: ["q"] }, marcadas: [] });
+    expect(keys(r)).toEqual(["a"]);
+  });
+
+  it("fluxo vazio, ou a 1ª coluna não está nas opções (é a própria coluna do diálogo): nada muda", () => {
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: [], reqs: {}, marcadas: [] }))).toEqual(keys(opcoes));
+    const doDialogoDaEntrada = BOARD_CORVO.filter((c) => c.key !== "entrada");
+    expect(keys(opcoesDoPodeIrPara(doDialogoDaEntrada, { fluxo: FLUXO, reqs: {}, marcadas: [] }))).toEqual(keys(doDialogoDaEntrada));
+  });
+
+  it("mesmo valor que o corvo usa: a caixa some exatamente quando `destinosDoCorvo` nunca a lista (sem e com requisito próprio; chave desligada, a de `podeEntrarHoje`)", () => {
+    const sugerida = (reqs: Record<string, string[]>, status: string) => {
+      const cfg = cfgCorvo({ kanban_automatico: false, kanban_requisitos: reqs });
+      const d = destinosDoCorvo({ modelo: modeloDoCaso({ cfg: {}, status }), cfg, cond: {}, statusEfetivo: status });
+      return [...d.seguir, ...d.manuais].some((x) => x.key === "entrada");
+    };
+    for (const [reqs, status] of [[{}, "stand_by"], [{ a: ["categoria_definida"] }, "c"], [{}, "d"]] as const) {
+      const oferecida = keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs, marcadas: [] })).includes("entrada");
+      expect(oferecida, JSON.stringify(reqs)).toBe(false);
+      expect(sugerida(reqs, status), JSON.stringify(reqs)).toBe(false);
+    }
+    // com requisito próprio: oferecida E sugerida (card parado numa coluna manual, que sugere todas as outras)
+    const comReq = { entrada: ["categoria_definida"] };
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: comReq, marcadas: [] })).includes("entrada")).toBe(true);
+    expect(sugerida(comReq, "stand_by")).toBe(true);
+  });
+
+  it("uma marca antiga só na entrada: o corvo não sugere NADA daquela coluna (a lista dá zero destinos), por isso a marca precisa ficar à vista para ser desfeita", () => {
+    const cfg = cfgCorvo({ kanban_automatico: false, kanban_requisitos: {} });
+    const d = destinosDoCorvo({ modelo: modeloDoCaso({ cfg: {}, status: "c" }), cfg, cond: {}, statusEfetivo: "c", transicoes: { c: ["entrada"] } });
+    expect([d.seguir.length, d.manuais.length]).toEqual([0, 0]);
   });
 });

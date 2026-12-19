@@ -15,10 +15,11 @@ const PODE_IR_PARA: CampoManual = {
   quando: "definido em Config da Loja, pelo administrador da loja",
   ajuda: [
     p("“Pode ir para” é uma lista que a loja monta para cada coluna: para onde o card pode ir depois dela. O corvo, o mascote do card aberto, usa essa lista para sugerir o destino."),
-    p("Fica na janela do botão “Requisitos” de cada coluna, em Config da Loja › Status do Kanban, no bloco “Depois desta coluna, pode ir para:”. Quando a coluna não tem requisito a definir, o botão se chama “Pode ir para”. A lista só vale depois do Salvar da página."),
+    p("Fica na janela do botão “Requisitos” de cada coluna, em Config da Loja › Status do Kanban, no bloco “Depois desta coluna, pode ir para:”. O botão só se chama “Pode ir para” em dois casos. Um é a coluna Reprovado, com o Kanban automático ligado. O outro é o Fluxo de Revenda, enquanto a loja ainda não escolheu por quais colunas a revenda passa. Nos demais casos ele se chama “Requisitos”, mesmo na coluna sem requisito. A lista só vale depois do Salvar da página."),
     { tipo: "lista", itens: [
-      "Nenhuma marcada: tudo como antes. O corvo sugere as colunas à frente e as de mover à mão, como Ajuste, Stand By e Cancelado.",
-      "Alguma marcada: o corvo sugere só as marcadas. Marque também as saídas feitas à mão que valem para essa coluna.",
+      "Nenhuma marcada: tudo como antes. O corvo sugere as colunas à frente e as de mover à mão, como Ajuste, Stand By e Cancelado. Se a coluna não tem requisito, ele sugere todas as outras, também as de trás.",
+      "Alguma marcada: o corvo sugere só as marcadas. Para limitar, basta marcar só as colunas que valem. Marque também as saídas feitas à mão que valem para essa coluna.",
+      "A primeira coluna do quadro só é sugerida se tiver requisito. Por isso a caixa dela só aparece nesse caso, ou se ela já estava marcada.",
       "Não trava o arraste nem o “Mover para”. Quem trava são os requisitos de entrada de cada coluna.",
       "Com o Kanban automático ligado, o corvo também não sugere uma coluna que o card já cumpre, porque o quadro não deixaria arrastar para ela.",
       "Produtos comprados (revenda e importado) têm lista própria, no card Fluxo de Revenda, também em Config da Loja. A lista do Status do Kanban não vale para eles. Esse card só aparece nas lojas com o módulo Produto Acabado.",
@@ -361,7 +362,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Muitas vezes o card pode ir para mais de uma coluna. Aí o corvo pergunta: “Para qual coluna você quer levar o card?”"),
         p("A janela mostra duas listas. Em “Seguir para” ficam as colunas que têm requisitos, com uma estrela na que falta menos. Em “Mover à mão” ficam as colunas sem requisito, como Ajuste ou Stand By. Cada coluna diz “falta 1”, “faltam 3” ou “pronto”."),
         p("A sua escolha fica guardada para este card, só para você, enquanto ele estiver na mesma coluna. Para escolher outra, use “trocar destino”."),
-        p("Quem decide as colunas que o corvo oferece é a Config da Loja. O administrador pode marcar, em cada coluna, para onde o card pode ir depois dela (“pode ir para”). Sem nenhuma marcada, o corvo oferece as colunas à frente e as de mover à mão. Veja mais em “Fases do kanban”, logo acima."),
+        p("Quem decide as colunas que o corvo oferece é a Config da Loja. O administrador pode marcar, em cada coluna, para onde o card pode ir depois dela (“pode ir para”). Sem nenhuma marcada, o corvo oferece as colunas à frente e as de mover à mão. Se o card está numa coluna sem requisito, oferece todas as outras, também as de trás. Para limitar, o administrador marca só as colunas que valem. Veja mais em “Fases do kanban”, logo acima."),
         p("Se aparecer “Nenhuma coluna está liberada como destino a partir daqui.”, a lista da loja não deixa nenhuma coluna para este card agora. Fale com o administrador da loja."),
       ] },
       { campo: "permissao", rotulo: "Quando você não tem permissão para o campo", ajuda: [

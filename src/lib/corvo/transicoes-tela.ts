@@ -16,6 +16,7 @@
  *
  * PURA (sem React/Supabase). `transicoes.ts` (a lib da Task 1) não muda; as constantes de limite vêm de lá.
  */
+import { colunaManual } from "@/lib/kanban-auto";
 import { alternarDestino, lerTransicoesCru, TRANSICOES_MAX, TRANSICOES_MAX_TEXTO, type Transicoes } from "./transicoes";
 
 /** A key serve de chave ou de destino no mapa? Mesma régua do servidor (`btrim <> ''`, `length <= 80`, `<> '__proto__'`); aqui o `trim` do JS tira mais tipos de espaço (mais estrito, sem risco) e conta LETRAS (pontos de código), não unidades UTF-16. */
@@ -26,6 +27,25 @@ export function keyAceitaNoPodeIrPara(key: unknown): key is string {
 /** As keys do quadro que podem entrar no mapa (ordem do quadro, sem repetir). */
 export function keysDoPodeIrPara(keys: readonly string[]): string[] {
   return [...new Set(keys)].filter(keyAceitaNoPodeIrPara);
+}
+
+/**
+ * As caixas do "pode ir para" de uma coluna: tira a 1ª coluna do fluxo (a entrada, o piso) quando ela NÃO tem requisito próprio, porque o corvo nunca a sugere
+ * (`destinosDoCorvo`: "a entrada nunca é mover à mão" — voltar ao início não é saída lateral) e uma caixa que não muda nada só confunde. A conta é a MESMA do corvo
+ * (`colunaManual` sobre os requisitos do fluxo: sem requisito próprio, ou Reprovado = manual). `fluxo` = as keys do fluxo na ordem (`fluxo[0]` é a entrada);
+ * `reqs` = os requisitos desse fluxo (interno: `kanban_requisitos`; comprado: `revenda_kanban_requisitos`), como estão NA TELA.
+ *
+ * Uma marca JÁ gravada nela (de antes desta regra) NÃO some: a caixa fica à vista, entra no contador "Pode ir para (N)" e dá para desmarcar. Tirá-la calada deixaria
+ * uma marca invisível mudando a lista do corvo (uma coluna que só tem a entrada marcada não sugere nenhum destino) — por isso quem decide é a marca, não o sumiço.
+ * `marcadas` = as marcadas da coluna (`marcadasDaColuna`). Não muta `opcoes`.
+ */
+export function opcoesDoPodeIrPara<T extends { key: string }>(
+  opcoes: readonly T[],
+  o: { fluxo: readonly string[]; reqs: Record<string, string[]>; marcadas: readonly string[] },
+): T[] {
+  const entrada = o.fluxo[0];
+  if (entrada === undefined || !colunaManual(entrada, o.reqs) || o.marcadas.includes(entrada)) return [...opcoes];
+  return opcoes.filter((x) => x.key !== entrada);
 }
 
 /** Grava `chave` como propriedade COMUM (`mapa["__proto__"] = x` trocaria o protótipo do mapa). */
